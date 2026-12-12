@@ -772,28 +772,39 @@ func (c *Client) ClusterStatus(ctx context.Context) (ClusterSummary, error) {
 	return summary, nil
 }
 
+type tailscaleFunnelState struct {
+	fqdn      string
+	deviceID  string
+	certReady bool
+}
+
+func hasNonEmptySecretField(data map[string]string, key string) bool {
+	raw, ok := data[key]
+	return ok && strings.TrimSpace(raw) != ""
+}
+
 // GetTailscaleFunnelFQDN reads Secret/tailscale-funnel-state in namespace default,
 // decodes data["device_fqdn"], strips any trailing dot, and validates it as a .ts.net FQDN.
 // Returns "", nil when the Secret does not exist or device_fqdn is absent.
 func (c *Client) GetTailscaleFunnelFQDN(ctx context.Context) (string, error) {
-	fqdn, _, err := c.readTailscaleFunnelState(ctx)
-	return fqdn, err
+	state, err := c.readTailscaleFunnelState(ctx)
+	return state.fqdn, err
 }
 
-func (c *Client) readTailscaleFunnelState(ctx context.Context) (string, string, error) {
+func (c *Client) readTailscaleFunnelState(ctx context.Context) (tailscaleFunnelState, error) {
 	const path = "/api/v1/namespaces/default/secrets/tailscale-funnel-state"
 	body, found, err := c.getOptional(ctx, path)
 	if err != nil {
-		return "", "", oops.In(errDomain).Wrapf(err, "read tailscale funnel state secret")
+		return tailscaleFunnelState{}, oops.In(errDomain).Wrapf(err, "read tailscale funnel state secret")
 	}
 	if !found {
-		return "", "", nil
+		return tailscaleFunnelState{}, nil
 	}
 	var secret struct {
 		Data map[string]string `json:"data"`
 	}
 	if unmarshalErr := json.Unmarshal(body, &secret); unmarshalErr != nil {
-		return "", "", oops.In(errDomain).Wrapf(unmarshalErr, "decode tailscale funnel state secret")
+		return tailscaleFunnelState{}, oops.In(errDomain).Wrapf(unmarshalErr, "decode tailscale funnel state secret")
 	}
 
 	var deviceID string
@@ -807,20 +818,25 @@ func (c *Client) readTailscaleFunnelState(ctx context.Context) (string, string, 
 
 	rawEncoded, ok := secret.Data["device_fqdn"]
 	if !ok || strings.TrimSpace(rawEncoded) == "" {
-		return "", deviceID, nil
+		return tailscaleFunnelState{deviceID: deviceID}, nil
 	}
 	decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(rawEncoded))
 	if err != nil {
-		return "", deviceID, oops.In(errDomain).Wrapf(err, "decode tailscale funnel device_fqdn")
+		return tailscaleFunnelState{deviceID: deviceID}, oops.In(errDomain).Wrapf(err, "decode tailscale funnel device_fqdn")
 	}
 	fqdn := strings.TrimSuffix(strings.TrimSpace(string(decoded)), ".")
 	if fqdn == "" {
-		return "", deviceID, nil
+		return tailscaleFunnelState{deviceID: deviceID}, nil
 	}
 	if !tsNetFQDNPattern.MatchString(fqdn) {
-		return "", deviceID, oops.In(errDomain).New("tailscale funnel device_fqdn is not a valid .ts.net hostname")
+		return tailscaleFunnelState{deviceID: deviceID}, oops.In(errDomain).New("tailscale funnel device_fqdn is not a valid .ts.net hostname")
 	}
-	return fqdn, deviceID, nil
+	certReady := hasNonEmptySecretField(secret.Data, fqdn+".crt") || hasNonEmptySecretField(secret.Data, "https_endpoint")
+	return tailscaleFunnelState{
+		fqdn:      fqdn,
+		deviceID:  deviceID,
+		certReady: certReady,
+	}, nil
 }
 
 const (
@@ -938,7 +954,7 @@ func (c *Client) InspectTailscaleFunnelHealth(ctx context.Context) (TailscaleFun
 		return TailscaleFunnelHealth{}, oops.In(errDomain).Wrapf(err, "list tailscale-funnel pods")
 	}
 	if !found {
-		stage, stageMsg := classifyTailscaleFunnelProgress(false, nil, "")
+		stage, stageMsg := classifyTailscaleFunnelProgress(false, nil, "", false)
 		return TailscaleFunnelHealth{
 			PodPresent:   false,
 			Stage:        stage,
@@ -951,7 +967,7 @@ func (c *Client) InspectTailscaleFunnelHealth(ctx context.Context) (TailscaleFun
 		return TailscaleFunnelHealth{}, oops.In(errDomain).Wrapf(err, "decode tailscale-funnel pod list")
 	}
 	if len(list.Items) == 0 {
-		stage, stageMsg := classifyTailscaleFunnelProgress(false, nil, "")
+		stage, stageMsg := classifyTailscaleFunnelProgress(false, nil, "", false)
 		return TailscaleFunnelHealth{
 			PodPresent:   false,
 			Stage:        stage,
@@ -961,13 +977,15 @@ func (c *Client) InspectTailscaleFunnelHealth(ctx context.Context) (TailscaleFun
 
 	newest := pickNewestPod(list.Items)
 	health := TailscaleFunnelHealth{PodPresent: true}
-	if _, deviceID, stateErr := c.readTailscaleFunnelState(ctx); stateErr == nil {
-		health.DeviceID = deviceID
+	var certReady bool
+	if state, stateErr := c.readTailscaleFunnelState(ctx); stateErr == nil {
+		health.DeviceID = state.deviceID
+		certReady = state.certReady
 	}
 
 	var logText string
 	logPath := "/api/v1/namespaces/default/pods/" + url.PathEscape(newest.Metadata.Name) + "/log?container=tailscale&tailLines=80"
-	if logBytes, found, err := c.getBody(ctx, logPath, "text/plain", 256<<10, true); err == nil && found {
+	if logBytes, found, err := c.getBody(ctx, logPath, "application/json, */*", 256<<10, true); err == nil && found {
 		logText = string(logBytes)
 		if code, msg := ClassifyTailscaleFunnelLog(logText); code != "" {
 			health.ErrorCode = code
@@ -977,7 +995,7 @@ func (c *Client) InspectTailscaleFunnelHealth(ctx context.Context) (TailscaleFun
 	}
 
 	if shouldCheckPreviousLogs(newest.Status.ContainerStatuses) {
-		if prevBytes, found, err := c.getBody(ctx, logPath+"&previous=true", "text/plain", 256<<10, true); err == nil && found {
+		if prevBytes, found, err := c.getBody(ctx, logPath+"&previous=true", "application/json, */*", 256<<10, true); err == nil && found {
 			if code, msg := ClassifyTailscaleFunnelLog(string(prevBytes)); code != "" {
 				health.ErrorCode = code
 				health.ErrorMessage = sanitizer.SanitizeString(msg)
@@ -992,7 +1010,7 @@ func (c *Client) InspectTailscaleFunnelHealth(ctx context.Context) (TailscaleFun
 		return health, nil
 	}
 
-	health.Stage, health.StageMessage = classifyTailscaleFunnelProgress(true, newest.Status.ContainerStatuses, logText)
+	health.Stage, health.StageMessage = classifyTailscaleFunnelProgress(true, newest.Status.ContainerStatuses, logText, certReady)
 	return health, nil
 }
 
@@ -1030,7 +1048,7 @@ func ClassifyTailscaleFunnelLogProgress(logText string) (string, string) {
 	return FunnelStageJoining, "Joining your tailnet..."
 }
 
-func classifyTailscaleFunnelProgress(podPresent bool, statuses []podContainerStatus, logText string) (string, string) {
+func classifyTailscaleFunnelProgress(podPresent bool, statuses []podContainerStatus, logText string, certReady bool) (string, string) {
 	if !podPresent {
 		return FunnelStageDeploying, "Deploying Tailscale Funnel pod..."
 	}
@@ -1047,7 +1065,11 @@ func classifyTailscaleFunnelProgress(podPresent bool, statuses []podContainerSta
 	if target.State.Waiting != nil || (target.State.Running == nil && target.State.Terminated == nil) {
 		return FunnelStageStarting, "Starting Tailscale Funnel container..."
 	}
-	return ClassifyTailscaleFunnelLogProgress(logText)
+	stage, msg := ClassifyTailscaleFunnelLogProgress(logText)
+	if stage == FunnelStageJoining && certReady {
+		return FunnelStageOnline, "Tailscale Funnel is online."
+	}
+	return stage, msg
 }
 
 func pickNewestPod(items []podItem) podItem {
