@@ -376,7 +376,9 @@ func TestOAuthHandler_MultiAccountSharedCallbackAndIsolation(t *testing.T) {
 	handler.ServeHTTP(getRec, httptest.NewRequest(http.MethodGet, "/oauth/google/personal/start", http.NoBody))
 	require.Equal(t, http.StatusOK, getRec.Code)
 	assert.Contains(t, getRec.Body.String(), `action="/oauth/google/personal/start"`)
-	assert.Contains(t, getRec.Body.String(), "google (personal)")
+	assert.Contains(t, getRec.Body.String(), "Connect Google")
+	assert.Contains(t, getRec.Body.String(), "personal")
+	assert.Contains(t, getRec.Body.String(), "calendar")
 
 	// Unknown account returns 404 on GET start.
 	badRec := httptest.NewRecorder()
@@ -411,7 +413,8 @@ func TestOAuthHandler_MultiAccountSharedCallbackAndIsolation(t *testing.T) {
 		cbRec := httptest.NewRecorder()
 		handler.ServeHTTP(cbRec, cbReq)
 		require.Equal(t, http.StatusOK, cbRec.Code)
-		assert.Contains(t, cbRec.Body.String(), "google ("+tc.account+") connected")
+		assert.Contains(t, cbRec.Body.String(), "Google Connected")
+		assert.Contains(t, cbRec.Body.String(), tc.account)
 	}
 
 	// Verify per-account token isolation.

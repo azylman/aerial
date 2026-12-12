@@ -15,6 +15,7 @@ go_library(
     visibility = ["//services/egress-proxy:__subpackages__"],
     deps = [
         "//pkg/httpkit",
+        "//pkg/oauthpage",
         "//pkg/sanitizer",
         "//services/eri/pkg/githubproxy",
         "//services/eri/pkg/guard",
@@ -30,6 +31,7 @@ go_test(
     srcs = [
         "broker_test.go",
         "config_test.go",
+        "oauth_http_test.go",
         "proxy_http_test.go",
     ],
     data = ["//services/eri/pkg/db:schema.sql"],

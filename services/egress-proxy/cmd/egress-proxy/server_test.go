@@ -798,7 +798,7 @@ func TestRun_HotEnableOAuthOnReload(t *testing.T) {
 		}
 		defer resp.Body.Close()
 		body, readErr := io.ReadAll(resp.Body)
-		return readErr == nil && resp.StatusCode == http.StatusOK && strings.Contains(string(body), "Authorize x")
+		return readErr == nil && resp.StatusCode == http.StatusOK && strings.Contains(string(body), "Connect X")
 	}, 2*time.Second, 20*time.Millisecond)
 
 	startAfterResp, err := http.Get("http://" + oauthLn.Addr().String() + "/oauth/x/start")

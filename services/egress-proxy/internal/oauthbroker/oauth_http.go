@@ -6,15 +6,14 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
-	"html/template"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/azylman/aerial/pkg/httpkit"
+	"github.com/azylman/aerial/pkg/oauthpage"
 )
 
 const (
@@ -25,18 +24,6 @@ const (
 	oauthPathPrefix          = "/oauth/"
 	oauthActionStart         = "start"
 	errUnknownOAuth2Provider = "unknown oauth2 provider"
-)
-
-var (
-	startConfirmationTmpl = template.Must(template.New("start").Parse(
-		`<!doctype html><html><head><meta charset="utf-8"><title>Authorize {{.Name}}</title></head><body><h1>Authorize {{.Name}}</h1><form method="POST" action="/oauth/{{.Path}}/start"><button type="submit">Continue to {{.Name}}</button></form></body></html>`,
-	))
-	callbackSuccessTmpl = template.Must(template.New("success").Parse(
-		`<!doctype html><html><head><meta charset="utf-8"><title>Connected</title></head><body><h1>{{.}} connected</h1><p>Authorization complete. You may close this window.</p></body></html>`,
-	))
-	callbackErrorTmpl = template.Must(template.New("error").Parse(
-		`<!doctype html><html><head><meta charset="utf-8"><title>Authorization Failed</title></head><body><h1>Authorization failed</h1><p>{{.}}</p></body></html>`,
-	))
 )
 
 // OAuthHandler serves the LAN-only OAuth2 browser routes:
@@ -63,7 +50,7 @@ func OAuthHandler(broker *Broker) http.Handler {
 		case oauthActionStart:
 			switch r.Method {
 			case http.MethodGet:
-				handleOAuthStartConfirm(w, broker, provider, account)
+				handleOAuthStartConfirm(w, r, broker, provider, account)
 			case http.MethodPost:
 				handleOAuthStartPost(w, r, broker, provider, account)
 			default:
@@ -115,75 +102,75 @@ func handleOAuthStatus(w http.ResponseWriter, r *http.Request, broker *Broker) {
 	httpkit.WriteJSON(w, http.StatusOK, map[string]any{"providers": statuses})
 }
 
-func handleOAuthStartConfirm(w http.ResponseWriter, broker *Broker, provider, account string) {
+func oauthStartPath(provider, account string) string {
+	if account != "" && account != DefaultAccount {
+		return "/oauth/" + url.PathEscape(provider) + "/" + url.PathEscape(account) + "/start"
+	}
+	return "/oauth/" + url.PathEscape(provider) + "/start"
+}
+
+func handleOAuthStartConfirm(w http.ResponseWriter, r *http.Request, broker *Broker, provider, account string) {
 	_, pc, acc, err := broker.lookupProviderAccount(provider, account)
 	if err != nil || pc.AuthType != AuthTypeOAuth2 {
-		writeJSONError(w, http.StatusNotFound, errUnknownOAuth2Provider)
+		writeOAuthError(w, r, http.StatusNotFound, provider, account, errUnknownOAuth2Provider, "")
 		return
 	}
 	if broker.store == nil {
-		writeJSONError(w, http.StatusServiceUnavailable, "oauth store unavailable")
+		writeOAuthError(w, r, http.StatusServiceUnavailable, provider, acc, "oauth store unavailable", "")
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	displayName := provider
-	actionPath := url.PathEscape(provider)
+	displayAcc := ""
 	if acc != DefaultAccount {
-		displayName = provider + " (" + acc + ")"
-		actionPath = url.PathEscape(provider) + "/" + url.PathEscape(acc)
+		displayAcc = acc
 	}
-	data := struct {
-		Name string
-		Path string
-	}{
-		Name: displayName,
-		Path: actionPath,
-	}
-	if writeErr := startConfirmationTmpl.Execute(w, data); writeErr != nil {
-		slog.Debug("oauthbroker: write start confirmation failed", "error", writeErr)
-	}
+	oauthpage.WriteStart(w, http.StatusOK, oauthpage.StartData{
+		Provider:   provider,
+		Account:    displayAcc,
+		ActionPath: oauthStartPath(provider, acc),
+		Scopes:     pc.EffectiveScopes(acc),
+	})
 }
 
 func handleOAuthStartPost(w http.ResponseWriter, r *http.Request, broker *Broker, provider, account string) {
 	cfg, pc, acc, err := broker.lookupProviderAccount(provider, account)
 	if err != nil || pc.AuthType != AuthTypeOAuth2 {
-		writeJSONError(w, http.StatusNotFound, errUnknownOAuth2Provider)
+		writeOAuthError(w, r, http.StatusNotFound, provider, account, errUnknownOAuth2Provider, "")
 		return
 	}
 	if broker.store == nil {
-		writeJSONError(w, http.StatusServiceUnavailable, "oauth store unavailable")
+		writeOAuthError(w, r, http.StatusServiceUnavailable, provider, acc, "oauth store unavailable", "")
 		return
 	}
+	startPath := oauthStartPath(provider, acc)
 	if !isSameOrigin(r, cfg.CallbackBaseURL) {
-		writeJSONError(w, http.StatusForbidden, "cross-origin oauth start rejected")
+		writeOAuthError(w, r, http.StatusForbidden, provider, acc, "cross-origin oauth start rejected", startPath)
 		return
 	}
 
 	clientID := pc.ResolveClientID(broker.getenv)
 	if clientID == "" {
-		writeJSONError(w, http.StatusServiceUnavailable, "provider client_id not configured")
+		writeOAuthError(w, r, http.StatusServiceUnavailable, provider, acc, "provider client_id not configured", "")
 		return
 	}
 
 	state, err := randomBase64URL(pkceRandomBytes)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "failed to generate state")
+		writeOAuthError(w, r, http.StatusInternalServerError, provider, acc, "failed to generate state", startPath)
 		return
 	}
 	verifier, err := randomBase64URL(pkceRandomBytes)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "failed to generate pkce verifier")
+		writeOAuthError(w, r, http.StatusInternalServerError, provider, acc, "failed to generate pkce verifier", startPath)
 		return
 	}
 
 	expiresAt := broker.now().Add(pkceStateTTL)
 	if err = broker.store.CreatePKCEState(r.Context(), provider, acc, state, verifier, expiresAt, MaxPendingPKCEStates); err != nil {
 		if errors.Is(err, ErrTooManyPKCEStates) {
-			writeJSONError(w, http.StatusTooManyRequests, "too many pending authorization flows")
+			writeOAuthError(w, r, http.StatusTooManyRequests, provider, acc, "too many pending authorization flows", startPath)
 			return
 		}
-		writeJSONError(w, http.StatusInternalServerError, "failed to store pkce state")
+		writeOAuthError(w, r, http.StatusInternalServerError, provider, acc, "failed to store pkce state", startPath)
 		return
 	}
 
@@ -202,7 +189,7 @@ func handleOAuthStartPost(w http.ResponseWriter, r *http.Request, broker *Broker
 
 	authURL, err := url.Parse(pc.AuthURL)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "invalid provider auth_url")
+		writeOAuthError(w, r, http.StatusInternalServerError, provider, acc, "invalid provider auth_url", "")
 		return
 	}
 	q := authURL.Query()
@@ -223,29 +210,45 @@ func handleOAuthStartPost(w http.ResponseWriter, r *http.Request, broker *Broker
 func handleOAuthCallback(w http.ResponseWriter, r *http.Request, broker *Broker, provider string) {
 	_, pc, err := broker.lookupProvider(provider)
 	if err != nil || pc.AuthType != AuthTypeOAuth2 {
-		writeJSONError(w, http.StatusNotFound, errUnknownOAuth2Provider)
+		writeOAuthError(w, r, http.StatusNotFound, provider, "", errUnknownOAuth2Provider, "")
 		return
 	}
 	if broker.store == nil {
-		writeJSONError(w, http.StatusServiceUnavailable, "oauth store unavailable")
+		writeOAuthError(w, r, http.StatusServiceUnavailable, provider, "", "oauth store unavailable", "")
 		return
 	}
 
+	// Only offer a default-account retry link before PKCE state is consumed
+	// when the provider has no named accounts; otherwise the target account is
+	// unknown until ConsumePKCEState succeeds.
+	tryAgainURL := ""
+	if len(pc.Accounts) == 0 {
+		tryAgainURL = oauthStartPath(provider, DefaultAccount)
+	}
+
 	if errCode := strings.TrimSpace(r.URL.Query().Get("error")); errCode != "" {
-		writeCallbackHTML(w, http.StatusBadRequest, callbackErrorTmpl, sanitizeErrorText(errCode))
+		oauthpage.WriteError(w, http.StatusBadRequest, oauthpage.ErrorData{
+			Provider:    provider,
+			Message:     sanitizeErrorText(errCode),
+			TryAgainURL: tryAgainURL,
+		})
 		return
 	}
 
 	state := r.URL.Query().Get("state")
 	code := r.URL.Query().Get("code")
 	if state == "" || code == "" {
-		writeCallbackHTML(w, http.StatusBadRequest, callbackErrorTmpl, "Missing state or authorization code.")
+		oauthpage.WriteError(w, http.StatusBadRequest, oauthpage.ErrorData{
+			Provider:    provider,
+			Message:     "Missing state or authorization code.",
+			TryAgainURL: tryAgainURL,
+		})
 		return
 	}
 
 	cookie, err := r.Cookie(stateCookiePrefix + provider)
 	if err != nil || !constantTimeEqual(cookie.Value, state) {
-		writeJSONError(w, http.StatusForbidden, "invalid state cookie")
+		writeOAuthError(w, r, http.StatusForbidden, provider, "", "invalid state cookie", tryAgainURL)
 		return
 	}
 
@@ -263,31 +266,59 @@ func handleOAuthCallback(w http.ResponseWriter, r *http.Request, broker *Broker,
 	account, verifier, err := broker.store.ConsumePKCEState(r.Context(), provider, state)
 	if err != nil {
 		if errors.Is(err, ErrInvalidPKCEState) {
-			writeCallbackHTML(w, http.StatusBadRequest, callbackErrorTmpl, "Authorization state expired or already used.")
+			oauthpage.WriteError(w, http.StatusBadRequest, oauthpage.ErrorData{
+				Provider:    provider,
+				Message:     "Authorization state expired or already used.",
+				TryAgainURL: tryAgainURL,
+			})
 			return
 		}
-		writeCallbackHTML(w, http.StatusInternalServerError, callbackErrorTmpl, "Failed to verify authorization state.")
+		oauthpage.WriteError(w, http.StatusInternalServerError, oauthpage.ErrorData{
+			Provider:    provider,
+			Message:     "Failed to verify authorization state.",
+			TryAgainURL: tryAgainURL,
+		})
 		return
+	}
+
+	accountTryAgainURL := oauthStartPath(provider, account)
+	displayAcc := ""
+	if account != DefaultAccount {
+		displayAcc = account
 	}
 
 	if _, err := broker.ExchangeAuthCode(r.Context(), provider, account, code, verifier); err != nil {
-		writeCallbackHTML(w, http.StatusBadGateway, callbackErrorTmpl, "Token exchange failed.")
+		oauthpage.WriteError(w, http.StatusBadGateway, oauthpage.ErrorData{
+			Provider:    provider,
+			Account:     displayAcc,
+			Message:     "Token exchange failed.",
+			TryAgainURL: accountTryAgainURL,
+		})
 		return
 	}
 
-	label := provider
-	if account != DefaultAccount {
-		label = provider + " (" + account + ")"
-	}
-	writeCallbackHTML(w, http.StatusOK, callbackSuccessTmpl, label)
+	oauthpage.WriteSuccess(w, http.StatusOK, oauthpage.SuccessData{
+		Provider: provider,
+		Account:  displayAcc,
+		Message:  "Authorization complete. You can close this window and return to Discord.",
+	})
 }
 
-func writeCallbackHTML(w http.ResponseWriter, status int, tmpl *template.Template, arg string) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(status)
-	if err := tmpl.Execute(w, arg); err != nil {
-		slog.Debug("oauthbroker: write callback html failed", "error", err)
+func writeOAuthError(w http.ResponseWriter, r *http.Request, status int, provider, account, msg, tryAgainURL string) {
+	if oauthpage.WantsHTML(r) {
+		displayAcc := ""
+		if account != DefaultAccount {
+			displayAcc = account
+		}
+		oauthpage.WriteError(w, status, oauthpage.ErrorData{
+			Provider:    provider,
+			Account:     displayAcc,
+			Message:     msg,
+			TryAgainURL: tryAgainURL,
+		})
+		return
 	}
+	writeJSONError(w, status, msg)
 }
 
 func isSameOrigin(r *http.Request, callbackBaseURL string) bool {
