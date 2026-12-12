@@ -22,6 +22,7 @@ describe('wizardStore', () => {
     window.history.replaceState(null, '', '/setup/');
     useWizardStore.setState({
       view: { kind: 'loading' },
+      activeView: 'step',
       status: null,
       currentStep: 1,
       completedSteps: deriveCompletedSteps(null),
@@ -854,5 +855,42 @@ describe('wizardStore', () => {
 
     useWizardStore.getState().setStep(5);
     expect(useWizardStore.getState().navigationDirection).toBe('forward');
+  });
+
+  it('opens hub on day2 hydrate without ?step and supports openStepFromHub and openHub', async () => {
+    const client = createApiClient({
+      fetchImpl: vi.fn<typeof fetch>(async () =>
+        new Response(
+          JSON.stringify({
+            mode: 'day2',
+            configured_keys: { DISCORD_BOT_TOKEN: true, GITHUB_APP_PRIVATE_KEY: true },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    });
+    useWizardStore.getState().setApiClient(client);
+
+    await useWizardStore.getState().hydrate({ respectQueryStep: true });
+    expect(useWizardStore.getState().activeView).toBe('hub');
+    expect(window.location.search).toBe('');
+
+    useWizardStore.getState().openStepFromHub(4);
+    expect(useWizardStore.getState().activeView).toBe('step');
+    expect(useWizardStore.getState().currentStep).toBe(4);
+    expect(useWizardStore.getState().navigationDirection).toBe('forward');
+    expect(window.location.search).toBe('?step=4');
+
+    useWizardStore.getState().openHub();
+    expect(useWizardStore.getState().activeView).toBe('hub');
+    expect(useWizardStore.getState().navigationDirection).toBe('backward');
+    expect(window.location.search).toBe('');
+
+    // Explicit ?step=3 on day2 opens step view directly.
+    window.history.replaceState(null, '', '/setup/?step=3');
+    await useWizardStore.getState().hydrate({ respectQueryStep: true });
+    expect(useWizardStore.getState().activeView).toBe('step');
+    expect(useWizardStore.getState().currentStep).toBe(3);
+    expect(window.location.search).toBe('?step=3');
   });
 });

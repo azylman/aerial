@@ -12,6 +12,7 @@ describe('App', () => {
     vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     useWizardStore.setState({
       view: { kind: 'loading' },
+      activeView: 'step',
       status: null,
       currentStep: 1,
       navigationDirection: 'forward',
@@ -30,6 +31,7 @@ describe('App', () => {
   });
 
   it('navigates across all 8 lazy-loaded steps, toggles theme, and shows banners', async () => {
+    window.history.replaceState(null, '', '/setup/?step=4');
     const client = createApiClient({
       fetchImpl: vi.fn<typeof fetch>(async (input) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
@@ -138,6 +140,7 @@ describe('App', () => {
   });
 
   it('syncs currentStep and clears banner on browser popstate without pushing duplicate history', async () => {
+    window.history.replaceState(null, '', '/setup/?step=4');
     const client = createApiClient({
       fetchImpl: vi.fn<typeof fetch>(async () =>
         new Response(
@@ -178,11 +181,18 @@ describe('App', () => {
       });
       expect(useWizardStore.getState().navigationDirection).toBe('forward');
 
-      // Same-step and missing-step popstate events are no-ops.
-      window.dispatchEvent(new PopStateEvent('popstate'));
-      window.history.replaceState(null, '', '/setup/');
+      // Same-step popstate is a no-op; missing-step popstate in day2 mode returns to hub.
       window.dispatchEvent(new PopStateEvent('popstate'));
       expect(useWizardStore.getState().currentStep).toBe(3);
+      expect(useWizardStore.getState().activeView).toBe('step');
+
+      window.history.replaceState(null, '', '/setup/');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      await waitFor(() => {
+        expect(screen.getByRole('heading', { name: 'Settings & Connections' })).toBeTruthy();
+      });
+      expect(useWizardStore.getState().activeView).toBe('hub');
+      expect(useWizardStore.getState().navigationDirection).toBe('backward');
     } finally {
       pushSpy.mockRestore();
     }
@@ -297,6 +307,7 @@ describe('App', () => {
     window.cancelIdleCallback = cancelIdle;
 
     try {
+      window.history.replaceState(null, '', '/setup/?step=4');
       const client = createApiClient({
         fetchImpl: vi.fn<typeof fetch>(async () =>
           new Response(
@@ -341,5 +352,46 @@ describe('App', () => {
       window.requestIdleCallback = origRequestIdle;
       window.cancelIdleCallback = origCancelIdle;
     }
+  });
+
+  it('opens Settings & Connections hub on day2 without ?step and supports round-trip Overview navigation', async () => {
+    const client = createApiClient({
+      fetchImpl: vi.fn<typeof fetch>(async () =>
+        new Response(
+          JSON.stringify({
+            mode: 'day2',
+            configured_keys: {
+              DISCORD_BOT_TOKEN: true,
+              GITHUB_APP_PRIVATE_KEY: true,
+              GEMINI_HARNESS_API_KEY: true,
+            },
+            discord_bot: { id: '1', username: 'aerial' },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    });
+    useWizardStore.getState().setApiClient(client);
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Settings & Connections' })).toBeTruthy();
+    });
+    expect(window.location.search).toBe('');
+    expect(screen.queryByRole('button', { name: '← Overview' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /Assistant & Discord/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Discord Connected' })).toBeTruthy();
+    });
+    expect(window.location.search).toBe('?step=2');
+
+    const backBtn = screen.getByRole('button', { name: '← Overview' });
+    fireEvent.click(backBtn);
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Settings & Connections' })).toBeTruthy();
+    });
+    expect(window.location.search).toBe('');
   });
 });

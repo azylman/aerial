@@ -3,6 +3,7 @@ import { createApiClient, type SetupApiClient } from '../api/client';
 import type { DiscordChannelInfo, StatusResponse } from '../api/schemas';
 
 export type WizardStepId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+export type ActiveView = 'hub' | 'step';
 export type NavigationDirection = 'forward' | 'backward';
 export type ThemeMode = 'dark' | 'light';
 export type BannerVariant = 'success' | 'info' | 'error';
@@ -107,6 +108,19 @@ export function syncStepQueryParam(step: WizardStepId, opts?: { push?: boolean }
     window.history.pushState({ step }, '', nextUrl);
   } else {
     window.history.replaceState({ step }, '', nextUrl);
+  }
+}
+
+export function clearStepQueryParam(opts?: { push?: boolean }): void {
+  if (typeof window === 'undefined') return;
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has('step')) return;
+  url.searchParams.delete('step');
+  const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+  if (opts?.push) {
+    window.history.pushState({ view: 'hub' }, '', nextUrl);
+  } else {
+    window.history.replaceState({ view: 'hub' }, '', nextUrl);
   }
 }
 
@@ -415,6 +429,7 @@ function applyThemeToDocument(theme: ThemeMode): void {
 
 export interface WizardState {
   view: WizardView;
+  activeView: ActiveView;
   status: StatusResponse | null;
   currentStep: WizardStepId;
   navigationDirection: NavigationDirection;
@@ -434,6 +449,8 @@ export interface WizardState {
   hydrate: (opts?: { respectQueryStep?: boolean }) => Promise<void>;
   refreshStatus: () => Promise<void>;
   setStep: (step: WizardStepId) => void;
+  openHub: () => void;
+  openStepFromHub: (step: WizardStepId) => void;
   setAssistantName: (name: string) => void;
   setAvatarUrl: (url: string | null) => void;
   setTimezone: (timezone: string) => void;
@@ -456,6 +473,7 @@ export const useWizardStore = create<WizardState>()((set, get) => {
 
   return {
     view: { kind: 'loading' },
+    activeView: 'step',
     status: null,
     currentStep: 1,
     navigationDirection: 'forward',
@@ -527,9 +545,13 @@ export const useWizardStore = create<WizardState>()((set, get) => {
           }
         }
 
-        syncStepQueryParam(nextStep);
+        const shouldOpenHub = status.mode === 'day2' && explicitStep === null;
+        if (!shouldOpenHub) {
+          syncStepQueryParam(nextStep);
+        }
         set({
           view: { kind: 'ready' },
+          activeView: shouldOpenHub ? 'hub' : 'step',
           status,
           completedSteps,
           currentStep: nextStep,
@@ -600,17 +622,38 @@ export const useWizardStore = create<WizardState>()((set, get) => {
 
     setStep(step: WizardStepId): void {
       const prevStep = get().currentStep;
-      const changed = step !== prevStep;
+      const prevView = get().activeView;
+      const changed = step !== prevStep || prevView !== 'step';
       syncStepQueryParam(step, { push: changed });
       if (changed) {
         set({
+          activeView: 'step',
           currentStep: step,
-          navigationDirection: step < prevStep ? 'backward' : 'forward',
+          navigationDirection: prevView === 'step' && step < prevStep ? 'backward' : 'forward',
           banner: null,
         });
       } else {
-        set({ currentStep: step });
+        set({ activeView: 'step', currentStep: step });
       }
+    },
+
+    openHub(): void {
+      clearStepQueryParam({ push: true });
+      set({
+        activeView: 'hub',
+        navigationDirection: 'backward',
+        banner: null,
+      });
+    },
+
+    openStepFromHub(step: WizardStepId): void {
+      syncStepQueryParam(step, { push: true });
+      set({
+        activeView: 'step',
+        currentStep: step,
+        navigationDirection: 'forward',
+        banner: null,
+      });
     },
 
     setAssistantName(name: string): void {
