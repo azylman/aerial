@@ -163,7 +163,7 @@ func WriteStart(w http.ResponseWriter, status int, data StartData) {
 		RawScopes:     rawScopes,
 		ScrubQuery:    false,
 	}
-	writePage(w, status, model, "form-action 'self' https:")
+	writePage(w, status, model, "form-action 'self' https:", "same-origin")
 }
 
 // WriteSuccess renders the OAuth completion screen with enforcing CSP and query scrubbing.
@@ -203,7 +203,7 @@ func WriteSuccess(w http.ResponseWriter, status int, data SuccessData) {
 		ReturnLabel:   retLabel,
 		ScrubQuery:    true,
 	}
-	writePage(w, status, model, "form-action 'none'")
+	writePage(w, status, model, "form-action 'none'", "no-referrer")
 }
 
 // WriteError renders the OAuth error screen with enforcing CSP and query scrubbing.
@@ -232,7 +232,7 @@ func WriteError(w http.ResponseWriter, status int, data ErrorData) {
 		TryAgainURL:   safeRelativeURL(data.TryAgainURL),
 		ScrubQuery:    true,
 	}
-	writePage(w, status, model, "form-action 'none'")
+	writePage(w, status, model, "form-action 'none'", "no-referrer")
 }
 
 // FormatProviderLabel returns a human-friendly title for an OAuth provider key.
@@ -391,7 +391,7 @@ func WantsHTML(r *http.Request) bool {
 	return strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/html")
 }
 
-func writePage(w http.ResponseWriter, status int, model pageModel, formAction string) {
+func writePage(w http.ResponseWriter, status int, model pageModel, formAction, referrerPolicy string) {
 	nonce := generateNonce()
 	model.Nonce = nonce
 	// Only static embedded assets from web/theme are cast to trusted template types.
@@ -410,7 +410,7 @@ func writePage(w http.ResponseWriter, status int, model pageModel, formAction st
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-store")
 	h.Set("Pragma", "no-cache")
-	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Referrer-Policy", referrerPolicy)
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Frame-Options", "DENY")
 	h.Del("Content-Security-Policy-Report-Only")
