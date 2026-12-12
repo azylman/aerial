@@ -11,8 +11,9 @@
   gap: 8px;
   padding: 6px 12px;
   border-radius: 999px;
-  border: 1px solid rgb(var(--ae-ink-muted-rgb) / 0.2);
-  background: var(--ae-surface-elevated);
+  border: 0.5px solid var(--ae-hairline);
+  background-color: var(--ae-inset-fill);
+  box-shadow: var(--ae-card-highlight);
   color: var(--ae-ink);
   font-family: inherit;
   font-size: 0.8rem;
@@ -27,7 +28,7 @@
 }
 
 .welcome-tz-label {
-  color: var(--ae-ink-muted);
+  color: var(--ae-subtle-ink);
   font-weight: 500;
 }
 
@@ -90,7 +91,7 @@
 .verified-bot-handle {
   font-size: 0.8rem;
   font-weight: 500;
-  color: var(--ae-ink-muted);
+  color: var(--ae-subtle-ink);
   font-family: 'JetBrains Mono', ui-monospace, monospace;
 }
 
@@ -127,7 +128,7 @@
 .step-help {
   margin: 0;
   font-size: 0.82rem;
-  color: var(--ae-ink-muted);
+  color: var(--ae-subtle-ink);
 }
 
 .manual-form-stack {
@@ -156,7 +157,7 @@
 }
 
 .channel-resolve-loading {
-  color: var(--ae-ink-muted);
+  color: var(--ae-subtle-ink);
 }
 
 .channel-verify-ok {
@@ -181,7 +182,7 @@
 .repo-bootstrap-status {
   margin-top: 8px;
   font-size: 0.84rem;
-  color: var(--ae-ink-muted);
+  color: var(--ae-subtle-ink);
 }
 
 .repo-bootstrap-done {
@@ -220,8 +221,9 @@
   margin-top: 8px;
   padding: 12px 14px;
   border-radius: 12px;
-  border: 1px solid rgb(var(--ae-warn-rgb) / 0.35);
-  background: var(--ae-surface-elevated);
+  border: 0.5px solid rgb(var(--ae-warn-rgb) / 0.35);
+  background-color: var(--ae-inset-fill);
+  box-shadow: var(--ae-card-highlight);
 }
 
 .channel-invite-body {
@@ -242,7 +244,7 @@
 .channel-invite-copy {
   margin: 0;
   font-size: 0.82rem;
-  color: var(--ae-ink-muted);
+  color: var(--ae-subtle-ink);
   line-height: 1.4;
 }
 
@@ -280,7 +282,7 @@
 .gh-manage-link {
   font-size: 0.8rem;
   font-weight: 600;
-  color: var(--ae-ink-muted);
+  color: var(--ae-subtle-ink);
   text-decoration: none;
   white-space: nowrap;
 }
@@ -303,7 +305,7 @@
 
 .gh-manual-link {
   font-size: 0.78rem;
-  color: var(--ae-ink-muted);
+  color: var(--ae-subtle-ink);
 }
 
 .cli-login-header-actions {
@@ -391,7 +393,7 @@
   align-items: center;
   gap: 8px;
   font-size: 0.82rem;
-  color: var(--ae-ink-muted);
+  color: var(--ae-subtle-ink);
   line-height: 1.4;
 }
 
@@ -438,7 +440,7 @@
 .cli-login-expired-desc {
   margin: 0;
   font-size: 0.82rem;
-  color: var(--ae-ink-muted);
+  color: var(--ae-subtle-ink);
   line-height: 1.45;
 }
 
@@ -459,8 +461,8 @@
   padding: 0;
   border-radius: 12px;
   border: 0.5px solid var(--ae-hairline);
-  background: color-mix(in srgb, var(--ae-surface-elevated) 76%, transparent);
-  box-shadow: var(--ae-specular);
+  background-color: var(--ae-inset-fill);
+  box-shadow: var(--ae-card-highlight);
   display: flex;
   flex-direction: column;
   gap: 0;
