@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"path/filepath"
 	"runtime"
@@ -24,8 +27,9 @@ const (
 	EventVMProgress = "vm:progress"
 	EventVMProfile  = "vm:profile"
 
-	defaultLogLines    = 200
-	defaultConsolePath = "/console/"
+	defaultLogLines     = 200
+	defaultConsolePath  = "/console/"
+	wizardStatusTimeout = 1500 * time.Millisecond
 )
 
 // ResourceProfile identifies the VM CPU/RAM allocation preset.
@@ -87,6 +91,7 @@ type ServiceSnapshot struct {
 	Status                  vm.VMStatus     `json:"status"`
 	Profile                 ResourceProfile `json:"profile"`
 	SupportsResourceProfile bool            `json:"supports_resource_profile"`
+	SetupComplete           bool            `json:"setup_complete"`
 	Progress                *ProgressEvent  `json:"progress,omitempty"`
 	ActiveOp                string          `json:"active_op,omitempty"`
 }
@@ -95,10 +100,13 @@ type ServiceSnapshot struct {
 type DesktopServiceConfig struct {
 	Driver                 vm.VMDriver
 	Fetcher                ImageFetcher
+	HTTPClient             *http.Client
 	Emitter                EventEmitter
 	OpenBrowser            BrowserOpener
 	Quitter                func()
 	Hider                  func()
+	SettingsShower         func()
+	OnboardingShower       func()
 	PrefsStore             PrefsStore
 	LaunchAgent            LaunchAgentManager
 	DesktopVersion         string
@@ -114,6 +122,7 @@ type DesktopServiceConfig struct {
 type DesktopService struct {
 	driver                  vm.VMDriver
 	fetcher                 ImageFetcher
+	httpClient              *http.Client
 	prefsStore              PrefsStore
 	launchAgent             LaunchAgentManager
 	desktopVersion          string
@@ -123,22 +132,25 @@ type DesktopService struct {
 	consoleURL              string
 	supportsResourceProfile bool
 
-	mu          sync.RWMutex
-	emitter     EventEmitter
-	openBrowser BrowserOpener
-	quitter     func()
-	hider       func()
-	profile     ResourceProfile
-	prefs       DesktopPrefs
-	vmCfg       vm.VMConfig
-	lastStatus  vm.VMStatus
-	progress    *ProgressEvent
-	activeOp    string
-	opCancel    context.CancelFunc
-	starting    bool
-	opStartedAt int64
-	partIndex   int
-	partCount   int
+	mu               sync.RWMutex
+	emitter          EventEmitter
+	openBrowser      BrowserOpener
+	quitter          func()
+	hider            func()
+	settingsShower   func()
+	onboardingShower func()
+	profile          ResourceProfile
+	prefs            DesktopPrefs
+	vmCfg            vm.VMConfig
+	lastStatus       vm.VMStatus
+	setupComplete    bool
+	progress         *ProgressEvent
+	activeOp         string
+	opCancel         context.CancelFunc
+	starting         bool
+	opStartedAt      int64
+	partIndex        int
+	partCount        int
 
 	pollMu     sync.Mutex
 	pollCancel context.CancelFunc
@@ -175,15 +187,25 @@ func NewDesktopService(cfg DesktopServiceConfig) (*DesktopService, error) {
 	if consoleURL == "" {
 		consoleURL = fmt.Sprintf("http://127.0.0.1:%d%s", vmCfg.GatewayPort, defaultConsolePath)
 	}
+	httpClient := cfg.HTTPClient
+	if httpClient == nil {
+		httpClient = &http.Client{
+			Transport: &http.Transport{},
+			Timeout:   wizardStatusTimeout,
+		}
+	}
 	svc := &DesktopService{
 		driver:                  cfg.Driver,
 		fetcher:                 cfg.Fetcher,
+		httpClient:              httpClient,
 		prefsStore:              cfg.PrefsStore,
 		launchAgent:             cfg.LaunchAgent,
 		emitter:                 cfg.Emitter,
 		openBrowser:             cfg.OpenBrowser,
 		quitter:                 cfg.Quitter,
 		hider:                   cfg.Hider,
+		settingsShower:          cfg.SettingsShower,
+		onboardingShower:        cfg.OnboardingShower,
 		desktopVersion:          strings.TrimSpace(cfg.DesktopVersion),
 		releaseVersion:          strings.TrimSpace(cfg.ReleaseVersion),
 		imageDir:                strings.TrimSpace(cfg.ImageDir),
@@ -230,6 +252,44 @@ func (s *DesktopService) SetHider(hider func()) {
 	s.mu.Lock()
 	s.hider = hider
 	s.mu.Unlock()
+}
+
+// SetSettingsShower attaches or replaces the callback that opens the native Settings window.
+func (s *DesktopService) SetSettingsShower(shower func()) {
+	s.mu.Lock()
+	s.settingsShower = shower
+	s.mu.Unlock()
+}
+
+// SetOnboardingShower attaches or replaces the callback that opens the native Onboarding window.
+func (s *DesktopService) SetOnboardingShower(shower func()) {
+	s.mu.Lock()
+	s.onboardingShower = shower
+	s.mu.Unlock()
+}
+
+// ShowSettings opens and focuses the dedicated native Settings window.
+func (s *DesktopService) ShowSettings() error {
+	s.mu.RLock()
+	shower := s.settingsShower
+	s.mu.RUnlock()
+	if shower == nil {
+		return oops.In(errDomain).New("settings window is not configured")
+	}
+	shower()
+	return nil
+}
+
+// ShowOnboarding opens and focuses the dedicated native Onboarding window.
+func (s *DesktopService) ShowOnboarding() error {
+	s.mu.RLock()
+	shower := s.onboardingShower
+	s.mu.RUnlock()
+	if shower == nil {
+		return oops.In(errDomain).New("onboarding window is not configured")
+	}
+	shower()
+	return nil
 }
 
 // VersionInfo returns the desktop app and VM image versions.
@@ -390,9 +450,54 @@ func (s *DesktopService) Snapshot() ServiceSnapshot {
 		Status:                  s.lastStatus,
 		Profile:                 s.profile,
 		SupportsResourceProfile: s.supportsResourceProfile,
+		SetupComplete:           s.setupComplete,
 		Progress:                prog,
 		ActiveOp:                s.activeOp,
 	}
+}
+
+type wizardStatusResponse struct {
+	Mode string `json:"mode"`
+}
+
+func (s *DesktopService) probeSetupComplete(ctx context.Context) bool {
+	probeCtx, cancel := context.WithTimeout(ctx, wizardStatusTimeout)
+	defer cancel()
+
+	rawURL, err := s.driver.ReadWizardURL(probeCtx)
+	if err != nil {
+		return false
+	}
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return false
+	}
+	statusURL := (&url.URL{
+		Scheme: parsed.Scheme,
+		Host:   parsed.Host,
+		Path:   "/api/status",
+	}).String()
+
+	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, statusURL, nil)
+	if err != nil {
+		return false
+	}
+	resp, err := s.httpClient.Do(req)
+	if err != nil {
+		return false
+	}
+	defer func() {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}()
+	if resp.StatusCode != http.StatusOK {
+		return false
+	}
+	var payload wizardStatusResponse
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return false
+	}
+	return strings.EqualFold(strings.TrimSpace(payload.Mode), "day2")
 }
 
 // Status queries the VMDriver, updates cached state, and emits a status event.
@@ -401,11 +506,22 @@ func (s *DesktopService) Status(ctx context.Context) (vm.VMStatus, error) {
 	if err != nil {
 		return vm.VMStatus{}, oops.In(errDomain).Wrapf(err, "query VM status")
 	}
-	s.mu.Lock()
-	if s.starting && st.State == vm.VMStateRunning {
+
+	s.mu.RLock()
+	starting := s.starting
+	s.mu.RUnlock()
+	if starting && st.State == vm.VMStateRunning {
 		st.State = vm.VMStateStarting
 	}
+
+	setupComplete := false
+	if st.State == vm.VMStateRunning {
+		setupComplete = s.probeSetupComplete(ctx)
+	}
+
+	s.mu.Lock()
 	s.lastStatus = st
+	s.setupComplete = setupComplete
 	emitter := s.emitter
 	s.mu.Unlock()
 
@@ -443,7 +559,7 @@ func (s *DesktopService) Start(ctx context.Context) error {
 			s.emitProgress(ProgressEvent{
 				Stage:         "resolving",
 				Indeterminate: true,
-				Message:       "Preparing Aerial VM image...",
+				Message:       "Preparing Aerial...",
 				StartedAt:     startedAt,
 			})
 			path, err := s.fetcher.Fetch(opCtx, s.releaseVersion, cfg.Arch, s.imageDir, s.downloadProgressCallback(startedAt))
@@ -464,7 +580,7 @@ func (s *DesktopService) Start(ctx context.Context) error {
 		s.emitProgress(ProgressEvent{
 			Stage:         "starting",
 			Indeterminate: true,
-			Message:       "Starting Aerial local cluster...",
+			Message:       "Starting Aerial...",
 			StartedAt:     startedAt,
 		})
 		if _, err := s.driver.EnsureImage(opCtx, cfg); err != nil {
@@ -479,7 +595,7 @@ func (s *DesktopService) Start(ctx context.Context) error {
 		s.emitProgress(ProgressEvent{
 			Stage:         "starting",
 			Indeterminate: true,
-			Message:       "Starting Aerial local cluster...",
+			Message:       "Starting Aerial...",
 			StartedAt:     startedAt,
 		})
 	}
@@ -501,7 +617,7 @@ func (s *DesktopService) Start(ctx context.Context) error {
 
 // Stop halts the local VM and refreshes status.
 func (s *DesktopService) Stop(ctx context.Context) error {
-	return s.runLifecycleOp(ctx, "stop", "stopping", "Stopping Aerial VM...", false, func() error {
+	return s.runLifecycleOp(ctx, "stop", "stopping", "Stopping Aerial...", false, func() error {
 		return s.driver.Stop(ctx)
 	}, "stop VM")
 }
@@ -509,14 +625,14 @@ func (s *DesktopService) Stop(ctx context.Context) error {
 // Restart restarts the local VM with the active memory profile.
 func (s *DesktopService) Restart(ctx context.Context) error {
 	cfg := s.currentVMConfig()
-	return s.runLifecycleOp(ctx, "restart", "restarting", "Restarting Aerial VM...", true, func() error {
+	return s.runLifecycleOp(ctx, "restart", "restarting", "Restarting Aerial...", true, func() error {
 		return s.driver.Restart(ctx, cfg)
 	}, "restart VM")
 }
 
 // Reset deletes and resets the local VM instance.
 func (s *DesktopService) Reset(ctx context.Context) error {
-	return s.runLifecycleOp(ctx, "reset", "resetting", "Resetting Aerial VM...", false, func() error {
+	return s.runLifecycleOp(ctx, "reset", "resetting", "Resetting Aerial...", false, func() error {
 		return s.driver.Reset(ctx)
 	}, "reset VM")
 }
@@ -580,7 +696,7 @@ func (s *DesktopService) GetLogs(ctx context.Context, lines int) ([]string, erro
 		booting := s.starting || s.lastStatus.State == vm.VMStateStarting
 		s.mu.RUnlock()
 		if booting {
-			return []string{"VM is still booting — cluster logs will appear once guest SSH is ready. Click Refresh in a moment."}, nil
+			return []string{"Aerial is still starting up — logs will appear in a moment. Click Refresh to check again."}, nil
 		}
 		if strings.Contains(err.Error(), "tail VM logs") {
 			return nil, err
@@ -614,7 +730,7 @@ func (s *DesktopService) RepullVMImage(ctx context.Context) error {
 	s.emitProgress(ProgressEvent{
 		Stage:         "resolving",
 		Indeterminate: true,
-		Message:       "Preparing Aerial VM image...",
+		Message:       "Preparing Aerial...",
 		StartedAt:     startedAt,
 	})
 	path, err := s.fetcher.Fetch(opCtx, s.releaseVersion, arch, s.imageDir, s.downloadProgressCallback(startedAt))
@@ -880,9 +996,9 @@ func (s *DesktopService) downloadProgressCallback(startedAt int64) installer.Pro
 		partCount := s.partCount
 		s.mu.RUnlock()
 
-		msg := "Downloading Aerial VM image..."
+		msg := "Downloading Aerial..."
 		if partIndex > 0 && partCount > 0 {
-			msg = fmt.Sprintf("Downloading Aerial VM image (part %d of %d)...", partIndex, partCount)
+			msg = fmt.Sprintf("Downloading Aerial (part %d of %d)...", partIndex, partCount)
 		}
 
 		s.emitProgress(ProgressEvent{

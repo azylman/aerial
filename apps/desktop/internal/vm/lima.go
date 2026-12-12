@@ -353,22 +353,17 @@ func parseLimaLogLine(raw string) string {
 		return ""
 	}
 	switch {
-	case strings.Contains(detail, "gvproxy API request"),
-		strings.Contains(detail, "Time sync:"),
-		strings.Contains(detail, "using DNS servers"),
-		strings.Contains(detail, "hostagent socket created"):
-		return ""
 	case strings.Contains(detail, "Starting VZ"),
 		strings.Contains(detail, "[VZ] - vm state change: running"):
-		return "Starting Linux VM (waiting for boot)..."
+		return "Starting Aerial environment..."
 	case strings.Contains(detail, "Waiting for port to become available"),
 		strings.Contains(detail, "Waiting for the guest agent"):
-		return "Waiting for VM to finish booting..."
+		return "Finishing startup..."
 	case strings.Contains(detail, "SSH Local Port"),
 		strings.Contains(detail, "READY"):
-		return "VM booted; starting k3s..."
+		return "Starting Aerial services..."
 	default:
-		return RedactWizardURL(detail)
+		return ""
 	}
 }
 
@@ -464,7 +459,7 @@ func (d *LimaDriver) Start(ctx context.Context, cfg VMConfig) error {
 			return
 		}
 		lastDetail = detail
-		d.emitProgress("booting", "Booting Aerial VM...", detail)
+		d.emitProgress("booting", "Starting Aerial...", detail)
 	}
 
 	switch status.State {
@@ -490,7 +485,7 @@ func (d *LimaDriver) Start(ctx context.Context, cfg VMConfig) error {
 			return oops.In(errDomain).With("yaml_path", yamlPath).Wrapf(err, "write aerial.yaml")
 		}
 
-		d.emitProgress("booting", "Booting Aerial VM...", "Waiting for VM to boot...")
+		d.emitProgress("booting", "Starting Aerial...", "Preparing local environment...")
 		if _, _, err := d.runLimaStreaming(ctx, onLimaLine, "start", "--name="+d.instanceName, "--tty=false", yamlPath); err != nil {
 			return err
 		}
@@ -506,13 +501,13 @@ func (d *LimaDriver) Start(ctx context.Context, cfg VMConfig) error {
 				return err
 			}
 		}
-		d.emitProgress("booting", "Booting Aerial VM...", "Waiting for VM to boot...")
+		d.emitProgress("booting", "Starting Aerial...", "Preparing local environment...")
 		if _, _, err := d.runLimaStreaming(ctx, onLimaLine, "start", "--tty=false", d.instanceName); err != nil {
 			return err
 		}
 	}
 
-	d.emitProgress("waiting_cluster", "Starting k3s and Setup Wizard...", "Waiting for Setup Wizard health check...")
+	d.emitProgress("waiting_cluster", "Starting Aerial services...", "Waiting for Aerial to become ready...")
 	return waitForHealth(ctx, d.httpClient, d.healthURL, d.healthPollInterval, d.healthTimeout, d.emitProgress)
 }
 

@@ -335,6 +335,17 @@ func (f *ReleaseFetcher) ResolveLatestVMVersion(ctx context.Context) (string, er
 	return "", oops.In(errDomain).With("url", f.releasesFeedURL).New("no published VM release found")
 }
 
+func formatByteSize(bytes uint64) string {
+	const (
+		mb = 1024 * 1024
+		gb = 1024 * 1024 * 1024
+	)
+	if bytes >= gb {
+		return fmt.Sprintf("%.1f GB", float64(bytes)/float64(gb))
+	}
+	return fmt.Sprintf("%.0f MB", float64(bytes)/float64(mb))
+}
+
 // Fetch downloads aerial-k3s-<arch>.qcow2 for version into destDir with SHA-256 verification and atomic rename.
 func (f *ReleaseFetcher) Fetch(ctx context.Context, version, arch, destDir string, progress ProgressFunc) (string, error) {
 	version = strings.TrimSpace(version)
@@ -353,7 +364,7 @@ func (f *ReleaseFetcher) Fetch(ctx context.Context, version, arch, destDir strin
 	}
 
 	if strings.EqualFold(version, "latest") {
-		f.emitStage("resolving", "Resolving latest VM release...", 0, 0)
+		f.emitStage("resolving", "Checking for latest release...", 0, 0)
 		resolved, err := f.ResolveLatestVMVersion(ctx)
 		if err != nil {
 			return "", err
@@ -361,7 +372,7 @@ func (f *ReleaseFetcher) Fetch(ctx context.Context, version, arch, destDir strin
 		version = resolved
 	}
 
-	f.emitStage("resolving", "Fetching image checksums...", 0, 0)
+	f.emitStage("resolving", "Verifying release details...", 0, 0)
 	plan, err := f.fetchChecksumPlan(ctx, version, asset)
 	if err != nil {
 		return "", err
@@ -369,7 +380,7 @@ func (f *ReleaseFetcher) Fetch(ctx context.Context, version, arch, destDir strin
 
 	destPath := filepath.Join(destDir, asset)
 	if _, statErr := os.Stat(destPath); statErr == nil {
-		f.emitStage("verifying", "Verifying cached VM image...", 0, 0)
+		f.emitStage("verifying", "Verifying downloaded files...", 0, 0)
 		if ok, err := verifyFileSHA256(destPath, plan.FullSHA256); err == nil && ok {
 			return destPath, nil
 		}
@@ -383,7 +394,7 @@ func (f *ReleaseFetcher) Fetch(ctx context.Context, version, arch, destDir strin
 		return "", oops.In(errDomain).
 			With("free_bytes", freeBytes).
 			With("required_bytes", f.minFreeBytes).
-			Errorf("insufficient free disk space: have %d bytes, need at least %d bytes", freeBytes, f.minFreeBytes)
+			Errorf("insufficient free disk space: %s available, need at least %s", formatByteSize(freeBytes), formatByteSize(f.minFreeBytes))
 	}
 
 	if len(plan.Parts) > 0 {
@@ -446,18 +457,18 @@ func (f *ReleaseFetcher) downloadPartsAndVerify(
 
 	fullHasher := sha256.New()
 	partCount := len(plan.Parts)
-	f.emitStage("resolving", "Preparing split image download...", 0, partCount)
+	f.emitStage("resolving", "Preparing download...", 0, partCount)
 	totalBytes := f.probePartsTotalBytes(ctx, version, plan.Parts)
 	var cumulativeWritten int64
 	for i, part := range plan.Parts {
-		f.emitStage("downloading", fmt.Sprintf("Downloading Aerial VM image (part %d of %d)...", i+1, partCount), i+1, partCount)
+		f.emitStage("downloading", fmt.Sprintf("Downloading Aerial (part %d of %d)...", i+1, partCount), i+1, partCount)
 		partURL := f.baseURL + "/" + version + "/" + part.Name
 		if err := f.downloadPartWithRetry(ctx, partURL, part, destDir, tmpFile, fullHasher, freeBytes, totalBytes, &cumulativeWritten, progress); err != nil {
 			return err
 		}
 	}
 
-	f.emitStage("verifying", "Verifying downloaded image checksum...", 0, 0)
+	f.emitStage("verifying", "Verifying download integrity...", 0, 0)
 	actualFullHash := hex.EncodeToString(fullHasher.Sum(nil))
 	if actualFullHash != plan.FullSHA256 {
 		return oops.In(errDomain).
@@ -646,12 +657,13 @@ func (f *ReleaseFetcher) downloadPart(
 	}
 
 	if resp.ContentLength > 0 && uint64(*cumulativeWritten)+uint64(resp.ContentLength) > freeBytes {
+		needed := uint64(*cumulativeWritten) + uint64(resp.ContentLength)
 		return "", false, oops.In(errDomain).
 			With("part", part.Name).
 			With("free_bytes", freeBytes).
 			With("written_bytes", *cumulativeWritten).
 			With("content_length", resp.ContentLength).
-			Errorf("insufficient free disk space for asset part %s: have %d bytes, need %d bytes", part.Name, freeBytes, uint64(*cumulativeWritten)+uint64(resp.ContentLength))
+			Errorf("insufficient free disk space: %s available, need %s", formatByteSize(freeBytes), formatByteSize(needed))
 	}
 
 	partTmpFile, err := os.CreateTemp(destDir, filepath.Base(part.Name)+".part-tmp-*")
@@ -769,7 +781,7 @@ func (f *ReleaseFetcher) downloadAndVerifyAttempt(
 		return false, oops.In(errDomain).
 			With("free_bytes", freeBytes).
 			With("content_length", resp.ContentLength).
-			Errorf("insufficient free disk space for asset: have %d bytes, asset is %d bytes", freeBytes, resp.ContentLength)
+			Errorf("insufficient free disk space: %s available, need %s", formatByteSize(freeBytes), formatByteSize(uint64(resp.ContentLength)))
 	}
 
 	tmpFile, err := os.CreateTemp(destDir, filepath.Base(destPath)+".tmp-*")
@@ -785,7 +797,7 @@ func (f *ReleaseFetcher) downloadAndVerifyAttempt(
 		}
 	}()
 
-	f.emitStage("downloading", "Downloading Aerial VM image...", 0, 0)
+	f.emitStage("downloading", "Downloading Aerial...", 0, 0)
 	hasher := sha256.New()
 	writer := io.MultiWriter(tmpFile, hasher)
 	if progress != nil {
