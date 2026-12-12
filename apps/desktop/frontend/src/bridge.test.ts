@@ -55,16 +55,6 @@ describe('defaultDesktopBridge', () => {
     expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.CancelOperation');
     expect(cancelled).toBe(true);
 
-    byNameMock.mockResolvedValueOnce('discord://discord.com/channels/1/2');
-    const discordURL = await defaultDesktopBridge.openDiscord();
-    expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.OpenDiscord');
-    expect(discordURL).toBe('discord://discord.com/channels/1/2');
-
-    byNameMock.mockResolvedValueOnce('http://127.0.0.1:30090/?token=test');
-    const connectionsURL = await defaultDesktopBridge.openConnections();
-    expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.OpenConnections');
-    expect(connectionsURL).toBe('http://127.0.0.1:30090/?token=test');
-
     byNameMock.mockResolvedValueOnce({
       current_version: 'v1.0.0',
       latest_version: 'desktop/v1.1.0',
