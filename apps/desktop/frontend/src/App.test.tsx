@@ -32,6 +32,7 @@ function createMockBridge(
     onStatus: (status: VMStatus) => void;
     onProgress: (progress: ProgressEvent | null) => void;
     onProfile: (profile: ResourceProfile) => void;
+    onSnapshot?: (snapshot: ServiceSnapshot) => void;
   } | null = null;
 
   const snapshot: ServiceSnapshot = initialSnapshot ?? {
@@ -50,6 +51,8 @@ function createMockBridge(
     reset: vi.fn(async () => undefined),
     openSetupWizard: vi.fn(async () => 'http://127.0.0.1:30090/?token=test'),
     openConsole: vi.fn(async () => 'http://127.0.0.1:30080/console/'),
+    openDiscord: vi.fn(async () => 'discord://discord.com/channels/987654321098765432/123456789012345678'),
+    openConnections: vi.fn(async () => 'http://127.0.0.1:30090/?token=test'),
     getLogs: vi.fn(async () => ['aerial ready', 'services healthy']),
     setResourceProfile: vi.fn(async () => undefined),
     getVersionInfo: vi.fn(async () => initialVersion),
@@ -82,6 +85,7 @@ function createMockBridge(
     emitProgress: (progress: ProgressEvent | null) => handlers?.onProgress(progress),
     emitStatus: (status: VMStatus) => handlers?.onStatus(status),
     emitProfile: (profile: ResourceProfile) => handlers?.onProfile(profile),
+    emitSnapshot: (snap: ServiceSnapshot) => handlers?.onSnapshot?.(snap),
   };
 }
 
@@ -208,6 +212,61 @@ describe('Aerial Desktop Popover View', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() => {
       expect(bridge.hide).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('renders connected-app pills, Open Discord, Manage Connections, and reacts to vm:snapshot and focus', async () => {
+    const { bridge, emitSnapshot } = createMockBridge(
+      { state: 'running' },
+      undefined,
+      undefined,
+      {
+        status: { state: 'running' },
+        profile: 'standard',
+        supports_resource_profile: true,
+        setup_complete: true,
+        wizard: {
+          discord_channel_url: 'discord://discord.com/channels/987654321098765432/123456789012345678',
+          discord_web_url: 'https://discord.com/channels/987654321098765432/123456789012345678',
+          discord_channel_name: 'general',
+          connected_apps: ['Discord', 'GitHub', 'AI Engine'],
+        },
+      },
+    );
+    render(<App bridge={bridge} />);
+
+    expect(await screen.findByText('Discord')).toBeTruthy();
+    expect(screen.getByText('GitHub')).toBeTruthy();
+    expect(screen.getByText('AI Engine')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open Discord' }));
+    await waitFor(() => {
+      expect(bridge.openDiscord).toHaveBeenCalledTimes(1);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Manage Connections' }));
+    await waitFor(() => {
+      expect(bridge.openConnections).toHaveBeenCalledTimes(1);
+    });
+
+    act(() => {
+      emitSnapshot({
+        status: { state: 'running' },
+        profile: 'standard',
+        supports_resource_profile: true,
+        setup_complete: true,
+        wizard: {
+          connected_apps: ['GitHub'],
+        },
+      });
+    });
+
+    expect(screen.queryByRole('button', { name: 'Open Discord' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Manage Connections' })).toBeTruthy();
+
+    fireEvent(window, new Event('focus'));
+    await waitFor(() => {
+      expect(bridge.getSnapshot).toHaveBeenCalledTimes(2);
     });
   });
 });

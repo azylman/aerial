@@ -76,7 +76,8 @@ describe('defaultDesktopBridge', () => {
     const offStatus = vi.fn();
     const offProgress = vi.fn();
     const offProfile = vi.fn();
-    const offs = [offStatus, offProgress, offProfile];
+    const offSnapshot = vi.fn();
+    const offs = [offStatus, offProgress, offProfile, offSnapshot];
 
     eventsOnMock.mockImplementation((name: string, cb: (ev: { data?: unknown }) => void) => {
       callbacks.set(name, cb);
@@ -86,20 +87,53 @@ describe('defaultDesktopBridge', () => {
     const onStatus = vi.fn();
     const onProgress = vi.fn();
     const onProfile = vi.fn();
-    const unsubscribe = defaultDesktopBridge.subscribe({ onStatus, onProgress, onProfile });
+    const onSnapshot = vi.fn();
+    const unsubscribe = defaultDesktopBridge.subscribe({
+      onStatus,
+      onProgress,
+      onProfile,
+      onSnapshot,
+    });
 
     callbacks.get('vm:status')?.({ data: { state: 'starting' } });
     callbacks.get('vm:progress')?.({ data: { stage: 'downloading', percent: 42 } });
     callbacks.get('vm:profile')?.({ data: { profile: 'compact' } });
+    callbacks.get('vm:snapshot')?.({
+      data: {
+        status: { state: 'running' },
+        profile: 'standard',
+        supports_resource_profile: true,
+        setup_complete: true,
+        wizard: {
+          discord_channel_url: 'discord://discord.com/channels/987654321098765432/123456789012345678',
+          discord_web_url: 'https://discord.com/channels/987654321098765432/123456789012345678',
+          discord_channel_name: 'general',
+          connected_apps: ['Discord', 'GitHub'],
+        },
+      },
+    });
 
     expect(onStatus).toHaveBeenCalledWith({ state: 'starting' });
     expect(onProgress).toHaveBeenCalledWith({ stage: 'downloading', percent: 42 });
     expect(onProfile).toHaveBeenCalledWith('compact');
+    expect(onSnapshot).toHaveBeenCalledWith({
+      status: { state: 'running' },
+      profile: 'standard',
+      supports_resource_profile: true,
+      setup_complete: true,
+      wizard: {
+        discord_channel_url: 'discord://discord.com/channels/987654321098765432/123456789012345678',
+        discord_web_url: 'https://discord.com/channels/987654321098765432/123456789012345678',
+        discord_channel_name: 'general',
+        connected_apps: ['Discord', 'GitHub'],
+      },
+    });
 
     unsubscribe();
     expect(offStatus).toHaveBeenCalledTimes(1);
     expect(offProgress).toHaveBeenCalledTimes(1);
     expect(offProfile).toHaveBeenCalledTimes(1);
+    expect(offSnapshot).toHaveBeenCalledTimes(1);
   });
 
   it('parses determinate and indeterminate ProgressEvent fields defensively', () => {
