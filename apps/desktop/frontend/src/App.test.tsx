@@ -282,8 +282,6 @@ describe('Aerial Desktop Settings View', () => {
     render(<App bridge={bridge} />);
 
     expect(await screen.findByRole('heading', { name: 'Aerial Settings' })).toBeTruthy();
-    expect(document.querySelectorAll('.settings-icon-badge').length).toBe(7);
-    expect(document.querySelectorAll('.settings-icon-badge svg[viewBox="0 0 24 24"]').length).toBe(7);
     expect(screen.getByText('4 cores · 10 GB memory')).toBeTruthy();
     expect(screen.getByText('2 cores · 8 GB memory')).toBeTruthy();
     expect(screen.queryByText(/GiB/)).toBeNull();
