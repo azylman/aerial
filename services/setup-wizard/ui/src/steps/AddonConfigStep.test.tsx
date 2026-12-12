@@ -47,6 +47,7 @@ describe('AddonConfigStep', () => {
       status: { mode: 'day2', oauth_status_error: 'OAuth proxy unreachable' },
       selectedAddons: ['google', 'bluesky'],
       addonQueueIndex: 0,
+      addonDrafts: {},
       currentStep: 7,
     });
   });
@@ -1431,5 +1432,121 @@ describe('AddonConfigStep', () => {
     expect(screen.getByText('Connected')).toBeTruthy();
 
     unmount();
+  });
+
+  it('persists non-secret Bluesky, Google, X, and Twilio drafts across unmount/remount without storing secrets', () => {
+    useWizardStore.setState({
+      status: { mode: 'day2', configured_keys: {} },
+      selectedAddons: ['bluesky', 'google', 'x', 'twilio'],
+      addonQueueIndex: 0,
+      savedAddons: {},
+      addonDrafts: {},
+    });
+
+    const first = render(<AddonConfigStep />);
+
+    // Bluesky: edit account 1 and add account 2, including secret app password.
+    fireEvent.change(screen.getByLabelText('Account nickname'), { target: { value: 'personal' } });
+    fireEvent.change(screen.getByLabelText('Handle'), { target: { value: 'alex.bsky.social' } });
+    fireEvent.change(screen.getByLabelText('App Password'), { target: { value: 'bsky-super-secret' } });
+    fireEvent.click(screen.getByRole('button', { name: '+ Add Bluesky Account' }));
+    const nicknames = screen.getAllByLabelText('Account nickname');
+    fireEvent.change(nicknames[1]!, { target: { value: 'bot' } });
+
+    // Google
+    fireEvent.click(screen.getByRole('button', { name: 'Google' }));
+    fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), { target: { value: 'g-client-id' } });
+    fireEvent.change(screen.getByLabelText('Google OAuth Client Secret'), { target: { value: 'g-super-secret' } });
+    fireEvent.change(screen.getByLabelText('Primary Email (optional)'), { target: { value: 'owner@example.com' } });
+
+    // X
+    fireEvent.click(screen.getByRole('button', { name: 'X' }));
+    fireEvent.change(screen.getByLabelText('X OAuth Client ID'), { target: { value: 'x-client-id' } });
+    fireEvent.change(screen.getByLabelText('X OAuth Client Secret'), { target: { value: 'x-super-secret' } });
+    fireEvent.change(screen.getByLabelText('HTTPS Callback Base URL'), { target: { value: 'https://x.example.com' } });
+
+    // Twilio
+    fireEvent.click(screen.getByRole('button', { name: 'Twilio' }));
+    fireEvent.change(screen.getByLabelText('Twilio Account SID'), { target: { value: 'AC999' } });
+    fireEvent.change(screen.getByLabelText('Twilio Auth Token'), { target: { value: 'twilio-super-secret' } });
+    fireEvent.change(screen.getByLabelText('Twilio Phone Number'), { target: { value: '+15550001111' } });
+    fireEvent.change(screen.getByLabelText('Gemini API Key'), { target: { value: 'gemini-super-secret' } });
+
+    // Secrets must NEVER appear in localStorage or store addonDrafts.
+    const rawStorage = window.localStorage.getItem('aerial-setup-addon-drafts') ?? '';
+    expect(rawStorage).not.toContain('bsky-super-secret');
+    expect(rawStorage).not.toContain('g-super-secret');
+    expect(rawStorage).not.toContain('x-super-secret');
+    expect(rawStorage).not.toContain('twilio-super-secret');
+    expect(rawStorage).not.toContain('gemini-super-secret');
+    const serializedStoreDrafts = JSON.stringify(useWizardStore.getState().addonDrafts);
+    expect(serializedStoreDrafts).not.toContain('bsky-super-secret');
+    expect(serializedStoreDrafts).not.toContain('g-super-secret');
+    expect(serializedStoreDrafts).not.toContain('x-super-secret');
+    expect(serializedStoreDrafts).not.toContain('twilio-super-secret');
+    expect(serializedStoreDrafts).not.toContain('gemini-super-secret');
+
+    first.unmount();
+
+    // Remount and verify non-secret fields survived and secret fields are empty.
+    useWizardStore.setState({ addonQueueIndex: 0 });
+    render(<AddonConfigStep />);
+
+    expect((screen.getAllByLabelText('Account nickname')[0] as HTMLInputElement).value).toBe('personal');
+    expect((screen.getAllByLabelText('Handle')[0] as HTMLInputElement).value).toBe('alex.bsky.social');
+    expect((screen.getAllByLabelText('App Password')[0] as HTMLInputElement).value).toBe('');
+    expect((screen.getAllByLabelText('Account nickname')[1] as HTMLInputElement).value).toBe('bot');
+
+    // Adding a third Bluesky account after remount assigns a unique id > existing ids.
+    fireEvent.click(screen.getByRole('button', { name: '+ Add Bluesky Account' }));
+    const bskyDraftIds = (useWizardStore.getState().addonDrafts.bluesky?.accounts ?? []).map((a) => a.id);
+    expect(new Set(bskyDraftIds).size).toBe(3);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Google' }));
+    expect((screen.getByLabelText('Google OAuth Client ID') as HTMLInputElement).value).toBe('g-client-id');
+    expect((screen.getByLabelText('Google OAuth Client Secret') as HTMLInputElement).value).toBe('');
+    expect((screen.getByLabelText('Primary Email (optional)') as HTMLInputElement).value).toBe('owner@example.com');
+
+    fireEvent.click(screen.getByRole('button', { name: 'X' }));
+    expect((screen.getByLabelText('X OAuth Client ID') as HTMLInputElement).value).toBe('x-client-id');
+    expect((screen.getByLabelText('X OAuth Client Secret') as HTMLInputElement).value).toBe('');
+    expect((screen.getByLabelText('HTTPS Callback Base URL') as HTMLInputElement).value).toBe('https://x.example.com');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Twilio' }));
+    expect((screen.getByLabelText('Twilio Account SID') as HTMLInputElement).value).toBe('AC999');
+    expect((screen.getByLabelText('Twilio Auth Token') as HTMLInputElement).value).toBe('');
+    expect((screen.getByLabelText('Twilio Phone Number') as HTMLInputElement).value).toBe('+15550001111');
+    expect((screen.getByLabelText('Gemini API Key') as HTMLInputElement).value).toBe('');
+  });
+
+  it('renders Configured badge on Bluesky App Password when BSKY_<ALIAS>_APP_PASSWORD is present', () => {
+    useWizardStore.setState({
+      status: {
+        mode: 'day2',
+        configured_keys: {
+          BSKY_PERSONAL_APP_PASSWORD: true,
+        },
+      },
+      selectedAddons: ['bluesky'],
+      addonQueueIndex: 0,
+      addonDrafts: {
+        bluesky: {
+          accounts: [
+            { id: 1, alias: 'personal', handle: 'alex.bsky.social', requireApproval: true, watchEvents: false },
+            { id: 2, alias: 'bot', handle: 'bot.bsky.social', requireApproval: true, watchEvents: false },
+          ],
+        },
+      },
+    });
+
+    render(<AddonConfigStep />);
+
+    const badges = screen.getAllByText('Configured');
+    expect(badges).toHaveLength(1);
+    const pwInputs = screen.getAllByLabelText('App Password');
+    const firstField = pwInputs[0]!.closest('.field');
+    const secondField = pwInputs[1]!.closest('.field');
+    expect(firstField?.textContent).toContain('Configured');
+    expect(secondField?.textContent).not.toContain('Configured');
   });
 });
