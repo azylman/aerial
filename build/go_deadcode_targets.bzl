@@ -63,6 +63,8 @@ GO_DEADCODE_TARGETS = [
     "//pkg/mcpkit/client:client_test",
     "//pkg/mcpkit/server:server",
     "//pkg/mcpkit/server:server_test",
+    "//pkg/oauthpage:oauthpage",
+    "//pkg/oauthpage:oauthpage_test",
     "//pkg/ollama:ollama",
     "//pkg/ollama:ollama_test",
     "//pkg/pgtest:pgtest",
@@ -363,4 +365,5 @@ GO_DEADCODE_TARGETS = [
     "//services/vanadis/internal/storetest:storetest_test",
     "//services/vanadis:vanadis_lib",
     "//services/vanadis:vanadis_test",
+    "//web/theme:theme_go",
 ]

@@ -1,4 +1,5 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//build:go_library.bzl", "go_library")
 load("//build:node_test.bzl", "node_test")
 
 exports_files(
@@ -33,6 +34,19 @@ js_library(
         "aerial-tile.svg",
         "aerial-tokens.css",
     ],
+    visibility = ["//visibility:public"],
+)
+
+go_library(
+    name = "theme_go",
+    srcs = ["theme.go"],
+    embedsrcs = [
+        "aerial-mark.svg",
+        "aerial-mark-light.svg",
+        "aerial-theme.js",
+        "aerial-tokens.css",
+    ],
+    importpath = "github.com/azylman/aerial/web/theme",
     visibility = ["//visibility:public"],
 )
 

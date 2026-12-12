@@ -1,0 +1,23 @@
+load("//build:go_library.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "oauthpage",
+    srcs = ["page.go"],
+    importpath = "github.com/azylman/aerial/pkg/oauthpage",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//web/theme:theme_go",
+    ],
+)
+
+go_test(
+    name = "oauthpage_test",
+    srcs = ["page_test.go"],
+    deps = [
+        ":oauthpage",
+        "//web/theme:theme_go",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)
