@@ -82,6 +82,11 @@ describe('AddonConfigStep', () => {
     });
     useWizardStore.setState({
       apiClient: makeMockClient({ configureAddon }),
+      status: {
+        mode: 'day2',
+        oauth_status_error: 'OAuth proxy unreachable',
+        google_oauth_connected: true,
+      },
       timezone: 'UTC',
       discordChannelId: '999888',
     });
@@ -276,6 +281,14 @@ describe('AddonConfigStep', () => {
     await waitFor(() => {
       expect(screen.getByText('Authorize X Accounts')).toBeTruthy();
     });
+    act(() => {
+      useWizardStore.setState({
+        status: {
+          mode: 'day2',
+          oauth_status: { providers: [{ provider: 'x', account: 'primary', connected: true }] },
+        },
+      });
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Next App →' }));
     expect(screen.getByRole('heading', { name: 'Connect Home Assistant' })).toBeTruthy();
 
@@ -336,6 +349,14 @@ describe('AddonConfigStep', () => {
     await waitFor(() => {
       expect(screen.getByText('Authorize X Accounts')).toBeTruthy();
     });
+    act(() => {
+      useWizardStore.setState({
+        status: {
+          mode: 'day2',
+          oauth_status: { providers: [{ provider: 'x', account: 'main', connected: true }] },
+        },
+      });
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Next App →' }));
     expect(screen.getByRole('heading', { name: 'Connect Cloudflare' })).toBeTruthy();
     expect(JSON.parse(window.localStorage.getItem('aerial-setup-saved-addons') ?? '{}')).toEqual({
@@ -370,15 +391,20 @@ describe('AddonConfigStep', () => {
     );
     useWizardStore.setState({
       apiClient: makeMockClient({ configureAddon }),
-      status: { mode: 'day2', configured_keys: { GOOGLE_OAUTH_CLIENT_SECRET: true } },
+      status: {
+        mode: 'day2',
+        configured_keys: { GOOGLE_OAUTH_CLIENT_SECRET: true },
+        google_oauth_connected: true,
+      },
       selectedAddons: ['google'],
       timezone: '',
       discordChannelId: '',
     });
     render(<AddonConfigStep />);
+    fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), { target: { value: 'cid-123' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save & Finish →' }));
     expect(screen.getByRole('button', { name: 'Saving...' })).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Sign in with Google' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Reconnect Google' }) as HTMLButtonElement).disabled).toBe(true);
     resolveReq({
       addon: 'google',
       mcp_servers: ['google'],
@@ -512,6 +538,14 @@ describe('AddonConfigStep', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Authorize X Accounts')).toBeTruthy();
+    });
+    act(() => {
+      useWizardStore.setState({
+        status: {
+          mode: 'day2',
+          oauth_status: { providers: [{ provider: 'x', account: 'aerialx', connected: true }] },
+        },
+      });
     });
     fireEvent.click(screen.getByRole('button', { name: 'Finish Setup →' }));
     expect(useWizardStore.getState().currentStep).toBe(8);
@@ -857,6 +891,7 @@ describe('AddonConfigStep', () => {
       status: {
         mode: 'day2',
         funnel_fqdn: 'aerial.tailnet.ts.net',
+        oauth_status: { providers: [{ provider: 'x', account: 'main', connected: true }] },
       },
     });
     await waitFor(() => {
@@ -1020,9 +1055,10 @@ describe('AddonConfigStep', () => {
     expect(screen.getByText('Authorize Google Account')).toBeTruthy();
     const fallbackInput = screen.getByLabelText('Google Account Email');
 
-    // Empty email shows validation error without calling API
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
-    expect(screen.getByRole('alert').textContent).toContain('Enter a Google email address to authorize.');
+    // Empty email disables Sign in with Google without calling API
+    const signInButton = screen.getByRole('button', { name: 'Sign in with Google' }) as HTMLButtonElement;
+    expect(signInButton.disabled).toBe(true);
+    fireEvent.click(signInButton);
     expect(startGoogleAuth).not.toHaveBeenCalled();
 
     // Enter fallback email and start auth
@@ -1038,11 +1074,12 @@ describe('AddonConfigStep', () => {
     });
 
     await waitFor(() => {
-      const signInLink = screen.getByRole('link', { name: 'Ready — Continue to Google Sign-In ↗' });
+      const signInLink = screen.getByRole('link', { name: 'Continue to Google Sign-In ↗' });
       expect(signInLink.getAttribute('href')).toBe('https://accounts.google.com/o/oauth2/auth?state=xyz');
       expect(signInLink.getAttribute('target')).toBe('_blank');
       expect(signInLink.getAttribute('rel')).toBe('noopener noreferrer');
     });
+    expect(screen.queryByRole('button', { name: 'Sign in with Google' })).toBeNull();
     expect(
       screen.getByText('Your sign-in link is ready. Click the button above to authorize your Google account in a new tab.'),
     ).toBeTruthy();
@@ -1414,7 +1451,7 @@ describe('AddonConfigStep', () => {
       // Retry succeeds: saves first, then starts Google OAuth.
       fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
       await waitFor(() => {
-        expect(screen.getByRole('link', { name: 'Ready — Continue to Google Sign-In ↗' }).getAttribute('href')).toBe(
+        expect(screen.getByRole('link', { name: 'Continue to Google Sign-In ↗' }).getAttribute('href')).toBe(
           'https://accounts.google.com/o/oauth2/auth?state=autosaved',
         );
       });
@@ -1524,7 +1561,7 @@ describe('AddonConfigStep', () => {
       });
 
       expect(startGoogleAuth).toHaveBeenCalledTimes(2);
-      expect(screen.getByRole('link', { name: 'Ready — Continue to Google Sign-In ↗' }).getAttribute('href')).toBe(
+      expect(screen.getByRole('link', { name: 'Continue to Google Sign-In ↗' }).getAttribute('href')).toBe(
         'https://accounts.google.com/o/oauth2/auth?state=ready',
       );
       expect(
@@ -1708,8 +1745,9 @@ describe('AddonConfigStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
 
     await waitFor(() => {
-      expect(screen.getByRole('link', { name: 'Ready — Continue to Google Sign-In ↗' })).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Continue to Google Sign-In ↗' })).toBeTruthy();
     });
+    expect(screen.queryByRole('button', { name: 'Sign in with Google' })).toBeNull();
     expect(
       screen.getByText('Your sign-in link is ready. Click the button above to authorize your Google account in a new tab.'),
     ).toBeTruthy();
@@ -1743,7 +1781,7 @@ describe('AddonConfigStep', () => {
       expect(screen.getByRole('button', { name: 'Reconnect Google' })).toBeTruthy();
     });
 
-    expect(screen.queryByRole('link', { name: 'Ready — Continue to Google Sign-In ↗' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Continue to Google Sign-In ↗' })).toBeNull();
     expect(
       screen.queryByText('Your sign-in link is ready. Click the button above to authorize your Google account in a new tab.'),
     ).toBeNull();
@@ -1755,7 +1793,7 @@ describe('AddonConfigStep', () => {
     // Clicking Reconnect Google keeps the sign-in link visible while connected.
     fireEvent.click(screen.getByRole('button', { name: 'Reconnect Google' }));
     await waitFor(() => {
-      expect(screen.getByRole('link', { name: 'Ready — Continue to Google Sign-In ↗' })).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Continue to Google Sign-In ↗' })).toBeTruthy();
     });
     expect(screen.getByText('Connected')).toBeTruthy();
 
@@ -1876,5 +1914,158 @@ describe('AddonConfigStep', () => {
     const secondField = pwInputs[1]!.closest('.field');
     expect(firstField?.textContent).toContain('Configured');
     expect(secondField?.textContent).not.toContain('Configured');
+  });
+
+  it('gates Google progression until credentials and OAuth sign-in are complete while keeping Skip App available', () => {
+    useWizardStore.setState({
+      status: { mode: 'day2', configured_keys: {}, google_oauth_connected: false },
+      selectedAddons: ['google', 'cloudflare'],
+      addonQueueIndex: 0,
+    });
+
+    render(<AddonConfigStep />);
+
+    const saveBtn = screen.getByRole('button', { name: 'Save & Continue →' }) as HTMLButtonElement;
+    const skipBtn = screen.getByRole('button', { name: 'Skip App' }) as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(true);
+    expect(skipBtn.disabled).toBe(false);
+    expect(screen.getByRole('status').textContent).toContain('Enter your Google OAuth Client ID and Client Secret');
+
+    fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), { target: { value: 'cid-123' } });
+    fireEvent.change(screen.getByLabelText('Google OAuth Client Secret'), { target: { value: 'csec-456' } });
+
+    expect(saveBtn.disabled).toBe(true);
+    expect(screen.getByRole('status').textContent).toBe(
+      'Sign in with Google above to continue, or click Skip App.',
+    );
+
+    // Sign in with Google is disabled until an email is entered
+    const signInBtn = screen.getByRole('button', { name: 'Sign in with Google' }) as HTMLButtonElement;
+    expect(signInBtn.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Google Account Email'), { target: { value: 'alex@example.com' } });
+    expect(signInBtn.disabled).toBe(false);
+
+    // Once Google OAuth is connected, Save & Continue unlocks and hint clears
+    act(() => {
+      useWizardStore.setState({
+        status: { mode: 'day2', configured_keys: {}, google_oauth_connected: true },
+      });
+    });
+    expect(saveBtn.disabled).toBe(false);
+    expect(screen.queryByText('Sign in with Google above to continue, or click Skip App.')).toBeNull();
+  });
+
+  it('gates Bluesky, Home Assistant, Cloudflare, and Twilio progression until required fields or configured_keys are satisfied', () => {
+    useWizardStore.setState({
+      status: { mode: 'day2', configured_keys: {} },
+      selectedAddons: ['bluesky', 'homeassistant', 'cloudflare', 'twilio'],
+      addonQueueIndex: 0,
+    });
+
+    render(<AddonConfigStep />);
+
+    // Bluesky: disabled until handle + app password (or configured_keys) are present
+    expect((screen.getByRole('button', { name: 'Save & Continue →' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('status').textContent).toContain('Bluesky');
+    fireEvent.change(screen.getByLabelText('Handle'), { target: { value: 'aerial.bsky.social' } });
+    expect((screen.getByRole('button', { name: 'Save & Continue →' }) as HTMLButtonElement).disabled).toBe(true);
+    act(() => {
+      useWizardStore.setState({
+        status: { mode: 'day2', configured_keys: { BSKY_MAIN_APP_PASSWORD: true } },
+      });
+    });
+    expect((screen.getByRole('button', { name: 'Save & Continue →' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByRole('status')).toBeNull();
+
+    // Home Assistant: disabled until HA token or configured_keys.HA_TOKEN
+    fireEvent.click(screen.getByRole('button', { name: 'Skip App' }));
+    expect((screen.getByRole('button', { name: 'Save & Continue →' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('status').textContent).toContain('Home Assistant');
+    fireEvent.change(screen.getByLabelText('Home Assistant Connection URL'), {
+      target: { value: 'http://ha.local:8086/mcp' },
+    });
+    expect((screen.getByRole('button', { name: 'Save & Continue →' }) as HTMLButtonElement).disabled).toBe(false);
+
+    // Cloudflare: disabled until CF token or configured_keys.CLOUDFLARE_MCP_TOKEN
+    fireEvent.click(screen.getByRole('button', { name: 'Skip App' }));
+    expect((screen.getByRole('button', { name: 'Save & Continue →' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('status').textContent).toContain('Cloudflare');
+    act(() => {
+      useWizardStore.setState({
+        status: { mode: 'day2', configured_keys: { CLOUDFLARE_MCP_TOKEN: true } },
+      });
+    });
+    expect((screen.getByRole('button', { name: 'Save & Continue →' }) as HTMLButtonElement).disabled).toBe(false);
+
+    // Twilio: disabled until all required fields (or configured_keys) are satisfied
+    fireEvent.click(screen.getByRole('button', { name: 'Skip App' }));
+    expect((screen.getByRole('button', { name: 'Save & Finish →' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('status').textContent).toContain('Twilio');
+    fireEvent.change(screen.getByLabelText('Twilio Account SID'), { target: { value: 'AC123' } });
+    fireEvent.change(screen.getByLabelText('Twilio Auth Token'), { target: { value: 'tok-1' } });
+    fireEvent.change(screen.getByLabelText('Twilio Phone Number'), { target: { value: '+15551234567' } });
+    fireEvent.change(screen.getByLabelText('Public Webhook Base URL'), {
+      target: { value: 'https://voice.example.com' },
+    });
+    expect((screen.getByRole('button', { name: 'Save & Finish →' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Gemini API Key'), { target: { value: 'gem-1' } });
+    expect((screen.getByRole('button', { name: 'Save & Finish →' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('gates X Next App button after save until all X accounts are connected while keeping Skip App available', async () => {
+    const configureAddon = vi.fn().mockResolvedValue({
+      addon: 'x',
+      mcp_servers: ['x-main'],
+      callback_urls: [],
+      require_approval_tools: [],
+    });
+
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon }),
+      status: { mode: 'day2', configured_keys: {} },
+      selectedAddons: ['x', 'cloudflare'],
+      addonQueueIndex: 0,
+    });
+
+    render(<AddonConfigStep />);
+
+    // Before save: Save & Continue disabled until required fields are filled
+    expect((screen.getByRole('button', { name: 'Save & Continue →' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('X OAuth Client ID'), { target: { value: 'x-cid' } });
+    fireEvent.change(screen.getByLabelText('X OAuth Client Secret'), { target: { value: 'x-sec' } });
+    fireEvent.change(screen.getByLabelText('HTTPS Callback Base URL'), {
+      target: { value: 'https://oauth.example.com' },
+    });
+    expect((screen.getByRole('button', { name: 'Save & Continue →' }) as HTMLButtonElement).disabled).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Continue →' }));
+    await waitFor(() => {
+      expect(screen.getByText('Authorize X Accounts')).toBeTruthy();
+    });
+
+    // After save: Next App is disabled while account is unconnected, and Skip App is still rendered
+    const nextBtn = screen.getByRole('button', { name: 'Next App →' }) as HTMLButtonElement;
+    expect(nextBtn.disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Skip App' })).toBeTruthy();
+    expect(
+      screen.getByText('Authorize all X accounts above to continue, or click Skip App.'),
+    ).toBeTruthy();
+
+    // Once connected, Next App unlocks and Skip App disappears
+    act(() => {
+      useWizardStore.setState({
+        status: {
+          mode: 'day2',
+          configured_keys: { X_OAUTH_CLIENT_SECRET: true },
+          oauth_status: { providers: [{ provider: 'x', account: 'main', connected: true }] },
+        },
+      });
+    });
+    expect(nextBtn.disabled).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Skip App' })).toBeNull();
+    expect(
+      screen.queryByText('Authorize all X accounts above to continue, or click Skip App.'),
+    ).toBeNull();
   });
 });
