@@ -70,15 +70,20 @@ function buildAppSlug(assistantName: string): string {
   return `${slug || 'aerial'}-config-app`;
 }
 
+function appendPopupParam(rawUrl: string): string {
+  const parsed = new URL(rawUrl, window.location.href);
+  parsed.searchParams.set('popup', '1');
+  return parsed.toString();
+}
+
 export default function RepoStep() {
-  const { status, assistantName, timezone, discordChannelId, setTimezone, apiClient, setStep, refreshStatus } =
+  const { status, assistantName, timezone, discordChannelId, apiClient, setStep, refreshStatus } =
     useWizardStore(
       useShallow((s) => ({
         status: s.status,
         assistantName: s.assistantName,
         timezone: s.timezone,
         discordChannelId: s.discordChannelId,
-        setTimezone: s.setTimezone,
         apiClient: s.apiClient,
         setStep: s.setStep,
         refreshStatus: s.refreshStatus,
@@ -105,6 +110,15 @@ export default function RepoStep() {
   const initialParamsCheckedRef = useRef(false);
   const initialInstallIdRef = useRef<number | undefined>(undefined);
   const loadingInstallationsRef = useRef(false);
+  const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (advanceTimerRef.current !== null) {
+        clearTimeout(advanceTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (isAlreadyConnected) return;
@@ -181,21 +195,21 @@ export default function RepoStep() {
             {GITHUB_HERO_ICON}
           </div>
           <h1 id="step-repo-heading" className="screen-title">
-            Link Config Repo
+            Connect GitHub
           </h1>
           <p className="screen-subtitle">
-            Your GitHub configuration repository is already connected and synced.
+            Your private GitHub repository is already connected and syncing automatically.
           </p>
         </div>
 
         <div className="repo-connected-card">
           {CONNECTED_CHECK_ICON}
           <div className="repo-connected-body">
-            <strong>Configuration Repository Connected</strong>
+            <strong>GitHub Repository Connected</strong>
             {status?.mode_info?.config_repo_url ? (
               <span className="repo-url-code">{status.mode_info.config_repo_url}</span>
             ) : (
-              <span className="step-help">GitOps repository is active.</span>
+              <span className="step-help">Automatic sync is active.</span>
             )}
           </div>
         </div>
@@ -222,7 +236,7 @@ export default function RepoStep() {
     setFeedback(null);
     try {
       const redirectUrl = new URL('./api/github/callback', window.location.href).toString();
-      const setupUrl = new URL('./api/github/setup-callback', window.location.href).toString();
+      const setupUrl = new URL('./api/github/setup-callback?popup=1', window.location.href).toString();
       const res = await apiClient.createGitHubManifest({
         name: buildAppSlug(assistantName),
         url: window.location.origin,
@@ -275,13 +289,13 @@ export default function RepoStep() {
       }
 
       const res = await apiClient.bootstrap(req);
-      const actions: string[] = ['Linked repository to cluster GitOps'];
+      const actions: string[] = ['Connected your private repository'];
       if (res.direct_commit) {
-        actions.push('Committed initial configuration to main');
+        actions.push('Saved initial settings to your repository');
       } else if (res.identity_pr?.html_url || res.identity_pr?.url) {
-        actions.push('Opened initial configuration pull request');
+        actions.push('Created initial settings update');
       } else if (res.overrides_patched) {
-        actions.push('Updated cluster configuration');
+        actions.push('Updated your assistant settings');
       }
       if (res.identity_rule_rendered) {
         actions.push(`Configured ${assistantName} identity`);
@@ -301,7 +315,10 @@ export default function RepoStep() {
       }));
       void refreshStatus();
       setBootstrapState({ kind: 'done', actions });
-      setStep(4);
+      advanceTimerRef.current = setTimeout(() => {
+        advanceTimerRef.current = null;
+        setStep(4);
+      }, 900);
     } catch (err: unknown) {
       setBootstrapState({ kind: 'idle' });
       setFeedback({ variant: 'error', message: formatErr(err) });
@@ -321,10 +338,10 @@ export default function RepoStep() {
           {GITHUB_HERO_ICON}
         </div>
         <h1 id="step-repo-heading" className="screen-title">
-          Link Config Repo
+          Connect GitHub
         </h1>
         <p className="screen-subtitle">
-          Create a private config repo from{' '}
+          Create a private repository from{' '}
           <a
             href="https://github.com/azylman/aerial-config-example"
             target="_blank"
@@ -332,7 +349,7 @@ export default function RepoStep() {
           >
             azylman/aerial-config-example
           </a>
-          , connect a GitHub App, and select your repo.
+          , connect a GitHub App, and select your repository.
         </p>
       </div>
 
@@ -354,7 +371,7 @@ export default function RepoStep() {
               <span className="gh-step-num done" aria-hidden="true">
                 {MINI_CHECK_ICON}
               </span>
-              <span className="gh-step-done-label">Private config repo ready</span>
+              <span className="gh-step-done-label">Private repository ready</span>
             </div>
           </div>
         ) : (
@@ -364,7 +381,7 @@ export default function RepoStep() {
                 <span className="gh-step-num" aria-hidden="true">
                   1
                 </span>
-                <h2 className="gh-step-title">Create your private config repo</h2>
+                <h2 className="gh-step-title">Create your private repository</h2>
               </div>
             </div>
             <p className="gh-step-sub">
@@ -417,13 +434,13 @@ export default function RepoStep() {
             </div>
             <p className="gh-step-sub">
               {appConfigured
-                ? 'Choose "Only select repositories" and pick your private config repo.'
-                : 'Grants scoped access only to your config repo.'}
+                ? 'Choose "Only select repositories" and pick your private repository.'
+                : 'Grants scoped access only to your private repository.'}
             </p>
             <div className="gh-step-actions">
               {appConfigured && installationsData?.install_url ? (
                 <a
-                  href={installationsData.install_url}
+                  href={appendPopupParam(installationsData.install_url)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="btn btn-ok btn-sm"
@@ -462,7 +479,7 @@ export default function RepoStep() {
                 >
                   {bootstrapState.kind === 'done' ? MINI_CHECK_ICON : '3'}
                 </span>
-                <h2 className="gh-step-title">Select your config repo</h2>
+                <h2 className="gh-step-title">Select your repository</h2>
                 {bootstrapState.kind === 'done' ? (
                   <span className="badge badge-ok">Connected</span>
                 ) : null}
@@ -506,7 +523,7 @@ export default function RepoStep() {
               </div>
             ) : (
               <div className="field">
-                <label htmlFor="repo-url-input">Config Repo URL</label>
+                <label htmlFor="repo-url-input">Repository URL</label>
                 <input
                   id="repo-url-input"
                   type="url"
@@ -526,7 +543,7 @@ export default function RepoStep() {
 
             {bootstrapState.kind === 'running' ? (
               <div className="repo-bootstrap-status" role="status">
-                Linking repository, writing initial configuration, and starting GitOps sync…
+                Connecting your repository and saving initial settings…
               </div>
             ) : bootstrapState.kind === 'done' ? (
               <div className="repo-bootstrap-done" role="status">
@@ -549,7 +566,7 @@ export default function RepoStep() {
                 <span className="gh-step-num gh-step-num-muted" aria-hidden="true">
                   3
                 </span>
-                <h2 className="gh-step-title">Select your config repo</h2>
+                <h2 className="gh-step-title">Select your repository</h2>
               </div>
               {loadingInstallations ? (
                 <span className="step-help" role="status">
@@ -567,22 +584,6 @@ export default function RepoStep() {
             </div>
           </div>
         )}
-
-        <details className="advanced-disclosure">
-          <summary>Advanced · {timezone || 'America/Los_Angeles'}</summary>
-          <div className="advanced-body">
-            <div className="field">
-              <label htmlFor="repo-timezone-input">Timezone</label>
-              <input
-                id="repo-timezone-input"
-                type="text"
-                value={timezone}
-                onChange={(e) => setTimezone(e.target.value)}
-                placeholder="America/Los_Angeles"
-              />
-            </div>
-          </div>
-        </details>
 
         {feedback ? (
           <StatusBanner

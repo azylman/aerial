@@ -154,41 +154,47 @@ export default function AddonsPickerStep() {
       ) : null}
 
       {loadView.kind === 'ready' ? (
-        <div className="connector-grid" role="group" aria-label="Available integrations">
-          {loadView.addons.map((addon) => {
-            const selected = selectedAddons.includes(addon.name);
-            const configured = isAddonConfigured(addon.name, status);
-            const sub = ADDON_SUBTITLES[addon.name] ?? 'Integration';
-            const icon = ADDON_LOGOS[addon.name] ?? DEFAULT_ADDON_LOGO;
+        <div className="connector-picker-stack" role="group" aria-label="Available integrations">
+          <div className="connector-grid">
+            {loadView.addons.map((addon) => {
+              const selected = selectedAddons.includes(addon.name);
+              const configured = isAddonConfigured(addon.name, status);
+              const sub = ADDON_SUBTITLES[addon.name] ?? 'Integration';
+              const icon = ADDON_LOGOS[addon.name] ?? DEFAULT_ADDON_LOGO;
 
-            return (
-              <button
-                key={addon.name}
-                type="button"
-                className={selected ? 'connector-tile selected' : 'connector-tile'}
-                aria-pressed={selected}
-                onClick={() => handleToggle(addon.name)}
-              >
-                <span className="tile-check" aria-hidden="true">
-                  {CHECK_ICON}
-                </span>
-                <span className="connector-tile-icon" aria-hidden="true">
-                  {icon}
-                </span>
-                <span className="connector-tile-name">{addon.display_name}</span>
-                <span className="connector-tile-sub">{sub}</span>
-                {configured ? (
-                  <span className="badge badge-ok">
+              return (
+                <button
+                  key={addon.name}
+                  type="button"
+                  className={selected ? 'connector-tile selected' : 'connector-tile'}
+                  aria-pressed={selected}
+                  onClick={() => handleToggle(addon.name)}
+                >
+                  <span className="tile-check" aria-hidden="true">
                     {CHECK_ICON}
-                    Configured
                   </span>
-                ) : null}
-              </button>
-            );
-          })}
+                  <span className="connector-tile-icon" aria-hidden="true">
+                    {icon}
+                  </span>
+                  <span className="connector-tile-name">{addon.display_name}</span>
+                  <span className="connector-tile-sub">{sub}</span>
+                  {configured ? (
+                    <span className="badge badge-ok">
+                      {CHECK_ICON}
+                      Configured
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
           <button
             type="button"
-            className={selectedAddons.includes('custom') ? 'connector-tile selected' : 'connector-tile'}
+            className={
+              selectedAddons.includes('custom')
+                ? 'connector-tile connector-custom-row selected'
+                : 'connector-tile connector-custom-row'
+            }
             aria-pressed={selectedAddons.includes('custom')}
             onClick={() => handleToggle('custom')}
           >
@@ -198,8 +204,10 @@ export default function AddonsPickerStep() {
             <span className="connector-tile-icon" aria-hidden="true">
               {ADDON_LOGOS['custom']}
             </span>
-            <span className="connector-tile-name">Add your own</span>
-            <span className="connector-tile-sub">Custom app or MCP</span>
+            <span className="connector-custom-copy">
+              <span className="connector-tile-name">Add your own</span>
+              <span className="connector-tile-sub">Custom app or integration</span>
+            </span>
           </button>
         </div>
       ) : null}
@@ -209,7 +217,11 @@ export default function AddonsPickerStep() {
           ← Back
         </button>
         <div className="footer-right">
-          <button type="button" className="btn btn-primary" onClick={handlePrimaryAction}>
+          <button
+            type="button"
+            className={selectedCount === 0 ? 'btn btn-secondary' : 'btn btn-primary'}
+            onClick={handlePrimaryAction}
+          >
             {primaryActionLabel}
           </button>
         </div>

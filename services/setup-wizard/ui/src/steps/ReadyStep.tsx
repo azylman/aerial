@@ -8,6 +8,32 @@ import {
 import './addon-ready-steps.css';
 
 const READY_ACTIVATED_CHANNEL_KEY = 'aerial-setup-ready-activated-channel';
+const SELECTED_ENGINE_KEY = 'aerial-setup-selected-engine';
+
+const ENGINE_DISPLAY_NAMES: Readonly<Record<string, string>> = {
+  agy: 'Antigravity',
+  claude: 'Claude',
+  codex: 'OpenAI Codex',
+  gemini: 'Gemini',
+  muse: 'Muse',
+};
+
+const ENGINE_KEY_TO_NAME: ReadonlyArray<readonly [string, string]> = [
+  ['ANTIGRAVITY_OAUTH_TOKEN', 'Antigravity'],
+  ['CLAUDE_CODE_OAUTH_TOKEN', 'Claude'],
+  ['CODEX_AUTH_JSON', 'OpenAI Codex'],
+  ['GEMINI_HARNESS_API_KEY', 'Gemini'],
+  ['MUSE_AUTH_JSON', 'Muse'],
+];
+
+const ADDON_DISPLAY_NAMES: Readonly<Record<string, string>> = {
+  google: 'Google',
+  homeassistant: 'Home Assistant',
+  cloudflare: 'Cloudflare',
+  bluesky: 'Bluesky',
+  x: 'X',
+  twilio: 'Twilio',
+};
 
 type IntroState =
   | { kind: 'idle' }
@@ -66,6 +92,7 @@ export default function ReadyStep() {
   const timezone = useWizardStore((s) => s.timezone);
   const discordChannelId = useWizardStore((s) => s.discordChannelId);
   const discordChannelName = useWizardStore((s) => s.discordChannelName);
+  const savedAddons = useWizardStore((s) => s.savedAddons);
   const setStep = useWizardStore((s) => s.setStep);
   const refreshStatus = useWizardStore((s) => s.refreshStatus);
 
@@ -79,10 +106,26 @@ export default function ReadyStep() {
   const [routinesState, setRoutinesState] = useState<RoutinesState>(() =>
     isAlreadyActivated ? { kind: 'active' } : { kind: 'idle' },
   );
+  const [copiedPrompt, setCopiedPrompt] = useState<string | null>(null);
   const activatedChannelRef = useRef<string | null>(isAlreadyActivated ? targetChannel : null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const normalizedChannelName = discordChannelName.trim().replace(/^#+/, '');
   const channelLabel = normalizedChannelName ? `#${normalizedChannelName}` : '';
   const tz = timezone.trim() || 'America/Los_Angeles';
+
+  const hasClusterCounts = (status?.cluster?.pods_total ?? 0) > 0;
+  const isClusterReady = Boolean(
+    hasClusterCounts && (status?.cluster?.pods_ready ?? 0) >= (status?.cluster?.pods_total ?? 0),
+  );
+  const isServicesStarting = hasClusterCounts && !isClusterReady;
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     void refreshStatus();
@@ -129,14 +172,18 @@ export default function ReadyStep() {
     if (!targetChannel || activatedChannelRef.current === targetChannel) {
       return;
     }
-    activatedChannelRef.current = targetChannel;
     if (safeLocalStorageGet(READY_ACTIVATED_CHANNEL_KEY) === targetChannel) {
+      activatedChannelRef.current = targetChannel;
       setIntroState({ kind: 'sent' });
       setRoutinesState({ kind: 'active' });
       return;
     }
+    if (!isClusterReady && hasClusterCounts) {
+      return;
+    }
+    activatedChannelRef.current = targetChannel;
     void runActivation(targetChannel);
-  }, [runActivation, targetChannel]);
+  }, [hasClusterCounts, isClusterReady, runActivation, targetChannel]);
 
   async function handleResendIntro(): Promise<void> {
     if (!targetChannel) return;
@@ -160,14 +207,56 @@ export default function ReadyStep() {
       ? `https://discord.com/channels/${guildId}/${targetChannel}`
       : 'https://discord.com/channels/@me';
 
-  const hasClusterCounts = (status?.cluster?.pods_total ?? 0) > 0;
-  const isClusterReady = Boolean(
-    hasClusterCounts && (status?.cluster?.pods_ready ?? 0) >= (status?.cluster?.pods_total ?? 0),
-  );
-  const isServicesStarting = hasClusterCounts && !isClusterReady;
   const isFunnelActive = Boolean(
     status?.funnel_fqdn || status?.configured_keys?.['TAILSCALE_AUTHKEY'],
   );
+
+  const configuredKeys = status?.configured_keys ?? {};
+  const storedEngineId = safeLocalStorageGet(SELECTED_ENGINE_KEY)?.trim() ?? '';
+  const activeEngineName =
+    ENGINE_DISPLAY_NAMES[storedEngineId] ??
+    ENGINE_KEY_TO_NAME.find(([k]) => Boolean(configuredKeys[k]))?.[1] ??
+    'Configured';
+
+  const hasBlueskyKey = Object.entries(configuredKeys).some(
+    ([k, v]) => v && k.startsWith('BSKY_') && k.endsWith('_APP_PASSWORD'),
+  );
+  const addonActiveFlags: ReadonlyArray<readonly [string, boolean]> = [
+    ['google', Boolean(savedAddons['google'] || configuredKeys['GOOGLE_OAUTH_CLIENT_SECRET'] || status?.google_oauth_connected)],
+    ['homeassistant', Boolean(savedAddons['homeassistant'] || configuredKeys['HA_TOKEN'])],
+    ['cloudflare', Boolean(savedAddons['cloudflare'] || configuredKeys['CLOUDFLARE_MCP_TOKEN'])],
+    ['bluesky', Boolean(savedAddons['bluesky'] || hasBlueskyKey)],
+    ['x', Boolean(savedAddons['x'] || configuredKeys['X_OAUTH_CLIENT_SECRET'])],
+    ['twilio', Boolean(savedAddons['twilio'] || configuredKeys['TWILIO_AUTH_TOKEN'])],
+  ];
+  const connectedApps = addonActiveFlags
+    .filter(([, active]) => active)
+    .map(([id]) => ADDON_DISPLAY_NAMES[id]!);
+
+  const thirdPrompt = connectedApps.includes('Google')
+    ? 'Check my calendar for today'
+    : 'Give me a quick morning briefing';
+  const starterPrompts: string[] = [
+    `Hey ${assistantName}, what can you help me with?`,
+    'Set a reminder for tomorrow at 9 AM',
+    thirdPrompt,
+  ];
+
+  async function handleCopyPrompt(prompt: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(prompt);
+      setCopiedPrompt(prompt);
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopiedPrompt(null);
+      }, 1500);
+    } catch {
+      // Clipboard write may be rejected in restricted contexts.
+    }
+  }
 
   useEffect(() => {
     if (!isServicesStarting) return;
@@ -229,16 +318,20 @@ export default function ReadyStep() {
       ? `${channelLabel || 'Connected'} · Intro sent`
       : introState.kind === 'error'
         ? `${channelLabel || 'Connected'} · Intro failed`
-        : targetChannel
-          ? `${channelLabel || 'Connected'} · Sending intro...`
-          : 'Connected';
+        : isServicesStarting
+          ? `${channelLabel || 'Connected'} · Waiting for services…`
+          : targetChannel
+            ? `${channelLabel || 'Connected'} · Sending intro...`
+            : 'Connected';
 
   const routinesStatusCopy =
     routinesState.kind === 'active'
       ? 'Health alerts + 8 AM brief'
       : routinesState.kind === 'error'
         ? 'Activation failed'
-        : 'Activating...';
+        : isServicesStarting
+          ? 'Waiting for services…'
+          : 'Activating...';
 
   const targetChannelLabel = channelLabel || 'your default Discord channel';
   const subtitleCopy =
@@ -246,7 +339,9 @@ export default function ReadyStep() {
       ? `We sent an intro message to ${targetChannelLabel}. Head over to Discord to start chatting, or close this window anytime.`
       : introState.kind === 'error'
         ? `Setup is complete, though the intro message to ${targetChannelLabel} failed to send. You can retry below or head straight to Discord.`
-        : `Sending an intro message to ${targetChannelLabel}… Head over to Discord to start chatting, or close this window anytime.`;
+        : isServicesStarting
+          ? `Services are finishing startup. We’ll send an intro message to ${targetChannelLabel} automatically once everything is online.`
+          : `Sending an intro message to ${targetChannelLabel}… Head over to Discord to start chatting, or close this window anytime.`;
 
   return (
     <section className="screen-card screen-card-centered" aria-labelledby="step-ready-heading">
@@ -258,6 +353,22 @@ export default function ReadyStep() {
           {assistantName} is live!
         </h1>
         <p className="screen-subtitle">{subtitleCopy}</p>
+      </div>
+
+      <div className="ready-prompts" role="group" aria-label="Try saying">
+        <span className="ready-prompts-label">Try saying in Discord</span>
+        <div className="ready-prompt-chips">
+          {starterPrompts.map((prompt) => (
+            <button
+              key={prompt}
+              type="button"
+              className={copiedPrompt === prompt ? 'ready-prompt-chip is-copied' : 'ready-prompt-chip'}
+              onClick={() => void handleCopyPrompt(prompt)}
+            >
+              <span>{copiedPrompt === prompt ? 'Copied!' : prompt}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="ready-cta-row">
@@ -315,8 +426,33 @@ export default function ReadyStep() {
               {ITEM_CHECK_ICON}
             </span>
             <div className="ready-item-copy">
-              <span className="ready-item-title">Config Repo</span>
+              <span className="ready-item-title">AI Engine</span>
+              <span className="ready-item-desc">{activeEngineName}</span>
+            </div>
+          </li>
+
+          <li className="ready-summary-item">
+            <span className="ready-item-check" aria-hidden="true">
+              {ITEM_CHECK_ICON}
+            </span>
+            <div className="ready-item-copy">
+              <span className="ready-item-title">Settings Repository</span>
               <span className="ready-item-desc">Synced with GitHub</span>
+            </div>
+          </li>
+
+          <li className="ready-summary-item">
+            <span
+              className={connectedApps.length > 0 ? 'ready-item-check' : 'ready-item-check ready-item-check-muted'}
+              aria-hidden="true"
+            >
+              {connectedApps.length > 0 ? ITEM_CHECK_ICON : ITEM_OPTIONAL_ICON}
+            </span>
+            <div className="ready-item-copy">
+              <span className="ready-item-title">Connected Apps</span>
+              <span className="ready-item-desc">
+                {connectedApps.length > 0 ? connectedApps.join(', ') : 'Optional · Add anytime'}
+              </span>
             </div>
           </li>
 

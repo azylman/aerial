@@ -195,12 +195,12 @@ test('connects cleanly, has zero native prompts, and navigates all 8 steps', asy
   await expect(page.getByText('Change default Discord channel')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Invite to Server ↗' })).toBeHidden();
   await page.getByRole('button', { name: 'Continue →' }).click();
-  await expect(page.getByRole('heading', { name: 'Link Config Repo' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Connect GitHub' })).toBeVisible();
 
   // Step 3 (Day-2 connected state) renders connected card with working Continue button and zero 403 calls.
   await page.locator('.step-dots').getByRole('button', { name: /Repo/ }).click();
-  await expect(page.getByRole('heading', { name: 'Link Config Repo' })).toBeVisible();
-  await expect(page.getByText('Configuration Repository Connected')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Connect GitHub' })).toBeVisible();
+  await expect(page.getByText('GitHub Repository Connected')).toBeVisible();
   await expect(page.getByText('https://github.com/example/aerial-config.git')).toBeVisible();
   await page.getByRole('button', { name: /Continue/ }).click();
   await expect(page.getByRole('heading', { name: 'Choose Your AI Brain' })).toBeVisible();
@@ -211,7 +211,7 @@ test('connects cleanly, has zero native prompts, and navigates all 8 steps', asy
   const stepExpectations: Array<{ navLabel: RegExp; heading: string; stepNum: number }> = [
     { navLabel: /Welcome/, heading: "Hello\\. Let's set up your assistant\\.", stepNum: 1 },
     { navLabel: /Discord/, heading: 'Discord Connected', stepNum: 2 },
-    { navLabel: /Repo/, heading: 'Link Config Repo', stepNum: 3 },
+    { navLabel: /Repo/, heading: 'Connect GitHub', stepNum: 3 },
     { navLabel: /Engines/, heading: 'Choose Your AI Brain', stepNum: 4 },
     { navLabel: /Webhooks/, heading: 'Public Webhooks', stepNum: 5 },
     { navLabel: /Apps/, heading: 'Connect Your Apps', stepNum: 6 },
@@ -272,7 +272,7 @@ test('mobile viewport (390x844) renders cleanly with zero horizontal overflow', 
   await assertNoHorizontalOverflow(page);
 
   await page.locator('.step-dots').getByRole('button', { name: /Repo/ }).click();
-  await expect(page.getByText('Configuration Repository Connected')).toBeVisible();
+  await expect(page.getByText('GitHub Repository Connected')).toBeVisible();
   await assertNoHorizontalOverflow(page);
 
   expect(diag.consoleErrors).toEqual([]);

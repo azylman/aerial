@@ -16,6 +16,7 @@ function makeClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient {
     saveIdentity: vi.fn(),
     listEngines: vi.fn(),
     saveEngineAuth: vi.fn(),
+    saveEngineModel: vi.fn(),
     startCLILogin: vi.fn(),
     getCLILogin: vi.fn(),
     submitCLILoginCode: vi.fn(),

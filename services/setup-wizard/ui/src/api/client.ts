@@ -9,6 +9,7 @@ import {
   parseDiscordChannelInfo,
   parseDiscordChannelsResponse,
   parseEngineAuthResponse,
+  parseEngineModelResponse,
   parseEnginesResponse,
   parseGitHubInstallationsResponse,
   parseGoogleAuthStartResponse,
@@ -30,6 +31,8 @@ import {
   type DiscordChannelsResponse,
   type EngineAuthRequest,
   type EngineAuthResponse,
+  type EngineModelRequest,
+  type EngineModelResponse,
   type EnginesResponse,
   type GitHubInstallationsResponse,
   type GitHubManifestRequest,
@@ -69,6 +72,7 @@ export interface SetupApiClient {
   saveIdentity(req: IdentityRequest): Promise<IdentityResponse>;
   listEngines(): Promise<EnginesResponse>;
   saveEngineAuth(req: EngineAuthRequest): Promise<EngineAuthResponse>;
+  saveEngineModel(req: EngineModelRequest): Promise<EngineModelResponse>;
   startCLILogin(req: CLILoginStartRequest): Promise<CLILoginSession>;
   getCLILogin(id: string): Promise<CLILoginSession>;
   submitCLILoginCode(id: string, code: string): Promise<CLILoginSession>;
@@ -192,6 +196,11 @@ export function createApiClient(options: ApiClientOptions = {}): SetupApiClient 
     async saveEngineAuth(req: EngineAuthRequest): Promise<EngineAuthResponse> {
       const { data } = await requestRaw('POST', '/engines/auth', req);
       return parseEngineAuthResponse(data);
+    },
+
+    async saveEngineModel(req: EngineModelRequest): Promise<EngineModelResponse> {
+      const { data } = await requestRaw('POST', '/engines/model', req);
+      return parseEngineModelResponse(data);
     },
 
     async startCLILogin(req: CLILoginStartRequest): Promise<CLILoginSession> {

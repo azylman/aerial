@@ -100,7 +100,7 @@ describe('EnginesStep', () => {
 
     expect(screen.queryByRole('button', { name: 'Save Credentials' })).toBeNull();
 
-    fireEvent.change(screen.getByLabelText('GEMINI_HARNESS_API_KEY'), {
+    fireEvent.change(screen.getByLabelText('Gemini API Key'), {
       target: { value: 'secret-key-123' },
     });
     expect(screen.queryByRole('button', { name: 'Skip for now' })).toBeNull();
@@ -143,7 +143,7 @@ describe('EnginesStep', () => {
     fireEvent.click(continueBtn);
     expect(useWizardStore.getState().currentStep).toBe(4);
 
-    fireEvent.change(screen.getByLabelText('GEMINI_HARNESS_API_KEY'), {
+    fireEvent.change(screen.getByLabelText('Gemini API Key'), {
       target: { value: 'typed-key' },
     });
     expect(continueBtn.disabled).toBe(false);
@@ -360,7 +360,7 @@ describe('EnginesStep', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => {
-      expect(screen.getByText('CLI login cancelled.')).toBeTruthy();
+      expect(screen.getByText('Sign-in cancelled.')).toBeTruthy();
     });
   });
 
@@ -457,7 +457,7 @@ describe('EnginesStep', () => {
     fireEvent.click(screen.getByRole('radio', { name: /Claude Code/i }));
     expect(screen.queryByRole('checkbox')).toBeNull();
 
-    fireEvent.change(screen.getByLabelText('CLAUDE_CODE_OAUTH_TOKEN'), {
+    fireEvent.change(screen.getByLabelText('Claude Sign-In Token'), {
       target: { value: 'tok-1' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
@@ -607,10 +607,10 @@ describe('EnginesStep', () => {
     release();
 
     await waitFor(() => {
-      expect(screen.getByText('CLI login cancelled.')).toBeTruthy();
+      expect(screen.getByText('Sign-in cancelled.')).toBeTruthy();
     });
 
-    fireEvent.change(screen.getByLabelText('GEMINI_HARNESS_API_KEY'), { target: { value: 'k' } });
+    fireEvent.change(screen.getByLabelText('Gemini API Key'), { target: { value: 'k' } });
     fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
     expect(screen.getByRole('button', { name: 'Saving…' })).toBeTruthy();
     release();
@@ -1215,5 +1215,81 @@ describe('EnginesStep', () => {
       expect(screen.getByText('Preparing sign-in link…')).toBeTruthy();
     });
     expect(startAttempt).toBe(3);
+  });
+
+  it('persists changed Default Model via POST /api/engines/model on Continue', async () => {
+    useWizardStore.setState({
+      status: { mode: 'day2', configured_keys: { ANTIGRAVITY_OAUTH_TOKEN: true } },
+    });
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/engines')) {
+        return new Response(JSON.stringify(SAMPLE_ENGINES), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/engines/model')) {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        expect(body['engine']).toBe('agy');
+        expect(body['model']).toBe('gemini-4-neon-high');
+        return new Response(JSON.stringify({ engine: 'agy', model: 'gemini-4-neon-high' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('not found', { status: 404 });
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<EnginesStep />);
+    await waitFor(() => {
+      expect(screen.getByLabelText('Default Model')).toBeTruthy();
+    });
+
+    fireEvent.change(screen.getByLabelText('Default Model'), {
+      target: { value: 'gemini-4-neon-high' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
+
+    await waitFor(() => {
+      expect(useWizardStore.getState().currentStep).toBe(5);
+    });
+    expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith('/engines/model'))).toBe(true);
+  });
+
+  it('surfaces error banner and stays on step 4 when POST /api/engines/model fails', async () => {
+    useWizardStore.setState({
+      status: { mode: 'day2', configured_keys: { ANTIGRAVITY_OAUTH_TOKEN: true } },
+    });
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/engines')) {
+        return new Response(JSON.stringify(SAMPLE_ENGINES), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.endsWith('/engines/model')) {
+        return new Response(JSON.stringify({ error: 'model save rejected' }), { status: 500 });
+      }
+      return new Response('not found', { status: 404 });
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<EnginesStep />);
+    await waitFor(() => {
+      expect(screen.getByLabelText('Default Model')).toBeTruthy();
+    });
+
+    fireEvent.change(screen.getByLabelText('Default Model'), {
+      target: { value: 'gemini-4-neon-high' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('model save rejected')).toBeTruthy();
+    });
+    expect(useWizardStore.getState().currentStep).toBe(4);
   });
 });

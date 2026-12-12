@@ -14,16 +14,19 @@ const AERIAL_HERO_MARK = (
 );
 
 export default function WelcomeStep() {
-  const { assistantName, apiClient, setAssistantName, setStep } = useWizardStore(
+  const { assistantName, timezone, apiClient, setAssistantName, setTimezone, setStep } = useWizardStore(
     useShallow((s) => ({
       assistantName: s.assistantName,
+      timezone: s.timezone,
       apiClient: s.apiClient,
       setAssistantName: s.setAssistantName,
+      setTimezone: s.setTimezone,
       setStep: s.setStep,
     })),
   );
 
   const [nameInput, setNameInput] = useState(assistantName);
+  const [editingTimezone, setEditingTimezone] = useState(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<BannerState | null>(null);
 
@@ -68,7 +71,7 @@ export default function WelcomeStep() {
         Hello. Let&apos;s set up your assistant.
       </h1>
       <p className="screen-subtitle">
-        Give your assistant a name to personalize its identity across Discord and your home cluster.
+        Give your assistant a name to personalize its identity across Discord and your apps.
       </p>
 
       <form onSubmit={(e) => void handleSaveIdentity(e)}>
@@ -86,6 +89,41 @@ export default function WelcomeStep() {
             autoComplete="off"
           />
           <p className="input-hint">You can rename it anytime later.</p>
+        </div>
+
+        <div className="welcome-tz-wrap">
+          {editingTimezone ? (
+            <div className="welcome-tz-editor">
+              <label htmlFor="welcome-timezone-input" className="sr-only">
+                Timezone
+              </label>
+              <input
+                id="welcome-timezone-input"
+                type="text"
+                value={timezone}
+                onChange={(e) => setTimezone(e.target.value)}
+                placeholder="America/Los_Angeles"
+                autoComplete="off"
+              />
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setEditingTimezone(false)}
+              >
+                Done
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="welcome-tz-pill"
+              onClick={() => setEditingTimezone(true)}
+            >
+              <span className="welcome-tz-label">Timezone</span>
+              <span className="welcome-tz-value">{timezone}</span>
+              <span className="welcome-tz-edit">Edit</span>
+            </button>
+          )}
         </div>
 
         {feedback ? (

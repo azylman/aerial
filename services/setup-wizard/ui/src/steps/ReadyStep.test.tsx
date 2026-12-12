@@ -30,6 +30,7 @@ function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient
     saveIdentity: vi.fn(),
     listEngines: vi.fn(),
     saveEngineAuth: vi.fn(),
+    saveEngineModel: vi.fn(),
     startCLILogin: vi.fn(),
     getCLILogin: vi.fn(),
     submitCLILoginCode: vi.fn(),
@@ -506,6 +507,86 @@ describe('ReadyStep', () => {
           'We sent an intro message to #ops. Head over to Discord to start chatting, or close this window anytime.',
         ),
       ).toBeTruthy();
+    });
+  });
+
+  it('defers intro activation while services are starting, renders dynamic engine and apps, and copies starter prompt chips', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    const runTestTurn = vi.fn().mockResolvedValue({
+      enqueued: true,
+      status: 'queued',
+      channel_id: '111',
+    });
+    const getStatus = vi.fn().mockResolvedValue({
+      mode: 'first_boot',
+      cluster: { pods_ready: 1, pods_total: 4 },
+      configured_keys: {
+        CLAUDE_CODE_OAUTH_TOKEN: true,
+        GOOGLE_OAUTH_CLIENT_SECRET: true,
+        HA_TOKEN: true,
+        CLOUDFLARE_MCP_TOKEN: true,
+        BSKY_MAIN_APP_PASSWORD: true,
+        X_OAUTH_CLIENT_SECRET: true,
+        TWILIO_AUTH_TOKEN: true,
+      },
+    });
+
+    useWizardStore.setState({
+      apiClient: makeMockClient({ runTestTurn, getStatus }),
+      assistantName: 'Aerial',
+      discordChannelId: '111',
+      discordChannelName: 'ops',
+      status: {
+        mode: 'first_boot',
+        cluster: { pods_ready: 1, pods_total: 4 },
+        configured_keys: {
+          CLAUDE_CODE_OAUTH_TOKEN: true,
+          GOOGLE_OAUTH_CLIENT_SECRET: true,
+          HA_TOKEN: true,
+          CLOUDFLARE_MCP_TOKEN: true,
+          BSKY_MAIN_APP_PASSWORD: true,
+          X_OAUTH_CLIENT_SECRET: true,
+          TWILIO_AUTH_TOKEN: true,
+        },
+      },
+    });
+
+    render(<ReadyStep />);
+    expect(runTestTurn).not.toHaveBeenCalled();
+    expect(screen.getAllByText(/Waiting for services/).length).toBeGreaterThan(0);
+    expect(screen.getByText('Claude')).toBeTruthy();
+    expect(screen.getByText('Google, Home Assistant, Cloudflare, Bluesky, X, Twilio')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check my calendar for today' }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith('Check my calendar for today');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Set a reminder for tomorrow at 9 AM' }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith('Set a reminder for tomorrow at 9 AM');
+    });
+    writeText.mockRejectedValueOnce(new Error('denied'));
+    fireEvent.click(screen.getByRole('button', { name: 'Hey Aerial, what can you help me with?' }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith('Hey Aerial, what can you help me with?');
+    });
+    expect(screen.getByRole('button', { name: 'Hey Aerial, what can you help me with?' })).toBeTruthy();
+
+    useWizardStore.setState({
+      status: {
+        mode: 'first_boot',
+        cluster: { pods_ready: 4, pods_total: 4 },
+        configured_keys: { CLAUDE_CODE_OAUTH_TOKEN: true, GOOGLE_OAUTH_CLIENT_SECRET: true },
+      },
+    });
+
+    await waitFor(() => {
+      expect(runTestTurn).toHaveBeenCalledWith('111');
     });
   });
 });
