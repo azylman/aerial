@@ -62,9 +62,8 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
       <div className="webhook-sync-box webhook-sync-warn" role="status" aria-live="polite">
         <div className="webhook-sync-body">
           <p className="webhook-sync-text">
-            Webhook URL is set, but your GitHub App still needs <strong>Active</strong> webhooks and the 5
-            required events (<code>push</code>, <code>pull_request</code>, <code>pull_request_review</code>,{' '}
-            <code>check_run</code>, <code>workflow_run</code>) enabled once.
+            Webhook URL is set, but your GitHub App still needs <strong>Active</strong> webhooks and
+            repository event notifications enabled once.
           </p>
           {state.settingsUrl ? (
             <p className="webhook-sync-note">
@@ -139,12 +138,12 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
                   </>
                 ) : null}
                 <a href="https://login.tailscale.com/admin/acls/file" target="_blank" rel="noreferrer">
-                  Open Tailscale Access Controls (JSON) ↗
+                  Open Tailscale Access Controls ↗
                 </a>
               </p>
               <p className="webhook-sync-note">
-                In the JSON editor, add{' '}
-                <code>{`"nodeAttrs": [{"target": ["autogroup:member"], "attr": ["funnel"]}]`}</code> and save.
+                Approve Funnel for this device using the link above, or enable Funnel access in your
+                Tailscale Access Controls.
               </p>
             </>
           ) : null}

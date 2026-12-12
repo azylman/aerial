@@ -171,11 +171,11 @@ describe('WebhookSyncStatus', () => {
         onRetry={onRetry}
       />,
     );
-    expect(screen.getByRole('alert').textContent).toContain('nodeAttrs');
+    expect(screen.getByRole('alert').textContent).toContain('Tailscale Access Controls');
     expect(screen.getByRole('link', { name: /Enable Tailscale Funnel for this node/ }).getAttribute('href')).toBe(
       'https://login.tailscale.com/f/funnel?node=nNode1234',
     );
-    expect(screen.getByRole('link', { name: /Open Tailscale Access Controls \(JSON\)/ }).getAttribute('href')).toBe(
+    expect(screen.getByRole('link', { name: /Open Tailscale Access Controls/ }).getAttribute('href')).toBe(
       'https://login.tailscale.com/admin/acls/file',
     );
 

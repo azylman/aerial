@@ -174,6 +174,18 @@ export interface EngineAuthResponse {
   pr_skipped?: boolean;
 }
 
+export interface EngineModelRequest extends ConfigPRParams {
+  engine: string;
+  model: string;
+}
+
+export interface EngineModelResponse {
+  engine: string;
+  model: string;
+  pr?: PRResult;
+  pr_skipped?: boolean;
+}
+
 export interface CLILoginStartRequest extends ConfigPRParams {
   engine: string;
   model?: string;
@@ -612,6 +624,23 @@ export function parseEngineAuthResponse(value: unknown): EngineAuthResponse {
   };
   const model = asString(value['model']);
   if (model !== undefined) out.model = model;
+  const pr = parsePRResult(value['pr']);
+  if (pr !== undefined) out.pr = pr;
+  const prSkipped = asBoolean(value['pr_skipped']);
+  if (prSkipped !== undefined) out.pr_skipped = prSkipped;
+  return out;
+}
+
+export function parseEngineModelResponse(value: unknown): EngineModelResponse {
+  if (!isRecord(value)) {
+    throw new Error('Invalid engine model response');
+  }
+  const engine = asString(value['engine']);
+  const model = asString(value['model']);
+  if (engine === undefined || model === undefined) {
+    throw new Error('Engine model response missing engine or model');
+  }
+  const out: EngineModelResponse = { engine, model };
   const pr = parsePRResult(value['pr']);
   if (pr !== undefined) out.pr = pr;
   const prSkipped = asBoolean(value['pr_skipped']);

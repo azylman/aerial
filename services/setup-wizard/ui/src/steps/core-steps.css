@@ -1,3 +1,63 @@
+.welcome-tz-wrap {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+}
+
+.welcome-tz-pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgb(var(--ae-ink-muted-rgb) / 0.2);
+  background: var(--ae-surface-elevated);
+  color: var(--ae-ink);
+  font-family: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+  transition-property: border-color, background-color;
+  transition-duration: 150ms;
+  transition-timing-function: ease;
+}
+
+.welcome-tz-pill:hover {
+  border-color: rgb(var(--ae-accent-rgb) / 0.55);
+}
+
+.welcome-tz-label {
+  color: var(--ae-ink-muted);
+  font-weight: 500;
+}
+
+.welcome-tz-value {
+  font-weight: 600;
+}
+
+.welcome-tz-edit {
+  color: var(--ae-accent);
+  font-weight: 600;
+}
+
+.welcome-tz-editor {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.welcome-tz-editor input {
+  width: 220px;
+  max-width: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .welcome-tz-pill {
+    transition: none !important;
+  }
+}
+
 .btn-ok {
   border: 1px solid rgb(var(--ae-ok-rgb) / 0.45);
   background: rgb(var(--ae-ok-rgb) / 0.16);

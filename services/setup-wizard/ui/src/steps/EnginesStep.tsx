@@ -74,6 +74,18 @@ const CHECK_CIRCLE_ICON = (
 const TERMINAL_LOGIN_STATUSES = new Set(['completed', 'failed', 'cancelled', 'error']);
 const AGY_LOGIN_WINDOW_SECONDS = 60;
 
+const SECRET_KEY_LABELS: Readonly<Record<string, string>> = {
+  GEMINI_HARNESS_API_KEY: 'Gemini API Key',
+  ANTIGRAVITY_OAUTH_TOKEN: 'Antigravity OAuth Token',
+  CLAUDE_CODE_OAUTH_TOKEN: 'Claude Sign-In Token',
+  CODEX_AUTH_JSON: 'OpenAI Codex Credentials',
+  MUSE_AUTH_JSON: 'Muse Credentials',
+};
+
+function formatSecretKeyLabel(key: string): string {
+  return SECRET_KEY_LABELS[key] ?? key;
+}
+
 function formatErr(err: unknown): string {
   return (err as Error).message;
 }
@@ -110,6 +122,7 @@ export default function EnginesStep() {
   const [loading, setLoading] = useState(true);
   const [selectedEngineId, setSelectedEngineId] = useState<string>('');
   const [selectedModels, setSelectedModels] = useState<Record<string, string>>({});
+  const [dirtyModels, setDirtyModels] = useState<Record<string, boolean>>({});
   const [secretInputs, setSecretInputs] = useState<Record<string, string>>({});
   const [savingEngineId, setSavingEngineId] = useState<string | null>(null);
   const [startingLoginId, setStartingLoginId] = useState<string | null>(null);
@@ -311,6 +324,7 @@ export default function EnginesStep() {
         ...(model ? { model } : {}),
         set_default: true,
       });
+      setDirtyModels((prev) => ({ ...prev, [engine.id]: false }));
       if (isTerminalLogin(session)) {
         safeLocalStorageRemove(ACTIVE_CLI_LOGIN_KEY);
       } else {
@@ -362,7 +376,7 @@ export default function EnginesStep() {
       setCopiedDeviceStep(false);
       setAgySecondsLeft(null);
       agyStartRef.current = null;
-      setFeedback({ variant: 'info', message: 'CLI login cancelled.' });
+      setFeedback({ variant: 'info', message: 'Sign-in cancelled.' });
     } catch (err: unknown) {
       setFeedback({ variant: 'error', message: formatErr(err) });
     } finally {
@@ -391,6 +405,7 @@ export default function EnginesStep() {
         ...(model ? { model } : {}),
       };
       await apiClient.saveEngineAuth(req);
+      setDirtyModels((prev) => ({ ...prev, [engine.id]: false }));
       setSecretInputs((prev) => {
         const next = { ...prev };
         for (const key of Object.keys(secrets)) {
@@ -516,6 +531,26 @@ export default function EnginesStep() {
         setStep(5);
       }
       return;
+    }
+    if (selectedEngine && isSelectedSignedIn && dirtyModels[selectedEngine.id]) {
+      const model = selectedModels[selectedEngine.id];
+      if (model) {
+        setSavingEngineId(selectedEngine.id);
+        setFeedback(null);
+        try {
+          await apiClient.saveEngineModel({
+            engine: selectedEngine.id,
+            model,
+          });
+          setDirtyModels((prev) => ({ ...prev, [selectedEngine.id]: false }));
+          setStep(5);
+        } catch (err: unknown) {
+          setFeedback({ variant: 'error', message: formatErr(err) });
+        } finally {
+          setSavingEngineId(null);
+        }
+        return;
+      }
     }
     if (hasConfiguredEngine) {
       setStep(5);
@@ -899,24 +934,27 @@ export default function EnginesStep() {
                 >
                   <summary>Or paste credential manually</summary>
                   <form className="manual-paste-body" onSubmit={handleManualFormSubmit}>
-                    {selectedEngine.secret_keys.map((key) => (
-                      <div key={key} className="field">
-                        <div className="field-label-row">
-                          <label htmlFor={`secret-${selectedEngine.id}-${key}`}>{key}</label>
-                          <span className="hint-chip">Saved securely</span>
+                    {selectedEngine.secret_keys.map((key) => {
+                      const label = formatSecretKeyLabel(key);
+                      return (
+                        <div key={key} className="field">
+                          <div className="field-label-row">
+                            <label htmlFor={`secret-${selectedEngine.id}-${key}`}>{label}</label>
+                            <span className="hint-chip">Saved securely</span>
+                          </div>
+                          <input
+                            id={`secret-${selectedEngine.id}-${key}`}
+                            type="password"
+                            value={secretInputs[key] ?? ''}
+                            onChange={(e) =>
+                              setSecretInputs((prev) => ({ ...prev, [key]: e.target.value }))
+                            }
+                            placeholder={`Enter ${label}`}
+                            autoComplete="off"
+                          />
                         </div>
-                        <input
-                          id={`secret-${selectedEngine.id}-${key}`}
-                          type="password"
-                          value={secretInputs[key] ?? ''}
-                          onChange={(e) =>
-                            setSecretInputs((prev) => ({ ...prev, [key]: e.target.value }))
-                          }
-                          placeholder={`Enter ${key}`}
-                          autoComplete="off"
-                        />
-                      </div>
-                    ))}
+                      );
+                    })}
                   </form>
                 </details>
               ) : null}
@@ -937,6 +975,7 @@ export default function EnginesStep() {
                         safeLocalStorageSet(SELECTED_MODELS_KEY, JSON.stringify(next));
                         return next;
                       });
+                      setDirtyModels((prev) => ({ ...prev, [selectedEngine.id]: true }));
                     }}
                   >
                     {selectedEngine.models.map((m) => (

@@ -20,6 +20,7 @@ function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient
     saveIdentity: vi.fn(),
     listEngines: vi.fn(),
     saveEngineAuth: vi.fn(),
+    saveEngineModel: vi.fn(),
     startCLILogin: vi.fn(),
     getCLILogin: vi.fn(),
     submitCLILoginCode: vi.fn(),
@@ -439,7 +440,7 @@ describe('FunnelStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Enable Tailscale Funnel' }));
 
     await waitFor(() => {
-      expect(screen.getByText(/Merge the config PR for Flux to deploy the Funnel pod/)).toBeTruthy();
+      expect(screen.getByText(/Approve the settings update to bring your public address online/)).toBeTruthy();
     });
     const prLink = screen.getByRole('link', { name: /View config PR/ });
     expect(prLink.getAttribute('href')).toBe('https://github.com/acme/aerial-config/pull/91');
@@ -483,7 +484,7 @@ describe('FunnelStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Enable Tailscale Funnel' }));
 
     await waitFor(() => {
-      expect(screen.getByText(/cluster config PR could not be opened automatically/)).toBeTruthy();
+      expect(screen.getByText(/automatic repository setup was skipped/)).toBeTruthy();
     });
     expect(screen.queryByText(/will come online automatically/)).toBeNull();
   });
