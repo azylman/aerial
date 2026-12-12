@@ -165,12 +165,15 @@ func drawColorDot(img *image.NRGBA, cx, cy, r float64, fill, outline color.NRGBA
 	}
 }
 
+const templateBadgeHaloWidth = 1.8
+
 func drawTemplateBadge(img *image.NRGBA, cx, cy, r float64, state vm.VMState) {
 	b := img.Bounds()
-	minX := max(b.Min.X, int(math.Floor(cx-r-1)))
-	maxX := min(b.Max.X-1, int(math.Ceil(cx+r+1)))
-	minY := max(b.Min.Y, int(math.Floor(cy-r-1)))
-	maxY := min(b.Max.Y-1, int(math.Ceil(cy+r+1)))
+	haloR := r + templateBadgeHaloWidth
+	minX := max(b.Min.X, int(math.Floor(cx-haloR-1)))
+	maxX := min(b.Max.X-1, int(math.Ceil(cx+haloR+1)))
+	minY := max(b.Min.Y, int(math.Floor(cy-haloR-1)))
+	maxY := min(b.Max.Y-1, int(math.Ceil(cy+haloR+1)))
 
 	clearPixel := color.NRGBA{R: 0, G: 0, B: 0, A: 0}
 
@@ -179,7 +182,11 @@ func drawTemplateBadge(img *image.NRGBA, cx, cy, r float64, state vm.VMState) {
 		for x := minX; x <= maxX; x++ {
 			dx := float64(x) + 0.5 - cx
 			dist := math.Hypot(dx, dy)
+			if dist > haloR {
+				continue
+			}
 			if dist > r {
+				img.SetNRGBA(x, y, clearPixel)
 				continue
 			}
 			switch state {

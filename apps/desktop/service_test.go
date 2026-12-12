@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -341,7 +343,7 @@ func TestDesktopService_BrowserAndLogs(t *testing.T) {
 func TestDesktopService_GetLogsBootingAndErrors(t *testing.T) {
 	t.Parallel()
 
-	const bootingPlaceholder = "VM is still booting — cluster logs will appear once guest SSH is ready. Click Refresh in a moment."
+	const bootingPlaceholder = "Aerial is still starting up — logs will appear in a moment. Click Refresh to check again."
 
 	tests := []struct {
 		name          string
@@ -1305,4 +1307,79 @@ func TestDesktopService_BuildDiagnostics(t *testing.T) {
 		assert.Contains(t, diag, "logs unavailable")
 		assert.Contains(t, diag, "vm is stopped")
 	})
+}
+
+func TestDesktopService_SetupCompleteProbe(t *testing.T) {
+	t.Parallel()
+
+	t.Run("sets SetupComplete true when wizard reports day2", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/status" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"mode":"day2"}`))
+		}))
+		t.Cleanup(srv.Close)
+
+		driver := &fakeVMDriver{
+			status:    vm.VMStatus{State: vm.VMStateRunning},
+			wizardURL: srv.URL + "/?token=abc",
+		}
+		svc, err := NewDesktopService(DesktopServiceConfig{
+			Driver:     driver,
+			HTTPClient: srv.Client(),
+		})
+		require.NoError(t, err)
+
+		_, err = svc.Status(t.Context())
+		require.NoError(t, err)
+		assert.True(t, svc.Snapshot().SetupComplete)
+	})
+
+	t.Run("sets SetupComplete false when wizard reports setup", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"mode":"setup"}`))
+		}))
+		t.Cleanup(srv.Close)
+
+		driver := &fakeVMDriver{
+			status:    vm.VMStatus{State: vm.VMStateRunning},
+			wizardURL: srv.URL + "/?token=abc",
+		}
+		svc, err := NewDesktopService(DesktopServiceConfig{
+			Driver:     driver,
+			HTTPClient: srv.Client(),
+		})
+		require.NoError(t, err)
+
+		_, err = svc.Status(t.Context())
+		require.NoError(t, err)
+		assert.False(t, svc.Snapshot().SetupComplete)
+	})
+}
+
+func TestDesktopService_ShowWindows(t *testing.T) {
+	t.Parallel()
+
+	svc, err := NewDesktopService(DesktopServiceConfig{
+		Driver: &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateStopped}},
+	})
+	require.NoError(t, err)
+
+	require.ErrorContains(t, svc.ShowSettings(), "settings window is not configured")
+	require.ErrorContains(t, svc.ShowOnboarding(), "onboarding window is not configured")
+
+	var settingsShown, onboardingShown bool
+	svc.SetSettingsShower(func() { settingsShown = true })
+	svc.SetOnboardingShower(func() { onboardingShown = true })
+
+	require.NoError(t, svc.ShowSettings())
+	require.NoError(t, svc.ShowOnboarding())
+	assert.True(t, settingsShown)
+	assert.True(t, onboardingShown)
 }

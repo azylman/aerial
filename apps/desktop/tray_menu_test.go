@@ -20,8 +20,8 @@ func TestFormatTrayTooltip(t *testing.T) {
 		{name: "stopped", state: vm.VMStateStopped, want: "Aerial — Stopped"},
 		{name: "not_installed", state: vm.VMStateNotInstalled, want: "Aerial — Not Installed"},
 		{name: "error", state: vm.VMStateError, want: "Aerial — Error"},
-		{name: "unknown_fallback", state: vm.VMState("unknown"), want: "Aerial Local Cluster"},
-		{name: "empty_fallback", state: vm.VMState(""), want: "Aerial Local Cluster"},
+		{name: "unknown_fallback", state: vm.VMState("unknown"), want: "Aerial"},
+		{name: "empty_fallback", state: vm.VMState(""), want: "Aerial"},
 	}
 
 	for _, tc := range tests {
@@ -32,35 +32,64 @@ func TestFormatTrayTooltip(t *testing.T) {
 	}
 }
 
+func TestShouldConfirmQuit(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, shouldConfirmQuit(vm.VMStateRunning))
+	assert.False(t, shouldConfirmQuit(vm.VMStateStopped))
+	assert.False(t, shouldConfirmQuit(vm.VMStateStarting))
+	assert.False(t, shouldConfirmQuit(vm.VMStateNotInstalled))
+	assert.False(t, shouldConfirmQuit(vm.VMStateError))
+}
+
 func TestComputeTrayMenuState(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name  string
-		state vm.VMState
-		busy  bool
-		want  trayMenuState
+		name          string
+		state         vm.VMState
+		busy          bool
+		setupComplete bool
+		want          trayMenuState
 	}{
 		{
-			name:  "running_idle",
-			state: vm.VMStateRunning,
-			busy:  false,
+			name:          "running_idle_setup_complete",
+			state:         vm.VMStateRunning,
+			busy:          false,
+			setupComplete: true,
 			want: trayMenuState{
 				OpenConsoleEnabled: true,
+				OpenConsolePrimary: true,
 				OpenWizardEnabled:  true,
-				StartStopLabel:     "Stop Cluster",
+				StartStopLabel:     "Stop Aerial",
 				StartStopEnabled:   true,
 				StartStopIsStop:    true,
 			},
 		},
 		{
-			name:  "running_busy",
-			state: vm.VMStateRunning,
-			busy:  true,
+			name:          "running_idle_setup_pending",
+			state:         vm.VMStateRunning,
+			busy:          false,
+			setupComplete: false,
+			want: trayMenuState{
+				OpenConsoleEnabled: false,
+				OpenConsolePrimary: false,
+				OpenWizardEnabled:  true,
+				StartStopLabel:     "Stop Aerial",
+				StartStopEnabled:   true,
+				StartStopIsStop:    true,
+			},
+		},
+		{
+			name:          "running_busy",
+			state:         vm.VMStateRunning,
+			busy:          true,
+			setupComplete: true,
 			want: trayMenuState{
 				OpenConsoleEnabled: true,
+				OpenConsolePrimary: true,
 				OpenWizardEnabled:  true,
-				StartStopLabel:     "Stop Cluster",
+				StartStopLabel:     "Stop Aerial",
 				StartStopEnabled:   false,
 				StartStopIsStop:    true,
 			},
@@ -71,6 +100,7 @@ func TestComputeTrayMenuState(t *testing.T) {
 			busy:  false,
 			want: trayMenuState{
 				OpenConsoleEnabled: false,
+				OpenConsolePrimary: false,
 				OpenWizardEnabled:  false,
 				StartStopLabel:     "Install Aerial",
 				StartStopEnabled:   true,
@@ -83,6 +113,7 @@ func TestComputeTrayMenuState(t *testing.T) {
 			busy:  true,
 			want: trayMenuState{
 				OpenConsoleEnabled: false,
+				OpenConsolePrimary: false,
 				OpenWizardEnabled:  false,
 				StartStopLabel:     "Install Aerial",
 				StartStopEnabled:   false,
@@ -95,8 +126,9 @@ func TestComputeTrayMenuState(t *testing.T) {
 			busy:  false,
 			want: trayMenuState{
 				OpenConsoleEnabled: false,
+				OpenConsolePrimary: false,
 				OpenWizardEnabled:  false,
-				StartStopLabel:     "Start Cluster",
+				StartStopLabel:     "Start Aerial",
 				StartStopEnabled:   true,
 				StartStopIsStop:    false,
 			},
@@ -107,8 +139,9 @@ func TestComputeTrayMenuState(t *testing.T) {
 			busy:  true,
 			want: trayMenuState{
 				OpenConsoleEnabled: false,
+				OpenConsolePrimary: false,
 				OpenWizardEnabled:  false,
-				StartStopLabel:     "Start Cluster",
+				StartStopLabel:     "Start Aerial",
 				StartStopEnabled:   false,
 				StartStopIsStop:    false,
 			},
@@ -119,8 +152,9 @@ func TestComputeTrayMenuState(t *testing.T) {
 			busy:  false,
 			want: trayMenuState{
 				OpenConsoleEnabled: false,
+				OpenConsolePrimary: false,
 				OpenWizardEnabled:  false,
-				StartStopLabel:     "Start Cluster",
+				StartStopLabel:     "Start Aerial",
 				StartStopEnabled:   false,
 				StartStopIsStop:    false,
 			},
@@ -131,8 +165,9 @@ func TestComputeTrayMenuState(t *testing.T) {
 			busy:  true,
 			want: trayMenuState{
 				OpenConsoleEnabled: false,
+				OpenConsolePrimary: false,
 				OpenWizardEnabled:  false,
-				StartStopLabel:     "Start Cluster",
+				StartStopLabel:     "Start Aerial",
 				StartStopEnabled:   false,
 				StartStopIsStop:    false,
 			},
@@ -143,8 +178,9 @@ func TestComputeTrayMenuState(t *testing.T) {
 			busy:  false,
 			want: trayMenuState{
 				OpenConsoleEnabled: false,
+				OpenConsolePrimary: false,
 				OpenWizardEnabled:  false,
-				StartStopLabel:     "Start Cluster",
+				StartStopLabel:     "Start Aerial",
 				StartStopEnabled:   true,
 				StartStopIsStop:    false,
 			},
@@ -155,8 +191,9 @@ func TestComputeTrayMenuState(t *testing.T) {
 			busy:  true,
 			want: trayMenuState{
 				OpenConsoleEnabled: false,
+				OpenConsolePrimary: false,
 				OpenWizardEnabled:  false,
-				StartStopLabel:     "Start Cluster",
+				StartStopLabel:     "Start Aerial",
 				StartStopEnabled:   false,
 				StartStopIsStop:    false,
 			},
@@ -166,7 +203,7 @@ func TestComputeTrayMenuState(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tc.want, computeTrayMenuState(tc.state, tc.busy))
+			assert.Equal(t, tc.want, computeTrayMenuState(tc.state, tc.busy, tc.setupComplete))
 		})
 	}
 }
