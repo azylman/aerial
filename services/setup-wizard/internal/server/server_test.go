@@ -83,6 +83,7 @@ type fakeK8s struct {
 	fluxRepo                                                                   string
 	funnelFQDN                                                                 string
 	funnelHealth                                                               k8sboot.TailscaleFunnelHealth
+	googleMCPStatus                                                            k8sboot.GoogleMCPPodStatus
 	infisicalToken                                                             string
 	err                                                                        error
 	detectErr                                                                  error
@@ -94,6 +95,7 @@ type fakeK8s struct {
 	fluxErr                                                                    error
 	funnelErr                                                                  error
 	funnelHealthErr                                                            error
+	googleMCPStatusErr                                                         error
 	forceSyncErr                                                               error
 	forceSyncCalls                                                             [][2]string
 	reconcileFluxErr                                                           error

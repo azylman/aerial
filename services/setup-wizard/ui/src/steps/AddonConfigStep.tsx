@@ -843,7 +843,10 @@ export default function AddonConfigStep() {
             setGoogleAuthState({ kind: 'error', message: GOOGLE_AUTH_TIMEOUT_MESSAGE });
             return;
           }
-          setGoogleAuthState({ kind: 'waiting', message: GOOGLE_AUTH_WAITING_MESSAGE });
+          setGoogleAuthState({
+            kind: 'waiting',
+            message: err.message.trim() || GOOGLE_AUTH_WAITING_MESSAGE,
+          });
           const delay = Math.min(GOOGLE_AUTH_RETRY_INTERVAL_MS, GOOGLE_AUTH_RETRY_TIMEOUT_MS - elapsed);
           googleAuthTimerRef.current = setTimeout(() => {
             googleAuthTimerRef.current = null;

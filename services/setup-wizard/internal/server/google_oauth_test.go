@@ -12,6 +12,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/azylman/aerial/services/setup-wizard/internal/k8sboot"
 )
 
 func TestHandleGoogleOAuthCallback_Success(t *testing.T) {
@@ -617,6 +619,86 @@ func TestHandleGoogleAuthStart_StartingUpReturns503(t *testing.T) {
 			assert.Contains(t, body, "Google Workspace service is still starting up. Retrying automatically...")
 			assert.NotContains(t, body, "dial tcp")
 			assert.NotContains(t, body, "no such host")
+		})
+	}
+}
+
+func TestHandleGoogleAuthStart_StartingUpEnrichedWithK8sStatus(t *testing.T) {
+	t.Parallel()
+
+	dnsClient := &http.Client{
+		Transport: errRoundTripper{
+			err: &net.OpError{
+				Op:  "dial",
+				Net: "tcp",
+				Err: &net.DNSError{Err: "no such host", Name: "google-mcp.aerial", IsNotFound: true},
+			},
+		},
+	}
+
+	tests := []struct {
+		name      string
+		k8s       K8sClient
+		wantError string
+		wantStage string
+	}{
+		{
+			name: "enriches 503 with pod phase and stage",
+			k8s: &fakeK8s{
+				googleMCPStatus: k8sboot.GoogleMCPPodStatus{
+					PodPresent: true,
+					Stage:      k8sboot.GoogleMCPStagePullingImage,
+					Message:    "Pulling Google Workspace image and creating container…",
+				},
+			},
+			wantError: "Pulling Google Workspace image and creating container… Your sign-in button will appear here once it is ready...",
+			wantStage: k8sboot.GoogleMCPStagePullingImage,
+		},
+		{
+			name: "falls back when k8s inspect returns error",
+			k8s: &fakeK8s{
+				googleMCPStatusErr: errors.New("k8s api unreachable"),
+			},
+			wantError: "Google Workspace service is still starting up. Retrying automatically...",
+			wantStage: "",
+		},
+		{
+			name: "falls back when k8s inspect returns empty message",
+			k8s: &fakeK8s{
+				googleMCPStatus: k8sboot.GoogleMCPPodStatus{
+					PodPresent: true,
+					Stage:      k8sboot.GoogleMCPStageStarting,
+					Message:    "   ",
+				},
+			},
+			wantError: "Google Workspace service is still starting up. Retrying automatically...",
+			wantStage: "",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := NewServer(Deps{
+				K8s:              tc.k8s,
+				GoogleMCPBaseURL: "http://google-mcp.aerial:8000",
+				HTTPClient:       dnsClient,
+			})
+			req := httptest.NewRequest(http.MethodPost, "http://localhost:30090/api/addons/google/auth-start", strings.NewReader(`{"email":"user@example.com"}`))
+			req.Header.Set("X-Aerial-Setup", "1")
+			req.Header.Set("Origin", "http://localhost:30090")
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, req)
+
+			require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+			var payload struct {
+				Error string `json:"error"`
+				Stage string `json:"stage"`
+			}
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
+			assert.Equal(t, tc.wantError, payload.Error)
+			assert.Equal(t, tc.wantStage, payload.Stage)
 		})
 	}
 }

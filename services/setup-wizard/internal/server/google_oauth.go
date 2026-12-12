@@ -195,8 +195,7 @@ func (s *Server) handleGoogleAuthStart(w http.ResponseWriter, r *http.Request) {
 	authURL, message, err := s.startGoogleMCPAuth(r.Context(), base+"/mcp", email)
 	if err != nil {
 		if isGoogleMCPStartingError(err) {
-			slog.WarnContext(r.Context(), "google-mcp service is not reachable yet", "error", err)
-			writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).New("Google Workspace service is still starting up. Retrying automatically..."))
+			s.writeGoogleMCPStartingResponse(w, r, err)
 			return
 		}
 		writeError(w, http.StatusBadGateway, err)
@@ -207,6 +206,23 @@ func (s *Server) handleGoogleAuthStart(w http.ResponseWriter, r *http.Request) {
 		"auth_url": authURL,
 		"message":  message,
 	})
+}
+
+func (s *Server) writeGoogleMCPStartingResponse(w http.ResponseWriter, r *http.Request, err error) {
+	slog.WarnContext(r.Context(), "google-mcp service is not reachable yet", "error", err)
+	if s.deps.K8s != nil {
+		if podStatus, k8sErr := s.deps.K8s.InspectGoogleMCPStatus(r.Context()); k8sErr == nil && strings.TrimSpace(podStatus.Message) != "" {
+			writeJSON(w, http.StatusServiceUnavailable, struct {
+				Error string `json:"error"`
+				Stage string `json:"stage"`
+			}{
+				Error: podStatus.Message + " Your sign-in button will appear here once it is ready...",
+				Stage: podStatus.Stage,
+			})
+			return
+		}
+	}
+	writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).New("Google Workspace service is still starting up. Retrying automatically..."))
 }
 
 func (s *Server) startGoogleMCPAuth(ctx context.Context, mcpURL, email string) (string, string, error) {
