@@ -509,11 +509,13 @@ const pageHTML = `<!doctype html>
 {{.TokensCSS}}
 :root {
   color-scheme: dark light;
-  --ae-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+  --ae-font-sans: "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --ae-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --ae-btn-ink: #181825;
   --ae-card-bg: rgb(30 30 46 / 0.78);
-  --ae-card-highlight: inset 0 1px 0 rgb(255 255 255 / 0.12);
+  --ae-hairline: rgb(255 255 255 / 0.10);
+  --ae-inset-fill: rgb(255 255 255 / 0.04);
+  --ae-card-highlight: inset 0 1px 0 rgb(255 255 255 / 0.08);
   --ae-shadow: 0 24px 64px rgb(0 0 0 / 0.42), 0 2px 8px rgb(0 0 0 / 0.24);
   --ae-subtle-ink: #b4bcd0;
 }
@@ -521,6 +523,8 @@ const pageHTML = `<!doctype html>
 :root[data-theme="light"] {
   --ae-btn-ink: #ffffff;
   --ae-card-bg: rgb(255 255 255 / 0.82);
+  --ae-hairline: rgb(15 23 42 / 0.10);
+  --ae-inset-fill: rgb(15 23 42 / 0.035);
   --ae-card-highlight: inset 0 1px 0 rgb(255 255 255 / 0.9);
   --ae-shadow: 0 20px 56px rgb(15 23 42 / 0.10), 0 2px 6px rgb(15 23 42 / 0.05);
   --ae-subtle-ink: #475569;
@@ -538,6 +542,7 @@ html, body {
   background-color: var(--ae-canvas);
   color: var(--ae-ink);
   font-family: var(--ae-font-sans);
+  font-optical-sizing: auto;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
@@ -562,10 +567,11 @@ body {
   right: max(16px, env(safe-area-inset-right));
   z-index: 10;
   appearance: none;
-  border: 1px solid var(--ae-border);
+  border: 0.5px solid var(--ae-hairline);
   background-color: var(--ae-card-bg);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
+  box-shadow: var(--ae-card-highlight);
   color: var(--ae-subtle-ink);
   width: 36px;
   height: 36px;
@@ -585,7 +591,7 @@ body {
 }
 
 .theme-toggle:active {
-  transform: scale(0.96);
+  transform: scale(0.98);
 }
 
 .theme-toggle:focus-visible,
@@ -637,7 +643,7 @@ body {
   background-color: var(--ae-card-bg);
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
-  border: 1px solid var(--ae-border);
+  border: 0.5px solid var(--ae-hairline);
   border-radius: 24px;
   box-shadow: var(--ae-card-highlight), var(--ae-shadow);
   padding: 32px 28px 28px;
@@ -671,7 +677,7 @@ body {
   align-items: center;
   justify-content: center;
   background-color: var(--ae-surface-elevated);
-  border: 1px solid var(--ae-border);
+  border: 0.5px solid var(--ae-hairline);
   color: var(--ae-ink);
   box-shadow: var(--ae-card-highlight);
 }
@@ -710,17 +716,18 @@ body {
 .emblem {
   width: 56px;
   height: 56px;
-  border-radius: 18px;
+  border-radius: 16px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid transparent;
+  border: 0.5px solid transparent;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.14);
   margin-bottom: 4px;
 }
 
 .emblem-success {
   background-color: rgb(var(--ae-ok-rgb) / 0.14);
-  border-color: rgb(var(--ae-ok-rgb) / 0.35);
+  border-color: rgb(var(--ae-ok-rgb) / 0.30);
   color: var(--ae-ok);
 }
 
@@ -732,14 +739,15 @@ body {
 
 .emblem-error {
   background-color: rgb(var(--ae-danger-rgb) / 0.14);
-  border-color: rgb(var(--ae-danger-rgb) / 0.35);
+  border-color: rgb(var(--ae-danger-rgb) / 0.30);
   color: var(--ae-danger);
 }
 
 h1 {
   margin: 0;
   font-size: 1.4rem;
-  font-weight: 700;
+  font-weight: 600;
+  font-optical-sizing: auto;
   letter-spacing: -0.025em;
   line-height: 1.25;
   color: var(--ae-ink);
@@ -753,8 +761,8 @@ h1 {
   font-size: 0.8rem;
   font-weight: 500;
   font-family: var(--ae-font-mono);
-  background-color: var(--ae-surface-elevated);
-  border: 1px solid var(--ae-border);
+  background-color: var(--ae-inset-fill);
+  border: 0.5px solid var(--ae-hairline);
   color: var(--ae-subtle-ink);
 }
 
@@ -769,8 +777,10 @@ h1 {
 .scopes {
   width: 100%;
   text-align: left;
-  border-top: 1px solid var(--ae-border);
-  padding-top: 14px;
+  background-color: var(--ae-inset-fill);
+  border: 0.5px solid var(--ae-hairline);
+  border-radius: 16px;
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -797,7 +807,7 @@ h1 {
   padding: 9px 0;
   font-size: 0.9rem;
   color: var(--ae-ink);
-  border-bottom: 1px solid var(--ae-border);
+  border-bottom: 0.5px solid var(--ae-hairline);
 }
 
 .scope-row:last-child {
@@ -854,7 +864,7 @@ h1 {
   list-style: none;
   margin: 8px 0 0;
   padding: 8px 0 0;
-  border-top: 1px solid var(--ae-border);
+  border-top: 0.5px solid var(--ae-hairline);
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -896,7 +906,7 @@ h1 {
 }
 
 .btn:active {
-  transform: scale(0.985);
+  transform: scale(0.98);
 }
 
 .btn-primary {
@@ -1024,7 +1034,7 @@ h1 {
 <body>
   <button type="button" id="ae-theme-toggle" class="theme-toggle" aria-label="Toggle color theme" aria-pressed="false">
     <span class="icon-sun" aria-hidden="true">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="4"></circle>
         <path d="M12 2v2"></path>
         <path d="M12 20v2"></path>
@@ -1037,7 +1047,7 @@ h1 {
       </svg>
     </span>
     <span class="icon-moon" aria-hidden="true">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
         <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
       </svg>
     </span>
@@ -1052,7 +1062,7 @@ h1 {
           <span class="brand-mark brand-mark-light">{{.MarkLightSVG}}</span>
         </span>
         <span class="pair-link">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
             <path d="m8 7-5 5 5 5"></path>
             <path d="m16 7 5 5-5 5"></path>
             <path d="M3 12h18"></path>
@@ -1062,13 +1072,13 @@ h1 {
       </div>
 {{- else if eq .Variant "success"}}
       <div class="emblem emblem-success" aria-hidden="true">
-        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
           <path class="check-path" d="M20 6 9 17l-5-5"></path>
         </svg>
       </div>
 {{- else}}
       <div class="emblem emblem-error" aria-hidden="true">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="10"></circle>
           <line x1="12" x2="12" y1="8" y2="12"></line>
           <line x1="12" x2="12.01" y1="16" y2="16"></line>
@@ -1091,21 +1101,21 @@ h1 {
         <li class="scope-row">
           <span class="scope-icon" aria-hidden="true">
 {{- if eq .IconKey "refresh"}}
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
 {{- else if eq .IconKey "mail"}}
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
 {{- else if eq .IconKey "message"}}
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
 {{- else if eq .IconKey "calendar"}}
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>
 {{- else if eq .IconKey "folder"}}
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
 {{- else if eq .IconKey "user"}}
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
 {{- else if eq .IconKey "check"}}
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
 {{- else}}
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/></svg>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/></svg>
 {{- end}}
           </span>
           <span>{{.Label}}</span>
