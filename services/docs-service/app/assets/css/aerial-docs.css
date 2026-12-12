@@ -194,12 +194,17 @@ input[type=search]{background:var(--ae-surface);border-color:var(--ae-surface);c
 /* ---- Part 2: Aerial surfaces ---- */
 body {
     background-color: var(--ae-canvas);
+    background-image: var(--ae-ambient-backdrop);
+    background-attachment: fixed;
     color: var(--ae-ink);
 }
 
 .sidebar {
-    background-color: var(--ae-surface);
-    border-right: 1px solid var(--ae-border);
+    background-color: var(--ae-glass-card);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    border-right: 0.5px solid var(--ae-glass-hairline);
+    box-shadow: var(--ae-glass-highlight);
     color: var(--ae-ink);
 }
 
@@ -249,14 +254,17 @@ body {
     color: var(--ae-ink);
 }
 
-.markdown-section pre,
-.markdown-section pre > code {
-    background-color: var(--ae-surface);
+.markdown-section pre {
+    background-color: var(--ae-glass-card);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    border: 0.5px solid var(--ae-glass-hairline);
+    border-radius: 8px;
+    box-shadow: var(--ae-glass-highlight), var(--ae-glass-shadow-sm);
 }
 
-.markdown-section pre {
-    border: 1px solid var(--ae-border);
-    border-radius: 8px;
+.markdown-section pre > code {
+    background-color: transparent;
 }
 
 .markdown-section pre::after {
@@ -295,16 +303,23 @@ body {
 
 /* Blockquotes and callouts */
 .markdown-section blockquote {
-    background-color: var(--ae-surface);
-    border-left-color: var(--theme-color);
-    border-radius: 0 6px 6px 0;
+    background-color: var(--ae-glass-inset);
+    border: 0.5px solid var(--ae-glass-hairline);
+    border-left: 4px solid var(--theme-color);
+    border-radius: 0 8px 8px 0;
+    box-shadow: var(--ae-glass-highlight);
     color: var(--ae-ink-muted);
     padding: 0.25em 1em 0.25em 20px;
 }
 
 .markdown-section p.tip {
-    background-color: var(--ae-surface);
-    border-left-color: var(--ae-danger);
+    background-color: var(--ae-glass-card);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    border: 0.5px solid var(--ae-glass-hairline);
+    border-left: 4px solid var(--ae-danger);
+    border-radius: 0 8px 8px 0;
+    box-shadow: var(--ae-glass-highlight), var(--ae-glass-shadow-sm);
     color: var(--ae-ink);
 }
 
@@ -313,6 +328,12 @@ body {
 }
 
 .markdown-section p.warn {
+    background-color: rgb(var(--ae-warn-rgb) / 0.12);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    border: 0.5px solid var(--ae-glass-hairline);
+    border-radius: 8px;
+    box-shadow: var(--ae-glass-highlight);
     color: var(--ae-ink);
 }
 
@@ -322,13 +343,14 @@ body {
 
 /* Search box (the search plugin injects `.search` rules after this file) */
 .sidebar .search {
-    border-bottom: 1px solid var(--ae-border);
+    border-bottom: 0.5px solid var(--ae-glass-hairline);
 }
 
 .sidebar .search input {
-    background-color: var(--ae-canvas);
-    border: 1px solid var(--ae-border);
-    border-radius: 6px;
+    background-color: var(--ae-glass-inset);
+    border: 0.5px solid var(--ae-glass-hairline);
+    border-radius: 8px;
+    box-shadow: var(--ae-glass-highlight);
     color: var(--ae-ink);
 }
 
@@ -342,7 +364,7 @@ body {
 }
 
 .sidebar .search .matching-post {
-    border-bottom-color: var(--ae-border);
+    border-bottom-color: var(--ae-glass-hairline);
 }
 
 .sidebar .search .clear-button svg circle {
@@ -398,9 +420,12 @@ body {
 /* Theme toggle: fixed top-right, 44px touch target at every width */
 .aerial-theme-toggle {
     align-items: center;
-    background-color: var(--ae-surface);
-    border: 1px solid var(--ae-border);
+    background-color: var(--ae-glass-card);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    border: 0.5px solid var(--ae-glass-hairline);
     border-radius: 999px;
+    box-shadow: var(--ae-glass-highlight), var(--ae-glass-shadow-sm);
     color: var(--ae-ink);
     cursor: pointer;
     display: inline-flex;
@@ -429,6 +454,27 @@ body {
 .aerial-theme-toggle svg {
     height: 20px;
     width: 20px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .progress,
+    .app-nav a,
+    .anchor,
+    .sidebar,
+    .sidebar-toggle,
+    .content,
+    .app-nav,
+    .github-corner,
+    .aerial-theme-toggle,
+    section.cover .cover-main > p:last-child a,
+    section.cover blockquote > p > a {
+        transition: none;
+    }
+
+    .github-corner:hover .octo-arm,
+    .github-corner .octo-arm {
+        animation: none;
+    }
 }
 
 @media print {
