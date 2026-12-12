@@ -72,6 +72,7 @@ const CHECK_CIRCLE_ICON = (
 );
 
 const TERMINAL_LOGIN_STATUSES = new Set(['completed', 'failed', 'cancelled', 'error']);
+const AGY_LOGIN_WINDOW_SECONDS = 60;
 
 function formatErr(err: unknown): string {
   return (err as Error).message;
@@ -79,6 +80,21 @@ function formatErr(err: unknown): string {
 
 function isTerminalLogin(session: CLILoginSession): boolean {
   return session.saved || TERMINAL_LOGIN_STATUSES.has(session.status.toLowerCase());
+}
+
+function formatCountdown(seconds: number): string {
+  const clamped = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(clamped / 60);
+  const secs = clamped % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+function isExpiredLoginFailure(session: CLILoginSession, agyExpired: boolean): boolean {
+  const err = (session.error ?? '').toLowerCase();
+  if (err.includes('timed out') || err.includes('timeout') || err.includes('expired')) {
+    return true;
+  }
+  return session.engine === 'agy' && agyExpired;
 }
 
 export default function EnginesStep() {
@@ -103,8 +119,13 @@ export default function EnginesStep() {
   const [submittingCode, setSubmittingCode] = useState(false);
   const [cancellingLogin, setCancellingLogin] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedDeviceStep, setCopiedDeviceStep] = useState(false);
+  const [openedAuthPage, setOpenedAuthPage] = useState(false);
+  const [agySecondsLeft, setAgySecondsLeft] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<BannerState | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const codeInputRef = useRef<HTMLInputElement | null>(null);
+  const agyStartRef = useRef<{ sessionId: string; startedAt: number } | null>(null);
 
   useEffect(() => {
     return () => {
@@ -214,7 +235,7 @@ export default function EnginesStep() {
         }
         if (next.saved || next.status.toLowerCase() === 'completed') {
           markEngineSignedIn(next.engine, next.secret_key);
-        } else if (next.error) {
+        } else if (next.error && next.status.toLowerCase() !== 'failed') {
           setFeedback({ variant: 'error', message: next.error });
         }
       } catch (err: unknown) {
@@ -262,6 +283,7 @@ export default function EnginesStep() {
     try {
       await navigator.clipboard.writeText(code);
       setCopiedCode(true);
+      setCopiedDeviceStep(true);
       if (copyTimerRef.current !== null) {
         clearTimeout(copyTimerRef.current);
       }
@@ -278,6 +300,10 @@ export default function EnginesStep() {
     setStartingLoginId(engine.id);
     setFeedback(null);
     setLoginCode('');
+    setOpenedAuthPage(false);
+    setCopiedDeviceStep(false);
+    setAgySecondsLeft(null);
+    agyStartRef.current = null;
     try {
       const model = selectedModels[engine.id];
       const session = await apiClient.startCLILogin({
@@ -332,6 +358,10 @@ export default function EnginesStep() {
       await apiClient.cancelCLILogin(sessionId);
       safeLocalStorageRemove(ACTIVE_CLI_LOGIN_KEY);
       setActiveLogin(null);
+      setOpenedAuthPage(false);
+      setCopiedDeviceStep(false);
+      setAgySecondsLeft(null);
+      agyStartRef.current = null;
       setFeedback({ variant: 'info', message: 'CLI login cancelled.' });
     } catch (err: unknown) {
       setFeedback({ variant: 'error', message: formatErr(err) });
@@ -398,12 +428,20 @@ export default function EnginesStep() {
       activeLogin.engine === selectedEngine.id &&
       !isTerminalLogin(activeLogin),
   );
+  const isLoginFailed = Boolean(
+    selectedEngine &&
+      activeLogin &&
+      activeLogin.engine === selectedEngine.id &&
+      !activeLogin.saved &&
+      activeLogin.status.toLowerCase() === 'failed',
+  );
   const isSelectedBrowserSignedIn = Boolean(
     selectedEngine && Boolean(signedInEngines[selectedEngine.id]),
   );
   const isSelectedSignedIn = Boolean(
     selectedEngine &&
       !isLoginInProgress &&
+      !isLoginFailed &&
       (isSelectedBrowserSignedIn ||
         selectedEngine.secret_keys.some((k) => Boolean(status?.configured_keys?.[k]))),
   );
@@ -416,6 +454,59 @@ export default function EnginesStep() {
     selectedEngine && selectedEngine.secret_keys.some((k) => Boolean(secretInputs[k]?.trim())),
   );
   const deviceCode = activeLogin?.user_code ?? '';
+  const activeLoginStatus = activeLogin?.status.toLowerCase() ?? '';
+  const isAgyCountdownActive = Boolean(
+    isLoginInProgress &&
+      activeLogin &&
+      activeLogin.engine === 'agy' &&
+      activeLogin.needs_code &&
+      activeLogin.auth_url,
+  );
+  const isCodePasteActive = Boolean(isLoginInProgress && activeLogin?.needs_code);
+
+  useEffect(() => {
+    if (!isCodePasteActive || !openedAuthPage) return;
+    function handleWindowFocus() {
+      codeInputRef.current?.focus();
+    }
+    window.addEventListener('focus', handleWindowFocus);
+    return () => {
+      window.removeEventListener('focus', handleWindowFocus);
+    };
+  }, [isCodePasteActive, openedAuthPage]);
+
+  const activeLoginUpdatedAt = activeLogin?.updated_at;
+  const activeLoginSessionId = activeLogin?.id ?? null;
+
+  useEffect(() => {
+    if (!isAgyCountdownActive || !activeLoginSessionId) {
+      if (!isLoginFailed) {
+        setAgySecondsLeft(null);
+      }
+      return;
+    }
+
+    const parsedUpdatedAt = activeLoginUpdatedAt ? Date.parse(activeLoginUpdatedAt) : Number.NaN;
+    if (agyStartRef.current?.sessionId !== activeLoginSessionId) {
+      agyStartRef.current = {
+        sessionId: activeLoginSessionId,
+        startedAt: Number.isFinite(parsedUpdatedAt) ? parsedUpdatedAt : Date.now(),
+      };
+    }
+
+    const startedAt = agyStartRef.current.startedAt;
+    const computeRemaining = () =>
+      Math.max(0, Math.ceil((startedAt + AGY_LOGIN_WINDOW_SECONDS * 1000 - Date.now()) / 1000));
+
+    setAgySecondsLeft(computeRemaining());
+    const intervalId = setInterval(() => {
+      setAgySecondsLeft(computeRemaining());
+    }, 1000);
+
+    return () => {
+      clearInterval(intervalId);
+    };
+  }, [isAgyCountdownActive, isLoginFailed, activeLoginSessionId, activeLoginUpdatedAt]);
 
   async function handleContinue() {
     if (savingEngineId !== null) return;
@@ -525,14 +616,23 @@ export default function EnginesStep() {
                         {isSelectedBrowserSignedIn ? 'Signed in' : 'Configured'}
                       </span>
                     ) : isLoginInProgress && activeLogin ? (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        disabled={cancellingLogin}
-                        onClick={() => void handleCancelLogin(activeLogin.id)}
-                      >
-                        {cancellingLogin ? 'Cancelling…' : 'Cancel Login'}
-                      </button>
+                      <div className="cli-login-header-actions">
+                        {isAgyCountdownActive && agySecondsLeft !== null ? (
+                          <span
+                            className={`cli-login-timer${agySecondsLeft <= 15 ? ' is-urgent' : ''}`}
+                          >
+                            Expires in {formatCountdown(agySecondsLeft)}
+                          </span>
+                        ) : null}
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={cancellingLogin}
+                          onClick={() => void handleCancelLogin(activeLogin.id)}
+                        >
+                          {cancellingLogin ? 'Cancelling…' : 'Cancel'}
+                        </button>
+                      </div>
                     ) : null}
                   </div>
 
@@ -556,74 +656,218 @@ export default function EnginesStep() {
                         </button>
                       </div>
                     </>
-                  ) : isLoginInProgress && activeLogin ? (
-                    <>
-                      <p className="cli-login-desc">Status: {activeLogin.status}</p>
-
-                      {deviceCode ? (
-                        <div className="device-code-box">
-                          <span className="device-code-value">{deviceCode}</span>
+                  ) : isLoginFailed && activeLogin ? (
+                    (() => {
+                      const expired = isExpiredLoginFailure(
+                        activeLogin,
+                        agySecondsLeft !== null && agySecondsLeft <= 0,
+                      );
+                      return (
+                        <div className="cli-login-expired-box" role="alert">
+                          <p className="cli-login-expired-title">
+                            {expired ? 'Sign-in link expired' : 'Sign-in could not be completed'}
+                          </p>
+                          <p className="cli-login-expired-desc">
+                            {expired
+                              ? selectedEngine.id === 'agy'
+                                ? 'Antigravity sign-in links expire after 60 seconds. Start a fresh sign-in link to continue.'
+                                : 'This sign-in session expired before it was completed. Start a fresh sign-in link to continue.'
+                              : activeLogin.error ||
+                                'The sign-in process ended unexpectedly. Please try again.'}
+                          </p>
                           <div className="cli-login-actions">
                             <button
                               type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => void handleCopyDeviceCode(deviceCode)}
+                              className="btn btn-primary btn-sm"
+                              disabled={startingLoginId === selectedEngine.id}
+                              onClick={() => void handleStartCLILogin(selectedEngine)}
                             >
-                              {copiedCode ? 'Copied' : 'Copy Code'}
+                              {startingLoginId === selectedEngine.id
+                                ? 'Starting Sign-In…'
+                                : 'Try Again'}
                             </button>
-                            {activeLogin.auth_url ? (
-                              <a
-                                href={activeLogin.auth_url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="btn btn-primary btn-sm"
-                              >
-                                Open Sign-In Page ↗
-                              </a>
-                            ) : null}
                           </div>
                         </div>
-                      ) : activeLogin.auth_url ? (
-                        <div className="cli-login-actions">
-                          <a
-                            href={activeLogin.auth_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="btn btn-primary btn-sm"
+                      );
+                    })()
+                  ) : isLoginInProgress && activeLogin ? (
+                    activeLoginStatus === 'starting' ||
+                    (activeLoginStatus === 'pending' &&
+                      !activeLogin.auth_url &&
+                      !deviceCode &&
+                      !activeLogin.needs_code) ? (
+                      <div className="cli-login-live-wait" role="status">
+                        <span className="cli-login-spinner" aria-hidden="true" />
+                        <span>Preparing sign-in link…</span>
+                      </div>
+                    ) : activeLoginStatus === 'completing' ||
+                      activeLoginStatus === 'verifying' ||
+                      (!activeLogin.needs_code && !activeLogin.auth_url && !deviceCode) ? (
+                      <div className="cli-login-live-wait" role="status">
+                        <span className="cli-login-spinner" aria-hidden="true" />
+                        <span>Verifying and saving credentials…</span>
+                      </div>
+                    ) : activeLogin.needs_code ? (
+                      <ol className="cli-login-steps">
+                        {activeLogin.auth_url ? (
+                          <li className="cli-login-step">
+                            <span
+                              className={`cli-step-badge${openedAuthPage ? ' is-done' : ' is-active'}`}
+                              aria-hidden="true"
+                            >
+                              {openedAuthPage ? '✓' : '1'}
+                            </span>
+                            <div className="cli-login-step-body">
+                              <p className="cli-login-desc">
+                                Open the sign-in page and approve access in the new tab.
+                              </p>
+                              <div className="cli-login-actions">
+                                <a
+                                  href={activeLogin.auth_url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className={
+                                    openedAuthPage
+                                      ? 'btn btn-secondary btn-sm'
+                                      : 'btn btn-primary btn-sm'
+                                  }
+                                  onClick={() => setOpenedAuthPage(true)}
+                                >
+                                  Open Sign-In Page ↗
+                                </a>
+                              </div>
+                            </div>
+                          </li>
+                        ) : null}
+                        <li className="cli-login-step">
+                          <span
+                            className={`cli-step-badge${openedAuthPage || !activeLogin.auth_url ? ' is-active' : ''}`}
+                            aria-hidden="true"
                           >
-                            Open Sign-In Page ↗
-                          </a>
-                        </div>
-                      ) : null}
-
-                      {activeLogin.needs_code ? (
-                        <form
-                          className="manual-form-stack"
-                          onSubmit={(e) => void handleSubmitLoginCode(e, activeLogin.id)}
-                        >
-                          <div className="field">
-                            <label htmlFor={`code-${selectedEngine.id}`}>Verification Code</label>
-                            <div className="input-action-row">
-                              <input
-                                id={`code-${selectedEngine.id}`}
-                                type="text"
-                                value={loginCode}
-                                onChange={(e) => setLoginCode(e.target.value)}
-                                placeholder="Paste callback or device code"
-                                autoComplete="off"
-                              />
+                            {activeLogin.auth_url ? '2' : '1'}
+                          </span>
+                          <div className="cli-login-step-body">
+                            <p className="cli-login-desc">
+                              Copy the authorization code shown after signing in and paste it here:
+                            </p>
+                            <form
+                              className="manual-form-stack"
+                              onSubmit={(e) => void handleSubmitLoginCode(e, activeLogin.id)}
+                            >
+                              <div className="field">
+                                <label htmlFor={`code-${selectedEngine.id}`}>
+                                  Authorization Code
+                                </label>
+                                <div className="input-action-row">
+                                  <input
+                                    ref={codeInputRef}
+                                    id={`code-${selectedEngine.id}`}
+                                    type="text"
+                                    value={loginCode}
+                                    onChange={(e) => setLoginCode(e.target.value)}
+                                    placeholder="Paste the authorization code from the sign-in tab"
+                                    autoComplete="off"
+                                  />
+                                  <button
+                                    type="submit"
+                                    className={
+                                      openedAuthPage || !activeLogin.auth_url
+                                        ? 'btn btn-primary'
+                                        : 'btn btn-secondary'
+                                    }
+                                    disabled={submittingCode || !loginCode.trim()}
+                                  >
+                                    {submittingCode ? 'Submitting…' : 'Submit Code'}
+                                  </button>
+                                </div>
+                              </div>
+                            </form>
+                          </div>
+                        </li>
+                      </ol>
+                    ) : deviceCode ? (
+                      <ol className="cli-login-steps">
+                        <li className="cli-login-step">
+                          <span
+                            className={`cli-step-badge${copiedDeviceStep ? ' is-done' : ' is-active'}`}
+                            aria-hidden="true"
+                          >
+                            {copiedDeviceStep ? '✓' : '1'}
+                          </span>
+                          <div className="cli-login-step-body">
+                            <p className="cli-login-desc">Copy this one-time code:</p>
+                            <div className="device-code-box">
+                              <span className="device-code-value">{deviceCode}</span>
                               <button
-                                type="submit"
-                                className="btn btn-primary"
-                                disabled={submittingCode}
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => void handleCopyDeviceCode(deviceCode)}
                               >
-                                {submittingCode ? 'Submitting…' : 'Submit Code'}
+                                {copiedCode ? 'Copied' : 'Copy Code'}
                               </button>
                             </div>
                           </div>
-                        </form>
-                      ) : null}
-                    </>
+                        </li>
+                        <li className="cli-login-step">
+                          <span
+                            className={`cli-step-badge${copiedDeviceStep ? ' is-active' : ''}`}
+                            aria-hidden="true"
+                          >
+                            2
+                          </span>
+                          <div className="cli-login-step-body">
+                            <p className="cli-login-desc">
+                              Open the sign-in page and enter the code above.
+                            </p>
+                            {activeLogin.auth_url ? (
+                              <div className="cli-login-actions">
+                                <a
+                                  href={activeLogin.auth_url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="btn btn-primary btn-sm"
+                                >
+                                  Open Sign-In Page ↗
+                                </a>
+                              </div>
+                            ) : null}
+                            <div className="cli-login-live-wait" role="status">
+                              <span className="cli-login-spinner" aria-hidden="true" />
+                              <span>Waiting for browser approval — updates automatically</span>
+                            </div>
+                          </div>
+                        </li>
+                      </ol>
+                    ) : (
+                      <ol className="cli-login-steps">
+                        <li className="cli-login-step">
+                          <span className="cli-step-badge is-active" aria-hidden="true">
+                            1
+                          </span>
+                          <div className="cli-login-step-body">
+                            <p className="cli-login-desc">
+                              Open the sign-in page and approve access in the new tab.
+                            </p>
+                            {activeLogin.auth_url ? (
+                              <div className="cli-login-actions">
+                                <a
+                                  href={activeLogin.auth_url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="btn btn-primary btn-sm"
+                                >
+                                  Open Sign-In Page ↗
+                                </a>
+                              </div>
+                            ) : null}
+                            <div className="cli-login-live-wait" role="status">
+                              <span className="cli-login-spinner" aria-hidden="true" />
+                              <span>Waiting for browser approval — updates automatically</span>
+                            </div>
+                          </div>
+                        </li>
+                      </ol>
+                    )
                   ) : (
                     <>
                       <p className="cli-login-desc">
