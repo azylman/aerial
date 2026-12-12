@@ -531,6 +531,12 @@ export default function AddonConfigStep() {
     }
   }, [googleOAuthConnected, googleAuthState.kind]);
 
+  const clampedQueueIndex = Math.min(queueIndex, Math.max(selectedAddons.length - 1, 0));
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [clampedQueueIndex]);
+
   if (selectedAddons.length === 0) {
     return (
       <section className="screen-card screen-card-centered" aria-labelledby="step-addon-config-heading">
@@ -555,12 +561,8 @@ export default function AddonConfigStep() {
     );
   }
 
-  const safeIndex = Math.min(queueIndex, selectedAddons.length - 1);
+  const safeIndex = clampedQueueIndex;
   const currentAddon = selectedAddons[safeIndex]!;
-
-  useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [safeIndex]);
   const displayName = ADDON_TITLES[currentAddon] ?? currentAddon;
   const addonSubtitle =
     ADDON_SUBTITLES[currentAddon] ??

@@ -572,6 +572,10 @@ describe('ReadyStep', () => {
     });
     writeText.mockRejectedValueOnce(new Error('denied'));
     fireEvent.click(screen.getByRole('button', { name: 'Hey Aerial, what can you help me with?' }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith('Hey Aerial, what can you help me with?');
+    });
+    expect(screen.getByRole('button', { name: 'Hey Aerial, what can you help me with?' })).toBeTruthy();
 
     useWizardStore.setState({
       status: {
