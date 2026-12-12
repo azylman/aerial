@@ -16,6 +16,14 @@ var addonPrepullAllowlist = map[string]prepullTarget{
 		jobName: "prepull-google-mcp",
 		image:   "ghcr.io/taylorwilsdon/google_workspace_mcp:2.2.1",
 	},
+	addonBluesky: {
+		jobName: "prepull-bsky-mcp",
+		image:   "ghcr.io/azylman/aerial-bsky-mcp:latest",
+	},
+	addonTwilio: {
+		jobName: "prepull-prospera",
+		image:   "ghcr.io/azylman/aerial-prospera:latest",
+	},
 	addonTailscaleFunnel: {
 		jobName: "prepull-tailscale-funnel",
 		image:   "ghcr.io/tailscale/tailscale:v1.106.4",

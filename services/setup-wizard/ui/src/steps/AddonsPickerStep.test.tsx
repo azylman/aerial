@@ -171,22 +171,40 @@ describe('AddonsPickerStep', () => {
     expect(isAddonConfigured('twilio', { mode: 'day2', configured_keys: {} })).toBe(false);
   });
 
-  it('fires prepullAddons without blocking navigation when google is selected', async () => {
+  it('fires prepullAddons without blocking navigation when non-google connectors are selected', async () => {
     const prepullAddons = vi.fn().mockRejectedValue(new Error('network blip'));
     useWizardStore.setState({
       apiClient: makeMockClient({ prepullAddons }),
-      selectedAddons: ['google', 'bluesky'],
+      selectedAddons: ['bluesky', 'twilio'],
       currentStep: 6,
     });
 
     render(<AddonsPickerStep />);
     await waitFor(() => {
-      expect(screen.getByText('Google Workspace')).toBeTruthy();
+      expect(screen.getByText('Bluesky')).toBeTruthy();
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Connect 2 apps' }));
-    expect(prepullAddons).toHaveBeenCalledWith(['google', 'bluesky']);
+    expect(prepullAddons).toHaveBeenCalledWith(['bluesky', 'twilio']);
     expect(useWizardStore.getState().currentStep).toBe(7);
+  });
+
+  it('does not call prepullAddons when skipping with no selected addons', async () => {
+    const prepullAddons = vi.fn().mockResolvedValue(undefined);
+    useWizardStore.setState({
+      apiClient: makeMockClient({ prepullAddons }),
+      selectedAddons: [],
+      currentStep: 6,
+    });
+
+    render(<AddonsPickerStep />);
+    await waitFor(() => {
+      expect(screen.getByText('Bluesky')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
+    expect(prepullAddons).not.toHaveBeenCalled();
+    expect(useWizardStore.getState().currentStep).toBe(8);
   });
 
   it('uses fallback subtitle, icon, and assistant name for unknown addons and blank names', async () => {
