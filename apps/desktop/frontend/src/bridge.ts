@@ -170,12 +170,14 @@ export function parseServiceSnapshot(value: unknown): ServiceSnapshot {
       status: { state: 'not_installed' },
       profile: 'standard',
       supports_resource_profile: true,
+      setup_complete: false,
     };
   }
   const result: {
     status: VMStatus;
     profile: ResourceProfile;
     supports_resource_profile: boolean;
+    setup_complete: boolean;
     progress?: ProgressEvent;
     active_op?: string;
   } = {
@@ -185,6 +187,7 @@ export function parseServiceSnapshot(value: unknown): ServiceSnapshot {
       typeof value.supports_resource_profile === 'boolean'
         ? value.supports_resource_profile
         : true,
+    setup_complete: value.setup_complete === true,
   };
   if (value.progress != null) {
     const progress = parseProgressEvent(value.progress);
@@ -259,6 +262,12 @@ export const defaultDesktopBridge: DesktopBridge = {
   async setPreferences(prefs: DesktopPrefs) {
     const raw = await callBackend('SetPreferences', prefs);
     return parseDesktopPrefs(raw);
+  },
+  async showSettings() {
+    await callBackend('ShowSettings');
+  },
+  async showOnboarding() {
+    await callBackend('ShowOnboarding');
   },
   async hide() {
     await callBackend('Hide');

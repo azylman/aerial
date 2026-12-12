@@ -55,19 +55,19 @@ describe('LogDrawer', () => {
     useDesktopStore.getState().setLogsState({ kind: 'loading' });
     const { rerender } = render(<LogDrawer onRefresh={vi.fn()} onClose={vi.fn()} />);
 
-    expect((screen.getByRole('button', { name: 'Copy' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Copy Logs' }) as HTMLButtonElement).disabled).toBe(true);
 
     act(() => {
       useDesktopStore.getState().setLogsState({ kind: 'ready', lines: [] });
     });
     rerender(<LogDrawer onRefresh={vi.fn()} onClose={vi.fn()} />);
-    expect((screen.getByRole('button', { name: 'Copy' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Copy Logs' }) as HTMLButtonElement).disabled).toBe(true);
 
     act(() => {
       useDesktopStore.getState().setLogsState({ kind: 'error', message: 'boom' });
     });
     rerender(<LogDrawer onRefresh={vi.fn()} onClose={vi.fn()} />);
-    expect((screen.getByRole('button', { name: 'Copy' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Copy Logs' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('places Copy before Refresh, writes joined lines to clipboard, and resets label after 1500ms', async () => {
@@ -81,12 +81,11 @@ describe('LogDrawer', () => {
     });
 
     const { container, unmount } = render(<LogDrawer onRefresh={vi.fn()} onClose={vi.fn()} />);
-    const actions = container.querySelectorAll('.log-drawer-actions button');
-    expect(actions[0]?.textContent).toBe('Copy');
+    const actions = container.querySelectorAll('.log-toolbar button');
+    expect(actions[0]?.textContent).toBe('Copy Logs');
     expect(actions[1]?.textContent).toBe('Refresh');
-    expect(actions[2]?.textContent).toBe('Close');
 
-    const copyBtn = screen.getByRole('button', { name: 'Copy' }) as HTMLButtonElement;
+    const copyBtn = screen.getByRole('button', { name: 'Copy Logs' }) as HTMLButtonElement;
     expect(copyBtn.disabled).toBe(false);
 
     await act(async () => {
@@ -105,11 +104,11 @@ describe('LogDrawer', () => {
     act(() => {
       vi.advanceTimersByTime(1);
     });
-    expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Copy Logs' })).toBeTruthy();
 
     // Repeat click resets timer and unmounts cleanly without pending timer leaks.
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Copy Logs' }));
       await Promise.resolve();
     });
     expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy();
@@ -133,12 +132,12 @@ describe('LogDrawer', () => {
     render(<LogDrawer onRefresh={vi.fn()} onClose={vi.fn()} />);
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Copy Logs' }));
       await Promise.resolve();
     });
 
     expect(writeText).toHaveBeenCalledWith('first line');
-    expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Copy Logs' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Copied' })).toBeNull();
   });
 
@@ -161,7 +160,7 @@ describe('LogDrawer', () => {
     );
 
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Diagnostics' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Copy Diagnostics' }));
       await Promise.resolve();
       await Promise.resolve();
     });
@@ -173,9 +172,9 @@ describe('LogDrawer', () => {
     act(() => {
       vi.advanceTimersByTime(1500);
     });
-    expect(screen.getByRole('button', { name: 'Diagnostics' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Copy Diagnostics' })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Folder' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show in Finder' }));
     expect(onOpenLogFolder).toHaveBeenCalledTimes(1);
   });
 });
