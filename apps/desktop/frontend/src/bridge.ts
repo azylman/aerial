@@ -9,6 +9,7 @@ import type {
   VMState,
   VMStatus,
   VersionInfo,
+  WizardSummary,
 } from './types';
 
 const VALID_STATES: ReadonlySet<string> = new Set<VMState>([
@@ -164,6 +165,44 @@ export function parseDesktopPrefs(value: unknown): DesktopPrefs {
   return result;
 }
 
+export function parseWizardSummary(value: unknown): WizardSummary | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const result: {
+    discord_channel_url?: string;
+    discord_web_url?: string;
+    discord_channel_name?: string;
+    connected_apps?: readonly string[];
+  } = {};
+  if (typeof value.discord_channel_url === 'string' && value.discord_channel_url.trim().length > 0) {
+    result.discord_channel_url = value.discord_channel_url.trim();
+  }
+  if (typeof value.discord_web_url === 'string' && value.discord_web_url.trim().length > 0) {
+    result.discord_web_url = value.discord_web_url.trim();
+  }
+  if (typeof value.discord_channel_name === 'string' && value.discord_channel_name.trim().length > 0) {
+    result.discord_channel_name = value.discord_channel_name.trim();
+  }
+  if (Array.isArray(value.connected_apps)) {
+    const apps = value.connected_apps
+      .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+      .map((item) => item.trim());
+    if (apps.length > 0) {
+      result.connected_apps = apps;
+    }
+  }
+  if (
+    result.discord_channel_url === undefined &&
+    result.discord_web_url === undefined &&
+    result.discord_channel_name === undefined &&
+    result.connected_apps === undefined
+  ) {
+    return undefined;
+  }
+  return result;
+}
+
 export function parseServiceSnapshot(value: unknown): ServiceSnapshot {
   if (!isRecord(value)) {
     return {
@@ -178,6 +217,7 @@ export function parseServiceSnapshot(value: unknown): ServiceSnapshot {
     profile: ResourceProfile;
     supports_resource_profile: boolean;
     setup_complete: boolean;
+    wizard?: WizardSummary;
     progress?: ProgressEvent;
     active_op?: string;
   } = {
@@ -189,6 +229,10 @@ export function parseServiceSnapshot(value: unknown): ServiceSnapshot {
         : true,
     setup_complete: value.setup_complete === true,
   };
+  const wizard = parseWizardSummary(value.wizard);
+  if (wizard !== undefined) {
+    result.wizard = wizard;
+  }
   if (value.progress != null) {
     const progress = parseProgressEvent(value.progress);
     if (progress !== null) {
@@ -232,6 +276,14 @@ export const defaultDesktopBridge: DesktopBridge = {
   },
   async openConsole() {
     const raw = await callBackend('OpenConsole');
+    return typeof raw === 'string' ? raw : '';
+  },
+  async openDiscord() {
+    const raw = await callBackend('OpenDiscord');
+    return typeof raw === 'string' ? raw : '';
+  },
+  async openConnections() {
+    const raw = await callBackend('OpenConnections');
     return typeof raw === 'string' ? raw : '';
   },
   async getLogs(lines: number) {
@@ -312,10 +364,14 @@ export const defaultDesktopBridge: DesktopBridge = {
         handlers.onProfile(parsed);
       }
     });
+    const offSnapshot = Events.On('vm:snapshot', (ev) => {
+      handlers.onSnapshot?.(parseServiceSnapshot(ev.data));
+    });
     return () => {
       offStatus();
       offProgress();
       offProfile();
+      offSnapshot();
     };
   },
 };
