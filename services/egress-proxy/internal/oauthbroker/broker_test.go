@@ -676,13 +676,20 @@ func TestOAuthHandler_FullPKCEFlowAndCSRFGuards(t *testing.T) {
 	require.NoError(t, err)
 	handler := OAuthHandler(broker)
 
-	// 1. GET /oauth/x/start renders confirmation page with POST form.
+	// 1. GET /oauth/x/start renders confirmation page with POST form, scopes, and enforcing CSP.
 	getReq := httptest.NewRequest(http.MethodGet, "/oauth/x/start", http.NoBody)
 	getRec := httptest.NewRecorder()
 	handler.ServeHTTP(getRec, getReq)
 	require.Equal(t, http.StatusOK, getRec.Code)
+	assert.Contains(t, getRec.Header().Get("Content-Type"), "text/html")
+	assert.Contains(t, getRec.Header().Get("Content-Security-Policy"), "form-action 'self' https:")
+	assert.Equal(t, "no-store", getRec.Header().Get("Cache-Control"))
+	assert.Equal(t, "DENY", getRec.Header().Get("X-Frame-Options"))
 	assert.Contains(t, getRec.Body.String(), `method="POST"`)
-	assert.Contains(t, getRec.Body.String(), `/oauth/x/start`)
+	assert.Contains(t, getRec.Body.String(), `action="/oauth/x/start"`)
+	assert.Contains(t, getRec.Body.String(), "tweet.read")
+	assert.Contains(t, getRec.Body.String(), "offline.access")
+	assert.Contains(t, getRec.Body.String(), "Connect X")
 
 	// 2. POST /oauth/x/start without Origin/Sec-Fetch-Site is rejected (403).
 	badPost := httptest.NewRequest(http.MethodPost, "/oauth/x/start", http.NoBody)
@@ -732,22 +739,29 @@ func TestOAuthHandler_FullPKCEFlowAndCSRFGuards(t *testing.T) {
 	handler.ServeHTTP(cbBadCookieRec, cbBadCookie)
 	assert.Equal(t, http.StatusForbidden, cbBadCookieRec.Code)
 
-	// 5. Valid callback consumes state, exchanges code+verifier, upserts connection, and returns HTML with zero tokens.
+	// 5. Valid callback consumes state, exchanges code+verifier, upserts connection, and returns styled HTML with zero tokens.
 	cbReq := httptest.NewRequest(http.MethodGet, "/oauth/x/callback?code=auth-code-123&state="+state, http.NoBody)
 	cbReq.AddCookie(stateCookie)
 	cbRec := httptest.NewRecorder()
 	handler.ServeHTTP(cbRec, cbReq)
 	require.Equal(t, http.StatusOK, cbRec.Code)
+	assert.Contains(t, cbRec.Header().Get("Content-Type"), "text/html")
+	assert.Contains(t, cbRec.Header().Get("Content-Security-Policy"), "form-action 'none'")
+	assert.Contains(t, cbRec.Body.String(), "X Connected")
+	assert.Contains(t, cbRec.Body.String(), "return to Discord")
 	assert.NotEmpty(t, exchangedVerifier)
 	assert.NotContains(t, cbRec.Body.String(), "super-secret-access-token")
 	assert.NotContains(t, cbRec.Body.String(), "super-secret-refresh-token")
 
-	// 6. Replaying the same callback state fails because DELETE ... RETURNING consumed it.
+	// 6. Replaying the same callback state fails with styled HTML error and Try Again link.
 	replayReq := httptest.NewRequest(http.MethodGet, "/oauth/x/callback?code=auth-code-123&state="+state, http.NoBody)
 	replayReq.AddCookie(stateCookie)
 	replayRec := httptest.NewRecorder()
 	handler.ServeHTTP(replayRec, replayReq)
 	assert.Equal(t, http.StatusBadRequest, replayRec.Code)
+	assert.Contains(t, replayRec.Header().Get("Content-Type"), "text/html")
+	assert.Contains(t, replayRec.Header().Get("Content-Security-Policy"), "form-action 'none'")
+	assert.Contains(t, replayRec.Body.String(), `href="/oauth/x/start"`)
 
 	// 7. GET /oauth/status shows x connected with zero token values.
 	stReq := httptest.NewRequest(http.MethodGet, "/oauth/status", http.NoBody)
