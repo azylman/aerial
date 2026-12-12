@@ -319,6 +319,13 @@ func TestWriteSuccess_PopupModeAndSafeReturnURL(t *testing.T) {
 			wantLabel: "Return to Aerial",
 		},
 		{
+			name:        "relative parent path",
+			returnURL:   "../../?step=3&github_installed=1&installation_id=98765",
+			returnLabel: "Return to Setup Wizard",
+			wantHref:    `href="../../?step=3&amp;github_installed=1&amp;installation_id=98765"`,
+			wantLabel:   "Return to Setup Wizard",
+		},
+		{
 			name:      "popup mode",
 			popupMode: true,
 		},

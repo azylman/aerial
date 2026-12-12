@@ -301,6 +301,12 @@ func (c *Client) GetWizardState(ctx context.Context) (map[string]string, error) 
 	return c.getDecodedSecret(ctx, nsDefault, wizardStateSecretName, "wizard state")
 }
 
+// GetFluxGitHubAppSecret reads Secret/github-app-auth in namespace flux-system
+// and returns its base64-decoded string data. Returns nil, nil when the Secret does not exist.
+func (c *Client) GetFluxGitHubAppSecret(ctx context.Context) (map[string]string, error) {
+	return c.getDecodedSecret(ctx, nsFluxSystem, "github-app-auth", "flux github app secret")
+}
+
 // ApplyWizardState creates or patches Secret/setup-wizard-state in namespace default
 // and mirrors non-secret GitHub App IDs into flux-system/github-app-auth.
 // It never touches Secret/aerial-bootstrap-secrets or registers values as sensitive tokens.
