@@ -157,7 +157,7 @@ func TestWriteStart_DefaultsAndSecurityHeaders(t *testing.T) {
 	assert.Equal(t, "text/html; charset=utf-8", rec.Header().Get("Content-Type"))
 	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 	assert.Equal(t, "no-cache", rec.Header().Get("Pragma"))
-	assert.Equal(t, "no-referrer", rec.Header().Get("Referrer-Policy"))
+	assert.Equal(t, "same-origin", rec.Header().Get("Referrer-Policy"))
 	assert.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
 	assert.Equal(t, "DENY", rec.Header().Get("X-Frame-Options"))
 	assert.Empty(t, rec.Header().Get("Content-Security-Policy-Report-Only"))
@@ -273,6 +273,7 @@ func TestWriteSuccess_HeadersQueryScrubbingAndNoDeadCloseButton(t *testing.T) {
 	})
 
 	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "no-referrer", rec.Header().Get("Referrer-Policy"))
 	csp := rec.Header().Get("Content-Security-Policy")
 	assert.Contains(t, csp, "form-action 'none'")
 
@@ -416,6 +417,7 @@ func TestWriteError_TryAgainURLValidation(t *testing.T) {
 			})
 
 			assert.Equal(t, http.StatusBadRequest, rec.Code)
+			assert.Equal(t, "no-referrer", rec.Header().Get("Referrer-Policy"))
 			assert.Contains(t, rec.Header().Get("Content-Security-Policy"), "form-action 'none'")
 			body := rec.Body.String()
 			assert.Contains(t, body, "Authorization Failed")
