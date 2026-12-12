@@ -89,7 +89,6 @@ const (
 
 	labelViewProfile = "View your profile"
 	labelViewEmail   = "View your email address"
-	labelGmailModify = "Read and send Gmail messages"
 )
 
 var (
@@ -113,17 +112,17 @@ var (
 		"userinfo.email":           {Label: labelViewEmail, IconKey: iconMail},
 		"gmail.readonly":           {Label: "Read your Gmail messages", IconKey: iconMail},
 		"gmail.send":               {Label: "Send email via Gmail", IconKey: iconMail},
-		"gmail.modify":             {Label: labelGmailModify, IconKey: iconMail},
-		"gmail.compose":            {Label: labelGmailModify, IconKey: iconMail},
-		"https://mail.google.com":  {Label: labelGmailModify, IconKey: iconMail},
+		"gmail.modify":             {Label: "Read and modify Gmail messages", IconKey: iconMail},
+		"gmail.compose":            {Label: "Compose and send Gmail messages", IconKey: iconMail},
+		"https://mail.google.com":  {Label: "Full access to your Gmail (read, send, delete)", IconKey: iconMail},
 		"calendar.readonly":        {Label: "View your Google Calendar", IconKey: iconCalendar},
 		"calendar.events.readonly": {Label: "View your Google Calendar", IconKey: iconCalendar},
 		"calendar":                 {Label: "View and edit your Google Calendar", IconKey: iconCalendar},
 		"calendar.events":          {Label: "View and edit your Google Calendar", IconKey: iconCalendar},
 		"drive.readonly":           {Label: "View your Google Drive files", IconKey: iconFolder},
-		"drive.metadata.readonly":  {Label: "View your Google Drive files", IconKey: iconFolder},
+		"drive.metadata.readonly":  {Label: "View Google Drive file metadata", IconKey: iconFolder},
 		"drive":                    {Label: "View and manage Google Drive files", IconKey: iconFolder},
-		"drive.file":               {Label: "View and manage Google Drive files", IconKey: iconFolder},
+		"drive.file":               {Label: "Access Google Drive files this app creates or opens", IconKey: iconFolder},
 		"tasks.readonly":           {Label: "View your Google Tasks", IconKey: iconCheck},
 		"tasks":                    {Label: "View and manage Google Tasks", IconKey: iconCheck},
 	}

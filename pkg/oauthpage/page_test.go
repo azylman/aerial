@@ -87,11 +87,14 @@ func TestTranslateScope(t *testing.T) {
 		{name: "email", provider: "google", scope: "email", wantLabel: "View your email address", wantIcon: "mail"},
 		{name: "gmail readonly url", provider: "google", scope: "https://www.googleapis.com/auth/gmail.readonly", wantLabel: "Read your Gmail messages", wantIcon: "mail"},
 		{name: "gmail send", provider: "google", scope: "gmail.send", wantLabel: "Send email via Gmail", wantIcon: "mail"},
-		{name: "gmail modify", provider: "google", scope: "https://www.googleapis.com/auth/gmail.modify", wantLabel: "Read and send Gmail messages", wantIcon: "mail"},
+		{name: "gmail modify", provider: "google", scope: "https://www.googleapis.com/auth/gmail.modify", wantLabel: "Read and modify Gmail messages", wantIcon: "mail"},
+		{name: "gmail compose", provider: "google", scope: "gmail.compose", wantLabel: "Compose and send Gmail messages", wantIcon: "mail"},
+		{name: "gmail full access", provider: "google", scope: "https://mail.google.com/", wantLabel: "Full access to your Gmail (read, send, delete)", wantIcon: "mail"},
 		{name: "calendar readonly", provider: "google", scope: "calendar.readonly", wantLabel: "View your Google Calendar", wantIcon: "calendar"},
 		{name: "calendar write", provider: "google", scope: "https://www.googleapis.com/auth/calendar.events", wantLabel: "View and edit your Google Calendar", wantIcon: "calendar"},
 		{name: "drive readonly", provider: "google", scope: "drive.readonly", wantLabel: "View your Google Drive files", wantIcon: "folder"},
-		{name: "drive file", provider: "google", scope: "https://www.googleapis.com/auth/drive.file", wantLabel: "View and manage Google Drive files", wantIcon: "folder"},
+		{name: "drive metadata readonly", provider: "google", scope: "drive.metadata.readonly", wantLabel: "View Google Drive file metadata", wantIcon: "folder"},
+		{name: "drive file", provider: "google", scope: "https://www.googleapis.com/auth/drive.file", wantLabel: "Access Google Drive files this app creates or opens", wantIcon: "folder"},
 		{name: "tasks readonly", provider: "google", scope: "tasks.readonly", wantLabel: "View your Google Tasks", wantIcon: "check"},
 		{name: "tasks write", provider: "google", scope: "https://www.googleapis.com/auth/tasks", wantLabel: "View and manage Google Tasks", wantIcon: "check"},
 		{name: "fallback capitalization", provider: "custom", scope: "repo:status_check", wantLabel: "Repo Status Check", wantIcon: "shield"},
@@ -188,28 +191,51 @@ func TestWriteStart_DefaultsAndSecurityHeaders(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(body, `id="aerial-mark-grad"`))
 }
 
-func TestWriteStart_CombinesXScopesAndSupportsProviderMarks(t *testing.T) {
+func TestWriteStart_CombinesXScopes(t *testing.T) {
 	t.Parallel()
 
-	providers := []string{"x", "twitter", "google", "github", "discord", "bluesky", "openai", "anthropic", "stripe", "custom-app"}
-	for _, provider := range providers {
-		t.Run(provider, func(t *testing.T) {
+	rec := httptest.NewRecorder()
+	oauthpage.WriteStart(rec, http.StatusOK, oauthpage.StartData{
+		Provider: "x",
+		Scopes:   []string{"tweet.read", "tweet.write", "dm.read", "dm.write", "users.read", "offline.access"},
+	})
+	body := rec.Body.String()
+	assert.Contains(t, body, "Read &amp; post on X")
+	assert.Contains(t, body, "Read &amp; send direct messages")
+	assert.Contains(t, body, "View your profile")
+	assert.Contains(t, body, "Stay signed in automatically")
+	assert.NotContains(t, body, `style="`)
+}
+
+func TestWriteStart_ProviderMarks(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		provider string
+		wantSVG  string
+	}{
+		{provider: "x", wantSVG: `M18.244 2.25h3.308`},
+		{provider: "twitter", wantSVG: `M18.244 2.25h3.308`},
+		{provider: "google", wantSVG: `M21.35 11.1h-9.18`},
+		{provider: "github", wantSVG: `M12 2C6.477 2 2 6.484`},
+		{provider: "discord", wantSVG: `M20.317 4.37a19.79`},
+		{provider: "bluesky", wantSVG: `M5.202 3.857C7.954`},
+		{provider: "openai", wantSVG: `M20.66 7a5 5 0 0 1-4.33`},
+		{provider: "anthropic", wantSVG: `M14.3 4h2.9l5.3 16h-3`},
+		{provider: "stripe", wantSVG: `M13.98 10.64c0-.88`},
+		{provider: "custom-app", wantSVG: `>C</text>`},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.provider, func(t *testing.T) {
 			t.Parallel()
 			rec := httptest.NewRecorder()
 			oauthpage.WriteStart(rec, http.StatusOK, oauthpage.StartData{
-				Provider: provider,
-				Scopes:   []string{"tweet.read", "tweet.write", "dm.read", "dm.write", "users.read", "offline.access"},
+				Provider: tc.provider,
 			})
 			body := rec.Body.String()
 			assert.Contains(t, body, `class="pair-mark"`)
-			assert.Contains(t, body, "Read &amp; post on X")
-			assert.Contains(t, body, "Read &amp; send direct messages")
-			assert.Contains(t, body, "View your profile")
-			assert.Contains(t, body, "Stay signed in automatically")
-			assert.NotContains(t, body, `style="`)
-			if provider == "custom-app" {
-				assert.Contains(t, body, `>C</text>`)
-			}
+			assert.Contains(t, body, tc.wantSVG)
 		})
 	}
 }
