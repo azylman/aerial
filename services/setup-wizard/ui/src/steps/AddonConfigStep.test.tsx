@@ -667,7 +667,7 @@ describe('AddonConfigStep', () => {
     expect(configureAddon).toHaveBeenCalledWith('twilio', {});
   });
 
-  it('shows automatic webhook wiring confirmation when Twilio returns wired status and callback URLs', async () => {
+  it('auto-advances on clean Twilio save even when wired status and callback URLs are returned', async () => {
     const configureAddon = vi.fn().mockResolvedValue({
       addon: 'twilio',
       mcp_servers: ['prospera'],
@@ -687,10 +687,8 @@ describe('AddonConfigStep', () => {
     render(<AddonConfigStep />);
     fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish →' }).closest('form')!);
     await waitFor(() => {
-      expect(screen.getByText('Twilio voice & SMS webhooks wired automatically.')).toBeTruthy();
+      expect(useWizardStore.getState().currentStep).toBe(8);
     });
-    expect(screen.queryByRole('button', { name: /Save/ })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Finish Setup →' })).toBeTruthy();
   });
 
   it('stays on step with Retry Save and Finish Setup buttons when Twilio webhook auto-wiring fails', async () => {
@@ -790,14 +788,22 @@ describe('AddonConfigStep', () => {
     expect(haMcpLink.getAttribute('rel')).toBe('noopener noreferrer');
   });
 
-  it('auto-fills Funnel HTTPS base URL on X and Twilio without overwriting user edits and copies X callback URL', async () => {
+  it('renders single non-editable X callback URL, X redirect URI help, and hides Twilio webhook input when Funnel is active', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
       value: { writeText },
     });
 
+    const configureAddon = vi.fn().mockResolvedValue({
+      addon: 'x',
+      mcp_servers: ['x'],
+      callback_urls: [],
+      require_approval_tools: [],
+    });
+
     useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon }),
       status: {
         mode: 'day2',
       },
@@ -806,10 +812,35 @@ describe('AddonConfigStep', () => {
 
     render(<AddonConfigStep />);
 
+    // Without Funnel, editable X callback input is rendered and supports custom HTTPS URLs.
     const xInput = screen.getByLabelText('HTTPS Callback Base URL') as HTMLInputElement;
     expect(xInput.value).toBe('');
 
-    // Late status hydration auto-fills both X and Twilio when untouched/empty.
+    fireEvent.change(xInput, { target: { value: 'not-a-valid-url' } });
+    expect(screen.queryByRole('button', { name: /Copy/ })).toBeNull();
+
+    fireEvent.change(xInput, { target: { value: 'http://insecure.example.com' } });
+    expect(screen.queryByRole('button', { name: /Copy/ })).toBeNull();
+
+    fireEvent.change(xInput, { target: { value: 'https://custom.example.com/' } });
+    expect(screen.getByText('https://custom.example.com/oauth/x/callback')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Must be registered under Callback URI / Redirect URL in the X Developer Portal before authorizing.',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText('Need help adding the X redirect URI?')).toBeTruthy();
+    const portalLinks = screen.getAllByRole('link', { name: 'X Developer Portal' });
+    expect(
+      portalLinks.some(
+        (link) =>
+          link.getAttribute('href') === 'https://developer.x.com/en/portal/dashboard' &&
+          link.getAttribute('target') === '_blank' &&
+          link.getAttribute('rel') === 'noopener noreferrer',
+      ),
+    ).toBe(true);
+
+    // When Funnel is active, X hides the editable input and uses Funnel for display, copy, and submit.
     useWizardStore.setState({
       status: {
         mode: 'day2',
@@ -817,8 +848,9 @@ describe('AddonConfigStep', () => {
       },
     });
     await waitFor(() => {
-      expect(xInput.value).toBe('https://aerial.tailnet.ts.net');
+      expect(screen.queryByLabelText('HTTPS Callback Base URL')).toBeNull();
     });
+    expect(screen.getByText('X OAuth Callback URL')).toBeTruthy();
     expect(screen.getByText('https://aerial.tailnet.ts.net/oauth/x/callback')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Copy Callback URL' }));
@@ -837,20 +869,38 @@ describe('AddonConfigStep', () => {
       expect(screen.getByRole('button', { name: 'Copy failed' })).toBeTruthy();
     });
 
-    // Editing to invalid or non-https hides the callback copy action; editing to custom https updates it.
-    fireEvent.change(xInput, { target: { value: 'not-a-valid-url' } });
-    expect(screen.queryByRole('button', { name: /Copy/ })).toBeNull();
+    fireEvent.submit(screen.getByRole('button', { name: 'Save & Continue →' }).closest('form')!);
+    await waitFor(() => {
+      expect(configureAddon).toHaveBeenCalledWith(
+        'x',
+        expect.objectContaining({
+          callback_base_url: 'https://aerial.tailnet.ts.net',
+        }),
+      );
+    });
 
-    fireEvent.change(xInput, { target: { value: 'http://insecure.example.com' } });
-    expect(screen.queryByRole('button', { name: /Copy/ })).toBeNull();
+    // After advancing to Twilio with Funnel active, Public Webhook Base URL input is hidden but still submitted.
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Connect Twilio' })).toBeTruthy();
+    });
+    expect(screen.queryByLabelText('Public Webhook Base URL')).toBeNull();
 
-    fireEvent.change(xInput, { target: { value: 'https://custom.example.com/' } });
-    expect(screen.getByText('https://custom.example.com/oauth/x/callback')).toBeTruthy();
-
-    // Switch to Twilio and confirm auto-fill.
-    fireEvent.click(screen.getByRole('button', { name: 'Skip App' }));
-    const twilioInput = screen.getByLabelText('Public Webhook Base URL') as HTMLInputElement;
-    expect(twilioInput.value).toBe('https://aerial.tailnet.ts.net');
+    configureAddon.mockResolvedValueOnce({
+      addon: 'twilio',
+      mcp_servers: ['prospera'],
+      callback_urls: [],
+      require_approval_tools: [],
+      twilio_webhooks_status: 'wired',
+    });
+    fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish →' }).closest('form')!);
+    await waitFor(() => {
+      expect(configureAddon).toHaveBeenCalledWith(
+        'twilio',
+        expect.objectContaining({
+          public_webhook_base_url: 'https://aerial.tailnet.ts.net',
+        }),
+      );
+    });
   });
 
   it('persists queueIndex across remounts and optimistically updates configured_keys on save', async () => {

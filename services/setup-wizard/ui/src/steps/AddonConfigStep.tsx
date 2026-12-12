@@ -434,8 +434,9 @@ export default function AddonConfigStep() {
   const botMentionName = status?.discord_bot?.username?.trim() || assistantName;
   const customPrompt = `@${botMentionName} how do I give you access to Notion?`;
   const cloudflareTokenUrl = buildCloudflareTokenUrl(assistantName);
-  const validXCallbackBase = parseHttpsUrl(xCallbackBaseUrl);
-  const xCallbackBaseTrimmed = xCallbackBaseUrl.trim().replace(/\/+$/, '');
+  const effectiveXCallbackBaseUrl = (funnelBaseUrl || xCallbackBaseUrl).trim().replace(/\/+$/, '');
+  const validXCallbackBase = parseHttpsUrl(effectiveXCallbackBaseUrl);
+  const xCallbackBaseTrimmed = effectiveXCallbackBaseUrl;
   const xCallbackFullUrl = validXCallbackBase ? `${xCallbackBaseTrimmed}/oauth/x/callback` : '';
   const googleRedirectUri = `${window.location.origin}/oauth2callback`;
   const resolvedGoogleEmail = primaryEmail.trim() || assistantEmail.trim() || googleAuthEmail.trim();
@@ -570,7 +571,7 @@ export default function AddonConfigStep() {
       setIfNonEmpty(secrets, 'X_OAUTH_CLIENT_SECRET', xClientSecret);
       if (Object.keys(secrets).length > 0) req.secrets = secrets;
       if (xClientId.trim()) req.client_id = xClientId.trim();
-      if (xCallbackBaseUrl.trim()) req.callback_base_url = xCallbackBaseUrl.trim();
+      if (effectiveXCallbackBaseUrl) req.callback_base_url = effectiveXCallbackBaseUrl;
       req.accounts = xAccounts
         .filter((a) => a.alias.trim() !== '')
         .map((a) => {
@@ -602,7 +603,8 @@ export default function AddonConfigStep() {
       if (Object.keys(secrets).length > 0) req.secrets = secrets;
       if (twilioAccountSid.trim()) req.twilio_account_sid = twilioAccountSid.trim();
       if (twilioFromNumber.trim()) req.twilio_from_number = twilioFromNumber.trim();
-      if (twilioWebhookBaseUrl.trim()) req.public_webhook_base_url = twilioWebhookBaseUrl.trim();
+      const effectiveTwilioWebhookBaseUrl = (funnelBaseUrl || twilioWebhookBaseUrl).trim();
+      if (effectiveTwilioWebhookBaseUrl) req.public_webhook_base_url = effectiveTwilioWebhookBaseUrl;
       const allowlist = twilioSmsAllowlist
         .split(',')
         .map((s) => s.trim())
@@ -645,7 +647,7 @@ export default function AddonConfigStep() {
       markAddonSaved(currentAddon);
       const hasFollowUpDetails =
         currentAddon === 'google' ||
-        response.callback_urls.length > 0 ||
+        (currentAddon !== 'twilio' && response.callback_urls.length > 0) ||
         Boolean(response.pr?.url) ||
         response.twilio_webhooks_status === 'error';
       if (!hasFollowUpDetails) {
@@ -1175,39 +1177,72 @@ export default function AddonConfigStep() {
               </ol>
             </details>
             <div className="field">
-              <label className="form-label" htmlFor="x-callback-base">
-                HTTPS Callback Base URL
-              </label>
-              <input
-                id="x-callback-base"
-                type="url"
-                className="form-input"
-                value={xCallbackBaseUrl}
-                onChange={(e) => {
-                  setXCallbackTouched(true);
-                  setXCopyState('idle');
-                  setXCallbackBaseUrl(e.target.value);
-                }}
-                placeholder="https://oauth.example.com"
-                required
-              />
+              {funnelBaseUrl ? (
+                <span className="form-label">X OAuth Callback URL</span>
+              ) : (
+                <>
+                  <label className="form-label" htmlFor="x-callback-base">
+                    HTTPS Callback Base URL
+                  </label>
+                  <input
+                    id="x-callback-base"
+                    type="url"
+                    className="form-input"
+                    value={xCallbackBaseUrl}
+                    onChange={(e) => {
+                      setXCallbackTouched(true);
+                      setXCopyState('idle');
+                      setXCallbackBaseUrl(e.target.value);
+                    }}
+                    placeholder="https://oauth.example.com"
+                    required
+                  />
+                </>
+              )}
               {xCallbackFullUrl ? (
-                <div className="field-inline-action field-callback-preview">
-                  <code className="inline-callback-url">{xCallbackFullUrl}</code>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => void copyToClipboard(xCallbackFullUrl, setXCopyState)}
-                  >
-                    {xCopyState === 'copied'
-                      ? 'Copied!'
-                      : xCopyState === 'error'
-                        ? 'Copy failed'
-                        : 'Copy Callback URL'}
-                  </button>
-                </div>
+                <>
+                  <div className="field-inline-action field-callback-preview">
+                    <code className="inline-callback-url">{xCallbackFullUrl}</code>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => void copyToClipboard(xCallbackFullUrl, setXCopyState)}
+                    >
+                      {xCopyState === 'copied'
+                        ? 'Copied!'
+                        : xCopyState === 'error'
+                          ? 'Copy failed'
+                          : 'Copy Callback URL'}
+                    </button>
+                  </div>
+                  <span className="input-hint-left">
+                    Must be registered under Callback URI / Redirect URL in the X Developer Portal before authorizing.
+                  </span>
+                </>
               ) : null}
             </div>
+            <details className="help-disclosure">
+              <summary>Need help adding the X redirect URI?</summary>
+              <ol className="help-steps">
+                <li>
+                  Open the{' '}
+                  <a
+                    href="https://developer.x.com/en/portal/dashboard"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    X Developer Portal
+                  </a>
+                  , select your app, and open <strong>User authentication settings</strong> (click{' '}
+                  <strong>Edit</strong> if already enabled).
+                </li>
+                <li>
+                  Under <strong>Callback URI / Redirect URL</strong>, paste your exact callback URL from the
+                  box above (or enter your HTTPS Callback Base URL first if not using Tailscale Funnel),
+                  then click <strong>Save</strong> before authorizing accounts below.
+                </li>
+              </ol>
+            </details>
             <div className="account-list">
               <div className="panel-subhead">
                 <strong>X Accounts</strong>
@@ -1416,7 +1451,7 @@ export default function AddonConfigStep() {
                 />
               </div>
             </div>
-            <div className="grid-2">
+            <div className={funnelBaseUrl ? undefined : 'grid-2'}>
               <div className="field">
                 <label className="form-label" htmlFor="twilio-from-number">
                   Twilio Phone Number
@@ -1431,23 +1466,25 @@ export default function AddonConfigStep() {
                   required
                 />
               </div>
-              <div className="field">
-                <label className="form-label" htmlFor="twilio-webhook-url">
-                  Public Webhook Base URL
-                </label>
-                <input
-                  id="twilio-webhook-url"
-                  type="url"
-                  className="form-input"
-                  value={twilioWebhookBaseUrl}
-                  onChange={(e) => {
-                    setTwilioWebhookTouched(true);
-                    setTwilioWebhookBaseUrl(e.target.value);
-                  }}
-                  placeholder="https://voice.example.com"
-                  required
-                />
-              </div>
+              {!funnelBaseUrl ? (
+                <div className="field">
+                  <label className="form-label" htmlFor="twilio-webhook-url">
+                    Public Webhook Base URL
+                  </label>
+                  <input
+                    id="twilio-webhook-url"
+                    type="url"
+                    className="form-input"
+                    value={twilioWebhookBaseUrl}
+                    onChange={(e) => {
+                      setTwilioWebhookTouched(true);
+                      setTwilioWebhookBaseUrl(e.target.value);
+                    }}
+                    placeholder="https://voice.example.com"
+                    required
+                  />
+                </div>
+              ) : null}
             </div>
             <div className="grid-2">
               <div className="field">
