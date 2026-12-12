@@ -24,8 +24,9 @@ func TestServer_DirectCommitByMode(t *testing.T) {
 				clusterOverridesPath: "metadata:\n  name: aerial-core\nspec:\n  postBuild:\n    substitute:\n      CONFIG_REPO_OWNER: YOUR_GITHUB_USERNAME\n      GITHUB_APP_ID: \"\"\n      GITHUB_APP_INSTALLATION_ID: \"\"\n",
 			},
 		}
+		k8s := &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeFirstBoot}}
 		s := NewServer(Deps{
-			K8s: &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeFirstBoot}},
+			K8s: k8s,
 		})
 		s.ghApp = gh
 
@@ -39,6 +40,7 @@ func TestServer_DirectCommitByMode(t *testing.T) {
 		}))
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.True(t, gh.lastPROpts.DirectCommit)
+		assert.Equal(t, []string{"aerial-config"}, k8s.reconcileFluxCalls)
 
 		var resp map[string]any
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
