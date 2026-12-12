@@ -547,7 +547,7 @@ export function App({
           className="popover-menu-item"
           onClick={() => void openLink('open settings', () => bridge.showSettings())}
         >
-          <span>Settings…</span>
+          <span>Settings</span>
           <span className="menu-shortcut" aria-hidden="true">⌘,</span>
         </button>
         <button

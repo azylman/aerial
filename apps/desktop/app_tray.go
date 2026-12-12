@@ -18,7 +18,7 @@ func attachTrayMenu(app *application.App, systemTray *application.SystemTray, sv
 	openWizardItem := trayMenu.Add("Open Setup Wizard")
 	startStopItem := trayMenu.Add("Start Aerial")
 	trayMenu.AddSeparator()
-	settingsItem := trayMenu.Add("Settings...")
+	settingsItem := trayMenu.Add("Settings")
 	trayMenu.AddSeparator()
 	quitItem := trayMenu.Add("Quit Aerial")
 
