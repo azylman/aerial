@@ -12,6 +12,95 @@ const PROFILE_SPECS: Readonly<
   compact: { cpus: 2, memoryGib: 8 },
 };
 
+const SETTINGS_ICONS = {
+  performance: (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M12 14L16 10M4.93 19.07A10 10 0 1 1 19.07 19.07"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  ),
+  launch: (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M15 3H19A2 2 0 0 1 21 5V19A2 2 0 0 1 19 21H15M10 17L15 12L10 7M15 12H3"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  ),
+  autostart: (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M13 2L4 14H12L11 22L20 10H12L13 2Z"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  ),
+  version: (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle
+        cx="12"
+        cy="12"
+        r="9"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M12 16V12M12 8H12.01"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  ),
+  refresh: (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M21 12A9 9 0 0 0 6 5.3L3 8M3 3V8H8M3 12A9 9 0 0 0 18 18.7L21 16M21 21V16H16"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  ),
+  logs: (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M4 17L10 11L4 5M12 19H20"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  ),
+  reset: (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M3 12A9 9 0 1 0 6 5.3L3 8M3 3V8H8"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  ),
+} as const;
+
 export interface SettingsViewProps {
   readonly updateInfo: DesktopUpdateInfo | null;
   readonly cancelling: boolean;
@@ -104,11 +193,16 @@ export default function SettingsView({
           <h2 className="settings-section-label">Performance</h2>
           <div className="settings-group">
             <div className="settings-row settings-row-stack">
-              <div className="settings-row-info">
-                <span className="settings-row-title">Resource Profile</span>
-                <span className="settings-row-subtitle">
-                  Choose how much CPU and memory Aerial uses on this Mac.
+              <div className="settings-row-lead">
+                <span className="settings-icon-badge settings-icon-badge--info" aria-hidden="true">
+                  {SETTINGS_ICONS.performance}
                 </span>
+                <div className="settings-row-info">
+                  <span className="settings-row-title">Resource Profile</span>
+                  <span className="settings-row-subtitle">
+                    Choose how much CPU and memory Aerial uses on this Mac.
+                  </span>
+                </div>
               </div>
               <div className="profile-grid">
                 <button
@@ -146,13 +240,18 @@ export default function SettingsView({
         <h2 className="settings-section-label">General</h2>
         <div className="settings-group">
           <div className="settings-row">
-            <div className="settings-row-info">
-              <span className="settings-row-title" id="pref-launch-label">
-                Launch at Login
+            <div className="settings-row-lead">
+              <span className="settings-icon-badge settings-icon-badge--accent" aria-hidden="true">
+                {SETTINGS_ICONS.launch}
               </span>
-              <span className="settings-row-subtitle">
-                Open Aerial in the menu bar when you sign in.
-              </span>
+              <div className="settings-row-info">
+                <span className="settings-row-title" id="pref-launch-label">
+                  Launch at Login
+                </span>
+                <span className="settings-row-subtitle">
+                  Open Aerial in the menu bar when you sign in.
+                </span>
+              </div>
             </div>
             <button
               type="button"
@@ -172,13 +271,18 @@ export default function SettingsView({
             </button>
           </div>
           <div className="settings-row">
-            <div className="settings-row-info">
-              <span className="settings-row-title" id="pref-autostart-label">
-                Start automatically
+            <div className="settings-row-lead">
+              <span className="settings-icon-badge settings-icon-badge--ok" aria-hidden="true">
+                {SETTINGS_ICONS.autostart}
               </span>
-              <span className="settings-row-subtitle">
-                Start Aerial services automatically when the app opens.
-              </span>
+              <div className="settings-row-info">
+                <span className="settings-row-title" id="pref-autostart-label">
+                  Start automatically
+                </span>
+                <span className="settings-row-subtitle">
+                  Start Aerial services automatically when the app opens.
+                </span>
+              </div>
             </div>
             <button
               type="button"
@@ -204,13 +308,18 @@ export default function SettingsView({
         <h2 className="settings-section-label">Updates &amp; Maintenance</h2>
         <div className="settings-group">
           <div className="settings-row">
-            <div className="settings-row-info">
-              <span className="settings-row-title">Software Version</span>
-              <span className="settings-row-subtitle tabular-nums">
-                {versionInfo
-                  ? `App ${versionInfo.desktop_version} · Runtime ${versionInfo.vm_version}`
-                  : 'Checking version...'}
+            <div className="settings-row-lead">
+              <span className="settings-icon-badge settings-icon-badge--info" aria-hidden="true">
+                {SETTINGS_ICONS.version}
               </span>
+              <div className="settings-row-info">
+                <span className="settings-row-title">Software Version</span>
+                <span className="settings-row-subtitle tabular-nums">
+                  {versionInfo
+                    ? `App ${versionInfo.desktop_version} · Runtime ${versionInfo.vm_version}`
+                    : 'Checking version...'}
+                </span>
+              </div>
             </div>
             {updateInfo?.update_available && updateInfo.release_url ? (
               <button
@@ -226,11 +335,16 @@ export default function SettingsView({
           </div>
 
           <div className="settings-row">
-            <div className="settings-row-info">
-              <span className="settings-row-title">Refresh Runtime</span>
-              <span className="settings-row-subtitle">
-                Download the latest local runtime image without erasing your data.
+            <div className="settings-row-lead">
+              <span className="settings-icon-badge settings-icon-badge--warn" aria-hidden="true">
+                {SETTINGS_ICONS.refresh}
               </span>
+              <div className="settings-row-info">
+                <span className="settings-row-title">Refresh Runtime</span>
+                <span className="settings-row-subtitle">
+                  Download the latest local runtime image without erasing your data.
+                </span>
+              </div>
             </div>
             <button
               type="button"
@@ -243,11 +357,16 @@ export default function SettingsView({
           </div>
 
           <div className="settings-row">
-            <div className="settings-row-info">
-              <span className="settings-row-title">Activity Logs</span>
-              <span className="settings-row-subtitle">
-                Inspect recent logs or copy diagnostics for troubleshooting.
+            <div className="settings-row-lead">
+              <span className="settings-icon-badge settings-icon-badge--neutral" aria-hidden="true">
+                {SETTINGS_ICONS.logs}
               </span>
+              <div className="settings-row-info">
+                <span className="settings-row-title">Activity Logs</span>
+                <span className="settings-row-subtitle">
+                  Inspect recent logs or copy diagnostics for troubleshooting.
+                </span>
+              </div>
             </div>
             <button type="button" className="btn btn-sm" onClick={onToggleLogs}>
               {logsOpen ? 'Hide Logs' : 'View Logs'}
@@ -271,11 +390,16 @@ export default function SettingsView({
         <h2 className="settings-section-label">Reset</h2>
         <div className="settings-group">
           <div className="settings-row">
-            <div className="settings-row-info">
-              <span className="settings-row-title">Reset Aerial</span>
-              <span className="settings-row-subtitle">
-                Erase local runtime state and start fresh from onboarding.
+            <div className="settings-row-lead">
+              <span className="settings-icon-badge settings-icon-badge--danger" aria-hidden="true">
+                {SETTINGS_ICONS.reset}
               </span>
+              <div className="settings-row-info">
+                <span className="settings-row-title">Reset Aerial</span>
+                <span className="settings-row-subtitle">
+                  Erase local runtime state and start fresh from onboarding.
+                </span>
+              </div>
             </div>
             {confirmReset ? (
               <div className="inline-confirm-actions">

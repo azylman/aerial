@@ -4,11 +4,11 @@ import { useDesktopStore } from '../store/desktopStore';
 const STARTUP_STEPS = ['Download', 'Prepare', 'Start'] as const;
 
 const CHECK_ICON = (
-  <svg width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" aria-hidden="true">
     <path
-      d="M2.25 6.25L4.75 8.75L9.75 3.25"
+      d="M5 12.5L9.5 17L19 7"
       stroke="currentColor"
-      strokeWidth="1.8"
+      strokeWidth="1.75"
       strokeLinecap="round"
       strokeLinejoin="round"
     />
