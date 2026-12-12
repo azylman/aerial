@@ -11,10 +11,15 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
+	"unicode"
 
 	"github.com/samber/oops"
+
+	"github.com/azylman/aerial/pkg/oauthpage"
+	"github.com/azylman/aerial/pkg/sanitizer"
 )
 
 const (
@@ -52,10 +57,62 @@ type mcpToolCallResult struct {
 	IsError bool `json:"isError"`
 }
 
+const maxOAuthErrorMessageLen = 240
+
+func sanitizeOAuthErrorMessage(raw string) string {
+	cleaned := sanitizer.SanitizeString(raw)
+	var b strings.Builder
+	b.Grow(len(cleaned))
+	for _, r := range cleaned {
+		if r == '\n' || r == '\r' || r == '\t' {
+			b.WriteByte(' ')
+			continue
+		}
+		if unicode.IsControl(r) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	msg := strings.Join(strings.Fields(b.String()), " ")
+	if len(msg) > maxOAuthErrorMessageLen {
+		msg = strings.TrimSpace(msg[:maxOAuthErrorMessageLen]) + "..."
+	}
+	return msg
+}
+
+func googleOAuthCallbackErrorMessage(queryErr string, statusCode int) string {
+	if queryErr != "" {
+		switch strings.ToLower(queryErr) {
+		case "access_denied":
+			return "Google Workspace authorization was cancelled or denied. Return to the Aerial Setup Wizard to try again."
+		default:
+			return sanitizeOAuthErrorMessage("Google Workspace returned an authorization error (" + queryErr + "). Return to the Aerial Setup Wizard to try again.")
+		}
+	}
+	return "Google Workspace could not complete authorization (HTTP " + strconv.Itoa(statusCode) + "). Return to the Aerial Setup Wizard to try again."
+}
+
+func writeGoogleCallbackInfraError(w http.ResponseWriter, r *http.Request, status int, err error, userMsg string) {
+	if oauthpage.WantsHTML(r) {
+		oauthpage.WriteError(w, status, oauthpage.ErrorData{
+			Provider:    addonGoogle,
+			Heading:     "Google Workspace authorization failed",
+			Message:     sanitizeOAuthErrorMessage(userMsg),
+			TryAgainURL: "/",
+		})
+		return
+	}
+	writeError(w, status, err)
+}
+
 func (s *Server) handleGoogleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	base := strings.TrimRight(strings.TrimSpace(s.deps.GoogleMCPBaseURL), "/")
 	if base == "" {
-		writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).New("google-mcp is not configured"))
+		writeGoogleCallbackInfraError(
+			w, r, http.StatusServiceUnavailable,
+			oops.In(errDomain).New("google-mcp is not configured"),
+			"Google Workspace is not configured yet. Return to the Aerial Setup Wizard and try again.",
+		)
 		return
 	}
 
@@ -66,36 +123,53 @@ func (s *Server) handleGoogleOAuthCallback(w http.ResponseWriter, r *http.Reques
 
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, targetURL, http.NoBody)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, oops.In(errDomain).Wrapf(err, "build google-mcp oauth callback request"))
+		writeGoogleCallbackInfraError(
+			w, r, http.StatusBadGateway,
+			oops.In(errDomain).Wrapf(err, "build google-mcp oauth callback request"),
+			"Google Workspace service configuration is invalid. Return to the Aerial Setup Wizard to try again.",
+		)
 		return
 	}
 
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, oops.In(errDomain).Wrapf(err, "reach google-mcp oauth callback"))
+		writeGoogleCallbackInfraError(
+			w, r, http.StatusBadGateway,
+			oops.In(errDomain).Wrapf(err, "reach google-mcp oauth callback"),
+			"Google Workspace service is unreachable. Return to the Aerial Setup Wizard and try again in a moment.",
+		)
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxJSONBodyBytes))
-	if err != nil {
-		writeError(w, http.StatusBadGateway, oops.In(errDomain).Wrapf(err, "read google-mcp oauth callback response"))
+	if _, err := io.ReadAll(io.LimitReader(resp.Body, maxJSONBodyBytes)); err != nil {
+		writeGoogleCallbackInfraError(
+			w, r, http.StatusBadGateway,
+			oops.In(errDomain).Wrapf(err, "read google-mcp oauth callback response"),
+			"Could not read the response from Google Workspace. Return to the Aerial Setup Wizard to try again.",
+		)
 		return
 	}
 
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 && strings.TrimSpace(r.URL.Query().Get("error")) == "" {
+	queryErr := strings.TrimSpace(r.URL.Query().Get("error"))
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 && queryErr == "" {
 		s.mu.Lock()
 		s.googleOAuthConnected = true
 		s.mu.Unlock()
-	}
-
-	if ct := resp.Header.Get("Content-Type"); ct != "" {
-		w.Header().Set("Content-Type", ct)
-	}
-	w.WriteHeader(resp.StatusCode)
-	if _, writeErr := w.Write(body); writeErr != nil {
+		oauthpage.WriteSuccess(w, resp.StatusCode, oauthpage.SuccessData{
+			Provider: addonGoogle,
+			Heading:  "Google Workspace connected",
+			Message:  "Authorization complete. You can close this tab and return to the Aerial Setup Wizard.",
+		})
 		return
 	}
+
+	oauthpage.WriteError(w, resp.StatusCode, oauthpage.ErrorData{
+		Provider:    "google",
+		Heading:     "Google Workspace authorization failed",
+		Message:     googleOAuthCallbackErrorMessage(queryErr, resp.StatusCode),
+		TryAgainURL: "/",
+	})
 }
 
 func (s *Server) handleGoogleAuthStart(w http.ResponseWriter, r *http.Request) {

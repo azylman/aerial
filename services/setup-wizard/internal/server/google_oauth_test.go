@@ -39,9 +39,81 @@ func TestHandleGoogleOAuthCallback_Success(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, "text/html; charset=utf-8", rec.Header().Get("Content-Type"))
-	assert.Equal(t, "<h1>Authorized!</h1>", rec.Body.String())
+	assert.Empty(t, rec.Header().Get("Content-Security-Policy-Report-Only"))
+	assert.Contains(t, rec.Header().Get("Content-Security-Policy"), "script-src 'nonce-")
+	assert.Contains(t, rec.Body.String(), "Google Workspace connected")
+	assert.Contains(t, rec.Body.String(), "Aerial Setup Wizard")
+	assert.NotContains(t, rec.Body.String(), "<h1>Authorized!</h1>")
 	assert.Equal(t, "/oauth2callback", gotPath)
 	assert.Equal(t, "code=abc123&state=xyz789", gotQuery)
+}
+
+func TestHandleGoogleOAuthCallback_ErrorQueryAndUpstreamStatus(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		callbackQuery  string
+		upstreamStatus int
+		upstreamBody   string
+		wantContains   string
+		wantNotContain string
+	}{
+		{
+			name:           "200 with access_denied query renders error page without raw error_description or upstream body",
+			callbackQuery:  "?error=access_denied&error_description=RAW_SECRET_DESC&state=xyz789",
+			upstreamStatus: http.StatusOK,
+			upstreamBody:   "<h1>RAW UPSTREAM HTML</h1>",
+			wantContains:   "Google Workspace authorization was cancelled or denied",
+			wantNotContain: "RAW_SECRET_DESC",
+		},
+		{
+			name:           "200 with custom error query renders sanitized error page",
+			callbackQuery:  "?error=temporarily_unavailable&error_description=leaked_detail",
+			upstreamStatus: http.StatusOK,
+			upstreamBody:   "<h1>RAW UPSTREAM HTML</h1>",
+			wantContains:   "temporarily_unavailable",
+			wantNotContain: "RAW UPSTREAM HTML",
+		},
+		{
+			name:           "non-2xx upstream preserves status and hides upstream body",
+			callbackQuery:  "?code=abc123&state=xyz789",
+			upstreamStatus: http.StatusBadRequest,
+			upstreamBody:   "<script>alert(1)</script>upstream error",
+			wantContains:   "HTTP 400",
+			wantNotContain: "<script>alert(1)</script>",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				w.WriteHeader(tc.upstreamStatus)
+				_, _ = w.Write([]byte(tc.upstreamBody))
+			}))
+			t.Cleanup(upstream.Close)
+
+			srv := NewServer(Deps{
+				GoogleMCPBaseURL: upstream.URL,
+				HTTPClient:       upstream.Client(),
+			})
+
+			req := httptest.NewRequest(http.MethodGet, "/oauth2callback"+tc.callbackQuery, http.NoBody)
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, req)
+
+			assert.Equal(t, tc.upstreamStatus, rec.Code)
+			assert.Equal(t, "text/html; charset=utf-8", rec.Header().Get("Content-Type"))
+			assert.Empty(t, rec.Header().Get("Content-Security-Policy-Report-Only"))
+			assert.Contains(t, rec.Header().Get("Content-Security-Policy"), "script-src 'nonce-")
+			assert.Contains(t, rec.Body.String(), "Google Workspace authorization failed")
+			assert.Contains(t, rec.Body.String(), tc.wantContains)
+			assert.NotContains(t, rec.Body.String(), tc.wantNotContain)
+		})
+	}
 }
 
 func TestHandleGoogleOAuthCallback_StatusConnectedTracking(t *testing.T) {
@@ -120,24 +192,52 @@ func TestHandleGoogleOAuthCallback_UnconfiguredAndUnreachable(t *testing.T) {
 	closedSrv.Close()
 
 	tests := []struct {
-		name       string
-		baseURL    string
-		wantStatus int
+		name            string
+		baseURL         string
+		accept          string
+		wantStatus      int
+		wantContentType string
+		wantHTML        bool
 	}{
 		{
-			name:       "unconfigured base url",
-			baseURL:    "",
-			wantStatus: http.StatusServiceUnavailable,
+			name:            "unconfigured base url json",
+			baseURL:         "",
+			accept:          "application/json",
+			wantStatus:      http.StatusServiceUnavailable,
+			wantContentType: "application/json",
+			wantHTML:        false,
 		},
 		{
-			name:       "invalid base url",
-			baseURL:    "://bad-url",
-			wantStatus: http.StatusBadGateway,
+			name:            "unconfigured base url html",
+			baseURL:         "",
+			accept:          "text/html,application/xhtml+xml",
+			wantStatus:      http.StatusServiceUnavailable,
+			wantContentType: "text/html; charset=utf-8",
+			wantHTML:        true,
 		},
 		{
-			name:       "unreachable upstream",
-			baseURL:    closedURL,
-			wantStatus: http.StatusBadGateway,
+			name:            "invalid base url json",
+			baseURL:         "://bad-url",
+			accept:          "application/json",
+			wantStatus:      http.StatusBadGateway,
+			wantContentType: "application/json",
+			wantHTML:        false,
+		},
+		{
+			name:            "unreachable upstream json",
+			baseURL:         closedURL,
+			accept:          "application/json",
+			wantStatus:      http.StatusBadGateway,
+			wantContentType: "application/json",
+			wantHTML:        false,
+		},
+		{
+			name:            "unreachable upstream html",
+			baseURL:         closedURL,
+			accept:          "text/html",
+			wantStatus:      http.StatusBadGateway,
+			wantContentType: "text/html; charset=utf-8",
+			wantHTML:        true,
 		},
 	}
 
@@ -149,10 +249,19 @@ func TestHandleGoogleOAuthCallback_UnconfiguredAndUnreachable(t *testing.T) {
 				HTTPClient:       closedClient,
 			})
 			req := httptest.NewRequest(http.MethodGet, "/oauth2callback?code=test", http.NoBody)
+			if tc.accept != "" {
+				req.Header.Set("Accept", tc.accept)
+			}
 			rec := httptest.NewRecorder()
 			srv.Handler().ServeHTTP(rec, req)
 
 			assert.Equal(t, tc.wantStatus, rec.Code)
+			assert.Equal(t, tc.wantContentType, rec.Header().Get("Content-Type"))
+			if tc.wantHTML {
+				assert.Empty(t, rec.Header().Get("Content-Security-Policy-Report-Only"))
+				assert.Contains(t, rec.Header().Get("Content-Security-Policy"), "script-src 'nonce-")
+				assert.Contains(t, rec.Body.String(), "Google Workspace authorization failed")
+			}
 		})
 	}
 }

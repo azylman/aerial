@@ -49,18 +49,19 @@ func (s *Server) hydrateGitHubAppCreds(ctx context.Context) (appID, installID in
 }
 
 func (s *Server) handleGitHubSetupCallback(w http.ResponseWriter, r *http.Request) {
-	if !s.requireFirstBootMode(w, r, "github app setup callback") {
+	if status, err := s.checkFirstBootMode(r.Context(), "github app setup callback"); err != nil {
+		writeGitHubCallbackError(w, r, status, err)
 		return
 	}
 	rawID := strings.TrimSpace(r.URL.Query().Get("installation_id"))
 	installID, err := strconv.ParseInt(rawID, 10, 64)
 	if err != nil || installID <= 0 {
-		writeError(w, http.StatusBadRequest, oops.In(errDomain).New("installation_id query parameter must be a positive integer"))
+		writeGitHubCallbackError(w, r, http.StatusBadRequest, oops.In(errDomain).New("installation_id query parameter must be a positive integer"))
 		return
 	}
 	appID, _, appPEM, _ := s.hydrateGitHubAppCreds(r.Context())
 	if appID <= 0 || strings.TrimSpace(appPEM) == "" {
-		writeError(w, http.StatusConflict, oops.In(errDomain).New("github app credentials must be configured before installation callback"))
+		writeGitHubCallbackError(w, r, http.StatusConflict, oops.In(errDomain).New("github app credentials must be configured before installation callback"))
 		return
 	}
 	installations, err := s.ghApp.DiscoverInstallations(r.Context(), githubapp.DiscoveryOptions{
@@ -68,7 +69,7 @@ func (s *Server) handleGitHubSetupCallback(w http.ResponseWriter, r *http.Reques
 		PrivateKeyPEM: appPEM,
 	})
 	if err != nil {
-		writeError(w, http.StatusBadGateway, err)
+		writeGitHubCallbackError(w, r, http.StatusBadGateway, err)
 		return
 	}
 	var verified bool
@@ -79,7 +80,7 @@ func (s *Server) handleGitHubSetupCallback(w http.ResponseWriter, r *http.Reques
 		}
 	}
 	if !verified {
-		writeError(w, http.StatusForbidden, oops.In(errDomain).With("installation_id", installID).New("installation_id does not belong to the configured github app"))
+		writeGitHubCallbackError(w, r, http.StatusForbidden, oops.In(errDomain).With("installation_id", installID).New("installation_id does not belong to the configured github app"))
 		return
 	}
 
@@ -88,7 +89,7 @@ func (s *Server) handleGitHubSetupCallback(w http.ResponseWriter, r *http.Reques
 	s.mu.Unlock()
 
 	if err := s.storeGitHubInstallationID(r.Context(), installID); err != nil {
-		writeError(w, http.StatusBadGateway, err)
+		writeGitHubCallbackError(w, r, http.StatusBadGateway, err)
 		return
 	}
 

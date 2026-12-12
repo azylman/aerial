@@ -26,6 +26,7 @@ import (
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/httpkit"
+	"github.com/azylman/aerial/pkg/oauthpage"
 	"github.com/azylman/aerial/services/setup-wizard/internal/addons"
 	"github.com/azylman/aerial/services/setup-wizard/internal/clilogin"
 	"github.com/azylman/aerial/services/setup-wizard/internal/discordbot"
@@ -435,31 +436,51 @@ func (s *Server) handleGitHubManifest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, manifest)
 }
 
+func writeGitHubCallbackError(w http.ResponseWriter, r *http.Request, status int, err error) {
+	if oauthpage.WantsHTML(r) {
+		msg := sanitizeOAuthErrorMessage(err.Error())
+		if msg == "" {
+			msg = "GitHub authorization could not be completed. Return to the Aerial Setup Wizard to try again."
+		} else {
+			msg += " Return to the Aerial Setup Wizard to try again."
+		}
+		oauthpage.WriteError(w, status, oauthpage.ErrorData{
+			Provider:    "github",
+			Heading:     "GitHub setup failed",
+			Message:     msg,
+			TryAgainURL: "/?step=3",
+		})
+		return
+	}
+	writeError(w, status, err)
+}
+
 func (s *Server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
-	if !s.requireFirstBootMode(w, r, "github app manifest callback") {
+	if status, err := s.checkFirstBootMode(r.Context(), "github app manifest callback"); err != nil {
+		writeGitHubCallbackError(w, r, status, err)
 		return
 	}
 	if !s.consumeManifestState(r.Context(), r.URL.Query().Get("state")) {
-		writeError(w, http.StatusForbidden, oops.In(errDomain).New("invalid or expired manifest state"))
+		writeGitHubCallbackError(w, r, http.StatusForbidden, oops.In(errDomain).New("invalid or expired manifest state"))
 		return
 	}
 	code := strings.TrimSpace(r.URL.Query().Get("code"))
 	if code == "" {
-		writeError(w, http.StatusBadRequest, oops.In(errDomain).New("code query parameter is required"))
+		writeGitHubCallbackError(w, r, http.StatusBadRequest, oops.In(errDomain).New("code query parameter is required"))
 		return
 	}
 	if !s.hasCredentialStore(r.Context()) {
-		writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).New("no credential store (kubernetes or infisical) is configured"))
+		writeGitHubCallbackError(w, r, http.StatusServiceUnavailable, oops.In(errDomain).New("no credential store (kubernetes or infisical) is configured"))
 		return
 	}
 	creds, err := s.ghApp.ExchangeManifestCode(r.Context(), code)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, err)
+		writeGitHubCallbackError(w, r, http.StatusBadGateway, err)
 		return
 	}
 
 	if err := s.storeGitHubAppCreds(r.Context(), creds); err != nil {
-		writeError(w, http.StatusBadGateway, err)
+		writeGitHubCallbackError(w, r, http.StatusBadGateway, err)
 		return
 	}
 	s.mu.Lock()
@@ -473,7 +494,7 @@ func (s *Server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 	if htmlURL != "" {
 		installURL = htmlURL + "/installations/new"
 	}
-	if strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/html") {
+	if oauthpage.WantsHTML(r) {
 		target := "../../?step=3&github_created=1"
 		if installURL != "" {
 			target = installURL
@@ -544,17 +565,23 @@ func (p configPRParams) isConfigured() bool {
 		strings.TrimSpace(p.Owner) != "" && strings.TrimSpace(p.Repo) != ""
 }
 
-func (s *Server) requireFirstBootMode(w http.ResponseWriter, r *http.Request, action string) bool {
+func (s *Server) checkFirstBootMode(ctx context.Context, action string) (int, error) {
 	if s.deps.K8s == nil {
-		return true
+		return http.StatusOK, nil
 	}
-	info, err := s.deps.K8s.DetectMode(r.Context())
+	info, err := s.deps.K8s.DetectMode(ctx)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, err)
-		return false
+		return http.StatusBadGateway, err
 	}
 	if info.Mode == k8sboot.ModeDay2 {
-		writeError(w, http.StatusForbidden, oops.In(errDomain).Errorf("%s is disabled in day-2 mode", action))
+		return http.StatusForbidden, oops.In(errDomain).Errorf("%s is disabled in day-2 mode", action)
+	}
+	return http.StatusOK, nil
+}
+
+func (s *Server) requireFirstBootMode(w http.ResponseWriter, r *http.Request, action string) bool {
+	if status, err := s.checkFirstBootMode(r.Context(), action); err != nil {
+		writeError(w, status, err)
 		return false
 	}
 	return true
