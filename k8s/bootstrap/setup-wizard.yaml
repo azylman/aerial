@@ -212,18 +212,6 @@ spec:
                   name: infisical-universal-auth
                   key: INFISICAL_TOKEN
                   optional: true
-            - name: GITHUB_APP_ID
-              valueFrom:
-                secretKeyRef:
-                  name: setup-wizard-state
-                  key: GITHUB_APP_ID
-                  optional: true
-            - name: GITHUB_APP_INSTALLATION_ID
-              valueFrom:
-                secretKeyRef:
-                  name: setup-wizard-state
-                  key: GITHUB_APP_INSTALLATION_ID
-                  optional: true
             - name: GITHUB_APP_PRIVATE_KEY
               valueFrom:
                 secretKeyRef:
