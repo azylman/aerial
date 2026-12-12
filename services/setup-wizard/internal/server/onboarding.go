@@ -96,9 +96,11 @@ func (s *Server) handleGitHubSetupCallback(w http.ResponseWriter, r *http.Reques
 
 	if r.URL.Query().Get("popup") == "1" && oauthpage.WantsHTML(r) {
 		oauthpage.WriteSuccess(w, http.StatusOK, oauthpage.SuccessData{
-			Provider: "github",
-			Heading:  "GitHub Connected",
-			Message:  "GitHub Connected — you can close this window and return to Setup Wizard.",
+			Provider:    "github",
+			Heading:     "GitHub Connected",
+			Message:     "GitHub Connected — you can close this window and return to Setup Wizard.",
+			ReturnURL:   "../../?step=3&github_installed=1&installation_id=" + strconv.FormatInt(installID, 10),
+			ReturnLabel: "Return to Setup Wizard",
 		})
 		return
 	}
