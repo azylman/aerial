@@ -281,6 +281,7 @@ export default function AddonConfigStep() {
   const [provisionHeartbeat, setProvisionHeartbeat] = useState(
     () => addonDrafts.google?.provisionHeartbeat ?? true,
   );
+  const [googleFormDirty, setGoogleFormDirty] = useState(false);
 
   // Bluesky fields
   const [nextDraftId, setNextDraftId] = useState(() => {
@@ -410,6 +411,8 @@ export default function AddonConfigStep() {
   const prevGoogleOAuthConnectedRef = useRef(googleOAuthConnected);
   const googleCredentialsSaved =
     submitState.kind === 'success' || Boolean(status?.configured_keys?.['GOOGLE_OAUTH_CLIENT_SECRET']);
+  const showGoogleAuthPanel =
+    googleCredentialsSaved || (googleClientId.trim() !== '' && googleClientSecret.trim() !== '');
 
   useEffect(() => {
     return () => {
@@ -559,11 +562,34 @@ export default function AddonConfigStep() {
     setGoogleCopyState('idle');
     setXCopyState('idle');
     setGoogleAuthState({ kind: 'idle' });
+    setGoogleFormDirty(false);
     if (isLastInQueue) {
       setStep(8);
     } else {
       setQueueIndex(safeIndex + 1);
     }
+  }
+
+  async function saveCurrentAddon(): Promise<ConfigureAddonResponse> {
+    const req = buildRequest();
+    const response = await apiClient.configureAddon(currentAddon, req);
+    const nextKeys = optimisticConfiguredKeys(currentAddon, req);
+    useWizardStore.setState((prev) => ({
+      completedSteps: { ...prev.completedSteps, 6: true, 7: true },
+      status: {
+        ...(prev.status ?? { mode: 'first_boot' as const }),
+        configured_keys: {
+          ...prev.status?.configured_keys,
+          ...nextKeys,
+        },
+      },
+    }));
+    void refreshStatus();
+    markAddonSaved(currentAddon);
+    if (currentAddon === 'google') {
+      setGoogleFormDirty(false);
+    }
+    return response;
   }
 
   async function handleStartGoogleAuth(): Promise<void> {
@@ -577,8 +603,29 @@ export default function AddonConfigStep() {
     cancelGoogleAuthRetry();
     const attemptId = googleAuthAttemptRef.current;
     const email = resolvedGoogleEmail;
-    const startedAt = Date.now();
     setGoogleAuthState({ kind: 'loading' });
+
+    if (!googleCredentialsSaved || googleFormDirty) {
+      setSubmitState({ kind: 'submitting' });
+      try {
+        const response = await saveCurrentAddon();
+        if (googleAuthAttemptRef.current !== attemptId) return;
+        setSubmitState({
+          kind: 'success',
+          response,
+          message: 'Google Workspace configuration saved.',
+        });
+      } catch (err: unknown) {
+        if (googleAuthAttemptRef.current !== attemptId) return;
+        setSubmitState({ kind: 'idle' });
+        const message =
+          err instanceof Error ? err.message : 'Failed to save Google Workspace configuration.';
+        setGoogleAuthState({ kind: 'error', message });
+        return;
+      }
+    }
+
+    const startedAt = Date.now();
 
     const attempt = async (): Promise<void> => {
       try {
@@ -722,24 +769,9 @@ export default function AddonConfigStep() {
     }
     setSubmitState({ kind: 'submitting' });
     try {
-      const req = buildRequest();
-      const response = await apiClient.configureAddon(currentAddon, req);
-      const nextKeys = optimisticConfiguredKeys(currentAddon, req);
-      useWizardStore.setState((prev) => ({
-        completedSteps: { ...prev.completedSteps, 6: true, 7: true },
-        status: {
-          ...(prev.status ?? { mode: 'first_boot' as const }),
-          configured_keys: {
-            ...prev.status?.configured_keys,
-            ...nextKeys,
-          },
-        },
-      }));
-      void refreshStatus();
-      markAddonSaved(currentAddon);
+      const response = await saveCurrentAddon();
       const hasFollowUpDetails =
-        currentAddon === 'google' ||
-        (currentAddon !== 'twilio' && response.callback_urls.length > 0) ||
+        (currentAddon === 'x' && Boolean(validXCallbackBase) && activeXAccounts.length > 0) ||
         Boolean(response.pr?.url) ||
         response.twilio_webhooks_status === 'error';
       if (!hasFollowUpDetails) {
@@ -799,6 +831,7 @@ export default function AddonConfigStep() {
                   setGoogleCopyState('idle');
                   setXCopyState('idle');
                   setGoogleAuthState({ kind: 'idle' });
+                  setGoogleFormDirty(false);
                 }}
               >
                 <span className="addon-substep-icon" aria-hidden="true">
@@ -846,7 +879,10 @@ export default function AddonConfigStep() {
                   type="text"
                   className="form-input"
                   value={googleClientId}
-                  onChange={(e) => setGoogleClientId(e.target.value)}
+                  onChange={(e) => {
+                    setGoogleClientId(e.target.value);
+                    setGoogleFormDirty(true);
+                  }}
                   placeholder="123456.apps.googleusercontent.com"
                   autoComplete="off"
                 />
@@ -865,7 +901,10 @@ export default function AddonConfigStep() {
                   type="password"
                   className="form-input"
                   value={googleClientSecret}
-                  onChange={(e) => setGoogleClientSecret(e.target.value)}
+                  onChange={(e) => {
+                    setGoogleClientSecret(e.target.value);
+                    setGoogleFormDirty(true);
+                  }}
                   placeholder="Paste secret"
                   autoComplete="off"
                 />
@@ -955,7 +994,10 @@ export default function AddonConfigStep() {
                   type="email"
                   className="form-input"
                   value={primaryEmail}
-                  onChange={(e) => setPrimaryEmail(e.target.value)}
+                  onChange={(e) => {
+                    setPrimaryEmail(e.target.value);
+                    setGoogleFormDirty(true);
+                  }}
                   placeholder="you@example.com"
                 />
               </div>
@@ -968,7 +1010,10 @@ export default function AddonConfigStep() {
                   type="email"
                   className="form-input"
                   value={assistantEmail}
-                  onChange={(e) => setAssistantEmail(e.target.value)}
+                  onChange={(e) => {
+                    setAssistantEmail(e.target.value);
+                    setGoogleFormDirty(true);
+                  }}
                   placeholder="assistant@example.com"
                 />
               </div>
@@ -977,14 +1022,28 @@ export default function AddonConfigStep() {
               <label className="switch-row">
                 <span className="switch-label">Enable Gmail</span>
                 <span className="switch">
-                  <input type="checkbox" checked={enableGmail} onChange={(e) => setEnableGmail(e.target.checked)} />
+                  <input
+                    type="checkbox"
+                    checked={enableGmail}
+                    onChange={(e) => {
+                      setEnableGmail(e.target.checked);
+                      setGoogleFormDirty(true);
+                    }}
+                  />
                   <span className="switch-track" aria-hidden="true" />
                 </span>
               </label>
               <label className="switch-row">
                 <span className="switch-label">Enable Calendar</span>
                 <span className="switch">
-                  <input type="checkbox" checked={enableCalendar} onChange={(e) => setEnableCalendar(e.target.checked)} />
+                  <input
+                    type="checkbox"
+                    checked={enableCalendar}
+                    onChange={(e) => {
+                      setEnableCalendar(e.target.checked);
+                      setGoogleFormDirty(true);
+                    }}
+                  />
                   <span className="switch-track" aria-hidden="true" />
                 </span>
               </label>
@@ -994,13 +1053,16 @@ export default function AddonConfigStep() {
                   <input
                     type="checkbox"
                     checked={provisionHeartbeat}
-                    onChange={(e) => setProvisionHeartbeat(e.target.checked)}
+                    onChange={(e) => {
+                      setProvisionHeartbeat(e.target.checked);
+                      setGoogleFormDirty(true);
+                    }}
                   />
                   <span className="switch-track" aria-hidden="true" />
                 </span>
               </label>
             </div>
-            {googleCredentialsSaved ? (
+            {showGoogleAuthPanel ? (
               <div className="oauth-panel">
                 <div className="panel-subhead">
                   <strong>Authorize Google Account</strong>
@@ -1028,7 +1090,11 @@ export default function AddonConfigStep() {
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
-                    disabled={googleAuthState.kind === 'loading' || googleAuthState.kind === 'waiting'}
+                    disabled={
+                      submitState.kind === 'submitting' ||
+                      googleAuthState.kind === 'loading' ||
+                      googleAuthState.kind === 'waiting'
+                    }
                     onClick={() => void handleStartGoogleAuth()}
                   >
                     {googleAuthState.kind === 'loading' || googleAuthState.kind === 'waiting'
@@ -1745,21 +1811,14 @@ export default function AddonConfigStep() {
                 </div>
               </div>
             ) : null}
-            {submitState.response.callback_urls.length > 0 || submitState.response.pr?.url ? (
+            {submitState.response.pr?.url ? (
               <div className="result-meta">
-                {submitState.response.callback_urls.length > 0 ? (
-                  <div>
-                    <strong>OAuth Callback URLs:</strong> {submitState.response.callback_urls.join(', ')}
-                  </div>
-                ) : null}
-                {submitState.response.pr?.url ? (
-                  <div>
-                    <strong>Config Pull Request:</strong>{' '}
-                    <a href={submitState.response.pr.url} target="_blank" rel="noreferrer">
-                      {submitState.response.pr.url}
-                    </a>
-                  </div>
-                ) : null}
+                <div>
+                  <strong>Config Pull Request:</strong>{' '}
+                  <a href={submitState.response.pr.url} target="_blank" rel="noreferrer">
+                    {submitState.response.pr.url}
+                  </a>
+                </div>
               </div>
             ) : null}
           </>

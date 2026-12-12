@@ -149,7 +149,7 @@ describe('AddonConfigStep', () => {
       }),
     );
 
-    expect(screen.getByText(/https:\/\/oauth\.example\.com\/google\/callback/)).toBeTruthy();
+    expect(screen.queryByText(/OAuth Callback URLs:/)).toBeNull();
     expect(screen.getByRole('link', { name: 'https://github.com/acme/aerial-config/pull/42' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Save/ })).toBeNull();
 
@@ -274,8 +274,10 @@ describe('AddonConfigStep', () => {
     expect(screen.queryByText('X Account 2')).toBeNull();
     fireEvent.submit(screen.getByRole('button', { name: 'Save & Continue →' }).closest('form')!);
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Connect Home Assistant' })).toBeTruthy();
+      expect(screen.getByText('Authorize X Accounts')).toBeTruthy();
     });
+    fireEvent.click(screen.getByRole('button', { name: 'Next App →' }));
+    expect(screen.getByRole('heading', { name: 'Connect Home Assistant' })).toBeTruthy();
 
     // Home Assistant
     fireEvent.change(screen.getByLabelText('Home Assistant MCP URL'), {
@@ -327,8 +329,10 @@ describe('AddonConfigStep', () => {
     });
     fireEvent.submit(screen.getByRole('button', { name: 'Save & Continue →' }).closest('form')!);
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Connect Cloudflare' })).toBeTruthy();
+      expect(screen.getByText('Authorize X Accounts')).toBeTruthy();
     });
+    fireEvent.click(screen.getByRole('button', { name: 'Next App →' }));
+    expect(screen.getByRole('heading', { name: 'Connect Cloudflare' })).toBeTruthy();
     expect(JSON.parse(window.localStorage.getItem('aerial-setup-saved-addons') ?? '{}')).toEqual({
       x: true,
     });
@@ -346,7 +350,7 @@ describe('AddonConfigStep', () => {
     expect(screen.getByRole('button', { name: 'X (configured)' })).toBeTruthy();
   });
 
-  it('submits Google with empty optional fields, shows loading state, and stays on screen for Sign in with Google', async () => {
+  it('submits Google with empty optional fields, shows loading state, and advances to finish when no PR URL is returned', async () => {
     let resolveReq!: (v: {
       addon: string;
       mcp_servers: string[];
@@ -361,7 +365,7 @@ describe('AddonConfigStep', () => {
     );
     useWizardStore.setState({
       apiClient: makeMockClient({ configureAddon }),
-      status: { mode: 'day2' },
+      status: { mode: 'day2', configured_keys: { GOOGLE_OAUTH_CLIENT_SECRET: true } },
       selectedAddons: ['google'],
       timezone: '',
       discordChannelId: '',
@@ -369,6 +373,7 @@ describe('AddonConfigStep', () => {
     render(<AddonConfigStep />);
     fireEvent.click(screen.getByRole('button', { name: 'Save & Finish →' }));
     expect(screen.getByRole('button', { name: 'Saving...' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Sign in with Google' }) as HTMLButtonElement).disabled).toBe(true);
     resolveReq({
       addon: 'google',
       mcp_servers: ['google'],
@@ -376,12 +381,8 @@ describe('AddonConfigStep', () => {
       require_approval_tools: [],
     });
     await waitFor(() => {
-      expect(screen.getByText('Google Workspace configuration saved.')).toBeTruthy();
+      expect(useWizardStore.getState().currentStep).toBe(8);
     });
-    expect(useWizardStore.getState().currentStep).toBe(7);
-    expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Finish Setup →' }));
-    expect(useWizardStore.getState().currentStep).toBe(8);
   });
 
   it('auto-advances through minimal submissions for Bluesky, X, Home Assistant, and Cloudflare', async () => {
@@ -504,8 +505,10 @@ describe('AddonConfigStep', () => {
     fireEvent.submit(screen.getByRole('button', { name: 'Save & Finish →' }).closest('form')!);
 
     await waitFor(() => {
-      expect(useWizardStore.getState().currentStep).toBe(8);
+      expect(screen.getByText('Authorize X Accounts')).toBeTruthy();
     });
+    fireEvent.click(screen.getByRole('button', { name: 'Finish Setup →' }));
+    expect(useWizardStore.getState().currentStep).toBe(8);
     expect(configureAddon).toHaveBeenNthCalledWith(2, 'x', {
       client_id: 'x-cid',
       callback_base_url: 'https://oauth.example.com',
@@ -882,10 +885,12 @@ describe('AddonConfigStep', () => {
       );
     });
 
-    // After advancing to Twilio with Funnel active, Public Webhook Base URL input is hidden but still submitted.
+    // X stays on screen for authorization; clicking Next App advances to Twilio where Public Webhook Base URL input is hidden but still submitted.
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Connect Twilio' })).toBeTruthy();
+      expect(screen.getByText('Authorize X Accounts')).toBeTruthy();
     });
+    fireEvent.click(screen.getByRole('button', { name: 'Next App →' }));
+    expect(screen.getByRole('heading', { name: 'Connect Twilio' })).toBeTruthy();
     expect(screen.queryByLabelText('Public Webhook Base URL')).toBeNull();
 
     configureAddon.mockResolvedValueOnce({
@@ -1109,6 +1114,7 @@ describe('AddonConfigStep', () => {
     expect(botLink.getAttribute('rel')).toBe('noopener noreferrer');
 
     expect(screen.getAllByText('Connected')).toHaveLength(1);
+    expect(screen.queryByText(/OAuth Callback URLs:/)).toBeNull();
   });
 
   it('gates X authorize link until registered, polls refreshStatus, and unlocks Connected badge', async () => {
@@ -1312,7 +1318,7 @@ describe('AddonConfigStep', () => {
     expect(screen.getByText(/OAuth proxy unreachable/)).toBeTruthy();
   });
 
-  it('keeps Google on screen after saving without callback URLs or PR and shows Sign in with Google', async () => {
+  it('reveals Authorize Google Account immediately on filled credentials and advances on Save & Continue', async () => {
     const configureAddon = vi.fn().mockResolvedValue({
       addon: 'google',
       mcp_servers: ['google'],
@@ -1334,19 +1340,145 @@ describe('AddonConfigStep', () => {
     render(<AddonConfigStep />);
 
     expect(screen.queryByText(/OAuth proxy unreachable/)).toBeNull();
+    expect(screen.queryByText('Authorize Google Account')).toBeNull();
 
     fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), { target: { value: 'cid-999' } });
+    expect(screen.queryByText('Authorize Google Account')).toBeNull();
+
     fireEvent.change(screen.getByLabelText('Google OAuth Client Secret'), { target: { value: 'csec-999' } });
+    expect(screen.getByText('Authorize Google Account')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeTruthy();
+
     fireEvent.submit(screen.getByRole('button', { name: 'Save & Continue →' }).closest('form')!);
 
     await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Connect Bluesky' })).toBeTruthy();
+    });
+    expect(useWizardStore.getState().addonQueueIndex).toBe(1);
+    expect(screen.queryByText(/OAuth proxy unreachable/)).toBeNull();
+  });
+
+  it('auto-saves unsaved Google credentials on Sign in with Google and surfaces save errors without calling startGoogleAuth', async () => {
+    const configureAddon = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Infisical write failed'))
+      .mockRejectedValueOnce('unexpected failure')
+      .mockResolvedValueOnce({
+        addon: 'google',
+        mcp_servers: ['google'],
+        callback_urls: [],
+        require_approval_tools: [],
+      });
+    const startGoogleAuth = vi.fn().mockResolvedValue({
+      auth_url: 'https://accounts.google.com/o/oauth2/auth?state=autosaved',
+    });
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+
+    try {
+      useWizardStore.setState({
+        apiClient: makeMockClient({ configureAddon, startGoogleAuth }),
+        status: {
+          mode: 'day2',
+          configured_keys: {},
+        },
+        selectedAddons: ['google'],
+        addonQueueIndex: 0,
+      });
+
+      render(<AddonConfigStep />);
+
+      fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), { target: { value: 'cid-auto' } });
+      fireEvent.change(screen.getByLabelText('Google OAuth Client Secret'), { target: { value: 'csec-auto' } });
+      fireEvent.change(screen.getByLabelText('Primary Email (optional)'), {
+        target: { value: 'alex@example.com' },
+      });
+
+      // Save failure surfaces in googleAuthState without calling startGoogleAuth.
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+      await waitFor(() => {
+        expect(screen.getByRole('alert').textContent).toContain('Infisical write failed');
+      });
+      expect(configureAddon).toHaveBeenCalledTimes(1);
+      expect(startGoogleAuth).not.toHaveBeenCalled();
+
+      // Non-Error save failure uses fallback message without calling startGoogleAuth.
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+      await waitFor(() => {
+        expect(screen.getByRole('alert').textContent).toContain('Failed to save Google Workspace configuration.');
+      });
+      expect(configureAddon).toHaveBeenCalledTimes(2);
+      expect(startGoogleAuth).not.toHaveBeenCalled();
+
+      // Retry succeeds: saves first, then starts Google OAuth.
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+      await waitFor(() => {
+        expect(screen.getByRole('link', { name: 'Open Google Sign-In ↗' }).getAttribute('href')).toBe(
+          'https://accounts.google.com/o/oauth2/auth?state=autosaved',
+        );
+      });
+      expect(configureAddon).toHaveBeenCalledTimes(3);
+      expect(configureAddon).toHaveBeenLastCalledWith(
+        'google',
+        expect.objectContaining({
+          client_id: 'cid-auto',
+          secrets: { GOOGLE_OAUTH_CLIENT_SECRET: 'csec-auto' },
+          primary_email: 'alex@example.com',
+        }),
+      );
+      expect(startGoogleAuth).toHaveBeenCalledWith('alex@example.com');
       expect(screen.getByText('Google Workspace configuration saved.')).toBeTruthy();
+      expect(openSpy).toHaveBeenCalledWith(
+        'https://accounts.google.com/o/oauth2/auth?state=autosaved',
+        '_blank',
+        'noopener,noreferrer',
+      );
+    } finally {
+      openSpy.mockRestore();
+    }
+  });
+
+  it('ignores auto-save completion if unmounted before save finishes', async () => {
+    let resolveSave!: (v: {
+      addon: string;
+      mcp_servers: string[];
+      callback_urls: string[];
+      require_approval_tools: string[];
+    }) => void;
+    const configureAddon = vi.fn().mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveSave = resolve;
+        }),
+    );
+    const startGoogleAuth = vi.fn();
+
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon, startGoogleAuth }),
+      status: { mode: 'day2', configured_keys: {} },
+      selectedAddons: ['google'],
+      addonQueueIndex: 0,
     });
 
-    // Stays on Google screen rather than auto-advancing to Bluesky.
-    expect(useWizardStore.getState().addonQueueIndex).toBe(0);
-    expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeTruthy();
-    expect(screen.queryByText(/OAuth proxy unreachable/)).toBeNull();
+    const { unmount } = render(<AddonConfigStep />);
+    fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), { target: { value: 'cid-u' } });
+    fireEvent.change(screen.getByLabelText('Google OAuth Client Secret'), { target: { value: 'csec-u' } });
+    fireEvent.change(screen.getByLabelText('Primary Email (optional)'), {
+      target: { value: 'alex@example.com' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+    unmount();
+
+    await act(async () => {
+      resolveSave({
+        addon: 'google',
+        mcp_servers: ['google'],
+        callback_urls: [],
+        require_approval_tools: [],
+      });
+      await Promise.resolve();
+    });
+    expect(startGoogleAuth).not.toHaveBeenCalled();
   });
 
   it('auto-retries Google sign-in on 503 with friendly waiting state until ready', async () => {
@@ -1551,6 +1683,7 @@ describe('AddonConfigStep', () => {
     const refreshStatus = vi
       .fn()
       .mockImplementationOnce(async () => {})
+      .mockImplementationOnce(async () => {})
       .mockImplementationOnce(async () => {
         useWizardStore.setState({
           status: {
@@ -1586,6 +1719,9 @@ describe('AddonConfigStep', () => {
     expect(
       screen.getByText('Click Open Google Sign-In above to finish authorizing your Google account.'),
     ).toBeTruthy();
+
+    // Auto-save on dirty email called refreshStatus once; reset before testing focus/visibilitychange.
+    refreshStatus.mockClear();
 
     // Window focus refreshes status while awaiting OAuth.
     await act(async () => {
