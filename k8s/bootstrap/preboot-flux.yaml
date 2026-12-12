@@ -26,7 +26,7 @@ spec:
   sourceRef:
     kind: GitRepository
     name: aerial
-  path: ./k8s/operators
+  path: ./k8s/operators/core
   prune: true
   wait: true
 ---

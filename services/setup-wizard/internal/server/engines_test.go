@@ -319,7 +319,35 @@ func TestServer_EnginesAuth_Day2WithoutInfisicalReturns503(t *testing.T) {
 		"secrets": map[string]string{"GEMINI_HARNESS_API_KEY": "test-key"},
 	}))
 	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
-	assert.Contains(t, rec.Body.String(), "infisical client not configured")
+	assert.Contains(t, rec.Body.String(), "Secret storage (Infisical) is still starting up")
+}
+
+func TestServer_EnginesAuth_Day2WithActiveBootstrapSecretsStagesFallback(t *testing.T) {
+	t.Parallel()
+
+	k8s := &fakeK8s{
+		modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeDay2},
+		secrets: map[string][]byte{
+			"DISCORD_BOT_TOKEN": []byte("staged-tok"),
+		},
+	}
+	s := NewServer(Deps{K8s: k8s})
+
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/engines/auth", map[string]any{
+		"engine":  "agy",
+		"secrets": map[string]string{"GEMINI_HARNESS_API_KEY": "test-key"},
+	}))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"storage":"bootstrap_secret"`)
+	assert.Equal(t, []byte("test-key"), k8s.secrets["GEMINI_HARNESS_API_KEY"])
+
+	modelRec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(modelRec, newLocalReq(http.MethodPost, "/api/engines/model", map[string]any{
+		"engine": "agy",
+		"model":  "gemini-4-neon-medium",
+	}))
+	require.Equal(t, http.StatusOK, modelRec.Code)
 }
 
 func TestServer_EnginesAuth_DetectModeErrorReturns502(t *testing.T) {

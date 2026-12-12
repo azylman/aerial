@@ -288,6 +288,26 @@ func TestServer_CLILogin_CancelAndErrorMappings(t *testing.T) {
 		limitedSrv.Handler().ServeHTTP(secondRec, newLocalReq(http.MethodPost, "/api/engines/login/start", map[string]any{"engine": "muse"}))
 		assert.Equal(t, http.StatusTooManyRequests, secondRec.Code)
 	})
+
+	t.Run("preflight rejects login start when infisical is unavailable in day2", func(t *testing.T) {
+		t.Parallel()
+		mgr := clilogin.NewManager(fakeCLIRunner{
+			startFn: func(_ context.Context, _ clilogin.CommandSpec) (clilogin.Process, error) {
+				assert.Fail(t, "CLI login process should not start when secret storage is unavailable")
+				return newFakeCLIProcess(), nil
+			},
+		}, clilogin.WithTempDir(t.TempDir()))
+		t.Cleanup(func() { assert.NoError(t, mgr.Close()) })
+
+		s := NewServer(Deps{
+			K8s:      &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeDay2}},
+			CLILogin: mgr,
+		})
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/engines/login/start", map[string]any{"engine": "agy"}))
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+		assert.Contains(t, rec.Body.String(), "Secret storage (Infisical) is still starting up")
+	})
 }
 
 func TestServer_CLILogin_RestartRecovery(t *testing.T) {

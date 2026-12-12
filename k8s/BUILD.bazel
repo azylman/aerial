@@ -12,6 +12,7 @@ go_test(
         "*.yaml",
         "infra/*.yaml",
         "operators/*.yaml",
+        "operators/core/*.yaml",
         "addons/**/*.yaml",
     ]) + [
         # keep
