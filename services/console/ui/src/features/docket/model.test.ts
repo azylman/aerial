@@ -8,6 +8,7 @@ import {
   resolveTaskDetail,
   resultsLabel,
   statusLabel,
+  taskDrawerTitle,
   taskMissing,
   visibleTasks,
 } from './model';
@@ -112,6 +113,18 @@ describe('taskMissing', () => {
     { name: 'not found for another id', id: 8, detail: GONE, want: false },
   ])('$name', ({ id, detail, want }) => {
     expect(taskMissing(id, detail)).toBe(want);
+  });
+});
+
+describe('taskDrawerTitle', () => {
+  it.each<{ name: string; id: number; detail: DocketTaskLookup | null; want: string }>([
+    { name: 'nothing fetched', id: 7, detail: null, want: 'Task · #7' },
+    { name: 'found with title', id: 7, detail: FOUND, want: 'Task · #7 Wire the tab' },
+    { name: 'found with empty title', id: 7, detail: { id: 7, task: task(7, { title: '' }) }, want: 'Task · #7' },
+    { name: 'stale other task', id: 8, detail: FOUND, want: 'Task · #8' },
+    { name: 'not found', id: 7, detail: GONE, want: 'Task · #7' },
+  ])('$name', ({ id, detail, want }) => {
+    expect(taskDrawerTitle(id, detail)).toBe(want);
   });
 });
 

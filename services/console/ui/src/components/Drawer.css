@@ -23,19 +23,20 @@
 
 .diagnostic-drawer {
     position: fixed;
-    top: 5vh;
-    bottom: auto;
-    left: 50%;
-    transform: translateX(-50%) translateY(20px);
-    width: 92%;
-    max-width: 960px;
-    height: auto;
-    max-height: 90vh;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: auto;
+    transform: translateX(100%);
+    width: min(640px, 92vw);
+    height: 100vh;
+    max-height: 100vh;
     background: var(--ae-glass-card);
     -webkit-backdrop-filter: blur(16px);
     backdrop-filter: blur(16px);
     border: 0.5px solid var(--ae-glass-hairline);
-    border-radius: var(--card-radius);
+    border-right: none;
+    border-radius: var(--card-radius) 0 0 var(--card-radius);
     box-shadow: var(--ae-glass-highlight), var(--ae-glass-shadow);
     z-index: 201;
     transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s ease, visibility 0.3s ease;
@@ -49,7 +50,7 @@
 }
 
 .diagnostic-drawer.active {
-    transform: translateX(-50%) translateY(0);
+    transform: translateX(0);
     opacity: 1;
     visibility: visible;
     pointer-events: auto;
@@ -132,7 +133,9 @@
         right: 0;
         width: 100%;
         max-width: 100%;
+        height: auto;
         max-height: 82vh;
+        border-right: 0.5px solid var(--ae-glass-hairline);
         border-radius: 18px 18px 0 0;
         transform: translateY(24px);
     }
@@ -145,6 +148,6 @@
 @media (prefers-reduced-motion: reduce) {
     .drawer-overlay,
     .diagnostic-drawer {
-        transition: none;
+        transition: none !important;
     }
 }
