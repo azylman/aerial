@@ -112,6 +112,7 @@ interface HubCardItem {
   summary: string;
   configured: boolean;
   targetStep: WizardStepId;
+  tone: 'accent' | 'info' | 'ok' | 'warn';
   icon: ReactNode;
 }
 
@@ -170,6 +171,7 @@ export function Day2HubView() {
       summary: discordSummary,
       configured: discordConfigured,
       targetStep: 2,
+      tone: 'accent',
       icon: DISCORD_ICON,
     },
     {
@@ -178,6 +180,7 @@ export function Day2HubView() {
       summary: repoSummary,
       configured: repoConfigured,
       targetStep: 3,
+      tone: 'info',
       icon: REPO_ICON,
     },
     {
@@ -186,6 +189,7 @@ export function Day2HubView() {
       summary: engineSummary,
       configured: engineConfigured,
       targetStep: 4,
+      tone: 'ok',
       icon: ENGINE_ICON,
     },
     {
@@ -194,6 +198,7 @@ export function Day2HubView() {
       summary: remoteSummary,
       configured: remoteConfigured,
       targetStep: 5,
+      tone: 'warn',
       icon: REMOTE_ICON,
     },
     {
@@ -202,6 +207,7 @@ export function Day2HubView() {
       summary: appsSummary,
       configured: appsConfigured,
       targetStep: 6,
+      tone: 'accent',
       icon: APPS_ICON,
     },
   ];
@@ -224,7 +230,9 @@ export function Day2HubView() {
             data-configured={card.configured ? 'true' : 'false'}
             onClick={() => openStepFromHub(card.targetStep)}
           >
-            <span className="hub-card-icon">{card.icon}</span>
+            <span className="hub-card-icon" data-tone={card.tone}>
+              {card.icon}
+            </span>
             <span className="hub-card-body">
               <span className="hub-card-title">{card.title}</span>
               <span className="hub-card-summary">{card.summary}</span>

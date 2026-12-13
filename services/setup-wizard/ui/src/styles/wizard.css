@@ -1,12 +1,12 @@
 @import '@aerial-theme/aerial-tokens.css';
 
 :root {
-  --ae-card-bg: rgb(30 30 46 / 0.78);
-  --ae-hairline: rgb(255 255 255 / 0.10);
+  --ae-card-bg: var(--ae-glass-card);
+  --ae-hairline: var(--ae-glass-hairline);
   --ae-hairline-subtle: rgb(255 255 255 / 0.07);
-  --ae-inset-fill: rgb(255 255 255 / 0.04);
-  --ae-card-highlight: inset 0 1px 0 rgb(255 255 255 / 0.08);
-  --ae-shadow: 0 24px 64px rgb(0 0 0 / 0.42), 0 2px 8px rgb(0 0 0 / 0.24);
+  --ae-inset-fill: var(--ae-glass-inset);
+  --ae-card-highlight: var(--ae-glass-highlight);
+  --ae-shadow: var(--ae-glass-shadow);
   --ae-chrome-shadow: 0 12px 32px rgb(0 0 0 / 0.26), 0 2px 6px rgb(0 0 0 / 0.16);
   --ae-subtle-ink: #b4bcd0;
   --ae-specular: var(--ae-card-highlight);
@@ -14,12 +14,7 @@
 }
 
 [data-theme='light'] {
-  --ae-card-bg: rgb(255 255 255 / 0.82);
-  --ae-hairline: rgb(15 23 42 / 0.10);
   --ae-hairline-subtle: rgb(15 23 42 / 0.07);
-  --ae-inset-fill: rgb(15 23 42 / 0.035);
-  --ae-card-highlight: inset 0 1px 0 rgb(255 255 255 / 0.9);
-  --ae-shadow: 0 20px 56px rgb(15 23 42 / 0.10), 0 2px 6px rgb(15 23 42 / 0.05);
   --ae-chrome-shadow: 0 10px 28px rgb(15 23 42 / 0.08), 0 2px 5px rgb(15 23 42 / 0.04);
   --ae-subtle-ink: #475569;
   --ae-specular: var(--ae-card-highlight);
@@ -46,9 +41,7 @@ body {
   padding: 0;
   min-height: 100dvh;
   background-color: var(--ae-canvas);
-  background-image:
-    radial-gradient(640px 420px at 50% 12%, rgb(var(--ae-accent-rgb) / 0.16), transparent 70%),
-    radial-gradient(480px 320px at 50% 88%, rgb(var(--ae-accent-rgb) / 0.06), transparent 72%);
+  background-image: var(--ae-ambient-backdrop);
   background-attachment: fixed;
   color: var(--ae-ink);
   overscroll-behavior: contain;
@@ -468,7 +461,7 @@ code {
   font-weight: 600;
   padding: 14px 18px;
   border-radius: 14px;
-  border: 1px solid var(--ae-border);
+  border: 0.5px solid var(--ae-hairline);
   background: var(--ae-surface-elevated);
   color: var(--ae-ink);
   font-family: inherit;
@@ -549,7 +542,7 @@ code {
   width: 100%;
   padding: 11px 13px;
   border-radius: 10px;
-  border: 1px solid var(--ae-border);
+  border: 0.5px solid var(--ae-hairline);
   background: var(--ae-surface-elevated);
   color: var(--ae-ink);
   font-size: 0.93rem;
@@ -935,7 +928,8 @@ code {
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: var(--ae-surface);
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.28), 0 0 0.5px rgb(0 0 0 / 0.16);
   transition-property: transform;
   transition-duration: 180ms;
   transition-timing-function: ease;
@@ -1237,7 +1231,7 @@ code {
   gap: 0.75rem;
   padding: 0.875rem 1rem;
   border-radius: 10px;
-  border: 1px solid var(--ae-border);
+  border: 0.5px solid var(--ae-hairline);
   background: var(--ae-surface-elevated);
   font-size: 0.875rem;
   font-weight: 500;
@@ -1388,7 +1382,7 @@ code {
 }
 
 .btn-secondary {
-  border: 1px solid var(--ae-border);
+  border: 0.5px solid var(--ae-hairline);
   background: var(--ae-surface-elevated);
   color: var(--ae-ink);
 }
@@ -1437,7 +1431,7 @@ code {
   border-radius: 999px;
   font-size: 0.72rem;
   font-weight: 600;
-  border: 1px solid var(--ae-border);
+  border: 0.5px solid var(--ae-hairline);
   background: var(--ae-surface);
   color: var(--ae-ink-muted);
 }
@@ -1467,7 +1461,7 @@ code {
   gap: 10px;
   margin-top: 12px;
   padding-top: 18px;
-  border-top: 1px solid var(--ae-border);
+  border-top: 0.5px solid var(--ae-hairline);
   flex-wrap: wrap;
 }
 
@@ -1633,6 +1627,30 @@ code {
   display: grid;
   place-items: center;
   flex-shrink: 0;
+}
+
+.hub-card-icon[data-tone='accent'] {
+  background: rgb(var(--ae-accent-rgb) / 0.14);
+  border: 0.5px solid rgb(var(--ae-accent-rgb) / 0.3);
+  color: var(--ae-accent);
+}
+
+.hub-card-icon[data-tone='info'] {
+  background: rgb(var(--ae-info-rgb) / 0.14);
+  border: 0.5px solid rgb(var(--ae-info-rgb) / 0.3);
+  color: var(--ae-info);
+}
+
+.hub-card-icon[data-tone='ok'] {
+  background: rgb(var(--ae-ok-rgb) / 0.14);
+  border: 0.5px solid rgb(var(--ae-ok-rgb) / 0.3);
+  color: var(--ae-ok);
+}
+
+.hub-card-icon[data-tone='warn'] {
+  background: rgb(var(--ae-warn-rgb) / 0.14);
+  border: 0.5px solid rgb(var(--ae-warn-rgb) / 0.3);
+  color: var(--ae-warn);
 }
 
 .hub-card-body {
