@@ -926,6 +926,7 @@ func (s *PRObjectService) ensurePRAutoMerge(ctx restate.ObjectContext, st *PRSta
 	}
 	if gerr := gh.EnableAutoMerge(ctx, pr.NodeID); gerr != nil {
 		slog.WarnContext(ctx, "[prstate] enable pr auto-merge failed", "pr", prwire.PRObjectKey(st.Repo, st.PRNumber), "error", gerr)
+		s.scheduleAutoMergeStallCheck(ctx, st)
 		return
 	}
 	st.AutoMergeArmed = true
