@@ -1008,8 +1008,10 @@ func TestPRObjectService_ReadyForReviewAndSynchronizeAutoMerge(t *testing.T) {
 		mc, rec := newStateMock(t, seed)
 		stubRun(mc, true)
 		require.NoError(t, svc.HandleReadyForReview(restate.WithMockContext(mc), PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1"}))
-		require.False(t, rec.setCalled)
-		require.False(t, seed.AutoMergeArmed)
+		require.True(t, rec.setCalled)
+		require.NotNil(t, rec.saved)
+		require.False(t, rec.saved.AutoMergeArmed)
+		require.Equal(t, uint64(1), rec.saved.AutoMergeStallCheckSeq)
 		require.Equal(t, []string{"fetch 101", "automerge PR_kwDO12345"}, gh.Calls())
 	})
 	t.Run("synchronize enables auto-merge when not yet armed", func(t *testing.T) {

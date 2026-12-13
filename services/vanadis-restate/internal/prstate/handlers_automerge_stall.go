@@ -143,7 +143,17 @@ func (s *PRObjectService) HandleAutoMergeStallCheck(ctx restate.ObjectContext, r
 		}
 		return nil
 	}
-	if !isPRAutoMergeEligible(pr, req.HeadSHA) {
+	return s.handleStallCheckPR(ctx, st, gh, pr, req)
+}
+
+func (s *PRObjectService) handleStallCheckPR(ctx restate.ObjectContext, st *PRState, gh GitHubEffector, pr GitHubPR, req AutoMergeStallCheckRequest) error {
+	if !isPROpenAtHead(pr, req.HeadSHA) {
+		return nil
+	}
+	if isPRDirty(pr) {
+		return s.publishObservedConflict(ctx, st, pr, req)
+	}
+	if pr.AutoMerge == nil {
 		return nil
 	}
 	if IsMergeabilityUnknown(pr) {
@@ -195,12 +205,37 @@ func isPROpenAtHead(pr GitHubPR, headSHA string) bool {
 		strings.EqualFold(strings.TrimSpace(pr.Head.SHA), strings.TrimSpace(headSHA))
 }
 
-func isPRAutoMergeEligible(pr GitHubPR, headSHA string) bool {
-	return isPROpenAtHead(pr, headSHA) && pr.AutoMerge != nil
-}
-
 func isPRCleanForMerge(pr GitHubPR) bool {
 	return pr.Mergeable != nil && *pr.Mergeable && strings.EqualFold(strings.TrimSpace(pr.MergeableState), "clean")
+}
+
+func isPRDirty(pr GitHubPR) bool {
+	return pr.Mergeable != nil && !*pr.Mergeable && strings.EqualFold(strings.TrimSpace(pr.MergeableState), "dirty")
+}
+
+func (s *PRObjectService) publishObservedConflict(ctx restate.ObjectContext, st *PRState, pr GitHubPR, req AutoMergeStallCheckRequest) error {
+	if strings.TrimSpace(st.TargetID) == "" {
+		return nil
+	}
+	ev := PREvent{
+		Event:       "branch_conflict",
+		Repo:        req.Repo,
+		PRNumber:    req.PRNumber,
+		HeadSHA:     req.HeadSHA,
+		Branch:      pr.Head.Ref,
+		Title:       pr.Title,
+		ReopenEpoch: req.ReopenEpoch,
+	}
+	dec, err := ResolveConflictDispatchDecision(st, ev)
+	if err != nil || !dec.ShouldPublish {
+		return err
+	}
+	if err := s.commitConflictPublished(ctx, st, ev); err != nil {
+		return err
+	}
+	s.runFacts(ctx, st, []prwire.PRLifecycleEvent{prFact(st, FactEventConflict, ev.Branch, ev.HeadSHA, journaledNow(ctx))})
+	s.afterCommit(ctx, st)
+	return nil
 }
 
 func reportAutoMergeStallRemediated(ctx restate.ObjectContext, req AutoMergeStallCheckRequest, method string) {

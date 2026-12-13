@@ -364,19 +364,140 @@ func TestPRObjectService_HandleCIRecovered_StallCheck(t *testing.T) {
 	require.Equal(t, uint64(1), rec.saved.AutoMergeStallCheckSeq)
 }
 
+func TestPRObjectService_HandleAutoMergeStallCheck_DirtyConflict(t *testing.T) {
+	t.Parallel()
+	no := false
+	baseReq := AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3}
+	trackedState := func(armed bool, conflictSHA string) *PRState {
+		st := stallTestBaseState()
+		st.TargetID = "target-1"
+		st.AutoMergeArmed = armed
+		st.ConflictPublished = conflictSHA
+		return st
+	}
+	dirtyPR := func(armed bool) GitHubPR {
+		pr := GitHubPR{
+			Number:         101,
+			State:          "open",
+			Title:          "Fix born-dirty conflict",
+			Head:           GitHubPRRef{Ref: "feat/dirty", SHA: "h1"},
+			Mergeable:      &no,
+			MergeableState: "dirty",
+		}
+		if armed {
+			pr.AutoMerge = &GitHubAutoMerge{MergeMethod: "squash"}
+		}
+		return pr
+	}
+
+	tests := []struct {
+		name               string
+		seed               *PRState
+		pr                 GitHubPR
+		wantPublishedCount int
+		wantConflictSHA    string
+		wantStatus         string
+		wantAutoMergeArmed bool
+	}{
+		{
+			name:               "tracked dirty pr publishes conflict fact and clears auto-merge armed",
+			seed:               trackedState(true, ""),
+			pr:                 dirtyPR(true),
+			wantPublishedCount: 1,
+			wantConflictSHA:    "h1",
+			wantStatus:         RegistryStatusConflict,
+			wantAutoMergeArmed: false,
+		},
+		{
+			name:               "repeat stall check on same dirty head dedupes cleanly",
+			seed:               trackedState(false, "h1"),
+			pr:                 dirtyPR(true),
+			wantPublishedCount: 0,
+			wantConflictSHA:    "h1",
+		},
+		{
+			name:               "dirty pr without auto-merge armed still publishes conflict when tracked",
+			seed:               trackedState(false, ""),
+			pr:                 dirtyPR(false),
+			wantPublishedCount: 1,
+			wantConflictSHA:    "h1",
+			wantStatus:         RegistryStatusConflict,
+			wantAutoMergeArmed: false,
+		},
+		{
+			name:               "untracked dirty pr does not publish conflict fact",
+			seed:               stallTestBaseState(),
+			pr:                 dirtyPR(true),
+			wantPublishedCount: 0,
+		},
+		{
+			name: "non-dirty unmergeable clean state does not publish conflict fact",
+			seed: trackedState(true, ""),
+			pr: GitHubPR{
+				Number: 101, State: "open", Head: GitHubPRRef{Ref: "feat/dirty", SHA: "h1"},
+				Mergeable: &no, MergeableState: "clean", AutoMerge: &GitHubAutoMerge{MergeMethod: "squash"},
+			},
+			wantPublishedCount: 0,
+		},
+		{
+			name: "non-dirty unmergeable blocked state does not publish conflict fact",
+			seed: trackedState(true, ""),
+			pr: GitHubPR{
+				Number: 101, State: "open", Head: GitHubPRRef{Ref: "feat/dirty", SHA: "h1"},
+				Mergeable: &no, MergeableState: "blocked", AutoMerge: &GitHubAutoMerge{MergeMethod: "squash"},
+			},
+			wantPublishedCount: 0,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			mc, rec := newStateMock(t, tc.seed)
+			stubRun(mc, true)
+			gh := &fakeGitHub{mergeability: fetchResult{pr: tc.pr}}
+			pub := &fakeFactPublisher{}
+			err := NewPRObjectService().WithGitHub(gh).WithFactPublisher(pub).HandleAutoMergeStallCheck(restate.WithMockContext(mc), baseReq)
+			require.NoError(t, err)
+			require.Equal(t, []string{"mergeability 101"}, gh.Calls())
+			calls := pub.Calls()
+			require.Len(t, calls, tc.wantPublishedCount)
+			if tc.wantPublishedCount > 0 {
+				require.Equal(t, FactEventConflict, calls[0].fact.Event)
+				require.Equal(t, "h1", calls[0].fact.HeadSHA)
+				require.Equal(t, "feat/dirty", calls[0].fact.Branch)
+				require.NotNil(t, rec.saved)
+				require.Equal(t, tc.wantConflictSHA, rec.saved.ConflictPublished)
+				require.Equal(t, tc.wantStatus, rec.saved.Status)
+				require.Equal(t, tc.wantAutoMergeArmed, rec.saved.AutoMergeArmed)
+			}
+		})
+	}
+}
+
 func TestPRObjectService_EnsureAutoMerge_StallCheck(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name string
-		pr   GitHubPR
+		name      string
+		pr        GitHubPR
+		enableErr *GitHubError
+		wantArmed bool
 	}{
 		{
-			name: "already enabled schedules stall check",
-			pr:   autoMergeTestPR(func(p *GitHubPR) { p.AutoMerge = &GitHubAutoMerge{MergeMethod: "squash"} }),
+			name:      "already enabled schedules stall check",
+			pr:        autoMergeTestPR(func(p *GitHubPR) { p.AutoMerge = &GitHubAutoMerge{MergeMethod: "squash"} }),
+			wantArmed: true,
 		},
 		{
-			name: "newly enabled schedules stall check",
-			pr:   autoMergeTestPR(nil),
+			name:      "newly enabled schedules stall check",
+			pr:        autoMergeTestPR(nil),
+			wantArmed: true,
+		},
+		{
+			name:      "enable failure still schedules stall check without arming",
+			pr:        autoMergeTestPR(nil),
+			enableErr: errGHServer,
+			wantArmed: false,
 		},
 	}
 	for _, tc := range tests {
@@ -386,7 +507,10 @@ func TestPRObjectService_EnsureAutoMerge_StallCheck(t *testing.T) {
 			st.HeadSHA = "h1"
 			mc, rec := newStateMock(t, st)
 			stubRun(mc, true)
-			gh := &fakeGitHub{fetches: map[int]fetchResult{101: {pr: tc.pr}}}
+			gh := &fakeGitHub{
+				fetches:      map[int]fetchResult{101: {pr: tc.pr}},
+				autoMergeErr: tc.enableErr,
+			}
 			NewPRObjectService().WithGitHub(gh).ensurePRAutoMerge(restate.WithMockContext(mc), st)
 			require.Equal(t, []sentCall{{
 				service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerAutoMergeStallCheck,
@@ -395,6 +519,7 @@ func TestPRObjectService_EnsureAutoMerge_StallCheck(t *testing.T) {
 			}}, rec.sends.snapshot())
 			require.NotNil(t, rec.saved)
 			require.Equal(t, uint64(1), rec.saved.AutoMergeStallCheckSeq)
+			require.Equal(t, tc.wantArmed, rec.saved.AutoMergeArmed)
 		})
 	}
 }
