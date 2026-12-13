@@ -124,6 +124,7 @@ export interface DesktopBridge {
   showSettings: () => Promise<void>;
   showOnboarding: () => Promise<void>;
   hide: () => Promise<void>;
+  resizePopover?: (height: number) => Promise<void>;
   quit: () => Promise<void>;
   stopAndQuit: () => Promise<void>;
   checkForUpdate: () => Promise<DesktopUpdateInfo>;

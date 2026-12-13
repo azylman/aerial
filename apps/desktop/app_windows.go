@@ -92,7 +92,7 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:          "aerial-tray-popover",
 		Title:         "Aerial",
-		Width:         360,
+		Width:         340,
 		Height:        340,
 		Frameless:     true,
 		Hidden:        true,
@@ -101,6 +101,12 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 	})
 	svc.SetHider(func() {
 		window.Hide()
+	})
+	svc.SetPopoverResizer(func(height int) {
+		window.SetSize(340, height)
+		if systemTray != nil && window.IsVisible() {
+			_ = systemTray.PositionWindow(window, 6)
+		}
 	})
 
 	onboardingWin := app.Window.NewWithOptions(application.WebviewWindowOptions{
