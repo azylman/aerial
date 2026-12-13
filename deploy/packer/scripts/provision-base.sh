@@ -28,6 +28,9 @@ provision_k3s_image() {
   # Prevent Ubuntu AppArmor from stacking cri-containerd.apparmor.d//&unconfined and blocking intra-container signals (e.g. Postgres latches, Go SIGURG).
   printf 'kernel.apparmor_restrict_unprivileged_unconfined = 0\n' > /etc/sysctl.d/99-apparmor-unconfined.conf
   chmod 0644 /etc/sysctl.d/99-apparmor-unconfined.conf
+  # Raise inotify limits so Fluent Bit in_tail and kubelet watches do not exhaust Ubuntu's default instance limit (errno=24).
+  printf 'fs.inotify.max_user_instances = 8192\nfs.inotify.max_user_watches = 524288\n' > /etc/sysctl.d/99-aerial-inotify.conf
+  chmod 0644 /etc/sysctl.d/99-aerial-inotify.conf
   printf 'apiVersion: kubelet.config.k8s.io/v1beta1\nkind: KubeletConfiguration\nserializeImagePulls: false\nmaxParallelImagePulls: 5\n' > /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/10-parallel-pulls.conf
   chmod 0644 /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/10-parallel-pulls.conf
   cat <<'EOF' > /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/10-discard-unpacked.toml
