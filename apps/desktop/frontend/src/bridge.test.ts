@@ -132,6 +132,7 @@ describe('defaultDesktopBridge', () => {
       status: { state: 'running' },
       profile: 'standard',
       supports_resource_profile: true,
+      supports_keep_awake: false,
       setup_complete: true,
       wizard: {
         discord_channel_url: 'discord://discord.com/channels/987654321098765432/123456789012345678',
@@ -203,6 +204,7 @@ describe('defaultDesktopBridge', () => {
       status: { state: 'not_installed' },
       profile: 'standard',
       supports_resource_profile: true,
+      supports_keep_awake: false,
       setup_complete: false,
     });
 
@@ -211,6 +213,7 @@ describe('defaultDesktopBridge', () => {
         status: { state: 'running', cpus: 2, memory_gib: 8 },
         profile: 'compact',
         supports_resource_profile: false,
+        supports_keep_awake: true,
         setup_complete: true,
         progress: { stage: 'downloading', percent: 50 },
         active_op: 'repull',
@@ -219,6 +222,7 @@ describe('defaultDesktopBridge', () => {
       status: { state: 'running', cpus: 2, memory_gib: 8 },
       profile: 'compact',
       supports_resource_profile: false,
+      supports_keep_awake: true,
       setup_complete: true,
       progress: { stage: 'downloading', percent: 50 },
       active_op: 'repull',
@@ -235,6 +239,7 @@ describe('defaultDesktopBridge', () => {
       status: { state: 'stopped' },
       profile: 'standard',
       supports_resource_profile: true,
+      supports_keep_awake: false,
       setup_complete: false,
     });
 
@@ -242,11 +247,13 @@ describe('defaultDesktopBridge', () => {
       parseDesktopPrefs({
         launch_at_login: true,
         auto_start_vm: false,
+        keep_awake_on_power: true,
         resource_profile: 'compact',
       }),
     ).toEqual({
       launch_at_login: true,
       auto_start_vm: false,
+      keep_awake_on_power: true,
       resource_profile: 'compact',
     });
 
@@ -259,6 +266,7 @@ describe('defaultDesktopBridge', () => {
     ).toEqual({
       launch_at_login: true,
       auto_start_vm: false,
+      keep_awake_on_power: false,
     });
   });
 
@@ -328,6 +336,7 @@ describe('defaultDesktopBridge', () => {
       vm_resources: { cpus: 6, memory_gib: 12 },
       resource_limits: limits,
       supports_resource_profile: true,
+      supports_keep_awake: false,
       setup_complete: true,
     });
 

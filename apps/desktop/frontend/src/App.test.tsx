@@ -25,7 +25,11 @@ import type {
 function createMockBridge(
   initialStatus: VMStatus = { state: 'running' },
   initialVersion: VersionInfo = { desktop_version: 'v0.2.0', vm_version: 'v0.1.0' },
-  initialPrefs: DesktopPrefs = { launch_at_login: false, auto_start_vm: false },
+  initialPrefs: DesktopPrefs = {
+    launch_at_login: false,
+    auto_start_vm: false,
+    keep_awake_on_power: false,
+  },
   initialSnapshot?: ServiceSnapshot,
 ) {
   let handlers: {
@@ -40,6 +44,7 @@ function createMockBridge(
     status: initialStatus,
     profile: initialPrefs.resource_profile ?? 'standard',
     supports_resource_profile: true,
+    supports_keep_awake: true,
     setup_complete: true,
   };
 
@@ -161,6 +166,7 @@ describe('Aerial Desktop Popover View', () => {
         status: { state: 'starting' },
         profile: 'standard',
         supports_resource_profile: true,
+        supports_keep_awake: true,
         setup_complete: false,
         active_op: 'install',
         progress: {
@@ -208,6 +214,7 @@ describe('Aerial Desktop Popover View', () => {
         status: { state: 'running' },
         profile: 'standard',
         supports_resource_profile: true,
+        supports_keep_awake: true,
         setup_complete: false,
       },
     );
@@ -243,6 +250,7 @@ describe('Aerial Desktop Popover View', () => {
         status: { state: 'running' },
         profile: 'standard',
         supports_resource_profile: true,
+        supports_keep_awake: true,
         setup_complete: true,
         wizard: {
           discord_channel_url: 'discord://discord.com/channels/987654321098765432/123456789012345678',
@@ -273,6 +281,7 @@ describe('Aerial Desktop Popover View', () => {
         status: { state: 'running' },
         profile: 'standard',
         supports_resource_profile: true,
+        supports_keep_awake: true,
         setup_complete: true,
         wizard: {
           connected_apps: ['GitHub'],
@@ -296,7 +305,7 @@ describe('Aerial Desktop Settings View', () => {
     const { bridge } = createMockBridge(
       { state: 'running', cpus: 4, memory_gib: 10 },
       { desktop_version: 'v0.3.0', vm_version: 'v0.2.0' },
-      { launch_at_login: false, auto_start_vm: true },
+      { launch_at_login: false, auto_start_vm: true, keep_awake_on_power: false },
     );
     render(<App bridge={bridge} />);
 
@@ -321,6 +330,7 @@ describe('Aerial Desktop Settings View', () => {
       expect(bridge.setPreferences).toHaveBeenCalledWith({
         launch_at_login: true,
         auto_start_vm: true,
+        keep_awake_on_power: false,
       });
     });
 
@@ -351,6 +361,7 @@ describe('Aerial Desktop Settings View', () => {
         status: { state: 'running' },
         profile: 'standard',
         supports_resource_profile: false,
+        supports_keep_awake: false,
         setup_complete: true,
       },
     );
@@ -370,6 +381,7 @@ describe('Aerial Desktop Settings View', () => {
         status: { state: 'stopped' },
         profile: 'standard',
         supports_resource_profile: true,
+        supports_keep_awake: true,
         setup_complete: true,
         config_repo_url: 'https://github.com/example/aerial-config',
       },
@@ -432,6 +444,7 @@ describe('Aerial Desktop Onboarding View', () => {
         status: { state: 'not_installed' },
         profile: 'standard',
         supports_resource_profile: true,
+        supports_keep_awake: true,
         setup_complete: false,
       },
     );
@@ -555,7 +568,12 @@ describe('Settings VM Sizing and Build Concurrency', () => {
     const { bridge } = createMockBridge(
       { state: 'running', cpus: 4, memory_gib: 6 },
       { desktop_version: 'v0.2.0', vm_version: 'v0.1.0' },
-      { launch_at_login: false, auto_start_vm: false, resource_profile: 'custom' },
+      {
+        launch_at_login: false,
+        auto_start_vm: false,
+        keep_awake_on_power: false,
+        resource_profile: 'custom',
+      },
       {
         status: { state: 'running', cpus: 4, memory_gib: 6 },
         profile: 'custom',
@@ -569,6 +587,7 @@ describe('Settings VM Sizing and Build Concurrency', () => {
           host_memory_gib: 8,
         },
         supports_resource_profile: true,
+        supports_keep_awake: true,
         setup_complete: true,
       },
     );
@@ -624,5 +643,59 @@ describe('Settings VM Sizing and Build Concurrency', () => {
     expect(
       screen.getByText('Start Aerial and complete setup to configure build concurrency.'),
     ).toBeTruthy();
+  });
+
+  it('renders Keep Aerial awake on power toggle when supported and updates preferences', async () => {
+    const { bridge } = createMockBridge(
+      { state: 'running' },
+      { desktop_version: 'v0.2.0', vm_version: 'v0.1.0' },
+      { launch_at_login: false, auto_start_vm: true, keep_awake_on_power: false },
+      {
+        status: { state: 'running' },
+        profile: 'standard',
+        supports_resource_profile: true,
+        supports_keep_awake: true,
+        setup_complete: true,
+      },
+    );
+
+    render(<App bridge={bridge} view="settings" />);
+
+    const toggle = await screen.findByRole('switch', { name: 'Keep Aerial awake on power' });
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(
+      screen.getByText(
+        'Prevents your Mac from sleeping on AC power while Aerial is running. Your display still sleeps normally.',
+      ),
+    ).toBeTruthy();
+
+    fireEvent.click(toggle);
+    await waitFor(() => {
+      expect(bridge.setPreferences).toHaveBeenCalledWith({
+        launch_at_login: false,
+        auto_start_vm: true,
+        keep_awake_on_power: true,
+      });
+    });
+  });
+
+  it('hides Keep Aerial awake on power toggle when unsupported', async () => {
+    const { bridge } = createMockBridge(
+      { state: 'running' },
+      { desktop_version: 'v0.2.0', vm_version: 'v0.1.0' },
+      { launch_at_login: false, auto_start_vm: false, keep_awake_on_power: false },
+      {
+        status: { state: 'running' },
+        profile: 'standard',
+        supports_resource_profile: false,
+        supports_keep_awake: false,
+        setup_complete: true,
+      },
+    );
+
+    render(<App bridge={bridge} view="settings" />);
+
+    await screen.findByRole('switch', { name: 'Start automatically' });
+    expect(screen.queryByRole('switch', { name: 'Keep Aerial awake on power' })).toBeNull();
   });
 });

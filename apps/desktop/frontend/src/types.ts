@@ -42,6 +42,7 @@ export interface DesktopUpdateInfo {
 export interface DesktopPrefs {
   readonly launch_at_login: boolean;
   readonly auto_start_vm: boolean;
+  readonly keep_awake_on_power: boolean;
   readonly resource_profile?: ResourceProfile;
   readonly vm_cpus?: number;
   readonly vm_memory_gib?: number;
@@ -85,6 +86,7 @@ export interface ServiceSnapshot {
   readonly vm_resources?: VMResources;
   readonly resource_limits?: ResourceLimits;
   readonly supports_resource_profile: boolean;
+  readonly supports_keep_awake: boolean;
   readonly setup_complete: boolean;
   readonly config_repo_url?: string;
   readonly wizard?: WizardSummary;

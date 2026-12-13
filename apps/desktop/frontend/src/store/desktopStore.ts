@@ -39,6 +39,7 @@ export interface DesktopState {
   vmResources: VMResources;
   resourceLimits: ResourceLimits | null;
   supportsResourceProfile: boolean;
+  supportsKeepAwake: boolean;
   setupComplete: boolean;
   configRepoURL: string | null;
   wizard: WizardSummary | null;
@@ -73,6 +74,7 @@ const COMPACT_VM_RESOURCES: VMResources = Object.freeze({ cpus: 2, memory_gib: 8
 const INITIAL_PREFS: DesktopPrefs = Object.freeze({
   launch_at_login: false,
   auto_start_vm: false,
+  keep_awake_on_power: false,
 });
 const INITIAL_LOGS: LogsViewState = Object.freeze({ kind: 'idle' });
 const MAX_LOG_LINES = 500;
@@ -88,6 +90,7 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
   vmResources: INITIAL_VM_RESOURCES,
   resourceLimits: null,
   supportsResourceProfile: true,
+  supportsKeepAwake: false,
   setupComplete: false,
   configRepoURL: null,
   wizard: null,
@@ -126,6 +129,7 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
           : defaultResourcesForProfile(snapshot.profile)),
       resourceLimits: snapshot.resource_limits ?? state.resourceLimits,
       supportsResourceProfile: snapshot.supports_resource_profile,
+      supportsKeepAwake: snapshot.supports_keep_awake,
       setupComplete: snapshot.setup_complete,
       configRepoURL,
       wizard: snapshot.wizard ?? null,
@@ -198,6 +202,7 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
       vmResources: INITIAL_VM_RESOURCES,
       resourceLimits: null,
       supportsResourceProfile: true,
+      supportsKeepAwake: false,
       setupComplete: false,
       configRepoURL: null,
       wizard: null,

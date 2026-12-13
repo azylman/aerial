@@ -45,6 +45,17 @@ const SETTINGS_ICONS = {
       />
     </svg>
   ),
+  keepAwake: (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M18 8H19A3 3 0 0 1 19 14H18M2 8H18V15A4 4 0 0 1 14 19H6A4 4 0 0 1 2 15V8ZM6 2V5M10 2V5M14 2V5"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  ),
   version: (
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <circle
@@ -163,6 +174,7 @@ export default function SettingsView({
 }: SettingsViewProps) {
   onProfileRender?.();
   const prefs = useDesktopStore((s) => s.prefs);
+  const supportsKeepAwake = useDesktopStore((s) => s.supportsKeepAwake);
   const configRepoURL = useDesktopStore((s) => s.configRepoURL);
   const versionInfo = useDesktopStore((s) => s.versionInfo);
   const busyAction = useDesktopStore((s) => s.busyAction);
@@ -272,6 +284,39 @@ export default function SettingsView({
               <span className="switch-thumb" aria-hidden="true" />
             </button>
           </div>
+          {supportsKeepAwake ? (
+            <div className="settings-row">
+              <div className="settings-row-lead">
+                <span className="settings-icon-badge settings-icon-badge--warn" aria-hidden="true">
+                  {SETTINGS_ICONS.keepAwake}
+                </span>
+                <div className="settings-row-info">
+                  <span className="settings-row-title" id="pref-keep-awake-label">
+                    Keep Aerial awake on power
+                  </span>
+                  <span className="settings-row-subtitle">
+                    Prevents your Mac from sleeping on AC power while Aerial is running. Your display still sleeps normally.
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                className="switch-btn"
+                aria-labelledby="pref-keep-awake-label"
+                aria-checked={prefs.keep_awake_on_power}
+                disabled={isBusy}
+                onClick={() =>
+                  onUpdatePrefs({
+                    ...prefs,
+                    keep_awake_on_power: !prefs.keep_awake_on_power,
+                  })
+                }
+              >
+                <span className="switch-thumb" aria-hidden="true" />
+              </button>
+            </div>
+          ) : null}
           {configRepoURL ? (
             <div className="settings-row">
               <div className="settings-row-lead">

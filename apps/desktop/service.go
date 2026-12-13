@@ -122,6 +122,7 @@ type ServiceSnapshot struct {
 	VMResources             vm.VMResources    `json:"vm_resources"`
 	ResourceLimits          vm.ResourceLimits `json:"resource_limits"`
 	SupportsResourceProfile bool              `json:"supports_resource_profile"`
+	SupportsKeepAwake       bool              `json:"supports_keep_awake"`
 	SetupComplete           bool              `json:"setup_complete"`
 	ConfigRepoURL           string            `json:"config_repo_url,omitempty"`
 	Wizard                  *WizardSummary    `json:"wizard,omitempty"`
@@ -131,25 +132,27 @@ type ServiceSnapshot struct {
 
 // DesktopServiceConfig configures a DesktopService instance.
 type DesktopServiceConfig struct {
-	Driver                 vm.VMDriver
-	Fetcher                ImageFetcher
-	HTTPClient             *http.Client
-	Emitter                EventEmitter
-	OpenBrowser            BrowserOpener
-	Quitter                func()
-	Hider                  func()
-	SettingsShower         func()
-	OnboardingShower       func()
-	PrefsStore             PrefsStore
-	LaunchAgent            LaunchAgentManager
-	HostResourceDetector   func() vm.HostResources
-	DesktopVersion         string
-	ReleaseVersion         string
-	ImageDir               string
-	LogDir                 string
-	ConsoleURL             string
-	InitialProfile         ResourceProfile
-	DisableResourceProfile bool
+	Driver                  vm.VMDriver
+	Fetcher                 ImageFetcher
+	HTTPClient              *http.Client
+	Emitter                 EventEmitter
+	OpenBrowser             BrowserOpener
+	Quitter                 func()
+	Hider                   func()
+	SettingsShower          func()
+	OnboardingShower        func()
+	PrefsStore              PrefsStore
+	LaunchAgent             LaunchAgentManager
+	SleepInhibitor          SleepInhibitor
+	DefaultKeepAwakeOnPower func() bool
+	HostResourceDetector    func() vm.HostResources
+	DesktopVersion          string
+	ReleaseVersion          string
+	ImageDir                string
+	LogDir                  string
+	ConsoleURL              string
+	InitialProfile          ResourceProfile
+	DisableResourceProfile  bool
 }
 
 // DesktopService coordinates the local VM lifecycle, image downloads, and tray UI events.
@@ -159,6 +162,7 @@ type DesktopService struct {
 	httpClient              *http.Client
 	prefsStore              PrefsStore
 	launchAgent             LaunchAgentManager
+	sleepInhibitor          SleepInhibitor
 	desktopVersion          string
 	releaseVersion          string
 	imageDir                string
@@ -252,6 +256,13 @@ func NewDesktopService(cfg DesktopServiceConfig) (*DesktopService, error) {
 		initialPrefs.VMMemoryGiB = vmCfg.MemoryGiB
 	}
 	initialPrefs.ConfigRepoURL = normalizeConfigRepoURL(initialPrefs.ConfigRepoURL)
+	if initialPrefs.KeepAwakeOnPower == nil {
+		defaultKeepAwake := false
+		if cfg.SleepInhibitor != nil && cfg.DefaultKeepAwakeOnPower != nil {
+			defaultKeepAwake = cfg.DefaultKeepAwakeOnPower()
+		}
+		initialPrefs.KeepAwakeOnPower = boolPtr(defaultKeepAwake)
+	}
 	consoleURL := strings.TrimSpace(cfg.ConsoleURL)
 	if consoleURL == "" {
 		consoleURL = fmt.Sprintf("http://127.0.0.1:%d%s", vmCfg.GatewayPort, defaultConsolePath)
@@ -269,6 +280,7 @@ func NewDesktopService(cfg DesktopServiceConfig) (*DesktopService, error) {
 		httpClient:              httpClient,
 		prefsStore:              cfg.PrefsStore,
 		launchAgent:             cfg.LaunchAgent,
+		sleepInhibitor:          cfg.SleepInhibitor,
 		emitter:                 cfg.Emitter,
 		openBrowser:             cfg.OpenBrowser,
 		quitter:                 cfg.Quitter,
@@ -494,6 +506,11 @@ func (s *DesktopService) SetPreferences(prefs DesktopPrefs) (DesktopPrefs, error
 	prefs.ResourceProfile = s.prefs.ResourceProfile
 	prefs.VMCPUs = s.prefs.VMCPUs
 	prefs.VMMemoryGiB = s.prefs.VMMemoryGiB
+	if prefs.KeepAwakeOnPower == nil {
+		prefs.KeepAwakeOnPower = boolPtr(keepAwakeEnabled(s.prefs))
+	} else {
+		prefs.KeepAwakeOnPower = boolPtr(*prefs.KeepAwakeOnPower)
+	}
 	if prefs.ConfigRepoURL == "" {
 		prefs.ConfigRepoURL = s.prefs.ConfigRepoURL
 	} else {
@@ -515,7 +532,9 @@ func (s *DesktopService) SetPreferences(prefs DesktopPrefs) (DesktopPrefs, error
 	prefs.VMCPUs = s.prefs.VMCPUs
 	prefs.VMMemoryGiB = s.prefs.VMMemoryGiB
 	s.prefs = prefs
+	lastState := s.lastStatus.State
 	s.mu.Unlock()
+	s.reconcileSleepInhibitor(lastState, keepAwakeEnabled(prefs))
 	return prefs, nil
 }
 
@@ -538,6 +557,7 @@ func (s *DesktopService) snapshotLocked() ServiceSnapshot {
 		VMResources:             vm.VMResources{CPUs: s.vmCfg.CPUs, MemoryGiB: s.vmCfg.MemoryGiB},
 		ResourceLimits:          s.resourceLimits,
 		SupportsResourceProfile: s.supportsResourceProfile,
+		SupportsKeepAwake:       s.sleepInhibitor != nil,
 		SetupComplete:           s.setupComplete,
 		ConfigRepoURL:           s.prefs.ConfigRepoURL,
 		Wizard:                  cloneWizardSummary(s.wizardSummary),
@@ -582,6 +602,7 @@ func (s *DesktopService) Status(ctx context.Context) (vm.VMStatus, error) {
 	s.lastStatus = st
 	s.setupComplete = setupComplete
 	s.wizardSummary = wizardSummary
+	keepAwake := keepAwakeEnabled(s.prefs)
 	emitter := s.emitter
 	var snap ServiceSnapshot
 	if snapshotChanged {
@@ -589,6 +610,8 @@ func (s *DesktopService) Status(ctx context.Context) (vm.VMStatus, error) {
 		snap = s.snapshotLocked()
 	}
 	s.mu.Unlock()
+
+	s.reconcileSleepInhibitor(st.State, keepAwake)
 
 	if shouldSavePrefs && s.prefsStore != nil {
 		if err := s.prefsStore.Save(prefsToSave); err != nil {
@@ -1087,6 +1110,32 @@ func (s *DesktopService) StopPolling() {
 	}
 	if done != nil {
 		<-done
+	}
+	if s.sleepInhibitor != nil {
+		if err := s.sleepInhibitor.SetActive(false); err != nil {
+			slog.Warn("failed to release sleep inhibitor on stop polling", "error", err)
+		}
+	}
+}
+
+// Close stops background polling and releases any active sleep inhibitor.
+func (s *DesktopService) Close() error {
+	s.StopPolling()
+	if s.sleepInhibitor != nil {
+		if err := s.sleepInhibitor.Close(); err != nil {
+			return oops.In(errDomain).Wrapf(err, "close sleep inhibitor")
+		}
+	}
+	return nil
+}
+
+func (s *DesktopService) reconcileSleepInhibitor(state vm.VMState, keepAwake bool) {
+	if s.sleepInhibitor == nil {
+		return
+	}
+	shouldBeActive := keepAwake && (state == vm.VMStateRunning || state == vm.VMStateStarting)
+	if err := s.sleepInhibitor.SetActive(shouldBeActive); err != nil {
+		slog.Warn("failed to update sleep inhibitor", "active", shouldBeActive, "error", err)
 	}
 }
 

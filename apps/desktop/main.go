@@ -78,19 +78,22 @@ func run(ctx context.Context) error {
 	prefsStore := NewFilePrefsStore(filepath.Join(supportDir, "prefs.json"))
 	launchAgent := NewDarwinLaunchAgentManager(DefaultLaunchAgentPlistPath(homeDir), "")
 	svc, err := NewDesktopService(DesktopServiceConfig{
-		Driver:         driver,
-		Fetcher:        fetcher,
-		PrefsStore:     prefsStore,
-		LaunchAgent:    launchAgent,
-		DesktopVersion: releaseVersion,
-		ReleaseVersion: vmReleaseVersion,
-		ImageDir:       imageDir,
-		LogDir:         logDir,
-		InitialProfile: ResourceProfileStandard,
+		Driver:                  driver,
+		Fetcher:                 fetcher,
+		PrefsStore:              prefsStore,
+		LaunchAgent:             launchAgent,
+		SleepInhibitor:          NewCaffeinateInhibitor(os.Getpid()),
+		DefaultKeepAwakeOnPower: func() bool { return defaultKeepAwakeOnPower(DetectMacHasBattery()) },
+		DesktopVersion:          releaseVersion,
+		ReleaseVersion:          vmReleaseVersion,
+		ImageDir:                imageDir,
+		LogDir:                  logDir,
+		InitialProfile:          ResourceProfileStandard,
 	})
 	if err != nil {
 		return oops.In(errDomain).Wrapf(err, "initialize desktop service")
 	}
+	defer func() { _ = svc.Close() }()
 
 	app, err := newDesktopApp(svc)
 	if err != nil {
