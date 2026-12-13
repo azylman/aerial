@@ -1,0 +1,100 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/name: rrsi-evaluator
+  name: rrsi-evaluator
+  namespace: aerial
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: rrsi-evaluator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rrsi-evaluator
+    spec:
+      serviceAccountName: rrsi-evaluator
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: rrsi-evaluator
+          image: ${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-rrsi-evaluator:${TAG_AERIAL_RRSI_EVALUATOR:=latest}
+          imagePullPolicy: Always
+          args:
+            - --listen=:8080
+            - --namespace=aerial
+            - --trial-harness-image=${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-rrsi-trial:${TAG_AERIAL_RRSI_TRIAL:=latest}
+            - --harness-image-prefix=${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-harness-
+            - --rust-toolchain-image=${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-toolchain-rust:latest
+            - --domain-image-prefix=${IMAGE_REGISTRY:=ghcr.io/azylman}/rrsi-domain-
+          ports:
+            - containerPort: 8080
+              name: http
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/name: rrsi-evaluator
+  name: rrsi-evaluator
+  namespace: aerial
+spec:
+  ports:
+    - name: http
+      port: 8080
+      protocol: TCP
+      targetPort: 8080
+  selector:
+    app.kubernetes.io/name: rrsi-evaluator
+  type: ClusterIP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rrsi-evaluator-ingress-netpol
+  namespace: aerial
+spec:
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: default
+          podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - eri-restate
+                  - vanadis-restate
+      ports:
+        - port: 8080
+          protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: rrsi-evaluator
+  policyTypes:
+    - Ingress

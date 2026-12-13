@@ -16,7 +16,46 @@ Reproducible, zero-leakage multi-engine skill evaluation harness using the unifi
 
 ## 1. Zero-SSH Eval Launcher Workflow (Recommended)
 
-`rrsi-evaluator` runs in `Namespace/aerial` (`http://rrsi-evaluator.aerial.svc.cluster.local:8080`) and is reachable from `eri-restate` and `vanadis-restate` in `Namespace/default`. It accepts strictly validated parameters and instantiates a co-located `batch/v1` Job using the unified `aerial-rrsi-trial` image (containing `/usr/local/bin/rrsi-trial`, with compiled verifier binaries supplied in `--verifier-dir`, default `/app/verifiers`) plus the engine-matched `aerial-harness-<engine>` OCI `ImageVolume` mounted at `/opt/harness`, with native K8s sidecars over `127.0.0.1` that auto-terminate when the runner finishes.
+`rrsi-evaluator` is an **optional** Kubernetes addon (`k8s/addons/rrsi-evaluator/`) and is not deployed by the core `k8s/` layer. Clusters that do not use RRSI receive no evaluator resources by default.
+
+### Enabling the `rrsi-evaluator` Addon (Prerequisite)
+
+Existing RRSI users must add the following Flux `Kustomization` to their `aerial-config` overlay (under `k8s/addons/rrsi-evaluator.yaml` and listed in `k8s/kustomization.yaml`) to enable the addon. Because `addon-rrsi-evaluator` depends on `aerial-core` from the same `aerial` `GitRepository`, `aerial-core` will prune the moved resources before `addon-rrsi-evaluator` recreates them; roll out when no RRSI sweep is active (or mark the live resources `kustomize.toolkit.fluxcd.io/prune: disabled` beforehand), then verify `flux get kustomization addon-rrsi-evaluator` reports `Ready`:
+
+```yaml
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: addon-rrsi-evaluator
+  namespace: flux-system
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+    kustomize.toolkit.fluxcd.io/substitute: disabled
+spec:
+  dependsOn:
+    - name: aerial-core
+  force: false
+  interval: 5m
+  path: ./k8s/addons/rrsi-evaluator
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: aerial-core-pin
+        optional: true
+      - kind: ConfigMap
+        name: aerial-image-tags
+        optional: true
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: aerial
+  timeout: 5m
+  wait: false
+```
+
+Including `postBuild.substituteFrom` for `aerial-core-pin` and `aerial-image-tags` ensures `TAG_AERIAL_RRSI_EVALUATOR` and `TAG_AERIAL_RRSI_TRIAL` resolve to pinned tags instead of falling back to `:latest`.
+
+Once enabled, `rrsi-evaluator` runs in `Namespace/aerial` (`http://rrsi-evaluator.aerial.svc.cluster.local:8080`) and is reachable from `eri-restate` and `vanadis-restate` in `Namespace/default`. It accepts strictly validated parameters and instantiates a co-located `batch/v1` Job using the unified `aerial-rrsi-trial` image (containing `/usr/local/bin/rrsi-trial`, with compiled verifier binaries supplied in `--verifier-dir`, default `/app/verifiers`) plus the engine-matched `aerial-harness-<engine>` OCI `ImageVolume` mounted at `/opt/harness`, with native K8s sidecars over `127.0.0.1` that auto-terminate when the runner finishes.
 
 ### Launch a Run (`POST /runs`)
 
