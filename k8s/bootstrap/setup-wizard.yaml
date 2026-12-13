@@ -47,7 +47,9 @@ rules:
     verbs: ["get"]
   - apiGroups: ["external-secrets.io"]
     resources: ["externalsecrets"]
-    resourceNames: ["tailscale-funnel-secret"]
+    resourceNames:
+      - tailscale-funnel-secret
+      - egress-proxy-oauth-secret
     verbs: ["get", "patch"]
   - apiGroups: ["batch"]
     resources: ["jobs"]

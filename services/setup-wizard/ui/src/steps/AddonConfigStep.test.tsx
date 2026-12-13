@@ -1150,13 +1150,13 @@ describe('AddonConfigStep', () => {
     expect(screen.queryByText('X configuration saved.')).toBeNull();
 
     const mainLink = screen.getByRole('link', { name: 'Authorize @main on X ↗' });
-    expect(mainLink.getAttribute('href')).toBe('https://oauth.example.com/oauth/x/main/start');
+    expect(mainLink.getAttribute('href')).toBe('https://oauth.example.com/oauth/x/main/start?popup=1');
     expect(mainLink.getAttribute('target')).toBe('_blank');
     expect(mainLink.getAttribute('rel')).toBe('noopener noreferrer');
     expect(mainLink.className).toContain('btn-primary');
 
     const botLink = screen.getByRole('link', { name: 'Authorize @bot on X ↗' });
-    expect(botLink.getAttribute('href')).toBe('https://oauth.example.com/oauth/x/bot/start');
+    expect(botLink.getAttribute('href')).toBe('https://oauth.example.com/oauth/x/bot/start?popup=1');
     expect(botLink.getAttribute('target')).toBe('_blank');
     expect(botLink.getAttribute('rel')).toBe('noopener noreferrer');
     expect(botLink.className).toContain('btn-primary');
@@ -1236,7 +1236,7 @@ describe('AddonConfigStep', () => {
       });
 
       const aerialLink = screen.getByRole('link', { name: 'Authorize @aerial on X ↗' });
-      expect(aerialLink.getAttribute('href')).toBe('https://oauth.example.com/oauth/x/aerial/start');
+      expect(aerialLink.getAttribute('href')).toBe('https://oauth.example.com/oauth/x/aerial/start?popup=1');
       expect(screen.queryByText('Syncing the X connector…')).toBeNull();
       expect(screen.queryByText('Waiting for the X connector to finish syncing…')).toBeNull();
       expect(screen.queryByText('Connected')).toBeNull();

@@ -169,7 +169,7 @@ function parseHttpsUrl(raw: string): URL | null {
 function buildXAuthorizeUrl(base: URL, alias: string): string {
   const basePath = base.pathname.replace(/\/+$/, '');
   return new URL(
-    `${basePath}/oauth/x/${encodeURIComponent(alias)}/start`,
+    `${basePath}/oauth/x/${encodeURIComponent(alias)}/start?popup=1`,
     `https://${base.host}`,
   ).toString();
 }
