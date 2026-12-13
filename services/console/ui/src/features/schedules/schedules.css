@@ -38,7 +38,9 @@
   position: relative;
   overflow: hidden;
   box-shadow: var(--accent-glow);
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  transition-property: border-color, box-shadow, transform;
+  transition-duration: 0.3s;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
   min-width: 0;
 }
 
@@ -82,15 +84,15 @@
 }
 
 .schedule-type-badge.cron {
-  background: rgba(194, 65, 12, 0.12);
-  color: var(--accent-primary, #c2410c);
-  border: 1px solid rgba(194, 65, 12, 0.3);
+  background: rgb(var(--ae-accent-rgb) / 0.12);
+  color: var(--accent-primary);
+  border: 1px solid rgb(var(--ae-accent-rgb) / 0.3);
 }
 
 .schedule-type-badge.oneshot {
-  background: rgba(67, 56, 202, 0.12);
-  color: var(--accent-indigo, #4338ca);
-  border: 1px solid rgba(67, 56, 202, 0.3);
+  background: rgb(var(--ae-info-rgb) / 0.12);
+  color: var(--accent-indigo);
+  border: 1px solid rgb(var(--ae-info-rgb) / 0.3);
 }
 
 .schedule-tz-badge {
@@ -116,26 +118,28 @@
   border-radius: 6px;
   font-family: var(--font-mono);
   letter-spacing: 0.5px;
-  transition: all 0.3s ease;
+  transition-property: background-color, border-color, color;
+  transition-duration: 0.3s;
+  transition-timing-function: ease;
 }
 
 .schedule-countdown-badge.countdown-normal {
-  background: rgba(194, 65, 12, 0.1);
-  color: var(--accent-primary, #c2410c);
-  border: 1px solid rgba(194, 65, 12, 0.25);
+  background: rgb(var(--ae-accent-rgb) / 0.1);
+  color: var(--accent-primary);
+  border: 1px solid rgb(var(--ae-accent-rgb) / 0.25);
 }
 
 .schedule-countdown-badge.countdown-urgent {
-  background: rgba(180, 83, 9, 0.15);
-  color: var(--accent-amber, #b45309);
-  border: 1px solid var(--accent-amber, #b45309);
+  background: rgb(var(--ae-warn-rgb) / 0.15);
+  color: var(--accent-amber);
+  border: 1px solid var(--accent-amber);
   animation: pulse-border 1.2s infinite alternate;
 }
 
 .schedule-countdown-badge.countdown-triggering {
-  background: rgba(194, 65, 12, 0.18);
-  color: var(--accent-primary, #c2410c);
-  border: 1px solid var(--accent-primary, #c2410c);
+  background: rgb(var(--ae-accent-rgb) / 0.18);
+  color: var(--accent-primary);
+  border: 1px solid var(--accent-primary);
 }
 
 html.motion-ready .schedule-countdown-badge.countdown-triggering {
@@ -173,7 +177,7 @@ html.motion-ready .schedule-countdown-badge.countdown-triggering {
 
 .schedule-cron-human {
   font-size: 0.78rem;
-  color: var(--accent-emerald, #15803d);
+  color: var(--accent-emerald);
   margin-top: 4px;
   font-weight: 500;
 }
@@ -225,7 +229,9 @@ html.motion-ready .schedule-countdown-badge.countdown-triggering {
   font-size: 0.62rem;
   font-weight: 700;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition-property: background-color, border-color, color;
+  transition-duration: 0.2s;
+  transition-timing-function: ease;
 }
 
 .prompt-copy-btn:hover {
@@ -235,9 +241,9 @@ html.motion-ready .schedule-countdown-badge.countdown-triggering {
 }
 
 .prompt-copy-btn.copied {
-  background: rgba(21, 128, 61, 0.15);
-  border-color: var(--accent-emerald, #15803d);
-  color: var(--accent-emerald, #15803d);
+  background: rgb(var(--ae-ok-rgb) / 0.15);
+  border-color: var(--accent-emerald);
+  color: var(--accent-emerald);
 }
 
 .schedule-prompt-body {
@@ -261,7 +267,7 @@ html.motion-ready .schedule-countdown-badge.countdown-triggering {
 }
 
 .schedule-thread-link {
-  color: var(--accent-primary, #c2410c);
+  color: var(--accent-primary);
   text-decoration: none;
   font-weight: 700;
 }
@@ -291,7 +297,9 @@ html.motion-ready .schedule-countdown-badge.countdown-triggering {
   flex-direction: column;
   gap: 0.65rem;
   box-shadow: var(--accent-glow);
-  transition: all 0.25s ease;
+  transition-property: border-color, box-shadow;
+  transition-duration: 0.25s;
+  transition-timing-function: ease;
 }
 
 .run-card:hover {
@@ -300,20 +308,20 @@ html.motion-ready .schedule-countdown-badge.countdown-triggering {
 }
 
 .run-card.run-completed {
-  border-left: 3px solid var(--accent-emerald, #15803d);
+  border-left: 3px solid var(--accent-emerald);
 }
 
 .run-card.run-running {
-  border-left: 3px solid var(--accent-primary, #c2410c);
+  border-left: 3px solid var(--accent-primary);
   animation: pulse-border 1.5s infinite alternate;
 }
 
 .run-card.run-enqueued {
-  border-left: 3px solid var(--accent-amber, #b45309);
+  border-left: 3px solid var(--accent-amber);
 }
 
 .run-card.run-failed {
-  border-left: 3px solid var(--accent-crimson, #b91c1c);
+  border-left: 3px solid var(--accent-crimson);
 }
 
 .run-card-header {
@@ -347,28 +355,28 @@ html.motion-ready .schedule-countdown-badge.countdown-triggering {
 }
 
 .run-status-chip.chip-completed {
-  background: rgba(21, 128, 61, 0.12);
-  color: var(--accent-emerald, #15803d);
-  border: 1px solid rgba(21, 128, 61, 0.35);
+  background: rgb(var(--ae-ok-rgb) / 0.12);
+  color: var(--accent-emerald);
+  border: 1px solid rgb(var(--ae-ok-rgb) / 0.35);
 }
 
 .run-status-chip.chip-running {
-  background: rgba(194, 65, 12, 0.12);
-  color: var(--accent-primary, #c2410c);
-  border: 1px solid var(--accent-primary, #c2410c);
+  background: rgb(var(--ae-accent-rgb) / 0.12);
+  color: var(--accent-primary);
+  border: 1px solid var(--accent-primary);
   animation: pulse-border 1.2s infinite alternate;
 }
 
 .run-status-chip.chip-enqueued {
-  background: rgba(180, 83, 9, 0.12);
-  color: var(--accent-amber, #b45309);
-  border: 1px solid rgba(180, 83, 9, 0.35);
+  background: rgb(var(--ae-warn-rgb) / 0.12);
+  color: var(--accent-amber);
+  border: 1px solid rgb(var(--ae-warn-rgb) / 0.35);
 }
 
 .run-status-chip.chip-failed {
-  background: rgba(185, 28, 28, 0.12);
-  color: var(--accent-crimson, #b91c1c);
-  border: 1px solid var(--accent-crimson, #b91c1c);
+  background: rgb(var(--ae-danger-rgb) / 0.12);
+  color: var(--accent-crimson);
+  border: 1px solid var(--accent-crimson);
 }
 
 .run-title {
@@ -388,11 +396,11 @@ html.motion-ready .schedule-countdown-badge.countdown-triggering {
 
 .run-duration-badge {
   font-size: 0.7rem;
-  color: var(--accent-primary, #c2410c);
-  background: rgba(194, 65, 12, 0.1);
+  color: var(--accent-primary);
+  background: rgb(var(--ae-accent-rgb) / 0.1);
   padding: 2px 6px;
   border-radius: 4px;
-  border: 1px solid rgba(194, 65, 12, 0.25);
+  border: 1px solid rgb(var(--ae-accent-rgb) / 0.25);
   font-weight: 700;
 }
 
@@ -421,11 +429,11 @@ html.motion-ready .schedule-countdown-badge.countdown-triggering {
 .run-error-box {
   margin-top: 0.4rem;
   padding: 0.4rem 0.6rem;
-  background: rgba(185, 28, 28, 0.08);
-  border: 1px solid var(--accent-crimson, #b91c1c);
+  background: rgb(var(--ae-danger-rgb) / 0.08);
+  border: 1px solid var(--accent-crimson);
   border-radius: 4px;
   font-size: 0.72rem;
-  color: var(--accent-crimson, #b91c1c);
+  color: var(--accent-crimson);
 }
 
 .run-error-label {
@@ -444,7 +452,7 @@ html.motion-ready .schedule-countdown-badge.countdown-triggering {
 }
 
 .run-thread-link {
-  color: var(--accent-primary, #c2410c);
+  color: var(--accent-primary);
   text-decoration: none;
   font-weight: 700;
 }
@@ -456,7 +464,7 @@ html.motion-ready .schedule-countdown-badge.countdown-triggering {
 
 /* The amber success-rate state (updateScheduleMetrics set this colour inline). */
 .summary-card .value.schedules-rate-amber {
-  color: var(--accent-amber, #b45309);
+  color: var(--accent-amber);
 }
 
 /* React polish: live numbers do not jitter and flex text children may shrink. */

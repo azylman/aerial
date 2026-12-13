@@ -96,7 +96,7 @@
     --tab-active-bg: #ffffff;
     --tab-active-fg: #0f172a;
     --tab-hover-bg: rgba(255, 255, 255, 0.5);
-    --pill-active-bg: #0f172a;
+    --pill-active-bg: var(--ae-accent);
     --pill-active-fg: #ffffff;
 
     /* DAG Tokens */
@@ -287,7 +287,9 @@ body::after {
     line-height: 1;
     min-height: 28px;
     white-space: nowrap;
-    transition: all 0.15s ease;
+    transition-property: background-color, border-color, color;
+    transition-duration: 0.15s;
+    transition-timing-function: ease;
 }
 
 .theme-toggle-btn:hover {
@@ -324,7 +326,9 @@ body::after {
     line-height: 1;
     min-height: 24px;
     white-space: nowrap;
-    transition: all 0.15s ease;
+    transition-property: background-color, color, box-shadow;
+    transition-duration: 0.15s;
+    transition-timing-function: ease;
 }
 
 .agent-pill:hover {
@@ -411,7 +415,9 @@ body::after {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    transition: all 0.15s ease;
+    transition-property: background-color, border-color, color, box-shadow;
+    transition-duration: 0.15s;
+    transition-timing-function: ease;
     min-height: 28px;
     text-decoration: none;
     position: relative;
@@ -574,6 +580,6 @@ body::after {
     .agent-pill,
     .view-tab-btn,
     .nav-btn {
-        transition: none;
+        transition: none !important;
     }
 }

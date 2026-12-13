@@ -40,7 +40,9 @@
     position: relative;
     overflow: hidden;
     box-shadow: var(--accent-glow);
-    transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    transition-property: border-color, box-shadow, transform;
+    transition-duration: 0.3s;
+    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
     min-width: 0;
 }
 
@@ -52,12 +54,12 @@
 
 /* HIGH IMPORTANCE */
 .fact-card.high-importance {
-    border-color: rgba(194, 65, 12, 0.4);
+    border-color: rgb(var(--ae-accent-rgb) / 0.4);
 }
 
 .fact-card.high-importance:hover {
-    border-color: var(--accent-primary, #c2410c);
-    box-shadow: 0 6px 16px rgba(194, 65, 12, 0.12);
+    border-color: var(--accent-primary);
+    box-shadow: 0 6px 16px rgb(var(--ae-accent-rgb) / 0.12);
 }
 
 .fact-card-header {
@@ -78,16 +80,16 @@
     letter-spacing: 0.5px;
     padding: 2px 8px;
     border-radius: 4px;
-    background: rgba(194, 65, 12, 0.1);
-    color: var(--accent-primary, #c2410c);
-    border: 1px solid rgba(194, 65, 12, 0.25);
+    background: rgb(var(--ae-accent-rgb) / 0.1);
+    color: var(--accent-primary);
+    border: 1px solid rgb(var(--ae-accent-rgb) / 0.25);
     text-transform: uppercase;
 }
 
 .fact-category-tag.cat-system_config {
-    background: rgba(67, 56, 202, 0.1);
-    border-color: rgba(67, 56, 202, 0.25);
-    color: var(--accent-indigo, #4338ca);
+    background: rgb(var(--ae-info-rgb) / 0.1);
+    border-color: rgb(var(--ae-info-rgb) / 0.25);
+    color: var(--accent-indigo);
 }
 
 .fact-importance-gauge {
@@ -130,7 +132,9 @@
     font-size: 0.65rem;
     font-weight: 700;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition-property: background-color, border-color, color;
+    transition-duration: 0.2s;
+    transition-timing-function: ease;
 }
 
 .fact-copy-btn:hover {
@@ -140,9 +144,9 @@
 }
 
 .fact-copy-btn.copied {
-    background: rgba(21, 128, 61, 0.15);
-    border-color: var(--accent-emerald, #15803d);
-    color: var(--accent-emerald, #15803d);
+    background: rgb(var(--ae-ok-rgb) / 0.15);
+    border-color: var(--accent-emerald);
+    color: var(--accent-emerald);
 }
 
 /* Inline styles in the vanilla renderFactsSkeleton template, as classes. */
