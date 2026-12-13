@@ -135,8 +135,9 @@ describe('AddonConfigStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save & Continue →' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Google Workspace configuration saved.')).toBeTruthy();
+      expect(screen.getByText('Config saved')).toBeTruthy();
     });
+    expect(screen.queryByText('Google Workspace configuration saved.')).toBeNull();
 
     expect(configureAddon).toHaveBeenCalledWith(
       'google',
@@ -1064,7 +1065,11 @@ describe('AddonConfigStep', () => {
     // Enter fallback email and start auth
     fireEvent.change(fallbackInput, { target: { value: 'fallback@example.com' } });
     fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
-    expect(screen.getByRole('button', { name: 'Waiting for Google Workspace...' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Waiting for Google Workspace...' })).toBeNull();
+    expect(screen.getByText('Starting the Google connector…')).toBeTruthy();
+    expect(
+      screen.getByText('Your sign-in button will unlock automatically in a few seconds.'),
+    ).toBeTruthy();
     expect(startGoogleAuth).toHaveBeenCalledWith('fallback@example.com');
 
     resolveAuth({
@@ -1081,7 +1086,7 @@ describe('AddonConfigStep', () => {
     });
     expect(screen.queryByRole('button', { name: 'Sign in with Google' })).toBeNull();
     expect(
-      screen.getByText('Your sign-in link is ready. Click the button above to authorize your Google account in a new tab.'),
+      screen.getByText('Opens Google sign-in in a new tab. Come back here once authorized.'),
     ).toBeTruthy();
     expect(screen.queryByText(/ACTION REQUIRED/)).toBeNull();
     expect(screen.queryByText(/retry their original command/)).toBeNull();
@@ -1141,16 +1146,20 @@ describe('AddonConfigStep', () => {
     await waitFor(() => {
       expect(screen.getByText('Authorize X Accounts')).toBeTruthy();
     });
+    expect(screen.getByText('Config saved')).toBeTruthy();
+    expect(screen.queryByText('X configuration saved.')).toBeNull();
 
-    const mainLink = screen.getByRole('link', { name: 'Authorize @main on X' });
+    const mainLink = screen.getByRole('link', { name: 'Authorize @main on X ↗' });
     expect(mainLink.getAttribute('href')).toBe('https://oauth.example.com/oauth/x/main/start?popup=1');
     expect(mainLink.getAttribute('target')).toBe('_blank');
     expect(mainLink.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(mainLink.className).toContain('btn-primary');
 
-    const botLink = screen.getByRole('link', { name: 'Authorize @bot on X' });
+    const botLink = screen.getByRole('link', { name: 'Authorize @bot on X ↗' });
     expect(botLink.getAttribute('href')).toBe('https://oauth.example.com/oauth/x/bot/start?popup=1');
     expect(botLink.getAttribute('target')).toBe('_blank');
     expect(botLink.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(botLink.className).toContain('btn-primary');
 
     expect(screen.getAllByText('Connected')).toHaveLength(1);
     expect(screen.queryByText(/OAuth Callback URLs:/)).toBeNull();
@@ -1197,14 +1206,14 @@ describe('AddonConfigStep', () => {
       });
 
       expect(screen.getByText('Authorize X Accounts')).toBeTruthy();
-      expect(screen.queryByRole('link', { name: 'Authorize @aerial on X' })).toBeNull();
-      const waitingButton = screen.getByRole('button', { name: 'Waiting for @aerial...' }) as HTMLButtonElement;
-      expect(waitingButton.disabled).toBe(true);
+      expect(screen.getByText('Config saved')).toBeTruthy();
+      expect(screen.queryByRole('link', { name: 'Authorize @aerial on X ↗' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Waiting for @aerial...' })).toBeNull();
+      expect(screen.getByText('Syncing the X connector…')).toBeTruthy();
       expect(
-        screen.getByText(
-          'Syncing X OAuth configuration — Authorize links will unlock automatically once ready...',
-        ),
+        screen.getByText('Your authorize button will unlock automatically in a few seconds.'),
       ).toBeTruthy();
+      expect(screen.getByText('Waiting for the X connector to finish syncing…')).toBeTruthy();
 
       refreshStatus.mockClear();
       await act(async () => {
@@ -1212,7 +1221,7 @@ describe('AddonConfigStep', () => {
       });
       expect(refreshStatus).toHaveBeenCalledTimes(1);
 
-      // Registration lands in oauth_status: link unlocks, info banner disappears.
+      // Registration lands in oauth_status: link unlocks, loading row disappears.
       await act(async () => {
         useWizardStore.setState({
           status: {
@@ -1226,13 +1235,10 @@ describe('AddonConfigStep', () => {
         });
       });
 
-      const aerialLink = screen.getByRole('link', { name: 'Authorize @aerial on X' });
+      const aerialLink = screen.getByRole('link', { name: 'Authorize @aerial on X ↗' });
       expect(aerialLink.getAttribute('href')).toBe('https://oauth.example.com/oauth/x/aerial/start?popup=1');
-      expect(
-        screen.queryByText(
-          'Syncing X OAuth configuration — Authorize links will unlock automatically once ready...',
-        ),
-      ).toBeNull();
+      expect(screen.queryByText('Syncing the X connector…')).toBeNull();
+      expect(screen.queryByText('Waiting for the X connector to finish syncing…')).toBeNull();
       expect(screen.queryByText('Connected')).toBeNull();
 
       // Returning to the window triggers a refresh while still unconnected.
@@ -1465,7 +1471,8 @@ describe('AddonConfigStep', () => {
         }),
       );
       expect(startGoogleAuth).toHaveBeenCalledWith('alex@example.com');
-      expect(screen.getByText('Google Workspace configuration saved.')).toBeTruthy();
+      expect(screen.getByText('Config saved')).toBeTruthy();
+      expect(screen.queryByText('Google Workspace configuration saved.')).toBeNull();
       expect(openSpy).not.toHaveBeenCalled();
     } finally {
       openSpy.mockRestore();
@@ -1522,7 +1529,7 @@ describe('AddonConfigStep', () => {
     try {
       const startGoogleAuth = vi
         .fn()
-        .mockRejectedValueOnce(new ApiError(503, 'Google Workspace service is still starting up. Retrying automatically...'))
+        .mockRejectedValueOnce(new ApiError(503, 'Starting the Google connector…'))
         .mockResolvedValueOnce({
           auth_url: 'https://accounts.google.com/o/oauth2/auth?state=ready',
           message: 'Open the link to finish sign-in.',
@@ -1540,6 +1547,9 @@ describe('AddonConfigStep', () => {
 
       render(<AddonConfigStep />);
 
+      fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), {
+        target: { value: 'cid-ready' },
+      });
       fireEvent.change(screen.getByLabelText('Primary Email (optional)'), {
         target: { value: 'alex@example.com' },
       });
@@ -1550,11 +1560,12 @@ describe('AddonConfigStep', () => {
       });
 
       expect(startGoogleAuth).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('Starting the Google connector…')).toBeTruthy();
       expect(
-        screen.getByText('Google Workspace service is still starting up. Retrying automatically...'),
+        screen.getByText('Your sign-in button will unlock automatically in a few seconds.'),
       ).toBeTruthy();
-      const waitingBtn = screen.getByRole('button', { name: 'Waiting for Google Workspace...' });
-      expect((waitingBtn as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.queryByRole('button', { name: 'Waiting for Google Workspace...' })).toBeNull();
+      expect(screen.getByText('Waiting for the Google connector to finish starting…')).toBeTruthy();
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(3_000);
@@ -1565,8 +1576,9 @@ describe('AddonConfigStep', () => {
         'https://accounts.google.com/o/oauth2/auth?state=ready',
       );
       expect(
-        screen.getByText('Your sign-in link is ready. Click the button above to authorize your Google account in a new tab.'),
+        screen.getByText('Opens Google sign-in in a new tab. Come back here once authorized.'),
       ).toBeTruthy();
+      expect(screen.queryByText('Waiting for the Google connector to finish starting…')).toBeNull();
       expect(screen.queryByText('Open the link to finish sign-in.')).toBeNull();
       expect(openSpy).not.toHaveBeenCalled();
     } finally {
@@ -1580,18 +1592,8 @@ describe('AddonConfigStep', () => {
     try {
       const startGoogleAuth = vi
         .fn()
-        .mockRejectedValueOnce(
-          new ApiError(
-            503,
-            'Pulling Google Workspace image and creating container… Your sign-in button will appear here once it is ready...',
-          ),
-        )
-        .mockRejectedValueOnce(
-          new ApiError(
-            503,
-            'Starting Google Workspace service (waiting for readiness)… Your sign-in button will appear here once it is ready...',
-          ),
-        )
+        .mockRejectedValueOnce(new ApiError(503, 'Downloading the Google connector…'))
+        .mockRejectedValueOnce(new ApiError(503, 'Almost ready…'))
         .mockRejectedValueOnce(new ApiError(503, '   '))
         .mockResolvedValueOnce({
           auth_url: 'https://accounts.google.com/o/oauth2/auth?state=dynamic',
@@ -1618,29 +1620,17 @@ describe('AddonConfigStep', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }));
         await Promise.resolve();
       });
-      expect(
-        screen.getByText(
-          'Pulling Google Workspace image and creating container… Your sign-in button will appear here once it is ready...',
-        ),
-      ).toBeTruthy();
+      expect(screen.getByText('Downloading the Google connector…')).toBeTruthy();
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(3_000);
       });
-      expect(
-        screen.getByText(
-          'Starting Google Workspace service (waiting for readiness)… Your sign-in button will appear here once it is ready...',
-        ),
-      ).toBeTruthy();
+      expect(screen.getByText('Almost ready…')).toBeTruthy();
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(3_000);
       });
-      expect(
-        screen.getByText(
-          'Starting Google Workspace service — your sign-in button will appear here once it is ready...',
-        ),
-      ).toBeTruthy();
+      expect(screen.getByText('Starting the Google connector…')).toBeTruthy();
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(3_000);
@@ -1827,7 +1817,7 @@ describe('AddonConfigStep', () => {
     });
     expect(screen.queryByRole('button', { name: 'Sign in with Google' })).toBeNull();
     expect(
-      screen.getByText('Your sign-in link is ready. Click the button above to authorize your Google account in a new tab.'),
+      screen.getByText('Opens Google sign-in in a new tab. Come back here once authorized.'),
     ).toBeTruthy();
 
     // Auto-save on dirty email called refreshStatus once; reset before testing focus/visibilitychange.
@@ -1861,7 +1851,7 @@ describe('AddonConfigStep', () => {
 
     expect(screen.queryByRole('link', { name: 'Continue to Google Sign-In ↗' })).toBeNull();
     expect(
-      screen.queryByText('Your sign-in link is ready. Click the button above to authorize your Google account in a new tab.'),
+      screen.queryByText('Opens Google sign-in in a new tab. Come back here once authorized.'),
     ).toBeNull();
 
     // Once connected, focus events no longer poll refreshStatus.
@@ -2131,10 +2121,23 @@ describe('AddonConfigStep', () => {
       expect(screen.getByText('Authorize X Accounts')).toBeTruthy();
     });
 
-    // After save: Next App is disabled while account is unconnected, and Skip App is still rendered
+    // After save: Next App is disabled while account is syncing, and Skip App is still rendered
     const nextBtn = screen.getByRole('button', { name: 'Next App →' }) as HTMLButtonElement;
     expect(nextBtn.disabled).toBe(true);
     expect(screen.getByRole('button', { name: 'Skip App' })).toBeTruthy();
+    expect(screen.getByText('Waiting for the X connector to finish syncing…')).toBeTruthy();
+
+    // Once registered (but unconnected), footer hint prompts authorization
+    act(() => {
+      useWizardStore.setState({
+        status: {
+          mode: 'day2',
+          configured_keys: { X_OAUTH_CLIENT_SECRET: true },
+          oauth_status: { providers: [{ provider: 'x', account: 'main', connected: false }] },
+        },
+      });
+    });
+    expect(nextBtn.disabled).toBe(true);
     expect(
       screen.getByText('Authorize all X accounts above to continue, or click Skip App.'),
     ).toBeTruthy();

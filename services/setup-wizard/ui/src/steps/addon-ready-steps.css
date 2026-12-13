@@ -435,12 +435,107 @@
   word-break: break-all;
 }
 
+.panel-subhead-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.connector-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 8px;
+}
+
+.connector-loading-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.connector-spinner {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border-radius: 50%;
+  border: 2px solid rgb(var(--ae-accent-rgb) / 0.25);
+  border-top-color: var(--ae-accent);
+  flex-shrink: 0;
+  animation: connector-spin 0.85s linear infinite;
+}
+
+.connector-loading-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.connector-loading-title {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--ae-ink);
+  line-height: 1.35;
+}
+
+.connector-loading-subtext {
+  font-size: 0.78rem;
+  color: var(--ae-subtle-ink);
+  line-height: 1.35;
+}
+
+.connector-progress-track {
+  position: relative;
+  width: 100%;
+  height: 3px;
+  border-radius: 999px;
+  background-color: rgb(var(--ae-accent-rgb) / 0.16);
+  overflow: hidden;
+}
+
+.connector-progress-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  border-radius: 999px;
+  background-color: var(--ae-accent);
+  animation: connector-indeterminate 1.4s ease-in-out infinite;
+}
+
+@keyframes connector-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes connector-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .connector-spinner,
+  .connector-progress-bar {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .connector-progress-bar {
+    width: 100%;
+    opacity: 0.55;
+    transform: none;
+  }
+}
+
 .footer-requirement-hint {
   margin: 0;
-  padding: 0.5rem 0.75rem;
-  border-radius: 8px;
-  border: 0.5px solid var(--ae-hairline);
-  background-color: var(--ae-inset-fill);
+  padding: 0.25rem 0 0;
   color: var(--ae-subtle-ink);
   font-size: 0.8125rem;
   line-height: 1.4;

@@ -616,7 +616,7 @@ func TestHandleGoogleAuthStart_StartingUpReturns503(t *testing.T) {
 
 			require.Equal(t, http.StatusServiceUnavailable, rec.Code)
 			body := rec.Body.String()
-			assert.Contains(t, body, "Google Workspace service is still starting up. Retrying automatically...")
+			assert.Contains(t, body, "Starting the Google connector…")
 			assert.NotContains(t, body, "dial tcp")
 			assert.NotContains(t, body, "no such host")
 		})
@@ -648,10 +648,10 @@ func TestHandleGoogleAuthStart_StartingUpEnrichedWithK8sStatus(t *testing.T) {
 				googleMCPStatus: k8sboot.GoogleMCPPodStatus{
 					PodPresent: true,
 					Stage:      k8sboot.GoogleMCPStagePullingImage,
-					Message:    "Pulling Google Workspace image and creating container…",
+					Message:    "Downloading the Google connector…",
 				},
 			},
-			wantError: "Pulling Google Workspace image and creating container… Your sign-in button will appear here once it is ready...",
+			wantError: "Downloading the Google connector…",
 			wantStage: k8sboot.GoogleMCPStagePullingImage,
 		},
 		{
@@ -659,7 +659,7 @@ func TestHandleGoogleAuthStart_StartingUpEnrichedWithK8sStatus(t *testing.T) {
 			k8s: &fakeK8s{
 				googleMCPStatusErr: errors.New("k8s api unreachable"),
 			},
-			wantError: "Google Workspace service is still starting up. Retrying automatically...",
+			wantError: "Starting the Google connector…",
 			wantStage: "",
 		},
 		{
@@ -671,7 +671,7 @@ func TestHandleGoogleAuthStart_StartingUpEnrichedWithK8sStatus(t *testing.T) {
 					Message:    "   ",
 				},
 			},
-			wantError: "Google Workspace service is still starting up. Retrying automatically...",
+			wantError: "Starting the Google connector…",
 			wantStage: "",
 		},
 	}
