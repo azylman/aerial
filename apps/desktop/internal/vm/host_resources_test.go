@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -154,5 +155,7 @@ func TestDetectHostResources(t *testing.T) {
 
 	got := DetectHostResources()
 	assert.GreaterOrEqual(t, got.CPUs, 1)
-	assert.GreaterOrEqual(t, got.MemoryGiB, 0)
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+		assert.Greater(t, got.MemoryGiB, 0)
+	}
 }

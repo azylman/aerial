@@ -962,6 +962,7 @@ func (s *DesktopService) SetResourceProfile(profile ResourceProfile) (vm.VMConfi
 	s.prefs.VMCPUs = 0
 	s.prefs.VMMemoryGiB = 0
 	s.vmCfg = nextCfg
+	snap := s.snapshotLocked()
 	emitter := s.emitter
 	s.mu.Unlock()
 
@@ -971,6 +972,7 @@ func (s *DesktopService) SetResourceProfile(profile ResourceProfile) (vm.VMConfi
 			"cpus":       nextCfg.CPUs,
 			"memory_gib": nextCfg.MemoryGiB,
 		})
+		emitter.Emit(EventVMSnapshot, snap)
 	}
 	return nextCfg, nil
 }
