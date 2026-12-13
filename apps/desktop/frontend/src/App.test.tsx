@@ -86,6 +86,7 @@ function createMockBridge(
     showSettings: vi.fn(async () => undefined),
     showOnboarding: vi.fn(async () => undefined),
     hide: vi.fn(async () => undefined),
+    resizePopover: vi.fn(async () => undefined),
     quit: vi.fn(async () => undefined),
     stopAndQuit: vi.fn(async () => undefined),
     checkForUpdate: vi.fn(async () => ({
@@ -120,23 +121,32 @@ afterEach(() => {
 });
 
 describe('Aerial Desktop Popover View', () => {
-  it('renders slim popover with Open Console when setup_complete is true and no Hide pill', async () => {
-    const { bridge } = createMockBridge({ state: 'running' });
+  it('renders Bento Dock popover with Console tile, inline Stop confirmation, Quit dialog routing, and auto-hide', async () => {
+    const { bridge } = createMockBridge({ state: 'running', cpus: 4, memory_gib: 10 });
     render(<App bridge={bridge} />);
 
     await waitFor(() => {
       expect(screen.getByRole('status').textContent).toContain('Running');
     });
+    expect(screen.getByRole('status').textContent).toContain('4c / 10G');
 
     expect(screen.queryByRole('button', { name: /Hide/i })).toBeNull();
     expect(screen.queryByText(/Quit Tray Only/i)).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open Console' }));
+    fireEvent.click(screen.getByRole('button', { name: /Console/i }));
     await waitFor(() => {
       expect(bridge.openConsole).toHaveBeenCalledTimes(1);
+      expect(bridge.hide).toHaveBeenCalledTimes(1);
     });
 
+    // Stop requires inline 2-step confirmation.
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(bridge.stop).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Stop' }));
     await waitFor(() => {
       expect(bridge.stop).toHaveBeenCalledTimes(1);
     });
@@ -149,11 +159,13 @@ describe('Aerial Desktop Popover View', () => {
     fireEvent.click(screen.getByRole('button', { name: /Settings/i }));
     await waitFor(() => {
       expect(bridge.showSettings).toHaveBeenCalledTimes(1);
+      expect(bridge.hide).toHaveBeenCalledTimes(2);
     });
 
     fireEvent.click(screen.getByRole('button', { name: /Quit Aerial/i }));
     await waitFor(() => {
-      expect(bridge.stopAndQuit).toHaveBeenCalledTimes(1);
+      expect(bridge.quit).toHaveBeenCalledTimes(1);
+      expect(bridge.stopAndQuit).not.toHaveBeenCalled();
     });
   });
 
@@ -227,7 +239,7 @@ describe('Aerial Desktop Popover View', () => {
     });
   });
 
-  it('hides popover on Escape key', async () => {
+  it('handles Escape, Cmd/Ctrl+, and Cmd/Ctrl+Q keyboard shortcuts in popover', async () => {
     const { bridge } = createMockBridge({ state: 'running' });
     render(<App bridge={bridge} />);
 
@@ -239,9 +251,20 @@ describe('Aerial Desktop Popover View', () => {
     await waitFor(() => {
       expect(bridge.hide).toHaveBeenCalledTimes(1);
     });
+
+    fireEvent.keyDown(window, { key: ',', metaKey: true });
+    await waitFor(() => {
+      expect(bridge.showSettings).toHaveBeenCalledTimes(1);
+      expect(bridge.hide).toHaveBeenCalledTimes(2);
+    });
+
+    fireEvent.keyDown(window, { key: 'q', ctrlKey: true });
+    await waitFor(() => {
+      expect(bridge.quit).toHaveBeenCalledTimes(1);
+    });
   });
 
-  it('renders connected-app pills, Open Discord, Manage Connections, and reacts to vm:snapshot and focus', async () => {
+  it('renders Discord bento tile, single-line Connections row without connected pills, and reacts to vm:snapshot and focus', async () => {
     const { bridge, emitSnapshot } = createMockBridge(
       { state: 'running' },
       undefined,
@@ -262,18 +285,21 @@ describe('Aerial Desktop Popover View', () => {
     );
     render(<App bridge={bridge} />);
 
-    expect(await screen.findByText('Discord')).toBeTruthy();
-    expect(screen.getByText('GitHub')).toBeTruthy();
-    expect(screen.getByText('AI Engine')).toBeTruthy();
+    expect(await screen.findByText('#general')).toBeTruthy();
+    // Connected-app pills are intentionally omitted from the Bento Dock popover.
+    expect(screen.queryByText('GitHub')).toBeNull();
+    expect(screen.queryByText('AI Engine')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open Discord' }));
+    fireEvent.click(screen.getByRole('button', { name: /Discord/i }));
     await waitFor(() => {
       expect(bridge.openDiscord).toHaveBeenCalledTimes(1);
+      expect(bridge.hide).toHaveBeenCalledTimes(1);
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Manage Connections' }));
+    fireEvent.click(screen.getByRole('button', { name: /Connections/i }));
     await waitFor(() => {
       expect(bridge.openConnections).toHaveBeenCalledTimes(1);
+      expect(bridge.hide).toHaveBeenCalledTimes(2);
     });
 
     act(() => {
@@ -289,13 +315,53 @@ describe('Aerial Desktop Popover View', () => {
       });
     });
 
-    expect(screen.queryByRole('button', { name: 'Open Discord' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Manage Connections' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Discord/i })).toBeNull();
+    expect(screen.getByRole('button', { name: /Connections/i })).toBeTruthy();
 
     fireEvent(window, new Event('focus'));
     await waitFor(() => {
       expect(bridge.getSnapshot).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it('reports popover content height via ResizeObserver', async () => {
+    const originalResizeObserver = globalThis.ResizeObserver;
+    let observedCb: ResizeObserverCallback | null = null;
+    class MockResizeObserver implements ResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        observedCb = cb;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver = MockResizeObserver;
+    try {
+      const { bridge } = createMockBridge({ state: 'running' });
+      render(<App bridge={bridge} />);
+
+      await waitFor(() => {
+        expect(screen.getByRole('status').textContent).toContain('Running');
+      });
+
+      act(() => {
+        observedCb?.(
+          [
+            {
+              contentRect: { height: 284.2 } as DOMRectReadOnly,
+              borderBoxSize: [{ blockSize: 308.4, inlineSize: 340 }],
+            } as unknown as ResizeObserverEntry,
+          ],
+          new MockResizeObserver(() => undefined),
+        );
+      });
+
+      await waitFor(() => {
+        expect(bridge.resizePopover).toHaveBeenCalledWith(309);
+      });
+    } finally {
+      globalThis.ResizeObserver = originalResizeObserver;
+    }
   });
 });
 

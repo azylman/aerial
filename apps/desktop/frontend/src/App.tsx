@@ -70,6 +70,73 @@ const LOGO_ICON = (
   </svg>
 );
 
+const CONSOLE_GRID_ICON = (
+  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <rect x="2" y="2" width="5" height="5" rx="1.2" stroke="currentColor" strokeWidth="1.4" />
+    <rect x="9" y="2" width="5" height="5" rx="1.2" stroke="currentColor" strokeWidth="1.4" />
+    <rect x="2" y="9" width="5" height="5" rx="1.2" stroke="currentColor" strokeWidth="1.4" />
+    <rect x="9" y="9" width="5" height="5" rx="1.2" stroke="currentColor" strokeWidth="1.4" />
+  </svg>
+);
+
+const DISCORD_CHAT_ICON = (
+  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <path
+      d="M3 3.5h10a1.5 1.5 0 0 1 1.5 1.5v5.5A1.5 1.5 0 0 1 13 12H7.2l-2.9 2.1c-.4.3-.9 0-.9-.5V12H3a1.5 1.5 0 0 1-1.5-1.5V5A1.5 1.5 0 0 1 3 3.5Z"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+const EXTERNAL_ARROW_ICON = (
+  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <path
+      d="M5.5 10.5 11 5m0 0H6.5M11 5v4.5"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+const PLUG_ICON = (
+  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <path
+      d="M6 2.5v3M10 2.5v3M4.5 5.5h7v2.25a3.5 3.5 0 0 1-7 0V5.5ZM8 11.25V14"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+const SETTINGS_GEAR_ICON = (
+  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <circle cx="8" cy="8" r="2.2" stroke="currentColor" strokeWidth="1.35" />
+    <path
+      d="M8 2.2v1.4M8 12.4v1.4M2.2 8h1.4M12.4 8h1.4M3.9 3.9l1 1M11.1 11.1l1 1M12.1 3.9l-1 1M4.9 11.1l-1 1"
+      stroke="currentColor"
+      strokeWidth="1.35"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+const POWER_ICON = (
+  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <path
+      d="M8 2.5v5M11.2 4.3a4.8 4.8 0 1 1-6.4 0"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
 export function resolveDesktopView(explicitView?: DesktopView): DesktopView {
   if (explicitView) {
     return explicitView;
@@ -91,6 +158,8 @@ export interface PopoverStatusHeaderProps {
 export function PopoverStatusHeader({ onRender }: PopoverStatusHeaderProps) {
   onRender?.();
   const statusState = useDesktopStore((s) => s.status.state);
+  const statusCpus = useDesktopStore((s) => s.status.cpus);
+  const statusMemoryGib = useDesktopStore((s) => s.status.memory_gib);
   const statusLoaded = useDesktopStore((s) => s.statusLoaded);
   const busyAction = useDesktopStore((s) => s.busyAction);
 
@@ -104,6 +173,13 @@ export function PopoverStatusHeader({ onRender }: PopoverStatusHeaderProps) {
     : busyAction === 'install'
       ? 'Installing'
       : STATE_LABELS[statusState];
+  const showSpec =
+    statusLoaded &&
+    statusState === 'running' &&
+    typeof statusCpus === 'number' &&
+    statusCpus > 0 &&
+    typeof statusMemoryGib === 'number' &&
+    statusMemoryGib > 0;
 
   return (
     <header className="header-row">
@@ -114,6 +190,11 @@ export function PopoverStatusHeader({ onRender }: PopoverStatusHeaderProps) {
       <span className="status-badge" data-state={badgeState} role="status">
         <span className="status-dot" aria-hidden="true" />
         <span>{badgeLabel}</span>
+        {showSpec ? (
+          <span className="status-spec tabular-nums">
+            {statusCpus}c / {statusMemoryGib}G
+          </span>
+        ) : null}
       </span>
     </header>
   );
@@ -141,9 +222,11 @@ export function App({
   const errorMessage = useDesktopStore((s) => s.errorMessage);
 
   const [cancelling, setCancelling] = useState(false);
+  const [confirmingStop, setConfirmingStop] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<DesktopUpdateInfo | null>(null);
   const [updateDismissed, setUpdateDismissed] = useState(false);
   const cancelRequestedRef = useRef(false);
+  const popoverRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -245,6 +328,16 @@ export function App({
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
         void bridge.hide().catch(() => undefined);
+        return;
+      }
+      if (event.metaKey || event.ctrlKey) {
+        if (event.key === ',') {
+          event.preventDefault();
+          void openLink('open settings', () => bridge.showSettings(), true);
+        } else if (event.key.toLowerCase() === 'q') {
+          event.preventDefault();
+          void openLink('quit Aerial', () => bridge.quit());
+        }
       }
     }
     window.addEventListener('keydown', handleKeyDown);
@@ -253,11 +346,43 @@ export function App({
     };
   }, [activeView, bridge]);
 
-  async function openLink(label: string, fn: () => Promise<unknown>) {
+  useEffect(() => {
+    if (activeView !== 'popover' || typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+    const el = popoverRef.current;
+    if (!el) {
+      return undefined;
+    }
+    let lastHeight = 0;
+    const reportHeight = (rawHeight: number) => {
+      const nextHeight = Math.ceil(rawHeight);
+      if (nextHeight > 0 && nextHeight !== lastHeight) {
+        lastHeight = nextHeight;
+        void bridge.resizePopover?.(nextHeight)?.catch(() => undefined);
+      }
+    };
+    reportHeight(el.getBoundingClientRect().height);
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const boxHeight = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
+        reportHeight(boxHeight);
+      }
+    });
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+    };
+  }, [activeView, bridge]);
+
+  async function openLink(label: string, fn: () => Promise<unknown>, hideOnSuccess = false) {
     const store = useDesktopStore.getState();
     store.setErrorMessage(null);
     try {
       await fn();
+      if (hideOnSuccess) {
+        void bridge.hide().catch(() => undefined);
+      }
     } catch (err: unknown) {
       store.setErrorMessage(err instanceof Error ? err.message : `Failed to ${label}`);
     }
@@ -301,6 +426,7 @@ export function App({
     } finally {
       cancelRequestedRef.current = false;
       setCancelling(false);
+      setConfirmingStop(false);
       store.setProgress(null);
       store.setBusyAction(null);
     }
@@ -406,11 +532,14 @@ export function App({
     busyAction === 'install' || busyAction === 'start' || busyAction === 'repull';
   const isFreshInstall = statusLoaded && (status.state === 'not_installed' || busyAction === 'install');
   const showUpdateBanner = updateInfo?.update_available === true && !updateDismissed;
-  const connectedApps = wizard?.connected_apps ?? [];
   const hasDiscordLink = Boolean(wizard?.discord_channel_url || wizard?.discord_web_url);
+  const discordSubtitle = wizard?.discord_channel_name
+    ? `#${wizard.discord_channel_name}`
+    : 'Open channel';
+  const showStopConfirm = confirmingStop && isRunning && !isBusy;
 
   return (
-    <main className="popover-shell">
+    <main className="popover-shell" ref={popoverRef}>
       <PopoverStatusHeader onRender={onHeaderRender} />
 
       {showUpdateBanner && updateInfo ? (
@@ -476,73 +605,125 @@ export function App({
             </button>
           ) : isRunning ? (
             <>
-              {setupComplete && connectedApps.length > 0 ? (
-                <div className="connected-pills" aria-label="Connected apps">
-                  {connectedApps.map((app) => (
-                    <span key={app} className="connected-pill">
-                      <span className="connected-pill-dot" aria-hidden="true" />
-                      <span>{app}</span>
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-              <button
-                type="button"
-                className="btn btn-primary btn-full"
-                disabled={isBusy}
-                onClick={() =>
-                  setupComplete
-                    ? void openLink('open console', () => bridge.openConsole())
-                    : void openLink('open setup', () => bridge.openSetupWizard())
-                }
-              >
-                {setupComplete ? 'Open Console' : 'Continue Setup'}
-              </button>
               {setupComplete ? (
-                <div
-                  className={hasDiscordLink ? 'popover-quick-actions' : 'popover-quick-actions-single'}
-                  role="toolbar"
-                  aria-label="Quick actions"
-                >
-                  {hasDiscordLink ? (
+                <>
+                  <div
+                    className={hasDiscordLink ? 'bento-grid' : 'bento-grid bento-grid--single'}
+                    role="toolbar"
+                    aria-label="Quick actions"
+                  >
                     <button
                       type="button"
-                      className="btn"
+                      className="bento-tile bento-tile--accent"
                       disabled={isBusy}
-                      onClick={() => void openLink('open Discord', () => bridge.openDiscord())}
+                      onClick={() => void openLink('open console', () => bridge.openConsole(), true)}
                     >
-                      Open Discord
+                      <div className="bento-tile-top">
+                        <span className="icon-badge icon-badge--accent" aria-hidden="true">
+                          {CONSOLE_GRID_ICON}
+                        </span>
+                        <span className="bento-tile-arrow" aria-hidden="true">
+                          {EXTERNAL_ARROW_ICON}
+                        </span>
+                      </div>
+                      <div className="bento-tile-copy">
+                        <span className="bento-tile-title">Console</span>
+                        <span className="bento-tile-sub">Open dashboard</span>
+                      </div>
                     </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={isBusy}
-                    onClick={() =>
-                      void openLink('manage connections', () => bridge.openConnections())
-                    }
-                  >
-                    Manage Connections
-                  </button>
-                </div>
-              ) : null}
-              <div className="popover-controls" role="toolbar" aria-label="Service controls">
+                    {hasDiscordLink ? (
+                      <button
+                        type="button"
+                        className="bento-tile"
+                        disabled={isBusy}
+                        onClick={() =>
+                          void openLink('open Discord', () => bridge.openDiscord(), true)
+                        }
+                      >
+                        <div className="bento-tile-top">
+                          <span className="icon-badge icon-badge--info" aria-hidden="true">
+                            {DISCORD_CHAT_ICON}
+                          </span>
+                          <span className="bento-tile-arrow" aria-hidden="true">
+                            {EXTERNAL_ARROW_ICON}
+                          </span>
+                        </div>
+                        <div className="bento-tile-copy">
+                          <span className="bento-tile-title">Discord</span>
+                          <span className="bento-tile-sub">{discordSubtitle}</span>
+                        </div>
+                      </button>
+                    ) : null}
+                  </div>
+                  <div className="tray-group">
+                    <button
+                      type="button"
+                      className="tray-row"
+                      disabled={isBusy}
+                      onClick={() =>
+                        void openLink('manage connections', () => bridge.openConnections(), true)
+                      }
+                    >
+                      <span className="tray-row-lead">
+                        <span className="icon-badge icon-badge--ok" aria-hidden="true">
+                          {PLUG_ICON}
+                        </span>
+                        <span className="tray-row-title">Connections</span>
+                      </span>
+                      <span className="tray-row-tail" aria-hidden="true">
+                        Manage ›
+                      </span>
+                    </button>
+                  </div>
+                </>
+              ) : (
                 <button
                   type="button"
-                  className="btn"
+                  className="btn btn-primary btn-full"
                   disabled={isBusy}
-                  onClick={() => void runAction('stop', () => bridge.stop())}
+                  onClick={() => void openLink('open setup', () => bridge.openSetupWizard())}
                 >
-                  {busyAction === 'stop' ? 'Stopping...' : 'Stop'}
+                  Continue Setup
                 </button>
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={isBusy}
-                  onClick={() => void runAction('restart', () => bridge.restart())}
-                >
-                  {busyAction === 'restart' ? 'Restarting...' : 'Restart'}
-                </button>
+              )}
+              <div className="runtime-seg-bar" role="toolbar" aria-label="Service controls">
+                {showStopConfirm ? (
+                  <>
+                    <button
+                      type="button"
+                      className="runtime-seg-btn"
+                      onClick={() => setConfirmingStop(false)}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="runtime-seg-btn runtime-seg-btn--danger-solid"
+                      onClick={() => void runAction('stop', () => bridge.stop())}
+                    >
+                      Confirm Stop
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="runtime-seg-btn"
+                      disabled={isBusy}
+                      onClick={() => void runAction('restart', () => bridge.restart())}
+                    >
+                      {busyAction === 'restart' ? 'Restarting...' : 'Restart'}
+                    </button>
+                    <button
+                      type="button"
+                      className="runtime-seg-btn runtime-seg-btn--danger"
+                      disabled={isBusy}
+                      onClick={() => setConfirmingStop(true)}
+                    >
+                      {busyAction === 'stop' ? 'Stopping...' : 'Stop'}
+                    </button>
+                  </>
+                )}
               </div>
             </>
           ) : (
@@ -562,18 +743,32 @@ export function App({
         <button
           type="button"
           className="popover-menu-item"
-          onClick={() => void openLink('open settings', () => bridge.showSettings())}
+          onClick={() => void openLink('open settings', () => bridge.showSettings(), true)}
         >
-          <span>Settings</span>
-          <span className="menu-shortcut" aria-hidden="true">⌘,</span>
+          <span className="popover-menu-item-lead">
+            <span className="popover-menu-icon" aria-hidden="true">
+              {SETTINGS_GEAR_ICON}
+            </span>
+            <span>Settings</span>
+          </span>
+          <span className="menu-shortcut tabular-nums" aria-hidden="true">
+            ⌘,
+          </span>
         </button>
         <button
           type="button"
-          className="popover-menu-item"
-          onClick={() => void openLink('quit Aerial', () => bridge.stopAndQuit())}
+          className="popover-menu-item popover-menu-item--danger"
+          onClick={() => void openLink('quit Aerial', () => bridge.quit())}
         >
-          <span>Quit Aerial</span>
-          <span className="menu-shortcut" aria-hidden="true">⌘Q</span>
+          <span className="popover-menu-item-lead">
+            <span className="popover-menu-icon" aria-hidden="true">
+              {POWER_ICON}
+            </span>
+            <span>Quit Aerial</span>
+          </span>
+          <span className="menu-shortcut tabular-nums" aria-hidden="true">
+            ⌘Q
+          </span>
         </button>
       </nav>
     </main>
