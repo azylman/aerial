@@ -50,6 +50,10 @@ describe('defaultDesktopBridge', () => {
     await defaultDesktopBridge.hide();
     expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.Hide');
 
+    byNameMock.mockResolvedValueOnce(undefined);
+    await defaultDesktopBridge.resizePopover?.(312.6);
+    expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.ResizePopover', 313);
+
     byNameMock.mockResolvedValueOnce({ status: { state: 'starting' }, profile: 'compact' });
     await defaultDesktopBridge.getSnapshot();
     expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.Snapshot');

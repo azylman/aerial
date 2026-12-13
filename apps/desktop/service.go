@@ -36,6 +36,8 @@ const (
 	buildConcurrencyTimeout = 15 * time.Second
 	minBuildConcurrency     = 1
 	maxBuildConcurrency     = 6
+	minPopoverHeight        = 160
+	maxPopoverHeight        = 560
 )
 
 // ResourceProfile identifies the VM CPU/RAM allocation preset.
@@ -176,6 +178,7 @@ type DesktopService struct {
 	openBrowser         BrowserOpener
 	quitter             func()
 	hider               func()
+	popoverResizer      func(height int)
 	settingsShower      func()
 	onboardingShower    func()
 	profile             ResourceProfile
@@ -340,6 +343,13 @@ func (s *DesktopService) SetHider(hider func()) {
 	s.mu.Unlock()
 }
 
+// SetPopoverResizer attaches or replaces the popover height resize callback (used during Wails bootstrap).
+func (s *DesktopService) SetPopoverResizer(resizer func(height int)) {
+	s.mu.Lock()
+	s.popoverResizer = resizer
+	s.mu.Unlock()
+}
+
 // SetSettingsShower attaches or replaces the callback that opens the native Settings window.
 func (s *DesktopService) SetSettingsShower(shower func()) {
 	s.mu.Lock()
@@ -490,6 +500,20 @@ func (s *DesktopService) Hide() error {
 		return oops.In(errDomain).New("hider is not configured")
 	}
 	hider()
+	return nil
+}
+
+// ResizePopover adjusts the tray popover window height within [160, 560] pixels.
+// It is a no-op returning nil when no popover resizer is configured.
+func (s *DesktopService) ResizePopover(height int) error {
+	s.mu.RLock()
+	resizer := s.popoverResizer
+	s.mu.RUnlock()
+	if resizer == nil {
+		return nil
+	}
+	clamped := max(minPopoverHeight, min(maxPopoverHeight, height))
+	resizer(clamped)
 	return nil
 }
 

@@ -435,6 +435,9 @@ export const defaultDesktopBridge: DesktopBridge = {
   async hide() {
     await callBackend('Hide');
   },
+  async resizePopover(height: number) {
+    await callBackend('ResizePopover', Math.round(height));
+  },
   async quit() {
     await callBackend('Quit');
   },
