@@ -103,6 +103,8 @@ spec:
               value: /data
             - name: DATA_DIR
               value: /data
+            - name: XDG_CACHE_HOME
+              value: /data/cache
             - name: RESTATE_INGRESS_URL
               value: http://restate.aerial:8080
             - name: ERI_RESTATE_URL
@@ -429,6 +431,8 @@ spec:
               value: /data
             - name: DATA_DIR
               value: /data
+            - name: XDG_CACHE_HOME
+              value: /data/cache
             - name: ERI_URL
               value: http://eri.aerial
             - name: NATS_USER
@@ -520,8 +524,8 @@ spec:
             periodSeconds: 5
           resources:
             limits:
-              cpu: "6"
-              memory: 16Gi
+              cpu: "4"
+              memory: 8Gi
             requests:
               cpu: 250m
               memory: 1Gi
@@ -540,8 +544,6 @@ spec:
               name: brain-data
             - mountPath: /data/cache
               name: ci-cache
-            - mountPath: /data/bazel-slots
-              name: bazel-slots
             - mountPath: /data/ssh
               name: ssh-state
             - mountPath: /data/runtimes
@@ -790,10 +792,6 @@ spec:
             medium: Memory
             sizeLimit: 2Gi
           name: runtime-homes
-        - emptyDir:
-            medium: Memory
-            sizeLimit: 8Gi
-          name: bazel-slots
         - emptyDir:
             medium: Memory
             sizeLimit: 2Gi

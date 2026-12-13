@@ -53,8 +53,8 @@ acquire_bazel_slot() {
         else return 0; fi
     fi
     mkdir -p "$root" 2>/dev/null || return 0
-    local max="${BAZEL_SLOTS_MAX:-2}" i last_ws
-    case "$max" in ''|0|*[!0-9]*) max=2 ;; esac
+    local max="${BAZEL_SLOTS_MAX:-1}" i last_ws
+    case "$max" in ''|0|*[!0-9]*) max=1 ;; esac
     for ((i = 0; i < max; i++)); do
         last_ws=""; [ -f "$root/slot-$i.last-ws" ] && IFS= read -r last_ws < "$root/slot-$i.last-ws" 2>/dev/null || true
         [ "$last_ws" = "$REPO_ROOT" ] && try_bazel_slot "$root" "$i" && return 0

@@ -259,6 +259,7 @@ ENV GOCACHE=/data/cache/go-build \
     GOPATH=/data/cache/go \
     GOMODCACHE=/data/cache/go/pkg/mod \
     GOLANGCI_LINT_CACHE=/data/cache/golangci-lint \
+    XDG_CACHE_HOME=/data/cache \
     GOFLAGS=-trimpath \
     PLAYWRIGHT_CHROME_PATH=/usr/bin/google-chrome
 
@@ -315,9 +316,22 @@ ENV PATH="/opt/harness/bin:/opt/rust/cargo/bin:/opt/npm-global/bin:/usr/local/go
     AGY_CLI_DISABLE_AUTO_UPDATE=true \
     LINK_AUTH_FILE="/data/runtimes/discord/.config/link-cli-nodejs/config.json"
 
-# /etc/bazel.bazelrc comes from the aerial-config `bazel-agent-rc` ConfigMap, not this image.
+# /etc/bazel.bazelrc ships conservative standalone defaults and may be overridden by a cluster-specific bazel-agent-rc ConfigMap.
 RUN echo 'rewrite https://ghcr.io/token(.*) http://127.0.0.1:4028/internal/github-ghcr-token$1' > /etc/bazel-downloader.cfg && \
-    chmod 0644 /etc/bazel-downloader.cfg
+    printf '%s\n' \
+        'startup --output_user_root=/opt/bazel-install' \
+        'startup --host_jvm_args=-Xmx2g' \
+        'common --repository_cache=/data/cache/bazel-repo-cache' \
+        'common --repo_contents_cache=/data/cache/bazel-repo-contents' \
+        'common --experimental_repository_cache_hardlinks' \
+        'common --repo_contents_cache_gc_max_age=0' \
+        'build --jobs=2' \
+        'build --local_resources=cpu=2' \
+        'build --local_resources=memory=2048' \
+        'build --sandbox_base=/tmp' \
+        'test --local_test_jobs=2' \
+        > /etc/bazel.bazelrc && \
+    chmod 0644 /etc/bazel-downloader.cfg /etc/bazel.bazelrc
 
 # Copy decoupled superpowers skills
 COPY --link --from=superpowers /opt/skills /opt/skills
