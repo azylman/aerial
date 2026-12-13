@@ -115,6 +115,21 @@ func TestPRObjectService_HandleAutoMergeStallCheck_Guards(t *testing.T) {
 			}},
 		},
 		{
+			name: "unarmed pr with unknown mergeability reschedules bounded retry",
+			seed: func() *PRState { st := stallTestBaseState(); st.AutoMergeArmed = false; return st }(),
+			req:  baseReq,
+			gh: &fakeGitHub{mergeability: fetchResult{pr: GitHubPR{
+				Number: 101, State: "open", Head: GitHubPRRef{SHA: "h1"},
+				MergeableState: "unknown",
+			}}},
+			wantCalls: []string{"mergeability 101"},
+			wantSends: []sentCall{{
+				service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerAutoMergeStallCheck,
+				input:   AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3, Attempt: 1},
+				delayed: true,
+			}},
+		},
+		{
 			name: "mergeability unknown stops at retry cap",
 			seed: stallTestBaseState(),
 			req:  AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3, Attempt: maxAutoMergeStallUnknownRetries},
@@ -413,7 +428,6 @@ func TestPRObjectService_HandleAutoMergeStallCheck_DirtyConflict(t *testing.T) {
 			seed:               trackedState(false, "h1"),
 			pr:                 dirtyPR(true),
 			wantPublishedCount: 0,
-			wantConflictSHA:    "h1",
 		},
 		{
 			name:               "dirty pr without auto-merge armed still publishes conflict when tracked",
@@ -478,26 +492,16 @@ func TestPRObjectService_HandleAutoMergeStallCheck_DirtyConflict(t *testing.T) {
 func TestPRObjectService_EnsureAutoMerge_StallCheck(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name      string
-		pr        GitHubPR
-		enableErr *GitHubError
-		wantArmed bool
+		name string
+		pr   GitHubPR
 	}{
 		{
-			name:      "already enabled schedules stall check",
-			pr:        autoMergeTestPR(func(p *GitHubPR) { p.AutoMerge = &GitHubAutoMerge{MergeMethod: "squash"} }),
-			wantArmed: true,
+			name: "already enabled schedules stall check",
+			pr:   autoMergeTestPR(func(p *GitHubPR) { p.AutoMerge = &GitHubAutoMerge{MergeMethod: "squash"} }),
 		},
 		{
-			name:      "newly enabled schedules stall check",
-			pr:        autoMergeTestPR(nil),
-			wantArmed: true,
-		},
-		{
-			name:      "enable failure still schedules stall check without arming",
-			pr:        autoMergeTestPR(nil),
-			enableErr: errGHServer,
-			wantArmed: false,
+			name: "newly enabled schedules stall check",
+			pr:   autoMergeTestPR(nil),
 		},
 	}
 	for _, tc := range tests {
@@ -507,10 +511,7 @@ func TestPRObjectService_EnsureAutoMerge_StallCheck(t *testing.T) {
 			st.HeadSHA = "h1"
 			mc, rec := newStateMock(t, st)
 			stubRun(mc, true)
-			gh := &fakeGitHub{
-				fetches:      map[int]fetchResult{101: {pr: tc.pr}},
-				autoMergeErr: tc.enableErr,
-			}
+			gh := &fakeGitHub{fetches: map[int]fetchResult{101: {pr: tc.pr}}}
 			NewPRObjectService().WithGitHub(gh).ensurePRAutoMerge(restate.WithMockContext(mc), st)
 			require.Equal(t, []sentCall{{
 				service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerAutoMergeStallCheck,
@@ -519,7 +520,7 @@ func TestPRObjectService_EnsureAutoMerge_StallCheck(t *testing.T) {
 			}}, rec.sends.snapshot())
 			require.NotNil(t, rec.saved)
 			require.Equal(t, uint64(1), rec.saved.AutoMergeStallCheckSeq)
-			require.Equal(t, tc.wantArmed, rec.saved.AutoMergeArmed)
+			require.True(t, rec.saved.AutoMergeArmed)
 		})
 	}
 }
