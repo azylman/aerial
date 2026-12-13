@@ -226,6 +226,42 @@ describe('DocketView interactions', () => {
       '/api/docket/search?q=task+9&status=open',
     ]);
   });
+
+  it('aborts an in-flight manual Sync when switching status pills', async () => {
+    render(<DocketView />);
+    await settle();
+
+    let aborted = false;
+    let resolveSync!: (value: Response) => void;
+    const prevFetch = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input);
+        if (url === '/api/docket/tasks?status=open') {
+          init?.signal?.addEventListener('abort', () => {
+            aborted = true;
+          });
+          return new Promise<Response>((resolve) => {
+            resolveSync = resolve;
+          });
+        }
+        return prevFetch(input, init);
+      }),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Sync/ }));
+    expect(aborted).toBe(false);
+
+    await runStep({ pill: 'COMPLETED' });
+    expect(aborted).toBe(true);
+
+    // Resolving the stale open-list response after abort must not overwrite the completed list.
+    resolveSync(new Response(JSON.stringify(LIST), { status: 200 }));
+    await settle();
+    expect(text('.cat-pill[aria-pressed="true"]')).toBe('COMPLETED');
+    expect(cards()).toEqual(['4']);
+  });
 });
 
 describe('TaskCard', () => {

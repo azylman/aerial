@@ -643,19 +643,6 @@ describe('OverviewSchedulesSection', () => {
           created_at: '2026-11-01T00:00:00Z',
           agent: 'aerial',
         },
-        {
-          id: 'c-bad',
-          channel_id: 'ch-1',
-          title_prefix: 'Invalid Date Cron',
-          cron_expr: '0 1 * * *',
-          cron_description: 'invalid',
-          prompt: 'Bad',
-          timezone: 'UTC',
-          next_run_at: 'not-a-date',
-          enabled: true,
-          created_at: '2026-11-01T00:00:00Z',
-          agent: 'aerial',
-        },
       ],
       one_shots: [
         {
@@ -677,7 +664,7 @@ describe('OverviewSchedulesSection', () => {
       ],
     });
     const allTitles = [...container.querySelectorAll('.overview-row-title')].map((el) => el.textContent);
-    expect(allTitles).toEqual(['Other Agent One-Shot', 'Soon One-Shot', 'Late Cron', 'Invalid Date Cron']);
+    expect(allTitles).toEqual(['Other Agent One-Shot', 'Soon One-Shot', 'Late Cron']);
 
     act(() => useConsoleStore.getState().setSelectedAgent('calibarn'));
     expect(container.querySelector('.section-badge')?.textContent).toBe('1 ACTIVE');

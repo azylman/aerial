@@ -173,7 +173,7 @@ export default function DocketView() {
   const query = useDebouncedQuery(normalizeQuery(search));
   const inputRef = useRef<HTMLInputElement>(null);
   const inflight = useRef<AbortController | null>(null);
-  useEffect(() => () => inflight.current?.abort(), []);
+  useEffect(() => () => inflight.current?.abort(), [filter, query]);
   const clearSearch = useCallback(() => setSearch(''), []);
   useSearchShortcutTarget('docket', inputRef, clearSearch);
 

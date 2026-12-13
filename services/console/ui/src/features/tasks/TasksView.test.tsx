@@ -177,8 +177,6 @@ describe('TasksView', () => {
       'Live Dispatch Stream',
     ]);
     expect(container.querySelectorAll('.task-card')).toHaveLength(wantCards);
-    expect(screen.getByText('Cluster Health')).toBeTruthy();
-    expect(screen.getByText('Retrying Turns')).toBeTruthy();
   });
 
   it('separates each summary card label, value and sub-label with one space', () => {

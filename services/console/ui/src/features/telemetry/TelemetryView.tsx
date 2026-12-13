@@ -7,6 +7,7 @@ import {
   computeBuildChunkStats,
   getBuildStatusBadgeInfo,
 } from '../../lib/builds';
+import { formatTimestamp } from '../../lib/formatters';
 import { buildsBadgeCount, filterByAgent } from '../../store/selectors';
 import { useConsoleStore } from '../../store/store';
 import '../../styles/sections.css';
@@ -37,9 +38,7 @@ interface UpcomingScheduleItem {
 }
 
 function parseTimestampMs(raw: string | null | undefined): number {
-  if (!raw) return Number.POSITIVE_INFINITY;
-  const ms = Date.parse(raw);
-  return Number.isNaN(ms) ? Number.POSITIVE_INFINITY : ms;
+  return raw ? Date.parse(raw) : Number.POSITIVE_INFINITY;
 }
 
 export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
@@ -214,7 +213,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
         id: oneShot.id,
         title: oneShot.prompt || 'One-Shot Reminder',
         expr: 'One-shot',
-        desc: oneShot.run_at || undefined,
+        desc: oneShot.run_at ? formatTimestamp(oneShot.run_at) : undefined,
         prompt: oneShot.prompt || 'No prompt configured',
         nextAtMs: parseTimestampMs(oneShot.run_at),
       });
