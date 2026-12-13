@@ -99,7 +99,31 @@ const SETTINGS_ICONS = {
       />
     </svg>
   ),
+  repo: (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M6 3V15M18 9A3 3 0 1 0 18 3A3 3 0 0 0 18 9ZM6 21A3 3 0 1 0 6 15A3 3 0 0 0 6 21ZM18 9A9 9 0 0 1 9 18"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  ),
 } as const;
+
+function formatRepoLabel(rawURL: string): string {
+  try {
+    const parsed = new URL(rawURL);
+    const path = parsed.pathname.replace(/^\/+|\/+$/g, '');
+    if (path.length === 0) {
+      return rawURL;
+    }
+    return parsed.hostname.toLowerCase() === 'github.com' ? path : `${parsed.hostname}/${path}`;
+  } catch {
+    return rawURL;
+  }
+}
 
 export interface SettingsViewProps {
   readonly updateInfo: DesktopUpdateInfo | null;
@@ -136,6 +160,7 @@ export default function SettingsView({
   const profile = useDesktopStore((s) => s.profile);
   const supportsResourceProfile = useDesktopStore((s) => s.supportsResourceProfile);
   const prefs = useDesktopStore((s) => s.prefs);
+  const configRepoURL = useDesktopStore((s) => s.configRepoURL);
   const versionInfo = useDesktopStore((s) => s.versionInfo);
   const busyAction = useDesktopStore((s) => s.busyAction);
   const isRunning = useDesktopStore((s) => s.status.state === 'running');
@@ -301,6 +326,26 @@ export default function SettingsView({
               <span className="switch-thumb" aria-hidden="true" />
             </button>
           </div>
+          {configRepoURL ? (
+            <div className="settings-row">
+              <div className="settings-row-lead">
+                <span className="settings-icon-badge settings-icon-badge--info" aria-hidden="true">
+                  {SETTINGS_ICONS.repo}
+                </span>
+                <div className="settings-row-info">
+                  <span className="settings-row-title">Configuration Repository</span>
+                  <span className="settings-row-subtitle">{formatRepoLabel(configRepoURL)}</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => onOpenURL(configRepoURL)}
+              >
+                Open
+              </button>
+            </div>
+          ) : null}
         </div>
       </section>
 

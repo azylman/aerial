@@ -2,10 +2,8 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -109,6 +107,7 @@ type ServiceSnapshot struct {
 	Profile                 ResourceProfile `json:"profile"`
 	SupportsResourceProfile bool            `json:"supports_resource_profile"`
 	SetupComplete           bool            `json:"setup_complete"`
+	ConfigRepoURL           string          `json:"config_repo_url,omitempty"`
 	Wizard                  *WizardSummary  `json:"wizard,omitempty"`
 	Progress                *ProgressEvent  `json:"progress,omitempty"`
 	ActiveOp                string          `json:"active_op,omitempty"`
@@ -150,26 +149,27 @@ type DesktopService struct {
 	consoleURL              string
 	supportsResourceProfile bool
 
-	mu               sync.RWMutex
-	emitter          EventEmitter
-	openBrowser      BrowserOpener
-	quitter          func()
-	hider            func()
-	settingsShower   func()
-	onboardingShower func()
-	profile          ResourceProfile
-	prefs            DesktopPrefs
-	vmCfg            vm.VMConfig
-	lastStatus       vm.VMStatus
-	setupComplete    bool
-	wizardSummary    *WizardSummary
-	progress         *ProgressEvent
-	activeOp         string
-	opCancel         context.CancelFunc
-	starting         bool
-	opStartedAt      int64
-	partIndex        int
-	partCount        int
+	mu                  sync.RWMutex
+	emitter             EventEmitter
+	openBrowser         BrowserOpener
+	quitter             func()
+	hider               func()
+	settingsShower      func()
+	onboardingShower    func()
+	profile             ResourceProfile
+	prefs               DesktopPrefs
+	vmCfg               vm.VMConfig
+	lastStatus          vm.VMStatus
+	setupComplete       bool
+	lastSnapshotRepoURL string
+	wizardSummary       *WizardSummary
+	progress            *ProgressEvent
+	activeOp            string
+	opCancel            context.CancelFunc
+	starting            bool
+	opStartedAt         int64
+	partIndex           int
+	partCount           int
 
 	pollMu     sync.Mutex
 	pollCancel context.CancelFunc
@@ -205,6 +205,7 @@ func NewDesktopService(cfg DesktopServiceConfig) (*DesktopService, error) {
 		return nil, err
 	}
 	initialPrefs.ResourceProfile = profile
+	initialPrefs.ConfigRepoURL = normalizeConfigRepoURL(initialPrefs.ConfigRepoURL)
 	consoleURL := strings.TrimSpace(cfg.ConsoleURL)
 	if consoleURL == "" {
 		consoleURL = fmt.Sprintf("http://127.0.0.1:%d%s", vmCfg.GatewayPort, defaultConsolePath)
@@ -236,6 +237,7 @@ func NewDesktopService(cfg DesktopServiceConfig) (*DesktopService, error) {
 		supportsResourceProfile: !cfg.DisableResourceProfile,
 		profile:                 profile,
 		prefs:                   initialPrefs,
+		lastSnapshotRepoURL:     initialPrefs.ConfigRepoURL,
 		vmCfg:                   vmCfg,
 		lastStatus:              vm.VMStatus{State: vm.VMStateNotInstalled},
 	}
@@ -441,11 +443,16 @@ func (s *DesktopService) GetPreferences() DesktopPrefs {
 
 // SetPreferences updates and persists desktop startup preferences and macOS LaunchAgent state.
 func (s *DesktopService) SetPreferences(prefs DesktopPrefs) (DesktopPrefs, error) {
+	s.mu.RLock()
 	if prefs.ResourceProfile == "" {
-		s.mu.RLock()
 		prefs.ResourceProfile = s.prefs.ResourceProfile
-		s.mu.RUnlock()
 	}
+	if prefs.ConfigRepoURL == "" {
+		prefs.ConfigRepoURL = s.prefs.ConfigRepoURL
+	} else {
+		prefs.ConfigRepoURL = normalizeConfigRepoURL(prefs.ConfigRepoURL)
+	}
+	s.mu.RUnlock()
 	if s.launchAgent != nil {
 		if err := s.launchAgent.SetEnabled(prefs.LaunchAtLogin); err != nil {
 			return s.GetPreferences(), oops.In(errDomain).Wrapf(err, "update launch at login")
@@ -480,211 +487,11 @@ func (s *DesktopService) snapshotLocked() ServiceSnapshot {
 		Profile:                 s.profile,
 		SupportsResourceProfile: s.supportsResourceProfile,
 		SetupComplete:           s.setupComplete,
+		ConfigRepoURL:           s.prefs.ConfigRepoURL,
 		Wizard:                  cloneWizardSummary(s.wizardSummary),
 		Progress:                prog,
 		ActiveOp:                s.activeOp,
 	}
-}
-
-func cloneWizardSummary(in *WizardSummary) *WizardSummary {
-	if in == nil {
-		return nil
-	}
-	cp := *in
-	if len(in.ConnectedApps) > 0 {
-		cp.ConnectedApps = append([]string(nil), in.ConnectedApps...)
-	}
-	return &cp
-}
-
-func wizardSummaryEqual(a, b *WizardSummary) bool {
-	if a == nil && b == nil {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	if a.DiscordChannelURL != b.DiscordChannelURL ||
-		a.DiscordWebURL != b.DiscordWebURL ||
-		a.DiscordChannelName != b.DiscordChannelName ||
-		len(a.ConnectedApps) != len(b.ConnectedApps) {
-		return false
-	}
-	for i := range a.ConnectedApps {
-		if a.ConnectedApps[i] != b.ConnectedApps[i] {
-			return false
-		}
-	}
-	return true
-}
-
-func isDiscordSnowflake(s string) bool {
-	if len(s) < 17 || len(s) > 20 {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-	return true
-}
-
-func isValidDiscordChannelURL(rawURL, expectedScheme string) bool {
-	trimmed := strings.TrimSpace(rawURL)
-	parsed, err := url.Parse(trimmed)
-	if err != nil || !strings.EqualFold(parsed.Scheme, expectedScheme) || !strings.EqualFold(parsed.Host, "discord.com") {
-		return false
-	}
-	if parsed.RawQuery != "" || parsed.Fragment != "" {
-		return false
-	}
-	parts := strings.Split(strings.TrimPrefix(parsed.Path, "/"), "/")
-	if len(parts) != 3 || parts[0] != "channels" {
-		return false
-	}
-	return isDiscordSnowflake(parts[1]) && isDiscordSnowflake(parts[2])
-}
-
-type wizardStatusResponse struct {
-	Mode                 string                `json:"mode"`
-	DiscordChannel       *wizardDiscordChannel `json:"discord_channel,omitempty"`
-	DiscordBot           *wizardDiscordBot     `json:"discord_bot,omitempty"`
-	ConfiguredKeys       map[string]bool       `json:"configured_keys,omitempty"`
-	GoogleOAuthConnected bool                  `json:"google_oauth_connected,omitempty"`
-}
-
-type wizardDiscordChannel struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	GuildID string `json:"guild_id"`
-}
-
-type wizardDiscordBot struct {
-	ID       string `json:"id"`
-	Username string `json:"username"`
-}
-
-func deriveConnectedApps(payload wizardStatusResponse) []string {
-	keys := payload.ConfiguredKeys
-	hasKey := func(names ...string) bool {
-		for _, name := range names {
-			if keys[name] {
-				return true
-			}
-		}
-		return false
-	}
-	hasAIEngine := false
-	for k, ok := range keys {
-		if !ok {
-			continue
-		}
-		if strings.HasPrefix(k, "ANTHROPIC_") ||
-			strings.HasPrefix(k, "OPENAI_") ||
-			strings.HasPrefix(k, "GEMINI_") ||
-			strings.HasPrefix(k, "CLAUDE_") ||
-			strings.HasPrefix(k, "CODEX_") ||
-			strings.HasPrefix(k, "AGY_") ||
-			k == "GOOGLE_API_KEY" {
-			hasAIEngine = true
-			break
-		}
-	}
-
-	var apps []string
-	if hasKey("DISCORD_BOT_TOKEN") ||
-		(payload.DiscordBot != nil && (strings.TrimSpace(payload.DiscordBot.ID) != "" || strings.TrimSpace(payload.DiscordBot.Username) != "")) ||
-		(payload.DiscordChannel != nil && strings.TrimSpace(payload.DiscordChannel.ID) != "") {
-		apps = append(apps, "Discord")
-	}
-	if hasKey("GITHUB_APP_PRIVATE_KEY", "GITHUB_PAT") {
-		apps = append(apps, "GitHub")
-	}
-	if hasAIEngine {
-		apps = append(apps, "AI Engine")
-	}
-	if hasKey("TAILSCALE_AUTHKEY") {
-		apps = append(apps, "Tailscale")
-	}
-	if payload.GoogleOAuthConnected || hasKey("GOOGLE_OAUTH_CLIENT_SECRET") {
-		apps = append(apps, "Google")
-	}
-	if hasKey("HA_TOKEN") {
-		apps = append(apps, "Home Assistant")
-	}
-	if hasKey("BLUESKY_APP_PASSWORD", "BSKY_APP_PASSWORD", "BLUESKY_HANDLE") {
-		apps = append(apps, "Bluesky")
-	}
-	if hasKey("X_OAUTH_CLIENT_SECRET", "X_BEARER_TOKEN") {
-		apps = append(apps, "X")
-	}
-	if hasKey("TWILIO_AUTH_TOKEN", "TWILIO_ACCOUNT_SID") {
-		apps = append(apps, "Phone")
-	}
-	return apps
-}
-
-func buildWizardSummary(payload wizardStatusResponse) *WizardSummary {
-	summary := &WizardSummary{
-		ConnectedApps: deriveConnectedApps(payload),
-	}
-	if payload.DiscordChannel != nil {
-		guildID := strings.TrimSpace(payload.DiscordChannel.GuildID)
-		channelID := strings.TrimSpace(payload.DiscordChannel.ID)
-		if isDiscordSnowflake(guildID) && isDiscordSnowflake(channelID) {
-			summary.DiscordChannelURL = fmt.Sprintf("discord://discord.com/channels/%s/%s", guildID, channelID)
-			summary.DiscordWebURL = fmt.Sprintf("https://discord.com/channels/%s/%s", guildID, channelID)
-		}
-		if name := strings.TrimSpace(payload.DiscordChannel.Name); name != "" {
-			summary.DiscordChannelName = name
-		}
-	}
-	if summary.DiscordChannelURL == "" && summary.DiscordWebURL == "" && summary.DiscordChannelName == "" && len(summary.ConnectedApps) == 0 {
-		return nil
-	}
-	return summary
-}
-
-func (s *DesktopService) probeWizardSummary(ctx context.Context) (bool, *WizardSummary) {
-	probeCtx, cancel := context.WithTimeout(ctx, wizardStatusTimeout)
-	defer cancel()
-
-	rawURL, err := s.driver.ReadWizardURL(probeCtx)
-	if err != nil {
-		return false, nil
-	}
-	parsed, err := url.Parse(strings.TrimSpace(rawURL))
-	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
-		return false, nil
-	}
-	statusURL := (&url.URL{
-		Scheme: parsed.Scheme,
-		Host:   parsed.Host,
-		Path:   "/api/status",
-	}).String()
-
-	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, statusURL, nil)
-	if err != nil {
-		return false, nil
-	}
-	resp, err := s.httpClient.Do(req)
-	if err != nil {
-		return false, nil
-	}
-	defer func() {
-		_, _ = io.Copy(io.Discard, resp.Body)
-		_ = resp.Body.Close()
-	}()
-	if resp.StatusCode != http.StatusOK {
-		return false, nil
-	}
-	var payload wizardStatusResponse
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return false, nil
-	}
-	setupComplete := strings.EqualFold(strings.TrimSpace(payload.Mode), "day2")
-	return setupComplete, buildWizardSummary(payload)
 }
 
 // Status queries the VMDriver, updates cached state, and emits a status event.
@@ -703,21 +510,39 @@ func (s *DesktopService) Status(ctx context.Context) (vm.VMStatus, error) {
 
 	setupComplete := false
 	var wizardSummary *WizardSummary
+	var discoveredRepoURL string
 	if st.State == vm.VMStateRunning {
-		setupComplete, wizardSummary = s.probeWizardSummary(ctx)
+		setupComplete, wizardSummary, discoveredRepoURL = s.probeWizardSummary(ctx)
 	}
 
+	var prefsToSave DesktopPrefs
+	var shouldSavePrefs bool
+
 	s.mu.Lock()
-	snapshotChanged := s.setupComplete != setupComplete || !wizardSummaryEqual(s.wizardSummary, wizardSummary)
+	if discoveredRepoURL != "" && discoveredRepoURL != s.prefs.ConfigRepoURL {
+		s.prefs.ConfigRepoURL = discoveredRepoURL
+		prefsToSave = s.prefs
+		shouldSavePrefs = true
+	}
+	snapshotChanged := s.setupComplete != setupComplete ||
+		!wizardSummaryEqual(s.wizardSummary, wizardSummary) ||
+		s.lastSnapshotRepoURL != s.prefs.ConfigRepoURL
 	s.lastStatus = st
 	s.setupComplete = setupComplete
 	s.wizardSummary = wizardSummary
 	emitter := s.emitter
 	var snap ServiceSnapshot
 	if snapshotChanged {
+		s.lastSnapshotRepoURL = s.prefs.ConfigRepoURL
 		snap = s.snapshotLocked()
 	}
 	s.mu.Unlock()
+
+	if shouldSavePrefs && s.prefsStore != nil {
+		if err := s.prefsStore.Save(prefsToSave); err != nil {
+			slog.Warn("failed to save discovered config repo URL", "error", err)
+		}
+	}
 
 	if emitter != nil {
 		emitter.Emit(EventVMStatus, st)
@@ -846,7 +671,14 @@ func (s *DesktopService) Reset(ctx context.Context) error {
 		}
 		s.mu.Lock()
 		s.vmCfg.ImagePath = ""
+		s.prefs.ConfigRepoURL = ""
+		prefsToSave := s.prefs
 		s.mu.Unlock()
+		if s.prefsStore != nil {
+			if err := s.prefsStore.Save(prefsToSave); err != nil {
+				slog.Warn("failed to save desktop preferences after reset", "error", err)
+			}
+		}
 		return nil
 	}, "reset VM")
 }

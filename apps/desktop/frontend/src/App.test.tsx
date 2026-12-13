@@ -341,6 +341,33 @@ describe('Aerial Desktop Settings View', () => {
 
     expect(await screen.findByRole('heading', { name: 'Aerial Settings' })).toBeTruthy();
     expect(screen.queryByText('Resource Profile')).toBeNull();
+    expect(screen.queryByText('Configuration Repository')).toBeNull();
+  });
+
+  it('renders Configuration Repository link when present and keeps it clickable while stopped', async () => {
+    const { bridge } = createMockBridge(
+      { state: 'stopped' },
+      undefined,
+      undefined,
+      {
+        status: { state: 'stopped' },
+        profile: 'standard',
+        supports_resource_profile: true,
+        setup_complete: true,
+        config_repo_url: 'https://github.com/example/aerial-config',
+      },
+    );
+    render(<App bridge={bridge} view="settings" />);
+
+    expect(await screen.findByText('Configuration Repository')).toBeTruthy();
+    expect(screen.getByText('example/aerial-config')).toBeTruthy();
+
+    const openButton = screen.getByRole('button', { name: 'Open' });
+    expect((openButton as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(openButton);
+    await waitFor(() => {
+      expect(bridge.openURL).toHaveBeenCalledWith('https://github.com/example/aerial-config');
+    });
   });
 
   it('streams live vm:log lines into open LogDrawer and caps stored lines at 500', async () => {

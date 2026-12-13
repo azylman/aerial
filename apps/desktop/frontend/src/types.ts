@@ -20,6 +20,7 @@ export interface DesktopPrefs {
   readonly launch_at_login: boolean;
   readonly auto_start_vm: boolean;
   readonly resource_profile?: ResourceProfile;
+  readonly config_repo_url?: string;
 }
 
 export interface VMStatus {
@@ -58,6 +59,7 @@ export interface ServiceSnapshot {
   readonly profile: ResourceProfile;
   readonly supports_resource_profile: boolean;
   readonly setup_complete: boolean;
+  readonly config_repo_url?: string;
   readonly wizard?: WizardSummary;
   readonly progress?: ProgressEvent;
   readonly active_op?: string;

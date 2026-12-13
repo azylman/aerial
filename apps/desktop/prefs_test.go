@@ -24,6 +24,7 @@ func TestFilePrefsStore_RoundTripAndDefaults(t *testing.T) {
 		LaunchAtLogin:   true,
 		AutoStartVM:     true,
 		ResourceProfile: ResourceProfileCompact,
+		ConfigRepoURL:   "https://github.com/example/aerial-config",
 	}
 	require.NoError(t, store.Save(want))
 

@@ -36,6 +36,7 @@ export interface DesktopState {
   profile: ResourceProfile;
   supportsResourceProfile: boolean;
   setupComplete: boolean;
+  configRepoURL: string | null;
   wizard: WizardSummary | null;
   versionInfo: VersionInfo | null;
   prefs: DesktopPrefs;
@@ -75,6 +76,7 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
   profile: 'standard',
   supportsResourceProfile: true,
   setupComplete: false,
+  configRepoURL: null,
   wizard: null,
   versionInfo: null,
   prefs: INITIAL_PREFS,
@@ -96,12 +98,17 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
   markStatusLoaded: () => set({ statusLoaded: true }),
   hydrateSnapshot: (snapshot) => {
     const activeOp = snapshot.active_op && snapshot.active_op.length > 0 ? snapshot.active_op : null;
+    const configRepoURL =
+      snapshot.config_repo_url && snapshot.config_repo_url.trim().length > 0
+        ? snapshot.config_repo_url.trim()
+        : null;
     set({
       status: snapshot.status,
       statusLoaded: true,
       profile: snapshot.profile,
       supportsResourceProfile: snapshot.supports_resource_profile,
       setupComplete: snapshot.setup_complete,
+      configRepoURL,
       wizard: snapshot.wizard ?? null,
       progress: snapshot.progress ?? null,
       busyAction: activeOp,
@@ -156,6 +163,7 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
       profile: 'standard',
       supportsResourceProfile: true,
       setupComplete: false,
+      configRepoURL: null,
       wizard: null,
       versionInfo: null,
       prefs: INITIAL_PREFS,

@@ -154,6 +154,7 @@ export function parseDesktopPrefs(value: unknown): DesktopPrefs {
     launch_at_login: boolean;
     auto_start_vm: boolean;
     resource_profile?: ResourceProfile;
+    config_repo_url?: string;
   } = {
     launch_at_login: value.launch_at_login === true,
     auto_start_vm: value.auto_start_vm === true,
@@ -161,6 +162,9 @@ export function parseDesktopPrefs(value: unknown): DesktopPrefs {
   const profile = parseResourceProfile(value.resource_profile);
   if (profile !== null) {
     result.resource_profile = profile;
+  }
+  if (typeof value.config_repo_url === 'string' && value.config_repo_url.trim().length > 0) {
+    result.config_repo_url = value.config_repo_url.trim();
   }
   return result;
 }
@@ -217,6 +221,7 @@ export function parseServiceSnapshot(value: unknown): ServiceSnapshot {
     profile: ResourceProfile;
     supports_resource_profile: boolean;
     setup_complete: boolean;
+    config_repo_url?: string;
     wizard?: WizardSummary;
     progress?: ProgressEvent;
     active_op?: string;
@@ -229,6 +234,9 @@ export function parseServiceSnapshot(value: unknown): ServiceSnapshot {
         : true,
     setup_complete: value.setup_complete === true,
   };
+  if (typeof value.config_repo_url === 'string' && value.config_repo_url.trim().length > 0) {
+    result.config_repo_url = value.config_repo_url.trim();
+  }
   const wizard = parseWizardSummary(value.wizard);
   if (wizard !== undefined) {
     result.wizard = wizard;

@@ -17,6 +17,7 @@ func TestDesktopService_WizardSummaryAndSnapshotEvents(t *testing.T) {
 
 	payload := `{
 		"mode": "day2",
+		"mode_info": {"config_repo_url": "git@github.com:example/aerial-config.git"},
 		"discord_channel": {"id": "123456789012345678", "name": "general", "guild_id": "987654321098765432"},
 		"discord_bot": {"id": "111111111111111111", "username": "aerial-bot"},
 		"configured_keys": {
@@ -38,13 +39,16 @@ func TestDesktopService_WizardSummaryAndSnapshotEvents(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
+	driver := &fakeVMDriver{
+		status:    vm.VMStatus{State: vm.VMStateRunning},
+		wizardURL: srv.URL + "/?token=abc",
+	}
+	prefsStore := &fakePrefsStore{}
 	emitter := &recordingEmitter{}
 	svc, err := NewDesktopService(DesktopServiceConfig{
-		Driver: &fakeVMDriver{
-			status:    vm.VMStatus{State: vm.VMStateRunning},
-			wizardURL: srv.URL + "/?token=abc",
-		},
+		Driver:     driver,
 		HTTPClient: srv.Client(),
+		PrefsStore: prefsStore,
 		Emitter:    emitter,
 	})
 	require.NoError(t, err)
@@ -54,6 +58,8 @@ func TestDesktopService_WizardSummaryAndSnapshotEvents(t *testing.T) {
 
 	snap := svc.Snapshot()
 	assert.True(t, snap.SetupComplete)
+	assert.Equal(t, "https://github.com/example/aerial-config", snap.ConfigRepoURL)
+	assert.Equal(t, "https://github.com/example/aerial-config", prefsStore.prefs.ConfigRepoURL)
 	require.NotNil(t, snap.Wizard)
 	assert.Equal(t, "discord://discord.com/channels/987654321098765432/123456789012345678", snap.Wizard.DiscordChannelURL)
 	assert.Equal(t, "https://discord.com/channels/987654321098765432/123456789012345678", snap.Wizard.DiscordWebURL)
@@ -88,6 +94,19 @@ func TestDesktopService_WizardSummaryAndSnapshotEvents(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 1, snapshotEvents)
+
+	// Stopping the VM preserves the persisted ConfigRepoURL in snapshots.
+	driver.mu.Lock()
+	driver.status = vm.VMStatus{State: vm.VMStateStopped}
+	driver.mu.Unlock()
+	_, err = svc.Status(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "https://github.com/example/aerial-config", svc.Snapshot().ConfigRepoURL)
+
+	// Reset clears ConfigRepoURL in both memory and PrefsStore and emits a new snapshot.
+	require.NoError(t, svc.Reset(t.Context()))
+	assert.Empty(t, svc.Snapshot().ConfigRepoURL)
+	assert.Empty(t, prefsStore.prefs.ConfigRepoURL)
 }
 
 func TestDesktopService_OpenDiscordAndConnections(t *testing.T) {
@@ -166,4 +185,35 @@ func TestDesktopService_OpenDiscordAndConnections(t *testing.T) {
 		assert.Equal(t, "http://127.0.0.1:30090/?token=test", got)
 		assert.Equal(t, "http://127.0.0.1:30090/?token=test", opened)
 	})
+}
+
+func TestNormalizeConfigRepoURL(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{name: "https clean", raw: "https://github.com/example/aerial-config", want: "https://github.com/example/aerial-config"},
+		{name: "https with git suffix and slash", raw: "  https://github.com/example/aerial-config.git/  ", want: "https://github.com/example/aerial-config"},
+		{name: "ssh URL", raw: "ssh://git@github.com/example/aerial-config.git", want: "https://github.com/example/aerial-config"},
+		{name: "ssh URL with port", raw: "ssh://git@github.com:22/example/aerial-config.git", want: "https://github.com/example/aerial-config"},
+		{name: "scp git remote", raw: "git@github.com:example/aerial-config.git", want: "https://github.com/example/aerial-config"},
+		{name: "scp git remote without suffix", raw: "git@gitlab.example.com:team/aerial-config", want: "https://gitlab.example.com/team/aerial-config"},
+		{name: "rejects http", raw: "http://github.com/example/aerial-config", want: ""},
+		{name: "rejects https userinfo", raw: "https://user:pass@github.com/example/aerial-config", want: ""},
+		{name: "rejects query string", raw: "https://github.com/example/aerial-config?tab=readme", want: ""},
+		{name: "rejects fragment", raw: "https://github.com/example/aerial-config#top", want: ""},
+		{name: "rejects bare host", raw: "https://github.com/", want: ""},
+		{name: "rejects javascript", raw: "javascript:alert(1)", want: ""},
+		{name: "rejects empty", raw: "   ", want: ""},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, normalizeConfigRepoURL(tc.raw))
+		})
+	}
 }

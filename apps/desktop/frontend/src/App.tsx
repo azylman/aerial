@@ -366,7 +366,7 @@ export function App({
           onRefreshLogs={() => void refreshLogs()}
           onCopyDiagnostics={() => bridge.buildDiagnostics()}
           onOpenLogFolder={() => void openLink('open log folder', () => bridge.openLogFolder())}
-          onOpenURL={(url) => void openLink('open release notes', () => bridge.openURL(url))}
+          onOpenURL={(url) => void openLink('open link', () => bridge.openURL(url))}
           onProfileRender={onProfileRender}
         />
       </Suspense>
