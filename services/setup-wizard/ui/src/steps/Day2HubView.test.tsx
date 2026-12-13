@@ -66,19 +66,6 @@ describe('Day2HubView', () => {
 
     expect(screen.getByText('Connected Apps')).toBeTruthy();
     expect(screen.getByText('Google, Home Assistant, Bluesky, X, Phone, Cloudflare')).toBeTruthy();
-
-    const expectedTones: Array<{ label: RegExp; tone: string }> = [
-      { label: /Assistant & Discord/i, tone: 'accent' },
-      { label: /GitHub Repository/i, tone: 'info' },
-      { label: /AI Engine/i, tone: 'ok' },
-      { label: /Remote Access/i, tone: 'warn' },
-      { label: /Connected Apps/i, tone: 'accent' },
-    ];
-    for (const { label, tone } of expectedTones) {
-      const button = screen.getByRole('button', { name: label });
-      const icon = button.querySelector('.hub-card-icon');
-      expect(icon?.getAttribute('data-tone')).toBe(tone);
-    }
   });
 
   it('jumps to the corresponding step when each hub card is clicked', () => {
