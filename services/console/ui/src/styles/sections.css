@@ -1,5 +1,5 @@
 /* Section chrome shared by every view: summary bar, section title bars and badges,
-   idle rows, pulse dots and the live timer badge (Warm Stone & Ink daylight surfaces). */
+   idle rows, pulse dots and the live timer badge. */
 
 /* --- SUMMARY BAR --- */
 .summary-bar {
@@ -18,7 +18,9 @@
     border-radius: 10px;
     padding: 1.25rem;
     box-shadow: var(--ae-glass-highlight), var(--ae-glass-shadow-sm);
-    transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    transition-property: border-color, box-shadow, transform;
+    transition-duration: 0.3s;
+    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
     overflow: hidden;
 }
 
@@ -53,10 +55,10 @@
     margin-top: 0.4rem;
 }
 
-.text-success { color: var(--accent-emerald, #15803d) !important; }
-.text-danger { color: var(--accent-crimson, #b91c1c) !important; }
-.text-cyan { color: var(--accent-primary, #c2410c) !important; }
-.text-warning { color: var(--accent-amber, #b45309) !important; }
+.text-success { color: var(--accent-emerald) !important; }
+.text-danger { color: var(--accent-crimson) !important; }
+.text-cyan { color: var(--accent-primary) !important; }
+.text-warning { color: var(--accent-amber) !important; }
 
 /* --- SECTION TITLE BAR --- */
 .section-title-bar {
@@ -99,33 +101,33 @@
 /* --- LIVE AGENT TASK QUEUE --- */
 
 .section-badge.live {
-    background: rgba(21, 128, 61, 0.12);
-    color: var(--accent-emerald, #15803d);
-    border-color: rgba(21, 128, 61, 0.3);
+    background: rgb(var(--ae-ok-rgb) / 0.12);
+    color: var(--accent-emerald);
+    border-color: rgb(var(--ae-ok-rgb) / 0.3);
 }
 
 .section-badge.active, .section-badge.building {
-    background: rgba(194, 65, 12, 0.12);
-    color: var(--accent-primary, #c2410c);
-    border-color: rgba(194, 65, 12, 0.3);
+    background: rgb(var(--ae-accent-rgb) / 0.12);
+    color: var(--accent-primary);
+    border-color: rgb(var(--ae-accent-rgb) / 0.3);
 }
 
 .section-badge.failed {
-    background: rgba(185, 28, 28, 0.12);
-    color: var(--accent-crimson, #b91c1c);
-    border-color: rgba(185, 28, 28, 0.3);
+    background: rgb(var(--ae-danger-rgb) / 0.12);
+    color: var(--accent-crimson);
+    border-color: rgb(var(--ae-danger-rgb) / 0.3);
 }
 
 .section-badge.swapping {
-    background: rgba(67, 56, 202, 0.12);
-    color: var(--accent-indigo, #4338ca);
-    border-color: rgba(67, 56, 202, 0.3);
+    background: rgb(var(--ae-info-rgb) / 0.12);
+    color: var(--accent-indigo);
+    border-color: rgb(var(--ae-info-rgb) / 0.3);
 }
 
 .section-badge.pulling {
-    background: rgba(194, 65, 12, 0.12);
-    color: var(--accent-primary, #c2410c);
-    border-color: rgba(194, 65, 12, 0.3);
+    background: rgb(var(--ae-accent-rgb) / 0.12);
+    color: var(--accent-primary);
+    border-color: rgb(var(--ae-accent-rgb) / 0.3);
 }
 
 .deploy-timer-badge {
@@ -144,7 +146,7 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background-color: var(--accent-primary, #c2410c);
+    background-color: var(--accent-primary);
 }
 
 html.motion-ready .pulse-indicator {
@@ -162,7 +164,7 @@ html.motion-ready .pulse-indicator {
     display: flex;
     align-items: center;
     gap: 0.6rem;
-    color: var(--accent-emerald, #15803d);
+    color: var(--accent-emerald);
 }
 
 /* --- SERVICES GRID --- */
@@ -181,11 +183,11 @@ html.motion-ready .pulse-indicator {
 }
 
 .pulse-dot.healthy {
-    background-color: var(--accent-emerald, #15803d);
+    background-color: var(--accent-emerald);
 }
 
 .pulse-dot.unhealthy {
-    background-color: var(--accent-crimson, #b91c1c);
+    background-color: var(--accent-crimson);
 }
 
 .pulse-dot.unhealthy::after {
@@ -196,7 +198,7 @@ html.motion-ready .pulse-indicator {
     width: 16px;
     height: 16px;
     border-radius: 50%;
-    border: 1.5px solid var(--accent-crimson, #b91c1c);
+    border: 1.5px solid var(--accent-crimson);
 }
 
 html.motion-ready .pulse-dot.unhealthy::after {
@@ -249,13 +251,13 @@ html.motion-ready .pulse-dot.unhealthy::after {
 
 @media (prefers-reduced-motion: reduce) {
     .summary-card {
-        transition: none;
+        transition: none !important;
     }
     .summary-card:hover {
         transform: none;
     }
     html.motion-ready .pulse-indicator,
     html.motion-ready .pulse-dot.unhealthy::after {
-        animation: none;
+        animation: none !important;
     }
 }
