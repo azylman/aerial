@@ -426,14 +426,18 @@ describe('Aerial Desktop Settings View', () => {
     render(<App bridge={bridge} />);
 
     expect(await screen.findByRole('heading', { name: 'Aerial Settings' }, { timeout: 3000 })).toBeTruthy();
-    expect(screen.getByText('4 cores · 10 GB memory')).toBeTruthy();
-    expect(screen.getByText('2 cores · 8 GB memory')).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Resource presets' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Casual' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Light dev' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Heavy' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Standard/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Compact/i })).toBeNull();
     expect(screen.queryByText(/GiB/)).toBeNull();
     expect(screen.queryByText(/Re-pull VM Image/i)).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: /Compact/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Casual' }));
     await waitFor(() => {
-      expect(bridge.setResourceProfile).toHaveBeenCalledWith('compact');
+      expect(bridge.setVMResources).toHaveBeenCalledWith(2, 8);
     });
 
     const launchSwitch = screen.getByRole('switch', { name: 'Launch at Login' });
@@ -728,11 +732,12 @@ describe('Settings VM Sizing and Build Concurrency', () => {
     render(<App bridge={bridge} view="settings" />);
 
     const cpuSlider = await screen.findByLabelText('CPU cores');
-    expect(screen.getByText(/Host capacity: 4 cores · 8 GB memory/)).toBeTruthy();
+    expect(screen.getByText('Host: 4 cores · 8 GB')).toBeTruthy();
 
-    // Standard (10 GB) and Compact (8 GB) exceed max_memory_gib (6 GB), so both are disabled.
-    expect((screen.getByRole('button', { name: /Standard/i }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole('button', { name: /Compact/i }) as HTMLButtonElement).disabled).toBe(true);
+    // All tiers (8 GB, 12 GB, 24 GB) exceed max_memory_gib (6 GB), so all three are disabled.
+    expect((screen.getByRole('button', { name: 'Casual' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Light dev' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Heavy' }) as HTMLButtonElement).disabled).toBe(true);
 
     // Dragging CPU slider only commits on release.
     fireEvent.change(cpuSlider, { target: { value: '3' } });
@@ -754,6 +759,52 @@ describe('Settings VM Sizing and Build Concurrency', () => {
     await waitFor(() => {
       expect(bridge.setBuildConcurrency).toHaveBeenCalledWith(4);
     });
+  });
+
+  it('snaps both sliders on Light dev / Heavy quick-jump click and marks active tier pressed', async () => {
+    const { bridge } = createMockBridge(
+      { state: 'running', cpus: 4, memory_gib: 12 },
+      { desktop_version: 'v0.2.0', vm_version: 'v0.1.0' },
+      undefined,
+      {
+        status: { state: 'running', cpus: 4, memory_gib: 12 },
+        profile: 'custom',
+        vm_resources: { cpus: 4, memory_gib: 12 },
+        resource_limits: {
+          min_cpus: 2,
+          max_cpus: 12,
+          min_memory_gib: 4,
+          max_memory_gib: 32,
+          host_cpus: 14,
+          host_memory_gib: 64,
+        },
+        supports_resource_profile: true,
+        supports_keep_awake: true,
+        setup_complete: true,
+      },
+    );
+
+    render(<App bridge={bridge} view="settings" />);
+
+    expect(await screen.findByText('Host: 14 cores · 64 GB')).toBeTruthy();
+    expect(screen.getByText('Click a tier to snap both, or drag either bar.')).toBeTruthy();
+
+    const casualBtn = screen.getByRole('button', { name: 'Casual' }) as HTMLButtonElement;
+    const lightDevBtn = screen.getByRole('button', { name: 'Light dev' }) as HTMLButtonElement;
+    const heavyBtn = screen.getByRole('button', { name: 'Heavy' }) as HTMLButtonElement;
+
+    expect(casualBtn.disabled).toBe(false);
+    expect(lightDevBtn.disabled).toBe(false);
+    expect(heavyBtn.disabled).toBe(false);
+    expect(lightDevBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(heavyBtn.getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(heavyBtn);
+    await waitFor(() => {
+      expect(bridge.setVMResources).toHaveBeenCalledWith(8, 24);
+    });
+    expect(heavyBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(lightDevBtn.getAttribute('aria-pressed')).toBe('false');
   });
 
   it('disables build concurrency slider when unavailable', async () => {
