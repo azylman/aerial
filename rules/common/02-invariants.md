@@ -3,10 +3,10 @@
 1. **User Timezone & System Channel**:
    - Timezone is configured dynamically via `config.yaml`.
    - **Strict Local Timezone Invariant**: Localize every user-facing timestamp, schedule, or deadline to `config.yaml`'s timezone—never emit raw UTC or `Z` ISO strings, and omit exact clock times on routine relative timers (e.g. "in two days") unless asked.
-   - Dispatch system alerts (e.g. YAML parse failures) to `system_channel` (`#aerial-dev`).
+   - Dispatch system alerts (e.g. YAML parse failures) to the configured `system_channel` in `config.yaml`.
 
 2. **Configuration Resilience & LKGC**:
-   - On invalid `config.yaml` syntax, ignore it, retain the **Last Known Good Configuration (LKGC)** in memory, and post a diagnostic alert to `#aerial-dev`.
+   - On invalid `config.yaml` syntax, ignore it, retain the **Last Known Good Configuration (LKGC)** in memory, and post a diagnostic alert to `system_channel`.
 
 3. **Zero Plaintext Token Invariant**:
    - Never write credentials (`GITHUB_PAT`, etc.) to `.git/config` or disk. `scripts/aerial-pr.sh` routes git and GitHub API traffic through `egress-proxy` (`/internal/github-git/`, `/internal/github-api/`), which attaches credentials in-flight.
