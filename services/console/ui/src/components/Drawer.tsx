@@ -12,7 +12,7 @@ import type { BuildDetailAPIResponse, DocketTaskLookup } from '../api/types';
 import { taskDrawerTitle } from '../features/docket/model';
 import { buildDrawerLabel } from '../store/selectors';
 import { type ConsoleState, type DrawerState, useConsoleStore } from '../store/store';
-import { Icon } from './Icon';
+import { Icon, type IconName } from './Icon';
 import './Drawer.css';
 
 export type OpenDrawer = Exclude<DrawerState, { readonly kind: 'closed' }>;
@@ -20,6 +20,12 @@ export type OpenDrawer = Exclude<DrawerState, { readonly kind: 'closed' }>;
 /** Body component per drawer kind; each receives its own narrowed target. */
 export type DrawerPanels = {
   readonly [K in OpenDrawer['kind']]: ComponentType<{ readonly target: Extract<OpenDrawer, { readonly kind: K }> }>;
+};
+
+const DRAWER_ICON: Readonly<Record<OpenDrawer['kind'], IconName>> = {
+  service: 'bolt',
+  build: 'wrench',
+  task: 'checklist',
 };
 
 /**
@@ -33,9 +39,9 @@ export function drawerTitle(
 ): string {
   switch (drawer.kind) {
     case 'service':
-      return `DIAGNOSTICS // ${drawer.name.toUpperCase()}`;
+      return `Diagnostics · ${drawer.name}`;
     case 'build':
-      return `BUILD // ${buildDrawerLabel(buildDetail, drawer.id).toUpperCase()}`;
+      return `Build · ${buildDrawerLabel(buildDetail, drawer.id)}`;
     case 'task':
       return taskDrawerTitle(drawer.id, taskDetail);
   }
@@ -141,7 +147,7 @@ function DrawerPanel({
       <div className="drawer-header">
         <div className="drawer-title">
           <span className="drawer-icon">
-            <Icon name="bolt" size={16} />
+            <Icon name={drawer ? DRAWER_ICON[drawer.kind] : 'bolt'} size={16} />
           </span>
           {drawer ? <DrawerHeading drawer={drawer} id={titleId} /> : <h3 id={titleId} />}
         </div>

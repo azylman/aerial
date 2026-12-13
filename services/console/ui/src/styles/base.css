@@ -174,13 +174,21 @@ body::after {
     border-bottom: 0.5px solid var(--ae-glass-hairline);
     box-shadow: var(--ae-glass-highlight), var(--ae-glass-shadow-sm);
     padding: 8px 20px;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    margin-bottom: 0;
+}
+
+.hud-header-inner {
+    max-width: 1440px;
+    margin: 0 auto;
+    width: 100%;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 14px;
     flex-wrap: wrap;
-    position: relative;
-    margin-bottom: 0;
 }
 
 .hud-header::before {
@@ -469,9 +477,9 @@ body::after {
 
 /* View Panels with strict active visibility */
 .view-panel {
-    max-width: none;
+    max-width: 1440px;
     width: 100%;
-    margin: 0;
+    margin: 0 auto;
     padding: 16px 20px;
     display: flex;
     flex-direction: column;
@@ -501,6 +509,8 @@ body::after {
     .hud-header {
         padding: 8px 12px;
         min-height: auto;
+    }
+    .hud-header-inner {
         gap: 8px;
     }
     .cmd-left {

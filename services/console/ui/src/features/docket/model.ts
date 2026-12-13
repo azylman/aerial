@@ -61,7 +61,7 @@ export const taskMissing = (id: number, detail: DocketTaskLookup | null): boolea
 /** Drawer header: the id until the task arrives, then the id and title. */
 export function taskDrawerTitle(id: number, detail: DocketTaskLookup | null): string {
   const task = resolveTaskDetail(id, detail);
-  return task === null || task.title === '' ? `TASK // #${id}` : `TASK // #${id} ${task.title.toUpperCase()}`;
+  return task === null || task.title === '' ? `Task · #${id}` : `Task · #${id} ${task.title}`;
 }
 
 export type GraphGroupKey = 'parent' | 'blocked_by' | 'blocks' | 'subtasks' | 'related';

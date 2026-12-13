@@ -1,13 +1,19 @@
 import { type RefObject, useEffect, useRef } from 'react';
+import { TABS } from '../components/TabBar';
 import { type TabId, useConsoleStore } from '../store/store';
 
 // Global keyboard shortcuts:
 //   '/'      focuses the active view's search box (unless already typing in a field)
+//   '1'-'6'  switches activeTab to the corresponding tab in TABS order (outside editable fields)
 //   Escape   clears and blurs that search box when it has focus
 // Escape with a drawer open belongs to the drawer (see Drawer.tsx), so it is ignored here.
 // Views opt in by registering their search input with useSearchShortcutTarget; no DOM queries.
 
-export type ShortcutAction = 'none' | 'focusSearch' | 'clearSearch';
+export type ShortcutAction =
+  | 'none'
+  | 'focusSearch'
+  | 'clearSearch'
+  | { readonly type: 'switchTab'; readonly tab: TabId };
 
 export interface ShortcutContext {
   readonly key: string;
@@ -22,6 +28,10 @@ export function resolveShortcut(ctx: ShortcutContext): ShortcutAction {
   if (ctx.drawerOpen || ctx.modifier) return 'none';
   if (ctx.key === '/' && ctx.hasSearch && !ctx.inEditable) return 'focusSearch';
   if (ctx.key === 'Escape' && ctx.inSearch) return 'clearSearch';
+  if (!ctx.inEditable && ctx.key.length === 1 && ctx.key >= '1' && ctx.key <= '6') {
+    const tab = TABS[Number(ctx.key) - 1]?.id;
+    if (tab !== undefined) return { type: 'switchTab', tab };
+  }
   return 'none';
 }
 
@@ -79,6 +89,10 @@ export function useKeyboardShortcuts(activeTab: TabId): void {
       } else if (action === 'clearSearch') {
         target?.clear.current();
         input?.blur();
+      } else if (typeof action === 'object' && action.type === 'switchTab') {
+        event.preventDefault();
+        useConsoleStore.getState().setActiveTab(action.tab);
+        if (window.scrollY !== 0) window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
       }
     };
     window.addEventListener('keydown', onKeyDown);

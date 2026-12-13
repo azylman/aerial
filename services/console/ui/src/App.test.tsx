@@ -353,7 +353,7 @@ describe('App with a fully seeded store', () => {
     // One synchronous act, no flush: clicking a build card expands its inline DAG, and clicking a chunk opens the drawer.
     act(() => screen.getByText('Console React rewrite #1').click());
     act(() => screen.getByText('Scaffold for Console React rewrite').click());
-    expect(screen.getByRole('dialog', { name: 'BUILD // BUILD-1794100000-C046DE69' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Build · build-1794100000-c046de69' })).toBeTruthy();
     expect(screen.getByText('BUILD CHUNK DAG (3)')).toBeTruthy();
   });
 
@@ -365,7 +365,7 @@ describe('App with a fully seeded store', () => {
     await flush();
     await act(async () => useConsoleStore.getState().openDrawer({ kind: 'task', id: 201 }));
     await flush();
-    expect(screen.getByRole('dialog', { name: 'TASK // #201 KIOSK WIDGET REFRESH STEP 1' })).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Task · #201 Kiosk widget refresh step 1' })).toBeTruthy();
     expect(screen.getByText('COMMENTS (2)')).toBeTruthy();
   });
 });
