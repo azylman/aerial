@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
 	"log/slog"
@@ -207,6 +208,30 @@ func SetupHealthMux() *http.ServeMux {
 	return httpkit.SetupHealthMux("vanadis-restate", promhttp.Handler())
 }
 
+type buildConcurrencyResponse struct {
+	MaxActiveChunks int  `json:"max_active_chunks"`
+	Configured      bool `json:"configured"`
+	Min             int  `json:"min"`
+	Max             int  `json:"max"`
+	Default         int  `json:"default"`
+}
+
+func buildConcurrencyHandler(read func() (int, bool)) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		limit, configured := read()
+		w.Header().Set("Content-Type", "application/json")
+		if err := json.NewEncoder(w).Encode(buildConcurrencyResponse{
+			MaxActiveChunks: limit,
+			Configured:      configured,
+			Min:             MinMaxActiveChunks,
+			Max:             MaxMaxActiveChunks,
+			Default:         DefaultMaxActiveChunks,
+		}); err != nil {
+			slog.Warn("[vanadis-restate] encode build concurrency response failed", "error", err)
+		}
+	}
+}
+
 // requireStartupConfig rejects a config missing the settings RunApp needs
 // before it connects to anything.
 func requireStartupConfig(cfg Config) error {
@@ -248,7 +273,10 @@ func RunApp(ctx context.Context, cfg Config) error {
 		return oops.In(errDomain).Wrapf(sErr, "verify nats jetstream")
 	}
 
+	concurrencySetting := newMaxActiveChunksSetting(cfg.ServiceConfigPath, os.ReadFile, time.Now, slog.Default())
+
 	healthMux := SetupHealthMux()
+	healthMux.HandleFunc("GET /internal/config/build-concurrency", buildConcurrencyHandler(concurrencySetting.Current))
 	healthServer := &http.Server{
 		Handler:      healthMux,
 		ReadTimeout:  15 * time.Second,
@@ -294,6 +322,7 @@ func RunApp(ctx context.Context, cfg Config) error {
 	exec := executor.NewExecutor(cfg.ShareRoot, eriClient, bus, "", cfg.GitHubOwner, newGitHubHTTPClient(ghSource, nil, 30*time.Second))
 
 	restateObj := build.NewBuildObjectWithAgent(cfg.VanadisURL, cfg.AgentName, tracing.Client(&http.Client{Timeout: 30 * time.Second})).WithAuthority(pgStore, exec)
+	restateObj.MaxActiveChunksFn = concurrencySetting.CurrentLimit
 	routerSvc := router.NewBuildRouterServiceWithAgent(pgStore, cfg.AgentName)
 	restateServer, bindErr := bindRestateServices(cfg.AgentName, restateObj, routerSvc, prstate.NewSessionEriEffector(eriClient), prstate.NewBusFactPublisher(bus),
 		prstate.NewGitHubClient(newGitHubHTTPClient(ghSource, nil, 30*time.Second), "", ""),
