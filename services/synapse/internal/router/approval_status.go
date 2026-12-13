@@ -72,7 +72,7 @@ func (s *RouterServer) syncMaintainerApprovalStatus(ctx context.Context, repo, a
 }
 
 func (s *RouterServer) resolveApprovalStatus(ctx context.Context, qualifiedRepo, owner, action string, pr GitHubPullRequest) (string, string, error) {
-	if isSameRepoHead(qualifiedRepo, pr.Head) && s.isTrustedSelfRegistrationAuthor(pr.User.Login) {
+	if isSameRepoHead(qualifiedRepo, pr.Head) && s.isTrustedSelfRegistrationAuthor(ctx, pr.User.Login) {
 		return commitStatusSuccess, "Trusted contributor on same-repo branch", nil
 	}
 	reviews, err := s.fetchPRReviews(ctx, qualifiedRepo, pr.Number)
