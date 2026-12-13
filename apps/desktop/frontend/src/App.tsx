@@ -286,6 +286,9 @@ export function App({
 
     const unsubscribe = bridge.subscribe({
       onStatus: (st) => {
+        if (st.state !== 'running') {
+          setConfirmingStop(false);
+        }
         useDesktopStore.getState().setStatus(st);
       },
       onProgress: (prog) => {
@@ -295,6 +298,9 @@ export function App({
         useDesktopStore.getState().setProfile(prof);
       },
       onSnapshot: (snap) => {
+        if (snap.status.state !== 'running') {
+          setConfirmingStop(false);
+        }
         useDesktopStore.getState().hydrateSnapshot(snap);
       },
       onLog: (line) => {
@@ -327,6 +333,7 @@ export function App({
     }
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape') {
+        setConfirmingStop(false);
         void bridge.hide().catch(() => undefined);
         return;
       }
@@ -340,9 +347,14 @@ export function App({
         }
       }
     }
+    function handleWindowBlur() {
+      setConfirmingStop(false);
+    }
     window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('blur', handleWindowBlur);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('blur', handleWindowBlur);
     };
   }, [activeView, bridge]);
 
@@ -381,6 +393,7 @@ export function App({
     try {
       await fn();
       if (hideOnSuccess) {
+        setConfirmingStop(false);
         void bridge.hide().catch(() => undefined);
       }
     } catch (err: unknown) {
@@ -690,23 +703,27 @@ export function App({
                 {showStopConfirm ? (
                   <>
                     <button
-                      type="button"
-                      className="runtime-seg-btn"
-                      onClick={() => setConfirmingStop(false)}
-                    >
-                      Cancel
-                    </button>
-                    <button
+                      key="confirm-stop"
                       type="button"
                       className="runtime-seg-btn runtime-seg-btn--danger-solid"
                       onClick={() => void runAction('stop', () => bridge.stop())}
                     >
                       Confirm Stop
                     </button>
+                    <button
+                      key="cancel-stop"
+                      type="button"
+                      className="runtime-seg-btn"
+                      autoFocus
+                      onClick={() => setConfirmingStop(false)}
+                    >
+                      Cancel
+                    </button>
                   </>
                 ) : (
                   <>
                     <button
+                      key="restart"
                       type="button"
                       className="runtime-seg-btn"
                       disabled={isBusy}
@@ -715,6 +732,7 @@ export function App({
                       {busyAction === 'restart' ? 'Restarting...' : 'Restart'}
                     </button>
                     <button
+                      key="stop"
                       type="button"
                       className="runtime-seg-btn runtime-seg-btn--danger"
                       disabled={isBusy}

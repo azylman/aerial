@@ -104,6 +104,9 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 	})
 	svc.SetPopoverResizer(func(height int) {
 		window.SetSize(340, height)
+		if systemTray != nil && window.IsVisible() {
+			_ = systemTray.PositionWindow(window, 6)
+		}
 	})
 
 	onboardingWin := app.Window.NewWithOptions(application.WebviewWindowOptions{

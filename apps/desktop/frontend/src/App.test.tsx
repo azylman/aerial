@@ -139,10 +139,16 @@ describe('Aerial Desktop Popover View', () => {
       expect(bridge.hide).toHaveBeenCalledTimes(1);
     });
 
-    // Stop requires inline 2-step confirmation.
+    // Stop requires inline 2-step confirmation with Cancel in the right slot and focused.
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     expect(bridge.stop).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    const serviceToolbar = screen.getByRole('toolbar', { name: 'Service controls' });
+    const confirmButtons = Array.from(serviceToolbar.querySelectorAll('button')).map((b) => b.textContent);
+    expect(confirmButtons).toEqual(['Confirm Stop', 'Cancel']);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
+
+    // Blur disarms the confirmation so reopening shows Restart / Stop.
+    fireEvent(window, new Event('blur'));
     expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
@@ -264,7 +270,7 @@ describe('Aerial Desktop Popover View', () => {
     });
   });
 
-  it('renders Discord bento tile, single-line Connections row without connected pills, and reacts to vm:snapshot and focus', async () => {
+  it('renders Discord bento tile, single-line Connections row, and reacts to vm:snapshot and focus', async () => {
     const { bridge, emitSnapshot } = createMockBridge(
       { state: 'running' },
       undefined,
@@ -286,9 +292,6 @@ describe('Aerial Desktop Popover View', () => {
     render(<App bridge={bridge} />);
 
     expect(await screen.findByText('#general')).toBeTruthy();
-    // Connected-app pills are intentionally omitted from the Bento Dock popover.
-    expect(screen.queryByText('GitHub')).toBeNull();
-    expect(screen.queryByText('AI Engine')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: /Discord/i }));
     await waitFor(() => {

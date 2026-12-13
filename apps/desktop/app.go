@@ -34,6 +34,7 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 	}
 
 	var quitting atomic.Bool
+	var systemTray *application.SystemTray
 
 	app := application.New(application.Options{
 		Name:        "Aerial",
@@ -101,6 +102,9 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 	})
 	svc.SetPopoverResizer(func(height int) {
 		window.SetSize(340, height)
+		if systemTray != nil && window.IsVisible() {
+			_ = systemTray.PositionWindow(window, 6)
+		}
 	})
 
 	onboardingWin := app.Window.NewWithOptions(application.WebviewWindowOptions{
@@ -188,7 +192,7 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 		return nil, oops.In(errDomain).Wrapf(err, "build tray icon set")
 	}
 
-	systemTray := app.SystemTray.New()
+	systemTray = app.SystemTray.New()
 	systemTray.SetTemplateIcon(trayIcons.iconForState(svc.Snapshot().Status.State))
 	systemTray.AttachWindow(window).WindowOffset(6)
 	systemTray.OnClick(func() {
