@@ -92,8 +92,7 @@ Aerial operates on a strict **Multi-Repository Architecture & Separation of Conc
 - Peripheral display UIs and standalone daemon microservices or hardware bridges live in separate optional repositories (initialized via `scripts/aerial-pr.sh init <repo>`).
 
 ### 4. Two-Step Feature Rule & Precedence
-- **Two-Step Feature Rule & Cross-Repo Sequencing (Vanadis Build by Default)**: When introducing a feature or migration that spans engine/service or peripheral repositories and user configuration or Kubernetes manifests (`azylman/aerial-config`), or requires ordered cross-repo rollouts:
-  1. **Upstream Chunks (`azylman/aerial`, peripheral/sidecar repos)**: Ship the schema field, endpoint, parsing, and runtime behavior in the upstream service repo(s) first.
-  2. **Downstream Chunk (`azylman/aerial-config`)**: Enable the configuration or update Kubernetes manifests in `aerial-config` (`config.yaml`, `k8s/*.yaml`, or rules) after upstream support merges.
-  - **Default Execution via Vanadis (`vanadis` MCP `create_build`)**: Always propose and enqueue Two-Step and multi-repo rollouts as a **single multi-chunk Vanadis build** using per-chunk `"repo"` fields ordered by deployment dependency—never submit Step 1 manually via `aerial-pr.sh submit` and pause waiting for deployment wakes before starting Step 2.
-- **Precedence**: Rules and persona overrides resolve strictly per the **Instruction Precedence Hierarchy**. Custom skills in `/share/aerial-config/custom-skills/` take highest priority, shadowing built-in skills of the same name in `~/.gemini/config/skills`.
+- **Two-Step Feature Rule (Cross-Repo Sequencing)**: When introducing a feature or migration that spans engine/service or peripheral repositories and `azylman/aerial-config`:
+  1. **Upstream (`azylman/aerial`, peripheral/sidecar repos)**: Ship the schema field, endpoint, parsing, and runtime behavior first.
+  2. **Downstream (`azylman/aerial-config`)**: Enable configuration or update Kubernetes manifests (`config.yaml`, `k8s/*.yaml`, or rules) after upstream support merges (see `04-engineering.md` for Vanadis build routing).
+- **Custom Skills Precedence**: Custom skills in `/share/aerial-config/custom-skills/` take highest priority, shadowing built-in skills of the same name in `~/.gemini/config/skills` (for rule precedence, see `rules/common/02-invariants.md` Rule 5).
