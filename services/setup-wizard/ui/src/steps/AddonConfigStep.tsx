@@ -2005,7 +2005,8 @@ export default function AddonConfigStep() {
 
         {submitState.kind === 'success' ? (
           <>
-            {currentAddon !== 'google' && currentAddon !== 'x' ? (
+            {currentAddon !== 'google' &&
+            !(currentAddon === 'x' && validXCallbackBase && activeXAccounts.length > 0) ? (
               <StatusBanner variant="success" message={submitState.message} />
             ) : null}
             {submitState.response.twilio_webhooks_status === 'wired' ? (
