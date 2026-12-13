@@ -166,7 +166,7 @@ const TASK_TEXTS = ['LIVE DISPATCH STREAM', 'RECENT TASK EXECUTION HISTORY', '3 
 
 /** aerial-vision: degraded, 43871s uptime -> 12h 11m. */
 const DRAWER_TEXTS = [
-  'DIAGNOSTICS // AERIAL-VISION',
+  'Diagnostics · aerial-vision',
   'SERVICE NAME',
   'HEALTH STATUS',
   'UPTIME CONTEXT',
@@ -353,7 +353,7 @@ const OPEN_BUILD_ONE: readonly Step[] = [
   ...settleBuilds('SHOWING 25 / 25 BUILDS'),
   { kind: 'openDrawer', text: 'Console React rewrite #1' },
   { kind: 'click', selector: '#builds-view .build-card.expanded .build-dag-node' },
-  { kind: 'openDrawer', text: 'BUILD // CONSOLE REACT REWRITE #1' },
+  { kind: 'openDrawer', text: 'Build · Console React rewrite #1' },
 ];
 
 /**
@@ -362,7 +362,7 @@ const OPEN_BUILD_ONE: readonly Step[] = [
  * markdown instructions: an h2, a bullet list with bold and inline code, and a fenced code block.
  */
 const BUILD_DRAWER_TEXTS = [
-  'BUILD // CONSOLE REACT REWRITE #1',
+  'Build · Console React rewrite #1',
   'TIER 1',
   'build-1794100000-c046de69',
   'OBJECTIVE',
@@ -431,7 +431,7 @@ const docketExpect = (texts: readonly string[], counts: readonly CountExpectatio
 /** Opens task #207 from its card and waits for its detail (the header gains the title). */
 const OPEN_TASK_207: readonly Step[] = [
   { kind: 'openDrawer', text: 'Kiosk widget refresh step 2' },
-  { kind: 'openDrawer', text: 'TASK // #207 KIOSK WIDGET REFRESH STEP 2' },
+  { kind: 'openDrawer', text: 'Task · #207 Kiosk widget refresh step 2' },
 ];
 
 export const CONSOLE_ROWS: readonly ConsoleRow[] = [
@@ -452,6 +452,12 @@ export const CONSOLE_ROWS: readonly ConsoleRow[] = [
     start: '#tasks',
     steps: [{ kind: 'keyTab', tab: 'Memory', key: 'Enter' }],
     expect: { hash: '#memory', activeTab: 'Memory', badges: BADGES_ALL, texts: [...BRAND, PERMET_STABLE], counts: SHELL_COUNTS },
+  },
+  {
+    name: 'shell: numeric shortcut switches tabs',
+    start: '#telemetry',
+    steps: [{ kind: 'clickTab', tab: 'Overview' }, { kind: 'press', key: '5' }],
+    expect: { hash: '#builds', activeTab: 'Builds', badges: BADGES_ALL, texts: [...BRAND, PERMET_STABLE], counts: SHELL_COUNTS },
   },
   {
     name: 'shell: schedules deep link never polls status',
@@ -700,7 +706,7 @@ export const CONSOLE_ROWS: readonly ConsoleRow[] = [
     name: 'docket: a task drawer shows its graph and a node retargets it',
     start: '#docket',
     steps: [...OPEN_TASK_207, { kind: 'click', selector: '.diagnostic-drawer.active .docket-graph-parent .docket-node' }],
-    expect: docketExpect(['TASK // #201 KIOSK WIDGET REFRESH STEP 1', 'Deliver kiosk widget refresh step 1.', 'SUBTASKS', 'RELATED', 'COMMENTS (2)', 'operator', '30m AGO'], [
+    expect: docketExpect(['Task · #201 Kiosk widget refresh step 1', 'Deliver kiosk widget refresh step 1.', 'SUBTASKS', 'RELATED', 'COMMENTS (2)', 'operator', '30m AGO'], [
       { selector: '.diagnostic-drawer.active', count: 1 },
       { selector: '.diagnostic-drawer.active .docket-graph-parent', count: 0 },
       { selector: '.diagnostic-drawer.active .docket-graph-subtasks .docket-node', count: 4 },

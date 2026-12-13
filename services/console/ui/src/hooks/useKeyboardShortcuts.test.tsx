@@ -23,9 +23,19 @@ describe('resolveShortcut', () => {
     { name: 'Escape in the search clears it', ctx: { ...base, key: 'Escape', inSearch: true, inEditable: true }, want: 'clearSearch' },
     { name: 'Escape elsewhere does nothing', ctx: { ...base, key: 'Escape' }, want: 'none' },
     { name: 'drawer open owns every key', ctx: { ...base, key: 'Escape', inSearch: true, drawerOpen: true }, want: 'none' },
+    { name: "'1' switches to telemetry", ctx: { ...base, key: '1' }, want: { type: 'switchTab', tab: 'telemetry' } },
+    { name: "'2' switches to tasks", ctx: { ...base, key: '2' }, want: { type: 'switchTab', tab: 'tasks' } },
+    { name: "'3' switches to schedules", ctx: { ...base, key: '3' }, want: { type: 'switchTab', tab: 'schedules' } },
+    { name: "'4' switches to memory", ctx: { ...base, key: '4' }, want: { type: 'switchTab', tab: 'memory' } },
+    { name: "'5' switches to builds", ctx: { ...base, key: '5' }, want: { type: 'switchTab', tab: 'builds' } },
+    { name: "'6' switches to docket", ctx: { ...base, key: '6' }, want: { type: 'switchTab', tab: 'docket' } },
+    { name: "'1' while typing in a field types", ctx: { ...base, key: '1', inEditable: true }, want: 'none' },
+    { name: "'2' with modifier is ignored", ctx: { ...base, key: '2', modifier: true }, want: 'none' },
+    { name: "'3' with drawer open is ignored", ctx: { ...base, key: '3', drawerOpen: true }, want: 'none' },
+    { name: "'0' and '7' are out of range", ctx: { ...base, key: '7' }, want: 'none' },
     { name: 'other keys are ignored', ctx: { ...base, key: 'k' }, want: 'none' },
   ] as const)('$name', ({ ctx, want }) => {
-    expect(resolveShortcut(ctx)).toBe(want);
+    expect(resolveShortcut(ctx)).toEqual(want);
   });
 });
 
@@ -54,6 +64,7 @@ interface FlowRow {
   wantFocus: 'search' | 'other' | 'body';
   wantValue: string;
   wantPrevented: boolean;
+  wantTab?: TabId;
 }
 
 const flowRows: FlowRow[] = [
@@ -62,6 +73,8 @@ const flowRows: FlowRow[] = [
   { name: "'/' while typing elsewhere is ignored", activeTab: 'memory', searchTab: 'memory', focus: 'other', drawerOpen: false, key: '/', wantFocus: 'other', wantValue: 'abc', wantPrevented: false },
   { name: 'Escape clears and blurs the search', activeTab: 'schedules', searchTab: 'schedules', focus: 'search', drawerOpen: false, key: 'Escape', wantFocus: 'body', wantValue: '', wantPrevented: false },
   { name: 'Escape with a drawer open is left to the drawer', activeTab: 'builds', searchTab: 'builds', focus: 'search', drawerOpen: true, key: 'Escape', wantFocus: 'search', wantValue: 'abc', wantPrevented: false },
+  { name: "'5' switches to builds tab when unfocused", activeTab: 'telemetry', searchTab: 'memory', focus: 'body', drawerOpen: false, key: '5', wantFocus: 'body', wantValue: 'abc', wantPrevented: true, wantTab: 'builds' },
+  { name: "'5' while typing in a field does not switch tabs", activeTab: 'telemetry', searchTab: 'memory', focus: 'other', drawerOpen: false, key: '5', wantFocus: 'other', wantValue: 'abc', wantPrevented: false, wantTab: 'telemetry' },
 ];
 
 describe('useKeyboardShortcuts', () => {
@@ -69,7 +82,8 @@ describe('useKeyboardShortcuts', () => {
     useConsoleStore.setState(useConsoleStore.getInitialState(), true);
   });
 
-  it.each(flowRows)('$name', ({ activeTab, searchTab, focus, drawerOpen, key, wantFocus, wantValue, wantPrevented }) => {
+  it.each(flowRows)('$name', ({ activeTab, searchTab, focus, drawerOpen, key, wantFocus, wantValue, wantPrevented, wantTab }) => {
+    useConsoleStore.getState().setActiveTab(activeTab);
     const { getByLabelText, unmount } = render(<Harness activeTab={activeTab} searchTab={searchTab} />);
     const search = getByLabelText('search') as HTMLInputElement;
     const other = getByLabelText('other') as HTMLInputElement;
@@ -86,6 +100,7 @@ describe('useKeyboardShortcuts', () => {
     expect(document.activeElement).toBe(targets[wantFocus]);
     expect(search.value).toBe(wantValue);
     expect(prevented).toBe(wantPrevented);
+    if (wantTab !== undefined) expect(useConsoleStore.getState().ui.activeTab).toBe(wantTab);
 
     unmount();
     // Unmounting unregisters both the listener and the search target.
