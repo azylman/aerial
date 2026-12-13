@@ -1014,3 +1014,105 @@ func TestDefaultGitHubAppClient_CachesInstallationToken(t *testing.T) {
 
 	assert.Equal(t, int32(1), mintCalls.Load())
 }
+
+func TestHandleBootstrap_AdminUserAutoPopulation(t *testing.T) {
+	t.Parallel()
+
+	const botOwnerID = "111222333444555666"
+	const explicitAdminID = "999888777666555444"
+
+	tests := []struct {
+		name           string
+		reqAdminUser   string
+		preVerifyBot   bool
+		discordErr     error
+		wantAdminUsers []string
+		wantVerifyCall bool
+	}{
+		{
+			name:           "omitted admin_user auto-populates from bot owner",
+			wantAdminUsers: []string{botOwnerID},
+			wantVerifyCall: true,
+		},
+		{
+			name:           "explicit admin_user takes precedence over bot owner",
+			reqAdminUser:   explicitAdminID,
+			wantAdminUsers: []string{explicitAdminID},
+			wantVerifyCall: false,
+		},
+		{
+			name:           "reuses cached bot identity without re-verifying",
+			preVerifyBot:   true,
+			wantAdminUsers: []string{botOwnerID},
+			wantVerifyCall: false,
+		},
+		{
+			name:           "lookup failure does not fail bootstrap",
+			discordErr:     errors.New("discord unavailable"),
+			wantAdminUsers: nil,
+			wantVerifyCall: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			gh := &fakeGitHubApp{
+				pr: githubapp.PRResult{Number: 91, HTMLURL: "https://github.com/o/r/pull/91"},
+			}
+			disc := &fakeDiscord{
+				id: discordbot.BotIdentity{
+					ID:       "123",
+					Username: "aerial_bot",
+					OwnerID:  botOwnerID,
+				},
+				err: tc.discordErr,
+			}
+			s := NewServer(Deps{
+				K8s:       &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeFirstBoot}},
+				GitHubApp: gh,
+				Discord:   disc,
+			})
+			h := s.Handler()
+
+			if tc.preVerifyBot {
+				vrec := httptest.NewRecorder()
+				h.ServeHTTP(vrec, newLocalReq(http.MethodPost, "/api/discord/verify", map[string]string{
+					"bot_token": "bot-tok",
+				}))
+				require.Equal(t, http.StatusOK, vrec.Code)
+				assert.NotContains(t, vrec.Body.String(), botOwnerID)
+				disc.err = errors.New("should reuse cached bot identity")
+				disc.lastToken = ""
+			}
+
+			body := map[string]any{
+				"discord_bot_token":      "bot-tok",
+				"config_repo_url":        "https://github.com/o/r",
+				"github_app_id":          101,
+				"github_installation_id": 202,
+				"github_private_key_pem": "PEM",
+			}
+			if tc.reqAdminUser != "" {
+				body["admin_user"] = tc.reqAdminUser
+			}
+
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", body))
+			require.Equal(t, http.StatusOK, rec.Code)
+
+			patchedCfg := gh.lastPROpts.Files[configYAMLPath]
+			var parsed struct {
+				AdminUsers []string `yaml:"admin_users"`
+			}
+			require.NoError(t, yaml.Unmarshal([]byte(patchedCfg), &parsed))
+			assert.Equal(t, tc.wantAdminUsers, parsed.AdminUsers)
+			if tc.wantVerifyCall {
+				assert.Equal(t, "bot-tok", disc.lastToken)
+			} else {
+				assert.Empty(t, disc.lastToken)
+			}
+		})
+	}
+}

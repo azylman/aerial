@@ -794,6 +794,7 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		configRepoURL:   req.ConfigRepoURL,
 		systemChannelID: req.SystemChannelID,
 		timezone:        req.Timezone,
+		adminUser:       req.AdminUser,
 		provisionHB:     provisionHB,
 		prConfigured:    prParams.isConfigured(),
 		prParams:        prParams,
@@ -808,11 +809,15 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		"bootstrapped": true,
 	}
 
+	adminUser := strings.TrimSpace(req.AdminUser)
+	if adminUser == "" {
+		adminUser = prefetched.botOwnerID
+	}
 	cfgPatch := harness.BootstrapConfigPatch{
 		GitHubAppID:          prParams.AppID,
 		GitHubInstallationID: prParams.InstallationID,
 		Timezone:             req.Timezone,
-		AdminUser:            req.AdminUser,
+		AdminUser:            adminUser,
 		SystemChannel:        prefetched.systemChannel,
 	}
 	if err := s.openBootstrapConfigPR(r.Context(), prParams, prOpts, ruleContent, cfgPatch, req.SystemChannelID, prefetched, resp); err != nil {
@@ -829,6 +834,22 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, guard.SanitizeResponse(resp))
+}
+
+func (s *Server) resolveBootstrapBotOwnerID(ctx context.Context, discordToken string) string {
+	s.mu.Lock()
+	if s.cachedDiscordBot != nil && s.cachedDiscordBotToken == discordToken && s.cachedDiscordBot.OwnerID != "" {
+		ownerID := s.cachedDiscordBot.OwnerID
+		s.mu.Unlock()
+		return ownerID
+	}
+	s.mu.Unlock()
+
+	identity, err := s.deps.Discord.VerifyBotToken(ctx, discordToken)
+	if err != nil {
+		return ""
+	}
+	return identity.OwnerID
 }
 
 func (s *Server) resolveBootstrapSystemChannel(ctx context.Context, discordToken, channelID string) string {

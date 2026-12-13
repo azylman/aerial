@@ -60,6 +60,7 @@ type BotIdentity struct {
 	AvatarURL            string `json:"avatar_url,omitempty"`
 	InviteURL            string `json:"invite_url"`
 	MessageContentIntent *bool  `json:"message_content_intent,omitempty"`
+	OwnerID              string `json:"-"`
 }
 
 // Client verifies Discord bot tokens against the Discord REST API.
@@ -137,6 +138,7 @@ func (c *Client) VerifyBotToken(ctx context.Context, token string) (BotIdentity,
 		suggested = defaultAssistantName
 	}
 
+	messageContentIntent, ownerID := c.fetchApplicationMeta(ctx, trimmed)
 	return BotIdentity{
 		ID:                   strings.TrimSpace(user.ID),
 		Username:             strings.TrimSpace(user.Username),
@@ -144,7 +146,8 @@ func (c *Client) VerifyBotToken(ctx context.Context, token string) (BotIdentity,
 		SuggestedName:        suggested,
 		AvatarURL:            BuildAvatarURL(user.ID, user.Avatar),
 		InviteURL:            BuildInviteURL(strings.TrimSpace(user.ID)),
-		MessageContentIntent: c.checkMessageContentIntent(ctx, trimmed),
+		MessageContentIntent: messageContentIntent,
+		OwnerID:              ownerID,
 	}, nil
 }
 
@@ -174,15 +177,34 @@ func (c *Client) getOptionalJSON(ctx context.Context, token, path string, dst an
 	return json.Unmarshal(body, dst) == nil
 }
 
-func (c *Client) checkMessageContentIntent(ctx context.Context, token string) *bool {
+func (c *Client) fetchApplicationMeta(ctx context.Context, token string) (messageContentIntent *bool, ownerID string) {
 	var app struct {
 		Flags *int64 `json:"flags"`
+		Owner *struct {
+			ID string `json:"id"`
+		} `json:"owner"`
+		Team *struct {
+			OwnerUserID string `json:"owner_user_id"`
+		} `json:"team"`
 	}
-	if !c.getOptionalJSON(ctx, token, "/applications/@me", &app) || app.Flags == nil {
-		return nil
+	if !c.getOptionalJSON(ctx, token, "/applications/@me", &app) {
+		return nil, ""
 	}
-	enabled := (*app.Flags & messageContentIntentFlags) != 0
-	return &enabled
+	if app.Flags != nil {
+		enabled := (*app.Flags & messageContentIntentFlags) != 0
+		messageContentIntent = &enabled
+	}
+	if app.Team != nil {
+		if teamOwner := strings.TrimSpace(app.Team.OwnerUserID); IsSnowflake(teamOwner) {
+			ownerID = teamOwner
+		}
+	}
+	if ownerID == "" && app.Owner != nil {
+		if appOwner := strings.TrimSpace(app.Owner.ID); IsSnowflake(appOwner) {
+			ownerID = appOwner
+		}
+	}
+	return messageContentIntent, ownerID
 }
 
 // IsSnowflake reports whether s is a 17-20 ASCII digit Discord snowflake ID.

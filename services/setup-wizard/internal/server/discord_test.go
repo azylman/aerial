@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -16,6 +17,7 @@ import (
 )
 
 type fakeDiscord struct {
+	mu            sync.Mutex
 	id            discordbot.BotIdentity
 	err           error
 	lastToken     string
@@ -28,11 +30,15 @@ type fakeDiscord struct {
 }
 
 func (f *fakeDiscord) VerifyBotToken(_ context.Context, token string) (discordbot.BotIdentity, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.lastToken = token
 	return f.id, f.err
 }
 
 func (f *fakeDiscord) ResolveChannel(_ context.Context, token, channelID string) (discordbot.ChannelInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.channelCalls++
 	f.lastToken = token
 	f.lastChannelID = channelID
@@ -40,6 +46,8 @@ func (f *fakeDiscord) ResolveChannel(_ context.Context, token, channelID string)
 }
 
 func (f *fakeDiscord) ListChannels(_ context.Context, token string) ([]discordbot.ChannelInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.lastToken = token
 	return f.channels, f.channelsErr
 }
