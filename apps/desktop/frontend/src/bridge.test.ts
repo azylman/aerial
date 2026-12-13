@@ -16,10 +16,14 @@ vi.mock('@wailsio/runtime', () => ({
 
 import {
   defaultDesktopBridge,
+  parseBuildConcurrencySettings,
   parseDesktopPrefs,
   parseDesktopUpdateInfo,
   parseProgressEvent,
+  parseResourceLimits,
+  parseResourceProfile,
   parseServiceSnapshot,
+  parseVMResources,
 } from './bridge';
 
 afterEach(() => {
@@ -289,5 +293,80 @@ describe('defaultDesktopBridge', () => {
       current_version: 'v1.0.0',
       update_available: false,
     });
+  });
+
+  it('parses custom profile, VM resources, resource limits, and build concurrency', async () => {
+    expect(parseResourceProfile('custom')).toBe('custom');
+    expect(parseResourceProfile({ profile: 'custom' })).toBe('custom');
+
+    expect(parseVMResources({ cpus: 6, memory_gib: 12 })).toEqual({ cpus: 6, memory_gib: 12 });
+    expect(parseVMResources({ cpus: 0, memory_gib: 12 })).toBeUndefined();
+
+    const limits = {
+      min_cpus: 2,
+      max_cpus: 10,
+      min_memory_gib: 4,
+      max_memory_gib: 20,
+      host_cpus: 10,
+      host_memory_gib: 24,
+    };
+    expect(parseResourceLimits(limits)).toEqual(limits);
+    expect(parseResourceLimits({ min_cpus: 2 })).toBeUndefined();
+
+    expect(
+      parseServiceSnapshot({
+        status: { state: 'running' },
+        profile: 'custom',
+        vm_resources: { cpus: 6, memory_gib: 12 },
+        resource_limits: limits,
+        supports_resource_profile: true,
+        setup_complete: true,
+      }),
+    ).toEqual({
+      status: { state: 'running' },
+      profile: 'custom',
+      vm_resources: { cpus: 6, memory_gib: 12 },
+      resource_limits: limits,
+      supports_resource_profile: true,
+      setup_complete: true,
+    });
+
+    expect(parseBuildConcurrencySettings(null)).toEqual({
+      max_active_chunks: 1,
+      configured: false,
+      min: 1,
+      max: 6,
+      bootstrap_default: 1,
+      available: false,
+    });
+
+    byNameMock.mockResolvedValueOnce(undefined);
+    await defaultDesktopBridge.setVMResources(6, 12);
+    expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.SetVMResources', 6, 12);
+
+    byNameMock.mockResolvedValueOnce({
+      max_active_chunks: 3,
+      configured: true,
+      min: 1,
+      max: 6,
+      bootstrap_default: 1,
+      available: true,
+    });
+    const bc = await defaultDesktopBridge.getBuildConcurrency();
+    expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.GetBuildConcurrency');
+    expect(bc.max_active_chunks).toBe(3);
+    expect(bc.available).toBe(true);
+
+    byNameMock.mockResolvedValueOnce({
+      max_active_chunks: 5,
+      configured: true,
+      min: 1,
+      max: 6,
+      bootstrap_default: 1,
+      available: true,
+    });
+    const updated = await defaultDesktopBridge.setBuildConcurrency(5);
+    expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.SetBuildConcurrency', 5);
+    expect(updated.max_active_chunks).toBe(5);
   });
 });

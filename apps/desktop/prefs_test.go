@@ -32,11 +32,13 @@ func TestFilePrefsStore_RoundTripAndDefaults(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
 
-	// Overwrite with updated values.
+	// Overwrite with updated custom VM resources.
 	updated := DesktopPrefs{
 		LaunchAtLogin:   false,
 		AutoStartVM:     true,
-		ResourceProfile: ResourceProfileStandard,
+		ResourceProfile: ResourceProfileCustom,
+		VMCPUs:          6,
+		VMMemoryGiB:     12,
 	}
 	require.NoError(t, store.Save(updated))
 

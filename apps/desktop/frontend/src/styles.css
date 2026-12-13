@@ -573,6 +573,69 @@ body {
   color: var(--ae-warn);
 }
 
+.resource-sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 2px;
+}
+
+.resource-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.resource-slider-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.resource-slider-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ae-ink);
+}
+
+.resource-slider-value {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ae-ink);
+  flex-shrink: 0;
+}
+
+.resource-slider-input {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--ae-accent);
+  cursor: pointer;
+}
+
+.resource-slider-input:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.resource-slider-input:focus-visible {
+  outline: 2px solid var(--ae-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.concurrency-status {
+  margin: 0;
+  font-size: 11px;
+  color: var(--ae-ink-muted);
+}
+
+.concurrency-error {
+  margin: 0;
+  font-size: 11px;
+  color: var(--ae-danger);
+}
+
 /* ── Progress Banner ───────────────────────────────────────────────────── */
 
 .progress-stepper {

@@ -340,6 +340,17 @@ export function App({
     }
   }
 
+  async function handleSetVMResources(cpus: number, memoryGib: number) {
+    const store = useDesktopStore.getState();
+    store.setErrorMessage(null);
+    try {
+      await bridge.setVMResources(cpus, memoryGib);
+      store.setVMResources({ cpus, memory_gib: memoryGib });
+    } catch (err: unknown) {
+      store.setErrorMessage(err instanceof Error ? err.message : 'Failed to update VM resources');
+    }
+  }
+
   async function handleUpdatePrefs(nextPrefs: DesktopPrefs) {
     const store = useDesktopStore.getState();
     store.setErrorMessage(null);
@@ -358,6 +369,9 @@ export function App({
           updateInfo={updateInfo}
           cancelling={cancelling}
           onSelectProfile={(p) => void handleSelectProfile(p)}
+          onSetVMResources={(cpus, mem) => void handleSetVMResources(cpus, mem)}
+          onGetBuildConcurrency={() => bridge.getBuildConcurrency()}
+          onSetBuildConcurrency={(n) => bridge.setBuildConcurrency(n)}
           onUpdatePrefs={(p) => void handleUpdatePrefs(p)}
           onRefreshRuntime={() => void runAction('repull', () => bridge.repullVMImage())}
           onReset={() => void runAction('reset', () => bridge.reset())}
