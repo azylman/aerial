@@ -1143,12 +1143,12 @@ describe('AddonConfigStep', () => {
     });
 
     const mainLink = screen.getByRole('link', { name: 'Authorize @main on X' });
-    expect(mainLink.getAttribute('href')).toBe('https://oauth.example.com/oauth/x/main/start');
+    expect(mainLink.getAttribute('href')).toBe('https://oauth.example.com/oauth/x/main/start?popup=1');
     expect(mainLink.getAttribute('target')).toBe('_blank');
     expect(mainLink.getAttribute('rel')).toBe('noopener noreferrer');
 
     const botLink = screen.getByRole('link', { name: 'Authorize @bot on X' });
-    expect(botLink.getAttribute('href')).toBe('https://oauth.example.com/oauth/x/bot/start');
+    expect(botLink.getAttribute('href')).toBe('https://oauth.example.com/oauth/x/bot/start?popup=1');
     expect(botLink.getAttribute('target')).toBe('_blank');
     expect(botLink.getAttribute('rel')).toBe('noopener noreferrer');
 
@@ -1227,7 +1227,7 @@ describe('AddonConfigStep', () => {
       });
 
       const aerialLink = screen.getByRole('link', { name: 'Authorize @aerial on X' });
-      expect(aerialLink.getAttribute('href')).toBe('https://oauth.example.com/oauth/x/aerial/start');
+      expect(aerialLink.getAttribute('href')).toBe('https://oauth.example.com/oauth/x/aerial/start?popup=1');
       expect(
         screen.queryByText(
           'Syncing X OAuth configuration — Authorize links will unlock automatically once ready...',
