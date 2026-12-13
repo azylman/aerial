@@ -70,7 +70,7 @@ describe('BuildsView lifecycle', () => {
     render(<BuildsView />);
     expect(document.querySelectorAll('.fact-card-skeleton')).toHaveLength(wantSkeletons);
     expect(document.querySelectorAll('.build-card')).toHaveLength(wantCards);
-    expect(screen.queryByText('RECONNECTING TO VANADIS // STALE-WHILE-REVALIDATE ACTIVE') !== null).toBe(wantBanner);
+    expect(screen.queryByText('Reconnecting — showing cached data') !== null).toBe(wantBanner);
     expect(text('#builds-results-count')).toBe(wantResults);
     expect(text('#builds-chunks-progress')).toBe(wantProgress);
     expect(document.querySelectorAll('.builds-error-card')).toHaveLength(wantErrorCard ? 1 : 0);
@@ -108,7 +108,7 @@ describe('BuildsView filters', () => {
     expect(titles()).toEqual(want);
     expect(text('#builds-results-count')).toBe(results);
     expect(pill(label).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.queryByText('NO BUILDS MATCHING SELECTION') !== null).toBe(want.length === 0);
+    expect(screen.queryByText('No builds match your filters') !== null).toBe(want.length === 0);
   });
 
   it.each([
@@ -159,10 +159,10 @@ describe('BuildsView data', () => {
     await act(() => vi.waitFor(() => expect(titles()).toEqual(['Synapse hooks', 'Docs pass'])));
     fetchMock.mockImplementation(() => json(502, { error: 'vanadis down' }));
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /SYNC BUILDS/ }));
+      fireEvent.click(screen.getByRole('button', { name: /Sync/ }));
       await vi.waitFor(() => expect(useConsoleStore.getState().builds.list.error).toBe('vanadis down'));
     });
-    expect(screen.getByText('RECONNECTING TO VANADIS // STALE-WHILE-REVALIDATE ACTIVE')).toBeTruthy();
+    expect(screen.getByText('Reconnecting — showing cached data')).toBeTruthy();
   });
 });
 

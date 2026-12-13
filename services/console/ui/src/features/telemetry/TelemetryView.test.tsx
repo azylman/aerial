@@ -389,18 +389,18 @@ const seedSchedules = (data: SchedulesAPIResponse): void => act(() => useConsole
 
 describe('OverviewBuildsSection', () => {
   it.each([
-    { name: 'before the first poll shows loading', data: null, error: null, wantText: 'LOADING BUILDS...', wantRows: 0, wantAlert: null },
-    { name: 'an empty healthy queue is idle', data: sampleBuilds({ builds: [], running_count: 0, queued_count: 0, total: 0 }), error: null, wantText: 'ALL BUILDS IDLE // NO QUEUED RUNS', wantRows: 0, wantAlert: null },
-    { name: 'a failed first poll is an error, never idle', data: null, error: 'Upstream vanadis error occurred', wantText: null, wantRows: 0, wantAlert: 'VANADIS UNREACHABLE // Upstream vanadis error occurred' },
-    { name: 'an in-band error payload is an error, never idle', data: sampleBuilds({ status: 'error', error: 'Upstream vanadis error occurred', builds: [], running_count: 0, queued_count: 0, total: 0 }), error: null, wantText: null, wantRows: 0, wantAlert: 'VANADIS UNREACHABLE // Upstream vanadis error occurred' },
-    { name: 'a failed poll over a snapshot keeps stale rows with a notice', data: sampleBuilds(), error: 'HTTP 401', wantText: null, wantRows: 3, wantAlert: 'VANADIS UNREACHABLE // SHOWING LAST SNAPSHOT // HTTP 401' },
+    { name: 'before the first poll shows loading', data: null, error: null, wantText: 'Loading builds...', wantRows: 0, wantAlert: null },
+    { name: 'an empty healthy queue is idle', data: sampleBuilds({ builds: [], running_count: 0, queued_count: 0, total: 0 }), error: null, wantText: 'No active or queued builds', wantRows: 0, wantAlert: null },
+    { name: 'a failed first poll is an error, never idle', data: null, error: 'Upstream vanadis error occurred', wantText: null, wantRows: 0, wantAlert: 'Unable to reach Vanadis: Upstream vanadis error occurred' },
+    { name: 'an in-band error payload is an error, never idle', data: sampleBuilds({ status: 'error', error: 'Upstream vanadis error occurred', builds: [], running_count: 0, queued_count: 0, total: 0 }), error: null, wantText: null, wantRows: 0, wantAlert: 'Unable to reach Vanadis: Upstream vanadis error occurred' },
+    { name: 'a failed poll over a snapshot keeps stale rows with a notice', data: sampleBuilds(), error: 'HTTP 401', wantText: null, wantRows: 3, wantAlert: 'Unable to reach Vanadis — showing last snapshot: HTTP 401' },
   ])('$name', ({ data, error, wantText, wantRows, wantAlert }) => {
     act(() => {
       if (data !== null) useConsoleStore.getState().setBuilds(data);
       if (error !== null) useConsoleStore.getState().failBuilds(error);
     });
     const { container } = render(<OverviewBuildsSection />);
-    expect(screen.queryByText('ALL BUILDS IDLE // NO QUEUED RUNS') !== null).toBe(wantText === 'ALL BUILDS IDLE // NO QUEUED RUNS');
+    expect(screen.queryByText('No active or queued builds') !== null).toBe(wantText === 'No active or queued builds');
     if (wantText !== null) expect(container.querySelector('.overview-bento-body')?.textContent).toContain(wantText);
     expect(screen.queryByRole('alert')?.textContent?.replace(/\s+/g, ' ').trim() ?? null).toBe(wantAlert);
     expect(container.querySelectorAll('.overview-build-row')).toHaveLength(wantRows);
@@ -476,7 +476,7 @@ describe('OverviewBuildsSection', () => {
     expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/builds/build-02');
 
     // Loading state is displayed while in flight
-    expect(within(rows[1] as HTMLElement).getByText('LOADING BUILD CHUNKS...')).toBeTruthy();
+    expect(within(rows[1] as HTMLElement).getByText('Loading build chunks...')).toBeTruthy();
 
     // Collapse while still in flight -> aborts the controller signal
     act(() => header2.click());
@@ -548,7 +548,7 @@ describe('OverviewBuildsSection', () => {
   // A chunk-less list entry (build-02) and one with an empty chunks array both fetch their detail:
   // in flight it shows loading, a failure shows the error (never the empty state) and only a detail
   // with zero chunks shows the empty state.
-  const DETAIL_STATES = ['LOADING BUILD CHUNKS...', 'FAILED TO LOAD BUILD CHUNKS // vanadis unavailable', 'NO CHUNKS REGISTERED'];
+  const DETAIL_STATES = ['Loading build chunks...', 'Failed to load build chunks: vanadis unavailable', 'No chunks registered'];
   const DETAIL_OUTCOMES = {
     pending: () => pending(),
     rejected: () => Promise.reject(new Error('vanadis unavailable')),
@@ -556,12 +556,12 @@ describe('OverviewBuildsSection', () => {
       json(200, { status: 'ok', build: build(url.slice('/api/builds/'.length), 'queued', 'Detail', undefined, UTC_TIMES), chunks: [] }),
   } as const;
   it.each([
-    { name: 'chunk-less build in flight', chunks: undefined, outcome: 'pending', want: 'LOADING BUILD CHUNKS...' },
-    { name: 'chunk-less build fetch failure', chunks: undefined, outcome: 'rejected', want: 'FAILED TO LOAD BUILD CHUNKS // vanadis unavailable' },
-    { name: 'chunk-less build with zero chunks', chunks: undefined, outcome: 'zeroChunks', want: 'NO CHUNKS REGISTERED' },
-    { name: 'empty chunks array in flight', chunks: [], outcome: 'pending', want: 'LOADING BUILD CHUNKS...' },
-    { name: 'empty chunks array fetch failure', chunks: [], outcome: 'rejected', want: 'FAILED TO LOAD BUILD CHUNKS // vanadis unavailable' },
-    { name: 'empty chunks array with zero chunks', chunks: [], outcome: 'zeroChunks', want: 'NO CHUNKS REGISTERED' },
+    { name: 'chunk-less build in flight', chunks: undefined, outcome: 'pending', want: 'Loading build chunks...' },
+    { name: 'chunk-less build fetch failure', chunks: undefined, outcome: 'rejected', want: 'Failed to load build chunks: vanadis unavailable' },
+    { name: 'chunk-less build with zero chunks', chunks: undefined, outcome: 'zeroChunks', want: 'No chunks registered' },
+    { name: 'empty chunks array in flight', chunks: [], outcome: 'pending', want: 'Loading build chunks...' },
+    { name: 'empty chunks array fetch failure', chunks: [], outcome: 'rejected', want: 'Failed to load build chunks: vanadis unavailable' },
+    { name: 'empty chunks array with zero chunks', chunks: [], outcome: 'zeroChunks', want: 'No chunks registered' },
   ] as const)('$name shows "$want"', async ({ chunks, outcome, want }) => {
     fetchMock.mockImplementation(DETAIL_OUTCOMES[outcome]);
     const { container } = render(<OverviewBuildsSection />);
@@ -590,7 +590,7 @@ describe('OverviewBuildsSection', () => {
 
     // Expand build-02: must render LOADING, never build-01's error
     act(() => header2.click());
-    expect(within(rows[1] as HTMLElement).getByText('LOADING BUILD CHUNKS...')).toBeTruthy();
+    expect(within(rows[1] as HTMLElement).getByText('Loading build chunks...')).toBeTruthy();
     expect(within(rows[1] as HTMLElement).queryByText(/Build-01 network failure/)).toBeNull();
   });
 });
@@ -598,7 +598,7 @@ describe('OverviewBuildsSection', () => {
 describe('OverviewSchedulesSection', () => {
   it('renders idle empty state when no schedules exist', () => {
     const { container } = render(<OverviewSchedulesSection />);
-    expect(screen.getByText('ALL ROUTINES IDLE // NO ACTIVE CRONS')).toBeTruthy();
+    expect(screen.getByText('No upcoming schedules')).toBeTruthy();
     expect(container.querySelector('.section-badge')?.textContent).toBe('0 ACTIVE');
     expect(container.querySelectorAll('.overview-schedule-row')).toHaveLength(0);
   });
@@ -623,6 +623,67 @@ describe('OverviewSchedulesSection', () => {
 
     act(() => screen.getByRole('button', { name: 'Schedules ↗' }).click());
     expect(useConsoleStore.getState().ui.activeTab).toBe('schedules');
+  });
+
+  it('combines crons and one-shots sorted chronologically and filters by selectedAgent', () => {
+    const { container } = render(<OverviewSchedulesSection />);
+    seedSchedules({
+      ...sampleSchedules(),
+      crons: [
+        {
+          id: 'c-late',
+          channel_id: 'ch-1',
+          title_prefix: 'Late Cron',
+          cron_expr: '0 22 * * *',
+          cron_description: '10pm',
+          prompt: 'Late',
+          timezone: 'UTC',
+          next_run_at: '2026-11-08T22:00:00Z',
+          enabled: true,
+          created_at: '2026-11-01T00:00:00Z',
+          agent: 'aerial',
+        },
+        {
+          id: 'c-bad',
+          channel_id: 'ch-1',
+          title_prefix: 'Invalid Date Cron',
+          cron_expr: '0 1 * * *',
+          cron_description: 'invalid',
+          prompt: 'Bad',
+          timezone: 'UTC',
+          next_run_at: 'not-a-date',
+          enabled: true,
+          created_at: '2026-11-01T00:00:00Z',
+          agent: 'aerial',
+        },
+      ],
+      one_shots: [
+        {
+          id: 'o-soon',
+          thread_id: 't-1',
+          prompt: 'Soon One-Shot',
+          run_at: '2026-11-08T12:00:00Z',
+          created_at: '2026-11-01T00:00:00Z',
+          agent: 'aerial',
+        },
+        {
+          id: 'o-other',
+          thread_id: 't-2',
+          prompt: 'Other Agent One-Shot',
+          run_at: '2026-11-08T11:00:00Z',
+          created_at: '2026-11-01T00:00:00Z',
+          agent: 'calibarn',
+        },
+      ],
+    });
+    const allTitles = [...container.querySelectorAll('.overview-row-title')].map((el) => el.textContent);
+    expect(allTitles).toEqual(['Other Agent One-Shot', 'Soon One-Shot', 'Late Cron', 'Invalid Date Cron']);
+
+    act(() => useConsoleStore.getState().setSelectedAgent('calibarn'));
+    expect(container.querySelector('.section-badge')?.textContent).toBe('1 ACTIVE');
+    expect([...container.querySelectorAll('.overview-row-title')].map((el) => el.textContent)).toEqual([
+      'Other Agent One-Shot',
+    ]);
   });
 });
 

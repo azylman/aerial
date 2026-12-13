@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useState } from 'react';
-import type { CronSchedule, VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
+import type { CronSchedule, OneShotSchedule, VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import { Icon } from '../../components/Icon';
 import {
   buildsPanelState,
@@ -7,7 +7,7 @@ import {
   computeBuildChunkStats,
   getBuildStatusBadgeInfo,
 } from '../../lib/builds';
-import { buildsBadgeCount } from '../../store/selectors';
+import { buildsBadgeCount, filterByAgent } from '../../store/selectors';
 import { useConsoleStore } from '../../store/store';
 import '../../styles/sections.css';
 import { QueueBadge, TaskQueue } from '../tasks/TaskQueue';
@@ -25,13 +25,31 @@ const viewSchedules = (): void => useConsoleStore.getState().setActiveTab('sched
 const EMPTY_BUILDS: readonly VanadisBuildDTO[] = Object.freeze([]);
 const EMPTY_CHUNKS: readonly VanadisChunkDTO[] = Object.freeze([]);
 const EMPTY_CRONS: readonly CronSchedule[] = Object.freeze([]);
+const EMPTY_ONE_SHOTS: readonly OneShotSchedule[] = Object.freeze([]);
+
+interface UpcomingScheduleItem {
+  readonly id: string;
+  readonly title: string;
+  readonly expr: string;
+  readonly desc: string | undefined;
+  readonly prompt: string;
+  readonly nextAtMs: number;
+}
+
+function parseTimestampMs(raw: string | null | undefined): number {
+  if (!raw) return Number.POSITIVE_INFINITY;
+  const ms = Date.parse(raw);
+  return Number.isNaN(ms) ? Number.POSITIVE_INFINITY : ms;
+}
 
 export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
-  const builds = useConsoleStore((s) => s.builds.list.data?.builds ?? EMPTY_BUILDS);
+  const selectedAgent = useConsoleStore((s) => s.selectedAgent);
+  const rawBuilds = useConsoleStore((s) => s.builds.list.data?.builds ?? EMPTY_BUILDS);
   const data = useConsoleStore((s) => s.builds.list.data);
   const listError = useConsoleStore((s) => s.builds.list.error);
   const detailData = useConsoleStore((s) => s.builds.detail.data);
-  const activeCount = buildsBadgeCount(data);
+  const builds = useMemo(() => filterByAgent(rawBuilds, selectedAgent), [rawBuilds, selectedAgent]);
+  const activeCount = buildsBadgeCount(data, selectedAgent);
   const topBuilds = useMemo(
     () =>
       [...builds]
@@ -87,17 +105,17 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
       <div className="overview-bento-body">
         {panel === 'builds' && listError !== null ? (
           <div className="overview-build-error overview-builds-stale" role="alert">
-            VANADIS UNREACHABLE // SHOWING LAST SNAPSHOT // {listError}
+            Unable to reach Vanadis — showing last snapshot: {listError}
           </div>
         ) : null}
         {panel === 'error' ? (
-          <div className="overview-build-error" role="alert">VANADIS UNREACHABLE // {listError}</div>
+          <div className="overview-build-error" role="alert">Unable to reach Vanadis: {listError}</div>
         ) : panel === 'loading' ? (
           <div className="overview-build-loading">
-            <span className="pulse-dot healthy" /> LOADING BUILDS...
+            <span className="pulse-dot healthy" /> Loading builds...
           </div>
         ) : panel === 'idle' ? (
-          <div className="overview-idle-row">ALL BUILDS IDLE // NO QUEUED RUNS</div>
+          <div className="overview-idle-row">No active or queued builds</div>
         ) : (
           topBuilds.map((build, i) => {
             const stats = computeBuildChunkStats(build);
@@ -146,12 +164,12 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                       <BuildDagGraph buildId={build.id} chunks={resolvedChunks} />
                     ) : isPending ? (
                       <div className="overview-build-loading">
-                        <span className="pulse-dot healthy" /> LOADING BUILD CHUNKS...
+                        <span className="pulse-dot healthy" /> Loading build chunks...
                       </div>
                     ) : hasFailed ? (
-                      <div className="overview-build-error">FAILED TO LOAD BUILD CHUNKS // {failed.error}</div>
+                      <div className="overview-build-error">Failed to load build chunks: {failed.error}</div>
                     ) : (
-                      <div className="overview-build-empty">NO CHUNKS REGISTERED</div>
+                      <div className="overview-build-empty">No chunks registered</div>
                     )}
                   </div>
                 ) : null}
@@ -165,10 +183,46 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
 });
 
 export const OverviewSchedulesSection = memo(function OverviewSchedulesSection() {
-  const crons = useConsoleStore((s) => s.schedules.list.data?.crons ?? EMPTY_CRONS);
+  const selectedAgent = useConsoleStore((s) => s.selectedAgent);
+  const rawCrons = useConsoleStore((s) => s.schedules.list.data?.crons ?? EMPTY_CRONS);
+  const rawOneShots = useConsoleStore((s) => s.schedules.list.data?.one_shots ?? EMPTY_ONE_SHOTS);
   const summary = useConsoleStore((s) => s.schedules.list.data?.summary ?? null);
-  const activeCount = summary ? summary.total_active : crons.length;
-  const topCrons = useMemo(() => crons.slice(0, 4), [crons]);
+  const crons = useMemo(() => filterByAgent(rawCrons, selectedAgent), [rawCrons, selectedAgent]);
+  const oneShots = useMemo(() => filterByAgent(rawOneShots, selectedAgent), [rawOneShots, selectedAgent]);
+  const activeCount = useMemo(() => {
+    if (selectedAgent === 'all') {
+      return summary ? summary.total_active : crons.length + oneShots.length;
+    }
+    return crons.filter((c) => c.enabled).length + oneShots.length;
+  }, [selectedAgent, summary, crons, oneShots]);
+
+  const upcoming = useMemo<readonly UpcomingScheduleItem[]>(() => {
+    const items: UpcomingScheduleItem[] = [];
+    for (const cron of crons) {
+      const desc = cron.cron_description || (cron as unknown as { description?: string }).description;
+      items.push({
+        id: cron.id,
+        title: cron.title_prefix || 'Recurring Routine',
+        expr: cron.timezone ? `${cron.cron_expr} (${cron.timezone})` : cron.cron_expr,
+        desc,
+        prompt: cron.prompt || 'No prompt configured',
+        nextAtMs: parseTimestampMs(cron.next_run_at),
+      });
+    }
+    for (const oneShot of oneShots) {
+      items.push({
+        id: oneShot.id,
+        title: oneShot.prompt || 'One-Shot Reminder',
+        expr: 'One-shot',
+        desc: oneShot.run_at || undefined,
+        prompt: oneShot.prompt || 'No prompt configured',
+        nextAtMs: parseTimestampMs(oneShot.run_at),
+      });
+    }
+    items.sort((a, b) => a.nextAtMs - b.nextAtMs);
+    return items.slice(0, 4);
+  }, [crons, oneShots]);
+
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   return (
@@ -188,28 +242,26 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
         </div>
       </div>
       <div className="overview-bento-body">
-        {topCrons.length === 0 ? (
-          <div className="overview-idle-row">ALL ROUTINES IDLE // NO ACTIVE CRONS</div>
+        {upcoming.length === 0 ? (
+          <div className="overview-idle-row">No upcoming schedules</div>
         ) : (
-          topCrons.map((cron) => {
-            const desc = cron.cron_description || (cron as unknown as { description?: string }).description;
-            const exprWithTz = cron.timezone ? `${cron.cron_expr} (${cron.timezone})` : cron.cron_expr;
-            const expanded = expandedId === cron.id;
+          upcoming.map((item) => {
+            const expanded = expandedId === item.id;
             return (
               <button
-                key={cron.id}
+                key={item.id}
                 type="button"
                 className={expanded ? 'overview-schedule-row expanded' : 'overview-schedule-row'}
                 aria-expanded={expanded}
-                onClick={() => setExpandedId(expanded ? null : cron.id)}
+                onClick={() => setExpandedId(expanded ? null : item.id)}
               >
                 <div className="overview-schedule-header">
                   <div className="overview-row-left">
-                    <span className="overview-row-title">{cron.title_prefix || 'Recurring Routine'}</span>
+                    <span className="overview-row-title">{item.title}</span>
                   </div>
                   <div className="overview-row-right">
-                    <span className="overview-cron-expr">{exprWithTz}</span>
-                    {desc ? <span className="overview-cron-desc">{desc}</span> : null}
+                    <span className="overview-cron-expr">{item.expr}</span>
+                    {item.desc ? <span className="overview-cron-desc">{item.desc}</span> : null}
                     <span className="overview-schedule-chevron" aria-hidden="true">
                       {expanded ? '▴' : '▾'}
                     </span>
@@ -218,7 +270,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
                 {expanded ? (
                   <div className="overview-schedule-prompt">
                     <span className="overview-schedule-prompt-label">PROMPT DIRECTIVE</span>
-                    <div className="overview-schedule-prompt-body">{cron.prompt || 'No prompt configured'}</div>
+                    <div className="overview-schedule-prompt-body">{item.prompt}</div>
                   </div>
                 ) : null}
               </button>

@@ -100,10 +100,10 @@ const OVERVIEW_BUILDS = [
   'Kiosk widget refresh #3',
 ];
 const OVERVIEW_SCHEDULES = [
-  'Morning standup digest 1',
-  'Meal prep planner 1',
-  'Weekly review 1',
-  'Plant watering 1',
+  'Reminder 1: water the basil',
+  'Reminder 2: take the laundry out',
+  'Reminder 3: take the laundry out',
+  'Reminder 4: call the vet',
 ];
 const TELEMETRY_TEXTS = [
   ...TELEMETRY_HEADINGS,
@@ -162,7 +162,7 @@ const TASK_COUNTS: readonly CountExpectation[] = [
   { selector: '#tasks-view .task-trigger-badge[data-trigger="cron"]', count: 1 },
   { selector: '#tasks-view .task-trigger-badge[data-trigger="discord"]', count: 2 },
 ];
-const TASK_TEXTS = ['LIVE DISPATCH STREAM', 'RECENT TASK EXECUTION HISTORY', '3 / 4 WORKERS', '3 PROCESSING TURNS', '2 TURNS'];
+const TASK_TEXTS = ['Live Dispatch Stream', '3 / 4 WORKERS', '3 PROCESSING TURNS', '2 TURNS', '15 / 18 Healthy', '1 RETRYING'];
 
 /** aerial-vision: degraded, 43871s uptime -> 12h 11m. */
 const DRAWER_TEXTS = [
@@ -184,7 +184,7 @@ const DRAWER_TEXTS = [
 // Rows with steps end by scrolling to the bottom and re-selecting the active SCHEDULES tab, which
 // proves re-selecting a tab keeps pill and search state.
 const settleScroll = (): readonly Step[] => [{ kind: 'scrollBottom' }, { kind: 'clickTab', tab: 'Schedules' }];
-const SCHEDULES_SEARCH = "SEARCH SCHEDULES, PROMPTS, TARGET IDs (PRESS '/' TO FOCUS)...";
+const SCHEDULES_SEARCH = "Search schedules, prompts, or target IDs (press '/' to focus)...";
 const SCHEDULE_HEADINGS = ['ACTIVE CRONS', 'PENDING ONCE', 'NEXT TRIGGER', '24H SUCCESS RATE', '94.0%', '50 RUNS LOGGED (24H)'];
 
 const scheduleCounts = (crons: number, oneShots: number, runs: number, marks: number): readonly CountExpectation[] => [
@@ -206,9 +206,9 @@ const schedulesExpect = (texts: readonly string[], counts: readonly CountExpecta
 
 /** Grid and feed headings with their badges at the default (ALL, no search) state. */
 const SCHEDULES_DEFAULT_TEXTS = [
-  'ACTIVE SCHEDULED ROUTINES',
+  'Active Scheduled Routines',
   '40 ACTIVE',
-  'EXECUTION RUN AUDIT LOG',
+  'Execution Run Audit Log',
   '50 RUNS',
   'SHOWING 40 / 40 ACTIVE ROUTINES',
   'Morning standup digest 1',
@@ -220,7 +220,7 @@ const SCHEDULES_DEFAULT_TEXTS = [
  * last card NODE #1019 ("... Vanadis queue (#20)"). Counts compare the reported totals, never
  * rendered cards: the React archive mounts only the cards near the viewport.
  */
-const MEMORY_SEARCH = "SEARCH FACTS OR NODE IDS (PRESS '/' TO FOCUS)...";
+const MEMORY_SEARCH = "Search facts or node IDs (press '/' to focus)...";
 const MEMORY_HEADINGS = [
   'TOTAL MEMORY NODES',
   '150',
@@ -266,7 +266,7 @@ const memoryExpect = (texts: readonly string[], activePill: string): Expectation
  * are done. Build #1 (running, chunks merged/merged/in_progress) started 11:10am, 50m before the
  * pinned clock; build #11 ran 1:10am-1:28am. Counts are scoped to the builds view.
  */
-const BUILDS_SEARCH = "SEARCH BUILDS, REPOS, OBJECTIVES (PRESS '/' TO FOCUS)...";
+const BUILDS_SEARCH = "Search builds, repos, or objectives (press '/' to focus)...";
 const BUILD_HEADINGS = [
   'RUNNING BUILDS',
   'ACTIVE PIPELINES',
@@ -412,7 +412,7 @@ const BUILD_DRAWER_COUNTS: readonly CountExpectation[] = [
 
 // ---- Docket (docket-*.json: 30 tasks, ids 201-230; 21 open, 6 completed, 3 won't do) ----
 
-const DOCKET_SEARCH = "SEARCH TASKS (PRESS '/' TO FOCUS)...";
+const DOCKET_SEARCH = "Search tasks (press '/' to focus)...";
 
 /** The docket tab never polls status, so Tasks stays 0; the tab itself has no badge. */
 const docketExpect = (texts: readonly string[], counts: readonly CountExpectation[]): Expectation => ({

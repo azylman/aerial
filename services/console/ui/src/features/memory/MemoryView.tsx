@@ -130,7 +130,7 @@ const MemoryToolbar = memo(function MemoryToolbar({ search, onSearch, onRefresh,
           type="text"
           id="memory-search-input"
           className="cyber-input"
-          placeholder="SEARCH FACTS OR NODE IDS (PRESS '/' TO FOCUS)..."
+          placeholder="Search facts or node IDs (press '/' to focus)..."
           aria-label="Search memory facts"
           autoComplete="off"
           spellCheck={false}
@@ -152,11 +152,11 @@ const MemoryToolbar = memo(function MemoryToolbar({ search, onSearch, onRefresh,
         ) : null}
       </div>
       <div className="toolbar-actions">
-        <button type="button" className="cyber-btn-secondary" title="Sync memory from brain" onClick={onRefresh}>
+        <button type="button" className="cyber-btn-secondary" title="Sync memory archive" onClick={onRefresh}>
           <span className="refresh-icon">
             <Icon name="refresh" />
           </span>{' '}
-          SYNC ARCHIVE
+          Sync
         </button>
       </div>
     </section>
@@ -209,14 +209,14 @@ function MemoryError({ message, onRetry }: { readonly message: string; readonly 
     <div className="memory-grid">
       <div className="permet-alert-box">
         <h3>
-          <Glyph name="bolt" /> PERMET LINK SEVERED // BRAIN OFFLINE
+          <Glyph name="bolt" /> Unable to reach memory store
         </h3>
         <p>{message}</p>
         <button type="button" className="cyber-btn-secondary" onClick={onRetry}>
           <span className="refresh-icon">
             <Icon name="bolt" />
           </span>{' '}
-          RETRY SYNCHRONIZATION
+          Retry
         </button>
       </div>
     </div>
@@ -230,7 +230,7 @@ function NoMatches() {
         <div className="empty-state-glyph">
           <Glyph name="sparkle" />
         </div>
-        <div className="empty-state-title">NO PERMET MEMORY NODES MATCH CRITERIA</div>
+        <div className="empty-state-title">No memory facts match your filters</div>
         <div className="empty-state-hint">Try adjusting your keyword filter or switching category pills.</div>
       </div>
     </div>
@@ -312,7 +312,7 @@ export default function MemoryView() {
 
       <div className="results-telemetry-bar">
         <span aria-live="polite">{resultsLabel(visible.length, index.length)}</span>
-        <span className="telemetry-hint">PRESS [ESC] TO CLEAR SEARCH</span>
+        <span className="telemetry-hint">Press Esc to clear search</span>
       </div>
 
       {phase === 'loading' ? <FactsSkeleton /> : null}

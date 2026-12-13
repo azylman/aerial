@@ -156,8 +156,8 @@ describe('MemoryView actions', () => {
   });
 
   it.each([
-    { name: 'sync button refetches and re-stamps', button: 'SYNC ARCHIVE', error: null },
-    { name: 'retry after a failure', button: 'RETRY SYNCHRONIZATION', error: 'Brain offline' },
+    { name: 'sync button refetches and re-stamps', button: 'Sync', error: null },
+    { name: 'retry after a failure', button: 'Retry', error: 'Brain offline' },
   ])('$name', async ({ button, error }) => {
     seed(payload());
     if (error !== null) act(() => useConsoleStore.getState().failFacts(error));
@@ -181,7 +181,7 @@ describe('MemoryView actions', () => {
     fetchMock.mockImplementation(() => json(502, { error: 'nope' }));
     vi.setSystemTime(NOW + 60_000);
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /SYNC ARCHIVE/ }));
+      fireEvent.click(screen.getByRole('button', { name: /Sync/ }));
       await vi.waitFor(() => expect(useConsoleStore.getState().memory.facts.error).not.toBeNull());
     });
     expect(screen.getByText(`SYNCED ${new Date(NOW).toLocaleTimeString()}`)).toBeTruthy();
