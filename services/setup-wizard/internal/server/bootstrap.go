@@ -13,6 +13,7 @@ import (
 
 type bootstrapPrefetch struct {
 	systemChannel     string
+	botOwnerID        string
 	corePinSnap       CorePinSnapshot
 	corePinErr        error
 	corePinFetched    bool
@@ -34,6 +35,7 @@ type bootstrapPrefetchParams struct {
 	configRepoURL   string
 	systemChannelID string
 	timezone        string
+	adminUser       string
 	provisionHB     bool
 	prConfigured    bool
 	prParams        configPRParams
@@ -59,6 +61,13 @@ func (s *Server) prefetchBootstrapInputs(ctx context.Context, p bootstrapPrefetc
 		prefetched.systemChannel = s.resolveBootstrapSystemChannel(gctx, p.discordToken, p.systemChannelID)
 		return nil
 	})
+
+	if strings.TrimSpace(p.adminUser) == "" && s.deps.Discord != nil {
+		g.Go(func() error {
+			prefetched.botOwnerID = s.resolveBootstrapBotOwnerID(gctx, p.discordToken)
+			return nil
+		})
+	}
 
 	if p.prConfigured && s.deps.CorePin != nil {
 		g.Go(func() error {
