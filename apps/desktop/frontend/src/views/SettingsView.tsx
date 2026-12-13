@@ -6,7 +6,6 @@ import type {
   BuildConcurrencySettings,
   DesktopPrefs,
   DesktopUpdateInfo,
-  ResourceProfile,
 } from '../types';
 
 const LogDrawer = lazy(() => import('../components/LogDrawer'));
@@ -138,7 +137,6 @@ function formatRepoLabel(rawURL: string): string {
 export interface SettingsViewProps {
   readonly updateInfo: DesktopUpdateInfo | null;
   readonly cancelling: boolean;
-  readonly onSelectProfile: (profile: ResourceProfile) => void;
   readonly onSetVMResources: (cpus: number, memoryGib: number) => void;
   readonly onGetBuildConcurrency: () => Promise<BuildConcurrencySettings>;
   readonly onSetBuildConcurrency: (maxActiveChunks: number) => Promise<BuildConcurrencySettings>;
@@ -157,7 +155,6 @@ export interface SettingsViewProps {
 export default function SettingsView({
   updateInfo,
   cancelling,
-  onSelectProfile,
   onSetVMResources,
   onGetBuildConcurrency,
   onSetBuildConcurrency,
@@ -213,7 +210,6 @@ export default function SettingsView({
       />
 
       <ResourceSettingsSection
-        onSelectProfile={onSelectProfile}
         onSetVMResources={onSetVMResources}
         onGetBuildConcurrency={onGetBuildConcurrency}
         onSetBuildConcurrency={onSetBuildConcurrency}

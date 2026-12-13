@@ -7,7 +7,6 @@ import type {
   DesktopPrefs,
   DesktopUpdateInfo,
   DesktopView,
-  ResourceProfile,
   VMState,
 } from './types';
 import './styles.css';
@@ -466,17 +465,6 @@ export function App({
     }
   }
 
-  async function handleSelectProfile(profile: ResourceProfile) {
-    const store = useDesktopStore.getState();
-    store.setErrorMessage(null);
-    try {
-      await bridge.setResourceProfile(profile);
-      store.setProfile(profile);
-    } catch (err: unknown) {
-      store.setErrorMessage(err instanceof Error ? err.message : 'Failed to update profile');
-    }
-  }
-
   async function handleSetVMResources(cpus: number, memoryGib: number) {
     const store = useDesktopStore.getState();
     store.setErrorMessage(null);
@@ -505,7 +493,6 @@ export function App({
         <SettingsView
           updateInfo={updateInfo}
           cancelling={cancelling}
-          onSelectProfile={(p) => void handleSelectProfile(p)}
           onSetVMResources={(cpus, mem) => void handleSetVMResources(cpus, mem)}
           onGetBuildConcurrency={() => bridge.getBuildConcurrency()}
           onSetBuildConcurrency={(n) => bridge.setBuildConcurrency(n)}
