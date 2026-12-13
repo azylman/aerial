@@ -1,6 +1,7 @@
 package discordbot
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -209,6 +210,79 @@ func TestVerifyBotToken_MessageContentIntent(t *testing.T) {
 			id, err := client.VerifyBotToken(t.Context(), "tok-123")
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, id.MessageContentIntent)
+		})
+	}
+}
+
+func TestVerifyBotToken_OwnerID(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		appStatus   int
+		appBody     string
+		wantOwnerID string
+	}{
+		{
+			name:        "individual owner id",
+			appStatus:   http.StatusOK,
+			appBody:     `{"flags":524288,"owner":{"id":"111222333444555666"}}`,
+			wantOwnerID: "111222333444555666",
+		},
+		{
+			name:        "team owner_user_id overrides synthetic owner.id",
+			appStatus:   http.StatusOK,
+			appBody:     `{"flags":524288,"owner":{"id":"999888777666555444"},"team":{"owner_user_id":"123456789012345678"}}`,
+			wantOwnerID: "123456789012345678",
+		},
+		{
+			name:        "invalid team owner falls back to valid owner.id",
+			appStatus:   http.StatusOK,
+			appBody:     `{"owner":{"id":"111222333444555666"},"team":{"owner_user_id":"not-a-snowflake"}}`,
+			wantOwnerID: "111222333444555666",
+		},
+		{
+			name:        "invalid non-snowflake owner.id ignored",
+			appStatus:   http.StatusOK,
+			appBody:     `{"owner":{"id":"abc123"}}`,
+			wantOwnerID: "",
+		},
+		{
+			name:        "applications me failure leaves owner empty",
+			appStatus:   http.StatusInternalServerError,
+			appBody:     `{"message":"boom"}`,
+			wantOwnerID: "",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/users/@me":
+					_, _ = w.Write([]byte(`{"id":"9988776655","username":"nova_bot"}`))
+				case "/applications/@me":
+					w.WriteHeader(tc.appStatus)
+					_, _ = w.Write([]byte(tc.appBody))
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			t.Cleanup(srv.Close)
+
+			client := NewClient(srv.URL, srv.Client())
+			id, err := client.VerifyBotToken(t.Context(), "tok-123")
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantOwnerID, id.OwnerID)
+
+			encoded, err := json.Marshal(id)
+			require.NoError(t, err)
+			assert.NotContains(t, string(encoded), "owner_id")
+			assert.NotContains(t, string(encoded), "OwnerID")
+			if tc.wantOwnerID != "" {
+				assert.NotContains(t, string(encoded), tc.wantOwnerID)
+			}
 		})
 	}
 }
