@@ -42,6 +42,18 @@ const ONBOARDING_LOGO = (
   </svg>
 );
 
+const CHECK_ICON = (
+  <svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <path
+      d="M3.5 8.5 6.5 11.5 12.5 4.5"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
 export interface OnboardingViewProps {
   readonly cancelling: boolean;
   readonly onInstall: () => void;
@@ -63,6 +75,8 @@ export default function OnboardingView({
   const isRunning = status.state === 'running';
   const isBusy = busyAction !== null || status.state === 'starting';
   const isCancellable = busyAction === 'install' || busyAction === 'start';
+  const step1State = isRunning ? 'done' : 'active';
+  const step2State = isRunning ? 'active' : 'pending';
 
   return (
     <main className="onboarding-shell">
@@ -79,6 +93,25 @@ export default function OnboardingView({
               ? 'Downloading and preparing Aerial on your Mac. This only happens once.'
               : 'Aerial runs privately on your Mac. Initial setup downloads the runtime once (~2–5 minutes).'}
         </p>
+
+        <ol className="onboarding-checklist" aria-label="Setup checklist">
+          <li className="onboarding-checklist-item" data-step-state={step1State}>
+            <span className="setup-step-badge" aria-hidden="true">
+              {step1State === 'done' ? CHECK_ICON : '1'}
+            </span>
+            <span className="onboarding-checklist-label">
+              Download &amp; start local runtime
+            </span>
+          </li>
+          <li className="onboarding-checklist-item" data-step-state={step2State}>
+            <span className="setup-step-badge" aria-hidden="true">
+              2
+            </span>
+            <span className="onboarding-checklist-label">
+              Configure Aerial in browser
+            </span>
+          </li>
+        </ol>
 
         {errorMessage ? (
           <div className="error-banner" role="alert">
@@ -103,13 +136,18 @@ export default function OnboardingView({
 
         <div className="onboarding-actions">
           {isRunning ? (
-            <button
-              type="button"
-              className="btn btn-primary btn-lg"
-              onClick={onOpenSetupWizard}
-            >
-              Open Setup in Browser
-            </button>
+            <>
+              <button
+                type="button"
+                className="btn btn-primary btn-lg"
+                onClick={onOpenSetupWizard}
+              >
+                Open Setup in Browser
+              </button>
+              <p className="onboarding-hint">
+                Aerial stays accessible anytime from your menu bar.
+              </p>
+            </>
           ) : (
             <button
               type="button"

@@ -102,6 +102,18 @@ const EXTERNAL_ARROW_ICON = (
   </svg>
 );
 
+const CHECK_ICON = (
+  <svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+    <path
+      d="M3.5 8.5 6.5 11.5 12.5 4.5"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
 const PLUG_ICON = (
   <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
     <path
@@ -158,8 +170,6 @@ export interface PopoverStatusHeaderProps {
 export function PopoverStatusHeader({ onRender }: PopoverStatusHeaderProps) {
   onRender?.();
   const statusState = useDesktopStore((s) => s.status.state);
-  const statusCpus = useDesktopStore((s) => s.status.cpus);
-  const statusMemoryGib = useDesktopStore((s) => s.status.memory_gib);
   const statusLoaded = useDesktopStore((s) => s.statusLoaded);
   const busyAction = useDesktopStore((s) => s.busyAction);
 
@@ -173,13 +183,6 @@ export function PopoverStatusHeader({ onRender }: PopoverStatusHeaderProps) {
     : busyAction === 'install'
       ? 'Installing'
       : STATE_LABELS[statusState];
-  const showSpec =
-    statusLoaded &&
-    statusState === 'running' &&
-    typeof statusCpus === 'number' &&
-    statusCpus > 0 &&
-    typeof statusMemoryGib === 'number' &&
-    statusMemoryGib > 0;
 
   return (
     <header className="header-row">
@@ -190,11 +193,6 @@ export function PopoverStatusHeader({ onRender }: PopoverStatusHeaderProps) {
       <span className="status-badge" data-state={badgeState} role="status">
         <span className="status-dot" aria-hidden="true" />
         <span>{badgeLabel}</span>
-        {showSpec ? (
-          <span className="status-spec tabular-nums">
-            {statusCpus}c / {statusMemoryGib}G
-          </span>
-        ) : null}
       </span>
     </header>
   );
@@ -608,14 +606,33 @@ export function App({
       {statusLoaded ? (
         <section className="popover-primary" aria-label="Primary actions">
           {isFreshInstall ? (
-            <button
-              type="button"
-              className="btn btn-primary btn-full"
-              disabled={isBusy}
-              onClick={() => void runAction('install', () => bridge.start())}
-            >
-              {busyAction === 'install' ? 'Setting Up...' : 'Set Up Aerial'}
-            </button>
+            <div className="setup-hero-card">
+              <ol className="setup-hero-steps" aria-label="Setup steps">
+                <li className="setup-hero-step" data-step-state="active">
+                  <span className="setup-step-badge" aria-hidden="true">
+                    1
+                  </span>
+                  <span className="setup-step-label">Install Runtime</span>
+                </li>
+                <li className="setup-hero-step" data-step-state="pending">
+                  <span className="setup-step-badge" aria-hidden="true">
+                    2
+                  </span>
+                  <span className="setup-step-label">Finish Setup</span>
+                </li>
+              </ol>
+              <p className="setup-hero-copy">
+                Downloads the local runtime once (~2–5 min)
+              </p>
+              <button
+                type="button"
+                className="btn btn-primary btn-full"
+                disabled={isBusy}
+                onClick={() => void runAction('install', () => bridge.start())}
+              >
+                {busyAction === 'install' ? 'Setting Up...' : 'Set Up Aerial'}
+              </button>
+            </div>
           ) : isRunning ? (
             <>
               {setupComplete ? (
@@ -690,14 +707,36 @@ export function App({
                   </div>
                 </>
               ) : (
-                <button
-                  type="button"
-                  className="btn btn-primary btn-full"
-                  disabled={isBusy}
-                  onClick={() => void openLink('open setup', () => bridge.openSetupWizard())}
-                >
-                  Continue Setup
-                </button>
+                <div className="setup-hero-card">
+                  <ol className="setup-hero-steps" aria-label="Setup steps">
+                    <li className="setup-hero-step" data-step-state="done">
+                      <span className="setup-step-badge" aria-hidden="true">
+                        {CHECK_ICON}
+                      </span>
+                      <span className="setup-step-label">Install Runtime</span>
+                    </li>
+                    <li className="setup-hero-step" data-step-state="active">
+                      <span className="setup-step-badge" aria-hidden="true">
+                        2
+                      </span>
+                      <span className="setup-step-label">Finish Setup</span>
+                    </li>
+                  </ol>
+                  <p className="setup-hero-copy">
+                    Connect Discord, AI keys &amp; persona in your browser
+                  </p>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-full"
+                    disabled={isBusy}
+                    onClick={() =>
+                      void openLink('open setup', () => bridge.openSetupWizard(), true)
+                    }
+                  >
+                    <span>Open Setup Wizard</span>
+                    {EXTERNAL_ARROW_ICON}
+                  </button>
+                </div>
               )}
               <div className="runtime-seg-bar" role="toolbar" aria-label="Service controls">
                 {showStopConfirm ? (

@@ -128,7 +128,7 @@ describe('Aerial Desktop Popover View', () => {
     await waitFor(() => {
       expect(screen.getByRole('status').textContent).toContain('Running');
     });
-    expect(screen.getByRole('status').textContent).toContain('4c / 10G');
+    expect(screen.getByRole('status').textContent).not.toContain('4c / 10G');
 
     expect(screen.queryByRole('button', { name: /Hide/i })).toBeNull();
     expect(screen.queryByText(/Quit Tray Only/i)).toBeNull();
@@ -223,13 +223,13 @@ describe('Aerial Desktop Popover View', () => {
     });
   });
 
-  it('shows Continue Setup when running and setup_complete is false', async () => {
+  it('renders Hero Setup Bento Card for fresh install (not_installed) with step 1 active and step 2 pending', async () => {
     const { bridge } = createMockBridge(
-      { state: 'running' },
+      { state: 'not_installed' },
       undefined,
       undefined,
       {
-        status: { state: 'running' },
+        status: { state: 'not_installed' },
         profile: 'standard',
         supports_resource_profile: true,
         supports_keep_awake: true,
@@ -238,10 +238,57 @@ describe('Aerial Desktop Popover View', () => {
     );
     render(<App bridge={bridge} />);
 
-    const cta = await screen.findByRole('button', { name: 'Continue Setup' });
+    const cta = await screen.findByRole('button', { name: 'Set Up Aerial' });
+    expect(screen.getByText('Downloads the local runtime once (~2–5 min)')).toBeTruthy();
+
+    const stepsList = screen.getByRole('list', { name: 'Setup steps' });
+    const stepItems = Array.from(stepsList.querySelectorAll('li'));
+    expect(stepItems).toHaveLength(2);
+    expect(stepItems[0]?.getAttribute('data-step-state')).toBe('active');
+    expect(stepItems[0]?.textContent).toContain('Install Runtime');
+    expect(stepItems[1]?.getAttribute('data-step-state')).toBe('pending');
+    expect(stepItems[1]?.textContent).toContain('Finish Setup');
+
+    fireEvent.click(cta);
+    await waitFor(() => {
+      expect(bridge.start).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('renders Hero Setup Bento Card when running with setup_complete false and auto-dismisses on Open Setup Wizard', async () => {
+    const { bridge } = createMockBridge(
+      { state: 'running', cpus: 4, memory_gib: 10 },
+      undefined,
+      undefined,
+      {
+        status: { state: 'running', cpus: 4, memory_gib: 10 },
+        profile: 'standard',
+        supports_resource_profile: true,
+        supports_keep_awake: true,
+        setup_complete: false,
+      },
+    );
+    render(<App bridge={bridge} />);
+
+    const cta = await screen.findByRole('button', { name: /Open Setup Wizard/i });
+    expect(screen.getByRole('status').textContent).not.toContain('4c / 10G');
+    expect(
+      screen.getByText('Connect Discord, AI keys & persona in your browser'),
+    ).toBeTruthy();
+
+    const stepsList = screen.getByRole('list', { name: 'Setup steps' });
+    const stepItems = Array.from(stepsList.querySelectorAll('li'));
+    expect(stepItems).toHaveLength(2);
+    expect(stepItems[0]?.getAttribute('data-step-state')).toBe('done');
+    expect(stepItems[1]?.getAttribute('data-step-state')).toBe('active');
+
+    // Segmented Restart / Stop control track remains beneath the card.
+    expect(screen.getByRole('toolbar', { name: 'Service controls' })).toBeTruthy();
+
     fireEvent.click(cta);
     await waitFor(() => {
       expect(bridge.openSetupWizard).toHaveBeenCalledTimes(1);
+      expect(bridge.hide).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -520,6 +567,14 @@ describe('Aerial Desktop Onboarding View', () => {
     render(<App bridge={bridge} />);
 
     expect(await screen.findByRole('heading', { name: 'Welcome to Aerial' })).toBeTruthy();
+    const checklist = screen.getByRole('list', { name: 'Setup checklist' });
+    const initialItems = Array.from(checklist.querySelectorAll('li'));
+    expect(initialItems).toHaveLength(2);
+    expect(initialItems[0]?.getAttribute('data-step-state')).toBe('active');
+    expect(initialItems[0]?.textContent).toContain('Download & start local runtime');
+    expect(initialItems[1]?.getAttribute('data-step-state')).toBe('pending');
+    expect(initialItems[1]?.textContent).toContain('Configure Aerial in browser');
+
     const startBtn = screen.getByRole('button', { name: 'Get Started' });
     expect(startBtn).toBeTruthy();
 
@@ -546,6 +601,15 @@ describe('Aerial Desktop Onboarding View', () => {
     });
 
     const handoffBtn = await screen.findByRole('button', { name: 'Open Setup in Browser' });
+    const readyItems = Array.from(
+      screen.getByRole('list', { name: 'Setup checklist' }).querySelectorAll('li'),
+    );
+    expect(readyItems[0]?.getAttribute('data-step-state')).toBe('done');
+    expect(readyItems[1]?.getAttribute('data-step-state')).toBe('active');
+    expect(
+      screen.getByText('Aerial stays accessible anytime from your menu bar.'),
+    ).toBeTruthy();
+
     fireEvent.click(handoffBtn);
     await waitFor(() => {
       expect(bridge.openSetupWizard).toHaveBeenCalledTimes(1);
