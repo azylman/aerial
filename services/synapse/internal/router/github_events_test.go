@@ -1006,3 +1006,87 @@ func TestReadyForReviewAutoUpdateSendFailureRetries(t *testing.T) {
 		},
 	)
 }
+
+func TestProcessOwnedPullRequest_ChannelScoping(t *testing.T) {
+	t.Parallel()
+	const (
+		activeThread       = "900000000000000001"
+		ignoredThread      = "900000000000000002"
+		inaccessibleThread = "900000000000000003"
+	)
+	resolver := func(_ context.Context, _, targetID string) (string, string, bool) {
+		switch targetID {
+		case activeThread:
+			return "800000000000000001", "quiet-chan", true
+		case ignoredThread:
+			return "800000000000000002", "other-instance", true
+		default:
+			return "", "", false
+		}
+	}
+	scopedCfg := Config{
+		GitHubOwner:     "azylman",
+		SystemChannelID: ownedSystem,
+		Bots:            map[string]BotConfig{"aerial": {DefaultOwner: true}},
+		ChannelModes: map[string]string{
+			"quiet-chan": "channel",
+			"default":    "ignore",
+		},
+	}
+
+	tests := []struct {
+		name       string
+		branch     string
+		body       string
+		wantPaths  []string
+		wantBodies []string
+	}{
+		{
+			name:       "ignored channel skips self-registration and PRObject routing",
+			branch:     "feat",
+			body:       aerialBody("aerial", ignoredThread),
+			wantPaths:  []string{ownedPRKey + "HandleApprovalPassed/send"},
+			wantBodies: []string{`"head_sha":"` + ownedHead + `"`},
+		},
+		{
+			name:       "inaccessible channel skips self-registration and PRObject routing",
+			branch:     "feat",
+			body:       aerialBody("aerial", inaccessibleThread),
+			wantPaths:  []string{ownedPRKey + "HandleApprovalPassed/send"},
+			wantBodies: []string{`"head_sha":"` + ownedHead + `"`},
+		},
+		{
+			name:       "branch-encoded ignored channel skips self-registration and PRObject routing",
+			branch:     "feat/aerial-pr-t" + ignoredThread + "-a1b2c3",
+			body:       "Body without trailer",
+			wantPaths:  []string{ownedPRKey + "HandleApprovalPassed/send"},
+			wantBodies: []string{`"head_sha":"` + ownedHead + `"`},
+		},
+		{
+			name:       "active channel with mode channel self-registers and forwards to PRObject",
+			branch:     "feat",
+			body:       aerialBody("aerial", activeThread),
+			wantPaths:  []string{ownedPRKey + "HandleSelfRegistered/send", ownedPRKey + "HandleOpened/send", ownedPRKey + "HandleApprovalPassed/send"},
+			wantBodies: []string{`"target_id":"` + activeThread + `"`, `"target_id":"` + activeThread + `"`, `"head_sha":"` + ownedHead + `"`},
+		},
+		{
+			name:       "untargeted dependabot PR still self-registers and forwards to PRObject",
+			branch:     "dependabot/go/x",
+			body:       "",
+			wantPaths:  []string{ownedPRKey + "HandleSelfRegistered/send", ownedPRKey + "HandleOpened/send", ownedPRKey + "HandleApprovalPassed/send"},
+			wantBodies: []string{`"target_id":"` + ownedSystem + `"`, `"target_id":"` + ownedSystem + `"`, `"head_sha":"` + ownedHead + `"`},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newOwnedHarness(t, scopedCfg, &ownedIngress{sendCode: http.StatusAccepted, callCode: http.StatusOK, callBody: "{}"}, "{}")
+			h.srv.SetChannelResolver(resolver)
+			payload := prPayload("azylman/aerial", ghActionOpened, false, tc.branch, tc.body, "")
+			_, err := h.srv.ProcessGitHubEvent(ownedCtx(), ghEventPullRequest, "d1", payload)
+			require.NoError(t, err)
+			h.assertEdgeOnly(t, tc.wantPaths, tc.wantBodies)
+		})
+	}
+}

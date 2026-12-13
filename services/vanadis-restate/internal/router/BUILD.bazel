@@ -10,7 +10,6 @@ go_library(
         "//pkg/buildplan",
         "//pkg/prwire",
         "//pkg/pubsub",
-        "//pkg/strutil",
         "//services/vanadis-restate/internal/build",
         "//services/vanadis-restate/internal/model",
         "//services/vanadis-restate/internal/store",
