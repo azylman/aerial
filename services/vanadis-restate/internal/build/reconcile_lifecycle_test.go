@@ -734,6 +734,63 @@ func TestBuildObject_GenerationRecoveryOrdering(t *testing.T) {
 	}
 }
 
+func TestBuildObject_MaxActiveChunksLoweringAllowsResuming(t *testing.T) {
+	t.Parallel()
+	chunks := []model.VanadisChunk{
+		{ID: "resuming", Mode: "action", Repo: "aerial", Status: "running", StallNudges: 1},
+		{ID: "running-1", Mode: "pr", Repo: "aerial", Status: "running", PRNumber: 10},
+		{ID: "running-2", Mode: "pr", Repo: "aerial", Status: "running", PRNumber: 11},
+		{ID: "pending-1", Mode: "pr", Repo: "aerial", Status: "pending"},
+	}
+	var dispatched []string
+	eri := &mockEriClient{dispatchFn: func(_ context.Context, req eriwire.BrainDispatchRequest) error {
+		dispatched = append(dispatched, req.ID)
+		return nil
+	}}
+	bo := NewBuildObject("", nil).WithAuthority(&fakeStore{}, executor.NewExecutor(t.TempDir(), eri, nil, "", "example-owner", nil))
+	bo.MaxActiveChunksFn = func() int { return 1 }
+
+	launched := map[string]bool{"resuming": true}
+	_, err := bo.launchEligibleChunks(context.Background(), model.VanadisBuild{ID: "b"}, chunks, launched)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"vanadis-resuming-turn-1"}, dispatched)
+}
+
+func TestBuildObject_MaxActiveChunksLimitEnforcement(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name           string
+		limit          int
+		wantDispatched int
+	}{
+		{name: "limit 1 launches one", limit: 1, wantDispatched: 1},
+		{name: "limit 2 launches two", limit: 2, wantDispatched: 2},
+		{name: "invalid 0 falls back to 6", limit: 0, wantDispatched: 3},
+		{name: "invalid 99 falls back to 6", limit: 99, wantDispatched: 3},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			chunks := []model.VanadisChunk{
+				{ID: "c1", Mode: "pr", Repo: "aerial", Status: "pending"},
+				{ID: "c2", Mode: "pr", Repo: "aerial", Status: "pending"},
+				{ID: "c3", Mode: "pr", Repo: "aerial", Status: "pending"},
+			}
+			var dispatched []string
+			eri := &mockEriClient{dispatchFn: func(_ context.Context, req eriwire.BrainDispatchRequest) error {
+				dispatched = append(dispatched, req.ID)
+				return nil
+			}}
+			bo := NewBuildObject("", nil).WithAuthority(&fakeStore{}, executor.NewExecutor(t.TempDir(), eri, nil, "", "example-owner", nil))
+			bo.MaxActiveChunksFn = func() int { return tc.limit }
+
+			_, err := bo.launchEligibleChunks(context.Background(), model.VanadisBuild{ID: "b"}, chunks, map[string]bool{})
+			require.NoError(t, err)
+			assert.Len(t, dispatched, tc.wantDispatched)
+		})
+	}
+}
+
 func TestBuildObject_NotifyTransitionError(t *testing.T) {
 	t.Parallel()
 	quiet := model.VanadisBuild{ID: "b-quiet", Quiet: true}

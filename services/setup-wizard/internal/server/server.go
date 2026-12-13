@@ -166,6 +166,7 @@ type Deps struct {
 	EriURL                  string
 	EgressOAuthBaseURL      string
 	GoogleMCPBaseURL        string
+	VanadisRestateURL       string
 	InfisicalProjectID      string
 	InfisicalEnv            string
 	GitHubAppID             int64
@@ -276,6 +277,8 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("POST /api/addons/{name}", s.handleConfigureAddon)
 	apiMux.HandleFunc("GET /api/webhooks/status", s.handleWebhookStatus)
 	apiMux.HandleFunc("POST /api/webhooks/sync", s.handleWebhookSync)
+	apiMux.HandleFunc("GET /api/settings/build-concurrency", s.handleGetBuildConcurrency)
+	apiMux.HandleFunc("PUT /api/settings/build-concurrency", s.handlePutBuildConcurrency)
 
 	root := http.NewServeMux()
 	root.HandleFunc("GET /healthz", s.handleHealthz)
@@ -339,25 +342,9 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) fetchOAuthStatus(ctx context.Context, baseURL string) (any, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/oauth/status", http.NoBody)
-	if err != nil {
-		return nil, oops.In(errDomain).Wrapf(err, "build oauth status request")
-	}
-	resp, err := s.httpClient.Do(req)
-	if err != nil {
-		return nil, oops.In(errDomain).Wrapf(err, "fetch oauth status")
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, oops.In(errDomain).With("status_code", resp.StatusCode).Errorf("oauth status returned %d", resp.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxJSONBodyBytes))
-	if err != nil {
-		return nil, oops.In(errDomain).Wrapf(err, "read oauth status")
-	}
 	var out any
-	if err := json.Unmarshal(body, &out); err != nil {
-		return nil, oops.In(errDomain).Wrapf(err, "decode oauth status")
+	if err := s.fetchJSON(ctx, baseURL+"/oauth/status", "oauth status", &out); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

@@ -726,6 +726,10 @@ func mergeVanadisBootstrapYAML(existingYAML, owner string, appID, installationID
 			vr["github_credential"] = "app"
 			changed = true
 		}
+		if _, exists := vr["max_active_chunks"]; !exists {
+			vr["max_active_chunks"] = defaultBootstrapMaxActiveChunks
+			changed = true
+		}
 		if setGitHubAppYAMLFields(vr, owner, appID, installationID) {
 			changed = true
 		}

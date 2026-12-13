@@ -212,7 +212,7 @@ func TestMergeVanadisBootstrapYAML(t *testing.T) {
 		},
 		{
 			name: "already up to date returns changed false",
-			existing: "port: 4025\nvanadis_restate:\n  github_credential: app\n" +
+			existing: "port: 4025\nvanadis_restate:\n  github_credential: app\n  max_active_chunks: 1\n" +
 				"  github_owner: myorg\n  github_app_id: \"42\"\n  github_app_installation_id: \"77\"\n",
 			owner:          "myorg",
 			appID:          42,

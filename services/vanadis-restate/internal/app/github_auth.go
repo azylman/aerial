@@ -80,10 +80,19 @@ func (promGitHubMetrics) IncTokenMint(result string) {
 	githubTokenMints.WithLabelValues(result).Inc()
 }
 
+// DefaultMaxActiveChunks is the default per-build max parallel chunk concurrency.
+const (
+	MinMaxActiveChunks     = 1
+	MaxMaxActiveChunks     = 6
+	DefaultMaxActiveChunks = 6
+)
+
 // serviceYAML is the subset of DefaultServiceConfigPath vanadis-restate reads.
 type serviceYAML struct {
 	VanadisRestate struct {
 		GitHubCredential *string `yaml:"github_credential"`
+		// MaxActiveChunks overrides the per-build max parallel chunk concurrency (1..6).
+		MaxActiveChunks *int `yaml:"max_active_chunks"`
 		// GitHubOwner qualifies bare repo names; read once at startup.
 		GitHubOwner string `yaml:"github_owner"`
 		// GitHubAppID and GitHubAppInstallationID are the GitHub App's
@@ -203,6 +212,83 @@ func (c *credentialSetting) Current() string {
 		githubCredentialConfigured.WithLabelValues(cred).Set(v)
 	}
 	return next
+}
+
+// parseMaxActiveChunks resolves vanadis_restate.max_active_chunks from one read
+// of the config file. A missing file or unset key selects DefaultMaxActiveChunks
+// with configured=false; a read or parse failure or out-of-range value keeps
+// last/lastConfigured and reports the problem.
+func parseMaxActiveChunks(data []byte, readErr error, last int, lastConfigured bool) (int, bool, string) {
+	if readErr != nil {
+		if errors.Is(readErr, os.ErrNotExist) {
+			return DefaultMaxActiveChunks, false, ""
+		}
+		return last, lastConfigured, fmt.Sprintf("read config: %v", readErr)
+	}
+	var cfg serviceYAML
+	if err := yaml.Unmarshal(data, &cfg); err != nil {
+		return last, lastConfigured, fmt.Sprintf("parse config: %v", err)
+	}
+	if cfg.VanadisRestate.MaxActiveChunks == nil {
+		return DefaultMaxActiveChunks, false, ""
+	}
+	v := *cfg.VanadisRestate.MaxActiveChunks
+	if v < MinMaxActiveChunks || v > MaxMaxActiveChunks {
+		return last, lastConfigured, fmt.Sprintf("max_active_chunks %d is outside [%d, %d]", v, MinMaxActiveChunks, MaxMaxActiveChunks)
+	}
+	return v, true, ""
+}
+
+// maxActiveChunksSetting serves vanadis_restate.max_active_chunks, re-reading
+// the config file at most every credentialReloadInterval and keeping the last
+// good value on errors.
+type maxActiveChunksSetting struct {
+	path     string
+	readFile func(string) ([]byte, error)
+	now      func() time.Time
+	logger   *slog.Logger
+
+	mu         sync.Mutex
+	current    int
+	configured bool
+	readAt     time.Time
+	loaded     bool
+}
+
+func newMaxActiveChunksSetting(path string, readFile func(string) ([]byte, error), now func() time.Time, logger *slog.Logger) *maxActiveChunksSetting {
+	return &maxActiveChunksSetting{
+		path:     path,
+		readFile: readFile,
+		now:      now,
+		logger:   logger,
+		current:  DefaultMaxActiveChunks,
+	}
+}
+
+// Current returns the effective max active chunks (1..6) and whether it was
+// explicitly configured in the service YAML.
+func (m *maxActiveChunksSetting) Current() (int, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	if m.loaded && now.Sub(m.readAt) < credentialReloadInterval {
+		return m.current, m.configured
+	}
+	data, err := m.readFile(m.path)
+	next, nextConfigured, problem := parseMaxActiveChunks(data, err, m.current, m.configured)
+	if problem != "" {
+		m.logger.Error("[vanadis-restate] max_active_chunks config error; keeping last good value", "path", m.path, "error", problem, "max_active_chunks", next)
+	} else if next != m.current || nextConfigured != m.configured || !m.loaded {
+		m.logger.Info("[vanadis-restate] max_active_chunks configured", "max_active_chunks", next, "configured", nextConfigured)
+	}
+	m.current, m.configured, m.readAt, m.loaded = next, nextConfigured, now, true
+	return next, nextConfigured
+}
+
+// CurrentLimit returns the effective max active chunks limit.
+func (m *maxActiveChunksSetting) CurrentLimit() int {
+	limit, _ := m.Current()
+	return limit
 }
 
 // gitHubAuthValues are the GitHub credential inputs fixed at startup.
