@@ -43,8 +43,7 @@ type GoogleAuthState =
 
 const GOOGLE_AUTH_RETRY_INTERVAL_MS = 3_000;
 const GOOGLE_AUTH_RETRY_TIMEOUT_MS = 90_000;
-const GOOGLE_AUTH_WAITING_MESSAGE =
-  'Starting Google Workspace service — your sign-in button will appear here once it is ready...';
+const GOOGLE_AUTH_WAITING_MESSAGE = 'Starting the Google connector…';
 const GOOGLE_AUTH_TIMEOUT_MESSAGE =
   'Google Workspace is still starting up. Wait a moment and click Sign in with Google again.';
 
@@ -269,6 +268,7 @@ export interface AddonProgressionState {
   googleClientId: string;
   googleClientSecret: string;
   googleOAuthConnected: boolean;
+  googleWaiting?: boolean;
   bskyAccounts: readonly BlueskyAccountDraft[];
   xClientId: string;
   xClientSecret: string;
@@ -276,6 +276,7 @@ export interface AddonProgressionState {
   xAccounts: readonly XAccountDraft[];
   activeXAccounts: readonly string[];
   hasUnconnectedXAccount: boolean;
+  xSyncing?: boolean;
   haToken: string;
   cfToken: string;
   twilioAccountSid: string;
@@ -298,6 +299,9 @@ export function getAddonProgressionBlocker(state: AddonProgressionState): string
         return `Enter your Google OAuth Client ID and Client Secret to continue, or click ${skipLabel}.`;
       }
       if (!state.googleOAuthConnected) {
+        if (state.googleWaiting) {
+          return 'Waiting for the Google connector to finish starting…';
+        }
         return `Sign in with Google above to continue, or click ${skipLabel}.`;
       }
       return null;
@@ -328,6 +332,9 @@ export function getAddonProgressionBlocker(state: AddonProgressionState): string
 
     case 'x': {
       if (state.submitStateKind === 'success') {
+        if (state.xSyncing) {
+          return 'Waiting for the X connector to finish syncing…';
+        }
         if (state.hasUnconnectedXAccount) {
           return `Authorize all X accounts above to continue, or click ${skipLabel}.`;
         }
@@ -708,6 +715,7 @@ export default function AddonConfigStep() {
     googleClientId,
     googleClientSecret,
     googleOAuthConnected,
+    googleWaiting: googleAuthState.kind === 'loading' || googleAuthState.kind === 'waiting',
     bskyAccounts,
     xClientId,
     xClientSecret,
@@ -715,6 +723,7 @@ export default function AddonConfigStep() {
     xAccounts,
     activeXAccounts,
     hasUnconnectedXAccount,
+    xSyncing: hasUnregisteredXAccount,
     haToken,
     cfToken,
     twilioAccountSid,
@@ -1270,7 +1279,16 @@ export default function AddonConfigStep() {
               <div className="oauth-panel">
                 <div className="panel-subhead">
                   <strong>Authorize Google Account</strong>
-                  {googleOAuthConnected ? <span className="badge badge-ok">Connected</span> : null}
+                  {submitState.kind === 'success' || googleOAuthConnected ? (
+                    <div className="panel-subhead-badges">
+                      {submitState.kind === 'success' ? (
+                        <span className="badge badge-ok">Config saved</span>
+                      ) : null}
+                      {googleOAuthConnected ? (
+                        <span className="badge badge-ok">Connected</span>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
                 {googleOAuthConnected && googleAuthState.kind === 'idle' ? (
                   <StatusBanner variant="success" message="Google account connected." />
@@ -1293,42 +1311,51 @@ export default function AddonConfigStep() {
                     />
                   </div>
                 ) : null}
-                <div className="btn-row">
-                  {googleAuthState.kind === 'ready' ? (
-                    <a
-                      href={googleAuthState.authUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn btn-primary btn-sm"
-                    >
-                      Continue to Google Sign-In ↗
-                    </a>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      disabled={
-                        !resolvedGoogleEmail ||
-                        submitState.kind === 'submitting' ||
-                        googleAuthState.kind === 'loading' ||
-                        googleAuthState.kind === 'waiting'
-                      }
-                      onClick={() => void handleStartGoogleAuth()}
-                    >
-                      {googleAuthState.kind === 'loading' || googleAuthState.kind === 'waiting'
-                        ? 'Waiting for Google Workspace...'
-                        : googleOAuthConnected
-                          ? 'Reconnect Google'
-                          : 'Sign in with Google'}
-                    </button>
-                  )}
-                </div>
-                {googleAuthState.kind === 'waiting' ? (
-                  <StatusBanner variant="info" message={googleAuthState.message} />
-                ) : null}
+                {googleAuthState.kind === 'loading' || googleAuthState.kind === 'waiting' ? (
+                  <div className="connector-loading" role="status" aria-live="polite">
+                    <div className="connector-loading-row">
+                      <span className="connector-spinner" aria-hidden="true" />
+                      <div className="connector-loading-copy">
+                        <span className="connector-loading-title">
+                          {googleAuthState.kind === 'waiting'
+                            ? googleAuthState.message
+                            : GOOGLE_AUTH_WAITING_MESSAGE}
+                        </span>
+                        <span className="connector-loading-subtext">
+                          Your sign-in button will unlock automatically in a few seconds.
+                        </span>
+                      </div>
+                    </div>
+                    <div className="connector-progress-track" aria-hidden="true">
+                      <span className="connector-progress-bar" />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="btn-row">
+                    {googleAuthState.kind === 'ready' ? (
+                      <a
+                        href={googleAuthState.authUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-primary btn-sm"
+                      >
+                        Continue to Google Sign-In ↗
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={!resolvedGoogleEmail || submitState.kind === 'submitting'}
+                        onClick={() => void handleStartGoogleAuth()}
+                      >
+                        {googleOAuthConnected ? 'Reconnect Google' : 'Sign in with Google'}
+                      </button>
+                    )}
+                  </div>
+                )}
                 {googleAuthState.kind === 'ready' ? (
                   <p className="input-hint-left">
-                    Your sign-in link is ready. Click the button above to authorize your Google account in a new tab.
+                    Opens Google sign-in in a new tab. Come back here once authorized.
                   </p>
                 ) : null}
                 {googleAuthState.kind === 'error' ? (
@@ -1978,7 +2005,9 @@ export default function AddonConfigStep() {
 
         {submitState.kind === 'success' ? (
           <>
-            <StatusBanner variant="success" message={submitState.message} />
+            {currentAddon !== 'google' && currentAddon !== 'x' ? (
+              <StatusBanner variant="success" message={submitState.message} />
+            ) : null}
             {submitState.response.twilio_webhooks_status === 'wired' ? (
               <StatusBanner
                 variant="success"
@@ -1999,38 +2028,46 @@ export default function AddonConfigStep() {
               <div className="oauth-panel">
                 <div className="panel-subhead">
                   <strong>Authorize X Accounts</strong>
+                  <span className="badge badge-ok">Config saved</span>
                 </div>
                 {hasUnregisteredXAccount ? (
-                  <StatusBanner
-                    variant="info"
-                    message="Syncing X OAuth configuration — Authorize links will unlock automatically once ready..."
-                  />
+                  <div className="connector-loading" role="status" aria-live="polite">
+                    <div className="connector-loading-row">
+                      <span className="connector-spinner" aria-hidden="true" />
+                      <div className="connector-loading-copy">
+                        <span className="connector-loading-title">Syncing the X connector…</span>
+                        <span className="connector-loading-subtext">
+                          Your authorize button will unlock automatically in a few seconds.
+                        </span>
+                      </div>
+                    </div>
+                    <div className="connector-progress-track" aria-hidden="true">
+                      <span className="connector-progress-bar" />
+                    </div>
+                  </div>
                 ) : null}
-                <div className="btn-row">
-                  {activeXAccounts.map((alias) => {
-                    const registered = isXOAuthAccountRegistered(status?.oauth_status, alias);
-                    const connected = isXOAuthAccountConnected(status?.oauth_status, alias);
-                    return (
-                      <div key={alias} className="field-inline-action">
-                        {registered ? (
+                {activeXAccounts.some((alias) => isXOAuthAccountRegistered(status?.oauth_status, alias)) ? (
+                  <div className="btn-row">
+                    {activeXAccounts.map((alias) => {
+                      const registered = isXOAuthAccountRegistered(status?.oauth_status, alias);
+                      if (!registered) return null;
+                      const connected = isXOAuthAccountConnected(status?.oauth_status, alias);
+                      return (
+                        <div key={alias} className="field-inline-action">
                           <a
                             href={buildXAuthorizeUrl(validXCallbackBase, alias)}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="btn btn-secondary btn-sm"
+                            className="btn btn-primary btn-sm"
                           >
-                            Authorize @{alias} on X
+                            Authorize @{alias} on X ↗
                           </a>
-                        ) : (
-                          <button type="button" className="btn btn-secondary btn-sm" disabled>
-                            Waiting for @{alias}...
-                          </button>
-                        )}
-                        {connected ? <span className="badge badge-ok">Connected</span> : null}
-                      </div>
-                    );
-                  })}
-                </div>
+                          {connected ? <span className="badge badge-ok">Connected</span> : null}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : null}
               </div>
             ) : null}
             {submitState.response.pr?.url ? (

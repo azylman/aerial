@@ -1035,6 +1035,7 @@ const (
 	GoogleMCPStagePodError = "pod_error"
 
 	googleMCPContainerName = "google-mcp"
+	googleMCPStartingMsg   = "Starting the Google connector…"
 )
 
 // GoogleMCPPodStatus describes the observed Kubernetes pod startup stage for google-mcp.
@@ -1056,7 +1057,7 @@ func (c *Client) InspectGoogleMCPStatus(ctx context.Context) (GoogleMCPPodStatus
 		return GoogleMCPPodStatus{
 			PodPresent: false,
 			Stage:      GoogleMCPStageDeploying,
-			Message:    "Deploying Google Workspace service…",
+			Message:    googleMCPStartingMsg,
 		}, nil
 	}
 
@@ -1068,7 +1069,7 @@ func (c *Client) InspectGoogleMCPStatus(ctx context.Context) (GoogleMCPPodStatus
 		return GoogleMCPPodStatus{
 			PodPresent: false,
 			Stage:      GoogleMCPStageDeploying,
-			Message:    "Deploying Google Workspace service…",
+			Message:    googleMCPStartingMsg,
 		}, nil
 	}
 
@@ -1078,7 +1079,7 @@ func (c *Client) InspectGoogleMCPStatus(ctx context.Context) (GoogleMCPPodStatus
 		return GoogleMCPPodStatus{
 			PodPresent: true,
 			Stage:      GoogleMCPStageScheduling,
-			Message:    "Scheduling Google Workspace pod…",
+			Message:    googleMCPStartingMsg,
 		}, nil
 	}
 
@@ -1096,31 +1097,31 @@ func (c *Client) InspectGoogleMCPStatus(ctx context.Context) (GoogleMCPPodStatus
 			return GoogleMCPPodStatus{
 				PodPresent: true,
 				Stage:      GoogleMCPStagePodError,
-				Message:    sanitizer.SanitizeString("Google Workspace pod failed to start (" + target.State.Waiting.Reason + ")."),
+				Message:    sanitizer.SanitizeString("The Google connector failed to start (" + target.State.Waiting.Reason + ")."),
 			}, nil
 		}
 		return GoogleMCPPodStatus{
 			PodPresent: true,
 			Stage:      GoogleMCPStagePullingImage,
-			Message:    "Pulling Google Workspace image and creating container…",
+			Message:    "Downloading the Google connector…",
 		}, nil
 	case target.State.Running != nil:
 		return GoogleMCPPodStatus{
 			PodPresent: true,
 			Stage:      GoogleMCPStageStarting,
-			Message:    "Starting Google Workspace service (waiting for readiness)…",
+			Message:    "Almost ready…",
 		}, nil
 	case target.State.Terminated != nil:
 		return GoogleMCPPodStatus{
 			PodPresent: true,
 			Stage:      GoogleMCPStageRestarting,
-			Message:    "Google Workspace container exited; waiting for restart…",
+			Message:    "Restarting the Google connector…",
 		}, nil
 	default:
 		return GoogleMCPPodStatus{
 			PodPresent: true,
 			Stage:      GoogleMCPStageScheduling,
-			Message:    "Scheduling Google Workspace pod…",
+			Message:    googleMCPStartingMsg,
 		}, nil
 	}
 }

@@ -25,7 +25,7 @@ func TestInspectGoogleMCPStatus(t *testing.T) {
 			statusCode:  http.StatusNotFound,
 			wantPresent: false,
 			wantStage:   GoogleMCPStageDeploying,
-			wantMsgSub:  "Deploying Google Workspace service",
+			wantMsgSub:  "Starting the Google connector…",
 		},
 		{
 			name:        "empty pod list returns deploying",
@@ -33,7 +33,7 @@ func TestInspectGoogleMCPStatus(t *testing.T) {
 			podBody:     `{"items":[]}`,
 			wantPresent: false,
 			wantStage:   GoogleMCPStageDeploying,
-			wantMsgSub:  "Deploying Google Workspace service",
+			wantMsgSub:  "Starting the Google connector…",
 		},
 		{
 			name:        "pod without container statuses returns scheduling",
@@ -41,7 +41,7 @@ func TestInspectGoogleMCPStatus(t *testing.T) {
 			podBody:     `{"items":[{"metadata":{"name":"google-mcp-1","creationTimestamp":"2026-01-01T00:00:00Z"},"status":{}}]}`,
 			wantPresent: true,
 			wantStage:   GoogleMCPStageScheduling,
-			wantMsgSub:  "Scheduling Google Workspace pod",
+			wantMsgSub:  "Starting the Google connector…",
 		},
 		{
 			name:        "empty container state returns scheduling",
@@ -49,7 +49,7 @@ func TestInspectGoogleMCPStatus(t *testing.T) {
 			podBody:     `{"items":[{"metadata":{"name":"google-mcp-1","creationTimestamp":"2026-01-01T00:00:00Z"},"status":{"containerStatuses":[{"name":"google-mcp","state":{}}]}}]}`,
 			wantPresent: true,
 			wantStage:   GoogleMCPStageScheduling,
-			wantMsgSub:  "Scheduling Google Workspace pod",
+			wantMsgSub:  "Starting the Google connector…",
 		},
 		{
 			name:        "ContainerCreating returns pulling_image",
@@ -57,7 +57,7 @@ func TestInspectGoogleMCPStatus(t *testing.T) {
 			podBody:     `{"items":[{"metadata":{"name":"google-mcp-1","creationTimestamp":"2026-01-01T00:00:00Z"},"status":{"containerStatuses":[{"name":"google-mcp","state":{"waiting":{"reason":"ContainerCreating"}}}]}}]}`,
 			wantPresent: true,
 			wantStage:   GoogleMCPStagePullingImage,
-			wantMsgSub:  "Pulling Google Workspace image and creating container",
+			wantMsgSub:  "Downloading the Google connector…",
 		},
 		{
 			name:        "PodInitializing returns pulling_image",
@@ -65,7 +65,7 @@ func TestInspectGoogleMCPStatus(t *testing.T) {
 			podBody:     `{"items":[{"metadata":{"name":"google-mcp-1","creationTimestamp":"2026-01-01T00:00:00Z"},"status":{"containerStatuses":[{"name":"other","state":{"waiting":{"reason":"PodInitializing"}}}]}}]}`,
 			wantPresent: true,
 			wantStage:   GoogleMCPStagePullingImage,
-			wantMsgSub:  "Pulling Google Workspace image and creating container",
+			wantMsgSub:  "Downloading the Google connector…",
 		},
 		{
 			name:        "ImagePullBackOff returns pod_error",
@@ -73,7 +73,7 @@ func TestInspectGoogleMCPStatus(t *testing.T) {
 			podBody:     `{"items":[{"metadata":{"name":"google-mcp-1","creationTimestamp":"2026-01-01T00:00:00Z"},"status":{"containerStatuses":[{"name":"google-mcp","state":{"waiting":{"reason":"ImagePullBackOff"}}}]}}]}`,
 			wantPresent: true,
 			wantStage:   GoogleMCPStagePodError,
-			wantMsgSub:  "Google Workspace pod failed to start (ImagePullBackOff).",
+			wantMsgSub:  "The Google connector failed to start (ImagePullBackOff).",
 		},
 		{
 			name:        "CrashLoopBackOff returns pod_error",
@@ -81,7 +81,7 @@ func TestInspectGoogleMCPStatus(t *testing.T) {
 			podBody:     `{"items":[{"metadata":{"name":"google-mcp-1","creationTimestamp":"2026-01-01T00:00:00Z"},"status":{"containerStatuses":[{"name":"google-mcp","state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}]}`,
 			wantPresent: true,
 			wantStage:   GoogleMCPStagePodError,
-			wantMsgSub:  "Google Workspace pod failed to start (CrashLoopBackOff).",
+			wantMsgSub:  "The Google connector failed to start (CrashLoopBackOff).",
 		},
 		{
 			name:        "running google-mcp container selected over sidecar returns starting",
@@ -89,7 +89,7 @@ func TestInspectGoogleMCPStatus(t *testing.T) {
 			podBody:     `{"items":[{"metadata":{"name":"google-mcp-old","creationTimestamp":"2026-01-01T00:00:00Z"},"status":{"containerStatuses":[{"name":"google-mcp","state":{"terminated":{"exitCode":1}}}]}},{"metadata":{"name":"google-mcp-new","creationTimestamp":"2026-01-02T00:00:00Z"},"status":{"containerStatuses":[{"name":"sidecar","state":{"waiting":{"reason":"ContainerCreating"}}},{"name":"google-mcp","state":{"running":{"startedAt":"2026-01-02T00:00:01Z"}}}]}}]}`,
 			wantPresent: true,
 			wantStage:   GoogleMCPStageStarting,
-			wantMsgSub:  "Starting Google Workspace service (waiting for readiness)",
+			wantMsgSub:  "Almost ready…",
 		},
 		{
 			name:        "terminated container returns restarting",
@@ -97,7 +97,7 @@ func TestInspectGoogleMCPStatus(t *testing.T) {
 			podBody:     `{"items":[{"metadata":{"name":"google-mcp-1","creationTimestamp":"2026-01-01T00:00:00Z"},"status":{"containerStatuses":[{"name":"google-mcp","state":{"terminated":{"exitCode":1,"reason":"Error"}}}]}}]}`,
 			wantPresent: true,
 			wantStage:   GoogleMCPStageRestarting,
-			wantMsgSub:  "Google Workspace container exited; waiting for restart",
+			wantMsgSub:  "Restarting the Google connector…",
 		},
 	}
 

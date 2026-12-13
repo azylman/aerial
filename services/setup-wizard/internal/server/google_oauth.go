@@ -216,13 +216,13 @@ func (s *Server) writeGoogleMCPStartingResponse(w http.ResponseWriter, r *http.R
 				Error string `json:"error"`
 				Stage string `json:"stage"`
 			}{
-				Error: podStatus.Message + " Your sign-in button will appear here once it is ready...",
+				Error: podStatus.Message,
 				Stage: podStatus.Stage,
 			})
 			return
 		}
 	}
-	writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).New("Google Workspace service is still starting up. Retrying automatically..."))
+	writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).New("Starting the Google connector…"))
 }
 
 func (s *Server) startGoogleMCPAuth(ctx context.Context, mcpURL, email string) (string, string, error) {
