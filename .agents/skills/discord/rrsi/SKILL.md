@@ -8,6 +8,8 @@ description: >-
 
 This skill defines the standard operating procedure for running multi-round agent skill evolution sweeps using `/usr/local/bin/rrsi` and `rrsi-evaluator`, orchestrated as chained `vanadis` action builds.
 
+> **Prerequisite**: `rrsi-evaluator` is an optional addon (`k8s/addons/rrsi-evaluator/`) and is not deployed by the core `k8s/` layer. Before running `rrsi run-round` or `rrsi run-matrix`, verify the cluster's `aerial-config` overlay enables `addon-rrsi-evaluator` (see `rrsi/README.md`).
+
 ---
 
 ## 1. Vanadis Action-Build Pattern (Default for Multi-Round Sweeps)
