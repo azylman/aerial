@@ -1,11 +1,14 @@
 import { Call, Events } from '@wailsio/runtime';
 import type {
+  BuildConcurrencySettings,
   DesktopBridge,
   DesktopPrefs,
   DesktopUpdateInfo,
   ProgressEvent,
+  ResourceLimits,
   ResourceProfile,
   ServiceSnapshot,
+  VMResources,
   VMState,
   VMStatus,
   VersionInfo,
@@ -105,13 +108,79 @@ export function parseProgressEvent(value: unknown): ProgressEvent | null {
 }
 
 export function parseResourceProfile(value: unknown): ResourceProfile | null {
-  if (value === 'standard' || value === 'compact') {
+  if (value === 'standard' || value === 'compact' || value === 'custom') {
     return value;
   }
-  if (isRecord(value) && (value.profile === 'standard' || value.profile === 'compact')) {
+  if (
+    isRecord(value) &&
+    (value.profile === 'standard' || value.profile === 'compact' || value.profile === 'custom')
+  ) {
     return value.profile;
   }
   return null;
+}
+
+function isPositiveInt(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0;
+}
+
+export function parseVMResources(value: unknown): VMResources | undefined {
+  if (!isRecord(value) || !isPositiveInt(value.cpus) || !isPositiveInt(value.memory_gib)) {
+    return undefined;
+  }
+  return {
+    cpus: value.cpus,
+    memory_gib: value.memory_gib,
+  };
+}
+
+export function parseResourceLimits(value: unknown): ResourceLimits | undefined {
+  if (
+    !isRecord(value) ||
+    !isPositiveInt(value.min_cpus) ||
+    !isPositiveInt(value.max_cpus) ||
+    !isPositiveInt(value.min_memory_gib) ||
+    !isPositiveInt(value.max_memory_gib) ||
+    !isPositiveInt(value.host_cpus) ||
+    !isPositiveInt(value.host_memory_gib)
+  ) {
+    return undefined;
+  }
+  return {
+    min_cpus: value.min_cpus,
+    max_cpus: value.max_cpus,
+    min_memory_gib: value.min_memory_gib,
+    max_memory_gib: value.max_memory_gib,
+    host_cpus: value.host_cpus,
+    host_memory_gib: value.host_memory_gib,
+  };
+}
+
+export function parseBuildConcurrencySettings(value: unknown): BuildConcurrencySettings {
+  if (!isRecord(value)) {
+    return {
+      max_active_chunks: 1,
+      configured: false,
+      min: 1,
+      max: 6,
+      bootstrap_default: 1,
+      available: false,
+    };
+  }
+  const min = isPositiveInt(value.min) ? value.min : 1;
+  const max = isPositiveInt(value.max) ? value.max : 6;
+  const bootstrapDefault = isPositiveInt(value.bootstrap_default) ? value.bootstrap_default : 1;
+  const maxActiveChunks = isPositiveInt(value.max_active_chunks)
+    ? value.max_active_chunks
+    : bootstrapDefault;
+  return {
+    max_active_chunks: maxActiveChunks,
+    configured: value.configured === true,
+    min,
+    max,
+    bootstrap_default: bootstrapDefault,
+    available: value.available === true,
+  };
 }
 
 export function parseVersionInfo(value: unknown): VersionInfo {
@@ -154,6 +223,8 @@ export function parseDesktopPrefs(value: unknown): DesktopPrefs {
     launch_at_login: boolean;
     auto_start_vm: boolean;
     resource_profile?: ResourceProfile;
+    vm_cpus?: number;
+    vm_memory_gib?: number;
     config_repo_url?: string;
   } = {
     launch_at_login: value.launch_at_login === true,
@@ -162,6 +233,12 @@ export function parseDesktopPrefs(value: unknown): DesktopPrefs {
   const profile = parseResourceProfile(value.resource_profile);
   if (profile !== null) {
     result.resource_profile = profile;
+  }
+  if (isPositiveInt(value.vm_cpus)) {
+    result.vm_cpus = value.vm_cpus;
+  }
+  if (isPositiveInt(value.vm_memory_gib)) {
+    result.vm_memory_gib = value.vm_memory_gib;
   }
   if (typeof value.config_repo_url === 'string' && value.config_repo_url.trim().length > 0) {
     result.config_repo_url = value.config_repo_url.trim();
@@ -219,6 +296,8 @@ export function parseServiceSnapshot(value: unknown): ServiceSnapshot {
   const result: {
     status: VMStatus;
     profile: ResourceProfile;
+    vm_resources?: VMResources;
+    resource_limits?: ResourceLimits;
     supports_resource_profile: boolean;
     setup_complete: boolean;
     config_repo_url?: string;
@@ -234,6 +313,14 @@ export function parseServiceSnapshot(value: unknown): ServiceSnapshot {
         : true,
     setup_complete: value.setup_complete === true,
   };
+  const vmResources = parseVMResources(value.vm_resources);
+  if (vmResources !== undefined) {
+    result.vm_resources = vmResources;
+  }
+  const resourceLimits = parseResourceLimits(value.resource_limits);
+  if (resourceLimits !== undefined) {
+    result.resource_limits = resourceLimits;
+  }
   if (typeof value.config_repo_url === 'string' && value.config_repo_url.trim().length > 0) {
     result.config_repo_url = value.config_repo_url.trim();
   }
@@ -303,6 +390,17 @@ export const defaultDesktopBridge: DesktopBridge = {
   },
   async setResourceProfile(profile: ResourceProfile) {
     await callBackend('SetResourceProfile', profile);
+  },
+  async setVMResources(cpus: number, memoryGib: number) {
+    await callBackend('SetVMResources', cpus, memoryGib);
+  },
+  async getBuildConcurrency() {
+    const raw = await callBackend('GetBuildConcurrency');
+    return parseBuildConcurrencySettings(raw);
+  },
+  async setBuildConcurrency(maxActiveChunks: number) {
+    const raw = await callBackend('SetBuildConcurrency', maxActiveChunks);
+    return parseBuildConcurrencySettings(raw);
   },
   async getVersionInfo() {
     const raw = await callBackend('VersionInfo');

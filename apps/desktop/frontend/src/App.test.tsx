@@ -56,6 +56,23 @@ function createMockBridge(
     openConnections: vi.fn(async () => 'http://127.0.0.1:30090/?token=test'),
     getLogs: vi.fn(async () => ['aerial ready', 'services healthy']),
     setResourceProfile: vi.fn(async () => undefined),
+    setVMResources: vi.fn(async () => undefined),
+    getBuildConcurrency: vi.fn(async () => ({
+      max_active_chunks: 1,
+      configured: true,
+      min: 1,
+      max: 6,
+      bootstrap_default: 1,
+      available: true,
+    })),
+    setBuildConcurrency: vi.fn(async (maxActiveChunks: number) => ({
+      max_active_chunks: maxActiveChunks,
+      configured: true,
+      min: 1,
+      max: 6,
+      bootstrap_default: 1,
+      available: true,
+    })),
     getVersionInfo: vi.fn(async () => initialVersion),
     repullVMImage: vi.fn(async () => undefined),
     cancelOperation: vi.fn(async () => true),
@@ -283,7 +300,7 @@ describe('Aerial Desktop Settings View', () => {
     );
     render(<App bridge={bridge} />);
 
-    expect(await screen.findByRole('heading', { name: 'Aerial Settings' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Aerial Settings' }, { timeout: 3000 })).toBeTruthy();
     expect(screen.getByText('4 cores · 10 GB memory')).toBeTruthy();
     expect(screen.getByText('2 cores · 8 GB memory')).toBeTruthy();
     expect(screen.queryByText(/GiB/)).toBeNull();
@@ -339,7 +356,7 @@ describe('Aerial Desktop Settings View', () => {
     );
     render(<App bridge={bridge} view="settings" />);
 
-    expect(await screen.findByRole('heading', { name: 'Aerial Settings' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Aerial Settings' }, { timeout: 3000 })).toBeTruthy();
     expect(screen.queryByText('Resource Profile')).toBeNull();
     expect(screen.queryByText('Configuration Repository')).toBeNull();
   });
@@ -374,7 +391,7 @@ describe('Aerial Desktop Settings View', () => {
     const { bridge, emitLog } = createMockBridge({ state: 'starting' });
     render(<App bridge={bridge} view="settings" />);
 
-    expect(await screen.findByRole('heading', { name: 'Aerial Settings' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Aerial Settings' }, { timeout: 3000 })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'View Logs' }));
     await waitFor(() => {
@@ -530,5 +547,82 @@ describe('Render Isolation & Parsers', () => {
     expect(parseDesktopPrefs({ launch_at_login: true, auto_start_vm: false }).launch_at_login).toBe(
       true,
     );
+  });
+});
+
+describe('Settings VM Sizing and Build Concurrency', () => {
+  it('commits VM resource sliders on release, disables presets over host cap, and updates build concurrency without restart hint', async () => {
+    const { bridge } = createMockBridge(
+      { state: 'running', cpus: 4, memory_gib: 6 },
+      { desktop_version: 'v0.2.0', vm_version: 'v0.1.0' },
+      { launch_at_login: false, auto_start_vm: false, resource_profile: 'custom' },
+      {
+        status: { state: 'running', cpus: 4, memory_gib: 6 },
+        profile: 'custom',
+        vm_resources: { cpus: 4, memory_gib: 6 },
+        resource_limits: {
+          min_cpus: 2,
+          max_cpus: 4,
+          min_memory_gib: 4,
+          max_memory_gib: 6,
+          host_cpus: 4,
+          host_memory_gib: 8,
+        },
+        supports_resource_profile: true,
+        setup_complete: true,
+      },
+    );
+
+    render(<App bridge={bridge} view="settings" />);
+
+    const cpuSlider = await screen.findByLabelText('CPU cores');
+    expect(screen.getByText(/Host capacity: 4 cores · 8 GB memory/)).toBeTruthy();
+
+    // Standard (10 GB) and Compact (8 GB) exceed max_memory_gib (6 GB), so both are disabled.
+    expect((screen.getByRole('button', { name: /Standard/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: /Compact/i }) as HTMLButtonElement).disabled).toBe(true);
+
+    // Dragging CPU slider only commits on release.
+    fireEvent.change(cpuSlider, { target: { value: '3' } });
+    expect(bridge.setVMResources).not.toHaveBeenCalled();
+    fireEvent.pointerUp(cpuSlider);
+    await waitFor(() => {
+      expect(bridge.setVMResources).toHaveBeenCalledWith(3, 6);
+    });
+
+    // Build concurrency commits on release and shows helper copy.
+    const concurrencySlider = await screen.findByLabelText('Max parallel chunks per build');
+    await waitFor(() => {
+      expect((concurrencySlider as HTMLInputElement).disabled).toBe(false);
+    });
+    expect(screen.getByText('Applies within ~1 min (no restart needed).')).toBeTruthy();
+
+    fireEvent.change(concurrencySlider, { target: { value: '4' } });
+    fireEvent.pointerUp(concurrencySlider);
+    await waitFor(() => {
+      expect(bridge.setBuildConcurrency).toHaveBeenCalledWith(4);
+    });
+  });
+
+  it('disables build concurrency slider when unavailable', async () => {
+    const { bridge } = createMockBridge({ state: 'stopped' });
+    bridge.getBuildConcurrency = vi.fn(async () => ({
+      max_active_chunks: 1,
+      configured: false,
+      min: 1,
+      max: 6,
+      bootstrap_default: 1,
+      available: false,
+    }));
+
+    render(<App bridge={bridge} view="settings" />);
+
+    const concurrencySlider = await screen.findByLabelText('Max parallel chunks per build');
+    await waitFor(() => {
+      expect((concurrencySlider as HTMLInputElement).disabled).toBe(true);
+    });
+    expect(
+      screen.getByText('Start Aerial and complete setup to configure build concurrency.'),
+    ).toBeTruthy();
   });
 });

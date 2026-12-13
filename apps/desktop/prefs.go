@@ -23,6 +23,8 @@ type DesktopPrefs struct {
 	LaunchAtLogin   bool            `json:"launch_at_login"`
 	AutoStartVM     bool            `json:"auto_start_vm"`
 	ResourceProfile ResourceProfile `json:"resource_profile,omitempty"`
+	VMCPUs          int             `json:"vm_cpus,omitempty"`
+	VMMemoryGiB     int             `json:"vm_memory_gib,omitempty"`
 	ConfigRepoURL   string          `json:"config_repo_url,omitempty"`
 }
 

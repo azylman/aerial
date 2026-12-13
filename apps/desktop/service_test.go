@@ -375,8 +375,9 @@ func TestDesktopService_ResourceProfiles(t *testing.T) {
 			assert.Equal(t, tc.profile, svc.ResourceProfile())
 
 			events := emitter.Snapshot()
-			require.Len(t, events, 1)
+			require.Len(t, events, 2)
 			assert.Equal(t, EventVMProfile, events[0].name)
+			assert.Equal(t, EventVMSnapshot, events[1].name)
 		})
 	}
 }

@@ -1,6 +1,29 @@
 export type VMState = 'not_installed' | 'stopped' | 'starting' | 'running' | 'error';
 
-export type ResourceProfile = 'standard' | 'compact';
+export type ResourceProfile = 'standard' | 'compact' | 'custom';
+
+export interface VMResources {
+  readonly cpus: number;
+  readonly memory_gib: number;
+}
+
+export interface ResourceLimits {
+  readonly min_cpus: number;
+  readonly max_cpus: number;
+  readonly min_memory_gib: number;
+  readonly max_memory_gib: number;
+  readonly host_cpus: number;
+  readonly host_memory_gib: number;
+}
+
+export interface BuildConcurrencySettings {
+  readonly max_active_chunks: number;
+  readonly configured: boolean;
+  readonly min: number;
+  readonly max: number;
+  readonly bootstrap_default: number;
+  readonly available: boolean;
+}
 
 export type DesktopView = 'popover' | 'settings' | 'onboarding';
 
@@ -20,6 +43,8 @@ export interface DesktopPrefs {
   readonly launch_at_login: boolean;
   readonly auto_start_vm: boolean;
   readonly resource_profile?: ResourceProfile;
+  readonly vm_cpus?: number;
+  readonly vm_memory_gib?: number;
   readonly config_repo_url?: string;
 }
 
@@ -57,6 +82,8 @@ export interface WizardSummary {
 export interface ServiceSnapshot {
   readonly status: VMStatus;
   readonly profile: ResourceProfile;
+  readonly vm_resources?: VMResources;
+  readonly resource_limits?: ResourceLimits;
   readonly supports_resource_profile: boolean;
   readonly setup_complete: boolean;
   readonly config_repo_url?: string;
@@ -84,6 +111,9 @@ export interface DesktopBridge {
   openConnections: () => Promise<string>;
   getLogs: (lines: number) => Promise<readonly string[]>;
   setResourceProfile: (profile: ResourceProfile) => Promise<void>;
+  setVMResources: (cpus: number, memoryGib: number) => Promise<void>;
+  getBuildConcurrency: () => Promise<BuildConcurrencySettings>;
+  setBuildConcurrency: (maxActiveChunks: number) => Promise<BuildConcurrencySettings>;
   getVersionInfo: () => Promise<VersionInfo>;
   repullVMImage: () => Promise<void>;
   cancelOperation: () => Promise<boolean>;

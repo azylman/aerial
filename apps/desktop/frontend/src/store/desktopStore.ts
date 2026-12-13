@@ -3,8 +3,10 @@ import type {
   DesktopPrefs,
   LogsViewState,
   ProgressEvent,
+  ResourceLimits,
   ResourceProfile,
   ServiceSnapshot,
+  VMResources,
   VMState,
   VMStatus,
   VersionInfo,
@@ -34,6 +36,8 @@ export interface DesktopState {
   status: VMStatus;
   statusLoaded: boolean;
   profile: ResourceProfile;
+  vmResources: VMResources;
+  resourceLimits: ResourceLimits | null;
   supportsResourceProfile: boolean;
   setupComplete: boolean;
   configRepoURL: string | null;
@@ -50,6 +54,7 @@ export interface DesktopState {
   markStatusLoaded: () => void;
   hydrateSnapshot: (snapshot: ServiceSnapshot) => void;
   setProfile: (profile: ResourceProfile) => void;
+  setVMResources: (resources: VMResources) => void;
   setSupportsResourceProfile: (supported: boolean) => void;
   setVersionInfo: (versionInfo: VersionInfo | null) => void;
   setPrefs: (prefs: DesktopPrefs) => void;
@@ -63,6 +68,8 @@ export interface DesktopState {
 }
 
 const INITIAL_STATUS: VMStatus = Object.freeze({ state: 'not_installed' });
+const INITIAL_VM_RESOURCES: VMResources = Object.freeze({ cpus: 4, memory_gib: 10 });
+const COMPACT_VM_RESOURCES: VMResources = Object.freeze({ cpus: 2, memory_gib: 8 });
 const INITIAL_PREFS: DesktopPrefs = Object.freeze({
   launch_at_login: false,
   auto_start_vm: false,
@@ -70,10 +77,16 @@ const INITIAL_PREFS: DesktopPrefs = Object.freeze({
 const INITIAL_LOGS: LogsViewState = Object.freeze({ kind: 'idle' });
 const MAX_LOG_LINES = 500;
 
+function defaultResourcesForProfile(profile: ResourceProfile): VMResources {
+  return profile === 'compact' ? COMPACT_VM_RESOURCES : INITIAL_VM_RESOURCES;
+}
+
 export const useDesktopStore = create<DesktopState>()((set) => ({
   status: INITIAL_STATUS,
   statusLoaded: false,
   profile: 'standard',
+  vmResources: INITIAL_VM_RESOURCES,
+  resourceLimits: null,
   supportsResourceProfile: true,
   setupComplete: false,
   configRepoURL: null,
@@ -102,10 +115,16 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
       snapshot.config_repo_url && snapshot.config_repo_url.trim().length > 0
         ? snapshot.config_repo_url.trim()
         : null;
-    set({
+    set((state) => ({
       status: snapshot.status,
       statusLoaded: true,
       profile: snapshot.profile,
+      vmResources:
+        snapshot.vm_resources ??
+        (snapshot.profile === 'custom'
+          ? state.vmResources
+          : defaultResourcesForProfile(snapshot.profile)),
+      resourceLimits: snapshot.resource_limits ?? state.resourceLimits,
       supportsResourceProfile: snapshot.supports_resource_profile,
       setupComplete: snapshot.setup_complete,
       configRepoURL,
@@ -113,9 +132,24 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
       progress: snapshot.progress ?? null,
       busyAction: activeOp,
       hydratedBusy: activeOp !== null,
-    });
+    }));
   },
-  setProfile: (profile) => set({ profile }),
+  setProfile: (profile) =>
+    set((state) => ({
+      profile,
+      vmResources:
+        profile === 'custom' ? state.vmResources : defaultResourcesForProfile(profile),
+    })),
+  setVMResources: (vmResources) =>
+    set({
+      vmResources,
+      profile:
+        vmResources.cpus === 4 && vmResources.memory_gib === 10
+          ? 'standard'
+          : vmResources.cpus === 2 && vmResources.memory_gib === 8
+            ? 'compact'
+            : 'custom',
+    }),
   setSupportsResourceProfile: (supportsResourceProfile) => set({ supportsResourceProfile }),
   setVersionInfo: (versionInfo) => set({ versionInfo }),
   setPrefs: (prefs) => set({ prefs }),
@@ -161,6 +195,8 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
       status: INITIAL_STATUS,
       statusLoaded: false,
       profile: 'standard',
+      vmResources: INITIAL_VM_RESOURCES,
+      resourceLimits: null,
       supportsResourceProfile: true,
       setupComplete: false,
       configRepoURL: null,

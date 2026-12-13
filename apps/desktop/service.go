@@ -28,11 +28,14 @@ const (
 	EventVMSnapshot = "vm:snapshot"
 	EventVMLog      = "vm:log"
 
-	defaultLogLines     = 200
-	maxActivityLogLines = 500
-	defaultConsolePath  = "/console/"
-	defaultDiscordURL   = "https://discord.com/channels/@me"
-	wizardStatusTimeout = 1500 * time.Millisecond
+	defaultLogLines         = 200
+	maxActivityLogLines     = 500
+	defaultConsolePath      = "/console/"
+	defaultDiscordURL       = "https://discord.com/channels/@me"
+	wizardStatusTimeout     = 1500 * time.Millisecond
+	buildConcurrencyTimeout = 15 * time.Second
+	minBuildConcurrency     = 1
+	maxBuildConcurrency     = 6
 )
 
 // ResourceProfile identifies the VM CPU/RAM allocation preset.
@@ -41,7 +44,18 @@ type ResourceProfile string
 const (
 	ResourceProfileStandard ResourceProfile = "standard"
 	ResourceProfileCompact  ResourceProfile = "compact"
+	ResourceProfileCustom   ResourceProfile = "custom"
 )
+
+// BuildConcurrencySettings reports per-build max parallel chunk concurrency from the cluster.
+type BuildConcurrencySettings struct {
+	MaxActiveChunks  int  `json:"max_active_chunks"`
+	Configured       bool `json:"configured"`
+	Min              int  `json:"min"`
+	Max              int  `json:"max"`
+	BootstrapDefault int  `json:"bootstrap_default"`
+	Available        bool `json:"available"`
+}
 
 // VersionInfo reports the desktop app and VM image release versions.
 type VersionInfo struct {
@@ -103,14 +117,16 @@ type WizardSummary struct {
 
 // ServiceSnapshot is a consistent point-in-time view of the desktop service state.
 type ServiceSnapshot struct {
-	Status                  vm.VMStatus     `json:"status"`
-	Profile                 ResourceProfile `json:"profile"`
-	SupportsResourceProfile bool            `json:"supports_resource_profile"`
-	SetupComplete           bool            `json:"setup_complete"`
-	ConfigRepoURL           string          `json:"config_repo_url,omitempty"`
-	Wizard                  *WizardSummary  `json:"wizard,omitempty"`
-	Progress                *ProgressEvent  `json:"progress,omitempty"`
-	ActiveOp                string          `json:"active_op,omitempty"`
+	Status                  vm.VMStatus       `json:"status"`
+	Profile                 ResourceProfile   `json:"profile"`
+	VMResources             vm.VMResources    `json:"vm_resources"`
+	ResourceLimits          vm.ResourceLimits `json:"resource_limits"`
+	SupportsResourceProfile bool              `json:"supports_resource_profile"`
+	SetupComplete           bool              `json:"setup_complete"`
+	ConfigRepoURL           string            `json:"config_repo_url,omitempty"`
+	Wizard                  *WizardSummary    `json:"wizard,omitempty"`
+	Progress                *ProgressEvent    `json:"progress,omitempty"`
+	ActiveOp                string            `json:"active_op,omitempty"`
 }
 
 // DesktopServiceConfig configures a DesktopService instance.
@@ -126,6 +142,7 @@ type DesktopServiceConfig struct {
 	OnboardingShower       func()
 	PrefsStore             PrefsStore
 	LaunchAgent            LaunchAgentManager
+	HostResourceDetector   func() vm.HostResources
 	DesktopVersion         string
 	ReleaseVersion         string
 	ImageDir               string
@@ -148,6 +165,7 @@ type DesktopService struct {
 	logDir                  string
 	consoleURL              string
 	supportsResourceProfile bool
+	resourceLimits          vm.ResourceLimits
 
 	mu                  sync.RWMutex
 	emitter             EventEmitter
@@ -193,18 +211,46 @@ func NewDesktopService(cfg DesktopServiceConfig) (*DesktopService, error) {
 			initialPrefs = loaded
 		}
 	}
+	detector := cfg.HostResourceDetector
+	if detector == nil {
+		detector = vm.DetectHostResources
+	}
+	resourceLimits := vm.ComputeResourceLimits(detector())
+
 	profile := cfg.InitialProfile
-	if initialPrefs.ResourceProfile == ResourceProfileStandard || initialPrefs.ResourceProfile == ResourceProfileCompact {
-		profile = initialPrefs.ResourceProfile
+	var vmCfg vm.VMConfig
+	if initialPrefs.ResourceProfile == ResourceProfileCustom && initialPrefs.VMCPUs > 0 && initialPrefs.VMMemoryGiB > 0 {
+		profile = ResourceProfileCustom
+		vmCfg = vm.DefaultVMConfig()
+		vmCfg.CPUs = initialPrefs.VMCPUs
+		vmCfg.MemoryGiB = initialPrefs.VMMemoryGiB
+	} else {
+		if initialPrefs.ResourceProfile == ResourceProfileStandard || initialPrefs.ResourceProfile == ResourceProfileCompact {
+			profile = initialPrefs.ResourceProfile
+		}
+		if profile == "" {
+			profile = ResourceProfileStandard
+		}
+		var err error
+		vmCfg, err = configForProfile(profile)
+		if err != nil {
+			return nil, err
+		}
 	}
-	if profile == "" {
-		profile = ResourceProfileStandard
-	}
-	vmCfg, err := configForProfile(profile)
-	if err != nil {
-		return nil, err
+	clamped, changed := vm.ClampVMResources(
+		vm.VMResources{CPUs: vmCfg.CPUs, MemoryGiB: vmCfg.MemoryGiB},
+		resourceLimits,
+	)
+	vmCfg.CPUs = clamped.CPUs
+	vmCfg.MemoryGiB = clamped.MemoryGiB
+	if changed && profile != ResourceProfileCustom {
+		profile = ResourceProfileCustom
 	}
 	initialPrefs.ResourceProfile = profile
+	if profile == ResourceProfileCustom {
+		initialPrefs.VMCPUs = vmCfg.CPUs
+		initialPrefs.VMMemoryGiB = vmCfg.MemoryGiB
+	}
 	initialPrefs.ConfigRepoURL = normalizeConfigRepoURL(initialPrefs.ConfigRepoURL)
 	consoleURL := strings.TrimSpace(cfg.ConsoleURL)
 	if consoleURL == "" {
@@ -235,6 +281,7 @@ func NewDesktopService(cfg DesktopServiceConfig) (*DesktopService, error) {
 		logDir:                  strings.TrimSpace(cfg.LogDir),
 		consoleURL:              consoleURL,
 		supportsResourceProfile: !cfg.DisableResourceProfile,
+		resourceLimits:          resourceLimits,
 		profile:                 profile,
 		prefs:                   initialPrefs,
 		lastSnapshotRepoURL:     initialPrefs.ConfigRepoURL,
@@ -444,9 +491,9 @@ func (s *DesktopService) GetPreferences() DesktopPrefs {
 // SetPreferences updates and persists desktop startup preferences and macOS LaunchAgent state.
 func (s *DesktopService) SetPreferences(prefs DesktopPrefs) (DesktopPrefs, error) {
 	s.mu.RLock()
-	if prefs.ResourceProfile == "" {
-		prefs.ResourceProfile = s.prefs.ResourceProfile
-	}
+	prefs.ResourceProfile = s.prefs.ResourceProfile
+	prefs.VMCPUs = s.prefs.VMCPUs
+	prefs.VMMemoryGiB = s.prefs.VMMemoryGiB
 	if prefs.ConfigRepoURL == "" {
 		prefs.ConfigRepoURL = s.prefs.ConfigRepoURL
 	} else {
@@ -464,6 +511,9 @@ func (s *DesktopService) SetPreferences(prefs DesktopPrefs) (DesktopPrefs, error
 		}
 	}
 	s.mu.Lock()
+	prefs.ResourceProfile = s.prefs.ResourceProfile
+	prefs.VMCPUs = s.prefs.VMCPUs
+	prefs.VMMemoryGiB = s.prefs.VMMemoryGiB
 	s.prefs = prefs
 	s.mu.Unlock()
 	return prefs, nil
@@ -485,6 +535,8 @@ func (s *DesktopService) snapshotLocked() ServiceSnapshot {
 	return ServiceSnapshot{
 		Status:                  s.lastStatus,
 		Profile:                 s.profile,
+		VMResources:             vm.VMResources{CPUs: s.vmCfg.CPUs, MemoryGiB: s.vmCfg.MemoryGiB},
+		ResourceLimits:          s.resourceLimits,
 		SupportsResourceProfile: s.supportsResourceProfile,
 		SetupComplete:           s.setupComplete,
 		ConfigRepoURL:           s.prefs.ConfigRepoURL,
@@ -882,14 +934,22 @@ func (s *DesktopService) CancelOperation() bool {
 
 // SetResourceProfile updates the active VM resource profile (Standard 4 CPUs / 10 GiB vs Compact 2 CPUs / 8 GiB).
 func (s *DesktopService) SetResourceProfile(profile ResourceProfile) (vm.VMConfig, error) {
+	if !s.supportsResourceProfile {
+		return vm.VMConfig{}, oops.In(errDomain).New("resource configuration is not supported on this platform")
+	}
 	nextCfg, err := configForProfile(profile)
 	if err != nil {
+		return vm.VMConfig{}, err
+	}
+	if err := vm.ValidateVMResources(vm.VMResources{CPUs: nextCfg.CPUs, MemoryGiB: nextCfg.MemoryGiB}, s.resourceLimits); err != nil {
 		return vm.VMConfig{}, err
 	}
 	s.mu.RLock()
 	nextPrefs := s.prefs
 	s.mu.RUnlock()
 	nextPrefs.ResourceProfile = profile
+	nextPrefs.VMCPUs = 0
+	nextPrefs.VMMemoryGiB = 0
 	if s.prefsStore != nil {
 		if err := s.prefsStore.Save(nextPrefs); err != nil {
 			return vm.VMConfig{}, oops.In(errDomain).Wrapf(err, "save resource profile preference")
@@ -899,7 +959,10 @@ func (s *DesktopService) SetResourceProfile(profile ResourceProfile) (vm.VMConfi
 	nextCfg.ImagePath = s.vmCfg.ImagePath
 	s.profile = profile
 	s.prefs.ResourceProfile = profile
+	s.prefs.VMCPUs = 0
+	s.prefs.VMMemoryGiB = 0
 	s.vmCfg = nextCfg
+	snap := s.snapshotLocked()
 	emitter := s.emitter
 	s.mu.Unlock()
 
@@ -909,8 +972,66 @@ func (s *DesktopService) SetResourceProfile(profile ResourceProfile) (vm.VMConfi
 			"cpus":       nextCfg.CPUs,
 			"memory_gib": nextCfg.MemoryGiB,
 		})
+		emitter.Emit(EventVMSnapshot, snap)
 	}
 	return nextCfg, nil
+}
+
+// SetVMResources updates the VM CPU and memory allocation within host-capped limits.
+func (s *DesktopService) SetVMResources(cpus, memoryGiB int) (vm.VMConfig, error) {
+	if !s.supportsResourceProfile {
+		return vm.VMConfig{}, oops.In(errDomain).New("resource configuration is not supported on this platform")
+	}
+	if err := vm.ValidateVMResources(vm.VMResources{CPUs: cpus, MemoryGiB: memoryGiB}, s.resourceLimits); err != nil {
+		return vm.VMConfig{}, err
+	}
+	profile := profileForResources(cpus, memoryGiB)
+	nextCfg := vm.DefaultVMConfig()
+	nextCfg.CPUs = cpus
+	nextCfg.MemoryGiB = memoryGiB
+
+	s.mu.RLock()
+	nextPrefs := s.prefs
+	s.mu.RUnlock()
+	nextPrefs.ResourceProfile = profile
+	nextPrefs.VMCPUs = cpus
+	nextPrefs.VMMemoryGiB = memoryGiB
+	if s.prefsStore != nil {
+		if err := s.prefsStore.Save(nextPrefs); err != nil {
+			return vm.VMConfig{}, oops.In(errDomain).Wrapf(err, "save VM resource preferences")
+		}
+	}
+
+	s.mu.Lock()
+	nextCfg.ImagePath = s.vmCfg.ImagePath
+	s.profile = profile
+	s.prefs.ResourceProfile = profile
+	s.prefs.VMCPUs = cpus
+	s.prefs.VMMemoryGiB = memoryGiB
+	s.vmCfg = nextCfg
+	snap := s.snapshotLocked()
+	emitter := s.emitter
+	s.mu.Unlock()
+
+	if emitter != nil {
+		emitter.Emit(EventVMProfile, map[string]any{
+			"profile":    profile,
+			"cpus":       nextCfg.CPUs,
+			"memory_gib": nextCfg.MemoryGiB,
+		})
+		emitter.Emit(EventVMSnapshot, snap)
+	}
+	return nextCfg, nil
+}
+
+func profileForResources(cpus, memoryGiB int) ResourceProfile {
+	if cpus == vm.DefaultCPUs && memoryGiB == vm.DefaultMemoryGiB {
+		return ResourceProfileStandard
+	}
+	if cpus == vm.CompactCPUs && memoryGiB == vm.CompactMemoryGiB {
+		return ResourceProfileCompact
+	}
+	return ResourceProfileCustom
 }
 
 // ResourceProfile returns the currently selected resource profile.

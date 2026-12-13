@@ -1,16 +1,15 @@
 import { Suspense, lazy, useState } from 'react';
 import { ProgressBanner } from '../components/ProgressBanner';
+import { ResourceSettingsSection } from '../components/ResourceSettingsSection';
 import { useDesktopStore } from '../store/desktopStore';
-import type { DesktopPrefs, DesktopUpdateInfo, ResourceProfile } from '../types';
+import type {
+  BuildConcurrencySettings,
+  DesktopPrefs,
+  DesktopUpdateInfo,
+  ResourceProfile,
+} from '../types';
 
 const LogDrawer = lazy(() => import('../components/LogDrawer'));
-
-const PROFILE_SPECS: Readonly<
-  Record<ResourceProfile, { readonly cpus: number; readonly memoryGib: number }>
-> = {
-  standard: { cpus: 4, memoryGib: 10 },
-  compact: { cpus: 2, memoryGib: 8 },
-};
 
 const SETTINGS_ICONS = {
   performance: (
@@ -129,6 +128,9 @@ export interface SettingsViewProps {
   readonly updateInfo: DesktopUpdateInfo | null;
   readonly cancelling: boolean;
   readonly onSelectProfile: (profile: ResourceProfile) => void;
+  readonly onSetVMResources: (cpus: number, memoryGib: number) => void;
+  readonly onGetBuildConcurrency: () => Promise<BuildConcurrencySettings>;
+  readonly onSetBuildConcurrency: (maxActiveChunks: number) => Promise<BuildConcurrencySettings>;
   readonly onUpdatePrefs: (prefs: DesktopPrefs) => void;
   readonly onRefreshRuntime: () => void;
   readonly onReset: () => void;
@@ -145,6 +147,9 @@ export default function SettingsView({
   updateInfo,
   cancelling,
   onSelectProfile,
+  onSetVMResources,
+  onGetBuildConcurrency,
+  onSetBuildConcurrency,
   onUpdatePrefs,
   onRefreshRuntime,
   onReset,
@@ -157,36 +162,18 @@ export default function SettingsView({
   onProfileRender,
 }: SettingsViewProps) {
   onProfileRender?.();
-  const profile = useDesktopStore((s) => s.profile);
-  const supportsResourceProfile = useDesktopStore((s) => s.supportsResourceProfile);
   const prefs = useDesktopStore((s) => s.prefs);
   const configRepoURL = useDesktopStore((s) => s.configRepoURL);
   const versionInfo = useDesktopStore((s) => s.versionInfo);
   const busyAction = useDesktopStore((s) => s.busyAction);
-  const isRunning = useDesktopStore((s) => s.status.state === 'running');
-  const runningCpus = useDesktopStore((s) => s.status.cpus);
-  const runningMemoryGib = useDesktopStore((s) => s.status.memory_gib);
   const logsOpen = useDesktopStore((s) => s.logsOpen);
   const errorMessage = useDesktopStore((s) => s.errorMessage);
 
-  const [changedWhileRunning, setChangedWhileRunning] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
 
-  const expected = PROFILE_SPECS[profile];
-  const hasReportedSpecs = runningCpus !== undefined && runningMemoryGib !== undefined;
-  const specMismatch =
-    hasReportedSpecs && (runningCpus !== expected.cpus || runningMemoryGib !== expected.memoryGib);
-  const showRestartHint = isRunning && (hasReportedSpecs ? specMismatch : changedWhileRunning);
   const isBusy = busyAction !== null;
   const isCancellable =
     busyAction === 'install' || busyAction === 'start' || busyAction === 'repull';
-
-  function handleSelectProfile(next: ResourceProfile) {
-    if (isRunning && next !== profile) {
-      setChangedWhileRunning(true);
-    }
-    onSelectProfile(next);
-  }
 
   return (
     <main className="settings-shell">
@@ -213,53 +200,12 @@ export default function SettingsView({
         cancelling={cancelling}
       />
 
-      {supportsResourceProfile ? (
-        <section className="settings-section" aria-label="Resource Profile">
-          <h2 className="settings-section-label">Performance</h2>
-          <div className="settings-group">
-            <div className="settings-row settings-row-stack">
-              <div className="settings-row-lead">
-                <span className="settings-icon-badge settings-icon-badge--info" aria-hidden="true">
-                  {SETTINGS_ICONS.performance}
-                </span>
-                <div className="settings-row-info">
-                  <span className="settings-row-title">Resource Profile</span>
-                  <span className="settings-row-subtitle">
-                    Choose how much CPU and memory Aerial uses on this Mac.
-                  </span>
-                </div>
-              </div>
-              <div className="profile-grid">
-                <button
-                  type="button"
-                  className="btn profile-btn"
-                  aria-pressed={profile === 'standard'}
-                  disabled={isBusy}
-                  onClick={() => handleSelectProfile('standard')}
-                >
-                  <span>Standard</span>
-                  <span className="profile-sub tabular-nums">4 cores · 10 GB memory</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn profile-btn"
-                  aria-pressed={profile === 'compact'}
-                  disabled={isBusy}
-                  onClick={() => handleSelectProfile('compact')}
-                >
-                  <span>Compact</span>
-                  <span className="profile-sub tabular-nums">2 cores · 8 GB memory</span>
-                </button>
-              </div>
-              {showRestartHint ? (
-                <p className="profile-hint" role="note">
-                  Restart Aerial to apply the new profile.
-                </p>
-              ) : null}
-            </div>
-          </div>
-        </section>
-      ) : null}
+      <ResourceSettingsSection
+        onSelectProfile={onSelectProfile}
+        onSetVMResources={onSetVMResources}
+        onGetBuildConcurrency={onGetBuildConcurrency}
+        onSetBuildConcurrency={onSetBuildConcurrency}
+      />
 
       <section className="settings-section" aria-label="Preferences">
         <h2 className="settings-section-label">General</h2>
