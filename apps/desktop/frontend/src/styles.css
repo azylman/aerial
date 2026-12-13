@@ -86,14 +86,6 @@ body {
   flex-shrink: 0;
 }
 
-.status-spec {
-  padding-left: 6px;
-  border-left: 0.5px solid var(--ae-hairline);
-  color: var(--ae-ink-muted);
-  font-size: 11px;
-  font-weight: 500;
-}
-
 .status-dot {
   width: 7px;
   height: 7px;
@@ -249,6 +241,87 @@ body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.setup-hero-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 0.5px solid rgb(var(--ae-accent-rgb) / 0.34);
+  box-shadow: var(--ae-inner-highlight);
+  background: linear-gradient(
+    180deg,
+    rgb(var(--ae-accent-rgb) / 0.14) 0%,
+    rgb(var(--ae-accent-rgb) / 0.05) 100%
+  ), var(--ae-glass-surface);
+}
+
+.setup-hero-steps {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-hero-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ae-ink-muted);
+}
+
+.setup-hero-step[data-step-state='active'] {
+  color: var(--ae-ink);
+  font-weight: 600;
+}
+
+.setup-hero-step[data-step-state='done'] {
+  color: var(--ae-ok);
+}
+
+.setup-step-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: rgb(var(--ae-ink-muted-rgb) / 0.16);
+  color: var(--ae-ink-muted);
+}
+
+[data-step-state='active'] > .setup-step-badge {
+  background: rgb(var(--ae-accent-rgb) / 0.22);
+  color: var(--ae-accent);
+}
+
+[data-step-state='done'] > .setup-step-badge {
+  background: rgb(var(--ae-ok-rgb) / 0.2);
+  color: var(--ae-ok);
+}
+
+.setup-step-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.setup-hero-copy {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ae-ink-muted);
 }
 
 .tray-group {
@@ -683,8 +756,56 @@ body {
 .onboarding-actions {
   width: 100%;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
   padding-top: 4px;
+}
+
+.onboarding-checklist {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--ae-glass-surface);
+  border: 0.5px solid var(--ae-hairline);
+  box-shadow: var(--ae-inner-highlight);
+  border-radius: 10px;
+  overflow: hidden;
+  text-align: left;
+}
+
+.onboarding-checklist-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ae-ink-muted);
+}
+
+.onboarding-checklist-item + .onboarding-checklist-item {
+  border-top: 0.5px solid var(--ae-hairline);
+}
+
+.onboarding-checklist-item[data-step-state='active'] {
+  color: var(--ae-ink);
+  font-weight: 600;
+}
+
+.onboarding-checklist-item[data-step-state='done'] {
+  color: var(--ae-ok);
+}
+
+.onboarding-checklist-label {
+  min-width: 0;
+}
+
+.onboarding-hint {
+  margin: 0;
+  font-size: 11px;
+  color: var(--ae-ink-muted);
 }
 
 /* ── Shared Cards & Controls ───────────────────────────────────────────── */
