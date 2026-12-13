@@ -373,6 +373,7 @@ aerial_go_image(
         "GOLANGCI_LINT_CACHE": "/data/cache/golangci-lint",
         "GOMODCACHE": "/data/cache/go/pkg/mod",
         "GOPATH": "/data/cache/go",
+        "XDG_CACHE_HOME": "/data/cache",
     },
     exposed_ports = [
         "4028/tcp",
