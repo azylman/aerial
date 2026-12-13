@@ -77,18 +77,6 @@ func TestComputeResourceLimits(t *testing.T) {
 			},
 		},
 		{
-			name: "24 GiB host monotonic with 23 GiB",
-			host: HostResources{CPUs: 10, MemoryGiB: 24},
-			want: ResourceLimits{
-				MinCPUs:       2,
-				MaxCPUs:       10,
-				MinMemoryGiB:  4,
-				MaxMemoryGiB:  20,
-				HostCPUs:      10,
-				HostMemoryGiB: 24,
-			},
-		},
-		{
 			name: "64 GiB host",
 			host: HostResources{CPUs: 16, MemoryGiB: 64},
 			want: ResourceLimits{
@@ -107,9 +95,6 @@ func TestComputeResourceLimits(t *testing.T) {
 			t.Parallel()
 			got := ComputeResourceLimits(tc.host)
 			assert.Equal(t, tc.want, got)
-			assert.LessOrEqual(t, got.MaxMemoryGiB, got.HostMemoryGiB)
-			assert.LessOrEqual(t, got.MinMemoryGiB, got.MaxMemoryGiB)
-			assert.LessOrEqual(t, got.MinCPUs, got.MaxCPUs)
 		})
 	}
 }

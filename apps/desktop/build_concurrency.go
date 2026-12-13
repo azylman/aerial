@@ -40,6 +40,8 @@ func (s *DesktopService) resolveWizardOrigin(ctx context.Context) (*url.URL, err
 }
 
 // GetBuildConcurrency fetches per-build max parallel chunk concurrency on-demand from setup-wizard.
+// The GET/PUT /api/settings/build-concurrency handler lives in services/setup-wizard (shipped in
+// sibling PR #3938); 404/502/503 responses intentionally degrade to Available: false for older VMs.
 func (s *DesktopService) GetBuildConcurrency(ctx context.Context) (BuildConcurrencySettings, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, buildConcurrencyTimeout)
 	defer cancel()
