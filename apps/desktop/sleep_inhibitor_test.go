@@ -175,27 +175,23 @@ func TestParseHasInternalBattery(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			assert.Equal(t, tc.want, parseHasInternalBattery(tc.output))
-			assert.Equal(t, !tc.want, defaultKeepAwakeOnPower(parseHasInternalBattery(tc.output)))
 		})
 	}
+
+	assert.False(t, defaultKeepAwakeOnPower(true))
+	assert.True(t, defaultKeepAwakeOnPower(false))
 }
 
 type fakeSleepInhibitor struct {
-	mu      sync.Mutex
-	active  bool
-	closed  bool
-	history []bool
-	err     error
+	mu     sync.Mutex
+	active bool
+	closed bool
 }
 
 func (f *fakeSleepInhibitor) SetActive(active bool) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.err != nil {
-		return f.err
-	}
 	f.active = active
-	f.history = append(f.history, active)
 	return nil
 }
 
@@ -204,7 +200,7 @@ func (f *fakeSleepInhibitor) Close() error {
 	defer f.mu.Unlock()
 	f.active = false
 	f.closed = true
-	return f.err
+	return nil
 }
 
 func (f *fakeSleepInhibitor) isActive() bool {

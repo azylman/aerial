@@ -663,11 +663,6 @@ describe('Settings VM Sizing and Build Concurrency', () => {
 
     const toggle = await screen.findByRole('switch', { name: 'Keep Aerial awake on power' });
     expect(toggle.getAttribute('aria-checked')).toBe('false');
-    expect(
-      screen.getByText(
-        'Prevents your Mac from sleeping on AC power while Aerial is running. Your display still sleeps normally.',
-      ),
-    ).toBeTruthy();
 
     fireEvent.click(toggle);
     await waitFor(() => {

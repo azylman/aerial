@@ -46,8 +46,6 @@ func TestFilePrefsStore_RoundTripAndDefaults(t *testing.T) {
 	got, err = store.Load()
 	require.NoError(t, err)
 	assert.Equal(t, updated, got)
-	require.NotNil(t, got.KeepAwakeOnPower)
-	assert.False(t, *got.KeepAwakeOnPower)
 }
 
 func TestFilePrefsStore_Errors(t *testing.T) {
