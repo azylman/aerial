@@ -257,7 +257,7 @@ describe('DocketView interactions', () => {
     expect(aborted).toBe(true);
 
     // Resolving the stale open-list response after abort must not overwrite the completed list.
-    resolveSync(new Response(JSON.stringify(LIST), { status: 200 }));
+    resolveSync(new Response(JSON.stringify({ status: 'ok', tasks: [node(3)] }), { status: 200 }));
     await settle();
     expect(text('.cat-pill[aria-pressed="true"]')).toBe('COMPLETED');
     expect(cards()).toEqual(['4']);
