@@ -23,6 +23,7 @@ type DesktopPrefs struct {
 	LaunchAtLogin   bool            `json:"launch_at_login"`
 	AutoStartVM     bool            `json:"auto_start_vm"`
 	ResourceProfile ResourceProfile `json:"resource_profile,omitempty"`
+	ConfigRepoURL   string          `json:"config_repo_url,omitempty"`
 }
 
 // PrefsStore persists and loads DesktopPrefs.

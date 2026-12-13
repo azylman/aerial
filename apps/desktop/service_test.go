@@ -669,7 +669,10 @@ func TestDesktopService_RepullVMImage(t *testing.T) {
 func TestDesktopService_Preferences(t *testing.T) {
 	t.Parallel()
 
-	store := &fakePrefsStore{prefs: DesktopPrefs{AutoStartVM: true}}
+	store := &fakePrefsStore{prefs: DesktopPrefs{
+		AutoStartVM:   true,
+		ConfigRepoURL: "ssh://git@github.com/example/aerial-config.git",
+	}}
 	agent := &fakeLaunchAgent{}
 	svc, err := NewDesktopService(DesktopServiceConfig{
 		Driver:      &fakeVMDriver{},
@@ -677,11 +680,20 @@ func TestDesktopService_Preferences(t *testing.T) {
 		LaunchAgent: agent,
 	})
 	require.NoError(t, err)
-	assert.Equal(t, DesktopPrefs{AutoStartVM: true, ResourceProfile: ResourceProfileStandard}, svc.GetPreferences())
+	assert.Equal(t, DesktopPrefs{
+		AutoStartVM:     true,
+		ResourceProfile: ResourceProfileStandard,
+		ConfigRepoURL:   "https://github.com/example/aerial-config",
+	}, svc.GetPreferences())
 
 	updated, err := svc.SetPreferences(DesktopPrefs{LaunchAtLogin: true, AutoStartVM: false})
 	require.NoError(t, err)
-	assert.Equal(t, DesktopPrefs{LaunchAtLogin: true, AutoStartVM: false, ResourceProfile: ResourceProfileStandard}, updated)
+	assert.Equal(t, DesktopPrefs{
+		LaunchAtLogin:   true,
+		AutoStartVM:     false,
+		ResourceProfile: ResourceProfileStandard,
+		ConfigRepoURL:   "https://github.com/example/aerial-config",
+	}, updated)
 	assert.Equal(t, updated, svc.GetPreferences())
 	assert.True(t, agent.enabled)
 	assert.Equal(t, updated, store.prefs)
