@@ -1,5 +1,5 @@
 /* Search toolbar, category pills, results bar, loading/empty/error states and the reconnect
-   banner shared by the list views (Warm Stone & Ink daylight surfaces). */
+   banner shared by the list views. */
 
 .toolbar-search-wrap {
     flex: 1;
@@ -12,7 +12,7 @@
 .toolbar-search-wrap .search-icon {
     position: absolute;
     left: 1rem;
-    color: var(--accent-primary, #c2410c);
+    color: var(--accent-primary);
     font-size: 0.95rem;
     pointer-events: none;
     opacity: 0.8;
@@ -28,7 +28,9 @@
     font-family: var(--font-mono);
     font-size: 0.85rem;
     letter-spacing: 0.5px;
-    transition: all 0.25s ease;
+    transition-property: background-color, border-color, box-shadow;
+    transition-duration: 0.25s;
+    transition-timing-function: ease;
 }
 
 .cyber-input::placeholder {
@@ -39,8 +41,8 @@
 
 .cyber-input:focus {
     outline: none;
-    border-color: var(--accent-primary, #c2410c);
-    box-shadow: 0 0 0 3px rgba(194, 65, 12, 0.15);
+    border-color: var(--accent-primary);
+    box-shadow: 0 0 0 3px rgb(var(--ae-accent-rgb) / 0.15);
     background: var(--bg-surface);
 }
 
@@ -56,7 +58,7 @@
 }
 
 .search-clear-btn:hover {
-    color: var(--accent-primary, #c2410c);
+    color: var(--accent-primary);
 }
 
 .cyber-btn-secondary {
@@ -76,7 +78,9 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    transition: all 0.2s ease;
+    transition-property: background-color, border-color, color, box-shadow;
+    transition-duration: 0.2s;
+    transition-timing-function: ease;
 }
 
 .cyber-btn-secondary:hover {
@@ -108,7 +112,9 @@
     font-size: 0.75rem;
     font-weight: 700;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition-property: background-color, border-color, color, box-shadow;
+    transition-duration: 0.2s;
+    transition-timing-function: ease;
     display: flex;
     align-items: center;
     gap: 0.4rem;
@@ -160,7 +166,7 @@
 }
 
 .cyber-highlight {
-    background: rgba(194, 65, 12, 0.16);
+    background: rgb(var(--ae-accent-rgb) / 0.16);
     color: var(--text-primary);
     padding: 0 3px;
     border-radius: 2px;
@@ -187,7 +193,7 @@
     position: absolute;
     top: 0; right: 0; bottom: 0; left: 0;
     transform: translateX(-100%);
-    background: linear-gradient(90deg, transparent, rgba(20, 20, 19, 0.06), transparent);
+    background: linear-gradient(90deg, transparent, rgb(var(--ae-ink-rgb) / 0.06), transparent);
 }
 
 html.motion-ready .fact-card-skeleton::after {
@@ -206,17 +212,17 @@ html.motion-ready .fact-card-skeleton::after {
 /* --- ALERT & EMPTY STATES --- */
 .permet-alert-box {
     grid-column: 1 / -1;
-    background: rgba(185, 28, 28, 0.06);
-    border: 1px solid var(--accent-crimson, #b91c1c);
+    background: rgb(var(--ae-danger-rgb) / 0.06);
+    border: 1px solid var(--accent-crimson);
     border-radius: 12px;
     padding: 2.5rem 1.5rem;
     text-align: center;
-    box-shadow: 0 1px 4px rgba(185, 28, 28, 0.08);
+    box-shadow: 0 1px 4px rgb(var(--ae-danger-rgb) / 0.08);
 }
 
 .permet-alert-box h3 {
     font-family: var(--font-heading);
-    color: var(--accent-crimson, #b91c1c);
+    color: var(--accent-crimson);
     font-size: 1.25rem;
     margin-bottom: 0.5rem;
     letter-spacing: 0.5px;
@@ -242,19 +248,19 @@ html.motion-ready .fact-card-skeleton::after {
 
 /* --- RECONNECTION / DEGRADED BANNER --- */
 .reconnect-banner {
-    background: rgba(180, 83, 9, 0.08);
-    border: 1px solid var(--accent-amber, #b45309);
+    background: rgb(var(--ae-warn-rgb) / 0.08);
+    border: 1px solid var(--accent-amber);
     border-radius: 8px;
     padding: 0.65rem 1.25rem;
     margin-bottom: 1.5rem;
     display: flex;
     align-items: center;
     gap: 0.75rem;
-    color: var(--accent-amber, #b45309);
+    color: var(--accent-amber);
     font-size: 0.78rem;
     font-weight: 700;
     letter-spacing: 0.5px;
-    box-shadow: 0 1px 3px rgba(180, 83, 9, 0.1);
+    box-shadow: 0 1px 3px rgb(var(--ae-warn-rgb) / 0.1);
 }
 
 .reconnect-icon {
@@ -296,13 +302,13 @@ html.motion-ready .reconnect-icon {
 @media (prefers-reduced-motion: reduce) {
     html.motion-ready .fact-card-skeleton::after,
     html.motion-ready .reconnect-icon {
-        animation: none;
+        animation: none !important;
     }
     .cyber-input,
     .cyber-btn-secondary,
     .cat-pill,
     .filter-pill,
     .schedules-subtab {
-        transition: none;
+        transition: none !important;
     }
 }
