@@ -239,8 +239,13 @@ func TestBuildRouterService_RoutePREvent(t *testing.T) {
 			db: &dbFixture{},
 		},
 		{
-			name:            "standalone pr event opened creates and routes to new build",
-			ev:              prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 109, Event: "opened", Branch: "feat/aerial-pr-t123456789012345678-012345"},
+			name: "branch-encoded target with empty target id is a no-op",
+			ev:   prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 109, Event: "opened", Branch: "feat/aerial-pr-t123456789012345678-012345"},
+			db:   &dbFixture{},
+		},
+		{
+			name:            "standalone pr event opened with explicit target id creates and routes to new build",
+			ev:              prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 110, Event: "opened", Branch: "feat/something", TargetID: "123456789012345678"},
 			db:              &dbFixture{},
 			wantBuildPrefix: "build-",
 		},

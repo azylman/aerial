@@ -98,7 +98,7 @@ func (s *RouterServer) processOwnedPullRequest(ctx context.Context, delivery str
 	if meta.TargetID == "" && ExtractChunkIDFromBranch(res.Repo, res.Branch) != "" && s.ownsDefault() {
 		meta.TargetID = s.systemChannelTarget()
 	}
-	if s.isForeignBotEvent(meta) || res.PRNumber <= 0 {
+	if s.isForeignBotEvent(meta) || res.PRNumber <= 0 || !s.isPRMetadataTargetAllowed(ctx, res, meta) {
 		if err := s.syncPullRequestApproval(ctx, res, p.PullRequest); err != nil {
 			return nil, err
 		}
@@ -713,6 +713,22 @@ func (s *RouterServer) dependabotSelfRegistration(res *ResolvedGitHubEvent, p Gi
 		return prSelfRegistration{}, false
 	}
 	return newSelfRegistration(s.systemChannelTarget(), p.PullRequest.Title, "")
+}
+
+func (s *RouterServer) isPRMetadataTargetAllowed(ctx context.Context, res *ResolvedGitHubEvent, meta AerialPRMetadata) bool {
+	targetID := meta.TargetID
+	if model.IsHeadlessSessionKey(targetID) {
+		targetID = s.systemChannelTarget()
+	}
+	targetID = model.NormalizeDiscordTargetID(targetID)
+	if !model.IsValidDiscordSnowflake(targetID) {
+		return true
+	}
+	if !s.isTargetChannelAllowed(ctx, targetID, meta.OwningAgent()) {
+		slog.InfoContext(ctx, "[synapse] [restate] skipping pull_request event for disallowed or inaccessible target channel", "repo", res.Repo, "pr", res.PRNumber, "target_id", targetID, "agent", meta.OwningAgent())
+		return false
+	}
+	return true
 }
 
 func (s *RouterServer) isTargetChannelAllowed(ctx context.Context, targetID, agent string) bool {

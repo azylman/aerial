@@ -12,7 +12,6 @@ import (
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/pubsub"
-	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/build"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/store"
@@ -142,7 +141,7 @@ func (s *BuildRouterService) RoutePREvent(ctx restate.Context, ev prwire.PRLifec
 		build.RecordReconcileError(build.LabelRoutePREvent, err)
 		return restate.ToTerminalError(err, restate.WithErrorCode(400))
 	}
-	ev.TargetID = strutil.FirstNonEmpty(strings.TrimSpace(ev.TargetID), model.ExtractTargetIDFromBranch(repo, ev.Branch))
+	ev.TargetID = strings.TrimSpace(ev.TargetID)
 
 	routes, err := build.RunJournaled(ctx, build.LabelRoutePREvent, "lookup-pr-chunk", func(rc restate.RunContext) ([]store.BuildRoute, error) {
 		return s.resolvePRBuildRoutes(rc, repo, ev)
