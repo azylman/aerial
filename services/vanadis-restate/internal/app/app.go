@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/agent"
+	"github.com/azylman/aerial/pkg/githubauth"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/pgutil"
 	"github.com/azylman/aerial/pkg/pubsub"
@@ -155,7 +157,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 // the Kubernetes/Flux client for Flux and image effects (git-push dispatch,
 // image promotion, reconcile requests). A sibling runner binds no prstate
 // services and ignores them.
-func bindRestateServices(agentName string, restateObj *build.BuildObject, routerSvc *router.BuildRouterService, eri prstate.EriEffector, facts prstate.FactPublisher, gh *prstate.GitHubClient, kube *prstate.KubeClient) (*server.Restate, error) {
+func bindRestateServices(agentName string, restateObj *build.BuildObject, routerSvc *router.BuildRouterService, eri prstate.EriEffector, facts prstate.FactPublisher, gh *prstate.GitHubClient, kube *prstate.KubeClient, trustedBotLoginFn func(context.Context) string) (*server.Restate, error) {
 	srv := server.NewRestate().
 		Bind(restate.Reflect(restateObj,
 			restate.WithInactivityTimeout(45*time.Second),
@@ -166,7 +168,7 @@ func bindRestateServices(agentName string, restateObj *build.BuildObject, router
 			restate.WithAbortTimeout(15*time.Second),
 		))
 	if ownsPRState(agentName) {
-		pr, repo, err := newPRStateServices(eri, facts, gh, kube)
+		pr, repo, err := newPRStateServices(eri, facts, gh, kube, trustedBotLoginFn)
 		if err != nil {
 			return nil, err
 		}
@@ -181,7 +183,7 @@ var errMissingPRStateDependency = errors.New("vanadis-restate: prstate dependenc
 
 // newPRStateServices wires the PRObject and RepoObject services with every
 // boundary passed explicitly; a nil boundary is a wiring error.
-func newPRStateServices(eri prstate.EriEffector, facts prstate.FactPublisher, gh *prstate.GitHubClient, kube *prstate.KubeClient) (*prstate.PRObjectService, *prstate.RepoObjectService, error) {
+func newPRStateServices(eri prstate.EriEffector, facts prstate.FactPublisher, gh *prstate.GitHubClient, kube *prstate.KubeClient, trustedBotLoginFn func(context.Context) string) (*prstate.PRObjectService, *prstate.RepoObjectService, error) {
 	switch {
 	case eri == nil:
 		return nil, nil, oops.In(errDomain).Errorf("%w: eri effector", errMissingPRStateDependency)
@@ -192,9 +194,40 @@ func newPRStateServices(eri prstate.EriEffector, facts prstate.FactPublisher, gh
 	case kube == nil:
 		return nil, nil, oops.In(errDomain).Errorf("%w: Kubernetes client", errMissingPRStateDependency)
 	}
-	pr := prstate.NewPRObjectService().WithEriEffector(eri).WithFactPublisher(facts).WithGitHub(gh).WithKube(kube)
+	pr := prstate.NewPRObjectService().WithEriEffector(eri).WithFactPublisher(facts).WithGitHub(gh).WithKube(kube).WithTrustedBotLoginResolver(trustedBotLoginFn)
 	repo := prstate.NewRepoObjectService().WithGitHub(gh).WithKube(kube)
 	return pr, repo, nil
+}
+
+func newTrustedBotLoginResolver(ctx context.Context, appIDRaw, privateKeyPEM, apiURL string, client *http.Client, logger *slog.Logger) func(context.Context) string {
+	appID, err := strconv.ParseInt(strings.TrimSpace(appIDRaw), 10, 64)
+	if err != nil || appID <= 0 || strings.TrimSpace(privateKeyPEM) == "" {
+		return nil
+	}
+	if logger == nil {
+		logger = slog.Default()
+	}
+	resolver := githubauth.NewAppBotLoginResolver(githubauth.AppConfig{
+		AppID:         appID,
+		PrivateKeyPEM: privateKeyPEM,
+		APIURL:        apiURL,
+		Logger:        logger,
+	}, client, nil)
+	warmCtx, warmCancel := context.WithTimeout(ctx, 5*time.Second)
+	defer warmCancel()
+	if login, err := resolver.Resolve(warmCtx); err != nil {
+		logger.Warn("[vanadis-restate] initial github app bot login lookup failed; will retry lazily", "error", err)
+	} else {
+		logger.Info("[vanadis-restate] resolved configured github app bot login", "login", login)
+	}
+	return func(callCtx context.Context) string {
+		login, err := resolver.Resolve(callCtx)
+		if err != nil {
+			logger.WarnContext(callCtx, "[vanadis-restate] github app bot login lookup failed", "error", err)
+			return ""
+		}
+		return login
+	}
 }
 
 // ownsPRState reports whether agent is the default agent that owns prstate.
@@ -319,14 +352,17 @@ func RunApp(ctx context.Context, cfg Config) error {
 		PAT:            cfg.GitHubToken,
 	}, newCredentialSetting(cfg.ServiceConfigPath, os.ReadFile, time.Now, slog.Default()).Current,
 		tracing.ExternalClient(&http.Client{Timeout: 10 * time.Second}), slog.Default())
-	exec := executor.NewExecutor(cfg.ShareRoot, eriClient, bus, "", cfg.GitHubOwner, newGitHubHTTPClient(ghSource, nil, 30*time.Second))
+	trustedBotLoginFn := newTrustedBotLoginResolver(ctx, cfg.GitHubAppID, cfg.GitHubAppPrivateKey, "", tracing.ExternalClient(&http.Client{Timeout: 5 * time.Second}), slog.Default())
+	exec := executor.NewExecutor(cfg.ShareRoot, eriClient, bus, "", cfg.GitHubOwner, newGitHubHTTPClient(ghSource, nil, 30*time.Second)).
+		WithTrustedBotLoginResolver(trustedBotLoginFn)
 
 	restateObj := build.NewBuildObjectWithAgent(cfg.VanadisURL, cfg.AgentName, tracing.Client(&http.Client{Timeout: 30 * time.Second})).WithAuthority(pgStore, exec)
 	restateObj.MaxActiveChunksFn = concurrencySetting.CurrentLimit
 	routerSvc := router.NewBuildRouterServiceWithAgent(pgStore, cfg.AgentName)
 	restateServer, bindErr := bindRestateServices(cfg.AgentName, restateObj, routerSvc, prstate.NewSessionEriEffector(eriClient), prstate.NewBusFactPublisher(bus),
 		prstate.NewGitHubClient(newGitHubHTTPClient(ghSource, nil, 30*time.Second), "", ""),
-		prstate.NewKubeClient(tracing.ExternalClient(&http.Client{Timeout: 15 * time.Second}), cfg.KubeAPIServer, prstate.DefaultKubeTokenPath, prstate.DefaultKubeCAPath, cfg.FluxReceiverURL))
+		prstate.NewKubeClient(tracing.ExternalClient(&http.Client{Timeout: 15 * time.Second}), cfg.KubeAPIServer, prstate.DefaultKubeTokenPath, prstate.DefaultKubeCAPath, cfg.FluxReceiverURL),
+		trustedBotLoginFn)
 	if bindErr != nil {
 		return errors.Join(oops.In(errDomain).Wrapf(bindErr, "bind restate services"), healthServer.Close())
 	}

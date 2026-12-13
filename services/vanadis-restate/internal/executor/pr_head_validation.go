@@ -148,8 +148,21 @@ func (e *Executor) HasActiveOrRecoveredChecks(ctx context.Context, repo, headSHA
 	return e.ciClient().HasActiveOrRecoveredChecksChecked(ctx, repo, headSHA)
 }
 
-func isTrustedPRAuthor(login, association, owner string) bool {
-	return githubapi.IsTrustedPRAuthor(login, association, owner)
+func (e *Executor) isTrustedPRAuthor(ctx context.Context, login, association, owner string) bool {
+	var staticLogins []string
+	if e != nil {
+		staticLogins = e.trustedBotLogins
+	}
+	if githubapi.IsTrustedPRAuthor(login, association, owner, staticLogins...) {
+		return true
+	}
+	if e == nil || e.trustedBotLoginFn == nil {
+		return false
+	}
+	if resolved := strings.TrimSpace(e.trustedBotLoginFn(ctx)); resolved != "" {
+		return githubapi.IsTrustedPRAuthor(login, association, owner, resolved)
+	}
+	return false
 }
 
 func validatePRRepoBinding(pr *gitHubPullRequest, fullRepo string) bool {
@@ -182,7 +195,7 @@ func (e *Executor) ValidateChunkPRAttachment(ctx context.Context, build model.Va
 	if err != nil {
 		return err
 	}
-	if !validatePRRepoBinding(pr, fullRepo) || !isTrustedPRAuthor(pr.User.Login, pr.AuthorAssociation, owner) {
+	if !validatePRRepoBinding(pr, fullRepo) || !e.isTrustedPRAuthor(ctx, pr.User.Login, pr.AuthorAssociation, owner) {
 		return store.ErrPRTransitionSkipped
 	}
 	if !validatePRBranchBinding(pr, ev, build, chunk, fullRepo) {
@@ -287,7 +300,7 @@ func (e *Executor) EnsurePRBuildContext(ctx context.Context, build model.Vanadis
 	if err != nil {
 		return err
 	}
-	if !validatePRRepoBinding(pr, fullRepo) || !isTrustedPRAuthor(pr.User.Login, pr.AuthorAssociation, owner) {
+	if !validatePRRepoBinding(pr, fullRepo) || !e.isTrustedPRAuthor(ctx, pr.User.Login, pr.AuthorAssociation, owner) {
 		slog.WarnContext(ctx, "[vanadis-restate] skip pr build context: untrusted author or fork", "repo", fullRepo, "pr_number", prNumber, "login", pr.User.Login, "association", pr.AuthorAssociation)
 		return nil
 	}

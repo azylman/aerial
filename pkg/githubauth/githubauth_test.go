@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -264,6 +265,210 @@ func TestSignAppJWT(t *testing.T) {
 			require.True(t, validJWT(jwt))
 		})
 	}
+}
+
+func TestResolveAppBotLogin(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 4, 15, 12, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name      string
+		appID     int64
+		pemKind   string
+		status    int
+		body      string
+		wantLogin string
+		wantErr   string
+	}{
+		{
+			name:      "resolves valid slug",
+			appID:     12345,
+			pemKind:   "pkcs1",
+			status:    http.StatusOK,
+			body:      `{"slug":"my-custom-app"}`,
+			wantLogin: "my-custom-app[bot]",
+		},
+		{
+			name:    "zero app id rejected",
+			appID:   0,
+			pemKind: "pkcs1",
+			wantErr: "app id must be positive",
+		},
+		{
+			name:    "invalid pem rejected",
+			appID:   12345,
+			pemKind: "garbage-pem",
+			wantErr: "neither PKCS#1 nor PKCS#8",
+		},
+		{
+			name:    "non-200 status rejected without body leak",
+			appID:   12345,
+			pemKind: "pkcs1",
+			status:  http.StatusUnauthorized,
+			body:    leakBody,
+			wantErr: "app lookup returned status 401",
+		},
+		{
+			name:    "invalid json rejected",
+			appID:   12345,
+			pemKind: "pkcs1",
+			status:  http.StatusOK,
+			body:    `{not-json`,
+			wantErr: "decode app lookup response",
+		},
+		{
+			name:    "empty slug rejected",
+			appID:   12345,
+			pemKind: "pkcs1",
+			status:  http.StatusOK,
+			body:    `{"slug":""}`,
+			wantErr: "invalid slug",
+		},
+		{
+			name:    "slug with whitespace rejected",
+			appID:   12345,
+			pemKind: "pkcs1",
+			status:  http.StatusOK,
+			body:    `{"slug":"bad slug"}`,
+			wantErr: "invalid slug",
+		},
+		{
+			name:    "slug with slash rejected",
+			appID:   12345,
+			pemKind: "pkcs1",
+			status:  http.StatusOK,
+			body:    `{"slug":"org/app"}`,
+			wantErr: "invalid slug",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, http.MethodGet, r.Method)
+				assert.Equal(t, "/app", r.URL.Path)
+				auth := r.Header.Get("Authorization")
+				assert.True(t, strings.HasPrefix(auth, "Bearer "))
+				assert.True(t, validJWT(strings.TrimPrefix(auth, "Bearer ")))
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+
+			got, err := ResolveAppBotLogin(t.Context(), AppConfig{
+				AppID:         tc.appID,
+				PrivateKeyPEM: pemFixture(tc.pemKind),
+				APIURL:        srv.URL,
+			}, srv.Client(), func() time.Time { return now })
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				assertNoSecrets(t, "error", err.Error())
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantLogin, got)
+		})
+	}
+}
+
+func TestAppBotLoginResolver_CacheAndBackoff(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 4, 15, 12, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	calls := 0
+	statuses := []int{http.StatusServiceUnavailable, http.StatusOK}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		idx := calls
+		calls++
+		mu.Unlock()
+		status := statuses[len(statuses)-1]
+		if idx < len(statuses) {
+			status = statuses[idx]
+		}
+		w.WriteHeader(status)
+		if status == http.StatusOK {
+			_, _ = w.Write([]byte(`{"slug":"cluster-app"}`))
+		} else {
+			_, _ = w.Write([]byte(leakBody))
+		}
+	}))
+	defer srv.Close()
+
+	resolver := NewAppBotLoginResolver(AppConfig{
+		AppID:         12345,
+		PrivateKeyPEM: pemFixture("pkcs1"),
+		APIURL:        srv.URL,
+	}, srv.Client(), func() time.Time { return now })
+
+	assert.Empty(t, resolver.Cached())
+
+	// First call fails -> enters 60s backoff.
+	_, err := resolver.Resolve(t.Context())
+	require.ErrorContains(t, err, "status 503")
+	assertNoSecrets(t, "error", err.Error())
+	assert.Empty(t, resolver.Cached())
+
+	// Within 60s backoff -> returns cached error without hitting server again.
+	now = now.Add(30 * time.Second)
+	_, err = resolver.Resolve(t.Context())
+	require.ErrorContains(t, err, "status 503")
+	mu.Lock()
+	assert.Equal(t, 1, calls)
+	mu.Unlock()
+
+	// After 60s backoff -> retries and caches permanently.
+	now = now.Add(31 * time.Second)
+	login, err := resolver.Resolve(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "cluster-app[bot]", login)
+	assert.Equal(t, "cluster-app[bot]", resolver.Cached())
+
+	// Subsequent calls return cached login without hitting server again.
+	now = now.Add(24 * time.Hour)
+	login, err = resolver.Resolve(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "cluster-app[bot]", login)
+	mu.Lock()
+	assert.Equal(t, 2, calls)
+	mu.Unlock()
+}
+
+func TestAppBotLoginResolver_NilAndCanceledContext(t *testing.T) {
+	t.Parallel()
+	var nilResolver *AppBotLoginResolver
+	assert.Empty(t, nilResolver.Cached())
+	_, err := nilResolver.Resolve(t.Context())
+	require.ErrorContains(t, err, "nil app bot login resolver")
+
+	// Cancelled context does not trigger backoff.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"slug":"retry-app"}`))
+	}))
+	defer srv.Close()
+
+	resolver := NewAppBotLoginResolver(AppConfig{
+		AppID:         12345,
+		PrivateKeyPEM: pemFixture("pkcs1"),
+		APIURL:        srv.URL,
+	}, srv.Client(), nil)
+
+	cancelledCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = resolver.Resolve(cancelledCtx)
+	require.ErrorIs(t, err, context.Canceled)
+
+	login, err := resolver.Resolve(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "retry-app[bot]", login)
+
+	// Invalid URL exercises request-build error branch.
+	_, err = ResolveAppBotLogin(t.Context(), AppConfig{
+		AppID:         12345,
+		PrivateKeyPEM: pemFixture("pkcs1"),
+		APIURL:        "://bad-url",
+	}, nil, nil)
+	require.ErrorContains(t, err, "build app lookup request")
 }
 
 func TestNewAppTokenSource(t *testing.T) {

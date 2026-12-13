@@ -1189,3 +1189,84 @@ func TestPRObjectService_AutoMergeResetAndRearmOnSynchronize(t *testing.T) {
 		require.Equal(t, []string{"fetch 101", "automerge PR_kwDO12345"}, gh.Calls())
 	})
 }
+
+func TestPRObjectService_EnsurePRAutoMerge_TrustedBotLogin(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name              string
+		authorLogin       string
+		authorAssociation string
+		staticLogins      []string
+		resolvedLogin     string
+		wantResolverCalls int
+		wantAutoMerge     bool
+	}{
+		{
+			name:              "static trusted login skips resolver",
+			authorLogin:       "custom-static[bot]",
+			authorAssociation: "NONE",
+			staticLogins:      []string{"custom-static[bot]"},
+			resolvedLogin:     "other-app[bot]",
+			wantResolverCalls: 0,
+			wantAutoMerge:     true,
+		},
+		{
+			name:              "lazy resolver trusts configured app bot",
+			authorLogin:       "cluster-app[bot]",
+			authorAssociation: "NONE",
+			resolvedLogin:     "cluster-app[bot]",
+			wantResolverCalls: 1,
+			wantAutoMerge:     true,
+		},
+		{
+			name:              "untrusted author with non-matching resolver skips auto-merge",
+			authorLogin:       "stranger[bot]",
+			authorAssociation: "NONE",
+			resolvedLogin:     "cluster-app[bot]",
+			wantResolverCalls: 1,
+			wantAutoMerge:     false,
+		},
+		{
+			name:              "owner login skips resolver",
+			authorLogin:       "azylman",
+			authorAssociation: "NONE",
+			resolvedLogin:     "cluster-app[bot]",
+			wantResolverCalls: 0,
+			wantAutoMerge:     true,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			pr := autoMergeTestPR(nil)
+			pr.User.Login = tc.authorLogin
+			pr.AuthorAssociation = tc.authorAssociation
+			gh := &fakeGitHub{fetches: map[int]fetchResult{101: {pr: pr}}}
+			resolverCalls := 0
+			svc := NewPRObjectService().
+				WithGitHub(gh).
+				WithTrustedBotLogins(tc.staticLogins...).
+				WithTrustedBotLoginResolver(func(context.Context) string {
+					resolverCalls++
+					return tc.resolvedLogin
+				})
+			mc, rec := newStateMock(t, (*PRState)(nil))
+			stubRun(mc, true)
+			err := svc.HandleOpened(restate.WithMockContext(mc), PREvent{
+				Repo:     "azylman/aerial",
+				PRNumber: 101,
+				HeadSHA:  "h1",
+				Branch:   "feat-1",
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantResolverCalls, resolverCalls)
+			require.NotNil(t, rec.saved)
+			assert.Equal(t, tc.wantAutoMerge, rec.saved.AutoMergeArmed)
+			if tc.wantAutoMerge {
+				assert.Equal(t, []string{"fetch 101", "automerge PR_kwDO12345"}, gh.Calls())
+			} else {
+				assert.Equal(t, []string{"fetch 101"}, gh.Calls())
+			}
+		})
+	}
+}

@@ -27,6 +27,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/samber/oops"
 )
@@ -298,6 +299,132 @@ func SignAppJWT(appID int64, privateKeyPEM string, now time.Time) (string, error
 		return "", err
 	}
 	return signJWT(key, appID, now)
+}
+
+type appMetadataResponse struct {
+	Slug string `json:"slug"`
+}
+
+// ResolveAppBotLogin queries GET {apiURL}/app with a short-lived App JWT and
+// returns "<slug>[bot]" for the configured GitHub App. client must be a plain
+// *http.Client (never a githubauth.Transport); nil uses a 10s-timeout client.
+// Errors never include the JWT, private key, or raw response body.
+func ResolveAppBotLogin(ctx context.Context, cfg AppConfig, client *http.Client, now func() time.Time) (string, error) {
+	if cfg.AppID <= 0 {
+		return "", oops.In(errDomain).New("githubauth: app id must be positive")
+	}
+	if now == nil {
+		now = time.Now
+	}
+	if client == nil {
+		client = &http.Client{Timeout: mintTimeout}
+	}
+	apiURL := strings.TrimRight(strings.TrimSpace(cfg.APIURL), "/")
+	if apiURL == "" {
+		apiURL = DefaultAPIURL
+	}
+	jwt, err := SignAppJWT(cfg.AppID, cfg.PrivateKeyPEM, now())
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL+"/app", http.NoBody)
+	if err != nil {
+		return "", oops.In(errDomain).New("githubauth: build app lookup request")
+	}
+	req.Header.Set("Authorization", "Bearer "+jwt)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-Github-Api-Version", "2022-11-28")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", oops.In(errDomain).Wrapf(err, "githubauth: app lookup request")
+	}
+	defer resp.Body.Close()
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxMintBody))
+	if resp.StatusCode != http.StatusOK {
+		return "", oops.In(errDomain).Errorf("githubauth: app lookup returned status %d", resp.StatusCode)
+	}
+	if readErr != nil {
+		return "", oops.In(errDomain).New("githubauth: read app lookup response")
+	}
+	var out appMetadataResponse
+	if err := json.Unmarshal(body, &out); err != nil {
+		return "", oops.In(errDomain).New("githubauth: decode app lookup response")
+	}
+	if out.Slug == "" || strings.Contains(out.Slug, "/") || strings.IndexFunc(out.Slug, unicode.IsSpace) >= 0 {
+		return "", oops.In(errDomain).New("githubauth: app lookup returned invalid slug")
+	}
+	return out.Slug + "[bot]", nil
+}
+
+// AppBotLoginResolver resolves and caches a GitHub App's "<slug>[bot]" login.
+// A successful lookup is cached permanently; transient failures apply a 60s
+// backoff before retrying.
+type AppBotLoginResolver struct {
+	cfg    AppConfig
+	client *http.Client
+	now    func() time.Time
+
+	mu           sync.Mutex
+	login        string
+	backoffUntil time.Time
+	lastErr      error
+}
+
+// NewAppBotLoginResolver constructs a thread-safe cached resolver for the
+// configured GitHub App's bot login. client must not route through a
+// githubauth.Transport.
+func NewAppBotLoginResolver(cfg AppConfig, client *http.Client, now func() time.Time) *AppBotLoginResolver {
+	if now == nil {
+		now = time.Now
+	}
+	return &AppBotLoginResolver{
+		cfg:    cfg,
+		client: client,
+		now:    now,
+	}
+}
+
+// Resolve returns the cached "<slug>[bot]" login if known, otherwise queries
+// GitHub and caches the result permanently on success or backs off for 60s on
+// error.
+func (r *AppBotLoginResolver) Resolve(ctx context.Context) (string, error) {
+	if r == nil {
+		return "", oops.In(errDomain).New("githubauth: nil app bot login resolver")
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.login != "" {
+		return r.login, nil
+	}
+	now := r.now()
+	if now.Before(r.backoffUntil) {
+		return "", r.lastErr
+	}
+	login, err := ResolveAppBotLogin(ctx, r.cfg, r.client, func() time.Time { return now })
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return "", ctxErr
+		}
+		r.backoffUntil = now.Add(mintBackoff)
+		r.lastErr = err
+		return "", err
+	}
+	r.login = login
+	r.backoffUntil = time.Time{}
+	r.lastErr = nil
+	return login, nil
+}
+
+// Cached returns the cached "<slug>[bot]" login, or "" if not yet resolved.
+func (r *AppBotLoginResolver) Cached() string {
+	if r == nil {
+		return ""
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.login
 }
 
 // signJWT builds the RS256 App JWT: iat backdated 60s for clock drift,
