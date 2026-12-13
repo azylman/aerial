@@ -299,25 +299,34 @@ func TestHasActiveOrRecoveredChecks(t *testing.T) {
 func TestIsTrustedPRAuthor(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name        string
-		login       string
-		association string
-		owner       string
-		want        bool
+		name          string
+		login         string
+		association   string
+		owner         string
+		staticLogins  []string
+		resolvedLogin string
+		want          bool
 	}{
 		{name: "owner login", login: "owner", association: "NONE", owner: "owner", want: true},
 		{name: "owner login with padding", login: "  owner  ", association: "", owner: "owner", want: true},
 		{name: "synapse bot login", login: "aerial-synapse[bot]", association: "NONE", owner: "owner", want: true},
 		{name: "synapse bot login mixed case with padding", login: "  Aerial-Synapse[Bot]  ", association: "NONE", owner: "owner", want: true},
+		{name: "static configured app bot", login: "custom-app[bot]", association: "NONE", owner: "owner", staticLogins: []string{"custom-app[bot]"}, want: true},
+		{name: "resolved configured app bot", login: "lazy-app[bot]", association: "NONE", owner: "owner", resolvedLogin: "lazy-app[bot]", want: true},
 		{name: "member association", login: "teammate", association: "MEMBER", owner: "owner", want: true},
 		{name: "collaborator lowercase", login: "teammate", association: "collaborator", owner: "owner", want: true},
-		{name: "stranger", login: "stranger", association: "NONE", owner: "owner", want: false},
+		{name: "stranger", login: "stranger", association: "NONE", owner: "owner", resolvedLogin: "lazy-app[bot]", want: false},
 		{name: "empty login", login: "", association: "NONE", owner: "owner", want: false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tc.want, isTrustedPRAuthor(tc.login, tc.association, tc.owner))
+			exec := NewExecutor("", nil, nil, "", tc.owner, nil).
+				WithTrustedBotLogins(tc.staticLogins...)
+			if tc.resolvedLogin != "" {
+				exec.WithTrustedBotLoginResolver(func(context.Context) string { return tc.resolvedLogin })
+			}
+			assert.Equal(t, tc.want, exec.isTrustedPRAuthor(t.Context(), tc.login, tc.association, tc.owner))
 		})
 	}
 }
@@ -352,6 +361,7 @@ func TestValidateChunkPRAttachment(t *testing.T) {
 		{name: "body trailer on branch without chunk id skipped", prBody: prBody(trailer, "owner", "MEMBER", "deadbee", "main", false, "owner/repo", "owner/repo"), status: 200, branch: "main", headSHA: "deadbee", wantErr: true, wantSkipped: true},
 		{name: "branch chunk match with matching target id accepted", prBody: prBody("plain notes", "owner", "MEMBER", "deadbee", "feat/repo-pr-vanadis-c1-t123456789012345678-012345", false, "owner/repo", "owner/repo"), status: 200, branch: "feat/repo-pr-vanadis-c1-t123456789012345678-012345", headSHA: "deadbee", buildThread: "123456789012345678"},
 		{name: "branch chunk match with mismatching target id skipped", prBody: prBody("plain notes", "owner", "MEMBER", "deadbee", "feat/repo-pr-vanadis-c1-t123456789012345678-012345", false, "owner/repo", "owner/repo"), status: 200, branch: "feat/repo-pr-vanadis-c1-t123456789012345678-012345", headSHA: "deadbee", buildThread: "999999999999999999", wantErr: true, wantSkipped: true},
+		{name: "configured app bot accepted", prBody: prBody("plain notes", "custom-app[bot]", "NONE", "deadbee", ref, false, "owner/repo", "owner/repo"), status: 200, branch: ref, headSHA: "deadbee"},
 		{name: "api unavailable", prBody: `{}`, status: 500, branch: "main", headSHA: "deadbee", wantErr: true},
 	}
 	for _, tc := range tests {
@@ -364,7 +374,8 @@ func TestValidateChunkPRAttachment(t *testing.T) {
 				assert.Positive(t, n)
 			}))
 			defer srv.Close()
-			exec := NewExecutor("", nil, nil, "", "example-owner", srv.Client())
+			exec := NewExecutor("", nil, nil, "", "example-owner", srv.Client()).
+				WithTrustedBotLoginResolver(func(context.Context) string { return "custom-app[bot]" })
 			exec.GitHubAPIURL = srv.URL
 			threadID := "th-1"
 			if tc.buildThread != "" {
@@ -514,7 +525,8 @@ func runAutoMergeTestCase(t *testing.T, tc autoMergeTestCase) {
 	if tc.noToken {
 		tok = ""
 	}
-	exec := NewExecutor("", nil, nil, tok, "example-owner", srv.Client())
+	exec := NewExecutor("", nil, nil, tok, "example-owner", srv.Client()).
+		WithTrustedBotLoginResolver(func(context.Context) string { return "custom-app[bot]" })
 	exec.GitHubAPIURL = srv.URL
 	err := exec.EnsurePRBuildContext(context.Background(), tc.build, tc.chunks, tc.chunk, 10)
 	if tc.wantErr {
@@ -532,6 +544,20 @@ func TestEnsurePRBuildContext(t *testing.T) {
 			name:        "multi-chunk build enriches context",
 			initialBody: "Initial PR description",
 			nodeID:      "PR_kwDO12345",
+			build:       model.VanadisBuild{ID: "b-1", Title: "Multi Build"},
+			chunks: []model.VanadisChunk{
+				{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
+				{ID: "c-2", ChunkIndex: 1, Repo: "owner/repo"},
+			},
+			chunk:       model.VanadisChunk{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
+			wantPatched: true,
+		},
+		{
+			name:        "multi-chunk build enriches context for configured app bot",
+			initialBody: "Initial PR description",
+			nodeID:      "PR_kwDO12345",
+			login:       "custom-app[bot]",
+			association: "NONE",
 			build:       model.VanadisBuild{ID: "b-1", Title: "Multi Build"},
 			chunks: []model.VanadisChunk{
 				{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},

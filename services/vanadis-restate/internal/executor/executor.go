@@ -77,14 +77,35 @@ var (
 
 // Executor coordinates chunk dispatch, widget sync, CI logs, prompts, and event publishing.
 type Executor struct {
-	shareRoot    string
-	EriClient    EriClient
-	bus          pubsub.Bus
-	gitHubToken  string
-	GitHubAPIURL string
-	HTTPClient   *http.Client
-	deployUIURL  string
-	gitHubOwner  string
+	shareRoot         string
+	EriClient         EriClient
+	bus               pubsub.Bus
+	gitHubToken       string
+	GitHubAPIURL      string
+	HTTPClient        *http.Client
+	deployUIURL       string
+	gitHubOwner       string
+	trustedBotLogins  []string
+	trustedBotLoginFn func(context.Context) string
+}
+
+// WithTrustedBotLogins configures additional static GitHub logins trusted as PR authors.
+func (e *Executor) WithTrustedBotLogins(logins ...string) *Executor {
+	if e == nil {
+		return nil
+	}
+	e.trustedBotLogins = append([]string(nil), logins...)
+	return e
+}
+
+// WithTrustedBotLoginResolver configures a lazy resolver for the configured
+// GitHub App's bot login.
+func (e *Executor) WithTrustedBotLoginResolver(fn func(context.Context) string) *Executor {
+	if e == nil {
+		return nil
+	}
+	e.trustedBotLoginFn = fn
+	return e
 }
 
 // ResolveBuildCardKey returns the normalized discord_cards key for a build,

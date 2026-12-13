@@ -203,9 +203,16 @@ func EnablePRAutoMerge(ctx context.Context, client *http.Client, apiURL, token, 
 
 // IsTrustedPRAuthor reports whether a PR author is trusted to trigger
 // privileged repository automation (auto-merge, Vanadis build attachment).
-func IsTrustedPRAuthor(login, association, owner string) bool {
-	if cleanLogin := strings.TrimSpace(login); cleanLogin != "" && (strings.EqualFold(cleanLogin, owner) || strings.EqualFold(cleanLogin, "aerial-synapse[bot]")) {
-		return true
+func IsTrustedPRAuthor(login, association, owner string, extraTrustedLogins ...string) bool {
+	if cleanLogin := strings.TrimSpace(login); cleanLogin != "" {
+		if strings.EqualFold(cleanLogin, owner) || strings.EqualFold(cleanLogin, "aerial-synapse[bot]") {
+			return true
+		}
+		for _, extra := range extraTrustedLogins {
+			if cleanExtra := strings.TrimSpace(extra); cleanExtra != "" && strings.EqualFold(cleanLogin, cleanExtra) {
+				return true
+			}
+		}
 	}
 	switch strings.ToUpper(strings.TrimSpace(association)) {
 	case "OWNER", "MEMBER", "COLLABORATOR":

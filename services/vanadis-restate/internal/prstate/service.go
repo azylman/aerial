@@ -79,6 +79,24 @@ type PRObjectService struct {
 	kube                KubeEffector
 	reconcileRetryDelay time.Duration
 	rolloutPollInterval time.Duration
+
+	trustedBotLogins  []string
+	trustedBotLoginFn func(context.Context) string
+}
+
+// WithTrustedBotLogins configures additional static GitHub logins trusted as
+// PR authors for auto-merge enablement.
+func (s *PRObjectService) WithTrustedBotLogins(logins ...string) *PRObjectService {
+	s.trustedBotLogins = append([]string(nil), logins...)
+	return s
+}
+
+// WithTrustedBotLoginResolver configures a lazy resolver for the configured
+// GitHub App's bot login, invoked inside restate.Run only when static trust
+// checks return false.
+func (s *PRObjectService) WithTrustedBotLoginResolver(fn func(context.Context) string) *PRObjectService {
+	s.trustedBotLoginFn = fn
+	return s
 }
 
 // NewPRObjectService builds the single PRObject service.
@@ -887,7 +905,23 @@ func (s *PRObjectService) ensurePRAutoMerge(ctx restate.ObjectContext, st *PRSta
 		s.scheduleAutoMergeStallCheck(ctx, st)
 		return
 	}
-	if !shouldEnablePRAutoMerge(pr, st.Repo) {
+	if !isAutoMergeEligiblePR(pr, st.Repo) {
+		return
+	}
+	trusted := shouldEnablePRAutoMerge(pr, st.Repo, s.trustedBotLogins...)
+	if !trusted && s.trustedBotLoginFn != nil {
+		resolved, rErr := restate.Run(ctx, func(rc restate.RunContext) (string, error) {
+			return strings.TrimSpace(s.trustedBotLoginFn(rc)), nil
+		}, restate.WithName("resolve-trusted-bot-login"))
+		if rErr != nil {
+			slog.WarnContext(ctx, "[prstate] resolve trusted bot login failed", "pr", prwire.PRObjectKey(st.Repo, st.PRNumber), "error", rErr)
+			return
+		}
+		if resolved != "" {
+			trusted = shouldEnablePRAutoMerge(pr, st.Repo, resolved)
+		}
+	}
+	if !trusted {
 		return
 	}
 	if gerr := gh.EnableAutoMerge(ctx, pr.NodeID); gerr != nil {
@@ -899,18 +933,22 @@ func (s *PRObjectService) ensurePRAutoMerge(ctx restate.ObjectContext, st *PRSta
 	s.scheduleAutoMergeStallCheck(ctx, st)
 }
 
-func shouldEnablePRAutoMerge(pr GitHubPR, repo string) bool {
+func isAutoMergeEligiblePR(pr GitHubPR, repo string) bool {
 	if !strings.EqualFold(strings.TrimSpace(pr.State), stateOpenGitHub) || pr.Merged || pr.Draft {
 		return false
 	}
 	if strings.TrimSpace(pr.NodeID) == "" {
 		return false
 	}
-	if pr.Head.Repo == nil || pr.Base.Repo == nil || !githubapi.IsSameRepoPR(pr.Head.Repo.FullName, pr.Base.Repo.FullName, repo) {
+	return pr.Head.Repo != nil && pr.Base.Repo != nil && githubapi.IsSameRepoPR(pr.Head.Repo.FullName, pr.Base.Repo.FullName, repo)
+}
+
+func shouldEnablePRAutoMerge(pr GitHubPR, repo string, extraTrustedLogins ...string) bool {
+	if !isAutoMergeEligiblePR(pr, repo) {
 		return false
 	}
 	owner, _, _ := strings.Cut(repo, "/")
-	return githubapi.IsTrustedPRAuthor(pr.User.Login, pr.AuthorAssociation, owner)
+	return githubapi.IsTrustedPRAuthor(pr.User.Login, pr.AuthorAssociation, owner, extraTrustedLogins...)
 }
 
 // HandleSelfRegistered applies synapse's pull_request self-registration

@@ -259,3 +259,32 @@ func TestIsSameRepoPR(t *testing.T) {
 		})
 	}
 }
+
+func TestIsTrustedPRAuthor(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name        string
+		login       string
+		association string
+		owner       string
+		extra       []string
+		want        bool
+	}{
+		{name: "owner login", login: "owner", association: "NONE", owner: "owner", want: true},
+		{name: "aerial synapse bot", login: "aerial-synapse[bot]", association: "NONE", owner: "owner", want: true},
+		{name: "member association", login: "teammate", association: "MEMBER", owner: "owner", want: true},
+		{name: "collaborator association", login: "teammate", association: "COLLABORATOR", owner: "owner", want: true},
+		{name: "owner association", login: "teammate", association: "OWNER", owner: "owner", want: true},
+		{name: "extra trusted login exact", login: "custom-app[bot]", association: "NONE", owner: "owner", extra: []string{"custom-app[bot]"}, want: true},
+		{name: "extra trusted login case insensitive and trimmed", login: "  Custom-App[Bot] ", association: "NONE", owner: "owner", extra: []string{"", "   ", "  custom-app[bot]  "}, want: true},
+		{name: "extra trusted login non-match", login: "other-app[bot]", association: "NONE", owner: "owner", extra: []string{"custom-app[bot]"}, want: false},
+		{name: "empty login with empty extra rejected", login: "", association: "NONE", owner: "owner", extra: []string{""}, want: false},
+		{name: "stranger rejected", login: "stranger", association: "NONE", owner: "owner", want: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, IsTrustedPRAuthor(tc.login, tc.association, tc.owner, tc.extra...))
+		})
+	}
+}
