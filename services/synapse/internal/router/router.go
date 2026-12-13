@@ -134,6 +134,8 @@ type RouterServer struct {
 	discordIngressRetryDelay time.Duration
 	discordIngressMaxAge     time.Duration
 	alertTracker             alerts.Tracker
+	trustedBotLogins         []string
+	trustedBotLoginFn        func(context.Context) string
 	authMu                   sync.Mutex
 	authenticator            *k8sauth.Authenticator
 }
@@ -171,9 +173,11 @@ func NewRouterServer(cfgSrc ConfigSource, client *http.Client, opts ...RouterOpt
 	ghHTTP := *client
 	ghHTTP.Transport = githubauth.NewTransport(client.Transport, tokens, githubAPIHost(cfgSrc), githubauth.WithMetrics(metrics.GitHubAuthMetrics{}))
 	srv := &RouterServer{
-		cfgSrc:       cfgSrc,
-		httpClient:   tracing.Client(client),
-		githubClient: tracing.ExternalClient(&ghHTTP),
+		cfgSrc:            cfgSrc,
+		httpClient:        tracing.Client(client),
+		githubClient:      tracing.ExternalClient(&ghHTTP),
+		trustedBotLogins:  append([]string(nil), o.trustedBotLogins...),
+		trustedBotLoginFn: o.trustedBotLoginFn,
 	}
 	if cfgSrc != nil {
 		if cfg := cfgSrc.Current(); cfg != nil && cfg.K8sAuthEnabled {
@@ -606,11 +610,21 @@ func RunServer(ctx context.Context, cfgSrc *httpkit.Reloadable[config.Config], o
 	if strings.TrimSpace(cfg.GitHubOwner) == "" {
 		slog.WarnContext(ctx, "[synapse] github_owner is unset: events naming a bare repo are rejected before reaching Restate")
 	}
-	server := NewRouterServer(cfgSrc, nil, WithGitHubTokenSource(newGitHubTokenSource(cfgSrc, gitHubAppEnv{
-		AppID:          cfg.GitHubAppID,
-		InstallationID: cfg.GitHubAppInstallationID,
-		PrivateKeyPEM:  os.Getenv("GITHUB_APP_PRIVATE_KEY"),
-	})))
+	privateKeyPEM := os.Getenv("GITHUB_APP_PRIVATE_KEY")
+	server := NewRouterServer(cfgSrc, nil,
+		WithGitHubTokenSource(newGitHubTokenSource(cfgSrc, gitHubAppEnv{
+			AppID:          cfg.GitHubAppID,
+			InstallationID: cfg.GitHubAppInstallationID,
+			PrivateKeyPEM:  privateKeyPEM,
+		})),
+		WithTrustedBotLoginResolver(newTrustedBotLoginResolver(
+			ctx,
+			cfg.GitHubAppID,
+			privateKeyPEM,
+			cfg.GitHubAPIURL,
+			tracing.ExternalClient(&http.Client{Timeout: 5 * time.Second}),
+		)),
+	)
 	dispatcher := NewDefaultOutboundDispatcher(cfg.BrainURL, nil)
 	dispatcher.SetConfigSource(cfgSrc)
 	server.SetDispatcher(dispatcher)

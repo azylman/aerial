@@ -701,7 +701,7 @@ func TestTrustedSelfRegistrationAuthor(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			srv := NewRouterServer(fixedConfig(cfg), nil)
-			assert.Equal(t, tc.want, srv.isTrustedSelfRegistrationAuthor(tc.login), "isTrustedSelfRegistrationAuthor(%q)", tc.login)
+			assert.Equal(t, tc.want, srv.isTrustedSelfRegistrationAuthor(t.Context(), tc.login), "isTrustedSelfRegistrationAuthor(%q)", tc.login)
 		})
 	}
 }
@@ -811,4 +811,159 @@ func TestDependabotCIHealRegistration(t *testing.T) {
 			assert.Equal(t, tc.wantCalls, calls.Load())
 		})
 	}
+}
+
+func TestConfiguredBotTrust(t *testing.T) {
+	t.Parallel()
+	cfg := Config{
+		GitHubOwner:         "azylman",
+		AutoUpdatePRAuthors: []string{"mcarmody"},
+	}
+
+	t.Run("self registration trusts resolved custom app bot and skips resolver on static match", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name          string
+			login         string
+			resolvedLogin string
+			want          bool
+			wantCalls     int64
+		}{
+			{name: "custom app bot trusted case-insensitively", login: "My-Aerial-App[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 1},
+			{name: "untrusted stranger rejected", login: "evil-stranger", resolvedLogin: "my-aerial-app[bot]", want: false, wantCalls: 1},
+			{name: "static aerial-synapse[bot] skips resolver", login: "aerial-synapse[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 0},
+			{name: "static owner skips resolver", login: "azylman", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 0},
+			{name: "static dependabot skips resolver", login: "dependabot[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 0},
+			{name: "static auto-update author skips resolver", login: "mcarmody", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 0},
+			{name: "empty resolved login rejects stranger", login: "my-aerial-app[bot]", resolvedLogin: "", want: false, wantCalls: 1},
+		}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				var calls atomic.Int64
+				srv := NewRouterServer(fixedConfig(cfg), nil, WithTrustedBotLoginResolver(func(context.Context) string {
+					calls.Add(1)
+					return tc.resolvedLogin
+				}))
+				assert.Equal(t, tc.want, srv.isTrustedSelfRegistrationAuthor(t.Context(), tc.login))
+				assert.Equal(t, tc.wantCalls, calls.Load())
+			})
+		}
+	})
+
+	t.Run("roborev comment trust accepts resolved custom app bot", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name          string
+			login         string
+			resolvedLogin string
+			want          bool
+			wantCalls     int64
+		}{
+			{name: "custom app bot trusted", login: "my-aerial-app[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 1},
+			{name: "untrusted stranger rejected", login: "evil-stranger", resolvedLogin: "my-aerial-app[bot]", want: false, wantCalls: 1},
+			{name: "static github-actions[bot] skips resolver", login: "github-actions[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 0},
+			{name: "static aerial-synapse[bot] skips resolver", login: "aerial-synapse[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 0},
+			{name: "static owner skips resolver", login: "azylman", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 0},
+		}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				var calls atomic.Int64
+				srv := NewRouterServer(fixedConfig(cfg), nil, WithTrustedBotLoginResolver(func(context.Context) string {
+					calls.Add(1)
+					return tc.resolvedLogin
+				}))
+				assert.Equal(t, tc.want, srv.isTrustedRoboRevCommentAuthor(t.Context(), tc.login))
+				assert.Equal(t, tc.wantCalls, calls.Load())
+			})
+		}
+	})
+
+	t.Run("renovate branch detection accepts resolved custom app bot", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct {
+			name          string
+			branch        string
+			login         string
+			resolvedLogin string
+			want          bool
+			wantCalls     int64
+		}{
+			{name: "renovate branch with custom app bot trusted", branch: "renovate/go-minor", login: "my-aerial-app[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 1},
+			{name: "renovate branch with refs/heads and custom app bot trusted", branch: "refs/heads/renovate/go-minor", login: "My-Aerial-App[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 1},
+			{name: "renovate branch with static aerial-synapse[bot] skips resolver", branch: "renovate/go-minor", login: "aerial-synapse[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 0},
+			{name: "renovate branch with untrusted stranger rejected", branch: "renovate/go-minor", login: "evil-stranger", resolvedLogin: "my-aerial-app[bot]", want: false, wantCalls: 1},
+			{name: "dependabot branch with dependabot[bot] skips resolver", branch: "dependabot/go/x", login: "dependabot[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 0},
+			{name: "dependabot branch with custom app bot rejected without resolver", branch: "dependabot/go/x", login: "my-aerial-app[bot]", resolvedLogin: "my-aerial-app[bot]", want: false, wantCalls: 0},
+			{name: "feature branch rejected without resolver", branch: "feat/other", login: "my-aerial-app[bot]", resolvedLogin: "my-aerial-app[bot]", want: false, wantCalls: 0},
+		}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				var calls atomic.Int64
+				srv := NewRouterServer(fixedConfig(cfg), nil, WithTrustedBotLoginResolver(func(context.Context) string {
+					calls.Add(1)
+					return tc.resolvedLogin
+				}))
+				assert.Equal(t, tc.want, srv.isAutomatedDepAuthorForBranch(t.Context(), tc.branch, tc.login))
+				assert.Equal(t, tc.wantCalls, calls.Load())
+
+				payload := GitHubPullRequestPayload{}
+				payload.Repository.FullName = "azylman/aerial"
+				payload.PullRequest.Head = GitHubPRRef{Ref: tc.branch, Repo: &GitHubPRRepo{FullName: "azylman/aerial"}}
+				payload.PullRequest.User.Login = tc.login
+				assert.Equal(t, tc.want, srv.isDependabotPR(t.Context(), payload))
+			})
+		}
+	})
+
+	t.Run("WithTrustedBotLogins static option trusts custom bot", func(t *testing.T) {
+		t.Parallel()
+		srv := NewRouterServer(fixedConfig(cfg), nil, WithTrustedBotLogins("custom-bot[bot]"))
+		assert.True(t, srv.isTrustedSelfRegistrationAuthor(t.Context(), "custom-bot[bot]"))
+		assert.True(t, srv.isTrustedRoboRevCommentAuthor(t.Context(), "custom-bot[bot]"))
+		assert.True(t, srv.isAutomatedDepAuthorForBranch(t.Context(), "renovate/deps", "custom-bot[bot]"))
+		assert.False(t, srv.isTrustedSelfRegistrationAuthor(t.Context(), "stranger"))
+	})
+}
+
+func TestNewTrustedBotLoginResolver(t *testing.T) {
+	t.Parallel()
+	keyPEM := testAppKeyPEM(t)
+
+	t.Run("missing or invalid app credentials returns nil", func(t *testing.T) {
+		t.Parallel()
+		assert.Nil(t, newTrustedBotLoginResolver(t.Context(), "", keyPEM, "", nil))
+		assert.Nil(t, newTrustedBotLoginResolver(t.Context(), "not-a-number", keyPEM, "", nil))
+		assert.Nil(t, newTrustedBotLoginResolver(t.Context(), "7", "", "", nil))
+	})
+
+	t.Run("valid credentials warm and resolve app slug", func(t *testing.T) {
+		t.Parallel()
+		var calls atomic.Int64
+		gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			assert.Equal(t, "/app", r.URL.Path)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"slug":"custom-synapse"}`))
+		}))
+		t.Cleanup(gh.Close)
+
+		fn := newTrustedBotLoginResolver(t.Context(), "7", keyPEM, gh.URL, gh.Client())
+		require.NotNil(t, fn)
+		assert.Equal(t, "custom-synapse[bot]", fn(t.Context()))
+		assert.Equal(t, int64(1), calls.Load())
+	})
+
+	t.Run("transient lookup failure returns empty login without failing startup", func(t *testing.T) {
+		t.Parallel()
+		var calls atomic.Int64
+		gh := githubBodyServer(t, http.StatusBadGateway, `{}`, &calls)
+
+		fn := newTrustedBotLoginResolver(t.Context(), "7", keyPEM, gh.URL, gh.Client())
+		require.NotNil(t, fn)
+		assert.Equal(t, "", fn(t.Context()))
+		assert.Equal(t, int64(1), calls.Load())
+	})
 }

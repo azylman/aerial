@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -54,13 +55,60 @@ func newGitHubTokenSource(cfgSrc ConfigSource, env gitHubAppEnv) githubauth.Toke
 type RouterOption func(*routerOptions)
 
 type routerOptions struct {
-	githubTokens githubauth.TokenSource
+	githubTokens      githubauth.TokenSource
+	trustedBotLogins  []string
+	trustedBotLoginFn func(context.Context) string
 }
 
 // WithGitHubTokenSource sets the credential source every GitHub REST call
 // uses. Without it synapse attaches the live config's static GITHUB_PAT.
 func WithGitHubTokenSource(src githubauth.TokenSource) RouterOption {
 	return func(o *routerOptions) { o.githubTokens = src }
+}
+
+// WithTrustedBotLogins configures static extra GitHub App bot logins trusted
+// alongside aerial-synapse[bot].
+func WithTrustedBotLogins(logins ...string) RouterOption {
+	return func(o *routerOptions) {
+		o.trustedBotLogins = append([]string(nil), logins...)
+	}
+}
+
+// WithTrustedBotLoginResolver configures a dynamic resolver returning the
+// configured GitHub App bot login (<slug>[bot]) when static matches fail.
+func WithTrustedBotLoginResolver(fn func(context.Context) string) RouterOption {
+	return func(o *routerOptions) { o.trustedBotLoginFn = fn }
+}
+
+// newTrustedBotLoginResolver builds a cached App bot login resolver from
+// startup GitHub App credentials, warms it best-effort with a 5s timeout, and
+// returns nil when App credentials are not configured.
+func newTrustedBotLoginResolver(ctx context.Context, appIDRaw, privateKeyPEM, apiURL string, client *http.Client) func(context.Context) string {
+	appID, err := strconv.ParseInt(strings.TrimSpace(appIDRaw), 10, 64)
+	if err != nil || appID <= 0 || strings.TrimSpace(privateKeyPEM) == "" {
+		return nil
+	}
+	resolver := githubauth.NewAppBotLoginResolver(githubauth.AppConfig{
+		AppID:         appID,
+		PrivateKeyPEM: privateKeyPEM,
+		APIURL:        apiURL,
+		Logger:        slog.Default(),
+	}, client, nil)
+	warmCtx, warmCancel := context.WithTimeout(ctx, 5*time.Second)
+	defer warmCancel()
+	if login, err := resolver.Resolve(warmCtx); err != nil {
+		slog.WarnContext(ctx, "[synapse] [github] initial github app bot login lookup failed; will retry lazily", "error", err)
+	} else {
+		slog.InfoContext(ctx, "[synapse] [github] resolved configured github app bot login", "login", login)
+	}
+	return func(callCtx context.Context) string {
+		login, err := resolver.Resolve(callCtx)
+		if err != nil {
+			slog.WarnContext(callCtx, "[synapse] [github] github app bot login lookup failed", "error", err)
+			return ""
+		}
+		return login
+	}
 }
 
 // configPATSource serves the live config snapshot's GitHubToken as a PAT.

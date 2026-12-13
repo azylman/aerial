@@ -703,8 +703,8 @@ func (s *RouterServer) systemChannelTarget() string {
 // dependabotSelfRegistration: a default-owner dependabot PR on opened,
 // reopened or synchronize registers under the system channel with its title
 // and no owner.
-func (s *RouterServer) dependabotSelfRegistration(res *ResolvedGitHubEvent, p GitHubPullRequestPayload) (prSelfRegistration, bool) {
-	if !s.ownsDefault() || !isDependabotPR(p) || res.PRNumber <= 0 {
+func (s *RouterServer) dependabotSelfRegistration(ctx context.Context, res *ResolvedGitHubEvent, p GitHubPullRequestPayload) (prSelfRegistration, bool) {
+	if !s.ownsDefault() || !s.isDependabotPR(ctx, p) || res.PRNumber <= 0 {
 		return prSelfRegistration{}, false
 	}
 	switch res.Action {
@@ -756,7 +756,7 @@ func (s *RouterServer) isTargetChannelAllowed(ctx context.Context, targetID, age
 // body snowflake or, for a headless session key, the system channel, with
 // its title and the PR-body owner.
 func (s *RouterServer) metadataSelfRegistration(ctx context.Context, res *ResolvedGitHubEvent, pr GitHubPullRequest) (prSelfRegistration, bool) {
-	if !isSameRepoHead(res.Repo, pr.Head) || !s.isTrustedSelfRegistrationAuthor(pr.User.Login) {
+	if !isSameRepoHead(res.Repo, pr.Head) || !s.isTrustedSelfRegistrationAuthor(ctx, pr.User.Login) {
 		return prSelfRegistration{}, false
 	}
 	meta := ResolveAerialPRMetadata(res.Repo, res.Branch, pr.Body)
@@ -843,7 +843,7 @@ func (s *RouterServer) dependabotCIHealRegistration(ctx context.Context, res *Re
 	}
 	if !isSameRepoHead(qualifiedRepo, fetched.Head) ||
 		!isDependabotBranch(fetched.Head.Ref) ||
-		!isAutomatedDepAuthorForBranch(fetched.Head.Ref, fetched.User.Login) {
+		!s.isAutomatedDepAuthorForBranch(ctx, fetched.Head.Ref, fetched.User.Login) {
 		return prSelfRegistration{}, false, nil
 	}
 	reg, ok := newSelfRegistration(s.systemChannelTarget(), "", "")
@@ -853,7 +853,7 @@ func (s *RouterServer) dependabotCIHealRegistration(ctx context.Context, res *Re
 // pullRequestSelfRegistration picks the registration for a pull_request
 // event: the dependabot rule runs before the metadata rule.
 func (s *RouterServer) pullRequestSelfRegistration(ctx context.Context, res *ResolvedGitHubEvent, p GitHubPullRequestPayload) (prSelfRegistration, bool) {
-	if reg, ok := s.dependabotSelfRegistration(res, p); ok {
+	if reg, ok := s.dependabotSelfRegistration(ctx, res, p); ok {
 		return reg, true
 	}
 	return s.metadataSelfRegistration(ctx, res, p.PullRequest)

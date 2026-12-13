@@ -585,22 +585,43 @@ func isSameRepoHead(repo string, head GitHubPRRef) bool {
 	return wantRepo != "" && headRepo != "" && strings.EqualFold(headRepo, wantRepo)
 }
 
-func (s *RouterServer) isTrustedSelfRegistrationAuthor(login string) bool {
+func (s *RouterServer) matchesConfiguredBotLogin(ctx context.Context, login string) bool {
+	trimmed := strings.TrimSpace(login)
+	if trimmed == "" || s == nil {
+		return false
+	}
+	if matchesAnyFold(trimmed, s.trustedBotLogins...) {
+		return true
+	}
+	if s.trustedBotLoginFn == nil {
+		return false
+	}
+	resolved := strings.TrimSpace(s.trustedBotLoginFn(ctx))
+	return resolved != "" && strings.EqualFold(trimmed, resolved)
+}
+
+func (s *RouterServer) isTrustedSelfRegistrationAuthor(ctx context.Context, login string) bool {
 	trimmed := strings.TrimSpace(login)
 	if trimmed == "" {
 		return false
 	}
 	cfg := s.currentConfig()
-	return matchesAnyFold(trimmed, cfg.GitHubOwner, "dependabot[bot]", "aerial-synapse[bot]") ||
-		matchesAnyFold(trimmed, cfg.AutoUpdatePRAuthors...)
+	if matchesAnyFold(trimmed, cfg.GitHubOwner, "dependabot[bot]", "aerial-synapse[bot]") ||
+		matchesAnyFold(trimmed, cfg.AutoUpdatePRAuthors...) {
+		return true
+	}
+	return s.matchesConfiguredBotLogin(ctx, trimmed)
 }
 
-func (s *RouterServer) isTrustedRoboRevCommentAuthor(login string) bool {
+func (s *RouterServer) isTrustedRoboRevCommentAuthor(ctx context.Context, login string) bool {
 	trimmed := strings.TrimSpace(login)
 	if trimmed == "" {
 		return false
 	}
-	return matchesAnyFold(trimmed, s.currentConfig().GitHubOwner, "github-actions[bot]", "aerial-synapse[bot]")
+	if matchesAnyFold(trimmed, s.currentConfig().GitHubOwner, "github-actions[bot]", "aerial-synapse[bot]") {
+		return true
+	}
+	return s.matchesConfiguredBotLogin(ctx, trimmed)
 }
 
 func isRenovateBranch(branch string) bool {
@@ -613,11 +634,14 @@ func isDependabotBranch(branch string) bool {
 	return isRenovateBranch(trimmed) || strings.HasPrefix(trimmed, "dependabot/")
 }
 
-func isAutomatedDepAuthorForBranch(branch, login string) bool {
+func (s *RouterServer) isAutomatedDepAuthorForBranch(ctx context.Context, branch, login string) bool {
 	trimmed := strings.TrimPrefix(strings.TrimSpace(branch), "refs/heads/")
 	switch {
 	case strings.HasPrefix(trimmed, "renovate/"):
-		return strings.EqualFold(strings.TrimSpace(login), "aerial-synapse[bot]")
+		if strings.EqualFold(strings.TrimSpace(login), "aerial-synapse[bot]") {
+			return true
+		}
+		return s.matchesConfiguredBotLogin(ctx, login)
 	case strings.HasPrefix(trimmed, "dependabot/"):
 		return strings.EqualFold(strings.TrimSpace(login), "dependabot[bot]")
 	default:
@@ -625,10 +649,10 @@ func isAutomatedDepAuthorForBranch(branch, login string) bool {
 	}
 }
 
-func isDependabotPR(p GitHubPullRequestPayload) bool {
+func (s *RouterServer) isDependabotPR(ctx context.Context, p GitHubPullRequestPayload) bool {
 	return isSameRepoHead(p.Repository.FullName, p.PullRequest.Head) &&
-		(isAutomatedDepAuthorForBranch(p.PullRequest.Head.Ref, p.PullRequest.User.Login) ||
-			isAutomatedDepAuthorForBranch(p.PullRequest.Head.Ref, p.Sender.Login))
+		(s.isAutomatedDepAuthorForBranch(ctx, p.PullRequest.Head.Ref, p.PullRequest.User.Login) ||
+			s.isAutomatedDepAuthorForBranch(ctx, p.PullRequest.Head.Ref, p.Sender.Login))
 }
 
 func isMainBranch(branch string) bool {
@@ -686,7 +710,7 @@ func (s *RouterServer) fetchLatestRoboRevComment(ctx context.Context, repo strin
 		shortSHA = shortSHA[:7]
 	}
 	for _, comment := range slices.Backward(comments) {
-		if !s.isTrustedRoboRevCommentAuthor(comment.User.Login) {
+		if !s.isTrustedRoboRevCommentAuthor(ctx, comment.User.Login) {
 			continue
 		}
 		body := strings.TrimSpace(comment.Body)
