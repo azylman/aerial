@@ -20,7 +20,7 @@ Reproducible, zero-leakage multi-engine skill evaluation harness using the unifi
 
 ### Enabling the `rrsi-evaluator` Addon (Prerequisite)
 
-Existing RRSI users must add the following Flux `Kustomization` to their `aerial-config` overlay (under `k8s/addons/rrsi-evaluator.yaml` and listed in `k8s/kustomization.yaml`) before or together with rolling out this change so Flux pruning on the core layer does not remove the evaluator:
+Existing RRSI users must add the following Flux `Kustomization` to their `aerial-config` overlay (under `k8s/addons/rrsi-evaluator.yaml` and listed in `k8s/kustomization.yaml`) to enable the addon. Because `addon-rrsi-evaluator` depends on `aerial-core` from the same `aerial` `GitRepository`, `aerial-core` will prune the moved resources before `addon-rrsi-evaluator` recreates them; roll out when no RRSI sweep is active (or mark the live resources `kustomize.toolkit.fluxcd.io/prune: disabled` beforehand), then verify `flux get kustomization addon-rrsi-evaluator` reports `Ready`:
 
 ```yaml
 apiVersion: kustomize.toolkit.fluxcd.io/v1
@@ -33,7 +33,7 @@ metadata:
     kustomize.toolkit.fluxcd.io/substitute: disabled
 spec:
   dependsOn:
-    - name: aerial-k8s
+    - name: aerial-core
   force: false
   interval: 5m
   path: ./k8s/addons/rrsi-evaluator
