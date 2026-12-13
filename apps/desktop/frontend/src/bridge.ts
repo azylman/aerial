@@ -217,11 +217,12 @@ export function parseDesktopUpdateInfo(value: unknown): DesktopUpdateInfo {
 
 export function parseDesktopPrefs(value: unknown): DesktopPrefs {
   if (!isRecord(value)) {
-    return { launch_at_login: false, auto_start_vm: false };
+    return { launch_at_login: false, auto_start_vm: false, keep_awake_on_power: false };
   }
   const result: {
     launch_at_login: boolean;
     auto_start_vm: boolean;
+    keep_awake_on_power: boolean;
     resource_profile?: ResourceProfile;
     vm_cpus?: number;
     vm_memory_gib?: number;
@@ -229,6 +230,7 @@ export function parseDesktopPrefs(value: unknown): DesktopPrefs {
   } = {
     launch_at_login: value.launch_at_login === true,
     auto_start_vm: value.auto_start_vm === true,
+    keep_awake_on_power: value.keep_awake_on_power === true,
   };
   const profile = parseResourceProfile(value.resource_profile);
   if (profile !== null) {
@@ -290,6 +292,7 @@ export function parseServiceSnapshot(value: unknown): ServiceSnapshot {
       status: { state: 'not_installed' },
       profile: 'standard',
       supports_resource_profile: true,
+      supports_keep_awake: false,
       setup_complete: false,
     };
   }
@@ -299,6 +302,7 @@ export function parseServiceSnapshot(value: unknown): ServiceSnapshot {
     vm_resources?: VMResources;
     resource_limits?: ResourceLimits;
     supports_resource_profile: boolean;
+    supports_keep_awake: boolean;
     setup_complete: boolean;
     config_repo_url?: string;
     wizard?: WizardSummary;
@@ -311,6 +315,7 @@ export function parseServiceSnapshot(value: unknown): ServiceSnapshot {
       typeof value.supports_resource_profile === 'boolean'
         ? value.supports_resource_profile
         : true,
+    supports_keep_awake: value.supports_keep_awake === true,
     setup_complete: value.setup_complete === true,
   };
   const vmResources = parseVMResources(value.vm_resources);

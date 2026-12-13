@@ -20,12 +20,21 @@ const (
 
 // DesktopPrefs stores user-configurable desktop startup preferences.
 type DesktopPrefs struct {
-	LaunchAtLogin   bool            `json:"launch_at_login"`
-	AutoStartVM     bool            `json:"auto_start_vm"`
-	ResourceProfile ResourceProfile `json:"resource_profile,omitempty"`
-	VMCPUs          int             `json:"vm_cpus,omitempty"`
-	VMMemoryGiB     int             `json:"vm_memory_gib,omitempty"`
-	ConfigRepoURL   string          `json:"config_repo_url,omitempty"`
+	LaunchAtLogin    bool            `json:"launch_at_login"`
+	AutoStartVM      bool            `json:"auto_start_vm"`
+	KeepAwakeOnPower *bool           `json:"keep_awake_on_power,omitempty"`
+	ResourceProfile  ResourceProfile `json:"resource_profile,omitempty"`
+	VMCPUs           int             `json:"vm_cpus,omitempty"`
+	VMMemoryGiB      int             `json:"vm_memory_gib,omitempty"`
+	ConfigRepoURL    string          `json:"config_repo_url,omitempty"`
+}
+
+func boolPtr(v bool) *bool {
+	return &v
+}
+
+func keepAwakeEnabled(prefs DesktopPrefs) bool {
+	return prefs.KeepAwakeOnPower != nil && *prefs.KeepAwakeOnPower
 }
 
 // PrefsStore persists and loads DesktopPrefs.

@@ -682,18 +682,20 @@ func TestDesktopService_Preferences(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, DesktopPrefs{
-		AutoStartVM:     true,
-		ResourceProfile: ResourceProfileStandard,
-		ConfigRepoURL:   "https://github.com/example/aerial-config",
+		AutoStartVM:      true,
+		KeepAwakeOnPower: boolPtr(false),
+		ResourceProfile:  ResourceProfileStandard,
+		ConfigRepoURL:    "https://github.com/example/aerial-config",
 	}, svc.GetPreferences())
 
 	updated, err := svc.SetPreferences(DesktopPrefs{LaunchAtLogin: true, AutoStartVM: false})
 	require.NoError(t, err)
 	assert.Equal(t, DesktopPrefs{
-		LaunchAtLogin:   true,
-		AutoStartVM:     false,
-		ResourceProfile: ResourceProfileStandard,
-		ConfigRepoURL:   "https://github.com/example/aerial-config",
+		LaunchAtLogin:    true,
+		AutoStartVM:      false,
+		KeepAwakeOnPower: boolPtr(false),
+		ResourceProfile:  ResourceProfileStandard,
+		ConfigRepoURL:    "https://github.com/example/aerial-config",
 	}, updated)
 	assert.Equal(t, updated, svc.GetPreferences())
 	assert.True(t, agent.enabled)
@@ -719,7 +721,10 @@ func TestDesktopService_Preferences(t *testing.T) {
 		InitialProfile: ResourceProfileCompact,
 	})
 	require.NoError(t, err)
-	assert.Equal(t, DesktopPrefs{ResourceProfile: ResourceProfileCompact}, fallbackSvc.GetPreferences())
+	assert.Equal(t, DesktopPrefs{
+		KeepAwakeOnPower: boolPtr(false),
+		ResourceProfile:  ResourceProfileCompact,
+	}, fallbackSvc.GetPreferences())
 	assert.Equal(t, ResourceProfileCompact, fallbackSvc.ResourceProfile())
 }
 
@@ -944,7 +949,11 @@ func TestDesktopService_ProfilePersistenceAcrossRelaunch(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, ResourceProfileCompact, relaunched.ResourceProfile())
-	assert.Equal(t, DesktopPrefs{AutoStartVM: true, ResourceProfile: ResourceProfileCompact}, relaunched.GetPreferences())
+	assert.Equal(t, DesktopPrefs{
+		AutoStartVM:      true,
+		KeepAwakeOnPower: boolPtr(false),
+		ResourceProfile:  ResourceProfileCompact,
+	}, relaunched.GetPreferences())
 
 	// Save failure in SetResourceProfile returns an error without mutating active profile.
 	failStore := &fakePrefsStore{saveErr: errors.New("read-only fs")}
