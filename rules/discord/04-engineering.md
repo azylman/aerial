@@ -13,8 +13,10 @@
    - **Amend Active Builds Immediately**: Update pending chunks or insert corrective chunks before affected dependents in the same turn while safe executing chunks continue; cancel only when requested or when subsequent chunks cannot mitigate concrete risk.
    - **Turn Termination & CI Remediation**: `create_build` and `aerial-pr.sh submit` return `"turn_action": "end_turn"`—end the turn immediately without polling CI or scheduling PR follow-ups. Green CI merges/deploys via `synapse`, Flux CD, and `git-sync`; on CI/`roborev` failure wakes, follow `.agents/skills/discord/ci-remediation/SKILL.md`.
 
-3. **Infrastructure, Container & Screenshot Guardrails**:
+3. **Infrastructure, Config & Verification Guardrails**:
+   - **Declarative YAML Config vs. Env Vars**: Non-secret settings and feature flags belong in `aerial-config` YAML (`services/**/*.yaml` or `config.yaml`); reserve env vars for Infisical/External Secrets Operator secrets.
    - **Dockerfiles & Pinning**: Load `docker-build-strategies`; prefer `COPY --link --from=<oci>:<tag>` over `curl` + `ARG *_SHA256`, or pin via `images/base/mise.toml`, `images/base/tools/go.mod`, or `.bazelversion`.
-   - **OCI Swaps (`images/BUILD.bazel`) & Containers**: Verify `/etc/ssl/certs/ca-certificates.crt`, `SSL_CERT_FILE`, non-root UID, outbound HTTPS, target instance/payload identity, and real binaries/PTYs in built containers.
+   - **OCI Swaps (`images/BUILD.bazel`)**: Verify `/etc/ssl/certs/ca-certificates.crt`, `SSL_CERT_FILE`, non-root UID, and outbound HTTPS inside built images.
+   - **Live Runtime Verification**: Confirm target instance and payload identity (never just `200 OK`), and smoke-test real binaries/PTYs inside built containers rather than relying solely on mocked `/bin/sh` stubs.
    - **Shared Manifests (`k8s/*.yaml`)**: Check `NodePort` collisions, `NetworkPolicy`, and cluster routing blast radius before editing.
    - **Screenshot & External API Triage**: Enumerate every visible error banner, URL bar, and broken UI state on user screenshots before coding; verify external API validation rules via live docs or read-only probes before shipping hypothesis PRs.
