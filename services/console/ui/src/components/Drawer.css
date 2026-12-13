@@ -29,8 +29,6 @@
     left: auto;
     transform: translateX(100%);
     width: min(640px, 92vw);
-    height: 100vh;
-    max-height: 100vh;
     background: var(--ae-glass-card);
     -webkit-backdrop-filter: blur(16px);
     backdrop-filter: blur(16px);
