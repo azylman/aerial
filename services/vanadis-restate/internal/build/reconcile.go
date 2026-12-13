@@ -221,12 +221,22 @@ func isLaunchCandidate(chunk model.VanadisChunk, chunks []model.VanadisChunk, la
 }
 
 // launchEligibleChunks dispatches ready chunks. It returns the launched chunk IDs.
-// maxActiveChunks caps how many chunks of one build run at once.
+// maxActiveChunks caps how many chunks of one build run at once by default.
 const maxActiveChunks = 6
+
+func (b *BuildObject) maxActiveChunks() int {
+	if b != nil && b.MaxActiveChunksFn != nil {
+		if limit := b.MaxActiveChunksFn(); limit >= 1 && limit <= maxActiveChunks {
+			return limit
+		}
+	}
+	return maxActiveChunks
+}
 
 func (b *BuildObject) launchEligibleChunks(ctx context.Context, build model.VanadisBuild, chunks []model.VanadisChunk, launchedMap map[string]bool) ([]string, error) {
 	var launchedChunks []string
 	var launchErrors []error
+	limit := b.maxActiveChunks()
 	activeCount := countActiveChunks(chunks)
 
 	for idx, chunk := range chunks {
@@ -235,7 +245,7 @@ func (b *BuildObject) launchEligibleChunks(ctx context.Context, build model.Vana
 			continue
 		}
 		key := actionLaunchKey(chunk)
-		if activeCount > maxActiveChunks || (!resuming && activeCount >= maxActiveChunks) || launchedMap[key] || b.executor == nil {
+		if (!resuming && activeCount >= limit) || launchedMap[key] || b.executor == nil {
 			continue
 		}
 		if !resuming {

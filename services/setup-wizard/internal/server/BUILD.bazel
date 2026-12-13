@@ -5,6 +5,7 @@ go_library(
     name = "server",
     srcs = [
         "bootstrap.go",
+        "build_concurrency.go",
         "clilogin.go",
         "corepin.go",
         "discord.go",
@@ -46,6 +47,7 @@ go_test(
     srcs = [
         "addons_pr_test.go",
         "bootstrap_verify_test.go",
+        "build_concurrency_test.go",
         "clilogin_test.go",
         "corepin_test.go",
         "direct_commit_test.go",

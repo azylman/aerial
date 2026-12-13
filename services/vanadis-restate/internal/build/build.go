@@ -278,10 +278,11 @@ func (r restateObjectRuntime) SendCrossBuildDeploySuccess(service, buildID, chun
 
 // BuildObject implements the Restate-authoritative Virtual Object for multi-chunk builds.
 type BuildObject struct {
-	store          store.VanadisStore
-	executor       *executor.Executor
-	runtimeFactory func(restate.ObjectContext) objectRuntime
-	agentName      string
+	store             store.VanadisStore
+	executor          *executor.Executor
+	runtimeFactory    func(restate.ObjectContext) objectRuntime
+	agentName         string
+	MaxActiveChunksFn func() int
 }
 
 // NewBuildObject creates a new BuildObject.

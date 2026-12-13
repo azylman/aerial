@@ -4,11 +4,13 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -276,4 +278,95 @@ func metricValue(t *testing.T, c prometheus.Metric) float64 {
 		return m.GetCounter().GetValue()
 	}
 	return m.GetGauge().GetValue()
+}
+
+func TestParseMaxActiveChunks(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name           string
+		data           string
+		readErr        error
+		last           int
+		lastConfigured bool
+		want           int
+		wantConfigured bool
+		wantProblem    string
+	}{
+		{name: "missing file defaults to 6", readErr: fs.ErrNotExist, last: 2, lastConfigured: true, want: 6, wantConfigured: false},
+		{name: "unreadable file keeps last", readErr: fs.ErrPermission, last: 2, lastConfigured: true, want: 2, wantConfigured: true, wantProblem: "read config: permission denied"},
+		{name: "unset key defaults to 6", data: "vanadis_restate:\n  github_credential: app\n", last: 2, lastConfigured: true, want: 6, wantConfigured: false},
+		{name: "valid min 1", data: "vanadis_restate:\n  max_active_chunks: 1\n", last: 6, lastConfigured: false, want: 1, wantConfigured: true},
+		{name: "valid mid 3", data: "vanadis_restate:\n  max_active_chunks: 3\n", last: 6, lastConfigured: false, want: 3, wantConfigured: true},
+		{name: "valid max 6", data: "vanadis_restate:\n  max_active_chunks: 6\n", last: 1, lastConfigured: true, want: 6, wantConfigured: true},
+		{name: "below min keeps last", data: "vanadis_restate:\n  max_active_chunks: 0\n", last: 2, lastConfigured: true, want: 2, wantConfigured: true, wantProblem: "max_active_chunks 0 is outside [1, 6]"},
+		{name: "above max keeps last", data: "vanadis_restate:\n  max_active_chunks: 7\n", last: 2, lastConfigured: true, want: 2, wantConfigured: true, wantProblem: "max_active_chunks 7 is outside [1, 6]"},
+		{name: "bad yaml keeps last", data: "vanadis_restate: [\n", last: 2, lastConfigured: true, want: 2, wantConfigured: true, wantProblem: "parse config: yaml: line 1: did not find expected node content"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, configured, problem := parseMaxActiveChunks([]byte(tc.data), tc.readErr, tc.last, tc.lastConfigured)
+			require.Equal(t, tc.want, got)
+			require.Equal(t, tc.wantConfigured, configured)
+			require.Equal(t, tc.wantProblem, problem)
+		})
+	}
+}
+
+func TestMaxActiveChunksSettingCurrent(t *testing.T) {
+	t.Parallel()
+	const oneYAML = "vanadis_restate:\n  max_active_chunks: 1\n"
+	const fourYAML = "vanadis_restate:\n  max_active_chunks: 4\n"
+	const badYAML = "vanadis_restate:\n  max_active_chunks: 99\n"
+	tests := []struct {
+		name           string
+		reads          []string
+		advance        time.Duration
+		want           []int
+		wantConfigured []bool
+		wantCalls      int
+	}{
+		{name: "missing file defaults to 6", reads: []string{"<missing>"}, advance: time.Second, want: []int{6, 6}, wantConfigured: []bool{false, false}, wantCalls: 1},
+		{name: "cached within reload interval", reads: []string{oneYAML, fourYAML}, advance: 29 * time.Second, want: []int{1, 1}, wantConfigured: []bool{true, true}, wantCalls: 1},
+		{name: "hot reload after interval", reads: []string{oneYAML, fourYAML}, advance: 30 * time.Second, want: []int{1, 4}, wantConfigured: []bool{true, true}, wantCalls: 2},
+		{name: "invalid reload keeps last good", reads: []string{oneYAML, badYAML}, advance: time.Minute, want: []int{1, 1}, wantConfigured: []bool{true, true}, wantCalls: 2},
+		{name: "invalid first read keeps default 6", reads: []string{badYAML}, advance: time.Minute, want: []int{6, 6}, wantConfigured: []bool{false, false}, wantCalls: 2},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			file := &fakeConfigFile{reads: tc.reads}
+			now := time.Date(2026, 12, 12, 17, 0, 0, 0, time.UTC)
+			setting := newMaxActiveChunksSetting("/cfg/vanadis.yaml", file.read, func() time.Time { return now }, slog.New(slog.DiscardHandler))
+			first, firstCfg := setting.Current()
+			now = now.Add(tc.advance)
+			second, secondCfg := setting.Current()
+			require.Equal(t, tc.want, []int{first, second})
+			require.Equal(t, tc.wantConfigured, []bool{firstCfg, secondCfg})
+			require.Equal(t, second, setting.CurrentLimit())
+			require.Equal(t, tc.wantCalls, file.calls)
+		})
+	}
+}
+
+func TestBuildConcurrencyHandler(t *testing.T) {
+	t.Parallel()
+	mux := SetupHealthMux()
+	mux.HandleFunc("GET /internal/config/build-concurrency", buildConcurrencyHandler(func() (int, bool) {
+		return 2, true
+	}))
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/internal/config/build-concurrency", http.NoBody))
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var got buildConcurrencyResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+	require.Equal(t, buildConcurrencyResponse{
+		MaxActiveChunks: 2,
+		Configured:      true,
+		Min:             1,
+		Max:             6,
+		Default:         6,
+	}, got)
 }
