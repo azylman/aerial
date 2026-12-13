@@ -194,14 +194,14 @@ function SchedulesError({ message, onRetry }: { readonly message: string; readon
   return (
     <div className="permet-alert-box">
       <h3>
-        <Glyph name="bolt" /> PERMET LINK SEVERED // BRAIN OFFLINE
+        <Glyph name="bolt" /> Unable to reach scheduler
       </h3>
       <p>{message}</p>
       <button type="button" className="cyber-btn-secondary" onClick={onRetry}>
         <span className="refresh-icon">
           <Icon name="bolt" />
         </span>{' '}
-        RETRY SYNCHRONIZATION
+        Retry
       </button>
     </div>
   );
@@ -251,7 +251,7 @@ const ScheduleGrid = memo(function ScheduleGrid({ phase, crons, oneShots, onRetr
     body = (
       <EmptyState
         icon="timer"
-        title="NO ACTIVE SCHEDULED ROUTINES MATCH CRITERIA"
+        title="No scheduled routines match your filters"
         hint="Try adjusting your keyword filter or switching category pills."
       />
     );
@@ -282,7 +282,7 @@ const RunsList = memo(function RunsList({ runs }: { readonly runs: readonly Sche
       {!loaded ? null : runs.length === 0 ? (
         <EmptyState
           icon="clipboard"
-          title="NO RECENT EXECUTION RUNS"
+          title="No recent execution runs"
           hint="Schedule execution history and outcome logs will appear here."
         />
       ) : (
@@ -312,7 +312,7 @@ const SearchToolbar = memo(function SearchToolbar({ search, onSearch, onRefresh,
           type="text"
           id="schedules-search-input"
           className="cyber-input"
-          placeholder="SEARCH SCHEDULES, PROMPTS, TARGET IDs (PRESS '/' TO FOCUS)..."
+          placeholder="Search schedules, prompts, or target IDs (press '/' to focus)..."
           aria-label="Search schedules"
           autoComplete="off"
           spellCheck={false}
@@ -334,11 +334,11 @@ const SearchToolbar = memo(function SearchToolbar({ search, onSearch, onRefresh,
         ) : null}
       </div>
       <div className="toolbar-actions">
-        <button type="button" className="cyber-btn-secondary" title="Sync schedules from brain" onClick={onRefresh}>
+        <button type="button" className="cyber-btn-secondary" title="Sync schedules" onClick={onRefresh}>
           <span className="refresh-icon">
             <Icon name="refresh" />
           </span>{' '}
-          SYNC SCHEDULES
+          Sync
         </button>
       </div>
     </section>
@@ -403,7 +403,7 @@ export default function SchedulesView() {
           <span className="reconnect-icon">
             <Icon name="bolt" />
           </span>{' '}
-          <span className="reconnect-text">RECONNECTING TO BRAIN // STALE-WHILE-REVALIDATE ACTIVE</span>
+          <span className="reconnect-text">Reconnecting — showing cached data</span>
         </div>
       ) : null}
 
@@ -421,13 +421,13 @@ export default function SchedulesView() {
             crons.length + oneShots.length,
           )}
         </span>
-        <span className="telemetry-hint">PRESS [ESC] TO CLEAR SEARCH</span>
+        <span className="telemetry-hint">Press Esc to clear search</span>
       </div>
 
       {showsGrid(filter) ? (
         <section className="schedules-grid-section">
           <div className="section-title-bar">
-            <SectionTitle icon="alarm" title="ACTIVE SCHEDULED ROUTINES" />
+            <SectionTitle icon="alarm" title="Active Scheduled Routines" />
             <ActiveBadge />
           </div>
           <ScheduleGrid phase={phase} crons={visibleCrons} oneShots={visibleOneShots} onRetry={refresh} />
@@ -437,7 +437,7 @@ export default function SchedulesView() {
       {showsRuns(filter) ? (
         <section className="runs-feed-section">
           <div className="section-title-bar">
-            <SectionTitle icon="clipboard" title="EXECUTION RUN AUDIT LOG" />
+            <SectionTitle icon="clipboard" title="Execution Run Audit Log" />
             <span className="section-badge">{visibleRuns.length} RUNS</span>
           </div>
           <RunsList runs={visibleRuns} />

@@ -262,14 +262,3 @@
 .kpi-queued {
     color: var(--accent-amber);
 }
-
-.kpi-engine {
-    font-size: 1.15rem;
-    color: var(--accent-indigo);
-}
-
-.section-badge.history-badge {
-    background: rgb(var(--ae-ok-rgb) / 0.12);
-    color: var(--accent-emerald);
-    border-color: rgb(var(--ae-ok-rgb) / 0.3);
-}

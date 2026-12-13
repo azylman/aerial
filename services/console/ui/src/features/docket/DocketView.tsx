@@ -38,10 +38,11 @@ function useDebouncedQuery(value: string): string {
 interface ToolbarProps {
   readonly search: string;
   readonly onSearch: (value: string) => void;
+  readonly onRefresh: () => void;
   readonly inputRef: RefObject<HTMLInputElement | null>;
 }
 
-const DocketToolbar = memo(function DocketToolbar({ search, onSearch, inputRef }: ToolbarProps) {
+const DocketToolbar = memo(function DocketToolbar({ search, onSearch, onRefresh, inputRef }: ToolbarProps) {
   return (
     <section className="docket-toolbar">
       <div className="toolbar-search-wrap">
@@ -53,7 +54,7 @@ const DocketToolbar = memo(function DocketToolbar({ search, onSearch, inputRef }
           type="search"
           id="docket-search-input"
           className="cyber-input"
-          placeholder="SEARCH TASKS (PRESS '/' TO FOCUS)..."
+          placeholder="Search tasks (press '/' to focus)..."
           aria-label="Search tasks"
           autoComplete="off"
           spellCheck={false}
@@ -73,6 +74,14 @@ const DocketToolbar = memo(function DocketToolbar({ search, onSearch, inputRef }
             <Icon name="x" size={18} />
           </button>
         ) : null}
+      </div>
+      <div className="toolbar-actions">
+        <button type="button" className="cyber-btn-secondary" title="Sync Docket tasks" onClick={onRefresh}>
+          <span className="refresh-icon">
+            <Icon name="refresh" />
+          </span>{' '}
+          Sync
+        </button>
       </div>
     </section>
   );
@@ -115,15 +124,15 @@ function TaskCards({
   readonly searching: boolean;
 }) {
   let body;
-  if (!loaded && error === null) body = <div className="docket-empty">LOADING TASKS...</div>;
-  else if (!loaded) body = <div className="docket-empty docket-error">DOCKET UNAVAILABLE // {error}</div>;
-  else if (tasks.length === 0) body = <div className="docket-empty">{searching ? 'NO MATCHING TASKS' : 'NO TASKS'}</div>;
+  if (!loaded && error === null) body = <div className="docket-empty">Loading tasks...</div>;
+  else if (!loaded) body = <div className="docket-empty docket-error">Unable to reach Docket: {error}</div>;
+  else if (tasks.length === 0) body = <div className="docket-empty">{searching ? 'No matching tasks' : 'No tasks'}</div>;
   else body = tasks.map((t) => <TaskCard key={t.id} task={t} />);
   return (
     <>
       <div className="results-telemetry-bar">
         <span id="docket-results-count">{resultsLabel(tasks.length, searching)}</span>
-        {loaded && error !== null ? <span className="docket-error">STALE // {error}</span> : null}
+        {loaded && error !== null ? <span className="docket-error">Showing cached data — {error}</span> : null}
       </div>
       <div className="docket-list" aria-live="polite">
         {body}
@@ -163,12 +172,25 @@ export default function DocketView() {
   const [search, setSearch] = useState('');
   const query = useDebouncedQuery(normalizeQuery(search));
   const inputRef = useRef<HTMLInputElement>(null);
+  const inflight = useRef<AbortController | null>(null);
+  useEffect(() => () => inflight.current?.abort(), [filter, query]);
   const clearSearch = useCallback(() => setSearch(''), []);
   useSearchShortcutTarget('docket', inputRef, clearSearch);
 
+  const refresh = useCallback(() => {
+    inflight.current?.abort();
+    const controller = new AbortController();
+    inflight.current = controller;
+    if (query === '') {
+      void syncDocketTasks(filter)(controller.signal);
+    } else {
+      void syncDocketSearch(query, filter)(controller.signal);
+    }
+  }, [query, filter]);
+
   return (
     <>
-      <DocketToolbar search={search} onSearch={setSearch} inputRef={inputRef} />
+      <DocketToolbar search={search} onSearch={setSearch} onRefresh={refresh} inputRef={inputRef} />
       <StatusPills filter={filter} onSelect={setFilter} />
       <section className="docket-section">
         {query === '' ? (

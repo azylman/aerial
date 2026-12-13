@@ -168,8 +168,8 @@ describe('SchedulesView list lifecycle', () => {
   });
 
   it.each([
-    { name: 'retry button', button: 'RETRY SYNCHRONIZATION' },
-    { name: 'sync button', button: 'SYNC SCHEDULES' },
+    { name: 'retry button', button: 'Retry' },
+    { name: 'sync button', button: 'Sync' },
   ])('$name polls schedules and runs again', async ({ button }) => {
     // The mount polls settle first (schedules failing): a click while they are in flight joins them.
     fetchMock.mockImplementation((url) =>
@@ -359,7 +359,7 @@ describe('SchedulesView content', () => {
     seed(schedules(), null);
     expect(container.querySelector('#runs-feed-container')?.childElementCount).toBe(0);
     seed(null, runs([], 0));
-    expect(texts(container, '#runs-feed-container .empty-state-title')).toEqual(['NO RECENT EXECUTION RUNS']);
+    expect(texts(container, '#runs-feed-container .empty-state-title')).toEqual(['No recent execution runs']);
     expect(texts(container, '.cat-pill')[3]).toBe('RUN AUDIT LOG 0');
   });
 

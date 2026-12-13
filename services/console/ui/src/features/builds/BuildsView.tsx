@@ -60,7 +60,7 @@ const ReconnectBanner = memo(function ReconnectBanner() {
       <span className="reconnect-icon">
         <Icon name="bolt" />
       </span>{' '}
-      <span className="reconnect-text">RECONNECTING TO VANADIS // STALE-WHILE-REVALIDATE ACTIVE</span>
+      <span className="reconnect-text">Reconnecting — showing cached data</span>
     </div>
   );
 });
@@ -136,7 +136,7 @@ const BuildsToolbar = memo(function BuildsToolbar({ search, onSearch, onRefresh,
           type="text"
           id="builds-search-input"
           className="cyber-input"
-          placeholder="SEARCH BUILDS, REPOS, OBJECTIVES (PRESS '/' TO FOCUS)..."
+          placeholder="Search builds, repos, or objectives (press '/' to focus)..."
           aria-label="Search builds"
           autoComplete="off"
           spellCheck={false}
@@ -162,7 +162,7 @@ const BuildsToolbar = memo(function BuildsToolbar({ search, onSearch, onRefresh,
           <span className="refresh-icon">
             <Icon name="refresh" />
           </span>{' '}
-          SYNC BUILDS
+          Sync
         </button>
       </div>
     </section>
@@ -220,9 +220,9 @@ function BuildsUnavailable({ error }: { readonly error: string }) {
   return (
     <div className="task-idle-card builds-error-card" role="alert">
       <div className="idle-indicator">
-        <span className="pulse-dot unhealthy" /> <span>VANADIS UNREACHABLE</span>
+        <span className="pulse-dot unhealthy" /> <span>Unable to reach Vanadis</span>
       </div>
-      <div>ERROR: {error}</div>
+      <div>Error: {error}</div>
     </div>
   );
 }
@@ -231,9 +231,9 @@ function NoBuilds() {
   return (
     <div className="task-idle-card builds-empty-card">
       <div className="idle-indicator">
-        <span className="pulse-dot healthy" /> <span>NO BUILDS MATCHING SELECTION</span>
+        <span className="pulse-dot healthy" /> <span>No builds match your filters</span>
       </div>
-      <div>STATUS: ZERO ACTIVE QUEUED ENTRIES</div>
+      <div>No active or queued builds</div>
     </div>
   );
 }
@@ -304,7 +304,7 @@ export default function BuildsView() {
 
       <div className="results-telemetry-bar">
         <span id="builds-results-count">{resultsLabel(visible.length, index.length)}</span>
-        <span className="telemetry-hint">PRESS [ESC] TO CLEAR SEARCH</span>
+        <span className="telemetry-hint">Press Esc to clear search</span>
       </div>
 
       <section className="builds-grid-section">

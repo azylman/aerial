@@ -174,11 +174,9 @@ describe('TasksView', () => {
     seed(tasks);
     for (const text of want) expect(screen.getByText(text)).toBeTruthy();
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
-      'LIVE DISPATCH STREAM',
-      'RECENT TASK EXECUTION HISTORY',
+      'Live Dispatch Stream',
     ]);
     expect(container.querySelectorAll('.task-card')).toHaveLength(wantCards);
-    expect(screen.getByText('ONLINE')).toBeTruthy();
   });
 
   it('separates each summary card label, value and sub-label with one space', () => {
@@ -187,8 +185,35 @@ describe('TasksView', () => {
     expect([...container.querySelectorAll('.summary-card')].map((c) => c.textContent)).toEqual([
       'Queue Concurrency 0 / 4 WORKERS REAL-TIME DISPATCH',
       'Queued Backlog 0 TURNS FIFO DISPATCH READY',
-      'Active Channel Funnel ONLINE DISCORD GATEWAY OK',
-      'Engine Architecture AGY DUAL-ENGINE PJEV + ANTIGRAVITY CLI',
+      'Cluster Health 0 / 0 Healthy 0% services healthy',
+      'Retrying Turns 0 RETRYING No retries in progress',
     ]);
+  });
+
+  it('derives Cluster Health and Retrying Turns from live cluster state', () => {
+    const { container } = render(<TasksView />);
+    // Before any cluster payload: idle Cluster Health
+    expect(container.querySelectorAll('.summary-card')[2]?.textContent).toBe(
+      'Cluster Health Ready Awaiting cluster status',
+    );
+    // Stable cluster health (4/5 = 80%) and 1 retrying task
+    act(() => {
+      useConsoleStore.getState().setCluster({
+        ...cluster(TASKS),
+        services: [
+          { name: 'eri', status: 'healthy', uptime_seconds: 10, last_check_time: '2026-11-08T12:00:00Z' },
+          { name: 'haro', status: 'healthy', uptime_seconds: 10, last_check_time: '2026-11-08T12:00:00Z' },
+          { name: 'coven', status: 'healthy', uptime_seconds: 10, last_check_time: '2026-11-08T12:00:00Z' },
+          { name: 'vanadis', status: 'healthy', uptime_seconds: 10, last_check_time: '2026-11-08T12:00:00Z' },
+          { name: 'vision', status: 'degraded', uptime_seconds: 10, last_check_time: '2026-11-08T12:00:00Z' },
+        ],
+      });
+    });
+    expect(container.querySelectorAll('.summary-card')[2]?.textContent).toBe(
+      'Cluster Health 4 / 5 Healthy 80% services healthy',
+    );
+    expect(container.querySelectorAll('.summary-card')[3]?.textContent).toBe(
+      'Retrying Turns 1 RETRYING Active retry backoff',
+    );
   });
 });

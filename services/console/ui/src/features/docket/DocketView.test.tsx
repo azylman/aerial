@@ -83,11 +83,11 @@ const cards = (): string[] => [...document.querySelectorAll('.docket-card')].map
 
 describe('DocketView list states', () => {
   it.each<{ name: string; data: DocketTasksAPIResponse | null; error: string | null; wantCards: string[]; wantBody: string; wantCount: string }>([
-    { name: 'loading', data: null, error: null, wantCards: [], wantBody: 'LOADING TASKS...', wantCount: '0 TASKS' },
-    { name: 'failed first poll', data: null, error: 'HTTP 503', wantCards: [], wantBody: 'DOCKET UNAVAILABLE // HTTP 503', wantCount: '0 TASKS' },
-    { name: 'empty', data: { status: 'ok', tasks: [] }, error: null, wantCards: [], wantBody: 'NO TASKS', wantCount: '0 TASKS' },
+    { name: 'loading', data: null, error: null, wantCards: [], wantBody: 'Loading tasks...', wantCount: '0 TASKS' },
+    { name: 'failed first poll', data: null, error: 'HTTP 503', wantCards: [], wantBody: 'Unable to reach Docket: HTTP 503', wantCount: '0 TASKS' },
+    { name: 'empty', data: { status: 'ok', tasks: [] }, error: null, wantCards: [], wantBody: 'No tasks', wantCount: '0 TASKS' },
     { name: 'ready, newest first, open only', data: LIST, error: null, wantCards: ['9', '5', '3', '2'], wantBody: '', wantCount: '4 TASKS' },
-    { name: 'stale list under a failed poll', data: LIST, error: 'HTTP 503', wantCards: ['9', '5', '3', '2'], wantBody: '', wantCount: '4 TASKSSTALE // HTTP 503' },
+    { name: 'stale list under a failed poll', data: LIST, error: 'HTTP 503', wantCards: ['9', '5', '3', '2'], wantBody: '', wantCount: '4 TASKSShowing cached data — HTTP 503' },
   ])('$name', ({ data, error, wantCards, wantBody, wantCount }) => {
     // The mount poll never settles, so the seeded state is what renders.
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));
@@ -206,6 +206,61 @@ describe('DocketView interactions', () => {
     expect(cards()).toEqual(wantCards);
     expect(text('.results-telemetry-bar')).toBe(wantCount);
     expect(text('.cat-pill[aria-pressed="true"]')).toBe(wantPressed);
+  });
+
+  it('manual Sync button refetches the active list or search query', async () => {
+    render(<DocketView />);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: /Sync/ }));
+    await settle();
+    expect(requests).toEqual(['/api/docket/tasks?status=open', '/api/docket/tasks?status=open']);
+
+    await runStep({ type: 'task 9' });
+    await runStep({ advance: 300 });
+    fireEvent.click(screen.getByRole('button', { name: /Sync/ }));
+    await settle();
+    expect(requests).toEqual([
+      '/api/docket/tasks?status=open',
+      '/api/docket/tasks?status=open',
+      '/api/docket/search?q=task+9&status=open',
+      '/api/docket/search?q=task+9&status=open',
+    ]);
+  });
+
+  it('aborts an in-flight manual Sync when switching status pills', async () => {
+    render(<DocketView />);
+    await settle();
+
+    let aborted = false;
+    let resolveSync!: (value: Response) => void;
+    const prevFetch = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input);
+        if (url === '/api/docket/tasks?status=open') {
+          init?.signal?.addEventListener('abort', () => {
+            aborted = true;
+          });
+          return new Promise<Response>((resolve) => {
+            resolveSync = resolve;
+          });
+        }
+        return prevFetch(input, init);
+      }),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Sync/ }));
+    expect(aborted).toBe(false);
+
+    await runStep({ pill: 'COMPLETED' });
+    expect(aborted).toBe(true);
+
+    // Resolving the stale open-list response after abort must not overwrite the completed list.
+    resolveSync(new Response(JSON.stringify({ status: 'ok', tasks: [node(3)] }), { status: 200 }));
+    await settle();
+    expect(text('.cat-pill[aria-pressed="true"]')).toBe('COMPLETED');
+    expect(cards()).toEqual(['4']);
   });
 });
 
