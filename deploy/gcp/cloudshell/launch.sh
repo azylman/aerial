@@ -87,11 +87,7 @@ launch_aerial_gcp() {
     fi
   fi
   ssh -O exit -S "${ssh_ctl_path}" _ >/dev/null 2>&1 || true; rm -rf "${ssh_ctl_dir}"; trap - EXIT RETURN
-  echo "Cloud Shell Web Preview (port 8080): ${preview_url}"
-  echo "Google OAuth Consent:     ${oauth_consent_url}"
-  echo "Google OAuth Credentials: ${oauth_creds_url}"
-  echo "Opening IAP tunnel to setup-wizard (${svc_ip}:8090) on localhost:8080 (Ctrl+C to close)..."
-  exec gcloud compute ssh "${vm_name}" --zone="${vm_zone}" --project="${project_id}" --tunnel-through-iap -- -N -L "8080:${svc_ip}:8090"
+  exec "${script_dir}/open-tunnel.sh" "${vm_name}" "${vm_zone}" "${project_id}" "${svc_ip}" "${preview_url}" "${preview_host}" "${oauth_consent_url}" "${oauth_creds_url}"
 }
 
 launch_aerial_gcp "$@"
