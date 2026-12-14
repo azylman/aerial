@@ -7,6 +7,8 @@ on:
       - 'apps/desktop/**'
       - 'scripts/install-macos.sh'
       - 'scripts/install-macos_test.sh'
+      - 'scripts/install-linux.sh'
+      - 'scripts/install-linux_test.sh'
       - 'scripts/install-windows.ps1'
       - 'scripts/install-windows_test.ps1'
       - 'scripts/next-semver-tag.sh'
@@ -20,6 +22,8 @@ on:
       - 'apps/desktop/**'
       - 'scripts/install-macos.sh'
       - 'scripts/install-macos_test.sh'
+      - 'scripts/install-linux.sh'
+      - 'scripts/install-linux_test.sh'
       - 'scripts/install-windows.ps1'
       - 'scripts/install-windows_test.ps1'
       - 'scripts/next-semver-tag.sh'
@@ -80,9 +84,13 @@ jobs:
         run: |
           set -euo pipefail
           bash -n apps/desktop/scripts/bundle-macos.sh
+          bash -n apps/desktop/scripts/bundle-linux.sh
           bash -n scripts/install-macos.sh
+          bash -n scripts/install-linux.sh
+          bash -n scripts/install-linux_test.sh
           bash -n scripts/next-semver-tag.sh
           bash scripts/install-macos_test.sh
+          bash scripts/install-linux_test.sh
           bash scripts/next-semver-tag_test.sh
 
   test-windows-installer:
@@ -175,9 +183,50 @@ jobs:
           path: dist/Aerial-windows-amd64.zip
           retention-days: 7
 
+  build-linux:
+    name: Build Linux Bundle (${{ matrix.arch }})
+    needs: test-installer
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      startsWith(github.ref, 'refs/tags/desktop/v') ||
+      github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [ arm64, x86_64 ]
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/desktop/go.mod
+          cache: false
+
+      - name: Bundle Aerial Linux CLI
+        env:
+          ARCH: ${{ matrix.arch }}
+          AERIAL_VERSION: ${{ needs.test-installer.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          bash apps/desktop/scripts/bundle-linux.sh "${ARCH}" dist
+
+      - name: Upload Linux Archive
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: aerial-linux-${{ matrix.arch }}
+          path: dist/Aerial-linux-${{ matrix.arch }}.tar.gz
+          retention-days: 7
+
   release:
     name: Publish Desktop Release
-    needs: [ test-installer, test-windows-installer, build, build-windows ]
+    needs: [ test-installer, test-windows-installer, build, build-windows, build-linux ]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -192,7 +241,7 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
-          sha256sum Aerial-macos-arm64.tar.gz Aerial-macos-x86_64.tar.gz Aerial-windows-amd64.zip > SHA256SUMS
+          sha256sum Aerial-macos-arm64.tar.gz Aerial-macos-x86_64.tar.gz Aerial-windows-amd64.zip Aerial-linux-arm64.tar.gz Aerial-linux-x86_64.tar.gz > SHA256SUMS
 
       - name: Publish GitHub Release
         env:
@@ -211,6 +260,8 @@ jobs:
             dist/Aerial-macos-arm64.tar.gz \
             dist/Aerial-macos-x86_64.tar.gz \
             dist/Aerial-windows-amd64.zip \
+            dist/Aerial-linux-arm64.tar.gz \
+            dist/Aerial-linux-x86_64.tar.gz \
             dist/SHA256SUMS \
             --title "Aerial Desktop ${RELEASE_TAG}" \
-            --notes "Desktop bundles for macOS (arm64, x86_64) with bundled Lima and Windows (amd64) with native WSL2 support."
+            --notes "Desktop bundles for macOS (arm64, x86_64) with bundled Lima, Windows (amd64) with native WSL2 support, and Linux (arm64, x86_64) headless CLI with bundled Lima."

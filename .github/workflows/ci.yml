@@ -297,10 +297,9 @@ jobs:
   roborev:
     name: RoboRev Code Review
     if: > # zizmor: ignore[bot-conditions]
-      github.repository == 'azylman/aerial' &&
-      (github.actor == 'azylman' || github.actor == 'aerial-synapse[bot]' || github.actor == 'aerial-base-image-bot[bot]') &&
-      (github.event.pull_request.user.login == 'azylman' || github.event.pull_request.user.login == 'aerial-synapse[bot]' || github.event.pull_request.user.login == 'aerial-base-image-bot[bot]') &&
-      github.event.pull_request.head.repo.full_name == github.repository
+      (github.repository == 'azylman/aerial' || vars.ROBOREV_ENABLED == 'true') &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.pull_request.author_association == 'OWNER' || github.event.pull_request.author_association == 'MEMBER' || github.event.pull_request.author_association == 'COLLABORATOR' || endsWith(github.event.pull_request.user.login, '[bot]'))
     runs-on: [self-hosted, roborev]
     timeout-minutes: 20
     permissions:
@@ -322,9 +321,12 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_AUTHOR_TYPE: ${{ github.event.pull_request.user.type }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          OVERRIDE_ACTORS: ${{ vars.ROBOREV_OVERRIDE_ACTORS }}
         run: |
           set -o pipefail
-          if [ "${PR_AUTHOR:-}" = "aerial-synapse[bot]" ] && [ "${GITHUB_ACTOR:-}" = "aerial-synapse[bot]" ] && [[ "${HEAD_REF:-}" == renovate/* ]] && [ -n "${PR_NUMBER:-}" ]; then
+          if [ "${PR_AUTHOR_TYPE:-}" = "Bot" ] && [ "${GITHUB_ACTOR:-}" = "${PR_AUTHOR:-}" ] && [[ "${HEAD_REF:-}" == renovate/* ]] && [ -n "${PR_NUMBER:-}" ]; then
             if COMMITS_JSON=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/commits?per_page=100" 2>/dev/null) \
               && COMMIT_ROWS=$(printf '%s\n' "${COMMITS_JSON}" | jq -s -e -r 'add | if length == 0 then error("empty") else .[] | [.sha, (.author.login // ""), (.parents | length), (.parents[1].sha // "")] | @tsv end' 2>/dev/null) \
               && [ -n "${COMMIT_ROWS}" ]; then
@@ -333,11 +335,11 @@ jobs:
               while IFS=$'\t' read -r _sha author parent_count parent2; do
                 CHECKED_ROWS=$((CHECKED_ROWS + 1))
                 if [ "${parent_count}" -eq 1 ]; then
-                  if [ "${author}" != "aerial-synapse[bot]" ]; then
+                  if [ "${author}" != "${PR_AUTHOR}" ]; then
                     RENOVATE_ONLY=false
                     break
                   fi
-                elif [ "${parent_count}" -eq 2 ] && { [ "${author}" = "aerial-synapse[bot]" ] || [ "${author}" = "web-flow" ]; }; then
+                elif [ "${parent_count}" -eq 2 ] && { [ "${author}" = "${PR_AUTHOR}" ] || [ "${author}" = "web-flow" ]; }; then
                   if [ -z "${parent2}" ] || ! git merge-base --is-ancestor "${parent2}" origin/main 2>/dev/null; then
                     RENOVATE_ONLY=false
                     break
@@ -353,7 +355,7 @@ jobs:
               fi
             fi
           fi
-          if [ "${PR_AUTHOR:-}" = "aerial-base-image-bot[bot]" ] && [ "${HEAD_REF:-}" = "chore/bump-oci-base-digests" ]; then
+          if [ "${PR_AUTHOR_TYPE:-}" = "Bot" ] && [ "${GITHUB_ACTOR:-}" = "${PR_AUTHOR:-}" ] && [ "${HEAD_REF:-}" = "chore/bump-oci-base-digests" ]; then
             echo "Automated base-image digest bump PR detected; skipping RoboRev LLM review gate."
             exit 0
           fi
@@ -365,8 +367,20 @@ jobs:
           export GITHUB_TOKEN="${GITHUB_PAT:-${GITHUB_TOKEN}}"
           SHORT_SHA="${HEAD_SHA:0:7}"
           if [ -n "${PR_NUMBER:-}" ] && [ -n "${HEAD_SHA:-}" ]; then
-            OVERRIDE_COMMENT=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments?per_page=100" \
-              --jq "[.[] | select((.user.login == \"azylman\" or .user.login == \"aerial-synapse[bot]\") and (.body | contains(\"## roborev-override\")) and ((.body | contains(\"${HEAD_SHA}\")) or (.body | contains(\"${SHORT_SHA}\"))))] | last | .body // empty" 2>/dev/null || true)
+            OVERRIDE_COMMENT=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments?per_page=100" 2>/dev/null | jq -r \
+              --arg repo_owner "${REPO_OWNER:-}" \
+              --arg head_sha "${HEAD_SHA}" \
+              --arg short_sha "${SHORT_SHA}" \
+              --arg extra_actors "${OVERRIDE_ACTORS:-}" \
+              '[.[] | (.user.login // "") as $author_login | select(
+                (
+                  (.author_association == "OWNER" or .author_association == "MEMBER" or .author_association == "COLLABORATOR") or
+                  (.user.type == "Bot" and (.performed_via_github_app.owner.login // "") == $repo_owner and (.performed_via_github_app.permissions.contents // "") == "write") or
+                  ($extra_actors != "" and (($extra_actors | split(",") | map(gsub("^\\s+|\\s+$"; "")) | index($author_login)) != null))
+                ) and
+                ((.body // "") | contains("## roborev-override")) and
+                (((.body // "") | contains($head_sha)) or ((.body // "") | contains($short_sha)))
+              )] | last | .body // empty' 2>/dev/null || true)
             if [ -n "${OVERRIDE_COMMENT}" ]; then
               echo "${OVERRIDE_COMMENT}" >> "$GITHUB_STEP_SUMMARY"
               echo "RoboRev gate overridden for commit ${SHORT_SHA} via verified technical rebuttal."
