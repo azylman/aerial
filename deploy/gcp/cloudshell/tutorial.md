@@ -15,6 +15,7 @@ Select or create a billing-enabled Google Cloud project:
 Then run the Cloud Shell launcher from the repository root (click the **Run in Cloud Shell** icon on the code block below):
 
 ```bash
+gcloud config set project <walkthrough-project-id/>
 ./deploy/gcp/cloudshell/launch.sh
 ```
 
