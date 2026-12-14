@@ -799,6 +799,20 @@ func (f *Flow) handleAdditionalCIFailureOnRemediatedHead(
 ) error {
 	newChecks := newFailedCheckNames(res, ev, priorFailed)
 	if len(newChecks) == 0 {
+		status, err := f.Exec.ChunkDispatchStatus(ctx, chunkID)
+		if err != nil {
+			return err
+		}
+		if status.Active {
+			f.syncBuildWidget(ctx, buildID, banner+" — remediation in progress")
+			return nil
+		}
+		if aErr := f.applyCoalescedCIFailureState(ctx, chunkID, cleanHead, &ev, &res, &banner); aErr != nil {
+			return aErr
+		}
+		if handled, dErr := f.tryDispatchStandaloneCIFailure(ctx, buildID, chunkID, cleanHead, banner, bld, chunk, ev, res.Details, res.FailedChecks); dErr != nil || handled {
+			return dErr
+		}
 		f.syncBuildWidget(ctx, buildID, banner+" — remediation in progress")
 		return nil
 	}
