@@ -5,6 +5,12 @@ open_setup_wizard_tunnel() {
   local vm_name="$1" vm_zone="$2" project_id="$3" svc_ip="$4" preview_url="$5" preview_host="$6" oauth_consent_url="$7" oauth_creds_url="$8"
   local tunnel_pid="" tunnel_log="" tunnel_ready="false" tunnel_rc=0
 
+  if (exec 3<>/dev/tcp/127.0.0.1/8080) 2>/dev/null; then
+    echo "Local port 127.0.0.1:8080 is already in use." >&2
+    echo "Close any earlier Setup Wizard tunnel or local process on port 8080 and try again." >&2
+    return 1
+  fi
+
   echo "Opening IAP tunnel to ${vm_name} Setup Wizard..."
   tunnel_log="$(mktemp)"
   gcloud compute ssh "${vm_name}" --zone="${vm_zone}" --project="${project_id}" --tunnel-through-iap --quiet \
