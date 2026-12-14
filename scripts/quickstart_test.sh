@@ -61,15 +61,16 @@ grep -Fq "flux-install" "${T1}/calls.log"
 grep -Fq "flux install" "${T1}/calls.log"
 grep -Fq "kubectl apply -f https://example.test/setup-wizard.yaml" "${T1}/calls.log"
 grep -Fq "http://${TEST_IP}:30090/" <<< "${out}"
-grep -Fq "ssh -L 30090:127.0.0.1:30090 ubuntu@${TEST_IP}" <<< "${out}"
+grep -Fq "ssh -L 30090:127.0.0.1:30090 ubuntu@<host>" <<< "${out}"
 [[ -d "${T1}/data/brain-data" && -d "${T1}/data/ci-cache" && -d "${T1}/data/codex-auth" ]]
 
 # (b) Existing k3s >= 1.35 skips k3s install and succeeds.
 T2="${TMP_ROOT}/t2"; setup_fixture "${T2}"
 printf '#!/usr/bin/env bash\necho "k3s version v1.35.4+k3s1 (def456)"\n' > "${T2}/bin/k3s"; chmod +x "${T2}/bin/k3s"
-out="$(run_qs "${T2}" bash "${QUICKSTART}")"
+out="$(run_qs "${T2}" bash "${QUICKSTART}" 2>&1)"
 if grep -Fq "k3s-install" "${T2}/calls.log"; then exit 1; fi
 grep -Fq "flux install" "${T2}/calls.log"
+grep -Fq "restart k3s" <<< "${out}"
 grep -Fq "http://${TEST_IP}:30090/" <<< "${out}"
 
 # (c) Existing k3s < 1.35 fails cleanly without side effects.
@@ -77,6 +78,7 @@ T3="${TMP_ROOT}/t3"; setup_fixture "${T3}"
 printf '#!/usr/bin/env bash\necho "k3s version v1.34.9+k3s1 (old123)"\n' > "${T3}/bin/k3s"; chmod +x "${T3}/bin/k3s"
 if err="$(run_qs "${T3}" bash "${QUICKSTART}" 2>&1)"; then exit 1; fi
 grep -Fq "ImageVolume requires k3s >= 1.35" <<< "${err}"
+grep -Fq -- "--disable traefik" <<< "${err}"
 [[ ! -e "${T3}/calls.log" && ! -e "${T3}/sysctl.d/99-apparmor-unconfined.conf" && ! -e "${T3}/k3s-agent/etc/containerd/config-v3.toml.d/10-discard-unpacked.toml" ]]
 
 # (d) Unsupported arch rejected without side effects.
@@ -90,6 +92,6 @@ T5="${TMP_ROOT}/t5"; setup_fixture "${T5}"
 out="$(run_qs "${T5}" bash < "${QUICKSTART}")"
 grep -Fq "k3s-install --disable traefik" "${T5}/calls.log"
 grep -Fq "http://${TEST_IP}:30090/" <<< "${out}"
-grep -Fq "ssh -L 30090:127.0.0.1:30090 ubuntu@${TEST_IP}" <<< "${out}"
+grep -Fq "ssh -L 30090:127.0.0.1:30090 ubuntu@<host>" <<< "${out}"
 
 echo "PASS: quickstart_test.sh"

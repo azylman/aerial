@@ -4,10 +4,8 @@ set -euo pipefail
 usage() {
   cat << 'EOF'
 Usage: quickstart.sh [-h | --help]
-Bootstrap an Aerial cluster on a single-node k3s (>= 1.35) host from scratch.
-Applies host tuning (AppArmor/inotify sysctls, containerd discard_unpacked_layers,
-parallel pulls), installs k3s and Flux CLI if missing, deploys the Setup Wizard
-on NodePort 30090, and prints LAN, SSH tunnel, and kubectl port-forward URLs.
+Bootstrap a single-node k3s (>= 1.35) Aerial host with AppArmor/inotify sysctls,
+containerd discard_unpacked_layers, Flux CLI, and the Setup Wizard on :30090.
 EOF
 }
 
@@ -18,15 +16,17 @@ AERIAL_DATA_DIR="${AERIAL_DATA_DIR:-/var/lib/aerial}"; AERIAL_MEMINFO_PATH="${AE
 
 run_root() { if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then sudo "$@"; else "$@"; fi; }
 write_root_file() {
-  local dest="$1" content="$2"
+  local dest="$1" content="$2"; LAST_WRITE_CHANGED=0
+  if [ -f "$dest" ] && printf '%s' "$content" | cmp -s - "$dest" 2>/dev/null; then return 0; fi
   run_root install -d -m 0755 "$(dirname "$dest")"
   if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then printf '%s' "$content" | sudo tee "$dest" >/dev/null && sudo chmod 0644 "$dest"; else printf '%s' "$content" > "$dest" && chmod 0644 "$dest"; fi
+  LAST_WRITE_CHANGED=1
 }
 check_k3s_version() {
   local raw ver; raw="$(k3s --version 2>/dev/null || true)"
   ver="$(printf '%s\n' "$raw" | awk 'NR==1 { gsub(/^v/, "", $3); split($3, a, /[.+-]/); if (a[1] ~ /^[0-9]+$/ && a[2] ~ /^[0-9]+$/) printf "%s.%s", a[1], a[2] }')"
   if [[ ! "$ver" =~ ^[0-9]+\.[0-9]+$ ]] || [[ "$(printf '1.35\n%s\n' "$ver" | sort -V | head -n1)" != "1.35" ]]; then
-    echo "ERROR: k3s ${ver:-unknown} is unsupported; ImageVolume requires k3s >= 1.35. Upgrade via 'curl -sfL https://get.k3s.io | sh -' and re-run." >&2; exit 1
+    echo "ERROR: k3s ${ver:-unknown} is unsupported; ImageVolume requires k3s >= 1.35. Upgrade while preserving your install flags (quickstart: 'curl -sfL https://get.k3s.io | sh -s - --disable traefik --write-kubeconfig \"${KUBECONFIG}\" --write-kubeconfig-mode 600') and re-run." >&2; exit 1
   fi
 }
 preflight_checks() {
@@ -46,15 +46,15 @@ preflight_checks() {
   if command -v k3s >/dev/null 2>&1; then check_k3s_version; fi
 }
 apply_host_tuning() {
-  local sysctl_bin="" f
+  local sysctl_bin="" f k3s_preexisting=0 dropin_changed=0
+  command -v k3s >/dev/null 2>&1 && k3s_preexisting=1
   write_root_file "${AERIAL_SYSCTL_DIR}/99-apparmor-unconfined.conf" $'kernel.apparmor_restrict_unprivileged_unconfined = 0\n'
   write_root_file "${AERIAL_SYSCTL_DIR}/99-aerial-inotify.conf" $'fs.inotify.max_user_instances = 8192\nfs.inotify.max_user_watches = 524288\n'
   if command -v sysctl >/dev/null 2>&1; then sysctl_bin="$(command -v sysctl)"; elif [ -x /sbin/sysctl ]; then sysctl_bin="/sbin/sysctl"; elif [ -x /usr/sbin/sysctl ]; then sysctl_bin="/usr/sbin/sysctl"; fi
-  if [ -n "$sysctl_bin" ]; then
-    for f in "${AERIAL_SYSCTL_DIR}/99-apparmor-unconfined.conf" "${AERIAL_SYSCTL_DIR}/99-aerial-inotify.conf"; do run_root "$sysctl_bin" -p "$f" >/dev/null 2>&1 || true; done
-  fi
-  write_root_file "${AERIAL_K3S_AGENT_DIR}/etc/containerd/config-v3.toml.d/10-discard-unpacked.toml" $'[plugins.\'io.containerd.cri.v1.images\']\n  discard_unpacked_layers = true\n'
-  write_root_file "${AERIAL_K3S_AGENT_DIR}/etc/kubelet.conf.d/10-parallel-pulls.conf" $'apiVersion: kubelet.config.k8s.io/v1beta1\nkind: KubeletConfiguration\nserializeImagePulls: false\nmaxParallelImagePulls: 5\n'
+  if [ -n "$sysctl_bin" ]; then for f in "${AERIAL_SYSCTL_DIR}/99-apparmor-unconfined.conf" "${AERIAL_SYSCTL_DIR}/99-aerial-inotify.conf"; do run_root "$sysctl_bin" -p "$f" >/dev/null 2>&1 || true; done; fi
+  write_root_file "${AERIAL_K3S_AGENT_DIR}/etc/containerd/config-v3.toml.d/10-discard-unpacked.toml" $'[plugins.\'io.containerd.cri.v1.images\']\n  discard_unpacked_layers = true\n'; [ "$LAST_WRITE_CHANGED" -eq 1 ] && dropin_changed=1
+  write_root_file "${AERIAL_K3S_AGENT_DIR}/etc/kubelet.conf.d/10-parallel-pulls.conf" $'apiVersion: kubelet.config.k8s.io/v1beta1\nkind: KubeletConfiguration\nserializeImagePulls: false\nmaxParallelImagePulls: 5\n'; [ "$LAST_WRITE_CHANGED" -eq 1 ] && dropin_changed=1
+  if [ "$k3s_preexisting" -eq 1 ] && [ "$dropin_changed" -eq 1 ]; then echo "NOTE: Updated k3s containerd/kubelet drop-ins; restart k3s (e.g. 'sudo systemctl restart k3s') for changes to take effect." >&2; fi
 }
 ensure_kubeconfig_readable() { if [ "$(id -u)" -ne 0 ] && [ -e "$KUBECONFIG" ] && [ ! -r "$KUBECONFIG" ] && command -v sudo >/dev/null 2>&1; then sudo chown "$(id -u):$(id -g)" "$KUBECONFIG"; fi; }
 install_k3s_if_missing() {
@@ -92,9 +92,9 @@ fi
 if [ -z "$lan_ip" ] && command -v hostname >/dev/null 2>&1; then
   lan_ip="$(hostname -I 2>/dev/null | awk '{ for (i=1; i<=NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && $i !~ /^10\.42\./ && $i !~ /^172\.17\./) { split($i, o, "."); a = o[1]+0; b = o[2]+0; if (a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168) || (a == 100 && b >= 64 && b <= 127)) { print $i; exit } } }' || true)"
 fi
-ssh_user="${USER:-$(id -un 2>/dev/null || echo ubuntu)}"
+ssh_user="${SUDO_USER:-${USER:-$(id -un 2>/dev/null || echo ubuntu)}}"
 if [ -n "$lan_ip" ]; then
-  printf 'Setup Wizard is ready. Open http://%s:30090/\n  (or http://localhost:30090/ if running locally)\n  SSH tunnel: ssh -L 30090:127.0.0.1:30090 %s@%s (then http://localhost:30090/)\n  Fallback for firewalled cloud VMs: kubectl port-forward -n default svc/setup-wizard 8090:8090 (then http://localhost:8090/)\n' "$lan_ip" "$ssh_user" "$lan_ip"
+  printf 'Setup Wizard is ready. Open http://%s:30090/\n  (or http://localhost:30090/ if running locally)\n  SSH tunnel (use your SSH host/IP): ssh -L 30090:127.0.0.1:30090 %s@<host> (then http://localhost:30090/)\n  Fallback for firewalled cloud VMs: kubectl port-forward -n default svc/setup-wizard 8090:8090 (then http://localhost:8090/)\n' "$lan_ip" "$ssh_user"
 else
-  printf 'Setup Wizard is ready. No private LAN/Tailscale IP detected; forward locally and open:\n  SSH tunnel: ssh -L 30090:127.0.0.1:30090 %s@<host> (then http://localhost:30090/)\n  kubectl port-forward -n default svc/setup-wizard 8090:8090\n  http://localhost:8090/\n  (or http://localhost:30090/ directly on this host)\n' "$ssh_user"
+  printf 'Setup Wizard is ready. No private LAN/Tailscale IP detected; forward locally and open:\n  SSH tunnel (use your SSH host/IP): ssh -L 30090:127.0.0.1:30090 %s@<host> (then http://localhost:30090/)\n  kubectl port-forward -n default svc/setup-wizard 8090:8090\n  http://localhost:8090/\n  (or http://localhost:30090/ directly on this host)\n' "$ssh_user"
 fi
