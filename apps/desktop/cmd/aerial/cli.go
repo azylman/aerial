@@ -37,6 +37,7 @@ type PersistedConfig struct {
 	MemoryGiB        int    `json:"memory_gib,omitempty"`
 	DiskGiB          int    `json:"disk_gib,omitempty"`
 	VMReleaseVersion string `json:"vm_release_version,omitempty"`
+	Applied          bool   `json:"applied,omitempty"`
 }
 
 // ImageFetcher downloads and verifies the Aerial VM disk image.
@@ -471,8 +472,17 @@ func (c *CLI) runUp(ctx context.Context, args []string) error {
 	}
 
 	installed := st.State != "" && st.State != vm.VMStateNotInstalled
-	if installed && visited["disk"] && cfg.DiskGiB != prevCfg.DiskGiB {
-		return oops.In(errDomain).With("disk_gib", cfg.DiskGiB).New("--disk cannot be changed on an already-installed VM; run 'aerial reset' first to recreate with a new disk size")
+	if installed && visited["disk"] && cfg.DiskGiB > 0 {
+		installedDisk := st.DiskGiB
+		if installedDisk <= 0 {
+			installedDisk = prevCfg.DiskGiB
+		}
+		if installedDisk <= 0 {
+			installedDisk = vm.DefaultDiskGiB
+		}
+		if cfg.DiskGiB != installedDisk {
+			return oops.In(errDomain).With("disk_gib", cfg.DiskGiB).With("installed_disk_gib", installedDisk).New("--disk cannot be changed on an already-installed VM; run 'aerial reset' first to recreate with a new disk size")
+		}
 	}
 
 	var imagePath string
@@ -506,7 +516,15 @@ func (c *CLI) runUp(ctx context.Context, args []string) error {
 		cfg.Profile != prevCfg.Profile ||
 		cfg.CPUs != prevCfg.CPUs ||
 		cfg.MemoryGiB != prevCfg.MemoryGiB
-	if st.State == vm.VMStateRunning && configChanged {
+
+	// Persist the user's requested intent before starting/restarting (marked unapplied
+	// until Start/Restart succeeds) so a failed boot never loses --wizard-bind or other flags.
+	cfg.Applied = false
+	if err := c.saveConfig(cfg); err != nil {
+		return err
+	}
+
+	if st.State == vm.VMStateRunning && (!prevCfg.Applied || configChanged) {
 		if err := driver.Restart(ctx, vmCfg); err != nil {
 			return err
 		}
@@ -516,6 +534,7 @@ func (c *CLI) runUp(ctx context.Context, args []string) error {
 		}
 	}
 
+	cfg.Applied = true
 	if err := c.saveConfig(cfg); err != nil {
 		return err
 	}

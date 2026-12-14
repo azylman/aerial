@@ -673,15 +673,40 @@ func TestCLI_Up_SkipsFetchWhenInstalledAndRestartsOnBindChange(t *testing.T) {
 	assert.Equal(t, "127.0.0.1", drv.restartedCfg.WizardHostIP)
 	assert.Empty(t, drv.startedCfg.WizardHostIP)
 
-	// Changing --disk on an already-installed VM is rejected.
+	// Changing --disk on an already-installed VM is rejected, while repeating the current size succeeds.
+	drv.status.DiskGiB = 60
 	err = h.cli.Run(t.Context(), []string{"up", "--disk", "100"})
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "--disk cannot be changed")
+	require.NoError(t, h.cli.Run(t.Context(), []string{"up", "--disk", "60", "--no-progress"}))
 
 	// Invalid --wizard-bind is rejected before preflight and download.
 	err = h.cli.Run(t.Context(), []string{"up", "--wizard-bind", "localhost"})
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "invalid --wizard-bind")
+}
+
+func TestCLI_Up_PreservesWizardBindAcrossFailedFirstStart(t *testing.T) {
+	t.Parallel()
+
+	drv := &fakeDriver{
+		startErr:  errors.New("healthz timeout"),
+		wizardURL: "http://127.0.0.1:30090/",
+	}
+	fetcher := &fakeImageFetcher{path: "/tmp/img.qcow2"}
+	h := newTestCLI(t, drv, fetcher)
+
+	// First install with --wizard-bind 127.0.0.1 fails during health wait.
+	err := h.cli.Run(t.Context(), []string{"up", "--wizard-bind", "127.0.0.1", "--no-progress"})
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "healthz timeout")
+
+	// Subsequent plain `up` (e.g. retry or systemd) must preserve 127.0.0.1 and not fall back to 0.0.0.0.
+	drv.startErr = nil
+	drv.status = vm.VMStatus{State: vm.VMStateStopped}
+	require.NoError(t, h.cli.Run(t.Context(), []string{"up", "--no-progress"}))
+	assert.Equal(t, "127.0.0.1", drv.startedCfg.WizardHostIP)
+	assert.NotContains(t, h.stderr.String(), "WARNING:")
 }
 
 func TestNewCLI_DefaultsAndHelpers(t *testing.T) {
