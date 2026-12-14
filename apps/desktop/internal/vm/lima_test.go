@@ -86,6 +86,84 @@ func TestDefaultLimaHome(t *testing.T) {
 	assert.Equal(t, filepath.Join("/Users/tester", "Library", "Application Support", "Aerial", "lima"), got)
 }
 
+func TestDefaultLimaHomeForOS(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		goos        string
+		homeDir     string
+		xdgDataHome string
+		want        string
+	}{
+		{
+			name:    "darwin uses Application Support",
+			goos:    "darwin",
+			homeDir: "/Users/tester",
+			want:    filepath.Join("/Users/tester", "Library", "Application Support", "Aerial", "lima"),
+		},
+		{
+			name:        "linux uses XDG_DATA_HOME when set",
+			goos:        "linux",
+			homeDir:     "/home/tester",
+			xdgDataHome: "/srv/xdg-data",
+			want:        filepath.Join("/srv/xdg-data", "aerial", "lima"),
+		},
+		{
+			name:    "linux falls back to ~/.local/share",
+			goos:    "linux",
+			homeDir: "/home/tester",
+			want:    filepath.Join("/home/tester", ".local", "share", "aerial", "lima"),
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, DefaultLimaHomeForOS(tc.goos, tc.homeDir, tc.xdgDataHome))
+		})
+	}
+}
+
+func TestResolveLimaCtlPath_LinuxBundles(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		execRelPath string
+		limaRelPath string
+	}{
+		{
+			name:        "sibling ../lima/bin/limactl",
+			execRelPath: filepath.Join("aerial", "bin", "aerial"),
+			limaRelPath: filepath.Join("aerial", "lima", "bin", "limactl"),
+		},
+		{
+			name:        "local ./lima/bin/limactl",
+			execRelPath: filepath.Join("aerial", "aerial"),
+			limaRelPath: filepath.Join("aerial", "lima", "bin", "limactl"),
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			execPath := filepath.Join(root, tc.execRelPath)
+			bundledLima := filepath.Join(root, tc.limaRelPath)
+			require.NoError(t, os.MkdirAll(filepath.Dir(execPath), 0o755))
+			require.NoError(t, os.MkdirAll(filepath.Dir(bundledLima), 0o755))
+			require.NoError(t, os.WriteFile(bundledLima, []byte("#!/bin/sh\n"), 0o755))
+
+			got, err := ResolveLimaCtlPath(execPath, func(string) (string, error) {
+				return "/should/not/be/called/limactl", nil
+			})
+			require.NoError(t, err)
+			assert.Equal(t, bundledLima, got)
+		})
+	}
+}
+
 func TestResolveLimaCtlPath_BundledApp(t *testing.T) {
 	t.Parallel()
 
@@ -231,6 +309,96 @@ func TestRenderLimaYAML_Errors(t *testing.T) {
 
 	_, err = RenderLimaYAML(VMConfig{Arch: "riscv64", ImagePath: "/tmp/img.qcow2"})
 	require.ErrorContains(t, err, "unsupported VM architecture")
+
+	_, err = RenderLimaYAML(VMConfig{Arch: "amd64", VMType: "hyperv", ImagePath: "/tmp/img.qcow2"})
+	require.ErrorContains(t, err, "unsupported VM type")
+
+	_, err = RenderLimaYAML(VMConfig{Arch: "amd64", VMType: "qemu", WizardHostIP: "not-an-ip", ImagePath: "/tmp/img.qcow2"})
+	require.ErrorContains(t, err, "invalid wizard host IP")
+}
+
+func TestRenderLimaYAML_VMTypesAndWizardHostIP(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name             string
+		vmType           string
+		arch             string
+		wizardHostIP     string
+		wantVMType       string
+		wantArch         string
+		wantRosetta      bool
+		wantEmptyMounts  bool
+		wantWizardHostIP string
+	}{
+		{
+			name:             "qemu amd64 disables mounts and rosetta with 0.0.0.0 wizard bind",
+			vmType:           "qemu",
+			arch:             "amd64",
+			wizardHostIP:     "0.0.0.0",
+			wantVMType:       "qemu",
+			wantArch:         "x86_64",
+			wantRosetta:      false,
+			wantEmptyMounts:  true,
+			wantWizardHostIP: "0.0.0.0",
+		},
+		{
+			name:             "qemu arm64 disables mounts and rosetta with default wizard bind",
+			vmType:           "qemu",
+			arch:             "arm64",
+			wizardHostIP:     "",
+			wantVMType:       "qemu",
+			wantArch:         "aarch64",
+			wantRosetta:      false,
+			wantEmptyMounts:  true,
+			wantWizardHostIP: "127.0.0.1",
+		},
+		{
+			name:             "vz arm64 enables rosetta and omits mounts",
+			vmType:           "vz",
+			arch:             "arm64",
+			wizardHostIP:     "127.0.0.1",
+			wantVMType:       "vz",
+			wantArch:         "aarch64",
+			wantRosetta:      true,
+			wantEmptyMounts:  false,
+			wantWizardHostIP: "127.0.0.1",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := DefaultVMConfig()
+			cfg.Arch = tc.arch
+			cfg.VMType = tc.vmType
+			cfg.WizardHostIP = tc.wizardHostIP
+			cfg.ImagePath = "/tmp/aerial-k3s.qcow2"
+
+			raw, err := RenderLimaYAML(cfg)
+			require.NoError(t, err)
+
+			var parsed limaTemplate
+			require.NoError(t, yaml.Unmarshal(raw, &parsed))
+			assert.Equal(t, tc.wantVMType, parsed.VMType)
+			assert.Equal(t, tc.wantArch, parsed.Arch)
+			require.Len(t, parsed.PortForwards, 2)
+			assert.Equal(t, tc.wantWizardHostIP, parsed.PortForwards[0].HostIP)
+
+			if tc.wantRosetta {
+				require.NotNil(t, parsed.Rosetta)
+				assert.True(t, parsed.Rosetta.Enabled)
+			} else {
+				assert.Nil(t, parsed.Rosetta)
+			}
+
+			if tc.wantEmptyMounts {
+				assert.Contains(t, string(raw), "mounts: []")
+			} else {
+				assert.NotContains(t, string(raw), "mounts:")
+			}
+		})
+	}
 }
 
 func TestRedactWizardURL(t *testing.T) {
@@ -778,6 +946,16 @@ func TestParseLimaLogLine(t *testing.T) {
 			want: "Starting Aerial environment...",
 		},
 		{
+			name: "maps Starting QEMU",
+			in:   `time="2026-12-09T22:00:07Z" level=info msg="Starting QEMU driver"`,
+			want: "Starting Aerial environment...",
+		},
+		{
+			name: "maps qemu-system launch",
+			in:   `time="2026-12-09T22:00:07Z" level=info msg="Running qemu-system-x86_64 with KVM"`,
+			want: "Starting Aerial environment...",
+		},
+		{
 			name: "maps waiting for port",
 			in:   `time="2026-12-09T22:00:08Z" level=info msg="Waiting for port to become available: 22"`,
 			want: "Finishing startup...",
@@ -1178,4 +1356,89 @@ func TestLimaDriver_LogReporterAndRedaction(t *testing.T) {
 	assert.Contains(t, joined, `limactl start completed for instance "aerial"`)
 	assert.Contains(t, joined, "Checking Aerial cluster health")
 	assert.Contains(t, joined, "Aerial cluster is ready")
+}
+
+func TestLimaDriver_StartStoppedReconcilesWizardHostIP(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	limaHome := filepath.Join(t.TempDir(), "lima")
+	instanceDir := filepath.Join(limaHome, "aerial")
+	require.NoError(t, os.MkdirAll(instanceDir, 0o700))
+
+	initialYAML := `vmType: qemu
+arch: x86_64
+portForwards:
+  - guestPort: 30090
+    hostPort: 30090
+    hostIP: 127.0.0.1
+  - guestPort: 80
+    hostPort: 30080
+    hostIP: 0.0.0.0
+`
+	limaYAMLPath := filepath.Join(instanceDir, "lima.yaml")
+	require.NoError(t, os.WriteFile(limaYAMLPath, []byte(initialYAML), 0o600))
+
+	runner := &stubRunner{
+		results: []stubRunnerResult{
+			{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Stopped\",\"cpus\":4,\"memory\":10737418240}\n")},
+			{stdout: []byte("")},
+		},
+	}
+
+	d, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath:        "/bin/limactl",
+		LimaHome:           limaHome,
+		HealthURL:          srv.URL + "/healthz",
+		HealthPollInterval: 5 * time.Millisecond,
+		HealthTimeout:      time.Second,
+		Runner:             runner,
+		HTTPClient:         srv.Client(),
+		PortChecker:        func(int) error { return nil },
+	})
+	require.NoError(t, err)
+
+	cfg := DefaultVMConfig()
+	cfg.VMType = "qemu"
+	cfg.WizardHostIP = "0.0.0.0"
+	require.NoError(t, d.Start(t.Context(), cfg))
+
+	updatedBytes, err := os.ReadFile(limaYAMLPath)
+	require.NoError(t, err)
+	var parsed limaTemplate
+	require.NoError(t, yaml.Unmarshal(updatedBytes, &parsed))
+	require.Len(t, parsed.PortForwards, 2)
+	assert.Equal(t, "0.0.0.0", parsed.PortForwards[0].HostIP)
+	assert.Equal(t, "0.0.0.0", parsed.PortForwards[1].HostIP)
+}
+
+func TestReconcileWizardHostIP_InvalidAndMissingYAML(t *testing.T) {
+	t.Parallel()
+
+	_, err := reconcileWizardHostIP(filepath.Join(t.TempDir(), "lima.yaml"), 30090, "not-an-ip")
+	require.ErrorContains(t, err, "invalid wizard host IP")
+
+	changed, err := reconcileWizardHostIP(filepath.Join(t.TempDir(), "missing.yaml"), 30090, "0.0.0.0")
+	require.NoError(t, err)
+	assert.False(t, changed)
+
+	badYAML := filepath.Join(t.TempDir(), "bad.yaml")
+	require.NoError(t, os.WriteFile(badYAML, []byte("portForwards:\n  - [\n"), 0o600))
+	_, err = reconcileWizardHostIP(badYAML, 30090, "0.0.0.0")
+	require.ErrorContains(t, err, "parse instance lima.yaml")
+
+	noHostIPYAML := filepath.Join(t.TempDir(), "no-hostip.yaml")
+	require.NoError(t, os.WriteFile(noHostIPYAML, []byte("portForwards:\n  - guestPort: 30090\n    hostPort: 30090\n"), 0o600))
+	changed, err = reconcileWizardHostIP(noHostIPYAML, 30090, "0.0.0.0")
+	require.NoError(t, err)
+	assert.True(t, changed)
+
+	// Calling again with same IP is a no-op.
+	changed, err = reconcileWizardHostIP(noHostIPYAML, 30090, "0.0.0.0")
+	require.NoError(t, err)
+	assert.False(t, changed)
 }
