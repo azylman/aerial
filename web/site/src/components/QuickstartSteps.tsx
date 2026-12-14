@@ -16,7 +16,7 @@ export const QUICKSTART_COMMAND =
   'curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/quickstart.sh | bash';
 
 export const CLOUD_SHELL_URL =
-  'https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/azylman/aerial&cloudshell_tutorial=deploy/gcp/cloudshell/tutorial.md';
+  'https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/azylman/aerial&cloudshell_tutorial=deploy/gcp/cloudshell/tutorial.md&cloudshell_print=deploy/gcp/cloudshell/welcome.txt';
 
 export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
   {
@@ -170,9 +170,10 @@ export function QuickstartSteps() {
                     </div>
                     <p className="deploy-option-desc">
                       Requires only a GCP project with billing enabled—no local hardware or manual Packer builds.
-                      Launches <code>deploy/gcp/cloudshell/launch.sh</code> in Cloud Shell, boots the public pre-baked
+                      Opens Cloud Shell with the repo cloned and guided walkthrough ready—run{' '}
+                      <code>./deploy/gcp/cloudshell/launch.sh</code> to boot the public pre-baked
                       golden image (<code>aerial-public/aerial-k3s-ubuntu-2604-amd64</code> with k3s, Setup Wizard, and
-                      all 4 CLI harnesses pre-loaded), secures SSH via IAP with zero public ingress ports, and opens the
+                      all 4 CLI harnesses pre-loaded), secure SSH via IAP with zero public ingress ports, and open the
                       Setup Wizard over Web Preview in ~5–6 minutes (~$43/mo on-demand or ~$30.50/mo 1-year CUD).
                     </p>
                     <div className="deploy-option-actions">

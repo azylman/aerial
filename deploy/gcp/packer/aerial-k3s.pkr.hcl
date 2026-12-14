@@ -54,6 +54,11 @@ build {
     destination = "/tmp/setup-wizard.yaml"
   }
 
+  provisioner "file" {
+    source      = "${path.root}/../../../k8s/bootstrap/preboot-flux.yaml"
+    destination = "/tmp/preboot-flux.yaml"
+  }
+
   provisioner "shell" {
     scripts         = ["${path.root}/../../packer/scripts/provision-base.sh", "${path.root}/scripts/provision-gcp.sh"]
     execute_command = "sudo -E bash '{{.Path}}'"
