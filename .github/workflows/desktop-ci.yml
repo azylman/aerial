@@ -5,6 +5,8 @@ on:
     branches: [ main ]
     paths:
       - 'apps/desktop/**'
+      - 'scripts/install-linux.sh'
+      - 'scripts/install-linux_test.sh'
       - 'scripts/install-windows.ps1'
       - 'scripts/install-windows_test.ps1'
       - '.github/workflows/desktop-ci.yml'
@@ -52,6 +54,19 @@ jobs:
           trap 'rm -rf "${tmp_dir}"' EXIT
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags production -o "${tmp_dir}/Aerial.exe" .
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -c -o "${tmp_dir}/" ./...
+
+      - name: Validate Linux Scripts and Cross-Compile CLI
+        run: |
+          set -euo pipefail
+          bash -n apps/desktop/scripts/bundle-linux.sh
+          bash -n scripts/install-linux.sh
+          bash -n scripts/install-linux_test.sh
+          bash scripts/install-linux_test.sh
+          cd apps/desktop
+          tmp_dir="$(mktemp -d)"
+          trap 'rm -rf "${tmp_dir}"' EXIT
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o "${tmp_dir}/aerial-amd64" ./cmd/aerial
+          GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -o "${tmp_dir}/aerial-arm64" ./cmd/aerial
 
   test-windows:
     name: Desktop Windows Tests
