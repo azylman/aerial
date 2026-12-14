@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"os/exec"
 	"runtime"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -54,14 +56,16 @@ type VMStatus struct {
 
 // VMConfig holds resource and image configuration for the local VM.
 type VMConfig struct {
-	Name        string `json:"name"`
-	CPUs        int    `json:"cpus"`
-	MemoryGiB   int    `json:"memory_gib"`
-	DiskGiB     int    `json:"disk_gib"`
-	ImagePath   string `json:"image_path"`
-	Arch        string `json:"arch"`
-	WizardPort  int    `json:"wizard_port"`
-	GatewayPort int    `json:"gateway_port"`
+	Name         string `json:"name"`
+	CPUs         int    `json:"cpus"`
+	MemoryGiB    int    `json:"memory_gib"`
+	DiskGiB      int    `json:"disk_gib"`
+	ImagePath    string `json:"image_path"`
+	Arch         string `json:"arch"`
+	VMType       string `json:"vm_type,omitempty"`
+	WizardPort   int    `json:"wizard_port"`
+	WizardHostIP string `json:"wizard_host_ip,omitempty"`
+	GatewayPort  int    `json:"gateway_port"`
 }
 
 // DefaultVMConfig returns the standard VM resource profile (4 CPUs, 10 GiB RAM, 60 GiB sparse disk).
@@ -155,31 +159,62 @@ type BackgroundExecRunner interface {
 // PortChecker verifies that a host TCP port is available for VM port forwarding.
 type PortChecker func(port int) error
 
+type hostPortBinding struct {
+	hostIP string
+	port   int
+}
+
 func defaultCheckHostPort(port int) error {
-	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
-	if err != nil {
-		return oops.In(errDomain).
-			With("port", port).
-			Wrapf(err, "host port %d is already in use by another application; free the port and retry", port)
+	return defaultCheckHostPortOnHost("127.0.0.1", port)
+}
+
+func defaultCheckHostPortOnHost(hostIP string, port int) error {
+	host := strings.TrimSpace(hostIP)
+	if host == "" {
+		host = "127.0.0.1"
 	}
-	_ = ln.Close()
+	hosts := []string{host}
+	if host == "0.0.0.0" || host == "::" {
+		hosts = []string{"127.0.0.1", host}
+	}
+	for _, h := range hosts {
+		ln, err := net.Listen("tcp", net.JoinHostPort(h, strconv.Itoa(port)))
+		if err != nil {
+			return oops.In(errDomain).
+				With("host_ip", h).
+				With("port", port).
+				Wrapf(err, "host port %d is already in use by another application; free the port and retry", port)
+		}
+		_ = ln.Close()
+	}
 	return nil
 }
 
 func checkHostPorts(checker PortChecker, ports ...int) error {
-	if checker == nil {
-		checker = defaultCheckHostPort
-	}
-	seen := make(map[int]struct{}, len(ports))
+	bindings := make([]hostPortBinding, 0, len(ports))
 	for _, port := range ports {
-		if port <= 0 {
+		bindings = append(bindings, hostPortBinding{hostIP: "127.0.0.1", port: port})
+	}
+	return checkHostPortBindings(checker, bindings...)
+}
+
+func checkHostPortBindings(checker PortChecker, bindings ...hostPortBinding) error {
+	seen := make(map[int]struct{}, len(bindings))
+	for _, binding := range bindings {
+		if binding.port <= 0 {
 			continue
 		}
-		if _, dup := seen[port]; dup {
+		if _, dup := seen[binding.port]; dup {
 			continue
 		}
-		seen[port] = struct{}{}
-		if err := checker(port); err != nil {
+		seen[binding.port] = struct{}{}
+		var err error
+		if checker != nil {
+			err = checker(binding.port)
+		} else {
+			err = defaultCheckHostPortOnHost(binding.hostIP, binding.port)
+		}
+		if err != nil {
 			return err
 		}
 	}
