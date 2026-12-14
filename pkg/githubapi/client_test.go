@@ -271,7 +271,7 @@ func TestIsTrustedPRAuthor(t *testing.T) {
 		want        bool
 	}{
 		{name: "owner login", login: "owner", association: "NONE", owner: "owner", want: true},
-		{name: "aerial synapse bot", login: "aerial-synapse[bot]", association: "NONE", owner: "owner", want: true},
+		{name: "unconfigured bot login rejected", login: "aerial-synapse[bot]", association: "NONE", owner: "owner", want: false},
 		{name: "member association", login: "teammate", association: "MEMBER", owner: "owner", want: true},
 		{name: "collaborator association", login: "teammate", association: "COLLABORATOR", owner: "owner", want: true},
 		{name: "owner association", login: "teammate", association: "OWNER", owner: "owner", want: true},
