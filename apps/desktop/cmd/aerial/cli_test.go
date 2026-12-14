@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -186,10 +187,10 @@ func TestResolveXDGPaths(t *testing.T) {
 				}
 			}
 			dataDir, configDir, imageDir, limaHome := resolveXDGPaths(tc.homeDir, getenv)
-			assert.Equal(t, tc.wantData, dataDir)
-			assert.Equal(t, tc.wantConfig, configDir)
-			assert.Equal(t, tc.wantImage, imageDir)
-			assert.Equal(t, tc.wantLima, limaHome)
+			assert.Equal(t, filepath.FromSlash(tc.wantData), dataDir)
+			assert.Equal(t, filepath.FromSlash(tc.wantConfig), configDir)
+			assert.Equal(t, filepath.FromSlash(tc.wantImage), imageDir)
+			assert.Equal(t, filepath.FromSlash(tc.wantLima), limaHome)
 		})
 	}
 }
@@ -604,14 +605,69 @@ func TestRunMain_InProcess(t *testing.T) {
 	assert.ErrorContains(t, err, "resolve user home directory")
 }
 
-func TestDetectPrimaryLANIP(t *testing.T) {
+func TestSelectPrimaryIPv4(t *testing.T) {
 	t.Parallel()
 
-	// Should never panic and must return either empty or a valid non-loopback IPv4.
-	ip := DetectPrimaryLANIP()
-	if ip != "" {
-		assert.NotEqual(t, "127.0.0.1", ip)
+	parseCIDR := func(s string) net.Addr {
+		ip, ipNet, err := net.ParseCIDR(s)
+		require.NoError(t, err)
+		ipNet.IP = ip
+		return ipNet
 	}
+
+	privIP := net.IPv4(172, 16, 0, 5)
+	privAddr := &net.IPNet{IP: privIP, Mask: net.CIDRMask(16, 32)}
+
+	tests := []struct {
+		name  string
+		addrs []net.Addr
+		want  string
+	}{
+		{
+			name:  "skips loopback and IPv6",
+			addrs: []net.Addr{parseCIDR("127.0.0.1/8"), parseCIDR("::1/128"), parseCIDR("2001:db8::1/64")},
+			want:  "",
+		},
+		{
+			name:  "prefers private IPv4 over public IPv4",
+			addrs: []net.Addr{parseCIDR("198.51.100.10/24"), privAddr},
+			want:  privIP.String(),
+		},
+		{
+			name:  "falls back to public IPv4 when no private IPv4 exists",
+			addrs: []net.Addr{parseCIDR("127.0.0.1/8"), parseCIDR("198.51.100.10/24")},
+			want:  "198.51.100.10",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, selectPrimaryIPv4(tc.addrs))
+		})
+	}
+}
+
+func TestCLI_Up_SkipsFetchWhenInstalledAndRestartsOnBindChange(t *testing.T) {
+	t.Parallel()
+
+	drv := &fakeDriver{
+		status:    vm.VMStatus{State: vm.VMStateRunning},
+		wizardURL: "http://127.0.0.1:30090/",
+	}
+	fetcher := &fakeImageFetcher{path: "/tmp/img.qcow2"}
+	h := newTestCLI(t, drv, fetcher)
+
+	// Changing --wizard-bind on a running VM must skip image fetch and call Restart.
+	require.NoError(t, h.cli.Run(t.Context(), []string{"up", "--wizard-bind", "127.0.0.1", "--no-progress"}))
+	assert.False(t, fetcher.called, "image fetch must be skipped when VM is already installed")
+	assert.Equal(t, "127.0.0.1", drv.restartedCfg.WizardHostIP)
+	assert.Empty(t, drv.startedCfg.WizardHostIP)
+
+	// Invalid --wizard-bind is rejected before preflight and download.
+	err := h.cli.Run(t.Context(), []string{"up", "--wizard-bind", "localhost"})
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "invalid --wizard-bind")
 }
 
 func TestNewCLI_DefaultsAndHelpers(t *testing.T) {

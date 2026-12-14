@@ -227,6 +227,10 @@ func DetectPrimaryLANIP() string {
 	if err != nil {
 		return ""
 	}
+	return selectPrimaryIPv4(addrs)
+}
+
+func selectPrimaryIPv4(addrs []net.Addr) string {
 	var fallback string
 	for _, addr := range addrs {
 		ipNet, ok := addr.(*net.IPNet)
@@ -397,14 +401,15 @@ func (c *CLI) buildVMConfig(cfg PersistedConfig, imagePath string) (vm.VMConfig,
 }
 
 func (c *CLI) runUp(ctx context.Context, args []string) error {
-	cfg, err := c.loadConfig()
+	prevCfg, err := c.loadConfig()
 	if err != nil {
 		return err
 	}
+	cfg := prevCfg
 
 	fs := flag.NewFlagSet("up", flag.ContinueOnError)
 	fs.SetOutput(c.stderr)
-	wizardBind := fs.String("wizard-bind", cfg.WizardBind, "Host IP to bind Setup Wizard port (default 0.0.0.0)")
+	wizardBind := fs.String("wizard-bind", cfg.WizardBind, "Host IP to bind Setup Wizard port (0.0.0.0 or 127.0.0.1)")
 	profile := fs.String("profile", cfg.Profile, "VM resource profile: standard or compact")
 	cpus := fs.Int("cpus", cfg.CPUs, "Override vCPU count")
 	memory := fs.Int("memory", cfg.MemoryGiB, "Override memory in GiB")
@@ -434,6 +439,10 @@ func (c *CLI) runUp(ctx context.Context, args []string) error {
 		cfg.DiskGiB = *disk
 	}
 
+	if cfg.WizardBind != "0.0.0.0" && cfg.WizardBind != "127.0.0.1" {
+		return oops.In(errDomain).With("wizard_bind", cfg.WizardBind).Errorf("invalid --wizard-bind %q (expected 0.0.0.0 or 127.0.0.1)", cfg.WizardBind)
+	}
+
 	// Validate profile before running preflight or saving config.
 	if _, err := c.buildVMConfig(cfg, ""); err != nil {
 		return err
@@ -441,34 +450,6 @@ func (c *CLI) runUp(ctx context.Context, args []string) error {
 
 	// Run Linux KVM/QEMU preflight BEFORE downloading the .qcow2 image.
 	if err := c.preflight(vm.LinuxPreflightOptions{Arch: c.arch}); err != nil {
-		return err
-	}
-
-	if err := c.saveConfig(cfg); err != nil {
-		return err
-	}
-
-	var progressFn installer.ProgressFunc
-	if !*noProgress {
-		lastPct := -1
-		progressFn = func(downloaded, total int64) {
-			if total > 0 {
-				pct := int((downloaded * 100) / total)
-				if pct != lastPct && (pct%10 == 0 || pct == 100) {
-					lastPct = pct
-					_, _ = fmt.Fprintf(c.stderr, "Downloading VM image: %d%%\n", pct)
-				}
-			}
-		}
-	}
-
-	imagePath, err := c.imageFetcher.Fetch(ctx, cfg.VMReleaseVersion, c.arch, c.imageDir, progressFn)
-	if err != nil {
-		return oops.In(errDomain).Wrapf(err, "fetch VM image")
-	}
-
-	vmCfg, err := c.buildVMConfig(cfg, imagePath)
-	if err != nil {
 		return err
 	}
 
@@ -483,8 +464,56 @@ func (c *CLI) runUp(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := driver.Start(ctx, vmCfg); err != nil {
+
+	st, err := driver.Status(ctx)
+	if err != nil {
 		return err
+	}
+
+	var imagePath string
+	if st.State == "" || st.State == vm.VMStateNotInstalled {
+		var progressFn installer.ProgressFunc
+		if !*noProgress {
+			lastPct := -1
+			progressFn = func(downloaded, total int64) {
+				if total > 0 {
+					pct := int((downloaded * 100) / total)
+					if pct != lastPct && (pct%10 == 0 || pct == 100) {
+						lastPct = pct
+						_, _ = fmt.Fprintf(c.stderr, "Downloading VM image: %d%%\n", pct)
+					}
+				}
+			}
+		}
+
+		imagePath, err = c.imageFetcher.Fetch(ctx, cfg.VMReleaseVersion, c.arch, c.imageDir, progressFn)
+		if err != nil {
+			return oops.In(errDomain).Wrapf(err, "fetch VM image")
+		}
+	}
+
+	if err := c.saveConfig(cfg); err != nil {
+		return err
+	}
+
+	vmCfg, err := c.buildVMConfig(cfg, imagePath)
+	if err != nil {
+		return err
+	}
+
+	configChanged := cfg.WizardBind != prevCfg.WizardBind ||
+		cfg.Profile != prevCfg.Profile ||
+		cfg.CPUs != prevCfg.CPUs ||
+		cfg.MemoryGiB != prevCfg.MemoryGiB ||
+		cfg.DiskGiB != prevCfg.DiskGiB
+	if st.State == vm.VMStateRunning && configChanged {
+		if err := driver.Restart(ctx, vmCfg); err != nil {
+			return err
+		}
+	} else {
+		if err := driver.Start(ctx, vmCfg); err != nil {
+			return err
+		}
 	}
 
 	rawWizardURL, err := driver.ReadWizardURL(ctx)
