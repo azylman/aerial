@@ -1,0 +1,8 @@
+============================================================
+  Deploy Aerial on Google Cloud
+============================================================
+Run the interactive launcher to provision your VM and open
+the First-Boot Setup Wizard on port 8080:
+
+  ./deploy/gcp/cloudshell/launch.sh
+

@@ -1,10 +1,18 @@
 # Deploy Aerial on Google Cloud
 
+## Overview
+
 This walkthrough provisions a zero-trust, single-node **k3s** Aerial instance on Compute Engine (`e2-custom-medium-8192`, Ubuntu 26.04 LTS, Cloud NGFW + Secure Tags, IAP-only SSH) and tunnels you straight into the First-Boot Setup Wizard.
 
-## 1. Select Project & Run the Launcher
+Click **Start** below to pick a billing-enabled GCP project and run the launcher, or run `./deploy/gcp/cloudshell/launch.sh` directly in the terminal at any time.
 
-Run the Cloud Shell launcher from the repository root:
+## Step 1: Select Project & Launch Aerial
+
+Select or create a billing-enabled Google Cloud project:
+
+<walkthrough-project-setup billing="true"></walkthrough-project-setup>
+
+Then run the Cloud Shell launcher from the repository root (click the **Run in Cloud Shell** icon on the code block below):
 
 ```bash
 ./deploy/gcp/cloudshell/launch.sh
@@ -16,19 +24,16 @@ The script:
 3. Creates a versioned GCS bucket (`<project>-aerial-tfstate`) with uniform bucket-level access for Terraform state.
 4. Runs `terraform apply` in `deploy/gcp/terraform/`, polls the VM over IAP SSH until bootstrap finishes, and opens an IAP tunnel on port `8080`.
 
-## 2. Complete the Setup Wizard (Web Preview Port 8080)
+## Step 2: Open the Setup Wizard (Port 8080)
 
 Once the launcher prints the Setup Wizard URL and opens the IAP tunnel:
 
-1. Click **Web Preview** (top right of Cloud Shell) -> **Preview on port 8080**, or open the printed `https://8080-.../setup` link.
+1. Click <walkthrough-editor-spotlight spotlightId="devshell-web-preview-button">Web Preview</walkthrough-editor-spotlight> (top right of Cloud Shell) -> **Preview on port 8080**, or open the printed `https://8080-.../setup` link.
 2. Complete the 7-screen Setup Wizard to create your scoped GitHub App, attach your private `aerial-config` repository, verify your Discord bot token, choose your LLM engine, and bootstrap Flux CD.
 
-## 3. Optional BYO Google OAuth Setup
+## Step 3: Optional Google OAuth & Day-2 Operations
 
-To connect Gmail, Calendar, or Google Tasks, use the project-scoped Google Cloud Console links printed by `launch.sh` (`google_oauth_consent_url` and `google_oauth_credentials_url`) to configure your OAuth consent screen and Desktop/Web OAuth 2.0 client ID.
-
-## 4. Day-2 Operations
-
+- **Optional BYO Google OAuth Setup**: To connect Gmail, Calendar, or Google Tasks, use the project-scoped Google Cloud Console links printed by `launch.sh` (`google_oauth_consent_url` and `google_oauth_credentials_url`) to configure your OAuth consent screen and Desktop/Web OAuth 2.0 client ID.
 - **IAP SSH**: Connect anytime without public SSH ports:
   ```bash
   gcloud compute ssh <vm_name> --zone=<zone> --project=<project> --tunnel-through-iap
