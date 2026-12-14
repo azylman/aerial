@@ -2,14 +2,13 @@
 set -euo pipefail
 
 launch_aerial_gcp() {
-  local script_dir tf_dir active_account project_id choice region zone state_bucket
+  local script_dir tf_dir tf_bin active_account project_id choice region zone state_bucket
   local run_apply="true" enable_tailscale="false" tailscale_auth_key="" cloudflare_tunnel_token=""
   script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   tf_dir="$(cd "${script_dir}/../terraform" && pwd)"
 
-  for cmd in gcloud terraform; do
-    command -v "${cmd}" >/dev/null 2>&1 || { echo "Missing required command: ${cmd}" >&2; return 1; }
-  done
+  command -v gcloud >/dev/null 2>&1 || { echo "Missing required command: gcloud" >&2; return 1; }
+  tf_bin="$("${script_dir}/resolve-tf.sh")"
   active_account="$(gcloud auth list --filter=status:ACTIVE --format='value(account)' 2>/dev/null | head -n1 || true)"
   [[ -n "${active_account}" ]] || gcloud auth login
 
@@ -34,11 +33,11 @@ launch_aerial_gcp() {
   gcloud storage buckets update "gs://${state_bucket}" --versioning --public-access-prevention >/dev/null
 
   printf 'terraform {\n  backend "gcs" {}\n}\n' > "${tf_dir}/backend_override.tf"
-  terraform -chdir="${tf_dir}" init -reconfigure -backend-config="bucket=${state_bucket}" -backend-config="prefix=aerial/terraform.tfstate"
+  "${tf_bin}" -chdir="${tf_dir}" init -reconfigure -backend-config="bucket=${state_bucket}" -backend-config="prefix=aerial/terraform.tfstate"
   local state_list preview_host=""
-  state_list="$(terraform -chdir="${tf_dir}" state list)"
+  state_list="$("${tf_bin}" -chdir="${tf_dir}" state list)"
   if grep -qx 'google_compute_instance.aerial_vm' <<<"${state_list}"; then
-    existing_vm="$(terraform -chdir="${tf_dir}" output -raw vm_name 2>/dev/null || echo "aerial-node")"
+    existing_vm="$("${tf_bin}" -chdir="${tf_dir}" output -raw vm_name 2>/dev/null || echo "aerial-node")"
     read -rp "Existing VM '${existing_vm}' found. Reconnect tunnel without modifying VM? [Y/n]: " choice
     if [[ -z "${choice}" || "${choice}" =~ ^[Yy]$ ]]; then
       run_apply="false"
@@ -56,15 +55,15 @@ launch_aerial_gcp() {
     export TF_VAR_tailscale_auth_key="${tailscale_auth_key}" TF_VAR_cloudflare_tunnel_token="${cloudflare_tunnel_token}"
     local tf_vars=(-var="project_id=${project_id}" -var="region=${region}" -var="zone=${zone}" -var="enable_tailscale=${enable_tailscale}")
     [[ -z "${preview_host}" ]] || tf_vars+=(-var="setup_wizard_allowed_hosts=${preview_host}")
-    terraform -chdir="${tf_dir}" apply "${tf_vars[@]}"
+    "${tf_bin}" -chdir="${tf_dir}" apply "${tf_vars[@]}"
     unset TF_VAR_tailscale_auth_key TF_VAR_cloudflare_tunnel_token tailscale_auth_key cloudflare_tunnel_token
   fi
 
   local vm_name vm_zone oauth_consent_url oauth_creds_url probe_out="" svc_ip="" setup_url="" current_hosts="" setup_path preview_url ssh_ctl_dir ssh_ctl_path
-  vm_name="$(terraform -chdir="${tf_dir}" output -raw vm_name)"
-  vm_zone="$(terraform -chdir="${tf_dir}" output -raw vm_zone)"
-  oauth_consent_url="$(terraform -chdir="${tf_dir}" output -raw google_oauth_consent_url)"
-  oauth_creds_url="$(terraform -chdir="${tf_dir}" output -raw google_oauth_credentials_url)"
+  vm_name="$("${tf_bin}" -chdir="${tf_dir}" output -raw vm_name)"
+  vm_zone="$("${tf_bin}" -chdir="${tf_dir}" output -raw vm_zone)"
+  oauth_consent_url="$("${tf_bin}" -chdir="${tf_dir}" output -raw google_oauth_consent_url)"
+  oauth_creds_url="$("${tf_bin}" -chdir="${tf_dir}" output -raw google_oauth_credentials_url)"
 
   ssh_ctl_dir="$(mktemp -d)"; ssh_ctl_path="${ssh_ctl_dir}/ctl"
   # shellcheck disable=SC2064
