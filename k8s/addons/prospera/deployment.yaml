@@ -80,7 +80,7 @@ spec:
               cpu: 500m
               memory: 256Mi
             requests:
-              cpu: 25m
+              cpu: 10m
               memory: 64Mi
           volumeMounts:
             - mountPath: /var/run/secrets/pg-tls
@@ -128,7 +128,7 @@ spec:
               cpu: 200m
               memory: 256Mi
             requests:
-              cpu: 10m
+              cpu: 5m
               memory: 32Mi
           restartPolicy: Always
           startupProbe:

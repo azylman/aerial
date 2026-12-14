@@ -387,7 +387,7 @@ spec:
               cpu: 100m
               memory: 64Mi
             requests:
-              cpu: 10m
+              cpu: 5m
               memory: 16Mi
           securityContext:
             allowPrivilegeEscalation: false
@@ -409,7 +409,7 @@ spec:
               cpu: 500m
               memory: 512Mi
             requests:
-              cpu: 50m
+              cpu: 25m
               memory: 64Mi
           volumeMounts:
             - mountPath: /var/log
@@ -534,7 +534,7 @@ spec:
               cpu: 100m
               memory: 128Mi
             requests:
-              cpu: 10m
+              cpu: 5m
               memory: 32Mi
           volumeMounts:
             - mountPath: /host/proc
@@ -1019,7 +1019,7 @@ spec:
       cpu: "1"
       memory: 1Gi
     requests:
-      cpu: 50m
+      cpu: 25m
       memory: 256Mi
   extraArgs:
     loggerFormat: json
@@ -1075,7 +1075,7 @@ spec:
       cpu: 200m
       memory: 256Mi
     requests:
-      cpu: 25m
+      cpu: 10m
       memory: 64Mi
   extraArgs:
     loggerFormat: json
@@ -1155,7 +1155,7 @@ spec:
               cpu: "2"
               memory: 2Gi
             requests:
-              cpu: 50m
+              cpu: 25m
               memory: 256Mi
           volumeMounts:
             - mountPath: /storage
@@ -1252,7 +1252,7 @@ spec:
               cpu: "2"
               memory: 2Gi
             requests:
-              cpu: 50m
+              cpu: 25m
               memory: 256Mi
           volumeMounts:
             - mountPath: /storage
@@ -1421,7 +1421,7 @@ spec:
               cpu: 200m
               memory: 64Mi
             requests:
-              cpu: 10m
+              cpu: 5m
               memory: 16Mi
           securityContext:
             allowPrivilegeEscalation: false
@@ -1485,7 +1485,7 @@ spec:
               cpu: "1"
               memory: 512Mi
             requests:
-              cpu: 50m
+              cpu: 25m
               memory: 96Mi
           securityContext:
             allowPrivilegeEscalation: false
@@ -1638,7 +1638,7 @@ spec:
               cpu: 500m
               memory: 512Mi
             requests:
-              cpu: 25m
+              cpu: 10m
               memory: 64Mi
           volumeMounts:
             - mountPath: /tmp/perses-db
@@ -1693,7 +1693,7 @@ spec:
               cpu: 200m
               memory: 256Mi
             requests:
-              cpu: 10m
+              cpu: 5m
               memory: 32Mi
           restartPolicy: Always
           startupProbe:
@@ -1746,7 +1746,7 @@ spec:
               cpu: 200m
               memory: 256Mi
             requests:
-              cpu: 10m
+              cpu: 5m
               memory: 32Mi
           restartPolicy: Always
           startupProbe:
@@ -2135,7 +2135,7 @@ spec:
               cpu: 200m
               memory: 256Mi
             requests:
-              cpu: 25m
+              cpu: 10m
               memory: 64Mi
           volumeMounts:
             - mountPath: /etc/kubernetes-mcp-server/config.toml
@@ -2227,7 +2227,7 @@ spec:
               cpu: 200m
               memory: 512Mi
             requests:
-              cpu: 25m
+              cpu: 10m
               memory: 64Mi
           volumeMounts:
             - mountPath: /config/tracing
@@ -2320,7 +2320,7 @@ spec:
               cpu: 500m
               memory: 512Mi
             requests:
-              cpu: 25m
+              cpu: 10m
               memory: 64Mi
 ---
 apiVersion: v1
@@ -2408,7 +2408,7 @@ spec:
               cpu: 500m
               memory: 256Mi
             requests:
-              cpu: 25m
+              cpu: 10m
               memory: 64Mi
           volumeMounts:
             - mountPath: /config/config.yaml
@@ -2489,7 +2489,7 @@ spec:
               cpu: 500m
               memory: 2Gi
             requests:
-              cpu: 25m
+              cpu: 10m
               memory: 128Mi
 
 ---
@@ -2555,7 +2555,7 @@ spec:
               cpu: 500m
               memory: 2Gi
             requests:
-              cpu: 25m
+              cpu: 10m
               memory: 128Mi
 ---
 apiVersion: v1
@@ -2620,7 +2620,7 @@ spec:
               cpu: 500m
               memory: 2Gi
             requests:
-              cpu: 25m
+              cpu: 10m
               memory: 64Mi
 ---
 apiVersion: v1
@@ -2694,7 +2694,7 @@ spec:
               cpu: 200m
               memory: 256Mi
             requests:
-              cpu: 25m
+              cpu: 10m
               memory: 64Mi
           volumeMounts:
             - mountPath: /config/tracing
@@ -2799,7 +2799,7 @@ spec:
               cpu: 500m
               memory: 512Mi
             requests:
-              cpu: 25m
+              cpu: 10m
               memory: 64Mi
           volumeMounts:
             - mountPath: /app/vikunja/files
@@ -2883,7 +2883,7 @@ spec:
               cpu: 100m
               memory: 128Mi
             requests:
-              cpu: 10m
+              cpu: 5m
               memory: 32Mi
           volumeMounts:
             - mountPath: /var/run/secrets/pg-tls
@@ -2930,7 +2930,7 @@ spec:
               cpu: 200m
               memory: 256Mi
             requests:
-              cpu: 25m
+              cpu: 10m
               memory: 64Mi
           volumeMounts:
             - mountPath: /var/run/secrets/pg-tls
