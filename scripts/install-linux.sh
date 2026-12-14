@@ -35,12 +35,8 @@ install_linux() {
     *) echo "unsupported Linux architecture: ${arch}" >&2; return 1 ;;
   esac
   local kvm_path="${AERIAL_KVM_PATH:-/dev/kvm}"
-  if [[ ! -e "${kvm_path}" ]]; then
-    echo "KVM device not found at ${kvm_path}. Hardware virtualization (KVM) is required; non-KVM VPS instances are not supported." >&2; return 1
-  fi
-  if [[ ! -r "${kvm_path}" || ! -w "${kvm_path}" ]]; then
-    echo "Cannot access ${kvm_path} (read/write required). Add your user to the kvm group: sudo usermod -aG kvm \"\$USER\" && newgrp kvm" >&2; return 1
-  fi
+  [[ -e "${kvm_path}" ]] || { echo "KVM device not found at ${kvm_path}. Hardware virtualization (KVM) is required; non-KVM VPS instances are not supported." >&2; return 1; }
+  [[ -r "${kvm_path}" && -w "${kvm_path}" ]] || { echo "Cannot access ${kvm_path} (read/write required). Add your user to the kvm group: sudo usermod -aG kvm \"\$USER\" && newgrp kvm" >&2; return 1; }
   local req_cmd
   for req_cmd in "${qemu_bin}" qemu-img ssh; do
     command -v "${req_cmd}" >/dev/null 2>&1 || { echo "missing required dependency: ${req_cmd}" >&2; return 1; }
@@ -50,7 +46,7 @@ install_linux() {
     if [[ -n "${AERIAL_UEFI_PATH:-}" ]]; then
       [[ -f "${AERIAL_UEFI_PATH}" ]] && uefi_found="${AERIAL_UEFI_PATH}"
     else
-      for candidate in /usr/share/AAVMF/AAVMF_CODE.fd /usr/share/qemu-efi-aarch64/QEMU_EFI.fd /usr/share/edk2/aarch64/QEMU_EFI.fd /usr/share/OVMF/AAVMF_CODE.fd /usr/share/edk2-armvirt/aarch64/QEMU_EFI.fd; do
+      for candidate in /usr/share/AAVMF/AAVMF_CODE.fd /usr/share/qemu-efi-aarch64/QEMU_EFI.fd /usr/share/edk2/aarch64/QEMU_EFI.fd; do
         [[ -f "${candidate}" ]] && { uefi_found="${candidate}"; break; }
       done
     fi
@@ -81,6 +77,9 @@ install_linux() {
   tar -xzf "${work_dir}/${archive}" -C "${stage_dir}"
   [[ -x "${stage_dir}/aerial/bin/aerial" ]] || { rm -rf "${stage_dir}"; echo "extracted archive missing aerial/bin/aerial" >&2; return 1; }
   if [[ -e "${install_dir}" ]]; then
+    if [[ ! -d "${install_dir}" ]] || { [[ -n "$(ls -A "${install_dir}")" ]] && [[ ! ( -f "${install_dir}/bin/aerial" && -f "${install_dir}/lima/bin/limactl" ) ]]; }; then
+      rm -rf "${stage_dir}"; echo "refusing to overwrite ${install_dir} (not an empty dir or existing Aerial CLI install)" >&2; return 1
+    fi
     backup_dir="${parent_dir}/.aerial-cli-backup.$$"; rm -rf "${backup_dir}"; mv "${install_dir}" "${backup_dir}"
   fi
   if mv "${stage_dir}/aerial" "${install_dir}"; then

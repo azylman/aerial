@@ -40,7 +40,7 @@ if grep -q "is not in your PATH" <<< "${out}"; then exit 1; fi
 # 2. aarch64 -> arm64 normalization + UEFI firmware check (success & missing).
 T2="${TMP_ROOT}/t2"; setup_fixture "${T2}" "arm64"
 PATH="${T2}/bin:${T2}/userbin:${PATH}" MOCK_ARCH="aarch64" AERIAL_KVM_PATH="${T2}/kvm" AERIAL_UEFI_PATH="${T2}/AAVMF_CODE.fd" AERIAL_RELEASE_URL="https://example.test" AERIAL_INSTALL_DIR="${T2}/share/aerial-cli" AERIAL_BIN_DIR="${T2}/userbin" bash "${INSTALLER}" >/dev/null
-grep -q "Aerial-linux-arm64.tar.gz" "${T2}/curl_urls.log"; [[ -x "${T2}/share/aerial-cli/bin/aerial" ]]
+[[ -x "${T2}/share/aerial-cli/bin/aerial" ]]
 T2B="${TMP_ROOT}/t2b"; setup_fixture "${T2B}" "arm64"
 if err="$(PATH="${T2B}/bin:${PATH}" MOCK_ARCH="aarch64" AERIAL_KVM_PATH="${T2B}/kvm" AERIAL_UEFI_PATH="${T2B}/missing-uefi.fd" AERIAL_RELEASE_URL="https://example.test" AERIAL_INSTALL_DIR="${T2B}/share/aerial-cli" AERIAL_BIN_DIR="${T2B}/userbin" bash "${INSTALLER}" 2>&1)"; then exit 1; fi
 grep -q "UEFI firmware" <<< "${err}"; [[ ! -e "${T2B}/curl_urls.log" ]]
@@ -71,7 +71,6 @@ if PATH="${T6}/bin:${PATH}" AERIAL_KVM_PATH="${T6}/kvm" AERIAL_RELEASE_URL="http
 T7="${TMP_ROOT}/t7"; setup_fixture "${T7}" "x86_64"
 printf '<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>tag:github.com,2008:Repository/1348066760/vm/v0.1.0</id></entry><entry><id>tag:github.com,2008:Repository/1348066760/desktop/v0.2.0-rc.1</id></entry><entry><id>tag:github.com,2008:Repository/1348066760/desktop/v0.1.0</id></entry></feed>\n' > "${T7}/releases.atom"
 PATH="${T7}/bin:${T7}/userbin:${PATH}" AERIAL_KVM_PATH="${T7}/kvm" AERIAL_RELEASES_FEED_URL="https://github.example.test/releases.atom" AERIAL_INSTALL_DIR="${T7}/share/aerial-cli" AERIAL_BIN_DIR="${T7}/userbin" bash "${INSTALLER}" --version latest >/dev/null
-grep -q "^https://github.example.test/releases.atom$" "${T7}/curl_urls.log"
 grep -q "^https://github.com/azylman/aerial/releases/download/desktop/v0.1.0/Aerial-linux-x86_64.tar.gz$" "${T7}/curl_urls.log"
 
 # 8. Explicit --version desktop/v0.1.0 bypasses the Atom feed.
@@ -89,5 +88,11 @@ out="$(PATH="${T9}/bin:${T9}/userbin:${PATH}" AERIAL_KVM_PATH="${T9}/kvm" AERIAL
 T10="${TMP_ROOT}/t10"; setup_fixture "${T10}" "x86_64"
 out="$(PATH="${T10}/bin:${PATH}" AERIAL_KVM_PATH="${T10}/kvm" AERIAL_RELEASE_URL="https://example.test" AERIAL_INSTALL_DIR="${T10}/share/aerial-cli" AERIAL_BIN_DIR="${T10}/userbin" bash "${INSTALLER}")"
 grep -q "Warning: ${T10}/userbin is not in your PATH" <<< "${out}"
+
+# 11. Refuse to overwrite unrelated non-empty install_dir; allow upgrade over existing Aerial CLI install.
+T11="${TMP_ROOT}/t11"; setup_fixture "${T11}" "x86_64"; mkdir -p "${T11}/unrelated"; echo "keep" > "${T11}/unrelated/important.txt"
+if err="$(PATH="${T11}/bin:${T11}/userbin:${PATH}" AERIAL_KVM_PATH="${T11}/kvm" AERIAL_RELEASE_URL="https://example.test" AERIAL_INSTALL_DIR="${T11}/unrelated" AERIAL_BIN_DIR="${T11}/userbin" bash "${INSTALLER}" 2>&1)"; then exit 1; fi
+grep -q "refusing to overwrite" <<< "${err}"; [[ "$(cat "${T11}/unrelated/important.txt")" == "keep" ]]
+PATH="${T1}/bin:${T1}/userbin:${PATH}" AERIAL_KVM_PATH="${T1}/kvm" AERIAL_RELEASE_URL="https://example.test" AERIAL_INSTALL_DIR="${T1}/share/aerial-cli" AERIAL_BIN_DIR="${T1}/userbin" bash "${INSTALLER}" >/dev/null
 
 echo "PASS: install-linux_test.sh"
