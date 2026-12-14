@@ -16,12 +16,20 @@ import (
 
 const systemdUnitName = "aerial-vm.service"
 
+func quoteSystemdExecArg(arg string) string {
+	escaped := strings.ReplaceAll(arg, `\`, `\\`)
+	escaped = strings.ReplaceAll(escaped, `"`, `\"`)
+	escaped = strings.ReplaceAll(escaped, `%`, `%%`)
+	return `"` + escaped + `"`
+}
+
 // RenderSystemdUnit generates the systemd --user unit file for auto-starting the Aerial VM.
 func RenderSystemdUnit(execPath string) (string, error) {
 	trimmed := strings.TrimSpace(execPath)
 	if trimmed == "" {
 		return "", oops.In(errDomain).New("executable path is required to render systemd unit")
 	}
+	quotedExec := quoteSystemdExecArg(trimmed)
 	return fmt.Sprintf(`[Unit]
 Description=Aerial Local Kubernetes VM
 After=network-online.target
@@ -37,7 +45,7 @@ ExecStop=%s stop
 
 [Install]
 WantedBy=default.target
-`, trimmed, trimmed), nil
+`, quotedExec, quotedExec), nil
 }
 
 func systemdUnitPath(homeDir string) string {

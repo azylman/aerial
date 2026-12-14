@@ -470,8 +470,13 @@ func (c *CLI) runUp(ctx context.Context, args []string) error {
 		return err
 	}
 
+	installed := st.State != "" && st.State != vm.VMStateNotInstalled
+	if installed && visited["disk"] && cfg.DiskGiB != prevCfg.DiskGiB {
+		return oops.In(errDomain).With("disk_gib", cfg.DiskGiB).New("--disk cannot be changed on an already-installed VM; run 'aerial reset' first to recreate with a new disk size")
+	}
+
 	var imagePath string
-	if st.State == "" || st.State == vm.VMStateNotInstalled {
+	if !installed {
 		var progressFn installer.ProgressFunc
 		if !*noProgress {
 			lastPct := -1
@@ -492,10 +497,6 @@ func (c *CLI) runUp(ctx context.Context, args []string) error {
 		}
 	}
 
-	if err := c.saveConfig(cfg); err != nil {
-		return err
-	}
-
 	vmCfg, err := c.buildVMConfig(cfg, imagePath)
 	if err != nil {
 		return err
@@ -504,8 +505,7 @@ func (c *CLI) runUp(ctx context.Context, args []string) error {
 	configChanged := cfg.WizardBind != prevCfg.WizardBind ||
 		cfg.Profile != prevCfg.Profile ||
 		cfg.CPUs != prevCfg.CPUs ||
-		cfg.MemoryGiB != prevCfg.MemoryGiB ||
-		cfg.DiskGiB != prevCfg.DiskGiB
+		cfg.MemoryGiB != prevCfg.MemoryGiB
 	if st.State == vm.VMStateRunning && configChanged {
 		if err := driver.Restart(ctx, vmCfg); err != nil {
 			return err
@@ -514,6 +514,10 @@ func (c *CLI) runUp(ctx context.Context, args []string) error {
 		if err := driver.Start(ctx, vmCfg); err != nil {
 			return err
 		}
+	}
+
+	if err := c.saveConfig(cfg); err != nil {
+		return err
 	}
 
 	rawWizardURL, err := driver.ReadWizardURL(ctx)

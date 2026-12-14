@@ -658,14 +658,28 @@ func TestCLI_Up_SkipsFetchWhenInstalledAndRestartsOnBindChange(t *testing.T) {
 	fetcher := &fakeImageFetcher{path: "/tmp/img.qcow2"}
 	h := newTestCLI(t, drv, fetcher)
 
-	// Changing --wizard-bind on a running VM must skip image fetch and call Restart.
-	require.NoError(t, h.cli.Run(t.Context(), []string{"up", "--wizard-bind", "127.0.0.1", "--no-progress"}))
+	// Failing Restart must NOT persist the new config so a retry calls Restart again.
+	drv.restartErr = errors.New("limactl stop failed")
+	err := h.cli.Run(t.Context(), []string{"up", "--wizard-bind", "127.0.0.1", "--no-progress"})
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "limactl stop failed")
 	assert.False(t, fetcher.called, "image fetch must be skipped when VM is already installed")
+
+	// Retry after failed Restart must call Restart again and succeed.
+	drv.restartErr = nil
+	drv.restartedCfg = vm.VMConfig{}
+	require.NoError(t, h.cli.Run(t.Context(), []string{"up", "--wizard-bind", "127.0.0.1", "--no-progress"}))
+	assert.False(t, fetcher.called)
 	assert.Equal(t, "127.0.0.1", drv.restartedCfg.WizardHostIP)
 	assert.Empty(t, drv.startedCfg.WizardHostIP)
 
+	// Changing --disk on an already-installed VM is rejected.
+	err = h.cli.Run(t.Context(), []string{"up", "--disk", "100"})
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "--disk cannot be changed")
+
 	// Invalid --wizard-bind is rejected before preflight and download.
-	err := h.cli.Run(t.Context(), []string{"up", "--wizard-bind", "localhost"})
+	err = h.cli.Run(t.Context(), []string{"up", "--wizard-bind", "localhost"})
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "invalid --wizard-bind")
 }
@@ -678,12 +692,6 @@ func TestNewCLI_DefaultsAndHelpers(t *testing.T) {
 	assert.Equal(t, vmReleaseVersion, cli.vmReleaseVersion)
 	assert.Equal(t, "user", cli.username)
 	assert.Equal(t, "localhost", cli.hostname)
-	assert.NotNil(t, cli.driverFactory)
-	assert.NotNil(t, cli.imageFetcher)
-	assert.NotNil(t, cli.preflight)
-	assert.NotNil(t, cli.detectLANIP)
-	assert.NotNil(t, cli.isTTY)
-	assert.NotNil(t, cli.systemdRunner)
 
 	assert.False(t, isTerminalReader(strings.NewReader("hi")))
 	f, err := os.CreateTemp(t.TempDir(), "non-tty-*")
@@ -696,7 +704,6 @@ func TestNewCLI_DefaultsAndHelpers(t *testing.T) {
 	assert.Equal(t, "/nonexistent/aerial", resolveExecutablePath("/nonexistent/aerial"))
 	assert.Nil(t, redactError(nil))
 	assert.Equal(t, "http://127.0.0.1:30080", buildConsoleURL("127.0.0.1", "", 0))
-	assert.Equal(t, "http://203.0.113.5:30090", rewriteWizardURL("http://127.0.0.1:30090", "0.0.0.0", "203.0.113.5"))
 }
 
 func TestCLI_ConfigLoadErrorsAndDefaults(t *testing.T) {

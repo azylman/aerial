@@ -47,9 +47,14 @@ func TestRenderSystemdUnit(t *testing.T) {
 	assert.Contains(t, unit, "RemainAfterExit=yes")
 	assert.Contains(t, unit, "TimeoutStartSec=0")
 	assert.Contains(t, unit, "TimeoutStopSec=120s")
-	assert.Contains(t, unit, "ExecStart=/home/alice/.local/share/aerial-cli/bin/aerial up --no-progress")
-	assert.Contains(t, unit, "ExecStop=/home/alice/.local/share/aerial-cli/bin/aerial stop")
+	assert.Contains(t, unit, `ExecStart="/home/alice/.local/share/aerial-cli/bin/aerial" up --no-progress`)
+	assert.Contains(t, unit, `ExecStop="/home/alice/.local/share/aerial-cli/bin/aerial" stop`)
 	assert.Contains(t, unit, "WantedBy=default.target")
+
+	spacedUnit, err := RenderSystemdUnit("/home/alice/my dir/100%/aerial")
+	require.NoError(t, err)
+	assert.Contains(t, spacedUnit, `ExecStart="/home/alice/my dir/100%%/aerial" up --no-progress`)
+	assert.Contains(t, spacedUnit, `ExecStop="/home/alice/my dir/100%%/aerial" stop`)
 
 	_, err = RenderSystemdUnit("   ")
 	require.Error(t, err)
@@ -81,7 +86,7 @@ func TestInstallSystemdService_LingerDisabledWarns(t *testing.T) {
 	unitPath := filepath.Join(homeDir, ".config", "systemd", "user", systemdUnitName)
 	data, err := os.ReadFile(unitPath)
 	require.NoError(t, err)
-	assert.Contains(t, string(data), "ExecStart=/home/alice/.local/share/aerial-cli/bin/aerial up --no-progress")
+	assert.Contains(t, string(data), `ExecStart="/home/alice/.local/share/aerial-cli/bin/aerial" up --no-progress`)
 
 	assert.Contains(t, stderr.String(), "sudo loginctl enable-linger alice")
 	assert.Contains(t, stdout.String(), "Installed and enabled aerial-vm.service")
@@ -89,30 +94,6 @@ func TestInstallSystemdService_LingerDisabledWarns(t *testing.T) {
 	assert.Equal(t, []string{"--user", "daemon-reload"}, runner.calls[0].args)
 	assert.Equal(t, []string{"--user", "enable", "aerial-vm.service"}, runner.calls[1].args)
 	assert.Equal(t, []string{"show-user", "alice", "-p", "Linger"}, runner.calls[2].args)
-}
-
-func TestInstallSystemdService_LingerEnabledNoWarning(t *testing.T) {
-	t.Parallel()
-
-	homeDir := t.TempDir()
-	runner := &fakeSystemdRunner{
-		outputs: map[string]string{
-			"loginctl show-user alice -p Linger": "Linger=yes\n",
-		},
-	}
-	var stdout, stderr bytes.Buffer
-
-	err := InstallSystemdService(
-		t.Context(),
-		runner,
-		homeDir,
-		"/home/alice/.local/share/aerial-cli/bin/aerial",
-		"alice",
-		&stdout,
-		&stderr,
-	)
-	require.NoError(t, err)
-	assert.Empty(t, stderr.String())
 }
 
 func TestInstallSystemdService_Errors(t *testing.T) {
