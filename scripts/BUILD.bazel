@@ -30,3 +30,9 @@ sh_test(
     srcs = ["aerial-pr_test.sh"],
     data = ["aerial-pr.sh"],
 )
+
+sh_test(
+    name = "quickstart_test",
+    srcs = ["quickstart_test.sh"],
+    data = ["quickstart.sh"],
+)
