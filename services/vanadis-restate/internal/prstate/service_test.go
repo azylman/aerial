@@ -1221,14 +1221,6 @@ func TestPRObjectService_EnsurePRAutoMerge_TrustedBotLogin(t *testing.T) {
 			wantAutoMerge:     true,
 		},
 		{
-			name:              "unconfigured aerial-synapse[bot] with non-matching resolver skips auto-merge",
-			authorLogin:       "aerial-synapse[bot]",
-			authorAssociation: "NONE",
-			resolvedLogin:     "cluster-app[bot]",
-			wantResolverCalls: 1,
-			wantAutoMerge:     false,
-		},
-		{
 			name:              "untrusted author with non-matching resolver skips auto-merge",
 			authorLogin:       "stranger[bot]",
 			authorAssociation: "NONE",

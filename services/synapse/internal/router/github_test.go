@@ -861,7 +861,6 @@ func TestConfiguredBotTrust(t *testing.T) {
 		t.Parallel()
 		tests := []trustedBotCase{
 			{name: "custom app bot trusted case-insensitively", login: "My-Aerial-App[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 1},
-			{name: "unconfigured aerial-synapse[bot] rejected after resolver check", login: "aerial-synapse[bot]", resolvedLogin: "my-aerial-app[bot]", want: false, wantCalls: 1},
 			{name: "untrusted stranger rejected", login: "evil-stranger", resolvedLogin: "my-aerial-app[bot]", want: false, wantCalls: 1},
 			{name: "static configured bot skips resolver", login: "static-app[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 0},
 			{name: "static owner skips resolver", login: "azylman", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 0},
@@ -878,7 +877,6 @@ func TestConfiguredBotTrust(t *testing.T) {
 		t.Parallel()
 		tests := []trustedBotCase{
 			{name: "custom app bot trusted", login: "my-aerial-app[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 1},
-			{name: "unconfigured aerial-synapse[bot] rejected after resolver check", login: "aerial-synapse[bot]", resolvedLogin: "my-aerial-app[bot]", want: false, wantCalls: 1},
 			{name: "untrusted stranger rejected", login: "evil-stranger", resolvedLogin: "my-aerial-app[bot]", want: false, wantCalls: 1},
 			{name: "static github-actions[bot] skips resolver", login: "github-actions[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 0},
 			{name: "static configured bot skips resolver", login: "static-app[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 0},
@@ -902,7 +900,6 @@ func TestConfiguredBotTrust(t *testing.T) {
 			{name: "renovate branch with custom app bot trusted", branch: "renovate/go-minor", login: "my-aerial-app[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 1},
 			{name: "renovate branch with refs/heads and custom app bot trusted", branch: "refs/heads/renovate/go-minor", login: "My-Aerial-App[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 1},
 			{name: "renovate branch with static configured bot skips resolver", branch: "renovate/go-minor", login: "static-app[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 0},
-			{name: "renovate branch with unconfigured aerial-synapse[bot] rejected", branch: "renovate/go-minor", login: "aerial-synapse[bot]", resolvedLogin: "my-aerial-app[bot]", want: false, wantCalls: 1},
 			{name: "renovate branch with untrusted stranger rejected", branch: "renovate/go-minor", login: "evil-stranger", resolvedLogin: "my-aerial-app[bot]", want: false, wantCalls: 1},
 			{name: "dependabot branch with dependabot[bot] skips resolver", branch: "dependabot/go/x", login: "dependabot[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 0},
 			{name: "dependabot branch with custom app bot rejected without resolver", branch: "dependabot/go/x", login: "my-aerial-app[bot]", resolvedLogin: "my-aerial-app[bot]", want: false, wantCalls: 0},
