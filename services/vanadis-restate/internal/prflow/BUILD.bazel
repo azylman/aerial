@@ -37,6 +37,7 @@ go_test(
         "//pkg/prwire",
         "//pkg/pubsub",
         "//pkg/pubsubtest",
+        "//services/vanadis-restate/internal/ericlient",
         "//services/vanadis-restate/internal/eritest",
         "//services/vanadis-restate/internal/executor",
         "//services/vanadis-restate/internal/model",

@@ -15,6 +15,7 @@ import (
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/githubapitest"
 	"github.com/azylman/aerial/pkg/prwire"
+	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/eritest"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
@@ -394,6 +395,122 @@ func TestFlow_HandleCIFailureEvent_LateFailureWhenNoTurnActiveStartsTrackedTurn(
 	assert.Equal(t, "vanadis-c1-cifail-abcdef1234-2", eri.LastDispatch.ID)
 	assert.True(t, eri.LastDispatch.SkipIfActive)
 	assert.Len(t, spy.failCountCalls, 1)
+}
+
+type statusFaultEriClient struct {
+	*eritest.Client
+
+	statusErr error
+}
+
+func (c *statusFaultEriClient) DispatchStatus(ctx context.Context, chunkID string) (ericlient.DispatchSessionStatus, error) {
+	if c.statusErr != nil {
+		return ericlient.DispatchSessionStatus{}, c.statusErr
+	}
+	return c.Client.DispatchStatus(ctx, chunkID)
+}
+
+func TestFlow_HandleCIFailureEvent_SameSHAReFailureOnAlreadyFailedCheck(t *testing.T) {
+	t.Parallel()
+	statusErr := errors.New("eri status unavailable")
+	tests := []struct {
+		name             string
+		failCount        int
+		simulateActive   bool
+		activeDispatchID string
+		dispatchErr      error
+		statusErr        error
+		wantErr          error
+		wantDispatchID   string
+		wantFailCalls    int
+		wantFailed       []string
+		wantPromptSubstr string
+		wantWidget       bool
+	}{
+		{
+			name:             "active dispatch remains dedup no-op without consuming attempt budget",
+			failCount:        1,
+			simulateActive:   true,
+			activeDispatchID: "vanadis-c1-cifail-abcdef1234-1",
+			wantWidget:       true,
+		},
+		{
+			name:           "inactive dispatch below cap starts fresh tracked remediation and increments count",
+			failCount:      1,
+			simulateActive: false,
+			wantDispatchID: "vanadis-c1-cifail-abcdef1234-2",
+			wantFailCalls:  1,
+			wantWidget:     true,
+		},
+		{
+			name:           "concurrent turn becoming active during dispatch falls back to widget sync",
+			failCount:      1,
+			simulateActive: false,
+			dispatchErr:    eriwire.ErrDispatchActive,
+			wantDispatchID: "vanadis-c1-cifail-abcdef1234-2",
+			wantWidget:     true,
+		},
+		{
+			name:             "inactive dispatch at cap triggers cap reached and wakes thread",
+			failCount:        executor.MaxCIRemediationAttempts,
+			simulateActive:   false,
+			wantFailCalls:    1,
+			wantFailed:       []string{lifecycleCapFail},
+			wantPromptSubstr: "roborev",
+		},
+		{
+			name:      "chunk dispatch status error propagates for retry",
+			failCount: 1,
+			statusErr: statusErr,
+			wantErr:   statusErr,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			spy := &checkStatusSpyStore{failCount: tc.failCount}
+			spy.chunks = newSpyChunk(&model.VanadisChunk{
+				HeadSHA:       "abcdef1234",
+				RemediatedSHA: "abcdef1234",
+				SteeredChecks: []string{"roborev"},
+				CIChecks:      map[string]string{"roborev": "failed"},
+			}, tc.failCount)
+			baseEri := &eritest.Client{
+				DispatchErr:      tc.dispatchErr,
+				SimulateActive:   tc.simulateActive,
+				ActiveDispatchID: tc.activeDispatchID,
+			}
+			eri := &statusFaultEriClient{Client: baseEri, statusErr: tc.statusErr}
+			exec := executor.NewExecutor(t.TempDir(), eri, nil, "token", "example-owner", nil)
+			f := NewFlow(spy, exec)
+
+			err := f.HandlePREventType(context.Background(), "b1", "c1", "ci_failed", ciFailEv("roborev", "abcdef1234"))
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
+				assert.Nil(t, baseEri.LastDispatch)
+				assert.Empty(t, spy.failCountCalls)
+				return
+			}
+			require.NoError(t, err)
+			assert.Len(t, spy.failCountCalls, tc.wantFailCalls)
+			assert.Equal(t, tc.wantFailed, spy.failed)
+			if tc.wantDispatchID != "" {
+				require.NotNil(t, baseEri.LastDispatch)
+				assert.Equal(t, tc.wantDispatchID, baseEri.LastDispatch.ID)
+				assert.True(t, baseEri.LastDispatch.SkipIfActive)
+			} else {
+				assert.Nil(t, baseEri.LastDispatch)
+			}
+			if tc.wantPromptSubstr != "" {
+				assert.Contains(t, baseEri.LastPrompt, tc.wantPromptSubstr)
+				assert.Equal(t, "c1", baseEri.LastCancel)
+			}
+			if tc.wantWidget {
+				assert.NotNil(t, baseEri.LastUpsertCard)
+			}
+		})
+	}
 }
 
 func TestDispatchedCheckKeysForHeadAndRecord(t *testing.T) {
