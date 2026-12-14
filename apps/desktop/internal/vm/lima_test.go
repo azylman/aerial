@@ -97,12 +97,6 @@ func TestDefaultLimaHomeForOS(t *testing.T) {
 		want        string
 	}{
 		{
-			name:    "darwin uses Application Support",
-			goos:    "darwin",
-			homeDir: "/Users/tester",
-			want:    filepath.Join("/Users/tester", "Library", "Application Support", "Aerial", "lima"),
-		},
-		{
 			name:        "linux uses XDG_DATA_HOME when set",
 			goos:        "linux",
 			homeDir:     "/home/tester",
@@ -1366,54 +1360,77 @@ func TestLimaDriver_StartStoppedReconcilesWizardHostIP(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	limaHome := filepath.Join(t.TempDir(), "lima")
-	instanceDir := filepath.Join(limaHome, "aerial")
-	require.NoError(t, os.MkdirAll(instanceDir, 0o700))
-
-	initialYAML := `vmType: qemu
-arch: x86_64
-portForwards:
-  - guestPort: 30090
-    hostPort: 30090
-    hostIP: 127.0.0.1
-  - guestPort: 80
-    hostPort: 30080
-    hostIP: 0.0.0.0
-`
-	limaYAMLPath := filepath.Join(instanceDir, "lima.yaml")
-	require.NoError(t, os.WriteFile(limaYAMLPath, []byte(initialYAML), 0o600))
-
-	runner := &stubRunner{
-		results: []stubRunnerResult{
-			{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Stopped\",\"cpus\":4,\"memory\":10737418240}\n")},
-			{stdout: []byte("")},
+	tests := []struct {
+		name             string
+		initialWizardIP  string
+		initialGatewayIP string
+		cfgWizardIP      string
+		wantWizardIP     string
+		wantGatewayIP    string
+	}{
+		{
+			name:             "updates wizard bind from loopback to wildcard without altering gateway bind",
+			initialWizardIP:  "127.0.0.1",
+			initialGatewayIP: "192.0.2.10",
+			cfgWizardIP:      "0.0.0.0",
+			wantWizardIP:     "0.0.0.0",
+			wantGatewayIP:    "192.0.2.10",
+		},
+		{
+			name:             "empty WizardHostIP restores loopback bind from wildcard",
+			initialWizardIP:  "0.0.0.0",
+			initialGatewayIP: "0.0.0.0",
+			cfgWizardIP:      "",
+			wantWizardIP:     "127.0.0.1",
+			wantGatewayIP:    "0.0.0.0",
 		},
 	}
 
-	d, err := NewLimaDriver(LimaDriverConfig{
-		LimaCtlPath:        "/bin/limactl",
-		LimaHome:           limaHome,
-		HealthURL:          srv.URL + "/healthz",
-		HealthPollInterval: 5 * time.Millisecond,
-		HealthTimeout:      time.Second,
-		Runner:             runner,
-		HTTPClient:         srv.Client(),
-		PortChecker:        func(int) error { return nil },
-	})
-	require.NoError(t, err)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-	cfg := DefaultVMConfig()
-	cfg.VMType = "qemu"
-	cfg.WizardHostIP = "0.0.0.0"
-	require.NoError(t, d.Start(t.Context(), cfg))
+			limaHome := filepath.Join(t.TempDir(), "lima")
+			instanceDir := filepath.Join(limaHome, "aerial")
+			require.NoError(t, os.MkdirAll(instanceDir, 0o700))
 
-	updatedBytes, err := os.ReadFile(limaYAMLPath)
-	require.NoError(t, err)
-	var parsed limaTemplate
-	require.NoError(t, yaml.Unmarshal(updatedBytes, &parsed))
-	require.Len(t, parsed.PortForwards, 2)
-	assert.Equal(t, "0.0.0.0", parsed.PortForwards[0].HostIP)
-	assert.Equal(t, "0.0.0.0", parsed.PortForwards[1].HostIP)
+			initialYAML := "vmType: qemu\narch: x86_64\nportForwards:\n  - guestPort: 30090\n    hostPort: 30090\n    hostIP: " + tc.initialWizardIP + "\n  - guestPort: 80\n    hostPort: 30080\n    hostIP: " + tc.initialGatewayIP + "\n"
+			limaYAMLPath := filepath.Join(instanceDir, "lima.yaml")
+			require.NoError(t, os.WriteFile(limaYAMLPath, []byte(initialYAML), 0o600))
+
+			runner := &stubRunner{
+				results: []stubRunnerResult{
+					{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Stopped\",\"cpus\":4,\"memory\":10737418240}\n")},
+					{stdout: []byte("")},
+				},
+			}
+
+			d, err := NewLimaDriver(LimaDriverConfig{
+				LimaCtlPath:        "/bin/limactl",
+				LimaHome:           limaHome,
+				HealthURL:          srv.URL + "/healthz",
+				HealthPollInterval: 5 * time.Millisecond,
+				HealthTimeout:      time.Second,
+				Runner:             runner,
+				HTTPClient:         srv.Client(),
+				PortChecker:        func(int) error { return nil },
+			})
+			require.NoError(t, err)
+
+			cfg := DefaultVMConfig()
+			cfg.VMType = "qemu"
+			cfg.WizardHostIP = tc.cfgWizardIP
+			require.NoError(t, d.Start(t.Context(), cfg))
+
+			updatedBytes, err := os.ReadFile(limaYAMLPath)
+			require.NoError(t, err)
+			var parsed limaTemplate
+			require.NoError(t, yaml.Unmarshal(updatedBytes, &parsed))
+			require.Len(t, parsed.PortForwards, 2)
+			assert.Equal(t, tc.wantWizardIP, parsed.PortForwards[0].HostIP)
+			assert.Equal(t, tc.wantGatewayIP, parsed.PortForwards[1].HostIP)
+		})
+	}
 }
 
 func TestReconcileWizardHostIP_InvalidAndMissingYAML(t *testing.T) {

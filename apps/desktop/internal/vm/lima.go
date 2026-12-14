@@ -586,15 +586,17 @@ func (d *LimaDriver) Start(ctx context.Context, cfg VMConfig) error {
 				return err
 			}
 		}
-		if desiredHostIP := strings.TrimSpace(cfg.WizardHostIP); desiredHostIP != "" {
-			instanceYAML := filepath.Join(d.limaHome, d.instanceName, "lima.yaml")
-			updated, err := reconcileWizardHostIP(instanceYAML, cfg.WizardPort, desiredHostIP)
-			if err != nil {
-				return err
-			}
-			if updated {
-				d.emitLog(fmt.Sprintf("Updated wizard port forward bind address to %s in %s", desiredHostIP, instanceYAML))
-			}
+		desiredHostIP := strings.TrimSpace(cfg.WizardHostIP)
+		if desiredHostIP == "" {
+			desiredHostIP = "127.0.0.1"
+		}
+		instanceYAML := filepath.Join(d.limaHome, d.instanceName, "lima.yaml")
+		updated, err := reconcileWizardHostIP(instanceYAML, cfg.WizardPort, desiredHostIP)
+		if err != nil {
+			return err
+		}
+		if updated {
+			d.emitLog(fmt.Sprintf("Updated wizard port forward bind address to %s in %s", desiredHostIP, instanceYAML))
 		}
 		d.emitProgress("booting", "Starting Aerial...", "Preparing local environment...")
 		d.emitLog(fmt.Sprintf("Running limactl start for instance %q", d.instanceName))

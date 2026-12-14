@@ -106,7 +106,7 @@ func CheckLinuxKVMPrereqs(opts LinuxPreflightOptions) error {
 	if isARM64 {
 		foundFirmware := false
 		for _, fwPath := range arm64UEFIFirmwarePaths {
-			if info, err := statFn(fwPath); err == nil && (info == nil || !info.IsDir()) {
+			if info, err := statFn(fwPath); err == nil && !info.IsDir() {
 				foundFirmware = true
 				break
 			}

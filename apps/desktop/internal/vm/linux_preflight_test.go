@@ -3,6 +3,7 @@ package vm
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -135,6 +136,11 @@ func TestCheckLinuxKVMPrereqs(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
+			dummyFile := filepath.Join(t.TempDir(), "file")
+			require.NoError(t, os.WriteFile(dummyFile, []byte("ok"), 0o600))
+			realFileInfo, err := os.Stat(dummyFile)
+			require.NoError(t, err)
+
 			opts := LinuxPreflightOptions{
 				Arch: tc.arch,
 				Stat: func(path string) (os.FileInfo, error) {
@@ -142,7 +148,7 @@ func TestCheckLinuxKVMPrereqs(t *testing.T) {
 						return nil, tc.kvmStatErr
 					}
 					if tc.existingFiles[path] {
-						return nil, nil
+						return realFileInfo, nil
 					}
 					return nil, os.ErrNotExist
 				},
@@ -158,7 +164,7 @@ func TestCheckLinuxKVMPrereqs(t *testing.T) {
 				},
 			}
 
-			err := CheckLinuxKVMPrereqs(opts)
+			err = CheckLinuxKVMPrereqs(opts)
 			if tc.wantErrContain != "" {
 				require.ErrorContains(t, err, tc.wantErrContain)
 				return

@@ -173,14 +173,20 @@ func defaultCheckHostPortOnHost(hostIP string, port int) error {
 	if host == "" {
 		host = "127.0.0.1"
 	}
-	ln, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
-	if err != nil {
-		return oops.In(errDomain).
-			With("host_ip", host).
-			With("port", port).
-			Wrapf(err, "host port %d is already in use by another application; free the port and retry", port)
+	hosts := []string{host}
+	if host == "0.0.0.0" || host == "::" {
+		hosts = []string{"127.0.0.1", host}
 	}
-	_ = ln.Close()
+	for _, h := range hosts {
+		ln, err := net.Listen("tcp", net.JoinHostPort(h, strconv.Itoa(port)))
+		if err != nil {
+			return oops.In(errDomain).
+				With("host_ip", h).
+				With("port", port).
+				Wrapf(err, "host port %d is already in use by another application; free the port and retry", port)
+		}
+		_ = ln.Close()
+	}
 	return nil
 }
 
