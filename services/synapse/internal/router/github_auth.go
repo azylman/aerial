@@ -66,8 +66,8 @@ func WithGitHubTokenSource(src githubauth.TokenSource) RouterOption {
 	return func(o *routerOptions) { o.githubTokens = src }
 }
 
-// WithTrustedBotLogins configures static extra GitHub App bot logins trusted
-// alongside aerial-synapse[bot].
+// WithTrustedBotLogins configures static GitHub App bot logins trusted for
+// PR self-registration, RoboRev comments, and Renovate branch automation.
 func WithTrustedBotLogins(logins ...string) RouterOption {
 	return func(o *routerOptions) {
 		o.trustedBotLogins = append([]string(nil), logins...)

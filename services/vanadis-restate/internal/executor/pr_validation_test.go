@@ -309,9 +309,9 @@ func TestIsTrustedPRAuthor(t *testing.T) {
 	}{
 		{name: "owner login", login: "owner", association: "NONE", owner: "owner", want: true},
 		{name: "owner login with padding", login: "  owner  ", association: "", owner: "owner", want: true},
-		{name: "synapse bot login", login: "aerial-synapse[bot]", association: "NONE", owner: "owner", want: true},
-		{name: "synapse bot login mixed case with padding", login: "  Aerial-Synapse[Bot]  ", association: "NONE", owner: "owner", want: true},
+		{name: "unconfigured bot login rejected", login: "aerial-synapse[bot]", association: "NONE", owner: "owner", want: false},
 		{name: "static configured app bot", login: "custom-app[bot]", association: "NONE", owner: "owner", staticLogins: []string{"custom-app[bot]"}, want: true},
+		{name: "static configured app bot mixed case with padding", login: "  Custom-App[Bot]  ", association: "NONE", owner: "owner", staticLogins: []string{"custom-app[bot]"}, want: true},
 		{name: "resolved configured app bot", login: "lazy-app[bot]", association: "NONE", owner: "owner", resolvedLogin: "lazy-app[bot]", want: true},
 		{name: "member association", login: "teammate", association: "MEMBER", owner: "owner", want: true},
 		{name: "collaborator lowercase", login: "teammate", association: "collaborator", owner: "owner", want: true},
@@ -670,64 +670,6 @@ func TestEnsurePRBuildContext(t *testing.T) {
 			nodeID:      "PR_kwDO12345",
 			noToken:     true,
 			build:       model.VanadisBuild{ID: "b-1", Title: "Multi Build"},
-			chunks: []model.VanadisChunk{
-				{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
-				{ID: "c-2", ChunkIndex: 1, Repo: "owner/repo"},
-			},
-			chunk:       model.VanadisChunk{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
-			wantPatched: true,
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			runAutoMergeTestCase(t, tc)
-		})
-	}
-}
-
-func TestEnsurePRBuildContext_SynapseBot(t *testing.T) {
-	t.Parallel()
-	tests := []autoMergeTestCase{
-		{
-			name:        "same-repo pr enriches context",
-			initialBody: "Renovate PR description",
-			nodeID:      "PR_kwDO12345",
-			login:       "aerial-synapse[bot]",
-			association: "NONE",
-			build:       model.VanadisBuild{ID: "b-1", Title: "Multi Build"},
-			chunks: []model.VanadisChunk{
-				{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
-				{ID: "c-2", ChunkIndex: 1, Repo: "owner/repo"},
-			},
-			chunk:       model.VanadisChunk{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
-			wantPatched: true,
-		},
-		{
-			name:         "cross-repo fork pr skips context patch",
-			initialBody:  "Renovate fork PR description",
-			nodeID:       "PR_kwDO12345",
-			login:        "aerial-synapse[bot]",
-			association:  "NONE",
-			fork:         true,
-			headFullName: "fork/repo",
-			build:        model.VanadisBuild{ID: "b-1", Title: "Multi Build"},
-			chunks: []model.VanadisChunk{
-				{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
-				{ID: "c-2", ChunkIndex: 1, Repo: "owner/repo"},
-			},
-			chunk:       model.VanadisChunk{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
-			wantPatched: false,
-		},
-		{
-			name:         "same-repo pr on forked repo enriches context",
-			initialBody:  "Renovate same-repo PR on forked repo",
-			nodeID:       "PR_kwDO12345",
-			login:        "aerial-synapse[bot]",
-			association:  "NONE",
-			fork:         true,
-			headFullName: "owner/repo",
-			build:        model.VanadisBuild{ID: "b-1", Title: "Multi Build"},
 			chunks: []model.VanadisChunk{
 				{ID: "c-1", ChunkIndex: 0, Repo: "owner/repo"},
 				{ID: "c-2", ChunkIndex: 1, Repo: "owner/repo"},

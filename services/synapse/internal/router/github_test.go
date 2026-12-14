@@ -409,14 +409,16 @@ func TestFetchLatestRoboRevComment(t *testing.T) {
 	t.Parallel()
 	const head = "abcdef1234567890"
 	tests := []struct {
-		name     string
-		owner    string
-		prNumber int
-		ghCode   int
-		ghBody   string
-		want     string
+		name      string
+		owner     string
+		botLogins []string
+		prNumber  int
+		ghCode    int
+		ghBody    string
+		want      string
 	}{
-		{name: "latest matching roborev comment wins", prNumber: 7, ghCode: http.StatusOK, ghBody: `[{"user":{"login":"github-actions[bot]"},"body":"## roborev: old ` + "`abcdef1" + `"},{"user":{"login":"github-actions[bot]"},"body":"unrelated"},{"user":{"login":"aerial-synapse[bot]"},"body":"## roborev: newest ` + "`abcdef1" + `"}]`, want: "## roborev: newest `abcdef1"},
+		{name: "latest matching roborev comment wins", botLogins: []string{"custom-app[bot]"}, prNumber: 7, ghCode: http.StatusOK, ghBody: `[{"user":{"login":"github-actions[bot]"},"body":"## roborev: old ` + "`abcdef1" + `"},{"user":{"login":"github-actions[bot]"},"body":"unrelated"},{"user":{"login":"custom-app[bot]"},"body":"## roborev: newest ` + "`abcdef1" + `"}]`, want: "## roborev: newest `abcdef1"},
+		{name: "unconfigured bot roborev comment is ignored", prNumber: 7, ghCode: http.StatusOK, ghBody: `[{"user":{"login":"aerial-synapse[bot]"},"body":"## roborev: unconfigured ` + "`abcdef1" + `"}]`},
 		{name: "override comment from repo owner counts", owner: "azylman", prNumber: 7, ghCode: http.StatusOK, ghBody: `[{"user":{"login":"azylman"},"body":"## roborev-override for ` + head + `"}]`, want: "## roborev-override for " + head},
 		{name: "spoofed roborev comment from untrusted user is ignored", owner: "azylman", prNumber: 7, ghCode: http.StatusOK, ghBody: `[{"user":{"login":"evil-user"},"body":"## roborev: spoofed ` + "`abcdef1" + `"}]`},
 		{name: "spoofed override comment from untrusted user is ignored", owner: "azylman", prNumber: 7, ghCode: http.StatusOK, ghBody: `[{"user":{"login":"evil-user"},"body":"## roborev-override for ` + head + `"}]`},
@@ -432,6 +434,7 @@ func TestFetchLatestRoboRevComment(t *testing.T) {
 			var calls atomic.Int64
 			gh := githubBodyServer(t, tc.ghCode, tc.ghBody, &calls)
 			srv := newTestRouter(Config{GitHubAPIURL: gh.URL, GitHubOwner: tc.owner}, gh.Client(), nil)
+			srv.trustedBotLogins = tc.botLogins
 			assert.Equal(t, tc.want, strings.TrimSpace(srv.fetchLatestRoboRevComment(context.Background(), "example/aerial", tc.prNumber, head)), "fetchLatestRoboRevComment()")
 		})
 	}
@@ -694,7 +697,7 @@ func TestTrustedSelfRegistrationAuthor(t *testing.T) {
 		{name: "repo owner trusted", login: "Azylman", want: true},
 		{name: "configured auto-update author trusted", login: "mcarmody", want: true},
 		{name: "dependabot bot trusted", login: "dependabot[bot]", want: true},
-		{name: "aerial-synapse bot trusted", login: "aerial-synapse[bot]", want: true},
+		{name: "unconfigured bot login rejected", login: "aerial-synapse[bot]", want: false},
 		{name: "arbitrary external user rejected", login: "evil-user", want: false},
 	}
 	for _, tc := range tests {
@@ -713,6 +716,7 @@ func TestDependabotCIHealRegistration(t *testing.T) {
 		name      string
 		res       ResolvedGitHubEvent
 		prs       []GitHubCheckRunPR
+		botLogins []string
 		ghCode    int
 		ghBody    string
 		wantOK    bool
@@ -783,11 +787,19 @@ func TestDependabotCIHealRegistration(t *testing.T) {
 			wantOK: true, wantCalls: 1,
 		},
 		{
-			name:   "valid same-repo renovate pr registers",
+			name:      "valid same-repo renovate pr registers for configured bot",
+			res:       ResolvedGitHubEvent{Repo: "azylman/aerial", PRNumber: 42, Branch: "renovate/go-minor"},
+			prs:       []GitHubCheckRunPR{{Number: 42, Head: GitHubPRRef{Repo: &GitHubPRRepo{ID: 100}}, Base: GitHubPRRef{Repo: &GitHubPRRepo{ID: 100}}}},
+			botLogins: []string{"custom-app[bot]"},
+			ghCode:    http.StatusOK, ghBody: `{"number":42,"user":{"login":"custom-app[bot]"},"head":{"ref":"renovate/go-minor","repo":{"full_name":"azylman/aerial","fork":false}}}`,
+			wantOK: true, wantCalls: 1,
+		},
+		{
+			name:   "renovate branch by unconfigured bot does not register",
 			res:    ResolvedGitHubEvent{Repo: "azylman/aerial", PRNumber: 42, Branch: "renovate/go-minor"},
 			prs:    []GitHubCheckRunPR{{Number: 42, Head: GitHubPRRef{Repo: &GitHubPRRepo{ID: 100}}, Base: GitHubPRRef{Repo: &GitHubPRRepo{ID: 100}}}},
 			ghCode: http.StatusOK, ghBody: `{"number":42,"user":{"login":"aerial-synapse[bot]"},"head":{"ref":"renovate/go-minor","repo":{"full_name":"azylman/aerial","fork":false}}}`,
-			wantOK: true, wantCalls: 1,
+			wantOK: false, wantCalls: 1,
 		},
 		{
 			name:   "renovate branch by untrusted user does not register",
@@ -802,12 +814,37 @@ func TestDependabotCIHealRegistration(t *testing.T) {
 			var calls atomic.Int64
 			gh := githubBodyServer(t, tc.ghCode, tc.ghBody, &calls)
 			srv := newTestRouter(Config{Bots: defaultOwnerBots, SystemChannelID: sysChan, GitHubAPIURL: gh.URL}, gh.Client(), nil)
+			srv.trustedBotLogins = tc.botLogins
 			reg, ok, err := srv.dependabotCIHealRegistration(context.Background(), &tc.res, tc.prs)
 			require.Equal(t, tc.wantErr, err != nil, "dependabotCIHealRegistration() err = %v, wantErr %v", err, tc.wantErr)
 			require.Equal(t, tc.wantOK, ok, "dependabotCIHealRegistration() ok = %v, want %v (reg=%+v)", ok, tc.wantOK, reg)
 			if ok {
 				assert.Equal(t, reg.TargetID, sysChan)
 			}
+			assert.Equal(t, tc.wantCalls, calls.Load())
+		})
+	}
+}
+
+type trustedBotCase struct {
+	name          string
+	login         string
+	resolvedLogin string
+	want          bool
+	wantCalls     int64
+}
+
+func runTrustedBotCases(t *testing.T, cfg Config, cases []trustedBotCase, check func(*RouterServer, context.Context, string) bool) {
+	t.Helper()
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int64
+			srv := NewRouterServer(fixedConfig(cfg), nil, WithTrustedBotLogins("static-app[bot]"), WithTrustedBotLoginResolver(func(context.Context) string {
+				calls.Add(1)
+				return tc.resolvedLogin
+			}))
+			assert.Equal(t, tc.want, check(srv, t.Context(), tc.login))
 			assert.Equal(t, tc.wantCalls, calls.Load())
 		})
 	}
@@ -822,62 +859,32 @@ func TestConfiguredBotTrust(t *testing.T) {
 
 	t.Run("self registration trusts resolved custom app bot and skips resolver on static match", func(t *testing.T) {
 		t.Parallel()
-		tests := []struct {
-			name          string
-			login         string
-			resolvedLogin string
-			want          bool
-			wantCalls     int64
-		}{
+		tests := []trustedBotCase{
 			{name: "custom app bot trusted case-insensitively", login: "My-Aerial-App[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 1},
 			{name: "untrusted stranger rejected", login: "evil-stranger", resolvedLogin: "my-aerial-app[bot]", want: false, wantCalls: 1},
-			{name: "static aerial-synapse[bot] skips resolver", login: "aerial-synapse[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 0},
+			{name: "static configured bot skips resolver", login: "static-app[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 0},
 			{name: "static owner skips resolver", login: "azylman", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 0},
 			{name: "static dependabot skips resolver", login: "dependabot[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 0},
 			{name: "static auto-update author skips resolver", login: "mcarmody", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 0},
 			{name: "empty resolved login rejects stranger", login: "my-aerial-app[bot]", resolvedLogin: "", want: false, wantCalls: 1},
 		}
-		for _, tc := range tests {
-			t.Run(tc.name, func(t *testing.T) {
-				t.Parallel()
-				var calls atomic.Int64
-				srv := NewRouterServer(fixedConfig(cfg), nil, WithTrustedBotLoginResolver(func(context.Context) string {
-					calls.Add(1)
-					return tc.resolvedLogin
-				}))
-				assert.Equal(t, tc.want, srv.isTrustedSelfRegistrationAuthor(t.Context(), tc.login))
-				assert.Equal(t, tc.wantCalls, calls.Load())
-			})
-		}
+		runTrustedBotCases(t, cfg, tests, func(srv *RouterServer, ctx context.Context, login string) bool {
+			return srv.isTrustedSelfRegistrationAuthor(ctx, login)
+		})
 	})
 
 	t.Run("roborev comment trust accepts resolved custom app bot", func(t *testing.T) {
 		t.Parallel()
-		tests := []struct {
-			name          string
-			login         string
-			resolvedLogin string
-			want          bool
-			wantCalls     int64
-		}{
+		tests := []trustedBotCase{
 			{name: "custom app bot trusted", login: "my-aerial-app[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 1},
 			{name: "untrusted stranger rejected", login: "evil-stranger", resolvedLogin: "my-aerial-app[bot]", want: false, wantCalls: 1},
 			{name: "static github-actions[bot] skips resolver", login: "github-actions[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 0},
-			{name: "static aerial-synapse[bot] skips resolver", login: "aerial-synapse[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 0},
+			{name: "static configured bot skips resolver", login: "static-app[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 0},
 			{name: "static owner skips resolver", login: "azylman", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 0},
 		}
-		for _, tc := range tests {
-			t.Run(tc.name, func(t *testing.T) {
-				t.Parallel()
-				var calls atomic.Int64
-				srv := NewRouterServer(fixedConfig(cfg), nil, WithTrustedBotLoginResolver(func(context.Context) string {
-					calls.Add(1)
-					return tc.resolvedLogin
-				}))
-				assert.Equal(t, tc.want, srv.isTrustedRoboRevCommentAuthor(t.Context(), tc.login))
-				assert.Equal(t, tc.wantCalls, calls.Load())
-			})
-		}
+		runTrustedBotCases(t, cfg, tests, func(srv *RouterServer, ctx context.Context, login string) bool {
+			return srv.isTrustedRoboRevCommentAuthor(ctx, login)
+		})
 	})
 
 	t.Run("renovate branch detection accepts resolved custom app bot", func(t *testing.T) {
@@ -892,7 +899,7 @@ func TestConfiguredBotTrust(t *testing.T) {
 		}{
 			{name: "renovate branch with custom app bot trusted", branch: "renovate/go-minor", login: "my-aerial-app[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 1},
 			{name: "renovate branch with refs/heads and custom app bot trusted", branch: "refs/heads/renovate/go-minor", login: "My-Aerial-App[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 1},
-			{name: "renovate branch with static aerial-synapse[bot] skips resolver", branch: "renovate/go-minor", login: "aerial-synapse[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 0},
+			{name: "renovate branch with static configured bot skips resolver", branch: "renovate/go-minor", login: "static-app[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 0},
 			{name: "renovate branch with untrusted stranger rejected", branch: "renovate/go-minor", login: "evil-stranger", resolvedLogin: "my-aerial-app[bot]", want: false, wantCalls: 1},
 			{name: "dependabot branch with dependabot[bot] skips resolver", branch: "dependabot/go/x", login: "dependabot[bot]", resolvedLogin: "my-aerial-app[bot]", want: true, wantCalls: 0},
 			{name: "dependabot branch with custom app bot rejected without resolver", branch: "dependabot/go/x", login: "my-aerial-app[bot]", resolvedLogin: "my-aerial-app[bot]", want: false, wantCalls: 0},
@@ -902,7 +909,7 @@ func TestConfiguredBotTrust(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				var calls atomic.Int64
-				srv := NewRouterServer(fixedConfig(cfg), nil, WithTrustedBotLoginResolver(func(context.Context) string {
+				srv := NewRouterServer(fixedConfig(cfg), nil, WithTrustedBotLogins("static-app[bot]"), WithTrustedBotLoginResolver(func(context.Context) string {
 					calls.Add(1)
 					return tc.resolvedLogin
 				}))

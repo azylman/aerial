@@ -327,6 +327,7 @@ func TestPullRequestSelfRegistration(t *testing.T) {
 	tests := []struct {
 		name         string
 		cfg          Config
+		botLogins    []string
 		action       string
 		merged       bool
 		branch, body string
@@ -335,11 +336,12 @@ func TestPullRequestSelfRegistration(t *testing.T) {
 		wantOK       bool
 	}{
 		{
-			name: "default-owner renovate opened registers with the system channel", cfg: dependabotCfg, action: ghActionOpened, branch: "renovate/go-minor", user: "aerial-synapse[bot]",
+			name: "default-owner renovate opened by configured bot registers with the system channel", cfg: dependabotCfg, botLogins: []string{"custom-app[bot]"}, action: ghActionOpened, branch: "renovate/go-minor", user: "custom-app[bot]",
 			want: prSelfRegistration{TargetID: selfRegSystem, Title: "Fix it"}, wantOK: true,
 		},
+		{name: "renovate branch by unconfigured bot does not register", cfg: dependabotCfg, action: ghActionOpened, branch: "renovate/go-minor", user: "aerial-synapse[bot]"},
 		{name: "renovate branch by a human does not register", cfg: dependabotCfg, action: ghActionOpened, branch: "renovate/go-minor", user: "octocat"},
-		{name: "dependabot branch by aerial-synapse does not register", cfg: dependabotCfg, action: ghActionOpened, branch: "dependabot/go/x", user: "aerial-synapse[bot]"},
+		{name: "dependabot branch by configured bot does not register", cfg: dependabotCfg, botLogins: []string{"custom-app[bot]"}, action: ghActionOpened, branch: "dependabot/go/x", user: "custom-app[bot]"},
 		{
 			name: "default-owner dependabot opened registers with the system channel", cfg: dependabotCfg, action: ghActionOpened, branch: "dependabot/go/x", user: "dependabot[bot]",
 			want: prSelfRegistration{TargetID: selfRegSystem, Title: "Fix it"}, wantOK: true,
@@ -388,6 +390,7 @@ func TestPullRequestSelfRegistration(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			r := newTestRouter(tc.cfg, nil, &mockOutboundDispatcher{})
+			r.trustedBotLogins = tc.botLogins
 			p := selfRegPayload(t, tc.action, tc.merged, tc.branch, tc.body, tc.user)
 			res := &ResolvedGitHubEvent{}
 			populatePullRequestEvent(&p, res)

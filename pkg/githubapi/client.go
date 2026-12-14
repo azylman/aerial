@@ -205,7 +205,7 @@ func EnablePRAutoMerge(ctx context.Context, client *http.Client, apiURL, token, 
 // privileged repository automation (auto-merge, Vanadis build attachment).
 func IsTrustedPRAuthor(login, association, owner string, extraTrustedLogins ...string) bool {
 	if cleanLogin := strings.TrimSpace(login); cleanLogin != "" {
-		if strings.EqualFold(cleanLogin, owner) || strings.EqualFold(cleanLogin, "aerial-synapse[bot]") {
+		if strings.EqualFold(cleanLogin, owner) {
 			return true
 		}
 		for _, extra := range extraTrustedLogins {

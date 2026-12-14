@@ -606,7 +606,7 @@ func (s *RouterServer) isTrustedSelfRegistrationAuthor(ctx context.Context, logi
 		return false
 	}
 	cfg := s.currentConfig()
-	if matchesAnyFold(trimmed, cfg.GitHubOwner, "dependabot[bot]", "aerial-synapse[bot]") ||
+	if matchesAnyFold(trimmed, cfg.GitHubOwner, "dependabot[bot]") ||
 		matchesAnyFold(trimmed, cfg.AutoUpdatePRAuthors...) {
 		return true
 	}
@@ -618,7 +618,7 @@ func (s *RouterServer) isTrustedRoboRevCommentAuthor(ctx context.Context, login 
 	if trimmed == "" {
 		return false
 	}
-	if matchesAnyFold(trimmed, s.currentConfig().GitHubOwner, "github-actions[bot]", "aerial-synapse[bot]") {
+	if matchesAnyFold(trimmed, s.currentConfig().GitHubOwner, "github-actions[bot]") {
 		return true
 	}
 	return s.matchesConfiguredBotLogin(ctx, trimmed)
@@ -638,9 +638,6 @@ func (s *RouterServer) isAutomatedDepAuthorForBranch(ctx context.Context, branch
 	trimmed := strings.TrimPrefix(strings.TrimSpace(branch), "refs/heads/")
 	switch {
 	case strings.HasPrefix(trimmed, "renovate/"):
-		if strings.EqualFold(strings.TrimSpace(login), "aerial-synapse[bot]") {
-			return true
-		}
 		return s.matchesConfiguredBotLogin(ctx, login)
 	case strings.HasPrefix(trimmed, "dependabot/"):
 		return strings.EqualFold(strings.TrimSpace(login), "dependabot[bot]")
