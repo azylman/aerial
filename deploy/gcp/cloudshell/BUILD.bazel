@@ -1,0 +1,7 @@
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
+
+sh_test(
+    name = "resolve_tf_test",
+    srcs = ["resolve_tf_test.sh"],
+    data = ["resolve-tf.sh"],
+)
