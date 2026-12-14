@@ -37,7 +37,7 @@ type PersistedConfig struct {
 	MemoryGiB        int    `json:"memory_gib,omitempty"`
 	DiskGiB          int    `json:"disk_gib,omitempty"`
 	VMReleaseVersion string `json:"vm_release_version,omitempty"`
-	Applied          bool   `json:"applied,omitempty"`
+	Applied          bool   `json:"applied"`
 }
 
 // ImageFetcher downloads and verifies the Aerial VM disk image.
@@ -327,6 +327,7 @@ func (c *CLI) defaultPersistedConfig() PersistedConfig {
 		WizardBind:       defaultWizardBind,
 		Profile:          defaultProfile,
 		VMReleaseVersion: c.vmReleaseVersion,
+		Applied:          true,
 	}
 }
 
@@ -342,9 +343,11 @@ func (c *CLI) loadConfig() (PersistedConfig, error) {
 		}
 		return PersistedConfig{}, oops.In(errDomain).With("path", c.configPath()).Wrapf(err, "read CLI config")
 	}
-	if err := json.Unmarshal(data, &cfg); err != nil {
+	var parsed PersistedConfig
+	if err := json.Unmarshal(data, &parsed); err != nil {
 		return PersistedConfig{}, oops.In(errDomain).With("path", c.configPath()).Wrapf(err, "parse CLI config")
 	}
+	cfg = parsed
 	if strings.TrimSpace(cfg.WizardBind) == "" {
 		cfg.WizardBind = defaultWizardBind
 	}
@@ -485,6 +488,13 @@ func (c *CLI) runUp(ctx context.Context, args []string) error {
 		}
 	}
 
+	// Persist the user's requested intent before downloading/starting/restarting (marked
+	// unapplied until Start/Restart succeeds) so a failed download or boot never loses flags.
+	cfg.Applied = false
+	if err := c.saveConfig(cfg); err != nil {
+		return err
+	}
+
 	var imagePath string
 	if !installed {
 		var progressFn installer.ProgressFunc
@@ -516,13 +526,6 @@ func (c *CLI) runUp(ctx context.Context, args []string) error {
 		cfg.Profile != prevCfg.Profile ||
 		cfg.CPUs != prevCfg.CPUs ||
 		cfg.MemoryGiB != prevCfg.MemoryGiB
-
-	// Persist the user's requested intent before starting/restarting (marked unapplied
-	// until Start/Restart succeeds) so a failed boot never loses --wizard-bind or other flags.
-	cfg.Applied = false
-	if err := c.saveConfig(cfg); err != nil {
-		return err
-	}
 
 	if st.State == vm.VMStateRunning && (!prevCfg.Applied || configChanged) {
 		if err := driver.Restart(ctx, vmCfg); err != nil {
@@ -628,6 +631,10 @@ func (c *CLI) runRestart(ctx context.Context) error {
 	if err := driver.Restart(ctx, vmCfg); err != nil {
 		return err
 	}
+	cfg.Applied = true
+	if err := c.saveConfig(cfg); err != nil {
+		return err
+	}
 	_, _ = fmt.Fprintln(c.stdout, "Aerial VM restarted.")
 	return nil
 }
@@ -665,32 +672,45 @@ func (c *CLI) runStatus(ctx context.Context, args []string) error {
 		return err
 	}
 
-	lanIP := ""
-	if cfg.WizardBind == "0.0.0.0" {
-		lanIP = c.detectLANIP()
-	}
-	wizardURL := st.WizardURL
-	if wizardURL == "" && st.State == vm.VMStateRunning {
-		if readURL, readErr := driver.ReadWizardURL(ctx); readErr == nil {
-			wizardURL = readURL
-		}
-	}
-	if wizardURL != "" {
-		wizardURL = rewriteWizardURL(wizardURL, cfg.WizardBind, lanIP)
-	}
+	msg := vm.RedactWizardURL(st.Message)
+	wizardBind := cfg.WizardBind
+	wizardURL := ""
 	consoleURL := ""
-	if st.State == vm.VMStateRunning {
-		consoleURL = buildConsoleURL(cfg.WizardBind, lanIP, vm.DefaultGatewayHostPort)
+	if !cfg.Applied {
+		wizardBind = "pending"
+		pendingNote := "configuration changes are pending; run 'aerial up' to apply"
+		if msg == "" {
+			msg = pendingNote
+		} else {
+			msg = msg + "; " + pendingNote
+		}
+	} else {
+		lanIP := ""
+		if cfg.WizardBind == "0.0.0.0" {
+			lanIP = c.detectLANIP()
+		}
+		wizardURL = st.WizardURL
+		if wizardURL == "" && st.State == vm.VMStateRunning {
+			if readURL, readErr := driver.ReadWizardURL(ctx); readErr == nil {
+				wizardURL = readURL
+			}
+		}
+		if wizardURL != "" {
+			wizardURL = rewriteWizardURL(wizardURL, cfg.WizardBind, lanIP)
+		}
+		if st.State == vm.VMStateRunning {
+			consoleURL = buildConsoleURL(cfg.WizardBind, lanIP, vm.DefaultGatewayHostPort)
+		}
 	}
 
 	out := statusOutput{
 		State:      st.State,
-		Message:    vm.RedactWizardURL(st.Message),
+		Message:    msg,
 		CPUs:       st.CPUs,
 		MemoryGiB:  st.MemoryGiB,
 		DiskGiB:    st.DiskGiB,
 		Arch:       st.Arch,
-		WizardBind: cfg.WizardBind,
+		WizardBind: wizardBind,
 		WizardURL:  wizardURL,
 		ConsoleURL: consoleURL,
 	}

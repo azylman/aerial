@@ -658,12 +658,21 @@ func TestCLI_Up_SkipsFetchWhenInstalledAndRestartsOnBindChange(t *testing.T) {
 	fetcher := &fakeImageFetcher{path: "/tmp/img.qcow2"}
 	h := newTestCLI(t, drv, fetcher)
 
-	// Failing Restart must NOT persist the new config so a retry calls Restart again.
+	// Failing Restart must keep config unapplied so status reports pending and a retry calls Restart again.
 	drv.restartErr = errors.New("limactl stop failed")
 	err := h.cli.Run(t.Context(), []string{"up", "--wizard-bind", "127.0.0.1", "--no-progress"})
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "limactl stop failed")
 	assert.False(t, fetcher.called, "image fetch must be skipped when VM is already installed")
+
+	// Status must report wizard_bind as pending rather than claiming 127.0.0.1 is live.
+	h.stdout.Reset()
+	require.NoError(t, h.cli.Run(t.Context(), []string{"status", "--json"}))
+	var pendingStatus statusOutput
+	require.NoError(t, json.Unmarshal(h.stdout.Bytes(), &pendingStatus))
+	assert.Equal(t, "pending", pendingStatus.WizardBind)
+	assert.Empty(t, pendingStatus.WizardURL)
+	assert.Contains(t, pendingStatus.Message, "pending")
 
 	// Retry after failed Restart must call Restart again and succeed.
 	drv.restartErr = nil
