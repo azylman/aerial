@@ -39,12 +39,11 @@ resolve_tf_bin() {
   echo "Installing OpenTofu v${tofu_version} (${arch}) to ${tofu_bin}..." >&2
   dl_dir="$(mktemp -d)"
   if ! (
-    set -euo pipefail
-    curl -fsSL -o "${dl_dir}/tofu.tar.gz" "https://github.com/opentofu/opentofu/releases/download/v${tofu_version}/tofu_${tofu_version}_linux_${arch}.tar.gz"
-    printf '%s  %s\n' "${expected_sha}" "${dl_dir}/tofu.tar.gz" | sha256sum -c - >&2
-    mkdir -p "$(dirname "${tofu_bin}")"
-    tar -xzf "${dl_dir}/tofu.tar.gz" -C "${dl_dir}" tofu
-    install -m 0755 "${dl_dir}/tofu" "${tofu_bin}"
+    curl -fsSL -o "${dl_dir}/tofu.tar.gz" "https://github.com/opentofu/opentofu/releases/download/v${tofu_version}/tofu_${tofu_version}_linux_${arch}.tar.gz" &&
+      printf '%s  %s\n' "${expected_sha}" "${dl_dir}/tofu.tar.gz" | sha256sum -c - >&2 &&
+      mkdir -p "$(dirname "${tofu_bin}")" &&
+      tar -xzf "${dl_dir}/tofu.tar.gz" -C "${dl_dir}" tofu &&
+      install -m 0755 "${dl_dir}/tofu" "${tofu_bin}"
   ); then
     rm -rf "${dl_dir}"
     echo "Failed to install OpenTofu v${tofu_version}." >&2
