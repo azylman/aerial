@@ -49,7 +49,7 @@ func NewMiddleware(opts Options) func(http.Handler) http.Handler {
 			}
 
 			if !isSafeMethod(r.Method) {
-				if msg := validateCSRFHeaders(r, reqHost, reqPort); msg != "" {
+				if msg := validateCSRFHeaders(r, reqHost, reqPort, extra); msg != "" {
 					http.Error(w, msg, http.StatusForbidden)
 					return
 				}
@@ -60,7 +60,7 @@ func NewMiddleware(opts Options) func(http.Handler) http.Handler {
 	}
 }
 
-func validateCSRFHeaders(r *http.Request, reqHost, reqPort string) string {
+func validateCSRFHeaders(r *http.Request, reqHost, reqPort string, extra map[string]struct{}) string {
 	if strings.TrimSpace(r.Header.Get(SetupHeader)) != SetupHeaderValue {
 		return "forbidden: missing or invalid " + SetupHeader + " header"
 	}
@@ -68,7 +68,7 @@ func validateCSRFHeaders(r *http.Request, reqHost, reqPort string) string {
 		return "forbidden: cross-site request"
 	}
 	origin := strings.TrimSpace(r.Header.Get("Origin"))
-	if origin == "" || !originMatchesHost(origin, reqHost, reqPort) {
+	if origin == "" || !originAllowed(origin, reqHost, reqPort, extra) {
 		return "forbidden: origin mismatch"
 	}
 	return ""
@@ -150,16 +150,24 @@ func isAllowedIP(addr netip.Addr) bool {
 	return addr.IsLoopback() || addr.IsPrivate() || tailscaleCGNAT.Contains(addr)
 }
 
-func originMatchesHost(origin, reqHost, reqPort string) bool {
+func originAllowed(origin, reqHost, reqPort string, extra map[string]struct{}) bool {
 	u, err := url.Parse(origin)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return false
 	}
 	origHost, origPort, ok := splitHostPort(u.Host)
-	if !ok || origHost != reqHost {
+	if !ok {
 		return false
 	}
-	return effectivePort(u.Scheme, origPort) == effectivePort(u.Scheme, reqPort)
+	if origHost == reqHost && effectivePort(u.Scheme, origPort) == effectivePort(u.Scheme, reqPort) {
+		return true
+	}
+	// Behind a TLS-terminating reverse proxy (e.g., Cloud Shell Web Preview over
+	// an IAP tunnel to 127.0.0.1:8080), the proxy rewrites Host to localhost:8080
+	// or forwards an internal port while Origin stays on the external hostname
+	// explicitly allowlisted in ALLOWED_HOSTS.
+	_, allowed := extra[origHost]
+	return allowed
 }
 
 func effectivePort(scheme, port string) string {

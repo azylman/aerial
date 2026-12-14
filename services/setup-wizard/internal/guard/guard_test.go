@@ -178,17 +178,66 @@ func TestMiddleware_MutationsCSRFAndOrigin(t *testing.T) {
 func TestNewMiddleware_CustomAllowedHost(t *testing.T) {
 	t.Parallel()
 
+	tests := []struct {
+		name         string
+		host         string
+		origin       string
+		secFetchSite string
+		wantStatus   int
+	}{
+		{
+			name:       "direct allowed host",
+			host:       "setup.home.arpa",
+			origin:     "http://setup.home.arpa",
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:         "reverse proxy rewrites host to localhost",
+			host:         "localhost:8080",
+			origin:       "https://8080-cs-abc.cs-us-west1.cloudshell.dev",
+			secFetchSite: "same-origin",
+			wantStatus:   http.StatusOK,
+		},
+		{
+			name:         "reverse proxy appends internal port to allowed host",
+			host:         "8080-cs-abc.cs-us-west1.cloudshell.dev:8080",
+			origin:       "https://8080-cs-abc.cs-us-west1.cloudshell.dev",
+			secFetchSite: "same-origin",
+			wantStatus:   http.StatusOK,
+		},
+		{
+			name:       "unlisted external origin still rejected",
+			host:       "localhost:8080",
+			origin:     "https://evil.example.com",
+			wantStatus: http.StatusForbidden,
+		},
+		{
+			name:       "non-http scheme on allowed origin host rejected",
+			host:       "localhost:8080",
+			origin:     "javascript://8080-cs-abc.cs-us-west1.cloudshell.dev",
+			wantStatus: http.StatusForbidden,
+		},
+	}
+
 	handler := guard.NewMiddleware(guard.Options{
-		AllowedHosts: []string{"setup.home.arpa."},
+		AllowedHosts: []string{"setup.home.arpa.", "8080-cs-abc.cs-us-west1.cloudshell.dev"},
 	})(okHandler())
 
-	req := httptest.NewRequest(http.MethodPost, "http://placeholder/setup/api", http.NoBody)
-	req.Host = "setup.home.arpa"
-	req.Header.Set("Origin", "http://setup.home.arpa")
-	req.Header.Set(guard.SetupHeader, guard.SetupHeaderValue)
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	assert.Equal(t, http.StatusOK, rec.Code)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			req := httptest.NewRequest(http.MethodPost, "http://placeholder/setup/api", http.NoBody)
+			req.Host = tc.host
+			req.Header.Set("Origin", tc.origin)
+			req.Header.Set(guard.SetupHeader, guard.SetupHeaderValue)
+			if tc.secFetchSite != "" {
+				req.Header.Set("Sec-Fetch-Site", tc.secFetchSite)
+			}
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			assert.Equal(t, tc.wantStatus, rec.Code)
+		})
+	}
 }
 
 func TestSanitizeResponse(t *testing.T) {
