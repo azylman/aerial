@@ -20,7 +20,7 @@ The script:
 
 Once the launcher prints the Setup Wizard URL and opens the IAP tunnel:
 
-1. Click **Web Preview** (top right of Cloud Shell) -> **Preview on port 8080**, or open the printed `https://8080-.../setup?token=...` link.
+1. Click **Web Preview** (top right of Cloud Shell) -> **Preview on port 8080**, or open the printed `https://8080-.../setup` link.
 2. Complete the 7-screen Setup Wizard to create your scoped GitHub App, attach your private `aerial-config` repository, verify your Discord bot token, choose your LLM engine, and bootstrap Flux CD.
 
 ## 3. Optional BYO Google OAuth Setup
