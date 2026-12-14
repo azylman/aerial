@@ -19,7 +19,7 @@ write_root_file() {
   local dest="$1" content="$2"; LAST_WRITE_CHANGED=0
   if [ -f "$dest" ] && printf '%s' "$content" | cmp -s - "$dest" 2>/dev/null; then return 0; fi
   run_root install -d -m 0755 "$(dirname "$dest")"
-  if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then printf '%s' "$content" | sudo tee "$dest" >/dev/null && sudo chmod 0644 "$dest"; else printf '%s' "$content" > "$dest" && chmod 0644 "$dest"; fi
+  if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then { printf '%s' "$content" | sudo tee "$dest" >/dev/null && sudo chmod 0644 "$dest"; } || return 1; else { printf '%s' "$content" > "$dest" && chmod 0644 "$dest"; } || return 1; fi
   LAST_WRITE_CHANGED=1
 }
 check_k3s_version() {

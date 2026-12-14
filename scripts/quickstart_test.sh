@@ -94,4 +94,7 @@ grep -Fq "k3s-install --disable traefik" "${T5}/calls.log"
 grep -Fq "http://${TEST_IP}:30090/" <<< "${out}"
 grep -Fq "ssh -L 30090:127.0.0.1:30090 ubuntu@<host>" <<< "${out}"
 
+# (f) Failed config write exits non-zero without printing success.
+T6="${TMP_ROOT}/t6"; setup_fixture "${T6}"; mkdir -p "${T6}/sysctl.d/99-apparmor-unconfined.conf"
+if out="$(run_qs "${T6}" bash "${QUICKSTART}" 2>&1)"; then exit 1; fi; if grep -Fq "Setup Wizard is ready" <<< "${out}"; then exit 1; fi
 echo "PASS: quickstart_test.sh"
