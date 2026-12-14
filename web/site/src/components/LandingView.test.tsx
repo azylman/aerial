@@ -31,7 +31,7 @@ describe('LandingView Component', () => {
     expect(screen.getByTestId('hero-cta-github')).toBeTruthy();
     const gcpCta = screen.getByTestId('hero-cta-gcp');
     expect(gcpCta.getAttribute('href')).toBe(
-      'https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/azylman/aerial&cloudshell_tutorial=deploy/gcp/cloudshell/tutorial.md',
+      'https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/azylman/aerial&cloudshell_tutorial=deploy/gcp/cloudshell/tutorial.md&cloudshell_print=deploy/gcp/cloudshell/welcome.txt',
     );
     expect(gcpCta.getAttribute('target')).toBe('_blank');
     expect(gcpCta.getAttribute('rel')).toBe('noopener noreferrer');
@@ -336,7 +336,7 @@ describe('QuickstartSteps Component', () => {
     const gcpCard = screen.getByTestId('quickstart-gcp-card');
     const gcpLink = within(gcpCard).getByTestId('quickstart-gcp-cta');
     expect(gcpLink.getAttribute('href')).toBe(
-      'https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/azylman/aerial&cloudshell_tutorial=deploy/gcp/cloudshell/tutorial.md',
+      'https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/azylman/aerial&cloudshell_tutorial=deploy/gcp/cloudshell/tutorial.md&cloudshell_print=deploy/gcp/cloudshell/welcome.txt',
     );
     expect(gcpLink.getAttribute('target')).toBe('_blank');
     expect(gcpLink.getAttribute('rel')).toBe('noopener noreferrer');
