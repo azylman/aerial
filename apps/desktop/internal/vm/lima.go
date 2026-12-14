@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -76,20 +78,41 @@ type LimaDriver struct {
 	onLog              func(line string)
 }
 
-// DefaultLimaHome returns the isolated LIMA_HOME directory under macOS Application Support.
-func DefaultLimaHome(homeDir string) string {
-	return filepath.Join(homeDir, "Library", "Application Support", "Aerial", "lima")
+// DefaultLimaHomeForOS returns the isolated LIMA_HOME directory for the target operating system.
+func DefaultLimaHomeForOS(goos, homeDir, xdgDataHome string) string {
+	switch strings.ToLower(strings.TrimSpace(goos)) {
+	case "darwin":
+		return filepath.Join(homeDir, "Library", "Application Support", "Aerial", "lima")
+	default:
+		if trimmedXDG := strings.TrimSpace(xdgDataHome); trimmedXDG != "" {
+			return filepath.Join(trimmedXDG, "aerial", "lima")
+		}
+		return filepath.Join(homeDir, ".local", "share", "aerial", "lima")
+	}
 }
 
-// ResolveLimaCtlPath locates the limactl binary bundled inside Aerial.app relative to execPath,
-// falling back to lookPath("limactl") when running outside an app bundle (e.g. local development).
+// DefaultLimaHome returns the isolated LIMA_HOME directory under macOS Application Support.
+func DefaultLimaHome(homeDir string) string {
+	return DefaultLimaHomeForOS("darwin", homeDir, "")
+}
+
+// ResolveLimaCtlPath locates the limactl binary bundled relative to execPath (macOS .app bundle
+// or Linux archive layout), falling back to lookPath("limactl") when running outside a bundle.
 func ResolveLimaCtlPath(execPath string, lookPath func(string) (string, error)) (string, error) {
 	trimmed := strings.TrimSpace(execPath)
 	var bundled string
 	if trimmed != "" {
-		bundled = filepath.Clean(filepath.Join(filepath.Dir(trimmed), "..", "Resources", "lima", "bin", "limactl"))
-		if info, err := os.Stat(bundled); err == nil && !info.IsDir() {
-			return bundled, nil
+		execDir := filepath.Dir(trimmed)
+		candidates := []string{
+			filepath.Clean(filepath.Join(execDir, "..", "Resources", "lima", "bin", "limactl")),
+			filepath.Clean(filepath.Join(execDir, "..", "lima", "bin", "limactl")),
+			filepath.Clean(filepath.Join(execDir, "lima", "bin", "limactl")),
+		}
+		bundled = candidates[0]
+		for _, candidate := range candidates {
+			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+				return candidate, nil
+			}
 		}
 	}
 	if lookPath != nil {
@@ -157,10 +180,6 @@ func NewLimaDriver(cfg LimaDriverConfig) (*LimaDriver, error) {
 			Timeout:   5 * time.Second,
 		}
 	}
-	portChecker := cfg.PortChecker
-	if portChecker == nil {
-		portChecker = defaultCheckHostPort
-	}
 	return &LimaDriver{
 		limaCtlPath:        cfg.LimaCtlPath,
 		limaHome:           cfg.LimaHome,
@@ -172,7 +191,7 @@ func NewLimaDriver(cfg LimaDriverConfig) (*LimaDriver, error) {
 		runner:             runner,
 		httpClient:         client,
 		imageEnsurer:       cfg.ImageEnsurer,
-		portChecker:        portChecker,
+		portChecker:        cfg.PortChecker,
 		onProgress:         cfg.OnProgress,
 		onLog:              cfg.OnLog,
 	}, nil
@@ -222,6 +241,7 @@ type limaTemplate struct {
 	CPUs         int               `yaml:"cpus"`
 	Memory       string            `yaml:"memory"`
 	Disk         string            `yaml:"disk"`
+	Mounts       *[]any            `yaml:"mounts,omitempty"`
 	Images       []limaImage       `yaml:"images"`
 	PortForwards []limaPortForward `yaml:"portForwards"`
 }
@@ -254,26 +274,52 @@ func RenderLimaYAML(cfg VMConfig) ([]byte, error) {
 		return nil, oops.In(errDomain).New("VM image path is required to render aerial.yaml")
 	}
 
+	vmType := strings.ToLower(strings.TrimSpace(cfg.VMType))
+	if vmType == "" {
+		vmType = "vz"
+	}
+	if vmType != "vz" && vmType != "qemu" {
+		return nil, oops.In(errDomain).With("vm_type", cfg.VMType).Errorf("unsupported VM type %q (expected vz or qemu)", cfg.VMType)
+	}
+
+	wizardHostIP := strings.TrimSpace(cfg.WizardHostIP)
+	if wizardHostIP == "" {
+		wizardHostIP = "127.0.0.1"
+	}
+	if net.ParseIP(wizardHostIP) == nil {
+		return nil, oops.In(errDomain).With("wizard_host_ip", cfg.WizardHostIP).Errorf("invalid wizard host IP %q", cfg.WizardHostIP)
+	}
+
 	var limaArch string
-	var rosetta *limaRosetta
 	switch strings.ToLower(cfg.Arch) {
 	case "arm64", "aarch64":
 		limaArch = "aarch64"
-		rosetta = &limaRosetta{Enabled: true, Binfmt: true}
 	case "amd64", "x86_64":
 		limaArch = "x86_64"
 	default:
 		return nil, oops.In(errDomain).With("arch", cfg.Arch).Errorf("unsupported VM architecture %q", cfg.Arch)
 	}
 
+	var rosetta *limaRosetta
+	if vmType == "vz" && limaArch == "aarch64" {
+		rosetta = &limaRosetta{Enabled: true, Binfmt: true}
+	}
+
+	var mounts *[]any
+	if vmType == "qemu" {
+		emptyMounts := []any{}
+		mounts = &emptyMounts
+	}
+
 	tpl := limaTemplate{
-		VMType:     "vz",
+		VMType:     vmType,
 		Arch:       limaArch,
 		Rosetta:    rosetta,
 		Containerd: &limaContainerd{System: false, User: false},
 		CPUs:       cfg.CPUs,
 		Memory:     fmt.Sprintf("%dGiB", cfg.MemoryGiB),
 		Disk:       fmt.Sprintf("%dGiB", cfg.DiskGiB),
+		Mounts:     mounts,
 		Images: []limaImage{
 			{Location: cfg.ImagePath, Arch: limaArch},
 		},
@@ -281,7 +327,7 @@ func RenderLimaYAML(cfg VMConfig) ([]byte, error) {
 			{
 				GuestPort: cfg.WizardPort,
 				HostPort:  cfg.WizardPort,
-				HostIP:    "127.0.0.1",
+				HostIP:    wizardHostIP,
 			},
 			{
 				GuestPort: DefaultGatewayGuestPort,
@@ -378,7 +424,9 @@ func parseLimaLogLine(raw string) string {
 	}
 	switch {
 	case strings.Contains(detail, "Starting VZ"),
-		strings.Contains(detail, "[VZ] - vm state change: running"):
+		strings.Contains(detail, "[VZ] - vm state change: running"),
+		strings.Contains(detail, "Starting QEMU"),
+		strings.Contains(detail, "qemu-system"):
 		return "Starting Aerial environment..."
 	case strings.Contains(detail, "Waiting for port to become available"),
 		strings.Contains(detail, "Waiting for the guest agent"):
@@ -471,7 +519,15 @@ func (d *LimaDriver) Start(ctx context.Context, cfg VMConfig) error {
 	}
 
 	if status.State != VMStateRunning {
-		if err := checkHostPorts(d.portChecker, cfg.WizardPort, cfg.GatewayPort); err != nil {
+		wizardHostIP := strings.TrimSpace(cfg.WizardHostIP)
+		if wizardHostIP == "" {
+			wizardHostIP = "127.0.0.1"
+		}
+		if err := checkHostPortBindings(
+			d.portChecker,
+			hostPortBinding{hostIP: wizardHostIP, port: cfg.WizardPort},
+			hostPortBinding{hostIP: "0.0.0.0", port: cfg.GatewayPort},
+		); err != nil {
 			return err
 		}
 	}
@@ -530,6 +586,18 @@ func (d *LimaDriver) Start(ctx context.Context, cfg VMConfig) error {
 				return err
 			}
 		}
+		desiredHostIP := strings.TrimSpace(cfg.WizardHostIP)
+		if desiredHostIP == "" {
+			desiredHostIP = "127.0.0.1"
+		}
+		instanceYAML := filepath.Join(d.limaHome, d.instanceName, "lima.yaml")
+		updated, err := reconcileWizardHostIP(instanceYAML, cfg.WizardPort, desiredHostIP)
+		if err != nil {
+			return err
+		}
+		if updated {
+			d.emitLog(fmt.Sprintf("Updated wizard port forward bind address to %s in %s", desiredHostIP, instanceYAML))
+		}
 		d.emitProgress("booting", "Starting Aerial...", "Preparing local environment...")
 		d.emitLog(fmt.Sprintf("Running limactl start for instance %q", d.instanceName))
 		if _, _, err := d.runLimaStreaming(ctx, onLimaLine, "start", "--tty=false", d.instanceName); err != nil {
@@ -544,6 +612,83 @@ func (d *LimaDriver) Start(ctx context.Context, cfg VMConfig) error {
 
 func (d *LimaDriver) checkHealthOnce(ctx context.Context) bool {
 	return checkHealthOnce(ctx, d.httpClient, d.healthURL)
+}
+
+func reconcileWizardHostIP(limaYAMLPath string, wizardPort int, desiredHostIP string) (bool, error) {
+	if net.ParseIP(desiredHostIP) == nil {
+		return false, oops.In(errDomain).With("wizard_host_ip", desiredHostIP).Errorf("invalid wizard host IP %q", desiredHostIP)
+	}
+	raw, err := os.ReadFile(limaYAMLPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, oops.In(errDomain).With("yaml_path", limaYAMLPath).Wrapf(err, "read instance lima.yaml")
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return false, oops.In(errDomain).With("yaml_path", limaYAMLPath).Wrapf(err, "parse instance lima.yaml")
+	}
+	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		return false, nil
+	}
+	root := doc.Content[0]
+	var pfSeq *yaml.Node
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if root.Content[i].Value == "portForwards" && root.Content[i+1].Kind == yaml.SequenceNode {
+			pfSeq = root.Content[i+1]
+			break
+		}
+	}
+	if pfSeq == nil {
+		return false, nil
+	}
+
+	portStr := strconv.Itoa(wizardPort)
+	changed := false
+	for _, entry := range pfSeq.Content {
+		if entry.Kind != yaml.MappingNode {
+			continue
+		}
+		matchesWizard := false
+		var hostIPVal *yaml.Node
+		for i := 0; i+1 < len(entry.Content); i += 2 {
+			k := entry.Content[i].Value
+			v := entry.Content[i+1]
+			if (k == "guestPort" || k == "hostPort") && v.Value == portStr {
+				matchesWizard = true
+			}
+			if k == "hostIP" {
+				hostIPVal = v
+			}
+		}
+		if !matchesWizard {
+			continue
+		}
+		if hostIPVal != nil {
+			if hostIPVal.Value != desiredHostIP {
+				hostIPVal.Value = desiredHostIP
+				changed = true
+			}
+		} else {
+			entry.Content = append(entry.Content,
+				&yaml.Node{Kind: yaml.ScalarNode, Value: "hostIP"},
+				&yaml.Node{Kind: yaml.ScalarNode, Value: desiredHostIP},
+			)
+			changed = true
+		}
+	}
+	if !changed {
+		return false, nil
+	}
+	out, err := yaml.Marshal(&doc)
+	if err != nil {
+		return false, oops.In(errDomain).With("yaml_path", limaYAMLPath).Wrapf(err, "marshal updated lima.yaml")
+	}
+	if err := os.WriteFile(limaYAMLPath, out, 0o600); err != nil {
+		return false, oops.In(errDomain).With("yaml_path", limaYAMLPath).Wrapf(err, "write updated lima.yaml")
+	}
+	return true, nil
 }
 
 // Stop stops the running Lima VM instance.

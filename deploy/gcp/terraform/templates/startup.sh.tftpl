@@ -19,6 +19,8 @@ CRED_PROVIDER_BIN_DIR="$${CRED_PROVIDER_DIR}/bin"
 CRED_PROVIDER_CONFIG="$${CRED_PROVIDER_DIR}/config.yaml"
 BOOTSTRAP_MANIFEST="/opt/aerial/bootstrap/setup-wizard.yaml"
 BOOTSTRAP_FALLBACK_URL="https://raw.githubusercontent.com/azylman/aerial/main/k8s/bootstrap/setup-wizard.yaml"
+PREBOOT_FLUX_MANIFEST="/opt/aerial/bootstrap/preboot-flux.yaml"
+PREBOOT_FLUX_FALLBACK_URL="https://raw.githubusercontent.com/azylman/aerial/main/k8s/bootstrap/preboot-flux.yaml"
 FLUX_MANIFEST="/opt/aerial/bootstrap/flux-install.yaml"
 
 log() {
@@ -143,6 +145,35 @@ kubelet-arg:
 EOF
 fi
 
+log "Ensuring host sysctl and containerd disk-saving configuration"
+install -d -m 0755 /etc/sysctl.d /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d
+if [[ ! -f /etc/sysctl.d/99-apparmor-unconfined.conf ]]; then
+  printf 'kernel.apparmor_restrict_unprivileged_unconfined = 0\n' > /etc/sysctl.d/99-apparmor-unconfined.conf
+  chmod 0644 /etc/sysctl.d/99-apparmor-unconfined.conf
+fi
+if [[ ! -f /etc/sysctl.d/99-aerial-inotify.conf ]]; then
+  printf 'fs.inotify.max_user_instances = 8192\nfs.inotify.max_user_watches = 524288\n' > /etc/sysctl.d/99-aerial-inotify.conf
+  chmod 0644 /etc/sysctl.d/99-aerial-inotify.conf
+fi
+SYSCTL_BIN=""
+for candidate in sysctl /sbin/sysctl /usr/sbin/sysctl; do
+  if command -v "$${candidate}" >/dev/null 2>&1; then
+    SYSCTL_BIN="$${candidate}"
+    break
+  fi
+done
+if [[ -n "$${SYSCTL_BIN}" ]]; then
+  "$${SYSCTL_BIN}" -p /etc/sysctl.d/99-apparmor-unconfined.conf >/dev/null 2>&1 || true
+  "$${SYSCTL_BIN}" -p /etc/sysctl.d/99-aerial-inotify.conf >/dev/null 2>&1 || true
+fi
+if [[ ! -f /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/10-discard-unpacked.toml ]]; then
+  cat > /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/10-discard-unpacked.toml <<'EOF'
+[plugins.'io.containerd.cri.v1.images']
+  discard_unpacked_layers = true
+EOF
+  chmod 0644 /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/10-discard-unpacked.toml
+fi
+
 if [[ -x /usr/local/bin/k3s ]]; then
   if ! systemctl is-active --quiet k3s.service; then
     log "Detected pre-baked k3s binary; ensuring k3s.service is enabled and starting"
@@ -154,6 +185,11 @@ if [[ -x /usr/local/bin/k3s ]]; then
 else
   log "Installing k3s on stock Ubuntu"
   curl_retry https://get.k3s.io | sh -s - server
+  K3S_VER="$(/usr/local/bin/k3s --version | awk 'NR==1 { gsub(/^v/, "", $3); split($3, a, /[.+-]/); if (a[1] ~ /^[0-9]+$/ && a[2] ~ /^[0-9]+$/) printf "%s.%s", a[1], a[2] }')"
+  if [[ ! "$${K3S_VER}" =~ ^[0-9]+\.[0-9]+$ ]] || [[ "$(printf '1.35\n%s\n' "$${K3S_VER}" | sort -V | head -n1)" != "1.35" ]]; then
+    log "ERROR: k3s version '$${K3S_VER:-unknown}' is < 1.35 or unparseable (ImageVolume requires >= 1.35)"
+    exit 1
+  fi
 fi
 
 log "Waiting for k3s node to become Ready"
@@ -205,6 +241,26 @@ if [[ -n "$${IMAGE_REGISTRY}" && "$${IMAGE_REGISTRY}" != "ghcr.io/azylman" ]]; t
 fi
 
 /usr/local/bin/kubectl apply -f "$${TMP_MANIFEST}"
+
+if ! /usr/local/bin/kubectl -n flux-system get kustomization aerial-infra >/dev/null 2>&1; then
+  log "Applying preboot Flux GitRepository and Kustomization manifests"
+  (
+    TMP_PREBOOT="$(mktemp)" || exit 1
+    trap 'rm -f "$${TMP_PREBOOT}"' EXIT
+    if [[ -f "$${PREBOOT_FLUX_MANIFEST}" ]]; then
+      cp "$${PREBOOT_FLUX_MANIFEST}" "$${TMP_PREBOOT}" || exit 1
+    else
+      curl_retry "$${PREBOOT_FLUX_FALLBACK_URL}" -o "$${TMP_PREBOOT}" || exit 1
+    fi
+    if [[ -n "$${IMAGE_REGISTRY}" && "$${IMAGE_REGISTRY}" != "ghcr.io/azylman" ]]; then
+      sed -i "s|ghcr.io/azylman|$${IMAGE_REGISTRY}|g" "$${TMP_PREBOOT}" || exit 1
+    fi
+    /usr/local/bin/kubectl wait --for=condition=Established --timeout=120s \
+      crd/gitrepositories.source.toolkit.fluxcd.io \
+      crd/kustomizations.kustomize.toolkit.fluxcd.io || exit 1
+    /usr/local/bin/kubectl apply --server-side -f "$${TMP_PREBOOT}" || exit 1
+  ) || log "WARNING: preboot-flux apply failed; Setup Wizard can still bootstrap Flux"
+fi
 
 if [[ -n "$${CNPG_BACKUP_SECRET_ID}" ]]; then
   log "Provisioning bucket-scoped cnpg-gcs-credentials Secret for CloudNativePG backups"

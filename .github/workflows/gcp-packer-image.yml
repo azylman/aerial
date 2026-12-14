@@ -8,12 +8,14 @@ on:
       - 'deploy/packer/**'
       - 'deploy/gcp/packer/**'
       - 'k8s/bootstrap/setup-wizard.yaml'
+      - 'k8s/bootstrap/preboot-flux.yaml'
       - '.github/workflows/gcp-packer-image.yml'
   pull_request:
     paths:
       - 'deploy/packer/**'
       - 'deploy/gcp/packer/**'
       - 'k8s/bootstrap/setup-wizard.yaml'
+      - 'k8s/bootstrap/preboot-flux.yaml'
       - '.github/workflows/gcp-packer-image.yml'
   workflow_dispatch:
     inputs:
