@@ -93,6 +93,8 @@ grep -q "Warning: ${T10}/userbin is not in your PATH" <<< "${out}"
 T11="${TMP_ROOT}/t11"; setup_fixture "${T11}" "x86_64"; mkdir -p "${T11}/unrelated"; echo "keep" > "${T11}/unrelated/important.txt"
 if err="$(PATH="${T11}/bin:${T11}/userbin:${PATH}" AERIAL_KVM_PATH="${T11}/kvm" AERIAL_RELEASE_URL="https://example.test" AERIAL_INSTALL_DIR="${T11}/unrelated" AERIAL_BIN_DIR="${T11}/userbin" bash "${INSTALLER}" 2>&1)"; then exit 1; fi
 grep -q "refusing to overwrite" <<< "${err}"; [[ "$(cat "${T11}/unrelated/important.txt")" == "keep" ]]
+touch "${T1}/share/aerial-cli/.stale"
 PATH="${T1}/bin:${T1}/userbin:${PATH}" AERIAL_KVM_PATH="${T1}/kvm" AERIAL_RELEASE_URL="https://example.test" AERIAL_INSTALL_DIR="${T1}/share/aerial-cli" AERIAL_BIN_DIR="${T1}/userbin" bash "${INSTALLER}" >/dev/null
+[[ ! -e "${T1}/share/aerial-cli/.stale" && -x "${T1}/share/aerial-cli/bin/aerial" ]]
 
 echo "PASS: install-linux_test.sh"
