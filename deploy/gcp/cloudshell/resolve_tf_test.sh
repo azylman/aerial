@@ -4,11 +4,17 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RESOLVE_TF="${SCRIPT_DIR}/resolve-tf.sh"
 TMP_ROOT="$(mktemp -d)"; trap 'rm -rf "${TMP_ROOT}"' EXIT
 
+SYS_BIN="${TMP_ROOT}/sysbin"; mkdir -p "${SYS_BIN}"
+for tool in bash cat head mktemp tar gzip cp mkdir install rm dirname sha256sum; do
+  ln -s "$(command -v "${tool}")" "${SYS_BIN}/${tool}"
+done
+
 setup_base() {
   local dir="$1"
   mkdir -p "${dir}/bin" "${dir}/home"
   printf '#!/usr/bin/env bash\nif [[ "${1:-}" == "-s" ]]; then echo "${MOCK_OS:-Linux}"; else echo "${MOCK_ARCH:-x86_64}"; fi\n' > "${dir}/bin/uname"
-  chmod +x "${dir}/bin/uname"
+  printf '#!/usr/bin/env bash\necho "unexpected curl invocation" >&2; exit 99\n' > "${dir}/bin/curl"
+  chmod +x "${dir}/bin/uname" "${dir}/bin/curl"
 }
 
 make_tofu_tarball() {
@@ -32,7 +38,7 @@ EOF
 
 run_resolve() {
   local dir="$1"; shift || true
-  env -i HOME="${dir}/home" PATH="${dir}/bin:/usr/bin:/bin" "$@" bash "${RESOLVE_TF}"
+  env -i HOME="${dir}/home" PATH="${dir}/bin:${SYS_BIN}" "$@" bash "${RESOLVE_TF}"
 }
 
 # (1) Terraform 1.5.7 on PATH is selected.
@@ -47,7 +53,7 @@ printf '#!/usr/bin/env bash\necho "OpenTofu v1.13.11"\n' > "${T2}/bin/tofu"
 chmod +x "${T2}/bin/terraform" "${T2}/bin/tofu"
 [[ "$(run_resolve "${T2}")" == "${T2}/bin/tofu" ]]
 
-# (3) Cached ~/.local/bin/tofu is reused when neither terraform (>= 1.5) nor tofu is on PATH.
+# (3) Cached ~/.local/bin/tofu is reused without invoking curl.
 T3="${TMP_ROOT}/t3"; setup_base "${T3}"; mkdir -p "${T3}/home/.local/bin"
 printf '#!/usr/bin/env bash\necho "OpenTofu v1.13.11"\n' > "${T3}/home/.local/bin/tofu"; chmod +x "${T3}/home/.local/bin/tofu"
 [[ "$(run_resolve "${T3}")" == "${T3}/home/.local/bin/tofu" ]]
