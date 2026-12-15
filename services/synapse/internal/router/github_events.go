@@ -122,7 +122,7 @@ func (s *RouterServer) processOwnedPullRequest(ctx context.Context, delivery str
 	handler, ok := ownedPullRequestAction(res, p.PullRequest, &ev)
 	if !ok {
 		if res.Action == "auto_merge_disabled" {
-			return res, s.processOwnedAutoMergeDisabled(ctx, res, p.PullRequest, isGitHubBotSender(p.Sender.Type, p.Sender.Login))
+			return res, s.processOwnedAutoMergeDisabled(ctx, res, p.PullRequest)
 		}
 		if res.Action == ghActionReopened {
 			return res, nil
@@ -202,30 +202,18 @@ func (s *RouterServer) processOwnedPullRequestReview(ctx context.Context, delive
 	return res, nil
 }
 
-func isGitHubBotSender(senderType, login string) bool {
-	return strings.EqualFold(senderType, "Bot") || strings.HasSuffix(strings.ToLower(strings.TrimSpace(login)), "[bot]")
-}
-
 // processOwnedAutoMergeDisabled confirms an actionable merge conflict with
 // a GitHub mergeability read, then routes it: collaborator PRs (no Aerial
 // metadata, a configured collaborator author) get the rendered DM on
 // HandleCollaboratorAlert, every other conflict gets HandleConflict with the
-// conflict fact, and bot-attributed or repository_rule_violation non-conflict
-// disables forward HandleAutoMergeDisarmed so PRObject can re-arm auto-merge
-// while deliberate human disables remain ignored.
-func (s *RouterServer) processOwnedAutoMergeDisabled(ctx context.Context, res *ResolvedGitHubEvent, pr GitHubPullRequest, botSender bool) error {
+// conflict fact, and non-conflict disables are logged and ignored.
+func (s *RouterServer) processOwnedAutoMergeDisabled(ctx context.Context, res *ResolvedGitHubEvent, pr GitHubPullRequest) error {
 	pr = syncPRFallbackFields(res, pr)
 	resolved, ok, err := s.resolveAutoMergeDisabledPR(ctx, res, pr)
 	if err != nil || !ok {
 		return err
 	}
 	if !isPRMergeConflict(resolved) {
-		if botSender || s.isAutoMergeDisabledByRuleViolation(ctx, res.Repo, res.PRNumber) {
-			return s.sendOwnedPR(ctx, prwire.PRHandlerAutoMergeDisarmed, prwire.PREvent{
-				Repo: res.Repo, PRNumber: res.PRNumber, HeadSHA: res.HeadSHA, Branch: res.Branch,
-				TargetID: res.TargetID,
-			})
-		}
 		slog.InfoContext(ctx, "[synapse] [github] ignoring auto_merge_disabled", "repo", res.Repo, "pr", res.PRNumber, "mergeable_state", resolved.MergeableState)
 		return nil
 	}
