@@ -7,6 +7,7 @@ resources:
   - operators-and-storage.yaml
   - gateways-and-networkpolicies.yaml
   - core-services.yaml
+  - git-sync-daemonset.yaml
   - observability-and-mcp.yaml
 
 generatorOptions:
