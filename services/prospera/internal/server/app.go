@@ -16,6 +16,7 @@ import (
 	restateServer "github.com/restatedev/sdk-go/server"
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/pkg/gitsyncwatch"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/pubsub"
@@ -293,6 +294,13 @@ func RunApp(ctx context.Context, cfgSrc *httpkit.Reloadable[config.Config]) erro
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		runTranscriptBatcher(workerCtx, sessionMgr, reporter)
+	})
+	wg.Go(func() {
+		gitsyncwatch.Watch(workerCtx, []string{"/share/aerial-config"}, gitsyncwatch.DefaultInterval, func(path string) {
+			if _, err := cfgSrc.Reload(); err != nil {
+				log.Printf("prospera: config reload on %s failed: %v", path, err)
+			}
+		})
 	})
 
 	select {

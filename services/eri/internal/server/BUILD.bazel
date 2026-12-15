@@ -21,6 +21,7 @@ go_library(
         "//pkg/cardwire",
         "//pkg/discordutil",
         "//pkg/eriwire",
+        "//pkg/gitsyncwatch",
         "//pkg/httpkit",
         "//pkg/k8sauth",
         "//pkg/pubsub",

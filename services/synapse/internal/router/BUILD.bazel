@@ -20,6 +20,7 @@ go_library(
     deps = [
         "//pkg/githubapi",
         "//pkg/githubauth",
+        "//pkg/gitsyncwatch",
         "//pkg/httpkit",
         "//pkg/k8sauth",
         "//pkg/prwire",

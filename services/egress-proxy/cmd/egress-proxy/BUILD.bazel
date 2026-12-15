@@ -12,6 +12,7 @@ go_library(
     visibility = ["//visibility:private"],
     deps = [
         "//pkg/githubauth",
+        "//pkg/gitsyncwatch",
         "//pkg/httpkit",
         "//pkg/sanitizer",
         "//pkg/tracing",

@@ -18,6 +18,7 @@ import (
 	"github.com/samber/oops"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/azylman/aerial/pkg/gitsyncwatch"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/pgutil"
@@ -711,6 +712,8 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 		bootstrap.WithDiscordSession(dgSession),
 		bootstrap.WithProvisioner(ctx, provisioner),
 		bootstrap.WithDirtyPools(pools.ephemeralPool, workerPool)))
+	stopGitSyncWatch := startGitSyncWatch(ctx, reloadTrigger)
+	defer stopGitSyncWatch()
 
 	restateSrv := NewEriRestateServer(workerPool, cfg.AgentName, llmFn)
 	restateHandler, err := restateSrv.Handler()
@@ -731,6 +734,21 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 	})
 
 	return runServers(ctx, cfg, restateHandler, healthMux)
+}
+
+func startGitSyncWatch(ctx context.Context, trigger *bootstrap.ReloadTrigger) func() {
+	watchCtx, stopWatch := context.WithCancel(ctx)
+	watchDone := make(chan struct{})
+	go func() {
+		defer close(watchDone)
+		gitsyncwatch.Watch(watchCtx, []string{"/share/aerial", "/share/aerial-config"}, gitsyncwatch.DefaultInterval, func(string) {
+			trigger.Trigger()
+		})
+	}()
+	return func() {
+		stopWatch()
+		<-watchDone
+	}
 }
 
 func runServers(ctx context.Context, cfg Config, restateHandler http.Handler, healthMux http.Handler) error {
