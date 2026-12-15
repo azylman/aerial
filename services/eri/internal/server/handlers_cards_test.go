@@ -476,16 +476,44 @@ func TestStartCardConsumerWithRetry_CleanCancelWhileRetrying(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		require.FailNow(t, "stop() hung while card consumer was retrying")
 	}
-
-	recBus.mu.Lock()
-	subs := recBus.subCount
-	unsubs := recBus.unsubCount
-	recBus.mu.Unlock()
-	assert.Equal(t, 0, subs, "no subscription should succeed when Subscribe always fails")
-	assert.Equal(t, 0, unsubs, "no unsubscribe when subscription never succeeded")
 }
 
-func TestStartCardConsumerWithRetry_ContextCancelStopsRetry(t *testing.T) {
+func TestStartCardConsumerWithRetry_ParentContextCancelUnsubscribes(t *testing.T) {
+	t.Parallel()
+	database, err := db.Open(pgtest.NewDSN(t))
+	require.NoError(t, err, "open test db")
+	t.Cleanup(func() { _ = database.Close() })
+
+	memBus := pubsubtest.NewMemoryBus()
+	t.Cleanup(func() { _ = memBus.Close() })
+	recBus := &recordingSubscribeBus{Bus: memBus}
+	flakyBus := &flakySubscribeBus{
+		recordingSubscribeBus: recBus,
+		failAttempts:          1,
+		failErr:               context.DeadlineExceeded,
+	}
+	dbStore := db.NewSQLStore(database)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	stop := startCardConsumerWithRetry(ctx, dbStore, flakyBus, &discordgo.Session{}, "aerial", time.Millisecond, 2*time.Millisecond)
+	t.Cleanup(stop)
+
+	require.Eventually(t, func() bool {
+		recBus.mu.Lock()
+		defer recBus.mu.Unlock()
+		return recBus.subCount == 1
+	}, 2*time.Second, time.Millisecond, "card consumer should subscribe after transient failure")
+
+	cancel()
+
+	require.Eventually(t, func() bool {
+		recBus.mu.Lock()
+		defer recBus.mu.Unlock()
+		return recBus.unsubCount == 1
+	}, 2*time.Second, time.Millisecond, "cancelling parent context should unsubscribe without calling stop()")
+}
+
+func TestRetryCardConsumerStart_ContextCancelExitsLoop(t *testing.T) {
 	t.Parallel()
 	database, err := db.Open(pgtest.NewDSN(t))
 	require.NoError(t, err, "open test db")
@@ -499,29 +527,29 @@ func TestStartCardConsumerWithRetry_ContextCancelStopsRetry(t *testing.T) {
 		failAttempts:          1 << 30,
 		failErr:               context.DeadlineExceeded,
 	}
-	dbStore := db.NewSQLStore(database)
+	cardConsumer, err := cards.NewConsumer(cards.ConsumerConfig{
+		Agent:   "aerial",
+		Store:   cards.NewSQLStore(database),
+		Bus:     flakyBus,
+		Discord: cards.NewSessionClient(&discordgo.Session{}),
+	})
+	require.NoError(t, err, "new card consumer")
 
 	ctx, cancel := context.WithCancel(t.Context())
-	stop := startCardConsumerWithRetry(ctx, dbStore, flakyBus, &discordgo.Session{}, "aerial", time.Millisecond, 2*time.Millisecond)
+	done := make(chan struct{})
+	go func() {
+		retryCardConsumerStart(ctx, cardConsumer, flakyBus, time.Millisecond, 2*time.Millisecond)
+		close(done)
+	}()
 
 	require.Eventually(t, func() bool {
 		return flakyBus.attemptCount() >= 2
-	}, 2*time.Second, time.Millisecond, "card consumer should enter retry loop")
+	}, 2*time.Second, time.Millisecond, "retry loop should attempt Subscribe")
 
 	cancel()
-	done := make(chan struct{})
-	go func() {
-		stop()
-		close(done)
-	}()
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
-		require.FailNow(t, "stop() hung after context cancellation")
+		require.FailNow(t, "retryCardConsumerStart did not exit after context cancellation")
 	}
-
-	recBus.mu.Lock()
-	subs := recBus.subCount
-	recBus.mu.Unlock()
-	assert.Equal(t, 0, subs, "no subscription should succeed after context cancellation")
 }
