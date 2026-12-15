@@ -962,3 +962,168 @@ func TestManager_CancelLogsKillError(t *testing.T) {
 	assert.Contains(t, logBuf.String(), "level=WARN")
 	assert.Contains(t, logBuf.String(), "kill failed")
 }
+
+func TestSanitizeDiagnosticLine(t *testing.T) {
+	t.Parallel()
+
+	longInput := strings.Repeat("x", maxDiagLineRunes+25)
+	tests := []struct {
+		name          string
+		line          string
+		submittedCode string
+		want          string
+	}{
+		{
+			name: "blank line dropped",
+			line: "   \t  ",
+			want: "",
+		},
+		{
+			name: "prompt boilerplate dropped",
+			line: "Waiting for authentication (timeout 60s)...",
+			want: "",
+		},
+		{
+			name:          "pure echoed auth code dropped",
+			line:          "  4/0Asecret-auth-code  ",
+			submittedCode: "4/0Asecret-auth-code",
+			want:          "",
+		},
+		{
+			name:          "inline auth code redacted",
+			line:          "Error: rejected 4/0Asecret-auth-code by provider",
+			submittedCode: "4/0Asecret-auth-code",
+			want:          "Error: rejected [REDACTED] by provider",
+		},
+		{
+			name: "oauth tokens and bearer redacted",
+			line: `Error: Bearer tok123 ya29.abc-123 1//ref_tok {"access_token":"secret"} code=4/0Axyz`,
+			want: `Error: [REDACTED] [REDACTED] [REDACTED] {[REDACTED]} [REDACTED]`,
+		},
+		{
+			name: "overlong line truncated",
+			line: longInput,
+			want: strings.Repeat("x", maxDiagLineRunes) + "...",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, sanitizeDiagnosticLine(tc.line, tc.submittedCode))
+		})
+	}
+}
+
+func TestFormatFailureDetail(t *testing.T) {
+	t.Parallel()
+
+	longErr1 := "error: " + strings.Repeat("a", 200)
+	longErr2 := "failed: " + strings.Repeat("b", 200)
+	tests := []struct {
+		name string
+		tail []string
+		want string
+	}{
+		{
+			name: "empty tail",
+			tail: nil,
+			want: "",
+		},
+		{
+			name: "prefers error lines and deduplicates case-insensitively",
+			tail: []string{
+				"Connecting...",
+				"Error: authentication failed: invalid_grant",
+				"error: authentication failed: invalid_grant",
+				"error: authentication failed or timed out",
+				"done",
+			},
+			want: "Error: authentication failed: invalid_grant | error: authentication failed or timed out",
+		},
+		{
+			name: "keeps last two matching error lines",
+			tail: []string{
+				"error: first",
+				"error: second",
+				"error: third",
+			},
+			want: "error: second | error: third",
+		},
+		{
+			name: "falls back to last two lines when no error keyword matches",
+			tail: []string{"step 1", "step 2", "step 3"},
+			want: "step 2 | step 3",
+		},
+		{
+			name: "truncates overlong combined detail",
+			tail: []string{longErr1, longErr2},
+			want: (longErr1 + " | " + longErr2)[:maxDiagDetailSize] + "...",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, formatFailureDetail(tc.tail))
+		})
+	}
+}
+
+func TestManager_FailureSurfacesSanitizedCLIError(t *testing.T) {
+	t.Parallel()
+
+	proc := newFakeProcess()
+	runner := &fakeRunner{
+		startFn: func(_ context.Context, _ CommandSpec) (Process, error) {
+			return proc, nil
+		},
+	}
+	mgr := NewManager(runner, WithTempDir(t.TempDir()))
+	t.Cleanup(func() { assert.NoError(t, mgr.Close()) })
+
+	started, err := mgr.Start(t.Context(), StartRequest{Engine: "agy"})
+	require.NoError(t, err)
+
+	_, err = io.WriteString(proc.stdoutW, "Authentication required. Please visit the URL to log in:\nhttps://accounts.google.com/o/oauth2/auth?client_id=test\nWaiting for authentication (timeout 60s)...\nOr, paste the authorization code here and press Enter:\n")
+	require.NoError(t, err)
+
+	require.Eventually(t, func() bool {
+		v, getErr := mgr.Get(started.ID)
+		return getErr == nil && v.Status == StatusAwaitingCode
+	}, 2*time.Second, 10*time.Millisecond)
+
+	_, err = mgr.SubmitCode(started.ID, "4/0A-secret-code-12345")
+	require.NoError(t, err)
+
+	_, err = io.WriteString(proc.stdoutW, "4/0A-secret-code-12345\n")
+	require.NoError(t, err)
+	_, err = io.WriteString(proc.stderrW, "Error: authentication failed: token exchange failed: oauth2: \"invalid_grant\" for 4/0A-secret-code-12345\nerror: authentication failed or timed out\n")
+	require.NoError(t, err)
+	proc.finish(errors.New("exit status 1"))
+
+	var finalView SessionView
+	require.Eventually(t, func() bool {
+		v, getErr := mgr.Get(started.ID)
+		if getErr != nil || v.Status != StatusFailed {
+			return false
+		}
+		finalView = v
+		return true
+	}, 2*time.Second, 10*time.Millisecond)
+
+	assert.Contains(t, finalView.Error, "login command failed: exit status 1:")
+	assert.Contains(t, finalView.Error, `oauth2: "invalid_grant"`)
+	assert.Contains(t, finalView.Error, "[REDACTED]")
+	assert.NotContains(t, finalView.Error, "4/0A-secret-code-12345")
+}
+
+func TestAppendBounded(t *testing.T) {
+	t.Parallel()
+
+	var lines []string
+	for range maxOutputTail + 3 {
+		lines = appendBounded(lines, "line", maxOutputTail)
+	}
+	assert.Len(t, lines, maxOutputTail)
+}

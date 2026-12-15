@@ -22,10 +22,13 @@ import (
 )
 
 const (
-	errDomain        = "setup-wizard.clilogin"
-	defaultTTL       = 5 * time.Minute
-	defaultMaxActive = 4
-	defaultEnvPATH   = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+	errDomain         = "setup-wizard.clilogin"
+	defaultTTL        = 5 * time.Minute
+	defaultMaxActive  = 4
+	defaultEnvPATH    = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+	maxOutputTail     = 8
+	maxDiagLineRunes  = 240
+	maxDiagDetailSize = 320
 
 	engineAgy    = "agy"
 	engineClaude = "claude"
@@ -360,10 +363,12 @@ type session struct {
 	cancel     context.CancelFunc
 	onComplete func(ctx context.Context, engine, secretKey, secretValue string) (CompletionResult, error)
 
-	mu          sync.Mutex
-	view        SessionView
-	persisting  bool
-	claudeToken string
+	mu            sync.Mutex
+	view          SessionView
+	persisting    bool
+	claudeToken   string
+	submittedCode string
+	outputTail    []string
 }
 
 // NewManager constructs a Manager with an optional ProcessRunner (defaults to os/exec).
@@ -498,6 +503,7 @@ func (m *Manager) SubmitCode(id, code string) (SessionView, error) {
 		sess.mu.Unlock()
 		return SessionView{}, ErrSessionNotActive
 	}
+	sess.submittedCode = trimmed
 	sess.mu.Unlock()
 
 	if err := sess.proc.WriteStdin([]byte(trimmed + "\n")); err != nil {
@@ -640,7 +646,18 @@ func (m *Manager) runSession(sessCtx context.Context, sess *session) {
 		return
 	}
 	if waitErr != nil {
-		m.markFailed(sess, "login command failed: "+waitErr.Error())
+		sess.mu.Lock()
+		tail := append([]string(nil), sess.outputTail...)
+		sessID := sess.view.ID
+		sess.mu.Unlock()
+
+		detail := formatFailureDetail(tail)
+		slog.Warn("cli login command failed", "engine", sess.spec.Engine, "session_id", sessID, "error", waitErr, "detail", detail)
+		msg := "login command failed: " + waitErr.Error()
+		if detail != "" {
+			msg += ": " + detail
+		}
+		m.markFailed(sess, msg)
 		return
 	}
 
@@ -713,13 +730,17 @@ func (m *Manager) parseLine(sess *session, line string) {
 		claudeTok = extractClaudeToken(line)
 	}
 
-	if authURL == "" && userCode == "" && claudeTok == "" {
-		return
-	}
-
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
 	if isTerminalStatus(sess.view.Status) {
+		return
+	}
+	if authURL == "" && claudeTok == "" {
+		if diag := sanitizeDiagnosticLine(line, sess.submittedCode); diag != "" {
+			sess.outputTail = appendBounded(sess.outputTail, diag, maxOutputTail)
+		}
+	}
+	if authURL == "" && userCode == "" && claudeTok == "" {
 		return
 	}
 	changed := false
@@ -790,7 +811,116 @@ var (
 	labeledCodePattern = regexp.MustCompile(`(?i)(?:code|enter)[:\s]+([A-Z0-9]{4,5}-[A-Z0-9]{4,5})\b`)
 	bareCodePattern    = regexp.MustCompile(`\b([A-Z0-9]{4}-[A-Z0-9]{4,5})\b`)
 	claudeTokenPattern = regexp.MustCompile(`sk-ant-oat01-[A-Za-z0-9_-]+`)
+	sensitivePatterns  = []*regexp.Regexp{
+		claudeTokenPattern,
+		regexp.MustCompile(`\bya29\.[A-Za-z0-9._-]+`),
+		regexp.MustCompile(`\b1//[A-Za-z0-9._-]+`),
+		regexp.MustCompile(`\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`),
+		regexp.MustCompile(`(?i)\bBearer\s+\S+`),
+		regexp.MustCompile(`(?i)\b(access_token|refresh_token|id_token|client_secret|code)=[^&\s"']+`),
+		regexp.MustCompile(`(?i)"(access_token|refresh_token|id_token|client_secret)"\s*:\s*"[^"]*"`),
+	}
+	diagnosticPromptPrefixes = []string{
+		"authentication required",
+		"waiting for authentication",
+		"or, paste the authorization code",
+		"please visit the url",
+		"open this link",
+	}
+	diagnosticErrorKeywords = []string{
+		"error",
+		"fail",
+		"invalid",
+		"denied",
+		"timeout",
+		"timed out",
+		"expired",
+		"unable",
+		"cannot",
+		"refused",
+		"panic",
+		"fatal",
+		"unauthorized",
+		"forbidden",
+		"oauth2",
+	}
 )
+
+func sanitizeDiagnosticLine(line, submittedCode string) string {
+	trimmed := strings.TrimSpace(line)
+	if trimmed == "" {
+		return ""
+	}
+	if submittedCode != "" && strings.Contains(trimmed, submittedCode) {
+		trimmed = strings.TrimSpace(strings.ReplaceAll(trimmed, submittedCode, "[REDACTED]"))
+		if trimmed == "[REDACTED]" {
+			return ""
+		}
+	}
+	lower := strings.ToLower(trimmed)
+	for _, prefix := range diagnosticPromptPrefixes {
+		if strings.HasPrefix(lower, prefix) {
+			return ""
+		}
+	}
+	for _, re := range sensitivePatterns {
+		trimmed = re.ReplaceAllString(trimmed, "[REDACTED]")
+	}
+	runes := []rune(trimmed)
+	if len(runes) > maxDiagLineRunes {
+		trimmed = string(runes[:maxDiagLineRunes]) + "..."
+	}
+	return trimmed
+}
+
+func appendBounded(lines []string, line string, limit int) []string {
+	lines = append(lines, line)
+	if len(lines) > limit {
+		lines = lines[len(lines)-limit:]
+	}
+	return lines
+}
+
+func formatFailureDetail(tail []string) string {
+	if len(tail) == 0 {
+		return ""
+	}
+	var matched []string
+	seen := make(map[string]struct{}, len(tail))
+	for _, line := range tail {
+		lower := strings.ToLower(line)
+		if !containsAny(lower, diagnosticErrorKeywords) {
+			continue
+		}
+		if _, dup := seen[lower]; dup {
+			continue
+		}
+		seen[lower] = struct{}{}
+		matched = append(matched, line)
+	}
+	chosen := matched
+	if len(chosen) == 0 {
+		chosen = tail
+	}
+	if len(chosen) > 2 {
+		chosen = chosen[len(chosen)-2:]
+	}
+	joined := strings.Join(chosen, " | ")
+	runes := []rune(joined)
+	if len(runes) > maxDiagDetailSize {
+		return string(runes[:maxDiagDetailSize]) + "..."
+	}
+	return joined
+}
+
+func containsAny(s string, subs []string) bool {
+	for _, sub := range subs {
+		if strings.Contains(s, sub) {
+			return true
+		}
+	}
+	return false
+}
 
 func stripANSI(s string) string {
 	s = oscPattern.ReplaceAllString(s, "")
