@@ -63,6 +63,11 @@ spec:
             - containerPort: 8000
               name: http
               protocol: TCP
+          startupProbe:
+            tcpSocket:
+              port: 8000
+            periodSeconds: 5
+            failureThreshold: 36
           readinessProbe:
             tcpSocket:
               port: 8000
@@ -75,7 +80,7 @@ spec:
             periodSeconds: 20
           resources:
             limits:
-              cpu: 500m
+              cpu: 1000m
               memory: 512Mi
             requests:
               cpu: 10m
