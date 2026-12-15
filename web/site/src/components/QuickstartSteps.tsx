@@ -275,11 +275,11 @@ const GCP_QUICKSTART_PLATFORM: QuickstartPlatform = {
   automates: [
     <>
       Opens Cloud Shell with the repo cloned and guided walkthrough ready. Running{' '}
-      <code>./deploy/gcp/cloudshell/launch.sh</code> boots the public golden image (
-      <code>aerial-public/aerial-k3s-ubuntu-2604-amd64</code> with k3s, Setup Wizard, and all 4 CLI harnesses
-      pre-loaded) via Terraform in ~2 minutes end-to-end.
+      <code>./deploy/gcp/cloudshell/launch.sh</code> is a zero-prompt <code>gcloud</code> quick-launch that boots the
+      public golden image (<code>aerial-public/aerial-k3s-ubuntu-2604-amd64</code> with k3s, Setup Wizard, and all 4
+      CLI harnesses pre-loaded).
     </>,
-    'Configures Cloud NGFW, Secure Tags, and IAP-only SSH with zero public ingress ports, plus optional Tailscale or Cloudflare Tunnel access.',
+    'Provisions a custom VPC, IAP-only firewall, least-privilege service account, and Shielded VM with zero public ingress ports. Tear down anytime with ./deploy/gcp/cloudshell/teardown.sh, or use deploy/gcp/terraform/ for optional Terraform/OpenTofu IaC.',
   ],
   nextSteps: [
     <>
