@@ -2,6 +2,8 @@ package delivery
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -278,9 +281,34 @@ func SplitMessage(text string, limit int) []string {
 	return st.chunks
 }
 
+// SendOptions configures Discord message delivery options.
+type SendOptions struct {
+	Attachments      []*Attachment
+	ReplyToMessageID string
+	NonceKey         string
+}
+
+type discordNonceMessagePayload struct {
+	Content          string                      `json:"content,omitempty"`
+	Flags            discordgo.MessageFlags      `json:"flags,omitempty"`
+	MessageReference *discordgo.MessageReference `json:"message_reference,omitempty"`
+	Nonce            string                      `json:"nonce"`
+	EnforceNonce     bool                        `json:"enforce_nonce"`
+}
+
+// TurnChunkNonce returns a deterministic 24-character lowercase hex nonce for a turn chunk,
+// suitable for Discord's 25-character enforce_nonce limit. Returns "" when turnID is blank.
+func TurnChunkNonce(turnID string, chunkIndex int) string {
+	if strings.TrimSpace(turnID) == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte("turn:" + turnID + ":chunk:" + strconv.Itoa(chunkIndex)))
+	return hex.EncodeToString(sum[:12])
+}
+
 // SendMessage delivers text to the target Discord channel/thread, chunking at the 2000-character limit.
 func SendMessage(s *discordgo.Session, channelID, text string) error {
-	return SendMessageWithAttachments(s, channelID, text, nil)
+	return SendMessageWithOptions(s, channelID, text, SendOptions{})
 }
 
 func collectDiscordFiles(attachments []*Attachment) []*discordgo.File {
@@ -306,19 +334,50 @@ func buildMessageReference(channelID, replyToMessageID string) *discordgo.Messag
 	}
 }
 
-func sendChunkedDiscordMessages(s *discordgo.Session, channelID string, chunks []string, discordFiles []*discordgo.File, replyToMessageID ...string) error {
-	var replyID string
-	if len(replyToMessageID) > 0 {
-		replyID = replyToMessageID[0]
-	}
-	ref := buildMessageReference(channelID, replyID)
-	if len(chunks) == 0 && len(discordFiles) > 0 {
+func sendDiscordMessageChunk(s *discordgo.Session, channelID, content string, files []*discordgo.File, ref *discordgo.MessageReference, nonceKey string, chunkIndex int) error {
+	nonce := TurnChunkNonce(nonceKey, chunkIndex)
+	if nonce == "" {
 		msg := &discordgo.MessageSend{
-			Files:     discordFiles,
+			Content:   content,
+			Files:     files,
 			Flags:     discordgo.MessageFlagsSuppressEmbeds,
 			Reference: ref,
 		}
-		if _, sendErr := s.ChannelMessageSendComplex(channelID, msg); sendErr != nil {
+		if _, err := s.ChannelMessageSendComplex(channelID, msg); err != nil {
+			return err
+		}
+		return nil
+	}
+
+	endpoint := discordgo.EndpointChannelMessages(channelID)
+	payload := discordNonceMessagePayload{
+		Content:          content,
+		Flags:            discordgo.MessageFlagsSuppressEmbeds,
+		MessageReference: ref,
+		Nonce:            nonce,
+		EnforceNonce:     true,
+	}
+	if len(files) == 0 {
+		if _, err := s.RequestWithBucketID("POST", endpoint, payload, endpoint); err != nil {
+			return err
+		}
+		return nil
+	}
+
+	contentType, body, err := discordgo.MultipartBodyWithJSON(payload, files)
+	if err != nil {
+		return err
+	}
+	if _, err := s.RequestRaw("POST", endpoint, contentType, body, endpoint, 0); err != nil {
+		return err
+	}
+	return nil
+}
+
+func sendChunkedDiscordMessages(s *discordgo.Session, channelID string, chunks []string, discordFiles []*discordgo.File, replyToMessageID, nonceKey string) error {
+	ref := buildMessageReference(channelID, replyToMessageID)
+	if len(chunks) == 0 && len(discordFiles) > 0 {
+		if sendErr := sendDiscordMessageChunk(s, channelID, "", discordFiles, ref, nonceKey, 0); sendErr != nil {
 			return oops.In(errDomain).Wrapf(sendErr, "failed to send attachments")
 		}
 		return nil
@@ -328,19 +387,14 @@ func sendChunkedDiscordMessages(s *discordgo.Session, channelID string, chunks [
 		if strings.TrimSpace(chunk) == "" && (i != len(chunks)-1 || len(discordFiles) == 0) {
 			continue
 		}
-		msg := &discordgo.MessageSend{
-			Content:   chunk,
-			Flags:     discordgo.MessageFlagsSuppressEmbeds,
-			Reference: ref,
-		}
-		ref = nil
+		var files []*discordgo.File
 		if i == len(chunks)-1 && len(discordFiles) > 0 {
-			msg.Files = discordFiles
+			files = discordFiles
 		}
-
-		if _, sendErr := s.ChannelMessageSendComplex(channelID, msg); sendErr != nil {
+		if sendErr := sendDiscordMessageChunk(s, channelID, chunk, files, ref, nonceKey, i); sendErr != nil {
 			return oops.In(errDomain).Wrapf(sendErr, "failed to send message chunk %d", i)
 		}
+		ref = nil
 	}
 	return nil
 }
@@ -400,13 +454,26 @@ func RedactOutbound(text string) string {
 // SendMessageWithAttachments delivers text to the target Discord channel/thread, chunking at 2000 characters,
 // binding any provided file attachments strictly to the final (last) message chunk, and optionally attaching
 // a Discord message_reference inline reply to the first transmitted chunk.
-func SendMessageWithAttachments(s *discordgo.Session, channelID, text string, attachments []*Attachment, replyToMessageID ...string) (err error) {
+func SendMessageWithAttachments(s *discordgo.Session, channelID, text string, attachments []*Attachment, replyToMessageID ...string) error {
+	var replyID string
+	if len(replyToMessageID) > 0 {
+		replyID = replyToMessageID[0]
+	}
+	return SendMessageWithOptions(s, channelID, text, SendOptions{
+		Attachments:      attachments,
+		ReplyToMessageID: replyID,
+	})
+}
+
+// SendMessageWithOptions delivers text and attachments to the target Discord channel/thread with optional
+// reply reference and deterministic enforce_nonce idempotency.
+func SendMessageWithOptions(s *discordgo.Session, channelID, text string, opts SendOptions) (err error) {
 	start := time.Now()
 	defer func() {
 		status := "success"
 		if err != nil {
 			status = "error"
-		} else if strings.TrimSpace(text) == "" && len(attachments) == 0 {
+		} else if strings.TrimSpace(text) == "" && len(opts.Attachments) == 0 {
 			status = "empty"
 		}
 		metrics.RecordDelivery(status, time.Since(start))
@@ -421,15 +488,15 @@ func SendMessageWithAttachments(s *discordgo.Session, channelID, text string, at
 
 	text = RedactOutbound(text)
 	chunks := SplitMessage(FormatDiscordLatex(text), MaxDiscordMessageLength)
-	if len(chunks) == 0 && len(attachments) == 0 {
+	if len(chunks) == 0 && len(opts.Attachments) == 0 {
 		return nil
 	}
 	if len(chunks) > 1 {
 		metrics.RecordMessageChunked()
 	}
 
-	discordFiles := collectDiscordFiles(attachments)
-	return sendChunkedDiscordMessages(s, channelID, chunks, discordFiles, replyToMessageID...)
+	discordFiles := collectDiscordFiles(opts.Attachments)
+	return sendChunkedDiscordMessages(s, channelID, chunks, discordFiles, opts.ReplyToMessageID, opts.NonceKey)
 }
 
 // StartTyping sends a Discord typing indicator immediately and keeps it active every 8 seconds until stopped.

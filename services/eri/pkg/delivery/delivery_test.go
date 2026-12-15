@@ -1,8 +1,11 @@
 package delivery
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -162,7 +165,7 @@ type deliveryRoute struct {
 
 // deliveryRequest is one request the fake Discord API received.
 type deliveryRequest struct {
-	Method, Path, Body string
+	Method, Path, ContentType, Body string
 }
 
 // deliveryAPI is a declarative fake Discord REST API: routes are keyed by exact URL path and
@@ -185,7 +188,12 @@ func (f *deliveryAPI) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 	}
 	f.mu.Lock()
-	f.requests = append(f.requests, deliveryRequest{Method: req.Method, Path: req.URL.Path, Body: string(body)})
+	f.requests = append(f.requests, deliveryRequest{
+		Method:      req.Method,
+		Path:        req.URL.Path,
+		ContentType: req.Header.Get("Content-Type"),
+		Body:        string(body),
+	})
 	f.mu.Unlock()
 	route, ok := f.routes[req.URL.Path]
 	if !ok {
@@ -332,6 +340,197 @@ func TestSendMessageWithAttachments(t *testing.T) {
 			}
 			if tc.wantSecondNoRef {
 				assert.NotContains(t, payloads[1], `"message_reference"`, "payload[1] should omit message_reference")
+			}
+		})
+	}
+}
+
+func TestTurnChunkNonce(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		turnID     string
+		chunkIndex int
+		wantEmpty  bool
+	}{
+		{name: "EmptyTurnID", turnID: "", chunkIndex: 0, wantEmpty: true},
+		{name: "WhitespaceTurnID", turnID: "   \t\n", chunkIndex: 0, wantEmpty: true},
+		{name: "ChunkZero", turnID: "turn-abc-123", chunkIndex: 0},
+		{name: "ChunkOne", turnID: "turn-abc-123", chunkIndex: 1},
+		{name: "DifferentTurnID", turnID: "turn-xyz-999", chunkIndex: 0},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := TurnChunkNonce(tc.turnID, tc.chunkIndex)
+			if tc.wantEmpty {
+				assert.Empty(t, got)
+				return
+			}
+			assert.Len(t, got, 24, "nonce must fit within Discord's 25-char limit")
+			assert.Regexp(t, `^[0-9a-f]{24}$`, got, "nonce must be lowercase hex")
+			assert.Equal(t, got, TurnChunkNonce(tc.turnID, tc.chunkIndex), "nonce must be deterministic")
+		})
+	}
+
+	// Verify distinctness across chunks and turn IDs.
+	n0 := TurnChunkNonce("turn-abc-123", 0)
+	n1 := TurnChunkNonce("turn-abc-123", 1)
+	nOther := TurnChunkNonce("turn-xyz-999", 0)
+	assert.NotEqual(t, n0, n1)
+	assert.NotEqual(t, n0, nOther)
+}
+
+func decodeRecordedPayloadJSON(t *testing.T, req deliveryRequest) (discordNonceMessagePayload, []string) {
+	t.Helper()
+	if strings.HasPrefix(req.ContentType, "multipart/form-data") {
+		mediaType, params, err := mime.ParseMediaType(req.ContentType)
+		require.NoError(t, err)
+		require.Equal(t, "multipart/form-data", mediaType)
+		mr := multipart.NewReader(strings.NewReader(req.Body), params["boundary"])
+		var payload discordNonceMessagePayload
+		var filenames []string
+		var gotJSON bool
+		for {
+			part, err := mr.NextPart()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			require.NoError(t, err)
+			data, err := io.ReadAll(part)
+			require.NoError(t, err)
+			if part.FormName() == "payload_json" {
+				require.NoError(t, json.Unmarshal(data, &payload))
+				gotJSON = true
+			} else if part.FileName() != "" {
+				filenames = append(filenames, part.FileName())
+			}
+		}
+		require.True(t, gotJSON, "multipart request missing payload_json")
+		return payload, filenames
+	}
+
+	var payload discordNonceMessagePayload
+	require.NoError(t, json.Unmarshal([]byte(req.Body), &payload))
+	return payload, nil
+}
+
+func TestSendMessageWithOptions(t *testing.T) {
+	att := []*Attachment{{Filename: "img.png", ContentType: "image/png", Data: []byte("fake png")}}
+	failAPI := func() *deliveryAPI {
+		return &deliveryAPI{def: deliveryRoute{status: http.StatusBadRequest, body: `{"message":"Bad Request","code":50035}`}}
+	}
+
+	tests := []struct {
+		name           string
+		api            *deliveryAPI
+		text           string
+		opts           SendOptions
+		wantErr        string
+		wantRequests   int
+		wantEnforce    bool
+		wantFirstRef   string
+		wantSecondFile string
+	}{
+		{
+			name:         "EmptyNonceKeyOmitsNonce",
+			text:         "hello",
+			opts:         SendOptions{NonceKey: ""},
+			wantRequests: 1,
+			wantEnforce:  false,
+		},
+		{
+			name:         "WhitespaceNonceKeyOmitsNonce",
+			text:         "hello",
+			opts:         SendOptions{NonceKey: "   "},
+			wantRequests: 1,
+			wantEnforce:  false,
+		},
+		{
+			name:         "JSONOnlyWithNonceAndReply",
+			text:         "hello nonce",
+			opts:         SendOptions{NonceKey: "turn-json-1", ReplyToMessageID: "msg-99"},
+			wantRequests: 1,
+			wantEnforce:  true,
+			wantFirstRef: "msg-99",
+		},
+		{
+			name:           "MultipartAttachmentOnlyWithNonce",
+			text:           "",
+			opts:           SendOptions{NonceKey: "turn-att-1", Attachments: att, ReplyToMessageID: "msg-77"},
+			wantRequests:   1,
+			wantEnforce:    true,
+			wantFirstRef:   "msg-77",
+			wantSecondFile: "img.png",
+		},
+		{
+			name:           "MultiChunkWithAttachmentsDistinctNonces",
+			text:           strings.Repeat("A", 2500),
+			opts:           SendOptions{NonceKey: "turn-multi-1", Attachments: att, ReplyToMessageID: "msg-55"},
+			wantRequests:   2,
+			wantEnforce:    true,
+			wantFirstRef:   "msg-55",
+			wantSecondFile: "img.png",
+		},
+		{
+			name:         "APIErrorWithNonce",
+			api:          failAPI(),
+			text:         "fail",
+			opts:         SendOptions{NonceKey: "turn-err-1"},
+			wantErr:      "failed to send message chunk 0",
+			wantRequests: 1,
+		},
+		{
+			name:         "APIAttachmentErrorWithNonce",
+			api:          failAPI(),
+			opts:         SendOptions{NonceKey: "turn-err-2", Attachments: att},
+			wantErr:      "failed to send attachments",
+			wantRequests: 1,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			sess := deliverySession(false, &tc.api)
+			err := SendMessageWithOptions(sess, "chan-1", tc.text, tc.opts)
+			if checkDeliveryErr(t, err, tc.wantErr) {
+				return
+			}
+
+			tc.api.mu.Lock()
+			reqs := append([]deliveryRequest(nil), tc.api.requests...)
+			tc.api.mu.Unlock()
+			require.Len(t, reqs, tc.wantRequests)
+
+			if !tc.wantEnforce {
+				assert.NotContains(t, reqs[0].Body, `"nonce"`)
+				assert.NotContains(t, reqs[0].Body, `"enforce_nonce"`)
+				return
+			}
+
+			seenNonces := make(map[string]struct{}, len(reqs))
+			for i, req := range reqs {
+				payload, files := decodeRecordedPayloadJSON(t, req)
+				assert.Equal(t, discordgo.MessageFlagsSuppressEmbeds, payload.Flags)
+				assert.True(t, payload.EnforceNonce, "chunk %d enforce_nonce", i)
+				assert.Equal(t, TurnChunkNonce(tc.opts.NonceKey, i), payload.Nonce, "chunk %d nonce", i)
+				_, dup := seenNonces[payload.Nonce]
+				assert.False(t, dup, "duplicate nonce across chunks: %s", payload.Nonce)
+				seenNonces[payload.Nonce] = struct{}{}
+
+				if i == 0 && tc.wantFirstRef != "" {
+					require.NotNil(t, payload.MessageReference)
+					assert.Equal(t, tc.wantFirstRef, payload.MessageReference.MessageID)
+				} else {
+					assert.Nil(t, payload.MessageReference, "chunk %d should not carry message_reference", i)
+				}
+
+				if i == len(reqs)-1 && tc.wantSecondFile != "" {
+					assert.Equal(t, []string{tc.wantSecondFile}, files)
+				} else {
+					assert.Empty(t, files)
+				}
 			}
 		})
 	}
