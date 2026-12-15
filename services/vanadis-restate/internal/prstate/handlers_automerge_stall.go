@@ -137,9 +137,16 @@ func (s *PRObjectService) handleStallCheckPR(ctx restate.ObjectContext, st *PRSt
 	if !isPRCleanForMerge(pr) {
 		return nil
 	}
+	handleStallCheckHeadStatus(ctx, gh, req)
+	return nil
+}
+
+func handleStallCheckHeadStatus(ctx restate.ObjectContext, gh GitHubEffector, req AutoMergeStallCheckRequest) {
 	switch gh.HeadCheckStatus(ctx, req.Repo, req.HeadSHA) {
 	case HeadCheckClear:
-		executeAutoMergeStallMerge(ctx, gh, req, "squash")
+		if workflowRunsAllowMerge(ctx, gh, req, false) {
+			executeAutoMergeStallMerge(ctx, gh, req, "squash")
+		}
 	case HeadCheckEmpty:
 		if !req.EmptyCheckGraceDone {
 			next := req
@@ -148,28 +155,40 @@ func (s *PRObjectService) handleStallCheckPR(ctx restate.ObjectContext, st *PRSt
 				next,
 				restate.WithDelay(autoMergeEmptyCheckGraceDelay),
 			)
-			return nil
+			return
 		}
-		runs, gerr := gh.ListWorkflowRunsBySHA(ctx, req.Repo, req.HeadSHA)
-		if gerr != nil {
-			if gerr.Retryable() && req.Attempt < maxAutoMergeStallMergeRetries {
-				rescheduleAutoMergeStallCheck(ctx, req, autoMergeStallRetryDelay(gerr))
-			}
-			return nil
+		if workflowRunsAllowMerge(ctx, gh, req, true) {
+			executeAutoMergeStallMerge(ctx, gh, req, "squash")
 		}
-		if len(runs) > 0 {
-			return nil
-		}
-		executeAutoMergeStallMerge(ctx, gh, req, "squash")
 	case HeadCheckError:
 		if req.Attempt < maxAutoMergeStallMergeRetries {
 			rescheduleAutoMergeStallCheck(ctx, req, AutoMergeStallCheckDelay)
 		}
-		return nil
 	case HeadCheckBlocked:
-		return nil
 	}
-	return nil
+}
+
+func workflowRunsAllowMerge(ctx restate.ObjectContext, gh GitHubEffector, req AutoMergeStallCheckRequest, requireZeroRuns bool) bool {
+	runs, gerr := gh.ListWorkflowRunsBySHA(ctx, req.Repo, req.HeadSHA)
+	if gerr != nil {
+		if gerr.Retryable() && req.Attempt < maxAutoMergeStallMergeRetries {
+			rescheduleAutoMergeStallCheck(ctx, req, autoMergeStallRetryDelay(gerr))
+		}
+		return false
+	}
+	if requireZeroRuns {
+		return len(runs) == 0
+	}
+	return !hasIncompleteWorkflowRuns(runs)
+}
+
+func hasIncompleteWorkflowRuns(runs []MetadataWorkflowRun) bool {
+	for _, run := range runs {
+		if !strings.EqualFold(strings.TrimSpace(run.Status), "completed") {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *PRObjectService) isTrustedAutoMergeAuthor(ctx restate.ObjectContext, pr GitHubPR, repo string, prNumber int) bool {
