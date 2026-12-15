@@ -105,10 +105,17 @@ type LimaCtlResolveOptions struct {
 	CanExec  func(path string) bool
 }
 
-func defaultCanExecLimaCtl(path string) bool {
+func defaultCanExecLimaCtl(path string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	return exec.CommandContext(ctx, path, "--version").Run() == nil
+	out, err := exec.CommandContext(ctx, path, "--version").CombinedOutput()
+	if err != nil {
+		if msg := strings.TrimSpace(string(out)); msg != "" {
+			return oops.In(errDomain).With("path", path).With("output", msg).Wrapf(err, "limactl --version failed")
+		}
+		return oops.In(errDomain).With("path", path).Wrapf(err, "limactl --version failed")
+	}
+	return nil
 }
 
 // ResolveLimaCtlPathWithOptions locates a runnable limactl binary using the following precedence:
@@ -120,9 +127,14 @@ func ResolveLimaCtlPathWithOptions(opts LimaCtlResolveOptions) (string, error) {
 	if getenv == nil {
 		getenv = os.Getenv
 	}
-	canExec := opts.CanExec
-	if canExec == nil {
-		canExec = defaultCanExecLimaCtl
+	checkExec := defaultCanExecLimaCtl
+	if opts.CanExec != nil {
+		checkExec = func(path string) error {
+			if !opts.CanExec(path) {
+				return oops.In(errDomain).With("path", path).New("binary failed runnability check")
+			}
+			return nil
+		}
 	}
 
 	if override := strings.TrimSpace(getenv("AERIAL_LIMACTL")); override != "" {
@@ -132,10 +144,10 @@ func ResolveLimaCtlPathWithOptions(opts LimaCtlResolveOptions) (string, error) {
 				With("aerial_limactl", override).
 				Errorf("AERIAL_LIMACTL path %q does not exist or is a directory", override)
 		}
-		if !canExec(override) {
+		if probeErr := checkExec(override); probeErr != nil {
 			return "", oops.In(errDomain).
 				With("aerial_limactl", override).
-				Errorf("AERIAL_LIMACTL binary %q is not runnable on this host", override)
+				Wrapf(probeErr, "AERIAL_LIMACTL binary %q is not runnable on this host", override)
 		}
 		return override, nil
 	}
@@ -143,6 +155,7 @@ func ResolveLimaCtlPathWithOptions(opts LimaCtlResolveOptions) (string, error) {
 	trimmed := strings.TrimSpace(opts.ExecPath)
 	var bundled string
 	var unrunnableBundled string
+	var unrunnableErr error
 	if trimmed != "" {
 		execDir := filepath.Dir(trimmed)
 		candidates := []string{
@@ -153,11 +166,13 @@ func ResolveLimaCtlPathWithOptions(opts LimaCtlResolveOptions) (string, error) {
 		bundled = candidates[0]
 		for _, candidate := range candidates {
 			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-				if canExec(candidate) {
+				probeErr := checkExec(candidate)
+				if probeErr == nil {
 					return candidate, nil
 				}
 				if unrunnableBundled == "" {
 					unrunnableBundled = candidate
+					unrunnableErr = probeErr
 				}
 			}
 		}
@@ -173,7 +188,7 @@ func ResolveLimaCtlPathWithOptions(opts LimaCtlResolveOptions) (string, error) {
 		return "", oops.In(errDomain).
 			With("exec_path", trimmed).
 			With("bundled_path", unrunnableBundled).
-			Errorf("bundled limactl at %q is not runnable on this host and limactl is not in PATH; install limactl on PATH or set AERIAL_LIMACTL", unrunnableBundled)
+			Wrapf(unrunnableErr, "bundled limactl at %q is not runnable on this host and limactl is not in PATH; install limactl on PATH or set AERIAL_LIMACTL", unrunnableBundled)
 	}
 	return "", oops.In(errDomain).
 		With("exec_path", trimmed).

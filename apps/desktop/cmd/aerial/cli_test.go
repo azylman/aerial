@@ -32,6 +32,7 @@ type fakeDriver struct {
 	wizardURLErrs  []error
 	wizardURLCalls int
 	onReadWizard   func(call int)
+	blockReadUntil bool
 	logs           []string
 	logsErr        error
 
@@ -74,10 +75,14 @@ func (f *fakeDriver) Reset(_ context.Context) error {
 	return f.resetErr
 }
 
-func (f *fakeDriver) ReadWizardURL(_ context.Context) (string, error) {
+func (f *fakeDriver) ReadWizardURL(ctx context.Context) (string, error) {
 	f.wizardURLCalls++
 	if f.onReadWizard != nil {
 		f.onReadWizard(f.wizardURLCalls)
+	}
+	if f.blockReadUntil {
+		<-ctx.Done()
+		return "", ctx.Err()
 	}
 	if len(f.wizardURLErrs) > 0 {
 		err := f.wizardURLErrs[0]
@@ -304,6 +309,22 @@ func TestCLI_Up_ReadWizardURLRetryCanceled(t *testing.T) {
 	err := h.cli.Run(ctx, []string{"up", "--no-progress"})
 	require.Error(t, err)
 	assert.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, 1, drv.wizardURLCalls)
+}
+
+func TestCLI_Up_ReadWizardURLRetryBoundedHungRead(t *testing.T) {
+	t.Parallel()
+
+	drv := &fakeDriver{
+		blockReadUntil: true,
+	}
+	h := newTestCLI(t, drv, &fakeImageFetcher{path: "/tmp/img.qcow2"})
+	h.cli.wizardURLRetryInterval = 5 * time.Millisecond
+	h.cli.wizardURLTimeout = 25 * time.Millisecond
+
+	err := h.cli.Run(t.Context(), []string{"up", "--no-progress"})
+	require.Error(t, err)
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.Equal(t, 1, drv.wizardURLCalls)
 }
 

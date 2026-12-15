@@ -604,20 +604,26 @@ func readWizardURLWithRetry(ctx context.Context, driver vm.VMDriver, interval, t
 	if timeout <= 0 {
 		timeout = defaultWizardURLTimeout
 	}
-	deadline := time.NewTimer(timeout)
-	defer deadline.Stop()
+	deadlineCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 
 	for {
-		rawURL, err := driver.ReadWizardURL(ctx)
+		rawURL, err := driver.ReadWizardURL(deadlineCtx)
 		if err == nil {
 			return rawURL, nil
+		}
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		if deadlineCtx.Err() != nil {
+			return "", err
 		}
 		retry := time.NewTimer(interval)
 		select {
 		case <-ctx.Done():
 			retry.Stop()
 			return "", ctx.Err()
-		case <-deadline.C:
+		case <-deadlineCtx.Done():
 			retry.Stop()
 			return "", err
 		case <-retry.C:
@@ -863,7 +869,11 @@ func (c *CLI) runService(ctx context.Context, args []string) error {
 	}
 	switch args[0] {
 	case "install":
-		return InstallSystemdService(ctx, c.systemdRunner, c.homeDir, c.execPath, c.username, c.stdout, c.stderr)
+		aerialLimaCtl := ""
+		if c.getenv != nil {
+			aerialLimaCtl = c.getenv("AERIAL_LIMACTL")
+		}
+		return InstallSystemdServiceWithEnv(ctx, c.systemdRunner, c.homeDir, c.execPath, c.username, aerialLimaCtl, c.stdout, c.stderr)
 	case "uninstall":
 		return UninstallSystemdService(ctx, c.systemdRunner, c.homeDir, c.stdout)
 	case "status":
