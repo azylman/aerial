@@ -12,15 +12,15 @@ PY
 }
 
 launch_aerial_gcp() {
-  local script_dir template_path active_account project_id="" region="us-central1" zone="" machine_type="e2-standard-2" name_prefix="aerial"
+  local script_dir template_path active_account project_id="" region="" zone="" zone_explicit="false" machine_type="e2-standard-2" name_prefix="aerial"
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --project) project_id="${2:?--project requires a value}"; shift 2 ;;
       --project=*) project_id="${1#*=}"; shift ;;
       --region) region="${2:?--region requires a value}"; shift 2 ;;
       --region=*) region="${1#*=}"; shift ;;
-      --zone) zone="${2:?--zone requires a value}"; shift 2 ;;
-      --zone=*) zone="${1#*=}"; shift ;;
+      --zone) zone="${2:?--zone requires a value}"; zone_explicit="true"; shift 2 ;;
+      --zone=*) zone="${1#*=}"; zone_explicit="true"; shift ;;
       --machine-type) machine_type="${2:?--machine-type requires a value}"; shift 2 ;;
       --machine-type=*) machine_type="${1#*=}"; shift ;;
       --name-prefix) name_prefix="${2:?--name-prefix requires a value}"; shift 2 ;;
@@ -29,22 +29,22 @@ launch_aerial_gcp() {
       *) echo "Unknown option: $1" >&2; return 1 ;;
     esac
   done
-  zone="${zone:-${region}-a}"
-  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  template_path="${script_dir}/../terraform/templates/startup.sh.tftpl"
+  if [[ -n "${zone}" ]]; then
+    [[ -z "${region}" || "${zone%-*}" == "${region}" ]] || { echo "Zone '${zone}' does not match region '${region}'." >&2; return 1; }
+    region="${zone%-*}"
+  fi
+  region="${region:-us-central1}"; zone="${zone:-${region}-a}"
+  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; template_path="${script_dir}/../terraform/templates/startup.sh.tftpl"
   command -v gcloud >/dev/null 2>&1 || { echo "Missing required command: gcloud" >&2; return 1; }
   command -v python3 >/dev/null 2>&1 || { echo "Missing required command: python3" >&2; return 1; }
   active_account="$(gcloud auth list --filter=status:ACTIVE --format='value(account)' 2>/dev/null | head -n1 || true)"
   [[ -n "${active_account}" ]] || gcloud auth login
   [[ -n "${project_id}" ]] || project_id="$(gcloud config get-value project 2>/dev/null || true)"
-  if [[ -z "${project_id}" || "${project_id}" == "(unset)" ]]; then
-    gcloud projects list --format="table(projectId,name)"
-    read -rp "Enter target GCP Project ID: " project_id
-  fi
+  if [[ -z "${project_id}" || "${project_id}" == "(unset)" ]]; then gcloud projects list --format="table(projectId,name)"; read -rp "Enter target GCP Project ID: " project_id; fi
   [[ -n "${project_id}" && "${project_id}" != "(unset)" ]] || { echo "A valid GCP Project ID is required." >&2; return 1; }
   gcloud config set project "${project_id}" >/dev/null
   local vpc="${name_prefix}-vpc" subnet="${name_prefix}-subnet" fw="${name_prefix}-allow-iap" vm_name="${name_prefix}-node"
-  local sa_email="${vm_name}@${project_id}.iam.gserviceaccount.com" preview_host="" rendered_startup="" ssh_ctl_dir="" ssh_ctl_path=""
+  local sa_email="${vm_name}@${project_id}.iam.gserviceaccount.com" preview_host="" rendered_startup="" ssh_ctl_dir="" ssh_ctl_path="" existing_zone=""
   [[ -z "${WEB_HOST:-}" ]] || preview_host="8080-${WEB_HOST}"
   cleanup_launch() {
     [[ -z "${ssh_ctl_path}" ]] || ssh -O exit -S "${ssh_ctl_path}" _ >/dev/null 2>&1 || true
@@ -52,12 +52,13 @@ launch_aerial_gcp() {
     [[ -z "${rendered_startup}" ]] || rm -f "${rendered_startup}"
   }
   trap cleanup_launch EXIT RETURN
-
-  if gcloud compute instances describe "${vm_name}" --zone="${zone}" --project="${project_id}" >/dev/null 2>&1; then
-    echo "Existing VM '${vm_name}' found in ${zone}; skipping provisioning and reconnecting..."
+  existing_zone="$(gcloud compute instances list --project="${project_id}" --filter="name=${vm_name}" --format='value(zone.basename())' 2>/dev/null | head -n1 || true)"
+  if [[ -n "${existing_zone}" ]]; then
+    [[ "${zone_explicit}" != "true" || "${existing_zone}" == "${zone}" ]] || { echo "Existing VM '${vm_name}' found in zone '${existing_zone}', which differs from --zone '${zone}'." >&2; return 1; }
+    zone="${existing_zone}"; echo "Existing VM '${vm_name}' found in ${zone}; skipping provisioning and reconnecting..."
   else
-    echo "[1/5] Enabling GCP APIs (compute, iap, iam)..."
-    gcloud services enable compute.googleapis.com iap.googleapis.com iam.googleapis.com --project="${project_id}" --quiet
+    echo "[1/5] Enabling GCP APIs (compute, iap, iam, workspace)..."
+    gcloud services enable compute.googleapis.com iap.googleapis.com iam.googleapis.com gmail.googleapis.com calendar-json.googleapis.com tasks.googleapis.com --project="${project_id}" --quiet
     echo "[2/5] Ensuring VPC '${vpc}' and subnet '${subnet}'..."
     gcloud compute networks describe "${vpc}" --project="${project_id}" >/dev/null 2>&1 || gcloud compute networks create "${vpc}" --project="${project_id}" --subnet-mode=custom --quiet
     gcloud compute networks subnets describe "${subnet}" --region="${region}" --project="${project_id}" >/dev/null 2>&1 || gcloud compute networks subnets create "${subnet}" --project="${project_id}" --network="${vpc}" --region="${region}" --range="$(printf '%s.%s.%s.%s/24' 10 96 0 0)" --enable-private-ip-google-access --quiet
@@ -76,7 +77,6 @@ launch_aerial_gcp() {
       echo "${create_err}" >&2; return "${create_rc}"
     done
   fi
-
   local oauth_consent_url="https://console.cloud.google.com/apis/credentials/consent?project=${project_id}" oauth_creds_url="https://console.cloud.google.com/apis/credentials?project=${project_id}"
   local probe_out="" svc_ip="" setup_url="" current_hosts="" setup_path preview_url
   ssh_ctl_dir="$(mktemp -d)"; ssh_ctl_path="${ssh_ctl_dir}/ctl"
@@ -84,8 +84,7 @@ launch_aerial_gcp() {
   echo "Waiting for ${vm_name} Setup Wizard (/healthz) over IAP SSH..."
   for _ in $(seq 1 60); do
     probe_out="$("${ssh_base[@]}" --command="ip=\$(sudo k3s kubectl -n default get svc setup-wizard -o jsonpath='{.spec.clusterIP}' 2>/dev/null) && [ -n \"\${ip}\" ] && sudo test -s /var/lib/aerial/setup-wizard-url.txt && curl -fsS \"http://\${ip}:8090/healthz\" >/dev/null && hosts=\$(sudo k3s kubectl -n default get configmap setup-wizard-env -o jsonpath='{.data.ALLOWED_HOSTS}' 2>/dev/null || true) && printf '%s|%s|%s\n' \"\${ip}\" \"\$(sudo cat /var/lib/aerial/setup-wizard-url.txt)\" \"\${hosts}\"" 2>/dev/null || true)"
-    if [[ "${probe_out}" == *"|"*"|"* ]]; then IFS='|' read -r svc_ip setup_url current_hosts <<<"${probe_out}"; break; fi
-    sleep 5
+    if [[ "${probe_out}" == *"|"*"|"* ]]; then IFS='|' read -r svc_ip setup_url current_hosts <<<"${probe_out}"; break; fi; sleep 5
   done
   [[ -n "${setup_url}" && -n "${svc_ip}" ]] || { echo "Timed out waiting for Setup Wizard on ${vm_name}." >&2; return 1; }
   setup_path="${setup_url#http://127.0.0.1:8080}"; preview_url="http://127.0.0.1:8080${setup_path}"

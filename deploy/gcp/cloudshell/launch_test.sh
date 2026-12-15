@@ -7,15 +7,19 @@ TEARDOWN_SH="${SCRIPT_DIR}/teardown.sh"
 TEMPLATE_PATH="${SCRIPT_DIR}/../terraform/templates/startup.sh.tftpl"
 TMP_ROOT="$(mktemp -d)"; trap 'rm -rf "${TMP_ROOT}"' EXIT
 
+assert_no_match() {
+  if grep -qE "$1" "$2"; then echo "FAIL: unexpected match '$1' in $2" >&2; exit 1; fi
+}
+
 # 1. Verify render_startup_script produces valid bash with zero leftover Terraform tokens.
 # shellcheck source=deploy/gcp/cloudshell/launch.sh
 source "${LAUNCH_SH}"
 RENDERED="${TMP_ROOT}/startup.sh"
 render_startup_script "${TEMPLATE_PATH}" "${RENDERED}" "test-proj-123" "8080-cs.example.com"
 bash -n "${RENDERED}"
-! grep -q '\$\${' "${RENDERED}"
+assert_no_match '\$\$\{' "${RENDERED}"
 for v in project_id image_registry enable_tailscale tailscale_secret_id tailscale_accept_routes cloudflare_secret_id cnpg_backup_secret_id setup_wizard_allowed_hosts; do
-  ! grep -q "\${${v}}" "${RENDERED}"
+  assert_no_match "\\\$\{${v}\}" "${RENDERED}"
 done
 grep -qx 'PROJECT_ID="test-proj-123"' "${RENDERED}"
 grep -qx 'SETUP_WIZARD_ALLOWED_HOSTS="8080-cs.example.com"' "${RENDERED}"
@@ -33,23 +37,25 @@ cat > "${S1}/bin/gcloud" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 echo "$*" >> "${GCLOUD_LOG}"
+not_found() { echo "ERROR: resource was not found" >&2; exit 1; }
 case "${1:-} ${2:-} ${3:-} ${4:-}" in
   "auth list "*) echo "tester@example.com" ;;
   "config get-value project "*) echo "test-proj-123" ;;
   "config set project "*|"services enable "*) ;;
-  "compute instances describe "*) [[ -f "${STATE_DIR}/vm" ]] ;;
-  "compute instances create "*) touch "${STATE_DIR}/vm" ;;
-  "compute instances delete "*) rm -f "${STATE_DIR}/vm" ;;
-  "compute networks describe "*) [[ -f "${STATE_DIR}/vpc" ]] ;;
+  "compute instances list "*) [[ -f "${STATE_DIR}/vm" ]] && cat "${STATE_DIR}/vm" || true ;;
+  "compute instances describe "*) [[ -f "${STATE_DIR}/vm" ]] || not_found ;;
+  "compute instances create "*) z="$(printf '%s\n' "$@" | sed -n 's/^--zone=//p')"; echo "${z:-us-central1-a}" > "${STATE_DIR}/vm" ;;
+  "compute instances delete "*) [[ -z "${FAIL_DELETE:-}" ]] || { echo "ERROR: permission denied" >&2; exit 1; }; rm -f "${STATE_DIR}/vm" ;;
+  "compute networks describe "*) [[ -f "${STATE_DIR}/vpc" ]] || not_found ;;
   "compute networks create "*) touch "${STATE_DIR}/vpc" ;;
   "compute networks delete "*) rm -f "${STATE_DIR}/vpc" ;;
-  "compute networks subnets describe"*) [[ -f "${STATE_DIR}/subnet" ]] ;;
+  "compute networks subnets describe"*) [[ -f "${STATE_DIR}/subnet" ]] || not_found ;;
   "compute networks subnets create"*) touch "${STATE_DIR}/subnet" ;;
   "compute networks subnets delete"*) rm -f "${STATE_DIR}/subnet" ;;
-  "compute firewall-rules describe "*) [[ -f "${STATE_DIR}/fw" ]] ;;
+  "compute firewall-rules describe "*) [[ -f "${STATE_DIR}/fw" ]] || not_found ;;
   "compute firewall-rules create "*) touch "${STATE_DIR}/fw" ;;
   "compute firewall-rules delete "*) rm -f "${STATE_DIR}/fw" ;;
-  "iam service-accounts describe "*) [[ -f "${STATE_DIR}/sa" ]] ;;
+  "iam service-accounts describe "*) [[ -f "${STATE_DIR}/sa" ]] || not_found ;;
   "iam service-accounts create "*) touch "${STATE_DIR}/sa" ;;
   "iam service-accounts delete "*) rm -f "${STATE_DIR}/sa" ;;
   "compute ssh "*) echo "198.51.100.10|http://127.0.0.1:8080/setup|8080-cs.example.com" ;;
@@ -62,25 +68,29 @@ run_in_sandbox() {
   PATH="${S1}/bin:${PATH}" STATE_DIR="${S1}/state" GCLOUD_LOG="${S1}/gcloud.log" TUNNEL_ARGS_FILE="${S1}/tunnel.args" WEB_HOST="cs.example.com" "$@" </dev/null
 }
 
-# 2a. Fresh launch.sh creates all 5 resources in order with zero prompts.
-run_in_sandbox "${S1}/deploy/gcp/cloudshell/launch.sh"
+# 2a. Fresh launch.sh with --zone derives region and creates all 5 resources in order.
+run_in_sandbox "${S1}/deploy/gcp/cloudshell/launch.sh" --zone europe-west1-b
 CREATE_SEQ="$(grep -E '^(services enable|compute networks create|compute networks subnets create|compute firewall-rules create|iam service-accounts create|compute instances create) ' "${S1}/gcloud.log" | awk '{if ($2=="networks" && $3=="subnets") print $1" "$2" "$3" "$4; else if ($1=="services") print $1" "$2; else print $1" "$2" "$3}')"
 [[ "${CREATE_SEQ}" == $'services enable\ncompute networks create\ncompute networks subnets create\ncompute firewall-rules create\niam service-accounts create\ncompute instances create' ]]
-[[ "$(cat "${S1}/tunnel.args")" == *"aerial-node us-central1-a test-proj-123 198.51.100.10 https://8080-cs.example.com/setup 8080-cs.example.com"* ]]
+grep -q -- '--region=europe-west1' "${S1}/gcloud.log"
+[[ "$(cat "${S1}/tunnel.args")" == *"aerial-node europe-west1-b test-proj-123 198.51.100.10 https://8080-cs.example.com/setup 8080-cs.example.com"* ]]
 
-# 2b. Re-running when VM exists skips creation and reconnects straight to open-tunnel.sh.
+# 2b. Re-running with no flags discovers VM across zones and reconnects without creating.
 : > "${S1}/gcloud.log"; : > "${S1}/tunnel.args"
 run_in_sandbox "${S1}/deploy/gcp/cloudshell/launch.sh"
-! grep -qE '^(services enable|compute .* create|iam .* create) ' "${S1}/gcloud.log"
-[[ -s "${S1}/tunnel.args" ]]
+assert_no_match '^(services enable|compute .* create|iam .* create) ' "${S1}/gcloud.log"
+[[ "$(cat "${S1}/tunnel.args")" == *"aerial-node europe-west1-b "* ]]
 
-# 2c. teardown.sh --yes deletes all 5 resources in reverse order and succeeds when already absent.
+# 2c. Failed delete surfaces non-zero; normal teardown deletes in reverse order and is idempotent.
+if FAIL_DELETE=1 run_in_sandbox "${S1}/deploy/gcp/cloudshell/teardown.sh" --yes 2>/dev/null; then
+  echo "FAIL: teardown should fail when delete fails" >&2; exit 1
+fi
 : > "${S1}/gcloud.log"
 run_in_sandbox "${S1}/deploy/gcp/cloudshell/teardown.sh" --yes
 DELETE_SEQ="$(grep -E '^(compute instances delete|compute firewall-rules delete|compute networks subnets delete|compute networks delete|iam service-accounts delete) ' "${S1}/gcloud.log" | awk '{if ($2=="networks" && $3=="subnets") print $1" "$2" "$3" "$4; else print $1" "$2" "$3}')"
 [[ "${DELETE_SEQ}" == $'compute instances delete\ncompute firewall-rules delete\ncompute networks subnets delete\ncompute networks delete\niam service-accounts delete' ]]
 : > "${S1}/gcloud.log"
 run_in_sandbox "${S1}/deploy/gcp/cloudshell/teardown.sh" --yes
-! grep -q ' delete ' "${S1}/gcloud.log"
+assert_no_match ' delete ' "${S1}/gcloud.log"
 
 echo "PASS: launch_test.sh"
