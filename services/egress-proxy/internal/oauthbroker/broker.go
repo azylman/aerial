@@ -494,7 +494,7 @@ func classifyTokenError(statusCode int, body []byte) error {
 		parsed = oauthErrorResponse{}
 	}
 	code := strings.TrimSpace(parsed.Error)
-	permanent := isPermanentOAuthError(code)
+	permanent := isPermanentOAuthError(code, parsed.ErrorDescription)
 
 	msg := code
 	if parsed.ErrorDescription != "" {
@@ -516,10 +516,15 @@ func classifyTokenError(statusCode int, body []byte) error {
 	}
 }
 
-func isPermanentOAuthError(code string) bool {
+func isPermanentOAuthError(code, description string) bool {
 	switch code {
 	case "invalid_grant", "invalid_client", "unauthorized_client":
 		return true
+	case "invalid_request":
+		desc := strings.ToLower(description)
+		return strings.Contains(desc, "token was invalid") ||
+			strings.Contains(desc, "invalid refresh token") ||
+			strings.Contains(desc, "refresh token")
 	default:
 		return false
 	}

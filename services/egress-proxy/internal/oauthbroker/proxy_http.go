@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -60,6 +61,12 @@ func ProxyHandler(broker *Broker) http.Handler {
 
 		token, err := broker.GetAccessToken(r.Context(), provider, acc)
 		if err != nil {
+			slog.Warn("oauthbroker: failed to obtain provider token",
+				"provider", provider,
+				"account", acc,
+				"phase", "initial",
+				"error", sanitizeErrorText(err.Error()),
+			)
 			writeTokenError(w, err)
 			return
 		}
@@ -79,6 +86,12 @@ func ProxyHandler(broker *Broker) http.Handler {
 			_ = resp.Body.Close()
 			refreshedToken, refreshErr := broker.RefreshIfTokenMatches(r.Context(), provider, acc, token)
 			if refreshErr != nil {
+				slog.Warn("oauthbroker: failed to obtain provider token",
+					"provider", provider,
+					"account", acc,
+					"phase", "retry",
+					"error", sanitizeErrorText(refreshErr.Error()),
+				)
 				writeTokenError(w, refreshErr)
 				return
 			}

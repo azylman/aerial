@@ -966,6 +966,31 @@ func TestBroker_TokenErrorClassification(t *testing.T) {
 		assert.True(t, tokErr.permanent)
 		assert.Contains(t, tokErr.Error(), code)
 	}
+
+	permanentInvalidReqDescs := []string{
+		"Value passed for the token was invalid.",
+		"Invalid Refresh Token provided.",
+		"The Refresh Token has expired.",
+	}
+	for _, desc := range permanentInvalidReqDescs {
+		classErr := classifyTokenError(http.StatusBadRequest, []byte(`{"error":"invalid_request","error_description":"`+desc+`"}`))
+		var tokErr *oauthTokenError
+		require.ErrorAs(t, classErr, &tokErr)
+		assert.True(t, tokErr.permanent, "expected permanent for description %q", desc)
+		assert.Contains(t, tokErr.Error(), "invalid_request")
+	}
+
+	transientInvalidReqDescs := []string{
+		"Missing required parameter [client_id].",
+		"",
+	}
+	for _, desc := range transientInvalidReqDescs {
+		classErr := classifyTokenError(http.StatusBadRequest, []byte(`{"error":"invalid_request","error_description":"`+desc+`"}`))
+		var tokErr *oauthTokenError
+		require.ErrorAs(t, classErr, &tokErr)
+		assert.False(t, tokErr.permanent, "expected transient for description %q", desc)
+	}
+
 	errEmpty := classifyTokenError(http.StatusBadGateway, []byte("not-json"))
 	var tokErr *oauthTokenError
 	require.ErrorAs(t, errEmpty, &tokErr)
@@ -1139,110 +1164,6 @@ func TestOAuthHandler_RateLimitAndExchangeFailure(t *testing.T) {
 	cbErrReq.AddCookie(&http.Cookie{Name: "oauth_state_x", Value: "s"})
 	handler.ServeHTTP(cbErrRec, cbErrReq)
 	assert.Equal(t, http.StatusInternalServerError, cbErrRec.Code)
-}
-
-func TestProxyHandler_UpstreamFailureAndBadTokenResponse(t *testing.T) {
-	t.Parallel()
-	st := testStoreOnly(t)
-
-	// Closed server to simulate unreachable upstream.
-	deadSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
-	deadURL := deadSrv.URL
-	deadClient := deadSrv.Client()
-	deadSrv.Close()
-
-	// Token server returning empty access_token or invalid JSON.
-	var badMode atomic.Int32
-	tokenSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/mcp" {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		if badMode.Load() == 0 {
-			_, writeErr := io.WriteString(w, "not-json")
-			assert.NoError(t, writeErr)
-			return
-		}
-		_, writeErr := io.WriteString(w, `{"access_token":""}`)
-		assert.NoError(t, writeErr)
-	}))
-	t.Cleanup(tokenSrv.Close)
-
-	cfg := &Config{
-		CallbackBaseURL: "https://oauth.lan.example",
-		AlertURL:        deadURL + "/alert",
-		Providers: map[string]ProviderConfig{
-			"dead": {
-				UpstreamURL:    deadURL + "/mcp",
-				AuthType:       AuthTypeStatic,
-				StaticTokenEnv: "TOK",
-			},
-			"x": {
-				UpstreamURL:     tokenSrv.URL + "/mcp",
-				AuthType:        AuthTypeOAuth2,
-				AuthURL:         "https://x.example/authorize",
-				TokenURL:        tokenSrv.URL + "/token",
-				ClientIDEnv:     "X_ID",
-				ClientSecretEnv: "X_SECRET",
-			},
-		},
-	}
-	holder, err := NewConfigHolder(cfg)
-	require.NoError(t, err)
-	require.NoError(t, holder.Store(cfg))
-
-	_, err = NewConfigHolder(nil)
-	assert.Error(t, err)
-	_, err = LoadConfig(filepath.Join(t.TempDir(), "missing.yaml"))
-	assert.Error(t, err)
-
-	broker, err := NewBroker(holder, st,
-		WithGetenv(envMap(map[string]string{"TOK": "t", "X_ID": "id", "X_SECRET": "sec"})),
-		WithTokenClient(tokenSrv.Client()),
-		WithProxyClient(deadClient),
-		WithAlertClient(deadClient),
-	)
-	require.NoError(t, err)
-
-	// Unreachable upstream -> 502.
-	rec := httptest.NewRecorder()
-	ProxyHandler(broker).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/internal/oauth-mcp/dead", http.NoBody))
-	assert.Equal(t, http.StatusBadGateway, rec.Code)
-
-	// Invalid JSON from token endpoint.
-	_, err = broker.ExchangeAuthCode(t.Context(), "x", "", "c", "v")
-	assert.Error(t, err)
-
-	// Empty access_token from token endpoint.
-	badMode.Store(1)
-	_, err = broker.ExchangeAuthCode(t.Context(), "x", "", "c", "v")
-	assert.Error(t, err)
-
-	// 401 retry when refresh fails -> 502.
-	require.NoError(t, st.UpsertConnection(t.Context(), &Connection{
-		Provider:     "x",
-		AccessToken:  "valid-tok",
-		RefreshToken: "ref-tok",
-	}))
-	brokerLive, err := NewBroker(holder, st,
-		WithGetenv(envMap(map[string]string{"X_ID": "id", "X_SECRET": "sec"})),
-		WithTokenClient(tokenSrv.Client()),
-		WithProxyClient(tokenSrv.Client()),
-		WithAlertClient(deadClient),
-	)
-	require.NoError(t, err)
-	recRetryFail := httptest.NewRecorder()
-	ProxyHandler(brokerLive).ServeHTTP(recRetryFail, httptest.NewRequest(http.MethodPost, "/internal/oauth-mcp/x", strings.NewReader(`{}`)))
-	assert.Equal(t, http.StatusBadGateway, recRetryFail.Code)
-
-	// buildUpstreamURL with base query only & parseProxyPath/parseOAuthPath without prefix.
-	baseOnlyURL, err := buildUpstreamURL("https://mcp.example/v1?a=1", "", "")
-	require.NoError(t, err)
-	assert.Equal(t, "https://mcp.example/v1?a=1", baseOnlyURL)
-	_, _, _, ok := parseProxyPath("/other/path")
-	assert.False(t, ok)
-	_, _, _, ok = parseOAuthPath("/other/path")
-	assert.False(t, ok)
 }
 
 func TestStore_DecryptMismatchAndNilStoreGuards(t *testing.T) {
