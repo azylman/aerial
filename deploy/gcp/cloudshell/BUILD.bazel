@@ -5,3 +5,13 @@ sh_test(
     srcs = ["resolve_tf_test.sh"],
     data = ["resolve-tf.sh"],
 )
+
+sh_test(
+    name = "launch_test",
+    srcs = ["launch_test.sh"],
+    data = [
+        "launch.sh",
+        "teardown.sh",
+        "//:deploy/gcp/terraform/templates/startup.sh.tftpl",
+    ],
+)

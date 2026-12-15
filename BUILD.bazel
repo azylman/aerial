@@ -59,6 +59,7 @@ sh_test(
 exports_files(
     [
         ".golangci.yml",
+        "deploy/gcp/terraform/templates/startup.sh.tftpl",
         "go.mod",
         "go.sum",
     ],
