@@ -329,7 +329,9 @@ RUN echo 'rewrite https://ghcr.io/token(.*) http://127.0.0.1:4028/internal/githu
         'build --local_resources=cpu=2' \
         'build --local_resources=memory=2048' \
         'build --sandbox_base=/tmp' \
-        'test --local_test_jobs=2' \
+        'build --disk_cache=/data/cache/bazel-disk' \
+        'build --experimental_disk_cache_gc_max_size=10G' \
+        'test --local_test_jobs=1' \
         > /etc/bazel.bazelrc && \
     chmod 0644 /etc/bazel-downloader.cfg /etc/bazel.bazelrc
 

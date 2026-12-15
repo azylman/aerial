@@ -76,7 +76,12 @@ acquire_bazel_slot
 if command -v gazelle >/dev/null 2>&1; then gazelle -mode=diff; else run_bazel run //:gazelle -- -mode=diff; fi
 "$REPO_ROOT/scripts/sync-go-deadcode-targets.sh" --check 9>&-
 run_bazel run //scripts/code-health -- -root "$REPO_ROOT" -baseline "$REPO_ROOT/.code-health-baseline.json"
-run_bazel test --keep_going --test_tag_filters=go-lint //...
+if [ "$MODE" = "staged" ]; then
+    mapfile -t LINT_TARGETS < <(for f in $CHANGED; do [[ "$f" == *.go && -f "$f" ]] || continue; d="${f%/*}"; [ "$d" = "$f" ] && d="."; { [ -f "$d/BUILD.bazel" ] || [ -f "$d/BUILD" ]; } || continue; [ "$d" = "." ] && echo "//:all" || echo "//$d:all"; done | sort -u)
+    [ "${#LINT_TARGETS[@]}" -eq 0 ] || run_bazel test --keep_going --test_tag_filters=go-lint,-go-deadcode "${LINT_TARGETS[@]}"
+else
+    run_bazel test --keep_going --test_tag_filters=go-lint,-go-deadcode //...
+fi
 cov_rc=0
 cov_tag_filters="-go-lint"
 [ -x /usr/bin/google-chrome ] || cov_tag_filters="${cov_tag_filters},-requires-chrome"
