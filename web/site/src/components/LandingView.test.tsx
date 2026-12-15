@@ -18,9 +18,8 @@ import {
   CLOUD_SHELL_URL,
   detectDefaultPlatform,
   GCP_LAUNCH_COMMAND,
-  LINUX_DESKTOP_INSTALL_COMMAND,
+  LINUX_INSTALL_COMMAND,
   MACOS_INSTALL_COMMAND,
-  QUICKSTART_COMMAND,
   QUICKSTART_PLATFORMS,
   QuickstartSteps,
   WINDOWS_INSTALL_COMMAND,
@@ -316,9 +315,9 @@ describe('ComparisonMatrix Component', () => {
 });
 
 describe('detectDefaultPlatform helper', () => {
-  it('detects Windows, Linux desktop, and defaults to macOS for macOS, mobile, or unknown user agents', () => {
+  it('detects Windows, Linux, and defaults to macOS for macOS, mobile, or unknown user agents', () => {
     expect(detectDefaultPlatform('Mozilla/5.0 (Windows NT 10.0; Win64; x64)')).toBe('windows');
-    expect(detectDefaultPlatform('Mozilla/5.0 (X11; Linux x86_64)')).toBe('linux-desktop');
+    expect(detectDefaultPlatform('Mozilla/5.0 (X11; Linux x86_64)')).toBe('linux');
     expect(detectDefaultPlatform('Mozilla/5.0 (Linux; Android 14; Pixel 8)')).toBe('macos');
     expect(detectDefaultPlatform('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')).toBe('macos');
     expect(detectDefaultPlatform('Aerial/1.0 Darwin/24.0.0')).toBe('macos');
@@ -337,7 +336,7 @@ describe('QuickstartSteps Component', () => {
     cleanup();
   });
 
-  it('renders full setup guide with all 5 platform tabs, keyboard nav, GCP CTA, and per-platform clipboard copy', async () => {
+  it('renders full setup guide with all 4 platform tabs, keyboard nav, GCP CTA, and per-platform clipboard copy', async () => {
     const writeTextMock = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, {
       clipboard: {
@@ -355,7 +354,8 @@ describe('QuickstartSteps Component', () => {
     expect(screen.queryByTestId('copy-btn-1')).toBeNull();
     expect(screen.queryByTestId('copy-btn-2')).toBeNull();
 
-    // Verify all 5 platform tabs render and switch panels cleanly
+    // Verify all 4 platform tabs render and switch panels cleanly
+    expect(QUICKSTART_PLATFORMS).toHaveLength(4);
     for (const platform of QUICKSTART_PLATFORMS) {
       const tab = screen.getByTestId(`quickstart-tab-${platform.id}`);
       fireEvent.click(tab);
@@ -391,7 +391,7 @@ describe('QuickstartSteps Component', () => {
     fireEvent.keyDown(screen.getByTestId('quickstart-tab-gcp'), { key: 'a' });
     expect(screen.getByTestId('quickstart-tab-gcp').getAttribute('aria-selected')).toBe('true');
 
-    // Copy GCP command, then switch to Linux Server and verify copied state is isolated per platform
+    // Copy GCP command, then switch to Linux and verify copied state is isolated per platform
     const copyBtn3 = screen.getByTestId('copy-btn-3');
     await act(async () => {
       fireEvent.click(copyBtn3);
@@ -399,14 +399,14 @@ describe('QuickstartSteps Component', () => {
     expect(writeTextMock).toHaveBeenCalledWith(GCP_LAUNCH_COMMAND);
     expect(screen.getByText('Copied to Clipboard!')).toBeTruthy();
 
-    fireEvent.click(screen.getByTestId('quickstart-tab-linux-server'));
+    fireEvent.click(screen.getByTestId('quickstart-tab-linux'));
     expect(screen.getByText('Copy Command')).toBeTruthy();
 
-    // Click copy button on Linux Server tab
+    // Click copy button on Linux tab
     await act(async () => {
       fireEvent.click(screen.getByTestId('copy-btn-3'));
     });
-    expect(writeTextMock).toHaveBeenCalledWith(QUICKSTART_COMMAND);
+    expect(writeTextMock).toHaveBeenCalledWith(LINUX_INSTALL_COMMAND);
     expect(screen.getByText('Copied to Clipboard!')).toBeTruthy();
 
     // Click copy again after 2000ms (resets timer for full 2500ms)
@@ -508,21 +508,16 @@ describe('LandingView Hero Quick-Install Pill', () => {
     expect(writeTextMock).toHaveBeenCalledWith(WINDOWS_INSTALL_COMMAND);
     expect(screen.getByTestId('hero-install-copy-btn').textContent).toContain('Copied!');
 
-    // Switch to Linux Desktop and verify copied state resets
-    fireEvent.click(screen.getByTestId('hero-install-pill-platform-linux-desktop'));
+    // Switch to Linux and verify copied state resets
+    fireEvent.click(screen.getByTestId('hero-install-pill-platform-linux'));
     expect(pill.querySelector('.install-pill-code')?.textContent).toBe('./scripts/install-linux.sh');
-    expect(pill.querySelector('.install-pill-code')?.getAttribute('title')).toBe(LINUX_DESKTOP_INSTALL_COMMAND);
+    expect(pill.querySelector('.install-pill-code')?.getAttribute('title')).toBe(LINUX_INSTALL_COMMAND);
     expect(screen.getByTestId('hero-install-copy-btn').textContent).toContain('Copy');
 
-    // Switch to Linux Server
-    fireEvent.click(screen.getByTestId('hero-install-pill-platform-linux-server'));
-    expect(pill.querySelector('.install-pill-code')?.textContent).toBe('./scripts/quickstart.sh');
-    expect(pill.querySelector('.install-pill-code')?.getAttribute('title')).toBe(QUICKSTART_COMMAND);
-
-    // Selecting GCP in QuickstartSteps keeps InstallPill on last CLI platform (linux-server)
+    // Selecting GCP in QuickstartSteps keeps InstallPill on last CLI platform (linux)
     fireEvent.click(screen.getByTestId('quickstart-tab-gcp'));
     expect(screen.getByTestId('quickstart-panel-gcp')).toBeTruthy();
-    expect(pill.querySelector('.install-pill-code')?.textContent).toBe('./scripts/quickstart.sh');
+    expect(pill.querySelector('.install-pill-code')?.textContent).toBe('./scripts/install-linux.sh');
   });
 
   it('handles hero install clipboard failure gracefully', async () => {
@@ -559,7 +554,7 @@ describe('LandingView Bottom CTA Quick-Install Pill', () => {
 
     render(<LandingView />);
 
-    fireEvent.click(screen.getByTestId('bottom-install-pill-platform-linux-server'));
+    fireEvent.click(screen.getByTestId('bottom-install-pill-platform-linux'));
     const copyBtn = screen.getByTestId('bottom-install-copy-btn');
     expect(copyBtn.textContent).toContain('Copy');
 
@@ -567,7 +562,7 @@ describe('LandingView Bottom CTA Quick-Install Pill', () => {
       fireEvent.click(copyBtn);
     });
 
-    expect(writeTextMock).toHaveBeenCalledWith(QUICKSTART_COMMAND);
+    expect(writeTextMock).toHaveBeenCalledWith(LINUX_INSTALL_COMMAND);
     expect(copyBtn.textContent).toContain('Copied!');
   });
 });

@@ -313,7 +313,7 @@ export function LandingView() {
       <div className="bottom-cta" data-testid="bottom-cta">
         <h2 className="bottom-cta-title">Ready to run it on your own cluster?</h2>
         <p className="bottom-cta-subtitle">
-          Install locally on macOS, Windows, or Linux, self-host on a server, or explore the architecture docs first.
+          Install locally on macOS, Windows, or Linux, deploy on Google Cloud, or explore the architecture docs first.
         </p>
 
         <InstallPill
