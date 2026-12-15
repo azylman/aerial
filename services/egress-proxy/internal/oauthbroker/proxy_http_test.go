@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"compress/gzip"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -401,4 +405,288 @@ func TestProxyHandler_MultiAccountRouting(t *testing.T) {
 	h.ServeHTTP(rec5, httptest.NewRequest(http.MethodPost, "/internal/oauth-mcp/google/mcp", strings.NewReader(`{}`)))
 	assert.Equal(t, http.StatusNotFound, rec5.Code)
 	assert.Contains(t, rec5.Body.String(), "unknown account")
+}
+
+func TestProxyHandler_UpstreamFailureAndBadTokenResponse(t *testing.T) {
+	t.Parallel()
+	st := testStoreOnly(t)
+
+	// Closed server to simulate unreachable upstream.
+	deadSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	deadURL := deadSrv.URL
+	deadClient := deadSrv.Client()
+	deadSrv.Close()
+
+	// Token server returning empty access_token or invalid JSON.
+	var badMode atomic.Int32
+	tokenSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/mcp" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if badMode.Load() == 0 {
+			_, writeErr := io.WriteString(w, "not-json")
+			assert.NoError(t, writeErr)
+			return
+		}
+		_, writeErr := io.WriteString(w, `{"access_token":""}`)
+		assert.NoError(t, writeErr)
+	}))
+	t.Cleanup(tokenSrv.Close)
+
+	cfg := &Config{
+		CallbackBaseURL: "https://oauth.lan.example",
+		AlertURL:        deadURL + "/alert",
+		Providers: map[string]ProviderConfig{
+			"dead": {
+				UpstreamURL:    deadURL + "/mcp",
+				AuthType:       AuthTypeStatic,
+				StaticTokenEnv: "TOK",
+			},
+			"x": {
+				UpstreamURL:     tokenSrv.URL + "/mcp",
+				AuthType:        AuthTypeOAuth2,
+				AuthURL:         "https://x.example/authorize",
+				TokenURL:        tokenSrv.URL + "/token",
+				ClientIDEnv:     "X_ID",
+				ClientSecretEnv: "X_SECRET",
+			},
+		},
+	}
+	holder, err := NewConfigHolder(cfg)
+	require.NoError(t, err)
+	require.NoError(t, holder.Store(cfg))
+
+	_, err = NewConfigHolder(nil)
+	assert.Error(t, err)
+	_, err = LoadConfig(filepath.Join(t.TempDir(), "missing.yaml"))
+	assert.Error(t, err)
+
+	broker, err := NewBroker(holder, st,
+		WithGetenv(envMap(map[string]string{"TOK": "t", "X_ID": "id", "X_SECRET": "sec"})),
+		WithTokenClient(tokenSrv.Client()),
+		WithProxyClient(deadClient),
+		WithAlertClient(deadClient),
+	)
+	require.NoError(t, err)
+
+	// Unreachable upstream -> 502.
+	rec := httptest.NewRecorder()
+	ProxyHandler(broker).ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/internal/oauth-mcp/dead", http.NoBody))
+	assert.Equal(t, http.StatusBadGateway, rec.Code)
+
+	// Invalid JSON from token endpoint.
+	_, err = broker.ExchangeAuthCode(t.Context(), "x", "", "c", "v")
+	assert.Error(t, err)
+
+	// Empty access_token from token endpoint.
+	badMode.Store(1)
+	_, err = broker.ExchangeAuthCode(t.Context(), "x", "", "c", "v")
+	assert.Error(t, err)
+
+	// 401 retry when refresh fails -> 502.
+	require.NoError(t, st.UpsertConnection(t.Context(), &Connection{
+		Provider:     "x",
+		AccessToken:  "valid-tok",
+		RefreshToken: "ref-tok",
+	}))
+	brokerLive, err := NewBroker(holder, st,
+		WithGetenv(envMap(map[string]string{"X_ID": "id", "X_SECRET": "sec"})),
+		WithTokenClient(tokenSrv.Client()),
+		WithProxyClient(tokenSrv.Client()),
+		WithAlertClient(deadClient),
+	)
+	require.NoError(t, err)
+	recRetryFail := httptest.NewRecorder()
+	ProxyHandler(brokerLive).ServeHTTP(recRetryFail, httptest.NewRequest(http.MethodPost, "/internal/oauth-mcp/x", strings.NewReader(`{}`)))
+	assert.Equal(t, http.StatusBadGateway, recRetryFail.Code)
+
+	// buildUpstreamURL with base query only & parseProxyPath/parseOAuthPath without prefix.
+	baseOnlyURL, err := buildUpstreamURL("https://mcp.example/v1?a=1", "", "")
+	require.NoError(t, err)
+	assert.Equal(t, "https://mcp.example/v1?a=1", baseOnlyURL)
+	_, _, _, ok := parseProxyPath("/other/path")
+	assert.False(t, ok)
+	_, _, _, ok = parseOAuthPath("/other/path")
+	assert.False(t, ok)
+}
+
+func TestBroker_InvalidRequestRefreshTokenLifecycle(t *testing.T) {
+	t.Parallel()
+	st := testStoreOnly(t)
+
+	var mode atomic.Int32 // 0 = transient invalid_request, 1 = permanent invalid_request
+	var alertCalls atomic.Int32
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/token":
+			w.WriteHeader(http.StatusBadRequest)
+			if mode.Load() == 0 {
+				_, writeErr := io.WriteString(w, `{"error":"invalid_request","error_description":"Missing required parameter [client_id]."}`)
+				assert.NoError(t, writeErr)
+				return
+			}
+			_, writeErr := io.WriteString(w, `{"error":"invalid_request","error_description":"Value passed for the token was invalid."}`)
+			assert.NoError(t, writeErr)
+		case "/alert":
+			alertCalls.Add(1)
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	expired := now.Add(-1 * time.Minute)
+	require.NoError(t, st.UpsertConnection(t.Context(), &Connection{
+		Provider:     "x",
+		AccessToken:  "old-access",
+		RefreshToken: "orig-refresh",
+		ExpiresAt:    &expired,
+	}))
+
+	cfg := &Config{
+		CallbackBaseURL: "https://oauth.lan.example",
+		AlertURL:        srv.URL + "/alert",
+		SystemChannel:   "#aerial-dev",
+		Providers: map[string]ProviderConfig{
+			"x": {
+				UpstreamURL:     srv.URL + "/mcp",
+				AuthType:        AuthTypeOAuth2,
+				AuthURL:         srv.URL + "/authorize",
+				TokenURL:        srv.URL + "/token",
+				ClientIDEnv:     "X_ID",
+				ClientSecretEnv: "X_SECRET",
+			},
+		},
+	}
+	holder, err := NewConfigHolder(cfg)
+	require.NoError(t, err)
+	broker, err := NewBroker(holder, st,
+		WithGetenv(envMap(map[string]string{"X_ID": "cid", "X_SECRET": "csec"})),
+		WithTokenClient(srv.Client()),
+		WithAlertClient(srv.Client()),
+		WithClock(func() time.Time { return now }),
+	)
+	require.NoError(t, err)
+
+	// Generic invalid_request remains transient and rolls back without mutating status.
+	_, err = broker.GetAccessToken(t.Context(), "x", "")
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, ErrNeedsReauth)
+
+	conn, err := st.GetConnection(t.Context(), "x", "")
+	require.NoError(t, err)
+	assert.Equal(t, StatusActive, conn.Status)
+	assert.Equal(t, "orig-refresh", conn.RefreshToken)
+	assert.Equal(t, int32(0), alertCalls.Load())
+
+	// Refresh-token invalid_request marks needs_reauth, records last_error, and alerts once.
+	mode.Store(1)
+	_, err = broker.GetAccessToken(t.Context(), "x", "")
+	require.ErrorIs(t, err, ErrNeedsReauth)
+	assert.Equal(t, int32(1), alertCalls.Load())
+
+	conn, err = st.GetConnection(t.Context(), "x", "")
+	require.NoError(t, err)
+	assert.Equal(t, StatusNeedsReauth, conn.Status)
+	assert.Contains(t, conn.LastError, "invalid_request")
+	assert.Contains(t, conn.LastError, "token was invalid")
+	assert.NotNil(t, conn.AlertedAt)
+}
+
+func TestProxyHandler_TokenErrorLogging(t *testing.T) {
+	// Mutates global slog default; intentionally sequential before parallel tests.
+	var logBuf bytes.Buffer
+	origLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logBuf, nil)))
+	t.Cleanup(func() { slog.SetDefault(origLogger) })
+
+	st := testStoreOnly(t)
+	initialSecret := "ghp_" + strings.Repeat("a", 36)
+	retrySecret := "sk-proj-" + strings.Repeat("b", 36)
+
+	var phase atomic.Int32 // 0 = initial failure, 1 = retry failure
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/mcp":
+			w.WriteHeader(http.StatusUnauthorized)
+		case "/token":
+			w.WriteHeader(http.StatusBadRequest)
+			if phase.Load() == 0 {
+				_, writeErr := io.WriteString(w, `{"error":"temporarily_unavailable","error_description":"bad token `+initialSecret+`"}`)
+				assert.NoError(t, writeErr)
+				return
+			}
+			_, writeErr := io.WriteString(w, `{"error":"temporarily_unavailable","error_description":"bad retry `+retrySecret+`"}`)
+			assert.NoError(t, writeErr)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	expired := now.Add(-1 * time.Minute)
+	require.NoError(t, st.UpsertConnection(t.Context(), &Connection{
+		Provider:     "x",
+		AccessToken:  "old-access",
+		RefreshToken: "ref-tok",
+		ExpiresAt:    &expired,
+	}))
+
+	cfg := &Config{
+		CallbackBaseURL: "https://oauth.lan.example",
+		Providers: map[string]ProviderConfig{
+			"x": {
+				UpstreamURL:     srv.URL + "/mcp",
+				AuthType:        AuthTypeOAuth2,
+				AuthURL:         srv.URL + "/authorize",
+				TokenURL:        srv.URL + "/token",
+				ClientIDEnv:     "X_ID",
+				ClientSecretEnv: "X_SECRET",
+			},
+		},
+	}
+	holder, err := NewConfigHolder(cfg)
+	require.NoError(t, err)
+	broker, err := NewBroker(holder, st,
+		WithGetenv(envMap(map[string]string{"X_ID": "id", "X_SECRET": "sec"})),
+		WithTokenClient(srv.Client()),
+		WithProxyClient(srv.Client()),
+		WithClock(func() time.Time { return now }),
+	)
+	require.NoError(t, err)
+
+	// 1. Initial phase GetAccessToken error logs sanitized warning.
+	recInitial := httptest.NewRecorder()
+	ProxyHandler(broker).ServeHTTP(recInitial, httptest.NewRequest(http.MethodPost, "/internal/oauth-mcp/x", strings.NewReader(`{}`)))
+	assert.Equal(t, http.StatusBadGateway, recInitial.Code)
+
+	initialLog := logBuf.String()
+	assert.Contains(t, initialLog, `"provider":"x"`)
+	assert.Contains(t, initialLog, `"account":"default"`)
+	assert.Contains(t, initialLog, `"phase":"initial"`)
+	assert.Contains(t, initialLog, `[REDACTED]`)
+	assert.NotContains(t, initialLog, initialSecret)
+
+	// 2. Retry phase RefreshIfTokenMatches error logs sanitized warning.
+	logBuf.Reset()
+	phase.Store(1)
+	future := now.Add(1 * time.Hour)
+	require.NoError(t, st.UpsertConnection(t.Context(), &Connection{
+		Provider:     "x",
+		AccessToken:  "unexpired-access",
+		RefreshToken: "ref-tok",
+		ExpiresAt:    &future,
+	}))
+
+	recRetry := httptest.NewRecorder()
+	ProxyHandler(broker).ServeHTTP(recRetry, httptest.NewRequest(http.MethodPost, "/internal/oauth-mcp/x", strings.NewReader(`{}`)))
+	assert.Equal(t, http.StatusBadGateway, recRetry.Code)
+
+	retryLog := logBuf.String()
+	assert.Contains(t, retryLog, `"provider":"x"`)
+	assert.Contains(t, retryLog, `"account":"default"`)
+	assert.Contains(t, retryLog, `"phase":"retry"`)
+	assert.Contains(t, retryLog, `[REDACTED]`)
+	assert.NotContains(t, retryLog, retrySecret)
 }
