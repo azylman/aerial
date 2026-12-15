@@ -381,7 +381,7 @@ func TestGitHubClientHeadCheckStatus(t *testing.T) {
 			want:   HeadCheckClear,
 		},
 		{name: "missing commit does not block", sha: "h1", want: HeadCheckClear},
-		{name: "read failure blocks", sha: "h1", routes: map[string][]apiResponse{checksRoute: {{Status: 500}}}, want: HeadCheckBlocked},
+		{name: "read failure returns retryable error", sha: "h1", routes: map[string][]apiResponse{checksRoute: {{Status: 500}}}, want: HeadCheckError},
 		{name: "zero sha never blocks", sha: "0000", want: HeadCheckClear},
 		{
 			name:   "passed gate unblocks pending non-gate check",

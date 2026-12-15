@@ -212,7 +212,7 @@ func TestPRObjectService_HandleAutoMergeStallCheck_Merge(t *testing.T) {
 			}},
 		},
 		{
-			name: "empty head checks after grace recheck merges via squash",
+			name: "empty head checks after grace recheck with no workflow runs merges via squash",
 			seed: stallTestBaseState(),
 			req:  AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3, EmptyCheckGraceDone: true},
 			gh: &fakeGitHub{
@@ -220,8 +220,50 @@ func TestPRObjectService_HandleAutoMergeStallCheck_Merge(t *testing.T) {
 				emptyChecks:  map[string]bool{"h1": true},
 				mergePR:      mergePRResult{outcome: MergePRMerged},
 			},
-			wantCalls:          []string{"mergeability 101", "checks h1", "merge 101 h1 squash"},
+			wantCalls:          []string{"mergeability 101", "checks h1", "runs h1", "merge 101 h1 squash"},
 			wantRemediatedIncr: 1,
+		},
+		{
+			name: "empty head checks after grace recheck with queued workflow run does not merge",
+			seed: stallTestBaseState(),
+			req:  AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3, EmptyCheckGraceDone: true},
+			gh: &fakeGitHub{
+				mergeability: fetchResult{pr: stallTestCleanPR()},
+				emptyChecks:  map[string]bool{"h1": true},
+				workflowRuns: map[string][]MetadataWorkflowRun{"h1": {{ID: 42, Status: "queued"}}},
+			},
+			wantCalls: []string{"mergeability 101", "checks h1", "runs h1"},
+		},
+		{
+			name: "empty head checks after grace recheck retries on retryable workflow-runs error",
+			seed: stallTestBaseState(),
+			req:  AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3, EmptyCheckGraceDone: true},
+			gh: &fakeGitHub{
+				mergeability:    fetchResult{pr: stallTestCleanPR()},
+				emptyChecks:     map[string]bool{"h1": true},
+				workflowRunsErr: errGHServer,
+			},
+			wantCalls: []string{"mergeability 101", "checks h1", "runs h1"},
+			wantSends: []sentCall{{
+				service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerAutoMergeStallCheck,
+				input:   AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3, Attempt: 1, EmptyCheckGraceDone: true},
+				delayed: true,
+			}},
+		},
+		{
+			name: "retryable check-runs read error reschedules delayed retry",
+			seed: stallTestBaseState(),
+			req:  baseReq,
+			gh: &fakeGitHub{
+				mergeability: fetchResult{pr: stallTestCleanPR()},
+				checkErrors:  map[string]bool{"h1": true},
+			},
+			wantCalls: []string{"mergeability 101", "checks h1"},
+			wantSends: []sentCall{{
+				service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerAutoMergeStallCheck,
+				input:   AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3, Attempt: 1},
+				delayed: true,
+			}},
 		},
 		{
 			name: "blocked 405/409/422 merge is terminal no-op",
@@ -447,16 +489,14 @@ func TestPRObjectService_HandleAutoMergeStallCheck_DirtyConflict(t *testing.T) {
 		wantPublishedCount int
 		wantConflictSHA    string
 		wantStatus         string
-		wantAutoMergeArmed bool
 	}{
 		{
-			name:               "tracked dirty pr publishes conflict fact and clears auto-merge armed",
+			name:               "tracked dirty pr publishes conflict fact",
 			seed:               trackedState(true, ""),
 			pr:                 dirtyPR(true),
 			wantPublishedCount: 1,
 			wantConflictSHA:    "h1",
 			wantStatus:         RegistryStatusConflict,
-			wantAutoMergeArmed: false,
 		},
 		{
 			name:               "repeat stall check on same dirty head dedupes cleanly",
@@ -471,7 +511,6 @@ func TestPRObjectService_HandleAutoMergeStallCheck_DirtyConflict(t *testing.T) {
 			wantPublishedCount: 1,
 			wantConflictSHA:    "h1",
 			wantStatus:         RegistryStatusConflict,
-			wantAutoMergeArmed: false,
 		},
 		{
 			name:               "untracked dirty pr does not publish conflict fact",

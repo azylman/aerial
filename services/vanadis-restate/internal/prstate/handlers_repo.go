@@ -556,7 +556,7 @@ func (h *RepoHandlers) updateFirstEligibleBranch(ctx context.Context, st *RepoSt
 		}
 		switch h.github.HeadCheckStatus(ctx, repo, pr.Head.SHA) {
 		case HeadCheckClear:
-		case HeadCheckBlocked:
+		case HeadCheckBlocked, HeadCheckError:
 			st.MarkPRHeadBlocked(pr.Number, pr.Head.SHA)
 			continue
 		case HeadCheckEmpty:

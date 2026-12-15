@@ -83,12 +83,13 @@ func (s *PRObjectService) HandleApprovalPassed(ctx restate.ObjectContext, ev PRE
 	return nil
 }
 
-// HandleAutoMergeStallCheck checks whether an open PR is clean and stalled on
-// GitHub auto-merge, and if so executes an atomic SHA-fenced merge. Tracked,
-// dirty, open PRs at the checked head publish an idempotent conflict fact
-// whether or not auto-merge is enabled; only merge remediation requires
-// GitHub auto-merge. Superseded sequence numbers, terminal PRs, and moved
-// heads drop cleanly without mutating GitHub.
+// HandleAutoMergeStallCheck evaluates whether an open, non-draft, same-repo
+// PR at the checked head is eligible for a SHA-fenced squash merge: trusted
+// author, clean mergeable state, and clear head checks (or empty head checks
+// after the grace period when no workflow runs exist for the head). Tracked,
+// dirty, open PRs at the checked head publish an idempotent conflict fact.
+// Superseded sequence numbers, terminal PRs, and moved heads drop cleanly
+// without mutating GitHub.
 func (s *PRObjectService) HandleAutoMergeStallCheck(ctx restate.ObjectContext, req AutoMergeStallCheckRequest) error {
 	if s.github == nil || strings.TrimSpace(req.Repo) == "" || req.PRNumber <= 0 || usableHeadSHA(req.HeadSHA) == "" {
 		return nil
@@ -149,7 +150,22 @@ func (s *PRObjectService) handleStallCheckPR(ctx restate.ObjectContext, st *PRSt
 			)
 			return nil
 		}
+		runs, gerr := gh.ListWorkflowRunsBySHA(ctx, req.Repo, req.HeadSHA)
+		if gerr != nil {
+			if gerr.Retryable() && req.Attempt < maxAutoMergeStallMergeRetries {
+				rescheduleAutoMergeStallCheck(ctx, req, autoMergeStallRetryDelay(gerr))
+			}
+			return nil
+		}
+		if len(runs) > 0 {
+			return nil
+		}
 		executeAutoMergeStallMerge(ctx, gh, req, "squash")
+	case HeadCheckError:
+		if req.Attempt < maxAutoMergeStallMergeRetries {
+			rescheduleAutoMergeStallCheck(ctx, req, AutoMergeStallCheckDelay)
+		}
+		return nil
 	case HeadCheckBlocked:
 		return nil
 	}

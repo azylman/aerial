@@ -306,11 +306,12 @@ const (
 	HeadCheckClear   HeadCheckStatus = "clear"
 	HeadCheckBlocked HeadCheckStatus = "blocked"
 	HeadCheckEmpty   HeadCheckStatus = "empty"
+	HeadCheckError   HeadCheckStatus = "error"
 )
 
 // HeadCheckStatus reports whether the commit's check runs are clear, blocked
-// by pending/failed checks (or a non-404 read failure), or empty (no
-// non-ignored check runs registered yet).
+// by pending/failed checks, empty (no non-ignored check runs registered yet),
+// or failed with a retryable read error.
 func (c *GitHubClient) HeadCheckStatus(ctx context.Context, repo, sha string) HeadCheckStatus {
 	repo = strings.TrimSpace(repo)
 	sha = strings.TrimSpace(sha)
@@ -324,6 +325,9 @@ func (c *GitHubClient) HeadCheckStatus(ctx context.Context, repo, sha string) He
 	if gerr := c.getJSON(ctx, path, 2<<20, &resp); gerr != nil {
 		if gerr.NotFound() {
 			return HeadCheckClear
+		}
+		if gerr.Retryable() {
+			return HeadCheckError
 		}
 		return HeadCheckBlocked
 	}

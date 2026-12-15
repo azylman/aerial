@@ -98,7 +98,7 @@ func (j journaledGitHub) HeadCheckStatus(_ context.Context, repo, sha string) He
 		return j.gh.HeadCheckStatus(rc, repo, sha), nil
 	})
 	if gerr != nil {
-		return HeadCheckBlocked
+		return HeadCheckError
 	}
 	return status
 }
