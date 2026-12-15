@@ -28,8 +28,8 @@ export const FACTORY_STAGES: readonly FactoryStage[] = [
   {
     id: 2,
     title: 'Isolated Branch & Pre-PR Review',
-    subtitle: 'Disposable worktrees, battle-tested skills, and parallel pre-PR audits',
-    component: 'Worktrees + Battle-Tested Skills + Review Panel',
+    subtitle: 'Disposable worktrees, domain skills, and parallel pre-PR audits',
+    component: 'Worktrees + Engineering Skills + Review Panel',
     whatHappens: [
       'Workers load domain skills for Go, system design, React UI, MCP, and docs in a disposable clone.',
       'A parallel subagent panel audits architecture, security, and test coverage before any push.',
@@ -152,7 +152,7 @@ export function FactoryStepper() {
         <div className="section-eyebrow">Under the Hood · Software Factory</div>
         <h2 className="section-title">The Autonomous Software Factory</h2>
         <p className="section-subtitle">
-          Every code change moves through the same five-stage pipeline — powered by battle-tested engineering skills
+          Every code change moves through the same five-stage pipeline — powered by domain engineering skills
           from a shared task list to live Flux CD deployment, with automatic branch repair when CI or review fails.
         </p>
 
@@ -172,7 +172,7 @@ export function FactoryStepper() {
             className="btn-secondary mode-toggle-btn"
             data-testid="factory-skills-link"
           >
-            <span>Explore 8 Battle-Tested Skills ↓</span>
+            <span>Explore 8 Engineering Skills ↓</span>
           </a>
         </div>
       </div>
