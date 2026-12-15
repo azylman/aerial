@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 
@@ -21,7 +22,24 @@ import (
 	"github.com/azylman/aerial/services/eri/pkg/db"
 )
 
+const (
+	defaultCardConsumerInitialBackoff = time.Second
+	defaultCardConsumerMaxBackoff     = 30 * time.Second
+)
+
 func startCardConsumer(ctx context.Context, store db.Store, bus pubsub.Bus, dgSession *discordgo.Session, agentName string) func() {
+	return startCardConsumerWithRetry(ctx, store, bus, dgSession, agentName, defaultCardConsumerInitialBackoff, defaultCardConsumerMaxBackoff)
+}
+
+func startCardConsumerWithRetry(
+	ctx context.Context,
+	store db.Store,
+	bus pubsub.Bus,
+	dgSession *discordgo.Session,
+	agentName string,
+	initialBackoff time.Duration,
+	maxBackoff time.Duration,
+) func() {
 	cardStore := resolveCardStore(store)
 	if cardStore == nil || bus == nil || dgSession == nil {
 		return func() {}
@@ -36,15 +54,30 @@ func startCardConsumer(ctx context.Context, store db.Store, bus pubsub.Bus, dgSe
 		log.Printf("[cards] Warning: failed to initialize card consumer: %v", err)
 		return func() {}
 	}
-	if err := cardConsumer.Start(ctx); err != nil {
-		log.Printf("[cards] Warning: failed to start card consumer: %v", err)
-		return func() {}
+	if initialBackoff <= 0 {
+		initialBackoff = defaultCardConsumerInitialBackoff
 	}
+	if maxBackoff < initialBackoff {
+		maxBackoff = initialBackoff
+	}
+
+	runCtx, cancelRun := context.WithCancel(ctx)
+	var retryWG sync.WaitGroup
+
+	if err := cardConsumer.Start(runCtx); err != nil && runCtx.Err() == nil {
+		log.Printf("[cards] Warning: failed to start card consumer (will retry): %v", err)
+		retryWG.Go(func() {
+			retryCardConsumerStart(runCtx, cardConsumer, bus, initialBackoff, maxBackoff)
+		})
+	}
+
 	var stopOnce sync.Once
 	stopDone := make(chan struct{})
 	stop := func() {
 		stopOnce.Do(func() {
 			defer close(stopDone)
+			cancelRun()
+			retryWG.Wait()
 			if err := cardConsumer.Stop(); err != nil {
 				log.Printf("[cards] Warning: failed to stop card consumer: %v", err)
 			}
@@ -52,10 +85,50 @@ func startCardConsumer(ctx context.Context, store db.Store, bus pubsub.Bus, dgSe
 		<-stopDone
 	}
 	go func() {
-		<-ctx.Done()
-		stop()
+		select {
+		case <-ctx.Done():
+			stop()
+		case <-stopDone:
+		}
 	}()
 	return stop
+}
+
+func retryCardConsumerStart(
+	ctx context.Context,
+	cardConsumer *cards.Consumer,
+	bus pubsub.Bus,
+	initialBackoff time.Duration,
+	maxBackoff time.Duration,
+) {
+	backoff := initialBackoff
+	for {
+		timer := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+
+		if err := pubsub.EnsureCoreStreams(ctx, bus); err != nil && ctx.Err() == nil {
+			log.Printf("[cards] Warning: ensure core streams failed during card consumer retry: %v", err)
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		err := cardConsumer.Start(ctx)
+		if err == nil {
+			log.Printf("[cards] Card consumer started after retry")
+			return
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		nextBackoff := min(backoff*2, maxBackoff)
+		log.Printf("[cards] Warning: card consumer retry failed (next attempt in %s): %v", nextBackoff, err)
+		backoff = nextBackoff
+	}
 }
 
 type sqlDBProvider interface {
