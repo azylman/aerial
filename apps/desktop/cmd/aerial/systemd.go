@@ -38,7 +38,11 @@ func RenderSystemdUnitWithEnv(execPath, aerialLimaCtl string) (string, error) {
 	quotedExec := quoteSystemdExecArg(trimmed)
 	envLine := ""
 	if trimmedLima := strings.TrimSpace(aerialLimaCtl); trimmedLima != "" {
-		envLine = fmt.Sprintf("Environment=%s\n", quoteSystemdExecArg("AERIAL_LIMACTL="+trimmedLima))
+		absLima, err := filepath.Abs(trimmedLima)
+		if err != nil {
+			return "", oops.In(errDomain).With("aerial_limactl", trimmedLima).Wrapf(err, "resolve absolute AERIAL_LIMACTL path")
+		}
+		envLine = fmt.Sprintf("Environment=%s\n", quoteSystemdExecArg("AERIAL_LIMACTL="+absLima))
 	}
 	return fmt.Sprintf(`[Unit]
 Description=Aerial Local Kubernetes VM

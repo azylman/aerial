@@ -227,6 +227,7 @@ type OSExecRunner struct{}
 // Run executes the named binary with args and optional extra environment variables.
 func (OSExecRunner) Run(ctx context.Context, name string, args []string, env []string) ([]byte, []byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.WaitDelay = 2 * time.Second
 	configureCmdSysProcAttr(cmd)
 	if len(env) > 0 {
 		cmd.Env = append(cmd.Environ(), env...)

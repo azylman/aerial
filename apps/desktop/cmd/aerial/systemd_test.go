@@ -65,13 +65,15 @@ func TestRenderSystemdUnit(t *testing.T) {
 func TestRenderSystemdUnitWithEnv_CarriesAerialLimaCtl(t *testing.T) {
 	t.Parallel()
 
-	unit, err := RenderSystemdUnitWithEnv("/home/alice/bin/aerial", "/run/current-system/sw/bin/limactl")
-	require.NoError(t, err)
-	assert.Contains(t, unit, `Environment="AERIAL_LIMACTL=/run/current-system/sw/bin/limactl"`)
-
 	escaped, err := RenderSystemdUnitWithEnv("/home/alice/bin/aerial", `/opt/my dir/100%/limactl`)
 	require.NoError(t, err)
 	assert.Contains(t, escaped, `Environment="AERIAL_LIMACTL=/opt/my dir/100%%/limactl"`)
+
+	relUnit, err := RenderSystemdUnitWithEnv("/home/alice/bin/aerial", "./lima/bin/limactl")
+	require.NoError(t, err)
+	wantAbs, err := filepath.Abs("./lima/bin/limactl")
+	require.NoError(t, err)
+	assert.Contains(t, relUnit, `Environment="AERIAL_LIMACTL=`+wantAbs+`"`)
 }
 
 func TestCLI_ServiceInstall_CarriesAerialLimaCtlEnv(t *testing.T) {
