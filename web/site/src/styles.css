@@ -333,15 +333,14 @@ summary:focus-visible,
 /* Hero Quick-Install Pill */
 .hero-install-pill {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
+  flex-direction: column;
+  gap: 0.55rem;
   background-color: var(--ae-glass-card);
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
   border: 0.5px solid var(--ae-glass-hairline);
-  border-radius: 9999px;
-  padding: 0.4rem 0.6rem 0.4rem 1rem;
+  border-radius: 0.875rem;
+  padding: 0.65rem 0.9rem;
   margin: 0 auto 2rem;
   max-width: 760px;
   box-shadow: var(--ae-glass-highlight), var(--ae-glass-shadow-sm);
@@ -350,6 +349,56 @@ summary:focus-visible,
 
 .hero-install-pill:hover {
   border-color: var(--ae-accent);
+}
+
+.install-pill-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.install-pill-platforms {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.15rem;
+  border-radius: 9999px;
+  background-color: var(--ae-canvas);
+  border: 1px solid var(--ae-border);
+  flex-wrap: wrap;
+}
+
+.install-pill-platform-btn {
+  padding: 0.2rem 0.6rem;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ae-ink-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  white-space: nowrap;
+}
+
+.install-pill-platform-btn:hover {
+  color: var(--ae-ink);
+}
+
+.install-pill-platform-btn.active {
+  background-color: var(--ae-accent);
+  color: var(--ae-canvas);
+  border-color: var(--ae-accent);
+}
+
+.install-pill-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-width: 0;
 }
 
 .install-pill-badge {
@@ -390,6 +439,7 @@ summary:focus-visible,
   text-overflow: ellipsis;
   white-space: nowrap;
   flex: 1;
+  min-width: 0;
   text-align: left;
 }
 
@@ -397,6 +447,13 @@ summary:focus-visible,
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.copy-btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
 }
 
@@ -412,7 +469,7 @@ summary:focus-visible,
   font-size: 0.75rem;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .install-copy-btn:hover {
@@ -1359,11 +1416,32 @@ summary:focus-visible,
   }
 
   .hero-install-pill {
-    flex-direction: column;
-    align-items: stretch;
     gap: 0.65rem;
     border-radius: 0.75rem;
     padding: 0.85rem;
+  }
+
+  .install-pill-top {
+    justify-content: flex-start;
+  }
+
+  .install-pill-platforms {
+    width: 100%;
+    justify-content: space-between;
+    border-radius: 0.5rem;
+  }
+
+  .install-pill-platform-btn {
+    flex: 1;
+    text-align: center;
+    padding: 0.3rem 0.4rem;
+    border-radius: 0.375rem;
+  }
+
+  .install-pill-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.65rem;
   }
 
   .install-pill-badge {
@@ -3059,7 +3137,7 @@ summary:focus-visible,
   font-size: 0.8125rem;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .copy-code-btn:hover {
@@ -3084,16 +3162,41 @@ summary:focus-visible,
   line-height: 1.55;
 }
 
-.deploy-options-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 1rem;
+.quickstart-platform-selector {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
 }
 
-@media (min-width: 900px) {
-  .deploy-options-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.quickstart-platform-tabs {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.quickstart-platform-tab {
+  padding: 0.45rem 0.9rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--ae-border);
+  background-color: var(--ae-surface-elevated);
+  color: var(--ae-ink-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  white-space: nowrap;
+}
+
+.quickstart-platform-tab:hover {
+  border-color: var(--ae-accent);
+  color: var(--ae-ink);
+}
+
+.quickstart-platform-tab.active {
+  background-color: var(--ae-accent);
+  border-color: var(--ae-accent);
+  color: var(--ae-canvas);
 }
 
 .deploy-option-card {
@@ -3118,6 +3221,13 @@ summary:focus-visible,
   flex-wrap: wrap;
 }
 
+.deploy-option-title-group {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
 .deploy-option-title {
   font-size: 1rem;
   font-weight: 700;
@@ -3129,6 +3239,17 @@ summary:focus-visible,
   font-size: 0.875rem;
   color: var(--ae-ink-muted);
   line-height: 1.55;
+  margin: 0;
+}
+
+.deploy-option-reqs {
+  font-size: 0.8125rem;
+  color: var(--ae-ink);
+  background-color: var(--ae-surface);
+  border: 1px solid var(--ae-border);
+  border-radius: 0.5rem;
+  padding: 0.6rem 0.85rem;
+  line-height: 1.5;
   margin: 0;
 }
 
@@ -3698,9 +3819,8 @@ summary:focus-visible,
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    animation: none !important;
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }

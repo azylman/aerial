@@ -1,5 +1,31 @@
-import type { ReactNode } from 'react';
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useCopyToClipboard } from '../useCopyToClipboard';
+
+export type QuickstartPlatformId = 'macos' | 'windows' | 'linux-desktop' | 'linux-server' | 'gcp';
+export type CliQuickstartPlatformId = Exclude<QuickstartPlatformId, 'gcp'>;
+
+export interface QuickstartPlatform {
+  id: QuickstartPlatformId;
+  label: string;
+  badge: string;
+  title: string;
+  summary: string;
+  requirements: string;
+  shell: 'bash' | 'powershell';
+  prompt: '$' | 'PS>';
+  shortLabel: string;
+  command: string;
+  ctaUrl?: string;
+  ctaLabel?: string;
+  automates: readonly ReactNode[];
+  nextSteps: readonly ReactNode[];
+}
+
+export interface CliQuickstartPlatform extends QuickstartPlatform {
+  id: CliQuickstartPlatformId;
+  pillLabel: string;
+  pillTitle: string;
+}
 
 export interface SetupGuideStep {
   id: number;
@@ -7,16 +33,291 @@ export interface SetupGuideStep {
   badge: string;
   summary: string;
   checklist?: readonly ReactNode[];
-  command?: string;
+  hasPlatformSelector?: boolean;
   notes: readonly ReactNode[];
   verify?: ReactNode;
 }
 
+export const MACOS_INSTALL_COMMAND =
+  'curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/install-macos.sh | bash';
+
+export const WINDOWS_INSTALL_COMMAND =
+  'irm https://raw.githubusercontent.com/azylman/aerial/main/scripts/install-windows.ps1 | iex';
+
+export const LINUX_DESKTOP_INSTALL_COMMAND =
+  'curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/install-linux.sh | bash';
+
 export const QUICKSTART_COMMAND =
   'curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/quickstart.sh | bash';
 
+export const GCP_LAUNCH_COMMAND = './deploy/gcp/cloudshell/launch.sh';
+
 export const CLOUD_SHELL_URL =
   'https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/azylman/aerial&cloudshell_tutorial=deploy/gcp/cloudshell/tutorial.md&cloudshell_print=deploy/gcp/cloudshell/welcome.txt';
+
+export const COPY_ICON = (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+  </svg>
+);
+
+export const CHECK_ICON = (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <polyline points="20 6 9 17 4 12" />
+  </svg>
+);
+
+export const ALERT_ICON = (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+    <line x1="12" y1="9" x2="12" y2="13" />
+    <line x1="12" y1="17" x2="12.01" y2="17" />
+  </svg>
+);
+
+const LIGHTBULB_ICON = (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" />
+    <path d="M9 18h6" />
+    <path d="M10 22h4" />
+  </svg>
+);
+
+export const CLI_QUICKSTART_PLATFORMS: readonly CliQuickstartPlatform[] = [
+  {
+    id: 'macos',
+    label: 'macOS',
+    pillLabel: 'macOS',
+    pillTitle: 'macOS Desktop (Aerial.app + Lima)',
+    badge: 'Aerial.app + Lima',
+    title: 'Install on macOS',
+    summary:
+      'Installs the native Aerial desktop app with a bundled Lima VM so you can run a local k3s cluster with one click.',
+    requirements: 'macOS 13.5 or newer on Apple Silicon (arm64) or Intel (x86_64). Rosetta installs automatically on Apple Silicon if missing.',
+    shell: 'bash',
+    prompt: '$',
+    shortLabel: './scripts/install-macos.sh',
+    command: MACOS_INSTALL_COMMAND,
+    automates: [
+      <>
+        Inspect{' '}
+        <a
+          href="https://github.com/azylman/aerial/blob/main/scripts/install-macos.sh"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          scripts/install-macos.sh
+        </a>{' '}
+        before running: resolves the latest desktop release, downloads <code>Aerial-macos-&lt;arch&gt;.tar.gz</code>,
+        and verifies <code>SHA256SUMS</code>.
+      </>,
+      <>
+        Installs <code>Aerial.app</code> (with bundled <code>limactl</code>) to <code>/Applications</code>, applies
+        ad-hoc code signing, and launches the app.
+      </>,
+    ],
+    nextSteps: [
+      <>
+        Click <strong>Start</strong> in <code>Aerial.app</code> to boot the local k3s cluster.
+      </>,
+      <>
+        Open the Setup Wizard at <code>http://127.0.0.1:30090/setup</code> (and the Operator Console at{' '}
+        <code>http://127.0.0.1:30080/console/</code> once running).
+      </>,
+    ],
+  },
+  {
+    id: 'windows',
+    label: 'Windows',
+    pillLabel: 'Windows',
+    pillTitle: 'Windows Desktop (Aerial.exe + WSL2)',
+    badge: 'Aerial.exe + WSL2',
+    title: 'Install on Windows',
+    summary:
+      'Installs the native Aerial desktop app backed by Store WSL2 for local k3s execution with zero manual VM setup.',
+    requirements:
+      'Windows 10 (Build 19041+) or Windows 11 on x64 (amd64) with Store WSL2 (run wsl --install --no-distribution or wsl --update if needed). Windows ARM64 is not supported; Windows 10 below Build 22000 also requires the Microsoft Edge WebView2 Runtime.',
+    shell: 'powershell',
+    prompt: 'PS>',
+    shortLabel: 'install-windows.ps1',
+    command: WINDOWS_INSTALL_COMMAND,
+    automates: [
+      <>
+        Inspect{' '}
+        <a
+          href="https://github.com/azylman/aerial/blob/main/scripts/install-windows.ps1"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          scripts/install-windows.ps1
+        </a>{' '}
+        before running: verifies Windows version, x64 architecture, and Store WSL2, then downloads{' '}
+        <code>Aerial-windows-amd64.zip</code> and verifies <code>SHA256SUMS</code>.
+      </>,
+      <>
+        Installs <code>Aerial.exe</code> to <code>%LOCALAPPDATA%\Programs\Aerial</code>, creates a Start Menu shortcut,
+        and launches the app.
+      </>,
+    ],
+    nextSteps: [
+      <>
+        Click <strong>Start</strong> in Aerial to boot the local k3s cluster inside WSL2.
+      </>,
+      <>
+        Open the Setup Wizard at <code>http://127.0.0.1:30090/setup</code> (and the Operator Console at{' '}
+        <code>http://127.0.0.1:30080/console/</code> once running).
+      </>,
+    ],
+  },
+  {
+    id: 'linux-desktop',
+    label: 'Linux Desktop',
+    pillLabel: 'Linux',
+    pillTitle: 'Linux Desktop (CLI + Lima VM)',
+    badge: 'CLI + Lima VM',
+    title: 'Install on Linux Desktop',
+    summary:
+      'Installs the headless Aerial CLI with a bundled Lima VM for isolated local k3s runs on a KVM-capable Linux workstation.',
+    requirements:
+      'Linux (x86_64 or arm64) with read/write /dev/kvm (add your user to the kvm group; non-KVM VPS instances are unsupported), QEMU (qemu-system-x86_64 or qemu-system-aarch64 plus AAVMF_CODE.fd / QEMU_EFI.fd on arm64), qemu-img, and ssh.',
+    shell: 'bash',
+    prompt: '$',
+    shortLabel: './scripts/install-linux.sh',
+    command: LINUX_DESKTOP_INSTALL_COMMAND,
+    automates: [
+      <>
+        Inspect{' '}
+        <a
+          href="https://github.com/azylman/aerial/blob/main/scripts/install-linux.sh"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          scripts/install-linux.sh
+        </a>{' '}
+        before running: verifies KVM, QEMU, and SSH prerequisites, downloads <code>Aerial-linux-&lt;arch&gt;.tar.gz</code>,
+        and verifies <code>SHA256SUMS</code>.
+      </>,
+      <>
+        Installs the CLI and bundled Lima to <code>~/.local/share/aerial-cli</code> and symlinks{' '}
+        <code>~/.local/bin/aerial</code> (ensure <code>~/.local/bin</code> is in your <code>PATH</code>).
+      </>,
+    ],
+    nextSteps: [
+      <>
+        Run <code>aerial up</code> to boot the local k3s cluster (and <code>aerial service install</code> to enable
+        auto-start on boot).
+      </>,
+      <>
+        Open the Setup Wizard at <code>http://127.0.0.1:30090/setup</code>.
+      </>,
+    ],
+  },
+  {
+    id: 'linux-server',
+    label: 'Linux Server',
+    pillLabel: 'Server',
+    pillTitle: 'Linux Server (native k3s host)',
+    badge: 'Native k3s',
+    title: 'Self-Host on a Linux Server',
+    summary:
+      'Bootstraps native single-node k3s and Flux directly on a dedicated Linux mini-PC, homelab server, or VPS.',
+    requirements:
+      'Linux (x86_64 or arm64) with curl, bash, and sudo. Recommended: 4 vCPUs, 12 GiB RAM, and 40 GB disk (preflight warns below 4 GiB RAM or 15 GiB free disk). Pre-installed k3s must be version 1.35 or newer.',
+    shell: 'bash',
+    prompt: '$',
+    shortLabel: './scripts/quickstart.sh',
+    command: QUICKSTART_COMMAND,
+    automates: [
+      <>
+        Inspect{' '}
+        <a
+          href="https://github.com/azylman/aerial/blob/main/scripts/quickstart.sh"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          scripts/quickstart.sh
+        </a>{' '}
+        before running: applies AppArmor/inotify sysctls and containerd/kubelet drop-ins, installs single-node k3s
+        (&gt;= 1.35, Traefik disabled so NGINX Gateway Fabric owns ingress) and the Flux CLI if missing, runs{' '}
+        <code>flux install</code>, and applies <code>k8s/bootstrap/</code>.
+      </>,
+    ],
+    nextSteps: [
+      <>
+        Open the printed LAN URL (<code>http://&lt;lan-ip&gt;:30090/</code> or <code>http://localhost:30090/</code>).
+      </>,
+      <>
+        On firewalled servers or cloud VMs, forward locally with{' '}
+        <code>ssh -L 30090:127.0.0.1:30090 &lt;user&gt;@&lt;host&gt;</code> or{' '}
+        <code>kubectl port-forward -n default svc/setup-wizard 8090:8090</code> and open{' '}
+        <code>http://localhost:8090/</code>.
+      </>,
+    ],
+  },
+] as const;
+
+const GCP_QUICKSTART_PLATFORM: QuickstartPlatform = {
+  id: 'gcp',
+  label: 'Google Cloud',
+  badge: 'Zero Hardware',
+  title: 'Deploy on Google Cloud (1-Click)',
+  summary:
+    'Provisions a zero-trust single-node k3s VM from Cloud Shell using the public pre-baked golden image—no local hardware or manual Packer builds.',
+  requirements:
+    'A Google Cloud project with billing enabled (provisions an e2-standard-2 VM at ~$58/mo on-demand or ~$40/mo with a 1-year CUD).',
+  shell: 'bash',
+  prompt: '$',
+  shortLabel: GCP_LAUNCH_COMMAND,
+  command: GCP_LAUNCH_COMMAND,
+  ctaUrl: CLOUD_SHELL_URL,
+  ctaLabel: 'Open in Cloud Shell ↗',
+  automates: [
+    <>
+      Opens Cloud Shell with the repo cloned and guided walkthrough ready. Running{' '}
+      <code>./deploy/gcp/cloudshell/launch.sh</code> boots the public golden image (
+      <code>aerial-public/aerial-k3s-ubuntu-2604-amd64</code> with k3s, Setup Wizard, and all 4 CLI harnesses
+      pre-loaded) via Terraform in ~2 minutes end-to-end.
+    </>,
+    'Configures Cloud NGFW, Secure Tags, and IAP-only SSH with zero public ingress ports, plus optional Tailscale or Cloudflare Tunnel access.',
+  ],
+  nextSteps: [
+    <>
+      Click <strong>Web Preview → Preview on port 8080</strong> in Cloud Shell (or open the printed{' '}
+      <code>https://8080-.../setup</code> link) once the IAP tunnel opens.
+    </>,
+  ],
+};
+
+export const QUICKSTART_PLATFORMS: readonly QuickstartPlatform[] = [
+  ...CLI_QUICKSTART_PLATFORMS,
+  GCP_QUICKSTART_PLATFORM,
+] as const;
+
+export const CLI_PLATFORM_BY_ID: Readonly<Record<CliQuickstartPlatformId, CliQuickstartPlatform>> = {
+  macos: CLI_QUICKSTART_PLATFORMS[0]!,
+  windows: CLI_QUICKSTART_PLATFORMS[1]!,
+  'linux-desktop': CLI_QUICKSTART_PLATFORMS[2]!,
+  'linux-server': CLI_QUICKSTART_PLATFORMS[3]!,
+};
+
+const PLATFORM_BY_ID: Readonly<Record<QuickstartPlatformId, QuickstartPlatform>> = {
+  ...CLI_PLATFORM_BY_ID,
+  gcp: GCP_QUICKSTART_PLATFORM,
+};
+
+export function detectDefaultPlatform(
+  userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : '',
+): CliQuickstartPlatformId {
+  const ua = userAgent.toLowerCase();
+  if (/\bwin(dows|32|64|nt)\b/.test(ua)) {
+    return 'windows';
+  }
+  if (ua.includes('linux') && !ua.includes('android')) {
+    return 'linux-desktop';
+  }
+  return 'macos';
+}
 
 export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
   {
@@ -86,29 +387,12 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
   {
     id: 3,
     title: 'Deploy & Launch the Setup Wizard',
-    badge: 'Cloud or Linux',
+    badge: 'Desktop, Server, or Cloud',
     summary:
-      'Choose a zero-hardware 1-Click deployment on Google Cloud or run the single bootstrap script on your own Linux host to reach the First-Boot Setup Wizard.',
-    command: QUICKSTART_COMMAND,
+      'Pick your platform below to install Aerial on macOS, Windows, Linux Desktop, a dedicated Linux Server, or Google Cloud and reach the Setup Wizard.',
+    hasPlatformSelector: true,
     notes: [
-      <>
-        Inspect{' '}
-        <a
-          href="https://github.com/azylman/aerial/blob/main/scripts/quickstart.sh"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          scripts/quickstart.sh
-        </a>{' '}
-        before running: installs single-node k3s (with Traefik disabled so NGINX Gateway Fabric handles ingress) and
-        the Flux CLI if missing, runs <code>flux install</code>, and applies <code>k8s/bootstrap/</code>.
-      </>,
-      <>
-        Open the printed tokenized URL (<code>http://&lt;lan-ip&gt;:30090/?token=...</code>, or the{' '}
-        <code>kubectl port-forward</code> fallback on firewalled cloud VMs) for the Setup
-        Wizard to create your least-privilege GitHub App, install it on your config repo, verify your Discord bot
-        token, configure your LLM engine, and bootstrap Flux CD in the browser.
-      </>,
+      'In the Setup Wizard, create your least-privilege GitHub App via the manifest flow, install it on your private config repo, verify your Discord bot token, choose your LLM engine, and bootstrap Flux CD.',
       'Merge the generated bootstrap config PR in your config repository; in-cluster Infisical and External Secrets Operator initialize automatically, sync credentials, and delete the temporary bootstrap secret.',
       <>
         The default engine runs <code>aerial-eri-restate</code> with the Google Antigravity OCI{' '}
@@ -122,24 +406,57 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
   },
 ];
 
-export function QuickstartSteps() {
-  const { copy, isCopied, isFailed } = useCopyToClipboard<number>();
+export interface QuickstartStepsProps {
+  selectedPlatform?: QuickstartPlatformId;
+  onSelectPlatform?: (platform: QuickstartPlatformId) => void;
+}
+
+export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: QuickstartStepsProps = {}) {
+  const [internalPlatform, setInternalPlatform] = useState<QuickstartPlatformId>(() => detectDefaultPlatform());
+  const activePlatformId = selectedPlatform ?? internalPlatform;
+  const selectPlatform = onSelectPlatform ?? setInternalPlatform;
+  const { copy, isCopied, isFailed } = useCopyToClipboard<QuickstartPlatformId>();
+  const idPrefix = useId();
+  const tabRefs = useRef<Partial<Record<QuickstartPlatformId, HTMLButtonElement | null>>>({});
+
+  const activePlatform = PLATFORM_BY_ID[activePlatformId];
+
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+    const count = QUICKSTART_PLATFORMS.length;
+    let nextIndex: number | null = null;
+    if (event.key === 'ArrowRight') {
+      nextIndex = (currentIndex + 1) % count;
+    } else if (event.key === 'ArrowLeft') {
+      nextIndex = (currentIndex - 1 + count) % count;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'End') {
+      nextIndex = count - 1;
+    }
+    if (nextIndex === null) {
+      return;
+    }
+    event.preventDefault();
+    const nextPlatform = QUICKSTART_PLATFORMS[nextIndex]!;
+    selectPlatform(nextPlatform.id);
+    tabRefs.current[nextPlatform.id]?.focus();
+  };
 
   return (
     <div className="quickstart-container" data-testid="quickstart-steps">
       <div className="quickstart-header">
-        <div className="section-eyebrow">Cloud & Homelab Deployment</div>
+        <div className="section-eyebrow">Desktop, Homelab & Cloud Deployment</div>
         <h2 className="section-title">Full Setup Guide</h2>
         <p className="section-subtitle">
-          Complete the two one-time credential steps below, then deploy on Google Cloud in 1-Click or self-host on a single Linux host.
+          Complete the two one-time credential steps below, then install on macOS, Windows, Linux, or Google Cloud.
         </p>
       </div>
 
       {/* Sequential Full Setup Guide */}
       <div className="terminal-steps-list">
         {QUICKSTART_STEPS.map((step) => {
-          const isCopiedStep = isCopied(step.id);
-          const isFailedStep = isFailed(step.id);
+          const isCopiedPlatform = isCopied(activePlatform.id);
+          const isFailedPlatform = isFailed(activePlatform.id);
 
           return (
             <div key={step.id} className="terminal-step-card" data-testid={`step-card-${step.id}`}>
@@ -161,73 +478,125 @@ export function QuickstartSteps() {
                 </ol>
               )}
 
-              {step.command && (
-                <div className="deploy-options-grid" data-testid="quickstart-deploy-options">
-                  <div className="deploy-option-card deploy-option-gcp" data-testid="quickstart-gcp-card">
-                    <div className="deploy-option-header">
-                      <h4 className="deploy-option-title">Deploy on Google Cloud (1-Click)</h4>
-                      <span className="badge badge-accent">Zero Hardware</span>
-                    </div>
-                    <p className="deploy-option-desc">
-                      Requires only a GCP project with billing enabled—no local hardware or manual Packer builds.
-                      Opens Cloud Shell with the repo cloned and guided walkthrough ready—run{' '}
-                      <code>./deploy/gcp/cloudshell/launch.sh</code> to boot the public pre-baked
-                      golden image (<code>aerial-public/aerial-k3s-ubuntu-2604-amd64</code> with k3s, Setup Wizard, and
-                      all 4 CLI harnesses pre-loaded), secure SSH via IAP with zero public ingress ports, and open the
-                      Setup Wizard over Web Preview in ~5–6 minutes (~$58/mo on-demand or ~$40/mo 1-year CUD).
-                    </p>
-                    <div className="deploy-option-actions">
-                      <a
-                        href={CLOUD_SHELL_URL}
-                        className="btn-primary deploy-option-cta"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        data-testid="quickstart-gcp-cta"
-                      >
-                        Open in Cloud Shell ↗
-                      </a>
-                    </div>
+              {step.hasPlatformSelector && (
+                <div className="quickstart-platform-selector" data-testid="quickstart-deploy-options">
+                  <div
+                    className="quickstart-platform-tabs"
+                    role="tablist"
+                    aria-label="Deployment platforms"
+                    data-testid="quickstart-platform-tablist"
+                  >
+                    {QUICKSTART_PLATFORMS.map((platform, idx) => {
+                      const isActive = platform.id === activePlatform.id;
+                      return (
+                        <button
+                          key={platform.id}
+                          ref={(el) => {
+                            tabRefs.current[platform.id] = el;
+                          }}
+                          type="button"
+                          role="tab"
+                          id={`${idPrefix}-tab-${platform.id}`}
+                          aria-selected={isActive}
+                          aria-controls={`${idPrefix}-panel-${platform.id}`}
+                          tabIndex={isActive ? 0 : -1}
+                          className={`quickstart-platform-tab ${isActive ? 'active' : ''}`}
+                          onClick={() => selectPlatform(platform.id)}
+                          onKeyDown={(event) => handleTabKeyDown(event, idx)}
+                          data-testid={`quickstart-tab-${platform.id}`}
+                        >
+                          {platform.label}
+                        </button>
+                      );
+                    })}
                   </div>
 
-                  <div className="deploy-option-card" data-testid="quickstart-linux-card">
+                  <div
+                    role="tabpanel"
+                    id={`${idPrefix}-panel-${activePlatform.id}`}
+                    aria-labelledby={`${idPrefix}-tab-${activePlatform.id}`}
+                    className={`deploy-option-card ${activePlatform.id === 'gcp' ? 'deploy-option-gcp' : ''}`}
+                    data-testid={`quickstart-panel-${activePlatform.id}`}
+                  >
                     <div className="deploy-option-header">
-                      <h4 className="deploy-option-title">Self-Host on Linux</h4>
+                      <div className="deploy-option-title-group">
+                        <h4 className="deploy-option-title">{activePlatform.title}</h4>
+                        <span className="badge badge-accent">{activePlatform.badge}</span>
+                      </div>
                       <button
                         type="button"
-                        className={`copy-code-btn ${isCopiedStep ? 'copied' : ''} ${isFailedStep ? 'failed' : ''}`}
-                        onClick={() => copy(step.command!, step.id)}
-                        aria-label={`Copy command for Step ${step.id}`}
+                        className={`copy-code-btn ${isCopiedPlatform ? 'copied' : ''} ${isFailedPlatform ? 'failed' : ''}`}
+                        onClick={() => copy(activePlatform.command, activePlatform.id)}
+                        aria-label={`Copy command for ${activePlatform.label}`}
                         data-testid={`copy-btn-${step.id}`}
                       >
-                        <span aria-hidden="true">{isCopiedStep ? '✓' : isFailedStep ? '⚠️' : '📋'}</span>
+                        <span className="copy-btn-icon" aria-hidden="true">
+                          {isCopiedPlatform ? CHECK_ICON : isFailedPlatform ? ALERT_ICON : COPY_ICON}
+                        </span>
                         <span>
-                          {isCopiedStep
+                          {isCopiedPlatform
                             ? 'Copied to Clipboard!'
-                            : isFailedStep
+                            : isFailedPlatform
                               ? 'Copy failed, select manually'
                               : 'Copy Command'}
                         </span>
                       </button>
                     </div>
-                    <p className="deploy-option-desc">
-                      Run the single bootstrap command on a fresh Linux host (minimum 4 vCPUs, 12 GiB RAM, 40 GB disk)
-                      to install k3s and Flux and launch the Setup Wizard.
+
+                    <p className="deploy-option-desc">{activePlatform.summary}</p>
+                    <p className="deploy-option-reqs">
+                      <strong>Requirements:</strong> {activePlatform.requirements}
                     </p>
+
+                    {activePlatform.ctaUrl && activePlatform.ctaLabel && (
+                      <div className="deploy-option-actions">
+                        <a
+                          href={activePlatform.ctaUrl}
+                          className="btn-primary deploy-option-cta"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          data-testid="quickstart-gcp-cta"
+                        >
+                          {activePlatform.ctaLabel}
+                        </a>
+                      </div>
+                    )}
+
                     <div className="terminal-code-block">
                       <div className="terminal-shell-bar">
-                        <span className="shell-lang">bash</span>
-                        <span className="shell-tag">terminal</span>
+                        <span className="shell-lang">{activePlatform.shell}</span>
+                        <span className="shell-tag">{activePlatform.id === 'gcp' ? 'cloud shell' : 'terminal'}</span>
                       </div>
                       <pre>
-                        <code>{step.command}</code>
+                        <code>{activePlatform.command}</code>
                       </pre>
+                    </div>
+
+                    <div className="terminal-notes">
+                      <span className="notes-label">What It Automates:</span>
+                      <ul className="notes-list">
+                        {activePlatform.automates.map((item, idx) => (
+                          <li key={idx}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="terminal-notes">
+                      <span className="notes-label">Next Steps:</span>
+                      <ul className="notes-list">
+                        {activePlatform.nextSteps.map((item, idx) => (
+                          <li key={idx}>{item}</li>
+                        ))}
+                      </ul>
                     </div>
                   </div>
                 </div>
               )}
 
               <div className="terminal-notes">
-                <span className="notes-label">{step.command ? 'What the Script Automates:' : 'Notes:'}</span>
+                <span className="notes-label">
+                  {step.hasPlatformSelector ? 'After the Setup Wizard Opens:' : 'Notes:'}
+                </span>
                 <ul className="notes-list">
                   {step.notes.map((note, idx) => (
                     <li key={idx}>{note}</li>
@@ -251,7 +620,7 @@ export function QuickstartSteps() {
       {/* Scaling Callout */}
       <div className="scaling-callout" data-testid="scaling-callout">
         <div className="callout-icon" aria-hidden="true">
-          💡
+          {LIGHTBULB_ICON}
         </div>
         <div className="callout-text">
           <strong>Ready to scale to a multi-node cluster?</strong> Layer declarative patches in{' '}

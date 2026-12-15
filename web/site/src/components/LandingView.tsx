@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { FactoryStepper } from './FactoryStepper';
 import {
   BATTLE_TESTED_SKILLS,
@@ -8,7 +8,18 @@ import {
 } from './SkillEvalSection';
 import { SecuritySection, SECURITY_PILLARS } from './SecuritySection';
 import { ComparisonMatrix } from './ComparisonMatrix';
-import { CLOUD_SHELL_URL, QUICKSTART_COMMAND, QuickstartSteps } from './QuickstartSteps';
+import {
+  ALERT_ICON,
+  CHECK_ICON,
+  CLI_PLATFORM_BY_ID,
+  CLI_QUICKSTART_PLATFORMS,
+  CLOUD_SHELL_URL,
+  COPY_ICON,
+  detectDefaultPlatform,
+  QuickstartSteps,
+  type CliQuickstartPlatformId,
+  type QuickstartPlatformId,
+} from './QuickstartSteps';
 import { UseCaseGallery, USE_CASE_SCENARIOS } from './UseCaseGallery';
 import { FaqSection, FAQ_ITEMS, type FaqItem } from './FaqSection';
 import { useCopyToClipboard } from '../useCopyToClipboard';
@@ -67,12 +78,11 @@ export {
   type FaqItem,
 };
 
-export const HERO_INSTALL_COMMAND = QUICKSTART_COMMAND;
-export const HERO_INSTALL_LABEL = './scripts/quickstart.sh';
-
 interface InstallPillProps {
   pillTestId: string;
   copyBtnTestId: string;
+  selectedPlatform: CliQuickstartPlatformId;
+  onSelectPlatform: (platform: CliQuickstartPlatformId) => void;
   className?: string;
   badge?: string;
   jumpHref?: string;
@@ -82,46 +92,92 @@ interface InstallPillProps {
 function InstallPill({
   pillTestId,
   copyBtnTestId,
+  selectedPlatform,
+  onSelectPlatform,
   className = '',
   badge,
   jumpHref,
   jumpTestId,
 }: InstallPillProps) {
-  const { copy, isCopied, isFailed } = useCopyToClipboard();
+  const { copy, isCopied, isFailed } = useCopyToClipboard<CliQuickstartPlatformId>();
+  const activePlatform = CLI_PLATFORM_BY_ID[selectedPlatform];
+  const copied = isCopied(activePlatform.id);
+  const failed = isFailed(activePlatform.id);
 
   return (
     <div className={`hero-install-pill ${className}`.trim()} data-testid={pillTestId}>
-      {badge && <span className="install-pill-badge">{badge}</span>}
-      <div className="install-pill-command">
-        <span className="install-pill-prompt" aria-hidden="true">
-          $
-        </span>
-        <code className="install-pill-code" title={HERO_INSTALL_COMMAND}>
-          {HERO_INSTALL_LABEL}
-        </code>
-      </div>
-      <div className="install-pill-actions">
-        <button
-          type="button"
-          className={`install-copy-btn ${isCopied() ? 'copied' : ''} ${isFailed() ? 'failed' : ''}`}
-          onClick={() => copy(HERO_INSTALL_COMMAND)}
-          aria-label="Copy bootstrap command"
-          data-testid={copyBtnTestId}
+      <div className="install-pill-top">
+        {badge && <span className="install-pill-badge">{badge}</span>}
+        <div
+          className="install-pill-platforms"
+          role="group"
+          aria-label="Select install platform"
+          data-testid={`${pillTestId}-platforms`}
         >
-          <span aria-hidden="true">{isCopied() ? '✓' : isFailed() ? '⚠️' : '📋'}</span>
-          <span>{isCopied() ? 'Copied!' : isFailed() ? 'Copy failed' : 'Copy'}</span>
-        </button>
-        {jumpHref && (
-          <a href={jumpHref} className="install-guide-link" data-testid={jumpTestId}>
-            Full Guide ↓
-          </a>
-        )}
+          {CLI_QUICKSTART_PLATFORMS.map((platform) => {
+            const isActive = platform.id === activePlatform.id;
+            return (
+              <button
+                key={platform.id}
+                type="button"
+                aria-pressed={isActive}
+                aria-label={platform.pillTitle}
+                title={platform.pillTitle}
+                className={`install-pill-platform-btn ${isActive ? 'active' : ''}`}
+                onClick={() => onSelectPlatform(platform.id)}
+                data-testid={`${pillTestId}-platform-${platform.id}`}
+              >
+                {platform.pillLabel}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="install-pill-row">
+        <div className="install-pill-command">
+          <span className="install-pill-prompt" aria-hidden="true">
+            {activePlatform.prompt}
+          </span>
+          <code className="install-pill-code" title={activePlatform.command}>
+            {activePlatform.shortLabel}
+          </code>
+        </div>
+        <div className="install-pill-actions">
+          <button
+            type="button"
+            className={`install-copy-btn ${copied ? 'copied' : ''} ${failed ? 'failed' : ''}`}
+            onClick={() => copy(activePlatform.command, activePlatform.id)}
+            aria-label={`Copy ${activePlatform.label} install command`}
+            data-testid={copyBtnTestId}
+          >
+            <span className="copy-btn-icon" aria-hidden="true">
+              {copied ? CHECK_ICON : failed ? ALERT_ICON : COPY_ICON}
+            </span>
+            <span>{copied ? 'Copied!' : failed ? 'Copy failed' : 'Copy'}</span>
+          </button>
+          {jumpHref && (
+            <a href={jumpHref} className="install-guide-link" data-testid={jumpTestId}>
+              Full Guide ↓
+            </a>
+          )}
+        </div>
       </div>
     </div>
   );
 }
 
 export function LandingView() {
+  const [selectedPlatform, setSelectedPlatform] = useState<QuickstartPlatformId>(() => detectDefaultPlatform());
+  const [lastCliPlatform, setLastCliPlatform] = useState<CliQuickstartPlatformId>(() => detectDefaultPlatform());
+
+  const handleSelectPlatform = (platform: QuickstartPlatformId) => {
+    setSelectedPlatform(platform);
+    if (platform !== 'gcp') {
+      setLastCliPlatform(platform);
+    }
+  };
+
   return (
     <section className="landing-view" data-testid="landing-view">
       {/* Hero Section */}
@@ -141,6 +197,8 @@ export function LandingView() {
         <InstallPill
           pillTestId="hero-install-pill"
           copyBtnTestId="hero-install-copy-btn"
+          selectedPlatform={lastCliPlatform}
+          onSelectPlatform={handleSelectPlatform}
           badge="One-Line Install"
           jumpHref="#quickstart"
           jumpTestId="hero-install-jump"
@@ -241,9 +299,9 @@ export function LandingView() {
         <SecuritySection />
       </section>
 
-      {/* Single-Node k3s Quickstart */}
+      {/* Platform Quickstart */}
       <section className="landing-section" id="quickstart" data-testid="section-quickstart">
-        <QuickstartSteps />
+        <QuickstartSteps selectedPlatform={selectedPlatform} onSelectPlatform={handleSelectPlatform} />
       </section>
 
       {/* Frequently Asked Questions */}
@@ -255,12 +313,14 @@ export function LandingView() {
       <div className="bottom-cta" data-testid="bottom-cta">
         <h2 className="bottom-cta-title">Ready to run it on your own cluster?</h2>
         <p className="bottom-cta-subtitle">
-          Bootstrap a self-hosted Kubernetes instance with one script, or explore the architecture docs first.
+          Install locally on macOS, Windows, or Linux, self-host on a server, or explore the architecture docs first.
         </p>
 
         <InstallPill
           pillTestId="bottom-install-pill"
           copyBtnTestId="bottom-install-copy-btn"
+          selectedPlatform={lastCliPlatform}
+          onSelectPlatform={handleSelectPlatform}
           className="bottom-cta-pill"
         />
 

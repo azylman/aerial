@@ -93,14 +93,14 @@ export const GETTING_STARTED_CATEGORY: HandbookCategory = {
       id: 'cluster-bootstrap',
       title: 'Prerequisites & Cluster Bootstrap',
       summary:
-        'Prepare your host, create your private config repo and Discord bot, install single-node k3s, and launch the First-Boot Web Setup Wizard.',
+        'Prepare your host, create your private config repo and Discord bot, install on macOS, Windows, Linux, or Google Cloud, and launch the Setup Wizard.',
       sections: [
         {
           id: 'bootstrap-prerequisites',
           title: 'Host and Account Prerequisites',
-          lead: 'Aerial boots on a single Linux host without custom node labels or hardware affinity.',
+          lead: 'Aerial runs on macOS, Windows (WSL2), Linux Desktop (Lima + KVM), a dedicated Linux server, or Google Cloud.',
           paragraphs: [
-            'Prepare a Linux host with outbound internet access, `curl`, and `root` or `sudo` privileges. Size compute, memory, and disk capacity for the workloads you plan to run.',
+            'Choose a desktop installer for local workstation runs, a dedicated Linux host with `curl`, `bash`, and `sudo` for bare-metal or VPS hosting, or 1-Click Google Cloud Shell for zero local hardware.',
             'Create your private configuration repository and Discord bot before opening the Setup Wizard. The wizard handles GitHub App creation via the manifest flow and stores credentials in Kubernetes and Infisical without writing plaintext tokens to Git configuration files.',
           ],
           steps: [
@@ -111,11 +111,44 @@ export const GETTING_STARTED_CATEGORY: HandbookCategory = {
           ],
         },
         {
+          id: 'desktop-installers',
+          title: 'Desktop installers',
+          lead: 'Install Aerial locally on macOS, Windows, or Linux Desktop with a single checksum-verified installer command.',
+          paragraphs: [
+            'Desktop releases bundle a pre-configured local Kubernetes runtime so you can run Aerial without provisioning a separate server. Each installer verifies `SHA256SUMS` against the latest GitHub release before extracting.',
+            'On macOS and Windows, the installer launches the desktop app automatically. Click Start inside the app to boot the local cluster, then open `http://127.0.0.1:30090/setup`.',
+          ],
+          bullets: [
+            'macOS (`scripts/install-macos.sh`): requires macOS 13.5+ (`arm64` or `x86_64`; installs Rosetta on Apple Silicon if missing). Installs `Aerial.app` with bundled Lima to `/Applications`.',
+            'Windows (`scripts/install-windows.ps1`): requires Windows 10 (Build 19041+) or Windows 11 x64 (`amd64`) with Store WSL2 (`wsl --install --no-distribution` or `wsl --update`). Installs `Aerial.exe` to `%LOCALAPPDATA%\\Programs\\Aerial` and creates a Start Menu shortcut. Windows ARM64 is not supported; Windows 10 below Build 22000 also requires Edge WebView2.',
+            'Linux Desktop (`scripts/install-linux.sh`): requires Linux (`x86_64` or `arm64`) with read/write `/dev/kvm`, QEMU (`qemu-system-x86_64` or `qemu-system-aarch64` plus `AAVMF_CODE.fd`/`QEMU_EFI.fd` on `arm64`), `qemu-img`, and `ssh`. Installs the headless `aerial` CLI + bundled Lima to `~/.local/share/aerial-cli` (symlinked at `~/.local/bin/aerial`). Run `aerial up` to start and `aerial service install` for auto-start on boot.',
+          ],
+          codeSnippets: [
+            {
+              language: 'bash',
+              caption: 'Install Aerial on macOS or Linux Desktop',
+              code: `# macOS (Aerial.app + bundled Lima)
+curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/install-macos.sh | bash
+
+# Linux Desktop (headless aerial CLI + bundled Lima)
+curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/install-linux.sh | bash
+aerial up`,
+            },
+            {
+              language: 'powershell',
+              caption: 'Install Aerial on Windows (PowerShell with Store WSL2)',
+              code: `irm https://raw.githubusercontent.com/azylman/aerial/main/scripts/install-windows.ps1 | iex`,
+            },
+          ],
+          checkpoint:
+            'The local cluster boots via Aerial (or `aerial up` on Linux Desktop) and the Setup Wizard loads at `http://127.0.0.1:30090/setup`.',
+        },
+        {
           id: 'quickstart-variables',
           title: 'Quickstart Environment Variables',
           lead: 'Customize `./scripts/quickstart.sh` with optional environment variables for kubeconfig, manifest source, or rollout timeout.',
           paragraphs: [
-            'The quickstart script installs single-node `k3s` and the `flux` CLI if missing, runs `flux install`, and deploys the First-Boot Web Setup Wizard from `k8s/bootstrap/`.',
+            'The Linux server quickstart script installs single-node `k3s` (>= 1.35) and the `flux` CLI if missing, runs `flux install`, and deploys the Setup Wizard from `k8s/bootstrap/`.',
             'Optional variables override the kubeconfig path, bootstrap manifest source, and wizard rollout timeout.',
           ],
           tables: [
@@ -146,12 +179,12 @@ export AERIAL_WAIT_TIMEOUT="5m"`,
         },
         {
           id: 'single-node-install',
-          title: 'Single-Node k3s and Web Setup Wizard',
-          lead: 'Run one idempotent command to install k3s and launch the First-Boot Web Setup Wizard.',
+          title: 'Single-Node Linux Server Bootstrap',
+          lead: 'Run one idempotent command on a dedicated Linux server to install k3s and launch the Setup Wizard.',
           paragraphs: [
             'Execute the quickstart script on your Linux host. The script checks whether each prerequisite exists before installing or creating resources.',
             'The script disables Traefik during k3s installation so NGINX Gateway Fabric owns LAN and edge ingress routing.',
-            'It then runs `flux install`, applies the Setup Wizard (`k8s/bootstrap/`) on NodePort `30090`, waits for `deployment/setup-wizard`, and prints the LAN/localhost URL (with a `kubectl port-forward` fallback for firewalled cloud VMs) so you can create your least-privilege GitHub App, verify your Discord bot token, pick your LLM engine (`agy`, `claude`, `codex`, or `muse`), and connect optional addons in the browser.',
+            'It then runs `flux install`, applies the Setup Wizard (`k8s/bootstrap/`) on NodePort `30090`, waits for `deployment/setup-wizard`, and prints the LAN/localhost URL (with an SSH tunnel and `kubectl port-forward` fallback for firewalled cloud VMs) so you can create your least-privilege GitHub App, verify your Discord bot token, pick your LLM engine (`agy`, `claude`, `codex`, or `muse`), and connect optional addons in the browser.',
           ],
           steps: [
             'Run the quickstart script command shown below.',
@@ -161,7 +194,7 @@ export AERIAL_WAIT_TIMEOUT="5m"`,
           codeSnippets: [
             {
               language: 'bash',
-              caption: 'Bootstrap single-node k3s and launch the First-Boot Setup Wizard',
+              caption: 'Bootstrap single-node k3s and launch the Setup Wizard',
               code: `curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/quickstart.sh | bash`,
             },
           ],
@@ -174,7 +207,7 @@ export AERIAL_WAIT_TIMEOUT="5m"`,
           lead: 'Provision a zero-trust single-node Aerial k3s VM on Compute Engine from Cloud Shell with zero local hardware or manual Packer builds.',
           paragraphs: [
             'The Cloud Shell launcher (`deploy/gcp/cloudshell/launch.sh`) provisions an `e2-standard-2` Compute Engine VM (~$58/mo on-demand or ~$40/mo with a 1-year CUD) in your GCP project with Cloud NGFW, Secure Tags, and IAP-only SSH (zero public ingress ports).',
-            'By default, Terraform boots from the public pre-baked golden image (`aerial-public/aerial-k3s-ubuntu-2604-amd64`), which pre-loads Ubuntu 26.04 LTS, `k3s`, the `flux` CLI, the Setup Wizard manifest, and all five core OCI images (`aerial-setup-wizard` plus all four CLI harnesses). Live end-to-end turnup takes roughly 5–6 minutes total (~2m 25s Terraform provisioning plus ~3m 13s VM first-boot setup) to reach the Setup Wizard.',
+            'By default, Terraform boots from the public pre-baked golden image (`aerial-public/aerial-k3s-ubuntu-2604-amd64`), which pre-loads Ubuntu 26.04 LTS, `k3s`, the `flux` CLI, the Setup Wizard manifest, and all five core OCI images (`aerial-setup-wizard` plus all four CLI harnesses). End-to-end turnup takes roughly 2 minutes (~1m 15s Terraform provisioning plus ~1m VM power-on to Ready) to reach the Setup Wizard.',
             'Once bootstrap finishes, the launcher prints the Setup Wizard URL and opens an IAP tunnel on port `8080` so you can open the Setup Wizard directly through Cloud Shell Web Preview without exposing public ports.',
           ],
           bullets: [
@@ -196,7 +229,7 @@ terraform apply -var="project_id=YOUR_GCP_PROJECT_ID"`,
             },
           ],
           checkpoint:
-            'Terraform apply completes, the IAP tunnel forwards port 8080 to NodePort 30090, and the First-Boot Setup Wizard loads in Cloud Shell Web Preview.',
+            'Terraform apply completes, the IAP tunnel forwards port 8080 to the Setup Wizard service, and the Setup Wizard loads in Cloud Shell Web Preview.',
         },
         {
           id: 'multi-node-overlays',
