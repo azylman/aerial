@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/services/eri/pkg/db"
+	"github.com/azylman/aerial/services/eri/pkg/delivery"
 	"github.com/azylman/aerial/services/eri/pkg/metrics"
 	"github.com/azylman/aerial/services/eri/pkg/runner"
 )
@@ -76,12 +77,26 @@ type AttemptResult struct {
 	Reason         string             `json:"reason,omitempty"`
 	Stderr         string             `json:"stderr,omitempty"`
 	SessionID      string             `json:"session_id,omitempty"`
+	ResponseText   string             `json:"response_text,omitempty"`
+	RawResponse    string             `json:"raw_response,omitempty"`
+	NeedsDelivery  bool               `json:"needs_delivery,omitempty"`
 	AutoResumes    int                `json:"auto_resumes"`
 	DrainedIDs     []string           `json:"drained_ids,omitempty"`
 	DrainedPrompts []string           `json:"drained_prompts,omitempty"`
 	Telemetry      AttemptTelemetry   `json:"telemetry"`
 	Checklist      *ChecklistSnapshot `json:"checklist,omitempty"`
 	LeaseDrained   bool               `json:"lease_drained,omitempty"`
+}
+
+// DeliverRequest is the journaled input for the deliver step.
+type DeliverRequest struct {
+	ThreadID     string             `json:"thread_id"`
+	TurnID       string             `json:"turn_id"`
+	IDs          []string           `json:"ids,omitempty"`
+	SessionID    string             `json:"session_id,omitempty"`
+	ResponseText string             `json:"response_text"`
+	RawResponse  string             `json:"raw_response,omitempty"`
+	Checklist    *ChecklistSnapshot `json:"checklist,omitempty"`
 }
 
 // failureKind is the category of a failed lease attempt in the TurnRunner attempt step.
@@ -250,8 +265,6 @@ type attemptSubject interface {
 	applyAttemptStart(te *turnExecution, id string, start db.AttemptStart)
 	// recordFailure delivers the failure notice (bursts) and fails the still-active rows.
 	recordFailure(ctx context.Context, s db.Store, te *turnExecution, ids []string, summary AttemptSummary) error
-	// ensureCompleted writes COMPLETED for rows a successful delivery left active.
-	ensureCompleted(ctx context.Context, s db.Store, te *turnExecution, ids []string) error
 	startIndicators(te *turnExecution) func()
 	traceItems(te *turnExecution) []queuedTurnItem
 }
@@ -598,23 +611,52 @@ func abortedAttempt(ctx context.Context, te *turnExecution, in AttemptInput, bas
 	return base, err
 }
 
-// succeedAttempt delivers and records the reply (delivery then COMPLETED).
+// succeedAttempt validates the reply, records attempt metrics/telemetry, and returns the
+// journaled AttemptResult for downstream deliver and record-outcome steps.
 //
-//nolint:contextcheck,nolintlint // the reused delivery helpers own their contexts; store calls take ctx.
+//nolint:contextcheck,nolintlint // the reused turn helpers own their contexts; store calls take ctx.
 func (p *WorkerPool) succeedAttempt(ctx context.Context, s db.Store, te *turnExecution, subj attemptSubject, in AttemptInput, ids []string, st attemptOutcomeState, base AttemptResult, model string, maxAttempts int) (AttemptResult, error) {
 	if isYieldTrapCircuitBroken(st, in.AutoResumes) {
 		metrics.RecordYieldTrap("circuit_breaker", "stderr_signature", model)
 		metrics.RecordRunnerError("yield_trap_circuit_breaker", model)
 	}
-	ok, emptyErr := te.deliverSuccessAndFinalize(st.resp, in.Usage, model, in.Ordinal, maxAttempts)
-	if !ok {
-		return p.failAttempt(ctx, s, te, subj, attemptFailure{class: classTerminal, in: in, ordinal: in.Ordinal, maxAttempts: maxAttempts, errDetail: emptyErr, stderr: st.stderr, model: model, cfg: te.resolveAttemptConfig(ctx, 0)}, ids, base)
+	var dataDir string
+	if p != nil && p.appCfg != nil {
+		dataDir = p.appCfg.DataDir()
 	}
-	if err := subj.ensureCompleted(ctx, s, te, ids); err != nil {
-		return AttemptResult{}, err
+	cleanText, attachments := delivery.ExtractAndSanitizeMedia(st.resp.Response, brainSessionDir(dataDir, te.currentSessionID))
+	addUsage(&st.resp.Usage, in.Usage)
+	te.turnTokenUsage, te.turnDurationMs = st.resp.Usage, time.Since(te.execStart).Milliseconds()
+
+	isSilent := te.isDispatch()
+	if !isSilent && strings.TrimSpace(cleanText) == "" && len(attachments) == 0 {
+		te.stopIndicators()
+		te.logf("[Queue] Agent produced empty response for thread %s on attempt %d/%d; treating as failure", te.threadID, in.Ordinal, maxAttempts)
+		return p.failAttempt(ctx, s, te, subj, attemptFailure{class: classTerminal, in: in, ordinal: in.Ordinal, maxAttempts: maxAttempts, errDetail: "agent produced empty response", stderr: st.stderr, model: model, cfg: te.resolveAttemptConfig(ctx, 0)}, ids, base)
 	}
+
+	pausedChecklist := te.pauseChecklist()
+	te.stopIndicators()
+
+	metrics.RecordTurnCompleted(outcomeSuccess, te.triggerType, model, time.Since(te.execStart))
+	tokenChannel := te.resolveTokenChannel()
+	metrics.RecordTokens(model, tokenChannel, st.resp.Usage.InputTokens, st.resp.Usage.OutputTokens, st.resp.Usage.ThinkingTokens, st.resp.Usage.CacheReadTokens, st.resp.Usage.TotalTokens)
+	te.turnStatus, te.turnResponseText = outcomeSuccess, cleanText
+
+	if te.isDispatch() {
+		te.logf("[WorkerPool] Dispatch %s (session: %s) completed successfully on attempt %d/%d", te.dispatch.ID, te.threadID, in.Ordinal, maxAttempts)
+	} else {
+		te.logf("[WorkerPool] %d message(s) in thread %s completed successfully on attempt %d/%d", len(te.burst), te.threadID, in.Ordinal, maxAttempts)
+	}
+
 	base.Kind = AttemptKindSuccess
 	base.SessionID = te.currentSessionID
+	base.ResponseText = cleanText
+	base.NeedsDelivery = !isSilent
+	if base.NeedsDelivery && st.resp.Response != cleanText {
+		base.RawResponse = st.resp.Response
+	}
+	base.Checklist = pausedChecklist
 	base.Telemetry = AttemptTelemetry{DurationMs: te.turnDurationMs, Usage: te.turnTokenUsage}
 	return base, nil
 }
@@ -799,25 +841,6 @@ func (b burstSubject) recordFailure(ctx context.Context, s db.Store, _ *turnExec
 	return err
 }
 
-func (burstSubject) ensureCompleted(ctx context.Context, s db.Store, te *turnExecution, ids []string) error {
-	rows, err := messagesByIDOrdered(ctx, s, ids)
-	if err != nil {
-		return err
-	}
-	telemetry := te.turnTelemetry()
-	for _, m := range rows {
-		if !isActiveStatus(m.Status) {
-			continue
-		}
-		if _, err := storeCall(ctx, func(c context.Context) (struct{}, error) {
-			return struct{}{}, s.UpdateMessageCompleted(c, m.ID, te.turnResponseText, te.currentSessionID, telemetry...)
-		}); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func (burstSubject) startIndicators(te *turnExecution) func() {
 	te.resolveChannelPolicy()
 	te.startTurnIndicators()
@@ -949,28 +972,6 @@ func (dispatchSubject) applyAttemptStart(te *turnExecution, id string, start db.
 
 func (d dispatchSubject) recordFailure(ctx context.Context, _ db.Store, _ *turnExecution, ids []string, summary AttemptSummary) error {
 	return d.pool.RecordDispatchOutcome(ctx, ids, summary)
-}
-
-func (dispatchSubject) ensureCompleted(ctx context.Context, s db.Store, te *turnExecution, ids []string) error {
-	for _, id := range ids {
-		row, err := storeCall(ctx, func(c context.Context) (*db.Dispatch, error) { return s.GetDispatch(c, id) })
-		if errors.Is(err, db.ErrRecordNotFound) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
-		if row == nil || !isActiveStatus(row.Status) {
-			continue
-		}
-		telemetry := te.turnTelemetry()
-		if _, err := storeCall(ctx, func(c context.Context) (struct{}, error) {
-			return struct{}{}, s.UpdateDispatchCompleted(c, id, te.turnResponseText, te.currentSessionID, telemetry...)
-		}); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 func (d dispatchSubject) startIndicators(te *turnExecution) func() {

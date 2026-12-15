@@ -1230,10 +1230,10 @@ func TestTurnExecution_DeliverDiscordSuccess_Retries(t *testing.T) {
 			wantAttempts: 1,
 		},
 		{
-			name:         "partial send error does not retry to avoid duplicates",
-			failAttempts: 3,
+			name:         "partial chunk send error retries with nonce deduplication",
+			failAttempts: 1,
 			failErr:      errors.New("failed to send message chunk 1: network timeout"),
-			wantAttempts: 1,
+			wantAttempts: 2,
 		},
 		{
 			name:         "permanent client 403 error does not retry",

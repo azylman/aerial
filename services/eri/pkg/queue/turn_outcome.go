@@ -142,6 +142,7 @@ func brainSessionDir(dataDir, sessionID string) string {
 	return filepath.Join(dataDir, "brain", sessionID)
 }
 
+//nolint:unparam // legacy helper retained for unit tests that pass attempt=1.
 func (te *turnExecution) deliverSuccessAndFinalize(resp *runner.AgyResponse, accumulatedUsage runner.TokenUsage, currentModel string, attempt, maxAttempts int) (bool, string) {
 	var dataDir string
 	if te.pool != nil {
@@ -257,9 +258,6 @@ func isRetryableDeliveryError(err error) bool {
 	}
 	errStr := strings.ToLower(err.Error())
 	if strings.Contains(errStr, "discord session is nil") {
-		return false
-	}
-	if strings.Contains(errStr, "failed to send message chunk ") && !strings.Contains(errStr, "chunk 0:") {
 		return false
 	}
 	if delivery.IsPermissionError(err) || delivery.IsThreadArchivedOrLockedError(err) || delivery.IsMessageNotFoundError(err) {

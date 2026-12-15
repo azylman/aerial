@@ -233,11 +233,11 @@ func TestRunBurstAttempt_GuardsAndStoreFaults(t *testing.T) {
 		},
 		{
 			name: "BeginAttemptRowVanishedSkipped", rows: fresh, sabotageSQL: skipRowTriggerSQL("messages", "UPDATE", 1), scripts: []attemptScript{replyScript("still here")},
-			wantKind: AttemptKindSuccess, wantRows: rowA(db.StatusCompleted, "", 0, 0), wantNotices: []string{"still here"},
+			wantKind: AttemptKindSuccess, wantRows: rowA(db.StatusProcessing, "", 0, 0),
 		},
 		{
-			name: "LostCompletedWriteRepaired", rows: fresh, sabotageSQL: faultTriggerSQL("messages", "UPDATE OF response_text", "40001", 1), scripts: []attemptScript{replyScript("kept")},
-			wantKind: AttemptKindSuccess, wantRows: rowA(db.StatusCompleted, "", 1, 0), wantNotices: []string{"kept"},
+			name: "CompletedAttemptLeavesRowProcessingForRecordOutcome", rows: fresh, scripts: []attemptScript{replyScript("kept")},
+			wantKind: AttemptKindSuccess, wantRows: rowA(db.StatusProcessing, "", 1, 0),
 		},
 	}
 	for _, tc := range tests {
@@ -303,18 +303,18 @@ func TestRunBurstAttempt(t *testing.T) {
 	fresh := []db.Message{stepMsg("a", db.StatusProcessing, 0, 0)}
 	tests := []burstAttemptCase{
 		{
-			name: "SuccessDeliversThenCompletes", rows: []db.Message{stepMsg("a", db.StatusProcessing, 0, 0), stepMsg("b", db.StatusProcessing, 0, 0)},
-			scripts: []attemptScript{replyScript("hi there")}, wantKinds: []string{AttemptKindSuccess}, wantCalls: 1, wantNotices: []string{"hi there"},
-			wantRows: map[string]rowWant{"a": {status: db.StatusCompleted, retry: 1}, "b": {status: db.StatusCompleted, retry: 1}},
+			name: "SuccessReturnsPayloadWithoutDeliveryOrCompletion", rows: []db.Message{stepMsg("a", db.StatusProcessing, 0, 0), stepMsg("b", db.StatusProcessing, 0, 0)},
+			scripts: []attemptScript{replyScript("hi there")}, wantKinds: []string{AttemptKindSuccess}, wantCalls: 1,
+			wantRows: map[string]rowWant{"a": {status: db.StatusProcessing, retry: 1}, "b": {status: db.StatusProcessing, retry: 1}},
 		},
 		{
 			name: "CrashReentryCountsRestart", ordinal: 2, rows: []db.Message{stepMsg("a", db.StatusProcessing, 2, 1)}, scripts: []attemptScript{replyScript("back again")},
-			wantKinds: []string{AttemptKindSuccess}, wantCalls: 1, wantRows: rowA(db.StatusCompleted, "", 2, 2), wantNotices: []string{"back again"},
+			wantKinds: []string{AttemptKindSuccess}, wantCalls: 1, wantRows: rowA(db.StatusProcessing, "", 2, 2),
 		},
 		{
 			name: "TransientTransientSuccessOverOrdinals", rows: fresh, runs: 3, scripts: []attemptScript{errScript(attemptTransientErr), errScript(attemptTransientErr), replyScript("third time")},
 			wantKinds: []string{AttemptKindRetry, AttemptKindRetry, AttemptKindSuccess}, wantBackoff: []int64{10, 20, 0}, wantCalls: 3,
-			wantRows: rowA(db.StatusCompleted, "", 3, 0), wantNotices: []string{"third time"},
+			wantRows: rowA(db.StatusProcessing, "", 3, 0),
 		},
 		{
 			name: "TransientLastOrdinalExhausted", ordinal: 3, rows: []db.Message{stepMsg("a", db.StatusProcessing, 2, 0)}, scripts: []attemptScript{errScript(attemptTransientErr)},
@@ -333,7 +333,7 @@ func TestRunBurstAttempt(t *testing.T) {
 		{
 			name: "YieldTrapResumesThenSucceeds", rows: fresh, runs: 2, scripts: []attemptScript{replyScript(attemptYieldReply), replyScript("all done")},
 			wantKinds: []string{AttemptKindResume, AttemptKindSuccess}, wantBackoff: []int64{0, 0}, wantCalls: 2,
-			wantRows: rowA(db.StatusCompleted, "", 1, 1), wantNotices: []string{"all done"},
+			wantRows: rowA(db.StatusProcessing, "", 1, 1),
 		},
 		{
 			name: "WatchdogTimeout", rows: fresh, scripts: []attemptScript{errScript(attemptWatchdogErr)},
@@ -359,8 +359,8 @@ func TestRunBurstAttempt(t *testing.T) {
 			wantRows: rowA(db.StatusFailed, quotaReason, 1, 0), wantNotices: []string{"quota"},
 		},
 		{
-			name: "YieldTrapCircuitBreakerDelivers", rows: fresh, autoResumes: 2, scripts: []attemptScript{replyScript(attemptYieldReply)},
-			wantKinds: []string{AttemptKindSuccess}, wantCalls: 1, wantRows: rowA(db.StatusCompleted, "", 1, 0), wantNotices: []string{"Still waiting"},
+			name: "YieldTrapCircuitBreakerReturnsSuccess", rows: fresh, autoResumes: 2, scripts: []attemptScript{replyScript(attemptYieldReply)},
+			wantKinds: []string{AttemptKindSuccess}, wantCalls: 1, wantRows: rowA(db.StatusProcessing, "", 1, 0),
 		},
 		{
 			name: "SessionCorruptionRotatesAndRetries", rows: fresh, scripts: []attemptScript{errScript("corrupted session")},
@@ -529,6 +529,17 @@ func TestRunBurstAttempt_CrashReentryRehydratesChecklist(t *testing.T) {
 				assert.Empty(t, cardClient.upserts)
 				return
 			}
+			require.NotNil(t, res.Checklist, "expected paused checklist in AttemptResult")
+			assert.Equal(t, tc.wantCardKey, res.Checklist.CardKey)
+			require.NoError(t, pool.DeliverBurstResponse(context.Background(), DeliverRequest{
+				ThreadID:     "thread-steps",
+				TurnID:       "turn-reentry",
+				IDs:          []string{"a"},
+				SessionID:    res.SessionID,
+				ResponseText: res.ResponseText,
+				RawResponse:  res.RawResponse,
+				Checklist:    res.Checklist,
+			}))
 			require.NotEmpty(t, cardClient.upserts)
 			last := cardClient.upserts[len(cardClient.upserts)-1]
 			assert.Equal(t, tc.wantCardKey, last.cardKey)
@@ -617,7 +628,7 @@ func TestRunDispatchAttempt_GuardsAndFaults(t *testing.T) {
 	t.Parallel()
 	tests := []dispatchGuardCase{
 		{name: "RecordedShortCircuit", status: db.StatusFailed, wantKind: AttemptKindRecorded, wantStatus: db.StatusFailed},
-		{name: "LostCompletedWriteRepaired", status: db.StatusProcessing, sabotageSQL: faultTriggerSQL("dispatches", "UPDATE OF response_text", "40001", 1), scripts: []attemptScript{replyScript("chunk done")}, wantKind: AttemptKindSuccess, wantStatus: db.StatusCompleted, wantRetry: 1},
+		{name: "CompletedAttemptLeavesRowProcessing", status: db.StatusProcessing, scripts: []attemptScript{replyScript("chunk done")}, wantKind: AttemptKindSuccess, wantStatus: db.StatusProcessing, wantRetry: 1},
 		{name: "NoAgentPoolTerminal", status: db.StatusProcessing, noAgent: true, wantKind: AttemptKindTerminal, wantStatus: db.StatusFailed, wantRetry: 1},
 		{name: "ReadErrorRetryable", status: db.StatusProcessing, closeDB: true, wantCode: -1},
 		{name: "NoStoreTerminal", status: db.StatusProcessing, noStore: true, wantCode: 500},
@@ -682,12 +693,12 @@ func runDispatchGuardCase(t *testing.T, tc dispatchGuardCase) {
 func TestRunDispatchAttempt(t *testing.T) {
 	t.Parallel()
 	tests := []dispatchAttemptCase{
-		{name: "SuccessCompletesSilently", status: db.StatusProcessing, scripts: []attemptScript{replyScript("chunk done")}, wantKind: AttemptKindSuccess, wantStatus: db.StatusCompleted, wantRetry: 1, wantCalls: 1},
-		{name: "SteeredPendingDispatchCompletesWithAttempt", status: db.StatusProcessing, steeredID: "d2", scripts: []attemptScript{replyScript("chunk done")}, wantKind: AttemptKindSuccess, wantStatus: db.StatusCompleted, wantRetry: 1, wantCalls: 1},
+		{name: "SuccessReturnsPayloadSilently", status: db.StatusProcessing, scripts: []attemptScript{replyScript("chunk done")}, wantKind: AttemptKindSuccess, wantStatus: db.StatusProcessing, wantRetry: 1, wantCalls: 1},
+		{name: "SteeredPendingDispatchStaysActiveUntilRecordOutcome", status: db.StatusProcessing, steeredID: "d2", scripts: []attemptScript{replyScript("chunk done")}, wantKind: AttemptKindSuccess, wantStatus: db.StatusProcessing, wantSteeredStatus: db.StatusPending, wantRetry: 1, wantCalls: 1},
 		{name: "CrashLoopCapFails", status: db.StatusProcessing, retry: 1, restart: 2, wantKind: AttemptKindTerminal, wantStatus: db.StatusFailed, wantRetry: 1},
 		{name: "WatchdogTimeoutFails", status: db.StatusProcessing, scripts: []attemptScript{errScript(attemptWatchdogErr)}, wantKind: AttemptKindTimeout, wantStatus: db.StatusFailed, wantRetry: 1, wantCalls: 1},
 		{name: "StopMidAttemptAborted", status: db.StatusProcessing, scripts: []attemptScript{{action: "stop"}}, wantKind: AttemptKindAborted, wantCode: CodeQueueConflict, wantStatus: db.StatusProcessing, wantRetry: 1, wantCalls: 1},
-		{name: "VanadisChunkSuccess", status: db.StatusProcessing, chunkID: "build-1-c1", scripts: []attemptScript{replyScript("chunk done")}, wantKind: AttemptKindSuccess, wantStatus: db.StatusCompleted, wantRetry: 1, wantCalls: 1},
+		{name: "VanadisChunkSuccess", status: db.StatusProcessing, chunkID: "build-1-c1", scripts: []attemptScript{replyScript("chunk done")}, wantKind: AttemptKindSuccess, wantStatus: db.StatusProcessing, wantRetry: 1, wantCalls: 1},
 		{name: "HeldTurnContextDoneAborted", status: db.StatusProcessing, heldTurn: true, wantCode: codeCanceled, wantKind: AttemptKindAborted, wantStatus: db.StatusProcessing},
 	}
 	for _, tc := range tests {
@@ -699,19 +710,20 @@ func TestRunDispatchAttempt(t *testing.T) {
 }
 
 type dispatchAttemptCase struct {
-	name       string
-	status     string
-	steeredID  string
-	retry      int
-	restart    int
-	scripts    []attemptScript
-	wantKind   string
-	wantCode   int
-	wantStatus string
-	wantRetry  int
-	wantCalls  int
-	chunkID    string
-	heldTurn   bool
+	name              string
+	status            string
+	steeredID         string
+	retry             int
+	restart           int
+	scripts           []attemptScript
+	wantKind          string
+	wantCode          int
+	wantStatus        string
+	wantSteeredStatus string
+	wantRetry         int
+	wantCalls         int
+	chunkID           string
+	heldTurn          bool
 }
 
 func runDispatchAttemptCase(t *testing.T, tc dispatchAttemptCase) {
@@ -749,9 +761,13 @@ func runDispatchAttemptCase(t *testing.T, tc dispatchAttemptCase) {
 		if d != nil {
 			status, retry = d.Status, d.RetryCount
 		}
-		assert.Equal(t, tc.wantKind, got.Kind, "kind = %s, dispatch(%s) = %+v; want kind %s status %s retry %d", got.Kind, id, d, tc.wantKind, tc.wantStatus, tc.wantRetry)
-		assert.Equal(t, tc.wantStatus, status, "kind = %s, dispatch(%s) = %+v; want kind %s status %s retry %d", got.Kind, id, d, tc.wantKind, tc.wantStatus, tc.wantRetry)
-		assert.Equal(t, tc.wantRetry, retry, "kind = %s, dispatch(%s) = %+v; want kind %s status %s retry %d", got.Kind, id, d, tc.wantKind, tc.wantStatus, tc.wantRetry)
+		wantSt := tc.wantStatus
+		if id == tc.steeredID && tc.wantSteeredStatus != "" {
+			wantSt = tc.wantSteeredStatus
+		}
+		assert.Equal(t, tc.wantKind, got.Kind, "kind = %s, dispatch(%s) = %+v; want kind %s status %s retry %d", got.Kind, id, d, tc.wantKind, wantSt, tc.wantRetry)
+		assert.Equal(t, wantSt, status, "kind = %s, dispatch(%s) = %+v; want kind %s status %s retry %d", got.Kind, id, d, tc.wantKind, wantSt, tc.wantRetry)
+		assert.Equal(t, tc.wantRetry, retry, "kind = %s, dispatch(%s) = %+v; want kind %s status %s retry %d", got.Kind, id, d, tc.wantKind, wantSt, tc.wantRetry)
 	}
 	assert.Equal(t, tc.wantCalls, sr.callCount())
 	assert.Empty(t, notices.all())

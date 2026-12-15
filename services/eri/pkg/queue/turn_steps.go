@@ -13,9 +13,12 @@ import (
 	restate "github.com/restatedev/sdk-go"
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/pkg/discordutil"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/eri/pkg/db"
+	"github.com/azylman/aerial/services/eri/pkg/delivery"
 	"github.com/azylman/aerial/services/eri/pkg/runner"
+	"github.com/azylman/aerial/services/eri/pkg/session"
 )
 
 // Step functions the TurnRunner journals one by one: record-started, prep, record-outcome,
@@ -67,8 +70,10 @@ type TurnPrep struct {
 
 // AttemptSummary is how a turn's attempts ended, as record-outcome needs it.
 type AttemptSummary struct {
-	TurnID  string      `json:"turn_id,omitempty"`
-	Outcome TurnOutcome `json:"outcome"`
+	TurnID       string      `json:"turn_id,omitempty"`
+	Outcome      TurnOutcome `json:"outcome"`
+	ResponseText string      `json:"response_text,omitempty"`
+	SessionID    string      `json:"session_id,omitempty"`
 	// Reason is the row error for non-success outcomes.
 	Reason string `json:"reason,omitempty"`
 	Stderr string `json:"stderr,omitempty"`
@@ -536,9 +541,94 @@ func unfinishedDispatchError(ctx context.Context, s db.Store, dispatchID string)
 	return nil
 }
 
-// RecordBurstOutcome records a burst's non-success outcome (record-outcome): it delivers the
-// failure notice through the shared turn helpers, fails the still-active rows, then checks every row is
-// terminal (M2). A replay finding every row terminal sends no second notice.
+// DeliverBurstResponse delivers a completed burst's reply to Discord (deliver step):
+// it flushes any carried checklist as Completed, re-extracts attachments from RawResponse,
+// best-effort resolves replyToID without letting Postgres outages block delivery, and sends
+// via DeliveryWithOptionsFunc with deterministic enforce_nonce idempotency (NonceKey: req.TurnID).
+// Transient Discord errors are returned to Restate for retry; permanent errors are logged and swallowed.
+//
+//nolint:contextcheck,nolintlint // checklist flush and media extraction own their contexts; store calls take ctx.
+func (p *WorkerPool) DeliverBurstResponse(ctx context.Context, req DeliverRequest) error {
+	p.finalizeChecklist(req.ThreadID, req.TurnID, req.Checklist, ChecklistOutcomeCompleted)
+
+	var dataDir string
+	if p != nil && p.appCfg != nil {
+		dataDir = p.appCfg.DataDir()
+	}
+	raw := req.RawResponse
+	if raw == "" {
+		raw = req.ResponseText
+	}
+	cleanText, attachments := delivery.ExtractAndSanitizeMedia(raw, brainSessionDir(dataDir, req.SessionID))
+	if req.RawResponse == "" {
+		cleanText = req.ResponseText
+	}
+
+	replyToID := p.resolveDeliverReplyToID(ctx, req.ThreadID, req.IDs)
+	sess := p.getDiscordSession()
+
+	var deliveryErr error
+	switch {
+	case p.cfg.DeliveryWithOptionsFunc != nil:
+		deliveryErr = p.cfg.DeliveryWithOptionsFunc(sess, req.ThreadID, cleanText, delivery.SendOptions{
+			Attachments:      attachments,
+			ReplyToMessageID: replyToID,
+			NonceKey:         req.TurnID,
+		})
+	case p.cfg.ReplyDeliveryWithAttachmentsFunc != nil:
+		deliveryErr = p.cfg.ReplyDeliveryWithAttachmentsFunc(sess, req.ThreadID, cleanText, attachments, replyToID)
+	case p.cfg.DeliveryWithAttachmentsFunc != nil:
+		deliveryErr = p.cfg.DeliveryWithAttachmentsFunc(sess, req.ThreadID, cleanText, attachments)
+	case p.cfg.DeliveryFunc != nil:
+		deliveryErr = p.cfg.DeliveryFunc(sess, req.ThreadID, cleanText)
+	}
+	if deliveryErr != nil {
+		if isRetryableDeliveryError(deliveryErr) {
+			return deliveryErr
+		}
+		log.Printf("[WorkerPool] Permanent delivery failure for thread %s (turn %s): %v", req.ThreadID, req.TurnID, deliveryErr)
+		return nil
+	}
+	return nil
+}
+
+func (p *WorkerPool) resolveDeliverReplyToID(ctx context.Context, threadID string, ids []string) string {
+	if p == nil || p.cfg.Store == nil || !discordutil.IsSnowflake(threadID) || len(ids) == 0 {
+		return ""
+	}
+	rows, err := messagesByIDOrdered(ctx, p.cfg.Store, normalizeStepIDs(ids))
+	if err != nil || len(rows) == 0 {
+		return ""
+	}
+	var triggerMsg db.Message
+	hasTrigger := false
+	burstIDs := make(map[string]bool, len(rows))
+	for _, m := range rows {
+		burstIDs[m.ID] = true
+		if isDiscordMessage(m) && discordutil.IsSnowflake(m.ID) {
+			triggerMsg = m
+			hasTrigger = true
+		}
+	}
+	if !hasTrigger || triggerMsg.ID == threadID || (triggerMsg.ChannelID != "" && triggerMsg.ChannelID != threadID) {
+		return ""
+	}
+	recent, err := storeCall(ctx, func(c context.Context) ([]db.Message, error) {
+		return p.cfg.Store.GetRecentThreadMessages(c, threadID, 10)
+	})
+	if err != nil {
+		return ""
+	}
+	if hasNewerSnowflakeInSlice(recent, triggerMsg.ID, burstIDs) {
+		return triggerMsg.ID
+	}
+	return ""
+}
+
+// RecordBurstOutcome records a burst's outcome (record-outcome): on OutcomeCompleted it marks
+// still-active rows COMPLETED and fires OnMessageCompleted; on non-success outcomes it delivers
+// the failure notice and fails still-active rows; then checks every row is terminal (M2).
+// A replay finding every row terminal writes nothing and sends no second notice.
 func (p *WorkerPool) RecordBurstOutcome(ctx context.Context, ids []string, summary AttemptSummary) error {
 	s, err := p.stepStore()
 	if err != nil {
@@ -548,12 +638,39 @@ func (p *WorkerPool) RecordBurstOutcome(ctx context.Context, ids []string, summa
 	if summary.Outcome == OutcomeReschedule || len(ids) == 0 {
 		return nil
 	}
-	if recordsFailure(summary.Outcome) {
+	switch {
+	case summary.Outcome == OutcomeCompleted:
+		if err := p.completeActiveBurstRows(ctx, s, ids, summary); err != nil {
+			return err
+		}
+	case recordsFailure(summary.Outcome):
 		if _, err := p.failActiveBurstRows(ctx, s, ids, summary); err != nil {
 			return err
 		}
 	}
 	return unfinishedMessagesError(ctx, s, ids)
+}
+
+func (p *WorkerPool) completeActiveBurstRows(ctx context.Context, s db.Store, ids []string, summary AttemptSummary) error {
+	rows, err := messagesByIDOrdered(ctx, s, ids)
+	if err != nil {
+		return err
+	}
+	telemetry := summary.telemetry()
+	for _, m := range rows {
+		if !isActiveStatus(m.Status) {
+			continue
+		}
+		if _, err := storeCall(ctx, func(c context.Context) (struct{}, error) {
+			return struct{}{}, s.UpdateMessageCompleted(c, m.ID, summary.ResponseText, summary.SessionID, telemetry...)
+		}); err != nil {
+			return err
+		}
+		if p.cfg.OnMessageCompleted != nil {
+			p.cfg.OnMessageCompleted(m, db.StatusCompleted)
+		}
+	}
+	return nil
 }
 
 //nolint:contextcheck,nolintlint // the reused turn helpers own their contexts; store calls take ctx.
@@ -604,8 +721,9 @@ func (p *WorkerPool) failActiveBurstRows(ctx context.Context, s db.Store, ids []
 	return len(changed), nil
 }
 
-// RecordDispatchOutcome records a dispatch's non-success outcome (dispatches deliver no notice),
-// then checks the row is terminal (M2).
+// RecordDispatchOutcome records a dispatch's outcome (dispatches deliver no notice),
+// marking still-active rows COMPLETED (and rotating persistent sessions once per turn) or FAILED,
+// then checks every row is terminal (M2).
 func (p *WorkerPool) RecordDispatchOutcome(ctx context.Context, ids []string, summary AttemptSummary) error {
 	s, err := p.stepStore()
 	if err != nil {
@@ -617,25 +735,70 @@ func (p *WorkerPool) RecordDispatchOutcome(ctx context.Context, ids []string, su
 	}
 	reason := summary.failureReason()
 	telemetry := summary.telemetry()
-	for _, id := range ids {
-		if recordsFailure(summary.Outcome) {
-			changed, err := storeCall(ctx, func(c context.Context) ([]string, error) { return s.FailDispatchesIfActive(c, []string{id}, reason) })
-			if err != nil {
-				return err
-			}
-			if telemetry != nil && slices.Contains(changed, id) {
-				if _, err := storeCall(ctx, func(c context.Context) (struct{}, error) {
-					return struct{}{}, s.UpdateDispatchStatus(c, id, db.StatusFailed, reason, telemetry...)
-				}); err != nil {
-					return err
-				}
-			}
+	for i, id := range ids {
+		if err := recordSingleDispatchOutcome(ctx, s, id, i == 0, summary, reason, telemetry); err != nil {
+			return err
 		}
 		if err := unfinishedDispatchError(ctx, s, id); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func recordSingleDispatchOutcome(ctx context.Context, s db.Store, id string, isPrimary bool, summary AttemptSummary, reason string, telemetry []db.TurnTelemetry) error {
+	if summary.Outcome == OutcomeCompleted {
+		return completeActiveDispatchRow(ctx, s, id, isPrimary, summary, telemetry)
+	}
+	if recordsFailure(summary.Outcome) {
+		return failActiveDispatchRow(ctx, s, id, reason, telemetry)
+	}
+	return nil
+}
+
+func completeActiveDispatchRow(ctx context.Context, s db.Store, id string, isPrimary bool, summary AttemptSummary, telemetry []db.TurnTelemetry) error {
+	row, err := storeCall(ctx, func(c context.Context) (*db.Dispatch, error) { return s.GetDispatch(c, id) })
+	if errors.Is(err, db.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil || row == nil || !isActiveStatus(row.Status) {
+		return err
+	}
+	if _, err := storeCall(ctx, func(c context.Context) (struct{}, error) {
+		return struct{}{}, s.UpdateDispatchCompleted(c, id, summary.ResponseText, summary.SessionID, telemetry...)
+	}); err != nil {
+		return err
+	}
+	if isPrimary && strings.TrimSpace(row.SessionID) != "" {
+		maybeRotateDispatchSession(ctx, s, row.SessionID)
+	}
+	return nil
+}
+
+func failActiveDispatchRow(ctx context.Context, s db.Store, id, reason string, telemetry []db.TurnTelemetry) error {
+	changed, err := storeCall(ctx, func(c context.Context) ([]string, error) { return s.FailDispatchesIfActive(c, []string{id}, reason) })
+	if err != nil || telemetry == nil || !slices.Contains(changed, id) {
+		return err
+	}
+	_, err = storeCall(ctx, func(c context.Context) (struct{}, error) {
+		return struct{}{}, s.UpdateDispatchStatus(c, id, db.StatusFailed, reason, telemetry...)
+	})
+	return err
+}
+
+func maybeRotateDispatchSession(ctx context.Context, s db.Store, sessionKey string) {
+	newTurns, err := storeCall(ctx, func(c context.Context) (int, error) {
+		return s.IncrementSessionTurnCount(c, sessionKey)
+	})
+	if err != nil || newTurns < session.DefaultMaxSessionTurns {
+		return
+	}
+	log.Printf("[WorkerPool] Dispatch session %s reached %d turns >= max %d. Rotating session.", sessionKey, newTurns, session.DefaultMaxSessionTurns)
+	if _, rotErr := storeCall(ctx, func(c context.Context) (struct{}, error) {
+		return struct{}{}, s.RotateSessionID(c, sessionKey, "")
+	}); rotErr != nil {
+		log.Printf("[WorkerPool] Warning: failed to rotate dispatch session %s: %v", sessionKey, rotErr)
+	}
 }
 
 // RunBurstPostTurnHook runs the post_turn hook (post-turn-hook; only when the turn attempted the
@@ -769,6 +932,10 @@ func (p *WorkerPool) PublishDispatchOutcome(ctx context.Context, dispatchID stri
 
 // FinalizeChecklistError marks a carried checklist snapshot as Interrupted when a turn terminates between attempts.
 func (p *WorkerPool) FinalizeChecklistError(threadID, turnID string, snap *ChecklistSnapshot) {
+	p.finalizeChecklist(threadID, turnID, snap, ChecklistOutcomeError)
+}
+
+func (p *WorkerPool) finalizeChecklist(threadID, turnID string, snap *ChecklistSnapshot, outcome ChecklistOutcome) {
 	if p == nil || snap == nil || len(snap.Items) == 0 {
 		return
 	}
@@ -783,7 +950,7 @@ func (p *WorkerPool) FinalizeChecklistError(threadID, turnID string, snap *Check
 		WithChecklistSnapshot(snap),
 		p.checklistSyncOption(threadID, turnID),
 	)
-	cu.FlushAndStop(ChecklistOutcomeError)
+	cu.FlushAndStop(outcome)
 }
 
 // StopBurstTurn is the stop-turn step of a cancelled burst: it stops the turn on this pod (killing

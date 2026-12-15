@@ -988,6 +988,13 @@ func (s *itStore) FailMessagesIfActive(ctx context.Context, ids []string, reason
 	return s.Store.FailMessagesIfActive(ctx, ids, reason)
 }
 
+func (s *itStore) UpdateMessageCompleted(ctx context.Context, id, responseText, conversationID string, telemetry ...db.TurnTelemetry) error {
+	if err := s.hit(ctx, "UpdateMessageCompleted"); err != nil {
+		return err
+	}
+	return s.Store.UpdateMessageCompleted(ctx, id, responseText, conversationID, telemetry...)
+}
+
 // Coordinator wrappers record every OnTurnDone a deployment receives, then run the real handler.
 
 type itThread struct {
@@ -1010,4 +1017,36 @@ type itDispatch struct {
 func (c itDispatch) OnTurnDone(ctx restate.ObjectContext, req TurnDoneRequest) error {
 	c.env.recordDone(ctx.Request().ID, req)
 	return c.DispatchCoordinator.OnTurnDone(ctx, req)
+}
+
+func TestTurnRunnerIntegration_AlwaysReplayRecordOutcomeOutage(t *testing.T) {
+	t.Parallel()
+	tc := itThreadCase{
+		name:    "AlwaysReplayRecordOutcomeOutage",
+		enqueue: []string{"a"},
+		agent:   []itAgent{itReply("reply-once")},
+		faults:  []itFault{{method: "UpdateMessageCompleted", code: "08006", count: 3}},
+		wantRows: map[string]itRow{
+			"a": {status: db.StatusCompleted, reply: "reply-once", retry: 1},
+		},
+		wantDone:        []TurnOutcome{OutcomeCompleted},
+		wantDelivered:   []string{"reply-once"},
+		wantAgentCalls:  1,
+		wantNoFailWrite: true,
+	}
+	env := newThreadITEnv(t, tc)
+	pool := env.newPool()
+	hour := []restate.ServiceDefinitionOption{restate.WithInactivityTimeout(time.Hour), restate.WithAbortTimeout(time.Hour)}
+	env.primary = []restate.ServiceDefinition{
+		restate.Reflect(itThread{ThreadCoordinator: NewThreadCoordinator(env.store, pool, ""), env: env}, hour...),
+		restate.Reflect(itDispatch{DispatchCoordinator: NewDispatchCoordinator(env.store, ""), env: env}, hour...),
+		restate.Reflect(NewTurnRunnerService(pool, ""), restate.WithInactivityTimeout(0), restate.WithAbortTimeout(time.Hour)),
+	}
+	env.h = restatetest.StartWithOptions(t, restatetest.Options{Env: itServerEnv}, env.primary...)
+
+	for _, id := range tc.enqueue {
+		env.enqueue(id, false)
+	}
+	env.awaitIdle("the key to go idle after record-outcome recovery", env.idle)
+	env.assertCase()
 }

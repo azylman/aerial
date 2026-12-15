@@ -46,6 +46,7 @@ type turnSteps interface {
 	RecordBurstStarted(ctx context.Context, threadID string, ids []string, turnID ...string) (StartedTurn, error)
 	PrepareBurstTurn(ctx context.Context, threadID, turnID string, ids []string) (TurnPrep, error)
 	RunBurstAttempt(ctx context.Context, in AttemptInput) (AttemptResult, error)
+	DeliverBurstResponse(ctx context.Context, req DeliverRequest) error
 	RecordBurstOutcome(ctx context.Context, ids []string, summary AttemptSummary) error
 	RunBurstPostTurnHook(ctx context.Context, threadID string, ids []string, attempted bool, outcome TurnOutcome, hookMetadata map[string]string) error
 	RefreshBurstThreadSummary(ctx context.Context, threadID string, ids []string, outcome TurnOutcome) error
@@ -133,6 +134,7 @@ type runnerSubject interface {
 	prep(ctx context.Context, turnID string, ids []string) (TurnPrep, error)
 	attemptInput(turnID string, ids []string, prep TurnPrep, ordinal int) AttemptInput
 	attempt(ctx context.Context, in AttemptInput) (AttemptResult, error)
+	deliver(ctx context.Context, req DeliverRequest) error
 	recordOutcome(ctx context.Context, ids []string, summary AttemptSummary) error
 	// afterSteps are the journaled steps run after record-outcome.
 	afterSteps(t turnProgress) []namedStep
@@ -183,6 +185,13 @@ func (b burstRunner) attemptInput(turnID string, ids []string, prep TurnPrep, or
 
 func (b burstRunner) attempt(ctx context.Context, in AttemptInput) (AttemptResult, error) {
 	return b.steps.RunBurstAttempt(ctx, in)
+}
+
+func (b burstRunner) deliver(ctx context.Context, req DeliverRequest) error {
+	if req.ThreadID == "" {
+		req.ThreadID = b.threadID
+	}
+	return b.steps.DeliverBurstResponse(ctx, req)
 }
 
 func (b burstRunner) recordOutcome(ctx context.Context, ids []string, summary AttemptSummary) error {
@@ -240,6 +249,8 @@ func (d dispatchRunner) attemptInput(turnID string, ids []string, prep TurnPrep,
 func (d dispatchRunner) attempt(ctx context.Context, in AttemptInput) (AttemptResult, error) {
 	return d.steps.RunDispatchAttempt(ctx, in)
 }
+
+func (dispatchRunner) deliver(context.Context, DeliverRequest) error { return nil }
 
 func (d dispatchRunner) recordOutcome(ctx context.Context, ids []string, summary AttemptSummary) error {
 	return d.steps.RecordDispatchOutcome(ctx, ids, summary)
@@ -337,6 +348,23 @@ func (s *TurnRunnerService) executeTurn(ctx restate.Context, subj runnerSubject,
 
 	if runErr := s.runAttempts(ctx, subj, turnID, started, prep, continuation, t); runErr != nil {
 		return runErr
+	}
+
+	if t.outcome == OutcomeCompleted && t.last.NeedsDelivery {
+		deliverReq := DeliverRequest{
+			TurnID:       turnID,
+			IDs:          t.ids,
+			SessionID:    t.last.SessionID,
+			ResponseText: t.last.ResponseText,
+			RawResponse:  t.last.RawResponse,
+			Checklist:    t.pendingChecklist,
+		}
+		if _, deliverErr := runStep(ctx, StepDeliver, func(rc context.Context) (struct{}, error) {
+			return struct{}{}, subj.deliver(rc, deliverReq)
+		}); deliverErr != nil {
+			return deliverErr
+		}
+		t.pendingChecklist = nil
 	}
 
 	summary, err := safeCall(func() (AttemptSummary, error) { return outcomeSummary(*t), nil })
@@ -535,11 +563,13 @@ func (s *TurnRunnerService) runAttempts(ctx restate.Context, subj runnerSubject,
 // outcomeSummary is the record-outcome input for the turn so far.
 func outcomeSummary(t turnProgress) AttemptSummary {
 	summary := AttemptSummary{
-		TurnID:     t.turnID,
-		Outcome:    t.outcome,
-		Stderr:     t.last.Stderr,
-		DurationMs: t.last.Telemetry.DurationMs,
-		Usage:      t.last.Telemetry.Usage,
+		TurnID:       t.turnID,
+		Outcome:      t.outcome,
+		ResponseText: t.last.ResponseText,
+		SessionID:    t.last.SessionID,
+		Stderr:       t.last.Stderr,
+		DurationMs:   t.last.Telemetry.DurationMs,
+		Usage:        t.last.Telemetry.Usage,
 	}
 	if t.outcome != OutcomeCompleted && t.last.Kind != AttemptKindRecorded {
 		summary.Reason = t.last.Reason
