@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { FactoryStepper } from './FactoryStepper';
 import {
-  BATTLE_TESTED_SKILLS,
+  ENGINEERING_SKILLS,
   SKILL_CATEGORIES,
   SKILL_EVAL_STAGES,
   SkillEvalSection,
@@ -41,10 +41,10 @@ export const PILLAR_CARDS: readonly PillarCard[] = [
     { id: 'gitops-secrets', capability: 'GitOps & Secrets', tech: 'Flux CD + Infisical', detail: 'Automatic deployment on merge & in-memory secret syncing' },
     { id: 'observability', capability: 'Observability', tech: 'Victoria Stack + OTel', detail: 'Metrics, logs, traces & anomaly alerts with agent-queryable MCP' },
   ] },
-  { id: 'factory', title: 'Autonomous Software Factory', description: 'Coordinated worker agents guided by battle-tested skills for parallel coding, adversarial review, and self-healing delivery.', specs: [
+  { id: 'factory', title: 'Autonomous Software Factory', description: 'Coordinated worker agents guided by domain skills for parallel coding, adversarial review, and self-healing delivery.', specs: [
     { id: 'multi-agent-task-tracker', capability: 'Multi-Agent Task Tracker', tech: 'Vikunja', detail: 'Shared task list with atomic agent claims' },
     { id: 'adversarial-review', capability: 'Multi-Stage Adversarial Review', tech: 'RoboRev', detail: 'Pre-PR subagent audits plus an independent CI code review panel' },
-    { id: 'dag-build-pipelines', capability: 'DAG Build Pipelines', tech: 'Restate + Skills', detail: 'Fans features out to parallel workers running RRSI-hardened skills across repos' },
+    { id: 'dag-build-pipelines', capability: 'DAG Build Pipelines', tech: 'Restate + Skills', detail: 'Fans features out to parallel workers running RRSI-refined skills across repos' },
     { id: 'ci-self-healing', capability: 'CI & Self-Healing', tech: 'GitHub Actions + Auto-Fix', detail: 'Autonomous branch fixes when CI or review fails' },
   ] },
   { id: 'agent', title: 'AI Agent', description: 'Always-on chat, room voice, and phone operator with browser tools and long-term memory.', specs: [
@@ -65,7 +65,7 @@ export {
   FactoryStepper,
   SkillEvalSection,
   SKILL_EVAL_STAGES,
-  BATTLE_TESTED_SKILLS,
+  ENGINEERING_SKILLS,
   SKILL_CATEGORIES,
   SecuritySection,
   SECURITY_PILLARS,

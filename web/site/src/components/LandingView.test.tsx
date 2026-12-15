@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AERIAL_LOOP_STAGES, CATEGORY_BOUNDARIES, ComparisonMatrix } from './ComparisonMatrix';
 import { FACTORY_STAGES, FactoryStepper } from './FactoryStepper';
 import {
-  BATTLE_TESTED_SKILLS,
+  ENGINEERING_SKILLS,
   FAQ_ITEMS,
   FaqSection,
   LandingView,
@@ -190,14 +190,14 @@ describe('SkillEvalSection Component', () => {
     cleanup();
   });
 
-  it('renders all 8 battle-tested skills with links, filters by category, shows all 4 RRSI stages, and zero handbook links', () => {
+  it('renders all 8 engineering skills with links, filters by category, shows all 4 RRSI stages, and zero handbook links', () => {
     render(<SkillEvalSection />);
 
-    expect(BATTLE_TESTED_SKILLS).toHaveLength(8);
+    expect(ENGINEERING_SKILLS).toHaveLength(8);
     expect(SKILL_CATEGORIES).toHaveLength(4);
 
     const catalog = screen.getByTestId('skill-eval-catalog');
-    for (const skill of BATTLE_TESTED_SKILLS) {
+    for (const skill of ENGINEERING_SKILLS) {
       const card = within(catalog).getByTestId(`skill-card-${skill.id}`);
       expect(within(card).getByRole('heading', { level: 3, name: skill.name })).toBeTruthy();
       expect(card.textContent).toContain(skill.id);
