@@ -16,9 +16,9 @@ export const REFERENCE_CATEGORY: HandbookCategory = {
         {
           id: 'repository-helper-scripts',
           title: 'Repository Helper Scripts',
-          lead: 'Use these four shell scripts in `scripts/` to bootstrap clusters, submit pull requests, verify changes, and generate database migrations.',
+          lead: 'Use these seven scripts in `scripts/` to install Aerial on desktop or server hosts, submit pull requests, verify changes, and generate database migrations.',
           paragraphs: [
-            'The `quickstart.sh`, `verify.sh`, and `atlas-diff.sh` scripts print usage instructions when you pass `--help`. The `aerial-pr.sh` script prints its usage line when you run it with no command.',
+            'The `quickstart.sh`, `verify.sh`, and `atlas-diff.sh` scripts print usage instructions when you pass `--help`. The desktop installers (`install-macos.sh`, `install-linux.sh`, and `install-windows.ps1`) accept optional version overrides instead of `--help`. The `aerial-pr.sh` script prints its usage line when you run it with no command.',
             'Run `./scripts/aerial-pr.sh` to clone an isolated scratch workspace, verify staged changes, and open a pull request without writing tokens to disk.',
           ],
           tables: [
@@ -26,8 +26,23 @@ export const REFERENCE_CATEGORY: HandbookCategory = {
               headers: ['Command / Tool', 'Purpose', 'Key Flags'],
               rows: [
                 [
+                  '`./scripts/install-macos.sh`',
+                  'Download and verify `Aerial.app` (with bundled Lima), install to `/Applications`, ad-hoc sign, and launch Aerial on macOS 13.5+.',
+                  '`--version <TAG>`',
+                ],
+                [
+                  '`./scripts/install-windows.ps1`',
+                  'Verify Store WSL2 and x64 Windows, download and verify `Aerial.exe`, install to `%LOCALAPPDATA%\\Programs\\Aerial`, add a Start Menu shortcut, and launch Aerial.',
+                  '`$env:AERIAL_VERSION`',
+                ],
+                [
+                  '`./scripts/install-linux.sh`',
+                  'Verify `/dev/kvm`, QEMU, and SSH, download and verify the headless `aerial` CLI + bundled Lima, and symlink `~/.local/bin/aerial`.',
+                  '`--version <TAG>`',
+                ],
+                [
                   '`./scripts/quickstart.sh`',
-                  'Install k3s and Flux CLI if missing, install Flux controllers, and deploy the First-Boot Web Setup Wizard.',
+                  'Install single-node k3s (>= 1.35) and Flux CLI if missing, install Flux controllers, and deploy the Setup Wizard on a Linux server.',
                   '`--help`',
                 ],
                 [

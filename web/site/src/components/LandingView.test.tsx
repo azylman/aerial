@@ -14,7 +14,17 @@ import {
   SkillEvalSection,
   WORKS_WITH_GROUPS,
 } from './LandingView';
-import { QUICKSTART_COMMAND, QuickstartSteps } from './QuickstartSteps';
+import {
+  CLOUD_SHELL_URL,
+  detectDefaultPlatform,
+  GCP_LAUNCH_COMMAND,
+  LINUX_DESKTOP_INSTALL_COMMAND,
+  MACOS_INSTALL_COMMAND,
+  QUICKSTART_COMMAND,
+  QUICKSTART_PLATFORMS,
+  QuickstartSteps,
+  WINDOWS_INSTALL_COMMAND,
+} from './QuickstartSteps';
 import { USE_CASE_SCENARIOS, UseCaseGallery } from './UseCaseGallery';
 
 describe('LandingView Component', () => {
@@ -305,6 +315,18 @@ describe('ComparisonMatrix Component', () => {
   });
 });
 
+describe('detectDefaultPlatform helper', () => {
+  it('detects Windows, Linux desktop, and defaults to macOS for macOS, mobile, or unknown user agents', () => {
+    expect(detectDefaultPlatform('Mozilla/5.0 (Windows NT 10.0; Win64; x64)')).toBe('windows');
+    expect(detectDefaultPlatform('Mozilla/5.0 (X11; Linux x86_64)')).toBe('linux-desktop');
+    expect(detectDefaultPlatform('Mozilla/5.0 (Linux; Android 14; Pixel 8)')).toBe('macos');
+    expect(detectDefaultPlatform('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')).toBe('macos');
+    expect(detectDefaultPlatform('Aerial/1.0 Darwin/24.0.0')).toBe('macos');
+    expect(detectDefaultPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)')).toBe('macos');
+    expect(detectDefaultPlatform('')).toBe('macos');
+  });
+});
+
 describe('QuickstartSteps Component', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -315,7 +337,7 @@ describe('QuickstartSteps Component', () => {
     cleanup();
   });
 
-  it('renders full setup guide with config repo, Discord bot, and copyable bootstrap script', async () => {
+  it('renders full setup guide with all 5 platform tabs, keyboard nav, GCP CTA, and per-platform clipboard copy', async () => {
     const writeTextMock = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, {
       clipboard: {
@@ -333,20 +355,57 @@ describe('QuickstartSteps Component', () => {
     expect(screen.queryByTestId('copy-btn-1')).toBeNull();
     expect(screen.queryByTestId('copy-btn-2')).toBeNull();
 
-    const gcpCard = screen.getByTestId('quickstart-gcp-card');
-    const gcpLink = within(gcpCard).getByTestId('quickstart-gcp-cta');
-    expect(gcpLink.getAttribute('href')).toBe(
-      'https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/azylman/aerial&cloudshell_tutorial=deploy/gcp/cloudshell/tutorial.md&cloudshell_print=deploy/gcp/cloudshell/welcome.txt',
-    );
+    // Verify all 5 platform tabs render and switch panels cleanly
+    for (const platform of QUICKSTART_PLATFORMS) {
+      const tab = screen.getByTestId(`quickstart-tab-${platform.id}`);
+      fireEvent.click(tab);
+      expect(tab.getAttribute('aria-selected')).toBe('true');
+      expect(tab.getAttribute('tabindex')).toBe('0');
+      const panel = screen.getByTestId(`quickstart-panel-${platform.id}`);
+      expect(panel.textContent).toContain(platform.title);
+      expect(panel.textContent).toContain(platform.command);
+      expect(panel.textContent).toContain(platform.requirements);
+    }
+
+    // Verify GCP CTA link when GCP tab is active
+    const gcpPanel = screen.getByTestId('quickstart-panel-gcp');
+    const gcpLink = within(gcpPanel).getByTestId('quickstart-gcp-cta');
+    expect(gcpLink.getAttribute('href')).toBe(CLOUD_SHELL_URL);
     expect(gcpLink.getAttribute('target')).toBe('_blank');
     expect(gcpLink.getAttribute('rel')).toBe('noopener noreferrer');
 
-    // Click copy button on Step 3 (bootstrap command)
+    // WAI-ARIA keyboard navigation: ArrowRight wraps from last (gcp) to first (macos)
+    const gcpTab = screen.getByTestId('quickstart-tab-gcp');
+    fireEvent.keyDown(gcpTab, { key: 'ArrowRight' });
+    expect(screen.getByTestId('quickstart-tab-macos').getAttribute('aria-selected')).toBe('true');
+
+    // ArrowLeft wraps from first (macos) to last (gcp)
+    fireEvent.keyDown(screen.getByTestId('quickstart-tab-macos'), { key: 'ArrowLeft' });
+    expect(screen.getByTestId('quickstart-tab-gcp').getAttribute('aria-selected')).toBe('true');
+
+    // Home jumps to first (macos), End jumps to last (gcp), unhandled key is ignored
+    fireEvent.keyDown(screen.getByTestId('quickstart-tab-gcp'), { key: 'Home' });
+    expect(screen.getByTestId('quickstart-tab-macos').getAttribute('aria-selected')).toBe('true');
+    fireEvent.keyDown(screen.getByTestId('quickstart-tab-macos'), { key: 'End' });
+    expect(screen.getByTestId('quickstart-tab-gcp').getAttribute('aria-selected')).toBe('true');
+    fireEvent.keyDown(screen.getByTestId('quickstart-tab-gcp'), { key: 'a' });
+    expect(screen.getByTestId('quickstart-tab-gcp').getAttribute('aria-selected')).toBe('true');
+
+    // Copy GCP command, then switch to Linux Server and verify copied state is isolated per platform
     const copyBtn3 = screen.getByTestId('copy-btn-3');
     await act(async () => {
       fireEvent.click(copyBtn3);
     });
+    expect(writeTextMock).toHaveBeenCalledWith(GCP_LAUNCH_COMMAND);
+    expect(screen.getByText('Copied to Clipboard!')).toBeTruthy();
 
+    fireEvent.click(screen.getByTestId('quickstart-tab-linux-server'));
+    expect(screen.getByText('Copy Command')).toBeTruthy();
+
+    // Click copy button on Linux Server tab
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('copy-btn-3'));
+    });
     expect(writeTextMock).toHaveBeenCalledWith(QUICKSTART_COMMAND);
     expect(screen.getByText('Copied to Clipboard!')).toBeTruthy();
 
@@ -355,7 +414,7 @@ describe('QuickstartSteps Component', () => {
       vi.advanceTimersByTime(2000);
     });
     await act(async () => {
-      fireEvent.click(copyBtn3);
+      fireEvent.click(screen.getByTestId('copy-btn-3'));
     });
 
     // 1000ms later (3000ms after first click), should STILL be copied
@@ -415,24 +474,7 @@ describe('LandingView Hero Quick-Install Pill', () => {
     cleanup();
   });
 
-  it('renders quick-install pill with compact label, copy button, and full guide jump', () => {
-    render(<LandingView />);
-
-    const pill = screen.getByTestId('hero-install-pill');
-    expect(pill.textContent).toContain('./scripts/quickstart.sh');
-    expect(pill.textContent).not.toContain('curl');
-    const commandRow = pill.querySelector('.install-pill-command');
-    expect(commandRow?.querySelector('.install-pill-prompt')?.textContent).toBe('$');
-    const codeEl = commandRow?.querySelector('code');
-    expect(codeEl?.getAttribute('title')).toBe(
-      'curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/quickstart.sh | bash',
-    );
-
-    const jumpLink = screen.getByTestId('hero-install-jump');
-    expect(jumpLink.getAttribute('href')).toBe('#quickstart');
-  });
-
-  it('copies fresh-host hero install command to clipboard and updates button label', async () => {
+  it('switches platforms across Hero pill, QuickstartSteps, and Bottom CTA pill while keeping CLI pill on GCP selection', async () => {
     const writeTextMock = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, {
       clipboard: {
@@ -442,17 +484,45 @@ describe('LandingView Hero Quick-Install Pill', () => {
 
     render(<LandingView />);
 
-    const copyBtn = screen.getByTestId('hero-install-copy-btn');
-    expect(copyBtn.textContent).toContain('Copy');
+    const pill = screen.getByTestId('hero-install-pill');
+    const jumpLink = screen.getByTestId('hero-install-jump');
+    expect(jumpLink.getAttribute('href')).toBe('#quickstart');
+
+    // Switch to macOS
+    fireEvent.click(screen.getByTestId('hero-install-pill-platform-macos'));
+    expect(pill.querySelector('.install-pill-prompt')?.textContent).toBe('$');
+    expect(pill.querySelector('.install-pill-code')?.textContent).toBe('./scripts/install-macos.sh');
+    expect(pill.querySelector('.install-pill-code')?.getAttribute('title')).toBe(MACOS_INSTALL_COMMAND);
+    expect(screen.getByTestId('quickstart-tab-macos').getAttribute('aria-selected')).toBe('true');
+
+    // Switch to Windows (PowerShell prompt)
+    fireEvent.click(screen.getByTestId('hero-install-pill-platform-windows'));
+    expect(pill.querySelector('.install-pill-prompt')?.textContent).toBe('PS>');
+    expect(pill.querySelector('.install-pill-code')?.textContent).toBe('install-windows.ps1');
+    expect(pill.querySelector('.install-pill-code')?.getAttribute('title')).toBe(WINDOWS_INSTALL_COMMAND);
+    expect(screen.getByTestId('quickstart-tab-windows').getAttribute('aria-selected')).toBe('true');
 
     await act(async () => {
-      fireEvent.click(copyBtn);
+      fireEvent.click(screen.getByTestId('hero-install-copy-btn'));
     });
+    expect(writeTextMock).toHaveBeenCalledWith(WINDOWS_INSTALL_COMMAND);
+    expect(screen.getByTestId('hero-install-copy-btn').textContent).toContain('Copied!');
 
-    expect(writeTextMock).toHaveBeenCalledWith(
-      'curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/quickstart.sh | bash',
-    );
-    expect(copyBtn.textContent).toContain('Copied!');
+    // Switch to Linux Desktop and verify copied state resets
+    fireEvent.click(screen.getByTestId('hero-install-pill-platform-linux-desktop'));
+    expect(pill.querySelector('.install-pill-code')?.textContent).toBe('./scripts/install-linux.sh');
+    expect(pill.querySelector('.install-pill-code')?.getAttribute('title')).toBe(LINUX_DESKTOP_INSTALL_COMMAND);
+    expect(screen.getByTestId('hero-install-copy-btn').textContent).toContain('Copy');
+
+    // Switch to Linux Server
+    fireEvent.click(screen.getByTestId('hero-install-pill-platform-linux-server'));
+    expect(pill.querySelector('.install-pill-code')?.textContent).toBe('./scripts/quickstart.sh');
+    expect(pill.querySelector('.install-pill-code')?.getAttribute('title')).toBe(QUICKSTART_COMMAND);
+
+    // Selecting GCP in QuickstartSteps keeps InstallPill on last CLI platform (linux-server)
+    fireEvent.click(screen.getByTestId('quickstart-tab-gcp'));
+    expect(screen.getByTestId('quickstart-panel-gcp')).toBeTruthy();
+    expect(pill.querySelector('.install-pill-code')?.textContent).toBe('./scripts/quickstart.sh');
   });
 
   it('handles hero install clipboard failure gracefully', async () => {
@@ -479,7 +549,7 @@ describe('LandingView Bottom CTA Quick-Install Pill', () => {
     cleanup();
   });
 
-  it('copies fresh-host install command from bottom CTA and updates button label', async () => {
+  it('copies selected platform install command from bottom CTA and updates button label', async () => {
     const writeTextMock = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, {
       clipboard: {
@@ -489,6 +559,7 @@ describe('LandingView Bottom CTA Quick-Install Pill', () => {
 
     render(<LandingView />);
 
+    fireEvent.click(screen.getByTestId('bottom-install-pill-platform-linux-server'));
     const copyBtn = screen.getByTestId('bottom-install-copy-btn');
     expect(copyBtn.textContent).toContain('Copy');
 
@@ -496,9 +567,7 @@ describe('LandingView Bottom CTA Quick-Install Pill', () => {
       fireEvent.click(copyBtn);
     });
 
-    expect(writeTextMock).toHaveBeenCalledWith(
-      'curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/quickstart.sh | bash',
-    );
+    expect(writeTextMock).toHaveBeenCalledWith(QUICKSTART_COMMAND);
     expect(copyBtn.textContent).toContain('Copied!');
   });
 });
