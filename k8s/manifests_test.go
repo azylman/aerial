@@ -716,7 +716,7 @@ func testEgressProxyOAuthSecret(t *testing.T) {
 		if doc.Kind == "ExternalSecret" && doc.Metadata.Name == "egress-proxy-oauth-secret" {
 			foundExtSecret = true
 			require.Equal(t, "default", doc.Metadata.Namespace)
-			require.Equal(t, "1m", doc.Spec.RefreshInterval)
+			require.Equal(t, "15m", doc.Spec.RefreshInterval)
 			require.Equal(t, "SecretStore", doc.Spec.SecretStoreRef.Kind)
 			require.Equal(t, "infisical", doc.Spec.SecretStoreRef.Name)
 			require.Equal(t, "Owner", doc.Spec.Target.CreationPolicy)
