@@ -8,10 +8,11 @@ norm_repo() { local r="${1##*/}"; r="${r%.git}"; echo "${r:-aerial}"; }
 parse_repo_spec() { local s="${1%.git}"; if [[ "$s" =~ ^([^/]+)/([^/]+)$ ]]; then REPO_OWNER="${BASH_REMATCH[1]}"; OWNER_EXP=1; REPO_NAME="$(norm_repo "${BASH_REMATCH[2]}")"; else REPO_NAME="$(norm_repo "$s")"; fi; }
 resolve_owner() {
   [ "$OWNER_EXP" = "1" ] && [ -n "$REPO_OWNER" ] && return 0; [ -n "${AERIAL_REPO_OWNER:-}" ] && { REPO_OWNER="$AERIAL_REPO_OWNER"; return 0; }
-  local o="" u; [ -r /share/aerial-config/services/vanadis/vanadis.yaml ] && o=$(sed -n 's/^[[:space:]]*github_owner:[[:space:]]*\([^#[:space:]]*\).*/\1/p' /share/aerial-config/services/vanadis/vanadis.yaml | head -n 1 | tr -d "\"'") || o=""
+  local cfg_dir="${AERIAL_CONFIG_DIR:-/share/aerial-config}" o="" u; [ -r "$cfg_dir/services/vanadis/vanadis.yaml" ] && o=$(sed -n 's/^[[:space:]]*github_owner:[[:space:]]*\([^#[:space:]]*\).*/\1/p' "$cfg_dir/services/vanadis/vanadis.yaml" | head -n 1 | tr -d "\"'") || o=""
   [ -n "$o" ] && [ "$o" != "your-github-username" ] && { REPO_OWNER="$o"; return 0; }
-  u=$(git -c safe.directory='*' -C /share/aerial-config remote get-url origin 2>/dev/null || true); u="${u%.git}"; [[ "$u" =~ (github\.com|/internal/github-git)[:/]([^/]+)/([^/]+)$ ]] && REPO_OWNER="${BASH_REMATCH[2]}" || REPO_OWNER="azylman"
+  u=$(git -c safe.directory='*' -C "$cfg_dir" remote get-url origin 2>/dev/null || true); u="${u%.git}"; [[ "$u" =~ (github\.com|/internal/github-git)[:/]([^/]+)/([^/]+)$ ]] && REPO_OWNER="${BASH_REMATCH[2]}" || REPO_OWNER="azylman"
 }
+resolve_config_repo() { [ "$OWNER_EXP" = "0" ] && [ "$REPO_NAME" = "aerial-config" ] || return 0; local cfg_dir="${AERIAL_CONFIG_DIR:-/share/aerial-config}" u; u=$(git -c safe.directory='*' -C "$cfg_dir" remote get-url origin 2>/dev/null || true); u="${u%.git}"; [[ "$u" =~ (github\.com|/internal/github-git)[:/]([^/]+)/([^/]+)$ ]] && REPO_NAME="$(norm_repo "${BASH_REMATCH[3]}")" || true; }
 resolve_author_email() { [ -n "${AERIAL_GIT_AUTHOR_EMAIL:-}" ] && { echo "$AERIAL_GIT_AUTHOR_EMAIL"; return 0; }; local f="${AERIAL_CONFIG_PATH:-/share/aerial-config/config.yaml}" e=""; [ -r "$f" ] && e=$(sed -n 's/^[[:space:]]*git_author_email:[[:space:]]*\([^#[:space:]]*\).*/\1/p' "$f" | head -n 1 | tr -d "\"'") || e=""; echo "${e:-aerial@noreply.github.com}"; }
 parse_remote() { local u; u=$(git remote get-url origin 2>/dev/null || true); u="${u%.git}"; if [[ "$u" =~ (github\.com|/internal/github-git)[:/]([^/]+)/([^/]+)$ ]]; then [ "$OWNER_EXP" = "0" ] && REPO_OWNER="${BASH_REMATCH[2]}" || true; [ "$REPO_EXP" = "0" ] && REPO_NAME="$(norm_repo "${BASH_REMATCH[3]}")" || true; fi; }
 gh_call() { curl -s --connect-timeout 3 -m 15 -w "\n%{http_code}" -H "Accept: application/vnd.github.v3+json" "$@"; }
@@ -30,10 +31,9 @@ while [ $# -gt 0 ]; do
     *) ARGS+=("$1"); shift ;;
   esac
 done
-
 if [ "$CMD" = "init" ]; then
   [ -n "$OPT_BFILE" ] && die "--body-file only for submit"
-  BR="$OPT_BR"; [ -n "${ARGS[0]:-}" ] && [ "$REPO_EXP" = "0" ] && parse_repo_spec "${ARGS[0]}"; resolve_owner
+  BR="$OPT_BR"; [ -n "${ARGS[0]:-}" ] && [ "$REPO_EXP" = "0" ] && parse_repo_spec "${ARGS[0]}"; resolve_owner; resolve_config_repo
   r_url="${AERIAL_REPO_URL_OVERRIDE:-$PROXY/internal/github-git/${REPO_OWNER}/${REPO_NAME}.git}"
   base="${AERIAL_SCRATCH_BASE_DIR:-/data/scratch}"; [ ! -w "$base" ] && base="${TMPDIR:-/tmp}"; mkdir -p "$base"
   find "$base" -maxdepth 1 -type d -name '*-scratch.*' -mmin +1440 -exec rm -rf {} + 2>/dev/null || true
@@ -85,7 +85,7 @@ elif [ "$CMD" = "submit" ]; then
 elif [ "$CMD" = "override-roborev" ]; then
   [ -n "$OPT_BR" ] && die "--branch only for init"; [ -n "$OPT_BFILE" ] && die "--body-file only for submit"
   pr="${ARGS[0]:-}" reb="${ARGS[1]:-}"; [[ "$pr" =~ ^[0-9]+$ ]] && [ -n "${reb//[[:space:]]/}" ] || die "numeric PR number and rebuttal required"
-  resolve_owner; parse_remote; raw=$(gh_call -X GET "$GITHUB_API/repos/$REPO_OWNER/$REPO_NAME/pulls/$pr"); code=$(echo "$raw" | tail -n1); resp=$(echo "$raw" | sed '$d')
+  resolve_owner; resolve_config_repo; parse_remote; raw=$(gh_call -X GET "$GITHUB_API/repos/$REPO_OWNER/$REPO_NAME/pulls/$pr"); code=$(echo "$raw" | tail -n1); resp=$(echo "$raw" | sed '$d')
   is_ok "$code" || die "Query PR failed (HTTP $code)"; [ "$(echo "$resp" | jq -r .state)" = "closed" ] && die "PR #$pr is closed"
   h_sha=$(echo "$resp" | jq -r '.head.sha // empty'); short_sha="${h_sha:0:7}"; pr_url=$(echo "$resp" | jq -r '.html_url // empty'); [ -n "$h_sha" ] || die "Could not resolve head SHA"
   comments=$(gh_call -X GET "$GITHUB_API/repos/$REPO_OWNER/$REPO_NAME/issues/$pr/comments?per_page=100" | sed '$d')
