@@ -6,7 +6,9 @@ metadata:
   annotations:
     kustomize.toolkit.fluxcd.io/prune: disabled
 spec:
-  interval: 1m
+  # No Flux Receiver in-repo; keep GitRepository polling at 3m while
+  # vanadis-restate triggers Kustomization reconciles on merge.
+  interval: 3m
   timeout: 60s
   url: https://github.com/azylman/aerial.git
   ref:
@@ -21,7 +23,7 @@ metadata:
     kustomize.toolkit.fluxcd.io/prune: disabled
     kustomize.toolkit.fluxcd.io/substitute: disabled
 spec:
-  interval: 5m
+  interval: 30m
   timeout: 5m
   sourceRef:
     kind: GitRepository
@@ -41,7 +43,7 @@ metadata:
 spec:
   dependsOn:
     - name: aerial-operators
-  interval: 5m
+  interval: 30m
   timeout: 20m
   sourceRef:
     kind: GitRepository

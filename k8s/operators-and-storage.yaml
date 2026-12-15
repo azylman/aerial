@@ -39,7 +39,7 @@ spec:
     - find:
         name:
           regexp: .*
-  refreshInterval: 1m
+  refreshInterval: 15m
   secretStoreRef:
     kind: SecretStore
     name: infisical
@@ -58,7 +58,7 @@ spec:
     - find:
         name:
           regexp: '^(GITHUB_PAT|GITHUB_APP_PRIVATE_KEY)$'
-  refreshInterval: 1m
+  refreshInterval: 15m
   secretStoreRef:
     kind: SecretStore
     name: infisical
@@ -75,7 +75,7 @@ spec:
     - find:
         name:
           regexp: '^(GITHUB_PAT|GITHUB_APP_PRIVATE_KEY)$'
-  refreshInterval: 1m
+  refreshInterval: 15m
   secretStoreRef:
     kind: SecretStore
     name: infisical
@@ -92,7 +92,7 @@ spec:
     - remoteRef:
         key: VIKUNJA_PASSWORD
       secretKey: VIKUNJA_PASSWORD
-  refreshInterval: 1m
+  refreshInterval: 15m
   secretStoreRef:
     kind: SecretStore
     name: infisical
@@ -109,7 +109,7 @@ spec:
     - find:
         name:
           regexp: '^(GITHUB_PAT|GITHUB_APP_PRIVATE_KEY)$'
-  refreshInterval: 1m
+  refreshInterval: 15m
   secretStoreRef:
     kind: SecretStore
     name: infisical
@@ -130,7 +130,7 @@ spec:
     - find:
         name:
           regexp: '^(GITHUB_PAT|GITHUB_APP_PRIVATE_KEY|GITHUB_WEBHOOK_SECRET)$'
-  refreshInterval: 1m
+  refreshInterval: 15m
   secretStoreRef:
     kind: SecretStore
     name: infisical
@@ -151,7 +151,7 @@ spec:
     - find:
         name:
           regexp: '^(GITHUB_PAT|GEMINI_HARNESS_API_KEY|ANTIGRAVITY_OAUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN|CODEX_AUTH_JSON|MUSE_AUTH_JSON|1PASSWORD_SERVICE_ACCOUNT_TOKEN|HA_TOKEN)$'
-  refreshInterval: 1m
+  refreshInterval: 15m
   secretStoreRef:
     kind: SecretStore
     name: infisical
@@ -168,7 +168,7 @@ spec:
     - find:
         name:
           regexp: '^SSH_PRIVATE_KEY$'
-  refreshInterval: 1m
+  refreshInterval: 15m
   secretStoreRef:
     kind: SecretStore
     name: infisical
@@ -188,7 +188,7 @@ spec:
     - remoteRef:
         key: DISCORD_BOT_TOKEN
       secretKey: DISCORD_TOKEN
-  refreshInterval: 1m
+  refreshInterval: 15m
   secretStoreRef:
     kind: SecretStore
     name: infisical
@@ -208,7 +208,7 @@ spec:
     - remoteRef:
         key: NATS_ERI_AERIAL_PASSWORD
       secretKey: eri_aerial_password
-  refreshInterval: 1m
+  refreshInterval: 15m
   secretStoreRef:
     kind: SecretStore
     name: infisical
@@ -270,7 +270,7 @@ spec:
     - remoteRef:
         key: NATS_AERIAL_PASSWORD
       secretKey: NATS_AERIAL_PASSWORD
-  refreshInterval: 1m
+  refreshInterval: 15m
   secretStoreRef:
     kind: SecretStore
     name: infisical
@@ -287,7 +287,7 @@ spec:
     - remoteRef:
         key: NATS_ERI_AERIAL_PASSWORD
       secretKey: NATS_ERI_AERIAL_PASSWORD
-  refreshInterval: 1m
+  refreshInterval: 15m
   secretStoreRef:
     kind: SecretStore
     name: infisical
