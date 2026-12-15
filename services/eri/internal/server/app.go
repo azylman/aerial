@@ -14,6 +14,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/pkg/gitsyncwatch"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/tracing"
@@ -275,9 +276,17 @@ func RunBrainApp(ctx context.Context, cfg *config.Config, opts ...BrainAppOption
 	mux := SetupBrainMux(store, pool, appOpts.agentName)
 	reloadCtx, stopReloads := context.WithCancel(ctx)
 	gitSyncReloads := bootstrap.NewReloadTrigger(reloadCtx, reloadConfig)
+	watchDone := make(chan struct{})
+	go func() {
+		defer close(watchDone)
+		gitsyncwatch.Watch(reloadCtx, []string{"/share/aerial", "/share/aerial-config"}, gitsyncwatch.DefaultInterval, func(string) {
+			gitSyncReloads.Trigger()
+		})
+	}()
 	defer func() {
 		stopReloads()
 		<-gitSyncReloads.Done()
+		<-watchDone
 	}()
 	registerGitSyncReload(mux, gitSyncReloads)
 

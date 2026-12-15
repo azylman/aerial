@@ -1,0 +1,19 @@
+load("//build:go_library.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "gitsyncwatch",
+    srcs = ["watch.go"],
+    importpath = "github.com/azylman/aerial/pkg/gitsyncwatch",
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "gitsyncwatch_test",
+    srcs = ["watch_test.go"],
+    embed = [":gitsyncwatch"],
+    deps = [
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)

@@ -133,15 +133,18 @@ providers:
 EOF
 fi
 
-log "Ensuring k3s configuration with Traefik disabled and Kubelet credential provider flags"
+log "Ensuring k3s configuration with unused bundled controllers disabled and Kubelet tuning flags"
 install -d -m 0755 /etc/rancher/k3s
 if [[ ! -f /etc/rancher/k3s/config.yaml ]]; then
   cat > /etc/rancher/k3s/config.yaml <<EOF
 disable:
   - traefik
+  - servicelb
+  - helm-controller
 kubelet-arg:
   - "image-credential-provider-config=$${CRED_PROVIDER_CONFIG}"
   - "image-credential-provider-bin-dir=$${CRED_PROVIDER_BIN_DIR}"
+  - "housekeeping-interval=30s"
 EOF
 fi
 

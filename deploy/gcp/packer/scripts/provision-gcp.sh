@@ -26,10 +26,11 @@ providers:
 EOF
   chmod 0644 /var/lib/rancher/credentialprovider/config.yaml
   cat <<'EOF' > /etc/rancher/k3s/config.yaml
-disable: [traefik]
+disable: [traefik, servicelb, helm-controller]
 kubelet-arg:
   - "image-credential-provider-config=/var/lib/rancher/credentialprovider/config.yaml"
   - "image-credential-provider-bin-dir=/var/lib/rancher/credentialprovider/bin"
+  - "housekeeping-interval=30s"
 EOF
   chmod 0644 /etc/rancher/k3s/config.yaml
   cat <<'EOF' > /etc/systemd/system/aerial-block-pod-imds.service
