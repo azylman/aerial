@@ -32,7 +32,6 @@ export interface SetupGuideStep {
   title: string;
   badge: string;
   summary: string;
-  checklist?: readonly ReactNode[];
   hasPlatformSelector?: boolean;
   notes: readonly ReactNode[];
   verify?: ReactNode;
@@ -276,87 +275,19 @@ export function detectDefaultPlatform(
 export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
   {
     id: 1,
-    title: 'Create Your Private Config Repository',
-    badge: 'Config Repo',
-    summary:
-      'Create a private configuration repository from the starter template. The Setup Wizard will create a least-privilege GitHub App and open a pull request to wire it up.',
-    checklist: [
-      <>
-        Open{' '}
-        <a href="https://github.com/azylman/aerial-config-example" target="_blank" rel="noopener noreferrer">
-          azylman/aerial-config-example
-        </a>{' '}
-        and click <strong>Use this template → Create a new repository</strong>.
-      </>,
-      <>
-        Name it <code>aerial-config</code> (or any name you prefer) and set visibility to <strong>Private</strong>.
-      </>,
-      'Copy the repository URL to paste into the Setup Wizard after bootstrapping.',
-    ],
-    notes: [
-      'Aerial separates the generic open-source engine from your private configuration, persona rules, and cluster overrides.',
-      'During setup, the Setup Wizard uses the GitHub App manifest flow to create a scoped GitHub App in your browser—no long-lived Personal Access Tokens required.',
-    ],
-  },
-  {
-    id: 2,
-    title: 'Create & Invite a Discord Bot',
-    badge: 'Discord Bot',
-    summary:
-      'Register a Discord application, enable message content access, and invite the bot to the server where you want to talk to Aerial.',
-    checklist: [
-      <>
-        Open the{' '}
-        <a href="https://discord.com/developers/applications" target="_blank" rel="noopener noreferrer">
-          Discord Developer Portal
-        </a>
-        , create a <strong>New Application</strong>, and open the <strong>Bot</strong> tab.
-      </>,
-      <>
-        Click <strong>Reset Token</strong> and copy the bot token to paste into the Setup Wizard.
-      </>,
-      <>
-        Under <strong>Privileged Gateway Intents</strong>, enable <strong>Message Content Intent</strong> (and{' '}
-        <strong>Server Members Intent</strong> if you use role policies).
-      </>,
-      <>
-        Open <strong>OAuth2 → URL Generator</strong>, select the <code>bot</code> scope, and grant{' '}
-        <strong>Send Messages</strong>, <strong>Read Message History</strong>, <strong>Create Public Threads</strong>,{' '}
-        <strong>Send Messages in Threads</strong>, <strong>Manage Threads</strong>, <strong>Attach Files</strong>, and{' '}
-        <strong>Add Reactions</strong>.
-      </>,
-      'Open the generated invite URL to add the bot to your server.',
-      <>
-        Enable <strong>Developer Mode</strong> in Discord and copy your Discord User ID to add to{' '}
-        <code>admin_users</code> in <code>config.yaml</code> in your private config repo.
-      </>,
-    ],
-    notes: [
-      <>
-        Add your Discord User ID to <code>admin_users</code> in your private configuration repository to unlock
-        privileged engineering and cluster commands.
-      </>,
-    ],
-  },
-  {
-    id: 3,
-    title: 'Deploy & Launch the Setup Wizard',
+    title: 'Install & Launch the Setup Wizard',
     badge: 'Local or Cloud',
     summary:
-      'Pick your platform below to install Aerial on macOS, Windows, Linux, or Google Cloud and reach the Setup Wizard.',
+      'Pick your platform below to install Aerial and open the browser-based Setup Wizard.',
     hasPlatformSelector: true,
     notes: [
-      'In the Setup Wizard, create your least-privilege GitHub App via the manifest flow, install it on your private config repo, verify your Discord bot token, choose your LLM engine, and bootstrap Flux CD.',
-      'Merge the generated bootstrap config PR in your config repository; in-cluster Infisical and External Secrets Operator initialize automatically, sync credentials, and delete the temporary bootstrap secret.',
+      'The Setup Wizard walks you through naming your assistant, connecting a Discord bot, creating your private config repository with a scoped GitHub App, choosing an AI engine, and bootstrapping Flux CD.',
       <>
-        The default engine runs <code>aerial-eri-restate</code> with the Google Antigravity OCI{' '}
-        <code>ImageVolume</code> (<code>aerial-harness-agy</code>); switch to <code>claude</code>, <code>codex</code>,
-        or <code>muse</code> in the Setup Wizard or by patching the <code>harness</code> volume in{' '}
-        <code>aerial-config/k8s/cluster-overrides.yaml</code> and updating <code>engine</code> in{' '}
-        <code>config.yaml</code>.
+        You can switch between <code>agy</code>, <code>claude</code>, <code>codex</code>, and <code>muse</code> in
+        the Setup Wizard at any time.
       </>,
     ],
-    verify: 'Mention your bot in Discord to confirm it replies.',
+    verify: 'Finish the wizard, then mention your bot in Discord to confirm it replies.',
   },
 ];
 
@@ -400,13 +331,13 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
     <div className="quickstart-container" data-testid="quickstart-steps">
       <div className="quickstart-header">
         <div className="section-eyebrow">Local & Cloud Deployment</div>
-        <h2 className="section-title">Full Setup Guide</h2>
+        <h2 className="section-title">Setup Guide</h2>
         <p className="section-subtitle">
-          Complete the two one-time credential steps below, then install on macOS, Windows, Linux, or Google Cloud.
+          Install Aerial on macOS, Windows, Linux, or Google Cloud to launch the browser-based Setup Wizard.
         </p>
       </div>
 
-      {/* Sequential Full Setup Guide */}
+      {/* Setup Wizard Launch Guide */}
       <div className="terminal-steps-list">
         {QUICKSTART_STEPS.map((step) => {
           const isCopiedPlatform = isCopied(activePlatform.id);
@@ -416,21 +347,12 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
             <div key={step.id} className="terminal-step-card" data-testid={`step-card-${step.id}`}>
               <div className="terminal-card-header">
                 <div className="terminal-title-group">
-                  <span className="step-circle-badge">Step {step.id}</span>
                   <h3 className="terminal-step-title">{step.title}</h3>
                   <span className="badge badge-accent">{step.badge}</span>
                 </div>
               </div>
 
               <p className="terminal-summary">{step.summary}</p>
-
-              {step.checklist && (
-                <ol className="setup-checklist" data-testid={`step-checklist-${step.id}`}>
-                  {step.checklist.map((item, idx) => (
-                    <li key={idx}>{item}</li>
-                  ))}
-                </ol>
-              )}
 
               {step.hasPlatformSelector && (
                 <div className="quickstart-platform-selector" data-testid="quickstart-deploy-options">
