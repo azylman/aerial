@@ -85,7 +85,7 @@ apiVersion: v1
 data:
   fluent-bit.conf: |
     [SERVICE]
-        Flush         1
+        Flush         5
         Log_Level     info
         Parsers_File  parsers.conf
         storage.path              /var/log/flb-storage/
@@ -900,7 +900,7 @@ spec:
       - default
   selector: {}
   endpoints:
-    - interval: 15s
+    - interval: 60s
       relabelConfigs:
         - action: keep
           regex: "true"
@@ -942,7 +942,7 @@ spec:
   targetEndpoints:
     - targets:
         - node-exporter.default.svc.cluster.local:9100
-      interval: "15s"
+      interval: "60s"
 ---
 apiVersion: operator.victoriametrics.com/v1beta1
 kind: VMStaticScrape
@@ -954,7 +954,7 @@ spec:
   targetEndpoints:
     - targets:
         - postgres:9187
-      interval: "15s"
+      interval: "60s"
       labels:
         instance: postgres-cnpg
         role: database
@@ -1065,7 +1065,7 @@ spec:
     repository: quay.io/victoriametrics/vmalert
     tag: v1.155.0
   port: "8880"
-  evaluationInterval: "30s"
+  evaluationInterval: "2m"
   selectAllByDefault: true
   podMetadata:
     labels:
@@ -1579,7 +1579,7 @@ data:
         folder: "/tmp/perses-db"
         extension: "yaml"
     provisioning:
-      interval: "30s"
+      interval: "10m"
       folders:
         - "/etc/perses/provisioning"
         - "/share/aerial/services/perses/dashboards"

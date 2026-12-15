@@ -6,7 +6,7 @@ metadata:
   annotations:
     kustomize.toolkit.fluxcd.io/prune: disabled
 spec:
-  interval: 1m
+  interval: 15m
   timeout: 60s
   url: https://github.com/azylman/aerial.git
   ref:
@@ -21,7 +21,7 @@ metadata:
     kustomize.toolkit.fluxcd.io/prune: disabled
     kustomize.toolkit.fluxcd.io/substitute: disabled
 spec:
-  interval: 5m
+  interval: 30m
   timeout: 5m
   sourceRef:
     kind: GitRepository
@@ -41,7 +41,7 @@ metadata:
 spec:
   dependsOn:
     - name: aerial-operators
-  interval: 5m
+  interval: 30m
   timeout: 20m
   sourceRef:
     kind: GitRepository
