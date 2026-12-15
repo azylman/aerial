@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -20,16 +21,20 @@ import (
 )
 
 type fakeDriver struct {
-	status       vm.VMStatus
-	statusErr    error
-	startErr     error
-	stopErr      error
-	restartErr   error
-	resetErr     error
-	wizardURL    string
-	wizardURLErr error
-	logs         []string
-	logsErr      error
+	status         vm.VMStatus
+	statusErr      error
+	startErr       error
+	stopErr        error
+	restartErr     error
+	resetErr       error
+	wizardURL      string
+	wizardURLErr   error
+	wizardURLErrs  []error
+	wizardURLCalls int
+	onReadWizard   func(call int)
+	blockReadUntil bool
+	logs           []string
+	logsErr        error
 
 	startedCfg   vm.VMConfig
 	restartedCfg vm.VMConfig
@@ -70,7 +75,23 @@ func (f *fakeDriver) Reset(_ context.Context) error {
 	return f.resetErr
 }
 
-func (f *fakeDriver) ReadWizardURL(_ context.Context) (string, error) {
+func (f *fakeDriver) ReadWizardURL(ctx context.Context) (string, error) {
+	f.wizardURLCalls++
+	if f.onReadWizard != nil {
+		f.onReadWizard(f.wizardURLCalls)
+	}
+	if f.blockReadUntil {
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	if len(f.wizardURLErrs) > 0 {
+		err := f.wizardURLErrs[0]
+		f.wizardURLErrs = f.wizardURLErrs[1:]
+		if err != nil {
+			return "", err
+		}
+		return f.wizardURL, nil
+	}
 	return f.wizardURL, f.wizardURLErr
 }
 
@@ -112,17 +133,20 @@ func newTestCLI(t *testing.T, drv *fakeDriver, fetcher *fakeImageFetcher) testCL
 	tmp := t.TempDir()
 	var stdout, stderr bytes.Buffer
 	cli := NewCLI(CLIConfig{
-		ReleaseVersion:   "v1.2.3",
-		VMReleaseVersion: "v0.9.0",
-		ExecPath:         "/home/tester/.local/share/aerial-cli/bin/aerial",
-		DataDir:          filepath.Join(tmp, "data"),
-		ConfigDir:        filepath.Join(tmp, "config"),
-		ImageDir:         filepath.Join(tmp, "data", "images"),
-		LimaHome:         filepath.Join(tmp, "data", "lima"),
-		Arch:             "amd64",
-		Username:         "tester",
-		Hostname:         "linux-box",
-		HomeDir:          tmp,
+		ReleaseVersion:         "v1.2.3",
+		VMReleaseVersion:       "v0.9.0",
+		ExecPath:               "/home/tester/.local/share/aerial-cli/bin/aerial",
+		DataDir:                filepath.Join(tmp, "data"),
+		ConfigDir:              filepath.Join(tmp, "config"),
+		ImageDir:               filepath.Join(tmp, "data", "images"),
+		LimaHome:               filepath.Join(tmp, "data", "lima"),
+		Arch:                   "amd64",
+		Username:               "tester",
+		Hostname:               "linux-box",
+		HomeDir:                tmp,
+		Getenv:                 func(string) string { return "" },
+		WizardURLRetryInterval: 5 * time.Millisecond,
+		WizardURLTimeout:       50 * time.Millisecond,
 		DriverFactory: func(onLog func(string)) (vm.VMDriver, error) {
 			drv.onLog = onLog
 			return drv, nil
@@ -220,11 +244,88 @@ func TestResolveExecutablePath_SymlinkResolvesBundledLimaCtl(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, wantReal, resolved)
 
-	gotLimaCtl, err := vm.ResolveLimaCtlPath(resolved, nil)
+	gotLimaCtl, err := vm.ResolveLimaCtlPathWithOptions(vm.LimaCtlResolveOptions{
+		ExecPath: resolved,
+		Getenv:   func(string) string { return "" },
+		CanExec:  func(string) bool { return true },
+	})
 	require.NoError(t, err)
 	wantLimaCtl, err := filepath.EvalSymlinks(bundledLimaCtl)
 	require.NoError(t, err)
 	assert.Equal(t, wantLimaCtl, gotLimaCtl)
+}
+
+func TestCLI_Up_ReadWizardURLRetrySuccess(t *testing.T) {
+	t.Parallel()
+
+	drv := &fakeDriver{
+		wizardURL: "http://127.0.0.1:30090/",
+		wizardURLErrs: []error{
+			errors.New("setup-wizard-url.txt not ready yet"),
+			errors.New("setup-wizard-url.txt still writing"),
+			nil,
+		},
+	}
+	h := newTestCLI(t, drv, &fakeImageFetcher{path: "/tmp/img.qcow2"})
+
+	err := h.cli.Run(t.Context(), []string{"up", "--no-progress"})
+	require.NoError(t, err)
+	assert.Equal(t, 3, drv.wizardURLCalls)
+	assert.Contains(t, h.stdout.String(), "http://198.51.100.42:30090/")
+}
+
+func TestCLI_Up_ReadWizardURLRetryTimeout(t *testing.T) {
+	t.Parallel()
+
+	drv := &fakeDriver{
+		wizardURLErr: errors.New("setup-wizard-url.txt missing"),
+	}
+	h := newTestCLI(t, drv, &fakeImageFetcher{path: "/tmp/img.qcow2"})
+
+	err := h.cli.Run(t.Context(), []string{"up", "--no-progress"})
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "setup-wizard-url.txt missing")
+	assert.GreaterOrEqual(t, drv.wizardURLCalls, 2)
+}
+
+func TestCLI_Up_ReadWizardURLRetryCanceled(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	drv := &fakeDriver{
+		wizardURLErr: errors.New("setup-wizard-url.txt missing"),
+		onReadWizard: func(call int) {
+			if call == 1 {
+				cancel()
+			}
+		},
+	}
+	h := newTestCLI(t, drv, &fakeImageFetcher{path: "/tmp/img.qcow2"})
+	h.cli.wizardURLRetryInterval = 5 * time.Second
+	h.cli.wizardURLTimeout = 30 * time.Second
+
+	err := h.cli.Run(ctx, []string{"up", "--no-progress"})
+	require.Error(t, err)
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, 1, drv.wizardURLCalls)
+}
+
+func TestCLI_Up_ReadWizardURLRetryBoundedHungRead(t *testing.T) {
+	t.Parallel()
+
+	drv := &fakeDriver{
+		blockReadUntil: true,
+	}
+	h := newTestCLI(t, drv, &fakeImageFetcher{path: "/tmp/img.qcow2"})
+	h.cli.wizardURLRetryInterval = 5 * time.Millisecond
+	h.cli.wizardURLTimeout = 25 * time.Millisecond
+
+	err := h.cli.Run(t.Context(), []string{"up", "--no-progress"})
+	require.Error(t, err)
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Equal(t, 1, drv.wizardURLCalls)
 }
 
 func TestCLI_Up_LANDefaultAndSecurityWarning(t *testing.T) {

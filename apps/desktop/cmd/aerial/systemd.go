@@ -25,11 +25,25 @@ func quoteSystemdExecArg(arg string) string {
 
 // RenderSystemdUnit generates the systemd --user unit file for auto-starting the Aerial VM.
 func RenderSystemdUnit(execPath string) (string, error) {
+	return RenderSystemdUnitWithEnv(execPath, "")
+}
+
+// RenderSystemdUnitWithEnv generates the systemd --user unit file, optionally carrying
+// an AERIAL_LIMACTL override into the service environment when non-empty.
+func RenderSystemdUnitWithEnv(execPath, aerialLimaCtl string) (string, error) {
 	trimmed := strings.TrimSpace(execPath)
 	if trimmed == "" {
 		return "", oops.In(errDomain).New("executable path is required to render systemd unit")
 	}
 	quotedExec := quoteSystemdExecArg(trimmed)
+	envLine := ""
+	if trimmedLima := strings.TrimSpace(aerialLimaCtl); trimmedLima != "" {
+		absLima, err := filepath.Abs(trimmedLima)
+		if err != nil {
+			return "", oops.In(errDomain).With("aerial_limactl", trimmedLima).Wrapf(err, "resolve absolute AERIAL_LIMACTL path")
+		}
+		envLine = fmt.Sprintf("Environment=%s\n", quoteSystemdExecArg("AERIAL_LIMACTL="+absLima))
+	}
 	return fmt.Sprintf(`[Unit]
 Description=Aerial Local Kubernetes VM
 After=network-online.target
@@ -40,12 +54,12 @@ Type=oneshot
 RemainAfterExit=yes
 TimeoutStartSec=0
 TimeoutStopSec=120s
-ExecStart=%s up --no-progress
+%sExecStart=%s up --no-progress
 ExecStop=%s stop
 
 [Install]
 WantedBy=default.target
-`, quotedExec, quotedExec), nil
+`, envLine, quotedExec, quotedExec), nil
 }
 
 func systemdUnitPath(homeDir string) string {
@@ -62,13 +76,28 @@ func InstallSystemdService(
 	stdout io.Writer,
 	stderr io.Writer,
 ) error {
+	return InstallSystemdServiceWithEnv(ctx, runner, homeDir, execPath, username, "", stdout, stderr)
+}
+
+// InstallSystemdServiceWithEnv writes, reloads, and enables the systemd --user unit,
+// carrying AERIAL_LIMACTL into the unit when aerialLimaCtl is non-empty.
+func InstallSystemdServiceWithEnv(
+	ctx context.Context,
+	runner vm.ExecRunner,
+	homeDir string,
+	execPath string,
+	username string,
+	aerialLimaCtl string,
+	stdout io.Writer,
+	stderr io.Writer,
+) error {
 	if strings.TrimSpace(homeDir) == "" {
 		return oops.In(errDomain).New("home directory is required to install systemd service")
 	}
 	if runner == nil {
 		runner = vm.OSExecRunner{}
 	}
-	unitContent, err := RenderSystemdUnit(execPath)
+	unitContent, err := RenderSystemdUnitWithEnv(execPath, aerialLimaCtl)
 	if err != nil {
 		return err
 	}

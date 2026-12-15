@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -96,11 +97,65 @@ func DefaultLimaHome(homeDir string) string {
 	return DefaultLimaHomeForOS("darwin", homeDir, "")
 }
 
-// ResolveLimaCtlPath locates the limactl binary bundled relative to execPath (macOS .app bundle
-// or Linux archive layout), falling back to lookPath("limactl") when running outside a bundle.
-func ResolveLimaCtlPath(execPath string, lookPath func(string) (string, error)) (string, error) {
-	trimmed := strings.TrimSpace(execPath)
+// LimaCtlResolveOptions configures how ResolveLimaCtlPathWithOptions locates a runnable limactl binary.
+type LimaCtlResolveOptions struct {
+	ExecPath string
+	Getenv   func(string) string
+	LookPath func(string) (string, error)
+	CanExec  func(path string) bool
+}
+
+func defaultCanExecLimaCtl(path string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, path, "--version").CombinedOutput()
+	if err != nil {
+		if msg := strings.TrimSpace(string(out)); msg != "" {
+			return oops.In(errDomain).With("path", path).With("output", msg).Wrapf(err, "limactl --version failed")
+		}
+		return oops.In(errDomain).With("path", path).Wrapf(err, "limactl --version failed")
+	}
+	return nil
+}
+
+// ResolveLimaCtlPathWithOptions locates a runnable limactl binary using the following precedence:
+//  1. AERIAL_LIMACTL environment override (must exist and be runnable; errors rather than falling through)
+//  2. Bundled candidates relative to opts.ExecPath (must exist and be runnable; unrunnable binaries fall back to PATH)
+//  3. PATH fallback via opts.LookPath("limactl")
+func ResolveLimaCtlPathWithOptions(opts LimaCtlResolveOptions) (string, error) {
+	getenv := opts.Getenv
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	checkExec := defaultCanExecLimaCtl
+	if opts.CanExec != nil {
+		checkExec = func(path string) error {
+			if !opts.CanExec(path) {
+				return oops.In(errDomain).With("path", path).New("binary failed runnability check")
+			}
+			return nil
+		}
+	}
+
+	if override := strings.TrimSpace(getenv("AERIAL_LIMACTL")); override != "" {
+		info, err := os.Stat(override)
+		if err != nil || info.IsDir() {
+			return "", oops.In(errDomain).
+				With("aerial_limactl", override).
+				Errorf("AERIAL_LIMACTL path %q does not exist or is a directory", override)
+		}
+		if probeErr := checkExec(override); probeErr != nil {
+			return "", oops.In(errDomain).
+				With("aerial_limactl", override).
+				Wrapf(probeErr, "AERIAL_LIMACTL binary %q is not runnable on this host", override)
+		}
+		return override, nil
+	}
+
+	trimmed := strings.TrimSpace(opts.ExecPath)
 	var bundled string
+	var unrunnableBundled string
+	var unrunnableErr error
 	if trimmed != "" {
 		execDir := filepath.Dir(trimmed)
 		candidates := []string{
@@ -111,19 +166,43 @@ func ResolveLimaCtlPath(execPath string, lookPath func(string) (string, error)) 
 		bundled = candidates[0]
 		for _, candidate := range candidates {
 			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-				return candidate, nil
+				probeErr := checkExec(candidate)
+				if probeErr == nil {
+					return candidate, nil
+				}
+				if unrunnableBundled == "" {
+					unrunnableBundled = candidate
+					unrunnableErr = probeErr
+				}
 			}
 		}
 	}
-	if lookPath != nil {
-		if found, err := lookPath("limactl"); err == nil && strings.TrimSpace(found) != "" {
+
+	if opts.LookPath != nil {
+		if found, err := opts.LookPath("limactl"); err == nil && strings.TrimSpace(found) != "" {
 			return found, nil
 		}
+	}
+
+	if unrunnableBundled != "" {
+		return "", oops.In(errDomain).
+			With("exec_path", trimmed).
+			With("bundled_path", unrunnableBundled).
+			Wrapf(unrunnableErr, "bundled limactl at %q is not runnable on this host and limactl is not in PATH; install limactl on PATH or set AERIAL_LIMACTL", unrunnableBundled)
 	}
 	return "", oops.In(errDomain).
 		With("exec_path", trimmed).
 		With("bundled_path", bundled).
 		New("bundled limactl not found and limactl is not in PATH")
+}
+
+// ResolveLimaCtlPath locates the limactl binary bundled relative to execPath (macOS .app bundle
+// or Linux archive layout), falling back to lookPath("limactl") when running outside a bundle.
+func ResolveLimaCtlPath(execPath string, lookPath func(string) (string, error)) (string, error) {
+	return ResolveLimaCtlPathWithOptions(LimaCtlResolveOptions{
+		ExecPath: execPath,
+		LookPath: lookPath,
+	})
 }
 
 // DefaultLimaDriverConfig resolves the bundled limactl path and isolated LIMA_HOME for Aerial.app.

@@ -59,6 +59,47 @@ func TestRenderSystemdUnit(t *testing.T) {
 	_, err = RenderSystemdUnit("   ")
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "executable path is required")
+	assert.NotContains(t, unit, "Environment=")
+}
+
+func TestRenderSystemdUnitWithEnv_CarriesAerialLimaCtl(t *testing.T) {
+	t.Parallel()
+
+	escaped, err := RenderSystemdUnitWithEnv("/home/alice/bin/aerial", `/opt/my dir/100%/limactl`)
+	require.NoError(t, err)
+	assert.Contains(t, escaped, `Environment="AERIAL_LIMACTL=/opt/my dir/100%%/limactl"`)
+
+	relUnit, err := RenderSystemdUnitWithEnv("/home/alice/bin/aerial", "./lima/bin/limactl")
+	require.NoError(t, err)
+	wantAbs, err := filepath.Abs("./lima/bin/limactl")
+	require.NoError(t, err)
+	assert.Contains(t, relUnit, `Environment="AERIAL_LIMACTL=`+wantAbs+`"`)
+}
+
+func TestCLI_ServiceInstall_CarriesAerialLimaCtlEnv(t *testing.T) {
+	t.Parallel()
+
+	homeDir := t.TempDir()
+	runner := &fakeSystemdRunner{
+		outputs: map[string]string{
+			"loginctl show-user tester -p Linger": "Linger=yes\n",
+		},
+	}
+	h := newTestCLI(t, &fakeDriver{}, &fakeImageFetcher{})
+	h.cli.homeDir = homeDir
+	h.cli.systemdRunner = runner
+	h.cli.getenv = func(k string) string {
+		if k == "AERIAL_LIMACTL" {
+			return "/nix/store/abc-lima/bin/limactl"
+		}
+		return ""
+	}
+
+	require.NoError(t, h.cli.Run(t.Context(), []string{"service", "install"}))
+	unitPath := filepath.Join(homeDir, ".config", "systemd", "user", systemdUnitName)
+	data, err := os.ReadFile(unitPath)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), `Environment="AERIAL_LIMACTL=/nix/store/abc-lima/bin/limactl"`)
 }
 
 func TestInstallSystemdService_LingerDisabledWarns(t *testing.T) {
