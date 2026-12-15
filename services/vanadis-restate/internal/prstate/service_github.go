@@ -261,7 +261,7 @@ func logRepoEffect(ctx restate.ObjectContext, out RepoEffectOutcome) {
 		case out.Executed:
 			effectsTotal.WithLabelValues(kind, effectResultOK).Inc()
 		default:
-			effectsTotal.WithLabelValues(kind, effectResultError).Inc()
+			effectsTotal.WithLabelValues(kind, effectResultFailed).Inc()
 		}
 		attrs := []any{"repo", out.Key.Repo, metricLabelKind, kind, "effect_key", out.Key.String(), "match_key", out.Key.MatchKey(), "unconfigured", out.Unconfigured, "skipped", out.Skipped, "forwards", out.Forwards}
 		if msg := out.errText(); msg != "" {

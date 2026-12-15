@@ -683,7 +683,7 @@ spec:
               sum by (kind, result) (increase(prstate_effects_total{result="error"}[15m])) >= 5
             )
             or
-            sum by (kind, result) (increase(prstate_effects_total{result=~"dropped|unconfigured"}[15m])) > 0
+            sum by (kind, result) (increase(prstate_effects_total{result=~"failed|dropped|unconfigured"}[15m])) > 0
           for: 5m
           labels:
             severity: warning
