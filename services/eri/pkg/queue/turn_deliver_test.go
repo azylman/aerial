@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 	restate "github.com/restatedev/sdk-go"
@@ -64,6 +65,23 @@ func TestDeliverBurstResponse(t *testing.T) {
 		})
 		require.ErrorIs(t, err, transient)
 		assert.False(t, restate.IsTerminalError(err))
+	})
+
+	t.Run("ExpiredDeadlineSwallowsTransientError", func(t *testing.T) {
+		t.Parallel()
+		transient := &discordgo.RESTError{Response: &http.Response{StatusCode: http.StatusBadGateway}}
+		pool := NewWorkerPool(WorkerPoolConfig{
+			DeliveryWithOptionsFunc: func(_ *discordgo.Session, _, _ string, _ delivery.SendOptions) error {
+				return transient
+			},
+		})
+		err := pool.DeliverBurstResponse(context.Background(), DeliverRequest{
+			ThreadID:     "123456789012345678",
+			TurnID:       "turn-expired-1",
+			ResponseText: "give up after window",
+			DeadlineUnix: time.Now().UTC().Add(-1 * time.Second).Unix(),
+		})
+		require.NoError(t, err)
 	})
 
 	t.Run("PostgresOutageDoesNotBlockDelivery", func(t *testing.T) {

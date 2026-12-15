@@ -39,6 +39,7 @@ const (
 	TurnRunnerInactivityTimeout   = TurnHoldTimeout
 	TurnRunnerAbortTimeout        = TurnHoldTimeout
 	poolDrainingRescheduleDelayMs = 1000
+	deliverRetryWindow            = 2 * time.Minute
 )
 
 // turnSteps is the narrow set of WorkerPool step functions the TurnRunner journals.
@@ -351,6 +352,10 @@ func (s *TurnRunnerService) executeTurn(ctx restate.Context, subj runnerSubject,
 	}
 
 	if t.outcome == OutcomeCompleted && t.last.NeedsDelivery {
+		var deadlineUnix int64
+		if t.last.CompletedAtUnix > 0 {
+			deadlineUnix = t.last.CompletedAtUnix + int64(deliverRetryWindow.Seconds())
+		}
 		deliverReq := DeliverRequest{
 			TurnID:       turnID,
 			IDs:          t.ids,
@@ -358,6 +363,7 @@ func (s *TurnRunnerService) executeTurn(ctx restate.Context, subj runnerSubject,
 			ResponseText: t.last.ResponseText,
 			RawResponse:  t.last.RawResponse,
 			Checklist:    t.pendingChecklist,
+			DeadlineUnix: deadlineUnix,
 		}
 		if _, deliverErr := runStep(ctx, StepDeliver, func(rc context.Context) (struct{}, error) {
 			return struct{}{}, subj.deliver(rc, deliverReq)

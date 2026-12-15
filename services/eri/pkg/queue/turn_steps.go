@@ -584,6 +584,10 @@ func (p *WorkerPool) DeliverBurstResponse(ctx context.Context, req DeliverReques
 	}
 	if deliveryErr != nil {
 		if isRetryableDeliveryError(deliveryErr) {
+			if req.DeadlineUnix > 0 && time.Now().UTC().Unix() >= req.DeadlineUnix {
+				log.Printf("[WorkerPool] Delivery retry window expired for thread %s (turn %s): %v", req.ThreadID, req.TurnID, deliveryErr)
+				return nil
+			}
 			return deliveryErr
 		}
 		log.Printf("[WorkerPool] Permanent delivery failure for thread %s (turn %s): %v", req.ThreadID, req.TurnID, deliveryErr)

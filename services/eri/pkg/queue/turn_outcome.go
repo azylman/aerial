@@ -16,7 +16,6 @@ import (
 	"github.com/bwmarrin/discordgo"
 	"github.com/google/uuid"
 	"github.com/samber/oops"
-	"go.opentelemetry.io/otel/codes"
 
 	"github.com/azylman/aerial/pkg/discordutil"
 	"github.com/azylman/aerial/pkg/pubsub"
@@ -25,7 +24,6 @@ import (
 	"github.com/azylman/aerial/services/eri/pkg/metrics"
 	"github.com/azylman/aerial/services/eri/pkg/notifier"
 	"github.com/azylman/aerial/services/eri/pkg/runner"
-	"github.com/azylman/aerial/services/eri/pkg/session"
 )
 
 // Turn and runner outcome labels recorded in metrics, traces and dispatch events.
@@ -142,53 +140,6 @@ func brainSessionDir(dataDir, sessionID string) string {
 	return filepath.Join(dataDir, "brain", sessionID)
 }
 
-//nolint:unparam // legacy helper retained for unit tests that pass attempt=1.
-func (te *turnExecution) deliverSuccessAndFinalize(resp *runner.AgyResponse, accumulatedUsage runner.TokenUsage, currentModel string, attempt, maxAttempts int) (bool, string) {
-	var dataDir string
-	if te.pool != nil {
-		dataDir = te.pool.appCfg.DataDir()
-	}
-	cleanText, attachments := delivery.ExtractAndSanitizeMedia(resp.Response, brainSessionDir(dataDir, te.currentSessionID))
-
-	resp.Usage.InputTokens += accumulatedUsage.InputTokens
-	resp.Usage.OutputTokens += accumulatedUsage.OutputTokens
-	resp.Usage.ThinkingTokens += accumulatedUsage.ThinkingTokens
-	resp.Usage.CacheReadTokens += accumulatedUsage.CacheReadTokens
-	resp.Usage.TotalTokens += accumulatedUsage.TotalTokens
-	resp.Usage.CacheCreationTokens += accumulatedUsage.CacheCreationTokens
-	te.turnTokenUsage, te.turnDurationMs = resp.Usage, time.Since(te.execStart).Milliseconds()
-
-	isSilent := te.isDispatch()
-	if !isSilent && strings.TrimSpace(cleanText) == "" && len(attachments) == 0 {
-		te.stopIndicators()
-		te.logf("[Queue] Agent produced empty response for thread %s on attempt %d/%d; treating as failure", te.threadID, attempt, maxAttempts)
-		return false, "agent produced empty response"
-	}
-
-	te.flushChecklist(ChecklistOutcomeCompleted)
-	te.stopIndicators()
-
-	if !isSilent {
-		te.deliverDiscordSuccess(cleanText, attachments)
-	}
-
-	metrics.RecordTurnCompleted(outcomeSuccess, te.triggerType, currentModel, time.Since(te.execStart))
-	tokenChannel := te.resolveTokenChannel()
-	metrics.RecordTokens(currentModel, tokenChannel, resp.Usage.InputTokens, resp.Usage.OutputTokens, resp.Usage.ThinkingTokens, resp.Usage.CacheReadTokens, resp.Usage.TotalTokens)
-	te.turnStatus, te.turnResponseText = outcomeSuccess, cleanText
-	te.finalized.Store(true)
-	te.finalizeBurstMessages(te.burst, db.StatusCompleted, cleanText, "completed", "", currentModel, true, true)
-
-	te.handleDispatchSessionRotation()
-
-	if te.isDispatch() {
-		te.logf("[WorkerPool] Dispatch %s (session: %s) completed successfully on attempt %d/%d", te.dispatch.ID, te.threadID, attempt, maxAttempts)
-	} else {
-		te.logf("[WorkerPool] %d message(s) in thread %s completed successfully on attempt %d/%d", len(te.burst), te.threadID, attempt, maxAttempts)
-	}
-	return true, ""
-}
-
 func compareSnowflakeIDs(a, b string) int {
 	if !discordutil.IsSnowflake(a) || !discordutil.IsSnowflake(b) {
 		return 0
@@ -209,47 +160,6 @@ func hasNewerSnowflakeInSlice(msgs []db.Message, triggerID string, burstIDs map[
 		}
 	}
 	return false
-}
-
-func (te *turnExecution) hasNewerChannelActivity(triggerID string, burstIDs map[string]bool) bool {
-	if s := te.store(); s != nil {
-		if recent, err := s.GetRecentThreadMessages(te.poolCtx(), te.threadID, 10); err == nil {
-			if hasNewerSnowflakeInSlice(recent, triggerID, burstIDs) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func (te *turnExecution) resolveReplyToMessageID(deliveryTarget string) string {
-	if te == nil || te.isDispatch() || !discordutil.IsSnowflake(deliveryTarget) {
-		return ""
-	}
-	te.activeSessionMu.Lock()
-	burst := slices.Clone(te.burst)
-	te.activeSessionMu.Unlock()
-
-	var triggerMsg db.Message
-	hasTrigger := false
-	burstIDs := make(map[string]bool, len(burst))
-	for _, m := range burst {
-		burstIDs[m.ID] = true
-		if isDiscordMessage(m) && discordutil.IsSnowflake(m.ID) {
-			triggerMsg = m
-			hasTrigger = true
-		}
-	}
-	if !hasTrigger {
-		return ""
-	}
-	if triggerMsg.ID == deliveryTarget || (triggerMsg.ChannelID != "" && triggerMsg.ChannelID != deliveryTarget) {
-		return ""
-	}
-	if te.hasNewerChannelActivity(triggerMsg.ID, burstIDs) {
-		return triggerMsg.ID
-	}
-	return ""
 }
 
 func isRetryableDeliveryError(err error) bool {
@@ -276,51 +186,6 @@ func isRetryableDeliveryError(err error) bool {
 	return true
 }
 
-func (te *turnExecution) deliverDiscordSuccess(cleanText string, attachments []*delivery.Attachment) {
-	deliveryTarget := te.threadID
-	replyToID := te.resolveReplyToMessageID(deliveryTarget)
-	_, span := te.startChildSpan(te.poolCtx(), spanDeliver)
-	defer span.End()
-
-	delay := 500 * time.Millisecond
-	if te.pool != nil && te.pool.cfg.RetryDelayOverride > 0 {
-		delay = te.pool.cfg.RetryDelayOverride
-	}
-
-	var deliveryErr error
-retryLoop:
-	for attempt := 1; attempt <= 3; attempt++ {
-		switch {
-		case te.pool.cfg.ReplyDeliveryWithAttachmentsFunc != nil:
-			deliveryErr = te.pool.cfg.ReplyDeliveryWithAttachmentsFunc(te.pool.getDiscordSession(), deliveryTarget, cleanText, attachments, replyToID)
-		case te.pool.cfg.DeliveryWithAttachmentsFunc != nil:
-			deliveryErr = te.pool.cfg.DeliveryWithAttachmentsFunc(te.pool.getDiscordSession(), deliveryTarget, cleanText, attachments)
-		case te.pool.cfg.DeliveryFunc != nil:
-			deliveryErr = te.pool.cfg.DeliveryFunc(te.pool.getDiscordSession(), deliveryTarget, cleanText)
-		}
-		if deliveryErr == nil {
-			return
-		}
-		if !isRetryableDeliveryError(deliveryErr) {
-			break
-		}
-		if attempt < 3 {
-			if te.poolCtx().Err() != nil {
-				break
-			}
-			select {
-			case <-te.poolCtx().Done():
-				break retryLoop
-			case <-time.After(delay):
-			}
-		}
-	}
-	if deliveryErr != nil {
-		span.SetStatus(codes.Error, "delivery failed")
-		te.logf("[WorkerPool] Failed to deliver response for thread %s: %v", te.threadID, deliveryErr)
-	}
-}
-
 func (te *turnExecution) resolveTokenChannel() string {
 	tokenChannel := te.effectiveName
 	if tokenChannel == "" && len(te.burst) > 0 {
@@ -334,17 +199,6 @@ func (te *turnExecution) resolveTokenChannel() string {
 		}
 	}
 	return tokenChannel
-}
-
-func (te *turnExecution) handleDispatchSessionRotation() {
-	if !te.isDispatch() || te.isEphemeral {
-		return
-	}
-	newTurns, err := te.incrementSessionTurnCount(te.threadID)
-	if err == nil && newTurns >= session.DefaultMaxSessionTurns {
-		te.logf("[WorkerPool] Dispatch session %s reached %d turns >= max %d. Rotating session.", te.threadID, newTurns, session.DefaultMaxSessionTurns)
-		te.rotateSessionID(te.threadID, "")
-	}
 }
 
 func (te *turnExecution) deliverQuotaNotice(pauseMsg string, logPrefix string) {
@@ -627,6 +481,7 @@ func (te *turnExecution) pauseChecklist() *ChecklistSnapshot {
 	return cu.StopWithoutFinalize()
 }
 
+//nolint:unparam // keeps outcome explicit for checklist finalization.
 func (te *turnExecution) flushChecklist(outcome ChecklistOutcome) {
 	if te == nil {
 		return

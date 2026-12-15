@@ -235,10 +235,6 @@ func TestRunBurstAttempt_GuardsAndStoreFaults(t *testing.T) {
 			name: "BeginAttemptRowVanishedSkipped", rows: fresh, sabotageSQL: skipRowTriggerSQL("messages", "UPDATE", 1), scripts: []attemptScript{replyScript("still here")},
 			wantKind: AttemptKindSuccess, wantRows: rowA(db.StatusProcessing, "", 0, 0),
 		},
-		{
-			name: "CompletedAttemptLeavesRowProcessingForRecordOutcome", rows: fresh, scripts: []attemptScript{replyScript("kept")},
-			wantKind: AttemptKindSuccess, wantRows: rowA(db.StatusProcessing, "", 1, 0),
-		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -628,7 +624,6 @@ func TestRunDispatchAttempt_GuardsAndFaults(t *testing.T) {
 	t.Parallel()
 	tests := []dispatchGuardCase{
 		{name: "RecordedShortCircuit", status: db.StatusFailed, wantKind: AttemptKindRecorded, wantStatus: db.StatusFailed},
-		{name: "CompletedAttemptLeavesRowProcessing", status: db.StatusProcessing, scripts: []attemptScript{replyScript("chunk done")}, wantKind: AttemptKindSuccess, wantStatus: db.StatusProcessing, wantRetry: 1},
 		{name: "NoAgentPoolTerminal", status: db.StatusProcessing, noAgent: true, wantKind: AttemptKindTerminal, wantStatus: db.StatusFailed, wantRetry: 1},
 		{name: "ReadErrorRetryable", status: db.StatusProcessing, closeDB: true, wantCode: -1},
 		{name: "NoStoreTerminal", status: db.StatusProcessing, noStore: true, wantCode: 500},

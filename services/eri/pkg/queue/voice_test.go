@@ -1013,10 +1013,7 @@ func assertSummarizeTurnSessionAndDelivery(t *testing.T, fake db.Store, now time
 	teFail := &turnExecution{threadID: "t-fail", pool: &WorkerPool{cfg: WorkerPoolConfig{NotifierFunc: func(b, k, d string) string { return d }, DeliveryFunc: func(s *discordgo.Session, c, txt string) error { return errors.New("err") }}}}
 	teFail.deliverFailureNotice("bin", "key", "err "+strings.Repeat("x", 400), "rate limit 429", "prefix: ", "lbl")
 	teFail.deliverFailureNotice("bin", "key", "simple", "", "", "lbl")
-	ok, failReason := teFail.deliverSuccessAndFinalize(&runner.AgyResponse{Response: "   "}, runner.TokenUsage{}, "m", 1, 1)
-	assert.False(t, ok, "deliverSuccessAndFinalize() ok")
-	assert.NotEmpty(t, failReason, "deliverSuccessAndFinalize() failReason")
-	teFail.deliverDiscordSuccess("hello", nil)
+	assert.Error(t, teFail.pool.DeliverBurstResponse(context.Background(), DeliverRequest{ThreadID: "t-fail", TurnID: "turn-fail", ResponseText: "hello"}), "DeliverBurstResponse()")
 	assert.Error(t, teFail.createOneShotSchedule(oneShotScheduleRequest{ID: "os-bad", ThreadID: "t-fail", Prompt: "p", RunAt: now}), "createOneShotSchedule()")
 }
 
