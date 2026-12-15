@@ -229,6 +229,8 @@ func TestK8sManifests(t *testing.T) {
 	t.Run("csp_report_route", testCSPReportRoute)
 
 	t.Run("addon_oauth_routing_and_secrets", testAddonOAuthRoutingAndSecrets)
+
+	t.Run("default_tracing_config", testDefaultTracingConfig)
 }
 
 type k8sResourceKey struct {
@@ -1018,4 +1020,59 @@ func testAddonOAuthAndWebhookHTTPRoutes(t *testing.T) {
 			require.True(t, matched, "expected PathPrefix %s rule in %s", tc.pathPrefix, tc.relPath)
 		})
 	}
+}
+
+func testDefaultTracingConfig(t *testing.T) {
+	t.Parallel()
+	path := resolveK8sFile("observability-and-mcp.yaml")
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err, "read %s", path)
+
+	type configMapDoc struct {
+		APIVersion string `yaml:"apiVersion"`
+		Kind       string `yaml:"kind"`
+		Metadata   struct {
+			Name      string `yaml:"name"`
+			Namespace string `yaml:"namespace"`
+		} `yaml:"metadata"`
+		Data map[string]string `yaml:"data"`
+	}
+	type tracingYAML struct {
+		Enabled        bool    `yaml:"enabled"`
+		Endpoint       string  `yaml:"endpoint"`
+		SampleRatio    float64 `yaml:"sample_ratio"`
+		Stack          string  `yaml:"stack"`
+		CaptureContent *bool   `yaml:"capture_content"`
+	}
+
+	var found bool
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	for {
+		var doc configMapDoc
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		require.NoError(t, err, "decode %s", path)
+		if doc.Kind != "ConfigMap" || doc.Metadata.Name != "tracing-config" {
+			continue
+		}
+		found = true
+		require.Equal(t, "v1", doc.APIVersion)
+		require.Equal(t, "default", doc.Metadata.Namespace)
+
+		payload, ok := doc.Data["tracing.yaml"]
+		require.True(t, ok, "ConfigMap/tracing-config must define data[tracing.yaml]")
+
+		var cfg tracingYAML
+		require.NoError(t, yaml.Unmarshal([]byte(payload), &cfg), "parse tracing.yaml")
+		require.True(t, cfg.Enabled, "tracing.yaml enabled must be true")
+		require.Contains(t, cfg.Endpoint, "otel-collector", "tracing.yaml endpoint must point to otel-collector")
+		require.Greater(t, cfg.SampleRatio, 0.0, "tracing.yaml sample_ratio must be > 0")
+		require.LessOrEqual(t, cfg.SampleRatio, 1.0, "tracing.yaml sample_ratio must be <= 1")
+		require.Equal(t, "aerial", cfg.Stack)
+		require.NotNil(t, cfg.CaptureContent, "tracing.yaml capture_content must be explicitly set")
+		require.False(t, *cfg.CaptureContent, "tracing.yaml capture_content must default to false")
+	}
+	require.True(t, found, "ConfigMap/tracing-config not found in %s", path)
 }

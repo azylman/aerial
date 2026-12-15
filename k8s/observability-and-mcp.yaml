@@ -1550,6 +1550,22 @@ spec:
     app.kubernetes.io/name: otel-collector
   type: ClusterIP
 ---
+# Default OpenTelemetry client config mounted at /config/tracing by traced Go services.
+# pkg/tracing.LoadConfig reads /config/tracing/tracing.yaml from this ConfigMap;
+# capture_content defaults to false for stock installs (patched in cluster overrides if needed).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: tracing-config
+  namespace: default
+data:
+  tracing.yaml: |
+    enabled: true
+    endpoint: http://otel-collector.default.svc.cluster.local:4318/v1/traces
+    sample_ratio: 1.0
+    stack: aerial
+    capture_content: false
+---
 apiVersion: v1
 kind: ConfigMap
 metadata:
