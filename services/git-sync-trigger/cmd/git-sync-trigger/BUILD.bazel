@@ -1,0 +1,33 @@
+load("@rules_go//go:def.bzl", "go_binary")
+load("//build:go_library.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "git-sync-trigger_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/azylman/aerial/services/git-sync-trigger/cmd/git-sync-trigger",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//pkg/pubsub",
+        "@com_github_nats_io_nats_go//:go_default_library",
+        "@com_github_samber_oops//:go_default_library",
+    ],
+)
+
+go_binary(
+    name = "git-sync-trigger",
+    embed = [":git-sync-trigger_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "git-sync-trigger_test",
+    srcs = ["main_test.go"],
+    embed = [":git-sync-trigger_lib"],
+    deps = [
+        "@com_github_nats_io_nats_go//:go_default_library",
+        "@com_github_nats_io_nats_server_v2//server:go_default_library",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)

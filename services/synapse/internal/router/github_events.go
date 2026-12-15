@@ -14,6 +14,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/prwire"
+	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/synapse/internal/config"
 	"github.com/azylman/aerial/services/synapse/internal/github"
@@ -538,6 +539,7 @@ func (s *RouterServer) processOwnedPush(ctx context.Context, body []byte, res *R
 		res.ResolutionSource = "non_main_branch"
 		return res, nil
 	}
+	s.publishGitSyncRefresh(ctx, res.Repo, res.HeadSHA)
 	if err := s.sendOwnedRepo(ctx, prwire.RepoHandlerMainPush, prwire.RepoEvent{Repo: res.Repo, MainSHA: res.HeadSHA}); err != nil {
 		return nil, err
 	}
@@ -573,6 +575,23 @@ func (s *RouterServer) processOwnedPush(ctx context.Context, body []byte, res *R
 		}
 	}
 	return res, nil
+}
+
+// publishGitSyncRefresh emits a best-effort core NATS notification so node
+// git-sync-trigger DaemonSet pods refresh the pushed repo immediately.
+func (s *RouterServer) publishGitSyncRefresh(ctx context.Context, repo, headSHA string) {
+	if s == nil || s.bus == nil {
+		return
+	}
+	base := strings.TrimSpace(repo[strings.LastIndex(repo, "/")+1:])
+	if base == "" {
+		return
+	}
+	subject := pubsub.SubjectGitSyncRefreshPrefix + pubsub.SanitizeSubjectToken(base)
+	payload := map[string]string{"repo": repo, "sha": headSHA}
+	if err := s.bus.Publish(ctx, subject, "", payload); err != nil {
+		slog.WarnContext(ctx, "[synapse] [gitsync] failed to publish refresh", "repo", repo, "subject", subject, "error", err)
+	}
 }
 
 func metadataWorkflowPath(repo string) string {

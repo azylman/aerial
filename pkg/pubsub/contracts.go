@@ -34,6 +34,7 @@ const (
 	SubjectAerialTranscriptsPrefix    = "aerial.transcripts."
 	SubjectTranscriptsStepsPrefix     = "aerial.transcripts.steps."
 	SubjectVoiceStreamPrefix          = "voice.stream."
+	SubjectGitSyncRefreshPrefix       = "aerial.gitsync.refresh."
 	SubjectProsperaReportJob          = "aerial.jobs.prospera.report"
 	SubjectProsperaVoicemailJob       = "aerial.jobs.prospera.voicemail"
 	SubjectProsperaSMSJob             = "aerial.jobs.prospera.sms"
@@ -53,6 +54,9 @@ func SpanSubject(subject string) string {
 	}
 	if strings.HasPrefix(subject, SubjectVoiceStreamPrefix) {
 		return "voice.stream.*"
+	}
+	if strings.HasPrefix(subject, SubjectGitSyncRefreshPrefix) {
+		return "aerial.gitsync.refresh.*"
 	}
 	if rest, ok := strings.CutPrefix(subject, SubjectAerialCoalescedPrefix); ok {
 		if topic, _, cutOk := strings.Cut(rest, "."); cutOk && topic != "" {
@@ -172,7 +176,8 @@ type HaroOneShotJobArgs struct {
 }
 
 func isCoreSubject(subject string) bool {
-	return strings.HasPrefix(strings.TrimSpace(subject), SubjectVoiceStreamPrefix)
+	trimmed := strings.TrimSpace(subject)
+	return strings.HasPrefix(trimmed, SubjectVoiceStreamPrefix) || strings.HasPrefix(trimmed, SubjectGitSyncRefreshPrefix)
 }
 
 // SanitizeSubjectToken makes an untrusted value safe as one NATS subject
