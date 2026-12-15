@@ -21,9 +21,14 @@ coverage --combined_report=lcov
 coverage --remote_download_regex=.*coverage\.dat$
 
 # Cluster profile (enabled automatically on eri-restate and ARC runners via /etc/bazel.bazelrc)
+# Bound local concurrency and resources so 2-vCPU VMs and small nodes are not oversubscribed.
 common:cluster --repo_contents_cache=/data/cache/bazel-repo-contents
 common:cluster --repository_cache=/data/cache/bazel-repo-cache
+build:cluster --jobs=2
+build:cluster --local_resources=cpu=2
+build:cluster --local_resources=memory=2048
 build:cluster --remote_cache=grpc://bazel-remote.aerial:9092
 build:cluster --remote_cache_compression
 build:cluster --remote_upload_local_results
 build:cluster --remote_timeout=5s
+test:cluster --local_test_jobs=2
