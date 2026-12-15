@@ -118,6 +118,7 @@ func runMain(
 		Username:         currentUsername(getenv),
 		Hostname:         currentHostname(),
 		HomeDir:          homeDir,
+		Getenv:           getenv,
 		Stdin:            stdin,
 		Stdout:           stdout,
 		Stderr:           stderr,

@@ -119,95 +119,18 @@ func TestDefaultLimaHomeForOS(t *testing.T) {
 	}
 }
 
-func TestResolveLimaCtlPath_LinuxBundles(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name        string
-		execRelPath string
-		limaRelPath string
-	}{
-		{
-			name:        "sibling ../lima/bin/limactl",
-			execRelPath: filepath.Join("aerial", "bin", "aerial"),
-			limaRelPath: filepath.Join("aerial", "lima", "bin", "limactl"),
-		},
-		{
-			name:        "local ./lima/bin/limactl",
-			execRelPath: filepath.Join("aerial", "aerial"),
-			limaRelPath: filepath.Join("aerial", "lima", "bin", "limactl"),
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			root := t.TempDir()
-			execPath := filepath.Join(root, tc.execRelPath)
-			bundledLima := filepath.Join(root, tc.limaRelPath)
-			require.NoError(t, os.MkdirAll(filepath.Dir(execPath), 0o755))
-			require.NoError(t, os.MkdirAll(filepath.Dir(bundledLima), 0o755))
-			require.NoError(t, os.WriteFile(bundledLima, []byte("#!/bin/sh\n"), 0o755))
-
-			got, err := ResolveLimaCtlPath(execPath, func(string) (string, error) {
-				return "/should/not/be/called/limactl", nil
-			})
-			require.NoError(t, err)
-			assert.Equal(t, bundledLima, got)
-		})
-	}
-}
-
-func TestResolveLimaCtlPath_BundledApp(t *testing.T) {
-	t.Parallel()
-
-	appRoot := filepath.Join(t.TempDir(), "Aerial.app", "Contents")
-	execPath := filepath.Join(appRoot, "MacOS", "Aerial")
-	bundledLima := filepath.Join(appRoot, "Resources", "lima", "bin", "limactl")
-	require.NoError(t, os.MkdirAll(filepath.Dir(execPath), 0o755))
-	require.NoError(t, os.MkdirAll(filepath.Dir(bundledLima), 0o755))
-	require.NoError(t, os.WriteFile(bundledLima, []byte("#!/bin/sh\n"), 0o755))
-
-	got, err := ResolveLimaCtlPath(execPath, func(string) (string, error) {
-		return "/should/not/be/called/limactl", nil
-	})
-	require.NoError(t, err)
-	assert.Equal(t, bundledLima, got)
-}
-
-func TestResolveLimaCtlPath_FallbackToLookPath(t *testing.T) {
-	t.Parallel()
-
-	got, err := ResolveLimaCtlPath(filepath.Join(t.TempDir(), "Aerial"), func(name string) (string, error) {
-		assert.Equal(t, "limactl", name)
-		return "/opt/homebrew/bin/limactl", nil
-	})
-	require.NoError(t, err)
-	assert.Equal(t, "/opt/homebrew/bin/limactl", got)
-}
-
-func TestResolveLimaCtlPath_NotFound(t *testing.T) {
-	t.Parallel()
-
-	_, err := ResolveLimaCtlPath(filepath.Join(t.TempDir(), "Aerial"), func(string) (string, error) {
-		return "", errors.New("not found")
-	})
-	require.ErrorContains(t, err, "bundled limactl not found")
-}
-
 func TestDefaultLimaDriverConfig(t *testing.T) {
 	t.Parallel()
 
 	homeDir := t.TempDir()
-	appRoot := filepath.Join(t.TempDir(), "Aerial.app", "Contents")
-	execPath := filepath.Join(appRoot, "MacOS", "Aerial")
-	bundledLima := filepath.Join(appRoot, "Resources", "lima", "bin", "limactl")
-	require.NoError(t, os.MkdirAll(filepath.Dir(bundledLima), 0o755))
-	require.NoError(t, os.WriteFile(bundledLima, []byte("#!/bin/sh\n"), 0o755))
+	execPath := filepath.Join(t.TempDir(), "Aerial.app", "Contents", "MacOS", "Aerial")
 
-	cfg, err := DefaultLimaDriverConfig(homeDir, execPath, nil)
+	cfg, err := DefaultLimaDriverConfig(homeDir, execPath, func(name string) (string, error) {
+		assert.Equal(t, "limactl", name)
+		return "/opt/homebrew/bin/limactl", nil
+	})
 	require.NoError(t, err)
-	assert.Equal(t, bundledLima, cfg.LimaCtlPath)
+	assert.Equal(t, "/opt/homebrew/bin/limactl", cfg.LimaCtlPath)
 	assert.Equal(t, DefaultLimaHome(homeDir), cfg.LimaHome)
 
 	driver, err := NewLimaDriver(cfg)

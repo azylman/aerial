@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/samber/oops"
 
@@ -23,10 +24,12 @@ import (
 )
 
 const (
-	defaultWizardBind = "0.0.0.0"
-	defaultProfile    = "standard"
-	defaultLogLines   = 100
-	configFileName    = "config.json"
+	defaultWizardBind             = "0.0.0.0"
+	defaultProfile                = "standard"
+	defaultLogLines               = 100
+	configFileName                = "config.json"
+	defaultWizardURLRetryInterval = 1 * time.Second
+	defaultWizardURLTimeout       = 30 * time.Second
 )
 
 // PersistedConfig stores user CLI preferences across `up`, `restart`, and systemd invocations.
@@ -59,50 +62,56 @@ type TTYDetector func(r io.Reader) bool
 
 // CLIConfig holds injectable dependencies and paths for CLI.
 type CLIConfig struct {
-	ReleaseVersion   string
-	VMReleaseVersion string
-	ExecPath         string
-	DataDir          string
-	ConfigDir        string
-	ImageDir         string
-	LimaHome         string
-	Arch             string
-	Username         string
-	Hostname         string
-	HomeDir          string
-	DriverFactory    DriverFactory
-	ImageFetcher     ImageFetcher
-	PreflightChecker PreflightChecker
-	LANIPDetector    LANIPDetector
-	TTYDetector      TTYDetector
-	SystemdRunner    vm.ExecRunner
-	Stdin            io.Reader
-	Stdout           io.Writer
-	Stderr           io.Writer
+	ReleaseVersion         string
+	VMReleaseVersion       string
+	ExecPath               string
+	DataDir                string
+	ConfigDir              string
+	ImageDir               string
+	LimaHome               string
+	Arch                   string
+	Username               string
+	Hostname               string
+	HomeDir                string
+	Getenv                 func(string) string
+	WizardURLRetryInterval time.Duration
+	WizardURLTimeout       time.Duration
+	DriverFactory          DriverFactory
+	ImageFetcher           ImageFetcher
+	PreflightChecker       PreflightChecker
+	LANIPDetector          LANIPDetector
+	TTYDetector            TTYDetector
+	SystemdRunner          vm.ExecRunner
+	Stdin                  io.Reader
+	Stdout                 io.Writer
+	Stderr                 io.Writer
 }
 
 // CLI executes headless Linux Aerial VM commands.
 type CLI struct {
-	releaseVersion   string
-	vmReleaseVersion string
-	execPath         string
-	dataDir          string
-	configDir        string
-	imageDir         string
-	limaHome         string
-	arch             string
-	username         string
-	hostname         string
-	homeDir          string
-	driverFactory    DriverFactory
-	imageFetcher     ImageFetcher
-	preflight        PreflightChecker
-	detectLANIP      LANIPDetector
-	isTTY            TTYDetector
-	systemdRunner    vm.ExecRunner
-	stdin            io.Reader
-	stdout           io.Writer
-	stderr           io.Writer
+	releaseVersion         string
+	vmReleaseVersion       string
+	execPath               string
+	dataDir                string
+	configDir              string
+	imageDir               string
+	limaHome               string
+	arch                   string
+	username               string
+	hostname               string
+	homeDir                string
+	getenv                 func(string) string
+	wizardURLRetryInterval time.Duration
+	wizardURLTimeout       time.Duration
+	driverFactory          DriverFactory
+	imageFetcher           ImageFetcher
+	preflight              PreflightChecker
+	detectLANIP            LANIPDetector
+	isTTY                  TTYDetector
+	systemdRunner          vm.ExecRunner
+	stdin                  io.Reader
+	stdout                 io.Writer
+	stderr                 io.Writer
 }
 
 // NewCLI creates a CLI with sensible production defaults for omitted dependencies.
@@ -161,10 +170,26 @@ func NewCLI(cfg CLIConfig) *CLI {
 	}
 	resolvedExec := resolveExecutablePath(cfg.ExecPath)
 	limaHome := cfg.LimaHome
+	getenv := cfg.Getenv
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	wizardRetryInterval := cfg.WizardURLRetryInterval
+	if wizardRetryInterval <= 0 {
+		wizardRetryInterval = defaultWizardURLRetryInterval
+	}
+	wizardTimeout := cfg.WizardURLTimeout
+	if wizardTimeout <= 0 {
+		wizardTimeout = defaultWizardURLTimeout
+	}
 	driverFactory := cfg.DriverFactory
 	if driverFactory == nil {
 		driverFactory = func(onLog func(line string)) (vm.VMDriver, error) {
-			limaCtlPath, err := vm.ResolveLimaCtlPath(resolvedExec, exec.LookPath)
+			limaCtlPath, err := vm.ResolveLimaCtlPathWithOptions(vm.LimaCtlResolveOptions{
+				ExecPath: resolvedExec,
+				Getenv:   getenv,
+				LookPath: exec.LookPath,
+			})
 			if err != nil {
 				return nil, err
 			}
@@ -178,26 +203,29 @@ func NewCLI(cfg CLIConfig) *CLI {
 	}
 
 	return &CLI{
-		releaseVersion:   relVer,
-		vmReleaseVersion: vmVer,
-		execPath:         resolvedExec,
-		dataDir:          cfg.DataDir,
-		configDir:        cfg.ConfigDir,
-		imageDir:         cfg.ImageDir,
-		limaHome:         limaHome,
-		arch:             arch,
-		username:         username,
-		hostname:         hostname,
-		homeDir:          cfg.HomeDir,
-		driverFactory:    driverFactory,
-		imageFetcher:     fetcher,
-		preflight:        preflight,
-		detectLANIP:      lanIP,
-		isTTY:            tty,
-		systemdRunner:    systemdRunner,
-		stdin:            stdin,
-		stdout:           stdout,
-		stderr:           stderr,
+		releaseVersion:         relVer,
+		vmReleaseVersion:       vmVer,
+		execPath:               resolvedExec,
+		dataDir:                cfg.DataDir,
+		configDir:              cfg.ConfigDir,
+		imageDir:               cfg.ImageDir,
+		limaHome:               limaHome,
+		arch:                   arch,
+		username:               username,
+		hostname:               hostname,
+		homeDir:                cfg.HomeDir,
+		getenv:                 getenv,
+		wizardURLRetryInterval: wizardRetryInterval,
+		wizardURLTimeout:       wizardTimeout,
+		driverFactory:          driverFactory,
+		imageFetcher:           fetcher,
+		preflight:              preflight,
+		detectLANIP:            lanIP,
+		isTTY:                  tty,
+		systemdRunner:          systemdRunner,
+		stdin:                  stdin,
+		stdout:                 stdout,
+		stderr:                 stderr,
 	}
 }
 
@@ -542,7 +570,7 @@ func (c *CLI) runUp(ctx context.Context, args []string) error {
 		return err
 	}
 
-	rawWizardURL, err := driver.ReadWizardURL(ctx)
+	rawWizardURL, err := readWizardURLWithRetry(ctx, driver, c.wizardURLRetryInterval, c.wizardURLTimeout)
 	if err != nil {
 		return err
 	}
@@ -567,6 +595,34 @@ func (c *CLI) runUp(ctx context.Context, args []string) error {
 		_, _ = fmt.Fprintf(c.stderr, "WARNING: Setup Wizard is bound to 0.0.0.0:%d and is reachable on your LAN without an auth token. On untrusted networks, re-run with --wizard-bind 127.0.0.1 and use the SSH tunnel command above.\n", vmCfg.WizardPort)
 	}
 	return nil
+}
+
+func readWizardURLWithRetry(ctx context.Context, driver vm.VMDriver, interval, timeout time.Duration) (string, error) {
+	if interval <= 0 {
+		interval = defaultWizardURLRetryInterval
+	}
+	if timeout <= 0 {
+		timeout = defaultWizardURLTimeout
+	}
+	deadline := time.NewTimer(timeout)
+	defer deadline.Stop()
+
+	for {
+		rawURL, err := driver.ReadWizardURL(ctx)
+		if err == nil {
+			return rawURL, nil
+		}
+		retry := time.NewTimer(interval)
+		select {
+		case <-ctx.Done():
+			retry.Stop()
+			return "", ctx.Err()
+		case <-deadline.C:
+			retry.Stop()
+			return "", err
+		case <-retry.C:
+		}
+	}
 }
 
 func rewriteWizardURL(rawURL, wizardBind, lanIP string) string {
