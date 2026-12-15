@@ -229,5 +229,5 @@ def go_deadcode_test(name, targets, tags = []):
         name = name,
         targets = targets,
         size = "large",
-        tags = _merge_tags(tags, ["no-sandbox", "go-lint", "resources:memory:5120"]),
+        tags = _merge_tags(tags, ["no-sandbox", "go-lint", "go-deadcode", "resources:memory:5120"]),
     )
