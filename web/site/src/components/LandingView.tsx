@@ -183,7 +183,7 @@ export function LandingView() {
       {/* Hero Section */}
       <div className="hero-section" id="intro" data-testid="landing-hero">
         <div className="hero-tag">
-          <span>XVX-016 Gundam Aerial</span>
+          <span>Apache-2.0 Open Source</span>
           <span>•</span>
           <span>Self-Hosted on Kubernetes</span>
         </div>
