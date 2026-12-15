@@ -12,6 +12,7 @@ import (
 
 	restate "github.com/restatedev/sdk-go"
 	"github.com/samber/oops"
+	"go.opentelemetry.io/otel/codes"
 
 	"github.com/azylman/aerial/pkg/discordutil"
 	"github.com/azylman/aerial/pkg/tracing"
@@ -551,6 +552,15 @@ func unfinishedDispatchError(ctx context.Context, s db.Store, dispatchID string)
 func (p *WorkerPool) DeliverBurstResponse(ctx context.Context, req DeliverRequest) error {
 	p.finalizeChecklist(req.ThreadID, req.TurnID, req.Checklist, ChecklistOutcomeCompleted)
 
+	_, span := p.tracer().Start(ctx, spanDeliver)
+	defer span.End()
+
+	if req.DeadlineUnix > 0 && time.Now().UTC().Unix() >= req.DeadlineUnix {
+		span.SetStatus(codes.Error, "delivery retry window expired")
+		log.Printf("[WorkerPool] Delivery retry window expired before send for thread %s (turn %s)", req.ThreadID, req.TurnID)
+		return nil
+	}
+
 	var dataDir string
 	if p != nil && p.appCfg != nil {
 		dataDir = p.appCfg.DataDir()
@@ -583,6 +593,7 @@ func (p *WorkerPool) DeliverBurstResponse(ctx context.Context, req DeliverReques
 		deliveryErr = p.cfg.DeliveryFunc(sess, req.ThreadID, cleanText)
 	}
 	if deliveryErr != nil {
+		span.SetStatus(codes.Error, "delivery failed")
 		if isRetryableDeliveryError(deliveryErr) {
 			if req.DeadlineUnix > 0 && time.Now().UTC().Unix() >= req.DeadlineUnix {
 				log.Printf("[WorkerPool] Delivery retry window expired for thread %s (turn %s): %v", req.ThreadID, req.TurnID, deliveryErr)

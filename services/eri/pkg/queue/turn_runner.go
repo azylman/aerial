@@ -352,9 +352,11 @@ func (s *TurnRunnerService) executeTurn(ctx restate.Context, subj runnerSubject,
 	}
 
 	if t.outcome == OutcomeCompleted && t.last.NeedsDelivery {
-		var deadlineUnix int64
-		if t.last.CompletedAtUnix > 0 {
-			deadlineUnix = t.last.CompletedAtUnix + int64(deliverRetryWindow.Seconds())
+		deadlineUnix, winErr := runStep(ctx, StepDeliverWindow, func(_ context.Context) (int64, error) {
+			return time.Now().UTC().Add(deliverRetryWindow).Unix(), nil
+		})
+		if winErr != nil {
+			return winErr
 		}
 		deliverReq := DeliverRequest{
 			TurnID:       turnID,

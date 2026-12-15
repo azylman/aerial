@@ -65,6 +65,7 @@ const (
 	StepRecordCancelled      = "record-cancelled"
 	StepRecordStarted        = "record-started"
 	StepPrep                 = "prep"
+	StepDeliverWindow        = "deliver-window"
 	StepDeliver              = "deliver"
 	StepRecordOutcome        = "record-outcome"
 	StepPostTurnHook         = "post-turn-hook"

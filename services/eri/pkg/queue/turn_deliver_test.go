@@ -67,12 +67,13 @@ func TestDeliverBurstResponse(t *testing.T) {
 		assert.False(t, restate.IsTerminalError(err))
 	})
 
-	t.Run("ExpiredDeadlineSwallowsTransientError", func(t *testing.T) {
+	t.Run("ExpiredDeadlineSkipsSendBeforeDiscordCall", func(t *testing.T) {
 		t.Parallel()
-		transient := &discordgo.RESTError{Response: &http.Response{StatusCode: http.StatusBadGateway}}
+		var called bool
 		pool := NewWorkerPool(WorkerPoolConfig{
 			DeliveryWithOptionsFunc: func(_ *discordgo.Session, _, _ string, _ delivery.SendOptions) error {
-				return transient
+				called = true
+				return &discordgo.RESTError{Response: &http.Response{StatusCode: http.StatusBadGateway}}
 			},
 		})
 		err := pool.DeliverBurstResponse(context.Background(), DeliverRequest{
@@ -82,6 +83,7 @@ func TestDeliverBurstResponse(t *testing.T) {
 			DeadlineUnix: time.Now().UTC().Add(-1 * time.Second).Unix(),
 		})
 		require.NoError(t, err)
+		assert.False(t, called, "expired delivery retry must not re-post chunks to Discord")
 	})
 
 	t.Run("PostgresOutageDoesNotBlockDelivery", func(t *testing.T) {

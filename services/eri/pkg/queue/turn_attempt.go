@@ -72,21 +72,20 @@ type AttemptTelemetry struct {
 
 // AttemptResult is how one attempt ended.
 type AttemptResult struct {
-	Kind            string             `json:"kind"`
-	BackoffMs       int64              `json:"backoff_ms,omitempty"`
-	Reason          string             `json:"reason,omitempty"`
-	Stderr          string             `json:"stderr,omitempty"`
-	SessionID       string             `json:"session_id,omitempty"`
-	ResponseText    string             `json:"response_text,omitempty"`
-	RawResponse     string             `json:"raw_response,omitempty"`
-	NeedsDelivery   bool               `json:"needs_delivery,omitempty"`
-	CompletedAtUnix int64              `json:"completed_at_unix,omitempty"`
-	AutoResumes     int                `json:"auto_resumes"`
-	DrainedIDs      []string           `json:"drained_ids,omitempty"`
-	DrainedPrompts  []string           `json:"drained_prompts,omitempty"`
-	Telemetry       AttemptTelemetry   `json:"telemetry"`
-	Checklist       *ChecklistSnapshot `json:"checklist,omitempty"`
-	LeaseDrained    bool               `json:"lease_drained,omitempty"`
+	Kind           string             `json:"kind"`
+	BackoffMs      int64              `json:"backoff_ms,omitempty"`
+	Reason         string             `json:"reason,omitempty"`
+	Stderr         string             `json:"stderr,omitempty"`
+	SessionID      string             `json:"session_id,omitempty"`
+	ResponseText   string             `json:"response_text,omitempty"`
+	RawResponse    string             `json:"raw_response,omitempty"`
+	NeedsDelivery  bool               `json:"needs_delivery,omitempty"`
+	AutoResumes    int                `json:"auto_resumes"`
+	DrainedIDs     []string           `json:"drained_ids,omitempty"`
+	DrainedPrompts []string           `json:"drained_prompts,omitempty"`
+	Telemetry      AttemptTelemetry   `json:"telemetry"`
+	Checklist      *ChecklistSnapshot `json:"checklist,omitempty"`
+	LeaseDrained   bool               `json:"lease_drained,omitempty"`
 }
 
 // DeliverRequest is the journaled input for the deliver step.
@@ -655,7 +654,6 @@ func (p *WorkerPool) succeedAttempt(ctx context.Context, s db.Store, te *turnExe
 	base.SessionID = te.currentSessionID
 	base.ResponseText = cleanText
 	base.NeedsDelivery = !isSilent
-	base.CompletedAtUnix = time.Now().UTC().Unix()
 	if base.NeedsDelivery && st.resp.Response != cleanText {
 		base.RawResponse = st.resp.Response
 	}
