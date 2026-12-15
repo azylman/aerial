@@ -166,17 +166,37 @@ func TestPRState_ApplyRegistrySync(t *testing.T) {
 
 func TestPRState_ApplyRegistryMerged(t *testing.T) {
 	t.Parallel()
+	prMeta := &BuildMetadata{
+		Repository:   "azylman/aerial",
+		Kind:         "final",
+		Event:        "pull_request",
+		WorkflowPath: ".github/workflows/ci.yml",
+		SourceSHA:    "h1",
+		ExecutionSHA: "h1",
+	}
+	mainMeta := &BuildMetadata{
+		Repository:   "azylman/aerial",
+		Kind:         "final",
+		Event:        "push",
+		WorkflowPath: MetadataWorkflowPath("azylman/aerial"),
+		SourceSHA:    "m1",
+		ExecutionSHA: "m1",
+	}
 	tests := []struct {
 		name       string
 		status     string
 		mergeSHA   string
+		meta       *BuildMetadata
 		wantStatus string
 		wantMerge  string
 		wantBanner string
+		wantMeta   bool
 	}{
 		{name: "open merges and records sha", status: RegistryStatusOpen, mergeSHA: "m1", wantStatus: RegistryStatusMerged, wantMerge: "m1"},
-		{name: "deploying keeps status", status: RegistryStatusDeploying, mergeSHA: "m1", wantStatus: RegistryStatusDeploying, wantMerge: "m1"},
-		{name: "deploy failed keeps banner", status: RegistryStatusDeployFailed, mergeSHA: "m1", wantStatus: RegistryStatusDeployFailed, wantMerge: "m1", wantBanner: "b"},
+		{name: "open merges and clears pre-merge build metadata", status: RegistryStatusOpen, mergeSHA: "m1", meta: prMeta, wantStatus: RegistryStatusMerged, wantMerge: "m1", wantMeta: false},
+		{name: "redelivered merge preserves matching main build metadata", status: RegistryStatusMerged, mergeSHA: "m1", meta: mainMeta, wantStatus: RegistryStatusMerged, wantMerge: "m1", wantMeta: true},
+		{name: "deploying keeps status and metadata", status: RegistryStatusDeploying, mergeSHA: "m1", meta: prMeta, wantStatus: RegistryStatusDeploying, wantMerge: "m1", wantMeta: true},
+		{name: "deploy failed keeps banner and metadata", status: RegistryStatusDeployFailed, mergeSHA: "m1", meta: prMeta, wantStatus: RegistryStatusDeployFailed, wantMerge: "m1", wantBanner: "b", wantMeta: true},
 		{name: "empty merge sha keeps stored", status: RegistryStatusCIFailed, wantStatus: RegistryStatusMerged, wantMerge: "m0"},
 	}
 	for _, tc := range tests {
@@ -187,10 +207,15 @@ func TestPRState_ApplyRegistryMerged(t *testing.T) {
 				s.MergeSHA = "m0"
 			}
 			s.Banner = "b"
+			if tc.meta != nil {
+				cp := *tc.meta
+				s.BuildMetadata = &cp
+			}
 			s.ApplyRegistryMerged(tc.mergeSHA)
 			require.Equal(t, tc.wantStatus, s.Status)
 			require.Equal(t, tc.wantMerge, s.MergeSHA)
 			require.Equal(t, tc.wantBanner, s.Banner)
+			require.Equal(t, tc.wantMeta, s.BuildMetadata != nil)
 		})
 	}
 }
@@ -515,6 +540,12 @@ func TestPRState_RecordBuildMetadata(t *testing.T) {
 	otherPR.PRNumber = new(8)
 	mismatchedSameRun := meta("final", 5, 1, 50, "h1", 1)
 	mismatchedSameRun.Event = "workflow_dispatch"
+	stalePRCI := meta("final", 99, 1, 990, "h1", 1)
+	stalePRCI.Event = "pull_request"
+	stalePRCI.WorkflowPath = ".github/workflows/ci.yml"
+	mainDockerPublish := meta("final", 10, 1, 100, "m1", 1)
+	mainDockerPublish.Event = "push"
+	mainDockerPublish.WorkflowPath = MetadataWorkflowPath("azylman/aerial")
 	tests := []struct {
 		name    string
 		state   *PRState
@@ -524,6 +555,7 @@ func TestPRState_RecordBuildMetadata(t *testing.T) {
 	}{
 		{name: "first snapshot on open head records", state: stored(RegistryStatusOpen, nil), in: meta("progress", 5, 1, 50, "h1", 1), want: true, wantRun: 5},
 		{name: "merged records on merge sha", state: stored(RegistryStatusMerged, nil), in: meta("final", 5, 1, 50, "m1", 1), want: true, wantRun: 5},
+		{name: "merged accepts lower run number from main docker-publish over stale PR ci", state: stored(RegistryStatusMerged, stalePRCI), in: mainDockerPublish, want: true, wantRun: 10},
 		{name: "open rejects merge sha", state: stored(RegistryStatusOpen, nil), in: meta("final", 5, 1, 50, "m1", 1), want: false},
 		{name: "deployed rejects any revision", state: stored(RegistryStatusDeployed, nil), in: meta("final", 5, 1, 50, "m1", 1), want: false},
 		{name: "newer run replaces", state: stored(RegistryStatusOpen, meta("final", 4, 1, 40, "h1", 1)), in: meta("progress", 5, 1, 50, "h1", 1), want: true, wantRun: 5},

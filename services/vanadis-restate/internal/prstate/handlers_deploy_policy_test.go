@@ -717,6 +717,110 @@ func TestPRObjectService_HandleDeployAlert_WaitingGuardsAndNoDeploySkip(t *testi
 	require.NoError(t, NewPRObjectService().WithFactPublisher(&fakeFactPublisher{}).HandleDeployAlert(restate.WithMockContext(mc2), DeployAlertEvent{
 		Event: "sync_success", Repo: "azylman/other-repo", PRNumber: 101, CommitSHA: "m1",
 	}))
+
+	// Stale PR-phase final empty BuildMetadata keeps isWaitingForImageBuild true
+	// and causes HandleDeployAlert(sync_success) for a non-k8s PR in azylman/aerial
+	// to emit sync_success rather than premature deploy_success.
+	stStale := svcRow("h1", "m1", RegistryStatusMerged, TerminalMerged)
+	stStale.TargetID = "123456789012345678"
+	stStale.BuildMetadata = &BuildMetadata{
+		Repository:   "azylman/aerial",
+		Kind:         prwire.BuildMetadataFinal,
+		Event:        "pull_request",
+		WorkflowPath: ".github/workflows/ci.yml",
+		SourceSHA:    "h1",
+		ExecutionSHA: "h1",
+	}
+	assert.True(t, stStale.isWaitingForImageBuild())
+	mcStale, recStale := newStateMock(t, stStale)
+	stubRun(mcStale, true)
+	pubStale := &fakeFactPublisher{}
+	ghStale := &stubReadGitHub{prFiles: []string{"docs/guide.md"}}
+	require.NoError(t, NewPRObjectService().WithKube(&fakeKube{}).WithGitHub(ghStale).WithFactPublisher(pubStale).HandleDeployAlert(restate.WithMockContext(mcStale), DeployAlertEvent{
+		Event: "sync_success", Repo: "azylman/aerial", PRNumber: 101, CommitSHA: "m1",
+	}))
+	require.NotNil(t, recStale.saved)
+	assert.Equal(t, RegistryStatusMerged, recStale.saved.Status)
+	calls := pubStale.Calls()
+	require.Len(t, calls, 1)
+	assert.Equal(t, "sync_success", calls[0].fact.Event)
+}
+
+func TestPRState_IsWaitingForImageBuild_MetadataFencing(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		headSHA  string
+		mergeSHA string
+		meta     *BuildMetadata
+		want     bool
+	}{
+		{
+			name:     "stale PR-phase final empty metadata with HeadSHA != MergeSHA stays waiting",
+			headSHA:  "h1",
+			mergeSHA: "m1",
+			meta: &BuildMetadata{
+				Repository:   "azylman/aerial",
+				Kind:         prwire.BuildMetadataFinal,
+				Event:        "pull_request",
+				WorkflowPath: ".github/workflows/ci.yml",
+				SourceSHA:    "h1",
+				ExecutionSHA: "h1",
+			},
+			want: true,
+		},
+		{
+			name:     "fast-forward merge with PR-phase ci.yml final empty metadata stays waiting",
+			headSHA:  "m1",
+			mergeSHA: "m1",
+			meta: &BuildMetadata{
+				Repository:   "azylman/aerial",
+				Kind:         prwire.BuildMetadataFinal,
+				Event:        "pull_request",
+				WorkflowPath: ".github/workflows/ci.yml",
+				SourceSHA:    "m1",
+				ExecutionSHA: "m1",
+			},
+			want: true,
+		},
+		{
+			name:     "main push docker-publish final empty metadata matching MergeSHA clears wait",
+			headSHA:  "h1",
+			mergeSHA: "m1",
+			meta: &BuildMetadata{
+				Repository:   "azylman/aerial",
+				Kind:         prwire.BuildMetadataFinal,
+				Event:        "push",
+				WorkflowPath: MetadataWorkflowPath("azylman/aerial"),
+				SourceSHA:    "m1",
+				ExecutionSHA: "m1",
+			},
+			want: false,
+		},
+		{
+			name:     "main push docker-publish final metadata with selected images stays waiting",
+			headSHA:  "h1",
+			mergeSHA: "m1",
+			meta: &BuildMetadata{
+				Repository:   "azylman/aerial",
+				Kind:         prwire.BuildMetadataFinal,
+				Event:        "push",
+				WorkflowPath: MetadataWorkflowPath("azylman/aerial"),
+				SourceSHA:    "m1",
+				ExecutionSHA: "m1",
+				Selected:     []BuildSelection{{Service: "eri", ImageName: "aerial-eri"}},
+			},
+			want: true,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			st := svcRow(tc.headSHA, tc.mergeSHA, RegistryStatusMerged, TerminalMerged)
+			st.BuildMetadata = tc.meta
+			assert.Equal(t, tc.want, st.isWaitingForImageBuild())
+		})
+	}
 }
 
 func TestRepoHandlers_ReplayHeld_UnsupportedRawSenderReturnsError(t *testing.T) {

@@ -266,6 +266,13 @@ func (s *PRState) ApplyRegistryMerged(mergeSHA string) {
 	if !statusIn(s.Status, RegistryStatusSynced, RegistryStatusDeploying, RegistryStatusDeployed) {
 		s.Status = RegistryStatusMerged
 	}
+	if !statusIn(s.Status, RegistryStatusDeploying, RegistryStatusDeployed) && s.BuildMetadata != nil {
+		if !s.buildMetadataRevisionMatches(strings.TrimSpace(s.BuildMetadata.SourceSHA)) ||
+			!IsMainBuildEvent(s.BuildMetadata.Event) ||
+			strings.TrimSpace(s.BuildMetadata.WorkflowPath) != MetadataWorkflowPath(s.Repo) {
+			s.BuildMetadata = nil
+		}
+	}
 }
 
 // ApplyRegistryClosed mirrors UpdatePRClosedUnmerged.
@@ -584,7 +591,10 @@ func (s *PRState) RecordBuildMetadata(m *BuildMetadata) bool {
 	if !s.buildMetadataRevisionMatches(strings.TrimSpace(m.SourceSHA)) {
 		return false
 	}
-	if cur := s.BuildMetadata; cur != nil && !buildMetadataReplaces(cur, m) {
+	if cur := s.BuildMetadata; cur != nil &&
+		s.buildMetadataRevisionMatches(strings.TrimSpace(cur.SourceSHA)) &&
+		strings.TrimSpace(cur.WorkflowPath) == strings.TrimSpace(m.WorkflowPath) &&
+		!buildMetadataReplaces(cur, m) {
 		return false
 	}
 	clone := *m
