@@ -1090,3 +1090,60 @@ func TestProcessOwnedPullRequest_ChannelScoping(t *testing.T) {
 		})
 	}
 }
+
+func TestProcessOwnedPush_GitSyncRefreshPublication(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		repo         string
+		ref          string
+		busErr       error
+		wantSubjects []string
+	}{
+		{
+			name:         "main push publishes refresh for repo basename",
+			repo:         "azylman/aerial",
+			ref:          "refs/heads/main",
+			wantSubjects: []string{"aerial.gitsync.refresh.aerial"},
+		},
+		{
+			name:         "main push for aerial-config publishes refresh for aerial-config",
+			repo:         "azylman/aerial-config",
+			ref:          "refs/heads/main",
+			wantSubjects: []string{"aerial.gitsync.refresh.aerial-config"},
+		},
+		{
+			name:   "main push ignores bus publish error best-effort",
+			repo:   "azylman/aerial",
+			ref:    "refs/heads/main",
+			busErr: errors.New("nats unavailable"),
+		},
+		{
+			name: "non-main branch does not publish refresh",
+			repo: "azylman/aerial",
+			ref:  "refs/heads/feat/some-branch",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newOwnedHarness(t, Config{GitHubOwner: "azylman", Bots: defaultOwnerBots}, &ownedIngress{sendCode: http.StatusAccepted, callCode: http.StatusOK, callBody: "{}"}, "{}")
+			bus := &mockEventBus{err: tc.busErr}
+			h.srv.SetEventBus(bus)
+
+			payload := pushPayloadRepo(tc.repo, tc.ref, "Direct commit")
+			_, err := h.srv.ProcessGitHubEvent(ownedCtx(), "push", "d1", payload)
+			require.NoError(t, err)
+
+			var gotSubjects []string
+			for _, subj := range bus.subjects {
+				if strings.HasPrefix(subj, pubsub.SubjectGitSyncRefreshPrefix) {
+					gotSubjects = append(gotSubjects, subj)
+				}
+			}
+			assert.Equal(t, tc.wantSubjects, gotSubjects)
+		})
+	}
+}

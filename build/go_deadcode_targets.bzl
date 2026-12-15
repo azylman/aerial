@@ -194,6 +194,8 @@ GO_DEADCODE_TARGETS = [
     "//services/eri/pkg/transcript:transcript_test",
     "//services/eri:eri_lib",
     "//services/eri:eri_test",
+    "//services/git-sync-trigger/cmd/git-sync-trigger:git-sync-trigger_lib",
+    "//services/git-sync-trigger/cmd/git-sync-trigger:git-sync-trigger_test",
     "//services/github-runner/cmd/runner-entrypoint:runner-entrypoint_lib",
     "//services/github-runner/cmd/runner-entrypoint:runner-entrypoint_test",
     "//services/haro/internal/config:config",

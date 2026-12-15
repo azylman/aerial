@@ -121,6 +121,12 @@ aerial_go_image(
 )
 
 aerial_go_image(
+    name = "git-sync-trigger",
+    bin_path = "/app/git-sync-trigger",
+    binary = "//services/git-sync-trigger/cmd/git-sync-trigger:git-sync-trigger",
+)
+
+aerial_go_image(
     name = "egress-proxy",
     bin_path = "/app/egress-proxy",
     binary = "//services/egress-proxy/cmd/egress-proxy:egress-proxy",
@@ -561,6 +567,7 @@ multirun(
         ":push_egress-proxy",
         ":push_eri",
         ":push_eri-restate",
+        ":push_git-sync-trigger",
         ":push_github-runner",
         ":push_haro",
         ":push_infisical-mcp",
@@ -594,6 +601,7 @@ multirun(
         ":load_egress-proxy",
         ":load_eri",
         ":load_eri-restate",
+        ":load_git-sync-trigger",
         ":load_github-runner",
         ":load_haro",
         ":load_infisical-mcp",
