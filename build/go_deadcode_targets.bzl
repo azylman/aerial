@@ -47,6 +47,8 @@ GO_DEADCODE_TARGETS = [
     "//pkg/githubapitest:githubapitest_test",
     "//pkg/githubauth:githubauth",
     "//pkg/githubauth:githubauth_test",
+    "//pkg/gitsyncwatch:gitsyncwatch",
+    "//pkg/gitsyncwatch:gitsyncwatch_test",
     "//pkg/hermetictest:hermetictest",
     "//pkg/hermetictest:hermetictest_test",
     "//pkg/httpkit:httpkit",

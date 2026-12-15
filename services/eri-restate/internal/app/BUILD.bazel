@@ -12,6 +12,7 @@ go_library(
     visibility = ["//services/eri-restate:__subpackages__"],
     deps = [
         "//pkg/agent",
+        "//pkg/gitsyncwatch",
         "//pkg/httpkit",
         "//pkg/k8sauth",
         "//pkg/pgutil",

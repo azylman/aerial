@@ -19,6 +19,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/azylman/aerial/pkg/githubauth"
+	"github.com/azylman/aerial/pkg/gitsyncwatch"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/services/egress-proxy/internal/oauthbroker"
@@ -618,7 +619,17 @@ func Run(ctx context.Context, cfg ServerConfig, appCfg *config.Config, proxyLn, 
 
 	reloadFn := makeReloadFunc(runCtx, appCfg, oauthState, cfg, os.Getenv, tokenSrc)
 	reloadTrigger := bootstrap.NewReloadTrigger(runCtx, reloadFn)
-	defer func() { <-reloadTrigger.Done() }()
+	watchDone := make(chan struct{})
+	go func() {
+		defer close(watchDone)
+		gitsyncwatch.Watch(runCtx, []string{"/share/aerial-config"}, gitsyncwatch.DefaultInterval, func(string) {
+			reloadTrigger.Trigger()
+		})
+	}()
+	defer func() {
+		<-reloadTrigger.Done()
+		<-watchDone
+	}()
 	defer cancelRun()
 
 	var err error

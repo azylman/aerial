@@ -21,6 +21,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/githubauth"
+	"github.com/azylman/aerial/pkg/gitsyncwatch"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/pubsub"
@@ -655,6 +656,19 @@ func RunServer(ctx context.Context, cfgSrc *httpkit.Reloadable[config.Config], o
 	mux := http.NewServeMux()
 	mux.Handle("POST /-/reload", cfgSrc.Handler("synapse"))
 	mux.Handle("/", server.Routes())
+	watchDone := make(chan struct{})
+	go func() {
+		defer close(watchDone)
+		gitsyncwatch.Watch(ctx, []string{"/share/aerial-config"}, gitsyncwatch.DefaultInterval, func(path string) {
+			if _, err := cfgSrc.Reload(); err != nil {
+				log.Printf("[synapse] config reload on %s failed: %v", path, err)
+			}
+		})
+	}()
+	defer func() {
+		cancel()
+		<-watchDone
+	}()
 	httpServer := &http.Server{
 		Handler:      mux,
 		ReadTimeout:  15 * time.Second,
