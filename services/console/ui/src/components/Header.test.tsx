@@ -41,6 +41,7 @@ function badges(): Record<string, string | null> {
 
 describe('Header', () => {
   beforeEach(() => {
+    vi.stubGlobal('matchMedia', undefined);
     window.localStorage.clear();
     document.cookie = 'theme=; path=/; max-age=0';
     delete document.documentElement.dataset.theme;
@@ -49,7 +50,10 @@ describe('Header', () => {
     window.history.replaceState(null, '', '/console/next/');
     iconRenders.length = 0;
   });
-  afterEach(cleanup);
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    cleanup();
+  });
 
   it('matches the static header before any data arrives', () => {
     render(<Header />);
