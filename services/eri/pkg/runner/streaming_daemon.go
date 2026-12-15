@@ -588,6 +588,11 @@ func (d *StreamingDaemon) handleStdoutEOF(err error) {
 	d.mu.Lock()
 	d.state = StateClosed
 	d.mu.Unlock()
+	if d.handle != nil {
+		if killErr := d.handle.Kill(); killErr != nil {
+			log.Printf("[StreamingDaemon] Warning: failed to kill process handle on stdout EOF: %v", killErr)
+		}
+	}
 	d.inflightMu.Lock()
 	remaining, dangling := d.inflight, d.drainInFlightToolsLocked()
 	d.inflight = nil
