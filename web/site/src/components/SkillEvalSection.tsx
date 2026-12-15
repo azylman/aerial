@@ -15,7 +15,7 @@ export interface SkillCategoryFilter {
   label: string;
 }
 
-export interface BattleTestedSkill {
+export interface EngineeringSkill {
   id: string;
   name: string;
   category: Exclude<SkillCategoryId, 'all'>;
@@ -33,7 +33,7 @@ export const SKILL_CATEGORIES: readonly SkillCategoryFilter[] = [
   { id: 'ui-docs', label: 'UI & Docs' },
 ] as const;
 
-export const BATTLE_TESTED_SKILLS: readonly BattleTestedSkill[] = [
+export const ENGINEERING_SKILLS: readonly EngineeringSkill[] = [
   {
     id: 'system-design-resilience',
     name: 'System Design & Resilience',
@@ -198,14 +198,14 @@ export function SkillEvalSection() {
 
   const visibleSkills =
     activeCategory === 'all'
-      ? BATTLE_TESTED_SKILLS
-      : BATTLE_TESTED_SKILLS.filter((skill) => skill.category === activeCategory);
+      ? ENGINEERING_SKILLS
+      : ENGINEERING_SKILLS.filter((skill) => skill.category === activeCategory);
 
   return (
     <div className="skill-eval-section-container" data-testid="skill-eval-section">
       <div className="skill-eval-section-header">
-        <div className="section-eyebrow">Battle-Tested Skills &amp; RRSI</div>
-        <h2 className="section-title">Battle-Tested Engineering Skills, Hardened via RRSI</h2>
+        <div className="section-eyebrow">Engineering Skills &amp; RRSI</div>
+        <h2 className="section-title">Engineering Skills, Refined via RRSI</h2>
         <p className="section-subtitle">
           Aerial ships eight engineering skills for coding, system design, frontend UI, MCP servers, docs, and
           operations. Built on{' '}
@@ -218,11 +218,11 @@ export function SkillEvalSection() {
           >
             Google&apos;s RRSI process ↗
           </a>
-          , each skill is hardened through clean-room A/B trials and bounded edits that generalize across engines.
+          , each skill is refined through clean-room A/B trials and bounded edits that generalize across engines.
         </p>
       </div>
 
-      {/* Featured Battle-Tested Skills Catalog */}
+      {/* Featured Engineering Skills Catalog */}
       <div className="skill-eval-catalog" data-testid="skill-eval-catalog">
         <div className="skill-eval-catalog-header">
           <div className="skill-eval-catalog-headings">
@@ -244,13 +244,13 @@ export function SkillEvalSection() {
             </p>
           </div>
 
-          <div className="skill-eval-filter-bar" role="tablist" aria-label="Filter battle-tested skills by discipline">
+          <div className="skill-eval-filter-bar" role="tablist" aria-label="Filter engineering skills by discipline">
             {SKILL_CATEGORIES.map((category) => {
               const isActive = activeCategory === category.id;
               const count =
                 category.id === 'all'
-                  ? BATTLE_TESTED_SKILLS.length
-                  : BATTLE_TESTED_SKILLS.filter((s) => s.category === category.id).length;
+                  ? ENGINEERING_SKILLS.length
+                  : ENGINEERING_SKILLS.filter((s) => s.category === category.id).length;
 
               return (
                 <button
