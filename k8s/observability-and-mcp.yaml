@@ -597,9 +597,9 @@ spec:
         - record: aerial_anomaly_score:host_cpu
           expr: |
             (
-              max(1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[1m]))) * 100
-              - median_over_time((max(1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[1m]))) * 100)[2h])
-            ) / (1.4826 * mad_over_time((max(1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[1m]))) * 100)[2h]) + 1.0)
+              max(1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m]))) * 100
+              - median_over_time((max(1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m]))) * 100)[2h])
+            ) / (1.4826 * mad_over_time((max(1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m]))) * 100)[2h]) + 1.0)
         - record: aerial_anomaly_score:postgres_deadlocks
           expr: |
             (
