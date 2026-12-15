@@ -18,7 +18,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -307,11 +306,12 @@ const (
 	HeadCheckClear   HeadCheckStatus = "clear"
 	HeadCheckBlocked HeadCheckStatus = "blocked"
 	HeadCheckEmpty   HeadCheckStatus = "empty"
+	HeadCheckError   HeadCheckStatus = "error"
 )
 
 // HeadCheckStatus reports whether the commit's check runs are clear, blocked
-// by pending/failed checks (or a non-404 read failure), or empty (no
-// non-ignored check runs registered yet).
+// by pending/failed checks, empty (no non-ignored check runs registered yet),
+// or failed with a retryable read error.
 func (c *GitHubClient) HeadCheckStatus(ctx context.Context, repo, sha string) HeadCheckStatus {
 	repo = strings.TrimSpace(repo)
 	sha = strings.TrimSpace(sha)
@@ -325,6 +325,9 @@ func (c *GitHubClient) HeadCheckStatus(ctx context.Context, repo, sha string) He
 	if gerr := c.getJSON(ctx, path, 2<<20, &resp); gerr != nil {
 		if gerr.NotFound() {
 			return HeadCheckClear
+		}
+		if gerr.Retryable() {
+			return HeadCheckError
 		}
 		return HeadCheckBlocked
 	}
@@ -428,24 +431,6 @@ func (c *GitHubClient) RerunFailedJobs(ctx context.Context, repo string, runID i
 		return nil
 	}
 	return &GitHubError{Status: status, Message: fmt.Sprintf("rerun-failed-jobs returned status %d: %s", status, strings.TrimSpace(string(raw)))}
-}
-
-// EnableAutoMerge enables squash auto-merge on the GitHub pull request
-// identified by nodeID via the GraphQL API.
-func (c *GitHubClient) EnableAutoMerge(ctx context.Context, nodeID string) *GitHubError {
-	err := githubapi.EnablePRAutoMerge(ctx, c.http, c.apiURL, c.token, nodeID)
-	if err == nil {
-		return nil
-	}
-	if se, ok := errors.AsType[*githubapi.StatusError](err); ok {
-		return &GitHubError{
-			Status:      se.StatusCode,
-			Message:     se.Message,
-			RateLimited: se.RateLimited,
-			RetryAfter:  se.RetryAfter,
-		}
-	}
-	return &GitHubError{Message: err.Error()}
 }
 
 // normalizeMergeMethod normalizes a GitHub auto-merge method to one of the

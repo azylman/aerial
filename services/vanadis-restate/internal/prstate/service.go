@@ -626,15 +626,13 @@ func runVerdict[D any](s *PRObjectService, ctx restate.ObjectContext, ev PREvent
 }
 
 // commitConflictPublished records the published conflict SHA and the
-// conflict row status, clears AutoMergeArmed so a subsequent synchronize can
-// re-arm auto-merge, and persists them on apply.
+// conflict row status and persists them on apply.
 func (s *PRObjectService) commitConflictPublished(ctx restate.ObjectContext, st *PRState, ev PREvent) error {
 	out, err := RecordConflictPublished(st, ev)
 	if err != nil || out.Disposition != DispositionApply {
 		return err
 	}
 	st.ApplyRegistryConflict()
-	st.AutoMergeArmed = false
 	restate.Set(ctx, s.stateKey, st)
 	return nil
 }
@@ -785,8 +783,8 @@ func (s *PRObjectService) HandleClosed(ctx restate.ObjectContext, ev PREvent) er
 }
 
 // HandleReopened applies one reopen event, reopens the registry row (clearing
-// head-scoped state if the head moved while closed), and enables squash
-// auto-merge on trusted non-draft PRs.
+// head-scoped state if the head moved while closed), and schedules a debounced
+// check-gated merge check.
 func (s *PRObjectService) HandleReopened(ctx restate.ObjectContext, ev PREvent) error {
 	if strings.TrimSpace(ev.Repo) == "" || ev.PRNumber <= 0 {
 		return nil
@@ -799,13 +797,9 @@ func (s *PRObjectService) HandleReopened(ctx restate.ObjectContext, ev PREvent) 
 		return nil
 	}
 	before := snapshotIndexView(st)
-	wasClosed := st.Terminal == TerminalClosed
 	applyEventRow(st, ev)
 	st.Reopen()
 	st.ApplyRegistryReopened(before.head)
-	if wasClosed {
-		st.AutoMergeArmed = false
-	}
 	restate.Set(ctx, s.stateKey, st)
 	if lifecycle := indexLifecycle(before, snapshotIndexView(st)); lifecycle != "" {
 		sendPRIndex(ctx, st, ev, lifecycle)
@@ -813,14 +807,12 @@ func (s *PRObjectService) HandleReopened(ctx restate.ObjectContext, ev PREvent) 
 	s.runEriEffects(ctx, st, ev)
 	s.runFacts(ctx, st, ev.Facts)
 	s.afterCommit(ctx, st)
-	if s.github != nil && !st.Terminal.Absorbing() {
-		s.ensurePRAutoMerge(ctx, st)
-	}
+	s.scheduleAutoMergeStallCheck(ctx, st)
 	return nil
 }
 
-// HandleReadyForReview enables squash auto-merge on a trusted non-draft PR
-// when a draft PR is marked ready for review.
+// HandleReadyForReview schedules a debounced check-gated merge check when a
+// draft PR is marked ready for review.
 func (s *PRObjectService) HandleReadyForReview(ctx restate.ObjectContext, ev PREvent) error {
 	if strings.TrimSpace(ev.Repo) == "" || ev.PRNumber <= 0 {
 		return nil
@@ -832,41 +824,21 @@ func (s *PRObjectService) HandleReadyForReview(ctx restate.ObjectContext, ev PRE
 	if st.ApplyEvent(ev) != DispositionApply {
 		return nil
 	}
-	if s.github != nil && !st.Terminal.Absorbing() {
-		s.ensurePRAutoMerge(ctx, st)
-	}
+	s.scheduleAutoMergeStallCheck(ctx, st)
 	return nil
 }
 
-// HandleAutoMergeDisarmed clears AutoMergeArmed when GitHub reports a
-// bot-attributed or rule-violation auto-merge disable and schedules a delayed
-// re-arm check so solo non-draft PRs do not stay stranded until a future
-// synchronize event.
-func (s *PRObjectService) HandleAutoMergeDisarmed(ctx restate.ObjectContext, ev PREvent) error {
-	if strings.TrimSpace(ev.Repo) == "" || ev.PRNumber <= 0 {
-		return nil
-	}
-	st, err := restate.Get[*PRState](ctx, s.stateKey)
-	if err != nil {
-		return err
-	}
-	if st == nil || st.Terminal.Absorbing() {
-		return nil
-	}
-	if st.ApplyEvent(ev) != DispositionApply {
-		return nil
-	}
-	st.AutoMergeArmed = false
-	restate.Set(ctx, s.stateKey, st)
-	s.scheduleAutoMergeRearm(ctx, st)
+// HandleAutoMergeDisarmed is a no-op retained for rolling-deploy wire
+// continuity while in-flight auto-merge disarm messages from synapse drain.
+func (*PRObjectService) HandleAutoMergeDisarmed(_ restate.ObjectContext, _ PREvent) error {
 	return nil
 }
 
 // HandleOpened applies one pull_request opened event. The agent it carries
 // comes only from the PR-body bot metadata, one of the three authoritative
 // ownership sources, so it claims the owner instead of acting as a hint.
-// The opened fact it carries publishes after the commit, followed by
-// best-effort squash auto-merge enablement.
+// The opened fact it carries publishes after the commit, followed by a
+// debounced check-gated merge check.
 func (s *PRObjectService) HandleOpened(ctx restate.ObjectContext, ev PREvent) error {
 	var committed *PRState
 	if err := s.mutatePREvent(ctx, ev, func(st *PRState) {
@@ -877,68 +849,12 @@ func (s *PRObjectService) HandleOpened(ctx restate.ObjectContext, ev PREvent) er
 	}); err != nil {
 		return err
 	}
-	if s.github != nil && committed != nil && !committed.Terminal.Absorbing() {
-		s.ensurePRAutoMerge(ctx, committed)
-	}
+	s.scheduleAutoMergeStallCheck(ctx, committed)
 	return nil
-}
-
-// ensurePRAutoMerge enables squash auto-merge on GitHub for a trusted,
-// non-draft, same-repo open PR that has not previously been armed. Once
-// auto-merge is enabled (or observed already enabled), AutoMergeArmed is
-// persisted so a deliberate disable or draft hold is never re-armed on
-// subsequent synchronize or ready_for_review events. Failures are logged and
-// never fail the webhook handler.
-func (s *PRObjectService) ensurePRAutoMerge(ctx restate.ObjectContext, st *PRState) {
-	if s.github == nil || st == nil || st.Terminal.Absorbing() || st.AutoMergeArmed {
-		return
-	}
-	gh := journaledGitHub{ctx: ctx, gh: s.github}
-	pr, gerr := gh.FetchPR(ctx, st.Repo, st.PRNumber)
-	if gerr != nil {
-		slog.WarnContext(ctx, "[prstate] fetch pr for auto-merge failed", "pr", prwire.PRObjectKey(st.Repo, st.PRNumber), "error", gerr)
-		return
-	}
-	if pr.AutoMerge != nil {
-		st.AutoMergeArmed = true
-		restate.Set(ctx, s.stateKey, st)
-		s.scheduleAutoMergeStallCheck(ctx, st)
-		return
-	}
-	if !isAutoMergeEligiblePR(pr, st.Repo) {
-		return
-	}
-	trusted := shouldEnablePRAutoMerge(pr, st.Repo, s.trustedBotLogins...)
-	if !trusted && s.trustedBotLoginFn != nil {
-		resolved, rErr := restate.Run(ctx, func(rc restate.RunContext) (string, error) {
-			return strings.TrimSpace(s.trustedBotLoginFn(rc)), nil
-		}, restate.WithName("resolve-trusted-bot-login"))
-		if rErr != nil {
-			slog.WarnContext(ctx, "[prstate] resolve trusted bot login failed", "pr", prwire.PRObjectKey(st.Repo, st.PRNumber), "error", rErr)
-			return
-		}
-		if resolved != "" {
-			trusted = shouldEnablePRAutoMerge(pr, st.Repo, resolved)
-		}
-	}
-	if !trusted {
-		return
-	}
-	if gerr := gh.EnableAutoMerge(ctx, pr.NodeID); gerr != nil {
-		slog.WarnContext(ctx, "[prstate] enable pr auto-merge failed", "pr", prwire.PRObjectKey(st.Repo, st.PRNumber), "error", gerr)
-		s.scheduleAutoMergeStallCheck(ctx, st)
-		return
-	}
-	st.AutoMergeArmed = true
-	restate.Set(ctx, s.stateKey, st)
-	s.scheduleAutoMergeStallCheck(ctx, st)
 }
 
 func isAutoMergeEligiblePR(pr GitHubPR, repo string) bool {
 	if !strings.EqualFold(strings.TrimSpace(pr.State), stateOpenGitHub) || pr.Merged || pr.Draft {
-		return false
-	}
-	if strings.TrimSpace(pr.NodeID) == "" {
 		return false
 	}
 	return pr.Head.Repo != nil && pr.Base.Repo != nil && githubapi.IsSameRepoPR(pr.Head.Repo.FullName, pr.Base.Repo.FullName, repo)
@@ -1050,7 +966,6 @@ func (s *PRObjectService) HandleSynchronized(ctx restate.ObjectContext, ev PREve
 		// knows the row was in conflict, so the synapse edge never sends a
 		// follow-up HandleConflictResolved.
 		resolveConflict(st)
-		st.AutoMergeArmed = false
 	}
 	st.DisarmDeployFailure()
 	st.ApplyIdentity(ev.Branch, ev.Title)
@@ -1060,9 +975,7 @@ func (s *PRObjectService) HandleSynchronized(ctx restate.ObjectContext, ev PREve
 	}
 	s.runFacts(ctx, st, ev.Facts)
 	s.afterCommit(ctx, st)
-	if s.github != nil && !st.Terminal.Absorbing() {
-		s.ensurePRAutoMerge(ctx, st)
-	}
+	s.scheduleAutoMergeStallCheck(ctx, st)
 	return nil
 }
 

@@ -34,18 +34,20 @@ type mergePRResult struct {
 // fakeGitHub is the hermetic GitHubEffector: canned answers per PR or SHA
 // and an ordered call log.
 type fakeGitHub struct {
-	mu           sync.Mutex
-	prs          []GitHubPR
-	listErr      *GitHubError
-	blocked      map[string]bool
-	emptyChecks  map[string]bool
-	updates      map[int]updateResult
-	fetches      map[int]fetchResult
-	mergeability fetchResult
-	rerunErr     *GitHubError
-	autoMergeErr *GitHubError
-	mergePR      mergePRResult
-	calls        []string
+	mu              sync.Mutex
+	prs             []GitHubPR
+	listErr         *GitHubError
+	blocked         map[string]bool
+	emptyChecks     map[string]bool
+	checkErrors     map[string]bool
+	workflowRuns    map[string][]MetadataWorkflowRun
+	workflowRunsErr *GitHubError
+	updates         map[int]updateResult
+	fetches         map[int]fetchResult
+	mergeability    fetchResult
+	rerunErr        *GitHubError
+	mergePR         mergePRResult
+	calls           []string
 }
 
 func (f *fakeGitHub) record(call string) {
@@ -67,6 +69,9 @@ func (f *fakeGitHub) ListOpenPRs(_ context.Context, repo string) ([]GitHubPR, *G
 
 func (f *fakeGitHub) HeadCheckStatus(_ context.Context, _ string, sha string) HeadCheckStatus {
 	f.record("checks " + sha)
+	if f.checkErrors[sha] {
+		return HeadCheckError
+	}
 	if f.emptyChecks[sha] {
 		return HeadCheckEmpty
 	}
@@ -98,11 +103,6 @@ func (f *fakeGitHub) RerunFailedJobs(_ context.Context, _ string, runID int64) *
 	return f.rerunErr
 }
 
-func (f *fakeGitHub) EnableAutoMerge(_ context.Context, nodeID string) *GitHubError {
-	f.record("automerge " + nodeID)
-	return f.autoMergeErr
-}
-
 func (f *fakeGitHub) MergePR(_ context.Context, _ string, prNumber int, headSHA, mergeMethod string) (MergePROutcome, *GitHubError) {
 	f.record(fmt.Sprintf("merge %d %s %s", prNumber, headSHA, mergeMethod))
 	return f.mergePR.outcome, f.mergePR.err
@@ -124,8 +124,9 @@ func (*fakeGitHub) ListCommitCheckRuns(context.Context, string, string) ([]GitHu
 	return nil, nil
 }
 
-func (*fakeGitHub) ListWorkflowRunsBySHA(context.Context, string, string) ([]MetadataWorkflowRun, *GitHubError) {
-	return nil, nil
+func (f *fakeGitHub) ListWorkflowRunsBySHA(_ context.Context, _ string, sha string) ([]MetadataWorkflowRun, *GitHubError) {
+	f.record("runs " + sha)
+	return f.workflowRuns[sha], f.workflowRunsErr
 }
 
 func (*fakeGitHub) GetCommitParents(context.Context, string, string) (string, []string, *GitHubError) {

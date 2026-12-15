@@ -98,7 +98,7 @@ func (j journaledGitHub) HeadCheckStatus(_ context.Context, repo, sha string) He
 		return j.gh.HeadCheckStatus(rc, repo, sha), nil
 	})
 	if gerr != nil {
-		return HeadCheckBlocked
+		return HeadCheckError
 	}
 	return status
 }
@@ -124,13 +124,6 @@ func (j journaledGitHub) FetchPRMergeability(_ context.Context, repo string, prN
 func (j journaledGitHub) RerunFailedJobs(_ context.Context, repo string, runID int64) *GitHubError {
 	_, gerr := journalGitHub(j.ctx, "github-rerun-failed-jobs", func(rc context.Context) (struct{}, *GitHubError) {
 		return struct{}{}, j.gh.RerunFailedJobs(rc, repo, runID)
-	})
-	return gerr
-}
-
-func (j journaledGitHub) EnableAutoMerge(_ context.Context, nodeID string) *GitHubError {
-	_, gerr := journalGitHub(j.ctx, "github-enable-auto-merge", func(rc context.Context) (struct{}, *GitHubError) {
-		return struct{}{}, j.gh.EnableAutoMerge(rc, nodeID)
 	})
 	return gerr
 }
