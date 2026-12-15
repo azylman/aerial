@@ -99,6 +99,14 @@ func TestInspectGoogleMCPStatus(t *testing.T) {
 			wantStage:   GoogleMCPStageRestarting,
 			wantMsgSub:  "Restarting the Google connector…",
 		},
+		{
+			name:        "terminating pod during rollout returns deploying",
+			statusCode:  http.StatusOK,
+			podBody:     `{"items":[{"metadata":{"name":"google-mcp-1","creationTimestamp":"2026-01-01T00:00:00Z","deletionTimestamp":"2026-01-01T00:00:05Z"},"status":{"containerStatuses":[{"name":"google-mcp","state":{"terminated":{"exitCode":1,"reason":"Error"}}}]}}]}`,
+			wantPresent: false,
+			wantStage:   GoogleMCPStageDeploying,
+			wantMsgSub:  "Starting the Google connector…",
+		},
 	}
 
 	for _, tc := range tests {

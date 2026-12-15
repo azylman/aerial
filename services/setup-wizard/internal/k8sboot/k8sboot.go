@@ -941,6 +941,7 @@ type podItem struct {
 	Metadata struct {
 		Name              string `json:"name"`
 		CreationTimestamp string `json:"creationTimestamp"`
+		DeletionTimestamp string `json:"deletionTimestamp"`
 	} `json:"metadata"`
 	Status struct {
 		ContainerStatuses []podContainerStatus `json:"containerStatuses"`
@@ -972,7 +973,8 @@ func (c *Client) InspectTailscaleFunnelHealth(ctx context.Context) (TailscaleFun
 	if err := json.Unmarshal(body, &list); err != nil {
 		return TailscaleFunnelHealth{}, oops.In(errDomain).Wrapf(err, "decode tailscale-funnel pod list")
 	}
-	if len(list.Items) == 0 {
+	active := activePods(list.Items)
+	if len(active) == 0 {
 		stage, stageMsg := classifyTailscaleFunnelProgress(false, nil, "", false)
 		return TailscaleFunnelHealth{
 			PodPresent:   false,
@@ -981,7 +983,7 @@ func (c *Client) InspectTailscaleFunnelHealth(ctx context.Context) (TailscaleFun
 		}, nil
 	}
 
-	newest := pickNewestPod(list.Items)
+	newest := pickNewestPod(active)
 	health := TailscaleFunnelHealth{PodPresent: true}
 	var certReady bool
 	if state, stateErr := c.readTailscaleFunnelState(ctx); stateErr == nil {
@@ -1065,7 +1067,8 @@ func (c *Client) InspectGoogleMCPStatus(ctx context.Context) (GoogleMCPPodStatus
 	if err := json.Unmarshal(body, &list); err != nil {
 		return GoogleMCPPodStatus{}, oops.In(errDomain).Wrapf(err, "decode google-mcp pod list")
 	}
-	if len(list.Items) == 0 {
+	active := activePods(list.Items)
+	if len(active) == 0 {
 		return GoogleMCPPodStatus{
 			PodPresent: false,
 			Stage:      GoogleMCPStageDeploying,
@@ -1073,7 +1076,7 @@ func (c *Client) InspectGoogleMCPStatus(ctx context.Context) (GoogleMCPPodStatus
 		}, nil
 	}
 
-	newest := pickNewestPod(list.Items)
+	newest := pickNewestPod(active)
 	statuses := newest.Status.ContainerStatuses
 	if len(statuses) == 0 {
 		return GoogleMCPPodStatus{
@@ -1186,6 +1189,17 @@ func classifyTailscaleFunnelProgress(podPresent bool, statuses []podContainerSta
 		return FunnelStageOnline, "Tailscale Funnel is online."
 	}
 	return stage, msg
+}
+
+func activePods(items []podItem) []podItem {
+	active := make([]podItem, 0, len(items))
+	for _, item := range items {
+		if strings.TrimSpace(item.Metadata.DeletionTimestamp) != "" {
+			continue
+		}
+		active = append(active, item)
+	}
+	return active
 }
 
 func pickNewestPod(items []podItem) podItem {

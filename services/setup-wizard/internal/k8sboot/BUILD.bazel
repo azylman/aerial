@@ -19,6 +19,7 @@ go_test(
         "google_mcp_test.go",
         "k8sboot_test.go",
         "prepull_test.go",
+        "tailscale_funnel_test.go",
     ],
     embed = [":k8sboot"],
     deps = [
