@@ -10,7 +10,7 @@ delete_if_exists() {
   desc_err="$("${desc_cmd[@]}" 2>&1)" || desc_rc=$?
   if [[ "${desc_rc}" -eq 0 ]]; then
     "${del_cmd[@]}"
-  elif grep -qiE 'not[ _]found|does not exist|may not exist' <<<"${desc_err}"; then
+  elif grep -qiE 'not[ _]found|does not exist' <<<"${desc_err}"; then
     echo "  (not found, skipping)"
   else
     echo "${desc_err}" >&2
@@ -75,8 +75,16 @@ teardown_aerial_gcp() {
   delete_if_exists gcloud compute networks describe "${vpc}" --project="${project_id}" -- \
     gcloud compute networks delete "${vpc}" --project="${project_id}" --quiet
   echo "[5/5] Deleting service account '${sa}'..."
-  delete_if_exists gcloud iam service-accounts describe "${sa}" --project="${project_id}" -- \
+  local sa_out="" sa_rc=0
+  sa_out="$(gcloud iam service-accounts list --project="${project_id}" --filter="email=${sa}" --format='value(email)' 2>&1)" || sa_rc=$?
+  if [[ "${sa_rc}" -ne 0 ]]; then
+    echo "${sa_out}" >&2
+    return "${sa_rc}"
+  elif [[ -n "${sa_out}" ]]; then
     gcloud iam service-accounts delete "${sa}" --project="${project_id}" --quiet
+  else
+    echo "  (not found, skipping)"
+  fi
   echo "Aerial GCP teardown complete."
 }
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then teardown_aerial_gcp "$@"; fi

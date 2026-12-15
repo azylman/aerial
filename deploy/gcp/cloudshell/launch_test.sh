@@ -54,6 +54,7 @@ case "${1:-} ${2:-} ${3:-} ${4:-}" in
   "compute firewall-rules describe "*) [[ -f "${STATE_DIR}/fw" ]] || not_found ;;
   "compute firewall-rules create "*) touch "${STATE_DIR}/fw" ;;
   "compute firewall-rules delete "*) rm -f "${STATE_DIR}/fw" ;;
+  "iam service-accounts list "*) [[ -f "${STATE_DIR}/sa" ]] && echo "aerial-node@test-proj-123.iam.gserviceaccount.com" || true ;;
   "iam service-accounts describe "*) [[ -f "${STATE_DIR}/sa" ]] || { echo "ERROR: PERMISSION_DENIED: denied on resource (or it may not exist)." >&2; exit 1; } ;;
   "iam service-accounts create "*) touch "${STATE_DIR}/sa" ;;
   "iam service-accounts delete "*) rm -f "${STATE_DIR}/sa" ;;
@@ -77,8 +78,8 @@ grep -q -- '--region=europe-west1' "${S1}/gcloud.log"
 [[ "$(cat "${S1}/tunnel.args")" == *"aerial-node europe-west1-b test-proj-123 198.51.100.10 https://8080-cs.example.com/setup 8080-cs.example.com"* ]]
 
 # 2b. Re-running with no flags discovers VM across zones and reconnects without creating; mismatch fails cleanly without unbound variable.
-err_out="$(run_in_sandbox "${S1}/deploy/gcp/cloudshell/launch.sh" --zone us-east1-b 2>&1 || true)"
-[[ "${err_out}" != *"unbound variable"* ]]
+if err_out="$(run_in_sandbox "${S1}/deploy/gcp/cloudshell/launch.sh" --zone us-east1-b 2>&1)"; then echo "FAIL: launch.sh should fail on --zone mismatch" >&2; exit 1; fi
+[[ "${err_out}" == *"differs from --zone"* && "${err_out}" != *"unbound variable"* ]]
 : > "${S1}/gcloud.log"; : > "${S1}/tunnel.args"
 run_in_sandbox "${S1}/deploy/gcp/cloudshell/launch.sh"
 assert_no_match '^(services enable|compute .* create|iam .* create) ' "${S1}/gcloud.log"
