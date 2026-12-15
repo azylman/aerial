@@ -3053,30 +3053,12 @@ summary:focus-visible,
   gap: 1.25rem;
 }
 
-.setup-checklist {
-  margin: 0;
-  padding-left: 1.35rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  font-size: 0.9375rem;
-  color: var(--ae-ink);
-  line-height: 1.55;
-}
-
-.setup-checklist li::marker {
-  color: var(--ae-accent);
-  font-weight: 700;
-}
-
-.setup-checklist a,
 .notes-list a {
   color: var(--ae-accent);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
-.setup-checklist a:hover,
 .notes-list a:hover {
   opacity: 0.85;
 }

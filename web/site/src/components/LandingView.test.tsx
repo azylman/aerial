@@ -336,7 +336,7 @@ describe('QuickstartSteps Component', () => {
     cleanup();
   });
 
-  it('renders full setup guide with all 4 platform tabs, keyboard nav, GCP CTA, and per-platform clipboard copy', async () => {
+  it('renders streamlined setup guide with all 4 platform tabs, keyboard nav, GCP CTA, and per-platform clipboard copy', async () => {
     const writeTextMock = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, {
       clipboard: {
@@ -347,12 +347,10 @@ describe('QuickstartSteps Component', () => {
     render(<QuickstartSteps />);
 
     expect(screen.getByTestId('step-card-1')).toBeTruthy();
-    expect(screen.getByTestId('step-checklist-1')).toBeTruthy();
-    expect(screen.getByTestId('step-card-2')).toBeTruthy();
-    expect(screen.getByTestId('step-checklist-2')).toBeTruthy();
-    expect(screen.getByTestId('step-card-3')).toBeTruthy();
-    expect(screen.queryByTestId('copy-btn-1')).toBeNull();
-    expect(screen.queryByTestId('copy-btn-2')).toBeNull();
+    expect(screen.queryByTestId('step-card-2')).toBeNull();
+    expect(screen.queryByTestId('step-card-3')).toBeNull();
+    expect(screen.queryByTestId('step-checklist-1')).toBeNull();
+    expect(screen.queryByTestId('step-checklist-2')).toBeNull();
 
     // Verify all 4 platform tabs render and switch panels cleanly
     expect(QUICKSTART_PLATFORMS).toHaveLength(4);
@@ -392,9 +390,9 @@ describe('QuickstartSteps Component', () => {
     expect(screen.getByTestId('quickstart-tab-gcp').getAttribute('aria-selected')).toBe('true');
 
     // Copy GCP command, then switch to Linux and verify copied state is isolated per platform
-    const copyBtn3 = screen.getByTestId('copy-btn-3');
+    const copyBtn1 = screen.getByTestId('copy-btn-1');
     await act(async () => {
-      fireEvent.click(copyBtn3);
+      fireEvent.click(copyBtn1);
     });
     expect(writeTextMock).toHaveBeenCalledWith(GCP_LAUNCH_COMMAND);
     expect(screen.getByText('Copied to Clipboard!')).toBeTruthy();
@@ -404,7 +402,7 @@ describe('QuickstartSteps Component', () => {
 
     // Click copy button on Linux tab
     await act(async () => {
-      fireEvent.click(screen.getByTestId('copy-btn-3'));
+      fireEvent.click(screen.getByTestId('copy-btn-1'));
     });
     expect(writeTextMock).toHaveBeenCalledWith(LINUX_INSTALL_COMMAND);
     expect(screen.getByText('Copied to Clipboard!')).toBeTruthy();
@@ -414,7 +412,7 @@ describe('QuickstartSteps Component', () => {
       vi.advanceTimersByTime(2000);
     });
     await act(async () => {
-      fireEvent.click(screen.getByTestId('copy-btn-3'));
+      fireEvent.click(screen.getByTestId('copy-btn-1'));
     });
 
     // 1000ms later (3000ms after first click), should STILL be copied
@@ -440,7 +438,7 @@ describe('QuickstartSteps Component', () => {
 
     const { unmount } = render(<QuickstartSteps />);
 
-    const copyBtn = screen.getByTestId('copy-btn-3');
+    const copyBtn = screen.getByTestId('copy-btn-1');
     await act(async () => {
       fireEvent.click(copyBtn);
     });

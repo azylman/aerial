@@ -35,7 +35,7 @@ export const WORKS_WITH_GROUPS: readonly WorksWithGroup[] = [
 ] as const;
 
 export const PILLAR_CARDS: readonly PillarCard[] = [
-  { id: 'platform', title: 'Homelab Application Platform', description: 'Declarative Kubernetes foundation for stateful apps, durable workflows, and unified telemetry.', specs: [
+  { id: 'platform', title: 'Personal Application Platform', description: 'Declarative Kubernetes foundation for stateful apps, durable workflows, and unified telemetry.', specs: [
     { id: 'storage-search', capability: 'Storage & Search', tech: 'Postgres 19 + pgvector', detail: 'App data, session state & hybrid semantic search' },
     { id: 'workflows-events', capability: 'Workflows & Events', tech: 'Restate + NATS', detail: 'Crash-safe task replay, work queues & webhook fan-out' },
     { id: 'gitops-secrets', capability: 'GitOps & Secrets', tech: 'Flux CD + Infisical', detail: 'Automatic deployment on merge & in-memory secret syncing' },
@@ -158,7 +158,7 @@ function InstallPill({
           </button>
           {jumpHref && (
             <a href={jumpHref} className="install-guide-link" data-testid={jumpTestId}>
-              Full Guide ↓
+              Setup Guide ↓
             </a>
           )}
         </div>
@@ -187,9 +187,9 @@ export function LandingView() {
           <span>•</span>
           <span>Self-Hosted on Kubernetes</span>
         </div>
-        <h1 className="hero-title">Homelab Application Platform, Software Factory & AI Agent</h1>
+        <h1 className="hero-title">Personal Application Platform, Software Factory & AI Agent</h1>
         <p className="hero-subtitle">
-          A self-hosted platform where multiple AI agents manage everyday tasks, automate web and phone errands, and build and operate stateful homelab apps.
+          A self-hosted platform where multiple AI agents manage everyday tasks, automate web and phone errands, and build and operate your own stateful apps.
           Talk over Discord or voice to browse the web, schedule persistent routines, or dispatch parallel coding agents to ship multi-PR builds via push GitOps.
         </p>
 

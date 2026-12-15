@@ -1,7 +1,7 @@
 {
   "name": "Aerial",
   "short_name": "Aerial",
-  "description": "Homelab Application Platform, Software Factory & AI Agent",
+  "description": "Personal Application Platform, Software Factory & AI Agent",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#181825",
