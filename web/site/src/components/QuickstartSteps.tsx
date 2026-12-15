@@ -174,7 +174,7 @@ export function QuickstartSteps() {
                       <code>./deploy/gcp/cloudshell/launch.sh</code> to boot the public pre-baked
                       golden image (<code>aerial-public/aerial-k3s-ubuntu-2604-amd64</code> with k3s, Setup Wizard, and
                       all 4 CLI harnesses pre-loaded), secure SSH via IAP with zero public ingress ports, and open the
-                      Setup Wizard over Web Preview in ~5–6 minutes (~$43/mo on-demand or ~$30.50/mo 1-year CUD).
+                      Setup Wizard over Web Preview in ~5–6 minutes (~$58/mo on-demand or ~$40/mo 1-year CUD).
                     </p>
                     <div className="deploy-option-actions">
                       <a

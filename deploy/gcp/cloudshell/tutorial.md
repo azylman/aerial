@@ -2,7 +2,7 @@
 
 ## Overview
 
-This walkthrough provisions a zero-trust, single-node **k3s** Aerial instance on Compute Engine (`e2-custom-medium-8192`, Ubuntu 26.04 LTS, Cloud NGFW + Secure Tags, IAP-only SSH) and tunnels you straight into the First-Boot Setup Wizard.
+This walkthrough provisions a zero-trust, single-node **k3s** Aerial instance on Compute Engine (`e2-standard-2`, Ubuntu 26.04 LTS, Cloud NGFW + Secure Tags, IAP-only SSH) and tunnels you straight into the First-Boot Setup Wizard.
 
 Click **Start** below to pick a billing-enabled GCP project and run the launcher, or run `./deploy/gcp/cloudshell/launch.sh` directly in the terminal at any time.
 

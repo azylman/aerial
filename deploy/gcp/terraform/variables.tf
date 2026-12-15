@@ -30,7 +30,7 @@ variable "subnet_cidr" {
 variable "machine_type" {
   description = "GCE machine type for the Aerial single-node k3s VM."
   type        = string
-  default     = "e2-custom-medium-8192"
+  default     = "e2-standard-2"
 }
 
 variable "boot_disk_size_gb" {
