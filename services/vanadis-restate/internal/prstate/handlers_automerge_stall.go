@@ -13,14 +13,11 @@ import (
 
 const (
 	// AutoMergeStallCheckDelay is the debounce window before PRObject
-	// inspects GitHub for a stalled auto-merge after a qualifying check,
-	// approval, or auto-merge arming event.
-	AutoMergeStallCheckDelay = 90 * time.Second
+	// inspects GitHub for a check-gated merge after a qualifying PR, check,
+	// or approval event.
+	AutoMergeStallCheckDelay = 20 * time.Second
 
-	// AutoMergeRearmDelay is the short backoff before PRObject attempts to
-	// re-arm squash auto-merge after GitHub disarms it on a transient ruleset race.
-	AutoMergeRearmDelay = 20 * time.Second
-
+	autoMergeEmptyCheckGraceDelay   = 60 * time.Second
 	autoMergeStallUnknownRetryDelay = 60 * time.Second
 	maxAutoMergeStallUnknownRetries = 2
 	maxAutoMergeStallMergeRetries   = 3
@@ -39,20 +36,18 @@ func init() {
 // HandleAutoMergeStallCheck. Seq debounces bursts of passing checks so only
 // the final timer queries GitHub.
 type AutoMergeStallCheckRequest struct {
-	Repo        string `json:"repo"`
-	PRNumber    int    `json:"pr_number"`
-	HeadSHA     string `json:"head_sha"`
-	ReopenEpoch uint64 `json:"reopen_epoch"`
-	Seq         uint64 `json:"seq"`
-	Attempt     int    `json:"attempt"`
-	Rearm       bool   `json:"rearm,omitempty"`
+	Repo                string `json:"repo"`
+	PRNumber            int    `json:"pr_number"`
+	HeadSHA             string `json:"head_sha"`
+	ReopenEpoch         uint64 `json:"reopen_epoch"`
+	Seq                 uint64 `json:"seq"`
+	Attempt             int    `json:"attempt"`
+	EmptyCheckGraceDone bool   `json:"empty_check_grace_done,omitempty"`
 }
 
 // scheduleAutoMergeStallCheck increments the debounce sequence, persists st,
 // and schedules a delayed HandleAutoMergeStallCheck self-send on an open PR
-// with a usable head SHA. Live GitHub auto-merge eligibility is verified in
-// HandleAutoMergeStallCheck so externally armed or pre-existing PRs are not
-// skipped when local AutoMergeArmed is false.
+// with a usable head SHA.
 func (s *PRObjectService) scheduleAutoMergeStallCheck(ctx restate.ObjectContext, st *PRState) {
 	if s.github == nil || st == nil || st.Terminal.Absorbing() || usableHeadSHA(st.HeadSHA) == "" {
 		return
@@ -68,29 +63,6 @@ func (s *PRObjectService) scheduleAutoMergeStallCheck(ctx restate.ObjectContext,
 			Seq:         st.AutoMergeStallCheckSeq,
 		},
 		restate.WithDelay(AutoMergeStallCheckDelay),
-	)
-}
-
-// scheduleAutoMergeRearm increments the debounce sequence, persists st, and
-// schedules a delayed HandleAutoMergeStallCheck self-send with Rearm enabled
-// so a transient auto-merge disarm on a solo non-draft PR re-arms without
-// waiting for a future synchronize event.
-func (s *PRObjectService) scheduleAutoMergeRearm(ctx restate.ObjectContext, st *PRState) {
-	if s.github == nil || st == nil || st.Terminal.Absorbing() || usableHeadSHA(st.HeadSHA) == "" {
-		return
-	}
-	st.AutoMergeStallCheckSeq++
-	restate.Set(ctx, s.stateKey, st)
-	restate.ObjectSend(ctx, prwire.PRObjectServiceName, prwire.PRObjectKey(st.Repo, st.PRNumber), prwire.PRHandlerAutoMergeStallCheck).Send(
-		AutoMergeStallCheckRequest{
-			Repo:        st.Repo,
-			PRNumber:    st.PRNumber,
-			HeadSHA:     st.HeadSHA,
-			ReopenEpoch: st.ReopenEpoch,
-			Seq:         st.AutoMergeStallCheckSeq,
-			Rearm:       true,
-		},
-		restate.WithDelay(AutoMergeRearmDelay),
 	)
 }
 
@@ -139,12 +111,6 @@ func (s *PRObjectService) HandleAutoMergeStallCheck(ctx restate.ObjectContext, r
 			"pr", prwire.PRObjectKey(req.Repo, req.PRNumber), "head_sha", req.HeadSHA, "attempt", req.Attempt, "error", gerr)
 		return nil
 	}
-	if req.Rearm && pr.AutoMerge == nil {
-		if isPROpenAtHead(pr, req.HeadSHA) && !st.AutoMergeArmed {
-			s.ensurePRAutoMerge(ctx, st)
-		}
-		return nil
-	}
 	return s.handleStallCheckPR(ctx, st, gh, pr, req)
 }
 
@@ -161,11 +127,53 @@ func (s *PRObjectService) handleStallCheckPR(ctx restate.ObjectContext, st *PRSt
 	if isPRDirty(pr) {
 		return s.publishObservedConflict(ctx, st, pr, req)
 	}
-	if pr.AutoMerge == nil || !isPRCleanForMerge(pr) {
+	if !isAutoMergeEligiblePR(pr, req.Repo) {
 		return nil
 	}
-	executeAutoMergeStallMerge(ctx, gh, req, normalizeMergeMethod(pr.AutoMerge.MergeMethod))
+	if !s.isTrustedAutoMergeAuthor(ctx, pr, req.Repo, req.PRNumber) {
+		return nil
+	}
+	if !isPRCleanForMerge(pr) {
+		return nil
+	}
+	switch gh.HeadCheckStatus(ctx, req.Repo, req.HeadSHA) {
+	case HeadCheckClear:
+		executeAutoMergeStallMerge(ctx, gh, req, "squash")
+	case HeadCheckEmpty:
+		if !req.EmptyCheckGraceDone {
+			next := req
+			next.EmptyCheckGraceDone = true
+			restate.ObjectSend(ctx, prwire.PRObjectServiceName, prwire.PRObjectKey(req.Repo, req.PRNumber), prwire.PRHandlerAutoMergeStallCheck).Send(
+				next,
+				restate.WithDelay(autoMergeEmptyCheckGraceDelay),
+			)
+			return nil
+		}
+		executeAutoMergeStallMerge(ctx, gh, req, "squash")
+	case HeadCheckBlocked:
+		return nil
+	}
 	return nil
+}
+
+func (s *PRObjectService) isTrustedAutoMergeAuthor(ctx restate.ObjectContext, pr GitHubPR, repo string, prNumber int) bool {
+	if shouldEnablePRAutoMerge(pr, repo, s.trustedBotLogins...) {
+		return true
+	}
+	if s.trustedBotLoginFn == nil {
+		return false
+	}
+	resolved, err := restate.Run(ctx, func(rc restate.RunContext) (string, error) {
+		return strings.TrimSpace(s.trustedBotLoginFn(rc)), nil
+	}, restate.WithName("resolve-trusted-bot-login"))
+	if err != nil {
+		slog.WarnContext(ctx, "[prstate] resolve trusted bot login failed", "pr", prwire.PRObjectKey(repo, prNumber), "error", err)
+		return false
+	}
+	if resolved == "" {
+		return false
+	}
+	return shouldEnablePRAutoMerge(pr, repo, resolved)
 }
 
 func executeAutoMergeStallMerge(ctx restate.ObjectContext, gh GitHubEffector, req AutoMergeStallCheckRequest, method string) {

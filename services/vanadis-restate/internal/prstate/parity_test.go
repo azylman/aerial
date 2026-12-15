@@ -351,10 +351,6 @@ func (s *paritySim) RerunFailedJobs(context.Context, string, int64) *GitHubError
 	return nil
 }
 
-func (*paritySim) EnableAutoMerge(context.Context, string) *GitHubError {
-	return nil
-}
-
 func (*paritySim) MergePR(context.Context, string, int, string, string) (MergePROutcome, *GitHubError) {
 	return MergePRBlocked, nil
 }

@@ -2,7 +2,6 @@ package prstate
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"reflect"
@@ -838,74 +837,56 @@ func TestPRObjectService_HandleDeploySuccess_Sweep(t *testing.T) {
 	}
 }
 
-func autoMergeTestPR(mod func(*GitHubPR)) GitHubPR {
-	p := GitHubPR{
-		NodeID:            "PR_kwDO12345",
-		Number:            101,
-		State:             "open",
-		AuthorAssociation: "OWNER",
-		User:              GitHubUser{Login: "azylman"},
-		Head:              GitHubPRRef{Ref: "feat-1", SHA: "h1", Repo: &GitHubPRRepo{FullName: "azylman/aerial"}},
-		Base:              GitHubPRRef{Ref: "main", Repo: &GitHubPRRepo{FullName: "azylman/aerial"}},
-	}
-	if mod != nil {
-		mod(&p)
-	}
-	return p
-}
-
-func forkedRepoSameRepoPR(t *testing.T) GitHubPR {
-	t.Helper()
-	var pr GitHubPR
-	err := json.Unmarshal([]byte(`{
-		"node_id": "PR_kwDO12345",
-		"number": 101,
-		"state": "open",
-		"author_association": "OWNER",
-		"user": {"login": "azylman"},
-		"head": {"ref": "feat-1", "sha": "h1", "repo": {"fork": true, "full_name": "azylman/aerial"}},
-		"base": {"ref": "main", "repo": {"fork": true, "full_name": "azylman/aerial"}}
-	}`), &pr)
-	require.NoError(t, err)
-	return pr
-}
-
 func TestPRObjectService_HandleOpenedAndReopenedAutoMerge(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name       string
 		reopen     bool
 		seed       *PRState
-		pr         GitHubPR
-		fetchErr   *GitHubError
-		enableErr  *GitHubError
 		wantSet    bool
 		wantHead   string
 		wantStatus string
-		wantCalls  []string
+		wantSends  []sentCall
 	}{
-		{name: "opened trusted pr enables auto-merge", pr: autoMergeTestPR(nil), wantSet: true, wantCalls: []string{"fetch 101", "automerge PR_kwDO12345"}},
-		{name: "reopened closed pr with zero epoch reopens and enables auto-merge", reopen: true, seed: &PRState{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Terminal: TerminalClosed, Status: RegistryStatusClosed, Banner: "old", AutoMergeArmed: true}, pr: autoMergeTestPR(nil), wantSet: true, wantHead: "h1", wantStatus: RegistryStatusOpen, wantCalls: []string{"fetch 101", "automerge PR_kwDO12345"}},
-		{name: "reopened closed pr with prior head drops stale", reopen: true, seed: &PRState{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h2", PriorHeads: []string{"h1"}, Terminal: TerminalClosed}, pr: autoMergeTestPR(nil), wantSet: false, wantCalls: nil},
-		{name: "reopened merged pr stays absorbed", reopen: true, seed: &PRState{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Terminal: TerminalMerged}, pr: autoMergeTestPR(nil), wantSet: false, wantCalls: nil},
-		{name: "unconfigured bot author is rejected", pr: autoMergeTestPR(func(p *GitHubPR) { p.User.Login = "aerial-synapse[bot]"; p.AuthorAssociation = "NONE" }), wantSet: true, wantCalls: []string{"fetch 101"}},
-		{name: "collaborator association is trusted", pr: autoMergeTestPR(func(p *GitHubPR) { p.User.Login = "teammate"; p.AuthorAssociation = "COLLABORATOR" }), wantSet: true, wantCalls: []string{"fetch 101", "automerge PR_kwDO12345"}},
-		{name: "draft pr skips auto-merge", pr: autoMergeTestPR(func(p *GitHubPR) { p.Draft = true }), wantSet: true, wantCalls: []string{"fetch 101"}},
-		{name: "closed or merged pr skips auto-merge", pr: autoMergeTestPR(func(p *GitHubPR) { p.State = "closed" }), wantSet: true, wantCalls: []string{"fetch 101"}},
-		{name: "empty node id skips", pr: autoMergeTestPR(func(p *GitHubPR) { p.NodeID = "" }), wantSet: true, wantCalls: []string{"fetch 101"}},
-		{name: "same-repo pr on forked repo enables auto-merge", pr: forkedRepoSameRepoPR(t), wantSet: true, wantCalls: []string{"fetch 101", "automerge PR_kwDO12345"}},
-		{name: "fork pr skips", pr: autoMergeTestPR(func(p *GitHubPR) { p.Head.Repo.FullName = "contributor/aerial" }), wantSet: true, wantCalls: []string{"fetch 101"}},
-		{name: "cross-repo pr skips", pr: autoMergeTestPR(func(p *GitHubPR) { p.Head.Repo.FullName = "other/aerial" }), wantSet: true, wantCalls: []string{"fetch 101"}},
-		{name: "untrusted author skips", pr: autoMergeTestPR(func(p *GitHubPR) { p.User.Login = "stranger"; p.AuthorAssociation = "NONE" }), wantSet: true, wantCalls: []string{"fetch 101"}},
-		{name: "fetch error does not fail handler", fetchErr: errGHServer, wantSet: true, wantCalls: []string{"fetch 101"}},
+		{
+			name:    "opened pr schedules check-gated merge",
+			wantSet: true,
+			wantSends: []sentCall{{
+				service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerAutoMergeStallCheck,
+				input:   AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 1},
+				delayed: true,
+			}},
+		},
+		{
+			name:       "reopened closed pr with zero epoch reopens and schedules check-gated merge",
+			reopen:     true,
+			seed:       &PRState{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Terminal: TerminalClosed, Status: RegistryStatusClosed, Banner: "old"},
+			wantSet:    true,
+			wantHead:   "h1",
+			wantStatus: RegistryStatusOpen,
+			wantSends: []sentCall{{
+				service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerAutoMergeStallCheck,
+				input:   AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", ReopenEpoch: 1, Seq: 1},
+				delayed: true,
+			}},
+		},
+		{
+			name:    "reopened closed pr with prior head drops stale",
+			reopen:  true,
+			seed:    &PRState{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h2", PriorHeads: []string{"h1"}, Terminal: TerminalClosed},
+			wantSet: false,
+		},
+		{
+			name:    "reopened merged pr stays absorbed",
+			reopen:  true,
+			seed:    &PRState{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Terminal: TerminalMerged},
+			wantSet: false,
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			gh := &fakeGitHub{
-				fetches:      map[int]fetchResult{101: {pr: tc.pr, err: tc.fetchErr}},
-				autoMergeErr: tc.enableErr,
-			}
+			gh := &fakeGitHub{}
 			svc := NewPRObjectService().WithGitHub(gh)
 			var seed *PRState
 			if tc.seed != nil {
@@ -923,7 +904,14 @@ func TestPRObjectService_HandleOpenedAndReopenedAutoMerge(t *testing.T) {
 			}
 			require.NoError(t, err)
 			require.Equal(t, tc.wantSet, rec.setCalled)
-			require.Equal(t, tc.wantCalls, gh.Calls())
+			require.Empty(t, gh.Calls())
+			var stallSends []sentCall
+			for _, s := range rec.sends.snapshot() {
+				if s.method == prwire.PRHandlerAutoMergeStallCheck {
+					stallSends = append(stallSends, s)
+				}
+			}
+			require.Equal(t, tc.wantSends, stallSends)
 			if tc.wantHead != "" {
 				require.NotNil(t, rec.saved)
 				require.Equal(t, tc.wantHead, rec.saved.HeadSHA)
@@ -968,307 +956,54 @@ func TestPRObjectService_ReopenedClosedPRAllowsSubsequentCheckFailure(t *testing
 
 func TestPRObjectService_ReadyForReviewAndSynchronizeAutoMerge(t *testing.T) {
 	t.Parallel()
-	t.Run("ready_for_review enables auto-merge and arms state", func(t *testing.T) {
+	t.Run("ready_for_review schedules check-gated merge", func(t *testing.T) {
 		t.Parallel()
-		gh := &fakeGitHub{fetches: map[int]fetchResult{101: {pr: autoMergeTestPR(nil)}}}
+		gh := &fakeGitHub{}
 		svc := NewPRObjectService().WithGitHub(gh)
 		mc, rec := newStateMock(t, &PRState{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1"})
 		stubRun(mc, true)
 		require.NoError(t, svc.HandleReadyForReview(restate.WithMockContext(mc), PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1"}))
 		require.True(t, rec.setCalled)
-		require.True(t, rec.saved.AutoMergeArmed)
-		require.Equal(t, []string{"fetch 101", "automerge PR_kwDO12345"}, gh.Calls())
-	})
-	t.Run("ready_for_review skips when auto-merge was already armed", func(t *testing.T) {
-		t.Parallel()
-		gh := &fakeGitHub{fetches: map[int]fetchResult{101: {pr: autoMergeTestPR(nil)}}}
-		svc := NewPRObjectService().WithGitHub(gh)
-		mc, rec := newStateMock(t, &PRState{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", AutoMergeArmed: true})
-		stubRun(mc, true)
-		require.NoError(t, svc.HandleReadyForReview(restate.WithMockContext(mc), PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1"}))
-		require.False(t, rec.setCalled)
-		require.Empty(t, gh.Calls())
-	})
-	t.Run("ready_for_review records already-enabled auto-merge without re-enabling", func(t *testing.T) {
-		t.Parallel()
-		gh := &fakeGitHub{fetches: map[int]fetchResult{101: {pr: autoMergeTestPR(func(p *GitHubPR) { p.AutoMerge = &GitHubAutoMerge{MergeMethod: "squash"} })}}}
-		svc := NewPRObjectService().WithGitHub(gh)
-		mc, rec := newStateMock(t, &PRState{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1"})
-		stubRun(mc, true)
-		require.NoError(t, svc.HandleReadyForReview(restate.WithMockContext(mc), PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1"}))
-		require.True(t, rec.setCalled)
-		require.True(t, rec.saved.AutoMergeArmed)
-		require.Equal(t, []string{"fetch 101"}, gh.Calls())
-	})
-	t.Run("ready_for_review enable error leaves auto-merge unarmed", func(t *testing.T) {
-		t.Parallel()
-		gh := &fakeGitHub{fetches: map[int]fetchResult{101: {pr: autoMergeTestPR(nil)}}, autoMergeErr: errGHInvalid}
-		svc := NewPRObjectService().WithGitHub(gh)
-		seed := &PRState{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1"}
-		mc, rec := newStateMock(t, seed)
-		stubRun(mc, true)
-		require.NoError(t, svc.HandleReadyForReview(restate.WithMockContext(mc), PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1"}))
-		require.True(t, rec.setCalled)
-		require.NotNil(t, rec.saved)
-		require.False(t, rec.saved.AutoMergeArmed)
 		require.Equal(t, uint64(1), rec.saved.AutoMergeStallCheckSeq)
-		require.Equal(t, []string{"fetch 101", "automerge PR_kwDO12345"}, gh.Calls())
+		require.Empty(t, gh.Calls())
+		require.Equal(t, []sentCall{{
+			service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerAutoMergeStallCheck,
+			input:   AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 1},
+			delayed: true,
+		}}, rec.sends.snapshot())
 	})
-	t.Run("synchronize enables auto-merge when not yet armed", func(t *testing.T) {
+	t.Run("synchronize schedules check-gated merge", func(t *testing.T) {
 		t.Parallel()
-		gh := &fakeGitHub{fetches: map[int]fetchResult{101: {pr: autoMergeTestPR(nil)}}}
+		gh := &fakeGitHub{}
 		svc := NewPRObjectService().WithGitHub(gh)
 		mc, rec := newStateMock(t, &PRState{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h0"})
 		stubRun(mc, true)
 		require.NoError(t, svc.HandleSynchronized(restate.WithMockContext(mc), PREvent{Repo: "azylman/aerial", PRNumber: 101, BeforeSHA: "h0", HeadSHA: "h1", Branch: "feat-1"}))
 		require.True(t, rec.setCalled)
-		require.True(t, rec.saved.AutoMergeArmed)
-		require.Equal(t, []string{"fetch 101", "automerge PR_kwDO12345"}, gh.Calls())
-	})
-	t.Run("synchronize skips re-arming when auto-merge was already armed", func(t *testing.T) {
-		t.Parallel()
-		gh := &fakeGitHub{fetches: map[int]fetchResult{101: {pr: autoMergeTestPR(nil)}}}
-		svc := NewPRObjectService().WithGitHub(gh)
-		mc, rec := newStateMock(t, &PRState{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h0", AutoMergeArmed: true})
-		stubRun(mc, true)
-		require.NoError(t, svc.HandleSynchronized(restate.WithMockContext(mc), PREvent{Repo: "azylman/aerial", PRNumber: 101, BeforeSHA: "h0", HeadSHA: "h1", Branch: "feat-1"}))
-		require.True(t, rec.setCalled)
+		require.Equal(t, uint64(1), rec.saved.AutoMergeStallCheckSeq)
 		require.Empty(t, gh.Calls())
+		var stallSends []sentCall
+		for _, s := range rec.sends.snapshot() {
+			if s.method == prwire.PRHandlerAutoMergeStallCheck {
+				stallSends = append(stallSends, s)
+			}
+		}
+		require.Equal(t, []sentCall{{
+			service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerAutoMergeStallCheck,
+			input:   AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 1},
+			delayed: true,
+		}}, stallSends)
 	})
 }
 
 func TestPRObjectService_HandleAutoMergeDisarmed(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name      string
-		existing  *PRState
-		ev        PREvent
-		kvFail    bool
-		noKV      bool
-		wantErr   bool
-		wantSet   bool
-		wantArmed bool
-	}{
-		{
-			name:    "malformed event drops before K/V",
-			ev:      PREvent{Repo: "", PRNumber: 101, HeadSHA: "h0"},
-			noKV:    true,
-			wantSet: false,
-		},
-		{
-			name:    "K/V get error surfaces",
-			ev:      PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h0"},
-			kvFail:  true,
-			wantErr: true,
-		},
-		{
-			name:    "nil state is a no-op",
-			ev:      PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h0"},
-			wantSet: false,
-		},
-		{
-			name:      "terminal absorbing state is a no-op",
-			existing:  &PRState{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h0", Terminal: TerminalMerged, AutoMergeArmed: true},
-			ev:        PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h0"},
-			wantSet:   false,
-			wantArmed: true,
-		},
-		{
-			name:      "stale head drops without clearing AutoMergeArmed",
-			existing:  &PRState{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", PriorHeads: []string{"h0"}, AutoMergeArmed: true},
-			ev:        PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h0"},
-			wantSet:   false,
-			wantArmed: true,
-		},
-		{
-			name:      "active PR clears AutoMergeArmed and persists state",
-			existing:  &PRState{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h0", AutoMergeArmed: true},
-			ev:        PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h0"},
-			wantSet:   true,
-			wantArmed: false,
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			mc, rec := stateKV(t, tc.existing, tc.kvFail, tc.noKV)
-			err := NewPRObjectService().WithGitHub(&fakeGitHub{}).HandleAutoMergeDisarmed(restate.WithMockContext(mc), tc.ev)
-			if tc.wantErr {
-				require.Error(t, err)
-				return
-			}
-			require.NoError(t, err)
-			require.Equal(t, tc.wantSet, rec.setCalled)
-			if tc.wantSet {
-				require.NotNil(t, rec.saved)
-				require.Equal(t, tc.wantArmed, rec.saved.AutoMergeArmed)
-				require.Equal(t, uint64(1), rec.saved.AutoMergeStallCheckSeq)
-				require.Equal(t, []sentCall{{
-					service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerAutoMergeStallCheck,
-					input:   AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h0", Seq: 1, Rearm: true},
-					delayed: true,
-				}}, rec.sends.snapshot())
-			} else {
-				require.Empty(t, rec.sends.snapshot())
-			}
-		})
-	}
-}
-
-func TestPRObjectService_AutoMergeResetAndRearmOnSynchronize(t *testing.T) {
-	t.Parallel()
-	t.Run("HandleConflict clears AutoMergeArmed and HandleSynchronized re-arms auto-merge", func(t *testing.T) {
-		t.Parallel()
-		svc := NewPRObjectService()
-		seed := &PRState{
-			Repo:           "azylman/aerial",
-			PRNumber:       101,
-			HeadSHA:        "h0",
-			Status:         RegistryStatusOpen,
-			AutoMergeArmed: true,
-		}
-		mc1, rec1 := newStateMock(t, seed)
-		stubRun(mc1, true)
-		dec, err := svc.HandleConflict(restate.WithMockContext(mc1), PREvent{
-			Repo:     "azylman/aerial",
-			PRNumber: 101,
-			HeadSHA:  "h0",
-		})
-		require.NoError(t, err)
-		require.True(t, dec.ShouldPublish)
-		require.True(t, rec1.setCalled)
-		require.False(t, rec1.saved.AutoMergeArmed)
-		require.Equal(t, RegistryStatusConflict, rec1.saved.Status)
-
-		gh := &fakeGitHub{fetches: map[int]fetchResult{101: {pr: autoMergeTestPR(nil)}}}
-		svcGH := NewPRObjectService().WithGitHub(gh)
-		mc2, rec2 := newStateMock(t, rec1.saved)
-		stubRun(mc2, true)
-		require.NoError(t, svcGH.HandleSynchronized(restate.WithMockContext(mc2), PREvent{
-			Repo:      "azylman/aerial",
-			PRNumber:  101,
-			BeforeSHA: "h0",
-			HeadSHA:   "h1",
-			Branch:    "feat-1",
-		}))
-		require.True(t, rec2.setCalled)
-		require.True(t, rec2.saved.AutoMergeArmed)
-		require.Equal(t, []string{"fetch 101", "automerge PR_kwDO12345"}, gh.Calls())
-	})
-
-	t.Run("HandleAutoMergeDisarmed clears AutoMergeArmed and HandleSynchronized re-arms auto-merge", func(t *testing.T) {
-		t.Parallel()
-		svc := NewPRObjectService()
-		seed := &PRState{
-			Repo:           "azylman/aerial",
-			PRNumber:       101,
-			HeadSHA:        "h0",
-			Status:         RegistryStatusOpen,
-			AutoMergeArmed: true,
-		}
-		mc1, rec1 := newStateMock(t, seed)
-		require.NoError(t, svc.HandleAutoMergeDisarmed(restate.WithMockContext(mc1), PREvent{
-			Repo:     "azylman/aerial",
-			PRNumber: 101,
-			HeadSHA:  "h0",
-		}))
-		require.True(t, rec1.setCalled)
-		require.False(t, rec1.saved.AutoMergeArmed)
-
-		gh := &fakeGitHub{fetches: map[int]fetchResult{101: {pr: autoMergeTestPR(nil)}}}
-		svcGH := NewPRObjectService().WithGitHub(gh)
-		mc2, rec2 := newStateMock(t, rec1.saved)
-		stubRun(mc2, true)
-		require.NoError(t, svcGH.HandleSynchronized(restate.WithMockContext(mc2), PREvent{
-			Repo:      "azylman/aerial",
-			PRNumber:  101,
-			BeforeSHA: "h0",
-			HeadSHA:   "h1",
-			Branch:    "feat-1",
-		}))
-		require.True(t, rec2.setCalled)
-		require.True(t, rec2.saved.AutoMergeArmed)
-		require.Equal(t, []string{"fetch 101", "automerge PR_kwDO12345"}, gh.Calls())
-	})
-}
-
-func TestPRObjectService_EnsurePRAutoMerge_TrustedBotLogin(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name              string
-		authorLogin       string
-		authorAssociation string
-		staticLogins      []string
-		resolvedLogin     string
-		wantResolverCalls int
-		wantAutoMerge     bool
-	}{
-		{
-			name:              "static trusted login skips resolver",
-			authorLogin:       "custom-static[bot]",
-			authorAssociation: "NONE",
-			staticLogins:      []string{"custom-static[bot]"},
-			resolvedLogin:     "other-app[bot]",
-			wantResolverCalls: 0,
-			wantAutoMerge:     true,
-		},
-		{
-			name:              "lazy resolver trusts configured app bot",
-			authorLogin:       "cluster-app[bot]",
-			authorAssociation: "NONE",
-			resolvedLogin:     "cluster-app[bot]",
-			wantResolverCalls: 1,
-			wantAutoMerge:     true,
-		},
-		{
-			name:              "untrusted author with non-matching resolver skips auto-merge",
-			authorLogin:       "stranger[bot]",
-			authorAssociation: "NONE",
-			resolvedLogin:     "cluster-app[bot]",
-			wantResolverCalls: 1,
-			wantAutoMerge:     false,
-		},
-		{
-			name:              "owner login skips resolver",
-			authorLogin:       "azylman",
-			authorAssociation: "NONE",
-			resolvedLogin:     "cluster-app[bot]",
-			wantResolverCalls: 0,
-			wantAutoMerge:     true,
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			pr := autoMergeTestPR(nil)
-			pr.User.Login = tc.authorLogin
-			pr.AuthorAssociation = tc.authorAssociation
-			gh := &fakeGitHub{fetches: map[int]fetchResult{101: {pr: pr}}}
-			resolverCalls := 0
-			svc := NewPRObjectService().
-				WithGitHub(gh).
-				WithTrustedBotLogins(tc.staticLogins...).
-				WithTrustedBotLoginResolver(func(context.Context) string {
-					resolverCalls++
-					return tc.resolvedLogin
-				})
-			mc, rec := newStateMock(t, (*PRState)(nil))
-			stubRun(mc, true)
-			err := svc.HandleOpened(restate.WithMockContext(mc), PREvent{
-				Repo:     "azylman/aerial",
-				PRNumber: 101,
-				HeadSHA:  "h1",
-				Branch:   "feat-1",
-			})
-			require.NoError(t, err)
-			assert.Equal(t, tc.wantResolverCalls, resolverCalls)
-			require.NotNil(t, rec.saved)
-			assert.Equal(t, tc.wantAutoMerge, rec.saved.AutoMergeArmed)
-			if tc.wantAutoMerge {
-				assert.Equal(t, []string{"fetch 101", "automerge PR_kwDO12345"}, gh.Calls())
-			} else {
-				assert.Equal(t, []string{"fetch 101"}, gh.Calls())
-			}
-		})
-	}
+	mc, rec := stateKV(t, (*PRState)(nil), false, true)
+	err := NewPRObjectService().WithGitHub(&fakeGitHub{}).HandleAutoMergeDisarmed(
+		restate.WithMockContext(mc),
+		PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h0"},
+	)
+	require.NoError(t, err)
+	require.False(t, rec.setCalled)
+	require.Empty(t, rec.sends.snapshot())
 }

@@ -43,7 +43,6 @@ type fakeGitHub struct {
 	fetches      map[int]fetchResult
 	mergeability fetchResult
 	rerunErr     *GitHubError
-	autoMergeErr *GitHubError
 	mergePR      mergePRResult
 	calls        []string
 }
@@ -96,11 +95,6 @@ func (f *fakeGitHub) FetchPRMergeability(_ context.Context, _ string, prNumber i
 func (f *fakeGitHub) RerunFailedJobs(_ context.Context, _ string, runID int64) *GitHubError {
 	f.record(fmt.Sprintf("rerun %d", runID))
 	return f.rerunErr
-}
-
-func (f *fakeGitHub) EnableAutoMerge(_ context.Context, nodeID string) *GitHubError {
-	f.record("automerge " + nodeID)
-	return f.autoMergeErr
 }
 
 func (f *fakeGitHub) MergePR(_ context.Context, _ string, prNumber int, headSHA, mergeMethod string) (MergePROutcome, *GitHubError) {

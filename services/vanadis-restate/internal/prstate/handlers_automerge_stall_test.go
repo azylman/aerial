@@ -1,32 +1,34 @@
 package prstate
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	restate "github.com/restatedev/sdk-go"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/prwire"
 )
 
-func stallTestCleanPR(method string) GitHubPR {
+func stallTestCleanPR() GitHubPR {
 	yes := true
 	return GitHubPR{
 		Number:         101,
 		State:          "open",
-		Head:           GitHubPRRef{SHA: "h1"},
+		User:           GitHubUser{Login: "azylman"},
+		Head:           GitHubPRRef{SHA: "h1", Repo: &GitHubPRRepo{FullName: "azylman/aerial"}},
+		Base:           GitHubPRRef{Repo: &GitHubPRRepo{FullName: "azylman/aerial"}},
 		Mergeable:      &yes,
 		MergeableState: "clean",
-		AutoMerge:      &GitHubAutoMerge{MergeMethod: method},
 	}
 }
 
 func stallTestBaseState() *PRState {
 	st := NewPRState("azylman/aerial", 101)
 	st.HeadSHA = "h1"
-	st.AutoMergeArmed = true
 	st.AutoMergeStallCheckSeq = 3
 	return st
 }
@@ -35,6 +37,12 @@ func TestPRObjectService_HandleAutoMergeStallCheck_Guards(t *testing.T) {
 	t.Parallel()
 	yes, no := true, false
 	baseReq := AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3}
+
+	prWith := func(mod func(*GitHubPR)) GitHubPR {
+		pr := stallTestCleanPR()
+		mod(&pr)
+		return pr
+	}
 
 	tests := []struct {
 		name      string
@@ -48,55 +56,66 @@ func TestPRObjectService_HandleAutoMergeStallCheck_Guards(t *testing.T) {
 			name: "superseded seq drops with zero github calls",
 			seed: stallTestBaseState(),
 			req:  AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 2},
-			gh:   &fakeGitHub{mergeability: fetchResult{pr: stallTestCleanPR("squash")}},
+			gh:   &fakeGitHub{mergeability: fetchResult{pr: stallTestCleanPR()}},
 		},
 		{
 			name: "terminal pr drops with zero github calls",
 			seed: func() *PRState { st := stallTestBaseState(); st.MarkTerminal(TerminalMerged); return st }(),
 			req:  baseReq,
-			gh:   &fakeGitHub{mergeability: fetchResult{pr: stallTestCleanPR("squash")}},
+			gh:   &fakeGitHub{mergeability: fetchResult{pr: stallTestCleanPR()}},
 		},
 		{
 			name: "head mismatch drops with zero github calls",
 			seed: func() *PRState { st := stallTestBaseState(); st.HeadSHA = "h2"; return st }(),
 			req:  baseReq,
-			gh:   &fakeGitHub{mergeability: fetchResult{pr: stallTestCleanPR("squash")}},
+			gh:   &fakeGitHub{mergeability: fetchResult{pr: stallTestCleanPR()}},
 		},
 		{
 			name: "reopen epoch mismatch drops with zero github calls",
 			seed: func() *PRState { st := stallTestBaseState(); st.ReopenEpoch = 1; return st }(),
 			req:  baseReq,
-			gh:   &fakeGitHub{mergeability: fetchResult{pr: stallTestCleanPR("squash")}},
+			gh:   &fakeGitHub{mergeability: fetchResult{pr: stallTestCleanPR()}},
 		},
 		{
-			name: "manual auto_merge disable respected",
-			seed: stallTestBaseState(),
-			req:  baseReq,
-			gh: &fakeGitHub{mergeability: fetchResult{pr: func() GitHubPR {
-				pr := stallTestCleanPR("squash")
-				pr.AutoMerge = nil
-				return pr
-			}()}},
+			name:      "untrusted author does not merge",
+			seed:      stallTestBaseState(),
+			req:       baseReq,
+			gh:        &fakeGitHub{mergeability: fetchResult{pr: prWith(func(p *GitHubPR) { p.User.Login = "stranger"; p.AuthorAssociation = "NONE" })}},
 			wantCalls: []string{"mergeability 101"},
 		},
 		{
-			name: "non-clean mergeable state does not merge",
-			seed: stallTestBaseState(),
-			req:  baseReq,
-			gh: &fakeGitHub{mergeability: fetchResult{pr: GitHubPR{
-				Number: 101, State: "open", Head: GitHubPRRef{SHA: "h1"},
-				Mergeable: &yes, MergeableState: "blocked", AutoMerge: &GitHubAutoMerge{MergeMethod: "squash"},
-			}}},
+			name:      "draft pr does not merge",
+			seed:      stallTestBaseState(),
+			req:       baseReq,
+			gh:        &fakeGitHub{mergeability: fetchResult{pr: prWith(func(p *GitHubPR) { p.Draft = true })}},
 			wantCalls: []string{"mergeability 101"},
 		},
 		{
-			name: "unmergeable pr does not merge",
-			seed: stallTestBaseState(),
-			req:  baseReq,
-			gh: &fakeGitHub{mergeability: fetchResult{pr: GitHubPR{
-				Number: 101, State: "open", Head: GitHubPRRef{SHA: "h1"},
-				Mergeable: &no, MergeableState: "clean", AutoMerge: &GitHubAutoMerge{MergeMethod: "squash"},
-			}}},
+			name:      "fork pr does not merge",
+			seed:      stallTestBaseState(),
+			req:       baseReq,
+			gh:        &fakeGitHub{mergeability: fetchResult{pr: prWith(func(p *GitHubPR) { p.Head.Repo = &GitHubPRRepo{FullName: "contributor/aerial"} })}},
+			wantCalls: []string{"mergeability 101"},
+		},
+		{
+			name:      "blocked head checks do not merge",
+			seed:      stallTestBaseState(),
+			req:       baseReq,
+			gh:        &fakeGitHub{mergeability: fetchResult{pr: stallTestCleanPR()}, blocked: map[string]bool{"h1": true}},
+			wantCalls: []string{"mergeability 101", "checks h1"},
+		},
+		{
+			name:      "non-clean mergeable state does not merge",
+			seed:      stallTestBaseState(),
+			req:       baseReq,
+			gh:        &fakeGitHub{mergeability: fetchResult{pr: prWith(func(p *GitHubPR) { p.Mergeable = &yes; p.MergeableState = "blocked" })}},
+			wantCalls: []string{"mergeability 101"},
+		},
+		{
+			name:      "unmergeable pr does not merge",
+			seed:      stallTestBaseState(),
+			req:       baseReq,
+			gh:        &fakeGitHub{mergeability: fetchResult{pr: prWith(func(p *GitHubPR) { p.Mergeable = &no; p.MergeableState = "clean" })}},
 			wantCalls: []string{"mergeability 101"},
 		},
 		{
@@ -167,25 +186,41 @@ func TestPRObjectService_HandleAutoMergeStallCheck_Merge(t *testing.T) {
 		wantRemediatedIncr float64
 	}{
 		{
-			name: "clean stalled pr merges with normalized method and increments counter",
+			name: "clean check-clear pr merges without native auto_merge and increments counter",
 			seed: stallTestBaseState(),
 			req:  baseReq,
 			gh: &fakeGitHub{
-				mergeability: fetchResult{pr: stallTestCleanPR("REBASE")},
+				mergeability: fetchResult{pr: stallTestCleanPR()},
 				mergePR:      mergePRResult{outcome: MergePRMerged},
 			},
-			wantCalls:          []string{"mergeability 101", "merge 101 h1 rebase"},
+			wantCalls:          []string{"mergeability 101", "checks h1", "merge 101 h1 squash"},
 			wantRemediatedIncr: 1,
 		},
 		{
-			name: "externally armed pr with local AutoMergeArmed false still remediates stall",
-			seed: func() *PRState { st := stallTestBaseState(); st.AutoMergeArmed = false; return st }(),
-			req:  baseReq,
+			name: "empty head checks reschedule once with grace flag preserving attempt",
+			seed: stallTestBaseState(),
+			req:  AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3, Attempt: 1},
 			gh: &fakeGitHub{
-				mergeability: fetchResult{pr: stallTestCleanPR("squash")},
+				mergeability: fetchResult{pr: stallTestCleanPR()},
+				emptyChecks:  map[string]bool{"h1": true},
+			},
+			wantCalls: []string{"mergeability 101", "checks h1"},
+			wantSends: []sentCall{{
+				service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerAutoMergeStallCheck,
+				input:   AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3, Attempt: 1, EmptyCheckGraceDone: true},
+				delayed: true,
+			}},
+		},
+		{
+			name: "empty head checks after grace recheck merges via squash",
+			seed: stallTestBaseState(),
+			req:  AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3, EmptyCheckGraceDone: true},
+			gh: &fakeGitHub{
+				mergeability: fetchResult{pr: stallTestCleanPR()},
+				emptyChecks:  map[string]bool{"h1": true},
 				mergePR:      mergePRResult{outcome: MergePRMerged},
 			},
-			wantCalls:          []string{"mergeability 101", "merge 101 h1 squash"},
+			wantCalls:          []string{"mergeability 101", "checks h1", "merge 101 h1 squash"},
 			wantRemediatedIncr: 1,
 		},
 		{
@@ -193,20 +228,20 @@ func TestPRObjectService_HandleAutoMergeStallCheck_Merge(t *testing.T) {
 			seed: stallTestBaseState(),
 			req:  baseReq,
 			gh: &fakeGitHub{
-				mergeability: fetchResult{pr: stallTestCleanPR("squash")},
+				mergeability: fetchResult{pr: stallTestCleanPR()},
 				mergePR:      mergePRResult{outcome: MergePRBlocked},
 			},
-			wantCalls: []string{"mergeability 101", "merge 101 h1 squash"},
+			wantCalls: []string{"mergeability 101", "checks h1", "merge 101 h1 squash"},
 		},
 		{
 			name: "429 rate limited merge reschedules delayed retry",
 			seed: stallTestBaseState(),
 			req:  baseReq,
 			gh: &fakeGitHub{
-				mergeability: fetchResult{pr: stallTestCleanPR("squash")},
+				mergeability: fetchResult{pr: stallTestCleanPR()},
 				mergePR:      mergePRResult{err: &GitHubError{Status: 429, RateLimited: true, RetryAfter: 120 * time.Second, Message: "rate limited"}},
 			},
-			wantCalls: []string{"mergeability 101", "merge 101 h1 squash"},
+			wantCalls: []string{"mergeability 101", "checks h1", "merge 101 h1 squash"},
 			wantSends: []sentCall{{
 				service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerAutoMergeStallCheck,
 				input:   AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3, Attempt: 1},
@@ -483,125 +518,95 @@ func TestPRObjectService_HandleAutoMergeStallCheck_DirtyConflict(t *testing.T) {
 				require.NotNil(t, rec.saved)
 				require.Equal(t, tc.wantConflictSHA, rec.saved.ConflictPublished)
 				require.Equal(t, tc.wantStatus, rec.saved.Status)
-				require.Equal(t, tc.wantAutoMergeArmed, rec.saved.AutoMergeArmed)
 			}
 		})
 	}
 }
 
-func TestPRObjectService_EnsureAutoMerge_StallCheck(t *testing.T) {
+func TestPRObjectService_HandleAutoMergeStallCheck_TrustedBotLogin(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name string
-		pr   GitHubPR
+		name              string
+		authorLogin       string
+		authorAssociation string
+		staticLogins      []string
+		resolvedLogin     string
+		wantResolverCalls int
+		wantMerged        bool
 	}{
 		{
-			name: "already enabled schedules stall check",
-			pr:   autoMergeTestPR(func(p *GitHubPR) { p.AutoMerge = &GitHubAutoMerge{MergeMethod: "squash"} }),
+			name:              "static trusted login skips resolver and merges",
+			authorLogin:       "custom-static[bot]",
+			authorAssociation: "NONE",
+			staticLogins:      []string{"custom-static[bot]"},
+			resolvedLogin:     "other-app[bot]",
+			wantResolverCalls: 0,
+			wantMerged:        true,
 		},
 		{
-			name: "newly enabled schedules stall check",
-			pr:   autoMergeTestPR(nil),
+			name:              "lazy resolver trusts configured app bot and merges",
+			authorLogin:       "cluster-app[bot]",
+			authorAssociation: "NONE",
+			resolvedLogin:     "cluster-app[bot]",
+			wantResolverCalls: 1,
+			wantMerged:        true,
+		},
+		{
+			name:              "untrusted author with non-matching resolver skips merge",
+			authorLogin:       "stranger[bot]",
+			authorAssociation: "NONE",
+			resolvedLogin:     "cluster-app[bot]",
+			wantResolverCalls: 1,
+			wantMerged:        false,
+		},
+		{
+			name:              "untrusted author with empty resolver result skips merge",
+			authorLogin:       "stranger[bot]",
+			authorAssociation: "NONE",
+			resolvedLogin:     "",
+			wantResolverCalls: 1,
+			wantMerged:        false,
+		},
+		{
+			name:              "owner login skips resolver and merges",
+			authorLogin:       "azylman",
+			authorAssociation: "NONE",
+			resolvedLogin:     "cluster-app[bot]",
+			wantResolverCalls: 0,
+			wantMerged:        true,
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			st := NewPRState("azylman/aerial", 101)
-			st.HeadSHA = "h1"
-			mc, rec := newStateMock(t, st)
+			pr := stallTestCleanPR()
+			pr.User.Login = tc.authorLogin
+			pr.AuthorAssociation = tc.authorAssociation
+			gh := &fakeGitHub{
+				mergeability: fetchResult{pr: pr},
+				mergePR:      mergePRResult{outcome: MergePRMerged},
+			}
+			resolverCalls := 0
+			svc := NewPRObjectService().
+				WithGitHub(gh).
+				WithTrustedBotLogins(tc.staticLogins...).
+				WithTrustedBotLoginResolver(func(context.Context) string {
+					resolverCalls++
+					return tc.resolvedLogin
+				})
+			mc, rec := newStateMock(t, stallTestBaseState())
 			stubRun(mc, true)
-			gh := &fakeGitHub{fetches: map[int]fetchResult{101: {pr: tc.pr}}}
-			NewPRObjectService().WithGitHub(gh).ensurePRAutoMerge(restate.WithMockContext(mc), st)
-			require.Equal(t, []sentCall{{
-				service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerAutoMergeStallCheck,
-				input:   AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 1},
-				delayed: true,
-			}}, rec.sends.snapshot())
-			require.NotNil(t, rec.saved)
-			require.Equal(t, uint64(1), rec.saved.AutoMergeStallCheckSeq)
-			require.True(t, rec.saved.AutoMergeArmed)
+			err := svc.HandleAutoMergeStallCheck(restate.WithMockContext(mc), AutoMergeStallCheckRequest{
+				Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantResolverCalls, resolverCalls)
+			assert.Empty(t, rec.sends.snapshot())
+			if tc.wantMerged {
+				assert.Equal(t, []string{"mergeability 101", "checks h1", "merge 101 h1 squash"}, gh.Calls())
+			} else {
+				assert.Equal(t, []string{"mergeability 101"}, gh.Calls())
+			}
 		})
 	}
-}
-
-func TestPRObjectService_HandleAutoMergeStallCheck_Rearm(t *testing.T) {
-	t.Parallel()
-	rearmReq := AutoMergeStallCheckRequest{
-		Repo:     "azylman/aerial",
-		PRNumber: 101,
-		HeadSHA:  "h1",
-		Seq:      3,
-		Rearm:    true,
-	}
-
-	t.Run("re-arms open non-draft PR and schedules non-rearm stall check", func(t *testing.T) {
-		t.Parallel()
-		st := stallTestBaseState()
-		st.AutoMergeArmed = false
-		mc, rec := newStateMock(t, st)
-		stubRun(mc, true)
-		gh := &fakeGitHub{
-			mergeability: fetchResult{pr: GitHubPR{
-				Number: 101,
-				State:  "open",
-				Head:   GitHubPRRef{SHA: "h1"},
-			}},
-			fetches: map[int]fetchResult{101: {pr: autoMergeTestPR(nil)}},
-		}
-		err := NewPRObjectService().WithGitHub(gh).HandleAutoMergeStallCheck(restate.WithMockContext(mc), rearmReq)
-		require.NoError(t, err)
-		require.Equal(t, []string{"mergeability 101", "fetch 101", "automerge PR_kwDO12345"}, gh.Calls())
-		require.NotNil(t, rec.saved)
-		require.True(t, rec.saved.AutoMergeArmed)
-		require.Equal(t, uint64(4), rec.saved.AutoMergeStallCheckSeq)
-		require.Equal(t, []sentCall{{
-			service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerAutoMergeStallCheck,
-			input:   AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 4},
-			delayed: true,
-		}}, rec.sends.snapshot())
-	})
-
-	t.Run("draft PR no-ops leaving AutoMergeArmed false", func(t *testing.T) {
-		t.Parallel()
-		st := stallTestBaseState()
-		st.AutoMergeArmed = false
-		mc, rec := newStateMock(t, st)
-		stubRun(mc, true)
-		gh := &fakeGitHub{
-			mergeability: fetchResult{pr: GitHubPR{
-				Number: 101,
-				State:  "open",
-				Draft:  true,
-				Head:   GitHubPRRef{SHA: "h1"},
-			}},
-		}
-		err := NewPRObjectService().WithGitHub(gh).HandleAutoMergeStallCheck(restate.WithMockContext(mc), rearmReq)
-		require.NoError(t, err)
-		require.Equal(t, []string{"mergeability 101"}, gh.Calls())
-		require.False(t, rec.setCalled)
-		require.False(t, st.AutoMergeArmed)
-		require.Empty(t, rec.sends.snapshot())
-	})
-
-	t.Run("moved head SHA no-ops leaving AutoMergeArmed false", func(t *testing.T) {
-		t.Parallel()
-		st := stallTestBaseState()
-		st.AutoMergeArmed = false
-		mc, rec := newStateMock(t, st)
-		stubRun(mc, true)
-		gh := &fakeGitHub{
-			mergeability: fetchResult{pr: GitHubPR{
-				Number: 101,
-				State:  "open",
-				Head:   GitHubPRRef{SHA: "h2"},
-			}},
-		}
-		err := NewPRObjectService().WithGitHub(gh).HandleAutoMergeStallCheck(restate.WithMockContext(mc), rearmReq)
-		require.NoError(t, err)
-		require.Equal(t, []string{"mergeability 101"}, gh.Calls())
-		require.False(t, rec.setCalled)
-		require.False(t, st.AutoMergeArmed)
-		require.Empty(t, rec.sends.snapshot())
-	})
 }
