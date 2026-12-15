@@ -99,6 +99,7 @@ describe('theme', () => {
   let metaTag: HTMLMetaElement | null = null;
 
   beforeEach(() => {
+    vi.stubGlobal('matchMedia', undefined);
     window.localStorage.clear();
     clearThemeCookies();
     delete document.documentElement.dataset.theme;
