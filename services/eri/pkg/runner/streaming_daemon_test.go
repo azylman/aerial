@@ -845,3 +845,179 @@ func TestDeliverResultToSink_PurgedBufferErrorPropagation(t *testing.T) {
 		})
 	}
 }
+
+type recordingProcessHandle struct {
+	mu        sync.Mutex
+	pid       int
+	killErr   error
+	killCount int
+	waitCount int
+	events    *[]string
+	eventsMu  *sync.Mutex
+}
+
+func (h *recordingProcessHandle) Pid() int { return h.pid }
+
+func (h *recordingProcessHandle) Kill() error {
+	h.mu.Lock()
+	h.killCount++
+	err := h.killErr
+	h.mu.Unlock()
+	if h.events != nil && h.eventsMu != nil {
+		h.eventsMu.Lock()
+		*h.events = append(*h.events, "kill")
+		h.eventsMu.Unlock()
+	}
+	return err
+}
+
+func (h *recordingProcessHandle) Wait() error {
+	h.mu.Lock()
+	h.waitCount++
+	h.mu.Unlock()
+	return nil
+}
+
+func (h *recordingProcessHandle) counts() (kills, waits int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.killCount, h.waitCount
+}
+
+type orderingTurnSink struct {
+	*mockTurnSink
+
+	events   *[]string
+	eventsMu *sync.Mutex
+}
+
+func (s *orderingTurnSink) OnError(err error) {
+	if s.events != nil && s.eventsMu != nil {
+		s.eventsMu.Lock()
+		*s.events = append(*s.events, "error")
+		s.eventsMu.Unlock()
+	}
+	s.mockTurnSink.OnError(err)
+}
+
+func TestStreamingDaemon_HandleStdoutEOF_ReapsProcessGroupBeforeFailTurn(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		killErr error
+	}{
+		{
+			name:    "kill succeeds before failTurn",
+			killErr: nil,
+		},
+		{
+			name:    "kill error logs warning and still fails turn",
+			killErr: errors.New("synthetic kill error"),
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			inR, inW := io.Pipe()
+			outR, outW := io.Pipe()
+			errR, errW := io.Pipe()
+			t.Cleanup(func() { closeAll(inR, inW, outW, errW) })
+
+			var eventsMu sync.Mutex
+			var events []string
+			handle := &recordingProcessHandle{
+				pid:      4242,
+				killErr:  tc.killErr,
+				events:   &events,
+				eventsMu: &eventsMu,
+			}
+			spawner := &MockDaemonSpawner{
+				SpawnFn: func(ctx context.Context, c DaemonConfig) (io.WriteCloser, io.ReadCloser, io.ReadCloser, ProcessHandle, error) {
+					return inW, outR, errR, handle, nil
+				},
+			}
+
+			sessID := "00000000-0000-0000-0000-000000000123"
+			go func() {
+				_, writeErr := fmt.Fprintf(outW, "{\"event\":\"init\",\"session_id\":%q}\n", sessID)
+				assert.NoError(t, writeErr)
+			}()
+
+			d, err := StartStreamingDaemon(context.Background(), context.Background(), DaemonConfig{SessionID: sessID}, spawner)
+			require.NoError(t, err)
+
+			sink := &orderingTurnSink{
+				mockTurnSink: newMockTurnSink(),
+				events:       &events,
+				eventsMu:     &eventsMu,
+			}
+			enqueueInflightTurn(d, "turn-eof-reap", sink)
+
+			// Trigger unexpected stdout EOF while daemon is open.
+			closeQuietly(outW)
+			waitAndAssertSinkResult(t, tc.name, sink.mockTurnSink, "", "", "daemon stdout unexpected EOF")
+
+			eventsMu.Lock()
+			gotEvents := append([]string(nil), events...)
+			eventsMu.Unlock()
+			require.Equal(t, []string{"kill", "error"}, gotEvents, "ProcessHandle.Kill must run before OnError")
+
+			// Subsequent Close() must complete cleanly without deadlocking and still reap via Wait().
+			closeDone := make(chan error, 1)
+			go func() {
+				closeDone <- d.Close()
+			}()
+			select {
+			case closeErr := <-closeDone:
+				if tc.killErr != nil {
+					assert.ErrorIs(t, closeErr, tc.killErr)
+				} else {
+					assert.NoError(t, closeErr)
+				}
+			case <-time.After(2 * time.Second):
+				require.FailNow(t, "Close() deadlocked after unexpected stdout EOF")
+			}
+
+			kills, waits := handle.counts()
+			assert.GreaterOrEqual(t, kills, 1, "expected Kill to be called")
+			assert.Equal(t, 1, waits, "expected Wait to be called once during Close")
+		})
+	}
+}
+
+func TestStreamingDaemon_ExpectedClose_NoRedundantKillInHandleStdoutEOF(t *testing.T) {
+	t.Parallel()
+
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	errR, errW := io.Pipe()
+	t.Cleanup(func() { closeAll(inR, inW, outW, errW) })
+
+	handle := &recordingProcessHandle{pid: 5151}
+	spawner := &MockDaemonSpawner{
+		SpawnFn: func(ctx context.Context, c DaemonConfig) (io.WriteCloser, io.ReadCloser, io.ReadCloser, ProcessHandle, error) {
+			return inW, outR, errR, handle, nil
+		},
+	}
+
+	sessID := "00000000-0000-0000-0000-000000000124"
+	go func() {
+		_, writeErr := fmt.Fprintf(outW, "{\"event\":\"init\",\"session_id\":%q}\n", sessID)
+		assert.NoError(t, writeErr)
+	}()
+
+	d, err := StartStreamingDaemon(context.Background(), context.Background(), DaemonConfig{SessionID: sessID}, spawner)
+	require.NoError(t, err)
+
+	require.NoError(t, d.Close())
+
+	// Calling handleStdoutEOF directly after Close() must also be a no-op.
+	d.handleStdoutEOF(io.EOF)
+
+	kills, waits := handle.counts()
+	assert.Equal(t, 1, kills, "expected exactly one Kill from Close(), none from handleStdoutEOF")
+	assert.Equal(t, 1, waits, "expected exactly one Wait from Close()")
+}
