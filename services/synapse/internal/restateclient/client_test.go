@@ -41,22 +41,29 @@ func checkSendResult(t *testing.T, err error, recs []restateingresstest.Call, wa
 	}
 }
 
-// resolveBaseURL maps a row's baseURL to the client endpoint: "" is the
-// fake ingress, "unconfigured" is no endpoint, "refused" is a closed
-// server, anything else is used verbatim.
-func resolveBaseURL(t *testing.T, srv *restateingresstest.Server, override string) string {
+// failingRoundTripper is a hermetic http.RoundTripper that always returns a
+// transport error without opening a socket, avoiding ephemeral-port reuse
+// races across parallel httptest servers.
+type failingRoundTripper struct{}
+
+func (failingRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("dial tcp 127.0.0.1:0: connect: connection refused")
+}
+
+// resolveTestClient maps a row's baseURL to the client endpoint and optional
+// HTTP client: "" is the fake ingress, "unconfigured" is no endpoint, "refused"
+// is a failing transport, anything else is used verbatim.
+func resolveTestClient(t *testing.T, srv *restateingresstest.Server, override string) (string, *http.Client) {
 	t.Helper()
 	switch override {
 	case "":
-		return srv.URL()
+		return srv.URL(), nil
 	case "unconfigured":
-		return ""
+		return "", nil
 	case "refused":
-		closed := httptest.NewServer(http.NotFoundHandler())
-		closed.Close()
-		return closed.URL
+		return srv.URL(), &http.Client{Transport: failingRoundTripper{}}
 	}
-	return override
+	return override, nil
 }
 
 func TestSendPREvent(t *testing.T) {
@@ -98,7 +105,8 @@ func TestSendPREvent(t *testing.T) {
 			t.Parallel()
 			srv := restateingresstest.New(t)
 			srv.Routes = map[string]restateingresstest.Response{tc.wantPath: {Status: tc.serverStatus}}
-			c := NewClient(resolveBaseURL(t, srv, tc.baseURL), tc.owner, "", "", nil)
+			baseURL, httpClient := resolveTestClient(t, srv, tc.baseURL)
+			c := NewClient(baseURL, tc.owner, "", "", httpClient)
 			ctx := t.Context()
 			if tc.identity != "" {
 				ctx = WithEventIdentity(ctx, tc.identity)
@@ -134,7 +142,8 @@ func TestSendRepoEvent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			srv := restateingresstest.New(t)
-			c := NewClient(resolveBaseURL(t, srv, tc.baseURL), testOwner, "", "", nil)
+			baseURL, httpClient := resolveTestClient(t, srv, tc.baseURL)
+			c := NewClient(baseURL, testOwner, "", "", httpClient)
 			ctx := t.Context()
 			if tc.identity != "" {
 				ctx = WithEventIdentity(ctx, tc.identity)
