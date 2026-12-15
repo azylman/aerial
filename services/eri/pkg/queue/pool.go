@@ -100,6 +100,7 @@ type WorkerPoolConfig struct {
 	DeliveryFunc                     func(s *discordgo.Session, channelID, text string) error
 	DeliveryWithAttachmentsFunc      func(s *discordgo.Session, channelID, text string, attachments []*delivery.Attachment) error
 	ReplyDeliveryWithAttachmentsFunc func(s *discordgo.Session, channelID, text string, attachments []*delivery.Attachment, replyToMessageID string) error
+	DeliveryWithOptionsFunc          func(s *discordgo.Session, channelID, text string, opts delivery.SendOptions) error
 	RestateIngressURL                string
 	TypingFunc                       func(s *discordgo.Session, channelID string) (stop func())
 	OnMessageCompleted               func(msg db.Message, finalStatus string)
@@ -431,7 +432,7 @@ func applyWorkerPoolHookDefaults(cfg *WorkerPoolConfig) {
 	if cfg.NotifierFunc == nil {
 		cfg.NotifierFunc = func(agyBin, apiKey, desc string) string { return notifier.StaticFallback(desc) }
 	}
-	hasCustomDelivery := cfg.DeliveryFunc != nil || cfg.DeliveryWithAttachmentsFunc != nil
+	hasCustomDelivery := cfg.DeliveryFunc != nil || cfg.DeliveryWithAttachmentsFunc != nil || cfg.ReplyDeliveryWithAttachmentsFunc != nil || cfg.DeliveryWithOptionsFunc != nil
 	if cfg.DeliveryWithAttachmentsFunc == nil {
 		if cfg.DeliveryFunc != nil {
 			deliveryFn := cfg.DeliveryFunc
@@ -448,6 +449,9 @@ func applyWorkerPoolHookDefaults(cfg *WorkerPoolConfig) {
 		cfg.ReplyDeliveryWithAttachmentsFunc = func(s *discordgo.Session, cID, txt string, atts []*delivery.Attachment, replyToID string) error {
 			return delivery.SendMessageWithAttachments(s, cID, txt, atts, replyToID)
 		}
+	}
+	if cfg.DeliveryWithOptionsFunc == nil && !hasCustomDelivery {
+		cfg.DeliveryWithOptionsFunc = delivery.SendMessageWithOptions
 	}
 	if cfg.DeliveryFunc == nil {
 		cfg.DeliveryFunc = delivery.SendMessage

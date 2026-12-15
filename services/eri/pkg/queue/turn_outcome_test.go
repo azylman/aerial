@@ -299,7 +299,7 @@ func TestDiscordTurnSink_ChecklistUpdater(t *testing.T) {
 	assertState("after newer prose + tool call", "Running unit tests", "Executing `go test ./...`...", false)
 }
 
-func TestDeliverSuccessAndFinalize_FlushesChecklistBeforeDelivery(t *testing.T) {
+func TestDeliverBurstResponse_FlushesChecklistBeforeDelivery(t *testing.T) {
 	t.Parallel()
 
 	var events []string
@@ -316,6 +316,7 @@ func TestDeliverSuccessAndFinalize_FlushesChecklistBeforeDelivery(t *testing.T) 
 	require.NoError(t, err, "Apply error")
 
 	pool := NewWorkerPool(WorkerPoolConfig{
+		CardClient: client,
 		DeliveryFunc: func(_ *discordgo.Session, _, msg string) error {
 			mu.Lock()
 			events = append(events, "reply:"+msg)
@@ -329,12 +330,16 @@ func TestDeliverSuccessAndFinalize_FlushesChecklistBeforeDelivery(t *testing.T) 
 		checklistUpdater: cu,
 		execStart:        time.Now(),
 	}
-
-	ok, failReason := te.deliverSuccessAndFinalize(&runner.AgyResponse{Response: "All done!"}, runner.TokenUsage{}, "test-model", 1, 1)
-	require.True(t, ok, "deliverSuccessAndFinalize ok")
-	require.Empty(t, failReason, "deliverSuccessAndFinalize failReason")
-	// Subsequent stopIndicators must not overwrite Finished with Interrupted.
+	snap := te.pauseChecklist()
+	// Subsequent stopIndicators must not overwrite the paused checklist with Interrupted.
 	te.stopIndicators()
+
+	require.NoError(t, pool.DeliverBurstResponse(context.Background(), DeliverRequest{
+		ThreadID:     "thread-1",
+		TurnID:       "t-fin",
+		ResponseText: "All done!",
+		Checklist:    snap,
+	}))
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -345,7 +350,7 @@ func TestDeliverSuccessAndFinalize_FlushesChecklistBeforeDelivery(t *testing.T) 
 	assert.Equal(t, "reply:All done!", last, "expected final reply last, got %v", events)
 }
 
-func TestDeliverSuccessAndFinalize_EmptyResponseFinalizesChecklistAsError(t *testing.T) {
+func TestSucceedAttempt_EmptyResponseFinalizesChecklistAsError(t *testing.T) {
 	t.Parallel()
 
 	client := newFakeCardClient()
@@ -353,16 +358,21 @@ func TestDeliverSuccessAndFinalize_EmptyResponseFinalizesChecklistAsError(t *tes
 	_, err := cu.Apply(ChecklistInput{Title: "Run checks", Steps: []string{"Step 1", "Step 2"}, Start: 1})
 	require.NoError(t, err, "Apply error")
 
+	store := testStore(t)
+	require.NoError(t, store.InsertMessage(context.Background(), db.Message{ID: "m-empty", ThreadID: "thread-1", Status: db.StatusProcessing}))
+	pool := NewWorkerPool(WorkerPoolConfig{Store: store, CardClient: client})
 	te := &turnExecution{
-		pool:             NewWorkerPool(WorkerPoolConfig{}),
+		pool:             pool,
 		threadID:         "thread-1",
 		checklistUpdater: cu,
 		execStart:        time.Now(),
+		burst:            []db.Message{{ID: "m-empty", ThreadID: "thread-1", Status: db.StatusProcessing}},
 	}
 
-	ok, failReason := te.deliverSuccessAndFinalize(&runner.AgyResponse{Response: "   "}, runner.TokenUsage{}, "test-model", 1, 1)
-	require.False(t, ok, "deliverSuccessAndFinalize ok")
-	require.NotEmpty(t, failReason, "deliverSuccessAndFinalize failReason")
+	res, err := pool.succeedAttempt(context.Background(), store, te, burstSubject{pool: pool, ids: []string{"m-empty"}}, AttemptInput{ThreadID: "thread-1", TurnID: "t-empty", IDs: []string{"m-empty"}, Ordinal: 1}, []string{"m-empty"}, attemptOutcomeState{resp: &runner.AgyResponse{Response: "   "}}, AttemptResult{}, "test-model", 1)
+	require.NoError(t, err)
+	assert.Equal(t, AttemptKindTerminal, res.Kind)
+	assert.Equal(t, "agent produced empty response", res.Reason)
 	last, ok := client.lastUpsert()
 	require.True(t, ok, "expected an empty-response checklist upsert")
 	require.Equal(t, "## Run checks", last.Header, "empty-response checklist header")
@@ -749,9 +759,39 @@ func runCustomSessionTargetCase(t *testing.T, tc customSessionTargetCase) {
 		CacheReadTokens: 1,
 		TotalTokens:     17,
 	}
-	ok, failReason := te.deliverSuccessAndFinalize(resp, accumulated, "test-model", 1, 1)
-	require.True(t, ok, "deliverSuccessAndFinalize ok")
-	require.Empty(t, failReason, "deliverSuccessAndFinalize failReason")
+	var subj attemptSubject = burstSubject{pool: pool, ids: []string{msg.ID}}
+	ids := []string{msg.ID}
+	if tc.silent {
+		subj = dispatchSubject{pool: pool, ids: []string{d.ID}}
+		ids = []string{d.ID}
+	}
+	res, err := pool.succeedAttempt(context.Background(), store, te, subj, AttemptInput{ThreadID: tc.threadID, TurnID: "turn-custom", IDs: ids, Ordinal: 1, Usage: accumulated}, ids, attemptOutcomeState{resp: resp}, AttemptResult{}, "test-model", 1)
+	require.NoError(t, err)
+	assert.Equal(t, AttemptKindSuccess, res.Kind)
+	assert.Equal(t, tc.wantDelivered, res.NeedsDelivery)
+	if res.NeedsDelivery {
+		require.NoError(t, pool.DeliverBurstResponse(context.Background(), DeliverRequest{
+			ThreadID:     tc.threadID,
+			TurnID:       "turn-custom",
+			IDs:          ids,
+			SessionID:    res.SessionID,
+			ResponseText: res.ResponseText,
+			RawResponse:  res.RawResponse,
+		}))
+	}
+	summary := AttemptSummary{
+		TurnID:       "turn-custom",
+		Outcome:      OutcomeCompleted,
+		ResponseText: res.ResponseText,
+		SessionID:    res.SessionID,
+		DurationMs:   res.Telemetry.DurationMs,
+		Usage:        res.Telemetry.Usage,
+	}
+	if tc.silent {
+		require.NoError(t, pool.RecordDispatchOutcome(context.Background(), ids, summary))
+	} else {
+		require.NoError(t, pool.RecordBurstOutcome(context.Background(), ids, summary))
+	}
 	if tc.wantDelivered {
 		require.Equal(t, tc.wantTargetChan, deliveredTo, "deliveredTo")
 	}
@@ -870,9 +910,22 @@ func TestTurnExecution_InlineReplyOnNewerMessages(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			store := testStore(t)
+			inserted := make(map[string]bool)
+			var burstIDs []string
+			for i, m := range tc.burst {
+				burstIDs = append(burstIDs, m.ID)
+				if !inserted[m.ID] {
+					m.CreatedAt = time.Now().UTC().Add(time.Duration(i) * time.Second)
+					require.NoError(t, store.InsertMessage(context.Background(), m), "InsertMessage burst failed")
+					inserted[m.ID] = true
+				}
+			}
 			for i, m := range tc.stored {
-				m.CreatedAt = time.Now().UTC().Add(time.Duration(i) * time.Second)
-				require.NoError(t, store.InsertMessage(context.Background(), m), "InsertMessage failed")
+				if !inserted[m.ID] {
+					m.CreatedAt = time.Now().UTC().Add(time.Duration(len(tc.burst)+i) * time.Second)
+					require.NoError(t, store.InsertMessage(context.Background(), m), "InsertMessage failed")
+					inserted[m.ID] = true
+				}
 			}
 			var gotReplyTo string
 			pool := New(config.NewFromData(&config.ConfigData{}), WorkerPoolConfig{
@@ -884,15 +937,12 @@ func TestTurnExecution_InlineReplyOnNewerMessages(t *testing.T) {
 			})
 			defer pool.Stop()
 
-			te := &turnExecution{
-				pool:        pool,
-				threadID:    tc.threadID,
-				triggerType: "discord",
-				burst:       tc.burst,
-				execStart:   time.Now().UTC(),
-				stopTyping:  func() {},
-			}
-			te.deliverDiscordSuccess("completed output", nil)
+			require.NoError(t, pool.DeliverBurstResponse(context.Background(), DeliverRequest{
+				ThreadID:     tc.threadID,
+				TurnID:       "turn-reply",
+				IDs:          burstIDs,
+				ResponseText: "completed output",
+			}))
 			assert.Equal(t, tc.wantReply, gotReplyTo, "gotReplyTo")
 		})
 	}
@@ -1198,104 +1248,26 @@ func TestTurnExecution_EnrichFailureFromTranscript_TranscriptGuard(t *testing.T)
 	}
 }
 
-func TestTurnExecution_DeliverDiscordSuccess_Retries(t *testing.T) {
+func TestIsRetryableDeliveryError(t *testing.T) {
 	t.Parallel()
-
 	tests := []struct {
-		name         string
-		failAttempts int
-		cancelCtx    bool
-		failErr      error
-		wantAttempts int
+		name string
+		err  error
+		want bool
 	}{
-		{
-			name:         "delivery succeeds on first attempt",
-			failAttempts: 0,
-			wantAttempts: 1,
-		},
-		{
-			name:         "delivery succeeds after transient failure",
-			failAttempts: 2,
-			wantAttempts: 3,
-		},
-		{
-			name:         "delivery exhausts all three attempts on persistent error",
-			failAttempts: 5,
-			wantAttempts: 3,
-		},
-		{
-			name:         "cancelled pool context aborts retries immediately",
-			failAttempts: 2,
-			cancelCtx:    true,
-			wantAttempts: 1,
-		},
-		{
-			name:         "partial send error does not retry to avoid duplicates",
-			failAttempts: 3,
-			failErr:      errors.New("failed to send message chunk 1: network timeout"),
-			wantAttempts: 1,
-		},
-		{
-			name:         "permanent client 403 error does not retry",
-			failAttempts: 3,
-			failErr:      &discordgo.RESTError{Response: &http.Response{StatusCode: http.StatusForbidden}},
-			wantAttempts: 1,
-		},
-		{
-			name:         "nil discord session does not retry",
-			failAttempts: 2,
-			failErr:      errors.New("discord session is nil"),
-			wantAttempts: 1,
-		},
-		{
-			name:         "transient 429 rate limit retries and succeeds",
-			failAttempts: 1,
-			failErr:      &discordgo.RESTError{Response: &http.Response{StatusCode: http.StatusTooManyRequests}},
-			wantAttempts: 2,
-		},
-		{
-			name:         "transient 502 gateway error retries and succeeds",
-			failAttempts: 1,
-			failErr:      &discordgo.RESTError{Response: &http.Response{StatusCode: http.StatusBadGateway}},
-			wantAttempts: 2,
-		},
+		{name: "nil error is not retryable", err: nil, want: false},
+		{name: "generic network error is retryable", err: errors.New("simulated discord delivery error"), want: true},
+		{name: "partial chunk send error retries with nonce deduplication", err: errors.New("failed to send message chunk 1: network timeout"), want: true},
+		{name: "permanent client 403 error does not retry", err: &discordgo.RESTError{Response: &http.Response{StatusCode: http.StatusForbidden}}, want: false},
+		{name: "nil discord session does not retry", err: errors.New("discord session is nil"), want: false},
+		{name: "transient 429 rate limit retries", err: &discordgo.RESTError{Response: &http.Response{StatusCode: http.StatusTooManyRequests}}, want: true},
+		{name: "transient 502 gateway error retries", err: &discordgo.RESTError{Response: &http.Response{StatusCode: http.StatusBadGateway}}, want: true},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-
-			var attempts atomic.Int32
-			poolCtx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			if tc.cancelCtx {
-				cancel()
-			}
-
-			pool := New(nil, WorkerPoolConfig{
-				RetryDelayOverride: 1 * time.Millisecond,
-				DeliveryFunc: func(s *discordgo.Session, channelID, text string) error {
-					att := int(attempts.Add(1))
-					if att <= tc.failAttempts {
-						if tc.failErr != nil {
-							return tc.failErr
-						}
-						return errors.New("simulated discord delivery error")
-					}
-					return nil
-				},
-			})
-			pool.ctx = poolCtx
-			defer pool.Stop()
-
-			te := &turnExecution{
-				pool:     pool,
-				threadID: "chan-deliver-retry",
-			}
-
-			te.deliverDiscordSuccess("final message", nil)
-
-			require.Equal(t, tc.wantAttempts, int(attempts.Load()), "delivery attempts")
+			assert.Equal(t, tc.want, isRetryableDeliveryError(tc.err))
 		})
 	}
 }

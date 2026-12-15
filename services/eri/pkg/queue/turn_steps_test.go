@@ -643,9 +643,15 @@ func TestRecordBurstOutcome(t *testing.T) {
 			wantRows: map[string]rowWant{"a": {status: db.StatusCompleted}},
 		},
 		{
-			name: "CompletedWithOpenRowIsRetryable", runs: 1, wantErr: true,
+			name: "CompletedMarksActiveRowCompleted", runs: 1,
 			rows:     []db.Message{stepMsg("a", db.StatusProcessing, 0, 0)},
-			summary:  AttemptSummary{Outcome: OutcomeCompleted},
+			summary:  AttemptSummary{Outcome: OutcomeCompleted, ResponseText: "all done", SessionID: "sess-1"},
+			wantRows: map[string]rowWant{"a": {status: db.StatusCompleted}},
+		},
+		{
+			name: "CompletedWriteErrorRetryable", runs: 1, wantErr: true, sabotageSQL: failTriggerSQL("messages", "UPDATE", "40001"),
+			rows:     []db.Message{stepMsg("a", db.StatusProcessing, 0, 0)},
+			summary:  AttemptSummary{Outcome: OutcomeCompleted, ResponseText: "all done", SessionID: "sess-1"},
 			wantRows: map[string]rowWant{"a": {status: db.StatusProcessing}},
 		},
 		{
@@ -693,7 +699,8 @@ func TestRecordDispatchOutcome(t *testing.T) {
 		{name: "RescheduleNoop", status: db.StatusPending, summary: AttemptSummary{Outcome: OutcomeReschedule}, wantStatus: db.StatusPending},
 		{name: "FailedRecorded", status: db.StatusProcessing, summary: AttemptSummary{Outcome: OutcomeFailed, Reason: "boom", DurationMs: 50}, wantStatus: db.StatusFailed, wantErrMsg: "boom"},
 		{name: "TimeoutDefaultReason", status: db.StatusProcessing, summary: AttemptSummary{Outcome: OutcomeTimeout}, wantStatus: db.StatusFailed, wantErrMsg: "timeout"},
-		{name: "CompletedOpenRowRetryable", status: db.StatusProcessing, summary: AttemptSummary{Outcome: OutcomeCompleted}, wantErr: true, wantStatus: db.StatusProcessing},
+		{name: "CompletedMarksActiveRowCompleted", status: db.StatusProcessing, summary: AttemptSummary{Outcome: OutcomeCompleted, ResponseText: "chunk done", SessionID: "sess-1"}, wantStatus: db.StatusCompleted},
+		{name: "CompletedWriteErrorRetryable", status: db.StatusProcessing, summary: AttemptSummary{Outcome: OutcomeCompleted, ResponseText: "chunk done"}, sabotageSQL: failTriggerSQL("dispatches", "UPDATE", "40001"), wantErr: true, wantStatus: db.StatusProcessing},
 		{name: "AlreadyCompletedUntouched", status: db.StatusCompleted, summary: AttemptSummary{Outcome: OutcomeFailed, Reason: "late"}, wantStatus: db.StatusCompleted},
 	}
 	for _, tc := range tests {
@@ -1052,7 +1059,7 @@ func runLiveTurn(ctx context.Context, subj runnerSubject, maxAttempts int, turnI
 		lt.outcome = OutcomeEmpty
 		return lt
 	}
-	tp := turnProgress{ids: lt.started.IDs}
+	tp := turnProgress{turnID: turnID, ids: lt.started.IDs}
 	if lt.prep, lt.err = subj.prep(ctx, turnID, lt.started.IDs); lt.err != nil {
 		return lt
 	}
@@ -1077,6 +1084,10 @@ func runLiveTurn(ctx context.Context, subj runnerSubject, maxAttempts int, turnI
 			return lt
 		}
 		tp.attempted, tp.last = true, res
+		tp.pendingChecklist = res.Checklist
+		if len(res.DrainedIDs) > 0 {
+			tp.ids = normalizeStepIDs(append(tp.ids, res.DrainedIDs...))
+		}
 		action, next, outcome, err := nextAttempt(in, res, maxAttempts)
 		if err != nil {
 			lt.err = err
@@ -1089,6 +1100,20 @@ func runLiveTurn(ctx context.Context, subj runnerSubject, maxAttempts int, turnI
 		in = next
 	}
 	lt.outcome = tp.outcome
+	if tp.outcome == OutcomeCompleted && tp.last.NeedsDelivery {
+		deliverReq := DeliverRequest{
+			TurnID:       turnID,
+			IDs:          tp.ids,
+			SessionID:    tp.last.SessionID,
+			ResponseText: tp.last.ResponseText,
+			RawResponse:  tp.last.RawResponse,
+			Checklist:    tp.pendingChecklist,
+		}
+		if lt.err = subj.deliver(ctx, deliverReq); lt.err != nil {
+			return lt
+		}
+		tp.pendingChecklist = nil
+	}
 	if lt.err = subj.recordOutcome(ctx, tp.ids, outcomeSummary(tp)); lt.err != nil {
 		return lt
 	}

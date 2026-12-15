@@ -57,6 +57,7 @@ type fakeTurnSteps struct {
 	attemptN            int
 	lastStartedTurnID   string
 	finalizedChecklists []recordedChecklistFinalize
+	deliverReqs         []DeliverRequest
 }
 
 func (f *fakeTurnSteps) call(method, detail string) error {
@@ -112,6 +113,13 @@ func (f *fakeTurnSteps) PrepareBurstTurn(context.Context, string, string, []stri
 
 func (f *fakeTurnSteps) RunBurstAttempt(_ context.Context, in AttemptInput) (AttemptResult, error) {
 	return f.attempt(in)
+}
+
+func (f *fakeTurnSteps) DeliverBurstResponse(_ context.Context, req DeliverRequest) error {
+	f.mu.Lock()
+	f.deliverReqs = append(f.deliverReqs, req)
+	f.mu.Unlock()
+	return f.call("deliver", req.ResponseText)
 }
 
 func (f *fakeTurnSteps) RecordBurstOutcome(_ context.Context, _ []string, s AttemptSummary) error {
@@ -998,5 +1006,89 @@ func TestTurnRunner_PoolDrainingHandsOffViaReschedule(t *testing.T) {
 		emptyBatch, allRest := splitContinuationBatch([]string{"m3", "m4"}, []string{"m1", "m2"})
 		assert.Empty(t, emptyBatch)
 		assert.Equal(t, []string{"m3", "m4"}, allRest)
+	})
+}
+
+func TestTurnRunner_DeliverStep(t *testing.T) {
+	t.Parallel()
+
+	t.Run("NeedsDeliveryRunsDeliverAndClearsChecklistBeforeRecordOutcome", func(t *testing.T) {
+		t.Parallel()
+		snap := &ChecklistSnapshot{
+			CardKey: "turn:turn-1",
+			Items:   []ChecklistItem{{Subject: "Step 1", Status: ChecklistStatusCompleted}},
+		}
+		steps := &fakeTurnSteps{
+			started: claimed(0, "m1"),
+			prep:    runPrep(),
+			attempts: []fakeAttempt{{res: AttemptResult{
+				Kind:          AttemptKindSuccess,
+				SessionID:     "sess-1",
+				ResponseText:  "hello world",
+				NeedsDelivery: true,
+				Checklist:     snap,
+			}}},
+			errs: map[string][]error{
+				"outcome": {restate.ToTerminalError(errors.New("record-outcome terminal"), restate.WithErrorCode(500))},
+			},
+		}
+		j := &runnerJournal{t: t}
+		res, err := NewTurnRunnerService(steps, "").RunBurst(j.context(t), BurstTurnRequest{
+			ThreadID: "thread-1", TurnID: "turn-1", MessageIDs: []string{"m1"},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, OutcomeFailed, res.Outcome)
+		require.Len(t, steps.deliverReqs, 1)
+		assert.Equal(t, "thread-1", steps.deliverReqs[0].ThreadID)
+		assert.Equal(t, "turn-1", steps.deliverReqs[0].TurnID)
+		assert.Equal(t, "hello world", steps.deliverReqs[0].ResponseText)
+		assert.Equal(t, snap, steps.deliverReqs[0].Checklist)
+		assert.Contains(t, j.log(), "run "+StepDeliver)
+		assert.Empty(t, steps.finalizedChecklists, "checklist must be cleared after StepDeliver succeeds")
+	})
+
+	t.Run("NeedsDeliveryFalseSkipsDeliver", func(t *testing.T) {
+		t.Parallel()
+		steps := &fakeTurnSteps{
+			started: claimed(0, "m1"),
+			prep:    runPrep(),
+			attempts: []fakeAttempt{{res: AttemptResult{
+				Kind:          AttemptKindSuccess,
+				ResponseText:  "legacy reply",
+				NeedsDelivery: false,
+			}}},
+		}
+		j := &runnerJournal{t: t}
+		res, err := NewTurnRunnerService(steps, "").RunBurst(j.context(t), BurstTurnRequest{
+			ThreadID: "thread-1", TurnID: "turn-1", MessageIDs: []string{"m1"},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, OutcomeCompleted, res.Outcome)
+		assert.Empty(t, steps.deliverReqs)
+		assert.NotContains(t, j.log(), "run "+StepDeliver)
+	})
+
+	t.Run("DeliverTransientErrorRetriesWithoutRerunningAttempt", func(t *testing.T) {
+		t.Parallel()
+		transientErr := errors.New("discord 502 bad gateway")
+		steps := &fakeTurnSteps{
+			started: claimed(0, "m1"),
+			prep:    runPrep(),
+			attempts: []fakeAttempt{{res: AttemptResult{
+				Kind:          AttemptKindSuccess,
+				ResponseText:  "hello",
+				NeedsDelivery: true,
+			}}},
+			errs: map[string][]error{"deliver": {transientErr}},
+		}
+		j := &runnerJournal{t: t}
+		res, err := NewTurnRunnerService(steps, "").RunBurst(j.context(t), BurstTurnRequest{
+			ThreadID: "thread-1", TurnID: "turn-1", MessageIDs: []string{"m1"},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, OutcomeCompleted, res.Outcome)
+		assert.Len(t, steps.inputs, 1, "attempt must not re-run when deliver retries")
+		assert.Len(t, steps.deliverReqs, 2, "deliver should be retried once after transient error")
+		assert.Contains(t, j.log(), "run "+StepRecordOutcome)
 	})
 }

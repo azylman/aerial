@@ -103,6 +103,7 @@ go_test(
         "transcript_publish_test.go",
         "turn_attempt_test.go",
         "turn_contract_test.go",
+        "turn_deliver_test.go",
         "turn_outcome_test.go",
         "turn_prompt_test.go",
         "turn_registry_test.go",
