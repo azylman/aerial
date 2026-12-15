@@ -1,0 +1,202 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  labels:
+    app.kubernetes.io/name: git-sync-node
+  name: git-sync-node
+  namespace: default
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: git-sync-node
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: git-sync-node
+    spec:
+      imagePullSecrets:
+        - name: ghcr-creds
+      initContainers:
+        # Ensure hostPath /var/lib/aerial/repos is owned by 65533:65533 with 0755
+        # so fs.protected_symlinks=1 allows uid 1000 / 65532 workloads to traverse
+        # symlinks created by git-sync (uid 65533).
+        - command:
+            - /bin/sh
+            - -ec
+            - |
+              mkdir -p /share/.sync
+              chown 65533:65533 /share /share/.sync
+              chmod 0755 /share /share/.sync
+          image: registry.k8s.io/git-sync/git-sync:v4.8.0
+          name: init-repos-dir
+          resources:
+            limits:
+              cpu: 100m
+              memory: 64Mi
+            requests:
+              cpu: 5m
+              memory: 16Mi
+          securityContext:
+            runAsUser: 0
+          volumeMounts:
+            - mountPath: /share
+              name: repos
+      containers:
+        - args:
+            - --repo=${AERIAL_REPO_URL:=https://github.com/azylman/aerial.git}
+            - --ref=${AERIAL_CORE_REF:=main}
+            - --root=/share/.sync/aerial
+            - --link=/share/aerial
+            - --period=5m
+            - --sync-on-signal=SIGHUP
+            - --max-failures=-1
+          env:
+            - name: GIT_CONFIG_COUNT
+              value: "1"
+            - name: GIT_CONFIG_KEY_0
+              value: safe.directory
+            - name: GIT_CONFIG_VALUE_0
+              value: '*'
+            - name: GITSYNC_GITHUB_APP_APPLICATION_ID
+              value: ${quote:="}${GITHUB_APP_ID:=}${quote:="}
+            - name: GITSYNC_GITHUB_APP_INSTALLATION_ID
+              value: ${quote:="}${GITHUB_APP_INSTALLATION_ID:=}${quote:="}
+            - name: GITSYNC_GITHUB_APP_PRIVATE_KEY_FILE
+              value: "/etc/git-sync-secret/GITHUB_APP_PRIVATE_KEY"
+            - name: GITSYNC_USERNAME
+              value: ${quote:="}${GITSYNC_USERNAME:=}${quote:="}
+            - name: GITSYNC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: ${GITSYNC_PAT_KEY:=disabled}
+                  name: git-sync-secret
+                  optional: true
+          image: registry.k8s.io/git-sync/git-sync:v4.8.0
+          name: git-sync-aerial
+          resources:
+            limits:
+              cpu: 200m
+              memory: 256Mi
+            requests:
+              cpu: 5m
+              memory: 32Mi
+          startupProbe:
+            exec:
+              command:
+                - git
+                - -C
+                - /share/aerial
+                - rev-parse
+                - HEAD
+            failureThreshold: 60
+            periodSeconds: 1
+          volumeMounts:
+            - mountPath: /share
+              name: repos
+            - mountPath: /etc/git-sync-secret
+              name: git-sync-app-key
+              readOnly: true
+        - args:
+            - --repo=${AERIAL_CONFIG_REPO_URL}
+            - --ref=main
+            - --root=/share/.sync/aerial-config
+            - --link=/share/aerial-config
+            - --period=5m
+            - --sync-on-signal=SIGHUP
+            - --max-failures=-1
+          env:
+            - name: GIT_CONFIG_COUNT
+              value: "1"
+            - name: GIT_CONFIG_KEY_0
+              value: safe.directory
+            - name: GIT_CONFIG_VALUE_0
+              value: '*'
+            - name: GITSYNC_GITHUB_APP_APPLICATION_ID
+              value: ${quote:="}${GITHUB_APP_ID:=}${quote:="}
+            - name: GITSYNC_GITHUB_APP_INSTALLATION_ID
+              value: ${quote:="}${GITHUB_APP_INSTALLATION_ID:=}${quote:="}
+            - name: GITSYNC_GITHUB_APP_PRIVATE_KEY_FILE
+              value: "/etc/git-sync-secret/GITHUB_APP_PRIVATE_KEY"
+            - name: GITSYNC_USERNAME
+              value: ${quote:="}${GITSYNC_USERNAME:=}${quote:="}
+            - name: GITSYNC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: ${GITSYNC_PAT_KEY:=disabled}
+                  name: git-sync-secret
+                  optional: true
+          image: registry.k8s.io/git-sync/git-sync:v4.8.0
+          name: git-sync-aerial-config
+          resources:
+            limits:
+              cpu: 200m
+              memory: 256Mi
+            requests:
+              cpu: 5m
+              memory: 32Mi
+          startupProbe:
+            exec:
+              command:
+                - git
+                - -C
+                - /share/aerial-config
+                - rev-parse
+                - HEAD
+            failureThreshold: 60
+            periodSeconds: 1
+          volumeMounts:
+            - mountPath: /share
+              name: repos
+            - mountPath: /etc/git-sync-secret
+              name: git-sync-app-key
+              readOnly: true
+        - env:
+            - name: NATS_AERIAL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: NATS_AERIAL_PASSWORD
+                  name: nats-aerial-client
+            - name: NATS_URL
+              value: nats://aerial:$(NATS_AERIAL_PASSWORD)@nats.aerial:4222
+          image: ${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-git-sync-trigger:${TAG_AERIAL_GIT_SYNC_TRIGGER:=latest}
+          imagePullPolicy: Always
+          name: git-sync-trigger
+          resources:
+            limits:
+              cpu: 100m
+              memory: 64Mi
+            requests:
+              cpu: 5m
+              memory: 16Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+            runAsGroup: 65533
+            runAsNonRoot: true
+            runAsUser: 65533
+      securityContext:
+        fsGroup: 65533
+      shareProcessNamespace: true
+      tolerations:
+        - operator: Exists
+      volumes:
+        - hostPath:
+            path: /var/lib/aerial/repos
+            type: DirectoryOrCreate
+          name: repos
+        - name: git-sync-app-key
+          secret:
+            defaultMode: 288
+            items:
+              - key: GITHUB_APP_PRIVATE_KEY
+                path: GITHUB_APP_PRIVATE_KEY
+            optional: true
+            secretName: git-sync-secret
+  updateStrategy:
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+    type: RollingUpdate
