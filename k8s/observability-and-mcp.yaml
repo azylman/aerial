@@ -677,7 +677,13 @@ spec:
             summary: synapse dropped {{ $labels.kind }} jobs ({{ $labels.reason }}); those PR lifecycle events never reached Restate
         - alert: PrstateEffectErrors
           expr: |
-            sum by (kind, result) (increase(prstate_effects_total{result=~"error|dropped|unconfigured"}[15m])) > 0
+            (
+              sum by (kind, result) (increase(prstate_effects_total{result="error"}[5m])) > 0
+              and
+              sum by (kind, result) (increase(prstate_effects_total{result="error"}[15m])) >= 5
+            )
+            or
+            sum by (kind, result) (increase(prstate_effects_total{result=~"failed|dropped|unconfigured"}[15m])) > 0
           for: 5m
           labels:
             severity: warning

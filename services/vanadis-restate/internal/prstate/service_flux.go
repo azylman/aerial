@@ -353,7 +353,7 @@ func logReconcile(ctx restate.ObjectContext, run reconcileRun, kerr *KubeError) 
 	_, _ = restate.Run(ctx, func(rc restate.RunContext) (restate.Void, error) {
 		attrs := []any{"pr", prwire.PRObjectKey(run.key.Repo, run.key.PRNumber), metricLabelKind, prwire.EffectFluxReconcile, "effect_key", run.key.String(), "match_key", run.match}
 		if failure != "" {
-			effectsTotal.WithLabelValues(prwire.EffectFluxReconcile, effectResultError).Inc()
+			effectsTotal.WithLabelValues(prwire.EffectFluxReconcile, effectResultFailed).Inc()
 			slog.ErrorContext(rc, "[prstate] effect failed terminally", append(attrs, "error", failure)...)
 		} else {
 			effectsTotal.WithLabelValues(prwire.EffectFluxReconcile, effectResultOK).Inc()
