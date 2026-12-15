@@ -629,8 +629,9 @@ func (s *PRState) isWaitingForImageBuild() bool {
 	if len(s.StartedJobs) > 0 || len(s.KustomizationRequests) > 0 {
 		return false
 	}
-	m := s.BuildMetadata
-	return m == nil || m.Kind != prwire.BuildMetadataFinal || len(m.Selected) > 0
+	m := s.renderableBuildMetadata()
+	return m == nil || !IsMainBuildEvent(m.Event) || strings.TrimSpace(m.WorkflowPath) != MetadataWorkflowPath(s.Repo) ||
+		m.Kind != prwire.BuildMetadataFinal || len(m.Selected) > 0
 }
 
 func (s *PRState) hasExpectedDeployJobs() bool {
