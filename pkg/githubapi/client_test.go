@@ -2,7 +2,6 @@ package githubapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -120,92 +119,6 @@ func TestExtractErrorMessage(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			assert.Equal(t, tc.want, ExtractErrorMessage(tc.body, tc.maxRunes), "ExtractErrorMessage")
-		})
-	}
-}
-
-func TestEnablePRAutoMergeNoOp(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name      string
-		nilClient bool
-		nodeID    string
-	}{
-		{name: "nil client is a no-op", nilClient: true, nodeID: "PR_123"},
-		{name: "empty nodeID is a no-op", nodeID: "   "},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			api := githubapitest.New(t, nil)
-			client := api.Client()
-			if tc.nilClient {
-				client = nil
-			}
-			require.NoError(t, EnablePRAutoMerge(context.Background(), client, api.URL(), "tok", tc.nodeID), "EnablePRAutoMerge")
-			require.Empty(t, api.Requests(), "requests")
-		})
-	}
-}
-
-func TestEnablePRAutoMerge(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name       string
-		nodeID     string
-		fixture    githubapitest.Response
-		wantErrSub string
-	}{
-		{
-			name:    "200 success",
-			nodeID:  "  PR_123  ",
-			fixture: githubapitest.Response{Status: http.StatusOK, Body: `{"data":{"enablePullRequestAutoMerge":{"pullRequest":{"autoMergeRequest":{"enabledAt":"2026-11-22T00:00:00Z","mergeMethod":"SQUASH"}}}}}`},
-		},
-		{
-			name:       "200 with GraphQL errors",
-			nodeID:     "PR_123",
-			fixture:    githubapitest.Response{Status: http.StatusOK, Body: `{"errors":[{"message":"Pull request is in clean status"}]}`},
-			wantErrSub: "enable auto-merge GraphQL error: Pull request is in clean status",
-		},
-		{
-			name:       "HTTP 400 error",
-			nodeID:     "PR_123",
-			fixture:    githubapitest.Response{Status: http.StatusBadRequest, Body: `{"message":"bad request"}`},
-			wantErrSub: "enable auto-merge returned HTTP status 400",
-		},
-		{
-			name:       "HTTP 500 error",
-			nodeID:     "PR_123",
-			fixture:    githubapitest.Response{Status: http.StatusInternalServerError},
-			wantErrSub: "enable auto-merge returned HTTP status 500",
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			api := githubapitest.New(t, map[string][]githubapitest.Response{"POST /graphql": {tc.fixture}})
-			err := EnablePRAutoMerge(context.Background(), api.Client(), api.URL(), "tok", tc.nodeID)
-			if tc.wantErrSub != "" {
-				require.ErrorContains(t, err, tc.wantErrSub, "EnablePRAutoMerge")
-				return
-			}
-			require.NoError(t, err, "EnablePRAutoMerge")
-			reqs := api.Requests()
-			require.Len(t, reqs, 1, "requests")
-			assert.Equal(t, "Bearer tok", reqs[0].Auth, "Auth")
-			var sent struct {
-				Query     string `json:"query"`
-				Variables struct {
-					Input struct {
-						PullRequestID string `json:"pullRequestId"`
-						MergeMethod   string `json:"mergeMethod"`
-					} `json:"input"`
-				} `json:"variables"`
-			}
-			require.NoError(t, json.Unmarshal([]byte(reqs[0].Body), &sent), "unmarshal request body")
-			assert.Contains(t, sent.Query, "enablePullRequestAutoMerge", "query")
-			assert.Equal(t, "PR_123", sent.Variables.Input.PullRequestID, "pullRequestId")
-			assert.Equal(t, "SQUASH", sent.Variables.Input.MergeMethod, "mergeMethod")
 		})
 	}
 }

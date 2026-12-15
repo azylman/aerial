@@ -1,7 +1,6 @@
 package githubapi
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -137,68 +136,6 @@ func ExtractErrorMessage(body io.Reader, maxRunes int) string {
 		msg = string(r[:maxRunes])
 	}
 	return msg
-}
-
-// EnablePRAutoMerge enables squash auto-merge on the GitHub pull request
-// identified by nodeID via the GraphQL API. It is a no-op returning nil when
-// client is nil or trimmed nodeID is empty.
-func EnablePRAutoMerge(ctx context.Context, client *http.Client, apiURL, token, nodeID string) error {
-	nodeID = strings.TrimSpace(nodeID)
-	if client == nil || nodeID == "" {
-		return nil
-	}
-	payload, err := json.Marshal(map[string]any{
-		"query": `mutation($input: EnablePullRequestAutoMergeInput!) {
-			enablePullRequestAutoMerge(input: $input) {
-				pullRequest {
-					autoMergeRequest {
-						enabledAt
-						mergeMethod
-					}
-				}
-			}
-		}`,
-		"variables": map[string]any{
-			"input": map[string]string{
-				"pullRequestId": nodeID,
-				"mergeMethod":   "SQUASH",
-			},
-		},
-	})
-	if err != nil {
-		return oops.In(errDomain).Wrapf(err, "marshal enable auto-merge payload")
-	}
-	req, err := NewRequest(ctx, apiURL, token, http.MethodPost, "/graphql", bytes.NewReader(payload))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if forbiddenErr := classifyForbidden(ctx, resp, "/graphql"); forbiddenErr != nil {
-		return forbiddenErr
-	}
-	if resp.StatusCode >= http.StatusBadRequest {
-		return &StatusError{
-			StatusCode: resp.StatusCode,
-			Message:    fmt.Sprintf("enable auto-merge returned HTTP status %d", resp.StatusCode),
-		}
-	}
-	var res struct {
-		Errors []struct {
-			Message string `json:"message"`
-		} `json:"errors"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&res); err == nil && len(res.Errors) > 0 {
-		return &StatusError{
-			StatusCode: http.StatusUnprocessableEntity,
-			Message:    "enable auto-merge GraphQL error: " + res.Errors[0].Message,
-		}
-	}
-	return nil
 }
 
 // IsTrustedPRAuthor reports whether a PR author is trusted to trigger

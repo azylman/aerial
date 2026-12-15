@@ -23,83 +23,6 @@ import (
 	"github.com/azylman/aerial/services/coven/internal/config"
 )
 
-func assertAutoMergeGraphQLRequest(t *testing.T, r *http.Request, wantNodeID string) {
-	t.Helper()
-	assert.Equal(t, http.MethodPost, r.Method, "request method")
-	assert.Equal(t, "/graphql", r.URL.Path, "request path")
-	assert.Equal(t, "Bearer test-pat", r.Header.Get("Authorization"))
-	assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
-	var payload struct {
-		Variables struct {
-			Input struct {
-				PullRequestID string `json:"pullRequestId"`
-			} `json:"input"`
-		} `json:"variables"`
-	}
-	if !assert.NoError(t, json.NewDecoder(r.Body).Decode(&payload), "decode GraphQL payload") {
-		return
-	}
-	assert.Equal(t, wantNodeID, payload.Variables.Input.PullRequestID, "pullRequestId")
-}
-
-func TestGitHubSkillPublisher_enableAutoMerge(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name      string
-		nodeID    string
-		body      string
-		wantErr   bool
-		errSubstr string
-	}{
-		{
-			name:   "success",
-			nodeID: "PR_kwDO123",
-			body:   `{"data":{"enablePullRequestAutoMerge":{"pullRequest":{"autoMergeRequest":{"enabledAt":"2026-11-30T00:00:00Z","mergeMethod":"SQUASH"}}}}}`,
-		},
-		{
-			name:      "graphql errors on HTTP 200 surface as error",
-			nodeID:    "PR_kwDO123",
-			body:      `{"data":null,"errors":[{"message":"Pull request auto merge is not allowed for this repository"}]}`,
-			wantErr:   true,
-			errSubstr: "Pull request auto merge is not allowed for this repository",
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			calls := 0
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				calls++
-				assertAutoMergeGraphQLRequest(t, r, tc.nodeID)
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusOK)
-				_, _ = w.Write([]byte(tc.body))
-			}))
-			defer srv.Close()
-
-			pub := NewGitHubSkillPublisher(GitHubSkillPublisherConfig{
-				Token:      "test-pat",
-				BaseURL:    srv.URL,
-				HTTPClient: srv.Client(),
-			})
-
-			err := pub.enableAutoMerge(context.Background(), tc.nodeID)
-			if tc.wantErr {
-				require.Error(t, err, "enableAutoMerge()")
-			} else {
-				require.NoError(t, err, "enableAutoMerge()")
-			}
-			if tc.wantErr && tc.errSubstr != "" {
-				assert.ErrorContains(t, err, tc.errSubstr, "enableAutoMerge()")
-			}
-			assert.Equal(t, 1, calls, "server calls")
-		})
-	}
-}
-
 func generateTestRSAPEM(t *testing.T) string {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -171,20 +94,6 @@ func TestGitHubSkillPublisher_UnauthorizedInvalidation(t *testing.T) {
 				assert.Equal(t, []string{"tok-401"}, src.invalidatedTokens())
 			} else {
 				assert.Empty(t, src.invalidatedTokens())
-			}
-
-			src2 := &stubTokenSource{token: "tok-gql-401", source: tc.source}
-			pub2 := NewGitHubSkillPublisher(GitHubSkillPublisherConfig{
-				TokenSource: src2,
-				BaseURL:     srv.URL,
-				HTTPClient:  srv.Client(),
-			})
-			err = pub2.enableAutoMerge(t.Context(), "PR_kwDO123")
-			require.Error(t, err)
-			if tc.wantInvalidate {
-				assert.Equal(t, []string{"tok-gql-401"}, src2.invalidatedTokens())
-			} else {
-				assert.Empty(t, src2.invalidatedTokens())
 			}
 		})
 	}

@@ -421,41 +421,22 @@ func (p *GitHubSkillPublisher) PublishSkillChanges(ctx context.Context, changes 
 		return 0, oops.In(errDomain).Wrapf(err, "github: failed to parse created pull request")
 	}
 	prNumber := prResp.Number
-	p.finalizePublishedSkillPR(ctx, prNumber, strings.TrimSpace(prResp.NodeID), branchName, newCommitSHA, prTitle, changes)
+	p.finalizePublishedSkillPR(ctx, prNumber, branchName, newCommitSHA, prTitle, changes)
 	return prNumber, nil
 }
 
-func (p *GitHubSkillPublisher) finalizePublishedSkillPR(ctx context.Context, prNumber int, nodeID, branchName, commitSHA, prTitle string, changes []SkillFileChange) {
+func (p *GitHubSkillPublisher) finalizePublishedSkillPR(ctx context.Context, prNumber int, branchName, commitSHA, prTitle string, changes []SkillFileChange) {
 	if changesRequireReview(changes) {
 		if err := p.NotifyShortFriction(ctx, formatManualReviewPRAlert(prNumber, p.owner, p.repo, changes)); err != nil {
 			log.Printf("[coven-github] warning sending manual review PR alert for PR #%d: %v", prNumber, err)
 		}
 		return
 	}
-	if nodeID != "" {
-		if err := p.enableAutoMerge(ctx, nodeID); err != nil {
-			log.Printf("[coven-github] warning enabling auto-merge for PR #%d: %v", prNumber, err)
-		}
-	}
 	if p.systemChannelID != "" && p.prRegisterURL != "" {
 		if err := p.registerPRWithBrain(ctx, prNumber, branchName, commitSHA, prTitle); err != nil {
 			log.Printf("[coven-github] warning registering PR #%d in brain: %v", prNumber, err)
 		}
 	}
-}
-
-func (p *GitHubSkillPublisher) enableAutoMerge(ctx context.Context, nodeID string) error {
-	token, source, err := p.resolveToken(ctx)
-	if err != nil {
-		return err
-	}
-	promGitHubMetrics{}.IncRequest(source)
-	err = githubapi.EnablePRAutoMerge(ctx, p.httpClient, p.baseURL, token, nodeID)
-	var statusErr *githubapi.StatusError
-	if errors.As(err, &statusErr) && statusErr.StatusCode == http.StatusUnauthorized && source == githubauth.SourceApp {
-		p.tokenSource.Invalidate(token)
-	}
-	return err
 }
 
 func (p *GitHubSkillPublisher) postJSON(ctx context.Context, targetURL, operationName string, payload any) error {
