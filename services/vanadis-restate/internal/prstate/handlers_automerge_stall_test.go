@@ -290,11 +290,25 @@ func TestPRObjectService_HandleAutoMergeStallCheck_WorkflowRunAndReadErrorGuards
 		wantSends []sentCall
 	}{
 		{
-			name: "clear head checks with queued workflow run does not merge",
+			name: "clear head checks with queued workflow run does not merge and schedules bounded recheck",
 			req:  baseReq,
 			gh: &fakeGitHub{
 				mergeability: fetchResult{pr: stallTestCleanPR()},
 				workflowRuns: map[string][]MetadataWorkflowRun{"h1": {{ID: 1, Status: "completed", Conclusion: "success"}, {ID: 2, Status: "queued"}}},
+			},
+			wantCalls: []string{"mergeability 101", "checks h1", "runs h1"},
+			wantSends: []sentCall{{
+				service: "PRObject", key: "azylman/aerial#101", method: prwire.PRHandlerAutoMergeStallCheck,
+				input:   AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3, IncompleteRunChecks: 1},
+				delayed: true,
+			}},
+		},
+		{
+			name: "clear head checks with incomplete workflow run stops at recheck cap",
+			req:  AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3, IncompleteRunChecks: maxAutoMergeIncompleteRunRechecks},
+			gh: &fakeGitHub{
+				mergeability: fetchResult{pr: stallTestCleanPR()},
+				workflowRuns: map[string][]MetadataWorkflowRun{"h1": {{ID: 2, Status: "in_progress"}}},
 			},
 			wantCalls: []string{"mergeability 101", "checks h1", "runs h1"},
 		},
@@ -313,12 +327,12 @@ func TestPRObjectService_HandleAutoMergeStallCheck_WorkflowRunAndReadErrorGuards
 			}},
 		},
 		{
-			name: "empty head checks after grace recheck with queued workflow run does not merge",
+			name: "empty head checks after grace recheck with completed workflow run does not merge",
 			req:  graceReq,
 			gh: &fakeGitHub{
 				mergeability: fetchResult{pr: stallTestCleanPR()},
 				emptyChecks:  map[string]bool{"h1": true},
-				workflowRuns: map[string][]MetadataWorkflowRun{"h1": {{ID: 42, Status: "queued"}}},
+				workflowRuns: map[string][]MetadataWorkflowRun{"h1": {{ID: 42, Status: "completed", Conclusion: "success"}}},
 			},
 			wantCalls: []string{"mergeability 101", "checks h1", "runs h1"},
 		},
@@ -364,6 +378,39 @@ func TestPRObjectService_HandleAutoMergeStallCheck_WorkflowRunAndReadErrorGuards
 			require.Equal(t, tc.wantSends, rec.sends.snapshot())
 		})
 	}
+}
+
+func TestPRObjectService_HandleAutoMergeStallCheck_IncompleteRunThenCancelledMerges(t *testing.T) {
+	t.Parallel()
+	baseReq := AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3}
+
+	ghFirst := &fakeGitHub{
+		mergeability: fetchResult{pr: stallTestCleanPR()},
+		workflowRuns: map[string][]MetadataWorkflowRun{"h1": {{ID: 1, Status: "completed", Conclusion: "success"}, {ID: 2, Status: "in_progress"}}},
+	}
+	mc1, rec1 := newStateMock(t, stallTestBaseState())
+	stubRun(mc1, true)
+	err := NewPRObjectService().WithGitHub(ghFirst).HandleAutoMergeStallCheck(restate.WithMockContext(mc1), baseReq)
+	require.NoError(t, err)
+	require.Equal(t, []string{"mergeability 101", "checks h1", "runs h1"}, ghFirst.Calls())
+	sends := rec1.sends.snapshot()
+	require.Len(t, sends, 1)
+	recheckReq, ok := sends[0].input.(AutoMergeStallCheckRequest)
+	require.True(t, ok)
+	require.Equal(t, 1, recheckReq.IncompleteRunChecks)
+	require.Equal(t, baseReq.Seq, recheckReq.Seq)
+
+	ghSecond := &fakeGitHub{
+		mergeability: fetchResult{pr: stallTestCleanPR()},
+		workflowRuns: map[string][]MetadataWorkflowRun{"h1": {{ID: 1, Status: "completed", Conclusion: "success"}, {ID: 2, Status: "completed", Conclusion: "cancelled"}}},
+		mergePR:      mergePRResult{outcome: MergePRMerged},
+	}
+	mc2, rec2 := newStateMock(t, stallTestBaseState())
+	stubRun(mc2, true)
+	err = NewPRObjectService().WithGitHub(ghSecond).HandleAutoMergeStallCheck(restate.WithMockContext(mc2), recheckReq)
+	require.NoError(t, err)
+	require.Equal(t, []string{"mergeability 101", "checks h1", "runs h1", "merge 101 h1 squash"}, ghSecond.Calls())
+	require.Empty(t, rec2.sends.snapshot())
 }
 
 func TestPRObjectService_HandleApprovalPassed(t *testing.T) {

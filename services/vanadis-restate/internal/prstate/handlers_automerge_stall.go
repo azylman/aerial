@@ -17,10 +17,12 @@ const (
 	// or approval event.
 	AutoMergeStallCheckDelay = 20 * time.Second
 
-	autoMergeEmptyCheckGraceDelay   = 60 * time.Second
-	autoMergeStallUnknownRetryDelay = 60 * time.Second
-	maxAutoMergeStallUnknownRetries = 2
-	maxAutoMergeStallMergeRetries   = 3
+	autoMergeEmptyCheckGraceDelay      = 60 * time.Second
+	autoMergeIncompleteRunRecheckDelay = 60 * time.Second
+	autoMergeStallUnknownRetryDelay    = 60 * time.Second
+	maxAutoMergeIncompleteRunRechecks  = 15
+	maxAutoMergeStallUnknownRetries    = 2
+	maxAutoMergeStallMergeRetries      = 3
 )
 
 var autoMergeStallRemediatedTotal = prometheus.NewCounter(prometheus.CounterOpts{
@@ -42,6 +44,7 @@ type AutoMergeStallCheckRequest struct {
 	ReopenEpoch         uint64 `json:"reopen_epoch"`
 	Seq                 uint64 `json:"seq"`
 	Attempt             int    `json:"attempt"`
+	IncompleteRunChecks int    `json:"incomplete_run_checks,omitempty"`
 	EmptyCheckGraceDone bool   `json:"empty_check_grace_done,omitempty"`
 }
 
@@ -179,7 +182,22 @@ func workflowRunsAllowMerge(ctx restate.ObjectContext, gh GitHubEffector, req Au
 	if requireZeroRuns {
 		return len(runs) == 0
 	}
-	return !hasIncompleteWorkflowRuns(runs)
+	if hasIncompleteWorkflowRuns(runs) {
+		if req.IncompleteRunChecks < maxAutoMergeIncompleteRunRechecks {
+			rescheduleIncompleteWorkflowRunCheck(ctx, req)
+		}
+		return false
+	}
+	return true
+}
+
+func rescheduleIncompleteWorkflowRunCheck(ctx restate.ObjectContext, req AutoMergeStallCheckRequest) {
+	next := req
+	next.IncompleteRunChecks++
+	restate.ObjectSend(ctx, prwire.PRObjectServiceName, prwire.PRObjectKey(req.Repo, req.PRNumber), prwire.PRHandlerAutoMergeStallCheck).Send(
+		next,
+		restate.WithDelay(autoMergeIncompleteRunRecheckDelay),
+	)
 }
 
 func hasIncompleteWorkflowRuns(runs []MetadataWorkflowRun) bool {
