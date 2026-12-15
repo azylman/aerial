@@ -173,7 +173,7 @@ export AERIAL_WAIT_TIMEOUT="5m"`,
           title: 'Deploy on Google Cloud (1-Click)',
           lead: 'Provision a zero-trust single-node Aerial k3s VM on Compute Engine from Cloud Shell with zero local hardware or manual Packer builds.',
           paragraphs: [
-            'The Cloud Shell launcher (`deploy/gcp/cloudshell/launch.sh`) provisions an `e2-custom-medium-8192` Compute Engine VM (~$43/mo on-demand or ~$30.50/mo with a 1-year CUD) in your GCP project with Cloud NGFW, Secure Tags, and IAP-only SSH (zero public ingress ports).',
+            'The Cloud Shell launcher (`deploy/gcp/cloudshell/launch.sh`) provisions an `e2-standard-2` Compute Engine VM (~$58/mo on-demand or ~$40/mo with a 1-year CUD) in your GCP project with Cloud NGFW, Secure Tags, and IAP-only SSH (zero public ingress ports).',
             'By default, Terraform boots from the public pre-baked golden image (`aerial-public/aerial-k3s-ubuntu-2604-amd64`), which pre-loads Ubuntu 26.04 LTS, `k3s`, the `flux` CLI, the Setup Wizard manifest, and all five core OCI images (`aerial-setup-wizard` plus all four CLI harnesses). Live end-to-end turnup takes roughly 5–6 minutes total (~2m 25s Terraform provisioning plus ~3m 13s VM first-boot setup) to reach the Setup Wizard.',
             'Once bootstrap finishes, the launcher prints the Setup Wizard URL and opens an IAP tunnel on port `8080` so you can open the Setup Wizard directly through Cloud Shell Web Preview without exposing public ports.',
           ],

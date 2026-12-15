@@ -4,7 +4,7 @@ Zero-trust Google Cloud deployment stack for single-node Aerial k3s.
 
 ## Architecture Highlights
 
-- **Compute & OS**: `e2-custom-medium-8192` (1 shared vCPU bursting to 2 vCPU, 8 GiB RAM) with a 50 GiB `pd-balanced` boot disk running the public pre-baked Aerial Packer golden image (`aerial-public/aerial-k3s-ubuntu-2604-amd64`), taking ~1 minute from VM power-on (~2 minutes total including Terraform provisioning) to reach the Setup Wizard, or override to stock Ubuntu 26.04 LTS (`ubuntu-os-cloud/ubuntu-2604-lts-amd64`).
+- **Compute & OS**: `e2-standard-2` (2 dedicated vCPUs, 8 GiB RAM) with a 50 GiB `pd-balanced` boot disk running the public pre-baked Aerial Packer golden image (`aerial-public/aerial-k3s-ubuntu-2604-amd64`), taking ~1 minute from VM power-on (~2 minutes total including Terraform provisioning) to reach the Setup Wizard, or override to stock Ubuntu 26.04 LTS (`ubuntu-os-cloud/ubuntu-2604-lts-amd64`).
 - **Zero-Trust Networking**: Custom VPC with Private Google Access and a Cloud NGFW Global Network Firewall Policy paired with IAM-governed Secure Tags (`role=aerial-node`). Default deny-all ingress with SSH allowed exclusively from Google Identity-Aware Proxy (`35.235.240.0/20`). Zero legacy `google_compute_firewall` resources.
 - **Hardened VM**: Shielded VM (Secure Boot, vTPM, Integrity Monitoring) + OS Login (`enable-oslogin = "TRUE"`).
 - **Automatic Artifact Registry Auth**: Least-privilege VM Service Account with `roles/artifactregistry.reader` and Kubelet `auth-provider-gcp` credential provider pre-configured for `*.pkg.dev`.
@@ -41,7 +41,7 @@ New image releases published to the image family do not replace an existing VM (
 
 - `project_id` (required): Target GCP project ID.
 - `region` / `zone` (default `us-central1` / `us-central1-a`): Deployment location.
-- `machine_type` (default `e2-custom-medium-8192`): GCE machine type.
+- `machine_type` (default `e2-standard-2`): GCE machine type.
 - `enable_cloud_nat` (default `false`): Omit external IPv4 on the VM and route egress through Cloud Router + Cloud NAT.
 - `enable_google_workspace_apis` (default `true`): Enable Gmail, Calendar, and Tasks APIs.
 - `image_registry` (default `ghcr.io/azylman`): Container image registry prefix.
