@@ -29,10 +29,7 @@ launch_aerial_gcp() {
       *) echo "Unknown option: $1" >&2; return 1 ;;
     esac
   done
-  if [[ -n "${zone}" ]]; then
-    [[ -z "${region}" || "${zone%-*}" == "${region}" ]] || { echo "Zone '${zone}' does not match region '${region}'." >&2; return 1; }
-    region="${zone%-*}"
-  fi
+  if [[ -n "${zone}" ]]; then [[ -z "${region}" || "${zone%-*}" == "${region}" ]] || { echo "Zone '${zone}' does not match region '${region}'." >&2; return 1; }; region="${zone%-*}"; fi
   region="${region:-us-central1}"; zone="${zone:-${region}-a}"
   script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; template_path="${script_dir}/../terraform/templates/startup.sh.tftpl"
   command -v gcloud >/dev/null 2>&1 || { echo "Missing required command: gcloud" >&2; return 1; }
@@ -47,9 +44,9 @@ launch_aerial_gcp() {
   local sa_email="${vm_name}@${project_id}.iam.gserviceaccount.com" preview_host="" rendered_startup="" ssh_ctl_dir="" ssh_ctl_path="" existing_zone=""
   [[ -z "${WEB_HOST:-}" ]] || preview_host="8080-${WEB_HOST}"
   cleanup_launch() {
-    [[ -z "${ssh_ctl_path}" ]] || ssh -O exit -S "${ssh_ctl_path}" _ >/dev/null 2>&1 || true
-    [[ -z "${ssh_ctl_dir}" ]] || rm -rf "${ssh_ctl_dir}"
-    [[ -z "${rendered_startup}" ]] || rm -f "${rendered_startup}"
+    trap - EXIT RETURN
+    [[ -z "${ssh_ctl_path:-}" ]] || ssh -O exit -S "${ssh_ctl_path}" _ >/dev/null 2>&1 || true
+    [[ -z "${ssh_ctl_dir:-}" ]] || rm -rf "${ssh_ctl_dir}"; [[ -z "${rendered_startup:-}" ]] || rm -f "${rendered_startup}"
   }
   trap cleanup_launch EXIT RETURN
   existing_zone="$(gcloud compute instances list --project="${project_id}" --filter="name=${vm_name}" --format='value(zone.basename())' 2>/dev/null | head -n1 || true)"
@@ -78,13 +75,15 @@ launch_aerial_gcp() {
     done
   fi
   local oauth_consent_url="https://console.cloud.google.com/apis/credentials/consent?project=${project_id}" oauth_creds_url="https://console.cloud.google.com/apis/credentials?project=${project_id}"
-  local probe_out="" svc_ip="" setup_url="" current_hosts="" setup_path preview_url
+  local probe_out="" probe_line="" svc_ip="" setup_url="" current_hosts="" setup_path preview_url
   ssh_ctl_dir="$(mktemp -d)"; ssh_ctl_path="${ssh_ctl_dir}/ctl"
   local -a ssh_base=(gcloud compute ssh "${vm_name}" --zone="${zone}" --project="${project_id}" --tunnel-through-iap --quiet --ssh-flag="-o ControlMaster=auto" --ssh-flag="-o ControlPath=${ssh_ctl_path}" --ssh-flag="-o ControlPersist=120")
   echo "Waiting for ${vm_name} Setup Wizard (/healthz) over IAP SSH..."
   for _ in $(seq 1 60); do
-    probe_out="$("${ssh_base[@]}" --command="ip=\$(sudo k3s kubectl -n default get svc setup-wizard -o jsonpath='{.spec.clusterIP}' 2>/dev/null) && [ -n \"\${ip}\" ] && sudo test -s /var/lib/aerial/setup-wizard-url.txt && curl -fsS \"http://\${ip}:8090/healthz\" >/dev/null && hosts=\$(sudo k3s kubectl -n default get configmap setup-wizard-env -o jsonpath='{.data.ALLOWED_HOSTS}' 2>/dev/null || true) && printf '%s|%s|%s\n' \"\${ip}\" \"\$(sudo cat /var/lib/aerial/setup-wizard-url.txt)\" \"\${hosts}\"" 2>/dev/null || true)"
-    if [[ "${probe_out}" == *"|"*"|"* ]]; then IFS='|' read -r svc_ip setup_url current_hosts <<<"${probe_out}"; break; fi; sleep 5
+    probe_out="$("${ssh_base[@]}" --command="ip=\$(sudo k3s kubectl -n default get svc setup-wizard -o jsonpath='{.spec.clusterIP}' 2>/dev/null) && [ -n \"\${ip}\" ] && sudo test -s /var/lib/aerial/setup-wizard-url.txt && curl -fsS \"http://\${ip}:8090/healthz\" >/dev/null && hosts=\$(sudo k3s kubectl -n default get configmap setup-wizard-env -o jsonpath='{.data.ALLOWED_HOSTS}' 2>/dev/null || true) && printf '__AERIAL_PROBE__|%s|%s|%s\n' \"\${ip}\" \"\$(sudo cat /var/lib/aerial/setup-wizard-url.txt)\" \"\${hosts}\"" 2>/dev/null || true)"
+    probe_line="$(grep -m1 '^__AERIAL_PROBE__|' <<<"${probe_out}" || true)"
+    if [[ -n "${probe_line}" ]]; then IFS='|' read -r _ svc_ip setup_url current_hosts <<<"${probe_line}"; [[ -n "${svc_ip}" && -n "${setup_url}" ]] && break; fi
+    sleep 5
   done
   [[ -n "${setup_url}" && -n "${svc_ip}" ]] || { echo "Timed out waiting for Setup Wizard on ${vm_name}." >&2; return 1; }
   setup_path="${setup_url#http://127.0.0.1:8080}"; preview_url="http://127.0.0.1:8080${setup_path}"

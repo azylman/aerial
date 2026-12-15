@@ -10,7 +10,7 @@ delete_if_exists() {
   desc_err="$("${desc_cmd[@]}" 2>&1)" || desc_rc=$?
   if [[ "${desc_rc}" -eq 0 ]]; then
     "${del_cmd[@]}"
-  elif grep -qiE 'not[ _]found|does not exist' <<<"${desc_err}"; then
+  elif grep -qiE 'not[ _]found|does not exist|may not exist' <<<"${desc_err}"; then
     echo "  (not found, skipping)"
   else
     echo "${desc_err}" >&2
