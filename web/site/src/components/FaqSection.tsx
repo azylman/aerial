@@ -17,7 +17,7 @@ export const FAQ_ITEMS: readonly FaqItem[] = [
     id: 'single-node-requirements',
     question: 'Do I need a multi-node Kubernetes cluster or a GPU to start?',
     answer:
-      'No, you can run the full stack locally on macOS (Aerial.app + Lima), Windows (Aerial.exe + WSL2), Linux Desktop (aerial CLI + Lima), a single Linux mini-PC or VPS (native k3s), or 1-Click on Google Cloud. A dedicated GPU is optional and only accelerates auxiliary local speech recognition, voice synthesis, ambient triage, and embeddings.',
+      'No, you can run the full stack locally on macOS (Aerial.app + Lima), Windows (Aerial.exe + WSL2), Linux (aerial CLI + Lima VM), or 1-Click on Google Cloud—and the detailed docs also cover bare-host Linux server installs with native k3s. A dedicated GPU is optional and only accelerates auxiliary local speech recognition, voice synthesis, ambient triage, and embeddings.',
   },
   {
     id: 'bring-your-own-llms',

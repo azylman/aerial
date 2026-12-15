@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useCopyToClipboard } from '../useCopyToClipboard';
 
-export type QuickstartPlatformId = 'macos' | 'windows' | 'linux-desktop' | 'linux-server' | 'gcp';
+export type QuickstartPlatformId = 'macos' | 'windows' | 'linux' | 'gcp';
 export type CliQuickstartPlatformId = Exclude<QuickstartPlatformId, 'gcp'>;
 
 export interface QuickstartPlatform {
@@ -44,11 +44,8 @@ export const MACOS_INSTALL_COMMAND =
 export const WINDOWS_INSTALL_COMMAND =
   'irm https://raw.githubusercontent.com/azylman/aerial/main/scripts/install-windows.ps1 | iex';
 
-export const LINUX_DESKTOP_INSTALL_COMMAND =
+export const LINUX_INSTALL_COMMAND =
   'curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/install-linux.sh | bash';
-
-export const QUICKSTART_COMMAND =
-  'curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/quickstart.sh | bash';
 
 export const GCP_LAUNCH_COMMAND = './deploy/gcp/cloudshell/launch.sh';
 
@@ -171,20 +168,20 @@ export const CLI_QUICKSTART_PLATFORMS: readonly CliQuickstartPlatform[] = [
     ],
   },
   {
-    id: 'linux-desktop',
-    label: 'Linux Desktop',
+    id: 'linux',
+    label: 'Linux',
     pillLabel: 'Linux',
-    pillTitle: 'Linux Desktop (CLI + Lima VM)',
+    pillTitle: 'Linux (CLI + Lima VM)',
     badge: 'CLI + Lima VM',
-    title: 'Install on Linux Desktop',
+    title: 'Install on Linux',
     summary:
-      'Installs the headless Aerial CLI with a bundled Lima VM for isolated local k3s runs on a KVM-capable Linux workstation.',
+      'Installs the headless Aerial CLI with a bundled Lima VM for isolated local k3s runs on a KVM-capable Linux host.',
     requirements:
       'Linux (x86_64 or arm64) with read/write /dev/kvm (add your user to the kvm group; non-KVM VPS instances are unsupported), QEMU (qemu-system-x86_64 or qemu-system-aarch64 plus AAVMF_CODE.fd / QEMU_EFI.fd on arm64), qemu-img, and ssh.',
     shell: 'bash',
     prompt: '$',
     shortLabel: './scripts/install-linux.sh',
-    command: LINUX_DESKTOP_INSTALL_COMMAND,
+    command: LINUX_INSTALL_COMMAND,
     automates: [
       <>
         Inspect{' '}
@@ -210,48 +207,6 @@ export const CLI_QUICKSTART_PLATFORMS: readonly CliQuickstartPlatform[] = [
       </>,
       <>
         Open the Setup Wizard at <code>http://127.0.0.1:30090/setup</code>.
-      </>,
-    ],
-  },
-  {
-    id: 'linux-server',
-    label: 'Linux Server',
-    pillLabel: 'Server',
-    pillTitle: 'Linux Server (native k3s host)',
-    badge: 'Native k3s',
-    title: 'Self-Host on a Linux Server',
-    summary:
-      'Bootstraps native single-node k3s and Flux directly on a dedicated Linux mini-PC, homelab server, or VPS.',
-    requirements:
-      'Linux (x86_64 or arm64) with curl, bash, and sudo. Recommended: 4 vCPUs, 12 GiB RAM, and 40 GB disk (preflight warns below 4 GiB RAM or 15 GiB free disk). Pre-installed k3s must be version 1.35 or newer.',
-    shell: 'bash',
-    prompt: '$',
-    shortLabel: './scripts/quickstart.sh',
-    command: QUICKSTART_COMMAND,
-    automates: [
-      <>
-        Inspect{' '}
-        <a
-          href="https://github.com/azylman/aerial/blob/main/scripts/quickstart.sh"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          scripts/quickstart.sh
-        </a>{' '}
-        before running: applies AppArmor/inotify sysctls and containerd/kubelet drop-ins, installs single-node k3s
-        (&gt;= 1.35, Traefik disabled so NGINX Gateway Fabric owns ingress) and the Flux CLI if missing, runs{' '}
-        <code>flux install</code>, and applies <code>k8s/bootstrap/</code>.
-      </>,
-    ],
-    nextSteps: [
-      <>
-        Open the printed LAN URL (<code>http://&lt;lan-ip&gt;:30090/</code> or <code>http://localhost:30090/</code>).
-      </>,
-      <>
-        On firewalled servers or cloud VMs, forward locally with{' '}
-        <code>ssh -L 30090:127.0.0.1:30090 &lt;user&gt;@&lt;host&gt;</code> or{' '}
-        <code>kubectl port-forward -n default svc/setup-wizard 8090:8090</code> and open{' '}
-        <code>http://localhost:8090/</code>.
       </>,
     ],
   },
@@ -297,8 +252,7 @@ export const QUICKSTART_PLATFORMS: readonly QuickstartPlatform[] = [
 export const CLI_PLATFORM_BY_ID: Readonly<Record<CliQuickstartPlatformId, CliQuickstartPlatform>> = {
   macos: CLI_QUICKSTART_PLATFORMS[0]!,
   windows: CLI_QUICKSTART_PLATFORMS[1]!,
-  'linux-desktop': CLI_QUICKSTART_PLATFORMS[2]!,
-  'linux-server': CLI_QUICKSTART_PLATFORMS[3]!,
+  linux: CLI_QUICKSTART_PLATFORMS[2]!,
 };
 
 const PLATFORM_BY_ID: Readonly<Record<QuickstartPlatformId, QuickstartPlatform>> = {
@@ -314,7 +268,7 @@ export function detectDefaultPlatform(
     return 'windows';
   }
   if (ua.includes('linux') && !ua.includes('android')) {
-    return 'linux-desktop';
+    return 'linux';
   }
   return 'macos';
 }
@@ -387,9 +341,9 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
   {
     id: 3,
     title: 'Deploy & Launch the Setup Wizard',
-    badge: 'Desktop, Server, or Cloud',
+    badge: 'Local or Cloud',
     summary:
-      'Pick your platform below to install Aerial on macOS, Windows, Linux Desktop, a dedicated Linux Server, or Google Cloud and reach the Setup Wizard.',
+      'Pick your platform below to install Aerial on macOS, Windows, Linux, or Google Cloud and reach the Setup Wizard.',
     hasPlatformSelector: true,
     notes: [
       'In the Setup Wizard, create your least-privilege GitHub App via the manifest flow, install it on your private config repo, verify your Discord bot token, choose your LLM engine, and bootstrap Flux CD.',
@@ -445,7 +399,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
   return (
     <div className="quickstart-container" data-testid="quickstart-steps">
       <div className="quickstart-header">
-        <div className="section-eyebrow">Desktop, Homelab & Cloud Deployment</div>
+        <div className="section-eyebrow">Local & Cloud Deployment</div>
         <h2 className="section-title">Full Setup Guide</h2>
         <p className="section-subtitle">
           Complete the two one-time credential steps below, then install on macOS, Windows, Linux, or Google Cloud.
@@ -623,9 +577,11 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
           {LIGHTBULB_ICON}
         </div>
         <div className="callout-text">
-          <strong>Ready to scale to a multi-node cluster?</strong> Layer declarative patches in{' '}
-          <code>aerial-config/k8s/cluster-overrides.yaml</code> to enable high-availability PostgreSQL clusters and
-          pin GPU inference sidecars to compute nodes without altering base manifests.
+          <strong>Need a bare-host Linux server or multi-node cluster?</strong> See the{' '}
+          <strong>Prerequisites &amp; Cluster Bootstrap</strong> guide in the Docs for direct native k3s server
+          installs (<code>scripts/quickstart.sh</code>), or layer declarative patches in{' '}
+          <code>aerial-config/k8s/cluster-overrides.yaml</code> for high-availability PostgreSQL and dedicated GPU
+          nodes.
         </div>
       </div>
     </div>
