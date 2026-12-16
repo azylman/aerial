@@ -144,6 +144,8 @@ export default function DiscordStep() {
   const [channelsLoaded, setChannelsLoaded] = useState(false);
   const [channelsNonce, setChannelsNonce] = useState(0);
   const verifySeqRef = useRef(0);
+  const verifyingRef = useRef(false);
+  const recheckSeqRef = useRef(0);
   const intentInFlightRef = useRef(false);
   const lastAttemptedTokenRef = useRef('');
   const lastResolvedRef = useRef<{ id: string; nonce: number } | null>(null);
@@ -298,15 +300,18 @@ export default function DiscordStep() {
   }, [isConfigured, activeBot?.id, channelsNonce, apiClient]);
 
   const recheckIntent = useCallback(async () => {
-    if (intentInFlightRef.current) {
+    if (intentInFlightRef.current || verifyingRef.current) {
       return;
     }
     intentInFlightRef.current = true;
-    const seq = ++verifySeqRef.current;
+    const startVerifySeq = verifySeqRef.current;
+    const recheckSeq = ++recheckSeqRef.current;
     setIntentChecking(true);
     try {
       const bot = await apiClient.verifyDiscord('');
-      if (verifySeqRef.current !== seq) return;
+      if (verifySeqRef.current !== startVerifySeq || recheckSeqRef.current !== recheckSeq) {
+        return;
+      }
       setVerifiedBot(bot);
       useWizardStore.setState((prev) => ({
         status: {
@@ -379,6 +384,7 @@ export default function DiscordStep() {
 
       lastAttemptedTokenRef.current = trimmed;
       const seq = ++verifySeqRef.current;
+      verifyingRef.current = true;
       setVerifying(true);
       setFeedback(null);
       try {
@@ -409,6 +415,7 @@ export default function DiscordStep() {
         setFeedback({ variant: 'error', message: (err as Error).message });
       } finally {
         if (verifySeqRef.current === seq) {
+          verifyingRef.current = false;
           setVerifying(false);
         }
       }
@@ -547,7 +554,7 @@ export default function DiscordStep() {
               <button
                 type="button"
                 className="btn btn-sm btn-secondary"
-                disabled={intentChecking}
+                disabled={intentChecking || verifying}
                 onClick={() => void recheckIntent()}
               >
                 {intentChecking ? 'Checking…' : 'Recheck'}

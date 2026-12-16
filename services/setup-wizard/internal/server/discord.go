@@ -31,7 +31,8 @@ func (s *Server) handleDiscordVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := strings.TrimSpace(req.BotToken)
-	if token == "" {
+	explicitToken := token != ""
+	if !explicitToken {
 		token = s.resolveStoredDiscordBotToken(r.Context(), "")
 	}
 	identity, err := s.deps.Discord.VerifyBotToken(r.Context(), token)
@@ -41,24 +42,30 @@ func (s *Server) handleDiscordVerify(w http.ResponseWriter, r *http.Request) {
 	}
 	sanitizer.RegisterSensitiveTokens(token)
 	s.mu.Lock()
-	if s.storedDiscordBotToken != token {
-		clear(s.cachedDiscordChannels)
-	}
-	s.storedDiscordBotToken = token
-	copied := identity
-	s.cachedDiscordBot = &copied
-	s.cachedDiscordBotToken = token
-	s.cachedDiscordBotFailedToken = ""
-	s.cachedDiscordBotFailedUntil = time.Time{}
-	s.mu.Unlock()
-	if s.deps.K8s != nil {
-		if applyErr := s.deps.K8s.ApplyBootstrapSecrets(r.Context(), map[string][]byte{
-			discordBotTokenKey: []byte(token),
-		}); applyErr != nil {
-			slog.Warn("best-effort persist discord bot token in k8s failed", "error", applyErr)
+	if explicitToken {
+		if s.storedDiscordBotToken != token {
+			clear(s.cachedDiscordChannels)
 		}
+		s.storedDiscordBotToken = token
 	}
-	s.seedBootstrapSecretsInInfisical(r.Context(), map[string][]byte{discordBotTokenKey: []byte(token)})
+	if explicitToken || s.storedDiscordBotToken == "" || s.storedDiscordBotToken == token {
+		copied := identity
+		s.cachedDiscordBot = &copied
+		s.cachedDiscordBotToken = token
+		s.cachedDiscordBotFailedToken = ""
+		s.cachedDiscordBotFailedUntil = time.Time{}
+	}
+	s.mu.Unlock()
+	if explicitToken {
+		if s.deps.K8s != nil {
+			if applyErr := s.deps.K8s.ApplyBootstrapSecrets(r.Context(), map[string][]byte{
+				discordBotTokenKey: []byte(token),
+			}); applyErr != nil {
+				slog.Warn("best-effort persist discord bot token in k8s failed", "error", applyErr)
+			}
+		}
+		s.seedBootstrapSecretsInInfisical(r.Context(), map[string][]byte{discordBotTokenKey: []byte(token)})
+	}
 	writeJSON(w, http.StatusOK, identity)
 }
 

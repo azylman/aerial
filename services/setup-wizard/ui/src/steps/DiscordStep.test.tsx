@@ -1140,4 +1140,66 @@ describe('DiscordStep', () => {
     });
     expect(screen.getByText('Message Content Intent disabled')).toBeTruthy();
   });
+
+  it('blocks intent recheck during pending replacement token verify so new bot applies and Verify re-enables', async () => {
+    useWizardStore.setState({
+      status: {
+        mode: 'day2',
+        configured_keys: { DISCORD_BOT_TOKEN: true },
+        discord_bot: {
+          id: '99',
+          username: 'old_bot',
+          message_content_intent: false,
+        },
+      },
+    });
+    let resolveReplacement!: (res: Response) => void;
+    let emptyVerifyCalls = 0;
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/discord/verify')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { bot_token?: string };
+        if (!body.bot_token) {
+          emptyVerifyCalls++;
+          return new Response(
+            JSON.stringify({ id: '99', username: 'old_bot', message_content_intent: false }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Promise<Response>((resolve) => {
+          resolveReplacement = resolve;
+        });
+      }
+      return new Response(JSON.stringify({ channels: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<DiscordStep />);
+
+    fireEvent.change(screen.getByLabelText('Discord Bot Token'), { target: { value: 'new-replacement-token' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    expect(screen.getByRole('button', { name: 'Verifying…' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Recheck' }) as HTMLButtonElement).disabled).toBe(true);
+
+    // Focus while replacement token is verifying must not trigger a recheck or cancel verifyToken.
+    window.dispatchEvent(new Event('focus'));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(emptyVerifyCalls).toBe(0);
+
+    resolveReplacement(
+      new Response(
+        JSON.stringify({ id: '100', username: 'new_bot', message_content_intent: true }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('@new_bot')).toBeTruthy();
+    });
+    expect((screen.getByRole('button', { name: 'Verify' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByText('Message Content Intent enabled')).toBeTruthy();
+  });
 });

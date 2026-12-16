@@ -431,24 +431,16 @@ func TestServer_Day2StatusDiscordIntentCachePolicy(t *testing.T) {
 	boolPtr := func(v bool) *bool { return &v }
 
 	tests := []struct {
-		name              string
-		initialIntent     *bool
-		wantSecondRefetch bool
+		name          string
+		initialIntent *bool
 	}{
 		{
-			name:              "bypasses cache when message content intent is false",
-			initialIntent:     boolPtr(false),
-			wantSecondRefetch: true,
+			name:          "bypasses cache when message content intent is false",
+			initialIntent: boolPtr(false),
 		},
 		{
-			name:              "bypasses cache when message content intent is nil",
-			initialIntent:     nil,
-			wantSecondRefetch: true,
-		},
-		{
-			name:              "serves from cache when message content intent is true",
-			initialIntent:     boolPtr(true),
-			wantSecondRefetch: false,
+			name:          "bypasses cache when message content intent is nil",
+			initialIntent: nil,
 		},
 	}
 
@@ -486,7 +478,7 @@ func TestServer_Day2StatusDiscordIntentCachePolicy(t *testing.T) {
 			require.Equal(t, http.StatusOK, rec1.Code)
 			require.Equal(t, "day2-intent-token", disc.lastToken)
 
-			// Flip intent to true on the upstream mock; if cached, this won't be called.
+			// Flip intent to true on the upstream mock; cache must be bypassed.
 			disc.lastToken = ""
 			disc.id.MessageContentIntent = boolPtr(true)
 			rec2 := httptest.NewRecorder()
@@ -500,12 +492,7 @@ func TestServer_Day2StatusDiscordIntentCachePolicy(t *testing.T) {
 			require.NotNil(t, resp2.DiscordBot)
 			require.NotNil(t, resp2.DiscordBot.MessageContentIntent)
 			assert.True(t, *resp2.DiscordBot.MessageContentIntent)
-
-			if tc.wantSecondRefetch {
-				assert.Equal(t, "day2-intent-token", disc.lastToken)
-			} else {
-				assert.Empty(t, disc.lastToken)
-			}
+			assert.Equal(t, "day2-intent-token", disc.lastToken)
 
 			// Now that intent is true, a third call must serve from cache without hitting VerifyBotToken.
 			disc.lastToken = ""
