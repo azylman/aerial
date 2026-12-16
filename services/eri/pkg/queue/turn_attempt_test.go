@@ -1021,3 +1021,165 @@ func TestRunDispatchAttempt_PoolDrainingReturnsPoolDrainingResult(t *testing.T) 
 		})
 	}
 }
+
+type evictTrackingLease struct {
+	runner.SessionLease
+
+	pool *evictTrackingPool
+}
+
+func (l *evictTrackingLease) Release() error {
+	l.pool.recordEvent("release")
+	return l.SessionLease.Release()
+}
+
+type evictTrackingPool struct {
+	*testRunnerAgentPool
+
+	trackMu     sync.Mutex
+	events      []string
+	evictedKeys []string
+}
+
+func (p *evictTrackingPool) recordEvent(ev string) {
+	p.trackMu.Lock()
+	p.events = append(p.events, ev)
+	p.trackMu.Unlock()
+}
+
+func (p *evictTrackingPool) AcquireLease(ctx context.Context, targetKey string) (runner.SessionLease, error) {
+	lease, err := p.testRunnerAgentPool.AcquireLease(ctx, targetKey)
+	if err != nil {
+		return nil, err
+	}
+	return &evictTrackingLease{SessionLease: lease, pool: p}, nil
+}
+
+func (p *evictTrackingPool) EvictSession(targetKey string) error {
+	p.trackMu.Lock()
+	p.events = append(p.events, "evict:"+targetKey)
+	p.evictedKeys = append(p.evictedKeys, targetKey)
+	p.trackMu.Unlock()
+	return p.testRunnerAgentPool.EvictSession(targetKey)
+}
+
+func TestRunDispatchAttempt_EvictsVanadisChunkDaemonAfterRelease(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name            string
+		sessionKey      string
+		script          attemptScript
+		wantKind        string
+		wantEvictedKeys []string
+		wantEvents      []string
+		wantSessionID   string
+	}{
+		{
+			name:            "VanadisChunkSuccessEvictsAfterReleaseAndPreservesSession",
+			sessionKey:      "vanadis-chunk-1",
+			script:          replyScript("chunk complete"),
+			wantKind:        AttemptKindSuccess,
+			wantEvictedKeys: []string{"vanadis-chunk-1"},
+			wantEvents:      []string{"release", "evict:vanadis-chunk-1"},
+			wantSessionID:   attemptConvID,
+		},
+		{
+			name:            "VanadisChunkTerminalEvictsAfterReleaseAndPreservesSession",
+			sessionKey:      "vanadis-chunk-2",
+			script:          errScript("fatal build error"),
+			wantKind:        AttemptKindTerminal,
+			wantEvictedKeys: []string{"vanadis-chunk-2"},
+			wantEvents:      []string{"release", "evict:vanadis-chunk-2"},
+			wantSessionID:   "conv-vanadis-existing",
+		},
+		{
+			name:            "VanadisChunkResumeSkipsEviction",
+			sessionKey:      "vanadis-chunk-3",
+			script:          replyScript(attemptYieldReply),
+			wantKind:        AttemptKindResume,
+			wantEvictedKeys: nil,
+			wantEvents:      []string{"release"},
+			wantSessionID:   attemptConvID,
+		},
+		{
+			name:            "NonVanadisDispatchSkipsEviction",
+			sessionKey:      "dispatch-regular-1",
+			script:          replyScript("done"),
+			wantKind:        AttemptKindSuccess,
+			wantEvictedKeys: nil,
+			wantEvents:      []string{"release"},
+			wantSessionID:   attemptConvID,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			f := openStepDB(t, stepFixture{
+				disps: []db.Dispatch{{
+					ID:        "d1",
+					Source:    "vanadis",
+					SessionID: tc.sessionKey,
+					Prompt:    "execute chunk",
+					Status:    db.StatusProcessing,
+				}},
+			})
+			require.NoError(t, f.store.SaveSessionID(ctx, tc.sessionKey, "conv-vanadis-existing"))
+
+			sr := &scriptedAttemptRunner{scripts: []attemptScript{tc.script}}
+			basePool := newTestRunnerAgentPool(WorkerPoolConfig{Store: f.store, RunnerFunc: sr.run}, nil)
+			trackingPool := &evictTrackingPool{testRunnerAgentPool: basePool}
+			pool := NewWorkerPool(WorkerPoolConfig{
+				Store:       f.store,
+				MaxAttempts: 1,
+				ProcessPool: trackingPool,
+			})
+
+			res, err := pool.RunDispatchAttempt(ctx, AttemptInput{
+				SessionKey: tc.sessionKey,
+				TurnID:     "turn-" + tc.name,
+				IDs:        []string{"d1"},
+				Prep:       TurnPrep{Decision: TurnDecisionRun, Prompt: "execute chunk", SessionID: "conv-vanadis-existing"},
+				Ordinal:    1,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantKind, res.Kind)
+			assert.Equal(t, tc.wantEvictedKeys, trackingPool.evictedKeys)
+			assert.Equal(t, tc.wantEvents, trackingPool.events)
+
+			gotSessionID, err := f.store.GetSessionID(ctx, tc.sessionKey)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantSessionID, gotSessionID)
+		})
+	}
+}
+
+func TestRunBurstAttempt_DiscordThreadSkipsVanadisEviction(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := openStepDB(t, stepFixture{
+		msgs: []db.Message{stepMsg("a", db.StatusProcessing, 0, 0)},
+	})
+
+	sr := &scriptedAttemptRunner{scripts: []attemptScript{replyScript("hi there")}}
+	basePool := newTestRunnerAgentPool(WorkerPoolConfig{Store: f.store, RunnerFunc: sr.run}, nil)
+	trackingPool := &evictTrackingPool{testRunnerAgentPool: basePool}
+	pool := NewWorkerPool(WorkerPoolConfig{
+		Store:       f.store,
+		MaxAttempts: 1,
+		ProcessPool: trackingPool,
+	})
+
+	res, err := pool.RunBurstAttempt(ctx, AttemptInput{
+		ThreadID: "thread-steps",
+		TurnID:   "turn-discord-1",
+		IDs:      []string{"a"},
+		Prep:     TurnPrep{Decision: TurnDecisionRun, Prompt: "hello"},
+		Ordinal:  1,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, AttemptKindSuccess, res.Kind)
+	assert.Empty(t, trackingPool.evictedKeys)
+	assert.Equal(t, []string{"release"}, trackingPool.events)
+}
