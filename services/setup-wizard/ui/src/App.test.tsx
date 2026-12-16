@@ -72,7 +72,7 @@ describe('App', () => {
 
     const stepTargets: Array<{ button: RegExp; heading: string; indicator: string }> = [
       { button: /Welcome/i, heading: "Hello. Let's set up your assistant.", indicator: '1 / 7 · Welcome' },
-      { button: /Discord/i, heading: 'Discord Connected', indicator: '2 / 7 · Discord' },
+      { button: /Discord/i, heading: 'Finish Discord Setup', indicator: '2 / 7 · Discord' },
       { button: /Repo/i, heading: 'Connect GitHub', indicator: '3 / 7 · Repo' },
       { button: /Engines/i, heading: 'Choose Your AI Brain', indicator: '4 / 7 · Engines' },
       { button: /Webhooks/i, heading: 'Public Webhooks', indicator: '5 / 7 · Webhooks' },
@@ -166,7 +166,7 @@ describe('App', () => {
       window.dispatchEvent(new PopStateEvent('popstate'));
 
       await waitFor(() => {
-        expect(screen.getByRole('heading', { name: 'Discord Connected' })).toBeTruthy();
+        expect(screen.getByRole('heading', { name: 'Finish Discord Setup' })).toBeTruthy();
       });
       expect(useWizardStore.getState().currentStep).toBe(2);
       expect(useWizardStore.getState().navigationDirection).toBe('backward');
@@ -332,7 +332,7 @@ describe('App', () => {
       const nav = screen.getByRole('navigation');
       fireEvent.click(within(nav).getByRole('button', { name: /Discord/i }));
       await waitFor(() => {
-        expect(screen.getByRole('heading', { name: 'Discord Connected' })).toBeTruthy();
+        expect(screen.getByRole('heading', { name: 'Finish Discord Setup' })).toBeTruthy();
       });
       expect(container.querySelector('.step-transition-stage')?.getAttribute('data-direction')).toBe(
         'backward',
@@ -383,7 +383,7 @@ describe('App', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Assistant & Discord/i }));
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Discord Connected' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Finish Discord Setup' })).toBeTruthy();
     });
     expect(window.location.search).toBe('?step=2');
 

@@ -133,6 +133,7 @@ export default function DiscordStep() {
 
   const [tokenInput, setTokenInput] = useState('');
   const [verifying, setVerifying] = useState(false);
+  const [intentChecking, setIntentChecking] = useState(false);
   const [verifiedBot, setVerifiedBot] = useState<DiscordBotIdentity | null>(null);
   const [feedback, setFeedback] = useState<BannerState | null>(null);
   const [channelLookup, setChannelLookup] = useState<ChannelLookupState>({ kind: 'idle' });
@@ -143,12 +144,17 @@ export default function DiscordStep() {
   const [channelsLoaded, setChannelsLoaded] = useState(false);
   const [channelsNonce, setChannelsNonce] = useState(0);
   const verifySeqRef = useRef(0);
+  const intentInFlightRef = useRef(false);
   const lastAttemptedTokenRef = useRef('');
   const lastResolvedRef = useRef<{ id: string; nonce: number } | null>(null);
 
   const isFirstBoot = status?.mode !== 'day2';
   const activeBot = verifiedBot ?? status?.discord_bot ?? null;
   const isConfigured = Boolean(status?.configured_keys?.['DISCORD_BOT_TOKEN'] || activeBot);
+  const isIntentDisabled = activeBot?.message_content_intent === false;
+  const intentPortalUrl = activeBot?.id
+    ? `https://discord.com/developers/applications/${encodeURIComponent(activeBot.id)}/bot`
+    : 'https://discord.com/developers/applications';
   const trimmedChannelId = discordChannelId.trim();
   const hasChannelId = trimmedChannelId.length > 0;
   const hasValidChannelId = DISCORD_SNOWFLAKE_RE.test(trimmedChannelId);
@@ -291,6 +297,31 @@ export default function DiscordStep() {
     };
   }, [isConfigured, activeBot?.id, channelsNonce, apiClient]);
 
+  const recheckIntent = useCallback(async () => {
+    if (intentInFlightRef.current) {
+      return;
+    }
+    intentInFlightRef.current = true;
+    const seq = ++verifySeqRef.current;
+    setIntentChecking(true);
+    try {
+      const bot = await apiClient.verifyDiscord('');
+      if (verifySeqRef.current !== seq) return;
+      setVerifiedBot(bot);
+      useWizardStore.setState((prev) => ({
+        status: {
+          ...(prev.status as NonNullable<typeof prev.status>),
+          discord_bot: bot,
+        },
+      }));
+    } catch {
+      // Keep existing bot identity and warning state on transient recheck failure.
+    } finally {
+      intentInFlightRef.current = false;
+      setIntentChecking(false);
+    }
+  }, [apiClient]);
+
   useEffect(() => {
     if (!isConfigured) {
       return;
@@ -306,6 +337,9 @@ export default function DiscordStep() {
       timer = setTimeout(() => {
         timer = null;
         setChannelsNonce((n) => n + 1);
+        if (isIntentDisabled) {
+          void recheckIntent();
+        }
       }, 150);
     };
     window.addEventListener('focus', scheduleRefresh);
@@ -317,7 +351,7 @@ export default function DiscordStep() {
       window.removeEventListener('focus', scheduleRefresh);
       document.removeEventListener('visibilitychange', scheduleRefresh);
     };
-  }, [isConfigured]);
+  }, [isConfigured, isIntentDisabled, recheckIntent]);
 
   const channelGroups = useMemo(() => {
     const groups: { guildName: string; channels: DiscordChannelInfo[] }[] = [];
@@ -468,10 +502,21 @@ export default function DiscordStep() {
     ? trimmedChannelId
     : '';
 
-  const isIntentDisabled = activeBot?.message_content_intent === false;
-  const intentPortalUrl = activeBot?.id
-    ? `https://discord.com/developers/applications/${encodeURIComponent(activeBot.id)}/bot`
-    : 'https://discord.com/developers/applications';
+  const isDiscordReady = isConfigured && !isIntentDisabled && resolvedChannel !== null;
+  const heroHeading = isDiscordReady
+    ? 'Discord Connected'
+    : isConfigured
+      ? 'Finish Discord Setup'
+      : 'Connect Discord';
+  const heroSubtitle = isDiscordReady
+    ? 'Your Discord bot is connected and ready to reply in your server.'
+    : isConfigured
+      ? isIntentDisabled && resolvedChannel === null
+        ? 'Enable Message Content Intent and pick a default channel so your bot can reply in your server.'
+        : isIntentDisabled
+          ? 'Enable Message Content Intent in the Discord Developer Portal so your bot can read messages.'
+          : 'Choose a default Discord channel so your assistant knows where to reply and send alerts.'
+      : 'Paste your Discord bot token so your assistant can join your server and reply to messages.';
 
   const readinessChecklist = (
     <ul className="discord-readiness-list" aria-label="Discord setup readiness">
@@ -489,14 +534,29 @@ export default function DiscordStep() {
           {isIntentDisabled ? 'Message Content Intent disabled' : 'Message Content Intent enabled'}
         </span>
         {isIntentDisabled ? (
-          <a
-            href={intentPortalUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="discord-readiness-action"
-          >
-            Enable in Developer Portal ↗
-          </a>
+          <>
+            <div className="discord-readiness-actions">
+              <a
+                href={intentPortalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="discord-readiness-action"
+              >
+                Enable in Developer Portal ↗
+              </a>
+              <button
+                type="button"
+                className="btn btn-sm btn-secondary"
+                disabled={intentChecking}
+                onClick={() => void recheckIntent()}
+              >
+                {intentChecking ? 'Checking…' : 'Recheck'}
+              </button>
+            </div>
+            <p className="discord-readiness-hint">
+              Toggle Message Content Intent on, click <strong>Save Changes</strong>, then return here.
+            </p>
+          </>
         ) : null}
       </li>
       <li className="discord-readiness-item" data-state={resolvedChannel !== null ? 'done' : 'pending'}>
@@ -652,19 +712,15 @@ export default function DiscordStep() {
     <section className="screen-card" aria-labelledby="step-discord-heading">
       <div className="screen-hero">
         <div
-          className={`hero-badge ${isConfigured ? 'hero-badge-ok' : 'hero-badge-info'}`}
+          className={`hero-badge ${isDiscordReady ? 'hero-badge-ok' : 'hero-badge-info'}`}
           aria-hidden="true"
         >
-          {isConfigured ? CHECK_HERO_ICON : CHAT_HERO_ICON}
+          {isDiscordReady ? CHECK_HERO_ICON : CHAT_HERO_ICON}
         </div>
         <h1 id="step-discord-heading" className="screen-title">
-          {isConfigured ? 'Discord Connected' : 'Connect Discord'}
+          {heroHeading}
         </h1>
-        <p className="screen-subtitle">
-          {isConfigured
-            ? 'Your Discord bot is connected and ready to reply in your server.'
-            : 'Paste your Discord bot token so your assistant can join your server and reply to messages.'}
-        </p>
+        <p className="screen-subtitle">{heroSubtitle}</p>
       </div>
 
       <div className="form-surface">
@@ -691,20 +747,6 @@ export default function DiscordStep() {
                       {activeBot.global_name || activeBot.username}
                     </span>
                     <span className="verified-bot-handle">@{activeBot.username}</span>
-                    {activeBot.message_content_intent === false ? (
-                      activeBot.id ? (
-                        <a
-                          href={`https://discord.com/developers/applications/${encodeURIComponent(activeBot.id)}/bot`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="badge badge-warn"
-                        >
-                          Enable Message Content Intent ↗
-                        </a>
-                      ) : (
-                        <span className="badge badge-warn">Message Content Intent disabled</span>
-                      )
-                    ) : null}
                   </div>
                 </div>
               </div>

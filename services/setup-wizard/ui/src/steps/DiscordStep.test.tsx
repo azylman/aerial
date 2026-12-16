@@ -82,7 +82,7 @@ describe('DiscordStep', () => {
     resolveVerify();
 
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Discord Connected' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Finish Discord Setup' })).toBeTruthy();
     });
     expect(screen.getByAltText('aerial_bot avatar')).toBeTruthy();
     expect(screen.getByText('@aerial_bot')).toBeTruthy();
@@ -109,6 +109,7 @@ describe('DiscordStep', () => {
     await waitFor(() => {
       expect(screen.getByText('#general in Asticassia')).toBeTruthy();
     });
+    expect(screen.getByRole('heading', { name: 'Discord Connected' })).toBeTruthy();
     // Once resolved in first-boot, Step 2 collapses into a green row with a Change button.
     expect(screen.getByText('Default channel selected (#general)')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Change' })).toBeTruthy();
@@ -144,7 +145,7 @@ describe('DiscordStep', () => {
 
     render(<DiscordStep />);
 
-    expect(screen.getByRole('heading', { name: 'Discord Connected' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Finish Discord Setup' })).toBeTruthy();
     expect(screen.getByText('Discord bot token configured')).toBeTruthy();
     expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
     expect(screen.getByText('Enter channel ID manually')).toBeTruthy();
@@ -847,7 +848,7 @@ describe('DiscordStep', () => {
 
     render(<DiscordStep />);
 
-    expect(screen.getByRole('heading', { name: 'Discord Connected' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Finish Discord Setup' })).toBeTruthy();
     expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
     expect(screen.getByLabelText('Discord Bot Token')).toBeTruthy();
   });
@@ -964,5 +965,179 @@ describe('DiscordStep', () => {
       Object.defineProperty(document, 'hidden', { configurable: true, value: false });
       vi.useRealTimers();
     }
+  });
+
+  it('auto-rechecks disabled Message Content Intent on tab focus/visibilitychange and updates hero copy', async () => {
+    vi.useFakeTimers();
+    try {
+      useWizardStore.setState({
+        discordChannelId: '123456789012345678',
+        discordChannelName: 'aerial-dev',
+        status: {
+          mode: 'day2',
+          configured_keys: { DISCORD_BOT_TOKEN: true },
+          discord_bot: {
+            id: '99',
+            username: 'minimal_bot',
+            message_content_intent: false,
+          },
+          discord_channel: {
+            id: '123456789012345678',
+            name: 'aerial-dev',
+            guild_name: 'Asticassia',
+          },
+        },
+      });
+      let verifyCalls = 0;
+      const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.endsWith('/discord/verify')) {
+          verifyCalls++;
+          expect(JSON.parse(String(init?.body ?? '{}'))).toEqual({ bot_token: '' });
+          return new Response(
+            JSON.stringify({
+              id: '99',
+              username: 'minimal_bot',
+              message_content_intent: true,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({ channels: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      });
+      useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+      render(<DiscordStep />);
+
+      // Hero reflects incomplete setup while intent is disabled, and duplicate badge is absent.
+      expect(screen.getByRole('heading', { name: 'Finish Discord Setup' })).toBeTruthy();
+      expect(screen.queryByRole('link', { name: 'Enable Message Content Intent ↗' })).toBeNull();
+      expect(screen.getAllByRole('link', { name: 'Enable in Developer Portal ↗' })).toHaveLength(1);
+      expect(screen.getByText(/Save Changes/)).toBeTruthy();
+
+      Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+      act(() => {
+        window.dispatchEvent(new Event('focus'));
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200);
+        await Promise.resolve();
+      });
+
+      expect(verifyCalls).toBe(1);
+      expect(screen.getByText('Message Content Intent enabled')).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Discord Connected' })).toBeTruthy();
+      expect(useWizardStore.getState().status?.discord_bot?.message_content_intent).toBe(true);
+    } finally {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+      vi.useRealTimers();
+    }
+  });
+
+  it('rechecks Message Content Intent on manual Recheck click with in-flight guard', async () => {
+    useWizardStore.setState({
+      status: {
+        mode: 'day2',
+        configured_keys: { DISCORD_BOT_TOKEN: true },
+        discord_bot: {
+          id: '99',
+          username: 'minimal_bot',
+          message_content_intent: false,
+        },
+      },
+    });
+    let resolveVerify!: (res: Response) => void;
+    let verifyCalls = 0;
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/discord/verify')) {
+        verifyCalls++;
+        return new Promise<Response>((resolve) => {
+          resolveVerify = resolve;
+        });
+      }
+      return new Response(JSON.stringify({ channels: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<DiscordStep />);
+
+    expect(screen.getByRole('heading', { name: 'Finish Discord Setup' })).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Enable Message Content Intent and pick a default channel so your bot can reply in your server.',
+      ),
+    ).toBeTruthy();
+
+    const recheckBtn = screen.getByRole('button', { name: 'Recheck' }) as HTMLButtonElement;
+    fireEvent.click(recheckBtn);
+    expect(screen.getByRole('button', { name: 'Checking…' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Checking…' }) as HTMLButtonElement).disabled).toBe(true);
+
+    // Concurrent focus event while in flight is ignored by the in-flight guard.
+    window.dispatchEvent(new Event('focus'));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(verifyCalls).toBe(1);
+
+    resolveVerify(
+      new Response(
+        JSON.stringify({
+          id: '99',
+          username: 'minimal_bot',
+          message_content_intent: true,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Message Content Intent enabled')).toBeTruthy();
+    });
+    expect(screen.queryByRole('button', { name: 'Recheck' })).toBeNull();
+    // Still missing default channel, so hero stays in Finish Discord Setup with channel-only subtitle.
+    expect(screen.getByRole('heading', { name: 'Finish Discord Setup' })).toBeTruthy();
+    expect(
+      screen.getByText('Choose a default Discord channel so your assistant knows where to reply and send alerts.'),
+    ).toBeTruthy();
+  });
+
+  it('keeps disabled intent warning and re-enables Recheck when verify fails transiently', async () => {
+    useWizardStore.setState({
+      status: {
+        mode: 'day2',
+        configured_keys: { DISCORD_BOT_TOKEN: true },
+        discord_bot: {
+          id: '99',
+          username: 'minimal_bot',
+          message_content_intent: false,
+        },
+      },
+    });
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/discord/verify')) {
+        return new Response(JSON.stringify({ error: 'discord timeout' }), { status: 502 });
+      }
+      return new Response(JSON.stringify({ channels: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<DiscordStep />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Recheck' }));
+
+    await waitFor(() => {
+      expect((screen.getByRole('button', { name: 'Recheck' }) as HTMLButtonElement).disabled).toBe(false);
+    });
+    expect(screen.getByText('Message Content Intent disabled')).toBeTruthy();
   });
 });
