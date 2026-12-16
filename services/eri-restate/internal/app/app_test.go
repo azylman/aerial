@@ -1073,18 +1073,13 @@ func TestInitializeAgentPools_EphemeralWorkers(t *testing.T) {
 			t.Cleanup(func() { _ = bundle.ephemeralPool.Close() })
 
 			require.NoError(t, bundle.ephemeralPool.Initialize(context.Background()))
-			if tc.workers == 0 {
-				spawner.mu.Lock()
-				gotCalls := len(spawner.calls)
-				spawner.mu.Unlock()
-				assert.Equal(t, 0, gotCalls, "expected zero prewarmed spawns when ephemeral_workers is 0")
-			} else {
-				require.Eventually(t, func() bool {
-					spawner.mu.Lock()
-					defer spawner.mu.Unlock()
-					return len(spawner.calls) >= tc.workers
-				}, 2*time.Second, 10*time.Millisecond, "expected prewarmed spawns for configured ephemeral workers")
+			spawner.mu.Lock()
+			gotIDs := make([]string, 0, len(spawner.calls))
+			for _, call := range spawner.calls {
+				gotIDs = append(gotIDs, call.ThreadID)
 			}
+			spawner.mu.Unlock()
+			assert.ElementsMatch(t, tc.wantWorkers, gotIDs)
 		})
 	}
 }
