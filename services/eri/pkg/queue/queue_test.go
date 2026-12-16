@@ -133,7 +133,7 @@ func runQueueChannelPolicyCase(t *testing.T, tc queueChannelPolicyCase) {
 	}
 
 	cfg := WorkerPoolConfig{
-		Store: store, BackoffBase: 10 * time.Millisecond, MaxAttempts: 1, Classifier: cls,
+		Store: store, BackoffBase: 10 * time.Millisecond, MaxAttempts: 1, Classifier: cls, AgentName: "aerial",
 		RunnerFunc: func(ctx context.Context, agyBin, prompt, sessionID, apiKey, model string, timeoutMinutes int) (string, string, int, error) {
 			mu.Lock()
 			runnerCalls++
@@ -234,7 +234,7 @@ func TestProcessBurst_AmbientAndWakeMatrix(t *testing.T) {
 		{name: "Tier1Wake", channelID: "chan-lounge", seedSession: true, botUserID: "bot-aerial-id", policy: defaultChannelPolicy, runnerResponse: "I am Aerial, here to help!", messages: []db.Message{{ID: "msg-tier1-1", AuthorName: "Alice", Content: "<@bot-aerial-id> can you help me with this bug?"}}, wantRunnerCalls: 1, wantDeliveryCalls: 1, checkDeliveryCalls: true, wantDeliveredText: "I am Aerial, here to help!", wantMinTypingCalls: 1, wantTurnCount: 1, wantMsgResponses: map[string]string{"msg-tier1-1": "I am Aerial, here to help!"}},
 		{name: "Tier2Wake", channelID: "chan-lounge", seedSession: true, classifierJSON: `{"confidence": 0.90, "reason": "user is asking for system health report"}`, policy: defaultChannelPolicy, runnerResponse: "All systems operational.", messages: []db.Message{{ID: "msg-tier2-1", AuthorName: "Alice", Content: "Does anyone know if all services are healthy?"}}, wantRunnerCalls: 1, wantDeliveryCalls: 1, checkDeliveryCalls: true, wantDeliveredText: "All systems operational.", wantMinTypingCalls: 1, wantTurnCount: 1},
 		{name: "MixedBurst", channelID: "chan-lounge", seedSession: true, historyMessages: []HistoryMessage{{ID: "msg-mixed-1", AuthorName: "Alice", Role: "User", Content: "I had tacos for lunch today", CreatedAt: time.Now().UTC().Add(-2 * time.Minute)}}, classifierJSON: `{"confidence": 0.15, "reason": "unrelated lunch discussion"}`, policy: defaultChannelPolicy, runnerResponse: "Done deploying!", messages: []db.Message{{ID: "msg-mixed-1", AuthorName: "Alice", Content: "I had tacos for lunch today"}, {ID: "msg-mixed-2", AuthorName: "Bob", Content: "<@aerial> please deploy the backend"}}, wantRunnerCalls: 1, wantTurnCount: 1, wantPromptContains: []string{"<CHANNEL_HISTORY>", "I had tacos for lunch today", "please deploy the backend"}, wantMsgResponses: map[string]string{"msg-mixed-1": "Done deploying!", "msg-mixed-2": "Done deploying!"}},
-		{name: "AmbientWakePromptDefault", channelID: "chan-aviation", classifierJSON: `{"confidence": 0.95, "reason": "matches aviation directive"}`, policy: defaultChannelPolicy, runnerResponse: "Aviation response", messages: []db.Message{{ID: "msg-aviation-1", AuthorName: "Pilot", Content: "What is the stall speed of a Cessna 172?"}}, wantRunnerCalls: 1, wantTurnCount: 1, wantClassifierPromptContains: classifier.DefaultAmbientWakePrompt},
+		{name: "AmbientWakePromptDefault", channelID: "chan-aviation", classifierJSON: `{"confidence": 0.95, "reason": "matches aviation directive"}`, policy: defaultChannelPolicy, runnerResponse: "Aviation response", messages: []db.Message{{ID: "msg-aviation-1", AuthorName: "Pilot", Content: "What is the stall speed of a Cessna 172?"}}, wantRunnerCalls: 1, wantTurnCount: 1, wantClassifierPromptContains: classifier.AmbientWakePrompt("aerial")},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -459,7 +459,7 @@ func TestWakeModeMentionAndClassifierAlertMatrix(t *testing.T) {
 			}
 			for _, c := range tc.tier1Cases {
 				m := db.Message{AuthorID: c.authorID, Content: c.content, MentionUserIDs: c.mentionUserIDs, MentionRoleIDs: c.mentionRoleIDs, Mentions: c.mentions, ReplyingToAuthor: c.replyTo}
-				assert.Equal(t, c.want, isTier1Wake(m, "bot-12345", c.roles), "isTier1Wake(m=%+v, roles=%v)", m, c.roles)
+				assert.Equal(t, c.want, isTier1Wake(m, "bot-12345", c.roles, []string{"aerial"}), "isTier1Wake(m=%+v, roles=%v)", m, c.roles)
 			}
 		})
 	}
@@ -601,7 +601,7 @@ func TestResolveBotRoleIDsSuite(t *testing.T) {
 	assert.Error(t, err, "expected error from origFetcher(empty)")
 
 	tests := []resolveBotRoleIDsCase{
-		{name: "NilSessionAndStateResolution", guildID: "guild-suite-1", botID: "bot-suite-1", checkNilSession: true, addGuild: true, guildRoles: []*discordgo.Role{{ID: "role-aerial-managed", Name: "Aerial", Managed: true}, {ID: "role-gundam-alt", Name: "Gundam"}, {ID: "role-unrelated", Name: "Member"}}, guildMembers: []*discordgo.Member{{User: &discordgo.User{ID: "bot-suite-1"}, Roles: []string{"role-assigned-1"}}}, calls: 1, wantRoles: []string{"role-aerial-managed", "role-assigned-1", "role-gundam-alt"}},
+		{name: "NilSessionAndStateResolution", guildID: "guild-suite-1", botID: "bot-suite-1", checkNilSession: true, addGuild: true, guildRoles: []*discordgo.Role{{ID: "role-aerial-managed", Name: "Aerial", Managed: true}, {ID: "role-gundam-alt", Name: "Gundam"}, {ID: "role-unrelated", Name: "Member"}}, guildMembers: []*discordgo.Member{{User: &discordgo.User{ID: "bot-suite-1"}, Roles: []string{"role-assigned-1"}}}, calls: 1, wantRoles: []string{"role-aerial-managed", "role-assigned-1"}},
 		{name: "RESTFallbackAndCaching", guildID: "guild-suite-rest", botID: "bot-suite-rest", addGuild: true, guildRoles: []*discordgo.Role{{ID: "role-aerial-managed", Name: "Aerial", Managed: true}}, fetchRoles: []string{"mock-role-robot-123"}, calls: 2, wantRoles: []string{"mock-role-robot-123", "role-aerial-managed"}, wantFetchCalls: 1},
 		{name: "RESTFallbackUncachedGuildPersistsMember", guildID: "guild-suite-uncached-ok", botID: "bot-suite-uncached-ok", addGuild: false, fetchRoles: []string{"mock-role-robot-456"}, calls: 2, wantRoles: []string{"mock-role-robot-456"}, wantFetchCalls: 1},
 		{name: "SingleflightDeduplication", guildID: "guild-suite-sf", botID: "bot-suite-sf", addGuild: true, fetchRoles: []string{"mock-role-robot-123"}, concurrentCallers: 10, wantRoles: []string{"mock-role-robot-123"}, wantFetchCalls: 1},
@@ -703,10 +703,11 @@ func TestResolveBotIdentity_UnhydratedSessionRoleMentionWake(t *testing.T) {
 			MentionRoleIDs: []string{"role-robot-999"},
 		}},
 	}
-	botID, roleIDs := te.resolveBotIdentity()
+	botID, roleIDs, aliases := te.resolveBotIdentity()
 	require.Equal(t, "bot-unhydrated-1", botID, "botID")
 	require.Contains(t, roleIDs, "role-robot-999", "roleIDs")
-	require.True(t, isTier1Wake(te.burst[0], botID, roleIDs), "expected role-mention message to trigger Tier-1 wake on unhydrated session")
+	require.Equal(t, []string{"aerial"}, aliases, "aliases")
+	require.True(t, isTier1Wake(te.burst[0], botID, roleIDs, aliases), "expected role-mention message to trigger Tier-1 wake on unhydrated session")
 }
 
 func TestResolveBotRoleIDs_UncachedGuildDoesNotSkipOnOtherCachedGuild(t *testing.T) {
@@ -757,7 +758,8 @@ func runProcessBurstQuotaPauseCase(t *testing.T, tc processBurstQuotaPauseCase) 
 
 	cfg := WorkerPoolConfig{
 		Store: store, BackoffBase: 10 * time.Millisecond, MaxAttempts: 3,
-		EventBus: haroBus,
+		EventBus:  haroBus,
+		AgentName: "aerial",
 		RunnerFunc: func(ctx context.Context, agyBin, prompt, sessionID, apiKey, model string, timeoutMinutes int) (string, string, int, error) {
 			mu.Lock()
 			runnerCalls++

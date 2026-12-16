@@ -2,6 +2,7 @@ package queue
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/sanitizer"
+	"github.com/azylman/aerial/services/eri/pkg/classifier"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 )
@@ -403,7 +405,7 @@ func TestIsDirectedAtOther(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := isDirectedAtOther(tc.msg, botID, botRoles)
+			got := isDirectedAtOther(tc.msg, botID, botRoles, []string{"aerial"})
 			assert.Equal(t, tc.want, got)
 		})
 	}
@@ -446,4 +448,109 @@ func TestFormatThreadTitle_RedactsBeforeClamp(t *testing.T) {
 			assert.Equal(t, tc.want, FormatThreadTitle(tc.prefix, tc.prompt, testTime))
 		})
 	}
+}
+
+func TestResolveBotAliasesAndDisplayName(t *testing.T) {
+	t.Parallel()
+
+	sess := &discordgo.Session{State: discordgo.NewState()}
+	sess.State.User = &discordgo.User{ID: "bot-jj", Username: "jimjam-bot", GlobalName: "JimJam"}
+
+	assert.Equal(t, []string{"jimjam-bot", "jimjam"}, ResolveBotAliases(sess, "JimJam", "  jimjam-bot ", ""))
+	assert.Equal(t, "jimjam-bot", ResolveBotDisplayName(sess, "fallback"))
+
+	sessGlobalOnly := &discordgo.Session{State: discordgo.NewState()}
+	sessGlobalOnly.State.User = &discordgo.User{ID: "bot-g", GlobalName: "GlobalOnly"}
+	assert.Equal(t, "GlobalOnly", ResolveBotDisplayName(sessGlobalOnly, "fallback"))
+
+	assert.Empty(t, ResolveBotAliases(nil))
+	assert.Equal(t, "miorine", ResolveBotDisplayName(nil, "", "miorine"))
+	assert.Empty(t, ResolveBotDisplayName(nil))
+}
+
+func TestResolveBotRoleIDs_SiblingBotIgnoresAerialAndGundamRoles(t *testing.T) {
+	t.Parallel()
+
+	sess := &discordgo.Session{State: discordgo.NewState()}
+	sess.State.User = &discordgo.User{ID: "bot-jimjam", Username: "jimjam-bot"}
+	require.NoError(t, sess.State.GuildAdd(&discordgo.Guild{
+		ID: "guild-lounge",
+		Roles: []*discordgo.Role{
+			{ID: "role-aerial", Name: "Aerial", Managed: true},
+			{ID: "role-gundam", Name: "Gundam"},
+			{ID: "role-jimjam", Name: "jimjam-bot", Managed: true},
+			{ID: "role-robot", Name: "Robot"},
+		},
+		Members: []*discordgo.Member{
+			{User: &discordgo.User{ID: "bot-jimjam"}, Roles: []string{"role-robot"}},
+		},
+	}))
+
+	roles := ResolveBotRoleIDs(sess, "guild-lounge", "bot-jimjam")
+	assert.Equal(t, []string{"role-jimjam", "role-robot"}, roles)
+}
+
+func TestEvaluateIngressWake_SiblingBotIsolation(t *testing.T) {
+	t.Parallel()
+
+	var capturedPrompt string
+	cls := classifier.New(config.NewFromData(&config.ConfigData{}))
+	cls.LLMFunc = func(_ context.Context, _, prompt string) (string, error) {
+		capturedPrompt = prompt
+		return `{"confidence": 0.1, "reason": "not addressed to jimjam-bot"}`, nil
+	}
+
+	appCfg := config.NewFromData(&config.ConfigData{
+		BotID: "jimjam",
+		Channels: map[string]config.ChannelPolicy{
+			"default": {Mode: "channel"},
+		},
+	})
+	pool := New(appCfg, WorkerPoolConfig{
+		Classifier: cls,
+		AgentName:  "jimjam",
+	})
+	dg := &discordgo.Session{State: discordgo.NewState()}
+	dg.State.User = &discordgo.User{ID: "1582825689487245506", Username: "jimjam-bot"}
+	pool.SetDiscordSession(dg)
+
+	// Mentioning @Aerial must NOT wake jimjam-bot (directed_at_other, zero classifier calls).
+	wakeAerial, reasonAerial := pool.EvaluateIngressWake(context.Background(), "chan-lounge", db.Message{
+		ID:             "m-aerial",
+		ChannelID:      "chan-lounge",
+		AuthorID:       "169260920550195200",
+		AuthorName:     "arcane103",
+		Content:        "<@1542035925603713086> welcome your brother",
+		Mentions:       []string{"Aerial"},
+		MentionUserIDs: []string{"1542035925603713086"},
+	})
+	assert.False(t, wakeAerial)
+	assert.Contains(t, reasonAerial, "directed_at_other")
+	assert.Empty(t, capturedPrompt, "classifier should not be called for message directed at Aerial")
+
+	// Mentioning @jimjam-bot wakes jimjam-bot via Tier-1.
+	wakeSelf, reasonSelf := pool.EvaluateIngressWake(context.Background(), "chan-lounge", db.Message{
+		ID:             "m-self",
+		ChannelID:      "chan-lounge",
+		AuthorID:       "237034817898676225",
+		AuthorName:     "djimjam",
+		Content:        "<@1582825689487245506> beep boop",
+		Mentions:       []string{"jimjam-bot"},
+		MentionUserIDs: []string{"1582825689487245506"},
+	})
+	assert.True(t, wakeSelf)
+	assert.Empty(t, reasonSelf)
+
+	// Ambient message invokes classifier with jimjam-bot's identity, not Aerial.
+	wakeAmbient, reasonAmbient := pool.EvaluateIngressWake(context.Background(), "chan-lounge", db.Message{
+		ID:         "m-ambient",
+		ChannelID:  "chan-lounge",
+		AuthorID:   "237034817898676225",
+		AuthorName: "djimjam",
+		Content:    "anyone know what time dinner is?",
+	})
+	assert.False(t, wakeAmbient)
+	assert.Contains(t, reasonAmbient, "[AMBIENT")
+	assert.Contains(t, capturedPrompt, "classifier for jimjam-bot")
+	assert.NotContains(t, capturedPrompt, "Aerial")
 }

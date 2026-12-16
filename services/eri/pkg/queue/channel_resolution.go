@@ -220,11 +220,10 @@ func addNonEmptyRoles(roleSet map[string]bool, roles []string) {
 }
 
 func isBotNamedRole(r *discordgo.Role, botUsername string) bool {
-	if r == nil {
+	if r == nil || botUsername == "" {
 		return false
 	}
-	return strings.EqualFold(r.Name, "aerial") || strings.EqualFold(r.Name, "gundam") ||
-		(botUsername != "" && strings.EqualFold(r.Name, botUsername))
+	return strings.EqualFold(r.Name, botUsername)
 }
 
 type stateGuildSnapshot struct {
@@ -351,22 +350,76 @@ func ResolveBotRoleIDs(sess *discordgo.Session, guildID string, botUserID string
 	return res
 }
 
-func isTier1Wake(m db.Message, botUserID string, botRoleIDs []string) bool {
+func sessionBotNames(sess *discordgo.Session) (username, globalName string) {
+	if sess == nil || sess.State == nil {
+		return "", ""
+	}
+	sess.State.RLock()
+	defer sess.State.RUnlock()
+	if sess.State.User == nil {
+		return "", ""
+	}
+	return strings.TrimSpace(sess.State.User.Username), strings.TrimSpace(sess.State.User.GlobalName)
+}
+
+// ResolveBotAliases returns deduplicated lowercase wake aliases derived from the
+// bot's Discord identity (Username, GlobalName) and any configured identifiers
+// (such as bot_id or agent name). It never falls back to a hardcoded bot name.
+func ResolveBotAliases(sess *discordgo.Session, configuredNames ...string) []string {
+	username, globalName := sessionBotNames(sess)
+	raw := make([]string, 0, 2+len(configuredNames))
+	raw = append(raw, username, globalName)
+	raw = append(raw, configuredNames...)
+
+	seen := make(map[string]struct{}, len(raw))
+	aliases := make([]string, 0, len(raw))
+	for _, name := range raw {
+		trimmed := strings.ToLower(strings.TrimSpace(name))
+		if trimmed == "" {
+			continue
+		}
+		if _, ok := seen[trimmed]; ok {
+			continue
+		}
+		seen[trimmed] = struct{}{}
+		aliases = append(aliases, trimmed)
+	}
+	return aliases
+}
+
+// ResolveBotDisplayName returns the preferred human-readable name for the bot,
+// preferring the hydrated Discord username/global name before configured identifiers.
+func ResolveBotDisplayName(sess *discordgo.Session, configuredNames ...string) string {
+	username, globalName := sessionBotNames(sess)
+	if username != "" {
+		return username
+	}
+	if globalName != "" {
+		return globalName
+	}
+	for _, name := range configuredNames {
+		if trimmed := strings.TrimSpace(name); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
+}
+
+func isTier1Wake(m db.Message, botUserID string, botRoleIDs, botAliases []string) bool {
 	if m.AuthorID == httpClientAuthorID {
 		return true
 	}
-	aliases := []string{"aerial"}
 	mentionIDs := append(slices.Clone(m.MentionUserIDs), m.MentionRoleIDs...)
 	candidates := append(slices.Clone(m.Mentions), m.ReplyingToAuthor)
 	var rawContent string
 	if !m.HasStructuredFields() {
 		rawContent = m.Content
 	}
-	if matchesWakeIdentity(rawContent, mentionIDs, botRoleIDs, botUserID, aliases) {
+	if matchesWakeIdentity(rawContent, mentionIDs, botRoleIDs, botUserID, botAliases) {
 		return true
 	}
 	for _, text := range candidates {
-		if matchesMentionOrAuthor(text, botUserID, botRoleIDs, aliases) {
+		if matchesMentionOrAuthor(text, botUserID, botRoleIDs, botAliases) {
 			return true
 		}
 	}
@@ -378,8 +431,8 @@ func isNonUnknownTarget(raw string) bool {
 	return trimmed != "" && !strings.EqualFold(trimmed, "unknown")
 }
 
-func isDirectedAtOther(m db.Message, botUserID string, botRoleIDs []string) bool {
-	if m.AuthorID == httpClientAuthorID || isTier1Wake(m, botUserID, botRoleIDs) {
+func isDirectedAtOther(m db.Message, botUserID string, botRoleIDs, botAliases []string) bool {
+	if m.AuthorID == httpClientAuthorID || isTier1Wake(m, botUserID, botRoleIDs, botAliases) {
 		return false
 	}
 	if m.HasStructuredFields() {

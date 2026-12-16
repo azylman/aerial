@@ -927,7 +927,7 @@ func runSessionRotationCase(t *testing.T, tc sessionRotationCase) {
 	var mu sync.Mutex
 	var attempts []string
 
-	appCfg := config.NewFromData(&config.ConfigData{Channels: map[string]config.ChannelPolicy{"default": {Mode: tc.mode}}})
+	appCfg := config.NewFromData(&config.ConfigData{BotID: "aerial", Channels: map[string]config.ChannelPolicy{"default": {Mode: tc.mode}}})
 	poolCfg := WorkerPoolConfig{
 		SessionManager: sessMgr,
 		Store:          store,

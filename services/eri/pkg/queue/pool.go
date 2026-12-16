@@ -516,10 +516,28 @@ func formatClassifierParseAlert(model, raw string, parseErr error) string {
 	return fmt.Sprintf("**Model**: `%s`\n**Parse Error**:\n```\n%v\n```\n**Raw Output**:\n```\n%s\n```", model, parseErr, snippet)
 }
 
+// resolveBotDisplayName resolves the live assistant display name from the Discord session,
+// falling back to configured bot_id and agentName.
+func (p *WorkerPool) resolveBotDisplayName() string {
+	var configured []string
+	if p.appCfg != nil {
+		if cur := p.appCfg.Current(); cur != nil && strings.TrimSpace(cur.BotID) != "" {
+			configured = append(configured, cur.BotID)
+		}
+	}
+	if strings.TrimSpace(p.cfg.AgentName) != "" {
+		configured = append(configured, p.cfg.AgentName)
+	}
+	return ResolveBotDisplayName(p.getDiscordSession(), configured...)
+}
+
 // registerClassifierAlertHandlers sets up alert reporting hooks on the configured classifier.
 func (p *WorkerPool) registerClassifierAlertHandlers() {
 	if p.cfg.Classifier == nil {
 		return
+	}
+	if p.cfg.Classifier.BotNameFunc == nil {
+		p.cfg.Classifier.BotNameFunc = p.resolveBotDisplayName
 	}
 	var lastAlertMu sync.Mutex
 	var lastClassifierAlertTime, lastSystemAlertTime time.Time
