@@ -157,9 +157,12 @@ func newTestCLI(t *testing.T, drv *fakeDriver, fetcher *fakeImageFetcher) testCL
 		},
 		LANIPDetector: func() string { return "198.51.100.42" },
 		TTYDetector:   func(io.Reader) bool { return false },
-		Stdin:         strings.NewReader(""),
-		Stdout:        &stdout,
-		Stderr:        &stderr,
+		HostResourceDetector: func() vm.HostResources {
+			return vm.HostResources{CPUs: 8, MemoryGiB: 32}
+		},
+		Stdin:  strings.NewReader(""),
+		Stdout: &stdout,
+		Stderr: &stderr,
 	})
 	return testCLIHarness{cli: cli, stdout: &stdout, stderr: &stderr}
 }
@@ -431,6 +434,50 @@ func TestCLI_Up_InvalidProfile(t *testing.T) {
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "invalid profile")
 	assert.False(t, fetcher.called)
+}
+
+func TestCLI_Up_DegradesDefaultResourcesToHostLimits(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		host      vm.HostResources
+		wantCPUs  int
+		wantMemGB int
+	}{
+		{
+			name:      "32 GiB 8-core host gets full 4 CPU 16 GiB default",
+			host:      vm.HostResources{CPUs: 8, MemoryGiB: 32},
+			wantCPUs:  4,
+			wantMemGB: 16,
+		},
+		{
+			name:      "16 GiB 8-core host degrades memory to 14 GiB",
+			host:      vm.HostResources{CPUs: 8, MemoryGiB: 16},
+			wantCPUs:  4,
+			wantMemGB: 14,
+		},
+		{
+			name:      "8 GiB 2-core host degrades to 2 CPU 6 GiB",
+			host:      vm.HostResources{CPUs: 2, MemoryGiB: 8},
+			wantCPUs:  2,
+			wantMemGB: 6,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			drv := &fakeDriver{wizardURL: "http://127.0.0.1:30090/"}
+			fetcher := &fakeImageFetcher{path: "/tmp/img.qcow2"}
+			h := newTestCLI(t, drv, fetcher)
+			h.cli.detectHostResources = func() vm.HostResources { return tc.host }
+
+			require.NoError(t, h.cli.Run(t.Context(), []string{"up", "--no-progress"}))
+			assert.Equal(t, tc.wantCPUs, drv.startedCfg.CPUs)
+			assert.Equal(t, tc.wantMemGB, drv.startedCfg.MemoryGiB)
+		})
+	}
 }
 
 func TestCLI_Status_JSONCleanStdout(t *testing.T) {

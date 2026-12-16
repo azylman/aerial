@@ -23,7 +23,7 @@ func TestComputeResourceLimits(t *testing.T) {
 				MinCPUs:       CompactCPUs,
 				MaxCPUs:       DefaultCPUs,
 				MinMemoryGiB:  4,
-				MaxMemoryGiB:  8,
+				MaxMemoryGiB:  14,
 				HostCPUs:      DefaultCPUs,
 				HostMemoryGiB: DefaultMemoryGiB,
 			},
@@ -133,6 +133,17 @@ func TestValidateAndClampVMResources(t *testing.T) {
 	clamped, changed = ClampVMResources(VMResources{CPUs: 12, MemoryGiB: 2}, limits)
 	assert.True(t, changed)
 	assert.Equal(t, VMResources{CPUs: 8, MemoryGiB: 4}, clamped)
+
+	// Default 4 CPU / 16 GiB degrades to 4 CPU / 14 GiB on a 16 GiB host.
+	clamped, changed = ClampVMResources(VMResources{CPUs: DefaultCPUs, MemoryGiB: DefaultMemoryGiB}, limits)
+	assert.True(t, changed)
+	assert.Equal(t, VMResources{CPUs: 4, MemoryGiB: 14}, clamped)
+
+	// Default 4 CPU / 16 GiB degrades to 2 CPU / 6 GiB on an 8 GiB / 2-core host.
+	smallLimits := ComputeResourceLimits(HostResources{CPUs: 2, MemoryGiB: 8})
+	clamped, changed = ClampVMResources(VMResources{CPUs: DefaultCPUs, MemoryGiB: DefaultMemoryGiB}, smallLimits)
+	assert.True(t, changed)
+	assert.Equal(t, VMResources{CPUs: 2, MemoryGiB: 6}, clamped)
 }
 
 func TestDetectHostResources(t *testing.T) {

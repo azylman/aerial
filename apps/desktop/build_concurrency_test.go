@@ -13,7 +13,7 @@ import (
 func TestDesktopService_VMResourcesAndClamping(t *testing.T) {
 	t.Parallel()
 
-	// On an 8 GiB / 4-core host (max 6 GiB), Standard (10 GiB) clamps to custom (4 CPUs, 6 GiB).
+	// On an 8 GiB / 4-core host (max 6 GiB), Standard (16 GiB) clamps to custom (4 CPUs, 6 GiB).
 	smallSvc, err := NewDesktopService(DesktopServiceConfig{
 		Driver: &fakeVMDriver{},
 		HostResourceDetector: func() vm.HostResources {
@@ -44,7 +44,7 @@ func TestDesktopService_VMResourcesAndClamping(t *testing.T) {
 	_, err = disabledSvc.SetVMResources(4, 10)
 	require.ErrorContains(t, err, "not supported")
 
-	// Normal 16 GiB / 8-core host: custom sizing, preset matching, and SetPreferences preservation.
+	// Normal 16 GiB / 8-core host: default 16 GiB degrades to 14 GiB; custom sizing, preset matching, and SetPreferences preservation.
 	store := &fakePrefsStore{}
 	svc, err := NewDesktopService(DesktopServiceConfig{
 		Driver:     &fakeVMDriver{},
@@ -54,6 +54,8 @@ func TestDesktopService_VMResourcesAndClamping(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
+	assert.Equal(t, ResourceProfileCustom, svc.ResourceProfile())
+	assert.Equal(t, vm.VMResources{CPUs: 4, MemoryGiB: 14}, svc.Snapshot().VMResources)
 
 	cfg, err := svc.SetVMResources(6, 12)
 	require.NoError(t, err)

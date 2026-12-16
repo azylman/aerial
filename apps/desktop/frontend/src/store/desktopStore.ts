@@ -69,7 +69,7 @@ export interface DesktopState {
 }
 
 const INITIAL_STATUS: VMStatus = Object.freeze({ state: 'not_installed' });
-const INITIAL_VM_RESOURCES: VMResources = Object.freeze({ cpus: 4, memory_gib: 10 });
+const INITIAL_VM_RESOURCES: VMResources = Object.freeze({ cpus: 4, memory_gib: 16 });
 const COMPACT_VM_RESOURCES: VMResources = Object.freeze({ cpus: 2, memory_gib: 8 });
 const INITIAL_PREFS: DesktopPrefs = Object.freeze({
   launch_at_login: false,
@@ -148,7 +148,7 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
     set({
       vmResources,
       profile:
-        vmResources.cpus === 4 && vmResources.memory_gib === 10
+        vmResources.cpus === 4 && vmResources.memory_gib === 16
           ? 'standard'
           : vmResources.cpus === 2 && vmResources.memory_gib === 8
             ? 'compact'
