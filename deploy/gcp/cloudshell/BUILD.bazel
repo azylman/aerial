@@ -1,17 +1,11 @@
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
 sh_test(
-    name = "resolve_tf_test",
-    srcs = ["resolve_tf_test.sh"],
-    data = ["resolve-tf.sh"],
-)
-
-sh_test(
     name = "launch_test",
     srcs = ["launch_test.sh"],
     data = [
         "launch.sh",
+        "startup.sh.tpl",
         "teardown.sh",
-        "//:deploy/gcp/terraform/templates/startup.sh.tftpl",
     ],
 )

@@ -41,7 +41,7 @@ variable "image_family" {
 
 variable "machine_type" {
   type        = string
-  default     = "e2-standard-2"
+  default     = "e2-standard-4"
   description = "Machine type used during image baking."
 }
 

@@ -219,7 +219,7 @@ const GCP_QUICKSTART_PLATFORM: QuickstartPlatform = {
   summary:
     'Provisions a zero-trust single-node k3s VM from Cloud Shell using the public pre-baked golden image—no local hardware or manual Packer builds.',
   requirements:
-    'A Google Cloud project with billing enabled (provisions an e2-standard-2 VM at ~$58/mo on-demand or ~$40/mo with a 1-year CUD).',
+    'A Google Cloud project with billing enabled (provisions an e2-standard-4 VM with 4 vCPUs / 16 GiB RAM at ~$103/mo on-demand or ~$67/mo with a 1-year CUD).',
   shell: 'bash',
   prompt: '$',
   shortLabel: GCP_LAUNCH_COMMAND,
@@ -233,7 +233,7 @@ const GCP_QUICKSTART_PLATFORM: QuickstartPlatform = {
       public golden image (<code>aerial-public/aerial-k3s-ubuntu-2604-amd64</code> with k3s, Setup Wizard, and all 4
       CLI harnesses pre-loaded).
     </>,
-    'Provisions a custom VPC, IAP-only firewall, least-privilege service account, and Shielded VM with zero public ingress ports. Tear down anytime with ./deploy/gcp/cloudshell/teardown.sh, or use deploy/gcp/terraform/ for optional Terraform/OpenTofu IaC.',
+    'Provisions a custom VPC, IAP-only firewall, least-privilege service account, and Shielded VM with zero public ingress ports. Tear down anytime with ./deploy/gcp/cloudshell/teardown.sh.',
   ],
   nextSteps: [
     <>

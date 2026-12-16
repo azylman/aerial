@@ -4,12 +4,12 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LAUNCH_SH="${SCRIPT_DIR}/launch.sh"
 TEARDOWN_SH="${SCRIPT_DIR}/teardown.sh"
-TEMPLATE_PATH="${SCRIPT_DIR}/../terraform/templates/startup.sh.tftpl"
+TEMPLATE_PATH="${SCRIPT_DIR}/startup.sh.tpl"
 TMP_ROOT="$(mktemp -d)"; trap 'rm -rf "${TMP_ROOT}"' EXIT
 
 assert_no_match() { if grep -qE "$1" "$2"; then echo "FAIL: unexpected match '$1' in $2" >&2; exit 1; fi; }
 
-# 1. Verify render_startup_script produces valid bash with zero leftover Terraform tokens.
+# 1. Verify render_startup_script produces valid bash with zero leftover template tokens.
 # shellcheck source=deploy/gcp/cloudshell/launch.sh
 source "${LAUNCH_SH}"
 RENDERED="${TMP_ROOT}/startup.sh"
@@ -24,10 +24,10 @@ grep -qx 'SETUP_WIZARD_ALLOWED_HOSTS="8080-cs.example.com"' "${RENDERED}"
 
 # 2. Hermetic sandbox with stubbed gcloud + open-tunnel.sh.
 S1="${TMP_ROOT}/s1"
-mkdir -p "${S1}/bin" "${S1}/deploy/gcp/cloudshell" "${S1}/deploy/gcp/terraform/templates" "${S1}/state"
+mkdir -p "${S1}/bin" "${S1}/deploy/gcp/cloudshell" "${S1}/state"
 cp "${LAUNCH_SH}" "${S1}/deploy/gcp/cloudshell/launch.sh"
 cp "${TEARDOWN_SH}" "${S1}/deploy/gcp/cloudshell/teardown.sh"
-cp "${TEMPLATE_PATH}" "${S1}/deploy/gcp/terraform/templates/startup.sh.tftpl"
+cp "${TEMPLATE_PATH}" "${S1}/deploy/gcp/cloudshell/startup.sh.tpl"
 chmod +x "${S1}/deploy/gcp/cloudshell/launch.sh" "${S1}/deploy/gcp/cloudshell/teardown.sh"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" > "${TUNNEL_ARGS_FILE}"\n' > "${S1}/deploy/gcp/cloudshell/open-tunnel.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "${S1}/bin/ssh"
@@ -75,6 +75,7 @@ run_in_sandbox "${S1}/deploy/gcp/cloudshell/launch.sh" --zone europe-west1-b
 CREATE_SEQ="$(grep -E '^(services enable|compute networks create|compute networks subnets create|compute firewall-rules create|iam service-accounts create|compute instances create) ' "${S1}/gcloud.log" | awk '{if ($2=="networks" && $3=="subnets") print $1" "$2" "$3" "$4; else if ($1=="services") print $1" "$2; else print $1" "$2" "$3}')"
 [[ "${CREATE_SEQ}" == $'services enable\ncompute networks create\ncompute networks subnets create\ncompute firewall-rules create\niam service-accounts create\ncompute instances create' ]]
 grep -q -- '--region=europe-west1' "${S1}/gcloud.log"
+grep -q -- '--machine-type=e2-standard-4' "${S1}/gcloud.log"
 [[ "$(cat "${S1}/tunnel.args")" == *"aerial-node europe-west1-b test-proj-123 198.51.100.10 https://8080-cs.example.com/setup 8080-cs.example.com"* ]]
 
 # 2b. Re-running with no flags discovers VM across zones and reconnects without creating; mismatch fails cleanly without unbound variable.
