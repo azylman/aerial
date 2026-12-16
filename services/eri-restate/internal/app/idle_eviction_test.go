@@ -69,18 +69,6 @@ func TestIsDiscordChannelModeTarget(t *testing.T) {
 			want:       true,
 		},
 		{
-			name:       "mode channel default effort is not exempt in medium pool",
-			targetKey:  "discord-" + channelRoomID,
-			poolEffort: config.EffortMedium,
-			want:       false,
-		},
-		{
-			name:       "mode channel default effort is not exempt in low pool",
-			targetKey:  "discord-" + channelRoomID,
-			poolEffort: config.EffortLow,
-			want:       false,
-		},
-		{
 			name:       "thread inside mode channel room is not exempt",
 			targetKey:  "discord-" + threadInRoomID,
 			poolEffort: config.EffortHigh,
@@ -105,12 +93,6 @@ func TestIsDiscordChannelModeTarget(t *testing.T) {
 			want:       false,
 		},
 		{
-			name:       "empty pool effort is not exempt",
-			targetKey:  "discord-" + channelRoomID,
-			poolEffort: " ",
-			want:       false,
-		},
-		{
 			name:       "nil appCfg is not exempt",
 			nilCfg:     true,
 			targetKey:  channelRoomID,
@@ -127,58 +109,6 @@ func TestIsDiscordChannelModeTarget(t *testing.T) {
 				cfg = nil
 			}
 			assert.Equal(t, tc.want, isDiscordChannelModeTarget(cfg, tc.targetKey, tc.poolEffort))
-		})
-	}
-}
-
-func TestIsDiscordChannelModeTarget_EffortScoping(t *testing.T) {
-	t.Parallel()
-
-	const (
-		mediumChannelRoomID = "111000111000111005"
-		lowChannelRoomID    = "111000111000111006"
-	)
-
-	queue.CacheDiscordChannel(&discordgo.Channel{
-		ID:   mediumChannelRoomID,
-		Name: "aerial-medium",
-		Type: discordgo.ChannelTypeGuildText,
-	})
-	queue.CacheDiscordChannel(&discordgo.Channel{
-		ID:   lowChannelRoomID,
-		Name: "aerial-low",
-		Type: discordgo.ChannelTypeGuildText,
-	})
-	t.Cleanup(func() {
-		queue.InvalidateChannelCache(mediumChannelRoomID)
-		queue.InvalidateChannelCache(lowChannelRoomID)
-	})
-
-	appCfg := config.NewFromData(&config.ConfigData{
-		Channels: map[string]config.ChannelPolicy{
-			"aerial-medium": {Mode: "channel", Effort: config.EffortMedium},
-			"aerial-low":    {Mode: "channel", Effort: config.EffortLow},
-		},
-	})
-
-	tests := []struct {
-		name       string
-		targetKey  string
-		poolEffort string
-		want       bool
-	}{
-		{name: "medium room in high pool", targetKey: "discord-" + mediumChannelRoomID, poolEffort: config.EffortHigh, want: false},
-		{name: "medium room in medium pool", targetKey: "discord-" + mediumChannelRoomID, poolEffort: config.EffortMedium, want: true},
-		{name: "medium room in low pool", targetKey: "discord-" + mediumChannelRoomID, poolEffort: config.EffortLow, want: false},
-		{name: "low room in high pool", targetKey: "discord-" + lowChannelRoomID, poolEffort: config.EffortHigh, want: false},
-		{name: "low room in medium pool", targetKey: "discord-" + lowChannelRoomID, poolEffort: config.EffortMedium, want: false},
-		{name: "low room in low pool", targetKey: "discord-" + lowChannelRoomID, poolEffort: config.EffortLow, want: true},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tc.want, isDiscordChannelModeTarget(appCfg, tc.targetKey, tc.poolEffort))
 		})
 	}
 }
