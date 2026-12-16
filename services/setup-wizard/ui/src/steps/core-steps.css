@@ -509,11 +509,26 @@
   font-weight: 500;
 }
 
-.discord-readiness-action {
+.discord-readiness-actions {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.discord-readiness-action {
   font-size: 0.8rem;
   font-weight: 600;
   color: var(--ae-warn);
   text-decoration: underline;
   white-space: nowrap;
+}
+
+.discord-readiness-hint {
+  flex: 1 0 100%;
+  margin: 2px 0 0 23px;
+  font-size: 0.78rem;
+  color: var(--ae-subtle-ink);
+  line-height: 1.4;
 }
