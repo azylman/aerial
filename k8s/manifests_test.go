@@ -231,6 +231,8 @@ func TestK8sManifests(t *testing.T) {
 	t.Run("addon_oauth_routing_and_secrets", testAddonOAuthRoutingAndSecrets)
 
 	t.Run("default_tracing_config", testDefaultTracingConfig)
+
+	t.Run("deployment_liveness_probes", testDeploymentLivenessProbes)
 }
 
 type k8sResourceKey struct {
@@ -1075,4 +1077,83 @@ func testDefaultTracingConfig(t *testing.T) {
 		require.False(t, *cfg.CaptureContent, "tracing.yaml capture_content must default to false")
 	}
 	require.True(t, found, "ConfigMap/tracing-config not found in %s", path)
+}
+
+func testDeploymentLivenessProbes(t *testing.T) {
+	t.Parallel()
+
+	type probeSpec struct {
+		TimeoutSeconds   int `yaml:"timeoutSeconds"`
+		FailureThreshold int `yaml:"failureThreshold"`
+	}
+	type containerSpec struct {
+		Name          string     `yaml:"name"`
+		LivenessProbe *probeSpec `yaml:"livenessProbe"`
+	}
+	type deploymentDoc struct {
+		Kind     string `yaml:"kind"`
+		Metadata struct {
+			Name string `yaml:"name"`
+		} `yaml:"metadata"`
+		Spec struct {
+			Template struct {
+				Spec struct {
+					Containers []containerSpec `yaml:"containers"`
+				} `yaml:"spec"`
+			} `yaml:"template"`
+		} `yaml:"spec"`
+	}
+
+	files := []string{
+		"core-services.yaml",
+		"observability-and-mcp.yaml",
+	}
+
+	for _, relPath := range files {
+		t.Run(relPath, func(t *testing.T) {
+			t.Parallel()
+			path := resolveK8sFile(relPath)
+			raw, err := os.ReadFile(path)
+			require.NoError(t, err, "read %s", path)
+
+			var probeCount int
+			dec := yaml.NewDecoder(bytes.NewReader(raw))
+			for {
+				var doc deploymentDoc
+				err := dec.Decode(&doc)
+				if errors.Is(err, io.EOF) {
+					break
+				}
+				require.NoError(t, err, "decode %s", path)
+				if doc.Kind != "Deployment" {
+					continue
+				}
+				for _, c := range doc.Spec.Template.Spec.Containers {
+					if c.LivenessProbe == nil {
+						continue
+					}
+					probeCount++
+					require.GreaterOrEqual(
+						t,
+						c.LivenessProbe.TimeoutSeconds,
+						5,
+						"%s Deployment/%s container %s livenessProbe.timeoutSeconds must be >= 5",
+						relPath,
+						doc.Metadata.Name,
+						c.Name,
+					)
+					require.GreaterOrEqual(
+						t,
+						c.LivenessProbe.FailureThreshold,
+						5,
+						"%s Deployment/%s container %s livenessProbe.failureThreshold must be >= 5",
+						relPath,
+						doc.Metadata.Name,
+						c.Name,
+					)
+				}
+			}
+			require.Positive(t, probeCount, "expected at least one Deployment livenessProbe in %s", relPath)
+		})
+	}
 }
