@@ -689,3 +689,64 @@ func TestServer_SaveEngineModel_CommitsConfigPR(t *testing.T) {
 		assert.Contains(t, rec.Body.String(), `"pr_skipped":true`)
 	})
 }
+
+func TestServer_EnginesAuth_ForceSyncExternalSecret(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		useInfisical   bool
+		forceSyncErr   error
+		wantStorage    string
+		wantForceSyncs [][2]string
+	}{
+		{
+			name:           "infisical storage triggers eri-secret force-sync",
+			useInfisical:   true,
+			wantStorage:    "infisical",
+			wantForceSyncs: [][2]string{{"default", "eri-secret"}},
+		},
+		{
+			name:           "infisical force-sync error still returns 200 OK",
+			useInfisical:   true,
+			forceSyncErr:   errors.New("externalsecrets.external-secrets.io \"eri-secret\" not found"),
+			wantStorage:    "infisical",
+			wantForceSyncs: [][2]string{{"default", "eri-secret"}},
+		},
+		{
+			name:         "bootstrap_secret storage does not force-sync",
+			useInfisical: false,
+			wantStorage:  "bootstrap_secret",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			k8s := &fakeK8s{
+				modeInfo:     k8sboot.ModeInfo{Mode: k8sboot.ModeFirstBoot},
+				forceSyncErr: tc.forceSyncErr,
+			}
+			deps := Deps{K8s: k8s}
+			if tc.useInfisical {
+				deps.Infisical = &fakeInfisical{projectID: "proj-1", stored: map[string]string{}}
+				deps.InfisicalProjectID = "proj-1"
+			}
+			s := NewServer(deps)
+
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/engines/auth", map[string]any{
+				"engine":      "codex",
+				"set_default": false,
+				"secrets":     map[string]string{"CODEX_AUTH_JSON": `{"token":"abc"}`},
+			}))
+			require.Equal(t, http.StatusOK, rec.Code)
+
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+			assert.Equal(t, tc.wantStorage, body["storage"])
+			assert.Equal(t, tc.wantForceSyncs, k8s.forceSyncCalls)
+		})
+	}
+}
