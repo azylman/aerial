@@ -50,46 +50,54 @@ func TestIsDiscordChannelModeTarget(t *testing.T) {
 	})
 
 	tests := []struct {
-		name      string
-		nilCfg    bool
-		targetKey string
-		want      bool
+		name       string
+		nilCfg     bool
+		targetKey  string
+		poolEffort string
+		want       bool
 	}{
 		{
-			name:      "mode channel non-thread raw ID is exempt",
-			targetKey: channelRoomID,
-			want:      true,
+			name:       "mode channel default effort raw ID is exempt in high pool",
+			targetKey:  channelRoomID,
+			poolEffort: config.EffortHigh,
+			want:       true,
 		},
 		{
-			name:      "mode channel non-thread discord prefixed key is exempt",
-			targetKey: "discord-" + channelRoomID,
-			want:      true,
+			name:       "mode channel default effort discord prefixed key is exempt in high pool",
+			targetKey:  "discord-" + channelRoomID,
+			poolEffort: config.EffortHigh,
+			want:       true,
 		},
 		{
-			name:      "thread inside mode channel room is not exempt",
-			targetKey: "discord-" + threadInRoomID,
-			want:      false,
+			name:       "thread inside mode channel room is not exempt",
+			targetKey:  "discord-" + threadInRoomID,
+			poolEffort: config.EffortHigh,
+			want:       false,
 		},
 		{
-			name:      "mode threads channel is not exempt",
-			targetKey: "discord-" + threadsRoomID,
-			want:      false,
+			name:       "mode threads channel is not exempt",
+			targetKey:  "discord-" + threadsRoomID,
+			poolEffort: config.EffortHigh,
+			want:       false,
 		},
 		{
-			name:      "uncached target is not exempt",
-			targetKey: "discord-" + uncachedID,
-			want:      false,
+			name:       "uncached target is not exempt",
+			targetKey:  "discord-" + uncachedID,
+			poolEffort: config.EffortHigh,
+			want:       false,
 		},
 		{
-			name:      "empty target is not exempt",
-			targetKey: "   ",
-			want:      false,
+			name:       "empty target is not exempt",
+			targetKey:  "   ",
+			poolEffort: config.EffortHigh,
+			want:       false,
 		},
 		{
-			name:      "nil appCfg is not exempt",
-			nilCfg:    true,
-			targetKey: channelRoomID,
-			want:      false,
+			name:       "nil appCfg is not exempt",
+			nilCfg:     true,
+			targetKey:  channelRoomID,
+			poolEffort: config.EffortHigh,
+			want:       false,
 		},
 	}
 
@@ -100,7 +108,7 @@ func TestIsDiscordChannelModeTarget(t *testing.T) {
 			if tc.nilCfg {
 				cfg = nil
 			}
-			assert.Equal(t, tc.want, isDiscordChannelModeTarget(cfg, tc.targetKey))
+			assert.Equal(t, tc.want, isDiscordChannelModeTarget(cfg, tc.targetKey, tc.poolEffort))
 		})
 	}
 }
@@ -118,24 +126,40 @@ func TestIsDiscordChannelModeTarget_ConfigReloadJIT(t *testing.T) {
 		queue.InvalidateChannelCache(channelID)
 	})
 
+	targetKey := "discord-" + channelID
 	appCfg := config.NewFromData(&config.ConfigData{
 		Channels: map[string]config.ChannelPolicy{
 			"reload-room": {Mode: "channel"},
 		},
 	})
-	assert.True(t, isDiscordChannelModeTarget(appCfg, "discord-"+channelID))
+	assert.True(t, isDiscordChannelModeTarget(appCfg, targetKey, config.EffortHigh))
+	assert.False(t, isDiscordChannelModeTarget(appCfg, targetKey, config.EffortMedium))
+	assert.False(t, isDiscordChannelModeTarget(appCfg, targetKey, config.EffortLow))
 
 	appCfg.Update(&config.ConfigData{
 		Channels: map[string]config.ChannelPolicy{
-			"reload-room": {Mode: "threads"},
+			"reload-room": {Mode: "channel", Effort: config.EffortMedium},
 		},
 	})
-	assert.False(t, isDiscordChannelModeTarget(appCfg, "discord-"+channelID))
+	assert.False(t, isDiscordChannelModeTarget(appCfg, targetKey, config.EffortHigh))
+	assert.True(t, isDiscordChannelModeTarget(appCfg, targetKey, config.EffortMedium))
+	assert.False(t, isDiscordChannelModeTarget(appCfg, targetKey, config.EffortLow))
 
 	appCfg.Update(&config.ConfigData{
 		Channels: map[string]config.ChannelPolicy{
-			"reload-room": {Mode: "channel"},
+			"reload-room": {Mode: "threads", Effort: config.EffortMedium},
 		},
 	})
-	assert.True(t, isDiscordChannelModeTarget(appCfg, "discord-"+channelID))
+	assert.False(t, isDiscordChannelModeTarget(appCfg, targetKey, config.EffortHigh))
+	assert.False(t, isDiscordChannelModeTarget(appCfg, targetKey, config.EffortMedium))
+	assert.False(t, isDiscordChannelModeTarget(appCfg, targetKey, config.EffortLow))
+
+	appCfg.Update(&config.ConfigData{
+		Channels: map[string]config.ChannelPolicy{
+			"reload-room": {Mode: "channel", Effort: config.EffortLow},
+		},
+	})
+	assert.False(t, isDiscordChannelModeTarget(appCfg, targetKey, config.EffortHigh))
+	assert.False(t, isDiscordChannelModeTarget(appCfg, targetKey, config.EffortMedium))
+	assert.True(t, isDiscordChannelModeTarget(appCfg, targetKey, config.EffortLow))
 }
