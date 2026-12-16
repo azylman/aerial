@@ -73,7 +73,8 @@ func TestRenderSystemdUnitWithEnv_CarriesAerialLimaCtl(t *testing.T) {
 	require.NoError(t, err)
 	wantAbs, err := filepath.Abs("./lima/bin/limactl")
 	require.NoError(t, err)
-	assert.Contains(t, relUnit, `Environment="AERIAL_LIMACTL=`+wantAbs+`"`)
+	wantEscaped := strings.ReplaceAll(wantAbs, `\`, `\\`)
+	assert.Contains(t, relUnit, `Environment="AERIAL_LIMACTL=`+wantEscaped+`"`)
 }
 
 func TestCLI_ServiceInstall_CarriesAerialLimaCtlEnv(t *testing.T) {
