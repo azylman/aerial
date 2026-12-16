@@ -703,6 +703,8 @@ spec:
               port: 4031
             initialDelaySeconds: 5
             periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 5
           name: egress-proxy
           ports:
             - containerPort: 4029
@@ -2779,6 +2781,8 @@ spec:
               port: 8090
             initialDelaySeconds: 5
             periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 5
           resources:
             requests:
               cpu: 10m
