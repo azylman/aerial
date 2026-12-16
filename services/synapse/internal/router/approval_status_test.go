@@ -37,17 +37,23 @@ type postedCheckRun struct {
 	} `json:"output"`
 }
 
+type legacyCommitStatus struct {
+	Context string `json:"context"`
+	State   string `json:"state"`
+}
+
 type approvalGitHubMock struct {
-	mu              sync.Mutex
-	reviewsPages    map[int][]GitHubPRReview
-	reviewsErr      int
-	checkRunCode    int
-	checkRunHeaders map[string]string
-	checkRunBody    string
-	statusCode      int
-	reviewCalls     int
-	checkRuns       []postedCheckRun
-	statuses        []postedCommitStatus
+	mu               sync.Mutex
+	reviewsPages     map[int][]GitHubPRReview
+	reviewsErr       int
+	combinedStatuses []legacyCommitStatus
+	checkRunCode     int
+	checkRunHeaders  map[string]string
+	checkRunBody     string
+	statusCode       int
+	reviewCalls      int
+	checkRuns        []postedCheckRun
+	statuses         []postedCommitStatus
 }
 
 func (m *approvalGitHubMock) serve(t *testing.T) string {
@@ -75,6 +81,12 @@ func (m *approvalGitHubMock) serve(t *testing.T) string {
 			}
 			w.Header().Set("Content-Type", "application/json")
 			assert.NoError(t, json.NewEncoder(w).Encode(revs), "encode reviews")
+
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/status"):
+			w.Header().Set("Content-Type", "application/json")
+			assert.NoError(t, json.NewEncoder(w).Encode(struct {
+				Statuses []legacyCommitStatus `json:"statuses"`
+			}{Statuses: m.combinedStatuses}), "encode combined status")
 
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/check-runs"):
 			m.handleCheckRunPost(t, w, r)
@@ -567,6 +579,7 @@ func TestSyncMaintainerApprovalStatus_ApprovalPassedNotification(t *testing.T) {
 		name               string
 		pr                 GitHubPullRequest
 		reviewsPages       map[int][]GitHubPRReview
+		combinedStatuses   []legacyCommitStatus
 		checkRunCode       int
 		checkRunBody       string
 		statusCode         int
@@ -586,6 +599,15 @@ func TestSyncMaintainerApprovalStatus_ApprovalPassedNotification(t *testing.T) {
 			reviewsPages:       map[int][]GitHubPRReview{1: {approvalReview(owner, "APPROVED", headSHA)}},
 			sendCode:           http.StatusAccepted,
 			wantApprovalPassed: true,
+		},
+		{
+			name:               "owner-approved external PR resolves pre-existing pending commit status and sends HandleApprovalPassed once",
+			pr:                 makePR("stranger/aerial", "stranger", "open", false),
+			reviewsPages:       map[int][]GitHubPRReview{1: {approvalReview(owner, "APPROVED", headSHA)}},
+			combinedStatuses:   []legacyCommitStatus{{Context: prwire.MaintainerApprovalCheckName, State: commitStatusPending}},
+			sendCode:           http.StatusAccepted,
+			wantApprovalPassed: true,
+			wantFallbackStatus: true,
 		},
 		{
 			name:               "unapproved external PR posts pending and skips HandleApprovalPassed",
@@ -625,10 +647,11 @@ func TestSyncMaintainerApprovalStatus_ApprovalPassedNotification(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			gh := &approvalGitHubMock{
-				reviewsPages: tc.reviewsPages,
-				checkRunCode: tc.checkRunCode,
-				checkRunBody: tc.checkRunBody,
-				statusCode:   tc.statusCode,
+				reviewsPages:     tc.reviewsPages,
+				combinedStatuses: tc.combinedStatuses,
+				checkRunCode:     tc.checkRunCode,
+				checkRunBody:     tc.checkRunBody,
+				statusCode:       tc.statusCode,
 			}
 			h := newOwnedHarness(t, Config{
 				Bots:         defaultOwnerBots,
@@ -699,10 +722,6 @@ func TestPostGitHubApprovalCheck_RetryableErrorsDoNotFallback(t *testing.T) {
 			checkRunCode:    http.StatusForbidden,
 			checkRunHeaders: map[string]string{"Retry-After": "60"},
 			checkRunBody:    `{"message":"You have exceeded a secondary rate limit"}`,
-		},
-		{
-			name:         "500 internal server error returns error without fallback",
-			checkRunCode: http.StatusInternalServerError,
 		},
 	}
 

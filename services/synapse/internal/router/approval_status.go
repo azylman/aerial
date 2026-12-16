@@ -202,6 +202,11 @@ func (s *RouterServer) postGitHubApprovalCheck(ctx context.Context, repo, sha, s
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		_ = resp.Body.Close()
+		if state == commitStatusSuccess {
+			if err := s.resolveLegacyPendingCommitStatus(ctx, qualifiedRepo, sha, name, description); err != nil {
+				return false, err
+			}
+		}
 		return true, nil
 	}
 	if resp.StatusCode == http.StatusForbidden && !githubapi.IsRetryable(resp) {
@@ -216,6 +221,30 @@ func (s *RouterServer) postGitHubApprovalCheck(ctx context.Context, repo, sha, s
 		return false, oops.In(errDomain).Errorf("github check run returned status %d", resp.StatusCode)
 	}
 	return false, nil
+}
+
+func (s *RouterServer) resolveLegacyPendingCommitStatus(ctx context.Context, qualifiedRepo, sha, contextName, description string) error {
+	path := fmt.Sprintf("/repos/%s/commits/%s/status", qualifiedRepo, sha)
+	var combined struct {
+		Statuses []struct {
+			Context string `json:"context"`
+			State   string `json:"state"`
+		} `json:"statuses"`
+	}
+	if err := s.getGitHubJSON(ctx, path, approvalReviewsMaxBytes, &combined); err != nil {
+		if isRetryableFetchError(err) {
+			return err
+		}
+		slog.WarnContext(ctx, "[synapse] [approval] failed to inspect commit statuses for legacy approval cleanup", "repo", qualifiedRepo, "sha", sha, "error", err)
+		return nil
+	}
+	for _, st := range combined.Statuses {
+		if strings.EqualFold(strings.TrimSpace(st.Context), contextName) && !strings.EqualFold(strings.TrimSpace(st.State), commitStatusSuccess) {
+			_, err := s.postGitHubCommitStatus(ctx, qualifiedRepo, sha, commitStatusSuccess, contextName, description)
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *RouterServer) postGitHubCommitStatus(ctx context.Context, repo, sha, state, contextName, description string) (bool, error) {

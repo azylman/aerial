@@ -46,7 +46,7 @@ func TestBuildManifest_Success(t *testing.T) {
 		"contents":      "write",
 		"pull_requests": "write",
 		"metadata":      "read",
-		"checks":        "read",
+		"checks":        "write",
 		"actions":       "read",
 	}, m.DefaultPermissions)
 	assert.Equal(t, []string{

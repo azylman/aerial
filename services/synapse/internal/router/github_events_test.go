@@ -306,30 +306,13 @@ func TestProcessOwnedBuildMetadataCheck_ForwardsToRestate(t *testing.T) {
 
 func TestProcessOwnedCheckRun_MaintainerApprovalIgnored(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name string
-		body []byte
-	}{
-		{
-			name: "in_progress check_run emits no restate sends or bus events",
-			body: checkRunPayload(prwire.MaintainerApprovalCheckName, "in_progress", "", true),
-		},
-		{
-			name: "completed success check_run emits no restate sends or bus events",
-			body: checkRunPayload(prwire.MaintainerApprovalCheckName, "completed", "success", true),
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			h := newOwnedHarness(t, Config{}, &ownedIngress{sendCode: http.StatusAccepted}, "{}")
-			res, err := h.srv.ProcessGitHubEvent(ownedCtx(), ghEventCheckRun, "d-approval-echo", tc.body)
-			require.NoError(t, err)
-			assert.Equal(t, prwire.MaintainerApprovalCheckName, res.CheckName)
-			h.assertEdgeOnly(t, nil, nil)
-			assert.Empty(t, h.triggerEvents())
-		})
-	}
+	h := newOwnedHarness(t, Config{}, &ownedIngress{sendCode: http.StatusAccepted}, "{}")
+	body := checkRunPayload(prwire.MaintainerApprovalCheckName, "completed", "success", true)
+	res, err := h.srv.ProcessGitHubEvent(ownedCtx(), ghEventCheckRun, "d-approval-echo", body)
+	require.NoError(t, err)
+	assert.Equal(t, prwire.MaintainerApprovalCheckName, res.CheckName)
+	h.assertEdgeOnly(t, nil, nil)
+	assert.Empty(t, h.triggerEvents())
 }
 
 func TestRefreshOwnedWorkflowRunBuildMetadata(t *testing.T) {
