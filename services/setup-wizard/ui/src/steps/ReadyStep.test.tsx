@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SetupApiClient } from '../api/client';
 import { useWizardStore } from '../store/wizardStore';
-import ReadyStep from './ReadyStep';
+import ReadyStep, { resolveConsoleHref } from './ReadyStep';
 
 function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient {
   return {
@@ -632,5 +632,27 @@ describe('ReadyStep', () => {
     await waitFor(() => {
       expect(runTestTurn).toHaveBeenCalledWith('111');
     });
+  });
+});
+
+describe('resolveConsoleHref', () => {
+  it('rewrites NodePort 30090 on localhost to gateway port 30080', () => {
+    expect(resolveConsoleHref({ protocol: 'http:', hostname: '127.0.0.1', port: '30090' })).toBe(
+      'http://127.0.0.1:30080/console/',
+    );
+  });
+
+  it('rewrites NodePort 30090 on a LAN IPv4 host to gateway port 30080', () => {
+    expect(resolveConsoleHref({ protocol: 'http:', hostname: '192.0.2.42', port: '30090' })).toBe(
+      'http://192.0.2.42:30080/console/',
+    );
+  });
+
+  it('returns relative /console/ for default empty port', () => {
+    expect(resolveConsoleHref({ protocol: 'https:', hostname: 'aerial.tailnet.ts.net', port: '' })).toBe('/console/');
+  });
+
+  it('returns relative /console/ when already on gateway port 30080', () => {
+    expect(resolveConsoleHref({ protocol: 'http:', hostname: '127.0.0.1', port: '30080' })).toBe('/console/');
   });
 });
