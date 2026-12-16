@@ -316,18 +316,19 @@ ENV PATH="/opt/harness/bin:/opt/rust/cargo/bin:/opt/npm-global/bin:/usr/local/go
     AGY_CLI_DISABLE_AUTO_UPDATE=true \
     LINK_AUTH_FILE="/data/runtimes/discord/.config/link-cli-nodejs/config.json"
 
-# /etc/bazel.bazelrc ships conservative standalone defaults and may be overridden by a cluster-specific bazel-agent-rc ConfigMap.
+# /etc/bazel.bazelrc ships conservative standalone defaults (sized for 2-vCPU / 8 GiB nodes) and may be overridden by a cluster-specific bazel-agent-rc ConfigMap.
 RUN echo 'rewrite https://ghcr.io/token(.*) http://127.0.0.1:4028/internal/github-ghcr-token$1' > /etc/bazel-downloader.cfg && \
     printf '%s\n' \
         'startup --output_user_root=/opt/bazel-install' \
-        'startup --host_jvm_args=-Xmx2g' \
+        'startup --host_jvm_args=-Xmx1g' \
         'common --repository_cache=/data/cache/bazel-repo-cache' \
         'common --repo_contents_cache=/data/cache/bazel-repo-contents' \
         'common --experimental_repository_cache_hardlinks' \
         'common --repo_contents_cache_gc_max_age=0' \
-        'build --jobs=2' \
-        'build --local_resources=cpu=2' \
-        'build --local_resources=memory=2048' \
+        'build --jobs=1' \
+        'build --local_resources=cpu=1' \
+        'build --local_resources=memory=1024' \
+        'build --worker_max_instances=1' \
         'build --sandbox_base=/tmp' \
         'build --disk_cache=/data/cache/bazel-disk' \
         'build --experimental_disk_cache_gc_max_size=10G' \
