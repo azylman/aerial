@@ -636,23 +636,30 @@ describe('ReadyStep', () => {
 });
 
 describe('resolveConsoleHref', () => {
-  it('rewrites NodePort 30090 on localhost to gateway port 30080', () => {
-    expect(resolveConsoleHref({ protocol: 'http:', hostname: '127.0.0.1', port: '30090' })).toBe(
-      'http://127.0.0.1:30080/console/',
-    );
-  });
-
-  it('rewrites NodePort 30090 on a LAN IPv4 host to gateway port 30080', () => {
-    expect(resolveConsoleHref({ protocol: 'http:', hostname: '192.0.2.42', port: '30090' })).toBe(
+  it('rewrites NodePort 30090 to the configured desktop VM gateway port', () => {
+    expect(resolveConsoleHref({ protocol: 'http:', hostname: '192.0.2.42', port: '30090' }, '30080')).toBe(
       'http://192.0.2.42:30080/console/',
     );
   });
 
+  it('rewrites NodePort 30090 to port 80 on bare k3s when gatewayPort is unset or 80', () => {
+    expect(resolveConsoleHref({ protocol: 'http:', hostname: '192.0.2.42', port: '30090' })).toBe(
+      'http://192.0.2.42/console/',
+    );
+    expect(resolveConsoleHref({ protocol: 'http:', hostname: '192.0.2.42', port: '30090' }, '80')).toBe(
+      'http://192.0.2.42/console/',
+    );
+  });
+
   it('returns relative /console/ for default empty port', () => {
-    expect(resolveConsoleHref({ protocol: 'https:', hostname: 'aerial.tailnet.ts.net', port: '' })).toBe('/console/');
+    expect(resolveConsoleHref({ protocol: 'https:', hostname: 'aerial.tailnet.ts.net', port: '' }, '30080')).toBe(
+      '/console/',
+    );
   });
 
   it('returns relative /console/ when already on gateway port 30080', () => {
-    expect(resolveConsoleHref({ protocol: 'http:', hostname: '127.0.0.1', port: '30080' })).toBe('/console/');
+    expect(resolveConsoleHref({ protocol: 'http:', hostname: '127.0.0.1', port: '30080' }, '30080')).toBe(
+      '/console/',
+    );
   });
 });

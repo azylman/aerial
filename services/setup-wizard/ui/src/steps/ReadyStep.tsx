@@ -86,11 +86,18 @@ function getErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : 'Unexpected error';
 }
 
-export function resolveConsoleHref(loc: Pick<Location, 'protocol' | 'hostname' | 'port'>): string {
-  if (loc.port === '30090') {
-    return `${loc.protocol}//${loc.hostname}:30080/console/`;
+export function resolveConsoleHref(
+  loc: Pick<Location, 'protocol' | 'hostname' | 'port'>,
+  gatewayPort?: string,
+): string {
+  if (loc.port !== '30090') {
+    return '/console/';
   }
-  return '/console/';
+  const port = gatewayPort?.trim();
+  if (port && port !== '80' && port !== '443') {
+    return `${loc.protocol}//${loc.hostname}:${port}/console/`;
+  }
+  return `${loc.protocol}//${loc.hostname}/console/`;
 }
 
 export default function ReadyStep() {
@@ -399,7 +406,7 @@ export default function ReadyStep() {
               Open Discord
             </a>
           )}
-          <a href={resolveConsoleHref(window.location)} className="btn btn-secondary">
+          <a href={resolveConsoleHref(window.location, status?.gateway_port)} className="btn btn-secondary">
             Open Console
           </a>
         </div>

@@ -44,6 +44,7 @@ export interface StatusResponse {
   discord_bot?: DiscordBotIdentity;
   discord_channel?: DiscordChannelInfo;
   funnel_fqdn?: string;
+  gateway_port?: string;
   google_oauth_connected?: boolean;
   oauth_status?: unknown;
   oauth_status_error?: string;
@@ -455,6 +456,9 @@ export function parseStatusResponse(value: unknown): StatusResponse {
 
   const funnelFqdn = asString(value['funnel_fqdn']);
   if (funnelFqdn !== undefined) out.funnel_fqdn = funnelFqdn;
+
+  const gatewayPort = asString(value['gateway_port']);
+  if (gatewayPort !== undefined) out.gateway_port = gatewayPort;
 
   const googleOAuthConnected = asBoolean(value['google_oauth_connected']);
   if (googleOAuthConnected !== undefined) out.google_oauth_connected = googleOAuthConnected;
