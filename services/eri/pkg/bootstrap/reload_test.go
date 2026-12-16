@@ -345,3 +345,131 @@ func TestDefaultReloadSupplier(t *testing.T) {
 		})
 	}
 }
+
+func TestWithProvisionerFactory_LazyInitAfterMissingCredential(t *testing.T) {
+	t.Parallel()
+
+	tmp := t.TempDir()
+	oauthPath := filepath.Join(tmp, "oauth-token")
+	creds := config.CredentialSources{
+		OAuth: config.CredentialSource{Path: oauthPath},
+		Codex: config.CredentialSource{Disabled: true},
+		Muse:  config.CredentialSource{Disabled: true},
+	}
+
+	homeDir := filepath.Join(tmp, "home")
+	dataDir := filepath.Join(tmp, "data")
+	cfg := config.NewFromData(&config.ConfigData{
+		Model:             "gemini-2.5-pro",
+		GeminiHomeDir:     homeDir,
+		DataDir:           dataDir,
+		CredentialSources: creds,
+	})
+	pool := &fakeDirtyPool{}
+
+	var factoryCalls atomic.Int32
+	reload := CreateReloadConfigFunc(cfg,
+		WithProvisionerFactory(t.Context(), nil, func(c *config.Config) (*env.Provisioner, error) {
+			factoryCalls.Add(1)
+			return env.New("", dataDir, c.Current().CredentialSources)
+		}),
+		WithDirtyPools(pool),
+		withSupplier(func(candidate *config.Config) error {
+			next := *cfg.Current()
+			candidate.Update(&next)
+			return nil
+		}),
+	)
+
+	// Reload 1: credential still missing -> factory fails, pools stay clean.
+	reload("before-secret")
+	assert.Equal(t, int32(1), factoryCalls.Load())
+	assert.False(t, pool.dirty.Load())
+
+	// Credential arrives -> Reload 2 constructs provisioner, syncs, marks dirty.
+	require.NoError(t, os.WriteFile(oauthPath, []byte("fresh-oauth-token"), 0o600))
+	reload("secret-arrived")
+	assert.Equal(t, int32(2), factoryCalls.Load())
+	assert.True(t, pool.dirty.Load())
+
+	// Reload 3: unchanged -> cached provisioner reused, pools preserved.
+	pool.dirty.Store(false)
+	reload("unchanged")
+	assert.Equal(t, int32(2), factoryCalls.Load())
+	assert.False(t, pool.dirty.Load())
+}
+
+func TestWithProvisionerFactory_StartupToWatchRaceForcesDirty(t *testing.T) {
+	t.Parallel()
+
+	tmp := t.TempDir()
+	oauthPath := filepath.Join(tmp, "oauth-token")
+	// Simulate kubelet projecting the credential AFTER env.NewFromConfig failed
+	// at startup (so initial == nil), but BEFORE CreateReloadConfigFunc computed
+	// its baseline lastDaemonFingerprint.
+	require.NoError(t, os.WriteFile(oauthPath, []byte("raced-oauth-token"), 0o600))
+
+	creds := config.CredentialSources{
+		OAuth: config.CredentialSource{Path: oauthPath},
+		Codex: config.CredentialSource{Disabled: true},
+		Muse:  config.CredentialSource{Disabled: true},
+	}
+	cfg := config.NewFromData(&config.ConfigData{
+		Model:             "gemini-2.5-pro",
+		GeminiHomeDir:     filepath.Join(tmp, "home"),
+		DataDir:           filepath.Join(tmp, "data"),
+		CredentialSources: creds,
+	})
+	pool := &fakeDirtyPool{}
+
+	reload := CreateReloadConfigFunc(cfg,
+		WithProvisionerFactory(t.Context(), nil, func(c *config.Config) (*env.Provisioner, error) {
+			return env.New("", filepath.Join(tmp, "data"), c.Current().CredentialSources)
+		}),
+		WithDirtyPools(pool),
+		withSupplier(func(candidate *config.Config) error {
+			next := *cfg.Current()
+			candidate.Update(&next)
+			return nil
+		}),
+	)
+
+	// First reload transitions unprovisioned -> provisioned and must mark dirty
+	// even though the fingerprint already observed the file.
+	reload("startup-race")
+	assert.True(t, pool.dirty.Load())
+
+	// Subsequent unchanged reload must not mark dirty again.
+	pool.dirty.Store(false)
+	reload("steady-state")
+	assert.False(t, pool.dirty.Load())
+}
+
+func TestComputeDaemonReloadFingerprint_CredentialFileTransitions(t *testing.T) {
+	t.Parallel()
+
+	tmp := t.TempDir()
+	oauthPath := filepath.Join(tmp, "oauth-token")
+	cfg := config.NewFromData(&config.ConfigData{
+		Model:          "gemini-2.5-pro",
+		LowEffortModel: "gemini-3.8-flash-low",
+		Engine:         "agy",
+		CredentialSources: config.CredentialSources{
+			OAuth: config.CredentialSource{Path: oauthPath},
+			Codex: config.CredentialSource{Disabled: true},
+			Muse:  config.CredentialSource{Disabled: true},
+		},
+	})
+
+	fpMissing := computeDaemonReloadFingerprint(cfg)
+	require.NotEmpty(t, fpMissing)
+
+	require.NoError(t, os.WriteFile(oauthPath, []byte("token-v1"), 0o600))
+	fpV1 := computeDaemonReloadFingerprint(cfg)
+	assert.NotEqual(t, fpMissing, fpV1, "missing -> present must change fingerprint")
+	assert.Equal(t, fpV1, computeDaemonReloadFingerprint(cfg), "unchanged bytes must match")
+
+	require.NoError(t, os.WriteFile(oauthPath, []byte("token-v2"), 0o600))
+	fpV2 := computeDaemonReloadFingerprint(cfg)
+	assert.NotEqual(t, fpV1, fpV2, "token rotation must change fingerprint")
+}

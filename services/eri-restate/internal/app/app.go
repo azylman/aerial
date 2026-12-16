@@ -636,9 +636,10 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 		eriURL = "http://eri.aerial"
 	}
 
-	provisioner, pErr := env.NewFromConfig(appCfg)
-	if pErr == nil && provisioner != nil {
-		provisioner.WithMCPProxy(mcpRoutes).WithApprovalsURL(eriURL)
+	provisioner, pErr := newConfiguredProvisioner(appCfg, mcpRoutes, eriURL)
+	if pErr != nil {
+		log.Printf("[eri-restate] Warning: initial env provisioner setup failed (will retry on reload): %v", pErr)
+	} else if provisioner != nil {
 		if err := provisioner.Sync(ctx, appCfg); err != nil {
 			log.Printf("[eri-restate] Warning: env sync error: %v", err)
 		}
@@ -717,10 +718,15 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 
 	reloadTrigger := bootstrap.NewReloadTrigger(ctx, bootstrap.CreateReloadConfigFunc(appCfg,
 		bootstrap.WithDiscordSession(dgSession),
-		bootstrap.WithProvisioner(ctx, provisioner),
+		bootstrap.WithProvisionerFactory(ctx, provisioner, func(c *config.Config) (*env.Provisioner, error) {
+			return newConfiguredProvisioner(c, mcpRoutes, eriURL)
+		}),
 		bootstrap.WithDirtyPools(pools.ephemeralPool, workerPool)))
-	stopGitSyncWatch := startGitSyncWatch(ctx, reloadTrigger)
+	stopGitSyncWatch := startGitSyncWatch(ctx, reloadTrigger, cur.CredentialSources)
 	defer stopGitSyncWatch()
+	if provisioner == nil {
+		reloadTrigger.Trigger()
+	}
 
 	restateSrv := NewEriRestateServer(workerPool, cfg.AgentName, llmFn)
 	restateHandler, err := restateSrv.Handler()
@@ -743,12 +749,53 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 	return runServers(ctx, cfg, restateHandler, healthMux)
 }
 
-func startGitSyncWatch(ctx context.Context, trigger *bootstrap.ReloadTrigger) func() {
+func newConfiguredProvisioner(appCfg *config.Config, mcpRoutes *env.MCPProxyRoutes, eriURL string) (*env.Provisioner, error) {
+	p, err := env.NewFromConfig(appCfg)
+	if err != nil || p == nil {
+		return nil, err
+	}
+	p.WithMCPProxy(mcpRoutes).WithApprovalsURL(eriURL)
+	return p, nil
+}
+
+const defaultCredentialWatchPath = "/local/auth/..data"
+
+func gitSyncWatchPaths(sources config.CredentialSources) []string {
+	paths := []string{"/share/aerial", "/share/aerial-config"}
+	seen := make(map[string]struct{}, 4)
+	for _, p := range paths {
+		seen[p] = struct{}{}
+	}
+	addedCred := false
+	for _, src := range []config.CredentialSource{sources.OAuth, sources.Codex, sources.Muse} {
+		if src.Disabled {
+			continue
+		}
+		p := strings.TrimSpace(src.Path)
+		if p == "" {
+			continue
+		}
+		watchPath := filepath.Join(filepath.Dir(p), "..data")
+		addedCred = true
+		if _, ok := seen[watchPath]; ok {
+			continue
+		}
+		seen[watchPath] = struct{}{}
+		paths = append(paths, watchPath)
+	}
+	if !addedCred {
+		paths = append(paths, defaultCredentialWatchPath)
+	}
+	return paths
+}
+
+func startGitSyncWatch(ctx context.Context, trigger *bootstrap.ReloadTrigger, sources config.CredentialSources) func() {
 	watchCtx, stopWatch := context.WithCancel(ctx)
 	watchDone := make(chan struct{})
+	watchPaths := gitSyncWatchPaths(sources)
 	go func() {
 		defer close(watchDone)
-		gitsyncwatch.Watch(watchCtx, []string{"/share/aerial", "/share/aerial-config"}, gitsyncwatch.DefaultInterval, func(string) {
+		gitsyncwatch.Watch(watchCtx, watchPaths, gitsyncwatch.DefaultInterval, func(string) {
 			trigger.Trigger()
 		})
 	}()
