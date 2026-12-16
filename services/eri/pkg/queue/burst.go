@@ -209,6 +209,7 @@ type BurstPlanInput struct {
 	Threshold    float64
 	BotUserID    string
 	BotRoleIDs   []string
+	BotAliases   []string
 	HookOverride string
 	ClassifierFn func(msgs []db.Message) (score float64, reason string)
 }
@@ -236,7 +237,7 @@ func isAllBurstHeuristicSkip(burst []db.Message) bool {
 	return true
 }
 
-func isBurstDirectedAtOther(burst []db.Message, botUserID string, botRoleIDs []string) bool {
+func isBurstDirectedAtOther(burst []db.Message, botUserID string, botRoleIDs, botAliases []string) bool {
 	if len(burst) == 0 {
 		return false
 	}
@@ -250,7 +251,7 @@ func isBurstDirectedAtOther(burst []db.Message, botUserID string, botRoleIDs []s
 		}
 
 		switch {
-		case isDirectedAtOther(m, botUserID, botRoleIDs):
+		case isDirectedAtOther(m, botUserID, botRoleIDs, botAliases):
 			hasDirected = true
 			if authorKey != "" {
 				directedAuthors[authorKey] = true
@@ -292,7 +293,7 @@ func PlanBurstExecution(input BurstPlanInput) BurstPlan {
 	wakeInfos := make([]WakeInfo, len(input.Burst))
 	firstTier1Idx := -1
 	for i, m := range input.Burst {
-		if isTier1Wake(m, input.BotUserID, input.BotRoleIDs) {
+		if isTier1Wake(m, input.BotUserID, input.BotRoleIDs, input.BotAliases) {
 			wakeInfos[i] = WakeInfo{IsWake: true, Score: 1.0, Threshold: threshold, Reason: "tier1_mention_or_reply"}
 			if firstTier1Idx == -1 {
 				firstTier1Idx = i
@@ -316,7 +317,7 @@ func PlanBurstExecution(input BurstPlanInput) BurstPlan {
 		if isAllBurstHeuristicSkip(input.Burst) {
 			return BurstPlan{WakeIndex: -1, IsAllAmbient: true, WakeInfos: fillBurstWakeInfos(len(input.Burst), -1, 0.0, threshold, "heuristic_skip", "heuristic_skip")}
 		}
-		if isBurstDirectedAtOther(input.Burst, input.BotUserID, input.BotRoleIDs) {
+		if isBurstDirectedAtOther(input.Burst, input.BotUserID, input.BotRoleIDs, input.BotAliases) {
 			return BurstPlan{WakeIndex: -1, IsAllAmbient: true, WakeInfos: fillBurstWakeInfos(len(input.Burst), -1, 0.0, threshold, "directed_at_other", "directed_at_other")}
 		}
 		score, reason := classify(input.Burst)
