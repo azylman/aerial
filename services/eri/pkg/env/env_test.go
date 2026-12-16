@@ -784,3 +784,35 @@ func TestProvisionOAuthState_SeedSHATracking(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "token-v2", string(got))
 }
+
+func TestProvisionOAuthState_UpgradeWithoutMarkerPreservesToken(t *testing.T) {
+	t.Parallel()
+
+	tmp := t.TempDir()
+	configDir := filepath.Join(tmp, "config")
+	require.NoError(t, os.MkdirAll(configDir, 0o755))
+
+	srcPath := filepath.Join(tmp, "oauth-token")
+	require.NoError(t, os.WriteFile(srcPath, []byte("mounted-seed-v1"), 0o600))
+
+	tokenDest := filepath.Join(configDir, "antigravity-oauth-token")
+	seedSHAPath := filepath.Join(configDir, ".antigravity-oauth-token.seed-sha256")
+	require.NoError(t, os.WriteFile(tokenDest, []byte("persisted-refreshed-token"), 0o600))
+
+	p := newDisabledProvisioner(t, tmp, tmp)
+	p.SetOAuthTokenSourcePath(srcPath)
+
+	// Upgrade with existing non-empty token and no marker preserves token and records source SHA.
+	require.NoError(t, p.provisionOAuthState(configDir))
+	got, err := os.ReadFile(tokenDest)
+	require.NoError(t, err)
+	assert.Equal(t, "persisted-refreshed-token", string(got))
+	assert.FileExists(t, seedSHAPath)
+
+	// Subsequent source rotation still overwrites tokenDest.
+	require.NoError(t, os.WriteFile(srcPath, []byte("mounted-seed-v2"), 0o600))
+	require.NoError(t, p.provisionOAuthState(configDir))
+	got, err = os.ReadFile(tokenDest)
+	require.NoError(t, err)
+	assert.Equal(t, "mounted-seed-v2", string(got))
+}

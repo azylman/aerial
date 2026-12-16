@@ -226,12 +226,17 @@ func seedOAuthToken(srcPath, configDir string) error {
 	srcSHA := fmt.Sprintf("%x", sha256.Sum256(srcData))
 	destMissingOrEmpty := fileMissingOrEmpty(tokenDest)
 
-	var seedSHADiffers bool
-	if seedData, sErr := os.ReadFile(seedSHAPath); sErr != nil || strings.TrimSpace(string(seedData)) != srcSHA {
-		seedSHADiffers = true
-	}
-	if !destMissingOrEmpty && !seedSHADiffers {
-		return nil
+	seedData, sErr := os.ReadFile(seedSHAPath)
+	if !destMissingOrEmpty {
+		if errors.Is(sErr, os.ErrNotExist) {
+			if err := os.WriteFile(seedSHAPath, []byte(srcSHA+"\n"), 0o600); err != nil {
+				return oops.In(errDomain).Wrapf(err, "failed to write %s", seedSHAPath)
+			}
+			return nil
+		}
+		if sErr == nil && strings.TrimSpace(string(seedData)) == srcSHA {
+			return nil
+		}
 	}
 	if err := os.WriteFile(tokenDest, srcData, 0o600); err != nil {
 		return oops.In(errDomain).Wrapf(err, "failed to seed antigravity-oauth-token")

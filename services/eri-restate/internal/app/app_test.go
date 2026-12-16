@@ -1482,4 +1482,9 @@ func TestNewConfiguredProvisioner(t *testing.T) {
 	p, err = newConfiguredProvisioner(okCfg, mcpRoutes, "http://eri.aerial")
 	require.NoError(t, err)
 	require.NotNil(t, p)
+	require.NoError(t, p.Sync(t.Context(), okCfg))
+	mcpBytes, err := os.ReadFile(filepath.Join(tmp, "runtimes", "discord", ".gemini", "config", "mcp_config.json"))
+	require.NoError(t, err)
+	assert.Contains(t, string(mcpBytes), "http://127.0.0.1:4028/internal/mcp-proxy/discord/approvals")
+	assert.Contains(t, string(mcpBytes), "http://127.0.0.1:4028/internal/mcp-proxy/discord/checklist")
 }
