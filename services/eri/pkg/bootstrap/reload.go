@@ -104,6 +104,7 @@ type reloadConfigOptions struct {
 	dirtyPools            []DirtyMarker
 	onReload              func(source string)
 	lastDaemonFingerprint string
+	forceDirtyOnce        bool
 }
 
 // WithDiscordSession posts an "Invalid Configuration File" system alert through
@@ -130,6 +131,41 @@ func WithProvisioner(ctx context.Context, p *env.Provisioner) ReloadOption {
 			return
 		}
 		o.syncAssets = func(cfg *config.Config) error { return p.Sync(ctx, cfg) }
+	}
+}
+
+// WithProvisionerFactory re-provisions runtime assets using initial when
+// non-nil, or lazily constructs and caches a provisioner via factory on reload
+// when startup provisioning was deferred (e.g. late-arriving credentials).
+// Transitioning from unprovisioned to provisioned forces dirtyPools to be
+// marked dirty once even if the daemon fingerprint already observed the file.
+func WithProvisionerFactory(ctx context.Context, initial *env.Provisioner, factory func(*config.Config) (*env.Provisioner, error)) ReloadOption {
+	return func(o *reloadConfigOptions) {
+		p := initial
+		provisioned := initial != nil
+		o.syncAssets = func(cfg *config.Config) error {
+			if p == nil {
+				if factory == nil {
+					return nil
+				}
+				next, err := factory(cfg)
+				if err != nil {
+					return err
+				}
+				if next == nil {
+					return nil
+				}
+				p = next
+			}
+			if err := p.Sync(ctx, cfg); err != nil {
+				return err
+			}
+			if !provisioned {
+				provisioned = true
+				o.forceDirtyOnce = true
+			}
+			return nil
+		}
 	}
 }
 
@@ -224,6 +260,32 @@ func computeDaemonReloadFingerprint(cfg *config.Config) string {
 	if credJSON, err := json.Marshal(cur.CredentialSources); err == nil {
 		b.Write(credJSON)
 	}
+	b.WriteString("\ncredentialHashes:")
+	for _, entry := range []struct {
+		name   string
+		source config.CredentialSource
+	}{
+		{"oauth", cur.CredentialSources.OAuth},
+		{"codex", cur.CredentialSources.Codex},
+		{"muse", cur.CredentialSources.Muse},
+	} {
+		if entry.source.Disabled {
+			continue
+		}
+		path := strings.TrimSpace(entry.source.Path)
+		if path == "" {
+			continue
+		}
+		b.WriteString(entry.name)
+		b.WriteByte('=')
+		if data, err := os.ReadFile(path); err == nil {
+			sum := sha256.Sum256(data)
+			b.WriteString(hex.EncodeToString(sum[:]))
+		} else {
+			b.WriteString("missing")
+		}
+		b.WriteByte(';')
+	}
 	b.WriteByte('\n')
 
 	h := sha256.Sum256([]byte(b.String()))
@@ -232,7 +294,9 @@ func computeDaemonReloadFingerprint(cfg *config.Config) string {
 
 func markDirtyIfFingerprintChanged(source string, cfg *config.Config, options *reloadConfigOptions) {
 	nextFP := computeDaemonReloadFingerprint(cfg)
-	if nextFP == options.lastDaemonFingerprint {
+	forceDirty := options.forceDirtyOnce
+	options.forceDirtyOnce = false
+	if !forceDirty && nextFP == options.lastDaemonFingerprint {
 		log.Printf("[%s] Daemon configuration and provisioned assets unchanged; preserving active daemon sessions", source)
 		return
 	}

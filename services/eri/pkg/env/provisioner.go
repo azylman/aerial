@@ -210,22 +210,45 @@ migrations:  {
 `, installID)
 }
 
+func seedOAuthToken(srcPath, configDir string) error {
+	if srcPath == "" {
+		return nil
+	}
+	srcData, err := os.ReadFile(srcPath)
+	if err != nil {
+		return &CredentialError{Err: oops.In(errDomain).Wrapf(err, "failed to read oauth source")}
+	}
+	if len(bytes.TrimSpace(srcData)) == 0 {
+		return nil
+	}
+	tokenDest := filepath.Join(configDir, "antigravity-oauth-token")
+	seedSHAPath := filepath.Join(configDir, ".antigravity-oauth-token.seed-sha256")
+	srcSHA := fmt.Sprintf("%x", sha256.Sum256(srcData))
+	destMissingOrEmpty := fileMissingOrEmpty(tokenDest)
+
+	var seedSHADiffers bool
+	if seedData, sErr := os.ReadFile(seedSHAPath); sErr != nil || strings.TrimSpace(string(seedData)) != srcSHA {
+		seedSHADiffers = true
+	}
+	if !destMissingOrEmpty && !seedSHADiffers {
+		return nil
+	}
+	if err := os.WriteFile(tokenDest, srcData, 0o600); err != nil {
+		return oops.In(errDomain).Wrapf(err, "failed to seed antigravity-oauth-token")
+	}
+	if err := os.WriteFile(seedSHAPath, []byte(srcSHA+"\n"), 0o600); err != nil {
+		return oops.In(errDomain).Wrapf(err, "failed to write %s", seedSHAPath)
+	}
+	return nil
+}
+
 func (p *Provisioner) provisionOAuthState(configDir string) error {
 	p.mu.Lock()
 	srcPath := p.oauthTokenSourcePath
 	p.mu.Unlock()
 
-	tokenDest := filepath.Join(configDir, "antigravity-oauth-token")
-	if srcPath != "" && fileMissingOrEmpty(tokenDest) {
-		srcData, err := os.ReadFile(srcPath)
-		if err != nil {
-			return &CredentialError{Err: oops.In(errDomain).Wrapf(err, "failed to read oauth source")}
-		}
-		if strings.TrimSpace(string(srcData)) != "" {
-			if err := os.WriteFile(tokenDest, srcData, 0o600); err != nil {
-				return oops.In(errDomain).Wrapf(err, "failed to seed antigravity-oauth-token")
-			}
-		}
+	if err := seedOAuthToken(srcPath, configDir); err != nil {
+		return err
 	}
 
 	installIDPath := filepath.Join(configDir, "installation_id")

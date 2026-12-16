@@ -1428,3 +1428,58 @@ func TestInitializeAgentPools_TraceContentPropagation(t *testing.T) {
 		})
 	}
 }
+
+func TestGitSyncWatchPaths(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		sources config.CredentialSources
+		want    []string
+	}{
+		{
+			name:    "all disabled falls back to default",
+			sources: config.CredentialSources{OAuth: config.CredentialSource{Disabled: true}, Codex: config.CredentialSource{Disabled: true}, Muse: config.CredentialSource{Disabled: true}},
+			want:    []string{"/share/aerial", "/share/aerial-config", "/local/auth/..data"},
+		},
+		{
+			name:    "shared dir is deduplicated",
+			sources: config.CredentialSources{OAuth: config.CredentialSource{Path: "/local/auth/antigravity-oauth-token"}, Codex: config.CredentialSource{Path: "/local/auth/codex-auth.json"}, Muse: config.CredentialSource{Path: "/local/auth/muse-auth.json"}},
+			want:    []string{"/share/aerial", "/share/aerial-config", "/local/auth/..data"},
+		},
+		{
+			name:    "distinct dirs emit one ..data each and skip disabled or empty",
+			sources: config.CredentialSources{OAuth: config.CredentialSource{Path: "/var/secrets/agy/token"}, Codex: config.CredentialSource{Disabled: true, Path: "/ignored/codex"}, Muse: config.CredentialSource{Path: ""}},
+			want:    []string{"/share/aerial", "/share/aerial-config", "/var/secrets/agy/..data"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, gitSyncWatchPaths(tc.sources))
+		})
+	}
+}
+
+func TestNewConfiguredProvisioner(t *testing.T) {
+	t.Parallel()
+	tmp := t.TempDir()
+	mcpRoutes := env.NewMCPProxyRoutes("4028")
+
+	missingCfg := config.NewFromData(&config.ConfigData{
+		GeminiHomeDir:     tmp,
+		DataDir:           tmp,
+		CredentialSources: config.CredentialSources{OAuth: config.CredentialSource{Path: filepath.Join(tmp, "missing-oauth")}, Codex: config.CredentialSource{Disabled: true}, Muse: config.CredentialSource{Disabled: true}},
+	})
+	p, err := newConfiguredProvisioner(missingCfg, mcpRoutes, "http://eri.aerial")
+	require.Error(t, err)
+	assert.Nil(t, p)
+
+	okCfg := config.NewFromData(&config.ConfigData{
+		GeminiHomeDir:     tmp,
+		DataDir:           tmp,
+		CredentialSources: config.CredentialSources{OAuth: config.CredentialSource{Disabled: true}, Codex: config.CredentialSource{Disabled: true}, Muse: config.CredentialSource{Disabled: true}},
+	})
+	p, err = newConfiguredProvisioner(okCfg, mcpRoutes, "http://eri.aerial")
+	require.NoError(t, err)
+	require.NotNil(t, p)
+}
