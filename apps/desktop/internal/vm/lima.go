@@ -1140,16 +1140,16 @@ func (d *LimaDriver) RefreshRuntime(ctx context.Context, cfg VMConfig) error {
 		}
 	}
 
+	d.emitProgress("refreshing", "Refreshing Aerial runtime...", "Replacing VM OS disk...")
+	if _, _, err := d.runLima(ctx, "delete", "--force", d.instanceName); err != nil {
+		return err
+	}
+
 	if err := os.MkdirAll(d.limaHome, 0o700); err != nil {
 		return oops.In(errDomain).With("lima_home", d.limaHome).Wrapf(err, "create LIMA_HOME directory")
 	}
 	if err := os.WriteFile(d.rootReplacedMarkerPath(), []byte("v1\n"), 0o600); err != nil {
 		return oops.In(errDomain).With("marker_path", d.rootReplacedMarkerPath()).Wrapf(err, "write root-replaced marker")
-	}
-
-	d.emitProgress("refreshing", "Refreshing Aerial runtime...", "Replacing VM OS disk...")
-	if _, _, err := d.runLima(ctx, "delete", "--force", d.instanceName); err != nil {
-		return err
 	}
 
 	yamlBytes, err := RenderLimaYAML(cfg)

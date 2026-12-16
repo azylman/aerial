@@ -470,7 +470,6 @@ func TestLimaDriver_RefreshRuntime_RetryAfterPostRefreshFailureDoesNotOverwriteD
 	limaHome := filepath.Join(tmpDir, "lima")
 	instanceDir := filepath.Join(limaHome, "aerial")
 	require.NoError(t, os.MkdirAll(instanceDir, 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(limaHome, ".data-disk-root-replaced"), []byte("v1\n"), 0o600))
 	require.NoError(t, os.WriteFile(
 		filepath.Join(instanceDir, "lima.yaml"),
 		[]byte("vmType: vz\nadditionalDisks:\n  - name: aerial-data\n    format: true\n"),
@@ -481,13 +480,23 @@ func TestLimaDriver_RefreshRuntime_RetryAfterPostRefreshFailureDoesNotOverwriteD
 
 	runner := &stubRunner{
 		results: []stubRunnerResult{
+			// First RefreshRuntime fails at post-refresh mountpoint verification.
 			{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Running\"}\n")},
 			{stdout: []byte("{\"name\":\"aerial-data\"}\n")},
-			{}, // quiesceGuest
-			{}, // Stop
-			{}, // delete --force aerial
-			{}, // start --name=aerial
-			{}, // mountpoint -q /var/lib/rancher/k3s/server
+			{stdout: []byte("mounted\n")},
+			{},
+			{},
+			{},
+			{},
+			{stderr: []byte("not a mountpoint"), err: errors.New("exit 1")},
+			// Retry on same LIMA_HOME skips legacy migration and mount probe.
+			{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Running\"}\n")},
+			{stdout: []byte("{\"name\":\"aerial-data\"}\n")},
+			{},
+			{},
+			{},
+			{},
+			{},
 		},
 	}
 
@@ -505,14 +514,61 @@ func TestLimaDriver_RefreshRuntime_RetryAfterPostRefreshFailureDoesNotOverwriteD
 	cfg := DefaultVMConfig()
 	cfg.Arch = "arm64"
 	cfg.ImagePath = imgFile
+	err = d.RefreshRuntime(t.Context(), cfg)
+	require.ErrorContains(t, err, "post-refresh verification failed")
+
+	firstRunCalls := len(runner.calls)
 	require.NoError(t, d.RefreshRuntime(t.Context(), cfg))
 
-	require.Len(t, runner.calls, 7)
-	for _, call := range runner.calls {
+	retryCalls := runner.calls[firstRunCalls:]
+	require.Len(t, retryCalls, 7)
+	for _, call := range retryCalls {
 		if len(call.args) >= 5 && call.args[0] == "shell" {
 			assert.NotEqual(t, "bash", call.args[4], "must not run legacy migration copy after root was already replaced")
 		}
 	}
+}
+
+func TestLimaDriver_RefreshRuntime_DeleteFailureDoesNotWriteRootReplacedMarker(t *testing.T) {
+	t.Parallel()
+
+	tmpDir := t.TempDir()
+	limaHome := filepath.Join(tmpDir, "lima")
+	instanceDir := filepath.Join(limaHome, "aerial")
+	require.NoError(t, os.MkdirAll(instanceDir, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(instanceDir, "lima.yaml"), []byte("vmType: vz\n"), 0o600))
+
+	imgFile := filepath.Join(tmpDir, "aerial-v2.qcow2")
+	require.NoError(t, os.WriteFile(imgFile, []byte("qcow2"), 0o600))
+
+	runner := &stubRunner{
+		results: []stubRunnerResult{
+			{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Stopped\"}\n")},
+			{stdout: []byte("")},
+			{stdout: []byte("")},
+			{},
+			{},
+			{},
+			{},
+			{},
+			{},
+			{stderr: []byte("delete failed"), err: errors.New("exit 1")},
+		},
+	}
+
+	d, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath: "/bin/limactl",
+		LimaHome:    limaHome,
+		Runner:      runner,
+	})
+	require.NoError(t, err)
+
+	cfg := DefaultVMConfig()
+	cfg.Arch = "arm64"
+	cfg.ImagePath = imgFile
+	err = d.RefreshRuntime(t.Context(), cfg)
+	require.ErrorContains(t, err, "delete --force aerial")
+	assert.False(t, d.hasRootReplacedMarker(), "must not write root-replaced marker when delete fails")
 }
 
 func TestLimaDriver_RefreshRuntime_QuiesceFailureAbortsWithoutDelete(t *testing.T) {
