@@ -529,6 +529,7 @@ func runWorkerTestCase(t *testing.T, tc workerTestCase) {
 	var deliveredAttachments []*delivery.Attachment
 
 	cfg := makeWorkerTestConfig(tc, store, sessMgr, tmpHome, steps, maxAttempts, &mu, &runnerCalls, &passedSessions, &promptsSeen, &capturedPrompt, &deliveredChannels, &deliveredTexts, &deliveredAttachments)
+	cfg.AgentName = "aerial"
 
 	pool := NewWorkerPool(cfg)
 
@@ -812,6 +813,9 @@ func runBurstTestCase(t *testing.T, tc burstTestCase) {
 	}
 
 	cfg := makeBurstTestConfig(tc, store, sessMgr, dg, cls, tmpDir, initialSessionID, &mu, &runnerCalls, &deliveryCalls, &typingCalls, &receivedPrompt, &deliveredText, &passedSessID, &capturedPrompts, &passedSessions, &alertChannel, &alertTitle, &alertBody, alertReceived)
+	if cfg.AgentName == "" {
+		cfg.AgentName = "aerial"
+	}
 
 	pool := NewWorkerPool(cfg)
 	if tc.wantAlertTitle != "" {

@@ -465,14 +465,30 @@ func (te *turnExecution) resolveWakeHookOverride(ctx context.Context) string {
 	return hookOverride
 }
 
-func (te *turnExecution) resolveBotIdentity() (string, []string) {
+func (te *turnExecution) resolveBotIdentity() (string, []string, []string) {
+	var configuredNames []string
+	if te.pool != nil {
+		if te.pool.appCfg != nil {
+			if cur := te.pool.appCfg.Current(); cur != nil && strings.TrimSpace(cur.BotID) != "" {
+				configuredNames = append(configuredNames, cur.BotID)
+			}
+		}
+		if strings.TrimSpace(te.pool.cfg.AgentName) != "" {
+			configuredNames = append(configuredNames, te.pool.cfg.AgentName)
+		}
+	}
 	sess := te.pool.getDiscordSession()
 	if sess == nil || sess.State == nil {
-		return "", nil
+		return "", nil, ResolveBotAliases(nil, configuredNames...)
 	}
 	botUserID := ResolveBotUserID(sess)
-	botRoleIDs := ResolveBotRoleIDs(sess, te.burst[0].GuildID, botUserID)
-	return botUserID, botRoleIDs
+	var guildID string
+	if len(te.burst) > 0 {
+		guildID = te.burst[0].GuildID
+	}
+	botRoleIDs := ResolveBotRoleIDs(sess, guildID, botUserID)
+	botAliases := ResolveBotAliases(sess, configuredNames...)
+	return botUserID, botRoleIDs, botAliases
 }
 
 func (te *turnExecution) classifyAmbientMessages(msgs []db.Message) (float64, string) {
@@ -515,13 +531,13 @@ func (te *turnExecution) handleAllAmbientPlan() bool {
 }
 
 func (te *turnExecution) runChannelAmbientTriage() bool {
-	botUserID, botRoleIDs := te.resolveBotIdentity()
+	botUserID, botRoleIDs, botAliases := te.resolveBotIdentity()
 	wakeMode := te.policy.GetWakeMode()
 	hookOverride := te.resolveWakeHookOverride(te.turnCtxValue())
 
 	plan := PlanBurstExecution(BurstPlanInput{
 		Burst: te.burst, WakeMode: wakeMode, Threshold: te.policy.GetAmbientWakeThreshold(),
-		BotUserID: botUserID, BotRoleIDs: botRoleIDs, HookOverride: hookOverride, ClassifierFn: te.classifyAmbientMessages,
+		BotUserID: botUserID, BotRoleIDs: botRoleIDs, BotAliases: botAliases, HookOverride: hookOverride, ClassifierFn: te.classifyAmbientMessages,
 	})
 	te.wakeIdx, te.wakeInfos = plan.WakeIndex, plan.WakeInfos
 
@@ -589,7 +605,7 @@ func (p *WorkerPool) EvaluateIngressWake(ctx context.Context, threadID string, m
 }
 
 func (p *WorkerPool) evaluateAmbientIngressWake(ctx context.Context, te *turnExecution, msg db.Message) (bool, string) {
-	botUserID, botRoleIDs := te.resolveBotIdentity()
+	botUserID, botRoleIDs, botAliases := te.resolveBotIdentity()
 	wakeMode := te.policy.GetWakeMode()
 	hookOverride := te.resolveWakeHookOverride(ctx)
 	plan := PlanBurstExecution(BurstPlanInput{
@@ -598,6 +614,7 @@ func (p *WorkerPool) evaluateAmbientIngressWake(ctx context.Context, te *turnExe
 		Threshold:    te.policy.GetAmbientWakeThreshold(),
 		BotUserID:    botUserID,
 		BotRoleIDs:   botRoleIDs,
+		BotAliases:   botAliases,
 		HookOverride: hookOverride,
 		ClassifierFn: te.classifyAmbientMessages,
 	})

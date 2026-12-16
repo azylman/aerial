@@ -865,3 +865,80 @@ func TestTitleCallerKey(t *testing.T) {
 		})
 	}
 }
+
+func TestClassifier_BotIdentityPrompts(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 16, 19, 30, 0, 0, time.UTC)
+	msg := mkMsg("alice", "hey can you check this?", now)
+
+	t.Run("LLM prompt uses BotNameFunc over BotID", func(t *testing.T) {
+		t.Parallel()
+		var gotPrompt string
+		cls := New(
+			config.NewFromData(&config.ConfigData{BotID: "jimjam"}),
+			WithBotNameFunc(func() string { return "jimjam-bot" }),
+		)
+		cls.LLMFunc = func(_ context.Context, _, prompt string) (string, error) {
+			gotPrompt = prompt
+			return `{"confidence": 0.9, "reason": "addressed to jimjam-bot"}`, nil
+		}
+
+		res := cls.Classify(context.Background(), msg, nil)
+		require.Equal(t, 0.9, res.Confidence)
+		assert.Contains(t, gotPrompt, "classifier for jimjam-bot")
+		assert.Contains(t, gotPrompt, AmbientWakePrompt("jimjam-bot"))
+		assert.NotContains(t, gotPrompt, "Aerial")
+		assert.NotContains(t, gotPrompt, "aerial")
+	})
+
+	t.Run("LLM prompt falls back to config BotID then generic default", func(t *testing.T) {
+		t.Parallel()
+		var gotPrompt string
+		cls := New(config.NewFromData(&config.ConfigData{BotID: "miorine"}))
+		cls.LLMFunc = func(_ context.Context, _, prompt string) (string, error) {
+			gotPrompt = prompt
+			return `{"confidence": 0.2, "reason": "not addressed"}`, nil
+		}
+		cls.ClassifyBurst(context.Background(), []db.Message{msg}, nil)
+		assert.Contains(t, gotPrompt, "classifier for miorine")
+		assert.NotContains(t, gotPrompt, "Aerial")
+
+		clsDefault := New(config.NewFromData(&config.ConfigData{}))
+		clsDefault.LLMFunc = func(_ context.Context, _, prompt string) (string, error) {
+			gotPrompt = prompt
+			return `{"confidence": 0.2, "reason": "not addressed"}`, nil
+		}
+		clsDefault.Classify(context.Background(), msg, nil)
+		assert.Contains(t, gotPrompt, "classifier for "+DefaultBotName)
+		assert.NotContains(t, gotPrompt, "Aerial")
+	})
+
+	t.Run("SystemOne prompt uses dynamic bot name", func(t *testing.T) {
+		t.Parallel()
+		var gotReq systemOneRequest
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&gotReq))
+			_, _ = w.Write([]byte(`{"answers":{"should_wake":{"type":"noul","noul":0.1}}}`))
+		}))
+		t.Cleanup(ts.Close)
+
+		cls := New(
+			config.NewFromData(&config.ConfigData{
+				ClassifierURL:      ts.URL,
+				ClassifierProtocol: "systemone",
+			}),
+			WithBotName("jimjam-bot"),
+		)
+		cls.systemOneHTTPClient = ts.Client()
+
+		res := cls.Classify(context.Background(), msg, nil)
+		require.Equal(t, 0.1, res.Confidence)
+		q := gotReq.Questions["should_wake"]
+		assert.Equal(t, SystemOneWakePrompt("jimjam-bot"), q.Instructions)
+		assert.Equal(t, SystemOneTrueCriteria("jimjam-bot"), q.Criteria["true"])
+		assert.Equal(t, SystemOneFalseCriteria("jimjam-bot"), q.Criteria["false"])
+		assert.NotContains(t, q.Instructions, "Aerial")
+		assert.NotContains(t, q.Criteria["true"], "Aerial")
+		assert.NotContains(t, q.Criteria["false"], "Aerial")
+	})
+}
