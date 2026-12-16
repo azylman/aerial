@@ -245,7 +245,7 @@ func runSessionDBRotationCase(t *testing.T, tc sessionDBRotationCase) {
 
 	var mu sync.Mutex
 	var attempts []string
-	appCfg := config.NewFromData(&config.ConfigData{Channels: map[string]config.ChannelPolicy{"default": {Mode: tc.channelMode}}})
+	appCfg := config.NewFromData(&config.ConfigData{BotID: "aerial", Channels: map[string]config.ChannelPolicy{"default": {Mode: tc.channelMode}}})
 	pool := New(appCfg, WorkerPoolConfig{
 		SessionManager: sessMgr, Store: store, BackoffBase: 5 * time.Millisecond, MaxAttempts: tc.maxAttempts,
 		DeliveryFunc: func(s *discordgo.Session, channelID, text string) error { return nil },
