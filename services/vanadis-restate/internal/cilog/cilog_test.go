@@ -568,6 +568,22 @@ func TestHasActiveOrRecoveredChecksChecked(t *testing.T) {
 			sha:       "abc123",
 			wantPaths: []string{checkRunsPath},
 		},
+		{
+			name:      "maintainer approval check run alone is ignored and returns false",
+			env:       runs(`{"check_runs":[{"name":"Maintainer Approval","status":"completed","conclusion":"success"}]}`),
+			repo:      "aerial",
+			sha:       "abc123",
+			want:      false,
+			wantPaths: []string{checkRunsPath},
+		},
+		{
+			name:      "maintainer approval check run in_progress alone is ignored and returns false",
+			env:       runs(`{"check_runs":[{"name":"Maintainer Approval","status":"in_progress","conclusion":""}]}`),
+			repo:      "aerial",
+			sha:       "abc123",
+			want:      false,
+			wantPaths: []string{checkRunsPath},
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
