@@ -64,8 +64,8 @@ EOF
 [Unit]
 Description=Aerial persistent data disk bind mount
 ConditionVirtualization=!wsl
-After=cloud-final.service
-Wants=cloud-final.service
+After=cloud-init.service
+Wants=cloud-init.service
 Before=k3s.service
 [Service]
 Type=oneshot
