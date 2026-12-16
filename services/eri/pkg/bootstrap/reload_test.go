@@ -371,7 +371,7 @@ func TestWithProvisionerFactory_LazyInitAfterMissingCredential(t *testing.T) {
 	reload := CreateReloadConfigFunc(cfg,
 		WithProvisionerFactory(t.Context(), nil, func(c *config.Config) (*env.Provisioner, error) {
 			factoryCalls.Add(1)
-			return env.NewFromConfig(c)
+			return env.New("", dataDir, c.Current().CredentialSources)
 		}),
 		WithDirtyPools(pool),
 		withSupplier(func(candidate *config.Config) error {
@@ -423,7 +423,9 @@ func TestWithProvisionerFactory_StartupToWatchRaceForcesDirty(t *testing.T) {
 	pool := &fakeDirtyPool{}
 
 	reload := CreateReloadConfigFunc(cfg,
-		WithProvisionerFactory(t.Context(), nil, env.NewFromConfig),
+		WithProvisionerFactory(t.Context(), nil, func(c *config.Config) (*env.Provisioner, error) {
+			return env.New("", filepath.Join(tmp, "data"), c.Current().CredentialSources)
+		}),
 		WithDirtyPools(pool),
 		withSupplier(func(candidate *config.Config) error {
 			next := *cfg.Current()
