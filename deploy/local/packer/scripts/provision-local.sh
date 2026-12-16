@@ -39,7 +39,7 @@ Type=simple
 RemainAfterExit=yes
 ExecStart=/usr/local/bin/aerial-first-boot.sh
 [Install]
-WantedBy=multi-user.target
+WantedBy=k3s.service
 EOF
   install -m 0755 /dev/stdin /usr/local/bin/aerial-mount-data.sh <<'EOF'
 #!/usr/bin/env bash
@@ -64,8 +64,8 @@ EOF
 [Unit]
 Description=Aerial persistent data disk bind mount
 ConditionVirtualization=!wsl
-After=cloud-init.service
-Wants=cloud-init.service
+After=cloud-final.service
+Wants=cloud-final.service
 Before=k3s.service
 [Service]
 Type=oneshot
@@ -73,7 +73,7 @@ RemainAfterExit=yes
 ExecStart=/usr/local/bin/aerial-mount-data.sh
 [Install]
 RequiredBy=k3s.service
-WantedBy=multi-user.target
+WantedBy=cloud-init.target
 EOF
   printf '[boot]\nsystemd=true\n' > /etc/wsl.conf
   chmod 0644 /etc/wsl.conf
@@ -86,8 +86,11 @@ EOF
   printf '[Unit]\nDescription=Aerial local gateway proxy for WSL2\nConditionVirtualization=wsl\nRequires=aerial-gateway-proxy.socket\nAfter=aerial-gateway-proxy.socket network-online.target\n[Service]\nExecStart=/usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:80\n' > /etc/systemd/system/aerial-gateway-proxy.service
   printf '[Unit]\nDescription=Aerial setup wizard socket listener for WSL2\nConditionVirtualization=wsl\n[Socket]\nListenStream=0.0.0.0:30090\nAccept=yes\n[Install]\nWantedBy=sockets.target\n' > /etc/systemd/system/aerial-setup-wizard-proxy.socket
   printf '[Unit]\nDescription=Aerial setup wizard dummy socket handler for WSL2\nConditionVirtualization=wsl\nStartLimitIntervalSec=0\n[Service]\nExecStart=/bin/true\n' > /etc/systemd/system/aerial-setup-wizard-proxy@.service
-  chmod 0644 /etc/systemd/system/aerial-gateway-proxy.socket /etc/systemd/system/aerial-gateway-proxy.service /etc/systemd/system/aerial-setup-wizard-proxy.socket /etc/systemd/system/aerial-setup-wizard-proxy@.service
-  systemctl enable aerial-first-boot.service aerial-data-mount.service aerial-gateway-proxy.socket aerial-setup-wizard-proxy.socket
+  printf '[Unit]\nDescription=Start k3s on WSL2\nConditionVirtualization=wsl\nWants=k3s.service\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/bin/true\n[Install]\nWantedBy=multi-user.target\n' > /etc/systemd/system/aerial-k3s-wsl.service
+  chmod 0644 /etc/systemd/system/aerial-gateway-proxy.socket /etc/systemd/system/aerial-gateway-proxy.service /etc/systemd/system/aerial-setup-wizard-proxy.socket /etc/systemd/system/aerial-setup-wizard-proxy@.service /etc/systemd/system/aerial-k3s-wsl.service
+  systemctl disable k3s.service
+  systemctl add-wants cloud-init.target k3s.service
+  systemctl enable aerial-first-boot.service aerial-data-mount.service aerial-k3s-wsl.service aerial-gateway-proxy.socket aerial-setup-wizard-proxy.socket
   passwd -l ubuntu >/dev/null 2>&1 || true
   truncate -s 0 /etc/machine-id
   rm -f /var/lib/dbus/machine-id
