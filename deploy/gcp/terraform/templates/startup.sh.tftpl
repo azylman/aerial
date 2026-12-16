@@ -240,7 +240,7 @@ if ! systemctl is-active --quiet aerial-zram-swap.service; then
   if systemctl start aerial-zram-swap.service; then
     if systemctl is-active --quiet k3s.service; then
       log "Restarting k3s.service so kubelet picks up newly activated zram swap"
-      systemctl restart --no-block k3s.service
+      systemctl restart k3s.service || log "WARNING: k3s restart failed"
     fi
   else
     log "WARNING: zram swap unavailable"
