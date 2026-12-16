@@ -206,29 +206,23 @@ export AERIAL_WAIT_TIMEOUT="5m"`,
           title: 'Deploy on Google Cloud (1-Click)',
           lead: 'Provision a zero-trust single-node Aerial k3s VM on Compute Engine from Cloud Shell with zero local hardware or manual Packer builds.',
           paragraphs: [
-            'The Cloud Shell launcher (`deploy/gcp/cloudshell/launch.sh`) is a zero-prompt, idempotent `gcloud` quick-launch that provisions an `e2-standard-2` Shielded Compute Engine VM (~$58/mo on-demand or ~$40/mo with a 1-year CUD) in your GCP project with a custom VPC and IAP-only ingress (zero public ports).',
+            'The Cloud Shell launcher (`deploy/gcp/cloudshell/launch.sh`) is a zero-prompt, idempotent `gcloud` quick-launch that provisions an `e2-standard-4` (4 vCPUs / 16 GiB RAM) Shielded Compute Engine VM (~$103/mo on-demand or ~$67/mo with a 1-year CUD) in your GCP project with a custom VPC and IAP-only ingress (zero public ports).',
             'By default, it boots from the public pre-baked golden image (`aerial-public/aerial-k3s-ubuntu-2604-amd64`), which pre-loads Ubuntu 26.04 LTS, `k3s`, the `flux` CLI, the Setup Wizard manifest, and all five core OCI images (`aerial-setup-wizard` plus all four CLI harnesses). Re-running `launch.sh` when the VM already exists skips provisioning and reconnects directly.',
             'Once bootstrap finishes, the launcher prints the Setup Wizard URL and opens an IAP tunnel on port `8080` so you can open the Setup Wizard directly through Cloud Shell Web Preview without exposing public ports.',
           ],
           bullets: [
             '1-Click Cloud Shell quick-launch: run `./deploy/gcp/cloudshell/launch.sh` to provision the VPC, subnet, IAP firewall rule, service account, and Shielded VM with zero prompts, poll VM bootstrap over IAP SSH, and open the Web Preview tunnel on port `8080`.',
             'Clean teardown: run `./deploy/gcp/cloudshell/teardown.sh` to delete all 5 quick-launch resources cleanly in dependency order.',
-            'Optional Terraform / OpenTofu IaC path: run `terraform init` and `terraform apply -var="project_id=YOUR_GCP_PROJECT_ID"` in `deploy/gcp/terraform/` when you want declarative IaC with Cloud NGFW + Secure Tags, Tailscale (`--accept-routes`), Cloudflare Tunnel, or CloudNativePG GCS backup buckets.',
           ],
           codeSnippets: [
             {
               language: 'bash',
-              caption: 'Run the zero-prompt Cloud Shell launcher, teardown, or optional Terraform module',
+              caption: 'Run the zero-prompt Cloud Shell launcher or teardown',
               code: `# In Google Cloud Shell (zero-prompt quick-launch)
 ./deploy/gcp/cloudshell/launch.sh
 
 # Tear down quick-launch resources
-./deploy/gcp/cloudshell/teardown.sh
-
-# Or optional standalone OpenTofu / Terraform IaC
-cd deploy/gcp/terraform
-terraform init
-terraform apply -var="project_id=YOUR_GCP_PROJECT_ID"`,
+./deploy/gcp/cloudshell/teardown.sh`,
             },
           ],
           checkpoint:

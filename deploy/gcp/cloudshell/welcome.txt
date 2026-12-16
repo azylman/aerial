@@ -9,5 +9,3 @@ and open the First-Boot Setup Wizard on port 8080:
 Tear down quick-launch resources anytime with:
 
   ./deploy/gcp/cloudshell/teardown.sh
-
-For full Terraform/OpenTofu IaC, see deploy/gcp/terraform/.

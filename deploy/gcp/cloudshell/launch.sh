@@ -12,7 +12,7 @@ PY
 }
 
 launch_aerial_gcp() {
-  local script_dir template_path active_account project_id="" region="" zone="" zone_explicit="false" machine_type="e2-standard-2" name_prefix="aerial"
+  local script_dir template_path active_account project_id="" region="" zone="" zone_explicit="false" machine_type="e2-standard-4" name_prefix="aerial"
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --project) project_id="${2:?--project requires a value}"; shift 2 ;;
@@ -31,7 +31,7 @@ launch_aerial_gcp() {
   done
   if [[ -n "${zone}" ]]; then [[ -z "${region}" || "${zone%-*}" == "${region}" ]] || { echo "Zone '${zone}' does not match region '${region}'." >&2; return 1; }; region="${zone%-*}"; fi
   region="${region:-us-central1}"; zone="${zone:-${region}-a}"
-  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; template_path="${script_dir}/../terraform/templates/startup.sh.tftpl"
+  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; template_path="${script_dir}/startup.sh.tpl"
   command -v gcloud >/dev/null 2>&1 || { echo "Missing required command: gcloud" >&2; return 1; }
   command -v python3 >/dev/null 2>&1 || { echo "Missing required command: python3" >&2; return 1; }
   active_account="$(gcloud auth list --filter=status:ACTIVE --format='value(account)' 2>/dev/null | head -n1 || true)"
