@@ -976,7 +976,7 @@ func ensureDataDiskInLimaYAML(limaYAMLPath string) (bool, error) {
 }
 
 func (d *LimaDriver) quiesceGuest(ctx context.Context) error {
-	script := "systemctl stop aerial-first-boot.service k3s.service || true; /usr/local/bin/k3s-killall.sh; sync"
+	script := "set -e; systemctl stop aerial-first-boot.service k3s.service || true; /usr/local/bin/k3s-killall.sh; ! systemctl is-active --quiet k3s.service; sync"
 	_, _, err := d.runLima(ctx, "shell", d.instanceName, "--", "sudo", "sh", "-c", script)
 	if err != nil {
 		return oops.In(errDomain).Wrapf(err, "quiesce guest workloads")
@@ -984,8 +984,12 @@ func (d *LimaDriver) quiesceGuest(ctx context.Context) error {
 	return nil
 }
 
-func (d *LimaDriver) hasDataDiskMarker(ctx context.Context) bool {
-	script := fmt.Sprintf("test -f %s/.migrated-v1 || test -f %s/.initialized-v1", DefaultDataDiskMountPoint, DefaultDataDiskMountPoint)
+func (d *LimaDriver) isUsingPersistentDataDisk(ctx context.Context) bool {
+	script := fmt.Sprintf(
+		"mountpoint -q /var/lib/rancher/k3s/server && (test -f %s/.migrated-v1 || test -f %s/.initialized-v1)",
+		DefaultDataDiskMountPoint,
+		DefaultDataDiskMountPoint,
+	)
 	_, _, err := d.runLima(ctx, "shell", d.instanceName, "--", "sudo", "sh", "-c", script)
 	return err == nil
 }
@@ -1000,7 +1004,7 @@ func (d *LimaDriver) migrateLegacyStateToDataDisk(ctx context.Context) error {
 			"'/var/lib/rancher/k3s/storage:%[1]s/k3s-storage' "+
 			"'/etc/rancher/node:%[1]s/k3s-node'; do "+
 			"src=\"${pair%%%%:*}\"; dst=\"${pair#*:}\"; "+
-			"mkdir -p \"$dst\"; "+
+			"rm -rf \"$dst\" && mkdir -p \"$dst\"; "+
 			"if [ -d \"$src\" ]; then "+
 			"tar --acls --xattrs --numeric-owner -cpf - -C \"$src\" . | tar --acls --xattrs --numeric-owner -xpf - -C \"$dst\"; "+
 			"fi; "+
@@ -1071,7 +1075,7 @@ func (d *LimaDriver) RefreshRuntime(ctx context.Context, cfg VMConfig) error {
 			}
 			running = true
 		}
-		migrated = d.hasDataDiskMarker(ctx)
+		migrated = d.isUsingPersistentDataDisk(ctx)
 	}
 
 	if !migrated {

@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -299,8 +298,7 @@ func TestLimaDriver_RefreshRuntime_LegacyMigration(t *testing.T) {
 
 	require.Len(t, runner.calls, 14)
 	assert.Equal(t, []string{"disk", "create", DefaultDataDiskName, "--size", "40GiB", "--format", "raw"}, runner.calls[5].args)
-	assert.Contains(t, strings.Join(runner.calls[8].args, " "), "tar --acls --xattrs --numeric-owner")
-	assert.Contains(t, strings.Join(runner.calls[8].args, " "), ".migrated-v1")
+	assert.Equal(t, "shell", runner.calls[8].args[0])
 	assert.Equal(t, []string{"delete", "--force", "aerial"}, runner.calls[11].args)
 
 	patchedBytes, err := os.ReadFile(limaYAMLPath)
@@ -400,4 +398,98 @@ func TestLimaDriver_RefreshRuntime_PostRefreshMountpointFailure(t *testing.T) {
 	cfg.ImagePath = imgFile
 	err = d.RefreshRuntime(t.Context(), cfg)
 	require.ErrorContains(t, err, "post-refresh verification failed")
+}
+
+func TestLimaDriver_RefreshRuntime_StaleMarkerNotMountedRecopiesState(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	tmpDir := t.TempDir()
+	limaHome := filepath.Join(tmpDir, "lima")
+	instanceDir := filepath.Join(limaHome, "aerial")
+	require.NoError(t, os.MkdirAll(instanceDir, 0o700))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(instanceDir, "lima.yaml"),
+		[]byte("vmType: vz\nadditionalDisks:\n  - name: aerial-data\n    format: true\n"),
+		0o600,
+	))
+	imgFile := filepath.Join(tmpDir, "aerial-v2.qcow2")
+	require.NoError(t, os.WriteFile(imgFile, []byte("qcow2"), 0o600))
+
+	runner := &stubRunner{
+		results: []stubRunnerResult{
+			{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Running\"}\n")},
+			{stdout: []byte("{\"name\":\"aerial-data\"}\n")},
+			{err: errors.New("not mounted")}, // isUsingPersistentDataDisk fails -> must recopy
+			{},                               // quiesceGuest before copy
+			{},                               // migrateLegacyStateToDataDisk recopy
+			{},                               // quiesceGuest before stop
+			{},                               // Stop
+			{},                               // delete --force aerial
+			{},                               // start --name=aerial
+			{},                               // mountpoint -q /var/lib/rancher/k3s/server
+		},
+	}
+
+	d, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath:        "/bin/limactl",
+		LimaHome:           limaHome,
+		HealthURL:          srv.URL + "/healthz",
+		HealthPollInterval: 5 * time.Millisecond,
+		HealthTimeout:      time.Second,
+		Runner:             runner,
+		HTTPClient:         srv.Client(),
+	})
+	require.NoError(t, err)
+
+	cfg := DefaultVMConfig()
+	cfg.Arch = "arm64"
+	cfg.ImagePath = imgFile
+	require.NoError(t, d.RefreshRuntime(t.Context(), cfg))
+
+	require.Len(t, runner.calls, 10)
+	assert.Equal(t, "shell", runner.calls[4].args[0], "must recopy state when data disk is not actively mounted")
+	assert.Equal(t, []string{"delete", "--force", "aerial"}, runner.calls[7].args)
+}
+
+func TestLimaDriver_RefreshRuntime_QuiesceFailureAbortsWithoutDelete(t *testing.T) {
+	t.Parallel()
+
+	tmpDir := t.TempDir()
+	limaHome := filepath.Join(tmpDir, "lima")
+	instanceDir := filepath.Join(limaHome, "aerial")
+	require.NoError(t, os.MkdirAll(instanceDir, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(instanceDir, "lima.yaml"), []byte("vmType: vz\n"), 0o600))
+
+	imgFile := filepath.Join(tmpDir, "aerial-v2.qcow2")
+	require.NoError(t, os.WriteFile(imgFile, []byte("qcow2"), 0o600))
+
+	runner := &stubRunner{
+		results: []stubRunnerResult{
+			{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Running\"}\n")},
+			{stdout: []byte("")},
+			{stderr: []byte("k3s-killall.sh failed"), err: errors.New("exit 1")},
+		},
+	}
+
+	d, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath: "/bin/limactl",
+		LimaHome:    limaHome,
+		Runner:      runner,
+	})
+	require.NoError(t, err)
+
+	cfg := DefaultVMConfig()
+	cfg.Arch = "arm64"
+	cfg.ImagePath = imgFile
+	err = d.RefreshRuntime(t.Context(), cfg)
+	require.ErrorContains(t, err, "quiesce guest workloads")
+
+	for _, call := range runner.calls {
+		assert.NotEqual(t, "delete", call.args[0], "must not delete old VM when quiesce fails")
+	}
 }

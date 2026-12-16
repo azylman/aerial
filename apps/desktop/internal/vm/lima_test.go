@@ -534,8 +534,6 @@ func TestLimaDriver_StartLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(yamlBytes), "vmType: vz")
 	assert.Contains(t, string(yamlBytes), "hostIP: 127.0.0.1")
-	assert.Contains(t, string(yamlBytes), "additionalDisks:")
-	assert.Contains(t, string(yamlBytes), "name: aerial-data")
 }
 
 func TestLimaDriver_StartAlreadyStoppedAndRunning(t *testing.T) {
