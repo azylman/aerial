@@ -408,8 +408,8 @@ spec:
             periodSeconds: 15
           resources:
             limits:
-              cpu: "4"
-              memory: 8Gi
+              cpu: 1500m
+              memory: 3Gi
             requests:
               cpu: 100m
               memory: 1Gi
