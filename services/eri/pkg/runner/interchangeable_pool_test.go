@@ -130,8 +130,40 @@ func TestInterchangeablePool_InitializationAndConfig(t *testing.T) {
 	require.Equal(t, 3, pool.AvailableCount(), "available workers")
 	require.GreaterOrEqual(t, spawns.Load(), int32(3), "spawns")
 	defPool := newTestInterchangeablePool(t, 0, "", "", nil)
-	defWorkers := defPool.Workers()
-	require.Equal(t, []string{"ephemeral:worker-0", "ephemeral:worker-1"}, defWorkers, "default worker keys")
+	require.Empty(t, defPool.Workers(), "zero worker count should register zero prewarmed workers")
+	require.Equal(t, 0, defPool.AvailableCount(), "zero worker count should have zero available prewarmed workers")
+
+	negPool := newTestInterchangeablePool(t, -2, "", "", nil)
+	require.Empty(t, negPool.Workers(), "negative worker count should clamp to zero")
+}
+
+func TestInterchangeablePool_ZeroPrewarmedWorkersOnDemand(t *testing.T) {
+	t.Parallel()
+
+	var spawns atomic.Int32
+	mock := createTestSpawner()
+	orig := mock.SpawnFn
+	mock.SpawnFn = func(ctx context.Context, cfg DaemonConfig) (io.WriteCloser, io.ReadCloser, io.ReadCloser, ProcessHandle, error) {
+		spawns.Add(1)
+		return orig(ctx, cfg)
+	}
+
+	pool := newTestInterchangeablePool(t, 0, "", "", mock)
+	ctx := context.Background()
+	require.NoError(t, pool.Initialize(ctx), "Initialize failed")
+	waitPoolBackground(pool.Underlying())
+
+	require.Empty(t, pool.Workers(), "expected zero prewarmed workers")
+	require.Equal(t, int32(0), spawns.Load(), "expected zero prewarmed spawns on Initialize")
+
+	resp, err := pool.ExecuteEphemeral(ctx, "classifier-target", "custom-prompt")
+	require.NoError(t, err, "ExecuteEphemeral with zero prewarmed workers")
+	assert.Equal(t, "custom-result-ok", resp)
+	assert.Equal(t, int32(1), spawns.Load(), "expected one on-demand spawn")
+
+	pool.WaitBackground()
+	_, exists := pool.Underlying().Get("ephemeral:worker-ondemand-1")
+	assert.False(t, exists, "expected on-demand worker to be evicted on release")
 }
 
 func TestInterchangeablePool_LeaseAutoRotateAndRelease(t *testing.T) {

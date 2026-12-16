@@ -292,6 +292,10 @@ type ConfigData struct {
 	// TurnTimeoutMinutes caps one turn attempt; 0 (unset) resolves to DefaultTurnTimeoutMinutes.
 	// Read it through TurnTimeout, never directly.
 	TurnTimeoutMinutes int `yaml:"turn_timeout_minutes,omitempty" json:"turn_timeout_minutes,omitempty"`
+	// EphemeralWorkers sets the number of prewarmed ephemeral worker daemons; 0 (default)
+	// prewarms none and serves ephemeral requests via on-demand overflow workers.
+	// Read it through EphemeralWorkerCount, never directly.
+	EphemeralWorkers int `yaml:"ephemeral_workers,omitempty" json:"ephemeral_workers,omitempty"`
 
 	// GitHub App authentication and commit author settings.
 	GitHubAppID             string `yaml:"github_app_id,omitempty"              json:"github_app_id,omitempty"`
@@ -325,6 +329,27 @@ func (c *ConfigData) TurnTimeout() int {
 		return DefaultTurnTimeoutMinutes
 	}
 	return min(c.TurnTimeoutMinutes, MaxTurnTimeoutMinutes)
+}
+
+// MaxEphemeralWorkers bounds ConfigData.EphemeralWorkers.
+const MaxEphemeralWorkers = 16
+
+// ParseEphemeralWorkers validates an ephemeral_workers value: 0 means no prewarmed workers,
+// negative or above MaxEphemeralWorkers is rejected.
+func ParseEphemeralWorkers(v int) error {
+	if v < 0 || v > MaxEphemeralWorkers {
+		return oops.In(errDomain).Errorf("invalid ephemeral_workers %d: want 0 to %d", v, MaxEphemeralWorkers)
+	}
+	return nil
+}
+
+// EphemeralWorkerCount returns the number of prewarmed ephemeral worker daemons,
+// returning 0 when nil or <= 0 and clamping above MaxEphemeralWorkers.
+func (c *ConfigData) EphemeralWorkerCount() int {
+	if c == nil || c.EphemeralWorkers <= 0 {
+		return 0
+	}
+	return min(c.EphemeralWorkers, MaxEphemeralWorkers)
 }
 
 // PushScanConfig tunes the GitHub egress proxy secret scan.
@@ -476,7 +501,7 @@ func normalizeBlockedMCP(entries []string) []string {
 
 func normalizePrewarmedTargets(targets []string) []string {
 	if targets == nil {
-		return []string{"kiosk"}
+		return []string{}
 	}
 	cleanTargets := make([]string, 0, len(targets))
 	for _, t := range targets {
@@ -575,6 +600,7 @@ func (c *ConfigData) UnmarshalYAML(value *yaml.Node) error {
 		PushScan                PushScanConfig           `yaml:"push_scan"`
 		EgressScan              EgressScanConfig         `yaml:"egress_scan"`
 		TurnTimeoutMinutes      int                      `yaml:"turn_timeout_minutes"`
+		EphemeralWorkers        int                      `yaml:"ephemeral_workers"`
 	}
 
 	var raw rawConfigHelper
@@ -618,6 +644,10 @@ func (c *ConfigData) UnmarshalYAML(value *yaml.Node) error {
 		return err
 	}
 	c.TurnTimeoutMinutes = raw.TurnTimeoutMinutes
+	if err := ParseEphemeralWorkers(raw.EphemeralWorkers); err != nil {
+		return err
+	}
+	c.EphemeralWorkers = raw.EphemeralWorkers
 	c.APIKey = raw.APIKey
 	c.HarnessAPIKey = raw.HarnessAPIKey
 	c.DiscordToken = raw.DiscordToken
@@ -789,7 +819,7 @@ func DefaultConfigData() *ConfigData {
 		},
 		Voice: VoiceConfig{
 			Engine:           EngineAgy,
-			PrewarmedTargets: []string{"kiosk"},
+			PrewarmedTargets: []string{},
 			AllowedTools:     nil,
 		},
 		Port:               "8080",

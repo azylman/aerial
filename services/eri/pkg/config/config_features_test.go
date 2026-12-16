@@ -374,7 +374,7 @@ func runVoiceFeatureTests(t *testing.T) {
 		wantTools   []string
 		wantModel   string
 	}{
-		{"omitted", "channels: {default: {mode: threads}}\n", []string{"kiosk"}, []string{}, ""},
+		{"omitted", "channels: {default: {mode: threads}}\n", []string{}, []string{}, ""},
 		{"empty targets", "channels: {default: {mode: threads}}\nvoice: {prewarmed_targets: []}\n", []string{}, nil, ""},
 		{"targets", "channels: {default: {mode: threads}}\nvoice: {prewarmed_targets: ['kiosk', ' touch-kiosk-2 ', '', '   ', 'dock']}\n", []string{"kiosk", "touch-kiosk-2", "dock"}, nil, ""},
 		{"tools", "channels: {default: {mode: threads}}\nvoice: {allowed_tools: ['ha_read', 'ha_write', 'events']}\n", nil, []string{"ha_read", "ha_write", "events"}, ""},

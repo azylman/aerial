@@ -928,12 +928,14 @@ func TestWireOutboundIntegrations(t *testing.T) {
 type recordingSpawner struct {
 	mu      sync.Mutex
 	lastCfg runner.DaemonConfig
+	calls   []runner.DaemonConfig
 }
 
 func (s *recordingSpawner) Spawn(ctx context.Context, cfg runner.DaemonConfig) (io.WriteCloser, io.ReadCloser, io.ReadCloser, runner.ProcessHandle, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.lastCfg = cfg
+	s.calls = append(s.calls, cfg)
 	return nil, nil, nil, nil, errors.New("recording spawner stop")
 }
 
@@ -1026,6 +1028,58 @@ func TestInitializeAgentPools_VoiceConfiguration(t *testing.T) {
 			spawnedCfg := spawner.lastCfg
 			spawner.mu.Unlock()
 			assert.Equal(t, tc.wantEngine, spawnedCfg.Engine)
+		})
+	}
+}
+
+func TestInitializeAgentPools_EphemeralWorkers(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		workers     int
+		wantWorkers []string
+	}{
+		{
+			name:        "zero ephemeral workers prewarms none",
+			workers:     0,
+			wantWorkers: []string{},
+		},
+		{
+			name:        "two ephemeral workers prewarms two",
+			workers:     2,
+			wantWorkers: []string{"ephemeral:worker-0", "ephemeral:worker-1"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			subTmp := t.TempDir()
+			cur := &config.ConfigData{
+				Engine:           "agy",
+				DataDir:          subTmp + "/data",
+				Model:            "gemini-3.6-flash-low",
+				LowEffortModel:   "gemini-3.8-flash-low",
+				EphemeralWorkers: tc.workers,
+			}
+			appCfg := config.NewFromData(cur)
+			sessionMgr := session.New(subTmp+"/home", subTmp+"/data")
+			ambientResolver := ambient.NewResolver(appCfg)
+
+			spawner := &recordingSpawner{}
+			bundle := initializeAgentPools(appCfg, cur, Config{HealthPort: "4028", AgentName: "aerial"}, sessionMgr, spawner, ambientResolver)
+			require.NotNil(t, bundle.ephemeralPool)
+			t.Cleanup(func() { _ = bundle.ephemeralPool.Close() })
+
+			require.NoError(t, bundle.ephemeralPool.Initialize(context.Background()))
+			spawner.mu.Lock()
+			gotIDs := make([]string, 0, len(spawner.calls))
+			for _, call := range spawner.calls {
+				gotIDs = append(gotIDs, call.ThreadID)
+			}
+			spawner.mu.Unlock()
+			assert.ElementsMatch(t, tc.wantWorkers, gotIDs)
 		})
 	}
 }

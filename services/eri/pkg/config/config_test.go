@@ -897,6 +897,82 @@ func assertConfigBasics(t *testing.T, nilCfg *Config) {
 	assert.NotNil(t, nilCfg.Get(), "expected DefaultConfigData from nilCfg.Get()")
 	assert.Equal(t, "agy", nilCfg.VoiceEngine(), "expected agy voice engine on nil Config, got %q", nilCfg.VoiceEngine())
 	assert.NotNil(t, nilCfg.VoicePrewarmedTargets(), "expected non-nil prewarmed targets on nil Config")
+	assert.Empty(t, DefaultConfigData().Voice.PrewarmedTargets, "expected empty default voice prewarmed targets")
+	assert.Equal(t, 0, DefaultConfigData().EphemeralWorkerCount(), "expected 0 default ephemeral workers")
+}
+
+func TestEphemeralWorkers(t *testing.T) {
+	t.Parallel()
+
+	yamlTests := []struct {
+		name      string
+		yaml      string
+		wantCount int
+		wantErr   bool
+	}{
+		{
+			name:      "default omitted is zero",
+			yaml:      "channels: {default: {mode: threads}}\n",
+			wantCount: 0,
+		},
+		{
+			name:      "explicit zero",
+			yaml:      "channels: {default: {mode: threads}}\nephemeral_workers: 0\n",
+			wantCount: 0,
+		},
+		{
+			name:      "valid positive",
+			yaml:      "channels: {default: {mode: threads}}\nephemeral_workers: 2\n",
+			wantCount: 2,
+		},
+		{
+			name:      "max allowed",
+			yaml:      "channels: {default: {mode: threads}}\nephemeral_workers: 16\n",
+			wantCount: 16,
+		},
+		{
+			name:    "negative rejected",
+			yaml:    "channels: {default: {mode: threads}}\nephemeral_workers: -1\n",
+			wantErr: true,
+		},
+		{
+			name:    "above max rejected",
+			yaml:    "channels: {default: {mode: threads}}\nephemeral_workers: 17\n",
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range yamlTests {
+		t.Run("yaml_"+tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg, err := LoadConfigFromLookup(func(string) string { return "" }, writeTempYAML(t, tc.yaml))
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantCount, cfg.Current().EphemeralWorkerCount())
+		})
+	}
+
+	accessorTests := []struct {
+		name string
+		data *ConfigData
+		want int
+	}{
+		{name: "nil receiver", data: nil, want: 0},
+		{name: "zero", data: &ConfigData{EphemeralWorkers: 0}, want: 0},
+		{name: "negative clamped to zero", data: &ConfigData{EphemeralWorkers: -5}, want: 0},
+		{name: "positive", data: &ConfigData{EphemeralWorkers: 3}, want: 3},
+		{name: "above max clamped", data: &ConfigData{EphemeralWorkers: MaxEphemeralWorkers + 10}, want: MaxEphemeralWorkers},
+	}
+
+	for _, tc := range accessorTests {
+		t.Run("accessor_"+tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, tc.data.EphemeralWorkerCount())
+		})
+	}
 }
 
 func runConfigAccessors(t *testing.T) {

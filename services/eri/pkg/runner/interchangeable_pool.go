@@ -22,7 +22,7 @@ import (
 
 // InterchangeablePoolConfig specifies sizing and naming configuration for an InterchangeablePool.
 type InterchangeablePoolConfig struct {
-	WorkerCount int    // defaults to 2 if <= 0
+	WorkerCount int    // 0 means zero prewarmed workers; < 0 clamps to 0
 	MaxOverflow int    // defaults to 4 if <= 0
 	KeyPrefix   string // defaults to "ephemeral:worker" if empty
 	// CaptureContent records each ephemeral run's prompt and response on its invoke_agent span
@@ -54,10 +54,7 @@ var _ AgentPool = (*InterchangeablePool)(nil)
 
 // NewInterchangeablePool constructs an InterchangeablePool wrapping an underlying UnifiedProcessPool.
 func NewInterchangeablePool(underlying *UnifiedProcessPool, cfg InterchangeablePoolConfig) *InterchangeablePool {
-	workerCount := cfg.WorkerCount
-	if workerCount <= 0 {
-		workerCount = 2
-	}
+	workerCount := max(cfg.WorkerCount, 0)
 	maxOverflow := cfg.MaxOverflow
 	if maxOverflow <= 0 {
 		maxOverflow = 4
