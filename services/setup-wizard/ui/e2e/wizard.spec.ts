@@ -189,10 +189,11 @@ test('connects cleanly, has zero native prompts, and navigates all 8 steps', asy
   // Step 2 (Discord): jump from hub; Continue is disabled until channel resolves; once resolved, Continue advances to Step 3.
   await page.getByRole('button', { name: /Assistant & Discord/ }).click();
   await expect(page.getByRole('button', { name: '← Overview' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Discord Connected' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Finish Discord Setup' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Invite to Server ↗' })).toBeHidden();
   await expect(page.getByRole('button', { name: 'Continue →' })).toBeDisabled();
   await page.getByLabel('Default Discord Channel', { exact: true }).selectOption('123456789012345678');
+  await expect(page.getByRole('heading', { name: 'Discord Connected' })).toBeVisible();
   await expect(page.getByText('#aerial-dev in Aerial Guild', { exact: true })).toBeVisible();
   await expect(page.getByText('Change default Discord channel')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Invite to Server ↗' })).toBeHidden();
