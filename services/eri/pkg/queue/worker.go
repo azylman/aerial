@@ -467,19 +467,22 @@ func (te *turnExecution) resolveWakeHookOverride(ctx context.Context) string {
 
 func (te *turnExecution) resolveBotIdentity() (string, []string, []string) {
 	var configuredNames []string
+	var fallbackAgentName string
 	if te.pool != nil {
 		if te.pool.appCfg != nil {
 			if cur := te.pool.appCfg.Current(); cur != nil && strings.TrimSpace(cur.BotID) != "" {
 				configuredNames = append(configuredNames, cur.BotID)
 			}
 		}
-		if strings.TrimSpace(te.pool.cfg.AgentName) != "" {
-			configuredNames = append(configuredNames, te.pool.cfg.AgentName)
-		}
+		fallbackAgentName = strings.TrimSpace(te.pool.cfg.AgentName)
 	}
 	sess := te.pool.getDiscordSession()
 	if sess == nil || sess.State == nil {
-		return "", nil, ResolveBotAliases(nil, configuredNames...)
+		aliases := ResolveBotAliases(nil, configuredNames...)
+		if len(aliases) == 0 && fallbackAgentName != "" {
+			aliases = ResolveBotAliases(nil, fallbackAgentName)
+		}
+		return "", nil, aliases
 	}
 	botUserID := ResolveBotUserID(sess)
 	var guildID string
@@ -488,6 +491,9 @@ func (te *turnExecution) resolveBotIdentity() (string, []string, []string) {
 	}
 	botRoleIDs := ResolveBotRoleIDs(sess, guildID, botUserID)
 	botAliases := ResolveBotAliases(sess, configuredNames...)
+	if len(botAliases) == 0 && fallbackAgentName != "" {
+		botAliases = ResolveBotAliases(nil, fallbackAgentName)
+	}
 	return botUserID, botRoleIDs, botAliases
 }
 

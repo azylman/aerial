@@ -508,7 +508,7 @@ func TestEvaluateIngressWake_SiblingBotIsolation(t *testing.T) {
 	})
 	pool := New(appCfg, WorkerPoolConfig{
 		Classifier: cls,
-		AgentName:  "jimjam",
+		AgentName:  "aerial", // default tracing stack name must not leak into sibling wake aliases
 	})
 	dg := &discordgo.Session{State: discordgo.NewState()}
 	dg.State.User = &discordgo.User{ID: "bot-sibling-id", Username: "jimjam-bot"}
