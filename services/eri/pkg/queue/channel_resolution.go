@@ -454,20 +454,20 @@ func isDirectedAtOther(m db.Message, botUserID string, botRoleIDs, botAliases []
 }
 
 func matchesMentionOrAuthor(text, botID string, roleIDs, aliases []string) bool {
-	if text == "" {
+	normalized := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(strings.Trim(text, "\"'")), "@"))
+	if normalized == "" {
 		return false
 	}
-	lower := strings.ToLower(text)
 	for _, a := range aliases {
-		if a != "" && strings.Contains(lower, strings.ToLower(a)) {
+		if trimmed := strings.TrimSpace(a); trimmed != "" && strings.EqualFold(normalized, trimmed) {
 			return true
 		}
 	}
-	if botID != "" && strings.Contains(lower, strings.ToLower(botID)) {
+	if trimmed := strings.TrimSpace(botID); trimmed != "" && normalized == trimmed {
 		return true
 	}
 	for _, rID := range roleIDs {
-		if rID != "" && strings.Contains(lower, strings.ToLower(rID)) {
+		if trimmed := strings.TrimSpace(rID); trimmed != "" && normalized == trimmed {
 			return true
 		}
 	}

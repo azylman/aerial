@@ -511,18 +511,18 @@ func TestEvaluateIngressWake_SiblingBotIsolation(t *testing.T) {
 		AgentName:  "jimjam",
 	})
 	dg := &discordgo.Session{State: discordgo.NewState()}
-	dg.State.User = &discordgo.User{ID: "1582825689487245506", Username: "jimjam-bot"}
+	dg.State.User = &discordgo.User{ID: "bot-sibling-id", Username: "jimjam-bot"}
 	pool.SetDiscordSession(dg)
 
 	// Mentioning @Aerial must NOT wake jimjam-bot (directed_at_other, zero classifier calls).
 	wakeAerial, reasonAerial := pool.EvaluateIngressWake(context.Background(), "chan-lounge", db.Message{
 		ID:             "m-aerial",
 		ChannelID:      "chan-lounge",
-		AuthorID:       "169260920550195200",
-		AuthorName:     "arcane103",
-		Content:        "<@1542035925603713086> welcome your brother",
+		AuthorID:       "user-alice",
+		AuthorName:     "alice",
+		Content:        "<@bot-aerial-id> welcome your brother",
 		Mentions:       []string{"Aerial"},
-		MentionUserIDs: []string{"1542035925603713086"},
+		MentionUserIDs: []string{"bot-aerial-id"},
 	})
 	assert.False(t, wakeAerial)
 	assert.Contains(t, reasonAerial, "directed_at_other")
@@ -532,11 +532,11 @@ func TestEvaluateIngressWake_SiblingBotIsolation(t *testing.T) {
 	wakeSelf, reasonSelf := pool.EvaluateIngressWake(context.Background(), "chan-lounge", db.Message{
 		ID:             "m-self",
 		ChannelID:      "chan-lounge",
-		AuthorID:       "237034817898676225",
-		AuthorName:     "djimjam",
-		Content:        "<@1582825689487245506> beep boop",
+		AuthorID:       "user-bob",
+		AuthorName:     "bob",
+		Content:        "<@bot-sibling-id> beep boop",
 		Mentions:       []string{"jimjam-bot"},
-		MentionUserIDs: []string{"1582825689487245506"},
+		MentionUserIDs: []string{"bot-sibling-id"},
 	})
 	assert.True(t, wakeSelf)
 	assert.Empty(t, reasonSelf)
@@ -545,8 +545,8 @@ func TestEvaluateIngressWake_SiblingBotIsolation(t *testing.T) {
 	wakeAmbient, reasonAmbient := pool.EvaluateIngressWake(context.Background(), "chan-lounge", db.Message{
 		ID:         "m-ambient",
 		ChannelID:  "chan-lounge",
-		AuthorID:   "237034817898676225",
-		AuthorName: "djimjam",
+		AuthorID:   "user-bob",
+		AuthorName: "bob",
 		Content:    "anyone know what time dinner is?",
 	})
 	assert.False(t, wakeAmbient)
