@@ -830,7 +830,17 @@ func (d *LimaDriver) Reset(ctx context.Context) error {
 			return err
 		}
 	}
+	_ = os.Remove(d.rootReplacedMarkerPath())
 	return nil
+}
+
+func (d *LimaDriver) rootReplacedMarkerPath() string {
+	return filepath.Join(d.limaHome, ".data-disk-root-replaced")
+}
+
+func (d *LimaDriver) hasRootReplacedMarker() bool {
+	_, err := os.Stat(d.rootReplacedMarkerPath())
+	return err == nil
 }
 
 func isLimaNotFoundError(err error, stderr []byte) bool {
@@ -976,7 +986,7 @@ func ensureDataDiskInLimaYAML(limaYAMLPath string) (bool, error) {
 }
 
 func (d *LimaDriver) quiesceGuest(ctx context.Context) error {
-	script := "set -e; systemctl stop aerial-first-boot.service k3s.service || true; /usr/local/bin/k3s-killall.sh; ! systemctl is-active --quiet k3s.service; sync"
+	script := "set -e; systemctl stop aerial-first-boot.service k3s.service || true; /usr/local/bin/k3s-killall.sh; if systemctl is-active --quiet k3s.service; then exit 1; fi; sync"
 	_, _, err := d.runLima(ctx, "shell", d.instanceName, "--", "sudo", "sh", "-c", script)
 	if err != nil {
 		return oops.In(errDomain).Wrapf(err, "quiesce guest workloads")
@@ -984,19 +994,23 @@ func (d *LimaDriver) quiesceGuest(ctx context.Context) error {
 	return nil
 }
 
-func (d *LimaDriver) isUsingPersistentDataDisk(ctx context.Context) bool {
+func (d *LimaDriver) isUsingPersistentDataDisk(ctx context.Context) (bool, error) {
 	script := fmt.Sprintf(
-		"mountpoint -q /var/lib/rancher/k3s/server && (test -f %s/.migrated-v1 || test -f %s/.initialized-v1)",
+		"if mountpoint -q /var/lib/rancher/k3s/server && (test -f %s/.migrated-v1 || test -f %s/.initialized-v1); then echo mounted; else echo unmounted; fi",
 		DefaultDataDiskMountPoint,
 		DefaultDataDiskMountPoint,
 	)
-	_, _, err := d.runLima(ctx, "shell", d.instanceName, "--", "sudo", "sh", "-c", script)
-	return err == nil
+	stdout, _, err := d.runLima(ctx, "shell", d.instanceName, "--", "sudo", "sh", "-c", script)
+	if err != nil {
+		return false, oops.In(errDomain).Wrapf(err, "check persistent data disk mount state")
+	}
+	return strings.TrimSpace(string(stdout)) == "mounted", nil
 }
 
 func (d *LimaDriver) migrateLegacyStateToDataDisk(ctx context.Context) error {
 	script := fmt.Sprintf(
 		"set -euo pipefail; "+
+			"if mountpoint -q /var/lib/rancher/k3s/server; then exit 1; fi; "+
 			"mountpoint -q %[1]s; "+
 			"for pair in "+
 			"'/var/lib/aerial:%[1]s/aerial' "+
@@ -1066,8 +1080,8 @@ func (d *LimaDriver) RefreshRuntime(ctx context.Context, cfg VMConfig) error {
 		return err
 	}
 
-	migrated := false
-	if diskExists && attached {
+	migrated := diskExists && d.hasRootReplacedMarker()
+	if !migrated && diskExists && attached {
 		if !running {
 			d.emitProgress("booting", "Refreshing Aerial runtime...", "Starting VM to verify persistent data disk...")
 			if _, _, err := d.runLimaStreaming(ctx, onLimaLine, "start", "--tty=false", d.instanceName); err != nil {
@@ -1075,7 +1089,11 @@ func (d *LimaDriver) RefreshRuntime(ctx context.Context, cfg VMConfig) error {
 			}
 			running = true
 		}
-		migrated = d.isUsingPersistentDataDisk(ctx)
+		var checkErr error
+		migrated, checkErr = d.isUsingPersistentDataDisk(ctx)
+		if checkErr != nil {
+			return checkErr
+		}
 	}
 
 	if !migrated {
@@ -1120,6 +1138,13 @@ func (d *LimaDriver) RefreshRuntime(ctx context.Context, cfg VMConfig) error {
 		if err := d.Stop(ctx); err != nil {
 			return err
 		}
+	}
+
+	if err := os.MkdirAll(d.limaHome, 0o700); err != nil {
+		return oops.In(errDomain).With("lima_home", d.limaHome).Wrapf(err, "create LIMA_HOME directory")
+	}
+	if err := os.WriteFile(d.rootReplacedMarkerPath(), []byte("v1\n"), 0o600); err != nil {
+		return oops.In(errDomain).With("marker_path", d.rootReplacedMarkerPath()).Wrapf(err, "write root-replaced marker")
 	}
 
 	d.emitProgress("refreshing", "Refreshing Aerial runtime...", "Replacing VM OS disk...")
