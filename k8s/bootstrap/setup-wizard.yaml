@@ -50,6 +50,7 @@ rules:
     resourceNames:
       - tailscale-funnel-secret
       - egress-proxy-oauth-secret
+      - eri-secret
     verbs: ["get", "patch"]
   - apiGroups: ["batch"]
     resources: ["jobs"]

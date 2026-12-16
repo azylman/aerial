@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"slices"
@@ -64,11 +65,14 @@ type engineAuthOutcome struct {
 	PRSkipped bool
 }
 
-const errInfisicalStarting = "Secret storage (Infisical) is still starting up. Wait a moment and try again."
+const (
+	errInfisicalStarting = "Secret storage (Infisical) is still starting up. Wait a moment and try again."
+	storageInfisical     = "infisical"
+)
 
 func (s *Server) resolveEngineSecretUpserter(ctx context.Context) (harness.SecretUpserter, string, int, error) {
 	if ic := s.resolveInfisicalClient(ctx); ic != nil {
-		return ic, "infisical", http.StatusOK, nil
+		return ic, storageInfisical, http.StatusOK, nil
 	}
 	if s.deps.K8s != nil {
 		modeInfo, err := s.deps.K8s.DetectMode(ctx)
@@ -96,7 +100,7 @@ func (s *Server) saveEngineAuth(ctx context.Context, credReq harness.SaveCredent
 	}
 
 	projectID := "bootstrap"
-	if storage == "infisical" {
+	if storage == storageInfisical {
 		projectID = strings.TrimSpace(projectIDInput)
 		if projectID == "" {
 			projectID = s.resolveProjectID(ctx, "")
@@ -108,6 +112,11 @@ func (s *Server) saveEngineAuth(ctx context.Context, credReq harness.SaveCredent
 	result, err := harness.SaveEngineCredentials(ctx, upserter, projectID, credReq)
 	if err != nil {
 		return engineAuthOutcome{}, http.StatusBadRequest, err
+	}
+	if storage == storageInfisical && s.deps.K8s != nil {
+		if syncErr := s.deps.K8s.ForceSyncExternalSecret(ctx, "default", "eri-secret"); syncErr != nil {
+			slog.WarnContext(ctx, "force-sync eri-secret failed", "error", syncErr)
+		}
 	}
 
 	outcome := engineAuthOutcome{
