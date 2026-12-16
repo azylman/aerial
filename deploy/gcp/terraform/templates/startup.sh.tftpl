@@ -237,7 +237,14 @@ EOF
   systemctl enable aerial-zram-swap.service
 fi
 if ! systemctl is-active --quiet aerial-zram-swap.service; then
-  systemctl start aerial-zram-swap.service
+  if systemctl start aerial-zram-swap.service; then
+    if systemctl is-active --quiet k3s.service; then
+      log "Restarting k3s.service so kubelet picks up newly activated zram swap"
+      systemctl restart --no-block k3s.service
+    fi
+  else
+    log "WARNING: zram swap unavailable"
+  fi
 fi
 if [[ ! -f /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/10-discard-unpacked.toml ]]; then
   cat > /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/10-discard-unpacked.toml <<'EOF'
