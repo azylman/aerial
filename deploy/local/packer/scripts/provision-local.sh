@@ -86,7 +86,7 @@ EOF
   printf '[Unit]\nDescription=Aerial setup wizard socket listener for WSL2\nConditionVirtualization=wsl\n[Socket]\nListenStream=0.0.0.0:30090\nAccept=yes\n[Install]\nWantedBy=sockets.target\n' > /etc/systemd/system/aerial-setup-wizard-proxy.socket
   printf '[Unit]\nDescription=Aerial setup wizard dummy socket handler for WSL2\nConditionVirtualization=wsl\nStartLimitIntervalSec=0\n[Service]\nExecStart=/bin/true\n' > /etc/systemd/system/aerial-setup-wizard-proxy@.service
   printf '[Unit]\nDescription=Start k3s after multi-user.target\nAfter=multi-user.target\nWants=k3s.service\n[Service]\nType=oneshot\nExecStart=/bin/true\n' > /etc/systemd/system/aerial-k3s-start.service
-  printf '[Unit]\nDescription=Trigger k3s startup after multi-user.target\n[Timer]\nOnActiveSec=0\n[Install]\nWantedBy=timers.target\n' > /etc/systemd/system/aerial-k3s-start.timer
+  printf '[Unit]\nDescription=Trigger k3s startup after multi-user.target\n[Timer]\nOnActiveSec=0\nAccuracySec=1s\n[Install]\nWantedBy=timers.target\n' > /etc/systemd/system/aerial-k3s-start.timer
   chmod 0644 /etc/systemd/system/aerial-gateway-proxy.socket /etc/systemd/system/aerial-gateway-proxy.service /etc/systemd/system/aerial-setup-wizard-proxy.socket /etc/systemd/system/aerial-setup-wizard-proxy@.service /etc/systemd/system/aerial-k3s-start.service /etc/systemd/system/aerial-k3s-start.timer
   systemctl disable k3s.service
   systemctl enable aerial-first-boot.service aerial-data-mount.service aerial-k3s-start.timer aerial-gateway-proxy.socket aerial-setup-wizard-proxy.socket
