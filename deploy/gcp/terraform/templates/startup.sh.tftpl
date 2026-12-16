@@ -72,7 +72,7 @@ if ! systemctl is-active --quiet aerial-block-pod-imds.service; then
   systemctl start aerial-block-pod-imds.service
 fi
 
-log "Ensuring Kubelet parallel image pulls configuration"
+log "Ensuring Kubelet parallel image pulls and swap configuration"
 install -d -m 0755 "$${KUBELET_CONF_DIR}"
 if [[ ! -f "$${KUBELET_CONF_DIR}/10-parallel-pulls.conf" ]]; then
   cat > "$${KUBELET_CONF_DIR}/10-parallel-pulls.conf" <<'EOF'
@@ -81,6 +81,16 @@ kind: KubeletConfiguration
 serializeImagePulls: false
 maxParallelImagePulls: 5
 EOF
+fi
+if [[ ! -f "$${KUBELET_CONF_DIR}/20-swap.conf" ]]; then
+  cat > "$${KUBELET_CONF_DIR}/20-swap.conf" <<'EOF'
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+failSwapOn: false
+memorySwap:
+  swapBehavior: LimitedSwap
+EOF
+  chmod 0644 "$${KUBELET_CONF_DIR}/20-swap.conf"
 fi
 
 log "Configuring Kubelet GCP Artifact Registry credential provider (*.pkg.dev)"
@@ -158,6 +168,10 @@ if [[ ! -f /etc/sysctl.d/99-aerial-inotify.conf ]]; then
   printf 'fs.inotify.max_user_instances = 8192\nfs.inotify.max_user_watches = 524288\n' > /etc/sysctl.d/99-aerial-inotify.conf
   chmod 0644 /etc/sysctl.d/99-aerial-inotify.conf
 fi
+if [[ ! -f /etc/sysctl.d/99-aerial-zram.conf ]]; then
+  printf 'vm.swappiness = 100\nvm.page-cluster = 0\n' > /etc/sysctl.d/99-aerial-zram.conf
+  chmod 0644 /etc/sysctl.d/99-aerial-zram.conf
+fi
 SYSCTL_BIN=""
 for candidate in sysctl /sbin/sysctl /usr/sbin/sysctl; do
   if command -v "$${candidate}" >/dev/null 2>&1; then
@@ -168,6 +182,62 @@ done
 if [[ -n "$${SYSCTL_BIN}" ]]; then
   "$${SYSCTL_BIN}" -p /etc/sysctl.d/99-apparmor-unconfined.conf >/dev/null 2>&1 || true
   "$${SYSCTL_BIN}" -p /etc/sysctl.d/99-aerial-inotify.conf >/dev/null 2>&1 || true
+  "$${SYSCTL_BIN}" -p /etc/sysctl.d/99-aerial-zram.conf >/dev/null 2>&1 || true
+fi
+
+log "Ensuring compressed zram swap systemd service"
+install -d -m 0755 /usr/local/sbin
+if [[ ! -f /usr/local/sbin/aerial-zram-swap.sh ]]; then
+  cat > /usr/local/sbin/aerial-zram-swap.sh <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+
+if grep -qE '^/dev/zram0[[:space:]]' /proc/swaps; then
+  exit 0
+fi
+
+modprobe zram
+
+mem_kb="$(awk '/^MemTotal:/ { print $2; exit }' /proc/meminfo)"
+target_bytes=$(( mem_kb * 1024 / 2 ))
+max_bytes=4294967296
+if [[ "$${target_bytes}" -gt "$${max_bytes}" ]]; then
+  target_bytes="$${max_bytes}"
+fi
+
+zramctl --reset /dev/zram0 >/dev/null 2>&1 || true
+if ! zramctl /dev/zram0 --size "$${target_bytes}" --algorithm zstd >/dev/null 2>&1; then
+  if ! zramctl /dev/zram0 --size "$${target_bytes}" --algorithm lz4 >/dev/null 2>&1; then
+    zramctl /dev/zram0 --size "$${target_bytes}"
+  fi
+fi
+
+mkswap /dev/zram0
+swapon -p 100 /dev/zram0
+EOF
+  chmod 0755 /usr/local/sbin/aerial-zram-swap.sh
+fi
+if [[ ! -f /etc/systemd/system/aerial-zram-swap.service ]]; then
+  cat > /etc/systemd/system/aerial-zram-swap.service <<'EOF'
+[Unit]
+Description=Configure compressed zram swap device
+After=local-fs.target
+Before=k3s.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/aerial-zram-swap.sh
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  chmod 0644 /etc/systemd/system/aerial-zram-swap.service
+  systemctl daemon-reload
+  systemctl enable aerial-zram-swap.service
+fi
+if ! systemctl is-active --quiet aerial-zram-swap.service; then
+  systemctl start aerial-zram-swap.service
 fi
 if [[ ! -f /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/10-discard-unpacked.toml ]]; then
   cat > /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/10-discard-unpacked.toml <<'EOF'

@@ -33,6 +33,7 @@ provision_k3s_image() {
   chmod 0644 /etc/sysctl.d/99-aerial-inotify.conf
   printf 'apiVersion: kubelet.config.k8s.io/v1beta1\nkind: KubeletConfiguration\nserializeImagePulls: false\nmaxParallelImagePulls: 5\n' > /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/10-parallel-pulls.conf
   chmod 0644 /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/10-parallel-pulls.conf
+  printf 'apiVersion: kubelet.config.k8s.io/v1beta1\nkind: KubeletConfiguration\nfailSwapOn: false\nmemorySwap:\n  swapBehavior: LimitedSwap\n' > /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/20-swap.conf && chmod 0644 /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/20-swap.conf
   cat <<'EOF' > /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/10-discard-unpacked.toml
 [plugins.'io.containerd.cri.v1.images']
   discard_unpacked_layers = true

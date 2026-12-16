@@ -21,6 +21,7 @@ for v in project_id image_registry enable_tailscale tailscale_secret_id tailscal
 done
 grep -qx 'PROJECT_ID="test-proj-123"' "${RENDERED}"
 grep -qx 'SETUP_WIZARD_ALLOWED_HOSTS="8080-cs.example.com"' "${RENDERED}"
+for expected in '20-swap.conf' 'failSwapOn: false' 'swapBehavior: LimitedSwap' 'aerial-zram-swap.service' '99-aerial-zram.conf'; do grep -Fq "${expected}" "${RENDERED}" || { echo "FAIL: missing '${expected}' in ${RENDERED}" >&2; exit 1; }; done
 
 # 2. Hermetic sandbox with stubbed gcloud + open-tunnel.sh.
 S1="${TMP_ROOT}/s1"
