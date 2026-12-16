@@ -436,6 +436,7 @@ func (p *WorkerPool) executeAttempt(ctx context.Context, s db.Store, te *turnExe
 		if te.lease != nil {
 			logInterruptWarning("release attempt lease", te.lease.Release())
 		}
+		te.evictSessionIfVanadisChunk(res.Kind)
 	}()
 
 	run := te.runOneLease(cfg, in)
@@ -508,6 +509,28 @@ func (p *WorkerPool) executeAttempt(ctx context.Context, s db.Store, te *turnExe
 		}
 		return p.failAttempt(ctx, s, te, subj, f, ids, base)
 	}
+}
+
+func (te *turnExecution) isVanadisChunkDispatch() bool {
+	return te != nil && te.isDispatch() && strings.HasPrefix(strings.TrimSpace(te.dispatch.SessionID), "vanadis-")
+}
+
+func (te *turnExecution) evictSessionIfVanadisChunk(resKind string) {
+	if !te.isVanadisChunkDispatch() || resKind == AttemptKindResume {
+		return
+	}
+	te.activeSessionMu.Lock()
+	activePool := te.activePool
+	te.activeSessionMu.Unlock()
+	leaseKey := te.leaseKey()
+	if activePool == nil || leaseKey == "" {
+		return
+	}
+	evictor, ok := activePool.(interface{ EvictSession(targetKey string) error })
+	if !ok {
+		return
+	}
+	logInterruptWarning("evict vanadis chunk session", evictor.EvictSession(leaseKey))
 }
 
 // poolDrainingAttemptResult builds the journaled handoff result for a draining execution pool,
