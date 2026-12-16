@@ -425,6 +425,86 @@ func TestServer_Day2StatusHydratesDiscordBotAndRepo(t *testing.T) {
 	assert.Equal(t, "day2-stored-discord-token-xyz", disc.lastToken)
 }
 
+func TestServer_Day2StatusDiscordIntentCachePolicy(t *testing.T) {
+	t.Parallel()
+
+	boolPtr := func(v bool) *bool { return &v }
+
+	tests := []struct {
+		name          string
+		initialIntent *bool
+	}{
+		{
+			name:          "bypasses cache when message content intent is false",
+			initialIntent: boolPtr(false),
+		},
+		{
+			name:          "bypasses cache when message content intent is nil",
+			initialIntent: nil,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			inf := &fakeInfisicalWithRead{
+				values: map[string]string{"DISCORD_BOT_TOKEN": "day2-intent-token"},
+			}
+			inf.projectID = "proj-1"
+			inf.stored = map[string]string{"DISCORD_BOT_TOKEN": "day2-intent-token"}
+			disc := &fakeDiscord{
+				id: discordbot.BotIdentity{
+					ID:                   "999",
+					Username:             "Suletta",
+					MessageContentIntent: tc.initialIntent,
+				},
+			}
+			s := NewServer(Deps{
+				K8s: &fakeK8s{
+					modeInfo: k8sboot.ModeInfo{
+						Mode:                 k8sboot.ModeDay2,
+						HasSecretStore:       true,
+						InfisicalProjectSlug: "aerial",
+					},
+				},
+				Infisical: inf,
+				Discord:   disc,
+			})
+			h := s.Handler()
+
+			rec1 := httptest.NewRecorder()
+			h.ServeHTTP(rec1, newLocalReq(http.MethodGet, "/api/status", nil))
+			require.Equal(t, http.StatusOK, rec1.Code)
+			require.Equal(t, "day2-intent-token", disc.lastToken)
+
+			// Flip intent to true on the upstream mock; cache must be bypassed.
+			disc.lastToken = ""
+			disc.id.MessageContentIntent = boolPtr(true)
+			rec2 := httptest.NewRecorder()
+			h.ServeHTTP(rec2, newLocalReq(http.MethodGet, "/api/status", nil))
+			require.Equal(t, http.StatusOK, rec2.Code)
+
+			var resp2 struct {
+				DiscordBot *discordbot.BotIdentity `json:"discord_bot"`
+			}
+			require.NoError(t, json.Unmarshal(rec2.Body.Bytes(), &resp2))
+			require.NotNil(t, resp2.DiscordBot)
+			require.NotNil(t, resp2.DiscordBot.MessageContentIntent)
+			assert.True(t, *resp2.DiscordBot.MessageContentIntent)
+			assert.Equal(t, "day2-intent-token", disc.lastToken)
+
+			// Now that intent is true, a third call must serve from cache without hitting VerifyBotToken.
+			disc.lastToken = ""
+			disc.err = errors.New("should serve enabled intent from cache")
+			rec3 := httptest.NewRecorder()
+			h.ServeHTTP(rec3, newLocalReq(http.MethodGet, "/api/status", nil))
+			require.Equal(t, http.StatusOK, rec3.Code)
+			assert.Empty(t, disc.lastToken)
+		})
+	}
+}
+
 func TestServer_Day2StatusOmitsDiscordBotOnVerifyError(t *testing.T) {
 	t.Parallel()
 

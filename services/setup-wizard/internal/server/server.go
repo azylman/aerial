@@ -355,7 +355,8 @@ func (s *Server) resolveDiscordBotIdentity(ctx context.Context, projectID string
 		return discordbot.BotIdentity{}, false
 	}
 	s.mu.Lock()
-	if s.cachedDiscordBot != nil && s.cachedDiscordBotToken == tok {
+	if s.cachedDiscordBot != nil && s.cachedDiscordBotToken == tok &&
+		s.cachedDiscordBot.MessageContentIntent != nil && *s.cachedDiscordBot.MessageContentIntent {
 		id := *s.cachedDiscordBot
 		s.mu.Unlock()
 		return id, true
