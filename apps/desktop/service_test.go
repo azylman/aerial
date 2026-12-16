@@ -169,6 +169,10 @@ func (e *recordingEmitter) Snapshot() []recordedEvent {
 	return out
 }
 
+func defaultTestHostResources() vm.HostResources {
+	return vm.HostResources{CPUs: 8, MemoryGiB: 32}
+}
+
 func TestDesktopService_Validation(t *testing.T) {
 	t.Parallel()
 
@@ -207,11 +211,12 @@ func TestDesktopService_LifecycleAndProgress(t *testing.T) {
 	emitter := newRecordingEmitter()
 
 	svc, err := NewDesktopService(DesktopServiceConfig{
-		Driver:         driver,
-		Fetcher:        fetcher,
-		Emitter:        emitter,
-		ReleaseVersion: "v1.0.0",
-		ImageDir:       t.TempDir(),
+		Driver:               driver,
+		Fetcher:              fetcher,
+		Emitter:              emitter,
+		ReleaseVersion:       "v1.0.0",
+		ImageDir:             t.TempDir(),
+		HostResourceDetector: defaultTestHostResources,
 	})
 	require.NoError(t, err)
 
@@ -358,8 +363,9 @@ func TestDesktopService_ResourceProfiles(t *testing.T) {
 			t.Parallel()
 			emitter := newRecordingEmitter()
 			svc, err := NewDesktopService(DesktopServiceConfig{
-				Driver:  &fakeVMDriver{},
-				Emitter: emitter,
+				Driver:               &fakeVMDriver{},
+				Emitter:              emitter,
+				HostResourceDetector: defaultTestHostResources,
 			})
 			require.NoError(t, err)
 			assert.Equal(t, ResourceProfileStandard, svc.ResourceProfile())
@@ -676,9 +682,10 @@ func TestDesktopService_Preferences(t *testing.T) {
 	}}
 	agent := &fakeLaunchAgent{}
 	svc, err := NewDesktopService(DesktopServiceConfig{
-		Driver:      &fakeVMDriver{},
-		PrefsStore:  store,
-		LaunchAgent: agent,
+		Driver:               &fakeVMDriver{},
+		PrefsStore:           store,
+		LaunchAgent:          agent,
+		HostResourceDetector: defaultTestHostResources,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, DesktopPrefs{
@@ -786,11 +793,12 @@ func TestDesktopService_StartingStateGuardAndLifecycleProgress(t *testing.T) {
 	}
 
 	svc, err := NewDesktopService(DesktopServiceConfig{
-		Driver:         driver,
-		Fetcher:        fetcher,
-		Emitter:        emitter,
-		ReleaseVersion: "v1.0.0",
-		ImageDir:       t.TempDir(),
+		Driver:               driver,
+		Fetcher:              fetcher,
+		Emitter:              emitter,
+		ReleaseVersion:       "v1.0.0",
+		ImageDir:             t.TempDir(),
+		HostResourceDetector: defaultTestHostResources,
 	})
 	require.NoError(t, err)
 
@@ -924,9 +932,10 @@ func TestDesktopService_ProfilePersistenceAcrossRelaunch(t *testing.T) {
 	store := NewFilePrefsStore(prefsPath)
 
 	svc, err := NewDesktopService(DesktopServiceConfig{
-		Driver:         &fakeVMDriver{},
-		PrefsStore:     store,
-		InitialProfile: ResourceProfileStandard,
+		Driver:               &fakeVMDriver{},
+		PrefsStore:           store,
+		InitialProfile:       ResourceProfileStandard,
+		HostResourceDetector: defaultTestHostResources,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, ResourceProfileStandard, svc.ResourceProfile())
@@ -958,8 +967,9 @@ func TestDesktopService_ProfilePersistenceAcrossRelaunch(t *testing.T) {
 	// Save failure in SetResourceProfile returns an error without mutating active profile.
 	failStore := &fakePrefsStore{saveErr: errors.New("read-only fs")}
 	failSvc, err := NewDesktopService(DesktopServiceConfig{
-		Driver:     &fakeVMDriver{},
-		PrefsStore: failStore,
+		Driver:               &fakeVMDriver{},
+		PrefsStore:           failStore,
+		HostResourceDetector: defaultTestHostResources,
 	})
 	require.NoError(t, err)
 	_, err = failSvc.SetResourceProfile(ResourceProfileCompact)

@@ -81,6 +81,7 @@ type CLIConfig struct {
 	PreflightChecker       PreflightChecker
 	LANIPDetector          LANIPDetector
 	TTYDetector            TTYDetector
+	HostResourceDetector   func() vm.HostResources
 	SystemdRunner          vm.ExecRunner
 	Stdin                  io.Reader
 	Stdout                 io.Writer
@@ -108,6 +109,7 @@ type CLI struct {
 	preflight              PreflightChecker
 	detectLANIP            LANIPDetector
 	isTTY                  TTYDetector
+	detectHostResources    func() vm.HostResources
 	systemdRunner          vm.ExecRunner
 	stdin                  io.Reader
 	stdout                 io.Writer
@@ -159,6 +161,10 @@ func NewCLI(cfg CLIConfig) *CLI {
 	tty := cfg.TTYDetector
 	if tty == nil {
 		tty = isTerminalReader
+	}
+	hostResources := cfg.HostResourceDetector
+	if hostResources == nil {
+		hostResources = vm.DetectHostResources
 	}
 	systemdRunner := cfg.SystemdRunner
 	if systemdRunner == nil {
@@ -222,6 +228,7 @@ func NewCLI(cfg CLIConfig) *CLI {
 		preflight:              preflight,
 		detectLANIP:            lanIP,
 		isTTY:                  tty,
+		detectHostResources:    hostResources,
 		systemdRunner:          systemdRunner,
 		stdin:                  stdin,
 		stdout:                 stdout,
@@ -416,6 +423,13 @@ func (c *CLI) buildVMConfig(cfg PersistedConfig, imagePath string) (vm.VMConfig,
 	default:
 		return vm.VMConfig{}, oops.In(errDomain).With("profile", cfg.Profile).Errorf("invalid profile %q (expected standard or compact)", cfg.Profile)
 	}
+	limits := vm.ComputeResourceLimits(c.detectHostResources())
+	clamped, _ := vm.ClampVMResources(
+		vm.VMResources{CPUs: vmCfg.CPUs, MemoryGiB: vmCfg.MemoryGiB},
+		limits,
+	)
+	vmCfg.CPUs = clamped.CPUs
+	vmCfg.MemoryGiB = clamped.MemoryGiB
 	if cfg.CPUs > 0 {
 		vmCfg.CPUs = cfg.CPUs
 	}

@@ -65,7 +65,7 @@ func TestVMConfig_WithDefaults(t *testing.T) {
 	assert.Equal(t, "custom-aerial", partial.Name)
 	assert.Equal(t, 2, partial.CPUs)
 	assert.Equal(t, "/tmp/img.qcow2", partial.ImagePath)
-	assert.Equal(t, 10, partial.MemoryGiB)
+	assert.Equal(t, 16, partial.MemoryGiB)
 	assert.Equal(t, 60, partial.DiskGiB)
 	assert.Equal(t, 30090, partial.WizardPort)
 	assert.Equal(t, 30080, partial.GatewayPort)
@@ -194,7 +194,7 @@ func TestRenderLimaYAML_Architectures(t *testing.T) {
 			assert.Equal(t, "vz", parsed.VMType)
 			assert.Equal(t, tc.wantArch, parsed.Arch)
 			assert.Equal(t, 4, parsed.CPUs)
-			assert.Equal(t, "10GiB", parsed.Memory)
+			assert.Equal(t, "16GiB", parsed.Memory)
 			assert.Equal(t, "60GiB", parsed.Disk)
 			require.Len(t, parsed.Images, 1)
 			assert.Equal(t, "/tmp/aerial-k3s.qcow2", parsed.Images[0].Location)
@@ -995,7 +995,7 @@ func TestLimaDriver_StartWithoutImagePath(t *testing.T) {
 		{
 			name: "stopped VM matching profile skips image and yaml",
 			results: []stubRunnerResult{
-				{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Stopped\",\"cpus\":4,\"memory\":10737418240}\n")},
+				{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Stopped\",\"cpus\":4,\"memory\":17179869184}\n")},
 				{stdout: []byte("")},
 			},
 			cfg: DefaultVMConfig(),

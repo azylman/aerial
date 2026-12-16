@@ -979,7 +979,7 @@ func (s *DesktopService) CancelOperation() bool {
 	return true
 }
 
-// SetResourceProfile updates the active VM resource profile (Standard 4 CPUs / 10 GiB vs Compact 2 CPUs / 8 GiB).
+// SetResourceProfile updates the active VM resource profile (Standard 4 CPUs / 16 GiB vs Compact 2 CPUs / 8 GiB).
 func (s *DesktopService) SetResourceProfile(profile ResourceProfile) (vm.VMConfig, error) {
 	if !s.supportsResourceProfile {
 		return vm.VMConfig{}, oops.In(errDomain).New("resource configuration is not supported on this platform")
