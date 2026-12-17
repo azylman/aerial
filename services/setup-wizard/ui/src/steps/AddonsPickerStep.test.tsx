@@ -38,6 +38,7 @@ function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient
     provisionClusterHeartbeat: vi.fn(),
     provisionMorningBrief: vi.fn(),
     provisionWeekAhead: vi.fn(),
+    provisionProactiveRoutines: vi.fn(),
     getWebhookStatus: vi.fn(),
     syncWebhooks: vi.fn(),
     ...overrides,

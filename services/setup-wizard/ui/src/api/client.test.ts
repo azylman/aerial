@@ -16,6 +16,7 @@ import {
   parseGoogleAuthStartResponse,
   parseIdentityResponse,
   parseMorningBriefResponse,
+  parseProactiveRoutinesResponse,
   parseStatusResponse,
   parseTestTurnResponse,
   parseWebhookSyncStatusResponse,
@@ -178,6 +179,7 @@ describe('createApiClient', () => {
       jsonResponse({ cluster_heartbeat_status: 'provisioned' }),
       jsonResponse({ status: 'provisioned' }),
       jsonResponse({ status: 'provisioned' }),
+      jsonResponse({ status: 'provisioned' }),
     ];
 
     let idx = 0;
@@ -227,12 +229,14 @@ describe('createApiClient', () => {
     expect((await client.provisionClusterHeartbeat('ch-1', 'America/Los_Angeles')).cluster_heartbeat_status).toBe('provisioned');
     expect((await client.provisionMorningBrief('ch-1', 'America/Los_Angeles', 'Aerial')).status).toBe('provisioned');
     expect((await client.provisionWeekAhead('ch-1', 'America/Los_Angeles')).status).toBe('provisioned');
+    expect((await client.provisionProactiveRoutines('ch-1', 'America/Los_Angeles')).status).toBe('provisioned');
   });
 
   it('handles optional arguments in client methods', async () => {
     const responses: Response[] = [
       jsonResponse({ configured: false, installations: [], repos: [], template_create_url: '' }),
       jsonResponse({ cluster_heartbeat_status: 'provisioned' }),
+      jsonResponse({ status: 'provisioned' }),
       jsonResponse({ status: 'provisioned' }),
       jsonResponse({ status: 'provisioned' }),
       jsonResponse({ name: 'app' }),
@@ -245,6 +249,7 @@ describe('createApiClient', () => {
     expect((await client.provisionClusterHeartbeat('ch-1')).cluster_heartbeat_status).toBe('provisioned');
     expect((await client.provisionMorningBrief('ch-1')).status).toBe('provisioned');
     expect((await client.provisionWeekAhead('ch-1')).status).toBe('provisioned');
+    expect((await client.provisionProactiveRoutines('ch-1')).status).toBe('provisioned');
     expect(
       (
         await client.createGitHubManifest({
@@ -284,6 +289,8 @@ describe('createApiClient', () => {
     expect(() => parseMorningBriefResponse({})).toThrow();
     expect(() => parseWeekAheadResponse(null)).toThrow();
     expect(() => parseWeekAheadResponse({})).toThrow();
+    expect(() => parseProactiveRoutinesResponse(null)).toThrow();
+    expect(() => parseProactiveRoutinesResponse({})).toThrow();
     expect(() => parseWebhookSyncStatusResponse(null)).toThrow();
     expect(() => parseWebhookSyncStatusResponse({})).toThrow();
     expect(() => parseWebhookSyncStatusResponse({ status: 'unknown' })).toThrow();
@@ -312,6 +319,7 @@ describe('createApiClient', () => {
     expect(parseTestTurnResponse({ status: 'ok', channel_id: 'c' }).enqueued).toBe(false);
     expect(parseClusterHeartbeatResponse({ cluster_heartbeat_status: 'ok' }).cluster_heartbeat_status).toBe('ok');
     expect(parseMorningBriefResponse({ status: 'ok' }).status).toBe('ok');
+    expect(parseProactiveRoutinesResponse({ status: 'ok' }).status).toBe('ok');
     expect(parseWebhookSyncStatusResponse({ status: 'waiting_for_funnel' })).toEqual({
       status: 'waiting_for_funnel',
       funnel_ready: false,

@@ -53,6 +53,9 @@ function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient
     provisionWeekAhead: vi.fn().mockResolvedValue({
       status: 'created',
     }),
+    provisionProactiveRoutines: vi.fn().mockResolvedValue({
+      status: 'created',
+    }),
     getWebhookStatus: vi.fn(),
     syncWebhooks: vi.fn(),
     ...overrides,
@@ -102,16 +105,18 @@ describe('ReadyStep', () => {
       expect(client.provisionClusterHeartbeat).toHaveBeenCalledTimes(1);
       expect(client.provisionMorningBrief).toHaveBeenCalledTimes(1);
       expect(client.provisionWeekAhead).toHaveBeenCalledTimes(1);
+      expect(client.provisionProactiveRoutines).toHaveBeenCalledTimes(1);
     });
 
     expect(client.runTestTurn).toHaveBeenCalledWith('111222333444555666');
     expect(client.provisionClusterHeartbeat).toHaveBeenCalledWith('111222333444555666', 'America/Los_Angeles');
     expect(client.provisionMorningBrief).toHaveBeenCalledWith('111222333444555666', 'America/Los_Angeles', 'Nova');
     expect(client.provisionWeekAhead).toHaveBeenCalledWith('111222333444555666', 'America/Los_Angeles');
+    expect(client.provisionProactiveRoutines).toHaveBeenCalledWith('111222333444555666', 'America/Los_Angeles');
 
     await waitFor(() => {
       expect(screen.getByText('#suletta-dev · Intro sent')).toBeTruthy();
-      expect(screen.getByText('Health alerts + 8 AM brief')).toBeTruthy();
+      expect(screen.getByText('Health alerts, briefs & proactive routines')).toBeTruthy();
     });
 
     expect(screen.getByText('All systems ready')).toBeTruthy();
@@ -248,7 +253,7 @@ describe('ReadyStep', () => {
     await waitFor(() => {
       expect(screen.queryByRole('alert')).toBeNull();
       expect(screen.getByText('#general · Intro sent')).toBeTruthy();
-      expect(screen.getByText('Health alerts + 8 AM brief')).toBeTruthy();
+      expect(screen.getByText('Health alerts, briefs & proactive routines')).toBeTruthy();
     });
     expect(screen.getByText('All systems ready').className).toContain('badge-ok');
     expect(discordItem?.querySelector('.ready-item-check-error')).toBeNull();
@@ -296,6 +301,27 @@ describe('ReadyStep', () => {
 
     await waitFor(() => {
       expect(screen.getByRole('alert').textContent).toContain('Week ahead: Haro timeout');
+    });
+
+    expect(screen.getByText('Needs attention').className).toContain('badge-warn');
+    const routinesItem = screen.getByText('Starter Routines').closest('li');
+    expect(routinesItem?.querySelector('.ready-item-check-error')).not.toBeNull();
+  });
+
+  it('shows Needs attention and Proactive routines error when proactive routines provisioning fails', async () => {
+    const client = makeMockClient({
+      provisionProactiveRoutines: vi.fn().mockRejectedValue(new Error('Haro unavailable')),
+    });
+    useWizardStore.setState({
+      apiClient: client,
+      discordChannelId: '111',
+      discordChannelName: 'general',
+    });
+
+    render(<ReadyStep />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('Proactive routines: Haro unavailable');
     });
 
     expect(screen.getByText('Needs attention').className).toContain('badge-warn');
@@ -376,7 +402,7 @@ describe('ReadyStep', () => {
     // Remounting for the same channel should not re-fire activation endpoints.
     render(<ReadyStep />);
     expect(screen.getByText('#suletta-dev · Intro sent')).toBeTruthy();
-    expect(screen.getByText('Health alerts + 8 AM brief')).toBeTruthy();
+    expect(screen.getByText('Health alerts, briefs & proactive routines')).toBeTruthy();
     expect(client.runTestTurn).toHaveBeenCalledTimes(1);
     expect(client.provisionClusterHeartbeat).toHaveBeenCalledTimes(1);
     expect(client.provisionMorningBrief).toHaveBeenCalledTimes(1);

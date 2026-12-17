@@ -38,6 +38,7 @@ function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient
     provisionClusterHeartbeat: vi.fn(),
     provisionMorningBrief: vi.fn(),
     provisionWeekAhead: vi.fn(),
+    provisionProactiveRoutines: vi.fn(),
     getWebhookStatus: vi.fn(),
     syncWebhooks: vi.fn(),
     ...overrides,
@@ -132,7 +133,7 @@ describe('AddonConfigStep', () => {
     fireEvent.change(screen.getByLabelText('Assistant Email (optional)'), { target: { value: 'aerial@example.com' } });
     fireEvent.click(screen.getByLabelText('Enable Gmail'));
     fireEvent.click(screen.getByLabelText('Enable Calendar'));
-    fireEvent.click(screen.getByLabelText('Proactively monitor email & calendar'));
+    expect(screen.queryByLabelText('Proactively monitor email & calendar')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Save & Continue →' }));
 
     await waitFor(() => {
@@ -153,7 +154,6 @@ describe('AddonConfigStep', () => {
         timezone: 'UTC',
         enable_gmail: false,
         enable_calendar: false,
-        provision_heartbeat: false,
       }),
     );
 
