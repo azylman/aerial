@@ -2877,7 +2877,7 @@ spec:
     spec:
       containers:
         - name: embeddings
-          image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10.1
+          image: ${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-tei-cpu:1.10.1
           args:
             - "--model-id"
             - "BAAI/bge-small-en-v1.5"
