@@ -63,6 +63,7 @@ export interface ProgressEvent {
   readonly stage: string;
   readonly percent: number;
   readonly indeterminate?: boolean;
+  readonly non_cancellable?: boolean;
   readonly downloaded?: number;
   readonly total?: number;
   readonly bytes_per_sec?: number;
