@@ -2680,9 +2680,20 @@ spec:
       containers:
         - env:
             - name: ENABLE_WEBRTC
-              value: "false"
+              value: "true"
             - name: CHROMIUM_FLAGS
               value: "--no-sandbox --disable-dev-shm-usage --disable-blink-features=AutomationControlled --window-size=1280,800"
+            - name: NEKO_MEMBER_PROVIDER
+              value: noauth
+            - name: NEKO_WEBRTC_UDPMUX
+              value: "59000"
+            - name: NEKO_WEBRTC_TCPMUX
+              value: "59000"
+            - name: NEKO_WEBRTC_NAT1TO1
+              valueFrom:
+                fieldRef:
+                  apiVersion: v1
+                  fieldPath: status.hostIP
           image: onkernel/chromium-headful:18b59bc
           name: kernel-browser
           ports:
@@ -2691,6 +2702,14 @@ spec:
               protocol: TCP
             - containerPort: 9222
               name: cdp
+              protocol: TCP
+            - containerPort: 59000
+              hostPort: 59000
+              name: webrtc
+              protocol: UDP
+            - containerPort: 59000
+              hostPort: 59000
+              name: webrtc-tcp
               protocol: TCP
           readinessProbe:
             httpGet:
@@ -2782,6 +2801,12 @@ spec:
     app.kubernetes.io/name: kernel-browser
   type: ClusterIP
 ---
+# kernel-browser loads arbitrary web pages and runs Neko with noauth for
+# zero-secret out-of-the-box live view. Ingress is fenced: kernel-mcp drives
+# CDP (9222); lan-gateway, gatus, homepage, and edge-gateway (only reachable
+# when an operator attaches an authenticated HTTPRoute, e.g. Cloudflare Access)
+# reach 8080/TCP; WebRTC media on 59000/UDP and 59000/TCP is restricted to
+# RFC1918 private LAN CIDRs. Egress is restricted to the public internet only.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -2815,6 +2840,18 @@ spec:
                   - homepage
       ports:
         - port: 8080
+          protocol: TCP
+    - from:
+        - ipBlock:
+            cidr: 10.0.0.0/8
+        - ipBlock:
+            cidr: 172.16.0.0/12
+        - ipBlock:
+            cidr: 192.168.0.0/16
+      ports:
+        - port: 59000
+          protocol: UDP
+        - port: 59000
           protocol: TCP
   egress:
     - to:
