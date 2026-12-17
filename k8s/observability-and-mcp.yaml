@@ -2683,7 +2683,7 @@ spec:
               value: "false"
             - name: CHROMIUM_FLAGS
               value: "--no-sandbox --disable-dev-shm-usage --disable-blink-features=AutomationControlled --window-size=1280,800"
-          image: onkernel/chromium-headful:03cae8e
+          image: onkernel/chromium-headful:18b59bc
           name: kernel-browser
           ports:
             - containerPort: 8080
