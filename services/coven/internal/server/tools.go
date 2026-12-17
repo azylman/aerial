@@ -29,9 +29,10 @@ type MemorySearchOutput struct {
 
 // MemoryStoreArgs defines inputs for the memory_store MCP tool.
 type MemoryStoreArgs struct {
-	FactText     string `json:"fact_text"               jsonschema:"One durable, standalone fact to persist or update. New facts pass an admission gate that rejects text under 10 characters, plaintext credentials, and ephemeral telemetry (PR numbers, build or chunk IDs, commit SHAs, 'currently in progress') unless phrased as a durable directive (e.g. always, never, must, prefers); the gate is skipped when supersedes_id is set."`
-	SupersedesID int64  `json:"supersedes_id,omitempty" jsonschema:"Optional ID of an existing fact to overwrite and supersede."`
-	TargetAgent  string `json:"target_agent,omitempty"  jsonschema:"Optional target agent to attribute or store the fact for."`
+	FactText       string `json:"fact_text"                  jsonschema:"One durable, standalone fact to persist or update. New facts pass an admission gate that rejects text under 10 characters, plaintext credentials, and ephemeral telemetry (PR numbers, build or chunk IDs, commit SHAs, 'currently in progress') unless phrased as a durable directive (e.g. always, never, must, prefers); the gate is skipped when supersedes_id is set."`
+	SupersedesID   int64  `json:"supersedes_id,omitempty"    jsonschema:"Optional ID of an existing fact to overwrite and supersede."`
+	TargetAgent    string `json:"target_agent,omitempty"     jsonschema:"Optional target agent to attribute or store the fact for."`
+	SourceThreadID string `json:"source_thread_id,omitempty" jsonschema:"Optional thread ID where the fact originated."`
 }
 
 // MemoryStoreOutput defines the result structure for memory_store.
@@ -42,11 +43,31 @@ type MemoryStoreOutput struct {
 	Message string `json:"message"`
 }
 
+// MemoryExplainArgs defines inputs for the memory_explain MCP tool.
+type MemoryExplainArgs struct {
+	FactID int64  `json:"fact_id,omitempty" jsonschema:"ID of the fact to explain provenance for."`
+	Query  string `json:"query,omitempty"   jsonschema:"Search query to locate the top matching fact when fact_id is omitted."`
+}
+
+// MemoryExplainOutput defines the provenance output for memory_explain.
+type MemoryExplainOutput struct {
+	Fact              store.Fact         `json:"fact"`
+	SupersessionChain []store.Fact       `json:"supersession_chain"`
+	LinkedEntities    []store.EntityFact `json:"linked_entities"`
+}
+
+// MatchEntitiesOutput defines the response payload for POST /entities/match.
+type MatchEntitiesOutput struct {
+	Entities []store.MatchedEntity `json:"entities"`
+	Context  string                `json:"context"`
+}
+
 // FactInput encapsulates inputs for persisting a fact with provenance attribution.
 type FactInput struct {
-	FactText     string `json:"fact_text"`
-	SupersedesID int64  `json:"supersedes_id,omitempty"`
-	SourceAgent  string `json:"source_agent,omitempty"`
+	FactText       string `json:"fact_text"`
+	SupersedesID   int64  `json:"supersedes_id,omitempty"`
+	SourceAgent    string `json:"source_agent,omitempty"`
+	SourceThreadID string `json:"source_thread_id,omitempty"`
 }
 
 // ToolHandler provides methods executing MCP tool invocations and HTTP endpoints.
@@ -141,9 +162,10 @@ func (h *ToolHandler) MemoryStore(ctx context.Context, args MemoryStoreArgs) (Me
 	}
 	agent = strutil.FirstNonEmpty(args.TargetAgent, agent, config.DefaultStack)
 	return h.MemoryStoreWithInput(ctx, FactInput{
-		FactText:     args.FactText,
-		SupersedesID: args.SupersedesID,
-		SourceAgent:  agent,
+		FactText:       args.FactText,
+		SupersedesID:   args.SupersedesID,
+		SourceAgent:    agent,
+		SourceThreadID: args.SourceThreadID,
 	})
 }
 
@@ -229,7 +251,12 @@ func (h *ToolHandler) MemoryStoreWithInput(ctx context.Context, input FactInput)
 	}
 
 	// 3. Insert new fact
-	id, err := h.store.InsertFact(ctx, factText, emb, sourceAgent)
+	var id int64
+	if strings.TrimSpace(input.SourceThreadID) != "" {
+		id, err = h.store.InsertFactWithProvenance(ctx, factText, emb, sourceAgent, input.SourceThreadID, nil)
+	} else {
+		id, err = h.store.InsertFact(ctx, factText, emb, sourceAgent)
+	}
 	if err != nil {
 		RecordOperation("store", "error", time.Since(start).Seconds())
 		return MemoryStoreOutput{}, oops.In(errDomain).Wrapf(err, "failed to insert fact")
@@ -248,4 +275,59 @@ func (h *ToolHandler) MemoryStoreWithInput(ctx context.Context, input FactInput)
 // GetFacts retrieves paginated facts matching the filter.
 func (h *ToolHandler) GetFacts(ctx context.Context, filter store.FactsFilter) (*store.FactsResult, error) {
 	return h.store.GetFactsPaginated(ctx, filter)
+}
+
+// MemoryExplain returns provenance details for a fact ID or the top matching fact for a query.
+func (h *ToolHandler) MemoryExplain(ctx context.Context, args MemoryExplainArgs) (MemoryExplainOutput, error) {
+	start := time.Now()
+	factID := args.FactID
+	query := strings.TrimSpace(args.Query)
+	if factID <= 0 && query == "" {
+		RecordOperation("explain", "error", time.Since(start).Seconds())
+		return MemoryExplainOutput{}, oops.In(errDomain).Errorf("either 'fact_id' or 'query' is required")
+	}
+
+	if factID <= 0 {
+		searchOut, err := h.MemorySearch(ctx, MemorySearchArgs{Query: query, Limit: 1})
+		if err != nil {
+			RecordOperation("explain", "error", time.Since(start).Seconds())
+			return MemoryExplainOutput{}, err
+		}
+		if len(searchOut.Facts) == 0 {
+			RecordOperation("explain", "error", time.Since(start).Seconds())
+			return MemoryExplainOutput{}, oops.In(errDomain).Wrapf(store.ErrFactNotFound, "no matching fact found for query")
+		}
+		factID = searchOut.Facts[0].ID
+	}
+
+	prov, err := h.store.GetFactProvenance(ctx, factID)
+	if err != nil {
+		RecordOperation("explain", "error", time.Since(start).Seconds())
+		if errors.Is(err, store.ErrFactNotFound) {
+			return MemoryExplainOutput{}, oops.In(errDomain).With("fact_id", factID).Wrapf(err, "fact not found")
+		}
+		return MemoryExplainOutput{}, oops.In(errDomain).With("fact_id", factID).Wrapf(err, "failed to load fact provenance")
+	}
+
+	RecordOperation("explain", "success", time.Since(start).Seconds())
+	return MemoryExplainOutput{
+		Fact:              prov.Fact,
+		SupersessionChain: prov.SupersessionChain,
+		LinkedEntities:    prov.LinkedEntities,
+	}, nil
+}
+
+// MatchEntities matches entities in inbound text and formats a compact relationship context block.
+func (h *ToolHandler) MatchEntities(ctx context.Context, text string) (MatchEntitiesOutput, error) {
+	entities, err := h.store.MatchEntitiesInText(ctx, text)
+	if err != nil {
+		return MatchEntitiesOutput{Entities: []store.MatchedEntity{}}, oops.In(errDomain).Wrapf(err, "failed to match entities")
+	}
+	if entities == nil {
+		entities = []store.MatchedEntity{}
+	}
+	return MatchEntitiesOutput{
+		Entities: entities,
+		Context:  store.FormatRelationshipContext(entities),
+	}, nil
 }
