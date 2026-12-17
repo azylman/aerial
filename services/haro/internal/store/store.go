@@ -443,6 +443,121 @@ func RecordCronRunOutcome(ctx context.Context, database *sql.DB, scheduleID stri
 	return failures, autoPaused, nil
 }
 
+// RecordScheduleRunAndOutcome atomically upserts r into schedule_runs and, when
+// trackCronOutcome is true and r is a terminal run (completed/failed), updates
+// cron_schedules.consecutive_failures at most once per run ID. Retrying with
+// the same r.ID does not double-count failures.
+func RecordScheduleRunAndOutcome(ctx context.Context, database *sql.DB, r model.ScheduleRun, trackCronOutcome bool) (int, bool, error) {
+	ctx, err := normCtxAndDB(ctx, database)
+	if err != nil {
+		return 0, false, err
+	}
+	if strings.TrimSpace(r.ID) == "" {
+		return 0, false, oops.In(errDomain).Errorf("run id cannot be empty")
+	}
+	if r.StartedAt.IsZero() {
+		r.StartedAt = time.Now().UTC()
+	}
+
+	tx, err := database.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, false, oops.In(errDomain).Wrapf(err, "failed to begin schedule run transaction")
+	}
+	defer func() {
+		if rbErr := tx.Rollback(); rbErr != nil && !errors.Is(rbErr, sql.ErrTxDone) {
+			log.Printf("[Scheduler DB] Warning rolling back schedule run tx: %v", rbErr)
+		}
+	}()
+
+	upsertQuery := `INSERT INTO schedule_runs (id, agent, schedule_id, schedule_type, message_id, target_id, thread_id, title, prompt, status, started_at, completed_at, duration_ms, error, effort) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) ON CONFLICT (id) DO UPDATE SET
+		agent = EXCLUDED.agent,
+		schedule_id = EXCLUDED.schedule_id,
+		schedule_type = EXCLUDED.schedule_type,
+		message_id = EXCLUDED.message_id,
+		target_id = EXCLUDED.target_id,
+		thread_id = EXCLUDED.thread_id,
+		title = EXCLUDED.title,
+		prompt = EXCLUDED.prompt,
+		status = EXCLUDED.status,
+		started_at = EXCLUDED.started_at,
+		completed_at = EXCLUDED.completed_at,
+		duration_ms = EXCLUDED.duration_ms,
+		error = EXCLUDED.error,
+		effort = EXCLUDED.effort
+		RETURNING (xmax = 0)`
+
+	var inserted bool
+	if err = tx.QueryRowContext(ctx, upsertQuery,
+		r.ID,
+		model.NormalizeAgent(r.Agent),
+		r.ScheduleID,
+		r.ScheduleType,
+		r.MessageID,
+		r.TargetID,
+		r.ThreadID,
+		r.Title,
+		r.Prompt,
+		r.Status,
+		r.StartedAt,
+		r.CompletedAt,
+		r.DurationMs,
+		r.Error,
+		NormalizeScheduleEffort(r.Effort),
+	).Scan(&inserted); err != nil {
+		return 0, false, oops.In(errDomain).Wrapf(err, "failed to upsert schedule run")
+	}
+
+	var failures int
+	var autoPaused bool
+	if trackCronOutcome && (r.Status == model.StatusCompleted || r.Status == model.StatusFailed) {
+		failures, autoPaused, err = recordCronOutcomeTx(ctx, tx, strings.TrimSpace(r.ScheduleID), r.Status, inserted)
+		if err != nil {
+			return 0, false, err
+		}
+	}
+
+	if err = tx.Commit(); err != nil {
+		return 0, false, oops.In(errDomain).Wrapf(err, "failed to commit schedule run transaction")
+	}
+	return failures, autoPaused, nil
+}
+
+func recordCronOutcomeTx(ctx context.Context, tx *sql.Tx, schedID, status string, inserted bool) (int, bool, error) {
+	if schedID == "" {
+		return 0, false, nil
+	}
+	var failures int
+	var autoPaused bool
+	var err error
+	switch {
+	case !inserted:
+		err = tx.QueryRowContext(ctx, `
+			SELECT consecutive_failures, (NOT enabled AND max_consecutive_failures > 0 AND consecutive_failures >= max_consecutive_failures)
+			FROM cron_schedules
+			WHERE id = $1`,
+			schedID,
+		).Scan(&failures, &autoPaused)
+	case status == model.StatusCompleted:
+		err = tx.QueryRowContext(ctx,
+			`UPDATE cron_schedules SET consecutive_failures = 0 WHERE id = $1 RETURNING consecutive_failures`,
+			schedID,
+		).Scan(&failures)
+	default:
+		err = tx.QueryRowContext(ctx, `
+			UPDATE cron_schedules
+			SET consecutive_failures = consecutive_failures + 1,
+			    enabled = CASE WHEN max_consecutive_failures > 0 AND consecutive_failures + 1 >= max_consecutive_failures THEN FALSE ELSE enabled END
+			WHERE id = $1
+			RETURNING consecutive_failures, (max_consecutive_failures > 0 AND consecutive_failures >= max_consecutive_failures)`,
+			schedID,
+		).Scan(&failures, &autoPaused)
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, false, oops.In(errDomain).With("schedule_id", schedID).Wrapf(err, "failed to record cron outcome")
+	}
+	return failures, autoPaused, nil
+}
+
 func deleteByID(ctx context.Context, database *sql.DB, query, emptyErrMsg, errPrefix, id string) (bool, error) {
 	ctx, err := normCtxAndDB(ctx, database)
 	if err != nil {

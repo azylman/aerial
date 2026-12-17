@@ -122,6 +122,7 @@ func RunApp(ctx context.Context, cfg *config.Config) error {
 	tickerWg.Go(func() {
 		t := ticker.NewTicker(database, dispatcher)
 		t.SetRestateConfig(cfg.RestatePort, cfg.RestateIngressURL, cfg.RestateAdminURL, cfg.RestateAdvertiseURL)
+		t.SetSystemChannel(cfg.SystemChannel)
 		if tErr := t.Start(tickerCtx); tErr != nil && !errors.Is(tErr, context.Canceled) {
 			errChan <- tErr
 		}

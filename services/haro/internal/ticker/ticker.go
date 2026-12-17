@@ -115,6 +115,11 @@ func NewHaroSchedule(db *sql.DB, dispatcher dispatch.PromptDispatcher) *HaroSche
 	}
 }
 
+// SetSystemChannel configures the Discord channel ID used for diagnostic auto-pause alerts.
+func (s *HaroSchedule) SetSystemChannel(channelID string) {
+	s.systemChannel = strings.TrimSpace(channelID)
+}
+
 func (s *HaroSchedule) now() time.Time {
 	if s.nowFn != nil {
 		return s.nowFn()
@@ -345,12 +350,20 @@ func (s *HaroSchedule) Fire(ctx restate.ObjectContext, req FireRequest) (restate
 		return restate.Void{}, err
 	}
 
-	// Step 3: record-run (the dispatch's completion record, separate from the dispatch itself)
+	// Step 3: record-run (atomic, idempotent run upsert + consecutive-failure tracking)
 	recRes, err := restate.Run(ctx, func(rc restate.RunContext) (RecordRunResult, error) {
 		return s.recordRunStep(rc, loaded, schedType, scheduleID, runID, dispatchRes, s.now())
 	}, restate.WithName("record-run"))
 	if err != nil {
 		return restate.Void{}, err
+	}
+
+	// Step 3b: dispatch-autopause-alert (isolated journaled step when threshold reached)
+	if recRes.AutoPaused {
+		_, _ = restate.Run(ctx, func(rc restate.RunContext) (restate.Void, error) {
+			s.dispatchAutoPauseAlert(rc, loaded, scheduleID, runID, recRes.ConsecutiveFailures, dispatchRes.Error)
+			return restate.Void{}, nil
+		}, restate.WithName("dispatch-autopause-alert"))
 	}
 
 	// Step 4: finalize-schedule (delete the one-shot, pause on threshold, or advance the recurring schedule)
@@ -587,34 +600,20 @@ func (s *HaroSchedule) recordRunStep(rc restate.RunContext, loaded ScheduleRow, 
 		Effort:       loaded.Effort,
 		Agent:        loaded.Agent,
 	}
-	if _, createErr := withStoreTimeout(rc, func(c context.Context) (struct{}, error) {
-		return struct{}{}, store.CreateScheduleRun(c, s.db, run)
-	}); createErr != nil {
+	trackCronOutcome := schedType == model.ScheduleTypeCron || schedType == model.ScheduleTypeHeartbeat
+	outcome, createErr := withStoreTimeout(rc, func(c context.Context) (RecordRunResult, error) {
+		failures, autoPaused, err := store.RecordScheduleRunAndOutcome(c, s.db, run, trackCronOutcome)
+		return RecordRunResult{ConsecutiveFailures: failures, AutoPaused: autoPaused}, err
+	})
+	if createErr != nil {
 		log.Printf("[Haro Schedule] Error creating schedule run for %s (%s): %v", scheduleID, schedType, createErr)
 		return RecordRunResult{}, createErr
 	}
 	metrics.RecordScheduleRun(schedType, dispatchRes.Status)
-
-	if (schedType == model.ScheduleTypeCron || schedType == model.ScheduleTypeHeartbeat) &&
-		(dispatchRes.Status == model.StatusCompleted || dispatchRes.Status == model.StatusFailed) {
-		succeeded := dispatchRes.Status == model.StatusCompleted
-		outcome, outcomeErr := withStoreTimeout(rc, func(c context.Context) (RecordRunResult, error) {
-			failures, autoPaused, err := store.RecordCronRunOutcome(c, s.db, scheduleID, succeeded)
-			return RecordRunResult{ConsecutiveFailures: failures, AutoPaused: autoPaused}, err
-		})
-		if outcomeErr != nil {
-			log.Printf("[Haro Schedule] Warning: failed to record cron outcome for %s: %v", scheduleID, outcomeErr)
-			return RecordRunResult{}, nil
-		}
-		if outcome.AutoPaused {
-			s.dispatchAutoPauseAlert(rc, loaded, scheduleID, outcome.ConsecutiveFailures, dispatchRes.Error)
-		}
-		return outcome, nil
-	}
-	return RecordRunResult{}, nil
+	return outcome, nil
 }
 
-func (s *HaroSchedule) dispatchAutoPauseAlert(ctx context.Context, loaded ScheduleRow, scheduleID string, failures int, lastErr string) {
+func (s *HaroSchedule) dispatchAutoPauseAlert(ctx context.Context, loaded ScheduleRow, scheduleID, runID string, failures int, lastErr string) {
 	if s.dispatcher == nil {
 		return
 	}
@@ -633,6 +632,7 @@ func (s *HaroSchedule) dispatchAutoPauseAlert(ctx context.Context, loaded Schedu
 		Prompt:    msg,
 		ChannelID: channelID,
 		Title:     "Schedule Auto-Paused",
+		MessageID: "autopause:" + runID,
 		Effort:    model.EffortLow,
 		Agent:     loaded.Agent,
 	}); err != nil {
@@ -699,6 +699,7 @@ type Ticker struct {
 	ingressURL        string
 	adminURL          string
 	advertiseURL      string
+	systemChannel     string
 	httpClient        *http.Client
 	startupBackoff    time.Duration
 	restateRegistered bool
@@ -729,6 +730,11 @@ func (t *Ticker) SetRestateConfig(port, ingressURL, adminURL, advertiseURL strin
 	t.ingressURL = strings.TrimRight(strings.TrimSpace(ingressURL), "/")
 	t.adminURL = strings.TrimRight(strings.TrimSpace(adminURL), "/")
 	t.advertiseURL = strings.TrimRight(strings.TrimSpace(advertiseURL), "/")
+}
+
+// SetSystemChannel configures the Discord channel ID used for diagnostic auto-pause alerts.
+func (t *Ticker) SetSystemChannel(channelID string) {
+	t.systemChannel = strings.TrimSpace(channelID)
 }
 
 // scheduleArm is one schedule tick the startup backfill arms.
@@ -889,8 +895,10 @@ func deterministicScheduleRunID(scheduleType, scheduleID string, dueAt time.Time
 }
 
 func (t *Ticker) startRestateServer(ctx context.Context, port string) (chan error, error) {
+	sched := NewHaroSchedule(t.db, t.dispatcher)
+	sched.SetSystemChannel(t.systemChannel)
 	restateServer := server.NewRestate().
-		Bind(restate.Reflect(NewHaroSchedule(t.db, t.dispatcher), restate.WithInactivityTimeout(time.Hour), restate.WithAbortTimeout(time.Hour))).
+		Bind(restate.Reflect(sched, restate.WithInactivityTimeout(time.Hour), restate.WithAbortTimeout(time.Hour))).
 		Bind(restate.Reflect(NewHaroEventWatch(t.db, t.dispatcher), restate.WithInactivityTimeout(time.Hour), restate.WithAbortTimeout(time.Hour)))
 
 	h, err := restateServer.Handler()

@@ -161,3 +161,89 @@ func TestUpdateCronSchedule_ReEnableResetsConsecutiveFailures(t *testing.T) {
 	assert.True(t, reloaded.Enabled)
 	assert.Equal(t, 0, reloaded.ConsecutiveFailures)
 }
+
+func TestRecordScheduleRunAndOutcome_IdempotentOnRetry(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := openStoreTestDB(t)
+
+	schedID := "cron-idempotent-retry"
+	require.NoError(t, InsertCronSchedule(ctx, db, model.CronSchedule{
+		ID:                     schedID,
+		TargetID:               "100000000000000001",
+		TitlePrefix:            "Idempotent Test",
+		CronExpr:               "0 * * * *",
+		Prompt:                 "check",
+		Timezone:               "UTC",
+		NextRunAt:              time.Now().UTC().Add(time.Hour),
+		Enabled:                true,
+		MaxConsecutiveFailures: 2,
+	}))
+
+	run := model.ScheduleRun{
+		ID:           "run-idempotent-1",
+		Agent:        "aerial",
+		ScheduleID:   schedID,
+		ScheduleType: model.ScheduleTypeCron,
+		Status:       model.StatusFailed,
+		Error:        "transient error",
+		StartedAt:    time.Now().UTC(),
+	}
+
+	// First attempt increments consecutive_failures to 1 (not auto-paused).
+	f1, paused1, err := RecordScheduleRunAndOutcome(ctx, db, run, true)
+	require.NoError(t, err)
+	assert.Equal(t, 1, f1)
+	assert.False(t, paused1)
+
+	// Retry with the exact same run.ID must NOT increment again.
+	f2, paused2, err := RecordScheduleRunAndOutcome(ctx, db, run, true)
+	require.NoError(t, err)
+	assert.Equal(t, 1, f2)
+	assert.False(t, paused2)
+
+	sched, err := GetCronSchedule(ctx, db, schedID)
+	require.NoError(t, err)
+	assert.True(t, sched.Enabled)
+	assert.Equal(t, 1, sched.ConsecutiveFailures)
+
+	// A new run ID fails and hits threshold 2 -> auto-pauses.
+	run2 := run
+	run2.ID = "run-idempotent-2"
+	f3, paused3, err := RecordScheduleRunAndOutcome(ctx, db, run2, true)
+	require.NoError(t, err)
+	assert.Equal(t, 2, f3)
+	assert.True(t, paused3)
+
+	// Retrying run2 returns the same auto-paused state without incrementing to 3.
+	f4, paused4, err := RecordScheduleRunAndOutcome(ctx, db, run2, true)
+	require.NoError(t, err)
+	assert.Equal(t, 2, f4)
+	assert.True(t, paused4)
+
+	// Completed run resets consecutive_failures to 0.
+	run3 := run
+	run3.ID = "run-idempotent-3"
+	run3.Status = model.StatusCompleted
+	run3.StartedAt = time.Time{}
+	f5, paused5, err := RecordScheduleRunAndOutcome(ctx, db, run3, true)
+	require.NoError(t, err)
+	assert.Equal(t, 0, f5)
+	assert.False(t, paused5)
+
+	// Empty schedule_id skips cron outcome update.
+	runNoSched := run3
+	runNoSched.ID = "run-idempotent-4"
+	runNoSched.ScheduleID = ""
+	_, _, err = RecordScheduleRunAndOutcome(ctx, db, runNoSched, true)
+	require.NoError(t, err)
+
+	// Validation & closed DB errors.
+	_, _, err = RecordScheduleRunAndOutcome(ctx, nil, run, true)
+	assert.Error(t, err)
+	_, _, err = RecordScheduleRunAndOutcome(ctx, db, model.ScheduleRun{ID: "  "}, true)
+	assert.Error(t, err)
+	require.NoError(t, db.Close())
+	_, _, err = RecordScheduleRunAndOutcome(ctx, db, run, true)
+	assert.Error(t, err)
+}

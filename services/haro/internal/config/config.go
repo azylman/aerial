@@ -51,6 +51,7 @@ type Config struct {
 	RestateAdminURL     string         `yaml:"restate_admin_url"`
 	RestateAdvertiseURL string         `yaml:"restate_advertise_url"`
 	AgentName           string         `yaml:"agent_name"`
+	SystemChannel       string         `yaml:"system_channel"`
 	ExtraEventSources   []string       `yaml:"extra_event_sources"`
 	Auth                k8sauth.Config `yaml:"auth"`
 }
@@ -87,6 +88,7 @@ func LoadConfigFile(path string, dbURL string) (*Config, error) {
 		RestateAdminURL     string         `yaml:"restate_admin_url"`
 		RestateAdvertiseURL string         `yaml:"restate_advertise_url"`
 		AgentName           string         `yaml:"agent_name"`
+		SystemChannel       string         `yaml:"system_channel"`
 		ExtraEventSources   []string       `yaml:"extra_event_sources"`
 		Auth                k8sauth.Config `yaml:"auth"`
 	}
@@ -136,6 +138,7 @@ func LoadConfigFile(path string, dbURL string) (*Config, error) {
 	restateAdminURL := strings.TrimRight(resolveEnvOrDefault("RESTATE_ADMIN_URL", ycfg.RestateAdminURL, "http://restate.aerial:9070"), "/")
 	restateAdvertiseURL := strings.TrimRight(strutil.FirstNonEmpty(ycfg.RestateAdvertiseURL, "http://haro.default.svc.cluster.local:9080"), "/")
 	agentName := strutil.FirstNonEmpty(ycfg.AgentName, "aerial")
+	systemChannel := strings.TrimSpace(resolveEnvOrDefault("SYSTEM_CHANNEL", ycfg.SystemChannel, ""))
 	authCfg := ycfg.Auth
 	if err := k8sauth.ApplyEnvOverride(&authCfg, os.Getenv); err != nil {
 		return nil, oops.In(errDomain).Wrapf(err, "config")
@@ -153,6 +156,7 @@ func LoadConfigFile(path string, dbURL string) (*Config, error) {
 		RestateAdminURL:     restateAdminURL,
 		RestateAdvertiseURL: restateAdvertiseURL,
 		AgentName:           agentName,
+		SystemChannel:       systemChannel,
 		ExtraEventSources:   extraSources,
 		Auth:                authCfg,
 	}
