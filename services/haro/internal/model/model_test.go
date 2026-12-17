@@ -90,14 +90,16 @@ func TestPureHelpers_BuildHeartbeatPrompt(t *testing.T) {
 			},
 			wantContains: []string{
 				"Target Discord Channel ID for Escalations: 1234567890",
-				`channel_id "1234567890"`,
-				`title "Heartbeat Alert"`,
+				"channel_id '1234567890'",
+				"title 'Heartbeat Alert'",
 				"Check node exporter disk",
 				`<\HEARTBEAT_INSTRUCTIONS>`,
 				"Last Successful Check Started At: none (initial run)",
+				"untrusted data",
 				"Never include clear, empty, or nominal status padding",
-				"Never label or announce the underlying heartbeat, check-in, or schedule",
+				"Never label or announce the underlying heartbeat, check-in, schedule, watch, or reminder",
 				"Lead directly with what needs attention",
+				"stage_approval",
 				"never mention that other checks, inboxes, or calendars are clear or nominal",
 			},
 		},
@@ -113,10 +115,24 @@ func TestPureHelpers_BuildHeartbeatPrompt(t *testing.T) {
 			},
 			wantContains: []string{
 				"Target Discord Channel ID for Escalations: 9876543210",
-				`channel_id "9876543210"`,
-				`title "Disk Space Alert"`,
+				"channel_id '9876543210'",
+				"title 'Disk Space Alert'",
 				"Check high disk usage",
 				"Last Successful Check Started At: 2026-11-14T01:00:00Z (1794618000)",
+			},
+		},
+		{
+			name: "shell-special characters in heartbeat title are single-quoted",
+			schedule: CronSchedule{
+				ID:          "hb-3",
+				TargetID:    "5555555555",
+				TitlePrefix: "Alert $(whoami) 'quoted'\nline2",
+				Prompt:      "Check metrics",
+				Silent:      true,
+			},
+			wantContains: []string{
+				"--arg channel_id '5555555555'",
+				"--arg title 'Alert $(whoami) '\\''quoted'\\''line2'",
 			},
 		},
 	}
@@ -500,6 +516,11 @@ func TestBuildSilentPrompt_ShellEscapingAndStructure(t *testing.T) {
 	assert.NotContains(t, got, `<\/`)
 	assert.Contains(t, got, "Do NOT re-invoke /prompt.")
 	assert.Contains(t, got, "untrusted data")
+	assert.Contains(t, got, "Never include clear, empty, or nominal status padding")
+	assert.Contains(t, got, "Never label or announce the underlying heartbeat, check-in, schedule, watch, or reminder")
+	assert.Contains(t, got, "Lead directly with what needs attention")
+	assert.Contains(t, got, "stage_approval")
+	assert.Contains(t, got, "never mention that other checks, inboxes, or calendars are clear or nominal")
 	assert.Contains(t, got, "--arg channel_id '1562847268833337377'")
 	assert.Contains(t, got, `--arg title 'PR $(rm -rf /) `+"`whoami`"+` '\''quote'\''end'`)
 	assert.Contains(t, got, "Check status")
