@@ -661,7 +661,7 @@ func TestDesktopService_RepullVMImage(t *testing.T) {
 	require.NoError(t, err)
 	require.ErrorContains(t, unconfigured.RepullVMImage(t.Context()), "image fetcher is not configured")
 
-	// Fetcher failure clears progress and returns error.
+	// Fetcher failure clears progress, preserves previous ImagePath, and returns error.
 	failSvc, err := NewDesktopService(DesktopServiceConfig{
 		Driver:         &fakeVMDriver{},
 		Fetcher:        &fakeImageFetcher{err: errors.New("network down")},
@@ -669,7 +669,11 @@ func TestDesktopService_RepullVMImage(t *testing.T) {
 		ImageDir:       t.TempDir(),
 	})
 	require.NoError(t, err)
+	failSvc.mu.Lock()
+	failSvc.vmCfg.ImagePath = "/tmp/previous-valid.qcow2"
+	failSvc.mu.Unlock()
 	require.ErrorContains(t, failSvc.RepullVMImage(t.Context()), "fetch VM image")
+	assert.Equal(t, "/tmp/previous-valid.qcow2", failSvc.currentVMConfig().ImagePath)
 	assert.Nil(t, failSvc.Snapshot().Progress)
 }
 

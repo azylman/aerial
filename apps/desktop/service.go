@@ -916,7 +916,7 @@ func (s *DesktopService) GetLogs(ctx context.Context, lines int) ([]string, erro
 	return []string{}, nil
 }
 
-// RepullVMImage clears any cached VM image path and re-downloads the VM image with progress events.
+// RepullVMImage re-downloads the VM image with progress events and refreshes the runtime when supported.
 func (s *DesktopService) RepullVMImage(ctx context.Context) error {
 	if s.fetcher == nil || s.releaseVersion == "" || s.imageDir == "" {
 		return oops.In(errDomain).New("image fetcher is not configured")
@@ -932,10 +932,9 @@ func (s *DesktopService) RepullVMImage(ctx context.Context) error {
 		}
 	}()
 
-	s.mu.Lock()
-	s.vmCfg.ImagePath = ""
+	s.mu.RLock()
 	arch := s.vmCfg.Arch
-	s.mu.Unlock()
+	s.mu.RUnlock()
 
 	s.appendActivityLog("lifecycle", "Re-downloading Aerial VM image...")
 	s.emitProgress(ProgressEvent{
@@ -956,8 +955,40 @@ func (s *DesktopService) RepullVMImage(ctx context.Context) error {
 	}
 	s.mu.Lock()
 	s.vmCfg.ImagePath = path
+	cfg := s.vmCfg
 	s.mu.Unlock()
-	s.appendActivityLog("lifecycle", "VM image re-download completed")
+
+	if refresher, ok := s.driver.(vm.RuntimeRefresher); ok {
+		s.mu.Lock()
+		cancel := s.opCancel
+		s.opCancel = nil
+		s.starting = true
+		s.mu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
+
+		s.appendActivityLog("lifecycle", "Updating Aerial runtime with new VM image...")
+		s.emitProgress(ProgressEvent{
+			Stage:         "refreshing",
+			Indeterminate: true,
+			Message:       "Updating Aerial runtime...",
+			StartedAt:     startedAt,
+		})
+		if err := refresher.RefreshRuntime(context.WithoutCancel(ctx), cfg); err != nil {
+			s.clearProgress()
+			s.appendActivityLog("lifecycle", fmt.Sprintf("Failed to update Aerial runtime: %v", err))
+			return oops.In(errDomain).Wrapf(err, "refresh Aerial runtime")
+		}
+		s.appendActivityLog("lifecycle", "Aerial runtime update completed")
+		ended = true
+		s.endOperation()
+		s.clearProgress()
+		_, _ = s.Status(context.WithoutCancel(ctx))
+		return nil
+	}
+
+	s.appendActivityLog("lifecycle", "VM image downloaded; it will be used the next time a fresh VM is created")
 	ended = true
 	s.endOperation()
 	s.clearProgress()
