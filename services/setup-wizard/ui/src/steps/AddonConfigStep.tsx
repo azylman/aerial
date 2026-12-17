@@ -440,9 +440,6 @@ export default function AddonConfigStep() {
   const [assistantEmail, setAssistantEmail] = useState(() => addonDrafts.google?.assistantEmail ?? '');
   const [enableGmail, setEnableGmail] = useState(() => addonDrafts.google?.enableGmail ?? true);
   const [enableCalendar, setEnableCalendar] = useState(() => addonDrafts.google?.enableCalendar ?? true);
-  const [provisionHeartbeat, setProvisionHeartbeat] = useState(
-    () => addonDrafts.google?.provisionHeartbeat ?? true,
-  );
   const [googleFormDirty, setGoogleFormDirty] = useState(false);
 
   // Bluesky fields
@@ -501,7 +498,6 @@ export default function AddonConfigStep() {
       assistantEmail,
       enableGmail,
       enableCalendar,
-      provisionHeartbeat,
     });
   }, [
     activeAddonForEffect,
@@ -510,7 +506,6 @@ export default function AddonConfigStep() {
     assistantEmail,
     enableGmail,
     enableCalendar,
-    provisionHeartbeat,
     setAddonDraft,
   ]);
 
@@ -888,7 +883,6 @@ export default function AddonConfigStep() {
       if (timezone.trim()) req.timezone = timezone.trim();
       req.enable_gmail = enableGmail;
       req.enable_calendar = enableCalendar;
-      req.provision_heartbeat = provisionHeartbeat;
       return req;
     }
 
@@ -1254,20 +1248,6 @@ export default function AddonConfigStep() {
                     checked={enableCalendar}
                     onChange={(e) => {
                       setEnableCalendar(e.target.checked);
-                      setGoogleFormDirty(true);
-                    }}
-                  />
-                  <span className="switch-track" aria-hidden="true" />
-                </span>
-              </label>
-              <label className="switch-row">
-                <span className="switch-label">Proactively monitor email &amp; calendar</span>
-                <span className="switch">
-                  <input
-                    type="checkbox"
-                    checked={provisionHeartbeat}
-                    onChange={(e) => {
-                      setProvisionHeartbeat(e.target.checked);
                       setGoogleFormDirty(true);
                     }}
                   />

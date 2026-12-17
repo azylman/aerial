@@ -162,6 +162,26 @@ async function installApiMocks(page: Page): Promise<void> {
       }),
     });
   });
+
+  await page.route('**/api/routines/week-ahead', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        status: 'provisioned',
+      }),
+    });
+  });
+
+  await page.route('**/api/routines/proactive', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        status: 'provisioned',
+      }),
+    });
+  });
 }
 
 async function assertNoHorizontalOverflow(page: Page): Promise<void> {
