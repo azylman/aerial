@@ -80,17 +80,18 @@ type BrowserOpener func(url string) error
 
 // ProgressEvent reports image download or VM lifecycle progress to the frontend.
 type ProgressEvent struct {
-	Stage         string  `json:"stage"`
-	Percent       float64 `json:"percent"`
-	Indeterminate bool    `json:"indeterminate,omitempty"`
-	Downloaded    int64   `json:"downloaded,omitempty"`
-	Total         int64   `json:"total,omitempty"`
-	BytesPerSec   int64   `json:"bytes_per_sec,omitempty"`
-	PartIndex     int     `json:"part_index,omitempty"`
-	PartCount     int     `json:"part_count,omitempty"`
-	Message       string  `json:"message,omitempty"`
-	Detail        string  `json:"detail,omitempty"`
-	StartedAt     int64   `json:"started_at,omitempty"`
+	Stage          string  `json:"stage"`
+	Percent        float64 `json:"percent"`
+	Indeterminate  bool    `json:"indeterminate,omitempty"`
+	NonCancellable bool    `json:"non_cancellable,omitempty"`
+	Downloaded     int64   `json:"downloaded,omitempty"`
+	Total          int64   `json:"total,omitempty"`
+	BytesPerSec    int64   `json:"bytes_per_sec,omitempty"`
+	PartIndex      int     `json:"part_index,omitempty"`
+	PartCount      int     `json:"part_count,omitempty"`
+	Message        string  `json:"message,omitempty"`
+	Detail         string  `json:"detail,omitempty"`
+	StartedAt      int64   `json:"started_at,omitempty"`
 }
 
 type stageReporter interface {
@@ -916,7 +917,7 @@ func (s *DesktopService) GetLogs(ctx context.Context, lines int) ([]string, erro
 	return []string{}, nil
 }
 
-// RepullVMImage clears any cached VM image path and re-downloads the VM image with progress events.
+// RepullVMImage re-downloads the VM image with progress events and refreshes the runtime when supported.
 func (s *DesktopService) RepullVMImage(ctx context.Context) error {
 	if s.fetcher == nil || s.releaseVersion == "" || s.imageDir == "" {
 		return oops.In(errDomain).New("image fetcher is not configured")
@@ -932,10 +933,9 @@ func (s *DesktopService) RepullVMImage(ctx context.Context) error {
 		}
 	}()
 
-	s.mu.Lock()
-	s.vmCfg.ImagePath = ""
+	s.mu.RLock()
 	arch := s.vmCfg.Arch
-	s.mu.Unlock()
+	s.mu.RUnlock()
 
 	s.appendActivityLog("lifecycle", "Re-downloading Aerial VM image...")
 	s.emitProgress(ProgressEvent{
@@ -955,9 +955,44 @@ func (s *DesktopService) RepullVMImage(ctx context.Context) error {
 		return oops.In(errDomain).Wrapf(err, "fetch VM image")
 	}
 	s.mu.Lock()
+	if s.opCancel == nil || opCtx.Err() != nil {
+		s.mu.Unlock()
+		ended = true
+		return s.handleCanceledOp()
+	}
 	s.vmCfg.ImagePath = path
+	cfg := s.vmCfg
+	refresher, isRefresher := s.driver.(vm.RuntimeRefresher)
+	var cancel context.CancelFunc
+	if isRefresher {
+		cancel, s.opCancel, s.starting = s.opCancel, nil, true
+	}
 	s.mu.Unlock()
-	s.appendActivityLog("lifecycle", "VM image re-download completed")
+	if cancel != nil {
+		cancel()
+	}
+	if isRefresher {
+		s.appendActivityLog("lifecycle", "Updating Aerial runtime with new VM image...")
+		s.emitProgress(ProgressEvent{
+			Stage:         "refreshing",
+			Indeterminate: true,
+			Message:       "Updating Aerial runtime...",
+			StartedAt:     startedAt,
+		})
+		if err := refresher.RefreshRuntime(context.WithoutCancel(ctx), cfg); err != nil {
+			s.clearProgress()
+			s.appendActivityLog("lifecycle", fmt.Sprintf("Failed to update Aerial runtime: %v", err))
+			return oops.In(errDomain).Wrapf(err, "refresh Aerial runtime")
+		}
+		s.appendActivityLog("lifecycle", "Aerial runtime update completed")
+		ended = true
+		s.endOperation()
+		s.clearProgress()
+		_, _ = s.Status(context.WithoutCancel(ctx))
+		return nil
+	}
+
+	s.appendActivityLog("lifecycle", "VM image downloaded; it will be used the next time a fresh VM is created")
 	ended = true
 	s.endOperation()
 	s.clearProgress()
@@ -1417,6 +1452,9 @@ func (s *DesktopService) downloadProgressCallback(startedAt int64) installer.Pro
 
 func (s *DesktopService) emitProgress(ev ProgressEvent) {
 	s.mu.Lock()
+	if s.opCancel == nil {
+		ev.NonCancellable = true
+	}
 	cp := ev
 	s.progress = &cp
 	emitter := s.emitter

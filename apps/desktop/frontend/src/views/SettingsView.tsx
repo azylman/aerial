@@ -175,6 +175,7 @@ export default function SettingsView({
   const configRepoURL = useDesktopStore((s) => s.configRepoURL);
   const versionInfo = useDesktopStore((s) => s.versionInfo);
   const busyAction = useDesktopStore((s) => s.busyAction);
+  const progress = useDesktopStore((s) => s.progress);
   const logsOpen = useDesktopStore((s) => s.logsOpen);
   const errorMessage = useDesktopStore((s) => s.errorMessage);
 
@@ -182,7 +183,9 @@ export default function SettingsView({
 
   const isBusy = busyAction !== null;
   const isCancellable =
-    busyAction === 'install' || busyAction === 'start' || busyAction === 'repull';
+    (busyAction === 'install' || busyAction === 'start' || busyAction === 'repull') &&
+    progress?.non_cancellable !== true &&
+    progress?.stage !== 'refreshing';
 
   return (
     <main className="settings-shell">

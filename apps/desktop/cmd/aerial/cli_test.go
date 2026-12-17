@@ -100,6 +100,22 @@ func (f *fakeDriver) TailLogs(_ context.Context, lines int) ([]string, error) {
 	return f.logs, f.logsErr
 }
 
+type fakeRefreshDriver struct {
+	*fakeDriver
+	refreshErr    error
+	refreshCalled bool
+	refreshedCfg  vm.VMConfig
+}
+
+func (f *fakeRefreshDriver) RefreshRuntime(_ context.Context, cfg vm.VMConfig) error {
+	f.refreshCalled = true
+	f.refreshedCfg = cfg
+	if f.onLog != nil {
+		f.onLog("refreshing with http://127.0.0.1:30090/?token=secret456")
+	}
+	return f.refreshErr
+}
+
 type fakeImageFetcher struct {
 	path      string
 	err       error
@@ -980,4 +996,328 @@ func TestCLI_SubcommandErrorPaths(t *testing.T) {
 		assert.Error(t, cli.Run(t.Context(), []string{"logs", "--bad"}))
 		assert.Error(t, cli.Run(t.Context(), []string{"reset", "--bad"}))
 	})
+}
+
+func newTestCLIWithRefreshDriver(t *testing.T, drv *fakeRefreshDriver, fetcher *fakeImageFetcher) testCLIHarness {
+	t.Helper()
+	h := newTestCLI(t, drv.fakeDriver, fetcher)
+	h.cli.driverFactory = func(onLog func(string)) (vm.VMDriver, error) {
+		drv.onLog = onLog
+		return drv, nil
+	}
+	return h
+}
+
+func TestCLI_Refresh_HappyPath(t *testing.T) {
+	t.Parallel()
+
+	drv := &fakeRefreshDriver{
+		fakeDriver: &fakeDriver{
+			status: vm.VMStatus{State: vm.VMStateRunning},
+		},
+	}
+	fetcher := &fakeImageFetcher{
+		path:      "/tmp/aerial-k3s-amd64-v0.9.0.qcow2",
+		emitBytes: true,
+	}
+	h := newTestCLIWithRefreshDriver(t, drv, fetcher)
+
+	// Seed an older persisted VM version to verify it is updated to c.vmReleaseVersion.
+	require.NoError(t, h.cli.saveConfig(PersistedConfig{
+		WizardBind:       "127.0.0.1",
+		Profile:          "compact",
+		VMReleaseVersion: "v0.8.0",
+		Applied:          false,
+	}))
+
+	err := h.cli.Run(t.Context(), []string{"refresh"})
+	require.NoError(t, err)
+
+	assert.True(t, fetcher.called)
+	assert.Equal(t, "v0.9.0", fetcher.version)
+	assert.Equal(t, "amd64", fetcher.arch)
+	assert.True(t, drv.refreshCalled)
+	assert.Equal(t, "qemu", drv.refreshedCfg.VMType)
+	assert.Equal(t, "/tmp/aerial-k3s-amd64-v0.9.0.qcow2", drv.refreshedCfg.ImagePath)
+	assert.Equal(t, "127.0.0.1", drv.refreshedCfg.WizardHostIP)
+
+	saved, err := h.cli.loadConfig()
+	require.NoError(t, err)
+	assert.Equal(t, "v0.9.0", saved.VMReleaseVersion)
+	assert.True(t, saved.Applied)
+
+	assert.Equal(t, "Aerial VM runtime refreshed (vm: v0.9.0).\n", h.stdout.String())
+	errOut := h.stderr.String()
+	assert.Contains(t, errOut, "Downloading VM image: 50%")
+	assert.Contains(t, errOut, "Downloading VM image: 100%")
+	assert.NotContains(t, errOut, "secret456")
+	assert.Contains(t, errOut, "token=[REDACTED]")
+}
+
+func TestCLI_Refresh_VMVersionOverride(t *testing.T) {
+	t.Parallel()
+
+	drv := &fakeRefreshDriver{
+		fakeDriver: &fakeDriver{
+			status: vm.VMStatus{State: vm.VMStateStopped},
+		},
+	}
+	fetcher := &fakeImageFetcher{
+		path: "/tmp/aerial-k3s-amd64-v1.0.0.qcow2",
+	}
+	h := newTestCLIWithRefreshDriver(t, drv, fetcher)
+
+	err := h.cli.Run(t.Context(), []string{"refresh", "--vm-version", "v1.0.0", "--no-progress"})
+	require.NoError(t, err)
+
+	assert.True(t, fetcher.called)
+	assert.Equal(t, "v1.0.0", fetcher.version)
+	assert.True(t, drv.refreshCalled)
+	assert.Equal(t, "/tmp/aerial-k3s-amd64-v1.0.0.qcow2", drv.refreshedCfg.ImagePath)
+
+	saved, err := h.cli.loadConfig()
+	require.NoError(t, err)
+	assert.Equal(t, "v1.0.0", saved.VMReleaseVersion)
+	assert.True(t, saved.Applied)
+	assert.Equal(t, "Aerial VM runtime refreshed (vm: v1.0.0).\n", h.stdout.String())
+	assert.Empty(t, h.stderr.String())
+}
+
+func TestCLI_Refresh_NotInstalled(t *testing.T) {
+	t.Parallel()
+
+	for _, state := range []vm.VMState{"", vm.VMStateNotInstalled} {
+		drv := &fakeRefreshDriver{
+			fakeDriver: &fakeDriver{
+				status: vm.VMStatus{State: state},
+			},
+		}
+		fetcher := &fakeImageFetcher{path: "/tmp/img.qcow2"}
+		h := newTestCLIWithRefreshDriver(t, drv, fetcher)
+
+		err := h.cli.Run(t.Context(), []string{"refresh", "--no-progress"})
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "aerial up")
+		assert.False(t, fetcher.called)
+		assert.False(t, drv.refreshCalled)
+	}
+}
+
+func TestCLI_Refresh_FetchFailureDoesNotRefreshOrOverwriteConfig(t *testing.T) {
+	t.Parallel()
+
+	drv := &fakeRefreshDriver{
+		fakeDriver: &fakeDriver{
+			status: vm.VMStatus{State: vm.VMStateRunning},
+		},
+	}
+	fetcher := &fakeImageFetcher{
+		err: errors.New("download timeout"),
+	}
+	h := newTestCLIWithRefreshDriver(t, drv, fetcher)
+
+	require.NoError(t, h.cli.saveConfig(PersistedConfig{
+		WizardBind:       "0.0.0.0",
+		Profile:          "standard",
+		VMReleaseVersion: "v0.8.0",
+		Applied:          true,
+	}))
+
+	err := h.cli.Run(t.Context(), []string{"refresh", "--vm-version", "v1.0.0", "--no-progress"})
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "fetch VM image")
+	assert.False(t, drv.refreshCalled)
+
+	saved, err := h.cli.loadConfig()
+	require.NoError(t, err)
+	assert.Equal(t, "v0.8.0", saved.VMReleaseVersion)
+}
+
+func TestCLI_Refresh_UnsupportedDriver(t *testing.T) {
+	t.Parallel()
+
+	drv := &fakeDriver{
+		status: vm.VMStatus{State: vm.VMStateRunning},
+	}
+	fetcher := &fakeImageFetcher{path: "/tmp/img.qcow2"}
+	h := newTestCLI(t, drv, fetcher)
+
+	err := h.cli.Run(t.Context(), []string{"refresh", "--no-progress"})
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "does not support runtime refresh")
+	assert.False(t, fetcher.called)
+}
+
+func TestCLI_Refresh_ErrorPaths(t *testing.T) {
+	t.Parallel()
+
+	t.Run("bad flag and empty vm-version", func(t *testing.T) {
+		t.Parallel()
+		h := newTestCLIWithRefreshDriver(t, &fakeRefreshDriver{fakeDriver: &fakeDriver{}}, &fakeImageFetcher{})
+		assert.Error(t, h.cli.Run(t.Context(), []string{"refresh", "--unknown"}))
+		assert.ErrorContains(t, h.cli.Run(t.Context(), []string{"refresh", "--vm-version", "   "}), "vm-version cannot be empty")
+	})
+
+	t.Run("preflight failure", func(t *testing.T) {
+		t.Parallel()
+		drv := &fakeRefreshDriver{fakeDriver: &fakeDriver{status: vm.VMStatus{State: vm.VMStateRunning}}}
+		fetcher := &fakeImageFetcher{path: "/tmp/img.qcow2"}
+		h := newTestCLIWithRefreshDriver(t, drv, fetcher)
+		h.cli.preflight = func(vm.LinuxPreflightOptions) error {
+			return errors.New("/dev/kvm missing")
+		}
+		err := h.cli.Run(t.Context(), []string{"refresh"})
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "/dev/kvm missing")
+		assert.False(t, fetcher.called)
+		assert.False(t, drv.refreshCalled)
+	})
+
+	t.Run("driver factory, status, and refresh errors", func(t *testing.T) {
+		t.Parallel()
+		h := newTestCLI(t, &fakeDriver{}, &fakeImageFetcher{})
+		h.cli.driverFactory = func(func(string)) (vm.VMDriver, error) {
+			return nil, errors.New("limactl missing")
+		}
+		assert.ErrorContains(t, h.cli.Run(t.Context(), []string{"refresh"}), "limactl missing")
+
+		drv := &fakeRefreshDriver{
+			fakeDriver: &fakeDriver{
+				status:    vm.VMStatus{State: vm.VMStateRunning},
+				statusErr: errors.New("status boom"),
+			},
+		}
+		h2 := newTestCLIWithRefreshDriver(t, drv, &fakeImageFetcher{path: "/tmp/img.qcow2"})
+		assert.ErrorContains(t, h2.cli.Run(t.Context(), []string{"refresh"}), "status boom")
+
+		drv.statusErr = nil
+		drv.refreshErr = errors.New("refresh boom")
+		assert.ErrorContains(t, h2.cli.Run(t.Context(), []string{"refresh", "--no-progress"}), "refresh boom")
+	})
+}
+
+func TestCLI_Refresh_ResumesAfterInstanceDeletedOnFailure(t *testing.T) {
+	t.Parallel()
+
+	drv := &fakeRefreshDriver{
+		fakeDriver: &fakeDriver{
+			status:     vm.VMStatus{State: vm.VMStateRunning},
+			wizardURL:  "http://127.0.0.1:30090/",
+			restartErr: nil,
+		},
+		refreshErr: errors.New("limactl start failed after delete"),
+	}
+	fetcher := &fakeImageFetcher{
+		path: "/tmp/aerial-k3s-amd64-v1.0.0.qcow2",
+	}
+	h := newTestCLIWithRefreshDriver(t, drv, fetcher)
+
+	require.NoError(t, h.cli.saveConfig(PersistedConfig{
+		WizardBind:       "127.0.0.1",
+		Profile:          "standard",
+		VMReleaseVersion: "v0.8.0",
+		Applied:          true,
+	}))
+
+	err := h.cli.Run(t.Context(), []string{"refresh", "--vm-version", "v1.0.0", "--no-progress"})
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "limactl start failed after delete")
+
+	midCfg, err := h.cli.loadConfig()
+	require.NoError(t, err)
+	assert.Equal(t, "v1.0.0", midCfg.PendingRefreshVMVersion)
+	assert.Equal(t, "v0.8.0", midCfg.VMReleaseVersion)
+
+	// Simulate the old Lima instance having been deleted before failure; retry without --vm-version.
+	drv.status = vm.VMStatus{State: vm.VMStateNotInstalled}
+	drv.refreshErr = nil
+	drv.refreshCalled = false
+	fetcher.called = false
+	fetcher.version = ""
+
+	require.NoError(t, h.cli.Run(t.Context(), []string{"refresh", "--no-progress"}))
+	assert.True(t, fetcher.called)
+	assert.Equal(t, "v1.0.0", fetcher.version)
+	assert.False(t, drv.refreshCalled)
+	assert.Equal(t, "/tmp/aerial-k3s-amd64-v1.0.0.qcow2", drv.startedCfg.ImagePath)
+
+	doneCfg, err := h.cli.loadConfig()
+	require.NoError(t, err)
+	assert.Equal(t, "v1.0.0", doneCfg.VMReleaseVersion)
+	assert.Empty(t, doneCfg.PendingRefreshVMVersion)
+	assert.True(t, doneCfg.Applied)
+	assert.Equal(t, "Aerial VM runtime refreshed (vm: v1.0.0).\n", h.stdout.String())
+}
+
+func TestCLI_Up_ResumesPendingRefreshAfterInstanceDeleted(t *testing.T) {
+	t.Parallel()
+
+	drv := &fakeDriver{
+		status:    vm.VMStatus{State: vm.VMStateNotInstalled},
+		wizardURL: "http://127.0.0.1:30090/",
+	}
+	fetcher := &fakeImageFetcher{
+		path: "/tmp/aerial-k3s-amd64-v1.0.0.qcow2",
+	}
+	h := newTestCLI(t, drv, fetcher)
+
+	require.NoError(t, h.cli.saveConfig(PersistedConfig{
+		WizardBind:              "127.0.0.1",
+		Profile:                 "standard",
+		VMReleaseVersion:        "v0.8.0",
+		PendingRefreshVMVersion: "v1.0.0",
+		Applied:                 true,
+	}))
+
+	require.NoError(t, h.cli.Run(t.Context(), []string{"up", "--no-progress"}))
+	assert.True(t, fetcher.called)
+	assert.Equal(t, "v1.0.0", fetcher.version)
+	assert.Equal(t, "/tmp/aerial-k3s-amd64-v1.0.0.qcow2", drv.startedCfg.ImagePath)
+
+	saved, err := h.cli.loadConfig()
+	require.NoError(t, err)
+	assert.Equal(t, "v1.0.0", saved.VMReleaseVersion)
+	assert.Empty(t, saved.PendingRefreshVMVersion)
+	assert.True(t, saved.Applied)
+}
+
+func TestCLI_Reset_ClearsPendingRefreshTarget(t *testing.T) {
+	t.Parallel()
+
+	drv := &fakeRefreshDriver{
+		fakeDriver: &fakeDriver{
+			status:    vm.VMStatus{State: vm.VMStateNotInstalled},
+			wizardURL: "http://127.0.0.1:30090/",
+		},
+	}
+	fetcher := &fakeImageFetcher{path: "/tmp/aerial-k3s-amd64-v0.8.0.qcow2"}
+	h := newTestCLIWithRefreshDriver(t, drv, fetcher)
+
+	require.NoError(t, h.cli.saveConfig(PersistedConfig{
+		WizardBind:              "127.0.0.1",
+		Profile:                 "compact",
+		VMReleaseVersion:        "v0.8.0",
+		PendingRefreshVMVersion: "v1.0.0",
+		Applied:                 true,
+	}))
+
+	require.NoError(t, h.cli.Run(t.Context(), []string{"reset", "--yes"}))
+	assert.True(t, drv.resetCalled)
+
+	afterReset, err := h.cli.loadConfig()
+	require.NoError(t, err)
+	assert.Empty(t, afterReset.PendingRefreshVMVersion)
+	assert.Equal(t, "v0.8.0", afterReset.VMReleaseVersion)
+	assert.Equal(t, "127.0.0.1", afterReset.WizardBind)
+	assert.Equal(t, "compact", afterReset.Profile)
+
+	// Subsequent refresh must reject as not installed; subsequent up must fetch v0.8.0.
+	err = h.cli.Run(t.Context(), []string{"refresh", "--no-progress"})
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "aerial up")
+	assert.False(t, fetcher.called)
+
+	require.NoError(t, h.cli.Run(t.Context(), []string{"up", "--no-progress"}))
+	assert.True(t, fetcher.called)
+	assert.Equal(t, "v0.8.0", fetcher.version)
 }

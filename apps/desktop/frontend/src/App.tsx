@@ -216,6 +216,7 @@ export function App({
   const setupComplete = useDesktopStore((s) => s.setupComplete);
   const wizard = useDesktopStore((s) => s.wizard);
   const busyAction = useDesktopStore((s) => s.busyAction);
+  const progress = useDesktopStore((s) => s.progress);
   const errorMessage = useDesktopStore((s) => s.errorMessage);
 
   const [cancelling, setCancelling] = useState(false);
@@ -399,10 +400,15 @@ export function App({
   }
 
   async function handleCancelOperation() {
-    cancelRequestedRef.current = true;
     setCancelling(true);
     try {
-      await bridge.cancelOperation();
+      const cancelled = await bridge.cancelOperation();
+      if (cancelled) {
+        cancelRequestedRef.current = true;
+      } else {
+        cancelRequestedRef.current = false;
+        setCancelling(false);
+      }
     } catch (err: unknown) {
       cancelRequestedRef.current = false;
       setCancelling(false);
@@ -527,7 +533,9 @@ export function App({
   const isRunning = status.state === 'running';
   const isBusy = busyAction !== null;
   const isCancellable =
-    busyAction === 'install' || busyAction === 'start' || busyAction === 'repull';
+    (busyAction === 'install' || busyAction === 'start' || busyAction === 'repull') &&
+    progress?.non_cancellable !== true &&
+    progress?.stage !== 'refreshing';
   const isFreshInstall = statusLoaded && (status.state === 'not_installed' || busyAction === 'install');
   const showUpdateBanner = updateInfo?.update_available === true && !updateDismissed;
   const hasDiscordLink = Boolean(wizard?.discord_channel_url || wizard?.discord_web_url);
