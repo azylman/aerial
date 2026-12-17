@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/azylman/aerial/apps/desktop/internal/installer"
 	"github.com/azylman/aerial/apps/desktop/internal/vm"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -189,6 +190,53 @@ func TestDesktopService_RepullVMImage_CancelDisabledDuringRefresh(t *testing.T) 
 	close(driver.refreshRelease)
 	require.NoError(t, <-errCh)
 	assert.Equal(t, vm.VMStateRunning, svc.Snapshot().Status.State)
+	assert.Empty(t, svc.Snapshot().ActiveOp)
+	assert.Nil(t, svc.Snapshot().Progress)
+}
+
+type cancelIgnoringFetcher struct {
+	started chan struct{}
+	path    string
+}
+
+func (f *cancelIgnoringFetcher) Fetch(ctx context.Context, _, _, _ string, _ installer.ProgressFunc) (string, error) {
+	close(f.started)
+	<-ctx.Done()
+	return f.path, nil
+}
+
+func TestDesktopService_RepullVMImage_CancelAcceptedAtEndOfFetchSkipsRefresh(t *testing.T) {
+	t.Parallel()
+
+	driver := &fakeRefresherDriver{
+		fakeVMDriver: fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}},
+	}
+	fetcher := &cancelIgnoringFetcher{
+		started: make(chan struct{}),
+		path:    "/tmp/new-runtime.qcow2",
+	}
+	svc, err := NewDesktopService(DesktopServiceConfig{
+		Driver:         driver,
+		Fetcher:        fetcher,
+		ReleaseVersion: "v0.2.0",
+		ImageDir:       t.TempDir(),
+	})
+	require.NoError(t, err)
+	svc.mu.Lock()
+	svc.vmCfg.ImagePath = "/tmp/existing-image.qcow2"
+	svc.mu.Unlock()
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- svc.RepullVMImage(t.Context())
+	}()
+
+	<-fetcher.started
+	assert.True(t, svc.CancelOperation())
+
+	require.ErrorIs(t, <-errCh, context.Canceled)
+	assert.Equal(t, 0, driver.refreshCalls)
+	assert.Equal(t, "/tmp/existing-image.qcow2", svc.currentVMConfig().ImagePath)
 	assert.Empty(t, svc.Snapshot().ActiveOp)
 	assert.Nil(t, svc.Snapshot().Progress)
 }

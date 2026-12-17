@@ -955,20 +955,23 @@ func (s *DesktopService) RepullVMImage(ctx context.Context) error {
 		return oops.In(errDomain).Wrapf(err, "fetch VM image")
 	}
 	s.mu.Lock()
+	if s.opCancel == nil || opCtx.Err() != nil {
+		s.mu.Unlock()
+		ended = true
+		return s.handleCanceledOp()
+	}
 	s.vmCfg.ImagePath = path
 	cfg := s.vmCfg
+	refresher, isRefresher := s.driver.(vm.RuntimeRefresher)
+	var cancel context.CancelFunc
+	if isRefresher {
+		cancel, s.opCancel, s.starting = s.opCancel, nil, true
+	}
 	s.mu.Unlock()
-
-	if refresher, ok := s.driver.(vm.RuntimeRefresher); ok {
-		s.mu.Lock()
-		cancel := s.opCancel
-		s.opCancel = nil
-		s.starting = true
-		s.mu.Unlock()
-		if cancel != nil {
-			cancel()
-		}
-
+	if cancel != nil {
+		cancel()
+	}
+	if isRefresher {
 		s.appendActivityLog("lifecycle", "Updating Aerial runtime with new VM image...")
 		s.emitProgress(ProgressEvent{
 			Stage:         "refreshing",
