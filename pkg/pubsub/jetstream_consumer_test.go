@@ -1048,3 +1048,38 @@ func TestJetStreamBus_SubscribeWithOptions_RecreatePreservesMaxAckPending(t *tes
 	})
 	assert.Equal(t, 1, info.Config.MaxAckPending, "recreated consumer MaxAckPending")
 }
+
+func TestJetStreamBus_SubscribeWithOptions_RecoverReappliesMaxAckPending(t *testing.T) {
+	t.Parallel()
+	const subj, durable = "aerial.events.maxack.recover", "maxack-recover"
+	bus := newServerBus(t)
+
+	handler, handled := recordingHandler("", nil)
+	sub, err := bus.SubscribeWithOptions(t.Context(), subj, durable, handler, SubscribeOptions{MaxAckPending: 1})
+	require.NoError(t, err, "SubscribeWithOptions")
+	t.Cleanup(func() { _ = sub.Unsubscribe() })
+
+	publishAll(t, bus, subj, "m1")
+	require.Equal(t, handledMsg{"m1", 1}, receive(t, handled, 1)[0])
+	awaitConsumer(t, bus, StreamAerialEvents, durable, func(ci *nats.ConsumerInfo) bool {
+		return ci.AckFloor.Stream == 1 && ci.NumWaiting == 1
+	})
+
+	// Simulate an older pod recreating the compatible consumer without MaxAckPending: 1.
+	replaceConsumer(t, bus, &nats.ConsumerConfig{
+		Durable:       durable,
+		FilterSubject: subj,
+		AckPolicy:     nats.AckExplicitPolicy,
+		AckWait:       durableAckWait,
+		DeliverPolicy: nats.DeliverByStartSequencePolicy,
+		OptStartSeq:   2,
+	})
+
+	publishAll(t, bus, subj, "m2")
+	assert.Equal(t, handledMsg{"m2", 1}, receive(t, handled, 1)[0])
+
+	info := awaitConsumer(t, bus, StreamAerialEvents, durable, func(ci *nats.ConsumerInfo) bool {
+		return ci.AckFloor.Stream == 2 && ci.Config.MaxAckPending == 1
+	})
+	assert.Equal(t, 1, info.Config.MaxAckPending, "recovered consumer MaxAckPending")
+}

@@ -193,25 +193,8 @@ func readConsumer(ctx context.Context, stream jetstream.Stream, durable string) 
 	return cons.CachedInfo(), cons, nil
 }
 
-// ensureDurableConsumer makes sure a durable pull consumer filtering subject
-// exists and returns its stream and a handle to it. A compatible consumer is
-// left untouched. One with a different filter is deleted and recreated
-// starting right after its ack floor: a consumer's filter cannot be changed in
-// place. Nothing at or below the floor is redelivered and no unacked message is
-// skipped. On WorkQueue streams acked messages are already gone; on limits
-// streams messages acked out of order above the floor may be redelivered, so
-// delivery stays at-least-once and handlers must be idempotent. A durable held
-// by a push consumer fails with the server's not-a-pull-consumer error.
-//
-// This startup filter change is the only place the bus ever deletes a
-// consumer; subscription recovery never does (see jsSubscription.recover).
-//
-// Concurrent recreations are tolerated but not serialized: JetStream has no
-// conditional delete, so two pods that both read the old consumer may each
-// delete and recreate it. On a lost creation race the winner is re-read and
-// bound only if compatible; the cost is redelivery of messages acked in that
-// window, which the at-least-once contract above already requires handlers to
-// absorb.
+// applyMaxAckPending updates cons in-place when opts specifies a positive
+// MaxAckPending that differs from info.Config.MaxAckPending.
 func applyMaxAckPending(ctx context.Context, stream jetstream.Stream, name, durable string, info *jetstream.ConsumerInfo, cons jetstream.Consumer, opts SubscribeOptions) (jetstream.Consumer, error) {
 	if opts.MaxAckPending <= 0 || info.Config.MaxAckPending == opts.MaxAckPending {
 		return cons, nil
@@ -225,6 +208,27 @@ func applyMaxAckPending(ctx context.Context, stream jetstream.Stream, name, dura
 	return updated, nil
 }
 
+// ensureDurableConsumer makes sure a durable pull consumer filtering subject
+// exists and returns its stream and a handle to it. A compatible consumer is
+// left untouched unless opts.MaxAckPending > 0 differs from its current
+// MaxAckPending, in which case it is updated in-place via UpdateConsumer. One
+// with a different filter is deleted and recreated starting right after its ack
+// floor: a consumer's filter cannot be changed in place. Nothing at or below
+// the floor is redelivered and no unacked message is skipped. On WorkQueue
+// streams acked messages are already gone; on limits streams messages acked out
+// of order above the floor may be redelivered, so delivery stays at-least-once
+// and handlers must be idempotent. A durable held by a push consumer fails with
+// the server's not-a-pull-consumer error.
+//
+// This startup filter change is the only place the bus ever deletes a
+// consumer; subscription recovery never does (see jsSubscription.recover).
+//
+// Concurrent recreations are tolerated but not serialized: JetStream has no
+// conditional delete, so two pods that both read the old consumer may each
+// delete and recreate it. On a lost creation race the winner is re-read and
+// bound only if compatible; the cost is redelivery of messages acked in that
+// window, which the at-least-once contract above already requires handlers to
+// absorb.
 func (b *JetStreamBus) ensureDurableConsumer(ctx context.Context, subject, durable string, opts SubscribeOptions) (jetstream.Stream, jetstream.Consumer, error) {
 	name, err := b.jet.StreamNameBySubject(ctx, subject)
 	var stream jetstream.Stream
@@ -445,7 +449,13 @@ func (s *jsSubscription) recover(subCtx context.Context, cause error) bool {
 		info, cons, err := readConsumer(ctx, s.stream, s.durable)
 		switch {
 		case err == nil && durableCompatible(info.Config, s.subject):
-			if s.restart(cons) {
+			updated, updateErr := applyMaxAckPending(ctx, s.stream, name, s.durable, info, cons, s.opts)
+			if updateErr != nil {
+				log.Printf("[pubsub] warning: updating consumer %s/%s: %v", name, s.durable, updateErr)
+				missing = false
+				break
+			}
+			if s.restart(updated) {
 				log.Printf("[pubsub] consumer %s/%s consuming again", name, s.durable)
 				return true
 			}
