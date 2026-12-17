@@ -7,6 +7,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/itchyny/gojq"
 	"github.com/stretchr/testify/assert"
@@ -613,6 +614,15 @@ func TestShapeSSEBody_ScannerError(t *testing.T) {
 	assert.Len(t, out, len(longLine), "expected out to equal longLine on error")
 }
 
+func TestShapeSSEStream_Wrapper(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	in := strings.NewReader("data: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[{\"name\":\"t1\"},{\"name\":\"t2\"}]}}\n\n")
+	err := mcp.ShapeSSEStream(context.Background(), in, &buf, "tools/list", "", nil, env.ServerPolicy{DisabledTools: map[string]bool{"t2": true}})
+	require.NoError(t, err)
+	assert.NotContains(t, buf.String(), `"t2"`)
+}
+
 func TestBuildJSONRPCErrorResponse(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -631,6 +641,226 @@ func TestBuildJSONRPCErrorResponse(t *testing.T) {
 			t.Parallel()
 			got := mcp.BuildJSONRPCErrorResponse(tc.reqID, tc.code, tc.msg)
 			assert.Contains(t, string(got), tc.wantSub)
+		})
+	}
+}
+
+func TestAnnotateCalendarWeekdays_JSON(t *testing.T) {
+	t.Parallel()
+	la, err := time.LoadLocation("America/Los_Angeles")
+	require.NoError(t, err)
+
+	tests := []struct {
+		name        string
+		rawResp     string
+		wantSubs    []string
+		dontWantSub string
+	}{
+		{
+			name:    "RFC3339 with offset injects start_weekday and end_weekday",
+			rawResp: `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{\"items\":[{\"summary\":\"Standup\",\"start\":{\"dateTime\":\"2026-12-18T14:00:00-08:00\"},\"end\":{\"dateTime\":\"2026-12-18T15:00:00-08:00\"}}]}"}]}}`,
+			wantSubs: []string{
+				`\"start_weekday\":\"Friday\"`,
+				`\"end_weekday\":\"Friday\"`,
+			},
+		},
+		{
+			name:    "RFC3339 respects timestamp offset across midnight UTC",
+			rawResp: `{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"{\"events\":[{\"start\":{\"dateTime\":\"2026-12-18T23:30:00-08:00\"},\"end\":{\"dateTime\":\"2026-12-19T00:30:00-08:00\"}}]}"}]}}`,
+			wantSubs: []string{
+				`\"start_weekday\":\"Friday\"`,
+				`\"end_weekday\":\"Saturday\"`,
+			},
+		},
+		{
+			name:    "date-only all-day event uses local timezone",
+			rawResp: `{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"{\"items\":[{\"summary\":\"Holiday\",\"start\":{\"date\":\"2026-12-18\"},\"end\":{\"date\":\"2026-12-21\"}}]}"}]}}`,
+			wantSubs: []string{
+				`\"start_weekday\":\"Friday\"`,
+				`\"end_weekday\":\"Monday\"`,
+			},
+		},
+		{
+			name:    "flat string start/end fields supported",
+			rawResp: `{"jsonrpc":"2.0","id":4,"result":{"content":[{"type":"text","text":"[{\"start\":\"2026-12-18T09:00:00Z\",\"end\":\"2026-12-19\"}]"}]}}`,
+			wantSubs: []string{
+				`\"start_weekday\":\"Friday\"`,
+				`\"end_weekday\":\"Saturday\"`,
+			},
+		},
+		{
+			name:    "JSON-RPC error envelope passed through",
+			rawResp: `{"jsonrpc":"2.0","id":5,"error":{"code":-32000,"message":"upstream err"}}`,
+			wantSubs: []string{
+				`"error":{"code":-32000,"message":"upstream err"}`,
+			},
+		},
+		{
+			name:    "MCP tool isError result passed through",
+			rawResp: `{"jsonrpc":"2.0","id":6,"result":{"isError":true,"content":[{"type":"text","text":"2026-99-99"}]}}`,
+			wantSubs: []string{
+				`"isError":true`,
+			},
+		},
+		{
+			name:    "JSON-RPC batch response annotates weekdays",
+			rawResp: `[{"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"{\"start\":{\"date\":\"2026-12-18\"}}"}]}}]`,
+			wantSubs: []string{
+				`\"start_weekday\":\"Friday\"`,
+			},
+		},
+		{
+			name:    "result without content and non-text content items preserved",
+			rawResp: `[{"jsonrpc":"2.0","id":8,"result":{}},{"jsonrpc":"2.0","id":9,"result":{"content":["raw",{"type":"image","data":"abc"},{"type":"text","text":123},{"type":"text","text":"  "}]}}]`,
+			wantSubs: []string{
+				`"id":8,"jsonrpc":"2.0","result":{}`,
+				`"type":"image"`,
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			out, err := mcp.AnnotateCalendarWeekdays([]byte(tc.rawResp), la)
+			require.NoError(t, err)
+			s := string(out)
+			for _, sub := range tc.wantSubs {
+				assert.Contains(t, s, sub)
+			}
+			if tc.dontWantSub != "" {
+				assert.NotContains(t, s, tc.dontWantSub)
+			}
+		})
+	}
+}
+
+func TestAnnotateCalendarWeekdays_PlainTextAndIdempotency(t *testing.T) {
+	t.Parallel()
+	la, err := time.LoadLocation("America/Los_Angeles")
+	require.NoError(t, err)
+
+	tests := []struct {
+		name     string
+		rawResp  string
+		wantText string
+	}{
+		{
+			name:     "plain text RFC3339 and date-only annotated inline",
+			rawResp:  `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"Events:\n- Standup: 2026-12-18T14:00:00-08:00 to 2026-12-18T15:00:00-08:00\n- All day: 2026-12-19"}]}}`,
+			wantText: "Events:\n- Standup: 2026-12-18T14:00:00-08:00 (Friday) to 2026-12-18T15:00:00-08:00 (Friday)\n- All day: 2026-12-19 (Saturday)",
+		},
+		{
+			name:     "already annotated plain text is idempotent",
+			rawResp:  `{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"- Standup: 2026-12-18T14:00:00-08:00 (Friday)\n- All day: 2026-12-19 (Saturday)"}]}}`,
+			wantText: "- Standup: 2026-12-18T14:00:00-08:00 (Friday)\n- All day: 2026-12-19 (Saturday)",
+		},
+		{
+			name:     "no dates in text leaves text unchanged",
+			rawResp:  `{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"No events found."}]}}`,
+			wantText: "No events found.",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			out, err := mcp.AnnotateCalendarWeekdays([]byte(tc.rawResp), la)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantText, extractFilteredContentText(t, out))
+
+			// Verify idempotency by running a second pass.
+			out2, err := mcp.AnnotateCalendarWeekdays(out, la)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantText, extractFilteredContentText(t, out2))
+		})
+	}
+}
+
+func TestAnnotateCalendarWeekdays_FailClosed(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		rawResp string
+	}{
+		{name: "empty response fails closed", rawResp: ""},
+		{name: "malformed json-rpc envelope fails closed", rawResp: "{bad-json"},
+		{name: "malformed json-rpc batch fails closed", rawResp: "[{bad"},
+		{name: "scalar json-rpc envelope fails closed", rawResp: `"scalar"`},
+		{name: "missing result and error fails closed", rawResp: `{"jsonrpc":"2.0","id":1}`},
+		{name: "non-object result fails closed", rawResp: `{"jsonrpc":"2.0","id":1,"result":"bad"}`},
+		{name: "non-array content fails closed", rawResp: `{"jsonrpc":"2.0","id":1,"result":{"content":"bad"}}`},
+		{name: "malformed json object in text fails closed", rawResp: `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{bad-json"}]}}`},
+		{name: "unparseable JSON dateTime fails closed", rawResp: `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{\"start\":{\"dateTime\":\"2026-13-99T14:00:00-08:00\"}}"}]}}`},
+		{name: "unparseable JSON date fails closed", rawResp: `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{\"start\":{\"date\":\"2026-02-30\"}}"}]}}`},
+		{name: "unparseable JSON flat start fails closed", rawResp: `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{\"start\":\"2026-02-30\"}"}]}}`},
+		{name: "unparseable JSON nested array event fails closed", rawResp: `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"[{\"end\":{\"date\":\"2026-02-30\"}}]"}]}}`},
+		{name: "unparseable JSON-RPC batch item fails closed", rawResp: `[{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"2026-02-30"}]}}]`},
+		{name: "unparseable plain-text timestamp fails closed", rawResp: `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"Event on 2026-13-01T10:00:00Z"}]}}`},
+		{name: "unparseable plain-text date fails closed", rawResp: `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"Event on 2026-02-30"}]}}`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			out, err := mcp.AnnotateCalendarWeekdays([]byte(tc.rawResp), nil)
+			require.Error(t, err)
+			assert.Nil(t, out)
+		})
+	}
+}
+
+func TestShapeResponseBodyForServer_GoogleCalendar(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name        string
+		contentType string
+		server      string
+		tool        string
+		respBody    string
+		wantSub     string
+		wantErr     bool
+	}{
+		{
+			name:        "google get_events json annotates weekdays",
+			contentType: "application/json",
+			server:      "google",
+			tool:        "get_events",
+			respBody:    `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{\"start\":{\"date\":\"2026-12-18\"}}"}]}}`,
+			wantSub:     `\"start_weekday\":\"Friday\"`,
+		},
+		{
+			name:        "google get_events sse annotates weekdays",
+			contentType: "text/event-stream",
+			server:      "google",
+			tool:        "get_events",
+			respBody:    "data: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Event: 2026-12-18\"}]}}\n\n",
+			wantSub:     "Event: 2026-12-18 (Friday)",
+		},
+		{
+			name:        "google get_events sse malformed fails closed",
+			contentType: "text/event-stream",
+			server:      "google",
+			tool:        "get_events",
+			respBody:    "data: {bad-json\n\n",
+			wantErr:     true,
+		},
+		{
+			name:        "non-google get_events leaves dates untouched",
+			contentType: "application/json",
+			server:      "other",
+			tool:        "get_events",
+			respBody:    `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{\"start\":{\"date\":\"2026-12-18\"}}"}]}}`,
+			wantSub:     `{\"start\":{\"date\":\"2026-12-18\"}}`,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			out, err := mcp.ShapeResponseBodyForServer(context.Background(), []byte(tc.respBody), tc.contentType, tc.server, "tools/call", tc.tool, nil, env.ServerPolicy{}, time.UTC)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Contains(t, string(out), tc.wantSub)
 		})
 	}
 }
