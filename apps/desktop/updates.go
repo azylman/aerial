@@ -22,7 +22,7 @@ type CorePinUpdateInfo struct {
 	Pinned          bool     `json:"pinned"`
 	CurrentCommit   string   `json:"current_commit,omitempty"`
 	LatestCommit    string   `json:"latest_commit,omitempty"`
-	UpdateAvailable bool     `json:"update_available"`
+	HasUpdate       bool     `json:"update_available"`
 	ChangedServices []string `json:"changed_services,omitempty"`
 }
 
@@ -222,7 +222,7 @@ func (s *DesktopService) CheckAllUpdates(ctx context.Context) (AllUpdatesStatus,
 		runtimeInfo = installer.VMUpdateInfo{CurrentVersion: s.installedVMVersion()}
 	}
 
-	anyCluster := runtimeInfo.UpdateAvailable || coreInfo.UpdateAvailable
+	anyCluster := runtimeInfo.UpdateAvailable || coreInfo.HasUpdate
 	anyUpdate := desktopInfo.UpdateAvailable || anyCluster
 
 	return AllUpdatesStatus{
@@ -271,7 +271,7 @@ func (s *DesktopService) ApplyClusterUpdates(ctx context.Context) (ClusterUpdate
 		s.appendActivityLog("updates", "Aerial VM runtime updated")
 	}
 
-	if coreInfo.UpdateAvailable {
+	if coreInfo.HasUpdate {
 		s.appendActivityLog("updates", "Updating Aerial Core pin...")
 		coreRes, err := s.applyCorePinUpdate(ctx)
 		if err != nil {

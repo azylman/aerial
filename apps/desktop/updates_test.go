@@ -209,7 +209,7 @@ func TestDesktopService_CheckAllUpdates(t *testing.T) {
 			assert.Equal(t, tc.wantAnyCluster, got.AnyCluster)
 			assert.Equal(t, tc.wantAnyUpdate, got.AnyUpdate)
 			assert.Equal(t, tc.wantCoreAvail, got.Core.Available)
-			assert.Equal(t, tc.wantCoreUpdate, got.Core.UpdateAvailable)
+			assert.Equal(t, tc.wantCoreUpdate, got.Core.HasUpdate)
 			assert.Equal(t, tc.installedVMVer, fetcher.lastVMCheck)
 		})
 	}
@@ -420,7 +420,7 @@ func TestDesktopService_DesktopFeedFailureDegradesAndDoesNotBlockClusterUpdates(
 	assert.False(t, status.Desktop.UpdateAvailable)
 	assert.Equal(t, "desktop/v0.2.0", status.Desktop.CurrentVersion)
 	assert.True(t, status.Runtime.UpdateAvailable)
-	assert.True(t, status.Core.UpdateAvailable)
+	assert.True(t, status.Core.HasUpdate)
 	assert.True(t, status.AnyCluster)
 	assert.True(t, status.AnyUpdate)
 
