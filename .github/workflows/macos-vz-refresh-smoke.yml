@@ -1,0 +1,300 @@
+name: macOS VZ Refresh Smoke Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      old_vm_version:
+        description: 'Legacy VM release tag to boot before refresh (e.g. vm/v0.1.18)'
+        type: string
+        required: false
+        default: 'vm/v0.1.18'
+      new_vm_version:
+        description: 'Target VM release tag to refresh onto (e.g. vm/v0.1.19)'
+        type: string
+        required: false
+        default: 'vm/v0.1.19'
+
+permissions: {}
+
+concurrency:
+  group: macos-vz-refresh-smoke-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  vz-refresh-smoke:
+    name: Apple Silicon VZ Refresh Smoke
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/desktop/go.mod
+          cache: false
+
+      - name: Install and Codesign Bundled Lima (arm64)
+        run: |
+          set -euo pipefail
+          LIMA_VERSION="2.3.1"
+          LIMA_SHA256="79d2b6c357cfd1c4a93ead440d7f545c5b5e159d1c2090c4a2b418cfa4198bc1"
+          WORK_DIR="${RUNNER_TEMP}/vz-smoke"
+          mkdir -p "${WORK_DIR}/lima" "${WORK_DIR}/lima-home" "${WORK_DIR}/images-old" "${WORK_DIR}/images-new"
+          LIMA_TAR="${WORK_DIR}/lima-${LIMA_VERSION}-Darwin-arm64.tar.gz"
+          curl -fsSL "https://github.com/lima-vm/lima/releases/download/v${LIMA_VERSION}/lima-${LIMA_VERSION}-Darwin-arm64.tar.gz" -o "${LIMA_TAR}"
+          echo "${LIMA_SHA256}  ${LIMA_TAR}" | shasum -a 256 -c -
+          tar -xzf "${LIMA_TAR}" -C "${WORK_DIR}/lima"
+          LIMACTL="${WORK_DIR}/lima/bin/limactl"
+          chmod 0755 "${LIMACTL}"
+          codesign --force --sign - --entitlements apps/desktop/build/darwin/entitlements-limactl.plist "${LIMACTL}"
+          codesign -d --entitlements - "${LIMACTL}" 2>&1 | grep -q "com.apple.security.virtualization"
+          "${LIMACTL}" --version
+          echo "WORK_DIR=${WORK_DIR}" >> "${GITHUB_ENV}"
+          echo "LIMACTL=${LIMACTL}" >> "${GITHUB_ENV}"
+          echo "LIMA_HOME=${WORK_DIR}/lima-home" >> "${GITHUB_ENV}"
+          echo "AERIAL_LIMACTL=${LIMACTL}" >> "${GITHUB_ENV}"
+
+      - name: Run Apple Silicon VZ Legacy Migration, Refresh, and Reset Smoke Test
+        env:
+          OLD_VM_VERSION: ${{ inputs.old_vm_version }}
+          NEW_VM_VERSION: ${{ inputs.new_vm_version }}
+        run: |
+          set -euo pipefail
+          cat > apps/desktop/vz_smoke_runner.go <<'GOEOF'
+          //go:build ignore
+
+          package main
+
+          import (
+          	"context"
+          	"fmt"
+          	"os"
+          	"time"
+
+          	"github.com/azylman/aerial/apps/desktop/internal/installer"
+          	"github.com/azylman/aerial/apps/desktop/internal/vm"
+          )
+
+          func main() {
+          	if len(os.Args) < 2 {
+          		fmt.Fprintln(os.Stderr, "usage: vz_smoke_runner <fetch|refresh|reset> ...")
+          		os.Exit(2)
+          	}
+          	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+          	defer cancel()
+
+          	switch os.Args[1] {
+          	case "fetch":
+          		version, destDir := os.Args[2], os.Args[3]
+          		f := installer.NewReleaseFetcher(installer.ReleaseFetcherConfig{})
+          		path, err := f.Fetch(ctx, version, "arm64", destDir, nil)
+          		if err != nil {
+          			fmt.Fprintf(os.Stderr, "fetch %s failed: %v\n", version, err)
+          			os.Exit(1)
+          		}
+          		fmt.Println(path)
+          	case "refresh":
+          		imagePath := os.Args[2]
+          		d, err := vm.NewLimaDriver(vm.LimaDriverConfig{
+          			LimaCtlPath:  os.Getenv("LIMACTL"),
+          			LimaHome:     os.Getenv("LIMA_HOME"),
+          			InstanceName: vm.DefaultInstanceName,
+          			Arch:         "arm64",
+          			OnLog:        func(line string) { fmt.Println("[lima]", line) },
+          			OnProgress:   func(stage, msg, detail string) { fmt.Printf("[%s] %s %s\n", stage, msg, detail) },
+          		})
+          		if err != nil {
+          			fmt.Fprintf(os.Stderr, "NewLimaDriver failed: %v\n", err)
+          			os.Exit(1)
+          		}
+          		cfg := vm.CompactVMConfig()
+          		cfg.Arch = "arm64"
+          		cfg.VMType = "vz"
+          		cfg.ImagePath = imagePath
+          		cfg.WizardHostIP = "127.0.0.1"
+          		if err := d.RefreshRuntime(ctx, cfg); err != nil {
+          			fmt.Fprintf(os.Stderr, "RefreshRuntime failed: %v\n", err)
+          			os.Exit(1)
+          		}
+          		fmt.Println("VZ_REFRESH_OK")
+          	case "reset":
+          		d, err := vm.NewLimaDriver(vm.LimaDriverConfig{
+          			LimaCtlPath:  os.Getenv("LIMACTL"),
+          			LimaHome:     os.Getenv("LIMA_HOME"),
+          			InstanceName: vm.DefaultInstanceName,
+          			Arch:         "arm64",
+          			OnLog:        func(line string) { fmt.Println("[lima]", line) },
+          		})
+          		if err != nil {
+          			fmt.Fprintf(os.Stderr, "NewLimaDriver failed: %v\n", err)
+          			os.Exit(1)
+          		}
+          		if err := d.Reset(ctx); err != nil {
+          			fmt.Fprintf(os.Stderr, "Reset failed: %v\n", err)
+          			os.Exit(1)
+          		}
+          		fmt.Println("VZ_RESET_OK")
+          	default:
+          		fmt.Fprintf(os.Stderr, "unknown command: %s\n", os.Args[1])
+          		os.Exit(2)
+          	}
+          }
+          GOEOF
+          trap 'rm -f apps/desktop/vz_smoke_runner.go' EXIT
+
+          echo "=== 1. Fetching legacy (${OLD_VM_VERSION}) and target (${NEW_VM_VERSION}) arm64 images ==="
+          OLD_IMG="$(cd apps/desktop && go run vz_smoke_runner.go fetch "${OLD_VM_VERSION}" "${WORK_DIR}/images-old")"
+          NEW_IMG="$(cd apps/desktop && go run vz_smoke_runner.go fetch "${NEW_VM_VERSION}" "${WORK_DIR}/images-new")"
+          echo "OLD_IMG=${OLD_IMG}"
+          echo "NEW_IMG=${NEW_IMG}"
+
+          echo "=== 2. Booting legacy vz VM (no aerial-data disk) ==="
+          cat > "${WORK_DIR}/legacy.yaml" <<YAML
+          vmType: vz
+          arch: aarch64
+          cpus: 2
+          memory: 8GiB
+          disk: 60GiB
+          mounts: []
+          containerd:
+            system: false
+            user: false
+          images:
+            - location: "${OLD_IMG}"
+              arch: aarch64
+          portForwards:
+            - guestPort: 30090
+              hostPort: 30090
+              hostIP: 127.0.0.1
+            - guestPort: 80
+              hostPort: 30080
+              hostIP: 127.0.0.1
+          YAML
+          "${LIMACTL}" start --name=aerial --tty=false "${WORK_DIR}/legacy.yaml"
+
+          echo "=== 3. Seeding legacy canary state and capturing BEFORE fingerprint ==="
+          "${LIMACTL}" shell aerial -- sudo bash -s <<'GUEST'
+          set -euo pipefail
+          export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+          for _ in $(seq 1 90); do
+            k3s kubectl get nodes --no-headers 2>/dev/null | grep -q . && break
+            sleep 2
+          done
+          k3s kubectl wait --for=condition=Ready node --all --timeout=180s
+
+          install -d -m 0755 -o 1000 -g 1000 /var/lib/aerial/brain-data
+          printf 'vz-brain-canary-v1\n' > /var/lib/aerial/brain-data/canary.txt
+          chown 1000:1000 /var/lib/aerial/brain-data/canary.txt
+          chmod 0644 /var/lib/aerial/brain-data/canary.txt
+
+          k3s kubectl create secret generic canary-secret --from-literal=token=vz-secret-v1 --dry-run=client -o yaml | k3s kubectl apply -f -
+          k3s kubectl create configmap canary-config --from-literal=marker=vz-before-refresh --dry-run=client -o yaml | k3s kubectl apply -f -
+          k3s kubectl apply -f - <<'YAML'
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: lb-canary
+            namespace: default
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                app: lb-canary
+            template:
+              metadata:
+                labels:
+                  app: lb-canary
+              spec:
+                containers:
+                  - name: httpd
+                    image: busybox:1.36
+                    command: ["sh", "-c", "mkdir -p /www/console && printf 'VZ_CONSOLE_LB_OK\n' > /www/console/index.html && httpd -f -p 8080 -h /www"]
+                    ports:
+                      - containerPort: 8080
+          ---
+          apiVersion: v1
+          kind: Service
+          metadata:
+            name: lb-canary
+            namespace: default
+          spec:
+            type: LoadBalancer
+            selector:
+              app: lb-canary
+            ports:
+              - port: 80
+                targetPort: 8080
+          YAML
+          k3s kubectl wait --for=condition=Available deployment/lb-canary --timeout=120s
+          GUEST
+
+          BEFORE_UID="$("${LIMACTL}" shell aerial -- sudo env KUBECONFIG=/etc/rancher/k3s/k3s.yaml k3s kubectl get ns kube-system -o jsonpath='{.metadata.uid}')"
+          BEFORE_CA="$("${LIMACTL}" shell aerial -- sudo sh -c "sha256sum /var/lib/rancher/k3s/server/tls/server-ca.crt | awk '{print \$1}'")"
+          BEFORE_NODEPASS="$("${LIMACTL}" shell aerial -- sudo sh -c "sha256sum /etc/rancher/node/password | awk '{print \$1}'")"
+          BEFORE_MID="$("${LIMACTL}" shell aerial -- cat /etc/machine-id)"
+          echo "BEFORE: uid=${BEFORE_UID} ca=${BEFORE_CA} nodepass=${BEFORE_NODEPASS} mid=${BEFORE_MID}"
+
+          echo "=== 4. Running LimaDriver.RefreshRuntime on Apple Silicon vz ==="
+          (cd apps/desktop && go run vz_smoke_runner.go refresh "${NEW_IMG}")
+
+          echo "=== 5. Verifying vz disk attachment, mounts, state carryover, and ServiceLB ==="
+          "${LIMACTL}" list
+          "${LIMACTL}" disk list | grep -q "aerial-data"
+
+          "${LIMACTL}" shell aerial -- sudo bash -s <<'GUEST'
+          set -euo pipefail
+          export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+          for m in /mnt/lima-aerial-data /var/lib/aerial /var/lib/rancher/k3s/server /var/lib/rancher/k3s/storage /etc/rancher/node; do
+            mountpoint -q "$m"
+          done
+          test -f /mnt/lima-aerial-data/.migrated-v1
+          if journalctl -b | grep -iq "ordering cycle"; then
+            echo "ERROR: systemd ordering cycle detected" >&2
+            exit 1
+          fi
+          k3s kubectl wait --for=condition=Ready node --all --timeout=180s
+          test "$(k3s kubectl get nodes --no-headers | wc -l | tr -d ' ')" -eq 1
+          test "$(k3s kubectl get secret canary-secret -o jsonpath='{.data.token}' | base64 -d)" = "vz-secret-v1"
+          test "$(k3s kubectl get cm canary-config -o jsonpath='{.data.marker}')" = "vz-before-refresh"
+          test "$(cat /var/lib/aerial/brain-data/canary.txt)" = "vz-brain-canary-v1"
+          test "$(stat -c '%u:%g' /var/lib/aerial/brain-data/canary.txt)" = "1000:1000"
+          k3s kubectl wait --for=jsonpath='{.status.loadBalancer.ingress[0].ip}' svc/lb-canary --timeout=90s
+          GUEST
+
+          AFTER_UID="$("${LIMACTL}" shell aerial -- sudo env KUBECONFIG=/etc/rancher/k3s/k3s.yaml k3s kubectl get ns kube-system -o jsonpath='{.metadata.uid}')"
+          AFTER_CA="$("${LIMACTL}" shell aerial -- sudo sh -c "sha256sum /var/lib/rancher/k3s/server/tls/server-ca.crt | awk '{print \$1}'")"
+          AFTER_NODEPASS="$("${LIMACTL}" shell aerial -- sudo sh -c "sha256sum /etc/rancher/node/password | awk '{print \$1}'")"
+          AFTER_MID="$("${LIMACTL}" shell aerial -- cat /etc/machine-id)"
+          echo "AFTER:  uid=${AFTER_UID} ca=${AFTER_CA} nodepass=${AFTER_NODEPASS} mid=${AFTER_MID}"
+
+          test "${BEFORE_UID}" = "${AFTER_UID}"
+          test "${BEFORE_CA}" = "${AFTER_CA}"
+          test "${BEFORE_NODEPASS}" = "${AFTER_NODEPASS}"
+          test "${BEFORE_MID}" != "${AFTER_MID}"
+
+          BODY="$(curl -fsS -m 15 http://127.0.0.1:30080/console/)"
+          echo "HOST_30080_BODY=${BODY}"
+          test "${BODY}" = "VZ_CONSOLE_LB_OK"
+
+          echo "=== 6. Verifying LimaDriver.Reset deletes VM and aerial-data disk ==="
+          (cd apps/desktop && go run vz_smoke_runner.go reset)
+          if "${LIMACTL}" disk list | grep -q "aerial-data"; then
+            echo "ERROR: aerial-data disk still present after Reset" >&2
+            exit 1
+          fi
+          echo "MACOS_VZ_REFRESH_SMOKE_PASSED"
+
+      - name: Cleanup VM and Disk on Failure
+        if: always()
+        run: |
+          set +e
+          if [[ -n "${LIMACTL:-}" && -x "${LIMACTL}" ]]; then
+            "${LIMACTL}" delete --force aerial 2>/dev/null || true
+            "${LIMACTL}" disk delete --force aerial-data 2>/dev/null || true
+          fi
