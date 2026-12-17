@@ -86,6 +86,20 @@ function getErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : 'Unexpected error';
 }
 
+export function resolveConsoleHref(
+  loc: Pick<Location, 'protocol' | 'hostname' | 'port'>,
+  gatewayPort?: string,
+): string {
+  if (loc.port !== '30090') {
+    return '/console/';
+  }
+  const port = gatewayPort?.trim();
+  if (port && port !== '80' && port !== '443') {
+    return `${loc.protocol}//${loc.hostname}:${port}/console/`;
+  }
+  return `${loc.protocol}//${loc.hostname}/console/`;
+}
+
 export default function ReadyStep() {
   const status = useWizardStore((s) => s.status);
   const apiClient = useWizardStore((s) => s.apiClient);
@@ -392,7 +406,7 @@ export default function ReadyStep() {
               Open Discord
             </a>
           )}
-          <a href="/console/" className="btn btn-secondary">
+          <a href={resolveConsoleHref(window.location, status?.gateway_port)} className="btn btn-secondary">
             Open Console
           </a>
         </div>
