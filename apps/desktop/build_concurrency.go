@@ -39,48 +39,52 @@ func (s *DesktopService) resolveWizardOrigin(ctx context.Context) (*url.URL, err
 	}, nil
 }
 
-// GetBuildConcurrency fetches per-build max parallel chunk concurrency on-demand from setup-wizard.
-// The GET/PUT /api/settings/build-concurrency handler lives in services/setup-wizard (shipped in
-// sibling PR #3938); 404/502/503 responses intentionally degrade to Available: false for older VMs.
-func (s *DesktopService) GetBuildConcurrency(ctx context.Context) (BuildConcurrencySettings, error) {
+func (s *DesktopService) getWizardJSON(ctx context.Context, path string, dest any) bool {
 	reqCtx, cancel := context.WithTimeout(ctx, buildConcurrencyTimeout)
 	defer cancel()
 
 	st, err := s.driver.Status(reqCtx)
 	if err != nil || st.State != vm.VMStateRunning {
-		return BuildConcurrencySettings{Available: false}, nil
+		return false
 	}
 
 	origin, err := s.resolveWizardOrigin(reqCtx)
 	if err != nil {
-		return BuildConcurrencySettings{Available: false}, nil
+		return false
 	}
 	endpoint := (&url.URL{
 		Scheme: origin.Scheme,
 		Host:   origin.Host,
-		Path:   "/api/settings/build-concurrency",
+		Path:   path,
 	}).String()
 
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return BuildConcurrencySettings{Available: false}, nil
+		return false
 	}
 	resp, err := s.buildConcurrencyHTTPClient().Do(req)
 	if err != nil {
-		return BuildConcurrencySettings{Available: false}, nil
+		return false
 	}
 	defer func() {
 		_, _ = io.Copy(io.Discard, resp.Body)
 		_ = resp.Body.Close()
 	}()
 	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable {
-		return BuildConcurrencySettings{Available: false}, nil
+		return false
 	}
 	if resp.StatusCode != http.StatusOK {
-		return BuildConcurrencySettings{Available: false}, nil
+		return false
 	}
+	return json.NewDecoder(resp.Body).Decode(dest) == nil
+}
+
+// GetBuildConcurrency fetches per-build max parallel chunk concurrency on-demand from setup-wizard.
+// The GET/PUT /api/settings/build-concurrency handler lives in services/setup-wizard (shipped in
+// sibling PR #3938); 404/502/503 responses intentionally degrade to Available: false for older VMs.
+func (s *DesktopService) GetBuildConcurrency(ctx context.Context) (BuildConcurrencySettings, error) {
 	var payload BuildConcurrencySettings
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+	if !s.getWizardJSON(ctx, "/api/settings/build-concurrency", &payload) {
 		return BuildConcurrencySettings{Available: false}, nil
 	}
 	payload.Available = true

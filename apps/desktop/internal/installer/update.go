@@ -15,9 +15,18 @@ type DesktopUpdateInfo struct {
 	UpdateAvailable bool   `json:"update_available"`
 }
 
+// VMUpdateInfo describes the result of checking the GitHub Releases feed
+// for a newer Aerial VM runtime image release.
+type VMUpdateInfo struct {
+	CurrentVersion  string `json:"current_version"`
+	LatestVersion   string `json:"latest_version,omitempty"`
+	UpdateAvailable bool   `json:"update_available"`
+}
+
 func parseSemver(raw string) ([3]int, bool) {
 	s := strings.TrimSpace(raw)
 	s = strings.TrimPrefix(s, "desktop/")
+	s = strings.TrimPrefix(s, "vm/")
 	s = strings.TrimPrefix(s, "v")
 	if s == "" {
 		return [3]int{}, false
@@ -45,7 +54,7 @@ func parseSemver(raw string) ([3]int, bool) {
 	return out, true
 }
 
-// CompareSemver compares two SemVer strings (stripping optional "desktop/" and "v" prefixes).
+// CompareSemver compares two SemVer strings (stripping optional "desktop/", "vm/", and "v" prefixes).
 // It returns -1 when current < latest, 0 when equal or unparseable, and 1 when current > latest.
 func CompareSemver(current, latest string) int {
 	a, okA := parseSemver(current)
@@ -109,6 +118,30 @@ func (f *ReleaseFetcher) CheckDesktopUpdate(ctx context.Context, currentVersion 
 	info.LatestVersion = latestTag
 	info.ReleaseURL = f.releaseTagURL(latestTag)
 	if trimmedCurrent != "" && !strings.EqualFold(trimmedCurrent, "dev") {
+		if _, valid := parseSemver(trimmedCurrent); valid && CompareSemver(trimmedCurrent, latestTag) < 0 {
+			info.UpdateAvailable = true
+		}
+	}
+	return info, nil
+}
+
+// CheckVMUpdate queries the GitHub Releases Atom feed for the newest stable
+// vm/v* release and reports whether an update is available relative to currentVersion.
+func (f *ReleaseFetcher) CheckVMUpdate(ctx context.Context, currentVersion string) (VMUpdateInfo, error) {
+	trimmedCurrent := strings.TrimSpace(currentVersion)
+	info := VMUpdateInfo{
+		CurrentVersion: trimmedCurrent,
+	}
+
+	latestTag, err := f.ResolveLatestVMVersion(ctx)
+	if err != nil {
+		return VMUpdateInfo{}, err
+	}
+
+	info.LatestVersion = latestTag
+	if trimmedCurrent != "" &&
+		!strings.EqualFold(trimmedCurrent, "dev") &&
+		!strings.EqualFold(trimmedCurrent, "latest") {
 		if _, valid := parseSemver(trimmedCurrent); valid && CompareSemver(trimmedCurrent, latestTag) < 0 {
 			info.UpdateAvailable = true
 		}

@@ -106,10 +106,6 @@ type logReporter interface {
 	SetLogReporter(fn func(line string))
 }
 
-type desktopUpdateChecker interface {
-	CheckDesktopUpdate(ctx context.Context, currentVersion string) (installer.DesktopUpdateInfo, error)
-}
-
 // WizardSummary holds live connected-app and Discord link metadata from setup-wizard.
 type WizardSummary struct {
 	DiscordChannelURL  string   `json:"discord_channel_url,omitempty"`
@@ -393,7 +389,7 @@ func (s *DesktopService) ShowOnboarding() error {
 func (s *DesktopService) VersionInfo() VersionInfo {
 	return VersionInfo{
 		DesktopVersion: s.desktopVersion,
-		VMVersion:      s.releaseVersion,
+		VMVersion:      s.installedVMVersion(),
 	}
 }
 
@@ -418,17 +414,6 @@ func (s *DesktopService) StopAndQuit(ctx context.Context) error {
 		}
 	}
 	return s.Quit()
-}
-
-// CheckForUpdate checks for a newer Aerial Desktop release via the configured fetcher.
-func (s *DesktopService) CheckForUpdate(ctx context.Context) (installer.DesktopUpdateInfo, error) {
-	checker, ok := s.fetcher.(desktopUpdateChecker)
-	if !ok {
-		return installer.DesktopUpdateInfo{
-			CurrentVersion: s.desktopVersion,
-		}, nil
-	}
-	return checker.CheckDesktopUpdate(ctx, s.desktopVersion)
 }
 
 // OpenURL validates that rawURL uses the https:// scheme and opens it in the user's default browser.
@@ -531,6 +516,7 @@ func (s *DesktopService) SetPreferences(prefs DesktopPrefs) (DesktopPrefs, error
 	prefs.ResourceProfile = s.prefs.ResourceProfile
 	prefs.VMCPUs = s.prefs.VMCPUs
 	prefs.VMMemoryGiB = s.prefs.VMMemoryGiB
+	prefs.InstalledVMVersion = s.prefs.InstalledVMVersion
 	if prefs.KeepAwakeOnPower == nil {
 		prefs.KeepAwakeOnPower = boolPtr(keepAwakeEnabled(s.prefs))
 	} else {
@@ -556,6 +542,7 @@ func (s *DesktopService) SetPreferences(prefs DesktopPrefs) (DesktopPrefs, error
 	prefs.ResourceProfile = s.prefs.ResourceProfile
 	prefs.VMCPUs = s.prefs.VMCPUs
 	prefs.VMMemoryGiB = s.prefs.VMMemoryGiB
+	prefs.InstalledVMVersion = s.prefs.InstalledVMVersion
 	s.prefs = prefs
 	lastState := s.lastStatus.State
 	s.mu.Unlock()
@@ -705,6 +692,7 @@ func (s *DesktopService) Start(ctx context.Context) error {
 			s.mu.Lock()
 			s.vmCfg.ImagePath = path
 			s.mu.Unlock()
+			s.persistInstalledVMVersion(opCtx)
 		}
 
 		s.emitProgress(ProgressEvent{
@@ -772,6 +760,7 @@ func (s *DesktopService) Reset(ctx context.Context) error {
 		s.mu.Lock()
 		s.vmCfg.ImagePath = ""
 		s.prefs.ConfigRepoURL = ""
+		s.prefs.InstalledVMVersion = ""
 		prefsToSave := s.prefs
 		s.mu.Unlock()
 		if s.prefsStore != nil {
@@ -984,6 +973,7 @@ func (s *DesktopService) RepullVMImage(ctx context.Context) error {
 			s.appendActivityLog("lifecycle", fmt.Sprintf("Failed to update Aerial runtime: %v", err))
 			return oops.In(errDomain).Wrapf(err, "refresh Aerial runtime")
 		}
+		s.persistInstalledVMVersion(context.WithoutCancel(ctx))
 		s.appendActivityLog("lifecycle", "Aerial runtime update completed")
 		ended = true
 		s.endOperation()
@@ -992,6 +982,7 @@ func (s *DesktopService) RepullVMImage(ctx context.Context) error {
 		return nil
 	}
 
+	s.persistInstalledVMVersion(context.WithoutCancel(ctx))
 	s.appendActivityLog("lifecycle", "VM image downloaded; it will be used the next time a fresh VM is created")
 	ended = true
 	s.endOperation()
