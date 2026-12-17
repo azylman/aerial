@@ -519,3 +519,18 @@ func TestMemoryBus_ClosedAndErrorPaths(t *testing.T) {
 	assert.NoError(t, err, "ConsumerStats")
 	assert.Equal(t, []int64{0, 0}, []int64{p, inf}, "ConsumerStats (pending, inflight)")
 }
+
+func TestMemoryBus_SubscribeWithOptions(t *testing.T) {
+	t.Parallel()
+
+	bus := NewMemoryBus()
+	defer bus.Close()
+
+	var optSub pubsub.OptionSubscriber = bus
+	rec := newMemDeliveryRecorder(memSettlement{})
+	sub, err := optSub.SubscribeWithOptions(t.Context(), "aerial.coalesced.cards.>", "eri-discord-cards-aerial", rec.handler(0), pubsub.SubscribeOptions{MaxAckPending: 1})
+	require.NoError(t, err, "SubscribeWithOptions")
+	t.Cleanup(func() { _ = sub.Unsubscribe() })
+
+	rec.run(t, bus, "aerial.coalesced.cards.aerial.1", []pubsub.Subscription{sub}, []memBusStep{{msgID: "card-1"}}, []memDelivery{{0, "card-1", 1}})
+}

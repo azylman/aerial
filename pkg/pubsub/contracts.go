@@ -87,6 +87,20 @@ type HeaderPublisher interface {
 	PublishWithHeader(ctx context.Context, subject string, msgID string, data any, header nats.Header) error
 }
 
+// SubscribeOptions configures optional durable consumer settings for SubscribeWithOptions.
+// Zero values leave JetStream defaults unchanged.
+type SubscribeOptions struct {
+	// MaxAckPending caps the number of unacknowledged messages allowed in-flight
+	// globally across all replicas sharing the durable consumer.
+	// 0 means JetStream default; >0 enforces an explicit cap.
+	MaxAckPending int
+}
+
+// OptionSubscriber is an optional interface implemented by buses supporting per-subscription consumer options.
+type OptionSubscriber interface {
+	SubscribeWithOptions(ctx context.Context, subject string, durable string, handler Handler, opts SubscribeOptions) (Subscription, error)
+}
+
 // ConsumerStatsProvider is an optional interface implemented by buses that support querying consumer queue depth.
 type ConsumerStatsProvider interface {
 	ConsumerStats(ctx context.Context, stream, consumer string) (pending int64, inFlight int64, err error)

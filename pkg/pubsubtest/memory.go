@@ -213,6 +213,11 @@ func (b *MemoryBus) Subscribe(ctx context.Context, subject string, durable strin
 	return b.register("sub", &memSubscription{bus: b, subject: subject, durable: durable, handler: handler})
 }
 
+// SubscribeWithOptions registers a pub/sub subscription with optional consumer settings.
+func (b *MemoryBus) SubscribeWithOptions(ctx context.Context, subject string, durable string, handler pubsub.Handler, _ pubsub.SubscribeOptions) (pubsub.Subscription, error) {
+	return b.Subscribe(ctx, subject, durable, handler)
+}
+
 // register assigns sub an ID with the given prefix and adds it to the bus.
 func (b *MemoryBus) register(idPrefix string, sub *memSubscription) (pubsub.Subscription, error) {
 	b.mu.Lock()
