@@ -524,9 +524,11 @@ func TestLimaDriver_StartLifecycle(t *testing.T) {
 	cfg.ImagePath = imgFile
 
 	require.NoError(t, d.Start(t.Context(), cfg))
-	require.Len(t, runner.calls, 2)
+	require.Len(t, runner.calls, 4)
 	assert.Equal(t, []string{"list", "--json"}, runner.calls[0].args)
-	assert.Equal(t, []string{"start", "--name=aerial", "--tty=false", filepath.Join(limaHome, "aerial.yaml")}, runner.calls[1].args)
+	assert.Equal(t, []string{"disk", "list", "--json"}, runner.calls[1].args)
+	assert.Equal(t, []string{"disk", "create", DefaultDataDiskName, "--size", "40GiB", "--format", "raw"}, runner.calls[2].args)
+	assert.Equal(t, []string{"start", "--name=aerial", "--tty=false", filepath.Join(limaHome, "aerial.yaml")}, runner.calls[3].args)
 
 	yamlBytes, err := os.ReadFile(filepath.Join(limaHome, "aerial.yaml"))
 	require.NoError(t, err)
@@ -639,7 +641,8 @@ func TestLimaDriver_StopRestartReset(t *testing.T) {
 			{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Stopped\",\"cpus\":4,\"memory\":10737418240}\n")}, // Restart -> Start -> Status
 			{}, // Restart -> Start -> edit (resource drift)
 			{}, // Restart -> Start -> start
-			{}, // Reset
+			{}, // Reset -> delete instance
+			{}, // Reset -> disk delete aerial-data
 		},
 	}
 
@@ -663,12 +666,13 @@ func TestLimaDriver_StopRestartReset(t *testing.T) {
 	require.NoError(t, d.Restart(t.Context(), compactCfg))
 	require.NoError(t, d.Reset(t.Context()))
 
-	require.Len(t, runner.calls, 6)
+	require.Len(t, runner.calls, 7)
 	assert.Equal(t, []string{"stop", "aerial"}, runner.calls[0].args)
 	assert.Equal(t, []string{"stop", "aerial"}, runner.calls[1].args)
 	assert.Equal(t, []string{"edit", "--cpus", "2", "--memory", "8", "aerial"}, runner.calls[3].args)
 	assert.Equal(t, []string{"start", "--tty=false", "aerial"}, runner.calls[4].args)
 	assert.Equal(t, []string{"delete", "--force", "aerial"}, runner.calls[5].args)
+	assert.Equal(t, []string{"disk", "delete", "--force", DefaultDataDiskName}, runner.calls[6].args)
 }
 
 func TestLimaDriver_ReadWizardURLAndRedaction(t *testing.T) {

@@ -21,15 +21,18 @@ import (
 const (
 	errDomain = "desktop.vm"
 
-	DefaultInstanceName     = "aerial"
-	DefaultCPUs             = 4
-	DefaultMemoryGiB        = 16
-	DefaultDiskGiB          = 60
-	CompactCPUs             = 2
-	CompactMemoryGiB        = 8
-	DefaultWizardPort       = 30090
-	DefaultGatewayGuestPort = 80
-	DefaultGatewayHostPort  = 30080
+	DefaultInstanceName       = "aerial"
+	DefaultCPUs               = 4
+	DefaultMemoryGiB          = 16
+	DefaultDiskGiB            = 60
+	CompactCPUs               = 2
+	CompactMemoryGiB          = 8
+	DefaultWizardPort         = 30090
+	DefaultGatewayGuestPort   = 80
+	DefaultGatewayHostPort    = 30080
+	DefaultDataDiskName       = "aerial-data"
+	DefaultDataDiskSizeGiB    = 40
+	DefaultDataDiskMountPoint = "/mnt/lima-aerial-data"
 )
 
 // VMState represents the lifecycle state of the local Aerial VM.
@@ -131,6 +134,12 @@ type VMDriver interface {
 	Reset(ctx context.Context) error
 	ReadWizardURL(ctx context.Context) (string, error)
 	TailLogs(ctx context.Context, lines int) ([]string, error)
+}
+
+// RuntimeRefresher is an optional interface implemented by VMDriver backends that support
+// non-destructive OS/VM runtime upgrades while preserving persistent data.
+type RuntimeRefresher interface {
+	RefreshRuntime(ctx context.Context, cfg VMConfig) error
 }
 
 // ExecRunner abstracts command execution so VMDriver implementations can be tested hermetically.
