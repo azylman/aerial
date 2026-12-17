@@ -56,6 +56,18 @@ const (
 	effortLow                     = "low"
 )
 
+// Stable keys for the 8 built-in silent proactive routines.
+const (
+	RoutineKeyInboxHeartbeat     = "inbox_heartbeat"
+	RoutineKeyTripPrep           = "trip_prep"
+	RoutineKeyWorkFollowThrough  = "work_follow_through"
+	RoutineKeyMoneyRenewals      = "money_renewals"
+	RoutineKeyDeliveryTracking   = "delivery_tracking"
+	RoutineKeyMixUps             = "mix_ups"
+	RoutineKeyLovedOnesOccasions = "loved_ones_occasions"
+	RoutineKeyHouseholdProjects  = "household_projects"
+)
+
 var socialEventTypes = []string{
 	socialEventReply,
 	socialEventQuote,
@@ -498,44 +510,90 @@ func isSnowflake(s string) bool {
 }
 
 type scheduleSpec struct {
+	key    string
 	title  string
 	cron   string
 	prompt string
 }
 
+// BuiltinProactiveRoutineKeys returns the sorted canonical list of the 8
+// built-in silent proactive routine keys.
+func BuiltinProactiveRoutineKeys() []string {
+	return []string{
+		RoutineKeyDeliveryTracking,
+		RoutineKeyHouseholdProjects,
+		RoutineKeyInboxHeartbeat,
+		RoutineKeyLovedOnesOccasions,
+		RoutineKeyMixUps,
+		RoutineKeyMoneyRenewals,
+		RoutineKeyTripPrep,
+		RoutineKeyWorkFollowThrough,
+	}
+}
+
 func googleScheduleSpecs(opts GoogleHeartbeatOptions) []scheduleSpec {
 	return []scheduleSpec{
 		{
+			key:    RoutineKeyInboxHeartbeat,
 			title:  inboxHeartbeatTitlePrefix,
 			cron:   inboxHeartbeatCron,
 			prompt: BuildInboxCalendarHeartbeatPrompt(opts),
 		},
 		{
+			key:    RoutineKeyTripPrep,
 			title:  tripPrepTitlePrefix,
 			cron:   tripPrepCron,
 			prompt: BuildTripPrepPrompt(opts),
 		},
 		{
+			key:    RoutineKeyWorkFollowThrough,
 			title:  workFollowThroughTitlePrefix,
 			cron:   workFollowThroughCron,
 			prompt: BuildWorkFollowThroughPrompt(opts),
 		},
 		{
+			key:    RoutineKeyMoneyRenewals,
 			title:  moneyRenewalsTitlePrefix,
 			cron:   moneyRenewalsCron,
 			prompt: BuildMoneyRenewalsPrompt(opts),
 		},
 		{
+			key:    RoutineKeyDeliveryTracking,
 			title:  deliveryTrackingTitlePrefix,
 			cron:   deliveryTrackingCron,
 			prompt: BuildDeliveryTrackingPrompt(opts),
 		},
 		{
+			key:    RoutineKeyMixUps,
 			title:  mixUpsTitlePrefix,
 			cron:   mixUpsCron,
 			prompt: BuildMixUpsPrompt(opts),
 		},
 	}
+}
+
+func builtinProactiveScheduleSpecs(opts RoutineScheduleOptions) []scheduleSpec {
+	googleOpts := GoogleHeartbeatOptions{
+		ChannelID:      strings.TrimSpace(opts.ChannelID),
+		Timezone:       strings.TrimSpace(opts.Timezone),
+		EnableGmail:    true,
+		EnableCalendar: true,
+	}
+	specs := googleScheduleSpecs(googleOpts)
+	return append(specs,
+		scheduleSpec{
+			key:    RoutineKeyLovedOnesOccasions,
+			title:  lovedOnesOccasionsTitlePrefix,
+			cron:   lovedOnesOccasionsCron,
+			prompt: BuildLovedOnesOccasionsPrompt(opts),
+		},
+		scheduleSpec{
+			key:    RoutineKeyHouseholdProjects,
+			title:  householdProjectsTitlePrefix,
+			cron:   householdProjectsCron,
+			prompt: BuildHouseholdProjectsPrompt(opts),
+		},
+	)
 }
 
 func hasSchedule(existing []scheduleSummary, titlePrefix string) bool {
@@ -613,6 +671,45 @@ func (c *Client) ProvisionProactiveRoutines(ctx context.Context, opts RoutineSch
 		}
 	}
 	return nil
+}
+
+// SeedNewProactiveRoutines idempotently seeds net-new built-in silent proactive
+// routines in Haro in a single fetchSchedules pass. Keys in alreadySeeded are
+// skipped completely so user-deleted or paused routines are never resurrected.
+// Routines already present in Haro are preserved without overwriting, while
+// their keys are still returned so callers record them as seeded.
+func (c *Client) SeedNewProactiveRoutines(
+	ctx context.Context,
+	opts RoutineScheduleOptions,
+	alreadySeeded map[string]bool,
+) ([]string, error) {
+	channelID := strings.TrimSpace(opts.ChannelID)
+	if channelID == "" {
+		return nil, oops.In(errDomain).New("channel_id is required for proactive routines")
+	}
+	env, err := c.fetchSchedules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tz := strings.TrimSpace(opts.Timezone)
+	var newlySeeded []string
+	for _, spec := range builtinProactiveScheduleSpecs(RoutineScheduleOptions{
+		ChannelID: channelID,
+		Timezone:  tz,
+	}) {
+		if alreadySeeded[spec.key] {
+			continue
+		}
+		if hasSchedule(env.Crons, spec.title) {
+			newlySeeded = append(newlySeeded, spec.key)
+			continue
+		}
+		if err := c.upsertSchedule(ctx, env.Crons, spec.title, spec.cron, channelID, tz, spec.prompt, true); err != nil {
+			return nil, err
+		}
+		newlySeeded = append(newlySeeded, spec.key)
+	}
+	return newlySeeded, nil
 }
 
 // ProvisionClusterTelemetryHeartbeat idempotently creates or updates the
