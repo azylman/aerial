@@ -40,6 +40,8 @@ type Fact struct {
 	LastReinforcedAt time.Time `json:"last_reinforced_at"`
 	ReinforceCount   int       `json:"reinforce_count"`
 	SourceAgent      string    `json:"source_agent,omitempty"`
+	SourceThreadID   string    `json:"source_thread_id,omitempty"`
+	SupersededFromID *int64    `json:"superseded_from_id,omitempty"`
 }
 
 // ScoredFact couples a fact with its retrieval relevance score.
@@ -136,12 +138,16 @@ type DBTX interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-// Store defines persistent storage operations for facts and procedural candidates.
+// Store defines persistent storage operations for facts, entity graphs, and procedural candidates.
 type Store interface {
 	InsertFact(ctx context.Context, factText string, embedding []float32, sourceAgent ...string) (int64, error)
+	InsertFactWithProvenance(ctx context.Context, factText string, embedding []float32, sourceAgent, sourceThreadID string, supersededFromID *int64) (int64, error)
 	UpdateFact(ctx context.Context, id int64, factText string, embedding []float32) error
 	ReinforceFact(ctx context.Context, id int64) error
 	DeleteFact(ctx context.Context, id int64) error
+	GetFactProvenance(ctx context.Context, factID int64) (*FactProvenance, error)
+	UpsertEntityGraph(ctx context.Context, update EntityGraphUpdate) error
+	MatchEntitiesInText(ctx context.Context, text string) ([]MatchedEntity, error)
 	FindDuplicateFact(ctx context.Context, embedding []float32, minSim float64) (*Fact, float64, error)
 	SearchCandidateFacts(ctx context.Context, embedding []float32, queryText string, candidateLimit int, minScore float64) ([]ScoredFactWithEmbedding, error)
 	GetFactsPaginated(ctx context.Context, filter FactsFilter) (*FactsResult, error)
@@ -289,6 +295,15 @@ func (ft *FactTime) Scan(src any) error {
 
 // InsertFact persists a new fact into the database.
 func (s *SQLStore) InsertFact(ctx context.Context, factText string, embedding []float32, sourceAgent ...string) (int64, error) {
+	agent := ""
+	if len(sourceAgent) > 0 {
+		agent = sourceAgent[0]
+	}
+	return s.InsertFactWithProvenance(ctx, factText, embedding, agent, "", nil)
+}
+
+// InsertFactWithProvenance persists a new fact with explicit agent, thread, and supersession provenance.
+func (s *SQLStore) InsertFactWithProvenance(ctx context.Context, factText string, embedding []float32, sourceAgent, sourceThreadID string, supersededFromID *int64) (int64, error) {
 	if err := s.checkDB(); err != nil {
 		return 0, err
 	}
@@ -299,17 +314,18 @@ func (s *SQLStore) InsertFact(ctx context.Context, factText string, embedding []
 	if len(embedding) != ExpectedEmbeddingDim {
 		return 0, oops.In(errDomain).Errorf("invalid embedding dimension: expected %d, got %d", ExpectedEmbeddingDim, len(embedding))
 	}
-	agent := s.effectiveStack()
-	if len(sourceAgent) > 0 && strings.TrimSpace(sourceAgent[0]) != "" {
-		agent = strings.TrimSpace(sourceAgent[0])
+	agent := strings.TrimSpace(sourceAgent)
+	if agent == "" {
+		agent = s.effectiveStack()
 	}
+	threadID := strings.TrimSpace(sourceThreadID)
 	now := time.Now().UTC()
 	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	query := `INSERT INTO facts (fact_text, embedding, created_at, last_reinforced_at, reinforce_count, source_agent) VALUES ($1, $2, $3, $3, 1, $4) RETURNING id`
+	query := `INSERT INTO facts (fact_text, embedding, created_at, last_reinforced_at, reinforce_count, source_agent, source_thread_id, superseded_from_id) VALUES ($1, $2, $3, $3, 1, $4, $5, $6) RETURNING id`
 	var id int64
-	err := s.db.QueryRowContext(queryCtx, query, factText, pgvector.NewVector(embedding), now, agent).Scan(&id)
+	err := s.db.QueryRowContext(queryCtx, query, factText, pgvector.NewVector(embedding), now, agent, threadID, supersededFromID).Scan(&id)
 	return id, err
 }
 
@@ -343,7 +359,7 @@ func (s *SQLStore) UpdateFact(ctx context.Context, id int64, factText string, em
 	if len(embedding) != ExpectedEmbeddingDim {
 		return oops.In(errDomain).Errorf("invalid embedding dimension: expected %d, got %d", ExpectedEmbeddingDim, len(embedding))
 	}
-	query := `UPDATE facts SET fact_text = $1, embedding = $2, last_reinforced_at = NOW(), reinforce_count = COALESCE(reinforce_count, 1) + 1 WHERE id = $3`
+	query := `UPDATE facts SET fact_text = $1, embedding = $2, last_reinforced_at = NOW(), reinforce_count = COALESCE(reinforce_count, 1) + 1, superseded_from_id = COALESCE(superseded_from_id, id) WHERE id = $3`
 	return s.execFactMutation(ctx, "update", query, factText, pgvector.NewVector(embedding), id)
 }
 
@@ -373,12 +389,13 @@ func (s *SQLStore) FindDuplicateFact(ctx context.Context, embedding []float32, m
 	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	query := `SELECT id, fact_text, created_at, COALESCE(last_reinforced_at, created_at), COALESCE(reinforce_count, 1), (1.0 - (embedding <=> $1)) AS similarity FROM facts WHERE embedding IS NOT NULL ORDER BY embedding <=> $1 LIMIT 1;`
+	query := `SELECT id, fact_text, created_at, COALESCE(last_reinforced_at, created_at), COALESCE(reinforce_count, 1), source_agent, source_thread_id, superseded_from_id, (1.0 - (embedding <=> $1)) AS similarity FROM facts WHERE embedding IS NOT NULL ORDER BY embedding <=> $1 LIMIT 1;`
 	var f Fact
 	var sim float64
 	var createdAt, lastReinforced FactTime
+	var supersededFrom sql.NullInt64
 	err := s.db.QueryRowContext(queryCtx, query, pgvector.NewVector(embedding)).Scan(
-		&f.ID, &f.FactText, &createdAt, &lastReinforced, &f.ReinforceCount, &sim,
+		&f.ID, &f.FactText, &createdAt, &lastReinforced, &f.ReinforceCount, &f.SourceAgent, &f.SourceThreadID, &supersededFrom, &sim,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, 0, nil
@@ -387,6 +404,10 @@ func (s *SQLStore) FindDuplicateFact(ctx context.Context, embedding []float32, m
 		return nil, 0, oops.In(errDomain).Wrapf(err, "failed to find duplicate fact")
 	}
 	f.CreatedAt, f.LastReinforcedAt = createdAt.Time, lastReinforced.Time
+	if supersededFrom.Valid {
+		v := supersededFrom.Int64
+		f.SupersededFromID = &v
+	}
 	if sim >= minSim {
 		return &f, sim, nil
 	}
@@ -523,6 +544,7 @@ func (s *SQLStore) SearchCandidateFacts(ctx context.Context, embedding []float32
 	SELECT f.id, f.fact_text, f.created_at,
 	       COALESCE(f.last_reinforced_at, f.created_at) AS last_reinforced_at,
 	       COALESCE(f.reinforce_count, 1) AS reinforce_count,
+	       f.source_agent, f.source_thread_id, f.superseded_from_id,
 	       f.embedding,
 	       (GREATEST(0.0, (1.0 - (f.embedding <=> $1))::float8) + $4::float8 * (COALESCE(b.bm25, 0.0) / (COALESCE(b.bm25, 0.0) + $5::float8)))
 	       * (1.0 + 0.05 * LN(1.0 + COALESCE(f.reinforce_count, 1)::float8))
@@ -531,7 +553,7 @@ func (s *SQLStore) SearchCandidateFacts(ctx context.Context, embedding []float32
 	JOIN facts f ON f.id = c.id
 	LEFT JOIN sparse_hits b ON b.id = f.id
 )
-SELECT id, fact_text, created_at, last_reinforced_at, reinforce_count, embedding, score
+SELECT id, fact_text, created_at, last_reinforced_at, reinforce_count, source_agent, source_thread_id, superseded_from_id, embedding, score
 FROM scored
 WHERE score >= $6
 ORDER BY score DESC LIMIT $2;`
@@ -548,14 +570,19 @@ ORDER BY score DESC LIMIT $2;`
 		var vec pgvector.Vector
 		var score float64
 		var createdAt, lastReinforced FactTime
+		var supersededFrom sql.NullInt64
 		if err := rows.Scan(
 			&f.ID, &f.FactText, &createdAt, &lastReinforced,
-			&f.ReinforceCount, &vec, &score,
+			&f.ReinforceCount, &f.SourceAgent, &f.SourceThreadID, &supersededFrom, &vec, &score,
 		); err != nil {
 			return nil, oops.In(errDomain).Wrapf(err, "failed to scan candidate fact")
 		}
 		f.CreatedAt = createdAt.Time
 		f.LastReinforcedAt = lastReinforced.Time
+		if supersededFrom.Valid {
+			v := supersededFrom.Int64
+			f.SupersededFromID = &v
+		}
 		results = append(results, ScoredFactWithEmbedding{
 			Fact:      f,
 			Embedding: vec.Slice(),
@@ -601,7 +628,7 @@ func (s *SQLStore) GetFactsPaginated(ctx context.Context, filter FactsFilter) (*
 		paginationSQL = fmt.Sprintf(" OFFSET %d", filter.Offset)
 	}
 
-	selectQuery := fmt.Sprintf(`SELECT id, fact_text, created_at, COALESCE(last_reinforced_at, created_at) AS last_reinforced_at, COALESCE(reinforce_count, 1) AS reinforce_count FROM facts%s ORDER BY COALESCE(reinforce_count, 1) DESC, COALESCE(last_reinforced_at, created_at) DESC, id DESC%s`, whereSQL, paginationSQL)
+	selectQuery := fmt.Sprintf(`SELECT id, fact_text, created_at, COALESCE(last_reinforced_at, created_at) AS last_reinforced_at, COALESCE(reinforce_count, 1) AS reinforce_count, source_agent, source_thread_id, superseded_from_id FROM facts%s ORDER BY COALESCE(reinforce_count, 1) DESC, COALESCE(last_reinforced_at, created_at) DESC, id DESC%s`, whereSQL, paginationSQL)
 	rows, err := s.db.QueryContext(queryCtx, selectQuery, args...)
 	if err != nil {
 		return nil, oops.In(errDomain).Wrapf(err, "failed to query facts")
@@ -630,14 +657,19 @@ func scanFacts(rows *sql.Rows) ([]Fact, error) {
 	for rows.Next() {
 		var f Fact
 		var createdAt, lastReinforced FactTime
+		var supersededFrom sql.NullInt64
 		if err := rows.Scan(
 			&f.ID, &f.FactText,
 			&createdAt, &lastReinforced,
-			&f.ReinforceCount,
+			&f.ReinforceCount, &f.SourceAgent, &f.SourceThreadID, &supersededFrom,
 		); err != nil {
 			return nil, err
 		}
 		f.CreatedAt, f.LastReinforcedAt = createdAt.Time, lastReinforced.Time
+		if supersededFrom.Valid {
+			v := supersededFrom.Int64
+			f.SupersededFromID = &v
+		}
 		facts = append(facts, f)
 	}
 	if err := rows.Err(); err != nil {
@@ -668,13 +700,14 @@ func (s *SQLStore) FindNearestScoredFacts(ctx context.Context, embedding []float
 		SELECT id, fact_text, created_at,
 		       COALESCE(last_reinforced_at, created_at) AS last_reinforced_at,
 		       COALESCE(reinforce_count, 1) AS reinforce_count,
+		       source_agent, source_thread_id, superseded_from_id,
 		       (1.0 - (embedding <=> $1)) AS similarity
 		FROM facts
 		WHERE embedding IS NOT NULL
 		ORDER BY embedding <=> $1
 		LIMIT $2
 	)
-	SELECT id, fact_text, created_at, last_reinforced_at, reinforce_count, similarity
+	SELECT id, fact_text, created_at, last_reinforced_at, reinforce_count, source_agent, source_thread_id, superseded_from_id, similarity
 	FROM candidates
 	WHERE similarity >= $3
 	ORDER BY similarity DESC
@@ -691,15 +724,20 @@ func (s *SQLStore) FindNearestScoredFacts(ctx context.Context, embedding []float
 		var f Fact
 		var sim float64
 		var createdAt, lastReinforced FactTime
+		var supersededFrom sql.NullInt64
 		if err := rows.Scan(
 			&f.ID, &f.FactText,
 			&createdAt, &lastReinforced,
-			&f.ReinforceCount, &sim,
+			&f.ReinforceCount, &f.SourceAgent, &f.SourceThreadID, &supersededFrom, &sim,
 		); err != nil {
 			return nil, oops.In(errDomain).Wrapf(err, "failed to scan nearest scored fact")
 		}
 		f.CreatedAt = createdAt.Time
 		f.LastReinforcedAt = lastReinforced.Time
+		if supersededFrom.Valid {
+			v := supersededFrom.Int64
+			f.SupersededFromID = &v
+		}
 		results = append(results, ScoredFact{
 			Fact:  f,
 			Score: sim,
@@ -722,6 +760,7 @@ func (s *SQLStore) GetAllFactsWithEmbeddings(ctx context.Context) ([]ScoredFactW
 	query := `SELECT id, fact_text, created_at,
 		       COALESCE(last_reinforced_at, created_at),
 		       COALESCE(reinforce_count, 1),
+		       source_agent, source_thread_id, superseded_from_id,
 		       embedding
 		FROM facts
 		WHERE embedding IS NOT NULL
@@ -738,15 +777,20 @@ func (s *SQLStore) GetAllFactsWithEmbeddings(ctx context.Context) ([]ScoredFactW
 		var f Fact
 		var vec pgvector.Vector
 		var createdAt, lastReinforced FactTime
+		var supersededFrom sql.NullInt64
 		if err := rows.Scan(
 			&f.ID, &f.FactText,
 			&createdAt, &lastReinforced,
-			&f.ReinforceCount, &vec,
+			&f.ReinforceCount, &f.SourceAgent, &f.SourceThreadID, &supersededFrom, &vec,
 		); err != nil {
 			return nil, oops.In(errDomain).Wrapf(err, "failed to scan fact with embedding")
 		}
 		f.CreatedAt = createdAt.Time
 		f.LastReinforcedAt = lastReinforced.Time
+		if supersededFrom.Valid {
+			v := supersededFrom.Int64
+			f.SupersededFromID = &v
+		}
 		results = append(results, ScoredFactWithEmbedding{
 			Fact:      f,
 			Embedding: vec.Slice(),

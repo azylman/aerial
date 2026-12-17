@@ -1,0 +1,346 @@
+package store
+
+import (
+	"context"
+	"fmt"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestContainsWordBoundary(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		text string
+		term string
+		want bool
+	}{
+		{name: "ExactMatch", text: "al", term: "al", want: true},
+		{name: "WordInSentence", text: "talk to al tomorrow", term: "al", want: true},
+		{name: "PunctuationBoundary", text: "al's coffee shop", term: "al", want: true},
+		{name: "SubstringPrefixRejected", text: "always check logs", term: "al", want: false},
+		{name: "SubstringMiddleRejected", text: "balanced meals", term: "al", want: false},
+		{name: "SubstringSuffixRejected", text: "local host", term: "al", want: false},
+		{name: "ShortTermIgnored", text: "a b c", term: "a", want: false},
+		{name: "EmptyText", text: "", term: "alice", want: false},
+		{name: "MultiWordMatch", text: "met alice smith today", term: "alice smith", want: true},
+		{name: "SecondOccurrenceMatches", text: "always ask al first", term: "al", want: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, containsWordBoundary(tc.text, tc.term))
+		})
+	}
+}
+
+func TestSQLStore_EntityGraphAndMatch(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := newTestDB(t)
+	s := NewSQLStore(db)
+
+	factID, err := s.InsertFactWithProvenance(ctx, "Alice prefers matcha over coffee", angleEmbedding(0), "aerial", "thread-42", nil)
+	require.NoError(t, err)
+
+	update := EntityGraphUpdate{
+		Entities: []EntityUpsertInput{
+			{
+				CanonicalName: "Alice",
+				Kind:          "person",
+				Summary:       "Platform engineering lead",
+				Aliases:       []string{"Al", "A", "Ally"},
+			},
+			{
+				CanonicalName: "Bob",
+				Kind:          "person",
+				Summary:       "Infrastructure architect",
+			},
+		},
+		Edges: []EntityEdgeUpsertInput{
+			{SourceName: "Alice", TargetName: "Bob", Relation: "works_with", Notes: "core infra"},
+		},
+		Facts: []EntityFactUpsertInput{
+			{EntityName: "Alice", FactID: &factID, FactText: "Prefers matcha over coffee", SourceThreadID: "thread-42"},
+			{EntityName: "Alice", FactText: "Lives in Oakland"},
+			{EntityName: "Alice", FactText: "Runs marathons"},
+			{EntityName: "Alice", FactText: "Uses Neovim"},
+			{EntityName: "Alice", FactText: "Has a Shiba Inu"},
+			{EntityName: "Alice", FactText: "Speaks Japanese"},
+		},
+	}
+	require.NoError(t, s.UpsertEntityGraph(ctx, update))
+
+	// Re-upserting same entity/edge/fact should be idempotent.
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Entities: []EntityUpsertInput{
+			{CanonicalName: "alice", Summary: "Staff platform engineering lead", Aliases: []string{"al"}},
+		},
+		Edges: []EntityEdgeUpsertInput{
+			{SourceName: "Alice", TargetName: "Bob", Relation: "WORKS_WITH", Notes: "updated notes"},
+		},
+		Facts: []EntityFactUpsertInput{
+			{EntityName: "Alice", FactID: &factID, FactText: "prefers matcha over coffee", SourceThreadID: "thread-42"},
+		},
+	}))
+
+	tests := []struct {
+		name      string
+		text      string
+		wantNames []string
+	}{
+		{name: "MatchesCanonicalName", text: "Can you ask Alice about the deploy?", wantNames: []string{"Alice"}},
+		{name: "MatchesAliasWordBoundary", text: "Check in with Al, please.", wantNames: []string{"Alice"}},
+		{name: "NoFalseSubstringHit", text: "We should always verify the build.", wantNames: []string{}},
+		{name: "ShortAliasIgnored", text: "Pick a good restaurant.", wantNames: []string{}},
+		{name: "MatchesMultipleEntities", text: "Ally and Bob are pairing today", wantNames: []string{"Alice", "Bob"}},
+		{name: "EmptyText", text: "   ", wantNames: []string{}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			matched, err := s.MatchEntitiesInText(ctx, tc.text)
+			require.NoError(t, err)
+			gotNames := make([]string, len(matched))
+			for i, m := range matched {
+				gotNames[i] = m.CanonicalName
+			}
+			assert.Equal(t, tc.wantNames, gotNames)
+
+			for _, m := range matched {
+				if m.CanonicalName == "Alice" {
+					assert.Equal(t, "Staff platform engineering lead", m.Summary)
+					assert.Len(t, m.Edges, 1)
+					assert.Equal(t, "updated notes", m.Edges[0].Notes)
+					assert.Len(t, m.Facts, maxFactsPerEntityMatch)
+				}
+			}
+		})
+	}
+}
+
+func TestSQLStore_GetFactProvenance(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := newTestDB(t)
+	s := NewSQLStore(db)
+
+	f1, err := s.InsertFactWithProvenance(ctx, "User drinks coffee", angleEmbedding(0), "aerial", "thread-1", nil)
+	require.NoError(t, err)
+	f2, err := s.InsertFactWithProvenance(ctx, "User drinks green tea", angleEmbedding(10), "aerial", "thread-2", &f1)
+	require.NoError(t, err)
+	f3, err := s.InsertFactWithProvenance(ctx, "User drinks matcha", angleEmbedding(20), "aerial", "thread-3", &f2)
+	require.NoError(t, err)
+
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Entities: []EntityUpsertInput{{CanonicalName: "Alex", Kind: "person"}},
+		Facts: []EntityFactUpsertInput{
+			{EntityName: "Alex", FactID: &f3, FactText: "Drinks matcha", SourceThreadID: "thread-3"},
+		},
+	}))
+
+	prov, err := s.GetFactProvenance(ctx, f3)
+	require.NoError(t, err)
+	assert.Equal(t, f3, prov.Fact.ID)
+	assert.Equal(t, "thread-3", prov.Fact.SourceThreadID)
+	require.NotNil(t, prov.Fact.SupersededFromID)
+	assert.Equal(t, f2, *prov.Fact.SupersededFromID)
+	require.Len(t, prov.SupersessionChain, 2)
+	assert.Equal(t, f2, prov.SupersessionChain[0].ID)
+	assert.Equal(t, f1, prov.SupersessionChain[1].ID)
+	require.Len(t, prov.LinkedEntities, 1)
+	assert.Equal(t, "Alex", prov.LinkedEntities[0].EntityName)
+
+	// In-place UpdateFact records self-reference; cycle guard must terminate cleanly.
+	require.NoError(t, s.UpdateFact(ctx, f1, "User drinks espresso", angleEmbedding(30)))
+	prov1, err := s.GetFactProvenance(ctx, f1)
+	require.NoError(t, err)
+	require.NotNil(t, prov1.Fact.SupersededFromID)
+	assert.Equal(t, f1, *prov1.Fact.SupersededFromID)
+	assert.Empty(t, prov1.SupersessionChain)
+
+	// Missing fact returns ErrFactNotFound.
+	_, err = s.GetFactProvenance(ctx, 999999)
+	assert.ErrorIs(t, err, ErrFactNotFound)
+
+	// Non-positive fact ID returns error.
+	_, err = s.GetFactProvenance(ctx, 0)
+	assert.Error(t, err)
+}
+
+func TestSQLStore_GetFactProvenance_DepthCap(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := newTestDB(t)
+	s := NewSQLStore(db)
+
+	var prev *int64
+	var lastID int64
+	for i := range 13 {
+		id, err := s.InsertFactWithProvenance(ctx, fmt.Sprintf("Fact version %d", i), angleEmbedding(float64(i)), "aerial", "", prev)
+		require.NoError(t, err)
+		v := id
+		prev = &v
+		lastID = id
+	}
+
+	prov, err := s.GetFactProvenance(ctx, lastID)
+	require.NoError(t, err)
+	assert.Len(t, prov.SupersessionChain, maxProvenanceDepth)
+}
+
+func TestFormatRelationshipContext(t *testing.T) {
+	t.Parallel()
+	assert.Empty(t, FormatRelationshipContext(nil))
+	assert.Empty(t, FormatRelationshipContext([]MatchedEntity{}))
+
+	out := FormatRelationshipContext([]MatchedEntity{
+		{
+			ID:            1,
+			CanonicalName: "Alice",
+			Kind:          "person",
+			Summary:       "Platform lead",
+			Edges: []EntityEdge{
+				{SourceEntityID: 1, TargetEntityID: 2, SourceName: "Alice", TargetName: "Bob", Relation: "works_with", Notes: "infra"},
+				{SourceEntityID: 3, TargetEntityID: 1, SourceName: "Carol", TargetName: "Alice", Relation: "mentors"},
+			},
+			Facts: []EntityFact{
+				{FactText: "Prefers Go"},
+			},
+		},
+	})
+	assert.Contains(t, out, "- Alice (person): Platform lead")
+	assert.Contains(t, out, "works_with -> Bob [infra]")
+	assert.Contains(t, out, "Carol -> Alice (mentors)")
+	assert.Contains(t, out, "Facts: Prefers Go")
+}
+
+func TestSQLStore_Entities_ClosedPool(t *testing.T) {
+	t.Parallel()
+	db := newTestDB(t)
+	s := NewSQLStore(db)
+	require.NoError(t, db.Close())
+
+	assert.Error(t, s.UpsertEntityGraph(context.Background(), EntityGraphUpdate{
+		Entities: []EntityUpsertInput{{CanonicalName: "Alice"}},
+	}))
+	assert.Error(t, s.UpsertEntityGraph(context.Background(), EntityGraphUpdate{
+		Edges: []EntityEdgeUpsertInput{{SourceName: "Alice", TargetName: "Bob", Relation: "knows"}},
+	}))
+	assert.Error(t, s.UpsertEntityGraph(context.Background(), EntityGraphUpdate{
+		Facts: []EntityFactUpsertInput{{EntityName: "Alice", FactText: "Likes tea"}},
+	}))
+	_, err := s.MatchEntitiesInText(context.Background(), "Alice")
+	assert.Error(t, err)
+	_, err = s.GetFactProvenance(context.Background(), 1)
+	assert.Error(t, err)
+
+	// Nil store guard
+	var nilStore *SQLStore
+	assert.Error(t, nilStore.UpsertEntityGraph(context.Background(), EntityGraphUpdate{}))
+	_, err = nilStore.MatchEntitiesInText(context.Background(), "Alice")
+	assert.Error(t, err)
+	_, err = nilStore.GetFactProvenance(context.Background(), 1)
+	assert.Error(t, err)
+}
+
+func TestSQLStore_EntityGraph_SkipsBlankAndAutoCreatesReferenced(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := newTestDB(t)
+	s := NewSQLStore(db)
+
+	// Empty DB match returns empty slice.
+	matched, err := s.MatchEntitiesInText(ctx, "Alice")
+	require.NoError(t, err)
+	assert.Empty(t, matched)
+
+	// Blank inputs are skipped cleanly; edges/facts auto-create referenced entities.
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Entities: []EntityUpsertInput{{CanonicalName: "   "}},
+		Edges: []EntityEdgeUpsertInput{
+			{SourceName: "", TargetName: "Bob", Relation: "knows"},
+			{SourceName: "Carol", TargetName: "Dave", Relation: "mentors", Notes: "weekly"},
+		},
+		Facts: []EntityFactUpsertInput{
+			{EntityName: "", FactText: "ignored"},
+			{EntityName: "Eve", FactText: "Builds robots"},
+		},
+	}))
+
+	matched, err = s.MatchEntitiesInText(ctx, "Carol and Dave met Eve")
+	require.NoError(t, err)
+	assert.Len(t, matched, 3)
+
+	// InsertFactWithProvenance validation branches.
+	_, err = s.InsertFactWithProvenance(ctx, "   ", angleEmbedding(0), "aerial", "", nil)
+	assert.Error(t, err)
+	_, err = s.InsertFactWithProvenance(ctx, "valid fact", []float32{1, 2}, "aerial", "", nil)
+	assert.Error(t, err)
+}
+
+func TestSQLStore_Entities_QueryFailures(t *testing.T) {
+	t.Parallel()
+
+	t.Run("MissingEntityFactsFailsProvenanceAndMatch", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		db := newTestDB(t)
+		s := NewSQLStore(db)
+		fid, err := s.InsertFact(ctx, "User likes tea", angleEmbedding(0))
+		require.NoError(t, err)
+		require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+			Entities: []EntityUpsertInput{{CanonicalName: "Alice"}},
+		}))
+		_, err = db.ExecContext(ctx, `DROP TABLE entity_facts`)
+		require.NoError(t, err)
+
+		_, err = s.GetFactProvenance(ctx, fid)
+		assert.Error(t, err)
+		_, err = s.MatchEntitiesInText(ctx, "Alice")
+		assert.Error(t, err)
+		assert.Error(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+			Facts: []EntityFactUpsertInput{{EntityName: "Alice", FactText: "Likes tea"}},
+		}))
+	})
+
+	t.Run("MissingEntityEdgesFailsMatchAndUpsert", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		db := newTestDB(t)
+		s := NewSQLStore(db)
+		require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+			Entities: []EntityUpsertInput{{CanonicalName: "Alice"}, {CanonicalName: "Bob"}},
+		}))
+		_, err := db.ExecContext(ctx, `DROP TABLE entity_edges`)
+		require.NoError(t, err)
+
+		_, err = s.MatchEntitiesInText(ctx, "Alice")
+		assert.Error(t, err)
+		assert.Error(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+			Edges: []EntityEdgeUpsertInput{{SourceName: "Alice", TargetName: "Bob", Relation: "knows"}},
+		}))
+	})
+
+	t.Run("MissingEntityAliasesFailsMatchAndUpsert", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		db := newTestDB(t)
+		s := NewSQLStore(db)
+		require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+			Entities: []EntityUpsertInput{{CanonicalName: "Alice"}},
+		}))
+		_, err := db.ExecContext(ctx, `DROP TABLE entity_aliases`)
+		require.NoError(t, err)
+
+		_, err = s.MatchEntitiesInText(ctx, "Alice")
+		assert.Error(t, err)
+		assert.Error(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+			Entities: []EntityUpsertInput{{CanonicalName: "Alice", Aliases: []string{"Al"}}},
+		}))
+	})
+}
