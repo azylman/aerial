@@ -5,6 +5,7 @@ go_library(
     name = "tools",
     srcs = [
         "events.go",
+        "preferences.go",
         "tools.go",
     ],
     importpath = "github.com/azylman/aerial/services/haro/internal/tools",
@@ -26,6 +27,7 @@ go_test(
     name = "tools_test",
     srcs = [
         "events_test.go",
+        "preferences_test.go",
         "tools_test.go",
     ],
     embed = [":tools"],

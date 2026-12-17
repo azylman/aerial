@@ -3,6 +3,7 @@ package ticker
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -52,13 +53,14 @@ func NewHaroEventWatch(db *sql.DB, dispatcher dispatch.PromptDispatcher) *HaroEv
 // eventWatchLoad is the load-trigger step result: the trigger fields the
 // dispatch needs.
 type eventWatchLoad struct {
-	ID         string `json:"id"`
-	ChannelID  string `json:"channel_id"`
-	Prompt     string `json:"prompt"`
-	Effort     string `json:"effort"`
-	Agent      string `json:"agent"`
-	Persistent bool   `json:"persistent"`
-	Silent     bool   `json:"silent,omitempty"`
+	ID         string          `json:"id"`
+	ChannelID  string          `json:"channel_id"`
+	Prompt     string          `json:"prompt"`
+	Effort     string          `json:"effort"`
+	Agent      string          `json:"agent"`
+	Persistent bool            `json:"persistent"`
+	Silent     bool            `json:"silent,omitempty"`
+	WatchState json.RawMessage `json:"watch_state,omitempty"`
 }
 
 // Fire executes the event watch trigger in three durable Restate steps:
@@ -85,6 +87,7 @@ func (w *HaroEventWatch) Fire(ctx restate.ObjectContext, req EventWatchFireReque
 			Agent:      trig.Agent,
 			Persistent: trig.Persistent,
 			Silent:     trig.Silent,
+			WatchState: trig.WatchState,
 		}, nil
 	}, restate.WithName("load-trigger"))
 	if restate.IsTerminalError(err) && restate.AsTerminalError(err).Code() == http.StatusNotFound {
@@ -102,6 +105,8 @@ func (w *HaroEventWatch) Fire(ctx restate.ObjectContext, req EventWatchFireReque
 			return restate.Void{}, oops.In(errDomain).New("dispatcher not initialized")
 		}
 		prompt := model.FormatEventTriggerPrompt(req.ContextHeader, loaded.Prompt)
+		prefs := loadProactivePrefs(stepCtx, w.db, loaded.Agent, loaded.ID, req.Title)
+		prompt = model.InjectProactiveContext(prompt, prefs, loaded.WatchState)
 		msgID := uuid.NewSHA1(uuid.NameSpaceOID, []byte("event_watch:"+strings.TrimSpace(loaded.ID)+":"+strings.TrimSpace(req.EventID))).String()
 		start := time.Now()
 		var dispErr error

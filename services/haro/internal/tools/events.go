@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"log"
 	"strings"
 	"time"
@@ -30,16 +31,17 @@ type WatchEventArgs struct {
 
 // UpdateEventWatchArgs defines arguments for the update_event_watch MCP tool.
 type UpdateEventWatchArgs struct {
-	WatchID    string               `json:"watch_id"             jsonschema:"The ID of the event watch trigger to update."`
-	ChannelID  string               `json:"channel_id,omitempty" jsonschema:"New target Discord channel ID or thread ID."`
-	Source     string               `json:"source,omitempty"     jsonschema:"New event source (single-matcher shorthand)."`
-	Target     string               `json:"target,omitempty"     jsonschema:"New target entity identifier (single-matcher shorthand)."`
-	EventType  string               `json:"event_type,omitempty" jsonschema:"New event type (single-matcher shorthand)."`
-	Matchers   []model.EventMatcher `json:"matchers,omitempty"   jsonschema:"Replacement list of {source, target, event_type} matchers."`
-	Prompt     string               `json:"prompt,omitempty"     jsonschema:"New prompt instructions."`
-	Effort     string               `json:"effort,omitempty"     jsonschema:"New effort tier: 'low', 'medium', or 'high'."`
-	Persistent *bool                `json:"persistent,omitempty" jsonschema:"Whether the event watch trigger remains active after firing."`
-	Silent     *bool                `json:"silent,omitempty"     jsonschema:"If true, suppress direct Discord delivery and run in a headless silent turn (escalate via /prompt only if needed)."`
+	WatchID    string               `json:"watch_id"              jsonschema:"The ID of the event watch trigger to update."`
+	ChannelID  string               `json:"channel_id,omitempty"  jsonschema:"New target Discord channel ID or thread ID."`
+	Source     string               `json:"source,omitempty"      jsonschema:"New event source (single-matcher shorthand)."`
+	Target     string               `json:"target,omitempty"      jsonschema:"New target entity identifier (single-matcher shorthand)."`
+	EventType  string               `json:"event_type,omitempty"  jsonschema:"New event type (single-matcher shorthand)."`
+	Matchers   []model.EventMatcher `json:"matchers,omitempty"    jsonschema:"Replacement list of {source, target, event_type} matchers."`
+	Prompt     string               `json:"prompt,omitempty"      jsonschema:"New prompt instructions."`
+	Effort     string               `json:"effort,omitempty"      jsonschema:"New effort tier: 'low', 'medium', or 'high'."`
+	Persistent *bool                `json:"persistent,omitempty"  jsonschema:"Whether the event watch trigger remains active after firing."`
+	Silent     *bool                `json:"silent,omitempty"      jsonschema:"If true, suppress direct Discord delivery and run in a headless silent turn (escalate via /prompt only if needed)."`
+	WatchState map[string]any       `json:"watch_state,omitempty" jsonschema:"Optional JSONB watch_state object persisted on the event watch and injected into future runs."`
 }
 
 // WatchEventOutput is returned by WatchEvent and UpdateEventWatch.
@@ -221,6 +223,13 @@ func (h *ToolHandler) UpdateEventWatch(ctx context.Context, args UpdateEventWatc
 	}
 	if args.Silent != nil {
 		trig.Silent = *args.Silent
+	}
+	if args.WatchState != nil {
+		rawState, mErr := json.Marshal(args.WatchState)
+		if mErr != nil {
+			return WatchEventOutput{}, oops.In(errDomain).Wrapf(mErr, "failed to marshal watch_state")
+		}
+		trig.WatchState = rawState
 	}
 
 	normMatchers, matchersChanged, err := resolveWatchMatchers(args.Matchers, args.Source, args.Target, args.EventType, trig, h.extraEventSources()...)

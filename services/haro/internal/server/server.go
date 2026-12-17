@@ -46,9 +46,11 @@ import (
 )
 
 const (
-	errDomain               = "haro.server"
-	restateServicesCacheTTL = 30 * time.Second
-	dispatchSessionPrefix   = "DispatchSession-"
+	errDomain                 = "haro.server"
+	restateServicesCacheTTL   = 30 * time.Second
+	dispatchSessionPrefix     = "DispatchSession-"
+	errMethodNotAllowed       = "method not allowed"
+	errDatabaseNotInitialized = "database not initialized"
 )
 
 type cacheEntry struct {
@@ -159,6 +161,17 @@ func (s *Server) authorizeScheduleTarget(ctx context.Context, agent string) (str
 	}
 	caller, _ := k8sauth.CallerFromContext(ctx)
 	return s.auth.AuthorizeTarget(ctx, caller, "schedules", "create", agent)
+}
+
+func (s *Server) authorizeScheduleByID(ctx context.Context, verb, scheduleID string) error {
+	if !s.authEnabled() {
+		return nil
+	}
+	agent, err := store.GetScheduleAgent(ctx, s.handler.DB, strings.TrimSpace(scheduleID))
+	if err != nil {
+		return err
+	}
+	return s.authorizeScheduleVerb(ctx, verb, agent)
 }
 
 func (s *Server) authorizeScheduleVerb(ctx context.Context, verb, agent string) error {
@@ -287,6 +300,7 @@ func (s *Server) registerTools() {
 	s.registerScheduleMutationTools()
 	s.registerScheduleQueryTools()
 	s.registerEventTools()
+	s.registerPreferenceTools()
 }
 
 func (s *Server) registerScheduleCreationTools() {
@@ -357,14 +371,8 @@ func (s *Server) registerScheduleMutationTools() {
 		Name:        "cancel_schedule",
 		Description: "Cancel and delete an existing schedule by schedule ID.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args tools.CancelScheduleArgs) (*mcp.CallToolResult, tools.CancelScheduleOutput, error) {
-		if s.authEnabled() {
-			agent, err := store.GetScheduleAgent(ctx, s.handler.DB, strings.TrimSpace(args.ScheduleID))
-			if err != nil {
-				return nil, tools.CancelScheduleOutput{}, err
-			}
-			if err := s.authorizeScheduleVerb(ctx, "delete", agent); err != nil {
-				return nil, tools.CancelScheduleOutput{}, err
-			}
+		if err := s.authorizeScheduleByID(ctx, "delete", args.ScheduleID); err != nil {
+			return nil, tools.CancelScheduleOutput{}, err
 		}
 		out, err := s.handler.CancelSchedule(ctx, args)
 		if err == nil {
@@ -437,12 +445,63 @@ func (s *Server) registerEventTools() {
 
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "update_event_watch",
-		Description: "Update an existing event watch trigger in-place (channel_id, matchers or scalar source/target/event_type, prompt, effort, persistent, or silent) without changing its watch ID.",
+		Description: "Update an existing event watch trigger in-place (channel_id, matchers or scalar source/target/event_type, prompt, effort, persistent, silent, or watch_state) without changing its watch ID.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args tools.UpdateEventWatchArgs) (*mcp.CallToolResult, tools.WatchEventOutput, error) {
 		if err := s.authorizeEventWatchVerb(ctx, "update", args.WatchID); err != nil {
 			return nil, tools.WatchEventOutput{}, err
 		}
 		out, err := s.handler.UpdateEventWatch(ctx, args)
+		return nil, out, err
+	})
+}
+
+func (s *Server) registerPreferenceTools() {
+	mcp.AddTool(s.mcpServer, &mcp.Tool{
+		Name:        "list_proactive_preferences",
+		Description: "List active proactive behavior preferences for an agent, optionally filtered by scope ('global' or schedule ID/title).",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args tools.ListProactivePreferencesArgs) (*mcp.CallToolResult, tools.ListProactivePreferencesOutput, error) {
+		if err := s.authorizeScheduleVerb(ctx, "list", args.Agent); err != nil {
+			return nil, tools.ListProactivePreferencesOutput{}, err
+		}
+		out, err := s.handler.ListProactivePreferences(ctx, args)
+		return nil, out, err
+	})
+
+	mcp.AddTool(s.mcpServer, &mcp.Tool{
+		Name:        "upsert_proactive_preference",
+		Description: "Create or update a proactive behavior preference rule. dream_inferred rules never overwrite or deactivate existing user_explicit rules.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args tools.UpsertProactivePreferenceArgs) (*mcp.CallToolResult, tools.UpsertProactivePreferenceOutput, error) {
+		resolved, err := s.authorizeScheduleTarget(ctx, args.Agent)
+		if err != nil {
+			return nil, tools.UpsertProactivePreferenceOutput{}, err
+		}
+		args.Agent = resolved
+		out, err := s.handler.UpsertProactivePreference(ctx, args)
+		return nil, out, err
+	})
+
+	mcp.AddTool(s.mcpServer, &mcp.Tool{
+		Name:        "delete_proactive_preference",
+		Description: "Delete a proactive behavior preference by ID.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args tools.DeleteProactivePreferenceArgs) (*mcp.CallToolResult, tools.DeleteProactivePreferenceOutput, error) {
+		if err := s.authorizeScheduleVerb(ctx, "delete", args.Agent); err != nil {
+			return nil, tools.DeleteProactivePreferenceOutput{}, err
+		}
+		out, err := s.handler.DeleteProactivePreference(ctx, args)
+		return nil, out, err
+	})
+
+	mcp.AddTool(s.mcpServer, &mcp.Tool{
+		Name:        "set_watch_state",
+		Description: "Persist or clear JSONB watch_state on a recurring cron schedule or event watch trigger for injection into future runs.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args tools.SetWatchStateArgs) (*mcp.CallToolResult, tools.SetWatchStateOutput, error) {
+		if err := s.authorizeScheduleByID(ctx, "update", args.ScheduleID); err != nil {
+			return nil, tools.SetWatchStateOutput{}, err
+		}
+		out, err := s.handler.SetWatchState(ctx, args)
+		if err == nil {
+			s.InvalidateSchedulesCache()
+		}
 		return nil, out, err
 	})
 }
@@ -456,6 +515,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/metrics", s.handleMetrics)
 	mux.HandleFunc("/schedules", s.handleSchedules)
 	mux.HandleFunc("/schedules/runs", s.handleScheduleRuns)
+	mux.HandleFunc("/preferences", s.handlePreferences)
 
 	mcpHandler := http.HandlerFunc(s.handleMCP)
 	mux.Handle("/mcp", mcpHandler)
@@ -493,6 +553,10 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 		s.handleScheduleRuns(w, r)
 		return
 	}
+	if r.URL.Path == "/preferences" {
+		s.handlePreferences(w, r)
+		return
+	}
 
 	mcpserver.ServeMCPStream(w, r, s.streamHandler, "Aerial Scheduler MCP Server (Streamable HTTP) Ready\n", "scheduler_", "")
 }
@@ -500,12 +564,12 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleSchedules(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET")
-		httpkit.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{model.FieldError: "method not allowed"})
+		httpkit.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{model.FieldError: errMethodNotAllowed})
 		return
 	}
 
 	if s.handler == nil || s.handler.DB == nil {
-		httpkit.WriteJSON(w, http.StatusInternalServerError, map[string]string{model.FieldError: "database not initialized"})
+		httpkit.WriteJSON(w, http.StatusInternalServerError, map[string]string{model.FieldError: errDatabaseNotInitialized})
 		return
 	}
 
@@ -577,12 +641,12 @@ func (s *Server) handleSchedules(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleScheduleRuns(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET")
-		httpkit.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{model.FieldError: "method not allowed"})
+		httpkit.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{model.FieldError: errMethodNotAllowed})
 		return
 	}
 
 	if s.handler == nil || s.handler.DB == nil {
-		httpkit.WriteJSON(w, http.StatusInternalServerError, map[string]string{model.FieldError: "database not initialized"})
+		httpkit.WriteJSON(w, http.StatusInternalServerError, map[string]string{model.FieldError: errDatabaseNotInitialized})
 		return
 	}
 
@@ -636,6 +700,103 @@ func (s *Server) handleScheduleRuns(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpkit.WriteJSON(w, http.StatusOK, resp)
+}
+
+type upsertPreferenceRequest struct {
+	ID       int64  `json:"id,omitempty"`
+	Agent    string `json:"agent,omitempty"`
+	Scope    string `json:"scope,omitempty"`
+	RuleText string `json:"rule_text"`
+	Source   string `json:"source,omitempty"`
+	Active   *bool  `json:"active,omitempty"`
+}
+
+func (s *Server) handlePreferences(w http.ResponseWriter, r *http.Request) {
+	if s.handler == nil || s.handler.DB == nil {
+		httpkit.WriteJSON(w, http.StatusInternalServerError, map[string]string{model.FieldError: errDatabaseNotInitialized})
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		s.handleListPreferences(w, r)
+	case http.MethodPost:
+		s.handleUpsertPreference(w, r)
+	default:
+		w.Header().Set("Allow", "GET, POST")
+		httpkit.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{model.FieldError: errMethodNotAllowed})
+	}
+}
+
+func (s *Server) handleListPreferences(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	agentFilter := strings.TrimSpace(q.Get("agent"))
+	if s.authEnabled() {
+		caller, _ := k8sauth.CallerFromContext(r.Context())
+		if err := s.auth.Authorize(r.Context(), caller, "schedules", "list", agentFilter); err != nil {
+			k8sauth.WriteError(w, err)
+			return
+		}
+	}
+	var scopes []string
+	if sc := strings.TrimSpace(q.Get("scope")); sc != "" {
+		scopes = append(scopes, sc)
+	}
+	prefs, err := store.ListProactivePreferences(r.Context(), s.handler.DB, agentFilter, scopes...)
+	if err != nil {
+		httpkit.WriteJSON(w, http.StatusInternalServerError, map[string]string{model.FieldError: err.Error()})
+		return
+	}
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{
+		model.FieldStatus: "ok",
+		"preferences":     prefs,
+	})
+}
+
+func (s *Server) handleUpsertPreference(w http.ResponseWriter, r *http.Request) {
+	var req upsertPreferenceRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httpkit.WriteJSON(w, http.StatusBadRequest, map[string]string{model.FieldError: "invalid JSON payload"})
+		return
+	}
+	req.RuleText = strings.TrimSpace(req.RuleText)
+	if req.RuleText == "" {
+		httpkit.WriteJSON(w, http.StatusBadRequest, map[string]string{model.FieldError: "rule_text is required"})
+		return
+	}
+	normSource, err := model.NormalizePreferenceSource(req.Source)
+	if err != nil {
+		httpkit.WriteJSON(w, http.StatusBadRequest, map[string]string{model.FieldError: err.Error()})
+		return
+	}
+	targetAgent := req.Agent
+	if s.authEnabled() {
+		resolved, authErr := s.authorizeScheduleTarget(r.Context(), targetAgent)
+		if authErr != nil {
+			k8sauth.WriteError(w, authErr)
+			return
+		}
+		targetAgent = resolved
+	}
+	active := true
+	if req.Active != nil {
+		active = *req.Active
+	}
+	res, err := store.UpsertProactivePreference(r.Context(), s.handler.DB, model.ProactivePreference{
+		ID:       req.ID,
+		Agent:    targetAgent,
+		Scope:    req.Scope,
+		RuleText: req.RuleText,
+		Source:   normSource,
+		Active:   active,
+	})
+	if err != nil {
+		httpkit.WriteJSON(w, http.StatusInternalServerError, map[string]string{model.FieldError: err.Error()})
+		return
+	}
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{
+		model.FieldStatus: res.Status,
+		"preference":      res.Preference,
+	})
 }
 
 func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {

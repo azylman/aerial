@@ -5,6 +5,7 @@ go_library(
     name = "store",
     srcs = [
         "events.go",
+        "preferences.go",
         "store.go",
     ],
     importpath = "github.com/azylman/aerial/services/haro/internal/store",
@@ -25,6 +26,7 @@ go_test(
     srcs = [
         "events_test.go",
         "export_test.go",
+        "preferences_test.go",
         "store_runs_test.go",
         "store_test.go",
     ],
