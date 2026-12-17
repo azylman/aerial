@@ -356,7 +356,7 @@ func TestCLI_Up_LANDefaultAndSecurityWarning(t *testing.T) {
 
 	out := stdout.String()
 	assert.Contains(t, out, "http://198.51.100.42:30090/")
-	assert.Contains(t, out, "http://198.51.100.42:30080")
+	assert.Contains(t, out, "http://198.51.100.42:30080/console/")
 	assert.Contains(t, out, "ssh -L 30090:127.0.0.1:30090 tester@198.51.100.42")
 
 	errOut := stderr.String()
@@ -394,7 +394,7 @@ func TestCLI_Up_LocalhostBindNoWarningAndConfigPersisted(t *testing.T) {
 	assert.Equal(t, 12, drv.startedCfg.MemoryGiB)
 	assert.Equal(t, 80, drv.startedCfg.DiskGiB)
 	assert.Contains(t, stdout.String(), "http://127.0.0.1:30090/")
-	assert.Contains(t, stdout.String(), "http://127.0.0.1:30080")
+	assert.Contains(t, stdout.String(), "http://127.0.0.1:30080/console/")
 	assert.NotContains(t, stderr.String(), "WARNING:")
 
 	// Subsequent restart should reuse persisted config.
@@ -508,7 +508,7 @@ func TestCLI_Status_JSONCleanStdout(t *testing.T) {
 	assert.Equal(t, "amd64", parsed.Arch)
 	assert.Equal(t, "0.0.0.0", parsed.WizardBind)
 	assert.Equal(t, "http://198.51.100.42:30090/", parsed.WizardURL)
-	assert.Equal(t, "http://198.51.100.42:30080", parsed.ConsoleURL)
+	assert.Equal(t, "http://198.51.100.42:30080/console/", parsed.ConsoleURL)
 }
 
 func TestCLI_Status_HumanReadable(t *testing.T) {
@@ -534,7 +534,7 @@ func TestCLI_Status_HumanReadable(t *testing.T) {
 	assert.Contains(t, out, "Arch:         arm64")
 	assert.Contains(t, out, "2 CPUs, 8 GiB RAM, 60 GiB Disk")
 	assert.Contains(t, out, "http://198.51.100.42:30090/")
-	assert.Contains(t, out, "http://198.51.100.42:30080")
+	assert.Contains(t, out, "http://198.51.100.42:30080/console/")
 	assert.Contains(t, out, "Message:      healthy")
 }
 
@@ -885,7 +885,7 @@ func TestNewCLI_DefaultsAndHelpers(t *testing.T) {
 	assert.Equal(t, "", resolveExecutablePath("   "))
 	assert.Equal(t, "/nonexistent/aerial", resolveExecutablePath("/nonexistent/aerial"))
 	assert.Nil(t, redactError(nil))
-	assert.Equal(t, "http://127.0.0.1:30080", buildConsoleURL("127.0.0.1", "", 0))
+	assert.Equal(t, "http://127.0.0.1:30080/console/", buildConsoleURL("127.0.0.1", "", 0))
 }
 
 func TestCLI_ConfigLoadErrorsAndDefaults(t *testing.T) {

@@ -676,7 +676,7 @@ func buildConsoleURL(wizardBind, lanIP string, gatewayPort int) string {
 	} else if wizardBind != "" && wizardBind != "0.0.0.0" {
 		host = wizardBind
 	}
-	return fmt.Sprintf("http://%s:%d", host, gatewayPort)
+	return fmt.Sprintf("http://%s:%d/console/", host, gatewayPort)
 }
 
 func (c *CLI) runStop(ctx context.Context) error {
