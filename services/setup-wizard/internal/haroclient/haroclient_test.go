@@ -413,6 +413,8 @@ func TestBuildWeekAheadPrompt(t *testing.T) {
 			opts: WeekAheadOptions{ChannelID: "123"},
 			wantContain: []string{
 				"configured timezone",
+				"Next 14 days of loved ones & occasions",
+				"Household & personal projects",
 			},
 		},
 		{

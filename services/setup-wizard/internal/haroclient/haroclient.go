@@ -195,6 +195,8 @@ Run a silent weekly Week Ahead planning check. Stay completely silent if nothing
 ## What to Scan
 - **Next 7 days of Google Calendar**: Flag conflicts, tentative holds, DST transitions, tight travel buffers, and out-of-town blocks. Name any unreadable calendar.
 - **Next 14 days of trips**: Cross-check calendar events and Gmail confirmations for destination timezones and missing flight or hotel halves.
+- **Next 14 days of loved ones & occasions**: Check Google Calendar and memory/entity facts for upcoming birthdays, anniversaries, or milestones. Apply strict restraint—an occasion alone is not a reason to pitch a gift or plan unless context warrants it; otherwise surface only a quiet heads-up.
+- **Household & personal projects**: Check Google Tasks, active schedules, and memory for stalled or upcoming non-engineering household/personal projects (e.g. permits, home maintenance, personal errands) needing a next step this week. Skip software/engineering work tracked elsewhere, and suppress anything already resolved in another thread.
 - **Tasks, schedules, memory & approvals**: Review due Google Tasks, active schedules, relevant memory, and pending `+"`approvals/list_approvals`"+` cards.
 
 ## Formatting & Timezone
