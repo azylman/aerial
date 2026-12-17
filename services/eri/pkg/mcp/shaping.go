@@ -701,9 +701,13 @@ func extractCalendarFieldWeekday(raw any, localTZ *time.Location) (string, bool,
 func parseCalendarDateOrTime(raw string, localTZ *time.Location) (string, error) {
 	s := strings.TrimSpace(raw)
 	if strings.ContainsAny(s, "Tt") {
-		t, err := time.Parse(time.RFC3339Nano, s)
+		if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+			return t.Weekday().String(), nil
+		}
+		normalized := strings.Replace(s, "t", "T", 1)
+		t, err := time.ParseInLocation("2006-01-02T15:04:05.999999999", normalized, localTZ)
 		if err != nil {
-			return "", oops.In(errDomain).Wrapf(err, "calendar weekday annotation: invalid RFC3339 timestamp %q", raw)
+			return "", oops.In(errDomain).Wrapf(err, "calendar weekday annotation: invalid timestamp %q", raw)
 		}
 		return t.Weekday().String(), nil
 	}

@@ -689,6 +689,14 @@ func TestAnnotateCalendarWeekdays_JSON(t *testing.T) {
 			},
 		},
 		{
+			name:    "floating zone-less timestamp uses local timezone",
+			rawResp: `{"jsonrpc":"2.0","id":10,"result":{"content":[{"type":"text","text":"{\"start\":{\"dateTime\":\"2026-12-18T14:00:00\"},\"end\":\"2026-12-19T08:30:00.5\"}"}]}}`,
+			wantSubs: []string{
+				`\"start_weekday\":\"Friday\"`,
+				`\"end_weekday\":\"Saturday\"`,
+			},
+		},
+		{
 			name:    "JSON-RPC error envelope passed through",
 			rawResp: `{"jsonrpc":"2.0","id":5,"error":{"code":-32000,"message":"upstream err"}}`,
 			wantSubs: []string{
@@ -750,6 +758,11 @@ func TestAnnotateCalendarWeekdays_PlainTextAndIdempotency(t *testing.T) {
 			wantText: "Events:\n- Standup: 2026-12-18T14:00:00-08:00 (Friday) to 2026-12-18T15:00:00-08:00 (Friday)\n- All day: 2026-12-19 (Saturday)",
 		},
 		{
+			name:     "plain text floating zone-less timestamp annotated inline",
+			rawResp:  `{"jsonrpc":"2.0","id":4,"result":{"content":[{"type":"text","text":"- Floating: 2026-12-18T14:00:00"}]}}`,
+			wantText: "- Floating: 2026-12-18T14:00:00 (Friday)",
+		},
+		{
 			name:     "already annotated plain text is idempotent",
 			rawResp:  `{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"- Standup: 2026-12-18T14:00:00-08:00 (Friday)\n- All day: 2026-12-19 (Saturday)"}]}}`,
 			wantText: "- Standup: 2026-12-18T14:00:00-08:00 (Friday)\n- All day: 2026-12-19 (Saturday)",
@@ -795,6 +808,7 @@ func TestAnnotateCalendarWeekdays_FailClosed(t *testing.T) {
 		{name: "unparseable JSON nested array event fails closed", rawResp: `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"[{\"end\":{\"date\":\"2026-02-30\"}}]"}]}}`},
 		{name: "unparseable JSON-RPC batch item fails closed", rawResp: `[{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"2026-02-30"}]}}]`},
 		{name: "unparseable plain-text timestamp fails closed", rawResp: `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"Event on 2026-13-01T10:00:00Z"}]}}`},
+		{name: "unparseable plain-text floating timestamp fails closed", rawResp: `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"Event on 2026-12-18T25:00:00"}]}}`},
 		{name: "unparseable plain-text date fails closed", rawResp: `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"Event on 2026-02-30"}]}}`},
 	}
 	for _, tc := range tests {
