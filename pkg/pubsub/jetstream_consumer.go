@@ -27,13 +27,20 @@ var errDurableRequired = errors.New("pubsub: durable name required")
 // on Unsubscribe. An empty durable is rejected with errDurableRequired, unless
 // subject is an ephemeral Core NATS subject (e.g. voice.stream.*).
 func (b *JetStreamBus) Subscribe(ctx context.Context, subject string, durable string, handler Handler) (Subscription, error) {
+	return b.SubscribeWithOptions(ctx, subject, durable, handler, SubscribeOptions{})
+}
+
+// SubscribeWithOptions establishes a pub/sub fan-out subscription bound to the
+// explicitly managed durable pull consumer named durable, applying any non-zero
+// SubscribeOptions (such as MaxAckPending).
+func (b *JetStreamBus) SubscribeWithOptions(ctx context.Context, subject string, durable string, handler Handler, opts SubscribeOptions) (Subscription, error) {
 	if durable == "" && isCoreSubject(subject) {
 		return b.subscribeCore(ctx, subject, handler)
 	}
 	if durable == "" {
 		return nil, oops.In(errDomain).With("subject", subject).Wrapf(errDurableRequired, "subscribe to %s", subject)
 	}
-	return b.bindDurable(ctx, subject, durable, handler)
+	return b.bindDurable(ctx, subject, durable, handler, opts)
 }
 
 func (b *JetStreamBus) subscribeCore(subCtx context.Context, subject string, handler Handler) (Subscription, error) {
@@ -88,7 +95,7 @@ func (b *JetStreamBus) ConsumeQueue(ctx context.Context, subject string, queue s
 	if queue == "" {
 		return nil, oops.In(errDomain).With("subject", subject).Errorf("queue subscribe to %s: queue name is required", subject)
 	}
-	return b.bindDurable(ctx, subject, queue, handler)
+	return b.bindDurable(ctx, subject, queue, handler, SubscribeOptions{})
 }
 
 // pullBatch is the most messages one subscription asks the server for at a
@@ -112,11 +119,11 @@ func (b *JetStreamBus) pullOptions() []jetstream.PullMessagesOpt {
 
 // bindDurable ensures the durable pull consumer exists, opens a message
 // iterator on it and starts the subscription's consume loop.
-func (b *JetStreamBus) bindDurable(ctx context.Context, subject, durable string, handler Handler) (Subscription, error) {
+func (b *JetStreamBus) bindDurable(ctx context.Context, subject, durable string, handler Handler, opts SubscribeOptions) (Subscription, error) {
 	if b.jet == nil {
 		return nil, oops.In(errDomain).With("subject", subject).Errorf("subscribe to %s: jetstream handle is nil", subject)
 	}
-	stream, cons, err := b.ensureDurableConsumer(ctx, subject, durable)
+	stream, cons, err := b.ensureDurableConsumer(ctx, subject, durable, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -129,6 +136,7 @@ func (b *JetStreamBus) bindDurable(ctx context.Context, subject, durable string,
 		stream:  stream,
 		subject: subject,
 		durable: durable,
+		opts:    opts,
 		handler: handler,
 		iter:    iter,
 		cursor:  newResumeCursor(cons.CachedInfo().AckFloor.Stream + 1),
@@ -143,14 +151,18 @@ func (b *JetStreamBus) bindDurable(ctx context.Context, subject, durable string,
 const durableAckWait = 30 * time.Second
 
 // durableConsumerConfig returns the desired pull consumer config for durable.
-func durableConsumerConfig(subject, durable string) jetstream.ConsumerConfig {
-	return jetstream.ConsumerConfig{
+func durableConsumerConfig(subject, durable string, opts SubscribeOptions) jetstream.ConsumerConfig {
+	cfg := jetstream.ConsumerConfig{
 		Durable:       durable,
 		FilterSubject: subject,
 		AckPolicy:     jetstream.AckExplicitPolicy,
 		AckWait:       durableAckWait,
 		DeliverPolicy: jetstream.DeliverAllPolicy,
 	}
+	if opts.MaxAckPending > 0 {
+		cfg.MaxAckPending = opts.MaxAckPending
+	}
+	return cfg
 }
 
 // durableCompatible reports whether an existing consumer can be consumed
@@ -181,15 +193,32 @@ func readConsumer(ctx context.Context, stream jetstream.Stream, durable string) 
 	return cons.CachedInfo(), cons, nil
 }
 
+// applyMaxAckPending updates cons in-place when opts specifies a positive
+// MaxAckPending that differs from info.Config.MaxAckPending.
+func applyMaxAckPending(ctx context.Context, stream jetstream.Stream, name, durable string, info *jetstream.ConsumerInfo, cons jetstream.Consumer, opts SubscribeOptions) (jetstream.Consumer, error) {
+	if opts.MaxAckPending <= 0 || info.Config.MaxAckPending == opts.MaxAckPending {
+		return cons, nil
+	}
+	updatedCfg := info.Config
+	updatedCfg.MaxAckPending = opts.MaxAckPending
+	updated, err := stream.UpdateConsumer(ctx, updatedCfg)
+	if err != nil {
+		return nil, oops.In(errDomain).With("stream", name).With("durable", durable).Wrapf(err, "update consumer %s/%s", name, durable)
+	}
+	return updated, nil
+}
+
 // ensureDurableConsumer makes sure a durable pull consumer filtering subject
 // exists and returns its stream and a handle to it. A compatible consumer is
-// left untouched. One with a different filter is deleted and recreated
-// starting right after its ack floor: a consumer's filter cannot be changed in
-// place. Nothing at or below the floor is redelivered and no unacked message is
-// skipped. On WorkQueue streams acked messages are already gone; on limits
-// streams messages acked out of order above the floor may be redelivered, so
-// delivery stays at-least-once and handlers must be idempotent. A durable held
-// by a push consumer fails with the server's not-a-pull-consumer error.
+// left untouched unless opts.MaxAckPending > 0 differs from its current
+// MaxAckPending, in which case it is updated in-place via UpdateConsumer. One
+// with a different filter is deleted and recreated starting right after its ack
+// floor: a consumer's filter cannot be changed in place. Nothing at or below
+// the floor is redelivered and no unacked message is skipped. On WorkQueue
+// streams acked messages are already gone; on limits streams messages acked out
+// of order above the floor may be redelivered, so delivery stays at-least-once
+// and handlers must be idempotent. A durable held by a push consumer fails with
+// the server's not-a-pull-consumer error.
 //
 // This startup filter change is the only place the bus ever deletes a
 // consumer; subscription recovery never does (see jsSubscription.recover).
@@ -200,7 +229,7 @@ func readConsumer(ctx context.Context, stream jetstream.Stream, durable string) 
 // bound only if compatible; the cost is redelivery of messages acked in that
 // window, which the at-least-once contract above already requires handlers to
 // absorb.
-func (b *JetStreamBus) ensureDurableConsumer(ctx context.Context, subject, durable string) (jetstream.Stream, jetstream.Consumer, error) {
+func (b *JetStreamBus) ensureDurableConsumer(ctx context.Context, subject, durable string, opts SubscribeOptions) (jetstream.Stream, jetstream.Consumer, error) {
 	name, err := b.jet.StreamNameBySubject(ctx, subject)
 	var stream jetstream.Stream
 	if err == nil {
@@ -209,12 +238,16 @@ func (b *JetStreamBus) ensureDurableConsumer(ctx context.Context, subject, durab
 	if err != nil {
 		return nil, nil, oops.In(errDomain).With("subject", subject).Wrapf(err, "resolve stream for %s", subject)
 	}
-	desired := durableConsumerConfig(subject, durable)
+	desired := durableConsumerConfig(subject, durable, opts)
 
 	info, cons, err := readConsumer(ctx, stream, durable)
 	switch {
 	case err == nil && durableCompatible(info.Config, subject):
-		return stream, cons, nil
+		updated, updateErr := applyMaxAckPending(ctx, stream, name, durable, info, cons, opts)
+		if updateErr != nil {
+			return nil, nil, updateErr
+		}
+		return stream, updated, nil
 	case err == nil:
 		resumeAt(&desired, stream, info.AckFloor.Stream+1)
 		log.Printf("[pubsub] recreating consumer %s/%s (filter %q) for filter %q, resuming at stream seq %d",
@@ -241,7 +274,11 @@ func (b *JetStreamBus) ensureDurableConsumer(ctx context.Context, subject, durab
 	if !durableCompatible(info.Config, subject) {
 		return nil, nil, oops.In(errDomain).With("stream", name).With("durable", durable).Errorf("consumer %s/%s was concurrently created with an incompatible config", name, durable)
 	}
-	return stream, cons, nil
+	updated, updateErr := applyMaxAckPending(ctx, stream, name, durable, info, cons, opts)
+	if updateErr != nil {
+		return nil, nil, updateErr
+	}
+	return stream, updated, nil
 }
 
 // resumeAt points cfg at stream sequence seq. WorkQueue streams reject any
@@ -306,6 +343,7 @@ type jsSubscription struct {
 	stream  jetstream.Stream
 	subject string
 	durable string
+	opts    SubscribeOptions
 	handler Handler
 	cursor  *resumeCursor // owned by run
 
@@ -411,7 +449,13 @@ func (s *jsSubscription) recover(subCtx context.Context, cause error) bool {
 		info, cons, err := readConsumer(ctx, s.stream, s.durable)
 		switch {
 		case err == nil && durableCompatible(info.Config, s.subject):
-			if s.restart(cons) {
+			updated, updateErr := applyMaxAckPending(ctx, s.stream, name, s.durable, info, cons, s.opts)
+			if updateErr != nil {
+				log.Printf("[pubsub] warning: updating consumer %s/%s: %v", name, s.durable, updateErr)
+				missing = false
+				break
+			}
+			if s.restart(updated) {
 				log.Printf("[pubsub] consumer %s/%s consuming again", name, s.durable)
 				return true
 			}
@@ -438,7 +482,7 @@ func (s *jsSubscription) recover(subCtx context.Context, cause error) bool {
 // recreate creates the missing durable as a pull consumer at the resume
 // cursor. A creation race is resolved by the next probe.
 func (s *jsSubscription) recreate(ctx context.Context, name string) {
-	cfg := durableConsumerConfig(s.subject, s.durable)
+	cfg := durableConsumerConfig(s.subject, s.durable, s.opts)
 	resumeAt(&cfg, s.stream, s.cursor.start())
 	log.Printf("[pubsub] recreating missing consumer %s/%s as pull, resuming at stream seq %d", name, s.durable, cfg.OptStartSeq)
 	if _, err := s.stream.CreateConsumer(ctx, cfg); err != nil && !isConsumerExists(err) {

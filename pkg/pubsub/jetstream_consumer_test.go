@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -369,6 +370,7 @@ type faultyJetStream struct {
 
 	racer     *jetstream.ConsumerConfig
 	deleteErr error
+	updateErr error
 	subject   string
 	foreign   chan<- struct{}
 }
@@ -378,7 +380,7 @@ func (f faultyJetStream) Stream(ctx context.Context, name string) (jetstream.Str
 	if err != nil {
 		return nil, err
 	}
-	return &faultyStream{Stream: s, racer: f.racer, deleteErr: f.deleteErr, subject: f.subject, foreign: f.foreign}, nil
+	return &faultyStream{Stream: s, racer: f.racer, deleteErr: f.deleteErr, updateErr: f.updateErr, subject: f.subject, foreign: f.foreign}, nil
 }
 
 // faultyStream creates racer just before the first CreateConsumer, as a pod
@@ -391,6 +393,7 @@ type faultyStream struct {
 
 	racer     *jetstream.ConsumerConfig
 	deleteErr error
+	updateErr error
 	subject   string
 	foreign   chan<- struct{}
 }
@@ -422,6 +425,13 @@ func (f *faultyStream) DeleteConsumer(ctx context.Context, name string) error {
 		return f.deleteErr
 	}
 	return f.Stream.DeleteConsumer(ctx, name)
+}
+
+func (f *faultyStream) UpdateConsumer(ctx context.Context, cfg jetstream.ConsumerConfig) (jetstream.Consumer, error) {
+	if f.updateErr != nil {
+		return nil, f.updateErr
+	}
+	return f.Stream.UpdateConsumer(ctx, cfg)
 }
 
 func TestJetStreamBus_EnsureDurableConsumer(t *testing.T) {
@@ -492,7 +502,7 @@ func TestJetStreamBus_EnsureDurableConsumer(t *testing.T) {
 			seedConsumer(t, bus, tc.existing)
 			bus.jet = faultyJetStream{JetStream: bus.jet, racer: tc.racer, deleteErr: tc.deleteErr}
 
-			stream, cons, err := bus.ensureDurableConsumer(t.Context(), tc.subject, tc.durable)
+			stream, cons, err := bus.ensureDurableConsumer(t.Context(), tc.subject, tc.durable, SubscribeOptions{})
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)
 				assert.Nil(t, stream, "stream on error")
@@ -895,4 +905,181 @@ func TestJSSubscription_UnsubscribeDrainsInFlightHandler(t *testing.T) {
 		drainTimeout: 20 * time.Millisecond,
 	}
 	require.NoError(t, stuck.Unsubscribe(), "stuck.Unsubscribe")
+}
+
+func TestJetStreamBus_SubscribeWithOptions_MaxAckPendingSerializesAcrossSubscribers(t *testing.T) {
+	t.Parallel()
+	const subj, durable = "aerial.events.maxack.serial", "maxack-serial"
+	bus := newServerBus(t)
+
+	var optSub OptionSubscriber = bus
+	var active atomic.Int32
+	var maxActive atomic.Int32
+	entered := make(chan string, 4)
+	release := make(chan struct{})
+	done := make(chan string, 4)
+
+	handler := func(_ context.Context, msg Message) error {
+		cur := active.Add(1)
+		for {
+			prev := maxActive.Load()
+			if cur <= prev || maxActive.CompareAndSwap(prev, cur) {
+				break
+			}
+		}
+		data := string(msg.Data())
+		entered <- data
+		if data == "m1" {
+			<-release
+		}
+		active.Add(-1)
+		done <- data
+		return nil
+	}
+
+	sub1, err := optSub.SubscribeWithOptions(t.Context(), subj, durable, handler, SubscribeOptions{MaxAckPending: 1})
+	require.NoError(t, err, "SubscribeWithOptions sub1")
+	t.Cleanup(func() { _ = sub1.Unsubscribe() })
+
+	sub2, err := optSub.SubscribeWithOptions(t.Context(), subj, durable, handler, SubscribeOptions{MaxAckPending: 1})
+	require.NoError(t, err, "SubscribeWithOptions sub2")
+	t.Cleanup(func() { _ = sub2.Unsubscribe() })
+
+	publishAll(t, bus, subj, "m1", "m2")
+
+	select {
+	case first := <-entered:
+		require.Equal(t, "m1", first)
+	case <-time.After(brokerDeadline):
+		require.FailNow(t, "timed out waiting for first message")
+	}
+
+	info := awaitConsumer(t, bus, StreamAerialEvents, durable, func(ci *nats.ConsumerInfo) bool {
+		return ci.NumAckPending == 1 && ci.NumPending == 1
+	})
+	assert.Equal(t, 1, info.Config.MaxAckPending, "MaxAckPending")
+
+	// While m1 is unacked, the second subscriber must not pull m2.
+	select {
+	case second := <-entered:
+		require.FailNow(t, "second subscriber pulled message while first was unacked", "got %q", second)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	close(release)
+
+	got := make([]string, 0, 2)
+	deadline := time.NewTimer(brokerDeadline)
+	defer deadline.Stop()
+	for len(got) < 2 {
+		select {
+		case d := <-done:
+			got = append(got, d)
+		case <-deadline.C:
+			require.FailNow(t, "timed out waiting for deliveries", "got %v", got)
+		}
+	}
+	assert.Equal(t, []string{"m1", "m2"}, got)
+	assert.Equal(t, int32(1), maxActive.Load(), "max concurrent in-flight deliveries")
+	awaitConsumer(t, bus, StreamAerialEvents, durable, func(ci *nats.ConsumerInfo) bool {
+		return ci.NumAckPending == 0 && ci.NumPending == 0
+	})
+}
+
+func TestJetStreamBus_SubscribeWithOptions_UpdatesExistingConsumerInPlace(t *testing.T) {
+	t.Parallel()
+	const subj, durable = "aerial.events.maxack.upgrade", "maxack-upgrade"
+	bus := newServerBus(t)
+
+	// Seed an existing pull consumer with default MaxAckPending and queued messages.
+	before, err := bus.js.AddConsumer(StreamAerialEvents, &nats.ConsumerConfig{
+		Durable:       durable,
+		FilterSubject: subj,
+		AckPolicy:     nats.AckExplicitPolicy,
+		AckWait:       durableAckWait,
+		DeliverPolicy: nats.DeliverAllPolicy,
+	})
+	require.NoError(t, err, "AddConsumer")
+	require.NotEqual(t, 1, before.Config.MaxAckPending, "seeded consumer should have default MaxAckPending")
+
+	publishAll(t, bus, subj, "m1", "m2")
+
+	handler, handled := recordingHandler("", nil)
+	sub, err := bus.SubscribeWithOptions(t.Context(), subj, durable, handler, SubscribeOptions{MaxAckPending: 1})
+	require.NoError(t, err, "SubscribeWithOptions")
+	t.Cleanup(func() { _ = sub.Unsubscribe() })
+
+	got := receive(t, handled, 2)
+	assert.Equal(t, []handledMsg{{"m1", 1}, {"m2", 1}}, got)
+
+	after, err := bus.js.ConsumerInfo(StreamAerialEvents, durable)
+	require.NoError(t, err, "ConsumerInfo")
+	assert.Equal(t, 1, after.Config.MaxAckPending, "updated MaxAckPending")
+	assert.True(t, after.Created.Equal(before.Created), "consumer should be updated in-place, not recreated")
+
+	// Verify UpdateConsumer errors propagate cleanly when MaxAckPending differs.
+	bus.jet = faultyJetStream{JetStream: bus.jet, updateErr: errors.New("update refused")}
+	_, _, err = bus.ensureDurableConsumer(t.Context(), subj, durable, SubscribeOptions{MaxAckPending: 2})
+	require.ErrorContains(t, err, "update consumer AERIAL_EVENTS/maxack-upgrade: update refused")
+}
+
+func TestJetStreamBus_SubscribeWithOptions_RecreatePreservesMaxAckPending(t *testing.T) {
+	t.Parallel()
+	const subj, durable = "aerial.events.maxack.recreate", "maxack-recreate"
+	bus := newServerBus(t)
+
+	handler, handled := recordingHandler("", nil)
+	sub, err := bus.SubscribeWithOptions(t.Context(), subj, durable, handler, SubscribeOptions{MaxAckPending: 1})
+	require.NoError(t, err, "SubscribeWithOptions")
+	t.Cleanup(func() { _ = sub.Unsubscribe() })
+
+	publishAll(t, bus, subj, "m1")
+	require.Equal(t, handledMsg{"m1", 1}, receive(t, handled, 1)[0])
+	awaitConsumer(t, bus, StreamAerialEvents, durable, func(ci *nats.ConsumerInfo) bool {
+		return ci.AckFloor.Stream == 1 && ci.NumWaiting == 1
+	})
+
+	require.NoError(t, bus.js.DeleteConsumer(StreamAerialEvents, durable), "delete consumer")
+	publishAll(t, bus, subj, "m2")
+	assert.Equal(t, handledMsg{"m2", 1}, receive(t, handled, 1)[0])
+
+	info := awaitConsumer(t, bus, StreamAerialEvents, durable, func(ci *nats.ConsumerInfo) bool {
+		return ci.AckFloor.Stream == 2
+	})
+	assert.Equal(t, 1, info.Config.MaxAckPending, "recreated consumer MaxAckPending")
+}
+
+func TestJetStreamBus_SubscribeWithOptions_RecoverReappliesMaxAckPending(t *testing.T) {
+	t.Parallel()
+	const subj, durable = "aerial.events.maxack.recover", "maxack-recover"
+	bus := newServerBus(t)
+
+	handler, handled := recordingHandler("", nil)
+	sub, err := bus.SubscribeWithOptions(t.Context(), subj, durable, handler, SubscribeOptions{MaxAckPending: 1})
+	require.NoError(t, err, "SubscribeWithOptions")
+	t.Cleanup(func() { _ = sub.Unsubscribe() })
+
+	publishAll(t, bus, subj, "m1")
+	require.Equal(t, handledMsg{"m1", 1}, receive(t, handled, 1)[0])
+	awaitConsumer(t, bus, StreamAerialEvents, durable, func(ci *nats.ConsumerInfo) bool {
+		return ci.AckFloor.Stream == 1 && ci.NumWaiting == 1
+	})
+
+	// Simulate an older pod recreating the compatible consumer without MaxAckPending: 1.
+	replaceConsumer(t, bus, &nats.ConsumerConfig{
+		Durable:       durable,
+		FilterSubject: subj,
+		AckPolicy:     nats.AckExplicitPolicy,
+		AckWait:       durableAckWait,
+		DeliverPolicy: nats.DeliverByStartSequencePolicy,
+		OptStartSeq:   2,
+	})
+
+	publishAll(t, bus, subj, "m2")
+	assert.Equal(t, handledMsg{"m2", 1}, receive(t, handled, 1)[0])
+
+	info := awaitConsumer(t, bus, StreamAerialEvents, durable, func(ci *nats.ConsumerInfo) bool {
+		return ci.AckFloor.Stream == 2 && ci.Config.MaxAckPending == 1
+	})
+	assert.Equal(t, 1, info.Config.MaxAckPending, "recovered consumer MaxAckPending")
 }
