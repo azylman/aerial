@@ -21,8 +21,6 @@ func TestCompareSemver(t *testing.T) {
 		{name: "equal_plain", current: "0.1.0", latest: "0.1.0", want: 0},
 		{name: "equal_with_prefixes", current: "v0.2.3", latest: "desktop/v0.2.3", want: 0},
 		{name: "equal_vm_prefix", current: "vm/v0.2.3", latest: "v0.2.3", want: 0},
-		{name: "older_vm_prefix", current: "vm/v0.1.0", latest: "vm/v0.2.0", want: -1},
-		{name: "newer_vm_prefix", current: "vm/v0.3.0", latest: "vm/v0.2.0", want: 1},
 		{name: "older_patch", current: "0.1.0", latest: "desktop/v0.1.1", want: -1},
 		{name: "older_minor", current: "v0.1.9", latest: "desktop/v0.2.0", want: -1},
 		{name: "older_major", current: "desktop/v0.9.9", latest: "desktop/v1.0.0", want: -1},

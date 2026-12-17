@@ -377,3 +377,55 @@ func TestDesktopService_ApplyClusterUpdates_CoreFailureAfterRuntimeSuccess(t *te
 	assert.True(t, res.RuntimeUpdated)
 	assert.False(t, res.CoreUpdated)
 }
+
+func TestDesktopService_DesktopFeedFailureDegradesAndDoesNotBlockClusterUpdates(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/updates/core-pin" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet {
+			_, _ = w.Write([]byte(`{"available":true,"pinned":true,"current_commit":"aaa1111","latest_commit":"bbb2222","update_available":true}`))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(CorePinUpdateResult{
+			Updated:       true,
+			CurrentCommit: "aaa1111",
+			LatestCommit:  "bbb2222",
+		})
+	}))
+	t.Cleanup(srv.Close)
+
+	fetcher := &fakeUnifiedUpdateFetcher{
+		desktopErr:  errors.New("github desktop feed 503"),
+		vmInfo:      installer.VMUpdateInfo{CurrentVersion: "vm/v0.1.0", LatestVersion: "vm/v0.2.0", UpdateAvailable: true},
+		resolvedTag: "vm/v0.2.0",
+	}
+
+	svc, err := NewDesktopService(DesktopServiceConfig{
+		Driver:         &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}, wizardURL: srv.URL},
+		Fetcher:        fetcher,
+		HTTPClient:     srv.Client(),
+		DesktopVersion: "desktop/v0.2.0",
+		ReleaseVersion: "latest",
+		ImageDir:       t.TempDir(),
+	})
+	require.NoError(t, err)
+
+	status, err := svc.CheckAllUpdates(t.Context())
+	require.NoError(t, err)
+	assert.False(t, status.Desktop.UpdateAvailable)
+	assert.Equal(t, "desktop/v0.2.0", status.Desktop.CurrentVersion)
+	assert.True(t, status.Runtime.UpdateAvailable)
+	assert.True(t, status.Core.UpdateAvailable)
+	assert.True(t, status.AnyCluster)
+	assert.True(t, status.AnyUpdate)
+
+	res, err := svc.ApplyClusterUpdates(t.Context())
+	require.NoError(t, err)
+	assert.True(t, res.RuntimeUpdated)
+	assert.True(t, res.CoreUpdated)
+}

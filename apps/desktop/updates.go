@@ -186,6 +186,8 @@ func (s *DesktopService) applyCorePinUpdate(ctx context.Context) (CorePinUpdateR
 }
 
 // CheckAllUpdates concurrently checks Desktop App, VM Runtime, and Aerial Core update status.
+// Individual source failures degrade gracefully to empty/unavailable info rather than aborting
+// the other sources.
 func (s *DesktopService) CheckAllUpdates(ctx context.Context) (AllUpdatesStatus, error) {
 	var (
 		desktopInfo installer.DesktopUpdateInfo
@@ -212,10 +214,12 @@ func (s *DesktopService) CheckAllUpdates(ctx context.Context) (AllUpdatesStatus,
 	wg.Wait()
 
 	if desktopErr != nil {
-		return AllUpdatesStatus{}, oops.In(errDomain).Wrapf(desktopErr, "check desktop update")
+		slog.Warn("desktop update check failed; degrading gracefully", "error", desktopErr)
+		desktopInfo = installer.DesktopUpdateInfo{CurrentVersion: s.desktopVersion}
 	}
 	if runtimeErr != nil {
-		return AllUpdatesStatus{}, oops.In(errDomain).Wrapf(runtimeErr, "check VM runtime update")
+		slog.Warn("VM runtime update check failed; degrading gracefully", "error", runtimeErr)
+		runtimeInfo = installer.VMUpdateInfo{CurrentVersion: s.installedVMVersion()}
 	}
 
 	anyCluster := runtimeInfo.UpdateAvailable || coreInfo.UpdateAvailable
@@ -231,14 +235,33 @@ func (s *DesktopService) CheckAllUpdates(ctx context.Context) (AllUpdatesStatus,
 }
 
 // ApplyClusterUpdates sequentially applies available VM Runtime and Aerial Core updates.
+// It checks only VM Runtime and Aerial Core status so a transient desktop release feed error
+// never blocks cluster updates.
 func (s *DesktopService) ApplyClusterUpdates(ctx context.Context) (ClusterUpdateResult, error) {
-	status, err := s.CheckAllUpdates(ctx)
-	if err != nil {
-		return ClusterUpdateResult{}, err
+	var (
+		runtimeInfo installer.VMUpdateInfo
+		runtimeErr  error
+		coreInfo    CorePinUpdateInfo
+		wg          sync.WaitGroup
+	)
+
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		runtimeInfo, runtimeErr = s.checkVMUpdate(ctx)
+	}()
+	go func() {
+		defer wg.Done()
+		coreInfo = s.getCorePinUpdateStatus(ctx)
+	}()
+	wg.Wait()
+
+	if runtimeErr != nil {
+		slog.Warn("VM runtime update check failed before apply; skipping runtime step", "error", runtimeErr)
 	}
 
 	var result ClusterUpdateResult
-	if status.Runtime.UpdateAvailable {
+	if runtimeInfo.UpdateAvailable {
 		s.appendActivityLog("updates", "Updating Aerial VM runtime...")
 		if err := s.RepullVMImage(ctx); err != nil {
 			s.appendActivityLog("updates", fmt.Sprintf("VM runtime update failed: %v", err))
@@ -248,7 +271,7 @@ func (s *DesktopService) ApplyClusterUpdates(ctx context.Context) (ClusterUpdate
 		s.appendActivityLog("updates", "Aerial VM runtime updated")
 	}
 
-	if status.Core.UpdateAvailable {
+	if coreInfo.UpdateAvailable {
 		s.appendActivityLog("updates", "Updating Aerial Core pin...")
 		coreRes, err := s.applyCorePinUpdate(ctx)
 		if err != nil {
