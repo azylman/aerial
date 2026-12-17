@@ -638,21 +638,6 @@ func newSeparator() *discordgo.Separator {
 	}
 }
 
-func appendFittedRows(dst, fitted []discordgo.MessageComponent, fixedComponents int) []discordgo.MessageComponent {
-	totalComponents := fixedComponents
-	for _, comp := range fitted {
-		totalComponents += componentCount(comp)
-	}
-	interRowSep := len(fitted) > 1 && totalComponents+(len(fitted)-1) <= MaxComponents
-	for i, comp := range fitted {
-		if i > 0 && interRowSep {
-			dst = append(dst, newSeparator())
-		}
-		dst = append(dst, comp)
-	}
-	return dst
-}
-
 func buildPrefix(card Card) []discordgo.MessageComponent {
 	var prefix []discordgo.MessageComponent
 	var headerComps []discordgo.MessageComponent
@@ -720,13 +705,13 @@ func Render(card Card) []discordgo.MessageComponent {
 	fixedRunes := textRunes(prefix) + textRunes(suffix)
 	fitted := fitRows(rows, fixedComponents, fixedRunes, card.Emojis)
 
-	containerComponents := make([]discordgo.MessageComponent, 0, len(prefix)+len(fitted)*2+len(suffix)+sepCount)
+	containerComponents := make([]discordgo.MessageComponent, 0, len(prefix)+len(fitted)+len(suffix)+sepCount)
 	containerComponents = append(containerComponents, prefix...)
 	if len(fitted) > 0 {
 		if len(prefix) > 0 {
 			containerComponents = append(containerComponents, newSeparator())
 		}
-		containerComponents = appendFittedRows(containerComponents, fitted, fixedComponents)
+		containerComponents = append(containerComponents, fitted...)
 		if len(suffix) > 0 {
 			containerComponents = append(containerComponents, newSeparator())
 		}

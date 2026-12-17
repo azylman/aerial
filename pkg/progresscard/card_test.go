@@ -399,7 +399,7 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 			},
 			wantID:         900101,
 			wantColor:      ColorDone,
-			wantSeparators: 4,
+			wantSeparators: 2,
 			wantTexts: []string{
 				"## Full Card",
 				"-# In progress · 3 of 5 done",
@@ -409,7 +409,7 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 				"<:ae_queued:106> Third step",
 				fmt.Sprintf("-# Started <t:%d:R> · Updated <t:%d:R>", started.Unix(), now.Unix()),
 			},
-			wantSectionIdx: 5,
+			wantSectionIdx: 4,
 			wantLinkLabel:  "PR #42 ↗",
 			wantLinkURL:    "https://github.com/azylman/aerial/pull/42",
 		},
@@ -630,12 +630,12 @@ func TestRender_OverflowFolding(t *testing.T) {
 				Steps:       runePrioritySteps,
 				Now:         now,
 			},
-			wantComponents: 11,
+			wantComponents: 10,
 			maxRunes:       MaxTextRunes,
 			wantFolds:      []string{"✓ *+1 more completed chunks*"},
 		},
 		{
-			name: "near component cap omits inter-row separators without folding steps",
+			name: "20 steps render compactly without inter-row separators or folding",
 			card: Card{
 				AccentColor: ColorActive,
 				Header:      "### Near Cap",
