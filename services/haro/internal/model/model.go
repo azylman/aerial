@@ -143,22 +143,27 @@ type ScheduleRunJSON struct {
 	Error        string     `json:"error,omitempty"`
 }
 
+// DefaultMaxConsecutiveFailures is the default failure threshold before a recurring cron schedule auto-pauses.
+const DefaultMaxConsecutiveFailures = 3
+
 // CronSchedule is a recurring cron schedule row.
 type CronSchedule struct {
-	ID              string          `json:"id"`
-	Agent           string          `json:"agent"`
-	TargetID        string          `json:"channel_id"`
-	TitlePrefix     string          `json:"title_prefix"`
-	CronExpr        string          `json:"cron_expression"`
-	Prompt          string          `json:"prompt,omitempty"`
-	Timezone        string          `json:"timezone"`
-	NextRunAt       time.Time       `json:"next_run_at"`
-	Enabled         bool            `json:"enabled"`
-	CreatedAt       time.Time       `json:"created_at"`
-	Effort          string          `json:"effort,omitempty"`
-	Silent          bool            `json:"silent,omitempty"`
-	LastCompletedAt *time.Time      `json:"last_completed_at,omitempty"`
-	WatchState      json.RawMessage `json:"watch_state,omitempty"`
+	ID                     string          `json:"id"`
+	Agent                  string          `json:"agent"`
+	TargetID               string          `json:"channel_id"`
+	TitlePrefix            string          `json:"title_prefix"`
+	CronExpr               string          `json:"cron_expression"`
+	Prompt                 string          `json:"prompt,omitempty"`
+	Timezone               string          `json:"timezone"`
+	NextRunAt              time.Time       `json:"next_run_at"`
+	Enabled                bool            `json:"enabled"`
+	CreatedAt              time.Time       `json:"created_at"`
+	Effort                 string          `json:"effort,omitempty"`
+	Silent                 bool            `json:"silent,omitempty"`
+	LastCompletedAt        *time.Time      `json:"last_completed_at,omitempty"`
+	WatchState             json.RawMessage `json:"watch_state,omitempty"`
+	ConsecutiveFailures    int             `json:"consecutive_failures,omitempty"`
+	MaxConsecutiveFailures int             `json:"max_consecutive_failures,omitempty"`
 }
 
 // OneShotSchedule is a one-time delayed schedule row.

@@ -30,6 +30,7 @@ go_library(
 go_test(
     name = "server_test",
     srcs = [
+        "list_runs_test.go",
         "preferences_test.go",
         "server_test.go",
         "server_triggers_test.go",

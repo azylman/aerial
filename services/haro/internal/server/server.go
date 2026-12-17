@@ -97,11 +97,12 @@ func (s *Server) InvalidateSchedulesCache() {
 // serverInstructions is sent on initialize so clients that defer tool schemas
 // still learn cross-tool routing and ID provenance.
 const serverInstructions = `Pick the schedule type by delivery semantics:
-- schedule_recurring: recurring cron schedule (silent=false for unconditional messages; silent=true for silent periodic polling that escalates only on material change, default low effort).
+- schedule_recurring: recurring cron (silent=false for messages; silent=true for silent polling, default low effort). Auto-pauses after consecutive failures; re-enable via update_cron_schedule.
 - schedule_once: one-time delayed reminder (silent=true for headless turn).
-- watch_event: fires on external events (vanadis_build, vanadis_chunk, flux, github, sms, bsky, x, plus extra sources like camera); one-shot unless persistent=true; silent=true for headless turn.
-Create calls return the ID other tools need. list_schedules returns recurring, one_shot, and event_watches (optional type filter).
-Prefer update_cron_schedule or update_event_watch over cancel + recreate to keep IDs stable; get_schedule returns the full prompt; cancel_schedule deletes permanently.`
+- watch_event: external events (vanadis_build, vanadis_chunk, flux, github, sms, bsky, x, plus extra sources like camera); one-shot unless persistent=true; silent=true for headless turn.
+Create calls return IDs. list_schedules lists active schedules; list_schedule_runs inspects recent runs (optional schedule_id, limit).
+Prefer update_cron_schedule/update_event_watch over cancel+recreate; get_schedule returns full prompt; cancel_schedule deletes permanently.
+Manage proactive preferences via list/upsert/delete_proactive_preference and persist JSONB watch_state via set_watch_state.`
 
 func NewServer(handler *tools.ToolHandler, dispatcher ...dispatch.PromptDispatcher) *Server {
 	if handler == nil {
@@ -410,6 +411,17 @@ func (s *Server) registerScheduleQueryTools() {
 			return nil, tools.GetScheduleOutput{}, err
 		}
 		out, err := s.handler.GetSchedule(ctx, args)
+		return nil, out, err
+	})
+
+	mcp.AddTool(s.mcpServer, &mcp.Tool{
+		Name:        "list_schedule_runs",
+		Description: "List recent schedule execution runs, optionally filtered by schedule_id, status, or agent (default limit 10, max 50).",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args tools.ListScheduleRunsArgs) (*mcp.CallToolResult, model.ScheduleRunsResponse, error) {
+		if err := s.authorizeScheduleVerb(ctx, "list", args.Agent); err != nil {
+			return nil, model.ScheduleRunsResponse{}, err
+		}
+		out, err := s.handler.ListScheduleRuns(ctx, args)
 		return nil, out, err
 	})
 }
