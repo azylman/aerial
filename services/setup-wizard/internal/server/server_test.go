@@ -898,7 +898,7 @@ func TestServer_PRFailuresAndOptOut(t *testing.T) {
 	}))
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
 
-	// Opt-out heartbeat & watches.
+	// Google addon ignores provision_heartbeat=false and still provisions (deferred when Haro is nil).
 	falseVal := false
 	rec = httptest.NewRecorder()
 	okInfFailPR.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/google", map[string]any{
@@ -906,7 +906,7 @@ func TestServer_PRFailuresAndOptOut(t *testing.T) {
 		"provision_heartbeat": &falseVal,
 	}))
 	require.Equal(t, http.StatusOK, rec.Code)
-	assert.NotContains(t, rec.Body.String(), "heartbeat_status")
+	assert.Contains(t, rec.Body.String(), `"heartbeat_status":"deferred"`)
 
 	// Opt-out watch_events=false WITH channel_id must NOT trigger deferred watch.
 	rec = httptest.NewRecorder()

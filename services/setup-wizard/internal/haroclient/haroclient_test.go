@@ -27,6 +27,8 @@ func TestBuildInboxCalendarHeartbeatPrompt(t *testing.T) {
 	assert.Contains(t, prompt, "assistant@example.com")
 	assert.Contains(t, prompt, "America/Los_Angeles")
 	assert.Contains(t, prompt, "Dedicated schedules own renewals/invoices")
+	assert.Contains(t, prompt, "stay completely silent and do not post an error or alert")
+	assert.Contains(t, prompt, "all configured Google accounts")
 	assert.NotContains(t, prompt, "trial expirations")
 	assert.NotContains(t, prompt, "duplicate bookings")
 }
@@ -135,6 +137,14 @@ func TestProvisionInboxHeartbeat_CreateAndUpdate(t *testing.T) {
 func TestProvisionInboxHeartbeat_GatingCombinations(t *testing.T) {
 	t.Parallel()
 
+	allGoogleTitles := []string{
+		inboxHeartbeatTitlePrefix,
+		tripPrepTitlePrefix,
+		workFollowThroughTitlePrefix,
+		moneyRenewalsTitlePrefix,
+		deliveryTrackingTitlePrefix,
+		mixUpsTitlePrefix,
+	}
 	tests := []struct {
 		name           string
 		enableGmail    bool
@@ -145,35 +155,19 @@ func TestProvisionInboxHeartbeat_GatingCombinations(t *testing.T) {
 			name:           "gmail only",
 			enableGmail:    true,
 			enableCalendar: false,
-			wantTitles: []string{
-				inboxHeartbeatTitlePrefix,
-				tripPrepTitlePrefix,
-				workFollowThroughTitlePrefix,
-				moneyRenewalsTitlePrefix,
-				deliveryTrackingTitlePrefix,
-			},
+			wantTitles:     allGoogleTitles,
 		},
 		{
 			name:           "calendar only",
 			enableGmail:    false,
 			enableCalendar: true,
-			wantTitles: []string{
-				inboxHeartbeatTitlePrefix,
-				tripPrepTitlePrefix,
-			},
+			wantTitles:     allGoogleTitles,
 		},
 		{
 			name:           "gmail and calendar",
 			enableGmail:    true,
 			enableCalendar: true,
-			wantTitles: []string{
-				inboxHeartbeatTitlePrefix,
-				tripPrepTitlePrefix,
-				workFollowThroughTitlePrefix,
-				moneyRenewalsTitlePrefix,
-				deliveryTrackingTitlePrefix,
-				mixUpsTitlePrefix,
-			},
+			wantTitles:     allGoogleTitles,
 		},
 	}
 
@@ -342,6 +336,8 @@ func TestProvision_ValidationAndErrors(t *testing.T) {
 	assert.ErrorContains(t, client.ProvisionLovedOnesOccasions(t.Context(), RoutineScheduleOptions{ChannelID: "   "}), "channel_id is required")
 	assert.ErrorContains(t, client.ProvisionHouseholdProjects(t.Context(), RoutineScheduleOptions{}), "channel_id is required")
 	assert.ErrorContains(t, client.ProvisionHouseholdProjects(t.Context(), RoutineScheduleOptions{ChannelID: "   "}), "channel_id is required")
+	assert.ErrorContains(t, client.ProvisionProactiveRoutines(t.Context(), RoutineScheduleOptions{}), "channel_id is required")
+	assert.ErrorContains(t, client.ProvisionProactiveRoutines(t.Context(), RoutineScheduleOptions{ChannelID: "   "}), "channel_id is required")
 	assert.ErrorContains(t, client.ProvisionSocialEventWatches(t.Context(), SocialWatchOptions{}), "channel_id is required")
 	assert.ErrorContains(t, client.ProvisionSocialEventWatches(t.Context(), SocialWatchOptions{ChannelID: "123", Source: "mastodon", Alias: "a"}), "unsupported social watch source")
 	assert.ErrorContains(t, client.ProvisionSocialEventWatches(t.Context(), SocialWatchOptions{ChannelID: "123", Source: "x"}), "alias is required")
@@ -351,6 +347,7 @@ func TestProvision_ValidationAndErrors(t *testing.T) {
 	assert.ErrorContains(t, client.ProvisionWeekAhead(t.Context(), WeekAheadOptions{ChannelID: "123"}), "status 500")
 	assert.ErrorContains(t, client.ProvisionLovedOnesOccasions(t.Context(), RoutineScheduleOptions{ChannelID: "123"}), "status 500")
 	assert.ErrorContains(t, client.ProvisionHouseholdProjects(t.Context(), RoutineScheduleOptions{ChannelID: "123"}), "status 500")
+	assert.ErrorContains(t, client.ProvisionProactiveRoutines(t.Context(), RoutineScheduleOptions{ChannelID: "123"}), "status 500")
 	assert.ErrorContains(t, client.ProvisionSocialEventWatches(t.Context(), SocialWatchOptions{ChannelID: "123", Source: "x", Alias: "a"}), "status 500")
 }
 
@@ -469,8 +466,17 @@ func TestListSchedules_Decoding(t *testing.T) {
 func TestBuildPrompts_Fallbacks(t *testing.T) {
 	t.Parallel()
 
-	p := BuildInboxCalendarHeartbeatPrompt(GoogleHeartbeatOptions{EnableGmail: true})
+	p := BuildInboxCalendarHeartbeatPrompt(GoogleHeartbeatOptions{})
 	assert.Contains(t, p, "Check the primary inbox")
+	assert.Contains(t, p, "## Gmail Check")
+	assert.Contains(t, p, "## Calendar Check")
+	assert.Contains(t, p, "all configured Google accounts")
+	assert.Contains(t, p, "stay completely silent and do not post an error or alert")
+
+	tp := BuildTripPrepPrompt(GoogleHeartbeatOptions{})
+	assert.Contains(t, tp, "Google Calendar and Gmail confirmations")
+	assert.Contains(t, tp, "all configured Google accounts")
+	assert.Contains(t, tp, "stay completely silent and do not post an error or alert")
 
 	sp := BuildSocialWatchPrompts("x", "brand", "")
 	assert.Contains(t, sp[socialEventReply], "(brand)")
@@ -490,6 +496,7 @@ func TestBuildMorningBriefPrompt(t *testing.T) {
 			opts: MorningBriefOptions{ChannelID: "123"},
 			wantContain: []string{
 				"Deliver a concise daily morning briefing.",
+				"all configured Google accounts",
 				"configured timezone",
 			},
 			wantAbsent: []string{"You are "},
@@ -535,6 +542,7 @@ func TestBuildWeekAheadPrompt(t *testing.T) {
 			opts: WeekAheadOptions{ChannelID: "123"},
 			wantContain: []string{
 				"configured timezone",
+				"silently skip the unavailable Google source",
 			},
 		},
 		{
@@ -722,12 +730,16 @@ func TestBuildStandaloneProactivePrompts(t *testing.T) {
 	mixUps := BuildMixUpsPrompt(googleOpts)
 	assert.Contains(t, mixUps, "owner@example.com")
 	assert.Contains(t, mixUps, "bot@example.com")
+	assert.Contains(t, mixUps, "all configured Google accounts")
+	assert.Contains(t, mixUps, "stay completely silent and do not post an error or alert")
 	assert.Contains(t, mixUps, ">=2 confirming sources")
 	assert.Contains(t, mixUps, "approvals/stage_approval")
 	assert.Contains(t, mixUps, "Localize all times and dates to America/Los_Angeles.")
 
 	work := BuildWorkFollowThroughPrompt(GoogleHeartbeatOptions{PrimaryEmail: "owner@example.com"})
 	assert.Contains(t, work, "`owner@example.com`")
+	assert.Contains(t, work, "all configured Google accounts")
+	assert.Contains(t, work, "stay completely silent and do not post an error or alert")
 	assert.Contains(t, work, ">24h")
 	assert.Contains(t, work, ">3d")
 	assert.Contains(t, work, "google/send_gmail_message")
@@ -736,35 +748,116 @@ func TestBuildStandaloneProactivePrompts(t *testing.T) {
 
 	money := BuildMoneyRenewalsPrompt(GoogleHeartbeatOptions{AssistantEmail: "bot@example.com"})
 	assert.Contains(t, money, "`bot@example.com`")
+	assert.Contains(t, money, "all configured Google accounts")
+	assert.Contains(t, money, "stay completely silent and do not post an error or alert")
 	assert.Contains(t, money, "trial expirations")
 	assert.Contains(t, money, "unpaid invoices")
 
 	delivery := BuildDeliveryTrackingPrompt(GoogleHeartbeatOptions{})
-	assert.Contains(t, delivery, "configured inbox(es)")
+	assert.Contains(t, delivery, "all configured Google accounts")
+	assert.Contains(t, delivery, "stay completely silent and do not post an error or alert")
 	assert.Contains(t, delivery, "customs holds")
 	assert.Contains(t, delivery, "Suppress normal order confirmations")
 
 	tripBoth := BuildTripPrepPrompt(googleOpts)
 	assert.Contains(t, tripBoth, "Google Calendar and Gmail confirmations")
+	assert.Contains(t, tripBoth, "all configured Google accounts")
+	assert.Contains(t, tripBoth, "stay completely silent and do not post an error or alert")
 	assert.Contains(t, tripBoth, "missing halves")
 	tripGmail := BuildTripPrepPrompt(GoogleHeartbeatOptions{EnableGmail: true})
 	assert.Contains(t, tripGmail, "Query Gmail confirmations")
 	tripCal := BuildTripPrepPrompt(GoogleHeartbeatOptions{EnableCalendar: true})
-	assert.Contains(t, tripCal, "Query Google Calendar across the next 14 days")
+	assert.Contains(t, tripCal, "Query Google Calendar across all configured Google accounts")
 	assert.NotContains(t, tripCal, "get_gmail_thread_content")
 
 	lovedOnes := BuildLovedOnesOccasionsPrompt(RoutineScheduleOptions{Timezone: "America/New_York"})
 	assert.Contains(t, lovedOnes, "birthdays, anniversaries")
+	assert.Contains(t, lovedOnes, "silently skip the unavailable Google source")
 	assert.Contains(t, lovedOnes, "Preserve surprises")
 	assert.Contains(t, lovedOnes, "14d, 7d, and day-of")
 	assert.Contains(t, lovedOnes, "America/New_York")
 
 	household := BuildHouseholdProjectsPrompt(RoutineScheduleOptions{})
 	assert.Contains(t, household, "permits, renovations")
+	assert.Contains(t, household, "silently skip the unavailable Google source")
 	assert.Contains(t, household, "docket")
 	assert.Contains(t, household, "vanadis")
 	assert.Contains(t, household, "at most 3")
 	assert.Contains(t, household, "configured timezone")
+}
+
+func TestProvisionProactiveRoutines_CreateAndPreserveExistingGoogle(t *testing.T) {
+	t.Parallel()
+
+	var mu sync.Mutex
+	var existing []scheduleSummary
+	var fetchCount int
+	type toolCall struct {
+		name  string
+		title string
+		cron  string
+	}
+	var calls []toolCall
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+
+		if r.Method == http.MethodGet && r.URL.Path == "/schedules" {
+			fetchCount++
+			_ = json.NewEncoder(w).Encode(map[string]any{"crons": existing})
+			return
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/mcp" {
+			var req struct {
+				Params struct {
+					Name      string         `json:"name"`
+					Arguments map[string]any `json:"arguments"`
+				} `json:"params"`
+			}
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+			title, _ := req.Params.Arguments["title_prefix"].(string)
+			cron, _ := req.Params.Arguments["cron_expression"].(string)
+			calls = append(calls, toolCall{name: req.Params.Name, title: title, cron: cron})
+			assert.Equal(t, true, req.Params.Arguments["silent"])
+			if req.Params.Name == "schedule_recurring" {
+				existing = append(existing, scheduleSummary{ID: "id-" + title, TitlePrefix: title, Silent: true})
+			}
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"ok"}]}}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(srv.Close)
+
+	client := NewClient(srv.URL, writeSAToken(t, "sa-tok"), srv.Client())
+	opts := RoutineScheduleOptions{
+		ChannelID: "123456789012345678",
+		Timezone:  "America/Los_Angeles",
+	}
+
+	// First pass creates all 8 standalone silent routines in one fetchSchedules pass.
+	require.NoError(t, client.ProvisionProactiveRoutines(t.Context(), opts))
+	// Second pass preserves the 6 existing Google-backed routines (no overwrite)
+	// and updates only Loved Ones & Occasions and Household Projects.
+	require.NoError(t, client.ProvisionProactiveRoutines(t.Context(), opts))
+
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Equal(t, 2, fetchCount)
+	wantCalls := []toolCall{
+		{name: "schedule_recurring", title: inboxHeartbeatTitlePrefix, cron: inboxHeartbeatCron},
+		{name: "schedule_recurring", title: tripPrepTitlePrefix, cron: tripPrepCron},
+		{name: "schedule_recurring", title: workFollowThroughTitlePrefix, cron: workFollowThroughCron},
+		{name: "schedule_recurring", title: moneyRenewalsTitlePrefix, cron: moneyRenewalsCron},
+		{name: "schedule_recurring", title: deliveryTrackingTitlePrefix, cron: deliveryTrackingCron},
+		{name: "schedule_recurring", title: mixUpsTitlePrefix, cron: mixUpsCron},
+		{name: "schedule_recurring", title: lovedOnesOccasionsTitlePrefix, cron: lovedOnesOccasionsCron},
+		{name: "schedule_recurring", title: householdProjectsTitlePrefix, cron: householdProjectsCron},
+		{name: "update_cron_schedule", title: lovedOnesOccasionsTitlePrefix, cron: lovedOnesOccasionsCron},
+		{name: "update_cron_schedule", title: householdProjectsTitlePrefix, cron: householdProjectsCron},
+	}
+	assert.Equal(t, wantCalls, calls)
 }
 
 func TestProvisionStandaloneRoutines_CreateAndUpdate(t *testing.T) {

@@ -117,6 +117,7 @@ type HaroClient interface {
 	ProvisionWeekAhead(ctx context.Context, opts haroclient.WeekAheadOptions) error
 	ProvisionLovedOnesOccasions(ctx context.Context, opts haroclient.RoutineScheduleOptions) error
 	ProvisionHouseholdProjects(ctx context.Context, opts haroclient.RoutineScheduleOptions) error
+	ProvisionProactiveRoutines(ctx context.Context, opts haroclient.RoutineScheduleOptions) error
 	ProvisionSocialEventWatches(ctx context.Context, opts haroclient.SocialWatchOptions) error
 	DefaultChannelID(ctx context.Context) (string, error)
 }
@@ -270,6 +271,7 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("POST /api/routines/week-ahead", s.handleWeekAhead)
 	apiMux.HandleFunc("POST /api/routines/loved-ones", s.handleLovedOnesOccasions)
 	apiMux.HandleFunc("POST /api/routines/household-projects", s.handleHouseholdProjects)
+	apiMux.HandleFunc("POST /api/routines/proactive", s.handleProactiveRoutines)
 	apiMux.HandleFunc("POST /api/identity", s.handleIdentity)
 	apiMux.HandleFunc("GET /api/engines", s.handleListEngines)
 	apiMux.HandleFunc("POST /api/engines/auth", s.handleEnginesAuth)
@@ -1258,9 +1260,6 @@ func (s *Server) upsertAddonSecrets(ctx context.Context, projectID string, secre
 
 func (s *Server) maybeProvisionGoogleHeartbeat(ctx context.Context, name string, req configureAddonRequest) string {
 	if name != addonGoogle || (!req.EnableGmail && !req.EnableCalendar) {
-		return ""
-	}
-	if req.ProvisionHeartbeat != nil && !*req.ProvisionHeartbeat {
 		return ""
 	}
 	if s.deps.Haro == nil {

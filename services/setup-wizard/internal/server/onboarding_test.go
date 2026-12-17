@@ -575,6 +575,13 @@ func TestServer_HouseholdProjects(t *testing.T) {
 	})
 }
 
+func TestServer_ProactiveRoutines(t *testing.T) {
+	t.Parallel()
+	assertRoutineScheduleEndpoint(t, "/api/routines/proactive", func(fh *fakeHaro) (string, string) {
+		return fh.lastProactiveRoutines.ChannelID, fh.lastProactiveRoutines.Timezone
+	})
+}
+
 func TestDefaultGitHubAppClient_DiscoveryWrappers(t *testing.T) {
 	t.Parallel()
 

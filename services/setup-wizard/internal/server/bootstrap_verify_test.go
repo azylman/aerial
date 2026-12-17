@@ -322,6 +322,7 @@ type fakeHaro struct {
 	lastWeekAhead         haroclient.WeekAheadOptions
 	lastLovedOnes         haroclient.RoutineScheduleOptions
 	lastHouseholdProjects haroclient.RoutineScheduleOptions
+	lastProactiveRoutines haroclient.RoutineScheduleOptions
 	socialCalls           int
 	lastSocialOpts        haroclient.SocialWatchOptions
 	defaultChannelID      string
@@ -355,6 +356,11 @@ func (f *fakeHaro) ProvisionLovedOnesOccasions(_ context.Context, opts haroclien
 
 func (f *fakeHaro) ProvisionHouseholdProjects(_ context.Context, opts haroclient.RoutineScheduleOptions) error {
 	f.lastHouseholdProjects = opts
+	return f.err
+}
+
+func (f *fakeHaro) ProvisionProactiveRoutines(_ context.Context, opts haroclient.RoutineScheduleOptions) error {
+	f.lastProactiveRoutines = opts
 	return f.err
 }
 

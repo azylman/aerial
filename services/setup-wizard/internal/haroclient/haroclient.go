@@ -106,25 +106,38 @@ type SocialWatchOptions struct {
 	Handle    string `json:"handle,omitempty"`
 }
 
+const (
+	googleUnavailableSilentLine     = "- If Gmail or Google Calendar tools are unavailable, unconfigured, or not authenticated, stay completely silent and do not post an error or alert.\n"
+	googleUnavailableSkipSourceLine = "- If Gmail or Google Calendar tools are unavailable, unconfigured, or not authenticated, silently skip the unavailable Google source without posting an error or alert, while still checking `coven` memory and active schedules.\n"
+)
+
 // BuildInboxCalendarHeartbeatPrompt renders a zero-PII heartbeat prompt for
 // immediate unread human mail and 48h calendar overlap monitoring.
 func BuildInboxCalendarHeartbeatPrompt(opts GoogleHeartbeatOptions) string {
+	enableGmail := opts.EnableGmail
+	enableCalendar := opts.EnableCalendar
+	if !enableGmail && !enableCalendar {
+		enableGmail = true
+		enableCalendar = true
+	}
+
 	var b strings.Builder
 	b.WriteString("Run a silent periodic check for immediate unread actionable human mail and 48h calendar overlaps. Stay completely silent if nothing requires attention.\n")
 	b.WriteString("\n## Preferences & Deduplication\n")
 	b.WriteString("- Obey <PROACTIVE_PREFERENCES> (`user_explicit` strictly overrides `dream_inferred`).\n")
 	b.WriteString("- Read <WATCH_STATE> and persist dedup/`last_notified` keys via `set_watch_state` so you only escalate on net-new items or material changes.\n")
+	b.WriteString(googleUnavailableSilentLine)
 	b.WriteString(localizeTimezoneLine(opts.Timezone))
 
-	if opts.EnableGmail {
+	if enableGmail {
 		primary := strings.TrimSpace(opts.PrimaryEmail)
 		assistant := strings.TrimSpace(opts.AssistantEmail)
 		b.WriteString("\n## Gmail Check\n")
 		b.WriteString("- Use <HEARTBEAT_WATERMARK> to query unread mail with `is:unread after:<last_successful_check_unix>` (fallback `is:unread newer_than:2h` if no watermark is present).\n")
 		if primary != "" {
-			fmt.Fprintf(&b, "- Check primary inbox `%s` for immediate actionable human mail only: ignore routine receipts, marketing, newsletters, and recruiting.\n", primary)
+			fmt.Fprintf(&b, "- Check primary inbox `%s` and all configured Google accounts (the default account plus any additional connected accounts noted in identity rules or `coven` memory) for immediate actionable human mail only: ignore routine receipts, marketing, newsletters, and recruiting.\n", primary)
 		} else {
-			b.WriteString("- Check the primary inbox for immediate actionable human mail only: ignore routine receipts, marketing, newsletters, and recruiting.\n")
+			b.WriteString("- Check the primary inbox and all configured Google accounts (the default account plus any additional connected accounts noted in identity rules or `coven` memory) for immediate actionable human mail only: ignore routine receipts, marketing, newsletters, and recruiting.\n")
 		}
 		b.WriteString("- Dedicated schedules own renewals/invoices, delivery exceptions, stalled threads, and cross-source mix-ups; do not duplicate those checks here.\n")
 		b.WriteString("- Batch-fetch human or actionable messages via `get_gmail_messages_content_batch`, then inspect the entire thread including Sent messages via `get_gmail_thread_content` before alerting or drafting. An unanswered message or quiet thread does not establish a commitment.\n")
@@ -135,9 +148,9 @@ func BuildInboxCalendarHeartbeatPrompt(opts GoogleHeartbeatOptions) string {
 		}
 	}
 
-	if opts.EnableCalendar {
+	if enableCalendar {
 		b.WriteString("\n## Calendar Check\n")
-		b.WriteString("- Run a 48h lookahead via `get_events` across configured calendars in parallel. Name any calendar that fails to read (unreadable != free).\n")
+		b.WriteString("- Run a 48h lookahead via `get_events` across all configured Google accounts and calendars in parallel. Name any calendar that fails to read (unreadable != free).\n")
 		b.WriteString("- Stay silent on routine events; surface only immediate 48h calendar overlaps (overlapping events or conflicting tentative holds).\n")
 		b.WriteString("- Missing locations or meeting links are NOT a reason to alert.\n")
 	}
@@ -191,7 +204,7 @@ func BuildMorningBriefPrompt(opts MorningBriefOptions) string {
 	b.WriteString("- Check <WATCH_STATE> and skip already-alerted items unless they have materially changed.\n")
 
 	b.WriteString("\n## What to Include\n")
-	b.WriteString("1. **Overnight arrivals**: Check overnight arrivals since 10:00 PM local time, ignoring routine receipts, marketing, newsletters, and recruiting. Dedicated schedules own stalled threads, renewals, delivery exceptions, and 14-day trip prep; do not duplicate them here. Inspect the full thread including Sent messages via `get_gmail_thread_content`, preserve read/unread state, and name any unreadable mailbox or calendar.\n")
+	b.WriteString("1. **Overnight arrivals**: Check all configured Google accounts (the default account plus any additional connected accounts noted in identity rules or `coven` memory) for overnight arrivals since 10:00 PM local time, ignoring routine receipts, marketing, newsletters, and recruiting. Dedicated schedules own stalled threads, renewals, delivery exceptions, and 14-day trip prep; do not duplicate them here. Inspect the full thread including Sent messages via `get_gmail_thread_content`, preserve read/unread state, and name any unreadable mailbox or calendar.\n")
 	b.WriteString("2. **Today's schedule & transitions**: Summarize today's events, flagging overlaps, tentative holds as potential conflicts, DST shifts, tight travel buffers, and destination timezones for travel legs today.\n")
 	b.WriteString("3. **Tasks & pending approvals**: Surface due or overdue Google Tasks and pending `approvals/list_approvals` cards.\n")
 
@@ -211,6 +224,7 @@ Run a silent weekly Week Ahead planning check. Stay completely silent if nothing
 ## Preferences & Deduplication
 - Obey <PROACTIVE_PREFERENCES> (`+"`user_explicit`"+` strictly overrides `+"`dream_inferred`"+`).
 - Read <WATCH_STATE> and persist notified highlight keys via `+"`set_watch_state`"+` so already-surfaced items are not repeated unless materially changed.
+- If Gmail or Google Calendar tools are unavailable, unconfigured, or not authenticated, silently skip the unavailable Google source without posting an error or alert, while still checking `+"`coven`"+` memory and active schedules.
 
 ## What to Scan
 - **Next 7 days of Google Calendar**: Flag conflicts, tentative holds, DST transitions, tight travel buffers, and out-of-town blocks. Name any unreadable calendar.
@@ -225,22 +239,23 @@ func configuredInboxLine(opts GoogleHeartbeatOptions) string {
 	assistant := strings.TrimSpace(opts.AssistantEmail)
 	switch {
 	case primary != "" && assistant != "":
-		return fmt.Sprintf("- Check configured inboxes `%s` and `%s`.\n", primary, assistant)
+		return fmt.Sprintf("- Check all configured Google accounts — including `%s`, `%s`, the default account, and any additional connected accounts noted in identity rules or `coven` memory.\n", primary, assistant)
 	case primary != "":
-		return fmt.Sprintf("- Check configured inbox `%s`.\n", primary)
+		return fmt.Sprintf("- Check all configured Google accounts — including `%s`, the default account, and any additional connected accounts noted in identity rules or `coven` memory.\n", primary)
 	case assistant != "":
-		return fmt.Sprintf("- Check configured inbox `%s`.\n", assistant)
+		return fmt.Sprintf("- Check all configured Google accounts — including `%s`, the default account, and any additional connected accounts noted in identity rules or `coven` memory.\n", assistant)
 	default:
-		return "- Check the configured inbox(es).\n"
+		return "- Check all configured Google accounts (the default account plus any additional connected accounts noted in identity rules or `coven` memory).\n"
 	}
 }
 
-func buildSilentRoutinePrompt(intro, tz, body string) string {
+func buildSilentRoutinePrompt(intro, tz, availabilityGuard, body string) string {
 	var b strings.Builder
 	b.WriteString(intro)
 	b.WriteString("\n\n## Preferences & Deduplication\n")
 	b.WriteString("- Obey <PROACTIVE_PREFERENCES> (`user_explicit` strictly overrides `dream_inferred`).\n")
 	b.WriteString("- Read <WATCH_STATE> and persist dedup/`last_notified` keys via `set_watch_state` so already-surfaced items are not repeated unless materially changed.\n")
+	b.WriteString(availabilityGuard)
 	b.WriteString(localizeTimezoneLine(tz))
 	b.WriteString(body)
 	return b.String()
@@ -252,6 +267,7 @@ func BuildMixUpsPrompt(opts GoogleHeartbeatOptions) string {
 	return buildSilentRoutinePrompt(
 		"Run a silent cross-source check for genuine booking and schedule contradictions across Gmail and Google Calendar. Stay completely silent if no contradiction is found.",
 		opts.Timezone,
+		googleUnavailableSilentLine,
 		"\n## Cross-Source Check (Next 14 Days)\n"+
 			configuredInboxLine(opts)+
 			"- Cross-check recent Gmail confirmations and threads against Google Calendar over the next 14 days for genuine record contradictions: conflicting booking dates, times, or locations, duplicate reservations, and local appointments colliding with an out-of-town trip or delivery.\n"+
@@ -269,6 +285,7 @@ func BuildWorkFollowThroughPrompt(opts GoogleHeartbeatOptions) string {
 	return buildSilentRoutinePrompt(
 		"Run a silent work and project follow-through check on configured inbox(es). Stay completely silent if nothing needs follow-up.",
 		opts.Timezone,
+		googleUnavailableSilentLine,
 		"\n## Thread Scan\n"+
 			configuredInboxLine(opts)+
 			"- Check for unanswered human threads (>24h) and stalled vendor, contractor, project, or work threads (>3d).\n"+
@@ -286,6 +303,7 @@ func BuildMoneyRenewalsPrompt(opts GoogleHeartbeatOptions) string {
 	return buildSilentRoutinePrompt(
 		"Run a silent check for financial exceptions across configured inbox(es). Stay completely silent if nothing requires attention.",
 		opts.Timezone,
+		googleUnavailableSilentLine,
 		"\n## Financial Exception Scan\n"+
 			configuredInboxLine(opts)+
 			"- Apply transactional > promotional filtering to surface financial exceptions: trial expirations, upcoming auto-renewals, subscription price hikes, refunds, unexpected charges, and unpaid invoices.\n"+
@@ -300,6 +318,7 @@ func BuildDeliveryTrackingPrompt(opts GoogleHeartbeatOptions) string {
 	return buildSilentRoutinePrompt(
 		"Run a silent check for package delivery exceptions across configured inbox(es). Stay completely silent if there are no exceptions.",
 		opts.Timezone,
+		googleUnavailableSilentLine,
 		"\n## Delivery Exception Scan\n"+
 			configuredInboxLine(opts)+
 			"- Surface package delivery exceptions ONLY: delayed shipments, customs holds, signature-required notices, address issues, failed deliveries, and return-to-sender.\n"+
@@ -312,26 +331,34 @@ func BuildDeliveryTrackingPrompt(opts GoogleHeartbeatOptions) string {
 // BuildTripPrepPrompt renders a zero-PII prompt for 14-day upcoming trip
 // preparation across Google Calendar and/or Gmail confirmations.
 func BuildTripPrepPrompt(opts GoogleHeartbeatOptions) string {
+	enableGmail := opts.EnableGmail
+	enableCalendar := opts.EnableCalendar
+	if !enableGmail && !enableCalendar {
+		enableGmail = true
+		enableCalendar = true
+	}
+
 	var body strings.Builder
 	body.WriteString("\n## Trip Lookahead (Next 14 Days)\n")
 	switch {
-	case opts.EnableGmail && opts.EnableCalendar:
+	case enableGmail && enableCalendar:
 		body.WriteString("- Query Google Calendar and Gmail confirmations across the next 14 days for upcoming trips.\n")
 		body.WriteString(configuredInboxLine(opts))
-	case opts.EnableGmail:
+	case enableGmail:
 		body.WriteString("- Query Gmail confirmations across the next 14 days for upcoming trips.\n")
 		body.WriteString(configuredInboxLine(opts))
 	default:
-		body.WriteString("- Query Google Calendar across the next 14 days for upcoming trips.\n")
+		body.WriteString("- Query Google Calendar across all configured Google accounts (the default account plus any additional connected accounts noted in identity rules or `coven` memory) across the next 14 days for upcoming trips.\n")
 	}
 	body.WriteString("- Flag missing halves (flight without lodging or lodging without transport), destination timezones and DST shifts, 24h flight/train check-in windows, tight airport or departure buffers, and local events colliding with travel dates.\n")
-	if opts.EnableGmail {
+	if enableGmail {
 		body.WriteString("- Inspect full threads including Sent messages via `get_gmail_thread_content` and preserve read/unread state.\n")
 	}
 	body.WriteString("- Name any mailbox or calendar that fails to read (unreadable != free).\n")
 	return buildSilentRoutinePrompt(
 		"Run a silent 14-day trip preparation check. Stay completely silent if no upcoming trip needs attention.",
 		opts.Timezone,
+		googleUnavailableSilentLine,
 		body.String(),
 	)
 }
@@ -342,6 +369,7 @@ func BuildLovedOnesOccasionsPrompt(opts RoutineScheduleOptions) string {
 	return buildSilentRoutinePrompt(
 		"Run a silent check for upcoming birthdays, anniversaries, and personal milestones within the next 14 days. Stay completely silent if nothing is due.",
 		opts.Timezone,
+		googleUnavailableSkipSourceLine,
 		"\n## Milestones & Restraint\n"+
 			"- Check Google Calendar and `coven` memory/entity facts for upcoming birthdays, anniversaries, or personal milestones within the next 14 days.\n"+
 			"- Apply strict restraint: an occasion alone is not a reason to pitch a gift, restaurant, or plan unless stored context or open tasks warrant it.\n"+
@@ -356,6 +384,7 @@ func BuildHouseholdProjectsPrompt(opts RoutineScheduleOptions) string {
 	return buildSilentRoutinePrompt(
 		"Run a silent check for stalled or upcoming non-engineering household and personal projects. Stay completely silent if nothing needs action.",
 		opts.Timezone,
+		googleUnavailableSkipSourceLine,
 		"\n## Project Scan\n"+
 			"- Review Google Tasks, active schedules, recent Gmail threads (including Sent messages via `get_gmail_thread_content`), and `coven` memory for stalled or upcoming non-engineering household and personal projects (permits, renovations, contractor follow-ups, household errands).\n"+
 			"- Strictly skip software, homelab, or engineering work tracked in `docket` or `vanadis`.\n"+
@@ -468,7 +497,54 @@ func isSnowflake(s string) bool {
 	return true
 }
 
-// ProvisionInboxHeartbeat idempotently creates or updates the Google-backed
+type scheduleSpec struct {
+	title  string
+	cron   string
+	prompt string
+}
+
+func googleScheduleSpecs(opts GoogleHeartbeatOptions) []scheduleSpec {
+	return []scheduleSpec{
+		{
+			title:  inboxHeartbeatTitlePrefix,
+			cron:   inboxHeartbeatCron,
+			prompt: BuildInboxCalendarHeartbeatPrompt(opts),
+		},
+		{
+			title:  tripPrepTitlePrefix,
+			cron:   tripPrepCron,
+			prompt: BuildTripPrepPrompt(opts),
+		},
+		{
+			title:  workFollowThroughTitlePrefix,
+			cron:   workFollowThroughCron,
+			prompt: BuildWorkFollowThroughPrompt(opts),
+		},
+		{
+			title:  moneyRenewalsTitlePrefix,
+			cron:   moneyRenewalsCron,
+			prompt: BuildMoneyRenewalsPrompt(opts),
+		},
+		{
+			title:  deliveryTrackingTitlePrefix,
+			cron:   deliveryTrackingCron,
+			prompt: BuildDeliveryTrackingPrompt(opts),
+		},
+		{
+			title:  mixUpsTitlePrefix,
+			cron:   mixUpsCron,
+			prompt: BuildMixUpsPrompt(opts),
+		},
+	}
+}
+
+func hasSchedule(existing []scheduleSummary, titlePrefix string) bool {
+	return slices.ContainsFunc(existing, func(s scheduleSummary) bool {
+		return strings.TrimSpace(s.TitlePrefix) == titlePrefix
+	})
+}
+
+// ProvisionInboxHeartbeat idempotently creates or updates all 6 Google-backed
 // silent proactive schedules in Haro in a single fetchSchedules pass.
 func (c *Client) ProvisionInboxHeartbeat(ctx context.Context, opts GoogleHeartbeatOptions) error {
 	channelID := strings.TrimSpace(opts.ChannelID)
@@ -483,50 +559,55 @@ func (c *Client) ProvisionInboxHeartbeat(ctx context.Context, opts GoogleHeartbe
 		return err
 	}
 	tz := strings.TrimSpace(opts.Timezone)
-	type scheduleSpec struct {
-		title  string
-		cron   string
-		prompt string
+	for _, spec := range googleScheduleSpecs(opts) {
+		if err := c.upsertSchedule(ctx, env.Crons, spec.title, spec.cron, channelID, tz, spec.prompt, true); err != nil {
+			return err
+		}
 	}
-	specs := []scheduleSpec{
+	return nil
+}
+
+// ProvisionProactiveRoutines idempotently provisions all 8 standalone silent
+// proactive routines in a single fetchSchedules pass. Existing Google-backed
+// schedules are preserved (create-if-missing) so prior email-parameterized
+// prompts from Google addon configuration are never overwritten.
+func (c *Client) ProvisionProactiveRoutines(ctx context.Context, opts RoutineScheduleOptions) error {
+	channelID := strings.TrimSpace(opts.ChannelID)
+	if channelID == "" {
+		return oops.In(errDomain).New("channel_id is required for proactive routines")
+	}
+	env, err := c.fetchSchedules(ctx)
+	if err != nil {
+		return err
+	}
+	tz := strings.TrimSpace(opts.Timezone)
+	googleOpts := GoogleHeartbeatOptions{
+		ChannelID:      channelID,
+		Timezone:       tz,
+		EnableGmail:    true,
+		EnableCalendar: true,
+	}
+	for _, spec := range googleScheduleSpecs(googleOpts) {
+		if hasSchedule(env.Crons, spec.title) {
+			continue
+		}
+		if err := c.upsertSchedule(ctx, env.Crons, spec.title, spec.cron, channelID, tz, spec.prompt, true); err != nil {
+			return err
+		}
+	}
+	standalone := []scheduleSpec{
 		{
-			title:  inboxHeartbeatTitlePrefix,
-			cron:   inboxHeartbeatCron,
-			prompt: BuildInboxCalendarHeartbeatPrompt(opts),
+			title:  lovedOnesOccasionsTitlePrefix,
+			cron:   lovedOnesOccasionsCron,
+			prompt: BuildLovedOnesOccasionsPrompt(opts),
 		},
 		{
-			title:  tripPrepTitlePrefix,
-			cron:   tripPrepCron,
-			prompt: BuildTripPrepPrompt(opts),
+			title:  householdProjectsTitlePrefix,
+			cron:   householdProjectsCron,
+			prompt: BuildHouseholdProjectsPrompt(opts),
 		},
 	}
-	if opts.EnableGmail {
-		specs = append(specs,
-			scheduleSpec{
-				title:  workFollowThroughTitlePrefix,
-				cron:   workFollowThroughCron,
-				prompt: BuildWorkFollowThroughPrompt(opts),
-			},
-			scheduleSpec{
-				title:  moneyRenewalsTitlePrefix,
-				cron:   moneyRenewalsCron,
-				prompt: BuildMoneyRenewalsPrompt(opts),
-			},
-			scheduleSpec{
-				title:  deliveryTrackingTitlePrefix,
-				cron:   deliveryTrackingCron,
-				prompt: BuildDeliveryTrackingPrompt(opts),
-			},
-		)
-	}
-	if opts.EnableGmail && opts.EnableCalendar {
-		specs = append(specs, scheduleSpec{
-			title:  mixUpsTitlePrefix,
-			cron:   mixUpsCron,
-			prompt: BuildMixUpsPrompt(opts),
-		})
-	}
-	for _, spec := range specs {
+	for _, spec := range standalone {
 		if err := c.upsertSchedule(ctx, env.Crons, spec.title, spec.cron, channelID, tz, spec.prompt, true); err != nil {
 			return err
 		}

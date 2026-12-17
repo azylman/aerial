@@ -338,6 +338,15 @@ func (s *Server) handleHouseholdProjects(w http.ResponseWriter, r *http.Request)
 	})
 }
 
+func (s *Server) handleProactiveRoutines(w http.ResponseWriter, r *http.Request) {
+	s.handleRoutineSchedule(w, r, "proactive routines provisioning", func(ctx context.Context, req routineScheduleRequest) error {
+		return s.deps.Haro.ProvisionProactiveRoutines(ctx, haroclient.RoutineScheduleOptions{
+			ChannelID: req.ChannelID,
+			Timezone:  req.Timezone,
+		})
+	})
+}
+
 func (s *Server) provisionHaroSchedule(
 	w http.ResponseWriter,
 	r *http.Request,
