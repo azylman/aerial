@@ -713,14 +713,27 @@ func (s *PRObjectService) HandleMerged(ctx restate.ObjectContext, ev PREvent) er
 	}
 	ev, stale := st.MergeEventHead(ev)
 	prev := st.HeadSHA
-	return s.mutateEvent(ctx, ev, phaseMerge, "", func(st *PRState, _ *PREvent) {
+	var merged *PRState
+	if err := s.mutateEvent(ctx, ev, phaseMerge, "", func(st *PRState, _ *PREvent) {
 		st.ClearFailedCISHA()
 		st.MarkTerminal(TerminalMerged)
 		st.ApplyRegistryMerged(ev.MergeSHA)
 		if stale {
 			noteMergedHeadRecovered(ctx, st, prev)
 		}
-	})
+		merged = st
+	}); err != nil {
+		return err
+	}
+	if merged != nil &&
+		MetadataWorkflowPath(merged.Repo) == "" &&
+		!merged.Untracked() &&
+		len(merged.KustomizationRequests) == 0 &&
+		!merged.hasExpectedDeployJobs() &&
+		s.kube != nil {
+		s.discoverAndDeferPRToRollout(ctx, merged, merged.Repo, merged.PRNumber, firstNonEmptyString(merged.MergeSHA, ev.MergeSHA))
+	}
+	return nil
 }
 
 // handleSameMerge handles a merge event for the merge SHA the PR already
