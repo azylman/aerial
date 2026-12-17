@@ -56,7 +56,10 @@ func (s *Server) ReconcileBuiltinRoutines(ctx context.Context) (bool, error) {
 		return true, nil
 	}
 
-	tz := s.resolveConfigTimezoneBestEffort(ctx)
+	tz, err := s.resolveConfigTimezone(ctx)
+	if err != nil {
+		return false, err
+	}
 	newlySeeded, err := s.deps.Haro.SeedNewProactiveRoutines(ctx, haroclient.RoutineScheduleOptions{
 		ChannelID: channelID,
 		Timezone:  tz,
@@ -165,13 +168,13 @@ func allBuiltinRoutinesSeeded(alreadySeeded map[string]bool) bool {
 	return true
 }
 
-func (s *Server) resolveConfigTimezoneBestEffort(ctx context.Context) string {
+func (s *Server) resolveConfigTimezone(ctx context.Context) (string, error) {
 	if s.ghApp == nil {
-		return ""
+		return "", nil
 	}
 	prParams := s.resolvePRParams(ctx, configPRParams{})
 	if !prParams.isConfigured() {
-		return ""
+		return "", nil
 	}
 	raw, exists, err := s.ghApp.ReadFile(ctx, githubapp.ConfigPROptions{
 		AppID:          prParams.AppID,
@@ -180,9 +183,16 @@ func (s *Server) resolveConfigTimezoneBestEffort(ctx context.Context) string {
 		Owner:          prParams.Owner,
 		Repo:           prParams.Repo,
 	}, configYAMLPath)
-	if err != nil || !exists || strings.TrimSpace(raw) == "" {
-		return ""
+	if err != nil {
+		return "", oops.In(errDomain).Wrapf(err, "read %s for routine seeding timezone", configYAMLPath)
 	}
+	if !exists || strings.TrimSpace(raw) == "" {
+		return "", nil
+	}
+	return parseConfigTimezone(raw), nil
+}
+
+func parseConfigTimezone(raw string) string {
 	var doc struct {
 		Timezone string `yaml:"timezone"`
 	}

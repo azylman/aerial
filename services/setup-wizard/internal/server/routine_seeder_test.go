@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/services/setup-wizard/internal/githubapp"
 	"github.com/azylman/aerial/services/setup-wizard/internal/haroclient"
 	"github.com/azylman/aerial/services/setup-wizard/internal/k8sboot"
 )
@@ -24,18 +25,14 @@ func TestReconcileBuiltinRoutines(t *testing.T) {
 	tests := []struct {
 		name               string
 		wizardState        map[string][]byte
-		getWizardStateErr  error
-		applyWizardErr     error
 		haroDefaultChannel string
-		haroDefaultErr     error
 		haroSeedErr        error
 		configYAML         string
-		configReadErr      error
 		wantDone           bool
-		wantErrContains    string
 		wantSeedCalls      int
 		wantChannelID      string
 		wantTimezone       string
+		wantAlreadySeeded  map[string]bool
 		wantPersisted      []string
 	}{
 		{
@@ -61,22 +58,23 @@ func TestReconcileBuiltinRoutines(t *testing.T) {
 				discordDefaultChannelIDKey: []byte("123456789012345678"),
 				seededBuiltinRoutinesKey:   []byte(`["inbox_heartbeat","trip_prep"]`),
 			},
-			configYAML:    "timezone: America/Los_Angeles\n",
-			wantDone:      true,
-			wantSeedCalls: 1,
-			wantChannelID: "123456789012345678",
-			wantTimezone:  "America/Los_Angeles",
-			wantPersisted: haroclient.BuiltinProactiveRoutineKeys(),
+			configYAML:        "timezone: America/Los_Angeles\n",
+			wantDone:          true,
+			wantSeedCalls:     1,
+			wantChannelID:     "123456789012345678",
+			wantTimezone:      "America/Los_Angeles",
+			wantAlreadySeeded: map[string]bool{"inbox_heartbeat": true, "trip_prep": true},
+			wantPersisted:     haroclient.BuiltinProactiveRoutineKeys(),
 		},
 		{
-			name:               "falls back to haro default channel when wizard state lacks channel ID",
+			name:               "falls back to haro default channel when wizard state lacks channel ID and config has no timezone",
 			wizardState:        map[string][]byte{},
 			haroDefaultChannel: "987654321098765432",
-			configReadErr:      errors.New("github unavailable"),
 			wantDone:           true,
 			wantSeedCalls:      1,
 			wantChannelID:      "987654321098765432",
 			wantTimezone:       "",
+			wantAlreadySeeded:  map[string]bool{},
 			wantPersisted:      haroclient.BuiltinProactiveRoutineKeys(),
 		},
 		{
@@ -85,12 +83,13 @@ func TestReconcileBuiltinRoutines(t *testing.T) {
 				discordDefaultChannelIDKey: []byte("123456789012345678"),
 				seededBuiltinRoutinesKey:   []byte(`{not-json`),
 			},
-			configYAML:    ":::invalid-yaml",
-			wantDone:      true,
-			wantSeedCalls: 1,
-			wantChannelID: "123456789012345678",
-			wantTimezone:  "",
-			wantPersisted: haroclient.BuiltinProactiveRoutineKeys(),
+			configYAML:        ":::invalid-yaml",
+			wantDone:          true,
+			wantSeedCalls:     1,
+			wantChannelID:     "123456789012345678",
+			wantTimezone:      "",
+			wantAlreadySeeded: map[string]bool{},
+			wantPersisted:     haroclient.BuiltinProactiveRoutineKeys(),
 		},
 	}
 
@@ -114,7 +113,6 @@ func TestReconcileBuiltinRoutines(t *testing.T) {
 			}
 			gh := &fakeGitHubApp{
 				existingFiles: map[string]string{configYAMLPath: tc.configYAML},
-				readErr:       tc.configReadErr,
 			}
 			srv := NewServer(Deps{
 				K8s:                     k8s,
@@ -132,6 +130,7 @@ func TestReconcileBuiltinRoutines(t *testing.T) {
 			if tc.wantSeedCalls > 0 {
 				assert.Equal(t, tc.wantChannelID, haro.lastSeedOpts.ChannelID)
 				assert.Equal(t, tc.wantTimezone, haro.lastSeedOpts.Timezone)
+				assert.Equal(t, tc.wantAlreadySeeded, haro.lastAlreadySeeded)
 			}
 
 			if tc.wantPersisted != nil {
@@ -157,6 +156,7 @@ func TestReconcileBuiltinRoutines_TransientErrors(t *testing.T) {
 		applyWizardErr    error
 		haroDefaultErr    error
 		haroSeedErr       error
+		configReadErr     error
 		wantErrContains   string
 		wantSeedCalls     int
 	}{
@@ -183,6 +183,15 @@ func TestReconcileBuiltinRoutines_TransientErrors(t *testing.T) {
 			wantSeedCalls:   0,
 		},
 		{
+			name: "transient github config.yaml read error returns done=false without seeding",
+			wizardState: map[string][]byte{
+				discordDefaultChannelIDKey: []byte("123456789012345678"),
+			},
+			configReadErr:   errors.New("github unavailable"),
+			wantErrContains: "read config.yaml for routine seeding timezone",
+			wantSeedCalls:   0,
+		},
+		{
 			name: "transient k8s apply wizard state error returns done=false",
 			wizardState: map[string][]byte{
 				discordDefaultChannelIDKey: []byte("123456789012345678"),
@@ -201,12 +210,25 @@ func TestReconcileBuiltinRoutines_TransientErrors(t *testing.T) {
 				wizardState:         tc.wizardState,
 				getWizardStateErr:   tc.getWizardStateErr,
 				applyWizardStateErr: tc.applyWizardErr,
+				modeInfo: k8sboot.ModeInfo{
+					ConfigRepoURL: "https://github.com/org/aerial-config.git",
+				},
 			}
 			haro := &fakeHaro{
 				defaultChannelErr: tc.haroDefaultErr,
 				seedErr:           tc.haroSeedErr,
 			}
-			srv := NewServer(Deps{K8s: k8s, Haro: haro})
+			gh := &fakeGitHubApp{
+				readErr: tc.configReadErr,
+			}
+			srv := NewServer(Deps{
+				K8s:                     k8s,
+				Haro:                    haro,
+				GitHubApp:               gh,
+				GitHubAppID:             11,
+				GitHubAppInstallationID: 22,
+				GitHubAppPrivateKeyPEM:  "fake-pem",
+			})
 
 			done, err := srv.ReconcileBuiltinRoutines(t.Context())
 			assert.False(t, done)
@@ -309,4 +331,49 @@ func TestRunRoutineAutoSeeder_CancelsCleanly(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		require.Fail(t, "auto-seeder goroutine did not exit on context cancellation")
 	}
+}
+
+type flakyGitHubApp struct {
+	fakeGitHubApp
+
+	failFirst int32
+	calls     atomic.Int32
+}
+
+func (f *flakyGitHubApp) ReadFile(ctx context.Context, opts githubapp.ConfigPROptions, filePath string) (string, bool, error) {
+	if f.calls.Add(1) <= f.failFirst {
+		return "", false, errors.New("transient github outage")
+	}
+	return f.fakeGitHubApp.ReadFile(ctx, opts, filePath)
+}
+
+func TestRunRoutineAutoSeeder_RetriesTransientGitHubReadForTimezone(t *testing.T) {
+	t.Parallel()
+
+	k8s := &fakeK8s{
+		wizardState: map[string][]byte{
+			discordDefaultChannelIDKey: []byte("123456789012345678"),
+		},
+		modeInfo: k8sboot.ModeInfo{
+			ConfigRepoURL: "https://github.com/org/aerial-config.git",
+		},
+	}
+	haro := &fakeHaro{}
+	gh := &flakyGitHubApp{failFirst: 1}
+	gh.existingFiles = map[string]string{configYAMLPath: "timezone: America/New_York\n"}
+	srv := NewServer(Deps{
+		K8s:                     k8s,
+		Haro:                    haro,
+		GitHubApp:               gh,
+		GitHubAppID:             11,
+		GitHubAppInstallationID: 22,
+		GitHubAppPrivateKeyPEM:  "fake-pem",
+	})
+
+	srv.runRoutineAutoSeeder(t.Context(), time.Millisecond, 5)
+
+	assert.Equal(t, int32(2), gh.calls.Load())
+	assert.Equal(t, 1, haro.seedCalls)
+	assert.Equal(t, "America/New_York", haro.lastSeedOpts.Timezone)
+	assert.Contains(t, k8s.wizardState, seededBuiltinRoutinesKey)
 }

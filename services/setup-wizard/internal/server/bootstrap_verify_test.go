@@ -327,7 +327,6 @@ type fakeHaro struct {
 	seedCalls             int
 	lastSeedOpts          haroclient.RoutineScheduleOptions
 	lastAlreadySeeded     map[string]bool
-	seedResult            []string
 	seedErr               error
 	socialCalls           int
 	lastSocialOpts        haroclient.SocialWatchOptions
@@ -380,9 +379,6 @@ func (f *fakeHaro) SeedNewProactiveRoutines(_ context.Context, opts haroclient.R
 	}
 	if f.err != nil {
 		return nil, f.err
-	}
-	if f.seedResult != nil {
-		return append([]string(nil), f.seedResult...), nil
 	}
 	var seeded []string
 	for _, key := range haroclient.BuiltinProactiveRoutineKeys() {
