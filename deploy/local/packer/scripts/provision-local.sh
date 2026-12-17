@@ -21,6 +21,7 @@ fi
 umask 077
 printf 'http://127.0.0.1:30090/setup\n' > /var/lib/aerial/setup-wizard-url.txt
 chmod 0600 /var/lib/aerial/setup-wizard-url.txt
+/usr/local/bin/k3s kubectl create configmap setup-wizard-env -n default --from-literal=GATEWAY_PORT=30080 --dry-run=client -o yaml | /usr/local/bin/k3s kubectl apply -f -
 if ! /usr/local/bin/k3s kubectl get deployment setup-wizard -n default >/dev/null 2>&1; then
   /usr/local/bin/k3s kubectl apply -f /opt/aerial/bootstrap/setup-wizard.yaml
 fi

@@ -2748,6 +2748,12 @@ spec:
                   name: setup-wizard-env
                   key: ALLOWED_HOSTS
                   optional: true
+            - name: GATEWAY_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: setup-wizard-env
+                  key: GATEWAY_PORT
+                  optional: true
             - name: INFISICAL_ENV
               value: default
             - name: INFISICAL_TOKEN
