@@ -58,6 +58,7 @@ func TestBuildDeps_EnvParsing(t *testing.T) {
 		"GITHUB_APP_ID":              "42",
 		"GITHUB_APP_INSTALLATION_ID": "77",
 		"GITHUB_APP_PRIVATE_KEY":     "PEM-VALUE",
+		"GATEWAY_PORT":               " 30080 ",
 	}
 	deps := buildDeps(func(k string) string { return env[k] }, nil, func() (server.K8sClient, error) { return nil, nil })
 	assert.NotNil(t, deps.Infisical)
@@ -70,6 +71,7 @@ func TestBuildDeps_EnvParsing(t *testing.T) {
 	assert.Equal(t, int64(42), deps.GitHubAppID)
 	assert.Equal(t, int64(77), deps.GitHubAppInstallationID)
 	assert.Equal(t, "PEM-VALUE", deps.GitHubAppPrivateKeyPEM)
+	assert.Equal(t, "30080", deps.GatewayPort)
 	assert.Equal(t, "http://google-mcp.default.svc.cluster.local:8000", deps.GoogleMCPBaseURL)
 	assert.NotNil(t, deps.LookupFunnelHost)
 	assert.Equal(t, ":8090", resolveAddr(func(string) string { return "" }))

@@ -288,11 +288,9 @@ func TestServer_Status(t *testing.T) {
 			modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeDay2, InfisicalProjectSlug: "aerial"},
 			cluster:  k8sboot.ClusterSummary{AllReady: true},
 		},
-		Infisical: &fakeInfisical{
-			projectID: "proj-1",
-			stored:    map[string]string{"DISCORD_BOT_TOKEN": "raw-bot-value-xyz"},
-		},
+		Infisical:          &fakeInfisical{projectID: "proj-1", stored: map[string]string{"DISCORD_BOT_TOKEN": "raw-bot-value-xyz"}},
 		EgressOAuthBaseURL: oauthSrv.URL,
+		GatewayPort:        "30080",
 		HTTPClient:         oauthSrv.Client(),
 	})
 
@@ -300,6 +298,7 @@ func TestServer_Status(t *testing.T) {
 	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/status", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), `"day2"`)
+	assert.Contains(t, rec.Body.String(), `"gateway_port":"30080"`)
 	assert.Contains(t, rec.Body.String(), `"DISCORD_BOT_TOKEN":true`)
 	assert.NotContains(t, rec.Body.String(), "raw-bot-value-xyz")
 }
