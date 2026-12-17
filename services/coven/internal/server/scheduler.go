@@ -44,6 +44,8 @@ type WorkerConfig struct {
 	RestateIngressURL   string
 	RestateAdminURL     string
 	RestateAdvertiseURL string
+	HaroURL             string
+	HaroHTTPClient      *http.Client
 	HTTPClient          *http.Client
 	ArmRetryInterval    time.Duration
 	RateLimitDelay      time.Duration
@@ -62,6 +64,8 @@ type Worker struct {
 	restateIngressURL   string
 	restateAdminURL     string
 	restateAdvertiseURL string
+	haroURL             string
+	haroHTTPClient      *http.Client
 	httpClient          *http.Client
 	armRetryInterval    time.Duration
 	rateLimitDelay      time.Duration
@@ -98,6 +102,8 @@ func NewWorker(cfg WorkerConfig) *Worker {
 		restateIngressURL:   strings.TrimRight(strings.TrimSpace(cfg.RestateIngressURL), "/"),
 		restateAdminURL:     strings.TrimRight(strings.TrimSpace(cfg.RestateAdminURL), "/"),
 		restateAdvertiseURL: strings.TrimSpace(cfg.RestateAdvertiseURL),
+		haroURL:             strings.TrimRight(strings.TrimSpace(cfg.HaroURL), "/"),
+		haroHTTPClient:      cfg.HaroHTTPClient,
 		httpClient:          httpClient,
 		armRetryInterval:    cfg.ArmRetryInterval,
 		rateLimitDelay:      rateLimitDelay,
@@ -441,9 +447,29 @@ func (c *CovenThread) applyBatch(ctx restate.ObjectContext, threadID, agent stri
 			continue
 		}
 		if _, err := restatekit.RunInSpan(ctx, "coven.extract.apply", func(stepCtx context.Context, rc restate.RunContext) (struct{}, error) {
-			return struct{}{}, classifyExtractError(writeCandidateReconcile(stepCtx, s, item, plan, agent))
+			return struct{}{}, classifyExtractError(writeCandidateReconcile(stepCtx, s, item, plan, agent, threadID))
 		}, restate.WithName("write-fact")); err != nil {
 			return err
+		}
+	}
+	if len(payload.EntityUpdates) > 0 {
+		if _, err := restatekit.RunInSpan(ctx, "coven.extract.apply", func(stepCtx context.Context, rc restate.RunContext) (struct{}, error) {
+			return struct{}{}, classifyExtractError(applyExtractedEntityUpdates(stepCtx, s, threadID, agent, payload.EntityUpdates))
+		}, restate.WithName("upsert-entity-graph")); err != nil {
+			return err
+		}
+	}
+	if c.worker.haroURL != "" {
+		for _, pref := range payload.ProactivePreferences {
+			if _, err := restatekit.RunInSpan(ctx, "coven.extract.apply", func(stepCtx context.Context, rc restate.RunContext) (struct{}, error) {
+				haroClient := c.worker.haroHTTPClient
+				if haroClient == nil {
+					haroClient = c.worker.httpClient
+				}
+				return struct{}{}, classifyExtractError(pushExtractedProactivePreferences(stepCtx, haroClient, c.worker.haroURL, agent, []ExtractedProactivePref{pref}))
+			}, restate.WithName("push-proactive-pref")); err != nil {
+				return err
+			}
 		}
 	}
 	procedural := payload.ProceduralCandidates

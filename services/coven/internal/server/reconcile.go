@@ -13,7 +13,7 @@ import (
 	"github.com/azylman/aerial/services/coven/internal/store"
 )
 
-func applyReconcileDecision(ctx context.Context, s store.Store, item ExtractedFactItem, emb []float32, neighbors []store.ScoredFact, dec ExtractedFactItem, agent ...string) error {
+func applyReconcileDecision(ctx context.Context, s store.Store, item ExtractedFactItem, emb []float32, neighbors []store.ScoredFact, dec ExtractedFactItem, sourceThreadID string, agent ...string) error {
 	validIDs := make(map[int64]bool, len(neighbors))
 	for _, n := range neighbors {
 		validIDs[n.Fact.ID] = true
@@ -56,10 +56,13 @@ func applyReconcileDecision(ctx context.Context, s store.Store, item ExtractedFa
 			return nil
 		}
 		slog.InfoContext(ctx, "[Memory] tier 3 update rejected: ID not in whitelisted neighbors; falling back to ADD", "fact_id", targetID)
-		if _, err := s.InsertFact(ctx, item.FactText, emb, agent...); err != nil {
-			return oops.In(errDomain).Wrapf(err, "error inserting fallback fact")
+		targetAgent := ""
+		if len(agent) > 0 {
+			targetAgent = agent[0]
 		}
-		RecordFactStored("inserted")
+		if err := insertCandidateFact(ctx, s, item.FactText, emb, targetAgent, sourceThreadID); err != nil {
+			return err
+		}
 		return nil
 	case actionNoop:
 		targetID := dec.SupersedesID
@@ -72,11 +75,11 @@ func applyReconcileDecision(ctx context.Context, s store.Store, item ExtractedFa
 		RecordFactStored("reinforced")
 		return nil
 	default: // "ADD" or fallback
-		if _, err := s.InsertFact(ctx, item.FactText, emb, agent...); err != nil {
-			return oops.In(errDomain).Wrapf(err, "error inserting fact")
+		targetAgent := ""
+		if len(agent) > 0 {
+			targetAgent = agent[0]
 		}
-		RecordFactStored("inserted")
-		return nil
+		return insertCandidateFact(ctx, s, item.FactText, emb, targetAgent, sourceThreadID)
 	}
 }
 
@@ -184,12 +187,16 @@ func planCandidateReconcile(ctx context.Context, s store.Store, client store.Oll
 // mutation. A neighbor that a concurrent writer deleted after planning is not an error:
 // the candidate is inserted as a new fact instead (dropping it is worse than a near-duplicate,
 // which dreaming consolidation merges later).
-func writeCandidateReconcile(ctx context.Context, s store.Store, item ExtractedFactItem, plan reconcilePlan, agent string) error {
+func writeCandidateReconcile(ctx context.Context, s store.Store, item ExtractedFactItem, plan reconcilePlan, agent string, sourceThreadID ...string) error {
 	if !plan.Admit {
 		return nil
 	}
 	if s == nil {
 		return oops.In(errDomain).Errorf("nil s")
+	}
+	threadID := ""
+	if len(sourceThreadID) > 0 {
+		threadID = strings.TrimSpace(sourceThreadID[0])
 	}
 	emb := plan.Embedding
 	neighbors, err := s.FindNearestScoredFacts(ctx, emb, 5, 0.60)
@@ -199,7 +206,7 @@ func writeCandidateReconcile(ctx context.Context, s store.Store, item ExtractedF
 
 	switch {
 	case len(neighbors) == 0: // Tier 1: maxSim < 0.60
-		err = insertCandidateFact(ctx, s, item.FactText, emb, agent)
+		err = insertCandidateFact(ctx, s, item.FactText, emb, agent, threadID)
 	case neighbors[0].Score > 0.88: // Tier 2
 		if err = s.ReinforceFact(ctx, neighbors[0].Fact.ID); err == nil {
 			RecordFactStored("reinforced")
@@ -209,17 +216,23 @@ func writeCandidateReconcile(ctx context.Context, s store.Store, item ExtractedF
 		if plan.Decision != nil {
 			decision = *plan.Decision
 		}
-		err = applyReconcileDecision(ctx, s, item, emb, neighbors, decision, agent)
+		err = applyReconcileDecision(ctx, s, item, emb, neighbors, decision, threadID, agent)
 	}
 	if errors.Is(err, store.ErrFactNotFound) {
 		slog.InfoContext(ctx, "[Memory] reconcile target fact vanished concurrently; inserting candidate", "fact_text", item.FactText)
-		return insertCandidateFact(ctx, s, item.FactText, emb, agent)
+		return insertCandidateFact(ctx, s, item.FactText, emb, agent, threadID)
 	}
 	return err
 }
 
-func insertCandidateFact(ctx context.Context, s store.Store, factText string, emb []float32, agent string) error {
-	if _, err := s.InsertFact(ctx, factText, emb, agent); err != nil {
+func insertCandidateFact(ctx context.Context, s store.Store, factText string, emb []float32, agent, sourceThreadID string) error {
+	var err error
+	if strings.TrimSpace(sourceThreadID) != "" {
+		_, err = s.InsertFactWithProvenance(ctx, factText, emb, agent, sourceThreadID, nil)
+	} else {
+		_, err = s.InsertFact(ctx, factText, emb, agent)
+	}
+	if err != nil {
 		return oops.In(errDomain).Wrapf(err, "error inserting fact")
 	}
 	RecordFactStored("inserted")
