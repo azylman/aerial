@@ -1195,3 +1195,88 @@ func TestCLI_Refresh_ErrorPaths(t *testing.T) {
 		assert.ErrorContains(t, h2.cli.Run(t.Context(), []string{"refresh", "--no-progress"}), "refresh boom")
 	})
 }
+
+func TestCLI_Refresh_ResumesAfterInstanceDeletedOnFailure(t *testing.T) {
+	t.Parallel()
+
+	drv := &fakeRefreshDriver{
+		fakeDriver: &fakeDriver{
+			status:     vm.VMStatus{State: vm.VMStateRunning},
+			wizardURL:  "http://127.0.0.1:30090/",
+			restartErr: nil,
+		},
+		refreshErr: errors.New("limactl start failed after delete"),
+	}
+	fetcher := &fakeImageFetcher{
+		path: "/tmp/aerial-k3s-amd64-v1.0.0.qcow2",
+	}
+	h := newTestCLIWithRefreshDriver(t, drv, fetcher)
+
+	require.NoError(t, h.cli.saveConfig(PersistedConfig{
+		WizardBind:       "127.0.0.1",
+		Profile:          "standard",
+		VMReleaseVersion: "v0.8.0",
+		Applied:          true,
+	}))
+
+	err := h.cli.Run(t.Context(), []string{"refresh", "--vm-version", "v1.0.0", "--no-progress"})
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "limactl start failed after delete")
+
+	midCfg, err := h.cli.loadConfig()
+	require.NoError(t, err)
+	assert.Equal(t, "v1.0.0", midCfg.PendingRefreshVMVersion)
+	assert.Equal(t, "v0.8.0", midCfg.VMReleaseVersion)
+
+	// Simulate the old Lima instance having been deleted before failure; retry without --vm-version.
+	drv.status = vm.VMStatus{State: vm.VMStateNotInstalled}
+	drv.refreshErr = nil
+	drv.refreshCalled = false
+	fetcher.called = false
+	fetcher.version = ""
+
+	require.NoError(t, h.cli.Run(t.Context(), []string{"refresh", "--no-progress"}))
+	assert.True(t, fetcher.called)
+	assert.Equal(t, "v1.0.0", fetcher.version)
+	assert.False(t, drv.refreshCalled)
+	assert.Equal(t, "/tmp/aerial-k3s-amd64-v1.0.0.qcow2", drv.startedCfg.ImagePath)
+
+	doneCfg, err := h.cli.loadConfig()
+	require.NoError(t, err)
+	assert.Equal(t, "v1.0.0", doneCfg.VMReleaseVersion)
+	assert.Empty(t, doneCfg.PendingRefreshVMVersion)
+	assert.True(t, doneCfg.Applied)
+	assert.Equal(t, "Aerial VM runtime refreshed (vm: v1.0.0).\n", h.stdout.String())
+}
+
+func TestCLI_Up_ResumesPendingRefreshAfterInstanceDeleted(t *testing.T) {
+	t.Parallel()
+
+	drv := &fakeDriver{
+		status:    vm.VMStatus{State: vm.VMStateNotInstalled},
+		wizardURL: "http://127.0.0.1:30090/",
+	}
+	fetcher := &fakeImageFetcher{
+		path: "/tmp/aerial-k3s-amd64-v1.0.0.qcow2",
+	}
+	h := newTestCLI(t, drv, fetcher)
+
+	require.NoError(t, h.cli.saveConfig(PersistedConfig{
+		WizardBind:              "127.0.0.1",
+		Profile:                 "standard",
+		VMReleaseVersion:        "v0.8.0",
+		PendingRefreshVMVersion: "v1.0.0",
+		Applied:                 true,
+	}))
+
+	require.NoError(t, h.cli.Run(t.Context(), []string{"up", "--no-progress"}))
+	assert.True(t, fetcher.called)
+	assert.Equal(t, "v1.0.0", fetcher.version)
+	assert.Equal(t, "/tmp/aerial-k3s-amd64-v1.0.0.qcow2", drv.startedCfg.ImagePath)
+
+	saved, err := h.cli.loadConfig()
+	require.NoError(t, err)
+	assert.Equal(t, "v1.0.0", saved.VMReleaseVersion)
+	assert.Empty(t, saved.PendingRefreshVMVersion)
+	assert.True(t, saved.Applied)
+}
