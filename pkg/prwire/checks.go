@@ -7,10 +7,17 @@ import (
 
 // Canonical check states ClassifyCheckState returns.
 const (
-	CheckStatePassed  = "passed"
-	CheckStateFailed  = "failed"
-	CheckStatePending = "pending"
+	CheckStatePassed            = "passed"
+	CheckStateFailed            = "failed"
+	CheckStatePending           = "pending"
+	MaintainerApprovalCheckName = "Maintainer Approval"
 )
+
+// IsMaintainerApprovalCheck reports whether checkName is the Maintainer Approval
+// check run, matched case-insensitively after trimming whitespace.
+func IsMaintainerApprovalCheck(checkName string) bool {
+	return strings.EqualFold(strings.TrimSpace(checkName), MaintainerApprovalCheckName)
+}
 
 // IsRoboRevCheck reports whether checkName is the RoboRev review gate:
 // exactly "roborev" or "RoboRev Code Review", case-insensitive.
