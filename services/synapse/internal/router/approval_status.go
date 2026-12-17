@@ -18,12 +18,11 @@ import (
 )
 
 const (
-	maintainerApprovalContext = "Maintainer Approval"
-	commitStatusSuccess       = "success"
-	commitStatusPending       = "pending"
-	approvalReviewsPerPage    = 100
-	approvalMaxReviewPages    = 20
-	approvalReviewsMaxBytes   = 10 << 20
+	commitStatusSuccess     = "success"
+	commitStatusPending     = "pending"
+	approvalReviewsPerPage  = 100
+	approvalMaxReviewPages  = 20
+	approvalReviewsMaxBytes = 10 << 20
 )
 
 var errTruncatedReviews = errors.New("pull request reviews exceeded pagination cap")
@@ -61,7 +60,7 @@ func (s *RouterServer) syncMaintainerApprovalStatus(ctx context.Context, repo, a
 		return nil
 	}
 
-	posted, err := s.postGitHubCommitStatus(ctx, qualifiedRepo, pr.Head.SHA, state, maintainerApprovalContext, description)
+	posted, err := s.postGitHubApprovalCheck(ctx, qualifiedRepo, pr.Head.SHA, state, prwire.MaintainerApprovalCheckName, description)
 	if err != nil {
 		return err
 	}
@@ -152,6 +151,100 @@ func isRetryableFetchError(err error) bool {
 	}
 	_, isTypeErr := errors.AsType[*json.UnmarshalTypeError](err)
 	return !isTypeErr
+}
+
+func (s *RouterServer) postGitHubApprovalCheck(ctx context.Context, repo, sha, state, name, description string) (bool, error) {
+	qualifiedRepo := githubapi.QualifyRepo(s.currentConfig().GitHubOwner, repo)
+	sha = strings.TrimSpace(sha)
+	if qualifiedRepo == "" || sha == "" {
+		return false, oops.In(errDomain).Errorf("missing repo or sha for approval check run")
+	}
+	type checkRunOutput struct {
+		Title   string `json:"title"`
+		Summary string `json:"summary"`
+	}
+	payload := struct {
+		Name       string         `json:"name"`
+		HeadSHA    string         `json:"head_sha"`
+		Status     string         `json:"status"`
+		Conclusion string         `json:"conclusion,omitempty"`
+		Output     checkRunOutput `json:"output"`
+	}{
+		Name:    name,
+		HeadSHA: sha,
+		Status:  "in_progress",
+		Output: checkRunOutput{
+			Title:   description,
+			Summary: description,
+		},
+	}
+	if state == commitStatusSuccess {
+		payload.Status = "completed"
+		payload.Conclusion = "success"
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return false, oops.In(errDomain).Wrapf(err, "marshal approval check run")
+	}
+	path := fmt.Sprintf("/repos/%s/check-runs", qualifiedRepo)
+	req, err := s.newGitHubRequest(ctx, http.MethodPost, path, bytes.NewReader(body))
+	if err != nil {
+		return false, oops.In(errDomain).Wrapf(err, "create github check run request")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	client := s.githubClient
+	if client == nil {
+		client = http.DefaultClient
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false, oops.In(errDomain).Wrapf(err, "post github check run")
+	}
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		_ = resp.Body.Close()
+		if state == commitStatusSuccess {
+			if err := s.resolveLegacyPendingCommitStatus(ctx, qualifiedRepo, sha, name, description); err != nil {
+				return false, err
+			}
+		}
+		return true, nil
+	}
+	if resp.StatusCode == http.StatusForbidden && !githubapi.IsRetryable(resp) {
+		detail := githubapi.ExtractErrorMessage(resp.Body, 200)
+		_ = resp.Body.Close()
+		slog.WarnContext(ctx, "[synapse] [approval] github check run forbidden; falling back to commit status", "repo", qualifiedRepo, "sha", sha, "detail", detail)
+		return s.postGitHubCommitStatus(ctx, qualifiedRepo, sha, state, name, description)
+	}
+	_ = resp.Body.Close()
+	slog.WarnContext(ctx, "[synapse] [approval] github check run failed", "repo", qualifiedRepo, "sha", sha, "status", resp.StatusCode)
+	if githubapi.IsRetryable(resp) {
+		return false, oops.In(errDomain).Errorf("github check run returned status %d", resp.StatusCode)
+	}
+	return false, nil
+}
+
+func (s *RouterServer) resolveLegacyPendingCommitStatus(ctx context.Context, qualifiedRepo, sha, contextName, description string) error {
+	path := fmt.Sprintf("/repos/%s/commits/%s/status", qualifiedRepo, sha)
+	var combined struct {
+		Statuses []struct {
+			Context string `json:"context"`
+			State   string `json:"state"`
+		} `json:"statuses"`
+	}
+	if err := s.getGitHubJSON(ctx, path, approvalReviewsMaxBytes, &combined); err != nil {
+		if isRetryableFetchError(err) {
+			return err
+		}
+		slog.WarnContext(ctx, "[synapse] [approval] failed to inspect commit statuses for legacy approval cleanup", "repo", qualifiedRepo, "sha", sha, "error", err)
+		return nil
+	}
+	for _, st := range combined.Statuses {
+		if strings.EqualFold(strings.TrimSpace(st.Context), contextName) && !strings.EqualFold(strings.TrimSpace(st.State), commitStatusSuccess) {
+			_, err := s.postGitHubCommitStatus(ctx, qualifiedRepo, sha, commitStatusSuccess, contextName, description)
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *RouterServer) postGitHubCommitStatus(ctx context.Context, repo, sha, state, contextName, description string) (bool, error) {
