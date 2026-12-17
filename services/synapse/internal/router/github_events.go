@@ -285,6 +285,9 @@ func (s *RouterServer) processOwnedCheckRun(ctx context.Context, delivery string
 	res.HeadSHA = p.CheckRun.HeadSHA
 	res.Status = p.CheckRun.Status
 	res.Conclusion = p.CheckRun.Conclusion
+	if prwire.IsMaintainerApprovalCheck(res.CheckName) {
+		return res, nil
+	}
 	if model.IsBuildMetadataCheck(res.CheckName) {
 		return res, s.processOwnedBuildMetadataCheck(ctx, p, res)
 	}

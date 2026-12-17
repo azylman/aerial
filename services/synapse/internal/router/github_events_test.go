@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/synapse/internal/metrics"
 	"github.com/azylman/aerial/services/synapse/internal/model"
@@ -301,6 +302,17 @@ func TestProcessOwnedBuildMetadataCheck_ForwardsToRestate(t *testing.T) {
 	_, err := h.srv.ProcessGitHubEvent(ownedCtx(), ghEventCheckRun, "d1", body)
 	require.NoError(t, err)
 	h.assertEdgeOnly(t, []string{ownedPRKey + "HandleBuildMetadataRefresh/send"}, []string{`"run_id":17`})
+}
+
+func TestProcessOwnedCheckRun_MaintainerApprovalIgnored(t *testing.T) {
+	t.Parallel()
+	h := newOwnedHarness(t, Config{}, &ownedIngress{sendCode: http.StatusAccepted}, "{}")
+	body := checkRunPayload(prwire.MaintainerApprovalCheckName, "completed", "success", true)
+	res, err := h.srv.ProcessGitHubEvent(ownedCtx(), ghEventCheckRun, "d-approval-echo", body)
+	require.NoError(t, err)
+	assert.Equal(t, prwire.MaintainerApprovalCheckName, res.CheckName)
+	h.assertEdgeOnly(t, nil, nil)
+	assert.Empty(t, h.triggerEvents())
 }
 
 func TestRefreshOwnedWorkflowRunBuildMetadata(t *testing.T) {
