@@ -176,7 +176,7 @@ const (
 	// sabotageDeleteFact fails DeleteFact.
 	sabotageDeleteFact = sabotageFailFn + `CREATE TRIGGER sabotage BEFORE DELETE ON facts FOR EACH ROW EXECUTE FUNCTION sabotage_fail();`
 	// sabotageFacts fails every facts query.
-	sabotageFacts = `DROP TABLE facts`
+	sabotageFacts = `DROP TABLE facts CASCADE`
 	// sabotageFactSearch fails only SearchCandidateFacts (the FTS column).
 	sabotageFactSearch = `ALTER TABLE facts DROP COLUMN fts_tokens`
 

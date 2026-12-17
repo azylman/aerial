@@ -144,7 +144,10 @@ CREATE TABLE IF NOT EXISTS cron_schedules (
     effort TEXT NOT NULL DEFAULT 'low',
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     silent BOOLEAN NOT NULL DEFAULT FALSE,
-    last_completed_at TIMESTAMPTZ
+    last_completed_at TIMESTAMPTZ,
+    watch_state JSONB,
+    consecutive_failures INTEGER NOT NULL DEFAULT 0,
+    max_consecutive_failures INTEGER NOT NULL DEFAULT 3
 );
 
 CREATE INDEX IF NOT EXISTS idx_cron_schedules_agent_next_run ON cron_schedules(agent, enabled, next_run_at);
@@ -184,6 +187,8 @@ CREATE TABLE IF NOT EXISTS facts (
     last_reinforced_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     reinforce_count INTEGER NOT NULL DEFAULT 1,
     source_agent TEXT NOT NULL DEFAULT 'aerial',
+    source_thread_id TEXT NOT NULL DEFAULT '',
+    superseded_from_id BIGINT REFERENCES facts(id) ON DELETE SET NULL,
     fts_tokens tsvector GENERATED ALWAYS AS (to_tsvector('simple', fact_text)) STORED
 );
 
@@ -342,7 +347,8 @@ CREATE TABLE IF NOT EXISTS event_triggers (
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     persistent BOOLEAN NOT NULL DEFAULT FALSE,
     updated_at TIMESTAMPTZ,
-    silent BOOLEAN NOT NULL DEFAULT FALSE
+    silent BOOLEAN NOT NULL DEFAULT FALSE,
+    watch_state JSONB
 );
 
 CREATE INDEX IF NOT EXISTS idx_event_triggers_agent_lookup ON event_triggers (agent, source, target, event_type);
@@ -500,6 +506,66 @@ CREATE TABLE IF NOT EXISTS oauth_pkce_states (
 );
 
 CREATE INDEX IF NOT EXISTS idx_oauth_pkce_states_expires_at ON oauth_pkce_states (expires_at);
+
+-- Entity Graph & Proactive Preferences Tables (coven & haro)
+CREATE TABLE IF NOT EXISTS entities (
+    id BIGSERIAL PRIMARY KEY,
+    canonical_name TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'person',
+    summary TEXT NOT NULL DEFAULT '',
+    source_agent TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_entities_canonical_name_lower ON entities (LOWER(canonical_name));
+
+CREATE TABLE IF NOT EXISTS entity_aliases (
+    id BIGSERIAL PRIMARY KEY,
+    entity_id BIGINT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+    alias TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_entity_aliases_alias_lower ON entity_aliases (LOWER(alias));
+CREATE INDEX IF NOT EXISTS idx_entity_aliases_entity_id ON entity_aliases (entity_id);
+
+CREATE TABLE IF NOT EXISTS entity_edges (
+    id BIGSERIAL PRIMARY KEY,
+    source_entity_id BIGINT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+    target_entity_id BIGINT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+    relation TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_entity_edges_unique ON entity_edges (source_entity_id, target_entity_id, LOWER(relation));
+
+CREATE TABLE IF NOT EXISTS entity_facts (
+    id BIGSERIAL PRIMARY KEY,
+    entity_id BIGINT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
+    fact_id BIGINT REFERENCES facts(id) ON DELETE SET NULL,
+    fact_text TEXT NOT NULL,
+    source_thread_id TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_entity_facts_entity_id ON entity_facts (entity_id);
+
+CREATE TABLE IF NOT EXISTS proactive_preferences (
+    id BIGSERIAL PRIMARY KEY,
+    agent TEXT NOT NULL DEFAULT 'aerial',
+    scope TEXT NOT NULL DEFAULT 'global',
+    rule_text TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'user_explicit' CHECK (source IN ('user_explicit', 'dream_inferred')),
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_proactive_preferences_agent_active_scope ON proactive_preferences (agent, active, scope);
+
 
 
 
