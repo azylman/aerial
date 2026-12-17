@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -323,9 +324,15 @@ type fakeHaro struct {
 	lastLovedOnes         haroclient.RoutineScheduleOptions
 	lastHouseholdProjects haroclient.RoutineScheduleOptions
 	lastProactiveRoutines haroclient.RoutineScheduleOptions
+	seedCalls             int
+	lastSeedOpts          haroclient.RoutineScheduleOptions
+	lastAlreadySeeded     map[string]bool
+	seedResult            []string
+	seedErr               error
 	socialCalls           int
 	lastSocialOpts        haroclient.SocialWatchOptions
 	defaultChannelID      string
+	defaultChannelErr     error
 	err                   error
 }
 
@@ -364,6 +371,28 @@ func (f *fakeHaro) ProvisionProactiveRoutines(_ context.Context, opts haroclient
 	return f.err
 }
 
+func (f *fakeHaro) SeedNewProactiveRoutines(_ context.Context, opts haroclient.RoutineScheduleOptions, alreadySeeded map[string]bool) ([]string, error) {
+	f.seedCalls++
+	f.lastSeedOpts = opts
+	f.lastAlreadySeeded = maps.Clone(alreadySeeded)
+	if f.seedErr != nil {
+		return nil, f.seedErr
+	}
+	if f.err != nil {
+		return nil, f.err
+	}
+	if f.seedResult != nil {
+		return append([]string(nil), f.seedResult...), nil
+	}
+	var seeded []string
+	for _, key := range haroclient.BuiltinProactiveRoutineKeys() {
+		if !alreadySeeded[key] {
+			seeded = append(seeded, key)
+		}
+	}
+	return seeded, nil
+}
+
 func (f *fakeHaro) ProvisionSocialEventWatches(_ context.Context, opts haroclient.SocialWatchOptions) error {
 	f.socialCalls++
 	f.lastSocialOpts = opts
@@ -371,6 +400,9 @@ func (f *fakeHaro) ProvisionSocialEventWatches(_ context.Context, opts haroclien
 }
 
 func (f *fakeHaro) DefaultChannelID(_ context.Context) (string, error) {
+	if f.defaultChannelErr != nil {
+		return "", f.defaultChannelErr
+	}
 	return f.defaultChannelID, f.err
 }
 

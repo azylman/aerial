@@ -76,8 +76,7 @@ type InfisicalClient interface {
 	SecretExists(ctx context.Context, projectID, env, key string) (bool, error)
 }
 
-// secretGetter is an optional capability implemented by infisical.Client to read back
-// server-side secrets (such as DISCORD_BOT_TOKEN) strictly for internal verification.
+// secretGetter is an optional capability on infisical.Client to read back server-side secrets for internal verification.
 type secretGetter interface {
 	GetSecret(ctx context.Context, projectID, env, key string) (string, bool, error)
 }
@@ -118,6 +117,7 @@ type HaroClient interface {
 	ProvisionLovedOnesOccasions(ctx context.Context, opts haroclient.RoutineScheduleOptions) error
 	ProvisionHouseholdProjects(ctx context.Context, opts haroclient.RoutineScheduleOptions) error
 	ProvisionProactiveRoutines(ctx context.Context, opts haroclient.RoutineScheduleOptions) error
+	SeedNewProactiveRoutines(ctx context.Context, opts haroclient.RoutineScheduleOptions, alreadySeeded map[string]bool) ([]string, error)
 	ProvisionSocialEventWatches(ctx context.Context, opts haroclient.SocialWatchOptions) error
 	DefaultChannelID(ctx context.Context) (string, error)
 }
