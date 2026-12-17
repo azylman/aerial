@@ -95,6 +95,10 @@ func TestPureHelpers_BuildHeartbeatPrompt(t *testing.T) {
 				"Check node exporter disk",
 				`<\HEARTBEAT_INSTRUCTIONS>`,
 				"Last Successful Check Started At: none (initial run)",
+				"Never include clear, empty, or nominal status padding",
+				"Never label or announce the underlying heartbeat, check-in, or schedule",
+				"Lead directly with what needs attention",
+				"never mention that other checks, inboxes, or calendars are clear or nominal",
 			},
 		},
 		{
