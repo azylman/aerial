@@ -606,19 +606,21 @@ func (c *Consumer) sendAndRecord(ctx context.Context, card CardRecord, component
 	if msg == nil || strings.TrimSpace(msg.ID) == "" {
 		return oops.In(errDomain).New("cards: discord send returned empty message id")
 	}
-	if err = c.store.RecordDelivery(ctx, card.CardKey, msg.ID, card.SinkRequestedSeq, observedSeq); err != nil {
+	if err = c.store.RecordDelivery(ctx, card.CardKey, msg.ID, card.SinkRequestedSeq, 0); err != nil {
 		return err
 	}
 	// Apply current components via edit so a Discord enforce_nonce deduplicated
 	// response never leaves the message stuck on an older payload.
-	_, err = c.discord.ChannelMessageEditComplex(&discordgo.MessageEdit{
+	if _, err = c.discord.ChannelMessageEditComplex(&discordgo.MessageEdit{
 		Channel:         card.ChannelID,
 		ID:              msg.ID,
 		Flags:           discordgo.MessageFlagsIsComponentsV2,
 		Components:      &components,
 		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
-	}, reqOpts...)
-	return err
+	}, reqOpts...); err != nil {
+		return err
+	}
+	return c.store.RecordRenderApplied(ctx, card.CardKey, observedSeq)
 }
 
 func (c *Consumer) handleDeliveryError(ctx context.Context, msg pubsub.Message, cardKey string, observedSeq int64, err error) error {
