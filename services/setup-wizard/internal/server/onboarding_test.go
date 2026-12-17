@@ -479,8 +479,8 @@ func TestServer_MorningBrief(t *testing.T) {
 	}
 }
 
-func TestServer_WeekAhead(t *testing.T) {
-	t.Parallel()
+func assertRoutineScheduleEndpoint(t *testing.T, path string, gotOpts func(*fakeHaro) (string, string)) {
+	t.Helper()
 
 	tests := []struct {
 		name       string
@@ -491,7 +491,7 @@ func TestServer_WeekAhead(t *testing.T) {
 		wantState  string
 	}{
 		{
-			name: "provisions week ahead when haro succeeds",
+			name: "provisions when haro succeeds",
 			body: map[string]any{
 				"channel_id": "12345",
 				"timezone":   "America/Los_Angeles",
@@ -537,7 +537,7 @@ func TestServer_WeekAhead(t *testing.T) {
 			}
 			s := NewServer(Deps{Haro: haro})
 			rec := httptest.NewRecorder()
-			s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/routines/week-ahead", tc.body))
+			s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, path, tc.body))
 			require.Equal(t, tc.wantStatus, rec.Code)
 			if tc.wantStatus == http.StatusOK {
 				var resp map[string]any
@@ -545,12 +545,34 @@ func TestServer_WeekAhead(t *testing.T) {
 				assert.Equal(t, tc.wantState, resp["status"])
 				if tc.wantState == statusProvisioned {
 					require.NotNil(t, fh)
-					assert.Equal(t, "12345", fh.lastWeekAhead.ChannelID)
-					assert.Equal(t, "America/Los_Angeles", fh.lastWeekAhead.Timezone)
+					gotCh, gotTZ := gotOpts(fh)
+					assert.Equal(t, "12345", gotCh)
+					assert.Equal(t, "America/Los_Angeles", gotTZ)
 				}
 			}
 		})
 	}
+}
+
+func TestServer_WeekAhead(t *testing.T) {
+	t.Parallel()
+	assertRoutineScheduleEndpoint(t, "/api/routines/week-ahead", func(fh *fakeHaro) (string, string) {
+		return fh.lastWeekAhead.ChannelID, fh.lastWeekAhead.Timezone
+	})
+}
+
+func TestServer_LovedOnesOccasions(t *testing.T) {
+	t.Parallel()
+	assertRoutineScheduleEndpoint(t, "/api/routines/loved-ones", func(fh *fakeHaro) (string, string) {
+		return fh.lastLovedOnes.ChannelID, fh.lastLovedOnes.Timezone
+	})
+}
+
+func TestServer_HouseholdProjects(t *testing.T) {
+	t.Parallel()
+	assertRoutineScheduleEndpoint(t, "/api/routines/household-projects", func(fh *fakeHaro) (string, string) {
+		return fh.lastHouseholdProjects.ChannelID, fh.lastHouseholdProjects.Timezone
+	})
 }
 
 func TestDefaultGitHubAppClient_DiscoveryWrappers(t *testing.T) {
@@ -597,7 +619,7 @@ func TestServer_BadJSONHandlers(t *testing.T) {
 	t.Parallel()
 
 	s := NewServer(Deps{EriURL: "http://127.0.0.1:1"})
-	for _, path := range []string{"/api/test-turn", "/api/routines/morning-brief", "/api/routines/week-ahead"} {
+	for _, path := range []string{"/api/test-turn", "/api/routines/morning-brief", "/api/routines/week-ahead", "/api/routines/loved-ones", "/api/routines/household-projects"} {
 		req := httptest.NewRequest(http.MethodPost, path, bytes.NewBufferString("{bad-json"))
 		req.Host = "setup.lan:8090"
 		req.Header.Set("Origin", "http://setup.lan:8090")

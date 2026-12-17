@@ -320,6 +320,24 @@ func (s *Server) handleWeekAhead(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) handleLovedOnesOccasions(w http.ResponseWriter, r *http.Request) {
+	s.handleRoutineSchedule(w, r, "loved ones occasions provisioning", func(ctx context.Context, req routineScheduleRequest) error {
+		return s.deps.Haro.ProvisionLovedOnesOccasions(ctx, haroclient.RoutineScheduleOptions{
+			ChannelID: req.ChannelID,
+			Timezone:  req.Timezone,
+		})
+	})
+}
+
+func (s *Server) handleHouseholdProjects(w http.ResponseWriter, r *http.Request) {
+	s.handleRoutineSchedule(w, r, "household projects provisioning", func(ctx context.Context, req routineScheduleRequest) error {
+		return s.deps.Haro.ProvisionHouseholdProjects(ctx, haroclient.RoutineScheduleOptions{
+			ChannelID: req.ChannelID,
+			Timezone:  req.Timezone,
+		})
+	})
+}
+
 func (s *Server) provisionHaroSchedule(
 	w http.ResponseWriter,
 	r *http.Request,

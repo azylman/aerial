@@ -21,25 +21,39 @@ import (
 )
 
 const (
-	errDomain                   = "setup-wizard.haroclient"
-	defaultSATokenPath          = "/var/run/secrets/kubernetes.io/serviceaccount/token"
-	inboxHeartbeatTitlePrefix   = "Inbox Heartbeat"
-	inboxHeartbeatCron          = "*/30 7-22 * * *"
-	clusterHeartbeatTitlePrefix = "Cluster & Telemetry Alert"
-	clusterHeartbeatCron        = "0 */2 * * *"
-	morningBriefTitlePrefix     = "Morning Brief"
-	morningBriefCron            = "0 7 * * *"
-	weekAheadTitlePrefix        = "Week Ahead"
-	weekAheadCron               = "0 16 * * 0"
-	maxResponseBytes            = 2 << 20
-	socialEventReply            = "post.reply.create"
-	socialEventQuote            = "post.quote.create"
-	socialEventMention          = "post.mention.create"
-	socialEventDM               = "dm.received"
-	argChannelID                = "channel_id"
-	argEffort                   = "effort"
-	argPrompt                   = "prompt"
-	effortLow                   = "low"
+	errDomain                     = "setup-wizard.haroclient"
+	defaultSATokenPath            = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+	inboxHeartbeatTitlePrefix     = "Inbox Heartbeat"
+	inboxHeartbeatCron            = "*/30 7-22 * * *"
+	tripPrepTitlePrefix           = "Trip Prep"
+	tripPrepCron                  = "0 9 * * *"
+	workFollowThroughTitlePrefix  = "Work Follow-Through"
+	workFollowThroughCron         = "0 10,16 * * 1-5"
+	moneyRenewalsTitlePrefix      = "Money & Renewals"
+	moneyRenewalsCron             = "0 11 * * *"
+	deliveryTrackingTitlePrefix   = "Delivery Tracking"
+	deliveryTrackingCron          = "0 9,15,20 * * *"
+	mixUpsTitlePrefix             = "Mix-Ups & Contradictions"
+	mixUpsCron                    = "0 8,14,20 * * *"
+	clusterHeartbeatTitlePrefix   = "Cluster & Telemetry Alert"
+	clusterHeartbeatCron          = "0 */2 * * *"
+	morningBriefTitlePrefix       = "Morning Brief"
+	morningBriefCron              = "0 7 * * *"
+	weekAheadTitlePrefix          = "Week Ahead"
+	weekAheadCron                 = "0 16 * * 0"
+	lovedOnesOccasionsTitlePrefix = "Loved Ones & Occasions"
+	lovedOnesOccasionsCron        = "0 9 * * *"
+	householdProjectsTitlePrefix  = "Household Projects"
+	householdProjectsCron         = "0 10 * * 0,3"
+	maxResponseBytes              = 2 << 20
+	socialEventReply              = "post.reply.create"
+	socialEventQuote              = "post.quote.create"
+	socialEventMention            = "post.mention.create"
+	socialEventDM                 = "dm.received"
+	argChannelID                  = "channel_id"
+	argEffort                     = "effort"
+	argPrompt                     = "prompt"
+	effortLow                     = "low"
 )
 
 var socialEventTypes = []string{
@@ -78,6 +92,12 @@ type WeekAheadOptions struct {
 	Timezone  string `json:"timezone,omitempty"`
 }
 
+// RoutineScheduleOptions configures a standalone proactive routine recurring schedule.
+type RoutineScheduleOptions struct {
+	ChannelID string `json:"channel_id"`
+	Timezone  string `json:"timezone,omitempty"`
+}
+
 // SocialWatchOptions configures persistent social event watches for a single account.
 type SocialWatchOptions struct {
 	ChannelID string `json:"channel_id"`
@@ -87,10 +107,10 @@ type SocialWatchOptions struct {
 }
 
 // BuildInboxCalendarHeartbeatPrompt renders a zero-PII heartbeat prompt for
-// Gmail and Google Calendar monitoring.
+// immediate unread human mail and 48h calendar overlap monitoring.
 func BuildInboxCalendarHeartbeatPrompt(opts GoogleHeartbeatOptions) string {
 	var b strings.Builder
-	b.WriteString("Run a silent periodic check for actionable inbox and calendar updates. Stay completely silent if nothing requires attention.\n")
+	b.WriteString("Run a silent periodic check for immediate unread actionable human mail and 48h calendar overlaps. Stay completely silent if nothing requires attention.\n")
 	b.WriteString("\n## Preferences & Deduplication\n")
 	b.WriteString("- Obey <PROACTIVE_PREFERENCES> (`user_explicit` strictly overrides `dream_inferred`).\n")
 	b.WriteString("- Read <WATCH_STATE> and persist dedup/`last_notified` keys via `set_watch_state` so you only escalate on net-new items or material changes.\n")
@@ -102,11 +122,11 @@ func BuildInboxCalendarHeartbeatPrompt(opts GoogleHeartbeatOptions) string {
 		b.WriteString("\n## Gmail Check\n")
 		b.WriteString("- Use <HEARTBEAT_WATERMARK> to query unread mail with `is:unread after:<last_successful_check_unix>` (fallback `is:unread newer_than:2h` if no watermark is present).\n")
 		if primary != "" {
-			fmt.Fprintf(&b, "- Check primary inbox `%s` with transactional > promotional filtering: ignore routine receipts, marketing, newsletters, and recruiting.\n", primary)
+			fmt.Fprintf(&b, "- Check primary inbox `%s` for immediate actionable human mail only: ignore routine receipts, marketing, newsletters, and recruiting.\n", primary)
 		} else {
-			b.WriteString("- Check the primary inbox with transactional > promotional filtering: ignore routine receipts, marketing, newsletters, and recruiting.\n")
+			b.WriteString("- Check the primary inbox for immediate actionable human mail only: ignore routine receipts, marketing, newsletters, and recruiting.\n")
 		}
-		b.WriteString("- Retain financial and delivery carve-outs: trial expirations, auto-renewals, price hikes, refunds, invoices, and delivery exceptions (delayed, customs hold, signature required, failed delivery).\n")
+		b.WriteString("- Dedicated schedules own renewals/invoices, delivery exceptions, stalled threads, and cross-source mix-ups; do not duplicate those checks here.\n")
 		b.WriteString("- Batch-fetch human or actionable messages via `get_gmail_messages_content_batch`, then inspect the entire thread including Sent messages via `get_gmail_thread_content` before alerting or drafting. An unanswered message or quiet thread does not establish a commitment.\n")
 		b.WriteString("- Preserve read/unread state, reply only from the receiving account/thread, and never draft or send to `no-reply@` addresses.\n")
 		b.WriteString("- Name any mailbox that fails to read (unreadable != free).\n")
@@ -118,7 +138,7 @@ func BuildInboxCalendarHeartbeatPrompt(opts GoogleHeartbeatOptions) string {
 	if opts.EnableCalendar {
 		b.WriteString("\n## Calendar Check\n")
 		b.WriteString("- Run a 48h lookahead via `get_events` across configured calendars in parallel. Name any calendar that fails to read (unreadable != free).\n")
-		b.WriteString("- Stay silent on routine events; surface only edge-triggered actionable items: overlapping events or conflicting tentative holds, flights/trains within 24h, events conflicting with an out-of-town trip or delivery, duplicate bookings, and cross-source record contradictions requiring >=2 confirming sources (state which source is authoritative and why; suppress if already resolved).\n")
+		b.WriteString("- Stay silent on routine events; surface only immediate 48h calendar overlaps (overlapping events or conflicting tentative holds).\n")
 		b.WriteString("- Missing locations or meeting links are NOT a reason to alert.\n")
 	}
 
@@ -171,8 +191,8 @@ func BuildMorningBriefPrompt(opts MorningBriefOptions) string {
 	b.WriteString("- Check <WATCH_STATE> and skip already-alerted items unless they have materially changed.\n")
 
 	b.WriteString("\n## What to Include\n")
-	b.WriteString("1. **Needs reply or decision today**: Check overnight arrivals since 10:00 PM local time, unanswered human threads >24h, and stalled vendor/project threads >3d. Inspect the full thread including Sent messages via `get_gmail_thread_content`, preserve read/unread state, retain financial and delivery carve-outs (trial expirations, auto-renewals, price hikes, refunds, invoices, delivery exceptions), and name any unreadable mailbox or calendar.\n")
-	b.WriteString("2. **Today's schedule & transitions**: Summarize today's events, flagging overlaps, tentative holds as potential conflicts, DST shifts, tight travel buffers, and destination timezones, plus a 14-day trip lookahead for upcoming travel missing a flight or hotel half.\n")
+	b.WriteString("1. **Overnight arrivals**: Check overnight arrivals since 10:00 PM local time, ignoring routine receipts, marketing, newsletters, and recruiting. Dedicated schedules own stalled threads, renewals, delivery exceptions, and 14-day trip prep; do not duplicate them here. Inspect the full thread including Sent messages via `get_gmail_thread_content`, preserve read/unread state, and name any unreadable mailbox or calendar.\n")
+	b.WriteString("2. **Today's schedule & transitions**: Summarize today's events, flagging overlaps, tentative holds as potential conflicts, DST shifts, tight travel buffers, and destination timezones for travel legs today.\n")
 	b.WriteString("3. **Tasks & pending approvals**: Surface due or overdue Google Tasks and pending `approvals/list_approvals` cards.\n")
 
 	b.WriteString("\n## Formatting & Timezone\n")
@@ -183,7 +203,7 @@ func BuildMorningBriefPrompt(opts MorningBriefOptions) string {
 }
 
 // BuildWeekAheadPrompt renders a generic, zero-PII Sunday evening Week Ahead
-// planning prompt covering the next 7 days of calendar and 14 days of travel.
+// planning prompt covering the next 7 days of calendar and open tasks/approvals.
 func BuildWeekAheadPrompt(opts WeekAheadOptions) string {
 	return strings.TrimSpace(`
 Run a silent weekly Week Ahead planning check. Stay completely silent if nothing needs prep.
@@ -194,11 +214,154 @@ Run a silent weekly Week Ahead planning check. Stay completely silent if nothing
 
 ## What to Scan
 - **Next 7 days of Google Calendar**: Flag conflicts, tentative holds, DST transitions, tight travel buffers, and out-of-town blocks. Name any unreadable calendar.
-- **Next 14 days of trips**: Cross-check calendar events and Gmail confirmations for destination timezones and missing flight or hotel halves.
 - **Tasks, schedules, memory & approvals**: Review due Google Tasks, active schedules, relevant memory, and pending `+"`approvals/list_approvals`"+` cards.
 
 ## Formatting & Timezone
 `) + "\n" + localizeTimezoneLine(opts.Timezone) + "- If anything needs prep, output one scannable day-by-day plan with at most 3 top highlights.\n"
+}
+
+func configuredInboxLine(opts GoogleHeartbeatOptions) string {
+	primary := strings.TrimSpace(opts.PrimaryEmail)
+	assistant := strings.TrimSpace(opts.AssistantEmail)
+	switch {
+	case primary != "" && assistant != "":
+		return fmt.Sprintf("- Check configured inboxes `%s` and `%s`.\n", primary, assistant)
+	case primary != "":
+		return fmt.Sprintf("- Check configured inbox `%s`.\n", primary)
+	case assistant != "":
+		return fmt.Sprintf("- Check configured inbox `%s`.\n", assistant)
+	default:
+		return "- Check the configured inbox(es).\n"
+	}
+}
+
+func buildSilentRoutinePrompt(intro, tz, body string) string {
+	var b strings.Builder
+	b.WriteString(intro)
+	b.WriteString("\n\n## Preferences & Deduplication\n")
+	b.WriteString("- Obey <PROACTIVE_PREFERENCES> (`user_explicit` strictly overrides `dream_inferred`).\n")
+	b.WriteString("- Read <WATCH_STATE> and persist dedup/`last_notified` keys via `set_watch_state` so already-surfaced items are not repeated unless materially changed.\n")
+	b.WriteString(localizeTimezoneLine(tz))
+	b.WriteString(body)
+	return b.String()
+}
+
+// BuildMixUpsPrompt renders a zero-PII prompt for cross-checking Gmail
+// confirmations against Google Calendar for genuine record contradictions.
+func BuildMixUpsPrompt(opts GoogleHeartbeatOptions) string {
+	return buildSilentRoutinePrompt(
+		"Run a silent cross-source check for genuine booking and schedule contradictions across Gmail and Google Calendar. Stay completely silent if no contradiction is found.",
+		opts.Timezone,
+		"\n## Cross-Source Check (Next 14 Days)\n"+
+			configuredInboxLine(opts)+
+			"- Cross-check recent Gmail confirmations and threads against Google Calendar over the next 14 days for genuine record contradictions: conflicting booking dates, times, or locations, duplicate reservations, and local appointments colliding with an out-of-town trip or delivery.\n"+
+			"- Missing locations or meeting links are NOT a reason to alert.\n"+
+			"- Require >=2 confirming sources before alerting, inspect full threads including Sent messages via `get_gmail_thread_content`, state which source is authoritative and why, and suppress if already resolved.\n"+
+			"- Preserve read/unread state and name any mailbox or calendar that fails to read (unreadable != free).\n"+
+			"\n## Resolution Policy\n"+
+			"- Stage concrete `approvals/stage_approval` cards with specific resolution buttons plus `Dismiss` (`actions: []`), a deterministic `idempotency_key`, bounded `ttl_seconds`, and verbatim proposed details.\n",
+	)
+}
+
+// BuildWorkFollowThroughPrompt renders a zero-PII prompt for surfacing
+// unanswered human threads (>24h) and stalled work/project threads (>3d).
+func BuildWorkFollowThroughPrompt(opts GoogleHeartbeatOptions) string {
+	return buildSilentRoutinePrompt(
+		"Run a silent work and project follow-through check on configured inbox(es). Stay completely silent if nothing needs follow-up.",
+		opts.Timezone,
+		"\n## Thread Scan\n"+
+			configuredInboxLine(opts)+
+			"- Check for unanswered human threads (>24h) and stalled vendor, contractor, project, or work threads (>3d).\n"+
+			"- Ignore recruiting outreach and marketing blasts.\n"+
+			"- Inspect the full thread including Sent messages via `get_gmail_thread_content` before alerting or drafting, preserve read/unread state, reply only from the receiving account/thread, and never draft or send to `no-reply@` addresses.\n"+
+			"- Name any mailbox that fails to read (unreadable != free).\n"+
+			"\n## Approval Policy\n"+
+			"- Stage `google/send_gmail_message` via `approvals/stage_approval` with a deterministic `idempotency_key`, `ttl_seconds: 86400`, `output_mode: \"none\"`, a `Dismiss` button (`actions: []`), explicit recipients, and the verbatim quoted message body.\n",
+	)
+}
+
+// BuildMoneyRenewalsPrompt renders a zero-PII prompt for surfacing financial
+// exceptions such as trial expirations, renewals, price hikes, and invoices.
+func BuildMoneyRenewalsPrompt(opts GoogleHeartbeatOptions) string {
+	return buildSilentRoutinePrompt(
+		"Run a silent check for financial exceptions across configured inbox(es). Stay completely silent if nothing requires attention.",
+		opts.Timezone,
+		"\n## Financial Exception Scan\n"+
+			configuredInboxLine(opts)+
+			"- Apply transactional > promotional filtering to surface financial exceptions: trial expirations, upcoming auto-renewals, subscription price hikes, refunds, unexpected charges, and unpaid invoices.\n"+
+			"- Inspect the full thread including Sent messages via `get_gmail_thread_content` to confirm the item is not already handled or cancelled.\n"+
+			"- Preserve read/unread state and name any mailbox that fails to read (unreadable != free).\n",
+	)
+}
+
+// BuildDeliveryTrackingPrompt renders a zero-PII prompt for surfacing package
+// delivery exceptions only.
+func BuildDeliveryTrackingPrompt(opts GoogleHeartbeatOptions) string {
+	return buildSilentRoutinePrompt(
+		"Run a silent check for package delivery exceptions across configured inbox(es). Stay completely silent if there are no exceptions.",
+		opts.Timezone,
+		"\n## Delivery Exception Scan\n"+
+			configuredInboxLine(opts)+
+			"- Surface package delivery exceptions ONLY: delayed shipments, customs holds, signature-required notices, address issues, failed deliveries, and return-to-sender.\n"+
+			"- Suppress normal order confirmations, shipped notices, routine in-transit updates, and normal delivered receipts.\n"+
+			"- Inspect full threads via `get_gmail_thread_content` to verify the issue is not already cleared or delivered.\n"+
+			"- Preserve read/unread state and name any mailbox that fails to read (unreadable != free).\n",
+	)
+}
+
+// BuildTripPrepPrompt renders a zero-PII prompt for 14-day upcoming trip
+// preparation across Google Calendar and/or Gmail confirmations.
+func BuildTripPrepPrompt(opts GoogleHeartbeatOptions) string {
+	var body strings.Builder
+	body.WriteString("\n## Trip Lookahead (Next 14 Days)\n")
+	switch {
+	case opts.EnableGmail && opts.EnableCalendar:
+		body.WriteString("- Query Google Calendar and Gmail confirmations across the next 14 days for upcoming trips.\n")
+		body.WriteString(configuredInboxLine(opts))
+	case opts.EnableGmail:
+		body.WriteString("- Query Gmail confirmations across the next 14 days for upcoming trips.\n")
+		body.WriteString(configuredInboxLine(opts))
+	default:
+		body.WriteString("- Query Google Calendar across the next 14 days for upcoming trips.\n")
+	}
+	body.WriteString("- Flag missing halves (flight without lodging or lodging without transport), destination timezones and DST shifts, 24h flight/train check-in windows, tight airport or departure buffers, and local events colliding with travel dates.\n")
+	if opts.EnableGmail {
+		body.WriteString("- Inspect full threads including Sent messages via `get_gmail_thread_content` and preserve read/unread state.\n")
+	}
+	body.WriteString("- Name any mailbox or calendar that fails to read (unreadable != free).\n")
+	return buildSilentRoutinePrompt(
+		"Run a silent 14-day trip preparation check. Stay completely silent if no upcoming trip needs attention.",
+		opts.Timezone,
+		body.String(),
+	)
+}
+
+// BuildLovedOnesOccasionsPrompt renders a zero-PII prompt for upcoming
+// birthdays, anniversaries, and personal milestones.
+func BuildLovedOnesOccasionsPrompt(opts RoutineScheduleOptions) string {
+	return buildSilentRoutinePrompt(
+		"Run a silent check for upcoming birthdays, anniversaries, and personal milestones within the next 14 days. Stay completely silent if nothing is due.",
+		opts.Timezone,
+		"\n## Milestones & Restraint\n"+
+			"- Check Google Calendar and `coven` memory/entity facts for upcoming birthdays, anniversaries, or personal milestones within the next 14 days.\n"+
+			"- Apply strict restraint: an occasion alone is not a reason to pitch a gift, restaurant, or plan unless stored context or open tasks warrant it.\n"+
+			"- Preserve surprises in shared channels.\n"+
+			"- Send a brief, grounded heads-up at 14d, 7d, and day-of horizons.\n",
+	)
+}
+
+// BuildHouseholdProjectsPrompt renders a zero-PII prompt for stalled or
+// upcoming non-engineering household and personal projects.
+func BuildHouseholdProjectsPrompt(opts RoutineScheduleOptions) string {
+	return buildSilentRoutinePrompt(
+		"Run a silent check for stalled or upcoming non-engineering household and personal projects. Stay completely silent if nothing needs action.",
+		opts.Timezone,
+		"\n## Project Scan\n"+
+			"- Review Google Tasks, active schedules, recent Gmail threads (including Sent messages via `get_gmail_thread_content`), and `coven` memory for stalled or upcoming non-engineering household and personal projects (permits, renovations, contractor follow-ups, household errands).\n"+
+			"- Strictly skip software, homelab, or engineering work tracked in `docket` or `vanadis`.\n"+
+			"- Suppress items already completed or sent elsewhere, and preserve read/unread state.\n"+
+			"- Surface at most 3 concise, action-oriented items.\n",
+	)
 }
 
 // BuildSocialWatchPrompts returns deterministic event-watch prompts for
@@ -305,7 +468,8 @@ func isSnowflake(s string) bool {
 	return true
 }
 
-// ProvisionInboxHeartbeat idempotently creates or updates the "Inbox Heartbeat" schedule in Haro.
+// ProvisionInboxHeartbeat idempotently creates or updates the Google-backed
+// silent proactive schedules in Haro in a single fetchSchedules pass.
 func (c *Client) ProvisionInboxHeartbeat(ctx context.Context, opts GoogleHeartbeatOptions) error {
 	channelID := strings.TrimSpace(opts.ChannelID)
 	if channelID == "" {
@@ -314,8 +478,60 @@ func (c *Client) ProvisionInboxHeartbeat(ctx context.Context, opts GoogleHeartbe
 	if !opts.EnableGmail && !opts.EnableCalendar {
 		return oops.In(errDomain).New("at least one of enable_gmail or enable_calendar must be true")
 	}
-	prompt := BuildInboxCalendarHeartbeatPrompt(opts)
-	return c.upsertHeartbeat(ctx, inboxHeartbeatTitlePrefix, inboxHeartbeatCron, channelID, strings.TrimSpace(opts.Timezone), prompt)
+	env, err := c.fetchSchedules(ctx)
+	if err != nil {
+		return err
+	}
+	tz := strings.TrimSpace(opts.Timezone)
+	type scheduleSpec struct {
+		title  string
+		cron   string
+		prompt string
+	}
+	specs := []scheduleSpec{
+		{
+			title:  inboxHeartbeatTitlePrefix,
+			cron:   inboxHeartbeatCron,
+			prompt: BuildInboxCalendarHeartbeatPrompt(opts),
+		},
+		{
+			title:  tripPrepTitlePrefix,
+			cron:   tripPrepCron,
+			prompt: BuildTripPrepPrompt(opts),
+		},
+	}
+	if opts.EnableGmail {
+		specs = append(specs,
+			scheduleSpec{
+				title:  workFollowThroughTitlePrefix,
+				cron:   workFollowThroughCron,
+				prompt: BuildWorkFollowThroughPrompt(opts),
+			},
+			scheduleSpec{
+				title:  moneyRenewalsTitlePrefix,
+				cron:   moneyRenewalsCron,
+				prompt: BuildMoneyRenewalsPrompt(opts),
+			},
+			scheduleSpec{
+				title:  deliveryTrackingTitlePrefix,
+				cron:   deliveryTrackingCron,
+				prompt: BuildDeliveryTrackingPrompt(opts),
+			},
+		)
+	}
+	if opts.EnableGmail && opts.EnableCalendar {
+		specs = append(specs, scheduleSpec{
+			title:  mixUpsTitlePrefix,
+			cron:   mixUpsCron,
+			prompt: BuildMixUpsPrompt(opts),
+		})
+	}
+	for _, spec := range specs {
+		if err := c.upsertSchedule(ctx, env.Crons, spec.title, spec.cron, channelID, tz, spec.prompt, true); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ProvisionClusterTelemetryHeartbeat idempotently creates or updates the
@@ -362,6 +578,28 @@ func (c *Client) ProvisionWeekAhead(ctx context.Context, opts WeekAheadOptions) 
 	}
 	prompt := BuildWeekAheadPrompt(opts)
 	return c.upsertHeartbeat(ctx, weekAheadTitlePrefix, weekAheadCron, channelID, strings.TrimSpace(opts.Timezone), prompt)
+}
+
+// ProvisionLovedOnesOccasions idempotently creates or updates the silent daily
+// "Loved Ones & Occasions" recurring schedule in Haro.
+func (c *Client) ProvisionLovedOnesOccasions(ctx context.Context, opts RoutineScheduleOptions) error {
+	channelID := strings.TrimSpace(opts.ChannelID)
+	if channelID == "" {
+		return oops.In(errDomain).New("channel_id is required for loved ones occasions")
+	}
+	prompt := BuildLovedOnesOccasionsPrompt(opts)
+	return c.upsertHeartbeat(ctx, lovedOnesOccasionsTitlePrefix, lovedOnesOccasionsCron, channelID, strings.TrimSpace(opts.Timezone), prompt)
+}
+
+// ProvisionHouseholdProjects idempotently creates or updates the silent
+// "Household Projects" recurring schedule in Haro.
+func (c *Client) ProvisionHouseholdProjects(ctx context.Context, opts RoutineScheduleOptions) error {
+	channelID := strings.TrimSpace(opts.ChannelID)
+	if channelID == "" {
+		return oops.In(errDomain).New("channel_id is required for household projects")
+	}
+	prompt := BuildHouseholdProjectsPrompt(opts)
+	return c.upsertHeartbeat(ctx, householdProjectsTitlePrefix, householdProjectsCron, channelID, strings.TrimSpace(opts.Timezone), prompt)
 }
 
 func (c *Client) upsertHeartbeat(ctx context.Context, titlePrefix, cronExpr, channelID, timezone, prompt string) error {

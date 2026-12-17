@@ -26,6 +26,9 @@ func TestBuildInboxCalendarHeartbeatPrompt(t *testing.T) {
 	assert.Contains(t, prompt, "user@example.com")
 	assert.Contains(t, prompt, "assistant@example.com")
 	assert.Contains(t, prompt, "America/Los_Angeles")
+	assert.Contains(t, prompt, "Dedicated schedules own renewals/invoices")
+	assert.NotContains(t, prompt, "trial expirations")
+	assert.NotContains(t, prompt, "duplicate bookings")
 }
 
 func TestBuildSocialWatchPrompts(t *testing.T) {
@@ -52,7 +55,13 @@ func TestProvisionInboxHeartbeat_CreateAndUpdate(t *testing.T) {
 
 	var mu sync.Mutex
 	var existing []scheduleSummary
-	var calledTools []string
+	var fetchCount int
+	type toolCall struct {
+		name  string
+		title string
+		cron  string
+	}
+	var calls []toolCall
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "Bearer sa-tok-123", r.Header.Get("Authorization"))
@@ -60,6 +69,7 @@ func TestProvisionInboxHeartbeat_CreateAndUpdate(t *testing.T) {
 		defer mu.Unlock()
 
 		if r.Method == http.MethodGet && r.URL.Path == "/schedules" {
+			fetchCount++
 			_ = json.NewEncoder(w).Encode(map[string]any{"crons": existing})
 			return
 		}
@@ -71,17 +81,17 @@ func TestProvisionInboxHeartbeat_CreateAndUpdate(t *testing.T) {
 				} `json:"params"`
 			}
 			require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
-			calledTools = append(calledTools, req.Params.Name)
-			assert.Equal(t, inboxHeartbeatTitlePrefix, req.Params.Arguments["title_prefix"])
-			assert.Equal(t, inboxHeartbeatCron, req.Params.Arguments["cron_expression"])
+			title, _ := req.Params.Arguments["title_prefix"].(string)
+			cron, _ := req.Params.Arguments["cron_expression"].(string)
+			calls = append(calls, toolCall{name: req.Params.Name, title: title, cron: cron})
 			assert.Equal(t, "low", req.Params.Arguments["effort"])
 			assert.Equal(t, true, req.Params.Arguments["silent"])
 			if req.Params.Name == "schedule_recurring" {
 				assert.Equal(t, "aerial", req.Params.Arguments["agent"])
-				existing = append(existing, scheduleSummary{ID: "hb-1", TitlePrefix: inboxHeartbeatTitlePrefix, Silent: true})
+				existing = append(existing, scheduleSummary{ID: "id-" + title, TitlePrefix: title, Silent: true})
 			} else {
 				assert.NotContains(t, req.Params.Arguments, "agent")
-				assert.Equal(t, "hb-1", req.Params.Arguments["schedule_id"])
+				assert.Equal(t, "id-"+title, req.Params.Arguments["schedule_id"])
 			}
 			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"ok"}]}}`))
 			return
@@ -104,7 +114,112 @@ func TestProvisionInboxHeartbeat_CreateAndUpdate(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	assert.Equal(t, []string{"schedule_recurring", "update_cron_schedule"}, calledTools)
+	assert.Equal(t, 2, fetchCount)
+	wantCreated := []toolCall{
+		{name: "schedule_recurring", title: inboxHeartbeatTitlePrefix, cron: inboxHeartbeatCron},
+		{name: "schedule_recurring", title: tripPrepTitlePrefix, cron: tripPrepCron},
+		{name: "schedule_recurring", title: workFollowThroughTitlePrefix, cron: workFollowThroughCron},
+		{name: "schedule_recurring", title: moneyRenewalsTitlePrefix, cron: moneyRenewalsCron},
+		{name: "schedule_recurring", title: deliveryTrackingTitlePrefix, cron: deliveryTrackingCron},
+		{name: "schedule_recurring", title: mixUpsTitlePrefix, cron: mixUpsCron},
+		{name: "update_cron_schedule", title: inboxHeartbeatTitlePrefix, cron: inboxHeartbeatCron},
+		{name: "update_cron_schedule", title: tripPrepTitlePrefix, cron: tripPrepCron},
+		{name: "update_cron_schedule", title: workFollowThroughTitlePrefix, cron: workFollowThroughCron},
+		{name: "update_cron_schedule", title: moneyRenewalsTitlePrefix, cron: moneyRenewalsCron},
+		{name: "update_cron_schedule", title: deliveryTrackingTitlePrefix, cron: deliveryTrackingCron},
+		{name: "update_cron_schedule", title: mixUpsTitlePrefix, cron: mixUpsCron},
+	}
+	assert.Equal(t, wantCreated, calls)
+}
+
+func TestProvisionInboxHeartbeat_GatingCombinations(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		enableGmail    bool
+		enableCalendar bool
+		wantTitles     []string
+	}{
+		{
+			name:           "gmail only",
+			enableGmail:    true,
+			enableCalendar: false,
+			wantTitles: []string{
+				inboxHeartbeatTitlePrefix,
+				tripPrepTitlePrefix,
+				workFollowThroughTitlePrefix,
+				moneyRenewalsTitlePrefix,
+				deliveryTrackingTitlePrefix,
+			},
+		},
+		{
+			name:           "calendar only",
+			enableGmail:    false,
+			enableCalendar: true,
+			wantTitles: []string{
+				inboxHeartbeatTitlePrefix,
+				tripPrepTitlePrefix,
+			},
+		},
+		{
+			name:           "gmail and calendar",
+			enableGmail:    true,
+			enableCalendar: true,
+			wantTitles: []string{
+				inboxHeartbeatTitlePrefix,
+				tripPrepTitlePrefix,
+				workFollowThroughTitlePrefix,
+				moneyRenewalsTitlePrefix,
+				deliveryTrackingTitlePrefix,
+				mixUpsTitlePrefix,
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var mu sync.Mutex
+			var fetchCount int
+			var titles []string
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				if r.Method == http.MethodGet && r.URL.Path == "/schedules" {
+					fetchCount++
+					_, _ = w.Write([]byte(`{"crons":[]}`))
+					return
+				}
+				var req struct {
+					Params struct {
+						Arguments map[string]any `json:"arguments"`
+					} `json:"params"`
+				}
+				require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+				title, _ := req.Params.Arguments["title_prefix"].(string)
+				titles = append(titles, title)
+				_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"ok"}]}}`))
+			}))
+			t.Cleanup(srv.Close)
+
+			client := NewClient(srv.URL, writeSAToken(t, "sa-tok"), srv.Client())
+			err := client.ProvisionInboxHeartbeat(t.Context(), GoogleHeartbeatOptions{
+				ChannelID:      "123456789012345678",
+				Timezone:       "America/Los_Angeles",
+				EnableGmail:    tc.enableGmail,
+				EnableCalendar: tc.enableCalendar,
+			})
+			require.NoError(t, err)
+
+			mu.Lock()
+			defer mu.Unlock()
+			assert.Equal(t, 1, fetchCount)
+			assert.Equal(t, tc.wantTitles, titles)
+		})
+	}
 }
 
 func TestProvisionClusterTelemetryHeartbeat_Create(t *testing.T) {
@@ -223,12 +338,19 @@ func TestProvision_ValidationAndErrors(t *testing.T) {
 	assert.ErrorContains(t, client.ProvisionMorningBrief(t.Context(), MorningBriefOptions{ChannelID: "   "}), "channel_id is required")
 	assert.ErrorContains(t, client.ProvisionWeekAhead(t.Context(), WeekAheadOptions{}), "channel_id is required")
 	assert.ErrorContains(t, client.ProvisionWeekAhead(t.Context(), WeekAheadOptions{ChannelID: "   "}), "channel_id is required")
+	assert.ErrorContains(t, client.ProvisionLovedOnesOccasions(t.Context(), RoutineScheduleOptions{}), "channel_id is required")
+	assert.ErrorContains(t, client.ProvisionLovedOnesOccasions(t.Context(), RoutineScheduleOptions{ChannelID: "   "}), "channel_id is required")
+	assert.ErrorContains(t, client.ProvisionHouseholdProjects(t.Context(), RoutineScheduleOptions{}), "channel_id is required")
+	assert.ErrorContains(t, client.ProvisionHouseholdProjects(t.Context(), RoutineScheduleOptions{ChannelID: "   "}), "channel_id is required")
 	assert.ErrorContains(t, client.ProvisionSocialEventWatches(t.Context(), SocialWatchOptions{}), "channel_id is required")
 	assert.ErrorContains(t, client.ProvisionSocialEventWatches(t.Context(), SocialWatchOptions{ChannelID: "123", Source: "mastodon", Alias: "a"}), "unsupported social watch source")
 	assert.ErrorContains(t, client.ProvisionSocialEventWatches(t.Context(), SocialWatchOptions{ChannelID: "123", Source: "x"}), "alias is required")
+	assert.ErrorContains(t, client.ProvisionInboxHeartbeat(t.Context(), GoogleHeartbeatOptions{ChannelID: "123", EnableGmail: true}), "status 500")
 	assert.ErrorContains(t, client.ProvisionClusterTelemetryHeartbeat(t.Context(), ClusterHeartbeatOptions{ChannelID: "123"}), "status 500")
 	assert.ErrorContains(t, client.ProvisionMorningBrief(t.Context(), MorningBriefOptions{ChannelID: "123"}), "status 500")
 	assert.ErrorContains(t, client.ProvisionWeekAhead(t.Context(), WeekAheadOptions{ChannelID: "123"}), "status 500")
+	assert.ErrorContains(t, client.ProvisionLovedOnesOccasions(t.Context(), RoutineScheduleOptions{ChannelID: "123"}), "status 500")
+	assert.ErrorContains(t, client.ProvisionHouseholdProjects(t.Context(), RoutineScheduleOptions{ChannelID: "123"}), "status 500")
 	assert.ErrorContains(t, client.ProvisionSocialEventWatches(t.Context(), SocialWatchOptions{ChannelID: "123", Source: "x", Alias: "a"}), "status 500")
 }
 
@@ -582,6 +704,144 @@ func TestProvisionMorningBrief_IdempotentAndDuplicateAvoidance(t *testing.T) {
 			mu.Lock()
 			defer mu.Unlock()
 			assert.Equal(t, tc.wantTools, calledTools)
+		})
+	}
+}
+
+func TestBuildStandaloneProactivePrompts(t *testing.T) {
+	t.Parallel()
+
+	googleOpts := GoogleHeartbeatOptions{
+		PrimaryEmail:   "owner@example.com",
+		AssistantEmail: "bot@example.com",
+		Timezone:       "America/Los_Angeles",
+		EnableGmail:    true,
+		EnableCalendar: true,
+	}
+
+	mixUps := BuildMixUpsPrompt(googleOpts)
+	assert.Contains(t, mixUps, "owner@example.com")
+	assert.Contains(t, mixUps, "bot@example.com")
+	assert.Contains(t, mixUps, ">=2 confirming sources")
+	assert.Contains(t, mixUps, "approvals/stage_approval")
+	assert.Contains(t, mixUps, "Localize all times and dates to America/Los_Angeles.")
+
+	work := BuildWorkFollowThroughPrompt(GoogleHeartbeatOptions{PrimaryEmail: "owner@example.com"})
+	assert.Contains(t, work, "`owner@example.com`")
+	assert.Contains(t, work, ">24h")
+	assert.Contains(t, work, ">3d")
+	assert.Contains(t, work, "google/send_gmail_message")
+	assert.Contains(t, work, "ttl_seconds: 86400")
+	assert.Contains(t, work, "no-reply@")
+
+	money := BuildMoneyRenewalsPrompt(GoogleHeartbeatOptions{AssistantEmail: "bot@example.com"})
+	assert.Contains(t, money, "`bot@example.com`")
+	assert.Contains(t, money, "trial expirations")
+	assert.Contains(t, money, "unpaid invoices")
+
+	delivery := BuildDeliveryTrackingPrompt(GoogleHeartbeatOptions{})
+	assert.Contains(t, delivery, "configured inbox(es)")
+	assert.Contains(t, delivery, "customs holds")
+	assert.Contains(t, delivery, "Suppress normal order confirmations")
+
+	tripBoth := BuildTripPrepPrompt(googleOpts)
+	assert.Contains(t, tripBoth, "Google Calendar and Gmail confirmations")
+	assert.Contains(t, tripBoth, "missing halves")
+	tripGmail := BuildTripPrepPrompt(GoogleHeartbeatOptions{EnableGmail: true})
+	assert.Contains(t, tripGmail, "Query Gmail confirmations")
+	tripCal := BuildTripPrepPrompt(GoogleHeartbeatOptions{EnableCalendar: true})
+	assert.Contains(t, tripCal, "Query Google Calendar across the next 14 days")
+	assert.NotContains(t, tripCal, "get_gmail_thread_content")
+
+	lovedOnes := BuildLovedOnesOccasionsPrompt(RoutineScheduleOptions{Timezone: "America/New_York"})
+	assert.Contains(t, lovedOnes, "birthdays, anniversaries")
+	assert.Contains(t, lovedOnes, "Preserve surprises")
+	assert.Contains(t, lovedOnes, "14d, 7d, and day-of")
+	assert.Contains(t, lovedOnes, "America/New_York")
+
+	household := BuildHouseholdProjectsPrompt(RoutineScheduleOptions{})
+	assert.Contains(t, household, "permits, renovations")
+	assert.Contains(t, household, "docket")
+	assert.Contains(t, household, "vanadis")
+	assert.Contains(t, household, "at most 3")
+	assert.Contains(t, household, "configured timezone")
+}
+
+func TestProvisionStandaloneRoutines_CreateAndUpdate(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		wantTitle string
+		wantCron  string
+		household bool
+	}{
+		{
+			name:      "loved ones occasions",
+			wantTitle: lovedOnesOccasionsTitlePrefix,
+			wantCron:  lovedOnesOccasionsCron,
+			household: false,
+		},
+		{
+			name:      "household projects",
+			wantTitle: householdProjectsTitlePrefix,
+			wantCron:  householdProjectsCron,
+			household: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var mu sync.Mutex
+			var existing []scheduleSummary
+			var calledTools []string
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				if r.Method == http.MethodGet && r.URL.Path == "/schedules" {
+					_ = json.NewEncoder(w).Encode(map[string]any{"crons": existing})
+					return
+				}
+				var req struct {
+					Params struct {
+						Name      string         `json:"name"`
+						Arguments map[string]any `json:"arguments"`
+					} `json:"params"`
+				}
+				require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+				calledTools = append(calledTools, req.Params.Name)
+				assert.Equal(t, tc.wantTitle, req.Params.Arguments["title_prefix"])
+				assert.Equal(t, tc.wantCron, req.Params.Arguments["cron_expression"])
+				assert.Equal(t, "America/Los_Angeles", req.Params.Arguments["timezone"])
+				assert.Equal(t, true, req.Params.Arguments["silent"])
+				if req.Params.Name == "schedule_recurring" {
+					existing = append(existing, scheduleSummary{ID: "sched-1", TitlePrefix: tc.wantTitle, Silent: true})
+				} else {
+					assert.Equal(t, "sched-1", req.Params.Arguments["schedule_id"])
+				}
+				_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"ok"}]}}`))
+			}))
+			t.Cleanup(srv.Close)
+
+			client := NewClient(srv.URL, writeSAToken(t, "sa-tok"), srv.Client())
+			opts := RoutineScheduleOptions{
+				ChannelID: "123456789012345678",
+				Timezone:  "America/Los_Angeles",
+			}
+			if tc.household {
+				require.NoError(t, client.ProvisionHouseholdProjects(t.Context(), opts))
+				require.NoError(t, client.ProvisionHouseholdProjects(t.Context(), opts))
+			} else {
+				require.NoError(t, client.ProvisionLovedOnesOccasions(t.Context(), opts))
+				require.NoError(t, client.ProvisionLovedOnesOccasions(t.Context(), opts))
+			}
+
+			mu.Lock()
+			defer mu.Unlock()
+			assert.Equal(t, []string{"schedule_recurring", "update_cron_schedule"}, calledTools)
 		})
 	}
 }
