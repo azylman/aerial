@@ -20,6 +20,7 @@ func TestCompareSemver(t *testing.T) {
 	}{
 		{name: "equal_plain", current: "0.1.0", latest: "0.1.0", want: 0},
 		{name: "equal_with_prefixes", current: "v0.2.3", latest: "desktop/v0.2.3", want: 0},
+		{name: "equal_vm_prefix", current: "vm/v0.2.3", latest: "v0.2.3", want: 0},
 		{name: "older_patch", current: "0.1.0", latest: "desktop/v0.1.1", want: -1},
 		{name: "older_minor", current: "v0.1.9", latest: "desktop/v0.2.0", want: -1},
 		{name: "older_major", current: "desktop/v0.9.9", latest: "desktop/v1.0.0", want: -1},
@@ -190,6 +191,129 @@ func TestReleaseFetcher_CheckDesktopUpdate(t *testing.T) {
 			})
 
 			got, err := fetcher.CheckDesktopUpdate(t.Context(), tc.currentVersion)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestReleaseFetcher_CheckVMUpdate(t *testing.T) {
+	t.Parallel()
+
+	const sampleFeed = `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <entry><id>tag:github.com,2008:Repository/12345/desktop/v9.9.9</id></entry>
+  <entry><id>tag:github.com,2008:Repository/12345/vm/v0.3.0-rc.1</id></entry>
+  <entry><id>tag:github.com,2008:Repository/12345/vm/v0.2.0</id></entry>
+  <entry><id>tag:github.com,2008:Repository/12345/vm/v0.1.5</id></entry>
+</feed>`
+
+	tests := []struct {
+		name           string
+		currentVersion string
+		feedBody       string
+		statusCode     int
+		want           VMUpdateInfo
+		wantErr        bool
+	}{
+		{
+			name:           "newer_vm_release_available",
+			currentVersion: "vm/v0.1.5",
+			feedBody:       sampleFeed,
+			statusCode:     http.StatusOK,
+			want: VMUpdateInfo{
+				CurrentVersion:  "vm/v0.1.5",
+				LatestVersion:   "vm/v0.2.0",
+				UpdateAvailable: true,
+			},
+		},
+		{
+			name:           "already_up_to_date",
+			currentVersion: "vm/v0.2.0",
+			feedBody:       sampleFeed,
+			statusCode:     http.StatusOK,
+			want: VMUpdateInfo{
+				CurrentVersion:  "vm/v0.2.0",
+				LatestVersion:   "vm/v0.2.0",
+				UpdateAvailable: false,
+			},
+		},
+		{
+			name:           "ahead_of_latest",
+			currentVersion: "vm/v0.2.1",
+			feedBody:       sampleFeed,
+			statusCode:     http.StatusOK,
+			want: VMUpdateInfo{
+				CurrentVersion:  "vm/v0.2.1",
+				LatestVersion:   "vm/v0.2.0",
+				UpdateAvailable: false,
+			},
+		},
+		{
+			name:           "dev_version_suppressed",
+			currentVersion: "dev",
+			feedBody:       sampleFeed,
+			statusCode:     http.StatusOK,
+			want: VMUpdateInfo{
+				CurrentVersion:  "dev",
+				LatestVersion:   "vm/v0.2.0",
+				UpdateAvailable: false,
+			},
+		},
+		{
+			name:           "latest_version_suppressed",
+			currentVersion: "latest",
+			feedBody:       sampleFeed,
+			statusCode:     http.StatusOK,
+			want: VMUpdateInfo{
+				CurrentVersion:  "latest",
+				LatestVersion:   "vm/v0.2.0",
+				UpdateAvailable: false,
+			},
+		},
+		{
+			name:           "empty_version_suppressed",
+			currentVersion: "",
+			feedBody:       sampleFeed,
+			statusCode:     http.StatusOK,
+			want: VMUpdateInfo{
+				CurrentVersion:  "",
+				LatestVersion:   "vm/v0.2.0",
+				UpdateAvailable: false,
+			},
+		},
+		{
+			name:           "http_error_propagated",
+			currentVersion: "vm/v0.1.5",
+			statusCode:     http.StatusBadGateway,
+			wantErr:        true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if tc.statusCode != http.StatusOK {
+					w.WriteHeader(tc.statusCode)
+					return
+				}
+				w.Header().Set("Content-Type", "application/atom+xml")
+				_, _ = w.Write([]byte(tc.feedBody))
+			}))
+			t.Cleanup(srv.Close)
+
+			fetcher := NewReleaseFetcher(ReleaseFetcherConfig{
+				ReleasesFeedURL: srv.URL,
+				HTTPClient:      srv.Client(),
+			})
+
+			got, err := fetcher.CheckVMUpdate(t.Context(), tc.currentVersion)
 			if tc.wantErr {
 				require.Error(t, err)
 				return
