@@ -1,6 +1,11 @@
 import { Call, Events } from '@wailsio/runtime';
 import type {
+  AllUpdatesStatus,
   BuildConcurrencySettings,
+  ClusterUpdateResult,
+  CorePinPRResult,
+  CorePinUpdateInfo,
+  CorePinUpdateResult,
   DesktopBridge,
   DesktopPrefs,
   DesktopUpdateInfo,
@@ -11,6 +16,7 @@ import type {
   VMResources,
   VMState,
   VMStatus,
+  VMUpdateInfo,
   VersionInfo,
   WizardSummary,
 } from './types';
@@ -215,6 +221,156 @@ export function parseDesktopUpdateInfo(value: unknown): DesktopUpdateInfo {
     result.release_url = value.release_url;
   }
   return result;
+}
+
+export function parseVMUpdateInfo(value: unknown): VMUpdateInfo {
+  if (!isRecord(value)) {
+    return { current_version: 'dev', update_available: false };
+  }
+  const result: {
+    current_version: string;
+    latest_version?: string;
+    update_available: boolean;
+  } = {
+    current_version: typeof value.current_version === 'string' ? value.current_version : 'dev',
+    update_available: value.update_available === true,
+  };
+  if (typeof value.latest_version === 'string' && value.latest_version.length > 0) {
+    result.latest_version = value.latest_version;
+  }
+  return result;
+}
+
+function parseStringList(value: unknown): readonly string[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const items = value
+    .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+    .map((item) => item.trim());
+  return items.length > 0 ? items : undefined;
+}
+
+export function parseCorePinUpdateInfo(value: unknown): CorePinUpdateInfo {
+  if (!isRecord(value)) {
+    return { available: false, pinned: false, update_available: false };
+  }
+  const result: {
+    available: boolean;
+    pinned: boolean;
+    current_commit?: string;
+    latest_commit?: string;
+    update_available: boolean;
+    changed_services?: readonly string[];
+  } = {
+    available: value.available === true,
+    pinned: value.pinned === true,
+    update_available: value.update_available === true,
+  };
+  if (typeof value.current_commit === 'string' && value.current_commit.length > 0) {
+    result.current_commit = value.current_commit;
+  }
+  if (typeof value.latest_commit === 'string' && value.latest_commit.length > 0) {
+    result.latest_commit = value.latest_commit;
+  }
+  const changed = parseStringList(value.changed_services);
+  if (changed) {
+    result.changed_services = changed;
+  }
+  return result;
+}
+
+function parseCorePinPRResult(value: unknown): CorePinPRResult | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const number = typeof value.number === 'number' && Number.isInteger(value.number) && value.number >= 0
+    ? value.number
+    : 0;
+  const htmlURL = typeof value.html_url === 'string' ? value.html_url : '';
+  const branch = typeof value.branch === 'string' ? value.branch : '';
+  if (number === 0 && htmlURL.length === 0 && branch.length === 0 && value.direct_commit !== true) {
+    return undefined;
+  }
+  const result: {
+    number: number;
+    html_url: string;
+    branch: string;
+    direct_commit?: boolean;
+  } = {
+    number,
+    html_url: htmlURL,
+    branch,
+  };
+  if (value.direct_commit === true) {
+    result.direct_commit = true;
+  }
+  return result;
+}
+
+export function parseCorePinUpdateResult(value: unknown): CorePinUpdateResult {
+  if (!isRecord(value)) {
+    return { updated: false, current_commit: '', latest_commit: '' };
+  }
+  const result: {
+    updated: boolean;
+    current_commit: string;
+    latest_commit: string;
+    changed_services?: readonly string[];
+    pr?: CorePinPRResult;
+  } = {
+    updated: value.updated === true,
+    current_commit: typeof value.current_commit === 'string' ? value.current_commit : '',
+    latest_commit: typeof value.latest_commit === 'string' ? value.latest_commit : '',
+  };
+  const changed = parseStringList(value.changed_services);
+  if (changed) {
+    result.changed_services = changed;
+  }
+  const pr = parseCorePinPRResult(value.pr);
+  if (pr) {
+    result.pr = pr;
+  }
+  return result;
+}
+
+export function parseAllUpdatesStatus(value: unknown): AllUpdatesStatus {
+  if (!isRecord(value)) {
+    return {
+      desktop: parseDesktopUpdateInfo(null),
+      runtime: parseVMUpdateInfo(null),
+      core: parseCorePinUpdateInfo(null),
+      any_cluster: false,
+      any_update: false,
+    };
+  }
+  const desktop = parseDesktopUpdateInfo(value.desktop);
+  const runtime = parseVMUpdateInfo(value.runtime);
+  const core = parseCorePinUpdateInfo(value.core);
+  const anyCluster = value.any_cluster === true;
+  const anyUpdate = value.any_update === true;
+  return {
+    desktop,
+    runtime,
+    core,
+    any_cluster: anyCluster,
+    any_update: anyUpdate,
+  };
+}
+
+export function parseClusterUpdateResult(value: unknown): ClusterUpdateResult {
+  if (!isRecord(value)) {
+    return {
+      runtime_updated: false,
+      core_updated: false,
+      core: parseCorePinUpdateResult(null),
+    };
+  }
+  return {
+    runtime_updated: value.runtime_updated === true,
+    core_updated: value.core_updated === true,
+    core: parseCorePinUpdateResult(value.core),
+  };
 }
 
 export function parseDesktopPrefs(value: unknown): DesktopPrefs {
@@ -449,6 +605,14 @@ export const defaultDesktopBridge: DesktopBridge = {
   async checkForUpdate() {
     const raw = await callBackend('CheckForUpdate');
     return parseDesktopUpdateInfo(raw);
+  },
+  async checkAllUpdates() {
+    const raw = await callBackend('CheckAllUpdates');
+    return parseAllUpdatesStatus(raw);
+  },
+  async applyClusterUpdates() {
+    const raw = await callBackend('ApplyClusterUpdates');
+    return parseClusterUpdateResult(raw);
   },
   async openURL(url: string) {
     await callBackend('OpenURL', url);

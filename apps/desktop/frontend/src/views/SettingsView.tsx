@@ -3,9 +3,9 @@ import { ProgressBanner } from '../components/ProgressBanner';
 import { ResourceSettingsSection } from '../components/ResourceSettingsSection';
 import { useDesktopStore } from '../store/desktopStore';
 import type {
+  AllUpdatesStatus,
   BuildConcurrencySettings,
   DesktopPrefs,
-  DesktopUpdateInfo,
 } from '../types';
 
 const LogDrawer = lazy(() => import('../components/LogDrawer'));
@@ -135,12 +135,15 @@ function formatRepoLabel(rawURL: string): string {
 }
 
 export interface SettingsViewProps {
-  readonly updateInfo: DesktopUpdateInfo | null;
+  readonly allUpdates: AllUpdatesStatus | null;
+  readonly checkingUpdates: boolean;
   readonly cancelling: boolean;
   readonly onSetVMResources: (cpus: number, memoryGib: number) => void;
   readonly onGetBuildConcurrency: () => Promise<BuildConcurrencySettings>;
   readonly onSetBuildConcurrency: (maxActiveChunks: number) => Promise<BuildConcurrencySettings>;
   readonly onUpdatePrefs: (prefs: DesktopPrefs) => void;
+  readonly onCheckUpdates: () => void;
+  readonly onApplyClusterUpdates: () => void;
   readonly onRefreshRuntime: () => void;
   readonly onReset: () => void;
   readonly onCancelOperation: () => void;
@@ -153,12 +156,15 @@ export interface SettingsViewProps {
 }
 
 export default function SettingsView({
-  updateInfo,
+  allUpdates,
+  checkingUpdates,
   cancelling,
   onSetVMResources,
   onGetBuildConcurrency,
   onSetBuildConcurrency,
   onUpdatePrefs,
+  onCheckUpdates,
+  onApplyClusterUpdates,
   onRefreshRuntime,
   onReset,
   onCancelOperation,
@@ -186,6 +192,47 @@ export default function SettingsView({
     (busyAction === 'install' || busyAction === 'start' || busyAction === 'repull') &&
     progress?.non_cancellable !== true &&
     progress?.stage !== 'refreshing';
+
+  const shortCoreCommit =
+    allUpdates?.core.pinned && allUpdates.core.current_commit
+      ? allUpdates.core.current_commit.slice(0, 7)
+      : null;
+  const versionSummary = versionInfo
+    ? [
+        `App ${versionInfo.desktop_version}`,
+        `Runtime ${versionInfo.vm_version}`,
+        shortCoreCommit ? `Core ${shortCoreCommit}` : null,
+      ]
+        .filter((part): part is string => part !== null)
+        .join(' · ')
+    : 'Checking version...';
+
+  const availableUpdates: string[] = [];
+  if (allUpdates?.desktop.update_available) {
+    availableUpdates.push(
+      allUpdates.desktop.latest_version
+        ? `Desktop App ${allUpdates.desktop.latest_version}`
+        : 'Desktop App',
+    );
+  }
+  if (allUpdates?.runtime.update_available) {
+    availableUpdates.push(
+      allUpdates.runtime.latest_version
+        ? `VM Runtime ${allUpdates.runtime.latest_version}`
+        : 'VM Runtime',
+    );
+  }
+  if (allUpdates?.core.update_available) {
+    const svcCount = allUpdates.core.changed_services?.length ?? 0;
+    const latestShort = allUpdates.core.latest_commit
+      ? ` · ${allUpdates.core.latest_commit.slice(0, 7)}`
+      : '';
+    availableUpdates.push(
+      svcCount > 0
+        ? `Aerial Core (${svcCount} ${svcCount === 1 ? 'service' : 'services'} + skills${latestShort})`
+        : `Aerial Core (services + skills${latestShort})`,
+    );
+  }
 
   return (
     <main className="settings-shell">
@@ -342,42 +389,67 @@ export default function SettingsView({
       <section className="settings-section" aria-label="Updates and maintenance">
         <h2 className="settings-section-label">Updates &amp; Maintenance</h2>
         <div className="settings-group">
-          <div className="settings-row">
+          <div className="settings-row settings-row--updates">
             <div className="settings-row-lead">
               <span className="settings-icon-badge settings-icon-badge--info" aria-hidden="true">
                 {SETTINGS_ICONS.version}
               </span>
               <div className="settings-row-info">
-                <span className="settings-row-title">Software Version</span>
-                <span className="settings-row-subtitle tabular-nums">
-                  {versionInfo
-                    ? `App ${versionInfo.desktop_version} · Runtime ${versionInfo.vm_version}`
-                    : 'Checking version...'}
-                </span>
+                <span className="settings-row-title">Updates</span>
+                <span className="settings-row-subtitle tabular-nums">{versionSummary}</span>
+                {allUpdates?.any_update ? (
+                  <ul className="update-checklist" aria-label="Available updates">
+                    {availableUpdates.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <span className="settings-status-note">
+                    {checkingUpdates ? 'Checking for updates...' : 'Up to date'}
+                  </span>
+                )}
               </div>
             </div>
-            {updateInfo?.update_available && updateInfo.release_url ? (
+            <div className="settings-update-actions">
               <button
                 type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => onOpenURL(updateInfo.release_url ?? '')}
+                className="btn btn-sm"
+                disabled={isBusy || checkingUpdates}
+                onClick={onCheckUpdates}
               >
-                Update to {updateInfo.latest_version ?? 'Latest'}
+                {checkingUpdates ? 'Checking...' : 'Check'}
               </button>
-            ) : (
-              <span className="settings-status-note">Up to date</span>
-            )}
+              {allUpdates?.any_cluster ? (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={isBusy}
+                  onClick={onApplyClusterUpdates}
+                >
+                  {busyAction === 'update' ? 'Updating...' : 'Update'}
+                </button>
+              ) : null}
+              {allUpdates?.desktop.update_available && allUpdates.desktop.release_url ? (
+                <button
+                  type="button"
+                  className={allUpdates.any_cluster ? 'btn btn-sm' : 'btn btn-primary btn-sm'}
+                  onClick={() => onOpenURL(allUpdates.desktop.release_url ?? '')}
+                >
+                  Download App
+                </button>
+              ) : null}
+            </div>
           </div>
 
           <div className="settings-row">
             <div className="settings-row-lead">
-              <span className="settings-icon-badge settings-icon-badge--warn" aria-hidden="true">
+              <span className="settings-icon-badge settings-icon-badge--neutral" aria-hidden="true">
                 {SETTINGS_ICONS.refresh}
               </span>
               <div className="settings-row-info">
-                <span className="settings-row-title">Refresh Runtime</span>
+                <span className="settings-row-title">Re-download VM Runtime</span>
                 <span className="settings-row-subtitle">
-                  Download the latest local runtime image without erasing your data.
+                  Troubleshooting: re-download the local runtime image without erasing your data.
                 </span>
               </div>
             </div>
@@ -387,7 +459,7 @@ export default function SettingsView({
               disabled={isBusy}
               onClick={onRefreshRuntime}
             >
-              {busyAction === 'repull' ? 'Refreshing...' : 'Refresh'}
+              {busyAction === 'repull' ? 'Re-downloading...' : 'Re-download'}
             </button>
           </div>
 

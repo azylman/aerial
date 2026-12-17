@@ -16,7 +16,11 @@ vi.mock('@wailsio/runtime', () => ({
 
 import {
   defaultDesktopBridge,
+  parseAllUpdatesStatus,
   parseBuildConcurrencySettings,
+  parseClusterUpdateResult,
+  parseCorePinUpdateInfo,
+  parseCorePinUpdateResult,
   parseDesktopPrefs,
   parseDesktopUpdateInfo,
   parseProgressEvent,
@@ -24,6 +28,7 @@ import {
   parseResourceProfile,
   parseServiceSnapshot,
   parseVMResources,
+  parseVMUpdateInfo,
 } from './bridge';
 
 afterEach(() => {
@@ -381,5 +386,121 @@ describe('defaultDesktopBridge', () => {
     const updated = await defaultDesktopBridge.setBuildConcurrency(5);
     expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.SetBuildConcurrency', 5);
     expect(updated.max_active_chunks).toBe(5);
+  });
+
+  it('parses AllUpdatesStatus and ClusterUpdateResult and invokes unified update Wails methods', async () => {
+    expect(parseVMUpdateInfo(null)).toEqual({
+      current_version: 'dev',
+      update_available: false,
+    });
+    expect(parseCorePinUpdateInfo(null)).toEqual({
+      available: false,
+      pinned: false,
+      update_available: false,
+    });
+    expect(parseCorePinUpdateResult(null)).toEqual({
+      updated: false,
+      current_commit: '',
+      latest_commit: '',
+    });
+    expect(parseAllUpdatesStatus(null)).toEqual({
+      desktop: { current_version: 'dev', update_available: false },
+      runtime: { current_version: 'dev', update_available: false },
+      core: { available: false, pinned: false, update_available: false },
+      any_cluster: false,
+      any_update: false,
+    });
+    expect(parseClusterUpdateResult(null)).toEqual({
+      runtime_updated: false,
+      core_updated: false,
+      core: { updated: false, current_commit: '', latest_commit: '' },
+    });
+
+    const rawAllUpdates = {
+      desktop: {
+        current_version: 'v0.2.0',
+        latest_version: 'desktop/v0.3.0',
+        release_url: 'https://github.com/azylman/aerial/releases/tag/desktop/v0.3.0',
+        update_available: true,
+      },
+      runtime: {
+        current_version: 'vm/v0.1.0',
+        latest_version: 'vm/v0.2.0',
+        update_available: true,
+      },
+      core: {
+        available: true,
+        pinned: true,
+        current_commit: 'abc1234567890',
+        latest_commit: 'def9876543210',
+        update_available: true,
+        changed_services: ['eri', 'synapse', ''],
+      },
+      any_cluster: true,
+      any_update: true,
+    };
+
+    byNameMock.mockResolvedValueOnce(rawAllUpdates);
+    const all = await defaultDesktopBridge.checkAllUpdates();
+    expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.CheckAllUpdates');
+    expect(all).toEqual({
+      desktop: {
+        current_version: 'v0.2.0',
+        latest_version: 'desktop/v0.3.0',
+        release_url: 'https://github.com/azylman/aerial/releases/tag/desktop/v0.3.0',
+        update_available: true,
+      },
+      runtime: {
+        current_version: 'vm/v0.1.0',
+        latest_version: 'vm/v0.2.0',
+        update_available: true,
+      },
+      core: {
+        available: true,
+        pinned: true,
+        current_commit: 'abc1234567890',
+        latest_commit: 'def9876543210',
+        update_available: true,
+        changed_services: ['eri', 'synapse'],
+      },
+      any_cluster: true,
+      any_update: true,
+    });
+
+    const rawClusterResult = {
+      runtime_updated: true,
+      core_updated: true,
+      core: {
+        updated: true,
+        current_commit: 'abc1234567890',
+        latest_commit: 'def9876543210',
+        changed_services: ['eri'],
+        pr: {
+          number: 42,
+          html_url: 'https://github.com/example/aerial-config/pull/42',
+          branch: 'aerial/core-pin',
+          direct_commit: false,
+        },
+      },
+    };
+
+    byNameMock.mockResolvedValueOnce(rawClusterResult);
+    const applied = await defaultDesktopBridge.applyClusterUpdates();
+    expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.ApplyClusterUpdates');
+    expect(applied).toEqual({
+      runtime_updated: true,
+      core_updated: true,
+      core: {
+        updated: true,
+        current_commit: 'abc1234567890',
+        latest_commit: 'def9876543210',
+        changed_services: ['eri'],
+        pr: {
+          number: 42,
+          html_url: 'https://github.com/example/aerial-config/pull/42',
+          branch: 'aerial/core-pin',
+        },
+      },
+    });
   });
 });
