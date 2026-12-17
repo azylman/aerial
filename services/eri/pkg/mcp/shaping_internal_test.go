@@ -29,6 +29,7 @@ func TestNeedsResponseShaping(t *testing.T) {
 	tests := []struct {
 		name       string
 		httpMethod string
+		server     string
 		rpcMethod  string
 		tool       string
 		policy     env.ServerPolicy
@@ -77,11 +78,35 @@ func TestNeedsResponseShaping(t *testing.T) {
 			policy:     env.ServerPolicy{ResponseFilters: map[string]*gojq.Code{"target": code}},
 			want:       false,
 		},
+		{
+			name:       "google get_events tools/call returns true without policy",
+			httpMethod: http.MethodPost,
+			server:     "google",
+			rpcMethod:  mcpMethodToolsCall,
+			tool:       "get_events",
+			want:       true,
+		},
+		{
+			name:       "google other tool tools/call returns false without policy",
+			httpMethod: http.MethodPost,
+			server:     "google",
+			rpcMethod:  mcpMethodToolsCall,
+			tool:       "list_calendars",
+			want:       false,
+		},
+		{
+			name:       "non-google get_events tools/call returns false without policy",
+			httpMethod: http.MethodPost,
+			server:     "other",
+			rpcMethod:  mcpMethodToolsCall,
+			tool:       "get_events",
+			want:       false,
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := needsResponseShaping(tc.httpMethod, tc.rpcMethod, tc.tool, tc.policy)
+			got := needsResponseShaping(tc.httpMethod, tc.server, tc.rpcMethod, tc.tool, tc.policy)
 			assert.Equal(t, tc.want, got, "needsResponseShaping()")
 		})
 	}
@@ -160,7 +185,7 @@ func TestShapeResponse(t *testing.T) {
 			if tc.contentType != "" {
 				resp.Header.Set("Content-Type", tc.contentType)
 			}
-			err := tp.shapeResponse(context.Background(), resp, tc.rpcMethod, tc.tool, []byte(tc.reqBody), tc.policy)
+			err := tp.shapeResponse(context.Background(), resp, "", tc.rpcMethod, tc.tool, []byte(tc.reqBody), tc.policy)
 			require.NoError(t, err, "shapeResponse")
 			data, err := io.ReadAll(resp.Body)
 			require.NoError(t, err, "read body")

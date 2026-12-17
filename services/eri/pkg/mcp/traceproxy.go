@@ -147,6 +147,9 @@ type TraceProxyConfig struct {
 	// the ServiceAccount bearer token. When nil or empty, default internal cluster host
 	// rules apply (*.aerial, *.lan, *.svc, *.cluster.local, localhost, 127.0.0.1, ::1).
 	AllowedAuthHosts []string
+	// LocalTZ configures the timezone used for date-only calendar weekday annotation;
+	// nil uses time.Local.
+	LocalTZ *time.Location
 }
 
 // TraceProxy is eri's loopback MCP proxy. Agents' HTTP MCP servers point at it when tracing
@@ -168,6 +171,7 @@ type TraceProxy struct {
 	cachedToken      string
 	tokenReadAt      time.Time
 	allowedAuthHosts []string
+	localTZ          *time.Location
 }
 
 // NewTraceProxy returns a proxy over cfg.
@@ -181,6 +185,10 @@ func NewTraceProxy(cfg TraceProxyConfig) *TraceProxy {
 		outcomes:         cfg.AnnouncementOutcomes,
 		tokenPath:        cfg.TokenPath,
 		allowedAuthHosts: cfg.AllowedAuthHosts,
+		localTZ:          cfg.LocalTZ,
+	}
+	if p.localTZ == nil {
+		p.localTZ = time.Local
 	}
 	if p.tokenPath == "" {
 		p.tokenPath = defaultTokenPath
@@ -323,7 +331,7 @@ func (p *TraceProxy) serveAnnounce(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (*TraceProxy) shapeResponse(ctx context.Context, resp *http.Response, rpcMethod, tool string, reqBody []byte, policy env.ServerPolicy) error {
+func (p *TraceProxy) shapeResponse(ctx context.Context, resp *http.Response, server, rpcMethod, tool string, reqBody []byte, policy env.ServerPolicy) error {
 	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
 		upstreamBody := resp.Body
 		pr, pw := io.Pipe()
@@ -333,7 +341,7 @@ func (*TraceProxy) shapeResponse(ctx context.Context, resp *http.Response, rpcMe
 		resp.Header.Del("Transfer-Encoding")
 		go func() {
 			defer upstreamBody.Close()
-			if err := ShapeSSEStream(ctx, upstreamBody, pw, rpcMethod, tool, reqBody, policy); err != nil {
+			if err := ShapeSSEStreamForServer(ctx, upstreamBody, pw, server, rpcMethod, tool, reqBody, policy, p.localTZ); err != nil {
 				if closeErr := pw.CloseWithError(err); closeErr != nil {
 					return
 				}
@@ -366,10 +374,15 @@ func (*TraceProxy) shapeResponse(ctx context.Context, resp *http.Response, rpcMe
 			}
 		}
 	}
-	// Runtime filter errors (e.g. unexpected schema variation or iterator error)
-	// deliberately fail open to avoid hard-failing an agent turn over a cosmetic shaping issue.
-	out, shapeErr := ShapeResponseBody(ctx, respBytes, resp.Header.Get("Content-Type"), rpcMethod, tool, reqBody, policy)
-	if shapeErr != nil || len(out) == 0 {
+	out, shapeErr := ShapeResponseBodyForServer(ctx, respBytes, resp.Header.Get("Content-Type"), server, rpcMethod, tool, reqBody, policy, p.localTZ)
+	if shapeErr != nil {
+		if isGoogleCalendarGetEvents(server, rpcMethod, tool) {
+			return shapeErr
+		}
+		// Runtime filter errors (e.g. unexpected schema variation or iterator error)
+		// deliberately fail open to avoid hard-failing an agent turn over a cosmetic shaping issue.
+		out = respBytes
+	} else if len(out) == 0 {
 		out = respBytes
 	}
 	resp.Body = io.NopCloser(bytes.NewReader(out))
@@ -420,7 +433,7 @@ func handleBlockedTool(w http.ResponseWriter, target, server string, body []byte
 	return true
 }
 
-func (p *TraceProxy) rewriteRequest(pr *httputil.ProxyRequest, upstream *url.URL, policy env.ServerPolicy, span trace.Span, turn runner.ActiveTurn) {
+func (p *TraceProxy) rewriteRequest(pr *httputil.ProxyRequest, upstream *url.URL, server string, policy env.ServerPolicy, span trace.Span, turn runner.ActiveTurn) {
 	u := *upstream
 	pr.Out.URL = &u
 	pr.Out.Host = ""
@@ -434,7 +447,7 @@ func (p *TraceProxy) rewriteRequest(pr *httputil.ProxyRequest, upstream *url.URL
 	if turn.TurnID != "" {
 		pr.Out.Header.Set(HeaderAerialTurnID, turn.TurnID)
 	}
-	if hasActivePolicy(policy) {
+	if hasActivePolicy(policy) || strings.EqualFold(strings.TrimSpace(server), mcpServerGoogle) {
 		pr.Out.Header.Del("Accept-Encoding")
 	}
 	if span != nil {
@@ -447,15 +460,15 @@ func (p *TraceProxy) rewriteRequest(pr *httputil.ProxyRequest, upstream *url.URL
 	}
 }
 
-func (p *TraceProxy) modifyProxyResponse(ctx context.Context, resp *http.Response, span trace.Span, method, tool string, body []byte, policy env.ServerPolicy, reqMethod string) error {
+func (p *TraceProxy) modifyProxyResponse(ctx context.Context, resp *http.Response, span trace.Span, server, method, tool string, body []byte, policy env.ServerPolicy, reqMethod string) error {
 	if span != nil {
 		span.SetAttributes(attrHTTPResponseStatus.Int(resp.StatusCode))
 		if resp.StatusCode >= http.StatusInternalServerError {
 			span.SetStatus(codes.Error, "")
 		}
 	}
-	if resp.StatusCode == http.StatusOK && needsResponseShaping(reqMethod, method, tool, policy) {
-		return p.shapeResponse(ctx, resp, method, tool, body, policy)
+	if resp.StatusCode == http.StatusOK && needsResponseShaping(reqMethod, server, method, tool, policy) {
+		return p.shapeResponse(ctx, resp, server, method, tool, body, policy)
 	}
 	return nil
 }
@@ -506,18 +519,18 @@ func (p *TraceProxy) serveProxy(w http.ResponseWriter, r *http.Request) {
 
 	rp := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) { //nolint:contextcheck // pr.Out.Context() is the inbound request's context
-			p.rewriteRequest(pr, upstream, policy, span, activeTurn)
+			p.rewriteRequest(pr, upstream, server, policy, span, activeTurn)
 		},
 		Transport:     p.transport,
 		FlushInterval: -1,
 		ModifyResponse: func(resp *http.Response) error {
-			return p.modifyProxyResponse(ctx, resp, span, method, tool, body, policy, r.Method)
+			return p.modifyProxyResponse(ctx, resp, span, server, method, tool, body, policy, r.Method)
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 			if span != nil && !errors.Is(err, r.Context().Err()) {
 				span.SetStatus(codes.Error, "upstream request failed")
 			}
-			w.WriteHeader(http.StatusBadGateway)
+			http.Error(w, "mcp proxy error: "+err.Error(), http.StatusBadGateway)
 		},
 	}
 	out := r.WithContext(ctx)
