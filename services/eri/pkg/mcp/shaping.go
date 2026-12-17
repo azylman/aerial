@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 	"time"
 
@@ -19,8 +20,12 @@ import (
 const (
 	mcpMethodToolsList     = "tools/list"
 	mcpMethodInitialize    = "initialize"
+	mcpServerGoogle        = "google"
+	mcpToolGetEvents       = "get_events"
 	approvalRequiredNotice = "[Requires user approval: stage via approvals/stage_approval.]"
 )
+
+var isoDateTimePattern = regexp.MustCompile(`\b\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?)?\b`)
 
 // ToolBlockReason describes why a tools/call request was blocked by ServerPolicy.
 type ToolBlockReason int
@@ -43,7 +48,13 @@ func hasActivePolicy(policy env.ServerPolicy) bool {
 	return len(policy.EnabledTools) > 0 || len(policy.DisabledTools) > 0 || len(policy.ApprovalRequiredTools) > 0 || policy.Instructions != "" || len(policy.ResponseFilters) > 0
 }
 
-func needsResponseShaping(httpMethod, rpcMethod, tool string, policy env.ServerPolicy) bool {
+func isGoogleCalendarGetEvents(server, rpcMethod, tool string) bool {
+	return rpcMethod == mcpMethodToolsCall &&
+		strings.EqualFold(strings.TrimSpace(server), mcpServerGoogle) &&
+		strings.EqualFold(strings.TrimSpace(tool), mcpToolGetEvents)
+}
+
+func needsResponseShaping(httpMethod, server, rpcMethod, tool string, policy env.ServerPolicy) bool {
 	if httpMethod != "POST" {
 		return false
 	}
@@ -53,7 +64,7 @@ func needsResponseShaping(httpMethod, rpcMethod, tool string, policy env.ServerP
 	case mcpMethodInitialize:
 		return policy.Instructions != ""
 	case mcpMethodToolsCall:
-		return policy.ResponseFilters[strings.ToLower(strings.TrimSpace(tool))] != nil
+		return policy.ResponseFilters[strings.ToLower(strings.TrimSpace(tool))] != nil || isGoogleCalendarGetEvents(server, rpcMethod, tool)
 	default:
 		return false
 	}
@@ -406,32 +417,45 @@ func extractReqArguments(rawReq []byte) map[string]any {
 
 // ShapeResponseBody transforms response bytes according to policy and RPC method.
 func ShapeResponseBody(ctx context.Context, respBytes []byte, contentType, rpcMethod, tool string, reqBody []byte, policy env.ServerPolicy) ([]byte, error) {
-	if strings.HasPrefix(contentType, "text/event-stream") {
-		return shapeSSEBody(ctx, respBytes, rpcMethod, tool, reqBody, policy)
-	}
-	return shapeSingleJSONRPC(ctx, respBytes, rpcMethod, tool, reqBody, policy)
+	return ShapeResponseBodyForServer(ctx, respBytes, contentType, "", rpcMethod, tool, reqBody, policy, time.Local)
 }
 
-func shapeSingleJSONRPC(ctx context.Context, respBytes []byte, rpcMethod, tool string, reqBody []byte, policy env.ServerPolicy) ([]byte, error) {
+// ShapeResponseBodyForServer transforms response bytes according to policy, server, and RPC method.
+func ShapeResponseBodyForServer(ctx context.Context, respBytes []byte, contentType, server, rpcMethod, tool string, reqBody []byte, policy env.ServerPolicy, localTZ *time.Location) ([]byte, error) {
+	if strings.HasPrefix(contentType, "text/event-stream") {
+		return shapeSSEBody(ctx, respBytes, server, rpcMethod, tool, reqBody, policy, localTZ)
+	}
+	return shapeSingleJSONRPC(ctx, respBytes, server, rpcMethod, tool, reqBody, policy, localTZ)
+}
+
+func shapeSingleJSONRPC(ctx context.Context, respBytes []byte, server, rpcMethod, tool string, reqBody []byte, policy env.ServerPolicy, localTZ *time.Location) ([]byte, error) {
 	switch rpcMethod {
 	case mcpMethodToolsList:
 		return FilterToolsResponse(respBytes, policy)
 	case mcpMethodInitialize:
 		return InjectInstructions(respBytes, policy.Instructions)
 	case mcpMethodToolsCall:
+		out := respBytes
 		cleanTool := strings.ToLower(strings.TrimSpace(tool))
 		if code, ok := policy.ResponseFilters[cleanTool]; ok && code != nil {
-			return ApplyResponseFilter(ctx, respBytes, reqBody, code)
+			var err error
+			out, err = ApplyResponseFilter(ctx, out, reqBody, code)
+			if err != nil {
+				return out, err
+			}
 		}
-		return respBytes, nil
+		if isGoogleCalendarGetEvents(server, rpcMethod, tool) {
+			return AnnotateCalendarWeekdays(out, localTZ)
+		}
+		return out, nil
 	default:
 		return respBytes, nil
 	}
 }
 
-func shapeSSEBody(ctx context.Context, respBytes []byte, rpcMethod, tool string, reqBody []byte, policy env.ServerPolicy) ([]byte, error) {
+func shapeSSEBody(ctx context.Context, respBytes []byte, server, rpcMethod, tool string, reqBody []byte, policy env.ServerPolicy, localTZ *time.Location) ([]byte, error) {
 	var buf bytes.Buffer
-	if err := ShapeSSEStream(ctx, bytes.NewReader(respBytes), &buf, rpcMethod, tool, reqBody, policy); err != nil {
+	if err := ShapeSSEStreamForServer(ctx, bytes.NewReader(respBytes), &buf, server, rpcMethod, tool, reqBody, policy, localTZ); err != nil {
 		return respBytes, err
 	}
 	return buf.Bytes(), nil
@@ -439,13 +463,21 @@ func shapeSSEBody(ctx context.Context, respBytes []byte, rpcMethod, tool string,
 
 // ShapeSSEStream streams and transforms SSE data: events line-by-line from r to w.
 func ShapeSSEStream(ctx context.Context, r io.Reader, w io.Writer, rpcMethod, tool string, reqBody []byte, policy env.ServerPolicy) error {
+	return ShapeSSEStreamForServer(ctx, r, w, "", rpcMethod, tool, reqBody, policy, time.Local)
+}
+
+// ShapeSSEStreamForServer streams and transforms SSE data: events line-by-line from r to w for a specific server.
+func ShapeSSEStreamForServer(ctx context.Context, r io.Reader, w io.Writer, server, rpcMethod, tool string, reqBody []byte, policy env.ServerPolicy, localTZ *time.Location) error {
 	scanner := bufio.NewScanner(r)
 	const maxScanTokenSize = 16 * 1024 * 1024
 	bufScan := make([]byte, 64*1024)
 	scanner.Buffer(bufScan, maxScanTokenSize)
 
 	for scanner.Scan() {
-		outLine := transformSSELine(ctx, scanner.Bytes(), rpcMethod, tool, reqBody, policy)
+		outLine, err := transformSSELine(ctx, scanner.Bytes(), server, rpcMethod, tool, reqBody, policy, localTZ)
+		if err != nil {
+			return err
+		}
 		if _, writeErr := w.Write(outLine); writeErr != nil {
 			return writeErr
 		}
@@ -453,12 +485,12 @@ func ShapeSSEStream(ctx context.Context, r io.Reader, w io.Writer, rpcMethod, to
 	return scanner.Err()
 }
 
-func transformSSELine(ctx context.Context, line []byte, rpcMethod, tool string, reqBody []byte, policy env.ServerPolicy) []byte {
+func transformSSELine(ctx context.Context, line []byte, server, rpcMethod, tool string, reqBody []byte, policy env.ServerPolicy, localTZ *time.Location) ([]byte, error) {
 	if !bytes.HasPrefix(line, []byte("data:")) {
 		var out bytes.Buffer
 		out.Write(line)
 		out.WriteByte('\n')
-		return out.Bytes()
+		return out.Bytes(), nil
 	}
 	prefixLen := len("data:")
 	spaceLen := 0
@@ -466,12 +498,21 @@ func transformSSELine(ctx context.Context, line []byte, rpcMethod, tool string, 
 		spaceLen = 1
 	}
 	payload := line[prefixLen+spaceLen:]
-	transformed, err := shapeSingleJSONRPC(ctx, payload, rpcMethod, tool, reqBody, policy)
-	if err != nil || len(transformed) == 0 {
+	transformed, err := shapeSingleJSONRPC(ctx, payload, server, rpcMethod, tool, reqBody, policy, localTZ)
+	if err != nil {
+		if isGoogleCalendarGetEvents(server, rpcMethod, tool) {
+			return nil, err
+		}
 		var out bytes.Buffer
 		out.Write(line)
 		out.WriteByte('\n')
-		return out.Bytes()
+		return out.Bytes(), nil
+	}
+	if len(transformed) == 0 {
+		var out bytes.Buffer
+		out.Write(line)
+		out.WriteByte('\n')
+		return out.Bytes(), nil
 	}
 	var out bytes.Buffer
 	out.WriteString("data:")
@@ -480,5 +521,225 @@ func transformSSELine(ctx context.Context, line []byte, rpcMethod, tool string, 
 	}
 	out.Write(transformed)
 	out.WriteByte('\n')
-	return out.Bytes()
+	return out.Bytes(), nil
+}
+
+// AnnotateCalendarWeekdays annotates Google Calendar get_events JSON-RPC responses with explicit
+// local weekday names, failing closed on malformed JSON-RPC envelopes or unparseable timestamps.
+func AnnotateCalendarWeekdays(rawResp []byte, localTZ *time.Location) ([]byte, error) {
+	if localTZ == nil {
+		localTZ = time.Local
+	}
+	trimmed := bytes.TrimSpace(rawResp)
+	if len(trimmed) == 0 {
+		return nil, oops.In(errDomain).New("calendar weekday annotation: empty JSON-RPC response")
+	}
+	if trimmed[0] == '[' {
+		var batch []map[string]any
+		if err := json.Unmarshal(trimmed, &batch); err != nil {
+			return nil, oops.In(errDomain).Wrapf(err, "calendar weekday annotation: malformed JSON-RPC batch")
+		}
+		for _, item := range batch {
+			if err := annotateCalendarResultMap(item, localTZ); err != nil {
+				return nil, err
+			}
+		}
+		out, err := json.Marshal(batch)
+		if err != nil {
+			return nil, oops.In(errDomain).Wrapf(err, "calendar weekday annotation: marshal batch response")
+		}
+		return out, nil
+	}
+	if trimmed[0] == '{' {
+		var respRoot map[string]any
+		if err := json.Unmarshal(trimmed, &respRoot); err != nil {
+			return nil, oops.In(errDomain).Wrapf(err, "calendar weekday annotation: malformed JSON-RPC envelope")
+		}
+		if err := annotateCalendarResultMap(respRoot, localTZ); err != nil {
+			return nil, err
+		}
+		out, err := json.Marshal(respRoot)
+		if err != nil {
+			return nil, oops.In(errDomain).Wrapf(err, "calendar weekday annotation: marshal response")
+		}
+		return out, nil
+	}
+	return nil, oops.In(errDomain).New("calendar weekday annotation: malformed JSON-RPC envelope")
+}
+
+func annotateCalendarResultMap(respRoot map[string]any, localTZ *time.Location) error {
+	result, ok := respRoot["result"].(map[string]any)
+	if !ok {
+		if _, hasErr := respRoot["error"]; hasErr {
+			return nil
+		}
+		if _, hasRes := respRoot["result"]; hasRes {
+			return oops.In(errDomain).New("calendar weekday annotation: result is not a JSON object")
+		}
+		return oops.In(errDomain).New("calendar weekday annotation: missing result in JSON-RPC envelope")
+	}
+	if isErr, hasErr := result["isError"].(bool); hasErr && isErr {
+		return nil
+	}
+	rawContent, hasContent := result["content"]
+	if !hasContent {
+		return nil
+	}
+	contentList, ok := rawContent.([]any)
+	if !ok {
+		return oops.In(errDomain).New("calendar weekday annotation: content is not an array")
+	}
+	for i, item := range contentList {
+		itemMap, isMap := item.(map[string]any)
+		if !isMap {
+			continue
+		}
+		if t, typeOK := itemMap["type"].(string); !typeOK || t != "text" {
+			continue
+		}
+		textVal, textOK := itemMap["text"].(string)
+		if !textOK {
+			continue
+		}
+		annotated, err := annotateCalendarText(textVal, localTZ)
+		if err != nil {
+			return err
+		}
+		itemMap["text"] = annotated
+		contentList[i] = itemMap
+	}
+	result["content"] = contentList
+	return nil
+}
+
+func annotateCalendarText(text string, localTZ *time.Location) (string, error) {
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return text, nil
+	}
+	if !strings.HasPrefix(trimmed, "{") && !strings.HasPrefix(trimmed, "[") {
+		return annotatePlainTextCalendarDates(text, localTZ)
+	}
+	var parsed any
+	if err := json.Unmarshal([]byte(trimmed), &parsed); err != nil {
+		if strings.HasPrefix(trimmed, "{") {
+			return "", oops.In(errDomain).New("calendar weekday annotation: malformed JSON content payload")
+		}
+		return annotatePlainTextCalendarDates(text, localTZ)
+	}
+	if err := walkCalendarJSON(parsed, localTZ); err != nil {
+		return "", err
+	}
+	out, err := json.Marshal(parsed)
+	if err != nil {
+		return "", oops.In(errDomain).Wrapf(err, "calendar weekday annotation: marshal JSON payload")
+	}
+	return string(out), nil
+}
+
+func walkCalendarJSON(node any, localTZ *time.Location) error {
+	switch v := node.(type) {
+	case []any:
+		for _, elem := range v {
+			if err := walkCalendarJSON(elem, localTZ); err != nil {
+				return err
+			}
+		}
+	case map[string]any:
+		for _, pair := range [][2]string{{"start", "start_weekday"}, {"end", "end_weekday"}} {
+			field, weekdayKey := pair[0], pair[1]
+			raw, exists := v[field]
+			if !exists || raw == nil {
+				continue
+			}
+			wd, ok, err := extractCalendarFieldWeekday(raw, localTZ)
+			if err != nil {
+				return err
+			}
+			if ok {
+				v[weekdayKey] = wd
+			}
+		}
+		for _, val := range v {
+			if err := walkCalendarJSON(val, localTZ); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func extractCalendarFieldWeekday(raw any, localTZ *time.Location) (string, bool, error) {
+	switch val := raw.(type) {
+	case map[string]any:
+		if dt, ok := val["dateTime"].(string); ok && strings.TrimSpace(dt) != "" {
+			wd, err := parseCalendarDateOrTime(dt, localTZ)
+			if err != nil {
+				return "", false, err
+			}
+			return wd, true, nil
+		}
+		if d, ok := val["date"].(string); ok && strings.TrimSpace(d) != "" {
+			wd, err := parseCalendarDateOrTime(d, localTZ)
+			if err != nil {
+				return "", false, err
+			}
+			return wd, true, nil
+		}
+	case string:
+		if strings.TrimSpace(val) != "" {
+			wd, err := parseCalendarDateOrTime(val, localTZ)
+			if err != nil {
+				return "", false, err
+			}
+			return wd, true, nil
+		}
+	}
+	return "", false, nil
+}
+
+func parseCalendarDateOrTime(raw string, localTZ *time.Location) (string, error) {
+	s := strings.TrimSpace(raw)
+	if strings.ContainsAny(s, "Tt") {
+		if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+			return t.Weekday().String(), nil
+		}
+		normalized := strings.Replace(s, "t", "T", 1)
+		t, err := time.ParseInLocation("2006-01-02T15:04:05.999999999", normalized, localTZ)
+		if err != nil {
+			return "", oops.In(errDomain).Wrapf(err, "calendar weekday annotation: invalid timestamp %q", raw)
+		}
+		return t.Weekday().String(), nil
+	}
+	t, err := time.ParseInLocation("2006-01-02", s, localTZ)
+	if err != nil {
+		return "", oops.In(errDomain).Wrapf(err, "calendar weekday annotation: invalid date %q", raw)
+	}
+	return t.Weekday().String(), nil
+}
+
+func annotatePlainTextCalendarDates(text string, localTZ *time.Location) (string, error) {
+	matches := isoDateTimePattern.FindAllStringIndex(text, -1)
+	if len(matches) == 0 {
+		return text, nil
+	}
+	var b strings.Builder
+	b.Grow(len(text) + len(matches)*12)
+	cursor := 0
+	for _, m := range matches {
+		start, end := m[0], m[1]
+		token := text[start:end]
+		wd, err := parseCalendarDateOrTime(token, localTZ)
+		if err != nil {
+			return "", err
+		}
+		b.WriteString(text[cursor:end])
+		suffix := " (" + wd + ")"
+		if !strings.HasPrefix(text[end:], suffix) {
+			b.WriteString(suffix)
+		}
+		cursor = end
+	}
+	b.WriteString(text[cursor:])
+	return b.String(), nil
 }

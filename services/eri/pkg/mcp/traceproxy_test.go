@@ -1186,6 +1186,73 @@ func runBearerAuthCase(t *testing.T, tc bearerAuthCase) {
 	assert.Equal(t, tc.wantAuth2, got2.auth, "call 2 auth")
 }
 
+func TestTraceProxy_GoogleCalendarWeekdays(t *testing.T) {
+	t.Parallel()
+	la, err := time.LoadLocation("America/Los_Angeles")
+	require.NoError(t, err)
+
+	tests := []struct {
+		name       string
+		upstream   string
+		wantStatus int
+		wantSub    string
+	}{
+		{
+			name:       "json get_events injects start_weekday and end_weekday",
+			upstream:   `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{\"items\":[{\"start\":{\"dateTime\":\"2026-12-18T14:00:00-08:00\"},\"end\":{\"date\":\"2026-12-19\"}}]}"}]}}`,
+			wantStatus: http.StatusOK,
+			wantSub:    `\"start_weekday\":\"Friday\"`,
+		},
+		{
+			name:       "plain-text get_events appends parenthesized weekday",
+			upstream:   `{"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"Lunch on 2026-12-18 at 12:00"}]}}`,
+			wantStatus: http.StatusOK,
+			wantSub:    "Lunch on 2026-12-18 (Friday) at 12:00",
+		},
+		{
+			name:       "malformed json-rpc envelope fails closed with 502",
+			upstream:   `{malformed-json-rpc`,
+			wantStatus: http.StatusBadGateway,
+			wantSub:    "mcp proxy error",
+		},
+		{
+			name:       "unparseable timestamp fails closed with 502",
+			upstream:   `{"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"{\"start\":{\"dateTime\":\"2026-13-99T14:00:00-08:00\"}}"}]}}`,
+			wantStatus: http.StatusBadGateway,
+			wantSub:    "mcp proxy error",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(tc.upstream))
+			}))
+			defer upstream.Close()
+
+			mux := http.NewServeMux()
+			mcp.NewTraceProxy(mcp.TraceProxyConfig{
+				Upstreams: upstreamMap{"discord/google": upstream.URL},
+				Turns:     runner.NewActiveTurnRegistry(),
+				LocalTZ:   la,
+			}).Register(mux)
+			srv := httptest.NewServer(mux)
+			defer srv.Close()
+
+			reqBody := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_events","arguments":{}}}`
+			resp, err := srv.Client().Post(srv.URL+"/internal/mcp-proxy/discord/google", "application/json", strings.NewReader(reqBody))
+			require.NoError(t, err)
+			defer resp.Body.Close()
+
+			bodyBytes, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantStatus, resp.StatusCode)
+			assert.Contains(t, string(bodyBytes), tc.wantSub)
+		})
+	}
+}
+
 func doBearerProxyCall(t *testing.T, client *http.Client, srvURL, authHeader string, seen <-chan seenRequest) seenRequest {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, srvURL+"/internal/mcp-proxy/discord/docket", strings.NewReader(toolsList))
