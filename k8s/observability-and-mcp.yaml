@@ -2680,9 +2680,20 @@ spec:
       containers:
         - env:
             - name: ENABLE_WEBRTC
-              value: "false"
+              value: "true"
             - name: CHROMIUM_FLAGS
               value: "--no-sandbox --disable-dev-shm-usage --disable-blink-features=AutomationControlled --window-size=1280,800"
+            - name: NEKO_MEMBER_PROVIDER
+              value: noauth
+            - name: NEKO_WEBRTC_UDPMUX
+              value: "59000"
+            - name: NEKO_WEBRTC_TCPMUX
+              value: "59000"
+            - name: NEKO_WEBRTC_NAT1TO1
+              valueFrom:
+                fieldRef:
+                  apiVersion: v1
+                  fieldPath: status.hostIP
           image: onkernel/chromium-headful:18b59bc
           name: kernel-browser
           ports:
@@ -2692,10 +2703,18 @@ spec:
             - containerPort: 9222
               name: cdp
               protocol: TCP
+            - containerPort: 59000
+              hostPort: 59000
+              name: webrtc
+              protocol: UDP
+            - containerPort: 59000
+              hostPort: 59000
+              name: webrtc-tcp
+              protocol: TCP
           readinessProbe:
             httpGet:
-              path: /json/version
-              port: 9222
+              path: /
+              port: 8080
             initialDelaySeconds: 15
             periodSeconds: 10
           resources:
