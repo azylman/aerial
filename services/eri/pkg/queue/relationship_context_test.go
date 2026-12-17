@@ -1,0 +1,280 @@
+package queue
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+
+	"github.com/azylman/aerial/services/eri/pkg/config"
+	"github.com/azylman/aerial/services/eri/pkg/db"
+)
+
+func newTestAppConfigWithCovenURL(covenURL string) *config.Config {
+	return config.NewFromData(&config.ConfigData{CovenURL: covenURL})
+}
+
+func assertRelationshipSpan(t *testing.T, spans []sdktrace.ReadOnlySpan, wantEntities, wantChars int) {
+	t.Helper()
+	for _, s := range spans {
+		if s.Name() != spanPromptRelationshipContext {
+			continue
+		}
+		attrs := make(map[attribute.Key]attribute.Value)
+		for _, a := range s.Attributes() {
+			attrs[a.Key] = a.Value
+		}
+		assert.Equal(t, attribute.IntValue(wantEntities), attrs[attrPromptRelationshipEntities])
+		assert.Equal(t, attribute.IntValue(wantChars), attrs[attrPromptRelationshipChars])
+		return
+	}
+	assert.Failf(t, "missing span", "expected %s span to be recorded", spanPromptRelationshipContext)
+}
+
+type relationshipContextCase struct {
+	name             string
+	burst            []db.Message
+	statusCode       int
+	responseBody     string
+	disableCovenURL  bool
+	wantErr          bool
+	wantErrContains  string
+	wantCalled       bool
+	wantContains     []string
+	wantExcludes     []string
+	wantEntityCount  int
+	wantContextChars int
+}
+
+func runRelationshipContextCase(t *testing.T, tc relationshipContextCase) {
+	t.Helper()
+
+	var called atomic.Bool
+	var gotMethod, gotPath, gotText string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called.Store(true)
+		gotMethod = r.Method
+		gotPath = r.URL.Path
+		body, readErr := io.ReadAll(r.Body)
+		assert.NoError(t, readErr)
+		var req covenEntityMatchRequest
+		assert.NoError(t, json.Unmarshal(body, &req))
+		gotText = req.Text
+		w.WriteHeader(tc.statusCode)
+		_, writeErr := io.WriteString(w, tc.responseBody)
+		assert.NoError(t, writeErr)
+	}))
+	t.Cleanup(srv.Close)
+
+	covenURL := srv.URL
+	if tc.disableCovenURL {
+		covenURL = ""
+	}
+	appCfg := newTestAppConfigWithCovenURL(covenURL)
+
+	sr := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sr))
+	t.Cleanup(func() {
+		assert.NoError(t, tp.Shutdown(context.Background()))
+	})
+
+	pool := &WorkerPool{
+		appCfg: appCfg,
+		cfg: WorkerPoolConfig{
+			EriHTTPClient:  srv.Client(),
+			TracerProvider: tp,
+		},
+	}
+	te := &turnExecution{
+		pool:          pool,
+		threadID:      "thread-rel-1",
+		effectiveName: "general",
+		burst:         tc.burst,
+	}
+
+	ctx, root := tp.Tracer("test").Start(context.Background(), spanPrompt)
+	err := te.buildTurnPrompt(ctx)
+	root.End()
+
+	assert.Equal(t, tc.wantCalled, called.Load())
+	if tc.wantCalled {
+		assert.Equal(t, http.MethodPost, gotMethod)
+		assert.Equal(t, "/entities/match", gotPath)
+		assert.Equal(t, extractBurstMatchText(tc.burst), gotText)
+	}
+
+	if tc.wantErr {
+		require.Error(t, err)
+		assert.ErrorContains(t, err, tc.wantErrContains)
+		assert.Empty(t, te.turnPrompt)
+		return
+	}
+
+	require.NoError(t, err)
+	for _, sub := range tc.wantContains {
+		assert.Contains(t, te.turnPrompt, sub)
+	}
+	for _, sub := range tc.wantExcludes {
+		assert.NotContains(t, te.turnPrompt, sub)
+	}
+	if tc.wantCalled {
+		assertRelationshipSpan(t, sr.Ended(), tc.wantEntityCount, tc.wantContextChars)
+	}
+}
+
+func TestBuildTurnPrompt_RelationshipContext(t *testing.T) {
+	t.Parallel()
+
+	tests := []relationshipContextCase{
+		{
+			name:             "matching entities inject RELATIONSHIP_CONTEXT and span attributes",
+			burst:            []db.Message{{Content: "tell Sam about the release"}},
+			statusCode:       http.StatusOK,
+			responseBody:     `{"entities":[{"id":1,"canonical_name":"Sam","kind":"person","summary":"Release lead"}],"context":"Sam (person): Release lead"}`,
+			wantCalled:       true,
+			wantContains:     []string{"<RELATIONSHIP_CONTEXT>", "Sam (person): Release lead", "</RELATIONSHIP_CONTEXT>", "tell Sam about the release"},
+			wantEntityCount:  1,
+			wantContextChars: len("Sam (person): Release lead"),
+		},
+		{
+			name:             "zero matches succeed with zero extra prompt tokens",
+			burst:            []db.Message{{Content: "what is the weather?"}},
+			statusCode:       http.StatusOK,
+			responseBody:     `{"entities":[],"context":""}`,
+			wantCalled:       true,
+			wantContains:     []string{"what is the weather?"},
+			wantExcludes:     []string{"<RELATIONSHIP_CONTEXT>"},
+			wantEntityCount:  0,
+			wantContextChars: 0,
+		},
+		{
+			name:            "empty CovenURL bypasses coven lookup",
+			burst:           []db.Message{{Content: "hello world"}},
+			disableCovenURL: true,
+			wantCalled:      false,
+			wantContains:    []string{"hello world"},
+			wantExcludes:    []string{"<RELATIONSHIP_CONTEXT>"},
+		},
+		{
+			name:         "empty burst bypasses coven lookup",
+			burst:        []db.Message{{Content: "   "}},
+			statusCode:   http.StatusOK,
+			responseBody: `{"entities":[],"context":""}`,
+			wantCalled:   false,
+			wantExcludes: []string{"<RELATIONSHIP_CONTEXT>"},
+		},
+		{
+			name:            "HTTP 500 fails closed",
+			burst:           []db.Message{{Content: "ping Sam"}},
+			statusCode:      http.StatusInternalServerError,
+			responseBody:    `{"error":"database down"}`,
+			wantCalled:      true,
+			wantErr:         true,
+			wantErrContains: "returned status 500",
+		},
+		{
+			name:            "HTTP 400 fails closed",
+			burst:           []db.Message{{Content: "ping Sam"}},
+			statusCode:      http.StatusBadRequest,
+			responseBody:    `{"error":"bad request"}`,
+			wantCalled:      true,
+			wantErr:         true,
+			wantErrContains: "returned status 400",
+		},
+		{
+			name:            "invalid JSON fails closed",
+			burst:           []db.Message{{Content: "ping Sam"}},
+			statusCode:      http.StatusOK,
+			responseBody:    `{"entities": [broken`,
+			wantCalled:      true,
+			wantErr:         true,
+			wantErrContains: "decode coven entity match response",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			runRelationshipContextCase(t, tc)
+		})
+	}
+}
+
+func TestBuildTurnPrompt_RelationshipContext_TimeoutFailsClosed(t *testing.T) {
+	t.Parallel()
+
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(release) })
+
+	client := srv.Client()
+	client.Timeout = 50 * time.Millisecond
+
+	pool := &WorkerPool{
+		appCfg: newTestAppConfigWithCovenURL(srv.URL),
+		cfg: WorkerPoolConfig{
+			EriHTTPClient: client,
+		},
+	}
+	te := &turnExecution{
+		pool:          pool,
+		threadID:      "thread-rel-timeout",
+		effectiveName: "general",
+		burst:         []db.Message{{Content: "check on Sam"}},
+	}
+
+	err := te.buildTurnPrompt(context.Background())
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "coven entity match request failed")
+	assert.Empty(t, te.turnPrompt)
+}
+
+func TestBuildTurnPrompt_RelationshipContext_BearerAuth(t *testing.T) {
+	t.Parallel()
+
+	tokenPath := filepath.Join(t.TempDir(), "token")
+	require.NoError(t, os.WriteFile(tokenPath, []byte("sa-coven-jwt-token\n"), 0o600))
+
+	var gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusOK)
+		_, writeErr := io.WriteString(w, `{"entities":[],"context":""}`)
+		assert.NoError(t, writeErr)
+	}))
+	t.Cleanup(srv.Close)
+
+	pool := &WorkerPool{
+		appCfg: newTestAppConfigWithCovenURL(srv.URL),
+		cfg: WorkerPoolConfig{
+			SATokenPath: tokenPath,
+		},
+	}
+	te := &turnExecution{
+		pool:          pool,
+		threadID:      "thread-rel-auth",
+		effectiveName: "general",
+		burst:         []db.Message{{Content: "hello"}},
+	}
+
+	require.NoError(t, te.buildTurnPrompt(context.Background()))
+	assert.Equal(t, "Bearer sa-coven-jwt-token", gotAuth)
+}
