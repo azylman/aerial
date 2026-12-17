@@ -983,6 +983,16 @@ func (c *CLI) runReset(ctx context.Context, args []string) error {
 	if err := driver.Reset(ctx); err != nil {
 		return err
 	}
+	cfg, err := c.loadConfig()
+	if err != nil {
+		return err
+	}
+	if cfg.PendingRefreshVMVersion != "" {
+		cfg.PendingRefreshVMVersion = ""
+		if err := c.saveConfig(cfg); err != nil {
+			return err
+		}
+	}
 	_, _ = fmt.Fprintln(c.stdout, "Aerial VM reset complete.")
 	return nil
 }

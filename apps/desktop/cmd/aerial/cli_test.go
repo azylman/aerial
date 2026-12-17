@@ -1280,3 +1280,44 @@ func TestCLI_Up_ResumesPendingRefreshAfterInstanceDeleted(t *testing.T) {
 	assert.Empty(t, saved.PendingRefreshVMVersion)
 	assert.True(t, saved.Applied)
 }
+
+func TestCLI_Reset_ClearsPendingRefreshTarget(t *testing.T) {
+	t.Parallel()
+
+	drv := &fakeRefreshDriver{
+		fakeDriver: &fakeDriver{
+			status:    vm.VMStatus{State: vm.VMStateNotInstalled},
+			wizardURL: "http://127.0.0.1:30090/",
+		},
+	}
+	fetcher := &fakeImageFetcher{path: "/tmp/aerial-k3s-amd64-v0.8.0.qcow2"}
+	h := newTestCLIWithRefreshDriver(t, drv, fetcher)
+
+	require.NoError(t, h.cli.saveConfig(PersistedConfig{
+		WizardBind:              "127.0.0.1",
+		Profile:                 "compact",
+		VMReleaseVersion:        "v0.8.0",
+		PendingRefreshVMVersion: "v1.0.0",
+		Applied:                 true,
+	}))
+
+	require.NoError(t, h.cli.Run(t.Context(), []string{"reset", "--yes"}))
+	assert.True(t, drv.resetCalled)
+
+	afterReset, err := h.cli.loadConfig()
+	require.NoError(t, err)
+	assert.Empty(t, afterReset.PendingRefreshVMVersion)
+	assert.Equal(t, "v0.8.0", afterReset.VMReleaseVersion)
+	assert.Equal(t, "127.0.0.1", afterReset.WizardBind)
+	assert.Equal(t, "compact", afterReset.Profile)
+
+	// Subsequent refresh must reject as not installed; subsequent up must fetch v0.8.0.
+	err = h.cli.Run(t.Context(), []string{"refresh", "--no-progress"})
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "aerial up")
+	assert.False(t, fetcher.called)
+
+	require.NoError(t, h.cli.Run(t.Context(), []string{"up", "--no-progress"}))
+	assert.True(t, fetcher.called)
+	assert.Equal(t, "v0.8.0", fetcher.version)
+}
