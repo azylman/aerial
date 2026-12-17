@@ -1,0 +1,177 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/azylman/aerial/services/coven/internal/config"
+	"github.com/azylman/aerial/services/coven/internal/store"
+)
+
+func TestToolHandler_MemoryExplain(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	ollama := &MockOllamaClient{embedding: testEmbedding(1.0)}
+	h := NewToolHandler(&config.Config{Stack: "aerial"}, s, ollama)
+
+	f1, err := s.InsertFactWithProvenance(ctx, "User drinks coffee daily", testEmbedding(1.0), "aerial", "thread-1", nil)
+	require.NoError(t, err)
+	f2, err := s.InsertFactWithProvenance(ctx, "User drinks matcha daily", testEmbedding(1.0), "aerial", "thread-2", &f1)
+	require.NoError(t, err)
+	require.NoError(t, s.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
+		Entities: []store.EntityUpsertInput{{CanonicalName: "Alex", Kind: "person"}},
+		Facts:    []store.EntityFactUpsertInput{{EntityName: "Alex", FactID: &f2, FactText: "Drinks matcha", SourceThreadID: "thread-2"}},
+	}))
+
+	tests := []struct {
+		name          string
+		args          MemoryExplainArgs
+		wantErr       bool
+		wantFactID    int64
+		wantChainLen  int
+		wantLinkedLen int
+		wantThreadID  string
+	}{
+		{
+			name:          "ByFactID",
+			args:          MemoryExplainArgs{FactID: f2},
+			wantFactID:    f2,
+			wantChainLen:  1,
+			wantLinkedLen: 1,
+			wantThreadID:  "thread-2",
+		},
+		{
+			name:       "ByQuery",
+			args:       MemoryExplainArgs{Query: "matcha"},
+			wantFactID: f2,
+		},
+		{
+			name:    "MissingArgsFails",
+			args:    MemoryExplainArgs{},
+			wantErr: true,
+		},
+		{
+			name:    "NotFoundFactID",
+			args:    MemoryExplainArgs{FactID: 999999},
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			out, err := h.MemoryExplain(ctx, tc.args)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantFactID, out.Fact.ID)
+			if tc.wantChainLen > 0 {
+				assert.Len(t, out.SupersessionChain, tc.wantChainLen)
+			}
+			if tc.wantLinkedLen > 0 {
+				assert.Len(t, out.LinkedEntities, tc.wantLinkedLen)
+			}
+			if tc.wantThreadID != "" {
+				assert.Equal(t, tc.wantThreadID, out.Fact.SourceThreadID)
+			}
+		})
+	}
+}
+
+func TestServer_HandleEntitiesMatch(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	require.NoError(t, s.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
+		Entities: []store.EntityUpsertInput{
+			{CanonicalName: "Alice", Kind: "person", Summary: "Engineering lead", Aliases: []string{"Al"}},
+			{CanonicalName: "Bob", Kind: "person", Summary: "Infra architect"},
+		},
+		Edges: []store.EntityEdgeUpsertInput{
+			{SourceName: "Alice", TargetName: "Bob", Relation: "works_with"},
+		},
+		Facts: []store.EntityFactUpsertInput{
+			{EntityName: "Alice", FactText: "Prefers Go"},
+		},
+	}))
+
+	h := NewToolHandler(&config.Config{Stack: "aerial"}, s, &MockOllamaClient{embedding: testEmbedding(1.0)})
+	srv := NewServer(h, nil)
+	routes := srv.Routes()
+
+	tests := []struct {
+		name       string
+		method     string
+		body       string
+		wantStatus int
+		wantCount  int
+		wantSubstr string
+	}{
+		{
+			name:       "MatchesEntity",
+			method:     http.MethodPost,
+			body:       `{"text":"Ask Al about the Go service"}`,
+			wantStatus: http.StatusOK,
+			wantCount:  1,
+			wantSubstr: "Alice (person)",
+		},
+		{
+			name:       "NoFalseSubstringMatch",
+			method:     http.MethodPost,
+			body:       `{"text":"We should always run tests"}`,
+			wantStatus: http.StatusOK,
+			wantCount:  0,
+		},
+		{
+			name:       "InvalidJSONReturns400",
+			method:     http.MethodPost,
+			body:       `{bad json`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "MissingTextReturns400",
+			method:     http.MethodPost,
+			body:       `{}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "WrongMethodReturns405",
+			method:     http.MethodGet,
+			body:       ``,
+			wantStatus: http.StatusMethodNotAllowed,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			req := httptest.NewRequest(tc.method, "/entities/match", bytes.NewBufferString(tc.body))
+			rec := httptest.NewRecorder()
+			routes.ServeHTTP(rec, req)
+			assert.Equal(t, tc.wantStatus, rec.Code)
+
+			if tc.wantStatus == http.StatusOK {
+				var out MatchEntitiesOutput
+				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+				assert.Len(t, out.Entities, tc.wantCount)
+				if tc.wantCount == 0 {
+					assert.Empty(t, out.Context)
+				} else {
+					assert.Contains(t, out.Context, tc.wantSubstr)
+				}
+			}
+		})
+	}
+}

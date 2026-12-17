@@ -35,6 +35,7 @@ type Server struct {
 // still learn the search-then-store workflow and correction semantics.
 const serverInstructions = `Run memory_search before memory_store; results carry the fact IDs other tools take.
 memory_store already dedupes: text at >= 0.85 cosine similarity to an existing fact only reinforces that fact and keeps its old wording. So to correct or update a fact, call memory_store with supersedes_id set to the ID from memory_search; that rewrites it in place. Do not forget + store, which loses reinforcement history and may still collide with a neighbor.
+Use memory_explain with a fact_id or query to inspect a fact's provenance, reinforcement history, supersession chain, and linked entities.
 Never store secrets, tokens or credentials, including in supersedes_id updates (they skip the admission gate).`
 
 // NewServer creates and initializes the Server.
@@ -115,6 +116,20 @@ func (s *Server) registerTools() {
 		out, err := s.handler.MemoryStore(ctx, args)
 		return nil, out, err
 	})
+
+	mcp.AddTool(s.mcpServer, &mcp.Tool{
+		Name:        "memory_explain",
+		Description: "Explain provenance for a stored fact by fact_id or top matching query: timestamps, reinforcement count, source agent/thread, supersession chain, and linked entities.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args MemoryExplainArgs) (*mcp.CallToolResult, MemoryExplainOutput, error) {
+		if s.authEnabled() {
+			caller, _ := k8sauth.CallerFromContext(ctx)
+			if err := s.auth.Authorize(ctx, caller, "memories", "get", ""); err != nil {
+				return nil, MemoryExplainOutput{}, err
+			}
+		}
+		out, err := s.handler.MemoryExplain(ctx, args)
+		return nil, out, err
+	})
 }
 
 // Routes constructs the HTTP router.
@@ -130,6 +145,7 @@ func (s *Server) Routes() http.Handler {
 	}
 
 	mux.HandleFunc("/facts", s.handleFacts)
+	mux.HandleFunc("/entities/match", s.handleEntitiesMatch)
 
 	mcpHandler := http.HandlerFunc(s.handleMCP)
 	mux.Handle("/mcp", mcpHandler)
@@ -179,6 +195,47 @@ func (s *Server) handleFacts(w http.ResponseWriter, r *http.Request) {
 	res, err := s.handler.GetFacts(r.Context(), filter)
 	if err != nil {
 		log.Printf("[coven] error getting facts: %v", err)
+		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	if err := json.NewEncoder(w).Encode(res); err != nil {
+		log.Printf("[coven] json encode error: %v", err)
+	}
+}
+
+func (s *Server) handleEntitiesMatch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	if s.authEnabled() {
+		caller, _ := k8sauth.CallerFromContext(r.Context())
+		if err := s.auth.Authorize(r.Context(), caller, "memories", "get", ""); err != nil {
+			k8sauth.WriteError(w, err)
+			return
+		}
+	}
+
+	var req struct {
+		Text string `json:"text"`
+	}
+	if r.Body == nil || json.NewDecoder(r.Body).Decode(&req) != nil {
+		http.Error(w, `{"error":"invalid JSON body"}`, http.StatusBadRequest)
+		return
+	}
+	if strings.TrimSpace(req.Text) == "" {
+		http.Error(w, `{"error":"text is required"}`, http.StatusBadRequest)
+		return
+	}
+
+	res, err := s.handler.MatchEntities(r.Context(), req.Text)
+	if err != nil {
+		log.Printf("[coven] error matching entities: %v", err)
 		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusInternalServerError)
 		return
 	}
