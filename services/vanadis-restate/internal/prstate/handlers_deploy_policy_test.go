@@ -944,3 +944,148 @@ func TestPRObjectService_ScopeKustomizationsByPRChangedFiles(t *testing.T) {
 		require.Len(t, rec.saved.KustomizationRequests, 2)
 	})
 }
+
+func TestPRObjectService_HandleMerged_ConfigOnlyRolloutPoll(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name           string
+		repo           string
+		repoKusts      []FluxKustomizationRef
+		withKube       bool
+		wantStatus     string
+		wantKustNames  []string
+		wantPollArmed  bool
+		wantReconciled bool
+	}{
+		{
+			name:           "config-only repo with matching kustomization arms rollout poll",
+			repo:           "azylman/aerial-config",
+			repoKusts:      []FluxKustomizationRef{{Namespace: "flux-system", Name: "aerial-config", Path: "./k8s"}},
+			withKube:       true,
+			wantStatus:     RegistryStatusDeploying,
+			wantKustNames:  []string{"aerial-config"},
+			wantPollArmed:  true,
+			wantReconciled: true,
+		},
+		{
+			name:           "image-building repo does not proactively arm rollout poll",
+			repo:           "azylman/aerial",
+			repoKusts:      []FluxKustomizationRef{{Namespace: "flux-system", Name: "aerial", Path: "./k8s"}},
+			withKube:       true,
+			wantStatus:     RegistryStatusMerged,
+			wantKustNames:  nil,
+			wantPollArmed:  false,
+			wantReconciled: false,
+		},
+		{
+			name:           "config-only repo with no matching kustomizations stays merged",
+			repo:           "azylman/aerial-config",
+			repoKusts:      nil,
+			withKube:       true,
+			wantStatus:     RegistryStatusMerged,
+			wantKustNames:  nil,
+			wantPollArmed:  false,
+			wantReconciled: false,
+		},
+		{
+			name:           "config-only repo with nil kube stays merged",
+			repo:           "azylman/aerial-config",
+			repoKusts:      nil,
+			withKube:       false,
+			wantStatus:     RegistryStatusMerged,
+			wantKustNames:  nil,
+			wantPollArmed:  false,
+			wantReconciled: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			seed := svcRow("h1", "", RegistryStatusOpen, TerminalNone)
+			seed.Repo = tc.repo
+			seed.TargetID = "123456789012345678"
+			mc, rec := newStateMock(t, seed)
+			stubRun(mc, true)
+			svc := NewPRObjectService().WithFactPublisher(&fakeFactPublisher{})
+			var kube *fakeKube
+			if tc.withKube {
+				kube = &fakeKube{repoKusts: tc.repoKusts}
+				svc = svc.WithKube(kube)
+			}
+
+			err := svc.HandleMerged(restate.WithMockContext(mc), PREvent{
+				Repo:     tc.repo,
+				PRNumber: 101,
+				HeadSHA:  "h1",
+				MergeSHA: "m1",
+			})
+			require.NoError(t, err)
+			require.NotNil(t, rec.saved)
+			assert.Equal(t, tc.wantStatus, rec.saved.Status)
+			assert.Equal(t, tc.wantPollArmed, rec.saved.RolloutPollActive)
+			if len(tc.wantKustNames) == 0 {
+				assert.Empty(t, rec.saved.KustomizationRequests)
+			} else {
+				require.Len(t, rec.saved.KustomizationRequests, len(tc.wantKustNames))
+				for _, name := range tc.wantKustNames {
+					assert.Contains(t, rec.saved.KustomizationRequests, name)
+				}
+			}
+
+			var hasPollSend bool
+			for _, send := range rec.sends.snapshot() {
+				if send.method == prwire.PRHandlerCheckRollout {
+					hasPollSend = true
+					break
+				}
+			}
+			assert.Equal(t, tc.wantPollArmed, hasPollSend)
+			if kube != nil {
+				assert.Equal(t, tc.wantReconciled, len(kube.Calls()) > 0)
+			}
+		})
+	}
+}
+
+func TestPRObjectService_HandleMerged_SubsequentDeployAlertDeferred(t *testing.T) {
+	t.Parallel()
+	seed := svcRow("h1", "", RegistryStatusOpen, TerminalNone)
+	seed.Repo = "azylman/aerial-config"
+	seed.TargetID = "123456789012345678"
+	mc, rec := newStateMock(t, seed)
+	stubRun(mc, true)
+	kube := &fakeKube{repoKusts: []FluxKustomizationRef{{Namespace: "flux-system", Name: "aerial-config", Path: "./k8s"}}}
+	pub := &fakeFactPublisher{}
+	svc := NewPRObjectService().WithKube(kube).WithFactPublisher(pub)
+
+	err := svc.HandleMerged(restate.WithMockContext(mc), PREvent{
+		Repo:     "azylman/aerial-config",
+		PRNumber: 101,
+		HeadSHA:  "h1",
+		MergeSHA: "m1",
+	})
+	require.NoError(t, err)
+	require.NotNil(t, rec.saved)
+	require.Equal(t, RegistryStatusDeploying, rec.saved.Status)
+	require.True(t, rec.saved.RolloutPollActive)
+	require.Len(t, rec.saved.KustomizationRequests, 1)
+	reconcilesAfterMerge := len(kube.Calls())
+	factsAfterMerge := len(pub.Calls())
+
+	mc2, rec2 := newStateMock(t, rec.saved)
+	stubRun(mc2, true)
+	err = svc.HandleDeployAlert(restate.WithMockContext(mc2), DeployAlertEvent{
+		Event:      deployEventSuccess,
+		SourceKind: deploySourceKustomization,
+		Repo:       "azylman/aerial-config",
+		PRNumber:   101,
+		CommitSHA:  "m1",
+		TargetID:   "123456789012345678",
+	})
+	require.NoError(t, err)
+	assert.Nil(t, rec2.saved)
+	assert.Empty(t, rec2.sends.snapshot())
+	assert.Len(t, kube.Calls(), reconcilesAfterMerge)
+	assert.Len(t, pub.Calls(), factsAfterMerge)
+}
