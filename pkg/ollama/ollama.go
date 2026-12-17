@@ -17,6 +17,9 @@ const (
 
 	DefaultModel  = "bge-small-en-v1.5"
 	DefaultNumCtx = 512
+
+	APIFormatOllama = "ollama"
+	APIFormatOpenAI = "openai"
 )
 
 type Config struct {
@@ -24,6 +27,7 @@ type Config struct {
 	Model       string `yaml:"model"`
 	QueryPrefix string `yaml:"query_prefix"`
 	NumCtx      int    `yaml:"num_ctx"`
+	APIFormat   string `yaml:"api_format"`
 }
 
 type Client struct {
@@ -69,11 +73,16 @@ func (c *Client) config() Config {
 	if numCtx <= 0 {
 		numCtx = DefaultNumCtx
 	}
+	apiFormat := strings.ToLower(strings.TrimSpace(cfg.APIFormat))
+	if apiFormat == "" {
+		apiFormat = APIFormatOllama
+	}
 	return Config{
 		BaseURL:     baseURL,
 		Model:       model,
 		QueryPrefix: cfg.QueryPrefix,
 		NumCtx:      numCtx,
+		APIFormat:   apiFormat,
 	}
 }
 
@@ -86,6 +95,20 @@ type embeddingRequest struct {
 type embeddingResponse struct {
 	Embedding []float32 `json:"embedding"`
 	Error     string    `json:"error,omitempty"`
+}
+
+type openAIEmbeddingRequest struct {
+	Model string `json:"model"`
+	Input string `json:"input"`
+}
+
+type openAIEmbeddingResponse struct {
+	Data []struct {
+		Embedding []float32 `json:"embedding"`
+	} `json:"data"`
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error,omitempty"`
 }
 
 func (c *Client) GenerateEmbedding(ctx context.Context, text string, isQuery bool, maxRetries int) ([]float32, error) {
@@ -106,13 +129,26 @@ func (c *Client) GenerateEmbedding(ctx context.Context, text string, isQuery boo
 		prompt = cfg.QueryPrefix + text
 	}
 
-	reqBody, err := json.Marshal(embeddingRequest{
-		Model:  cfg.Model,
-		Prompt: prompt,
-		Options: map[string]any{
-			"num_ctx": cfg.NumCtx,
-		},
-	})
+	var reqPayload any
+	switch cfg.APIFormat {
+	case APIFormatOllama:
+		reqPayload = embeddingRequest{
+			Model:  cfg.Model,
+			Prompt: prompt,
+			Options: map[string]any{
+				"num_ctx": cfg.NumCtx,
+			},
+		}
+	case APIFormatOpenAI:
+		reqPayload = openAIEmbeddingRequest{
+			Model: cfg.Model,
+			Input: prompt,
+		}
+	default:
+		return nil, oops.In(errDomain).Errorf("unsupported api_format %q: must be %q or %q", cfg.APIFormat, APIFormatOllama, APIFormatOpenAI)
+	}
+
+	reqBody, err := json.Marshal(reqPayload)
 	if err != nil {
 		return nil, oops.In(errDomain).Wrapf(err, "failed to marshal embedding request")
 	}
@@ -125,7 +161,7 @@ func (c *Client) GenerateEmbedding(ctx context.Context, text string, isQuery boo
 			return nil, ctx.Err()
 		}
 
-		emb, fatalErr, retryErr := c.doRequest(ctx, cfg.BaseURL, reqBody)
+		emb, fatalErr, retryErr := c.doRequest(ctx, cfg.BaseURL, cfg.APIFormat, reqBody)
 		if fatalErr != nil {
 			return nil, fatalErr
 		}
@@ -148,8 +184,12 @@ func (c *Client) GenerateEmbedding(ctx context.Context, text string, isQuery boo
 	return nil, oops.In(errDomain).Wrapf(lastErr, "failed after %d attempts", totalAttempts)
 }
 
-func (c *Client) doRequest(ctx context.Context, baseURL string, body []byte) ([]float32, error, error) {
-	url := baseURL + "/api/embeddings"
+func (c *Client) doRequest(ctx context.Context, baseURL, apiFormat string, body []byte) ([]float32, error, error) {
+	endpoint := "/api/embeddings"
+	if apiFormat == APIFormatOpenAI {
+		endpoint = "/v1/embeddings"
+	}
+	url := baseURL + endpoint
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return nil, oops.In(errDomain).Wrapf(err, "failed to create request"), nil
@@ -173,10 +213,24 @@ func (c *Client) doRequest(ctx context.Context, baseURL string, body []byte) ([]
 	}
 
 	if resp.StatusCode >= 400 && resp.StatusCode < 500 {
-		return nil, oops.In(errDomain).Errorf("ollama HTTP %d: %s", resp.StatusCode, string(respBytes)), nil
+		return nil, oops.In(errDomain).Errorf("%s HTTP %d: %s", apiFormat, resp.StatusCode, string(respBytes)), nil
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, nil, oops.In(errDomain).Errorf("ollama HTTP %d: %s", resp.StatusCode, string(respBytes))
+		return nil, nil, oops.In(errDomain).Errorf("%s HTTP %d: %s", apiFormat, resp.StatusCode, string(respBytes))
+	}
+
+	if apiFormat == APIFormatOpenAI {
+		var parsed openAIEmbeddingResponse
+		if err := json.Unmarshal(respBytes, &parsed); err != nil {
+			return nil, nil, oops.In(errDomain).Wrapf(err, "failed to parse JSON")
+		}
+		if parsed.Error != nil && parsed.Error.Message != "" {
+			return nil, nil, oops.In(errDomain).Errorf("openai error: %s", parsed.Error.Message)
+		}
+		if len(parsed.Data) == 0 || len(parsed.Data[0].Embedding) == 0 {
+			return nil, nil, oops.In(errDomain).Errorf("empty embedding returned")
+		}
+		return parsed.Data[0].Embedding, nil, nil
 	}
 
 	var parsed embeddingResponse

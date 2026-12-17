@@ -547,6 +547,7 @@ func cfgWith(layers ...Config) *Config {
 		cfg.DatabaseURL = cmp.Or(l.DatabaseURL, cfg.DatabaseURL)
 		cfg.Ollama.BaseURL = cmp.Or(l.Ollama.BaseURL, cfg.Ollama.BaseURL)
 		cfg.Ollama.Model = cmp.Or(l.Ollama.Model, cfg.Ollama.Model)
+		cfg.Ollama.APIFormat = cmp.Or(l.Ollama.APIFormat, cfg.Ollama.APIFormat)
 	}
 	return cfg
 }
@@ -561,6 +562,7 @@ func TestLoadConfig(t *testing.T) {
 	tempDir := t.TempDir()
 	files := map[string]string{
 		"config.yaml": "port: \"9090\"\nvikunja_url: \"http://custom-vikunja:3456\"\ndefault_project_id: 42\n",
+		"ollama.yaml": "port: \"9090\"\nvikunja_url: \"http://custom-vikunja:3456\"\ndefault_project_id: 42\nollama:\n  base_url: \"http://embeddings.aerial\"\n  api_format: \"openai\"\n",
 		"bad.yaml":    "port: [unclosed",
 		"empty.yaml":  "",
 	}
@@ -581,6 +583,13 @@ func TestLoadConfig(t *testing.T) {
 		{"empty file returns defaults", "empty.yaml", "", cfgWith(), ""},
 		{"nonexistent file returns defaults", "nonexistent.yaml", "", cfgWith(), ""},
 		{"valid yaml loaded successfully", "config.yaml", "", cfgWith(file), ""},
+		{
+			"ollama api_format unmarshaled from yaml",
+			"ollama.yaml",
+			"",
+			cfgWith(file, Config{Ollama: ollama.Config{BaseURL: "http://embeddings.aerial", APIFormat: ollama.APIFormatOpenAI}}),
+			"",
+		},
 		{"invalid yaml returns error", "bad.yaml", "", nil, "failed to parse config"},
 		{"directory path returns error", ".", "", nil, "config path is a directory"},
 		{"stat error on file as directory returns error", "config.yaml/subfile.yaml", "", nil, "not a directory"},
