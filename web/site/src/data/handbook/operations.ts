@@ -202,6 +202,7 @@ kubectl taint node kiosk-node role=kiosk:NoSchedule`,
           lead: 'Keep node selectors and tolerations in your private config repository.',
           paragraphs: [
             'Never edit upstream base manifests in the core repository to add host-specific selectors. Define strategic merge patches in your private config repository instead.',
+            'You can also raise the default 2-vCPU resource caps (`RestateDeployment/eri-restate` limits, `ConfigMap/bazel-agent-rc`, `BAZEL_SLOTS_MAX`, CoreDNS `minReplicas`, and scrape/sync intervals) in the same `aerial-config/k8s/cluster-overrides.yaml` file. See **Tuning resource limits and build parallelism** in **Prerequisites & Cluster Bootstrap** for the full table of knobs and copy-paste patches.',
             'Flux CD reconciles the overlay automatically after you push the patch. Kubernetes reschedules stateless pods onto the target nodes immediately.',
             'Existing stateful workloads on `local-path` volumes require data migration before you change placement. For `postgres-19`, add a replica on the storage node and switch over, or restore a backup onto the new node.',
           ],
