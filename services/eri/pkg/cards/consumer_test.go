@@ -685,8 +685,12 @@ func TestSQLStore_ValidationAndClosedDBErrors(t *testing.T) {
 	assert.Error(t, dbErr, "expected RequestSink error on closed db")
 	_, _, dbErr = store.RequestSinkIfSeq(ctx, "k", 0)
 	assert.Error(t, dbErr, "expected RequestSinkIfSeq error on closed db")
-	dbErr = store.RecordDelivery(ctx, "k", "m", 1)
+	dbErr = store.RecordDelivery(ctx, "k", "m", 1, 1)
 	assert.Error(t, dbErr, "expected RecordDelivery error on closed db")
+	dbErr = store.RecordRenderApplied(ctx, "k", 1)
+	assert.Error(t, dbErr, "expected RecordRenderApplied error on closed db")
+	_, dbErr = store.ListPendingRenderCards(ctx, "aerial", 10)
+	assert.Error(t, dbErr, "expected ListPendingRenderCards error on closed db")
 	_, _, dbErr = store.ClearMessageID(ctx, "k", "m")
 	assert.Error(t, dbErr, "expected ClearMessageID error on closed db")
 }
@@ -960,7 +964,7 @@ func TestConsumer_SendAndEditAllowedMentionsAndSuppressNotifications(t *testing.
 	cardWithSteps, err := store.GetCardWithSteps(ctx, "turn:mentions-1")
 	require.NoError(t, err, "GetCardWithSteps")
 	comps := []discordgo.MessageComponent{&discordgo.TextDisplay{Content: "Ping @everyone"}}
-	err = c.deliver(ctx, cardWithSteps.Card, comps)
+	err = c.deliver(ctx, cardWithSteps.Card, comps, cardWithSteps.Card.RenderRequestedSeq)
 	require.NoError(t, err, "deliver send")
 	require.Len(t, disc.sends, 1, "expected 1 send")
 	send := disc.sends[0]
@@ -975,7 +979,7 @@ func TestConsumer_SendAndEditAllowedMentionsAndSuppressNotifications(t *testing.
 	// Second deliver edits the created message and preserves empty AllowedMentions.
 	cardWithSteps, err = store.GetCardWithSteps(ctx, "turn:mentions-1")
 	require.NoError(t, err, "GetCardWithSteps after send")
-	err = c.deliver(ctx, cardWithSteps.Card, comps)
+	err = c.deliver(ctx, cardWithSteps.Card, comps, cardWithSteps.Card.RenderRequestedSeq)
 	require.NoError(t, err, "deliver edit")
 	require.Len(t, disc.edits, 2, "expected 2 edits (post-send + update)")
 	edit := disc.edits[1]
@@ -1016,19 +1020,21 @@ func TestConsumer_MultiAgentIsolation(t *testing.T) {
 	discMiorine := &fakeDiscord{onSend: make(chan struct{}, 2)}
 
 	consAerial, err := NewConsumer(ConsumerConfig{
-		Agent:       "aerial",
-		Store:       store,
-		Bus:         memBus,
-		Discord:     discAerial,
-		ChannelPace: -1,
+		Agent:             "aerial",
+		Store:             store,
+		Bus:               memBus,
+		Discord:           discAerial,
+		ChannelPace:       -1,
+		ReconcileInterval: -1,
 	})
 	require.NoError(t, err, "NewConsumer(aerial)")
 	consMiorine, err := NewConsumer(ConsumerConfig{
-		Agent:       " Miorine ",
-		Store:       store,
-		Bus:         memBus,
-		Discord:     discMiorine,
-		ChannelPace: -1,
+		Agent:             " Miorine ",
+		Store:             store,
+		Bus:               memBus,
+		Discord:           discMiorine,
+		ChannelPace:       -1,
+		ReconcileInterval: -1,
 	})
 	require.NoError(t, err, "NewConsumer(miorine)")
 	err = consAerial.Start(ctx)

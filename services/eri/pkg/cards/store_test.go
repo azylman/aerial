@@ -477,3 +477,91 @@ func TestSQLStore_OwnershipGuardReverseOrdering(t *testing.T) {
 	require.Equal(t, "vanadis-restate", adopted.OwnerSource)
 	require.Nil(t, adopted.CompletedAt)
 }
+
+func TestSQLStore_RenderWatermarkAndPendingList(t *testing.T) {
+	t.Parallel()
+	store := newTestCardStore(t)
+	ctx := context.Background()
+
+	// 1. Insert starts render_requested_seq at 1, render_applied_seq at 0.
+	rec, err := store.UpsertCard(ctx, "turn:wm-1", cardwire.UpsertCardRequest{
+		Agent:     "aerial",
+		ChannelID: "ch-1",
+		Header:    "### Initial",
+		Source:    cardwire.CardSourceVanadisRestate,
+		Steps: []cardwire.UpsertCardStep{
+			{StepKey: "s1", Position: 0, Stage: cardwire.CardStageInProgress, Label: "Step 1"},
+		},
+	})
+	require.NoError(t, err, "UpsertCard insert")
+	require.EqualValues(t, 1, rec.RenderRequestedSeq)
+	require.EqualValues(t, 0, rec.RenderAppliedSeq)
+
+	// 2. Ownership-guard blocked upsert does NOT increment render_requested_seq.
+	blocked, err := store.UpsertCard(ctx, "turn:wm-1", cardwire.UpsertCardRequest{
+		Agent:     "aerial",
+		ChannelID: "ch-1",
+		Header:    "### Stale Checklist",
+		Source:    cardwire.CardSourceChecklist,
+	})
+	require.NoError(t, err, "blocked UpsertCard")
+	require.EqualValues(t, 1, blocked.RenderRequestedSeq)
+
+	// 3. Normal update increments render_requested_seq to 2.
+	rec, err = store.UpsertCard(ctx, "turn:wm-1", cardwire.UpsertCardRequest{
+		Agent:     "aerial",
+		ChannelID: "ch-1",
+		Header:    "### Updated",
+		Source:    cardwire.CardSourceVanadisRestate,
+	})
+	require.NoError(t, err, "UpsertCard update")
+	require.EqualValues(t, 2, rec.RenderRequestedSeq)
+
+	// 4. PatchStep increments render_requested_seq to 3.
+	prose := "Working"
+	rec, err = store.PatchStep(ctx, "turn:wm-1", "s1", cardwire.PatchCardStepRequest{
+		ProseLine: &prose,
+	})
+	require.NoError(t, err, "PatchStep")
+	require.EqualValues(t, 3, rec.RenderRequestedSeq)
+
+	// 5. RequestSink increments both sink_requested_seq and render_requested_seq (4).
+	rec, err = store.RequestSink(ctx, "turn:wm-1")
+	require.NoError(t, err, "RequestSink")
+	require.EqualValues(t, 1, rec.SinkRequestedSeq)
+	require.EqualValues(t, 4, rec.RenderRequestedSeq)
+
+	// 6. RecordDelivery advances render_applied_seq monotonically via GREATEST.
+	require.NoError(t, store.RecordDelivery(ctx, "turn:wm-1", "msg-1", 1, 3))
+	// Out-of-order lower value does not regress render_applied_seq.
+	require.NoError(t, store.RecordRenderApplied(ctx, "turn:wm-1", 2))
+	got, err := store.GetCardWithSteps(ctx, "turn:wm-1")
+	require.NoError(t, err, "GetCardWithSteps")
+	require.EqualValues(t, 3, got.Card.RenderAppliedSeq)
+	require.EqualValues(t, 4, got.Card.RenderRequestedSeq)
+
+	// 7. ClearMessageID increments render_requested_seq to 5.
+	clearedRec, cleared, err := store.ClearMessageID(ctx, "turn:wm-1", "msg-1")
+	require.NoError(t, err, "ClearMessageID")
+	require.True(t, cleared)
+	require.EqualValues(t, 5, clearedRec.RenderRequestedSeq)
+
+	// 8. ListPendingRenderCards returns only pending cards for the requested agent.
+	_, err = store.UpsertCard(ctx, "turn:wm-other-agent", cardwire.UpsertCardRequest{
+		Agent:     "miorine",
+		ChannelID: "ch-2",
+		Header:    "### Other Agent",
+	})
+	require.NoError(t, err, "UpsertCard other agent")
+
+	pending, err := store.ListPendingRenderCards(ctx, "aerial", 50)
+	require.NoError(t, err, "ListPendingRenderCards")
+	require.Len(t, pending, 1)
+	require.Equal(t, "turn:wm-1", pending[0].CardKey)
+
+	// Advancing render_applied_seq to match render_requested_seq removes it from pending list.
+	require.NoError(t, store.RecordRenderApplied(ctx, "turn:wm-1", 5))
+	pending, err = store.ListPendingRenderCards(ctx, "aerial", 50)
+	require.NoError(t, err, "ListPendingRenderCards after converge")
+	require.Empty(t, pending)
+}

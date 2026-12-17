@@ -25,6 +25,7 @@ import (
 const (
 	defaultCardConsumerInitialBackoff = time.Second
 	defaultCardConsumerMaxBackoff     = 30 * time.Second
+	defaultCardPokePublishTimeout     = 3 * time.Second
 )
 
 func startCardConsumer(ctx context.Context, store db.Store, bus pubsub.Bus, dgSession *discordgo.Session, agentName string) func() {
@@ -173,7 +174,7 @@ func registerCardRoutes(mux *http.ServeMux, cardStore cards.Store, busFn func() 
 // publishCardPoke wakes this stack's card consumer after a write. A card that
 // belongs to another agent is skipped and succeeds: the DB row is saved and
 // its writer publishes the wakeup on that agent's subject.
-func publishCardPoke(w http.ResponseWriter, r *http.Request, poker cardPoker, rec cards.CardRecord, source string) bool {
+func publishCardPoke(_ http.ResponseWriter, r *http.Request, poker cardPoker, rec cards.CardRecord, source string) bool {
 	if cardwire.NormalizeCardAgent(rec.Agent) != poker.agent {
 		return true
 	}
@@ -182,9 +183,8 @@ func publishCardPoke(w http.ResponseWriter, r *http.Request, poker cardPoker, re
 		bus = poker.busFn()
 	}
 	if bus == nil {
-		log.Printf("[cards] event bus unavailable for card %s", rec.CardKey)
-		writeErr(w, http.StatusServiceUnavailable, "Event bus unavailable")
-		return false
+		log.Printf("[cards] warning: event bus unavailable for card %s; reconciler will converge", rec.CardKey)
+		return true
 	}
 	poke := cardwire.CardSyncPoke{
 		CardKey:   rec.CardKey,
@@ -192,22 +192,25 @@ func publishCardPoke(w http.ResponseWriter, r *http.Request, poker cardPoker, re
 		ChannelID: rec.ChannelID,
 		Source:    strings.TrimSpace(source),
 	}
-	if err := bus.Publish(r.Context(), cardwire.CardSyncSubject(rec.Agent, rec.CardKey), "", poke); err != nil {
-		log.Printf("[cards] publish sync poke for %s failed: %v", rec.CardKey, err)
-		writeErr(w, http.StatusServiceUnavailable, "Failed to publish card sync event")
-		return false
+	pubCtx, cancel := context.WithTimeout(r.Context(), defaultCardPokePublishTimeout)
+	defer cancel()
+	if err := bus.Publish(pubCtx, cardwire.CardSyncSubject(rec.Agent, rec.CardKey), "", poke); err != nil {
+		log.Printf("[cards] warning: publish sync poke for %s failed (reconciler will converge): %v", rec.CardKey, err)
+		return true
 	}
 	return true
 }
 
 func writeCardResponse(w http.ResponseWriter, rec cards.CardRecord) {
 	httpkit.WriteJSON(w, http.StatusOK, map[string]any{
-		jsonKeyStatus:        "ok",
-		"card_key":           rec.CardKey,
-		"agent":              cardwire.NormalizeCardAgent(rec.Agent),
-		jsonKeyMessageID:     rec.MessageID,
-		"sink_requested_seq": rec.SinkRequestedSeq,
-		"sink_applied_seq":   rec.SinkAppliedSeq,
+		jsonKeyStatus:          "ok",
+		"card_key":             rec.CardKey,
+		"agent":                cardwire.NormalizeCardAgent(rec.Agent),
+		jsonKeyMessageID:       rec.MessageID,
+		"sink_requested_seq":   rec.SinkRequestedSeq,
+		"sink_applied_seq":     rec.SinkAppliedSeq,
+		"render_requested_seq": rec.RenderRequestedSeq,
+		"render_applied_seq":   rec.RenderAppliedSeq,
 	})
 }
 

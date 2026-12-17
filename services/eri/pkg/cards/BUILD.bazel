@@ -27,6 +27,7 @@ go_test(
         "autosink_test.go",
         "consumer_test.go",
         "dedup_test.go",
+        "reconciler_test.go",
         "store_test.go",
     ],
     embed = [":cards"],

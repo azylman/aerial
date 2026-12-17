@@ -26,20 +26,22 @@ var (
 
 // CardRecord represents one row in discord_cards.
 type CardRecord struct {
-	CardKey          string
-	Agent            string
-	ChannelID        string
-	MessageID        string
-	Header           string
-	Banner           string
-	AccentColor      int
-	SinkRequestedSeq int64
-	SinkAppliedSeq   int64
-	OwnerSource      string
-	StartedAt        *time.Time
-	CompletedAt      *time.Time
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	CardKey            string
+	Agent              string
+	ChannelID          string
+	MessageID          string
+	Header             string
+	Banner             string
+	AccentColor        int
+	SinkRequestedSeq   int64
+	SinkAppliedSeq     int64
+	RenderRequestedSeq int64
+	RenderAppliedSeq   int64
+	OwnerSource        string
+	StartedAt          *time.Time
+	CompletedAt        *time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 // StepRecord represents one row in discord_card_steps.
@@ -73,7 +75,9 @@ type Store interface {
 	RequestSink(ctx context.Context, cardKey string) (CardRecord, error)
 	RequestSinkIfSeq(ctx context.Context, cardKey string, expectedSeq int64) (CardRecord, bool, error)
 	GetCardWithSteps(ctx context.Context, cardKey string) (*CardWithSteps, error)
-	RecordDelivery(ctx context.Context, cardKey, messageID string, appliedSinkSeq int64) error
+	RecordDelivery(ctx context.Context, cardKey, messageID string, appliedSinkSeq, appliedRenderSeq int64) error
+	RecordRenderApplied(ctx context.Context, cardKey string, appliedRenderSeq int64) error
+	ListPendingRenderCards(ctx context.Context, agentName string, limit int) ([]CardRecord, error)
 	ClearMessageID(ctx context.Context, cardKey, expectedMessageID string) (CardRecord, bool, error)
 }
 
@@ -88,7 +92,7 @@ func NewSQLStore(db *sql.DB) *SQLStore {
 }
 
 const cardColumns = `card_key, agent, channel_id, message_id, header, banner, accent_color,
-	sink_requested_seq, sink_applied_seq, owner_source, started_at, completed_at, created_at, updated_at`
+	sink_requested_seq, sink_applied_seq, render_requested_seq, render_applied_seq, owner_source, started_at, completed_at, created_at, updated_at`
 
 func scanCardRow(scanner interface{ Scan(dest ...any) error }) (CardRecord, error) {
 	var rec CardRecord
@@ -103,6 +107,8 @@ func scanCardRow(scanner interface{ Scan(dest ...any) error }) (CardRecord, erro
 		&rec.AccentColor,
 		&rec.SinkRequestedSeq,
 		&rec.SinkAppliedSeq,
+		&rec.RenderRequestedSeq,
+		&rec.RenderAppliedSeq,
 		&rec.OwnerSource,
 		&startedAt,
 		&completedAt,
@@ -264,8 +270,8 @@ func (s *SQLStore) UpsertCard(ctx context.Context, cardKey string, req cardwire.
 		rec, txErr = scanCardRow(tx.QueryRowContext(ctx, `
 		INSERT INTO discord_cards (
 			card_key, agent, channel_id, message_id, header, banner,
-			accent_color, started_at, completed_at, owner_source, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CURRENT_TIMESTAMP)
+			accent_color, render_requested_seq, started_at, completed_at, owner_source, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8, $9, $10, CURRENT_TIMESTAMP)
 		ON CONFLICT (card_key) DO UPDATE SET
 			agent = EXCLUDED.agent,
 			channel_id = EXCLUDED.channel_id,
@@ -276,6 +282,7 @@ func (s *SQLStore) UpsertCard(ctx context.Context, cardKey string, req cardwire.
 			header = EXCLUDED.header,
 			banner = EXCLUDED.banner,
 			accent_color = EXCLUDED.accent_color,
+			render_requested_seq = discord_cards.render_requested_seq + 1,
 			started_at = COALESCE(EXCLUDED.started_at, discord_cards.started_at),
 			completed_at = EXCLUDED.completed_at,
 			owner_source = CASE
@@ -402,6 +409,15 @@ func (s *SQLStore) PatchStep(ctx context.Context, cardKey, stepKey string, req c
 		if rows == 0 {
 			return ErrStepNotFound
 		}
+		rec, txErr = scanCardRow(tx.QueryRowContext(ctx, `
+			UPDATE discord_cards
+			SET render_requested_seq = render_requested_seq + 1,
+				updated_at = CURRENT_TIMESTAMP
+			WHERE card_key = $1
+			RETURNING `+cardColumns, cardKey))
+		if txErr != nil {
+			return oops.In(errDomain).With("card_key", cardKey).Wrapf(txErr, "cards: bump render seq %s", cardKey)
+		}
 		return nil
 	})
 	return rec, err
@@ -415,6 +431,7 @@ func (s *SQLStore) requestSink(ctx context.Context, cardKey string, expectedSeq 
 	query := `
 		UPDATE discord_cards
 		SET sink_requested_seq = sink_requested_seq + 1,
+			render_requested_seq = render_requested_seq + 1,
 			updated_at = CURRENT_TIMESTAMP
 		WHERE card_key = $1`
 	args := []any{cardKey}
@@ -518,22 +535,72 @@ func (s *SQLStore) GetCardWithSteps(ctx context.Context, cardKey string) (*CardW
 	return &CardWithSteps{Card: rec, Steps: steps}, nil
 }
 
-// RecordDelivery persists the delivered Discord message_id and advances sink_applied_seq.
-func (s *SQLStore) RecordDelivery(ctx context.Context, cardKey, messageID string, appliedSinkSeq int64) error {
+// RecordDelivery persists the delivered Discord message_id and advances sink_applied_seq and render_applied_seq.
+func (s *SQLStore) RecordDelivery(ctx context.Context, cardKey, messageID string, appliedSinkSeq, appliedRenderSeq int64) error {
 	_, err := s.db.ExecContext(ctx, `
 		UPDATE discord_cards
 		SET message_id = $2,
 			sink_applied_seq = GREATEST(sink_applied_seq, $3),
+			render_applied_seq = GREATEST(render_applied_seq, $4),
 			updated_at = CURRENT_TIMESTAMP
 		WHERE card_key = $1`,
 		strings.TrimSpace(cardKey),
 		strings.TrimSpace(messageID),
 		appliedSinkSeq,
+		appliedRenderSeq,
 	)
 	if err != nil {
 		return oops.In(errDomain).With("card_key", cardKey).Wrapf(err, "cards: record delivery %s", cardKey)
 	}
 	return nil
+}
+
+// RecordRenderApplied advances render_applied_seq monotonically to appliedRenderSeq.
+func (s *SQLStore) RecordRenderApplied(ctx context.Context, cardKey string, appliedRenderSeq int64) error {
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE discord_cards
+		SET render_applied_seq = GREATEST(render_applied_seq, $2)
+		WHERE card_key = $1`,
+		strings.TrimSpace(cardKey),
+		appliedRenderSeq,
+	)
+	if err != nil {
+		return oops.In(errDomain).With("card_key", cardKey).Wrapf(err, "cards: record render applied %s", cardKey)
+	}
+	return nil
+}
+
+// ListPendingRenderCards returns cards for agentName whose render_requested_seq exceeds render_applied_seq.
+func (s *SQLStore) ListPendingRenderCards(ctx context.Context, agentName string, limit int) ([]CardRecord, error) {
+	if limit <= 0 {
+		limit = reconcileBatchLimit
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+cardColumns+`
+		FROM discord_cards
+		WHERE agent = $1 AND render_requested_seq > render_applied_seq
+		ORDER BY updated_at ASC
+		LIMIT $2`,
+		normalizeAgent(agentName),
+		limit,
+	)
+	if err != nil {
+		return nil, oops.In(errDomain).With("agent", agentName).Wrapf(err, "cards: list pending render cards")
+	}
+	defer rows.Close()
+
+	var cards []CardRecord
+	for rows.Next() {
+		rec, scanErr := scanCardRow(rows)
+		if scanErr != nil {
+			return nil, oops.In(errDomain).With("agent", agentName).Wrapf(scanErr, "cards: scan pending render card")
+		}
+		cards = append(cards, rec)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, oops.In(errDomain).With("agent", agentName).Wrapf(err, "cards: iterate pending render cards")
+	}
+	return cards, nil
 }
 
 // ClearMessageID clears a stale Discord message_id (e.g. after Discord 404 Unknown Message)
@@ -544,6 +611,7 @@ func (s *SQLStore) ClearMessageID(ctx context.Context, cardKey, expectedMessageI
 		UPDATE discord_cards
 		SET message_id = '',
 			sink_requested_seq = sink_requested_seq + 1,
+			render_requested_seq = render_requested_seq + 1,
 			updated_at = CURRENT_TIMESTAMP
 		WHERE card_key = $1 AND message_id = $2
 		RETURNING `+cardColumns,

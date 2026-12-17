@@ -42,7 +42,7 @@ func mustMarshalJSON(t *testing.T, v any) []byte {
 	return b
 }
 
-func doCardRequest(t *testing.T, mux *http.ServeMux, method, path string, body []byte, wantStatus int) {
+func doCardRequest(t *testing.T, mux *http.ServeMux, method, path string, body []byte, wantStatus int) *httptest.ResponseRecorder {
 	t.Helper()
 	var req *http.Request
 	if body == nil {
@@ -53,6 +53,7 @@ func doCardRequest(t *testing.T, mux *http.ServeMux, method, path string, body [
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	require.Equal(t, wantStatus, rec.Code, "%s %s status (body: %s)", method, path, rec.Body.String())
+	return rec
 }
 
 func TestCardHandlers_EndToEndAndPublishFailure503(t *testing.T) {
@@ -133,9 +134,13 @@ func TestCardHandlers_EndToEndAndPublishFailure503(t *testing.T) {
 	require.Equal(t, "chunk:c1", bundle.Steps[1].StepKey, "stored steps[1]")
 	require.Equal(t, "Running tests", bundle.Steps[1].ProseLine, "stored steps[1] prose_line")
 
-	// 4. Publish failure must return 503 Service Unavailable (zero fire-and-forget).
+	// 4. Publish failure still returns 200 OK because Postgres already committed render_requested_seq.
 	activeBus = &failingPublishBus{Bus: memBus, err: errors.New("nats down")}
-	doCardRequest(t, mux, http.MethodPost, "/internal/cards/turn:abc/sink", nil, http.StatusServiceUnavailable)
+	sinkResp := doCardRequest(t, mux, http.MethodPost, "/internal/cards/turn:abc/sink", nil, http.StatusOK)
+	var sinkBody map[string]any
+	require.NoError(t, json.Unmarshal(sinkResp.Body.Bytes(), &sinkBody), "decode sink response")
+	assert.EqualValues(t, 4, sinkBody["render_requested_seq"], "render_requested_seq in response")
+	assert.EqualValues(t, 0, sinkBody["render_applied_seq"], "render_applied_seq in response")
 
 	// 5. Unknown card returns 404.
 	activeBus = memBus
@@ -179,7 +184,7 @@ func TestCardHandlers_ValidationAndUnavailableDeps(t *testing.T) {
 	}{
 		{http.MethodPut, "/internal/cards/turn:bad", "{bad", http.StatusBadRequest},
 		{http.MethodPut, "/internal/cards/turn:bad", `{}`, http.StatusBadRequest},
-		{http.MethodPut, "/internal/cards/turn:bad", `{"channel_id":"123"}`, http.StatusServiceUnavailable},
+		{http.MethodPut, "/internal/cards/turn:bad", `{"channel_id":"123"}`, http.StatusOK},
 		{http.MethodPatch, "/internal/cards/turn:bad/steps/s1", "{bad", http.StatusBadRequest},
 		{http.MethodPatch, "/internal/cards/turn:bad/steps/s1", `{}`, http.StatusBadRequest},
 		{http.MethodPatch, "/internal/cards/turn:missing/steps/s1", `{"label":"x"}`, http.StatusNotFound},
