@@ -28,6 +28,7 @@ function makeClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient {
     runTestTurn: vi.fn(),
     provisionClusterHeartbeat: vi.fn(),
     provisionMorningBrief: vi.fn(),
+    provisionWeekAhead: vi.fn(),
     getWebhookStatus: vi.fn(),
     syncWebhooks: vi.fn(),
     ...overrides,

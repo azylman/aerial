@@ -284,6 +284,10 @@ export interface MorningBriefResponse {
   status: string;
 }
 
+export interface WeekAheadResponse {
+  status: string;
+}
+
 export type WebhookSyncStatusKind =
   | 'waiting_for_funnel'
   | 'wired'
@@ -787,6 +791,17 @@ export function parseMorningBriefResponse(value: unknown): MorningBriefResponse 
   const status = asString(value['status']);
   if (status === undefined) {
     throw new Error('Morning brief response missing status');
+  }
+  return { status };
+}
+
+export function parseWeekAheadResponse(value: unknown): WeekAheadResponse {
+  if (!isRecord(value)) {
+    throw new Error('Invalid week ahead response');
+  }
+  const status = asString(value['status']);
+  if (status === undefined) {
+    throw new Error('Week ahead response missing status');
   }
   return { status };
 }

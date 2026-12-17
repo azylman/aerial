@@ -319,6 +319,7 @@ type fakeHaro struct {
 	inboxCalls       int
 	clusterCalls     int
 	lastMorningBrief haroclient.MorningBriefOptions
+	lastWeekAhead    haroclient.WeekAheadOptions
 	socialCalls      int
 	lastSocialOpts   haroclient.SocialWatchOptions
 	defaultChannelID string
@@ -337,6 +338,11 @@ func (f *fakeHaro) ProvisionClusterTelemetryHeartbeat(_ context.Context, _ haroc
 
 func (f *fakeHaro) ProvisionMorningBrief(_ context.Context, opts haroclient.MorningBriefOptions) error {
 	f.lastMorningBrief = opts
+	return f.err
+}
+
+func (f *fakeHaro) ProvisionWeekAhead(_ context.Context, opts haroclient.WeekAheadOptions) error {
+	f.lastWeekAhead = opts
 	return f.err
 }
 

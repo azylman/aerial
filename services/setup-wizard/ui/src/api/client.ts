@@ -18,6 +18,7 @@ import {
   parseStatusResponse,
   parseTestTurnResponse,
   parseWebhookSyncStatusResponse,
+  parseWeekAheadResponse,
   type AddonsResponse,
   type BootstrapRequest,
   type BootstrapResponse,
@@ -44,6 +45,7 @@ import {
   type StatusResponse,
   type TestTurnResponse,
   type WebhookSyncStatusResponse,
+  type WeekAheadResponse,
 } from './schemas';
 
 export class ApiError extends Error {
@@ -84,6 +86,7 @@ export interface SetupApiClient {
   runTestTurn(channelId: string): Promise<TestTurnResponse>;
   provisionClusterHeartbeat(systemChannelId: string, timezone?: string): Promise<ClusterHeartbeatResponse>;
   provisionMorningBrief(channelId: string, timezone?: string, assistantName?: string): Promise<MorningBriefResponse>;
+  provisionWeekAhead(channelId: string, timezone?: string): Promise<WeekAheadResponse>;
   getWebhookStatus(signal?: AbortSignal): Promise<WebhookSyncStatusResponse>;
   syncWebhooks(opts?: { force?: boolean; signal?: AbortSignal }): Promise<WebhookSyncStatusResponse>;
 }
@@ -260,6 +263,13 @@ export function createApiClient(options: ApiClientOptions = {}): SetupApiClient 
       if (assistantName !== undefined) payload.assistant_name = assistantName;
       const { data } = await requestRaw('POST', '/routines/morning-brief', payload);
       return parseMorningBriefResponse(data);
+    },
+
+    async provisionWeekAhead(channelId: string, timezone?: string): Promise<WeekAheadResponse> {
+      const payload: { channel_id: string; timezone?: string } = { channel_id: channelId };
+      if (timezone !== undefined) payload.timezone = timezone;
+      const { data } = await requestRaw('POST', '/routines/week-ahead', payload);
+      return parseWeekAheadResponse(data);
     },
 
     async getWebhookStatus(signal?: AbortSignal): Promise<WebhookSyncStatusResponse> {

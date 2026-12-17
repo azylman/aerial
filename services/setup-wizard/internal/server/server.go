@@ -114,6 +114,7 @@ type HaroClient interface {
 	ProvisionInboxHeartbeat(ctx context.Context, opts haroclient.GoogleHeartbeatOptions) error
 	ProvisionClusterTelemetryHeartbeat(ctx context.Context, opts haroclient.ClusterHeartbeatOptions) error
 	ProvisionMorningBrief(ctx context.Context, opts haroclient.MorningBriefOptions) error
+	ProvisionWeekAhead(ctx context.Context, opts haroclient.WeekAheadOptions) error
 	ProvisionSocialEventWatches(ctx context.Context, opts haroclient.SocialWatchOptions) error
 	DefaultChannelID(ctx context.Context) (string, error)
 }
@@ -264,6 +265,7 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("POST /api/bootstrap/cluster-heartbeat", s.handleClusterHeartbeat)
 	apiMux.HandleFunc("POST /api/test-turn", s.handleTestTurn)
 	apiMux.HandleFunc("POST /api/routines/morning-brief", s.handleMorningBrief)
+	apiMux.HandleFunc("POST /api/routines/week-ahead", s.handleWeekAhead)
 	apiMux.HandleFunc("POST /api/identity", s.handleIdentity)
 	apiMux.HandleFunc("GET /api/engines", s.handleListEngines)
 	apiMux.HandleFunc("POST /api/engines/auth", s.handleEnginesAuth)
