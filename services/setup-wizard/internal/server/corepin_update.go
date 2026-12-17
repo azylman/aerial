@@ -207,30 +207,17 @@ func (s *Server) handleApplyCorePinUpdate(w http.ResponseWriter, r *http.Request
 	}
 
 	currentCommit := ExtractCurrentCorePinCommit(overridesYAML)
+	if currentCommit == "" {
+		writeError(w, http.StatusPreconditionFailed, oops.In(errDomain).New("cannot update core pin because cluster is not pinned to a specific commit"))
+		return
+	}
 	currentTags := ExtractCurrentCorePinTags(corePinYAML)
 	changedServices := DiffCorePinTags(currentTags, snap.Tags)
 
-	files := make(map[string]string)
-	if overridesExists {
-		if patched, changed := PatchClusterOverridesCorePin(overridesYAML, snap.Commit); changed {
-			files[clusterOverridesPath] = patched
-		}
-	}
-
-	renderedCorePin := RenderCorePinConfigMap(snap.Tags)
-	if !corePinExists || corePinYAML != renderedCorePin {
-		files[corePinPath] = renderedCorePin
-	}
-
-	if kustExists {
-		mergedKust, kustChanged, err := addons.MergeKustomizationResources(kustYAML, []string{"core-pin.yaml"})
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, oops.In(errDomain).Wrapf(err, "merge %s", kustomizationYAMLPath))
-			return
-		}
-		if kustChanged {
-			files[kustomizationYAMLPath] = mergedKust
-		}
+	files, err := buildCorePinUpdateFiles(snap, overridesYAML, overridesExists, corePinYAML, corePinExists, kustYAML, kustExists)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
 	}
 
 	if len(files) == 0 {
@@ -273,4 +260,37 @@ func (s *Server) handleApplyCorePinUpdate(w http.ResponseWriter, r *http.Request
 		ChangedServices: changedServices,
 		PR:              &pr,
 	})
+}
+
+func buildCorePinUpdateFiles(
+	snap CorePinSnapshot,
+	overridesYAML string,
+	overridesExists bool,
+	corePinYAML string,
+	corePinExists bool,
+	kustYAML string,
+	kustExists bool,
+) (map[string]string, error) {
+	files := make(map[string]string)
+	if overridesExists {
+		if patched, changed := PatchClusterOverridesCorePin(overridesYAML, snap.Commit); changed {
+			files[clusterOverridesPath] = patched
+		}
+	}
+
+	renderedCorePin := RenderCorePinConfigMap(snap.Tags)
+	if !corePinExists || corePinYAML != renderedCorePin {
+		files[corePinPath] = renderedCorePin
+	}
+
+	if kustExists {
+		mergedKust, kustChanged, err := addons.MergeKustomizationResources(kustYAML, []string{"core-pin.yaml"})
+		if err != nil {
+			return nil, oops.In(errDomain).Wrapf(err, "merge %s", kustomizationYAMLPath)
+		}
+		if kustChanged {
+			files[kustomizationYAMLPath] = mergedKust
+		}
+	}
+	return files, nil
 }

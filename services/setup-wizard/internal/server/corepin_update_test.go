@@ -540,6 +540,14 @@ func TestHandleApplyCorePinUpdate_ErrorPaths(t *testing.T) {
 			wantStatus: http.StatusBadGateway,
 		},
 		{
+			name:       "unpinned cluster returns 412",
+			body:       `{}`,
+			appID:      123,
+			corePin:    &fakeCorePinFetcher{snap: CorePinSnapshot{Commit: testCoreSHA2, Tags: map[string]string{"TAG_AERIAL_ERI": testCoreSHA2}}},
+			gh:         &fakeGitHubApp{existingFiles: map[string]string{clusterOverridesPath: testUnpinnedOverridesYAML}},
+			wantStatus: http.StatusPreconditionFailed,
+		},
+		{
 			name:       "create config pr error returns 502",
 			body:       `{}`,
 			appID:      123,
