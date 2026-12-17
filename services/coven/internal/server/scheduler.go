@@ -459,15 +459,17 @@ func (c *CovenThread) applyBatch(ctx restate.ObjectContext, threadID, agent stri
 			return err
 		}
 	}
-	if len(payload.ProactivePreferences) > 0 && c.worker.haroURL != "" {
-		if _, err := restatekit.RunInSpan(ctx, "coven.extract.apply", func(stepCtx context.Context, rc restate.RunContext) (struct{}, error) {
-			haroClient := c.worker.haroHTTPClient
-			if haroClient == nil {
-				haroClient = c.worker.httpClient
+	if c.worker.haroURL != "" {
+		for _, pref := range payload.ProactivePreferences {
+			if _, err := restatekit.RunInSpan(ctx, "coven.extract.apply", func(stepCtx context.Context, rc restate.RunContext) (struct{}, error) {
+				haroClient := c.worker.haroHTTPClient
+				if haroClient == nil {
+					haroClient = c.worker.httpClient
+				}
+				return struct{}{}, classifyExtractError(pushExtractedProactivePreferences(stepCtx, haroClient, c.worker.haroURL, agent, []ExtractedProactivePref{pref}))
+			}, restate.WithName("push-proactive-pref")); err != nil {
+				return err
 			}
-			return struct{}{}, classifyExtractError(pushExtractedProactivePreferences(stepCtx, haroClient, c.worker.haroURL, agent, payload.ProactivePreferences))
-		}, restate.WithName("push-proactive-prefs")); err != nil {
-			return err
 		}
 	}
 	procedural := payload.ProceduralCandidates

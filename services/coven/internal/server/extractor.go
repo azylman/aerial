@@ -1326,6 +1326,12 @@ func pushExtractedProactivePreferences(ctx context.Context, httpClient *http.Cli
 		if readErr != nil {
 			slog.WarnContext(ctx, "[Memory] failed to read haro proactive preference response", "endpoint", endpoint, "error", readErr)
 		}
+		if resp.StatusCode >= http.StatusBadRequest && resp.StatusCode < http.StatusInternalServerError &&
+			resp.StatusCode != http.StatusRequestTimeout && resp.StatusCode != http.StatusTooManyRequests {
+			slog.WarnContext(ctx, "[Memory] skipping dream_inferred proactive preference rejected by haro with non-retryable 4xx",
+				"endpoint", endpoint, "scope", scope, "status_code", resp.StatusCode, "body", strings.TrimSpace(string(respBody)))
+			continue
+		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			slog.WarnContext(ctx, "[Memory] haro rejected dream_inferred proactive preference", "endpoint", endpoint, "status_code", resp.StatusCode, "body", strings.TrimSpace(string(respBody)))
 			return oops.In(errDomain).With("status_code", resp.StatusCode).Errorf("haro POST /preferences returned status %d: %s", resp.StatusCode, strings.TrimSpace(string(respBody)))

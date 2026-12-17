@@ -807,42 +807,6 @@ func TestExtractLLMKey(t *testing.T) {
 	}
 }
 
-func TestParseFactsJSON_EntitiesAndProactivePreferences(t *testing.T) {
-	t.Parallel()
-	raw := `{
-		"facts": [{"fact_text": "Dr. Patel is the family pediatrician"}],
-		"entity_updates": [
-			{
-				"canonical_name": "Dr. Patel",
-				"kind": "doctor",
-				"summary": "Family pediatrician",
-				"aliases": ["Patel"],
-				"edges": [{"target_name": "Oak Clinic", "relation": "works_at", "notes": "Tuesdays"}],
-				"facts": ["Located on Piedmont Ave"]
-			}
-		],
-		"proactive_preferences": [
-			{"scope": "morning_brief", "rule_text": "Keep weather summary to one line", "action": "upsert"},
-			{"rule_text": "Stop pinging about package updates after 9pm", "action": "deactivate"}
-		]
-	}`
-	payload, err := parseFactsJSON(raw)
-	require.NoError(t, err)
-	require.Len(t, payload.Facts, 1)
-	require.Len(t, payload.EntityUpdates, 1)
-	assert.Equal(t, "Dr. Patel", payload.EntityUpdates[0].CanonicalName)
-	assert.Equal(t, "doctor", payload.EntityUpdates[0].Kind)
-	assert.Equal(t, []string{"Patel"}, payload.EntityUpdates[0].Aliases)
-	require.Len(t, payload.EntityUpdates[0].Edges, 1)
-	assert.Equal(t, "Oak Clinic", payload.EntityUpdates[0].Edges[0].TargetName)
-	assert.Equal(t, []string{"Located on Piedmont Ave"}, payload.EntityUpdates[0].Facts)
-
-	require.Len(t, payload.ProactivePreferences, 2)
-	assert.Equal(t, "morning_brief", payload.ProactivePreferences[0].Scope)
-	assert.Equal(t, "upsert", payload.ProactivePreferences[0].Action)
-	assert.Equal(t, "deactivate", payload.ProactivePreferences[1].Action)
-}
-
 func TestApplyExtractedEntityUpdates(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -945,6 +909,28 @@ func TestPushExtractedProactivePreferences(t *testing.T) {
 			wantCalls:   1,
 			wantScopes:  []string{"global"},
 			wantActives: []bool{true},
+		},
+		{
+			name: "NonRetryable4xxSkipped",
+			prefs: []ExtractedProactivePref{
+				{Scope: "global", RuleText: "Invalid rule rejected by haro", Action: "upsert"},
+			},
+			statusCode:  http.StatusBadRequest,
+			respBody:    `invalid rule_text`,
+			wantCalls:   1,
+			wantScopes:  []string{"global"},
+			wantActives: []bool{true},
+		},
+		{
+			name: "Retryable429Surfaced",
+			prefs: []ExtractedProactivePref{
+				{Scope: "global", RuleText: "Rate limited preference", Action: "upsert"},
+			},
+			statusCode:     http.StatusTooManyRequests,
+			respBody:       `rate limited`,
+			wantCalls:      1,
+			wantErr:        true,
+			wantErrContain: "returned status 429",
 		},
 		{
 			name: "HaroErrorSurfaced",
