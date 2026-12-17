@@ -504,11 +504,30 @@ func valueHitsExcept(obj int, data []byte, allowed []string) []pushHit {
 	return hits
 }
 
+func isCanonicalRFC1918Supernet(text string, start, _ int) bool {
+	rest := text[start:]
+	for _, cidr := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"} {
+		if !strings.HasPrefix(rest, cidr) {
+			continue
+		}
+		if len(rest) == len(cidr) {
+			return true
+		}
+		next := rest[len(cidr)]
+		return next < '0' || next > '9'
+	}
+	return false
+}
+
 func regexHits(obj int, text string, rules []PatternRule) []pushHit {
 	var hits []pushHit
 	for _, p := range rules {
 		seen := map[string]bool{}
-		for _, m := range p.Regex.FindAllString(text, -1) {
+		for _, idx := range p.Regex.FindAllStringIndex(text, -1) {
+			if p.Category == categoryPrivateIPv4 && isCanonicalRFC1918Supernet(text, idx[0], idx[1]) {
+				continue
+			}
+			m := text[idx[0]:idx[1]]
 			if seen[m] {
 				continue
 			}

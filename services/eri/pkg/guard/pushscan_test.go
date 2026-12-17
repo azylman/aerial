@@ -314,6 +314,21 @@ func scanReceivePackSecretCases(public, private, allowCfg, allowAll PushScanPoli
 		},
 		{name: "binary blob skips regex", body: pushBody(lit(packBlob, "\x00\x01 10.2.3.4")), policy: public},
 		{
+			name:   "canonical rfc1918 supernet cidrs allowed in public manifest",
+			body:   pushBody(literalFilePush("k8s/netpol.yaml", "except:\n  - 10.0.0.0/8\n  - 172.16.0.0/12\n  - 192.168.0.0/16\n", "add netpol")...),
+			policy: public,
+		},
+		{
+			name:   "narrower and malformed rfc1918 cidrs still blocked in public manifest",
+			body:   pushBody(literalFilePush("k8s/netpol.yaml", "except:\n  - 10.42.0.0/16\n  - 10.0.0.0/24\n  - 192.168.1.0/24\n  - 10.0.0.0\n  - 10.0.0.0/80\n", "add netpol")...),
+			policy: public,
+			want: []Violation{
+				{Category: "PrivateIPv4", File: "k8s/netpol.yaml", LineNum: 2, Sample: "10.42.0.0"},
+				{Category: "PrivateIPv4", File: "k8s/netpol.yaml", LineNum: 3, Sample: "10.0.0.0"},
+				{Category: "PrivateIPv4", File: "k8s/netpol.yaml", LineNum: 4, Sample: "192.168.1.0"},
+			},
+		},
+		{
 			name: "ref delta against in-pack delta", body: pushBody(deltaFilePush("c.txt", "base\nmore\nip 10.7.7.7\n",
 				refDelta(fixtureSHA("blob", "base\nmore\n"), deltaOf(10, 22, copyOp(0, 10), insertOp("ip 10.7.7.7\n"))),
 				ofsBase, ofsDelta(0, deltaOf(5, 10, copyOp(0, 5), insertOp("more\n"))))...), policy: public,
@@ -464,6 +479,47 @@ func TestScanPayload(t *testing.T) {
 		{name: "allowed secret value never drops value hit for file payload", data: "dummy-payload-secret", filePath: "docs/key.md", policy: PushScanPolicy{AllowedSecretValues: []string{"dummy-payload-secret"}}, want: []Violation{{Category: "InfisicalSecret", File: "docs/key.md", LineNum: 1, Sample: "du***et"}}},
 		{name: "non-matching allowed secret value retains value hit on request body", data: `{"body":"dummy-payload-secret"}`, policy: PushScanPolicy{AllowedSecretValues: []string{"other-secret-value"}}, want: []Violation{{Category: "InfisicalSecret", File: "request body", LineNum: 1, Sample: "du***et"}}},
 		{name: "binary payload skips regex", data: "\x00 10.4.4.4", filePath: "img.bin", policy: public},
+		{
+			name:     "canonical rfc1918 supernet cidrs allowed in public manifest",
+			data:     "except:\n  - 10.0.0.0/8\n  - 172.16.0.0/12\n  - 192.168.0.0/16\n",
+			filePath: "k8s/netpol.yaml",
+			policy:   public,
+		},
+		{
+			name:     "narrower subnet 10.42.0.0/16 blocked in public manifest",
+			data:     "except:\n  - 10.42.0.0/16\n",
+			filePath: "k8s/netpol.yaml",
+			policy:   public,
+			want:     []Violation{{Category: "PrivateIPv4", File: "k8s/netpol.yaml", LineNum: 2, Sample: "10.42.0.0"}},
+		},
+		{
+			name:     "narrower subnet 10.0.0.0/24 blocked in public manifest",
+			data:     "except:\n  - 10.0.0.0/24\n",
+			filePath: "k8s/netpol.yaml",
+			policy:   public,
+			want:     []Violation{{Category: "PrivateIPv4", File: "k8s/netpol.yaml", LineNum: 2, Sample: "10.0.0.0"}},
+		},
+		{
+			name:     "narrower subnet 192.168.1.0/24 blocked in public manifest",
+			data:     "except:\n  - 192.168.1.0/24\n",
+			filePath: "k8s/netpol.yaml",
+			policy:   public,
+			want:     []Violation{{Category: "PrivateIPv4", File: "k8s/netpol.yaml", LineNum: 2, Sample: "192.168.1.0"}},
+		},
+		{
+			name:     "bare network address 10.0.0.0 blocked in public manifest",
+			data:     "host: 10.0.0.0\n",
+			filePath: "k8s/netpol.yaml",
+			policy:   public,
+			want:     []Violation{{Category: "PrivateIPv4", File: "k8s/netpol.yaml", LineNum: 1, Sample: "10.0.0.0"}},
+		},
+		{
+			name:     "invalid prefix extension 10.0.0.0/80 blocked in public manifest",
+			data:     "except:\n  - 10.0.0.0/80\n",
+			filePath: "k8s/netpol.yaml",
+			policy:   public,
+			want:     []Violation{{Category: "PrivateIPv4", File: "k8s/netpol.yaml", LineNum: 2, Sample: "10.0.0.0"}},
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
