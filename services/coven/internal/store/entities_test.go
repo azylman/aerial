@@ -155,13 +155,21 @@ func TestSQLStore_GetFactProvenance(t *testing.T) {
 	require.Len(t, prov.LinkedEntities, 1)
 	assert.Equal(t, "Alex", prov.LinkedEntities[0].EntityName)
 
-	// In-place UpdateFact records self-reference; cycle guard must terminate cleanly.
+	// In-place UpdateFact leaves superseded_from_id nil rather than writing a self-reference.
 	require.NoError(t, s.UpdateFact(ctx, f1, "User drinks espresso", angleEmbedding(30)))
 	prov1, err := s.GetFactProvenance(ctx, f1)
 	require.NoError(t, err)
-	require.NotNil(t, prov1.Fact.SupersededFromID)
-	assert.Equal(t, f1, *prov1.Fact.SupersededFromID)
+	assert.Nil(t, prov1.Fact.SupersededFromID)
 	assert.Empty(t, prov1.SupersessionChain)
+
+	// Cycle guard terminates cleanly even if a row points at itself.
+	_, err = db.ExecContext(ctx, `UPDATE facts SET superseded_from_id = $1 WHERE id = $1`, f1)
+	require.NoError(t, err)
+	provCycle, err := s.GetFactProvenance(ctx, f1)
+	require.NoError(t, err)
+	require.NotNil(t, provCycle.Fact.SupersededFromID)
+	assert.Equal(t, f1, *provCycle.Fact.SupersededFromID)
+	assert.Empty(t, provCycle.SupersessionChain)
 
 	// Missing fact returns ErrFactNotFound.
 	_, err = s.GetFactProvenance(ctx, 999999)

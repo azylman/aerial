@@ -359,7 +359,7 @@ func (s *SQLStore) UpdateFact(ctx context.Context, id int64, factText string, em
 	if len(embedding) != ExpectedEmbeddingDim {
 		return oops.In(errDomain).Errorf("invalid embedding dimension: expected %d, got %d", ExpectedEmbeddingDim, len(embedding))
 	}
-	query := `UPDATE facts SET fact_text = $1, embedding = $2, last_reinforced_at = NOW(), reinforce_count = COALESCE(reinforce_count, 1) + 1, superseded_from_id = COALESCE(superseded_from_id, id) WHERE id = $3`
+	query := `UPDATE facts SET fact_text = $1, embedding = $2, last_reinforced_at = NOW(), reinforce_count = COALESCE(reinforce_count, 1) + 1 WHERE id = $3`
 	return s.execFactMutation(ctx, "update", query, factText, pgvector.NewVector(embedding), id)
 }
 

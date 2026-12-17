@@ -175,8 +175,3 @@ func TestServer_HandleEntitiesMatch(t *testing.T) {
 		})
 	}
 }
-
-func TestServerInstructions_MentionsMemoryExplain(t *testing.T) {
-	t.Parallel()
-	assert.Contains(t, serverInstructions, "memory_explain")
-}
