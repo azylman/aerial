@@ -52,8 +52,9 @@ data:
     vikunja_url: "http://docket-store.default.svc.cluster.local:3456"
     default_project_id: 1
     ollama:
-      base_url: "http://senses.default.svc.cluster.local:8880"
-      model: "bge-small-en-v1.5"
+      base_url: "http://embeddings.aerial"
+      model: "BAAI/bge-small-en-v1.5"
+      api_format: "openai"
   docket-schema.sql: |
     ALTER TABLE tasks ADD COLUMN IF NOT EXISTS resolution TEXT NOT NULL DEFAULT '';
     ALTER TABLE tasks ADD COLUMN IF NOT EXISTS embedding vector(384);

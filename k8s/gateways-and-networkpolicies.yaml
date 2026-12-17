@@ -975,3 +975,29 @@ spec:
       app.kubernetes.io/name: setup-wizard
   policyTypes:
     - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: embeddings-ingress-netpol
+  namespace: default
+spec:
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - coven
+                  - docket-mcp
+                  - vmsingle
+                  - gatus
+      ports:
+        - port: 8080
+          protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: embeddings
+  policyTypes:
+    - Ingress
