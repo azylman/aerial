@@ -25,20 +25,36 @@ func TestNewDynamicClient_TableDriven(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name        string
-		cfg         Config
-		nilCfgFn    bool
-		wantBaseURL string
+		name          string
+		cfg           Config
+		nilCfgFn      bool
+		wantBaseURL   string
+		wantAPIFormat string
 	}{
-		{"static default values", Config{}, false, ""},
+		{"static default values", Config{}, false, "", APIFormatOllama},
 		{
 			"static custom base url with trailing slash",
 			Config{BaseURL: "http://senses.aerial:8080/", Model: "nomic-embed-text", NumCtx: 1024},
 			false,
 			"http://senses.aerial:8080",
+			APIFormatOllama,
 		},
-		{"dynamic with nil func", Config{}, true, ""},
-		{"dynamic with valid func", Config{BaseURL: "http://pjev.aerial:8080"}, false, "http://pjev.aerial:8080"},
+		{
+			"normalizes openai api format",
+			Config{BaseURL: "http://embeddings.aerial", APIFormat: "  OpenAI  "},
+			false,
+			"http://embeddings.aerial",
+			APIFormatOpenAI,
+		},
+		{
+			"normalizes ollama api format",
+			Config{BaseURL: "http://senses.aerial:8080", APIFormat: "OLLAMA"},
+			false,
+			"http://senses.aerial:8080",
+			APIFormatOllama,
+		},
+		{"dynamic with nil func", Config{}, true, "", APIFormatOllama},
+		{"dynamic with valid func", Config{BaseURL: "http://pjev.aerial:8080"}, false, "http://pjev.aerial:8080", APIFormatOllama},
 	}
 
 	for _, tc := range tests {
@@ -52,7 +68,9 @@ func TestNewDynamicClient_TableDriven(t *testing.T) {
 				client = NewDynamicClient(func() Config { return tc.cfg })
 			}
 
-			assert.Equal(t, tc.wantBaseURL, client.config().BaseURL, "config().BaseURL")
+			gotCfg := client.config()
+			assert.Equal(t, tc.wantBaseURL, gotCfg.BaseURL, "config().BaseURL")
+			assert.Equal(t, tc.wantAPIFormat, gotCfg.APIFormat, "config().APIFormat")
 		})
 	}
 }
@@ -60,6 +78,7 @@ func TestNewDynamicClient_TableDriven(t *testing.T) {
 type embeddingGuardCase struct {
 	name          string
 	text          string
+	apiFormat     string
 	emptyBaseURL  bool
 	nilHTTPClient bool
 	rt            http.RoundTripper
@@ -74,6 +93,7 @@ func TestGenerateEmbedding_GuardsAndTransport(t *testing.T) {
 	tests := []embeddingGuardCase{
 		{name: "empty text validation error", text: "   ", wantErrSubstr: "text cannot be empty"},
 		{name: "unconfigured base URL fails fast with zero network IO", text: "test prompt", emptyBaseURL: true, wantErrSubstr: "ollama base URL is not configured"},
+		{name: "unsupported api_format fails fast with zero network IO", text: "test prompt", apiFormat: "bedrock", wantErrSubstr: "unsupported api_format"},
 		{name: "default http client fallback when nil", text: "default client check", nilHTTPClient: true, wantEmbedding: []float32{0.77}},
 		{name: "transport error surfaces as request error", text: "test prompt", rt: errRoundTripper{}, wantErrSubstr: "request error"},
 		{name: "canceled context aborts immediately before call", text: "context cancellation", cancelCtx: true, wantErrSubstr: "context canceled"},
@@ -99,7 +119,7 @@ func TestGenerateEmbedding_GuardsAndTransport(t *testing.T) {
 				baseURL = ""
 			}
 			client := NewDynamicClient(func() Config {
-				return Config{BaseURL: baseURL}
+				return Config{BaseURL: baseURL, APIFormat: tc.apiFormat}
 			})
 			switch {
 			case tc.rt != nil:
@@ -123,6 +143,7 @@ func TestGenerateEmbedding_GuardsAndTransport(t *testing.T) {
 
 type generateEmbeddingTestCase struct {
 	name          string
+	apiFormat     string
 	text          string
 	isQuery       bool
 	maxRetries    int
@@ -136,25 +157,52 @@ type generateEmbeddingTestCase struct {
 	wantAttempts  int
 }
 
+func checkQueryPrefix(w http.ResponseWriter, r *http.Request, apiFormat string) bool {
+	if apiFormat == APIFormatOpenAI {
+		var req openAIEmbeddingRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return false
+		}
+		if !strings.HasPrefix(req.Input, "query: ") {
+			http.Error(w, `expected input to have prefix "query: "`, http.StatusBadRequest)
+			return false
+		}
+		return true
+	}
+	var req embeddingRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return false
+	}
+	if !strings.HasPrefix(req.Prompt, "query: ") {
+		http.Error(w, `expected prompt to have prefix "query: "`, http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
 func runGenerateEmbeddingCase(t *testing.T, tc generateEmbeddingTestCase) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	wantPath := "/api/embeddings"
+	if tc.apiFormat == APIFormatOpenAI {
+		wantPath = "/v1/embeddings"
+	}
+
 	var attemptCount int64
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		idx := atomic.AddInt64(&attemptCount, 1)
 
-		if tc.isQuery {
-			var req embeddingRequest
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
-			}
-			if !strings.HasPrefix(req.Prompt, "query: ") {
-				http.Error(w, `expected prompt to have prefix "query: "`, http.StatusBadRequest)
-				return
-			}
+		if r.URL.Path != wantPath {
+			http.Error(w, "unexpected path "+r.URL.Path, http.StatusNotFound)
+			return
+		}
+
+		if tc.isQuery && !checkQueryPrefix(w, r, tc.apiFormat) {
+			return
 		}
 
 		if tc.cancelInDelay && idx == 1 {
@@ -179,6 +227,7 @@ func runGenerateEmbeddingCase(t *testing.T, tc generateEmbeddingTestCase) {
 		return Config{
 			BaseURL:     server.URL,
 			QueryPrefix: "query: ",
+			APIFormat:   tc.apiFormat,
 		}
 	})
 	client.SetHTTPClient(server.Client())
@@ -238,6 +287,38 @@ func TestGenerateEmbedding_TableDriven(t *testing.T) {
 		{
 			name: "cancel during retry delay", text: "cancel in retry delay", maxRetries: 2, retryDelay: 200 * time.Millisecond, cancelInDelay: true,
 			failAttempts: 2, handlerStatus: http.StatusInternalServerError, handlerBody: `{"error":"fail"}`, wantErrSubstr: "context canceled", wantAttempts: 1,
+		},
+		{
+			name: "openai successful embedding standard text", apiFormat: APIFormatOpenAI, text: "search document query", maxRetries: 1,
+			handlerBody: `{"data": [{"embedding": [0.1, 0.2, 0.3]}]}`, wantEmbedding: []float32{0.1, 0.2, 0.3}, wantAttempts: 1,
+		},
+		{
+			name: "openai successful embedding query prefix", apiFormat: APIFormatOpenAI, text: "semantic search target", isQuery: true, maxRetries: 1,
+			handlerBody: `{"data": [{"embedding": [0.5, 0.6]}]}`, wantEmbedding: []float32{0.5, 0.6}, wantAttempts: 1,
+		},
+		{
+			name: "openai client 400 error returns immediately without retry", apiFormat: APIFormatOpenAI, text: "invalid payload", maxRetries: 3,
+			handlerStatus: http.StatusBadRequest, handlerBody: `{"error":{"message":"bad request"}}`, wantErrSubstr: "openai HTTP 400", wantAttempts: 1,
+		},
+		{
+			name: "openai server 500 error retries and succeeds", apiFormat: APIFormatOpenAI, text: "retry openai", maxRetries: 2, retryDelay: time.Microsecond,
+			failAttempts: 1, handlerBody: `{"data": [{"embedding": [0.42]}]}`, wantEmbedding: []float32{0.42}, wantAttempts: 2,
+		},
+		{
+			name: "openai empty data slice retried", apiFormat: APIFormatOpenAI, text: "empty data", maxRetries: 1,
+			handlerBody: `{"data": []}`, wantErrSubstr: "empty embedding returned", wantAttempts: 2,
+		},
+		{
+			name: "openai empty embedding slice retried", apiFormat: APIFormatOpenAI, text: "empty embedding", maxRetries: 1,
+			handlerBody: `{"data": [{"embedding": []}]}`, wantErrSubstr: "empty embedding returned", wantAttempts: 2,
+		},
+		{
+			name: "openai explicit error message retried", apiFormat: APIFormatOpenAI, text: "model error", maxRetries: 1,
+			handlerBody: `{"error": {"message": "model unavailable"}}`, wantErrSubstr: "openai error: model unavailable", wantAttempts: 2,
+		},
+		{
+			name: "openai malformed json response", apiFormat: APIFormatOpenAI, text: "bad json", maxRetries: 1,
+			handlerBody: `not-valid-json`, wantErrSubstr: "failed to parse JSON", wantAttempts: 2,
 		},
 	}
 

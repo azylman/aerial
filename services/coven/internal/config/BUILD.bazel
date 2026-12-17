@@ -9,6 +9,7 @@ go_library(
     deps = [
         "//pkg/httpkit",
         "//pkg/k8sauth",
+        "//pkg/ollama",
         "//pkg/pgutil",
         "//pkg/strutil",
         "@com_github_samber_oops//:go_default_library",

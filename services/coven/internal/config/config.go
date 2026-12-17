@@ -11,6 +11,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
+	"github.com/azylman/aerial/pkg/ollama"
 	"github.com/azylman/aerial/pkg/pgutil"
 	"github.com/azylman/aerial/pkg/strutil"
 )
@@ -67,12 +68,7 @@ func ResolveConfigPath(fallbackPath string) string {
 }
 
 // OllamaConfig defines Ollama embedding client settings.
-type OllamaConfig struct {
-	BaseURL     string `yaml:"base_url"`
-	Model       string `yaml:"model"`
-	QueryPrefix string `yaml:"query_prefix"`
-	NumCtx      int    `yaml:"num_ctx"`
-}
+type OllamaConfig = ollama.Config
 
 // DefaultStack is the stack every coven serves when no stack is configured (K8s N2).
 const DefaultStack = "aerial"
@@ -239,16 +235,9 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 	if err = validateSkillSynthesisConfig(role, prRegisterURL, customSkillsDir, configRepoOwner, configRepoName, cleanPath); err != nil {
 		return nil, err
 	}
-	ollamaBaseURL := strings.TrimSpace(ycfg.Ollama.BaseURL)
-	if ollamaBaseURL == "" {
-		return nil, oops.In(errDomain).Errorf("config: ollama.base_url is required in %s", cleanPath)
-	}
-	ollamaModel := strings.TrimSpace(ycfg.Ollama.Model)
-	if ollamaModel == "" {
-		return nil, oops.In(errDomain).Errorf("config: ollama.model is required in %s", cleanPath)
-	}
-	if ycfg.Ollama.NumCtx <= 0 {
-		return nil, oops.In(errDomain).Errorf("config: ollama.num_ctx must be positive in %s", cleanPath)
+	ollamaCfg, err := validateOllamaConfig(ycfg.Ollama, cleanPath)
+	if err != nil {
+		return nil, err
 	}
 
 	envDB, err := pgutil.BuildPostgresDSN(getenv, "aerial")
@@ -316,13 +305,37 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 		TranscriptsURL:          strings.TrimSpace(transcriptsURL),
 		ExtractTimeoutSeconds:   ycfg.ExtractTimeout,
 		ExtractMaxSteps:         ycfg.ExtractMaxSteps,
-		Ollama: OllamaConfig{
-			BaseURL:     ollamaBaseURL,
-			Model:       ollamaModel,
-			QueryPrefix: ycfg.Ollama.QueryPrefix,
-			NumCtx:      ycfg.Ollama.NumCtx,
-		},
-		Auth: authCfg,
+		Ollama:                  ollamaCfg,
+		Auth:                    authCfg,
+	}, nil
+}
+
+func validateOllamaConfig(cfg OllamaConfig, cleanPath string) (OllamaConfig, error) {
+	baseURL := strings.TrimSpace(cfg.BaseURL)
+	if baseURL == "" {
+		return OllamaConfig{}, oops.In(errDomain).Errorf("config: ollama.base_url is required in %s", cleanPath)
+	}
+	model := strings.TrimSpace(cfg.Model)
+	if model == "" {
+		return OllamaConfig{}, oops.In(errDomain).Errorf("config: ollama.model is required in %s", cleanPath)
+	}
+	if cfg.NumCtx <= 0 {
+		return OllamaConfig{}, oops.In(errDomain).Errorf("config: ollama.num_ctx must be positive in %s", cleanPath)
+	}
+	apiFormat := strings.ToLower(strings.TrimSpace(cfg.APIFormat))
+	switch apiFormat {
+	case "":
+		apiFormat = ollama.APIFormatOllama
+	case ollama.APIFormatOllama, ollama.APIFormatOpenAI:
+	default:
+		return OllamaConfig{}, oops.In(errDomain).Errorf("config: ollama.api_format must be %q or %q in %s", ollama.APIFormatOllama, ollama.APIFormatOpenAI, cleanPath)
+	}
+	return OllamaConfig{
+		BaseURL:     baseURL,
+		Model:       model,
+		QueryPrefix: cfg.QueryPrefix,
+		NumCtx:      cfg.NumCtx,
+		APIFormat:   apiFormat,
 	}, nil
 }
 

@@ -26,17 +26,19 @@ type Client struct {
 	model       string
 	queryPrefix string
 	numCtx      int
+	apiFormat   string
 }
 
 // NewOllamaClient creates a new Client configured from OllamaConfig.
 func NewOllamaClient(cfg *config.OllamaConfig) *Client {
-	var baseURL, model, queryPrefix string
+	var baseURL, model, queryPrefix, apiFormat string
 	var numCtx int
 	if cfg != nil {
 		baseURL = strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
 		model = strings.TrimSpace(cfg.Model)
 		queryPrefix = cfg.QueryPrefix
 		numCtx = cfg.NumCtx
+		apiFormat = strings.ToLower(strings.TrimSpace(cfg.APIFormat))
 	}
 	if model == "" {
 		model = config.DefaultOllamaModel
@@ -53,6 +55,7 @@ func NewOllamaClient(cfg *config.OllamaConfig) *Client {
 		model:       model,
 		queryPrefix: queryPrefix,
 		numCtx:      numCtx,
+		apiFormat:   apiFormat,
 	}
 	c.Client = ollama.NewDynamicClient(func() ollama.Config {
 		return ollama.Config{
@@ -60,6 +63,7 @@ func NewOllamaClient(cfg *config.OllamaConfig) *Client {
 			Model:       c.model,
 			QueryPrefix: c.queryPrefix,
 			NumCtx:      c.numCtx,
+			APIFormat:   c.apiFormat,
 		}
 	})
 	c.SetHTTPClient(httpClient)

@@ -71,6 +71,7 @@ func covenConfigFields(cfg *Config) map[string]string {
 		"ExtractTimeout":          cfg.ExtractTimeout().String(),
 		"ExtractBatchLimit":       strconv.Itoa(cfg.ExtractBatchLimit()),
 		"Auth.Enabled":            strconv.FormatBool(cfg.Auth.Enabled),
+		"Ollama.APIFormat":        cfg.Ollama.APIFormat,
 	}
 }
 
@@ -372,6 +373,26 @@ var covenLoadConfigCases = []struct {
 		name:    "zero ollama num_ctx returns error",
 		yaml:    covenConfigSwap(covenDarkBaseConfig, "num_ctx: 512", "num_ctx: 0"),
 		wantErr: "config: ollama.num_ctx must be positive in ",
+	},
+	{
+		name: "omitted ollama api_format defaults to ollama",
+		yaml: covenDarkBaseConfig,
+		want: map[string]string{"Ollama.APIFormat": "ollama"},
+	},
+	{
+		name: "valid ollama api_format openai is normalized",
+		yaml: covenConfigSwap(covenDarkBaseConfig, "num_ctx: 512", "num_ctx: 512\n  api_format: '  OpenAI  '"),
+		want: map[string]string{"Ollama.APIFormat": "openai"},
+	},
+	{
+		name: "valid ollama api_format ollama is preserved",
+		yaml: covenConfigSwap(covenDarkBaseConfig, "num_ctx: 512", "num_ctx: 512\n  api_format: 'OLLAMA'"),
+		want: map[string]string{"Ollama.APIFormat": "ollama"},
+	},
+	{
+		name:    "invalid ollama api_format returns error",
+		yaml:    covenConfigSwap(covenDarkBaseConfig, "num_ctx: 512", "num_ctx: 512\n  api_format: 'bedrock'"),
+		wantErr: "config: ollama.api_format must be",
 	},
 }
 
