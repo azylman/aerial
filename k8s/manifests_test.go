@@ -233,6 +233,8 @@ func TestK8sManifests(t *testing.T) {
 	t.Run("default_tracing_config", testDefaultTracingConfig)
 
 	t.Run("deployment_liveness_probes", testDeploymentLivenessProbes)
+
+	t.Run("flux_synapse_notifications", testFluxSynapseNotifications)
 }
 
 type k8sResourceKey struct {
@@ -1156,4 +1158,70 @@ func testDeploymentLivenessProbes(t *testing.T) {
 			require.Positive(t, probeCount, "expected at least one Deployment livenessProbe in %s", relPath)
 		})
 	}
+}
+
+func testFluxSynapseNotifications(t *testing.T) {
+	t.Parallel()
+
+	type eventSource struct {
+		Kind string `yaml:"kind"`
+		Name string `yaml:"name"`
+	}
+	type notificationDoc struct {
+		APIVersion string `yaml:"apiVersion"`
+		Kind       string `yaml:"kind"`
+		Metadata   struct {
+			Name        string            `yaml:"name"`
+			Namespace   string            `yaml:"namespace"`
+			Annotations map[string]string `yaml:"annotations"`
+		} `yaml:"metadata"`
+		Spec struct {
+			Type          string `yaml:"type"`
+			Address       string `yaml:"address"`
+			EventSeverity string `yaml:"eventSeverity"`
+			ProviderRef   struct {
+				Name string `yaml:"name"`
+			} `yaml:"providerRef"`
+			EventSources []eventSource `yaml:"eventSources"`
+		} `yaml:"spec"`
+	}
+
+	path := resolveK8sFile("core-services.yaml")
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err, "read %s", path)
+
+	var foundProvider, foundAlert bool
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	for {
+		var doc notificationDoc
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		require.NoError(t, err, "decode %s", path)
+
+		switch {
+		case doc.Kind == "Provider" && doc.Metadata.Name == "synapse-provider":
+			foundProvider = true
+			require.Equal(t, "notification.toolkit.fluxcd.io/v1beta3", doc.APIVersion)
+			require.Equal(t, "flux-system", doc.Metadata.Namespace)
+			require.Equal(t, "disabled", doc.Metadata.Annotations["kustomize.toolkit.fluxcd.io/prune"])
+			require.Equal(t, "generic", doc.Spec.Type)
+			require.Equal(t, "http://synapse.default.svc.cluster.local/webhooks/flux", doc.Spec.Address)
+		case doc.Kind == "Alert" && doc.Metadata.Name == "synapse-alert":
+			foundAlert = true
+			require.Equal(t, "notification.toolkit.fluxcd.io/v1beta3", doc.APIVersion)
+			require.Equal(t, "flux-system", doc.Metadata.Namespace)
+			require.Equal(t, "disabled", doc.Metadata.Annotations["kustomize.toolkit.fluxcd.io/prune"])
+			require.Equal(t, "info", doc.Spec.EventSeverity)
+			require.Equal(t, "synapse-provider", doc.Spec.ProviderRef.Name)
+			require.ElementsMatch(t, []eventSource{
+				{Kind: "GitRepository", Name: "*"},
+				{Kind: "Kustomization", Name: "*"},
+			}, doc.Spec.EventSources)
+		}
+	}
+
+	require.True(t, foundProvider, "Provider/synapse-provider not found in %s", path)
+	require.True(t, foundAlert, "Alert/synapse-alert not found in %s", path)
 }
