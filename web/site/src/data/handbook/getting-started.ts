@@ -93,7 +93,7 @@ export const GETTING_STARTED_CATEGORY: HandbookCategory = {
       id: 'cluster-bootstrap',
       title: 'Prerequisites & Cluster Bootstrap',
       summary:
-        'Prepare your host, create your private config repo and Discord bot, install on macOS, Windows, Linux, or Google Cloud, and launch the Setup Wizard.',
+        'Prepare your host, create your private config repo and Discord bot, install on macOS, Windows, Linux, or Google Cloud, launch the Setup Wizard, and tune resource limits.',
       sections: [
         {
           id: 'bootstrap-prerequisites',
@@ -227,6 +227,119 @@ export AERIAL_WAIT_TIMEOUT="5m"`,
           ],
           checkpoint:
             'The Shielded VM boots, the IAP tunnel forwards port 8080 to the Setup Wizard service, and the Setup Wizard loads in Cloud Shell Web Preview.',
+        },
+        {
+          id: 'resource-clamping-knobs',
+          title: 'Tuning resource limits and build parallelism',
+          lead: 'Default manifests and container settings are clamped for a 2-vCPU, 8 GiB single-node cluster; override them in `aerial-config/k8s/cluster-overrides.yaml` when you have more capacity.',
+          paragraphs: [
+            'Out of the box, Aerial caps worker pod limits, Bazel parallelism, CPU requests, and background polling intervals so the full stack schedules with headroom on a 2-vCPU / 8 GiB host without starving CoreDNS, PostgreSQL, or the k3s control plane.',
+            'On a 4+ vCPU workstation, bare-metal server, or multi-node cluster, raise these knobs through declarative patches in your private `aerial-config` repository rather than editing upstream manifests in `aerial/k8s`.',
+          ],
+          tables: [
+            {
+              caption: 'Default resource clamping knobs and how to scale them up',
+              headers: ['Knob', 'Default (2-vCPU / 8 GiB safe)', 'Source', 'How to give Aerial more capacity'],
+              rows: [
+                [
+                  '`RestateDeployment/eri-restate` container limits',
+                  '`cpu: 1500m`, `memory: 3Gi` (`requests`: `100m` / `1Gi`)',
+                  '`k8s/core-services.yaml`',
+                  'Patch `/spec/template/spec/containers/0/resources/limits` under `Kustomization/aerial-core` (for example `cpu: "4"`, `memory: 8Gi` on 4-vCPU hosts or `cpu: "6"`, `memory: 16Gi` on dedicated nodes).',
+                ],
+                [
+                  'Bazel daemon and build flags (`/etc/bazel.bazelrc`)',
+                  '`-Xmx1g`, `--jobs=1`, `--local_resources=cpu=1`, `--local_resources=memory=1024`, `--worker_max_instances=1`, `--local_test_jobs=1`, disk cache `10G`',
+                  '`images/base/toolchain.Dockerfile`',
+                  'Create a `ConfigMap/bazel-agent-rc` (`bazel.bazelrc` key) with higher heap, jobs, and local resources (plus optional `--remote_cache`) and mount it read-only over `/etc/bazel.bazelrc`.',
+                ],
+                [
+                  'Parallel Bazel verify slots (`BAZEL_SLOTS_MAX`)',
+                  '`1` (disk-backed `/data/cache/bazel-slots/agent-aerial`)',
+                  '`scripts/verify.sh`',
+                  'Add `BAZEL_SLOTS_MAX: "2"` (or higher) to `eri-restate` `env` for concurrent verification runs. On high-RAM nodes, you can also mount a memory-backed `emptyDir` at `/data/bazel-slots`.',
+                ],
+                [
+                  'Baseline pod CPU requests across `k8s/`',
+                  '`900m` total across core manifests (`Cluster/postgres-19`: `100m` / `512Mi` req, `2` / `2Gi` limit)',
+                  '`k8s/core-services.yaml`, `k8s/infra/`, `k8s/observability-and-mcp.yaml`, `k8s/operators-and-storage.yaml`',
+                  'Patch `resources.requests` and `resources.limits` per workload (such as `Cluster/postgres-19` or `Deployment/eri`) in `aerial-config/k8s/cluster-overrides.yaml`.',
+                ],
+                [
+                  'Background sync, scrape, and DNS intervals',
+                  'CoreDNS HPA `minReplicas: 1`; ESO `refreshInterval: 15m`; `VMServiceScrape` / `VMStaticScrape` `60s`; `vmalert` `2m`; `perses-config` `10m`; `fluent-bit` `Flush: 5`; Flux `GitRepository` `3m` / `Kustomization` `30m`',
+                  '`k8s/namespaces-and-coredns.yaml`, `k8s/operators-and-storage.yaml`, `k8s/observability-and-mcp.yaml`, `k8s/bootstrap/preboot-flux.yaml`',
+                  'Patch `HorizontalPodAutoscaler/coredns` to `minReplicas: 2` for HA DNS, or tighten ESO, VictoriaMetrics, and Flux intervals in `aerial-config/k8s/cluster-overrides.yaml`.',
+                ],
+                [
+                  'Local VM and GCP host sizing',
+                  'Desktop / Linux CLI: `standard` (`4` vCPUs, `16 GiB` RAM, `60 GiB` disk) auto-clamped down to `compact` (`2` vCPUs, `8 GiB` RAM); GCP: `e2-standard-4`',
+                  '`apps/desktop`, `deploy/gcp/cloudshell/launch.sh`',
+                  'Run `aerial up --profile standard --cpus <CPUS> --memory <MEMORY_GIB> --disk <DISK_GIB>` (run `aerial reset` before changing `--disk`), or pass `--machine-type <MACHINE_TYPE>` to `launch.sh`.',
+                ],
+              ],
+            },
+          ],
+          codeSnippets: [
+            {
+              language: 'yaml',
+              caption: 'Scale up eri-restate limits, Bazel flags, and parallel verify slots in aerial-config/k8s/cluster-overrides.yaml',
+              code: `# 1. Define a custom bazel-agent-rc ConfigMap in aerial-config/k8s/
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bazel-agent-rc
+  namespace: default
+data:
+  bazel.bazelrc: |
+    startup --output_user_root=/opt/bazel-install
+    startup --host_jvm_args=-Xmx4g
+    common --repository_cache=/data/cache/bazel-repo-cache
+    common --repo_contents_cache=/data/cache/bazel-repo-contents
+    common --experimental_repository_cache_hardlinks
+    common --repo_contents_cache_gc_max_age=0
+    build --jobs=4
+    build --local_resources=cpu=4
+    build --local_resources=memory=4096
+    build --worker_max_instances=2
+    build --sandbox_base=/tmp
+    build --disk_cache=/data/cache/bazel-disk
+    build --experimental_disk_cache_gc_max_size=20G
+    test --local_test_jobs=2
+---
+# 2. Patch RestateDeployment/eri-restate under spec.patches on Kustomization/aerial-core
+- patch: |-
+    - op: add
+      path: /spec/template/spec/containers/0/volumeMounts/-
+      value:
+        mountPath: /etc/bazel.bazelrc
+        name: bazel-agent-rc
+        subPath: bazel.bazelrc
+        readOnly: true
+    - op: add
+      path: /spec/template/spec/volumes/-
+      value:
+        name: bazel-agent-rc
+        configMap:
+          name: bazel-agent-rc
+    - op: add
+      path: /spec/template/spec/containers/0/env/-
+      value:
+        name: BAZEL_SLOTS_MAX
+        value: "2"
+    - op: replace
+      path: /spec/template/spec/containers/0/resources/limits
+      value:
+        cpu: "6"
+        memory: 16Gi
+  target:
+    kind: RestateDeployment
+    name: eri-restate
+    namespace: default`,
+            },
+          ],
+          checkpoint:
+            'After Flux reconciles `aerial-core`, `kubectl get restatedeployment eri-restate -o jsonpath=\'{.spec.template.spec.containers[0].resources.limits}\'` shows your updated CPU and memory limits, and `kubectl exec svc/eri-restate-health -- cat /etc/bazel.bazelrc` reflects `ConfigMap/bazel-agent-rc`.',
         },
         {
           id: 'multi-node-overlays',
