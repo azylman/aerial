@@ -6,6 +6,8 @@
 package model
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -63,6 +65,45 @@ const (
 	FieldScheduleType = "schedule_type"
 )
 
+// Proactive preference source values.
+const (
+	SourceUserExplicit  = "user_explicit"
+	SourceDreamInferred = "dream_inferred"
+)
+
+// ProactivePreference is a persistent proactive behavior rule for an agent.
+type ProactivePreference struct {
+	ID        int64     `json:"id"`
+	Agent     string    `json:"agent"`
+	Scope     string    `json:"scope"`
+	RuleText  string    `json:"rule_text"`
+	Source    string    `json:"source"`
+	Active    bool      `json:"active"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// NormalizePreferenceSource validates and normalizes a proactive preference source.
+// Empty defaults to SourceUserExplicit.
+func NormalizePreferenceSource(source string) (string, error) {
+	s := strings.ToLower(strings.TrimSpace(source))
+	if s == "" {
+		return SourceUserExplicit, nil
+	}
+	if s != SourceUserExplicit && s != SourceDreamInferred {
+		return "", oops.In(errDomain).Errorf("invalid preference source %q: expected %q or %q", source, SourceUserExplicit, SourceDreamInferred)
+	}
+	return s, nil
+}
+
+// NormalizePreferenceScope trims scope and defaults empty to "global".
+func NormalizePreferenceScope(scope string) string {
+	if s := strings.TrimSpace(scope); s != "" {
+		return s
+	}
+	return "global"
+}
+
 // DefaultAgent is the fallback agent tenancy identifier across haro schedules.
 const DefaultAgent = agent.Default
 
@@ -104,19 +145,20 @@ type ScheduleRunJSON struct {
 
 // CronSchedule is a recurring cron schedule row.
 type CronSchedule struct {
-	ID              string     `json:"id"`
-	Agent           string     `json:"agent"`
-	TargetID        string     `json:"channel_id"`
-	TitlePrefix     string     `json:"title_prefix"`
-	CronExpr        string     `json:"cron_expression"`
-	Prompt          string     `json:"prompt,omitempty"`
-	Timezone        string     `json:"timezone"`
-	NextRunAt       time.Time  `json:"next_run_at"`
-	Enabled         bool       `json:"enabled"`
-	CreatedAt       time.Time  `json:"created_at"`
-	Effort          string     `json:"effort,omitempty"`
-	Silent          bool       `json:"silent,omitempty"`
-	LastCompletedAt *time.Time `json:"last_completed_at,omitempty"`
+	ID              string          `json:"id"`
+	Agent           string          `json:"agent"`
+	TargetID        string          `json:"channel_id"`
+	TitlePrefix     string          `json:"title_prefix"`
+	CronExpr        string          `json:"cron_expression"`
+	Prompt          string          `json:"prompt,omitempty"`
+	Timezone        string          `json:"timezone"`
+	NextRunAt       time.Time       `json:"next_run_at"`
+	Enabled         bool            `json:"enabled"`
+	CreatedAt       time.Time       `json:"created_at"`
+	Effort          string          `json:"effort,omitempty"`
+	Silent          bool            `json:"silent,omitempty"`
+	LastCompletedAt *time.Time      `json:"last_completed_at,omitempty"`
+	WatchState      json.RawMessage `json:"watch_state,omitempty"`
 }
 
 // OneShotSchedule is a one-time delayed schedule row.
@@ -141,19 +183,20 @@ type EventMatcher struct {
 
 // EventTrigger is an event-watch trigger row.
 type EventTrigger struct {
-	ID         string         `json:"id"`
-	Agent      string         `json:"agent"`
-	ChannelID  string         `json:"channel_id"`
-	Source     string         `json:"source"`
-	Target     string         `json:"target"`
-	EventType  string         `json:"event_type"`
-	Matchers   []EventMatcher `json:"matchers,omitempty"`
-	Prompt     string         `json:"prompt"`
-	Effort     string         `json:"effort"`
-	CreatedAt  time.Time      `json:"created_at"`
-	UpdatedAt  *time.Time     `json:"updated_at,omitempty"`
-	Persistent bool           `json:"persistent"`
-	Silent     bool           `json:"silent,omitempty"`
+	ID         string          `json:"id"`
+	Agent      string          `json:"agent"`
+	ChannelID  string          `json:"channel_id"`
+	Source     string          `json:"source"`
+	Target     string          `json:"target"`
+	EventType  string          `json:"event_type"`
+	Matchers   []EventMatcher  `json:"matchers,omitempty"`
+	Prompt     string          `json:"prompt"`
+	Effort     string          `json:"effort"`
+	CreatedAt  time.Time       `json:"created_at"`
+	UpdatedAt  *time.Time      `json:"updated_at,omitempty"`
+	Persistent bool            `json:"persistent"`
+	Silent     bool            `json:"silent,omitempty"`
+	WatchState json.RawMessage `json:"watch_state,omitempty"`
 }
 
 // ScheduleRun is a schedule execution record row.
@@ -198,8 +241,67 @@ func CancelIdempotencyKey(id string, dueAt time.Time) string {
 	return fmt.Sprintf("haro:cancel:%s:%s", id, dueAt.UTC().Format(time.RFC3339Nano))
 }
 
+// FormatProactivePreferencesBlock renders active proactive preferences into a
+// compact <PROACTIVE_PREFERENCES> block, or returns "" when prefs is empty.
+func FormatProactivePreferencesBlock(prefs []ProactivePreference) string {
+	var lines []string
+	for _, p := range prefs {
+		rule := strings.TrimSpace(p.RuleText)
+		if rule == "" {
+			continue
+		}
+		scope := NormalizePreferenceScope(p.Scope)
+		lines = append(lines, fmt.Sprintf("- [%s] %s", scope, rule))
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return "<PROACTIVE_PREFERENCES>\n" + strings.Join(lines, "\n") + "\n</PROACTIVE_PREFERENCES>"
+}
+
+// FormatWatchStateBlock renders a JSONB watch_state payload into a compact
+// <WATCH_STATE> block, or returns "" when watchState is empty or JSON null.
+func FormatWatchStateBlock(watchState json.RawMessage) string {
+	trimmed := bytes.TrimSpace(watchState)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return ""
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, trimmed); err == nil {
+		return "<WATCH_STATE>\n" + compact.String() + "\n</WATCH_STATE>"
+	}
+	return "<WATCH_STATE>\n" + string(trimmed) + "\n</WATCH_STATE>"
+}
+
+// InjectProactiveContext prepends non-empty <PROACTIVE_PREFERENCES> and
+// <WATCH_STATE> blocks before prompt.
+func InjectProactiveContext(prompt string, prefs []ProactivePreference, watchState json.RawMessage) string {
+	var blocks []string
+	if pb := FormatProactivePreferencesBlock(prefs); pb != "" {
+		blocks = append(blocks, pb)
+	}
+	if wb := FormatWatchStateBlock(watchState); wb != "" {
+		blocks = append(blocks, wb)
+	}
+	body := strings.TrimSpace(prompt)
+	if len(blocks) == 0 {
+		return body
+	}
+	if body == "" {
+		return strings.Join(blocks, "\n\n")
+	}
+	return strings.Join(blocks, "\n\n") + "\n\n" + body
+}
+
 // BuildHeartbeatPrompt wraps a raw heartbeat prompt with runtime instructions for the LLM.
 func BuildHeartbeatPrompt(hb CronSchedule, currentCheck ...time.Time) string {
+	return BuildHeartbeatPromptWithPrefs(hb, nil, currentCheck...)
+}
+
+// BuildHeartbeatPromptWithPrefs wraps a raw heartbeat prompt with runtime
+// instructions, <HEARTBEAT_WATERMARK>, and optional <PROACTIVE_PREFERENCES>
+// and <WATCH_STATE> blocks.
+func BuildHeartbeatPromptWithPrefs(hb CronSchedule, prefs []ProactivePreference, currentCheck ...time.Time) string {
 	targetID := strings.TrimSpace(hb.TargetID)
 	title := strings.TrimSpace(hb.TitlePrefix)
 	if title == "" {
@@ -224,6 +326,14 @@ Current Check Started At: %s
 Watermark Rule: Only inspect events, logs, metrics, or alerts that occurred AFTER Last Successful Check Started At (unless none, then inspect the current nominal window). Do NOT re-alert on incidents already resolved or older than the watermark.
 </HEARTBEAT_WATERMARK>`, lastStr, currStr)
 
+	contextBlocks := []string{watermarkBlock}
+	if pb := FormatProactivePreferencesBlock(prefs); pb != "" {
+		contextBlocks = append(contextBlocks, pb)
+	}
+	if wb := FormatWatchStateBlock(hb.WatchState); wb != "" {
+		contextBlocks = append(contextBlocks, wb)
+	}
+
 	return fmt.Sprintf(`<\HEARTBEAT_INSTRUCTIONS>
 Your direct text response in this turn is suppressed (silent: true) and will NOT be delivered to Discord.
 Target Discord Channel ID for Escalations: %s
@@ -241,7 +351,7 @@ EOF
 
 %s
 
-%s`, targetID, targetID, targetID, title, watermarkBlock, strings.TrimSpace(hb.Prompt))
+%s`, targetID, targetID, targetID, title, strings.Join(contextBlocks, "\n\n"), strings.TrimSpace(hb.Prompt))
 }
 
 func shellSingleQuote(s string) string {
@@ -651,20 +761,21 @@ func FormatCronDescription(cronExpr string) string {
 
 // CronScheduleWithDesc is a recurring schedule serialized with a cron description.
 type CronScheduleWithDesc struct {
-	ID              string     `json:"id"`
-	TargetID        string     `json:"target_id,omitempty"`
-	ChannelID       string     `json:"channel_id"`
-	TitlePrefix     string     `json:"title_prefix"`
-	CronExpr        string     `json:"cron_expr"`
-	CronDescription string     `json:"cron_description"`
-	Prompt          string     `json:"prompt"`
-	Timezone        string     `json:"timezone"`
-	NextRunAt       time.Time  `json:"next_run_at"`
-	Enabled         bool       `json:"enabled"`
-	CreatedAt       time.Time  `json:"created_at"`
-	Effort          string     `json:"effort,omitempty"`
-	Silent          bool       `json:"silent,omitempty"`
-	LastCompletedAt *time.Time `json:"last_completed_at,omitempty"`
+	ID              string          `json:"id"`
+	TargetID        string          `json:"target_id,omitempty"`
+	ChannelID       string          `json:"channel_id"`
+	TitlePrefix     string          `json:"title_prefix"`
+	CronExpr        string          `json:"cron_expr"`
+	CronDescription string          `json:"cron_description"`
+	Prompt          string          `json:"prompt"`
+	Timezone        string          `json:"timezone"`
+	NextRunAt       time.Time       `json:"next_run_at"`
+	Enabled         bool            `json:"enabled"`
+	CreatedAt       time.Time       `json:"created_at"`
+	Effort          string          `json:"effort,omitempty"`
+	Silent          bool            `json:"silent,omitempty"`
+	LastCompletedAt *time.Time      `json:"last_completed_at,omitempty"`
+	WatchState      json.RawMessage `json:"watch_state,omitempty"`
 }
 
 // OneShotScheduleJSON is a one-shot schedule serialized for list responses.

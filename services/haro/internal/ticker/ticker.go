@@ -67,7 +67,8 @@ type ScheduleRow struct {
 	DelayMs      int64     `json:"delay_ms"`
 	Silent       bool      `json:"silent,omitempty"`
 	// LastCompletedAt is the heartbeat watermark (start of the latest completed run); nil before the first completed run.
-	LastCompletedAt *time.Time `json:"last_completed_at,omitempty"`
+	LastCompletedAt *time.Time      `json:"last_completed_at,omitempty"`
+	WatchState      json.RawMessage `json:"watch_state,omitempty"`
 }
 
 // DispatchStepResult carries the outcome of dispatch-turn.
@@ -132,6 +133,7 @@ func mapCronToRow(c *model.CronSchedule) ScheduleRow {
 		Agent:           c.Agent,
 		Silent:          c.Silent,
 		LastCompletedAt: c.LastCompletedAt,
+		WatchState:      c.WatchState,
 	}
 }
 
@@ -380,6 +382,20 @@ func (s *HaroSchedule) dispatchScheduleStep(ctx context.Context, loaded Schedule
 	return s.dispatchPromptStep(ctx, loaded, schedType, scheduleID, idempotencyKey, runID, now)
 }
 
+func loadProactivePrefs(ctx context.Context, db *sql.DB, agent, scheduleID, title string) []model.ProactivePreference {
+	if db == nil {
+		return nil
+	}
+	prefs, err := withStoreTimeout(ctx, func(c context.Context) ([]model.ProactivePreference, error) {
+		return store.ListProactivePreferences(c, db, agent, "global", scheduleID, title)
+	})
+	if err != nil {
+		log.Printf("[Haro] warning: failed to load proactive preferences for agent %q schedule %q: %v", agent, scheduleID, err)
+		return nil
+	}
+	return prefs
+}
+
 func (s *HaroSchedule) dispatchHeartbeatStep(ctx context.Context, loaded ScheduleRow, scheduleID, idempotencyKey, runID string, now time.Time) (DispatchStepResult, error) {
 	sessionKey := "heartbeat-" + scheduleID
 	active, activeErr := withStoreTimeout(ctx, func(c context.Context) (bool, error) {
@@ -411,8 +427,10 @@ func (s *HaroSchedule) dispatchHeartbeatStep(ctx context.Context, loaded Schedul
 		Agent:           loaded.Agent,
 		Silent:          true,
 		LastCompletedAt: loaded.LastCompletedAt,
+		WatchState:      loaded.WatchState,
 	}
-	wrappedPrompt := model.BuildHeartbeatPrompt(hb, now)
+	prefs := loadProactivePrefs(ctx, s.db, loaded.Agent, scheduleID, loaded.TitlePrefix)
+	wrappedPrompt := model.BuildHeartbeatPromptWithPrefs(hb, prefs, now)
 	dispReq := eriwire.BrainDispatchRequest{
 		ID:           idempotencyKey,
 		Source:       model.ScheduleTypeHeartbeat,
@@ -454,12 +472,14 @@ func (s *HaroSchedule) dispatchSilentOneShotStep(ctx context.Context, loaded Sch
 		return DispatchStepResult{}, oops.In(errDomain).New("dispatcher not initialized")
 	}
 	sessionKey := "oneshot-" + scheduleID
+	prefs := loadProactivePrefs(ctx, s.db, loaded.Agent, scheduleID, "")
+	enrichedPrompt := model.InjectProactiveContext(loaded.Prompt, prefs, loaded.WatchState)
 	dispReq := eriwire.BrainDispatchRequest{
 		ID:        idempotencyKey,
 		Source:    model.ScheduleTypeOneShot,
 		SessionID: "",
 		TargetID:  strings.TrimSpace(loaded.TargetID),
-		Prompt:    model.BuildSilentPrompt(loaded.TargetID, "Silent Reminder", loaded.Prompt),
+		Prompt:    model.BuildSilentPrompt(loaded.TargetID, "Silent Reminder", enrichedPrompt),
 		Effort:    loaded.Effort,
 		Agent:     loaded.Agent,
 	}
@@ -485,8 +505,10 @@ func (s *HaroSchedule) dispatchPromptStep(ctx context.Context, loaded ScheduleRo
 		return DispatchStepResult{}, oops.In(errDomain).New("dispatcher not initialized")
 	}
 
+	prefs := loadProactivePrefs(ctx, s.db, loaded.Agent, scheduleID, loaded.TitlePrefix)
+	enrichedPrompt := model.InjectProactiveContext(loaded.Prompt, prefs, loaded.WatchState)
 	dispReq := dispatch.PromptDispatchRequest{
-		Prompt:    loaded.Prompt,
+		Prompt:    enrichedPrompt,
 		ChannelID: loaded.TargetID,
 		Title:     loaded.TitlePrefix,
 		MessageID: idempotencyKey,

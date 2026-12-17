@@ -11,8 +11,10 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -66,6 +68,27 @@ func NormalizeScheduleEffort(effort string) string {
 	}
 }
 
+func normalizeWatchStateArg(raw json.RawMessage) (sql.NullString, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return sql.NullString{}, nil
+	}
+	if !json.Valid(trimmed) {
+		return sql.NullString{}, oops.In(errDomain).Errorf("watch_state must be valid JSON")
+	}
+	return sql.NullString{String: string(trimmed), Valid: true}, nil
+}
+
+func cloneWatchState(raw []byte) json.RawMessage {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil
+	}
+	out := make(json.RawMessage, len(trimmed))
+	copy(out, trimmed)
+	return out
+}
+
 // InsertCronSchedule persists a new cron schedule row.
 func InsertCronSchedule(ctx context.Context, database *sql.DB, c model.CronSchedule) error {
 	ctx, err := normCtxAndDB(ctx, database)
@@ -79,8 +102,12 @@ func InsertCronSchedule(ctx context.Context, database *sql.DB, c model.CronSched
 		c.Timezone = config.DefaultTimezone
 	}
 	c.Agent = model.NormalizeAgent(c.Agent)
-	query := `INSERT INTO cron_schedules (id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, effort, silent, last_completed_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`
-	_, err = database.ExecContext(ctx, query, c.ID, c.Agent, c.TargetID, c.TitlePrefix, c.CronExpr, c.Prompt, c.Timezone, c.NextRunAt, c.Enabled, c.CreatedAt, NormalizeScheduleEffort(c.Effort), c.Silent, c.LastCompletedAt)
+	watchStateArg, err := normalizeWatchStateArg(c.WatchState)
+	if err != nil {
+		return err
+	}
+	query := `INSERT INTO cron_schedules (id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, effort, silent, last_completed_at, watch_state) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`
+	_, err = database.ExecContext(ctx, query, c.ID, c.Agent, c.TargetID, c.TitlePrefix, c.CronExpr, c.Prompt, c.Timezone, c.NextRunAt, c.Enabled, c.CreatedAt, NormalizeScheduleEffort(c.Effort), c.Silent, c.LastCompletedAt, watchStateArg)
 	return err
 }
 
@@ -106,7 +133,8 @@ type rowScanner interface {
 func scanCronSchedule(r rowScanner) (model.CronSchedule, error) {
 	var c model.CronSchedule
 	var lastCompletedAt sql.NullTime
-	err := r.Scan(&c.ID, &c.Agent, &c.TargetID, &c.TitlePrefix, &c.CronExpr, &c.Prompt, &c.Timezone, &c.NextRunAt, &c.Enabled, &c.CreatedAt, &c.Effort, &c.Silent, &lastCompletedAt)
+	var rawWatchState []byte
+	err := r.Scan(&c.ID, &c.Agent, &c.TargetID, &c.TitlePrefix, &c.CronExpr, &c.Prompt, &c.Timezone, &c.NextRunAt, &c.Enabled, &c.CreatedAt, &c.Effort, &c.Silent, &lastCompletedAt, &rawWatchState)
 	if err != nil {
 		return c, err
 	}
@@ -115,6 +143,7 @@ func scanCronSchedule(r rowScanner) (model.CronSchedule, error) {
 		t := lastCompletedAt.Time
 		c.LastCompletedAt = &t
 	}
+	c.WatchState = cloneWatchState(rawWatchState)
 	return c, nil
 }
 
@@ -169,7 +198,7 @@ func ListCronSchedules(ctx context.Context, database *sql.DB, targetID string, a
 	if len(agent) > 0 {
 		agentFilter = agent[0]
 	}
-	baseQuery := `SELECT id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, COALESCE(NULLIF(effort, ''), 'medium'), silent, last_completed_at FROM cron_schedules WHERE enabled = TRUE`
+	baseQuery := `SELECT id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, COALESCE(NULLIF(effort, ''), 'medium'), silent, last_completed_at, watch_state FROM cron_schedules WHERE enabled = TRUE`
 	return querySchedules(ctx, database, baseQuery, "target_id", targetID, agentFilter, "created_at", scanCronSchedule)
 }
 
@@ -205,7 +234,7 @@ func getScheduleByID[T any](ctx context.Context, database *sql.DB, id, label, qu
 
 // GetCronSchedule fetches a cron schedule by id.
 func GetCronSchedule(ctx context.Context, database *sql.DB, id string) (*model.CronSchedule, error) {
-	query := `SELECT id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, COALESCE(NULLIF(effort, ''), 'medium'), silent, last_completed_at FROM cron_schedules WHERE id = $1`
+	query := `SELECT id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, COALESCE(NULLIF(effort, ''), 'medium'), silent, last_completed_at, watch_state FROM cron_schedules WHERE id = $1`
 	return getScheduleByID(ctx, database, id, model.ScheduleTypeCron, query, scanCronSchedule)
 }
 
@@ -344,6 +373,16 @@ func AdvanceCronLastCompletedAt(ctx context.Context, database *sql.DB, id string
 	}
 	query := `UPDATE cron_schedules SET last_completed_at = GREATEST(COALESCE(last_completed_at, $1), $1) WHERE id = $2`
 	return execScheduleUpdate(ctx, database, model.ScheduleTypeCron, id, query, completedAt, id)
+}
+
+// UpdateCronWatchState updates the JSONB watch_state column for a cron schedule.
+func UpdateCronWatchState(ctx context.Context, database *sql.DB, id string, watchState json.RawMessage) error {
+	watchStateArg, err := normalizeWatchStateArg(watchState)
+	if err != nil {
+		return err
+	}
+	query := `UPDATE cron_schedules SET watch_state = $1 WHERE id = $2`
+	return execScheduleUpdate(ctx, database, model.ScheduleTypeCron, id, query, watchStateArg, strings.TrimSpace(id))
 }
 
 func deleteByID(ctx context.Context, database *sql.DB, query, emptyErrMsg, errPrefix, id string) (bool, error) {

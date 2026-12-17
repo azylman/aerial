@@ -33,6 +33,7 @@ go_test(
     name = "ticker_test",
     srcs = [
         "eventwatch_test.go",
+        "preferences_test.go",
         "storestep_test.go",
         "ticker_restate_test.go",
         "ticker_test.go",
