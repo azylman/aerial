@@ -89,6 +89,13 @@ func cloneWatchState(raw []byte) json.RawMessage {
 	return out
 }
 
+func defaultMaxConsecutiveFailures(n int) int {
+	if n <= 0 {
+		return model.DefaultMaxConsecutiveFailures
+	}
+	return n
+}
+
 // InsertCronSchedule persists a new cron schedule row.
 func InsertCronSchedule(ctx context.Context, database *sql.DB, c model.CronSchedule) error {
 	ctx, err := normCtxAndDB(ctx, database)
@@ -106,8 +113,8 @@ func InsertCronSchedule(ctx context.Context, database *sql.DB, c model.CronSched
 	if err != nil {
 		return err
 	}
-	query := `INSERT INTO cron_schedules (id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, effort, silent, last_completed_at, watch_state) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`
-	_, err = database.ExecContext(ctx, query, c.ID, c.Agent, c.TargetID, c.TitlePrefix, c.CronExpr, c.Prompt, c.Timezone, c.NextRunAt, c.Enabled, c.CreatedAt, NormalizeScheduleEffort(c.Effort), c.Silent, c.LastCompletedAt, watchStateArg)
+	query := `INSERT INTO cron_schedules (id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, effort, silent, last_completed_at, watch_state, consecutive_failures, max_consecutive_failures) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`
+	_, err = database.ExecContext(ctx, query, c.ID, c.Agent, c.TargetID, c.TitlePrefix, c.CronExpr, c.Prompt, c.Timezone, c.NextRunAt, c.Enabled, c.CreatedAt, NormalizeScheduleEffort(c.Effort), c.Silent, c.LastCompletedAt, watchStateArg, c.ConsecutiveFailures, defaultMaxConsecutiveFailures(c.MaxConsecutiveFailures))
 	return err
 }
 
@@ -134,7 +141,7 @@ func scanCronSchedule(r rowScanner) (model.CronSchedule, error) {
 	var c model.CronSchedule
 	var lastCompletedAt sql.NullTime
 	var rawWatchState []byte
-	err := r.Scan(&c.ID, &c.Agent, &c.TargetID, &c.TitlePrefix, &c.CronExpr, &c.Prompt, &c.Timezone, &c.NextRunAt, &c.Enabled, &c.CreatedAt, &c.Effort, &c.Silent, &lastCompletedAt, &rawWatchState)
+	err := r.Scan(&c.ID, &c.Agent, &c.TargetID, &c.TitlePrefix, &c.CronExpr, &c.Prompt, &c.Timezone, &c.NextRunAt, &c.Enabled, &c.CreatedAt, &c.Effort, &c.Silent, &lastCompletedAt, &rawWatchState, &c.ConsecutiveFailures, &c.MaxConsecutiveFailures)
 	if err != nil {
 		return c, err
 	}
@@ -198,7 +205,7 @@ func ListCronSchedules(ctx context.Context, database *sql.DB, targetID string, a
 	if len(agent) > 0 {
 		agentFilter = agent[0]
 	}
-	baseQuery := `SELECT id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, COALESCE(NULLIF(effort, ''), 'medium'), silent, last_completed_at, watch_state FROM cron_schedules WHERE enabled = TRUE`
+	baseQuery := `SELECT id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, COALESCE(NULLIF(effort, ''), 'medium'), silent, last_completed_at, watch_state, consecutive_failures, max_consecutive_failures FROM cron_schedules WHERE enabled = TRUE`
 	return querySchedules(ctx, database, baseQuery, "target_id", targetID, agentFilter, "created_at", scanCronSchedule)
 }
 
@@ -234,7 +241,7 @@ func getScheduleByID[T any](ctx context.Context, database *sql.DB, id, label, qu
 
 // GetCronSchedule fetches a cron schedule by id.
 func GetCronSchedule(ctx context.Context, database *sql.DB, id string) (*model.CronSchedule, error) {
-	query := `SELECT id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, COALESCE(NULLIF(effort, ''), 'medium'), silent, last_completed_at, watch_state FROM cron_schedules WHERE id = $1`
+	query := `SELECT id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, COALESCE(NULLIF(effort, ''), 'medium'), silent, last_completed_at, watch_state, consecutive_failures, max_consecutive_failures FROM cron_schedules WHERE id = $1`
 	return getScheduleByID(ctx, database, id, model.ScheduleTypeCron, query, scanCronSchedule)
 }
 
@@ -304,6 +311,9 @@ func UpdateCronSchedule(ctx context.Context, database *sql.DB, id string, channe
 	if enabled != nil {
 		args = append(args, *enabled)
 		sets = append(sets, fmt.Sprintf("enabled = $%d", len(args)))
+		if *enabled {
+			sets = append(sets, "consecutive_failures = 0")
+		}
 	}
 	if silent != nil {
 		args = append(args, *silent)
@@ -383,6 +393,54 @@ func UpdateCronWatchState(ctx context.Context, database *sql.DB, id string, watc
 	}
 	query := `UPDATE cron_schedules SET watch_state = $1 WHERE id = $2`
 	return execScheduleUpdate(ctx, database, model.ScheduleTypeCron, id, query, watchStateArg, strings.TrimSpace(id))
+}
+
+// RecordCronRunOutcome updates consecutive_failures for a recurring cron schedule.
+// On success it resets consecutive_failures to 0. On failure it increments
+// consecutive_failures and disables the schedule (enabled = false) once
+// consecutive_failures reaches max_consecutive_failures (when > 0).
+func RecordCronRunOutcome(ctx context.Context, database *sql.DB, scheduleID string, succeeded bool) (int, bool, error) {
+	ctx, err := normCtxAndDB(ctx, database)
+	if err != nil {
+		return 0, false, err
+	}
+	id := strings.TrimSpace(scheduleID)
+	if id == "" {
+		return 0, false, oops.In(errDomain).Errorf("schedule_id cannot be empty")
+	}
+
+	if succeeded {
+		var failures int
+		err = database.QueryRowContext(ctx,
+			`UPDATE cron_schedules SET consecutive_failures = 0 WHERE id = $1 RETURNING consecutive_failures`,
+			id,
+		).Scan(&failures)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return 0, false, oops.In(errDomain).With("schedule_id", id).Wrapf(sql.ErrNoRows, "cron schedule %q not found", id)
+			}
+			return 0, false, oops.In(errDomain).With("schedule_id", id).Wrapf(err, "failed to reset consecutive failures")
+		}
+		return failures, false, nil
+	}
+
+	var failures int
+	var autoPaused bool
+	err = database.QueryRowContext(ctx, `
+		UPDATE cron_schedules
+		SET consecutive_failures = consecutive_failures + 1,
+		    enabled = CASE WHEN max_consecutive_failures > 0 AND consecutive_failures + 1 >= max_consecutive_failures THEN FALSE ELSE enabled END
+		WHERE id = $1
+		RETURNING consecutive_failures, (max_consecutive_failures > 0 AND consecutive_failures >= max_consecutive_failures)`,
+		id,
+	).Scan(&failures, &autoPaused)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, false, oops.In(errDomain).With("schedule_id", id).Wrapf(sql.ErrNoRows, "cron schedule %q not found", id)
+		}
+		return 0, false, oops.In(errDomain).With("schedule_id", id).Wrapf(err, "failed to record cron run failure")
+	}
+	return failures, autoPaused, nil
 }
 
 func deleteByID(ctx context.Context, database *sql.DB, query, emptyErrMsg, errPrefix, id string) (bool, error) {

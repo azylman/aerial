@@ -621,3 +621,32 @@ func trimmedOrEmpty(s *string) string {
 	}
 	return strings.TrimSpace(*s)
 }
+
+// ListScheduleRunsArgs holds optional filters for the list_schedule_runs MCP tool.
+type ListScheduleRunsArgs struct {
+	ScheduleID string `json:"schedule_id,omitempty" jsonschema:"Optional schedule ID to filter runs."`
+	Status     string `json:"status,omitempty"      jsonschema:"Optional status filter (e.g. 'completed', 'failed', 'running')."`
+	Limit      int    `json:"limit,omitempty"       jsonschema:"Maximum number of runs to return (default 10, max 50)."`
+	Agent      string `json:"agent,omitempty"       jsonschema:"Optional agent namespace filter."`
+}
+
+// ListScheduleRuns returns recent schedule execution runs, optionally filtered by schedule_id, status, or agent.
+func (h *ToolHandler) ListScheduleRuns(ctx context.Context, args ListScheduleRunsArgs) (model.ScheduleRunsResponse, error) {
+	limit := args.Limit
+	if limit <= 0 {
+		limit = 10
+	} else if limit > 50 {
+		limit = 50
+	}
+	runs, total, err := store.GetScheduleRunsPaginated(ctx, h.DB, limit, 0, args.ScheduleID, args.Status, args.Agent)
+	if err != nil {
+		return model.ScheduleRunsResponse{}, oops.In(errDomain).Wrapf(err, "failed to list schedule runs")
+	}
+	return model.ScheduleRunsResponse{
+		Status: "ok",
+		Total:  total,
+		Limit:  limit,
+		Offset: 0,
+		Runs:   runs,
+	}, nil
+}

@@ -24,6 +24,7 @@ go_library(
 go_test(
     name = "store_test",
     srcs = [
+        "autopause_test.go",
         "events_test.go",
         "export_test.go",
         "preferences_test.go",

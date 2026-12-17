@@ -67,8 +67,10 @@ type ScheduleRow struct {
 	DelayMs      int64     `json:"delay_ms"`
 	Silent       bool      `json:"silent,omitempty"`
 	// LastCompletedAt is the heartbeat watermark (start of the latest completed run); nil before the first completed run.
-	LastCompletedAt *time.Time      `json:"last_completed_at,omitempty"`
-	WatchState      json.RawMessage `json:"watch_state,omitempty"`
+	LastCompletedAt        *time.Time      `json:"last_completed_at,omitempty"`
+	WatchState             json.RawMessage `json:"watch_state,omitempty"`
+	ConsecutiveFailures    int             `json:"consecutive_failures,omitempty"`
+	MaxConsecutiveFailures int             `json:"max_consecutive_failures,omitempty"`
 }
 
 // DispatchStepResult carries the outcome of dispatch-turn.
@@ -83,18 +85,26 @@ type DispatchStepResult struct {
 	DurationMs    int64     `json:"duration_ms"`
 }
 
+// RecordRunResult carries the outcome of record-run, including consecutive failure tracking.
+type RecordRunResult struct {
+	ConsecutiveFailures int  `json:"consecutive_failures"`
+	AutoPaused          bool `json:"auto_paused"`
+}
+
 // FinalizeResult carries the outcome of finalize-schedule.
 type FinalizeResult struct {
-	IsOneShot bool      `json:"is_one_shot"`
-	NextRunAt time.Time `json:"next_run_at"`
-	DelayMs   int64     `json:"delay_ms"`
+	IsOneShot  bool      `json:"is_one_shot"`
+	AutoPaused bool      `json:"auto_paused,omitempty"`
+	NextRunAt  time.Time `json:"next_run_at"`
+	DelayMs    int64     `json:"delay_ms"`
 }
 
 // HaroSchedule is a Restate Virtual Object keyed by schedule ID managing durable schedule firing.
 type HaroSchedule struct {
-	db         *sql.DB
-	dispatcher dispatch.PromptDispatcher
-	nowFn      func() time.Time
+	db            *sql.DB
+	dispatcher    dispatch.PromptDispatcher
+	systemChannel string
+	nowFn         func() time.Time
 }
 
 // NewHaroSchedule constructs a HaroSchedule Virtual Object handler.
@@ -119,21 +129,23 @@ const (
 
 func mapCronToRow(c *model.CronSchedule) ScheduleRow {
 	return ScheduleRow{
-		Found:           true,
-		Enabled:         c.Enabled,
-		ScheduleType:    model.ScheduleTypeCron,
-		ID:              c.ID,
-		TargetID:        c.TargetID,
-		Prompt:          c.Prompt,
-		TitlePrefix:     c.TitlePrefix,
-		CronExpr:        c.CronExpr,
-		Timezone:        c.Timezone,
-		NextRunAt:       c.NextRunAt,
-		Effort:          c.Effort,
-		Agent:           c.Agent,
-		Silent:          c.Silent,
-		LastCompletedAt: c.LastCompletedAt,
-		WatchState:      c.WatchState,
+		Found:                  true,
+		Enabled:                c.Enabled,
+		ScheduleType:           model.ScheduleTypeCron,
+		ID:                     c.ID,
+		TargetID:               c.TargetID,
+		Prompt:                 c.Prompt,
+		TitlePrefix:            c.TitlePrefix,
+		CronExpr:               c.CronExpr,
+		Timezone:               c.Timezone,
+		NextRunAt:              c.NextRunAt,
+		Effort:                 c.Effort,
+		Agent:                  c.Agent,
+		Silent:                 c.Silent,
+		LastCompletedAt:        c.LastCompletedAt,
+		WatchState:             c.WatchState,
+		ConsecutiveFailures:    c.ConsecutiveFailures,
+		MaxConsecutiveFailures: c.MaxConsecutiveFailures,
 	}
 }
 
@@ -334,15 +346,16 @@ func (s *HaroSchedule) Fire(ctx restate.ObjectContext, req FireRequest) (restate
 	}
 
 	// Step 3: record-run (the dispatch's completion record, separate from the dispatch itself)
-	if _, err = restate.Run(ctx, func(rc restate.RunContext) (restate.Void, error) {
-		return restate.Void{}, s.recordRunStep(rc, loaded, schedType, scheduleID, runID, dispatchRes, s.now())
-	}, restate.WithName("record-run")); err != nil {
+	recRes, err := restate.Run(ctx, func(rc restate.RunContext) (RecordRunResult, error) {
+		return s.recordRunStep(rc, loaded, schedType, scheduleID, runID, dispatchRes, s.now())
+	}, restate.WithName("record-run"))
+	if err != nil {
 		return restate.Void{}, err
 	}
 
-	// Step 4: finalize-schedule (delete the one-shot or advance the recurring schedule)
+	// Step 4: finalize-schedule (delete the one-shot, pause on threshold, or advance the recurring schedule)
 	finRes, err := restate.Run(ctx, func(rc restate.RunContext) (FinalizeResult, error) {
-		return s.finalizeStep(rc, loaded, schedType, scheduleID, s.now())
+		return s.finalizeStep(rc, loaded, schedType, scheduleID, s.now(), recRes.AutoPaused)
 	}, restate.WithName("finalize-schedule"))
 	if err != nil {
 		return restate.Void{}, err
@@ -350,6 +363,10 @@ func (s *HaroSchedule) Fire(ctx restate.ObjectContext, req FireRequest) (restate
 
 	if finRes.IsOneShot {
 		restate.ClearAll(ctx)
+		return restate.Void{}, nil
+	}
+	if finRes.AutoPaused {
+		fenceSchedule(ctx, currentGen)
 		return restate.Void{}, nil
 	}
 
@@ -542,10 +559,11 @@ func (s *HaroSchedule) dispatchPromptStep(ctx context.Context, loaded ScheduleRo
 	}, nil
 }
 
-// recordRunStep upserts the run row for this due tick (idempotent on the deterministic run ID).
-func (s *HaroSchedule) recordRunStep(rc restate.RunContext, loaded ScheduleRow, schedType, scheduleID, runID string, dispatchRes DispatchStepResult, now time.Time) error {
+// recordRunStep upserts the run row for this due tick (idempotent on the deterministic run ID)
+// and updates consecutive-failure tracking for recurring cron schedules.
+func (s *HaroSchedule) recordRunStep(rc restate.RunContext, loaded ScheduleRow, schedType, scheduleID, runID string, dispatchRes DispatchStepResult, now time.Time) (RecordRunResult, error) {
 	if dispatchRes.SkippedActive {
-		return nil
+		return RecordRunResult{}, nil
 	}
 	var completedAt *time.Time
 	if dispatchRes.Status == model.StatusCompleted || dispatchRes.Status == model.StatusFailed {
@@ -573,14 +591,57 @@ func (s *HaroSchedule) recordRunStep(rc restate.RunContext, loaded ScheduleRow, 
 		return struct{}{}, store.CreateScheduleRun(c, s.db, run)
 	}); createErr != nil {
 		log.Printf("[Haro Schedule] Error creating schedule run for %s (%s): %v", scheduleID, schedType, createErr)
-		return createErr
+		return RecordRunResult{}, createErr
 	}
 	metrics.RecordScheduleRun(schedType, dispatchRes.Status)
-	return nil
+
+	if (schedType == model.ScheduleTypeCron || schedType == model.ScheduleTypeHeartbeat) &&
+		(dispatchRes.Status == model.StatusCompleted || dispatchRes.Status == model.StatusFailed) {
+		succeeded := dispatchRes.Status == model.StatusCompleted
+		outcome, outcomeErr := withStoreTimeout(rc, func(c context.Context) (RecordRunResult, error) {
+			failures, autoPaused, err := store.RecordCronRunOutcome(c, s.db, scheduleID, succeeded)
+			return RecordRunResult{ConsecutiveFailures: failures, AutoPaused: autoPaused}, err
+		})
+		if outcomeErr != nil {
+			log.Printf("[Haro Schedule] Warning: failed to record cron outcome for %s: %v", scheduleID, outcomeErr)
+			return RecordRunResult{}, nil
+		}
+		if outcome.AutoPaused {
+			s.dispatchAutoPauseAlert(rc, loaded, scheduleID, outcome.ConsecutiveFailures, dispatchRes.Error)
+		}
+		return outcome, nil
+	}
+	return RecordRunResult{}, nil
 }
 
-// finalizeStep deletes a fired one-shot or advances a recurring schedule to its next tick.
-func (s *HaroSchedule) finalizeStep(rc restate.RunContext, loaded ScheduleRow, schedType, scheduleID string, now time.Time) (FinalizeResult, error) {
+func (s *HaroSchedule) dispatchAutoPauseAlert(ctx context.Context, loaded ScheduleRow, scheduleID string, failures int, lastErr string) {
+	if s.dispatcher == nil {
+		return
+	}
+	channelID := strutil.FirstNonEmpty(s.systemChannel, loaded.TargetID)
+	if channelID == "" {
+		return
+	}
+	label := strutil.FirstNonEmpty(loaded.TitlePrefix, scheduleID)
+	msg := fmt.Sprintf("Recurring schedule %q (%s) was automatically paused after %d consecutive failures.", label, scheduleID, failures)
+	if errText := strings.TrimSpace(lastErr); errText != "" {
+		msg += " Last error: " + errText
+	}
+	alertCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if _, err := s.dispatcher.DispatchPrompt(alertCtx, dispatch.PromptDispatchRequest{
+		Prompt:    msg,
+		ChannelID: channelID,
+		Title:     "Schedule Auto-Paused",
+		Effort:    model.EffortLow,
+		Agent:     loaded.Agent,
+	}); err != nil {
+		log.Printf("[Haro Schedule] Warning: failed to dispatch auto-pause alert for %s: %v", scheduleID, err)
+	}
+}
+
+// finalizeStep deletes a fired one-shot, halts an auto-paused schedule, or advances a recurring schedule to its next tick.
+func (s *HaroSchedule) finalizeStep(rc restate.RunContext, loaded ScheduleRow, schedType, scheduleID string, now time.Time, autoPaused bool) (FinalizeResult, error) {
 	if schedType == model.ScheduleTypeOneShot {
 		if _, delErr := withStoreTimeout(rc, func(c context.Context) (bool, error) {
 			return store.DeleteOneShotSchedule(c, s.db, scheduleID)
@@ -588,6 +649,10 @@ func (s *HaroSchedule) finalizeStep(rc restate.RunContext, loaded ScheduleRow, s
 			return FinalizeResult{}, delErr
 		}
 		return FinalizeResult{IsOneShot: true}, nil
+	}
+
+	if autoPaused {
+		return FinalizeResult{AutoPaused: true}, nil
 	}
 
 	if schedType == model.ScheduleTypeCron || schedType == model.ScheduleTypeHeartbeat {
@@ -800,8 +865,21 @@ func HandleDispatchOutcome(ctx context.Context, database *sql.DB, msg pubsub.Mes
 
 	metrics.RecordScheduleRun(run.ScheduleType, status)
 	advanceCronWatermark(ctx, database, run, status, startedAt)
+	recordCronDispatchOutcome(ctx, database, run, status)
 
 	return nil
+}
+
+func recordCronDispatchOutcome(ctx context.Context, database *sql.DB, run *model.ScheduleRun, status string) {
+	if (run.ScheduleType != model.ScheduleTypeCron && run.ScheduleType != model.ScheduleTypeHeartbeat) ||
+		(status != model.StatusCompleted && status != model.StatusFailed) {
+		return
+	}
+	if failures, autoPaused, err := store.RecordCronRunOutcome(ctx, database, run.ScheduleID, status == model.StatusCompleted); err != nil {
+		log.Printf("[Haro] warning: failed to record cron outcome for %s: %v", run.ScheduleID, err)
+	} else if autoPaused {
+		log.Printf("[Haro] schedule %s auto-paused after %d consecutive failures", run.ScheduleID, failures)
+	}
 }
 
 // deterministicScheduleRunID computes a deterministic UUIDv5 for a schedule run

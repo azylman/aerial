@@ -32,6 +32,7 @@ go_library(
 go_test(
     name = "ticker_test",
     srcs = [
+        "autopause_test.go",
         "eventwatch_test.go",
         "preferences_test.go",
         "storestep_test.go",

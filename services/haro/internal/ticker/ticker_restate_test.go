@@ -381,7 +381,7 @@ func TestHaroSchedule_RecordRunStep(t *testing.T) {
 			dispRes := DispatchStepResult{Status: tc.status, SkippedActive: tc.skipped, DispatchedAt: now, Error: "boom"}
 			loaded := ScheduleRow{ScheduleType: model.ScheduleTypeCron, TargetID: "100000000000000001"}
 			runID := deterministicScheduleRunID(model.ScheduleTypeCron, "rec-"+tc.name, now)
-			err := s.recordRunStep(rc, loaded, model.ScheduleTypeCron, "rec-"+tc.name, runID, dispRes, now)
+			_, err := s.recordRunStep(rc, loaded, model.ScheduleTypeCron, "rec-"+tc.name, runID, dispRes, now)
 			require.Equal(t, tc.wantErr, err != nil, "recordRunStep err = %v, wantErr %v", err, tc.wantErr)
 			assert.Equal(t, tc.wantCode, restatetest.TerminalCode(err))
 		})
@@ -414,7 +414,7 @@ func TestHaroSchedule_FinalizeStep(t *testing.T) {
 			s := NewHaroSchedule(db, nil)
 			rc := restatetest.NewRunContext(context.Background())
 			loaded := ScheduleRow{ScheduleType: tc.schedType, CronExpr: "0 * * * *", Timezone: "UTC"}
-			res, err := s.finalizeStep(rc, loaded, tc.schedType, "missing-"+tc.name, time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC))
+			res, err := s.finalizeStep(rc, loaded, tc.schedType, "missing-"+tc.name, time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC), false)
 			require.Equal(t, tc.wantErr, err != nil, "finalizeStep err = %v, wantErr %v", err, tc.wantErr)
 			assert.Equal(t, tc.wantCode, restatetest.TerminalCode(err))
 			assert.Equal(t, tc.wantOneShot, res.IsOneShot)
