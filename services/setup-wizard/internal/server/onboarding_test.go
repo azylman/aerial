@@ -479,6 +479,80 @@ func TestServer_MorningBrief(t *testing.T) {
 	}
 }
 
+func TestServer_WeekAhead(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		nilHaro    bool
+		haroErr    error
+		body       map[string]any
+		wantStatus int
+		wantState  string
+	}{
+		{
+			name: "provisions week ahead when haro succeeds",
+			body: map[string]any{
+				"channel_id": "12345",
+				"timezone":   "America/Los_Angeles",
+			},
+			wantStatus: http.StatusOK,
+			wantState:  statusProvisioned,
+		},
+		{
+			name:       "defers when haro client is nil",
+			nilHaro:    true,
+			body:       map[string]any{"channel_id": "12345"},
+			wantStatus: http.StatusOK,
+			wantState:  statusDeferred,
+		},
+		{
+			name:       "defers on transient haro error",
+			haroErr:    context.DeadlineExceeded,
+			body:       map[string]any{"channel_id": "12345"},
+			wantStatus: http.StatusOK,
+			wantState:  statusDeferred,
+		},
+		{
+			name:       "returns 502 on non-transient haro error",
+			haroErr:    errors.New("haro rejected schedule"),
+			body:       map[string]any{"channel_id": "12345"},
+			wantStatus: http.StatusBadGateway,
+		},
+		{
+			name:       "missing channel_id returns 400",
+			body:       map[string]any{"channel_id": ""},
+			wantStatus: http.StatusBadRequest,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var haro HaroClient
+			var fh *fakeHaro
+			if !tc.nilHaro {
+				fh = &fakeHaro{err: tc.haroErr}
+				haro = fh
+			}
+			s := NewServer(Deps{Haro: haro})
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/routines/week-ahead", tc.body))
+			require.Equal(t, tc.wantStatus, rec.Code)
+			if tc.wantStatus == http.StatusOK {
+				var resp map[string]any
+				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+				assert.Equal(t, tc.wantState, resp["status"])
+				if tc.wantState == statusProvisioned {
+					require.NotNil(t, fh)
+					assert.Equal(t, "12345", fh.lastWeekAhead.ChannelID)
+					assert.Equal(t, "America/Los_Angeles", fh.lastWeekAhead.Timezone)
+				}
+			}
+		})
+	}
+}
+
 func TestDefaultGitHubAppClient_DiscoveryWrappers(t *testing.T) {
 	t.Parallel()
 
@@ -523,7 +597,7 @@ func TestServer_BadJSONHandlers(t *testing.T) {
 	t.Parallel()
 
 	s := NewServer(Deps{EriURL: "http://127.0.0.1:1"})
-	for _, path := range []string{"/api/test-turn", "/api/routines/morning-brief"} {
+	for _, path := range []string{"/api/test-turn", "/api/routines/morning-brief", "/api/routines/week-ahead"} {
 		req := httptest.NewRequest(http.MethodPost, path, bytes.NewBufferString("{bad-json"))
 		req.Host = "setup.lan:8090"
 		req.Header.Set("Origin", "http://setup.lan:8090")

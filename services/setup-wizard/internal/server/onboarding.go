@@ -272,26 +272,50 @@ func (s *Server) handleTestTurn(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handleMorningBrief(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		ChannelID     string `json:"channel_id"`
-		Timezone      string `json:"timezone,omitempty"`
-		AssistantName string `json:"assistant_name,omitempty"`
-	}
+type routineScheduleRequest struct {
+	ChannelID     string `json:"channel_id"`
+	Timezone      string `json:"timezone,omitempty"`
+	AssistantName string `json:"assistant_name,omitempty"`
+}
+
+func (s *Server) handleRoutineSchedule(
+	w http.ResponseWriter,
+	r *http.Request,
+	action string,
+	provision func(context.Context, routineScheduleRequest) error,
+) {
+	var req routineScheduleRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	channelID := strings.TrimSpace(req.ChannelID)
-	if channelID == "" {
+	req.ChannelID = strings.TrimSpace(req.ChannelID)
+	if req.ChannelID == "" {
 		writeError(w, http.StatusBadRequest, oops.In(errDomain).New("channel_id is required"))
 		return
 	}
-	s.provisionHaroSchedule(w, r, "status", "morning brief provisioning", func(ctx context.Context) error {
+	req.Timezone = strings.TrimSpace(req.Timezone)
+	req.AssistantName = strings.TrimSpace(req.AssistantName)
+	s.provisionHaroSchedule(w, r, "status", action, func(ctx context.Context) error {
+		return provision(ctx, req)
+	})
+}
+
+func (s *Server) handleMorningBrief(w http.ResponseWriter, r *http.Request) {
+	s.handleRoutineSchedule(w, r, "morning brief provisioning", func(ctx context.Context, req routineScheduleRequest) error {
 		return s.deps.Haro.ProvisionMorningBrief(ctx, haroclient.MorningBriefOptions{
-			ChannelID:     channelID,
-			Timezone:      strings.TrimSpace(req.Timezone),
-			AssistantName: strings.TrimSpace(req.AssistantName),
+			ChannelID:     req.ChannelID,
+			Timezone:      req.Timezone,
+			AssistantName: req.AssistantName,
+		})
+	})
+}
+
+func (s *Server) handleWeekAhead(w http.ResponseWriter, r *http.Request) {
+	s.handleRoutineSchedule(w, r, "week ahead provisioning", func(ctx context.Context, req routineScheduleRequest) error {
+		return s.deps.Haro.ProvisionWeekAhead(ctx, haroclient.WeekAheadOptions{
+			ChannelID: req.ChannelID,
+			Timezone:  req.Timezone,
 		})
 	})
 }

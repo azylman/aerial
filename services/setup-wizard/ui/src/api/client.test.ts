@@ -19,6 +19,7 @@ import {
   parseStatusResponse,
   parseTestTurnResponse,
   parseWebhookSyncStatusResponse,
+  parseWeekAheadResponse,
 } from './schemas';
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
@@ -176,6 +177,7 @@ describe('createApiClient', () => {
       jsonResponse({ enqueued: true, status: 'accepted', channel_id: 'ch-1', message_id: 'msg-1' }),
       jsonResponse({ cluster_heartbeat_status: 'provisioned' }),
       jsonResponse({ status: 'provisioned' }),
+      jsonResponse({ status: 'provisioned' }),
     ];
 
     let idx = 0;
@@ -224,12 +226,14 @@ describe('createApiClient', () => {
     expect((await client.runTestTurn('ch-1')).enqueued).toBe(true);
     expect((await client.provisionClusterHeartbeat('ch-1', 'America/Los_Angeles')).cluster_heartbeat_status).toBe('provisioned');
     expect((await client.provisionMorningBrief('ch-1', 'America/Los_Angeles', 'Aerial')).status).toBe('provisioned');
+    expect((await client.provisionWeekAhead('ch-1', 'America/Los_Angeles')).status).toBe('provisioned');
   });
 
   it('handles optional arguments in client methods', async () => {
     const responses: Response[] = [
       jsonResponse({ configured: false, installations: [], repos: [], template_create_url: '' }),
       jsonResponse({ cluster_heartbeat_status: 'provisioned' }),
+      jsonResponse({ status: 'provisioned' }),
       jsonResponse({ status: 'provisioned' }),
       jsonResponse({ name: 'app' }),
     ];
@@ -240,6 +244,7 @@ describe('createApiClient', () => {
     expect((await client.getGitHubInstallations()).configured).toBe(false);
     expect((await client.provisionClusterHeartbeat('ch-1')).cluster_heartbeat_status).toBe('provisioned');
     expect((await client.provisionMorningBrief('ch-1')).status).toBe('provisioned');
+    expect((await client.provisionWeekAhead('ch-1')).status).toBe('provisioned');
     expect(
       (
         await client.createGitHubManifest({
@@ -277,6 +282,8 @@ describe('createApiClient', () => {
     expect(() => parseClusterHeartbeatResponse({})).toThrow();
     expect(() => parseMorningBriefResponse(null)).toThrow();
     expect(() => parseMorningBriefResponse({})).toThrow();
+    expect(() => parseWeekAheadResponse(null)).toThrow();
+    expect(() => parseWeekAheadResponse({})).toThrow();
     expect(() => parseWebhookSyncStatusResponse(null)).toThrow();
     expect(() => parseWebhookSyncStatusResponse({})).toThrow();
     expect(() => parseWebhookSyncStatusResponse({ status: 'unknown' })).toThrow();

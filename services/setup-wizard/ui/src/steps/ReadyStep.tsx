@@ -151,10 +151,11 @@ export default function ReadyStep() {
       setIntroState({ kind: 'pending' });
       setRoutinesState({ kind: 'pending' });
 
-      const [introResult, heartbeatResult, briefResult] = await Promise.allSettled([
+      const [introResult, heartbeatResult, briefResult, weekAheadResult] = await Promise.allSettled([
         apiClient.runTestTurn(channel),
         apiClient.provisionClusterHeartbeat(channel, tz),
         apiClient.provisionMorningBrief(channel, tz, assistantName),
+        apiClient.provisionWeekAhead(channel, tz),
       ]);
 
       if (introResult.status === 'fulfilled') {
@@ -169,6 +170,9 @@ export default function ReadyStep() {
       }
       if (briefResult.status === 'rejected') {
         routineErrors.push(`Morning brief: ${getErrorMessage(briefResult.reason)}`);
+      }
+      if (weekAheadResult.status === 'rejected') {
+        routineErrors.push(`Week ahead: ${getErrorMessage(weekAheadResult.reason)}`);
       }
 
       if (routineErrors.length === 0) {

@@ -19,11 +19,13 @@ func TestBuildInboxCalendarHeartbeatPrompt(t *testing.T) {
 	prompt := BuildInboxCalendarHeartbeatPrompt(GoogleHeartbeatOptions{
 		PrimaryEmail:   "user@example.com",
 		AssistantEmail: "assistant@example.com",
+		Timezone:       "America/Los_Angeles",
 		EnableGmail:    true,
 		EnableCalendar: true,
 	})
 	assert.Contains(t, prompt, "user@example.com")
 	assert.Contains(t, prompt, "assistant@example.com")
+	assert.Contains(t, prompt, "America/Los_Angeles")
 }
 
 func TestBuildSocialWatchPrompts(t *testing.T) {
@@ -219,11 +221,14 @@ func TestProvision_ValidationAndErrors(t *testing.T) {
 	assert.ErrorContains(t, client.ProvisionClusterTelemetryHeartbeat(t.Context(), ClusterHeartbeatOptions{}), "channel_id is required")
 	assert.ErrorContains(t, client.ProvisionMorningBrief(t.Context(), MorningBriefOptions{}), "channel_id is required")
 	assert.ErrorContains(t, client.ProvisionMorningBrief(t.Context(), MorningBriefOptions{ChannelID: "   "}), "channel_id is required")
+	assert.ErrorContains(t, client.ProvisionWeekAhead(t.Context(), WeekAheadOptions{}), "channel_id is required")
+	assert.ErrorContains(t, client.ProvisionWeekAhead(t.Context(), WeekAheadOptions{ChannelID: "   "}), "channel_id is required")
 	assert.ErrorContains(t, client.ProvisionSocialEventWatches(t.Context(), SocialWatchOptions{}), "channel_id is required")
 	assert.ErrorContains(t, client.ProvisionSocialEventWatches(t.Context(), SocialWatchOptions{ChannelID: "123", Source: "mastodon", Alias: "a"}), "unsupported social watch source")
 	assert.ErrorContains(t, client.ProvisionSocialEventWatches(t.Context(), SocialWatchOptions{ChannelID: "123", Source: "x"}), "alias is required")
 	assert.ErrorContains(t, client.ProvisionClusterTelemetryHeartbeat(t.Context(), ClusterHeartbeatOptions{ChannelID: "123"}), "status 500")
 	assert.ErrorContains(t, client.ProvisionMorningBrief(t.Context(), MorningBriefOptions{ChannelID: "123"}), "status 500")
+	assert.ErrorContains(t, client.ProvisionWeekAhead(t.Context(), WeekAheadOptions{ChannelID: "123"}), "status 500")
 	assert.ErrorContains(t, client.ProvisionSocialEventWatches(t.Context(), SocialWatchOptions{ChannelID: "123", Source: "x", Alias: "a"}), "status 500")
 }
 
@@ -393,6 +398,94 @@ func TestBuildMorningBriefPrompt(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestBuildWeekAheadPrompt(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		opts        WeekAheadOptions
+		wantContain []string
+	}{
+		{
+			name: "default timezone",
+			opts: WeekAheadOptions{ChannelID: "123"},
+			wantContain: []string{
+				"configured timezone",
+			},
+		},
+		{
+			name: "custom timezone",
+			opts: WeekAheadOptions{ChannelID: "123", Timezone: "  America/Los_Angeles  "},
+			wantContain: []string{
+				"Localize all times and dates to America/Los_Angeles.",
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := BuildWeekAheadPrompt(tc.opts)
+			for _, sub := range tc.wantContain {
+				assert.Contains(t, got, sub)
+			}
+		})
+	}
+}
+
+func TestProvisionWeekAhead_CreateAndUpdate(t *testing.T) {
+	t.Parallel()
+
+	var mu sync.Mutex
+	var existing []scheduleSummary
+	var calledTools []string
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+
+		if r.Method == http.MethodGet && r.URL.Path == "/schedules" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"crons": existing})
+			return
+		}
+		if r.Method == http.MethodPost && r.URL.Path == "/mcp" {
+			var req struct {
+				Params struct {
+					Name      string         `json:"name"`
+					Arguments map[string]any `json:"arguments"`
+				} `json:"params"`
+			}
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+			calledTools = append(calledTools, req.Params.Name)
+			assert.Equal(t, weekAheadTitlePrefix, req.Params.Arguments["title_prefix"])
+			assert.Equal(t, "0 16 * * 0", req.Params.Arguments["cron_expression"])
+			assert.Equal(t, "America/Los_Angeles", req.Params.Arguments["timezone"])
+			assert.Equal(t, true, req.Params.Arguments["silent"])
+			if req.Params.Name == "schedule_recurring" {
+				existing = append(existing, scheduleSummary{ID: "wa-1", TitlePrefix: weekAheadTitlePrefix, Silent: true})
+			} else {
+				assert.Equal(t, "wa-1", req.Params.Arguments["schedule_id"])
+			}
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"ok"}]}}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(srv.Close)
+
+	client := NewClient(srv.URL, writeSAToken(t, "sa-tok"), srv.Client())
+	opts := WeekAheadOptions{
+		ChannelID: "123456789012345678",
+		Timezone:  "America/Los_Angeles",
+	}
+	require.NoError(t, client.ProvisionWeekAhead(t.Context(), opts))
+	require.NoError(t, client.ProvisionWeekAhead(t.Context(), opts))
+
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Equal(t, []string{"schedule_recurring", "update_cron_schedule"}, calledTools)
 }
 
 func TestProvisionMorningBrief_IdempotentAndDuplicateAvoidance(t *testing.T) {

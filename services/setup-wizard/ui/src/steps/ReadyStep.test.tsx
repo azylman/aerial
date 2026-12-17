@@ -50,6 +50,9 @@ function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient
     provisionMorningBrief: vi.fn().mockResolvedValue({
       status: 'created',
     }),
+    provisionWeekAhead: vi.fn().mockResolvedValue({
+      status: 'created',
+    }),
     getWebhookStatus: vi.fn(),
     syncWebhooks: vi.fn(),
     ...overrides,
@@ -98,11 +101,13 @@ describe('ReadyStep', () => {
       expect(client.runTestTurn).toHaveBeenCalledTimes(1);
       expect(client.provisionClusterHeartbeat).toHaveBeenCalledTimes(1);
       expect(client.provisionMorningBrief).toHaveBeenCalledTimes(1);
+      expect(client.provisionWeekAhead).toHaveBeenCalledTimes(1);
     });
 
     expect(client.runTestTurn).toHaveBeenCalledWith('111222333444555666');
     expect(client.provisionClusterHeartbeat).toHaveBeenCalledWith('111222333444555666', 'America/Los_Angeles');
     expect(client.provisionMorningBrief).toHaveBeenCalledWith('111222333444555666', 'America/Los_Angeles', 'Nova');
+    expect(client.provisionWeekAhead).toHaveBeenCalledWith('111222333444555666', 'America/Los_Angeles');
 
     await waitFor(() => {
       expect(screen.getByText('#suletta-dev · Intro sent')).toBeTruthy();
@@ -274,6 +279,27 @@ describe('ReadyStep', () => {
     const discordItem = screen.getByText('Discord Bot').closest('li');
     const routinesItem = screen.getByText('Starter Routines').closest('li');
     expect(discordItem?.querySelector('.ready-item-check-error')).toBeNull();
+    expect(routinesItem?.querySelector('.ready-item-check-error')).not.toBeNull();
+  });
+
+  it('shows Needs attention and Week ahead error when week ahead provisioning fails', async () => {
+    const client = makeMockClient({
+      provisionWeekAhead: vi.fn().mockRejectedValue(new Error('Haro timeout')),
+    });
+    useWizardStore.setState({
+      apiClient: client,
+      discordChannelId: '111',
+      discordChannelName: 'general',
+    });
+
+    render(<ReadyStep />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('Week ahead: Haro timeout');
+    });
+
+    expect(screen.getByText('Needs attention').className).toContain('badge-warn');
+    const routinesItem = screen.getByText('Starter Routines').closest('li');
     expect(routinesItem?.querySelector('.ready-item-check-error')).not.toBeNull();
   });
 
