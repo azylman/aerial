@@ -151,11 +151,12 @@ export default function ReadyStep() {
       setIntroState({ kind: 'pending' });
       setRoutinesState({ kind: 'pending' });
 
-      const [introResult, heartbeatResult, briefResult, weekAheadResult] = await Promise.allSettled([
+      const [introResult, heartbeatResult, briefResult, weekAheadResult, proactiveResult] = await Promise.allSettled([
         apiClient.runTestTurn(channel),
         apiClient.provisionClusterHeartbeat(channel, tz),
         apiClient.provisionMorningBrief(channel, tz, assistantName),
         apiClient.provisionWeekAhead(channel, tz),
+        apiClient.provisionProactiveRoutines(channel, tz),
       ]);
 
       if (introResult.status === 'fulfilled') {
@@ -173,6 +174,9 @@ export default function ReadyStep() {
       }
       if (weekAheadResult.status === 'rejected') {
         routineErrors.push(`Week ahead: ${getErrorMessage(weekAheadResult.reason)}`);
+      }
+      if (proactiveResult.status === 'rejected') {
+        routineErrors.push(`Proactive routines: ${getErrorMessage(proactiveResult.reason)}`);
       }
 
       if (routineErrors.length === 0) {
@@ -349,7 +353,7 @@ export default function ReadyStep() {
 
   const routinesStatusCopy =
     routinesState.kind === 'active'
-      ? 'Health alerts + 8 AM brief'
+      ? 'Health alerts, briefs & proactive routines'
       : routinesState.kind === 'error'
         ? 'Activation failed'
         : isServicesStarting

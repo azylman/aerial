@@ -719,7 +719,6 @@ describe('wizardStore', () => {
       assistantEmail: 'bot@example.com',
       enableGmail: true,
       enableCalendar: false,
-      provisionHeartbeat: true,
     });
     useWizardStore.getState().setAddonDraft('bluesky', {
       accounts: [
@@ -736,7 +735,6 @@ describe('wizardStore', () => {
         assistantEmail: 'bot@example.com',
         enableGmail: true,
         enableCalendar: false,
-        provisionHeartbeat: true,
       },
       bluesky: {
         accounts: [
@@ -788,7 +786,6 @@ describe('wizardStore', () => {
         assistantEmail: '',
         enableGmail: true,
         enableCalendar: true,
-        provisionHeartbeat: true,
       },
       bluesky: {
         accounts: [{ id: 1, alias: 'main', handle: 'a.bsky.social', requireApproval: false, watchEvents: true }],
