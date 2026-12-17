@@ -29,6 +29,10 @@ const errDomain = "eri.cards"
 const (
 	defaultChannelPace       = 1 * time.Second
 	defaultSinkCheckInterval = 15 * time.Second
+	defaultDeliveryTimeout   = 15 * time.Second
+	defaultReconcileInterval = 30 * time.Second
+	reconcileBatchLimit      = 50
+	reconcilePublishTimeout  = 3 * time.Second
 	cardSinkMessageThreshold = 4
 	cardSinkQueryLimit       = 20
 	cardSinkIdleThreshold    = 15 * time.Minute
@@ -129,6 +133,8 @@ type ConsumerConfig struct {
 	EmojiCache        *progresscard.EmojiCache
 	ChannelPace       time.Duration
 	SinkCheckInterval time.Duration
+	DeliveryTimeout   time.Duration
+	ReconcileInterval time.Duration
 	Now               func() time.Time
 }
 
@@ -142,14 +148,18 @@ type Consumer struct {
 	emojiCache        *progresscard.EmojiCache
 	pace              time.Duration
 	sinkCheckInterval time.Duration
+	deliveryTimeout   time.Duration
+	reconcileInterval time.Duration
 	now               func() time.Time
 
-	mu            sync.Mutex
-	sub           pubsub.Subscription
-	warmCancel    context.CancelFunc
-	warmWG        sync.WaitGroup
-	lastSent      map[string]time.Time
-	lastSinkCheck map[string]time.Time
+	mu              sync.Mutex
+	sub             pubsub.Subscription
+	warmCancel      context.CancelFunc
+	warmWG          sync.WaitGroup
+	reconcileCancel context.CancelFunc
+	reconcileWG     sync.WaitGroup
+	lastSent        map[string]time.Time
+	lastSinkCheck   map[string]time.Time
 }
 
 // NewConsumer constructs a Consumer from cfg.
@@ -171,6 +181,14 @@ func NewConsumer(cfg ConsumerConfig) (*Consumer, error) {
 	if sinkCheckInterval == 0 {
 		sinkCheckInterval = defaultSinkCheckInterval
 	}
+	deliveryTimeout := cfg.DeliveryTimeout
+	if deliveryTimeout <= 0 {
+		deliveryTimeout = defaultDeliveryTimeout
+	}
+	reconcileInterval := cfg.ReconcileInterval
+	if reconcileInterval == 0 {
+		reconcileInterval = defaultReconcileInterval
+	}
 	nowFn := cfg.Now
 	if nowFn == nil {
 		nowFn = time.Now
@@ -187,6 +205,8 @@ func NewConsumer(cfg ConsumerConfig) (*Consumer, error) {
 		emojiCache:        emojiCache,
 		pace:              pace,
 		sinkCheckInterval: sinkCheckInterval,
+		deliveryTimeout:   deliveryTimeout,
+		reconcileInterval: reconcileInterval,
 		now:               nowFn,
 		lastSent:          make(map[string]time.Time),
 		lastSinkCheck:     make(map[string]time.Time),
@@ -202,7 +222,18 @@ func (c *Consumer) Start(ctx context.Context) error {
 		return nil
 	}
 	wildcard := cardwire.CardSyncWildcard(c.agent)
-	sub, err := c.bus.Subscribe(ctx, wildcard, ConsumerNameForAgent(c.agent), c.handleMessage)
+	durable := ConsumerNameForAgent(c.agent)
+	var (
+		sub pubsub.Subscription
+		err error
+	)
+	if optSub, ok := c.bus.(pubsub.OptionSubscriber); ok {
+		sub, err = optSub.SubscribeWithOptions(ctx, wildcard, durable, c.handleMessage, pubsub.SubscribeOptions{
+			MaxAckPending: 1,
+		})
+	} else {
+		sub, err = c.bus.Subscribe(ctx, wildcard, durable, c.handleMessage)
+	}
 	if err != nil {
 		return oops.In(errDomain).Wrapf(err, "cards: subscribe %s", wildcard)
 	}
@@ -214,25 +245,85 @@ func (c *Consumer) Start(ctx context.Context) error {
 			c.emojiCache.Provision(warmCtx, c.agent, provider)
 		})
 	}
+	if c.reconcileInterval > 0 {
+		reconcileCtx, reconcileCancel := context.WithCancel(ctx)
+		c.reconcileCancel = reconcileCancel
+		c.reconcileWG.Go(func() {
+			c.runReconciler(reconcileCtx)
+		})
+	}
 	return nil
 }
 
-// Stop cancels any in-flight emoji warmup, waits for it to exit, and unsubscribes the card consumer.
+// Stop cancels any in-flight emoji warmup and reconciler, waits for them to exit, and unsubscribes the card consumer.
 func (c *Consumer) Stop() error {
 	c.mu.Lock()
 	sub := c.sub
 	c.sub = nil
-	cancel := c.warmCancel
+	warmCancel := c.warmCancel
 	c.warmCancel = nil
+	reconcileCancel := c.reconcileCancel
+	c.reconcileCancel = nil
 	c.mu.Unlock()
-	if cancel != nil {
-		cancel()
+	if warmCancel != nil {
+		warmCancel()
+	}
+	if reconcileCancel != nil {
+		reconcileCancel()
 	}
 	c.warmWG.Wait()
+	c.reconcileWG.Wait()
 	if sub == nil {
 		return nil
 	}
 	return sub.Unsubscribe()
+}
+
+func (c *Consumer) runReconciler(ctx context.Context) {
+	c.reconcileOnce(ctx)
+	if c.reconcileInterval <= 0 {
+		return
+	}
+	ticker := time.NewTicker(c.reconcileInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			c.reconcileOnce(ctx)
+		}
+	}
+}
+
+func (c *Consumer) reconcileOnce(ctx context.Context) {
+	if ctx.Err() != nil {
+		return
+	}
+	pending, err := c.store.ListPendingRenderCards(ctx, c.agent, reconcileBatchLimit)
+	if err != nil {
+		if ctx.Err() == nil {
+			log.Printf("[cards] warning: reconciler list pending cards failed: %v", err)
+		}
+		return
+	}
+	for _, card := range pending {
+		if ctx.Err() != nil {
+			return
+		}
+		pubCtx, cancel := context.WithTimeout(ctx, reconcilePublishTimeout)
+		poke := cardwire.CardSyncPoke{
+			CardKey:   card.CardKey,
+			Agent:     card.Agent,
+			ChannelID: card.ChannelID,
+			Source:    "reconciler",
+		}
+		err := c.bus.Publish(pubCtx, cardwire.CardSyncSubject(card.Agent, card.CardKey), "", poke)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			log.Printf("[cards] warning: reconciler publish poke for %s failed: %v", card.CardKey, err)
+		}
+	}
 }
 
 func (c *Consumer) waitChannelPace(ctx context.Context, channelID string) error {
@@ -300,13 +391,16 @@ func (c *Consumer) handleMessage(ctx context.Context, msg pubsub.Message) error 
 		return msg.NakWithDelay(c.pace)
 	}
 
+	observedSeq := bundle.Card.RenderRequestedSeq
 	var emojis *progresscard.EmojiSet
 	if provider, ok := c.discord.(progresscard.ApplicationEmojiClient); ok && c.emojiCache != nil {
 		emojis = c.emojiCache.Resolve(ctx, c.agent, provider)
 	}
 	components := RenderBundle(bundle, c.now(), emojis)
-	if err := c.deliver(ctx, bundle.Card, components); err != nil {
-		return handleDeliveryError(msg, cardKey, err)
+	deliverCtx, cancel := context.WithTimeout(ctx, c.deliveryTimeout)
+	defer cancel()
+	if err := c.deliver(deliverCtx, bundle.Card, components, observedSeq); err != nil {
+		return c.handleDeliveryError(ctx, msg, cardKey, observedSeq, err)
 	}
 	return msg.Ack()
 }
@@ -439,7 +533,7 @@ func (c *Consumer) shouldAutoSink(_ context.Context, card CardRecord, reqOpts ..
 	return shouldSinkCardMessages(msgs, card.MessageID, now)
 }
 
-func (c *Consumer) deliver(ctx context.Context, card CardRecord, components []discordgo.MessageComponent) error {
+func (c *Consumer) deliver(ctx context.Context, card CardRecord, components []discordgo.MessageComponent, observedSeq int64) error {
 	active := isCardActive(card)
 	if !active {
 		c.mu.Lock()
@@ -447,7 +541,7 @@ func (c *Consumer) deliver(ctx context.Context, card CardRecord, components []di
 		c.mu.Unlock()
 	}
 	if card.MessageID == "" {
-		return c.sendAndRecord(ctx, card, components)
+		return c.sendAndRecord(ctx, card, components, observedSeq)
 	}
 	reqOpts := []discordgo.RequestOption{
 		discordgo.WithRetryOnRatelimit(false),
@@ -469,7 +563,7 @@ func (c *Consumer) deliver(ctx context.Context, card CardRecord, components []di
 		if err := c.discord.ChannelMessageDelete(card.ChannelID, card.MessageID, reqOpts...); err != nil && !isDiscordNotFound(err) {
 			return err
 		}
-		return c.sendAndRecord(ctx, card, components)
+		return c.sendAndRecord(ctx, card, components, observedSeq)
 	}
 
 	edit := &discordgo.MessageEdit{
@@ -481,7 +575,7 @@ func (c *Consumer) deliver(ctx context.Context, card CardRecord, components []di
 	}
 	_, err := c.discord.ChannelMessageEditComplex(edit, reqOpts...)
 	if err == nil {
-		return nil
+		return c.store.RecordRenderApplied(ctx, card.CardKey, observedSeq)
 	}
 	if !isDiscordUnknownMessage(err) {
 		return err
@@ -493,10 +587,10 @@ func (c *Consumer) deliver(ctx context.Context, card CardRecord, components []di
 	if !cleared {
 		return errCardStateChanged
 	}
-	return c.sendAndRecord(ctx, updated, components)
+	return c.sendAndRecord(ctx, updated, components, observedSeq)
 }
 
-func (c *Consumer) sendAndRecord(ctx context.Context, card CardRecord, components []discordgo.MessageComponent) error {
+func (c *Consumer) sendAndRecord(ctx context.Context, card CardRecord, components []discordgo.MessageComponent, observedSeq int64) error {
 	reqOpts := []discordgo.RequestOption{
 		discordgo.WithRetryOnRatelimit(false),
 		discordgo.WithContext(ctx),
@@ -512,22 +606,24 @@ func (c *Consumer) sendAndRecord(ctx context.Context, card CardRecord, component
 	if msg == nil || strings.TrimSpace(msg.ID) == "" {
 		return oops.In(errDomain).New("cards: discord send returned empty message id")
 	}
-	if err = c.store.RecordDelivery(ctx, card.CardKey, msg.ID, card.SinkRequestedSeq); err != nil {
+	if err = c.store.RecordDelivery(ctx, card.CardKey, msg.ID, card.SinkRequestedSeq, 0); err != nil {
 		return err
 	}
 	// Apply current components via edit so a Discord enforce_nonce deduplicated
 	// response never leaves the message stuck on an older payload.
-	_, err = c.discord.ChannelMessageEditComplex(&discordgo.MessageEdit{
+	if _, err = c.discord.ChannelMessageEditComplex(&discordgo.MessageEdit{
 		Channel:         card.ChannelID,
 		ID:              msg.ID,
 		Flags:           discordgo.MessageFlagsIsComponentsV2,
 		Components:      &components,
 		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
-	}, reqOpts...)
-	return err
+	}, reqOpts...); err != nil {
+		return err
+	}
+	return c.store.RecordRenderApplied(ctx, card.CardKey, observedSeq)
 }
 
-func handleDeliveryError(msg pubsub.Message, cardKey string, err error) error {
+func (c *Consumer) handleDeliveryError(ctx context.Context, msg pubsub.Message, cardKey string, observedSeq int64, err error) error {
 	if errors.Is(err, errCardStateChanged) {
 		return msg.NakWithDelay(minRateLimitDelay)
 	}
@@ -550,6 +646,11 @@ func handleDeliveryError(msg pubsub.Message, cardKey string, err error) error {
 			return msg.NakWithDelay(delay)
 		case code == http.StatusBadRequest || code == http.StatusForbidden || code == http.StatusNotFound:
 			log.Printf("[cards] terminal Discord %d for %s; acking: %v", code, cardKey, err)
+			if c.store != nil {
+				if recErr := c.store.RecordRenderApplied(ctx, cardKey, observedSeq); recErr != nil {
+					log.Printf("[cards] warning: record render applied after terminal Discord %d for %s: %v", code, cardKey, recErr)
+				}
+			}
 			return msg.Ack()
 		}
 	}

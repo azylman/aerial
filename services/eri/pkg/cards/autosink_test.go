@@ -155,7 +155,7 @@ func TestConsumer_AutoSinkDelivery(t *testing.T) {
 
 			bundle, err := store.GetCardWithSteps(ctx, cardKey)
 			require.NoError(t, err, "GetCardWithSteps")
-			err = consumer.deliver(ctx, bundle.Card, RenderBundle(bundle, now))
+			err = consumer.deliver(ctx, bundle.Card, RenderBundle(bundle, now), bundle.Card.RenderRequestedSeq)
 			require.NoError(t, err, "deliver")
 			assertAutoSinkOutcome(t, disc, tc.wantDeletes, tc.wantSends, tc.wantEdits, tc.wantMessageCalls)
 		})
@@ -214,7 +214,7 @@ func TestConsumer_AutoSinkThrottle(t *testing.T) {
 		t.Helper()
 		b, getErr := store.GetCardWithSteps(ctx, key)
 		require.NoError(t, getErr, "GetCardWithSteps(%s)", key)
-		delivErr := consumer.deliver(ctx, b.Card, RenderBundle(b, currentTime))
+		delivErr := consumer.deliver(ctx, b.Card, RenderBundle(b, currentTime), b.Card.RenderRequestedSeq)
 		require.NoError(t, delivErr, "deliver(%s)", key)
 	}
 
@@ -309,7 +309,7 @@ func TestConsumer_AutoSinkCASConflictSkipsDeleteAndSend(t *testing.T) {
 	_, err = store.RequestSink(ctx, cardKey)
 	require.NoError(t, err, "RequestSink")
 
-	err = consumer.deliver(ctx, bundle.Card, RenderBundle(bundle, now))
+	err = consumer.deliver(ctx, bundle.Card, RenderBundle(bundle, now), bundle.Card.RenderRequestedSeq)
 	require.ErrorIs(t, err, errCardStateChanged, "deliver err")
 	require.Empty(t, disc.deletes, "deletes on auto-sink CAS loss")
 	require.Empty(t, disc.sends, "sends on auto-sink CAS loss")

@@ -116,17 +116,17 @@ func TestConsumer_404RecoverySkipsRepostOnStaleMessageID(t *testing.T) {
 	staleBundle, err := store.GetCardWithSteps(ctx, "turn:stale404")
 	require.NoError(t, err, "GetCardWithSteps")
 	// Simulate another pod concurrently sinking and recording a newer message_id.
-	err = store.RecordDelivery(ctx, "turn:stale404", "newer-msg", 1)
+	err = store.RecordDelivery(ctx, "turn:stale404", "newer-msg", 1, 1)
 	require.NoError(t, err, "RecordDelivery")
 
-	err = consumer.deliver(ctx, staleBundle.Card, RenderBundle(staleBundle, time.Now()))
+	err = consumer.deliver(ctx, staleBundle.Card, RenderBundle(staleBundle, time.Now()), staleBundle.Card.RenderRequestedSeq)
 	require.ErrorIs(t, err, errCardStateChanged, "deliver err")
 	require.Empty(t, disc.sends, "sends")
 	// handleDeliveryError naks with short delay so a retry applies latest state to newer-msg.
 	raw, marshalErr := json.Marshal(cardwire.CardSyncPoke{CardKey: "turn:stale404"})
 	require.NoError(t, marshalErr, "marshal poke")
 	retryMsg := &fakeMsg{data: raw}
-	handleErr := handleDeliveryError(retryMsg, "turn:stale404", err)
+	handleErr := consumer.handleDeliveryError(ctx, retryMsg, "turn:stale404", staleBundle.Card.RenderRequestedSeq, err)
 	require.NoError(t, handleErr, "handleDeliveryError")
 	require.True(t, retryMsg.nacked, "retryMsg")
 	require.Equal(t, minRateLimitDelay, retryMsg.nakDelay, "retryMsg")
