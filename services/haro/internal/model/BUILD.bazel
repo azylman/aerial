@@ -22,6 +22,7 @@ go_test(
     srcs = [
         "cron_test.go",
         "model_test.go",
+        "preferences_test.go",
     ],
     embed = [":model"],
     deps = [

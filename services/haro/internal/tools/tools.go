@@ -9,6 +9,7 @@ package tools
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -521,15 +522,16 @@ func (h *ToolHandler) CancelSchedule(ctx context.Context, args CancelScheduleArg
 }
 
 type UpdateCronScheduleArgs struct {
-	ScheduleID     string  `json:"schedule_id"               jsonschema:"The ID of the recurring cron schedule to update."`
-	ChannelID      *string `json:"channel_id,omitempty"      jsonschema:"New Discord Channel ID for spawned threads."`
-	Effort         *string `json:"effort,omitempty"          jsonschema:"Effort tier for the routine: 'high' (primary high-effort model), 'medium' (medium-effort model), or 'low' (lightweight low-effort model)."`
-	CronExpression *string `json:"cron_expression,omitempty" jsonschema:"New 5-field cron expression or macro."`
-	Prompt         *string `json:"prompt,omitempty"          jsonschema:"New prompt instructions to execute on every occurrence."`
-	TitlePrefix    *string `json:"title_prefix,omitempty"    jsonschema:"New title prefix for spawned threads."`
-	Timezone       *string `json:"timezone,omitempty"        jsonschema:"New timezone for evaluation."`
-	Enabled        *bool   `json:"enabled,omitempty"         jsonschema:"Whether the recurring schedule is enabled."`
-	Silent         *bool   `json:"silent,omitempty"          jsonschema:"Whether the recurring schedule runs silently (escalates only when state materially changes)."`
+	ScheduleID     string         `json:"schedule_id"               jsonschema:"The ID of the recurring cron schedule to update."`
+	ChannelID      *string        `json:"channel_id,omitempty"      jsonschema:"New Discord Channel ID for spawned threads."`
+	Effort         *string        `json:"effort,omitempty"          jsonschema:"Effort tier for the routine: 'high' (primary high-effort model), 'medium' (medium-effort model), or 'low' (lightweight low-effort model)."`
+	CronExpression *string        `json:"cron_expression,omitempty" jsonschema:"New 5-field cron expression or macro."`
+	Prompt         *string        `json:"prompt,omitempty"          jsonschema:"New prompt instructions to execute on every occurrence."`
+	TitlePrefix    *string        `json:"title_prefix,omitempty"    jsonschema:"New title prefix for spawned threads."`
+	Timezone       *string        `json:"timezone,omitempty"        jsonschema:"New timezone for evaluation."`
+	Enabled        *bool          `json:"enabled,omitempty"         jsonschema:"Whether the recurring schedule is enabled."`
+	Silent         *bool          `json:"silent,omitempty"          jsonschema:"Whether the recurring schedule runs silently (escalates only when state materially changes)."`
+	WatchState     map[string]any `json:"watch_state,omitempty"     jsonschema:"Optional JSONB watch_state object persisted on the schedule and injected into future runs."`
 }
 
 type UpdateCronScheduleOutput struct {
@@ -562,6 +564,15 @@ func (h *ToolHandler) UpdateCronSchedule(ctx context.Context, args UpdateCronSch
 
 	if err := store.UpdateCronSchedule(ctx, h.DB, id, args.ChannelID, args.Effort, args.CronExpression, args.Prompt, args.TitlePrefix, args.Timezone, nextRun, args.Enabled, args.Silent); err != nil {
 		return UpdateCronScheduleOutput{}, oops.In(errDomain).Wrapf(err, "failed to update recurring schedule")
+	}
+	if args.WatchState != nil {
+		rawState, mErr := json.Marshal(args.WatchState)
+		if mErr != nil {
+			return UpdateCronScheduleOutput{}, oops.In(errDomain).Wrapf(mErr, "failed to marshal watch_state")
+		}
+		if err := store.UpdateCronWatchState(ctx, h.DB, id, rawState); err != nil {
+			return UpdateCronScheduleOutput{}, oops.In(errDomain).Wrapf(err, "failed to update recurring schedule watch_state")
+		}
 	}
 
 	if h != nil {
