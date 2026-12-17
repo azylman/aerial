@@ -288,6 +288,8 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("POST /api/webhooks/sync", s.handleWebhookSync)
 	apiMux.HandleFunc("GET /api/settings/build-concurrency", s.handleGetBuildConcurrency)
 	apiMux.HandleFunc("PUT /api/settings/build-concurrency", s.handlePutBuildConcurrency)
+	apiMux.HandleFunc("GET /api/updates/core-pin", s.handleGetCorePinUpdate)
+	apiMux.HandleFunc("POST /api/updates/core-pin", s.handleApplyCorePinUpdate)
 
 	root := http.NewServeMux()
 	root.HandleFunc("GET /healthz", s.handleHealthz)
