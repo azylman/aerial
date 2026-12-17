@@ -338,6 +338,10 @@ func TestProvision_ValidationAndErrors(t *testing.T) {
 	assert.ErrorContains(t, client.ProvisionHouseholdProjects(t.Context(), RoutineScheduleOptions{ChannelID: "   "}), "channel_id is required")
 	assert.ErrorContains(t, client.ProvisionProactiveRoutines(t.Context(), RoutineScheduleOptions{}), "channel_id is required")
 	assert.ErrorContains(t, client.ProvisionProactiveRoutines(t.Context(), RoutineScheduleOptions{ChannelID: "   "}), "channel_id is required")
+	_, err := client.SeedNewProactiveRoutines(t.Context(), RoutineScheduleOptions{}, nil)
+	assert.ErrorContains(t, err, "channel_id is required")
+	_, err = client.SeedNewProactiveRoutines(t.Context(), RoutineScheduleOptions{ChannelID: "   "}, nil)
+	assert.ErrorContains(t, err, "channel_id is required")
 	assert.ErrorContains(t, client.ProvisionSocialEventWatches(t.Context(), SocialWatchOptions{}), "channel_id is required")
 	assert.ErrorContains(t, client.ProvisionSocialEventWatches(t.Context(), SocialWatchOptions{ChannelID: "123", Source: "mastodon", Alias: "a"}), "unsupported social watch source")
 	assert.ErrorContains(t, client.ProvisionSocialEventWatches(t.Context(), SocialWatchOptions{ChannelID: "123", Source: "x"}), "alias is required")
@@ -348,6 +352,8 @@ func TestProvision_ValidationAndErrors(t *testing.T) {
 	assert.ErrorContains(t, client.ProvisionLovedOnesOccasions(t.Context(), RoutineScheduleOptions{ChannelID: "123"}), "status 500")
 	assert.ErrorContains(t, client.ProvisionHouseholdProjects(t.Context(), RoutineScheduleOptions{ChannelID: "123"}), "status 500")
 	assert.ErrorContains(t, client.ProvisionProactiveRoutines(t.Context(), RoutineScheduleOptions{ChannelID: "123"}), "status 500")
+	_, err = client.SeedNewProactiveRoutines(t.Context(), RoutineScheduleOptions{ChannelID: "123"}, nil)
+	assert.ErrorContains(t, err, "status 500")
 	assert.ErrorContains(t, client.ProvisionSocialEventWatches(t.Context(), SocialWatchOptions{ChannelID: "123", Source: "x", Alias: "a"}), "status 500")
 }
 
@@ -1029,4 +1035,177 @@ func TestDefaultChannelID(t *testing.T) {
 			assert.Equal(t, tc.want, got)
 		})
 	}
+}
+
+func TestBuiltinProactiveRoutineKeys(t *testing.T) {
+	t.Parallel()
+
+	want := []string{
+		"delivery_tracking",
+		"household_projects",
+		"inbox_heartbeat",
+		"loved_ones_occasions",
+		"mix_ups",
+		"money_renewals",
+		"trip_prep",
+		"work_follow_through",
+	}
+	got := BuiltinProactiveRoutineKeys()
+	assert.Equal(t, want, got)
+
+	// Mutating the returned slice must not affect subsequent calls.
+	got[0] = "mutated"
+	assert.Equal(t, want, BuiltinProactiveRoutineKeys())
+}
+
+func TestSeedNewProactiveRoutines(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		existingCrons []scheduleSummary
+		alreadySeeded map[string]bool
+		wantCreated   []string
+		wantReturned  []string
+	}{
+		{
+			name: "fresh cluster creates all 8 routines",
+			wantCreated: []string{
+				"Inbox Heartbeat",
+				"Trip Prep",
+				"Work Follow-Through",
+				"Money & Renewals",
+				"Delivery Tracking",
+				"Mix-Ups & Contradictions",
+				"Loved Ones & Occasions",
+				"Household Projects",
+			},
+			wantReturned: []string{
+				"inbox_heartbeat",
+				"trip_prep",
+				"work_follow_through",
+				"money_renewals",
+				"delivery_tracking",
+				"mix_ups",
+				"loved_ones_occasions",
+				"household_projects",
+			},
+		},
+		{
+			name: "partial upgrade preserves existing, skips already-seeded deleted, creates only net-new",
+			existingCrons: []scheduleSummary{
+				{ID: "cron-1", TitlePrefix: "Inbox Heartbeat", Silent: true},
+				{ID: "cron-2", TitlePrefix: "Money & Renewals", Silent: true},
+			},
+			alreadySeeded: map[string]bool{
+				"trip_prep":            true,
+				"work_follow_through":  true,
+				"loved_ones_occasions": true,
+			},
+			wantCreated: []string{
+				"Delivery Tracking",
+				"Mix-Ups & Contradictions",
+				"Household Projects",
+			},
+			wantReturned: []string{
+				"inbox_heartbeat",
+				"money_renewals",
+				"delivery_tracking",
+				"mix_ups",
+				"household_projects",
+			},
+		},
+		{
+			name: "all already seeded is a no-op",
+			alreadySeeded: map[string]bool{
+				"inbox_heartbeat":      true,
+				"trip_prep":            true,
+				"work_follow_through":  true,
+				"money_renewals":       true,
+				"delivery_tracking":    true,
+				"mix_ups":              true,
+				"loved_ones_occasions": true,
+				"household_projects":   true,
+			},
+			wantCreated:  nil,
+			wantReturned: nil,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				mu           sync.Mutex
+				created      []string
+				updated      []string
+				scheduleGets int
+			)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				if r.Method == http.MethodGet && r.URL.Path == "/schedules" {
+					scheduleGets++
+					assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"crons": tc.existingCrons}))
+					return
+				}
+				var req struct {
+					Params struct {
+						Name      string         `json:"name"`
+						Arguments map[string]any `json:"arguments"`
+					} `json:"params"`
+				}
+				assert.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+				title, _ := req.Params.Arguments["title_prefix"].(string)
+				switch req.Params.Name {
+				case "schedule_recurring":
+					assert.Equal(t, "123456789012345678", req.Params.Arguments["channel_id"])
+					assert.Equal(t, "America/Los_Angeles", req.Params.Arguments["timezone"])
+					assert.Equal(t, true, req.Params.Arguments["silent"])
+					created = append(created, title)
+				case "update_cron_schedule":
+					updated = append(updated, title)
+				default:
+					assert.Failf(t, "unexpected MCP tool call", "%s", req.Params.Name)
+				}
+				_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"ok"}]}}`))
+			}))
+			t.Cleanup(srv.Close)
+
+			c := NewClient(srv.URL, writeSAToken(t, "sa-tok"), srv.Client())
+			got, err := c.SeedNewProactiveRoutines(t.Context(), RoutineScheduleOptions{
+				ChannelID: "123456789012345678",
+				Timezone:  "America/Los_Angeles",
+			}, tc.alreadySeeded)
+			require.NoError(t, err)
+
+			mu.Lock()
+			defer mu.Unlock()
+			assert.Equal(t, 1, scheduleGets)
+			assert.Empty(t, updated)
+			assert.Equal(t, tc.wantCreated, created)
+			assert.Equal(t, tc.wantReturned, got)
+		})
+	}
+}
+
+func TestSeedNewProactiveRoutines_UpsertError(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/schedules" {
+			_, _ = w.Write([]byte(`{"crons":[]}`))
+			return
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
+
+	c := NewClient(srv.URL, writeSAToken(t, "sa-tok"), srv.Client())
+	_, err := c.SeedNewProactiveRoutines(t.Context(), RoutineScheduleOptions{
+		ChannelID: "123456789012345678",
+	}, nil)
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "status 500")
 }
