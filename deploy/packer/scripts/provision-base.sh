@@ -15,7 +15,7 @@ provision_k3s_image() {
     done
     echo "[aerial-packer] ERROR: ${desc} failed after 3 attempts" >&2; return 1
   }
-  install_k3s() { curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 https://get.k3s.io | INSTALL_K3S_SKIP_START=true INSTALL_K3S_SKIP_ENABLE=true INSTALL_K3S_EXEC="server --disable traefik --disable servicelb --disable helm-controller --kubelet-arg=housekeeping-interval=30s" sh -; }
+  install_k3s() { curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 https://get.k3s.io | INSTALL_K3S_SKIP_START=true INSTALL_K3S_SKIP_ENABLE=true INSTALL_K3S_EXEC="server --disable traefik --disable helm-controller --kubelet-arg=housekeeping-interval=30s" sh -; }
   install_flux() { curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 https://fluxcd.io/install.sh | bash; }
   retry_cmd "k3s installer" install_k3s
   local k3s_ver
