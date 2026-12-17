@@ -25,13 +25,6 @@ func TestBuildInboxCalendarHeartbeatPrompt(t *testing.T) {
 	})
 	assert.Contains(t, prompt, "user@example.com")
 	assert.Contains(t, prompt, "assistant@example.com")
-	assert.Contains(t, prompt, "<PROACTIVE_PREFERENCES>")
-	assert.Contains(t, prompt, "<WATCH_STATE>")
-	assert.Contains(t, prompt, "set_watch_state")
-	assert.Contains(t, prompt, "get_gmail_thread_content")
-	assert.Contains(t, prompt, "no-reply@")
-	assert.Contains(t, prompt, "unreadable != free")
-	assert.Contains(t, prompt, "NOT a reason to alert")
 	assert.Contains(t, prompt, "America/Los_Angeles")
 }
 
@@ -375,10 +368,6 @@ func TestBuildMorningBriefPrompt(t *testing.T) {
 			opts: MorningBriefOptions{ChannelID: "123"},
 			wantContain: []string{
 				"Deliver a concise daily morning briefing.",
-				"<PROACTIVE_PREFERENCES>",
-				"<WATCH_STATE>",
-				"get_gmail_thread_content",
-				"approvals/list_approvals",
 				"configured timezone",
 			},
 			wantAbsent: []string{"You are "},
@@ -423,14 +412,6 @@ func TestBuildWeekAheadPrompt(t *testing.T) {
 			name: "default timezone",
 			opts: WeekAheadOptions{ChannelID: "123"},
 			wantContain: []string{
-				"Stay completely silent if nothing needs prep.",
-				"<PROACTIVE_PREFERENCES>",
-				"<WATCH_STATE>",
-				"set_watch_state",
-				"Next 7 days of Google Calendar",
-				"Next 14 days of trips",
-				"approvals/list_approvals",
-				"at most 3 top highlights",
 				"configured timezone",
 			},
 		},

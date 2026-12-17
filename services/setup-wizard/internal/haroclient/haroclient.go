@@ -94,11 +94,7 @@ func BuildInboxCalendarHeartbeatPrompt(opts GoogleHeartbeatOptions) string {
 	b.WriteString("\n## Preferences & Deduplication\n")
 	b.WriteString("- Obey <PROACTIVE_PREFERENCES> (`user_explicit` strictly overrides `dream_inferred`).\n")
 	b.WriteString("- Read <WATCH_STATE> and persist dedup/`last_notified` keys via `set_watch_state` so you only escalate on net-new items or material changes.\n")
-	if tz := strings.TrimSpace(opts.Timezone); tz != "" {
-		fmt.Fprintf(&b, "- Localize all times and dates to %s.\n", tz)
-	} else {
-		b.WriteString("- Localize all times and dates to the configured timezone.\n")
-	}
+	b.WriteString(localizeTimezoneLine(opts.Timezone))
 
 	if opts.EnableGmail {
 		primary := strings.TrimSpace(opts.PrimaryEmail)
@@ -202,7 +198,7 @@ Run a silent weekly Week Ahead planning check. Stay completely silent if nothing
 - **Tasks, schedules, memory & approvals**: Review due Google Tasks, active schedules, relevant memory, and pending `+"`approvals/list_approvals`"+` cards.
 
 ## Formatting & Timezone
-`) + "\n" + localizeTimezoneLine(opts.Timezone) + "- Output one scannable day-by-day plan with at most 3 top highlights.\n"
+`) + "\n" + localizeTimezoneLine(opts.Timezone) + "- If anything needs prep, output one scannable day-by-day plan with at most 3 top highlights.\n"
 }
 
 // BuildSocialWatchPrompts returns deterministic event-watch prompts for
