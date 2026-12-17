@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/samber/oops"
+	"gopkg.in/yaml.v3"
 
 	"github.com/azylman/aerial/services/setup-wizard/internal/addons"
 )
@@ -18,6 +19,7 @@ import (
 const (
 	maxCorePinBodyBytes = 1 << 20
 	corePinPath         = "k8s/core-pin.yaml"
+	kindKustomization   = "Kustomization"
 )
 
 var (
@@ -221,10 +223,10 @@ func patchCorePinDocLines(docLines []string, commitSHA string) []string {
 	switch {
 	case kind == "GitRepository" && name == "aerial":
 		return patchGitRepoAerialCommit(docLines, commitSHA)
-	case kind == "Kustomization" && name == "aerial-core":
+	case kind == kindKustomization && name == "aerial-core":
 		patched := patchAerialCoreRef(docLines, commitSHA)
 		return patchSubstituteFromCorePin(patched)
-	case kind == "Kustomization" && name == "aerial-infra":
+	case kind == kindKustomization && name == "aerial-infra":
 		return patchSubstituteFromCorePin(docLines)
 	default:
 		return docLines
@@ -414,4 +416,97 @@ func (*Server) applyBootstrapCorePin(
 		files[kustomizationYAMLPath] = mergedKust
 	}
 	return overridesChanged, nil
+}
+
+// ExtractCurrentCorePinCommit extracts AERIAL_CORE_REF from Kustomization/aerial-core
+// postBuild.substitute, falling back to ref.commit in GitRepository/aerial.
+// Returns "" if the cluster is unpinned or the YAML cannot be parsed.
+func ExtractCurrentCorePinCommit(overridesYAML string) string {
+	if strings.TrimSpace(overridesYAML) == "" {
+		return ""
+	}
+	dec := yaml.NewDecoder(strings.NewReader(overridesYAML))
+	var coreRef, gitCommit string
+	for {
+		var doc struct {
+			Kind     string `yaml:"kind"`
+			Metadata struct {
+				Name string `yaml:"name"`
+			} `yaml:"metadata"`
+			Spec struct {
+				Ref struct {
+					Commit string `yaml:"commit"`
+				} `yaml:"ref"`
+				PostBuild struct {
+					Substitute map[string]any `yaml:"substitute"`
+				} `yaml:"postBuild"`
+			} `yaml:"spec"`
+		}
+		if err := dec.Decode(&doc); err != nil {
+			break
+		}
+		switch {
+		case doc.Kind == kindKustomization && doc.Metadata.Name == "aerial-core":
+			if raw, ok := doc.Spec.PostBuild.Substitute["AERIAL_CORE_REF"].(string); ok {
+				if v := strings.TrimSpace(raw); v != "" {
+					coreRef = v
+				}
+			}
+		case doc.Kind == "GitRepository" && doc.Metadata.Name == "aerial":
+			if v := strings.TrimSpace(doc.Spec.Ref.Commit); v != "" {
+				gitCommit = v
+			}
+		}
+	}
+	if coreRef != "" {
+		return coreRef
+	}
+	return gitCommit
+}
+
+// ExtractCurrentCorePinTags parses data map entries matching TAG_AERIAL_* from
+// ConfigMap/aerial-core-pin YAML. Returns an empty map if absent or unparseable.
+func ExtractCurrentCorePinTags(corePinYAML string) map[string]string {
+	out := make(map[string]string)
+	if strings.TrimSpace(corePinYAML) == "" {
+		return out
+	}
+	var cm struct {
+		Kind     string `yaml:"kind"`
+		Metadata struct {
+			Name string `yaml:"name"`
+		} `yaml:"metadata"`
+		Data map[string]string `yaml:"data"`
+	}
+	if err := yaml.Unmarshal([]byte(corePinYAML), &cm); err != nil {
+		return out
+	}
+	if cm.Kind != "ConfigMap" || cm.Metadata.Name != "aerial-core-pin" {
+		return out
+	}
+	for k, v := range cm.Data {
+		if corePinTagKeyPattern.MatchString(k) {
+			if trimmed := strings.TrimSpace(v); trimmed != "" {
+				out[k] = trimmed
+			}
+		}
+	}
+	return out
+}
+
+// DiffCorePinTags returns lexicographically sorted service names (lowercase,
+// hyphenated from TAG_AERIAL_* keys) whose SHA changed or was newly added.
+func DiffCorePinTags(current, latest map[string]string) []string {
+	var changed []string
+	for k, latestSHA := range latest {
+		if !strings.HasPrefix(k, "TAG_AERIAL_") {
+			continue
+		}
+		if current[k] != latestSHA {
+			svc := strings.ToLower(strings.ReplaceAll(strings.TrimPrefix(k, "TAG_AERIAL_"), "_", "-"))
+			changed = append(changed, svc)
+		}
+	}
+	slices.Sort(changed)
+	return changed
 }
