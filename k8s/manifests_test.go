@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -233,6 +234,8 @@ func TestK8sManifests(t *testing.T) {
 	t.Run("default_tracing_config", testDefaultTracingConfig)
 
 	t.Run("deployment_liveness_probes", testDeploymentLivenessProbes)
+
+	t.Run("flux_notification_cross_references", testFluxNotificationCrossReferences)
 }
 
 type k8sResourceKey struct {
@@ -1155,5 +1158,77 @@ func testDeploymentLivenessProbes(t *testing.T) {
 			}
 			require.Positive(t, probeCount, "expected at least one Deployment livenessProbe in %s", relPath)
 		})
+	}
+}
+
+func testFluxNotificationCrossReferences(t *testing.T) {
+	t.Parallel()
+
+	type k8sDoc struct {
+		Kind     string `yaml:"kind"`
+		Metadata struct {
+			Name      string `yaml:"name"`
+			Namespace string `yaml:"namespace"`
+		} `yaml:"metadata"`
+		Spec struct {
+			Address     string `yaml:"address"`
+			ProviderRef struct {
+				Name string `yaml:"name"`
+			} `yaml:"providerRef"`
+		} `yaml:"spec"`
+	}
+	type alertRef struct {
+		namespace   string
+		name        string
+		providerRef string
+	}
+
+	path := resolveK8sFile("core-services.yaml")
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err, "read %s", path)
+
+	services := make(map[string]bool)
+	providers := make(map[string]string)
+	var alerts []alertRef
+
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	for {
+		var doc k8sDoc
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		require.NoError(t, err, "decode %s", path)
+
+		key := doc.Metadata.Namespace + "/" + doc.Metadata.Name
+		switch doc.Kind {
+		case "Service":
+			services[key] = true
+		case "Provider":
+			providers[key] = doc.Spec.Address
+		case "Alert":
+			alerts = append(alerts, alertRef{
+				namespace:   doc.Metadata.Namespace,
+				name:        doc.Metadata.Name,
+				providerRef: doc.Spec.ProviderRef.Name,
+			})
+		}
+	}
+
+	require.NotEmpty(t, alerts, "expected at least one Flux Alert in %s", path)
+	for _, a := range alerts {
+		providerKey := a.namespace + "/" + a.providerRef
+		_, ok := providers[providerKey]
+		require.True(t, ok, "Alert %s/%s providerRef %q must resolve to a Provider in namespace %s", a.namespace, a.name, a.providerRef, a.namespace)
+	}
+	for providerKey, addr := range providers {
+		u, err := url.Parse(addr)
+		require.NoError(t, err, "Provider %s address %q must be a valid URL", providerKey, addr)
+		if host, ok := strings.CutSuffix(u.Hostname(), ".svc.cluster.local"); ok {
+			parts := strings.Split(host, ".")
+			require.Len(t, parts, 2, "Provider %s cluster-local host %q must be <service>.<namespace>", providerKey, u.Hostname())
+			svcKey := parts[1] + "/" + parts[0]
+			require.True(t, services[svcKey], "Provider %s target service %s not found in %s", providerKey, svcKey, path)
+		}
 	}
 }
