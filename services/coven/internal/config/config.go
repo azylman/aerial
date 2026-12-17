@@ -50,6 +50,9 @@ const DefaultConfigRepoOwner = "azylman"
 // DefaultConfigRepoName is the default repository name of the configuration repository.
 const DefaultConfigRepoName = "aerial-config"
 
+// DefaultHaroURL is the default base URL for the Haro scheduler service.
+const DefaultHaroURL = "http://haro.aerial"
+
 var systemChannelIDRegex = regexp.MustCompile(`^\d{17,20}$`)
 
 var localConfigPath = "/local/config.yaml"
@@ -90,6 +93,7 @@ type Config struct {
 	DatabaseURL             string         `yaml:"database_url"`
 	EriURL                  string         `yaml:"eri_url"`
 	EriLLMURL               string         `yaml:"eri_llm_url"`
+	HaroURL                 string         `yaml:"haro_url"`
 	Ollama                  OllamaConfig   `yaml:"ollama"`
 	CustomSkillsDir         string         `yaml:"custom_skills_dir"`
 	ConfigPath              string         `yaml:"-"`
@@ -189,6 +193,7 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 		DatabaseURL             string         `yaml:"database_url"`
 		EriURL                  string         `yaml:"eri_url"`
 		EriLLMURL               string         `yaml:"eri_llm_url"`
+		HaroURL                 string         `yaml:"haro_url"`
 		Ollama                  OllamaConfig   `yaml:"ollama"`
 		CustomSkillsDir         string         `yaml:"custom_skills_dir"`
 		GitHubPAT               string         `yaml:"github_pat"`
@@ -282,6 +287,7 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 	restateIngressURL := strutil.FirstNonEmpty(getenv("RESTATE_INGRESS_URL"), ycfg.RestateIngressURL, DefaultRestateIngressURL)
 	restateAdminURL := strutil.FirstNonEmpty(getenv("RESTATE_ADMIN_URL"), ycfg.RestateAdminURL, DefaultRestateAdminURL)
 	restateAdvertiseURL := strutil.FirstNonEmpty(ycfg.RestateAdvertiseURL, DefaultRestateAdvertiseURL)
+	haroURL := strutil.FirstNonEmpty(ycfg.HaroURL, DefaultHaroURL)
 
 	return &Config{
 		Port:                    port,
@@ -292,6 +298,7 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 		DatabaseURL:             databaseURL,
 		EriURL:                  eriURL,
 		EriLLMURL:               eriLLMURL,
+		HaroURL:                 strings.TrimSpace(haroURL),
 		ConfigPath:              cleanPath,
 		CustomSkillsDir:         customSkillsDir,
 		GitHubPAT:               gitHubPAT,
