@@ -172,6 +172,7 @@ type Deps struct {
 	GitHubAppID             int64
 	GitHubAppInstallationID int64
 	GitHubAppPrivateKeyPEM  string
+	GatewayPort             string
 	HTTPClient              *http.Client
 	LookupFunnelHost        func(ctx context.Context, host string) ([]string, error)
 	Now                     func() time.Time
@@ -321,6 +322,9 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	if channelID := s.resolveDefaultDiscordChannelID(ctx, projectID); channelID != "" {
 		resp["discord_channel"] = s.resolveDiscordChannelInfo(ctx, projectID, channelID)
+	}
+	if port := strings.TrimSpace(s.deps.GatewayPort); port != "" {
+		resp["gateway_port"] = port
 	}
 
 	s.mu.Lock()
