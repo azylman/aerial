@@ -806,3 +806,229 @@ func TestExtractLLMKey(t *testing.T) {
 		})
 	}
 }
+
+func TestApplyExtractedEntityUpdates(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name         string
+		updates      []ExtractedEntityUpdate
+		wantEntities int
+		wantFacts    int
+	}{
+		{
+			name:         "EmptyUpdatesNoop",
+			updates:      nil,
+			wantEntities: 0,
+		},
+		{
+			name: "SkipsBlankCanonicalName",
+			updates: []ExtractedEntityUpdate{
+				{CanonicalName: "   ", Kind: "person"},
+			},
+			wantEntities: 0,
+		},
+		{
+			name: "UpsertsEntityAliasesEdgesAndFacts",
+			updates: []ExtractedEntityUpdate{
+				{
+					CanonicalName: "Dr. Patel",
+					Kind:          "doctor",
+					Summary:       "Family pediatrician",
+					Aliases:       []string{"Patel"},
+					Edges: []ExtractedEntityEdge{
+						{TargetName: "Oak Clinic", Relation: "works_at", Notes: "Main office"},
+						{TargetName: "", Relation: "ignored"},
+					},
+					Facts: []string{"Accepts Friday morning appointments", "  "},
+				},
+			},
+			wantEntities: 1,
+			wantFacts:    1,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := store.NewSQLStore(newTestDB(t))
+			err := applyExtractedEntityUpdates(t.Context(), s, "thread-dream-7", "aerial", tc.updates)
+			require.NoError(t, err)
+
+			matched, err := s.MatchEntitiesInText(t.Context(), "Tell me about Dr. Patel")
+			require.NoError(t, err)
+			assert.Len(t, matched, tc.wantEntities)
+			if tc.wantEntities > 0 {
+				assert.Equal(t, "Dr. Patel", matched[0].CanonicalName)
+				assert.Len(t, matched[0].Facts, tc.wantFacts)
+				if tc.wantFacts > 0 {
+					assert.Equal(t, "thread-dream-7", matched[0].Facts[0].SourceThreadID)
+				}
+			}
+		})
+	}
+}
+
+func TestPushExtractedProactivePreferences(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name           string
+		prefs          []ExtractedProactivePref
+		statusCode     int
+		respBody       string
+		wantCalls      int
+		wantScopes     []string
+		wantActives    []bool
+		wantErr        bool
+		wantErrContain string
+	}{
+		{
+			name:      "EmptyPrefsNoop",
+			prefs:     nil,
+			wantCalls: 0,
+		},
+		{
+			name: "UpsertAndDeactivateWithDefaultScope",
+			prefs: []ExtractedProactivePref{
+				{RuleText: "Skip duplicate delivery alerts", Action: "upsert"},
+				{Scope: "heartbeat", RuleText: "No late-night pings", Action: "deactivate"},
+				{Scope: "global", RuleText: "   ", Action: "upsert"},
+				{Scope: "global", RuleText: "Ignored unknown action", Action: "delete"},
+			},
+			statusCode:  http.StatusOK,
+			respBody:    `{"status":"upserted"}`,
+			wantCalls:   2,
+			wantScopes:  []string{"global", "heartbeat"},
+			wantActives: []bool{true, false},
+		},
+		{
+			name: "UserExplicitPreserved200OK",
+			prefs: []ExtractedProactivePref{
+				{Scope: "global", RuleText: "Always summarize briefly", Action: "upsert"},
+			},
+			statusCode:  http.StatusOK,
+			respBody:    `{"status":"preserved_user_explicit"}`,
+			wantCalls:   1,
+			wantScopes:  []string{"global"},
+			wantActives: []bool{true},
+		},
+		{
+			name: "NonRetryable4xxSkipped",
+			prefs: []ExtractedProactivePref{
+				{Scope: "global", RuleText: "Invalid rule rejected by haro", Action: "upsert"},
+			},
+			statusCode:  http.StatusBadRequest,
+			respBody:    `invalid rule_text`,
+			wantCalls:   1,
+			wantScopes:  []string{"global"},
+			wantActives: []bool{true},
+		},
+		{
+			name: "Retryable429Surfaced",
+			prefs: []ExtractedProactivePref{
+				{Scope: "global", RuleText: "Rate limited preference", Action: "upsert"},
+			},
+			statusCode:     http.StatusTooManyRequests,
+			respBody:       `rate limited`,
+			wantCalls:      1,
+			wantErr:        true,
+			wantErrContain: "returned status 429",
+		},
+		{
+			name: "HaroErrorSurfaced",
+			prefs: []ExtractedProactivePref{
+				{Scope: "global", RuleText: "Quiet hours after 10pm", Action: "upsert"},
+			},
+			statusCode:     http.StatusInternalServerError,
+			respBody:       `db unavailable`,
+			wantCalls:      1,
+			wantErr:        true,
+			wantErrContain: "returned status 500",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var mu sync.Mutex
+			var got []haroPreferenceRequest
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, http.MethodPost, r.Method)
+				assert.Equal(t, "/preferences", r.URL.Path)
+				var req haroPreferenceRequest
+				require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+				assert.Equal(t, "dream_inferred", req.Source)
+				assert.Equal(t, "aerial", req.Agent)
+				mu.Lock()
+				got = append(got, req)
+				mu.Unlock()
+				w.WriteHeader(tc.statusCode)
+				_, _ = w.Write([]byte(tc.respBody))
+			}))
+			defer srv.Close()
+
+			err := pushExtractedProactivePreferences(t.Context(), srv.Client(), srv.URL, "aerial", tc.prefs)
+			if tc.wantErr {
+				require.Error(t, err)
+				assert.ErrorContains(t, err, tc.wantErrContain)
+			} else {
+				require.NoError(t, err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			require.Len(t, got, tc.wantCalls)
+			for i, wantScope := range tc.wantScopes {
+				assert.Equal(t, wantScope, got[i].Scope)
+				assert.Equal(t, tc.wantActives[i], got[i].Active)
+			}
+		})
+	}
+}
+
+func TestWriteCandidateReconcile_RecordsSourceThreadID(t *testing.T) {
+	t.Parallel()
+	s := store.NewSQLStore(newTestDB(t))
+	emb := testEmbedding(1.0)
+	item := ExtractedFactItem{FactText: "User prefers oat milk in matcha lattes"}
+	plan := reconcilePlan{Admit: true, Embedding: emb}
+
+	err := writeCandidateReconcile(t.Context(), s, item, plan, "aerial", "thread-provenance-99")
+	require.NoError(t, err)
+
+	facts, err := s.FindNearestScoredFacts(t.Context(), emb, 5, 0.50)
+	require.NoError(t, err)
+	require.Len(t, facts, 1)
+	assert.Equal(t, "thread-provenance-99", facts[0].Fact.SourceThreadID)
+}
+
+func TestApplyExtractedEntityUpdates_StoreError(t *testing.T) {
+	t.Parallel()
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	require.NoError(t, db.Close())
+
+	err := applyExtractedEntityUpdates(t.Context(), s, "thread-err", "aerial", []ExtractedEntityUpdate{
+		{CanonicalName: "Dr. Patel", Kind: "doctor"},
+	})
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "failed to upsert extracted entity graph")
+}
+
+func TestPushExtractedProactivePreferences_EdgeAndTransportErrors(t *testing.T) {
+	t.Parallel()
+	prefs := []ExtractedProactivePref{{Scope: "global", RuleText: "Keep alerts concise", Action: "upsert"}}
+
+	// Empty HaroURL is a no-op.
+	require.NoError(t, pushExtractedProactivePreferences(t.Context(), nil, "   ", "aerial", prefs))
+
+	// Invalid URL fails request construction.
+	err := pushExtractedProactivePreferences(t.Context(), nil, "http://[::1]:badport", "aerial", prefs)
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "failed to build haro preference request")
+
+	// Closed server surfaces transport error.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	srvURL := srv.URL
+	client := srv.Client()
+	srv.Close()
+	err = pushExtractedProactivePreferences(t.Context(), client, srvURL, "aerial", prefs)
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "failed to post dream_inferred proactive preference to haro")
+}

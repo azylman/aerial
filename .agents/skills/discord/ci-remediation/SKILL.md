@@ -1,6 +1,6 @@
 ---
 name: ci-remediation
-description: Event-driven deterministic CI failure remediation, independent RoboRev evaluation, override-roborev technical rebuttals, merge-queue PR prioritization via draft mode, and post-merge confirmation standards on CI/RoboRev wakes from vanadis-restate.
+description: Event-driven deterministic CI failure remediation, independent RoboRev evaluation, override-roborev technical rebuttals, merge-queue PR prioritization via draft mode, GitHub Actions workflow management (branch protection ruleset migrations, required status check renames, conditional LLM review bypass gates), and post-merge confirmation standards on CI/RoboRev wakes from vanadis-restate.
 ---
 
 # Event-Driven CI Remediation & RoboRev Disagreement Playbook
@@ -103,3 +103,35 @@ Distinguish deterministic CI checks (authoritative) from `roborev` AI reviews (a
      - **Hung or missing checks / failed build**: Inspect stuck workflow runs or failed chunks and rerun or fix what is recoverable. For any blocker on a single target PR or a build that cannot be remediated automatically (including a build paused in `failed`, a hung/missing check after rerun, or stalled progress), escalate once to the user without repeating the same alert on subsequent ticks, and wait for direction rather than auto-restoring drafted PRs or cancelling the heartbeat on a timer.
    - **Keep the lane clear**: Keep every open PR in the prioritized `build_id` ready; convert newly opened outside PRs to draft (appending their PR numbers, `node_id`s, `auto_merge` state, and cancelled run IDs to the restoration list) and cancel competing `pull_request` runs.
    - **Restore and clean up**: Never put a wall-clock timer or expiration cutoff on a fast-track heartbeat—it ends only when the build reaches `completed` or `cancelled` (or when a single target PR is merged or closed without merging). At that point, restore every PR converted to draft (including any drafted mid-flight), re-enable saved auto-merge, rerun saved cancelled runs, and call `cancel_schedule`.
+
+## 5. GitHub Actions Workflow Management & Ruleset Migrations
+
+Operational guidelines for triaging missing PR workflow runs, migrating required status checks under branch protection rulesets, and optimizing non-deterministic review gates.
+
+### Triaging Missing Workflow Triggers on Pull Requests
+1. **Inspect PR Mergeability**: Query the pull request status via the GitHub API (`$GITHUB_API/repos/<owner>/<repo>/pulls/<pr>`) and inspect `mergeable` and `mergeable_state`.
+2. **Check for Dirty Merge State**: Confirm whether `mergeable_state` is `dirty` (indicating merge conflicts with the base branch). GitHub suppresses `pull_request` workflow triggers when conflicts prevent constructing the ephemeral merge commit (`refs/pull/<pr>/merge`)—never wait for CI webhooks on a `dirty` PR.
+3. **Resolve Conflicts and Push**: Rebase or merge the latest base branch into the head branch, resolve conflicts, and submit the updated branch to trigger workflow evaluations.
+
+### Renaming Required Status Checks (Branch Protection Rulesets)
+Never rename a required status check while the legacy name is strictly enforced in branch protection rulesets—leaving the legacy name required stalls PR auto-merge indefinitely waiting for the retired check.
+1. **Uncheck Legacy Rule**: Remove or uncheck the legacy required status check name from the repository branch protection ruleset before running or merging the rename PR.
+2. **Maintain Baseline Verification**: Keep temporary non-renamed status checks active during the transition so code validation remains enforced.
+3. **Merge Workflow PR**: Merge the pull request introducing the newly named status check into the default branch.
+4. **Enforce New Check**: Update the branch protection ruleset to require the newly introduced status check name.
+
+### Conditional LLM Review Bypass Gates on Main Syncs
+When configuring GitHub Actions workflows to skip non-deterministic review steps (such as LLM reviews) on pure `main` branch sync merges, never bypass deterministic verification gates (linting, typechecking, or unit tests):
+1. **Compute Target Patch Hash**:
+   ```bash
+   git diff origin/main...${HEAD_SHA} | git patch-id --stable
+   ```
+2. **Verify Ancestry** (confirm the commit merges `main` into the branch):
+   ```bash
+   git merge-base --is-ancestor ${HEAD_SHA}^2 origin/main
+   ```
+3. **Compute Pre-Sync Patch Hash**:
+   ```bash
+   git diff ${HEAD_SHA}^2...${HEAD_SHA}^1 | git patch-id --stable
+   ```
+4. **Evaluate and Exit**: If the pre-sync and post-sync patch IDs match and the predecessor commit (`${HEAD_SHA}^1`) already has a successful check-run conclusion on GitHub, exit `0` early to skip re-running the review.

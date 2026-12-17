@@ -18,6 +18,8 @@ Guidelines and procedures for driving headless or containerized Chromium session
 - **Trusted Event Dispatch**: Drive UI actions through CDP input dispatchers to guarantee `event.isTrusted === true`.
 - **Per-Tab Isolation & Serialization**: Each managed tab (`tab_id`) runs in its own isolated CDP session multiplexed over Chromium's browser-level WebSocket. Always start with `browser_open_tab(url?)` to obtain a `tab_id`, pass `tab_id` to all subsequent tab-scoped calls, and call `browser_close_tab(tab_id)` when finished (15-minute idle reaper, 8-tab cap). Open separate tabs in parallel for concurrent lookups, and serialize actions only within a single `tab_id`.
 - **Autonomous-First Execution**: Complete logins, form fills, and multi-step flows autonomously using the 1Password CLI (`op`) without enforced human-in-the-loop (HITL) gates; reserve live user handoff strictly for when automation is genuinely stuck (e.g., CAPTCHAs, interactive 2FA challenges, or unrecoverable UI blockers).
+- **Fail-Closed Page Reads**: A failed fetch, timeout, bot block, or partial DOM render never proves an item is out-of-stock, closed, deleted, or unchanged—surface the read failure explicitly instead of inferring negative state.
+- **Cheap HTTP/API Preflight & Remote Image Checks**: Before spinning up a headless browser tab, prefer cheap public HTTP/API endpoints or `search_web` when the target is not bot-protected or JS-rendered. When fetching or inspecting remote images, send an appropriate `Referer` header when hotlink-protected and verify file-magic bytes (e.g., PNG/JPEG/WebP signatures) so HTML error pages or login walls are never treated as valid images.
 
 ## Automation Procedure
 
@@ -69,6 +71,11 @@ Guidelines and procedures for driving headless or containerized Chromium session
    - Out-of-band MFA/2FA challenge that cannot be satisfied automatically.
    - Unrecoverable UI state after exhausting standard DOM inspection and CDP interaction.
 3. When stuck, immediately pause automated actions and call `browser_focus_tab(tab_id)` to bring the tab to the foreground in Neko (suspending its idle reaper during handoff). Check if a public browser stream URL is configured in the cluster (such as an external `HTTPRoute` / `Ingress` hostname for `kernel-browser` in Kubernetes or the browser service entry in `/share/aerial-config/homepage/services.yaml`). Notify the user with that public URL if configured alongside the LAN fallback `http://browser.aerial/`, and wait for confirmation before resuming.
+
+### 6. Checkout & 2FA Hygiene
+1. **Close Checkout Tabs Before Manual Handoff**: When handing a manual purchase or checkout link to the user to complete on their own device, close the active automated checkout tab (`browser_close_tab(tab_id)`) first so stale cart locks or competing sessions do not interfere.
+2. **Control Return Is Not Purchase Approval**: When the user finishes a CAPTCHA, login, or MFA handoff and returns browser control, treat that strictly as unblocking navigation—never as implicit approval to submit a payment, place an order, or commit a financial transaction.
+3. **Scoped 2FA & Zero-OTP Retention**: During scoped 2FA code lookups (e.g., reading a verification email or SMS), request at most **1** resend if no code arrives. Never echo raw OTP codes in chat replies, and never store them in memory, scratch files, or logs.
 
 ## Avoid / Friction Rules
 

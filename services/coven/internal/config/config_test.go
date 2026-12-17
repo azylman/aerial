@@ -398,6 +398,34 @@ func TestNilConfigDarkDefaults(t *testing.T) {
 	assert.Equal(t, DefaultExtractMaxSteps, cfg.ExtractBatchLimit(), "nil ExtractBatchLimit()")
 }
 
+func TestLoadConfigFile_HaroURL(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		yaml    string
+		wantURL string
+	}{
+		{
+			name:    "DefaultsToDefaultHaroURL",
+			yaml:    covenDarkBaseConfig,
+			wantURL: DefaultHaroURL,
+		},
+		{
+			name:    "ExplicitHaroURL",
+			yaml:    covenDarkBaseConfig + "\nharo_url: 'http://haro.custom:4005'\n",
+			wantURL: "http://haro.custom:4005",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg, err := covenLoadConfig(t, tc.yaml, "", "postgres://user:pass@localhost/db", nil)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantURL, cfg.HaroURL)
+		})
+	}
+}
+
 func TestNormalizeStack(t *testing.T) {
 	tests := []struct {
 		name  string
