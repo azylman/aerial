@@ -34,13 +34,14 @@ const (
 
 // PersistedConfig stores user CLI preferences across `up`, `restart`, and systemd invocations.
 type PersistedConfig struct {
-	WizardBind       string `json:"wizard_bind"`
-	Profile          string `json:"profile"`
-	CPUs             int    `json:"cpus,omitempty"`
-	MemoryGiB        int    `json:"memory_gib,omitempty"`
-	DiskGiB          int    `json:"disk_gib,omitempty"`
-	VMReleaseVersion string `json:"vm_release_version,omitempty"`
-	Applied          bool   `json:"applied"`
+	WizardBind              string `json:"wizard_bind"`
+	Profile                 string `json:"profile"`
+	CPUs                    int    `json:"cpus,omitempty"`
+	MemoryGiB               int    `json:"memory_gib,omitempty"`
+	DiskGiB                 int    `json:"disk_gib,omitempty"`
+	VMReleaseVersion        string `json:"vm_release_version,omitempty"`
+	PendingRefreshVMVersion string `json:"pending_refresh_vm_version,omitempty"`
+	Applied                 bool   `json:"applied"`
 }
 
 // ImageFetcher downloads and verifies the Aerial VM disk image.
@@ -307,6 +308,8 @@ func (c *CLI) Run(ctx context.Context, args []string) error {
 		err = c.runStatus(ctx, rest)
 	case "logs":
 		err = c.runLogs(ctx, rest)
+	case "refresh":
+		err = c.runRefresh(ctx, rest)
 	case "reset":
 		err = c.runReset(ctx, rest)
 	case "service":
@@ -347,6 +350,7 @@ Commands:
   restart      Restart the Aerial VM using saved configuration
   status       Show VM state, resources, and access URLs (--json for JSON output)
   logs         Tail redacted VM logs (-n 100)
+  refresh      Upgrade the VM OS/runtime in-place while preserving persistent data
   reset        Delete the Aerial VM and local state (--yes for non-interactive)
   service      Manage systemd --user auto-start service (install|uninstall|status)
   version      Print CLI and VM release versions
@@ -539,20 +543,10 @@ func (c *CLI) runUp(ctx context.Context, args []string) error {
 
 	var imagePath string
 	if !installed {
-		var progressFn installer.ProgressFunc
-		if !*noProgress {
-			lastPct := -1
-			progressFn = func(downloaded, total int64) {
-				if total > 0 {
-					pct := int((downloaded * 100) / total)
-					if pct != lastPct && (pct%10 == 0 || pct == 100) {
-						lastPct = pct
-						_, _ = fmt.Fprintf(c.stderr, "Downloading VM image: %d%%\n", pct)
-					}
-				}
-			}
+		if strings.TrimSpace(cfg.PendingRefreshVMVersion) != "" {
+			cfg.VMReleaseVersion = strings.TrimSpace(cfg.PendingRefreshVMVersion)
 		}
-
+		progressFn := c.downloadProgressFunc(*noProgress)
 		imagePath, err = c.imageFetcher.Fetch(ctx, cfg.VMReleaseVersion, c.arch, c.imageDir, progressFn)
 		if err != nil {
 			return oops.In(errDomain).Wrapf(err, "fetch VM image")
@@ -579,6 +573,9 @@ func (c *CLI) runUp(ctx context.Context, args []string) error {
 		}
 	}
 
+	if !installed {
+		cfg.PendingRefreshVMVersion = ""
+	}
 	cfg.Applied = true
 	if err := c.saveConfig(cfg); err != nil {
 		return err
@@ -677,6 +674,119 @@ func buildConsoleURL(wizardBind, lanIP string, gatewayPort int) string {
 		host = wizardBind
 	}
 	return fmt.Sprintf("http://%s:%d/console/", host, gatewayPort)
+}
+
+func (c *CLI) downloadProgressFunc(noProgress bool) installer.ProgressFunc {
+	if noProgress {
+		return nil
+	}
+	lastPct := -1
+	return func(downloaded, total int64) {
+		if total > 0 {
+			pct := int((downloaded * 100) / total)
+			if pct != lastPct && (pct%10 == 0 || pct == 100) {
+				lastPct = pct
+				_, _ = fmt.Fprintf(c.stderr, "Downloading VM image: %d%%\n", pct)
+			}
+		}
+	}
+}
+
+func (c *CLI) runRefresh(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("refresh", flag.ContinueOnError)
+	fs.SetOutput(c.stderr)
+	vmVersion := fs.String("vm-version", c.vmReleaseVersion, "Target VM release version to refresh to")
+	noProgress := fs.Bool("no-progress", false, "Suppress download and refresh progress output")
+	if err := fs.Parse(args); err != nil {
+		return oops.In(errDomain).Wrapf(err, "parse refresh flags")
+	}
+
+	vmVersionExplicit := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "vm-version" {
+			vmVersionExplicit = true
+		}
+	})
+
+	cfg, err := c.loadConfig()
+	if err != nil {
+		return err
+	}
+
+	targetVMVersion := strings.TrimSpace(*vmVersion)
+	if !vmVersionExplicit && strings.TrimSpace(cfg.PendingRefreshVMVersion) != "" {
+		targetVMVersion = strings.TrimSpace(cfg.PendingRefreshVMVersion)
+	}
+	if targetVMVersion == "" {
+		return oops.In(errDomain).New("vm-version cannot be empty")
+	}
+
+	if err := c.preflight(vm.LinuxPreflightOptions{Arch: c.arch}); err != nil {
+		return err
+	}
+
+	var onLog func(line string)
+	if !*noProgress {
+		onLog = func(line string) {
+			_, _ = fmt.Fprintln(c.stderr, vm.RedactWizardURL(line))
+		}
+	}
+
+	driver, err := c.driverFactory(onLog)
+	if err != nil {
+		return err
+	}
+
+	refresher, ok := driver.(vm.RuntimeRefresher)
+	if !ok {
+		return oops.In(errDomain).New("VM driver does not support runtime refresh")
+	}
+
+	st, err := driver.Status(ctx)
+	if err != nil {
+		return err
+	}
+	installed := st.State != "" && st.State != vm.VMStateNotInstalled
+	if !installed && strings.TrimSpace(cfg.PendingRefreshVMVersion) == "" {
+		return oops.In(errDomain).New("Aerial VM is not installed; run 'aerial up' first")
+	}
+
+	imagePath, err := c.imageFetcher.Fetch(ctx, targetVMVersion, c.arch, c.imageDir, c.downloadProgressFunc(*noProgress))
+	if err != nil {
+		return oops.In(errDomain).Wrapf(err, "fetch VM image")
+	}
+
+	vmCfg, err := c.buildVMConfig(cfg, imagePath)
+	if err != nil {
+		return err
+	}
+
+	// Persist pending refresh target before RefreshRuntime deletes the instance so an
+	// interrupted or failed refresh can resume via `aerial refresh` or `aerial up`.
+	cfg.PendingRefreshVMVersion = targetVMVersion
+	if err := c.saveConfig(cfg); err != nil {
+		return err
+	}
+
+	if installed {
+		if err := refresher.RefreshRuntime(ctx, vmCfg); err != nil {
+			return err
+		}
+	} else {
+		if err := driver.Start(ctx, vmCfg); err != nil {
+			return err
+		}
+	}
+
+	cfg.VMReleaseVersion = targetVMVersion
+	cfg.PendingRefreshVMVersion = ""
+	cfg.Applied = true
+	if err := c.saveConfig(cfg); err != nil {
+		return err
+	}
+
+	_, _ = fmt.Fprintf(c.stdout, "Aerial VM runtime refreshed (vm: %s).\n", targetVMVersion)
+	return nil
 }
 
 func (c *CLI) runStop(ctx context.Context) error {
@@ -872,6 +982,16 @@ func (c *CLI) runReset(ctx context.Context, args []string) error {
 	}
 	if err := driver.Reset(ctx); err != nil {
 		return err
+	}
+	cfg, err := c.loadConfig()
+	if err != nil {
+		return err
+	}
+	if cfg.PendingRefreshVMVersion != "" {
+		cfg.PendingRefreshVMVersion = ""
+		if err := c.saveConfig(cfg); err != nil {
+			return err
+		}
 	}
 	_, _ = fmt.Fprintln(c.stdout, "Aerial VM reset complete.")
 	return nil
