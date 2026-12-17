@@ -355,6 +355,7 @@ type TurnPromptInput struct {
 	ScopeInstructions      string
 	ChannelInstructions    string // Deprecated: Use ScopeInstructions
 	InjectedHookContext    string
+	RelationshipContext    string
 	AmbientContext         string
 	Timezone               string
 	NoProgressCards        bool
@@ -400,6 +401,9 @@ func AssembleTurnPrompt(input TurnPromptInput) string {
 	}
 	if strings.TrimSpace(input.InjectedHookContext) != "" {
 		basePrompt = prependPromptLayer(basePrompt, wrapPromptTag(input.InjectedHookContext, "<COORDINATION_CONTEXT>", "</COORDINATION_CONTEXT>"))
+	}
+	if strings.TrimSpace(input.RelationshipContext) != "" {
+		basePrompt = prependPromptLayer(basePrompt, wrapPromptTag(input.RelationshipContext, "<RELATIONSHIP_CONTEXT>", "</RELATIONSHIP_CONTEXT>"))
 	}
 	if strings.TrimSpace(input.AmbientContext) != "" {
 		basePrompt = prependPromptLayer(basePrompt, wrapPromptTag(input.AmbientContext, "<ambient_context>", "</ambient_context>"))

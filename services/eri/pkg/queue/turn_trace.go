@@ -29,17 +29,18 @@ const (
 	spanTurnSummaryRefresh = "turn.summary_refresh"
 
 	// Child spans of prompt.build: every step that can block while the prompt is assembled.
-	spanPromptChannelSnapshot  = "prompt.channel_snapshot"
-	spanPromptHistoryFetch     = "prompt.history_fetch"
-	spanPromptThreadSummary    = "prompt.thread_summary"
-	spanPromptSummaryLoad      = "prompt.summary_cache_load"
-	spanPromptSummarySave      = "prompt.summary_cache_save"
-	spanPromptSummaryLLM       = "prompt.summary_llm"
-	spanPromptPrevSessionID    = "prompt.previous_session_id"
-	spanPromptPreviousSession  = "prompt.previous_session"
-	spanPromptScopeInstr       = "prompt.scope_instructions"
-	spanPromptAmbientContext   = "prompt.ambient_context"
-	spanPromptRecentDispatches = "prompt.recent_dispatches"
+	spanPromptChannelSnapshot     = "prompt.channel_snapshot"
+	spanPromptHistoryFetch        = "prompt.history_fetch"
+	spanPromptThreadSummary       = "prompt.thread_summary"
+	spanPromptSummaryLoad         = "prompt.summary_cache_load"
+	spanPromptSummarySave         = "prompt.summary_cache_save"
+	spanPromptSummaryLLM          = "prompt.summary_llm"
+	spanPromptPrevSessionID       = "prompt.previous_session_id"
+	spanPromptPreviousSession     = "prompt.previous_session"
+	spanPromptScopeInstr          = "prompt.scope_instructions"
+	spanPromptAmbientContext      = "prompt.ambient_context"
+	spanPromptRelationshipContext = "prompt.relationship_context"
+	spanPromptRecentDispatches    = "prompt.recent_dispatches"
 
 	attrTurnStatus       = attribute.Key("aerial.turn.status")
 	attrTriggerType      = attribute.Key("aerial.turn.trigger")
@@ -52,18 +53,20 @@ const (
 	attrSessionEphemeral = attribute.Key("aerial.session.ephemeral")
 	attrSessionOverflow  = attribute.Key("aerial.session.overflow")
 
-	attrPromptColdStart          = attribute.Key("aerial.prompt.cold_start")
-	attrPromptChars              = attribute.Key("aerial.prompt.chars")
-	attrPromptSnapshotOK         = attribute.Key("aerial.prompt.snapshot_ok")
-	attrPromptHistoryLimit       = attribute.Key("aerial.prompt.history_limit")
-	attrPromptHistoryCount       = attribute.Key("aerial.prompt.history_count")
-	attrPromptSummaryOutcome     = attribute.Key("aerial.prompt.summary_outcome")
-	attrPromptSummaryHadPrior    = attribute.Key("aerial.prompt.summary_had_prior")
-	attrPromptSummaryDeltaMsgs   = attribute.Key("aerial.prompt.summary_delta_msgs")
-	attrPromptSummaryShared      = attribute.Key("aerial.prompt.summary_shared")
-	attrPromptSummaryPromptChars = attribute.Key("aerial.prompt.summary_prompt_chars")
-	attrPromptPrevSessionChars   = attribute.Key("aerial.prompt.previous_session_chars")
-	attrPromptDispatchCount      = attribute.Key("aerial.prompt.dispatch_count")
+	attrPromptColdStart            = attribute.Key("aerial.prompt.cold_start")
+	attrPromptChars                = attribute.Key("aerial.prompt.chars")
+	attrPromptSnapshotOK           = attribute.Key("aerial.prompt.snapshot_ok")
+	attrPromptHistoryLimit         = attribute.Key("aerial.prompt.history_limit")
+	attrPromptHistoryCount         = attribute.Key("aerial.prompt.history_count")
+	attrPromptSummaryOutcome       = attribute.Key("aerial.prompt.summary_outcome")
+	attrPromptSummaryHadPrior      = attribute.Key("aerial.prompt.summary_had_prior")
+	attrPromptSummaryDeltaMsgs     = attribute.Key("aerial.prompt.summary_delta_msgs")
+	attrPromptSummaryShared        = attribute.Key("aerial.prompt.summary_shared")
+	attrPromptSummaryPromptChars   = attribute.Key("aerial.prompt.summary_prompt_chars")
+	attrPromptPrevSessionChars     = attribute.Key("aerial.prompt.previous_session_chars")
+	attrPromptDispatchCount        = attribute.Key("aerial.prompt.dispatch_count")
+	attrPromptRelationshipEntities = attribute.Key("aerial.prompt.relationship_entities")
+	attrPromptRelationshipChars    = attribute.Key("aerial.prompt.relationship_chars")
 )
 
 // queuedTurnItem is the trace-relevant part of a queued row (message or dispatch).

@@ -409,7 +409,9 @@ func (p *WorkerPool) PrepareBurstTurn(ctx context.Context, threadID, turnID stri
 			logInterruptWarning("release prep lease", te.lease.Release())
 		}
 	}()
-	te.buildTurnPrompt(te.turnCtxValue())
+	if err := te.buildTurnPrompt(te.turnCtxValue()); err != nil {
+		return TurnPrep{}, err
+	}
 	effort, model := te.turnEffortAndModel()
 	log.Printf("[TurnRunner] Prepared turn %s for thread %s (%d message(s))", turnID, threadID, len(burst))
 	return TurnPrep{

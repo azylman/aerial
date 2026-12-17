@@ -493,6 +493,28 @@ func TestAssembleTurnPrompt(t *testing.T) {
 			input:        TurnPromptInput{Burst: []db.Message{{Content: "chat"}}, NoProgressCards: false},
 			wantExcludes: []string{"progress_cards"},
 		},
+		{
+			name: "RelationshipContext wraps in RELATIONSHIP_CONTEXT tag alongside ambient and coordination",
+			input: TurnPromptInput{
+				Burst:               []db.Message{{Content: "what did Sam say?"}},
+				InjectedHookContext: "hook note",
+				RelationshipContext: "Sam (colleague): leads platform team",
+				AmbientContext:      "recent channel chatter",
+			},
+			wantOrderedSubstrings: []string{"<ambient_context>", "<RELATIONSHIP_CONTEXT>", "Sam (colleague): leads platform team", "</RELATIONSHIP_CONTEXT>", "<COORDINATION_CONTEXT>", "what did Sam say?"},
+			wantTagCounts:         map[string]int{"<RELATIONSHIP_CONTEXT>": 1},
+		},
+		{
+			name:          "RelationshipContext tag idempotency avoids double-wrapping",
+			input:         TurnPromptInput{Burst: []db.Message{{Content: "hi"}}, RelationshipContext: "<RELATIONSHIP_CONTEXT>\nalready tagged\n</RELATIONSHIP_CONTEXT>"},
+			wantTagCounts: map[string]int{"<RELATIONSHIP_CONTEXT>": 1},
+		},
+		{
+			name:         "Empty or whitespace RelationshipContext adds zero extra tokens",
+			input:        TurnPromptInput{Burst: []db.Message{{Content: "plain message"}}, RelationshipContext: "   \n\t  "},
+			wantExact:    "plain message",
+			wantExcludes: []string{"<RELATIONSHIP_CONTEXT>"},
+		},
 	}
 
 	for _, tc := range tests {

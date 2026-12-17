@@ -366,7 +366,7 @@ func (te *turnExecution) backfillBurstChannelAndThreadNames() {
 
 // buildTurnPrompt assembles te.turnPrompt. ctx carries the prompt.build span and is used only
 // to parent step spans; each step keeps its own cancellation and timeout source.
-func (te *turnExecution) buildTurnPrompt(ctx context.Context) {
+func (te *turnExecution) buildTurnPrompt(ctx context.Context) error {
 	var turnHistory []HistoryMessage
 	var turnHistoryFetched bool
 	getTurnHistory := func(spanCtx context.Context, limit int) []HistoryMessage {
@@ -411,6 +411,10 @@ func (te *turnExecution) buildTurnPrompt(ctx context.Context) {
 	}
 
 	ambientCtx := te.resolveAmbientPromptContext(ctx)
+	relationshipCtx, err := te.resolveRelationshipPromptContext(ctx)
+	if err != nil {
+		return err
+	}
 	te.backfillBurstChannelAndThreadNames()
 
 	var tz string
@@ -433,10 +437,12 @@ func (te *turnExecution) buildTurnPrompt(ctx context.Context) {
 		IsThread:               isThread,
 		ChannelInstructions:    instructions,
 		InjectedHookContext:    te.injectedHookContext,
+		RelationshipContext:    relationshipCtx,
 		Timezone:               tz,
 		NoProgressCards:        te.policy.NoProgressCards || isHTTPClientBurst(te.burst) || te.isDispatch(),
 	})
 	trace.SpanFromContext(ctx).SetAttributes(attrPromptColdStart.Bool(isColdStart), attrPromptChars.Int(len(te.turnPrompt)))
+	return nil
 }
 
 func latestHistoryMessageID(histMsgs []HistoryMessage) string {

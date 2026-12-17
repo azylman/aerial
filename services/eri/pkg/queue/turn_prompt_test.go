@@ -450,12 +450,12 @@ func TestBuildTurnPrompt_AmbientContext(t *testing.T) {
 			var resolverCalled, untracedResolverCalled atomic.Bool
 			rec, tp, ctx, root := newPromptBuildRecorder()
 			te := newAmbientTurnPromptFixture(t, tc, threadID, tp, &resolverCalled)
-			te.buildTurnPrompt(ctx)
+			require.NoError(t, te.buildTurnPrompt(ctx))
 			root.End()
 
 			// Same inputs without a recording tracer must yield byte-identical prompt text.
 			untraced := newAmbientTurnPromptFixture(t, tc, threadID, nil, &untracedResolverCalled)
-			untraced.buildTurnPrompt(context.Background())
+			require.NoError(t, untraced.buildTurnPrompt(context.Background()))
 			assert.Equal(t, untraced.turnPrompt, te.turnPrompt, "traced prompt differs from untraced prompt:\n")
 
 			assert.Equal(t, tc.wantResolverCalled, resolverCalled.Load(), "resolverCalled")
@@ -609,12 +609,12 @@ func TestBuildTurnPrompt_ColdStartHistory(t *testing.T) {
 
 			rec, tp, ctx, root := newPromptBuildRecorder()
 			te := newColdStartTurnPromptFixture(t, tc, threadID, tp)
-			te.buildTurnPrompt(ctx)
+			require.NoError(t, te.buildTurnPrompt(ctx))
 			root.End()
 
 			// Same inputs without a recording tracer must yield byte-identical prompt text.
 			untraced := newColdStartTurnPromptFixture(t, tc, threadID, nil)
-			untraced.buildTurnPrompt(context.Background())
+			require.NoError(t, untraced.buildTurnPrompt(context.Background()))
 			assert.Equal(t, untraced.turnPrompt, te.turnPrompt, "traced prompt differs from untraced prompt:\n")
 
 			assert.Equal(t, tc.wantSummarizeThread, te.summarizeThread, "summarizeThread")
@@ -675,7 +675,7 @@ func TestBuildTurnPrompt_WarmThreadSkipsChecklistCardInWidgetLookback(t *testing
 		wantSummarizeThread: true,
 	}
 	te := newColdStartTurnPromptFixture(t, tc, threadID, nil)
-	te.buildTurnPrompt(context.Background())
+	require.NoError(t, te.buildTurnPrompt(context.Background()))
 
 	assert.Contains(t, te.turnPrompt, "Build #99 passed", "expected build widget in warm lookback prompt")
 	assert.Contains(t, te.turnPrompt, "<CHANNEL_HISTORY>", "expected build widget in warm lookback prompt")
@@ -1085,7 +1085,7 @@ func TestBuildTurnPrompt_ProgressCardsGuard(t *testing.T) {
 				policy:   config.ChannelPolicy{NoProgressCards: tc.policyDisabled},
 				burst:    tc.burst,
 			}
-			te.buildTurnPrompt(context.Background())
+			require.NoError(t, te.buildTurnPrompt(context.Background()))
 			got := strings.Contains(te.turnPrompt, "- progress_cards: disabled")
 			assert.Equal(t, tc.wantDisabled, got, "prompt contains disabled note")
 		})
