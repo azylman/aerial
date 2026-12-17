@@ -549,6 +549,13 @@ func setupCovenDependencies(cfg *config.Config, database *sql.DB) (*Worker, *Ser
 	})
 	toolHandler := NewToolHandler(cfg, sqlStore, ollama, publisher)
 
+	var haroHTTPClient *http.Client
+	if cfg.Auth.Enabled {
+		haroHTTPClient = tracing.Client(&http.Client{
+			Transport: k8sauth.NewServiceAccountTransport(http.DefaultTransport, cfg.Auth.TokenPath),
+			Timeout:   15 * time.Second,
+		})
+	}
 	worker := NewWorker(WorkerConfig{
 		Store:               sqlStore,
 		Ollama:              ollama,
@@ -561,6 +568,8 @@ func setupCovenDependencies(cfg *config.Config, database *sql.DB) (*Worker, *Ser
 		RestateIngressURL:   cfg.RestateIngressURL,
 		RestateAdminURL:     cfg.RestateAdminURL,
 		RestateAdvertiseURL: cfg.RestateAdvertiseURL,
+		HaroURL:             cfg.HaroURL,
+		HaroHTTPClient:      haroHTTPClient,
 	})
 
 	extractFn := newExtractFn(cfg, worker)

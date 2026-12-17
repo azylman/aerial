@@ -1,12 +1,14 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"log/slog"
 	"net/http"
@@ -93,11 +95,38 @@ type ExtractedProceduralItem struct {
 	Avoid       []string `json:"avoid,omitempty"`
 }
 
-// ExtractedFactsPayload encapsulates the array of extracted facts and procedural candidates.
+// ExtractedEntityEdge represents a directed relationship edge from an extracted entity.
+type ExtractedEntityEdge struct {
+	TargetName string `json:"target_name"`
+	Relation   string `json:"relation"`
+	Notes      string `json:"notes,omitempty"`
+}
+
+// ExtractedEntityUpdate represents a durable entity/relationship update extracted during dreaming.
+type ExtractedEntityUpdate struct {
+	CanonicalName string                `json:"canonical_name"`
+	Kind          string                `json:"kind,omitempty"`
+	Summary       string                `json:"summary,omitempty"`
+	Aliases       []string              `json:"aliases,omitempty"`
+	Edges         []ExtractedEntityEdge `json:"edges,omitempty"`
+	Facts         []string              `json:"facts,omitempty"`
+}
+
+// ExtractedProactivePref represents a behavioral/proactive preference inferred during dreaming.
+type ExtractedProactivePref struct {
+	Scope    string `json:"scope,omitempty"`
+	RuleText string `json:"rule_text"`
+	Action   string `json:"action,omitempty"`
+}
+
+// ExtractedFactsPayload encapsulates the array of extracted facts, procedural candidates,
+// entity graph updates, and inferred proactive preferences.
 type ExtractedFactsPayload struct {
 	Facts                []ExtractedFactItem       `json:"facts"`
 	ReinforcedIDs        []int64                   `json:"reinforced_ids,omitempty"`
 	ProceduralCandidates []ExtractedProceduralItem `json:"procedural_candidates,omitempty"`
+	EntityUpdates        []ExtractedEntityUpdate   `json:"entity_updates,omitempty"`
+	ProactivePreferences []ExtractedProactivePref  `json:"proactive_preferences,omitempty"`
 }
 
 // HTTPBrainLLMClient returns an LLMClientFunc communicating with brain's internal LLM proxy.
@@ -125,6 +154,23 @@ Requirements:
       "steps": ["Step 1 description", "Step 2 description"],
       "avoid": ["Pitfall or failure mode to avoid"]
     }
+  ],
+  "entity_updates": [
+    {
+      "canonical_name": "Person or place name",
+      "kind": "person|family|doctor|teacher|pet|place|org",
+      "summary": "Brief durable role or context",
+      "aliases": ["Nickname"],
+      "edges": [{"target_name": "Other Entity", "relation": "parent_of", "notes": "Optional context"}],
+      "facts": ["Concise durable fact linked to this entity"]
+    }
+  ],
+  "proactive_preferences": [
+    {
+      "scope": "global",
+      "rule_text": "Concise behavioral or proactive cadence preference",
+      "action": "upsert|deactivate"
+    }
   ]
 }
 2. Atomicity: Extract only single-proposition atomic facts (one concise sentence and one topic/predicate per fact; never combine distinct topics such as family composition and dietary restrictions into a single compound fact).
@@ -140,9 +186,13 @@ Requirements:
    - Never extract unresolved dead-ends, ephemeral PR/commit/chunk IDs, or negative tool claims ("tool X is broken") without a verified working alternative; format "avoid" items as an imperative rule plus one clause of why.
    If a skill was loaded for this turn, set "loaded_skill" to that skill name; otherwise set it to "".
    If no procedural friction or reusable workflows are present, set "procedural_candidates": [].
-5. If retrieved memory facts with [id:N] directly informed the assistant's response or tool calls in this turn, include their integer IDs in "reinforced_ids". If none were used, set "reinforced_ids": [].
-6. If no durable facts are present in the conversation, return {"facts": []}.
-7. Do NOT include markdown text formatting outside the JSON block.
+5. Entity & Relationship Updates ("entity_updates"):
+   Extract durable relationship/entity updates (people, family, doctors, teachers, pets, key places) into "entity_updates" with canonical_name, kind, summary, aliases, directed edges, and linked facts. If none apply, set "entity_updates": [].
+6. Proactive Preferences ("proactive_preferences"):
+   Extract behavioral or proactive adjustments (repeated user corrections, noisy alerts, timing/cadence preferences) into "proactive_preferences" with scope (default "global"), rule_text, and action ("upsert" or "deactivate") ONLY when clearly supported by conversation friction or explicit feedback. If none apply, set "proactive_preferences": [].
+7. If retrieved memory facts with [id:N] directly informed the assistant's response or tool calls in this turn, include their integer IDs in "reinforced_ids". If none were used, set "reinforced_ids": [].
+8. If no durable facts are present in the conversation, return {"facts": []}.
+9. Do NOT include markdown text formatting outside the JSON block.
 `
 
 var (
@@ -1155,4 +1205,137 @@ func consolidateCliqueBatch(ctx context.Context, s store.Store, client store.Oll
 	}
 
 	return consolidatedCount, batchFailed, nil
+}
+
+type haroPreferenceRequest struct {
+	Agent    string `json:"agent"`
+	Scope    string `json:"scope"`
+	RuleText string `json:"rule_text"`
+	Source   string `json:"source"`
+	Active   bool   `json:"active"`
+}
+
+func applyExtractedEntityUpdates(ctx context.Context, s store.Store, threadID, agent string, updates []ExtractedEntityUpdate) error {
+	if s == nil || len(updates) == 0 {
+		return nil
+	}
+	var graphUpdate store.EntityGraphUpdate
+	trimmedThread := strings.TrimSpace(threadID)
+	trimmedAgent := strings.TrimSpace(agent)
+	for _, u := range updates {
+		name := strings.TrimSpace(u.CanonicalName)
+		if name == "" {
+			continue
+		}
+		graphUpdate.Entities = append(graphUpdate.Entities, store.EntityUpsertInput{
+			CanonicalName: name,
+			Kind:          strings.TrimSpace(u.Kind),
+			Summary:       strings.TrimSpace(u.Summary),
+			SourceAgent:   trimmedAgent,
+			Aliases:       u.Aliases,
+		})
+		for _, e := range u.Edges {
+			target := strings.TrimSpace(e.TargetName)
+			rel := strings.TrimSpace(e.Relation)
+			if target == "" || rel == "" {
+				continue
+			}
+			graphUpdate.Edges = append(graphUpdate.Edges, store.EntityEdgeUpsertInput{
+				SourceName: name,
+				TargetName: target,
+				Relation:   rel,
+				Notes:      strings.TrimSpace(e.Notes),
+			})
+		}
+		for _, f := range u.Facts {
+			factText := strings.TrimSpace(f)
+			if factText == "" {
+				continue
+			}
+			graphUpdate.Facts = append(graphUpdate.Facts, store.EntityFactUpsertInput{
+				EntityName:     name,
+				FactText:       factText,
+				SourceThreadID: trimmedThread,
+			})
+		}
+	}
+	if len(graphUpdate.Entities) == 0 {
+		return nil
+	}
+	if err := s.UpsertEntityGraph(ctx, graphUpdate); err != nil {
+		return oops.In(errDomain).Wrapf(err, "failed to upsert extracted entity graph")
+	}
+	return nil
+}
+
+func pushExtractedProactivePreferences(ctx context.Context, httpClient *http.Client, haroURL, agent string, prefs []ExtractedProactivePref) error {
+	if len(prefs) == 0 {
+		return nil
+	}
+	baseURL := strings.TrimRight(strings.TrimSpace(haroURL), "/")
+	if baseURL == "" {
+		return nil
+	}
+	if httpClient == nil {
+		httpClient = &http.Client{Transport: &http.Transport{}, Timeout: 10 * time.Second}
+	}
+	endpoint := baseURL + "/preferences"
+	trimmedAgent := strings.TrimSpace(agent)
+	for _, pref := range prefs {
+		ruleText := strings.TrimSpace(pref.RuleText)
+		if ruleText == "" {
+			continue
+		}
+		scope := strings.TrimSpace(pref.Scope)
+		if scope == "" {
+			scope = "global"
+		}
+		action := strings.ToLower(strings.TrimSpace(pref.Action))
+		var active bool
+		switch action {
+		case "", "upsert":
+			active = true
+		case "deactivate":
+			active = false
+		default:
+			slog.WarnContext(ctx, "[Memory] skipping proactive preference with unknown action", "action", pref.Action, "scope", scope)
+			continue
+		}
+		body, err := json.Marshal(haroPreferenceRequest{
+			Agent:    trimmedAgent,
+			Scope:    scope,
+			RuleText: ruleText,
+			Source:   "dream_inferred",
+			Active:   active,
+		})
+		if err != nil {
+			return oops.In(errDomain).Wrapf(err, "failed to marshal haro preference request")
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+		if err != nil {
+			return oops.In(errDomain).Wrapf(err, "failed to build haro preference request")
+		}
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := httpClient.Do(req)
+		if err != nil {
+			slog.WarnContext(ctx, "[Memory] failed to push dream_inferred proactive preference to haro", "endpoint", endpoint, "scope", scope, "error", err)
+			return oops.In(errDomain).With("endpoint", endpoint).Wrapf(err, "failed to post dream_inferred proactive preference to haro")
+		}
+		respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		_ = resp.Body.Close()
+		if readErr != nil {
+			slog.WarnContext(ctx, "[Memory] failed to read haro proactive preference response", "endpoint", endpoint, "error", readErr)
+		}
+		if resp.StatusCode >= http.StatusBadRequest && resp.StatusCode < http.StatusInternalServerError &&
+			resp.StatusCode != http.StatusRequestTimeout && resp.StatusCode != http.StatusTooManyRequests {
+			slog.WarnContext(ctx, "[Memory] skipping dream_inferred proactive preference rejected by haro with non-retryable 4xx",
+				"endpoint", endpoint, "scope", scope, "status_code", resp.StatusCode, "body", strings.TrimSpace(string(respBody)))
+			continue
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			slog.WarnContext(ctx, "[Memory] haro rejected dream_inferred proactive preference", "endpoint", endpoint, "status_code", resp.StatusCode, "body", strings.TrimSpace(string(respBody)))
+			return oops.In(errDomain).With("status_code", resp.StatusCode).Errorf("haro POST /preferences returned status %d: %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
+		}
+	}
+	return nil
 }
