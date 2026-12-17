@@ -47,7 +47,8 @@ write_files:
 runcmd:
   - |
     set -eu
-    systemctl is-enabled k3s.service
+    systemctl is-enabled aerial-k3s-start.timer
+    systemctl is-enabled aerial-data-mount.service
     systemctl is-enabled aerial-first-boot.service
     /usr/local/bin/k3s --version
     test -s /opt/aerial/bootstrap/flux-install.yaml
