@@ -316,14 +316,16 @@ func (f *fakeInfisicalWithRead) GetSecret(_ context.Context, _, _, key string) (
 }
 
 type fakeHaro struct {
-	inboxCalls       int
-	clusterCalls     int
-	lastMorningBrief haroclient.MorningBriefOptions
-	lastWeekAhead    haroclient.WeekAheadOptions
-	socialCalls      int
-	lastSocialOpts   haroclient.SocialWatchOptions
-	defaultChannelID string
-	err              error
+	inboxCalls            int
+	clusterCalls          int
+	lastMorningBrief      haroclient.MorningBriefOptions
+	lastWeekAhead         haroclient.WeekAheadOptions
+	lastLovedOnes         haroclient.RoutineScheduleOptions
+	lastHouseholdProjects haroclient.RoutineScheduleOptions
+	socialCalls           int
+	lastSocialOpts        haroclient.SocialWatchOptions
+	defaultChannelID      string
+	err                   error
 }
 
 func (f *fakeHaro) ProvisionInboxHeartbeat(_ context.Context, _ haroclient.GoogleHeartbeatOptions) error {
@@ -343,6 +345,16 @@ func (f *fakeHaro) ProvisionMorningBrief(_ context.Context, opts haroclient.Morn
 
 func (f *fakeHaro) ProvisionWeekAhead(_ context.Context, opts haroclient.WeekAheadOptions) error {
 	f.lastWeekAhead = opts
+	return f.err
+}
+
+func (f *fakeHaro) ProvisionLovedOnesOccasions(_ context.Context, opts haroclient.RoutineScheduleOptions) error {
+	f.lastLovedOnes = opts
+	return f.err
+}
+
+func (f *fakeHaro) ProvisionHouseholdProjects(_ context.Context, opts haroclient.RoutineScheduleOptions) error {
+	f.lastHouseholdProjects = opts
 	return f.err
 }
 
