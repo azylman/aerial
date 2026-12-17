@@ -412,6 +412,8 @@ CREATE TABLE IF NOT EXISTS discord_cards (
     accent_color INTEGER NOT NULL DEFAULT 0,
     sink_requested_seq BIGINT NOT NULL DEFAULT 0,
     sink_applied_seq BIGINT NOT NULL DEFAULT 0,
+    render_requested_seq BIGINT NOT NULL DEFAULT 0,
+    render_applied_seq BIGINT NOT NULL DEFAULT 0,
     owner_source TEXT NOT NULL DEFAULT '',
     started_at TIMESTAMPTZ,
     completed_at TIMESTAMPTZ,
@@ -420,6 +422,7 @@ CREATE TABLE IF NOT EXISTS discord_cards (
 );
 
 CREATE INDEX IF NOT EXISTS idx_discord_cards_agent_channel ON discord_cards (agent, channel_id);
+CREATE INDEX IF NOT EXISTS idx_discord_cards_pending_render ON discord_cards (agent, updated_at) WHERE render_requested_seq > render_applied_seq;
 
 CREATE TABLE IF NOT EXISTS discord_card_steps (
     card_key TEXT NOT NULL REFERENCES discord_cards(card_key) ON DELETE CASCADE,
