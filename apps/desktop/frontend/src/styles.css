@@ -692,6 +692,27 @@ body {
   flex-shrink: 0;
 }
 
+.settings-row--updates {
+  align-items: flex-start;
+}
+
+.settings-update-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.update-checklist {
+  margin: 4px 0 0;
+  padding-left: 16px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--ae-ink);
+}
+
 .inline-confirm-actions {
   display: inline-flex;
   align-items: center;
@@ -1394,15 +1415,31 @@ html.light .zone-slider-pip {
   font-size: 12px;
 }
 
-.update-banner-text {
+.update-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   flex: 1;
   min-width: 0;
+}
+
+.update-banner-title {
+  font-size: 12px;
+  font-weight: 600;
   color: var(--ae-ink);
+}
+
+.update-banner-text {
+  color: var(--ae-ink-muted);
+  font-size: 11px;
+  line-height: 1.35;
 }
 
 .update-banner-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 6px;
   flex-shrink: 0;
 }

@@ -39,6 +39,50 @@ export interface DesktopUpdateInfo {
   readonly update_available: boolean;
 }
 
+export interface VMUpdateInfo {
+  readonly current_version: string;
+  readonly latest_version?: string;
+  readonly update_available: boolean;
+}
+
+export interface CorePinUpdateInfo {
+  readonly available: boolean;
+  readonly pinned: boolean;
+  readonly current_commit?: string;
+  readonly latest_commit?: string;
+  readonly update_available: boolean;
+  readonly changed_services?: readonly string[];
+}
+
+export interface CorePinPRResult {
+  readonly number: number;
+  readonly html_url: string;
+  readonly branch: string;
+  readonly direct_commit?: boolean;
+}
+
+export interface CorePinUpdateResult {
+  readonly updated: boolean;
+  readonly current_commit: string;
+  readonly latest_commit: string;
+  readonly changed_services?: readonly string[];
+  readonly pr?: CorePinPRResult;
+}
+
+export interface AllUpdatesStatus {
+  readonly desktop: DesktopUpdateInfo;
+  readonly runtime: VMUpdateInfo;
+  readonly core: CorePinUpdateInfo;
+  readonly any_cluster: boolean;
+  readonly any_update: boolean;
+}
+
+export interface ClusterUpdateResult {
+  readonly runtime_updated: boolean;
+  readonly core_updated: boolean;
+  readonly core: CorePinUpdateResult;
+}
+
 export interface DesktopPrefs {
   readonly launch_at_login: boolean;
   readonly auto_start_vm: boolean;
@@ -129,6 +173,8 @@ export interface DesktopBridge {
   quit: () => Promise<void>;
   stopAndQuit: () => Promise<void>;
   checkForUpdate: () => Promise<DesktopUpdateInfo>;
+  checkAllUpdates: () => Promise<AllUpdatesStatus>;
+  applyClusterUpdates: () => Promise<ClusterUpdateResult>;
   openURL: (url: string) => Promise<void>;
   openLogFolder: () => Promise<void>;
   buildDiagnostics: () => Promise<string>;

@@ -3,9 +3,9 @@ import { defaultDesktopBridge } from './bridge';
 import { ProgressBanner } from './components/ProgressBanner';
 import { useDesktopStore } from './store/desktopStore';
 import type {
+  AllUpdatesStatus,
   DesktopBridge,
   DesktopPrefs,
-  DesktopUpdateInfo,
   DesktopView,
   VMState,
 } from './types';
@@ -221,7 +221,8 @@ export function App({
 
   const [cancelling, setCancelling] = useState(false);
   const [confirmingStop, setConfirmingStop] = useState(false);
-  const [updateInfo, setUpdateInfo] = useState<DesktopUpdateInfo | null>(null);
+  const [allUpdates, setAllUpdates] = useState<AllUpdatesStatus | null>(null);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [updateDismissed, setUpdateDismissed] = useState(false);
   const cancelRequestedRef = useRef(false);
   const popoverRef = useRef<HTMLElement | null>(null);
@@ -274,10 +275,10 @@ export function App({
       .catch(() => undefined);
 
     void bridge
-      .checkForUpdate()
+      .checkAllUpdates()
       .then((info) => {
         if (active) {
-          setUpdateInfo(info);
+          setAllUpdates(info);
         }
       })
       .catch(() => undefined);
@@ -493,16 +494,52 @@ export function App({
     }
   }
 
+  async function handleCheckUpdates() {
+    setCheckingUpdates(true);
+    try {
+      const info = await bridge.checkAllUpdates();
+      setAllUpdates(info);
+      if (info.any_update) {
+        setUpdateDismissed(false);
+      }
+    } catch (err: unknown) {
+      useDesktopStore
+        .getState()
+        .setErrorMessage(err instanceof Error ? err.message : 'Failed to check for updates');
+    } finally {
+      setCheckingUpdates(false);
+    }
+  }
+
+  async function handleApplyClusterUpdates() {
+    await runAction('update', async () => {
+      await bridge.applyClusterUpdates();
+      try {
+        const [nextUpdates, nextVersion] = await Promise.all([
+          bridge.checkAllUpdates(),
+          bridge.getVersionInfo(),
+        ]);
+        setAllUpdates(nextUpdates);
+        useDesktopStore.getState().setVersionInfo(nextVersion);
+      } catch {
+        // Non-fatal: update status will refresh on next check.
+      }
+    });
+  }
+
   if (activeView === 'settings') {
     return (
       <Suspense fallback={<main className="settings-shell"><p className="muted-text">Loading settings...</p></main>}>
         <SettingsView
-          updateInfo={updateInfo}
+          allUpdates={allUpdates}
+          checkingUpdates={checkingUpdates}
           cancelling={cancelling}
           onSetVMResources={(cpus, mem) => void handleSetVMResources(cpus, mem)}
           onGetBuildConcurrency={() => bridge.getBuildConcurrency()}
           onSetBuildConcurrency={(n) => bridge.setBuildConcurrency(n)}
           onUpdatePrefs={(p) => void handleUpdatePrefs(p)}
+          onCheckUpdates={() => void handleCheckUpdates()}
+          onApplyClusterUpdates={() => void handleApplyClusterUpdates()}
           onRefreshRuntime={() => void runAction('repull', () => bridge.repullVMImage())}
           onReset={() => void runAction('reset', () => bridge.reset())}
           onCancelOperation={() => void handleCancelOperation()}
@@ -537,7 +574,30 @@ export function App({
     progress?.non_cancellable !== true &&
     progress?.stage !== 'refreshing';
   const isFreshInstall = statusLoaded && (status.state === 'not_installed' || busyAction === 'install');
-  const showUpdateBanner = updateInfo?.update_available === true && !updateDismissed;
+  const showUpdateBanner = allUpdates?.any_update === true && !updateDismissed;
+  const updateBannerItems: string[] = [];
+  if (allUpdates?.desktop.update_available) {
+    updateBannerItems.push(
+      allUpdates.desktop.latest_version
+        ? `Desktop App ${allUpdates.desktop.latest_version}`
+        : 'Desktop App',
+    );
+  }
+  if (allUpdates?.runtime.update_available) {
+    updateBannerItems.push(
+      allUpdates.runtime.latest_version
+        ? `VM Runtime ${allUpdates.runtime.latest_version}`
+        : 'VM Runtime',
+    );
+  }
+  if (allUpdates?.core.update_available) {
+    const svcCount = allUpdates.core.changed_services?.length ?? 0;
+    updateBannerItems.push(
+      svcCount > 0
+        ? `Aerial Core (${svcCount} ${svcCount === 1 ? 'service' : 'services'} + skills)`
+        : 'Aerial Core (services + skills)',
+    );
+  }
   const hasDiscordLink = Boolean(wizard?.discord_channel_url || wizard?.discord_web_url);
   const discordSubtitle = wizard?.discord_channel_name
     ? `#${wizard.discord_channel_name}`
@@ -548,23 +608,34 @@ export function App({
     <main className="popover-shell" ref={popoverRef}>
       <PopoverStatusHeader onRender={onHeaderRender} />
 
-      {showUpdateBanner && updateInfo ? (
-        <div className="update-banner" role="status" aria-label="Update available">
-          <span className="update-banner-text">
-            Update available: {updateInfo.latest_version ?? 'New release'}
-          </span>
+      {showUpdateBanner && allUpdates ? (
+        <div className="update-banner" role="status" aria-label="Updates available">
+          <div className="update-banner-copy">
+            <span className="update-banner-title">Updates available</span>
+            <span className="update-banner-text">{updateBannerItems.join(' · ')}</span>
+          </div>
           <div className="update-banner-actions">
-            {updateInfo.release_url ? (
+            {allUpdates.any_cluster ? (
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
+                disabled={isBusy}
+                onClick={() => void handleApplyClusterUpdates()}
+              >
+                {busyAction === 'update' ? 'Updating...' : 'Update'}
+              </button>
+            ) : null}
+            {allUpdates.desktop.update_available && allUpdates.desktop.release_url ? (
+              <button
+                type="button"
+                className={allUpdates.any_cluster ? 'btn btn-sm' : 'btn btn-primary btn-sm'}
                 onClick={() =>
                   void openLink('open release notes', () =>
-                    bridge.openURL(updateInfo.release_url ?? ''),
+                    bridge.openURL(allUpdates.desktop.release_url ?? ''),
                   )
                 }
               >
-                Update
+                Download App
               </button>
             ) : null}
             <button

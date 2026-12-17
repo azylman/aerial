@@ -93,6 +93,34 @@ function createMockBridge(
       current_version: initialVersion.desktop_version,
       update_available: false,
     })),
+    checkAllUpdates: vi.fn(async () => ({
+      desktop: {
+        current_version: initialVersion.desktop_version,
+        update_available: false,
+      },
+      runtime: {
+        current_version: initialVersion.vm_version,
+        update_available: false,
+      },
+      core: {
+        available: true,
+        pinned: true,
+        current_commit: 'abc1234567890',
+        latest_commit: 'abc1234567890',
+        update_available: false,
+      },
+      any_cluster: false,
+      any_update: false,
+    })),
+    applyClusterUpdates: vi.fn(async () => ({
+      runtime_updated: false,
+      core_updated: false,
+      core: {
+        updated: false,
+        current_commit: 'abc1234567890',
+        latest_commit: 'abc1234567890',
+      },
+    })),
     openURL: vi.fn(async () => undefined),
     openLogFolder: vi.fn(async () => undefined),
     buildDiagnostics: vi.fn(async () => 'Aerial Desktop Diagnostics\n'),
@@ -196,17 +224,32 @@ describe('Aerial Desktop Popover View', () => {
         },
       },
     );
-    bridge.checkForUpdate = vi.fn(async () => ({
-      current_version: 'v0.2.0',
-      latest_version: 'v0.3.0',
-      release_url: 'https://github.com/azylman/aerial/releases/tag/v0.3.0',
-      update_available: true,
+    bridge.checkAllUpdates = vi.fn(async () => ({
+      desktop: {
+        current_version: 'v0.2.0',
+        latest_version: 'v0.3.0',
+        release_url: 'https://github.com/azylman/aerial/releases/tag/v0.3.0',
+        update_available: true,
+      },
+      runtime: {
+        current_version: 'v0.1.0',
+        update_available: false,
+      },
+      core: {
+        available: true,
+        pinned: true,
+        current_commit: 'abc1234',
+        latest_commit: 'abc1234',
+        update_available: false,
+      },
+      any_cluster: false,
+      any_update: true,
     }));
 
     render(<App bridge={bridge} />);
 
-    expect(await screen.findByText(/Update available: v0\.3\.0/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    expect(await screen.findByText(/Desktop App v0\.3\.0/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Download App' }));
     await waitFor(() => {
       expect(bridge.openURL).toHaveBeenCalledWith(
         'https://github.com/azylman/aerial/releases/tag/v0.3.0',
@@ -214,7 +257,7 @@ describe('Aerial Desktop Popover View', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss update' }));
-    expect(screen.queryByText(/Update available/)).toBeNull();
+    expect(screen.queryByText(/Updates available/)).toBeNull();
 
     const cancelBtn = screen.getByRole('button', { name: 'Cancel' });
     fireEvent.click(cancelBtn);
@@ -454,7 +497,7 @@ describe('Aerial Desktop Settings View', () => {
       });
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Re-download' }));
     await waitFor(() => {
       expect(bridge.repullVMImage).toHaveBeenCalledTimes(1);
     });
@@ -876,5 +919,187 @@ describe('Settings VM Sizing and Build Concurrency', () => {
 
     await screen.findByRole('switch', { name: 'Start automatically' });
     expect(screen.queryByRole('switch', { name: 'Keep Aerial awake on power' })).toBeNull();
+  });
+});
+
+describe('Unified Updates UI', () => {
+  it('renders core-only banner and applies cluster update + re-checks status on click', async () => {
+    const { bridge } = createMockBridge({ state: 'running' });
+    const checkAllUpdatesMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        desktop: { current_version: 'v0.2.0', update_available: false },
+        runtime: { current_version: 'v0.1.0', update_available: false },
+        core: {
+          available: true,
+          pinned: true,
+          current_commit: '1111111aaaaaaa',
+          latest_commit: '2222222bbbbbbb',
+          update_available: true,
+          changed_services: ['eri', 'synapse'],
+        },
+        any_cluster: true,
+        any_update: true,
+      })
+      .mockResolvedValueOnce({
+        desktop: { current_version: 'v0.2.0', update_available: false },
+        runtime: { current_version: 'v0.1.0', update_available: false },
+        core: {
+          available: true,
+          pinned: true,
+          current_commit: '2222222bbbbbbb',
+          latest_commit: '2222222bbbbbbb',
+          update_available: false,
+        },
+        any_cluster: false,
+        any_update: false,
+      });
+    bridge.checkAllUpdates = checkAllUpdatesMock;
+    bridge.applyClusterUpdates = vi.fn(async () => ({
+      runtime_updated: false,
+      core_updated: true,
+      core: {
+        updated: true,
+        current_commit: '1111111aaaaaaa',
+        latest_commit: '2222222bbbbbbb',
+        changed_services: ['eri', 'synapse'],
+      },
+    }));
+
+    render(<App bridge={bridge} />);
+
+    expect(await screen.findByText('Aerial Core (2 services + skills)')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Download App' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    await waitFor(() => {
+      expect(bridge.applyClusterUpdates).toHaveBeenCalledTimes(1);
+      expect(checkAllUpdatesMock).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.queryByText('Updates available')).toBeNull();
+  });
+
+  it('renders runtime+core banner with single Update button and no Download App button', async () => {
+    const { bridge } = createMockBridge({ state: 'running' });
+    bridge.checkAllUpdates = vi.fn(async () => ({
+      desktop: { current_version: 'v0.2.0', update_available: false },
+      runtime: { current_version: 'vm/v0.1.0', latest_version: 'vm/v0.2.0', update_available: true },
+      core: {
+        available: true,
+        pinned: true,
+        current_commit: '1111111',
+        latest_commit: '2222222',
+        update_available: true,
+        changed_services: ['haro'],
+      },
+      any_cluster: true,
+      any_update: true,
+    }));
+
+    render(<App bridge={bridge} />);
+
+    expect(
+      await screen.findByText('VM Runtime vm/v0.2.0 · Aerial Core (1 service + skills)'),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Update' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Download App' })).toBeNull();
+  });
+
+  it('renders all-three banner with both Update and Download App buttons', async () => {
+    const { bridge } = createMockBridge({ state: 'running' });
+    bridge.checkAllUpdates = vi.fn(async () => ({
+      desktop: {
+        current_version: 'v0.2.0',
+        latest_version: 'desktop/v0.3.0',
+        release_url: 'https://github.com/azylman/aerial/releases/tag/desktop/v0.3.0',
+        update_available: true,
+      },
+      runtime: { current_version: 'vm/v0.1.0', latest_version: 'vm/v0.2.0', update_available: true },
+      core: {
+        available: true,
+        pinned: true,
+        current_commit: '1111111',
+        latest_commit: '2222222',
+        update_available: true,
+        changed_services: ['eri', 'haro', 'vanadis'],
+      },
+      any_cluster: true,
+      any_update: true,
+    }));
+
+    render(<App bridge={bridge} />);
+
+    expect(
+      await screen.findByText(
+        'Desktop App desktop/v0.3.0 · VM Runtime vm/v0.2.0 · Aerial Core (3 services + skills)',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Update' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Download App' })).toBeTruthy();
+  });
+
+  it('renders SettingsView up-to-date state with pinned Core short SHA and Check button', async () => {
+    const { bridge } = createMockBridge(
+      { state: 'running' },
+      { desktop_version: 'v0.3.0', vm_version: 'vm/v0.2.0' },
+    );
+
+    render(<App bridge={bridge} view="settings" />);
+
+    expect(await screen.findByText('App v0.3.0 · Runtime vm/v0.2.0 · Core abc1234')).toBeTruthy();
+    expect(screen.getByText('Up to date')).toBeTruthy();
+    expect(screen.getByText('Re-download VM Runtime')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Update' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Download App' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }));
+    await waitFor(() => {
+      expect(bridge.checkAllUpdates).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('renders SettingsView updates-available checklist and triggers Update and Download App', async () => {
+    const { bridge } = createMockBridge(
+      { state: 'running' },
+      { desktop_version: 'v0.2.0', vm_version: 'vm/v0.1.0' },
+    );
+    bridge.checkAllUpdates = vi.fn(async () => ({
+      desktop: {
+        current_version: 'v0.2.0',
+        latest_version: 'desktop/v0.3.0',
+        release_url: 'https://github.com/azylman/aerial/releases/tag/desktop/v0.3.0',
+        update_available: true,
+      },
+      runtime: { current_version: 'vm/v0.1.0', latest_version: 'vm/v0.2.0', update_available: true },
+      core: {
+        available: true,
+        pinned: true,
+        current_commit: 'abc1234567890',
+        latest_commit: 'def9876543210',
+        update_available: true,
+        changed_services: ['eri', 'synapse'],
+      },
+      any_cluster: true,
+      any_update: true,
+    }));
+
+    render(<App bridge={bridge} view="settings" />);
+
+    const checklist = await screen.findByRole('list', { name: 'Available updates' });
+    expect(checklist.textContent).toContain('Desktop App desktop/v0.3.0');
+    expect(checklist.textContent).toContain('VM Runtime vm/v0.2.0');
+    expect(checklist.textContent).toContain('Aerial Core (2 services + skills · def9876)');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Download App' }));
+    await waitFor(() => {
+      expect(bridge.openURL).toHaveBeenCalledWith(
+        'https://github.com/azylman/aerial/releases/tag/desktop/v0.3.0',
+      );
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    await waitFor(() => {
+      expect(bridge.applyClusterUpdates).toHaveBeenCalledTimes(1);
+    });
   });
 });
