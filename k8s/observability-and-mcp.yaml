@@ -2713,8 +2713,8 @@ spec:
               protocol: TCP
           readinessProbe:
             httpGet:
-              path: /
-              port: 8080
+              path: /json/version
+              port: 9222
             initialDelaySeconds: 15
             periodSeconds: 10
           resources:
