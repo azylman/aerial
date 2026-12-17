@@ -448,7 +448,7 @@ func (s *RouterServer) ProcessGitHubEvent(ctx context.Context, event, delivery s
 	res = &ResolvedGitHubEvent{Event: event, Delivery: delivery}
 	// Triggers are only evaluated after successful processing to prevent destructive trigger claiming during transient errors/JetStream retries.
 	defer func() {
-		if err == nil && (res == nil || res.Event != ghEventCheckRun || !model.IsBuildMetadataCheck(res.CheckName)) {
+		if err == nil && (res == nil || res.Event != ghEventCheckRun || (!model.IsBuildMetadataCheck(res.CheckName) && !prwire.IsMaintainerApprovalCheck(res.CheckName))) {
 			s.evaluateGitHubEventTriggers(ctx, res, body)
 		}
 	}()

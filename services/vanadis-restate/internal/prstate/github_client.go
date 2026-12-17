@@ -390,7 +390,7 @@ func dedupeLatestCheckRuns(runs []gitHubCheckRun) []gitHubCheckRun {
 	latest := make(map[string]int, len(runs))
 	var out []gitHubCheckRun
 	for _, cr := range runs {
-		if isBuildMetadataCheckName(cr.Name) || strings.EqualFold(strings.TrimSpace(cr.App.Slug), "dependabot") {
+		if isBuildMetadataCheckName(cr.Name) || prwire.IsMaintainerApprovalCheck(cr.Name) || strings.EqualFold(strings.TrimSpace(cr.App.Slug), "dependabot") {
 			continue
 		}
 		key := prwire.CanonicalFailedCheckKey(cr.Name)

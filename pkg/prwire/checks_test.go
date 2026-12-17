@@ -12,11 +12,12 @@ import (
 func TestCheckNameClassifiers(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name        string
-		checkName   string
-		wantRoboRev bool
-		wantGate    bool
-		wantKey     string
+		name                   string
+		checkName              string
+		wantRoboRev            bool
+		wantGate               bool
+		wantMaintainerApproval bool
+		wantKey                string
 	}{
 		{name: "roborev lowercase", checkName: "roborev", wantRoboRev: true, wantKey: "roborev"},
 		{name: "roborev uppercase", checkName: "ROBOREV", wantRoboRev: true, wantKey: "roborev"},
@@ -29,6 +30,9 @@ func TestCheckNameClassifiers(t *testing.T) {
 		{name: "pr gate suffix", checkName: "pr gate", wantGate: true, wantKey: "pr gate"},
 		{name: "gate spaces trimmed", checkName: "  CI Gate  ", wantGate: true, wantKey: "ci gate"},
 		{name: "gate prefix only", checkName: "gatekeeper", wantKey: "gatekeeper"},
+		{name: "maintainer approval exact", checkName: "Maintainer Approval", wantMaintainerApproval: true, wantKey: "maintainer approval"},
+		{name: "maintainer approval lowercase", checkName: "maintainer approval", wantMaintainerApproval: true, wantKey: "maintainer approval"},
+		{name: "maintainer approval padded", checkName: "  Maintainer Approval  ", wantMaintainerApproval: true, wantKey: "maintainer approval"},
 		{name: "other check", checkName: "unit-tests", wantKey: "unit-tests"},
 		{name: "empty", checkName: ""},
 		{name: "blank", checkName: "  "},
@@ -38,6 +42,7 @@ func TestCheckNameClassifiers(t *testing.T) {
 			t.Parallel()
 			assert.Equal(t, tc.wantRoboRev, IsRoboRevCheck(tc.checkName), "IsRoboRevCheck(%q)", tc.checkName)
 			assert.Equal(t, tc.wantGate, IsGateAggregatorCheck(tc.checkName), "IsGateAggregatorCheck(%q)", tc.checkName)
+			assert.Equal(t, tc.wantMaintainerApproval, IsMaintainerApprovalCheck(tc.checkName), "IsMaintainerApprovalCheck(%q)", tc.checkName)
 			assert.Equal(t, tc.wantKey, CanonicalFailedCheckKey(tc.checkName), "CanonicalFailedCheckKey(%q)", tc.checkName)
 		})
 	}
