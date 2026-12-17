@@ -184,6 +184,7 @@ export default function SettingsView({
   const isBusy = busyAction !== null;
   const isCancellable =
     (busyAction === 'install' || busyAction === 'start' || busyAction === 'repull') &&
+    progress?.non_cancellable !== true &&
     progress?.stage !== 'refreshing';
 
   return (

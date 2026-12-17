@@ -67,6 +67,7 @@ export function parseProgressEvent(value: unknown): ProgressEvent | null {
     stage: string;
     percent: number;
     indeterminate?: boolean;
+    non_cancellable?: boolean;
     downloaded?: number;
     total?: number;
     bytes_per_sec?: number;
@@ -80,6 +81,7 @@ export function parseProgressEvent(value: unknown): ProgressEvent | null {
     percent: Math.max(0, Math.min(100, rawPercent)),
   };
   if (typeof value.indeterminate === 'boolean') result.indeterminate = value.indeterminate;
+  if (typeof value.non_cancellable === 'boolean') result.non_cancellable = value.non_cancellable;
   if (typeof value.downloaded === 'number' && Number.isFinite(value.downloaded) && value.downloaded >= 0) {
     result.downloaded = value.downloaded;
   }

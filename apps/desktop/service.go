@@ -80,17 +80,18 @@ type BrowserOpener func(url string) error
 
 // ProgressEvent reports image download or VM lifecycle progress to the frontend.
 type ProgressEvent struct {
-	Stage         string  `json:"stage"`
-	Percent       float64 `json:"percent"`
-	Indeterminate bool    `json:"indeterminate,omitempty"`
-	Downloaded    int64   `json:"downloaded,omitempty"`
-	Total         int64   `json:"total,omitempty"`
-	BytesPerSec   int64   `json:"bytes_per_sec,omitempty"`
-	PartIndex     int     `json:"part_index,omitempty"`
-	PartCount     int     `json:"part_count,omitempty"`
-	Message       string  `json:"message,omitempty"`
-	Detail        string  `json:"detail,omitempty"`
-	StartedAt     int64   `json:"started_at,omitempty"`
+	Stage          string  `json:"stage"`
+	Percent        float64 `json:"percent"`
+	Indeterminate  bool    `json:"indeterminate,omitempty"`
+	NonCancellable bool    `json:"non_cancellable,omitempty"`
+	Downloaded     int64   `json:"downloaded,omitempty"`
+	Total          int64   `json:"total,omitempty"`
+	BytesPerSec    int64   `json:"bytes_per_sec,omitempty"`
+	PartIndex      int     `json:"part_index,omitempty"`
+	PartCount      int     `json:"part_count,omitempty"`
+	Message        string  `json:"message,omitempty"`
+	Detail         string  `json:"detail,omitempty"`
+	StartedAt      int64   `json:"started_at,omitempty"`
 }
 
 type stageReporter interface {
@@ -1448,6 +1449,9 @@ func (s *DesktopService) downloadProgressCallback(startedAt int64) installer.Pro
 
 func (s *DesktopService) emitProgress(ev ProgressEvent) {
 	s.mu.Lock()
+	if s.opCancel == nil {
+		ev.NonCancellable = true
+	}
 	cp := ev
 	s.progress = &cp
 	emitter := s.emitter

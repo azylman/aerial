@@ -628,55 +628,6 @@ func TestDesktopService_VersionInfoAndQuit(t *testing.T) {
 	assert.True(t, quitCalled)
 }
 
-func TestDesktopService_RepullVMImage(t *testing.T) {
-	t.Parallel()
-
-	emitter := newRecordingEmitter()
-	fetcher := &fakeImageFetcher{path: "/tmp/refetched-aerial.qcow2"}
-	svc, err := NewDesktopService(DesktopServiceConfig{
-		Driver:         &fakeVMDriver{},
-		Fetcher:        fetcher,
-		Emitter:        emitter,
-		ReleaseVersion: "v0.1.0",
-		ImageDir:       t.TempDir(),
-	})
-	require.NoError(t, err)
-
-	require.NoError(t, svc.RepullVMImage(t.Context()))
-	assert.Equal(t, "/tmp/refetched-aerial.qcow2", svc.currentVMConfig().ImagePath)
-	assert.Nil(t, svc.Snapshot().Progress)
-
-	var sawProgress bool
-	for _, ev := range emitter.Snapshot() {
-		if ev.name == EventVMProgress {
-			if p, ok := ev.data.(ProgressEvent); ok && p.Stage == "downloading" && p.Percent == 50 {
-				sawProgress = true
-			}
-		}
-	}
-	assert.True(t, sawProgress)
-
-	// Unconfigured fetcher returns an error.
-	unconfigured, err := NewDesktopService(DesktopServiceConfig{Driver: &fakeVMDriver{}})
-	require.NoError(t, err)
-	require.ErrorContains(t, unconfigured.RepullVMImage(t.Context()), "image fetcher is not configured")
-
-	// Fetcher failure clears progress, preserves previous ImagePath, and returns error.
-	failSvc, err := NewDesktopService(DesktopServiceConfig{
-		Driver:         &fakeVMDriver{},
-		Fetcher:        &fakeImageFetcher{err: errors.New("network down")},
-		ReleaseVersion: "v0.1.0",
-		ImageDir:       t.TempDir(),
-	})
-	require.NoError(t, err)
-	failSvc.mu.Lock()
-	failSvc.vmCfg.ImagePath = "/tmp/previous-valid.qcow2"
-	failSvc.mu.Unlock()
-	require.ErrorContains(t, failSvc.RepullVMImage(t.Context()), "fetch VM image")
-	assert.Equal(t, "/tmp/previous-valid.qcow2", failSvc.currentVMConfig().ImagePath)
-	assert.Nil(t, failSvc.Snapshot().Progress)
-}
-
 func TestDesktopService_Preferences(t *testing.T) {
 	t.Parallel()
 
@@ -1160,6 +1111,9 @@ func TestDesktopService_CancelOperation(t *testing.T) {
 			ImageDir:       t.TempDir(),
 		})
 		require.NoError(t, err)
+		svc.mu.Lock()
+		svc.vmCfg.ImagePath = "/tmp/existing-image.qcow2"
+		svc.mu.Unlock()
 
 		errCh := make(chan error, 1)
 		go func() {
@@ -1172,6 +1126,7 @@ func TestDesktopService_CancelOperation(t *testing.T) {
 
 		err = <-errCh
 		require.ErrorIs(t, err, context.Canceled)
+		assert.Equal(t, "/tmp/existing-image.qcow2", svc.currentVMConfig().ImagePath)
 		snap := svc.Snapshot()
 		assert.Empty(t, snap.ActiveOp)
 		assert.Nil(t, snap.Progress)

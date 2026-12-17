@@ -46,31 +46,53 @@ func (f *fakeRefresherDriver) RefreshRuntime(ctx context.Context, cfg vm.VMConfi
 	return nil
 }
 
-func TestDesktopService_RepullVMImage_PreservesImagePathOnCancel(t *testing.T) {
+func TestDesktopService_RepullVMImage(t *testing.T) {
 	t.Parallel()
 
-	fetcher := &blockingFetcher{started: make(chan struct{})}
+	emitter := newRecordingEmitter()
+	fetcher := &fakeImageFetcher{path: "/tmp/refetched-aerial.qcow2"}
 	svc, err := NewDesktopService(DesktopServiceConfig{
-		Driver:         &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}},
+		Driver:         &fakeVMDriver{},
 		Fetcher:        fetcher,
+		Emitter:        emitter,
 		ReleaseVersion: "v0.1.0",
 		ImageDir:       t.TempDir(),
 	})
 	require.NoError(t, err)
-	svc.mu.Lock()
-	svc.vmCfg.ImagePath = "/tmp/existing-image.qcow2"
-	svc.mu.Unlock()
 
-	errCh := make(chan error, 1)
-	go func() {
-		errCh <- svc.RepullVMImage(t.Context())
-	}()
-
-	<-fetcher.started
-	assert.True(t, svc.CancelOperation())
-	require.ErrorIs(t, <-errCh, context.Canceled)
-	assert.Equal(t, "/tmp/existing-image.qcow2", svc.currentVMConfig().ImagePath)
+	require.NoError(t, svc.RepullVMImage(t.Context()))
+	assert.Equal(t, "/tmp/refetched-aerial.qcow2", svc.currentVMConfig().ImagePath)
 	assert.Nil(t, svc.Snapshot().Progress)
+
+	var sawProgress bool
+	for _, ev := range emitter.Snapshot() {
+		if ev.name == EventVMProgress {
+			if p, ok := ev.data.(ProgressEvent); ok && p.Stage == "downloading" && p.Percent == 50 {
+				sawProgress = true
+			}
+		}
+	}
+	assert.True(t, sawProgress)
+
+	// Unconfigured fetcher returns an error.
+	unconfigured, err := NewDesktopService(DesktopServiceConfig{Driver: &fakeVMDriver{}})
+	require.NoError(t, err)
+	require.ErrorContains(t, unconfigured.RepullVMImage(t.Context()), "image fetcher is not configured")
+
+	// Fetcher failure clears progress, preserves previous ImagePath, and returns error.
+	failSvc, err := NewDesktopService(DesktopServiceConfig{
+		Driver:         &fakeVMDriver{},
+		Fetcher:        &fakeImageFetcher{err: errors.New("network down")},
+		ReleaseVersion: "v0.1.0",
+		ImageDir:       t.TempDir(),
+	})
+	require.NoError(t, err)
+	failSvc.mu.Lock()
+	failSvc.vmCfg.ImagePath = "/tmp/previous-valid.qcow2"
+	failSvc.mu.Unlock()
+	require.ErrorContains(t, failSvc.RepullVMImage(t.Context()), "fetch VM image")
+	assert.Equal(t, "/tmp/previous-valid.qcow2", failSvc.currentVMConfig().ImagePath)
+	assert.Nil(t, failSvc.Snapshot().Progress)
 }
 
 func TestDesktopService_RepullVMImage_InvokesRuntimeRefresher(t *testing.T) {
@@ -154,7 +176,15 @@ func TestDesktopService_RepullVMImage_CancelDisabledDuringRefresh(t *testing.T) 
 	snap := svc.Snapshot()
 	require.NotNil(t, snap.Progress)
 	assert.Equal(t, "refreshing", snap.Progress.Stage)
+	assert.True(t, snap.Progress.NonCancellable)
 	assert.False(t, svc.CancelOperation())
+
+	// Subsequent driver progress stages during RefreshRuntime remain non-cancellable.
+	svc.handleDriverProgress("migrating", "Migrating data...", "")
+	snap = svc.Snapshot()
+	require.NotNil(t, snap.Progress)
+	assert.Equal(t, "migrating", snap.Progress.Stage)
+	assert.True(t, snap.Progress.NonCancellable)
 
 	close(driver.refreshRelease)
 	require.NoError(t, <-errCh)
