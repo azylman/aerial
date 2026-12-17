@@ -15,6 +15,7 @@ import {
   parseGoogleAuthStartResponse,
   parseIdentityResponse,
   parseMorningBriefResponse,
+  parseProactiveRoutinesResponse,
   parseStatusResponse,
   parseTestTurnResponse,
   parseWebhookSyncStatusResponse,
@@ -42,6 +43,7 @@ import {
   type IdentityRequest,
   type IdentityResponse,
   type MorningBriefResponse,
+  type ProactiveRoutinesResponse,
   type StatusResponse,
   type TestTurnResponse,
   type WebhookSyncStatusResponse,
@@ -87,6 +89,7 @@ export interface SetupApiClient {
   provisionClusterHeartbeat(systemChannelId: string, timezone?: string): Promise<ClusterHeartbeatResponse>;
   provisionMorningBrief(channelId: string, timezone?: string, assistantName?: string): Promise<MorningBriefResponse>;
   provisionWeekAhead(channelId: string, timezone?: string): Promise<WeekAheadResponse>;
+  provisionProactiveRoutines(channelId: string, timezone?: string): Promise<ProactiveRoutinesResponse>;
   getWebhookStatus(signal?: AbortSignal): Promise<WebhookSyncStatusResponse>;
   syncWebhooks(opts?: { force?: boolean; signal?: AbortSignal }): Promise<WebhookSyncStatusResponse>;
 }
@@ -270,6 +273,13 @@ export function createApiClient(options: ApiClientOptions = {}): SetupApiClient 
       if (timezone !== undefined) payload.timezone = timezone;
       const { data } = await requestRaw('POST', '/routines/week-ahead', payload);
       return parseWeekAheadResponse(data);
+    },
+
+    async provisionProactiveRoutines(channelId: string, timezone?: string): Promise<ProactiveRoutinesResponse> {
+      const payload: { channel_id: string; timezone?: string } = { channel_id: channelId };
+      if (timezone !== undefined) payload.timezone = timezone;
+      const { data } = await requestRaw('POST', '/routines/proactive', payload);
+      return parseProactiveRoutinesResponse(data);
     },
 
     async getWebhookStatus(signal?: AbortSignal): Promise<WebhookSyncStatusResponse> {

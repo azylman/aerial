@@ -243,7 +243,6 @@ export interface ConfigureAddonRequest extends ConfigPRParams {
   assistant_email?: string;
   enable_gmail?: boolean;
   enable_calendar?: boolean;
-  provision_heartbeat?: boolean;
   twilio_account_sid?: string;
   twilio_from_number?: string;
   public_webhook_base_url?: string;
@@ -285,6 +284,10 @@ export interface MorningBriefResponse {
 }
 
 export interface WeekAheadResponse {
+  status: string;
+}
+
+export interface ProactiveRoutinesResponse {
   status: string;
 }
 
@@ -802,6 +805,17 @@ export function parseWeekAheadResponse(value: unknown): WeekAheadResponse {
   const status = asString(value['status']);
   if (status === undefined) {
     throw new Error('Week ahead response missing status');
+  }
+  return { status };
+}
+
+export function parseProactiveRoutinesResponse(value: unknown): ProactiveRoutinesResponse {
+  if (!isRecord(value)) {
+    throw new Error('Invalid proactive routines response');
+  }
+  const status = asString(value['status']);
+  if (status === undefined) {
+    throw new Error('Proactive routines response missing status');
   }
   return { status };
 }

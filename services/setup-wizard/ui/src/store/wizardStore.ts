@@ -269,7 +269,6 @@ export interface GoogleAddonDraft {
   assistantEmail: string;
   enableGmail: boolean;
   enableCalendar: boolean;
-  provisionHeartbeat: boolean;
 }
 
 export interface BlueskyAccountNonSecretDraft {
@@ -341,7 +340,6 @@ export function readStoredAddonDrafts(): AddonFormDrafts {
         assistantEmail: strField(google, 'assistantEmail'),
         enableGmail: boolField(google, 'enableGmail', true),
         enableCalendar: boolField(google, 'enableCalendar', true),
-        provisionHeartbeat: boolField(google, 'provisionHeartbeat', true),
       };
     }
 
