@@ -3,6 +3,7 @@ package router
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -23,13 +24,36 @@ type postedCommitStatus struct {
 	Description string `json:"description"`
 }
 
+type postedCheckRun struct {
+	Path          string `json:"-"`
+	HasConclusion bool   `json:"-"`
+	Name          string `json:"name"`
+	HeadSHA       string `json:"head_sha"`
+	Status        string `json:"status"`
+	Conclusion    string `json:"conclusion"`
+	Output        struct {
+		Title   string `json:"title"`
+		Summary string `json:"summary"`
+	} `json:"output"`
+}
+
+type legacyCommitStatus struct {
+	Context string `json:"context"`
+	State   string `json:"state"`
+}
+
 type approvalGitHubMock struct {
-	mu           sync.Mutex
-	reviewsPages map[int][]GitHubPRReview
-	reviewsErr   int
-	statusCode   int
-	reviewCalls  int
-	statuses     []postedCommitStatus
+	mu               sync.Mutex
+	reviewsPages     map[int][]GitHubPRReview
+	reviewsErr       int
+	combinedStatuses []legacyCommitStatus
+	checkRunCode     int
+	checkRunHeaders  map[string]string
+	checkRunBody     string
+	statusCode       int
+	reviewCalls      int
+	checkRuns        []postedCheckRun
+	statuses         []postedCommitStatus
 }
 
 func (m *approvalGitHubMock) serve(t *testing.T) string {
@@ -58,6 +82,15 @@ func (m *approvalGitHubMock) serve(t *testing.T) string {
 			w.Header().Set("Content-Type", "application/json")
 			assert.NoError(t, json.NewEncoder(w).Encode(revs), "encode reviews")
 
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/status"):
+			w.Header().Set("Content-Type", "application/json")
+			assert.NoError(t, json.NewEncoder(w).Encode(struct {
+				Statuses []legacyCommitStatus `json:"statuses"`
+			}{Statuses: m.combinedStatuses}), "encode combined status")
+
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/check-runs"):
+			m.handleCheckRunPost(t, w, r)
+
 		case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/statuses/"):
 			var body postedCommitStatus
 			assert.NoError(t, json.NewDecoder(r.Body).Decode(&body), "decode status body")
@@ -77,10 +110,34 @@ func (m *approvalGitHubMock) serve(t *testing.T) string {
 	return srv.URL
 }
 
-func (m *approvalGitHubMock) snapshot() (int, []postedCommitStatus) {
+func (m *approvalGitHubMock) handleCheckRunPost(t *testing.T, w http.ResponseWriter, r *http.Request) {
+	t.Helper()
+	raw, err := io.ReadAll(r.Body)
+	assert.NoError(t, err, "read check-run body")
+	var body postedCheckRun
+	assert.NoError(t, json.Unmarshal(raw, &body), "decode check-run body")
+	var rawMap map[string]any
+	assert.NoError(t, json.Unmarshal(raw, &rawMap), "decode raw check-run map")
+	_, body.HasConclusion = rawMap["conclusion"]
+	body.Path = r.URL.Path
+	m.checkRuns = append(m.checkRuns, body)
+	for k, v := range m.checkRunHeaders {
+		w.Header().Set(k, v)
+	}
+	code := m.checkRunCode
+	if code == 0 {
+		code = http.StatusCreated
+	}
+	w.WriteHeader(code)
+	if m.checkRunBody != "" {
+		_, _ = w.Write([]byte(m.checkRunBody))
+	}
+}
+
+func (m *approvalGitHubMock) snapshot() (int, []postedCheckRun, []postedCommitStatus) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.reviewCalls, append([]postedCommitStatus(nil), m.statuses...)
+	return m.reviewCalls, append([]postedCheckRun(nil), m.checkRuns...), append([]postedCommitStatus(nil), m.statuses...)
 }
 
 func approvalReview(login, state, commitID string) GitHubPRReview {
@@ -150,19 +207,29 @@ func hundredCommentReviews() []GitHubPRReview {
 	return out
 }
 
-func assertPostedApprovalStatuses(t *testing.T, gh *approvalGitHubMock, wantReviewCalls int, wantStates []string, wantDesc, headSHA string) {
+func assertPostedApprovalChecks(t *testing.T, gh *approvalGitHubMock, wantReviewCalls int, wantStates []string, wantDesc, headSHA string) {
 	t.Helper()
-	gotReviewCalls, gotStatuses := gh.snapshot()
+	gotReviewCalls, gotCheckRuns, gotStatuses := gh.snapshot()
 	assert.Equal(t, wantReviewCalls, gotReviewCalls)
-	require.Len(t, gotStatuses, len(wantStates))
+	assert.Empty(t, gotStatuses, "unexpected commit status fallback calls")
+	require.Len(t, gotCheckRuns, len(wantStates))
 	for i, wantState := range wantStates {
-		st := gotStatuses[i]
-		assert.Equal(t, wantState, st.State, "status[%d].State = %q, want %q", i, st.State, wantState)
-		assert.Equal(t, maintainerApprovalContext, st.Context, "status[%d].Context = %q, want %q", i, st.Context, maintainerApprovalContext)
-		if wantDesc != "" {
-			assert.Equal(t, wantDesc, st.Description, "status[%d].Description = %q, want %q", i, st.Description, wantDesc)
+		cr := gotCheckRuns[i]
+		assert.Equal(t, "/repos/acme/aerial/check-runs", cr.Path, "checkRun[%d].Path", i)
+		assert.Equal(t, prwire.MaintainerApprovalCheckName, cr.Name, "checkRun[%d].Name", i)
+		assert.Equal(t, headSHA, cr.HeadSHA, "checkRun[%d].HeadSHA", i)
+		if wantState == commitStatusSuccess {
+			assert.Equal(t, "completed", cr.Status, "checkRun[%d].Status", i)
+			assert.True(t, cr.HasConclusion, "checkRun[%d] should include conclusion", i)
+			assert.Equal(t, "success", cr.Conclusion, "checkRun[%d].Conclusion", i)
+		} else {
+			assert.Equal(t, "in_progress", cr.Status, "checkRun[%d].Status", i)
+			assert.False(t, cr.HasConclusion, "checkRun[%d] should omit conclusion", i)
 		}
-		assert.Equal(t, "/repos/acme/aerial/statuses/"+headSHA, st.Path, "status[%d].Path", i)
+		if wantDesc != "" {
+			assert.Equal(t, wantDesc, cr.Output.Title, "checkRun[%d].Output.Title", i)
+			assert.Equal(t, wantDesc, cr.Output.Summary, "checkRun[%d].Output.Summary", i)
+		}
 	}
 }
 
@@ -184,7 +251,7 @@ type approvalPRTestCase struct {
 	payload         []byte
 	reviewsPages    map[int][]GitHubPRReview
 	reviewsErr      int
-	statusCode      int
+	checkRunCode    int
 	wantErr         bool
 	wantReviewCalls int
 	wantStates      []string
@@ -199,7 +266,7 @@ func runApprovalPRCases(t *testing.T, headSHA string, tests []approvalPRTestCase
 			gh := &approvalGitHubMock{
 				reviewsPages: tc.reviewsPages,
 				reviewsErr:   tc.reviewsErr,
-				statusCode:   tc.statusCode,
+				checkRunCode: tc.checkRunCode,
 			}
 			cfg := tc.cfg
 			cfg.GitHubAPIURL = gh.serve(t)
@@ -212,12 +279,12 @@ func runApprovalPRCases(t *testing.T, headSHA string, tests []approvalPRTestCase
 			res, err := h.srv.ProcessGitHubEvent(ownedCtx(), ghEventPullRequest, "d-approval", tc.payload)
 			if tc.wantErr {
 				require.Error(t, err, "ProcessGitHubEvent() error = nil, want non-nil")
-				assertPostedApprovalStatuses(t, gh, tc.wantReviewCalls, tc.wantStates, tc.wantDesc, headSHA)
+				assertPostedApprovalChecks(t, gh, tc.wantReviewCalls, tc.wantStates, tc.wantDesc, headSHA)
 				return
 			}
 			require.NoError(t, err, "ProcessGitHubEvent() error")
 			require.Equal(t, 42, res.PRNumber)
-			assertPostedApprovalStatuses(t, gh, tc.wantReviewCalls, tc.wantStates, tc.wantDesc, headSHA)
+			assertPostedApprovalChecks(t, gh, tc.wantReviewCalls, tc.wantStates, tc.wantDesc, headSHA)
 		})
 	}
 }
@@ -397,10 +464,10 @@ func TestSyncMaintainerApprovalStatus_ExternalReviews(t *testing.T) {
 			wantDesc:        "Too many reviews to verify maintainer approval",
 		},
 		{
-			name:            "403 from statuses API does not fail pull_request processing",
+			name:            "422 from check-runs API does not fail pull_request processing",
 			cfg:             Config{Bots: defaultOwnerBots, GitHubOwner: owner},
 			payload:         approvalPRPayload(repo, "stranger/aerial", "opened", "stranger", "open", false, headSHA),
-			statusCode:      http.StatusForbidden,
+			checkRunCode:    http.StatusUnprocessableEntity,
 			wantReviewCalls: 1,
 			wantStates:      []string{"pending"},
 			wantDesc:        "Waiting for maintainer approval on current commit",
@@ -429,7 +496,7 @@ func TestProcessGitHubEvent_PullRequestReview(t *testing.T) {
 		name            string
 		payload         []byte
 		reviewsPages    map[int][]GitHubPRReview
-		statusCode      int
+		checkRunCode    int
 		wantErr         bool
 		wantReviewCalls int
 		wantStates      []string
@@ -449,10 +516,10 @@ func TestProcessGitHubEvent_PullRequestReview(t *testing.T) {
 			wantStates:      []string{"pending"},
 		},
 		{
-			name:            "500 on status POST after dismissal returns error for retry",
+			name:            "500 on check-run POST after dismissal returns error for retry",
 			payload:         approvalReviewPayload(repo, "stranger/aerial", "dismissed", "stranger", headSHA, owner, "DISMISSED", headSHA),
 			reviewsPages:    map[int][]GitHubPRReview{1: {approvalReview(owner, "DISMISSED", headSHA)}},
-			statusCode:      http.StatusInternalServerError,
+			checkRunCode:    http.StatusInternalServerError,
 			wantErr:         true,
 			wantReviewCalls: 1,
 			wantStates:      []string{"pending"},
@@ -472,7 +539,7 @@ func TestProcessGitHubEvent_PullRequestReview(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			gh := &approvalGitHubMock{reviewsPages: tc.reviewsPages, statusCode: tc.statusCode}
+			gh := &approvalGitHubMock{reviewsPages: tc.reviewsPages, checkRunCode: tc.checkRunCode}
 			h := newOwnedHarness(t, Config{
 				Bots:         defaultOwnerBots,
 				GitHubOwner:  owner,
@@ -482,18 +549,13 @@ func TestProcessGitHubEvent_PullRequestReview(t *testing.T) {
 			res, err := h.srv.ProcessGitHubEvent(ownedCtx(), ghEventPullRequestReview, "d-review", tc.payload)
 			if tc.wantErr {
 				require.Error(t, err, "expected error, got nil")
-				assertPostedApprovalStatuses(t, gh, tc.wantReviewCalls, tc.wantStates, "", headSHA)
+				assertPostedApprovalChecks(t, gh, tc.wantReviewCalls, tc.wantStates, "", headSHA)
 				return
 			}
 			require.NoError(t, err, "ProcessGitHubEvent() error")
 			require.Equal(t, 42, res.PRNumber, "res = %+v, want PRNumber=42 HeadSHA=%s", res, headSHA)
 			require.Equal(t, headSHA, res.HeadSHA, "res = %+v, want PRNumber=42 HeadSHA=%s", res, headSHA)
-			gotReviewCalls, gotStatuses := gh.snapshot()
-			assert.Equal(t, tc.wantReviewCalls, gotReviewCalls)
-			require.Len(t, gotStatuses, len(tc.wantStates))
-			for i, wantState := range tc.wantStates {
-				assert.Equal(t, wantState, gotStatuses[i].State, "status[%d].State = %q, want %q", i, gotStatuses[i].State, wantState)
-			}
+			assertPostedApprovalChecks(t, gh, tc.wantReviewCalls, tc.wantStates, "", headSHA)
 		})
 	}
 }
@@ -517,9 +579,13 @@ func TestSyncMaintainerApprovalStatus_ApprovalPassedNotification(t *testing.T) {
 		name               string
 		pr                 GitHubPullRequest
 		reviewsPages       map[int][]GitHubPRReview
+		combinedStatuses   []legacyCommitStatus
+		checkRunCode       int
+		checkRunBody       string
 		statusCode         int
 		sendCode           int
 		wantApprovalPassed bool
+		wantFallbackStatus bool
 	}{
 		{
 			name:               "trusted same-repo author sends HandleApprovalPassed",
@@ -535,17 +601,39 @@ func TestSyncMaintainerApprovalStatus_ApprovalPassedNotification(t *testing.T) {
 			wantApprovalPassed: true,
 		},
 		{
+			name:               "owner-approved external PR resolves pre-existing pending commit status and sends HandleApprovalPassed once",
+			pr:                 makePR("stranger/aerial", "stranger", "open", false),
+			reviewsPages:       map[int][]GitHubPRReview{1: {approvalReview(owner, "APPROVED", headSHA)}},
+			combinedStatuses:   []legacyCommitStatus{{Context: prwire.MaintainerApprovalCheckName, State: commitStatusPending}},
+			sendCode:           http.StatusAccepted,
+			wantApprovalPassed: true,
+			wantFallbackStatus: true,
+		},
+		{
 			name:               "unapproved external PR posts pending and skips HandleApprovalPassed",
 			pr:                 makePR("stranger/aerial", "stranger", "open", false),
 			sendCode:           http.StatusAccepted,
 			wantApprovalPassed: false,
 		},
 		{
-			name:               "403 from commit status API skips HandleApprovalPassed",
+			name:               "permission 403 from check-runs falls back to commit status and sends HandleApprovalPassed",
 			pr:                 makePR(repo, owner, "open", false),
+			checkRunCode:       http.StatusForbidden,
+			checkRunBody:       `{"message":"Resource not accessible by integration"}`,
+			statusCode:         http.StatusCreated,
+			sendCode:           http.StatusAccepted,
+			wantApprovalPassed: true,
+			wantFallbackStatus: true,
+		},
+		{
+			name:               "permission 403 from both check-runs and commit status skips HandleApprovalPassed",
+			pr:                 makePR(repo, owner, "open", false),
+			checkRunCode:       http.StatusForbidden,
+			checkRunBody:       `{"message":"Resource not accessible by integration"}`,
 			statusCode:         http.StatusForbidden,
 			sendCode:           http.StatusAccepted,
 			wantApprovalPassed: false,
+			wantFallbackStatus: true,
 		},
 		{
 			name:               "restate send failure logs warning without failing approval sync",
@@ -558,7 +646,13 @@ func TestSyncMaintainerApprovalStatus_ApprovalPassedNotification(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			gh := &approvalGitHubMock{reviewsPages: tc.reviewsPages, statusCode: tc.statusCode}
+			gh := &approvalGitHubMock{
+				reviewsPages:     tc.reviewsPages,
+				combinedStatuses: tc.combinedStatuses,
+				checkRunCode:     tc.checkRunCode,
+				checkRunBody:     tc.checkRunBody,
+				statusCode:       tc.statusCode,
+			}
 			h := newOwnedHarness(t, Config{
 				Bots:         defaultOwnerBots,
 				GitHubOwner:  owner,
@@ -567,6 +661,17 @@ func TestSyncMaintainerApprovalStatus_ApprovalPassedNotification(t *testing.T) {
 
 			err := h.srv.syncMaintainerApprovalStatus(ownedCtx(), repo, ghActionOpened, tc.pr)
 			require.NoError(t, err)
+
+			_, gotCheckRuns, gotStatuses := gh.snapshot()
+			require.Len(t, gotCheckRuns, 1)
+			if tc.wantFallbackStatus {
+				require.Len(t, gotStatuses, 1)
+				assert.Equal(t, "/repos/acme/aerial/statuses/"+headSHA, gotStatuses[0].Path)
+				assert.Equal(t, prwire.MaintainerApprovalCheckName, gotStatuses[0].Context)
+				assert.Equal(t, commitStatusSuccess, gotStatuses[0].State)
+			} else {
+				assert.Empty(t, gotStatuses)
+			}
 
 			paths, bodies := h.ingress.sends()
 			var approvalBodies []string
@@ -587,6 +692,60 @@ func TestSyncMaintainerApprovalStatus_ApprovalPassedNotification(t *testing.T) {
 			assert.Equal(t, 42, ev.PRNumber)
 			assert.Equal(t, headSHA, ev.HeadSHA)
 			assert.Equal(t, "feat/test", ev.Branch)
+		})
+	}
+}
+
+func TestPostGitHubApprovalCheck_RetryableErrorsDoNotFallback(t *testing.T) {
+	t.Parallel()
+
+	const (
+		repo    = "acme/aerial"
+		owner   = "owner-user"
+		headSHA = "abc1234deadbeef"
+	)
+
+	tests := []struct {
+		name            string
+		checkRunCode    int
+		checkRunHeaders map[string]string
+		checkRunBody    string
+	}{
+		{
+			name:            "rate-limited 403 with X-Ratelimit-Remaining 0 returns error without fallback",
+			checkRunCode:    http.StatusForbidden,
+			checkRunHeaders: map[string]string{"X-Ratelimit-Remaining": "0"},
+			checkRunBody:    `{"message":"API rate limit exceeded"}`,
+		},
+		{
+			name:            "rate-limited 403 with Retry-After returns error without fallback",
+			checkRunCode:    http.StatusForbidden,
+			checkRunHeaders: map[string]string{"Retry-After": "60"},
+			checkRunBody:    `{"message":"You have exceeded a secondary rate limit"}`,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gh := &approvalGitHubMock{
+				checkRunCode:    tc.checkRunCode,
+				checkRunHeaders: tc.checkRunHeaders,
+				checkRunBody:    tc.checkRunBody,
+			}
+			h := newOwnedHarness(t, Config{
+				Bots:         defaultOwnerBots,
+				GitHubOwner:  owner,
+				GitHubAPIURL: gh.serve(t),
+			}, &ownedIngress{sendCode: http.StatusAccepted, callCode: http.StatusOK, callBody: "{}"}, "")
+
+			posted, err := h.srv.postGitHubApprovalCheck(ownedCtx(), repo, headSHA, commitStatusSuccess, prwire.MaintainerApprovalCheckName, "Trusted contributor on same-repo branch")
+			require.Error(t, err)
+			assert.False(t, posted)
+
+			_, gotCheckRuns, gotStatuses := gh.snapshot()
+			require.Len(t, gotCheckRuns, 1)
+			assert.Empty(t, gotStatuses, "retryable check-run error must not fall back to commit status")
 		})
 	}
 }

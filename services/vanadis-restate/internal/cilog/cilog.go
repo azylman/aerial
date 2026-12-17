@@ -326,7 +326,7 @@ func (c *Client) HasActiveOrRecoveredChecksChecked(ctx context.Context, repo, he
 	nonGateCount := 0
 	hasFailed := false
 	for _, cr := range listing.CheckRuns {
-		if isGateAggregatorJob(cr.Name) {
+		if isGateAggregatorJob(cr.Name) || prwire.IsMaintainerApprovalCheck(cr.Name) {
 			continue
 		}
 		nonGateCount++

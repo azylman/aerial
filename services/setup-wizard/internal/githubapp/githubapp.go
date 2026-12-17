@@ -26,6 +26,7 @@ const (
 	maxResponseBytes = 1 << 20
 	defaultTimeout   = 15 * time.Second
 	permRead         = "read"
+	permWrite        = "write"
 
 	// DefaultWebhookPlaceholderURL is a non-routable RFC 2606 placeholder URL
 	// used in the GitHub App manifest until Tailscale Funnel is wired.
@@ -89,10 +90,10 @@ func BuildManifest(opts ManifestOptions) (Manifest, error) {
 		SetupURL:    setupURL,
 		Public:      opts.Public,
 		DefaultPermissions: map[string]string{
-			"contents":      "write",
-			"pull_requests": "write",
+			"contents":      permWrite,
+			"pull_requests": permWrite,
 			"metadata":      permRead,
-			"checks":        permRead,
+			"checks":        permWrite,
 			"actions":       permRead,
 		},
 		DefaultEvents: []string{

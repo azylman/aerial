@@ -375,6 +375,18 @@ func TestGitHubClientHeadCheckStatus(t *testing.T) {
 			want:   HeadCheckEmpty,
 		},
 		{
+			name:   "only maintainer approval check run returns empty",
+			sha:    "h1",
+			routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"Maintainer Approval","status":"completed","conclusion":"success"}]}`}}},
+			want:   HeadCheckEmpty,
+		},
+		{
+			name:   "maintainer approval check run in_progress alongside passing check returns clear",
+			sha:    "h1",
+			routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"Maintainer Approval","status":"in_progress"},{"id":2,"name":"lint","status":"completed","conclusion":"success"}]}`}}},
+			want:   HeadCheckClear,
+		},
+		{
 			name:   "build metadata, dependabot, and nameless runs are ignored alongside passing check",
 			sha:    "h1",
 			routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"build-metadata","status":"queued"},{"id":2,"name":"build-metadata-result","status":"queued"},{"id":3,"name":"x","status":"queued","app":{"slug":"dependabot"}},{"id":4,"name":" ","status":"queued"},{"id":5,"name":"lint","status":"completed","conclusion":"success"}]}`}}},
