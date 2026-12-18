@@ -1452,7 +1452,6 @@ func TestServer_BootstrapRequiresGitHubAppAndPatchesOverrides(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), `"overrides_patched":false`)
 	assert.Contains(t, rec.Body.String(), `"overrides_warning"`)
-
 	// Multi-document YAML: keys are inserted into aerial-core, NOT an unrelated earlier substitute block.
 	multiDoc := "apiVersion: kustomize.toolkit.fluxcd.io/v1\nmetadata:\n  name: other-app\nspec:\n  postBuild:\n    substitute:\n      FOO: bar\n---\napiVersion: kustomize.toolkit.fluxcd.io/v1\nmetadata:\n  name: aerial-core\nspec:\n  postBuild:\n    substitute:\n      AERIAL_CONFIG_REPO_URL: https://github.com/o/r.git\n"
 	updated, changed, placed := patchClusterOverridesGitHubApp(multiDoc, 42, 77)
@@ -1463,7 +1462,6 @@ func TestServer_BootstrapRequiresGitHubAppAndPatchesOverrides(t *testing.T) {
 	assert.NotContains(t, parts[0], "GITHUB_APP_ID")
 	assert.Contains(t, parts[1], `GITHUB_APP_ID: "42"`)
 	assert.Contains(t, parts[1], `GITHUB_APP_INSTALLATION_ID: "77"`)
-
 	// Existing keys in aerial-core are updated in place; unrelated doc without anchor returns placed=false.
 	updated, changed, placed = patchClusterOverridesGitHubApp(
 		"metadata:\n  name: aerial-core\nspec:\n  postBuild:\n    substitute:\n      GITHUB_APP_ID: \"1\"\n      GITHUB_APP_INSTALLATION_ID: \"2\"\n",
@@ -1473,7 +1471,6 @@ func TestServer_BootstrapRequiresGitHubAppAndPatchesOverrides(t *testing.T) {
 	assert.True(t, placed)
 	assert.Contains(t, updated, `GITHUB_APP_ID: "42"`)
 	assert.Contains(t, updated, `GITHUB_APP_INSTALLATION_ID: "77"`)
-
 	// Missing substitute block in aerial-core or unrelated document -> placed=false.
 	_, changed, placed = patchClusterOverridesGitHubApp("metadata:\n  name: other\nspec:\n  postBuild:\n    substitute:\n      FOO: bar\n", 42, 77)
 	assert.False(t, changed)
@@ -1481,7 +1478,6 @@ func TestServer_BootstrapRequiresGitHubAppAndPatchesOverrides(t *testing.T) {
 	_, changed, placed = patchClusterOverridesGitHubApp("metadata:\n  name: aerial-core\nspec:\n  prune: true\n", 42, 77)
 	assert.False(t, changed)
 	assert.False(t, placed)
-
 	// parseGitHubRepoURL edge cases.
 	o, r, ok := parseGitHubRepoURL("https://github.com/org/aerial-config.git")
 	assert.True(t, ok)
@@ -1495,4 +1491,10 @@ func TestServer_BootstrapRequiresGitHubAppAndPatchesOverrides(t *testing.T) {
 	assert.False(t, ok)
 	_, _, ok = parseGitHubRepoURL("https://github.com/only-owner")
 	assert.False(t, ok)
+}
+
+func TestOnboardingKickoffPrompt_MentionsHelpAndIdeas(t *testing.T) {
+	t.Parallel()
+	assert.Contains(t, onboardingKickoffPrompt, "/help")
+	assert.Contains(t, onboardingKickoffPrompt, "/ideas")
 }

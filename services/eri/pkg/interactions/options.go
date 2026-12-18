@@ -8,15 +8,6 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-func getBoolOption(options []*discordgo.ApplicationCommandInteractionDataOption, name string, defaultVal bool) bool {
-	for _, opt := range options {
-		if opt != nil && opt.Name == name {
-			return opt.BoolValue()
-		}
-	}
-	return defaultVal
-}
-
 func getStringOption(options []*discordgo.ApplicationCommandInteractionDataOption, name string, defaultVal string) string {
 	for _, opt := range options {
 		if opt != nil && opt.Name == name {
@@ -38,15 +29,6 @@ func getChannelOption(options []*discordgo.ApplicationCommandInteractionDataOpti
 		}
 	}
 	return defaultVal
-}
-
-func hasOption(options []*discordgo.ApplicationCommandInteractionDataOption, name string) bool {
-	for _, opt := range options {
-		if opt != nil && opt.Name == name {
-			return true
-		}
-	}
-	return false
 }
 
 func formatRelativeDuration(d time.Duration) string {
