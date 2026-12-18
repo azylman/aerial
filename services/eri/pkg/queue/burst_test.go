@@ -463,6 +463,18 @@ func TestAssembleTurnPrompt(t *testing.T) {
 			wantContains: []string{"<SCOPE_INSTRUCTIONS>", "Spoken brevity for touch-kiosk-2."},
 		},
 		{
+			name:          "AlignmentContext wraps non-empty text in ALIGNMENT_CONTEXT",
+			input:         TurnPromptInput{Burst: []db.Message{{Content: "hi"}}, AlignmentContext: "Keep replies concise."},
+			wantContains:  []string{"<ALIGNMENT_CONTEXT>", "Keep replies concise.", "</ALIGNMENT_CONTEXT>", "hi"},
+			wantTagCounts: map[string]int{"<ALIGNMENT_CONTEXT>": 1},
+		},
+		{
+			name:         "Whitespace AlignmentContext emits zero ALIGNMENT_CONTEXT tokens",
+			input:        TurnPromptInput{Burst: []db.Message{{Content: "hi"}}, AlignmentContext: "   \n\t "},
+			wantExact:    "hi",
+			wantExcludes: []string{"<ALIGNMENT_CONTEXT>"},
+		},
+		{
 			name: "Thread history formatting uses thread header and previous session context",
 			input: TurnPromptInput{
 				Burst:                  []db.Message{{AuthorName: "alice", Content: "continue refactor", CreatedAt: now}},
