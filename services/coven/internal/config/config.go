@@ -79,36 +79,49 @@ const DefaultExtractTimeout = 120 * time.Second
 // DefaultExtractMaxSteps caps one extraction batch before timeout-driven halving.
 const DefaultExtractMaxSteps = 50
 
+// EmailIngestionConfig defines opt-in Gmail thread ingestion settings for CovenDreamer.
+type EmailIngestionConfig struct {
+	Enabled                        bool     `yaml:"enabled"`
+	MCPURL                         string   `yaml:"mcp_url"`
+	UserEmail                      string   `yaml:"user_email"`
+	LookbackDays                   int      `yaml:"lookback_days"`
+	MaxThreadsPerRun               int      `yaml:"max_threads_per_run"`
+	MaxRecipientsForEntityCreation int      `yaml:"max_recipients_for_entity_creation"`
+	BlockedSenderPrefixes          []string `yaml:"blocked_sender_prefixes"`
+	BlockedDomains                 []string `yaml:"blocked_domains"`
+}
+
 // Config represents runtime configuration for the memory MCP server.
 type Config struct {
-	Port                    string         `yaml:"port"`
-	RestatePort             string         `yaml:"restate_port"`
-	RestateIngressURL       string         `yaml:"restate_ingress_url"`
-	RestateAdminURL         string         `yaml:"restate_admin_url"`
-	RestateAdvertiseURL     string         `yaml:"restate_advertise_url"`
-	DatabaseURL             string         `yaml:"database_url"`
-	EriURL                  string         `yaml:"eri_url"`
-	EriLLMURL               string         `yaml:"eri_llm_url"`
-	HaroURL                 string         `yaml:"haro_url"`
-	Ollama                  OllamaConfig   `yaml:"ollama"`
-	CustomSkillsDir         string         `yaml:"custom_skills_dir"`
-	ConfigPath              string         `yaml:"-"`
-	GitHubPAT               string         `yaml:"github_pat"`
-	GitHubAppID             string         `yaml:"github_app_id"`
-	GitHubAppInstallationID string         `yaml:"github_app_installation_id"`
-	GitHubAppPrivateKey     string         `yaml:"-"`
-	GitHubCredential        string         `yaml:"github_credential"`
-	ConfigRepoOwner         string         `yaml:"config_repo_owner"`
-	ConfigRepoName          string         `yaml:"config_repo_name"`
-	PRRegisterURL           string         `yaml:"pr_register_url"`
-	SystemChannelID         string         `yaml:"system_channel_id"`
-	NATSURL                 string         `yaml:"nats_url"`
-	Stack                   string         `yaml:"stack"`
-	Role                    string         `yaml:"role"`
-	TranscriptsURL          string         `yaml:"transcripts_url"`
-	ExtractTimeoutSeconds   int            `yaml:"extract_timeout_seconds"`
-	ExtractMaxSteps         int            `yaml:"extract_max_steps"`
-	Auth                    k8sauth.Config `yaml:"auth"`
+	Port                    string               `yaml:"port"`
+	RestatePort             string               `yaml:"restate_port"`
+	RestateIngressURL       string               `yaml:"restate_ingress_url"`
+	RestateAdminURL         string               `yaml:"restate_admin_url"`
+	RestateAdvertiseURL     string               `yaml:"restate_advertise_url"`
+	DatabaseURL             string               `yaml:"database_url"`
+	EriURL                  string               `yaml:"eri_url"`
+	EriLLMURL               string               `yaml:"eri_llm_url"`
+	HaroURL                 string               `yaml:"haro_url"`
+	Ollama                  OllamaConfig         `yaml:"ollama"`
+	CustomSkillsDir         string               `yaml:"custom_skills_dir"`
+	ConfigPath              string               `yaml:"-"`
+	GitHubPAT               string               `yaml:"github_pat"`
+	GitHubAppID             string               `yaml:"github_app_id"`
+	GitHubAppInstallationID string               `yaml:"github_app_installation_id"`
+	GitHubAppPrivateKey     string               `yaml:"-"`
+	GitHubCredential        string               `yaml:"github_credential"`
+	ConfigRepoOwner         string               `yaml:"config_repo_owner"`
+	ConfigRepoName          string               `yaml:"config_repo_name"`
+	PRRegisterURL           string               `yaml:"pr_register_url"`
+	SystemChannelID         string               `yaml:"system_channel_id"`
+	NATSURL                 string               `yaml:"nats_url"`
+	Stack                   string               `yaml:"stack"`
+	Role                    string               `yaml:"role"`
+	TranscriptsURL          string               `yaml:"transcripts_url"`
+	ExtractTimeoutSeconds   int                  `yaml:"extract_timeout_seconds"`
+	ExtractMaxSteps         int                  `yaml:"extract_max_steps"`
+	Auth                    k8sauth.Config       `yaml:"auth"`
+	EmailIngestion          EmailIngestionConfig `yaml:"email_ingestion"`
 }
 
 // NormalizeStack trims s and defaults empty stacks to DefaultStack.
@@ -181,32 +194,33 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 	}
 
 	var ycfg struct {
-		Port                    string         `yaml:"port"`
-		RestatePort             string         `yaml:"restate_port"`
-		RestateIngressURL       string         `yaml:"restate_ingress_url"`
-		RestateAdminURL         string         `yaml:"restate_admin_url"`
-		RestateAdvertiseURL     string         `yaml:"restate_advertise_url"`
-		DatabaseURL             string         `yaml:"database_url"`
-		EriURL                  string         `yaml:"eri_url"`
-		EriLLMURL               string         `yaml:"eri_llm_url"`
-		HaroURL                 string         `yaml:"haro_url"`
-		Ollama                  OllamaConfig   `yaml:"ollama"`
-		CustomSkillsDir         string         `yaml:"custom_skills_dir"`
-		GitHubPAT               string         `yaml:"github_pat"`
-		GitHubAppID             string         `yaml:"github_app_id"`
-		GitHubAppInstallationID string         `yaml:"github_app_installation_id"`
-		GitHubCredential        string         `yaml:"github_credential"`
-		ConfigRepoOwner         string         `yaml:"config_repo_owner"`
-		ConfigRepoName          string         `yaml:"config_repo_name"`
-		PRRegisterURL           string         `yaml:"pr_register_url"`
-		SystemChannelID         string         `yaml:"system_channel_id"`
-		NATSURL                 string         `yaml:"nats_url"`
-		Stack                   string         `yaml:"stack"`
-		Role                    string         `yaml:"role"`
-		TranscriptsURL          string         `yaml:"transcripts_url"`
-		ExtractTimeout          int            `yaml:"extract_timeout_seconds"`
-		ExtractMaxSteps         int            `yaml:"extract_max_steps"`
-		Auth                    k8sauth.Config `yaml:"auth"`
+		Port                    string               `yaml:"port"`
+		RestatePort             string               `yaml:"restate_port"`
+		RestateIngressURL       string               `yaml:"restate_ingress_url"`
+		RestateAdminURL         string               `yaml:"restate_admin_url"`
+		RestateAdvertiseURL     string               `yaml:"restate_advertise_url"`
+		DatabaseURL             string               `yaml:"database_url"`
+		EriURL                  string               `yaml:"eri_url"`
+		EriLLMURL               string               `yaml:"eri_llm_url"`
+		HaroURL                 string               `yaml:"haro_url"`
+		Ollama                  OllamaConfig         `yaml:"ollama"`
+		CustomSkillsDir         string               `yaml:"custom_skills_dir"`
+		GitHubPAT               string               `yaml:"github_pat"`
+		GitHubAppID             string               `yaml:"github_app_id"`
+		GitHubAppInstallationID string               `yaml:"github_app_installation_id"`
+		GitHubCredential        string               `yaml:"github_credential"`
+		ConfigRepoOwner         string               `yaml:"config_repo_owner"`
+		ConfigRepoName          string               `yaml:"config_repo_name"`
+		PRRegisterURL           string               `yaml:"pr_register_url"`
+		SystemChannelID         string               `yaml:"system_channel_id"`
+		NATSURL                 string               `yaml:"nats_url"`
+		Stack                   string               `yaml:"stack"`
+		Role                    string               `yaml:"role"`
+		TranscriptsURL          string               `yaml:"transcripts_url"`
+		ExtractTimeout          int                  `yaml:"extract_timeout_seconds"`
+		ExtractMaxSteps         int                  `yaml:"extract_max_steps"`
+		Auth                    k8sauth.Config       `yaml:"auth"`
+		EmailIngestion          EmailIngestionConfig `yaml:"email_ingestion"`
 	}
 	if err = yaml.Unmarshal(data, &ycfg); err != nil {
 		return nil, oops.In(errDomain).Wrapf(err, "config: failed to parse YAML from %s", cleanPath)
@@ -236,6 +250,10 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 		return nil, err
 	}
 	ollamaCfg, err := validateOllamaConfig(ycfg.Ollama, cleanPath)
+	if err != nil {
+		return nil, err
+	}
+	emailIngestionCfg, err := validateEmailIngestionConfig(ycfg.EmailIngestion, cleanPath)
 	if err != nil {
 		return nil, err
 	}
@@ -307,6 +325,7 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 		ExtractMaxSteps:         ycfg.ExtractMaxSteps,
 		Ollama:                  ollamaCfg,
 		Auth:                    authCfg,
+		EmailIngestion:          emailIngestionCfg,
 	}, nil
 }
 
@@ -337,6 +356,58 @@ func validateOllamaConfig(cfg OllamaConfig, cleanPath string) (OllamaConfig, err
 		NumCtx:      cfg.NumCtx,
 		APIFormat:   apiFormat,
 	}, nil
+}
+
+func validateEmailIngestionConfig(cfg EmailIngestionConfig, cleanPath string) (EmailIngestionConfig, error) {
+	if !cfg.Enabled {
+		return cfg, nil
+	}
+	mcpURL := strings.TrimSpace(cfg.MCPURL)
+	if mcpURL == "" {
+		return EmailIngestionConfig{}, oops.In(errDomain).Errorf("config: email_ingestion.mcp_url is required when email_ingestion.enabled is true in %s", cleanPath)
+	}
+	userEmail := strings.TrimSpace(cfg.UserEmail)
+	if userEmail == "" {
+		return EmailIngestionConfig{}, oops.In(errDomain).Errorf("config: email_ingestion.user_email is required when email_ingestion.enabled is true in %s", cleanPath)
+	}
+	lookbackDays := cfg.LookbackDays
+	if lookbackDays <= 0 {
+		lookbackDays = 2
+	}
+	maxThreadsPerRun := cfg.MaxThreadsPerRun
+	if maxThreadsPerRun <= 0 {
+		maxThreadsPerRun = 25
+	}
+	maxRecipientsForEntityCreation := cfg.MaxRecipientsForEntityCreation
+	if maxRecipientsForEntityCreation <= 0 {
+		maxRecipientsForEntityCreation = 10
+	}
+	return EmailIngestionConfig{
+		Enabled:                        true,
+		MCPURL:                         mcpURL,
+		UserEmail:                      userEmail,
+		LookbackDays:                   lookbackDays,
+		MaxThreadsPerRun:               maxThreadsPerRun,
+		MaxRecipientsForEntityCreation: maxRecipientsForEntityCreation,
+		BlockedSenderPrefixes:          normalizeLowerSlice(cfg.BlockedSenderPrefixes),
+		BlockedDomains:                 normalizeLowerSlice(cfg.BlockedDomains),
+	}, nil
+}
+
+func normalizeLowerSlice(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(in))
+	for _, s := range in {
+		if trimmed := strings.ToLower(strings.TrimSpace(s)); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func validateSkillSynthesisConfig(role, prRegisterURL, customSkillsDir, configRepoOwner, configRepoName, cleanPath string) error {

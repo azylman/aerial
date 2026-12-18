@@ -447,6 +447,93 @@ func TestLoadConfigFile_HaroURL(t *testing.T) {
 	}
 }
 
+func TestLoadConfigFile_EmailIngestion(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		yaml    string
+		want    EmailIngestionConfig
+		wantErr string
+	}{
+		{
+			name: "disabled by default",
+			yaml: covenDarkBaseConfig,
+			want: EmailIngestionConfig{},
+		},
+		{
+			name: "enabled valid with defaults",
+			yaml: covenDarkBaseConfig + `
+email_ingestion:
+  enabled: true
+  mcp_url: '  http://google-mcp.default.svc.cluster.local:8000/mcp  '
+  user_email: '  user@example.com  '
+`,
+			want: EmailIngestionConfig{
+				Enabled:                        true,
+				MCPURL:                         "http://google-mcp.default.svc.cluster.local:8000/mcp",
+				UserEmail:                      "user@example.com",
+				LookbackDays:                   2,
+				MaxThreadsPerRun:               25,
+				MaxRecipientsForEntityCreation: 10,
+			},
+		},
+		{
+			name: "enabled with custom overrides and normalized blocklists",
+			yaml: covenDarkBaseConfig + `
+email_ingestion:
+  enabled: true
+  mcp_url: 'http://google-mcp.aerial:8000/mcp'
+  user_email: 'user@example.com'
+  lookback_days: 5
+  max_threads_per_run: 40
+  max_recipients_for_entity_creation: 6
+  blocked_sender_prefixes: ['  No-Reply@ ', 'DONOTREPLY@', '   ']
+  blocked_domains: ['  MailChimp.COM ', 'SendGrid.Net']
+`,
+			want: EmailIngestionConfig{
+				Enabled:                        true,
+				MCPURL:                         "http://google-mcp.aerial:8000/mcp",
+				UserEmail:                      "user@example.com",
+				LookbackDays:                   5,
+				MaxThreadsPerRun:               40,
+				MaxRecipientsForEntityCreation: 6,
+				BlockedSenderPrefixes:          []string{"no-reply@", "donotreply@"},
+				BlockedDomains:                 []string{"mailchimp.com", "sendgrid.net"},
+			},
+		},
+		{
+			name: "enabled without mcp_url returns error",
+			yaml: covenDarkBaseConfig + `
+email_ingestion:
+  enabled: true
+  user_email: 'user@example.com'
+`,
+			wantErr: "config: email_ingestion.mcp_url is required",
+		},
+		{
+			name: "enabled without user_email returns error",
+			yaml: covenDarkBaseConfig + `
+email_ingestion:
+  enabled: true
+  mcp_url: 'http://google-mcp.aerial:8000/mcp'
+`,
+			wantErr: "config: email_ingestion.user_email is required",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg, err := covenLoadConfig(t, tc.yaml, "", covenTestDSN, nil)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, cfg.EmailIngestion)
+		})
+	}
+}
+
 func TestNormalizeStack(t *testing.T) {
 	tests := []struct {
 		name  string

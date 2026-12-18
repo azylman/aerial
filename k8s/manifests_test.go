@@ -594,13 +594,15 @@ func testGoogleMCPRedirectAndNetpol(t *testing.T) {
 		}
 		if doc.Kind == "NetworkPolicy" && doc.Metadata.Name == "google-mcp-ingress-netpol" {
 			foundNetpol = true
-			allowed := false
-			for _, rule := range doc.Spec.Ingress {
-				if netpolRuleAllowsAppOnPort(rule.Ports, rule.From, 8000, "setup-wizard") {
-					allowed = true
+			for _, app := range []string{"setup-wizard", "coven"} {
+				allowed := false
+				for _, rule := range doc.Spec.Ingress {
+					if netpolRuleAllowsAppOnPort(rule.Ports, rule.From, 8000, app) {
+						allowed = true
+					}
 				}
+				require.True(t, allowed, "google-mcp-ingress-netpol must allow %s on port 8000", app)
 			}
-			require.True(t, allowed, "google-mcp-ingress-netpol must allow setup-wizard on port 8000")
 		}
 	}
 	require.True(t, foundDeploy, "Deployment/google-mcp not found")
