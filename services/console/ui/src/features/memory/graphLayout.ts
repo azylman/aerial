@@ -16,7 +16,13 @@ export interface PositionedEntityNode {
 }
 
 export interface PositionedEntityEdge {
-  readonly edge: EntityGraphEdge;
+  readonly id: string;
+  readonly sourceEntityId: number;
+  readonly targetEntityId: number;
+  readonly edges: readonly EntityGraphEdge[];
+  readonly edgeIds: readonly number[];
+  readonly bidirectional: boolean;
+  readonly label: string;
   readonly path: string;
   readonly labelX: number;
   readonly labelY: number;
@@ -162,126 +168,399 @@ export function selectDefaultHubEntity(
 }
 
 const MAX_DAGRE_NODES = 24;
-const RING_RADIUS_STEP = 210;
-const NODE_ARC_SPACING = 205;
+const RING_RADIUS_STEP = 215;
+const NODE_ARC_SPACING = 215;
 const GRID_COL_GAP = 24;
 const GRID_ROW_GAP = 20;
+const COMPONENT_GAP = 64;
 const LAYOUT_MARGIN = 40;
+const ARROW_CLEARANCE = 4;
 
-function computeRadialGridLayout(
-  sortedEntities: readonly EntityGraphNode[],
-  validEdges: readonly EntityGraphEdge[],
-): EntityGraphLayout {
-  const degree = new Map<number, number>();
-  for (const entity of sortedEntities) {
-    degree.set(entity.id, 0);
-  }
+interface CollapsedEdgeGroup {
+  readonly id: string;
+  readonly sourceEntityId: number;
+  readonly targetEntityId: number;
+  readonly edges: readonly EntityGraphEdge[];
+  readonly edgeIds: readonly number[];
+  readonly bidirectional: boolean;
+  readonly label: string;
+}
+
+interface ComponentLayout {
+  readonly nodes: readonly PositionedEntityNode[];
+  readonly edges: readonly PositionedEntityEdge[];
+  readonly width: number;
+  readonly height: number;
+}
+
+function collapseParallelEdges(validEdges: readonly EntityGraphEdge[]): readonly CollapsedEdgeGroup[] {
+  const groups = new Map<string, EntityGraphEdge[]>();
   for (const edge of validEdges) {
+    const minId = Math.min(edge.source_entity_id, edge.target_entity_id);
+    const maxId = Math.max(edge.source_entity_id, edge.target_entity_id);
+    const key = `${minId}-${maxId}`;
+    const list = groups.get(key);
+    if (list !== undefined) {
+      list.push(edge);
+    } else {
+      groups.set(key, [edge]);
+    }
+  }
+
+  const collapsed: CollapsedEdgeGroup[] = [];
+  for (const [key, list] of groups.entries()) {
+    const primary = list[0]!;
+    const sourceEntityId = primary.source_entity_id;
+    const targetEntityId = primary.target_entity_id;
+    let hasForward = false;
+    let hasReverse = false;
+    for (const e of list) {
+      if (e.source_entity_id === sourceEntityId && e.target_entity_id === targetEntityId) {
+        hasForward = true;
+      } else if (e.source_entity_id === targetEntityId && e.target_entity_id === sourceEntityId) {
+        hasReverse = true;
+      }
+    }
+    const bidirectional = sourceEntityId !== targetEntityId && hasForward && hasReverse;
+    const label = list.length === 1 ? primary.relation : `${primary.relation} (+${list.length - 1})`;
+    collapsed.push({
+      id: key,
+      sourceEntityId,
+      targetEntityId,
+      edges: list,
+      edgeIds: list.map((e) => e.id),
+      bidirectional,
+      label,
+    });
+  }
+
+  collapsed.sort((a, b) => a.edgeIds[0]! - b.edgeIds[0]!);
+  return collapsed;
+}
+
+function clipSegmentToNodeRects(
+  sx: number,
+  sy: number,
+  tx: number,
+  ty: number,
+): { readonly path: string; readonly labelX: number; readonly labelY: number } {
+  const dx = tx - sx;
+  const dy = ty - sy;
+  if (dx === 0 && dy === 0) {
+    return { path: `M ${sx.toFixed(1)} ${sy.toFixed(1)}`, labelX: sx, labelY: sy };
+  }
+  const halfW = NODE_WIDTH / 2 + ARROW_CLEARANCE;
+  const halfH = NODE_HEIGHT / 2 + ARROW_CLEARANCE;
+  const denom = Math.max(Math.abs(dx) / halfW, Math.abs(dy) / halfH);
+  const t = Math.min(1 / denom, 0.45);
+  const x1 = sx + dx * t;
+  const y1 = sy + dy * t;
+  const x2 = tx - dx * t;
+  const y2 = ty - dy * t;
+  return {
+    path: `M ${x1.toFixed(1)} ${y1.toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`,
+    labelX: (x1 + x2) / 2,
+    labelY: (y1 + y2) / 2,
+  };
+}
+
+function layoutDagreComponent(
+  compNodes: readonly EntityGraphNode[],
+  compEdges: readonly CollapsedEdgeGroup[],
+): ComponentLayout {
+  const g = new Graph({ multigraph: true, compound: false });
+  g.setGraph({
+    rankdir: 'LR',
+    nodesep: 36,
+    ranksep: 96,
+    edgesep: 24,
+    marginx: 0,
+    marginy: 0,
+  });
+  g.setDefaultEdgeLabel(() => ({}));
+
+  for (const entity of compNodes) {
+    g.setNode(String(entity.id), { width: NODE_WIDTH, height: NODE_HEIGHT });
+  }
+  for (const edge of compEdges) {
+    g.setEdge(
+      String(edge.sourceEntityId),
+      String(edge.targetEntityId),
+      { width: 64, height: 20 },
+      edge.id,
+    );
+  }
+
+  dagreLayout(g);
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const rawNodes: { readonly entity: EntityGraphNode; readonly x: number; readonly y: number }[] = [];
+
+  for (const entity of compNodes) {
+    const pos = g.node(String(entity.id)) as { x: number; y: number };
+    const x = pos.x - NODE_WIDTH / 2;
+    const y = pos.y - NODE_HEIGHT / 2;
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x + NODE_WIDTH);
+    maxY = Math.max(maxY, y + NODE_HEIGHT);
+    rawNodes.push({ entity, x, y });
+  }
+
+  const positionedNodes: PositionedEntityNode[] = rawNodes.map(({ entity, x, y }) => ({
+    entity,
+    x: x - minX,
+    y: y - minY,
+    width: NODE_WIDTH,
+    height: NODE_HEIGHT,
+  }));
+
+  const positionedEdges: PositionedEntityEdge[] = compEdges.map((ce) => {
+    const edgeData = g.edge(String(ce.sourceEntityId), String(ce.targetEntityId), ce.id) as {
+      points: readonly { readonly x: number; readonly y: number }[];
+    };
+    const shiftedPoints = edgeData.points.map((pt) => ({ x: pt.x - minX, y: pt.y - minY }));
+    const { path, labelX, labelY } = buildEdgePath(shiftedPoints);
+    return {
+      id: ce.id,
+      sourceEntityId: ce.sourceEntityId,
+      targetEntityId: ce.targetEntityId,
+      edges: ce.edges,
+      edgeIds: ce.edgeIds,
+      bidirectional: ce.bidirectional,
+      label: ce.label,
+      path,
+      labelX,
+      labelY,
+    };
+  });
+
+  return {
+    nodes: positionedNodes,
+    edges: positionedEdges,
+    width: Math.max(maxX - minX, NODE_WIDTH),
+    height: Math.max(maxY - minY, NODE_HEIGHT),
+  };
+}
+
+function layoutRadialBfsComponent(
+  compNodes: readonly EntityGraphNode[],
+  compRawEdges: readonly EntityGraphEdge[],
+  compCollapsedEdges: readonly CollapsedEdgeGroup[],
+): ComponentLayout {
+  const rootId = selectDefaultHubEntity(compNodes, compRawEdges)!;
+
+  const degree = new Map<number, number>();
+  const adj = new Map<number, Set<number>>();
+  for (const entity of compNodes) {
+    degree.set(entity.id, 0);
+    adj.set(entity.id, new Set<number>());
+  }
+  for (const edge of compRawEdges) {
     degree.set(edge.source_entity_id, degree.get(edge.source_entity_id)! + 1);
     degree.set(edge.target_entity_id, degree.get(edge.target_entity_id)! + 1);
   }
-
-  const connected = sortedEntities
-    .filter((e) => degree.get(e.id)! > 0)
-    .sort((a, b) => degree.get(b.id)! - degree.get(a.id)! || a.id - b.id);
-  const isolated = sortedEntities.filter((e) => degree.get(e.id)! === 0);
-
-  const rawPositions = new Map<number, { readonly x: number; readonly y: number }>();
-
-  let maxRingExtentY = 0;
-
-  if (connected.length > 0) {
-    rawPositions.set(connected[0]!.id, { x: 0, y: 0 });
-    maxRingExtentY = NODE_HEIGHT / 2;
-
-    let idx = 1;
-    let ring = 1;
-    while (idx < connected.length) {
-      const radius = ring * RING_RADIUS_STEP;
-      const capacity = Math.max(6, Math.floor((2 * Math.PI * radius) / NODE_ARC_SPACING));
-      const count = Math.min(capacity, connected.length - idx);
-      for (let i = 0; i < count; i += 1) {
-        const angle = (2 * Math.PI * i) / count - Math.PI / 2;
-        const cx = Math.cos(angle) * radius;
-        const cy = Math.sin(angle) * radius;
-        rawPositions.set(connected[idx + i]!.id, { x: cx, y: cy });
-        maxRingExtentY = Math.max(maxRingExtentY, cy + NODE_HEIGHT / 2);
-      }
-      idx += count;
-      ring += 1;
+  for (const ce of compCollapsedEdges) {
+    if (ce.sourceEntityId !== ce.targetEntityId) {
+      adj.get(ce.sourceEntityId)!.add(ce.targetEntityId);
+      adj.get(ce.targetEntityId)!.add(ce.sourceEntityId);
     }
   }
 
-  if (isolated.length > 0) {
-    const cols = Math.max(1, Math.ceil(Math.sqrt(isolated.length * 1.4)));
-    const cellW = NODE_WIDTH + GRID_COL_GAP;
-    const cellH = NODE_HEIGHT + GRID_ROW_GAP;
-    const gridW = (Math.min(cols, isolated.length) - 1) * cellW;
-    const startX = -gridW / 2;
-    const startY = connected.length > 0 ? maxRingExtentY + RING_RADIUS_STEP * 0.55 + NODE_HEIGHT / 2 : 0;
+  // BFS spanning tree rooted at rootId.
+  const depth = new Map<number, number>([[rootId, 0]]);
+  const children = new Map<number, number[]>();
+  for (const entity of compNodes) {
+    children.set(entity.id, []);
+  }
+  const queue: number[] = [rootId];
+  const bfsOrder: number[] = [];
+  while (queue.length > 0) {
+    const curr = queue.shift()!;
+    bfsOrder.push(curr);
+    const currDepth = depth.get(curr)!;
+    const neighbors = [...adj.get(curr)!].sort(
+      (a, b) => degree.get(b)! - degree.get(a)! || a - b,
+    );
+    for (const next of neighbors) {
+      if (!depth.has(next)) {
+        depth.set(next, currDepth + 1);
+        children.get(curr)!.push(next);
+        queue.push(next);
+      }
+    }
+  }
 
-    for (let i = 0; i < isolated.length; i += 1) {
-      const col = i % cols;
-      const row = Math.floor(i / cols);
-      rawPositions.set(isolated[i]!.id, {
-        x: startX + col * cellW,
-        y: startY + row * cellH,
+  // Compute subtree sizes bottom-up.
+  const subtreeSize = new Map<number, number>();
+  for (let i = bfsOrder.length - 1; i >= 0; i -= 1) {
+    const id = bfsOrder[i]!;
+    let size = 1;
+    for (const child of children.get(id)!) {
+      size += subtreeSize.get(child)!;
+    }
+    subtreeSize.set(id, size);
+  }
+
+  // Sort children by subtree size desc, degree desc, id asc.
+  for (const childList of children.values()) {
+    childList.sort(
+      (a, b) =>
+        subtreeSize.get(b)! - subtreeSize.get(a)! ||
+        degree.get(b)! - degree.get(a)! ||
+        a - b,
+    );
+  }
+
+  // Assign angular sectors to each node in the BFS tree.
+  const nodeAngle = new Map<number, number>([[rootId, 0]]);
+  const assignSectors = (id: number, startAngle: number, endAngle: number): void => {
+    const childList = children.get(id)!;
+    if (childList.length === 0) return;
+    let totalWeight = 0;
+    for (const c of childList) {
+      totalWeight += subtreeSize.get(c)!;
+    }
+    const span = endAngle - startAngle;
+    let cursor = startAngle;
+    for (const c of childList) {
+      const slice = (span * subtreeSize.get(c)!) / totalWeight;
+      nodeAngle.set(c, cursor + slice / 2);
+      assignSectors(c, cursor, cursor + slice);
+      cursor += slice;
+    }
+  };
+  assignSectors(rootId, -Math.PI / 2, 1.5 * Math.PI);
+
+  // Group nodes by BFS depth (ring).
+  const rings = new Map<number, number[]>();
+  let maxDepth = 0;
+  for (const id of bfsOrder) {
+    const d = depth.get(id)!;
+    maxDepth = Math.max(maxDepth, d);
+    const ring = rings.get(d);
+    if (ring !== undefined) {
+      ring.push(id);
+    } else {
+      rings.set(d, [id]);
+    }
+  }
+
+  const rawCenters = new Map<number, { readonly x: number; readonly y: number }>();
+  rawCenters.set(rootId, { x: 0, y: 0 });
+
+  let prevRadius = 0;
+  for (let d = 1; d <= maxDepth; d += 1) {
+    const ringNodes = rings.get(d)!;
+    ringNodes.sort((a, b) => nodeAngle.get(a)! - nodeAngle.get(b)!);
+
+    let radius = Math.max(
+      prevRadius + RING_RADIUS_STEP,
+      (ringNodes.length * NODE_ARC_SPACING) / (2 * Math.PI),
+    );
+
+    // Expand radius until no two nodes on this ring overlap.
+    const padX = NODE_WIDTH + 16;
+    const padY = NODE_HEIGHT + 16;
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      let hasOverlap = false;
+      for (let i = 0; i < ringNodes.length; i += 1) {
+        const aId = ringNodes[i]!;
+        const bId = ringNodes[(i + 1) % ringNodes.length]!;
+        if (aId === bId) continue;
+        const aAngle = nodeAngle.get(aId)!;
+        const bAngle = nodeAngle.get(bId)!;
+        const ax = Math.cos(aAngle) * radius;
+        const ay = Math.sin(aAngle) * radius;
+        const bx = Math.cos(bAngle) * radius;
+        const by = Math.sin(bAngle) * radius;
+        if (Math.abs(ax - bx) < padX && Math.abs(ay - by) < padY) {
+          hasOverlap = true;
+          break;
+        }
+      }
+      if (!hasOverlap) break;
+      radius += 32;
+    }
+
+    for (const id of ringNodes) {
+      const angle = nodeAngle.get(id)!;
+      rawCenters.set(id, {
+        x: Math.cos(angle) * radius,
+        y: Math.sin(angle) * radius,
       });
     }
+    prevRadius = radius;
   }
 
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-
-  for (const pos of rawPositions.values()) {
+  for (const pos of rawCenters.values()) {
     minX = Math.min(minX, pos.x - NODE_WIDTH / 2);
     minY = Math.min(minY, pos.y - NODE_HEIGHT / 2);
     maxX = Math.max(maxX, pos.x + NODE_WIDTH / 2);
     maxY = Math.max(maxY, pos.y + NODE_HEIGHT / 2);
   }
 
-  const offsetX = LAYOUT_MARGIN - minX;
-  const offsetY = LAYOUT_MARGIN - minY;
-
   const nodeCenters = new Map<number, { readonly cx: number; readonly cy: number }>();
-  const positionedNodes: PositionedEntityNode[] = [];
-  for (const entity of sortedEntities) {
-    const raw = rawPositions.get(entity.id)!;
-    const cx = raw.x + offsetX;
-    const cy = raw.y + offsetY;
+  const positionedNodes: PositionedEntityNode[] = compNodes.map((entity) => {
+    const raw = rawCenters.get(entity.id)!;
+    const cx = raw.x - minX;
+    const cy = raw.y - minY;
     nodeCenters.set(entity.id, { cx, cy });
-    positionedNodes.push({
+    return {
       entity,
       x: cx - NODE_WIDTH / 2,
       y: cy - NODE_HEIGHT / 2,
       width: NODE_WIDTH,
       height: NODE_HEIGHT,
-    });
-  }
+    };
+  });
 
-  const positionedEdges: PositionedEntityEdge[] = [];
-  for (const edge of validEdges) {
-    const src = nodeCenters.get(edge.source_entity_id)!;
-    const dst = nodeCenters.get(edge.target_entity_id)!;
-    const path = `M ${src.cx.toFixed(1)} ${src.cy.toFixed(1)} L ${dst.cx.toFixed(1)} ${dst.cy.toFixed(1)}`;
-    positionedEdges.push({
-      edge,
+  const positionedEdges: PositionedEntityEdge[] = compCollapsedEdges.map((ce) => {
+    const src = nodeCenters.get(ce.sourceEntityId)!;
+    const dst = nodeCenters.get(ce.targetEntityId)!;
+    const { path, labelX, labelY } = clipSegmentToNodeRects(src.cx, src.cy, dst.cx, dst.cy);
+    return {
+      id: ce.id,
+      sourceEntityId: ce.sourceEntityId,
+      targetEntityId: ce.targetEntityId,
+      edges: ce.edges,
+      edgeIds: ce.edgeIds,
+      bidirectional: ce.bidirectional,
+      label: ce.label,
       path,
-      labelX: (src.cx + dst.cx) / 2,
-      labelY: (src.cy + dst.cy) / 2,
-    });
-  }
+      labelX,
+      labelY,
+    };
+  });
 
-  const width = Math.max(maxX - minX + LAYOUT_MARGIN * 2, NODE_WIDTH + LAYOUT_MARGIN * 2);
-  const height = Math.max(maxY - minY + LAYOUT_MARGIN * 2, NODE_HEIGHT + LAYOUT_MARGIN * 2);
-  return { nodes: positionedNodes, edges: positionedEdges, width, height };
+  return {
+    nodes: positionedNodes,
+    edges: positionedEdges,
+    width: Math.max(maxX - minX, NODE_WIDTH),
+    height: Math.max(maxY - minY, NODE_HEIGHT),
+  };
+}
+
+function shiftSvgPath(path: string, dx: number, dy: number): string {
+  return path.replace(
+    /([ML])\s*([-\d.]+)\s+([-\d.]+)/g,
+    (_, cmd: string, xStr: string, yStr: string) =>
+      `${cmd} ${(Number.parseFloat(xStr) + dx).toFixed(1)} ${(Number.parseFloat(yStr) + dy).toFixed(1)}`,
+  );
 }
 
 /**
- * Deterministic layout for entities and edges. Uses dagre for compact DAGs and falls back to
- * a concentric-ring + grid layout for large or hub-heavy graphs so nodes stay well-proportioned.
+ * Deterministic component-aware layout for entities and edges.
+ * Partitions into connected components, collapses parallel edges, lays out small components
+ * with dagre and large hub-heavy components with a BFS-tree radial layout, then packs all
+ * components and isolated singletons into a non-overlapping 2D canvas.
  */
 export function computeEntityGraphLayout(
   entities: readonly EntityGraphNode[],
@@ -306,69 +585,147 @@ export function computeEntityGraphLayout(
     }
   }
 
-  if (sortedEntities.length > MAX_DAGRE_NODES || validEdges.length === 0) {
-    return computeRadialGridLayout(sortedEntities, validEdges);
+  const collapsedEdges = collapseParallelEdges(validEdges);
+
+  // Partition into connected components via undirected adjacency.
+  const adj = new Map<number, number[]>();
+  for (const entity of sortedEntities) {
+    adj.set(entity.id, []);
+  }
+  for (const ce of collapsedEdges) {
+    if (ce.sourceEntityId !== ce.targetEntityId) {
+      adj.get(ce.sourceEntityId)!.push(ce.targetEntityId);
+      adj.get(ce.targetEntityId)!.push(ce.sourceEntityId);
+    }
   }
 
-  const g = new Graph({ multigraph: true, compound: false });
-  g.setGraph({
-    rankdir: 'LR',
-    nodesep: 36,
-    ranksep: 96,
-    edgesep: 24,
-    marginx: LAYOUT_MARGIN,
-    marginy: LAYOUT_MARGIN,
-  });
-  g.setDefaultEdgeLabel(() => ({}));
+  const visited = new Set<number>();
+  const multiComponents: EntityGraphNode[][] = [];
+  const singletons: EntityGraphNode[] = [];
 
   for (const entity of sortedEntities) {
-    g.setNode(String(entity.id), { width: NODE_WIDTH, height: NODE_HEIGHT });
+    if (visited.has(entity.id)) continue;
+    const compIds: number[] = [];
+    const queue: number[] = [entity.id];
+    visited.add(entity.id);
+    while (queue.length > 0) {
+      const curr = queue.shift()!;
+      compIds.push(curr);
+      for (const next of adj.get(curr)!) {
+        if (!visited.has(next)) {
+          visited.add(next);
+          queue.push(next);
+        }
+      }
+    }
+    compIds.sort((a, b) => a - b);
+    const compNodes = compIds.map((id) => entityMap.get(id)!);
+    if (compNodes.length === 1) {
+      singletons.push(compNodes[0]!);
+    } else {
+      multiComponents.push(compNodes);
+    }
   }
 
-  for (const edge of validEdges) {
-    g.setEdge(
-      String(edge.source_entity_id),
-      String(edge.target_entity_id),
-      { width: 64, height: 20 },
-      String(edge.id),
-    );
-  }
+  // Sort multi-node components by size descending, tie-break by lowest entity id ascending.
+  multiComponents.sort((a, b) => b.length - a.length || a[0]!.id - b[0]!.id);
 
-  dagreLayout(g);
+  // Lay out each multi-node component.
+  const compLayouts: ComponentLayout[] = multiComponents.map((compNodes) => {
+    const compIdSet = new Set<number>(compNodes.map((n) => n.id));
+    const compCollapsed = collapsedEdges.filter((ce) => compIdSet.has(ce.sourceEntityId));
+    if (compNodes.length <= MAX_DAGRE_NODES) {
+      return layoutDagreComponent(compNodes, compCollapsed);
+    }
+    const compRaw = validEdges.filter((e) => compIdSet.has(e.source_entity_id));
+    return layoutRadialBfsComponent(compNodes, compRaw, compCollapsed);
+  });
+
+  // Pack multi-node components into rows targeting a balanced aspect ratio.
+  let totalArea = 0;
+  let maxCompWidth = 0;
+  for (const cl of compLayouts) {
+    totalArea += (cl.width + COMPONENT_GAP) * (cl.height + COMPONENT_GAP);
+    maxCompWidth = Math.max(maxCompWidth, cl.width);
+  }
+  const targetRowWidth = Math.max(maxCompWidth, Math.sqrt(totalArea * 1.35));
 
   const positionedNodes: PositionedEntityNode[] = [];
-  let maxX = 0;
-  let maxY = 0;
-
-  for (const entity of sortedEntities) {
-    const pos = g.node(String(entity.id)) as { x: number; y: number };
-    const x = pos.x - NODE_WIDTH / 2;
-    const y = pos.y - NODE_HEIGHT / 2;
-    maxX = Math.max(maxX, x + NODE_WIDTH + LAYOUT_MARGIN);
-    maxY = Math.max(maxY, y + NODE_HEIGHT + LAYOUT_MARGIN);
-    positionedNodes.push({
-      entity,
-      x,
-      y,
-      width: NODE_WIDTH,
-      height: NODE_HEIGHT,
-    });
-  }
-
-  const width = Math.max(maxX, NODE_WIDTH + LAYOUT_MARGIN * 2);
-  const height = Math.max(maxY, NODE_HEIGHT + LAYOUT_MARGIN * 2);
-
   const positionedEdges: PositionedEntityEdge[] = [];
-  for (const edge of validEdges) {
-    const edgeData = g.edge(
-      String(edge.source_entity_id),
-      String(edge.target_entity_id),
-      String(edge.id),
-    ) as { points: readonly { readonly x: number; readonly y: number }[] };
-    const { path, labelX, labelY } = buildEdgePath(edgeData.points);
-    positionedEdges.push({ edge, path, labelX, labelY });
+
+  let cursorX = 0;
+  let cursorY = 0;
+  let rowHeight = 0;
+  let packedWidth = 0;
+  let packedHeight = 0;
+
+  for (const cl of compLayouts) {
+    if (cursorX > 0 && cursorX + cl.width > targetRowWidth) {
+      cursorX = 0;
+      cursorY += rowHeight + COMPONENT_GAP;
+      rowHeight = 0;
+    }
+    const ox = LAYOUT_MARGIN + cursorX;
+    const oy = LAYOUT_MARGIN + cursorY;
+    for (const node of cl.nodes) {
+      positionedNodes.push({
+        entity: node.entity,
+        x: node.x + ox,
+        y: node.y + oy,
+        width: node.width,
+        height: node.height,
+      });
+    }
+    for (const edge of cl.edges) {
+      positionedEdges.push({
+        ...edge,
+        path: shiftSvgPath(edge.path, ox, oy),
+        labelX: edge.labelX + ox,
+        labelY: edge.labelY + oy,
+      });
+    }
+    cursorX += cl.width + COMPONENT_GAP;
+    rowHeight = Math.max(rowHeight, cl.height);
+    packedWidth = Math.max(packedWidth, cursorX - COMPONENT_GAP);
+    packedHeight = Math.max(packedHeight, cursorY + rowHeight);
   }
 
+  // Place isolated singletons in a compact grid below multi-node components.
+  if (singletons.length > 0) {
+    const cellW = NODE_WIDTH + GRID_COL_GAP;
+    const cellH = NODE_HEIGHT + GRID_ROW_GAP;
+    const defaultCols = Math.max(1, Math.ceil(Math.sqrt(singletons.length * 1.4)));
+    const widthMatchedCols =
+      packedWidth > 0 ? Math.max(1, Math.floor((packedWidth + GRID_COL_GAP) / cellW)) : defaultCols;
+    const cols = Math.min(singletons.length, Math.max(defaultCols, widthMatchedCols));
+    const startY = compLayouts.length > 0 ? packedHeight + COMPONENT_GAP : 0;
+
+    for (let i = 0; i < singletons.length; i += 1) {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const x = LAYOUT_MARGIN + col * cellW;
+      const y = LAYOUT_MARGIN + startY + row * cellH;
+      positionedNodes.push({
+        entity: singletons[i]!,
+        x,
+        y,
+        width: NODE_WIDTH,
+        height: NODE_HEIGHT,
+      });
+    }
+
+    const rows = Math.ceil(singletons.length / cols);
+    const gridW = cols * cellW - GRID_COL_GAP;
+    const gridH = rows * cellH - GRID_ROW_GAP;
+    packedWidth = Math.max(packedWidth, gridW);
+    packedHeight = startY + gridH;
+  }
+
+  // Deterministic node ordering by entity id ascending.
+  positionedNodes.sort((a, b) => a.entity.id - b.entity.id);
+
+  const width = Math.max(packedWidth + LAYOUT_MARGIN * 2, NODE_WIDTH + LAYOUT_MARGIN * 2);
+  const height = Math.max(packedHeight + LAYOUT_MARGIN * 2, NODE_HEIGHT + LAYOUT_MARGIN * 2);
   return { nodes: positionedNodes, edges: positionedEdges, width, height };
 }
 
