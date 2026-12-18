@@ -167,6 +167,7 @@ type calendarResponseParser struct {
 	events            []CalendarEvent
 	cur               *CalendarEvent
 	blockEndIDIdx     int
+	blockLastLocIdx   int
 	descLines         []string
 	inDescription     bool
 	inAttendeeDetails bool
@@ -180,17 +181,23 @@ func parseCalendarIDLine(line string) (string, bool) {
 	return m[1], true
 }
 
-func findBlockEndIDIdx(lines []string, startIdx int) int {
-	lastID := -1
+func findBlockBounds(lines []string, startIdx int) (endIDIdx, lastLocIdx int) {
+	endIDIdx = -1
+	lastLocIdx = -1
 	for i := startIdx; i < len(lines); i++ {
 		if _, _, _, ok := parseCalendarEventHeader(lines[i]); ok {
 			break
 		}
 		if _, ok := parseCalendarIDLine(lines[i]); ok {
-			lastID = i
+			endIDIdx = i
 		}
 	}
-	return lastID
+	for i := startIdx; i < endIDIdx; i++ {
+		if strings.HasPrefix(lines[i], "  Location:") {
+			lastLocIdx = i
+		}
+	}
+	return endIDIdx, lastLocIdx
 }
 
 func (p *calendarResponseParser) finalizeDescription() {
@@ -211,6 +218,7 @@ func (p *calendarResponseParser) flush() {
 	}
 	p.cur = nil
 	p.blockEndIDIdx = -1
+	p.blockLastLocIdx = -1
 	p.inAttendeeDetails = false
 }
 
@@ -226,10 +234,12 @@ func (p *calendarResponseParser) addAttendee(raw string) {
 }
 
 func (p *calendarResponseParser) parseDescriptionLine(idx int, line string) {
-	if val, ok := strings.CutPrefix(line, "  Location:"); ok {
-		p.finalizeDescription()
-		p.cur.Location = strings.TrimSpace(val)
-		return
+	if idx == p.blockLastLocIdx {
+		if val, ok := strings.CutPrefix(line, "  Location:"); ok {
+			p.finalizeDescription()
+			p.cur.Location = strings.TrimSpace(val)
+			return
+		}
 	}
 	if idx == p.blockEndIDIdx {
 		if id, ok := parseCalendarIDLine(line); ok {
@@ -282,7 +292,7 @@ func (p *calendarResponseParser) parseLine(idx int, line string) {
 				Start:      start,
 				End:        end,
 			}
-			p.blockEndIDIdx = findBlockEndIDIdx(p.lines, idx+1)
+			p.blockEndIDIdx, p.blockLastLocIdx = findBlockBounds(p.lines, idx+1)
 		}
 		return
 	}
@@ -320,9 +330,10 @@ func parseCalendarEventsResponse(text, calendarID string) ([]CalendarEvent, stri
 	}
 
 	p := &calendarResponseParser{
-		calendarID:    calendarID,
-		lines:         lines,
-		blockEndIDIdx: -1,
+		calendarID:      calendarID,
+		lines:           lines,
+		blockEndIDIdx:   -1,
+		blockLastLocIdx: -1,
 	}
 	for i, line := range lines {
 		p.parseLine(i, line)
