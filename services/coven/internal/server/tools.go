@@ -291,6 +291,15 @@ func (h *ToolHandler) GetFacts(ctx context.Context, filter store.FactsFilter) (*
 	return h.store.GetFactsPaginated(ctx, filter)
 }
 
+// GetEntityGraph returns the full relational entity graph snapshot.
+func (h *ToolHandler) GetEntityGraph(ctx context.Context) (*store.EntityGraphSnapshot, error) {
+	snap, err := h.store.GetEntityGraphSnapshot(ctx)
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "failed to load entity graph")
+	}
+	return snap, nil
+}
+
 // MemoryExplain returns provenance details for a fact ID or the top matching fact for a query.
 func (h *ToolHandler) MemoryExplain(ctx context.Context, args MemoryExplainArgs) (MemoryExplainOutput, error) {
 	start := time.Now()

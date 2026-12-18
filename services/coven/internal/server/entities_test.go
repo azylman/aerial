@@ -301,3 +301,108 @@ func TestToolHandler_MemoryEntities_LimitClamping(t *testing.T) {
 	assert.Equal(t, 50, clampedOut.Count)
 	assert.Len(t, clampedOut.Entities, 50)
 }
+
+func TestServer_HandleEntitiesGraph(t *testing.T) {
+	t.Parallel()
+
+	t.Run("PopulatedAndMethods", func(t *testing.T) {
+		t.Parallel()
+		db := newTestDB(t)
+		s := store.NewSQLStore(db)
+		require.NoError(t, s.UpsertEntityGraph(t.Context(), store.EntityGraphUpdate{
+			Entities: []store.EntityUpsertInput{
+				{CanonicalName: "Alice", Kind: "person", Summary: "Engineering lead", Aliases: []string{"Al"}},
+				{CanonicalName: "Bob", Kind: "person", Summary: "Infra architect"},
+			},
+			Edges: []store.EntityEdgeUpsertInput{
+				{SourceName: "Alice", TargetName: "Bob", Relation: "works_with", Notes: "infra"},
+			},
+			Facts: []store.EntityFactUpsertInput{
+				{EntityName: "Alice", FactText: "Prefers Go"},
+			},
+		}))
+
+		h := NewToolHandler(&config.Config{Stack: "aerial"}, s, &MockOllamaClient{embedding: testEmbedding(1.0)})
+		routes := NewServer(h, nil).Routes()
+
+		tests := []struct {
+			name          string
+			method        string
+			wantStatus    int
+			wantAllow     string
+			wantEntities  int
+			wantEdges     int
+			wantGraphBody string
+		}{
+			{
+				name:         "GetPopulatedGraph",
+				method:       http.MethodGet,
+				wantStatus:   http.StatusOK,
+				wantEntities: 2,
+				wantEdges:    1,
+			},
+			{
+				name:       "PostMethodRejected",
+				method:     http.MethodPost,
+				wantStatus: http.StatusMethodNotAllowed,
+				wantAllow:  "GET",
+			},
+			{
+				name:       "DeleteMethodRejected",
+				method:     http.MethodDelete,
+				wantStatus: http.StatusMethodNotAllowed,
+				wantAllow:  "GET",
+			},
+		}
+
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				req := httptest.NewRequest(tc.method, "/entities/graph", http.NoBody)
+				rec := httptest.NewRecorder()
+				routes.ServeHTTP(rec, req)
+				assert.Equal(t, tc.wantStatus, rec.Code)
+
+				if tc.wantAllow != "" {
+					assert.Equal(t, tc.wantAllow, rec.Header().Get("Allow"))
+				}
+				if tc.wantStatus == http.StatusOK {
+					var snap store.EntityGraphSnapshot
+					require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &snap))
+					assert.Len(t, snap.Entities, tc.wantEntities)
+					assert.Len(t, snap.Edges, tc.wantEdges)
+					assert.Equal(t, "ok", snap.Status)
+				}
+			})
+		}
+	})
+
+	t.Run("EmptyGraphReturnsEmptyArrays", func(t *testing.T) {
+		t.Parallel()
+		db := newTestDB(t)
+		s := store.NewSQLStore(db)
+		h := NewToolHandler(&config.Config{Stack: "aerial"}, s, &MockOllamaClient{embedding: testEmbedding(1.0)})
+		routes := NewServer(h, nil).Routes()
+
+		req := httptest.NewRequest(http.MethodGet, "/entities/graph", http.NoBody)
+		rec := httptest.NewRecorder()
+		routes.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.JSONEq(t, `{"entities":[],"edges":[],"status":"ok"}`, rec.Body.String())
+	})
+
+	t.Run("StoreErrorReturns500", func(t *testing.T) {
+		t.Parallel()
+		db := newTestDB(t)
+		s := store.NewSQLStore(db)
+		require.NoError(t, db.Close())
+
+		h := NewToolHandler(&config.Config{Stack: "aerial"}, s, &MockOllamaClient{embedding: testEmbedding(1.0)})
+		routes := NewServer(h, nil).Routes()
+
+		req := httptest.NewRequest(http.MethodGet, "/entities/graph", http.NoBody)
+		rec := httptest.NewRecorder()
+		routes.ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusInternalServerError, rec.Code)
+	})
+}
