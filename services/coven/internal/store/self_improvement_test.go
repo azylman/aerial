@@ -314,6 +314,30 @@ func TestSQLStore_SelfImprovement_ClosedPool(t *testing.T) {
 	assert.Error(t, s.UpdateCuratedIdeaStatus(ctx, "aerial", 1, "accepted"))
 	_, err = s.ExpireStaleCuratedIdeas(ctx, time.Now().UTC())
 	assert.Error(t, err)
+	_, err = s.ListRecentAdminTurns(ctx, "aerial", time.Now().UTC().Add(-time.Hour), 10)
+	assert.Error(t, err)
+}
+
+func TestSQLStore_ListRecentAdminTurns(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := newTestDB(t)
+	s := NewSQLStore(db)
+
+	_, err := db.ExecContext(ctx,
+		`INSERT INTO messages (id, thread_id, agent, content, response_text, status, is_admin, created_at, updated_at) VALUES
+		 ('m-rec-1', 'th-1', 'aerial', 'hello', 'world', 'COMPLETED', true, NOW(), NOW()),
+		 ('m-rec-2', 'th-1', 'miorine', 'other', 'agent', 'COMPLETED', true, NOW(), NOW())`)
+	require.NoError(t, err)
+
+	turns, err := s.ListRecentAdminTurns(ctx, "aerial", time.Now().UTC().Add(-time.Hour), 0)
+	require.NoError(t, err)
+	require.Len(t, turns, 1)
+	assert.Equal(t, "m-rec-1", turns[0].ID)
+
+	turnsCapped, err := s.ListRecentAdminTurns(ctx, "aerial", time.Now().UTC().Add(-time.Hour), 500)
+	require.NoError(t, err)
+	require.Len(t, turnsCapped, 1)
 }
 
 func TestSQLStore_SelfImprovement_NilStore(t *testing.T) {

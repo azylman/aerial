@@ -5,6 +5,10 @@ go_library(
     name = "server",
     srcs = [
         "app.go",
+        "dream_alignment.go",
+        "dream_calibration.go",
+        "dream_entities.go",
+        "dream_ideas.go",
         "email_client.go",
         "email_filter.go",
         "email_ingest.go",
@@ -56,6 +60,7 @@ go_test(
     srcs = [
         "app_test.go",
         "consolidation_test.go",
+        "dream_passes_test.go",
         "email_client_test.go",
         "email_filter_test.go",
         "email_ingest_test.go",
