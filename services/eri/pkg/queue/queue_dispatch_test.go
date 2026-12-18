@@ -2,16 +2,23 @@ package queue
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
@@ -689,4 +696,274 @@ func TestExtractVanadisBuildID(t *testing.T) {
 			assert.Equal(t, tc.want, extractVanadisBuildID(tc.chunkID, tc.sessionID, tc.targetID), "extractVanadisBuildID(%q, %q, %q)", tc.chunkID, tc.sessionID, tc.targetID)
 		})
 	}
+}
+
+func TestAssembleDispatchPrompt_RelationshipContext(t *testing.T) {
+	t.Parallel()
+
+	const baseDirective = "- progress_cards: disabled\n\n<SYSTEM_DIRECTIVE>\ncheck flight\n\nOnly formulate and output your final response once all immediate work is complete. This is a headless dispatch turn; your response will not be delivered to Discord.\n</SYSTEM_DIRECTIVE>"
+
+	tests := []struct {
+		name                string
+		relationshipContext string
+		want                string
+	}{
+		{
+			name:                "wraps plain relationship context before directive",
+			relationshipContext: "Sam (colleague): leads platform team",
+			want:                "<RELATIONSHIP_CONTEXT>\nSam (colleague): leads platform team\n</RELATIONSHIP_CONTEXT>\n\n" + baseDirective,
+		},
+		{
+			name:                "pre-tagged relationship context avoids double-wrapping",
+			relationshipContext: "<RELATIONSHIP_CONTEXT>\nalready tagged\n</RELATIONSHIP_CONTEXT>",
+			want:                "<RELATIONSHIP_CONTEXT>\nalready tagged\n</RELATIONSHIP_CONTEXT>\n\n" + baseDirective,
+		},
+		{
+			name:                "whitespace-only relationship context adds zero wrapper",
+			relationshipContext: "   \n\t  ",
+			want:                baseDirective,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := AssembleDispatchPrompt(DispatchPromptInput{
+				Dispatch:            db.Dispatch{Prompt: "check flight"},
+				RelationshipContext: tc.relationshipContext,
+			})
+			assert.Equal(t, tc.want, got)
+			if strings.TrimSpace(tc.relationshipContext) != "" {
+				assert.Equal(t, 1, strings.Count(got, "<RELATIONSHIP_CONTEXT>"))
+				assert.Equal(t, 1, strings.Count(got, "</RELATIONSHIP_CONTEXT>"))
+			}
+		})
+	}
+}
+
+type dispatchRelationshipContextCase struct {
+	name             string
+	source           string
+	prompt           string
+	statusCode       int
+	responseBody     string
+	disableCovenURL  bool
+	wantCalled       bool
+	wantContains     []string
+	wantExcludes     []string
+	wantSpan         bool
+	wantSpanErrored  bool
+	wantEntityCount  int
+	wantContextChars int
+}
+
+type dispatchCovenMatchCapture struct {
+	called atomic.Bool
+	method string
+	path   string
+	text   string
+}
+
+func newDispatchCovenMatchServer(t *testing.T, statusCode int, responseBody string) (*httptest.Server, *dispatchCovenMatchCapture) {
+	t.Helper()
+	capture := &dispatchCovenMatchCapture{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		capture.called.Store(true)
+		capture.method = r.Method
+		capture.path = r.URL.Path
+		body, readErr := io.ReadAll(r.Body)
+		assert.NoError(t, readErr)
+		var req covenEntityMatchRequest
+		assert.NoError(t, json.Unmarshal(body, &req))
+		capture.text = req.Text
+		w.WriteHeader(statusCode)
+		_, writeErr := io.WriteString(w, responseBody)
+		assert.NoError(t, writeErr)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, capture
+}
+
+func runDispatchRelationshipContextCase(t *testing.T, tc dispatchRelationshipContextCase) {
+	t.Helper()
+
+	srv, capture := newDispatchCovenMatchServer(t, tc.statusCode, tc.responseBody)
+	covenURL := srv.URL
+	if tc.disableCovenURL {
+		covenURL = ""
+	}
+
+	sr := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sr))
+	t.Cleanup(func() {
+		assert.NoError(t, tp.Shutdown(context.Background()))
+	})
+
+	pool := &WorkerPool{
+		ctx:    context.Background(),
+		appCfg: newTestAppConfigWithCovenURL(covenURL),
+		cfg: WorkerPoolConfig{
+			EriHTTPClient:  srv.Client(),
+			TracerProvider: tp,
+		},
+	}
+	te := &turnExecution{
+		pool: pool,
+		dispatch: &db.Dispatch{
+			ID:     "d-rel-1",
+			Source: tc.source,
+			Prompt: tc.prompt,
+		},
+	}
+
+	ctx, root := tp.Tracer("test").Start(context.Background(), spanPrompt)
+	got := te.buildDispatchPrompt(ctx)
+	root.End()
+
+	assert.Equal(t, tc.wantCalled, capture.called.Load())
+	if tc.wantCalled {
+		assert.Equal(t, http.MethodPost, capture.method)
+		assert.Equal(t, "/entities/match", capture.path)
+		assert.Equal(t, tc.prompt, capture.text)
+	}
+	for _, sub := range tc.wantContains {
+		assert.Contains(t, got, sub)
+	}
+	for _, sub := range tc.wantExcludes {
+		assert.NotContains(t, got, sub)
+	}
+	switch {
+	case !tc.wantSpan:
+		assertPromptSpans(t, sr.Ended(), nil, []string{spanPromptRelationshipContext})
+	case tc.wantSpanErrored:
+		assertPromptSpans(t, sr.Ended(), []wantPromptSpan{
+			{name: spanPromptRelationshipContext, parent: spanPrompt, errored: true},
+		}, nil)
+	default:
+		assertRelationshipSpan(t, sr.Ended(), tc.wantEntityCount, tc.wantContextChars)
+	}
+}
+
+func TestBuildDispatchPrompt_RelationshipContext(t *testing.T) {
+	t.Parallel()
+
+	tests := []dispatchRelationshipContextCase{
+		{
+			name:             "heartbeat dispatch matching entities injects RELATIONSHIP_CONTEXT before directive",
+			source:           "heartbeat",
+			prompt:           "check on Sam's flight",
+			statusCode:       http.StatusOK,
+			responseBody:     `{"entities":[{"id":"ent-1"}],"context":"Sam (partner): flying SFO to JFK"}`,
+			wantCalled:       true,
+			wantContains:     []string{"<RELATIONSHIP_CONTEXT>\nSam (partner): flying SFO to JFK\n</RELATIONSHIP_CONTEXT>\n\n- progress_cards: disabled\n\n<SYSTEM_DIRECTIVE>\ncheck on Sam's flight"},
+			wantSpan:         true,
+			wantEntityCount:  1,
+			wantContextChars: len("Sam (partner): flying SFO to JFK"),
+		},
+		{
+			name:         "vanadis source skips coven match HTTP call entirely",
+			source:       " Vanadis ",
+			prompt:       "execute build chunk for Sam",
+			statusCode:   http.StatusOK,
+			responseBody: `{"entities":[{"id":"ent-1"}],"context":"Sam (partner)"}`,
+			wantCalled:   false,
+			wantContains: []string{"<SYSTEM_DIRECTIVE>\nexecute build chunk for Sam"},
+			wantExcludes: []string{"<RELATIONSHIP_CONTEXT>"},
+			wantSpan:     false,
+		},
+		{
+			name:            "coven 500 fails open and still returns dispatch prompt",
+			source:          "event_watch",
+			prompt:          "camera front door alert",
+			statusCode:      http.StatusInternalServerError,
+			responseBody:    `{"error":"database down"}`,
+			wantCalled:      true,
+			wantContains:    []string{"<SYSTEM_DIRECTIVE>\ncamera front door alert"},
+			wantExcludes:    []string{"<RELATIONSHIP_CONTEXT>"},
+			wantSpan:        true,
+			wantSpanErrored: true,
+		},
+		{
+			name:             "empty match adds zero extra wrapper",
+			source:           "cron",
+			prompt:           "daily check",
+			statusCode:       http.StatusOK,
+			responseBody:     `{"entities":[],"context":""}`,
+			wantCalled:       true,
+			wantContains:     []string{"<SYSTEM_DIRECTIVE>\ndaily check"},
+			wantExcludes:     []string{"<RELATIONSHIP_CONTEXT>"},
+			wantSpan:         true,
+			wantEntityCount:  0,
+			wantContextChars: 0,
+		},
+		{
+			name:            "empty coven URL skips coven match",
+			source:          "heartbeat",
+			prompt:          "daily check",
+			statusCode:      http.StatusOK,
+			responseBody:    `{"entities":[{"id":"ent-1"}],"context":"unused"}`,
+			disableCovenURL: true,
+			wantCalled:      false,
+			wantContains:    []string{"<SYSTEM_DIRECTIVE>\ndaily check"},
+			wantExcludes:    []string{"<RELATIONSHIP_CONTEXT>"},
+			wantSpan:        false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			runDispatchRelationshipContextCase(t, tc)
+		})
+	}
+}
+
+func TestBuildDispatchPrompt_RelationshipContext_TimeoutFailsOpen(t *testing.T) {
+	t.Parallel()
+
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(release) })
+
+	client := srv.Client()
+	client.Timeout = 50 * time.Millisecond
+
+	sr := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sr))
+	t.Cleanup(func() {
+		assert.NoError(t, tp.Shutdown(context.Background()))
+	})
+
+	pool := &WorkerPool{
+		ctx:    context.Background(),
+		appCfg: newTestAppConfigWithCovenURL(srv.URL),
+		cfg: WorkerPoolConfig{
+			EriHTTPClient:  client,
+			TracerProvider: tp,
+		},
+	}
+	te := &turnExecution{
+		pool: pool,
+		dispatch: &db.Dispatch{
+			ID:     "d-rel-timeout",
+			Source: "heartbeat",
+			Prompt: "check on Sam",
+		},
+	}
+
+	ctx, root := tp.Tracer("test").Start(context.Background(), spanPrompt)
+	got := te.buildDispatchPrompt(ctx)
+	root.End()
+
+	assert.Contains(t, got, "<SYSTEM_DIRECTIVE>\ncheck on Sam")
+	assert.NotContains(t, got, "<RELATIONSHIP_CONTEXT>")
+	assertPromptSpans(t, sr.Ended(), []wantPromptSpan{
+		{name: spanPromptRelationshipContext, parent: spanPrompt, errored: true},
+	}, nil)
 }

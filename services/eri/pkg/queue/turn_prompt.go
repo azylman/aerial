@@ -658,10 +658,11 @@ func (te *turnExecution) buildColdStartLookback(ctx context.Context, snap Channe
 
 // DispatchPromptInput collects pre-fetched context components for deterministic dispatch prompt assembly.
 type DispatchPromptInput struct {
-	Dispatch          db.Dispatch
-	PreviousSessionID string
-	IsColdStart       bool
-	RecentDispatches  []db.Dispatch
+	Dispatch            db.Dispatch
+	PreviousSessionID   string
+	IsColdStart         bool
+	RecentDispatches    []db.Dispatch
+	RelationshipContext string
 }
 
 func wrapDispatchDirective(prompt string) string {
@@ -710,7 +711,49 @@ func AssembleDispatchPrompt(input DispatchPromptInput) string {
 			basePrompt = prependPromptLayer(basePrompt, prevBlock)
 		}
 	}
+	if strings.TrimSpace(input.RelationshipContext) != "" {
+		basePrompt = prependPromptLayer(basePrompt, wrapPromptTag(input.RelationshipContext, "<RELATIONSHIP_CONTEXT>", "</RELATIONSHIP_CONTEXT>"))
+	}
 	return strings.TrimSpace(basePrompt)
+}
+
+func (te *turnExecution) resolveDispatchRelationshipPromptContext(ctx context.Context, d db.Dispatch) string {
+	if te == nil || te.pool == nil || te.pool.appCfg == nil {
+		return ""
+	}
+	if strings.EqualFold(strings.TrimSpace(d.Source), "vanadis") || strings.TrimSpace(d.Prompt) == "" {
+		return ""
+	}
+	cur := te.pool.appCfg.Current()
+	if cur == nil {
+		return ""
+	}
+	covenURL := strings.TrimRight(strings.TrimSpace(cur.CovenURL), "/")
+	if covenURL == "" {
+		return ""
+	}
+
+	stepCtx, span := te.startPromptStep(promptStepCtx(te.poolCtx(), ctx), spanPromptRelationshipContext)
+	reqCtx, cancel := context.WithTimeout(stepCtx, covenMatchTimeout)
+	defer cancel()
+
+	matchedCount, relCtx, err := fetchCovenRelationshipContext(reqCtx, te.pool.covenHTTPClient(), covenURL, d.Prompt)
+	if err != nil {
+		recordSpanError(span, err)
+		span.RecordError(err)
+		span.End()
+		te.logCtxf(ctx, "[WorkerPool] Warning resolving dispatch relationship context for %s: %v", d.ID, err)
+		return ""
+	}
+	span.SetAttributes(
+		attrPromptRelationshipEntities.Int(matchedCount),
+		attrPromptRelationshipChars.Int(len(relCtx)),
+	)
+	span.End()
+	if relCtx != "" {
+		te.logCtxf(ctx, "[WorkerPool] Injected dispatch relationship context (%d entity match(es), %d chars) for %s", matchedCount, len(relCtx), d.ID)
+	}
+	return relCtx
 }
 
 // buildDispatchPrompt assembles the dispatch prompt. ctx carries the prompt.build span and is
@@ -729,11 +772,13 @@ func (te *turnExecution) buildDispatchPrompt(ctx context.Context) string {
 			recent = te.fetchRecentDispatches(ctx, s, d.SessionID)
 		}
 	}
+	relCtx := te.resolveDispatchRelationshipPromptContext(ctx, d)
 	prompt := AssembleDispatchPrompt(DispatchPromptInput{
-		Dispatch:          d,
-		PreviousSessionID: prevID,
-		IsColdStart:       isColdStart,
-		RecentDispatches:  recent,
+		Dispatch:            d,
+		PreviousSessionID:   prevID,
+		IsColdStart:         isColdStart,
+		RecentDispatches:    recent,
+		RelationshipContext: relCtx,
 	})
 	trace.SpanFromContext(ctx).SetAttributes(attrPromptColdStart.Bool(isColdStart), attrPromptChars.Int(len(prompt)))
 	return prompt
