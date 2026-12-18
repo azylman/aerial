@@ -33,6 +33,10 @@ type entityConsolidationResponse struct {
 	PruneAliases []entityAliasPruneAction `json:"prune_aliases"`
 }
 
+// EntityConsolidationWatermarkThreadID is the sentinel thread_id stored in extraction_watermarks
+// to track the last completed entity consolidation pass.
+const EntityConsolidationWatermarkThreadID = "__coven_dream_entities__"
+
 // ConsolidateEntities audits stored entities and aliases using the LLM to merge duplicate entities
 // and prune non-name or generic slang aliases.
 func ConsolidateEntities(ctx context.Context, s store.Store, llmFunc LLMClientFunc) (int, error) {
@@ -45,6 +49,26 @@ func ConsolidateEntities(ctx context.Context, s store.Store, llmFunc LLMClientFu
 		return 0, oops.In(errDomain).Wrapf(err, "failed to list entities for consolidation")
 	}
 	if len(items) == 0 {
+		return 0, nil
+	}
+
+	_, lastRunAt, wmErr := s.GetConversationFactWatermark(ctx, EntityConsolidationWatermarkThreadID)
+	if wmErr != nil {
+		log.Printf("[coven-entities] warning: failed to read entity consolidation watermark, evaluating all entities: %v", wmErr)
+		lastRunAt = nil
+	}
+
+	dirty := lastRunAt == nil
+	var maxEntityID int64
+	for _, it := range items {
+		if it.ID > maxEntityID {
+			maxEntityID = it.ID
+		}
+		if lastRunAt != nil && it.UpdatedAt.After(*lastRunAt) {
+			dirty = true
+		}
+	}
+	if !dirty {
 		return 0, nil
 	}
 
@@ -64,7 +88,11 @@ func ConsolidateEntities(ctx context.Context, s store.Store, llmFunc LLMClientFu
 		return 0, nil
 	}
 
-	return applyEntityConsolidationPlan(ctx, s, items, parsed), nil
+	applied := applyEntityConsolidationPlan(ctx, s, items, parsed)
+	if wmUpdateErr := s.UpdateConversationFactWatermark(ctx, EntityConsolidationWatermarkThreadID, maxEntityID); wmUpdateErr != nil {
+		log.Printf("[coven-entities] warning: failed to update entity consolidation watermark: %v", wmUpdateErr)
+	}
+	return applied, nil
 }
 
 func applyEntityConsolidationPlan(ctx context.Context, s store.Store, items []store.EntityConsolidationItem, parsed *entityConsolidationResponse) int {

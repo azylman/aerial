@@ -23,12 +23,33 @@ type edgeMergeCall struct {
 type mockEdgeStore struct {
 	store.Store
 
-	snap      *store.EntityGraphSnapshot
-	snapErr   error
-	mergeErr  error
-	mergeLog  []edgeMergeCall
-	deleteErr error
-	deleteLog [][]int64
+	snap            *store.EntityGraphSnapshot
+	snapErr         error
+	mergeErr        error
+	mergeLog        []edgeMergeCall
+	deleteErr       error
+	deleteLog       [][]int64
+	watermarkAt     *time.Time
+	watermarkRead   int
+	watermarkErr    error
+	watermarkWrites int
+	watermarkMaxID  int64
+}
+
+func (m *mockEdgeStore) GetConversationFactWatermark(_ context.Context, _ string, _ ...string) (int64, *time.Time, error) {
+	m.watermarkRead++
+	if m.watermarkErr != nil {
+		return 0, nil, m.watermarkErr
+	}
+	return m.watermarkMaxID, m.watermarkAt, nil
+}
+
+func (m *mockEdgeStore) UpdateConversationFactWatermark(_ context.Context, _ string, maxRowID int64, _ ...string) error {
+	m.watermarkWrites++
+	m.watermarkMaxID = maxRowID
+	now := time.Now().UTC()
+	m.watermarkAt = &now
+	return nil
 }
 
 func (m *mockEdgeStore) GetEntityGraphSnapshot(_ context.Context) (*store.EntityGraphSnapshot, error) {
@@ -555,5 +576,151 @@ func TestConsolidateEntityEdges_LLMErrorAndFallbackPaths(t *testing.T) {
 		_, err := ConsolidateEntityEdges(t.Context(), st, makeOllama(), llm)
 		require.Error(t, err)
 		assert.ErrorContains(t, err, "delete failed")
+	})
+}
+
+func TestConsolidateEntityEdges_WatermarkGating(t *testing.T) {
+	t.Parallel()
+
+	t0 := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	watermark := t0.Add(time.Hour)
+	tNew := watermark.Add(time.Minute)
+
+	t.Run("clean pairs skip embeddings and llm", func(t *testing.T) {
+		t.Parallel()
+		wm := watermark
+		st := &mockEdgeStore{
+			watermarkAt: &wm,
+			snap: &store.EntityGraphSnapshot{
+				Edges: []store.EntityEdge{
+					{ID: 1, SourceEntityID: 1, TargetEntityID: 2, Relation: "friend", UpdatedAt: t0},
+					{ID: 2, SourceEntityID: 1, TargetEntityID: 2, Relation: "close_friend", UpdatedAt: t0},
+					{ID: 3, SourceEntityID: 1, TargetEntityID: 2, Relation: "pal", UpdatedAt: t0},
+				},
+			},
+		}
+		ollama := &mockEdgeOllama{}
+		llmCalled := false
+		llm := func(_ context.Context, _ string) (string, error) {
+			llmCalled = true
+			return `{"merges":[],"deletes":[]}`, nil
+		}
+
+		dropped, err := ConsolidateEntityEdges(t.Context(), st, ollama, llm)
+		require.NoError(t, err)
+		assert.Equal(t, 0, dropped)
+		assert.Empty(t, ollama.calls)
+		assert.False(t, llmCalled)
+		assert.Equal(t, 0, st.watermarkWrites)
+	})
+
+	t.Run("dirty pair compares all edges together in cosine and llm", func(t *testing.T) {
+		t.Parallel()
+		wm := watermark
+		st := &mockEdgeStore{
+			watermarkAt: &wm,
+			snap: &store.EntityGraphSnapshot{
+				Entities: []store.EntityGraphNode{
+					{ID: 1, CanonicalName: "Alice", Kind: "person"},
+					{ID: 2, CanonicalName: "Bob", Kind: "person"},
+				},
+				Edges: []store.EntityEdge{
+					// Pair (1 -> 2): 2 old edges + 1 newly updated edge -> all 3 must be compared together.
+					{ID: 1, SourceEntityID: 1, TargetEntityID: 2, Relation: "rel_a", UpdatedAt: t0},
+					{ID: 2, SourceEntityID: 1, TargetEntityID: 2, Relation: "rel_b", UpdatedAt: t0},
+					{ID: 3, SourceEntityID: 1, TargetEntityID: 2, Relation: "rel_c", UpdatedAt: tNew},
+					// Clean pair (3 -> 4): must be skipped completely.
+					{ID: 4, SourceEntityID: 3, TargetEntityID: 4, Relation: "clean_a", UpdatedAt: t0},
+					{ID: 5, SourceEntityID: 3, TargetEntityID: 4, Relation: "clean_b", UpdatedAt: t0},
+				},
+			},
+		}
+		ollama := &mockEdgeOllama{
+			vectors: map[string][]float32{
+				"rel a": vecAtAngle(0),
+				"rel b": vecAtAngle(90),
+				"rel c": vecAtAngle(180),
+			},
+		}
+		var gotPrompt string
+		llm := func(_ context.Context, prompt string) (string, error) {
+			gotPrompt = prompt
+			return `{"merges":[],"deletes":[{"edge_id":3,"reason":"bogus"}]}`, nil
+		}
+
+		dropped, err := ConsolidateEntityEdges(t.Context(), st, ollama, llm)
+		require.NoError(t, err)
+		assert.Equal(t, 1, dropped)
+		assert.ElementsMatch(t, []string{"rel a", "rel b", "rel c"}, ollama.calls)
+		assert.Contains(t, gotPrompt, `relation="rel_a"`)
+		assert.Contains(t, gotPrompt, `relation="rel_b"`)
+		assert.Contains(t, gotPrompt, `relation="rel_c"`)
+		assert.NotContains(t, gotPrompt, `clean_a`)
+		assert.Equal(t, 1, st.watermarkWrites)
+		assert.Equal(t, int64(5), st.watermarkMaxID)
+	})
+
+	t.Run("force bypasses watermark", func(t *testing.T) {
+		t.Parallel()
+		wm := watermark
+		st := &mockEdgeStore{
+			watermarkAt: &wm,
+			snap: &store.EntityGraphSnapshot{
+				Edges: []store.EntityEdge{
+					{ID: 1, SourceEntityID: 1, TargetEntityID: 2, Relation: "friend", UpdatedAt: t0},
+					{ID: 2, SourceEntityID: 1, TargetEntityID: 2, Relation: "close_friend", UpdatedAt: t0},
+				},
+			},
+		}
+		ollama := &mockEdgeOllama{
+			vectors: map[string][]float32{
+				"friend":       vecAtAngle(0),
+				"close friend": vecAtAngle(10),
+			},
+		}
+
+		dropped, err := ConsolidateEntityEdgesWithOptions(t.Context(), st, ollama, nil, true)
+		require.NoError(t, err)
+		assert.Equal(t, 1, dropped)
+		assert.Equal(t, 0, st.watermarkRead)
+		assert.Equal(t, 1, st.watermarkWrites)
+	})
+
+	t.Run("llm failure or malformed json does not advance watermark", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name string
+			resp string
+			err  error
+		}{
+			{name: "llm error", err: errors.New("upstream 500")},
+			{name: "malformed json", resp: "not json"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				st := &mockEdgeStore{
+					snap: &store.EntityGraphSnapshot{
+						Edges: []store.EntityEdge{
+							{ID: 1, SourceEntityID: 1, TargetEntityID: 2, Relation: "rel_a", UpdatedAt: tNew},
+							{ID: 2, SourceEntityID: 1, TargetEntityID: 2, Relation: "rel_b", UpdatedAt: tNew},
+							{ID: 3, SourceEntityID: 1, TargetEntityID: 2, Relation: "rel_c", UpdatedAt: tNew},
+						},
+					},
+				}
+				ollama := &mockEdgeOllama{
+					vectors: map[string][]float32{
+						"rel a": vecAtAngle(0),
+						"rel b": vecAtAngle(90),
+						"rel c": vecAtAngle(180),
+					},
+				}
+				dropped, err := ConsolidateEntityEdges(t.Context(), st, ollama, func(_ context.Context, _ string) (string, error) {
+					return tc.resp, tc.err
+				})
+				require.NoError(t, err)
+				assert.Equal(t, 0, dropped)
+				assert.Equal(t, 0, st.watermarkWrites)
+			})
+		}
 	})
 }
