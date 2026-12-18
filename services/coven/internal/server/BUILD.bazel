@@ -5,6 +5,7 @@ go_library(
     name = "server",
     srcs = [
         "app.go",
+        "email_backfill.go",
         "email_client.go",
         "email_filter.go",
         "email_ingest.go",
@@ -56,6 +57,7 @@ go_test(
     srcs = [
         "app_test.go",
         "consolidation_test.go",
+        "email_backfill_test.go",
         "email_client_test.go",
         "email_filter_test.go",
         "email_ingest_test.go",
@@ -88,6 +90,7 @@ go_test(
         "//pkg/restatetest",
         "//services/coven/internal/config",
         "//services/coven/internal/store",
+        "@com_github_google_uuid//:go_default_library",
         "@com_github_jackc_pgx_v5//pgconn:go_default_library",
         "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",
         "@com_github_nats_io_nats_go//:go_default_library",
