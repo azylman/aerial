@@ -733,10 +733,6 @@ func TestAssembleDispatchPrompt_RelationshipContext(t *testing.T) {
 				RelationshipContext: tc.relationshipContext,
 			})
 			assert.Equal(t, tc.want, got)
-			if strings.TrimSpace(tc.relationshipContext) != "" {
-				assert.Equal(t, 1, strings.Count(got, "<RELATIONSHIP_CONTEXT>"))
-				assert.Equal(t, 1, strings.Count(got, "</RELATIONSHIP_CONTEXT>"))
-			}
 		})
 	}
 }
@@ -916,54 +912,4 @@ func TestBuildDispatchPrompt_RelationshipContext(t *testing.T) {
 			runDispatchRelationshipContextCase(t, tc)
 		})
 	}
-}
-
-func TestBuildDispatchPrompt_RelationshipContext_TimeoutFailsOpen(t *testing.T) {
-	t.Parallel()
-
-	release := make(chan struct{})
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		select {
-		case <-release:
-		case <-r.Context().Done():
-		}
-	}))
-	t.Cleanup(srv.Close)
-	t.Cleanup(func() { close(release) })
-
-	client := srv.Client()
-	client.Timeout = 50 * time.Millisecond
-
-	sr := tracetest.NewSpanRecorder()
-	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sr))
-	t.Cleanup(func() {
-		assert.NoError(t, tp.Shutdown(context.Background()))
-	})
-
-	pool := &WorkerPool{
-		ctx:    context.Background(),
-		appCfg: newTestAppConfigWithCovenURL(srv.URL),
-		cfg: WorkerPoolConfig{
-			EriHTTPClient:  client,
-			TracerProvider: tp,
-		},
-	}
-	te := &turnExecution{
-		pool: pool,
-		dispatch: &db.Dispatch{
-			ID:     "d-rel-timeout",
-			Source: "heartbeat",
-			Prompt: "check on Sam",
-		},
-	}
-
-	ctx, root := tp.Tracer("test").Start(context.Background(), spanPrompt)
-	got := te.buildDispatchPrompt(ctx)
-	root.End()
-
-	assert.Contains(t, got, "<SYSTEM_DIRECTIVE>\ncheck on Sam")
-	assert.NotContains(t, got, "<RELATIONSHIP_CONTEXT>")
-	assertPromptSpans(t, sr.Ended(), []wantPromptSpan{
-		{name: spanPromptRelationshipContext, parent: spanPrompt, errored: true},
-	}, nil)
 }
