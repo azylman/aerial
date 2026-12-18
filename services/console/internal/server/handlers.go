@@ -206,6 +206,45 @@ func factsHandler(client *http.Client, brainBaseURL string) http.HandlerFunc {
 	}
 }
 
+func entityGraphHandler(client *http.Client, memoryURL string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		targetURL, err := BuildEntityGraphUpstreamURL(memoryURL)
+		serveUpstreamGET(
+			w, r, client, "coven", "Coven service unreachable. Retrying...", targetURL, err,
+			func(status, errMsg string) EntityGraphAPIResponse {
+				resp := EntityGraphAPIResponse{
+					Entities: []EntityGraphNodeDTO{},
+					Edges:    []EntityGraphEdgeDTO{},
+					Status:   status,
+				}
+				if status != statusDegraded {
+					resp.Error = errMsg
+				}
+				return resp
+			},
+			func(d *EntityGraphAPIResponse) {
+				if d.Entities == nil {
+					d.Entities = []EntityGraphNodeDTO{}
+				}
+				for i := range d.Entities {
+					if d.Entities[i].Aliases == nil {
+						d.Entities[i].Aliases = []string{}
+					}
+					if d.Entities[i].Facts == nil {
+						d.Entities[i].Facts = []EntityGraphFactDTO{}
+					}
+				}
+				if d.Edges == nil {
+					d.Edges = []EntityGraphEdgeDTO{}
+				}
+				if d.Status == "" {
+					d.Status = "ok"
+				}
+			},
+		)
+	}
+}
+
 func schedulesHandler(client *http.Client, haroBaseURL string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		targetURL, err := BuildSchedulesUpstreamURL(haroBaseURL, r.URL.Query())

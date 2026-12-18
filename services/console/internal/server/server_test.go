@@ -638,6 +638,7 @@ func TestSetupConsoleMux_Tracing(t *testing.T) {
 		wantSpan string
 	}{
 		{name: "facts proxy via brain client", target: "/api/facts", traceID: "11111111111111111111111111111111", wantSpan: "GET /api/facts"},
+		{name: "entity graph proxy via brain client", target: "/api/entities/graph", traceID: "44444444444444444444444444444444", wantSpan: "GET /api/entities/graph"},
 		{name: "builds proxy via vanadis client", target: "/console/api/builds", traceID: "22222222222222222222222222222222", wantSpan: "GET /console/api/builds"},
 		{name: "docket proxy via docket client", target: "/api/docket/tasks", traceID: "33333333333333333333333333333333", wantSpan: "GET /api/docket/tasks"},
 	}

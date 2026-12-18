@@ -108,6 +108,129 @@ func TestFactsHandler(t *testing.T) {
 	}
 }
 
+func newEntityGraphUpstream(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/error500/entities/graph":
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"error":"db failure"}`))
+		case "/badjson/entities/graph":
+			_, _ = w.Write([]byte(`not-valid-json`))
+		case "/nil/entities/graph":
+			_, _ = w.Write([]byte(`{"entities":null,"edges":null,"status":""}`))
+		case "/nilnested/entities/graph":
+			_, _ = w.Write([]byte(`{"entities":[{"id":3,"canonical_name":"Alice Example","kind":"family","summary":"","source_agent":"aerial","aliases":null,"facts":null,"updated_at":"2026-12-18T02:49:18Z"}],"edges":null,"status":"ok"}`))
+		case "/entities/graph":
+			_, _ = w.Write([]byte(`{"entities":[{"id":3,"canonical_name":"Alice Example","kind":"family","summary":"Bob's daughter","source_agent":"aerial","aliases":["Alice E"],"facts":[{"id":12,"entity_id":3,"fact_id":161,"fact_text":"Attends daycare on weekdays.","source_thread_id":"","created_at":"2026-12-18T02:35:00Z","updated_at":"2026-12-18T02:35:00Z"}],"updated_at":"2026-12-18T02:49:18Z"}],"edges":[{"id":19,"source_entity_id":46,"target_entity_id":3,"source_name":"Bob Example","target_name":"Alice Example","relation":"parent_of","notes":"Alice is Bob's daughter","updated_at":"2026-12-18T02:49:15Z"}],"status":"ok"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestEntityGraphHandler(t *testing.T) {
+	t.Parallel()
+	baseURL := newEntityGraphUpstream(t).URL
+	mock := ConsoleConfig{MemoryURL: baseURL}
+	brainFallback := ConsoleConfig{BrainURL: baseURL}
+	nilResp := ConsoleConfig{MemoryURL: baseURL + "/nil"}
+	nilNested := ConsoleConfig{MemoryURL: baseURL + "/nilnested"}
+	err500 := ConsoleConfig{MemoryURL: baseURL + "/error500"}
+	badJSON := ConsoleConfig{MemoryURL: baseURL + "/badjson"}
+	offline := ConsoleConfig{MemoryURL: downServerURL(t)}
+	invalid := ConsoleConfig{MemoryURL: "http://coven:\x7f8080"}
+
+	tests := []consoleRouteCase{
+		{
+			name:         "HappyPath",
+			cfg:          mock,
+			method:       http.MethodGet,
+			target:       "/api/entities/graph",
+			wantStatus:   http.StatusOK,
+			wantContains: []string{`"canonical_name":"Alice Example"`, `"relation":"parent_of"`, `"status":"ok"`},
+		},
+		{
+			name:         "ConsolePrefix",
+			cfg:          mock,
+			method:       http.MethodGet,
+			target:       "/console/api/entities/graph",
+			wantStatus:   http.StatusOK,
+			wantContains: []string{`"canonical_name":"Alice Example"`, `"status":"ok"`},
+		},
+		{
+			name:         "BrainURLFallback",
+			cfg:          brainFallback,
+			method:       http.MethodGet,
+			target:       "/api/entities/graph",
+			wantStatus:   http.StatusOK,
+			wantContains: []string{`"canonical_name":"Alice Example"`, `"status":"ok"`},
+		},
+		{
+			name:       "NilTopLevelSlicesNormalized",
+			cfg:        nilResp,
+			method:     http.MethodGet,
+			target:     "/api/entities/graph",
+			wantStatus: http.StatusOK,
+			wantBody:   `{"entities":[],"edges":[],"status":"ok"}`,
+		},
+		{
+			name:         "NilNestedSlicesNormalized",
+			cfg:          nilNested,
+			method:       http.MethodGet,
+			target:       "/api/entities/graph",
+			wantStatus:   http.StatusOK,
+			wantContains: []string{`"aliases":[]`, `"facts":[]`, `"edges":[]`},
+		},
+		{
+			name:       "DegradedFallback503",
+			cfg:        offline,
+			method:     http.MethodGet,
+			target:     "/api/entities/graph",
+			wantStatus: http.StatusServiceUnavailable,
+			wantBody:   `{"entities":[],"edges":[],"status":"degraded"}`,
+		},
+		{
+			name:       "Upstream500",
+			cfg:        err500,
+			method:     http.MethodGet,
+			target:     "/api/entities/graph",
+			wantStatus: http.StatusInternalServerError,
+		},
+		{
+			name:       "BadGateway_InvalidJSON",
+			cfg:        badJSON,
+			method:     http.MethodGet,
+			target:     "/api/entities/graph",
+			wantStatus: http.StatusBadGateway,
+		},
+		{
+			name:       "MethodNotAllowed",
+			cfg:        mock,
+			method:     http.MethodPost,
+			target:     "/api/entities/graph",
+			wantStatus: http.StatusMethodNotAllowed,
+		},
+		{
+			name:       "InvalidUpstreamURL",
+			cfg:        invalid,
+			method:     http.MethodGet,
+			target:     "/api/entities/graph",
+			wantStatus: http.StatusInternalServerError,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			runConsoleRouteCase(t, tc)
+		})
+	}
+}
+
 const (
 	schedulesUpstreamBody = `{"status":"ok","summary":{"total_active":3,"cron_count":2,"one_shot_count":1,"total_runs_24h":15,"success_rate_24h":93.3},` +
 		`"crons":[{"id":"cron-1","channel_id":"chan-1","title_prefix":"Morning Brief","cron_expr":"0 9 * * *","prompt":"Generate morning brief","enabled":true,"agent":"aerial"},` +

@@ -47,6 +47,10 @@ type (
 	HeadCommit                  = config.HeadCommit
 	FactItem                    = config.FactItem
 	FactsAPIResponse            = config.FactsAPIResponse
+	EntityGraphFactDTO          = config.EntityGraphFactDTO
+	EntityGraphNodeDTO          = config.EntityGraphNodeDTO
+	EntityGraphEdgeDTO          = config.EntityGraphEdgeDTO
+	EntityGraphAPIResponse      = config.EntityGraphAPIResponse
 	ScheduleSummaryMetrics      = config.ScheduleSummaryMetrics
 	CronSchedule                = config.CronSchedule
 	OneShotSchedule             = config.OneShotSchedule
@@ -86,6 +90,7 @@ var (
 	sensitiveKeys                      = config.SensitiveKeys
 	imageCommitSHA                     = config.ImageCommitSHA
 	BuildFactsUpstreamURL              = config.BuildFactsUpstreamURL
+	BuildEntityGraphUpstreamURL        = config.BuildEntityGraphUpstreamURL
 	BuildSchedulesUpstreamURL          = config.BuildSchedulesUpstreamURL
 	BuildScheduleRunsUpstreamURL       = config.BuildScheduleRunsUpstreamURL
 	BuildVanadisBuildsUpstreamURL      = config.BuildVanadisBuildsUpstreamURL
@@ -574,6 +579,8 @@ func SetupConsoleMux(cfg ConsoleConfig, assetReg *AssetRegistry) http.Handler {
 	mux.HandleFunc("/console/api/status", statusHandler(clients, cfg.BrainURL, cfg.GitCommit, cfg.KubeAPIServer, haroURL, vanadisURL))
 	mux.HandleFunc("/api/facts", factsHandler(clients.brain, memoryURL))
 	mux.HandleFunc("/console/api/facts", factsHandler(clients.brain, memoryURL))
+	mux.HandleFunc("/api/entities/graph", entityGraphHandler(clients.brain, memoryURL))
+	mux.HandleFunc("/console/api/entities/graph", entityGraphHandler(clients.brain, memoryURL))
 	mux.HandleFunc("/api/schedules", schedulesHandler(clients.brain, haroURL))
 	mux.HandleFunc("/console/api/schedules", schedulesHandler(clients.brain, haroURL))
 	mux.HandleFunc("/api/schedules/runs", scheduleRunsHandler(clients.brain, haroURL))
