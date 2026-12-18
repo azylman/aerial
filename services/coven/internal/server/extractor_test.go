@@ -1040,3 +1040,36 @@ func TestFactExtractionPromptIncludesAgentKind(t *testing.T) {
 	assert.Contains(t, FactExtractionPrompt, "agent_of")
 	assert.Contains(t, FactExtractionPrompt, "operates")
 }
+
+func TestExtractedFactItem_UnmarshalJSON(t *testing.T) {
+	t.Parallel()
+
+	t.Run("object and plain string elements inside parseFactsJSON", func(t *testing.T) {
+		t.Parallel()
+		raw := `{
+			"facts": [
+				{"fact_text": "User commutes by train.", "action": "UPDATE", "supersedes_id": 7, "delete_id": 9},
+				"  User prefers dark roast coffee.  "
+			],
+			"entity_updates": []
+		}`
+		payload, err := parseFactsJSON(raw)
+		require.NoError(t, err)
+		require.Len(t, payload.Facts, 2)
+		assert.Equal(t, ExtractedFactItem{
+			Action:       "UPDATE",
+			SupersedesID: 7,
+			DeleteID:     9,
+			FactText:     "User commutes by train.",
+		}, payload.Facts[0])
+		assert.Equal(t, ExtractedFactItem{
+			FactText: "User prefers dark roast coffee.",
+		}, payload.Facts[1])
+	})
+
+	t.Run("invalid element type returns error", func(t *testing.T) {
+		t.Parallel()
+		_, err := parseFactsJSON(`{"facts": [123]}`)
+		require.Error(t, err)
+	})
+}

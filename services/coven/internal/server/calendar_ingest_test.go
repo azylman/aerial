@@ -337,3 +337,22 @@ func TestFetchCalendarCandidates_DisabledAndError(t *testing.T) {
 	}, nil)
 	assert.Equal(t, "list_events_error", res.SkippedReason)
 }
+
+func TestCalendarExtractionPrompt_ExplicitSchema(t *testing.T) {
+	t.Parallel()
+
+	prompt := CalendarExtractionPrompt("[BEGIN UNTRUSTED CALENDAR CONTENT]\nSummary: Soccer\n[END UNTRUSTED CALENDAR CONTENT]")
+	start := strings.Index(prompt, "{")
+	end := strings.Index(prompt, "\nIf nothing durable")
+	require.Greater(t, start, 0)
+	require.Greater(t, end, start)
+
+	payload, err := parseFactsJSON(prompt[start:end])
+	require.NoError(t, err)
+	require.Len(t, payload.Facts, 1)
+	assert.NotEmpty(t, payload.Facts[0].FactText)
+	require.Len(t, payload.EntityUpdates, 1)
+	assert.NotEmpty(t, payload.EntityUpdates[0].CanonicalName)
+	assert.NotEmpty(t, payload.EntityUpdates[0].Kind)
+	assert.NotEmpty(t, payload.EntityUpdates[0].Edges)
+}

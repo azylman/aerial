@@ -119,6 +119,28 @@ func normalizeEmailIngestionConfig(cfg config.EmailIngestionConfig) config.Email
 	return cfg
 }
 
+const fullExtractionJSONSchema = `Output ONLY a valid JSON object matching this exact schema (up to 5 durable facts):
+{
+  "facts": [
+    {
+      "fact_text": "A single concise sentence stating one atomic proposition clearly"
+    }
+  ],
+  "entity_updates": [
+    {
+      "canonical_name": "Person or place name",
+      "kind": "person|family|doctor|teacher|pet|place|org|agent",
+      "summary": "Brief durable role or context",
+      "aliases": ["Nickname"],
+      "edges": [{"target_name": "Other Entity", "relation": "parent_of", "notes": "Optional context"}],
+      "facts": ["Concise durable fact linked to this entity"]
+    }
+  ]
+}
+If nothing durable is present, return {"facts":[],"entity_updates":[]}.
+
+`
+
 // EmailExtractionPrompt builds the extraction prompt for user-sent threads (IsSent == true).
 // When recipientCount exceeds maxRecipients, it instructs the model not to create new person
 // entities for CC-blast recipients.
@@ -136,7 +158,7 @@ func EmailExtractionPrompt(fencedThread string, recipientCount, maxRecipients in
 	if maxRecipients > 0 && recipientCount > maxRecipients {
 		fmt.Fprintf(&b, "CC-BLAST RULE: This thread has %d recipients (exceeding the limit of %d). Do NOT create new person entities for mass-CC recipients; only extract durable facts or updates about core participants.\n\n", recipientCount, maxRecipients)
 	}
-	b.WriteString("Return strict JSON with keys \"facts\" (up to 5 durable facts) and \"entity_updates\" (canonical_name, kind, summary, aliases, edges, facts). If nothing durable is present, return {\"facts\":[],\"entity_updates\":[]}.\n\n")
+	b.WriteString(fullExtractionJSONSchema)
 	b.WriteString(fencedThread)
 	return b.String()
 }
@@ -172,7 +194,21 @@ func InboundEmailFactPrompt(fencedThread string, matched []store.MatchedEntity) 
 	} else {
 		b.WriteString("- No known entities matched this thread; leave \"entity_updates\" empty.\n\n")
 	}
-	b.WriteString("Return strict JSON with keys \"facts\" (up to 5 durable facts) and \"entity_updates\" (canonical_name and facts only). If nothing durable is present, return {\"facts\":[],\"entity_updates\":[]}.\n\n")
+	b.WriteString("Output ONLY a valid JSON object matching this exact schema (up to 5 durable facts; entity_updates must contain canonical_name and facts only):\n")
+	b.WriteString("{\n")
+	b.WriteString("  \"facts\": [\n")
+	b.WriteString("    {\n")
+	b.WriteString("      \"fact_text\": \"A single concise sentence stating one atomic proposition clearly\"\n")
+	b.WriteString("    }\n")
+	b.WriteString("  ],\n")
+	b.WriteString("  \"entity_updates\": [\n")
+	b.WriteString("    {\n")
+	b.WriteString("      \"canonical_name\": \"Exact canonical name from matched entities\",\n")
+	b.WriteString("      \"facts\": [\"Concise durable fact linked to this entity\"]\n")
+	b.WriteString("    }\n")
+	b.WriteString("  ]\n")
+	b.WriteString("}\n")
+	b.WriteString("If nothing durable is present, return {\"facts\":[],\"entity_updates\":[]}.\n\n")
 	b.WriteString(fencedThread)
 	return b.String()
 }
@@ -225,7 +261,7 @@ func fetchEmailCandidates(ctx context.Context, client EmailClient, cfg config.Em
 		return emailSearchResult{NowUnix: nowUnix, SkippedReason: "unconfigured"}, nil
 	}
 
-	sentQuery := fmt.Sprintf("in:sent newer_than:%dd", cfg.LookbackDays)
+	sentQuery := AppendExcludedSentDomainsQuery(fmt.Sprintf("in:sent newer_than:%dd", cfg.LookbackDays), cfg.ExcludedSentDomains)
 	inboxQuery := fmt.Sprintf("in:inbox category:primary -in:sent newer_than:%dd", cfg.LookbackDays)
 	pageSize := max(cfg.MaxThreadsPerRun, 25)
 
@@ -312,7 +348,11 @@ func fetchAndExtractEmailThread(
 	filterCfg := EmailFilterConfig{
 		BlockedSenderPrefixes:          cfg.BlockedSenderPrefixes,
 		BlockedDomains:                 cfg.BlockedDomains,
+		ExcludedSentDomains:            cfg.ExcludedSentDomains,
 		MaxRecipientsForEntityCreation: cfg.MaxRecipientsForEntityCreation,
+	}
+	if cand.IsSent && len(cfg.ExcludedSentDomains) > 0 && ShouldDropSentThread(thread, cfg.UserEmail, cfg.ExcludedSentDomains) {
+		return emailExtractResult{Skipped: true}, nil
 	}
 	if !cand.IsSent && shouldDropInboundThread(thread, cfg.UserEmail, filterCfg) {
 		return emailExtractResult{Skipped: true}, nil

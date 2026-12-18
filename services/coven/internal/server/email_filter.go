@@ -55,6 +55,7 @@ var defaultBlockedDomains = []string{
 type EmailFilterConfig struct {
 	BlockedSenderPrefixes          []string
 	BlockedDomains                 []string
+	ExcludedSentDomains            []string
 	MaxRecipientsForEntityCreation int
 	MaxThreadChars                 int
 }
@@ -156,6 +157,107 @@ func countHeaderRecipients(header string) int {
 		}
 	}
 	return count
+}
+
+// AppendExcludedSentDomainsQuery appends -to:<domain> clauses to baseQuery for each
+// non-empty trimmed domain without internal whitespace.
+// Note: Gmail's -to:<domain> search operator excludes any matching thread that has a recipient
+// in that domain (including mixed-recipient threads), which is intentional at search time to
+// avoid spending pagination budget on automated upload threads.
+func AppendExcludedSentDomainsQuery(baseQuery string, excludedDomains []string) string {
+	var b strings.Builder
+	b.WriteString(strings.TrimSpace(baseQuery))
+	for _, raw := range excludedDomains {
+		d := strings.ToLower(strings.TrimSpace(raw))
+		if d == "" || strings.ContainsAny(d, " \t\r\n") {
+			continue
+		}
+		if b.Len() > 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteString("-to:")
+		b.WriteString(d)
+	}
+	return b.String()
+}
+
+// ShouldDropSentThread is a conservative post-fetch defense-in-depth filter for threads that
+// reach extraction despite search-time -to:<domain> clauses (for example, direct thread fetches
+// or Gmail query edge cases). It returns true only when at least one non-user recipient exists
+// across To/Cc headers and every non-user recipient matches an excluded domain (exact or subdomain).
+func ShouldDropSentThread(thread *EmailThread, userEmail string, excludedDomains []string) bool {
+	if thread == nil || len(thread.Messages) == 0 || len(excludedDomains) == 0 {
+		return false
+	}
+	normalized := make([]string, 0, len(excludedDomains))
+	for _, raw := range excludedDomains {
+		d := strings.ToLower(strings.TrimSpace(raw))
+		if d != "" && !strings.ContainsAny(d, " \t\r\n") {
+			normalized = append(normalized, d)
+		}
+	}
+	if len(normalized) == 0 {
+		return false
+	}
+
+	userAddr := strings.ToLower(strings.TrimSpace(userEmail))
+	nonUserCount := 0
+	excludedCount := 0
+	for _, msg := range thread.Messages {
+		for _, header := range []string{msg.To, msg.Cc} {
+			for _, addr := range extractHeaderEmails(header) {
+				if addr == "" || addr == userAddr {
+					continue
+				}
+				nonUserCount++
+				if emailMatchesAnyDomain(addr, normalized) {
+					excludedCount++
+				}
+			}
+		}
+	}
+	return nonUserCount > 0 && excludedCount == nonUserCount
+}
+
+func extractHeaderEmails(header string) []string {
+	trimmed := strings.TrimSpace(header)
+	if trimmed == "" || strings.EqualFold(trimmed, gmailMissingHeaderText) {
+		return nil
+	}
+	if addrs, err := mail.ParseAddressList(trimmed); err == nil {
+		out := make([]string, 0, len(addrs))
+		for _, a := range addrs {
+			if addr := strings.ToLower(strings.TrimSpace(a.Address)); addr != "" {
+				out = append(out, addr)
+			}
+		}
+		return out
+	}
+	var out []string
+	for part := range strings.SplitSeq(trimmed, ",") {
+		p := strings.TrimSpace(part)
+		if p == "" || strings.EqualFold(p, gmailMissingHeaderText) {
+			continue
+		}
+		if addr := extractEmailAddress(p); addr != "" {
+			out = append(out, addr)
+		}
+	}
+	return out
+}
+
+func emailMatchesAnyDomain(email string, domains []string) bool {
+	at := strings.LastIndex(email, "@")
+	if at < 0 || at == len(email)-1 {
+		return false
+	}
+	domain := email[at+1:]
+	for _, d := range domains {
+		if domain == d || strings.HasSuffix(domain, "."+d) {
+			return true
+		}
+	}
+	return false
 }
 
 // SanitizeAndFenceThread strips quoted reply lines, collapses blank lines, escapes any literal

@@ -128,6 +128,16 @@ func TestEmailPrompts_SecurityAndCCBlast(t *testing.T) {
 	assert.Contains(t, normalSent, "[BEGIN UNTRUSTED EMAIL CONTENT]")
 	assert.Contains(t, normalSent, "OTPs")
 	assert.NotContains(t, normalSent, "CC-BLAST RULE")
+	sentStart := strings.Index(normalSent, "{")
+	sentEnd := strings.Index(normalSent, "\nIf nothing durable")
+	require.Greater(t, sentStart, 0)
+	require.Greater(t, sentEnd, sentStart)
+	sentSchema, err := parseFactsJSON(normalSent[sentStart:sentEnd])
+	require.NoError(t, err)
+	require.Len(t, sentSchema.Facts, 1)
+	assert.NotEmpty(t, sentSchema.Facts[0].FactText)
+	require.Len(t, sentSchema.EntityUpdates, 1)
+	assert.NotEmpty(t, sentSchema.EntityUpdates[0].Edges)
 
 	ccBlastSent := EmailExtractionPrompt(fenced, 12, 5)
 	assert.Contains(t, ccBlastSent, "CC-BLAST RULE")
@@ -138,9 +148,60 @@ func TestEmailPrompts_SecurityAndCCBlast(t *testing.T) {
 	})
 	assert.Contains(t, inboundMatched, "Acme Corp")
 	assert.Contains(t, inboundMatched, "Do NOT invent or create new entities")
+	inStart := strings.Index(inboundMatched, "{")
+	inEnd := strings.Index(inboundMatched, "\nIf nothing durable")
+	require.Greater(t, inStart, 0)
+	require.Greater(t, inEnd, inStart)
+	inSchema, err := parseFactsJSON(inboundMatched[inStart:inEnd])
+	require.NoError(t, err)
+	require.Len(t, inSchema.Facts, 1)
+	assert.NotEmpty(t, inSchema.Facts[0].FactText)
+	require.Len(t, inSchema.EntityUpdates, 1)
+	assert.Empty(t, inSchema.EntityUpdates[0].Aliases)
+	assert.Empty(t, inSchema.EntityUpdates[0].Edges)
+	assert.Empty(t, inSchema.EntityUpdates[0].Summary)
 
 	inboundEmpty := InboundEmailFactPrompt(fenced, nil)
 	assert.Contains(t, inboundEmpty, "No known entities matched")
+}
+
+func TestFetchAndExtractEmailThread_SkipsExcludedSentDomain(t *testing.T) {
+	t.Parallel()
+
+	s := store.NewSQLStore(newTestDB(t))
+	client := &stubEmailClient{
+		threads: map[string]*EmailThread{
+			"th-frame": {
+				ThreadID: "th-frame",
+				Subject:  "New photo",
+				Messages: []EmailThreadMessage{
+					{From: "user@example.com", To: "album@frames.example.com", Body: "Attached photo"},
+				},
+			},
+		},
+	}
+	llmCalled := false
+	llm := func(_ context.Context, _ string) (string, error) {
+		llmCalled = true
+		return `{"facts":[]}`, nil
+	}
+	res, err := fetchAndExtractEmailThread(
+		t.Context(),
+		client,
+		s,
+		llm,
+		config.EmailIngestionConfig{
+			Enabled:             true,
+			UserEmail:           "user@example.com",
+			ExcludedSentDomains: []string{"frames.example.com"},
+		},
+		"aerial",
+		0,
+		EmailCandidate{ThreadID: "th-frame", LatestMessageID: "m1", IsSent: true},
+	)
+	require.NoError(t, err)
+	assert.True(t, res.Skipped)
+	assert.False(t, llmCalled)
 }
 
 func TestCovenDreamer_EmailIngestion_SentAndInboundAndKindPreservation(t *testing.T) {

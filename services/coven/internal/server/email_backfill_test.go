@@ -666,3 +666,14 @@ func TestCovenEmailBackfill_BatchLimitAndUnconfiguredGuards(t *testing.T) {
 	assert.NotContains(t, fullSeen, "th-00000")
 	assert.NotContains(t, fullSeen, "th-00001")
 }
+
+func TestBuildBackfillGmailQuery_ExcludedSentDomains(t *testing.T) {
+	t.Parallel()
+
+	sentQuery := buildBackfillGmailQuery(backfillPhaseSent, 1000, 2000, []string{"frames.example.com"})
+	assert.Equal(t, "in:sent after:1000 before:2000 -in:drafts -to:frames.example.com", sentQuery)
+
+	primaryQuery := buildBackfillGmailQuery(backfillPhasePrimary, 1000, 2000, []string{"frames.example.com"})
+	assert.NotContains(t, primaryQuery, "-to:frames.example.com")
+	assert.Contains(t, primaryQuery, "in:inbox category:primary after:1000 before:2000")
+}
