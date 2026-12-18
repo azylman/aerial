@@ -113,6 +113,9 @@ func TestServer_Routes_ExtractorRole(t *testing.T) {
 		{name: "ExtractorMetrics", method: http.MethodGet, path: "/metrics", wantStatus: http.StatusOK, wantSubstr: "coven_facts_total"},
 		{name: "ExtractorAdminExtract", method: http.MethodPost, path: "/admin/extract?thread_id=th-1", wantStatus: http.StatusOK, wantSubstr: `{"status":"ok"}`},
 		{name: "ExtractorFactsBlocked", method: http.MethodGet, path: "/facts", wantStatus: http.StatusNotFound},
+		{name: "ExtractorAlignmentBlocked", method: http.MethodGet, path: "/alignment/active", wantStatus: http.StatusNotFound},
+		{name: "ExtractorIdeasBlocked", method: http.MethodGet, path: "/ideas", wantStatus: http.StatusNotFound},
+		{name: "ExtractorIdeaStatusBlocked", method: http.MethodPost, path: "/ideas/1/status", body: strings.NewReader(`{"status":"dismissed"}`), wantStatus: http.StatusNotFound},
 		{name: "ExtractorMCPBlocked", method: http.MethodGet, path: "/mcp", wantStatus: http.StatusNotFound},
 	}
 
@@ -527,6 +530,52 @@ func TestServer_Auth_Endpoints_AuthorizedAndForbidden(t *testing.T) {
 			wantStatus: http.StatusForbidden,
 			wantSubstr: "access denied by test policy",
 		},
+		{
+			name:       "alignment active allowed returns 200",
+			method:     http.MethodGet,
+			path:       "/alignment/active",
+			header:     map[string]string{"Authorization": "Bearer valid-token"},
+			rt:         trSuccess,
+			wantStatus: http.StatusOK,
+			wantSubstr: `"open_repairs"`,
+		},
+		{
+			name:       "alignment active denied returns 403",
+			method:     http.MethodGet,
+			path:       "/alignment/active",
+			header:     map[string]string{"Authorization": "Bearer valid-token"},
+			rt:         trDenied,
+			wantStatus: http.StatusForbidden,
+			wantSubstr: "access denied by test policy",
+		},
+		{
+			name:       "ideas allowed returns 200",
+			method:     http.MethodGet,
+			path:       "/ideas",
+			header:     map[string]string{"Authorization": "Bearer valid-token"},
+			rt:         trSuccess,
+			wantStatus: http.StatusOK,
+			wantSubstr: `"ideas"`,
+		},
+		{
+			name:       "ideas denied returns 403",
+			method:     http.MethodGet,
+			path:       "/ideas",
+			header:     map[string]string{"Authorization": "Bearer valid-token"},
+			rt:         trDenied,
+			wantStatus: http.StatusForbidden,
+			wantSubstr: "access denied by test policy",
+		},
+		{
+			name:       "idea status denied returns 403",
+			method:     http.MethodPost,
+			path:       "/ideas/1/status",
+			body:       strings.NewReader(`{"status":"dismissed"}`),
+			header:     map[string]string{"Authorization": "Bearer valid-token"},
+			rt:         trDenied,
+			wantStatus: http.StatusForbidden,
+			wantSubstr: "access denied by test policy",
+		},
 	}
 	runAuthEndpointTests(t, trSuccess, tests)
 }
@@ -599,6 +648,69 @@ func TestServer_Auth_MCPTools(t *testing.T) {
 			if tc.wantSubstr != "" {
 				assert.Contains(t, rec.Body.String(), tc.wantSubstr, "response body")
 			}
+		})
+	}
+}
+
+func TestServer_AlignmentAndIdeasEndpoints(t *testing.T) {
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+
+	require.NoError(t, s.UpsertAlignmentSynthesis(ctx, "aerial", "Keep replies concise."))
+	_, err := s.UpsertAlignmentRepair(ctx, "aerial", "Do not echo raw tool receipts", "th-1")
+	require.NoError(t, err)
+
+	ideaID, err := s.UpsertCuratedIdea(ctx, store.CuratedIdea{
+		Agent:            "aerial",
+		Title:            "Automate weekly digest",
+		Summary:          "Summarize open tasks on Sunday",
+		FeasibilityScore: 0.9,
+		FitScore:         0.8,
+		NoveltyScore:     0.7,
+		DedupHash:        "hash-1",
+	})
+	require.NoError(t, err)
+
+	handler := NewToolHandler(&config.Config{}, s, &MockOllamaClient{embedding: testEmbedding(1.0)})
+	srv := NewServer(handler, func(_ context.Context, _, _ string) error { return nil })
+	routes := srv.Routes()
+
+	tests := []serverRequestCase{
+		{name: "AlignmentActiveOK", method: http.MethodGet, path: "/alignment/active", wantStatus: http.StatusOK, wantSubstr: "Keep replies concise."},
+		{name: "AlignmentActiveOtherAgentEmpty", method: http.MethodGet, path: "/alignment/active?agent=miorine", wantStatus: http.StatusOK, wantSubstr: `"synthesis":""`},
+		{name: "AlignmentActiveMethodNotAllowed", method: http.MethodPost, path: "/alignment/active", wantStatus: http.StatusMethodNotAllowed},
+		{name: "IdeasListOK", method: http.MethodGet, path: "/ideas?limit=5", wantStatus: http.StatusOK, wantSubstr: "Automate weekly digest"},
+		{name: "IdeasInvalidLimit", method: http.MethodGet, path: "/ideas?limit=0", wantStatus: http.StatusBadRequest},
+		{name: "IdeasMethodNotAllowed", method: http.MethodPost, path: "/ideas", wantStatus: http.StatusMethodNotAllowed},
+		{name: "IdeaStatusInvalidID", method: http.MethodPost, path: "/ideas/abc/status", body: strings.NewReader(`{"status":"dismissed"}`), wantStatus: http.StatusBadRequest},
+		{name: "IdeaStatusZeroID", method: http.MethodPost, path: "/ideas/0/status", body: strings.NewReader(`{"status":"dismissed"}`), wantStatus: http.StatusBadRequest},
+		{name: "IdeaStatusInvalidJSON", method: http.MethodPost, path: fmt.Sprintf("/ideas/%d/status", ideaID), body: strings.NewReader(`{`), wantStatus: http.StatusBadRequest},
+		{name: "IdeaStatusNilBody", method: http.MethodPost, path: fmt.Sprintf("/ideas/%d/status", ideaID), body: nil, wantStatus: http.StatusBadRequest},
+		{name: "IdeaStatusInvalidValue", method: http.MethodPost, path: fmt.Sprintf("/ideas/%d/status", ideaID), body: strings.NewReader(`{"status":"archived"}`), wantStatus: http.StatusBadRequest},
+		{name: "IdeaStatusCrossAgentNotFound", method: http.MethodPost, path: fmt.Sprintf("/ideas/%d/status", ideaID), body: strings.NewReader(`{"status":"dismissed","agent":"miorine"}`), wantStatus: http.StatusNotFound},
+		{name: "IdeaStatusQueryAgentNotFound", method: http.MethodPost, path: fmt.Sprintf("/ideas/%d/status?agent=miorine", ideaID), body: strings.NewReader(`{"status":"dismissed"}`), wantStatus: http.StatusNotFound},
+		{name: "IdeaStatusMethodNotAllowed", method: http.MethodGet, path: fmt.Sprintf("/ideas/%d/status", ideaID), wantStatus: http.StatusMethodNotAllowed},
+		{name: "IdeaStatusAcceptOK", method: http.MethodPost, path: fmt.Sprintf("/ideas/%d/status", ideaID), body: strings.NewReader(`{"status":"accepted"}`), wantStatus: http.StatusOK, wantSubstr: `"idea_status":"accepted"`},
+		{name: "IdeaStatusDismissOK", method: http.MethodPost, path: fmt.Sprintf("/ideas/%d/status", ideaID), body: strings.NewReader(`{"status":"dismissed"}`), wantStatus: http.StatusOK, wantSubstr: `"idea_status":"dismissed"`},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			assertServerRequest(t, routes, tc)
+		})
+	}
+
+	// Closed DB error paths return 500.
+	require.NoError(t, db.Close())
+	errTests := []serverRequestCase{
+		{name: "AlignmentActiveStoreError", method: http.MethodGet, path: "/alignment/active", wantStatus: http.StatusInternalServerError},
+		{name: "IdeasStoreError", method: http.MethodGet, path: "/ideas", wantStatus: http.StatusInternalServerError},
+		{name: "IdeaStatusStoreError", method: http.MethodPost, path: fmt.Sprintf("/ideas/%d/status", ideaID), body: strings.NewReader(`{"status":"dismissed"}`), wantStatus: http.StatusInternalServerError},
+	}
+	for _, tc := range errTests {
+		t.Run(tc.name, func(t *testing.T) {
+			assertServerRequest(t, routes, tc)
 		})
 	}
 }

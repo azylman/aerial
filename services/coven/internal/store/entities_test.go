@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -97,7 +98,7 @@ func TestSQLStore_EntityGraphAndMatch(t *testing.T) {
 		{name: "MatchesAliasWordBoundary", text: "Check in with Al, please.", wantNames: []string{"Alice"}},
 		{name: "NoFalseSubstringHit", text: "We should always verify the build.", wantNames: []string{}},
 		{name: "ShortAliasIgnored", text: "Pick a good restaurant.", wantNames: []string{}},
-		{name: "MatchesMultipleEntities", text: "Ally and Bob are pairing today", wantNames: []string{"Alice", "Bob"}},
+		{name: "MatchesMultipleEntities", text: "Ally and Bob are pairing today", wantNames: []string{"Bob", "Alice"}},
 		{name: "EmptyText", text: "   ", wantNames: []string{}},
 	}
 
@@ -579,4 +580,97 @@ func TestSQLStore_GetEntityGraphSnapshot(t *testing.T) {
 		assert.Equal(t, "works_with", snap.Edges[0].Relation)
 		assert.Equal(t, "core infra", snap.Edges[0].Notes)
 	})
+}
+
+func TestSQLStore_EntityClosenessAndConsolidation(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := newTestDB(t)
+	s := NewSQLStore(db)
+
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Entities: []EntityUpsertInput{
+			{CanonicalName: "Charlie", Kind: "person", Aliases: []string{"Chas"}},
+			{CanonicalName: "Dana", Kind: "person", Summary: "Product lead"},
+			{CanonicalName: "Charles", Kind: "person", Summary: "Staff engineer", Aliases: []string{"Chuck"}},
+		},
+		Edges: []EntityEdgeUpsertInput{
+			{SourceName: "Charlie", TargetName: "Dana", Relation: "works_with", Notes: "primary"},
+			{SourceName: "Charles", TargetName: "Dana", Relation: "works_with", Notes: "dup"},
+			{SourceName: "Charles", TargetName: "Charlie", Relation: "alias_of"},
+		},
+		Facts: []EntityFactUpsertInput{
+			{EntityName: "Charlie", FactText: "Uses Go"},
+			{EntityName: "Charles", FactText: "Uses Go"},
+			{EntityName: "Charles", FactText: "Likes espresso"},
+		},
+	}))
+
+	// Bump Dana's closeness above Charlie so Dana sorts first.
+	for range 3 {
+		require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+			Entities: []EntityUpsertInput{{CanonicalName: "Dana"}},
+		}))
+	}
+
+	matched, err := s.MatchEntitiesInText(ctx, "Charlie and Dana are reviewing")
+	require.NoError(t, err)
+	require.Len(t, matched, 2)
+	assert.Equal(t, "Dana", matched[0].CanonicalName)
+	assert.Equal(t, "Charlie", matched[1].CanonicalName)
+	assert.Greater(t, matched[0].ClosenessScore, matched[1].ClosenessScore)
+
+	// FormatRelationshipContext sorts by closeness_score DESC even if passed unsorted.
+	formatted := FormatRelationshipContext([]MatchedEntity{matched[1], matched[0]})
+	assert.Less(t, strings.Index(formatted, "- Dana"), strings.Index(formatted, "- Charlie"))
+
+	items, err := s.ListEntitiesForConsolidation(ctx)
+	require.NoError(t, err)
+	require.Len(t, items, 3)
+	assert.Equal(t, "Dana", items[0].CanonicalName)
+
+	var charlieID, charlesID int64
+	for _, it := range items {
+		if it.CanonicalName == "Charlie" {
+			charlieID = it.ID
+		}
+		if it.CanonicalName == "Charles" {
+			charlesID = it.ID
+		}
+	}
+	require.Positive(t, charlieID)
+	require.Positive(t, charlesID)
+
+	require.NoError(t, s.MergeDuplicateEntities(ctx, charlieID, charlesID))
+
+	afterMerge, err := s.ListEntitiesForConsolidation(ctx)
+	require.NoError(t, err)
+	require.Len(t, afterMerge, 2)
+
+	// Chuck should now resolve to Charlie.
+	matchedAlias, err := s.MatchEntitiesInText(ctx, "Ask Chuck about espresso")
+	require.NoError(t, err)
+	require.Len(t, matchedAlias, 1)
+	assert.Equal(t, "Charlie", matchedAlias[0].CanonicalName)
+	assert.Len(t, matchedAlias[0].Facts, 2)
+
+	// Delete alias and verify it no longer matches.
+	require.NoError(t, s.DeleteEntityAlias(ctx, charlieID, "Chuck"))
+	afterDelete, err := s.MatchEntitiesInText(ctx, "Ask Chuck about espresso")
+	require.NoError(t, err)
+	assert.Empty(t, afterDelete)
+
+	// Validation errors.
+	assert.Error(t, s.MergeDuplicateEntities(ctx, 0, charlesID))
+	assert.Error(t, s.MergeDuplicateEntities(ctx, charlieID, charlieID))
+	assert.Error(t, s.MergeDuplicateEntities(ctx, 999999, charlesID))
+	assert.Error(t, s.MergeDuplicateEntities(ctx, charlieID, 999999))
+	assert.Error(t, s.DeleteEntityAlias(ctx, 0, "Chas"))
+	assert.Error(t, s.DeleteEntityAlias(ctx, charlieID, "   "))
+
+	// Empty table consolidation list.
+	emptyStore := NewSQLStore(newTestDB(t))
+	emptyItems, err := emptyStore.ListEntitiesForConsolidation(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, emptyItems)
 }
