@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"log/slog"
 	"net/http"
 	"regexp"
 	"slices"
@@ -29,7 +28,7 @@ func (u k8sBootstrapUpserter) UpsertSecret(ctx context.Context, _, _, key, value
 func statusSecretKeys() []string {
 	keys := []string{
 		discordBotTokenKey,
-		"GITHUB_APP_PRIVATE_KEY",
+		githubAppPrivateKeyKey,
 		"GOOGLE_OAUTH_CLIENT_SECRET",
 		"X_OAUTH_CLIENT_SECRET",
 		"HA_TOKEN",
@@ -113,10 +112,8 @@ func (s *Server) saveEngineAuth(ctx context.Context, credReq harness.SaveCredent
 	if err != nil {
 		return engineAuthOutcome{}, http.StatusBadRequest, err
 	}
-	if storage == storageInfisical && s.deps.K8s != nil {
-		if syncErr := s.deps.K8s.ForceSyncExternalSecret(ctx, "default", "eri-secret"); syncErr != nil {
-			slog.WarnContext(ctx, "force-sync eri-secret failed", "error", syncErr)
-		}
+	if storage == storageInfisical {
+		s.forceSyncExternalSecrets(ctx, "eri-secret", sharedExternalSecret)
 	}
 
 	outcome := engineAuthOutcome{

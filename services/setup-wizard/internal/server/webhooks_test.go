@@ -1035,3 +1035,85 @@ func TestServer_StoreAndHydrateGitHubAppHTMLURL(t *testing.T) {
 	assert.Equal(t, "pem-body", p.PrivateKeyPEM)
 	assert.Equal(t, "https://github.com/apps/aerial-test", pod2.storedAppHTMLURL)
 }
+
+func TestServer_Webhooks_ForceSyncExternalSecrets(t *testing.T) {
+	t.Parallel()
+
+	t.Run("resolveOrCreateWebhookSecret force-syncs when generating new secret", func(t *testing.T) {
+		t.Parallel()
+		inf := &fakeSecretReaderInfisical{}
+		inf.projectID = "proj-1"
+		inf.stored = map[string]string{}
+		k8s := &fakeK8s{}
+		s := NewServer(Deps{
+			Infisical:          inf,
+			InfisicalProjectID: "proj-1",
+			K8s:                k8s,
+		})
+
+		sec, created, status, err := s.resolveOrCreateWebhookSecret(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusOK, status)
+		assert.True(t, created)
+		assert.NotEmpty(t, sec)
+		assert.Equal(t, [][2]string{
+			{"default", "synapse-secret"},
+			{"default", "shared-secrets"},
+		}, k8s.forceSyncCalls)
+	})
+
+	t.Run("storeGitHubAppCreds force-syncs deduplicated github app and webhook secrets", func(t *testing.T) {
+		t.Parallel()
+		inf := &fakeSecretReaderInfisical{}
+		inf.projectID = "proj-1"
+		inf.stored = map[string]string{}
+		k8s := &fakeK8s{}
+		s := NewServer(Deps{
+			Infisical:          inf,
+			InfisicalProjectID: "proj-1",
+			K8s:                k8s,
+		})
+
+		err := s.storeGitHubAppCreds(t.Context(), githubapp.AppCredentials{
+			AppID:         42,
+			PEM:           "pem-body",
+			WebhookSecret: "wh-sec",
+		})
+		require.NoError(t, err)
+		assert.Equal(t, [][2]string{
+			{"default", "git-sync-secret"},
+			{"default", "coven-secret"},
+			{"default", "vanadis-secret"},
+			{"default", "synapse-secret"},
+			{"default", "setup-wizard-github-app"},
+			{"default", "shared-secrets"},
+		}, k8s.forceSyncCalls)
+	})
+
+	t.Run("storeGitHubAppCreds tolerates force-sync error", func(t *testing.T) {
+		t.Parallel()
+		inf := &fakeSecretReaderInfisical{}
+		inf.projectID = "proj-1"
+		inf.stored = map[string]string{}
+		k8s := &fakeK8s{forceSyncErr: errors.New("not found")}
+		s := NewServer(Deps{
+			Infisical:          inf,
+			InfisicalProjectID: "proj-1",
+			K8s:                k8s,
+		})
+
+		err := s.storeGitHubAppCreds(t.Context(), githubapp.AppCredentials{
+			AppID: 42,
+			PEM:   "pem-body",
+		})
+		require.NoError(t, err)
+		assert.Equal(t, [][2]string{
+			{"default", "git-sync-secret"},
+			{"default", "coven-secret"},
+			{"default", "vanadis-secret"},
+			{"default", "synapse-secret"},
+			{"default", "setup-wizard-github-app"},
+			{"default", "shared-secrets"},
+		}, k8s.forceSyncCalls)
+	})
+}

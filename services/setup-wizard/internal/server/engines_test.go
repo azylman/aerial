@@ -701,17 +701,23 @@ func TestServer_EnginesAuth_ForceSyncExternalSecret(t *testing.T) {
 		wantForceSyncs [][2]string
 	}{
 		{
-			name:           "infisical storage triggers eri-secret force-sync",
-			useInfisical:   true,
-			wantStorage:    "infisical",
-			wantForceSyncs: [][2]string{{"default", "eri-secret"}},
+			name:         "infisical storage triggers eri-secret and shared-secrets force-sync",
+			useInfisical: true,
+			wantStorage:  "infisical",
+			wantForceSyncs: [][2]string{
+				{"default", "eri-secret"},
+				{"default", "shared-secrets"},
+			},
 		},
 		{
-			name:           "infisical force-sync error still returns 200 OK",
-			useInfisical:   true,
-			forceSyncErr:   errors.New("externalsecrets.external-secrets.io \"eri-secret\" not found"),
-			wantStorage:    "infisical",
-			wantForceSyncs: [][2]string{{"default", "eri-secret"}},
+			name:         "infisical force-sync error still returns 200 OK",
+			useInfisical: true,
+			forceSyncErr: errors.New("externalsecrets.external-secrets.io \"eri-secret\" not found"),
+			wantStorage:  "infisical",
+			wantForceSyncs: [][2]string{
+				{"default", "eri-secret"},
+				{"default", "shared-secrets"},
+			},
 		},
 		{
 			name:         "bootstrap_secret storage does not force-sync",
