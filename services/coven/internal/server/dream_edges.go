@@ -27,6 +27,7 @@ const (
 	DefaultEdgeLLMMinEdges = 3
 
 	maxEdgeConsolidationPasses = 10
+	maxEdgeLLMCandidatePairs   = 25
 )
 
 type edgePairKey struct {
@@ -301,6 +302,18 @@ func consolidateEntityEdgesWithLLM(
 	if len(candidatePairs) == 0 {
 		return 0, nil
 	}
+	if len(candidatePairs) > maxEdgeLLMCandidatePairs {
+		slices.SortFunc(candidatePairs, func(a, b edgePairKey) int {
+			if c := cmp.Compare(len(byPair[b]), len(byPair[a])); c != 0 {
+				return c
+			}
+			if c := cmp.Compare(a.sourceID, b.sourceID); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.targetID, b.targetID)
+		})
+		candidatePairs = candidatePairs[:maxEdgeLLMCandidatePairs]
+	}
 
 	entitiesByID := make(map[int64]store.EntityGraphNode, len(entities))
 	for _, ent := range entities {
@@ -314,7 +327,8 @@ func consolidateEntityEdgesWithLLM(
 		if errors.Is(llmErr, eriwire.ErrRateLimited) {
 			return 0, llmErr
 		}
-		return 0, oops.In(errDomain).Wrapf(llmErr, "entity edge consolidation llm call failed")
+		log.Printf("[coven-edges] warning: entity edge consolidation llm call failed: %v", llmErr)
+		return 0, nil
 	}
 
 	parsed, parseErr := parseEdgeConsolidationLLMResponse(rawResp)

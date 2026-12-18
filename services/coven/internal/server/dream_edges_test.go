@@ -497,15 +497,53 @@ func TestConsolidateEntityEdges_LLMErrorAndFallbackPaths(t *testing.T) {
 		assert.Equal(t, 0, dropped)
 	})
 
-	t.Run("non-rate-limit llm error wraps and returns error", func(t *testing.T) {
+	t.Run("non-rate-limit llm error is best-effort", func(t *testing.T) {
 		t.Parallel()
 		st := &mockEdgeStore{snap: makeSnap()}
 		llm := func(_ context.Context, _ string) (string, error) {
 			return "", errors.New("upstream 500")
 		}
-		_, err := ConsolidateEntityEdges(t.Context(), st, makeOllama(), llm)
-		require.Error(t, err)
-		assert.ErrorContains(t, err, "upstream 500")
+		dropped, err := ConsolidateEntityEdges(t.Context(), st, makeOllama(), llm)
+		require.NoError(t, err)
+		assert.Equal(t, 0, dropped)
+	})
+
+	t.Run("caps candidate pairs by descending edge count", func(t *testing.T) {
+		t.Parallel()
+		edges := make([]store.EntityEdge, 0, (maxEdgeLLMCandidatePairs+2)*4)
+		var nextID int64 = 1
+		// Create maxEdgeLLMCandidatePairs + 2 directed pairs; the last pair has 4 edges so it must be prioritized.
+		for p := int64(1); p <= maxEdgeLLMCandidatePairs+2; p++ {
+			count := 3
+			if p == maxEdgeLLMCandidatePairs+2 {
+				count = 4
+			}
+			rels := []string{"rel_a", "rel_b", "rel_c", "rel_d"}
+			for i := range count {
+				edges = append(edges, store.EntityEdge{
+					ID:             nextID,
+					SourceEntityID: p,
+					TargetEntityID: 1000 + p,
+					Relation:       rels[i],
+				})
+				nextID++
+			}
+		}
+		st := &mockEdgeStore{snap: &store.EntityGraphSnapshot{Edges: edges}}
+		ollama := makeOllama()
+		ollama.vectors["rel d"] = vecAtAngle(270)
+
+		var gotPrompt string
+		llm := func(_ context.Context, prompt string) (string, error) {
+			gotPrompt = prompt
+			return `{"merges":[],"deletes":[]}`, nil
+		}
+		dropped, err := ConsolidateEntityEdges(t.Context(), st, ollama, llm)
+		require.NoError(t, err)
+		assert.Equal(t, 0, dropped)
+		// Prioritized 4-edge pair must be included; lowest-priority 3-edge pair (maxEdgeLLMCandidatePairs+1) must be excluded.
+		assert.Contains(t, gotPrompt, "Pair 27 -> 1027:")
+		assert.NotContains(t, gotPrompt, "Pair 26 -> 1026:")
 	})
 
 	t.Run("delete error propagates", func(t *testing.T) {
