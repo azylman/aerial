@@ -12,6 +12,7 @@ import {
   type EntityKindFilter,
   entityKindCounts,
   filterEntityGraph,
+  selectDefaultHubEntity,
 } from './graphLayout';
 import './entityGraph.css';
 
@@ -64,10 +65,17 @@ export default function EntityGraphView() {
     [filtered.entities, filtered.edges],
   );
 
+  const defaultHubId = useMemo(
+    () => selectDefaultHubEntity(filtered.entities, filtered.edges),
+    [filtered.entities, filtered.edges],
+  );
+
   const activeSelectedId = useMemo(() => {
-    if (selectedId === null) return null;
-    return filtered.entities.some((e) => e.id === selectedId) ? selectedId : null;
-  }, [selectedId, filtered.entities]);
+    if (selectedId !== null && filtered.entities.some((e) => e.id === selectedId)) {
+      return selectedId;
+    }
+    return defaultHubId;
+  }, [selectedId, filtered.entities, defaultHubId]);
 
   const selectedEntity = useMemo(
     () => (activeSelectedId === null ? null : filtered.entities.find((e) => e.id === activeSelectedId) ?? null),
@@ -200,6 +208,7 @@ export default function EntityGraphView() {
           <EntityGraphCanvas
             layout={layout}
             selectedId={activeSelectedId}
+            initialFocusId={defaultHubId}
             neighborhood={neighborhood}
             focusRequest={focusRequest}
             onSelectEntity={handleSelectEntity}

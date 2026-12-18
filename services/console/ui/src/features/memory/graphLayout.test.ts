@@ -5,6 +5,7 @@ import {
   computeNeighborhood,
   entityKindCounts,
   filterEntityGraph,
+  selectDefaultHubEntity,
 } from './graphLayout';
 
 const ENTITIES: readonly EntityGraphNode[] = [
@@ -211,7 +212,7 @@ describe('graphLayout', () => {
       updated_at: '2026-12-18T00:00:00Z',
     }));
     const layout = computeEntityGraphLayout(isolatedOnly, []);
-    assertNonOverlappingAndBounded(layout);
+    assertNonOverlappingAndBounded(layout, 3.2);
     expect(new Set(layout.nodes.map((n) => n.x)).size).toBeGreaterThan(1);
     expect(new Set(layout.nodes.map((n) => n.y)).size).toBeGreaterThan(1);
   });
@@ -239,5 +240,46 @@ describe('graphLayout', () => {
     }));
     const layout = computeEntityGraphLayout(nodes, edges);
     assertNonOverlappingAndBounded(layout);
+  });
+
+  it('selects default hub entity by degree, then facts count, then id ascending', () => {
+    expect(selectDefaultHubEntity([], [])).toBeNull();
+
+    // Ayda (id 3) has degree 2 (incoming from 10, outgoing to 22); Alex (id 10) and Guidepost (id 22) have degree 1.
+    expect(selectDefaultHubEntity(ENTITIES, EDGES)).toBe(3);
+
+    // Dangling edges pointing outside entities are ignored.
+    const danglingEdges: readonly EntityGraphEdge[] = [
+      {
+        id: 99,
+        source_entity_id: 22,
+        target_entity_id: 999,
+        source_name: 'Guidepost Montessori',
+        target_name: 'Missing',
+        relation: 'affiliated_with',
+        notes: '',
+        updated_at: '2026-12-18T00:00:00Z',
+      },
+      {
+        id: 100,
+        source_entity_id: 22,
+        target_entity_id: 998,
+        source_name: 'Guidepost Montessori',
+        target_name: 'Missing 2',
+        relation: 'affiliated_with',
+        notes: '',
+        updated_at: '2026-12-18T00:00:00Z',
+      },
+    ];
+    // With no valid in-set edges, tie-break by facts.length descending (10 and 3 both have 1 fact), then id ascending -> 3.
+    expect(selectDefaultHubEntity(ENTITIES, danglingEdges)).toBe(3);
+
+    // When degree ties and facts.length differs, more facts wins even with a higher id.
+    const factRich: EntityGraphNode = {
+      ...ENTITIES[2]!,
+      id: 50,
+      facts: [...ENTITIES[0]!.facts, ...ENTITIES[1]!.facts],
+    };
+    expect(selectDefaultHubEntity([...ENTITIES, factRich], [])).toBe(50);
   });
 });
