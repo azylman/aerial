@@ -548,6 +548,51 @@ func TestCovenDreamer_Dream_RateLimitAdvancesKeys(t *testing.T) {
 	require.Equal(t, llmKeys[1]+":a2", llmKeys[3])
 }
 
+func TestCovenDreamer_Dream_V3ConsolidatesEntityEdges(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	sqlStore := store.NewSQLStore(newTestDB(t))
+
+	require.NoError(t, sqlStore.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
+		Entities: []store.EntityUpsertInput{
+			{CanonicalName: "Alice", Kind: "person"},
+			{CanonicalName: "Bob", Kind: "person"},
+		},
+		Edges: []store.EntityEdgeUpsertInput{
+			{SourceName: "Alice", TargetName: "Bob", Relation: "friend", Notes: "lounge"},
+			{SourceName: "Alice", TargetName: "Bob", Relation: "close_friend", Notes: "peer"},
+		},
+	}))
+
+	// No LLMClient configured: deterministic edge consolidation requires only store + ollama.
+	worker := NewWorker(WorkerConfig{
+		Store: sqlStore,
+		Ollama: &mockEdgeOllama{
+			vectors: map[string][]float32{
+				"friend":       vecAtAngle(0),
+				"close friend": vecAtAngle(5),
+			},
+		},
+	})
+	dreamer := NewCovenDreamer(worker)
+
+	// Version 2 replay must NOT run consolidate-entity-edges.
+	hV2 := restatetest.NewObjectHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
+	require.NoError(t, dreamer.Dream(hV2.ObjCtx, DreamRequest{Version: 2}))
+	snapV2, err := sqlStore.GetEntityGraphSnapshot(ctx)
+	require.NoError(t, err)
+	assert.Len(t, snapV2.Edges, 2)
+
+	// Version 3 runs consolidate-entity-edges and merges the two synonymous edges.
+	hV3 := restatetest.NewObjectHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
+	require.NoError(t, dreamer.Dream(hV3.ObjCtx, DreamRequest{Version: currentDreamVersion}))
+	snapV3, err := sqlStore.GetEntityGraphSnapshot(ctx)
+	require.NoError(t, err)
+	require.Len(t, snapV3.Edges, 1)
+	assert.Equal(t, "friend", snapV3.Edges[0].Relation)
+	assert.Equal(t, "lounge; peer", snapV3.Edges[0].Notes)
+}
+
 func TestConsolidateProceduralSkills_PublishesPriorBatchesOnRateLimit(t *testing.T) {
 	t.Parallel()
 	db := newTestDB(t)

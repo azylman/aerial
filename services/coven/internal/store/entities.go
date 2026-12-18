@@ -1001,6 +1001,65 @@ func reassignEntityChildren(ctx context.Context, execDB DBTX, keepID, dropID int
 	return nil
 }
 
+// MergeDuplicateEntityEdges atomically updates notes on keepID and deletes dropIDs from entity_edges.
+func (s *SQLStore) MergeDuplicateEntityEdges(ctx context.Context, keepID int64, dropIDs []int64, mergedNotes string) error {
+	if err := s.checkDB(); err != nil {
+		return err
+	}
+	if keepID <= 0 {
+		return oops.In(errDomain).Errorf("keep_id must be positive")
+	}
+
+	seen := make(map[int64]struct{}, len(dropIDs))
+	filtered := make([]int64, 0, len(dropIDs))
+	for _, id := range dropIDs {
+		if id <= 0 || id == keepID {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		filtered = append(filtered, id)
+	}
+	if len(filtered) == 0 {
+		return nil
+	}
+
+	queryCtx, cancel := withTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	var tx *sql.Tx
+	execDB := s.db
+	if db, ok := s.db.(*sql.DB); ok {
+		var err error
+		tx, err = db.BeginTx(queryCtx, nil)
+		if err != nil {
+			return oops.In(errDomain).Wrapf(err, "failed to begin edge merge transaction")
+		}
+		defer func() {
+			if rbErr := tx.Rollback(); rbErr != nil && !errors.Is(rbErr, sql.ErrTxDone) {
+				_ = rbErr
+			}
+		}()
+		execDB = tx
+	}
+
+	if _, err := execDB.ExecContext(queryCtx, `UPDATE entity_edges SET notes = $1, updated_at = NOW() WHERE id = $2`, strings.TrimSpace(mergedNotes), keepID); err != nil {
+		return oops.In(errDomain).With("keep_id", keepID).Wrapf(err, "failed to update kept entity edge notes")
+	}
+	if _, err := execDB.ExecContext(queryCtx, `DELETE FROM entity_edges WHERE id = ANY($1)`, filtered); err != nil {
+		return oops.In(errDomain).With("keep_id", keepID).Wrapf(err, "failed to delete duplicate entity edges")
+	}
+
+	if tx != nil {
+		if err := tx.Commit(); err != nil {
+			return oops.In(errDomain).Wrapf(err, "failed to commit edge merge transaction")
+		}
+	}
+	return nil
+}
+
 // DeleteEntityAlias removes a specific alias from an entity.
 func (s *SQLStore) DeleteEntityAlias(ctx context.Context, entityID int64, alias string) error {
 	if err := s.checkDB(); err != nil {
