@@ -50,6 +50,8 @@ export interface CorePinUpdateInfo {
   readonly pinned: boolean;
   readonly current_commit?: string;
   readonly latest_commit?: string;
+  readonly next_commit?: string;
+  readonly pending_checkpoints?: number;
   readonly update_available: boolean;
   readonly changed_services?: readonly string[];
 }
@@ -65,6 +67,8 @@ export interface CorePinUpdateResult {
   readonly updated: boolean;
   readonly current_commit: string;
   readonly latest_commit: string;
+  readonly next_commit?: string;
+  readonly pending_checkpoints?: number;
   readonly changed_services?: readonly string[];
   readonly pr?: CorePinPRResult;
 }

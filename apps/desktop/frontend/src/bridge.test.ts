@@ -433,6 +433,8 @@ describe('defaultDesktopBridge', () => {
         pinned: true,
         current_commit: 'abc1234567890',
         latest_commit: 'def9876543210',
+        next_commit: '1122334455667',
+        pending_checkpoints: 2,
         update_available: true,
         changed_services: ['eri', 'synapse', ''],
       },
@@ -460,6 +462,8 @@ describe('defaultDesktopBridge', () => {
         pinned: true,
         current_commit: 'abc1234567890',
         latest_commit: 'def9876543210',
+        next_commit: '1122334455667',
+        pending_checkpoints: 2,
         update_available: true,
         changed_services: ['eri', 'synapse'],
       },
@@ -474,6 +478,8 @@ describe('defaultDesktopBridge', () => {
         updated: true,
         current_commit: 'abc1234567890',
         latest_commit: 'def9876543210',
+        next_commit: '1122334455667',
+        pending_checkpoints: 1,
         changed_services: ['eri'],
         pr: {
           number: 42,
@@ -494,6 +500,8 @@ describe('defaultDesktopBridge', () => {
         updated: true,
         current_commit: 'abc1234567890',
         latest_commit: 'def9876543210',
+        next_commit: '1122334455667',
+        pending_checkpoints: 1,
         changed_services: ['eri'],
         pr: {
           number: 42,
@@ -501,6 +509,71 @@ describe('defaultDesktopBridge', () => {
           branch: 'aerial/core-pin',
         },
       },
+    });
+  });
+
+  it('parses core pin checkpoint fields and omits zero or invalid values', () => {
+    expect(
+      parseCorePinUpdateInfo({
+        available: true,
+        pinned: true,
+        current_commit: 'abc1234',
+        latest_commit: 'def5678',
+        next_commit: '  ',
+        pending_checkpoints: 0,
+        update_available: true,
+      }),
+    ).toEqual({
+      available: true,
+      pinned: true,
+      current_commit: 'abc1234',
+      latest_commit: 'def5678',
+      update_available: true,
+    });
+
+    expect(
+      parseCorePinUpdateInfo({
+        available: true,
+        pinned: true,
+        next_commit: ' chk1234567 ',
+        pending_checkpoints: 3,
+        update_available: true,
+      }),
+    ).toEqual({
+      available: true,
+      pinned: true,
+      next_commit: 'chk1234567',
+      pending_checkpoints: 3,
+      update_available: true,
+    });
+
+    expect(
+      parseCorePinUpdateResult({
+        updated: true,
+        current_commit: 'abc1234',
+        latest_commit: 'def5678',
+        next_commit: '',
+        pending_checkpoints: -2,
+      }),
+    ).toEqual({
+      updated: true,
+      current_commit: 'abc1234',
+      latest_commit: 'def5678',
+    });
+
+    expect(
+      parseCorePinUpdateResult({
+        updated: true,
+        current_commit: 'abc1234',
+        latest_commit: 'def5678',
+        next_commit: 'chk9876543',
+        pending_checkpoints: 1.5,
+      }),
+    ).toEqual({
+      updated: true,
+      current_commit: 'abc1234',
+      latest_commit: 'def5678',
+      next_commit: 'chk9876543',
     });
   });
 });
