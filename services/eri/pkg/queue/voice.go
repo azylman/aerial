@@ -130,6 +130,30 @@ func (p *WorkerPool) persistVoiceTurnSession(ctx context.Context, deviceKey, con
 	}
 }
 
+const voiceCovenMatchTimeout = 500 * time.Millisecond
+
+func (p *WorkerPool) resolveVoiceRelationshipContext(ctx context.Context, prompt string) string {
+	if p == nil || p.appCfg == nil || strings.TrimSpace(prompt) == "" {
+		return ""
+	}
+	cur := p.appCfg.Current()
+	if cur == nil {
+		return ""
+	}
+	covenURL := strings.TrimRight(strings.TrimSpace(cur.CovenURL), "/")
+	if covenURL == "" {
+		return ""
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, voiceCovenMatchTimeout)
+	defer cancel()
+	_, relCtx, err := fetchCovenRelationshipContext(reqCtx, p.covenHTTPClient(), covenURL, prompt)
+	if err != nil {
+		log.Printf("[WorkerPool] Warning resolving voice relationship context: %v", err)
+		return ""
+	}
+	return relCtx
+}
+
 // ExecuteVoiceTurn synchronously executes a turn for voice queries.
 func (p *WorkerPool) ExecuteVoiceTurn(ctx context.Context, prompt, sessionID string, onStatus func(status string), onSentence ...func(sentence string)) (string, string, error) {
 	deviceKey, err := p.checkVoiceTurnReady(ctx, sessionID)
@@ -153,6 +177,9 @@ func (p *WorkerPool) ExecuteVoiceTurn(ctx context.Context, prompt, sessionID str
 	}
 
 	turnPrompt := prompt
+	if relCtx := p.resolveVoiceRelationshipContext(ctx, prompt); relCtx != "" {
+		turnPrompt = prependPromptLayer(turnPrompt, wrapPromptTag(relCtx, "<RELATIONSHIP_CONTEXT>", "</RELATIONSHIP_CONTEXT>"))
+	}
 	if reply, conv, handled, customErr := p.executeCustomVoiceRunner(ctx, turnPrompt, deviceKey, onStatus, sentenceCb); handled {
 		if conv != "" {
 			if customErr == nil {
