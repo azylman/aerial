@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -66,12 +67,27 @@ type EntityFact struct {
 
 // MatchedEntity is an entity matched in inbound text along with its edges and recent facts.
 type MatchedEntity struct {
-	ID            int64        `json:"id"`
-	CanonicalName string       `json:"canonical_name"`
-	Kind          string       `json:"kind"`
-	Summary       string       `json:"summary"`
-	Edges         []EntityEdge `json:"edges"`
-	Facts         []EntityFact `json:"facts"`
+	ID              int64        `json:"id"`
+	CanonicalName   string       `json:"canonical_name"`
+	Kind            string       `json:"kind"`
+	Summary         string       `json:"summary"`
+	ClosenessScore  float64      `json:"closeness_score,omitempty"`
+	LastMentionedAt time.Time    `json:"last_mentioned_at,omitempty"`
+	Edges           []EntityEdge `json:"edges"`
+	Facts           []EntityFact `json:"facts"`
+}
+
+// EntityConsolidationItem summarizes an entity for duplicate detection and consolidation.
+type EntityConsolidationItem struct {
+	ID              int64     `json:"id"`
+	CanonicalName   string    `json:"canonical_name"`
+	Kind            string    `json:"kind"`
+	Summary         string    `json:"summary"`
+	Aliases         []string  `json:"aliases"`
+	ClosenessScore  float64   `json:"closeness_score"`
+	LastMentionedAt time.Time `json:"last_mentioned_at"`
+	EdgeCount       int       `json:"edge_count"`
+	FactCount       int       `json:"fact_count"`
 }
 
 // EntityGraphNode represents a node in the full relational entity graph snapshot.
@@ -217,6 +233,9 @@ func (s *SQLStore) GetFactProvenance(ctx context.Context, factID int64) (*FactPr
 }
 
 func (s *SQLStore) queryEachRow(ctx context.Context, op, query string, scanFn func(*sql.Rows) error, args ...any) error {
+	if err := s.checkDB(); err != nil {
+		return err
+	}
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return oops.In(errDomain).Wrapf(err, "failed to query %s", op)
@@ -273,12 +292,14 @@ func (s *SQLStore) upsertEntity(ctx context.Context, name, kind, summary, source
 	if agent == "" {
 		agent = s.effectiveStack()
 	}
-	query := `INSERT INTO entities (canonical_name, kind, summary, source_agent)
-		VALUES ($1, $2, $3, $4)
+	query := `INSERT INTO entities (canonical_name, kind, summary, source_agent, closeness_score, last_mentioned_at)
+		VALUES ($1, $2, $3, $4, 1.0, NOW())
 		ON CONFLICT (LOWER(canonical_name)) DO UPDATE SET
 			kind = COALESCE(NULLIF(EXCLUDED.kind, ''), entities.kind),
 			summary = COALESCE(NULLIF(EXCLUDED.summary, ''), entities.summary),
 			source_agent = COALESCE(NULLIF(EXCLUDED.source_agent, ''), entities.source_agent),
+			closeness_score = entities.closeness_score + 1.0,
+			last_mentioned_at = NOW(),
 			updated_at = NOW()
 		RETURNING id`
 	var id int64
@@ -502,6 +523,7 @@ func (s *SQLStore) MatchEntitiesInText(ctx context.Context, text string) ([]Matc
 	for _, id := range matchedIDs {
 		results = append(results, *byID[id])
 	}
+	sortMatchedEntitiesByCloseness(results)
 	return results, nil
 }
 
@@ -573,6 +595,7 @@ func (s *SQLStore) QueryEntities(ctx context.Context, filter EntityQueryFilter) 
 	for _, id := range matchedIDs {
 		results = append(results, *byID[id])
 	}
+	sortMatchedEntitiesByCloseness(results)
 	return results, nil
 }
 
@@ -690,11 +713,13 @@ func (s *SQLStore) GetEntityGraphSnapshot(ctx context.Context) (*EntityGraphSnap
 func (s *SQLStore) loadAndMatchEntities(ctx context.Context, textLower string) (map[int64]*MatchedEntity, map[int64]struct{}, error) {
 	byID := make(map[int64]*MatchedEntity)
 	matchedSet := make(map[int64]struct{})
-	err := s.queryEachRow(ctx, "entities", `SELECT id, canonical_name, kind, summary FROM entities ORDER BY id ASC`, func(rows *sql.Rows) error {
+	err := s.queryEachRow(ctx, "entities", `SELECT id, canonical_name, kind, summary, closeness_score, last_mentioned_at FROM entities ORDER BY closeness_score DESC, last_mentioned_at DESC, id ASC`, func(rows *sql.Rows) error {
 		var m MatchedEntity
-		if err := rows.Scan(&m.ID, &m.CanonicalName, &m.Kind, &m.Summary); err != nil {
+		var lastMentioned FactTime
+		if err := rows.Scan(&m.ID, &m.CanonicalName, &m.Kind, &m.Summary, &m.ClosenessScore, &lastMentioned); err != nil {
 			return err
 		}
+		m.LastMentionedAt = lastMentioned.Time
 		m.Edges = []EntityEdge{}
 		m.Facts = []EntityFact{}
 		byID[m.ID] = &m
@@ -784,14 +809,228 @@ func (s *SQLStore) attachMatchedFacts(ctx context.Context, matchedIDs []int64, b
 	}, matchedIDs, maxFactsPerEntityMatch)
 }
 
+func sortMatchedEntitiesByCloseness(entities []MatchedEntity) {
+	slices.SortStableFunc(entities, func(a, b MatchedEntity) int {
+		if c := cmp.Compare(b.ClosenessScore, a.ClosenessScore); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(b.LastMentionedAt.UnixNano(), a.LastMentionedAt.UnixNano()); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+}
+
+// ListEntitiesForConsolidation returns entities with aliases and edge/fact counts ordered by closeness.
+func (s *SQLStore) ListEntitiesForConsolidation(ctx context.Context) ([]EntityConsolidationItem, error) {
+	queryCtx, cancel := withTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	const entityQuery = `SELECT e.id, e.canonical_name, e.kind, e.summary, e.closeness_score, e.last_mentioned_at,
+		(SELECT COUNT(*) FROM entity_edges ee WHERE ee.source_entity_id = e.id OR ee.target_entity_id = e.id) AS edge_count,
+		(SELECT COUNT(*) FROM entity_facts ef WHERE ef.entity_id = e.id) AS fact_count,
+		COALESCE((SELECT string_agg(ea.alias, E'\x1f' ORDER BY ea.alias ASC) FROM entity_aliases ea WHERE ea.entity_id = e.id), '') AS aliases_joined
+		FROM entities e
+		ORDER BY e.closeness_score DESC, e.last_mentioned_at DESC, e.id ASC`
+
+	items := make([]EntityConsolidationItem, 0)
+	if err := s.queryEachRow(queryCtx, "entities for consolidation", entityQuery, func(rows *sql.Rows) error {
+		var item EntityConsolidationItem
+		var lastMentioned FactTime
+		var aliasesJoined string
+		if err := rows.Scan(
+			&item.ID, &item.CanonicalName, &item.Kind, &item.Summary,
+			&item.ClosenessScore, &lastMentioned, &item.EdgeCount, &item.FactCount, &aliasesJoined,
+		); err != nil {
+			return err
+		}
+		item.LastMentionedAt = lastMentioned.Time
+		if aliasesJoined != "" {
+			item.Aliases = strings.Split(aliasesJoined, "\x1f")
+		} else {
+			item.Aliases = []string{}
+		}
+		items = append(items, item)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+
+	return items, nil
+}
+
+// MergeDuplicateEntities transactionally merges dropID into keepID, reassigning aliases, edges, and facts.
+func (s *SQLStore) MergeDuplicateEntities(ctx context.Context, keepID, dropID int64) error {
+	if err := s.checkDB(); err != nil {
+		return err
+	}
+	if keepID <= 0 || dropID <= 0 {
+		return oops.In(errDomain).Errorf("keep_id and drop_id must be positive")
+	}
+	if keepID == dropID {
+		return oops.In(errDomain).Errorf("keep_id and drop_id must be distinct")
+	}
+
+	queryCtx, cancel := withTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	var tx *sql.Tx
+	execDB := s.db
+	if db, ok := s.db.(*sql.DB); ok {
+		var err error
+		tx, err = db.BeginTx(queryCtx, nil)
+		if err != nil {
+			return oops.In(errDomain).Wrapf(err, "failed to begin merge transaction")
+		}
+		defer func() {
+			if rbErr := tx.Rollback(); rbErr != nil && !errors.Is(rbErr, sql.ErrTxDone) {
+				_ = rbErr
+			}
+		}()
+		execDB = tx
+	}
+
+	var keepName, dropName, keepSummary, dropSummary string
+	var dropCloseness float64
+	var dropLastMentioned FactTime
+	if err := execDB.QueryRowContext(queryCtx, `SELECT canonical_name, summary FROM entities WHERE id = $1`, keepID).Scan(&keepName, &keepSummary); err != nil {
+		return oops.In(errDomain).With("keep_id", keepID).Wrapf(err, "failed to load keep entity")
+	}
+	if err := execDB.QueryRowContext(queryCtx, `SELECT canonical_name, summary, closeness_score, last_mentioned_at FROM entities WHERE id = $1`, dropID).Scan(&dropName, &dropSummary, &dropCloseness, &dropLastMentioned); err != nil {
+		return oops.In(errDomain).With("drop_id", dropID).Wrapf(err, "failed to load drop entity")
+	}
+
+	if err := reassignEntityChildren(queryCtx, execDB, keepID, dropID, keepName, dropName); err != nil {
+		return err
+	}
+
+	// Merge closeness, last_mentioned_at, and fallback summary on keepID.
+	mergedSummary := strings.TrimSpace(keepSummary)
+	if mergedSummary == "" {
+		mergedSummary = strings.TrimSpace(dropSummary)
+	}
+	if _, err := execDB.ExecContext(queryCtx, `UPDATE entities
+		SET summary = $1,
+		    closeness_score = closeness_score + $2,
+		    last_mentioned_at = GREATEST(last_mentioned_at, $3),
+		    updated_at = NOW()
+		WHERE id = $4`, mergedSummary, dropCloseness, dropLastMentioned.Time, keepID); err != nil {
+		return oops.In(errDomain).Wrapf(err, "failed to update kept entity during merge")
+	}
+
+	if _, err := execDB.ExecContext(queryCtx, `DELETE FROM entities WHERE id = $1`, dropID); err != nil {
+		return oops.In(errDomain).With("drop_id", dropID).Wrapf(err, "failed to delete dropped entity")
+	}
+
+	if tx != nil {
+		if err := tx.Commit(); err != nil {
+			return oops.In(errDomain).Wrapf(err, "failed to commit merge transaction")
+		}
+	}
+	return nil
+}
+
+func reassignEntityChildren(ctx context.Context, execDB DBTX, keepID, dropID int64, keepName, dropName string) error {
+	if _, err := execDB.ExecContext(ctx, `UPDATE entity_aliases SET entity_id = $1 WHERE entity_id = $2`, keepID, dropID); err != nil {
+		return oops.In(errDomain).With("keep_id", keepID).With("drop_id", dropID).Wrapf(err, "failed to reassign entity aliases")
+	}
+	if utf8.RuneCountInString(strings.TrimSpace(dropName)) >= minMatchTermRunes && !strings.EqualFold(strings.TrimSpace(dropName), strings.TrimSpace(keepName)) {
+		if _, err := execDB.ExecContext(ctx, `INSERT INTO entity_aliases (entity_id, alias) VALUES ($1, $2) ON CONFLICT (LOWER(alias)) DO NOTHING`, keepID, strings.TrimSpace(dropName)); err != nil {
+			return oops.In(errDomain).With("alias", dropName).Wrapf(err, "failed to preserve dropped canonical name as alias")
+		}
+	}
+
+	steps := []struct {
+		op    string
+		query string
+	}{
+		{
+			op:    "remove mutual edges during merge",
+			query: `DELETE FROM entity_edges WHERE (source_entity_id = $1 AND target_entity_id = $2) OR (source_entity_id = $2 AND target_entity_id = $1)`,
+		},
+		{
+			op: "deduplicate outgoing edges during merge",
+			query: `DELETE FROM entity_edges d
+				WHERE d.source_entity_id = $2
+				  AND EXISTS (
+				      SELECT 1 FROM entity_edges k
+				      WHERE k.source_entity_id = $1
+				        AND k.target_entity_id = d.target_entity_id
+				        AND LOWER(k.relation) = LOWER(d.relation)
+				  )`,
+		},
+		{
+			op:    "reassign outgoing edges during merge",
+			query: `UPDATE entity_edges SET source_entity_id = $1, updated_at = NOW() WHERE source_entity_id = $2`,
+		},
+		{
+			op: "deduplicate incoming edges during merge",
+			query: `DELETE FROM entity_edges d
+				WHERE d.target_entity_id = $2
+				  AND EXISTS (
+				      SELECT 1 FROM entity_edges k
+				      WHERE k.target_entity_id = $1
+				        AND k.source_entity_id = d.source_entity_id
+				        AND LOWER(k.relation) = LOWER(d.relation)
+				  )`,
+		},
+		{
+			op:    "reassign incoming edges during merge",
+			query: `UPDATE entity_edges SET target_entity_id = $1, updated_at = NOW() WHERE target_entity_id = $2`,
+		},
+		{
+			op: "deduplicate entity facts during merge",
+			query: `DELETE FROM entity_facts d
+				WHERE d.entity_id = $2
+				  AND EXISTS (
+				      SELECT 1 FROM entity_facts k
+				      WHERE k.entity_id = $1 AND LOWER(k.fact_text) = LOWER(d.fact_text)
+				  )`,
+		},
+		{
+			op:    "reassign entity facts during merge",
+			query: `UPDATE entity_facts SET entity_id = $1, updated_at = NOW() WHERE entity_id = $2`,
+		},
+	}
+
+	for _, step := range steps {
+		if _, err := execDB.ExecContext(ctx, step.query, keepID, dropID); err != nil {
+			return oops.In(errDomain).Wrapf(err, "failed to %s", step.op)
+		}
+	}
+	return nil
+}
+
+// DeleteEntityAlias removes a specific alias from an entity.
+func (s *SQLStore) DeleteEntityAlias(ctx context.Context, entityID int64, alias string) error {
+	if err := s.checkDB(); err != nil {
+		return err
+	}
+	trimmed := strings.TrimSpace(alias)
+	if entityID <= 0 || trimmed == "" {
+		return oops.In(errDomain).Errorf("entity_id must be positive and alias must be non-empty")
+	}
+	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	if _, err := s.db.ExecContext(queryCtx, `DELETE FROM entity_aliases WHERE entity_id = $1 AND LOWER(alias) = LOWER($2)`, entityID, trimmed); err != nil {
+		return oops.In(errDomain).With("entity_id", entityID).With("alias", trimmed).Wrapf(err, "failed to delete entity alias")
+	}
+	return nil
+}
+
 // FormatRelationshipContext renders matched entities into a compact block ready for <RELATIONSHIP_CONTEXT> injection.
 // Returns an empty string when entities is empty.
 func FormatRelationshipContext(entities []MatchedEntity) string {
 	if len(entities) == 0 {
 		return ""
 	}
+	sorted := make([]MatchedEntity, len(entities))
+	copy(sorted, entities)
+	sortMatchedEntitiesByCloseness(sorted)
+
 	var b strings.Builder
-	for i, ent := range entities {
+	for i, ent := range sorted {
 		if i > 0 {
 			b.WriteByte('\n')
 		}
