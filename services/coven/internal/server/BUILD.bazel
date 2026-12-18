@@ -5,6 +5,8 @@ go_library(
     name = "server",
     srcs = [
         "app.go",
+        "calendar_client.go",
+        "calendar_ingest.go",
         "dream_alignment.go",
         "dream_calibration.go",
         "dream_entities.go",
@@ -60,6 +62,8 @@ go_test(
     name = "server_test",
     srcs = [
         "app_test.go",
+        "calendar_client_test.go",
+        "calendar_ingest_test.go",
         "consolidation_test.go",
         "dream_passes_test.go",
         "email_backfill_test.go",
