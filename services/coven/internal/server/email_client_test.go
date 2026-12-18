@@ -246,3 +246,14 @@ Thread ID: t-bad-date`,
 		})
 	}
 }
+
+func TestParseGmailThreadResponse_NoBlankLineBeforeBody(t *testing.T) {
+	t.Parallel()
+
+	raw := "=== Message 1 ===\nFrom: alice@example.com\nImmediate body line without blank separator."
+	thread := parseGmailThreadResponse(raw, "thr-fallback")
+	assert.Equal(t, "thr-fallback", thread.ThreadID)
+	require.Len(t, thread.Messages, 1)
+	assert.Equal(t, "alice@example.com", thread.Messages[0].From)
+	assert.Equal(t, "Immediate body line without blank separator.", thread.Messages[0].Body)
+}

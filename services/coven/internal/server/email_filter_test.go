@@ -61,6 +61,16 @@ func TestShouldDropInboundSender(t *testing.T) {
 			wantDrop:   false,
 		},
 		{
+			name:       "malformed header without angle brackets uses bare token",
+			fromHeader: "Broken (Name) noreply@fallback.example",
+			wantDrop:   true,
+		},
+		{
+			name:       "malformed header without at sign not dropped",
+			fromHeader: "Just A Name",
+			wantDrop:   false,
+		},
+		{
 			name:       "custom prefix and domain override",
 			fromHeader: "Bot <digest@custom-bulk.example>",
 			cfg: EmailFilterConfig{
@@ -190,6 +200,23 @@ func TestSanitizeAndFenceThread_BoundsToMostRecent(t *testing.T) {
 
 	nilGot := SanitizeAndFenceThread(nil, 0)
 	assert.Equal(t, emailFenceBegin+"\n"+emailFenceEnd, nilGot)
+
+	tinyGot := SanitizeAndFenceThread(thread, 10)
+	assert.Equal(t, emailFenceBegin+"\n"+emailFenceEnd, tinyGot)
+
+	singleLong := &EmailThread{
+		ThreadID: "thr-trunc",
+		Messages: []EmailThreadMessage{
+			{
+				From: "sender@example.com",
+				Body: strings.Repeat("é", 80),
+			},
+		},
+	}
+	truncGot := SanitizeAndFenceThread(singleLong, 100)
+	assert.LessOrEqual(t, len(truncGot), 100)
+	assert.True(t, strings.HasPrefix(truncGot, emailFenceBegin+"\n"))
+	assert.True(t, strings.HasSuffix(truncGot, "\n"+emailFenceEnd))
 }
 
 func TestFilterInboundEntityUpdates_PreservesKindAndBlocksNewEntities(t *testing.T) {
@@ -285,8 +312,8 @@ func TestDeduplicateAndRankEmailThreads(t *testing.T) {
 		"thr-seen": "m-sent-2",
 	}
 
-	got := DeduplicateAndRankEmailThreads(sent, inbox, seen, 3)
-	require.Len(t, got, 3)
+	got := DeduplicateAndRankEmailThreads(sent, inbox, seen, 4)
+	require.Len(t, got, 4)
 
 	// thr-shared is IsSent=true (OR'd from sent query) with latest message from inbox (t3).
 	assert.Equal(t, EmailCandidate{
@@ -310,4 +337,15 @@ func TestDeduplicateAndRankEmailThreads(t *testing.T) {
 		LatestDate:      t2,
 		IsSent:          true,
 	}, got[2])
+
+	// Inbox-only thread sorts after sent threads even with a newer timestamp.
+	assert.Equal(t, EmailCandidate{
+		ThreadID:        "thr-inbox-1",
+		LatestMessageID: "m-inbox-only",
+		LatestDate:      t3,
+		IsSent:          false,
+	}, got[3])
+
+	capped := DeduplicateAndRankEmailThreads(sent, inbox, seen, 2)
+	assert.Len(t, capped, 2)
 }
