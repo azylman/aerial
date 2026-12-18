@@ -74,6 +74,25 @@ type MatchedEntity struct {
 	Facts         []EntityFact `json:"facts"`
 }
 
+// EntityGraphNode represents a node in the full relational entity graph snapshot.
+type EntityGraphNode struct {
+	ID            int64        `json:"id"`
+	CanonicalName string       `json:"canonical_name"`
+	Kind          string       `json:"kind"`
+	Summary       string       `json:"summary"`
+	SourceAgent   string       `json:"source_agent,omitempty"`
+	Aliases       []string     `json:"aliases"`
+	Facts         []EntityFact `json:"facts"`
+	UpdatedAt     time.Time    `json:"updated_at"`
+}
+
+// EntityGraphSnapshot represents the full relational entity graph for visualization.
+type EntityGraphSnapshot struct {
+	Entities []EntityGraphNode `json:"entities"`
+	Edges    []EntityEdge      `json:"edges"`
+	Status   string            `json:"status,omitempty"`
+}
+
 // EntityQueryFilter defines optional filters for querying the relational entity graph.
 type EntityQueryFilter struct {
 	Query string
@@ -555,6 +574,117 @@ func (s *SQLStore) QueryEntities(ctx context.Context, filter EntityQueryFilter) 
 		results = append(results, *byID[id])
 	}
 	return results, nil
+}
+
+// GetEntityGraphSnapshot returns the full relational entity graph (nodes with aliases and
+// up to maxFactsPerEntityMatch recent facts, plus all directed edges).
+func (s *SQLStore) GetEntityGraphSnapshot(ctx context.Context) (*EntityGraphSnapshot, error) {
+	if err := s.checkDB(); err != nil {
+		return nil, err
+	}
+
+	queryCtx, cancel := withTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	nodes := make([]EntityGraphNode, 0)
+	byID := make(map[int64]int)
+	const entityQuery = `SELECT id, canonical_name, kind, summary, COALESCE(source_agent, ''), updated_at
+		FROM entities
+		ORDER BY id ASC`
+	if err := s.queryEachRow(queryCtx, "entities", entityQuery, func(rows *sql.Rows) error {
+		var node EntityGraphNode
+		var updatedAt FactTime
+		if err := rows.Scan(&node.ID, &node.CanonicalName, &node.Kind, &node.Summary, &node.SourceAgent, &updatedAt); err != nil {
+			return err
+		}
+		node.Aliases = []string{}
+		node.Facts = []EntityFact{}
+		node.UpdatedAt = updatedAt.Time
+		byID[node.ID] = len(nodes)
+		nodes = append(nodes, node)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+
+	if len(nodes) == 0 {
+		return &EntityGraphSnapshot{
+			Entities: nodes,
+			Edges:    []EntityEdge{},
+			Status:   "ok",
+		}, nil
+	}
+
+	const aliasQuery = `SELECT entity_id, alias FROM entity_aliases ORDER BY alias ASC`
+	if err := s.queryEachRow(queryCtx, "entity aliases", aliasQuery, func(rows *sql.Rows) error {
+		var entityID int64
+		var alias string
+		if err := rows.Scan(&entityID, &alias); err != nil {
+			return err
+		}
+		if idx, ok := byID[entityID]; ok {
+			nodes[idx].Aliases = append(nodes[idx].Aliases, alias)
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+
+	const factQuery = `WITH ranked AS (
+		SELECT id, entity_id, fact_id, fact_text, source_thread_id, created_at, updated_at,
+		       ROW_NUMBER() OVER (PARTITION BY entity_id ORDER BY updated_at DESC, id DESC) AS rn
+		FROM entity_facts
+	)
+	SELECT id, entity_id, fact_id, fact_text, source_thread_id, created_at, updated_at
+	FROM ranked
+	WHERE rn <= $1
+	ORDER BY entity_id ASC, rn ASC`
+	if err := s.queryEachRow(queryCtx, "entity facts", factQuery, func(rows *sql.Rows) error {
+		var ef EntityFact
+		var fid sql.NullInt64
+		var createdAt, updatedAt FactTime
+		if err := rows.Scan(&ef.ID, &ef.EntityID, &fid, &ef.FactText, &ef.SourceThreadID, &createdAt, &updatedAt); err != nil {
+			return err
+		}
+		if fid.Valid {
+			v := fid.Int64
+			ef.FactID = &v
+		}
+		ef.CreatedAt = createdAt.Time
+		ef.UpdatedAt = updatedAt.Time
+		if idx, ok := byID[ef.EntityID]; ok {
+			ef.EntityName = nodes[idx].CanonicalName
+			nodes[idx].Facts = append(nodes[idx].Facts, ef)
+		}
+		return nil
+	}, maxFactsPerEntityMatch); err != nil {
+		return nil, err
+	}
+
+	edges := make([]EntityEdge, 0)
+	const edgeQuery = `SELECT ee.id, ee.source_entity_id, ee.target_entity_id, src.canonical_name, dst.canonical_name, ee.relation, ee.notes, ee.updated_at
+		FROM entity_edges ee
+		JOIN entities src ON src.id = ee.source_entity_id
+		JOIN entities dst ON dst.id = ee.target_entity_id
+		ORDER BY ee.updated_at DESC, ee.id ASC`
+	if err := s.queryEachRow(queryCtx, "entity edges", edgeQuery, func(rows *sql.Rows) error {
+		var e EntityEdge
+		var updatedAt FactTime
+		if err := rows.Scan(&e.ID, &e.SourceEntityID, &e.TargetEntityID, &e.SourceName, &e.TargetName, &e.Relation, &e.Notes, &updatedAt); err != nil {
+			return err
+		}
+		e.UpdatedAt = updatedAt.Time
+		edges = append(edges, e)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+
+	return &EntityGraphSnapshot{
+		Entities: nodes,
+		Edges:    edges,
+		Status:   "ok",
+	}, nil
 }
 
 func (s *SQLStore) loadAndMatchEntities(ctx context.Context, textLower string) (map[int64]*MatchedEntity, map[int64]struct{}, error) {

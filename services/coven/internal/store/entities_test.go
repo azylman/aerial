@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -374,6 +375,8 @@ func TestSQLStore_Entities_ClosedPool(t *testing.T) {
 	assert.Error(t, err)
 	_, err = s.QueryEntities(context.Background(), EntityQueryFilter{Query: "Alice"})
 	assert.Error(t, err)
+	_, err = s.GetEntityGraphSnapshot(context.Background())
+	assert.Error(t, err)
 	_, err = s.GetFactProvenance(context.Background(), 1)
 	assert.Error(t, err)
 
@@ -383,6 +386,8 @@ func TestSQLStore_Entities_ClosedPool(t *testing.T) {
 	_, err = nilStore.MatchEntitiesInText(context.Background(), "Alice")
 	assert.Error(t, err)
 	_, err = nilStore.QueryEntities(context.Background(), EntityQueryFilter{Query: "Alice"})
+	assert.Error(t, err)
+	_, err = nilStore.GetEntityGraphSnapshot(context.Background())
 	assert.Error(t, err)
 	_, err = nilStore.GetFactProvenance(context.Background(), 1)
 	assert.Error(t, err)
@@ -479,8 +484,99 @@ func TestSQLStore_Entities_QueryFailures(t *testing.T) {
 
 		_, err = s.MatchEntitiesInText(ctx, "Alice")
 		assert.Error(t, err)
+		_, err = s.GetEntityGraphSnapshot(ctx)
+		assert.Error(t, err)
 		assert.Error(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
 			Entities: []EntityUpsertInput{{CanonicalName: "Alice", Aliases: []string{"Al"}}},
 		}))
+	})
+}
+
+func TestSQLStore_GetEntityGraphSnapshot(t *testing.T) {
+	t.Parallel()
+
+	t.Run("EmptyGraphSerializesSlices", func(t *testing.T) {
+		t.Parallel()
+		db := newTestDB(t)
+		s := NewSQLStore(db)
+
+		snap, err := s.GetEntityGraphSnapshot(t.Context())
+		require.NoError(t, err)
+		require.NotNil(t, snap)
+		assert.NotNil(t, snap.Entities)
+		assert.Empty(t, snap.Entities)
+		assert.NotNil(t, snap.Edges)
+		assert.Empty(t, snap.Edges)
+		assert.Equal(t, "ok", snap.Status)
+
+		raw, err := json.Marshal(snap)
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"entities":[],"edges":[],"status":"ok"}`, string(raw))
+	})
+
+	t.Run("PopulatedGraphTruncatesFactsAndOrders", func(t *testing.T) {
+		t.Parallel()
+		db := newTestDB(t)
+		s := NewSQLStore(db)
+		ctx := t.Context()
+
+		factID, err := s.InsertFactWithProvenance(ctx, "Alice prefers matcha", angleEmbedding(0), "aerial", "thread-1", nil)
+		require.NoError(t, err)
+
+		require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+			Entities: []EntityUpsertInput{
+				{
+					CanonicalName: "Alice",
+					Kind:          "person",
+					Summary:       "Platform lead",
+					SourceAgent:   "aerial",
+					Aliases:       []string{"Ally", "Al"},
+				},
+				{
+					CanonicalName: "Bob",
+					Kind:          "person",
+					Summary:       "Infra architect",
+					SourceAgent:   "aerial",
+				},
+			},
+			Edges: []EntityEdgeUpsertInput{
+				{SourceName: "Alice", TargetName: "Bob", Relation: "works_with", Notes: "core infra"},
+			},
+			Facts: []EntityFactUpsertInput{
+				{EntityName: "Alice", FactID: &factID, FactText: "Prefers matcha", SourceThreadID: "thread-1"},
+				{EntityName: "Alice", FactText: "Fact 2"},
+				{EntityName: "Alice", FactText: "Fact 3"},
+				{EntityName: "Alice", FactText: "Fact 4"},
+				{EntityName: "Alice", FactText: "Fact 5"},
+				{EntityName: "Alice", FactText: "Fact 6"},
+			},
+		}))
+
+		snap, err := s.GetEntityGraphSnapshot(ctx)
+		require.NoError(t, err)
+		require.Len(t, snap.Entities, 2)
+		assert.Equal(t, "ok", snap.Status)
+
+		alice := snap.Entities[0]
+		assert.Equal(t, "Alice", alice.CanonicalName)
+		assert.Equal(t, "person", alice.Kind)
+		assert.Equal(t, "Platform lead", alice.Summary)
+		assert.Equal(t, "aerial", alice.SourceAgent)
+		assert.Equal(t, []string{"Al", "Ally"}, alice.Aliases)
+		assert.Len(t, alice.Facts, maxFactsPerEntityMatch)
+		assert.False(t, alice.UpdatedAt.IsZero())
+
+		bob := snap.Entities[1]
+		assert.Equal(t, "Bob", bob.CanonicalName)
+		assert.NotNil(t, bob.Aliases)
+		assert.Empty(t, bob.Aliases)
+		assert.NotNil(t, bob.Facts)
+		assert.Empty(t, bob.Facts)
+
+		require.Len(t, snap.Edges, 1)
+		assert.Equal(t, "Alice", snap.Edges[0].SourceName)
+		assert.Equal(t, "Bob", snap.Edges[0].TargetName)
+		assert.Equal(t, "works_with", snap.Edges[0].Relation)
+		assert.Equal(t, "core infra", snap.Edges[0].Notes)
 	})
 }
