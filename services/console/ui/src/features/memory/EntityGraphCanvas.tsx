@@ -1,4 +1,4 @@
-import { type KeyboardEvent, memo, type PointerEvent, useCallback, useEffect, useRef, useState, type WheelEvent } from 'react';
+import { type KeyboardEvent, memo, type PointerEvent, useCallback, useEffect, useRef, useState } from 'react';
 import {
   type EntityGraphLayout,
   type EntityNeighborhood,
@@ -162,13 +162,21 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
     setDragging(false);
   }, []);
 
-  const handleWheel = useCallback((e: WheelEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
-    setViewport((prev) => ({
-      ...prev,
-      scale: clampZoom(prev.scale * factor),
-    }));
+  useEffect(() => {
+    const el = containerRef.current;
+    if (el === null) return;
+    const onWheel = (e: WheelEvent): void => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
+      setViewport((prev) => ({
+        ...prev,
+        scale: clampZoom(prev.scale * factor),
+      }));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+    };
   }, []);
 
   const handleNodeKeyDown = useCallback(
@@ -192,7 +200,6 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
-      onWheel={handleWheel}
     >
       <div className="entity-graph-zoom-toolbar" role="toolbar" aria-label="Graph zoom controls">
         <button

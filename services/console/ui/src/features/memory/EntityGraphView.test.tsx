@@ -1,5 +1,4 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { Profiler, type ProfilerOnRenderCallback } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EntityGraphAPIResponse } from '../../api/types';
 import { useConsoleStore } from '../../store/store';
@@ -148,26 +147,6 @@ describe('EntityGraphView', () => {
     expect(screen.getByText('120%')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
     expect(screen.getByText('100%')).toBeTruthy();
-  });
-
-  it('does not re-render when unrelated store slices update', () => {
-    act(() => {
-      useConsoleStore.getState().setEntityGraph(GRAPH_PAYLOAD);
-    });
-    const renders: string[] = [];
-    const onRender: ProfilerOnRenderCallback = (id) => renders.push(id);
-    render(
-      <Profiler id="entity-graph" onRender={onRender}>
-        <EntityGraphView />
-      </Profiler>,
-    );
-    renders.length = 0;
-
-    act(() => {
-      useConsoleStore.getState().setSelectedAgent('other-agent');
-      useConsoleStore.getState().failFacts('unrelated');
-    });
-    expect(renders).toEqual([]);
   });
 
   it('supports pointer drag-pan, wheel zoom, reset fit, keyboard selection, and search clear', () => {

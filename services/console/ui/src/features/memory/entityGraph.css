@@ -59,6 +59,7 @@
   overflow: hidden;
   min-height: 540px;
   touch-action: none;
+  overscroll-behavior: contain;
   cursor: grab;
   user-select: none;
 }
