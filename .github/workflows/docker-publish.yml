@@ -294,6 +294,7 @@ jobs:
           AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
           CHANGED_JSON=$(printf '%s' "${MATRIX_JSON:-[]}" | jq -c '[.[].service]')
           LOCKFILE_SCRIPT="${PWD}/scripts/core-images-lockfile.cjs"
+          CHECKPOINTS_FILE="${PWD}/services/eri/pkg/db/checkpoints.json"
 
           git -C "$WORK_DIR" init -q
           git -C "$WORK_DIR" remote add origin "$REPO_URL"
@@ -312,6 +313,7 @@ jobs:
               --prev "${WORK_DIR}/core-images.json" \
               --commit "${SHA}" \
               --changed-json "${CHANGED_JSON}" \
+              --checkpoints-file "${CHECKPOINTS_FILE}" \
               --out "${WORK_DIR}/core-images.json"
 
             git -C "$WORK_DIR" add core-images.json

@@ -579,3 +579,85 @@ func TestHandleApplyCorePinUpdate_ErrorPaths(t *testing.T) {
 		})
 	}
 }
+
+func TestHandleCorePinUpdate_CheckpointHopping(t *testing.T) {
+	t.Parallel()
+
+	snap := CorePinSnapshot{
+		Commit: testCoreSHA3,
+		Tags: map[string]string{
+			"TAG_AERIAL_ERI":         testCoreSHA3,
+			"TAG_AERIAL_ERI_RESTATE": testCoreSHA3,
+		},
+		Checkpoints: []CorePinCheckpoint{
+			{
+				Commit: testCoreSHA2,
+				Tags: map[string]string{
+					"TAG_AERIAL_ERI":         testCoreSHA2,
+					"TAG_AERIAL_ERI_RESTATE": testCoreSHA1,
+				},
+				Reason: "pre-drop-legacy-table",
+			},
+		},
+	}
+
+	gh := &fakeGitHubApp{
+		existingFiles: map[string]string{
+			clusterOverridesPath:  testPinnedOverridesYAML,
+			corePinPath:           RenderCorePinConfigMap(map[string]string{"TAG_AERIAL_ERI": testCoreSHA1, "TAG_AERIAL_ERI_RESTATE": testCoreSHA1}),
+			kustomizationYAMLPath: testBaseKustomizationYAML,
+		},
+		pr: githubapp.PRResult{
+			DirectCommit: true,
+			HTMLURL:      "https://github.com/acme/aerial-config/commit/cp1",
+		},
+	}
+	k8s := &fakeK8s{
+		modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeDay2, ConfigRepoURL: "https://github.com/acme/aerial-config.git"},
+	}
+	s := NewServer(Deps{
+		CorePin:                 &fakeCorePinFetcher{snap: snap},
+		GitHubApp:               gh,
+		K8s:                     k8s,
+		GitHubAppID:             123,
+		GitHubAppInstallationID: 456,
+		GitHubAppPrivateKeyPEM:  "pem-data",
+	})
+
+	// GET reports next_commit = checkpoint and pending_checkpoints = 1.
+	getRec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(getRec, newLocalReq(http.MethodGet, "/api/updates/core-pin", nil))
+	require.Equal(t, http.StatusOK, getRec.Code)
+
+	var status CorePinUpdateStatus
+	require.NoError(t, json.Unmarshal(getRec.Body.Bytes(), &status))
+	assert.Equal(t, CorePinUpdateStatus{
+		Available:          true,
+		Pinned:             true,
+		CurrentCommit:      testCoreSHA1,
+		LatestCommit:       testCoreSHA3,
+		NextCommit:         testCoreSHA2,
+		PendingCheckpoints: 1,
+		UpdateAvailable:    true,
+		ChangedServices:    []string{"eri"},
+	}, status)
+
+	// POST pins to the checkpoint rather than skipping to latest.
+	postRec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(postRec, newLocalReq(http.MethodPost, "/api/updates/core-pin", map[string]any{}))
+	require.Equal(t, http.StatusOK, postRec.Code)
+
+	var result CorePinUpdateResult
+	require.NoError(t, json.Unmarshal(postRec.Body.Bytes(), &result))
+	assert.True(t, result.Updated)
+	assert.Equal(t, testCoreSHA1, result.CurrentCommit)
+	assert.Equal(t, testCoreSHA3, result.LatestCommit)
+	assert.Equal(t, testCoreSHA2, result.NextCommit)
+	assert.Equal(t, 1, result.PendingCheckpoints)
+	assert.Equal(t, []string{"eri"}, result.ChangedServices)
+	assert.Equal(t, "Update Aerial core pin to "+testCoreSHA2[:12], gh.lastPROpts.Title)
+	assert.Contains(t, gh.lastPROpts.Files[clusterOverridesPath], testCoreSHA2)
+	assert.NotContains(t, gh.lastPROpts.Files[clusterOverridesPath], testCoreSHA3)
+	assert.Contains(t, gh.lastPROpts.Files[corePinPath], `TAG_AERIAL_ERI: "`+testCoreSHA2+`"`)
+	assert.Contains(t, gh.lastPROpts.Files[corePinPath], `TAG_AERIAL_ERI_RESTATE: "`+testCoreSHA1+`"`)
+}

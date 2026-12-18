@@ -17,21 +17,25 @@ import (
 // CorePinUpdateStatus describes whether an Aerial Core pin update is available
 // for the cluster's aerial-config repository.
 type CorePinUpdateStatus struct {
-	Available       bool     `json:"available"`
-	Pinned          bool     `json:"pinned"`
-	CurrentCommit   string   `json:"current_commit,omitempty"`
-	LatestCommit    string   `json:"latest_commit,omitempty"`
-	UpdateAvailable bool     `json:"update_available"`
-	ChangedServices []string `json:"changed_services,omitempty"`
+	Available          bool     `json:"available"`
+	Pinned             bool     `json:"pinned"`
+	CurrentCommit      string   `json:"current_commit,omitempty"`
+	LatestCommit       string   `json:"latest_commit,omitempty"`
+	NextCommit         string   `json:"next_commit,omitempty"`
+	PendingCheckpoints int      `json:"pending_checkpoints,omitempty"`
+	UpdateAvailable    bool     `json:"update_available"`
+	ChangedServices    []string `json:"changed_services,omitempty"`
 }
 
 // CorePinUpdateResult describes the outcome of applying an Aerial Core pin update.
 type CorePinUpdateResult struct {
-	Updated         bool                `json:"updated"`
-	CurrentCommit   string              `json:"current_commit"`
-	LatestCommit    string              `json:"latest_commit"`
-	ChangedServices []string            `json:"changed_services,omitempty"`
-	PR              *githubapp.PRResult `json:"pr,omitempty"`
+	Updated            bool                `json:"updated"`
+	CurrentCommit      string              `json:"current_commit"`
+	LatestCommit       string              `json:"latest_commit"`
+	NextCommit         string              `json:"next_commit,omitempty"`
+	PendingCheckpoints int                 `json:"pending_checkpoints,omitempty"`
+	ChangedServices    []string            `json:"changed_services,omitempty"`
+	PR                 *githubapp.PRResult `json:"pr,omitempty"`
 }
 
 func decodeOptionalJSON(r *http.Request, dst any) error {
@@ -108,20 +112,31 @@ func (s *Server) handleGetCorePinUpdate(w http.ResponseWriter, r *http.Request) 
 
 	currentCommit := ExtractCurrentCorePinCommit(overridesYAML)
 	pinned := currentCommit != ""
-	var changedServices []string
+	var (
+		changedServices    []string
+		nextCommit         string
+		pendingCheckpoints int
+	)
 	if pinned {
+		target, pending := ResolveNextCorePinTarget(currentCommit, snap)
+		pendingCheckpoints = pending
+		if pendingCheckpoints > 0 {
+			nextCommit = target.Commit
+		}
 		currentTags := ExtractCurrentCorePinTags(corePinYAML)
-		changedServices = DiffCorePinTags(currentTags, snap.Tags)
+		changedServices = DiffCorePinTags(currentTags, target.Tags)
 	}
 	updateAvailable := pinned && currentCommit != snap.Commit
 
 	writeJSON(w, http.StatusOK, CorePinUpdateStatus{
-		Available:       true,
-		Pinned:          pinned,
-		CurrentCommit:   currentCommit,
-		LatestCommit:    snap.Commit,
-		UpdateAvailable: updateAvailable,
-		ChangedServices: changedServices,
+		Available:          true,
+		Pinned:             pinned,
+		CurrentCommit:      currentCommit,
+		LatestCommit:       snap.Commit,
+		NextCommit:         nextCommit,
+		PendingCheckpoints: pendingCheckpoints,
+		UpdateAvailable:    updateAvailable,
+		ChangedServices:    changedServices,
 	})
 }
 
@@ -211,10 +226,11 @@ func (s *Server) handleApplyCorePinUpdate(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusPreconditionFailed, oops.In(errDomain).New("cannot update core pin because cluster is not pinned to a specific commit"))
 		return
 	}
+	target, pendingCheckpoints := ResolveNextCorePinTarget(currentCommit, snap)
 	currentTags := ExtractCurrentCorePinTags(corePinYAML)
-	changedServices := DiffCorePinTags(currentTags, snap.Tags)
+	changedServices := DiffCorePinTags(currentTags, target.Tags)
 
-	files, err := buildCorePinUpdateFiles(snap, overridesYAML, overridesExists, corePinYAML, corePinExists, kustYAML, kustExists)
+	files, err := buildCorePinUpdateFiles(target, overridesYAML, overridesExists, corePinYAML, corePinExists, kustYAML, kustExists)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -223,13 +239,13 @@ func (s *Server) handleApplyCorePinUpdate(w http.ResponseWriter, r *http.Request
 	if len(files) == 0 {
 		writeJSON(w, http.StatusOK, CorePinUpdateResult{
 			Updated:       false,
-			CurrentCommit: snap.Commit,
+			CurrentCommit: target.Commit,
 			LatestCommit:  snap.Commit,
 		})
 		return
 	}
 
-	shortSHA := snap.Commit
+	shortSHA := target.Commit
 	if len(shortSHA) > 12 {
 		shortSHA = shortSHA[:12]
 	}
@@ -253,12 +269,18 @@ func (s *Server) handleApplyCorePinUpdate(w http.ResponseWriter, r *http.Request
 	}
 	s.maybeReconcileFluxConfig(ctx, pr)
 
+	var nextCommit string
+	if pendingCheckpoints > 0 {
+		nextCommit = target.Commit
+	}
 	writeJSON(w, http.StatusOK, CorePinUpdateResult{
-		Updated:         true,
-		CurrentCommit:   currentCommit,
-		LatestCommit:    snap.Commit,
-		ChangedServices: changedServices,
-		PR:              &pr,
+		Updated:            true,
+		CurrentCommit:      currentCommit,
+		LatestCommit:       snap.Commit,
+		NextCommit:         nextCommit,
+		PendingCheckpoints: pendingCheckpoints,
+		ChangedServices:    changedServices,
+		PR:                 &pr,
 	})
 }
 
