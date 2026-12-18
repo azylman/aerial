@@ -330,6 +330,53 @@ describe('EntityGraphView', () => {
     expect(screen.getByText('100%')).toBeTruthy();
   });
 
+  it('renders AGENT filter pill, filters agent entities, and applies kind-agent node class', () => {
+    const agentPayload: EntityGraphAPIResponse = {
+      status: 'ok',
+      entities: [
+        ...GRAPH_PAYLOAD.entities,
+        {
+          id: 3,
+          canonical_name: 'HelperBot',
+          kind: 'agent',
+          summary: 'Autonomous assistant',
+          source_agent: 'aerial',
+          aliases: ['HB'],
+          facts: [],
+          updated_at: '2026-12-18T00:00:00Z',
+        },
+      ],
+      edges: [
+        ...GRAPH_PAYLOAD.edges,
+        {
+          id: 102,
+          source_entity_id: 3,
+          target_entity_id: 1,
+          source_name: 'HelperBot',
+          target_name: 'Alex',
+          relation: 'agent_of',
+          notes: 'Operator',
+          updated_at: '2026-12-18T00:00:00Z',
+        },
+      ],
+    };
+
+    act(() => {
+      useConsoleStore.getState().setEntityGraph(agentPayload);
+    });
+    render(<EntityGraphView />);
+
+    const agentPill = screen.getByRole('button', { name: /^AGENT / });
+    expect(agentPill.textContent).toContain('1');
+
+    const agentNode = screen.getByRole('button', { name: 'HelperBot (agent)' });
+    expect(agentNode.classList.contains('kind-agent')).toBe(true);
+
+    fireEvent.click(agentPill);
+    expect(screen.getByRole('button', { name: 'HelperBot (agent)' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Alex (person)' })).toBeNull();
+  });
+
   it('supports pointer drag-pan, wheel zoom, reset fit, keyboard selection, and search clear', () => {
     const richPayload: EntityGraphAPIResponse = {
       status: 'ok',

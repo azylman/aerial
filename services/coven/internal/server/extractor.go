@@ -158,7 +158,7 @@ Requirements:
   "entity_updates": [
     {
       "canonical_name": "Person or place name",
-      "kind": "person|family|doctor|teacher|pet|place|org",
+      "kind": "person|family|doctor|teacher|pet|place|org|agent",
       "summary": "Brief durable role or context",
       "aliases": ["Nickname"],
       "edges": [{"target_name": "Other Entity", "relation": "parent_of", "notes": "Optional context"}],
@@ -187,7 +187,7 @@ Requirements:
    If a skill was loaded for this turn, set "loaded_skill" to that skill name; otherwise set it to "".
    If no procedural friction or reusable workflows are present, set "procedural_candidates": [].
 5. Entity & Relationship Updates ("entity_updates"):
-   Extract durable relationship/entity updates (people, family, doctors, teachers, pets, key places) into "entity_updates" with canonical_name, kind, summary, aliases, directed edges, and linked facts. If none apply, set "entity_updates": [].
+   Extract durable relationship/entity updates (people, family, doctors, teachers, pets, places, orgs, and AI agents) into "entity_updates" with canonical_name, kind, summary, aliases, directed edges, and linked facts. Keep each AI agent as a separate entity with kind "agent" linked to its human operator via "agent_of" / "operates" edges—never merge an AI agent into its human operator's entity or share the human's aliases. If none apply, set "entity_updates": [].
 6. Proactive Preferences ("proactive_preferences"):
    Extract behavioral or proactive adjustments (repeated user corrections, noisy alerts, timing/cadence preferences) into "proactive_preferences" with scope (default "global"), rule_text, and action ("upsert" or "deactivate") ONLY when clearly supported by conversation friction or explicit feedback. If none apply, set "proactive_preferences": [].
 7. If retrieved memory facts with [id:N] directly informed the assistant's response or tool calls in this turn, include their integer IDs in "reinforced_ids". If none were used, set "reinforced_ids": [].

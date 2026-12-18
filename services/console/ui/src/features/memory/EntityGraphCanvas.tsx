@@ -40,6 +40,7 @@ function kindClassName(kind: string): string {
     case 'pet':
     case 'place':
     case 'org':
+    case 'agent':
       return `kind-${k}`;
     default:
       return 'kind-other';
