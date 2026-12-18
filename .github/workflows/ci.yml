@@ -34,6 +34,20 @@ jobs:
           bazel run //scripts/code-health -- -root "$PWD" -baseline "$PWD/.code-health-baseline.json"
           bazel test --keep_going --test_tag_filters=go-lint //...
 
+      - name: Lint Database Migrations
+        run: |
+          set -euo pipefail
+          BASE_SHA=$(git merge-base origin/main HEAD 2>/dev/null || git rev-parse --verify HEAD^1 2>/dev/null || true)
+          CHANGED=""
+          if [ -n "$BASE_SHA" ]; then
+            CHANGED=$(git diff --name-only --no-renames "${BASE_SHA}..HEAD" 2>/dev/null || true)
+          fi
+          if ! printf '%s\n' "$CHANGED" | grep -Eq '^services/eri/pkg/db/'; then
+            echo "Skipping database migration lint (no files under services/eri/pkg/db/ changed)."
+            exit 0
+          fi
+          ./scripts/migration-lint.sh --base-ref "${BASE_SHA}"
+
       - name: Build Go Targets & Changed OCI/Site Targets
         run: |
           set -euo pipefail

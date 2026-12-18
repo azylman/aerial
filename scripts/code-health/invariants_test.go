@@ -727,3 +727,113 @@ func TestCheckNoUnbundledVanillaUI(t *testing.T) {
 		})
 	}
 }
+
+func TestMigrationLintDDL(t *testing.T) {
+	t.Parallel()
+	const validCheckpoint = `{"checkpoints":[{"commit":"0123456789abcdef0123456789abcdef01234567","reason":"drop legacy table"}]}`
+	const emptyCheckpoints = `{"checkpoints":[]}`
+
+	tests := []struct {
+		name            string
+		sql             string
+		checkpointsJSON string
+		prevCount       int
+		wantCount       int
+		wantSubstr      string
+	}{
+		{
+			name:            "additive_create_table_passes",
+			sql:             "CREATE TABLE widgets (id BIGSERIAL PRIMARY KEY, name TEXT NOT NULL DEFAULT '');\n",
+			checkpointsJSON: emptyCheckpoints,
+			wantCount:       0,
+		},
+		{
+			name:            "additive_column_with_default_passes",
+			sql:             "ALTER TABLE widgets ADD COLUMN active BOOLEAN NOT NULL DEFAULT true;\n",
+			checkpointsJSON: emptyCheckpoints,
+			wantCount:       0,
+		},
+		{
+			name:            "destructive_drop_table_fails",
+			sql:             "DROP TABLE legacy_widgets;\n",
+			checkpointsJSON: emptyCheckpoints,
+			wantCount:       1,
+			wantSubstr:      "DROP TABLE",
+		},
+		{
+			name:            "destructive_drop_column_fails",
+			sql:             "ALTER TABLE widgets DROP COLUMN obsolete;\n",
+			checkpointsJSON: emptyCheckpoints,
+			wantCount:       1,
+			wantSubstr:      "DROP COLUMN",
+		},
+		{
+			name:            "destructive_rename_column_fails",
+			sql:             "ALTER TABLE widgets RENAME COLUMN old_name TO new_name;\n",
+			checkpointsJSON: emptyCheckpoints,
+			wantCount:       1,
+			wantSubstr:      "RENAME COLUMN/TABLE",
+		},
+		{
+			name:            "destructive_alter_column_type_fails",
+			sql:             "ALTER TABLE widgets ALTER COLUMN count TYPE BIGINT;\n",
+			checkpointsJSON: emptyCheckpoints,
+			wantCount:       1,
+			wantSubstr:      "ALTER COLUMN ... TYPE",
+		},
+		{
+			name:            "destructive_add_not_null_without_default_fails",
+			sql:             "ALTER TABLE widgets ADD COLUMN required_code TEXT NOT NULL;\n",
+			checkpointsJSON: emptyCheckpoints,
+			wantCount:       1,
+			wantSubstr:      "ADD COLUMN ... NOT NULL without DEFAULT",
+		},
+		{
+			name:            "nolint_without_checkpoint_fails",
+			sql:             "-- atlas:nolint destructive\nDROP TABLE legacy_widgets;\n",
+			checkpointsJSON: emptyCheckpoints,
+			wantCount:       1,
+			wantSubstr:      "checkpoints.json",
+		},
+		{
+			name:            "nolint_with_invalid_sha_checkpoint_fails",
+			sql:             "-- atlas:nolint destructive\nDROP TABLE legacy_widgets;\n",
+			checkpointsJSON: `{"checkpoints":[{"commit":"not-a-sha","reason":"drop"}]}`,
+			wantCount:       1,
+			wantSubstr:      "checkpoints.json",
+		},
+		{
+			name:            "nolint_with_unchanged_checkpoint_count_fails",
+			sql:             "-- atlas:nolint destructive\nDROP TABLE legacy_widgets;\n",
+			checkpointsJSON: validCheckpoint,
+			prevCount:       1,
+			wantCount:       1,
+			wantSubstr:      "checkpoints.json",
+		},
+		{
+			name:            "nolint_with_invalid_json_checkpoint_fails",
+			sql:             "-- atlas:nolint destructive\nDROP TABLE legacy_widgets;\n",
+			checkpointsJSON: `{invalid`,
+			wantCount:       1,
+			wantSubstr:      "checkpoints.json",
+		},
+		{
+			name:            "nolint_with_valid_checkpoint_passes",
+			sql:             "-- atlas:nolint destructive\nDROP TABLE legacy_widgets;\n",
+			checkpointsJSON: validCheckpoint,
+			prevCount:       0,
+			wantCount:       0,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			v := checkMigrationLintDDL("services/eri/pkg/db/migrations/20261217000000_test.sql", tc.sql, []byte(tc.checkpointsJSON), tc.prevCount)
+			require.Len(t, v, tc.wantCount, "violations: %v", v)
+			if tc.wantSubstr != "" {
+				assert.Contains(t, v[0], tc.wantSubstr)
+			}
+		})
+	}
+}
