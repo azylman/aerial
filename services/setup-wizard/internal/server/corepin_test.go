@@ -473,6 +473,15 @@ func TestValidateCorePinSnapshot_Checkpoints(t *testing.T) {
 			},
 			wantErr: "invalid core pin checkpoint SHA",
 		},
+		{
+			name: "invalid history commit",
+			snap: CorePinSnapshot{
+				Commit:  testCoreSHA2,
+				Tags:    baseTags,
+				History: []string{"bad-sha"},
+			},
+			wantErr: "core pin history commit must be a 40-char lowercase hex SHA",
+		},
 	}
 
 	for _, tc := range tests {
@@ -494,7 +503,9 @@ func TestResolveNextCorePinTarget(t *testing.T) {
 
 	sha0 := strings.Repeat("0", 40)
 	sha1 := strings.Repeat("1", 40)
+	shaMid := strings.Repeat("a", 40)
 	sha2 := strings.Repeat("2", 40)
+	shaPost := strings.Repeat("b", 40)
 	sha3 := strings.Repeat("3", 40)
 
 	tags1 := map[string]string{"TAG_AERIAL_ERI": sha1}
@@ -508,6 +519,7 @@ func TestResolveNextCorePinTarget(t *testing.T) {
 			{Commit: sha1, Tags: tags1, Reason: "step-1"},
 			{Commit: sha2, Tags: tags2, Reason: "step-2"},
 		},
+		History: []string{sha0, sha1, shaMid, sha2, shaPost, sha3},
 	}
 
 	tests := []struct {
@@ -551,8 +563,24 @@ func TestResolveNextCorePinTarget(t *testing.T) {
 			wantPending: 1,
 		},
 		{
+			name:        "non-checkpoint commit between checkpoints advances to second checkpoint",
+			current:     shaMid,
+			snap:        snapTwoCheckpoints,
+			wantCommit:  sha2,
+			wantTags:    tags2,
+			wantPending: 1,
+		},
+		{
 			name:        "at last checkpoint advances to latest",
 			current:     sha2,
+			snap:        snapTwoCheckpoints,
+			wantCommit:  sha3,
+			wantTags:    tags3,
+			wantPending: 0,
+		},
+		{
+			name:        "post-checkpoint non-checkpoint commit advances directly to latest without downgrade",
+			current:     shaPost,
 			snap:        snapTwoCheckpoints,
 			wantCommit:  sha3,
 			wantTags:    tags3,

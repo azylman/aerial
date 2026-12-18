@@ -47,6 +47,8 @@ function updateCoreImagesLockfile({ previous, commit, changedServices, checkpoin
   let prevSortedTags = null;
   const outCheckpoints = [];
   const recordedCommits = new Set();
+  const outHistory = [];
+  const recordedHistory = new Set();
 
   if (previous !== null && previous !== undefined) {
     requireValid(
@@ -56,6 +58,19 @@ function updateCoreImagesLockfile({ previous, commit, changedServices, checkpoin
     if (previous.commit !== undefined && previous.commit !== null) {
       if (typeof previous.commit === 'string' && SHA_RE.test(previous.commit)) {
         prevCommit = previous.commit;
+      }
+    }
+    if (previous.history !== undefined && previous.history !== null) {
+      requireValid(Array.isArray(previous.history), 'previous.history must be an array');
+      for (const h of previous.history) {
+        requireValid(
+          typeof h === 'string' && SHA_RE.test(h),
+          `Invalid previous history commit: ${h}`
+        );
+        if (!recordedHistory.has(h)) {
+          recordedHistory.add(h);
+          outHistory.push(h);
+        }
       }
     }
     if (previous.tags !== undefined && previous.tags !== null) {
@@ -159,6 +174,17 @@ function updateCoreImagesLockfile({ previous, commit, changedServices, checkpoin
   };
   if (outCheckpoints.length > 0) {
     result.checkpoints = outCheckpoints;
+  }
+  if (outCheckpoints.length > 0 || outHistory.length > 0) {
+    if (prevCommit && !recordedHistory.has(prevCommit)) {
+      recordedHistory.add(prevCommit);
+      outHistory.push(prevCommit);
+    }
+    if (!recordedHistory.has(commit)) {
+      recordedHistory.add(commit);
+      outHistory.push(commit);
+    }
+    result.history = outHistory;
   }
   return result;
 }

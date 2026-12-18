@@ -39,6 +39,7 @@ type CorePinSnapshot struct {
 	Commit      string              `json:"commit"`
 	Tags        map[string]string   `json:"tags"`
 	Checkpoints []CorePinCheckpoint `json:"checkpoints,omitempty"`
+	History     []string            `json:"history,omitempty"`
 }
 
 // CorePinFetcher retrieves the current core commit and per-service image SHA pins.
@@ -136,7 +137,51 @@ func validateCorePinSnapshot(snap CorePinSnapshot) error {
 			return err
 		}
 	}
+	for i, h := range snap.History {
+		if !corePinSHAPattern.MatchString(h) {
+			return oops.In(errDomain).With("history_index", i).With("commit", h).New("core pin history commit must be a 40-char lowercase hex SHA")
+		}
+	}
 	return nil
+}
+
+func pendingCorePinCheckpoints(currentCommit string, snap CorePinSnapshot) []CorePinCheckpoint {
+	historyPos := make(map[string]int, len(snap.History))
+	for i, h := range snap.History {
+		if _, exists := historyPos[h]; !exists {
+			historyPos[h] = i
+		}
+	}
+
+	if curPos, known := historyPos[currentCommit]; known {
+		var pending []CorePinCheckpoint
+		for _, cp := range snap.Checkpoints {
+			if cp.Commit == currentCommit || cp.Commit == snap.Commit {
+				continue
+			}
+			if cpPos, cpKnown := historyPos[cp.Commit]; cpKnown && cpPos <= curPos {
+				continue
+			}
+			pending = append(pending, cp)
+		}
+		return pending
+	}
+
+	startIdx := 0
+	for i, cp := range snap.Checkpoints {
+		if cp.Commit == currentCommit {
+			startIdx = i + 1
+			break
+		}
+	}
+	var pending []CorePinCheckpoint
+	for _, cp := range snap.Checkpoints[startIdx:] {
+		if cp.Commit == currentCommit || cp.Commit == snap.Commit {
+			continue
+		}
+		pending = append(pending, cp)
+	}
+	return pending
 }
 
 // ResolveNextCorePinTarget returns the earliest required upgrade checkpoint
@@ -147,21 +192,7 @@ func ResolveNextCorePinTarget(currentCommit string, snap CorePinSnapshot) (CoreP
 		return snap, 0
 	}
 
-	startIdx := 0
-	for i, cp := range snap.Checkpoints {
-		if cp.Commit == currentCommit {
-			startIdx = i + 1
-			break
-		}
-	}
-
-	var pending []CorePinCheckpoint
-	for _, cp := range snap.Checkpoints[startIdx:] {
-		if cp.Commit == currentCommit || cp.Commit == snap.Commit {
-			continue
-		}
-		pending = append(pending, cp)
-	}
+	pending := pendingCorePinCheckpoints(currentCommit, snap)
 	if len(pending) == 0 {
 		return snap, 0
 	}

@@ -224,6 +224,7 @@ test('updateCoreImagesLockfile records and preserves checkpoints in chronologica
         reason: 'post-backfill-v2',
       },
     ],
+    history: [SHA_A, SHA_B],
   });
 
   // Next transition: previous=SHA_B (already recorded), current=SHA_C -> preserves A & B, appends C.
@@ -252,7 +253,7 @@ test('updateCoreImagesLockfile records and preserves checkpoints in chronologica
     },
   ]);
 
-  // Subsequent non-checkpoint commit preserves existing checkpoints unchanged.
+  // Subsequent non-checkpoint commit preserves existing checkpoints unchanged and appends to history.
   const out3 = lock.updateCoreImagesLockfile({
     previous: out2,
     commit: SHA_D,
@@ -260,6 +261,7 @@ test('updateCoreImagesLockfile records and preserves checkpoints in chronologica
     checkpointsConfig,
   });
   assert.deepEqual(out3.checkpoints, out2.checkpoints);
+  assert.deepEqual(out3.history, [SHA_A, SHA_B, SHA_C, SHA_D]);
 });
 
 test('CLI main loads --checkpoints-file and records matching checkpoint', () => {
