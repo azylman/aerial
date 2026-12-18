@@ -77,8 +77,10 @@ func (r *Router) dispatchCommand(ctx context.Context, s *discordgo.Session, i *d
 		r.handleInterrupt(ctx, s, i, data)
 	case optionMode:
 		r.handleMode(ctx, s, i, data)
-	case optionIgnoreBots:
-		r.handleIgnoreBots(ctx, s, i, data)
+	case "help":
+		r.handleHelp(ctx, s, i)
+	case "ideas":
+		r.handleIdeas(ctx, s, i)
 	default:
 		if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 			Type: discordgo.InteractionResponseChannelMessageWithSource,

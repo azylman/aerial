@@ -1,6 +1,7 @@
 package interactions
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
@@ -94,13 +96,18 @@ func (r *Router) handleStatus(ctx context.Context, s *discordgo.Session, i *disc
 	}
 }
 
-func (r *Router) fetchMemoryFactStatus(ctx context.Context) (int, string) {
-	factCount := 0
-	latestFactStr := "none recorded yet"
+func (r *Router) resolveMemoryURL() string {
 	memURL := strings.TrimRight(strings.TrimSpace(r.deps.MemoryURL), "/")
 	if memURL == "" && r.getConfig() != nil && r.getConfig().Current() != nil {
 		memURL = strings.TrimRight(strings.TrimSpace(r.getConfig().Current().CovenURL), "/")
 	}
+	return memURL
+}
+
+func (r *Router) fetchMemoryFactStatus(ctx context.Context) (int, string) {
+	factCount := 0
+	latestFactStr := "none recorded yet"
+	memURL := r.resolveMemoryURL()
 	if memURL == "" {
 		return factCount, latestFactStr
 	}
@@ -329,46 +336,233 @@ func (r *Router) handleMode(ctx context.Context, s *discordgo.Session, i *discor
 	r.spawnDeployProgress(ctx, s, i.Interaction, optionMode, targetChannelID, modeVal)
 }
 
-func (r *Router) handleIgnoreBots(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate, data discordgo.ApplicationCommandInteractionData) {
-	targetChannelID := getChannelOption(data.Options, "channel", i.ChannelID)
-	hasEnabled := hasOption(data.Options, "enabled")
+const (
+	ideaDismissPrefix = "idea_dismiss:"
+	maxIdeasDisplayed = 5
+)
 
-	// Bare call: return current status ephemerally (<10ms)
-	if !hasEnabled {
-		var pol config.ChannelPolicy
-		if cfg := r.getConfig(); cfg != nil {
-			pol = cfg.ResolveChannelPolicy(targetChannelID, "")
+type curatedIdea struct {
+	ID               int64   `json:"id"`
+	Title            string  `json:"title"`
+	Summary          string  `json:"summary"`
+	FeasibilityScore float64 `json:"feasibility_score"`
+	FitScore         float64 `json:"fit_score"`
+	NoveltyScore     float64 `json:"novelty_score"`
+}
+
+func formatHelpContent(cmds []*discordgo.ApplicationCommand) string {
+	var b strings.Builder
+	b.WriteString("**Available Slash Commands**\n")
+	for _, cmd := range cmds {
+		if cmd == nil || strings.TrimSpace(cmd.Name) == "" {
+			continue
 		}
-		content := fmt.Sprintf(
-			"**Channel**: <#%s>\n**Ignore Bots**: `%v`\n**Mode**: `%s`",
-			targetChannelID, pol.IsBotIgnored(), pol.Mode,
-		)
-		if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-			Type: discordgo.InteractionResponseChannelMessageWithSource,
-			Data: &discordgo.InteractionResponseData{
-				Content: content,
-				Flags:   discordgo.MessageFlagsEphemeral,
-			},
-		}, discordgo.WithContext(ctx)); err != nil {
-			log.Printf("[Interactions] Failed to respond to bare /ignore_bots: %v", err)
+		b.WriteString("\n• `/")
+		b.WriteString(cmd.Name)
+		b.WriteString("`")
+		if len(cmd.Options) > 0 {
+			optNames := make([]string, 0, len(cmd.Options))
+			for _, opt := range cmd.Options {
+				if opt != nil && strings.TrimSpace(opt.Name) != "" {
+					optNames = append(optNames, "`"+opt.Name+"`")
+				}
+			}
+			if len(optNames) > 0 {
+				b.WriteString(" (")
+				b.WriteString(strings.Join(optNames, ", "))
+				b.WriteString(")")
+			}
 		}
-		return
+		if desc := strings.TrimSpace(cmd.Description); desc != "" {
+			b.WriteString(" — ")
+			b.WriteString(desc)
+		}
+	}
+	return b.String()
+}
+
+func (*Router) handleHelp(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) {
+	content := delivery.RedactOutbound(formatHelpContent(CommandDefinitions()))
+	if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseChannelMessageWithSource,
+		Data: &discordgo.InteractionResponseData{
+			Content: content,
+			Flags:   discordgo.MessageFlagsEphemeral,
+		},
+	}, discordgo.WithContext(ctx)); err != nil {
+		log.Printf("[Interactions] Failed to respond to /help: %v", err)
+	}
+}
+
+func (r *Router) fetchCuratedIdeas(ctx context.Context) ([]curatedIdea, error) {
+	memURL := r.resolveMemoryURL()
+	if memURL == "" {
+		return nil, oops.In(errDomain).New("memory service URL is not configured")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/ideas?limit=%d", memURL, maxIdeasDisplayed), http.NoBody)
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "build ideas request")
+	}
+	client := r.memoryClient
+	if client == nil {
+		client = http.DefaultClient
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "fetch curated ideas")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, oops.In(errDomain).Errorf("curated ideas returned HTTP %d", resp.StatusCode)
+	}
+	var payload struct {
+		Ideas []curatedIdea `json:"ideas"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "decode curated ideas")
+	}
+	return payload.Ideas, nil
+}
+
+func (r *Router) updateCuratedIdeaStatus(ctx context.Context, id int64, status string) error {
+	memURL := r.resolveMemoryURL()
+	if memURL == "" {
+		return oops.In(errDomain).New("memory service URL is not configured")
+	}
+	body, err := json.Marshal(struct {
+		Status string `json:"status"`
+	}{Status: status})
+	if err != nil {
+		return oops.In(errDomain).Wrapf(err, "marshal idea status payload")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/ideas/%d/status", memURL, id), bytes.NewReader(body))
+	if err != nil {
+		return oops.In(errDomain).Wrapf(err, "build idea status request")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	client := r.memoryClient
+	if client == nil {
+		client = http.DefaultClient
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return oops.In(errDomain).Wrapf(err, "update curated idea status")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return oops.In(errDomain).Errorf("update curated idea status returned HTTP %d", resp.StatusCode)
+	}
+	return nil
+}
+
+func formatIdeasResponse(ideas []curatedIdea) (string, []discordgo.MessageComponent) {
+	if len(ideas) == 0 {
+		return "💡 No active ideas right now. Check back later after the next curation pass!", []discordgo.MessageComponent{}
+	}
+	if len(ideas) > maxIdeasDisplayed {
+		ideas = ideas[:maxIdeasDisplayed]
 	}
 
-	// Update call: defer immediately within 3s
+	var b strings.Builder
+	b.WriteString("**Daily Curated Ideas**\n")
+	buttons := make([]discordgo.MessageComponent, 0, len(ideas))
+	for idx, idea := range ideas {
+		title := strings.TrimSpace(idea.Title)
+		if title == "" {
+			title = fmt.Sprintf("Idea #%d", idea.ID)
+		}
+		summary := strings.TrimSpace(idea.Summary)
+		fmt.Fprintf(&b, "\n**%d. %s**\n", idx+1, title)
+		if summary != "" {
+			b.WriteString(summary)
+			b.WriteByte('\n')
+		}
+		fmt.Fprintf(&b, "*Fit: %.0f%% • Feasibility: %.0f%% • Novelty: %.0f%%*\n",
+			idea.FitScore*100, idea.FeasibilityScore*100, idea.NoveltyScore*100)
+		buttons = append(buttons, discordgo.Button{
+			Label:    fmt.Sprintf("Dismiss #%d", idx+1),
+			Style:    discordgo.SecondaryButton,
+			CustomID: ideaDismissPrefix + strconv.FormatInt(idea.ID, 10),
+		})
+	}
+	b.WriteString("\nMention me in any channel to kick off one of these ideas.")
+
+	components := []discordgo.MessageComponent{
+		discordgo.ActionsRow{Components: buttons},
+	}
+	return delivery.RedactOutbound(b.String()), components
+}
+
+func (r *Router) handleIdeas(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate) {
 	if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseDeferredChannelMessageWithSource,
 		Data: &discordgo.InteractionResponseData{
 			Flags: discordgo.MessageFlagsEphemeral,
 		},
 	}, discordgo.WithContext(ctx)); err != nil {
-		log.Printf("[Interactions] Failed to defer /ignore_bots: %v", err)
+		log.Printf("[Interactions] Failed to defer /ideas: %v", err)
 		return
 	}
 
-	enabledVal := getBoolOption(data.Options, "enabled", false)
-	valStr := strconv.FormatBool(enabledVal)
-	r.spawnDeployProgress(ctx, s, i.Interaction, optionIgnoreBots, targetChannelID, valStr)
+	fetchCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	ideas, err := r.fetchCuratedIdeas(fetchCtx)
+	if err != nil {
+		log.Printf("[Interactions] Failed to fetch curated ideas: %v", err)
+		errMsg := "⚠️ Could not load curated ideas right now. Please try again shortly."
+		if _, editErr := s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &errMsg}, discordgo.WithContext(ctx)); editErr != nil {
+			log.Printf("[Interactions] Failed to edit /ideas error response: %v", editErr)
+		}
+		return
+	}
+
+	content, components := formatIdeasResponse(ideas)
+	if _, err := s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{
+		Content:    &content,
+		Components: &components,
+	}, discordgo.WithContext(ctx)); err != nil {
+		log.Printf("[Interactions] Failed to edit /ideas response: %v", err)
+	}
+}
+
+func (r *Router) handleIdeaDismiss(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate, rawID string) {
+	id, err := strconv.ParseInt(strings.TrimSpace(rawID), 10, 64)
+	if err != nil || id <= 0 {
+		respondEphemeral(ctx, s, i, "⚠️ Invalid idea identifier.")
+		return
+	}
+
+	if respErr := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseDeferredMessageUpdate,
+	}, discordgo.WithContext(ctx)); respErr != nil {
+		log.Printf("[Interactions] Failed to defer idea dismiss %d: %v", id, respErr)
+		return
+	}
+
+	opCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	if updateErr := r.updateCuratedIdeaStatus(opCtx, id, "dismissed"); updateErr != nil {
+		log.Printf("[Interactions] Failed to dismiss idea %d: %v", id, updateErr)
+		sendEphemeralFollowup(ctx, s, i, "⚠️ Could not dismiss that idea right now. Please try again.")
+		return
+	}
+
+	ideas, err := r.fetchCuratedIdeas(opCtx)
+	if err != nil {
+		log.Printf("[Interactions] Failed to refresh ideas after dismiss %d: %v", id, err)
+		sendEphemeralFollowup(ctx, s, i, "✅ Dismissed the idea, but could not refresh the list right now.")
+		return
+	}
+
+	content, components := formatIdeasResponse(ideas)
+	if _, err := s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{
+		Content:    &content,
+		Components: &components,
+	}, discordgo.WithContext(ctx)); err != nil {
+		log.Printf("[Interactions] Failed to refresh /ideas message after dismiss %d: %v", id, err)
+	}
 }
 
 func (r *Router) spawnDeployProgress(ctx context.Context, s *discordgo.Session, interaction *discordgo.Interaction, key, channelID, val string) {
@@ -431,12 +625,8 @@ func (r *Router) trackDeployProgress(ctx context.Context, s *discordgo.Session, 
 func (r *Router) applyChannelPolicyUpdate(ctx context.Context, channelID, key, val string) error {
 	if r.deps.GitOpsChannelUpdater != nil {
 		mutateFn := func(p *config.ChannelPolicy) {
-			switch key {
-			case optionMode:
+			if key == optionMode {
 				p.Mode = val
-			case optionIgnoreBots:
-				b := (val == "true")
-				p.IgnoreBots = &b
 			}
 		}
 		_, err := r.deps.GitOpsChannelUpdater(ctx, channelID, mutateFn)
@@ -450,12 +640,8 @@ func (r *Router) applyChannelPolicyUpdate(ctx context.Context, channelID, key, v
 	cur := cfg.Current()
 	if cur != nil && cur.Channels != nil {
 		pol := cur.Channels[channelID]
-		switch key {
-		case optionMode:
+		if key == optionMode {
 			pol.Mode = val
-		case optionIgnoreBots:
-			b := (val == "true")
-			pol.IgnoreBots = &b
 		}
 		cur.Channels[channelID] = pol
 	}
