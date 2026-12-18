@@ -479,6 +479,72 @@ func TestHandleTasks(t *testing.T) {
 	wg.Wait()
 }
 
+func TestSanitizeActiveTasks_RetryCount(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		input int
+		want  int
+	}{
+		{name: "negative clamps to zero", input: -1, want: 0},
+		{name: "pending zero stays zero", input: 0, want: 0},
+		{name: "first attempt one becomes zero", input: 1, want: 0},
+		{name: "first retry two becomes one", input: 2, want: 1},
+		{name: "second retry three becomes two", input: 3, want: 2},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := sanitizeActiveTasks([]db.ActiveTask{{RetryCount: tc.input}})
+			require.Len(t, got, 1)
+			assert.Equal(t, tc.want, got[0].RetryCount)
+		})
+	}
+}
+
+func TestHandleTasks_RetryCountNormalization(t *testing.T) {
+	t.Parallel()
+
+	store := newTestStore(t)
+	now := time.Now().UTC()
+	for _, msg := range []db.Message{
+		{
+			ID: "msg-attempt-1", ThreadID: "thread-1", AuthorID: "user-1",
+			AuthorName: "Tester", Content: "First attempt", Status: db.StatusProcessing,
+			RetryCount: 1, CreatedAt: now, UpdatedAt: now,
+		},
+		{
+			ID: "msg-attempt-2", ThreadID: "thread-2", AuthorID: "user-2",
+			AuthorName: "Tester 2", Content: "First retry", Status: db.StatusProcessing,
+			RetryCount: 2, CreatedAt: now.Add(time.Second), UpdatedAt: now.Add(time.Second),
+		},
+	} {
+		require.NoError(t, store.InsertMessage(context.Background(), msg), "failed to insert message %s", msg.ID)
+	}
+
+	handler := handleTasks(store)
+	rr := runHTTP(handler, http.MethodGet, "/tasks", nil)
+	require.Equal(t, http.StatusOK, rr.Code, "expected 200 OK (body: %s)", rr.Body.String())
+
+	var resp struct {
+		Status string          `json:"status"`
+		Total  int             `json:"total"`
+		Tasks  []db.ActiveTask `json:"tasks"`
+	}
+	require.NoError(t, json.NewDecoder(rr.Body).Decode(&resp), "failed to decode response")
+	require.Equal(t, 2, resp.Total)
+	require.Len(t, resp.Tasks, 2)
+
+	gotRetries := make(map[string]int, len(resp.Tasks))
+	for _, task := range resp.Tasks {
+		gotRetries[task.ID] = task.RetryCount
+	}
+	assert.Equal(t, 0, gotRetries["msg-attempt-1"], "attempt 1 should normalize to 0 retries")
+	assert.Equal(t, 1, gotRetries["msg-attempt-2"], "attempt 2 should normalize to 1 retry")
+}
+
 func TestNormalizeRoute(t *testing.T) {
 	t.Parallel()
 
