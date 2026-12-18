@@ -148,6 +148,7 @@ type Store interface {
 	GetFactProvenance(ctx context.Context, factID int64) (*FactProvenance, error)
 	UpsertEntityGraph(ctx context.Context, update EntityGraphUpdate) error
 	MatchEntitiesInText(ctx context.Context, text string) ([]MatchedEntity, error)
+	QueryEntities(ctx context.Context, filter EntityQueryFilter) ([]MatchedEntity, error)
 	FindDuplicateFact(ctx context.Context, embedding []float32, minSim float64) (*Fact, float64, error)
 	SearchCandidateFacts(ctx context.Context, embedding []float32, queryText string, candidateLimit int, minScore float64) ([]ScoredFactWithEmbedding, error)
 	GetFactsPaginated(ctx context.Context, filter FactsFilter) (*FactsResult, error)

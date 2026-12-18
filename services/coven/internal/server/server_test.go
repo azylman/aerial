@@ -136,6 +136,7 @@ func TestServer_HandleMCP(t *testing.T) {
 		{name: "MCPReadError", method: http.MethodPost, path: "/mcp", body: &mockErrReadCloser{}, wantStatus: http.StatusBadRequest},
 		{name: "MCPDoublePrefixNormalized", method: http.MethodPost, path: "/mcp", body: mcpToolCallBody(1, "memory_memory_search", `{"query":"test"}`), wantStatus: http.StatusOK},
 		{name: "MCPStoreToolCall", method: http.MethodPost, path: "/mcp", body: mcpToolCallBody(2, "memory_store", `{"fact_text":"tool call store"}`), wantStatus: http.StatusOK},
+		{name: "MCPEntitiesToolCall", method: http.MethodPost, path: "/mcp", body: mcpToolCallBody(3, "memory_entities", `{}`), wantStatus: http.StatusOK, wantSubstr: `"entities"`},
 		{name: "MCPToolsListDocumentsAdmissionGate", method: http.MethodPost, path: "/mcp", body: strings.NewReader(`{"jsonrpc":"2.0","id":4,"method":"tools/list","params":{}}`), wantStatus: http.StatusOK, wantSubstr: "admission gate constraints"},
 	}
 
@@ -541,6 +542,20 @@ func TestServer_Auth_MCPTools(t *testing.T) {
 			name:       "memory store denied returns error",
 			toolName:   "memory_store",
 			toolArgs:   `{"fact_text":"Durable test fact for agent-alpha","target_agent":"agent-alpha"}`,
+			rt:         trDenied,
+			wantSubstr: "operation forbidden",
+		},
+		{
+			name:       "memory entities allowed returns results",
+			toolName:   "memory_entities",
+			toolArgs:   `{}`,
+			rt:         trSuccess,
+			wantSubstr: `"entities"`,
+		},
+		{
+			name:       "memory entities denied returns error",
+			toolName:   "memory_entities",
+			toolArgs:   `{}`,
 			rt:         trDenied,
 			wantSubstr: "operation forbidden",
 		},

@@ -123,6 +123,134 @@ func TestSQLStore_EntityGraphAndMatch(t *testing.T) {
 	}
 }
 
+func TestSQLStore_QueryEntities(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := newTestDB(t)
+	s := NewSQLStore(db)
+
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Entities: []EntityUpsertInput{
+			{
+				CanonicalName: "Alice",
+				Kind:          "person",
+				Summary:       "Platform engineering lead",
+				Aliases:       []string{"Ally", "ChiefArchitect"},
+			},
+			{
+				CanonicalName: "Bob",
+				Kind:          "person",
+				Summary:       "Infrastructure specialist",
+			},
+			{
+				CanonicalName: "Oakland Lab",
+				Kind:          "place",
+				Summary:       "Hardware prototyping workshop",
+				Aliases:       []string{"EastBayShop"},
+			},
+		},
+		Edges: []EntityEdgeUpsertInput{
+			{SourceName: "Alice", TargetName: "Bob", Relation: "works_with", Notes: "core infra"},
+		},
+		Facts: []EntityFactUpsertInput{
+			{EntityName: "Alice", FactText: "Prefers matcha"},
+			{EntityName: "Alice", FactText: "Uses Neovim"},
+			{EntityName: "Alice", FactText: "Lives in Oakland"},
+			{EntityName: "Alice", FactText: "Runs marathons"},
+			{EntityName: "Alice", FactText: "Has a Shiba Inu"},
+			{EntityName: "Alice", FactText: "Speaks Japanese"},
+		},
+	}))
+
+	tests := []struct {
+		name      string
+		filter    EntityQueryFilter
+		wantNames []string
+	}{
+		{
+			name:      "MatchesCanonicalNameCaseInsensitive",
+			filter:    EntityQueryFilter{Query: "alic"},
+			wantNames: []string{"Alice"},
+		},
+		{
+			name:      "MatchesAliasCaseInsensitive",
+			filter:    EntityQueryFilter{Query: "eastbay"},
+			wantNames: []string{"Oakland Lab"},
+		},
+		{
+			name:      "MatchesSummaryCaseInsensitive",
+			filter:    EntityQueryFilter{Query: "PROTOTYPING"},
+			wantNames: []string{"Oakland Lab"},
+		},
+		{
+			name:      "FiltersByKindCaseInsensitive",
+			filter:    EntityQueryFilter{Kind: "PLACE"},
+			wantNames: []string{"Oakland Lab"},
+		},
+		{
+			name:      "CombinesQueryAndKind",
+			filter:    EntityQueryFilter{Query: "oakland", Kind: "place"},
+			wantNames: []string{"Oakland Lab"},
+		},
+		{
+			name:      "KindMismatchReturnsEmpty",
+			filter:    EntityQueryFilter{Query: "Alice", Kind: "place"},
+			wantNames: []string{},
+		},
+		{
+			name:      "EmptyFilterListsAllWithDefaultLimit",
+			filter:    EntityQueryFilter{},
+			wantNames: []string{"Alice", "Bob", "Oakland Lab"},
+		},
+		{
+			name:      "LimitCapsResultCount",
+			filter:    EntityQueryFilter{Limit: 1},
+			wantNames: []string{"Oakland Lab"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := s.QueryEntities(ctx, tc.filter)
+			require.NoError(t, err)
+			gotNames := make([]string, len(got))
+			for i, m := range got {
+				gotNames[i] = m.CanonicalName
+				if m.CanonicalName == "Alice" {
+					assert.Len(t, m.Edges, 1)
+					assert.Len(t, m.Facts, maxFactsPerEntityMatch)
+				}
+			}
+			assert.ElementsMatch(t, tc.wantNames, gotNames)
+		})
+	}
+}
+
+func TestSQLStore_QueryEntities_LimitClamping(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := newTestDB(t)
+	s := NewSQLStore(db)
+
+	entities := make([]EntityUpsertInput, 55)
+	for i := range entities {
+		entities[i] = EntityUpsertInput{
+			CanonicalName: fmt.Sprintf("Entity-%02d", i),
+			Kind:          "device",
+		}
+	}
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{Entities: entities}))
+
+	defaultRows, err := s.QueryEntities(ctx, EntityQueryFilter{})
+	require.NoError(t, err)
+	assert.Len(t, defaultRows, 10)
+
+	clampedRows, err := s.QueryEntities(ctx, EntityQueryFilter{Limit: 100})
+	require.NoError(t, err)
+	assert.Len(t, clampedRows, 50)
+}
+
 func TestSQLStore_GetFactProvenance(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -244,6 +372,8 @@ func TestSQLStore_Entities_ClosedPool(t *testing.T) {
 	}))
 	_, err := s.MatchEntitiesInText(context.Background(), "Alice")
 	assert.Error(t, err)
+	_, err = s.QueryEntities(context.Background(), EntityQueryFilter{Query: "Alice"})
+	assert.Error(t, err)
 	_, err = s.GetFactProvenance(context.Background(), 1)
 	assert.Error(t, err)
 
@@ -251,6 +381,8 @@ func TestSQLStore_Entities_ClosedPool(t *testing.T) {
 	var nilStore *SQLStore
 	assert.Error(t, nilStore.UpsertEntityGraph(context.Background(), EntityGraphUpdate{}))
 	_, err = nilStore.MatchEntitiesInText(context.Background(), "Alice")
+	assert.Error(t, err)
+	_, err = nilStore.QueryEntities(context.Background(), EntityQueryFilter{Query: "Alice"})
 	assert.Error(t, err)
 	_, err = nilStore.GetFactProvenance(context.Background(), 1)
 	assert.Error(t, err)
