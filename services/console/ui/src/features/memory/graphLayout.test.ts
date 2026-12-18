@@ -154,4 +154,78 @@ describe('graphLayout', () => {
     expect(filterEntityGraph([...ENTITIES, extra], EDGES, 'ALL', 'secret location').entities.map((e) => e.id)).toEqual([99]);
     expect(filterEntityGraph([...ENTITIES, extra], EDGES, 'ALL', 'person').entities.map((e) => e.id)).toEqual([10]);
   });
+
+  it('lays out large hub-and-spoke + isolated graphs with balanced aspect ratio and no node overlap', () => {
+    const manyEntities: EntityGraphNode[] = Array.from({ length: 60 }, (_, idx) => ({
+      id: idx + 1,
+      canonical_name: `Entity ${idx + 1}`,
+      kind: idx % 2 === 0 ? 'person' : 'org',
+      summary: '',
+      source_agent: 'aerial',
+      aliases: [],
+      facts: [],
+      updated_at: '2026-12-18T00:00:00Z',
+    }));
+    const hubEdges: EntityGraphEdge[] = Array.from({ length: 49 }, (_, idx) => ({
+      id: idx + 1,
+      source_entity_id: 1,
+      target_entity_id: idx + 2,
+      source_name: 'Entity 1',
+      target_name: `Entity ${idx + 2}`,
+      relation: 'knows',
+      notes: '',
+      updated_at: '2026-12-18T00:00:00Z',
+    }));
+
+    const layout = computeEntityGraphLayout(manyEntities, hubEdges);
+    expect(layout.nodes).toHaveLength(60);
+    expect(layout.edges).toHaveLength(49);
+    const aspect = Math.max(layout.width / layout.height, layout.height / layout.width);
+    expect(aspect).toBeLessThan(3);
+
+    for (let i = 0; i < layout.nodes.length; i += 1) {
+      const a = layout.nodes[i]!;
+      for (let j = i + 1; j < layout.nodes.length; j += 1) {
+        const b = layout.nodes[j]!;
+        const overlapsX = a.x < b.x + b.width && a.x + a.width > b.x;
+        const overlapsY = a.y < b.y + b.height && a.y + a.height > b.y;
+        expect(overlapsX && overlapsY).toBe(false);
+      }
+    }
+  });
+
+  it('lays out isolated-only entity sets in a balanced grid', () => {
+    const isolatedOnly = ENTITIES.slice(0, 3);
+    const layout = computeEntityGraphLayout(isolatedOnly, []);
+    expect(layout.nodes).toHaveLength(3);
+    expect(layout.edges).toHaveLength(0);
+    expect(layout.width).toBeGreaterThan(0);
+    expect(layout.height).toBeGreaterThan(0);
+  });
+
+  it('lays out 26 all-connected nodes without isolated grid', () => {
+    const nodes: EntityGraphNode[] = Array.from({ length: 26 }, (_, idx) => ({
+      id: idx + 1,
+      canonical_name: `Node ${idx + 1}`,
+      kind: 'person',
+      summary: '',
+      source_agent: 'aerial',
+      aliases: [],
+      facts: [],
+      updated_at: '2026-12-18T00:00:00Z',
+    }));
+    const edges: EntityGraphEdge[] = Array.from({ length: 25 }, (_, idx) => ({
+      id: idx + 1,
+      source_entity_id: 1,
+      target_entity_id: idx + 2,
+      source_name: 'Node 1',
+      target_name: `Node ${idx + 2}`,
+      relation: 'linked',
+      notes: '',
+      updated_at: '2026-12-18T00:00:00Z',
+    }));
+    const layout = computeEntityGraphLayout(nodes, edges);
+    expect(layout.nodes).toHaveLength(26);
+    expect(layout.edges).toHaveLength(25);
+  });
 });
