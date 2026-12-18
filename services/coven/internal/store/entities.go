@@ -14,9 +14,11 @@ import (
 )
 
 const (
-	maxProvenanceDepth     = 10
-	maxFactsPerEntityMatch = 5
-	minMatchTermRunes      = 2
+	maxProvenanceDepth      = 10
+	maxFactsPerEntityMatch  = 5
+	minMatchTermRunes       = 2
+	defaultEntityQueryLimit = 10
+	maxEntityQueryLimit     = 50
 )
 
 // Entity represents a node in the relational entity graph.
@@ -70,6 +72,13 @@ type MatchedEntity struct {
 	Summary       string       `json:"summary"`
 	Edges         []EntityEdge `json:"edges"`
 	Facts         []EntityFact `json:"facts"`
+}
+
+// EntityQueryFilter defines optional filters for querying the relational entity graph.
+type EntityQueryFilter struct {
+	Query string
+	Kind  string
+	Limit int
 }
 
 // FactProvenance captures a fact, its supersession chain, and linked entity_facts.
@@ -467,6 +476,77 @@ func (s *SQLStore) MatchEntitiesInText(ctx context.Context, text string) ([]Matc
 		return nil, err
 	}
 	if err = s.attachMatchedFacts(queryCtx, matchedIDs, byID); err != nil {
+		return nil, err
+	}
+
+	results := make([]MatchedEntity, 0, len(matchedIDs))
+	for _, id := range matchedIDs {
+		results = append(results, *byID[id])
+	}
+	return results, nil
+}
+
+// QueryEntities searches the relational entity graph by optional case-insensitive substring
+// (canonical name, summary, or alias) and optional exact lowercase kind filter.
+// Each returned MatchedEntity includes its incident edges and recent linked facts,
+// ordered deterministically by updated_at DESC, id ASC.
+func (s *SQLStore) QueryEntities(ctx context.Context, filter EntityQueryFilter) ([]MatchedEntity, error) {
+	if err := s.checkDB(); err != nil {
+		return nil, err
+	}
+
+	queryLower := strings.ToLower(strings.TrimSpace(filter.Query))
+	kindLower := strings.ToLower(strings.TrimSpace(filter.Kind))
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = defaultEntityQueryLimit
+	}
+	if limit > maxEntityQueryLimit {
+		limit = maxEntityQueryLimit
+	}
+
+	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	const sqlQuery = `SELECT e.id, e.canonical_name, e.kind, e.summary
+		FROM entities e
+		WHERE ($1 = '' OR LOWER(e.kind) = $1)
+		  AND ($2 = '' OR STRPOS(LOWER(e.canonical_name), $2) > 0
+		       OR STRPOS(LOWER(e.summary), $2) > 0
+		       OR EXISTS (
+		           SELECT 1 FROM entity_aliases ea
+		           WHERE ea.entity_id = e.id AND STRPOS(LOWER(ea.alias), $2) > 0
+		       ))
+		ORDER BY e.updated_at DESC, e.id ASC
+		LIMIT $3`
+
+	matchedIDs := make([]int64, 0)
+	matchedSet := make(map[int64]struct{})
+	byID := make(map[int64]*MatchedEntity)
+
+	err := s.queryEachRow(queryCtx, "entities", sqlQuery, func(rows *sql.Rows) error {
+		var m MatchedEntity
+		if err := rows.Scan(&m.ID, &m.CanonicalName, &m.Kind, &m.Summary); err != nil {
+			return err
+		}
+		m.Edges = []EntityEdge{}
+		m.Facts = []EntityFact{}
+		matchedIDs = append(matchedIDs, m.ID)
+		matchedSet[m.ID] = struct{}{}
+		byID[m.ID] = &m
+		return nil
+	}, kindLower, queryLower, limit)
+	if err != nil {
+		return nil, err
+	}
+	if len(matchedIDs) == 0 {
+		return []MatchedEntity{}, nil
+	}
+
+	if err := s.attachMatchedEdges(queryCtx, matchedIDs, matchedSet, byID); err != nil {
+		return nil, err
+	}
+	if err := s.attachMatchedFacts(queryCtx, matchedIDs, byID); err != nil {
 		return nil, err
 	}
 

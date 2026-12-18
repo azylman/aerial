@@ -36,6 +36,7 @@ type Server struct {
 const serverInstructions = `Run memory_search before memory_store; results carry the fact IDs other tools take.
 memory_store already dedupes: text at >= 0.85 cosine similarity to an existing fact only reinforces that fact and keeps its old wording. So to correct or update a fact, call memory_store with supersedes_id set to the ID from memory_search; that rewrites it in place. Do not forget + store, which loses reinforcement history and may still collide with a neighbor.
 Use memory_explain with a fact_id or query to inspect a fact's provenance, reinforcement history, supersession chain, and linked entities.
+Use memory_entities to query the relational entity graph (people, places, devices, aliases, relationships, and linked facts) by name/text or kind.
 Never store secrets, tokens or credentials, including in supersedes_id updates (they skip the admission gate).`
 
 // NewServer creates and initializes the Server.
@@ -128,6 +129,20 @@ func (s *Server) registerTools() {
 			}
 		}
 		out, err := s.handler.MemoryExplain(ctx, args)
+		return nil, out, err
+	})
+
+	mcp.AddTool(s.mcpServer, &mcp.Tool{
+		Name:        "memory_entities",
+		Description: "Query the relational entity graph by optional name/alias/summary substring or entity kind, returning matching entities with their relationships and recent linked facts.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args MemoryEntitiesArgs) (*mcp.CallToolResult, MemoryEntitiesOutput, error) {
+		if s.authEnabled() {
+			caller, _ := k8sauth.CallerFromContext(ctx)
+			if err := s.auth.Authorize(ctx, caller, "memories", "get", ""); err != nil {
+				return nil, MemoryEntitiesOutput{}, err
+			}
+		}
+		out, err := s.handler.MemoryEntities(ctx, args)
 		return nil, out, err
 	})
 }
