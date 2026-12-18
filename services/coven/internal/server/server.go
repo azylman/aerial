@@ -363,6 +363,14 @@ func (s *Server) authorizeTargetAgent(w http.ResponseWriter, r *http.Request, ve
 	return agent, true
 }
 
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		log.Printf("[coven] json encode error: %v", err)
+	}
+}
+
 func (s *Server) handleAlignmentActive(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET")
@@ -378,18 +386,14 @@ func (s *Server) handleAlignmentActive(w http.ResponseWriter, r *http.Request) {
 	syn, err := s.handler.store.GetAlignmentSynthesis(r.Context(), agent)
 	if err != nil {
 		log.Printf("[coven] error getting alignment synthesis: %v", err)
-		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusInternalServerError)
+		http.Error(w, `{"error":"internal server error"}`, http.StatusInternalServerError)
 		return
 	}
 	repairs, err := s.handler.store.ListOpenAlignmentRepairs(r.Context(), agent)
 	if err != nil {
 		log.Printf("[coven] error listing open alignment repairs: %v", err)
-		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusInternalServerError)
+		http.Error(w, `{"error":"internal server error"}`, http.StatusInternalServerError)
 		return
-	}
-	synthesisText := ""
-	if syn != nil {
-		synthesisText = syn.SynthesisText
 	}
 
 	resp := struct {
@@ -398,15 +402,11 @@ func (s *Server) handleAlignmentActive(w http.ResponseWriter, r *http.Request) {
 		OpenRepairs []store.AlignmentRepair `json:"open_repairs"`
 	}{
 		Agent:       agent,
-		Synthesis:   synthesisText,
+		Synthesis:   syn.SynthesisText,
 		OpenRepairs: repairs,
 	}
 
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	if err := json.NewEncoder(w).Encode(resp); err != nil {
-		log.Printf("[coven] json encode error: %v", err)
-	}
+	writeJSON(w, resp)
 }
 
 func (s *Server) handleIdeas(w http.ResponseWriter, r *http.Request) {
@@ -437,7 +437,7 @@ func (s *Server) handleIdeas(w http.ResponseWriter, r *http.Request) {
 	ideas, err := s.handler.store.ListActiveCuratedIdeas(r.Context(), agent, limit)
 	if err != nil {
 		log.Printf("[coven] error listing curated ideas: %v", err)
-		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusInternalServerError)
+		http.Error(w, `{"error":"internal server error"}`, http.StatusInternalServerError)
 		return
 	}
 
@@ -449,11 +449,7 @@ func (s *Server) handleIdeas(w http.ResponseWriter, r *http.Request) {
 		Ideas: ideas,
 	}
 
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	if err := json.NewEncoder(w).Encode(resp); err != nil {
-		log.Printf("[coven] json encode error: %v", err)
-	}
+	writeJSON(w, resp)
 }
 
 func (s *Server) handleIdeaStatus(w http.ResponseWriter, r *http.Request) {
@@ -473,7 +469,12 @@ func (s *Server) handleIdeaStatus(w http.ResponseWriter, r *http.Request) {
 		Status string `json:"status"`
 		Agent  string `json:"agent"`
 	}
-	if r.Body == nil || json.NewDecoder(r.Body).Decode(&req) != nil {
+	if r.Body == nil {
+		http.Error(w, `{"error":"invalid JSON body"}`, http.StatusBadRequest)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	if json.NewDecoder(r.Body).Decode(&req) != nil {
 		http.Error(w, `{"error":"invalid JSON body"}`, http.StatusBadRequest)
 		return
 	}
@@ -498,18 +499,14 @@ func (s *Server) handleIdeaStatus(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		log.Printf("[coven] error updating curated idea status: %v", err)
-		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusInternalServerError)
+		http.Error(w, `{"error":"internal server error"}`, http.StatusInternalServerError)
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	if err := json.NewEncoder(w).Encode(map[string]any{
+	writeJSON(w, map[string]any{
 		"status":      "ok",
 		"id":          id,
 		"agent":       agent,
 		"idea_status": status,
-	}); err != nil {
-		log.Printf("[coven] json encode error: %v", err)
-	}
+	})
 }

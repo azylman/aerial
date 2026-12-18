@@ -22,6 +22,9 @@ var ErrAlignmentRepairNotFound = errors.New("alignment repair not found")
 // ErrIdeaNotFound indicates that the requested curated idea does not exist for the target agent.
 var ErrIdeaNotFound = errors.New("curated idea not found")
 
+// ErrSkillCalibrationNotFound indicates that the requested skill calibration record does not exist for the target agent.
+var ErrSkillCalibrationNotFound = errors.New("skill calibration record not found")
+
 // AlignmentRepair represents an open or resolved behavioral alignment repair item for an agent.
 type AlignmentRepair struct {
 	ID             int64      `json:"id"`
@@ -87,6 +90,9 @@ func (s *SQLStore) resolveAgent(agent string) string {
 }
 
 func (s *SQLStore) execExpectRow(ctx context.Context, op, query string, notFoundErr error, args ...any) error {
+	if err := s.checkDB(); err != nil {
+		return err
+	}
 	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
 	defer cancel()
 
@@ -106,9 +112,6 @@ func (s *SQLStore) execExpectRow(ctx context.Context, op, query string, notFound
 
 // ListOpenAlignmentRepairs returns all open alignment repairs for an agent ordered newest-first.
 func (s *SQLStore) ListOpenAlignmentRepairs(ctx context.Context, agent string) ([]AlignmentRepair, error) {
-	if err := s.checkDB(); err != nil {
-		return nil, err
-	}
 	targetAgent := s.resolveAgent(agent)
 	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -183,9 +186,6 @@ func (s *SQLStore) UpsertAlignmentRepair(ctx context.Context, agent, summary, th
 
 // ResolveAlignmentRepair marks an open alignment repair as resolved for the given agent.
 func (s *SQLStore) ResolveAlignmentRepair(ctx context.Context, agent string, id int64) error {
-	if err := s.checkDB(); err != nil {
-		return err
-	}
 	if id <= 0 {
 		return oops.In(errDomain).New("alignment repair id must be positive")
 	}
@@ -198,7 +198,7 @@ func (s *SQLStore) ResolveAlignmentRepair(ctx context.Context, agent string, id 
 	)
 }
 
-// GetAlignmentSynthesis returns the current alignment synthesis for an agent, or (nil, nil) if none exists.
+// GetAlignmentSynthesis returns the current alignment synthesis for an agent, or an empty AlignmentSynthesis when none exists.
 func (s *SQLStore) GetAlignmentSynthesis(ctx context.Context, agent string) (*AlignmentSynthesis, error) {
 	if err := s.checkDB(); err != nil {
 		return nil, err
@@ -287,9 +287,6 @@ func scanSkillCalibrationRow(rows *sql.Rows) (SkillCalibrationRecord, error) {
 
 // ListPendingSkillCalibrations returns monitoring skill calibration records created at or before olderThan.
 func (s *SQLStore) ListPendingSkillCalibrations(ctx context.Context, agent string, olderThan time.Time) ([]SkillCalibrationRecord, error) {
-	if err := s.checkDB(); err != nil {
-		return nil, err
-	}
 	cutoff := olderThan
 	if cutoff.IsZero() {
 		cutoff = time.Now().UTC()
@@ -317,9 +314,6 @@ func (s *SQLStore) ListPendingSkillCalibrations(ctx context.Context, agent strin
 // ComputeSkillCalibrationStats counts distinct activated sessions and friction sessions for skillName since a timestamp.
 func (s *SQLStore) ComputeSkillCalibrationStats(ctx context.Context, agent, skillName string, since time.Time) (SkillCalibrationStats, error) {
 	var stats SkillCalibrationStats
-	if err := s.checkDB(); err != nil {
-		return stats, err
-	}
 	trimmedSkill := strings.TrimSpace(skillName)
 	if trimmedSkill == "" {
 		return stats, oops.In(errDomain).New("skill_name must be non-empty")
@@ -350,29 +344,21 @@ func (s *SQLStore) ComputeSkillCalibrationStats(ctx context.Context, agent, skil
 
 // MarkSkillCalibrationAudited updates a skill calibration record with its audit outcome and counts.
 func (s *SQLStore) MarkSkillCalibrationAudited(ctx context.Context, agent string, id int64, status string, activationCount, frictionCount, auditPRNumber int) error {
-	if err := s.checkDB(); err != nil {
-		return err
-	}
 	if id <= 0 {
 		return oops.In(errDomain).New("skill calibration id must be positive")
 	}
 	if status != "healthy" && status != "retired" {
 		return oops.In(errDomain).With("status", status).New("skill calibration audit status must be healthy or retired")
 	}
-	targetAgent := s.resolveAgent(agent)
-	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
-	defer cancel()
-
-	if _, err := s.db.ExecContext(
-		queryCtx,
+	return s.execExpectRow(
+		ctx,
+		"mark skill calibration audited",
 		`UPDATE skill_calibration_records
 		 SET status = $1, activation_count = $2, friction_count = $3, audit_pr_number = $4, audited_at = NOW()
 		 WHERE id = $5 AND agent = $6`,
-		status, activationCount, frictionCount, auditPRNumber, id, targetAgent,
-	); err != nil {
-		return oops.In(errDomain).With("agent", targetAgent).With("calibration_id", id).Wrapf(err, "failed to mark skill calibration audited")
-	}
-	return nil
+		ErrSkillCalibrationNotFound,
+		status, activationCount, frictionCount, auditPRNumber, id, s.resolveAgent(agent),
+	)
 }
 
 // UpsertCuratedIdea inserts or updates a curated idea deduplicated by (agent, dedup_hash).
@@ -406,6 +392,7 @@ func (s *SQLStore) UpsertCuratedIdea(ctx context.Context, idea CuratedIdea) (int
 		     feasibility_score = EXCLUDED.feasibility_score,
 		     fit_score = EXCLUDED.fit_score,
 		     novelty_score = EXCLUDED.novelty_score,
+		     status = CASE WHEN curated_ideas.status = 'expired' THEN 'active' ELSE curated_ideas.status END,
 		     expires_at = EXCLUDED.expires_at,
 		     updated_at = NOW()
 		 RETURNING id`,
@@ -419,9 +406,6 @@ func (s *SQLStore) UpsertCuratedIdea(ctx context.Context, idea CuratedIdea) (int
 
 // ListActiveCuratedIdeas returns active non-expired ideas for an agent ordered by total score DESC.
 func (s *SQLStore) ListActiveCuratedIdeas(ctx context.Context, agent string, limit int) ([]CuratedIdea, error) {
-	if err := s.checkDB(); err != nil {
-		return nil, err
-	}
 	targetAgent := s.resolveAgent(agent)
 	if limit <= 0 {
 		limit = defaultCuratedIdeasLimit
@@ -463,9 +447,6 @@ func (s *SQLStore) ListActiveCuratedIdeas(ctx context.Context, agent string, lim
 
 // UpdateCuratedIdeaStatus transitions an idea's status to accepted or dismissed strictly scoped by agent.
 func (s *SQLStore) UpdateCuratedIdeaStatus(ctx context.Context, agent string, id int64, status string) error {
-	if err := s.checkDB(); err != nil {
-		return err
-	}
 	if id <= 0 {
 		return oops.In(errDomain).New("curated idea id must be positive")
 	}

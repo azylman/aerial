@@ -590,9 +590,9 @@ func TestSQLStore_EntityClosenessAndConsolidation(t *testing.T) {
 
 	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
 		Entities: []EntityUpsertInput{
-			{CanonicalName: "Charlie", Kind: "person", Summary: "Staff engineer", Aliases: []string{"Chas"}},
+			{CanonicalName: "Charlie", Kind: "person", Aliases: []string{"Chas"}},
 			{CanonicalName: "Dana", Kind: "person", Summary: "Product lead"},
-			{CanonicalName: "Charles", Kind: "person", Summary: "Duplicate of Charlie", Aliases: []string{"Chuck"}},
+			{CanonicalName: "Charles", Kind: "person", Summary: "Staff engineer", Aliases: []string{"Chuck"}},
 		},
 		Edges: []EntityEdgeUpsertInput{
 			{SourceName: "Charlie", TargetName: "Dana", Relation: "works_with", Notes: "primary"},

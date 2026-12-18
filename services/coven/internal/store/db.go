@@ -348,24 +348,7 @@ func (s *SQLStore) InsertFactWithProvenance(ctx context.Context, factText string
 }
 
 func (s *SQLStore) execFactMutation(ctx context.Context, op, query string, args ...any) error {
-	if err := s.checkDB(); err != nil {
-		return err
-	}
-	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
-	defer cancel()
-
-	res, err := s.db.ExecContext(queryCtx, query, args...)
-	if err != nil {
-		return oops.In(errDomain).Wrapf(err, "failed to %s fact", op)
-	}
-	rows, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if rows == 0 {
-		return ErrFactNotFound
-	}
-	return nil
+	return s.execExpectRow(ctx, op+" fact", query, ErrFactNotFound, args...)
 }
 
 // UpdateFact updates an existing fact with new values and increments reinforce_count.

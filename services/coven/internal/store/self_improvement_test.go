@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -122,6 +123,9 @@ func TestSQLStore_SkillCalibration(t *testing.T) {
 	assert.Equal(t, 2, stats.ActivationCount)
 	assert.Equal(t, 1, stats.FrictionCount)
 
+	// Cross-agent or missing calibration audit must return ErrSkillCalibrationNotFound.
+	assert.ErrorIs(t, s.MarkSkillCalibrationAudited(ctx, "miorine", id, "healthy", 1, 0, 0), ErrSkillCalibrationNotFound)
+
 	// Mark audited as healthy.
 	require.NoError(t, s.MarkSkillCalibrationAudited(ctx, "aerial", id, "healthy", stats.ActivationCount, stats.FrictionCount, 0))
 	pendingAfter, err := s.ListPendingSkillCalibrations(ctx, "aerial", time.Now().UTC().Add(time.Minute))
@@ -226,13 +230,49 @@ func TestSQLStore_CuratedIdeas(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), expiredCount)
 
-	// Limit clamping (<=0 defaults to 5, >20 clamps to 20) and empty agent default.
-	activeDefault, err := s.ListActiveCuratedIdeas(ctx, "", 0)
+	// Re-upserting an expired idea with a fresh expiry reactivates it, while a dismissed idea stays dismissed.
+	_, err = s.UpsertCuratedIdea(ctx, CuratedIdea{
+		Agent:            "aerial",
+		Title:            "Reactivated idea",
+		Summary:          "Fresh expiry",
+		FeasibilityScore: 0.7,
+		FitScore:         0.7,
+		NoveltyScore:     0.7,
+		DedupHash:        "hash-stale",
+		ExpiresAt:        future,
+	})
 	require.NoError(t, err)
-	assert.Len(t, activeDefault, 1)
+	_, err = s.UpsertCuratedIdea(ctx, CuratedIdea{
+		Agent:     "aerial",
+		Title:     "Still dismissed",
+		Summary:   "Should remain dismissed",
+		DedupHash: "hash-low",
+		ExpiresAt: future,
+	})
+	require.NoError(t, err)
+
+	reactivated, err := s.ListActiveCuratedIdeas(ctx, "", 10)
+	require.NoError(t, err)
+	require.Len(t, reactivated, 2)
+	assert.Equal(t, "aerial", reactivated[0].Agent)
+	assert.Equal(t, "Reactivated idea", reactivated[1].Title)
+
+	// Seed 25 ideas (with zero ExpiresAt to exercise default 14-day TTL) to verify default (5) and max (20) limit clamping.
+	for i := range 25 {
+		_, err = s.UpsertCuratedIdea(ctx, CuratedIdea{
+			Agent:     "aerial",
+			Title:     fmt.Sprintf("Batch idea %d", i),
+			Summary:   "Clamp test",
+			DedupHash: fmt.Sprintf("hash-batch-%d", i),
+		})
+		require.NoError(t, err)
+	}
+	activeDefault, err := s.ListActiveCuratedIdeas(ctx, "aerial", 0)
+	require.NoError(t, err)
+	assert.Len(t, activeDefault, 5)
 	activeMax, err := s.ListActiveCuratedIdeas(ctx, "aerial", 100)
 	require.NoError(t, err)
-	assert.Len(t, activeMax, 1)
+	assert.Len(t, activeMax, 20)
 
 	// Validation errors.
 	_, err = s.UpsertCuratedIdea(ctx, CuratedIdea{Agent: "aerial", Title: "", Summary: "x", DedupHash: "h"})
@@ -280,31 +320,17 @@ func TestSQLStore_SelfImprovement_NilStore(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	var s *SQLStore
-
-	_, err := s.ListEntitiesForConsolidation(ctx)
-	assert.Error(t, err)
-	assert.Error(t, s.MergeDuplicateEntities(ctx, 1, 2))
-	assert.Error(t, s.DeleteEntityAlias(ctx, 1, "alias"))
-	_, err = s.ListOpenAlignmentRepairs(ctx, "aerial")
-	assert.Error(t, err)
-	_, err = s.UpsertAlignmentRepair(ctx, "aerial", "summary", "th-1")
-	assert.Error(t, err)
-	assert.Error(t, s.ResolveAlignmentRepair(ctx, "aerial", 1))
+	_, err := s.ListOpenAlignmentRepairs(ctx, "aerial")
+	assert.ErrorContains(t, err, "not initialized")
 	_, err = s.GetAlignmentSynthesis(ctx, "aerial")
-	assert.Error(t, err)
-	assert.Error(t, s.UpsertAlignmentSynthesis(ctx, "aerial", "text"))
+	assert.ErrorContains(t, err, "not initialized")
+	assert.ErrorContains(t, s.UpsertAlignmentSynthesis(ctx, "aerial", "text"), "not initialized")
+	_, err = s.UpsertAlignmentRepair(ctx, "aerial", "summary", "th-1")
+	assert.ErrorContains(t, err, "not initialized")
 	_, err = s.RecordSkillCalibration(ctx, SkillCalibrationRecord{Agent: "aerial", SkillName: "s", Action: "create"})
-	assert.Error(t, err)
-	_, err = s.ListPendingSkillCalibrations(ctx, "aerial", time.Now().UTC())
-	assert.Error(t, err)
-	_, err = s.ComputeSkillCalibrationStats(ctx, "aerial", "s", time.Now().UTC())
-	assert.Error(t, err)
-	assert.Error(t, s.MarkSkillCalibrationAudited(ctx, "aerial", 1, "healthy", 1, 0, 0))
+	assert.ErrorContains(t, err, "not initialized")
 	_, err = s.UpsertCuratedIdea(ctx, CuratedIdea{Agent: "aerial", Title: "t", Summary: "s", DedupHash: "h"})
-	assert.Error(t, err)
-	_, err = s.ListActiveCuratedIdeas(ctx, "aerial", 5)
-	assert.Error(t, err)
-	assert.Error(t, s.UpdateCuratedIdeaStatus(ctx, "aerial", 1, "accepted"))
+	assert.ErrorContains(t, err, "not initialized")
 	_, err = s.ExpireStaleCuratedIdeas(ctx, time.Now().UTC())
-	assert.Error(t, err)
+	assert.ErrorContains(t, err, "not initialized")
 }

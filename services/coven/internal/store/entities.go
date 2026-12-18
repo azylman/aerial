@@ -233,6 +233,9 @@ func (s *SQLStore) GetFactProvenance(ctx context.Context, factID int64) (*FactPr
 }
 
 func (s *SQLStore) queryEachRow(ctx context.Context, op, query string, scanFn func(*sql.Rows) error, args ...any) error {
+	if err := s.checkDB(); err != nil {
+		return err
+	}
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return oops.In(errDomain).Wrapf(err, "failed to query %s", op)
@@ -820,9 +823,6 @@ func sortMatchedEntitiesByCloseness(entities []MatchedEntity) {
 
 // ListEntitiesForConsolidation returns entities with aliases and edge/fact counts ordered by closeness.
 func (s *SQLStore) ListEntitiesForConsolidation(ctx context.Context) ([]EntityConsolidationItem, error) {
-	if err := s.checkDB(); err != nil {
-		return nil, err
-	}
 	queryCtx, cancel := withTimeout(ctx, 10*time.Second)
 	defer cancel()
 
