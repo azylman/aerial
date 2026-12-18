@@ -279,7 +279,7 @@ func TestMatchSensitiveTokens_TableDriven(t *testing.T) {
 			"contains token_alpha_long and token_beta_longer_value",
 			[]string{"to***ue", "to***ng"},
 		},
-		{"short token masked as [REDACTED]", []string{"123456", "abcd"}, "123456 and abcd", []string{"12***56", "[REDACTED]"}},
+		{"8-char tokens masked with prefix and suffix", []string{"12345678", "abcdefgh"}, "12345678 and abcdefgh", []string{"12***78", "ab***gh"}},
 	}
 
 	for _, tc := range tests {
@@ -351,9 +351,9 @@ func TestReplaceSensitiveTokens_TableDriven(t *testing.T) {
 		},
 		{
 			name: "replacement filters short tokens and sorts longest first", initialTokens: []string{"mycustomsecret_initial_0000"},
-			replacedTokens: []string{"short", "shorter_val", "longest_replacement_mycustomsecret", "abc", "   "},
-			input:          "items: longest_replacement_mycustomsecret and shorter_val and short and abc and mycustomsecret_initial_0000",
-			want:           "items: [REDACTED] and [REDACTED] and [REDACTED] and abc and mycustomsecret_initial_0000",
+			replacedTokens: []string{"short4", "seven77", "shorter_val", "longest_replacement_mycustomsecret", "abc", "   "},
+			input:          "items: longest_replacement_mycustomsecret and shorter_val and seven77 and short4 and abc and mycustomsecret_initial_0000",
+			want:           "items: [REDACTED] and [REDACTED] and seven77 and short4 and abc and mycustomsecret_initial_0000",
 		},
 	}
 
@@ -441,8 +441,8 @@ func TestValuePattern_TableDriven(t *testing.T) {
 	}{
 		{
 			name:      "duplicate values collapse and longest variant first",
-			values:    []string{"abcd", "abcd", " abcd "},
-			wantOrder: []string{"YWJjZA", "abcd"},
+			values:    []string{"abcdefgh", "abcdefgh", " abcdefgh "},
+			wantOrder: []string{"YWJjZGVmZ2g", "abcdefgh"},
 		},
 		{
 			name:      "github token gets unpadded git basic auth variant only",
@@ -465,8 +465,8 @@ func TestValuePattern_TableDriven(t *testing.T) {
 		},
 		{
 			name:      "longer value precedes shorter overlapping value",
-			values:    []string{"wxyz", "wxyzwxyz"},
-			wantOrder: []string{"wxyzwxyz", "wxyz"},
+			values:    []string{"wxyz1234", "wxyz1234wxyz1234"},
+			wantOrder: []string{"wxyz1234wxyz1234", "wxyz1234"},
 		},
 		{
 			name:       "no values matches nothing",
@@ -602,8 +602,8 @@ func TestMatchSensitiveTokensExcept_TableDriven(t *testing.T) {
 
 	secretA := "allowed_secret_12345"
 	secretC := "al_same_mask_diff_45"
-	shortA := "shrt"
-	shortB := "sh99"
+	shortA := "short_a1"
+	shortB := "short_b2"
 	rawURI := "postgresql://aerial_user:dbpass_9876@db.net:5432/db"
 
 	RegisterSensitiveTokens(secretA, secretC, shortA, shortB, rawURI, "dbpass_9876")
@@ -618,13 +618,84 @@ func TestMatchSensitiveTokensExcept_TableDriven(t *testing.T) {
 		{name: "allowed secret exempted", input: "secret is " + secretA, allowed: []string{secretA}},
 		{name: "same mask secret not exempted", input: "secret is " + secretC, allowed: []string{secretA}, want: []string{MaskTokenSample(secretC)}},
 		{name: "allowed and same mask both present yields same mask hit", input: secretA + " and " + secretC, allowed: []string{secretA}, want: []string{MaskTokenSample(secretC)}},
-		{name: "short allowed secret exempted while other short secret hits", input: shortA + " and " + shortB, allowed: []string{shortA}, want: []string{"[REDACTED]"}},
+		{name: "short allowed secret exempted while other short secret hits", input: shortA + " and " + shortB, allowed: []string{shortA}, want: []string{MaskTokenSample(shortB)}},
 		{name: "nested password not exempted when standing alone", input: "pass dbpass_9876", allowed: []string{rawURI}, want: []string{MaskTokenSample("dbpass_9876")}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got := MatchSensitiveTokensExcept(tc.input, tc.allowed)
 			require.Equal(t, tc.want, got, "MatchSensitiveTokensExcept()")
+		})
+	}
+}
+
+func TestSensitiveTokenMinLength_TableDriven(t *testing.T) {
+	// Not t.Parallel() because it mutates global sensitive tokens state
+	tests := []struct {
+		name        string
+		tokens      []string
+		replace     bool
+		input       string
+		wantSanit   string
+		wantMatches []string
+	}{
+		{
+			name:        "4-char token ignored by RegisterSensitiveTokens",
+			tokens:      []string{"1234"},
+			input:       "pin 1234 and pr 1234",
+			wantSanit:   "pin 1234 and pr 1234",
+			wantMatches: nil,
+		},
+		{
+			name:        "7-char token ignored by RegisterSensitiveTokens",
+			tokens:      []string{"1234567"},
+			input:       "val 1234567 here",
+			wantSanit:   "val 1234567 here",
+			wantMatches: nil,
+		},
+		{
+			name:        "8-char token registered and matched by RegisterSensitiveTokens",
+			tokens:      []string{"12345678"},
+			input:       "val 12345678 here",
+			wantSanit:   "val [REDACTED] here",
+			wantMatches: []string{"12***78"},
+		},
+		{
+			name:        "4-char and 7-char tokens ignored while 8-char kept by ReplaceSensitiveTokens",
+			tokens:      []string{"1234", "1234567", "abcd5678"},
+			replace:     true,
+			input:       "a 1234 b 1234567 c abcd5678",
+			wantSanit:   "a 1234 b 1234567 c [REDACTED]",
+			wantMatches: []string{"ab***78"},
+		},
+		{
+			name:        "embedded URI password under 8 chars not extracted",
+			tokens:      []string{"postgresql://user:pass777@db.net:5432/db"},
+			input:       "standing pass777 alone",
+			wantSanit:   "standing pass777 alone",
+			wantMatches: nil,
+		},
+		{
+			name:        "embedded URI password of 8 chars extracted",
+			tokens:      []string{"postgresql://user:pass8888@db.net:5432/db"},
+			input:       "standing pass8888 alone",
+			wantSanit:   "standing [REDACTED] alone",
+			wantMatches: []string{"pa***88"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ResetSensitiveTokensForTest()
+			defer ResetSensitiveTokensForTest()
+
+			if tc.replace {
+				ReplaceSensitiveTokens(tc.tokens...)
+			} else {
+				RegisterSensitiveTokens(tc.tokens...)
+			}
+			assert.Equal(t, tc.wantSanit, SanitizeString(tc.input), "SanitizeString(%q)", tc.input)
+			assert.Equal(t, tc.wantMatches, MatchSensitiveTokens(tc.input), "MatchSensitiveTokens(%q)", tc.input)
 		})
 	}
 }

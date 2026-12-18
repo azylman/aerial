@@ -165,8 +165,12 @@ func appendSingleTokenVariants(out []string, tok string) []string {
 	return out
 }
 
+// minSensitiveTokenLen is the minimum length of a registered sensitive token or extracted URI password.
+// Set to 8 to prevent short numeric/alphanumeric values (e.g. 4-digit PINs) from colliding with PR numbers or timestamps.
+const minSensitiveTokenLen = 8
+
 // minJSONLeafLen is the minimum length of a credential leaf extracted from a JSON-object secret.
-const minJSONLeafLen = 8
+const minJSONLeafLen = minSensitiveTokenLen
 
 // credentialKeySuffixes are the final underscore-separated key segments whose string
 // values are treated as credentials inside JSON-object secrets.
@@ -242,7 +246,7 @@ func expandTokenVariants(tok string) []string {
 		return variants
 	}
 	variants := appendSingleTokenVariants(nil, tok)
-	if pass := extractEmbeddedURIPassword(tok); len(pass) >= 4 {
+	if pass := extractEmbeddedURIPassword(tok); len(pass) >= minSensitiveTokenLen {
 		variants = appendSingleTokenVariants(variants, pass)
 	}
 	return variants
@@ -259,11 +263,11 @@ func buildSensitiveTokenSlice(existing, tokens []string) []string {
 
 	for _, tok := range tokens {
 		trimmed := strings.TrimSpace(tok)
-		if len(trimmed) < 4 {
+		if len(trimmed) < minSensitiveTokenLen {
 			continue
 		}
 		for _, variant := range expandTokenVariants(trimmed) {
-			if len(variant) >= 4 && !seen[variant] {
+			if len(variant) >= minSensitiveTokenLen && !seen[variant] {
 				seen[variant] = true
 				updated = append(updated, variant)
 			}
