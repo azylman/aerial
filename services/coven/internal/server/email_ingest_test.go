@@ -21,14 +21,15 @@ import (
 )
 
 type stubEmailClient struct {
-	sentHeaders  []EmailMessageHeader
-	inboxHeaders []EmailMessageHeader
-	searchErr    error
-	threads      map[string]*EmailThread
-	threadErrs   map[string]error
-	searchCalls  atomic.Int32
-	threadCalls  atomic.Int32
-	closed       atomic.Bool
+	sentHeaders    []EmailMessageHeader
+	inboxHeaders   []EmailMessageHeader
+	searchErr      error
+	inboxSearchErr error
+	threads        map[string]*EmailThread
+	threadErrs     map[string]error
+	searchCalls    atomic.Int32
+	threadCalls    atomic.Int32
+	closed         atomic.Bool
 }
 
 func (s *stubEmailClient) SearchMessages(_ context.Context, _, query string, _ int, _ string) ([]EmailMessageHeader, string, error) {
@@ -38,6 +39,9 @@ func (s *stubEmailClient) SearchMessages(_ context.Context, _, query string, _ i
 	}
 	if strings.Contains(query, "in:sent") && !strings.Contains(query, "-in:sent") {
 		return s.sentHeaders, "", nil
+	}
+	if s.inboxSearchErr != nil {
+		return nil, "", s.inboxSearchErr
 	}
 	return s.inboxHeaders, "", nil
 }
@@ -414,23 +418,24 @@ func TestFetchAndExtractEmailThread_SkipsOnErrors(t *testing.T) {
 
 	// Inbox search error is isolated as non-fatal.
 	inboxFailClient := &stubEmailClient{
-		sentHeaders: []EmailMessageHeader{{MessageID: "m1", ThreadID: "t1"}},
+		sentHeaders:    []EmailMessageHeader{{MessageID: "m1", ThreadID: "t1"}},
+		inboxSearchErr: errors.New("inbox api 500"),
 	}
-	inboxFailClient.searchErr = errors.New("inbox api 500")
 	res, err = fetchEmailCandidates(ctx, inboxFailClient, config.EmailIngestionConfig{Enabled: true, UserEmail: "user@example.com"}, nil)
 	require.NoError(t, err)
-	assert.Equal(t, "sent_search_error", res.SkippedReason)
+	assert.Equal(t, "inbox_search_error", res.SkippedReason)
 
-	// Nil client/store/llm returns Skipped.
+	// Nil client/store/llm returns Failed (not watermarked).
 	exRes, err := fetchAndExtractEmailThread(ctx, nil, nil, nil, config.EmailIngestionConfig{}, "aerial", 0, EmailCandidate{ThreadID: "t1"})
 	require.NoError(t, err)
-	assert.True(t, exRes.Skipped)
+	assert.True(t, exRes.Failed)
+	assert.False(t, exRes.Skipped)
 
 	db := newTestDB(t)
 	sqlStore := store.NewSQLStore(db)
 	cfg := config.EmailIngestionConfig{Enabled: true, UserEmail: "user@example.com"}
 
-	// Thread fetch error -> Skipped.
+	// Thread fetch error -> Failed (not watermarked).
 	client := &stubEmailClient{
 		threadErrs: map[string]error{"t-err": errors.New("mcp timeout")},
 		threads: map[string]*EmailThread{
@@ -441,24 +446,47 @@ func TestFetchAndExtractEmailThread_SkipsOnErrors(t *testing.T) {
 	noopLLM := func(_ context.Context, _ string) (string, error) { return `{"facts":[]}`, nil }
 	exRes, err = fetchAndExtractEmailThread(ctx, client, sqlStore, noopLLM, cfg, "aerial", 0, EmailCandidate{ThreadID: "t-err", IsSent: true})
 	require.NoError(t, err)
-	assert.True(t, exRes.Skipped)
+	assert.True(t, exRes.Failed)
+	assert.False(t, exRes.Skipped)
 
-	// Empty thread -> Skipped.
+	// Empty thread -> deliberate Skipped (watermarked).
 	exRes, err = fetchAndExtractEmailThread(ctx, client, sqlStore, noopLLM, cfg, "aerial", 0, EmailCandidate{ThreadID: "t-empty", IsSent: true})
 	require.NoError(t, err)
 	assert.True(t, exRes.Skipped)
+	assert.False(t, exRes.Failed)
 
-	// Non-rate-limit LLM error -> Skipped.
+	// Non-rate-limit LLM error -> Failed (not watermarked).
 	errLLM := func(_ context.Context, _ string) (string, error) { return "", errors.New("bad gateway") }
 	exRes, err = fetchAndExtractEmailThread(ctx, client, sqlStore, errLLM, cfg, "aerial", 0, EmailCandidate{ThreadID: "t-ok", IsSent: true})
 	require.NoError(t, err)
-	assert.True(t, exRes.Skipped)
+	assert.True(t, exRes.Failed)
+	assert.False(t, exRes.Skipped)
 
-	// Invalid JSON from LLM -> Skipped.
+	// Invalid JSON from LLM -> Failed (not watermarked).
 	badJSONLLM := func(_ context.Context, _ string) (string, error) { return "not json at all", nil }
 	exRes, err = fetchAndExtractEmailThread(ctx, client, sqlStore, badJSONLLM, cfg, "aerial", 0, EmailCandidate{ThreadID: "t-ok", IsSent: true})
 	require.NoError(t, err)
-	assert.True(t, exRes.Skipped)
+	assert.True(t, exRes.Failed)
+	assert.False(t, exRes.Skipped)
+
+	// Verify runEmailIngestion does NOT watermark a thread on transient failure.
+	transientClient := &stubEmailClient{
+		sentHeaders: []EmailMessageHeader{{MessageID: "m-fail", ThreadID: "t-err", From: "user@example.com", Date: time.Now().UTC()}},
+		threadErrs:  map[string]error{"t-err": errors.New("temporary mcp error")},
+	}
+	transientWorker := NewWorker(WorkerConfig{
+		Store:          sqlStore,
+		EmailClient:    transientClient,
+		EmailIngestion: cfg,
+		LLMClient:      noopLLM,
+	})
+	h := restatetest.NewObjectHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
+	require.NoError(t, NewCovenDreamer(transientWorker).Dream(h.ObjCtx, DreamRequest{IngestEmails: true}))
+	if rawWM, ok := h.State(emailIngestedThreadsStateKey); ok {
+		wm, ok := rawWM.(map[string]emailIngestedEntry)
+		require.True(t, ok)
+		assert.NotContains(t, wm, "t-err")
+	}
 
 	// Worker.Close closes the configured EmailClient and handles nil cleanly.
 	var nilWorker *Worker

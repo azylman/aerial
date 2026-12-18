@@ -175,6 +175,7 @@ type emailExtractResult struct {
 	Matched       []store.MatchedEntity   `json:"matched,omitempty"`
 	RateLimited   bool                    `json:"rate_limited,omitempty"`
 	Skipped       bool                    `json:"skipped,omitempty"`
+	Failed        bool                    `json:"failed,omitempty"`
 }
 
 func pruneEmailWatermarks(seen map[string]emailIngestedEntry, nowUnix int64) (map[string]emailIngestedEntry, bool) {
@@ -275,14 +276,14 @@ func fetchAndExtractEmailThread(
 	cand EmailCandidate,
 ) (emailExtractResult, error) {
 	if client == nil || llmClient == nil || s == nil {
-		return emailExtractResult{Skipped: true}, nil
+		return emailExtractResult{Failed: true}, nil
 	}
 	cfg = normalizeEmailIngestionConfig(cfg)
 
 	thread, err := client.GetThreadContent(ctx, cfg.UserEmail, cand.ThreadID)
 	if err != nil {
-		slog.WarnContext(ctx, "[coven-dreamer] failed to fetch email thread; skipping", "thread_id", cand.ThreadID, "error", err)
-		return emailExtractResult{Skipped: true}, nil
+		slog.WarnContext(ctx, "[coven-dreamer] failed to fetch email thread; will retry next cycle", "thread_id", cand.ThreadID, "error", err)
+		return emailExtractResult{Failed: true}, nil
 	}
 	if thread == nil || len(thread.Messages) == 0 {
 		return emailExtractResult{Skipped: true}, nil
@@ -317,14 +318,14 @@ func fetchAndExtractEmailThread(
 		if errors.Is(err, eriwire.ErrRateLimited) || isRateLimitTerminalError(err) {
 			return emailExtractResult{RateLimited: true}, nil
 		}
-		slog.WarnContext(ctx, "[coven-dreamer] email extraction LLM failed; skipping thread", "thread_id", cand.ThreadID, "error", err)
-		return emailExtractResult{Skipped: true}, nil
+		slog.WarnContext(ctx, "[coven-dreamer] email extraction LLM failed; will retry next cycle", "thread_id", cand.ThreadID, "error", err)
+		return emailExtractResult{Failed: true}, nil
 	}
 
 	payload, err := parseFactsJSON(resp)
 	if err != nil {
-		slog.WarnContext(ctx, "[coven-dreamer] email extraction JSON parse failed; skipping thread", "thread_id", cand.ThreadID, "error", err)
-		return emailExtractResult{Skipped: true}, nil
+		slog.WarnContext(ctx, "[coven-dreamer] email extraction JSON parse failed; will retry next cycle", "thread_id", cand.ThreadID, "error", err)
+		return emailExtractResult{Failed: true}, nil
 	}
 
 	facts := payload.Facts
@@ -378,6 +379,9 @@ func (d *CovenDreamer) runEmailIngestion(ctx restate.ObjectContext, stack string
 		}
 		if extractRes.RateLimited {
 			return true, nil
+		}
+		if extractRes.Failed {
+			continue
 		}
 		if extractRes.Skipped {
 			ingested[cand.ThreadID] = emailIngestedEntry{
