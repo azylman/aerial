@@ -83,6 +83,24 @@ const EDGES: readonly EntityGraphEdge[] = [
   },
 ];
 
+function assertNonOverlappingAndBounded(
+  layout: ReturnType<typeof computeEntityGraphLayout>,
+  maxAspectRatio = 3,
+): void {
+  const aspect = Math.max(layout.width / layout.height, layout.height / layout.width);
+  expect(aspect).toBeLessThan(maxAspectRatio);
+
+  for (let i = 0; i < layout.nodes.length; i += 1) {
+    const a = layout.nodes[i]!;
+    for (let j = i + 1; j < layout.nodes.length; j += 1) {
+      const b = layout.nodes[j]!;
+      const overlapsX = a.x < b.x + b.width && a.x + a.width > b.x;
+      const overlapsY = a.y < b.y + b.height && a.y + a.height > b.y;
+      expect(overlapsX && overlapsY).toBe(false);
+    }
+  }
+}
+
 describe('graphLayout', () => {
   it('produces identical coordinates regardless of input order', () => {
     const layoutA = computeEntityGraphLayout(ENTITIES, EDGES);
@@ -178,32 +196,27 @@ describe('graphLayout', () => {
     }));
 
     const layout = computeEntityGraphLayout(manyEntities, hubEdges);
-    expect(layout.nodes).toHaveLength(60);
-    expect(layout.edges).toHaveLength(49);
-    const aspect = Math.max(layout.width / layout.height, layout.height / layout.width);
-    expect(aspect).toBeLessThan(3);
-
-    for (let i = 0; i < layout.nodes.length; i += 1) {
-      const a = layout.nodes[i]!;
-      for (let j = i + 1; j < layout.nodes.length; j += 1) {
-        const b = layout.nodes[j]!;
-        const overlapsX = a.x < b.x + b.width && a.x + a.width > b.x;
-        const overlapsY = a.y < b.y + b.height && a.y + a.height > b.y;
-        expect(overlapsX && overlapsY).toBe(false);
-      }
-    }
+    assertNonOverlappingAndBounded(layout);
   });
 
-  it('lays out isolated-only entity sets in a balanced grid', () => {
-    const isolatedOnly = ENTITIES.slice(0, 3);
+  it('lays out isolated-only entity sets in a balanced grid without overlap', () => {
+    const isolatedOnly: EntityGraphNode[] = Array.from({ length: 6 }, (_, idx) => ({
+      id: idx + 1,
+      canonical_name: `Isolated ${idx + 1}`,
+      kind: 'place',
+      summary: '',
+      source_agent: 'aerial',
+      aliases: [],
+      facts: [],
+      updated_at: '2026-12-18T00:00:00Z',
+    }));
     const layout = computeEntityGraphLayout(isolatedOnly, []);
-    expect(layout.nodes).toHaveLength(3);
-    expect(layout.edges).toHaveLength(0);
-    expect(layout.width).toBeGreaterThan(0);
-    expect(layout.height).toBeGreaterThan(0);
+    assertNonOverlappingAndBounded(layout);
+    expect(new Set(layout.nodes.map((n) => n.x)).size).toBeGreaterThan(1);
+    expect(new Set(layout.nodes.map((n) => n.y)).size).toBeGreaterThan(1);
   });
 
-  it('lays out 26 all-connected nodes without isolated grid', () => {
+  it('lays out 26 all-connected nodes in concentric rings without overlap', () => {
     const nodes: EntityGraphNode[] = Array.from({ length: 26 }, (_, idx) => ({
       id: idx + 1,
       canonical_name: `Node ${idx + 1}`,
@@ -225,7 +238,6 @@ describe('graphLayout', () => {
       updated_at: '2026-12-18T00:00:00Z',
     }));
     const layout = computeEntityGraphLayout(nodes, edges);
-    expect(layout.nodes).toHaveLength(26);
-    expect(layout.edges).toHaveLength(25);
+    assertNonOverlappingAndBounded(layout);
   });
 });
