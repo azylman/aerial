@@ -415,6 +415,7 @@ func (te *turnExecution) buildTurnPrompt(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	alignmentCtx := te.resolveAlignmentPromptContext(ctx)
 	te.backfillBurstChannelAndThreadNames()
 
 	var tz string
@@ -438,6 +439,7 @@ func (te *turnExecution) buildTurnPrompt(ctx context.Context) error {
 		ChannelInstructions:    instructions,
 		InjectedHookContext:    te.injectedHookContext,
 		RelationshipContext:    relationshipCtx,
+		AlignmentContext:       alignmentCtx,
 		Timezone:               tz,
 		NoProgressCards:        te.policy.NoProgressCards || isHTTPClientBurst(te.burst) || te.isDispatch(),
 	})
