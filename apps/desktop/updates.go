@@ -18,12 +18,14 @@ import (
 
 // CorePinUpdateInfo describes the Aerial Core pin update status from setup-wizard.
 type CorePinUpdateInfo struct {
-	Available       bool     `json:"available"`
-	Pinned          bool     `json:"pinned"`
-	CurrentCommit   string   `json:"current_commit,omitempty"`
-	LatestCommit    string   `json:"latest_commit,omitempty"`
-	HasUpdate       bool     `json:"update_available"`
-	ChangedServices []string `json:"changed_services,omitempty"`
+	Available          bool     `json:"available"`
+	Pinned             bool     `json:"pinned"`
+	CurrentCommit      string   `json:"current_commit,omitempty"`
+	LatestCommit       string   `json:"latest_commit,omitempty"`
+	NextCommit         string   `json:"next_commit,omitempty"`
+	PendingCheckpoints int      `json:"pending_checkpoints,omitempty"`
+	HasUpdate          bool     `json:"update_available"`
+	ChangedServices    []string `json:"changed_services,omitempty"`
 }
 
 // CorePinPRResult describes the Pull Request created or updated by a Core pin bump.
@@ -36,11 +38,13 @@ type CorePinPRResult struct {
 
 // CorePinUpdateResult describes the outcome of POST /api/updates/core-pin.
 type CorePinUpdateResult struct {
-	Updated         bool             `json:"updated"`
-	CurrentCommit   string           `json:"current_commit"`
-	LatestCommit    string           `json:"latest_commit"`
-	ChangedServices []string         `json:"changed_services,omitempty"`
-	PR              *CorePinPRResult `json:"pr,omitempty"`
+	Updated            bool             `json:"updated"`
+	CurrentCommit      string           `json:"current_commit"`
+	LatestCommit       string           `json:"latest_commit"`
+	NextCommit         string           `json:"next_commit,omitempty"`
+	PendingCheckpoints int              `json:"pending_checkpoints,omitempty"`
+	ChangedServices    []string         `json:"changed_services,omitempty"`
+	PR                 *CorePinPRResult `json:"pr,omitempty"`
 }
 
 // AllUpdatesStatus aggregates update status across Desktop App, VM Runtime, and Aerial Core.
@@ -280,8 +284,29 @@ func (s *DesktopService) ApplyClusterUpdates(ctx context.Context) (ClusterUpdate
 		}
 		result.Core = coreRes
 		result.CoreUpdated = coreRes.Updated
-		s.appendActivityLog("updates", "Aerial Core pin updated")
+		if coreRes.Updated && coreRes.PendingCheckpoints > 0 {
+			shortNext := shortCommitSHA(coreRes.NextCommit)
+			stepWord := "steps"
+			if coreRes.PendingCheckpoints == 1 {
+				stepWord = "step"
+			}
+			if shortNext != "" {
+				s.appendActivityLog("updates", fmt.Sprintf("Applied Aerial Core migration checkpoint %s (%d %s remaining; run Update again after rollout finishes)", shortNext, coreRes.PendingCheckpoints, stepWord))
+			} else {
+				s.appendActivityLog("updates", fmt.Sprintf("Applied Aerial Core migration checkpoint (%d %s remaining; run Update again after rollout finishes)", coreRes.PendingCheckpoints, stepWord))
+			}
+		} else {
+			s.appendActivityLog("updates", "Aerial Core pin updated")
+		}
 	}
 
 	return result, nil
+}
+
+func shortCommitSHA(sha string) string {
+	trimmed := strings.TrimSpace(sha)
+	if len(trimmed) > 7 {
+		return trimmed[:7]
+	}
+	return trimmed
 }

@@ -80,17 +80,19 @@ func TestDesktopService_CheckAllUpdates(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name           string
-		vmState        vm.VMState
-		desktopInfo    installer.DesktopUpdateInfo
-		vmInfo         installer.VMUpdateInfo
-		installedVMVer string
-		coreStatusCode int
-		coreBody       string
-		wantAnyCluster bool
-		wantAnyUpdate  bool
-		wantCoreAvail  bool
-		wantCoreUpdate bool
+		name                   string
+		vmState                vm.VMState
+		desktopInfo            installer.DesktopUpdateInfo
+		vmInfo                 installer.VMUpdateInfo
+		installedVMVer         string
+		coreStatusCode         int
+		coreBody               string
+		wantAnyCluster         bool
+		wantAnyUpdate          bool
+		wantCoreAvail          bool
+		wantCoreUpdate         bool
+		wantNextCommit         string
+		wantPendingCheckpoints int
 	}{
 		{
 			name:           "all_up_to_date",
@@ -132,17 +134,34 @@ func TestDesktopService_CheckAllUpdates(t *testing.T) {
 			wantCoreUpdate: false,
 		},
 		{
-			name:           "core_only_update",
-			vmState:        vm.VMStateRunning,
-			installedVMVer: "vm/v0.2.0",
-			desktopInfo:    installer.DesktopUpdateInfo{CurrentVersion: "desktop/v0.2.0", LatestVersion: "desktop/v0.2.0", UpdateAvailable: false},
-			vmInfo:         installer.VMUpdateInfo{CurrentVersion: "vm/v0.2.0", LatestVersion: "vm/v0.2.0", UpdateAvailable: false},
-			coreStatusCode: http.StatusOK,
-			coreBody:       `{"available":true,"pinned":true,"current_commit":"abc1234","latest_commit":"def5678","update_available":true,"changed_services":["eri","synapse"]}`,
-			wantAnyCluster: true,
-			wantAnyUpdate:  true,
-			wantCoreAvail:  true,
-			wantCoreUpdate: true,
+			name:                   "core_only_update",
+			vmState:                vm.VMStateRunning,
+			installedVMVer:         "vm/v0.2.0",
+			desktopInfo:            installer.DesktopUpdateInfo{CurrentVersion: "desktop/v0.2.0", LatestVersion: "desktop/v0.2.0", UpdateAvailable: false},
+			vmInfo:                 installer.VMUpdateInfo{CurrentVersion: "vm/v0.2.0", LatestVersion: "vm/v0.2.0", UpdateAvailable: false},
+			coreStatusCode:         http.StatusOK,
+			coreBody:               `{"available":true,"pinned":true,"current_commit":"abc1234","latest_commit":"def5678","update_available":true,"changed_services":["eri","synapse"]}`,
+			wantAnyCluster:         true,
+			wantAnyUpdate:          true,
+			wantCoreAvail:          true,
+			wantCoreUpdate:         true,
+			wantNextCommit:         "",
+			wantPendingCheckpoints: 0,
+		},
+		{
+			name:                   "core_checkpoint_update",
+			vmState:                vm.VMStateRunning,
+			installedVMVer:         "vm/v0.2.0",
+			desktopInfo:            installer.DesktopUpdateInfo{CurrentVersion: "desktop/v0.2.0", LatestVersion: "desktop/v0.2.0", UpdateAvailable: false},
+			vmInfo:                 installer.VMUpdateInfo{CurrentVersion: "vm/v0.2.0", LatestVersion: "vm/v0.2.0", UpdateAvailable: false},
+			coreStatusCode:         http.StatusOK,
+			coreBody:               `{"available":true,"pinned":true,"current_commit":"abc1234","latest_commit":"def5678","next_commit":"chk9876543210","pending_checkpoints":2,"update_available":true,"changed_services":["eri"]}`,
+			wantAnyCluster:         true,
+			wantAnyUpdate:          true,
+			wantCoreAvail:          true,
+			wantCoreUpdate:         true,
+			wantNextCommit:         "chk9876543210",
+			wantPendingCheckpoints: 2,
 		},
 		{
 			name:           "older_setup_wizard_404_degrades_gracefully",
@@ -210,6 +229,8 @@ func TestDesktopService_CheckAllUpdates(t *testing.T) {
 			assert.Equal(t, tc.wantAnyUpdate, got.AnyUpdate)
 			assert.Equal(t, tc.wantCoreAvail, got.Core.Available)
 			assert.Equal(t, tc.wantCoreUpdate, got.Core.HasUpdate)
+			assert.Equal(t, tc.wantNextCommit, got.Core.NextCommit)
+			assert.Equal(t, tc.wantPendingCheckpoints, got.Core.PendingCheckpoints)
 			assert.Equal(t, tc.installedVMVer, fetcher.lastVMCheck)
 		})
 	}
@@ -244,10 +265,12 @@ func TestDesktopService_ApplyClusterUpdates_SequentialOrder(t *testing.T) {
 			gotContentType = r.Header.Get("Content-Type")
 			mu.Unlock()
 			_ = json.NewEncoder(w).Encode(CorePinUpdateResult{
-				Updated:         true,
-				CurrentCommit:   "aaa1111",
-				LatestCommit:    "bbb2222",
-				ChangedServices: []string{"eri"},
+				Updated:            true,
+				CurrentCommit:      "aaa1111",
+				LatestCommit:       "bbb2222",
+				NextCommit:         "ccc3333444455",
+				PendingCheckpoints: 2,
+				ChangedServices:    []string{"eri"},
 				PR: &CorePinPRResult{
 					Number:  42,
 					HTMLURL: "https://github.com/example/aerial-config/pull/42",
@@ -288,6 +311,8 @@ func TestDesktopService_ApplyClusterUpdates_SequentialOrder(t *testing.T) {
 	assert.True(t, res.RuntimeUpdated)
 	assert.True(t, res.CoreUpdated)
 	assert.Equal(t, "bbb2222", res.Core.LatestCommit)
+	assert.Equal(t, "ccc3333444455", res.Core.NextCommit)
+	assert.Equal(t, 2, res.Core.PendingCheckpoints)
 	require.NotNil(t, res.Core.PR)
 	assert.Equal(t, 42, res.Core.PR.Number)
 	assert.Equal(t, []string{"runtime", "core"}, order)
@@ -296,6 +321,9 @@ func TestDesktopService_ApplyClusterUpdates_SequentialOrder(t *testing.T) {
 	assert.Equal(t, "application/json", gotContentType)
 	assert.Equal(t, "vm/v0.2.0", svc.VersionInfo().VMVersion)
 	assert.Equal(t, "vm/v0.2.0", store.prefs.InstalledVMVersion)
+	logs := svc.snapshotActivityLogs()
+	require.NotEmpty(t, logs)
+	assert.Contains(t, logs[len(logs)-1], "Applied Aerial Core migration checkpoint ccc3333 (2 steps remaining; run Update again after rollout finishes)")
 }
 
 func TestDesktopService_ApplyClusterUpdates_RuntimeFailureStopsBeforeCore(t *testing.T) {

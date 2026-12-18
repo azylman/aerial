@@ -1102,4 +1102,63 @@ describe('Unified Updates UI', () => {
       expect(bridge.applyClusterUpdates).toHaveBeenCalledTimes(1);
     });
   });
+
+  it('renders SettingsView Aerial Core checkpoint step and rerun note when pending_checkpoints > 0', async () => {
+    const { bridge } = createMockBridge(
+      { state: 'running' },
+      { desktop_version: 'v0.3.0', vm_version: 'vm/v0.2.0' },
+    );
+    bridge.checkAllUpdates = vi.fn(async () => ({
+      desktop: { current_version: 'v0.3.0', latest_version: 'desktop/v0.3.0', update_available: false },
+      runtime: { current_version: 'vm/v0.2.0', latest_version: 'vm/v0.2.0', update_available: false },
+      core: {
+        available: true,
+        pinned: true,
+        current_commit: 'abc1234567890',
+        latest_commit: 'def9876543210',
+        next_commit: '1122334455667',
+        pending_checkpoints: 2,
+        update_available: true,
+        changed_services: ['eri', 'synapse'],
+      },
+      any_cluster: true,
+      any_update: true,
+    }));
+
+    render(<App bridge={bridge} view="settings" />);
+
+    const checklist = await screen.findByRole('list', { name: 'Available updates' });
+    expect(checklist.textContent).toContain(
+      'Aerial Core · Step 1 of 3 (migration checkpoint 1122334)',
+    );
+    expect(
+      screen.getByText('Run Update again once this rollout finishes to continue to the next step.'),
+    ).toBeTruthy();
+  });
+
+  it('renders SettingsView Aerial Core checkpoint step gracefully when next_commit is empty', async () => {
+    const { bridge } = createMockBridge(
+      { state: 'running' },
+      { desktop_version: 'v0.3.0', vm_version: 'vm/v0.2.0' },
+    );
+    bridge.checkAllUpdates = vi.fn(async () => ({
+      desktop: { current_version: 'v0.3.0', latest_version: 'desktop/v0.3.0', update_available: false },
+      runtime: { current_version: 'vm/v0.2.0', latest_version: 'vm/v0.2.0', update_available: false },
+      core: {
+        available: true,
+        pinned: true,
+        current_commit: 'abc1234567890',
+        latest_commit: 'def9876543210',
+        pending_checkpoints: 1,
+        update_available: true,
+      },
+      any_cluster: true,
+      any_update: true,
+    }));
+
+    render(<App bridge={bridge} view="settings" />);
+
+    const checklist = await screen.findByRole('list', { name: 'Available updates' });
+    expect(checklist.textContent).toContain('Aerial Core · Step 1 of 2 (migration checkpoint)');
+  });
 });

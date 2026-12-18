@@ -74,7 +74,7 @@ elif [ "$CMD" = "submit" ]; then
   title="${msg:-feat($REPO_NAME): automated update by Aerial}"; title=$(printf "%s\n" "$title" | awk 'NF{print;exit}' | cut -c 1-256); c_msg="$title"
   [ "$b_from_ex" = "0" ] && [[ "$msg" != *"$BODY"* ]] && c_msg=$(printf "%s\n\n%s" "$title" "$BODY")
   ! git diff --cached --quiet && git commit -m "$c_msg" >/dev/null
-  p_err=$(git push -u origin "$cur_b" 2>&1) || die "push failed: $p_err"
+  git fetch origin "+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH" >/dev/null 2>&1 || true; p_err=$(git push -u origin "$cur_b" 2>&1) || die "push failed: $p_err"
   if [ -z "$ex_pr" ]; then
     raw=$(gh_call -X POST "$GITHUB_API/repos/$REPO_OWNER/$REPO_NAME/pulls" -d "$(jq -n --arg t "$title" --arg h "$cur_b" --arg b "$DEFAULT_BRANCH" --arg bd "$BODY" '{title:$t,head:$h,base:$b,body:$bd}')")
     p_code=$(echo "$raw" | tail -n1); p_resp=$(echo "$raw" | sed '$d'); is_ok "$p_code" || die "Failed to create Pull Request (HTTP $p_code): $p_resp"; ex_pr="$p_resp"

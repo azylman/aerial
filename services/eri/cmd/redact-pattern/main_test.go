@@ -286,7 +286,7 @@ func TestGroupValues_TableDriven(t *testing.T) {
 		{name: "one byte under budget splits", values: []string{gamma, beta, alpha}, maxBytes: 80, want: [][]string{{alpha}, {beta, gamma}}},
 		{name: "oversized single value gets its own group", values: []string{gamma, alpha}, maxBytes: 40, want: [][]string{{alpha}, {gamma}}},
 		{name: "superstring lands before its substring", values: []string{"token-1234", "prefix-token-1234-suffix"}, maxBytes: 1, want: [][]string{{"prefix-token-1234-suffix"}, {"token-1234"}}},
-		{name: "equal lengths order lexically", values: []string{"wxyz-2", "abcd-1"}, maxBytes: 1, want: [][]string{{"abcd-1"}, {"wxyz-2"}}},
+		{name: "equal lengths order lexically", values: []string{"wxyz-002", "abcd-001"}, maxBytes: 1, want: [][]string{{"abcd-001"}, {"wxyz-002"}}},
 		{name: "duplicates and unregistered short values drop", values: []string{"xyz", alpha, " " + alpha + " ", ""}, maxBytes: 8192, want: [][]string{{alpha}}},
 	}
 	for _, tc := range tests {

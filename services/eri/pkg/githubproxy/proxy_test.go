@@ -480,7 +480,7 @@ func runScanWriteCase(t *testing.T, tc scanWriteTestCase) {
 func TestScanWrites(t *testing.T) {
 	sanitizer.ResetSensitiveTokensForTest()
 	sameMaskSecret := "du-different-token-secret-value"
-	shortSecret := "shrt"
+	shortSecret := "short_01"
 	nestedPass := "dbpass1234"
 	connURL := "postgres://user:dbpass1234@localhost:5432/db"
 	sanitizer.RegisterSensitiveTokens(proxySecret, sameMaskSecret, shortSecret, connURL, nestedPass)
