@@ -828,3 +828,140 @@ func TestSQLStore_DeleteEntityEdges(t *testing.T) {
 	require.NoError(t, closedDB.Close())
 	assert.Error(t, NewSQLStore(closedDB).DeleteEntityEdges(ctx, deleteIDs))
 }
+
+func TestSQLStore_UpsertEntity_ResolvesExistingAlias(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := NewSQLStore(db)
+
+	// Seed canonical entity with an alias, plus an edge and fact referencing the alias in the same batch.
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Entities: []EntityUpsertInput{
+			{
+				CanonicalName: "Jordan Rivera",
+				Kind:          "family",
+				Summary:       "Toddler enrolled in swim lessons",
+				SourceAgent:   "aerial",
+				Aliases:       []string{"Jordy"},
+			},
+			{
+				CanonicalName: "AquaTech Swim",
+				Kind:          "place",
+				Summary:       "Local swim school",
+			},
+		},
+		Edges: []EntityEdgeUpsertInput{
+			{SourceName: "jordy", TargetName: "AquaTech Swim", Relation: "attends", Notes: "same batch via alias"},
+		},
+		Facts: []EntityFactUpsertInput{
+			{EntityName: "JORDY", FactText: "Takes Saturday morning lessons"},
+		},
+	}))
+
+	// Upsert again using the alias (different casing) as canonical_name with conflicting kind/summary.
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Entities: []EntityUpsertInput{
+			{
+				CanonicalName: "jordy",
+				Kind:          "person",
+				Summary:       "Duplicate summary that should not overwrite",
+				SourceAgent:   "other-agent",
+			},
+		},
+		Edges: []EntityEdgeUpsertInput{
+			{SourceName: "Jordy", TargetName: "AquaTech Swim", Relation: "practices_at", Notes: "subsequent batch via alias"},
+		},
+		Facts: []EntityFactUpsertInput{
+			{EntityName: "jordy", FactText: "Brings goggles to class"},
+		},
+	}))
+
+	snap, err := s.GetEntityGraphSnapshot(ctx)
+	require.NoError(t, err)
+	require.Len(t, snap.Entities, 2)
+
+	var jordan *EntityGraphNode
+	for i := range snap.Entities {
+		if snap.Entities[i].CanonicalName == "Jordan Rivera" {
+			jordan = &snap.Entities[i]
+		}
+	}
+	require.NotNil(t, jordan, "expected canonical entity Jordan Rivera without duplicate node")
+	assert.Equal(t, "family", jordan.Kind)
+	assert.Equal(t, "Toddler enrolled in swim lessons", jordan.Summary)
+	assert.Equal(t, "aerial", jordan.SourceAgent)
+	assert.Equal(t, []string{"Jordy"}, jordan.Aliases)
+	assert.Len(t, jordan.Facts, 2)
+
+	var attachedEdges int
+	for _, e := range snap.Edges {
+		if e.SourceEntityID == jordan.ID {
+			attachedEdges++
+		}
+	}
+	assert.Equal(t, 2, attachedEdges)
+
+	var closeness float64
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT closeness_score FROM entities WHERE id = $1`, jordan.ID).Scan(&closeness))
+	assert.InDelta(t, 2.0, closeness, 0.001)
+}
+
+func TestSQLStore_UpsertEntity_AliasFillsEmptyMetadata(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := NewSQLStore(db)
+
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Entities: []EntityUpsertInput{
+			{CanonicalName: "Jordan Rivera", Aliases: []string{"Jordy"}},
+		},
+	}))
+
+	// Clear kind/summary/source_agent to verify COALESCE(NULLIF(...)) fills empty fields.
+	_, err := db.ExecContext(ctx, `UPDATE entities SET kind = '', summary = '', source_agent = '' WHERE canonical_name = 'Jordan Rivera'`)
+	require.NoError(t, err)
+
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Entities: []EntityUpsertInput{
+			{CanonicalName: "jordy", Kind: "family", Summary: "Filled summary", SourceAgent: "aerial"},
+		},
+	}))
+
+	snap, err := s.GetEntityGraphSnapshot(ctx)
+	require.NoError(t, err)
+	require.Len(t, snap.Entities, 1)
+	assert.Equal(t, "Jordan Rivera", snap.Entities[0].CanonicalName)
+	assert.Equal(t, "family", snap.Entities[0].Kind)
+	assert.Equal(t, "Filled summary", snap.Entities[0].Summary)
+	assert.Equal(t, "aerial", snap.Entities[0].SourceAgent)
+}
+
+func TestSQLStore_UpsertEntity_AliasLookupErrors(t *testing.T) {
+	t.Parallel()
+
+	t.Run("MissingEntityAliasesTable", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		db := newTestDB(t)
+		s := NewSQLStore(db)
+		_, err := db.ExecContext(ctx, `DROP TABLE entity_aliases`)
+		require.NoError(t, err)
+		assert.Error(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+			Entities: []EntityUpsertInput{{CanonicalName: "UnknownAlias"}},
+		}))
+	})
+
+	t.Run("MissingEntitiesTable", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		db := newTestDB(t)
+		s := NewSQLStore(db)
+		_, err := db.ExecContext(ctx, `DROP TABLE entities CASCADE`)
+		require.NoError(t, err)
+		assert.Error(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+			Entities: []EntityUpsertInput{{CanonicalName: "UnknownEntity"}},
+		}))
+	})
+}

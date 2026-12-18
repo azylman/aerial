@@ -40,6 +40,13 @@ const EntityConsolidationWatermarkThreadID = "__coven_dream_entities__"
 // ConsolidateEntities audits stored entities and aliases using the LLM to merge duplicate entities
 // and prune non-name or generic slang aliases.
 func ConsolidateEntities(ctx context.Context, s store.Store, llmFunc LLMClientFunc) (int, error) {
+	return ConsolidateEntitiesWithOptions(ctx, s, llmFunc, false)
+}
+
+// ConsolidateEntitiesWithOptions audits stored entities and aliases using the LLM.
+// When force is true, it bypasses the EntityConsolidationWatermarkThreadID skip check
+// while still advancing the watermark after a valid parsed response.
+func ConsolidateEntitiesWithOptions(ctx context.Context, s store.Store, llmFunc LLMClientFunc, force bool) (int, error) {
 	if s == nil || llmFunc == nil {
 		return 0, oops.In(errDomain).New("store and llmFunc cannot be nil")
 	}
@@ -52,23 +59,14 @@ func ConsolidateEntities(ctx context.Context, s store.Store, llmFunc LLMClientFu
 		return 0, nil
 	}
 
-	_, lastRunAt, wmErr := s.GetConversationFactWatermark(ctx, EntityConsolidationWatermarkThreadID)
-	if wmErr != nil {
-		log.Printf("[coven-entities] warning: failed to read entity consolidation watermark, evaluating all entities: %v", wmErr)
-		lastRunAt = nil
-	}
-
-	dirty := lastRunAt == nil
 	var maxEntityID int64
 	for _, it := range items {
 		if it.ID > maxEntityID {
 			maxEntityID = it.ID
 		}
-		if lastRunAt != nil && it.UpdatedAt.After(*lastRunAt) {
-			dirty = true
-		}
 	}
-	if !dirty {
+
+	if !force && !entitiesNeedConsolidation(ctx, s, items) {
 		return 0, nil
 	}
 
@@ -93,6 +91,23 @@ func ConsolidateEntities(ctx context.Context, s store.Store, llmFunc LLMClientFu
 		log.Printf("[coven-entities] warning: failed to update entity consolidation watermark: %v", wmUpdateErr)
 	}
 	return applied, nil
+}
+
+func entitiesNeedConsolidation(ctx context.Context, s store.Store, items []store.EntityConsolidationItem) bool {
+	_, lastRunAt, wmErr := s.GetConversationFactWatermark(ctx, EntityConsolidationWatermarkThreadID)
+	if wmErr != nil {
+		log.Printf("[coven-entities] warning: failed to read entity consolidation watermark, evaluating all entities: %v", wmErr)
+		return true
+	}
+	if lastRunAt == nil {
+		return true
+	}
+	for _, it := range items {
+		if it.UpdatedAt.After(*lastRunAt) {
+			return true
+		}
+	}
+	return false
 }
 
 func applyEntityConsolidationPlan(ctx context.Context, s store.Store, items []store.EntityConsolidationItem, parsed *entityConsolidationResponse) int {

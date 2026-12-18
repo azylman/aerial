@@ -391,6 +391,9 @@ func newServerFixtureWithAuth(t *testing.T, authCfg k8sauth.Config) *Server {
 		}
 		return nil
 	})
+	server.SetLLMClient(func(_ context.Context, _ string) (string, error) {
+		return `{"merges":[],"prune_aliases":[]}`, nil
+	})
 	return server
 }
 
@@ -929,4 +932,114 @@ func TestServer_AdminConsolidateEdges_ForceQueryParam(t *testing.T) {
 	srv.Routes().ServeHTTP(recForce, reqForce)
 	require.Equal(t, http.StatusOK, recForce.Code)
 	assert.JSONEq(t, `{"merged_edges":1}`, recForce.Body.String())
+}
+
+func TestServer_Auth_AdminConsolidateEntities(t *testing.T) {
+	trSuccess := serverAuthAllowed()
+	trDenied := serverAuthDenied("access denied by test policy")
+
+	tests := []authEndpointTestCase{
+		{
+			name:       "admin consolidate entities allowed returns 200",
+			method:     http.MethodPost,
+			path:       "/admin/consolidate-entities",
+			header:     map[string]string{"Authorization": "Bearer valid-token"},
+			rt:         trSuccess,
+			wantStatus: http.StatusOK,
+			wantSubstr: `"applied":0`,
+		},
+		{
+			name:       "admin consolidate entities denied returns 403",
+			method:     http.MethodPost,
+			path:       "/admin/consolidate-entities",
+			header:     map[string]string{"Authorization": "Bearer valid-token"},
+			rt:         trDenied,
+			wantStatus: http.StatusForbidden,
+			wantSubstr: "access denied by test policy",
+		},
+		{
+			name:       "admin consolidate entities method not allowed returns 405",
+			method:     http.MethodGet,
+			path:       "/admin/consolidate-entities",
+			header:     map[string]string{"Authorization": "Bearer valid-token"},
+			rt:         trSuccess,
+			wantStatus: http.StatusMethodNotAllowed,
+			wantSubstr: "Method not allowed",
+		},
+	}
+	runAuthEndpointTests(t, trSuccess, tests)
+}
+
+func TestServer_AdminConsolidateEntities_ServiceUnavailableAndForceQueryParam(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	h := NewToolHandler(&config.Config{}, s, &MockOllamaClient{embedding: testEmbedding(1.0)})
+	srv := NewServer(h, nil)
+
+	// Without configured llmClient, returns 503.
+	reqUnavail := httptest.NewRequest(http.MethodPost, "/admin/consolidate-entities", http.NoBody)
+	recUnavail := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(recUnavail, reqUnavail)
+	require.Equal(t, http.StatusServiceUnavailable, recUnavail.Code)
+
+	require.NoError(t, s.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
+		Entities: []store.EntityUpsertInput{
+			{CanonicalName: "Jordan", Kind: "person"},
+			{CanonicalName: "Jordan Rivera", Kind: "person"},
+		},
+	}))
+	items, err := s.ListEntitiesForConsolidation(ctx)
+	require.NoError(t, err)
+	require.Len(t, items, 2)
+	keepID, dropID := items[0].ID, items[1].ID
+
+	// Configure LLM client and run once to set watermark.
+	srv.SetLLMClient(func(_ context.Context, _ string) (string, error) {
+		return `{"merges":[],"prune_aliases":[]}`, nil
+	})
+	reqFirst := httptest.NewRequest(http.MethodPost, "/admin/consolidate-entities", http.NoBody)
+	recFirst := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(recFirst, reqFirst)
+	require.Equal(t, http.StatusOK, recFirst.Code)
+	assert.JSONEq(t, `{"applied":0}`, recFirst.Body.String())
+
+	// Switch LLM to return a merge. Non-forced respects watermark -> applied: 0.
+	srv.SetLLMClient(func(_ context.Context, _ string) (string, error) {
+		return fmt.Sprintf(`{"merges":[{"keep_id":%d,"drop_id":%d,"reason":"dup"}],"prune_aliases":[]}`, keepID, dropID), nil
+	})
+	reqSkip := httptest.NewRequest(http.MethodPost, "/admin/consolidate-entities", http.NoBody)
+	recSkip := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(recSkip, reqSkip)
+	require.Equal(t, http.StatusOK, recSkip.Code)
+	assert.JSONEq(t, `{"applied":0}`, recSkip.Body.String())
+
+	// ?force=true bypasses watermark -> applied: 1.
+	reqForce := httptest.NewRequest(http.MethodPost, "/admin/consolidate-entities?force=true", http.NoBody)
+	recForce := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(recForce, reqForce)
+	require.Equal(t, http.StatusOK, recForce.Code)
+	assert.JSONEq(t, `{"applied":1}`, recForce.Body.String())
+}
+
+func TestServer_AdminConsolidateEntities_LLMErrorReturns500(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	s := newTestStore(t)
+	require.NoError(t, s.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
+		Entities: []store.EntityUpsertInput{{CanonicalName: "Jordan", Kind: "person"}},
+	}))
+	h := NewToolHandler(&config.Config{}, s, &MockOllamaClient{embedding: testEmbedding(1.0)})
+	srv := NewServer(h, nil)
+	srv.SetLLMClient(func(_ context.Context, _ string) (string, error) {
+		return "", errors.New("upstream llm error")
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/admin/consolidate-entities", http.NoBody)
+	rec := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
 }

@@ -293,6 +293,42 @@ func (s *SQLStore) upsertEntity(ctx context.Context, name, kind, summary, source
 	if agent == "" {
 		agent = s.effectiveStack()
 	}
+	var existingID int64
+	if err := s.db.QueryRowContext(
+		ctx,
+		`SELECT id FROM entities WHERE LOWER(canonical_name) = LOWER($1) LIMIT 1`,
+		name,
+	).Scan(&existingID); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, oops.In(errDomain).With("canonical_name", name).Wrapf(err, "failed to look up entity by canonical name")
+	}
+	if existingID == 0 {
+		var aliasEntityID int64
+		aliasErr := s.db.QueryRowContext(
+			ctx,
+			`SELECT entity_id FROM entity_aliases WHERE LOWER(alias) = LOWER($1) LIMIT 1`,
+			name,
+		).Scan(&aliasEntityID)
+		if aliasErr != nil && !errors.Is(aliasErr, sql.ErrNoRows) {
+			return 0, oops.In(errDomain).With("canonical_name", name).Wrapf(aliasErr, "failed to look up entity alias")
+		}
+		if aliasErr == nil {
+			updateByAliasQuery := `UPDATE entities SET
+				kind = COALESCE(NULLIF(kind, ''), $2),
+				summary = COALESCE(NULLIF(summary, ''), $3),
+				source_agent = COALESCE(NULLIF(source_agent, ''), $4),
+				closeness_score = closeness_score + 1.0,
+				last_mentioned_at = NOW(),
+				updated_at = NOW()
+				WHERE id = $1
+				RETURNING id`
+			var updatedID int64
+			if err := s.db.QueryRowContext(ctx, updateByAliasQuery, aliasEntityID, kind, summary, agent).Scan(&updatedID); err != nil {
+				return 0, oops.In(errDomain).With("canonical_name", name).With("entity_id", aliasEntityID).Wrapf(err, "failed to update entity matched by alias")
+			}
+			return updatedID, nil
+		}
+	}
+
 	query := `INSERT INTO entities (canonical_name, kind, summary, source_agent, closeness_score, last_mentioned_at)
 		VALUES ($1, $2, $3, $4, 1.0, NOW())
 		ON CONFLICT (LOWER(canonical_name)) DO UPDATE SET
@@ -365,6 +401,7 @@ func (s *SQLStore) upsertEntityNodes(ctx context.Context, nameToID map[string]in
 			if _, aliasErr := s.db.ExecContext(ctx, aliasQuery, id, trimmedAlias); aliasErr != nil {
 				return oops.In(errDomain).With("alias", trimmedAlias).Wrapf(aliasErr, "failed to upsert entity alias")
 			}
+			nameToID[strings.ToLower(trimmedAlias)] = id
 		}
 	}
 	return nil
