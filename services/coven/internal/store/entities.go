@@ -88,6 +88,7 @@ type EntityConsolidationItem struct {
 	LastMentionedAt time.Time `json:"last_mentioned_at"`
 	EdgeCount       int       `json:"edge_count"`
 	FactCount       int       `json:"fact_count"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 // EntityGraphNode represents a node in the full relational entity graph snapshot.
@@ -829,22 +830,24 @@ func (s *SQLStore) ListEntitiesForConsolidation(ctx context.Context) ([]EntityCo
 	const entityQuery = `SELECT e.id, e.canonical_name, e.kind, e.summary, e.closeness_score, e.last_mentioned_at,
 		(SELECT COUNT(*) FROM entity_edges ee WHERE ee.source_entity_id = e.id OR ee.target_entity_id = e.id) AS edge_count,
 		(SELECT COUNT(*) FROM entity_facts ef WHERE ef.entity_id = e.id) AS fact_count,
-		COALESCE((SELECT string_agg(ea.alias, E'\x1f' ORDER BY ea.alias ASC) FROM entity_aliases ea WHERE ea.entity_id = e.id), '') AS aliases_joined
+		COALESCE((SELECT string_agg(ea.alias, E'\x1f' ORDER BY ea.alias ASC) FROM entity_aliases ea WHERE ea.entity_id = e.id), '') AS aliases_joined,
+		GREATEST(e.updated_at, COALESCE((SELECT MAX(ea.created_at) FROM entity_aliases ea WHERE ea.entity_id = e.id), e.updated_at)) AS updated_at
 		FROM entities e
 		ORDER BY e.closeness_score DESC, e.last_mentioned_at DESC, e.id ASC`
 
 	items := make([]EntityConsolidationItem, 0)
 	if err := s.queryEachRow(queryCtx, "entities for consolidation", entityQuery, func(rows *sql.Rows) error {
 		var item EntityConsolidationItem
-		var lastMentioned FactTime
+		var lastMentioned, updatedAt FactTime
 		var aliasesJoined string
 		if err := rows.Scan(
 			&item.ID, &item.CanonicalName, &item.Kind, &item.Summary,
-			&item.ClosenessScore, &lastMentioned, &item.EdgeCount, &item.FactCount, &aliasesJoined,
+			&item.ClosenessScore, &lastMentioned, &item.EdgeCount, &item.FactCount, &aliasesJoined, &updatedAt,
 		); err != nil {
 			return err
 		}
 		item.LastMentionedAt = lastMentioned.Time
+		item.UpdatedAt = updatedAt.Time
 		if aliasesJoined != "" {
 			item.Aliases = strings.Split(aliasesJoined, "\x1f")
 		} else {

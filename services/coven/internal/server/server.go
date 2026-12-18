@@ -391,7 +391,8 @@ func (s *Server) handleAdminConsolidateEdges(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	count, err := ConsolidateEntityEdges(r.Context(), s.handler.store, s.handler.ollama, s.llmClient)
+	force := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("force")), "true")
+	count, err := ConsolidateEntityEdgesWithOptions(r.Context(), s.handler.store, s.handler.ollama, s.llmClient, force)
 	if err != nil {
 		log.Printf("[coven] admin consolidate edges error: %v", err)
 		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusInternalServerError)

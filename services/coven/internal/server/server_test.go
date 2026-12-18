@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -889,4 +890,43 @@ func TestServer_AdminConsolidateEdges_UsesConfiguredLLMClient(t *testing.T) {
 	assert.JSONEq(t, `{"merged_edges":1}`, rec.Body.String())
 	require.Len(t, st.deleteLog, 1)
 	assert.Equal(t, []int64{3}, st.deleteLog[0])
+}
+
+func TestServer_AdminConsolidateEdges_ForceQueryParam(t *testing.T) {
+	t.Parallel()
+
+	t0 := time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
+	wm := t0.Add(time.Hour)
+	st := &mockEdgeStore{
+		watermarkAt: &wm,
+		snap: &store.EntityGraphSnapshot{
+			Edges: []store.EntityEdge{
+				{ID: 1, SourceEntityID: 1, TargetEntityID: 2, Relation: "friend", UpdatedAt: t0},
+				{ID: 2, SourceEntityID: 1, TargetEntityID: 2, Relation: "close_friend", UpdatedAt: t0},
+			},
+		},
+	}
+	ollama := &mockEdgeOllama{
+		vectors: map[string][]float32{
+			"friend":       vecAtAngle(0),
+			"close friend": vecAtAngle(10),
+		},
+	}
+
+	h := NewToolHandler(&config.Config{}, st, ollama, nil)
+	srv := NewServer(h, nil)
+
+	// Default respects watermark -> 0 merged edges.
+	req := httptest.NewRequest(http.MethodPost, "/admin/consolidate-edges", http.NoBody)
+	rec := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.JSONEq(t, `{"merged_edges":0}`, rec.Body.String())
+
+	// ?force=true bypasses watermark -> merges 1 edge.
+	reqForce := httptest.NewRequest(http.MethodPost, "/admin/consolidate-edges?force=true", http.NoBody)
+	recForce := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(recForce, reqForce)
+	require.Equal(t, http.StatusOK, recForce.Code)
+	assert.JSONEq(t, `{"merged_edges":1}`, recForce.Body.String())
 }

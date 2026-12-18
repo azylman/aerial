@@ -65,6 +65,101 @@ func TestConsolidateEntities_MergesAndPrunesAliases(t *testing.T) {
 	require.NotContains(t, after[0].Aliases, "bro")
 }
 
+func TestConsolidateEntities_WatermarkGating(t *testing.T) {
+	t.Parallel()
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	ctx := t.Context()
+
+	require.NoError(t, s.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
+		Entities: []store.EntityUpsertInput{
+			{CanonicalName: "Jordan", Kind: "person", Summary: "Friend"},
+			{CanonicalName: "Taylor", Kind: "person", Summary: "Colleague"},
+		},
+	}))
+
+	// First run with no watermark calls LLM with all entities and advances watermark.
+	var calls atomic.Int32
+	var lastPrompt string
+	llm := func(_ context.Context, prompt string) (string, error) {
+		calls.Add(1)
+		lastPrompt = prompt
+		return `{"merges":[],"prune_aliases":[]}`, nil
+	}
+
+	applied, err := ConsolidateEntities(ctx, s, llm)
+	require.NoError(t, err)
+	assert.Equal(t, 0, applied)
+	assert.Equal(t, int32(1), calls.Load())
+	assert.Contains(t, lastPrompt, `"Jordan"`)
+	assert.Contains(t, lastPrompt, `"Taylor"`)
+
+	// Second run with unchanged entities skips LLM completely.
+	applied, err = ConsolidateEntities(ctx, s, llm)
+	require.NoError(t, err)
+	assert.Equal(t, 0, applied)
+	assert.Equal(t, int32(1), calls.Load())
+
+	// Adding a single alias on Jordan marks the graph dirty and passes ALL entities to the LLM.
+	_, err = db.ExecContext(ctx,
+		`INSERT INTO entity_aliases (entity_id, alias, created_at)
+		 SELECT id, 'Jordy', NOW() + INTERVAL '5 seconds' FROM entities WHERE canonical_name = 'Jordan'`)
+	require.NoError(t, err)
+
+	lastPrompt = ""
+	applied, err = ConsolidateEntities(ctx, s, llm)
+	require.NoError(t, err)
+	assert.Equal(t, 0, applied)
+	assert.Equal(t, int32(2), calls.Load())
+	assert.Contains(t, lastPrompt, `"Jordan"`)
+	assert.Contains(t, lastPrompt, `"Taylor"`)
+}
+
+func TestConsolidateEntities_DoesNotAdvanceWatermarkOnFailure(t *testing.T) {
+	t.Parallel()
+
+	t.Run("llm error", func(t *testing.T) {
+		t.Parallel()
+		db := newTestDB(t)
+		s := store.NewSQLStore(db)
+		ctx := t.Context()
+
+		require.NoError(t, s.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
+			Entities: []store.EntityUpsertInput{{CanonicalName: "Jordan", Kind: "person"}},
+		}))
+
+		_, err := ConsolidateEntities(ctx, s, func(_ context.Context, _ string) (string, error) {
+			return "", fmt.Errorf("upstream failure")
+		})
+		require.Error(t, err)
+
+		_, lastRunAt, wmErr := s.GetConversationFactWatermark(ctx, EntityConsolidationWatermarkThreadID)
+		require.NoError(t, wmErr)
+		assert.Nil(t, lastRunAt)
+	})
+
+	t.Run("malformed json", func(t *testing.T) {
+		t.Parallel()
+		db := newTestDB(t)
+		s := store.NewSQLStore(db)
+		ctx := t.Context()
+
+		require.NoError(t, s.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
+			Entities: []store.EntityUpsertInput{{CanonicalName: "Jordan", Kind: "person"}},
+		}))
+
+		applied, err := ConsolidateEntities(ctx, s, func(_ context.Context, _ string) (string, error) {
+			return "not json", nil
+		})
+		require.NoError(t, err)
+		assert.Equal(t, 0, applied)
+
+		_, lastRunAt, wmErr := s.GetConversationFactWatermark(ctx, EntityConsolidationWatermarkThreadID)
+		require.NoError(t, wmErr)
+		assert.Nil(t, lastRunAt)
+	})
+}
+
 func TestRunAlignmentReflection_OpensResolvesAndSynthesizes(t *testing.T) {
 	t.Parallel()
 	db := newTestDB(t)

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/samber/oops"
 
@@ -25,6 +26,10 @@ const (
 	// DefaultEdgeLLMMinEdges is the minimum number of surviving edges on a directed
 	// (source_entity_id, target_entity_id) pair required to trigger the LLM cleanup pass.
 	DefaultEdgeLLMMinEdges = 3
+
+	// EdgeConsolidationWatermarkThreadID is the sentinel thread_id stored in extraction_watermarks
+	// to track the last completed entity edge consolidation pass.
+	EdgeConsolidationWatermarkThreadID = "__coven_dream_entity_edges__"
 
 	maxEdgeConsolidationPasses = 10
 	maxEdgeLLMCandidatePairs   = 25
@@ -151,6 +156,12 @@ func mergeEdgeNotes(cluster []store.EntityEdge) string {
 // convergence loop, followed by a bounded LLM cleanup pass for directed pairs that still have
 // at least DefaultEdgeLLMMinEdges surviving edges.
 func ConsolidateEntityEdges(ctx context.Context, s store.Store, client store.OllamaClient, llmFunc LLMClientFunc) (int, error) {
+	return ConsolidateEntityEdgesWithOptions(ctx, s, client, llmFunc, false)
+}
+
+// ConsolidateEntityEdgesWithOptions runs hybrid entity edge consolidation, optionally bypassing
+// the dirty-pair watermark check when force is true.
+func ConsolidateEntityEdgesWithOptions(ctx context.Context, s store.Store, client store.OllamaClient, llmFunc LLMClientFunc, force bool) (int, error) {
 	if s == nil || client == nil {
 		return 0, nil
 	}
@@ -163,53 +174,24 @@ func ConsolidateEntityEdges(ctx context.Context, s store.Store, client store.Oll
 		return 0, nil
 	}
 
-	relFreq := make(map[string]int, len(snap.Edges))
-	byPair := make(map[edgePairKey][]store.EntityEdge)
-	for _, e := range snap.Edges {
-		norm := normalizeEdgeRelation(e.Relation)
-		if norm == "" {
-			continue
+	var lastRunAt *time.Time
+	if !force {
+		var wmErr error
+		_, lastRunAt, wmErr = s.GetConversationFactWatermark(ctx, EdgeConsolidationWatermarkThreadID)
+		if wmErr != nil {
+			log.Printf("[coven-edges] warning: failed to read edge consolidation watermark, evaluating all pairs: %v", wmErr)
+			lastRunAt = nil
 		}
-		relFreq[norm]++
-		key := edgePairKey{sourceID: e.SourceEntityID, targetID: e.TargetEntityID}
-		byPair[key] = append(byPair[key], e)
 	}
 
-	pairKeys := make([]edgePairKey, 0, len(byPair))
-	uniqueRels := make(map[string]struct{})
-	for k, edges := range byPair {
-		if len(edges) < 2 {
-			continue
-		}
-		pairKeys = append(pairKeys, k)
-		for _, e := range edges {
-			uniqueRels[normalizeEdgeRelation(e.Relation)] = struct{}{}
-		}
-	}
+	relFreq, byPair, pairKeys, sortedRels, maxEdgeID := selectDirtyEdgePairs(snap.Edges, lastRunAt, force)
 	if len(pairKeys) == 0 {
 		return 0, nil
 	}
 
-	slices.SortFunc(pairKeys, func(a, b edgePairKey) int {
-		if c := cmp.Compare(a.sourceID, b.sourceID); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.targetID, b.targetID)
-	})
-
-	sortedRels := make([]string, 0, len(uniqueRels))
-	for rel := range uniqueRels {
-		sortedRels = append(sortedRels, rel)
-	}
-	slices.Sort(sortedRels)
-
-	embeddings := make(map[string][]float32, len(sortedRels))
-	for _, rel := range sortedRels {
-		emb, embErr := client.GenerateEmbedding(ctx, humanizeEdgeRelation(rel), false, 2)
-		if embErr != nil {
-			return 0, oops.In(errDomain).With("relation", rel).Wrapf(embErr, "failed to embed edge relation")
-		}
-		embeddings[rel] = emb
+	embeddings, err := embedEdgeRelations(ctx, client, sortedRels)
+	if err != nil {
+		return 0, err
 	}
 
 	totalDropped := 0
@@ -222,16 +204,93 @@ func ConsolidateEntityEdges(ctx context.Context, s store.Store, client store.Oll
 		byPair[key] = remaining
 	}
 
-	if llmFunc == nil {
-		return totalDropped, nil
+	llmFailed := false
+	if llmFunc != nil {
+		llmDropped, failed, llmErr := consolidateEntityEdgesWithLLM(ctx, s, snap.Entities, pairKeys, byPair, llmFunc)
+		totalDropped += llmDropped
+		if llmErr != nil {
+			return totalDropped, llmErr
+		}
+		llmFailed = failed
 	}
 
-	llmDropped, llmErr := consolidateEntityEdgesWithLLM(ctx, s, snap.Entities, pairKeys, byPair, llmFunc)
-	totalDropped += llmDropped
-	if llmErr != nil {
-		return totalDropped, llmErr
+	if !llmFailed {
+		if wmUpdateErr := s.UpdateConversationFactWatermark(ctx, EdgeConsolidationWatermarkThreadID, maxEdgeID); wmUpdateErr != nil {
+			log.Printf("[coven-edges] warning: failed to update edge consolidation watermark: %v", wmUpdateErr)
+		}
 	}
 	return totalDropped, nil
+}
+
+func selectDirtyEdgePairs(
+	edges []store.EntityEdge,
+	lastRunAt *time.Time,
+	force bool,
+) (map[string]int, map[edgePairKey][]store.EntityEdge, []edgePairKey, []string, int64) {
+	relFreq := make(map[string]int, len(edges))
+	byPair := make(map[edgePairKey][]store.EntityEdge)
+	var maxEdgeID int64
+	for _, e := range edges {
+		if e.ID > maxEdgeID {
+			maxEdgeID = e.ID
+		}
+		norm := normalizeEdgeRelation(e.Relation)
+		if norm == "" {
+			continue
+		}
+		relFreq[norm]++
+		key := edgePairKey{sourceID: e.SourceEntityID, targetID: e.TargetEntityID}
+		byPair[key] = append(byPair[key], e)
+	}
+
+	pairKeys := make([]edgePairKey, 0, len(byPair))
+	uniqueRels := make(map[string]struct{})
+	for k, pairEdges := range byPair {
+		if len(pairEdges) < 2 {
+			continue
+		}
+		if !force && lastRunAt != nil && !edgePairDirty(pairEdges, *lastRunAt) {
+			continue
+		}
+		pairKeys = append(pairKeys, k)
+		for _, e := range pairEdges {
+			uniqueRels[normalizeEdgeRelation(e.Relation)] = struct{}{}
+		}
+	}
+	slices.SortFunc(pairKeys, func(a, b edgePairKey) int {
+		if c := cmp.Compare(a.sourceID, b.sourceID); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.targetID, b.targetID)
+	})
+
+	sortedRels := make([]string, 0, len(uniqueRels))
+	for rel := range uniqueRels {
+		sortedRels = append(sortedRels, rel)
+	}
+	slices.Sort(sortedRels)
+	return relFreq, byPair, pairKeys, sortedRels, maxEdgeID
+}
+
+func embedEdgeRelations(ctx context.Context, client store.OllamaClient, sortedRels []string) (map[string][]float32, error) {
+	embeddings := make(map[string][]float32, len(sortedRels))
+	for _, rel := range sortedRels {
+		emb, embErr := client.GenerateEmbedding(ctx, humanizeEdgeRelation(rel), false, 2)
+		if embErr != nil {
+			return nil, oops.In(errDomain).With("relation", rel).Wrapf(embErr, "failed to embed edge relation")
+		}
+		embeddings[rel] = emb
+	}
+	return embeddings, nil
+}
+
+func edgePairDirty(edges []store.EntityEdge, lastRunAt time.Time) bool {
+	for _, e := range edges {
+		if e.UpdatedAt.After(lastRunAt) {
+			return true
+		}
+	}
+	return false
 }
 
 func consolidateEdgePairDeterministic(
@@ -292,7 +351,7 @@ func consolidateEntityEdgesWithLLM(
 	pairKeys []edgePairKey,
 	byPair map[edgePairKey][]store.EntityEdge,
 	llmFunc LLMClientFunc,
-) (int, error) {
+) (int, bool, error) {
 	candidatePairs := make([]edgePairKey, 0)
 	for _, key := range pairKeys {
 		if len(byPair[key]) >= DefaultEdgeLLMMinEdges {
@@ -300,7 +359,7 @@ func consolidateEntityEdgesWithLLM(
 		}
 	}
 	if len(candidatePairs) == 0 {
-		return 0, nil
+		return 0, false, nil
 	}
 	if len(candidatePairs) > maxEdgeLLMCandidatePairs {
 		slices.SortFunc(candidatePairs, func(a, b edgePairKey) int {
@@ -312,7 +371,6 @@ func consolidateEntityEdgesWithLLM(
 			}
 			return cmp.Compare(a.targetID, b.targetID)
 		})
-		candidatePairs = candidatePairs[:maxEdgeLLMCandidatePairs]
 	}
 
 	entitiesByID := make(map[int64]store.EntityGraphNode, len(entities))
@@ -320,24 +378,35 @@ func consolidateEntityEdgesWithLLM(
 		entitiesByID[ent.ID] = ent
 	}
 
-	prompt, sig := buildEdgeConsolidationLLMPrompt(candidatePairs, byPair, entitiesByID)
-	llmKey := dreamLLMKey("coven:entity-edges:"+hash16(sig), dreamKeyAttemptFrom(ctx))
-	rawResp, llmErr := llmFunc(withLLMKey(ctx, llmKey), prompt)
-	if llmErr != nil {
-		if errors.Is(llmErr, eriwire.ErrRateLimited) {
-			return 0, llmErr
+	totalApplied := 0
+	for start := 0; start < len(candidatePairs); start += maxEdgeLLMCandidatePairs {
+		end := min(start+maxEdgeLLMCandidatePairs, len(candidatePairs))
+		batch := candidatePairs[start:end]
+
+		prompt, sig := buildEdgeConsolidationLLMPrompt(batch, byPair, entitiesByID)
+		llmKey := dreamLLMKey("coven:entity-edges:"+hash16(sig), dreamKeyAttemptFrom(ctx))
+		rawResp, llmErr := llmFunc(withLLMKey(ctx, llmKey), prompt)
+		if llmErr != nil {
+			if errors.Is(llmErr, eriwire.ErrRateLimited) {
+				return totalApplied, true, llmErr
+			}
+			log.Printf("[coven-edges] warning: entity edge consolidation llm call failed: %v", llmErr)
+			return totalApplied, true, nil
 		}
-		log.Printf("[coven-edges] warning: entity edge consolidation llm call failed: %v", llmErr)
-		return 0, nil
-	}
 
-	parsed, parseErr := parseEdgeConsolidationLLMResponse(rawResp)
-	if parseErr != nil {
-		log.Printf("[coven-edges] warning: invalid edge consolidation LLM response: %v", parseErr)
-		return 0, nil
-	}
+		parsed, parseErr := parseEdgeConsolidationLLMResponse(rawResp)
+		if parseErr != nil {
+			log.Printf("[coven-edges] warning: invalid edge consolidation LLM response: %v", parseErr)
+			return totalApplied, true, nil
+		}
 
-	return applyEdgeConsolidationLLMPlan(ctx, s, candidatePairs, byPair, parsed)
+		applied, applyErr := applyEdgeConsolidationLLMPlan(ctx, s, batch, byPair, parsed)
+		totalApplied += applied
+		if applyErr != nil {
+			return totalApplied, true, applyErr
+		}
+	}
+	return totalApplied, false, nil
 }
 
 func buildEdgeConsolidationLLMPrompt(

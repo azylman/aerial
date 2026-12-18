@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -628,6 +629,9 @@ func TestSQLStore_EntityClosenessAndConsolidation(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, items, 3)
 	assert.Equal(t, "Dana", items[0].CanonicalName)
+	for _, it := range items {
+		assert.False(t, it.UpdatedAt.IsZero(), "entity %s should have UpdatedAt populated", it.CanonicalName)
+	}
 
 	var charlieID, charlesID int64
 	for _, it := range items {
@@ -640,6 +644,33 @@ func TestSQLStore_EntityClosenessAndConsolidation(t *testing.T) {
 	}
 	require.Positive(t, charlieID)
 	require.Positive(t, charlesID)
+
+	// Age Charlie's entity updated_at and existing alias created_at, then insert a new alias
+	// to verify ListEntitiesForConsolidation reflects MAX(entity_aliases.created_at).
+	_, err = db.ExecContext(ctx, `UPDATE entities SET updated_at = NOW() - INTERVAL '2 hours' WHERE id = $1`, charlieID)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `UPDATE entity_aliases SET created_at = NOW() - INTERVAL '2 hours' WHERE entity_id = $1`, charlieID)
+	require.NoError(t, err)
+	agedItems, err := s.ListEntitiesForConsolidation(ctx)
+	require.NoError(t, err)
+	var beforeAliasUpdatedAt time.Time
+	for _, it := range agedItems {
+		if it.ID == charlieID {
+			beforeAliasUpdatedAt = it.UpdatedAt
+		}
+	}
+	require.False(t, beforeAliasUpdatedAt.IsZero())
+	_, err = db.ExecContext(ctx, `INSERT INTO entity_aliases (entity_id, alias, created_at) VALUES ($1, 'Chaz', NOW())`, charlieID)
+	require.NoError(t, err)
+	afterAliasItems, err := s.ListEntitiesForConsolidation(ctx)
+	require.NoError(t, err)
+	var afterAliasUpdatedAt time.Time
+	for _, it := range afterAliasItems {
+		if it.ID == charlieID {
+			afterAliasUpdatedAt = it.UpdatedAt
+		}
+	}
+	assert.True(t, afterAliasUpdatedAt.After(beforeAliasUpdatedAt), "adding an alias must advance UpdatedAt")
 
 	require.NoError(t, s.MergeDuplicateEntities(ctx, charlieID, charlesID))
 
