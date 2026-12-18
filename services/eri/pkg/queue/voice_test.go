@@ -1323,3 +1323,121 @@ func TestWorkerPool_ProcessBurstFailuresAndPolicies(t *testing.T) {
 		})
 	}
 }
+
+type voiceRelationshipContextCase struct {
+	name               string
+	prompt             string
+	covenStatus        int
+	covenBody          string
+	blockUntilCanceled bool
+	disableCovenURL    bool
+	wantCalled         bool
+	wantPrompt         string
+}
+
+func runVoiceRelationshipContextCase(t *testing.T, tc voiceRelationshipContextCase) {
+	t.Helper()
+	var called atomic.Bool
+	var gotText atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called.Store(true)
+		body, readErr := io.ReadAll(r.Body)
+		assert.NoError(t, readErr)
+		var req covenEntityMatchRequest
+		assert.NoError(t, json.Unmarshal(body, &req))
+		gotText.Store(req.Text)
+		if tc.blockUntilCanceled {
+			<-r.Context().Done()
+			return
+		}
+		w.WriteHeader(tc.covenStatus)
+		_, writeErr := io.WriteString(w, tc.covenBody)
+		assert.NoError(t, writeErr)
+	}))
+	t.Cleanup(srv.Close)
+
+	covenURL := srv.URL
+	if tc.disableCovenURL {
+		covenURL = ""
+	}
+	var recordedPrompt string
+	pool := New(newTestAppConfigWithCovenURL(covenURL), WorkerPoolConfig{
+		EriHTTPClient: srv.Client(),
+		VoiceRunnerFunc: func(ctx context.Context, prompt, sessionID string, onStatus func(string)) (string, string, error) {
+			recordedPrompt = prompt
+			return "voice reply", sessionID, nil
+		},
+	})
+	pool.Start()
+	defer pool.Stop()
+
+	reply, convID, err := pool.ExecuteVoiceTurn(context.Background(), tc.prompt, "voice-rel-1", nil)
+	require.NoError(t, err)
+	assert.Equal(t, "voice reply", reply)
+	assert.Equal(t, "voice-rel-1", convID)
+	assert.Equal(t, tc.wantCalled, called.Load())
+	if tc.wantCalled {
+		assert.Equal(t, tc.prompt, gotText.Load())
+	}
+	assert.Equal(t, tc.wantPrompt, recordedPrompt)
+}
+
+func TestWorkerPool_ExecuteVoiceTurn_RelationshipContext(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "", (*WorkerPool)(nil).resolveVoiceRelationshipContext(context.Background(), "hello"))
+	assert.Equal(t, "", (&WorkerPool{}).resolveVoiceRelationshipContext(context.Background(), "hello"))
+
+	tests := []voiceRelationshipContextCase{
+		{
+			name:        "matching_entity_prepends_relationship_context",
+			prompt:      "tell Sarah I will be home at 6",
+			covenStatus: http.StatusOK,
+			covenBody:   `{"entities":[{"id":"e1"}],"context":"- Sarah (spouse): lives at home"}`,
+			wantCalled:  true,
+			wantPrompt:  "<RELATIONSHIP_CONTEXT>\n- Sarah (spouse): lives at home\n</RELATIONSHIP_CONTEXT>\n\ntell Sarah I will be home at 6",
+		},
+		{
+			name:               "slow_coven_endpoint_fails_open",
+			prompt:             "tell Sarah I will be home at 6",
+			blockUntilCanceled: true,
+			wantCalled:         true,
+			wantPrompt:         "tell Sarah I will be home at 6",
+		},
+		{
+			name:        "failing_coven_endpoint_fails_open",
+			prompt:      "tell Sarah I will be home at 6",
+			covenStatus: http.StatusInternalServerError,
+			covenBody:   "internal error",
+			wantCalled:  true,
+			wantPrompt:  "tell Sarah I will be home at 6",
+		},
+		{
+			name:            "empty_coven_url_leaves_prompt_untouched",
+			prompt:          "tell Sarah I will be home at 6",
+			disableCovenURL: true,
+			wantCalled:      false,
+			wantPrompt:      "tell Sarah I will be home at 6",
+		},
+		{
+			name:        "empty_match_leaves_prompt_untouched",
+			prompt:      "what is the weather",
+			covenStatus: http.StatusOK,
+			covenBody:   `{"entities":[],"context":""}`,
+			wantCalled:  true,
+			wantPrompt:  "what is the weather",
+		},
+		{
+			name:       "whitespace_prompt_skips_lookup",
+			prompt:     "   ",
+			wantCalled: false,
+			wantPrompt: "   ",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			runVoiceRelationshipContextCase(t, tc)
+		})
+	}
+}
