@@ -371,7 +371,6 @@ func consolidateEntityEdgesWithLLM(
 			}
 			return cmp.Compare(a.targetID, b.targetID)
 		})
-		candidatePairs = candidatePairs[:maxEdgeLLMCandidatePairs]
 	}
 
 	entitiesByID := make(map[int64]store.EntityGraphNode, len(entities))
@@ -379,25 +378,35 @@ func consolidateEntityEdgesWithLLM(
 		entitiesByID[ent.ID] = ent
 	}
 
-	prompt, sig := buildEdgeConsolidationLLMPrompt(candidatePairs, byPair, entitiesByID)
-	llmKey := dreamLLMKey("coven:entity-edges:"+hash16(sig), dreamKeyAttemptFrom(ctx))
-	rawResp, llmErr := llmFunc(withLLMKey(ctx, llmKey), prompt)
-	if llmErr != nil {
-		if errors.Is(llmErr, eriwire.ErrRateLimited) {
-			return 0, true, llmErr
+	totalApplied := 0
+	for start := 0; start < len(candidatePairs); start += maxEdgeLLMCandidatePairs {
+		end := min(start+maxEdgeLLMCandidatePairs, len(candidatePairs))
+		batch := candidatePairs[start:end]
+
+		prompt, sig := buildEdgeConsolidationLLMPrompt(batch, byPair, entitiesByID)
+		llmKey := dreamLLMKey("coven:entity-edges:"+hash16(sig), dreamKeyAttemptFrom(ctx))
+		rawResp, llmErr := llmFunc(withLLMKey(ctx, llmKey), prompt)
+		if llmErr != nil {
+			if errors.Is(llmErr, eriwire.ErrRateLimited) {
+				return totalApplied, true, llmErr
+			}
+			log.Printf("[coven-edges] warning: entity edge consolidation llm call failed: %v", llmErr)
+			return totalApplied, true, nil
 		}
-		log.Printf("[coven-edges] warning: entity edge consolidation llm call failed: %v", llmErr)
-		return 0, true, nil
-	}
 
-	parsed, parseErr := parseEdgeConsolidationLLMResponse(rawResp)
-	if parseErr != nil {
-		log.Printf("[coven-edges] warning: invalid edge consolidation LLM response: %v", parseErr)
-		return 0, true, nil
-	}
+		parsed, parseErr := parseEdgeConsolidationLLMResponse(rawResp)
+		if parseErr != nil {
+			log.Printf("[coven-edges] warning: invalid edge consolidation LLM response: %v", parseErr)
+			return totalApplied, true, nil
+		}
 
-	applied, applyErr := applyEdgeConsolidationLLMPlan(ctx, s, candidatePairs, byPair, parsed)
-	return applied, false, applyErr
+		applied, applyErr := applyEdgeConsolidationLLMPlan(ctx, s, batch, byPair, parsed)
+		totalApplied += applied
+		if applyErr != nil {
+			return totalApplied, true, applyErr
+		}
+	}
+	return totalApplied, false, nil
 }
 
 func buildEdgeConsolidationLLMPrompt(

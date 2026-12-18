@@ -529,11 +529,11 @@ func TestConsolidateEntityEdges_LLMErrorAndFallbackPaths(t *testing.T) {
 		assert.Equal(t, 0, dropped)
 	})
 
-	t.Run("caps candidate pairs by descending edge count", func(t *testing.T) {
+	t.Run("batches candidate pairs by descending edge count", func(t *testing.T) {
 		t.Parallel()
 		edges := make([]store.EntityEdge, 0, (maxEdgeLLMCandidatePairs+2)*4)
 		var nextID int64 = 1
-		// Create maxEdgeLLMCandidatePairs + 2 directed pairs; the last pair has 4 edges so it must be prioritized.
+		// Create maxEdgeLLMCandidatePairs + 2 directed pairs; the last pair has 4 edges so it must be prioritized in batch 1.
 		for p := int64(1); p <= maxEdgeLLMCandidatePairs+2; p++ {
 			count := 3
 			if p == maxEdgeLLMCandidatePairs+2 {
@@ -554,17 +554,27 @@ func TestConsolidateEntityEdges_LLMErrorAndFallbackPaths(t *testing.T) {
 		ollama := makeOllama()
 		ollama.vectors["rel d"] = vecAtAngle(270)
 
-		var gotPrompt string
-		llm := func(_ context.Context, prompt string) (string, error) {
-			gotPrompt = prompt
+		var gotPrompts []string
+		var gotKeys []string
+		llm := func(ctx context.Context, prompt string) (string, error) {
+			gotPrompts = append(gotPrompts, prompt)
+			gotKeys = append(gotKeys, eriwire.LLMKeyFrom(ctx))
 			return `{"merges":[],"deletes":[]}`, nil
 		}
 		dropped, err := ConsolidateEntityEdges(t.Context(), st, ollama, llm)
 		require.NoError(t, err)
 		assert.Equal(t, 0, dropped)
-		// Prioritized 4-edge pair must be included; lowest-priority 3-edge pair (maxEdgeLLMCandidatePairs+1) must be excluded.
-		assert.Contains(t, gotPrompt, "Pair 27 -> 1027:")
-		assert.NotContains(t, gotPrompt, "Pair 26 -> 1026:")
+		require.Len(t, gotPrompts, 2)
+		assert.NotEqual(t, gotKeys[0], gotKeys[1])
+		// Batch 1 prioritizes the 4-edge pair and excludes the lowest-priority 3-edge pairs.
+		assert.Contains(t, gotPrompts[0], "Pair 27 -> 1027:")
+		assert.NotContains(t, gotPrompts[0], "Pair 26 -> 1026:")
+		assert.NotContains(t, gotPrompts[0], "Pair 25 -> 1025:")
+		// Batch 2 processes the remaining overflow pairs so none are skipped when the watermark advances.
+		assert.Contains(t, gotPrompts[1], "Pair 25 -> 1025:")
+		assert.Contains(t, gotPrompts[1], "Pair 26 -> 1026:")
+		assert.NotContains(t, gotPrompts[1], "Pair 27 -> 1027:")
+		assert.Equal(t, 1, st.watermarkWrites)
 	})
 
 	t.Run("delete error propagates", func(t *testing.T) {
@@ -723,4 +733,44 @@ func TestConsolidateEntityEdges_WatermarkGating(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestConsolidateEntityEdges_OverflowBatchFailureKeepsWatermark(t *testing.T) {
+	t.Parallel()
+
+	tNew := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	edges := make([]store.EntityEdge, 0, (maxEdgeLLMCandidatePairs+1)*3)
+	var nextID int64 = 1
+	for p := int64(1); p <= maxEdgeLLMCandidatePairs+1; p++ {
+		for _, rel := range []string{"rel_a", "rel_b", "rel_c"} {
+			edges = append(edges, store.EntityEdge{
+				ID:             nextID,
+				SourceEntityID: p,
+				TargetEntityID: 2000 + p,
+				Relation:       rel,
+				UpdatedAt:      tNew,
+			})
+			nextID++
+		}
+	}
+	st := &mockEdgeStore{snap: &store.EntityGraphSnapshot{Edges: edges}}
+	ollama := &mockEdgeOllama{
+		vectors: map[string][]float32{
+			"rel a": vecAtAngle(0),
+			"rel b": vecAtAngle(90),
+			"rel c": vecAtAngle(180),
+		},
+	}
+	callCount := 0
+	dropped, err := ConsolidateEntityEdges(t.Context(), st, ollama, func(_ context.Context, _ string) (string, error) {
+		callCount++
+		if callCount == 1 {
+			return `{"merges":[],"deletes":[{"edge_id":3,"reason":"bogus"}]}`, nil
+		}
+		return "", errors.New("upstream 500")
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 2, callCount)
+	assert.Equal(t, 1, dropped)
+	assert.Equal(t, 0, st.watermarkWrites)
 }
