@@ -74,27 +74,39 @@ export default function EntityGraphView() {
     if (selectedId !== null && filtered.entities.some((e) => e.id === selectedId)) {
       return selectedId;
     }
-    return defaultHubId;
-  }, [selectedId, filtered.entities, defaultHubId]);
+    return null;
+  }, [selectedId, filtered.entities]);
 
   const selectedEntity = useMemo(
     () => (activeSelectedId === null ? null : filtered.entities.find((e) => e.id === activeSelectedId) ?? null),
     [activeSelectedId, filtered.entities],
   );
 
-  const neighborhood = useMemo(
+  const canvasNeighborhood = useMemo(
     () => computeNeighborhood(activeSelectedId, filtered.edges),
     [activeSelectedId, filtered.edges],
   );
 
-  const handleSelectEntity = useCallback((id: number) => {
-    setSelectedId(id);
+  const inspectorNeighborhood = useMemo(
+    () => computeNeighborhood(activeSelectedId, allEdges),
+    [activeSelectedId, allEdges],
+  );
+
+  const handleSelectEntity = useCallback((id: number | null) => {
+    setSelectedId((prev) => (id !== null && prev === id ? null : id));
   }, []);
 
-  const handleNavigateEntity = useCallback((id: number) => {
-    setSelectedId(id);
-    setFocusRequest((prev) => ({ id, nonce: (prev?.nonce ?? 0) + 1 }));
-  }, []);
+  const handleNavigateEntity = useCallback(
+    (id: number) => {
+      if (!filtered.entities.some((e) => e.id === id)) {
+        setKindFilter('ALL');
+        setSearch('');
+      }
+      setSelectedId(id);
+      setFocusRequest((prev) => ({ id, nonce: (prev?.nonce ?? 0) + 1 }));
+    },
+    [filtered.entities],
+  );
 
   const phase: 'loading' | 'error' | 'empty' | 'ready' =
     error !== null && data === null
@@ -209,13 +221,13 @@ export default function EntityGraphView() {
             layout={layout}
             selectedId={activeSelectedId}
             initialFocusId={defaultHubId}
-            neighborhood={neighborhood}
+            neighborhood={canvasNeighborhood}
             focusRequest={focusRequest}
             onSelectEntity={handleSelectEntity}
           />
           <EntityInspector
             entity={selectedEntity}
-            neighborhood={neighborhood}
+            neighborhood={inspectorNeighborhood}
             onNavigateEntity={handleNavigateEntity}
           />
         </div>

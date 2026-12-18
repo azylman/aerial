@@ -110,23 +110,48 @@ describe('EntityGraphView', () => {
     expect(screen.getByRole('button', { name: 'Alex (person)' })).toBeTruthy();
   });
 
-  it('auto-selects default hub, displays inspector details, and navigates to neighbor', () => {
+  it('starts with no forced selection, selects on click, navigates to neighbor, and deselects on re-click or canvas click', () => {
     act(() => {
       useConsoleStore.getState().setEntityGraph(GRAPH_PAYLOAD);
     });
     render(<EntityGraphView />);
 
-    // Default hub (Alex, id 1) is auto-selected on initial render
+    // No forced selection on load: no dimmed nodes and Focus selected button is disabled.
+    expect(document.querySelectorAll('.entity-node.dimmed')).toHaveLength(0);
+    const focusBtn = screen.getByRole('button', { name: 'Focus selected entity' }) as HTMLButtonElement;
+    expect(focusBtn.disabled).toBe(true);
+    expect(screen.queryByText('Alex Z')).toBeNull();
+
+    // Select Alex via node click
+    const alexNode = screen.getByRole('button', { name: 'Alex (person)' });
+    fireEvent.click(alexNode);
     expect(screen.getByText('Alex Z')).toBeTruthy();
     expect(screen.getByText('Works in San Francisco')).toBeTruthy();
+    expect(focusBtn.disabled).toBe(false);
 
     // Navigate to neighbor Ayda via inspector button
     fireEvent.click(screen.getByRole('button', { name: 'Ayda' }));
     expect(screen.getByText('Little A')).toBeTruthy();
     expect(screen.getByText('Attends Mandarin Toddler program')).toBeTruthy();
+
+    // Re-clicking already-selected node deselects it
+    fireEvent.click(screen.getByRole('button', { name: 'Ayda (family)' }));
+    expect(screen.queryByText('Little A')).toBeNull();
+    expect(focusBtn.disabled).toBe(true);
+
+    // Re-select Alex, then click empty canvas without dragging to deselect
+    fireEvent.click(alexNode);
+    expect(screen.getByText('Alex Z')).toBeTruthy();
+    const canvas = document.querySelector('.entity-graph-canvas-wrap') as HTMLElement;
+    canvas.setPointerCapture = vi.fn();
+    canvas.releasePointerCapture = vi.fn();
+    canvas.hasPointerCapture = vi.fn(() => true);
+    fireEvent.pointerDown(canvas, { button: 0, pointerId: 1, clientX: 50, clientY: 50 });
+    fireEvent.pointerUp(canvas, { pointerId: 1, clientX: 50, clientY: 50 });
+    expect(screen.queryByText('Alex Z')).toBeNull();
   });
 
-  it('auto-selects highest-degree hub, zooms around container center, and focuses selected node', () => {
+  it('zooms around container center and focuses selected node', () => {
     const hubPayload: EntityGraphAPIResponse = {
       status: 'ok',
       entities: [
@@ -162,7 +187,8 @@ describe('EntityGraphView', () => {
     });
     render(<EntityGraphView />);
 
-    // Ayda (id 2) has degree 2 vs degree 1 for Alex and Guidepost, so Ayda is auto-selected.
+    // Select Ayda (id 2) explicitly
+    fireEvent.click(screen.getByRole('button', { name: 'Ayda (family)' }));
     expect(screen.getByText('Little A')).toBeTruthy();
     expect(screen.getByText('Attends Mandarin Toddler program')).toBeTruthy();
 
@@ -256,7 +282,8 @@ describe('EntityGraphView', () => {
     });
     expect(screen.getByText('65%')).toBeTruthy();
 
-    // Reset fit zooms out below 45%: only highlighted edges keep their labels.
+    // Select Node 1 so its incident edges stay highlighted, then Reset fit zooms out below 45%: only highlighted edges keep their labels.
+    fireEvent.click(screen.getByRole('button', { name: 'Node 1 (person)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Reset fit' }));
     const zoomReadout = document.querySelector('.entity-graph-zoom-readout') as HTMLElement;
     const fitZoom = Number.parseInt(zoomReadout.textContent?.replace('%', '') ?? '0', 10);
@@ -470,5 +497,57 @@ describe('EntityGraphView', () => {
     expect(screen.getByText('No entities match your filters')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Clear entity search' }));
     expect(screen.getByRole('button', { name: 'Alex (person)' })).toBeTruthy();
+  });
+
+  it('preserves full inspector relations under active kind/search filters and resets filters when navigating to a hidden neighbor', () => {
+    act(() => {
+      useConsoleStore.getState().setEntityGraph(GRAPH_PAYLOAD);
+    });
+    render(<EntityGraphView />);
+
+    // Filter to PERSON only (hides Ayda which is kind=family)
+    fireEvent.click(screen.getByRole('button', { name: /^PERSON / }));
+    expect(screen.queryByRole('button', { name: 'Ayda (family)' })).toBeNull();
+
+    // Select Alex: inspector should still show outgoing relation to Ayda from allEdges
+    fireEvent.click(screen.getByRole('button', { name: 'Alex (person)' }));
+    const aydaNavBtn = screen.getByRole('button', { name: 'Ayda' });
+    expect(aydaNavBtn).toBeTruthy();
+
+    // Clicking Ayda in inspector resets kindFilter to ALL and selects Ayda
+    fireEvent.click(aydaNavBtn);
+    expect(screen.getByRole('button', { name: 'Ayda (family)' })).toBeTruthy();
+    expect(screen.getByText('Little A')).toBeTruthy();
+  });
+
+  it('renders bidirectional collapsed edges with markerStart and markerEnd', () => {
+    const bidirPayload: EntityGraphAPIResponse = {
+      status: 'ok',
+      entities: GRAPH_PAYLOAD.entities,
+      edges: [
+        ...GRAPH_PAYLOAD.edges,
+        {
+          id: 100,
+          source_entity_id: 2,
+          target_entity_id: 1,
+          source_name: 'Ayda',
+          target_name: 'Alex',
+          relation: 'child_of',
+          notes: '',
+          updated_at: '2026-12-18T00:00:00Z',
+        },
+      ],
+    };
+    act(() => {
+      useConsoleStore.getState().setEntityGraph(bidirPayload);
+    });
+    render(<EntityGraphView />);
+
+    const edgeGroups = document.querySelectorAll('.entity-edge');
+    expect(edgeGroups).toHaveLength(1);
+    const pathEl = edgeGroups[0]!.querySelector('.entity-edge-path')!;
+    expect(pathEl.getAttribute('marker-start')).toBe('url(#entity-arrow)');
+    expect(pathEl.getAttribute('marker-end')).toBe('url(#entity-arrow)');
+    expect(screen.getByText('parent_of (+1)')).toBeTruthy();
   });
 });
