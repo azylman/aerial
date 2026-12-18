@@ -652,13 +652,17 @@ func TestCovenEmailBackfill_BatchLimitAndUnconfiguredGuards(t *testing.T) {
 	assert.Equal(t, 1, after2.ThreadsProcessed)
 	assert.Equal(t, 0, after2.SeenThreadCount)
 
-	// Seen-cap eviction keeps map bounded at maxBackfillSeenThreads while always tracking new threads.
+	// Seen-cap eviction keeps map bounded at maxBackfillSeenThreads while never evicting current-page threads.
 	fullSeen := make(map[string]string, maxBackfillSeenThreads)
 	for i := range maxBackfillSeenThreads {
 		fullSeen[fmt.Sprintf("th-%05d", i)] = "m"
 	}
-	recordBackfillSeenThread(fullSeen, "th-new", "m-new")
+	pageProtected := map[string]struct{}{"aa-page-1": {}, "aa-page-2": {}}
+	recordBackfillSeenThread(fullSeen, "aa-page-1", "m-p1", pageProtected)
+	recordBackfillSeenThread(fullSeen, "aa-page-2", "m-p2", pageProtected)
 	assert.Len(t, fullSeen, maxBackfillSeenThreads)
-	assert.Equal(t, "m-new", fullSeen["th-new"])
+	assert.Equal(t, "m-p1", fullSeen["aa-page-1"])
+	assert.Equal(t, "m-p2", fullSeen["aa-page-2"])
 	assert.NotContains(t, fullSeen, "th-00000")
+	assert.NotContains(t, fullSeen, "th-00001")
 }

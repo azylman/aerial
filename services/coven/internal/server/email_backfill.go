@@ -305,8 +305,13 @@ func (b *CovenEmailBackfill) Step(ctx restate.ObjectContext, req StepBackfillReq
 		hasMoreInPage = true
 	}
 
+	protected := make(map[string]struct{}, len(searchRes.Candidates))
+	for _, cand := range searchRes.Candidates {
+		protected[cand.ThreadID] = struct{}{}
+	}
+
 	stack := restate.Key(ctx)
-	rateLimited, batchErr := b.processBackfillBatch(ctx, stack, &state, seen, searchRes.Config, batch)
+	rateLimited, batchErr := b.processBackfillBatch(ctx, stack, &state, seen, protected, searchRes.Config, batch)
 	if batchErr != nil {
 		return batchErr
 	}
@@ -350,6 +355,7 @@ func (b *CovenEmailBackfill) processBackfillBatch(
 	stack string,
 	state *EmailBackfillState,
 	seen map[string]string,
+	protected map[string]struct{},
 	cfg config.EmailIngestionConfig,
 	batch []EmailCandidate,
 ) (bool, error) {
@@ -372,7 +378,7 @@ func (b *CovenEmailBackfill) processBackfillBatch(
 			return true, nil
 		}
 		if extractRes.Failed {
-			recordBackfillSeenThread(seen, cand.ThreadID, cand.LatestMessageID)
+			recordBackfillSeenThread(seen, cand.ThreadID, cand.LatestMessageID, protected)
 			continue
 		}
 		if !extractRes.Skipped {
@@ -380,16 +386,19 @@ func (b *CovenEmailBackfill) processBackfillBatch(
 			dreamer.reconcileEmailFacts(ctx, stack, cand.ThreadID, sourceThreadID, extractRes.Facts)
 			dreamer.upsertEmailEntities(ctx, stack, cand, sourceThreadID, extractRes.EntityUpdates, extractRes.Matched)
 		}
-		recordBackfillSeenThread(seen, cand.ThreadID, cand.LatestMessageID)
+		recordBackfillSeenThread(seen, cand.ThreadID, cand.LatestMessageID, protected)
 		state.ThreadsProcessed++
 	}
 	return false, nil
 }
 
-func recordBackfillSeenThread(seen map[string]string, threadID, msgID string) {
+func recordBackfillSeenThread(seen map[string]string, threadID, msgID string, protected map[string]struct{}) {
 	if _, exists := seen[threadID]; !exists && len(seen) >= maxBackfillSeenThreads {
 		var evictKey string
 		for k := range seen {
+			if _, isProtected := protected[k]; isProtected {
+				continue
+			}
 			if evictKey == "" || k < evictKey {
 				evictKey = k
 			}
