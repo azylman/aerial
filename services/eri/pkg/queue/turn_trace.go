@@ -40,6 +40,7 @@ const (
 	spanPromptScopeInstr          = "prompt.scope_instructions"
 	spanPromptAmbientContext      = "prompt.ambient_context"
 	spanPromptRelationshipContext = "prompt.relationship_context"
+	spanPromptAlignmentContext    = "prompt.alignment_context"
 	spanPromptRecentDispatches    = "prompt.recent_dispatches"
 
 	attrTurnStatus       = attribute.Key("aerial.turn.status")
@@ -67,6 +68,8 @@ const (
 	attrPromptDispatchCount        = attribute.Key("aerial.prompt.dispatch_count")
 	attrPromptRelationshipEntities = attribute.Key("aerial.prompt.relationship_entities")
 	attrPromptRelationshipChars    = attribute.Key("aerial.prompt.relationship_chars")
+	attrPromptAlignmentRepairs     = attribute.Key("aerial.prompt.alignment_repairs")
+	attrPromptAlignmentChars       = attribute.Key("aerial.prompt.alignment_chars")
 )
 
 // queuedTurnItem is the trace-relevant part of a queued row (message or dispatch).
