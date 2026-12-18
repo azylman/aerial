@@ -208,4 +208,24 @@ describe('MemoryView actions', () => {
     expect(fetchMock).toHaveBeenCalledTimes(wantFetches);
   });
 
+  it('switches between Facts and Entity Graph sub-views', async () => {
+    seed(payload());
+    fetchMock.mockImplementation(() => json(200, { entities: [], edges: [], status: 'ok' }));
+    render(<MemoryView />);
+
+    const graphBtn = screen.getByRole('button', { name: 'Entity Graph' });
+    const factsBtn = screen.getByRole('button', { name: 'Facts' });
+    expect(factsBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(graphBtn.getAttribute('aria-pressed')).toBe('false');
+
+    await act(async () => {
+      fireEvent.click(graphBtn);
+    });
+    expect(graphBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(await screen.findByRole('textbox', { name: 'Search entity graph' })).toBeTruthy();
+
+    fireEvent.click(factsBtn);
+    expect(factsBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('textbox', { name: 'Search memory facts' })).toBeTruthy();
+  });
 });

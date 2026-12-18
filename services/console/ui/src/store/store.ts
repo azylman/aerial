@@ -6,6 +6,7 @@ import type {
   DocketSearchAPIResponse,
   DocketTaskLookup,
   DocketTasksAPIResponse,
+  EntityGraphAPIResponse,
   FactsAPIResponse,
   ScheduleRunsAPIResponse,
   SchedulesAPIResponse,
@@ -33,7 +34,10 @@ export interface ConsoleState {
     readonly list: Resource<SchedulesAPIResponse>;
     readonly runs: Resource<ScheduleRunsAPIResponse>;
   };
-  readonly memory: { readonly facts: Resource<FactsAPIResponse> };
+  readonly memory: {
+    readonly facts: Resource<FactsAPIResponse>;
+    readonly graph: Resource<EntityGraphAPIResponse>;
+  };
   readonly builds: {
     readonly list: Resource<BuildsAPIResponse>;
     readonly detail: Resource<BuildDetailAPIResponse>;
@@ -57,6 +61,8 @@ export interface ConsoleActions {
   readonly failScheduleRuns: (error: string) => void;
   readonly setFacts: (data: FactsAPIResponse) => void;
   readonly failFacts: (error: string) => void;
+  readonly setEntityGraph: (data: EntityGraphAPIResponse) => void;
+  readonly failEntityGraph: (error: string) => void;
   readonly setBuilds: (data: BuildsAPIResponse) => void;
   readonly failBuilds: (error: string) => void;
   readonly setBuildDetail: (data: BuildDetailAPIResponse) => void;
@@ -96,6 +102,12 @@ function sameDrawer(a: DrawerState, b: DrawerState): boolean {
   return a.kind === b.kind;
 }
 
+function entityGraphPayloadError(data: EntityGraphAPIResponse): string | null {
+  if (data.error !== undefined && data.error !== '') return data.error;
+  if (data.status !== 'ok') return `Entity graph ${data.status}`;
+  return null;
+}
+
 export const useConsoleStore = create<ConsoleStore>()((set) => {
   // Every setter returns the current state object when nothing changed, which zustand treats as
   // a no-op: no listener runs, so an unchanged poll costs zero selector calls and zero renders.
@@ -113,7 +125,7 @@ export const useConsoleStore = create<ConsoleStore>()((set) => {
   return {
     status: { cluster: EMPTY_RESOURCE },
     schedules: { list: EMPTY_RESOURCE, runs: EMPTY_RESOURCE },
-    memory: { facts: EMPTY_RESOURCE },
+    memory: { facts: EMPTY_RESOURCE, graph: EMPTY_RESOURCE },
     builds: { list: EMPTY_RESOURCE, detail: EMPTY_RESOURCE },
     docket: { list: EMPTY_RESOURCE, search: EMPTY_RESOURCE, detail: EMPTY_RESOURCE },
     drawer: CLOSED_DRAWER,
@@ -128,6 +140,12 @@ export const useConsoleStore = create<ConsoleStore>()((set) => {
     failScheduleRuns: (error) => patchSlice('schedules', 'runs', (prev) => fault(prev, error)),
     setFacts: (data) => patchSlice('memory', 'facts', (prev) => settle(prev, data)),
     failFacts: (error) => patchSlice('memory', 'facts', (prev) => fault(prev, error)),
+    setEntityGraph: (data) =>
+      patchSlice('memory', 'graph', (prev) => {
+        const error = entityGraphPayloadError(data);
+        return error === null ? settle(prev, data) : fault(prev, error);
+      }),
+    failEntityGraph: (error) => patchSlice('memory', 'graph', (prev) => fault(prev, error)),
     // An in-band degraded/error payload is a failed poll: keep the last snapshot, record the error.
     setBuilds: (data) =>
       patchSlice('builds', 'list', (prev) => {

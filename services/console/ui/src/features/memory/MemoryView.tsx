@@ -1,4 +1,4 @@
-import { memo, type RefObject, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, type RefObject, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { FactItem, FactsAPIResponse } from '../../api/types';
 import { Glyph } from '../../components/Glyph';
 import { Icon } from '../../components/Icon';
@@ -24,6 +24,10 @@ import {
   resultsLabel,
 } from './model';
 import './memory.css';
+import './entityGraph.css';
+
+const EntityGraphView = lazy(() => import('./EntityGraphView'));
+type MemorySubView = 'facts' | 'graph';
 
 const EMPTY_FACTS: readonly FactItem[] = Object.freeze([]);
 
@@ -290,6 +294,7 @@ export default function MemoryView() {
     if (cached === null && failed !== null) refresh();
   }, [refresh, tabActive]);
 
+  const [subView, setSubView] = useState<MemorySubView>('facts');
   const [category, setCategory] = useState<FactCategory>('ALL');
   const [search, setSearch] = useState('');
   const deferred = useDeferredValue(search);
@@ -304,21 +309,55 @@ export default function MemoryView() {
 
   return (
     <>
-      <MemoryMetrics index={index} syncedAt={syncedAt} />
-
-      <MemoryToolbar search={search} onSearch={setSearch} onRefresh={refresh} inputRef={inputRef} />
-
-      <CategoryPills index={index} loaded={data !== null} category={category} onSelect={setCategory} />
-
-      <div className="results-telemetry-bar">
-        <span aria-live="polite">{resultsLabel(visible.length, index.length)}</span>
-        <span className="telemetry-hint">Press Esc to clear search</span>
+      <div className="memory-subview-bar" role="group" aria-label="Memory view mode">
+        <button
+          type="button"
+          className={subView === 'facts' ? 'memory-subview-btn active' : 'memory-subview-btn'}
+          aria-pressed={subView === 'facts'}
+          onClick={() => setSubView('facts')}
+        >
+          Facts
+        </button>
+        <button
+          type="button"
+          className={subView === 'graph' ? 'memory-subview-btn active' : 'memory-subview-btn'}
+          aria-pressed={subView === 'graph'}
+          onClick={() => setSubView('graph')}
+        >
+          Entity Graph
+        </button>
       </div>
 
-      {phase === 'loading' ? <FactsSkeleton /> : null}
-      {phase === 'error' ? <MemoryError message={error ?? ''} onRetry={refresh} /> : null}
-      {phase === 'empty' ? <NoMatches /> : null}
-      {phase === 'ready' ? <FactList facts={visible} query={deferred.trim()} now={syncedAt} /> : null}
+      {subView === 'graph' ? (
+        <Suspense
+          fallback={
+            <div className="entity-graph-loading" aria-busy="true">
+              <div className="skeleton-box entity-graph-skeleton-canvas" />
+              <div className="skeleton-box entity-graph-skeleton-panel" />
+            </div>
+          }
+        >
+          <EntityGraphView />
+        </Suspense>
+      ) : (
+        <>
+          <MemoryMetrics index={index} syncedAt={syncedAt} />
+
+          <MemoryToolbar search={search} onSearch={setSearch} onRefresh={refresh} inputRef={inputRef} />
+
+          <CategoryPills index={index} loaded={data !== null} category={category} onSelect={setCategory} />
+
+          <div className="results-telemetry-bar">
+            <span aria-live="polite">{resultsLabel(visible.length, index.length)}</span>
+            <span className="telemetry-hint">Press Esc to clear search</span>
+          </div>
+
+          {phase === 'loading' ? <FactsSkeleton /> : null}
+          {phase === 'error' ? <MemoryError message={error ?? ''} onRetry={refresh} /> : null}
+          {phase === 'empty' ? <NoMatches /> : null}
+          {phase === 'ready' ? <FactList facts={visible} query={deferred.trim()} now={syncedAt} /> : null}
+        </>
+      )}
     </>
   );
 }

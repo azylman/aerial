@@ -307,3 +307,149 @@ export interface DocketTaskLookup {
   readonly id: number;
   readonly task: DocketTaskDTO | null;
 }
+
+// ---- /api/entities/graph (coven GET /entities/graph) ----
+
+export interface EntityGraphFact {
+  readonly id: number;
+  readonly entity_id: number;
+  readonly fact_id: number;
+  readonly fact_text: string;
+  readonly source_thread_id: string;
+  readonly created_at: IsoTimestamp;
+  readonly updated_at: IsoTimestamp;
+}
+
+export interface EntityGraphNode {
+  readonly id: number;
+  readonly canonical_name: string;
+  readonly kind: string;
+  readonly summary: string;
+  readonly source_agent: string;
+  readonly aliases: readonly string[];
+  readonly facts: readonly EntityGraphFact[];
+  readonly updated_at: IsoTimestamp;
+}
+
+export interface EntityGraphEdge {
+  readonly id: number;
+  readonly source_entity_id: number;
+  readonly target_entity_id: number;
+  readonly source_name: string;
+  readonly target_name: string;
+  readonly relation: string;
+  readonly notes: string;
+  readonly updated_at: IsoTimestamp;
+}
+
+export interface EntityGraphAPIResponse {
+  readonly entities: readonly EntityGraphNode[];
+  readonly edges: readonly EntityGraphEdge[];
+  readonly status: string;
+  readonly error?: string;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function asString(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : fallback;
+}
+
+function asFiniteNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function parseEntityGraphFact(raw: unknown): EntityGraphFact | null {
+  if (!isRecord(raw)) return null;
+  const id = asFiniteNumber(raw['id']);
+  const entityId = asFiniteNumber(raw['entity_id']);
+  const factId = asFiniteNumber(raw['fact_id']);
+  if (id === null || entityId === null || factId === null) return null;
+  return {
+    id,
+    entity_id: entityId,
+    fact_id: factId,
+    fact_text: asString(raw['fact_text']),
+    source_thread_id: asString(raw['source_thread_id']),
+    created_at: asString(raw['created_at']),
+    updated_at: asString(raw['updated_at']),
+  };
+}
+
+function parseEntityGraphNode(raw: unknown): EntityGraphNode | null {
+  if (!isRecord(raw)) return null;
+  const id = asFiniteNumber(raw['id']);
+  const canonicalName = asString(raw['canonical_name']);
+  if (id === null || canonicalName === '') return null;
+  const rawAliases = Array.isArray(raw['aliases']) ? raw['aliases'] : [];
+  const aliases: string[] = [];
+  for (const item of rawAliases) {
+    if (typeof item === 'string' && item !== '') aliases.push(item);
+  }
+  const rawFacts = Array.isArray(raw['facts']) ? raw['facts'] : [];
+  const facts: EntityGraphFact[] = [];
+  for (const item of rawFacts) {
+    const parsed = parseEntityGraphFact(item);
+    if (parsed !== null) facts.push(parsed);
+  }
+  return {
+    id,
+    canonical_name: canonicalName,
+    kind: asString(raw['kind'], 'other'),
+    summary: asString(raw['summary']),
+    source_agent: asString(raw['source_agent']),
+    aliases,
+    facts,
+    updated_at: asString(raw['updated_at']),
+  };
+}
+
+function parseEntityGraphEdge(raw: unknown): EntityGraphEdge | null {
+  if (!isRecord(raw)) return null;
+  const id = asFiniteNumber(raw['id']);
+  const sourceEntityId = asFiniteNumber(raw['source_entity_id']);
+  const targetEntityId = asFiniteNumber(raw['target_entity_id']);
+  const relation = asString(raw['relation']);
+  if (id === null || sourceEntityId === null || targetEntityId === null || relation === '') return null;
+  return {
+    id,
+    source_entity_id: sourceEntityId,
+    target_entity_id: targetEntityId,
+    source_name: asString(raw['source_name']),
+    target_name: asString(raw['target_name']),
+    relation,
+    notes: asString(raw['notes']),
+    updated_at: asString(raw['updated_at']),
+  };
+}
+
+/**
+ * Runtime boundary normalizer for GET /api/entities/graph. Safely narrows `unknown` JSON without
+ * unsafe casts, drops malformed items cleanly, and guarantees array fields are never null.
+ */
+export function parseEntityGraphResponse(raw: unknown): EntityGraphAPIResponse {
+  if (!isRecord(raw)) {
+    throw new Error('Invalid entity graph response payload');
+  }
+  const rawEntities = Array.isArray(raw['entities']) ? raw['entities'] : [];
+  const entities: EntityGraphNode[] = [];
+  for (const item of rawEntities) {
+    const parsed = parseEntityGraphNode(item);
+    if (parsed !== null) entities.push(parsed);
+  }
+  const rawEdges = Array.isArray(raw['edges']) ? raw['edges'] : [];
+  const edges: EntityGraphEdge[] = [];
+  for (const item of rawEdges) {
+    const parsed = parseEntityGraphEdge(item);
+    if (parsed !== null) edges.push(parsed);
+  }
+  const error = typeof raw['error'] === 'string' && raw['error'] !== '' ? raw['error'] : undefined;
+  return {
+    entities,
+    edges,
+    status: asString(raw['status'], 'ok'),
+    ...(error !== undefined ? { error } : {}),
+  };
+}
