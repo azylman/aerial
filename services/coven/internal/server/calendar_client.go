@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,7 +19,10 @@ const (
 	calendarUserEmailArg      = "user_google_email"
 )
 
-var paginationTimeMinRe = regexp.MustCompile(`(?m)^Pagination time_min:\s*(\S+)`)
+var (
+	paginationTimeMinRe = regexp.MustCompile(`(?m)^Pagination time_min:\s*(\S+)`)
+	calendarIDLineRe    = regexp.MustCompile(`^ {2}ID: (\S+) \| Link: https?://\S+$`)
+)
 
 // CalendarAttendee represents a single attendee parsed from google-mcp Attendee Details.
 type CalendarAttendee struct {
@@ -159,11 +163,34 @@ func parseCalendarAttendeeLine(raw string) (CalendarAttendee, bool) {
 
 type calendarResponseParser struct {
 	calendarID        string
+	lines             []string
 	events            []CalendarEvent
 	cur               *CalendarEvent
+	blockEndIDIdx     int
 	descLines         []string
 	inDescription     bool
 	inAttendeeDetails bool
+}
+
+func parseCalendarIDLine(line string) (string, bool) {
+	m := calendarIDLineRe.FindStringSubmatch(line)
+	if len(m) != 2 {
+		return "", false
+	}
+	return m[1], true
+}
+
+func findBlockEndIDIdx(lines []string, startIdx int) int {
+	lastID := -1
+	for i := startIdx; i < len(lines); i++ {
+		if _, _, _, ok := parseCalendarEventHeader(lines[i]); ok {
+			break
+		}
+		if _, ok := parseCalendarIDLine(lines[i]); ok {
+			lastID = i
+		}
+	}
+	return lastID
 }
 
 func (p *calendarResponseParser) finalizeDescription() {
@@ -183,6 +210,7 @@ func (p *calendarResponseParser) flush() {
 		p.events = append(p.events, *p.cur)
 	}
 	p.cur = nil
+	p.blockEndIDIdx = -1
 	p.inAttendeeDetails = false
 }
 
@@ -197,23 +225,24 @@ func (p *calendarResponseParser) addAttendee(raw string) {
 	}
 }
 
-func (p *calendarResponseParser) parseDescriptionLine(line string) {
+func (p *calendarResponseParser) parseDescriptionLine(idx int, line string) {
 	if val, ok := strings.CutPrefix(line, "  Location:"); ok {
 		p.finalizeDescription()
 		p.cur.Location = strings.TrimSpace(val)
 		return
 	}
-	if val, ok := strings.CutPrefix(line, "  ID:"); ok {
-		p.finalizeDescription()
-		idPart, _, _ := strings.Cut(val, " | Link:")
-		p.cur.ID = strings.TrimSpace(idPart)
-		p.flush()
-		return
+	if idx == p.blockEndIDIdx {
+		if id, ok := parseCalendarIDLine(line); ok {
+			p.finalizeDescription()
+			p.cur.ID = id
+			p.flush()
+			return
+		}
 	}
 	p.descLines = append(p.descLines, line)
 }
 
-func (p *calendarResponseParser) parseFieldLine(line string) {
+func (p *calendarResponseParser) parseFieldLine(idx int, line string) {
 	switch {
 	case strings.HasPrefix(line, "  Description:"):
 		p.inDescription = true
@@ -232,17 +261,17 @@ func (p *calendarResponseParser) parseFieldLine(line string) {
 	case strings.HasPrefix(line, "  Attendee Details:"):
 		p.inAttendeeDetails = true
 		p.addAttendee(strings.TrimPrefix(line, "  Attendee Details:"))
-	case strings.HasPrefix(line, "  ID:"):
-		val := strings.TrimPrefix(line, "  ID:")
-		idPart, _, _ := strings.Cut(val, " | Link:")
-		p.cur.ID = strings.TrimSpace(idPart)
-		p.flush()
+	case idx == p.blockEndIDIdx:
+		if id, ok := parseCalendarIDLine(line); ok {
+			p.cur.ID = id
+			p.flush()
+		}
 	}
 }
 
-func (p *calendarResponseParser) parseLine(line string) {
+func (p *calendarResponseParser) parseLine(idx int, line string) {
 	if p.inDescription {
-		p.parseDescriptionLine(line)
+		p.parseDescriptionLine(idx, line)
 		return
 	}
 	if p.cur == nil {
@@ -253,6 +282,7 @@ func (p *calendarResponseParser) parseLine(line string) {
 				Start:      start,
 				End:        end,
 			}
+			p.blockEndIDIdx = findBlockEndIDIdx(p.lines, idx+1)
 		}
 		return
 	}
@@ -261,24 +291,41 @@ func (p *calendarResponseParser) parseLine(line string) {
 		return
 	}
 	p.inAttendeeDetails = false
-	p.parseFieldLine(line)
+	p.parseFieldLine(idx, line)
 }
 
 func parseCalendarEventsResponse(text, calendarID string) ([]CalendarEvent, string, string) {
 	normalized := normalizeLineEndings(text)
+	lines := strings.Split(normalized, "\n")
+
+	lastGlobalIDIdx := -1
+	for i, line := range slices.Backward(lines) {
+		if _, ok := parseCalendarIDLine(line); ok {
+			lastGlobalIDIdx = i
+			break
+		}
+	}
+	footer := normalized
+	if lastGlobalIDIdx >= 0 {
+		footer = strings.Join(lines[lastGlobalIDIdx+1:], "\n")
+	}
 
 	var nextPageToken string
-	if m := pageTokenRe.FindStringSubmatch(normalized); len(m) == 2 {
+	if m := pageTokenRe.FindStringSubmatch(footer); len(m) == 2 {
 		nextPageToken = m[1]
 	}
 	var paginationTimeMin string
-	if m := paginationTimeMinRe.FindStringSubmatch(normalized); len(m) == 2 {
+	if m := paginationTimeMinRe.FindStringSubmatch(footer); len(m) == 2 {
 		paginationTimeMin = strings.TrimSpace(m[1])
 	}
 
-	p := &calendarResponseParser{calendarID: calendarID}
-	for line := range strings.SplitSeq(normalized, "\n") {
-		p.parseLine(line)
+	p := &calendarResponseParser{
+		calendarID:    calendarID,
+		lines:         lines,
+		blockEndIDIdx: -1,
+	}
+	for i, line := range lines {
+		p.parseLine(i, line)
 	}
 	p.flush()
 

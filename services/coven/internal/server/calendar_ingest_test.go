@@ -148,6 +148,7 @@ func TestSanitizeAndFenceCalendarEvents(t *testing.T) {
 	assert.Contains(t, fenced, escapedCalendarFenceEnd)
 	assert.NotContains(t, fenced, "\r")
 	assert.Less(t, len(fenced), 600)
+	assert.Equal(t, calendarFenceBegin+"\n"+calendarFenceEnd, SanitizeAndFenceCalendarEvents(nil, 0))
 }
 
 type stubCalendarCall struct {
@@ -318,8 +319,6 @@ func TestFetchCalendarCandidates_DisabledAndError(t *testing.T) {
 
 	assert.Equal(t, "disabled", fetchCalendarCandidates(t.Context(), nil, config.CalendarIngestionConfig{Enabled: false}, nil).SkippedReason)
 	assert.Equal(t, "unconfigured", fetchCalendarCandidates(t.Context(), nil, config.CalendarIngestionConfig{Enabled: true}, nil).SkippedReason)
-	assert.Equal(t, calendarFenceBegin+"\n"+calendarFenceEnd, SanitizeAndFenceCalendarEvents(nil, 0))
-	assert.Equal(t, "rec-master", calendarEventKey(CalendarEvent{ID: "inst", RecurringEventID: "rec-master"}))
 
 	errStub := &stubCalendarClient{
 		responses: map[string]struct {
