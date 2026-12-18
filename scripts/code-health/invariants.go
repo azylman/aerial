@@ -21,6 +21,16 @@ const maxRuleMarkdownBytes int64 = 23040
 var (
 	ddlRegex      = regexp.MustCompile(`(?i)\b(CREATE|ALTER|DROP)\s+TABLE\b`)
 	mainCallRegex = regexp.MustCompile(`\bmain\(\)`)
+
+	migNolintRe        = regexp.MustCompile(`--\s*atlas:nolint\b`)
+	migLineCommentRe   = regexp.MustCompile(`--[^\n]*`)
+	migDropTableRe     = regexp.MustCompile(`(?i)\bDROP\s+TABLE\b`)
+	migDropColumnRe    = regexp.MustCompile(`(?i)\bDROP\s+COLUMN\b`)
+	migRenameRe        = regexp.MustCompile(`(?i)\bRENAME\s+(COLUMN|TABLE|TO)\b`)
+	migAlterColTypeRe  = regexp.MustCompile(`(?i)\bALTER\s+COLUMN\b[^;]*\bTYPE\b`)
+	migAddColNotNullRe = regexp.MustCompile(`(?i)\bADD\s+COLUMN\b.*\bNOT\s+NULL\b`)
+	migDefaultRe       = regexp.MustCompile(`(?i)\bDEFAULT\b`)
+	migCommitSHARe     = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
 func isCandidateDDLFile(rel string) bool {
@@ -455,4 +465,69 @@ func checkTestifyAssertions(absRoot string, testTargets []string) []string {
 		})
 	}
 	return violations
+}
+
+type migrationCheckpoint struct {
+	Commit string `json:"commit"`
+	Reason string `json:"reason"`
+}
+
+type migrationCheckpointsFile struct {
+	Checkpoints []migrationCheckpoint `json:"checkpoints"`
+}
+
+func validateMigrationCheckpoints(data []byte, prevCount int) bool {
+	var parsed migrationCheckpointsFile
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		return false
+	}
+	if len(parsed.Checkpoints) <= prevCount {
+		return false
+	}
+	for _, cp := range parsed.Checkpoints {
+		if !migCommitSHARe.MatchString(cp.Commit) || strings.TrimSpace(cp.Reason) == "" {
+			return false
+		}
+	}
+	return true
+}
+
+func detectDestructiveMigrationDDL(sql string) []string {
+	cleaned := migLineCommentRe.ReplaceAllString(sql, " ")
+	cleaned = strings.Join(strings.Fields(cleaned), " ")
+	var findings []string
+	if migDropTableRe.MatchString(cleaned) {
+		findings = append(findings, "DROP TABLE")
+	}
+	if migDropColumnRe.MatchString(cleaned) {
+		findings = append(findings, "DROP COLUMN")
+	}
+	if migRenameRe.MatchString(cleaned) {
+		findings = append(findings, "RENAME COLUMN/TABLE")
+	}
+	if migAlterColTypeRe.MatchString(cleaned) {
+		findings = append(findings, "ALTER COLUMN ... TYPE")
+	}
+	for stmt := range strings.SplitSeq(cleaned, ";") {
+		if migAddColNotNullRe.MatchString(stmt) && !migDefaultRe.MatchString(stmt) {
+			findings = append(findings, "ADD COLUMN ... NOT NULL without DEFAULT")
+			break
+		}
+	}
+	return findings
+}
+
+func checkMigrationLintDDL(relPath, sql string, checkpointsJSON []byte, prevCheckpointCount int) []string {
+	findings := detectDestructiveMigrationDDL(sql)
+	if len(findings) == 0 {
+		return nil
+	}
+	joined := strings.Join(findings, ", ")
+	if !migNolintRe.MatchString(sql) {
+		return []string{fmt.Sprintf("%s: destructive/backward-incompatible DDL detected (%s); add '-- atlas:nolint' and record an upgrade checkpoint", relPath, joined)}
+	}
+	if !validateMigrationCheckpoints(checkpointsJSON, prevCheckpointCount) {
+		return []string{fmt.Sprintf("%s: '-- atlas:nolint' present for (%s) but checkpoints.json lacks a new valid 40-char commit SHA entry", relPath, joined)}
+	}
+	return nil
 }

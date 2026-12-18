@@ -12,3 +12,15 @@ env "local" {
   }
   schemas = ["public"]
 }
+
+lint {
+  destructive {
+    error = true
+  }
+  backward_incompatible {
+    error = true
+  }
+  data_depend {
+    error = true
+  }
+}
