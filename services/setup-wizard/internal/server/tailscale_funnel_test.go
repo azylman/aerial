@@ -200,7 +200,10 @@ func TestServer_TailscaleFunnelAddon_ForceSyncExternalSecret(t *testing.T) {
 			"secrets":  map[string]string{"TAILSCALE_AUTHKEY": testPlaceholderAuthKey},
 		}))
 		require.Equal(t, http.StatusOK, rec.Code)
-		assert.Equal(t, [][2]string{{"default", "tailscale-funnel-secret"}}, k8s.forceSyncCalls)
+		assert.Equal(t, [][2]string{
+			{"default", "tailscale-funnel-secret"},
+			{"default", "shared-secrets"},
+		}, k8s.forceSyncCalls)
 	})
 
 	t.Run("ignores force-sync error as best effort", func(t *testing.T) {
@@ -231,7 +234,10 @@ func TestServer_TailscaleFunnelAddon_ForceSyncExternalSecret(t *testing.T) {
 			"secrets":  map[string]string{"TAILSCALE_AUTHKEY": testPlaceholderAuthKey},
 		}))
 		require.Equal(t, http.StatusOK, rec.Code)
-		assert.Equal(t, [][2]string{{"default", "tailscale-funnel-secret"}}, k8s.forceSyncCalls)
+		assert.Equal(t, [][2]string{
+			{"default", "tailscale-funnel-secret"},
+			{"default", "shared-secrets"},
+		}, k8s.forceSyncCalls)
 	})
 
 	t.Run("does not force-sync for other addons", func(t *testing.T) {

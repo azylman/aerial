@@ -452,6 +452,7 @@ func (s *Server) resolveOrCreateWebhookSecret(ctx context.Context) (string, bool
 	if err := ic.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_WEBHOOK_SECRET", generated); err != nil {
 		return "", false, http.StatusBadGateway, oops.In(errDomain).Wrapf(err, "store generated GITHUB_WEBHOOK_SECRET in infisical")
 	}
+	s.forceSyncExternalSecretsForKeys(ctx, "GITHUB_WEBHOOK_SECRET")
 	return generated, true, http.StatusOK, nil
 }
 
@@ -504,7 +505,7 @@ func (s *Server) storeGitHubAppCreds(ctx context.Context, creds githubapp.AppCre
 
 func (s *Server) storeGitHubAppCredsInK8s(ctx context.Context, appIDStr, pem, webhookSecret, rawHTMLURL string) error {
 	secretData := map[string][]byte{
-		"GITHUB_APP_PRIVATE_KEY": []byte(pem),
+		githubAppPrivateKeyKey: []byte(pem),
 	}
 	if webhookSecret != "" {
 		secretData["GITHUB_WEBHOOK_SECRET"] = []byte(webhookSecret)
@@ -536,13 +537,19 @@ func (s *Server) lookupExistingWebhookSecret(ctx context.Context, projectID stri
 
 func (s *Server) storeGitHubAppCredsInInfisical(ctx context.Context, projectID, pem, webhookSecret string, alreadyExists bool) error {
 	ic := s.resolveInfisicalClient(ctx)
-	if err := ic.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_APP_PRIVATE_KEY", pem); err != nil {
+	if err := ic.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, githubAppPrivateKeyKey, pem); err != nil {
 		return err
 	}
-	if webhookSecret == "" || alreadyExists {
-		return nil
+	writtenKeys := []string{githubAppPrivateKeyKey}
+	if webhookSecret != "" && !alreadyExists {
+		if err := ic.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_WEBHOOK_SECRET", webhookSecret); err != nil {
+			s.forceSyncExternalSecretsForKeys(ctx, writtenKeys...)
+			return err
+		}
+		writtenKeys = append(writtenKeys, "GITHUB_WEBHOOK_SECRET")
 	}
-	return ic.UpsertSecret(ctx, projectID, s.deps.InfisicalEnv, "GITHUB_WEBHOOK_SECRET", webhookSecret)
+	s.forceSyncExternalSecretsForKeys(ctx, writtenKeys...)
+	return nil
 }
 
 func (s *Server) hydratePRCredsFromInfisical(ctx context.Context, p *configPRParams) {

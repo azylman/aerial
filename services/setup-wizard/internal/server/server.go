@@ -1033,24 +1033,18 @@ func (s *Server) handleConfigureAddon(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := validateAddonSecretKeys(req.Secrets, rendered.SecretKeys); err != nil {
-		writeError(w, http.StatusBadRequest, err)
+	if valErr := validateAddonSecretKeys(req.Secrets, rendered.SecretKeys); valErr != nil {
+		writeError(w, http.StatusBadRequest, valErr)
 		return
 	}
 
-	if status, err := s.upsertAddonSecrets(r.Context(), req.ProjectID, req.Secrets); err != nil {
+	upserted, status, err := s.upsertAddonSecrets(r.Context(), req.ProjectID, req.Secrets)
+	if err != nil {
 		writeError(w, status, err)
 		return
 	}
-	if name == addonTailscaleFunnel && s.deps.K8s != nil {
-		if syncErr := s.deps.K8s.ForceSyncExternalSecret(r.Context(), "default", "tailscale-funnel-secret"); syncErr != nil {
-			slog.WarnContext(r.Context(), "force-sync tailscale-funnel-secret failed", "error", syncErr)
-		}
-	}
-	if (name == addonX || name == addonCloudflare) && s.deps.K8s != nil {
-		if syncErr := s.deps.K8s.ForceSyncExternalSecret(r.Context(), "default", "egress-proxy-oauth-secret"); syncErr != nil {
-			slog.WarnContext(r.Context(), "force-sync egress-proxy-oauth-secret failed", "error", syncErr)
-		}
+	if upserted {
+		s.forceSyncAddonExternalSecrets(r.Context(), name)
 	}
 
 	resp := map[string]any{
@@ -1234,30 +1228,31 @@ func validateAddonSecretKeys(submitted map[string]string, allowed []string) erro
 	return nil
 }
 
-func (s *Server) upsertAddonSecrets(ctx context.Context, projectID string, secrets map[string]string) (int, error) {
+func (s *Server) upsertAddonSecrets(ctx context.Context, projectID string, secrets map[string]string) (bool, int, error) {
 	if len(secrets) == 0 {
-		return http.StatusOK, nil
+		return false, http.StatusOK, nil
 	}
 	ic := s.resolveInfisicalClient(ctx)
 	if ic == nil {
-		return http.StatusServiceUnavailable, oops.In(errDomain).New("Infisical is still starting; wait a moment and try again")
+		return false, http.StatusServiceUnavailable, oops.In(errDomain).New("Infisical is still starting; wait a moment and try again")
 	}
 	pid := strings.TrimSpace(projectID)
 	if pid == "" {
 		pid = s.resolveProjectID(ctx, "")
 	}
 	if pid == "" {
-		return http.StatusServiceUnavailable, oops.In(errDomain).New("Infisical is still starting (project not ready yet); wait a moment and try again")
+		return false, http.StatusServiceUnavailable, oops.In(errDomain).New("Infisical is still starting (project not ready yet); wait a moment and try again")
 	}
+	upserted := false
 	for k, v := range secrets {
-		if strings.TrimSpace(v) == "" {
-			continue
-		}
-		if err := ic.UpsertSecret(ctx, pid, s.deps.InfisicalEnv, k, strings.TrimSpace(v)); err != nil {
-			return http.StatusBadGateway, err
+		if trimmed := strings.TrimSpace(v); trimmed != "" {
+			if err := ic.UpsertSecret(ctx, pid, s.deps.InfisicalEnv, k, trimmed); err != nil {
+				return false, http.StatusBadGateway, err
+			}
+			upserted = true
 		}
 	}
-	return http.StatusOK, nil
+	return upserted, http.StatusOK, nil
 }
 
 func (s *Server) maybeProvisionGoogleHeartbeat(ctx context.Context, name string, req configureAddonRequest) string {
@@ -1364,6 +1359,7 @@ func (s *Server) seedBootstrapSecretsInInfisical(ctx context.Context, secretData
 	if pid == "" {
 		return
 	}
+	var writtenKeys []string
 	for key, raw := range secretData {
 		val := strings.TrimSpace(string(raw))
 		if val == "" {
@@ -1371,8 +1367,12 @@ func (s *Server) seedBootstrapSecretsInInfisical(ctx context.Context, secretData
 		}
 		if err := ic.UpsertSecret(ctx, pid, s.deps.InfisicalEnv, key, val); err != nil {
 			slog.WarnContext(ctx, "best-effort seed bootstrap secret in infisical failed", "key", key, "error", err)
+			continue
 		}
+		writtenKeys = append(writtenKeys, key)
 	}
+	slices.Sort(writtenKeys)
+	s.forceSyncExternalSecretsForKeys(ctx, writtenKeys...)
 }
 
 func (s *Server) resolveProjectID(ctx context.Context, slug string) string {
