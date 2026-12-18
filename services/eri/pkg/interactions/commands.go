@@ -12,8 +12,7 @@ const errDomain = "eri.interactions"
 
 // Slash-command option names, also used as channel setting keys.
 const (
-	optionMode       = "mode"
-	optionIgnoreBots = "ignore_bots"
+	optionMode = "mode"
 )
 
 var registeredGuilds sync.Map
@@ -58,22 +57,12 @@ func CommandDefinitions() []*discordgo.ApplicationCommand {
 			},
 		},
 		{
-			Name:        optionIgnoreBots,
-			Description: "Toggle peer bot message gating for a channel",
-			Options: []*discordgo.ApplicationCommandOption{
-				{
-					Type:        discordgo.ApplicationCommandOptionBoolean,
-					Name:        "enabled",
-					Description: "Ignore peer bot messages in target channel",
-					Required:    false,
-				},
-				{
-					Type:        discordgo.ApplicationCommandOptionChannel,
-					Name:        "channel",
-					Description: "Target channel (defaults to current channel)",
-					Required:    false,
-				},
-			},
+			Name:        "help",
+			Description: "List available slash commands and what they do",
+		},
+		{
+			Name:        "ideas",
+			Description: "Browse daily curated automation and project ideas on demand",
 		},
 	}
 }

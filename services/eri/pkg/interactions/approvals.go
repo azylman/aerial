@@ -57,6 +57,10 @@ func (r *Router) getApprovalSyncWait() time.Duration {
 
 func (r *Router) handleComponent(ctx context.Context, s *discordgo.Session, i *discordgo.InteractionCreate, user *discordgo.User) {
 	data := i.MessageComponentData()
+	if rawID, ok := strings.CutPrefix(data.CustomID, ideaDismissPrefix); ok {
+		r.handleIdeaDismiss(ctx, s, i, rawID)
+		return
+	}
 	approvalID, optionID, ok := approvals.ParseCustomID(data.CustomID)
 	if !ok {
 		return
