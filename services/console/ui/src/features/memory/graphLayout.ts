@@ -1,7 +1,7 @@
 import { Graph, layout as dagreLayout } from '@dagrejs/dagre';
 import type { EntityGraphEdge, EntityGraphNode } from '../../api/types';
 
-export const ENTITY_KINDS = ['ALL', 'person', 'family', 'doctor', 'teacher', 'pet', 'place', 'org'] as const;
+export const ENTITY_KINDS = ['ALL', 'person', 'family', 'doctor', 'teacher', 'pet', 'place', 'org', 'agent'] as const;
 export type EntityKindFilter = (typeof ENTITY_KINDS)[number];
 
 export const NODE_WIDTH = 188;
@@ -50,10 +50,20 @@ export function entityKindCounts(entities: readonly EntityGraphNode[]): Readonly
     pet: 0,
     place: 0,
     org: 0,
+    agent: 0,
   };
   for (const entity of entities) {
     const k = normalizeEntityKind(entity.kind);
-    if (k === 'person' || k === 'family' || k === 'doctor' || k === 'teacher' || k === 'pet' || k === 'place' || k === 'org') {
+    if (
+      k === 'person' ||
+      k === 'family' ||
+      k === 'doctor' ||
+      k === 'teacher' ||
+      k === 'pet' ||
+      k === 'place' ||
+      k === 'org' ||
+      k === 'agent'
+    ) {
       counts[k] += 1;
     }
   }
