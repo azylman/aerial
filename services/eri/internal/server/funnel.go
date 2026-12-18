@@ -245,7 +245,11 @@ func getOrCreateThreadID(ctx context.Context, s *discordgo.Session, m *discordgo
 	}
 
 	shouldSummarize := len(allowSummarize) == 0 || allowSummarize[0]
-	title := resolveNewThreadTitle(ctx, m.Content, m.ID, shouldSummarize)
+	titleSource := m.Content
+	if strings.TrimSpace(titleSource) == "" {
+		titleSource = resolveMessageContent(s, m)
+	}
+	title := resolveNewThreadTitle(ctx, titleSource, m.ID, shouldSummarize)
 
 	if s == nil || s.Token == "" {
 		return m.ChannelID, false
@@ -286,19 +290,13 @@ func replaceMentionRoles(content string, s *discordgo.Session, guildID string, m
 	return content
 }
 
-// resolveMessageContent resolves Discord mention snowflakes (<@ID>, <@!ID>, <@&ID>, <#ID>)
-// to human-readable names using cached session state and incoming payload mentions.
-func resolveMessageContent(s *discordgo.Session, m *discordgo.Message, extraRoleNames ...map[string]string) string {
+func resolveSingleMessageContent(s *discordgo.Session, m *discordgo.Message, extras map[string]string) string {
 	if m == nil {
 		return ""
 	}
-	var extras map[string]string
-	if len(extraRoleNames) > 0 {
-		extras = extraRoleNames[0]
-	}
 	content := m.Content
-	if strings.TrimSpace(content) == "" && len(m.Components) > 0 {
-		if extracted := discord.ExtractMessageComponentsText(m.Components); extracted != "" {
+	if strings.TrimSpace(content) == "" {
+		if extracted := discord.ExtractMessageBodyText(m); extracted != "" {
 			mCopy := *m
 			mCopy.Content = extracted
 			m = &mCopy
@@ -318,6 +316,28 @@ func resolveMessageContent(s *discordgo.Session, m *discordgo.Message, extraRole
 		content = replaceMentionRoles(content, s, m.GuildID, m.MentionRoles, extras)
 	}
 	return content
+}
+
+// resolveMessageContent resolves Discord mention snowflakes (<@ID>, <@!ID>, <@&ID>, <#ID>)
+// to human-readable names using cached session state and incoming payload mentions,
+// and appends any forwarded message snapshots.
+func resolveMessageContent(s *discordgo.Session, m *discordgo.Message, extraRoleNames ...map[string]string) string {
+	if m == nil {
+		return ""
+	}
+	var extras map[string]string
+	if len(extraRoleNames) > 0 {
+		extras = extraRoleNames[0]
+	}
+	content := resolveSingleMessageContent(s, m, extras)
+	snapshotsText := discord.ExtractMessageSnapshotsText(m, func(snapMsg *discordgo.Message) string {
+		snapCopy := *snapMsg
+		if snapCopy.GuildID == "" {
+			snapCopy.GuildID = m.GuildID
+		}
+		return resolveSingleMessageContent(s, &snapCopy, extras)
+	})
+	return discord.CombineContentWithSnapshots(content, snapshotsText)
 }
 
 func resolveMentionRoleNames(s *discordgo.Session, m *discordgo.Message, extraRoleNames ...map[string]string) map[string]string {
@@ -384,13 +404,7 @@ func resolveMentionsAndRoles(m *discordgo.Message, roleNames map[string]string) 
 }
 
 func resolveAttachments(m *discordgo.Message) []string {
-	var attachments []string
-	for _, a := range m.Attachments {
-		if a != nil && a.URL != "" {
-			attachments = append(attachments, a.URL)
-		}
-	}
-	return attachments
+	return discord.ExtractMessageAttachments(m)
 }
 
 // populateDiscordMessageFields populates structured Discord fields onto a db.Message.

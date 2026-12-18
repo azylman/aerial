@@ -707,3 +707,42 @@ func TestSessionChannelResolver(t *testing.T) {
 		})
 	}
 }
+
+func TestEnqueueDiscordMessageForAgent_ForwardedSnapshotRoles(t *testing.T) {
+	t.Parallel()
+	sess, err := discordgo.New("Bot test-token")
+	require.NoError(t, err)
+	require.NoError(t, sess.State.GuildAdd(&discordgo.Guild{
+		ID:    "guild-fwd-1",
+		Roles: []*discordgo.Role{{ID: "role-snap-1", Name: "Infra"}},
+	}))
+
+	srv := &testIngressServer{}
+	msg := &discordgo.Message{
+		ID:        "msg-fwd-99",
+		ChannelID: "chan-fwd-1",
+		GuildID:   "guild-fwd-1",
+		Content:   "",
+		Author:    &discordgo.User{ID: "user-1", Username: "alice"},
+		MessageReference: &discordgo.MessageReference{
+			Type:      discordgo.MessageReferenceTypeForward,
+			MessageID: "msg-orig-1",
+		},
+		MessageSnapshots: []discordgo.MessageSnapshot{
+			{
+				Message: &discordgo.Message{
+					Content:      "Ping <@&role-snap-1>",
+					MentionRoles: []string{"role-snap-1"},
+				},
+			},
+		},
+	}
+
+	EnqueueDiscordMessageForAgent(t.Context(), srv, sess, msg, "bot-1", "aerial")
+	jobs := srv.ingressJobs()
+	require.Len(t, jobs, 1)
+	args := jobs[0]
+	assert.Equal(t, "Infra", args.RoleNames["role-snap-1"])
+	require.Len(t, args.Message.MessageSnapshots, 1)
+	assert.Equal(t, "Ping <@&role-snap-1>", args.Message.MessageSnapshots[0].Message.Content)
+}

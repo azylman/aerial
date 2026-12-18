@@ -829,6 +829,49 @@ func TestConvertDiscordMessagesToHistory(t *testing.T) {
 	assert.Equal(t, "", resolveDiscordReplyAuthor(nil, msgs), "resolveDiscordReplyAuthor(nil)")
 }
 
+func TestConvertDiscordMessagesToHistory_ForwardedMessage(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UTC()
+	dg := &discordgo.Session{
+		State: &discordgo.State{
+			User: &discordgo.User{ID: "bot-id", Username: "aerial"},
+		},
+	}
+	msgs := []*discordgo.Message{
+		{
+			ID:        "msg-orig",
+			Content:   "original instructions",
+			Timestamp: now.Add(-time.Minute),
+			Author:    &discordgo.User{ID: "bot-2", Username: "helperbot", Bot: true},
+		},
+		{
+			ID:        "msg-fwd",
+			Content:   "",
+			Timestamp: now,
+			Author:    &discordgo.User{ID: "user-1", Username: "alice", Bot: false},
+			MessageReference: &discordgo.MessageReference{
+				Type:      discordgo.MessageReferenceTypeForward,
+				MessageID: "msg-orig",
+			},
+			MessageSnapshots: []discordgo.MessageSnapshot{
+				{
+					Message: &discordgo.Message{
+						Content: "original instructions",
+						Attachments: []*discordgo.MessageAttachment{
+							{URL: "https://cdn.discordapp.com/forwarded.png"},
+						},
+					},
+				},
+			},
+		},
+	}
+	results := convertDiscordMessagesToHistory(dg, msgs)
+	require.Len(t, results, 2)
+	assert.Equal(t, "[Forwarded message]\noriginal instructions", results[1].Content)
+	assert.Equal(t, []string{"https://cdn.discordapp.com/forwarded.png"}, results[1].Attachments)
+	assert.Empty(t, results[1].ReplyingToAuthor, "forwarded message must not be labeled as a reply")
+}
+
 func TestThreadSummaryCallerKey(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

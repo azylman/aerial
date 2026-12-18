@@ -396,11 +396,16 @@ func EnqueueDiscordMessageForAgent(ctx context.Context, server IngressServer, s 
 		m.ReferencedMessage.GuildID = m.GuildID
 	}
 
-	var refRoles []string
-	if m.ReferencedMessage != nil {
-		refRoles = m.ReferencedMessage.MentionRoles
+	roleGroups := [][]string{m.MentionRoles}
+	if m.ReferencedMessage != nil && len(m.ReferencedMessage.MentionRoles) > 0 {
+		roleGroups = append(roleGroups, m.ReferencedMessage.MentionRoles)
 	}
-	roleNames := ExtractMentionRoleNames(s, m.GuildID, m.MentionRoles, refRoles)
+	for _, snap := range m.MessageSnapshots {
+		if snap.Message != nil && len(snap.Message.MentionRoles) > 0 {
+			roleGroups = append(roleGroups, snap.Message.MentionRoles)
+		}
+	}
+	roleNames := ExtractMentionRoleNames(s, m.GuildID, roleGroups...)
 
 	enqueueCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()

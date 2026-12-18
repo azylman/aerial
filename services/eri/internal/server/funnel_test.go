@@ -909,6 +909,62 @@ func TestPopulateDiscordMessageFields(t *testing.T) {
 			wantReplyingToAuthor: "Unknown",
 			wantReplyingToCont:   "no author ref",
 		},
+		{
+			name: "ForwardedMessageSnapshotsAttachments",
+			s:    s,
+			m: &discordgo.Message{
+				ID:        "msg-fwd-1",
+				ChannelID: "chan-1",
+				GuildID:   "guild-1",
+				Content:   "",
+				Author:    &discordgo.User{ID: "user-3", Username: "sender"},
+				MessageReference: &discordgo.MessageReference{
+					Type:      discordgo.MessageReferenceTypeForward,
+					ChannelID: "chan-orig",
+					MessageID: "msg-orig",
+				},
+				MessageSnapshots: []discordgo.MessageSnapshot{
+					{
+						Message: &discordgo.Message{
+							Content: "static IP steps",
+							Attachments: []*discordgo.MessageAttachment{
+								{URL: "https://example.com/forwarded-screenshot.png"},
+							},
+						},
+					},
+				},
+			},
+			wantChannelID:   "chan-1",
+			wantAttachments: []string{"https://example.com/forwarded-screenshot.png"},
+		},
+		{
+			name: "ReferencedForwardedMessage",
+			s:    s,
+			m: &discordgo.Message{
+				ID:        "msg-reply-fwd",
+				ChannelID: "chan-1",
+				GuildID:   "guild-1",
+				Content:   "can you check this?",
+				Author:    &discordgo.User{ID: "user-3", Username: "sender"},
+				ReferencedMessage: &discordgo.Message{
+					Author:  &discordgo.User{Username: "forwarder"},
+					Content: "",
+					MessageSnapshots: []discordgo.MessageSnapshot{
+						{
+							Message: &discordgo.Message{
+								Content: "original steps",
+								Attachments: []*discordgo.MessageAttachment{
+									{URL: "https://example.com/fwd-ref.png"},
+								},
+							},
+						},
+					},
+				},
+			},
+			wantChannelID:        "chan-1",
+			wantReplyingToAuthor: "@forwarder",
+			wantReplyingToCont:   "[Forwarded message]\noriginal steps [attachments: https://example.com/fwd-ref.png]",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1039,6 +1095,73 @@ func TestResolveMessageContent(t *testing.T) {
 				got = resolveMessageContent(tc.s, tc.m)
 			}
 			assert.Equal(t, tc.want, got, "resolveMessageContent()")
+		})
+	}
+}
+
+func TestResolveMessageContent_ForwardedSnapshots(t *testing.T) {
+	t.Parallel()
+	s := newMockDiscordSession(t, nil)
+	require.NoError(t, s.State.GuildAdd(&discordgo.Guild{
+		ID:    "guild-1",
+		Roles: []*discordgo.Role{{ID: "role-1", Name: "Admins", Mentionable: false}},
+	}), "failed to add guild")
+	require.NoError(t, s.State.ChannelAdd(&discordgo.Channel{ID: "chan-1", GuildID: "guild-1"}), "failed to add channel")
+
+	tests := []struct {
+		name string
+		s    *discordgo.Session
+		m    *discordgo.Message
+		want string
+	}{
+		{
+			name: "ForwardedMessage_TextAndMentionsResolved",
+			s:    s,
+			m: &discordgo.Message{
+				ChannelID: "chan-1",
+				GuildID:   "guild-1",
+				Content:   "",
+				MessageReference: &discordgo.MessageReference{
+					Type:      discordgo.MessageReferenceTypeForward,
+					ChannelID: "chan-orig",
+					MessageID: "msg-orig",
+				},
+				MessageSnapshots: []discordgo.MessageSnapshot{
+					{
+						Message: &discordgo.Message{
+							Content:      "Check <@1542285964213358633> and <@&role-1>",
+							Mentions:     []*discordgo.User{{ID: "1542285964213358633", Username: "Zero"}},
+							MentionRoles: []string{"role-1"},
+						},
+					},
+				},
+			},
+			want: "[Forwarded message]\nCheck @Zero and @Admins",
+		},
+		{
+			name: "ForwardedMessage_AttachmentOnly",
+			s:    s,
+			m: &discordgo.Message{
+				ChannelID: "chan-1",
+				GuildID:   "guild-1",
+				Content:   "",
+				MessageSnapshots: []discordgo.MessageSnapshot{
+					{
+						Message: &discordgo.Message{
+							Attachments: []*discordgo.MessageAttachment{
+								{URL: "https://example.com/only-image.png"},
+							},
+						},
+					},
+				},
+			},
+			want: "[Forwarded message]",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, resolveMessageContent(tc.s, tc.m), "resolveMessageContent()")
 		})
 	}
 }
