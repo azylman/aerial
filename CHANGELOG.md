@@ -4,6 +4,10 @@ User-facing release notes for Aerial. The last 7 days are listed daily; older we
 
 ## 2026-12-17
 
+### Breaking / Upgrade Notes
+- **Removed `/ignore_bots` Slash Command**: Configure `ChannelPolicy.IgnoreBots` in YAML instead of using the removed `/ignore_bots` Discord slash command.
+- **Dedicated Database Migration Gate**: Database migrations now run in a separate `aerial-migrate` Flux Kustomization without `--allow-dirty` so core service rollouts wait for migrations to complete.
+
 ### Highlights
 - **Interactive Entity Graph & Relationship Memory**: Added an interactive Entity Graph view in the Console Memory tab and automatic relationship context across Discord, voice, and background turns.
 - **Unified Desktop & Cluster Updates**: Added unified update checking and orchestrated upgrades across the desktop app, VM runtime, and Aerial Core directly in Aerial Desktop.
@@ -48,6 +52,9 @@ User-facing release notes for Aerial. The last 7 days are listed daily; older we
 
 ## 2026-12-13
 
+### Breaking / Upgrade Notes
+- **Optional `rrsi-evaluator` Add-on**: Moved `rrsi-evaluator` and `rrsi-trial` manifests out of core `k8s/` into the optional `k8s/addons/rrsi-evaluator/` add-on.
+
 ### Highlights
 - **Desktop Onboarding & Popover Polish**: Refined the fresh-install tray popover and onboarding checklist, simplified the status header, and set the tray popover to dismiss automatically when opening the Setup Wizard.
 - **Compact Resource Profile Controls**: Streamlined the Performance settings with zone-banded CPU and memory sliders alongside a compact 3-tier quick-jump selector for Casual, Light dev, and Heavy presets.
@@ -76,6 +83,9 @@ User-facing release notes for Aerial. The last 7 days are listed daily; older we
 
 ## 2026-12-10
 
+### Breaking / Upgrade Notes
+- **Removed Web UIs & Add-ons**: Removed the Headlamp Kubernetes web UI and `agentsview` add-on manifests.
+
 ### Highlights
 - **Windows Desktop Release**: Added Windows x64 desktop app builds alongside macOS so Windows users can install and run Aerial natively.
 - **Desktop First-Boot & Tray Controls**: Added a dedicated first-time install view in the desktop app and updated the window to hide to the system tray on close, Escape, or clicking Hide.
@@ -86,6 +96,10 @@ User-facing release notes for Aerial. The last 7 days are listed daily; older we
 - **Setup Persistence & WSL2 Cold Boot**: Preserved verified Discord bot tokens across restarts during onboarding and fixed cold-boot startup readiness on Windows/WSL2.
 
 ## 2026-12-09
+
+### Breaking / Upgrade Notes
+- **Setup Wizard Token Removed**: Removed `SETUP_TOKEN` authentication in favor of local/LAN host allowlisting and same-origin protections.
+- **Phone & SMS Add-on Now Opt-In**: Removed the Twilio voice and SMS service from default cluster manifests so fresh installs deploy it only when enabled as an opt-in add-on.
 
 ### Highlights
 - **Aerial Desktop App**: Run Aerial locally on macOS and Windows (x64) with a new system-tray app featuring one-line installers, live startup progress, resource profiles, and launch-at-login preferences.
@@ -98,6 +112,9 @@ User-facing release notes for Aerial. The last 7 days are listed daily; older we
 
 ## 2026-12-08
 
+### Breaking / Upgrade Notes
+- **GitHub App Auth & Web-Only Quickstart**: Migrated `git-sync`, `coven`, `egress-proxy`, and `infisical-bootstrap` to GitHub App authentication and removed legacy headless `GITHUB_PAT` paths from `scripts/quickstart.sh` in favor of the Web Setup Wizard.
+
 ### Highlights
 - **Guided Web Setup Wizard**: A new 7-screen web Setup Wizard simplifies first-boot and Day-2 configuration with browser-based AI engine sign-in, automatic GitHub App and repository discovery, live model discovery, and a one-click Morning Brief routine.
 - **One-Click Google Cloud Deployment**: You can now deploy a pre-baked, zero-trust Aerial instance to Google Cloud directly from Google Cloud Shell without managing local hardware.
@@ -109,6 +126,9 @@ User-facing release notes for Aerial. The last 7 days are listed daily; older we
 
 ## 2026-12-07
 
+### Breaking / Upgrade Notes
+- **Browser Automation Tab Handles**: `kernel-mcp` browser tools now require an explicit `tab_id` handle from `browser_open_tab`, and legacy `amazon_*` tools have been removed.
+
 ### Highlights
 - **Headless Discord Charts & Styled Tables**: Aerial now renders data visualizations, diagrams, and multi-dimensional tables directly as styled images in Discord without launching a headless browser.
 - **Outbound Call & SMS Approval Controls**: Outbound phone calls and text messages to non-allowlisted numbers now require explicit approval before sending, alongside support for per-number custom instructions and automatic SMS formatting to prevent carrier rejections.
@@ -118,6 +138,9 @@ User-facing release notes for Aerial. The last 7 days are listed daily; older we
 - **Cancelled Build Progress Cards**: Cancelling a build now finalizes its Discord progress card immediately, labels the card as cancelled, and marks unreached steps as cancelled instead of leaving them appearing queued or active.
 
 ## Week of 2026-11-30
+
+### Breaking / Upgrade Notes
+- **Fail-Fast PostgreSQL Configuration**: Removed the hardcoded fallback password; services configured with `POSTGRES_HOST` now require `POSTGRES_PASSWORD` (or an explicit `POSTGRES_URL`/`DATABASE_URL`) and fail fast if missing.
 
 ### Highlights
 - **Redesigned Discord Progress Cards**: Discord progress and build cards now feature a two-line ledger layout with semantic status badges, inline error details on failed steps, and automatic re-anchoring at the bottom of active threads.
@@ -132,6 +155,10 @@ User-facing release notes for Aerial. The last 7 days are listed daily; older we
 
 ## Week of 2026-11-23
 
+### Breaking / Upgrade Notes
+- **PostgreSQL 19 Upgrade & Cutover**: Upgraded PostgreSQL to 19.0 (`pgvector` 0.8.7) with an idempotent cutover drain job to migrate existing databases and detach logical replication.
+- **Single-Node Base Manifests**: Removed multi-node hardware constraints and in-cluster ARC manifests from base Kubernetes configs; fork and external CI runs now route to GitHub-hosted `ubuntu-latest` runners.
+
 ### Highlights
 - **Live Progress Checklists**: Discord conversations now display live progress checklist cards with timers and seamlessly transition into build status cards when a build starts.
 - **Mid-Turn Build Steering**: Active and pending build tasks can now be redirected mid-turn without interrupting or restarting the workflow.
@@ -140,6 +167,7 @@ User-facing release notes for Aerial. The last 7 days are listed daily; older we
 - **Atomic Task Claiming**: Agents can now atomically claim tasks so concurrent runs and scheduled heartbeats do not pick up duplicate work.
 
 ### Fixes
+- **Fork PR Webhook Security & Maintainer Approval Gate**: Blocked fork-PR self-registration, spoofed `dependabot/*` branches, and forged review comments, holding fork and external PRs behind a `Maintainer Approval` gate.
 - **Project-Scoped Task Numbers**: Task lists and lookups now display per-project task numbers rather than drifted global database IDs.
 - **Heartbeat Run Scheduling**: Scheduled heartbeats now finalize properly upon completion instead of skipping subsequent runs for up to two hours.
 
@@ -162,6 +190,11 @@ User-facing release notes for Aerial. The last 7 days are listed daily; older we
 
 ## Week of 2026-11-09
 
+### Breaking / Upgrade Notes
+- **Vanilla Console UI & Vision Route Retired**: Removed the legacy vanilla console UI (the React console is now served at `/console/`) and retired the old vision UI route.
+- **Explicit Service URLs Required**: Removed silent `*.aerial` DNS and default URL fallbacks across core services (`haro`, `eri`, `synapse`, `coven`, `vanadis`, `ollama`, `kernel-mcp`, `docket-mcp`); unconfigured URLs now fail fast.
+- **PostgreSQL `river_*` Tables Removed**: Replaced River job processing with NATS JetStream and dropped `public.river_*` tables via migration.
+
 ### Highlights
 - **OpenAI Codex Engine Support**: Added first-class support for OpenAI Codex as an execution engine alongside Antigravity and Claude Code, complete with transcript indexing and usage quota tracking.
 - **React Console & Docket View**: Replaced the legacy console with the faster React interface at `/console/` and introduced a read-only Docket tab for searching tasks and viewing dependency graphs.
@@ -170,6 +203,7 @@ User-facing release notes for Aerial. The last 7 days are listed daily; older we
 - **Turnkey Single-Node Quickstart**: Decoupled base deployment manifests into a portable single-node k3s configuration with a documented quickstart guide.
 
 ### Fixes
+- **Security Hardening (`discord-mcp` & `vanadis`)**: Prevented `discord-mcp` from forwarding absolute-form request URIs to arbitrary hosts and fixed a path traversal check in `vanadis`.
 - **Claude Rate-Limit Handling**: Prevented Claude turns from delivering synthetic rate-limit or placeholder messages as normal replies, routing them to quota-pause handling instead.
 - **Docket Task Pagination**: Fixed task lookups, linking, and updates failing for items beyond the first 50 tasks by properly paging through all project tasks.
 
@@ -177,6 +211,9 @@ User-facing release notes for Aerial. The last 7 days are listed daily; older we
 
 ### Breaking / Upgrade Notes
 - **Channel Build Notification Policy**: Update any `block_build_cards` entries in your channel configuration to `no_build_updates`, as the old key has been removed and build completion prompts now redirect to the system channel when enabled.
+- **Nomad & Hangar Retirement**: Removed `hangar` and legacy Nomad job definitions in favor of Kubernetes (k3s), Flux CD, and Synapse.
+- **Explicit Service URLs & `/secrets` Mounts**: Removed hardcoded `.aerial` URL fallbacks (`synapse_url`, `vanadis_url`, `haro_url`, `coven_url`) and switched shared secrets to `/secrets` mounts and scoped ESO secrets.
+- **Host Storage Path Consolidation**: Consolidated persistent cluster volume host paths from `/var/lib/docker/volumes/` onto `/var/lib/aerial/`.
 
 ### Highlights
 - **Claude Code Execution Engine**: Aerial now supports Claude Code as an execution engine alongside Antigravity, complete with configurable reasoning effort, session management, and normalized token usage tracking.
@@ -194,6 +231,8 @@ User-facing release notes for Aerial. The last 7 days are listed daily; older we
 ### Breaking / Upgrade Notes
 - **Unified Configuration Keys**: Replace any legacy `brain_*` YAML keys and `BRAIN_*` environment variables with their `eri_*` and `ERI_URL` equivalents, as fallback support has been removed.
 - **Strict YAML Service Configuration**: Non-secret operational settings for voice, memory, and dashboard services must now be declared in YAML configuration files rather than environment variables.
+- **Service Renames (`synapse` & `github-runner`)**: Replaced `webhooks-router` with `synapse` and renamed `roborev-runner` to `github-runner`.
+- **Shared Docker Volume & Config Decoupling**: Moved core and static workloads from host bind-mounts to the `aerial-share` Docker volume and Hangar bundles, moved `agentsview` data into `aerial-brain-data`, and moved `postgres-backup.nomad` to `aerial-config`.
 
 ### Highlights
 - **Autonomous Voice Calls**: Aerial can now place and receive phone calls with natural conversational voice, live Discord transcription, and downloadable audio recordings attached to post-call summaries.
@@ -207,6 +246,10 @@ User-facing release notes for Aerial. The last 7 days are listed daily; older we
 - **Discord Formatting & Short Directives**: Preserved nested list formatting across split messages, included media attachments in reply history, and ensured brief directives are no longer ignored by ambient message filtering.
 
 ## Week of 2026-10-19
+
+### Breaking / Upgrade Notes
+- **Service Renames & Layout Consolidation**: Consolidated core services under `services/`, renaming `brain` to `eri`, `memory-mcp` to `coven`, and `scheduler-mcp` to `haro`.
+- **Database Schema Migrations**: Dropped legacy `category`, `importance`, and `last_decayed_at` columns from `facts`, flattened `messages.metadata` into typed columns, and added tables for schedules, triggers, and voice.
 
 ### Highlights
 - **Discord Math Formatting**: Mathematical expressions in Discord replies are now automatically converted from raw LaTeX into readable Unicode and clean code blocks.
@@ -233,6 +276,10 @@ User-facing release notes for Aerial. The last 7 days are listed daily; older we
 - **Stalled Build Status Updates**: Fixed an issue where background worker PRs could fail to link to their parent Discord thread, preventing stalled build status cards and chunk advancement.
 
 ## Week of 2026-10-05
+
+### Breaking / Upgrade Notes
+- **PostgreSQL 18.6 Upgrade**: Upgraded PostgreSQL from 16 to 18.6 (`pgvector/pgvector:pg18`) on a fresh `aerial-postgres-18-data` volume; existing deployments must migrate and restore data.
+- **Dynamic Proxy & Port 8089 Removal**: Migrated `proxy` and `victoriametrics` off host bind-mounts and decommissioned static host port `8089` in favor of `edge-proxy`.
 
 ### Highlights
 - **Local Timezone Support**: All timestamps, message histories, and scheduled context are now presented in your configured local timezone instead of UTC.
@@ -304,6 +351,7 @@ User-facing release notes for Aerial. The last 7 days are listed daily; older we
 
 ### Breaking / Upgrade Notes
 - **PostgreSQL Persistence Migration**: Aerial now stores state and semantic memory in PostgreSQL with pgvector instead of embedded SQLite, so existing deployments must run the new database service when upgrading.
+- **Removed Configuration Options**: Removed deprecated `allow_system_ops`, `max_session_turns`, `timeout_minutes`, `memory.fact_extraction`, and `typing_indicator` configuration fields.
 
 ### Highlights
 - **Native Discord Image Delivery**: Aerial now attaches referenced and generated images directly to Discord messages as native media attachments.
