@@ -83,6 +83,24 @@ const EDGES: readonly EntityGraphEdge[] = [
   },
 ];
 
+function assertNonOverlappingAndBounded(
+  layout: ReturnType<typeof computeEntityGraphLayout>,
+  maxAspectRatio = 3,
+): void {
+  const aspect = Math.max(layout.width / layout.height, layout.height / layout.width);
+  expect(aspect).toBeLessThan(maxAspectRatio);
+
+  for (let i = 0; i < layout.nodes.length; i += 1) {
+    const a = layout.nodes[i]!;
+    for (let j = i + 1; j < layout.nodes.length; j += 1) {
+      const b = layout.nodes[j]!;
+      const overlapsX = a.x < b.x + b.width && a.x + a.width > b.x;
+      const overlapsY = a.y < b.y + b.height && a.y + a.height > b.y;
+      expect(overlapsX && overlapsY).toBe(false);
+    }
+  }
+}
+
 describe('graphLayout', () => {
   it('produces identical coordinates regardless of input order', () => {
     const layoutA = computeEntityGraphLayout(ENTITIES, EDGES);
@@ -153,5 +171,73 @@ describe('graphLayout', () => {
     expect(counts.ALL).toBe(4);
     expect(filterEntityGraph([...ENTITIES, extra], EDGES, 'ALL', 'secret location').entities.map((e) => e.id)).toEqual([99]);
     expect(filterEntityGraph([...ENTITIES, extra], EDGES, 'ALL', 'person').entities.map((e) => e.id)).toEqual([10]);
+  });
+
+  it('lays out large hub-and-spoke + isolated graphs with balanced aspect ratio and no node overlap', () => {
+    const manyEntities: EntityGraphNode[] = Array.from({ length: 60 }, (_, idx) => ({
+      id: idx + 1,
+      canonical_name: `Entity ${idx + 1}`,
+      kind: idx % 2 === 0 ? 'person' : 'org',
+      summary: '',
+      source_agent: 'aerial',
+      aliases: [],
+      facts: [],
+      updated_at: '2026-12-18T00:00:00Z',
+    }));
+    const hubEdges: EntityGraphEdge[] = Array.from({ length: 49 }, (_, idx) => ({
+      id: idx + 1,
+      source_entity_id: 1,
+      target_entity_id: idx + 2,
+      source_name: 'Entity 1',
+      target_name: `Entity ${idx + 2}`,
+      relation: 'knows',
+      notes: '',
+      updated_at: '2026-12-18T00:00:00Z',
+    }));
+
+    const layout = computeEntityGraphLayout(manyEntities, hubEdges);
+    assertNonOverlappingAndBounded(layout);
+  });
+
+  it('lays out isolated-only entity sets in a balanced grid without overlap', () => {
+    const isolatedOnly: EntityGraphNode[] = Array.from({ length: 6 }, (_, idx) => ({
+      id: idx + 1,
+      canonical_name: `Isolated ${idx + 1}`,
+      kind: 'place',
+      summary: '',
+      source_agent: 'aerial',
+      aliases: [],
+      facts: [],
+      updated_at: '2026-12-18T00:00:00Z',
+    }));
+    const layout = computeEntityGraphLayout(isolatedOnly, []);
+    assertNonOverlappingAndBounded(layout);
+    expect(new Set(layout.nodes.map((n) => n.x)).size).toBeGreaterThan(1);
+    expect(new Set(layout.nodes.map((n) => n.y)).size).toBeGreaterThan(1);
+  });
+
+  it('lays out 26 all-connected nodes in concentric rings without overlap', () => {
+    const nodes: EntityGraphNode[] = Array.from({ length: 26 }, (_, idx) => ({
+      id: idx + 1,
+      canonical_name: `Node ${idx + 1}`,
+      kind: 'person',
+      summary: '',
+      source_agent: 'aerial',
+      aliases: [],
+      facts: [],
+      updated_at: '2026-12-18T00:00:00Z',
+    }));
+    const edges: EntityGraphEdge[] = Array.from({ length: 25 }, (_, idx) => ({
+      id: idx + 1,
+      source_entity_id: 1,
+      target_entity_id: idx + 2,
+      source_name: 'Node 1',
+      target_name: `Node ${idx + 2}`,
+      relation: 'linked',
+      notes: '',
+      updated_at: '2026-12-18T00:00:00Z',
+    }));
+    const layout = computeEntityGraphLayout(nodes, edges);
+    assertNonOverlappingAndBounded(layout);
   });
 });
