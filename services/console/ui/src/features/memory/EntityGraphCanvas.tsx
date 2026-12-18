@@ -5,7 +5,7 @@ import {
   normalizeEntityKind,
 } from './graphLayout';
 
-const MIN_ZOOM = 0.25;
+const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 2.5;
 const ZOOM_STEP = 1.2;
 
@@ -86,6 +86,11 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
   const handleResetFit = useCallback(() => {
     setViewport(computeFitViewport());
   }, [computeFitViewport]);
+
+  // Fit the full graph in view on initial mount and whenever the filtered layout changes.
+  useEffect(() => {
+    setViewport(computeFitViewport());
+  }, [layout, computeFitViewport]);
 
   const handleZoomIn = useCallback(() => {
     setViewport((prev) => {

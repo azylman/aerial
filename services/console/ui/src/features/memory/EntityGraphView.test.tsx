@@ -223,10 +223,15 @@ describe('EntityGraphView', () => {
     fireEvent.pointerUp(canvas, { pointerId: 1, clientX: 40, clientY: 35 });
     expect(viewportGroup.getAttribute('transform')).not.toBe(beforeTransform);
 
+    const zoomReadout = document.querySelector('.entity-graph-zoom-readout') as HTMLElement;
+    const parseZoom = () => Number.parseInt(zoomReadout.textContent?.replace('%', '') ?? '0', 10);
+    const initialZoom = parseZoom();
+    expect(initialZoom).toBeGreaterThan(0);
+
     fireEvent.wheel(canvas, { deltaY: -100 });
-    expect(screen.getByText('110%')).toBeTruthy();
+    expect(parseZoom()).toBeGreaterThan(initialZoom);
     fireEvent.wheel(canvas, { deltaY: 100 });
-    expect(screen.getByText('100%')).toBeTruthy();
+    expect(parseZoom()).toBe(initialZoom);
 
     fireEvent.click(screen.getByRole('button', { name: 'Reset fit' }));
     expect(viewportGroup.getAttribute('transform')).toMatch(/^translate\(/);
