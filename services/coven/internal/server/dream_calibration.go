@@ -87,25 +87,31 @@ func AuditSkillCalibrations(ctx context.Context, s store.Store, publisher SkillP
 			continue
 		}
 
-		retirements = append(retirements, pendingSkillRetirement{rec: rec, stats: stats})
-		if relPath, ok := skillPaths[rec.SkillName]; ok && relPath != "" {
-			retireChanges = append(retireChanges, SkillFileChange{
-				RelPath:       relPath,
-				Action:        actionDelete,
-				SkillName:     rec.SkillName,
-				CommitSummary: fmt.Sprintf("retire low-value skill %s (activations=%d, friction=%d)", rec.SkillName, stats.ActivationCount, stats.FrictionCount),
-				RequireReview: true,
-			})
+		relPath, ok := skillPaths[rec.SkillName]
+		if !ok || relPath == "" {
+			log.Printf("[coven-calibration] warning skipping retirement for skill %s: no on-disk SKILL.md found", rec.SkillName)
+			continue
 		}
+		retirements = append(retirements, pendingSkillRetirement{rec: rec, stats: stats})
+		retireChanges = append(retireChanges, SkillFileChange{
+			RelPath:       relPath,
+			Action:        actionDelete,
+			SkillName:     rec.SkillName,
+			CommitSummary: fmt.Sprintf("retire low-value skill %s (activations=%d, friction=%d)", rec.SkillName, stats.ActivationCount, stats.FrictionCount),
+			RequireReview: true,
+		})
 	}
 
-	auditPRNum := 0
-	if len(retireChanges) > 0 && publisher != nil {
-		prNum, pubErr := publisher.PublishSkillChanges(ctx, retireChanges)
-		if pubErr != nil {
-			return audited, oops.In(errDomain).Wrapf(pubErr, "failed to publish skill retirement PR")
-		}
-		auditPRNum = prNum
+	if len(retireChanges) == 0 || publisher == nil {
+		return audited, nil
+	}
+
+	auditPRNum, pubErr := publisher.PublishSkillChanges(ctx, retireChanges)
+	if pubErr != nil {
+		return audited, oops.In(errDomain).Wrapf(pubErr, "failed to publish skill retirement PR")
+	}
+	if auditPRNum <= 0 {
+		return audited, nil
 	}
 
 	for _, item := range retirements {

@@ -335,9 +335,15 @@ func TestSQLStore_ListRecentAdminTurns(t *testing.T) {
 	require.Len(t, turns, 1)
 	assert.Equal(t, "m-rec-1", turns[0].ID)
 
+	_, err = db.ExecContext(ctx,
+		`INSERT INTO messages (id, thread_id, agent, content, response_text, status, is_admin, created_at, updated_at)
+		 SELECT 'm-cap-' || g, 'th-cap', 'aerial', 'prompt', 'reply', 'COMPLETED', true, NOW(), NOW()
+		 FROM generate_series(1, 205) AS g`)
+	require.NoError(t, err)
+
 	turnsCapped, err := s.ListRecentAdminTurns(ctx, "aerial", time.Now().UTC().Add(-time.Hour), 500)
 	require.NoError(t, err)
-	require.Len(t, turnsCapped, 1)
+	require.Len(t, turnsCapped, 200)
 }
 
 func TestSQLStore_SelfImprovement_NilStore(t *testing.T) {

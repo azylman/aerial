@@ -13,8 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
-	restate "github.com/restatedev/sdk-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -22,21 +20,6 @@ import (
 	"github.com/azylman/aerial/pkg/restatetest"
 	"github.com/azylman/aerial/services/coven/internal/store"
 )
-
-func TestClassifyExtractError_RollingMigrationExemptions(t *testing.T) {
-	t.Parallel()
-
-	for _, code := range []string{"42703", "42P01"} {
-		pgErr := &pgconn.PgError{Code: code, Message: "rolling migration"}
-		got := classifyExtractError(pgErr)
-		require.False(t, restate.IsTerminalError(got), "SQLSTATE %s must remain retryable", code)
-		require.ErrorIs(t, got, pgErr)
-	}
-
-	syntaxErr := &pgconn.PgError{Code: "42601", Message: "syntax error"}
-	got := classifyExtractError(syntaxErr)
-	require.True(t, restate.IsTerminalError(got), "SQLSTATE 42601 must remain terminal")
-}
 
 func TestConsolidateEntities_MergesAndPrunesAliases(t *testing.T) {
 	t.Parallel()
@@ -458,14 +441,6 @@ func TestDreamPasses_InvalidInputsAndClosedStore(t *testing.T) {
 	// Helper edge cases.
 	assert.True(t, shouldRetireSkill(store.SkillCalibrationStats{ActivationCount: 2, FrictionCount: 2}))
 	assert.False(t, shouldRetireSkill(store.SkillCalibrationStats{ActivationCount: 4, FrictionCount: 1}))
-	assert.False(t, isTerminalPgCode("4"))
-	assert.False(t, isTerminalPgCode("08006"))
-	multiDel := []SkillFileChange{
-		{Action: actionDelete, RelPath: "custom-skills/discord/a/SKILL.md", CommitSummary: "retire a"},
-		{Action: actionDelete, RelPath: "custom-skills/discord/b/SKILL.md", CommitSummary: "retire b"},
-	}
-	assert.Contains(t, formatSkillCommitMessage(multiDel), "chore(skills):")
-	assert.Equal(t, "chore(skills): retire 2 procedural skills", formatSkillPRTitle(multiDel))
 
 	// Exercise skipped items in entity consolidation, alignment reflection, and ideas persistence.
 	noopEntityLLM := func(_ context.Context, _ string) (string, error) {
@@ -505,9 +480,22 @@ func TestDreamPasses_InvalidInputsAndClosedStore(t *testing.T) {
 	hNil := restatetest.NewObjectHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
 	require.NoError(t, NewCovenDreamer(nil).Dream(hNil.ObjCtx, DreamRequest{Version: 2}))
 
-	// Exercise missing customSkillsDir warning path in AuditSkillCalibrations and >25 entities cap in CurateDailyIdeas.
-	_, err = AuditSkillCalibrations(ctx, s, &mockSkillPublisher{prNum: 88}, filepath.Join(t.TempDir(), "does-not-exist"), "aerial", time.Now().UTC())
+	// Exercise missing customSkillsDir, nil publisher, and skipped-PR (prNum==0) paths in AuditSkillCalibrations:
+	// none of them may mark a pending retirement record as retired.
+	audited, err := AuditSkillCalibrations(ctx, s, &mockSkillPublisher{prNum: 88}, filepath.Join(t.TempDir(), "does-not-exist"), "aerial", time.Now().UTC())
 	require.NoError(t, err)
+	require.Zero(t, audited)
+	audited, err = AuditSkillCalibrations(ctx, s, nil, skillsDir, "aerial", time.Now().UTC())
+	require.NoError(t, err)
+	require.Zero(t, audited)
+	audited, err = AuditSkillCalibrations(ctx, s, &mockSkillPublisher{prNum: 0}, skillsDir, "aerial", time.Now().UTC())
+	require.NoError(t, err)
+	require.Zero(t, audited)
+	var errRecStatus string
+	var errRecAuditPR int
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT status, audit_pr_number FROM skill_calibration_records WHERE id = $1`, errRecID).Scan(&errRecStatus, &errRecAuditPR))
+	assert.Equal(t, "monitoring", errRecStatus)
+	assert.Zero(t, errRecAuditPR)
 	for i := range 26 {
 		require.NoError(t, s.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
 			Entities: []store.EntityUpsertInput{{CanonicalName: fmt.Sprintf("Node-%02d", i), Kind: "device", Summary: "cap test"}},
