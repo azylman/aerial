@@ -54,6 +54,35 @@ func TestBuildFactsUpstreamURL_TableDriven(t *testing.T) {
 	}
 }
 
+func TestBuildEntityGraphUpstreamURL_TableDriven(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		baseURL string
+		wantURL string
+		wantErr bool
+	}{
+		{name: "empty base URL errors", baseURL: "", wantErr: true},
+		{name: "control characters in base URL error", baseURL: "http://coven:\x7f8080", wantErr: true},
+		{name: "invalid url parse input error", baseURL: "http://[::1]:namedport", wantErr: true},
+		{name: "clean base URL without trailing slash", baseURL: "http://coven:8080", wantURL: "http://coven:8080/entities/graph"},
+		{name: "trailing slash normalized", baseURL: "http://coven:8080/", wantURL: "http://coven:8080/entities/graph"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			gotURL, err := BuildEntityGraphUpstreamURL(tt.baseURL)
+			if tt.wantErr {
+				require.Error(t, err, "BuildEntityGraphUpstreamURL()")
+				return
+			}
+			require.NoError(t, err, "BuildEntityGraphUpstreamURL()")
+			assert.Equal(t, tt.wantURL, gotURL, "BuildEntityGraphUpstreamURL() url")
+		})
+	}
+}
+
 func TestBuildSchedulesUpstreamURL_TableDriven(t *testing.T) {
 	tests := []struct {
 		name    string

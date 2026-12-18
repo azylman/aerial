@@ -201,6 +201,15 @@ func BuildFactsUpstreamURL(brainBaseURL string, inQuery url.Values) (targetURL s
 	return target.String(), limit, offset, nil
 }
 
+// BuildEntityGraphUpstreamURL validates the base URL and constructs the upstream /entities/graph URL.
+func BuildEntityGraphUpstreamURL(memoryURL string) (string, error) {
+	target, err := parseUpstreamURL(memoryURL, fmt.Sprintf("invalid upstream URL configuration: %q", memoryURL), "/entities/graph")
+	if err != nil {
+		return "", err
+	}
+	return target.String(), nil
+}
+
 // BuildSchedulesUpstreamURL validates the base URL and constructs the upstream /schedules URL.
 func BuildSchedulesUpstreamURL(haroBaseURL string, inQuery ...url.Values) (string, error) {
 	target, err := parseUpstreamURL(haroBaseURL, fmt.Sprintf("invalid upstream URL configuration: %q", haroBaseURL), "/schedules")
@@ -1052,6 +1061,49 @@ func (r *FactsAPIResponse) UnmarshalJSON(data []byte) error {
 		}
 	}
 	return nil
+}
+
+// EntityGraphFactDTO represents a fact linked to an entity in coven's relational graph.
+type EntityGraphFactDTO struct {
+	ID             int64     `json:"id"`
+	EntityID       int64     `json:"entity_id"`
+	FactID         int64     `json:"fact_id"`
+	FactText       string    `json:"fact_text"`
+	SourceThreadID string    `json:"source_thread_id"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+// EntityGraphNodeDTO represents an entity node and its aliases and linked facts.
+type EntityGraphNodeDTO struct {
+	ID            int64                `json:"id"`
+	CanonicalName string               `json:"canonical_name"`
+	Kind          string               `json:"kind"`
+	Summary       string               `json:"summary"`
+	SourceAgent   string               `json:"source_agent"`
+	Aliases       []string             `json:"aliases"`
+	Facts         []EntityGraphFactDTO `json:"facts"`
+	UpdatedAt     time.Time            `json:"updated_at"`
+}
+
+// EntityGraphEdgeDTO represents a directed relationship edge between two entity nodes.
+type EntityGraphEdgeDTO struct {
+	ID             int64     `json:"id"`
+	SourceEntityID int64     `json:"source_entity_id"`
+	TargetEntityID int64     `json:"target_entity_id"`
+	SourceName     string    `json:"source_name"`
+	TargetName     string    `json:"target_name"`
+	Relation       string    `json:"relation"`
+	Notes          string    `json:"notes"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+// EntityGraphAPIResponse represents the response payload for /api/entities/graph.
+type EntityGraphAPIResponse struct {
+	Entities []EntityGraphNodeDTO `json:"entities"`
+	Edges    []EntityGraphEdgeDTO `json:"edges"`
+	Status   string               `json:"status"`
+	Error    string               `json:"error,omitempty"`
 }
 
 // ScheduleSummaryMetrics represents aggregated schedule execution metrics
