@@ -161,6 +161,9 @@ func countHeaderRecipients(header string) int {
 
 // AppendExcludedSentDomainsQuery appends -to:<domain> clauses to baseQuery for each
 // non-empty trimmed domain without internal whitespace.
+// Note: Gmail's -to:<domain> search operator excludes any matching thread that has a recipient
+// in that domain (including mixed-recipient threads), which is intentional at search time to
+// avoid spending pagination budget on automated upload threads.
 func AppendExcludedSentDomainsQuery(baseQuery string, excludedDomains []string) string {
 	var b strings.Builder
 	b.WriteString(strings.TrimSpace(baseQuery))
@@ -178,7 +181,9 @@ func AppendExcludedSentDomainsQuery(baseQuery string, excludedDomains []string) 
 	return b.String()
 }
 
-// ShouldDropSentThread reports whether a user-sent thread has at least one non-user recipient
+// ShouldDropSentThread is a conservative post-fetch defense-in-depth filter for threads that
+// reach extraction despite search-time -to:<domain> clauses (for example, direct thread fetches
+// or Gmail query edge cases). It returns true only when at least one non-user recipient exists
 // across To/Cc headers and every non-user recipient matches an excluded domain (exact or subdomain).
 func ShouldDropSentThread(thread *EmailThread, userEmail string, excludedDomains []string) bool {
 	if thread == nil || len(thread.Messages) == 0 || len(excludedDomains) == 0 {
