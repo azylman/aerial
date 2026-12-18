@@ -638,6 +638,7 @@ func setupCovenDependencies(cfg *config.Config, database *sql.DB) (*Worker, *Ser
 	extractFn := newExtractFn(cfg, worker)
 	mcpServer := NewServer(toolHandler, extractFn)
 	mcpServer.SetBackfillHooks(newBackfillHooks(cfg, worker))
+	mcpServer.SetLLMClient(worker.llmClient)
 	return worker, mcpServer
 }
 

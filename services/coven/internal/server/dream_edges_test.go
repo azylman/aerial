@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/services/coven/internal/store"
 )
 
@@ -22,10 +23,12 @@ type edgeMergeCall struct {
 type mockEdgeStore struct {
 	store.Store
 
-	snap     *store.EntityGraphSnapshot
-	snapErr  error
-	mergeErr error
-	mergeLog []edgeMergeCall
+	snap      *store.EntityGraphSnapshot
+	snapErr   error
+	mergeErr  error
+	mergeLog  []edgeMergeCall
+	deleteErr error
+	deleteLog [][]int64
 }
 
 func (m *mockEdgeStore) GetEntityGraphSnapshot(_ context.Context) (*store.EntityGraphSnapshot, error) {
@@ -46,6 +49,16 @@ func (m *mockEdgeStore) MergeDuplicateEntityEdges(_ context.Context, keepID int6
 		dropIDs:     cp,
 		mergedNotes: mergedNotes,
 	})
+	return nil
+}
+
+func (m *mockEdgeStore) DeleteEntityEdges(_ context.Context, edgeIDs []int64) error {
+	if m.deleteErr != nil {
+		return m.deleteErr
+	}
+	cp := make([]int64, len(edgeIDs))
+	copy(cp, edgeIDs)
+	m.deleteLog = append(m.deleteLog, cp)
 	return nil
 }
 
@@ -105,7 +118,7 @@ func TestConsolidateEntityEdges_MultiClusterAndCompleteLinkage(t *testing.T) {
 		},
 	}
 
-	dropped, err := ConsolidateEntityEdges(t.Context(), st, ollama)
+	dropped, err := ConsolidateEntityEdges(t.Context(), st, ollama, nil)
 	require.NoError(t, err)
 	assert.Equal(t, 2, dropped)
 	require.Len(t, st.mergeLog, 2)
@@ -188,7 +201,7 @@ func TestConsolidateEntityEdges_SurvivorTieBreaking(t *testing.T) {
 					"peer b":       vecAtAngle(5),
 				},
 			}
-			dropped, err := ConsolidateEntityEdges(t.Context(), st, ollama)
+			dropped, err := ConsolidateEntityEdges(t.Context(), st, ollama, nil)
 			require.NoError(t, err)
 			assert.Equal(t, 1, dropped)
 			require.Len(t, st.mergeLog, 1)
@@ -223,7 +236,7 @@ func TestConsolidateEntityEdges_NoteDeduplication(t *testing.T) {
 		},
 	}
 
-	dropped, err := ConsolidateEntityEdges(t.Context(), st, ollama)
+	dropped, err := ConsolidateEntityEdges(t.Context(), st, ollama, nil)
 	require.NoError(t, err)
 	assert.Equal(t, 4, dropped)
 	require.Len(t, st.mergeLog, 1)
@@ -235,11 +248,11 @@ func TestConsolidateEntityEdges_EmptyAndErrorPaths(t *testing.T) {
 
 	t.Run("nil store or client", func(t *testing.T) {
 		t.Parallel()
-		n, err := ConsolidateEntityEdges(t.Context(), nil, &mockEdgeOllama{})
+		n, err := ConsolidateEntityEdges(t.Context(), nil, &mockEdgeOllama{}, nil)
 		require.NoError(t, err)
 		assert.Equal(t, 0, n)
 
-		n, err = ConsolidateEntityEdges(t.Context(), &mockEdgeStore{}, nil)
+		n, err = ConsolidateEntityEdges(t.Context(), &mockEdgeStore{}, nil, nil)
 		require.NoError(t, err)
 		assert.Equal(t, 0, n)
 	})
@@ -255,7 +268,7 @@ func TestConsolidateEntityEdges_EmptyAndErrorPaths(t *testing.T) {
 			},
 		}
 		ollama := &mockEdgeOllama{}
-		n, err := ConsolidateEntityEdges(t.Context(), st, ollama)
+		n, err := ConsolidateEntityEdges(t.Context(), st, ollama, nil)
 		require.NoError(t, err)
 		assert.Equal(t, 0, n)
 		assert.Empty(t, ollama.calls)
@@ -264,7 +277,7 @@ func TestConsolidateEntityEdges_EmptyAndErrorPaths(t *testing.T) {
 	t.Run("snapshot error", func(t *testing.T) {
 		t.Parallel()
 		st := &mockEdgeStore{snapErr: errors.New("db down")}
-		_, err := ConsolidateEntityEdges(t.Context(), st, &mockEdgeOllama{})
+		_, err := ConsolidateEntityEdges(t.Context(), st, &mockEdgeOllama{}, nil)
 		require.Error(t, err)
 		assert.ErrorContains(t, err, "db down")
 	})
@@ -280,7 +293,7 @@ func TestConsolidateEntityEdges_EmptyAndErrorPaths(t *testing.T) {
 			},
 		}
 		ollama := &mockEdgeOllama{errOn: "peer"}
-		_, err := ConsolidateEntityEdges(t.Context(), st, ollama)
+		_, err := ConsolidateEntityEdges(t.Context(), st, ollama, nil)
 		require.Error(t, err)
 		assert.ErrorContains(t, err, "embedding failed")
 	})
@@ -302,8 +315,245 @@ func TestConsolidateEntityEdges_EmptyAndErrorPaths(t *testing.T) {
 				"friend of": vecAtAngle(5),
 			},
 		}
-		_, err := ConsolidateEntityEdges(t.Context(), st, ollama)
+		_, err := ConsolidateEntityEdges(t.Context(), st, ollama, nil)
 		require.Error(t, err)
 		assert.ErrorContains(t, err, "merge failed")
+	})
+}
+
+func TestConsolidateEntityEdges_MultiPassConvergenceAndThreshold(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	st := &mockEdgeStore{
+		snap: &store.EntityGraphSnapshot{
+			Edges: []store.EntityEdge{
+				// Pair (1 -> 2): complete-linkage blocks Edge 3 (-30 deg) from {Edge 1 (0 deg), Edge 2 (+30 deg)}
+				// on pass 1 because cos(60) = 0.50 < 0.75. After Edge 2 merges into Edge 1 on pass 1,
+				// pass 2 merges Edge 3 into Edge 1 (cos(30) = 0.866 >= 0.75) and carries forward pass 1's notes.
+				{ID: 1, SourceEntityID: 1, TargetEntityID: 2, Relation: "friend", Notes: "note A", UpdatedAt: now},
+				{ID: 2, SourceEntityID: 1, TargetEntityID: 2, Relation: "close_friend", Notes: "note B", UpdatedAt: now.Add(-time.Hour)},
+				{ID: 3, SourceEntityID: 1, TargetEntityID: 2, Relation: "good_friend", Notes: "note C", UpdatedAt: now.Add(-2 * time.Hour)},
+				// Pair (3 -> 4): verifies 0.75 threshold (cos(40) ~ 0.766 >= 0.75 merges; cos(45) ~ 0.707 < 0.75 does not).
+				{ID: 4, SourceEntityID: 3, TargetEntityID: 4, Relation: "mentor", Notes: "m1", UpdatedAt: now},
+				{ID: 5, SourceEntityID: 3, TargetEntityID: 4, Relation: "advisor", Notes: "m2", UpdatedAt: now.Add(-time.Hour)},
+				{ID: 6, SourceEntityID: 3, TargetEntityID: 4, Relation: "neighbor", Notes: "m3", UpdatedAt: now.Add(-2 * time.Hour)},
+			},
+		},
+	}
+	ollama := &mockEdgeOllama{
+		vectors: map[string][]float32{
+			"friend":       vecAtAngle(0),
+			"close friend": vecAtAngle(30),
+			"good friend":  vecAtAngle(-30),
+			"mentor":       vecAtAngle(0),
+			"advisor":      vecAtAngle(40),
+			"neighbor":     vecAtAngle(45),
+		},
+	}
+
+	dropped, err := ConsolidateEntityEdges(t.Context(), st, ollama, nil)
+	require.NoError(t, err)
+	assert.Equal(t, 3, dropped)
+	require.Len(t, st.mergeLog, 3)
+
+	// Pass 1 on (1 -> 2): good_friend (len 11) sorts before close_friend (len 12), so pass 1 merges 3 into 1.
+	assert.Equal(t, int64(1), st.mergeLog[0].keepID)
+	assert.Equal(t, []int64{3}, st.mergeLog[0].dropIDs)
+	assert.Equal(t, "note A; note C", st.mergeLog[0].mergedNotes)
+
+	// Pass 2 on (1 -> 2): merges 2 into 1 with combined notes from pass 1.
+	assert.Equal(t, int64(1), st.mergeLog[1].keepID)
+	assert.Equal(t, []int64{2}, st.mergeLog[1].dropIDs)
+	assert.Equal(t, "note A; note C; note B", st.mergeLog[1].mergedNotes)
+
+	// Pair (3 -> 4): merges 5 into 4 at 0.766 >= 0.75, leaving 6 untouched.
+	assert.Equal(t, int64(4), st.mergeLog[2].keepID)
+	assert.Equal(t, []int64{5}, st.mergeLog[2].dropIDs)
+	assert.Equal(t, "m1; m2", st.mergeLog[2].mergedNotes)
+}
+
+func TestConsolidateEntityEdges_LLMCleanupAndGuardrails(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	st := &mockEdgeStore{
+		snap: &store.EntityGraphSnapshot{
+			Entities: []store.EntityGraphNode{
+				{ID: 1, CanonicalName: "Alpha", Kind: "person", Summary: "Primary user"},
+				{ID: 2, CanonicalName: "Beta", Kind: "person", Summary: "Engineering peer"},
+				{ID: 3, CanonicalName: "Gamma", Kind: "organization", Summary: "Workplace"},
+				{ID: 4, CanonicalName: "Delta", Kind: "place", Summary: "City"},
+				{ID: 5, CanonicalName: "Epsilon", Kind: "person", Summary: "Skipped pair src"},
+				{ID: 6, CanonicalName: "Zeta", Kind: "person", Summary: "Skipped pair dst"},
+			},
+			Edges: []store.EntityEdge{
+				// Candidate pair (1 -> 2): 3 distinct embeddings so deterministic pass leaves all 3.
+				{ID: 10, SourceEntityID: 1, TargetEntityID: 2, Relation: "peer", Notes: "from channel", UpdatedAt: now},
+				{ID: 11, SourceEntityID: 1, TargetEntityID: 2, Relation: "colleague", Notes: "works together", UpdatedAt: now},
+				{ID: 12, SourceEntityID: 1, TargetEntityID: 2, Relation: "household_member", Notes: "bogus", UpdatedAt: now},
+				// Candidate pair (3 -> 4): 3 edges; LLM will try to delete ALL 3, last one must be protected.
+				{ID: 20, SourceEntityID: 3, TargetEntityID: 4, Relation: "located_in", Notes: "hq", UpdatedAt: now},
+				{ID: 21, SourceEntityID: 3, TargetEntityID: 4, Relation: "bogus_a", Notes: "noise", UpdatedAt: now},
+				{ID: 22, SourceEntityID: 3, TargetEntityID: 4, Relation: "bogus_b", Notes: "noise", UpdatedAt: now},
+				// Non-candidate pair (5 -> 6): only 2 edges, must not appear in LLM prompt.
+				{ID: 30, SourceEntityID: 5, TargetEntityID: 6, Relation: "knows", Notes: "ok", UpdatedAt: now},
+				{ID: 31, SourceEntityID: 5, TargetEntityID: 6, Relation: "follows", Notes: "ok", UpdatedAt: now},
+			},
+		},
+	}
+	ollama := &mockEdgeOllama{
+		vectors: map[string][]float32{
+			"peer":             vecAtAngle(0),
+			"colleague":        vecAtAngle(90),
+			"household member": vecAtAngle(180),
+			"located in":       vecAtAngle(0),
+			"bogus a":          vecAtAngle(90),
+			"bogus b":          vecAtAngle(180),
+			"knows":            vecAtAngle(0),
+			"follows":          vecAtAngle(90),
+		},
+	}
+
+	var gotKey string
+	var gotPrompt string
+	llm := func(ctx context.Context, prompt string) (string, error) {
+		gotKey = eriwire.LLMKeyFrom(ctx)
+		gotPrompt = prompt
+		return "```json\n" + `{
+			"merges": [
+				{"keep_id": 10, "drop_ids": [11, 20], "reason": "11 is valid, 20 is cross-pair and must be ignored"},
+				{"keep_id": 999, "drop_ids": [12], "reason": "unknown keep_id ignored"}
+			],
+			"deletes": [
+				{"edge_id": 10, "reason": "keep_id must not be deleted"},
+				{"edge_id": 12, "reason": "bogus household edge"},
+				{"edge_id": 21, "reason": "bogus_a"},
+				{"edge_id": 22, "reason": "bogus_b"},
+				{"edge_id": 20, "reason": "last remaining edge on pair 3->4 must be protected"},
+				{"edge_id": 30, "reason": "non-candidate pair edge must be ignored"}
+			]
+		}` + "\n```", nil
+	}
+
+	dropped, err := ConsolidateEntityEdges(t.Context(), st, ollama, llm)
+	require.NoError(t, err)
+	assert.Equal(t, 4, dropped) // 1 merge (id 11) + 3 deletes (ids 12, 21, 22)
+
+	assert.Contains(t, gotKey, "coven:entity-edges:")
+	assert.Contains(t, gotPrompt, "Alpha")
+	assert.Contains(t, gotPrompt, "Gamma")
+	assert.NotContains(t, gotPrompt, "Epsilon")
+
+	require.Len(t, st.mergeLog, 1)
+	assert.Equal(t, int64(10), st.mergeLog[0].keepID)
+	assert.Equal(t, []int64{11}, st.mergeLog[0].dropIDs)
+	assert.Equal(t, "from channel; works together", st.mergeLog[0].mergedNotes)
+
+	require.Len(t, st.deleteLog, 1)
+	assert.Equal(t, []int64{12, 21, 22}, st.deleteLog[0])
+}
+
+func TestConsolidateEntityEdges_LLMErrorAndFallbackPaths(t *testing.T) {
+	t.Parallel()
+
+	makeSnap := func() *store.EntityGraphSnapshot {
+		return &store.EntityGraphSnapshot{
+			Edges: []store.EntityEdge{
+				{ID: 1, SourceEntityID: 1, TargetEntityID: 2, Relation: "rel_a"},
+				{ID: 2, SourceEntityID: 1, TargetEntityID: 2, Relation: "rel_b"},
+				{ID: 3, SourceEntityID: 1, TargetEntityID: 2, Relation: "rel_c"},
+			},
+		}
+	}
+	makeOllama := func() *mockEdgeOllama {
+		return &mockEdgeOllama{
+			vectors: map[string][]float32{
+				"rel a": vecAtAngle(0),
+				"rel b": vecAtAngle(90),
+				"rel c": vecAtAngle(180),
+			},
+		}
+	}
+
+	t.Run("rate limit error propagates directly", func(t *testing.T) {
+		t.Parallel()
+		st := &mockEdgeStore{snap: makeSnap()}
+		llm := func(_ context.Context, _ string) (string, error) {
+			return "", eriwire.ErrRateLimited
+		}
+		_, err := ConsolidateEntityEdges(t.Context(), st, makeOllama(), llm)
+		require.ErrorIs(t, err, eriwire.ErrRateLimited)
+	})
+
+	t.Run("malformed json returns deterministic count without error", func(t *testing.T) {
+		t.Parallel()
+		st := &mockEdgeStore{snap: makeSnap()}
+		llm := func(_ context.Context, _ string) (string, error) {
+			return "not valid json at all", nil
+		}
+		dropped, err := ConsolidateEntityEdges(t.Context(), st, makeOllama(), llm)
+		require.NoError(t, err)
+		assert.Equal(t, 0, dropped)
+	})
+
+	t.Run("non-rate-limit llm error is best-effort", func(t *testing.T) {
+		t.Parallel()
+		st := &mockEdgeStore{snap: makeSnap()}
+		llm := func(_ context.Context, _ string) (string, error) {
+			return "", errors.New("upstream 500")
+		}
+		dropped, err := ConsolidateEntityEdges(t.Context(), st, makeOllama(), llm)
+		require.NoError(t, err)
+		assert.Equal(t, 0, dropped)
+	})
+
+	t.Run("caps candidate pairs by descending edge count", func(t *testing.T) {
+		t.Parallel()
+		edges := make([]store.EntityEdge, 0, (maxEdgeLLMCandidatePairs+2)*4)
+		var nextID int64 = 1
+		// Create maxEdgeLLMCandidatePairs + 2 directed pairs; the last pair has 4 edges so it must be prioritized.
+		for p := int64(1); p <= maxEdgeLLMCandidatePairs+2; p++ {
+			count := 3
+			if p == maxEdgeLLMCandidatePairs+2 {
+				count = 4
+			}
+			rels := []string{"rel_a", "rel_b", "rel_c", "rel_d"}
+			for i := range count {
+				edges = append(edges, store.EntityEdge{
+					ID:             nextID,
+					SourceEntityID: p,
+					TargetEntityID: 1000 + p,
+					Relation:       rels[i],
+				})
+				nextID++
+			}
+		}
+		st := &mockEdgeStore{snap: &store.EntityGraphSnapshot{Edges: edges}}
+		ollama := makeOllama()
+		ollama.vectors["rel d"] = vecAtAngle(270)
+
+		var gotPrompt string
+		llm := func(_ context.Context, prompt string) (string, error) {
+			gotPrompt = prompt
+			return `{"merges":[],"deletes":[]}`, nil
+		}
+		dropped, err := ConsolidateEntityEdges(t.Context(), st, ollama, llm)
+		require.NoError(t, err)
+		assert.Equal(t, 0, dropped)
+		// Prioritized 4-edge pair must be included; lowest-priority 3-edge pair (maxEdgeLLMCandidatePairs+1) must be excluded.
+		assert.Contains(t, gotPrompt, "Pair 27 -> 1027:")
+		assert.NotContains(t, gotPrompt, "Pair 26 -> 1026:")
+	})
+
+	t.Run("delete error propagates", func(t *testing.T) {
+		t.Parallel()
+		st := &mockEdgeStore{snap: makeSnap(), deleteErr: errors.New("delete failed")}
+		llm := func(_ context.Context, _ string) (string, error) {
+			return `{"merges":[],"deletes":[{"edge_id":3,"reason":"bogus"}]}`, nil
+		}
+		_, err := ConsolidateEntityEdges(t.Context(), st, makeOllama(), llm)
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "delete failed")
 	})
 }

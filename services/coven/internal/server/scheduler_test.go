@@ -593,6 +593,69 @@ func TestCovenDreamer_Dream_V3ConsolidatesEntityEdges(t *testing.T) {
 	assert.Equal(t, "lounge; peer", snapV3.Edges[0].Notes)
 }
 
+func TestCovenDreamer_Dream_V3HybridEdgeConsolidationWithLLM(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	sqlStore := store.NewSQLStore(newTestDB(t))
+
+	require.NoError(t, sqlStore.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
+		Entities: []store.EntityUpsertInput{
+			{CanonicalName: "Alice", Kind: "person"},
+			{CanonicalName: "Bob", Kind: "person"},
+		},
+		Edges: []store.EntityEdgeUpsertInput{
+			{SourceName: "Alice", TargetName: "Bob", Relation: "peer", Notes: "lounge"},
+			{SourceName: "Alice", TargetName: "Bob", Relation: "colleague", Notes: "work"},
+			{SourceName: "Alice", TargetName: "Bob", Relation: "bogus_rel", Notes: "noise"},
+		},
+	}))
+
+	snapBefore, err := sqlStore.GetEntityGraphSnapshot(ctx)
+	require.NoError(t, err)
+	require.Len(t, snapBefore.Edges, 3)
+
+	var bogusID int64
+	for _, e := range snapBefore.Edges {
+		if e.Relation == "bogus_rel" {
+			bogusID = e.ID
+		}
+	}
+	require.Positive(t, bogusID)
+
+	var edgeLLMKey string
+	worker := NewWorker(WorkerConfig{
+		Store: sqlStore,
+		Ollama: &mockEdgeOllama{
+			vectors: map[string][]float32{
+				"peer":      vecAtAngle(0),
+				"colleague": vecAtAngle(90),
+				"bogus rel": vecAtAngle(180),
+			},
+		},
+		LLMClient: func(ctx context.Context, _ string) (string, error) {
+			key := eriwire.LLMKeyFrom(ctx)
+			if strings.HasPrefix(key, "coven:entity-edges:") {
+				edgeLLMKey = key
+				return fmt.Sprintf(`{"merges":[],"deletes":[{"edge_id":%d,"reason":"bogus"}]}`, bogusID), nil
+			}
+			return `{}`, nil
+		},
+	})
+	dreamer := NewCovenDreamer(worker)
+
+	h := restatetest.NewObjectHarness(t, "aerial",
+		restatetest.WithKeepTerminalOnly(),
+		restatetest.WithInitialState(dreamAttemptStateKey, dreamAttemptState{EntitiesRLAttempt: 1}),
+	)
+	require.NoError(t, dreamer.Dream(h.ObjCtx, DreamRequest{Version: currentDreamVersion}))
+	assert.True(t, strings.HasPrefix(edgeLLMKey, "coven:entity-edges:"))
+	assert.True(t, strings.HasSuffix(edgeLLMKey, ":a2"))
+
+	snapAfter, err := sqlStore.GetEntityGraphSnapshot(ctx)
+	require.NoError(t, err)
+	assert.Len(t, snapAfter.Edges, 2)
+}
+
 func TestConsolidateProceduralSkills_PublishesPriorBatchesOnRateLimit(t *testing.T) {
 	t.Parallel()
 	db := newTestDB(t)

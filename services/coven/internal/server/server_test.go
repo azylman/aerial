@@ -854,3 +854,39 @@ func TestServer_AdminEmailBackfill_RBAC(t *testing.T) {
 		})
 	}
 }
+
+func TestServer_AdminConsolidateEdges_UsesConfiguredLLMClient(t *testing.T) {
+	t.Parallel()
+
+	st := &mockEdgeStore{
+		snap: &store.EntityGraphSnapshot{
+			Edges: []store.EntityEdge{
+				{ID: 1, SourceEntityID: 1, TargetEntityID: 2, Relation: "rel_a"},
+				{ID: 2, SourceEntityID: 1, TargetEntityID: 2, Relation: "rel_b"},
+				{ID: 3, SourceEntityID: 1, TargetEntityID: 2, Relation: "rel_c"},
+			},
+		},
+	}
+	ollama := &mockEdgeOllama{
+		vectors: map[string][]float32{
+			"rel a": vecAtAngle(0),
+			"rel b": vecAtAngle(90),
+			"rel c": vecAtAngle(180),
+		},
+	}
+
+	h := NewToolHandler(&config.Config{}, st, ollama, nil)
+	srv := NewServer(h, nil)
+	srv.SetLLMClient(func(_ context.Context, _ string) (string, error) {
+		return `{"merges":[],"deletes":[{"edge_id":3,"reason":"bogus"}]}`, nil
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/admin/consolidate-edges", http.NoBody)
+	rec := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.JSONEq(t, `{"merged_edges":1}`, rec.Body.String())
+	require.Len(t, st.deleteLog, 1)
+	assert.Equal(t, []int64{3}, st.deleteLog[0])
+}
