@@ -474,6 +474,38 @@ func TestSchemaContainsVoiceTables(t *testing.T) {
 	}
 }
 
+func TestSchemaContainsSelfImprovementAndIdeasTables(t *testing.T) {
+	t.Parallel()
+	schemaBytes, err := os.ReadFile("schema.sql")
+	require.NoError(t, err, "failed to read schema.sql")
+	schema := string(schemaBytes)
+
+	tests := []struct {
+		name       string
+		targetText string
+	}{
+		{name: "entities closeness_score", targetText: "closeness_score DOUBLE PRECISION NOT NULL DEFAULT 0.0"},
+		{name: "entities last_mentioned_at", targetText: "last_mentioned_at TIMESTAMPTZ NOT NULL DEFAULT NOW()"},
+		{name: "idx_entities_closeness", targetText: "idx_entities_closeness"},
+		{name: "alignment_repairs table", targetText: "CREATE TABLE IF NOT EXISTS alignment_repairs"},
+		{name: "idx_alignment_repairs_agent_status_created_at", targetText: "idx_alignment_repairs_agent_status_created_at"},
+		{name: "alignment_synthesis table", targetText: "CREATE TABLE IF NOT EXISTS alignment_synthesis"},
+		{name: "skill_calibration_records table", targetText: "CREATE TABLE IF NOT EXISTS skill_calibration_records"},
+		{name: "idx_skill_calibration_records_agent_status_created_at", targetText: "idx_skill_calibration_records_agent_status_created_at"},
+		{name: "curated_ideas table", targetText: "CREATE TABLE IF NOT EXISTS curated_ideas"},
+		{name: "idx_curated_ideas_agent_dedup_hash", targetText: "idx_curated_ideas_agent_dedup_hash"},
+		{name: "idx_curated_ideas_agent_status_expires_at", targetText: "idx_curated_ideas_agent_status_expires_at"},
+		{name: "idx_transcript_steps_agent_created_at", targetText: "idx_transcript_steps_agent_created_at"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Contains(t, schema, tc.targetText, "schema.sql missing expected definition")
+		})
+	}
+}
+
 func TestDiscordSessionID(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

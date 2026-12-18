@@ -239,6 +239,7 @@ CREATE TABLE IF NOT EXISTS transcript_steps (
 CREATE INDEX IF NOT EXISTS idx_transcript_steps_fts ON transcript_steps USING GIN(fts_tokens);
 CREATE INDEX IF NOT EXISTS idx_transcript_steps_tool ON transcript_steps(tool_name);
 CREATE INDEX IF NOT EXISTS idx_transcript_steps_tool_kind ON transcript_steps(tool_kind);
+CREATE INDEX IF NOT EXISTS idx_transcript_steps_agent_created_at ON transcript_steps(agent, created_at DESC);
 
 -- Production Code Coverage Table
 CREATE TABLE IF NOT EXISTS production_code_coverage (
@@ -514,11 +515,14 @@ CREATE TABLE IF NOT EXISTS entities (
     kind TEXT NOT NULL DEFAULT 'person',
     summary TEXT NOT NULL DEFAULT '',
     source_agent TEXT NOT NULL DEFAULT '',
+    closeness_score DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+    last_mentioned_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_entities_canonical_name_lower ON entities (LOWER(canonical_name));
+CREATE INDEX IF NOT EXISTS idx_entities_closeness ON entities (closeness_score DESC, last_mentioned_at DESC);
 
 CREATE TABLE IF NOT EXISTS entity_aliases (
     id BIGSERIAL PRIMARY KEY,
@@ -565,6 +569,60 @@ CREATE TABLE IF NOT EXISTS proactive_preferences (
 );
 
 CREATE INDEX IF NOT EXISTS idx_proactive_preferences_agent_active_scope ON proactive_preferences (agent, active, scope);
+
+-- Self-Improvement & Curated Ideas Tables (coven)
+CREATE TABLE IF NOT EXISTS alignment_repairs (
+    id BIGSERIAL PRIMARY KEY,
+    agent TEXT NOT NULL DEFAULT 'aerial',
+    summary TEXT NOT NULL,
+    source_thread_id TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    resolved_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_alignment_repairs_agent_status_created_at ON alignment_repairs (agent, status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS alignment_synthesis (
+    agent TEXT PRIMARY KEY,
+    synthesis_text TEXT NOT NULL DEFAULT '',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS skill_calibration_records (
+    id BIGSERIAL PRIMARY KEY,
+    agent TEXT NOT NULL DEFAULT 'aerial',
+    skill_name TEXT NOT NULL,
+    pr_number INT NOT NULL DEFAULT 0,
+    action TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'monitoring' CHECK (status IN ('monitoring', 'healthy', 'retired')),
+    activation_count INT NOT NULL DEFAULT 0,
+    friction_count INT NOT NULL DEFAULT 0,
+    audit_pr_number INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    audited_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_skill_calibration_records_agent_status_created_at ON skill_calibration_records (agent, status, created_at);
+
+CREATE TABLE IF NOT EXISTS curated_ideas (
+    id BIGSERIAL PRIMARY KEY,
+    agent TEXT NOT NULL DEFAULT 'aerial',
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    rationale TEXT NOT NULL DEFAULT '',
+    feasibility_score DOUBLE PRECISION NOT NULL DEFAULT 0,
+    fit_score DOUBLE PRECISION NOT NULL DEFAULT 0,
+    novelty_score DOUBLE PRECISION NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'accepted', 'dismissed', 'expired')),
+    dedup_hash TEXT NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_curated_ideas_agent_dedup_hash ON curated_ideas (agent, dedup_hash);
+CREATE INDEX IF NOT EXISTS idx_curated_ideas_agent_status_expires_at ON curated_ideas (agent, status, expires_at);
 
 
 

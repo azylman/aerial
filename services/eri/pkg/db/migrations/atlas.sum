@@ -1,4 +1,4 @@
-h1:K78D6e6i9bVjnPu6lsLO1z1bNbksLgT0zblN4cTVX9w=
+h1:Vb1b75MiNxdQza9w6PabVAMj2Vc6/QUH+swcjG/4sHM=
 20261001221347_baseline.sql h1:uwrTrII8CWvC/4E6FLZx5vGvYuO48AxqjCh+Wi/43kg=
 20261002155428_add_pr_registry.sql h1:tfYt/SDhTn/o/uTIcpHMD+XnpPELqiYySBkrwS+imJQ=
 20261002164500_add_river_queue.sql h1:TOtzV6uJrR9mibPzmVN8RRQ7fVAS95WmFLTvMQ9vETk=
@@ -70,3 +70,4 @@ h1:K78D6e6i9bVjnPu6lsLO1z1bNbksLgT0zblN4cTVX9w=
 20261210054828_drop_heartbeat_schedules.sql h1:hHE/EyVZ3a81CNDwW/k3/nIriDMZfyiljvI6bjtoTIQ=
 20261217011400_add_discord_cards_render_watermarks.sql h1:o+nq3W4MZ8zWjJfhsjI6mLE8xqHoLVCRGlPO2WRyG8s=
 20261217072549_add_graph_preferences_and_watch_state.sql h1:8pAxWBiho4AH16NnMi4fPxxsKSOS55f6iqPixIUjEcg=
+20261218064709_add_self_improvement_and_ideas_schema.sql h1:Y34YVlQE3q5+zaFkhm4tDW5CPgl+3lMDeOvDhHFWAmw=
