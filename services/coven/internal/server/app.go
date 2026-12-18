@@ -270,7 +270,11 @@ func NewRestateServer(thread *CovenThread, dreamer *CovenDreamer) *restateserver
 		srv = srv.Bind(restate.Reflect(thread, threadOpts...))
 	}
 	if dreamer != nil {
-		srv = srv.Bind(restate.Reflect(dreamer, tenMin...))
+		oneHour := []restate.ServiceDefinitionOption{
+			restate.WithInactivityTimeout(1 * time.Hour),
+			restate.WithAbortTimeout(1 * time.Hour),
+		}
+		srv = srv.Bind(restate.Reflect(dreamer, oneHour...))
 	}
 	return srv
 }

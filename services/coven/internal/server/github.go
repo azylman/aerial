@@ -138,9 +138,17 @@ type ghTreeEntry struct {
 	Content string `json:"content"`
 }
 
+// ghDeleteTreeEntry deletes a file in GitHub's Git Trees API by sending "sha": null with content omitted.
+type ghDeleteTreeEntry struct {
+	Path string  `json:"path"`
+	Mode string  `json:"mode"`
+	Type string  `json:"type"`
+	SHA  *string `json:"sha"`
+}
+
 type ghCreateTreeRequest struct {
-	BaseTree string        `json:"base_tree"`
-	Tree     []ghTreeEntry `json:"tree"`
+	BaseTree string `json:"base_tree"`
+	Tree     []any  `json:"tree"`
 }
 
 type ghCreateTreeResponse struct {
@@ -247,7 +255,28 @@ func (p *GitHubSkillPublisher) doRequest(ctx context.Context, method, endpoint s
 	return respBytes, nil
 }
 
-func (p *GitHubSkillPublisher) hasOpenCovenSkillPR(ctx context.Context) (bool, error) {
+const (
+	skillUpdateBranchPrefix = "update/coven-skills-"
+	skillAuditBranchPrefix  = "chore/coven-skill-audit-"
+)
+
+func isSkillAuditRetirement(changes []SkillFileChange) bool {
+	for _, c := range changes {
+		if strings.EqualFold(strings.TrimSpace(c.Action), actionDelete) {
+			return true
+		}
+	}
+	return false
+}
+
+func skillBranchPrefix(changes []SkillFileChange) string {
+	if isSkillAuditRetirement(changes) {
+		return skillAuditBranchPrefix
+	}
+	return skillUpdateBranchPrefix
+}
+
+func (p *GitHubSkillPublisher) hasOpenCovenSkillPR(ctx context.Context, branchPrefix string) (bool, error) {
 	listPullsEndpoint := fmt.Sprintf("/repos/%s/%s/pulls?state=open&per_page=30", p.owner, p.repo)
 	pullsData, err := p.doRequest(ctx, http.MethodGet, listPullsEndpoint, nil)
 	if err != nil {
@@ -258,7 +287,7 @@ func (p *GitHubSkillPublisher) hasOpenCovenSkillPR(ctx context.Context) (bool, e
 		return false, oops.In(errDomain).Wrapf(err, "github: failed to parse open pull requests")
 	}
 	for _, pr := range openPRs {
-		if strings.HasPrefix(pr.Head.Ref, "update/coven-skills-") {
+		if strings.HasPrefix(pr.Head.Ref, branchPrefix) {
 			log.Printf("[coven-github] open coven PR already exists (#%d, ref %s), skipping publication", pr.Number, pr.Head.Ref)
 			return true, nil
 		}
@@ -298,8 +327,17 @@ func (p *GitHubSkillPublisher) resolveMainCommitAndTree(ctx context.Context) (ma
 }
 
 func (p *GitHubSkillPublisher) createSkillCommitAndBranch(ctx context.Context, mainCommitSHA, baseTreeSHA string, changes []SkillFileChange) (branchName, newCommitSHA string, err error) {
-	treeEntries := make([]ghTreeEntry, len(changes))
+	treeEntries := make([]any, len(changes))
 	for i, c := range changes {
+		if strings.EqualFold(strings.TrimSpace(c.Action), actionDelete) {
+			treeEntries[i] = ghDeleteTreeEntry{
+				Path: c.RelPath,
+				Mode: "100644",
+				Type: "blob",
+				SHA:  nil,
+			}
+			continue
+		}
 		treeEntries[i] = ghTreeEntry{
 			Path:    c.RelPath,
 			Mode:    "100644",
@@ -346,8 +384,9 @@ func (p *GitHubSkillPublisher) createSkillCommitAndBranch(ctx context.Context, m
 	}
 
 	ts := p.now().Unix()
-	branchRef := fmt.Sprintf("refs/heads/update/coven-skills-%d", ts)
-	branchName = fmt.Sprintf("update/coven-skills-%d", ts)
+	prefix := skillBranchPrefix(changes)
+	branchName = fmt.Sprintf("%s%d", prefix, ts)
+	branchRef := "refs/heads/" + branchName
 
 	createRefEndpoint := fmt.Sprintf("/repos/%s/%s/git/refs", p.owner, p.repo)
 	refReq := ghCreateRefRequest{
@@ -378,7 +417,7 @@ func (p *GitHubSkillPublisher) PublishSkillChanges(ctx context.Context, changes 
 		}
 	}
 
-	hasOpen, err := p.hasOpenCovenSkillPR(ctx)
+	hasOpen, err := p.hasOpenCovenSkillPR(ctx, skillBranchPrefix(changes))
 	if err != nil {
 		return 0, err
 	}
@@ -542,7 +581,7 @@ func formatShortFrictionAlert(batch SkillConsolidationBatch) string {
 
 func changesRequireReview(changes []SkillFileChange) bool {
 	for _, c := range changes {
-		if c.RequireReview {
+		if c.RequireReview || strings.EqualFold(strings.TrimSpace(c.Action), actionDelete) {
 			return true
 		}
 	}
@@ -611,11 +650,15 @@ func formatManualReviewPRAlert(prNumber int, owner, repo string, changes []Skill
 }
 
 func formatSkillCommitMessage(changes []SkillFileChange) string {
+	commitPrefix := "feat(skills):"
+	if isSkillAuditRetirement(changes) {
+		commitPrefix = "chore(skills):"
+	}
 	if len(changes) == 1 {
-		return fmt.Sprintf("feat(skills): %s\n\n%s", changes[0].CommitSummary, changes[0].RelPath)
+		return fmt.Sprintf("%s %s\n\n%s", commitPrefix, changes[0].CommitSummary, changes[0].RelPath)
 	}
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "feat(skills): update %d procedural skills\n\n", len(changes))
+	fmt.Fprintf(&sb, "%s update %d procedural skills\n\n", commitPrefix, len(changes))
 	for _, c := range changes {
 		fmt.Fprintf(&sb, "- %s: %s\n", c.RelPath, c.CommitSummary)
 	}
@@ -623,10 +666,17 @@ func formatSkillCommitMessage(changes []SkillFileChange) string {
 }
 
 func formatSkillPRTitle(changes []SkillFileChange) string {
-	if len(changes) == 1 {
-		return "feat(skills): " + changes[0].CommitSummary
+	titlePrefix := "feat(skills): "
+	if isSkillAuditRetirement(changes) {
+		titlePrefix = "chore(skills): "
 	}
-	return "feat(skills): evolve " + strconv.Itoa(len(changes)) + " procedural skills"
+	if len(changes) == 1 {
+		return titlePrefix + changes[0].CommitSummary
+	}
+	if isSkillAuditRetirement(changes) {
+		return titlePrefix + "retire " + strconv.Itoa(len(changes)) + " procedural skills"
+	}
+	return titlePrefix + "evolve " + strconv.Itoa(len(changes)) + " procedural skills"
 }
 
 func formatSkillPRBody(changes []SkillFileChange, targetID string) string {
@@ -859,6 +909,17 @@ func ConsolidateProceduralSkills(ctx context.Context, s store.Store, ollama stor
 	if prNum > 0 && len(state.allPublishedIDs) > 0 {
 		if err := s.MarkProceduralCandidatesConsolidated(ctx, state.allPublishedIDs, prNum); err != nil {
 			log.Printf("[coven-skills] warning marking candidates consolidated: %v", err)
+		}
+	}
+	if prNum > 0 {
+		for _, ch := range state.changes {
+			if _, recErr := s.RecordSkillCalibration(ctx, store.SkillCalibrationRecord{
+				SkillName: ch.SkillName,
+				PRNumber:  prNum,
+				Action:    ch.Action,
+			}); recErr != nil {
+				log.Printf("[coven-skills] warning recording skill calibration for %s: %v", ch.SkillName, recErr)
+			}
 		}
 	}
 

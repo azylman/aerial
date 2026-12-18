@@ -166,6 +166,7 @@ type Store interface {
 	ListActiveCuratedIdeas(ctx context.Context, agent string, limit int) ([]CuratedIdea, error)
 	UpdateCuratedIdeaStatus(ctx context.Context, agent string, id int64, status string) error
 	ExpireStaleCuratedIdeas(ctx context.Context, now time.Time) (int64, error)
+	ListRecentAdminTurns(ctx context.Context, agent string, since time.Time, limit int) ([]Message, error)
 	FindDuplicateFact(ctx context.Context, embedding []float32, minSim float64) (*Fact, float64, error)
 	SearchCandidateFacts(ctx context.Context, embedding []float32, queryText string, candidateLimit int, minScore float64) ([]ScoredFactWithEmbedding, error)
 	GetFactsPaginated(ctx context.Context, filter FactsFilter) (*FactsResult, error)

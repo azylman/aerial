@@ -169,35 +169,15 @@ func TestCommandDefinitions(t *testing.T) {
 		assert.False(t, seen[c.Name], "command %q: want a unique name", c.Name)
 		seen[c.Name] = true
 	}
+	assert.True(t, seen["help"], "expected /help in CommandDefinitions")
+	assert.True(t, seen["ideas"], "expected /ideas in CommandDefinitions")
 }
 
 // helperSampleOpts is the option list shared by the option-lookup helper tables.
 var helperSampleOpts = []*discordgo.ApplicationCommandInteractionDataOption{
-	mkOpt("opt_true", discordgo.ApplicationCommandOptionBoolean, true),
-	mkOpt("opt_false", discordgo.ApplicationCommandOptionBoolean, false),
 	mkOpt("opt_str", discordgo.ApplicationCommandOptionString, "hello"),
 	mkOpt("opt_ch", discordgo.ApplicationCommandOptionChannel, "channel-999"),
 	mkOpt("opt_val_str", discordgo.ApplicationCommandOptionChannel, "channel-raw-val"),
-}
-
-func TestGetBoolOption(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name string
-		key  string
-		def  bool
-		want bool
-	}{
-		{"true", "opt_true", false, true},
-		{"false", "opt_false", false, false},
-		{"missing falls back", "missing", true, true},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tc.want, getBoolOption(helperSampleOpts, tc.key, tc.def), "getBoolOption(%s)", tc.key)
-		})
-	}
 }
 
 func TestGetStringOption(t *testing.T) {
@@ -240,24 +220,6 @@ func TestGetChannelOption(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			assert.Equal(t, tc.want, getChannelOption(tc.options, tc.key, "fallback"), "getChannelOption(%s)", tc.key)
-		})
-	}
-}
-
-func TestHasOption(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name string
-		key  string
-		want bool
-	}{
-		{"present", "opt_true", true},
-		{"absent", "nonexistent", false},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tc.want, hasOption(helperSampleOpts, tc.key), "hasOption(%s)", tc.key)
 		})
 	}
 }
@@ -670,7 +632,6 @@ type configMutationTestCase struct {
 	httpStatus      int
 	wantSubstrs     []string
 	wantModeVal     string
-	wantIgnoreBots  *bool
 	runDeployFnTest bool
 	testTimeout     bool
 	testMutateKey   string
@@ -697,9 +658,6 @@ func handleDeployProgressTest(t *testing.T, router *Router, session *discordgo.S
 	if tc.testMutateKey == "mode" {
 		assert.Equal(t, tc.testMutateVal, captured.Mode, "Mode")
 	}
-	if tc.testMutateKey == "ignore_bots" && assert.NotNil(t, captured.IgnoreBots, "expected IgnoreBots true") {
-		assert.True(t, *captured.IgnoreBots, "expected IgnoreBots true")
-	}
 }
 
 func runConfigMutationCase(t *testing.T, tc configMutationTestCase) {
@@ -714,11 +672,7 @@ func runConfigMutationCase(t *testing.T, tc configMutationTestCase) {
 		return
 	}
 
-	chID := "chan-1"
-	if tc.cmdName == "ignore_bots" {
-		chID = "chan-2"
-	}
-	router.Handle(t.Context(), session, mkCmd("int-"+tc.name, chID, "admin-123", tc.cmdName, tc.opts...))
+	router.Handle(t.Context(), session, mkCmd("int-"+tc.name, "chan-1", "admin-123", tc.cmdName, tc.opts...))
 	router.bgWg.Wait()
 
 	reqs := transport.Requests()
@@ -731,9 +685,6 @@ func runConfigMutationCase(t *testing.T, tc configMutationTestCase) {
 	if tc.wantModeVal != "" {
 		assert.Equal(t, tc.wantModeVal, cfg.ResolveChannelPolicy("chan-1", "").Mode, "mode")
 	}
-	if tc.wantIgnoreBots != nil {
-		assert.Equal(t, *tc.wantIgnoreBots, cfg.ResolveChannelPolicy("chan-2", "").IsBotIgnored(), "ignore_bots")
-	}
 }
 
 func TestRouter_ConfigMutationCommands(t *testing.T) {
@@ -742,21 +693,14 @@ func TestRouter_ConfigMutationCommands(t *testing.T) {
 	defer func() { deployProgressDelay = oldDelay }()
 
 	tests := []configMutationTestCase{
-		{"Mode_BareQuery", "mode", nil, false, false, false, 0, []string{"**Mode**: `thread`"}, "", nil, false, false, "", ""},
-		{"Mode_SetWithGitOps", "mode", []*discordgo.ApplicationCommandInteractionDataOption{mkOpt("mode", discordgo.ApplicationCommandOptionString, "classifier")}, true, false, false, 0, nil, "classifier", nil, false, false, "", ""},
-		{"Mode_SetInMemoryFallback", "mode", []*discordgo.ApplicationCommandInteractionDataOption{mkOpt("mode", discordgo.ApplicationCommandOptionString, "mention")}, false, false, true, 0, nil, "mention", nil, false, false, "", ""},
-		{"Mode_GitOpsError", "mode", []*discordgo.ApplicationCommandInteractionDataOption{mkOpt("mode", discordgo.ApplicationCommandOptionString, "mention")}, true, true, false, 0, []string{"Failed to apply GitOps update"}, "", nil, false, false, "", ""},
-		{"IgnoreBots_BareQuery", "ignore_bots", nil, false, false, false, 0, []string{"**Ignore Bots**:"}, "", nil, false, false, "", ""},
-		{"IgnoreBots_SetWithGitOps", "ignore_bots", []*discordgo.ApplicationCommandInteractionDataOption{mkOpt("enabled", discordgo.ApplicationCommandOptionBoolean, true)}, true, false, false, 0, nil, "", new(true), false, false, "", ""},
-		{"IgnoreBots_SetInMemoryFallback", "ignore_bots", []*discordgo.ApplicationCommandInteractionDataOption{mkOpt("enabled", discordgo.ApplicationCommandOptionBoolean, true)}, false, false, true, 0, nil, "", new(true), false, false, "", ""},
-		{"IgnoreBots_GitOpsError", "ignore_bots", []*discordgo.ApplicationCommandInteractionDataOption{mkOpt("enabled", discordgo.ApplicationCommandOptionBoolean, true)}, true, true, false, 0, []string{"Failed to apply GitOps update"}, "", nil, false, false, "", ""},
-		{"DeployProgress_TimeoutAndEditErrors", "", nil, false, false, false, 0, nil, "", nil, true, true, "", ""},
-		{"DeployProgress_MutateFnMode", "", nil, false, false, false, 0, nil, "", nil, true, false, "mode", "mention"},
-		{"DeployProgress_MutateFnIgnoreBots", "", nil, false, false, false, 0, nil, "", nil, true, false, "ignore_bots", "true"},
-		{"ErrorLogging_ModeBareHttp500", "mode", nil, false, false, false, http.StatusInternalServerError, nil, "", nil, false, false, "", ""},
-		{"ErrorLogging_ModeDeferHttp500", "mode", []*discordgo.ApplicationCommandInteractionDataOption{mkOpt("mode", discordgo.ApplicationCommandOptionString, "mention")}, false, false, false, http.StatusInternalServerError, nil, "", nil, false, false, "", ""},
-		{"ErrorLogging_IgnoreBotsBareHttp500", "ignore_bots", nil, false, false, false, http.StatusInternalServerError, nil, "", nil, false, false, "", ""},
-		{"ErrorLogging_IgnoreBotsDeferHttp500", "ignore_bots", []*discordgo.ApplicationCommandInteractionDataOption{mkOpt("enabled", discordgo.ApplicationCommandOptionBoolean, true)}, false, false, false, http.StatusInternalServerError, nil, "", nil, false, false, "", ""},
+		{"Mode_BareQuery", "mode", nil, false, false, false, 0, []string{"**Mode**: `thread`"}, "", false, false, "", ""},
+		{"Mode_SetWithGitOps", "mode", []*discordgo.ApplicationCommandInteractionDataOption{mkOpt("mode", discordgo.ApplicationCommandOptionString, "classifier")}, true, false, false, 0, nil, "classifier", false, false, "", ""},
+		{"Mode_SetInMemoryFallback", "mode", []*discordgo.ApplicationCommandInteractionDataOption{mkOpt("mode", discordgo.ApplicationCommandOptionString, "mention")}, false, false, true, 0, nil, "mention", false, false, "", ""},
+		{"Mode_GitOpsError", "mode", []*discordgo.ApplicationCommandInteractionDataOption{mkOpt("mode", discordgo.ApplicationCommandOptionString, "mention")}, true, true, false, 0, []string{"Failed to apply GitOps update"}, "", false, false, "", ""},
+		{"DeployProgress_TimeoutAndEditErrors", "", nil, false, false, false, 0, nil, "", true, true, "", ""},
+		{"DeployProgress_MutateFnMode", "", nil, false, false, false, 0, nil, "", true, false, "mode", "mention"},
+		{"ErrorLogging_ModeBareHttp500", "mode", nil, false, false, false, http.StatusInternalServerError, nil, "", false, false, "", ""},
+		{"ErrorLogging_ModeDeferHttp500", "mode", []*discordgo.ApplicationCommandInteractionDataOption{mkOpt("mode", discordgo.ApplicationCommandOptionString, "mention")}, false, false, false, http.StatusInternalServerError, nil, "", false, false, "", ""},
 	}
 
 	for _, tc := range tests {
@@ -764,6 +708,278 @@ func TestRouter_ConfigMutationCommands(t *testing.T) {
 			runConfigMutationCase(t, tc)
 		})
 	}
+}
+
+func TestRouter_HandleHelp(t *testing.T) {
+	t.Parallel()
+	router, _, transport, session := setupTestRouter("admin-123", 0)
+	router.Handle(t.Context(), session, mkCmd("int-help", "chan-1", "admin-123", "help"))
+
+	reqs := transport.Requests()
+	require.Len(t, reqs, 1)
+	var resp discordgo.InteractionResponse
+	require.NoError(t, json.Unmarshal(reqs[0].Body, &resp))
+	assert.Equal(t, discordgo.InteractionResponseChannelMessageWithSource, resp.Type)
+	require.NotNil(t, resp.Data)
+	assert.Equal(t, discordgo.MessageFlagsEphemeral, resp.Data.Flags)
+	for _, cmd := range CommandDefinitions() {
+		assert.Contains(t, resp.Data.Content, "/"+cmd.Name)
+		assert.Contains(t, resp.Data.Content, cmd.Description)
+	}
+	assert.Contains(t, resp.Data.Content, "`mode`, `channel`")
+
+	errRouter, _, _, errSession := setupTestRouter("admin-123", http.StatusInternalServerError)
+	errRouter.Handle(t.Context(), errSession, mkCmd("int-help-err", "chan-1", "admin-123", "help"))
+}
+
+func TestFormatIdeasResponse_CapsAtFiveAndDefaultsTitle(t *testing.T) {
+	t.Parallel()
+	ideas := make([]curatedIdea, 6)
+	for i := range ideas {
+		ideas[i] = curatedIdea{ID: int64(i + 1), Summary: "summary"}
+	}
+	content, comps := formatIdeasResponse(ideas)
+	assert.Contains(t, content, "Idea #1")
+	assert.Contains(t, content, "Idea #5")
+	assert.NotContains(t, content, "Idea #6")
+	require.Len(t, comps, 1)
+	row, ok := comps[0].(discordgo.ActionsRow)
+	require.True(t, ok)
+	assert.Len(t, row.Components, maxIdeasDisplayed)
+}
+
+func TestRouter_HandleIdeas(t *testing.T) {
+	t.Parallel()
+	t.Run("ActiveIdeasWithDismissButtons", func(t *testing.T) {
+		t.Parallel()
+		covenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, http.MethodGet, r.Method)
+			assert.Equal(t, "/ideas", r.URL.Path)
+			assert.Equal(t, "5", r.URL.Query().Get("limit"))
+			w.Header().Set("Content-Type", "application/json")
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+				"agent": "aerial",
+				"ideas": []map[string]any{
+					{"id": 11, "title": "Weekly Digest", "summary": "Summarize open tasks every Sunday.", "fit_score": 0.9, "feasibility_score": 0.85, "novelty_score": 0.7},
+					{"id": 12, "title": "Smart Lights", "summary": "Dim living room lights at sunset.", "fit_score": 0.8, "feasibility_score": 0.95, "novelty_score": 0.6},
+				},
+			}))
+		}))
+		defer covenSrv.Close()
+
+		router, _, transport, session := setupTestRouter("admin-123", 0)
+		router.deps.MemoryURL = covenSrv.URL
+		router.memoryClient = covenSrv.Client()
+		router.Handle(t.Context(), session, mkCmd("int-ideas", "chan-1", "admin-123", "ideas"))
+
+		reqs := transport.Requests()
+		require.Len(t, reqs, 2)
+		var deferred discordgo.InteractionResponse
+		require.NoError(t, json.Unmarshal(reqs[0].Body, &deferred))
+		assert.Equal(t, discordgo.InteractionResponseDeferredChannelMessageWithSource, deferred.Type)
+		require.NotNil(t, deferred.Data)
+		assert.Equal(t, discordgo.MessageFlagsEphemeral, deferred.Data.Flags)
+
+		assert.Equal(t, http.MethodPatch, reqs[1].Method)
+		body := string(reqs[1].Body)
+		assert.Contains(t, body, "Weekly Digest")
+		assert.Contains(t, body, "Smart Lights")
+		assert.Contains(t, body, "idea_dismiss:11")
+		assert.Contains(t, body, "idea_dismiss:12")
+	})
+
+	t.Run("EmptyState", func(t *testing.T) {
+		t.Parallel()
+		covenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"agent": "aerial", "ideas": []any{}}))
+		}))
+		defer covenSrv.Close()
+
+		router, _, transport, session := setupTestRouter("admin-123", 0)
+		router.deps.MemoryURL = covenSrv.URL
+		router.memoryClient = covenSrv.Client()
+		router.Handle(t.Context(), session, mkCmd("int-ideas-empty", "chan-1", "admin-123", "ideas"))
+
+		reqs := transport.Requests()
+		require.Len(t, reqs, 2)
+		assert.Contains(t, string(reqs[1].Body), "No active ideas right now")
+		assert.NotContains(t, string(reqs[1].Body), "idea_dismiss:")
+	})
+
+	t.Run("FetchError", func(t *testing.T) {
+		t.Parallel()
+		assertCovenErrorInteraction(t, mkCmd("int-ideas-err", "chan-1", "admin-123", "ideas"), "Could not load curated ideas")
+	})
+
+	t.Run("MissingMemoryURLAndDeferFailure", func(t *testing.T) {
+		t.Parallel()
+		router, _, transport, session := setupTestRouter("admin-123", 0)
+		router.deps.MemoryURL = ""
+		router.Handle(t.Context(), session, mkCmd("int-ideas-nourl", "chan-1", "admin-123", "ideas"))
+		reqs := transport.Requests()
+		require.Len(t, reqs, 2)
+		assert.Contains(t, string(reqs[1].Body), "Could not load curated ideas")
+
+		errRouter, _, _, errSession := setupTestRouter("admin-123", http.StatusInternalServerError)
+		errRouter.Handle(t.Context(), errSession, mkCmd("int-ideas-defer-err", "chan-1", "admin-123", "ideas"))
+	})
+
+	t.Run("InvalidJSONFromCoven", func(t *testing.T) {
+		t.Parallel()
+		covenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, writeErr := w.Write([]byte(`{not-json`))
+			assert.NoError(t, writeErr)
+		}))
+		defer covenSrv.Close()
+
+		router, _, transport, session := setupTestRouter("admin-123", 0)
+		router.deps.MemoryURL = covenSrv.URL
+		router.memoryClient = covenSrv.Client()
+		router.Handle(t.Context(), session, mkCmd("int-ideas-badjson", "chan-1", "admin-123", "ideas"))
+		reqs := transport.Requests()
+		require.Len(t, reqs, 2)
+		assert.Contains(t, string(reqs[1].Body), "Could not load curated ideas")
+	})
+}
+
+func assertCovenErrorInteraction(t *testing.T, interaction *discordgo.InteractionCreate, wantSubstr string) {
+	t.Helper()
+	covenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "upstream error", http.StatusInternalServerError)
+	}))
+	defer covenSrv.Close()
+
+	router, _, transport, session := setupTestRouter("admin-123", 0)
+	router.deps.MemoryURL = covenSrv.URL
+	router.memoryClient = covenSrv.Client()
+	router.Handle(t.Context(), session, interaction)
+
+	reqs := transport.Requests()
+	require.Len(t, reqs, 2)
+	assert.Contains(t, string(reqs[1].Body), wantSubstr)
+}
+
+func mkComponentInteraction(id, channelID, userID, customID string) *discordgo.InteractionCreate {
+	return &discordgo.InteractionCreate{
+		Interaction: &discordgo.Interaction{
+			ID:        id,
+			ChannelID: channelID,
+			Type:      discordgo.InteractionMessageComponent,
+			Token:     "token-" + id,
+			Member:    &discordgo.Member{User: &discordgo.User{ID: userID, Username: "user-" + userID}},
+			Data:      discordgo.MessageComponentInteractionData{CustomID: customID, ComponentType: discordgo.ButtonComponent},
+		},
+	}
+}
+
+func TestRouter_HandleIdeaDismiss(t *testing.T) {
+	t.Parallel()
+	t.Run("DismissAndRefresh", func(t *testing.T) {
+		t.Parallel()
+		var dismissed bool
+		covenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if r.Method == http.MethodPost && r.URL.Path == "/ideas/42/status" {
+				var payload map[string]string
+				if !assert.NoError(t, json.NewDecoder(r.Body).Decode(&payload)) {
+					return
+				}
+				assert.Equal(t, "dismissed", payload["status"])
+				dismissed = true
+				assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"status": "ok"}))
+				return
+			}
+			if r.Method == http.MethodGet && r.URL.Path == "/ideas" {
+				assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+					"agent": "aerial",
+					"ideas": []map[string]any{
+						{"id": 43, "title": "Remaining Idea", "summary": "Still active.", "fit_score": 0.9, "feasibility_score": 0.9, "novelty_score": 0.8},
+					},
+				}))
+				return
+			}
+			http.NotFound(w, r)
+		}))
+		defer covenSrv.Close()
+
+		router, _, transport, session := setupTestRouter("admin-123", 0)
+		router.deps.MemoryURL = covenSrv.URL
+		router.memoryClient = covenSrv.Client()
+		router.Handle(t.Context(), session, mkComponentInteraction("comp-1", "chan-1", "admin-123", "idea_dismiss:42"))
+
+		assert.True(t, dismissed, "expected POST /ideas/42/status to be called")
+		reqs := transport.Requests()
+		require.Len(t, reqs, 2)
+		var deferred discordgo.InteractionResponse
+		require.NoError(t, json.Unmarshal(reqs[0].Body, &deferred))
+		assert.Equal(t, discordgo.InteractionResponseDeferredMessageUpdate, deferred.Type)
+		assert.Equal(t, http.MethodPatch, reqs[1].Method)
+		assert.Contains(t, string(reqs[1].Body), "Remaining Idea")
+		assert.Contains(t, string(reqs[1].Body), "idea_dismiss:43")
+	})
+
+	t.Run("InvalidID", func(t *testing.T) {
+		t.Parallel()
+		router, _, transport, session := setupTestRouter("admin-123", 0)
+		router.Handle(t.Context(), session, mkComponentInteraction("comp-bad", "chan-1", "admin-123", "idea_dismiss:notanumber"))
+
+		reqs := transport.Requests()
+		require.Len(t, reqs, 1)
+		assert.Contains(t, string(reqs[0].Body), "Invalid idea identifier")
+	})
+
+	t.Run("DismissErrorSendsFollowup", func(t *testing.T) {
+		t.Parallel()
+		assertCovenErrorInteraction(t, mkComponentInteraction("comp-err", "chan-1", "admin-123", "idea_dismiss:99"), "Could not dismiss that idea")
+	})
+
+	t.Run("RefreshErrorAfterDismissAndMissingURL", func(t *testing.T) {
+		t.Parallel()
+		covenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"status": "ok"}))
+				return
+			}
+			http.Error(w, "refresh down", http.StatusInternalServerError)
+		}))
+		defer covenSrv.Close()
+
+		router, _, transport, session := setupTestRouter("admin-123", 0)
+		router.deps.MemoryURL = covenSrv.URL
+		router.memoryClient = covenSrv.Client()
+		router.Handle(t.Context(), session, mkComponentInteraction("comp-refresh-err", "chan-1", "admin-123", "idea_dismiss:7"))
+		reqs := transport.Requests()
+		require.Len(t, reqs, 2)
+		assert.Contains(t, string(reqs[1].Body), "could not refresh the list")
+
+		noURLRouter, _, _, noURLSession := setupTestRouter("admin-123", 0)
+		noURLRouter.deps.MemoryURL = ""
+		noURLRouter.Handle(t.Context(), noURLSession, mkComponentInteraction("comp-nourl", "chan-1", "admin-123", "idea_dismiss:8"))
+
+		deferErrRouter, _, _, deferErrSession := setupTestRouter("admin-123", http.StatusInternalServerError)
+		deferErrRouter.Handle(t.Context(), deferErrSession, mkComponentInteraction("comp-defer-err", "chan-1", "admin-123", "idea_dismiss:9"))
+	})
+
+	t.Run("ClientTransportAndInvalidURL", func(t *testing.T) {
+		t.Parallel()
+		router := NewRouter(InteractionDeps{TokenPath: testSATokenPath, MemoryURL: "://bad-url"})
+		ideas, err := router.fetchCuratedIdeas(t.Context())
+		require.Error(t, err)
+		assert.Nil(t, ideas)
+		require.Error(t, router.updateCuratedIdeaStatus(t.Context(), 1, "dismissed"))
+
+		router.deps.MemoryURL = "http://127.0.0.1:1"
+		ideas, err = router.fetchCuratedIdeas(t.Context())
+		require.Error(t, err)
+		assert.Nil(t, ideas)
+		require.Error(t, router.updateCuratedIdeaStatus(t.Context(), 1, "dismissed"))
+
+		errSession := newMockDiscordSession(&mockTransport{respCode: http.StatusInternalServerError})
+		ic := mkComponentInteraction("comp-ephem-err", "chan-1", "admin-123", "idea_dismiss:bad")
+		respondEphemeral(t.Context(), errSession, ic, "err")
+		sendEphemeralFollowup(t.Context(), errSession, ic, "err")
+	})
 }
 
 // newSyncSession builds the session shape a register-commands row asks for.

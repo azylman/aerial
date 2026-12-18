@@ -487,3 +487,48 @@ func (s *SQLStore) ExpireStaleCuratedIdeas(ctx context.Context, now time.Time) (
 	}
 	return rows, nil
 }
+
+// ListRecentAdminTurns returns completed admin turns for an agent created at or after since, newest first.
+func (s *SQLStore) ListRecentAdminTurns(ctx context.Context, agent string, since time.Time, limit int) ([]Message, error) {
+	if err := s.checkDB(); err != nil {
+		return nil, err
+	}
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	targetAgent := s.resolveAgent(agent)
+	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	const query = `SELECT id, COALESCE(row_id, 0), thread_id, content, COALESCE(response_text, ''), status, is_admin, created_at, updated_at
+		FROM messages
+		WHERE agent = $1 AND status = 'COMPLETED' AND is_admin = true AND created_at >= $2
+		  AND COALESCE(response_text, '') ~ '^\s*[^\s\[]'
+		ORDER BY created_at DESC, row_id DESC
+		LIMIT $3`
+
+	turns := make([]Message, 0)
+	err := s.queryEachRow(queryCtx, "recent admin turns", query, func(rows *sql.Rows) error {
+		var (
+			m         Message
+			createdAt FactTime
+			updatedAt FactTime
+		)
+		if err := rows.Scan(&m.ID, &m.RowID, &m.ThreadID, &m.Content, &m.ResponseText, &m.Status, &m.IsAdmin, &createdAt, &updatedAt); err != nil {
+			return err
+		}
+		m.CreatedAt = createdAt.Time
+		m.UpdatedAt = updatedAt.Time
+		if IsExtractableAdminTurn(m) {
+			turns = append(turns, m)
+		}
+		return nil
+	}, targetAgent, since, limit)
+	if err != nil {
+		return nil, err
+	}
+	return turns, nil
+}

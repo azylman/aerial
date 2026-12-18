@@ -261,8 +261,25 @@ type extractAttemptState struct {
 	RateLimitPending bool  `json:"rate_limit_pending,omitempty"`
 }
 
+func isTerminalPgCode(code string) bool {
+	if len(code) < 2 {
+		return false
+	}
+	upper := strings.ToUpper(code)
+	if upper == "42703" || upper == "42P01" {
+		return false
+	}
+	switch upper[:2] {
+	case "22", "23", "42", "0A", "2B", "2D", "25":
+		return true
+	default:
+		return false
+	}
+}
+
 // classifyExtractError marks deterministic failures terminal (runbook 3.4): Postgres SQLSTATE
-// classes 22/23/42/0A/2B/2D/25 -> 400, missing fact -> 404, and 429 rate-limit -> 429 so
+// classes 22/23/42/0A/2B/2D/25 -> 400 (exempting 42703 undefined_column and 42P01 undefined_table
+// so rolling migrations retry cleanly), missing fact -> 404, and 429 rate-limit -> 429 so
 // CovenDreamer never burns 70 retries and pauses on quota exhaustion. Connection, timeout,
 // serialization and deadlock errors stay retryable.
 func classifyExtractError(err error) error {
@@ -275,11 +292,8 @@ func classifyExtractError(err error) error {
 	if errors.Is(err, store.ErrFactNotFound) {
 		return restate.ToTerminalError(err, restate.WithErrorCode(http.StatusNotFound))
 	}
-	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && len(pgErr.Code) >= 2 {
-		switch strings.ToUpper(pgErr.Code[:2]) {
-		case "22", "23", "42", "0A", "2B", "2D", "25":
-			return restate.ToTerminalError(err, restate.WithErrorCode(http.StatusBadRequest))
-		}
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && isTerminalPgCode(pgErr.Code) {
+		return restate.ToTerminalError(err, restate.WithErrorCode(http.StatusBadRequest))
 	}
 	return err
 }
@@ -553,10 +567,15 @@ const (
 )
 
 type dreamAttemptState struct {
-	FactsRLAttempt  int `json:"facts_rl_attempt,omitempty"`
-	SkillsRLAttempt int `json:"skills_rl_attempt,omitempty"`
-	EmailRLAttempt  int `json:"email_rl_attempt,omitempty"`
+	FactsRLAttempt     int `json:"facts_rl_attempt,omitempty"`
+	SkillsRLAttempt    int `json:"skills_rl_attempt,omitempty"`
+	EmailRLAttempt     int `json:"email_rl_attempt,omitempty"`
+	EntitiesRLAttempt  int `json:"entities_rl_attempt,omitempty"`
+	AlignmentRLAttempt int `json:"alignment_rl_attempt,omitempty"`
+	IdeasRLAttempt     int `json:"ideas_rl_attempt,omitempty"`
 }
+
+const currentDreamVersion = 2
 
 func isRateLimitTerminalError(err error) bool {
 	if err == nil {
@@ -573,9 +592,11 @@ func isRateLimitTerminalError(err error) bool {
 
 // DreamRequest is the Dream payload. Due is the token the scheduling handler stored; a legacy
 // empty payload decodes to Due 0, which matches an object that never stored a token.
+// Version gates replay-safe rollout of new journaled steps (Version >= 2 enables the 4 daily passes).
 type DreamRequest struct {
 	Due          int64 `json:"due,omitempty"`
 	IngestEmails bool  `json:"ingest_emails,omitempty"`
+	Version      int   `json:"version,omitempty"`
 }
 
 // dreamSchedule is the next Dream's delay and due token, computed inside one journaled step.
@@ -604,7 +625,7 @@ func dreamDelay(lastRunAt *time.Time, now time.Time) time.Duration {
 func scheduleDream(ctx restate.ObjectContext, stack string, sched dreamSchedule) {
 	restate.Set(ctx, dreamDueStateKey, sched.Due)
 	send := restate.ObjectSend(ctx, "CovenDreamer", stack, "Dream")
-	req := DreamRequest{Due: sched.Due, IngestEmails: true}
+	req := DreamRequest{Due: sched.Due, IngestEmails: true, Version: currentDreamVersion}
 	if sched.Delay > 0 {
 		send.Send(req, restate.WithDelay(sched.Delay))
 		return
@@ -682,6 +703,54 @@ func (d *CovenDreamer) runConsolidateSkills(ctx context.Context) (int, error) {
 	return prNum, nil
 }
 
+func runDreamPass(ctx context.Context, spanName, passLabel string, fn func(context.Context) (int, error)) (int, error) {
+	var startOpts []trace.SpanStartOption
+	if !trace.SpanContextFromContext(ctx).IsValid() {
+		startOpts = append(startOpts, trace.WithNewRoot())
+	}
+	spanCtx, span := tracing.Tracer().Start(ctx, spanName, startOpts...)
+	defer span.End()
+	count, err := fn(spanCtx)
+	if err != nil {
+		span.SetStatus(codes.Error, passLabel+" failed")
+		log.Printf("[Memory Worker] %s failed: %v", passLabel, err)
+		return 0, classifyExtractError(err)
+	}
+	log.Printf("[Memory Worker] %s completed: %d", passLabel, count)
+	return count, nil
+}
+
+func (d *CovenDreamer) runDreamLLMStep(ctx restate.ObjectContext, restateSpan, stepName, innerSpan, label string, attempt int, fn func(context.Context) (int, error)) error {
+	_, err := restatekit.RunInSpan(ctx, restateSpan, func(stepCtx context.Context, _ restate.RunContext) (int, error) {
+		if d.worker == nil || d.worker.store == nil || d.worker.llmClient == nil {
+			return 0, nil
+		}
+		return runDreamPass(withDreamKeyAttempt(stepCtx, attempt), innerSpan, label, fn)
+	}, restate.WithName(stepName))
+	return err
+}
+
+func (d *CovenDreamer) runV2DreamPasses(ctx restate.ObjectContext, stack string, attemptState dreamAttemptState) (entitiesErr, alignmentErr, auditErr, ideasErr error) {
+	entitiesErr = d.runDreamLLMStep(ctx, "coven.dreamer.consolidate_entities", "consolidate-entities", "coven.consolidate_entities", "Entity consolidation", attemptState.EntitiesRLAttempt, func(sctx context.Context) (int, error) {
+		return ConsolidateEntities(sctx, d.worker.store, d.worker.llmClient)
+	})
+	alignmentErr = d.runDreamLLMStep(ctx, "coven.dreamer.alignment_reflection", "alignment-reflection", "coven.alignment_reflection", "Alignment reflection", attemptState.AlignmentRLAttempt, func(sctx context.Context) (int, error) {
+		return RunAlignmentReflection(sctx, d.worker.store, d.worker.llmClient, stack, time.Now().UTC())
+	})
+	_, auditErr = restatekit.RunInSpan(ctx, "coven.dreamer.audit_skills", func(stepCtx context.Context, _ restate.RunContext) (int, error) {
+		if d.worker == nil || d.worker.store == nil {
+			return 0, nil
+		}
+		return runDreamPass(stepCtx, "coven.audit_skills", "Skill calibration audit", func(sctx context.Context) (int, error) {
+			return AuditSkillCalibrations(sctx, d.worker.store, d.worker.publisher, d.worker.customSkillsDir, stack, time.Now().UTC())
+		})
+	}, restate.WithName("audit-skills"))
+	ideasErr = d.runDreamLLMStep(ctx, "coven.dreamer.curate_ideas", "curate-ideas", "coven.curate_ideas", "Daily ideas curation", attemptState.IdeasRLAttempt, func(sctx context.Context) (int, error) {
+		return CurateDailyIdeas(sctx, d.worker.store, d.worker.llmClient, stack, time.Now().UTC())
+	})
+	return entitiesErr, alignmentErr, auditErr, ideasErr
+}
+
 // Dream runs daily fact and skill consolidation, then schedules the next cycle. Retryable step
 // failures are retried by Restate under the server default policy; a step only returns here
 // with a terminal (deterministic) error, which is recorded and the next cycle keeps the normal
@@ -726,16 +795,30 @@ func (d *CovenDreamer) Dream(ctx restate.ObjectContext, req DreamRequest) error 
 	_, skillsErr := restatekit.RunInSpan(ctx, "coven.dreamer.consolidate_skills", func(stepCtx context.Context, _ restate.RunContext) (int, error) {
 		return d.runConsolidateSkills(withDreamKeyAttempt(stepCtx, attemptState.SkillsRLAttempt))
 	}, restate.WithName("consolidate-skills"))
+
+	var entitiesErr, alignmentErr, auditErr, ideasErr error
+	if req.Version >= 2 {
+		entitiesErr, alignmentErr, auditErr, ideasErr = d.runV2DreamPasses(ctx, stack, attemptState)
+	}
 	if isRateLimitTerminalError(factsErr) {
 		nextAttemptState.FactsRLAttempt++
 	}
 	if isRateLimitTerminalError(skillsErr) {
 		nextAttemptState.SkillsRLAttempt++
 	}
+	if isRateLimitTerminalError(entitiesErr) {
+		nextAttemptState.EntitiesRLAttempt++
+	}
+	if isRateLimitTerminalError(alignmentErr) {
+		nextAttemptState.AlignmentRLAttempt++
+	}
+	if isRateLimitTerminalError(ideasErr) {
+		nextAttemptState.IdeasRLAttempt++
+	}
 	if nextAttemptState != attemptState {
 		restate.Set(ctx, dreamAttemptStateKey, nextAttemptState)
 	}
-	runErr := errors.Join(factsErr, skillsErr)
+	runErr := errors.Join(factsErr, skillsErr, entitiesErr, alignmentErr, auditErr, ideasErr)
 	if runErr != nil {
 		RecordOperation("consolidate", "error", 0)
 		log.Printf("[coven-dreamer] ERROR: consolidation failed terminally for stack %s: %v", stack, runErr)
