@@ -522,7 +522,7 @@ func runCovenDreamerArmCase(t *testing.T, tc covenDreamerArmTestCase) {
 	due, ok := dueVal.(int64)
 	require.True(t, ok)
 	require.NotZero(t, due, "Arm must store the due token")
-	require.Equal(t, DreamRequest{Due: due}, calls[0].Input, "the sent Dream must carry the stored due token")
+	require.Equal(t, DreamRequest{Due: due, IngestEmails: true}, calls[0].Input, "the sent Dream must carry the stored due token")
 }
 
 func TestCovenDreamer_Arm(t *testing.T) {
@@ -660,7 +660,7 @@ func TestCovenDreamer_Dream(t *testing.T) {
 			due, ok := dueVal.(int64)
 			require.True(t, ok)
 			require.NotEqual(t, tc.storedDue, due, "Dream must store a fresh due token")
-			require.Equal(t, DreamRequest{Due: due}, calls[0].Input)
+			require.Equal(t, DreamRequest{Due: due, IngestEmails: true}, calls[0].Input)
 		})
 	}
 }
