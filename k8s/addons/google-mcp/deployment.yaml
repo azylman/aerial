@@ -140,6 +140,7 @@ spec:
               - key: app.kubernetes.io/name
                 operator: In
                 values:
+                  - coven
                   - eri
                   - eri-restate
                   - prospera

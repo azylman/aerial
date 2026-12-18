@@ -181,7 +181,7 @@ func TestK8sManifests(t *testing.T) {
 			kubectlBin = filepath.Join(wsRoot, kubectlBin)
 		}
 
-		layers := append([]string{".", "infra"}, discoverAddonLayers(t, k8sDir)...)
+		layers := append([]string{".", "infra", "migrate"}, discoverAddonLayers(t, k8sDir)...)
 
 		for _, layer := range layers {
 			t.Run(layer, func(t *testing.T) {
@@ -203,7 +203,7 @@ func TestK8sManifests(t *testing.T) {
 		}
 
 		var matches []string
-		for _, pattern := range []string{"*.yaml", filepath.Join("infra", "*.yaml"), filepath.Join("addons", "*", "*.yaml")} {
+		for _, pattern := range []string{"*.yaml", filepath.Join("infra", "*.yaml"), filepath.Join("migrate", "*.yaml"), filepath.Join("addons", "*", "*.yaml")} {
 			found, err := filepath.Glob(filepath.Join(k8sDir, pattern))
 			require.NoError(t, err, "glob %s", pattern)
 			require.NotEmpty(t, found, "no yaml files found for %s in %s", pattern, k8sDir)
@@ -236,6 +236,8 @@ func TestK8sManifests(t *testing.T) {
 	t.Run("deployment_liveness_probes", testDeploymentLivenessProbes)
 
 	t.Run("flux_notification_cross_references", testFluxNotificationCrossReferences)
+
+	t.Run("db_migrate_layer_and_args", testDBMigrateLayerAndArgs)
 }
 
 type k8sResourceKey struct {
@@ -263,7 +265,7 @@ func testNoDuplicateResourcesAcrossLayers(t *testing.T) {
 	seen := make(map[k8sResourceKey]string)
 	var duplicates []string
 
-	layers := append([]string{"operators", "infra", "."}, discoverAddonLayers(t, k8sDir)...)
+	layers := append([]string{"operators", "infra", "migrate", "."}, discoverAddonLayers(t, k8sDir)...)
 
 	for _, layer := range layers {
 		cmd := exec.CommandContext(t.Context(), kubectlBin, "kustomize", "--load-restrictor=LoadRestrictionsNone", ".")
@@ -350,7 +352,7 @@ func testGitSyncCoreRefs(t *testing.T) {
 		kubectlBin = filepath.Join(wsRoot, kubectlBin)
 	}
 
-	layers := append([]string{"operators", "infra", "."}, discoverAddonLayers(t, k8sDir)...)
+	layers := append([]string{"operators", "infra", "migrate", "."}, discoverAddonLayers(t, k8sDir)...)
 	aerialCount := 0
 	configCount := 0
 
@@ -592,13 +594,15 @@ func testGoogleMCPRedirectAndNetpol(t *testing.T) {
 		}
 		if doc.Kind == "NetworkPolicy" && doc.Metadata.Name == "google-mcp-ingress-netpol" {
 			foundNetpol = true
-			allowed := false
-			for _, rule := range doc.Spec.Ingress {
-				if netpolRuleAllowsAppOnPort(rule.Ports, rule.From, 8000, "setup-wizard") {
-					allowed = true
+			for _, app := range []string{"setup-wizard", "coven"} {
+				allowed := false
+				for _, rule := range doc.Spec.Ingress {
+					if netpolRuleAllowsAppOnPort(rule.Ports, rule.From, 8000, app) {
+						allowed = true
+					}
 				}
+				require.True(t, allowed, "google-mcp-ingress-netpol must allow %s on port 8000", app)
 			}
-			require.True(t, allowed, "google-mcp-ingress-netpol must allow setup-wizard on port 8000")
 		}
 	}
 	require.True(t, foundDeploy, "Deployment/google-mcp not found")
@@ -1231,4 +1235,67 @@ func testFluxNotificationCrossReferences(t *testing.T) {
 			require.True(t, services[svcKey], "Provider %s target service %s not found in %s", providerKey, svcKey, path)
 		}
 	}
+}
+
+func testDBMigrateLayerAndArgs(t *testing.T) {
+	t.Parallel()
+
+	type jobDoc struct {
+		APIVersion string `yaml:"apiVersion"`
+		Kind       string `yaml:"kind"`
+		Metadata   struct {
+			Name        string            `yaml:"name"`
+			Namespace   string            `yaml:"namespace"`
+			Annotations map[string]string `yaml:"annotations"`
+		} `yaml:"metadata"`
+		Spec struct {
+			Template struct {
+				Spec struct {
+					Containers []struct {
+						Name string   `yaml:"name"`
+						Args []string `yaml:"args"`
+					} `yaml:"containers"`
+				} `yaml:"spec"`
+			} `yaml:"template"`
+		} `yaml:"spec"`
+	}
+
+	corePath := resolveK8sFile("core-services.yaml")
+	coreRaw, err := os.ReadFile(corePath)
+	require.NoError(t, err, "read %s", corePath)
+	coreDec := yaml.NewDecoder(bytes.NewReader(coreRaw))
+	for {
+		var doc jobDoc
+		decErr := coreDec.Decode(&doc)
+		if errors.Is(decErr, io.EOF) {
+			break
+		}
+		require.NoError(t, decErr, "decode %s", corePath)
+		require.False(t, doc.Kind == "Job" && doc.Metadata.Name == "db-migrate", "Job/db-migrate must not be defined in k8s/core-services.yaml")
+	}
+
+	migratePath := resolveK8sFile(filepath.Join("migrate", "db-migrate.yaml"))
+	migrateRaw, err := os.ReadFile(migratePath)
+	require.NoError(t, err, "read %s", migratePath)
+	var foundJob bool
+	migrateDec := yaml.NewDecoder(bytes.NewReader(migrateRaw))
+	for {
+		var doc jobDoc
+		decErr := migrateDec.Decode(&doc)
+		if errors.Is(decErr, io.EOF) {
+			break
+		}
+		require.NoError(t, decErr, "decode %s", migratePath)
+		if doc.Kind != "Job" || doc.Metadata.Name != "db-migrate" {
+			continue
+		}
+		foundJob = true
+		require.Equal(t, "batch/v1", doc.APIVersion)
+		require.Equal(t, "enabled", doc.Metadata.Annotations["kustomize.toolkit.fluxcd.io/force"])
+		require.NotEmpty(t, doc.Spec.Template.Spec.Containers)
+		for _, c := range doc.Spec.Template.Spec.Containers {
+			require.NotContains(t, c.Args, "--allow-dirty", "Job/db-migrate container %s must not pass --allow-dirty", c.Name)
+		}
+	}
+	require.True(t, foundJob, "Job/db-migrate must be defined in k8s/migrate/db-migrate.yaml")
 }
