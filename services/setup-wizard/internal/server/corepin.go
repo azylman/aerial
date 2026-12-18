@@ -147,9 +147,9 @@ func RenderCorePinConfigMap(tags map[string]string) string {
 // in place while preserving comments and mixed indentation:
 //   - GitRepository/aerial: sets ref.commit alongside ref.branch
 //   - Kustomization/aerial-core: sets AERIAL_CORE_REF in postBuild.substitute
-//   - Kustomization/aerial-infra and Kustomization/aerial-core: idempotently inserts
-//     ConfigMap/aerial-core-pin (optional: true) immediately before aerial-image-tags
-//     in postBuild.substituteFrom.
+//   - Kustomization/aerial-infra, Kustomization/aerial-migrate, and Kustomization/aerial-core:
+//     idempotently inserts ConfigMap/aerial-core-pin (optional: true) immediately before
+//     aerial-image-tags in postBuild.substituteFrom.
 func PatchClusterOverridesCorePin(existingYAML, commitSHA string) (string, bool) {
 	lines := strings.Split(existingYAML, "\n")
 
@@ -226,7 +226,7 @@ func patchCorePinDocLines(docLines []string, commitSHA string) []string {
 	case kind == kindKustomization && name == "aerial-core":
 		patched := patchAerialCoreRef(docLines, commitSHA)
 		return patchSubstituteFromCorePin(patched)
-	case kind == kindKustomization && name == "aerial-infra":
+	case kind == kindKustomization && (name == "aerial-infra" || name == "aerial-migrate"):
 		return patchSubstituteFromCorePin(docLines)
 	default:
 		return docLines

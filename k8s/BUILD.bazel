@@ -11,6 +11,7 @@ go_test(
     data = glob([
         "*.yaml",
         "infra/*.yaml",
+        "migrate/*.yaml",
         "operators/*.yaml",
         "operators/core/*.yaml",
         "addons/**/*.yaml",
