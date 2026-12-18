@@ -1,4 +1,4 @@
-import { fetchFacts } from '../../api/api';
+import { fetchEntityGraph, fetchFacts } from '../../api/api';
 import { syncResource } from '../../hooks/usePollingSync';
 import { useConsoleStore } from '../../store/store';
 
@@ -8,4 +8,10 @@ export const syncFacts = syncResource(
   fetchFacts,
   (data) => useConsoleStore.getState().setFacts(data),
   (error) => useConsoleStore.getState().failFacts(error),
+);
+
+export const syncEntityGraph = syncResource(
+  fetchEntityGraph,
+  (data) => useConsoleStore.getState().setEntityGraph(data),
+  (error) => useConsoleStore.getState().failEntityGraph(error),
 );

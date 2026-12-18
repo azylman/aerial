@@ -6,10 +6,12 @@ import type {
   DocketStatusFilter,
   DocketTaskDetailAPIResponse,
   DocketTasksAPIResponse,
+  EntityGraphAPIResponse,
   FactsAPIResponse,
   ScheduleRunsAPIResponse,
   SchedulesAPIResponse,
 } from './types';
+import { parseEntityGraphResponse } from './types';
 
 /**
  * API prefix for the page's mount point: the console is served under /console behind the LAN
@@ -60,6 +62,13 @@ export const fetchStatus = (signal: AbortSignal, agent?: string): Promise<Cluste
 
 export const fetchFacts = (signal: AbortSignal, agent?: string): Promise<FactsAPIResponse> =>
   getJSON(withAgent('/api/facts', agent), signal);
+
+export async function fetchEntityGraph(signal: AbortSignal): Promise<EntityGraphAPIResponse> {
+  const res = await fetch(`${apiBase(window.location.pathname)}/api/entities/graph`, { signal });
+  if (!res.ok) throw new ApiError(res.status, errorMessage(res.status, await res.text()));
+  const raw: unknown = await res.json();
+  return parseEntityGraphResponse(raw);
+}
 
 export const fetchSchedules = (signal: AbortSignal, agent?: string): Promise<SchedulesAPIResponse> =>
   getJSON(withAgent('/api/schedules', agent), signal);

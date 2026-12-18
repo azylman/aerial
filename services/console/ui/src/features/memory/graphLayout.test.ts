@@ -1,0 +1,157 @@
+import { describe, expect, it } from 'vitest';
+import type { EntityGraphEdge, EntityGraphNode } from '../../api/types';
+import {
+  computeEntityGraphLayout,
+  computeNeighborhood,
+  entityKindCounts,
+  filterEntityGraph,
+} from './graphLayout';
+
+const ENTITIES: readonly EntityGraphNode[] = [
+  {
+    id: 10,
+    canonical_name: 'Alex',
+    kind: 'person',
+    summary: 'Principal engineer',
+    source_agent: 'aerial',
+    aliases: ['Alex Z'],
+    facts: [
+      {
+        id: 1,
+        entity_id: 10,
+        fact_id: 101,
+        fact_text: 'Lives in Oakland',
+        source_thread_id: '',
+        created_at: '2026-12-18T00:00:00Z',
+        updated_at: '2026-12-18T00:00:00Z',
+      },
+    ],
+    updated_at: '2026-12-18T00:00:00Z',
+  },
+  {
+    id: 3,
+    canonical_name: 'Ayda',
+    kind: 'family',
+    summary: 'Toddler daughter',
+    source_agent: 'aerial',
+    aliases: ['Little A'],
+    facts: [
+      {
+        id: 2,
+        entity_id: 3,
+        fact_id: 102,
+        fact_text: 'Attends Guidepost Montessori',
+        source_thread_id: '',
+        created_at: '2026-12-18T00:00:00Z',
+        updated_at: '2026-12-18T00:00:00Z',
+      },
+    ],
+    updated_at: '2026-12-18T00:00:00Z',
+  },
+  {
+    id: 22,
+    canonical_name: 'Guidepost Montessori',
+    kind: 'org',
+    summary: 'Mandarin Toddler school',
+    source_agent: 'aerial',
+    aliases: [],
+    facts: [],
+    updated_at: '2026-12-18T00:00:00Z',
+  },
+];
+
+const EDGES: readonly EntityGraphEdge[] = [
+  {
+    id: 19,
+    source_entity_id: 10,
+    target_entity_id: 3,
+    source_name: 'Alex',
+    target_name: 'Ayda',
+    relation: 'parent_of',
+    notes: 'Daughter',
+    updated_at: '2026-12-18T00:00:00Z',
+  },
+  {
+    id: 25,
+    source_entity_id: 3,
+    target_entity_id: 22,
+    source_name: 'Ayda',
+    target_name: 'Guidepost Montessori',
+    relation: 'attends',
+    notes: 'Room 114',
+    updated_at: '2026-12-18T00:00:00Z',
+  },
+];
+
+describe('graphLayout', () => {
+  it('produces identical coordinates regardless of input order', () => {
+    const layoutA = computeEntityGraphLayout(ENTITIES, EDGES);
+    const layoutB = computeEntityGraphLayout([...ENTITIES].reverse(), [...EDGES].reverse());
+
+    expect(layoutA).toEqual(layoutB);
+    expect(layoutA.nodes).toHaveLength(3);
+    expect(layoutA.edges).toHaveLength(2);
+    expect(layoutA.width).toBeGreaterThan(0);
+    expect(layoutA.height).toBeGreaterThan(0);
+  });
+
+  it('returns empty layout for empty entity list', () => {
+    expect(computeEntityGraphLayout([], [])).toEqual({
+      nodes: [],
+      edges: [],
+      width: 0,
+      height: 0,
+    });
+  });
+
+  it('counts entity kinds accurately', () => {
+    const counts = entityKindCounts(ENTITIES);
+    expect(counts.ALL).toBe(3);
+    expect(counts.person).toBe(1);
+    expect(counts.family).toBe(1);
+    expect(counts.org).toBe(1);
+    expect(counts.pet).toBe(0);
+  });
+
+  it('filters by kind and prunes dangling edges', () => {
+    const res = filterEntityGraph(ENTITIES, EDGES, 'family', '');
+    expect(res.entities.map((e) => e.canonical_name)).toEqual(['Ayda']);
+    expect(res.edges).toHaveLength(0);
+  });
+
+  it('filters by search across canonical_name, aliases, and facts', () => {
+    expect(filterEntityGraph(ENTITIES, EDGES, 'ALL', 'little a').entities.map((e) => e.id)).toEqual([3]);
+    expect(filterEntityGraph(ENTITIES, EDGES, 'ALL', 'oakland').entities.map((e) => e.id)).toEqual([10]);
+    expect(filterEntityGraph(ENTITIES, EDGES, 'ALL', 'montessori').entities.map((e) => e.id)).toEqual([3, 22]);
+    expect(filterEntityGraph(ENTITIES, EDGES, 'ALL', 'montessori').edges).toHaveLength(1);
+  });
+
+  it('computes 1-hop neighborhood with outgoing and incoming edges', () => {
+    const hood = computeNeighborhood(3, EDGES);
+    expect([...hood.nodeIds].sort((a, b) => a - b)).toEqual([3, 10, 22]);
+    expect([...hood.edgeIds].sort((a, b) => a - b)).toEqual([19, 25]);
+    expect(hood.outgoing.map((e) => e.id)).toEqual([25]);
+    expect(hood.incoming.map((e) => e.id)).toEqual([19]);
+
+    const emptyHood = computeNeighborhood(null, EDGES);
+    expect(emptyHood.nodeIds.size).toBe(0);
+    expect(emptyHood.edgeIds.size).toBe(0);
+  });
+
+  it('handles unknown kinds, empty kinds, and search by kind or summary', () => {
+    const extra: EntityGraphNode = {
+      id: 99,
+      canonical_name: 'Mystery',
+      kind: '  ',
+      summary: 'Secret location',
+      source_agent: '',
+      aliases: [],
+      facts: [],
+      updated_at: '2026-12-18T00:00:00Z',
+    };
+    const counts = entityKindCounts([...ENTITIES, extra]);
+    expect(counts.ALL).toBe(4);
+    expect(filterEntityGraph([...ENTITIES, extra], EDGES, 'ALL', 'secret location').entities.map((e) => e.id)).toEqual([99]);
+    expect(filterEntityGraph([...ENTITIES, extra], EDGES, 'ALL', 'person').entities.map((e) => e.id)).toEqual([10]);
+  });
+});
