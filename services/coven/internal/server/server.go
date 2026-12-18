@@ -185,6 +185,7 @@ func (s *Server) Routes() http.Handler {
 
 	mux.HandleFunc("/admin/email-backfill", s.handleAdminEmailBackfill)
 	mux.HandleFunc("/admin/consolidate-edges", s.handleAdminConsolidateEdges)
+	mux.HandleFunc("/admin/consolidate-entities", s.handleAdminConsolidateEntities)
 	mux.HandleFunc("/facts", s.handleFacts)
 	mux.HandleFunc("/entities/match", s.handleEntitiesMatch)
 	mux.HandleFunc("/entities/graph", s.handleEntitiesGraph)
@@ -371,7 +372,13 @@ func (s *Server) handleAdminExtract(w http.ResponseWriter, r *http.Request) {
 	httpkit.WriteResponse(w, r, "coven", []byte(`{"status":"ok"}`))
 }
 
-func (s *Server) handleAdminConsolidateEdges(w http.ResponseWriter, r *http.Request) {
+func (s *Server) serveAdminConsolidation(
+	w http.ResponseWriter,
+	r *http.Request,
+	label string,
+	configured bool,
+	run func(ctx context.Context, force bool) (any, error),
+) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
 		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
@@ -386,23 +393,49 @@ func (s *Server) handleAdminConsolidateEdges(w http.ResponseWriter, r *http.Requ
 		}
 	}
 
-	if s.handler == nil || s.handler.store == nil || s.handler.ollama == nil {
-		http.Error(w, `{"error":"edge consolidation is not configured"}`, http.StatusServiceUnavailable)
+	if !configured {
+		http.Error(w, fmt.Sprintf(`{"error":"%s consolidation is not configured"}`, label), http.StatusServiceUnavailable)
 		return
 	}
 
 	force := strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("force")), "true")
-	count, err := ConsolidateEntityEdgesWithOptions(r.Context(), s.handler.store, s.handler.ollama, s.llmClient, force)
+	resp, err := run(r.Context(), force)
 	if err != nil {
-		log.Printf("[coven] admin consolidate edges error: %v", err)
+		log.Printf("[coven] admin consolidate %s error: %v", label, err)
 		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusInternalServerError)
 		return
 	}
 
-	writeJSON(w, struct {
-		MergedEdges int `json:"merged_edges"`
-	}{
-		MergedEdges: count,
+	writeJSON(w, resp)
+}
+
+func (s *Server) handleAdminConsolidateEdges(w http.ResponseWriter, r *http.Request) {
+	configured := s.handler != nil && s.handler.store != nil && s.handler.ollama != nil
+	s.serveAdminConsolidation(w, r, "edge", configured, func(ctx context.Context, force bool) (any, error) {
+		count, err := ConsolidateEntityEdgesWithOptions(ctx, s.handler.store, s.handler.ollama, s.llmClient, force)
+		if err != nil {
+			return nil, err
+		}
+		return struct {
+			MergedEdges int `json:"merged_edges"`
+		}{
+			MergedEdges: count,
+		}, nil
+	})
+}
+
+func (s *Server) handleAdminConsolidateEntities(w http.ResponseWriter, r *http.Request) {
+	configured := s.handler != nil && s.handler.store != nil && s.llmClient != nil
+	s.serveAdminConsolidation(w, r, "entity", configured, func(ctx context.Context, force bool) (any, error) {
+		count, err := ConsolidateEntitiesWithOptions(ctx, s.handler.store, s.llmClient, force)
+		if err != nil {
+			return nil, err
+		}
+		return struct {
+			Applied int `json:"applied"`
+		}{
+			Applied: count,
+		}, nil
 	})
 }
 

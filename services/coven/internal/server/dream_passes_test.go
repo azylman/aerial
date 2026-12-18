@@ -115,6 +115,68 @@ func TestConsolidateEntities_WatermarkGating(t *testing.T) {
 	assert.Contains(t, lastPrompt, `"Taylor"`)
 }
 
+func TestConsolidateEntitiesWithOptions_ForceBypassesWatermark(t *testing.T) {
+	t.Parallel()
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	ctx := t.Context()
+
+	require.NoError(t, s.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
+		Entities: []store.EntityUpsertInput{
+			{CanonicalName: "Jordan", Kind: "person", Summary: "Friend"},
+			{CanonicalName: "Jordan Rivera", Kind: "person", Summary: "Friend full name"},
+		},
+	}))
+
+	var calls atomic.Int32
+	noopLLM := func(_ context.Context, _ string) (string, error) {
+		calls.Add(1)
+		return `{"merges":[],"prune_aliases":[]}`, nil
+	}
+
+	// Initial run sets the watermark.
+	applied, err := ConsolidateEntitiesWithOptions(ctx, s, noopLLM, false)
+	require.NoError(t, err)
+	assert.Equal(t, 0, applied)
+	assert.Equal(t, int32(1), calls.Load())
+
+	_, beforeWM, err := s.GetConversationFactWatermark(ctx, EntityConsolidationWatermarkThreadID)
+	require.NoError(t, err)
+	require.NotNil(t, beforeWM)
+
+	// Non-forced rerun skips LLM.
+	applied, err = ConsolidateEntitiesWithOptions(ctx, s, noopLLM, false)
+	require.NoError(t, err)
+	assert.Equal(t, 0, applied)
+	assert.Equal(t, int32(1), calls.Load())
+
+	items, err := s.ListEntitiesForConsolidation(ctx)
+	require.NoError(t, err)
+	require.Len(t, items, 2)
+	keepID, dropID := items[0].ID, items[1].ID
+
+	// Forced rerun bypasses watermark, applies merge, and updates watermark.
+	mergeLLM := func(_ context.Context, _ string) (string, error) {
+		calls.Add(1)
+		return fmt.Sprintf(`{"merges":[{"keep_id":%d,"drop_id":%d,"reason":"duplicate"}],"prune_aliases":[]}`, keepID, dropID), nil
+	}
+
+	applied, err = ConsolidateEntitiesWithOptions(ctx, s, mergeLLM, true)
+	require.NoError(t, err)
+	assert.Equal(t, 1, applied)
+	assert.Equal(t, int32(2), calls.Load())
+
+	afterItems, err := s.ListEntitiesForConsolidation(ctx)
+	require.NoError(t, err)
+	require.Len(t, afterItems, 1)
+	assert.Equal(t, keepID, afterItems[0].ID)
+
+	_, afterWM, err := s.GetConversationFactWatermark(ctx, EntityConsolidationWatermarkThreadID)
+	require.NoError(t, err)
+	require.NotNil(t, afterWM)
+	assert.False(t, afterWM.Before(*beforeWM))
+}
+
 func TestConsolidateEntities_DoesNotAdvanceWatermarkOnFailure(t *testing.T) {
 	t.Parallel()
 
