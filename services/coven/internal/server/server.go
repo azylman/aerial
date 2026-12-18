@@ -161,6 +161,7 @@ func (s *Server) Routes() http.Handler {
 
 	mux.HandleFunc("/facts", s.handleFacts)
 	mux.HandleFunc("/entities/match", s.handleEntitiesMatch)
+	mux.HandleFunc("/entities/graph", s.handleEntitiesGraph)
 
 	mcpHandler := http.HandlerFunc(s.handleMCP)
 	mux.Handle("/mcp", mcpHandler)
@@ -217,6 +218,35 @@ func (s *Server) handleFacts(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	if err := json.NewEncoder(w).Encode(res); err != nil {
+		log.Printf("[coven] json encode error: %v", err)
+	}
+}
+
+func (s *Server) handleEntitiesGraph(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	if s.authEnabled() {
+		caller, _ := k8sauth.CallerFromContext(r.Context())
+		if err := s.auth.Authorize(r.Context(), caller, "memories", "get", ""); err != nil {
+			k8sauth.WriteError(w, err)
+			return
+		}
+	}
+
+	snap, err := s.handler.GetEntityGraph(r.Context())
+	if err != nil {
+		log.Printf("[coven] error getting entity graph: %v", err)
+		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	if err := json.NewEncoder(w).Encode(snap); err != nil {
 		log.Printf("[coven] json encode error: %v", err)
 	}
 }
