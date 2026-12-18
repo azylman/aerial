@@ -3,6 +3,7 @@ import aerialTileSvg from '@aerial-theme/aerial-tile.svg';
 import { useAerialTheme } from './theme';
 import { LandingView } from './components/LandingView';
 import { HandbookView } from './components/HandbookView';
+import { type ChangelogFilter, ChangelogView } from './components/ChangelogView';
 import { HandbookSearchModal } from './components/HandbookSearchModal';
 import {
   HANDBOOK_CATEGORIES,
@@ -12,13 +13,14 @@ import {
 
 export { useAerialTheme };
 
-export type RouteView = 'landing' | 'docs';
+export type RouteView = 'landing' | 'docs' | 'changelog';
 
 export interface RouteState {
   view: RouteView;
   categoryId?: string | undefined;
   pageId?: string | undefined;
   sectionId?: string | undefined;
+  entryId?: string | undefined;
 }
 
 export const LANDING_SECTIONS = [
@@ -84,6 +86,12 @@ export function parseRouteHash(hash: string): RouteState {
   }
 
   const parts = pathPart.split('/').filter(Boolean);
+  if (parts[0] === 'changelog') {
+    return {
+      view: 'changelog',
+      entryId: parts[1],
+    };
+  }
   if (parts[0] === 'docs') {
     let rawCategoryId = parts[1];
     let rawPageId = parts[2];
@@ -202,6 +210,7 @@ export function App() {
   const route = useHashRoute();
   const { theme, toggleTheme } = useAerialTheme();
   const [activeSection, setActiveSection] = useState<string | undefined>(route.sectionId);
+  const [changelogFilter, setChangelogFilter] = useState<ChangelogFilter>('all');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const headerRef = useRef<HTMLElement | null>(null);
   const subbarRef = useRef<HTMLDivElement | null>(null);
@@ -233,6 +242,15 @@ export function App() {
 
   useEffect(() => {
     setActiveSection(route.view === 'landing' ? route.sectionId : undefined);
+    if (route.view === 'changelog' && route.entryId) {
+      const target = document.getElementById(route.entryId);
+      if (target) {
+        if (typeof target.scrollIntoView === 'function') {
+          target.scrollIntoView({ behavior: 'smooth' });
+        }
+        return;
+      }
+    }
     if (route.sectionId && route.sectionId !== 'intro') {
       const target =
         document.getElementById(route.sectionId) ||
@@ -245,7 +263,7 @@ export function App() {
       }
     }
     window.scrollTo(0, 0);
-  }, [route.view, route.categoryId, route.pageId, route.sectionId]);
+  }, [route.view, route.categoryId, route.pageId, route.sectionId, route.entryId]);
 
   useEffect(() => {
     if (route.view !== 'landing') {
@@ -363,6 +381,14 @@ export function App() {
             >
               Docs
             </a>
+            <a
+              href="#/changelog"
+              className={`nav-tab ${route.view === 'changelog' ? 'active' : ''}`}
+              aria-current={route.view === 'changelog' ? 'page' : undefined}
+              data-testid="nav-link-changelog"
+            >
+              Changelog
+            </a>
           </nav>
 
           <div className="navbar-actions">
@@ -445,6 +471,30 @@ export function App() {
                   );
                 })}
               </nav>
+            ) : route.view === 'changelog' ? (
+              <nav className="subbar-nav" aria-label="Changelog sections">
+                {(
+                  [
+                    { id: 'all', label: 'All Updates' },
+                    { id: 'day', label: 'Daily (Last 7d)' },
+                    { id: 'week', label: 'Weekly Rollups' },
+                  ] as const
+                ).map((item) => {
+                  const isActive = changelogFilter === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`subbar-tab subbar-tab-btn ${isActive ? 'active' : ''}`}
+                      aria-pressed={isActive}
+                      data-testid={`subbar-changelog-${item.id}`}
+                      onClick={() => setChangelogFilter(item.id)}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </nav>
             ) : (
               <nav className="subbar-nav" aria-label="Docs sections">
                 {HANDBOOK_CATEGORIES.map((cat) => {
@@ -475,6 +525,12 @@ export function App() {
       >
         {route.view === 'landing' ? (
           <LandingView />
+        ) : route.view === 'changelog' ? (
+          <ChangelogView
+            activeEntryId={route.entryId}
+            filter={changelogFilter}
+            onFilterChange={setChangelogFilter}
+          />
         ) : (
           <HandbookView categoryId={route.categoryId} pageId={route.pageId} />
         )}
@@ -487,6 +543,7 @@ export function App() {
           <div className="footer-links">
             <a href="#/" onClick={() => handleLandingNavClick()}>Overview</a>
             <a href="#/docs">Docs</a>
+            <a href="#/changelog">Changelog</a>
             <a href="https://github.com/azylman/aerial" target="_blank" rel="noopener noreferrer">
               GitHub
             </a>

@@ -3,17 +3,22 @@ import react from '@vitejs/plugin-react';
 import { searchForWorkspaceRoot } from 'vite';
 import { defineConfig } from 'vitest/config';
 
+const WORKSPACE_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const THEME_DIR = fileURLToPath(new URL('../../web/theme', import.meta.url));
+const CHANGELOG_FILE = fileURLToPath(new URL('../../CHANGELOG.md', import.meta.url));
 
 export default defineConfig({
   base: './',
   plugins: [react()],
   resolve: {
-    alias: { '@aerial-theme': THEME_DIR },
+    alias: [
+      { find: '@aerial-theme', replacement: THEME_DIR },
+      { find: /^@changelog(\?.*)?$/, replacement: `${CHANGELOG_FILE}$1` },
+    ],
     preserveSymlinks: Boolean(process.env.BAZEL_BINDIR || process.env.TEST_SRCDIR),
   },
   server: {
-    fs: { allow: [searchForWorkspaceRoot(process.cwd()), THEME_DIR] },
+    fs: { allow: [searchForWorkspaceRoot(process.cwd()), THEME_DIR, WORKSPACE_ROOT] },
   },
   build: {
     target: 'es2023',

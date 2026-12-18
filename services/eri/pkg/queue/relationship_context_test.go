@@ -64,6 +64,12 @@ func runRelationshipContextCase(t *testing.T, tc relationshipContextCase) {
 	var called atomic.Bool
 	var gotMethod, gotPath, gotText string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/alignment/active" {
+			w.WriteHeader(http.StatusOK)
+			_, writeErr := io.WriteString(w, `{"agent":"","synthesis":"","open_repairs":[]}`)
+			assert.NoError(t, writeErr)
+			return
+		}
 		called.Store(true)
 		gotMethod = r.Method
 		gotPath = r.URL.Path
