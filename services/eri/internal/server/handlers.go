@@ -455,6 +455,8 @@ func sanitizeActiveTasks(rawTasks []db.ActiveTask) []db.ActiveTask {
 	tasks := make([]db.ActiveTask, 0, len(rawTasks))
 	for _, task := range rawTasks {
 		task.AuthorName = sanitizer.SanitizeAuthor(task.AuthorName)
+		// beginAttempt stores the 1-indexed attempt ordinal in retry_count while /api/tasks exposes actual retries.
+		task.RetryCount = max(task.RetryCount-1, 0)
 		tasks = append(tasks, task)
 	}
 	return tasks
