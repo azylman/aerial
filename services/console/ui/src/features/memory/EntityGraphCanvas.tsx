@@ -24,6 +24,7 @@ const DEFAULT_VIEWPORT: ViewportTransform = { x: 24, y: 24, scale: 1 };
 export interface EntityGraphCanvasProps {
   readonly layout: EntityGraphLayout;
   readonly selectedId: number | null;
+  readonly initialFocusId?: number | null;
   readonly neighborhood: EntityNeighborhood;
   readonly focusRequest: { readonly id: number; readonly nonce: number } | null;
   readonly onSelectEntity: (id: number) => void;
@@ -53,11 +54,13 @@ function truncateLabel(text: string, maxLen: number): string {
 export const EntityGraphCanvas = memo(function EntityGraphCanvas({
   layout,
   selectedId,
+  initialFocusId,
   neighborhood,
   focusRequest,
   onSelectEntity,
 }: EntityGraphCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const hasUserInteractedRef = useRef(false);
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -70,59 +73,129 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
   const [viewport, setViewport] = useState<ViewportTransform>(DEFAULT_VIEWPORT);
   const [dragging, setDragging] = useState(false);
 
-  const computeFitViewport = useCallback((): ViewportTransform => {
+  const getContainerSize = useCallback((): { readonly cw: number; readonly ch: number } => {
     const el = containerRef.current;
     const rect = el?.getBoundingClientRect();
-    const cw = rect && rect.width > 0 ? rect.width : 800;
-    const ch = rect && rect.height > 0 ? rect.height : 520;
+    return {
+      cw: rect && rect.width > 0 ? rect.width : 800,
+      ch: rect && rect.height > 0 ? rect.height : 520,
+    };
+  }, []);
+
+  const computeFitViewport = useCallback((): ViewportTransform => {
+    const { cw, ch } = getContainerSize();
     const scale = clampZoom(Math.min((cw - 48) / Math.max(layout.width, 1), (ch - 48) / Math.max(layout.height, 1), 1));
     return {
       x: (cw - layout.width * scale) / 2,
       y: (ch - layout.height * scale) / 2,
       scale,
     };
-  }, [layout.width, layout.height]);
+  }, [getContainerSize, layout.width, layout.height]);
+
+  const computeInitialViewport = useCallback((): ViewportTransform => {
+    const fit = computeFitViewport();
+    if (fit.scale >= 0.45) {
+      return fit;
+    }
+    const { cw, ch } = getContainerSize();
+    const scale = 0.65;
+    const focusNode =
+      initialFocusId !== undefined && initialFocusId !== null
+        ? layout.nodes.find((n) => n.entity.id === initialFocusId)
+        : undefined;
+    const centerX = focusNode !== undefined ? focusNode.x + focusNode.width / 2 : layout.width / 2;
+    const centerY = focusNode !== undefined ? focusNode.y + focusNode.height / 2 : layout.height / 2;
+    return {
+      x: cw / 2 - centerX * scale,
+      y: ch / 2 - centerY * scale,
+      scale,
+    };
+  }, [computeFitViewport, getContainerSize, initialFocusId, layout.nodes, layout.width, layout.height]);
 
   const handleResetFit = useCallback(() => {
+    hasUserInteractedRef.current = true;
     setViewport(computeFitViewport());
   }, [computeFitViewport]);
 
-  // Fit the full graph in view on initial mount and whenever the filtered layout changes.
+  // Frame the graph on initial mount and whenever the filtered layout changes.
   useEffect(() => {
-    setViewport(computeFitViewport());
-  }, [layout, computeFitViewport]);
+    hasUserInteractedRef.current = false;
+    setViewport(computeInitialViewport());
+  }, [layout, computeInitialViewport]);
+
+  // Re-apply initial framing when container dimensions settle or resize before manual interaction.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (el === null || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (!hasUserInteractedRef.current) {
+        setViewport(computeInitialViewport());
+      }
+    });
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+    };
+  }, [computeInitialViewport]);
+
+  const zoomAroundCenter = useCallback(
+    (factor: number) => {
+      hasUserInteractedRef.current = true;
+      const { cw, ch } = getContainerSize();
+      const cx = cw / 2;
+      const cy = ch / 2;
+      setViewport((prev) => {
+        const nextScale = clampZoom(prev.scale * factor);
+        if (nextScale === prev.scale) return prev;
+        const ratio = nextScale / prev.scale;
+        return {
+          scale: nextScale,
+          x: cx - (cx - prev.x) * ratio,
+          y: cy - (cy - prev.y) * ratio,
+        };
+      });
+    },
+    [getContainerSize],
+  );
 
   const handleZoomIn = useCallback(() => {
-    setViewport((prev) => {
-      const nextScale = clampZoom(prev.scale * ZOOM_STEP);
-      return { ...prev, scale: nextScale };
-    });
-  }, []);
+    zoomAroundCenter(ZOOM_STEP);
+  }, [zoomAroundCenter]);
 
   const handleZoomOut = useCallback(() => {
-    setViewport((prev) => {
-      const nextScale = clampZoom(prev.scale / ZOOM_STEP);
-      return { ...prev, scale: nextScale };
-    });
-  }, []);
+    zoomAroundCenter(1 / ZOOM_STEP);
+  }, [zoomAroundCenter]);
+
+  const focusNodeById = useCallback(
+    (nodeId: number) => {
+      const target = layout.nodes.find((n) => n.entity.id === nodeId);
+      if (target === undefined) return;
+      hasUserInteractedRef.current = true;
+      const { cw, ch } = getContainerSize();
+      const centerX = target.x + target.width / 2;
+      const centerY = target.y + target.height / 2;
+      setViewport((prev) => {
+        const nextScale = prev.scale < 0.65 ? 0.75 : prev.scale;
+        return {
+          scale: nextScale,
+          x: cw / 2 - centerX * nextScale,
+          y: ch / 2 - centerY * nextScale,
+        };
+      });
+    },
+    [layout.nodes, getContainerSize],
+  );
+
+  const handleFocusSelected = useCallback(() => {
+    if (selectedId === null) return;
+    focusNodeById(selectedId);
+  }, [selectedId, focusNodeById]);
 
   // Center the requested node when navigating via inspector neighbor links.
   useEffect(() => {
     if (focusRequest === null) return;
-    const target = layout.nodes.find((n) => n.entity.id === focusRequest.id);
-    if (target === undefined) return;
-    const el = containerRef.current;
-    const rect = el?.getBoundingClientRect();
-    const cw = rect && rect.width > 0 ? rect.width : 800;
-    const ch = rect && rect.height > 0 ? rect.height : 520;
-    const centerX = target.x + target.width / 2;
-    const centerY = target.y + target.height / 2;
-    setViewport((prev) => ({
-      scale: prev.scale,
-      x: cw / 2 - centerX * prev.scale,
-      y: ch / 2 - centerY * prev.scale,
-    }));
-  }, [focusRequest, layout.nodes]);
+    focusNodeById(focusRequest.id);
+  }, [focusRequest, focusNodeById]);
 
   const handlePointerDown = useCallback(
     (e: PointerEvent<HTMLDivElement>) => {
@@ -148,6 +221,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
   const handlePointerMove = useCallback((e: PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     if (drag === null || drag.pointerId !== e.pointerId) return;
+    hasUserInteractedRef.current = true;
     const dx = e.clientX - drag.startX;
     const dy = e.clientY - drag.startY;
     setViewport((prev) => ({
@@ -173,16 +247,13 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
     const onWheel = (e: WheelEvent): void => {
       e.preventDefault();
       const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
-      setViewport((prev) => ({
-        ...prev,
-        scale: clampZoom(prev.scale * factor),
-      }));
+      zoomAroundCenter(factor);
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => {
       el.removeEventListener('wheel', onWheel);
     };
-  }, []);
+  }, [zoomAroundCenter]);
 
   const handleNodeKeyDown = useCallback(
     (id: number, e: KeyboardEvent<SVGGElement>) => {
@@ -235,6 +306,18 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          className="entity-graph-zoom-btn"
+          aria-label="Focus selected entity"
+          disabled={selectedId === null}
+          onClick={handleFocusSelected}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="6" />
+            <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
           </svg>
         </button>
         <span className="entity-graph-zoom-readout" aria-live="polite">
@@ -290,14 +373,16 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                     className="entity-edge-path"
                     markerEnd={isHighlighted ? 'url(#entity-arrow-active)' : 'url(#entity-arrow)'}
                   />
-                  <text
-                    x={labelX}
-                    y={labelY - 6}
-                    textAnchor="middle"
-                    className="entity-edge-label"
-                  >
-                    {truncateLabel(edge.relation, 20)}
-                  </text>
+                  {isHighlighted || viewport.scale >= 0.45 ? (
+                    <text
+                      x={labelX}
+                      y={labelY - 6}
+                      textAnchor="middle"
+                      className="entity-edge-label"
+                    >
+                      {truncateLabel(edge.relation, 20)}
+                    </text>
+                  ) : null}
                 </g>
               );
             })}

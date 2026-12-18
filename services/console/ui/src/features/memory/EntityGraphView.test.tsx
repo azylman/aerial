@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EntityGraphAPIResponse } from '../../api/types';
 import { useConsoleStore } from '../../store/store';
 import { type FetchMock, json, stubFetch } from '../../test/fetch';
+import { EntityGraphCanvas } from './EntityGraphCanvas';
 import EntityGraphView from './EntityGraphView';
+import { computeEntityGraphLayout, computeNeighborhood } from './graphLayout';
 
 const GRAPH_PAYLOAD: EntityGraphAPIResponse = {
   status: 'ok',
@@ -108,15 +110,13 @@ describe('EntityGraphView', () => {
     expect(screen.getByRole('button', { name: 'Alex (person)' })).toBeTruthy();
   });
 
-  it('selects nodes, displays inspector details, and navigates to neighbor', () => {
+  it('auto-selects default hub, displays inspector details, and navigates to neighbor', () => {
     act(() => {
       useConsoleStore.getState().setEntityGraph(GRAPH_PAYLOAD);
     });
     render(<EntityGraphView />);
 
-    expect(screen.getByText(/Select an entity node/)).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Alex (person)' }));
+    // Default hub (Alex, id 1) is auto-selected on initial render
     expect(screen.getByText('Alex Z')).toBeTruthy();
     expect(screen.getByText('Works in San Francisco')).toBeTruthy();
 
@@ -124,6 +124,187 @@ describe('EntityGraphView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Ayda' }));
     expect(screen.getByText('Little A')).toBeTruthy();
     expect(screen.getByText('Attends Mandarin Toddler program')).toBeTruthy();
+  });
+
+  it('auto-selects highest-degree hub, zooms around container center, and focuses selected node', () => {
+    const hubPayload: EntityGraphAPIResponse = {
+      status: 'ok',
+      entities: [
+        ...GRAPH_PAYLOAD.entities,
+        {
+          id: 3,
+          canonical_name: 'Guidepost',
+          kind: 'org',
+          summary: 'School',
+          source_agent: 'aerial',
+          aliases: ['GP'],
+          facts: [],
+          updated_at: '2026-12-18T00:00:00Z',
+        },
+      ],
+      edges: [
+        ...GRAPH_PAYLOAD.edges,
+        {
+          id: 101,
+          source_entity_id: 2,
+          target_entity_id: 3,
+          source_name: 'Ayda',
+          target_name: 'Guidepost',
+          relation: 'attends',
+          notes: '',
+          updated_at: '2026-12-18T00:00:00Z',
+        },
+      ],
+    };
+
+    act(() => {
+      useConsoleStore.getState().setEntityGraph(hubPayload);
+    });
+    render(<EntityGraphView />);
+
+    // Ayda (id 2) has degree 2 vs degree 1 for Alex and Guidepost, so Ayda is auto-selected.
+    expect(screen.getByText('Little A')).toBeTruthy();
+    expect(screen.getByText('Attends Mandarin Toddler program')).toBeTruthy();
+
+    const viewportGroup = document.querySelector('.entity-graph-svg > g') as SVGGElement;
+    const parseTransform = () => {
+      const raw = viewportGroup.getAttribute('transform') ?? '';
+      const match = /^translate\(([-\d.]+),\s*([-\d.]+)\)\s*scale\(([-\d.]+)\)$/.exec(raw);
+      expect(match).not.toBeNull();
+      return {
+        x: Number.parseFloat(match![1]!),
+        y: Number.parseFloat(match![2]!),
+        scale: Number.parseFloat(match![3]!),
+      };
+    };
+
+    // Zoom in around default container center (400, 260) and verify world center stays anchored.
+    const before = parseTransform();
+    const worldCenterXBefore = (400 - before.x) / before.scale;
+    const worldCenterYBefore = (260 - before.y) / before.scale;
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    const afterIn = parseTransform();
+    expect(afterIn.scale).toBeGreaterThan(before.scale);
+    expect((400 - afterIn.x) / afterIn.scale).toBeCloseTo(worldCenterXBefore, 0);
+    expect((260 - afterIn.y) / afterIn.scale).toBeCloseTo(worldCenterYBefore, 0);
+
+    // Zoom out below 65%, then click Focus selected entity to verify scale bumps to 75%.
+    for (let i = 0; i < 6; i += 1) {
+      fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
+    }
+    const zoomedOut = parseTransform();
+    expect(zoomedOut.scale).toBeLessThan(0.65);
+
+    const focusBtn = screen.getByRole('button', { name: 'Focus selected entity' }) as HTMLButtonElement;
+    expect(focusBtn.disabled).toBe(false);
+    fireEvent.click(focusBtn);
+    const focused = parseTransform();
+    expect(focused.scale).toBeGreaterThanOrEqual(0.75);
+  });
+
+  it('frames large graphs on the default hub, reacts to ResizeObserver before interaction, and hides unhighlighted edge labels when zoomed out', () => {
+    let resizeCallback: ResizeObserverCallback | null = null;
+    const disconnect = vi.fn();
+    class MockResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        resizeCallback = cb;
+      }
+      observe = vi.fn();
+      unobserve = vi.fn();
+      disconnect = disconnect;
+    }
+    vi.stubGlobal('ResizeObserver', MockResizeObserver);
+
+    const largeEntities = Array.from({ length: 60 }, (_, idx) => ({
+      id: idx + 1,
+      canonical_name: `Node ${idx + 1}`,
+      kind: idx % 2 === 0 ? 'person' : 'org',
+      summary: '',
+      source_agent: 'aerial',
+      aliases: [],
+      facts: [],
+      updated_at: '2026-12-18T00:00:00Z',
+    }));
+    const largeEdges = Array.from({ length: 59 }, (_, idx) => ({
+      id: idx + 1,
+      source_entity_id: idx === 0 ? 1 : idx < 30 ? 1 : 2,
+      target_entity_id: idx + 2,
+      source_name: idx < 30 ? 'Node 1' : 'Node 2',
+      target_name: `Node ${idx + 2}`,
+      relation: 'linked_to',
+      notes: '',
+      updated_at: '2026-12-18T00:00:00Z',
+    }));
+
+    act(() => {
+      useConsoleStore.getState().setEntityGraph({
+        status: 'ok',
+        entities: largeEntities,
+        edges: largeEdges,
+      });
+    });
+    render(<EntityGraphView />);
+
+    // Large graph fit scale is < 0.45, so initial viewport centers on default hub at 65% scale.
+    expect(screen.getByText('65%')).toBeTruthy();
+
+    // Trigger ResizeObserver before user interaction: should stay at 65% without throwing.
+    expect(resizeCallback).not.toBeNull();
+    act(() => {
+      resizeCallback?.([], {} as ResizeObserver);
+    });
+    expect(screen.getByText('65%')).toBeTruthy();
+
+    // Reset fit zooms out below 45%: only highlighted edges keep their labels.
+    fireEvent.click(screen.getByRole('button', { name: 'Reset fit' }));
+    const zoomReadout = document.querySelector('.entity-graph-zoom-readout') as HTMLElement;
+    const fitZoom = Number.parseInt(zoomReadout.textContent?.replace('%', '') ?? '0', 10);
+    expect(fitZoom).toBeLessThan(45);
+
+    const renderedLabels = document.querySelectorAll('.entity-edge-label').length;
+    expect(renderedLabels).toBeGreaterThan(0);
+    expect(renderedLabels).toBeLessThan(largeEdges.length);
+
+    // After user interaction (Reset fit), ResizeObserver does not override the user's viewport.
+    act(() => {
+      resizeCallback?.([], {} as ResizeObserver);
+    });
+    expect(Number.parseInt(zoomReadout.textContent?.replace('%', '') ?? '0', 10)).toBe(fitZoom);
+  });
+
+  it('disables Focus selected when selectedId is null, falls back to layout center, and clamps at MAX_ZOOM', () => {
+    const largeEntities = Array.from({ length: 40 }, (_, idx) => ({
+      id: idx + 1,
+      canonical_name: `Node ${idx + 1}`,
+      kind: 'person',
+      summary: '',
+      source_agent: 'aerial',
+      aliases: [],
+      facts: [],
+      updated_at: '2026-12-18T00:00:00Z',
+    }));
+    const layout = computeEntityGraphLayout(largeEntities, []);
+    render(
+      <EntityGraphCanvas
+        layout={layout}
+        selectedId={null}
+        initialFocusId={null}
+        neighborhood={computeNeighborhood(null, [])}
+        focusRequest={null}
+        onSelectEntity={vi.fn()}
+      />,
+    );
+
+    const focusBtn = screen.getByRole('button', { name: 'Focus selected entity' }) as HTMLButtonElement;
+    expect(focusBtn.disabled).toBe(true);
+
+    // Zoom in repeatedly until clamped at MAX_ZOOM (250%)
+    const zoomInBtn = screen.getByRole('button', { name: 'Zoom in' });
+    for (let i = 0; i < 12; i += 1) {
+      fireEvent.click(zoomInBtn);
+    }
+    expect(screen.getByText('250%')).toBeTruthy();
   });
 
   it('filters by kind pill and search input and supports zoom toolbar', () => {

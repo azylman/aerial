@@ -113,11 +113,49 @@ function buildEdgePath(points: readonly { readonly x: number; readonly y: number
   return { path: d, labelX: mid.x, labelY: mid.y };
 }
 
+export function selectDefaultHubEntity(
+  entities: readonly EntityGraphNode[],
+  edges: readonly EntityGraphEdge[],
+): number | null {
+  if (entities.length === 0) {
+    return null;
+  }
+
+  const degree = new Map<number, number>();
+  for (const entity of entities) {
+    degree.set(entity.id, 0);
+  }
+  for (const edge of edges) {
+    if (degree.has(edge.source_entity_id) && degree.has(edge.target_entity_id)) {
+      degree.set(edge.source_entity_id, degree.get(edge.source_entity_id)! + 1);
+      degree.set(edge.target_entity_id, degree.get(edge.target_entity_id)! + 1);
+    }
+  }
+
+  let best = entities[0]!;
+  let bestDegree = degree.get(best.id)!;
+  for (let i = 1; i < entities.length; i += 1) {
+    const candidate = entities[i]!;
+    const candidateDegree = degree.get(candidate.id)!;
+    if (
+      candidateDegree > bestDegree ||
+      (candidateDegree === bestDegree && candidate.facts.length > best.facts.length) ||
+      (candidateDegree === bestDegree &&
+        candidate.facts.length === best.facts.length &&
+        candidate.id < best.id)
+    ) {
+      best = candidate;
+      bestDegree = candidateDegree;
+    }
+  }
+  return best.id;
+}
+
 const MAX_DAGRE_NODES = 24;
-const RING_RADIUS_STEP = 280;
-const NODE_ARC_SPACING = 228;
-const GRID_COL_GAP = 36;
-const GRID_ROW_GAP = 32;
+const RING_RADIUS_STEP = 210;
+const NODE_ARC_SPACING = 205;
+const GRID_COL_GAP = 24;
+const GRID_ROW_GAP = 20;
 const LAYOUT_MARGIN = 40;
 
 function computeRadialGridLayout(
