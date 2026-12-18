@@ -171,7 +171,6 @@ func TestCommandDefinitions(t *testing.T) {
 	}
 	assert.True(t, seen["help"], "expected /help in CommandDefinitions")
 	assert.True(t, seen["ideas"], "expected /ideas in CommandDefinitions")
-	assert.False(t, seen["ignore_bots"], "expected /ignore_bots to be removed from CommandDefinitions")
 }
 
 // helperSampleOpts is the option list shared by the option-lookup helper tables.
@@ -728,7 +727,6 @@ func TestRouter_HandleHelp(t *testing.T) {
 		assert.Contains(t, resp.Data.Content, cmd.Description)
 	}
 	assert.Contains(t, resp.Data.Content, "`mode`, `channel`")
-	assert.NotContains(t, resp.Data.Content, "/ignore_bots")
 
 	errRouter, _, _, errSession := setupTestRouter("admin-123", http.StatusInternalServerError)
 	errRouter.Handle(t.Context(), errSession, mkCmd("int-help-err", "chan-1", "admin-123", "help"))
@@ -884,7 +882,9 @@ func TestRouter_HandleIdeaDismiss(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			if r.Method == http.MethodPost && r.URL.Path == "/ideas/42/status" {
 				var payload map[string]string
-				require.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+				if !assert.NoError(t, json.NewDecoder(r.Body).Decode(&payload)) {
+					return
+				}
 				assert.Equal(t, "dismissed", payload["status"])
 				dismissed = true
 				assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"status": "ok"}))

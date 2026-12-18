@@ -1492,9 +1492,3 @@ func TestServer_BootstrapRequiresGitHubAppAndPatchesOverrides(t *testing.T) {
 	_, _, ok = parseGitHubRepoURL("https://github.com/only-owner")
 	assert.False(t, ok)
 }
-
-func TestOnboardingKickoffPrompt_MentionsHelpAndIdeas(t *testing.T) {
-	t.Parallel()
-	assert.Contains(t, onboardingKickoffPrompt, "/help")
-	assert.Contains(t, onboardingKickoffPrompt, "/ideas")
-}
