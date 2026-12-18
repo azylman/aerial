@@ -20,11 +20,14 @@ import (
 )
 
 const (
-	maxDailyCuratedIdeas = 3
-	curatedIdeaTTL       = 14 * 24 * time.Hour
-	ideasRecentTurnLimit = 30
-	ideasRecentFactLimit = 25
-	ideasEntityLimit     = 25
+	maxDailyCuratedIdeas    = 3
+	curatedIdeaTTL          = 14 * 24 * time.Hour
+	ideasRecentTurnLimit    = 30
+	ideasRecentFactLimit    = 25
+	ideasEntityLimit        = 25
+	ideasActiveLimit        = 15
+	minIdeaFeasibilityScore = 0.5
+	minIdeaFitScore         = 0.6
 )
 
 type curatedIdeaCandidate struct {
@@ -80,7 +83,12 @@ func CurateDailyIdeas(ctx context.Context, s store.Store, llmFunc LLMClientFunc,
 		return 0, nil
 	}
 
-	prompt, sig := buildCurateIdeasPrompt(targetAgent, turns, facts, entities)
+	activeIdeas, err := s.ListActiveCuratedIdeas(ctx, targetAgent, ideasActiveLimit)
+	if err != nil {
+		return 0, oops.In(errDomain).Wrapf(err, "failed to list active curated ideas")
+	}
+
+	prompt, sig := buildCurateIdeasPrompt(targetAgent, turns, facts, entities, activeIdeas)
 	llmKey := dreamLLMKey("coven:ideas:"+targetAgent+":"+hash16(sig), dreamKeyAttemptFrom(ctx))
 	rawResp, err := llmFunc(withLLMKey(ctx, llmKey), prompt)
 	if err != nil {
@@ -111,13 +119,18 @@ func persistCuratedIdeas(ctx context.Context, s store.Store, targetAgent string,
 		if title == "" || summary == "" {
 			continue
 		}
+		feasibility := clampUnitScore(cand.FeasibilityScore)
+		fit := clampUnitScore(cand.FitScore)
+		if feasibility < minIdeaFeasibilityScore || fit < minIdeaFitScore {
+			continue
+		}
 		idea := store.CuratedIdea{
 			Agent:            targetAgent,
 			Title:            title,
 			Summary:          summary,
 			Rationale:        strings.TrimSpace(cand.Rationale),
-			FeasibilityScore: clampUnitScore(cand.FeasibilityScore),
-			FitScore:         clampUnitScore(cand.FitScore),
+			FeasibilityScore: feasibility,
+			FitScore:         fit,
 			NoveltyScore:     clampUnitScore(cand.NoveltyScore),
 			DedupHash:        ideaDedupHash(title),
 			ExpiresAt:        expiresAt,
@@ -147,14 +160,33 @@ func ideaDedupHash(title string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func buildCurateIdeasPrompt(agent string, turns []store.Message, facts []store.Fact, entities []store.EntityConsolidationItem) (string, string) {
+func buildCurateIdeasPrompt(agent string, turns []store.Message, facts []store.Fact, entities []store.EntityConsolidationItem, activeIdeas []store.CuratedIdea) (string, string) {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "You are curating up to %d high-signal, actionable ideas for assistant %q's user to browse on demand via /ideas.\n", maxDailyCuratedIdeas, agent)
-	sb.WriteString("Ground each idea in the recent conversations, stored facts, and entities below. Score each idea from 0.0 to 1.0 on feasibility_score, fit_score, and novelty_score.\n")
+	fmt.Fprintf(&sb, "You are curating 0 to %d concrete, actionable things assistant %q could build, automate, research, or do for the user to browse on demand via /ideas.\n", maxDailyCuratedIdeas, agent)
+	sb.WriteString("Quality over quota: if there is no genuinely high-signal opportunity today, return {\"ideas\":[]}.\n\n")
+	sb.WriteString("Grounding & Exclusions:\n")
+	sb.WriteString("- Ground every idea in specific evidence from the recent turns, stored facts, or entities below.\n")
+	sb.WriteString("- Forbid generic productivity advice, vague self-help, tasks already completed or cancelled, and light paraphrases of Already Active Ideas.\n\n")
+	sb.WriteString("Field Expectations:\n")
+	sb.WriteString("- title: short, scannable, action-oriented (<= 8 words).\n")
+	sb.WriteString("- summary: 1-2 sentences describing what the assistant will build or do and deliver.\n")
+	sb.WriteString("- rationale: 1 sentence citing the concrete context signal that motivated it.\n\n")
+	sb.WriteString("Scoring Rubrics (0.0 to 1.0):\n")
+	sb.WriteString("- feasibility_score: 1.0 = executable end-to-end with available tools/context; 0.5 = needs one quick user input; <= 0.3 = speculative or blocked.\n")
+	sb.WriteString("- fit_score: 1.0 = directly addresses an active pain point, recurring routine, or current interest; 0.5 = plausible nice-to-have; <= 0.3 = generic.\n")
+	sb.WriteString("- novelty_score: 1.0 = fresh proactive connection not already asked for or listed; 0.5 = useful next step; <= 0.3 = restates existing or done work.\n\n")
 	sb.WriteString("Return ONLY a JSON object with this schema:\n")
 	sb.WriteString(`{"ideas":[{"title":"...","summary":"...","rationale":"...","feasibility_score":0.8,"fit_score":0.9,"novelty_score":0.7}]}` + "\n\n")
 
 	var sigParts []string
+	if len(activeIdeas) > 0 {
+		sb.WriteString("Already Active Ideas (do not repeat or lightly paraphrase):\n")
+		for _, idea := range activeIdeas {
+			sigParts = append(sigParts, "i:"+strconv.FormatInt(idea.ID, 10))
+			fmt.Fprintf(&sb, "- %s: %s\n", idea.Title, truncateDreamText(idea.Summary, 160))
+		}
+		sb.WriteString("\n")
+	}
 	if len(turns) > 0 {
 		sb.WriteString("Recent Turns:\n")
 		for _, m := range turns {

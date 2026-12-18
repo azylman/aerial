@@ -180,8 +180,8 @@ func TestCurateDailyIdeas_ExpiresDedupesAndCapsAtThree(t *testing.T) {
 		return `{"ideas":[
 			{"title":"Power Dashboard","summary":"Add daily kWh chart","rationale":"Matches homelab interest","feasibility_score":0.9,"fit_score":0.95,"novelty_score":0.7},
 			{"title":"Backup Drill","summary":"Schedule quarterly restore test","rationale":"Improves resilience","feasibility_score":0.8,"fit_score":0.85,"novelty_score":0.6},
-			{"title":"Alert Digest","summary":"Group non-critical alerts","rationale":"Reduces noise","feasibility_score":1.5,"fit_score":-0.2,"novelty_score":0.5},
-			{"title":"Fourth Idea Ignored","summary":"Should be capped","rationale":"Over cap","feasibility_score":0.5,"fit_score":0.5,"novelty_score":0.5}
+			{"title":"Alert Digest","summary":"Group non-critical alerts","rationale":"Reduces noise","feasibility_score":1.5,"fit_score":0.7,"novelty_score":-0.2},
+			{"title":"Fourth Idea Ignored","summary":"Should be capped","rationale":"Over cap","feasibility_score":0.8,"fit_score":0.8,"novelty_score":0.5}
 		]}`, nil
 	}
 
@@ -199,7 +199,57 @@ func TestCurateDailyIdeas_ExpiresDedupesAndCapsAtThree(t *testing.T) {
 		require.LessOrEqual(t, idea.FeasibilityScore, 1.0)
 		require.GreaterOrEqual(t, idea.FitScore, 0.0)
 		require.LessOrEqual(t, idea.FitScore, 1.0)
+		require.GreaterOrEqual(t, idea.NoveltyScore, 0.0)
+		require.LessOrEqual(t, idea.NoveltyScore, 1.0)
 	}
+}
+
+func TestBuildCurateIdeasPrompt_IncludesRubricsAndActiveIdeas(t *testing.T) {
+	t.Parallel()
+	turns := []store.Message{{RowID: 11, Content: "Check UPS battery", ResponseText: "Battery at 92%"}}
+	facts := []store.Fact{{ID: 22, FactText: "Home lab runs on k3s"}}
+	entities := []store.EntityConsolidationItem{{ID: 33, CanonicalName: "UPS", Kind: "device", Summary: "Rack battery backup"}}
+	active := []store.CuratedIdea{{ID: 44, Title: "UPS Runtime Chart", Summary: "Plot weekly battery load and runtime."}}
+
+	promptWithoutActive, sigWithoutActive := buildCurateIdeasPrompt("aerial", turns, facts, entities, nil)
+	assert.NotContains(t, promptWithoutActive, "Already Active Ideas (do not repeat or lightly paraphrase):")
+
+	prompt, sig := buildCurateIdeasPrompt("aerial", turns, facts, entities, active)
+	assert.Contains(t, prompt, "0 to 3 concrete, actionable things")
+	assert.Contains(t, prompt, "build, automate, research, or do")
+	assert.Contains(t, prompt, `{"ideas":[]}`)
+	assert.Contains(t, prompt, "feasibility_score:")
+	assert.Contains(t, prompt, "fit_score:")
+	assert.Contains(t, prompt, "novelty_score:")
+	assert.Contains(t, prompt, "Already Active Ideas (do not repeat or lightly paraphrase):")
+	assert.Contains(t, prompt, "UPS Runtime Chart: Plot weekly battery load and runtime.")
+	assert.Contains(t, sig, "i:44")
+	assert.NotEqual(t, sigWithoutActive, sig)
+}
+
+func TestPersistCuratedIdeas_QualityFloor(t *testing.T) {
+	t.Parallel()
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	ctx := t.Context()
+	now := time.Now().UTC()
+
+	candidates := []curatedIdeaCandidate{
+		{Title: "Low Feasibility", Summary: "Should be dropped", FeasibilityScore: 0.49, FitScore: 0.9, NoveltyScore: 0.8},
+		{Title: "Low Fit", Summary: "Should be dropped", FeasibilityScore: 0.9, FitScore: 0.59, NoveltyScore: 0.8},
+		{Title: "Negative Fit", Summary: "Should be dropped after clamp", FeasibilityScore: 0.8, FitScore: -0.2, NoveltyScore: 0.8},
+		{Title: "Boundary Pass", Summary: "Exact threshold passes", FeasibilityScore: 0.5, FitScore: 0.6, NoveltyScore: 0.5},
+		{Title: "High Signal", Summary: "Strong candidate", FeasibilityScore: 0.9, FitScore: 0.85, NoveltyScore: 0.8},
+	}
+
+	stored := persistCuratedIdeas(ctx, s, "aerial", now, candidates)
+	require.Equal(t, 2, stored)
+
+	active, err := s.ListActiveCuratedIdeas(ctx, "aerial", 10)
+	require.NoError(t, err)
+	require.Len(t, active, 2)
+	titles := []string{active[0].Title, active[1].Title}
+	assert.ElementsMatch(t, []string{"Boundary Pass", "High Signal"}, titles)
 }
 
 func TestCovenDreamer_Version0VsVersion2ReplayAndRateLimits(t *testing.T) {
@@ -521,5 +571,5 @@ func TestDreamPasses_InvalidInputsAndClosedStore(t *testing.T) {
 			PruneAliases: []entityAliasPruneAction{{EntityID: 1, Alias: "bro"}},
 		},
 	))
-	assert.Zero(t, persistCuratedIdeas(ctx, s, "aerial", time.Now().UTC(), []curatedIdeaCandidate{{Title: "T", Summary: "S"}}))
+	assert.Zero(t, persistCuratedIdeas(ctx, s, "aerial", time.Now().UTC(), []curatedIdeaCandidate{{Title: "T", Summary: "S", FeasibilityScore: 0.8, FitScore: 0.8}}))
 }
