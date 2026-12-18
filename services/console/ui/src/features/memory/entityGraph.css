@@ -460,6 +460,11 @@
 }
 
 @media (max-width: 900px) {
+  .entity-graph-view .results-telemetry-bar {
+    flex-wrap: wrap;
+    gap: 0.35rem 0.75rem;
+  }
+
   .entity-graph-workspace,
   .entity-graph-loading {
     grid-template-columns: minmax(0, 1fr);
