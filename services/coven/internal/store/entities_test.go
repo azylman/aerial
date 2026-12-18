@@ -674,3 +674,69 @@ func TestSQLStore_EntityClosenessAndConsolidation(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, emptyItems)
 }
+
+func TestSQLStore_MergeDuplicateEntityEdges(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := NewSQLStore(newTestDB(t))
+
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Entities: []EntityUpsertInput{
+			{CanonicalName: "Alice", Kind: "person"},
+			{CanonicalName: "Bob", Kind: "person"},
+		},
+		Edges: []EntityEdgeUpsertInput{
+			{SourceName: "Alice", TargetName: "Bob", Relation: "friend", Notes: "from #lounge"},
+			{SourceName: "Alice", TargetName: "Bob", Relation: "close_friend", Notes: "co-worker"},
+			{SourceName: "Alice", TargetName: "Bob", Relation: "pal", Notes: "old note"},
+		},
+	}))
+
+	snap, err := s.GetEntityGraphSnapshot(ctx)
+	require.NoError(t, err)
+	require.Len(t, snap.Edges, 3)
+
+	var keepID int64
+	var dropIDs []int64
+	for _, e := range snap.Edges {
+		if e.Relation == "friend" {
+			keepID = e.ID
+		} else {
+			dropIDs = append(dropIDs, e.ID)
+		}
+	}
+	require.Positive(t, keepID)
+	require.Len(t, dropIDs, 2)
+
+	// Invalid keepID returns an error.
+	assert.Error(t, s.MergeDuplicateEntityEdges(ctx, 0, dropIDs, "merged"))
+
+	// No-op when dropIDs only contains keepID or non-positive IDs.
+	require.NoError(t, s.MergeDuplicateEntityEdges(ctx, keepID, []int64{keepID, 0, -5}, "ignored"))
+	snapNoop, err := s.GetEntityGraphSnapshot(ctx)
+	require.NoError(t, err)
+	assert.Len(t, snapNoop.Edges, 3)
+
+	// Merge duplicate edges atomically (also filters out keepID/non-positive/duplicate drop IDs).
+	require.NoError(t, s.MergeDuplicateEntityEdges(ctx, keepID, []int64{keepID, 0, dropIDs[0], dropIDs[0], dropIDs[1]}, "from #lounge; co-worker"))
+
+	after, err := s.GetEntityGraphSnapshot(ctx)
+	require.NoError(t, err)
+	require.Len(t, after.Edges, 1)
+	assert.Equal(t, keepID, after.Edges[0].ID)
+	assert.Equal(t, "friend", after.Edges[0].Relation)
+	assert.Equal(t, "from #lounge; co-worker", after.Edges[0].Notes)
+
+	// Nil store and closed DB error paths.
+	var nilStore *SQLStore
+	assert.Error(t, nilStore.MergeDuplicateEntityEdges(ctx, keepID, dropIDs, "x"))
+	closedDB := newTestDB(t)
+	require.NoError(t, closedDB.Close())
+	assert.Error(t, NewSQLStore(closedDB).MergeDuplicateEntityEdges(ctx, keepID, dropIDs, "x"))
+
+	// Missing table exercises UPDATE error and transaction rollback.
+	brokenDB := newTestDB(t)
+	_, err = brokenDB.ExecContext(ctx, `DROP TABLE entity_edges`)
+	require.NoError(t, err)
+	assert.Error(t, NewSQLStore(brokenDB).MergeDuplicateEntityEdges(ctx, keepID, dropIDs, "x"))
+}

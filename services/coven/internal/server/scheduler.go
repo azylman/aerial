@@ -602,7 +602,7 @@ type dreamAttemptState struct {
 	IdeasRLAttempt     int `json:"ideas_rl_attempt,omitempty"`
 }
 
-const currentDreamVersion = 2
+const currentDreamVersion = 3
 
 func isRateLimitTerminalError(err error) bool {
 	if err == nil {
@@ -619,7 +619,7 @@ func isRateLimitTerminalError(err error) bool {
 
 // DreamRequest is the Dream payload. Due is the token the scheduling handler stored; a legacy
 // empty payload decodes to Due 0, which matches an object that never stored a token.
-// Version gates replay-safe rollout of new journaled steps (Version >= 2 enables the 4 daily passes).
+// Version gates replay-safe rollout of new journaled steps (Version >= 2 enables the 4 daily passes; Version >= 3 enables deterministic entity edge consolidation).
 type DreamRequest struct {
 	Due            int64 `json:"due,omitempty"`
 	IngestEmails   bool  `json:"ingest_emails,omitempty"`
@@ -837,9 +837,19 @@ func (d *CovenDreamer) Dream(ctx restate.ObjectContext, req DreamRequest) error 
 		return d.runConsolidateSkills(withDreamKeyAttempt(stepCtx, attemptState.SkillsRLAttempt))
 	}, restate.WithName("consolidate-skills"))
 
-	var entitiesErr, alignmentErr, auditErr, ideasErr error
+	var entitiesErr, alignmentErr, auditErr, ideasErr, edgesErr error
 	if req.Version >= 2 {
 		entitiesErr, alignmentErr, auditErr, ideasErr = d.runV2DreamPasses(ctx, stack, attemptState)
+	}
+	if req.Version >= 3 {
+		_, edgesErr = restatekit.RunInSpan(ctx, "coven.dreamer.consolidate_entity_edges", func(stepCtx context.Context, _ restate.RunContext) (int, error) {
+			if d.worker == nil || d.worker.store == nil || d.worker.ollama == nil {
+				return 0, nil
+			}
+			return runDreamPass(stepCtx, "coven.consolidate_entity_edges", "Entity edge consolidation", func(sctx context.Context) (int, error) {
+				return ConsolidateEntityEdges(sctx, d.worker.store, d.worker.ollama)
+			})
+		}, restate.WithName("consolidate-entity-edges"))
 	}
 	if isRateLimitTerminalError(factsErr) {
 		nextAttemptState.FactsRLAttempt++
@@ -859,7 +869,7 @@ func (d *CovenDreamer) Dream(ctx restate.ObjectContext, req DreamRequest) error 
 	if nextAttemptState != attemptState {
 		restate.Set(ctx, dreamAttemptStateKey, nextAttemptState)
 	}
-	runErr := errors.Join(factsErr, skillsErr, entitiesErr, alignmentErr, auditErr, ideasErr)
+	runErr := errors.Join(factsErr, skillsErr, entitiesErr, alignmentErr, auditErr, ideasErr, edgesErr)
 	if runErr != nil {
 		RecordOperation("consolidate", "error", 0)
 		log.Printf("[coven-dreamer] ERROR: consolidation failed terminally for stack %s: %v", stack, runErr)

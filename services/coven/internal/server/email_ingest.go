@@ -138,6 +138,7 @@ const fullExtractionJSONSchema = `Output ONLY a valid JSON object matching this 
   ]
 }
 If nothing durable is present, return {"facts":[],"entity_updates":[]}.
+For each edge, use a short, atomic snake_case relation label (never compound phrasings like "friend_and_peer") and put extra nuance in "notes".
 
 `
 

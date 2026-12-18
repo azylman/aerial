@@ -207,7 +207,7 @@ SECURITY RULES:
 
 EXTRACTION RULES:
 - Extract durable recurring household routines, weekly schedules, or ongoing commitments into "facts" (up to 5 durable facts).
-- Extract small-group attendees and their relationship context into "entity_updates" (canonical_name, kind, summary, aliases, edges, facts).
+- Extract small-group attendees and their relationship context into "entity_updates" (canonical_name, kind, summary, aliases, edges, facts). Use a short, atomic snake_case relation label per edge (never compound phrasings like "friend_and_peer") and put extra nuance in "notes".
 - NEVER extract ephemeral one-off appointments, transient reminders, or single-occurrence logistics.
 - NEVER emit reinforced_ids, proactive_preferences, or procedural_candidates.
 
