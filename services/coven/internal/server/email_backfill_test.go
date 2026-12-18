@@ -602,7 +602,7 @@ func TestCovenEmailBackfill_BatchLimitAndUnconfiguredGuards(t *testing.T) {
 	assert.Equal(t, "tok-next", res.NextPageToken)
 	assert.Empty(t, res.Candidates)
 
-	// BatchLimit truncation + extractRes.Failed continues cleanly.
+	// BatchLimit=1 with a permanently failing first thread makes progress to the second thread and completes.
 	batchClient := &backfillStubEmailClient{
 		searchFunc: func(_, _ string) ([]EmailMessageHeader, string, error) {
 			return []EmailMessageHeader{
@@ -610,7 +610,10 @@ func TestCovenEmailBackfill_BatchLimitAndUnconfiguredGuards(t *testing.T) {
 				{MessageID: "m2", ThreadID: "th-second", From: "user@example.com", Date: now.Add(-time.Minute)},
 			}, "", nil
 		},
-		threadErrs: map[string]error{"th-fail": errors.New("temporary fetch failure")},
+		threadErrs: map[string]error{"th-fail": errors.New("permanent fetch failure")},
+		threads: map[string]*EmailThread{
+			"th-second": {ThreadID: "th-second", Messages: []EmailThreadMessage{{From: "user@example.com", Body: "Second thread"}}},
+		},
 	}
 	batchBF := NewCovenEmailBackfill(NewWorker(WorkerConfig{
 		Store:       store.NewSQLStore(newTestDB(t)),
@@ -622,13 +625,40 @@ func TestCovenEmailBackfill_BatchLimitAndUnconfiguredGuards(t *testing.T) {
 		},
 		LLMClient: func(_ context.Context, _ string) (string, error) { return `{"facts":[]}`, nil },
 	}))
+	includePrimary := false
 	h := newBackfillHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
-	st, err := batchBF.Start(h.ObjCtx, StartBackfillRequest{Days: 3, WindowDays: 3, BatchLimit: 1, PaceSeconds: 10})
+	st, err := batchBF.Start(h.ObjCtx, StartBackfillRequest{
+		Days:           3,
+		WindowDays:     3,
+		BatchLimit:     1,
+		IncludePrimary: &includePrimary,
+		PaceSeconds:    10,
+	})
 	require.NoError(t, err)
-	require.NoError(t, batchBF.Step(h.ObjCtx, StepBackfillRequest{RunID: st.RunID}))
 
-	after, err := batchBF.Status(h.ObjCtx, StatusBackfillRequest{})
+	// Step 1: th-fail fails, is recorded in seen so it doesn't stall the page.
+	require.NoError(t, batchBF.Step(h.ObjCtx, StepBackfillRequest{RunID: st.RunID}))
+	after1, err := batchBF.Status(h.ObjCtx, StatusBackfillRequest{})
 	require.NoError(t, err)
-	assert.True(t, after.Active)
-	assert.Equal(t, 0, after.ThreadsProcessed)
+	assert.True(t, after1.Active)
+	assert.Equal(t, 0, after1.ThreadsProcessed)
+	assert.Equal(t, 1, after1.SeenThreadCount)
+
+	// Step 2: skips th-fail, processes th-second, and completes cleanly.
+	require.NoError(t, batchBF.Step(h.ObjCtx, StepBackfillRequest{RunID: st.RunID}))
+	after2, err := batchBF.Status(h.ObjCtx, StatusBackfillRequest{})
+	require.NoError(t, err)
+	assert.False(t, after2.Active)
+	assert.Equal(t, 1, after2.ThreadsProcessed)
+	assert.Equal(t, 0, after2.SeenThreadCount)
+
+	// Seen-cap eviction keeps map bounded at maxBackfillSeenThreads while always tracking new threads.
+	fullSeen := make(map[string]string, maxBackfillSeenThreads)
+	for i := range maxBackfillSeenThreads {
+		fullSeen[fmt.Sprintf("th-%05d", i)] = "m"
+	}
+	recordBackfillSeenThread(fullSeen, "th-new", "m-new")
+	assert.Len(t, fullSeen, maxBackfillSeenThreads)
+	assert.Equal(t, "m-new", fullSeen["th-new"])
+	assert.NotContains(t, fullSeen, "th-00000")
 }

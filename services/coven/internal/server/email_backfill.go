@@ -372,6 +372,7 @@ func (b *CovenEmailBackfill) processBackfillBatch(
 			return true, nil
 		}
 		if extractRes.Failed {
+			recordBackfillSeenThread(seen, cand.ThreadID, cand.LatestMessageID)
 			continue
 		}
 		if !extractRes.Skipped {
@@ -379,12 +380,25 @@ func (b *CovenEmailBackfill) processBackfillBatch(
 			dreamer.reconcileEmailFacts(ctx, stack, cand.ThreadID, sourceThreadID, extractRes.Facts)
 			dreamer.upsertEmailEntities(ctx, stack, cand, sourceThreadID, extractRes.EntityUpdates, extractRes.Matched)
 		}
-		if len(seen) < maxBackfillSeenThreads {
-			seen[cand.ThreadID] = cand.LatestMessageID
-		}
+		recordBackfillSeenThread(seen, cand.ThreadID, cand.LatestMessageID)
 		state.ThreadsProcessed++
 	}
 	return false, nil
+}
+
+func recordBackfillSeenThread(seen map[string]string, threadID, msgID string) {
+	if _, exists := seen[threadID]; !exists && len(seen) >= maxBackfillSeenThreads {
+		var evictKey string
+		for k := range seen {
+			if evictKey == "" || k < evictKey {
+				evictKey = k
+			}
+		}
+		if evictKey != "" {
+			delete(seen, evictKey)
+		}
+	}
+	seen[threadID] = msgID
 }
 
 func (b *CovenEmailBackfill) searchBackfillWindow(ctx context.Context, state EmailBackfillState, seen map[string]string) (backfillWindowSearchResult, error) {
