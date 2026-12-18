@@ -238,6 +238,8 @@ func TestK8sManifests(t *testing.T) {
 	t.Run("flux_notification_cross_references", testFluxNotificationCrossReferences)
 
 	t.Run("db_migrate_layer_and_args", testDBMigrateLayerAndArgs)
+
+	t.Run("fresh_deploy_and_wizard_rbac", testFreshDeployAndWizardRBAC)
 }
 
 type k8sResourceKey struct {
@@ -1298,4 +1300,157 @@ func testDBMigrateLayerAndArgs(t *testing.T) {
 		}
 	}
 	require.True(t, foundJob, "Job/db-migrate must be defined in k8s/migrate/db-migrate.yaml")
+}
+
+func decodeYAMLDocs[T any](t *testing.T, rel string) []T {
+	t.Helper()
+	path := resolveK8sFile(rel)
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err, "read %s", path)
+
+	var docs []T
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	for {
+		var doc T
+		decErr := dec.Decode(&doc)
+		if errors.Is(decErr, io.EOF) {
+			break
+		}
+		require.NoError(t, decErr, "decode %s", path)
+		docs = append(docs, doc)
+	}
+	return docs
+}
+
+type freshDeployContainerDoc struct {
+	Name string `yaml:"name"`
+	Env  []struct {
+		Name  string `yaml:"name"`
+		Value string `yaml:"value"`
+	} `yaml:"env"`
+	EnvFrom []struct {
+		SecretRef struct {
+			Name     string `yaml:"name"`
+			Optional bool   `yaml:"optional"`
+		} `yaml:"secretRef"`
+	} `yaml:"envFrom"`
+}
+
+type freshDeployDoc struct {
+	Kind     string `yaml:"kind"`
+	Metadata struct {
+		Name      string `yaml:"name"`
+		Namespace string `yaml:"namespace"`
+	} `yaml:"metadata"`
+	Spec struct {
+		Template struct {
+			Spec struct {
+				Containers []freshDeployContainerDoc `yaml:"containers"`
+			} `yaml:"spec"`
+		} `yaml:"template"`
+	} `yaml:"spec"`
+	Rules []struct {
+		APIGroups     []string `yaml:"apiGroups"`
+		Resources     []string `yaml:"resources"`
+		ResourceNames []string `yaml:"resourceNames"`
+		Verbs         []string `yaml:"verbs"`
+	} `yaml:"rules"`
+}
+
+func testFreshDeployAndWizardRBAC(t *testing.T) {
+	t.Parallel()
+	coreDocs := decodeYAMLDocs[freshDeployDoc](t, "core-services.yaml")
+	assertGitSyncAppIDDefaults(t)
+	assertCovenOptionalSecret(t, coreDocs)
+	assertWizardExternalSecretsRBAC(t, coreDocs)
+}
+
+func assertGitSyncAppIDDefaults(t *testing.T) {
+	t.Helper()
+	gitSyncDocs := decodeYAMLDocs[freshDeployDoc](t, "git-sync-daemonset.yaml")
+	checked := map[string]bool{}
+	for _, doc := range gitSyncDocs {
+		if doc.Kind != "DaemonSet" || doc.Metadata.Name != "git-sync-node" {
+			continue
+		}
+		for _, c := range doc.Spec.Template.Spec.Containers {
+			if c.Name != "git-sync-aerial" && c.Name != "git-sync-aerial-config" {
+				continue
+			}
+			checked[c.Name] = true
+			envMap := make(map[string]string, len(c.Env))
+			for _, e := range c.Env {
+				envMap[e.Name] = e.Value
+			}
+			require.Equal(t, `${quote:="}${GITHUB_APP_ID:=0}${quote:="}`, envMap["GITSYNC_GITHUB_APP_APPLICATION_ID"], "container %s must default GITHUB_APP_ID to 0", c.Name)
+			require.Equal(t, `${quote:="}${GITHUB_APP_INSTALLATION_ID:=0}${quote:="}`, envMap["GITSYNC_GITHUB_APP_INSTALLATION_ID"], "container %s must default GITHUB_APP_INSTALLATION_ID to 0", c.Name)
+		}
+	}
+	require.True(t, checked["git-sync-aerial"], "git-sync-aerial container not found")
+	require.True(t, checked["git-sync-aerial-config"], "git-sync-aerial-config container not found")
+}
+
+func assertCovenOptionalSecret(t *testing.T, coreDocs []freshDeployDoc) {
+	t.Helper()
+	for _, doc := range coreDocs {
+		if doc.Kind != "Deployment" || doc.Metadata.Name != "coven" {
+			continue
+		}
+		for _, c := range doc.Spec.Template.Spec.Containers {
+			if c.Name != "coven" {
+				continue
+			}
+			for _, ef := range c.EnvFrom {
+				if ef.SecretRef.Name == "coven-secret" {
+					require.True(t, ef.SecretRef.Optional, "coven envFrom secretRef coven-secret must be optional: true")
+					return
+				}
+			}
+		}
+	}
+	require.Fail(t, "coven-secret envFrom entry not found on Deployment/coven")
+}
+
+func extractWizardExternalSecrets(t *testing.T, rel string, docs []freshDeployDoc) []string {
+	t.Helper()
+	for _, doc := range docs {
+		if doc.Kind != "Role" || doc.Metadata.Name != "setup-wizard" || doc.Metadata.Namespace != "default" {
+			continue
+		}
+		for _, r := range doc.Rules {
+			if slices.Equal(r.APIGroups, []string{"external-secrets.io"}) && slices.Equal(r.Resources, []string{"externalsecrets"}) {
+				require.Equal(t, []string{"get", "patch"}, r.Verbs, "%s Role/setup-wizard externalsecrets verbs", rel)
+				return r.ResourceNames
+			}
+		}
+	}
+	require.Fail(t, "Role/setup-wizard externalsecrets rule not found", "file=%s", rel)
+	return nil
+}
+
+func assertWizardExternalSecretsRBAC(t *testing.T, coreDocs []freshDeployDoc) {
+	t.Helper()
+	wantExternalSecrets := []string{
+		"tailscale-funnel-secret",
+		"egress-proxy-oauth-secret",
+		"eri-secret",
+		"synapse-secret",
+		"git-sync-secret",
+		"coven-secret",
+		"vanadis-secret",
+		"discord-mcp-secret",
+		"setup-wizard-github-app",
+		"shared-secrets",
+		"google-mcp-secret",
+		"bsky-mcp-secret",
+		"prospera-secret",
+	}
+
+	bootstrapRel := filepath.Join("bootstrap", "setup-wizard.yaml")
+	bootstrapDocs := decodeYAMLDocs[freshDeployDoc](t, bootstrapRel)
+	bootstrapNames := extractWizardExternalSecrets(t, bootstrapRel, bootstrapDocs)
+	coreNames := extractWizardExternalSecrets(t, "core-services.yaml", coreDocs)
+
+	require.Equal(t, wantExternalSecrets, bootstrapNames, "bootstrap Role/setup-wizard externalsecrets resourceNames")
+	require.Equal(t, bootstrapNames, coreNames, "core Role/setup-wizard externalsecrets resourceNames must match bootstrap")
 }
