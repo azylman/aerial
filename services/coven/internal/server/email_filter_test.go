@@ -349,3 +349,155 @@ func TestDeduplicateAndRankEmailThreads(t *testing.T) {
 	capped := DeduplicateAndRankEmailThreads(sent, inbox, seen, 2)
 	assert.Len(t, capped, 2)
 }
+
+func TestAppendExcludedSentDomainsQuery(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		base     string
+		excluded []string
+		want     string
+	}{
+		{
+			name:     "empty excluded list preserves base query",
+			base:     "in:sent newer_than:7d",
+			excluded: nil,
+			want:     "in:sent newer_than:7d",
+		},
+		{
+			name:     "appends normalized domains and skips empty or whitespace entries",
+			base:     "in:sent newer_than:7d",
+			excluded: []string{"  Frames.Example.COM ", "", "   ", "bad domain.example", "upload.example.org"},
+			want:     "in:sent newer_than:7d -to:frames.example.com -to:upload.example.org",
+		},
+		{
+			name:     "empty base query",
+			base:     "  ",
+			excluded: []string{"frames.example.com"},
+			want:     "-to:frames.example.com",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, AppendExcludedSentDomainsQuery(tc.base, tc.excluded))
+		})
+	}
+}
+
+func TestShouldDropSentThread(t *testing.T) {
+	t.Parallel()
+
+	excluded := []string{"frames.example.com"}
+
+	tests := []struct {
+		name     string
+		thread   *EmailThread
+		excluded []string
+		want     bool
+	}{
+		{
+			name: "single excluded recipient dropped",
+			thread: &EmailThread{
+				ThreadID: "th-1",
+				Messages: []EmailThreadMessage{
+					{From: "user@example.com", To: "Photo Frame <album@frames.example.com>", Cc: "[not present in Gmail response]"},
+				},
+			},
+			excluded: excluded,
+			want:     true,
+		},
+		{
+			name: "subdomain match dropped",
+			thread: &EmailThread{
+				ThreadID: "th-2",
+				Messages: []EmailThreadMessage{
+					{From: "user@example.com", To: "upload@send.frames.example.com"},
+				},
+			},
+			excluded: excluded,
+			want:     true,
+		},
+		{
+			name: "mixed excluded and real recipient kept",
+			thread: &EmailThread{
+				ThreadID: "th-3",
+				Messages: []EmailThreadMessage{
+					{From: "user@example.com", To: "album@frames.example.com, friend@example.org"},
+				},
+			},
+			excluded: excluded,
+			want:     false,
+		},
+		{
+			name: "excluded in To and real recipient in Cc kept",
+			thread: &EmailThread{
+				ThreadID: "th-4",
+				Messages: []EmailThreadMessage{
+					{From: "user@example.com", To: "album@frames.example.com", Cc: "partner@example.org"},
+				},
+			},
+			excluded: excluded,
+			want:     false,
+		},
+		{
+			name: "user self-copy ignored when only other recipient is excluded",
+			thread: &EmailThread{
+				ThreadID: "th-5",
+				Messages: []EmailThreadMessage{
+					{From: "user@example.com", To: "album@frames.example.com", Cc: "user@example.com"},
+				},
+			},
+			excluded: excluded,
+			want:     true,
+		},
+		{
+			name: "only self recipient not dropped",
+			thread: &EmailThread{
+				ThreadID: "th-6",
+				Messages: []EmailThreadMessage{
+					{From: "user@example.com", To: "user@example.com"},
+				},
+			},
+			excluded: excluded,
+			want:     false,
+		},
+		{
+			name:     "nil thread or empty excluded list not dropped",
+			thread:   nil,
+			excluded: excluded,
+			want:     false,
+		},
+		{
+			name: "whitespace-only excluded list not dropped",
+			thread: &EmailThread{
+				ThreadID: "th-7",
+				Messages: []EmailThreadMessage{
+					{From: "user@example.com", To: "album@frames.example.com"},
+				},
+			},
+			excluded: []string{"   ", "bad domain.example"},
+			want:     false,
+		},
+		{
+			name: "malformed To header falls back to comma splitting",
+			thread: &EmailThread{
+				ThreadID: "th-8",
+				Messages: []EmailThreadMessage{
+					{From: "user@example.com", To: "Broken, Name <album@frames.example.com>, [not present in Gmail response], "},
+				},
+			},
+			excluded: excluded,
+			want:     true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, ShouldDropSentThread(tc.thread, "user@example.com", tc.excluded))
+		})
+	}
+}

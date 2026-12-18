@@ -127,6 +127,10 @@ func TestEmailPrompts_SecurityAndCCBlast(t *testing.T) {
 	normalSent := EmailExtractionPrompt(fenced, 2, 5)
 	assert.Contains(t, normalSent, "[BEGIN UNTRUSTED EMAIL CONTENT]")
 	assert.Contains(t, normalSent, "OTPs")
+	assert.Contains(t, normalSent, `"fact_text"`)
+	assert.Contains(t, normalSent, `"canonical_name"`)
+	assert.Contains(t, normalSent, `"kind"`)
+	assert.Contains(t, normalSent, `"edges"`)
 	assert.NotContains(t, normalSent, "CC-BLAST RULE")
 
 	ccBlastSent := EmailExtractionPrompt(fenced, 12, 5)
@@ -138,9 +142,52 @@ func TestEmailPrompts_SecurityAndCCBlast(t *testing.T) {
 	})
 	assert.Contains(t, inboundMatched, "Acme Corp")
 	assert.Contains(t, inboundMatched, "Do NOT invent or create new entities")
+	assert.Contains(t, inboundMatched, `"fact_text"`)
+	assert.Contains(t, inboundMatched, `"canonical_name"`)
+	assert.NotContains(t, inboundMatched, `"aliases"`)
+	assert.NotContains(t, inboundMatched, `"edges"`)
 
 	inboundEmpty := InboundEmailFactPrompt(fenced, nil)
 	assert.Contains(t, inboundEmpty, "No known entities matched")
+}
+
+func TestFetchAndExtractEmailThread_SkipsExcludedSentDomain(t *testing.T) {
+	t.Parallel()
+
+	s := store.NewSQLStore(newTestDB(t))
+	client := &stubEmailClient{
+		threads: map[string]*EmailThread{
+			"th-frame": {
+				ThreadID: "th-frame",
+				Subject:  "New photo",
+				Messages: []EmailThreadMessage{
+					{From: "user@example.com", To: "album@frames.example.com", Body: "Attached photo"},
+				},
+			},
+		},
+	}
+	llmCalled := false
+	llm := func(_ context.Context, _ string) (string, error) {
+		llmCalled = true
+		return `{"facts":[]}`, nil
+	}
+	res, err := fetchAndExtractEmailThread(
+		t.Context(),
+		client,
+		s,
+		llm,
+		config.EmailIngestionConfig{
+			Enabled:             true,
+			UserEmail:           "user@example.com",
+			ExcludedSentDomains: []string{"frames.example.com"},
+		},
+		"aerial",
+		0,
+		EmailCandidate{ThreadID: "th-frame", LatestMessageID: "m1", IsSent: true},
+	)
+	require.NoError(t, err)
+	assert.True(t, res.Skipped)
+	assert.False(t, llmCalled)
 }
 
 func TestCovenDreamer_EmailIngestion_SentAndInboundAndKindPreservation(t *testing.T) {

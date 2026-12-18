@@ -89,6 +89,7 @@ type EmailIngestionConfig struct {
 	MaxRecipientsForEntityCreation int      `yaml:"max_recipients_for_entity_creation"`
 	BlockedSenderPrefixes          []string `yaml:"blocked_sender_prefixes"`
 	BlockedDomains                 []string `yaml:"blocked_domains"`
+	ExcludedSentDomains            []string `yaml:"excluded_sent_domains"`
 }
 
 // CalendarIngestionConfig defines opt-in Google Calendar ingestion settings for CovenDreamer.

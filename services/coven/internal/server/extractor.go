@@ -86,6 +86,27 @@ type ExtractedFactItem struct {
 	FactText     string `json:"fact_text"`
 }
 
+// UnmarshalJSON accepts either the canonical JSON object schema or a plain JSON string
+// (defense-in-depth when an LLM returns a string array under "facts").
+func (item *ExtractedFactItem) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) > 0 && trimmed[0] == '"' {
+		var text string
+		if err := json.Unmarshal(trimmed, &text); err != nil {
+			return err
+		}
+		*item = ExtractedFactItem{FactText: strings.TrimSpace(text)}
+		return nil
+	}
+	type extractedFactItemAlias ExtractedFactItem
+	var alias extractedFactItemAlias
+	if err := json.Unmarshal(trimmed, &alias); err != nil {
+		return err
+	}
+	*item = ExtractedFactItem(alias)
+	return nil
+}
+
 // ExtractedProceduralItem represents an extracted procedural candidate workflow or guardrail.
 type ExtractedProceduralItem struct {
 	Domain      string   `json:"domain,omitempty"`

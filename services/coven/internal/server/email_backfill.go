@@ -203,14 +203,14 @@ func backfillStatusFromState(state EmailBackfillState, seenCount int) EmailBackf
 	}
 }
 
-func buildBackfillGmailQuery(phase string, winStartUnix, winEndUnix int64) string {
+func buildBackfillGmailQuery(phase string, winStartUnix, winEndUnix int64, excludedSentDomains []string) string {
 	if phase == backfillPhasePrimary {
 		return fmt.Sprintf(
 			"in:inbox category:primary after:%d before:%d -category:promotions -category:social -category:updates -category:forums -in:spam -in:trash -in:drafts",
 			winStartUnix, winEndUnix,
 		)
 	}
-	return fmt.Sprintf("in:sent after:%d before:%d -in:drafts", winStartUnix, winEndUnix)
+	return AppendExcludedSentDomainsQuery(fmt.Sprintf("in:sent after:%d before:%d -in:drafts", winStartUnix, winEndUnix), excludedSentDomains)
 }
 
 // Start validates parameters, initializes durable backfill state, clears seen threads, and
@@ -436,7 +436,7 @@ func (b *CovenEmailBackfill) searchBackfillWindow(ctx context.Context, state Ema
 		}
 		winEnd := cursorUnix
 		winStart := max(state.StartUnix, cursorUnix-int64(state.WindowDays)*secondsPerDay)
-		query := buildBackfillGmailQuery(state.Phase, winStart, winEnd)
+		query := buildBackfillGmailQuery(state.Phase, winStart, winEnd, cfg.ExcludedSentDomains)
 
 		headers, nextToken, err := b.worker.emailClient.SearchMessages(ctx, cfg.UserEmail, query, pageSize, pageToken)
 		if err != nil {
