@@ -169,7 +169,8 @@ export function selectDefaultHubEntity(
 
 const MAX_DAGRE_NODES = 24;
 const RING_RADIUS_STEP = 215;
-const NODE_ARC_SPACING = 215;
+const SUBRING_RADIUS_STEP = 165;
+const SINGLE_RING_MAX_NODES = 12;
 const GRID_COL_GAP = 24;
 const GRID_ROW_GAP = 20;
 const COMPONENT_GAP = 64;
@@ -453,47 +454,78 @@ function layoutRadialBfsComponent(
   rawCenters.set(rootId, { x: 0, y: 0 });
 
   let prevRadius = 0;
+  const padX = NODE_WIDTH + 16;
+  const padY = NODE_HEIGHT + 16;
+
   for (let d = 1; d <= maxDepth; d += 1) {
     const ringNodes = rings.get(d)!;
     ringNodes.sort((a, b) => nodeAngle.get(a)! - nodeAngle.get(b)!);
 
-    let radius = Math.max(
-      prevRadius + RING_RADIUS_STEP,
-      (ringNodes.length * NODE_ARC_SPACING) / (2 * Math.PI),
-    );
+    const numSubRings =
+      ringNodes.length <= SINGLE_RING_MAX_NODES
+        ? 1
+        : ringNodes.length <= 24
+          ? 2
+          : ringNodes.length <= 42
+            ? 3
+            : Math.max(4, Math.ceil(ringNodes.length / 14));
 
-    // Expand radius until no two nodes on this ring overlap.
-    const padX = NODE_WIDTH + 16;
-    const padY = NODE_HEIGHT + 16;
-    for (let attempt = 0; attempt < 120; attempt += 1) {
-      let hasOverlap = false;
+    let baseRadius = prevRadius + RING_RADIUS_STEP;
+    let subRingStep = SUBRING_RADIUS_STEP;
+
+    // Assign angularly adjacent nodes to alternating sub-rings while preserving BFS sector angles.
+    const nodeSubRing = ringNodes.map((_, idx) => idx % numSubRings);
+    const nodeAngles = ringNodes.map((id) => nodeAngle.get(id)!);
+
+    // Resolve all same-sub-ring and cross-sub-ring overlaps within this depth band.
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      let hasSameSubRingOverlap = false;
+      let hasCrossSubRingOverlap = false;
+
       for (let i = 0; i < ringNodes.length; i += 1) {
-        const aId = ringNodes[i]!;
-        const bId = ringNodes[(i + 1) % ringNodes.length]!;
-        if (aId === bId) continue;
-        const aAngle = nodeAngle.get(aId)!;
-        const bAngle = nodeAngle.get(bId)!;
-        const ax = Math.cos(aAngle) * radius;
-        const ay = Math.sin(aAngle) * radius;
-        const bx = Math.cos(bAngle) * radius;
-        const by = Math.sin(bAngle) * radius;
-        if (Math.abs(ax - bx) < padX && Math.abs(ay - by) < padY) {
-          hasOverlap = true;
-          break;
+        const subI = nodeSubRing[i]!;
+        const rI = baseRadius + subI * subRingStep;
+        const aI = nodeAngles[i]!;
+        const ax = Math.cos(aI) * rI;
+        const ay = Math.sin(aI) * rI;
+
+        for (let j = i + 1; j < ringNodes.length; j += 1) {
+          const subJ = nodeSubRing[j]!;
+          const rJ = baseRadius + subJ * subRingStep;
+          const aJ = nodeAngles[j]!;
+          const bx = Math.cos(aJ) * rJ;
+          const by = Math.sin(aJ) * rJ;
+
+          if (Math.abs(ax - bx) < padX && Math.abs(ay - by) < padY) {
+            if (subI === subJ) {
+              hasSameSubRingOverlap = true;
+            } else {
+              hasCrossSubRingOverlap = true;
+            }
+          }
         }
+        if (hasSameSubRingOverlap && hasCrossSubRingOverlap) break;
       }
-      if (!hasOverlap) break;
-      radius += 32;
+
+      if (!hasSameSubRingOverlap && !hasCrossSubRingOverlap) break;
+      if (hasSameSubRingOverlap) {
+        baseRadius += 24;
+      }
+      if (hasCrossSubRingOverlap) {
+        subRingStep += 16;
+      }
     }
 
-    for (const id of ringNodes) {
-      const angle = nodeAngle.get(id)!;
+    for (let i = 0; i < ringNodes.length; i += 1) {
+      const id = ringNodes[i]!;
+      const r = baseRadius + nodeSubRing[i]! * subRingStep;
+      const angle = nodeAngles[i]!;
       rawCenters.set(id, {
-        x: Math.cos(angle) * radius,
-        y: Math.sin(angle) * radius,
+        x: Math.cos(angle) * r,
+        y: Math.sin(angle) * r,
       });
     }
-    prevRadius = radius;
+    prevRadius = baseRadius + (numSubRings - 1) * subRingStep;
   }
 
   let minX = Infinity;
