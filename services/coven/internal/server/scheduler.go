@@ -49,6 +49,9 @@ type WorkerConfig struct {
 	HTTPClient          *http.Client
 	ArmRetryInterval    time.Duration
 	RateLimitDelay      time.Duration
+	EmailClient         EmailClient
+	EmailIngestion      config.EmailIngestionConfig
+	ConfigPath          string
 }
 
 // Worker coordinates periodic embedding backfills, fact extraction, and importance decay/pruning.
@@ -69,6 +72,8 @@ type Worker struct {
 	httpClient          *http.Client
 	armRetryInterval    time.Duration
 	rateLimitDelay      time.Duration
+	emailClient         EmailClient
+	emailConfig         *reloadableEmailConfig
 }
 
 // NewWorker initializes a new background Worker instance.
@@ -107,7 +112,24 @@ func NewWorker(cfg WorkerConfig) *Worker {
 		httpClient:          httpClient,
 		armRetryInterval:    cfg.ArmRetryInterval,
 		rateLimitDelay:      rateLimitDelay,
+		emailClient:         cfg.EmailClient,
+		emailConfig:         newReloadableEmailConfig(cfg.ConfigPath, cfg.EmailIngestion, nil, nil),
 	}
+}
+
+// Close releases background resources owned by the worker (such as the email MCP client).
+func (w *Worker) Close() error {
+	if w == nil || w.emailClient == nil {
+		return nil
+	}
+	return w.emailClient.Close()
+}
+
+func (w *Worker) reloadEmailConfig() config.EmailIngestionConfig {
+	if w == nil || w.emailConfig == nil {
+		return config.EmailIngestionConfig{}
+	}
+	return w.emailConfig.Reload()
 }
 
 // Stack returns the configured stack namespace, defaulting to config.DefaultStack ("aerial").
@@ -526,11 +548,14 @@ const (
 	// dreamAttemptStateKey holds monotonic per-phase rate-limit retry ordinals so a Dream
 	// running after a 429 never replays the recorded failure from Restate's 24h cache.
 	dreamAttemptStateKey = "dream_attempt"
+	// emailIngestedThreadsStateKey stores per-thread watermarks for email ingestion.
+	emailIngestedThreadsStateKey = "email_ingested_threads"
 )
 
 type dreamAttemptState struct {
 	FactsRLAttempt  int `json:"facts_rl_attempt,omitempty"`
 	SkillsRLAttempt int `json:"skills_rl_attempt,omitempty"`
+	EmailRLAttempt  int `json:"email_rl_attempt,omitempty"`
 }
 
 func isRateLimitTerminalError(err error) bool {
@@ -549,7 +574,8 @@ func isRateLimitTerminalError(err error) bool {
 // DreamRequest is the Dream payload. Due is the token the scheduling handler stored; a legacy
 // empty payload decodes to Due 0, which matches an object that never stored a token.
 type DreamRequest struct {
-	Due int64 `json:"due,omitempty"`
+	Due          int64 `json:"due,omitempty"`
+	IngestEmails bool  `json:"ingest_emails,omitempty"`
 }
 
 // dreamSchedule is the next Dream's delay and due token, computed inside one journaled step.
@@ -578,11 +604,12 @@ func dreamDelay(lastRunAt *time.Time, now time.Time) time.Duration {
 func scheduleDream(ctx restate.ObjectContext, stack string, sched dreamSchedule) {
 	restate.Set(ctx, dreamDueStateKey, sched.Due)
 	send := restate.ObjectSend(ctx, "CovenDreamer", stack, "Dream")
+	req := DreamRequest{Due: sched.Due, IngestEmails: true}
 	if sched.Delay > 0 {
-		send.Send(DreamRequest{Due: sched.Due}, restate.WithDelay(sched.Delay))
+		send.Send(req, restate.WithDelay(sched.Delay))
 		return
 	}
-	send.Send(DreamRequest{Due: sched.Due})
+	send.Send(req)
 }
 
 // Arm (re)schedules the stack's next Dream from the last dream's watermark. The worker calls
@@ -682,13 +709,23 @@ func (d *CovenDreamer) Dream(ctx restate.ObjectContext, req DreamRequest) error 
 		return err
 	}
 
+	nextAttemptState := attemptState
+	if req.IngestEmails {
+		emailRateLimited, emailErr := d.runEmailIngestion(ctx, stack, attemptState.EmailRLAttempt)
+		if emailErr != nil {
+			log.Printf("[coven-dreamer] ERROR: email ingestion failed for stack %s: %v", stack, emailErr)
+		}
+		if emailRateLimited {
+			nextAttemptState.EmailRLAttempt++
+		}
+	}
+
 	_, factsErr := restatekit.RunInSpan(ctx, "coven.dreamer.consolidate_facts", func(stepCtx context.Context, _ restate.RunContext) (int, error) {
 		return d.runConsolidateFacts(withDreamKeyAttempt(stepCtx, attemptState.FactsRLAttempt))
 	}, restate.WithName("consolidate-facts"))
 	_, skillsErr := restatekit.RunInSpan(ctx, "coven.dreamer.consolidate_skills", func(stepCtx context.Context, _ restate.RunContext) (int, error) {
 		return d.runConsolidateSkills(withDreamKeyAttempt(stepCtx, attemptState.SkillsRLAttempt))
 	}, restate.WithName("consolidate-skills"))
-	nextAttemptState := attemptState
 	if isRateLimitTerminalError(factsErr) {
 		nextAttemptState.FactsRLAttempt++
 	}

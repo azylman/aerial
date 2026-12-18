@@ -556,6 +556,10 @@ func setupCovenDependencies(cfg *config.Config, database *sql.DB) (*Worker, *Ser
 			Timeout:   15 * time.Second,
 		})
 	}
+	var emailClient EmailClient
+	if strings.TrimSpace(cfg.EmailIngestion.MCPURL) != "" {
+		emailClient = NewMCPEmailClient(cfg.EmailIngestion.MCPURL, tracing.Client(&http.Client{Timeout: defaultEmailMCPTimeout}))
+	}
 	worker := NewWorker(WorkerConfig{
 		Store:               sqlStore,
 		Ollama:              ollama,
@@ -570,6 +574,9 @@ func setupCovenDependencies(cfg *config.Config, database *sql.DB) (*Worker, *Ser
 		RestateAdvertiseURL: cfg.RestateAdvertiseURL,
 		HaroURL:             cfg.HaroURL,
 		HaroHTTPClient:      haroHTTPClient,
+		EmailClient:         emailClient,
+		EmailIngestion:      cfg.EmailIngestion,
+		ConfigPath:          cfg.ConfigPath,
 	})
 
 	extractFn := newExtractFn(cfg, worker)
@@ -628,6 +635,7 @@ func RunApp(ctx context.Context, cfg *config.Config) error {
 	defer httpkit.CloseWarn(database, "database on shutdown")
 
 	worker, mcpServer := setupCovenDependencies(cfg, database)
+	defer httpkit.CloseWarn(worker, "worker on shutdown")
 	workerCtx, workerCancel := context.WithCancel(ctx)
 	defer workerCancel()
 
