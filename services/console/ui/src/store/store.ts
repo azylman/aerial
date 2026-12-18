@@ -102,6 +102,12 @@ function sameDrawer(a: DrawerState, b: DrawerState): boolean {
   return a.kind === b.kind;
 }
 
+function entityGraphPayloadError(data: EntityGraphAPIResponse): string | null {
+  if (data.error !== undefined && data.error !== '') return data.error;
+  if (data.status !== 'ok') return `Entity graph ${data.status}`;
+  return null;
+}
+
 export const useConsoleStore = create<ConsoleStore>()((set) => {
   // Every setter returns the current state object when nothing changed, which zustand treats as
   // a no-op: no listener runs, so an unchanged poll costs zero selector calls and zero renders.
@@ -134,7 +140,11 @@ export const useConsoleStore = create<ConsoleStore>()((set) => {
     failScheduleRuns: (error) => patchSlice('schedules', 'runs', (prev) => fault(prev, error)),
     setFacts: (data) => patchSlice('memory', 'facts', (prev) => settle(prev, data)),
     failFacts: (error) => patchSlice('memory', 'facts', (prev) => fault(prev, error)),
-    setEntityGraph: (data) => patchSlice('memory', 'graph', (prev) => settle(prev, data)),
+    setEntityGraph: (data) =>
+      patchSlice('memory', 'graph', (prev) => {
+        const error = entityGraphPayloadError(data);
+        return error === null ? settle(prev, data) : fault(prev, error);
+      }),
     failEntityGraph: (error) => patchSlice('memory', 'graph', (prev) => fault(prev, error)),
     // An in-band degraded/error payload is a failed poll: keep the last snapshot, record the error.
     setBuilds: (data) =>

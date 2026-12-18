@@ -226,21 +226,31 @@ describe('EntityGraphView', () => {
 
     // Pointer drag-pan & wheel zoom & reset fit on canvas wrapper
     const canvas = document.querySelector('.entity-graph-canvas-wrap') as HTMLElement;
+    const viewportGroup = document.querySelector('.entity-graph-svg > g') as SVGGElement;
     canvas.setPointerCapture = vi.fn();
     canvas.releasePointerCapture = vi.fn();
     canvas.hasPointerCapture = vi.fn(() => true);
 
+    const beforeTransform = viewportGroup.getAttribute('transform');
     fireEvent.pointerDown(canvas, { button: 2, pointerId: 1, clientX: 10, clientY: 10 });
     fireEvent.pointerDown(node1, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
     fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 20, clientY: 20 });
     fireEvent.pointerUp(canvas, { pointerId: 1, clientX: 20, clientY: 20 });
     fireEvent.keyDown(node1, { key: 'Tab' });
+    expect(viewportGroup.getAttribute('transform')).toBe(beforeTransform);
+
     fireEvent.pointerDown(canvas, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
     fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 40, clientY: 35 });
     fireEvent.pointerUp(canvas, { pointerId: 1, clientX: 40, clientY: 35 });
+    expect(viewportGroup.getAttribute('transform')).not.toBe(beforeTransform);
+
     fireEvent.wheel(canvas, { deltaY: -100 });
+    expect(screen.getByText('110%')).toBeTruthy();
     fireEvent.wheel(canvas, { deltaY: 100 });
+    expect(screen.getByText('100%')).toBeTruthy();
+
     fireEvent.click(screen.getByRole('button', { name: 'Reset fit' }));
+    expect(viewportGroup.getAttribute('transform')).toMatch(/^translate\(/);
 
     // Search with no matches and clear search button
     const searchInput = screen.getByRole('textbox', { name: 'Search entity graph' });
