@@ -178,10 +178,10 @@ func TestCurateDailyIdeas_ExpiresDedupesAndCapsAtThree(t *testing.T) {
 
 	llm := func(_ context.Context, _ string) (string, error) {
 		return `{"ideas":[
-			{"title":"Power Dashboard","summary":"Add daily kWh chart","rationale":"Matches homelab interest","feasibility_score":0.9,"fit_score":0.95,"novelty_score":0.7},
-			{"title":"Backup Drill","summary":"Schedule quarterly restore test","rationale":"Improves resilience","feasibility_score":0.8,"fit_score":0.85,"novelty_score":0.6},
-			{"title":"Alert Digest","summary":"Group non-critical alerts","rationale":"Reduces noise","feasibility_score":1.5,"fit_score":0.7,"novelty_score":-0.2},
-			{"title":"Fourth Idea Ignored","summary":"Should be capped","rationale":"Over cap","feasibility_score":0.8,"fit_score":0.8,"novelty_score":0.5}
+			{"title":"Power Dashboard","summary":"Add daily kWh chart","rationale":"Matches homelab interest","feasibility_score":0.9,"fit_score":0.95,"novelty_score":0.75},
+			{"title":"Backup Drill","summary":"Schedule quarterly restore test","rationale":"Improves resilience","feasibility_score":0.8,"fit_score":0.85,"novelty_score":0.8},
+			{"title":"Alert Digest","summary":"Group non-critical alerts","rationale":"Reduces noise","feasibility_score":1.5,"fit_score":0.7,"novelty_score":0.9},
+			{"title":"Fourth Idea Ignored","summary":"Should be capped","rationale":"Over cap","feasibility_score":0.8,"fit_score":0.8,"novelty_score":0.85}
 		]}`, nil
 	}
 
@@ -215,8 +215,11 @@ func TestBuildCurateIdeasPrompt_IncludesRubricsAndActiveIdeas(t *testing.T) {
 	assert.NotContains(t, promptWithoutActive, "Already Active Ideas (do not repeat or lightly paraphrase):")
 
 	prompt, sig := buildCurateIdeasPrompt("aerial", turns, facts, entities, active)
-	assert.Contains(t, prompt, "0 to 3 concrete, actionable things")
-	assert.Contains(t, prompt, "build, automate, research, or do")
+	assert.Contains(t, prompt, "0 to 3 ambitious, high-leverage projects, tools, workflows, or deep syntheses")
+	assert.Contains(t, prompt, "genuinely delight or surprise the user")
+	assert.Contains(t, prompt, "Target Ambition Level")
+	assert.Contains(t, prompt, "Ban one-off status checks")
+	assert.Contains(t, prompt, "Ban simple reminders")
 	assert.Contains(t, prompt, `{"ideas":[]}`)
 	assert.Contains(t, prompt, "feasibility_score:")
 	assert.Contains(t, prompt, "fit_score:")
@@ -236,9 +239,11 @@ func TestPersistCuratedIdeas_QualityFloor(t *testing.T) {
 
 	candidates := []curatedIdeaCandidate{
 		{Title: "Low Feasibility", Summary: "Should be dropped", FeasibilityScore: 0.49, FitScore: 0.9, NoveltyScore: 0.8},
-		{Title: "Low Fit", Summary: "Should be dropped", FeasibilityScore: 0.9, FitScore: 0.59, NoveltyScore: 0.8},
+		{Title: "Low Fit", Summary: "Should be dropped", FeasibilityScore: 0.9, FitScore: 0.64, NoveltyScore: 0.8},
+		{Title: "Low Novelty", Summary: "Should be dropped", FeasibilityScore: 0.9, FitScore: 0.8, NoveltyScore: 0.64},
 		{Title: "Negative Fit", Summary: "Should be dropped after clamp", FeasibilityScore: 0.8, FitScore: -0.2, NoveltyScore: 0.8},
-		{Title: "Boundary Pass", Summary: "Exact threshold passes", FeasibilityScore: 0.5, FitScore: 0.6, NoveltyScore: 0.5},
+		{Title: "Negative Novelty", Summary: "Should be dropped after clamp", FeasibilityScore: 0.8, FitScore: 0.8, NoveltyScore: -0.1},
+		{Title: "Boundary Pass", Summary: "Exact threshold passes", FeasibilityScore: 0.5, FitScore: 0.65, NoveltyScore: 0.65},
 		{Title: "High Signal", Summary: "Strong candidate", FeasibilityScore: 0.9, FitScore: 0.85, NoveltyScore: 0.8},
 	}
 
@@ -571,5 +576,5 @@ func TestDreamPasses_InvalidInputsAndClosedStore(t *testing.T) {
 			PruneAliases: []entityAliasPruneAction{{EntityID: 1, Alias: "bro"}},
 		},
 	))
-	assert.Zero(t, persistCuratedIdeas(ctx, s, "aerial", time.Now().UTC(), []curatedIdeaCandidate{{Title: "T", Summary: "S", FeasibilityScore: 0.8, FitScore: 0.8}}))
+	assert.Zero(t, persistCuratedIdeas(ctx, s, "aerial", time.Now().UTC(), []curatedIdeaCandidate{{Title: "T", Summary: "S", FeasibilityScore: 0.8, FitScore: 0.8, NoveltyScore: 0.8}}))
 }

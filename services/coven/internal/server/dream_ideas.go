@@ -27,7 +27,8 @@ const (
 	ideasEntityLimit        = 25
 	ideasActiveLimit        = 15
 	minIdeaFeasibilityScore = 0.5
-	minIdeaFitScore         = 0.6
+	minIdeaFitScore         = 0.65
+	minIdeaNoveltyScore     = 0.65
 )
 
 type curatedIdeaCandidate struct {
@@ -121,7 +122,8 @@ func persistCuratedIdeas(ctx context.Context, s store.Store, targetAgent string,
 		}
 		feasibility := clampUnitScore(cand.FeasibilityScore)
 		fit := clampUnitScore(cand.FitScore)
-		if feasibility < minIdeaFeasibilityScore || fit < minIdeaFitScore {
+		novelty := clampUnitScore(cand.NoveltyScore)
+		if feasibility < minIdeaFeasibilityScore || fit < minIdeaFitScore || novelty < minIdeaNoveltyScore {
 			continue
 		}
 		idea := store.CuratedIdea{
@@ -131,7 +133,7 @@ func persistCuratedIdeas(ctx context.Context, s store.Store, targetAgent string,
 			Rationale:        strings.TrimSpace(cand.Rationale),
 			FeasibilityScore: feasibility,
 			FitScore:         fit,
-			NoveltyScore:     clampUnitScore(cand.NoveltyScore),
+			NoveltyScore:     novelty,
 			DedupHash:        ideaDedupHash(title),
 			ExpiresAt:        expiresAt,
 		}
@@ -162,11 +164,20 @@ func ideaDedupHash(title string) string {
 
 func buildCurateIdeasPrompt(agent string, turns []store.Message, facts []store.Fact, entities []store.EntityConsolidationItem, activeIdeas []store.CuratedIdea) (string, string) {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "You are curating 0 to %d concrete, actionable things assistant %q could build, automate, research, or do for the user to browse on demand via /ideas.\n", maxDailyCuratedIdeas, agent)
-	sb.WriteString("Quality over quota: if there is no genuinely high-signal opportunity today, return {\"ideas\":[]}.\n\n")
-	sb.WriteString("Grounding & Exclusions:\n")
+	fmt.Fprintf(&sb, "You are curating 0 to %d ambitious, high-leverage projects, tools, workflows, or deep syntheses that assistant %q could build or pull together for the user to browse on demand via /ideas—things that would genuinely delight or surprise the user if built.\n", maxDailyCuratedIdeas, agent)
+	sb.WriteString("Quality over quota: if there is no genuinely high-ambition, high-signal opportunity today, return {\"ideas\":[]}.\n\n")
+	sb.WriteString("Target Ambition Level (examples of what to aim for):\n")
+	sb.WriteString("- A custom interactive dashboard, kiosk widget, or web app tailored to the user's routines or data.\n")
+	sb.WriteString("- A new end-to-end automation or cross-service integration connecting separate tools or feeds.\n")
+	sb.WriteString("- A deep multi-source research or comparison brief that synthesizes tradeoffs and options.\n")
+	sb.WriteString("- A new reusable skill or MCP capability that unlocks a recurring workflow.\n")
+	sb.WriteString("- A creative personal or household project connecting multiple facts or relationships.\n\n")
+	sb.WriteString("Grounding & Strict Bans:\n")
 	sb.WriteString("- Ground every idea in specific evidence from the recent turns, stored facts, or entities below.\n")
-	sb.WriteString("- Forbid generic productivity advice, vague self-help, tasks already completed or cancelled, and light paraphrases of Already Active Ideas.\n\n")
+	sb.WriteString("- Ban one-off status checks, portal lookups, or \"check X status\" chores (assume scheduled watches and heartbeats already monitor routine state).\n")
+	sb.WriteString("- Ban simple reminders, calendar pings, or single-command tasks the user could ask for in one sentence.\n")
+	sb.WriteString("- Ban obvious immediate next steps already actively being worked on in the recent turns.\n")
+	sb.WriteString("- Ban generic productivity advice, vague self-help, tasks already completed or cancelled, and light paraphrases of Already Active Ideas.\n\n")
 	sb.WriteString("Field Expectations:\n")
 	sb.WriteString("- title: short, scannable, action-oriented (<= 8 words).\n")
 	sb.WriteString("- summary: 1-2 sentences describing what the assistant will build or do and deliver.\n")
@@ -174,7 +185,7 @@ func buildCurateIdeasPrompt(agent string, turns []store.Message, facts []store.F
 	sb.WriteString("Scoring Rubrics (0.0 to 1.0):\n")
 	sb.WriteString("- feasibility_score: 1.0 = executable end-to-end with available tools/context; 0.5 = needs one quick user input; <= 0.3 = speculative or blocked.\n")
 	sb.WriteString("- fit_score: 1.0 = directly addresses an active pain point, recurring routine, or current interest; 0.5 = plausible nice-to-have; <= 0.3 = generic.\n")
-	sb.WriteString("- novelty_score: 1.0 = fresh proactive connection not already asked for or listed; 0.5 = useful next step; <= 0.3 = restates existing or done work.\n\n")
+	sb.WriteString("- novelty_score: 1.0 = bold, non-obvious synthesis or build connecting multiple signals that the user hasn't asked for; 0.5 = solid incremental feature; <= 0.3 = routine status check, reminder, or obvious next step.\n\n")
 	sb.WriteString("Return ONLY a JSON object with this schema:\n")
 	sb.WriteString(`{"ideas":[{"title":"...","summary":"...","rationale":"...","feasibility_score":0.8,"fit_score":0.9,"novelty_score":0.7}]}` + "\n\n")
 
