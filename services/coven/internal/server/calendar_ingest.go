@@ -9,22 +9,27 @@ import (
 	"strings"
 	"time"
 
+	restate "github.com/restatedev/sdk-go"
+	"gopkg.in/yaml.v3"
+
 	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/restatekit"
 	"github.com/azylman/aerial/services/coven/internal/config"
 )
 
 const (
-	defaultCalendarLookbackDays    = 14
-	defaultCalendarLookaheadDays   = 14
-	defaultCalendarMaxAttendees    = 6
-	defaultCalendarMaxEventsPerRun = 40
-	defaultCalendarMaxDescChars    = 2000
-	maxCalendarFactsPerEvent       = 5
-	maxCalendarPagesPerQuery       = 10
-	calendarFenceBegin             = "[BEGIN UNTRUSTED CALENDAR CONTENT]"
-	calendarFenceEnd               = "[END UNTRUSTED CALENDAR CONTENT]"
-	escapedCalendarFenceBegin      = "[ESCAPED BEGIN UNTRUSTED CALENDAR CONTENT]"
-	escapedCalendarFenceEnd        = "[ESCAPED END UNTRUSTED CALENDAR CONTENT]"
+	defaultCalendarLookbackDays       = 14
+	defaultCalendarLookaheadDays      = 14
+	defaultCalendarMaxAttendees       = 6
+	defaultCalendarMaxEventsPerRun    = 40
+	defaultCalendarMaxDescChars       = 2000
+	maxCalendarFactsPerEvent          = 5
+	maxCalendarPagesPerQuery          = 10
+	calendarWatermarkRetentionSeconds = 30 * 24 * 60 * 60
+	calendarFenceBegin                = "[BEGIN UNTRUSTED CALENDAR CONTENT]"
+	calendarFenceEnd                  = "[END UNTRUSTED CALENDAR CONTENT]"
+	escapedCalendarFenceBegin         = "[ESCAPED BEGIN UNTRUSTED CALENDAR CONTENT]"
+	escapedCalendarFenceEnd           = "[ESCAPED END UNTRUSTED CALENDAR CONTENT]"
 )
 
 type calendarIngestedEntry struct {
@@ -365,5 +370,139 @@ func extractCalendarEvent(ctx context.Context, llmClient LLMClientFunc, stack st
 	return calendarExtractResult{
 		Facts:         facts,
 		EntityUpdates: payload.EntityUpdates,
+	}
+}
+
+type covenCalendarYAML struct {
+	CalendarIngestion config.CalendarIngestionConfig `yaml:"calendar_ingestion"`
+}
+
+type reloadableCalendarConfig = reloadableYAMLConfig[config.CalendarIngestionConfig]
+
+func newReloadableCalendarConfig(configPath string, initial config.CalendarIngestionConfig, readFile func(string) ([]byte, error), logger *slog.Logger) *reloadableCalendarConfig {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	path := strings.TrimSpace(configPath)
+	return newReloadableYAMLConfig("calendar_ingestion", path, normalizeCalendarIngestionConfig(initial), readFile, func(data []byte) (config.CalendarIngestionConfig, bool) {
+		var ycfg covenCalendarYAML
+		if err := yaml.Unmarshal(data, &ycfg); err != nil {
+			logger.Error("[coven] calendar_ingestion config reload parse failed; keeping last good config", "path", path, "error", err)
+			return config.CalendarIngestionConfig{}, false
+		}
+		next := normalizeCalendarIngestionConfig(ycfg.CalendarIngestion)
+		if next.Enabled && next.UserEmail == "" {
+			logger.Error("[coven] invalid calendar_ingestion config (enabled without user_email); keeping last good config", "path", path)
+			return config.CalendarIngestionConfig{}, false
+		}
+		return next, true
+	}, logger)
+}
+
+func pruneCalendarWatermarks(seen map[string]int64, nowUnix int64) (map[string]int64, bool) {
+	if len(seen) == 0 {
+		return seen, false
+	}
+	cutoff := nowUnix - calendarWatermarkRetentionSeconds
+	pruned := false
+	out := make(map[string]int64, len(seen))
+	for evKey, ingestedAt := range seen {
+		if ingestedAt > 0 && ingestedAt < cutoff {
+			pruned = true
+			continue
+		}
+		out[evKey] = ingestedAt
+	}
+	return out, pruned
+}
+
+func (d *CovenDreamer) runCalendarIngestion(ctx restate.ObjectContext, stack string, attempt int) (bool, error) {
+	if d == nil || d.worker == nil {
+		return false, nil
+	}
+	ingested, err := restate.Get[map[string]int64](ctx, calendarIngestedEventsStateKey)
+	if err != nil {
+		return false, err
+	}
+	if ingested == nil {
+		ingested = make(map[string]int64)
+	}
+
+	calCfg, err := restatekit.RunInSpan(ctx, "coven.dreamer.load_calendar_config", func(_ context.Context, _ restate.RunContext) (config.CalendarIngestionConfig, error) {
+		return d.worker.reloadCalendarConfig(), nil
+	}, restate.WithName("load-calendar-config"))
+	if err != nil {
+		return false, err
+	}
+
+	seenEntries := make(map[string]calendarIngestedEntry, len(ingested))
+	for k, ts := range ingested {
+		seenEntries[k] = calendarIngestedEntry{IngestedAtUnix: ts}
+	}
+
+	searchRes, err := restatekit.RunInSpan(ctx, "coven.dreamer.fetch_calendar_events", func(stepCtx context.Context, _ restate.RunContext) (calendarSearchResult, error) {
+		return fetchCalendarCandidates(stepCtx, d.worker.calendarClient, calCfg, seenEntries), nil
+	}, restate.WithName("fetch-calendar-events"))
+	if err != nil {
+		return false, err
+	}
+
+	if prunedMap, pruned := pruneCalendarWatermarks(ingested, searchRes.NowUnix); pruned {
+		ingested = prunedMap
+		restate.Set(ctx, calendarIngestedEventsStateKey, ingested)
+	}
+
+	if len(searchRes.Candidates) == 0 {
+		return false, nil
+	}
+
+	filterCfg := EmailFilterConfig{}
+	for _, cand := range searchRes.Candidates {
+		keep, cleanAttendees := FilterCalendarEvent(cand.Event, searchRes.Config.UserEmail, searchRes.Config.MaxAttendees, filterCfg)
+		if !keep {
+			ingested[cand.EventKey] = searchRes.NowUnix
+			restate.Set(ctx, calendarIngestedEventsStateKey, ingested)
+			continue
+		}
+		ev := cand.Event
+		ev.Attendees = cleanAttendees
+
+		extractRes, extractErr := restatekit.RunInSpan(ctx, "coven.dreamer.extract_calendar_event", func(stepCtx context.Context, _ restate.RunContext) (calendarExtractResult, error) {
+			return extractCalendarEvent(stepCtx, d.worker.llmClient, stack, attempt, ev), nil
+		}, restate.WithName("extract-calendar-event"))
+		if extractErr != nil {
+			return false, extractErr
+		}
+		if extractRes.RateLimited {
+			return true, nil
+		}
+		if extractRes.Failed {
+			continue
+		}
+
+		sourceThreadID := "calendar:" + cand.EventKey
+		d.reconcileCalendarFacts(ctx, stack, cand.EventKey, sourceThreadID, extractRes.Facts)
+		d.upsertCalendarEntities(ctx, stack, cand.EventKey, sourceThreadID, extractRes.EntityUpdates)
+
+		ingested[cand.EventKey] = searchRes.NowUnix
+		restate.Set(ctx, calendarIngestedEventsStateKey, ingested)
+	}
+
+	return false, nil
+}
+
+func (d *CovenDreamer) reconcileCalendarFacts(ctx restate.ObjectContext, stack, evKey, sourceThreadID string, facts []ExtractedFactItem) {
+	d.reconcileDreamFacts(ctx, stack, "calendar", evKey, sourceThreadID, facts)
+}
+
+func (d *CovenDreamer) upsertCalendarEntities(ctx restate.ObjectContext, stack, evKey, sourceThreadID string, updates []ExtractedEntityUpdate) {
+	if len(updates) == 0 || d.worker.store == nil {
+		return
+	}
+	_, upsertErr := restatekit.RunInSpan(ctx, "coven.dreamer.upsert_calendar_entities", func(stepCtx context.Context, _ restate.RunContext) (struct{}, error) {
+		return struct{}{}, applyExtractedEntityUpdates(stepCtx, d.worker.store, sourceThreadID, stack, updates)
+	}, restate.WithName("upsert-calendar-entities"))
+	if upsertErr != nil {
+		slog.Warn("[coven-dreamer] upsert-calendar-entities failed; continuing", "event_key", evKey, "error", upsertErr)
 	}
 }

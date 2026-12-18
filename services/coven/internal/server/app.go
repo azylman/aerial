@@ -257,7 +257,7 @@ func initCovenJetStreamWithFactory(ctx context.Context, worker *Worker, natsURL 
 }
 
 // NewRestateServer binds the Coven Virtual Objects and returns a Restate server.
-func NewRestateServer(thread *CovenThread, dreamer *CovenDreamer) *restateserver.Restate {
+func NewRestateServer(thread *CovenThread, dreamer *CovenDreamer, backfill *CovenEmailBackfill) *restateserver.Restate {
 	tenMin := []restate.ServiceDefinitionOption{
 		restate.WithInactivityTimeout(10 * time.Minute),
 		restate.WithAbortTimeout(10 * time.Minute),
@@ -276,11 +276,14 @@ func NewRestateServer(thread *CovenThread, dreamer *CovenDreamer) *restateserver
 		}
 		srv = srv.Bind(restate.Reflect(dreamer, oneHour...))
 	}
+	if backfill != nil {
+		srv = srv.Bind(restate.Reflect(backfill, tenMin...))
+	}
 	return srv
 }
 
-func startRestateServer(ctx context.Context, cfg *config.Config, thread *CovenThread, dreamer *CovenDreamer) (net.Listener, *http.Server, <-chan error, error) {
-	restateSrv := NewRestateServer(thread, dreamer)
+func startRestateServer(ctx context.Context, cfg *config.Config, thread *CovenThread, dreamer *CovenDreamer, backfill *CovenEmailBackfill) (net.Listener, *http.Server, <-chan error, error) {
+	restateSrv := NewRestateServer(thread, dreamer, backfill)
 	restateHandler, err := restateSrv.Handler()
 	if err != nil {
 		return nil, nil, nil, oops.In(errDomain).Wrapf(err, "create restate handler")
@@ -367,6 +370,45 @@ func newExtractFn(cfg *config.Config, worker *Worker) func(context.Context, stri
 		}
 		_, postErr := ingress.ObjectSend[ExtractJobRequest](ic, "CovenThread", url.PathEscape(scopedKey), "Extract").Send(extractCtx, req, opts...)
 		return postErr
+	}
+}
+
+func adminBackfillIdempotencyKey(action, stack, requestID string) string {
+	requestID = strings.TrimSpace(requestID)
+	if requestID == "" {
+		return ""
+	}
+	return fmt.Sprintf("admin:email-backfill:%s:%s:%s", action, config.NormalizeStack(stack), requestID)
+}
+
+func newBackfillHooks(cfg *config.Config, worker *Worker) BackfillHooks {
+	stack := cfg.EffectiveStack()
+	cleanIngress := strings.TrimRight(strings.TrimSpace(cfg.RestateIngressURL), "/")
+	newClient := func() *ingress.Client {
+		var client *http.Client
+		if worker != nil {
+			client = worker.HTTPClient()
+		}
+		return ingress.NewClient(cleanIngress, ingress.WithHttpClient(tracing.Client(client)))
+	}
+	return BackfillHooks{
+		Start: func(ctx context.Context, req StartBackfillRequest, requestID string) (EmailBackfillStatus, error) {
+			var opts []ingress.RequestOption
+			if key := adminBackfillIdempotencyKey("start", stack, requestID); key != "" {
+				opts = append(opts, restate.WithIdempotencyKey(key))
+			}
+			return ingress.Object[StartBackfillRequest, EmailBackfillStatus](newClient(), "CovenEmailBackfill", url.PathEscape(stack), "Start").Request(ctx, req, opts...)
+		},
+		Status: func(ctx context.Context) (EmailBackfillStatus, error) {
+			return ingress.Object[StatusBackfillRequest, EmailBackfillStatus](newClient(), "CovenEmailBackfill", url.PathEscape(stack), "Status").Request(ctx, StatusBackfillRequest{})
+		},
+		Cancel: func(ctx context.Context, requestID string) (EmailBackfillStatus, error) {
+			var opts []ingress.RequestOption
+			if key := adminBackfillIdempotencyKey("cancel", stack, requestID); key != "" {
+				opts = append(opts, restate.WithIdempotencyKey(key))
+			}
+			return ingress.Object[CancelBackfillRequest, EmailBackfillStatus](newClient(), "CovenEmailBackfill", url.PathEscape(stack), "Cancel").Request(ctx, CancelBackfillRequest{}, opts...)
+		},
 	}
 }
 
@@ -564,6 +606,14 @@ func setupCovenDependencies(cfg *config.Config, database *sql.DB) (*Worker, *Ser
 	if strings.TrimSpace(cfg.EmailIngestion.MCPURL) != "" {
 		emailClient = NewMCPEmailClient(cfg.EmailIngestion.MCPURL, tracing.Client(&http.Client{Timeout: defaultEmailMCPTimeout}))
 	}
+	var calendarClient CalendarClient
+	calendarMCPURL := strings.TrimSpace(cfg.CalendarIngestion.MCPURL)
+	if calendarMCPURL == "" {
+		calendarMCPURL = strings.TrimSpace(cfg.EmailIngestion.MCPURL)
+	}
+	if calendarMCPURL != "" {
+		calendarClient = NewMCPCalendarClient(calendarMCPURL, tracing.Client(&http.Client{Timeout: defaultCalendarMCPTimeout}))
+	}
 	worker := NewWorker(WorkerConfig{
 		Store:               sqlStore,
 		Ollama:              ollama,
@@ -580,11 +630,14 @@ func setupCovenDependencies(cfg *config.Config, database *sql.DB) (*Worker, *Ser
 		HaroHTTPClient:      haroHTTPClient,
 		EmailClient:         emailClient,
 		EmailIngestion:      cfg.EmailIngestion,
+		CalendarClient:      calendarClient,
+		CalendarIngestion:   cfg.CalendarIngestion,
 		ConfigPath:          cfg.ConfigPath,
 	})
 
 	extractFn := newExtractFn(cfg, worker)
 	mcpServer := NewServer(toolHandler, extractFn)
+	mcpServer.SetBackfillHooks(newBackfillHooks(cfg, worker))
 	return worker, mcpServer
 }
 
@@ -645,7 +698,8 @@ func RunApp(ctx context.Context, cfg *config.Config) error {
 
 	thread := NewCovenThread(worker)
 	dreamer := NewCovenDreamer(worker)
-	restateLn, restateHTTPServer, restateErrChan, err := startRestateServer(ctx, cfg, thread, dreamer)
+	backfill := NewCovenEmailBackfill(worker)
+	restateLn, restateHTTPServer, restateErrChan, err := startRestateServer(ctx, cfg, thread, dreamer, backfill)
 	if err != nil {
 		return err
 	}

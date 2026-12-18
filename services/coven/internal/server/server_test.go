@@ -112,6 +112,7 @@ func TestServer_Routes_ExtractorRole(t *testing.T) {
 		{name: "ExtractorCoverageFlush", method: http.MethodGet, path: "/debug/coverage/flush", wantStatus: http.StatusOK},
 		{name: "ExtractorMetrics", method: http.MethodGet, path: "/metrics", wantStatus: http.StatusOK, wantSubstr: "coven_facts_total"},
 		{name: "ExtractorAdminExtract", method: http.MethodPost, path: "/admin/extract?thread_id=th-1", wantStatus: http.StatusOK, wantSubstr: `{"status":"ok"}`},
+		{name: "ExtractorAdminEmailBackfillBlocked", method: http.MethodGet, path: "/admin/email-backfill", wantStatus: http.StatusNotFound},
 		{name: "ExtractorFactsBlocked", method: http.MethodGet, path: "/facts", wantStatus: http.StatusNotFound},
 		{name: "ExtractorAlignmentBlocked", method: http.MethodGet, path: "/alignment/active", wantStatus: http.StatusNotFound},
 		{name: "ExtractorIdeasBlocked", method: http.MethodGet, path: "/ideas", wantStatus: http.StatusNotFound},
@@ -711,6 +712,118 @@ func TestServer_AlignmentAndIdeasEndpoints(t *testing.T) {
 	for _, tc := range errTests {
 		t.Run(tc.name, func(t *testing.T) {
 			assertServerRequest(t, routes, tc)
+		})
+	}
+}
+
+func TestServer_AdminEmailBackfill_MethodsAndHooks(t *testing.T) {
+	t.Parallel()
+
+	handler := NewToolHandler(&config.Config{}, newTestStore(t), &MockOllamaClient{embedding: testEmbedding(1.0)})
+	srv := NewServer(handler, nil)
+
+	// Unconfigured hooks return 503.
+	for _, method := range []string{http.MethodPost, http.MethodGet, http.MethodDelete} {
+		req := httptest.NewRequest(method, "/admin/email-backfill", http.NoBody)
+		rec := httptest.NewRecorder()
+		srv.Routes().ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	}
+
+	var gotReq StartBackfillRequest
+	var gotStartReqID, gotCancelReqID string
+	srv.SetBackfillHooks(BackfillHooks{
+		Start: func(_ context.Context, req StartBackfillRequest, requestID string) (EmailBackfillStatus, error) {
+			gotReq = req
+			gotStartReqID = requestID
+			return backfillStatusFromState(EmailBackfillState{RunID: "run-1", Active: true, Phase: backfillPhaseSent}, 0), nil
+		},
+		Status: func(_ context.Context) (EmailBackfillStatus, error) {
+			return backfillStatusFromState(EmailBackfillState{RunID: "run-1", Active: true}, 7), nil
+		},
+		Cancel: func(_ context.Context, requestID string) (EmailBackfillStatus, error) {
+			gotCancelReqID = requestID
+			return backfillStatusFromState(EmailBackfillState{RunID: "run-1", Active: false}, 0), nil
+		},
+	})
+	routes := srv.Routes()
+
+	// POST with valid body & X-Request-ID.
+	postReq := httptest.NewRequest(http.MethodPost, "/admin/email-backfill", strings.NewReader(`{"days":30,"batch_limit":2}`))
+	postReq.Header.Set("X-Request-ID", "req-start-1")
+	postRec := httptest.NewRecorder()
+	routes.ServeHTTP(postRec, postReq)
+	require.Equal(t, http.StatusOK, postRec.Code)
+	assert.Equal(t, 30, gotReq.Days)
+	assert.Equal(t, 2, gotReq.BatchLimit)
+	assert.Equal(t, "req-start-1", gotStartReqID)
+	assert.Contains(t, postRec.Body.String(), `"run_id":"run-1"`)
+
+	// POST with invalid JSON returns 400.
+	badReq := httptest.NewRequest(http.MethodPost, "/admin/email-backfill", strings.NewReader(`{bad`))
+	badRec := httptest.NewRecorder()
+	routes.ServeHTTP(badRec, badReq)
+	assert.Equal(t, http.StatusBadRequest, badRec.Code)
+
+	// GET returns status.
+	getReq := httptest.NewRequest(http.MethodGet, "/admin/email-backfill", http.NoBody)
+	getRec := httptest.NewRecorder()
+	routes.ServeHTTP(getRec, getReq)
+	require.Equal(t, http.StatusOK, getRec.Code)
+	assert.Contains(t, getRec.Body.String(), `"seen_thread_count":7`)
+
+	// DELETE cancels backfill with X-Request-ID.
+	delReq := httptest.NewRequest(http.MethodDelete, "/admin/email-backfill", http.NoBody)
+	delReq.Header.Set("X-Request-ID", "req-cancel-1")
+	delRec := httptest.NewRecorder()
+	routes.ServeHTTP(delRec, delReq)
+	require.Equal(t, http.StatusOK, delRec.Code)
+	assert.Equal(t, "req-cancel-1", gotCancelReqID)
+	assert.Contains(t, delRec.Body.String(), `"active":false`)
+
+	// Unsupported method returns 405.
+	putReq := httptest.NewRequest(http.MethodPut, "/admin/email-backfill", http.NoBody)
+	putRec := httptest.NewRecorder()
+	routes.ServeHTTP(putRec, putReq)
+	assert.Equal(t, http.StatusMethodNotAllowed, putRec.Code)
+}
+
+func TestServer_AdminEmailBackfill_RBAC(t *testing.T) {
+	tests := []struct {
+		name       string
+		method     string
+		allow      bool
+		wantStatus int
+	}{
+		{name: "POST allowed", method: http.MethodPost, allow: true, wantStatus: http.StatusOK},
+		{name: "POST denied", method: http.MethodPost, allow: false, wantStatus: http.StatusForbidden},
+		{name: "GET allowed", method: http.MethodGet, allow: true, wantStatus: http.StatusOK},
+		{name: "GET denied", method: http.MethodGet, allow: false, wantStatus: http.StatusForbidden},
+		{name: "DELETE allowed", method: http.MethodDelete, allow: true, wantStatus: http.StatusOK},
+		{name: "DELETE denied", method: http.MethodDelete, allow: false, wantStatus: http.StatusForbidden},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var rt *k8sauthtest.RoundTripper
+			if tc.allow {
+				rt = serverAuthAllowed()
+			} else {
+				rt = serverAuthDenied("denied")
+			}
+			srv := newServerFixtureWithAuth(t, k8sauthtest.Config(t, rt))
+			srv.SetBackfillHooks(BackfillHooks{
+				Start: func(_ context.Context, _ StartBackfillRequest, _ string) (EmailBackfillStatus, error) {
+					return EmailBackfillStatus{}, nil
+				},
+				Status: func(_ context.Context) (EmailBackfillStatus, error) { return EmailBackfillStatus{}, nil },
+				Cancel: func(_ context.Context, _ string) (EmailBackfillStatus, error) { return EmailBackfillStatus{}, nil },
+			})
+			req := httptest.NewRequest(tc.method, "/admin/email-backfill", http.NoBody)
+			req.Header.Set("Authorization", "Bearer valid-token")
+			rec := httptest.NewRecorder()
+			srv.Routes().ServeHTTP(rec, req)
+			assert.Equal(t, tc.wantStatus, rec.Code, "body: %s", rec.Body.String())
 		})
 	}
 }

@@ -390,17 +390,21 @@ func TestNewRestateServer(t *testing.T) {
 		name                  string
 		thread                *CovenThread
 		dreamer               *CovenDreamer
+		backfill              *CovenEmailBackfill
 		wantThread            bool
 		wantDreamer           bool
+		wantBackfill          bool
 		wantThreadOnMaxRetry  string
 		wantDreamerOnMaxRetry string
 	}{
 		{
-			name:                  "both bound",
+			name:                  "all bound",
 			thread:                NewCovenThread(nil),
 			dreamer:               NewCovenDreamer(nil),
+			backfill:              NewCovenEmailBackfill(nil),
 			wantThread:            true,
 			wantDreamer:           true,
+			wantBackfill:          true,
 			wantThreadOnMaxRetry:  "KILL",
 			wantDreamerOnMaxRetry: "",
 		},
@@ -408,17 +412,30 @@ func TestNewRestateServer(t *testing.T) {
 			name:                 "only thread bound",
 			thread:               NewCovenThread(nil),
 			dreamer:              nil,
+			backfill:             nil,
 			wantThread:           true,
 			wantDreamer:          false,
+			wantBackfill:         false,
 			wantThreadOnMaxRetry: "KILL",
 		},
 		{
 			name:                  "only dreamer bound",
 			thread:                nil,
 			dreamer:               NewCovenDreamer(nil),
+			backfill:              nil,
 			wantThread:            false,
 			wantDreamer:           true,
+			wantBackfill:          false,
 			wantDreamerOnMaxRetry: "",
+		},
+		{
+			name:         "only backfill bound",
+			thread:       nil,
+			dreamer:      nil,
+			backfill:     NewCovenEmailBackfill(nil),
+			wantThread:   false,
+			wantDreamer:  false,
+			wantBackfill: true,
 		},
 	}
 
@@ -426,7 +443,7 @@ func TestNewRestateServer(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			srv := NewRestateServer(tc.thread, tc.dreamer)
+			srv := NewRestateServer(tc.thread, tc.dreamer, tc.backfill)
 			require.NotNil(t, srv)
 			h, err := srv.Handler()
 			require.NoError(t, err)
@@ -447,6 +464,7 @@ func TestNewRestateServer(t *testing.T) {
 
 			hasThread := false
 			hasDreamer := false
+			hasBackfill := false
 			var threadOnMaxRetry string
 			var dreamerOnMaxRetry string
 			for _, s := range manifest.Services {
@@ -458,9 +476,13 @@ func TestNewRestateServer(t *testing.T) {
 					hasDreamer = true
 					dreamerOnMaxRetry = s.RetryPolicyOnMaxAttempts
 				}
+				if s.Name == "CovenEmailBackfill" {
+					hasBackfill = true
+				}
 			}
 			require.Equal(t, tc.wantThread, hasThread, "CovenThread binding mismatch")
 			require.Equal(t, tc.wantDreamer, hasDreamer, "CovenDreamer binding mismatch")
+			require.Equal(t, tc.wantBackfill, hasBackfill, "CovenEmailBackfill binding mismatch")
 			require.Equal(t, tc.wantThreadOnMaxRetry, threadOnMaxRetry, "CovenThread retryPolicyOnMaxAttempts mismatch")
 			require.Equal(t, tc.wantDreamerOnMaxRetry, dreamerOnMaxRetry, "CovenDreamer retryPolicyOnMaxAttempts mismatch")
 		})
@@ -522,7 +544,7 @@ func runCovenDreamerArmCase(t *testing.T, tc covenDreamerArmTestCase) {
 	due, ok := dueVal.(int64)
 	require.True(t, ok)
 	require.NotZero(t, due, "Arm must store the due token")
-	require.Equal(t, DreamRequest{Due: due, IngestEmails: true, Version: currentDreamVersion}, calls[0].Input, "the sent Dream must carry the stored due token")
+	require.Equal(t, DreamRequest{Due: due, IngestEmails: true, IngestCalendar: true, Version: currentDreamVersion}, calls[0].Input, "the sent Dream must carry the stored due token")
 }
 
 func TestCovenDreamer_Arm(t *testing.T) {
@@ -660,7 +682,7 @@ func TestCovenDreamer_Dream(t *testing.T) {
 			due, ok := dueVal.(int64)
 			require.True(t, ok)
 			require.NotEqual(t, tc.storedDue, due, "Dream must store a fresh due token")
-			require.Equal(t, DreamRequest{Due: due, IngestEmails: true, Version: currentDreamVersion}, calls[0].Input)
+			require.Equal(t, DreamRequest{Due: due, IngestEmails: true, IngestCalendar: true, Version: currentDreamVersion}, calls[0].Input)
 		})
 	}
 }
@@ -915,4 +937,54 @@ func TestDispatchCovenExtract(t *testing.T) {
 	// Ingress without msgKey omits Idempotency-Key header so distinct events are not collapsed
 	require.NoError(t, dispatchCovenExtract(context.Background(), wIngress, "aerial", "th-nomsg"))
 	require.Empty(t, gotIdempotency)
+}
+
+func TestNewBackfillHooks(t *testing.T) {
+	t.Parallel()
+
+	var mu sync.Mutex
+	var paths []string
+	var idempotencyKeys []string
+	mockRestate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		paths = append(paths, r.URL.Path)
+		idempotencyKeys = append(idempotencyKeys, r.Header.Get("Idempotency-Key"))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"run_id":"r-1","active":true,"seen_thread_count":4}`))
+	}))
+	defer mockRestate.Close()
+
+	cfg := &config.Config{Stack: "aerial", RestateIngressURL: mockRestate.URL}
+	worker := NewWorker(WorkerConfig{
+		Stack:             "aerial",
+		RestateIngressURL: mockRestate.URL,
+		HTTPClient:        mockRestate.Client(),
+	})
+	hooks := newBackfillHooks(cfg, worker)
+
+	st, err := hooks.Start(t.Context(), StartBackfillRequest{Days: 90}, "req-start-1")
+	require.NoError(t, err)
+	require.Equal(t, "r-1", st.RunID)
+
+	st, err = hooks.Status(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, 4, st.SeenThreadCount)
+
+	st, err = hooks.Cancel(t.Context(), "req-cancel-1")
+	require.NoError(t, err)
+	require.Equal(t, "r-1", st.RunID)
+
+	require.Equal(t, []string{
+		"/CovenEmailBackfill/aerial/Start",
+		"/CovenEmailBackfill/aerial/Status",
+		"/CovenEmailBackfill/aerial/Cancel",
+	}, paths)
+	require.Equal(t, []string{
+		"admin:email-backfill:start:aerial:req-start-1",
+		"",
+		"admin:email-backfill:cancel:aerial:req-cancel-1",
+	}, idempotencyKeys)
+	require.Empty(t, adminBackfillIdempotencyKey("start", "aerial", "   "))
 }

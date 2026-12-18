@@ -51,6 +51,8 @@ type WorkerConfig struct {
 	RateLimitDelay      time.Duration
 	EmailClient         EmailClient
 	EmailIngestion      config.EmailIngestionConfig
+	CalendarClient      CalendarClient
+	CalendarIngestion   config.CalendarIngestionConfig
 	ConfigPath          string
 }
 
@@ -74,6 +76,8 @@ type Worker struct {
 	rateLimitDelay      time.Duration
 	emailClient         EmailClient
 	emailConfig         *reloadableEmailConfig
+	calendarClient      CalendarClient
+	calendarConfig      *reloadableCalendarConfig
 }
 
 // NewWorker initializes a new background Worker instance.
@@ -114,15 +118,28 @@ func NewWorker(cfg WorkerConfig) *Worker {
 		rateLimitDelay:      rateLimitDelay,
 		emailClient:         cfg.EmailClient,
 		emailConfig:         newReloadableEmailConfig(cfg.ConfigPath, cfg.EmailIngestion, nil, nil),
+		calendarClient:      cfg.CalendarClient,
+		calendarConfig:      newReloadableCalendarConfig(cfg.ConfigPath, cfg.CalendarIngestion, nil, nil),
 	}
 }
 
-// Close releases background resources owned by the worker (such as the email MCP client).
+// Close releases background resources owned by the worker (such as the email and calendar MCP clients).
 func (w *Worker) Close() error {
-	if w == nil || w.emailClient == nil {
+	if w == nil {
 		return nil
 	}
-	return w.emailClient.Close()
+	var errs []error
+	if w.emailClient != nil {
+		if err := w.emailClient.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if w.calendarClient != nil {
+		if err := w.calendarClient.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (w *Worker) reloadEmailConfig() config.EmailIngestionConfig {
@@ -130,6 +147,13 @@ func (w *Worker) reloadEmailConfig() config.EmailIngestionConfig {
 		return config.EmailIngestionConfig{}
 	}
 	return w.emailConfig.Reload()
+}
+
+func (w *Worker) reloadCalendarConfig() config.CalendarIngestionConfig {
+	if w == nil || w.calendarConfig == nil {
+		return config.CalendarIngestionConfig{}
+	}
+	return w.calendarConfig.Reload()
 }
 
 // Stack returns the configured stack namespace, defaulting to config.DefaultStack ("aerial").
@@ -564,12 +588,15 @@ const (
 	dreamAttemptStateKey = "dream_attempt"
 	// emailIngestedThreadsStateKey stores per-thread watermarks for email ingestion.
 	emailIngestedThreadsStateKey = "email_ingested_threads"
+	// calendarIngestedEventsStateKey stores per-event watermarks for calendar ingestion.
+	calendarIngestedEventsStateKey = "calendar_ingested_events"
 )
 
 type dreamAttemptState struct {
 	FactsRLAttempt     int `json:"facts_rl_attempt,omitempty"`
 	SkillsRLAttempt    int `json:"skills_rl_attempt,omitempty"`
 	EmailRLAttempt     int `json:"email_rl_attempt,omitempty"`
+	CalendarRLAttempt  int `json:"calendar_rl_attempt,omitempty"`
 	EntitiesRLAttempt  int `json:"entities_rl_attempt,omitempty"`
 	AlignmentRLAttempt int `json:"alignment_rl_attempt,omitempty"`
 	IdeasRLAttempt     int `json:"ideas_rl_attempt,omitempty"`
@@ -594,9 +621,10 @@ func isRateLimitTerminalError(err error) bool {
 // empty payload decodes to Due 0, which matches an object that never stored a token.
 // Version gates replay-safe rollout of new journaled steps (Version >= 2 enables the 4 daily passes).
 type DreamRequest struct {
-	Due          int64 `json:"due,omitempty"`
-	IngestEmails bool  `json:"ingest_emails,omitempty"`
-	Version      int   `json:"version,omitempty"`
+	Due            int64 `json:"due,omitempty"`
+	IngestEmails   bool  `json:"ingest_emails,omitempty"`
+	IngestCalendar bool  `json:"ingest_calendar,omitempty"`
+	Version        int   `json:"version,omitempty"`
 }
 
 // dreamSchedule is the next Dream's delay and due token, computed inside one journaled step.
@@ -625,7 +653,7 @@ func dreamDelay(lastRunAt *time.Time, now time.Time) time.Duration {
 func scheduleDream(ctx restate.ObjectContext, stack string, sched dreamSchedule) {
 	restate.Set(ctx, dreamDueStateKey, sched.Due)
 	send := restate.ObjectSend(ctx, "CovenDreamer", stack, "Dream")
-	req := DreamRequest{Due: sched.Due, IngestEmails: true, Version: currentDreamVersion}
+	req := DreamRequest{Due: sched.Due, IngestEmails: true, IngestCalendar: true, Version: currentDreamVersion}
 	if sched.Delay > 0 {
 		send.Send(req, restate.WithDelay(sched.Delay))
 		return
@@ -751,6 +779,27 @@ func (d *CovenDreamer) runV2DreamPasses(ctx restate.ObjectContext, stack string,
 	return entitiesErr, alignmentErr, auditErr, ideasErr
 }
 
+func (d *CovenDreamer) runDreamIngestion(ctx restate.ObjectContext, stack string, req DreamRequest, attemptState dreamAttemptState, nextAttemptState *dreamAttemptState) {
+	if req.IngestEmails {
+		emailRateLimited, emailErr := d.runEmailIngestion(ctx, stack, attemptState.EmailRLAttempt)
+		if emailErr != nil {
+			log.Printf("[coven-dreamer] ERROR: email ingestion failed for stack %s: %v", stack, emailErr)
+		}
+		if emailRateLimited {
+			nextAttemptState.EmailRLAttempt++
+		}
+	}
+	if req.IngestCalendar {
+		calRateLimited, calErr := d.runCalendarIngestion(ctx, stack, attemptState.CalendarRLAttempt)
+		if calErr != nil {
+			log.Printf("[coven-dreamer] ERROR: calendar ingestion failed for stack %s: %v", stack, calErr)
+		}
+		if calRateLimited {
+			nextAttemptState.CalendarRLAttempt++
+		}
+	}
+}
+
 // Dream runs daily fact and skill consolidation, then schedules the next cycle. Retryable step
 // failures are retried by Restate under the server default policy; a step only returns here
 // with a terminal (deterministic) error, which is recorded and the next cycle keeps the normal
@@ -779,15 +828,7 @@ func (d *CovenDreamer) Dream(ctx restate.ObjectContext, req DreamRequest) error 
 	}
 
 	nextAttemptState := attemptState
-	if req.IngestEmails {
-		emailRateLimited, emailErr := d.runEmailIngestion(ctx, stack, attemptState.EmailRLAttempt)
-		if emailErr != nil {
-			log.Printf("[coven-dreamer] ERROR: email ingestion failed for stack %s: %v", stack, emailErr)
-		}
-		if emailRateLimited {
-			nextAttemptState.EmailRLAttempt++
-		}
-	}
+	d.runDreamIngestion(ctx, stack, req, attemptState, &nextAttemptState)
 
 	_, factsErr := restatekit.RunInSpan(ctx, "coven.dreamer.consolidate_facts", func(stepCtx context.Context, _ restate.RunContext) (int, error) {
 		return d.runConsolidateFacts(withDreamKeyAttempt(stepCtx, attemptState.FactsRLAttempt))

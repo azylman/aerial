@@ -20,16 +20,26 @@ import (
 	"github.com/azylman/aerial/services/coven/internal/store"
 )
 
+// BackfillHooks configures the Restate ingress hooks for /admin/email-backfill.
+type BackfillHooks struct {
+	Start  func(ctx context.Context, req StartBackfillRequest, requestID string) (EmailBackfillStatus, error)
+	Status func(ctx context.Context) (EmailBackfillStatus, error)
+	Cancel func(ctx context.Context, requestID string) (EmailBackfillStatus, error)
+}
+
 // Server encapsulates the Streamable HTTP MCP server and auxiliary HTTP endpoints.
 type Server struct {
-	handler       *ToolHandler
-	mcpServer     *mcp.Server
-	opts          *mcp.StreamableHTTPOptions
-	streamHandler http.Handler
-	role          string
-	stack         string
-	auth          *k8sauth.Authenticator
-	extractFn     func(ctx context.Context, threadID, requestID string) error
+	handler          *ToolHandler
+	mcpServer        *mcp.Server
+	opts             *mcp.StreamableHTTPOptions
+	streamHandler    http.Handler
+	role             string
+	stack            string
+	auth             *k8sauth.Authenticator
+	extractFn        func(ctx context.Context, threadID, requestID string) error
+	startBackfillFn  func(ctx context.Context, req StartBackfillRequest, requestID string) (EmailBackfillStatus, error)
+	statusBackfillFn func(ctx context.Context) (EmailBackfillStatus, error)
+	cancelBackfillFn func(ctx context.Context, requestID string) (EmailBackfillStatus, error)
 }
 
 // serverInstructions is sent on initialize so clients that defer tool schemas
@@ -82,6 +92,13 @@ func NewServer(handler *ToolHandler, extractFn func(ctx context.Context, threadI
 	}, s.opts)
 
 	return s
+}
+
+// SetBackfillHooks configures the Restate ingress hooks used by /admin/email-backfill.
+func (s *Server) SetBackfillHooks(hooks BackfillHooks) {
+	s.startBackfillFn = hooks.Start
+	s.statusBackfillFn = hooks.Status
+	s.cancelBackfillFn = hooks.Cancel
 }
 
 func (s *Server) authEnabled() bool {
@@ -160,6 +177,7 @@ func (s *Server) Routes() http.Handler {
 		return s.auth.Middleware(k8sauth.DefaultExemptPaths...)(mux)
 	}
 
+	mux.HandleFunc("/admin/email-backfill", s.handleAdminEmailBackfill)
 	mux.HandleFunc("/facts", s.handleFacts)
 	mux.HandleFunc("/entities/match", s.handleEntitiesMatch)
 	mux.HandleFunc("/entities/graph", s.handleEntitiesGraph)
@@ -344,6 +362,61 @@ func (s *Server) handleAdminExtract(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	httpkit.WriteResponse(w, r, "coven", []byte(`{"status":"ok"}`))
+}
+
+func (s *Server) handleAdminEmailBackfill(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodPost:
+		s.handleAdminEmailBackfillStart(w, r)
+	case http.MethodGet:
+		s.serveBackfillAction(w, r, "get", "status", func(ctx context.Context) (EmailBackfillStatus, error) {
+			return s.statusBackfillFn(ctx)
+		}, s.statusBackfillFn != nil)
+	case http.MethodDelete:
+		requestID := strings.TrimSpace(r.Header.Get("X-Request-ID"))
+		s.serveBackfillAction(w, r, "delete", "cancel", func(ctx context.Context) (EmailBackfillStatus, error) {
+			return s.cancelBackfillFn(ctx, requestID)
+		}, s.cancelBackfillFn != nil)
+	default:
+		w.Header().Set("Allow", "GET, POST, DELETE")
+		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+	}
+}
+
+func (s *Server) serveBackfillAction(w http.ResponseWriter, r *http.Request, verb, action string, fn func(context.Context) (EmailBackfillStatus, error), configured bool) {
+	if s.authEnabled() {
+		caller, _ := k8sauth.CallerFromContext(r.Context())
+		if err := s.auth.Authorize(r.Context(), caller, "memories", verb, ""); err != nil {
+			k8sauth.WriteError(w, err)
+			return
+		}
+	}
+	if !configured {
+		http.Error(w, `{"error":"email backfill is not configured"}`, http.StatusServiceUnavailable)
+		return
+	}
+	status, err := fn(r.Context())
+	if err != nil {
+		log.Printf("[coven] admin email backfill %s error: %v", action, err)
+		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, status)
+}
+
+func (s *Server) handleAdminEmailBackfillStart(w http.ResponseWriter, r *http.Request) {
+	var req StartBackfillRequest
+	if r.Body != nil && r.ContentLength != 0 {
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, http.ErrBodyReadAfterClose) && err.Error() != "EOF" {
+			http.Error(w, `{"error":"invalid JSON body"}`, http.StatusBadRequest)
+			return
+		}
+	}
+	requestID := strings.TrimSpace(r.Header.Get("X-Request-ID"))
+	s.serveBackfillAction(w, r, "update", "start", func(ctx context.Context) (EmailBackfillStatus, error) {
+		return s.startBackfillFn(ctx, req, requestID)
+	}, s.startBackfillFn != nil)
 }
 
 func (s *Server) authorizeTargetAgent(w http.ResponseWriter, r *http.Request, verb, requestedAgent string) (string, bool) {

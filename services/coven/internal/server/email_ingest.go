@@ -31,30 +31,77 @@ type covenEmailYAML struct {
 	EmailIngestion config.EmailIngestionConfig `yaml:"email_ingestion"`
 }
 
-// reloadableEmailConfig re-reads email_ingestion from coven.yaml on demand,
+// reloadableYAMLConfig re-reads a YAML section from configPath on demand,
 // retaining the last known good configuration (LKGC) on read, parse, or validation errors.
-type reloadableEmailConfig struct {
+type reloadableYAMLConfig[T any] struct {
+	label      string
 	configPath string
 	readFile   func(string) ([]byte, error)
+	parse      func([]byte) (T, bool)
 	logger     *slog.Logger
 
 	mu      sync.Mutex
-	current config.EmailIngestionConfig
+	current T
 }
 
-func newReloadableEmailConfig(configPath string, initial config.EmailIngestionConfig, readFile func(string) ([]byte, error), logger *slog.Logger) *reloadableEmailConfig {
+func newReloadableYAMLConfig[T any](label, configPath string, initial T, readFile func(string) ([]byte, error), parse func([]byte) (T, bool), logger *slog.Logger) *reloadableYAMLConfig[T] {
 	if readFile == nil {
 		readFile = os.ReadFile
 	}
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &reloadableEmailConfig{
+	return &reloadableYAMLConfig[T]{
+		label:      label,
 		configPath: strings.TrimSpace(configPath),
 		readFile:   readFile,
+		parse:      parse,
 		logger:     logger,
-		current:    normalizeEmailIngestionConfig(initial),
+		current:    initial,
 	}
+}
+
+// Reload reads the YAML file when configured, falling back to LKGC on error.
+func (r *reloadableYAMLConfig[T]) Reload() T {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.configPath == "" {
+		return r.current
+	}
+	data, err := r.readFile(r.configPath)
+	if err != nil {
+		r.logger.Error("[coven] "+r.label+" config reload read failed; keeping last good config", "path", r.configPath, "error", err)
+		return r.current
+	}
+	next, ok := r.parse(data)
+	if !ok {
+		return r.current
+	}
+	r.current = next
+	return r.current
+}
+
+type reloadableEmailConfig = reloadableYAMLConfig[config.EmailIngestionConfig]
+
+func newReloadableEmailConfig(configPath string, initial config.EmailIngestionConfig, readFile func(string) ([]byte, error), logger *slog.Logger) *reloadableEmailConfig {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	path := strings.TrimSpace(configPath)
+	return newReloadableYAMLConfig("email_ingestion", path, normalizeEmailIngestionConfig(initial), readFile, func(data []byte) (config.EmailIngestionConfig, bool) {
+		var ycfg covenEmailYAML
+		if err := yaml.Unmarshal(data, &ycfg); err != nil {
+			logger.Error("[coven] email_ingestion config reload parse failed; keeping last good config", "path", path, "error", err)
+			return config.EmailIngestionConfig{}, false
+		}
+		next := normalizeEmailIngestionConfig(ycfg.EmailIngestion)
+		if next.Enabled && (next.MCPURL == "" || next.UserEmail == "") {
+			logger.Error("[coven] invalid email_ingestion config (enabled without mcp_url or user_email); keeping last good config", "path", path)
+			return config.EmailIngestionConfig{}, false
+		}
+		return next, true
+	}, logger)
 }
 
 func normalizeEmailIngestionConfig(cfg config.EmailIngestionConfig) config.EmailIngestionConfig {
@@ -70,33 +117,6 @@ func normalizeEmailIngestionConfig(cfg config.EmailIngestionConfig) config.Email
 		cfg.MaxRecipientsForEntityCreation = defaultEmailMaxRecipients
 	}
 	return cfg
-}
-
-// Reload reads email_ingestion from configPath when configured, falling back to LKGC on error.
-func (r *reloadableEmailConfig) Reload() config.EmailIngestionConfig {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	if r.configPath == "" {
-		return r.current
-	}
-	data, err := r.readFile(r.configPath)
-	if err != nil {
-		r.logger.Error("[coven] email_ingestion config reload read failed; keeping last good config", "path", r.configPath, "error", err)
-		return r.current
-	}
-	var ycfg covenEmailYAML
-	if err := yaml.Unmarshal(data, &ycfg); err != nil {
-		r.logger.Error("[coven] email_ingestion config reload parse failed; keeping last good config", "path", r.configPath, "error", err)
-		return r.current
-	}
-	next := normalizeEmailIngestionConfig(ycfg.EmailIngestion)
-	if next.Enabled && (next.MCPURL == "" || next.UserEmail == "") {
-		r.logger.Error("[coven] invalid email_ingestion config (enabled without mcp_url or user_email); keeping last good config", "path", r.configPath)
-		return r.current
-	}
-	r.current = next
-	return r.current
 }
 
 // EmailExtractionPrompt builds the extraction prompt for user-sent threads (IsSent == true).
@@ -406,28 +426,36 @@ func (d *CovenDreamer) runEmailIngestion(ctx restate.ObjectContext, stack string
 	return false, nil
 }
 
-func (d *CovenDreamer) reconcileEmailFacts(ctx restate.ObjectContext, stack, threadID, sourceThreadID string, facts []ExtractedFactItem) {
+func (d *CovenDreamer) reconcileDreamFacts(ctx restate.ObjectContext, stack, sourceKind, itemID, sourceThreadID string, facts []ExtractedFactItem) {
 	if d.worker.store == nil || d.worker.ollama == nil {
 		return
 	}
+	planSpan := "coven.dreamer.plan_" + sourceKind + "_fact"
+	planStep := "plan-" + sourceKind + "-fact"
+	writeSpan := "coven.dreamer.write_" + sourceKind + "_fact"
+	writeStep := "write-" + sourceKind + "-fact"
 	for _, fact := range facts {
-		plan, planErr := restatekit.RunInSpan(ctx, "coven.dreamer.plan_email_fact", func(stepCtx context.Context, _ restate.RunContext) (reconcilePlan, error) {
+		plan, planErr := restatekit.RunInSpan(ctx, planSpan, func(stepCtx context.Context, _ restate.RunContext) (reconcilePlan, error) {
 			return planCandidateReconcile(stepCtx, d.worker.store, d.worker.ollama, d.worker.llmClient, fact, stack)
-		}, restate.WithName("plan-email-fact"))
+		}, restate.WithName(planStep))
 		if planErr != nil {
-			slog.Warn("[coven-dreamer] plan-email-fact failed; continuing", "thread_id", threadID, "error", planErr)
+			slog.Warn("[coven-dreamer] "+planStep+" failed; continuing", "item_id", itemID, "error", planErr)
 			continue
 		}
 		if !plan.Admit {
 			continue
 		}
-		_, writeErr := restatekit.RunInSpan(ctx, "coven.dreamer.write_email_fact", func(stepCtx context.Context, _ restate.RunContext) (struct{}, error) {
+		_, writeErr := restatekit.RunInSpan(ctx, writeSpan, func(stepCtx context.Context, _ restate.RunContext) (struct{}, error) {
 			return struct{}{}, writeCandidateReconcile(stepCtx, d.worker.store, fact, plan, stack, sourceThreadID)
-		}, restate.WithName("write-email-fact"))
+		}, restate.WithName(writeStep))
 		if writeErr != nil {
-			slog.Warn("[coven-dreamer] write-email-fact failed; continuing", "thread_id", threadID, "error", writeErr)
+			slog.Warn("[coven-dreamer] "+writeStep+" failed; continuing", "item_id", itemID, "error", writeErr)
 		}
 	}
+}
+
+func (d *CovenDreamer) reconcileEmailFacts(ctx restate.ObjectContext, stack, threadID, sourceThreadID string, facts []ExtractedFactItem) {
+	d.reconcileDreamFacts(ctx, stack, "email", threadID, sourceThreadID, facts)
 }
 
 func (d *CovenDreamer) upsertEmailEntities(ctx restate.ObjectContext, stack string, cand EmailCandidate, sourceThreadID string, updates []ExtractedEntityUpdate, matched []store.MatchedEntity) {
