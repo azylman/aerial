@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -16,10 +18,12 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	restate "github.com/restatedev/sdk-go"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/restatetest"
+	"github.com/azylman/aerial/services/coven/internal/config"
 	"github.com/azylman/aerial/services/coven/internal/store"
 )
 
@@ -579,4 +583,128 @@ func TestConsolidateProceduralSkills_PublishesPriorBatchesOnRateLimit(t *testing
 	remaining, err := sqlStore.GetPendingProceduralCandidates(t.Context())
 	require.NoError(t, err)
 	require.Len(t, remaining, 2)
+}
+
+type stubDreamCalendarClient struct {
+	events []CalendarEvent
+	err    error
+	calls  atomic.Int32
+	closed atomic.Bool
+}
+
+func (s *stubDreamCalendarClient) ListEvents(_ context.Context, _, _ string, singleEvents bool, _, _ string, _ int, _ string) ([]CalendarEvent, string, string, error) {
+	s.calls.Add(1)
+	if s.err != nil {
+		return nil, "", "", s.err
+	}
+	if singleEvents {
+		return nil, "", "", nil
+	}
+	return s.events, "", "", nil
+}
+
+func (s *stubDreamCalendarClient) Close() error {
+	s.closed.Store(true)
+	return nil
+}
+
+func TestCovenDreamer_CalendarIngestion_ToggleHotReloadAndRateLimit(t *testing.T) {
+	t.Parallel()
+
+	db := newTestDB(t)
+	sqlStore := store.NewSQLStore(db)
+	emb := testEmbedding(1.0)
+
+	cfgDir := t.TempDir()
+	cfgPath := filepath.Join(cfgDir, "coven.yaml")
+	require.NoError(t, os.WriteFile(cfgPath, []byte(`
+calendar_ingestion:
+  enabled: true
+  user_email: "user@example.com"
+  calendar_ids: ["primary"]
+  lookback_days: 14
+  lookahead_days: 14
+  max_attendees: 6
+`), 0o600))
+
+	calClient := &stubDreamCalendarClient{
+		events: []CalendarEvent{
+			{
+				ID:         "ev-standup",
+				CalendarID: "primary",
+				Summary:    "Weekly Team Standup",
+				Recurrence: "RRULE:FREQ=WEEKLY;BYDAY=MO",
+				Status:     "confirmed",
+				EventType:  "default",
+				Attendees: []CalendarAttendee{
+					{Email: "user@example.com", Status: "accepted", Organizer: true},
+					{Email: "alex.peer@example.com", Status: "accepted"},
+				},
+			},
+		},
+	}
+
+	var rateLimit atomic.Bool
+	worker := NewWorker(WorkerConfig{
+		Store:          sqlStore,
+		Ollama:         &MockOllamaClient{embedding: emb},
+		CalendarClient: calClient,
+		CalendarIngestion: config.CalendarIngestionConfig{
+			Enabled: false,
+		},
+		ConfigPath: cfgPath,
+		LLMClient: func(_ context.Context, prompt string) (string, error) {
+			if strings.Contains(prompt, "[BEGIN UNTRUSTED CALENDAR CONTENT]") {
+				if rateLimit.Load() {
+					return "", fmt.Errorf("quota: %w", eriwire.ErrRateLimited)
+				}
+				return `{"facts":[{"fact_text":"Weekly team standup occurs every Monday with Alex Peer."}],"entity_updates":[{"canonical_name":"Alex Peer","kind":"person","summary":"Weekly standup collaborator"}]}`, nil
+			}
+			return `{"facts":[]}`, nil
+		},
+	})
+	dreamer := NewCovenDreamer(worker)
+
+	// 1. IngestCalendar: false skips calendar ingestion completely.
+	hDisabled := restatetest.NewObjectHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
+	require.NoError(t, dreamer.Dream(hDisabled.ObjCtx, DreamRequest{IngestCalendar: false}))
+	assert.Equal(t, int32(0), calClient.calls.Load())
+
+	// 2. IngestCalendar: true with 429 increments CalendarRLAttempt and leaves event unseen.
+	rateLimit.Store(true)
+	hRL := restatetest.NewObjectHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
+	require.NoError(t, dreamer.Dream(hRL.ObjCtx, DreamRequest{IngestCalendar: true}))
+	assert.Greater(t, calClient.calls.Load(), int32(0))
+	rawAttempt, ok := hRL.State(dreamAttemptStateKey)
+	require.True(t, ok)
+	attemptState, ok := rawAttempt.(dreamAttemptState)
+	require.True(t, ok)
+	assert.Equal(t, 1, attemptState.CalendarRLAttempt)
+
+	// 3. IngestCalendar: true succeeds, prunes >30d watermark, and records ev-standup.
+	rateLimit.Store(false)
+	oldSeen := map[string]int64{
+		"ev-expired": time.Now().Add(-35 * 24 * time.Hour).Unix(),
+	}
+	hOK := restatetest.NewObjectHarness(t, "aerial",
+		restatetest.WithKeepTerminalOnly(),
+		restatetest.WithInitialState(calendarIngestedEventsStateKey, oldSeen),
+	)
+	require.NoError(t, dreamer.Dream(hOK.ObjCtx, DreamRequest{IngestCalendar: true}))
+	rawSeen, ok := hOK.State(calendarIngestedEventsStateKey)
+	require.True(t, ok)
+	seenMap, ok := rawSeen.(map[string]int64)
+	require.True(t, ok)
+	assert.NotContains(t, seenMap, "ev-expired")
+	assert.Contains(t, seenMap, "ev-standup")
+
+	// 4. Worker.Close closes calendarClient.
+	require.NoError(t, worker.Close())
+	assert.True(t, calClient.closed.Load())
+
+	// 5. Invalid YAML and missing user_email keep LKGC.
+	require.NoError(t, os.WriteFile(cfgPath, []byte("calendar_ingestion: [broken"), 0o600))
+	assert.Equal(t, "user@example.com", worker.reloadCalendarConfig().UserEmail)
+	require.NoError(t, os.WriteFile(cfgPath, []byte("calendar_ingestion:\n  enabled: true\n"), 0o600))
+	assert.Equal(t, "user@example.com", worker.reloadCalendarConfig().UserEmail)
 }
