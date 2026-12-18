@@ -846,8 +846,8 @@ func (d *CovenDreamer) Dream(ctx restate.ObjectContext, req DreamRequest) error 
 			if d.worker == nil || d.worker.store == nil || d.worker.ollama == nil {
 				return 0, nil
 			}
-			return runDreamPass(stepCtx, "coven.consolidate_entity_edges", "Entity edge consolidation", func(sctx context.Context) (int, error) {
-				return ConsolidateEntityEdges(sctx, d.worker.store, d.worker.ollama)
+			return runDreamPass(withDreamKeyAttempt(stepCtx, attemptState.EntitiesRLAttempt), "coven.consolidate_entity_edges", "Entity edge consolidation", func(sctx context.Context) (int, error) {
+				return ConsolidateEntityEdges(sctx, d.worker.store, d.worker.ollama, d.worker.llmClient)
 			})
 		}, restate.WithName("consolidate-entity-edges"))
 	}

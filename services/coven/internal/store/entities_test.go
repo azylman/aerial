@@ -740,3 +740,60 @@ func TestSQLStore_MergeDuplicateEntityEdges(t *testing.T) {
 	require.NoError(t, err)
 	assert.Error(t, NewSQLStore(brokenDB).MergeDuplicateEntityEdges(ctx, keepID, dropIDs, "x"))
 }
+
+func TestSQLStore_DeleteEntityEdges(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := NewSQLStore(newTestDB(t))
+
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Entities: []EntityUpsertInput{
+			{CanonicalName: "Alice", Kind: "person"},
+			{CanonicalName: "Bob", Kind: "person"},
+		},
+		Edges: []EntityEdgeUpsertInput{
+			{SourceName: "Alice", TargetName: "Bob", Relation: "friend", Notes: "keep"},
+			{SourceName: "Alice", TargetName: "Bob", Relation: "bogus_1", Notes: "drop 1"},
+			{SourceName: "Alice", TargetName: "Bob", Relation: "bogus_2", Notes: "drop 2"},
+		},
+	}))
+
+	snap, err := s.GetEntityGraphSnapshot(ctx)
+	require.NoError(t, err)
+	require.Len(t, snap.Edges, 3)
+
+	var keepID int64
+	var deleteIDs []int64
+	for _, e := range snap.Edges {
+		if e.Relation == "friend" {
+			keepID = e.ID
+		} else {
+			deleteIDs = append(deleteIDs, e.ID)
+		}
+	}
+	require.Positive(t, keepID)
+	require.Len(t, deleteIDs, 2)
+
+	// Empty and non-positive IDs are no-ops.
+	require.NoError(t, s.DeleteEntityEdges(ctx, nil))
+	require.NoError(t, s.DeleteEntityEdges(ctx, []int64{0, -1, -42}))
+	snapNoop, err := s.GetEntityGraphSnapshot(ctx)
+	require.NoError(t, err)
+	assert.Len(t, snapNoop.Edges, 3)
+
+	// Delete with duplicates and non-positive IDs mixed in.
+	require.NoError(t, s.DeleteEntityEdges(ctx, []int64{0, deleteIDs[0], deleteIDs[0], -3, deleteIDs[1]}))
+
+	after, err := s.GetEntityGraphSnapshot(ctx)
+	require.NoError(t, err)
+	require.Len(t, after.Edges, 1)
+	assert.Equal(t, keepID, after.Edges[0].ID)
+	assert.Equal(t, "friend", after.Edges[0].Relation)
+
+	// Nil store and closed DB error paths.
+	var nilStore *SQLStore
+	assert.Error(t, nilStore.DeleteEntityEdges(ctx, deleteIDs))
+	closedDB := newTestDB(t)
+	require.NoError(t, closedDB.Close())
+	assert.Error(t, NewSQLStore(closedDB).DeleteEntityEdges(ctx, deleteIDs))
+}

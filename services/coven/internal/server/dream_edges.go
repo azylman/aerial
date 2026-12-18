@@ -3,21 +3,51 @@ package server
 import (
 	"cmp"
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/services/coven/internal/store"
 )
 
-// DefaultEdgeConsolidationMinSim is the minimum pairwise cosine similarity required
-// for all edges in a complete-linkage cluster to be consolidated into a single edge.
-const DefaultEdgeConsolidationMinSim = 0.80
+const (
+	// DefaultEdgeConsolidationMinSim is the minimum pairwise cosine similarity required
+	// for all edges in a complete-linkage cluster to be consolidated into a single edge.
+	DefaultEdgeConsolidationMinSim = 0.75
+
+	// DefaultEdgeLLMMinEdges is the minimum number of surviving edges on a directed
+	// (source_entity_id, target_entity_id) pair required to trigger the LLM cleanup pass.
+	DefaultEdgeLLMMinEdges = 3
+
+	maxEdgeConsolidationPasses = 10
+)
 
 type edgePairKey struct {
 	sourceID int64
 	targetID int64
+}
+
+type edgeLLMMergeAction struct {
+	KeepID  int64   `json:"keep_id"`
+	DropIDs []int64 `json:"drop_ids"`
+	Reason  string  `json:"reason"`
+}
+
+type edgeLLMDeleteAction struct {
+	EdgeID int64  `json:"edge_id"`
+	Reason string `json:"reason"`
+}
+
+type edgeConsolidationLLMResponse struct {
+	Merges  []edgeLLMMergeAction  `json:"merges"`
+	Deletes []edgeLLMDeleteAction `json:"deletes"`
 }
 
 func normalizeEdgeRelation(rel string) string {
@@ -115,10 +145,11 @@ func mergeEdgeNotes(cluster []store.EntityEdge) string {
 	return strings.Join(parts, "; ")
 }
 
-// ConsolidateEntityEdges deterministically merges redundant synonymous entity_edges rows
-// sharing the exact same directed (source_entity_id, target_entity_id) pair using complete-linkage
-// cosine similarity clustering over bge-small-en-v1.5 embeddings of humanized relation labels.
-func ConsolidateEntityEdges(ctx context.Context, s store.Store, client store.OllamaClient) (int, error) {
+// ConsolidateEntityEdges merges redundant synonymous entity_edges rows sharing the exact same
+// directed (source_entity_id, target_entity_id) pair using a complete-linkage cosine similarity
+// convergence loop, followed by a bounded LLM cleanup pass for directed pairs that still have
+// at least DefaultEdgeLLMMinEdges surviving edges.
+func ConsolidateEntityEdges(ctx context.Context, s store.Store, client store.OllamaClient, llmFunc LLMClientFunc) (int, error) {
 	if s == nil || client == nil {
 		return 0, nil
 	}
@@ -182,9 +213,42 @@ func ConsolidateEntityEdges(ctx context.Context, s store.Store, client store.Oll
 
 	totalDropped := 0
 	for _, key := range pairKeys {
-		edges := byPair[key]
+		remaining, dropped, pairErr := consolidateEdgePairDeterministic(ctx, s, byPair[key], relFreq, embeddings)
+		totalDropped += dropped
+		if pairErr != nil {
+			return totalDropped, pairErr
+		}
+		byPair[key] = remaining
+	}
+
+	if llmFunc == nil {
+		return totalDropped, nil
+	}
+
+	llmDropped, llmErr := consolidateEntityEdgesWithLLM(ctx, s, snap.Entities, pairKeys, byPair, llmFunc)
+	totalDropped += llmDropped
+	if llmErr != nil {
+		return totalDropped, llmErr
+	}
+	return totalDropped, nil
+}
+
+func consolidateEdgePairDeterministic(
+	ctx context.Context,
+	s store.Store,
+	edges []store.EntityEdge,
+	relFreq map[string]int,
+	embeddings map[string][]float32,
+) ([]store.EntityEdge, int, error) {
+	totalDropped := 0
+	for pass := 0; pass < maxEdgeConsolidationPasses && len(edges) >= 2; pass++ {
 		sortEdgesForSurvivor(edges, relFreq)
 		clusters := clusterEdgesCompleteLinkage(edges, embeddings, DefaultEdgeConsolidationMinSim)
+		if len(clusters) == 0 {
+			break
+		}
+		droppedIDs := make(map[int64]struct{})
+		updatedNotes := make(map[int64]string, len(clusters))
 		for _, cluster := range clusters {
 			survivor := cluster[0]
 			dropIDs := make([]int64, 0, len(cluster)-1)
@@ -193,10 +257,250 @@ func ConsolidateEntityEdges(ctx context.Context, s store.Store, client store.Oll
 			}
 			mergedNotes := mergeEdgeNotes(cluster)
 			if mergeErr := s.MergeDuplicateEntityEdges(ctx, survivor.ID, dropIDs, mergedNotes); mergeErr != nil {
-				return totalDropped, oops.In(errDomain).With("keep_id", survivor.ID).Wrapf(mergeErr, "failed to merge duplicate entity edges")
+				return edges, totalDropped, oops.In(errDomain).With("keep_id", survivor.ID).Wrapf(mergeErr, "failed to merge duplicate entity edges")
 			}
 			totalDropped += len(dropIDs)
+			updatedNotes[survivor.ID] = mergedNotes
+			for _, id := range dropIDs {
+				droppedIDs[id] = struct{}{}
+			}
+		}
+		edges = pruneConsolidatedEdges(edges, droppedIDs, updatedNotes)
+	}
+	return edges, totalDropped, nil
+}
+
+func pruneConsolidatedEdges(edges []store.EntityEdge, droppedIDs map[int64]struct{}, updatedNotes map[int64]string) []store.EntityEdge {
+	remaining := make([]store.EntityEdge, 0, len(edges)-len(droppedIDs))
+	for _, e := range edges {
+		if _, dropped := droppedIDs[e.ID]; dropped {
+			continue
+		}
+		if notes, ok := updatedNotes[e.ID]; ok {
+			e.Notes = notes
+		}
+		remaining = append(remaining, e)
+	}
+	return remaining
+}
+
+func consolidateEntityEdgesWithLLM(
+	ctx context.Context,
+	s store.Store,
+	entities []store.EntityGraphNode,
+	pairKeys []edgePairKey,
+	byPair map[edgePairKey][]store.EntityEdge,
+	llmFunc LLMClientFunc,
+) (int, error) {
+	candidatePairs := make([]edgePairKey, 0)
+	for _, key := range pairKeys {
+		if len(byPair[key]) >= DefaultEdgeLLMMinEdges {
+			candidatePairs = append(candidatePairs, key)
 		}
 	}
-	return totalDropped, nil
+	if len(candidatePairs) == 0 {
+		return 0, nil
+	}
+
+	entitiesByID := make(map[int64]store.EntityGraphNode, len(entities))
+	for _, ent := range entities {
+		entitiesByID[ent.ID] = ent
+	}
+
+	prompt, sig := buildEdgeConsolidationLLMPrompt(candidatePairs, byPair, entitiesByID)
+	llmKey := dreamLLMKey("coven:entity-edges:"+hash16(sig), dreamKeyAttemptFrom(ctx))
+	rawResp, llmErr := llmFunc(withLLMKey(ctx, llmKey), prompt)
+	if llmErr != nil {
+		if errors.Is(llmErr, eriwire.ErrRateLimited) {
+			return 0, llmErr
+		}
+		return 0, oops.In(errDomain).Wrapf(llmErr, "entity edge consolidation llm call failed")
+	}
+
+	parsed, parseErr := parseEdgeConsolidationLLMResponse(rawResp)
+	if parseErr != nil {
+		log.Printf("[coven-edges] warning: invalid edge consolidation LLM response: %v", parseErr)
+		return 0, nil
+	}
+
+	return applyEdgeConsolidationLLMPlan(ctx, s, candidatePairs, byPair, parsed)
+}
+
+func buildEdgeConsolidationLLMPrompt(
+	candidatePairs []edgePairKey,
+	byPair map[edgePairKey][]store.EntityEdge,
+	entitiesByID map[int64]store.EntityGraphNode,
+) (string, string) {
+	var sb strings.Builder
+	sb.WriteString("You are auditing directed entity_edges in a relational knowledge graph where the same directed pair still has multiple edges.\n")
+	sb.WriteString("For each directed pair (source -> target), identify:\n")
+	sb.WriteString("1. merges: redundant or synonymous edges on the EXACT same directed pair that express the same relationship (keep the clearest, most canonical relation as keep_id and list redundant edge IDs in drop_ids).\n")
+	sb.WriteString("2. deletes: clearly bogus, nonsensical, or contradictory edges that do not make sense for the source and target entity types/summaries (never delete all edges on a pair; preserve distinct valid relationships).\n")
+	sb.WriteString("Never merge edges across different directed pairs. Return ONLY a JSON object with this schema:\n")
+	sb.WriteString(`{"merges":[{"keep_id":1,"drop_ids":[2],"reason":"..."}],"deletes":[{"edge_id":3,"reason":"..."}]}` + "\n\n")
+	sb.WriteString("Candidate directed pairs:\n")
+
+	sigParts := make([]string, 0, len(candidatePairs))
+	for _, key := range candidatePairs {
+		src := entitiesByID[key.sourceID]
+		dst := entitiesByID[key.targetID]
+		srcName := src.CanonicalName
+		if srcName == "" {
+			srcName = strconv.FormatInt(key.sourceID, 10)
+		}
+		dstName := dst.CanonicalName
+		if dstName == "" {
+			dstName = strconv.FormatInt(key.targetID, 10)
+		}
+		fmt.Fprintf(&sb, "\nPair %d -> %d:\n", key.sourceID, key.targetID)
+		fmt.Fprintf(&sb, "  Source: id=%d name=%q kind=%q summary=%q\n",
+			key.sourceID, srcName, src.Kind, truncateDreamText(src.Summary, 160))
+		fmt.Fprintf(&sb, "  Target: id=%d name=%q kind=%q summary=%q\n",
+			key.targetID, dstName, dst.Kind, truncateDreamText(dst.Summary, 160))
+		sb.WriteString("  Edges:\n")
+
+		edges := byPair[key]
+		edgeIDParts := make([]string, 0, len(edges))
+		for _, e := range edges {
+			edgeIDParts = append(edgeIDParts, strconv.FormatInt(e.ID, 10))
+			fmt.Fprintf(&sb, "    - id=%d relation=%q notes=%q\n", e.ID, e.Relation, truncateDreamText(e.Notes, 160))
+		}
+		slices.Sort(edgeIDParts)
+		sigParts = append(sigParts, fmt.Sprintf("%d->%d:%s", key.sourceID, key.targetID, strings.Join(edgeIDParts, ",")))
+	}
+
+	return sb.String(), strings.Join(sigParts, ";")
+}
+
+func parseEdgeConsolidationLLMResponse(raw string) (*edgeConsolidationLLMResponse, error) {
+	clean := cleanOuterCodeFences(raw)
+	firstBrace := strings.Index(clean, "{")
+	if firstBrace == -1 {
+		return nil, oops.In(errDomain).New("no json object found in edge consolidation response")
+	}
+	var resp edgeConsolidationLLMResponse
+	if err := json.NewDecoder(strings.NewReader(clean[firstBrace:])).Decode(&resp); err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "failed to decode edge consolidation response")
+	}
+	return &resp, nil
+}
+
+type edgeLLMPlanState struct {
+	edgeByID       map[int64]store.EntityEdge
+	pairOfEdge     map[int64]edgePairKey
+	remainingCount map[edgePairKey]int
+	dropped        map[int64]bool
+	kept           map[int64]bool
+}
+
+func newEdgeLLMPlanState(candidatePairs []edgePairKey, byPair map[edgePairKey][]store.EntityEdge) *edgeLLMPlanState {
+	st := &edgeLLMPlanState{
+		edgeByID:       make(map[int64]store.EntityEdge),
+		pairOfEdge:     make(map[int64]edgePairKey),
+		remainingCount: make(map[edgePairKey]int, len(candidatePairs)),
+		dropped:        make(map[int64]bool),
+		kept:           make(map[int64]bool),
+	}
+	for _, key := range candidatePairs {
+		edges := byPair[key]
+		st.remainingCount[key] = len(edges)
+		for _, e := range edges {
+			st.edgeByID[e.ID] = e
+			st.pairOfEdge[e.ID] = key
+		}
+	}
+	return st
+}
+
+func (st *edgeLLMPlanState) validateMerge(m edgeLLMMergeAction) (store.EntityEdge, edgePairKey, []int64, []store.EntityEdge, bool) {
+	if m.KeepID <= 0 || st.dropped[m.KeepID] {
+		return store.EntityEdge{}, edgePairKey{}, nil, nil, false
+	}
+	keepEdge, ok := st.edgeByID[m.KeepID]
+	if !ok {
+		return store.EntityEdge{}, edgePairKey{}, nil, nil, false
+	}
+	keepPair := st.pairOfEdge[m.KeepID]
+
+	dropSeen := make(map[int64]struct{}, len(m.DropIDs))
+	validDropIDs := make([]int64, 0, len(m.DropIDs))
+	cluster := make([]store.EntityEdge, 1, 1+len(m.DropIDs))
+	cluster[0] = keepEdge
+
+	for _, id := range m.DropIDs {
+		if id <= 0 || id == m.KeepID || st.dropped[id] {
+			continue
+		}
+		if _, dup := dropSeen[id]; dup {
+			continue
+		}
+		dropEdge, exists := st.edgeByID[id]
+		if !exists || st.pairOfEdge[id] != keepPair {
+			continue
+		}
+		dropSeen[id] = struct{}{}
+		validDropIDs = append(validDropIDs, id)
+		cluster = append(cluster, dropEdge)
+	}
+	return keepEdge, keepPair, validDropIDs, cluster, len(validDropIDs) > 0
+}
+
+func (st *edgeLLMPlanState) collectDeleteIDs(deletes []edgeLLMDeleteAction) []int64 {
+	deleteIDs := make([]int64, 0, len(deletes))
+	for _, d := range deletes {
+		if d.EdgeID <= 0 || st.dropped[d.EdgeID] || st.kept[d.EdgeID] {
+			continue
+		}
+		if _, exists := st.edgeByID[d.EdgeID]; !exists {
+			continue
+		}
+		pair := st.pairOfEdge[d.EdgeID]
+		if st.remainingCount[pair] <= 1 {
+			continue
+		}
+		st.dropped[d.EdgeID] = true
+		st.remainingCount[pair]--
+		deleteIDs = append(deleteIDs, d.EdgeID)
+	}
+	return deleteIDs
+}
+
+func applyEdgeConsolidationLLMPlan(
+	ctx context.Context,
+	s store.Store,
+	candidatePairs []edgePairKey,
+	byPair map[edgePairKey][]store.EntityEdge,
+	parsed *edgeConsolidationLLMResponse,
+) (int, error) {
+	st := newEdgeLLMPlanState(candidatePairs, byPair)
+	applied := 0
+
+	for _, m := range parsed.Merges {
+		keepEdge, keepPair, validDropIDs, cluster, ok := st.validateMerge(m)
+		if !ok {
+			continue
+		}
+		mergedNotes := mergeEdgeNotes(cluster)
+		if mergeErr := s.MergeDuplicateEntityEdges(ctx, m.KeepID, validDropIDs, mergedNotes); mergeErr != nil {
+			return applied, oops.In(errDomain).With("keep_id", m.KeepID).Wrapf(mergeErr, "failed to merge llm-consolidated entity edges")
+		}
+		keepEdge.Notes = mergedNotes
+		st.edgeByID[m.KeepID] = keepEdge
+		st.kept[m.KeepID] = true
+		for _, id := range validDropIDs {
+			st.dropped[id] = true
+		}
+		st.remainingCount[keepPair] -= len(validDropIDs)
+		applied += len(validDropIDs)
+	}
+
+	deleteIDs := st.collectDeleteIDs(parsed.Deletes)
+	if len(deleteIDs) > 0 {
+		if delErr := s.DeleteEntityEdges(ctx, deleteIDs); delErr != nil {
+			return applied, oops.In(errDomain).Wrapf(delErr, "failed to delete bogus entity edges")
+		}
+		applied += len(deleteIDs)
+	}
+
+	return applied, nil
 }

@@ -1060,6 +1060,37 @@ func (s *SQLStore) MergeDuplicateEntityEdges(ctx context.Context, keepID int64, 
 	return nil
 }
 
+// DeleteEntityEdges removes the specified entity_edges rows by ID.
+func (s *SQLStore) DeleteEntityEdges(ctx context.Context, edgeIDs []int64) error {
+	if err := s.checkDB(); err != nil {
+		return err
+	}
+
+	seen := make(map[int64]struct{}, len(edgeIDs))
+	filtered := make([]int64, 0, len(edgeIDs))
+	for _, id := range edgeIDs {
+		if id <= 0 {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		filtered = append(filtered, id)
+	}
+	if len(filtered) == 0 {
+		return nil
+	}
+
+	queryCtx, cancel := withTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	if _, err := s.db.ExecContext(queryCtx, `DELETE FROM entity_edges WHERE id = ANY($1)`, filtered); err != nil {
+		return oops.In(errDomain).Wrapf(err, "failed to delete entity edges")
+	}
+	return nil
+}
+
 // DeleteEntityAlias removes a specific alias from an entity.
 func (s *SQLStore) DeleteEntityAlias(ctx context.Context, entityID int64, alias string) error {
 	if err := s.checkDB(); err != nil {

@@ -153,6 +153,7 @@ type Store interface {
 	ListEntitiesForConsolidation(ctx context.Context) ([]EntityConsolidationItem, error)
 	MergeDuplicateEntities(ctx context.Context, keepID, dropID int64) error
 	MergeDuplicateEntityEdges(ctx context.Context, keepID int64, dropIDs []int64, mergedNotes string) error
+	DeleteEntityEdges(ctx context.Context, edgeIDs []int64) error
 	DeleteEntityAlias(ctx context.Context, entityID int64, alias string) error
 	ListOpenAlignmentRepairs(ctx context.Context, agent string) ([]AlignmentRepair, error)
 	UpsertAlignmentRepair(ctx context.Context, agent, summary, threadID string) (int64, error)

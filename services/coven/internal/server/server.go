@@ -37,6 +37,7 @@ type Server struct {
 	stack            string
 	auth             *k8sauth.Authenticator
 	extractFn        func(ctx context.Context, threadID, requestID string) error
+	llmClient        LLMClientFunc
 	startBackfillFn  func(ctx context.Context, req StartBackfillRequest, requestID string) (EmailBackfillStatus, error)
 	statusBackfillFn func(ctx context.Context) (EmailBackfillStatus, error)
 	cancelBackfillFn func(ctx context.Context, requestID string) (EmailBackfillStatus, error)
@@ -99,6 +100,11 @@ func (s *Server) SetBackfillHooks(hooks BackfillHooks) {
 	s.startBackfillFn = hooks.Start
 	s.statusBackfillFn = hooks.Status
 	s.cancelBackfillFn = hooks.Cancel
+}
+
+// SetLLMClient configures the LLM client used by admin consolidation endpoints.
+func (s *Server) SetLLMClient(fn LLMClientFunc) {
+	s.llmClient = fn
 }
 
 func (s *Server) authEnabled() bool {
@@ -385,7 +391,7 @@ func (s *Server) handleAdminConsolidateEdges(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	count, err := ConsolidateEntityEdges(r.Context(), s.handler.store, s.handler.ollama)
+	count, err := ConsolidateEntityEdges(r.Context(), s.handler.store, s.handler.ollama, s.llmClient)
 	if err != nil {
 		log.Printf("[coven] admin consolidate edges error: %v", err)
 		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusInternalServerError)
