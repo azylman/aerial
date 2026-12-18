@@ -124,18 +124,54 @@ describe('graphLayout', () => {
   });
 
   it('counts entity kinds accurately', () => {
-    const counts = entityKindCounts(ENTITIES);
-    expect(counts.ALL).toBe(3);
+    const agentEntity: EntityGraphNode = {
+      id: 44,
+      canonical_name: 'HelperBot',
+      kind: 'agent',
+      summary: 'Autonomous assistant',
+      source_agent: 'aerial',
+      aliases: [],
+      facts: [],
+      updated_at: '2026-12-18T00:00:00Z',
+    };
+    const counts = entityKindCounts([...ENTITIES, agentEntity]);
+    expect(counts.ALL).toBe(4);
     expect(counts.person).toBe(1);
     expect(counts.family).toBe(1);
     expect(counts.org).toBe(1);
+    expect(counts.agent).toBe(1);
     expect(counts.pet).toBe(0);
   });
 
-  it('filters by kind and prunes dangling edges', () => {
+  it('filters by kind including agent and prunes dangling edges', () => {
+    const agentEntity: EntityGraphNode = {
+      id: 44,
+      canonical_name: 'HelperBot',
+      kind: 'agent',
+      summary: 'Autonomous assistant',
+      source_agent: 'aerial',
+      aliases: [],
+      facts: [],
+      updated_at: '2026-12-18T00:00:00Z',
+    };
+    const agentEdge: EntityGraphEdge = {
+      id: 45,
+      source_entity_id: 44,
+      target_entity_id: 10,
+      source_name: 'HelperBot',
+      target_name: 'Alex',
+      relation: 'agent_of',
+      notes: 'Operator link',
+      updated_at: '2026-12-18T00:00:00Z',
+    };
+
     const res = filterEntityGraph(ENTITIES, EDGES, 'family', '');
     expect(res.entities.map((e) => e.canonical_name)).toEqual(['Ayda']);
     expect(res.edges).toHaveLength(0);
+
+    const agentRes = filterEntityGraph([...ENTITIES, agentEntity], [...EDGES, agentEdge], 'agent', '');
+    expect(agentRes.entities.map((e) => e.canonical_name)).toEqual(['HelperBot']);
+    expect(agentRes.edges).toHaveLength(0);
   });
 
   it('filters by search across canonical_name, aliases, and facts', () => {

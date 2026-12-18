@@ -233,6 +233,7 @@
 .entity-node.kind-pet .entity-node-accent { fill: var(--ae-ok); }
 .entity-node.kind-place .entity-node-accent { fill: var(--ae-ok); }
 .entity-node.kind-org .entity-node-accent { fill: var(--ae-info); }
+.entity-node.kind-agent .entity-node-accent { fill: var(--ae-accent); }
 .entity-node.kind-other .entity-node-accent { fill: var(--ae-ink-muted); }
 
 /* Inspector side panel */

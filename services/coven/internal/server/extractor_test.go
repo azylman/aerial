@@ -1032,3 +1032,11 @@ func TestPushExtractedProactivePreferences_EdgeAndTransportErrors(t *testing.T) 
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "failed to post dream_inferred proactive preference to haro")
 }
+
+func TestFactExtractionPromptIncludesAgentKind(t *testing.T) {
+	t.Parallel()
+	assert.Contains(t, FactExtractionPrompt, "person|family|doctor|teacher|pet|place|org|agent")
+	assert.Contains(t, FactExtractionPrompt, `kind "agent"`)
+	assert.Contains(t, FactExtractionPrompt, "agent_of")
+	assert.Contains(t, FactExtractionPrompt, "operates")
+}
