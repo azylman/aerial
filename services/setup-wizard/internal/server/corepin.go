@@ -27,10 +27,19 @@ var (
 	corePinTagKeyPattern = regexp.MustCompile(`^TAG_AERIAL_[A-Z0-9_]+$`)
 )
 
-// CorePinSnapshot represents the lockfile published on the aerial image-tags branch.
-type CorePinSnapshot struct {
+// CorePinCheckpoint represents a required intermediate upgrade stop recorded in core-images.json.
+type CorePinCheckpoint struct {
 	Commit string            `json:"commit"`
 	Tags   map[string]string `json:"tags"`
+	Reason string            `json:"reason,omitempty"`
+}
+
+// CorePinSnapshot represents the lockfile published on the aerial image-tags branch.
+type CorePinSnapshot struct {
+	Commit      string              `json:"commit"`
+	Tags        map[string]string   `json:"tags"`
+	Checkpoints []CorePinCheckpoint `json:"checkpoints,omitempty"`
+	History     []string            `json:"history,omitempty"`
 }
 
 // CorePinFetcher retrieves the current core commit and per-service image SHA pins.
@@ -98,22 +107,101 @@ func (f *HTTPCorePinFetcher) FetchCorePin(ctx context.Context) (CorePinSnapshot,
 	return snap, nil
 }
 
+func validateCorePinTags(tags map[string]string, scope string) error {
+	if len(tags) == 0 {
+		return oops.In(errDomain).Errorf("%s tags must not be empty", scope)
+	}
+	for k, v := range tags {
+		if !corePinTagKeyPattern.MatchString(k) {
+			return oops.In(errDomain).With("tag_key", k).Errorf("invalid %s tag key %q", scope, k)
+		}
+		if !corePinSHAPattern.MatchString(v) {
+			return oops.In(errDomain).With("tag_key", k).With("tag_value", v).Errorf("invalid %s SHA for %q", scope, k)
+		}
+	}
+	return nil
+}
+
 func validateCorePinSnapshot(snap CorePinSnapshot) error {
 	if !corePinSHAPattern.MatchString(snap.Commit) {
 		return oops.In(errDomain).With("commit", snap.Commit).New("core pin commit must be a 40-char lowercase hex SHA")
 	}
-	if len(snap.Tags) == 0 {
-		return oops.In(errDomain).New("core pin tags must not be empty")
+	if err := validateCorePinTags(snap.Tags, "core pin"); err != nil {
+		return err
 	}
-	for k, v := range snap.Tags {
-		if !corePinTagKeyPattern.MatchString(k) {
-			return oops.In(errDomain).With("tag_key", k).Errorf("invalid core pin tag key %q", k)
+	for i, cp := range snap.Checkpoints {
+		if !corePinSHAPattern.MatchString(cp.Commit) {
+			return oops.In(errDomain).With("checkpoint_index", i).With("commit", cp.Commit).New("core pin checkpoint commit must be a 40-char lowercase hex SHA")
 		}
-		if !corePinSHAPattern.MatchString(v) {
-			return oops.In(errDomain).With("tag_key", k).With("tag_value", v).Errorf("invalid core pin SHA for %q", k)
+		if err := validateCorePinTags(cp.Tags, "core pin checkpoint"); err != nil {
+			return err
+		}
+	}
+	for i, h := range snap.History {
+		if !corePinSHAPattern.MatchString(h) {
+			return oops.In(errDomain).With("history_index", i).With("commit", h).New("core pin history commit must be a 40-char lowercase hex SHA")
 		}
 	}
 	return nil
+}
+
+func pendingCorePinCheckpoints(currentCommit string, snap CorePinSnapshot) []CorePinCheckpoint {
+	historyPos := make(map[string]int, len(snap.History))
+	for i, h := range snap.History {
+		if _, exists := historyPos[h]; !exists {
+			historyPos[h] = i
+		}
+	}
+
+	if curPos, known := historyPos[currentCommit]; known {
+		var pending []CorePinCheckpoint
+		for _, cp := range snap.Checkpoints {
+			if cp.Commit == currentCommit || cp.Commit == snap.Commit {
+				continue
+			}
+			if cpPos, cpKnown := historyPos[cp.Commit]; cpKnown && cpPos <= curPos {
+				continue
+			}
+			pending = append(pending, cp)
+		}
+		return pending
+	}
+
+	startIdx := 0
+	for i, cp := range snap.Checkpoints {
+		if cp.Commit == currentCommit {
+			startIdx = i + 1
+			break
+		}
+	}
+	var pending []CorePinCheckpoint
+	for _, cp := range snap.Checkpoints[startIdx:] {
+		if cp.Commit == currentCommit || cp.Commit == snap.Commit {
+			continue
+		}
+		pending = append(pending, cp)
+	}
+	return pending
+}
+
+// ResolveNextCorePinTarget returns the earliest required upgrade checkpoint
+// after currentCommit (when currentCommit is not already at or past all
+// checkpoints), or snap itself when no intermediate checkpoint applies.
+func ResolveNextCorePinTarget(currentCommit string, snap CorePinSnapshot) (CorePinSnapshot, int) {
+	if len(snap.Checkpoints) == 0 || currentCommit == snap.Commit {
+		return snap, 0
+	}
+
+	pending := pendingCorePinCheckpoints(currentCommit, snap)
+	if len(pending) == 0 {
+		return snap, 0
+	}
+
+	next := pending[0]
+	return CorePinSnapshot{
+		Commit: next.Commit,
+		Tags:   next.Tags,
+	}, len(pending)
 }
 
 // RenderCorePinConfigMap renders ConfigMap/aerial-core-pin in namespace flux-system

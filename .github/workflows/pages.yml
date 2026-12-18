@@ -5,6 +5,7 @@ on:
     branches:
       - main
     paths:
+      - 'CHANGELOG.md'
       - 'web/site/**'
       - 'web/theme/**'
       - '.github/workflows/pages.yml'

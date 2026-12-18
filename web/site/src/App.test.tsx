@@ -113,6 +113,25 @@ describe('parseRouteHash', () => {
       sectionId: undefined,
     });
   });
+
+  it('parses changelog hashes correctly', () => {
+    expect(parseRouteHash('#/changelog')).toEqual({
+      view: 'changelog',
+      entryId: undefined,
+    });
+    expect(parseRouteHash('#/changelog/')).toEqual({
+      view: 'changelog',
+      entryId: undefined,
+    });
+    expect(parseRouteHash('#/changelog/2026-12-17')).toEqual({
+      view: 'changelog',
+      entryId: '2026-12-17',
+    });
+    expect(parseRouteHash('#/changelog/week-of-2026-12-07')).toEqual({
+      view: 'changelog',
+      entryId: 'week-of-2026-12-07',
+    });
+  });
 });
 
 function clearThemeCookies(): void {
@@ -729,11 +748,12 @@ describe('App component', () => {
   it('renders consistent 2-tab top bar and contextual 6-category handbook sub-bar on docs routes', () => {
     render(<App />);
 
-    // Landing route: 2 top tabs + 8 Overview sub-bar links
+    // Landing route: 3 top tabs + 8 Overview sub-bar links
     const mainNav = screen.getByRole('navigation', { name: 'Main Navigation' });
     expect(within(mainNav).getAllByRole('link').map((l) => l.textContent)).toEqual([
       'Overview',
       'Docs',
+      'Changelog',
     ]);
     expect(within(mainNav).getByRole('link', { name: 'Overview' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('navigation', { name: 'Overview sections' })).toBeTruthy();
@@ -744,10 +764,11 @@ describe('App component', () => {
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
 
-    // Top bar still has strictly 2 tabs
+    // Top bar still has strictly 3 tabs
     expect(within(mainNav).getAllByRole('link').map((l) => l.textContent)).toEqual([
       'Overview',
       'Docs',
+      'Changelog',
     ]);
 
     // Sub-bar switches to all 6 HANDBOOK_CATEGORIES tabs
@@ -766,6 +787,34 @@ describe('App component', () => {
         expect(link.getAttribute('aria-current')).toBeNull();
       }
     }
+  });
+
+  it('navigates to changelog view and updates contextual sub-bar filters', () => {
+    render(<App />);
+
+    act(() => {
+      window.location.hash = '#/changelog';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+
+    expect(screen.getByTestId('changelog-view')).toBeTruthy();
+    const mainNav = screen.getByRole('navigation', { name: 'Main Navigation' });
+    const changelogLink = within(mainNav).getByTestId('nav-link-changelog');
+    expect(changelogLink.classList.contains('active')).toBe(true);
+    expect(changelogLink.getAttribute('aria-current')).toBe('page');
+
+    const changelogSubNav = screen.getByRole('navigation', { name: 'Changelog sections' });
+    const dailyTab = within(changelogSubNav).getByTestId('subbar-changelog-day');
+    fireEvent.click(dailyTab);
+    expect(dailyTab.classList.contains('active')).toBe(true);
+    expect(dailyTab.getAttribute('aria-pressed')).toBe('true');
+
+    // Deep link to a changelog entry ID
+    act(() => {
+      window.location.hash = '#/changelog/2026-12-17';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(screen.getByTestId('changelog-view')).toBeTruthy();
   });
 
   it('opens and toggles handbook search modal via navbar button, Cmd/Ctrl+K, and / shortcut', () => {

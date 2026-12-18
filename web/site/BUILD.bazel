@@ -33,6 +33,7 @@ tsc_bin.tsc_test(
     data = [
         ":node_modules",
         ":site_srcs_js",
+        "//:changelog_js",
         "//web/theme:theme_js",
     ],
 )
@@ -47,6 +48,7 @@ vitest_bin.vitest_test(
     data = [
         ":node_modules",
         ":site_srcs_js",
+        "//:changelog_js",
         "//web/theme:theme_js",
     ],
 )
@@ -56,6 +58,7 @@ vite_bin.vite(
     srcs = [
         ":node_modules",
         ":site_srcs_js",
+        "//:changelog_js",
         "//web/theme:theme_js",
     ],
     args = ["build"],
