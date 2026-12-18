@@ -121,9 +121,9 @@ func newEntityGraphUpstream(t *testing.T) *httptest.Server {
 		case "/nil/entities/graph":
 			_, _ = w.Write([]byte(`{"entities":null,"edges":null,"status":""}`))
 		case "/nilnested/entities/graph":
-			_, _ = w.Write([]byte(`{"entities":[{"id":3,"canonical_name":"Ayda","kind":"family","summary":"","source_agent":"aerial","aliases":null,"facts":null,"updated_at":"2026-12-18T02:49:18Z"}],"edges":null,"status":"ok"}`))
+			_, _ = w.Write([]byte(`{"entities":[{"id":3,"canonical_name":"Alice Example","kind":"family","summary":"","source_agent":"aerial","aliases":null,"facts":null,"updated_at":"2026-12-18T02:49:18Z"}],"edges":null,"status":"ok"}`))
 		case "/entities/graph":
-			_, _ = w.Write([]byte(`{"entities":[{"id":3,"canonical_name":"Ayda","kind":"family","summary":"Alex's daughter","source_agent":"aerial","aliases":["Ayda Z"],"facts":[{"id":12,"entity_id":3,"fact_id":161,"fact_text":"Attends daycare on weekdays.","source_thread_id":"","created_at":"2026-12-18T02:35:00Z","updated_at":"2026-12-18T02:35:00Z"}],"updated_at":"2026-12-18T02:49:18Z"}],"edges":[{"id":19,"source_entity_id":46,"target_entity_id":3,"source_name":"Alex Zylman","target_name":"Ayda","relation":"parent_of","notes":"Ayda is Alex's daughter","updated_at":"2026-12-18T02:49:15Z"}],"status":"ok"}`))
+			_, _ = w.Write([]byte(`{"entities":[{"id":3,"canonical_name":"Alice Example","kind":"family","summary":"Bob's daughter","source_agent":"aerial","aliases":["Alice E"],"facts":[{"id":12,"entity_id":3,"fact_id":161,"fact_text":"Attends daycare on weekdays.","source_thread_id":"","created_at":"2026-12-18T02:35:00Z","updated_at":"2026-12-18T02:35:00Z"}],"updated_at":"2026-12-18T02:49:18Z"}],"edges":[{"id":19,"source_entity_id":46,"target_entity_id":3,"source_name":"Bob Example","target_name":"Alice Example","relation":"parent_of","notes":"Alice is Bob's daughter","updated_at":"2026-12-18T02:49:15Z"}],"status":"ok"}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -151,7 +151,7 @@ func TestEntityGraphHandler(t *testing.T) {
 			method:       http.MethodGet,
 			target:       "/api/entities/graph",
 			wantStatus:   http.StatusOK,
-			wantContains: []string{`"canonical_name":"Ayda"`, `"relation":"parent_of"`, `"status":"ok"`},
+			wantContains: []string{`"canonical_name":"Alice Example"`, `"relation":"parent_of"`, `"status":"ok"`},
 		},
 		{
 			name:         "ConsolePrefix",
@@ -159,7 +159,7 @@ func TestEntityGraphHandler(t *testing.T) {
 			method:       http.MethodGet,
 			target:       "/console/api/entities/graph",
 			wantStatus:   http.StatusOK,
-			wantContains: []string{`"canonical_name":"Ayda"`, `"status":"ok"`},
+			wantContains: []string{`"canonical_name":"Alice Example"`, `"status":"ok"`},
 		},
 		{
 			name:         "BrainURLFallback",
@@ -167,7 +167,7 @@ func TestEntityGraphHandler(t *testing.T) {
 			method:       http.MethodGet,
 			target:       "/api/entities/graph",
 			wantStatus:   http.StatusOK,
-			wantContains: []string{`"canonical_name":"Ayda"`, `"status":"ok"`},
+			wantContains: []string{`"canonical_name":"Alice Example"`, `"status":"ok"`},
 		},
 		{
 			name:       "NilTopLevelSlicesNormalized",
