@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -174,4 +175,129 @@ func TestServer_HandleEntitiesMatch(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestToolHandler_MemoryEntities(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	require.NoError(t, s.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
+		Entities: []store.EntityUpsertInput{
+			{CanonicalName: "Alice", Kind: "person", Summary: "Engineering lead", Aliases: []string{"Ally"}},
+			{CanonicalName: "Bob", Kind: "person", Summary: "Infra architect"},
+			{CanonicalName: "Oakland Lab", Kind: "place", Summary: "Hardware workshop"},
+		},
+		Edges: []store.EntityEdgeUpsertInput{
+			{SourceName: "Alice", TargetName: "Bob", Relation: "works_with"},
+		},
+		Facts: []store.EntityFactUpsertInput{
+			{EntityName: "Alice", FactText: "Prefers Go"},
+		},
+	}))
+
+	h := NewToolHandler(&config.Config{Stack: "aerial"}, s, &MockOllamaClient{embedding: testEmbedding(1.0)})
+
+	tests := []struct {
+		name       string
+		args       MemoryEntitiesArgs
+		wantCount  int
+		wantSubstr string
+	}{
+		{
+			name:       "MatchesByCanonicalName",
+			args:       MemoryEntitiesArgs{Query: "  alice  "},
+			wantCount:  1,
+			wantSubstr: "Alice (person): Engineering lead",
+		},
+		{
+			name:       "MatchesByAlias",
+			args:       MemoryEntitiesArgs{Query: "ally"},
+			wantCount:  1,
+			wantSubstr: "works_with -> Bob",
+		},
+		{
+			name:       "MatchesBySummary",
+			args:       MemoryEntitiesArgs{Query: "workshop"},
+			wantCount:  1,
+			wantSubstr: "Oakland Lab (place)",
+		},
+		{
+			name:       "FiltersByKind",
+			args:       MemoryEntitiesArgs{Kind: "  PLACE  "},
+			wantCount:  1,
+			wantSubstr: "Oakland Lab (place)",
+		},
+		{
+			name:      "EmptyFilterListsAll",
+			args:      MemoryEntitiesArgs{},
+			wantCount: 3,
+		},
+		{
+			name:      "RespectsExplicitLimit",
+			args:      MemoryEntitiesArgs{Limit: 1},
+			wantCount: 1,
+		},
+		{
+			name:      "NoMatchesReturnsEmpty",
+			args:      MemoryEntitiesArgs{Query: "nonexistent-entity"},
+			wantCount: 0,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			out, err := h.MemoryEntities(ctx, tc.args)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantCount, out.Count)
+			assert.Len(t, out.Entities, tc.wantCount)
+			if tc.wantCount == 0 {
+				assert.Empty(t, out.Context)
+			} else if tc.wantSubstr != "" {
+				assert.Contains(t, out.Context, tc.wantSubstr)
+			}
+		})
+	}
+}
+
+func TestToolHandler_MemoryEntities_StoreError(t *testing.T) {
+	t.Parallel()
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	require.NoError(t, db.Close())
+
+	h := NewToolHandler(&config.Config{Stack: "aerial"}, s, &MockOllamaClient{embedding: testEmbedding(1.0)})
+	out, err := h.MemoryEntities(context.Background(), MemoryEntitiesArgs{Query: "Alice"})
+	require.Error(t, err)
+	assert.Empty(t, out.Entities)
+	assert.Zero(t, out.Count)
+}
+
+func TestToolHandler_MemoryEntities_LimitClamping(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+
+	entities := make([]store.EntityUpsertInput, 55)
+	for i := range entities {
+		entities[i] = store.EntityUpsertInput{
+			CanonicalName: fmt.Sprintf("Entity-%02d", i),
+			Kind:          "device",
+		}
+	}
+	require.NoError(t, s.UpsertEntityGraph(ctx, store.EntityGraphUpdate{Entities: entities}))
+
+	h := NewToolHandler(&config.Config{Stack: "aerial"}, s, &MockOllamaClient{embedding: testEmbedding(1.0)})
+
+	defaultOut, err := h.MemoryEntities(ctx, MemoryEntitiesArgs{})
+	require.NoError(t, err)
+	assert.Equal(t, 10, defaultOut.Count)
+	assert.Len(t, defaultOut.Entities, 10)
+
+	clampedOut, err := h.MemoryEntities(ctx, MemoryEntitiesArgs{Limit: 100})
+	require.NoError(t, err)
+	assert.Equal(t, 50, clampedOut.Count)
+	assert.Len(t, clampedOut.Entities, 50)
 }

@@ -62,6 +62,20 @@ type MatchEntitiesOutput struct {
 	Context  string                `json:"context"`
 }
 
+// MemoryEntitiesArgs defines inputs for the memory_entities MCP tool.
+type MemoryEntitiesArgs struct {
+	Query string `json:"query,omitempty" jsonschema:"Optional case-insensitive substring to match against entity canonical names, aliases, or summaries."`
+	Kind  string `json:"kind,omitempty"  jsonschema:"Optional exact entity kind filter (e.g. person, place, organization, project, device)."`
+	Limit int    `json:"limit,omitempty" jsonschema:"Maximum number of entities to return (default 10, max 50)."`
+}
+
+// MemoryEntitiesOutput defines the output structure for memory_entities.
+type MemoryEntitiesOutput struct {
+	Entities []store.MatchedEntity `json:"entities"`
+	Count    int                   `json:"count"`
+	Context  string                `json:"context,omitempty"`
+}
+
 // FactInput encapsulates inputs for persisting a fact with provenance attribution.
 type FactInput struct {
 	FactText       string `json:"fact_text"`
@@ -328,6 +342,40 @@ func (h *ToolHandler) MatchEntities(ctx context.Context, text string) (MatchEnti
 	}
 	return MatchEntitiesOutput{
 		Entities: entities,
+		Context:  store.FormatRelationshipContext(entities),
+	}, nil
+}
+
+// MemoryEntities queries the relational entity graph by optional name/alias/summary substring or kind.
+func (h *ToolHandler) MemoryEntities(ctx context.Context, args MemoryEntitiesArgs) (MemoryEntitiesOutput, error) {
+	start := time.Now()
+	query := strings.TrimSpace(args.Query)
+	kind := strings.ToLower(strings.TrimSpace(args.Kind))
+	limit := args.Limit
+	if limit <= 0 {
+		limit = 10
+	}
+	if limit > 50 {
+		limit = 50
+	}
+
+	entities, err := h.store.QueryEntities(ctx, store.EntityQueryFilter{
+		Query: query,
+		Kind:  kind,
+		Limit: limit,
+	})
+	if err != nil {
+		RecordOperation("entities", "error", time.Since(start).Seconds())
+		return MemoryEntitiesOutput{Entities: []store.MatchedEntity{}}, oops.In(errDomain).Wrapf(err, "failed to query entities")
+	}
+	if entities == nil {
+		entities = []store.MatchedEntity{}
+	}
+
+	RecordOperation("entities", "success", time.Since(start).Seconds())
+	return MemoryEntitiesOutput{
+		Entities: entities,
+		Count:    len(entities),
 		Context:  store.FormatRelationshipContext(entities),
 	}, nil
 }
