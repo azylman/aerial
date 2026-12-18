@@ -441,13 +441,122 @@ func TestCovenEmailBackfill_NonTransientMCPErrorIsolation(t *testing.T) {
 	status, err := bf.Start(h.ObjCtx, StartBackfillRequest{})
 	require.NoError(t, err)
 
-	// Non-transient search error deactivates cleanly with LastError and returns nil.
+	// Non-transient search error deactivates cleanly with LastError, clears seen threads, and returns nil.
+	h.SetState(backfillSeenThreadsKey, map[string]string{"th-old": "m-old"})
 	require.NoError(t, bf.Step(h.ObjCtx, StepBackfillRequest{RunID: status.RunID}))
 
 	afterStatus, err := bf.Status(h.ObjCtx, StatusBackfillRequest{})
 	require.NoError(t, err)
 	assert.False(t, afterStatus.Active)
+	assert.Equal(t, 0, afterStatus.SeenThreadCount)
 	assert.Contains(t, afterStatus.LastError, "oauth token revoked")
+
+	// Transient search error returns retryable error and keeps backfill active.
+	transientClient := &backfillStubEmailClient{
+		searchFunc: func(_, _ string) ([]EmailMessageHeader, string, error) {
+			return nil, "", errors.New("upstream 503 service unavailable")
+		},
+	}
+	transientBF := NewCovenEmailBackfill(NewWorker(WorkerConfig{
+		EmailClient: transientClient,
+		EmailIngestion: config.EmailIngestionConfig{
+			Enabled:   true,
+			MCPURL:    "http://google-mcp.aerial/mcp",
+			UserEmail: "user@example.com",
+		},
+	}))
+	th := newBackfillHarness(t, "aerial")
+	tStatus, err := transientBF.Start(th.ObjCtx, StartBackfillRequest{})
+	require.NoError(t, err)
+	stepErr := transientBF.Step(th.ObjCtx, StepBackfillRequest{RunID: tStatus.RunID})
+	require.Error(t, stepErr)
+	assert.Equal(t, 0, restatetest.TerminalCode(stepErr))
+	stillActive, err := transientBF.Status(th.ObjCtx, StatusBackfillRequest{})
+	require.NoError(t, err)
+	assert.True(t, stillActive.Active)
+}
+
+func TestCovenEmailBackfill_MultiPageExceedingBatchLimitProcessesAllThreads(t *testing.T) {
+	t.Parallel()
+
+	db := newTestDB(t)
+	sqlStore := store.NewSQLStore(db)
+	emb := testEmbeddingAt(1, 1)
+	now := time.Now().UTC()
+
+	emailClient := &backfillStubEmailClient{
+		searchFunc: func(_, pageToken string) ([]EmailMessageHeader, string, error) {
+			if pageToken == "" {
+				return []EmailMessageHeader{
+					{MessageID: "m1", ThreadID: "th-1", From: "user@example.com", Date: now},
+					{MessageID: "m2", ThreadID: "th-2", From: "user@example.com", Date: now.Add(-time.Minute)},
+					{MessageID: "m3", ThreadID: "th-3", From: "user@example.com", Date: now.Add(-2 * time.Minute)},
+				}, "tok-page-2", nil
+			}
+			return []EmailMessageHeader{
+				{MessageID: "m4", ThreadID: "th-4", From: "user@example.com", Date: now.Add(-3 * time.Minute)},
+			}, "", nil
+		},
+		threads: map[string]*EmailThread{
+			"th-1": {ThreadID: "th-1", Messages: []EmailThreadMessage{{From: "user@example.com", Body: "Thread 1"}}},
+			"th-2": {ThreadID: "th-2", Messages: []EmailThreadMessage{{From: "user@example.com", Body: "Thread 2"}}},
+			"th-3": {ThreadID: "th-3", Messages: []EmailThreadMessage{{From: "user@example.com", Body: "Thread 3"}}},
+			"th-4": {ThreadID: "th-4", Messages: []EmailThreadMessage{{From: "user@example.com", Body: "Thread 4"}}},
+		},
+	}
+
+	var processed []string
+	worker := NewWorker(WorkerConfig{
+		Store:       sqlStore,
+		Ollama:      &MockOllamaClient{embedding: emb},
+		EmailClient: emailClient,
+		EmailIngestion: config.EmailIngestionConfig{
+			Enabled:   true,
+			MCPURL:    "http://google-mcp.aerial/mcp",
+			UserEmail: "user@example.com",
+		},
+		LLMClient: func(ctx context.Context, _ string) (string, error) {
+			processed = append(processed, eriwire.LLMKeyFrom(ctx))
+			return `{"facts":[]}`, nil
+		},
+	})
+	bf := NewCovenEmailBackfill(worker)
+
+	includePrimary := false
+	h := newBackfillHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
+	st, err := bf.Start(h.ObjCtx, StartBackfillRequest{
+		Days:           3,
+		WindowDays:     3,
+		BatchLimit:     2,
+		IncludePrimary: &includePrimary,
+		PaceSeconds:    10,
+	})
+	require.NoError(t, err)
+
+	// Step 1: processes th-1 and th-2; keeps PageToken "" because th-3 remains on page 1.
+	require.NoError(t, bf.Step(h.ObjCtx, StepBackfillRequest{RunID: st.RunID}))
+	s1, err := bf.Status(h.ObjCtx, StatusBackfillRequest{})
+	require.NoError(t, err)
+	assert.True(t, s1.Active)
+	assert.Equal(t, "", s1.PageToken)
+	assert.Equal(t, 2, s1.ThreadsProcessed)
+
+	// Step 2: re-queries page 1, processes th-3, and advances PageToken to tok-page-2.
+	require.NoError(t, bf.Step(h.ObjCtx, StepBackfillRequest{RunID: st.RunID}))
+	s2, err := bf.Status(h.ObjCtx, StatusBackfillRequest{})
+	require.NoError(t, err)
+	assert.True(t, s2.Active)
+	assert.Equal(t, "tok-page-2", s2.PageToken)
+	assert.Equal(t, 3, s2.ThreadsProcessed)
+
+	// Step 3: queries tok-page-2, processes th-4, and completes.
+	require.NoError(t, bf.Step(h.ObjCtx, StepBackfillRequest{RunID: st.RunID}))
+	s3, err := bf.Status(h.ObjCtx, StatusBackfillRequest{})
+	require.NoError(t, err)
+	assert.False(t, s3.Active)
+	assert.Equal(t, 4, s3.ThreadsProcessed)
+	assert.Len(t, processed, 4)
+	assert.Equal(t, []string{"", "", "tok-page-2"}, emailClient.searchTokens)
 }
 
 func TestCovenEmailBackfill_BatchLimitAndUnconfiguredGuards(t *testing.T) {
@@ -455,14 +564,16 @@ func TestCovenEmailBackfill_BatchLimitAndUnconfiguredGuards(t *testing.T) {
 
 	// Nil worker/client and disabled config return FatalError cleanly.
 	var nilBF *CovenEmailBackfill
-	res := nilBF.searchBackfillWindow(t.Context(), EmailBackfillState{CursorUnix: 100}, nil)
+	res, err := nilBF.searchBackfillWindow(t.Context(), EmailBackfillState{CursorUnix: 100}, nil)
+	require.NoError(t, err)
 	assert.Contains(t, res.FatalError, "not configured")
 
 	disabledBF := NewCovenEmailBackfill(NewWorker(WorkerConfig{
 		EmailClient:    &backfillStubEmailClient{},
 		EmailIngestion: config.EmailIngestionConfig{Enabled: false},
 	}))
-	res = disabledBF.searchBackfillWindow(t.Context(), EmailBackfillState{CursorUnix: 100}, nil)
+	res, err = disabledBF.searchBackfillWindow(t.Context(), EmailBackfillState{CursorUnix: 100}, nil)
+	require.NoError(t, err)
 	assert.Contains(t, res.FatalError, "disabled")
 
 	// All candidates on page already seen with a nextToken returns nextToken without advancing window.
@@ -480,13 +591,14 @@ func TestCovenEmailBackfill_BatchLimitAndUnconfiguredGuards(t *testing.T) {
 			UserEmail: "user@example.com",
 		},
 	}))
-	res = seenPageBF.searchBackfillWindow(t.Context(), EmailBackfillState{
+	res, err = seenPageBF.searchBackfillWindow(t.Context(), EmailBackfillState{
 		Phase:      backfillPhaseSent,
 		StartUnix:  1,
 		CursorUnix: 100000,
 		WindowDays: 3,
 		BatchLimit: 3,
 	}, map[string]string{"th-1": "m1"})
+	require.NoError(t, err)
 	assert.Equal(t, "tok-next", res.NextPageToken)
 	assert.Empty(t, res.Candidates)
 

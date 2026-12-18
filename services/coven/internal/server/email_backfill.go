@@ -2,8 +2,11 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	restate "github.com/restatedev/sdk-go"
@@ -88,10 +91,31 @@ type EmailBackfillStatus struct {
 type backfillWindowSearchResult struct {
 	Config          config.EmailIngestionConfig `json:"config,omitempty"`
 	Candidates      []EmailCandidate            `json:"candidates,omitempty"`
+	PageToken       string                      `json:"page_token,omitempty"`
 	NextPageToken   string                      `json:"next_page_token,omitempty"`
 	CursorUnix      int64                       `json:"cursor_unix"`
 	WindowsAdvanced int                         `json:"windows_advanced,omitempty"`
 	FatalError      string                      `json:"fatal_error,omitempty"`
+}
+
+func isTransientBackfillSearchError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	for _, marker := range []string{"500", "502", "503", "504", "429", "connection refused", "connection reset", "i/o timeout", "timeout", "temporary", "eof"} {
+		if strings.Contains(msg, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 // CovenEmailBackfill is a Restate Virtual Object executing a paced, resumable 2-phase
@@ -256,7 +280,7 @@ func (b *CovenEmailBackfill) Step(ctx restate.ObjectContext, req StepBackfillReq
 	}
 
 	searchRes, err := restatekit.RunInSpan(ctx, "coven.backfill.search_window", func(stepCtx context.Context, _ restate.RunContext) (backfillWindowSearchResult, error) {
-		return b.searchBackfillWindow(stepCtx, state, seen), nil
+		return b.searchBackfillWindow(stepCtx, state, seen)
 	}, restate.WithName("backfill-search-window"))
 	if err != nil {
 		return err
@@ -265,13 +289,14 @@ func (b *CovenEmailBackfill) Step(ctx restate.ObjectContext, req StepBackfillReq
 	if searchRes.FatalError != "" {
 		state.Active = false
 		state.LastError = searchRes.FatalError
+		restate.Clear(ctx, backfillSeenThreadsKey)
 		restate.Set(ctx, backfillStateKey, state)
 		return nil
 	}
 
 	state.CursorUnix = searchRes.CursorUnix
 	state.WindowsCompleted += searchRes.WindowsAdvanced
-	state.PageToken = searchRes.NextPageToken
+	state.PageToken = searchRes.PageToken
 
 	batch := searchRes.Candidates
 	hasMoreInPage := false
@@ -287,6 +312,10 @@ func (b *CovenEmailBackfill) Step(ctx restate.ObjectContext, req StepBackfillReq
 	}
 	if rateLimited {
 		return nil
+	}
+
+	if !hasMoreInPage {
+		state.PageToken = searchRes.NextPageToken
 	}
 
 	windowDrained := !hasMoreInPage && state.PageToken == ""
@@ -358,19 +387,19 @@ func (b *CovenEmailBackfill) processBackfillBatch(
 	return false, nil
 }
 
-func (b *CovenEmailBackfill) searchBackfillWindow(ctx context.Context, state EmailBackfillState, seen map[string]string) backfillWindowSearchResult {
+func (b *CovenEmailBackfill) searchBackfillWindow(ctx context.Context, state EmailBackfillState, seen map[string]string) (backfillWindowSearchResult, error) {
 	if b == nil || b.worker == nil || b.worker.emailClient == nil {
 		return backfillWindowSearchResult{
 			CursorUnix: state.CursorUnix,
 			FatalError: "email client is not configured",
-		}
+		}, nil
 	}
 	cfg := b.worker.reloadEmailConfig()
 	if !cfg.Enabled || cfg.UserEmail == "" {
 		return backfillWindowSearchResult{
 			CursorUnix: state.CursorUnix,
 			FatalError: "email ingestion is disabled or missing user_email",
-		}
+		}, nil
 	}
 
 	cursorUnix := state.CursorUnix
@@ -388,11 +417,14 @@ func (b *CovenEmailBackfill) searchBackfillWindow(ctx context.Context, state Ema
 
 		headers, nextToken, err := b.worker.emailClient.SearchMessages(ctx, cfg.UserEmail, query, pageSize, pageToken)
 		if err != nil {
+			if isTransientBackfillSearchError(err) {
+				return backfillWindowSearchResult{}, err
+			}
 			return backfillWindowSearchResult{
 				CursorUnix:      cursorUnix,
 				WindowsAdvanced: windowsAdvanced,
 				FatalError:      err.Error(),
-			}
+			}, nil
 		}
 
 		var candidates []EmailCandidate
@@ -406,19 +438,21 @@ func (b *CovenEmailBackfill) searchBackfillWindow(ctx context.Context, state Ema
 			return backfillWindowSearchResult{
 				Config:          cfg,
 				Candidates:      candidates,
+				PageToken:       pageToken,
 				NextPageToken:   nextToken,
 				CursorUnix:      cursorUnix,
 				WindowsAdvanced: windowsAdvanced,
-			}
+			}, nil
 		}
 
 		if nextToken != "" {
 			return backfillWindowSearchResult{
 				Config:          cfg,
+				PageToken:       pageToken,
 				NextPageToken:   nextToken,
 				CursorUnix:      cursorUnix,
 				WindowsAdvanced: windowsAdvanced,
-			}
+			}, nil
 		}
 
 		cursorUnix = winStart
@@ -428,9 +462,10 @@ func (b *CovenEmailBackfill) searchBackfillWindow(ctx context.Context, state Ema
 
 	return backfillWindowSearchResult{
 		Config:          cfg,
+		PageToken:       pageToken,
 		CursorUnix:      cursorUnix,
 		WindowsAdvanced: windowsAdvanced,
-	}
+	}, nil
 }
 
 // Cancel stops an active backfill run and clears the seen-threads map.
