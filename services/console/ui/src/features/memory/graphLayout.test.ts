@@ -518,4 +518,81 @@ describe('graphLayout', () => {
     expect(layout.nodes).toHaveLength(30);
     expect(layout.edges.some((e) => e.id === '1-1')).toBe(true);
   });
+
+  it('staggers high-degree hub neighbors across concentric sub-rings without a giant empty void', () => {
+    const directNeighborCount = 50;
+    const secondaryChildCount = 10;
+    const totalNodes = 1 + directNeighborCount + secondaryChildCount;
+    const entities: EntityGraphNode[] = Array.from({ length: totalNodes }, (_, idx) => ({
+      id: idx + 1,
+      canonical_name: idx === 0 ? 'Hub' : `Entity ${idx + 1}`,
+      kind: 'person',
+      summary: '',
+      source_agent: 'aerial',
+      aliases: [],
+      facts: [],
+      updated_at: '2026-12-18T00:00:00Z',
+    }));
+
+    const edges: EntityGraphEdge[] = [];
+    let eid = 1;
+    // Hub (1) -> 50 direct neighbors (2..51)
+    for (let i = 2; i <= 1 + directNeighborCount; i += 1) {
+      edges.push({
+        id: eid++,
+        source_entity_id: 1,
+        target_entity_id: i,
+        source_name: 'Hub',
+        target_name: `Entity ${i}`,
+        relation: 'knows',
+        notes: '',
+        updated_at: '2026-12-18T00:00:00Z',
+      });
+    }
+    // Secondary children off neighbors 2 and 3 (52..61)
+    for (let i = 0; i < secondaryChildCount; i += 1) {
+      const parentId = i < 5 ? 2 : 3;
+      const childId = 2 + directNeighborCount + i;
+      edges.push({
+        id: eid++,
+        source_entity_id: parentId,
+        target_entity_id: childId,
+        source_name: `Entity ${parentId}`,
+        target_name: `Entity ${childId}`,
+        relation: 'member_of',
+        notes: '',
+        updated_at: '2026-12-18T00:00:00Z',
+      });
+    }
+
+    const layout = computeEntityGraphLayout(entities, edges);
+    assertNonOverlappingAndBounded(layout, 3);
+    expect(layout.nodes).toHaveLength(totalNodes);
+
+    const byId = new Map(layout.nodes.map((n) => [n.entity.id, n]));
+    const hub = byId.get(1)!;
+    const hubCx = hub.x + hub.width / 2;
+    const hubCy = hub.y + hub.height / 2;
+
+    const depth1Distances: number[] = [];
+    for (let i = 2; i <= 1 + directNeighborCount; i += 1) {
+      const node = byId.get(i)!;
+      const dist = Math.hypot(node.x + node.width / 2 - hubCx, node.y + node.height / 2 - hubCy);
+      depth1Distances.push(dist);
+    }
+
+    // Neighbors should be staggered across multiple distinct radii.
+    const distinctRadii = new Set(depth1Distances.map((r) => Math.round(r / 10) * 10));
+    expect(distinctRadii.size).toBeGreaterThanOrEqual(2);
+
+    // Innermost depth-1 neighbors should sit close to the hub (< 600px).
+    const minDist = Math.min(...depth1Distances);
+    expect(minDist).toBeLessThan(600);
+
+    // Determinism check: reversed input produces identical coordinates.
+    const reversedLayout = computeEntityGraphLayout([...entities].reverse(), [...edges].reverse());
+    expect(reversedLayout.nodes.map((n) => ({ id: n.entity.id, x: n.x, y: n.y }))).toEqual(
+      layout.nodes.map((n) => ({ id: n.entity.id, x: n.x, y: n.y })),
+    );
+  });
 });
