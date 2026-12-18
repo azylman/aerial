@@ -3806,3 +3806,245 @@ summary:focus-visible,
     scroll-behavior: auto !important;
   }
 }
+
+/* Subbar button variant for Changelog filter tabs */
+.subbar-tab-btn {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+/* Changelog View */
+.changelog-view {
+  max-width: 880px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+}
+
+.changelog-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.25rem;
+  padding-bottom: 1.5rem;
+  border-bottom: 1px solid var(--ae-border);
+}
+
+.changelog-header-text {
+  max-width: 600px;
+}
+
+.changelog-eyebrow {
+  display: inline-block;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--ae-accent);
+  margin-bottom: 0.4rem;
+}
+
+.changelog-title {
+  font-size: 2rem;
+  line-height: 1.2;
+  font-weight: 800;
+  color: var(--ae-ink);
+  margin-bottom: 0.5rem;
+}
+
+.changelog-subtitle {
+  color: var(--ae-ink-muted);
+  font-size: 0.95rem;
+}
+
+.changelog-filters {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border-radius: 0.5rem;
+  background-color: var(--ae-surface);
+  border: 1px solid var(--ae-border);
+}
+
+.changelog-filter-btn {
+  border: none;
+  background: transparent;
+  color: var(--ae-ink-muted);
+  font-family: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding: 0.35rem 0.75rem;
+  border-radius: 0.375rem;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.changelog-filter-btn:hover {
+  color: var(--ae-ink);
+  background-color: var(--ae-surface-elevated);
+}
+
+.changelog-filter-btn.active {
+  color: var(--ae-accent);
+  background-color: var(--ae-surface-elevated);
+  box-shadow: inset 0 0 0 1px var(--ae-border);
+}
+
+.changelog-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.changelog-entry {
+  background-color: var(--ae-surface);
+  border: 1px solid var(--ae-border);
+  border-radius: 0.75rem;
+  padding: 1.5rem;
+  scroll-margin-top: 7.5rem;
+  transition: border-color 0.15s ease;
+}
+
+.changelog-entry-active {
+  border-color: var(--ae-accent);
+}
+
+.changelog-entry-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--ae-border);
+}
+
+.changelog-entry-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--ae-ink);
+}
+
+.changelog-entry-anchor {
+  color: inherit;
+  text-decoration: none;
+}
+
+.changelog-entry-anchor:hover {
+  color: var(--ae-accent);
+  text-decoration: none;
+}
+
+.changelog-kind-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.15rem 0.55rem;
+  border-radius: 9999px;
+  border: 1px solid var(--ae-border);
+  background-color: var(--ae-surface-elevated);
+  color: var(--ae-ink-muted);
+  flex-shrink: 0;
+}
+
+.changelog-kind-day {
+  color: var(--ae-accent);
+  border-color: var(--ae-accent);
+}
+
+.changelog-entry-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+
+.changelog-section-heading {
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ae-ink-muted);
+  margin-bottom: 0.5rem;
+}
+
+.changelog-section-breaking {
+  padding: 0.9rem 1rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--ae-warn, #f9e2af);
+  border-left: 4px solid var(--ae-warn, #f9e2af);
+  background-color: var(--ae-surface-elevated);
+}
+
+.changelog-section-breaking .changelog-section-heading {
+  color: var(--ae-warn, #f9e2af);
+}
+
+.changelog-list {
+  list-style: disc;
+  padding-left: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.changelog-list-item {
+  color: var(--ae-ink);
+  font-size: 0.95rem;
+  line-height: 1.55;
+}
+
+.changelog-inline-code {
+  background-color: var(--ae-surface-elevated);
+  border: 1px solid var(--ae-border);
+  border-radius: 0.25rem;
+  padding: 0.05rem 0.35rem;
+  font-size: 0.85em;
+}
+
+.changelog-pr-link {
+  color: var(--ae-accent);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.changelog-empty {
+  background-color: var(--ae-surface);
+  border: 1px dashed var(--ae-border);
+  border-radius: 0.75rem;
+  padding: 3rem 1.5rem;
+  text-align: center;
+}
+
+.changelog-empty-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--ae-ink);
+  margin-bottom: 0.4rem;
+}
+
+.changelog-empty-copy {
+  color: var(--ae-ink-muted);
+  font-size: 0.95rem;
+  max-width: 480px;
+  margin: 0 auto;
+}
+
+@media (max-width: 640px) {
+  .changelog-header {
+    align-items: flex-start;
+  }
+
+  .changelog-entry {
+    padding: 1.15rem;
+  }
+
+  .changelog-entry-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
