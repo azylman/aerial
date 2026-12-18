@@ -229,6 +229,19 @@ spec:
         name: aerial-image-tags
         optional: true
 ---
+# Migrate uses 6-space substituteFrom list indent
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aerial-migrate
+  namespace: flux-system
+spec:
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: aerial-image-tags
+        optional: true
+---
 # Core uses 4-space substituteFrom list indent
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
@@ -251,10 +264,11 @@ spec:
 	// Comments preserved.
 	assert.Contains(t, patched, "# Cluster overrides")
 	assert.Contains(t, patched, "# Infra uses 6-space substituteFrom list indent")
+	assert.Contains(t, patched, "# Migrate uses 6-space substituteFrom list indent")
 	assert.Contains(t, patched, "# Core uses 4-space substituteFrom list indent")
 
 	docs := strings.Split(patched, "\n---\n")
-	require.Len(t, docs, 3)
+	require.Len(t, docs, 4)
 
 	// Doc 0: GitRepository/aerial has branch + commit.
 	assert.Contains(t, docs[0], "    branch: main\n    commit: \""+testCoreSHA1+"\"")
@@ -262,9 +276,12 @@ spec:
 	// Doc 1: aerial-infra preserves 6-space indent and places aerial-core-pin before aerial-image-tags.
 	assert.Contains(t, docs[1], "      - kind: ConfigMap\n        name: aerial-core-pin\n        optional: true\n      - kind: ConfigMap\n        name: aerial-image-tags")
 
-	// Doc 2: aerial-core preserves 4-space indent, places aerial-core-pin before aerial-image-tags, and sets AERIAL_CORE_REF.
-	assert.Contains(t, docs[2], "    - kind: ConfigMap\n      name: aerial-core-pin\n      optional: true\n    - kind: ConfigMap\n      name: aerial-image-tags")
-	assert.Contains(t, docs[2], "      AERIAL_CORE_REF: \""+testCoreSHA1+"\"")
+	// Doc 2: aerial-migrate preserves 6-space indent and places aerial-core-pin before aerial-image-tags.
+	assert.Contains(t, docs[2], "      - kind: ConfigMap\n        name: aerial-core-pin\n        optional: true\n      - kind: ConfigMap\n        name: aerial-image-tags")
+
+	// Doc 3: aerial-core preserves 4-space indent, places aerial-core-pin before aerial-image-tags, and sets AERIAL_CORE_REF.
+	assert.Contains(t, docs[3], "    - kind: ConfigMap\n      name: aerial-core-pin\n      optional: true\n    - kind: ConfigMap\n      name: aerial-image-tags")
+	assert.Contains(t, docs[3], "      AERIAL_CORE_REF: \""+testCoreSHA1+"\"")
 
 	// Idempotent when run again with the same commit.
 	again, changedAgain := PatchClusterOverridesCorePin(patched, testCoreSHA1)
@@ -277,7 +294,7 @@ spec:
 	assert.Contains(t, updated, `commit: "`+testCoreSHA2+`"`)
 	assert.Contains(t, updated, `AERIAL_CORE_REF: "`+testCoreSHA2+`"`)
 	assert.NotContains(t, updated, testCoreSHA1)
-	assert.Equal(t, 2, strings.Count(updated, "name: aerial-core-pin"))
+	assert.Equal(t, 3, strings.Count(updated, "name: aerial-core-pin"))
 }
 
 type fakeCorePinFetcher struct {
