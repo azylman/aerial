@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -30,18 +32,19 @@ const (
 	configFileName                = "config.json"
 	defaultWizardURLRetryInterval = 1 * time.Second
 	defaultWizardURLTimeout       = 30 * time.Second
+	defaultCorePinHTTPTimeout     = 30 * time.Second
 )
 
 // PersistedConfig stores user CLI preferences across `up`, `restart`, and systemd invocations.
 type PersistedConfig struct {
-	WizardBind              string `json:"wizard_bind"`
-	Profile                 string `json:"profile"`
-	CPUs                    int    `json:"cpus,omitempty"`
-	MemoryGiB               int    `json:"memory_gib,omitempty"`
-	DiskGiB                 int    `json:"disk_gib,omitempty"`
-	VMReleaseVersion        string `json:"vm_release_version,omitempty"`
-	PendingRefreshVMVersion string `json:"pending_refresh_vm_version,omitempty"`
-	Applied                 bool   `json:"applied"`
+	WizardBind             string `json:"wizard_bind"`
+	Profile                string `json:"profile"`
+	CPUs                   int    `json:"cpus,omitempty"`
+	MemoryGiB              int    `json:"memory_gib,omitempty"`
+	DiskGiB                int    `json:"disk_gib,omitempty"`
+	VMReleaseVersion       string `json:"vm_release_version,omitempty"`
+	PendingUpdateVMVersion string `json:"pending_update_vm_version,omitempty"`
+	Applied                bool   `json:"applied"`
 }
 
 // ImageFetcher downloads and verifies the Aerial VM disk image.
@@ -84,6 +87,7 @@ type CLIConfig struct {
 	TTYDetector            TTYDetector
 	HostResourceDetector   func() vm.HostResources
 	SystemdRunner          vm.ExecRunner
+	HTTPClient             *http.Client
 	Stdin                  io.Reader
 	Stdout                 io.Writer
 	Stderr                 io.Writer
@@ -112,6 +116,7 @@ type CLI struct {
 	isTTY                  TTYDetector
 	detectHostResources    func() vm.HostResources
 	systemdRunner          vm.ExecRunner
+	httpClient             *http.Client
 	stdin                  io.Reader
 	stdout                 io.Writer
 	stderr                 io.Writer
@@ -170,6 +175,10 @@ func NewCLI(cfg CLIConfig) *CLI {
 	systemdRunner := cfg.SystemdRunner
 	if systemdRunner == nil {
 		systemdRunner = vm.OSExecRunner{}
+	}
+	httpClient := cfg.HTTPClient
+	if httpClient == nil {
+		httpClient = &http.Client{Timeout: defaultCorePinHTTPTimeout}
 	}
 	fetcher := cfg.ImageFetcher
 	if fetcher == nil {
@@ -231,6 +240,7 @@ func NewCLI(cfg CLIConfig) *CLI {
 		isTTY:                  tty,
 		detectHostResources:    hostResources,
 		systemdRunner:          systemdRunner,
+		httpClient:             httpClient,
 		stdin:                  stdin,
 		stdout:                 stdout,
 		stderr:                 stderr,
@@ -308,8 +318,8 @@ func (c *CLI) Run(ctx context.Context, args []string) error {
 		err = c.runStatus(ctx, rest)
 	case "logs":
 		err = c.runLogs(ctx, rest)
-	case "refresh":
-		err = c.runRefresh(ctx, rest)
+	case "update":
+		err = c.runUpdate(ctx, rest)
 	case "reset":
 		err = c.runReset(ctx, rest)
 	case "service":
@@ -350,7 +360,7 @@ Commands:
   restart      Restart the Aerial VM using saved configuration
   status       Show VM state, resources, and access URLs (--json for JSON output)
   logs         Tail redacted VM logs (-n 100)
-  refresh      Upgrade the VM OS/runtime in-place while preserving persistent data
+  update       Check for or apply VM runtime and Aerial Core updates
   reset        Delete the Aerial VM and local state (--yes for non-interactive)
   service      Manage systemd --user auto-start service (install|uninstall|status)
   version      Print CLI and VM release versions
@@ -543,8 +553,8 @@ func (c *CLI) runUp(ctx context.Context, args []string) error {
 
 	var imagePath string
 	if !installed {
-		if strings.TrimSpace(cfg.PendingRefreshVMVersion) != "" {
-			cfg.VMReleaseVersion = strings.TrimSpace(cfg.PendingRefreshVMVersion)
+		if strings.TrimSpace(cfg.PendingUpdateVMVersion) != "" {
+			cfg.VMReleaseVersion = strings.TrimSpace(cfg.PendingUpdateVMVersion)
 		}
 		progressFn := c.downloadProgressFunc(*noProgress)
 		imagePath, err = c.imageFetcher.Fetch(ctx, cfg.VMReleaseVersion, c.arch, c.imageDir, progressFn)
@@ -574,7 +584,7 @@ func (c *CLI) runUp(ctx context.Context, args []string) error {
 	}
 
 	if !installed {
-		cfg.PendingRefreshVMVersion = ""
+		cfg.PendingUpdateVMVersion = ""
 	}
 	cfg.Applied = true
 	if err := c.saveConfig(cfg); err != nil {
@@ -692,13 +702,125 @@ func (c *CLI) downloadProgressFunc(noProgress bool) installer.ProgressFunc {
 	}
 }
 
-func (c *CLI) runRefresh(ctx context.Context, args []string) error {
-	fs := flag.NewFlagSet("refresh", flag.ContinueOnError)
+type vmUpdateChecker interface {
+	CheckVMUpdate(ctx context.Context, currentVersion string) (installer.VMUpdateInfo, error)
+}
+
+type corePinUpdateInfo struct {
+	Available          bool   `json:"available"`
+	CurrentCommit      string `json:"current_commit,omitempty"`
+	LatestCommit       string `json:"latest_commit,omitempty"`
+	NextCommit         string `json:"next_commit,omitempty"`
+	PendingCheckpoints int    `json:"pending_checkpoints,omitempty"`
+	UpdateAvailable    bool   `json:"update_available"`
+}
+
+type corePinPRResult struct {
+	HTMLURL string `json:"html_url"`
+}
+
+type corePinUpdateResult struct {
+	CurrentCommit      string           `json:"current_commit"`
+	LatestCommit       string           `json:"latest_commit"`
+	NextCommit         string           `json:"next_commit,omitempty"`
+	PendingCheckpoints int              `json:"pending_checkpoints,omitempty"`
+	PR                 *corePinPRResult `json:"pr,omitempty"`
+}
+
+func shortCommitSHA(sha string) string {
+	s := strings.TrimSpace(sha)
+	if len(s) > 7 {
+		return s[:7]
+	}
+	return s
+}
+
+func formatCheckpointStep(pendingCheckpoints int, nextCommit string) string {
+	return fmt.Sprintf("Aerial Core · Step 1 of %d (migration checkpoint %s)", pendingCheckpoints+1, shortCommitSHA(nextCommit))
+}
+
+func wizardOriginFromURL(rawURL string) (string, error) {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return "", oops.In(errDomain).Errorf("invalid Setup Wizard URL %q", rawURL)
+	}
+	return parsed.Scheme + "://" + parsed.Host, nil
+}
+
+func (c *CLI) doCorePinRequest(ctx context.Context, method, origin, op string, body []byte, out any) error {
+	var bodyReader io.Reader
+	if body != nil {
+		bodyReader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, origin+"/api/updates/core-pin", bodyReader)
+	if err != nil {
+		return oops.In(errDomain).Wrapf(err, "build %s request", op)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	req.Header.Set("X-Aerial-Setup", "1")
+	req.Header.Set("Origin", origin)
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return oops.In(errDomain).Wrapf(err, "%s", op)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		rawBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		return oops.In(errDomain).With("status", resp.StatusCode).Errorf("%s: HTTP %d: %s", op, resp.StatusCode, strings.TrimSpace(string(rawBody)))
+	}
+	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		return oops.In(errDomain).Wrapf(err, "decode %s response", op)
+	}
+	return nil
+}
+
+func (c *CLI) fetchCorePinStatus(ctx context.Context, origin string) (corePinUpdateInfo, error) {
+	var info corePinUpdateInfo
+	err := c.doCorePinRequest(ctx, http.MethodGet, origin, "check Aerial Core updates", nil, &info)
+	return info, err
+}
+
+func (c *CLI) applyCorePinUpdate(ctx context.Context, origin string) (corePinUpdateResult, error) {
+	var res corePinUpdateResult
+	err := c.doCorePinRequest(ctx, http.MethodPost, origin, "apply Aerial Core update", []byte("{}"), &res)
+	return res, err
+}
+
+func (c *CLI) checkVMRuntimeUpdate(ctx context.Context, cfg PersistedConfig, targetVMVersion string, vmVersionExplicit bool) (bool, string, error) {
+	if strings.TrimSpace(cfg.PendingUpdateVMVersion) != "" {
+		return true, targetVMVersion, nil
+	}
+	if !vmVersionExplicit {
+		if checker, ok := c.imageFetcher.(vmUpdateChecker); ok {
+			info, err := checker.CheckVMUpdate(ctx, cfg.VMReleaseVersion)
+			if err != nil {
+				return false, "", oops.In(errDomain).Wrapf(err, "check VM runtime updates")
+			}
+			resolved := strings.TrimSpace(info.LatestVersion)
+			if resolved == "" {
+				resolved = targetVMVersion
+			}
+			return info.UpdateAvailable, resolved, nil
+		}
+	}
+	return strings.TrimSpace(cfg.VMReleaseVersion) != targetVMVersion, targetVMVersion, nil
+}
+
+func (c *CLI) runUpdate(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("update", flag.ContinueOnError)
 	fs.SetOutput(c.stderr)
-	vmVersion := fs.String("vm-version", c.vmReleaseVersion, "Target VM release version to refresh to")
+	checkOnly := fs.Bool("check", false, "Check for available updates without applying them")
+	coreOnly := fs.Bool("core", false, "Update Aerial Core only")
+	runtimeOnly := fs.Bool("runtime", false, "Update VM Runtime only")
+	force := fs.Bool("force", false, "Force VM Runtime image re-download and refresh even if version matches")
+	vmVersion := fs.String("vm-version", c.vmReleaseVersion, "Target VM release version override")
 	noProgress := fs.Bool("no-progress", false, "Suppress download and refresh progress output")
 	if err := fs.Parse(args); err != nil {
-		return oops.In(errDomain).Wrapf(err, "parse refresh flags")
+		return oops.In(errDomain).Wrapf(err, "parse update flags")
 	}
 
 	vmVersionExplicit := false
@@ -708,25 +830,119 @@ func (c *CLI) runRefresh(ctx context.Context, args []string) error {
 		}
 	})
 
+	wantCore := *coreOnly
+	wantRuntime := *runtimeOnly
+	if !wantCore && !wantRuntime {
+		wantCore = true
+		wantRuntime = true
+	}
+
 	cfg, err := c.loadConfig()
 	if err != nil {
 		return err
 	}
 
 	targetVMVersion := strings.TrimSpace(*vmVersion)
-	if !vmVersionExplicit && strings.TrimSpace(cfg.PendingRefreshVMVersion) != "" {
-		targetVMVersion = strings.TrimSpace(cfg.PendingRefreshVMVersion)
+	if !vmVersionExplicit && strings.TrimSpace(cfg.PendingUpdateVMVersion) != "" {
+		targetVMVersion = strings.TrimSpace(cfg.PendingUpdateVMVersion)
 	}
-	if targetVMVersion == "" {
+	if wantRuntime && targetVMVersion == "" {
 		return oops.In(errDomain).New("vm-version cannot be empty")
 	}
 
+	if *checkOnly {
+		return c.runUpdateCheck(ctx, cfg, wantRuntime, wantCore, targetVMVersion, vmVersionExplicit)
+	}
+
+	var driver vm.VMDriver
+	if wantRuntime {
+		var runtimeErr error
+		driver, runtimeErr = c.applyRuntimeUpdate(ctx, &cfg, targetVMVersion, vmVersionExplicit, *force, *noProgress)
+		if runtimeErr != nil {
+			return runtimeErr
+		}
+	}
+
+	if wantCore {
+		if err := c.applyCoreUpdate(ctx, driver); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (c *CLI) runUpdateCheck(ctx context.Context, cfg PersistedConfig, wantRuntime, wantCore bool, targetVMVersion string, vmVersionExplicit bool) error {
+	if wantRuntime {
+		hasUpdate, resolvedVersion, err := c.checkVMRuntimeUpdate(ctx, cfg, targetVMVersion, vmVersionExplicit)
+		if err != nil {
+			return err
+		}
+		if hasUpdate {
+			_, _ = fmt.Fprintf(c.stdout, "VM Runtime: update available (%s -> %s)\n", cfg.VMReleaseVersion, resolvedVersion)
+		} else {
+			_, _ = fmt.Fprintf(c.stdout, "VM Runtime: up to date (%s)\n", cfg.VMReleaseVersion)
+		}
+	}
+
+	if wantCore {
+		driver, err := c.driverFactory(nil)
+		if err != nil {
+			return err
+		}
+		rawWizardURL, err := driver.ReadWizardURL(ctx)
+		if err != nil {
+			return err
+		}
+		origin, err := wizardOriginFromURL(rawWizardURL)
+		if err != nil {
+			return err
+		}
+		info, err := c.fetchCorePinStatus(ctx, origin)
+		if err != nil {
+			return err
+		}
+		if !info.Available {
+			_, _ = fmt.Fprintln(c.stdout, "Aerial Core: unavailable")
+		} else if info.UpdateAvailable {
+			if info.PendingCheckpoints > 0 {
+				_, _ = fmt.Fprintln(c.stdout, formatCheckpointStep(info.PendingCheckpoints, info.NextCommit))
+				_, _ = fmt.Fprintln(c.stdout, "Run 'aerial update' again once this rollout finishes.")
+			} else {
+				_, _ = fmt.Fprintf(c.stdout, "Aerial Core: update available (%s -> %s)\n", shortCommitSHA(info.CurrentCommit), shortCommitSHA(info.LatestCommit))
+			}
+		} else {
+			_, _ = fmt.Fprintf(c.stdout, "Aerial Core: up to date (%s)\n", shortCommitSHA(info.CurrentCommit))
+		}
+	}
+
+	return nil
+}
+
+func (c *CLI) applyRuntimeUpdate(ctx context.Context, cfg *PersistedConfig, targetVMVersion string, vmVersionExplicit, force, noProgress bool) (vm.VMDriver, error) {
+	pendingResume := strings.TrimSpace(cfg.PendingUpdateVMVersion) != ""
+	needsUpdate := force || vmVersionExplicit || pendingResume
+	if !needsUpdate {
+		hasUpdate, resolvedVersion, err := c.checkVMRuntimeUpdate(ctx, *cfg, targetVMVersion, false)
+		if err != nil {
+			return nil, err
+		}
+		needsUpdate = hasUpdate
+		if resolvedVersion != "" {
+			targetVMVersion = resolvedVersion
+		}
+	}
+	if !needsUpdate {
+		_, _ = fmt.Fprintf(c.stdout, "VM Runtime is already up to date (vm: %s).\n", cfg.VMReleaseVersion)
+		return nil, nil
+	}
+
 	if err := c.preflight(vm.LinuxPreflightOptions{Arch: c.arch}); err != nil {
-		return err
+		return nil, err
 	}
 
 	var onLog func(line string)
-	if !*noProgress {
+	if !noProgress {
 		onLog = func(line string) {
 			_, _ = fmt.Fprintln(c.stderr, vm.RedactWizardURL(line))
 		}
@@ -734,58 +950,103 @@ func (c *CLI) runRefresh(ctx context.Context, args []string) error {
 
 	driver, err := c.driverFactory(onLog)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	refresher, ok := driver.(vm.RuntimeRefresher)
 	if !ok {
-		return oops.In(errDomain).New("VM driver does not support runtime refresh")
+		return nil, oops.In(errDomain).New("VM driver does not support runtime refresh")
 	}
 
 	st, err := driver.Status(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	installed := st.State != "" && st.State != vm.VMStateNotInstalled
-	if !installed && strings.TrimSpace(cfg.PendingRefreshVMVersion) == "" {
-		return oops.In(errDomain).New("Aerial VM is not installed; run 'aerial up' first")
+	if !installed && !pendingResume {
+		return nil, oops.In(errDomain).New("Aerial VM is not installed; run 'aerial up' first")
 	}
 
-	imagePath, err := c.imageFetcher.Fetch(ctx, targetVMVersion, c.arch, c.imageDir, c.downloadProgressFunc(*noProgress))
+	imagePath, err := c.imageFetcher.Fetch(ctx, targetVMVersion, c.arch, c.imageDir, c.downloadProgressFunc(noProgress))
 	if err != nil {
-		return oops.In(errDomain).Wrapf(err, "fetch VM image")
+		return nil, oops.In(errDomain).Wrapf(err, "fetch VM image")
 	}
 
-	vmCfg, err := c.buildVMConfig(cfg, imagePath)
+	vmCfg, err := c.buildVMConfig(*cfg, imagePath)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	// Persist pending refresh target before RefreshRuntime deletes the instance so an
-	// interrupted or failed refresh can resume via `aerial refresh` or `aerial up`.
-	cfg.PendingRefreshVMVersion = targetVMVersion
-	if err := c.saveConfig(cfg); err != nil {
-		return err
+	// Persist pending update target before RefreshRuntime deletes the instance so an
+	// interrupted or failed update can resume via `aerial update` or `aerial up`.
+	cfg.PendingUpdateVMVersion = targetVMVersion
+	if err := c.saveConfig(*cfg); err != nil {
+		return nil, err
 	}
 
 	if installed {
 		if err := refresher.RefreshRuntime(ctx, vmCfg); err != nil {
-			return err
+			return nil, err
 		}
 	} else {
 		if err := driver.Start(ctx, vmCfg); err != nil {
-			return err
+			return nil, err
 		}
 	}
 
 	cfg.VMReleaseVersion = targetVMVersion
-	cfg.PendingRefreshVMVersion = ""
+	cfg.PendingUpdateVMVersion = ""
 	cfg.Applied = true
-	if err := c.saveConfig(cfg); err != nil {
-		return err
+	if err := c.saveConfig(*cfg); err != nil {
+		return nil, err
 	}
 
-	_, _ = fmt.Fprintf(c.stdout, "Aerial VM runtime refreshed (vm: %s).\n", targetVMVersion)
+	_, _ = fmt.Fprintf(c.stdout, "VM Runtime updated (vm: %s).\n", targetVMVersion)
+	return driver, nil
+}
+
+func (c *CLI) applyCoreUpdate(ctx context.Context, driver vm.VMDriver) error {
+	if driver == nil {
+		var err error
+		driver, err = c.driverFactory(nil)
+		if err != nil {
+			return err
+		}
+	}
+	rawWizardURL, err := driver.ReadWizardURL(ctx)
+	if err != nil {
+		return err
+	}
+	origin, err := wizardOriginFromURL(rawWizardURL)
+	if err != nil {
+		return err
+	}
+	info, err := c.fetchCorePinStatus(ctx, origin)
+	if err != nil {
+		return err
+	}
+	if !info.Available {
+		_, _ = fmt.Fprintln(c.stdout, "Aerial Core: unavailable")
+		return nil
+	}
+	if !info.UpdateAvailable {
+		_, _ = fmt.Fprintf(c.stdout, "Aerial Core is already up to date (%s).\n", shortCommitSHA(info.CurrentCommit))
+		return nil
+	}
+
+	res, err := c.applyCorePinUpdate(ctx, origin)
+	if err != nil {
+		return err
+	}
+	if res.PendingCheckpoints > 0 {
+		_, _ = fmt.Fprintln(c.stdout, formatCheckpointStep(res.PendingCheckpoints, res.NextCommit))
+		_, _ = fmt.Fprintln(c.stdout, "Run 'aerial update' again once this rollout finishes.")
+		return nil
+	}
+	_, _ = fmt.Fprintf(c.stdout, "Aerial Core updated (%s -> %s).\n", shortCommitSHA(res.CurrentCommit), shortCommitSHA(res.LatestCommit))
+	if res.PR != nil && strings.TrimSpace(res.PR.HTMLURL) != "" {
+		_, _ = fmt.Fprintf(c.stdout, "PR: %s\n", res.PR.HTMLURL)
+	}
 	return nil
 }
 
@@ -987,8 +1248,8 @@ func (c *CLI) runReset(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if cfg.PendingRefreshVMVersion != "" {
-		cfg.PendingRefreshVMVersion = ""
+	if cfg.PendingUpdateVMVersion != "" {
+		cfg.PendingUpdateVMVersion = ""
 		if err := c.saveConfig(cfg); err != nil {
 			return err
 		}
