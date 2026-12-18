@@ -27,7 +27,7 @@ export interface EntityGraphCanvasProps {
   readonly initialFocusId?: number | null;
   readonly neighborhood: EntityNeighborhood;
   readonly focusRequest: { readonly id: number; readonly nonce: number } | null;
-  readonly onSelectEntity: (id: number) => void;
+  readonly onSelectEntity: (id: number | null) => void;
 }
 
 function kindClassName(kind: string): string {
@@ -222,9 +222,12 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
   const handlePointerMove = useCallback((e: PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     if (drag === null || drag.pointerId !== e.pointerId) return;
-    hasUserInteractedRef.current = true;
     const dx = e.clientX - drag.startX;
     const dy = e.clientY - drag.startY;
+    if (Math.hypot(dx, dy) > 4) {
+      drag.moved = true;
+    }
+    hasUserInteractedRef.current = true;
     setViewport((prev) => ({
       ...prev,
       x: drag.originX + dx,
@@ -232,15 +235,22 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
     }));
   }, []);
 
-  const handlePointerUp = useCallback((e: PointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    if (drag === null || drag.pointerId !== e.pointerId) return;
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    }
-    dragRef.current = null;
-    setDragging(false);
-  }, []);
+  const handlePointerUp = useCallback(
+    (e: PointerEvent<HTMLDivElement>) => {
+      const drag = dragRef.current;
+      if (drag === null || drag.pointerId !== e.pointerId) return;
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+      const wasClick = !drag.moved && e.type !== 'pointercancel';
+      dragRef.current = null;
+      setDragging(false);
+      if (wasClick && selectedId !== null) {
+        onSelectEntity(null);
+      }
+    },
+    [selectedId, onSelectEntity],
+  );
 
   useEffect(() => {
     const el = containerRef.current;
@@ -359,29 +369,35 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
 
         <g transform={`translate(${viewport.x.toFixed(1)}, ${viewport.y.toFixed(1)}) scale(${viewport.scale.toFixed(3)})`}>
           <g className="entity-graph-edges">
-            {layout.edges.map(({ edge, path, labelX, labelY }) => {
-              const isHighlighted = hasSelection && neighborhood.edgeIds.has(edge.id);
+            {layout.edges.map((edge) => {
+              const isHighlighted = hasSelection && edge.edgeIds.some((id) => neighborhood.edgeIds.has(id));
               const isDimmed = hasSelection && !isHighlighted;
               const edgeClass = isHighlighted
                 ? 'entity-edge highlighted'
                 : isDimmed
                   ? 'entity-edge dimmed'
                   : 'entity-edge';
+              const markerUrl = isHighlighted ? 'url(#entity-arrow-active)' : 'url(#entity-arrow)';
               return (
-                <g key={edge.id} className={edgeClass}>
+                <g
+                  key={edge.id}
+                  className={edgeClass}
+                  data-bidirectional={edge.bidirectional ? 'true' : undefined}
+                >
                   <path
-                    d={path}
+                    d={edge.path}
                     className="entity-edge-path"
-                    markerEnd={isHighlighted ? 'url(#entity-arrow-active)' : 'url(#entity-arrow)'}
+                    markerStart={edge.bidirectional ? markerUrl : undefined}
+                    markerEnd={markerUrl}
                   />
                   {isHighlighted || viewport.scale >= 0.45 ? (
                     <text
-                      x={labelX}
-                      y={labelY - 6}
+                      x={edge.labelX}
+                      y={edge.labelY - 6}
                       textAnchor="middle"
                       className="entity-edge-label"
                     >
-                      {truncateLabel(edge.relation, 20)}
+                      {truncateLabel(edge.label, 24)}
                     </text>
                   ) : null}
                 </g>

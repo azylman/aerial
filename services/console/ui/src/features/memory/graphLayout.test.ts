@@ -318,4 +318,204 @@ describe('graphLayout', () => {
     };
     expect(selectDefaultHubEntity([...ENTITIES, factRich], [])).toBe(50);
   });
+
+  it('collapses parallel and bidirectional edges into a single PositionedEntityEdge with combined label', () => {
+    const parallelEdges: readonly EntityGraphEdge[] = [
+      {
+        id: 1,
+        source_entity_id: 10,
+        target_entity_id: 3,
+        source_name: 'Alex',
+        target_name: 'Ayda',
+        relation: 'parent_of',
+        notes: '',
+        updated_at: '2026-12-18T00:00:00Z',
+      },
+      {
+        id: 2,
+        source_entity_id: 3,
+        target_entity_id: 10,
+        source_name: 'Ayda',
+        target_name: 'Alex',
+        relation: 'child_of',
+        notes: '',
+        updated_at: '2026-12-18T00:00:00Z',
+      },
+      {
+        id: 3,
+        source_entity_id: 10,
+        target_entity_id: 3,
+        source_name: 'Alex',
+        target_name: 'Ayda',
+        relation: 'family_of',
+        notes: '',
+        updated_at: '2026-12-18T00:00:00Z',
+      },
+      {
+        id: 4,
+        source_entity_id: 3,
+        target_entity_id: 22,
+        source_name: 'Ayda',
+        target_name: 'Guidepost Montessori',
+        relation: 'attends',
+        notes: '',
+        updated_at: '2026-12-18T00:00:00Z',
+      },
+    ];
+
+    const layout = computeEntityGraphLayout(ENTITIES, parallelEdges);
+    expect(layout.edges).toHaveLength(2);
+
+    const collapsed = layout.edges.find((e) => e.id === '3-10');
+    expect(collapsed).toBeDefined();
+    expect(collapsed!.bidirectional).toBe(true);
+    expect(collapsed!.edgeIds).toEqual([1, 2, 3]);
+    expect(collapsed!.edges).toHaveLength(3);
+    expect(collapsed!.label).toBe('parent_of (+2)');
+
+    const single = layout.edges.find((e) => e.id === '3-22');
+    expect(single).toBeDefined();
+    expect(single!.bidirectional).toBe(false);
+    expect(single!.edgeIds).toEqual([4]);
+    expect(single!.label).toBe('attends');
+  });
+
+  it('clusters disconnected components so small pairs stay adjacent in 100+ node graphs', () => {
+    // 1 large hub component (30 nodes) + 10 small 2-node pairs + 55 isolated singletons = 105 nodes.
+    const entities: EntityGraphNode[] = [];
+    const edges: EntityGraphEdge[] = [];
+    let edgeId = 1;
+
+    for (let i = 1; i <= 105; i += 1) {
+      entities.push({
+        id: i,
+        canonical_name: `Entity ${i}`,
+        kind: i % 3 === 0 ? 'org' : 'person',
+        summary: '',
+        source_agent: 'aerial',
+        aliases: [],
+        facts: [],
+        updated_at: '2026-12-18T00:00:00Z',
+      });
+    }
+
+    // Large hub component: node 1 connected to 2..30
+    for (let i = 2; i <= 30; i += 1) {
+      edges.push({
+        id: edgeId++,
+        source_entity_id: 1,
+        target_entity_id: i,
+        source_name: 'Entity 1',
+        target_name: `Entity ${i}`,
+        relation: 'knows',
+        notes: '',
+        updated_at: '2026-12-18T00:00:00Z',
+      });
+    }
+
+    // 10 small 2-node clusters: (31,32), (33,34), ..., (49,50)
+    for (let p = 0; p < 10; p += 1) {
+      const a = 31 + p * 2;
+      const b = a + 1;
+      edges.push({
+        id: edgeId++,
+        source_entity_id: a,
+        target_entity_id: b,
+        source_name: `Entity ${a}`,
+        target_name: `Entity ${b}`,
+        relation: 'agent_of',
+        notes: '',
+        updated_at: '2026-12-18T00:00:00Z',
+      });
+    }
+
+    const layout = computeEntityGraphLayout(entities, edges);
+    assertNonOverlappingAndBounded(layout, 3);
+    expect(layout.nodes).toHaveLength(105);
+
+    const byId = new Map(layout.nodes.map((n) => [n.entity.id, n]));
+    // Each small pair should be adjacent (within 350px center-to-center).
+    for (let p = 0; p < 10; p += 1) {
+      const a = byId.get(31 + p * 2)!;
+      const b = byId.get(32 + p * 2)!;
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      expect(dist).toBeLessThan(350);
+    }
+
+    // Radial edges in the large hub component should be clipped outside node centers.
+    const hubEdge = layout.edges.find((e) => e.id === '1-2')!;
+    const node1 = byId.get(1)!;
+    const c1x = node1.x + node1.width / 2;
+    const c1y = node1.y + node1.height / 2;
+    expect(hubEdge.path).not.toContain(`M ${c1x.toFixed(1)} ${c1y.toFixed(1)}`);
+  });
+
+  it('lays out multi-depth BFS radial trees with subtrees grouped and handles self-loops', () => {
+    const entities: EntityGraphNode[] = Array.from({ length: 30 }, (_, idx) => ({
+      id: idx + 1,
+      canonical_name: `Node ${idx + 1}`,
+      kind: 'person',
+      summary: '',
+      source_agent: 'aerial',
+      aliases: [],
+      facts: [],
+      updated_at: '2026-12-18T00:00:00Z',
+    }));
+    const edges: EntityGraphEdge[] = [];
+    let eid = 1;
+    // Root (1) -> ring-1 nodes (2..11)
+    for (let i = 2; i <= 11; i += 1) {
+      edges.push({
+        id: eid++,
+        source_entity_id: 1,
+        target_entity_id: i,
+        source_name: 'Node 1',
+        target_name: `Node ${i}`,
+        relation: 'knows',
+        notes: '',
+        updated_at: '2026-12-18T00:00:00Z',
+      });
+    }
+    // Depth-2 subtrees: node 2 has 10 children (12..21), node 3 has 9 children (22..30)
+    for (let i = 12; i <= 21; i += 1) {
+      edges.push({
+        id: eid++,
+        source_entity_id: 2,
+        target_entity_id: i,
+        source_name: 'Node 2',
+        target_name: `Node ${i}`,
+        relation: 'member_of',
+        notes: '',
+        updated_at: '2026-12-18T00:00:00Z',
+      });
+    }
+    for (let i = 22; i <= 30; i += 1) {
+      edges.push({
+        id: eid++,
+        source_entity_id: 3,
+        target_entity_id: i,
+        source_name: 'Node 3',
+        target_name: `Node ${i}`,
+        relation: 'member_of',
+        notes: '',
+        updated_at: '2026-12-18T00:00:00Z',
+      });
+    }
+    // Self-loop on root
+    edges.push({
+      id: eid++,
+      source_entity_id: 1,
+      target_entity_id: 1,
+      source_name: 'Node 1',
+      target_name: 'Node 1',
+      relation: 'self_ref',
+      notes: '',
+      updated_at: '2026-12-18T00:00:00Z',
+    });
+
+    const layout = computeEntityGraphLayout(entities, edges);
+    assertNonOverlappingAndBounded(layout, 3);
+    expect(layout.nodes).toHaveLength(30);
+    expect(layout.edges.some((e) => e.id === '1-1')).toBe(true);
+  });
 });

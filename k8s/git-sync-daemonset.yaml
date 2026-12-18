@@ -58,9 +58,9 @@ spec:
             - name: GIT_CONFIG_VALUE_0
               value: '*'
             - name: GITSYNC_GITHUB_APP_APPLICATION_ID
-              value: ${quote:="}${GITHUB_APP_ID:=}${quote:="}
+              value: ${quote:="}${GITHUB_APP_ID:=0}${quote:="}
             - name: GITSYNC_GITHUB_APP_INSTALLATION_ID
-              value: ${quote:="}${GITHUB_APP_INSTALLATION_ID:=}${quote:="}
+              value: ${quote:="}${GITHUB_APP_INSTALLATION_ID:=0}${quote:="}
             - name: GITSYNC_GITHUB_APP_PRIVATE_KEY_FILE
               value: "/etc/git-sync-secret/GITHUB_APP_PRIVATE_KEY"
             - name: GITSYNC_USERNAME
@@ -112,9 +112,9 @@ spec:
             - name: GIT_CONFIG_VALUE_0
               value: '*'
             - name: GITSYNC_GITHUB_APP_APPLICATION_ID
-              value: ${quote:="}${GITHUB_APP_ID:=}${quote:="}
+              value: ${quote:="}${GITHUB_APP_ID:=0}${quote:="}
             - name: GITSYNC_GITHUB_APP_INSTALLATION_ID
-              value: ${quote:="}${GITHUB_APP_INSTALLATION_ID:=}${quote:="}
+              value: ${quote:="}${GITHUB_APP_INSTALLATION_ID:=0}${quote:="}
             - name: GITSYNC_GITHUB_APP_PRIVATE_KEY_FILE
               value: "/etc/git-sync-secret/GITHUB_APP_PRIVATE_KEY"
             - name: GITSYNC_USERNAME
