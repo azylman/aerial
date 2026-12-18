@@ -150,6 +150,22 @@ type Store interface {
 	MatchEntitiesInText(ctx context.Context, text string) ([]MatchedEntity, error)
 	QueryEntities(ctx context.Context, filter EntityQueryFilter) ([]MatchedEntity, error)
 	GetEntityGraphSnapshot(ctx context.Context) (*EntityGraphSnapshot, error)
+	ListEntitiesForConsolidation(ctx context.Context) ([]EntityConsolidationItem, error)
+	MergeDuplicateEntities(ctx context.Context, keepID, dropID int64) error
+	DeleteEntityAlias(ctx context.Context, entityID int64, alias string) error
+	ListOpenAlignmentRepairs(ctx context.Context, agent string) ([]AlignmentRepair, error)
+	UpsertAlignmentRepair(ctx context.Context, agent, summary, threadID string) (int64, error)
+	ResolveAlignmentRepair(ctx context.Context, agent string, id int64) error
+	GetAlignmentSynthesis(ctx context.Context, agent string) (*AlignmentSynthesis, error)
+	UpsertAlignmentSynthesis(ctx context.Context, agent, text string) error
+	RecordSkillCalibration(ctx context.Context, rec SkillCalibrationRecord) (int64, error)
+	ListPendingSkillCalibrations(ctx context.Context, agent string, olderThan time.Time) ([]SkillCalibrationRecord, error)
+	ComputeSkillCalibrationStats(ctx context.Context, agent, skillName string, since time.Time) (SkillCalibrationStats, error)
+	MarkSkillCalibrationAudited(ctx context.Context, agent string, id int64, status string, activationCount, frictionCount, auditPRNumber int) error
+	UpsertCuratedIdea(ctx context.Context, idea CuratedIdea) (int64, error)
+	ListActiveCuratedIdeas(ctx context.Context, agent string, limit int) ([]CuratedIdea, error)
+	UpdateCuratedIdeaStatus(ctx context.Context, agent string, id int64, status string) error
+	ExpireStaleCuratedIdeas(ctx context.Context, now time.Time) (int64, error)
 	FindDuplicateFact(ctx context.Context, embedding []float32, minSim float64) (*Fact, float64, error)
 	SearchCandidateFacts(ctx context.Context, embedding []float32, queryText string, candidateLimit int, minScore float64) ([]ScoredFactWithEmbedding, error)
 	GetFactsPaginated(ctx context.Context, filter FactsFilter) (*FactsResult, error)

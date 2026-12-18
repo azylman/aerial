@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -162,6 +163,9 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/facts", s.handleFacts)
 	mux.HandleFunc("/entities/match", s.handleEntitiesMatch)
 	mux.HandleFunc("/entities/graph", s.handleEntitiesGraph)
+	mux.HandleFunc("/alignment/active", s.handleAlignmentActive)
+	mux.HandleFunc("/ideas", s.handleIdeas)
+	mux.HandleFunc("/ideas/{id}/status", s.handleIdeaStatus)
 
 	mcpHandler := http.HandlerFunc(s.handleMCP)
 	mux.Handle("/mcp", mcpHandler)
@@ -340,4 +344,172 @@ func (s *Server) handleAdminExtract(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	httpkit.WriteResponse(w, r, "coven", []byte(`{"status":"ok"}`))
+}
+
+func (s *Server) authorizeTargetAgent(w http.ResponseWriter, r *http.Request, verb, requestedAgent string) (string, bool) {
+	if s.authEnabled() {
+		caller, _ := k8sauth.CallerFromContext(r.Context())
+		resolved, err := s.auth.AuthorizeTarget(r.Context(), caller, "memories", verb, requestedAgent)
+		if err != nil {
+			k8sauth.WriteError(w, err)
+			return "", false
+		}
+		return resolved, true
+	}
+	agent := strings.TrimSpace(requestedAgent)
+	if agent == "" {
+		agent = s.stack
+	}
+	return agent, true
+}
+
+func (s *Server) handleAlignmentActive(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	agent, ok := s.authorizeTargetAgent(w, r, "get", r.URL.Query().Get("agent"))
+	if !ok {
+		return
+	}
+
+	syn, err := s.handler.store.GetAlignmentSynthesis(r.Context(), agent)
+	if err != nil {
+		log.Printf("[coven] error getting alignment synthesis: %v", err)
+		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusInternalServerError)
+		return
+	}
+	repairs, err := s.handler.store.ListOpenAlignmentRepairs(r.Context(), agent)
+	if err != nil {
+		log.Printf("[coven] error listing open alignment repairs: %v", err)
+		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusInternalServerError)
+		return
+	}
+	synthesisText := ""
+	if syn != nil {
+		synthesisText = syn.SynthesisText
+	}
+
+	resp := struct {
+		Agent       string                  `json:"agent"`
+		Synthesis   string                  `json:"synthesis"`
+		OpenRepairs []store.AlignmentRepair `json:"open_repairs"`
+	}{
+		Agent:       agent,
+		Synthesis:   synthesisText,
+		OpenRepairs: repairs,
+	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
+		log.Printf("[coven] json encode error: %v", err)
+	}
+}
+
+func (s *Server) handleIdeas(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	agent, ok := s.authorizeTargetAgent(w, r, "get", r.URL.Query().Get("agent"))
+	if !ok {
+		return
+	}
+
+	limit := 5
+	if rawLimit := strings.TrimSpace(r.URL.Query().Get("limit")); rawLimit != "" {
+		parsed, err := strconv.Atoi(rawLimit)
+		if err != nil || parsed <= 0 {
+			http.Error(w, `{"error":"limit must be a positive integer"}`, http.StatusBadRequest)
+			return
+		}
+		if parsed > 20 {
+			parsed = 20
+		}
+		limit = parsed
+	}
+
+	ideas, err := s.handler.store.ListActiveCuratedIdeas(r.Context(), agent, limit)
+	if err != nil {
+		log.Printf("[coven] error listing curated ideas: %v", err)
+		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusInternalServerError)
+		return
+	}
+
+	resp := struct {
+		Agent string              `json:"agent"`
+		Ideas []store.CuratedIdea `json:"ideas"`
+	}{
+		Agent: agent,
+		Ideas: ideas,
+	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
+		log.Printf("[coven] json encode error: %v", err)
+	}
+}
+
+func (s *Server) handleIdeaStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	id, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("id")), 10, 64)
+	if err != nil || id <= 0 {
+		http.Error(w, `{"error":"id must be a positive integer"}`, http.StatusBadRequest)
+		return
+	}
+
+	var req struct {
+		Status string `json:"status"`
+		Agent  string `json:"agent"`
+	}
+	if r.Body == nil || json.NewDecoder(r.Body).Decode(&req) != nil {
+		http.Error(w, `{"error":"invalid JSON body"}`, http.StatusBadRequest)
+		return
+	}
+	status := strings.TrimSpace(req.Status)
+	if status != "accepted" && status != "dismissed" {
+		http.Error(w, `{"error":"status must be accepted or dismissed"}`, http.StatusBadRequest)
+		return
+	}
+
+	requestedAgent := strings.TrimSpace(req.Agent)
+	if requestedAgent == "" {
+		requestedAgent = strings.TrimSpace(r.URL.Query().Get("agent"))
+	}
+	agent, ok := s.authorizeTargetAgent(w, r, "create", requestedAgent)
+	if !ok {
+		return
+	}
+
+	if err := s.handler.store.UpdateCuratedIdeaStatus(r.Context(), agent, id, status); err != nil {
+		if errors.Is(err, store.ErrIdeaNotFound) {
+			http.Error(w, `{"error":"curated idea not found"}`, http.StatusNotFound)
+			return
+		}
+		log.Printf("[coven] error updating curated idea status: %v", err)
+		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	if err := json.NewEncoder(w).Encode(map[string]any{
+		"status":      "ok",
+		"id":          id,
+		"agent":       agent,
+		"idea_status": status,
+	}); err != nil {
+		log.Printf("[coven] json encode error: %v", err)
+	}
 }
