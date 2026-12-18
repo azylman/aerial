@@ -251,6 +251,20 @@ function parseStringList(value: unknown): readonly string[] | undefined {
   return items.length > 0 ? items : undefined;
 }
 
+function parseOptionalTrimmedString(value: unknown): string | undefined {
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function parseOptionalPositiveInt(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0
+    ? value
+    : undefined;
+}
+
 export function parseCorePinUpdateInfo(value: unknown): CorePinUpdateInfo {
   if (!isRecord(value)) {
     return { available: false, pinned: false, update_available: false };
@@ -260,6 +274,8 @@ export function parseCorePinUpdateInfo(value: unknown): CorePinUpdateInfo {
     pinned: boolean;
     current_commit?: string;
     latest_commit?: string;
+    next_commit?: string;
+    pending_checkpoints?: number;
     update_available: boolean;
     changed_services?: readonly string[];
   } = {
@@ -272,6 +288,14 @@ export function parseCorePinUpdateInfo(value: unknown): CorePinUpdateInfo {
   }
   if (typeof value.latest_commit === 'string' && value.latest_commit.length > 0) {
     result.latest_commit = value.latest_commit;
+  }
+  const nextCommit = parseOptionalTrimmedString(value.next_commit);
+  if (nextCommit) {
+    result.next_commit = nextCommit;
+  }
+  const pendingCheckpoints = parseOptionalPositiveInt(value.pending_checkpoints);
+  if (pendingCheckpoints !== undefined) {
+    result.pending_checkpoints = pendingCheckpoints;
   }
   const changed = parseStringList(value.changed_services);
   if (changed) {
@@ -316,6 +340,8 @@ export function parseCorePinUpdateResult(value: unknown): CorePinUpdateResult {
     updated: boolean;
     current_commit: string;
     latest_commit: string;
+    next_commit?: string;
+    pending_checkpoints?: number;
     changed_services?: readonly string[];
     pr?: CorePinPRResult;
   } = {
@@ -323,6 +349,14 @@ export function parseCorePinUpdateResult(value: unknown): CorePinUpdateResult {
     current_commit: typeof value.current_commit === 'string' ? value.current_commit : '',
     latest_commit: typeof value.latest_commit === 'string' ? value.latest_commit : '',
   };
+  const nextCommit = parseOptionalTrimmedString(value.next_commit);
+  if (nextCommit) {
+    result.next_commit = nextCommit;
+  }
+  const pendingCheckpoints = parseOptionalPositiveInt(value.pending_checkpoints);
+  if (pendingCheckpoints !== undefined) {
+    result.pending_checkpoints = pendingCheckpoints;
+  }
   const changed = parseStringList(value.changed_services);
   if (changed) {
     result.changed_services = changed;

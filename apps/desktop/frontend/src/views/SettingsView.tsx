@@ -222,16 +222,28 @@ export default function SettingsView({
         : 'VM Runtime',
     );
   }
+  const pendingCheckpoints = allUpdates?.core.pending_checkpoints ?? 0;
+  const hasCoreCheckpoint = Boolean(allUpdates?.core.update_available && pendingCheckpoints > 0);
   if (allUpdates?.core.update_available) {
-    const svcCount = allUpdates.core.changed_services?.length ?? 0;
-    const latestShort = allUpdates.core.latest_commit
-      ? ` · ${allUpdates.core.latest_commit.slice(0, 7)}`
-      : '';
-    availableUpdates.push(
-      svcCount > 0
-        ? `Aerial Core (${svcCount} ${svcCount === 1 ? 'service' : 'services'} + skills${latestShort})`
-        : `Aerial Core (services + skills${latestShort})`,
-    );
+    if (pendingCheckpoints > 0) {
+      const totalSteps = pendingCheckpoints + 1;
+      const nextShort = allUpdates.core.next_commit?.trim().slice(0, 7) ?? '';
+      availableUpdates.push(
+        nextShort
+          ? `Aerial Core · Step 1 of ${totalSteps} (migration checkpoint ${nextShort})`
+          : `Aerial Core · Step 1 of ${totalSteps} (migration checkpoint)`,
+      );
+    } else {
+      const svcCount = allUpdates.core.changed_services?.length ?? 0;
+      const latestShort = allUpdates.core.latest_commit
+        ? ` · ${allUpdates.core.latest_commit.slice(0, 7)}`
+        : '';
+      availableUpdates.push(
+        svcCount > 0
+          ? `Aerial Core (${svcCount} ${svcCount === 1 ? 'service' : 'services'} + skills${latestShort})`
+          : `Aerial Core (services + skills${latestShort})`,
+      );
+    }
   }
 
   return (
@@ -398,11 +410,18 @@ export default function SettingsView({
                 <span className="settings-row-title">Updates</span>
                 <span className="settings-row-subtitle tabular-nums">{versionSummary}</span>
                 {allUpdates?.any_update ? (
-                  <ul className="update-checklist" aria-label="Available updates">
-                    {availableUpdates.map((item) => (
-                      <li key={item}>{item}</li>
-                    ))}
-                  </ul>
+                  <>
+                    <ul className="update-checklist" aria-label="Available updates">
+                      {availableUpdates.map((item) => (
+                        <li key={item}>{item}</li>
+                      ))}
+                    </ul>
+                    {hasCoreCheckpoint ? (
+                      <span className="settings-status-note">
+                        Run Update again once this rollout finishes to continue to the next step.
+                      </span>
+                    ) : null}
+                  </>
                 ) : (
                   <span className="settings-status-note">
                     {checkingUpdates ? 'Checking for updates...' : 'Up to date'}
