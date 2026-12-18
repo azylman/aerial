@@ -51,6 +51,16 @@ rules:
       - tailscale-funnel-secret
       - egress-proxy-oauth-secret
       - eri-secret
+      - synapse-secret
+      - git-sync-secret
+      - coven-secret
+      - vanadis-secret
+      - discord-mcp-secret
+      - setup-wizard-github-app
+      - shared-secrets
+      - google-mcp-secret
+      - bsky-mcp-secret
+      - prospera-secret
     verbs: ["get", "patch"]
   - apiGroups: ["batch"]
     resources: ["jobs"]

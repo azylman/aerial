@@ -10,6 +10,7 @@ go_test(
     srcs = ["manifests_test.go"],
     data = glob([
         "*.yaml",
+        "bootstrap/*.yaml",
         "infra/*.yaml",
         "migrate/*.yaml",
         "operators/*.yaml",
