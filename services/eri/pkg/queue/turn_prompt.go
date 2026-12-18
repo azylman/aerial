@@ -68,20 +68,15 @@ func convertDiscordMessageToDBMessage(dm *discordgo.Message, threadID string, ba
 			mentionUserIDs = append(mentionUserIDs, u.ID)
 		}
 	}
-	var attachments []string
-	for _, a := range dm.Attachments {
-		if a != nil && a.URL != "" {
-			attachments = append(attachments, a.URL)
-		}
-	}
+	attachments := discord.ExtractMessageAttachments(dm)
 	replyingToAuthor := resolveDiscordReplyAuthor(dm, batch)
 	if replyingToAuthor != "" && !strings.HasPrefix(replyingToAuthor, "@") {
 		replyingToAuthor = "@" + replyingToAuthor
 	}
-	content := dm.Content
-	if strings.TrimSpace(content) == "" && len(dm.Components) > 0 {
-		content = discord.ExtractMessageComponentsText(dm.Components)
-	}
+	content := discord.CombineContentWithSnapshots(
+		discord.ExtractMessageBodyText(dm),
+		discord.ExtractMessageSnapshotsText(dm, nil),
+	)
 	return db.Message{
 		ID:               dm.ID,
 		ThreadID:         threadID,

@@ -4,6 +4,7 @@ load("//build:go_test.bzl", "go_test")
 go_library(
     name = "discord",
     srcs = [
+        "forward.go",
         "hydrate.go",
         "widget.go",
     ],
@@ -15,6 +16,7 @@ go_library(
 go_test(
     name = "discord_test",
     srcs = [
+        "forward_test.go",
         "goleak_test.go",
         "hydrate_test.go",
         "widget_test.go",

@@ -293,6 +293,9 @@ func resolveDiscordReplyAuthor(dm *discordgo.Message, discordMsgs []*discordgo.M
 	if dm == nil {
 		return ""
 	}
+	if dm.MessageReference != nil && dm.MessageReference.Type == discordgo.MessageReferenceTypeForward {
+		return ""
+	}
 	if dm.ReferencedMessage != nil && dm.ReferencedMessage.Author != nil {
 		return dm.ReferencedMessage.Author.Username
 	}
