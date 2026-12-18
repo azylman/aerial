@@ -534,6 +534,96 @@ email_ingestion:
 	}
 }
 
+func TestLoadConfigFile_CalendarIngestion(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		yaml    string
+		want    CalendarIngestionConfig
+		wantErr string
+	}{
+		{
+			name: "disabled by default",
+			yaml: covenDarkBaseConfig,
+			want: CalendarIngestionConfig{},
+		},
+		{
+			name: "enabled valid with defaults",
+			yaml: covenDarkBaseConfig + `
+calendar_ingestion:
+  enabled: true
+  mcp_url: '  http://google-mcp.default.svc.cluster.local:8000/mcp  '
+  user_email: '  user@example.com  '
+  calendar_ids: ['   ', '']
+`,
+			want: CalendarIngestionConfig{
+				Enabled:         true,
+				MCPURL:          "http://google-mcp.default.svc.cluster.local:8000/mcp",
+				UserEmail:       "user@example.com",
+				CalendarIDs:     []string{"primary"},
+				LookbackDays:    14,
+				LookaheadDays:   14,
+				MaxAttendees:    6,
+				MaxEventsPerRun: 40,
+			},
+		},
+		{
+			name: "enabled with custom calendar_ids and bounds",
+			yaml: covenDarkBaseConfig + `
+calendar_ingestion:
+  enabled: true
+  mcp_url: 'http://google-mcp.aerial:8000/mcp'
+  user_email: 'user@example.com'
+  calendar_ids: ['  primary ', '  family-cal@group.calendar.google.com  ', '   ']
+  lookback_days: 7
+  lookahead_days: 21
+  max_attendees: 4
+  max_events_per_run: 60
+`,
+			want: CalendarIngestionConfig{
+				Enabled:         true,
+				MCPURL:          "http://google-mcp.aerial:8000/mcp",
+				UserEmail:       "user@example.com",
+				CalendarIDs:     []string{"primary", "family-cal@group.calendar.google.com"},
+				LookbackDays:    7,
+				LookaheadDays:   21,
+				MaxAttendees:    4,
+				MaxEventsPerRun: 60,
+			},
+		},
+		{
+			name: "enabled without mcp_url returns error",
+			yaml: covenDarkBaseConfig + `
+calendar_ingestion:
+  enabled: true
+  user_email: 'user@example.com'
+`,
+			wantErr: "config: calendar_ingestion.mcp_url is required",
+		},
+		{
+			name: "enabled without user_email returns error",
+			yaml: covenDarkBaseConfig + `
+calendar_ingestion:
+  enabled: true
+  mcp_url: 'http://google-mcp.aerial:8000/mcp'
+`,
+			wantErr: "config: calendar_ingestion.user_email is required",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg, err := covenLoadConfig(t, tc.yaml, "", covenTestDSN, nil)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, cfg.CalendarIngestion)
+		})
+	}
+}
+
 func TestNormalizeStack(t *testing.T) {
 	tests := []struct {
 		name  string
