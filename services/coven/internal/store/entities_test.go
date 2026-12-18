@@ -207,11 +207,6 @@ func TestSQLStore_QueryEntities(t *testing.T) {
 			filter:    EntityQueryFilter{Limit: 1},
 			wantNames: []string{"Oakland Lab"},
 		},
-		{
-			name:      "LimitAboveMaxClampedCleanly",
-			filter:    EntityQueryFilter{Limit: 500},
-			wantNames: []string{"Alice", "Bob", "Oakland Lab"},
-		},
 	}
 
 	for _, tc := range tests {
@@ -230,6 +225,30 @@ func TestSQLStore_QueryEntities(t *testing.T) {
 			assert.ElementsMatch(t, tc.wantNames, gotNames)
 		})
 	}
+}
+
+func TestSQLStore_QueryEntities_LimitClamping(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := newTestDB(t)
+	s := NewSQLStore(db)
+
+	entities := make([]EntityUpsertInput, 55)
+	for i := range entities {
+		entities[i] = EntityUpsertInput{
+			CanonicalName: fmt.Sprintf("Entity-%02d", i),
+			Kind:          "device",
+		}
+	}
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{Entities: entities}))
+
+	defaultRows, err := s.QueryEntities(ctx, EntityQueryFilter{})
+	require.NoError(t, err)
+	assert.Len(t, defaultRows, 10)
+
+	clampedRows, err := s.QueryEntities(ctx, EntityQueryFilter{Limit: 100})
+	require.NoError(t, err)
+	assert.Len(t, clampedRows, 50)
 }
 
 func TestSQLStore_GetFactProvenance(t *testing.T) {

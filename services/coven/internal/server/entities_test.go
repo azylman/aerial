@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -233,11 +234,6 @@ func TestToolHandler_MemoryEntities(t *testing.T) {
 			wantCount: 3,
 		},
 		{
-			name:      "ClampsLimitAboveMax",
-			args:      MemoryEntitiesArgs{Limit: 100},
-			wantCount: 3,
-		},
-		{
 			name:      "RespectsExplicitLimit",
 			args:      MemoryEntitiesArgs{Limit: 1},
 			wantCount: 1,
@@ -276,4 +272,32 @@ func TestToolHandler_MemoryEntities_StoreError(t *testing.T) {
 	require.Error(t, err)
 	assert.Empty(t, out.Entities)
 	assert.Zero(t, out.Count)
+}
+
+func TestToolHandler_MemoryEntities_LimitClamping(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+
+	entities := make([]store.EntityUpsertInput, 55)
+	for i := range entities {
+		entities[i] = store.EntityUpsertInput{
+			CanonicalName: fmt.Sprintf("Entity-%02d", i),
+			Kind:          "device",
+		}
+	}
+	require.NoError(t, s.UpsertEntityGraph(ctx, store.EntityGraphUpdate{Entities: entities}))
+
+	h := NewToolHandler(&config.Config{Stack: "aerial"}, s, &MockOllamaClient{embedding: testEmbedding(1.0)})
+
+	defaultOut, err := h.MemoryEntities(ctx, MemoryEntitiesArgs{})
+	require.NoError(t, err)
+	assert.Equal(t, 10, defaultOut.Count)
+	assert.Len(t, defaultOut.Entities, 10)
+
+	clampedOut, err := h.MemoryEntities(ctx, MemoryEntitiesArgs{Limit: 100})
+	require.NoError(t, err)
+	assert.Equal(t, 50, clampedOut.Count)
+	assert.Len(t, clampedOut.Entities, 50)
 }
