@@ -408,3 +408,179 @@ func TestServer_BootstrapCorePin(t *testing.T) {
 		assert.NotContains(t, gh.lastPROpts.Files, corePinPath)
 	})
 }
+
+func TestValidateCorePinSnapshot_Checkpoints(t *testing.T) {
+	t.Parallel()
+
+	baseTags := map[string]string{"TAG_AERIAL_ERI": testCoreSHA1}
+
+	tests := []struct {
+		name    string
+		snap    CorePinSnapshot
+		wantErr string
+	}{
+		{
+			name: "valid checkpoints",
+			snap: CorePinSnapshot{
+				Commit: testCoreSHA2,
+				Tags:   map[string]string{"TAG_AERIAL_ERI": testCoreSHA2},
+				Checkpoints: []CorePinCheckpoint{
+					{Commit: testCoreSHA1, Tags: baseTags, Reason: "migration-boundary"},
+				},
+			},
+		},
+		{
+			name: "invalid checkpoint commit",
+			snap: CorePinSnapshot{
+				Commit: testCoreSHA2,
+				Tags:   baseTags,
+				Checkpoints: []CorePinCheckpoint{
+					{Commit: "not-a-sha", Tags: baseTags},
+				},
+			},
+			wantErr: "checkpoint commit must be a 40-char lowercase hex SHA",
+		},
+		{
+			name: "empty checkpoint tags",
+			snap: CorePinSnapshot{
+				Commit: testCoreSHA2,
+				Tags:   baseTags,
+				Checkpoints: []CorePinCheckpoint{
+					{Commit: testCoreSHA1, Tags: map[string]string{}},
+				},
+			},
+			wantErr: "core pin checkpoint tags must not be empty",
+		},
+		{
+			name: "invalid checkpoint tag key",
+			snap: CorePinSnapshot{
+				Commit: testCoreSHA2,
+				Tags:   baseTags,
+				Checkpoints: []CorePinCheckpoint{
+					{Commit: testCoreSHA1, Tags: map[string]string{"BAD_KEY": testCoreSHA1}},
+				},
+			},
+			wantErr: "invalid core pin checkpoint tag key",
+		},
+		{
+			name: "invalid checkpoint tag value",
+			snap: CorePinSnapshot{
+				Commit: testCoreSHA2,
+				Tags:   baseTags,
+				Checkpoints: []CorePinCheckpoint{
+					{Commit: testCoreSHA1, Tags: map[string]string{"TAG_AERIAL_ERI": "short"}},
+				},
+			},
+			wantErr: "invalid core pin checkpoint SHA",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := validateCorePinSnapshot(tc.snap)
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.ErrorContains(t, err, tc.wantErr)
+		})
+	}
+}
+
+func TestResolveNextCorePinTarget(t *testing.T) {
+	t.Parallel()
+
+	sha0 := strings.Repeat("0", 40)
+	sha1 := strings.Repeat("1", 40)
+	sha2 := strings.Repeat("2", 40)
+	sha3 := strings.Repeat("3", 40)
+
+	tags1 := map[string]string{"TAG_AERIAL_ERI": sha1}
+	tags2 := map[string]string{"TAG_AERIAL_ERI": sha2}
+	tags3 := map[string]string{"TAG_AERIAL_ERI": sha3}
+
+	snapTwoCheckpoints := CorePinSnapshot{
+		Commit: sha3,
+		Tags:   tags3,
+		Checkpoints: []CorePinCheckpoint{
+			{Commit: sha1, Tags: tags1, Reason: "step-1"},
+			{Commit: sha2, Tags: tags2, Reason: "step-2"},
+		},
+	}
+
+	tests := []struct {
+		name        string
+		current     string
+		snap        CorePinSnapshot
+		wantCommit  string
+		wantTags    map[string]string
+		wantPending int
+	}{
+		{
+			name:        "no checkpoints returns latest",
+			current:     sha0,
+			snap:        CorePinSnapshot{Commit: sha3, Tags: tags3},
+			wantCommit:  sha3,
+			wantTags:    tags3,
+			wantPending: 0,
+		},
+		{
+			name:        "already at latest returns latest",
+			current:     sha3,
+			snap:        snapTwoCheckpoints,
+			wantCommit:  sha3,
+			wantTags:    tags3,
+			wantPending: 0,
+		},
+		{
+			name:        "before all checkpoints returns first checkpoint",
+			current:     sha0,
+			snap:        snapTwoCheckpoints,
+			wantCommit:  sha1,
+			wantTags:    tags1,
+			wantPending: 2,
+		},
+		{
+			name:        "at first checkpoint advances to second checkpoint",
+			current:     sha1,
+			snap:        snapTwoCheckpoints,
+			wantCommit:  sha2,
+			wantTags:    tags2,
+			wantPending: 1,
+		},
+		{
+			name:        "at last checkpoint advances to latest",
+			current:     sha2,
+			snap:        snapTwoCheckpoints,
+			wantCommit:  sha3,
+			wantTags:    tags3,
+			wantPending: 0,
+		},
+		{
+			name:    "checkpoint equal to latest returns latest directly",
+			current: sha0,
+			snap: CorePinSnapshot{
+				Commit: sha1,
+				Tags:   tags1,
+				Checkpoints: []CorePinCheckpoint{
+					{Commit: sha1, Tags: tags1, Reason: "latest-is-checkpoint"},
+				},
+			},
+			wantCommit:  sha1,
+			wantTags:    tags1,
+			wantPending: 0,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gotTarget, gotPending := ResolveNextCorePinTarget(tc.current, tc.snap)
+			assert.Equal(t, tc.wantCommit, gotTarget.Commit)
+			assert.Equal(t, tc.wantTags, gotTarget.Tags)
+			assert.Equal(t, tc.wantPending, gotPending)
+		})
+	}
+}

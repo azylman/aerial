@@ -18,7 +18,24 @@ function serviceToTagKey(service) {
   return `TAG_AERIAL_${service.toUpperCase().replace(/-/g, '_')}`;
 }
 
-function updateCoreImagesLockfile({ previous, commit, changedServices }) {
+function validateAndSortTags(tags, label) {
+  requireValid(
+    tags !== null && typeof tags === 'object' && !Array.isArray(tags),
+    `${label} must be an object`
+  );
+  const sorted = {};
+  for (const key of Object.keys(tags).sort()) {
+    const val = tags[key];
+    requireValid(
+      typeof key === 'string' && key.length > 0 && typeof val === 'string' && SHA_RE.test(val),
+      `Invalid ${label} entry: ${key}`
+    );
+    sorted[key] = val;
+  }
+  return sorted;
+}
+
+function updateCoreImagesLockfile({ previous, commit, changedServices, checkpointsConfig }) {
   requireValid(
     typeof commit === 'string' && SHA_RE.test(commit),
     `Invalid commit SHA: ${commit}`
@@ -26,11 +43,21 @@ function updateCoreImagesLockfile({ previous, commit, changedServices }) {
   requireValid(Array.isArray(changedServices), 'changedServices must be an array');
 
   const merged = {};
+  let prevCommit = null;
+  let prevSortedTags = null;
+  const outCheckpoints = [];
+  const recordedCommits = new Set();
+
   if (previous !== null && previous !== undefined) {
     requireValid(
       typeof previous === 'object' && !Array.isArray(previous),
       'previous must be an object'
     );
+    if (previous.commit !== undefined && previous.commit !== null) {
+      if (typeof previous.commit === 'string' && SHA_RE.test(previous.commit)) {
+        prevCommit = previous.commit;
+      }
+    }
     if (previous.tags !== undefined && previous.tags !== null) {
       requireValid(
         typeof previous.tags === 'object' && !Array.isArray(previous.tags),
@@ -42,6 +69,30 @@ function updateCoreImagesLockfile({ previous, commit, changedServices }) {
           `Invalid previous tag entry: ${k}`
         );
         merged[k] = v;
+      }
+      prevSortedTags = {};
+      for (const key of Object.keys(merged).sort()) {
+        prevSortedTags[key] = merged[key];
+      }
+    }
+    if (previous.checkpoints !== undefined && previous.checkpoints !== null) {
+      requireValid(Array.isArray(previous.checkpoints), 'previous.checkpoints must be an array');
+      for (const cp of previous.checkpoints) {
+        requireValid(
+          cp !== null && typeof cp === 'object' && !Array.isArray(cp),
+          'previous checkpoint entry must be an object'
+        );
+        requireValid(
+          typeof cp.commit === 'string' && SHA_RE.test(cp.commit),
+          `Invalid previous checkpoint commit: ${cp.commit}`
+        );
+        const cpTags = validateAndSortTags(cp.tags, 'previous checkpoint tags');
+        const reason = cp.reason === undefined ? '' : cp.reason;
+        requireValid(typeof reason === 'string', 'previous checkpoint reason must be a string');
+        if (!recordedCommits.has(cp.commit)) {
+          recordedCommits.add(cp.commit);
+          outCheckpoints.push({ commit: cp.commit, tags: cpTags, reason });
+        }
       }
     }
   }
@@ -55,17 +106,74 @@ function updateCoreImagesLockfile({ previous, commit, changedServices }) {
     sortedTags[key] = merged[key];
   }
 
-  return {
+  const configByCommit = new Map();
+  if (checkpointsConfig !== null && checkpointsConfig !== undefined) {
+    requireValid(
+      typeof checkpointsConfig === 'object' && !Array.isArray(checkpointsConfig),
+      'checkpointsConfig must be an object'
+    );
+    if (checkpointsConfig.checkpoints !== undefined && checkpointsConfig.checkpoints !== null) {
+      requireValid(
+        Array.isArray(checkpointsConfig.checkpoints),
+        'checkpointsConfig.checkpoints must be an array'
+      );
+      for (const cp of checkpointsConfig.checkpoints) {
+        requireValid(
+          cp !== null && typeof cp === 'object' && !Array.isArray(cp),
+          'checkpoint config entry must be an object'
+        );
+        requireValid(
+          typeof cp.commit === 'string' && SHA_RE.test(cp.commit),
+          `Invalid checkpoint config commit: ${cp.commit}`
+        );
+        const reason = cp.reason === undefined ? '' : cp.reason;
+        requireValid(typeof reason === 'string', 'checkpoint config reason must be a string');
+        if (!configByCommit.has(cp.commit)) {
+          configByCommit.set(cp.commit, reason);
+        }
+      }
+    }
+  }
+
+  if (prevCommit && prevSortedTags && configByCommit.has(prevCommit) && !recordedCommits.has(prevCommit)) {
+    recordedCommits.add(prevCommit);
+    outCheckpoints.push({
+      commit: prevCommit,
+      tags: prevSortedTags,
+      reason: configByCommit.get(prevCommit),
+    });
+  }
+
+  if (configByCommit.has(commit) && !recordedCommits.has(commit)) {
+    recordedCommits.add(commit);
+    outCheckpoints.push({
+      commit,
+      tags: sortedTags,
+      reason: configByCommit.get(commit),
+    });
+  }
+
+  const result = {
     commit,
     tags: sortedTags,
   };
+  if (outCheckpoints.length > 0) {
+    result.checkpoints = outCheckpoints;
+  }
+  return result;
 }
 
 function parseArgs(argv) {
   const args = {};
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
-    if (flag === '--prev' || flag === '--commit' || flag === '--changed-json' || flag === '--out') {
+    if (
+      flag === '--prev' ||
+      flag === '--commit' ||
+      flag === '--changed-json' ||
+      flag === '--out' ||
+      flag === '--checkpoints-file'
+    ) {
       requireValid(i + 1 < argv.length, `Missing value for ${flag}`);
       args[flag.slice(2)] = argv[++i];
     } else {
@@ -87,11 +195,19 @@ function main(argv = process.argv.slice(2)) {
       previous = JSON.parse(raw);
     }
   }
+  let checkpointsConfig = null;
+  if (args['checkpoints-file'] && fs.existsSync(args['checkpoints-file'])) {
+    const raw = fs.readFileSync(args['checkpoints-file'], 'utf8').trim();
+    if (raw.length > 0) {
+      checkpointsConfig = JSON.parse(raw);
+    }
+  }
   const changedServices = JSON.parse(args['changed-json']);
   const result = updateCoreImagesLockfile({
     previous,
     commit: args.commit,
     changedServices,
+    checkpointsConfig,
   });
   fs.mkdirSync(path.dirname(path.resolve(args.out)), { recursive: true });
   fs.writeFileSync(args.out, `${JSON.stringify(result, null, 2)}\n`, 'utf8');

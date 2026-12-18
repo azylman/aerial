@@ -179,4 +179,116 @@ test('parseArgs rejects missing or unknown arguments', () => {
   assert.throws(() => lock.parseArgs(['--commit', SHA_A, '--changed-json', '[]']), /Missing --out/);
   assert.throws(() => lock.parseArgs(['--commit', SHA_A, '--out', 'x']), /Missing --changed-json/);
   assert.throws(() => lock.parseArgs(['--changed-json', '[]', '--out', 'x']), /Missing --commit/);
+  assert.throws(() => lock.parseArgs(['--commit', SHA_A, '--changed-json', '[]', '--out', 'x', '--checkpoints-file']), /Missing value for --checkpoints-file/);
+});
+
+test('updateCoreImagesLockfile records and preserves checkpoints in chronological order', () => {
+  const SHA_D = 'd'.repeat(40);
+  const checkpointsConfig = {
+    checkpoints: [
+      { commit: SHA_A, reason: 'pre-drop-legacy-table' },
+      { commit: SHA_B, reason: 'post-backfill-v2' },
+      { commit: SHA_C, reason: 'final-cleanup' },
+    ],
+  };
+
+  // First transition: previous=SHA_A, current=SHA_B -> records both SHA_A and SHA_B in order.
+  const out1 = lock.updateCoreImagesLockfile({
+    previous: {
+      commit: SHA_A,
+      tags: {
+        TAG_AERIAL_ERI: SHA_A,
+        TAG_AERIAL_HARO: SHA_A,
+      },
+    },
+    commit: SHA_B,
+    changedServices: ['eri'],
+    checkpointsConfig,
+  });
+
+  assert.deepEqual(out1, {
+    commit: SHA_B,
+    tags: {
+      TAG_AERIAL_ERI: SHA_B,
+      TAG_AERIAL_HARO: SHA_A,
+    },
+    checkpoints: [
+      {
+        commit: SHA_A,
+        tags: { TAG_AERIAL_ERI: SHA_A, TAG_AERIAL_HARO: SHA_A },
+        reason: 'pre-drop-legacy-table',
+      },
+      {
+        commit: SHA_B,
+        tags: { TAG_AERIAL_ERI: SHA_B, TAG_AERIAL_HARO: SHA_A },
+        reason: 'post-backfill-v2',
+      },
+    ],
+  });
+
+  // Next transition: previous=SHA_B (already recorded), current=SHA_C -> preserves A & B, appends C.
+  const out2 = lock.updateCoreImagesLockfile({
+    previous: out1,
+    commit: SHA_C,
+    changedServices: ['haro'],
+    checkpointsConfig,
+  });
+
+  assert.deepEqual(out2.checkpoints, [
+    {
+      commit: SHA_A,
+      tags: { TAG_AERIAL_ERI: SHA_A, TAG_AERIAL_HARO: SHA_A },
+      reason: 'pre-drop-legacy-table',
+    },
+    {
+      commit: SHA_B,
+      tags: { TAG_AERIAL_ERI: SHA_B, TAG_AERIAL_HARO: SHA_A },
+      reason: 'post-backfill-v2',
+    },
+    {
+      commit: SHA_C,
+      tags: { TAG_AERIAL_ERI: SHA_B, TAG_AERIAL_HARO: SHA_C },
+      reason: 'final-cleanup',
+    },
+  ]);
+
+  // Subsequent non-checkpoint commit preserves existing checkpoints unchanged.
+  const out3 = lock.updateCoreImagesLockfile({
+    previous: out2,
+    commit: SHA_D,
+    changedServices: ['eri'],
+    checkpointsConfig,
+  });
+  assert.deepEqual(out3.checkpoints, out2.checkpoints);
+});
+
+test('CLI main loads --checkpoints-file and records matching checkpoint', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'core-lockfile-cp-'));
+  try {
+    const outPath = path.join(dir, 'core-images.json');
+    const cpPath = path.join(dir, 'checkpoints.json');
+    fs.writeFileSync(
+      cpPath,
+      JSON.stringify({ checkpoints: [{ commit: SHA_A, reason: 'schema-v2' }] }),
+      'utf8'
+    );
+
+    lock.main([
+      '--prev', outPath,
+      '--commit', SHA_A,
+      '--changed-json', '["eri"]',
+      '--checkpoints-file', cpPath,
+      '--out', outPath,
+    ]);
+    const parsed = JSON.parse(fs.readFileSync(outPath, 'utf8'));
+    assert.deepEqual(parsed.checkpoints, [
+      {
+        commit: SHA_A,
+        tags: { TAG_AERIAL_ERI: SHA_A },
+        reason: 'schema-v2',
+      },
+    ]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
