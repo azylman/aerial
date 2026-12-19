@@ -188,7 +188,7 @@ func checklistToolDefinition() checklistToolDef {
 		InputSchema: checklistInputSchema{
 			Type: "object",
 			Properties: map[string]checklistSchemaProp{
-				"title": {
+				fieldTitle: {
 					Type:        typeString,
 					Description: "Required when starting a checklist (with steps): short plain-language title for the progress card (3-6 words).",
 				},
