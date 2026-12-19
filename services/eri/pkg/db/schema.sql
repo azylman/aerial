@@ -550,12 +550,16 @@ CREATE TABLE IF NOT EXISTS entity_facts (
     entity_id BIGINT NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
     fact_id BIGINT REFERENCES facts(id) ON DELETE SET NULL,
     fact_text TEXT NOT NULL,
+    embedding vector(384),
+    fts_tokens tsvector GENERATED ALWAYS AS (to_tsvector('simple', fact_text)) STORED,
     source_thread_id TEXT NOT NULL DEFAULT '',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE INDEX IF NOT EXISTS idx_entity_facts_entity_id ON entity_facts (entity_id);
+CREATE INDEX IF NOT EXISTS idx_entity_facts_embedding_hnsw ON entity_facts USING hnsw (embedding vector_cosine_ops) WHERE embedding IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_entity_facts_fts ON entity_facts USING gin(fts_tokens);
 
 CREATE TABLE IF NOT EXISTS proactive_preferences (
     id BIGSERIAL PRIMARY KEY,
