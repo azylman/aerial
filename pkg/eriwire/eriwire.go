@@ -153,6 +153,13 @@ func HTTPInternalLLMClient(endpointURL string, httpClient *http.Client, effort .
 	}
 }
 
+// Tool profile and escalation MCP wire constants shared by eri, hook-guard, and dispatch callers.
+const (
+	EscalateMCPPath       = "/internal/escalate/mcp"
+	EnvToolProfile        = "ERI_TOOL_PROFILE"
+	EnvToolProfileAllowed = "ERI_TOOL_PROFILE_ALLOWED"
+)
+
 // Dispatch enqueue status values.
 const (
 	StatusAccepted      = "accepted"
@@ -173,6 +180,7 @@ type BrainDispatchRequest struct {
 	VanadisChunkID string `json:"vanadis_chunk_id,omitempty"`
 	VanadisBuildID string `json:"vanadis_build_id,omitempty"`
 	CardKey        string `json:"card_key,omitempty"`
+	ToolProfile    string `json:"tool_profile,omitempty"`
 	Prompt         string `json:"prompt"`
 	Effort         string `json:"effort,omitempty"`
 	Model          string `json:"model,omitempty"`

@@ -14,6 +14,7 @@ type dispatchPersistenceCase struct {
 	wantTargetID       string
 	wantVanadisChunkID string
 	wantTurnID         string
+	wantToolProfile    string
 }
 
 func runDispatchPersistenceCase(ctx context.Context, t *testing.T, store Store, tc dispatchPersistenceCase) {
@@ -27,6 +28,7 @@ func runDispatchPersistenceCase(ctx context.Context, t *testing.T, store Store, 
 	assert.Equal(t, tc.wantTargetID, got.TargetID, "GetDispatch TargetID")
 	assert.Equal(t, tc.wantVanadisChunkID, got.VanadisChunkID, "GetDispatch VanadisChunkID")
 	assert.Equal(t, tc.wantTurnID, got.TurnID, "GetDispatch TurnID")
+	assert.Equal(t, tc.wantToolProfile, got.ToolProfile, "GetDispatch ToolProfile")
 }
 
 func TestDispatchPersistence_TargetAndChunkID(t *testing.T) {
@@ -48,6 +50,23 @@ func TestDispatchPersistence_TargetAndChunkID(t *testing.T) {
 			wantTargetID:       "123456789012345678",
 			wantVanadisChunkID: "build-1-chunk-1",
 			wantTurnID:         "turn-dispatch-test-1",
+			wantToolProfile:    "",
+		},
+		{
+			name: "persists tool_profile",
+			dispatch: Dispatch{
+				ID:          "disp-tool-profile-1",
+				Source:      "haro",
+				SessionID:   "event-x-1",
+				TargetID:    "987654321098765432",
+				ToolProfile: "readonly_social",
+				TurnID:      "turn-dispatch-test-2",
+				Prompt:      "Triage inbound event",
+				Status:      StatusPending,
+			},
+			wantTargetID:    "987654321098765432",
+			wantTurnID:      "turn-dispatch-test-2",
+			wantToolProfile: "readonly_social",
 		},
 	}
 

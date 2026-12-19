@@ -255,3 +255,24 @@ func TestRestateEnqueueEnvelope_EffectiveID(t *testing.T) {
 		})
 	}
 }
+
+func TestToolProfileConstantsAndWireJSON(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "/internal/escalate/mcp", EscalateMCPPath)
+	assert.Equal(t, "ERI_TOOL_PROFILE", EnvToolProfile)
+	assert.Equal(t, "ERI_TOOL_PROFILE_ALLOWED", EnvToolProfileAllowed)
+
+	emptyReq := BrainDispatchRequest{Source: "haro", Prompt: "ping"}
+	emptyBytes, err := json.Marshal(emptyReq)
+	assert.NoError(t, err)
+	assert.NotContains(t, string(emptyBytes), "tool_profile")
+
+	profileReq := BrainDispatchRequest{Source: "haro", Prompt: "ping", ToolProfile: "readonly_social"}
+	profileBytes, err := json.Marshal(profileReq)
+	assert.NoError(t, err)
+	assert.Contains(t, string(profileBytes), `"tool_profile":"readonly_social"`)
+
+	var roundTrip BrainDispatchRequest
+	assert.NoError(t, json.Unmarshal(profileBytes, &roundTrip))
+	assert.Equal(t, "readonly_social", roundTrip.ToolProfile)
+}
