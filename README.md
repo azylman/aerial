@@ -89,9 +89,10 @@ See [Architecture Deep-Dive](https://aerial.zylman.com/#/docs/architecture) for 
 
 ## Security & Guardrails
 
-- **Read-Only Mounts (`:ro`)**: Live repositories, OAuth tokens, and secret bundles mount read-only at the container boundary, forcing every change through isolated scratch clones (`scripts/aerial-pr.sh init`) and reviewed Pull Requests.
-- **Child-Process Secret Scrubbing**: Credentials are stripped from child process environments before spawning agent harnesses so agents act only through typed MCP servers.
-- **Pre-Tool Interceptors & Redaction**: Compiled Go hooks block live-cluster or read-only mutations and scan staged diffs for leaked secrets, while outbound messages and logs pass through exact and encoded secret redaction.
+- **Credential-Injecting Egress Proxy**: Agents never hold GitHub tokens in their environment or `.git/config`; a NetworkPolicy-gated egress proxy injects credentials in memory and runs fail-closed secret scanning on every git push packfile and API write.
+- **Scoped Kubernetes RBAC & Secrets**: Each service and agent runs under its own ServiceAccount and least-privilege RBAC role, with Infisical and External Secrets Operator syncing only the secrets that service needs.
+- **Read-Only Mounts & Pre-Tool Hooks**: Live repositories mount read-only (`:ro`) so edits go through disposable clones and Pull Requests, while compiled Go pre-tool hooks block hazardous commands and credential reads before execution.
+- **Subprocess Scrubbing & Redaction**: Agent harnesses spawn with credentials stripped from their environment, and outbound messages, logs, and traces pass through automatic secret redaction.
 
 Read the full threat model in [Security & Guardrails](https://aerial.zylman.com/#/docs/security).
 
