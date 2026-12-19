@@ -31,11 +31,12 @@
   <sub><em>Driving Aerial directly from Discord—shipping verified PRs with live inline build cards (left) and catching inbox restock alerts with browser-checkout and virtual-card options (right).</em></sub>
 </p>
 
-Aerial is a self-hosted personal AI agent that lives in Discord (plus voice and phone calls) and runs on your own hardware with zero telemetry or hosted upsell:
+Aerial is a self-hosted personal AI agent that lives in Discord (plus voice and phone calls) and runs on your own hardware:
 
 - **Daily-Driver Personal Agent:** Swap between **Claude Code**, **Codex**, **Antigravity**, or **Muse** harnesses with cross-session memory, scheduled tasks and event watches, and extensible tools and skills.
 - **Builds & Deploys Your Own Apps:** Opens Pull Requests, runs tests and code review, and continuously deploys merged changes straight to your cluster—so the agent can build, fix, and maintain your own projects and agent tools (and itself).
-- **Why Kubernetes?** Two reasons: **sandboxing** (agent tools run inside a managed cluster with read-only mounts and secret scrubbing instead of directly on your host) and **batteries-included app primitives**—workflow orchestration (**Restate**), a message broker (**NATS JetStream**), **Postgres 19**, **Infisical** secrets, and **Victoria** observability come wired out of the box so the apps you build run on the exact same stack Aerial itself is built on.
+- **Sandboxed Execution on Kubernetes:** Agent tools run inside a managed Kubernetes cluster with read-only mounts and secret scrubbing instead of directly on your host.
+- **Batteries-Included App Primitives:** Workflow orchestration (**Restate**), a message broker (**NATS JetStream**), **Postgres 19**, **Infisical** secrets, and **Victoria** observability come wired out of the box so the apps you build run on the exact same stack Aerial itself is built on.
 
 ---
 
