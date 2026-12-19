@@ -73,7 +73,7 @@ func TestWorker_ArmDreamerAndStart(t *testing.T) {
 			name:               "Start_Success",
 			callStart:          true,
 			wantErr:            context.Canceled,
-			wantPaths:          []string{"/deployments", "/CovenDreamer/aerial/Arm", "/CovenRelationships/aerial/Arm"},
+			wantPaths:          []string{"/deployments", "/CovenDreamer/aerial/Arm", "/deployments", "/CovenRelationships/aerial/Arm"},
 			wantArmIdempotency: "coven:relationships:arm:aerial",
 		},
 		{
@@ -81,7 +81,7 @@ func TestWorker_ArmDreamerAndStart(t *testing.T) {
 			callStart:          true,
 			armFailures:        1,
 			wantErr:            context.Canceled,
-			wantPaths:          []string{"/deployments", "/CovenDreamer/aerial/Arm", "/deployments", "/CovenDreamer/aerial/Arm", "/CovenRelationships/aerial/Arm"},
+			wantPaths:          []string{"/deployments", "/CovenDreamer/aerial/Arm", "/deployments", "/CovenDreamer/aerial/Arm", "/deployments", "/CovenRelationships/aerial/Arm"},
 			wantArmIdempotency: "coven:relationships:arm:aerial",
 		},
 		{
@@ -172,7 +172,9 @@ func TestWorker_ArmRelationships_RetryAndCancel(t *testing.T) {
 	require.NoError(t, w.armRelationships(ctx))
 	stub.mu.Lock()
 	defer stub.mu.Unlock()
-	require.Equal(t, []string{"/CovenRelationships/aerial/Arm", "/CovenRelationships/aerial/Arm"}, stub.paths)
+	require.Equal(t, []string{"/deployments", "/CovenRelationships/aerial/Arm", "/deployments", "/CovenRelationships/aerial/Arm"}, stub.paths)
+	require.Len(t, stub.armHeaders, 2)
+	require.Equal(t, "coven:relationships:arm:aerial", stub.armHeaders[0].Get("Idempotency-Key"))
 	require.Equal(t, "coven:relationships:arm:aerial", stub.armHeaders[1].Get("Idempotency-Key"))
 }
 
