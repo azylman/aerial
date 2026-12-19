@@ -121,6 +121,17 @@ func trimNonEmptyStrings(values []string) []string {
 // GetUnextractedConversationMessages retrieves completed messages ordered by row_id ASC above afterRowID
 // for channel-agnostic relationship extraction, omitting response_text to prevent self-echo loops.
 func (s *SQLStore) GetUnextractedConversationMessages(ctx context.Context, afterRowID int64, limit int, agent string, includeBots bool, excludedChannelIDs, excludedAuthorIDs []string) ([]ConversationMessage, error) {
+	return s.queryConversationMessages(ctx, afterRowID, 0, limit, agent, includeBots, excludedChannelIDs, excludedAuthorIDs)
+}
+
+// GetConversationMessagesInRange retrieves completed messages ordered by row_id ASC in the half-open
+// range (afterRowID, maxRowID] (unbounded above when maxRowID <= 0), omitting response_text to prevent
+// self-echo loops.
+func (s *SQLStore) GetConversationMessagesInRange(ctx context.Context, afterRowID, maxRowID int64, limit int, agent string, includeBots bool, excludedChannelIDs, excludedAuthorIDs []string) ([]ConversationMessage, error) {
+	return s.queryConversationMessages(ctx, afterRowID, maxRowID, limit, agent, includeBots, excludedChannelIDs, excludedAuthorIDs)
+}
+
+func (s *SQLStore) queryConversationMessages(ctx context.Context, afterRowID, maxRowID int64, limit int, agent string, includeBots bool, excludedChannelIDs, excludedAuthorIDs []string) ([]ConversationMessage, error) {
 	if err := s.checkDB(); err != nil {
 		return nil, err
 	}
@@ -135,6 +146,10 @@ func (s *SQLStore) GetUnextractedConversationMessages(ctx context.Context, after
 
 	clauses := []string{"agent = $1", "status = 'COMPLETED'", "row_id > $2"}
 	args := []any{targetAgent, afterRowID}
+	if maxRowID > 0 {
+		args = append(args, maxRowID)
+		clauses = append(clauses, fmt.Sprintf("row_id <= $%d", len(args)))
+	}
 	if !includeBots {
 		clauses = append(clauses, "author_bot = false")
 	}
