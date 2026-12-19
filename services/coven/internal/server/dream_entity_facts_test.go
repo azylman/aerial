@@ -2,9 +2,11 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -25,6 +27,31 @@ func vec384AtAngle(deg float64) []float32 {
 	return v
 }
 
+func extractCliqueIDsFromPrompt(prompt string) []string {
+	var ids []string
+	for line := range strings.SplitSeq(prompt, "\n") {
+		rest, ok := strings.CutPrefix(line, "Clique ")
+		if !ok {
+			continue
+		}
+		id, _, found := strings.Cut(rest, " (Entity:")
+		if found && id != "" {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+func marshalBatchMerges(t *testing.T, merges []entityFactBatchMergeResult) string {
+	t.Helper()
+	if merges == nil {
+		merges = []entityFactBatchMergeResult{}
+	}
+	raw, err := json.Marshal(entityFactBatchConsolidationLLMResponse{Merges: merges})
+	require.NoError(t, err)
+	return string(raw)
+}
+
 type entityFactMergeCall struct {
 	keepID          int64
 	dropIDs         []int64
@@ -41,6 +68,7 @@ type mockEntityFactStore struct {
 	updateEmbLog     []int64
 	embedded         []store.ScoredEntityFactWithEmbedding
 	embeddedErr      error
+	applyMerge       bool
 	mergeErr         error
 	mergeLog         []entityFactMergeCall
 	watermarkAt      *time.Time
@@ -70,7 +98,7 @@ func (m *mockEntityFactStore) ListEntityFactsWithEmbeddings(_ context.Context) (
 	if m.embeddedErr != nil {
 		return nil, m.embeddedErr
 	}
-	return m.embedded, nil
+	return slices.Clone(m.embedded), nil
 }
 
 func (m *mockEntityFactStore) MergeDuplicateEntityFacts(_ context.Context, keepID int64, dropIDs []int64, mergedText string, mergedEmbedding []float32) error {
@@ -85,6 +113,24 @@ func (m *mockEntityFactStore) MergeDuplicateEntityFacts(_ context.Context, keepI
 		mergedText:      mergedText,
 		mergedEmbedding: mergedEmbedding,
 	})
+	if m.applyMerge {
+		dropped := make(map[int64]bool, len(dropIDs))
+		for _, id := range dropIDs {
+			dropped[id] = true
+		}
+		next := make([]store.ScoredEntityFactWithEmbedding, 0, len(m.embedded))
+		for _, ef := range m.embedded {
+			if dropped[ef.Fact.ID] {
+				continue
+			}
+			if ef.Fact.ID == keepID {
+				ef.Fact.FactText = mergedText
+				ef.Embedding = mergedEmbedding
+			}
+			next = append(next, ef)
+		}
+		m.embedded = next
+	}
 	return nil
 }
 
@@ -112,7 +158,7 @@ func TestConsolidateEntityFacts_NilGuards(t *testing.T) {
 	ctx := t.Context()
 	st := &mockEntityFactStore{}
 	ollama := &mockEdgeOllama{vectors: map[string][]float32{}}
-	llm := func(_ context.Context, _ string) (string, error) { return `{"facts":[]}`, nil }
+	llm := func(_ context.Context, _ string) (string, error) { return `{"merges":[]}`, nil }
 
 	n, err := ConsolidateEntityFacts(ctx, nil, ollama, llm)
 	require.NoError(t, err)
@@ -159,27 +205,36 @@ func TestConsolidateEntityFacts_BackfillAndMergeRealDB(t *testing.T) {
 		"Taylor plays classical guitar.":                      vec384AtAngle(180),
 		"Taylor lives near the botanical garden.":             vec384AtAngle(185),
 		"Jordan drinks pour-over coffee every morning.":       vec384AtAngle(2),
-		"Jordan prefers espresso over drip coffee.":           vec384AtAngle(3),
 		"Jordan always drinks pour-over coffee each morning.": vec384AtAngle(1),
+		"Taylor also enjoys acoustic fingerstyle guitar.":     vec384AtAngle(182),
 	}
 	ollama := &mockEdgeOllama{vectors: vectors}
+
+	var jordanID int64
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT id FROM entities WHERE canonical_name = 'Jordan'`).Scan(&jordanID))
+	jordanPrefix := fmt.Sprintf("%d:", jordanID)
 
 	var llmCalls atomic.Int32
 	var seenKeys []string
 	llm := func(callCtx context.Context, prompt string) (string, error) {
 		llmCalls.Add(1)
 		seenKeys = append(seenKeys, eriwire.LLMKeyFrom(callCtx))
-		if strings.Contains(prompt, "Jordan") {
-			return `{"facts":[{"fact_text":"Jordan drinks pour-over coffee every morning."}]}`, nil
+		var merges []entityFactBatchMergeResult
+		for _, cid := range extractCliqueIDsFromPrompt(prompt) {
+			if strings.HasPrefix(cid, jordanPrefix) {
+				merges = append(merges, entityFactBatchMergeResult{
+					CliqueID: cid,
+					FactText: "Jordan drinks pour-over coffee every morning.",
+				})
+			}
 		}
-		// Distinct sub-topics for Taylor stay separate.
-		return `{"facts":[]}`, nil
+		return marshalBatchMerges(t, merges), nil
 	}
 
 	merged, err := ConsolidateEntityFacts(ctx, sqlStore, ollama, llm)
 	require.NoError(t, err)
 	assert.Equal(t, 1, merged)
-	assert.Equal(t, int32(2), llmCalls.Load())
+	assert.Equal(t, int32(1), llmCalls.Load())
 	for _, k := range seenKeys {
 		assert.True(t, strings.HasPrefix(k, "coven:entity-facts:"), "unexpected key: %s", k)
 		assert.Len(t, strings.TrimPrefix(k, "coven:entity-facts:"), 16)
@@ -213,8 +268,6 @@ func TestConsolidateEntityFacts_BackfillAndMergeRealDB(t *testing.T) {
 
 	// Adding one older-timestamped unembedded fact on Jordan backfills it and marks Jordan dirty
 	// even though updated_at <= watermark.
-	var jordanID int64
-	require.NoError(t, db.QueryRowContext(ctx, `SELECT id FROM entities WHERE canonical_name = 'Jordan'`).Scan(&jordanID))
 	_, err = db.ExecContext(ctx, `INSERT INTO entity_facts (entity_id, fact_text, source_thread_id, updated_at) VALUES ($1, $2, 'th-backfill', NOW() - INTERVAL '1 hour')`,
 		jordanID, "Jordan always drinks pour-over coffee each morning.")
 	require.NoError(t, err)
@@ -232,9 +285,27 @@ func TestConsolidateEntityFacts_BackfillAndMergeRealDB(t *testing.T) {
 	assert.Zero(t, merged)
 	assert.Equal(t, int32(1), llmCalls.Load()) // Only Taylor has a clique left.
 
-	// Bumping updated_at on an already-embedded fact marks Taylor dirty without force.
+	// Bumping updated_at on already-evaluated Taylor facts marks Taylor dirty by timestamp,
+	// but watermarkFactID prevents re-evaluating the old pair.
 	_, err = db.ExecContext(ctx, `UPDATE entity_facts SET updated_at = NOW() + INTERVAL '1 minute' WHERE entity_id = (SELECT id FROM entities WHERE canonical_name = 'Taylor')`)
 	require.NoError(t, err)
+	llmCalls.Store(0)
+	merged, err = ConsolidateEntityFacts(ctx, sqlStore, ollama, llm)
+	require.NoError(t, err)
+	assert.Zero(t, merged)
+	assert.Zero(t, llmCalls.Load())
+
+	// Adding a new embedded fact on Taylor (ID > watermarkFactID) evaluates the clique containing it.
+	require.NoError(t, sqlStore.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
+		Entities: []store.EntityUpsertInput{{CanonicalName: "Taylor", Kind: "person"}},
+		Facts: []store.EntityFactUpsertInput{
+			{
+				EntityName: "Taylor",
+				FactText:   "Taylor also enjoys acoustic fingerstyle guitar.",
+				Embedding:  vec384AtAngle(182),
+			},
+		},
+	}))
 	llmCalls.Store(0)
 	merged, err = ConsolidateEntityFacts(ctx, sqlStore, ollama, llm)
 	require.NoError(t, err)
@@ -242,7 +313,7 @@ func TestConsolidateEntityFacts_BackfillAndMergeRealDB(t *testing.T) {
 	assert.Equal(t, int32(1), llmCalls.Load())
 }
 
-func TestConsolidateEntityFacts_CompleteLinkageAndMultiFactNoop(t *testing.T) {
+func TestConsolidateEntityFacts_CompleteLinkageAndIgnoredResults(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 
@@ -263,12 +334,18 @@ func TestConsolidateEntityFacts_CompleteLinkageAndMultiFactNoop(t *testing.T) {
 	var gotPrompt string
 	llm := func(_ context.Context, prompt string) (string, error) {
 		gotPrompt = prompt
-		return `{"facts":[{"fact_text":"merged"}]}`, nil
+		return marshalBatchMerges(t, []entityFactBatchMergeResult{
+			{CliqueID: "99:1,2", FactText: "ignored unknown"},
+			{CliqueID: "1:10,20", FactText: "   "},
+			{CliqueID: "1:10,20", FactText: "merged"},
+			{CliqueID: "1:10,20", FactText: "ignored duplicate"},
+		}), nil
 	}
 
 	merged, err := ConsolidateEntityFacts(ctx, st, ollama, llm)
 	require.NoError(t, err)
 	assert.Equal(t, 1, merged)
+	assert.Contains(t, gotPrompt, "Clique 1:10,20")
 	assert.Contains(t, gotPrompt, "(ID: 10)")
 	assert.Contains(t, gotPrompt, "(ID: 20)")
 	assert.NotContains(t, gotPrompt, "(ID: 30)")
@@ -276,18 +353,6 @@ func TestConsolidateEntityFacts_CompleteLinkageAndMultiFactNoop(t *testing.T) {
 	assert.Equal(t, int64(20), st.mergeLog[0].keepID)
 	assert.Equal(t, []int64{10}, st.mergeLog[0].dropIDs)
 	assert.Equal(t, 1, st.watermarkWrites)
-
-	// Returning 2 facts leaves the clique unmerged without error.
-	stMulti := &mockEntityFactStore{
-		embedded: st.embedded[:2],
-	}
-	merged, err = ConsolidateEntityFacts(ctx, stMulti, ollama, func(_ context.Context, _ string) (string, error) {
-		return `{"facts":[{"fact_text":"one"},{"fact_text":"two"}]}`, nil
-	})
-	require.NoError(t, err)
-	assert.Zero(t, merged)
-	assert.Empty(t, stMulti.mergeLog)
-	assert.Equal(t, 1, stMulti.watermarkWrites)
 }
 
 func TestConsolidateEntityFacts_BatchCapsPreventWatermarkAdvance(t *testing.T) {
@@ -304,30 +369,159 @@ func TestConsolidateEntityFacts_BatchCapsPreventWatermarkAdvance(t *testing.T) {
 	}
 	stEmbedCap := &mockEntityFactStore{unembedded: unembedded}
 	_, err := ConsolidateEntityFacts(ctx, stEmbedCap, &mockEdgeOllama{vectors: vecs}, func(_ context.Context, _ string) (string, error) {
-		return `{"facts":[]}`, nil
+		return `{"merges":[]}`, nil
 	})
 	require.NoError(t, err)
 	assert.Len(t, stEmbedCap.updateEmbLog, maxEntityFactEmbedBatch)
 	assert.Zero(t, stEmbedCap.watermarkWrites)
 
-	// 2. More than maxEntityFactMergeCliques (25) caps LLM calls and prevents watermark advance.
-	embedded := make([]store.ScoredEntityFactWithEmbedding, 0, (maxEntityFactMergeCliques+2)*2)
-	for e := range maxEntityFactMergeCliques + 2 {
+	// 2. More than maxEntityFactLLMBatchCliques (15) cliques are processed in multiple LLM batches
+	// with zero head-of-line starvation and advance the watermark once all batches finish.
+	totalCliques := maxEntityFactLLMBatchCliques*2 + 2 // 32 cliques -> batches of 15, 15, 2
+	embedded := make([]store.ScoredEntityFactWithEmbedding, 0, totalCliques*2)
+	for e := range totalCliques {
 		entityID := int64(e + 1)
 		embedded = append(embedded,
 			store.ScoredEntityFactWithEmbedding{Fact: store.EntityFact{ID: entityID*10 + 1, EntityID: entityID, EntityName: "E", FactText: "dup 1"}, Embedding: vec384AtAngle(0)},
 			store.ScoredEntityFactWithEmbedding{Fact: store.EntityFact{ID: entityID*10 + 2, EntityID: entityID, EntityName: "E", FactText: "dup 2"}, Embedding: vec384AtAngle(1)},
 		)
 	}
-	stCliqueCap := &mockEntityFactStore{embedded: embedded}
-	var calls int
-	_, err = ConsolidateEntityFacts(ctx, stCliqueCap, &mockEdgeOllama{vectors: map[string][]float32{}}, func(_ context.Context, _ string) (string, error) {
-		calls++
-		return `{"facts":[]}`, nil
+	stBatched := &mockEntityFactStore{embedded: embedded}
+	var batchSizes []int
+	var seenCliques []string
+	_, err = ConsolidateEntityFacts(ctx, stBatched, &mockEdgeOllama{vectors: map[string][]float32{}}, func(_ context.Context, prompt string) (string, error) {
+		cids := extractCliqueIDsFromPrompt(prompt)
+		batchSizes = append(batchSizes, len(cids))
+		seenCliques = append(seenCliques, cids...)
+		return `{"merges":[]}`, nil
 	})
 	require.NoError(t, err)
-	assert.Equal(t, maxEntityFactMergeCliques, calls)
-	assert.Zero(t, stCliqueCap.watermarkWrites)
+	assert.Equal(t, []int{maxEntityFactLLMBatchCliques, maxEntityFactLLMBatchCliques, 2}, batchSizes)
+	assert.Len(t, seenCliques, totalCliques)
+	assert.Equal(t, 1, stBatched.watermarkWrites)
+	assert.Equal(t, int64(totalCliques*10+2), stBatched.watermarkMaxID)
+}
+
+func TestConsolidateEntityFacts_MultiPassConvergenceAndTriedCliques(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+
+	// Entity 1 has 6 identical facts (exceeds max clique size 5 -> needs 2 passes to collapse).
+	// Entity 2 has 2 similar facts whose clique is rejected on pass 1 and must NOT be re-sent on pass 2.
+	embedded := make([]store.ScoredEntityFactWithEmbedding, 0, 8)
+	for id := int64(1); id <= 6; id++ {
+		embedded = append(embedded, store.ScoredEntityFactWithEmbedding{
+			Fact:      store.EntityFact{ID: id, EntityID: 1, EntityName: "Jordan", FactText: fmt.Sprintf("dup %d", id)},
+			Embedding: vec384AtAngle(0),
+		})
+	}
+	embedded = append(embedded,
+		store.ScoredEntityFactWithEmbedding{Fact: store.EntityFact{ID: 101, EntityID: 2, EntityName: "Taylor", FactText: "guitar"}, Embedding: vec384AtAngle(180)},
+		store.ScoredEntityFactWithEmbedding{Fact: store.EntityFact{ID: 102, EntityID: 2, EntityName: "Taylor", FactText: "garden"}, Embedding: vec384AtAngle(185)},
+	)
+
+	st := &mockEntityFactStore{
+		embedded:   embedded,
+		applyMerge: true,
+	}
+	ollama := &mockEdgeOllama{vectors: map[string][]float32{"merged jordan": vec384AtAngle(0)}}
+
+	var passCliques [][]string
+	llm := func(_ context.Context, prompt string) (string, error) {
+		cids := extractCliqueIDsFromPrompt(prompt)
+		passCliques = append(passCliques, cids)
+		var merges []entityFactBatchMergeResult
+		for _, cid := range cids {
+			if strings.HasPrefix(cid, "1:") {
+				merges = append(merges, entityFactBatchMergeResult{CliqueID: cid, FactText: "merged jordan"})
+			}
+		}
+		return marshalBatchMerges(t, merges), nil
+	}
+
+	merged, err := ConsolidateEntityFacts(ctx, st, ollama, llm)
+	require.NoError(t, err)
+	assert.Equal(t, 5, merged)
+	require.Len(t, passCliques, 2)
+	assert.Equal(t, []string{"1:1,2,3,4,5", "2:101,102"}, passCliques[0])
+	assert.Equal(t, []string{"1:5,6"}, passCliques[1])
+	assert.Equal(t, 1, st.watermarkWrites)
+	assert.Equal(t, int64(102), st.watermarkMaxID)
+}
+
+func TestConsolidateEntityFacts_PassCapPreventsWatermarkAdvance(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+
+	// Chain of facts separated by 35 deg (cos 35 ~= 0.819 < 0.82), except (1,2).
+	// Each pass merges one pair and shifts the surviving vector into range of the
+	// next fact, exhausting maxEntityFactConsolidationPasses (3) while a mergeable
+	// pair (4 at 90 deg, 5 at 115 deg) still remains.
+	st := &mockEntityFactStore{
+		applyMerge: true,
+		embedded: []store.ScoredEntityFactWithEmbedding{
+			{Fact: store.EntityFact{ID: 1, EntityID: 1, EntityName: "Jordan", FactText: "f1"}, Embedding: vec384AtAngle(0)},
+			{Fact: store.EntityFact{ID: 2, EntityID: 1, EntityName: "Jordan", FactText: "f2"}, Embedding: vec384AtAngle(10)},
+			{Fact: store.EntityFact{ID: 3, EntityID: 1, EntityName: "Jordan", FactText: "f3"}, Embedding: vec384AtAngle(45)},
+			{Fact: store.EntityFact{ID: 4, EntityID: 1, EntityName: "Jordan", FactText: "f4"}, Embedding: vec384AtAngle(80)},
+			{Fact: store.EntityFact{ID: 5, EntityID: 1, EntityName: "Jordan", FactText: "f5"}, Embedding: vec384AtAngle(115)},
+		},
+	}
+	ollama := &mockEdgeOllama{
+		vectors: map[string][]float32{
+			"merged pass 1": vec384AtAngle(20),
+			"merged pass 2": vec384AtAngle(55),
+			"merged pass 3": vec384AtAngle(90),
+		},
+	}
+
+	var calls int
+	llm := func(_ context.Context, prompt string) (string, error) {
+		calls++
+		cids := extractCliqueIDsFromPrompt(prompt)
+		require.Len(t, cids, 1)
+		return marshalBatchMerges(t, []entityFactBatchMergeResult{
+			{CliqueID: cids[0], FactText: fmt.Sprintf("merged pass %d", calls)},
+		}), nil
+	}
+
+	merged, err := ConsolidateEntityFacts(ctx, st, ollama, llm)
+	require.NoError(t, err)
+	assert.Equal(t, 3, merged)
+	assert.Equal(t, maxEntityFactConsolidationPasses, calls)
+	assert.Len(t, st.embedded, 2)
+	assert.Zero(t, st.watermarkWrites)
+}
+
+func TestConsolidateEntityFacts_WatermarkFactIDSkipsOldPairs(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+
+	past := time.Now().UTC().Add(-1 * time.Hour)
+	recent := time.Now().UTC()
+	st := &mockEntityFactStore{
+		watermarkMaxID: 10,
+		watermarkAt:    &past,
+		embedded: []store.ScoredEntityFactWithEmbedding{
+			// Entity 1 is dirty by UpdatedAt, but both facts have ID <= 10 -> must be skipped.
+			{Fact: store.EntityFact{ID: 1, EntityID: 1, EntityName: "Old", FactText: "old 1", UpdatedAt: recent}, Embedding: vec384AtAngle(0)},
+			{Fact: store.EntityFact{ID: 2, EntityID: 1, EntityName: "Old", FactText: "old 2", UpdatedAt: recent}, Embedding: vec384AtAngle(1)},
+			// Entity 2 has two old facts (<= 10) and one new fact (11 > 10) -> evaluates clique containing 11.
+			{Fact: store.EntityFact{ID: 3, EntityID: 2, EntityName: "Mixed", FactText: "old 3", UpdatedAt: past}, Embedding: vec384AtAngle(90)},
+			{Fact: store.EntityFact{ID: 4, EntityID: 2, EntityName: "Mixed", FactText: "old 4", UpdatedAt: past}, Embedding: vec384AtAngle(91)},
+			{Fact: store.EntityFact{ID: 11, EntityID: 2, EntityName: "Mixed", FactText: "new 11", UpdatedAt: recent}, Embedding: vec384AtAngle(92)},
+		},
+	}
+
+	var seen []string
+	_, err := ConsolidateEntityFacts(ctx, st, &mockEdgeOllama{}, func(_ context.Context, prompt string) (string, error) {
+		seen = append(seen, extractCliqueIDsFromPrompt(prompt)...)
+		return `{"merges":[]}`, nil
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"2:3,4,11"}, seen)
+	assert.Equal(t, 1, st.watermarkWrites)
+	assert.Equal(t, int64(11), st.watermarkMaxID)
 }
 
 func TestConsolidateEntityFacts_BackfillAndReadErrors(t *testing.T) {
@@ -341,7 +535,7 @@ func TestConsolidateEntityFacts_BackfillAndReadErrors(t *testing.T) {
 	t.Run("ListUnembeddedError", func(t *testing.T) {
 		t.Parallel()
 		st := &mockEntityFactStore{unembeddedErr: errors.New("db down")}
-		_, err := ConsolidateEntityFacts(t.Context(), st, &mockEdgeOllama{}, func(_ context.Context, _ string) (string, error) { return `{"facts":[]}`, nil })
+		_, err := ConsolidateEntityFacts(t.Context(), st, &mockEdgeOllama{}, func(_ context.Context, _ string) (string, error) { return `{"merges":[]}`, nil })
 		require.ErrorContains(t, err, "failed to list unembedded entity facts")
 	})
 
@@ -351,7 +545,7 @@ func TestConsolidateEntityFacts_BackfillAndReadErrors(t *testing.T) {
 			unembedded:   []store.EntityFact{{ID: 1, EntityID: 1, FactText: "t1"}},
 			updateEmbErr: errors.New("disk full"),
 		}
-		_, err := ConsolidateEntityFacts(t.Context(), st, &mockEdgeOllama{vectors: map[string][]float32{"t1": vec384AtAngle(0)}}, func(_ context.Context, _ string) (string, error) { return `{"facts":[]}`, nil })
+		_, err := ConsolidateEntityFacts(t.Context(), st, &mockEdgeOllama{vectors: map[string][]float32{"t1": vec384AtAngle(0)}}, func(_ context.Context, _ string) (string, error) { return `{"merges":[]}`, nil })
 		require.ErrorContains(t, err, "failed to update entity fact embedding")
 	})
 
@@ -361,7 +555,7 @@ func TestConsolidateEntityFacts_BackfillAndReadErrors(t *testing.T) {
 			unembedded:   []store.EntityFact{{ID: 1, EntityID: 1, FactText: "t1"}},
 			updateEmbErr: store.ErrFactNotFound,
 		}
-		_, err := ConsolidateEntityFacts(t.Context(), st, &mockEdgeOllama{vectors: map[string][]float32{"t1": vec384AtAngle(0)}}, func(_ context.Context, _ string) (string, error) { return `{"facts":[]}`, nil })
+		_, err := ConsolidateEntityFacts(t.Context(), st, &mockEdgeOllama{vectors: map[string][]float32{"t1": vec384AtAngle(0)}}, func(_ context.Context, _ string) (string, error) { return `{"merges":[]}`, nil })
 		require.NoError(t, err)
 		assert.Zero(t, st.watermarkWrites)
 	})
@@ -378,7 +572,7 @@ func TestConsolidateEntityFacts_BackfillAndReadErrors(t *testing.T) {
 			errOn:   "bad",
 			vectors: map[string][]float32{"short": {1, 0, 0}},
 		}
-		_, err := ConsolidateEntityFacts(t.Context(), st, ollama, func(_ context.Context, _ string) (string, error) { return `{"facts":[]}`, nil })
+		_, err := ConsolidateEntityFacts(t.Context(), st, ollama, func(_ context.Context, _ string) (string, error) { return `{"merges":[]}`, nil })
 		require.NoError(t, err)
 		assert.Empty(t, st.updateEmbLog)
 		assert.Zero(t, st.watermarkWrites)
@@ -387,7 +581,7 @@ func TestConsolidateEntityFacts_BackfillAndReadErrors(t *testing.T) {
 	t.Run("ListEmbeddedError", func(t *testing.T) {
 		t.Parallel()
 		st := &mockEntityFactStore{embeddedErr: errors.New("query failed")}
-		_, err := ConsolidateEntityFacts(t.Context(), st, &mockEdgeOllama{}, func(_ context.Context, _ string) (string, error) { return `{"facts":[]}`, nil })
+		_, err := ConsolidateEntityFacts(t.Context(), st, &mockEdgeOllama{}, func(_ context.Context, _ string) (string, error) { return `{"merges":[]}`, nil })
 		require.ErrorContains(t, err, "failed to list entity facts with embeddings")
 	})
 
@@ -400,7 +594,7 @@ func TestConsolidateEntityFacts_BackfillAndReadErrors(t *testing.T) {
 		var called bool
 		_, err := ConsolidateEntityFacts(t.Context(), st, &mockEdgeOllama{}, func(_ context.Context, _ string) (string, error) {
 			called = true
-			return `{"facts":[]}`, nil
+			return `{"merges":[]}`, nil
 		})
 		require.NoError(t, err)
 		assert.True(t, called)
@@ -448,7 +642,7 @@ func TestConsolidateEntityFacts_MergeErrorsAndCancellation(t *testing.T) {
 		t.Parallel()
 		st1 := &mockEntityFactStore{embedded: pair}
 		_, err := ConsolidateEntityFacts(t.Context(), st1, &mockEdgeOllama{errOn: "merged"}, func(_ context.Context, _ string) (string, error) {
-			return `{"facts":[{"fact_text":"merged"}]}`, nil
+			return `{"merges":[{"clique_id":"1:1,2","fact_text":"merged"}]}`, nil
 		})
 		require.NoError(t, err)
 		assert.Empty(t, st1.mergeLog)
@@ -456,7 +650,7 @@ func TestConsolidateEntityFacts_MergeErrorsAndCancellation(t *testing.T) {
 
 		st2 := &mockEntityFactStore{embedded: pair}
 		_, err = ConsolidateEntityFacts(t.Context(), st2, &mockEdgeOllama{vectors: map[string][]float32{"merged": {1, 0}}}, func(_ context.Context, _ string) (string, error) {
-			return `{"facts":[{"fact_text":"merged"}]}`, nil
+			return `{"merges":[{"clique_id":"1:1,2","fact_text":"merged"}]}`, nil
 		})
 		require.NoError(t, err)
 		assert.Empty(t, st2.mergeLog)
@@ -470,7 +664,7 @@ func TestConsolidateEntityFacts_MergeErrorsAndCancellation(t *testing.T) {
 			mergeErr: errors.New("tx failed"),
 		}
 		_, err := ConsolidateEntityFacts(t.Context(), st, &mockEdgeOllama{vectors: map[string][]float32{"merged": vec384AtAngle(0)}}, func(_ context.Context, _ string) (string, error) {
-			return `{"facts":[{"fact_text":"merged"}]}`, nil
+			return `{"merges":[{"clique_id":"1:1,2","fact_text":"merged"}]}`, nil
 		})
 		require.ErrorContains(t, err, "failed to merge duplicate entity facts")
 		assert.Zero(t, st.watermarkWrites)
@@ -483,7 +677,7 @@ func TestConsolidateEntityFacts_MergeErrorsAndCancellation(t *testing.T) {
 			watermarkWriteEr: errors.New("wm write failed"),
 		}
 		merged, err := ConsolidateEntityFacts(t.Context(), st, &mockEdgeOllama{vectors: map[string][]float32{"merged": vec384AtAngle(0)}}, func(_ context.Context, _ string) (string, error) {
-			return `{"facts":[{"fact_text":"merged"}]}`, nil
+			return `{"merges":[{"clique_id":"1:1,2","fact_text":"merged"}]}`, nil
 		})
 		require.NoError(t, err)
 		assert.Equal(t, 1, merged)
@@ -496,33 +690,49 @@ func TestConsolidateEntityFacts_MergeErrorsAndCancellation(t *testing.T) {
 		cancel()
 
 		st1 := &mockEntityFactStore{unembedded: []store.EntityFact{{ID: 1, EntityID: 1, FactText: "t1"}}}
-		_, err := ConsolidateEntityFacts(ctx, st1, &mockEdgeOllama{}, func(_ context.Context, _ string) (string, error) { return `{"facts":[]}`, nil })
+		_, err := ConsolidateEntityFacts(ctx, st1, &mockEdgeOllama{}, func(_ context.Context, _ string) (string, error) { return `{"merges":[]}`, nil })
 		require.ErrorIs(t, err, context.Canceled)
 
 		st2 := &mockEntityFactStore{embedded: pair}
-		_, err = ConsolidateEntityFacts(ctx, st2, &mockEdgeOllama{}, func(_ context.Context, _ string) (string, error) { return `{"facts":[]}`, nil })
+		_, err = ConsolidateEntityFacts(ctx, st2, &mockEdgeOllama{}, func(_ context.Context, _ string) (string, error) { return `{"merges":[]}`, nil })
 		require.ErrorIs(t, err, context.Canceled)
+	})
+
+	t.Run("CancelledContextDuringMergedEmbedReturnsError", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		st := &mockEntityFactStore{embedded: pair}
+		_, err := ConsolidateEntityFacts(ctx, st, &mockEdgeOllama{errOn: "merged"}, func(_ context.Context, _ string) (string, error) {
+			cancel()
+			return `{"merges":[{"clique_id":"1:1,2","fact_text":"merged"}]}`, nil
+		})
+		require.ErrorIs(t, err, context.Canceled)
+		assert.Zero(t, st.watermarkWrites)
 	})
 }
 
-func TestParseEntityFactConsolidationResponse(t *testing.T) {
+func TestParseEntityFactBatchConsolidationResponse(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name    string
 		raw     string
-		want    []string
+		want    []entityFactBatchMergeResult
 		wantErr bool
 	}{
 		{name: "Empty", raw: "", wantErr: true},
 		{name: "NoJSON", raw: "plain text", wantErr: true},
-		{name: "MalformedJSON", raw: `{"facts":[`, wantErr: true},
-		{name: "EmptyFactsArray", raw: `{"facts":[]}`, want: []string{}},
-		{name: "FencedAndTrimmed", raw: "```json\n{\"facts\":[{\"fact_text\":\"  kept fact  \"},{\"fact_text\":\"   \"}]}\n```", want: []string{"kept fact"}},
+		{name: "MalformedJSON", raw: `{"merges":[`, wantErr: true},
+		{name: "EmptyMergesArray", raw: `{"merges":[]}`, want: []entityFactBatchMergeResult{}},
+		{
+			name: "FencedTrimmedAndFiltered",
+			raw:  "```json\n{\"merges\":[{\"clique_id\":\" 1:1,2 \",\"fact_text\":\"  kept fact  \"},{\"clique_id\":\"  \",\"fact_text\":\"no id\"},{\"clique_id\":\"1:3,4\",\"fact_text\":\"   \"}]}\n```",
+			want: []entityFactBatchMergeResult{{CliqueID: "1:1,2", FactText: "kept fact"}},
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := parseEntityFactConsolidationResponse(tc.raw)
+			got, err := parseEntityFactBatchConsolidationResponse(tc.raw)
 			if tc.wantErr {
 				require.Error(t, err)
 				return
@@ -531,4 +741,29 @@ func TestParseEntityFactConsolidationResponse(t *testing.T) {
 			assert.Equal(t, tc.want, got)
 		})
 	}
+}
+
+func TestBuildEntityFactBatchConsolidationPrompt_DeterministicSigAndFallbackName(t *testing.T) {
+	t.Parallel()
+	batch := []entityFactConsolidationCandidate{
+		{
+			entityID: 42,
+			clique: []store.ScoredEntityFactWithEmbedding{
+				{Fact: store.EntityFact{ID: 9, EntityID: 42, EntityName: " ", FactText: "second"}},
+				{Fact: store.EntityFact{ID: 3, EntityID: 42, EntityName: " ", FactText: "first"}},
+			},
+		},
+		{
+			entityID: 7,
+			clique: []store.ScoredEntityFactWithEmbedding{
+				{Fact: store.EntityFact{ID: 5, EntityID: 7, EntityName: "Alex", FactText: "b"}},
+				{Fact: store.EntityFact{ID: 2, EntityID: 7, EntityName: "Alex", FactText: "a"}},
+			},
+		},
+	}
+	prompt, sig := buildEntityFactBatchConsolidationPrompt(batch)
+	assert.Equal(t, "42:3,9;7:2,5", sig)
+	assert.Contains(t, prompt, `Clique 42:3,9 (Entity: id=42 name="42"):`)
+	assert.Contains(t, prompt, `Clique 7:2,5 (Entity: id=7 name="Alex"):`)
+	assert.Less(t, strings.Index(prompt, "(ID: 3)"), strings.Index(prompt, "(ID: 9)"))
 }

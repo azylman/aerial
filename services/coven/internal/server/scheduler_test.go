@@ -717,7 +717,7 @@ func TestCovenDreamer_Dream_V4ConsolidatesEntityFactsAndRateLimit(t *testing.T) 
 	worker := NewWorker(WorkerConfig{
 		Store:  sqlStore,
 		Ollama: ollama,
-		LLMClient: func(callCtx context.Context, _ string) (string, error) {
+		LLMClient: func(callCtx context.Context, prompt string) (string, error) {
 			key := eriwire.LLMKeyFrom(callCtx)
 			if strings.HasPrefix(key, "coven:entity-facts:") {
 				entityFactCalls.Add(1)
@@ -725,7 +725,11 @@ func TestCovenDreamer_Dream_V4ConsolidatesEntityFactsAndRateLimit(t *testing.T) 
 				if failRL.Load() {
 					return "", fmt.Errorf("quota: %w", eriwire.ErrRateLimited)
 				}
-				return `{"facts":[{"fact_text":"Jordan drinks green tea every day."}]}`, nil
+				cids := extractCliqueIDsFromPrompt(prompt)
+				require.NotEmpty(t, cids)
+				return marshalBatchMerges(t, []entityFactBatchMergeResult{
+					{CliqueID: cids[0], FactText: "Jordan drinks green tea every day."},
+				}), nil
 			}
 			return `{}`, nil
 		},

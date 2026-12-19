@@ -1255,7 +1255,7 @@ func TestServer_AdminConsolidateEntityFacts_ServiceUnavailableForceAndError(t *t
 
 	// First run backfills embeddings and sets watermark while returning no merge.
 	srv.SetLLMClient(func(_ context.Context, _ string) (string, error) {
-		return `{"facts":[]}`, nil
+		return `{"merges":[]}`, nil
 	})
 	reqFirst := httptest.NewRequest(http.MethodPost, "/admin/consolidate-entity-facts", http.NoBody)
 	recFirst := httptest.NewRecorder()
@@ -1264,8 +1264,14 @@ func TestServer_AdminConsolidateEntityFacts_ServiceUnavailableForceAndError(t *t
 	assert.JSONEq(t, `{"merged_entity_facts":0}`, recFirst.Body.String())
 
 	// Non-forced second run respects watermark even when LLM would merge.
-	srv.SetLLMClient(func(_ context.Context, _ string) (string, error) {
-		return `{"facts":[{"fact_text":"Jordan drinks pour-over coffee."}]}`, nil
+	srv.SetLLMClient(func(_ context.Context, prompt string) (string, error) {
+		cids := extractCliqueIDsFromPrompt(prompt)
+		if len(cids) == 0 {
+			return `{"merges":[]}`, nil
+		}
+		return marshalBatchMerges(t, []entityFactBatchMergeResult{
+			{CliqueID: cids[0], FactText: "Jordan drinks pour-over coffee."},
+		}), nil
 	})
 	reqSkip := httptest.NewRequest(http.MethodPost, "/admin/consolidate-entity-facts", http.NoBody)
 	recSkip := httptest.NewRecorder()
