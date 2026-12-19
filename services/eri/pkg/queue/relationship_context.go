@@ -31,11 +31,25 @@ type covenEntityMatchResponse struct {
 }
 
 func extractBurstMatchText(burst []db.Message) string {
-	parts := make([]string, 0, len(burst))
-	for _, m := range burst {
-		if trimmed := strings.TrimSpace(m.Content); trimmed != "" {
-			parts = append(parts, trimmed)
+	seen := make(map[string]struct{}, len(burst)*3)
+	parts := make([]string, 0, len(burst)*3)
+	appendUnique := func(raw string) {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			return
 		}
+		if _, exists := seen[trimmed]; exists {
+			return
+		}
+		seen[trimmed] = struct{}{}
+		parts = append(parts, trimmed)
+	}
+	for _, m := range burst {
+		// Intentionally omit m.AuthorGlobalName so arbitrary Discord display names
+		// cannot spoof household entity matches in shared channels.
+		appendUnique(m.AuthorName)
+		appendUnique(m.ReplyingToAuthor)
+		appendUnique(m.Content)
 	}
 	return strings.Join(parts, "\n")
 }
