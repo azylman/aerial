@@ -168,11 +168,16 @@ type Store interface {
 	GetFactProvenance(ctx context.Context, factID int64) (*FactProvenance, error)
 	UpsertEntityGraph(ctx context.Context, update EntityGraphUpdate) error
 	MatchEntitiesInText(ctx context.Context, text string) ([]MatchedEntity, error)
+	MatchEntitiesInTextWithEmbedding(ctx context.Context, text string, embedFn func(context.Context) []float32) ([]MatchedEntity, error)
 	QueryEntities(ctx context.Context, filter EntityQueryFilter) ([]MatchedEntity, error)
 	GetEntityGraphSnapshot(ctx context.Context) (*EntityGraphSnapshot, error)
 	ListEntitiesForConsolidation(ctx context.Context) ([]EntityConsolidationItem, error)
+	ListUnembeddedEntityFacts(ctx context.Context, limit int) ([]EntityFact, error)
+	UpdateEntityFactEmbedding(ctx context.Context, id int64, embedding []float32) error
+	ListEntityFactsWithEmbeddings(ctx context.Context) ([]ScoredEntityFactWithEmbedding, error)
 	MergeDuplicateEntities(ctx context.Context, keepID, dropID int64) error
 	MergeDuplicateEntityEdges(ctx context.Context, keepID int64, dropIDs []int64, mergedNotes string) error
+	MergeDuplicateEntityFacts(ctx context.Context, keepID int64, dropIDs []int64, mergedText string, mergedEmbedding []float32) error
 	DeleteEntityEdges(ctx context.Context, edgeIDs []int64) error
 	DeleteEntityAlias(ctx context.Context, entityID int64, alias string) error
 	ListOpenAlignmentRepairs(ctx context.Context, agent string) ([]AlignmentRepair, error)
@@ -191,6 +196,7 @@ type Store interface {
 	ListRecentAdminTurns(ctx context.Context, agent string, since time.Time, limit int) ([]Message, error)
 	FindDuplicateFact(ctx context.Context, embedding []float32, minSim float64) (*Fact, float64, error)
 	SearchCandidateFacts(ctx context.Context, embedding []float32, queryText string, candidateLimit int, minScore float64) ([]ScoredFactWithEmbedding, error)
+	SearchCandidateEntityFacts(ctx context.Context, embedding []float32, queryText string, candidateLimit int, minScore float64) ([]ScoredEntityFactWithEmbedding, error)
 	GetFactsPaginated(ctx context.Context, filter FactsFilter) (*FactsResult, error)
 	GetAllFactsWithEmbeddings(ctx context.Context) ([]ScoredFactWithEmbedding, error)
 	GetUnextractedAdminTurns(ctx context.Context, threadID string, limit int, agent ...string) ([]Message, error)

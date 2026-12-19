@@ -7,6 +7,7 @@ go_library(
         "db.go",
         "db_extraction.go",
         "entities.go",
+        "entity_facts.go",
         "indexer_client.go",
         "ollama.go",
         "self_improvement.go",
@@ -29,6 +30,7 @@ go_test(
     name = "store_test",
     srcs = [
         "entities_test.go",
+        "entity_facts_test.go",
         "goleak_test.go",
         "indexer_client_test.go",
         "self_improvement_test.go",
