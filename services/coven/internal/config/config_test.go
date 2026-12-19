@@ -624,6 +624,94 @@ calendar_ingestion:
 	}
 }
 
+func TestLoadConfigFile_RelationshipExtraction(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		yaml    string
+		want    RelationshipExtractionConfig
+		wantErr string
+	}{
+		{
+			name: "disabled by default when omitted",
+			yaml: covenDarkBaseConfig,
+			want: RelationshipExtractionConfig{},
+		},
+		{
+			name: "disabled preserves explicit false include_bot_messages",
+			yaml: covenDarkBaseConfig + `
+relationship_extraction:
+  enabled: false
+  include_bot_messages: false
+`,
+			want: RelationshipExtractionConfig{
+				Enabled:            false,
+				IncludeBotMessages: false,
+			},
+		},
+		{
+			name: "enabled applies defaults including include_bot_messages true",
+			yaml: covenDarkBaseConfig + `
+relationship_extraction:
+  enabled: true
+`,
+			want: RelationshipExtractionConfig{
+				Enabled:              true,
+				IntervalMinutes:      60,
+				MaxMessagesPerRun:    150,
+				MaxThreadsPerRun:     15,
+				InitialLookbackHours: 24,
+				IncludeBotMessages:   true,
+			},
+		},
+		{
+			name: "enabled with custom overrides and trimmed exclusions",
+			yaml: covenDarkBaseConfig + `
+relationship_extraction:
+  enabled: true
+  interval_minutes: 30
+  max_messages_per_run: 200
+  max_threads_per_run: 20
+  initial_lookback_hours: 48
+  include_bot_messages: false
+  excluded_channel_ids: ['  111 ', '   ', '222']
+  excluded_author_ids: [' 333 ', '']
+`,
+			want: RelationshipExtractionConfig{
+				Enabled:              true,
+				IntervalMinutes:      30,
+				MaxMessagesPerRun:    200,
+				MaxThreadsPerRun:     20,
+				InitialLookbackHours: 48,
+				IncludeBotMessages:   false,
+				ExcludedChannelIDs:   []string{"111", "222"},
+				ExcludedAuthorIDs:    []string{"333"},
+			},
+		},
+		{
+			name: "malformed field returns yaml error",
+			yaml: covenDarkBaseConfig + `
+relationship_extraction:
+  enabled: true
+  interval_minutes: 'not-a-number'
+`,
+			wantErr: "config: failed to parse YAML from ",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg, err := covenLoadConfig(t, tc.yaml, "", covenTestDSN, nil)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, cfg.RelationshipExtraction)
+		})
+	}
+}
+
 func TestNormalizeStack(t *testing.T) {
 	tests := []struct {
 		name  string

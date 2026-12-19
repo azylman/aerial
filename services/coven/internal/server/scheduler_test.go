@@ -73,16 +73,16 @@ func TestWorker_ArmDreamerAndStart(t *testing.T) {
 			name:               "Start_Success",
 			callStart:          true,
 			wantErr:            context.Canceled,
-			wantPaths:          []string{"/deployments", "/CovenDreamer/aerial/Arm"},
-			wantArmIdempotency: "coven:dreamer:arm:aerial",
+			wantPaths:          []string{"/deployments", "/CovenDreamer/aerial/Arm", "/CovenRelationships/aerial/Arm"},
+			wantArmIdempotency: "coven:relationships:arm:aerial",
 		},
 		{
 			name:               "Start_ArmRetry",
 			callStart:          true,
 			armFailures:        1,
 			wantErr:            context.Canceled,
-			wantPaths:          []string{"/deployments", "/CovenDreamer/aerial/Arm", "/deployments", "/CovenDreamer/aerial/Arm"},
-			wantArmIdempotency: "coven:dreamer:arm:aerial",
+			wantPaths:          []string{"/deployments", "/CovenDreamer/aerial/Arm", "/deployments", "/CovenDreamer/aerial/Arm", "/CovenRelationships/aerial/Arm"},
+			wantArmIdempotency: "coven:relationships:arm:aerial",
 		},
 		{
 			name:      "Start_ExtractorRole",
@@ -146,6 +146,34 @@ func TestWorker_ArmDreamerAndStart(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestWorker_ArmRelationships_RetryAndCancel(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	stub := &registrationAdminStub{
+		armFailures: 1,
+		cancelOn:    "never",
+		cancel:      cancel,
+	}
+	srv := httptest.NewServer(stub)
+	defer srv.Close()
+
+	w := NewWorker(WorkerConfig{
+		Stack:               "aerial",
+		RestateIngressURL:   srv.URL,
+		RestateAdminURL:     srv.URL,
+		RestateAdvertiseURL: "http://coven.aerial:9080",
+		HTTPClient:          srv.Client(),
+		ArmRetryInterval:    5 * time.Millisecond,
+	})
+	require.NoError(t, w.armRelationships(ctx))
+	stub.mu.Lock()
+	defer stub.mu.Unlock()
+	require.Equal(t, []string{"/CovenRelationships/aerial/Arm", "/CovenRelationships/aerial/Arm"}, stub.paths)
+	require.Equal(t, "coven:relationships:arm:aerial", stub.armHeaders[1].Get("Idempotency-Key"))
 }
 
 type extractWorkerConfig struct {

@@ -33,27 +33,28 @@ const defaultExtractRateLimitDelay = 15 * time.Minute
 
 // WorkerConfig defines the parameters for the background memory maintenance worker.
 type WorkerConfig struct {
-	Store               store.Store
-	Ollama              store.OllamaClient
-	LLMClient           LLMClientFunc
-	Publisher           SkillPublisher
-	CustomSkillsDir     string
-	Role                string
-	Stack               string
-	ExtractTimeout      time.Duration
-	RestateIngressURL   string
-	RestateAdminURL     string
-	RestateAdvertiseURL string
-	HaroURL             string
-	HaroHTTPClient      *http.Client
-	HTTPClient          *http.Client
-	ArmRetryInterval    time.Duration
-	RateLimitDelay      time.Duration
-	EmailClient         EmailClient
-	EmailIngestion      config.EmailIngestionConfig
-	CalendarClient      CalendarClient
-	CalendarIngestion   config.CalendarIngestionConfig
-	ConfigPath          string
+	Store                  store.Store
+	Ollama                 store.OllamaClient
+	LLMClient              LLMClientFunc
+	Publisher              SkillPublisher
+	CustomSkillsDir        string
+	Role                   string
+	Stack                  string
+	ExtractTimeout         time.Duration
+	RestateIngressURL      string
+	RestateAdminURL        string
+	RestateAdvertiseURL    string
+	HaroURL                string
+	HaroHTTPClient         *http.Client
+	HTTPClient             *http.Client
+	ArmRetryInterval       time.Duration
+	RateLimitDelay         time.Duration
+	EmailClient            EmailClient
+	EmailIngestion         config.EmailIngestionConfig
+	CalendarClient         CalendarClient
+	CalendarIngestion      config.CalendarIngestionConfig
+	RelationshipExtraction config.RelationshipExtractionConfig
+	ConfigPath             string
 }
 
 // Worker coordinates periodic embedding backfills, fact extraction, and importance decay/pruning.
@@ -78,6 +79,7 @@ type Worker struct {
 	emailConfig         *reloadableEmailConfig
 	calendarClient      CalendarClient
 	calendarConfig      *reloadableCalendarConfig
+	relationshipConfig  *reloadableRelationshipConfig
 }
 
 // NewWorker initializes a new background Worker instance.
@@ -120,6 +122,7 @@ func NewWorker(cfg WorkerConfig) *Worker {
 		emailConfig:         newReloadableEmailConfig(cfg.ConfigPath, cfg.EmailIngestion, nil, nil),
 		calendarClient:      cfg.CalendarClient,
 		calendarConfig:      newReloadableCalendarConfig(cfg.ConfigPath, cfg.CalendarIngestion, nil, nil),
+		relationshipConfig:  newReloadableRelationshipConfig(cfg.ConfigPath, cfg.RelationshipExtraction, nil, nil),
 	}
 }
 
@@ -156,6 +159,13 @@ func (w *Worker) reloadCalendarConfig() config.CalendarIngestionConfig {
 	return w.calendarConfig.Reload()
 }
 
+func (w *Worker) reloadRelationshipConfig() config.RelationshipExtractionConfig {
+	if w == nil || w.relationshipConfig == nil {
+		return normalizeRelationshipConfig(config.RelationshipExtractionConfig{})
+	}
+	return w.relationshipConfig.Reload()
+}
+
 // Stack returns the configured stack namespace, defaulting to config.DefaultStack ("aerial").
 func (w *Worker) Stack() string {
 	if w != nil && w.stack != "" {
@@ -188,9 +198,7 @@ func (w *Worker) HTTPClient() *http.Client {
 	return http.DefaultClient
 }
 
-func (w *Worker) armDreamer(ctx context.Context) error {
-	ic := ingress.NewClient(w.restateIngressURL, ingress.WithHttpClient(w.httpClient))
-	idempotencyKey := "coven:dreamer:arm:" + w.Stack()
+func (w *Worker) armRetryBounds() (time.Duration, time.Duration) {
 	backoff := w.armRetryInterval
 	if backoff <= 0 {
 		backoff = time.Second
@@ -199,50 +207,75 @@ func (w *Worker) armDreamer(ctx context.Context) error {
 	if w.armRetryInterval > 0 && 4*w.armRetryInterval < maxBackoff {
 		maxBackoff = 4 * w.armRetryInterval
 	}
+	return backoff, maxBackoff
+}
+
+func (w *Worker) armDreamer(ctx context.Context) error {
+	ic := ingress.NewClient(w.restateIngressURL, ingress.WithHttpClient(w.httpClient))
+	idempotencyKey := "coven:dreamer:arm:" + w.Stack()
+	backoff, maxBackoff := w.armRetryBounds()
 	for {
 		if err := restatekit.RegisterDeployment(ctx, w.httpClient, w.restateAdminURL, w.restateAdvertiseURL); err != nil {
 			log.Printf("[coven-dreamer] warning registering restate deployment: %v; will retry in %s", err, backoff)
-			timer := time.NewTimer(backoff)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return ctx.Err()
-			case <-timer.C:
-				backoff *= 2
-				if backoff > maxBackoff {
-					backoff = maxBackoff
-				}
-				continue
+			if err := sleepArmRetry(ctx, &backoff, maxBackoff); err != nil {
+				return err
 			}
+			continue
 		}
 		if _, err := ingress.Object[struct{}, restate.Void](ic, "CovenDreamer", url.PathEscape(w.Stack()), "Arm").Request(ctx, struct{}{}, restate.WithIdempotencyKey(idempotencyKey)); err != nil {
-			log.Printf("[coven-dreamer] warning arming dreamer: %v; will retry in %s", err, backoff)
-			timer := time.NewTimer(backoff)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return ctx.Err()
-			case <-timer.C:
-				backoff *= 2
-				if backoff > maxBackoff {
-					backoff = maxBackoff
-				}
-				continue
+			log.Printf("[coven-dreamer] warning arming CovenDreamer: %v; will retry in %s", err, backoff)
+			if err := sleepArmRetry(ctx, &backoff, maxBackoff); err != nil {
+				return err
 			}
+			continue
 		}
 		return nil
 	}
 }
 
-// Start arms the CovenDreamer Virtual Object for this stack and then waits for ctx to end.
-// Extractor-role workers never dream. RunApp refuses to start without a Restate ingress URL,
-// so there is no in-process fallback.
+func (w *Worker) armRelationships(ctx context.Context) error {
+	ic := ingress.NewClient(w.restateIngressURL, ingress.WithHttpClient(w.httpClient))
+	idempotencyKey := relationshipsArmIdempotencyPrefix + w.Stack()
+	backoff, maxBackoff := w.armRetryBounds()
+	for {
+		if _, err := ingress.Object[struct{}, restate.Void](ic, "CovenRelationships", url.PathEscape(w.Stack()), "Arm").Request(ctx, struct{}{}, restate.WithIdempotencyKey(idempotencyKey)); err != nil {
+			log.Printf("[coven-relationships] warning arming CovenRelationships: %v; will retry in %s", err, backoff)
+			if err := sleepArmRetry(ctx, &backoff, maxBackoff); err != nil {
+				return err
+			}
+			continue
+		}
+		return nil
+	}
+}
+
+func sleepArmRetry(ctx context.Context, backoff *time.Duration, maxBackoff time.Duration) error {
+	timer := time.NewTimer(*backoff)
+	select {
+	case <-ctx.Done():
+		timer.Stop()
+		return ctx.Err()
+	case <-timer.C:
+		*backoff *= 2
+		if *backoff > maxBackoff {
+			*backoff = maxBackoff
+		}
+		return nil
+	}
+}
+
+// Start arms the CovenDreamer and CovenRelationships Virtual Objects for this stack and then
+// waits for ctx to end. Extractor-role workers never dream or extract relationships. RunApp
+// refuses to start without a Restate ingress URL, so there is no in-process fallback.
 func (w *Worker) Start(ctx context.Context) error {
 	if w == nil || strings.EqualFold(w.role, "extractor") {
 		<-ctx.Done()
 		return ctx.Err()
 	}
 	if err := w.armDreamer(ctx); err != nil {
+		return err
+	}
+	if err := w.armRelationships(ctx); err != nil {
 		return err
 	}
 	<-ctx.Done()

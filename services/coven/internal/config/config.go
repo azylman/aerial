@@ -79,6 +79,62 @@ const DefaultExtractTimeout = 120 * time.Second
 // DefaultExtractMaxSteps caps one extraction batch before timeout-driven halving.
 const DefaultExtractMaxSteps = 50
 
+// DefaultRelationshipIntervalMinutes is the default interval between hourly relationship extraction runs.
+const DefaultRelationshipIntervalMinutes = 60
+
+// DefaultRelationshipMaxMessagesPerRun caps fetched messages per relationship extraction run.
+const DefaultRelationshipMaxMessagesPerRun = 150
+
+// DefaultRelationshipMaxThreadsPerRun caps distinct threads processed per relationship extraction run.
+const DefaultRelationshipMaxThreadsPerRun = 15
+
+// DefaultRelationshipInitialLookbackHours bounds the cold-start lookback window for relationship extraction.
+const DefaultRelationshipInitialLookbackHours = 24
+
+// RelationshipExtractionConfig defines channel-agnostic hourly relationship extraction settings for CovenRelationships.
+type RelationshipExtractionConfig struct {
+	Enabled              bool     `yaml:"enabled"`
+	IntervalMinutes      int      `yaml:"interval_minutes"`
+	MaxMessagesPerRun    int      `yaml:"max_messages_per_run"`
+	MaxThreadsPerRun     int      `yaml:"max_threads_per_run"`
+	InitialLookbackHours int      `yaml:"initial_lookback_hours"`
+	IncludeBotMessages   bool     `yaml:"include_bot_messages"`
+	ExcludedChannelIDs   []string `yaml:"excluded_channel_ids"`
+	ExcludedAuthorIDs    []string `yaml:"excluded_author_ids"`
+}
+
+// UnmarshalYAML defaults include_bot_messages to true when omitted from YAML.
+func (c *RelationshipExtractionConfig) UnmarshalYAML(value *yaml.Node) error {
+	var raw struct {
+		Enabled              bool     `yaml:"enabled"`
+		IntervalMinutes      int      `yaml:"interval_minutes"`
+		MaxMessagesPerRun    int      `yaml:"max_messages_per_run"`
+		MaxThreadsPerRun     int      `yaml:"max_threads_per_run"`
+		InitialLookbackHours int      `yaml:"initial_lookback_hours"`
+		IncludeBotMessages   *bool    `yaml:"include_bot_messages"`
+		ExcludedChannelIDs   []string `yaml:"excluded_channel_ids"`
+		ExcludedAuthorIDs    []string `yaml:"excluded_author_ids"`
+	}
+	if err := value.Decode(&raw); err != nil {
+		return err
+	}
+	includeBots := true
+	if raw.IncludeBotMessages != nil {
+		includeBots = *raw.IncludeBotMessages
+	}
+	*c = RelationshipExtractionConfig{
+		Enabled:              raw.Enabled,
+		IntervalMinutes:      raw.IntervalMinutes,
+		MaxMessagesPerRun:    raw.MaxMessagesPerRun,
+		MaxThreadsPerRun:     raw.MaxThreadsPerRun,
+		InitialLookbackHours: raw.InitialLookbackHours,
+		IncludeBotMessages:   includeBots,
+		ExcludedChannelIDs:   raw.ExcludedChannelIDs,
+		ExcludedAuthorIDs:    raw.ExcludedAuthorIDs,
+	}
+	return nil
+}
+
 // EmailIngestionConfig defines opt-in Gmail thread ingestion settings for CovenDreamer.
 type EmailIngestionConfig struct {
 	Enabled                        bool     `yaml:"enabled"`
@@ -106,36 +162,37 @@ type CalendarIngestionConfig struct {
 
 // Config represents runtime configuration for the memory MCP server.
 type Config struct {
-	Port                    string                  `yaml:"port"`
-	RestatePort             string                  `yaml:"restate_port"`
-	RestateIngressURL       string                  `yaml:"restate_ingress_url"`
-	RestateAdminURL         string                  `yaml:"restate_admin_url"`
-	RestateAdvertiseURL     string                  `yaml:"restate_advertise_url"`
-	DatabaseURL             string                  `yaml:"database_url"`
-	EriURL                  string                  `yaml:"eri_url"`
-	EriLLMURL               string                  `yaml:"eri_llm_url"`
-	HaroURL                 string                  `yaml:"haro_url"`
-	Ollama                  OllamaConfig            `yaml:"ollama"`
-	CustomSkillsDir         string                  `yaml:"custom_skills_dir"`
-	ConfigPath              string                  `yaml:"-"`
-	GitHubPAT               string                  `yaml:"github_pat"`
-	GitHubAppID             string                  `yaml:"github_app_id"`
-	GitHubAppInstallationID string                  `yaml:"github_app_installation_id"`
-	GitHubAppPrivateKey     string                  `yaml:"-"`
-	GitHubCredential        string                  `yaml:"github_credential"`
-	ConfigRepoOwner         string                  `yaml:"config_repo_owner"`
-	ConfigRepoName          string                  `yaml:"config_repo_name"`
-	PRRegisterURL           string                  `yaml:"pr_register_url"`
-	SystemChannelID         string                  `yaml:"system_channel_id"`
-	NATSURL                 string                  `yaml:"nats_url"`
-	Stack                   string                  `yaml:"stack"`
-	Role                    string                  `yaml:"role"`
-	TranscriptsURL          string                  `yaml:"transcripts_url"`
-	ExtractTimeoutSeconds   int                     `yaml:"extract_timeout_seconds"`
-	ExtractMaxSteps         int                     `yaml:"extract_max_steps"`
-	Auth                    k8sauth.Config          `yaml:"auth"`
-	EmailIngestion          EmailIngestionConfig    `yaml:"email_ingestion"`
-	CalendarIngestion       CalendarIngestionConfig `yaml:"calendar_ingestion"`
+	Port                    string                       `yaml:"port"`
+	RestatePort             string                       `yaml:"restate_port"`
+	RestateIngressURL       string                       `yaml:"restate_ingress_url"`
+	RestateAdminURL         string                       `yaml:"restate_admin_url"`
+	RestateAdvertiseURL     string                       `yaml:"restate_advertise_url"`
+	DatabaseURL             string                       `yaml:"database_url"`
+	EriURL                  string                       `yaml:"eri_url"`
+	EriLLMURL               string                       `yaml:"eri_llm_url"`
+	HaroURL                 string                       `yaml:"haro_url"`
+	Ollama                  OllamaConfig                 `yaml:"ollama"`
+	CustomSkillsDir         string                       `yaml:"custom_skills_dir"`
+	ConfigPath              string                       `yaml:"-"`
+	GitHubPAT               string                       `yaml:"github_pat"`
+	GitHubAppID             string                       `yaml:"github_app_id"`
+	GitHubAppInstallationID string                       `yaml:"github_app_installation_id"`
+	GitHubAppPrivateKey     string                       `yaml:"-"`
+	GitHubCredential        string                       `yaml:"github_credential"`
+	ConfigRepoOwner         string                       `yaml:"config_repo_owner"`
+	ConfigRepoName          string                       `yaml:"config_repo_name"`
+	PRRegisterURL           string                       `yaml:"pr_register_url"`
+	SystemChannelID         string                       `yaml:"system_channel_id"`
+	NATSURL                 string                       `yaml:"nats_url"`
+	Stack                   string                       `yaml:"stack"`
+	Role                    string                       `yaml:"role"`
+	TranscriptsURL          string                       `yaml:"transcripts_url"`
+	ExtractTimeoutSeconds   int                          `yaml:"extract_timeout_seconds"`
+	ExtractMaxSteps         int                          `yaml:"extract_max_steps"`
+	Auth                    k8sauth.Config               `yaml:"auth"`
+	EmailIngestion          EmailIngestionConfig         `yaml:"email_ingestion"`
+	CalendarIngestion       CalendarIngestionConfig      `yaml:"calendar_ingestion"`
+	RelationshipExtraction  RelationshipExtractionConfig `yaml:"relationship_extraction"`
 }
 
 // NormalizeStack trims s and defaults empty stacks to DefaultStack.
@@ -207,36 +264,7 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 		return nil, oops.In(errDomain).Wrapf(err, "config: failed to read %s", cleanPath)
 	}
 
-	var ycfg struct {
-		Port                    string                  `yaml:"port"`
-		RestatePort             string                  `yaml:"restate_port"`
-		RestateIngressURL       string                  `yaml:"restate_ingress_url"`
-		RestateAdminURL         string                  `yaml:"restate_admin_url"`
-		RestateAdvertiseURL     string                  `yaml:"restate_advertise_url"`
-		DatabaseURL             string                  `yaml:"database_url"`
-		EriURL                  string                  `yaml:"eri_url"`
-		EriLLMURL               string                  `yaml:"eri_llm_url"`
-		HaroURL                 string                  `yaml:"haro_url"`
-		Ollama                  OllamaConfig            `yaml:"ollama"`
-		CustomSkillsDir         string                  `yaml:"custom_skills_dir"`
-		GitHubPAT               string                  `yaml:"github_pat"`
-		GitHubAppID             string                  `yaml:"github_app_id"`
-		GitHubAppInstallationID string                  `yaml:"github_app_installation_id"`
-		GitHubCredential        string                  `yaml:"github_credential"`
-		ConfigRepoOwner         string                  `yaml:"config_repo_owner"`
-		ConfigRepoName          string                  `yaml:"config_repo_name"`
-		PRRegisterURL           string                  `yaml:"pr_register_url"`
-		SystemChannelID         string                  `yaml:"system_channel_id"`
-		NATSURL                 string                  `yaml:"nats_url"`
-		Stack                   string                  `yaml:"stack"`
-		Role                    string                  `yaml:"role"`
-		TranscriptsURL          string                  `yaml:"transcripts_url"`
-		ExtractTimeout          int                     `yaml:"extract_timeout_seconds"`
-		ExtractMaxSteps         int                     `yaml:"extract_max_steps"`
-		Auth                    k8sauth.Config          `yaml:"auth"`
-		EmailIngestion          EmailIngestionConfig    `yaml:"email_ingestion"`
-		CalendarIngestion       CalendarIngestionConfig `yaml:"calendar_ingestion"`
-	}
+	var ycfg Config
 	if err = yaml.Unmarshal(data, &ycfg); err != nil {
 		return nil, oops.In(errDomain).Wrapf(err, "config: failed to parse YAML from %s", cleanPath)
 	}
@@ -276,6 +304,7 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 	if err != nil {
 		return nil, err
 	}
+	relationshipExtractionCfg := validateRelationshipExtractionConfig(ycfg.RelationshipExtraction)
 
 	envDB, err := pgutil.BuildPostgresDSN(getenv, "aerial")
 	if err != nil {
@@ -340,12 +369,13 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 		Stack:                   strings.TrimSpace(stack),
 		Role:                    strings.TrimSpace(role),
 		TranscriptsURL:          strings.TrimSpace(transcriptsURL),
-		ExtractTimeoutSeconds:   ycfg.ExtractTimeout,
+		ExtractTimeoutSeconds:   ycfg.ExtractTimeoutSeconds,
 		ExtractMaxSteps:         ycfg.ExtractMaxSteps,
 		Ollama:                  ollamaCfg,
 		Auth:                    authCfg,
 		EmailIngestion:          emailIngestionCfg,
 		CalendarIngestion:       calendarIngestionCfg,
+		RelationshipExtraction:  relationshipExtractionCfg,
 	}, nil
 }
 
@@ -456,6 +486,38 @@ func validateCalendarIngestionConfig(cfg CalendarIngestionConfig, cleanPath stri
 		MaxAttendees:    maxAttendees,
 		MaxEventsPerRun: maxEventsPerRun,
 	}, nil
+}
+
+func validateRelationshipExtractionConfig(cfg RelationshipExtractionConfig) RelationshipExtractionConfig {
+	if !cfg.Enabled {
+		return cfg
+	}
+	interval := cfg.IntervalMinutes
+	if interval <= 0 {
+		interval = DefaultRelationshipIntervalMinutes
+	}
+	maxMessages := cfg.MaxMessagesPerRun
+	if maxMessages <= 0 {
+		maxMessages = DefaultRelationshipMaxMessagesPerRun
+	}
+	maxThreads := cfg.MaxThreadsPerRun
+	if maxThreads <= 0 {
+		maxThreads = DefaultRelationshipMaxThreadsPerRun
+	}
+	lookback := cfg.InitialLookbackHours
+	if lookback <= 0 {
+		lookback = DefaultRelationshipInitialLookbackHours
+	}
+	return RelationshipExtractionConfig{
+		Enabled:              true,
+		IntervalMinutes:      interval,
+		MaxMessagesPerRun:    maxMessages,
+		MaxThreadsPerRun:     maxThreads,
+		InitialLookbackHours: lookback,
+		IncludeBotMessages:   cfg.IncludeBotMessages,
+		ExcludedChannelIDs:   normalizeTrimmedSlice(cfg.ExcludedChannelIDs),
+		ExcludedAuthorIDs:    normalizeTrimmedSlice(cfg.ExcludedAuthorIDs),
+	}
 }
 
 func normalizeTrimmedSlice(in []string) []string {
