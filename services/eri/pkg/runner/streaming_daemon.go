@@ -78,6 +78,8 @@ type TurnContext struct {
 	ThreadSummary       string
 	TargetID            string
 	VanadisChunkID      string
+	ToolProfile         string
+	ToolProfileAllowed  string
 	Sink                TurnSink
 	CreatedAt           time.Time
 	Ctx                 context.Context
@@ -402,12 +404,14 @@ func (d *StreamingDaemon) syncTurnEnvFile(turnCtx *TurnContext) error {
 		return nil
 	}
 	targetID := d.cfg.ThreadID
-	var vanadisChunkID string
+	var vanadisChunkID, toolProfile, toolProfileAllowed string
 	if turnCtx != nil {
 		if strings.TrimSpace(turnCtx.TargetID) != "" {
 			targetID = turnCtx.TargetID
 		}
 		vanadisChunkID = turnCtx.VanadisChunkID
+		toolProfile = turnCtx.ToolProfile
+		toolProfileAllowed = turnCtx.ToolProfileAllowed
 	}
 	if err := os.MkdirAll(filepath.Dir(turnEnvFile), 0o755); err != nil {
 		return oops.In(errDomain).Wrapf(err, "failed creating turn env directory")
@@ -417,7 +421,8 @@ func (d *StreamingDaemon) syncTurnEnvFile(turnCtx *TurnContext) error {
 	if syncErr != nil {
 		log.Printf("[StreamingDaemon] Warning: failed syncing SA token file %q: %v", saTokenDest, syncErr)
 	}
-	content := session.FormatTurnEnvFileContent(targetID, vanadisChunkID, syncedTokenPath)
+	content := session.FormatTurnEnvFileContent(targetID, vanadisChunkID, syncedTokenPath) +
+		session.FormatToolProfileEnvLines(toolProfile, toolProfileAllowed)
 	if err := os.WriteFile(turnEnvFile, []byte(content), 0o644); err != nil {
 		return oops.In(errDomain).Wrapf(err, "failed writing turn env file")
 	}

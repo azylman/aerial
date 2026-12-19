@@ -64,6 +64,7 @@ type TurnPrep struct {
 	SessionID       string            `json:"session_id,omitempty"`
 	Effort          string            `json:"effort,omitempty"`
 	Model           string            `json:"model,omitempty"`
+	ToolProfile     string            `json:"tool_profile,omitempty"`
 	Reason          string            `json:"reason,omitempty"`
 	HookMetadata    map[string]string `json:"hook_metadata,omitempty"`
 	DelayMs         int64             `json:"delay_ms,omitempty"`
@@ -502,7 +503,7 @@ func (p *WorkerPool) PrepareDispatchTurn(ctx context.Context, sessionKey, turnID
 	te.turnPrompt = te.buildDispatchPrompt(ctx)
 	effort, model := te.turnEffortAndModel()
 	log.Printf("[TurnRunner] Prepared turn %s for dispatch %s (session %s)", turnID, d.ID, sessionKey)
-	return TurnPrep{Decision: TurnDecisionRun, Prompt: te.turnPrompt, SessionID: d.SessionID, Effort: effort, Model: model}, nil
+	return TurnPrep{Decision: TurnDecisionRun, Prompt: te.turnPrompt, SessionID: d.SessionID, Effort: effort, Model: model, ToolProfile: strings.TrimSpace(d.ToolProfile)}, nil
 }
 
 func finishDispatchPrep(ctx context.Context, s db.Store, dispatchID, reason string) (TurnPrep, error) {

@@ -66,6 +66,8 @@ type turnExecution struct {
 	turnSpan                                                                                    trace.Span
 	setupSpan                                                                                   trace.Span // turn.setup; nil once the first attempt hands off the prompt
 	activeTurnDaemon                                                                            string     // daemon registered in ActiveTurnRegistry for this turn
+	toolProfileName                                                                             string     // isolated tool_profile name for this turn, if any
+	toolProfileAllowed                                                                          string     // normalized CSV allowlist exported as ERI_TOOL_PROFILE_ALLOWED
 	turnCtx                                                                                     context.Context
 	turnCancel                                                                                  context.CancelFunc
 	interrupted                                                                                 atomic.Bool
@@ -107,6 +109,26 @@ func (te *turnExecution) enqueueTranscriptPublish() {
 
 func (te *turnExecution) isDispatch() bool {
 	return te != nil && te.dispatch != nil
+}
+
+func (te *turnExecution) toolProfile() string {
+	if te == nil {
+		return ""
+	}
+	if s := strings.TrimSpace(te.toolProfileName); s != "" {
+		return s
+	}
+	if te.dispatch != nil {
+		return strings.TrimSpace(te.dispatch.ToolProfile)
+	}
+	return ""
+}
+
+func (te *turnExecution) lookupToolProfile(name string) (config.ToolProfileConfig, bool) {
+	if te == nil || te.pool == nil || te.pool.appCfg == nil {
+		return config.ToolProfileConfig{}, false
+	}
+	return te.pool.appCfg.Current().ToolProfile(name)
 }
 
 func (te *turnExecution) leaseKey() string {
@@ -750,6 +772,10 @@ func (te *turnExecution) buildLeaseTurnContext(runCtx context.Context, currentMo
 		chunkID, _ := extractVanadisDispatchInfo(te.dispatch)
 		vanadisChunkID = chunkID
 	}
+	te.activeSessionMu.Lock()
+	profileName := te.toolProfile()
+	profileAllowed := te.toolProfileAllowed
+	te.activeSessionMu.Unlock()
 	te.turnModel = currentModel
 	return &runner.TurnContext{
 		TurnID:              uuid.New().String(),
@@ -762,6 +788,8 @@ func (te *turnExecution) buildLeaseTurnContext(runCtx context.Context, currentMo
 		CoordinationContext: te.injectedHookContext,
 		TargetID:            targetID,
 		VanadisChunkID:      vanadisChunkID,
+		ToolProfile:         profileName,
+		ToolProfileAllowed:  profileAllowed,
 		Sink:                sink,
 		CreatedAt:           time.Now(),
 		Ctx:                 runCtx,

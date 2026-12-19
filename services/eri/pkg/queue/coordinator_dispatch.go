@@ -83,6 +83,7 @@ func buildEnqueuedDispatch(req eriwire.BrainDispatchRequest, dispatchID, session
 		TargetID:       session.NormalizeEnvTargetID(req.TargetID),
 		VanadisChunkID: strings.TrimSpace(req.VanadisChunkID),
 		CardKey:        strings.TrimSpace(req.CardKey),
+		ToolProfile:    strings.TrimSpace(req.ToolProfile),
 		Prompt:         req.Prompt,
 		Summary:        db.CleanTaskSummary(req.Prompt),
 		Effort:         strings.ToLower(strings.TrimSpace(req.Effort)),

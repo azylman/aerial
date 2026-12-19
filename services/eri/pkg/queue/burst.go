@@ -7,6 +7,8 @@ import (
 	// Embed fallback timezone database.
 	_ "time/tzdata"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/services/eri/pkg/classifier"
 	"github.com/azylman/aerial/services/eri/pkg/config"
@@ -487,6 +489,17 @@ func (te *turnExecution) resolveExecutionPool() (runner.AgentPool, PoolKey, erro
 	var k PoolKey
 	var err error
 	if te != nil {
+		if profileName := te.toolProfile(); profileName != "" {
+			eff, _ := te.turnEffortAndModel()
+			profileCfg, ok := te.lookupToolProfile(profileName)
+			if !ok {
+				return nil, PoolKey{Ephemeral: true, Effort: eff}, oops.In(errDomain).With("tool_profile", profileName).Errorf("queue: unknown tool_profile %q", profileName)
+			}
+			te.activeSessionMu.Lock()
+			te.toolProfileAllowed = formatToolProfileAllowed(profileCfg)
+			te.activeSessionMu.Unlock()
+			return te.pool.resolveProfilePool(profileName, profileCfg, eff)
+		}
 		isEphem := te.isDispatch() && (te.isEphemeral || strings.TrimSpace(te.dispatch.SessionID) == "")
 		eff, _ := te.turnEffortAndModel()
 		k, err = ResolvePoolKey(&isEphem, eff)

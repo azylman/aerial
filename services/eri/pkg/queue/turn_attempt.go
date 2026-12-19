@@ -48,6 +48,7 @@ type AttemptInput struct {
 	TurnID      string   `json:"turn_id"`
 	IDs         []string `json:"ids"`
 	Prep        TurnPrep `json:"prep"`
+	ToolProfile string   `json:"tool_profile,omitempty"`
 	Ordinal     int      `json:"ordinal"`
 	RunIndex    int      `json:"run_index"`
 	AutoResumes int      `json:"auto_resumes"`
@@ -292,12 +293,16 @@ func (p *WorkerPool) runAttempt(ctx context.Context, in AttemptInput, subj attem
 		pool:              p,
 		threadID:          in.ThreadID,
 		turnID:            in.TurnID,
+		toolProfileName:   strings.TrimSpace(in.ToolProfile),
 		execStart:         time.Now().UTC(),
 		wakeIdx:           -1,
 		stopTyping:        func() {},
 		turnCtx:           turnCtx,
 		turnCancel:        turnCancel,
 		checklistSnapshot: in.Checklist,
+	}
+	if te.toolProfileName == "" {
+		te.toolProfileName = strings.TrimSpace(in.Prep.ToolProfile)
 	}
 
 	// (a) Begin first: it may wait out an orphaned closure of this turn that records the outcome.

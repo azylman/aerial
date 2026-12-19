@@ -359,6 +359,22 @@ func TestBuildAgyEnv(t *testing.T) {
 			[]string{"PGUSER=custom_user", "PGDATABASE=custom_db", "PGHOST=/custom/socket"},
 			[]string{"PGUSER=aerial", "PGDATABASE=aerial", "PGHOST=/var/run/postgresql"},
 		},
+		{
+			AgyEnvInput{
+				BaseEnv:            []string{"ERI_TOOL_PROFILE=stale", "ERI_TOOL_PROFILE_ALLOWED=stale_tool"},
+				ToolProfile:        "readonly_social",
+				ToolProfileAllowed: "escalate_to_discord,get_users_mentions",
+			},
+			[]string{"ERI_TOOL_PROFILE=readonly_social", "ERI_TOOL_PROFILE_ALLOWED=escalate_to_discord,get_users_mentions"},
+			[]string{"ERI_TOOL_PROFILE=stale", "ERI_TOOL_PROFILE_ALLOWED=stale_tool"},
+		},
+		{
+			AgyEnvInput{
+				BaseEnv: []string{"ERI_TOOL_PROFILE=stale", "ERI_TOOL_PROFILE_ALLOWED=stale_tool"},
+			},
+			[]string{"GIT_TERMINAL_PROMPT=0"},
+			[]string{"ERI_TOOL_PROFILE=", "ERI_TOOL_PROFILE_ALLOWED="},
+		},
 	} {
 		assertContainsAndOmits(t, strings.Join(BuildAgyEnv(tc.input), "\n"), tc.contains, tc.notContains, tc.input)
 	}
