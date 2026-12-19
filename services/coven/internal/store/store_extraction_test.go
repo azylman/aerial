@@ -593,3 +593,196 @@ func TestSQLStore_MarkProceduralCandidatesSkipped(t *testing.T) {
 		})
 	}
 }
+
+type convSeedRow struct {
+	msg          ConversationMessage
+	agent        string
+	responseText string
+	status       string
+	age          time.Duration
+}
+
+func seedConversationRows(t testing.TB, db DBTX, rows ...convSeedRow) {
+	t.Helper()
+	now := time.Now().UTC()
+	for _, r := range rows {
+		agent := r.agent
+		if agent == "" {
+			agent = config.DefaultStack
+		}
+		status := r.status
+		if status == "" {
+			status = "COMPLETED"
+		}
+		createdAt := now.Add(-r.age)
+		execSQL(t, db, `INSERT INTO messages (
+			id, row_id, agent, thread_id, channel_id, channel_name, thread_name,
+			author_id, author_name, author_global_name, author_bot, is_admin,
+			replying_to_author, replying_to_content, content, response_text, status, created_at, updated_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$18)`,
+			r.msg.ID, r.msg.RowID, agent, r.msg.ThreadID, r.msg.ChannelID, r.msg.ChannelName, r.msg.ThreadName,
+			r.msg.AuthorID, r.msg.AuthorName, r.msg.AuthorGlobalName, r.msg.AuthorBot, r.msg.IsAdmin,
+			r.msg.ReplyingToAuthor, r.msg.ReplyingToContent, r.msg.Content, r.responseText, status, createdAt)
+	}
+}
+
+func TestSQLStore_GetUnextractedConversationMessages(t *testing.T) {
+	t.Parallel()
+	fixture := []convSeedRow{
+		{msg: ConversationMessage{ID: "m1", RowID: 1, ThreadID: "th-1", ChannelID: "ch-1", AuthorID: "u-1", AuthorName: "alice", Content: "below watermark"}, age: 30 * time.Minute},
+		{msg: ConversationMessage{ID: "m2", RowID: 2, ThreadID: "th-1", ChannelID: "ch-1", ChannelName: "general", ThreadName: "chat", AuthorID: "u-2", AuthorName: "bob", AuthorGlobalName: "Bob B", IsAdmin: false, ReplyingToAuthor: "alice", ReplyingToContent: "hi", Content: "non-admin msg"}, responseText: "aerial echo", age: 25 * time.Minute},
+		{msg: ConversationMessage{ID: "m3", RowID: 3, ThreadID: "th-2", ChannelID: "ch-2", AuthorID: "bot-1", AuthorName: "helperbot", AuthorBot: true, Content: "bot msg"}, age: 20 * time.Minute},
+		{msg: ConversationMessage{ID: "m4", RowID: 4, ThreadID: "th-2", ChannelID: "ch-excl", AuthorID: "u-3", AuthorName: "carol", Content: "excluded channel"}, age: 15 * time.Minute},
+		{msg: ConversationMessage{ID: "m5", RowID: 5, ThreadID: "th-3", ChannelID: "ch-1", AuthorID: "u-excl", AuthorName: "dave", Content: "excluded author"}, age: 10 * time.Minute},
+		{msg: ConversationMessage{ID: "m6", RowID: 6, ThreadID: "th-3", ChannelID: "ch-1", AuthorID: "u-4", AuthorName: "eve", Content: "failed msg"}, status: "FAILED", age: 8 * time.Minute},
+		{msg: ConversationMessage{ID: "m7", RowID: 7, ThreadID: "th-3", ChannelID: "ch-1", AuthorID: "u-4", AuthorName: "eve", Content: "other agent"}, agent: "other-agent", age: 6 * time.Minute},
+		{msg: ConversationMessage{ID: "m8", RowID: 8, ThreadID: "th-4", ChannelID: "ch-3", AuthorID: "u-5", AuthorName: "frank", IsAdmin: true, Content: "admin msg"}, age: 5 * time.Minute},
+	}
+
+	tests := []struct {
+		name               string
+		nilDB              bool
+		sabotage           string
+		afterRowID         int64
+		limit              int
+		agent              string
+		includeBots        bool
+		excludedChannelIDs []string
+		excludedAuthorIDs  []string
+		wantErr            bool
+		wantIDs            []string
+	}{
+		{name: "NilDBError", nilDB: true, wantErr: true},
+		{name: "QueryError", sabotage: sabotageMessages, wantErr: true},
+		{
+			name:               "ExcludesBotsChannelsAuthorsAndBelowWatermark",
+			afterRowID:         1,
+			limit:              10,
+			agent:              config.DefaultStack,
+			includeBots:        false,
+			excludedChannelIDs: []string{"  ch-excl  ", ""},
+			excludedAuthorIDs:  []string{"u-excl", "   "},
+			wantIDs:            []string{"m2", "m8"},
+		},
+		{
+			name:               "IncludesBotsWhenEnabled",
+			afterRowID:         1,
+			limit:              10,
+			agent:              "",
+			includeBots:        true,
+			excludedChannelIDs: []string{"ch-excl"},
+			excludedAuthorIDs:  []string{"u-excl"},
+			wantIDs:            []string{"m2", "m3", "m8"},
+		},
+		{
+			name:        "RespectsLimitAndAscendingOrder",
+			afterRowID:  0,
+			limit:       2,
+			agent:       config.DefaultStack,
+			includeBots: true,
+			wantIDs:     []string{"m1", "m2"},
+		},
+		{
+			name:        "FiltersByAgent",
+			afterRowID:  0,
+			limit:       10,
+			agent:       "other-agent",
+			includeBots: true,
+			wantIDs:     []string{"m7"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store := &SQLStore{}
+			if !tc.nilDB {
+				db := newTestDB(t)
+				seedConversationRows(t, db, fixture...)
+				execSQL(t, db, tc.sabotage)
+				store = NewSQLStore(db)
+			}
+			got, err := store.GetUnextractedConversationMessages(
+				context.Background(), tc.afterRowID, tc.limit, tc.agent,
+				tc.includeBots, tc.excludedChannelIDs, tc.excludedAuthorIDs,
+			)
+			assertSQLStoreErr(t, err, tc.wantErr, nil)
+			if tc.wantErr {
+				return
+			}
+			ids := make([]string, 0, len(got))
+			for _, m := range got {
+				ids = append(ids, m.ID)
+				if m.ID == "m2" {
+					assert.Equal(t, int64(2), m.RowID)
+					assert.Equal(t, "th-1", m.ThreadID)
+					assert.Equal(t, "ch-1", m.ChannelID)
+					assert.Equal(t, "general", m.ChannelName)
+					assert.Equal(t, "chat", m.ThreadName)
+					assert.Equal(t, "u-2", m.AuthorID)
+					assert.Equal(t, "bob", m.AuthorName)
+					assert.Equal(t, "Bob B", m.AuthorGlobalName)
+					assert.False(t, m.AuthorBot)
+					assert.False(t, m.IsAdmin)
+					assert.Equal(t, "alice", m.ReplyingToAuthor)
+					assert.Equal(t, "hi", m.ReplyingToContent)
+					assert.Equal(t, "non-admin msg", m.Content)
+					assert.False(t, m.CreatedAt.IsZero())
+				}
+			}
+			assertEqualSlice(t, tc.wantIDs, ids, "conversation message IDs")
+		})
+	}
+}
+
+func TestSQLStore_GetConversationSeedRowID(t *testing.T) {
+	t.Parallel()
+	fixture := []convSeedRow{
+		{msg: ConversationMessage{ID: "s1", RowID: 10, ThreadID: "th-1", Content: "old completed"}, age: 48 * time.Hour},
+		{msg: ConversationMessage{ID: "s2", RowID: 20, ThreadID: "th-1", Content: "old completed 2"}, age: 25 * time.Hour},
+		{msg: ConversationMessage{ID: "s3", RowID: 30, ThreadID: "th-1", Content: "old failed"}, status: "FAILED", age: 30 * time.Hour},
+		{msg: ConversationMessage{ID: "s4", RowID: 40, ThreadID: "th-1", Content: "old other agent"}, agent: "other-agent", age: 30 * time.Hour},
+		{msg: ConversationMessage{ID: "s5", RowID: 50, ThreadID: "th-1", Content: "recent completed"}, age: 2 * time.Hour},
+	}
+
+	tests := []struct {
+		name     string
+		nilDB    bool
+		empty    bool
+		sabotage string
+		agent    string
+		lookback time.Duration
+		wantErr  bool
+		wantID   int64
+	}{
+		{name: "NilDBError", nilDB: true, wantErr: true},
+		{name: "QueryError", sabotage: sabotageMessages, wantErr: true},
+		{name: "EmptyReturnsZero", empty: true, lookback: 24 * time.Hour, wantID: 0},
+		{name: "ReturnsMaxOlderThanLookback", agent: config.DefaultStack, lookback: 24 * time.Hour, wantID: 20},
+		{name: "DefaultAgentUsedWhenBlank", agent: "  ", lookback: 24 * time.Hour, wantID: 20},
+		{name: "OtherAgentScoped", agent: "other-agent", lookback: 24 * time.Hour, wantID: 40},
+		{name: "NegativeLookbackClampedToZero", agent: config.DefaultStack, lookback: -time.Hour, wantID: 50},
+		{name: "VeryLongLookbackReturnsZero", agent: config.DefaultStack, lookback: 72 * time.Hour, wantID: 0},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store := &SQLStore{}
+			if !tc.nilDB {
+				db := newTestDB(t)
+				if !tc.empty {
+					seedConversationRows(t, db, fixture...)
+				}
+				execSQL(t, db, tc.sabotage)
+				store = NewSQLStore(db)
+			}
+			got, err := store.GetConversationSeedRowID(context.Background(), tc.agent, tc.lookback)
+			assertSQLStoreErr(t, err, tc.wantErr, nil)
+			if tc.wantErr {
+				return
+			}
+			assert.Equal(t, tc.wantID, got)
+		})
+	}
+}
