@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"strconv"
@@ -207,6 +208,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/admin/consolidate-edges", s.handleAdminConsolidateEdges)
 	mux.HandleFunc("/admin/consolidate-entities", s.handleAdminConsolidateEntities)
 	mux.HandleFunc("/admin/consolidate-entity-facts", s.handleAdminConsolidateEntityFacts)
+	mux.HandleFunc("/admin/prune-entity-facts", s.handleAdminPruneEntityFacts)
 	mux.HandleFunc("/facts", s.handleFacts)
 	mux.HandleFunc("/entities/match", s.handleEntitiesMatch)
 	mux.HandleFunc("/entities/graph", s.handleEntitiesGraph)
@@ -474,6 +476,65 @@ func (s *Server) handleAdminConsolidateEntityFacts(w http.ResponseWriter, r *htt
 			MergedEntityFacts: count,
 		}, nil
 	})
+}
+
+func (s *Server) handleAdminPruneEntityFacts(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+		return
+	}
+
+	if !s.authorizeMemories(w, r, "update") {
+		return
+	}
+
+	if s.handler == nil || s.handler.store == nil || s.llmClient == nil {
+		http.Error(w, `{"error":"entity fact pruning is not configured"}`, http.StatusServiceUnavailable)
+		return
+	}
+
+	var req PruneEntityFactsRequest
+	if r.Body != nil && r.ContentLength != 0 {
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, http.ErrBodyReadAfterClose) && !errors.Is(err, io.EOF) {
+			http.Error(w, `{"error":"invalid JSON body"}`, http.StatusBadRequest)
+			return
+		}
+	}
+
+	dryRun := true
+	if req.DryRun != nil {
+		dryRun = *req.DryRun
+	}
+
+	res, err := PruneEntityFacts(r.Context(), s.handler.store, s.llmClient, PruneEntityFactsOptions{
+		DryRun:      dryRun,
+		EntityID:    req.EntityID,
+		EntityName:  req.EntityName,
+		BatchSize:   req.BatchSize,
+		MaxFacts:    req.MaxFacts,
+		Offset:      req.Offset,
+		SampleLimit: req.SampleLimit,
+	})
+	if err != nil {
+		log.Printf("[coven] admin prune entity facts error: %v", err)
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusInternalServerError)
+		if encErr := json.NewEncoder(w).Encode(struct {
+			PruneEntityFactsResult
+
+			Error string `json:"error"`
+		}{
+			PruneEntityFactsResult: res,
+			Error:                  err.Error(),
+		}); encErr != nil {
+			log.Printf("[coven] json encode error: %v", encErr)
+		}
+		return
+	}
+
+	writeJSON(w, res)
 }
 
 type backfillEndpoint[StartReq, Resp any] struct {
