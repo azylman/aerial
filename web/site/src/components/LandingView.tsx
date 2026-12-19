@@ -274,14 +274,14 @@ export function LandingView() {
         ))}
       </div>
 
-      {/* Interactive Use-Case Gallery */}
-      <section className="landing-section" id="use-cases" data-testid="section-use-cases">
-        <UseCaseGallery />
-      </section>
-
       {/* Filterable Competitor Comparison Matrix */}
       <section className="landing-section" id="comparison" data-testid="section-comparison">
         <ComparisonMatrix />
+      </section>
+
+      {/* Interactive Use-Case Gallery */}
+      <section className="landing-section" id="use-cases" data-testid="section-use-cases">
+        <UseCaseGallery />
       </section>
 
       {/* Interactive Factory Stepper */}
