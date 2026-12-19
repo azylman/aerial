@@ -16,18 +16,17 @@ import (
 )
 
 const (
-	maxProvenanceDepth               = 10
-	maxFactsPerEntitySnapshot        = 5
-	maxFactsPerEntityMatch           = 10
-	maxFactsPerEntityQuery           = 50
-	maxFactsPerEntityQueryCap        = 100
-	defaultUnembeddedBatchLimit      = 100
-	maxEdgesPerEntityMatch           = 12
-	maxEdgeNotesRunes                = 160
-	minMatchTermRunes                = 2
-	defaultEntityQueryLimit          = 10
-	maxEntityQueryLimit              = 50
-	entityFactSemanticDedupThreshold = 0.88
+	maxProvenanceDepth          = 10
+	maxFactsPerEntitySnapshot   = 5
+	maxFactsPerEntityMatch      = 10
+	maxFactsPerEntityQuery      = 50
+	maxFactsPerEntityQueryCap   = 100
+	defaultUnembeddedBatchLimit = 100
+	maxEdgesPerEntityMatch      = 12
+	maxEdgeNotesRunes           = 160
+	minMatchTermRunes           = 2
+	defaultEntityQueryLimit     = 10
+	maxEntityQueryLimit         = 50
 )
 
 var symmetricEntityRelations = map[string]struct{}{
@@ -538,7 +537,7 @@ func (s *SQLStore) upsertEntityFacts(ctx context.Context, nameToID map[string]in
 				 WHERE entity_id = $1 AND embedding IS NOT NULL AND (1.0 - (embedding <=> $2)) >= $3
 				 ORDER BY embedding <=> $2 ASC, updated_at DESC, id DESC
 				 LIMIT 1`,
-				entID, emb.V, entityFactSemanticDedupThreshold,
+				entID, emb.V, FactSemanticReinforceThreshold,
 			).Scan(&existingID)
 		}
 		if findErr == nil {

@@ -11,6 +11,14 @@ import (
 	"github.com/samber/oops"
 )
 
+// Shared write-time semantic reconciliation similarity thresholds for facts and entity_facts.
+const (
+	FactSemanticReinforceThreshold = 0.88
+	FactTier3MinSimilarity         = 0.60
+
+	defaultNearestEntityFactsLimit = 5
+)
+
 // ScoredEntityFactWithEmbedding holds a candidate entity fact, its optional vector embedding, and hybrid retrieval score.
 type ScoredEntityFactWithEmbedding struct {
 	Fact      EntityFact
@@ -84,6 +92,103 @@ func (s *SQLStore) UpdateEntityFactEmbedding(ctx context.Context, id int64, embe
 		return oops.In(errDomain).Errorf("invalid embedding dimension: expected %d, got %d", ExpectedEmbeddingDim, len(embedding))
 	}
 	return s.execExpectRow(ctx, "update entity fact embedding", `UPDATE entity_facts SET embedding = $1 WHERE id = $2`, ErrFactNotFound, pgvector.NewVector(embedding), id)
+}
+
+// FindNearestScoredEntityFacts resolves entityName read-only by case-insensitive canonical name
+// or alias and returns up to limit embedded entity_facts rows for that entity whose cosine
+// similarity to embedding is >= minSim, ordered by distance ASC, updated_at DESC, id DESC.
+func (s *SQLStore) FindNearestScoredEntityFacts(ctx context.Context, entityName string, embedding []float32, limit int, minSim float64) ([]ScoredFact, error) {
+	if err := s.checkDB(); err != nil {
+		return nil, err
+	}
+	trimmedName := strings.TrimSpace(entityName)
+	if trimmedName == "" {
+		return nil, oops.In(errDomain).New("entity name cannot be empty")
+	}
+	if len(embedding) != ExpectedEmbeddingDim {
+		return nil, oops.In(errDomain).Errorf("invalid embedding dimension: expected %d, got %d", ExpectedEmbeddingDim, len(embedding))
+	}
+	if limit <= 0 {
+		limit = defaultNearestEntityFactsLimit
+	}
+
+	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	const resolveEntitySQL = `SELECT id FROM (
+		SELECT id, 0 AS prio FROM entities WHERE LOWER(canonical_name) = LOWER($1)
+		UNION ALL
+		SELECT entity_id AS id, 1 AS prio FROM entity_aliases WHERE LOWER(alias) = LOWER($1)
+	) matches
+	ORDER BY prio ASC
+	LIMIT 1`
+
+	var entityID int64
+	err := s.db.QueryRowContext(queryCtx, resolveEntitySQL, trimmedName).Scan(&entityID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return []ScoredFact{}, nil
+	}
+	if err != nil {
+		return nil, oops.In(errDomain).With("entity_name", trimmedName).Wrapf(err, "failed to resolve entity id")
+	}
+
+	const query = `SELECT id, fact_text, source_thread_id, created_at, updated_at,
+		       (1.0 - (embedding <=> $2))::float8 AS similarity
+		FROM entity_facts
+		WHERE entity_id = $1
+		  AND embedding IS NOT NULL
+		  AND (1.0 - (embedding <=> $2)) >= $3
+		ORDER BY embedding <=> $2 ASC, updated_at DESC, id DESC
+		LIMIT $4`
+
+	results := make([]ScoredFact, 0)
+	if err := s.queryEachRow(queryCtx, "nearest scored entity facts", query, func(rows *sql.Rows) error {
+		var f Fact
+		var createdAt, updatedAt FactTime
+		var sim float64
+		if scanErr := rows.Scan(&f.ID, &f.FactText, &f.SourceThreadID, &createdAt, &updatedAt, &sim); scanErr != nil {
+			return scanErr
+		}
+		f.CreatedAt = createdAt.Time
+		f.LastReinforcedAt = updatedAt.Time
+		results = append(results, ScoredFact{
+			Fact:  f,
+			Score: sim,
+		})
+		return nil
+	}, entityID, pgvector.NewVector(embedding), minSim, limit); err != nil {
+		return nil, err
+	}
+	return results, nil
+}
+
+// UpdateEntityFact replaces an entity fact's text and optional embedding and refreshes updated_at.
+func (s *SQLStore) UpdateEntityFact(ctx context.Context, id int64, factText string, embedding []float32) error {
+	if id <= 0 {
+		return oops.In(errDomain).New("entity fact id must be positive")
+	}
+	trimmedText := strings.TrimSpace(factText)
+	if trimmedText == "" {
+		return oops.In(errDomain).New("entity fact text cannot be empty")
+	}
+	const query = `UPDATE entity_facts SET fact_text = $1, embedding = $2::vector(384), updated_at = NOW() WHERE id = $3`
+	return s.execExpectRow(ctx, "update entity fact", query, ErrFactNotFound, trimmedText, nullableVector(embedding), id)
+}
+
+// ReinforceEntityFact refreshes updated_at for an existing entity fact.
+func (s *SQLStore) ReinforceEntityFact(ctx context.Context, id int64) error {
+	if id <= 0 {
+		return oops.In(errDomain).New("entity fact id must be positive")
+	}
+	return s.execExpectRow(ctx, "reinforce entity fact", `UPDATE entity_facts SET updated_at = NOW() WHERE id = $1`, ErrFactNotFound, id)
+}
+
+// DeleteEntityFact removes an entity fact by ID.
+func (s *SQLStore) DeleteEntityFact(ctx context.Context, id int64) error {
+	if id <= 0 {
+		return oops.In(errDomain).New("entity fact id must be positive")
+	}
+	return s.execExpectRow(ctx, "delete entity fact", `DELETE FROM entity_facts WHERE id = $1`, ErrFactNotFound, id)
 }
 
 // ListEntityFactsWithEmbeddings returns all entity_facts rows that possess a non-NULL embedding.

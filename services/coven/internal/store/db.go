@@ -174,6 +174,10 @@ type Store interface {
 	ListEntitiesForConsolidation(ctx context.Context) ([]EntityConsolidationItem, error)
 	ListUnembeddedEntityFacts(ctx context.Context, limit int) ([]EntityFact, error)
 	UpdateEntityFactEmbedding(ctx context.Context, id int64, embedding []float32) error
+	FindNearestScoredEntityFacts(ctx context.Context, entityName string, embedding []float32, limit int, minSim float64) ([]ScoredFact, error)
+	UpdateEntityFact(ctx context.Context, id int64, factText string, embedding []float32) error
+	ReinforceEntityFact(ctx context.Context, id int64) error
+	DeleteEntityFact(ctx context.Context, id int64) error
 	ListEntityFactsWithEmbeddings(ctx context.Context) ([]ScoredEntityFactWithEmbedding, error)
 	MergeDuplicateEntities(ctx context.Context, keepID, dropID int64) error
 	MergeDuplicateEntityEdges(ctx context.Context, keepID int64, dropIDs []int64, mergedNotes string) error
@@ -723,7 +727,7 @@ func (s *SQLStore) FindNearestScoredFacts(ctx context.Context, embedding []float
 		limit = 5
 	}
 	if minSim <= 0 {
-		minSim = 0.60
+		minSim = FactTier3MinSimilarity
 	}
 	candidateLimit := max(limit*3, 15)
 	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
