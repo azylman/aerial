@@ -78,7 +78,7 @@ const defaultCanonicalCodexHooksJSON = `{
 }`
 
 // Default canonical hooks.json payload used when external file is absent.
-const defaultCanonicalHooksJSON = `{"share-guard":{"PreToolUse":[{"matcher":"replace_file_content|write_to_file|edit_file|write_file|run_command","hooks":[{"type":"command","command":"hook-guard share","timeout":5}]}]},"live-state-guard":{"PreToolUse":[{"matcher":"replace_file_content|write_to_file|edit_file|write_file|run_command","hooks":[{"type":"command","command":"hook-guard live-state","timeout":5}]}]},"schedule-guard":{"PreToolUse":[{"matcher":"schedule|run_command|manage_task|manage_subagents|view_file|read_file","hooks":[{"type":"command","command":"hook-guard schedule","timeout":5}]}]},"batch-guard":{"PreInvocation":[{"type":"command","command":"hook-guard pre-invocation","timeout":5}],"PreToolUse":[{"matcher":"view_file|read_file|replace_file_content|write_to_file|edit_file|write_file|run_command","hooks":[{"type":"command","command":"hook-guard batch","timeout":5}]}],"PostToolUse":[{"matcher":"replace_file_content|write_to_file|edit_file|write_file","hooks":[{"type":"command","command":"hook-guard post-batch","timeout":5}]}]},"search-guard":{"PreToolUse":[{"matcher":"run_command|call_mcp_tool","hooks":[{"type":"command","command":"hook-guard search","timeout":5}]}]},"commit-guard":{"PreToolUse":[{"matcher":"run_command|call_mcp_tool","hooks":[{"type":"command","command":"hook-guard commit","timeout":5}]}]},"trace-announce":{"PreToolUse":[{"matcher":"call_mcp_tool","hooks":[{"type":"command","command":"hook-guard trace","timeout":5}]}]}}`
+const defaultCanonicalHooksJSON = `{"share-guard":{"PreToolUse":[{"matcher":"replace_file_content|write_to_file|edit_file|write_file|run_command","hooks":[{"type":"command","command":"hook-guard share","timeout":5}]}]},"live-state-guard":{"PreToolUse":[{"matcher":"replace_file_content|write_to_file|edit_file|write_file|run_command","hooks":[{"type":"command","command":"hook-guard live-state","timeout":5}]}]},"schedule-guard":{"PreToolUse":[{"matcher":"schedule|run_command|manage_task|manage_subagents|view_file|read_file","hooks":[{"type":"command","command":"hook-guard schedule","timeout":5}]}]},"batch-guard":{"PreInvocation":[{"type":"command","command":"hook-guard pre-invocation","timeout":5}],"PreToolUse":[{"matcher":"view_file|read_file|replace_file_content|write_to_file|edit_file|write_file|run_command","hooks":[{"type":"command","command":"hook-guard batch","timeout":5}]}],"PostToolUse":[{"matcher":"replace_file_content|write_to_file|edit_file|write_file","hooks":[{"type":"command","command":"hook-guard post-batch","timeout":5}]}]},"search-guard":{"PreToolUse":[{"matcher":"run_command|call_mcp_tool","hooks":[{"type":"command","command":"hook-guard search","timeout":5}]}]},"commit-guard":{"PreToolUse":[{"matcher":"run_command|call_mcp_tool","hooks":[{"type":"command","command":"hook-guard commit","timeout":5}]}]},"tool-profile-guard":{"PreToolUse":[{"matcher":".*","hooks":[{"type":"command","command":"hook-guard tool-profile","timeout":5}]}]},"trace-announce":{"PreToolUse":[{"matcher":"call_mcp_tool","hooks":[{"type":"command","command":"hook-guard trace","timeout":5}]}]}}`
 
 // DefaultHooksSearchPaths defines priority search roots for hook assets.
 var DefaultHooksSearchPaths = []string{
@@ -233,6 +233,46 @@ func (p *Provisioner) provisionTargetMuseHooks(museConfigDir string) {
 	}
 }
 
+func (p *Provisioner) resolveHooksSource() (string, string) {
+	hooksDir := resolveDir(p.hooksDir, DefaultHooksSearchPaths)
+	if fi, err := os.Stat(hooksDir); err != nil || !fi.IsDir() {
+		hooksDir = ""
+	}
+	hooksJSONContent := defaultCanonicalHooksJSON
+	if hooksDir != "" {
+		sourceHooksJSON := filepath.Join(hooksDir, "hooks.json")
+		if data, err := os.ReadFile(sourceHooksJSON); err == nil && strings.TrimSpace(string(data)) != "" {
+			hooksJSONContent = string(data)
+		}
+	}
+	return hooksJSONContent, hooksDir
+}
+
+func (p *Provisioner) syncHooksForHome(home, hooksJSONContent, hooksDir string) {
+	p.provisionTargetHooks(filepath.Join(home, ".gemini"), hooksJSONContent, hooksDir)
+	p.provisionTargetClaudeSettings(filepath.Join(home, ".claude"))
+	p.provisionTargetCodexHooks(filepath.Join(home, ".codex"))
+	p.provisionTargetMuseHooks(filepath.Join(home, ".config", "muse"))
+}
+
+func (p *Provisioner) profileRuntimeHomes() []string {
+	if p.dataDir == "" {
+		return nil
+	}
+	runtimesDir := filepath.Join(p.dataDir, "runtimes")
+	entries, err := os.ReadDir(runtimesDir)
+	if err != nil {
+		return nil
+	}
+	var homes []string
+	for _, entry := range entries {
+		if entry.IsDir() && strings.HasPrefix(entry.Name(), ProfileRuntimePrefix) {
+			homes = append(homes, filepath.Join(runtimesDir, entry.Name()))
+		}
+	}
+	return homes
+}
+
 // SyncHooks provisions hooks.json and executable hook scripts into primary ~/.gemini and all runtime targets.
 func (p *Provisioner) SyncHooks() error {
 	if p == nil || p.homeDir == "" {
@@ -242,60 +282,19 @@ func (p *Provisioner) SyncHooks() error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	// 1. Locate source hooks directory and read hooks.json
-	hooksDir := resolveDir(p.hooksDir, DefaultHooksSearchPaths)
-	if fi, err := os.Stat(hooksDir); err != nil || !fi.IsDir() {
-		hooksDir = ""
-	}
+	hooksJSONContent, hooksDir := p.resolveHooksSource()
 
-	hooksJSONContent := defaultCanonicalHooksJSON
-	if hooksDir != "" {
-		sourceHooksJSON := filepath.Join(hooksDir, "hooks.json")
-		if data, err := os.ReadFile(sourceHooksJSON); err == nil && strings.TrimSpace(string(data)) != "" {
-			hooksJSONContent = string(data)
-		}
-	}
-
-	// 2. Identify all target gemini roots
-	targetRoots := []string{
-		filepath.Join(p.homeDir, ".gemini"),
-	}
-
+	homes := []string{p.homeDir}
 	if p.dataDir != "" {
 		for _, target := range allRuntimeTargets {
-			targetRoots = append(targetRoots, filepath.Join(p.runtimeHomeDir(target), ".gemini"))
+			homes = append(homes, p.runtimeHomeDir(target))
 		}
+		homes = append(homes, p.profileRuntimeHomes()...)
+	}
+	for _, home := range homes {
+		p.syncHooksForHome(home, hooksJSONContent, hooksDir)
 	}
 
-	// 3. Provision hooks into each target root
-	for _, targetGemini := range targetRoots {
-		p.provisionTargetHooks(targetGemini, hooksJSONContent, hooksDir)
-	}
-
-	// 4. Provision Claude settings.json into primary ~/.claude and each runtime target ~/.claude
-	p.provisionTargetClaudeSettings(filepath.Join(p.homeDir, ".claude"))
-	if p.dataDir != "" {
-		for _, target := range allRuntimeTargets {
-			p.provisionTargetClaudeSettings(filepath.Join(p.runtimeHomeDir(target), ".claude"))
-		}
-	}
-
-	// 5. Provision Codex hooks.json into primary ~/.codex and each runtime target ~/.codex
-	p.provisionTargetCodexHooks(filepath.Join(p.homeDir, ".codex"))
-	if p.dataDir != "" {
-		for _, target := range allRuntimeTargets {
-			p.provisionTargetCodexHooks(filepath.Join(p.runtimeHomeDir(target), ".codex"))
-		}
-	}
-
-	// 6. Provision Muse settings.json hooks into primary ~/.config/muse and each runtime target ~/.config/muse
-	p.provisionTargetMuseHooks(filepath.Join(p.homeDir, ".config", "muse"))
-	if p.dataDir != "" {
-		for _, target := range allRuntimeTargets {
-			p.provisionTargetMuseHooks(filepath.Join(p.runtimeHomeDir(target), ".config", "muse"))
-		}
-	}
-
-	log.Printf("[Env] Synchronized lifecycle hooks across %d runtime targets", len(targetRoots))
+	log.Printf("[Env] Synchronized lifecycle hooks across %d runtime targets", len(homes))
 	return nil
 }

@@ -104,6 +104,7 @@ go_test(
         "store_fixture_test.go",
         "test_helpers_test.go",
         "test_leased_pool_test.go",
+        "tool_profile_test.go",
         "transcript_publish_test.go",
         "turn_attempt_test.go",
         "turn_contract_test.go",

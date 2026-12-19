@@ -1428,3 +1428,26 @@ func TestUnifiedProcessPool_ReapIdleMixedExemptAndNonExempt(t *testing.T) {
 	assert.False(t, evictableExists, "non-exempt target should be evicted past MaxIdle")
 	assert.Equal(t, StateClosed, evictableDaemon.State(), "evicted daemon should be closed")
 }
+
+func TestUnifiedProcessPool_CloneConfig(t *testing.T) {
+	t.Parallel()
+	pool := NewUnifiedProcessPool(PoolConfig{
+		GeminiHomeDir:    "/tmp/discord",
+		Env:              []string{"A=1"},
+		ExtraEnv:         []string{"B=2"},
+		PrewarmedTargets: []string{"t1"},
+	}, &MockDaemonSpawner{})
+	defer func() {
+		assert.NoError(t, pool.Close())
+	}()
+
+	cloned := pool.CloneConfig()
+	cloned.Env[0] = "MUTATED=1"
+	cloned.ExtraEnv[0] = "MUTATED=2"
+	cloned.PrewarmedTargets[0] = "mutated"
+
+	again := pool.CloneConfig()
+	assert.Equal(t, []string{"A=1"}, again.Env)
+	assert.Equal(t, []string{"B=2"}, again.ExtraEnv)
+	assert.Equal(t, []string{"t1"}, again.PrewarmedTargets)
+}

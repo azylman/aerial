@@ -2,10 +2,21 @@ package runner
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"sync"
 
 	"go.opentelemetry.io/otel/trace"
 )
+
+// ErrActiveTurnNotFound reports that no active turn matched the lookup key.
+var ErrActiveTurnNotFound = errors.New("active turn not found")
+
+// ErrEscalationTargetMissing reports that the matched active turn has no pre-bound escalation target ID.
+var ErrEscalationTargetMissing = errors.New("active turn has no pre-bound escalation target")
+
+// ErrAlreadyEscalated reports that the active turn has already claimed its single escalation call.
+var ErrAlreadyEscalated = errors.New("escalation already claimed for this turn")
 
 // ActiveTurn identifies the daemon process executing a turn.
 type ActiveTurn struct {
@@ -13,6 +24,8 @@ type ActiveTurn struct {
 	DaemonID string
 	// Target is the runtime home (discord, voice, ephemeral) whose MCP config the daemon reads.
 	Target string
+	// TargetID is the pre-bound Discord channel/thread ID allowed for escalate_to_discord.
+	TargetID string
 	// ConversationID is the agy conversation / Claude session the daemon is serving, when known.
 	ConversationID string
 	// Agent is the agent name executing the turn (e.g. "eri").
@@ -53,6 +66,7 @@ type activeTurnEntry struct {
 	sc        trace.SpanContext
 	tools     ToolSpanSource   // the executing attempt's tool spans; nil until attached
 	checklist ChecklistHandler // optional progress checklist handler; nil until attached
+	escalated bool             // true once escalate_to_discord has been claimed for this turn
 }
 
 // ActiveTurnRegistry maps daemons to the span context of the turn they are executing and to
@@ -129,6 +143,92 @@ func (r *ActiveTurnRegistry) ChecklistHandlerByTurnID(turnID string) ChecklistHa
 		}
 	}
 	return nil
+}
+
+// ClaimEscalation atomically claims the single allowed escalation for daemonID's active turn,
+// returning its pre-bound TargetID and TurnID. Missing turns return ErrActiveTurnNotFound, turns
+// without a pre-bound TargetID return ErrEscalationTargetMissing without consuming the claim, and
+// subsequent claims on the same turn return ErrAlreadyEscalated.
+func (r *ActiveTurnRegistry) ClaimEscalation(daemonID string) (targetID, turnID string, err error) {
+	if r == nil || daemonID == "" {
+		return "", "", ErrActiveTurnNotFound
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e, ok := r.entries[daemonID]
+	if !ok {
+		return "", "", ErrActiveTurnNotFound
+	}
+	targetID = strings.TrimSpace(e.turn.TargetID)
+	if targetID == "" {
+		return "", e.turn.TurnID, ErrEscalationTargetMissing
+	}
+	if e.escalated {
+		return "", e.turn.TurnID, ErrAlreadyEscalated
+	}
+	e.escalated = true
+	r.entries[daemonID] = e
+	return targetID, e.turn.TurnID, nil
+}
+
+// ClaimEscalationByTurnID atomically claims the single allowed escalation for the active turn
+// matching turnID, returning its pre-bound TargetID. Missing turns return ErrActiveTurnNotFound,
+// turns without a pre-bound TargetID return ErrEscalationTargetMissing without consuming the claim,
+// and subsequent claims on the same turn return ErrAlreadyEscalated.
+func (r *ActiveTurnRegistry) ClaimEscalationByTurnID(turnID string) (targetID string, err error) {
+	if r == nil || turnID == "" {
+		return "", ErrActiveTurnNotFound
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for daemonID, e := range r.entries {
+		if e.turn.TurnID != turnID {
+			continue
+		}
+		targetID = strings.TrimSpace(e.turn.TargetID)
+		if targetID == "" {
+			return "", ErrEscalationTargetMissing
+		}
+		if e.escalated {
+			return "", ErrAlreadyEscalated
+		}
+		e.escalated = true
+		r.entries[daemonID] = e
+		return targetID, nil
+	}
+	return "", ErrActiveTurnNotFound
+}
+
+// ReleaseEscalation resets the escalation claim for daemonID's active turn after a failed enqueue
+// so the caller can retry safely under the same deterministic idempotency key.
+func (r *ActiveTurnRegistry) ReleaseEscalation(daemonID string) {
+	if r == nil || daemonID == "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if e, ok := r.entries[daemonID]; ok {
+		e.escalated = false
+		r.entries[daemonID] = e
+	}
+}
+
+// ReleaseEscalationByTurnID resets the escalation claim for the active turn matching turnID after
+// a failed enqueue so the caller can retry safely under the same deterministic idempotency key.
+func (r *ActiveTurnRegistry) ReleaseEscalationByTurnID(turnID string) {
+	if r == nil || turnID == "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for daemonID, e := range r.entries {
+		if e.turn.TurnID != turnID {
+			continue
+		}
+		e.escalated = false
+		r.entries[daemonID] = e
+		return
+	}
 }
 
 // ToolSpan claims the execute_tool span behind an MCP request from daemonID (see

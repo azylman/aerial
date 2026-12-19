@@ -850,7 +850,7 @@ func TestApplyExtractedEntityUpdates(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			s := store.NewSQLStore(newTestDB(t))
-			err := applyExtractedEntityUpdates(t.Context(), s, nil, "thread-dream-7", "aerial", tc.updates)
+			err := applyExtractedEntityUpdates(t.Context(), s, nil, nil, "thread-dream-7", "aerial", tc.updates)
 			require.NoError(t, err)
 
 			matched, err := s.MatchEntitiesInText(t.Context(), "Tell me about Dr. Patel")
@@ -1004,7 +1004,7 @@ func TestApplyExtractedEntityUpdates_StoreError(t *testing.T) {
 	s := store.NewSQLStore(db)
 	require.NoError(t, db.Close())
 
-	err := applyExtractedEntityUpdates(t.Context(), s, nil, "thread-err", "aerial", []ExtractedEntityUpdate{
+	err := applyExtractedEntityUpdates(t.Context(), s, nil, nil, "thread-err", "aerial", []ExtractedEntityUpdate{
 		{CanonicalName: "Dr. Patel", Kind: "doctor"},
 	})
 	require.Error(t, err)
@@ -1017,7 +1017,7 @@ func TestApplyExtractedEntityUpdates_EmbedsFactsBeforeUpsert(t *testing.T) {
 	emb := angleEmbedding(15)
 	mockOllama := &MockOllamaClient{embedding: emb}
 
-	err := applyExtractedEntityUpdates(t.Context(), s, mockOllama, "thread-embed-1", "aerial", []ExtractedEntityUpdate{
+	err := applyExtractedEntityUpdates(t.Context(), s, mockOllama, nil, "thread-embed-1", "aerial", []ExtractedEntityUpdate{
 		{
 			CanonicalName: "Dr. Patel",
 			Kind:          "doctor",
@@ -1037,7 +1037,7 @@ func TestApplyExtractedEntityUpdates_EmbedsFactsBeforeUpsert(t *testing.T) {
 
 	// Fail-open when Ollama returns an error: fact is still stored unembedded.
 	errOllama := &MockOllamaClient{err: errors.New("ollama unavailable")}
-	err = applyExtractedEntityUpdates(t.Context(), s, errOllama, "thread-embed-2", "aerial", []ExtractedEntityUpdate{
+	err = applyExtractedEntityUpdates(t.Context(), s, errOllama, nil, "thread-embed-2", "aerial", []ExtractedEntityUpdate{
 		{
 			CanonicalName: "Dr. Patel",
 			Kind:          "doctor",

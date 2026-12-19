@@ -107,3 +107,16 @@ func FormatTurnEnvFileContent(targetID, vanadisChunkID string, saTokenPath ...st
 
 	return sb.String()
 }
+
+// FormatToolProfileEnvLines formats shell export or unset statements for ERI_TOOL_PROFILE and
+// ERI_TOOL_PROFILE_ALLOWED so non-interactive subshells spawned inside a turn enforce the exact
+// active profile allowlist and never inherit stale profile settings across turns.
+func FormatToolProfileEnvLines(toolProfile, allowedTools string) string {
+	cleanProfile := strings.TrimSpace(toolProfile)
+	if cleanProfile == "" {
+		return "unset ERI_TOOL_PROFILE\nunset ERI_TOOL_PROFILE_ALLOWED\n"
+	}
+	escapedProfile := strings.ReplaceAll(cleanProfile, "'", `'\''`)
+	escapedAllowed := strings.ReplaceAll(strings.TrimSpace(allowedTools), "'", `'\''`)
+	return "export ERI_TOOL_PROFILE='" + escapedProfile + "'\nexport ERI_TOOL_PROFILE_ALLOWED='" + escapedAllowed + "'\n"
+}

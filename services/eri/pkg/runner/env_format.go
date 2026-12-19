@@ -15,6 +15,7 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/eri/pkg/session"
 )
@@ -52,7 +53,11 @@ type AgyEnvInput struct {
 	// BAGGAGE), per the OpenTelemetry environment-variable carrier spec. Keys are uppercased;
 	// entries with empty values are skipped. Inherited copies are always stripped first.
 	TraceEnv map[string]string
-	ExtraEnv []string
+	// ToolProfile and ToolProfileAllowed configure ERI_TOOL_PROFILE and ERI_TOOL_PROFILE_ALLOWED
+	// for isolated profile daemons. Inherited copies are always stripped first.
+	ToolProfile        string
+	ToolProfileAllowed string
+	ExtraEnv           []string
 }
 
 func filterEnvKeys(env []string, excluded ...string) []string {
@@ -197,7 +202,7 @@ func appendTraceEnv(env []string, traceEnv map[string]string) []string {
 }
 
 func filterVanadisChunkEnv(env []string) []string {
-	return filterEnvKeys(env, "AERIAL_VANADIS_CHUNK_ID", "VANADIS_CHUNK_ID", "AERIAL_TARGET_ID")
+	return filterEnvKeys(env, "AERIAL_VANADIS_CHUNK_ID", "VANADIS_CHUNK_ID", "AERIAL_TARGET_ID", eriwire.EnvToolProfile, eriwire.EnvToolProfileAllowed)
 }
 
 // NormalizeEnvTargetID normalizes a daemon target key for the AERIAL_TARGET_ID
@@ -251,6 +256,9 @@ func BuildAgyEnv(input AgyEnvInput) []string {
 	}
 	if tz := strings.TrimSpace(input.Timezone); tz != "" {
 		cmdEnv = append(cmdEnv, "TZ="+tz)
+	}
+	if tp := strings.TrimSpace(input.ToolProfile); tp != "" {
+		cmdEnv = append(cmdEnv, eriwire.EnvToolProfile+"="+tp, eriwire.EnvToolProfileAllowed+"="+strings.TrimSpace(input.ToolProfileAllowed))
 	}
 	cmdEnv = append(cmdEnv, mcpTraceEnv(input.MCPProxyPort, input.DaemonID)...)
 	cmdEnv = append(cmdEnv, claudeOTelEnv(input.Engine, input.MCPProxyPort, input.DaemonID)...)
