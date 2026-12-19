@@ -1202,4 +1202,214 @@ describe('DiscordStep', () => {
     expect((screen.getByRole('button', { name: 'Verify' }) as HTMLButtonElement).disabled).toBe(false);
     expect(screen.getByText('Message Content Intent enabled')).toBeTruthy();
   });
+
+  it('sends POST saveDiscordChannel on select and manual Save, keeps lookup GET read-only, and surfaces save errors', async () => {
+    useWizardStore.setState({
+      status: {
+        mode: 'day2',
+        configured_keys: { DISCORD_BOT_TOKEN: true },
+        discord_bot: {
+          id: '123',
+          username: 'aerial_bot',
+          global_name: 'Aerial Bot',
+          message_content_intent: true,
+        },
+      },
+    });
+    let failSave = false;
+    const calls: Array<{ method: string; url: string; body: string; setupHeader: string | null }> = [];
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const method = init?.method ?? 'GET';
+      const headers = new Headers(init?.headers);
+      calls.push({
+        method,
+        url,
+        body: String(init?.body ?? ''),
+        setupHeader: headers.get('X-Aerial-Setup'),
+      });
+      if (url.endsWith('/discord/channels')) {
+        return new Response(
+          JSON.stringify({
+            channels: [
+              { id: '100000000000000001', name: 'general', guild_id: 'g1', guild_name: 'Asticassia' },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/discord/channel/')) {
+        if (method === 'POST' && failSave) {
+          return new Response(JSON.stringify({ error: 'failed to open channel PR' }), { status: 502 });
+        }
+        const id = url.split('/').pop() ?? '';
+        return new Response(
+          JSON.stringify({
+            id,
+            name: id === '100000000000000001' ? 'general' : 'manual-room',
+            guild_id: 'g1',
+            guild_name: 'Asticassia',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<DiscordStep />);
+
+    // Manual typing triggers read-only GET only (never POST).
+    fireEvent.change(screen.getByLabelText('Default Discord Channel ID'), {
+      target: { value: '200000000000000002' },
+    });
+    await waitFor(() => {
+      expect(screen.getByText('#manual-room in Asticassia')).toBeTruthy();
+    });
+    expect(calls.filter((c) => c.url.includes('/discord/channel/') && c.method === 'POST')).toHaveLength(0);
+    expect(calls.some((c) => c.url.includes('/discord/channel/200000000000000002') && c.method === 'GET')).toBe(true);
+
+    // Explicit manual Save button sends POST with X-Aerial-Setup: 1.
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(
+        calls.some(
+          (c) =>
+            c.url.includes('/discord/channel/200000000000000002') &&
+            c.method === 'POST' &&
+            c.setupHeader === '1',
+        ),
+      ).toBe(true);
+    });
+
+    // Dropdown select sends POST and surfaces error banner when saving fails.
+    failSave = true;
+    const select = await screen.findByLabelText('Default Discord Channel');
+    fireEvent.change(select, { target: { value: '100000000000000001' } });
+    await waitFor(() => {
+      expect(screen.getByText('failed to open channel PR')).toBeTruthy();
+    });
+    expect(
+      calls.some(
+        (c) =>
+          c.url.includes('/discord/channel/100000000000000001') &&
+          c.method === 'POST' &&
+          c.setupHeader === '1',
+      ),
+    ).toBe(true);
+  });
+
+  it('passes confirm_replace true on replace verify and omits it on initial verify', async () => {
+    const verifyBodies: Array<Record<string, unknown>> = [];
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/discord/verify')) {
+        verifyBodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        return new Response(JSON.stringify({ id: '123', username: 'aerial_bot', message_content_intent: true }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ channels: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<DiscordStep />);
+    fireEvent.change(screen.getByLabelText('Discord Bot Token'), { target: { value: 'first-tok' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    await waitFor(() => {
+      expect(screen.getByText('Replace Discord bot token')).toBeTruthy();
+    });
+    expect(verifyBodies[0]).toEqual({ bot_token: 'first-tok' });
+
+    fireEvent.change(screen.getByLabelText('Discord Bot Token'), { target: { value: 'replacement-tok' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    await waitFor(() => {
+      expect(verifyBodies).toHaveLength(2);
+    });
+    expect(verifyBodies[1]).toEqual({ bot_token: 'replacement-tok', confirm_replace: true });
+  });
+
+  it('handles save loading state, stale save responses, non-Error rejections, and first-boot close on save', async () => {
+    const saveResolvers: Array<{ resolve: (v: { id: string; name: string }) => void; reject: (e: unknown) => void }> = [];
+    const saveDiscordChannel = vi.fn(
+      () =>
+        new Promise<{ id: string; name: string }>((resolve, reject) => {
+          saveResolvers.push({ resolve, reject });
+        }),
+    );
+    const baseClient = createApiClient({
+      fetchImpl: vi.fn<typeof fetch>(async (input) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.endsWith('/discord/channels')) {
+          return new Response(
+            JSON.stringify({
+              channels: [
+                { id: '100000000000000001', name: 'general' },
+                { id: '100000000000000002', name: 'ops' },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({ id: '100000000000000001', name: 'general' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+    });
+    useWizardStore.setState({
+      status: {
+        mode: 'first_boot',
+        configured_keys: { DISCORD_BOT_TOKEN: true },
+        discord_bot: { id: '123', username: 'aerial_bot', message_content_intent: true },
+      },
+      apiClient: { ...baseClient, saveDiscordChannel },
+    });
+
+    render(<DiscordStep />);
+    const select = await screen.findByLabelText('Default Discord Channel');
+
+    // First selection in first_boot triggers a save; reopen editor to verify in-flight Saving… and stale handling.
+    fireEvent.change(select, { target: { value: '100000000000000001' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    const openSelect = await screen.findByLabelText('Default Discord Channel');
+    fireEvent.change(openSelect, { target: { value: '100000000000000002' } });
+    expect(screen.getByRole('button', { name: 'Saving…' })).toBeTruthy();
+    expect(saveResolvers).toHaveLength(2);
+
+    // Resolve stale first request -> ignored.
+    saveResolvers[0]!.resolve({ id: '100000000000000001', name: 'stale' });
+    await act(async () => {});
+    expect(screen.queryByText('#stale')).toBeNull();
+
+    // Resolve latest request -> closes first-boot editor.
+    saveResolvers[1]!.resolve({ id: '100000000000000002', name: 'ops' });
+    await waitFor(() => {
+      expect(screen.getByText('#ops')).toBeTruthy();
+    });
+    expect(screen.queryByLabelText('Default Discord Channel')).toBeNull();
+
+    // Reopen and trigger a non-Error rejection to verify fallback message.
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    const manualSaveBtn = screen.getByRole('button', { name: 'Save' });
+    fireEvent.click(manualSaveBtn);
+    saveResolvers[2]!.reject('boom');
+    await waitFor(() => {
+      expect(screen.getByText('Unable to save default Discord channel.')).toBeTruthy();
+    });
+
+    // Trigger two overlapping saves and reject the stale one -> error ignored.
+    const reopenedSelect = await screen.findByLabelText('Default Discord Channel');
+    fireEvent.change(reopenedSelect, { target: { value: '100000000000000001' } });
+    fireEvent.change(reopenedSelect, { target: { value: '100000000000000002' } });
+    saveResolvers[3]!.reject(new Error('stale error'));
+    saveResolvers[4]!.resolve({ id: '100000000000000002', name: 'ops' });
+    await waitFor(() => {
+      expect(screen.queryByText('stale error')).toBeNull();
+    });
+  });
 });

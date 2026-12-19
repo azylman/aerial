@@ -139,6 +139,7 @@ export default function DiscordStep() {
   const [channelLookup, setChannelLookup] = useState<ChannelLookupState>({ kind: 'idle' });
   const [lookupNonce, setLookupNonce] = useState(0);
   const [channelEditorOpen, setChannelEditorOpen] = useState(false);
+  const [savingChannel, setSavingChannel] = useState(false);
   const [availableChannels, setAvailableChannels] = useState<DiscordChannelInfo[]>([]);
   const [channelsLoading, setChannelsLoading] = useState(false);
   const [channelsLoaded, setChannelsLoaded] = useState(false);
@@ -147,6 +148,7 @@ export default function DiscordStep() {
   const verifyingRef = useRef(false);
   const recheckSeqRef = useRef(0);
   const intentInFlightRef = useRef(false);
+  const persistChannelSeqRef = useRef(0);
   const lastAttemptedTokenRef = useRef('');
   const lastResolvedRef = useRef<{ id: string; nonce: number } | null>(null);
 
@@ -192,6 +194,26 @@ export default function DiscordStep() {
             ? 'Invite the bot to this channel and verify access to continue'
             : undefined;
 
+  const applyResolvedChannel = useCallback(
+    (info: DiscordChannelInfo, fallbackId: string, nonce: number) => {
+      const cleanName = info.name.trim().replace(/^#+/, '');
+      const guildName = info.guild_name?.trim() || undefined;
+      lastResolvedRef.current = { id: fallbackId, nonce };
+      setDiscordChannel({
+        id: info.id || fallbackId,
+        name: cleanName,
+        ...(info.guild_id ? { guild_id: info.guild_id } : {}),
+        ...(guildName ? { guild_name: guildName } : {}),
+      });
+      setChannelLookup({
+        kind: 'resolved',
+        name: cleanName,
+        ...(guildName ? { guildName } : {}),
+      });
+    },
+    [setDiscordChannel],
+  );
+
   useEffect(() => {
     if (!isConfigured || !hasValidChannelId) {
       lastResolvedRef.current = null;
@@ -224,20 +246,7 @@ export default function DiscordStep() {
         .resolveDiscordChannel(trimmedChannelId)
         .then((info) => {
           if (cancelled) return;
-          const cleanName = info.name.trim().replace(/^#+/, '');
-          const guildName = info.guild_name?.trim() || undefined;
-          lastResolvedRef.current = { id: trimmedChannelId, nonce: lookupNonce };
-          setDiscordChannel({
-            id: info.id || trimmedChannelId,
-            name: cleanName,
-            ...(info.guild_id ? { guild_id: info.guild_id } : {}),
-            ...(guildName ? { guild_name: guildName } : {}),
-          });
-          setChannelLookup({
-            kind: 'resolved',
-            name: cleanName,
-            ...(guildName ? { guildName } : {}),
-          });
+          applyResolvedChannel(info, trimmedChannelId, lookupNonce);
         })
         .catch(() => {
           if (cancelled) return;
@@ -260,7 +269,7 @@ export default function DiscordStep() {
     serverGuildName,
     apiClient,
     setDiscordChannelName,
-    setDiscordChannel,
+    applyResolvedChannel,
   ]);
 
   useEffect(() => {
@@ -374,6 +383,34 @@ export default function DiscordStep() {
     return groups;
   }, [availableChannels]);
 
+  const persistChannel = useCallback(
+    async (channelId: string, closeOnSuccess: boolean) => {
+      const trimmed = channelId.trim();
+      const seq = ++persistChannelSeqRef.current;
+      setSavingChannel(true);
+      setFeedback(null);
+      try {
+        const info = await apiClient.saveDiscordChannel(trimmed);
+        if (persistChannelSeqRef.current !== seq) return;
+        applyResolvedChannel(info, trimmed, lookupNonce);
+        if (closeOnSuccess) {
+          setChannelEditorOpen(false);
+        }
+      } catch (err: unknown) {
+        if (persistChannelSeqRef.current !== seq) return;
+        setFeedback({
+          variant: 'error',
+          message: err instanceof Error ? err.message : 'Unable to save default Discord channel.',
+        });
+      } finally {
+        if (persistChannelSeqRef.current === seq) {
+          setSavingChannel(false);
+        }
+      }
+    },
+    [apiClient, lookupNonce, applyResolvedChannel],
+  );
+
   const verifyToken = useCallback(
     async (rawToken: string) => {
       const trimmed = rawToken.trim();
@@ -388,7 +425,7 @@ export default function DiscordStep() {
       setVerifying(true);
       setFeedback(null);
       try {
-        const bot = await apiClient.verifyDiscord(trimmed);
+        const bot = await apiClient.verifyDiscord(trimmed, { confirmReplace: isConfigured });
         if (verifySeqRef.current !== seq) return;
         setVerifiedBot(bot);
         setTokenInput('');
@@ -420,7 +457,7 @@ export default function DiscordStep() {
         }
       }
     },
-    [apiClient, assistantName, setAssistantName, setAvatarUrl],
+    [apiClient, assistantName, isConfigured, setAssistantName, setAvatarUrl],
   );
 
   useEffect(() => {
@@ -491,16 +528,26 @@ export default function DiscordStep() {
         <label htmlFor="discord-channel-id">Default Discord Channel ID</label>
         <span className="hint-chip">Required</span>
       </div>
-      <input
-        id="discord-channel-id"
-        type="text"
-        inputMode="numeric"
-        required
-        value={discordChannelId}
-        onChange={(e) => setDiscordChannelId(e.target.value)}
-        placeholder="123456789012345678"
-        autoComplete="off"
-      />
+      <div className="input-action-row">
+        <input
+          id="discord-channel-id"
+          type="text"
+          inputMode="numeric"
+          required
+          value={discordChannelId}
+          onChange={(e) => setDiscordChannelId(e.target.value)}
+          placeholder="123456789012345678"
+          autoComplete="off"
+        />
+        <button
+          type="button"
+          className="btn btn-secondary"
+          disabled={!hasValidChannelId || savingChannel}
+          onClick={() => void persistChannel(trimmedChannelId, isFirstBoot)}
+        >
+          {savingChannel ? 'Saving…' : 'Save'}
+        </button>
+      </div>
     </>
   );
 
@@ -599,9 +646,7 @@ export default function DiscordStep() {
                   } else {
                     setDiscordChannelId(e.target.value);
                   }
-                  if (isFirstBoot) {
-                    setChannelEditorOpen(false);
-                  }
+                  void persistChannel(e.target.value, isFirstBoot);
                 }
               }}
             >

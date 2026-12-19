@@ -117,7 +117,11 @@ async function installApiMocks(page: Page): Promise<void> {
   });
 
   await page.route('**/api/discord/channel/*', async (route) => {
-    const url = new URL(route.request().url());
+    const req = route.request();
+    if (req.method() === 'POST') {
+      expect(req.headers()['x-aerial-setup']).toBe('1');
+    }
+    const url = new URL(req.url());
     const id = url.pathname.split('/').pop() ?? '123456789012345678';
     await route.fulfill({
       status: 200,

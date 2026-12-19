@@ -259,6 +259,7 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("POST /api/discord/verify", s.handleDiscordVerify)
 	apiMux.HandleFunc("GET /api/discord/channels", s.handleDiscordChannels)
 	apiMux.HandleFunc("GET /api/discord/channel/{id}", s.handleDiscordChannel)
+	apiMux.HandleFunc("POST /api/discord/channel/{id}", s.handleSaveDiscordChannel)
 	apiMux.HandleFunc("POST /api/github/manifest", s.handleGitHubManifest)
 	apiMux.HandleFunc("GET /api/github/callback", s.handleGitHubCallback)
 	apiMux.HandleFunc("GET /api/github/setup-callback", s.handleGitHubSetupCallback)
@@ -361,42 +362,6 @@ func (s *Server) fetchOAuthStatus(ctx context.Context, baseURL string) (any, err
 		return nil, err
 	}
 	return out, nil
-}
-
-func (s *Server) resolveDiscordBotIdentity(ctx context.Context, projectID string) (discordbot.BotIdentity, bool) {
-	tok := s.resolveStoredDiscordBotToken(ctx, projectID)
-	if tok == "" {
-		return discordbot.BotIdentity{}, false
-	}
-	s.mu.Lock()
-	if s.cachedDiscordBot != nil && s.cachedDiscordBotToken == tok &&
-		s.cachedDiscordBot.MessageContentIntent != nil && *s.cachedDiscordBot.MessageContentIntent {
-		id := *s.cachedDiscordBot
-		s.mu.Unlock()
-		return id, true
-	}
-	if s.cachedDiscordBotFailedToken == tok && time.Now().Before(s.cachedDiscordBotFailedUntil) {
-		s.mu.Unlock()
-		return discordbot.BotIdentity{}, false
-	}
-	s.mu.Unlock()
-
-	identity, err := s.deps.Discord.VerifyBotToken(ctx, tok)
-	if err != nil {
-		s.mu.Lock()
-		s.cachedDiscordBotFailedToken = tok
-		s.cachedDiscordBotFailedUntil = time.Now().Add(discordVerifyFailTTL)
-		s.mu.Unlock()
-		return discordbot.BotIdentity{}, false
-	}
-	s.mu.Lock()
-	copied := identity
-	s.cachedDiscordBot = &copied
-	s.cachedDiscordBotToken = tok
-	s.cachedDiscordBotFailedToken = ""
-	s.cachedDiscordBotFailedUntil = time.Time{}
-	s.mu.Unlock()
-	return identity, true
 }
 
 func (s *Server) handleGitHubManifest(w http.ResponseWriter, r *http.Request) {
