@@ -35,23 +35,23 @@ export const WORKS_WITH_GROUPS: readonly WorksWithGroup[] = [
 ] as const;
 
 export const PILLAR_CARDS: readonly PillarCard[] = [
-  { id: 'platform', title: 'Personal Application Platform', description: 'Declarative Kubernetes foundation for stateful apps, durable workflows, and unified telemetry.', specs: [
-    { id: 'storage-search', capability: 'Storage & Search', tech: 'Postgres 19 + pgvector', detail: 'App data, session state & hybrid semantic search' },
-    { id: 'workflows-events', capability: 'Workflows & Events', tech: 'Restate + NATS', detail: 'Crash-safe task replay, work queues & webhook fan-out' },
-    { id: 'gitops-secrets', capability: 'GitOps & Secrets', tech: 'Flux CD + Infisical', detail: 'Automatic deployment on merge & in-memory secret syncing' },
-    { id: 'observability', capability: 'Observability', tech: 'Victoria Stack + OTel', detail: 'Metrics, logs, traces & anomaly alerts with agent-queryable MCP' },
-  ] },
-  { id: 'factory', title: 'Autonomous Software Factory', description: 'Coordinated worker agents guided by domain skills for parallel coding, adversarial review, and self-healing delivery.', specs: [
-    { id: 'multi-agent-task-tracker', capability: 'Multi-Agent Task Tracker', tech: 'Vikunja', detail: 'Shared task list with atomic agent claims' },
-    { id: 'adversarial-review', capability: 'Multi-Stage Adversarial Review', tech: 'RoboRev', detail: 'Pre-PR subagent audits plus an independent CI code review panel' },
-    { id: 'dag-build-pipelines', capability: 'DAG Build Pipelines', tech: 'Restate + Skills', detail: 'Fans features out to parallel workers running RRSI-refined skills across repos' },
-    { id: 'ci-self-healing', capability: 'CI & Self-Healing', tech: 'GitHub Actions + Auto-Fix', detail: 'Autonomous branch fixes when CI or review fails' },
-  ] },
-  { id: 'agent', title: 'AI Agent', description: 'Always-on chat, room voice, and phone operator with browser tools and long-term memory.', specs: [
+  { id: 'agent', title: 'Daily-Driver Personal Agent', description: 'Always-on chat, room voice, and phone operator with cross-session memory, event watches, and browser tools.', specs: [
     { id: 'chat-voice-phone', capability: 'Chat, Voice & Phone', tech: 'Discord + Voice + Twilio', detail: 'Concurrent thread sessions, room audio & outbound phone calls' },
-    { id: 'cognitive-memory', capability: 'Cognitive Memory', tech: 'pgvector + Dreaming', detail: 'Cross-session fact extraction, reinforcement & dreaming consolidation' },
-    { id: 'proactive-schedules', capability: 'Proactive Schedules', tech: 'Durable Cron + Watches', detail: 'Recurring routines, silent API heartbeats & event triggers' },
+    { id: 'cognitive-memory', capability: 'Cross-Session Memory', tech: 'pgvector + Dreaming', detail: 'Cross-session fact extraction, reinforcement & dreaming consolidation' },
+    { id: 'proactive-schedules', capability: 'Schedules & Event Watches', tech: 'Durable Cron + Watches', detail: 'Recurring routines, silent API heartbeats & event triggers' },
     { id: 'web-errand-tools', capability: 'Web & Errand Tools', tech: 'Kernel + 1Password + Stripe', detail: 'Real browser sessions, scoped vault logins & one-time payment cards' },
+  ] },
+  { id: 'factory', title: 'Builds & Deploys Your Apps', description: 'Opens Pull Requests, runs tests and code review, and continuously deploys merged changes straight to your cluster.', specs: [
+    { id: 'multi-agent-task-tracker', capability: 'Shared Task List', tech: 'Vikunja', detail: 'Dependency-aware backlog with atomic agent claims' },
+    { id: 'adversarial-review', capability: 'Code Review & CI', tech: 'GitHub Actions + RoboRev', detail: 'Pre-PR subagent audits plus an independent CI code review panel' },
+    { id: 'dag-build-pipelines', capability: 'Parallel Multi-PR Builds', tech: 'Restate + Skills', detail: 'Splits large features into dependency-ordered PRs across your repos' },
+    { id: 'ci-self-healing', capability: 'Continuous Deploy & Auto-Fix', tech: 'Flux CD + Auto-Fix', detail: 'Deploys merged PRs automatically and patches branches when CI fails' },
+  ] },
+  { id: 'platform', title: 'Sandboxed Kubernetes & App Primitives', description: 'Agent tools run inside a managed cluster with read-only mounts, secret scrubbing, and batteries-included primitives.', specs: [
+    { id: 'storage-search', capability: 'Storage & Search', tech: 'Postgres 19 + pgvector', detail: 'App data, session state & hybrid semantic search' },
+    { id: 'workflows-events', capability: 'Workflows & Events', tech: 'Restate + NATS JetStream', detail: 'Crash-safe workflow orchestration, work queues & webhook fan-out' },
+    { id: 'gitops-secrets', capability: 'Sandboxing & Secrets', tech: 'Read-Only Mounts + Infisical', detail: 'Isolated container execution with in-memory secret syncing' },
+    { id: 'observability', capability: 'Built-in Observability', tech: 'Victoria Stack + OTel', detail: 'Metrics, logs, traces & alerts ready for Aerial and your own apps' },
   ] },
 ] as const;
 
@@ -185,12 +185,12 @@ export function LandingView() {
         <div className="hero-tag">
           <span>Apache-2.0 Open Source</span>
           <span>•</span>
-          <span>Self-Hosted on Kubernetes</span>
+          <span>Self-Hosted</span>
         </div>
-        <h1 className="hero-title">Personal Application Platform, Software Factory & AI Agent</h1>
+        <h1 className="hero-title">Your Personal AI Agent in Discord</h1>
         <p className="hero-subtitle">
-          A self-hosted platform where multiple AI agents manage everyday tasks, automate web and phone errands, and build and operate your own stateful apps.
-          Talk over Discord or voice to browse the web, schedule persistent routines, or dispatch parallel coding agents to ship multi-PR builds via push GitOps.
+          A self-hosted personal AI agent that lives in Discord (plus voice and phone calls) and runs on your own hardware.
+          Swap between Claude Code, Codex, Antigravity, or Muse to handle everyday errands, scheduled watches, and build, test, and deploy your own projects and agent tools.
         </p>
 
         {/* Quick-Install Terminal Pill */}

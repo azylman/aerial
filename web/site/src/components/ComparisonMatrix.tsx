@@ -54,7 +54,7 @@ export const AERIAL_LOOP_STAGES: readonly AerialLoopStage[] = [
   {
     step: 3,
     title: 'Build & Ship',
-    detail: 'Multi-repo PR DAGs, GitOps & CI auto-fix',
+    detail: 'Multi-repo PRs, continuous deploy & CI auto-fix',
   },
   {
     step: 4,
@@ -67,7 +67,7 @@ export function ComparisonMatrix() {
   return (
     <div className="comparison-container" data-testid="comparison-matrix">
       <div className="comparison-header">
-        <div className="section-eyebrow">Why One Platform</div>
+        <div className="section-eyebrow">Closing the Loop</div>
         <h2 className="section-title">Other tools stop halfway. Aerial closes the loop.</h2>
         <p className="section-subtitle">
           Most setups duct-tape a cluster, a coding agent, and a personal assistant—leaving you to bridge the gaps.
@@ -144,7 +144,7 @@ export function ComparisonMatrix() {
       <section className="comparison-aerial-loop" data-testid="comparison-aerial-loop">
         <div className="comparison-aerial-header">
           <span className="comparison-aerial-pill">AERIAL · CLOSED-LOOP</span>
-          <h3 className="comparison-aerial-headline">One self-hosted platform for everyday tasks and live infrastructure</h3>
+          <h3 className="comparison-aerial-headline">One self-hosted agent for everyday tasks and your own apps</h3>
         </div>
 
         <ol className="comparison-loop-stages">

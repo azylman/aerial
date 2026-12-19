@@ -153,7 +153,7 @@ describe('FactoryStepper Component', () => {
     expect(detail.textContent).toContain('Stage 4: CI & Adversarial Review');
 
     fireEvent.click(nextBtn);
-    expect(detail.textContent).toContain('Stage 5: Self-Healing & Push GitOps');
+    expect(detail.textContent).toContain('Stage 5: Continuous Deployment & Self-Healing');
     expect(nextBtn.hasAttribute('disabled')).toBe(true);
 
     // Navigate Backward: 5 -> 4
@@ -298,7 +298,7 @@ describe('ComparisonMatrix Component', () => {
 
     const loopCard = screen.getByTestId('comparison-aerial-loop');
     expect(loopCard.textContent).toContain('AERIAL · CLOSED-LOOP');
-    expect(loopCard.textContent).toContain('One self-hosted platform for everyday tasks and live infrastructure');
+    expect(loopCard.textContent).toContain('One self-hosted agent for everyday tasks and your own apps');
     expect(AERIAL_LOOP_STAGES).toHaveLength(4);
     for (const stage of AERIAL_LOOP_STAGES) {
       const stageEl = within(loopCard).getByTestId(`comparison-loop-stage-${stage.step}`);

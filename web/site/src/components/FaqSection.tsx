@@ -35,7 +35,7 @@ export const FAQ_ITEMS: readonly FaqItem[] = [
     id: 'why-kubernetes-restate',
     question: 'Why Kubernetes and Restate instead of Docker Compose and SQLite?',
     answer:
-      'Docker Compose loses in-flight multi-step workflows when processes crash or restart, whereas Restate provides durable execution backed by RocksDB. Kubernetes isolates decoupled services with declarative Gateway API routing and clean rollouts. PostgreSQL with pgvector handles concurrent multi-session memory storage without single-writer lock contention.',
+      'Two reasons: sandboxing and batteries-included app primitives. Running agent tools inside a managed Kubernetes cluster with read-only mounts and secret scrubbing keeps them off your host OS. At the same time, Restate (durable workflows), NATS JetStream (message broker), Postgres 19 with pgvector, Infisical secrets, and Victoria observability come wired out of the box—so the apps you build run on the exact same stack Aerial itself uses.',
   },
   {
     id: 'bring-your-own-repos',
