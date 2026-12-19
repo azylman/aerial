@@ -539,7 +539,7 @@ export function App() {
       {/* Site Footer */}
       <footer className="site-footer" role="contentinfo">
         <div className="footer-content">
-          <p>AERIAL // Personal Application Platform, Software Factory &amp; AI Agent — Apache-2.0</p>
+          <p>AERIAL // Self-Hosted Personal AI Agent in Discord — Apache-2.0</p>
           <div className="footer-links">
             <a href="#/" onClick={() => handleLandingNavClick()}>Overview</a>
             <a href="#/docs">Docs</a>

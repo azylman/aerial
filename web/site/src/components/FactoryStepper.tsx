@@ -72,7 +72,7 @@ export const FACTORY_STAGES: readonly FactoryStage[] = [
   },
   {
     id: 5,
-    title: 'Self-Healing & Push GitOps',
+    title: 'Continuous Deployment & Self-Healing',
     subtitle: 'Automatic deployment on merge or autonomous branch repair',
     component: 'Webhooks + Flux CD + Restate',
     whatHappens: [
@@ -149,8 +149,8 @@ export function FactoryStepper() {
   return (
     <div className="factory-stepper-container" data-testid="factory-stepper">
       <div className="factory-stepper-header">
-        <div className="section-eyebrow">Under the Hood · Software Factory</div>
-        <h2 className="section-title">The Autonomous Software Factory</h2>
+        <div className="section-eyebrow">Under the Hood · Build &amp; Deploy Pipeline</div>
+        <h2 className="section-title">How Code Changes Ship</h2>
         <p className="section-subtitle">
           Every code change moves through the same five-stage pipeline — powered by domain engineering skills
           from a shared task list to live Flux CD deployment, with automatic branch repair when CI or review fails.
