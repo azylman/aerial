@@ -122,6 +122,26 @@ type Message struct {
 	UpdatedAt    time.Time `json:"updated_at"`
 }
 
+// ConversationMessage represents a completed Discord message for channel-agnostic relationship extraction.
+// ResponseText is intentionally omitted to prevent self-echo loops.
+type ConversationMessage struct {
+	ID                string    `json:"id"`
+	RowID             int64     `json:"row_id,omitempty"`
+	ThreadID          string    `json:"thread_id"`
+	ChannelID         string    `json:"channel_id,omitempty"`
+	ChannelName       string    `json:"channel_name,omitempty"`
+	ThreadName        string    `json:"thread_name,omitempty"`
+	AuthorID          string    `json:"author_id,omitempty"`
+	AuthorName        string    `json:"author_name,omitempty"`
+	AuthorGlobalName  string    `json:"author_global_name,omitempty"`
+	AuthorBot         bool      `json:"author_bot,omitempty"`
+	IsAdmin           bool      `json:"is_admin,omitempty"`
+	ReplyingToAuthor  string    `json:"replying_to_author,omitempty"`
+	ReplyingToContent string    `json:"replying_to_content,omitempty"`
+	Content           string    `json:"content"`
+	CreatedAt         time.Time `json:"created_at"`
+}
+
 // IsExtractableAdminTurn returns true if the message is completed, from an admin, and has non-empty, non-bracket response text.
 func IsExtractableAdminTurn(m Message) bool {
 	if m.Status != "COMPLETED" || !m.IsAdmin {
@@ -174,6 +194,8 @@ type Store interface {
 	GetFactsPaginated(ctx context.Context, filter FactsFilter) (*FactsResult, error)
 	GetAllFactsWithEmbeddings(ctx context.Context) ([]ScoredFactWithEmbedding, error)
 	GetUnextractedAdminTurns(ctx context.Context, threadID string, limit int, agent ...string) ([]Message, error)
+	GetUnextractedConversationMessages(ctx context.Context, afterRowID int64, limit int, agent string, includeBots bool, excludedChannelIDs, excludedAuthorIDs []string) ([]ConversationMessage, error)
+	GetConversationSeedRowID(ctx context.Context, agent string, lookback time.Duration) (int64, error)
 	GetMaxMessageRowID(ctx context.Context, threadID string, agent ...string) (int64, error)
 	GetConversationFactWatermark(ctx context.Context, threadID string, agent ...string) (int64, *time.Time, error)
 	UpdateConversationFactWatermark(ctx context.Context, threadID string, maxRowID int64, agent ...string) error

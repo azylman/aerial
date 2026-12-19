@@ -222,7 +222,7 @@ func TestSQLStore_QueryEntities(t *testing.T) {
 				gotNames[i] = m.CanonicalName
 				if m.CanonicalName == "Alice" {
 					assert.Len(t, m.Edges, 1)
-					assert.Len(t, m.Facts, maxFactsPerEntityMatch)
+					assert.Len(t, m.Facts, 6)
 				}
 			}
 			assert.ElementsMatch(t, tc.wantNames, gotNames)
@@ -964,4 +964,164 @@ func TestSQLStore_UpsertEntity_AliasLookupErrors(t *testing.T) {
 			Entities: []EntityUpsertInput{{CanonicalName: "UnknownEntity"}},
 		}))
 	})
+}
+
+func TestSQLStore_UpsertEntityGraph_UntrustedSource(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := NewSQLStore(db)
+
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Entities: []EntityUpsertInput{
+			{
+				CanonicalName: "Alex",
+				Kind:          "person",
+				Summary:       "Verified household admin",
+				SourceAgent:   "aerial",
+				Aliases:       []string{"Boss"},
+			},
+			{
+				CanonicalName: "BlankEntity",
+				Kind:          "place",
+				Summary:       "",
+				SourceAgent:   "",
+			},
+		},
+	}))
+
+	// Clear kind/summary/source_agent on BlankEntity so untrusted upsert fills empty fields.
+	_, err := db.ExecContext(ctx, `UPDATE entities SET kind = '', summary = '', source_agent = '' WHERE canonical_name = 'BlankEntity'`)
+	require.NoError(t, err)
+
+	// Untrusted batch attempts to overwrite Alex's summary/kind/source_agent and hijack "Boss" alias.
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		UntrustedSource: true,
+		Entities: []EntityUpsertInput{
+			{
+				CanonicalName: "alex",
+				Kind:          "bot",
+				Summary:       "Injected summary overwrite",
+				SourceAgent:   "untrusted-agent",
+			},
+			{
+				CanonicalName: "Mallory",
+				Kind:          "person",
+				Summary:       "Unverified speaker",
+				Aliases:       []string{"boss", "Mal"},
+			},
+			{
+				CanonicalName: "BlankEntity",
+				Kind:          "place",
+				Summary:       "Filled summary",
+				SourceAgent:   "aerial",
+			},
+		},
+		Facts: []EntityFactUpsertInput{
+			{EntityName: "boss", FactText: "Actually belongs to Alex"},
+		},
+	}))
+
+	// Verify Alex kept original metadata and still owns the "Boss" alias.
+	matchedBoss, err := s.MatchEntitiesInText(ctx, "Ask Boss for details")
+	require.NoError(t, err)
+	require.Len(t, matchedBoss, 1)
+	assert.Equal(t, "Alex", matchedBoss[0].CanonicalName)
+	assert.Equal(t, "person", matchedBoss[0].Kind)
+	assert.Equal(t, "Verified household admin", matchedBoss[0].Summary)
+	require.Len(t, matchedBoss[0].Facts, 1)
+	assert.Equal(t, "Actually belongs to Alex", matchedBoss[0].Facts[0].FactText)
+
+	// Verify Mallory got its non-conflicting alias "Mal" and does not own "Boss".
+	var bossOwner string
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT e.canonical_name FROM entity_aliases ea JOIN entities e ON e.id = ea.entity_id WHERE LOWER(ea.alias) = 'boss'`).Scan(&bossOwner))
+	assert.Equal(t, "Alex", bossOwner)
+
+	// Verify BlankEntity's empty fields were filled.
+	matchedBlank, err := s.QueryEntities(ctx, EntityQueryFilter{Query: "BlankEntity"})
+	require.NoError(t, err)
+	require.Len(t, matchedBlank, 1)
+	assert.Equal(t, "place", matchedBlank[0].Kind)
+	assert.Equal(t, "Filled summary", matchedBlank[0].Summary)
+}
+
+func TestSQLStore_UpsertEntityFacts_Deduplication(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := NewSQLStore(db)
+
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Entities: []EntityUpsertInput{{CanonicalName: "Zero", Kind: "agent"}},
+		Facts: []EntityFactUpsertInput{
+			{EntityName: "Zero", FactText: "Runs Calibre-Web"},
+			{EntityName: "zero", FactText: "  runs calibre-web  "},
+			{EntityName: "ZERO", FactText: "RUNS CALIBRE-WEB"},
+		},
+	}))
+
+	// Store a fact with surrounding whitespace directly in Postgres, then re-upsert trimmed/cased variant.
+	var zeroID int64
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT id FROM entities WHERE canonical_name = 'Zero'`).Scan(&zeroID))
+	_, err := db.ExecContext(ctx, `INSERT INTO entity_facts (entity_id, fact_text) VALUES ($1, '  Uses Reddit  ')`, zeroID)
+	require.NoError(t, err)
+
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Facts: []EntityFactUpsertInput{
+			{EntityName: "Zero", FactText: "uses reddit", SourceThreadID: "th-9"},
+		},
+	}))
+
+	var count int
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entity_facts WHERE entity_id = $1`, zeroID).Scan(&count))
+	assert.Equal(t, 2, count)
+
+	var threadID string
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT source_thread_id FROM entity_facts WHERE entity_id = $1 AND LOWER(BTRIM(fact_text)) = 'uses reddit'`, zeroID).Scan(&threadID))
+	assert.Equal(t, "th-9", threadID)
+}
+
+func TestSQLStore_QueryEntities_ClosenessOrderAndFactCap(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := NewSQLStore(db)
+
+	facts := make([]EntityFactUpsertInput, 18)
+	for i := range facts {
+		facts[i] = EntityFactUpsertInput{
+			EntityName: "Prolific",
+			FactText:   fmt.Sprintf("Fact number %02d", i+1),
+		}
+	}
+
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Entities: []EntityUpsertInput{
+			{CanonicalName: "Prolific", Kind: "person"},
+			{CanonicalName: "Closer", Kind: "person"},
+		},
+		Facts: facts,
+	}))
+
+	// Bump Closer's closeness_score well above Prolific.
+	for range 4 {
+		require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+			Entities: []EntityUpsertInput{{CanonicalName: "Closer"}},
+		}))
+	}
+
+	queried, err := s.QueryEntities(ctx, EntityQueryFilter{Kind: "person"})
+	require.NoError(t, err)
+	require.Len(t, queried, 2)
+	assert.Equal(t, "Closer", queried[0].CanonicalName)
+	assert.Equal(t, "Prolific", queried[1].CanonicalName)
+	assert.Greater(t, queried[0].ClosenessScore, queried[1].ClosenessScore)
+	assert.False(t, queried[0].LastMentionedAt.IsZero())
+	assert.False(t, queried[1].LastMentionedAt.IsZero())
+	assert.Len(t, queried[1].Facts, maxFactsPerEntityQuery)
+
+	matched, err := s.MatchEntitiesInText(ctx, "Prolific is here")
+	require.NoError(t, err)
+	require.Len(t, matched, 1)
+	assert.Len(t, matched[0].Facts, maxFactsPerEntityMatch)
 }
