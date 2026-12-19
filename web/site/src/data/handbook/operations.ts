@@ -47,6 +47,7 @@ export const OPERATIONS_CATEGORY: HandbookCategory = {
               headers: ['Route / Access', 'Dashboard', 'Purpose'],
               rows: [
                 ['`/`', 'Homepage', 'Service discovery portal for cluster links and health status'],
+                ['`/setup` (NodePort `30090`)', 'Setup Wizard & Day-2 Hub', 'Connect or update Discord, GitHub config repo, CLI engines, remote access, and addons'],
                 ['`/console/`', 'Operator Console', 'Live agent turns, multi-PR build pipelines, schedules, and semantic memory'],
                 ['`/perses/`', 'Perses', 'Lightweight file-backed dashboards over VictoriaMetrics'],
                 ['`/restate/`', 'Restate UI', 'Durable workflow journals and invocation state'],

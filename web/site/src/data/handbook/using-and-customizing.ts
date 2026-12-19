@@ -5,91 +5,58 @@ export const USING_AND_CUSTOMIZING_CATEGORY: HandbookCategory = {
   number: 2,
   title: 'Using & Customizing',
   summary:
-    'Switch CLI engines, use voice and browser tools, author and evolve skills, and connect custom MCP servers or webhooks.',
+    'Switch CLI engines, use scheduling, voice, phone, and browser tools, author and evolve skills, and connect addons or custom webhooks.',
   pages: [
     {
       id: 'multi-engine-cli',
       title: 'Multi-Engine CLI & Hot-Swapping',
       summary:
-        'Configure and switch between Claude Code, OpenAI Codex, Google Antigravity, and Muse Code without losing thread history.',
+        'Switch between Claude Code, OpenAI Codex, Google Antigravity, and Muse Code through the Setup Wizard or Discord without losing thread history.',
       sections: [
         {
           id: 'supported-cli-engines',
           title: 'Supported CLI Engines and Model Tiers',
           lead: 'Aerial runs four coding CLI engines behind one durable execution layer.',
           paragraphs: [
-            'The durable execution engine dispatches each turn to one configured CLI runtime. You select the active `engine` and default `model` in `config.yaml`.',
-            'Aerial maps channel effort levels to separate model tiers. High-effort channels use the primary `model`, while medium and low tiers use faster models.',
+            'The durable execution engine dispatches each turn to your active CLI runtime. Open the Setup Wizard Day-2 Hub (`/setup`) to authenticate and select an engine, or ask Aerial in Discord to update your default model and effort tiers.',
+            'Aerial maps channel effort levels (`high`, `medium`, `low`) to separate model tiers so deep engineering channels use flagship models while lightweight channels use faster models.',
           ],
           bullets: [
-            'Set `engine` to `claude` to run Claude Code with Claude models.',
-            'Set `engine` to `codex` to run OpenAI Codex with GPT models.',
-            'Set `engine` to `agy` to run Google Antigravity with Gemini models.',
-            'Set `engine` to `muse` to run Muse Code with Muse models.',
-          ],
-          codeSnippets: [
-            {
-              language: 'yaml',
-              caption: 'config.yaml engine and model tier settings',
-              code: `engine: claude
-model: claude-opus-4-6
-medium_effort_model: claude-sonnet-4-6
-low_effort_model: claude-haiku-4-5
-
-channels:
-  default:
-    mode: thread
-    effort: high`,
-            },
+            '**Claude Code (`claude`)**: runs Anthropic Claude models.',
+            '**OpenAI Codex (`codex`)**: runs OpenAI GPT models.',
+            '**Google Antigravity (`agy`)**: runs Google Gemini models.',
+            '**Muse Code (`muse`)**: runs Muse models.',
           ],
         },
         {
           id: 'hot-swapping-engines',
           title: 'Hot-Swapping Engines Without State Loss',
-          lead: 'Change engines in `config.yaml` while active Discord threads keep full context.',
+          lead: 'Switch engines at any time while active Discord threads keep full context.',
           paragraphs: [
-            'The durable execution engine stores conversation history, workspace state, and session records in PostgreSQL. Engine processes stay stateless between turns.',
-            'When you update `engine` or `model` in `config.yaml`, the GitOps sync reloads the file automatically. The next turn spawns the new CLI engine with the existing thread transcript.',
+            'Conversation history, workspace state, and session records live in PostgreSQL while engine processes stay stateless between turns. Changing engines never resets your ongoing Discord threads.',
+            'When you switch engines in the Setup Wizard Day-2 Hub—or ask Aerial in Discord to open a config PR—GitOps sync reloads the configuration automatically and the next turn starts on the new engine with the full thread transcript.',
           ],
           steps: [
-            'Edit `engine` and `model` in your private config repository.',
-            'Commit and push the change to trigger GitOps config sync.',
-            'Send a follow-up message in any active thread to start the new engine.',
-            'Verify the active engine name in the console or execution logs.',
+            'Open the **Engines** card in the Setup Wizard Day-2 Hub (`/setup`), or ask Aerial in Discord to switch your active engine and model tiers.',
+            'Merge the resulting configuration pull request in your private `aerial-config` repository.',
+            'Send a follow-up message in any active Discord thread to continue on the new engine.',
+            'Confirm the active engine and model in the Operator Console (`/console/`).',
           ],
           checkpoint:
-            'The next reply in the Discord thread runs on the new `engine` and `model` while preserving prior thread context.',
+            'The next reply in your Discord thread runs on the new engine and model while preserving prior thread context.',
           callout: {
             type: 'note',
             title: 'Last Known Good Configuration',
-            text: 'If `config.yaml` contains invalid YAML syntax, the runtime keeps the previous valid configuration in memory and posts an alert to `system_channel`.',
+            text: 'If a manual `config.yaml` edit introduces invalid YAML syntax, the runtime keeps the previous valid configuration in memory and posts an alert to `system_channel`.',
           },
         },
         {
           id: 'credential-sources-and-binaries',
-          title: 'Credential Sources and Binary Overrides',
-          lead: 'Declare explicit credential paths and optional CLI binary locations in `config.yaml`.',
+          title: 'Engine Credentials and Manual Overrides',
+          lead: 'The Setup Wizard stores engine credentials in Infisical and wires `credential_sources` automatically.',
           paragraphs: [
-            'Each CLI engine reads its authentication token from a declared credential source. See Infisical Secrets & CLI Auth for Infisical secret names and mount setup.',
-            'You can override default CLI binary paths when testing custom builds or pinned releases inside the execution container.',
-          ],
-          codeSnippets: [
-            {
-              language: 'yaml',
-              caption: 'Explicit credential_sources and binary path overrides',
-              code: `credential_sources:
-  oauth:
-    path: /local/antigravity-oauth-token
-  codex:
-    path: /local/codex-auth.json
-  muse:
-    disabled: true
-
-claude_bin: /opt/harness/bin/claude
-codex_bin: /opt/harness/bin/codex
-agy_bin: /opt/harness/bin/agy
-muse_bin: /opt/harness/bin/muse`,
-            },
+            'When you connect a provider in `/setup`, the wizard writes its OAuth token or API key to Infisical and updates `aerial-config` so External Secrets Operator mounts the credential file and the matching harness `ImageVolume`.',
+            'If you maintain `aerial-config` directly or want to pin custom CLI binary paths (`claude_bin`, `codex_bin`, `agy_bin`, `muse_bin`), see the **config.yaml Schema Reference**.',
           ],
         },
       ],
@@ -118,26 +85,25 @@ muse_bin: /opt/harness/bin/muse`,
       id: 'multimodal-io',
       title: 'Scheduling, Voice, Phone & Browser',
       summary:
-        'Use persistent schedules, local CUDA speech pipelines, Twilio phone calls, and headless browser automation.',
+        'Use persistent reminders and event watches, local CUDA speech pipelines, autonomous phone calls, and headless browser automation.',
       sections: [
         {
           id: 'persistent-scheduling',
           title: 'Persistent Schedules, Heartbeats, and Event Watches',
-          lead: 'The persistent scheduler survives restarts and delivers prompts through the main harness.',
+          lead: 'Ask Aerial in Discord for reminders, recurring checks, or event watches that survive restarts.',
           paragraphs: [
-            'Aerial exposes four scheduling primitives over MCP. The persistent scheduler stores every trigger in PostgreSQL and evaluates schedules in your configured timezone.',
-            'Choose the trigger type that matches your notification goal. Avoid silent polling loops inside agent turns.',
+            'The persistent scheduler stores every trigger in PostgreSQL and evaluates schedules in your configured timezone. Describe what you want in plain language in Discord and Aerial selects the matching trigger type.',
           ],
           bullets: [
-            'Use `schedule_recurring` for unconditional messages on a 5-field cron schedule.',
-            'Use `schedule_once` for one-time delayed reminders at a target time.',
-            'Use `schedule_heartbeat` for silent background checks that message Discord only on state changes.',
-            'Use `watch_event` for deterministic triggers on Flux deployments, build events, or camera alerts.',
+            '**One-time reminders**: ask for a delayed follow-up at a specific time or relative duration (for example, "remind me in two hours").',
+            '**Recurring schedules**: ask for regular briefings or digests on a daily, weekly, or custom cadence.',
+            '**Silent change checks**: ask Aerial to monitor a condition in the background and message Discord only when state changes.',
+            '**Event watches**: ask Aerial to alert you on deterministic cluster or external events such as Flux rollouts, GitHub workflows, or camera episodes.',
           ],
           callout: {
-            type: 'important',
-            title: 'Use Persistent Scheduler Tools Only',
-            text: 'Never use ephemeral CLI timers or shell sleep loops for user reminders. Ephemeral timers disappear when a daemon rotates or restarts.',
+            type: 'note',
+            title: 'Survives Restarts and Upgrades',
+            text: 'Because schedules and watch cursors live in PostgreSQL rather than in-memory timers, reminders and recurring jobs continue firing cleanly across pod restarts and upgrades.',
           },
         },
         {
@@ -146,62 +112,36 @@ muse_bin: /opt/harness/bin/muse`,
           lead: 'Run low-latency voice turns on local GPU inference without third-party speech APIs.',
           paragraphs: [
             'The local speech service runs ONNX Runtime with CUDA acceleration. It performs speech recognition with NeMo Parakeet TDT 0.6B v2 and speech synthesis with Kokoro-82M.',
-            'The speech service also verifies speaker identity with ECAPA-TDNN embeddings before routing voice commands to the execution engine.',
-          ],
-          bullets: [
-            'Configure `voice.engine` and `voice.model` in `config.yaml` for fast voice responses.',
-            'List permitted voice tools under `voice.allowed_tools` to keep spoken turns focused.',
-            'Set `voice.prewarmed_targets` to keep kiosk audio pipelines ready for immediate playback.',
-          ],
-          codeSnippets: [
-            {
-              language: 'yaml',
-              caption: 'Voice pipeline configuration in config.yaml',
-              code: `voice:
-  engine: agy
-  model: gemini-2.5-flash
-  prewarmed_targets:
-    - kiosk
-  allowed_tools:
-    - schedule_once
-    - list_schedules`,
-            },
+            'Before routing a spoken command to the execution engine, the speech service verifies speaker identity with ECAPA-TDNN embeddings.',
+            'Ask Aerial in Discord to tune your voice model, allowed spoken tools, or pre-warmed kiosk audio targets, or inspect the `voice` schema in **config.yaml Schema Reference**.',
           ],
         },
         {
           id: 'pstn-phone-calls',
           title: 'Autonomous Twilio Phone Calls',
-          lead: 'Place and steer outbound PSTN phone calls through the phone MCP server.',
+          lead: 'Connect Twilio in the Setup Wizard, then ask Aerial in Discord to place and steer live phone calls.',
           paragraphs: [
-            'The phone service bridges Twilio voice streams with real-time speech synthesis and transcription. Agents can call businesses, navigate phone menus, and report outcomes back to Discord.',
-            'Every call runs as a tracked session. You can inspect call status, steer the live conversation, or end the call from any turn.',
+            'The phone service bridges Twilio voice streams with real-time speech synthesis and transcription. Aerial can call businesses, navigate phone menus, confirm appointments or reservations, and report outcomes back to your Discord thread.',
+            'Every call runs as a tracked session. While a call is active, you can ask Aerial in Discord for live status, send steering instructions mid-call, or tell it to hang up immediately.',
           ],
           steps: [
-            'Call `ensure_phone_number` to verify your provisioned outbound Twilio number.',
-            'Call `initiate_call` with a target phone number and clear call objective.',
-            'Call `get_call_status` or `steer_call` to monitor progress and send live instructions.',
-            'Call `end_call` to terminate an active call immediately.',
+            'Open the **Connected Apps** card in the Setup Wizard Day-2 Hub (`/setup`) and configure your Twilio credentials.',
+            'Ask Aerial in Discord to call a number with a clear objective (such as checking store stock or booking a table).',
+            'Reply in the Discord thread if you want to check progress, steer the conversation, or end the call early.',
           ],
         },
         {
           id: 'headless-browser-automation',
           title: 'Headless Browser Automation and Payments',
-          lead: 'Automate web tasks with Kernel browser tools, 1Password credentials, and Stripe virtual cards.',
+          lead: 'Let Aerial research pages, fill forms, and complete approved checkouts in an isolated Chromium session.',
           paragraphs: [
-            'The browser MCP server controls an isolated Chromium session through Kernel. Agents navigate pages, capture accessibility snapshots, click elements, type input, and take screenshots.',
-            'For authenticated workflows and user-approved purchases, pair browser sessions with scoped 1Password vault lookups and one-time Stripe virtual payment credentials.',
-          ],
-          steps: [
-            'Call `browser_open_tab` (optionally with a target URL) to open an isolated tab and obtain a `tab_id`.',
-            'Call `browser_snapshot` with `tab_id` to inspect interactive elements before clicking or typing.',
-            'Call `browser_click` and `browser_type` with `tab_id` to complete form fields and navigation steps.',
-            'Call `browser_close_tab` with `tab_id` when finished to release the tab.',
-            'Stop and ask the user whenever a site displays a CAPTCHA or anti-bot gate.',
+            'Aerial drives an isolated headless Chromium session through Kernel to inspect pages, navigate interactive web apps, and attach screenshots directly in Discord.',
+            'For authenticated flows and user-approved purchases, Aerial pairs browser sessions with scoped 1Password vault lookups and one-time Stripe virtual cards—requiring your explicit approval before any payment or irreversible submission.',
           ],
           callout: {
             type: 'warning',
-            title: 'Never Bypass Anti-Bot Gates',
-            text: 'Aerial must never solve, compute, or bypass CAPTCHAs or human-verification challenges. Stop and notify the user to complete verification directly.',
+            title: 'Human Handoff for Anti-Bot Gates',
+            text: 'Aerial never solves, computes, or bypasses CAPTCHAs or human-verification challenges. When a site presents an anti-bot gate, Aerial pauses and notifies you in Discord so you can complete verification directly.',
           },
         },
       ],
@@ -230,20 +170,15 @@ muse_bin: /opt/harness/bin/muse`,
       id: 'authoring-skills',
       title: 'Authoring SKILL.md Runbooks',
       summary:
-        'Structure progressive-disclosure skills with YAML frontmatter, references, scripts, and config repository overrides.',
+        'Teach Aerial repeatable workflows with progressive-disclosure skills and private config repository overrides.',
       sections: [
         {
           id: 'skill-directory-layout',
-          title: 'Skill Directory Layout and Frontmatter',
-          lead: 'Place each skill in its own folder with a required `SKILL.md` entry file.',
+          title: 'How Skills Work and Directory Layout',
+          lead: 'Describe a repeatable workflow in Discord to have Aerial draft a `SKILL.md` PR, or author one directly in your config repo.',
           paragraphs: [
-            'Built-in skills live under `.agents/skills/discord/<SKILL_NAME>/` in the core repository. Each folder contains a `SKILL.md` file with YAML frontmatter.',
-            'The frontmatter defines two required fields: `name` and `description`. The runtime exposes only these two fields in the initial prompt so inactive skills consume minimal context.',
-          ],
-          steps: [
-            'Create a lowercase hyphenated directory name that matches the frontmatter `name` field.',
-            'Write a concrete `description` that states exact trigger conditions and exclusions.',
-            'Keep `SKILL.md` focused on the core procedure and decision rules.',
+            'Built-in skills live under `.agents/skills/discord/<SKILL_NAME>/` in the core repository, and private skills live under `custom-skills/` in your `aerial-config` repository. Each skill folder contains a `SKILL.md` file with YAML frontmatter.',
+            'The frontmatter defines two required fields: `name` and `description`. The runtime exposes only those two fields in the initial prompt so inactive skills consume minimal context.',
           ],
           codeSnippets: [
             {
@@ -267,10 +202,10 @@ description: >-
         {
           id: 'progressive-disclosure',
           title: 'Progressive Disclosure with References and Scripts',
-          lead: 'Split large domain knowledge into optional subdirectories that agents load on demand.',
+          lead: 'Split large domain knowledge into companion folders that agents load only when needed.',
           paragraphs: [
-            'Long monolithic runbooks waste context tokens on every turn. Progressive disclosure keeps `SKILL.md` concise and moves deep material into companion folders.',
-            'Agents read `SKILL.md` when a task matches its description, then read specific reference files only when the task requires those details.',
+            'Long monolithic runbooks waste context tokens on every turn. Progressive disclosure keeps `SKILL.md` focused on the core procedure and moves heavy checklists or templates into companion folders.',
+            'Aerial reads `SKILL.md` when a request matches its description, then opens linked reference files only when the task requires them.',
           ],
           bullets: [
             'Store detailed schemas, checklists, and API contracts in `references/`.',
@@ -278,39 +213,19 @@ description: >-
             'Store static templates or sample payloads in `assets/` or `examples/`.',
             'Link companion files explicitly from `SKILL.md` so agents know when to open them.',
           ],
-          codeSnippets: [
-            {
-              language: 'text',
-              caption: 'Standard skill folder layout',
-              code: `.agents/skills/discord/release-audit/
-├── SKILL.md
-├── references/
-│   └── checklist.md
-└── scripts/
-    └── verify-digests.sh`,
-            },
-          ],
         },
         {
           id: 'private-config-overrides',
           title: 'Private Config Repository Override Precedence',
-          lead: 'Place private skills in category subfolders under `custom-skills/` in your config repository.',
+          lead: 'Keep household and environment-specific skills in `custom-skills/` inside your private `aerial-config` repository.',
           paragraphs: [
-            'The core repository must remain generic and free of personal data. Author private runbooks at `custom-skills/<CATEGORY>/<SKILL_NAME>/SKILL.md` using the `common`, `discord`, `voice`, or `ephemeral` category.',
-            'The `discord` and `voice` runtimes load `common` plus their own category. The `ephemeral` runtime loads only `custom-skills/ephemeral/` and does not inherit `common`. Private skills shadow built-in skills with the same folder name.',
+            'The core repository stays generic and free of personal data. Private skills live at `custom-skills/<CATEGORY>/<SKILL_NAME>/SKILL.md` using the `common`, `discord`, `voice`, or `ephemeral` category.',
+            'The `discord` and `voice` runtimes load `common` plus their own category, while `ephemeral` loads only `custom-skills/ephemeral/`. Private skills shadow built-in skills with the same folder name automatically after GitOps sync.',
           ],
-          steps: [
-            'Place private runbooks at `custom-skills/<CATEGORY>/<SKILL_NAME>/SKILL.md` in your config repository.',
-            'Use `common` for skills shared by `discord` and `voice`, or repeat skills under `ephemeral` for dispatch workers.',
-            'Keep personal addresses, private URLs, and household rules out of the core repository.',
-            'Push changes to your config repository so GitOps syncs the updated skill automatically.',
-          ],
-          checkpoint:
-            'After GitOps sync, the private skill overrides any built-in skill with the same folder name.',
           callout: {
             type: 'tip',
             title: 'Shadowing Built-In Skills',
-            text: 'Copy a built-in skill into `custom-skills/<CATEGORY>/<SKILL_NAME>/` with the same name when you need environment-specific steps without forking the core repository.',
+            text: 'Ask Aerial to copy a built-in skill into `custom-skills/<CATEGORY>/<SKILL_NAME>/` when you want environment-specific steps without forking the core repository.',
           },
         },
       ],
@@ -339,81 +254,47 @@ description: >-
       id: 'rrsi-skill-evolution',
       title: 'Regularized Recursive Self-Improvement (RRSI)',
       summary:
-        'Benchmark, mutate, and promote higher-performing agent skills using Regularized Recursive Self-Improvement.',
+        'Benchmark, mutate, and promote higher-performing agent skills across engines using Regularized Recursive Self-Improvement.',
       sections: [
         {
           id: 'rrsi-overview',
           title: 'Regularized Recursive Self-Improvement (RRSI) Loop',
-          lead: 'Aerial includes a built-in RRSI framework based on Google Research’s RRSI process.',
+          lead: 'Aerial includes a built-in RRSI framework that benchmarks candidate skill edits across engines before you merge them.',
           paragraphs: [
-            'Manual prompt tuning rarely proves whether a skill edit helps across engines. Aerial’s RRSI loop evaluates candidate skill mutations against pluggable benchmark domains before you merge them.',
-            'The architecture splits the generic harness in `aerial` (`rrsi/` and `services/rrsi-evaluator/`) from pluggable, skill-grouped domains in `https://github.com/azylman/aerial-rrsi-domains` (`domains/<skill>/<domain>/` with an `rrsi.json` manifest).',
-            'Each round coordinates five explicit roles: the Proposer drafts a scoped skill edit, the Critic validates it against domain denylists and diff guards, the Evaluator (`http://rrsi-evaluator.aerial.svc.cluster.local:8080`) spawns isolated trial Jobs injecting `/opt/rrsi/rrsi-trial` into any OCI runner image, the History ledger records outcomes, and the Selector computes the multi-engine Pareto frontier.',
-          ],
-          steps: [
-            'Fix a baseline directory containing control and treatment runs before round 1.',
-            'Shallow-clone `aerial-rrsi-domains` locally so `rrsi` can read `critic_denylist` from `rrsi.json`.',
-            'Run each evolution round in an isolated action chunk so long matrices never time out.',
-            'Inspect the updated Pareto frontier ledger after every completed round.',
+            'Manual prompt tuning rarely proves whether a skill edit helps across Claude, Codex, Antigravity, and Muse. Aerial’s RRSI loop runs isolated benchmark trials and promotes only candidates that improve results without regressions.',
+            'The generic harness lives in `aerial` (`rrsi/` and `services/rrsi-evaluator/`), while pluggable skill benchmark domains live in `aerial-rrsi-domains` (`domains/<skill>/<domain>/` with an `rrsi.json` manifest).',
+            'Each round coordinates five roles: the **Proposer** drafts a scoped skill edit, the **Critic** checks denylists and diff guards, the **Evaluator** runs isolated Kubernetes trial Jobs, the **History** ledger records outcomes, and the **Selector** computes the multi-engine Pareto frontier.',
           ],
         },
         {
           id: 'benchmark-matrices-and-rounds',
-          title: 'Running Multi-Round Benchmark Matrices & Custom Images',
-          lead: 'Execute `rrsi run-round` against a domain manifest, a dedicated baseline directory, and operator-authorized OCI runner images.',
+          title: 'Running Multi-Round Sweeps',
+          lead: 'Ask Aerial in Discord to run an RRSI sweep for a skill and domain—the build orchestrator handles multi-round execution automatically.',
           paragraphs: [
-            'A domain manifest (`rrsi.json`) under `domains/<skill>/<domain>/` in `aerial-rrsi-domains` defines the task spec, prompt, seed workspace, critic denylist, and deterministic verifier. You can test a candidate skill across multiple CLI engines in one round.',
-            'Bring-Your-Own-Image support lets `rrsi-evaluator` run trials on the unified `aerial-rrsi-trial` image (paired with per-engine `aerial-harness-<engine>` OCI `ImageVolume` mounts at `/opt/harness`) or any operator-authorized OCI image by injecting `/usr/local/bin/rrsi-trial` into the runner container at `/opt/rrsi/rrsi-trial` via an init container. Effective image precedence is: per-run override (`-runner-image` / `runner_image`) > `--runner-image-<engine>` > `--runner-image` > `--trial-harness-image`.',
-            'Per-run overrides are checked against an operator allowlist and rejected unless the image matches `--trial-harness-image`, `--runner-image`, a `--runner-image-<engine>` flag, or an entry in `--allowed-runner-images`. Point `-baseline-dir` at a dedicated symlink directory containing only fixed baseline runs so subsequent round outputs never pollute baseline comparisons.',
+            'Each benchmark domain defines a task spec, seed workspace, critic denylist, and deterministic verifier. When you ask Aerial in Discord to evolve a skill (for example, "run a 3-round RRSI sweep on `writing-go` across all four engines"), Aerial dispatches each round as an isolated action chunk so long matrices never time out.',
+            'Trials run on the unified `aerial-rrsi-trial` image paired with per-engine harness `ImageVolume` mounts, or on any operator-allowlisted OCI runner image via Bring-Your-Own-Image injection.',
           ],
-          codeSnippets: [
-            {
-              language: 'bash',
-              caption: 'Clone domains for local critic checks, run one RRSI round, and inspect the frontier',
-              code: `rm -rf /tmp/rrsi-domains && git clone --depth 1 http://egress-proxy.default.svc.cluster.local:4029/internal/github-git/azylman/aerial-rrsi-domains.git /tmp/rrsi-domains
-
-rrsi run-round \\
-  -evaluator-url http://rrsi-evaluator.aerial.svc.cluster.local:8080 \\
-  -artifacts-dir /data/eval-artifacts \\
-  -baseline-dir /data/eval-artifacts/suite-baseline \\
-  -ledger /data/eval-artifacts/suite-evolve-ledger.jsonl \\
-  -domain system-design-resilience/pulse \\
-  -domains-dir /tmp/rrsi-domains \\
-  -skill system-design-resilience \\
-  -engines claude,agy,codex,muse \\
-  -run-prefix suite-r1 \\
-  -proposer-cmd "rrsi propose -engine claude -domains-dir /tmp/rrsi-domains -domain system-design-resilience/pulse -repo-url http://egress-proxy.default.svc.cluster.local:4029/internal/github-git/azylman/aerial.git" \\
-  -cleanup=true \\
-  -timeout 1800
-
-rrsi frontier -ledger /data/eval-artifacts/suite-evolve-ledger.jsonl -engines claude,agy,codex,muse
-rrsi summarize -dir /data/eval-artifacts/suite-baseline -format markdown`,
-            },
+          steps: [
+            'Ask Aerial in Discord which skill, benchmark domain, and engines you want to evaluate.',
+            'Aerial captures a fixed baseline, runs sequential evolution rounds as chained action chunks, and records every trial in a JSONL ledger.',
+            'Inspect the per-engine pass rates, failure summaries, and candidate diffs Aerial posts back to the thread.',
           ],
           checkpoint:
-            'The round completes without timeout and `rrsi frontier` prints the updated non-dominated candidates from the JSONL ledger.',
+            'Each round finishes cleanly and Aerial posts the updated multi-engine Pareto frontier comparison to Discord.',
+          callout: {
+            type: 'note',
+            title: 'Raw CLI Flags & Evaluator Controls',
+            text: 'For direct `rrsi run-round`, `rrsi frontier`, and `rrsi summarize` invocations and runner-image precedence rules, see **Built-in Tools, MCPs & CLI Reference**.',
+          },
         },
         {
           id: 'pareto-frontier-and-promotion',
           title: 'Pareto Frontier Selection and Promotion',
-          lead: 'The Selector promotes only candidates that improve pass rate, latency, or token efficiency without regressions.',
+          lead: 'Promote only candidates that improve pass rate, latency, or token efficiency without regressions.',
           paragraphs: [
-            'The History ledger tracks every candidate’s score, failure modes, and cost metrics. The `rrsi frontier` command computes the non-dominated Pareto frontier across all completed rounds, while `rrsi summarize` formats per-engine pass rates and failure reasons.',
-            'Review the diff of the winning candidate branch before opening a pull request. If a round fails mid-sweep, repair the failed round in place without discarding earlier rounds.',
+            'The Selector identifies non-dominated candidates across all completed rounds so you can compare accuracy, latency, and token cost side by side.',
+            'When a winning mutation looks clean and general, approve Aerial to open a pull request so standard CI validates the skill update before merge. If a round fails mid-sweep, Aerial repairs that round in place without discarding earlier progress.',
           ],
-          steps: [
-            'Run `rrsi frontier -ledger <path>` to list all non-dominated skill candidates.',
-            'Run `rrsi summarize -dir <run-dir> -format markdown` to inspect per-engine pass rates and failure reasons.',
-            'Verify that the winning mutation stays concise and preserves general applicability.',
-            'Merge the promoted skill through a standard pull request so CI validates the change.',
-          ],
-          checkpoint:
-            'The promoted skill diff passes CI checks and merges cleanly without regressing baseline pass rates.',
-          callout: {
-            type: 'note',
-            title: 'Chained Action Builds',
-            text: 'Dispatch multi-round sweeps as sequential action chunks in the build orchestrator so each round gets a fresh timeout and isolated logs.',
-          },
         },
       ],
       relatedPages: [
@@ -439,147 +320,51 @@ rrsi summarize -dir /data/eval-artifacts/suite-baseline -format markdown`,
     },
     {
       id: 'mcp-and-webhooks',
-      title: 'Custom MCP Servers & Channel Webhooks',
+      title: 'Connected Apps, Custom MCPs & Webhooks',
       summary:
-        'Register Streamable HTTP MCP servers in config.yaml and implement on_wake, pre_turn, and post_turn webhooks.',
+        'Connect built-in apps through the Setup Wizard, register custom MCP servers, and attach channel lifecycle webhooks.',
       sections: [
         {
           id: 'registering-mcp-servers',
-          title: 'Registering Streamable HTTP MCP Servers',
-          lead: 'Connect external tool servers in `config.yaml` using target-scoped categories.',
+          title: 'Connected Apps and Custom MCP Servers',
+          lead: 'Enable built-in integrations in the Setup Wizard Day-2 Hub, or ask Aerial in Discord to wire any custom MCP server.',
           paragraphs: [
-            'Aerial organizes MCP servers into four target categories: `common`, `discord`, `voice`, and `ephemeral`. The `discord` and `voice` runtimes receive `common` plus their own category, while `ephemeral` receives only `mcp_servers.ephemeral`.',
-            'Repeat any shared server that ephemeral dispatch workers need under `mcp_servers.ephemeral`. Use Streamable HTTP endpoints via `server_url` and optional `headers`, or local stdio servers with `command`, `args`, and `env`.',
+            'For built-in integrations—Google Workspace, Home Assistant, Bluesky, X, Twilio Phone, and Cloudflare—open the **Connected Apps** card in `/setup`. The wizard stores credentials in Infisical and activates the matching MCP server automatically.',
+            'For third-party or self-hosted MCP servers, ask Aerial in Discord to register the Streamable HTTP endpoint (or stdio command) in `aerial-config/config.yaml`. Aerial organizes MCP servers into four target scopes so each runtime receives only the tools it needs:',
           ],
           bullets: [
-            'Place shared tools like memory, scheduler, or issue trackers under `mcp_servers.common`.',
-            'Place engineering or browser tools under `mcp_servers.discord`.',
-            'Keep `mcp_servers.voice` minimal to preserve low spoken-turn latency.',
-            'Use `mcp_servers.ephemeral` for short-lived background dispatch workers.',
-          ],
-          codeSnippets: [
-            {
-              language: 'yaml',
-              caption: 'Streamable HTTP MCP registration in config.yaml',
-              code: `mcp_servers:
-  common:
-    scheduler:
-      server_url: https://scheduler.example.internal/mcp
-  discord:
-    inventory:
-      server_url: https://inventory.example.internal/mcp
-      headers:
-        Authorization: "Bearer \${INVENTORY_TOKEN}"`,
-            },
+            '**`common`**: shared tools (such as memory, scheduler, or issue trackers) attached to Discord and voice runtimes.',
+            '**`discord`**: engineering, browser, and interactive tools attached only to Discord turns.',
+            '**`voice`**: minimal toolset kept lean for low spoken-turn latency.',
+            '**`ephemeral`**: explicit toolset for background dispatch workers (does not inherit `common`).',
           ],
         },
         {
           id: 'channel-lifecycle-webhooks',
-          title: 'Channel Lifecycle Webhooks Configuration',
-          lead: 'Attach HTTP hooks to channel policies to filter ambient wakes, gate turns, or log telemetry.',
+          title: 'Channel Lifecycle Webhooks',
+          lead: 'Attach optional HTTP hooks to a Discord channel policy to filter ambient wakes, gate turns, or emit telemetry.',
           paragraphs: [
-            'Each channel policy in `config.yaml` accepts an optional `hooks` block with three stages: `on_wake`, `pre_turn`, and `post_turn`. The `pre_turn` and `post_turn` hooks run on any active channel or thread.',
-            'The `on_wake` hook runs only for non-thread Discord messages in `mode: channel` channels, never inside threads or for HTTP client bursts. Aerial sends HTTP POST requests with `Content-Type: application/json` and an `X-Aerial-Event` header, with a default 3000 ms timeout.',
+            'When you need deterministic channel routing or external sidecar integration, each channel policy in `config.yaml` supports three webhook stages: `on_wake`, `pre_turn`, and `post_turn`.',
+            'Ask Aerial in Discord to wire a webhook endpoint for a channel, or configure `channels.<NAME>.hooks` directly using the **config.yaml Schema Reference**.',
           ],
-          codeSnippets: [
-            {
-              language: 'yaml',
-              caption: 'Channel hooks block in config.yaml',
-              code: `channels:
-  "123456789012345678":
-    mode: channel
-    wake_mode: classifier
-    hooks:
-      on_wake:
-        url: https://sidecar.example.internal/hooks/on-wake
-        timeout_ms: 2000
-        on_timeout: classify
-      pre_turn:
-        url: https://sidecar.example.internal/hooks/pre-turn
-        timeout_ms: 3000
-        on_timeout: drop
-      post_turn:
-        url: https://sidecar.example.internal/hooks/post-turn
-        timeout_ms: 3000`,
-            },
+          bullets: [
+            '**`on_wake`**: runs at ingress for non-thread messages in `mode: channel` channels to return `wake`, `drop`, or `classify` before the ambient classifier runs.',
+            '**`pre_turn`**: gates execution before the CLI starts and can allow, drop, retry, or inject dynamic prompt context.',
+            '**`post_turn`**: fires asynchronously after turn completion with status, duration, and token usage—never blocking Discord delivery.',
           ],
         },
         {
           id: 'webhook-contracts-and-defaults',
-          title: 'Exact JSON Contracts and Timeout Defaults',
-          lead: 'Return structured JSON decisions from each hook to control routing and context injection.',
+          title: 'Timeout Safeguards and JSON Contracts',
+          lead: 'Safe timeout defaults ensure a slow external sidecar never floods a channel with unintended turns.',
           paragraphs: [
-            'The `on_wake` hook runs at ingress and returns `override` (`"wake"`, `"drop"`, or `"classify"`) plus an optional `reason`. When `on_wake` times out, the default `on_timeout` action is `classify`.',
-            'The `pre_turn` hook gates execution before the CLI starts and can inject prompt context or request a retry. When `pre_turn` times out, the default `on_timeout` action is `drop`.',
-            'The `post_turn` hook fires after turn completion with `status`, `duration_ms`, and `token_usage`. It is fire-and-forget and never blocks Discord delivery.',
-          ],
-          codeSnippets: [
-            {
-              language: 'json',
-              caption: 'on_wake request and response payloads',
-              code: `// Request (POST, X-Aerial-Event: on_wake)
-{
-  "channel_id": "123456789012345678",
-  "thread_id": "987654321098765432",
-  "message": { "id": "msg-1", "content": "Check deployment status" },
-  "timestamp": "2026-12-02T19:00:00Z"
-}
-
-// Response
-{
-  "override": "wake",
-  "reason": "matched deployment keyword"
-}`,
-            },
-            {
-              language: 'json',
-              caption: 'pre_turn request and response payloads',
-              code: `// Request (POST, X-Aerial-Event: pre_turn)
-{
-  "channel_id": "123456789012345678",
-  "thread_id": "987654321098765432",
-  "burst_count": 1,
-  "messages": [],
-  "prompt": "Check deployment status",
-  "retry_count": 0,
-  "timestamp": "2026-12-02T19:00:01Z"
-}
-
-// Response
-{
-  "allow": true,
-  "action": "proceed",
-  "retry_after_seconds": 0,
-  "injected_context": "Active maintenance window ends at 20:00.",
-  "metadata": { "ticket_id": "OPS-42" }
-}`,
-            },
-            {
-              language: 'json',
-              caption: 'post_turn request and response payloads',
-              code: `// Request (POST, X-Aerial-Event: post_turn)
-{
-  "channel_id": "123456789012345678",
-  "thread_id": "987654321098765432",
-  "status": "success",
-  "response_text": "All deployments are healthy.",
-  "duration_ms": 4120,
-  "token_usage": { "input_tokens": 1200, "output_tokens": 180 },
-  "metadata": { "ticket_id": "OPS-42" },
-  "timestamp": "2026-12-02T19:00:05Z"
-}
-
-// Response
-{
-  "acknowledged": true,
-  "metadata": {}
-}`,
-            },
+            'Aerial sends HTTP `POST` requests with `Content-Type: application/json`, an `X-Aerial-Event` header, and a default `3000` ms timeout.',
+            'By default, `on_wake` falls back to `classify` on timeout, `pre_turn` falls back to `drop`, and `post_turn` is fire-and-forget. See **config.yaml Schema Reference** for the exact `config.yaml` block and JSON request/response payload contracts.',
           ],
           callout: {
             type: 'tip',
             title: 'Safe Timeout Defaults',
-            text: 'Set `on_timeout` to `classify` on `on_wake` and `drop` on `pre_turn` so a slow sidecar never floods a channel with unintended turns.',
+            text: 'Keep `on_timeout` set to `classify` on `on_wake` and `drop` on `pre_turn` so a slow sidecar never triggers unintended turns.',
           },
         },
       ],

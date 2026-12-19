@@ -5,7 +5,7 @@ export const GETTING_STARTED_CATEGORY: HandbookCategory = {
   number: 1,
   title: 'Getting Started',
   summary:
-    'Learn the closed-loop model, bootstrap a k3s cluster, wire Infisical secrets, configure `config.yaml`, and complete your first hour.',
+    'Learn the closed-loop model, bootstrap a k3s cluster, connect accounts in the Setup Wizard, customize your setup, and complete your first hour.',
   pages: [
     {
       id: 'closed-loop-thesis',
@@ -424,35 +424,24 @@ kubectl get externalsecrets -A`,
         {
           id: 'cli-harness-auth',
           title: 'Authenticating Agent CLI Harnesses',
-          lead: 'Provision credentials for the four supported agent CLI harnesses through Infisical and declare `credential_sources` in `config.yaml`.',
+          lead: 'Connect Google Antigravity, Claude Code, OpenAI Codex, or Muse Code through the Setup Wizard—credentials sync through Infisical automatically.',
           paragraphs: [
-            'Aerial supports four pluggable CLI execution harnesses: Google Antigravity (`agy`), Claude Code (`claude`), OpenAI Codex (`codex`), and Muse Code (`muse`).',
-            'All deployments share one unified `ghcr.io/azylman/aerial-eri-restate` image and mount a single composable harness OCI `ImageVolume` (`ghcr.io/azylman/aerial-harness-{agy,claude,codex,muse}:latest` at `/opt/harness`, plus optional `ghcr.io/azylman/aerial-toolchain-rust:latest` at `/opt/rust` for local `cargo` builds) to keep fresh pulls lightweight. When changing `engine` in `aerial-config/config.yaml`, ensure `RestateDeployment/eri-restate` in `aerial-config/k8s/cluster-overrides.yaml` mounts the matching `aerial-harness-<engine>` `ImageVolume`.',
-            'External Secrets Operator syncs harness credentials from Infisical into mounted files under `/local`. You must also declare `credential_sources` in `config.yaml` so the execution worker loads each mounted file or marks unused harnesses disabled.',
+            'Aerial supports four pluggable CLI execution harnesses: Google Antigravity (`agy`), Claude Code (`claude`), OpenAI Codex (`codex`), and Muse Code (`muse`). All deployments share one unified `ghcr.io/azylman/aerial-eri-restate` image and mount a single composable harness OCI `ImageVolume` at `/opt/harness`.',
+            'Open the **Engines** step in the Setup Wizard (`/setup`) to sign in or paste credentials for your preferred provider. The wizard stores secrets in Infisical, lets External Secrets Operator project them into `/local`, and opens a configuration PR that wires `engine`, `credential_sources`, and the matching `aerial-harness-<engine>` `ImageVolume`.',
           ],
           steps: [
-            'Store `ANTIGRAVITY_OAUTH_TOKEN` in Infisical and set `credential_sources.oauth.path` to `/local/antigravity-oauth-token`.',
-            'Store `CLAUDE_CODE_OAUTH_TOKEN` in Infisical to authenticate Claude Code turns.',
-            'Store `CODEX_AUTH_JSON` in Infisical and set `credential_sources.codex.path` to `/local/codex-auth.json`.',
-            'Store `MUSE_AUTH_JSON` in Infisical and set `credential_sources.muse.path` to `/local/muse-auth.json`.',
-            'Set `disabled: true` on any `credential_sources` entry whose secret you have not stored in Infisical.',
-            'Set the `engine` field in `aerial-config/config.yaml` to `agy`, `claude`, `codex`, or `muse`.',
-          ],
-          codeSnippets: [
-            {
-              language: 'yaml',
-              caption: 'Declare mounted harness credential paths or disable unused harnesses in config.yaml',
-              code: `credential_sources:
-  oauth:
-    path: /local/antigravity-oauth-token
-  codex:
-    disabled: true
-  muse:
-    disabled: true`,
-            },
+            'Open `/setup` and select the **Engines** card.',
+            'Choose your active harness (`agy`, `claude`, `codex`, or `muse`) and complete its OAuth or API key setup.',
+            'Merge the generated configuration PR in your private `aerial-config` repository so Flux reconciles the harness.',
+            'To rotate a token later, update it in the Setup Wizard or directly in the Infisical UI.',
           ],
           checkpoint:
-            'All enabled harness credential files exist under `/local`, unused harnesses set `disabled: true`, and `engine` in `config.yaml` matches an enabled harness.',
+            'The Setup Wizard shows your chosen engine connected, External Secrets Operator reports `SecretSynced`, and the next Discord turn runs on the selected harness.',
+          callout: {
+            type: 'note',
+            title: 'Manual Credential Sources',
+            text: 'If you edit `aerial-config` by hand, see **config.yaml Schema Reference** for exact `credential_sources` keys and Infisical secret names.',
+          },
         },
       ],
       relatedPages: [
@@ -478,128 +467,55 @@ kubectl get externalsecrets -A`,
     },
     {
       id: 'configuration',
-      title: 'Configuration Reference (config.yaml)',
+      title: 'Customizing Your Setup & Persona',
       summary:
-        'Configure execution engines, effort-tiered models, timezone, admin allowlists, channel wake modes, and MCP servers in config.yaml.',
+        'Manage day-2 settings through the Setup Wizard Day-2 Hub or Discord, understand channel wake modes and admin access, and rely on LKGC safety.',
       sections: [
         {
           id: 'config-resolution-and-lkgc',
-          title: 'File Discovery and Safe Reload',
-          lead: 'Services load `config.yaml` from your private configuration repository and reload changes live.',
+          title: 'Setup Wizard, Discord PRs, and Live Reload',
+          lead: 'The Setup Wizard generates your initial `aerial-config` repository; after bootstrap, customize settings through `/setup` or by asking Aerial in Discord.',
           paragraphs: [
-            'A `git-sync` sidecar continuously syncs your private configuration repository into `/share/aerial-config`. Services read `/share/aerial-config/config.yaml` on startup and on every configuration update.',
-            'If a commit breaks YAML syntax, the runtime keeps the Last Known Good Configuration in memory. See Upgrades, Backups & LKGC Fallback for recovery steps.',
+            'A `git-sync` sidecar continuously mirrors your private `aerial-config` repository into `/share/aerial-config`. Services reload `config.yaml`, persona rules, and channel policies live whenever a pull request merges—no manual pod restarts required.',
+            'For everyday changes—switching engines, adding connected apps, tuning channel behavior, or updating persona rules—use the Setup Wizard Day-2 Hub (`/setup`) or ask Aerial in Discord to open a PR. If a manual edit breaks YAML syntax, the runtime keeps its Last Known Good Configuration (LKGC) in memory and posts a diagnostic alert to `system_channel`.',
           ],
           callout: {
             type: 'warning',
             title: 'Non-Secret Settings Only',
-            text: 'Store only non-secret operational settings in `config.yaml`. Store API keys, bot tokens, and passwords in Infisical.',
+            text: 'Keep `aerial-config` strictly non-secret (models, channels, persona rules, overlays). Store API keys, bot tokens, and passwords in Infisical via the Setup Wizard.',
           },
         },
         {
           id: 'core-and-channel-fields',
-          title: 'Core Settings and Channel Wake Modes',
-          lead: 'Define global defaults at the top level and override interaction policies per Discord channel.',
+          title: 'Channel Wake Modes, Effort Tiers, and Admin Access',
+          lead: 'Control how Aerial participates in each Discord channel and who is allowed to approve infrastructure or repo changes.',
           paragraphs: [
-            'Top-level fields select the execution engine, default model, effort-tier models, local timezone, system alert channel, and admin user IDs.',
-            'Each entry under `channels` sets a channel `mode`, `wake_mode`, and optional `effort` tier (`low`, `medium`, or `high`). Use the `default` key as the fallback policy for unlisted channels.',
+            'Each channel policy sets an interaction `mode`, `wake_mode`, and reasoning `effort` tier (`low`, `medium`, or `high`). Ask Aerial in Discord to adjust any channel policy, or edit `channels` in `config.yaml` directly.',
           ],
           bullets: [
-            '`wake_mode: mention`: responds only to explicit @mentions and direct replies.',
-            '`wake_mode: classifier`: evaluates messages with the ambient classifier before waking the agent.',
-            '`wake_mode: all`: responds to every message posted in the channel or thread.',
-            '`admin_users`: grants administrative privileges for infrastructure and repository mutations to listed Discord user IDs.',
+            '**`mention`**: responds only to explicit `@mentions` and direct replies.',
+            '**`classifier`**: evaluates ambient channel messages before deciding whether to chime in.',
+            '**`all`**: responds to every message in dedicated threads or bot channels.',
+            '**`admin_users`**: restricts repository, schedule, and cluster changes to your listed Discord user IDs.',
           ],
         },
         {
           id: 'mcp-server-registration',
-          title: 'MCP Server Registration',
-          lead: 'Register Streamable HTTP or stdio Model Context Protocol servers under `mcp_servers`.',
+          title: 'Persona Rules, Skills, and Connected Apps',
+          lead: 'Tailor Aerial’s voice, household context, and connected tools inside your private config repository.',
           paragraphs: [
-            'Group MCP server definitions under four target categories: `common`, `discord`, `voice`, and `ephemeral`. See Custom MCP Servers & Channel Webhooks for full category scoping and webhook contracts.',
-            'Use `server_url` for Streamable HTTP MCP endpoints and `headers` for authorization headers. Use `command` and `args` for local stdio MCP servers.',
+            'Your private `aerial-config` repository holds persona and tone instructions under `rules/`, per-channel guidelines under `channels/`, private runbooks under `custom-skills/`, and MCP tool registrations in `config.yaml`.',
+            'Enable built-in integrations (Google, Home Assistant, Bluesky, X, Twilio Phone, Cloudflare) from `/setup`, and see **Connected Apps, Custom MCPs & Webhooks** when wiring custom MCP servers.',
           ],
         },
         {
           id: 'synapse-bots-config',
-          title: 'Synapse Discord Bot Configuration',
-          lead: 'Define every Discord bot under a `bots:` block in `services/synapse/synapse.yaml`.',
+          title: 'Multi-Bot Gateway Layout',
+          lead: 'One `synapse` gateway can host your primary assistant plus optional sibling bots.',
           paragraphs: [
-            'The `synapse` Discord gateway reads `services/synapse/synapse.yaml` from your private configuration repository. The file must set `restate_url` and list at least one bot under `bots:`.',
-            'A missing or empty `bots:` block stops `synapse` at startup with the error `synapse.yaml must define at least one bot under bots:`.',
-            'The `aerial` bot reads its token from `DISCORD_TOKEN`, which the base manifest fills from `DISCORD_BOT_TOKEN`. Any other bot reads `DISCORD_TOKEN_<AGENT>` unless you set `token_env`.',
+            'The Setup Wizard configures `services/synapse/synapse.yaml` for your default `aerial` bot automatically. If you later add sibling bots on separate engines or personas, declare them under `bots:` in `services/synapse/synapse.yaml`.',
+            'For the complete `config.yaml` schema, field defaults, and copy-paste YAML examples, see **config.yaml Schema Reference** in the **Reference** section.',
           ],
-          codeSnippets: [
-            {
-              language: 'yaml',
-              caption: 'Minimal aerial-config/services/synapse/synapse.yaml',
-              code: `restate_url: http://restate.aerial:8080
-bots:
-  aerial: {}`,
-            },
-          ],
-        },
-        {
-          id: 'complete-config-reference',
-          title: 'Complete config.yaml Reference',
-          lead: 'Copy this baseline `config.yaml` into your private configuration repository and replace placeholder IDs.',
-          paragraphs: [
-            'Validate YAML syntax before committing changes to your private configuration repository. Services apply valid updates automatically after Flux CD and `git-sync` pull the commit.',
-          ],
-          codeSnippets: [
-            {
-              language: 'yaml',
-              caption: 'Baseline aerial-config/config.yaml reference',
-              code: `engine: agy
-model: gemini-2.5-pro
-low_effort_model: gemini-2.5-flash
-medium_effort_model: gemini-2.5-pro
-timezone: America/Los_Angeles
-system_channel: aerial-dev
-turn_timeout_minutes: 120
-
-# Point each enabled harness at its Infisical-synced /local file,
-# or set disabled: true for harnesses without a stored secret.
-credential_sources:
-  oauth:
-    path: /local/antigravity-oauth-token
-  codex:
-    disabled: true
-  muse:
-    disabled: true
-
-admin_users:
-  - "123456789012345678"
-
-channels:
-  default:
-    mode: thread
-    wake_mode: mention
-    effort: high
-  aerial-dev:
-    mode: thread
-    wake_mode: all
-    effort: high
-  general:
-    mode: channel
-    wake_mode: classifier
-    ambient_wake_threshold: 0.50
-    effort: medium
-    ignore_bots: true
-
-mcp_servers:
-  common:
-    kubernetes:
-      server_url: http://kubernetes-mcp.aerial/mcp
-  discord:
-    victoriametrics:
-      server_url: http://victoriametrics-mcp.aerial/mcp
-  voice: {}
-  ephemeral: {}`,
-            },
-          ],
-          checkpoint:
-            '`config.yaml` passes YAML validation, `git-sync` pulls the commit into `/share/aerial-config`, and services reload cleanly without a parse alert in `system_channel`.',
         },
       ],
       relatedPages: [
@@ -612,7 +528,7 @@ mcp_servers:
         {
           categoryId: 'using-and-customizing',
           pageId: 'mcp-and-webhooks',
-          label: 'Custom MCP Servers & Channel Webhooks',
+          label: 'Connected Apps, Custom MCPs & Webhooks',
           relation: 'how-to',
         },
         {
@@ -633,7 +549,7 @@ mcp_servers:
       id: 'first-hour',
       title: 'First-Hour Walkthrough',
       summary:
-        'Verify Flux reconciliation and pod health, send your first Discord turn, confirm read-only isolation, and watch an automated pull request deploy.',
+        'Verify Flux reconciliation and pod health, send your first Discord turn, and watch an automated pull request deploy.',
       sections: [
         {
           id: 'verify-flux-and-pods',
@@ -677,31 +593,12 @@ kubectl get pods -A`,
             'The bot replies in Discord with live cluster pod status, and the completed turn is visible in `/console/`.',
         },
         {
-          id: 'verify-readonly-isolation',
-          title: 'Verify Workspace Isolation and Scratch Clones',
-          lead: 'Confirm that pre-tool hooks and `git-sync` protect live checkouts and route edits through scratch clones.',
-          paragraphs: [
-            'Aerial protects live checkouts in `/share/aerial` and `/share/aerial-config` with compiled pre-tool hook interceptors and continuous `git-sync` reconciliation. Pre-tool hooks block direct edits to live checkouts, and `git-sync` replaces live files from Git.',
-            'The agent runs `./scripts/aerial-pr.sh` inside the execution worker pod. The script clones and pushes through the `egress-proxy` Service (`AERIAL_EGRESS_PROXY_URL`, default `http://egress-proxy.default.svc.cluster.local:4029`). Pass `<GITHUB_OWNER>/<REPO>` to select your own GitHub owner; without an owner, the script reads `github_owner` from `services/vanadis/vanadis.yaml` or the `/share/aerial-config` remote.',
-          ],
-          codeSnippets: [
-            {
-              language: 'bash',
-              caption: 'Initialize a scratch clone inside the execution worker pod through egress-proxy',
-              code: `# Run inside the execution worker pod; the clone goes through egress-proxy on :4029
-/share/aerial/scripts/aerial-pr.sh init <GITHUB_OWNER>/aerial-config`,
-            },
-          ],
-          checkpoint:
-            'The script creates an isolated scratch directory under `/data/scratch/` on a new feature branch without modifying `/share/aerial-config`.',
-        },
-        {
           id: 'watch-automated-pr-flow',
           title: 'Watch an Automated Pull Request Flow',
           lead: 'Complete the closed loop by shipping a small configuration change through CI and Flux CD.',
           paragraphs: [
             'Ask the agent in Discord to make a small edit to your private configuration repository. For example, add a channel description or update a persona rule.',
-            'The agent creates a scratch clone, runs `./scripts/verify.sh --staged`, and opens a pull request via `./scripts/aerial-pr.sh submit`.',
+            'The agent creates an isolated scratch clone, runs local verification, and opens a pull request instead of pushing to `main` directly (see **Read-Only Mounts & Scratch Workspaces** under **Security & Guardrails** for how live checkouts stay protected).',
           ],
           steps: [
             'Watch GitHub Actions CI and automated code review checks run on the pull request.',
