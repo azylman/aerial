@@ -41,91 +41,25 @@ Standard GitOps homelabs stop at cluster infrastructure, standalone coding loops
 
 ## Quickstart
 
-Install the Aerial desktop app (macOS or Windows) or headless CLI (Linux) to boot a local `k3s` cluster and launch the browser-based Setup Wizard:
+Install the Aerial desktop app (macOS or Windows) or CLI (Linux) to boot a local `k3s` cluster:
 
-**macOS (`Aerial.app` + bundled Lima)** — macOS 13.5+ (Apple Silicon or Intel):
+**macOS & Linux:**
 
 ```bash
 curl -fsSL https://aerial.zylman.com/install.sh | bash
 ```
 
-**Windows (`Aerial.exe` + Store WSL2)** — Windows 10 (Build 19041+) or Windows 11 x64:
+**Windows (PowerShell):**
 
 ```powershell
 irm https://aerial.zylman.com/install.ps1 | iex
 ```
 
-**Linux (`aerial` CLI + bundled Lima)** — `x86_64` or `arm64` with `/dev/kvm`, QEMU, and `ssh`:
+Click **Start** in **Aerial** (or run `aerial up` on Linux), then open `http://127.0.0.1:30090/setup` to connect Discord, GitHub, and your AI engine in the browser. All installers verify `SHA256SUMS` against the latest [GitHub Release](https://github.com/azylman/aerial/releases).
 
-```bash
-curl -fsSL https://aerial.zylman.com/install.sh | bash
-```
-
-Start the local cluster (`Start` in **Aerial.app** / **Aerial.exe**, or `aerial up` on Linux), then open the Setup Wizard at `http://127.0.0.1:30090/setup` (and the Operator Console at `http://127.0.0.1:30080/console/` once running). In the Setup Wizard, you name your assistant, create a scoped GitHub App via the manifest flow, install it on your private `aerial-config` repository (created from [**`azylman/aerial-config-example`**](https://github.com/azylman/aerial-config-example)), connect your Discord bot, pick your LLM engine, and bootstrap Flux CD—which seeds Infisical via External Secrets Operator.
-
-> **Note:** All installers verify `SHA256SUMS` against the latest [GitHub Release](https://github.com/azylman/aerial/releases). The base quickstart manifest (`k8s/core-services.yaml`) runs the unified `ghcr.io/azylman/aerial-eri-restate` image paired with the Google Antigravity harness OCI `ImageVolume` (`ghcr.io/azylman/aerial-harness-agy:latest` mounted read-only at `/opt/harness`) so fresh pulls stay lightweight without per-harness image rebuilds.
-
-### Bare-host Linux server
-
-To install native `k3s` directly on a dedicated Linux host (minimum 4 vCPUs, 12 GiB RAM, 40 GB disk) with `curl`, `bash`, and `sudo`:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/quickstart.sh | bash
-```
-
-The script installs `k3s` and `flux` if absent, exposes the Setup Wizard on NodePort `30090` (`http://<LAN_IP>:30090/`, with a `kubectl port-forward` fallback on `http://localhost:8090/`), and lets you verify the cluster once bootstrap completes:
-
-```bash
-kubectl get nodes
-kubectl get pods
-```
-
-For step-by-step config repository and Discord bot setup, read the [Quickstart Guide](https://aerial.zylman.com/#quickstart). For multi-node HA PostgreSQL, GPU/kiosk node pinning, TLS, and S3 backups, read [Getting Started & Cluster Scaling](https://aerial.zylman.com/#/docs/getting-started/cluster-bootstrap).
-
-### Deploy on Google Cloud (1-Click)
-
-[![Open in Cloud Shell](https://gstatic.com/cloudssh/images/open-btn.svg)](https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/azylman/aerial&cloudshell_tutorial=deploy/gcp/cloudshell/tutorial.md&cloudshell_print=deploy/gcp/cloudshell/welcome.txt)
-
-The Cloud Shell launcher ([`deploy/gcp/cloudshell/launch.sh`](deploy/gcp/cloudshell/launch.sh)) is a zero-prompt, idempotent `gcloud` quick-launch that boots directly from the public pre-baked golden image (`aerial-public/aerial-k3s-ubuntu-2604-amd64`) with `k3s`, the Setup Wizard, and all 4 CLI harnesses pre-loaded (zero manual Packer setup). It provisions a zero-trust single-node `k3s` Shielded VM (`e2-standard-4`, 4 vCPUs / 16 GiB RAM, ~$103/mo on-demand or ~$67/mo with a 1-year CUD) in a custom VPC with IAP-only SSH/Setup Wizard ingress (zero public ports) and opens the port `8080` Web Preview tunnel. Clean up anytime with [`deploy/gcp/cloudshell/teardown.sh`](deploy/gcp/cloudshell/teardown.sh).
-
-### Choosing Your Agent Engine (OCI ImageVolumes)
-
-`eri-restate` uses a single unified runtime image (`ghcr.io/azylman/aerial-eri-restate`) and mounts a read-only harness OCI `ImageVolume` at `/opt/harness`:
-
-- `ghcr.io/azylman/aerial-harness-agy:latest` (quickstart default)
-- `ghcr.io/azylman/aerial-harness-claude:latest`
-- `ghcr.io/azylman/aerial-harness-codex:latest`
-- `ghcr.io/azylman/aerial-harness-muse:latest`
-
-For clusters that run local `cargo` builds or tests inside agent turns, also mount the optional Rust toolchain `ImageVolume` (`ghcr.io/azylman/aerial-toolchain-rust:latest`) read-only at `/opt/rust` (`RUSTUP_HOME=/opt/rust/rustup`, `CARGO_HOME=/data/cache/cargo`).
-
-To switch `eri-restate` to `claude`, `codex`, or `muse` instead of the default `agy`:
-
-1. **Add a JSON6902 patch for `RestateDeployment/eri-restate` under `spec.patches` in `aerial-config/k8s/cluster-overrides.yaml`** (`Kustomization` `aerial-core`, `namespace: flux-system`) to replace only the `harness` `ImageVolume` reference (`volumes/13`) without overwriting the other volumes (example switching to `claude`):
-
-   ```yaml
-   # Under spec.patches on Kustomization/aerial-core in aerial-config/k8s/cluster-overrides.yaml
-   - patch: |-
-       - op: test
-         path: /spec/template/spec/volumes/13/name
-         value: harness
-       - op: replace
-         path: /spec/template/spec/volumes/13/image/reference
-         value: ghcr.io/azylman/aerial-harness-claude:latest
-     target:
-       kind: RestateDeployment
-       name: eri-restate
-       namespace: default
-   ```
-
-2. **Update `aerial-config/config.yaml` and provision auth**: Set `engine: <engine>` (with a matching `model:` and `credential_sources:`) in `aerial-config/config.yaml`, then store the engine's secret in Infisical (`ANTIGRAVITY_OAUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `CODEX_AUTH_JSON`, or `MUSE_AUTH_JSON`) or authenticate interactively inside the `eri-restate` pod (`agy`, `claude login`, or `codex login`).
-
-### Git-Sync Authentication (PAT vs. GitHub App)
-
-Core `git-sync` initContainers default `GITSYNC_USERNAME` to empty and `GITSYNC_PAT_KEY` to `disabled` so GitHub App authentication works without PAT conflicts:
-
-- **Existing PAT-only installs upgrading**: Before or during upgrade, add `GITSYNC_USERNAME: "x-access-token"` and `GITSYNC_PAT_KEY: "GITHUB_PAT"` under `spec.postBuild.substitute` on `Kustomization/aerial-core` in `aerial-config/k8s/cluster-overrides.yaml`.
-- **Switching to GitHub App auth**: Store `GITHUB_APP_PRIVATE_KEY` (RSA PEM) in Infisical so External Secrets Operator syncs it into `git-sync-secret`, set `GITHUB_APP_ID` and `GITHUB_APP_INSTALLATION_ID` under `spec.postBuild.substitute` on `Kustomization/aerial-core`, and remove `GITSYNC_USERNAME` and `GITSYNC_PAT_KEY`.
+- **Bare-host Linux server:** `curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/quickstart.sh | bash` (see [Cluster Bootstrap](https://aerial.zylman.com/#/docs/getting-started/cluster-bootstrap) for multi-node HA, GPU/kiosk pinning, and TLS).
+- **Google Cloud (1-click):** [![Open in Cloud Shell](https://gstatic.com/cloudssh/images/open-btn.svg)](https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/azylman/aerial&cloudshell_tutorial=deploy/gcp/cloudshell/tutorial.md&cloudshell_print=deploy/gcp/cloudshell/welcome.txt) runs [`deploy/gcp/cloudshell/launch.sh`](deploy/gcp/cloudshell/launch.sh) on a pre-baked golden image with zero public ports (tear down with [`teardown.sh`](deploy/gcp/cloudshell/teardown.sh)).
+- **Switching engines & day-2 config:** Pick `agy`, `claude`, `codex`, or `muse` in the Setup Wizard, or read [Using & Customizing](https://aerial.zylman.com/#/docs/using-and-customizing) for manual `aerial-config` overrides.
 
 ---
 
