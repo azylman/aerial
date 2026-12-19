@@ -57,10 +57,10 @@ type Server struct {
 
 // serverInstructions is sent on initialize so clients that defer tool schemas
 // still learn the search-then-store workflow and correction semantics.
-const serverInstructions = `Run memory_search before memory_store; results carry the fact IDs other tools take.
+const serverInstructions = `Run memory_search before memory_store; facts carry the fact IDs other tools take, and entity_facts contains matching entity dossier facts.
 memory_store already dedupes: text at >= 0.85 cosine similarity to an existing fact only reinforces that fact and keeps its old wording. So to correct or update a fact, call memory_store with supersedes_id set to the ID from memory_search; that rewrites it in place. Do not forget + store, which loses reinforcement history and may still collide with a neighbor.
 Use memory_explain with a fact_id or query to inspect a fact's provenance, reinforcement history, supersession chain, and linked entities.
-Use memory_entities to query the relational entity graph (people, places, devices, aliases, relationships, and linked facts) by name/text or kind.
+Use memory_entities to query the relational entity graph (people, places, devices, aliases, relationships, and linked facts with facts_limit) by name/text or kind.
 Never store secrets, tokens or credentials, including in supersedes_id updates (they skip the admission gate).`
 
 // NewServer creates and initializes the Server.
@@ -133,7 +133,7 @@ func (s *Server) authEnabled() bool {
 func (s *Server) registerTools() {
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "memory_search",
-		Description: "Perform cosine similarity + IDF-BM25 hybrid search with MMR diversity re-ranking over persisted semantic facts.",
+		Description: "Perform cosine similarity + IDF-BM25 hybrid search with MMR diversity re-ranking over persisted semantic facts and linked entity_facts dossiers (entity_facts IDs are separate from facts IDs).",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args MemorySearchArgs) (*mcp.CallToolResult, MemorySearchOutput, error) {
 		if s.authEnabled() {
 			caller, _ := k8sauth.CallerFromContext(ctx)
@@ -177,7 +177,7 @@ func (s *Server) registerTools() {
 
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "memory_entities",
-		Description: "Query the relational entity graph by optional name/alias/summary substring or entity kind, returning matching entities with their relationships and recent linked facts.",
+		Description: "Query the relational entity graph by optional name/alias/summary substring, entity kind, and optional facts_limit (per-entity linked facts cap), returning matching entities with their relationships and linked facts.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args MemoryEntitiesArgs) (*mcp.CallToolResult, MemoryEntitiesOutput, error) {
 		if s.authEnabled() {
 			caller, _ := k8sauth.CallerFromContext(ctx)
@@ -206,6 +206,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/admin/relationships-backfill", s.handleAdminRelationshipsBackfill)
 	mux.HandleFunc("/admin/consolidate-edges", s.handleAdminConsolidateEdges)
 	mux.HandleFunc("/admin/consolidate-entities", s.handleAdminConsolidateEntities)
+	mux.HandleFunc("/admin/consolidate-entity-facts", s.handleAdminConsolidateEntityFacts)
 	mux.HandleFunc("/facts", s.handleFacts)
 	mux.HandleFunc("/entities/match", s.handleEntitiesMatch)
 	mux.HandleFunc("/entities/graph", s.handleEntitiesGraph)
@@ -456,6 +457,21 @@ func (s *Server) handleAdminConsolidateEntities(w http.ResponseWriter, r *http.R
 			Applied int `json:"applied"`
 		}{
 			Applied: count,
+		}, nil
+	})
+}
+
+func (s *Server) handleAdminConsolidateEntityFacts(w http.ResponseWriter, r *http.Request) {
+	configured := s.handler != nil && s.handler.store != nil && s.handler.ollama != nil && s.llmClient != nil
+	s.serveAdminConsolidation(w, r, "entity facts", configured, func(ctx context.Context, force bool) (any, error) {
+		count, err := ConsolidateEntityFactsWithOptions(ctx, s.handler.store, s.handler.ollama, s.llmClient, force)
+		if err != nil {
+			return nil, err
+		}
+		return struct {
+			MergedEntityFacts int `json:"merged_entity_facts"`
+		}{
+			MergedEntityFacts: count,
 		}, nil
 	})
 }
