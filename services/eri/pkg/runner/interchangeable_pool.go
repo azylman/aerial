@@ -28,6 +28,12 @@ type InterchangeablePoolConfig struct {
 	// CaptureContent records each ephemeral run's prompt and response on its invoke_agent span
 	// (tracing's capture_content).
 	CaptureContent bool
+	// SweepInterval controls how often expired ephemeral runtime artifacts are pruned.
+	// 0 uses DefaultEphemeralSweepInterval; negative values disable periodic sweeping.
+	SweepInterval time.Duration
+	// SweepTTL controls how old an inactive ephemeral session artifact must be before pruning.
+	// <= 0 uses DefaultEphemeralSweepTTL.
+	SweepTTL time.Duration
 }
 
 // attrEphemeralTarget names the target key an ephemeral run (caption, summary) was issued for.
@@ -35,19 +41,22 @@ const attrEphemeralTarget = attribute.Key("aerial.ephemeral.target")
 
 // InterchangeablePool manages a fixed set of interchangeable low-effort worker daemons.
 type InterchangeablePool struct {
-	underlying  *UnifiedProcessPool
-	workers     []string
-	keyPrefix   string
-	capture     bool // record prompt/response on invoke_agent spans
-	overflowSeq atomic.Uint64
-	available   chan string
-	overflowSem chan struct{}
-	mu          sync.Mutex
-	closed      atomic.Bool
-	closeOnce   sync.Once
-	bgWg        sync.WaitGroup
-	ctx         context.Context
-	cancel      context.CancelFunc
+	underlying    *UnifiedProcessPool
+	workers       []string
+	keyPrefix     string
+	capture       bool // record prompt/response on invoke_agent spans
+	sweepInterval time.Duration
+	sweepTTL      time.Duration
+	sweepOnce     sync.Once
+	overflowSeq   atomic.Uint64
+	available     chan string
+	overflowSem   chan struct{}
+	mu            sync.Mutex
+	closed        atomic.Bool
+	closeOnce     sync.Once
+	bgWg          sync.WaitGroup
+	ctx           context.Context
+	cancel        context.CancelFunc
 }
 
 var _ AgentPool = (*InterchangeablePool)(nil)
@@ -74,11 +83,21 @@ func NewInterchangeablePool(underlying *UnifiedProcessPool, cfg InterchangeableP
 		underlying.UpdatePrewarmedTargets(workers)
 	}
 
+	sweepInterval := cfg.SweepInterval
+	if sweepInterval == 0 {
+		sweepInterval = DefaultEphemeralSweepInterval
+	}
+	sweepTTL := cfg.SweepTTL
+	if sweepTTL <= 0 {
+		sweepTTL = DefaultEphemeralSweepTTL
+	}
+
 	overflowSem := make(chan struct{}, maxOverflow)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	return &InterchangeablePool{
 		underlying: underlying, workers: workers, keyPrefix: keyPrefix, capture: cfg.CaptureContent,
+		sweepInterval: sweepInterval, sweepTTL: sweepTTL,
 		available: available, overflowSem: overflowSem, ctx: ctx, cancel: cancel,
 	}
 }
@@ -93,6 +112,7 @@ func (p *InterchangeablePool) Initialize(ctx context.Context) error {
 	if p.underlying == nil {
 		return nil
 	}
+	p.startSweeper()
 	return p.underlying.Initialize(ctx)
 }
 

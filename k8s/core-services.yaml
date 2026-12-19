@@ -433,6 +433,8 @@ spec:
               name: ssh-state
             - mountPath: /data/runtimes
               name: runtime-homes
+            - mountPath: /data/runtimes/ephemeral
+              name: runtime-ephemeral
             - mountPath: /data/codex-auth
               name: codex-auth-dir
             - mountPath: /local/auth
@@ -493,6 +495,8 @@ spec:
           volumeMounts:
             - mountPath: /data/runtimes
               name: runtime-homes
+            - mountPath: /data/runtimes/ephemeral
+              name: runtime-ephemeral
             - mountPath: /data/ssh
               name: ssh-state
             - mountPath: /share
@@ -545,6 +549,10 @@ spec:
             medium: Memory
             sizeLimit: 2Gi
           name: runtime-homes
+        - emptyDir:
+            medium: Memory
+            sizeLimit: 2Gi
+          name: runtime-ephemeral
         - emptyDir:
             medium: Memory
             sizeLimit: 2Gi
