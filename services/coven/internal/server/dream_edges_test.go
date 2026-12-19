@@ -114,18 +114,20 @@ func TestConsolidateEntityEdges_MultiClusterAndCompleteLinkage(t *testing.T) {
 	st := &mockEdgeStore{
 		snap: &store.EntityGraphSnapshot{
 			Edges: []store.EntityEdge{
-				// Directed pair (1 -> 2): two distinct clusters + complete-linkage boundary.
-				// "friend" (0 deg) and "close friend" (15 deg): cos(15) ~ 0.966 >= 0.80 -> cluster 1.
-				// "acquaintance" (45 deg): cos(30 from 15deg) ~ 0.866 >= 0.80, BUT cos(45 from 0deg) ~ 0.707 < 0.80!
+				// Undirected pair (1 <-> 2): two distinct clusters + complete-linkage boundary.
+				// "friend" (0 deg) and "close friend" (15 deg): cos(15) ~ 0.966 >= 0.75 -> cluster 1.
+				// "acquaintance" (45 deg): cos(30 from 15deg) ~ 0.866 >= 0.75, BUT cos(45 from 0deg) ~ 0.707 < 0.75!
 				// Complete-linkage must NOT merge "acquaintance" into {"friend", "close friend"}.
 				{ID: 10, SourceEntityID: 1, TargetEntityID: 2, Relation: "friend", Notes: "from #lounge", UpdatedAt: now},
 				{ID: 11, SourceEntityID: 1, TargetEntityID: 2, Relation: "close_friend", Notes: "co-worker", UpdatedAt: now.Add(-time.Hour)},
 				{ID: 12, SourceEntityID: 1, TargetEntityID: 2, Relation: "acquaintance", Notes: "met once", UpdatedAt: now.Add(-2 * time.Hour)},
-				// Second cluster on same pair (1 -> 2): "collaborator" (120 deg) and "collaborates with" (125 deg) -> cluster 2.
+				// Second cluster on same pair (1 <-> 2): "collaborator" (120 deg) and "collaborates with" (125 deg) -> cluster 2.
 				{ID: 13, SourceEntityID: 1, TargetEntityID: 2, Relation: "collaborator", Notes: "repo A", UpdatedAt: now},
 				{ID: 14, SourceEntityID: 1, TargetEntityID: 2, Relation: "collaborates_with", Notes: "repo B", UpdatedAt: now.Add(-time.Hour)},
-				// Reverse direction (2 -> 1): single edge, must never merge with (1 -> 2).
+				// Reverse direction (2 -> 1): exact same relation must merge into (1 -> 2) survivor with merged notes.
 				{ID: 15, SourceEntityID: 2, TargetEntityID: 1, Relation: "friend", Notes: "reverse", UpdatedAt: now},
+				// Different entity pair (2 -> 3): single edge, must never merge with (1 <-> 2).
+				{ID: 16, SourceEntityID: 2, TargetEntityID: 3, Relation: "friend", Notes: "other pair", UpdatedAt: now},
 			},
 		},
 	}
@@ -141,12 +143,12 @@ func TestConsolidateEntityEdges_MultiClusterAndCompleteLinkage(t *testing.T) {
 
 	dropped, err := ConsolidateEntityEdges(t.Context(), st, ollama, nil)
 	require.NoError(t, err)
-	assert.Equal(t, 2, dropped)
+	assert.Equal(t, 3, dropped)
 	require.Len(t, st.mergeLog, 2)
 
 	assert.Equal(t, int64(10), st.mergeLog[0].keepID)
-	assert.Equal(t, []int64{11}, st.mergeLog[0].dropIDs)
-	assert.Equal(t, "from #lounge; co-worker", st.mergeLog[0].mergedNotes)
+	assert.Equal(t, []int64{15, 11}, st.mergeLog[0].dropIDs)
+	assert.Equal(t, "from #lounge; reverse; co-worker", st.mergeLog[0].mergedNotes)
 
 	assert.Equal(t, int64(13), st.mergeLog[1].keepID)
 	assert.Equal(t, []int64{14}, st.mergeLog[1].dropIDs)
@@ -154,6 +156,34 @@ func TestConsolidateEntityEdges_MultiClusterAndCompleteLinkage(t *testing.T) {
 
 	// Each unique relation in multi-edge pairs is embedded once (5 unique relations).
 	assert.Len(t, ollama.calls, 5)
+}
+
+func TestConsolidateEntityEdges_ReciprocalExactRelationWithoutEmbeddings(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	st := &mockEdgeStore{
+		snap: &store.EntityGraphSnapshot{
+			Edges: []store.EntityEdge{
+				{ID: 1, SourceEntityID: 1, TargetEntityID: 2, Relation: "friend_of", Notes: "A knows B", UpdatedAt: now},
+				{ID: 2, SourceEntityID: 2, TargetEntityID: 1, Relation: "FRIEND_OF", Notes: "B knows A", UpdatedAt: now.Add(-time.Minute)},
+				{ID: 3, SourceEntityID: 2, TargetEntityID: 3, Relation: "friend_of", Notes: "unrelated", UpdatedAt: now},
+			},
+		},
+	}
+	ollama := &mockEdgeOllama{
+		vectors: map[string][]float32{
+			"friend of": {},
+		},
+	}
+
+	dropped, err := ConsolidateEntityEdges(t.Context(), st, ollama, nil)
+	require.NoError(t, err)
+	assert.Equal(t, 1, dropped)
+	require.Len(t, st.mergeLog, 1)
+	assert.Equal(t, int64(1), st.mergeLog[0].keepID)
+	assert.Equal(t, []int64{2}, st.mergeLog[0].dropIDs)
+	assert.Equal(t, "A knows B; B knows A", st.mergeLog[0].mergedNotes)
 }
 
 func TestConsolidateEntityEdges_SurvivorTieBreaking(t *testing.T) {
@@ -409,24 +439,24 @@ func TestConsolidateEntityEdges_LLMCleanupAndGuardrails(t *testing.T) {
 				{ID: 6, CanonicalName: "Zeta", Kind: "person", Summary: "Skipped pair dst"},
 			},
 			Edges: []store.EntityEdge{
-				// Candidate pair (1 -> 2): 3 distinct embeddings so deterministic pass leaves all 3.
-				{ID: 10, SourceEntityID: 1, TargetEntityID: 2, Relation: "peer", Notes: "from channel", UpdatedAt: now},
-				{ID: 11, SourceEntityID: 1, TargetEntityID: 2, Relation: "colleague", Notes: "works together", UpdatedAt: now},
+				// Candidate undirected pair (1 <-> 2): 3 distinct embeddings across both directions so deterministic pass leaves all 3.
+				{ID: 10, SourceEntityID: 1, TargetEntityID: 2, Relation: "mentor", Notes: "from channel", UpdatedAt: now},
+				{ID: 11, SourceEntityID: 2, TargetEntityID: 1, Relation: "mentored_by", Notes: "weekly 1:1", UpdatedAt: now},
 				{ID: 12, SourceEntityID: 1, TargetEntityID: 2, Relation: "household_member", Notes: "bogus", UpdatedAt: now},
-				// Candidate pair (3 -> 4): 3 edges; LLM will try to delete ALL 3, last one must be protected.
+				// Candidate undirected pair (3 <-> 4): 3 edges; LLM will try to delete ALL 3, last one must be protected.
 				{ID: 20, SourceEntityID: 3, TargetEntityID: 4, Relation: "located_in", Notes: "hq", UpdatedAt: now},
-				{ID: 21, SourceEntityID: 3, TargetEntityID: 4, Relation: "bogus_a", Notes: "noise", UpdatedAt: now},
+				{ID: 21, SourceEntityID: 4, TargetEntityID: 3, Relation: "bogus_a", Notes: "noise", UpdatedAt: now},
 				{ID: 22, SourceEntityID: 3, TargetEntityID: 4, Relation: "bogus_b", Notes: "noise", UpdatedAt: now},
-				// Non-candidate pair (5 -> 6): only 2 edges, must not appear in LLM prompt.
+				// Non-candidate undirected pair (5 <-> 6): only 2 edges, must not appear in LLM prompt.
 				{ID: 30, SourceEntityID: 5, TargetEntityID: 6, Relation: "knows", Notes: "ok", UpdatedAt: now},
-				{ID: 31, SourceEntityID: 5, TargetEntityID: 6, Relation: "follows", Notes: "ok", UpdatedAt: now},
+				{ID: 31, SourceEntityID: 6, TargetEntityID: 5, Relation: "follows", Notes: "ok", UpdatedAt: now},
 			},
 		},
 	}
 	ollama := &mockEdgeOllama{
 		vectors: map[string][]float32{
-			"peer":             vecAtAngle(0),
-			"colleague":        vecAtAngle(90),
+			"mentor":           vecAtAngle(0),
+			"mentored by":      vecAtAngle(90),
 			"household member": vecAtAngle(180),
 			"located in":       vecAtAngle(0),
 			"bogus a":          vecAtAngle(90),
@@ -443,7 +473,7 @@ func TestConsolidateEntityEdges_LLMCleanupAndGuardrails(t *testing.T) {
 		gotPrompt = prompt
 		return "```json\n" + `{
 			"merges": [
-				{"keep_id": 10, "drop_ids": [11, 20], "reason": "11 is valid, 20 is cross-pair and must be ignored"},
+				{"keep_id": 10, "drop_ids": [11, 20], "reason": "11 is inverse on same undirected pair, 20 is cross-pair and must be ignored"},
 				{"keep_id": 999, "drop_ids": [12], "reason": "unknown keep_id ignored"}
 			],
 			"deletes": [
@@ -451,7 +481,7 @@ func TestConsolidateEntityEdges_LLMCleanupAndGuardrails(t *testing.T) {
 				{"edge_id": 12, "reason": "bogus household edge"},
 				{"edge_id": 21, "reason": "bogus_a"},
 				{"edge_id": 22, "reason": "bogus_b"},
-				{"edge_id": 20, "reason": "last remaining edge on pair 3->4 must be protected"},
+				{"edge_id": 20, "reason": "last remaining edge on pair 3<->4 must be protected"},
 				{"edge_id": 30, "reason": "non-candidate pair edge must be ignored"}
 			]
 		}` + "\n```", nil
@@ -462,14 +492,19 @@ func TestConsolidateEntityEdges_LLMCleanupAndGuardrails(t *testing.T) {
 	assert.Equal(t, 4, dropped) // 1 merge (id 11) + 3 deletes (ids 12, 21, 22)
 
 	assert.Contains(t, gotKey, "coven:entity-edges:")
+	assert.Contains(t, gotPrompt, "Pair 1 <-> 2:")
+	assert.Contains(t, gotPrompt, "Pair 3 <-> 4:")
+	assert.Contains(t, gotPrompt, "id=10 1 -> 2 relation=\"mentor\"")
+	assert.Contains(t, gotPrompt, "id=11 2 -> 1 relation=\"mentored_by\"")
 	assert.Contains(t, gotPrompt, "Alpha")
 	assert.Contains(t, gotPrompt, "Gamma")
+	assert.NotContains(t, gotPrompt, "Pair 5 <-> 6:")
 	assert.NotContains(t, gotPrompt, "Epsilon")
 
 	require.Len(t, st.mergeLog, 1)
 	assert.Equal(t, int64(10), st.mergeLog[0].keepID)
 	assert.Equal(t, []int64{11}, st.mergeLog[0].dropIDs)
-	assert.Equal(t, "from channel; works together", st.mergeLog[0].mergedNotes)
+	assert.Equal(t, "from channel; weekly 1:1", st.mergeLog[0].mergedNotes)
 
 	require.Len(t, st.deleteLog, 1)
 	assert.Equal(t, []int64{12, 21, 22}, st.deleteLog[0])
@@ -567,13 +602,13 @@ func TestConsolidateEntityEdges_LLMErrorAndFallbackPaths(t *testing.T) {
 		require.Len(t, gotPrompts, 2)
 		assert.NotEqual(t, gotKeys[0], gotKeys[1])
 		// Batch 1 prioritizes the 4-edge pair and excludes the lowest-priority 3-edge pairs.
-		assert.Contains(t, gotPrompts[0], "Pair 27 -> 1027:")
-		assert.NotContains(t, gotPrompts[0], "Pair 26 -> 1026:")
-		assert.NotContains(t, gotPrompts[0], "Pair 25 -> 1025:")
+		assert.Contains(t, gotPrompts[0], "Pair 27 <-> 1027:")
+		assert.NotContains(t, gotPrompts[0], "Pair 26 <-> 1026:")
+		assert.NotContains(t, gotPrompts[0], "Pair 25 <-> 1025:")
 		// Batch 2 processes the remaining overflow pairs so none are skipped when the watermark advances.
-		assert.Contains(t, gotPrompts[1], "Pair 25 -> 1025:")
-		assert.Contains(t, gotPrompts[1], "Pair 26 -> 1026:")
-		assert.NotContains(t, gotPrompts[1], "Pair 27 -> 1027:")
+		assert.Contains(t, gotPrompts[1], "Pair 25 <-> 1025:")
+		assert.Contains(t, gotPrompts[1], "Pair 26 <-> 1026:")
+		assert.NotContains(t, gotPrompts[1], "Pair 27 <-> 1027:")
 		assert.Equal(t, 1, st.watermarkWrites)
 	})
 
