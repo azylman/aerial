@@ -125,21 +125,33 @@ func PruneEntityFacts(ctx context.Context, s store.Store, llmFunc LLMClientFunc,
 
 	for _, batch := range batches {
 		if ctxErr := ctx.Err(); ctxErr != nil {
+			setPruneResumeState(&result, offset, len(filtered))
 			return result, oops.In(errDomain).Wrapf(ctxErr, "entity fact retention sweep cancelled")
 		}
 		if err := evaluateEntityFactBatch(ctx, s, llmFunc, batch, opts.DryRun, sampleLimit, summaryIdx, &result); err != nil {
+			setPruneResumeState(&result, offset, len(filtered))
 			return result, err
 		}
 	}
 
-	slices.SortFunc(result.ByEntity, func(a, b PruneEntityFactSummary) int {
+	sortPruneByEntity(result.ByEntity)
+
+	return result, nil
+}
+
+func sortPruneByEntity(byEntity []PruneEntityFactSummary) {
+	slices.SortFunc(byEntity, func(a, b PruneEntityFactSummary) int {
 		if c := cmp.Compare(b.Flagged, a.Flagged); c != 0 {
 			return c
 		}
 		return cmp.Compare(a.EntityID, b.EntityID)
 	})
+}
 
-	return result, nil
+func setPruneResumeState(result *PruneEntityFactsResult, offset, totalFiltered int) {
+	sortPruneByEntity(result.ByEntity)
+	result.NextOffset = offset + result.Evaluated - result.Deleted
+	result.HasMore = offset+result.Evaluated < totalFiltered
 }
 
 func clampPruneBatchSize(size int) int {

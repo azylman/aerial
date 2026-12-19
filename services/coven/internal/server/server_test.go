@@ -1321,6 +1321,84 @@ func TestServer_AdminPruneEntityFacts_EndpointsAndModes(t *testing.T) {
 	require.Equal(t, http.StatusInternalServerError, errRec.Code)
 }
 
+func TestServer_AdminPruneEntityFacts_PartialFailureReturnsResumeOffset(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	sqlStore := store.NewSQLStore(newTestDB(t))
+	h := NewToolHandler(&config.Config{}, sqlStore, &MockOllamaClient{embedding: testEmbedding(1.0)})
+	srv := NewServer(h, nil)
+
+	require.NoError(t, sqlStore.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
+		Entities: []store.EntityUpsertInput{
+			{CanonicalName: "Jordan", Kind: "person"},
+			{CanonicalName: "Taylor", Kind: "person"},
+			{CanonicalName: "Sam", Kind: "person"},
+		},
+		Facts: []store.EntityFactUpsertInput{
+			{EntityName: "Jordan", FactText: "Jordan ran a temporary diagnostic check."},
+			{EntityName: "Jordan", FactText: "Jordan lives in Seattle."},
+			{EntityName: "Taylor", FactText: "Taylor updated a checklist item."},
+			{EntityName: "Taylor", FactText: "Taylor bikes to work."},
+			{EntityName: "Sam", FactText: "Sam speaks Japanese."},
+		},
+	}))
+	unembedded, err := sqlStore.ListUnembeddedEntityFacts(ctx, 10)
+	require.NoError(t, err)
+	require.Len(t, unembedded, 5)
+	for _, ef := range unembedded {
+		require.NoError(t, sqlStore.UpdateEntityFactEmbedding(ctx, ef.ID, vec384AtAngle(0)))
+	}
+	facts, err := sqlStore.ListEntityFactsWithEmbeddings(ctx)
+	require.NoError(t, err)
+	require.Len(t, facts, 5)
+	deleteTargetID := facts[0].Fact.ID
+	wantResumedIDs := []int64{facts[2].Fact.ID, facts[3].Fact.ID, facts[4].Fact.ID}
+
+	callNum := 0
+	srv.SetLLMClient(func(_ context.Context, _ string) (string, error) {
+		callNum++
+		if callNum == 1 {
+			return fmt.Sprintf(`{"prune":[{"id":%d,"reason":"diagnostic noise"}]}`, deleteTargetID), nil
+		}
+		return "", errors.New("batch 2 llm failure")
+	})
+
+	req1 := httptest.NewRequest(http.MethodPost, "/admin/prune-entity-facts", strings.NewReader(`{"dry_run":false,"offset":0,"max_facts":4}`))
+	rec1 := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(rec1, req1)
+	require.Equal(t, http.StatusInternalServerError, rec1.Code, "body: %s", rec1.Body.String())
+
+	var errResp struct {
+		PruneEntityFactsResult
+
+		Error string `json:"error"`
+	}
+	require.NoError(t, json.Unmarshal(rec1.Body.Bytes(), &errResp))
+	assert.Contains(t, errResp.Error, "batch 2 llm failure")
+	assert.Equal(t, 2, errResp.Evaluated)
+	assert.Equal(t, 1, errResp.Deleted)
+	assert.True(t, errResp.HasMore)
+	assert.Equal(t, 1, errResp.NextOffset)
+
+	var resumedIDs []int64
+	srv.SetLLMClient(func(_ context.Context, prompt string) (string, error) {
+		resumedIDs = append(resumedIDs, extractPromptFactIDs(prompt)...)
+		return `{"prune":[]}`, nil
+	})
+	req2 := httptest.NewRequest(http.MethodPost, "/admin/prune-entity-facts", strings.NewReader(fmt.Sprintf(`{"dry_run":false,"offset":%d,"max_facts":4}`, errResp.NextOffset)))
+	rec2 := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(rec2, req2)
+	require.Equal(t, http.StatusOK, rec2.Code, "body: %s", rec2.Body.String())
+
+	var res2 PruneEntityFactsResult
+	require.NoError(t, json.Unmarshal(rec2.Body.Bytes(), &res2))
+	assert.Equal(t, wantResumedIDs, resumedIDs)
+	assert.Equal(t, 3, res2.Evaluated)
+	assert.False(t, res2.HasMore)
+	assert.Equal(t, 0, res2.NextOffset)
+}
+
 func TestServer_AdminConsolidateEntityFacts_ServiceUnavailableForceAndError(t *testing.T) {
 	t.Parallel()
 

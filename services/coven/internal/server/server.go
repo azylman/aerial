@@ -519,7 +519,18 @@ func (s *Server) handleAdminPruneEntityFacts(w http.ResponseWriter, r *http.Requ
 	})
 	if err != nil {
 		log.Printf("[coven] admin prune entity facts error: %v", err)
-		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusInternalServerError)
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusInternalServerError)
+		if encErr := json.NewEncoder(w).Encode(struct {
+			PruneEntityFactsResult
+
+			Error string `json:"error"`
+		}{
+			PruneEntityFactsResult: res,
+			Error:                  err.Error(),
+		}); encErr != nil {
+			log.Printf("[coven] json encode error: %v", encErr)
+		}
 		return
 	}
 
