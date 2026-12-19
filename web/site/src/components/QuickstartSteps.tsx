@@ -38,13 +38,13 @@ export interface SetupGuideStep {
 }
 
 export const MACOS_INSTALL_COMMAND =
-  'curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/install-macos.sh | bash';
+  'curl -fsSL https://aerial.zylman.com/install.sh | bash';
 
 export const WINDOWS_INSTALL_COMMAND =
-  'irm https://raw.githubusercontent.com/azylman/aerial/main/scripts/install-windows.ps1 | iex';
+  'irm https://aerial.zylman.com/install.ps1 | iex';
 
 export const LINUX_INSTALL_COMMAND =
-  'curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/install-linux.sh | bash';
+  'curl -fsSL https://aerial.zylman.com/install.sh | bash';
 
 export const GCP_LAUNCH_COMMAND = './deploy/gcp/cloudshell/launch.sh';
 

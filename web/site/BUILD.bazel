@@ -1,4 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@bazel_lib//lib:copy_file.bzl", "copy_file")
+load("@bazel_lib//lib:copy_to_directory.bzl", "copy_to_directory")
 load("@site_npm//:defs.bzl", "npm_link_all_packages")
 load("@site_npm//web/site:typescript/package_json.bzl", tsc_bin = "bin")
 load("@site_npm//web/site:vite/package_json.bzl", vite_bin = "bin")
@@ -14,6 +16,7 @@ filegroup(
             "BUILD.bazel",
             "node_modules/**",
             "dist/**",
+            "vite_dist/**",
             "coverage/**",
         ],
     ),
@@ -54,15 +57,65 @@ vitest_bin.vitest_test(
 )
 
 vite_bin.vite(
-    name = "dist",
+    name = "vite_dist",
     srcs = [
         ":node_modules",
         ":site_srcs_js",
         "//:changelog_js",
         "//web/theme:theme_js",
     ],
-    args = ["build"],
+    args = [
+        "build",
+        "--outDir",
+        "vite_dist",
+    ],
     chdir = package_name(),
-    out_dirs = ["dist"],
+    out_dirs = ["vite_dist"],
+)
+
+genrule(
+    name = "cname",
+    outs = ["CNAME"],
+    cmd = "printf 'aerial.zylman.com\\n' > $@",
+)
+
+copy_file(
+    name = "install_sh",
+    src = "//scripts:install.sh",
+    out = "install.sh",
+)
+
+copy_file(
+    name = "install_macos_sh",
+    src = "//scripts:install-macos.sh",
+    out = "install-macos.sh",
+)
+
+copy_file(
+    name = "install_linux_sh",
+    src = "//scripts:install-linux.sh",
+    out = "install-linux.sh",
+)
+
+copy_file(
+    name = "install_ps1",
+    src = "//scripts:install-windows.ps1",
+    out = "install.ps1",
+)
+
+copy_to_directory(
+    name = "dist",
+    srcs = [
+        ":cname",
+        ":install_linux_sh",
+        ":install_macos_sh",
+        ":install_ps1",
+        ":install_sh",
+        ":vite_dist",
+    ],
+    root_paths = [
+        "web/site/vite_dist",
+        "web/site",
+    ],
     visibility = ["//visibility:public"],
 )

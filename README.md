@@ -8,18 +8,18 @@
   <p><strong>A personal AI agent in Discord backed by a self-hosted application platform and autonomous software factory on Kubernetes.</strong></p>
   <p>
     <a href="https://github.com/azylman/aerial/actions/workflows/docker-publish.yml"><img src="https://img.shields.io/github/actions/workflow/status/azylman/aerial/docker-publish.yml?branch=main&style=flat-square&label=ci" alt="CI status" /></a>
-    <a href="https://azylman.github.io/aerial/#/docs"><img src="https://img.shields.io/badge/docs-handbook-cba6f7?style=flat-square" alt="Documentation" /></a>
+    <a href="https://aerial.zylman.com/#/docs"><img src="https://img.shields.io/badge/docs-handbook-cba6f7?style=flat-square" alt="Documentation" /></a>
     <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/azylman/aerial?style=flat-square" alt="Go version" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-a6e3a1?style=flat-square" alt="License: Apache-2.0" /></a>
   </p>
   <p>
-    <a href="https://azylman.github.io/aerial/">Website</a> &middot;
-    <a href="https://azylman.github.io/aerial/#/docs">Docs</a> &middot;
-    <a href="https://azylman.github.io/aerial/#quickstart">Quickstart</a> &middot;
-    <a href="https://azylman.github.io/aerial/#software-factory">Software Factory</a> &middot;
-    <a href="https://azylman.github.io/aerial/#comparison">Comparison</a> &middot;
-    <a href="https://azylman.github.io/aerial/#security">Security</a> &middot;
-    <a href="https://azylman.github.io/aerial/#faq">FAQ</a>
+    <a href="https://aerial.zylman.com/">Website</a> &middot;
+    <a href="https://aerial.zylman.com/#/docs">Docs</a> &middot;
+    <a href="https://aerial.zylman.com/#quickstart">Quickstart</a> &middot;
+    <a href="https://aerial.zylman.com/#software-factory">Software Factory</a> &middot;
+    <a href="https://aerial.zylman.com/#comparison">Comparison</a> &middot;
+    <a href="https://aerial.zylman.com/#security">Security</a> &middot;
+    <a href="https://aerial.zylman.com/#faq">FAQ</a>
   </p>
 </div>
 
@@ -46,19 +46,19 @@ Install the Aerial desktop app (macOS or Windows) or headless CLI (Linux) to boo
 **macOS (`Aerial.app` + bundled Lima)** — macOS 13.5+ (Apple Silicon or Intel):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/install-macos.sh | bash
+curl -fsSL https://aerial.zylman.com/install.sh | bash
 ```
 
 **Windows (`Aerial.exe` + Store WSL2)** — Windows 10 (Build 19041+) or Windows 11 x64:
 
 ```powershell
-irm https://raw.githubusercontent.com/azylman/aerial/main/scripts/install-windows.ps1 | iex
+irm https://aerial.zylman.com/install.ps1 | iex
 ```
 
 **Linux (`aerial` CLI + bundled Lima)** — `x86_64` or `arm64` with `/dev/kvm`, QEMU, and `ssh`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/install-linux.sh | bash
+curl -fsSL https://aerial.zylman.com/install.sh | bash
 ```
 
 Start the local cluster (`Start` in **Aerial.app** / **Aerial.exe**, or `aerial up` on Linux), then open the Setup Wizard at `http://127.0.0.1:30090/setup` (and the Operator Console at `http://127.0.0.1:30080/console/` once running). In the Setup Wizard, you name your assistant, create a scoped GitHub App via the manifest flow, install it on your private `aerial-config` repository (created from [**`azylman/aerial-config-example`**](https://github.com/azylman/aerial-config-example)), connect your Discord bot, pick your LLM engine, and bootstrap Flux CD—which seeds Infisical via External Secrets Operator.
@@ -80,7 +80,7 @@ kubectl get nodes
 kubectl get pods
 ```
 
-For step-by-step config repository and Discord bot setup, read the [Quickstart Guide](https://azylman.github.io/aerial/#quickstart). For multi-node HA PostgreSQL, GPU/kiosk node pinning, TLS, and S3 backups, read [Getting Started & Cluster Scaling](https://azylman.github.io/aerial/#/docs/getting-started/cluster-bootstrap).
+For step-by-step config repository and Discord bot setup, read the [Quickstart Guide](https://aerial.zylman.com/#quickstart). For multi-node HA PostgreSQL, GPU/kiosk node pinning, TLS, and S3 backups, read [Getting Started & Cluster Scaling](https://aerial.zylman.com/#/docs/getting-started/cluster-bootstrap).
 
 ### Deploy on Google Cloud (1-Click)
 
@@ -151,20 +151,20 @@ azylman/aerial (Engine Repo)              your-aerial-config (Private Overlay Re
 - **Child-Process Secret Scrubbing**: Credentials are stripped from child process environments before spawning agent harnesses so agents act only through typed MCP servers.
 - **Pre-Tool Interceptors & Redaction**: Compiled Go hooks block live-cluster or read-only mutations and scan staged diffs for leaked secrets, while outbound messages and logs pass through exact and encoded secret redaction.
 
-Read the full threat model in [Security & Guardrails](https://azylman.github.io/aerial/#/docs/security).
+Read the full threat model in [Security & Guardrails](https://aerial.zylman.com/#/docs/security).
 
 ---
 
 ## Documentation
 
-Explore the [Aerial Website](https://azylman.github.io/aerial/) for interactive use cases, the [competitor comparison matrix](https://azylman.github.io/aerial/#comparison), and the documentation handbook:
+Explore the [Aerial Website](https://aerial.zylman.com/) for interactive use cases, the [competitor comparison matrix](https://aerial.zylman.com/#comparison), and the documentation handbook:
 
-- **[Getting Started](https://azylman.github.io/aerial/#/docs/getting-started)** — Closed-loop thesis, single-node bootstrap, and multi-node overlays.
-- **[Using & Customizing](https://azylman.github.io/aerial/#/docs/using-and-customizing)** — Multi-engine CLI hot-swapping, channels, skills, MCP servers, and memory.
-- **[Day-2 Operations](https://azylman.github.io/aerial/#/docs/operations)** — Built-in web dashboards (Console, Restate, Perses, Infisical), observability, and backups.
-- **[Security & Guardrails](https://azylman.github.io/aerial/#/docs/security)** — Read-only workspaces, secret scrubbing, pre-tool hooks, and admin boundaries.
-- **[Architecture Deep-Dive](https://azylman.github.io/aerial/#/docs/architecture)** — Two-repo GitOps, gateway routing, Restate + NATS JetStream, task graphs, and multi-PR orchestration.
-- **[Reference](https://azylman.github.io/aerial/#/docs/reference)** — Built-in tools, MCP endpoints, configuration schema, and CLI reference.
+- **[Getting Started](https://aerial.zylman.com/#/docs/getting-started)** — Closed-loop thesis, single-node bootstrap, and multi-node overlays.
+- **[Using & Customizing](https://aerial.zylman.com/#/docs/using-and-customizing)** — Multi-engine CLI hot-swapping, channels, skills, MCP servers, and memory.
+- **[Day-2 Operations](https://aerial.zylman.com/#/docs/operations)** — Built-in web dashboards (Console, Restate, Perses, Infisical), observability, and backups.
+- **[Security & Guardrails](https://aerial.zylman.com/#/docs/security)** — Read-only workspaces, secret scrubbing, pre-tool hooks, and admin boundaries.
+- **[Architecture Deep-Dive](https://aerial.zylman.com/#/docs/architecture)** — Two-repo GitOps, gateway routing, Restate + NATS JetStream, task graphs, and multi-PR orchestration.
+- **[Reference](https://aerial.zylman.com/#/docs/reference)** — Built-in tools, MCP endpoints, configuration schema, and CLI reference.
 
 ---
 
