@@ -23,8 +23,9 @@ const (
 	// for all edges in a complete-linkage cluster to be consolidated into a single edge.
 	DefaultEdgeConsolidationMinSim = 0.75
 
-	// DefaultEdgeLLMMinEdges is the minimum number of surviving edges on a directed
-	// (source_entity_id, target_entity_id) pair required to trigger the LLM cleanup pass.
+	// DefaultEdgeLLMMinEdges is the minimum number of surviving edges on an undirected
+	// entity pair (min(source_entity_id, target_entity_id), max(source_entity_id, target_entity_id))
+	// required to trigger the LLM cleanup pass.
 	DefaultEdgeLLMMinEdges = 3
 
 	// EdgeConsolidationWatermarkThreadID is the sentinel thread_id stored in extraction_watermarks
@@ -36,8 +37,15 @@ const (
 )
 
 type edgePairKey struct {
-	sourceID int64
-	targetID int64
+	entityA int64
+	entityB int64
+}
+
+func canonicalEdgePairKey(srcID, dstID int64) edgePairKey {
+	if srcID <= dstID {
+		return edgePairKey{entityA: srcID, entityB: dstID}
+	}
+	return edgePairKey{entityA: dstID, entityB: srcID}
 }
 
 type edgeLLMMergeAction struct {
@@ -101,14 +109,16 @@ func clusterEdgesCompleteLinkage(edges []store.EntityEdge, embeddings map[string
 			if assigned[j] {
 				continue
 			}
-			candEmb := embeddings[normalizeEdgeRelation(edges[j].Relation)]
-			if len(candEmb) == 0 {
-				continue
-			}
+			candNorm := normalizeEdgeRelation(edges[j].Relation)
+			candEmb := embeddings[candNorm]
 			fits := true
 			for _, member := range cluster {
-				memberEmb := embeddings[normalizeEdgeRelation(member.Relation)]
-				if len(memberEmb) == 0 || CosineSimilarity(memberEmb, candEmb) < minSim {
+				memberNorm := normalizeEdgeRelation(member.Relation)
+				if memberNorm == candNorm {
+					continue
+				}
+				memberEmb := embeddings[memberNorm]
+				if len(memberEmb) == 0 || len(candEmb) == 0 || CosineSimilarity(memberEmb, candEmb) < minSim {
 					fits = false
 					break
 				}
@@ -151,10 +161,10 @@ func mergeEdgeNotes(cluster []store.EntityEdge) string {
 	return strings.Join(parts, "; ")
 }
 
-// ConsolidateEntityEdges merges redundant synonymous entity_edges rows sharing the exact same
-// directed (source_entity_id, target_entity_id) pair using a complete-linkage cosine similarity
-// convergence loop, followed by a bounded LLM cleanup pass for directed pairs that still have
-// at least DefaultEdgeLLMMinEdges surviving edges.
+// ConsolidateEntityEdges merges redundant synonymous and reciprocal entity_edges rows sharing
+// the same undirected entity pair (in either direction) using a complete-linkage cosine
+// similarity convergence loop, followed by a bounded LLM cleanup pass for undirected pairs that
+// still have at least DefaultEdgeLLMMinEdges surviving edges.
 func ConsolidateEntityEdges(ctx context.Context, s store.Store, client store.OllamaClient, llmFunc LLMClientFunc) (int, error) {
 	return ConsolidateEntityEdgesWithOptions(ctx, s, client, llmFunc, false)
 }
@@ -239,7 +249,7 @@ func selectDirtyEdgePairs(
 			continue
 		}
 		relFreq[norm]++
-		key := edgePairKey{sourceID: e.SourceEntityID, targetID: e.TargetEntityID}
+		key := canonicalEdgePairKey(e.SourceEntityID, e.TargetEntityID)
 		byPair[key] = append(byPair[key], e)
 	}
 
@@ -258,10 +268,10 @@ func selectDirtyEdgePairs(
 		}
 	}
 	slices.SortFunc(pairKeys, func(a, b edgePairKey) int {
-		if c := cmp.Compare(a.sourceID, b.sourceID); c != 0 {
+		if c := cmp.Compare(a.entityA, b.entityA); c != 0 {
 			return c
 		}
-		return cmp.Compare(a.targetID, b.targetID)
+		return cmp.Compare(a.entityB, b.entityB)
 	})
 
 	sortedRels := make([]string, 0, len(uniqueRels))
@@ -366,10 +376,10 @@ func consolidateEntityEdgesWithLLM(
 			if c := cmp.Compare(len(byPair[b]), len(byPair[a])); c != 0 {
 				return c
 			}
-			if c := cmp.Compare(a.sourceID, b.sourceID); c != 0 {
+			if c := cmp.Compare(a.entityA, b.entityA); c != 0 {
 				return c
 			}
-			return cmp.Compare(a.targetID, b.targetID)
+			return cmp.Compare(a.entityB, b.entityB)
 		})
 	}
 
@@ -415,41 +425,42 @@ func buildEdgeConsolidationLLMPrompt(
 	entitiesByID map[int64]store.EntityGraphNode,
 ) (string, string) {
 	var sb strings.Builder
-	sb.WriteString("You are auditing directed entity_edges in a relational knowledge graph where the same directed pair still has multiple edges.\n")
-	sb.WriteString("For each directed pair (source -> target), identify:\n")
-	sb.WriteString("1. merges: redundant or synonymous edges on the EXACT same directed pair that express the same relationship (keep the clearest, most canonical relation as keep_id and list redundant edge IDs in drop_ids).\n")
-	sb.WriteString("2. deletes: clearly bogus, nonsensical, or contradictory edges that do not make sense for the source and target entity types/summaries (never delete all edges on a pair; preserve distinct valid relationships).\n")
-	sb.WriteString("Never merge edges across different directed pairs. Return ONLY a JSON object with this schema:\n")
+	sb.WriteString("You are auditing entity_edges in a relational knowledge graph where the same undirected entity pair still has multiple edges (in either direction).\n")
+	sb.WriteString("For each undirected pair (A <-> B), identify:\n")
+	sb.WriteString("1. merges: redundant reciprocal, inverse, or synonymous edges between the EXACT same two entities across either direction (keep the clearest canonical direction and relation as keep_id and list redundant edge IDs in drop_ids).\n")
+	sb.WriteString("2. deletes: clearly bogus, nonsensical, or contradictory edges that do not make sense for the two entity types/summaries (never delete all edges on a pair; preserve distinct valid relationships).\n")
+	sb.WriteString("Never merge edges across different entity pairs. Return ONLY a JSON object with this schema:\n")
 	sb.WriteString(`{"merges":[{"keep_id":1,"drop_ids":[2],"reason":"..."}],"deletes":[{"edge_id":3,"reason":"..."}]}` + "\n\n")
-	sb.WriteString("Candidate directed pairs:\n")
+	sb.WriteString("Candidate entity pairs:\n")
 
 	sigParts := make([]string, 0, len(candidatePairs))
 	for _, key := range candidatePairs {
-		src := entitiesByID[key.sourceID]
-		dst := entitiesByID[key.targetID]
-		srcName := src.CanonicalName
-		if srcName == "" {
-			srcName = strconv.FormatInt(key.sourceID, 10)
+		entA := entitiesByID[key.entityA]
+		entB := entitiesByID[key.entityB]
+		nameA := entA.CanonicalName
+		if nameA == "" {
+			nameA = strconv.FormatInt(key.entityA, 10)
 		}
-		dstName := dst.CanonicalName
-		if dstName == "" {
-			dstName = strconv.FormatInt(key.targetID, 10)
+		nameB := entB.CanonicalName
+		if nameB == "" {
+			nameB = strconv.FormatInt(key.entityB, 10)
 		}
-		fmt.Fprintf(&sb, "\nPair %d -> %d:\n", key.sourceID, key.targetID)
-		fmt.Fprintf(&sb, "  Source: id=%d name=%q kind=%q summary=%q\n",
-			key.sourceID, srcName, src.Kind, truncateDreamText(src.Summary, 160))
-		fmt.Fprintf(&sb, "  Target: id=%d name=%q kind=%q summary=%q\n",
-			key.targetID, dstName, dst.Kind, truncateDreamText(dst.Summary, 160))
+		fmt.Fprintf(&sb, "\nPair %d <-> %d:\n", key.entityA, key.entityB)
+		fmt.Fprintf(&sb, "  Entity A: id=%d name=%q kind=%q summary=%q\n",
+			key.entityA, nameA, entA.Kind, truncateDreamText(entA.Summary, 160))
+		fmt.Fprintf(&sb, "  Entity B: id=%d name=%q kind=%q summary=%q\n",
+			key.entityB, nameB, entB.Kind, truncateDreamText(entB.Summary, 160))
 		sb.WriteString("  Edges:\n")
 
 		edges := byPair[key]
 		edgeIDParts := make([]string, 0, len(edges))
 		for _, e := range edges {
 			edgeIDParts = append(edgeIDParts, strconv.FormatInt(e.ID, 10))
-			fmt.Fprintf(&sb, "    - id=%d relation=%q notes=%q\n", e.ID, e.Relation, truncateDreamText(e.Notes, 160))
+			fmt.Fprintf(&sb, "    - id=%d %d -> %d relation=%q notes=%q\n",
+				e.ID, e.SourceEntityID, e.TargetEntityID, e.Relation, truncateDreamText(e.Notes, 160))
 		}
 		slices.Sort(edgeIDParts)
-		sigParts = append(sigParts, fmt.Sprintf("%d->%d:%s", key.sourceID, key.targetID, strings.Join(edgeIDParts, ",")))
+		sigParts = append(sigParts, fmt.Sprintf("%d<->%d:%s", key.entityA, key.entityB, strings.Join(edgeIDParts, ",")))
 	}
 
 	return sb.String(), strings.Join(sigParts, ";")
@@ -485,11 +496,12 @@ func newEdgeLLMPlanState(candidatePairs []edgePairKey, byPair map[edgePairKey][]
 		kept:           make(map[int64]bool),
 	}
 	for _, key := range candidatePairs {
+		canonKey := canonicalEdgePairKey(key.entityA, key.entityB)
 		edges := byPair[key]
-		st.remainingCount[key] = len(edges)
+		st.remainingCount[canonKey] += len(edges)
 		for _, e := range edges {
 			st.edgeByID[e.ID] = e
-			st.pairOfEdge[e.ID] = key
+			st.pairOfEdge[e.ID] = canonicalEdgePairKey(e.SourceEntityID, e.TargetEntityID)
 		}
 	}
 	return st

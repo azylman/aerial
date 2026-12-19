@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -332,6 +333,102 @@ func TestSQLStore_GetFactProvenance_DepthCap(t *testing.T) {
 	assert.Len(t, prov.SupersessionChain, maxProvenanceDepth)
 }
 
+func TestCanonicalizeEntityEdge(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		srcID   int64
+		dstID   int64
+		rel     string
+		wantSrc int64
+		wantDst int64
+		wantRel string
+	}{
+		{name: "SymmetricOrdered", srcID: 1, dstID: 2, rel: "friend_of", wantSrc: 1, wantDst: 2, wantRel: "friend_of"},
+		{name: "SymmetricSwappedAndNormalized", srcID: 5, dstID: 2, rel: "  FRIEND_OF ", wantSrc: 2, wantDst: 5, wantRel: "friend_of"},
+		{name: "InverseOwnedBy", srcID: 9, dstID: 3, rel: "owned_by", wantSrc: 3, wantDst: 9, wantRel: "owns"},
+		{name: "InverseMaintainedBy", srcID: 9, dstID: 3, rel: "MAINTAINED_BY", wantSrc: 3, wantDst: 9, wantRel: "maintains"},
+		{name: "InverseOperatedBy", srcID: 9, dstID: 3, rel: "operated_by", wantSrc: 3, wantDst: 9, wantRel: "operates"},
+		{name: "InverseContributedBy", srcID: 9, dstID: 3, rel: "contributed_by", wantSrc: 3, wantDst: 9, wantRel: "contributes_to"},
+		{name: "InverseEmploys", srcID: 9, dstID: 3, rel: "employs", wantSrc: 3, wantDst: 9, wantRel: "works_at"},
+		{name: "InverseChildOf", srcID: 9, dstID: 3, rel: "child_of", wantSrc: 3, wantDst: 9, wantRel: "parent_of"},
+		{name: "InverseResidenceOf", srcID: 9, dstID: 3, rel: "residence_of", wantSrc: 3, wantDst: 9, wantRel: "lives_at"},
+		{name: "InverseServicesElevatorFor", srcID: 9, dstID: 3, rel: "services_elevator_for", wantSrc: 3, wantDst: 9, wantRel: "uses_contractor"},
+		{name: "InverseHealthcareProviderFor", srcID: 9, dstID: 3, rel: "healthcare_provider_for", wantSrc: 3, wantDst: 9, wantRel: "patient_of"},
+		{name: "InverseSecurityProviderFor", srcID: 9, dstID: 3, rel: "security_provider_for", wantSrc: 3, wantDst: 9, wantRel: "uses_security_system_from"},
+		{name: "InverseIssuesPermitTo", srcID: 9, dstID: 3, rel: "issues_permit_to", wantSrc: 3, wantDst: 9, wantRel: "permit_holder"},
+		{name: "DirectedPassthroughNormalized", srcID: 7, dstID: 2, rel: "  Mentors  ", wantSrc: 7, wantDst: 2, wantRel: "mentors"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gotSrc, gotDst, gotRel := canonicalizeEntityEdge(tc.srcID, tc.dstID, tc.rel)
+			assert.Equal(t, tc.wantSrc, gotSrc)
+			assert.Equal(t, tc.wantDst, gotDst)
+			assert.Equal(t, tc.wantRel, gotRel)
+		})
+	}
+}
+
+func TestSQLStore_EntityEdgeCanonicalization(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		edges    []EntityEdgeUpsertInput
+		wantSrc  string
+		wantDst  string
+		wantRel  string
+		wantNote string
+	}{
+		{
+			name: "SymmetricFriendOfDeduped",
+			edges: []EntityEdgeUpsertInput{
+				{SourceName: "Alice", TargetName: "Bob", Relation: "friend_of", Notes: "first"},
+				{SourceName: "Bob", TargetName: "Alice", Relation: "FRIEND_OF", Notes: "second"},
+			},
+			wantSrc:  "Alice",
+			wantDst:  "Bob",
+			wantRel:  "friend_of",
+			wantNote: "second",
+		},
+		{
+			name: "InverseOwnedByCollapsedIntoOwns",
+			edges: []EntityEdgeUpsertInput{
+				{SourceName: "Bob", TargetName: "Alice", Relation: "owned_by", Notes: "inverse"},
+				{SourceName: "Alice", TargetName: "Bob", Relation: "owns", Notes: "forward"},
+			},
+			wantSrc:  "Alice",
+			wantDst:  "Bob",
+			wantRel:  "owns",
+			wantNote: "forward",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s := NewSQLStore(newTestDB(t))
+			require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+				Entities: []EntityUpsertInput{
+					{CanonicalName: "Alice", Kind: "person"},
+					{CanonicalName: "Bob", Kind: "person"},
+				},
+				Edges: tc.edges,
+			}))
+
+			snap, err := s.GetEntityGraphSnapshot(ctx)
+			require.NoError(t, err)
+			require.Len(t, snap.Edges, 1)
+			assert.Equal(t, tc.wantSrc, snap.Edges[0].SourceName)
+			assert.Equal(t, tc.wantDst, snap.Edges[0].TargetName)
+			assert.Equal(t, tc.wantRel, snap.Edges[0].Relation)
+			assert.Equal(t, tc.wantNote, snap.Edges[0].Notes)
+		})
+	}
+}
+
 func TestFormatRelationshipContext(t *testing.T) {
 	t.Parallel()
 	assert.Empty(t, FormatRelationshipContext(nil))
@@ -356,6 +453,92 @@ func TestFormatRelationshipContext(t *testing.T) {
 	assert.Contains(t, out, "works_with -> Bob [infra]")
 	assert.Contains(t, out, "Carol -> Alice (mentors)")
 	assert.Contains(t, out, "Facts: Prefers Go")
+
+	// Reciprocal dedup (newer UpdatedAt wins; equal UpdatedAt breaks ties by smaller ID).
+	baseTime := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	dedupOut := FormatRelationshipContext([]MatchedEntity{
+		{
+			ID:            1,
+			CanonicalName: "Alice",
+			Kind:          "person",
+			Edges: []EntityEdge{
+				{ID: 10, SourceEntityID: 1, TargetEntityID: 2, SourceName: "Alice", TargetName: "Bob", Relation: "friend_of", Notes: "older", UpdatedAt: baseTime},
+				{ID: 20, SourceEntityID: 2, TargetEntityID: 1, SourceName: "Bob", TargetName: "Alice", Relation: "FRIEND_OF", Notes: "newer", UpdatedAt: baseTime.Add(time.Minute)},
+				{ID: 40, SourceEntityID: 1, TargetEntityID: 3, SourceName: "Alice", TargetName: "Carol", Relation: "peer", Notes: "tie-higher-id", UpdatedAt: baseTime},
+				{ID: 30, SourceEntityID: 3, TargetEntityID: 1, SourceName: "Carol", TargetName: "Alice", Relation: "peer", Notes: "tie-lower-id", UpdatedAt: baseTime},
+			},
+		},
+	})
+	assert.Contains(t, dedupOut, "Bob -> Alice (FRIEND_OF) [newer]")
+	assert.NotContains(t, dedupOut, "older")
+	assert.Contains(t, dedupOut, "Carol -> Alice (peer) [tie-lower-id]")
+	assert.NotContains(t, dedupOut, "tie-higher-id")
+
+	// Matched-neighbor prioritization ahead of newer unmatched neighbors, plus strict 12-edge cap.
+	edges := make([]EntityEdge, 0, 15)
+	for i := range 14 {
+		targetID := int64(100 + i)
+		edges = append(edges, EntityEdge{
+			ID:             int64(10 + i),
+			SourceEntityID: 1,
+			TargetEntityID: targetID,
+			SourceName:     "Alice",
+			TargetName:     fmt.Sprintf("Unmatched-%02d", i),
+			Relation:       "knows",
+			UpdatedAt:      baseTime.Add(time.Duration(i+1) * time.Minute),
+		})
+	}
+	edges = append(edges, EntityEdge{
+		ID:             99,
+		SourceEntityID: 1,
+		TargetEntityID: 2,
+		SourceName:     "Alice",
+		TargetName:     "Bob",
+		Relation:       "works_with",
+		UpdatedAt:      baseTime.Add(-time.Hour),
+	})
+
+	rankedOut := FormatRelationshipContext([]MatchedEntity{
+		{ID: 1, CanonicalName: "Alice", Kind: "person", ClosenessScore: 2, Edges: edges},
+		{ID: 2, CanonicalName: "Bob", Kind: "person", ClosenessScore: 1},
+	})
+	aliceLine, bobLine, found := strings.Cut(rankedOut, "\n- Bob")
+	require.True(t, found)
+	assert.Contains(t, bobLine, "(person)")
+	var relLine string
+	for line := range strings.SplitSeq(aliceLine, "\n") {
+		if after, ok := strings.CutPrefix(line, "  Relations: "); ok {
+			relLine = after
+		}
+	}
+	require.NotEmpty(t, relLine)
+	relParts := strings.Split(relLine, "; ")
+	require.Len(t, relParts, 12)
+	assert.Equal(t, "works_with -> Bob", relParts[0])
+	assert.Equal(t, "knows -> Unmatched-13", relParts[1])
+	assert.NotContains(t, relLine, "Unmatched-00")
+	assert.NotContains(t, relLine, "Unmatched-01")
+	assert.NotContains(t, relLine, "Unmatched-02")
+
+	// 160-rune note truncation (multi-byte UTF-8 safe).
+	longNotes := strings.Repeat("é", 170)
+	exactNotes := strings.Repeat("a", 160)
+	truncOut := FormatRelationshipContext([]MatchedEntity{
+		{
+			ID:            1,
+			CanonicalName: "Alice",
+			Kind:          "person",
+			Edges: []EntityEdge{
+				{ID: 1, SourceEntityID: 1, TargetEntityID: 2, SourceName: "Alice", TargetName: "Bob", Relation: "knows", Notes: longNotes, UpdatedAt: baseTime.Add(time.Minute)},
+				{ID: 2, SourceEntityID: 1, TargetEntityID: 3, SourceName: "Alice", TargetName: "Carol", Relation: "knows", Notes: exactNotes, UpdatedAt: baseTime},
+			},
+		},
+	})
+	wantTrunc := strings.Repeat("é", 157) + "..."
+	assert.Equal(t, 160, utf8.RuneCountInString(wantTrunc))
+	assert.Contains(t, truncOut, "["+wantTrunc+"]")
+	assert.Contains(t, truncOut, "["+exactNotes+"]")
+	assert.NotContains(t, truncOut, exactNotes+"...")
 }
 
 func TestSQLStore_Entities_ClosedPool(t *testing.T) {

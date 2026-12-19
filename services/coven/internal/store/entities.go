@@ -18,10 +18,59 @@ const (
 	maxProvenanceDepth      = 10
 	maxFactsPerEntityMatch  = 5
 	maxFactsPerEntityQuery  = 15
+	maxEdgesPerEntityMatch  = 12
+	maxEdgeNotesRunes       = 160
 	minMatchTermRunes       = 2
 	defaultEntityQueryLimit = 10
 	maxEntityQueryLimit     = 50
 )
+
+var symmetricEntityRelations = map[string]struct{}{
+	"friend_of":             {},
+	"spouse":                {},
+	"spouse_of":             {},
+	"partner_of":            {},
+	"collaborates_with":     {},
+	"household_member":      {},
+	"peer":                  {},
+	"lives_with":            {},
+	"shares_tasks_with":     {},
+	"attended_wedding_with": {},
+	"acquaintance":          {},
+	"knows":                 {},
+	"interacts_with":        {},
+	"github_contact":        {},
+	"works_with":            {},
+}
+
+var inverseEntityRelations = map[string]string{
+	"owned_by":                "owns",
+	"maintained_by":           "maintains",
+	"operated_by":             "operates",
+	"contributed_by":          "contributes_to",
+	"employs":                 "works_at",
+	"child_of":                "parent_of",
+	"residence_of":            "lives_at",
+	"services_elevator_for":   "uses_contractor",
+	"healthcare_provider_for": "patient_of",
+	"security_provider_for":   "uses_security_system_from",
+	"issues_permit_to":        "permit_holder",
+}
+
+func normalizeRelation(relation string) string {
+	return strings.ToLower(strings.TrimSpace(relation))
+}
+
+func canonicalizeEntityEdge(srcID, dstID int64, relation string) (int64, int64, string) {
+	rel := normalizeRelation(relation)
+	if forward, ok := inverseEntityRelations[rel]; ok {
+		return dstID, srcID, forward
+	}
+	if _, ok := symmetricEntityRelations[rel]; ok && srcID > dstID {
+		return dstID, srcID, rel
+	}
+	return srcID, dstID, rel
+}
 
 // Entity represents a node in the relational entity graph.
 type Entity struct {
@@ -448,6 +497,7 @@ func (s *SQLStore) upsertEntityEdges(ctx context.Context, nameToID map[string]in
 		if err != nil {
 			return err
 		}
+		srcID, dstID, relation = canonicalizeEntityEdge(srcID, dstID, relation)
 		edgeQuery := `INSERT INTO entity_edges (source_entity_id, target_entity_id, relation, notes, updated_at)
 			VALUES ($1, $2, $3, $4, NOW())
 			ON CONFLICT (source_entity_id, target_entity_id, LOWER(relation)) DO UPDATE SET
@@ -1191,6 +1241,66 @@ func (s *SQLStore) DeleteEntityAlias(ctx context.Context, entityID int64, alias 
 	return nil
 }
 
+type edgeDedupKey struct {
+	otherID  int64
+	relation string
+}
+
+func edgeOtherEntityID(entID int64, e EntityEdge) int64 {
+	if e.SourceEntityID == entID {
+		return e.TargetEntityID
+	}
+	return e.SourceEntityID
+}
+
+func compareEdgeRecency(a, b EntityEdge) int {
+	if c := b.UpdatedAt.Compare(a.UpdatedAt); c != 0 {
+		return c
+	}
+	return cmp.Compare(a.ID, b.ID)
+}
+
+func selectMatchedEdges(entID int64, edges []EntityEdge, matchedIDs map[int64]struct{}) []EntityEdge {
+	bestByKey := make(map[edgeDedupKey]EntityEdge, len(edges))
+	for _, e := range edges {
+		key := edgeDedupKey{
+			otherID:  edgeOtherEntityID(entID, e),
+			relation: normalizeRelation(e.Relation),
+		}
+		if prev, exists := bestByKey[key]; !exists || compareEdgeRecency(e, prev) < 0 {
+			bestByKey[key] = e
+		}
+	}
+	deduped := make([]EntityEdge, 0, len(bestByKey))
+	for _, e := range bestByKey {
+		deduped = append(deduped, e)
+	}
+	slices.SortFunc(deduped, func(a, b EntityEdge) int {
+		_, aMatched := matchedIDs[edgeOtherEntityID(entID, a)]
+		_, bMatched := matchedIDs[edgeOtherEntityID(entID, b)]
+		if aMatched != bMatched {
+			if aMatched {
+				return -1
+			}
+			return 1
+		}
+		return compareEdgeRecency(a, b)
+	})
+	if len(deduped) > maxEdgesPerEntityMatch {
+		deduped = deduped[:maxEdgesPerEntityMatch]
+	}
+	return deduped
+}
+
+func truncateEdgeNotes(notes string) string {
+	trimmed := strings.TrimSpace(notes)
+	if utf8.RuneCountInString(trimmed) <= maxEdgeNotesRunes {
+		return trimmed
+	}
+	runes := []rune(trimmed)
+	return string(runes[:maxEdgeNotesRunes-3]) + "..."
+}
+
 // FormatRelationshipContext renders matched entities into a compact block ready for <RELATIONSHIP_CONTEXT> injection.
 // Returns an empty string when entities is empty.
 func FormatRelationshipContext(entities []MatchedEntity) string {
@@ -1200,6 +1310,11 @@ func FormatRelationshipContext(entities []MatchedEntity) string {
 	sorted := make([]MatchedEntity, len(entities))
 	copy(sorted, entities)
 	sortMatchedEntitiesByCloseness(sorted)
+
+	matchedIDs := make(map[int64]struct{}, len(sorted))
+	for _, ent := range sorted {
+		matchedIDs[ent.ID] = struct{}{}
+	}
 
 	var b strings.Builder
 	for i, ent := range sorted {
@@ -1213,15 +1328,16 @@ func FormatRelationshipContext(entities []MatchedEntity) string {
 		b.WriteString(header)
 
 		if len(ent.Edges) > 0 {
-			parts := make([]string, 0, len(ent.Edges))
-			for _, e := range ent.Edges {
+			edges := selectMatchedEdges(ent.ID, ent.Edges, matchedIDs)
+			parts := make([]string, 0, len(edges))
+			for _, e := range edges {
 				var rel string
 				if e.SourceEntityID == ent.ID {
 					rel = fmt.Sprintf("%s -> %s", e.Relation, e.TargetName)
 				} else {
 					rel = fmt.Sprintf("%s -> %s (%s)", e.SourceName, ent.CanonicalName, e.Relation)
 				}
-				if notes := strings.TrimSpace(e.Notes); notes != "" {
+				if notes := truncateEdgeNotes(e.Notes); notes != "" {
 					rel += " [" + notes + "]"
 				}
 				parts = append(parts, rel)
