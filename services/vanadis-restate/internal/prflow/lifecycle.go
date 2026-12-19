@@ -582,7 +582,8 @@ func (f *Flow) HandleConflictEvent(ctx context.Context, buildID, chunkID string,
 		return nil
 	}
 	dispatchID := executor.ConflictRemediationDispatchID(chunkID, ev.HeadSHA)
-	err = f.DispatchChunkRemediationForChunk(ctx, bld, chunk, dispatchID, executor.FormatConflictPrompt(ev))
+	// eri dedupes by dispatch ID, so only skip when HeadSHA is empty and the ID is not head-scoped.
+	err = f.DispatchChunkRemediationForChunk(ctx, bld, chunk, dispatchID, executor.FormatConflictPrompt(ev), strings.TrimSpace(ev.HeadSHA) == "")
 	if errors.Is(err, eriwire.ErrDispatchActive) {
 		f.syncBuildWidget(ctx, buildID, "Merge conflict detected — remediation in progress")
 		return nil
