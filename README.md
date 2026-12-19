@@ -79,7 +79,7 @@ See [Cluster Bootstrap](https://aerial.zylman.com/#/docs/getting-started/cluster
 ## How It Fits Together
 
 - **Generic engine repo (`azylman/aerial`)**: Ships the core services, Kubernetes base manifests, built-in skills, and tool servers with zero personal data.
-- **Your private config repo (`aerial-config`)**: Holds your models, Discord channels, persona rules, custom skills, and cluster patches so your setup stays private and version-controlled.
+- **Your private config repo (`aerial-config`)**: Holds your models, channels, persona rules, custom skills, and manifests to deploy your own apps and tools alongside Aerial.
 - **Managed Kubernetes runtime**: Runs the Discord gateway, durable workflow engine, memory store, and scheduler inside isolated containers instead of directly on your host.
 - **Continuous deployment loop**: Merged Pull Requests in your config, engine, or sidecar repos build and reconcile automatically onto your cluster—no manual restarts or SSH deploys.
 
