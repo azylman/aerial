@@ -187,7 +187,7 @@ export function LandingView() {
           <span>•</span>
           <span>Self-Hosted</span>
         </div>
-        <h1 className="hero-title">Your Personal AI Agent in Discord</h1>
+        <h1 className="hero-title">A Personal AI Agent for Builders</h1>
         <p className="hero-subtitle">
           A self-hosted personal AI agent that lives in Discord (plus voice and phone calls) and runs on your own hardware.
           Swap between Claude Code, Codex, Antigravity, or Muse to handle everyday errands, scheduled watches, and build, test, and deploy your own projects and agent tools.
