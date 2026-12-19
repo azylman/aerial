@@ -108,6 +108,111 @@ func (s *SQLStore) GetUnextractedAdminTurns(ctx context.Context, threadID string
 	return turns, nil
 }
 
+func trimNonEmptyStrings(values []string) []string {
+	out := make([]string, 0, len(values))
+	for _, v := range values {
+		if trimmed := strings.TrimSpace(v); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
+// GetUnextractedConversationMessages retrieves completed messages ordered by row_id ASC above afterRowID
+// for channel-agnostic relationship extraction, omitting response_text to prevent self-echo loops.
+func (s *SQLStore) GetUnextractedConversationMessages(ctx context.Context, afterRowID int64, limit int, agent string, includeBots bool, excludedChannelIDs, excludedAuthorIDs []string) ([]ConversationMessage, error) {
+	if err := s.checkDB(); err != nil {
+		return nil, err
+	}
+	targetAgent := s.effectiveAgent()
+	if strings.TrimSpace(agent) != "" {
+		targetAgent = strings.TrimSpace(agent)
+	}
+	batchLimit := 50
+	if limit > 0 {
+		batchLimit = limit
+	}
+
+	clauses := []string{"agent = $1", "status = 'COMPLETED'", "row_id > $2"}
+	args := []any{targetAgent, afterRowID}
+	if !includeBots {
+		clauses = append(clauses, "author_bot = false")
+	}
+	if exclCh := trimNonEmptyStrings(excludedChannelIDs); len(exclCh) > 0 {
+		args = append(args, exclCh)
+		clauses = append(clauses, fmt.Sprintf("channel_id <> ALL($%d)", len(args)))
+	}
+	if exclAuth := trimNonEmptyStrings(excludedAuthorIDs); len(exclAuth) > 0 {
+		args = append(args, exclAuth)
+		clauses = append(clauses, fmt.Sprintf("author_id <> ALL($%d)", len(args)))
+	}
+	args = append(args, batchLimit)
+	query := fmt.Sprintf(`SELECT id, COALESCE(row_id, 0), thread_id, channel_id, channel_name, thread_name, author_id, author_name, author_global_name, author_bot, is_admin, replying_to_author, replying_to_content, content, created_at
+	FROM messages
+	WHERE %s
+	ORDER BY row_id ASC
+	LIMIT $%d`, strings.Join(clauses, " AND "), len(args))
+
+	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	rows, err := s.db.QueryContext(queryCtx, query, args...)
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "failed to query unextracted conversation messages")
+	}
+	defer rows.Close()
+
+	var msgs []ConversationMessage
+	for rows.Next() {
+		var (
+			m         ConversationMessage
+			createdAt FactTime
+		)
+		if err := rows.Scan(
+			&m.ID, &m.RowID, &m.ThreadID, &m.ChannelID, &m.ChannelName, &m.ThreadName,
+			&m.AuthorID, &m.AuthorName, &m.AuthorGlobalName, &m.AuthorBot, &m.IsAdmin,
+			&m.ReplyingToAuthor, &m.ReplyingToContent, &m.Content, &createdAt,
+		); err != nil {
+			return nil, oops.In(errDomain).Wrapf(err, "failed to scan conversation message")
+		}
+		m.CreatedAt = createdAt.Time
+		msgs = append(msgs, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "failed reading unextracted conversation message rows")
+	}
+	return msgs, nil
+}
+
+// GetConversationSeedRowID returns the highest completed message row_id older than lookback
+// so cold-start relationship extraction seeds to a bounded lookback window instead of crawling full history.
+func (s *SQLStore) GetConversationSeedRowID(ctx context.Context, agent string, lookback time.Duration) (int64, error) {
+	if err := s.checkDB(); err != nil {
+		return 0, err
+	}
+	targetAgent := s.effectiveAgent()
+	if strings.TrimSpace(agent) != "" {
+		targetAgent = strings.TrimSpace(agent)
+	}
+	if lookback < 0 {
+		lookback = 0
+	}
+	interval := fmt.Sprintf("%f seconds", lookback.Seconds())
+
+	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	query := `SELECT COALESCE(MAX(row_id), 0) FROM messages WHERE agent = $1 AND status = 'COMPLETED' AND created_at < NOW() - $2::interval`
+	var seedRowID int64
+	if err := s.db.QueryRowContext(queryCtx, query, targetAgent, interval).Scan(&seedRowID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, nil
+		}
+		return 0, oops.In(errDomain).Wrapf(err, "failed to query conversation seed row_id")
+	}
+	return seedRowID, nil
+}
+
 // GetMaxMessageRowID returns the maximum row ID of completed messages for a thread.
 func (s *SQLStore) GetMaxMessageRowID(ctx context.Context, threadID string, agent ...string) (int64, error) {
 	if err := s.checkDB(); err != nil {

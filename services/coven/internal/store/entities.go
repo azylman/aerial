@@ -17,6 +17,7 @@ import (
 const (
 	maxProvenanceDepth      = 10
 	maxFactsPerEntityMatch  = 5
+	maxFactsPerEntityQuery  = 15
 	minMatchTermRunes       = 2
 	defaultEntityQueryLimit = 10
 	maxEntityQueryLimit     = 50
@@ -151,9 +152,10 @@ type EntityFactUpsertInput struct {
 
 // EntityGraphUpdate encapsulates an entity graph upsert batch.
 type EntityGraphUpdate struct {
-	Entities []EntityUpsertInput     `json:"entities,omitempty"`
-	Edges    []EntityEdgeUpsertInput `json:"edges,omitempty"`
-	Facts    []EntityFactUpsertInput `json:"facts,omitempty"`
+	Entities        []EntityUpsertInput     `json:"entities,omitempty"`
+	Edges           []EntityEdgeUpsertInput `json:"edges,omitempty"`
+	Facts           []EntityFactUpsertInput `json:"facts,omitempty"`
+	UntrustedSource bool                    `json:"untrusted_source,omitempty"`
 }
 
 func (s *SQLStore) getFactByID(ctx context.Context, id int64) (*Fact, error) {
@@ -282,7 +284,7 @@ func (s *SQLStore) getEntityFactsByFactID(ctx context.Context, factID int64) ([]
 	return linked, nil
 }
 
-func (s *SQLStore) upsertEntity(ctx context.Context, name, kind, summary, sourceAgent string) (int64, error) {
+func (s *SQLStore) upsertEntity(ctx context.Context, name, kind, summary, sourceAgent string, untrusted bool) (int64, error) {
 	name = strings.TrimSpace(name)
 	kind = strings.TrimSpace(kind)
 	if kind == "" {
@@ -339,6 +341,18 @@ func (s *SQLStore) upsertEntity(ctx context.Context, name, kind, summary, source
 			last_mentioned_at = NOW(),
 			updated_at = NOW()
 		RETURNING id`
+	if untrusted {
+		query = `INSERT INTO entities (canonical_name, kind, summary, source_agent, closeness_score, last_mentioned_at)
+		VALUES ($1, $2, $3, $4, 1.0, NOW())
+		ON CONFLICT (LOWER(canonical_name)) DO UPDATE SET
+			kind = COALESCE(NULLIF(entities.kind, ''), EXCLUDED.kind),
+			summary = COALESCE(NULLIF(entities.summary, ''), EXCLUDED.summary),
+			source_agent = COALESCE(NULLIF(entities.source_agent, ''), EXCLUDED.source_agent),
+			closeness_score = entities.closeness_score + 1.0,
+			last_mentioned_at = NOW(),
+			updated_at = NOW()
+		RETURNING id`
+	}
 	var id int64
 	if err := s.db.QueryRowContext(ctx, query, name, kind, summary, agent).Scan(&id); err != nil {
 		return 0, oops.In(errDomain).With("canonical_name", name).Wrapf(err, "failed to upsert entity")
@@ -346,13 +360,13 @@ func (s *SQLStore) upsertEntity(ctx context.Context, name, kind, summary, source
 	return id, nil
 }
 
-func (s *SQLStore) resolveEntityID(ctx context.Context, nameToID map[string]int64, name string) (int64, error) {
+func (s *SQLStore) resolveEntityID(ctx context.Context, nameToID map[string]int64, name string, untrusted bool) (int64, error) {
 	trimmed := strings.TrimSpace(name)
 	key := strings.ToLower(trimmed)
 	if id, ok := nameToID[key]; ok {
 		return id, nil
 	}
-	id, err := s.upsertEntity(ctx, trimmed, "person", "", "")
+	id, err := s.upsertEntity(ctx, trimmed, "person", "", "", untrusted)
 	if err != nil {
 		return 0, err
 	}
@@ -369,22 +383,22 @@ func (s *SQLStore) UpsertEntityGraph(ctx context.Context, update EntityGraphUpda
 	defer cancel()
 
 	nameToID := make(map[string]int64, len(update.Entities))
-	if err := s.upsertEntityNodes(queryCtx, nameToID, update.Entities); err != nil {
+	if err := s.upsertEntityNodes(queryCtx, nameToID, update.Entities, update.UntrustedSource); err != nil {
 		return err
 	}
-	if err := s.upsertEntityEdges(queryCtx, nameToID, update.Edges); err != nil {
+	if err := s.upsertEntityEdges(queryCtx, nameToID, update.Edges, update.UntrustedSource); err != nil {
 		return err
 	}
-	return s.upsertEntityFacts(queryCtx, nameToID, update.Facts)
+	return s.upsertEntityFacts(queryCtx, nameToID, update.Facts, update.UntrustedSource)
 }
 
-func (s *SQLStore) upsertEntityNodes(ctx context.Context, nameToID map[string]int64, entities []EntityUpsertInput) error {
+func (s *SQLStore) upsertEntityNodes(ctx context.Context, nameToID map[string]int64, entities []EntityUpsertInput, untrusted bool) error {
 	for _, ent := range entities {
 		name := strings.TrimSpace(ent.CanonicalName)
 		if name == "" {
 			continue
 		}
-		id, err := s.upsertEntity(ctx, name, ent.Kind, ent.Summary, ent.SourceAgent)
+		id, err := s.upsertEntity(ctx, name, ent.Kind, ent.Summary, ent.SourceAgent, untrusted)
 		if err != nil {
 			return err
 		}
@@ -398,8 +412,19 @@ func (s *SQLStore) upsertEntityNodes(ctx context.Context, nameToID map[string]in
 			aliasQuery := `INSERT INTO entity_aliases (entity_id, alias)
 				VALUES ($1, $2)
 				ON CONFLICT (LOWER(alias)) DO UPDATE SET entity_id = EXCLUDED.entity_id`
-			if _, aliasErr := s.db.ExecContext(ctx, aliasQuery, id, trimmedAlias); aliasErr != nil {
+			if untrusted {
+				aliasQuery = `INSERT INTO entity_aliases (entity_id, alias)
+				VALUES ($1, $2)
+				ON CONFLICT (LOWER(alias)) DO NOTHING`
+			}
+			res, aliasErr := s.db.ExecContext(ctx, aliasQuery, id, trimmedAlias)
+			if aliasErr != nil {
 				return oops.In(errDomain).With("alias", trimmedAlias).Wrapf(aliasErr, "failed to upsert entity alias")
+			}
+			if untrusted {
+				if affected, affErr := res.RowsAffected(); affErr == nil && affected == 0 {
+					continue
+				}
 			}
 			nameToID[strings.ToLower(trimmedAlias)] = id
 		}
@@ -407,7 +432,7 @@ func (s *SQLStore) upsertEntityNodes(ctx context.Context, nameToID map[string]in
 	return nil
 }
 
-func (s *SQLStore) upsertEntityEdges(ctx context.Context, nameToID map[string]int64, edges []EntityEdgeUpsertInput) error {
+func (s *SQLStore) upsertEntityEdges(ctx context.Context, nameToID map[string]int64, edges []EntityEdgeUpsertInput, untrusted bool) error {
 	for _, edge := range edges {
 		srcName := strings.TrimSpace(edge.SourceName)
 		dstName := strings.TrimSpace(edge.TargetName)
@@ -415,11 +440,11 @@ func (s *SQLStore) upsertEntityEdges(ctx context.Context, nameToID map[string]in
 		if srcName == "" || dstName == "" || relation == "" {
 			continue
 		}
-		srcID, err := s.resolveEntityID(ctx, nameToID, srcName)
+		srcID, err := s.resolveEntityID(ctx, nameToID, srcName, untrusted)
 		if err != nil {
 			return err
 		}
-		dstID, err := s.resolveEntityID(ctx, nameToID, dstName)
+		dstID, err := s.resolveEntityID(ctx, nameToID, dstName, untrusted)
 		if err != nil {
 			return err
 		}
@@ -435,21 +460,36 @@ func (s *SQLStore) upsertEntityEdges(ctx context.Context, nameToID map[string]in
 	return nil
 }
 
-func (s *SQLStore) upsertEntityFacts(ctx context.Context, nameToID map[string]int64, facts []EntityFactUpsertInput) error {
+type entityFactDedupKey struct {
+	entityID  int64
+	textLower string
+}
+
+func (s *SQLStore) upsertEntityFacts(ctx context.Context, nameToID map[string]int64, facts []EntityFactUpsertInput, untrusted bool) error {
+	seen := make(map[entityFactDedupKey]struct{}, len(facts))
 	for _, ef := range facts {
 		entName := strings.TrimSpace(ef.EntityName)
 		factText := strings.TrimSpace(ef.FactText)
 		if entName == "" || factText == "" {
 			continue
 		}
-		entID, err := s.resolveEntityID(ctx, nameToID, entName)
+		entID, err := s.resolveEntityID(ctx, nameToID, entName, untrusted)
 		if err != nil {
 			return err
 		}
+		key := entityFactDedupKey{
+			entityID:  entID,
+			textLower: strings.ToLower(factText),
+		}
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+
 		var existingID int64
 		findErr := s.db.QueryRowContext(
 			ctx,
-			`SELECT id FROM entity_facts WHERE entity_id = $1 AND LOWER(fact_text) = LOWER($2) LIMIT 1`,
+			`SELECT id FROM entity_facts WHERE entity_id = $1 AND LOWER(BTRIM(fact_text)) = LOWER(BTRIM($2)) LIMIT 1`,
 			entID, factText,
 		).Scan(&existingID)
 		if findErr == nil {
@@ -553,7 +593,7 @@ func (s *SQLStore) MatchEntitiesInText(ctx context.Context, text string) ([]Matc
 	if err = s.attachMatchedEdges(queryCtx, matchedIDs, matchedSet, byID); err != nil {
 		return nil, err
 	}
-	if err = s.attachMatchedFacts(queryCtx, matchedIDs, byID); err != nil {
+	if err = s.attachMatchedFacts(queryCtx, matchedIDs, byID, maxFactsPerEntityMatch); err != nil {
 		return nil, err
 	}
 
@@ -587,7 +627,7 @@ func (s *SQLStore) QueryEntities(ctx context.Context, filter EntityQueryFilter) 
 	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	const sqlQuery = `SELECT e.id, e.canonical_name, e.kind, e.summary
+	const sqlQuery = `SELECT e.id, e.canonical_name, e.kind, e.summary, e.closeness_score, e.last_mentioned_at
 		FROM entities e
 		WHERE ($1 = '' OR LOWER(e.kind) = $1)
 		  AND ($2 = '' OR STRPOS(LOWER(e.canonical_name), $2) > 0
@@ -605,9 +645,11 @@ func (s *SQLStore) QueryEntities(ctx context.Context, filter EntityQueryFilter) 
 
 	err := s.queryEachRow(queryCtx, "entities", sqlQuery, func(rows *sql.Rows) error {
 		var m MatchedEntity
-		if err := rows.Scan(&m.ID, &m.CanonicalName, &m.Kind, &m.Summary); err != nil {
+		var lastMentioned FactTime
+		if err := rows.Scan(&m.ID, &m.CanonicalName, &m.Kind, &m.Summary, &m.ClosenessScore, &lastMentioned); err != nil {
 			return err
 		}
+		m.LastMentionedAt = lastMentioned.Time
 		m.Edges = []EntityEdge{}
 		m.Facts = []EntityFact{}
 		matchedIDs = append(matchedIDs, m.ID)
@@ -625,7 +667,7 @@ func (s *SQLStore) QueryEntities(ctx context.Context, filter EntityQueryFilter) 
 	if err := s.attachMatchedEdges(queryCtx, matchedIDs, matchedSet, byID); err != nil {
 		return nil, err
 	}
-	if err := s.attachMatchedFacts(queryCtx, matchedIDs, byID); err != nil {
+	if err := s.attachMatchedFacts(queryCtx, matchedIDs, byID, maxFactsPerEntityQuery); err != nil {
 		return nil, err
 	}
 
@@ -815,7 +857,7 @@ func (s *SQLStore) attachMatchedEdges(ctx context.Context, matchedIDs []int64, m
 	}, matchedIDs)
 }
 
-func (s *SQLStore) attachMatchedFacts(ctx context.Context, matchedIDs []int64, byID map[int64]*MatchedEntity) error {
+func (s *SQLStore) attachMatchedFacts(ctx context.Context, matchedIDs []int64, byID map[int64]*MatchedEntity, maxFacts int) error {
 	factQuery := `WITH ranked AS (
 		SELECT id, entity_id, fact_id, fact_text, source_thread_id, created_at, updated_at,
 		       ROW_NUMBER() OVER (PARTITION BY entity_id ORDER BY updated_at DESC, id DESC) AS rn
@@ -844,7 +886,7 @@ func (s *SQLStore) attachMatchedFacts(ctx context.Context, matchedIDs []int64, b
 			m.Facts = append(m.Facts, ef)
 		}
 		return nil
-	}, matchedIDs, maxFactsPerEntityMatch)
+	}, matchedIDs, maxFacts)
 }
 
 func sortMatchedEntitiesByCloseness(entities []MatchedEntity) {
