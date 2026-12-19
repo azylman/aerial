@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bwmarrin/discordgo"
 	restate "github.com/restatedev/sdk-go"
@@ -21,7 +22,6 @@ import (
 	"github.com/samber/oops"
 	"golang.org/x/sync/errgroup"
 
-	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/gitsyncwatch"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
@@ -181,30 +181,82 @@ func newRestateEscalationDispatcher(ingressURL, agentName string, httpClient *ht
 	}
 }
 
+const (
+	escalationApprovalTTLSeconds = 86400
+	untrustedEventCloseTag       = "</UNTRUSTED_EXTERNAL_EVENT>"
+)
+
+func truncateRunesEllipsis(s string, maxRunes int) string {
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return s
+	}
+	if maxRunes <= 1 {
+		return string(runes[:max(0, maxRunes)])
+	}
+	return string(runes[:maxRunes-1]) + "…"
+}
+
+func boundEscalationWakePrompt(prompt string, maxRunes int) string {
+	if utf8.RuneCountInString(prompt) <= maxRunes {
+		return prompt
+	}
+	suffix := "\n" + untrustedEventCloseTag
+	if body, ok := strings.CutSuffix(prompt, suffix); ok {
+		keep := maxRunes - utf8.RuneCountInString("…"+suffix)
+		if keep > 0 {
+			bodyRunes := []rune(body)
+			if len(bodyRunes) > keep {
+				body = string(bodyRunes[:keep])
+			}
+			return body + "…" + suffix
+		}
+	}
+	return truncateRunesEllipsis(prompt, maxRunes)
+}
+
 func (d *restateEscalationDispatcher) EnqueueEscalation(ctx context.Context, req mcp.EscalationRequest) error {
 	targetID := strings.TrimSpace(req.TargetID)
 	if targetID == "" {
 		return oops.In(errDomain).New("escalation target_id is required")
 	}
+	idemKey := strings.TrimSpace(req.IdempotencyKey)
+	approvalID := approvals.ApprovalIDFromKey(d.agentName, idemKey)
 	client := ingress.NewClient(d.ingressURL, ingress.WithHttpClient(d.httpClient))
-	enqueueReq := queue.ThreadEnqueueRequest{
-		Prompt:      req.Prompt,
-		ChannelID:   targetID,
-		Title:       req.Title,
-		Traceparent: tracing.Traceparent(ctx),
+	stageReq := approvals.StageRequest{
+		ID:             approvalID,
+		IdempotencyKey: idemKey,
+		Agent:          approvals.NormalizeAgent(d.agentName),
+		ChannelID:      targetID,
+		Title:          truncateRunesEllipsis(strings.TrimSpace(req.Title), approvals.MaxTitleLen),
+		Summary:        truncateRunesEllipsis(strings.TrimSpace(req.Summary), approvals.MaxSummaryLen),
+		TTLSeconds:     escalationApprovalTTLSeconds,
+		Options: []approvals.ApprovalOption{
+			{
+				ID:         "approve",
+				Label:      "Approve & Draft",
+				Style:      approvals.StylePrimary,
+				WakePrompt: boundEscalationWakePrompt(req.Prompt, approvals.MaxWakePromptLen),
+			},
+			{
+				ID:    "dismiss",
+				Label: "Dismiss",
+				Style: approvals.StyleSecondary,
+			},
+		},
 	}
 	var callOpts []ingress.RequestOption
-	if key := strings.TrimSpace(req.IdempotencyKey); key != "" {
-		callOpts = append(callOpts, restate.WithIdempotencyKey(key))
+	if idemKey != "" {
+		callOpts = append(callOpts, restate.WithIdempotencyKey(idemKey))
 	}
-	_, err := ingress.Object[queue.ThreadEnqueueRequest, queue.ThreadEnqueueResponse](
+	_, err := ingress.Object[approvals.StageRequest, approvals.Approval](
 		client,
-		url.PathEscape(eriwire.ThreadSessionServiceName(d.agentName)),
-		url.PathEscape(targetID),
-		"Enqueue",
-	).Request(ctx, enqueueReq, callOpts...)
+		url.PathEscape(approvals.ApprovalObjectName(d.agentName)),
+		url.PathEscape(approvalID),
+		"Stage",
+	).Request(ctx, stageReq, callOpts...)
 	if err != nil {
-		return oops.In(errDomain).With("target_id", targetID).Wrapf(err, "enqueue escalation")
+		return oops.In(errDomain).With("target_id", targetID).With("approval_id", approvalID).Wrapf(err, "enqueue escalation")
 	}
 	return nil
 }

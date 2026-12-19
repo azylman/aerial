@@ -33,10 +33,11 @@ type EscalationTurns interface {
 	ReleaseEscalation(daemonID string)
 }
 
-// EscalationRequest carries a sanitized, taint-wrapped prompt bound to the active turn's TargetID.
+// EscalationRequest carries a sanitized summary and taint-wrapped prompt bound to the active turn's TargetID.
 type EscalationRequest struct {
 	TargetID       string
 	Title          string
+	Summary        string
 	Prompt         string
 	IdempotencyKey string
 }
@@ -96,7 +97,7 @@ type escalateToolDef struct {
 func escalateToolDefinition() escalateToolDef {
 	return escalateToolDef{
 		Name:        escalateToolName,
-		Description: "Escalate a high-signal finding from a silent triage turn into a Discord thread on this turn's pre-bound channel. Accepts only title and body (no channel_id), wraps body as untrusted external event data, and may be called at most once per turn. Do not call for nominal or empty checks.",
+		Description: "Escalate a high-signal finding from a silent triage turn by staging a human-gated approval card in this turn's pre-bound Discord channel; a full turn only wakes if the user approves. Accepts only title and body (no channel_id), wraps body as untrusted external event data, and may be called at most once per turn. Do not call for nominal or empty checks.",
 		InputSchema: map[string]any{
 			schemaKeyType:          schemaTypeObject,
 			schemaKeyReq:           []string{fieldTitle, "body"},
@@ -171,6 +172,7 @@ func (h *EscalateMCPHandler) handleToolCall(r *http.Request, rawParams json.RawM
 	if err := h.dispatcher.EnqueueEscalation(r.Context(), EscalationRequest{
 		TargetID:       targetID,
 		Title:          safeTitle,
+		Summary:        safeBody,
 		Prompt:         wrappedPrompt,
 		IdempotencyKey: escalationIdempotencyKey(turnID, r.Header.Get(env.DaemonHeader)),
 	}); err != nil {
