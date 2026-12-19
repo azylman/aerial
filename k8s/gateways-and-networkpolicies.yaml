@@ -726,6 +726,7 @@ spec:
                   - eri
                   - eri-restate
                   - synapse
+                  - coven
                   - console
                   - vision
                   - vision-restate
