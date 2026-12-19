@@ -24,8 +24,8 @@ export const CATEGORY_BOUNDARIES: readonly CategoryBoundary[] = [
   },
   {
     id: 'runners',
-    name: 'Coding Agent Runners',
-    examples: 'e.g. Gas Town · OpenHands',
+    name: 'Coding Agents',
+    examples: 'e.g. Devin · Claude Code',
     greatAt: 'Single-repo PR drafts',
     stopsAt: 'Live deploys & ongoing ops',
     keepIf: 'Ad-hoc PR generation',
