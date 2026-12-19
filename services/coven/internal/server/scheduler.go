@@ -538,7 +538,7 @@ func (c *CovenThread) applyBatch(ctx restate.ObjectContext, threadID, agent stri
 	}
 	if len(payload.EntityUpdates) > 0 {
 		if _, err := restatekit.RunInSpan(ctx, "coven.extract.apply", func(stepCtx context.Context, rc restate.RunContext) (struct{}, error) {
-			return struct{}{}, classifyExtractError(applyExtractedEntityUpdates(stepCtx, s, c.worker.ollama, threadID, agent, payload.EntityUpdates))
+			return struct{}{}, classifyExtractError(applyExtractedEntityUpdates(stepCtx, s, c.worker.ollama, c.worker.llmClient, threadID, agent, payload.EntityUpdates))
 		}, restate.WithName("upsert-entity-graph")); err != nil {
 			return err
 		}
