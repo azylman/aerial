@@ -215,58 +215,54 @@ func TestMMRSelectEntityFacts(t *testing.T) {
 	}
 }
 
-func TestEmbedEntityGraphFacts(t *testing.T) {
+func TestEmbedEntityFactBestEffort(t *testing.T) {
 	t.Parallel()
 	existingVec := testEmbeddingAt(3, 1.0)
 	generatedVec := testEmbeddingAt(1, 1.0)
 
 	tests := []struct {
-		name          string
-		nilOllama     bool
-		ollamaVec     []float32
-		ollamaErr     error
-		update        *store.EntityGraphUpdate
-		wantCalls     int
-		wantFirstDim  int
-		wantSecondDim int
+		name      string
+		nilOllama bool
+		ollamaVec []float32
+		ollamaErr error
+		input     store.EntityFactUpsertInput
+		wantCalls int
+		wantDim   int
 	}{
 		{
-			name:      "NilOllamaLeavesEmbeddingsNil",
+			name:      "NilOllamaReturnsNil",
 			nilOllama: true,
-			update:    &store.EntityGraphUpdate{Facts: []store.EntityFactUpsertInput{{EntityName: "Alice", FactText: "Likes tea"}}},
+			input:     store.EntityFactUpsertInput{EntityName: "Alice", FactText: "Likes green matcha tea"},
 			wantCalls: 0,
+			wantDim:   0,
 		},
 		{
-			name:      "NilUpdateNoop",
+			name:      "ExistingEmbeddingSkipsOllama",
 			ollamaVec: generatedVec,
-			update:    nil,
+			input:     store.EntityFactUpsertInput{EntityName: "Alice", FactText: "Already embedded fact", Embedding: existingVec},
 			wantCalls: 0,
+			wantDim:   store.ExpectedEmbeddingDim,
 		},
 		{
-			name:      "EmbedsMissingAndSkipsExisting",
+			name:      "GeneratesEmbeddingWhenMissing",
 			ollamaVec: generatedVec,
-			update: &store.EntityGraphUpdate{
-				Facts: []store.EntityFactUpsertInput{
-					{EntityName: "Alice", FactText: "Already embedded", Embedding: existingVec},
-					{EntityName: "Alice", FactText: "Needs embedding"},
-					{EntityName: "Alice", FactText: "   "},
-				},
-			},
-			wantCalls:     1,
-			wantFirstDim:  store.ExpectedEmbeddingDim,
-			wantSecondDim: store.ExpectedEmbeddingDim,
+			input:     store.EntityFactUpsertInput{EntityName: "Alice", FactText: "Needs an embedding vector"},
+			wantCalls: 1,
+			wantDim:   store.ExpectedEmbeddingDim,
 		},
 		{
-			name:      "OllamaErrorLeavesEmbeddingNil",
+			name:      "OllamaErrorReturnsNil",
 			ollamaErr: errors.New("ollama unavailable"),
-			update:    &store.EntityGraphUpdate{Facts: []store.EntityFactUpsertInput{{EntityName: "Alice", FactText: "Needs embedding"}}},
+			input:     store.EntityFactUpsertInput{EntityName: "Alice", FactText: "Needs an embedding vector"},
 			wantCalls: 1,
+			wantDim:   0,
 		},
 		{
-			name:      "UnexpectedDimensionLeavesEmbeddingNil",
+			name:      "UnexpectedDimensionReturnsNil",
 			ollamaVec: []float32{1.0, 2.0},
-			update:    &store.EntityGraphUpdate{Facts: []store.EntityFactUpsertInput{{EntityName: "Alice", FactText: "Wrong dim"}}},
+			input:     store.EntityFactUpsertInput{EntityName: "Alice", FactText: "Wrong dimension vector"},
 			wantCalls: 1,
+			wantDim:   0,
 		},
 	}
 
@@ -278,14 +274,9 @@ func TestEmbedEntityGraphFacts(t *testing.T) {
 			if tc.nilOllama {
 				client = nil
 			}
-			embedEntityGraphFacts(t.Context(), client, tc.update)
+			got := embedEntityFactBestEffort(t.Context(), client, tc.input)
 			assert.Equal(t, tc.wantCalls, mock.calls)
-			if tc.update != nil && len(tc.update.Facts) > 0 {
-				assert.Len(t, tc.update.Facts[0].Embedding, tc.wantFirstDim)
-			}
-			if tc.update != nil && len(tc.update.Facts) > 1 {
-				assert.Len(t, tc.update.Facts[1].Embedding, tc.wantSecondDim)
-			}
+			assert.Len(t, got, tc.wantDim)
 		})
 	}
 }
