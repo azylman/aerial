@@ -24,13 +24,9 @@
 </div>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/console-dag-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset=".github/assets/console-dag-light.png" />
-    <img alt="Aerial Console Builds view showing a multi-chunk DAG build with parallel execution, dependencies, and merged, active, failed, and pending chunk states" src=".github/assets/console-dag-dark.png" width="100%" />
-  </picture>
+  <img alt="Aerial in Discord opening PR #4143 to update this README's tagline, with an inline build card tracking live CI status" src=".github/assets/discord-pr-workflow.jpg" width="400" />
   <br />
-  <sub><em>Built-in Operator Console visualizing a multi-PR DAG build with parallel worker chunks, cross-chunk dependencies, and live status transitions.</em></sub>
+  <sub><em>Driving Aerial directly from Discord—opening a verified PR to update this README's tagline with a live inline build card tracking CI and auto-merge.</em></sub>
 </p>
 
 Standard GitOps homelabs stop at cluster infrastructure, standalone coding loops lack a deployment target, and chat assistants lack durable infrastructure. Aerial unifies all three in Go on Kubernetes (`k3s`) so your agents build, ship, and operate stateful homelab apps autonomously:
