@@ -42,30 +42,37 @@ Aerial is a self-hosted personal AI agent that lives in Discord (plus voice and 
 
 ## Quickstart
 
-Install the Aerial desktop app (macOS or Windows) or CLI (Linux) to boot a local `k3s` cluster:
+### Desktop App & CLI (Local VM)
 
-**macOS & Linux:**
+Install the Aerial desktop app (macOS/Windows) or CLI (Linux) to boot a local `k3s` cluster inside a managed VM:
+
+**macOS & Linux**
 
 ```bash
 curl -fsSL https://aerial.zylman.com/install.sh | bash
 ```
 
-**Windows (PowerShell):**
+**Windows (PowerShell)**
 
 ```powershell
 irm https://aerial.zylman.com/install.ps1 | iex
 ```
 
-Click **Start** in **Aerial** (or run `aerial up` on Linux), then open `http://127.0.0.1:30090/setup` to connect Discord, GitHub, and your AI engine in the browser. All installers verify `SHA256SUMS` against the latest [GitHub Release](https://github.com/azylman/aerial/releases).
+Click **Start** in **Aerial** (or run `aerial up` on Linux), then open `http://127.0.0.1:30090/setup` to connect Discord, GitHub, and your AI engine (`agy`, `claude`, `codex`, or `muse`). All installers verify `SHA256SUMS` against the latest [GitHub Release](https://github.com/azylman/aerial/releases); see [Using & Customizing](https://aerial.zylman.com/#/docs/using-and-customizing) for manual `aerial-config` overrides.
 
-- **Bare-host Linux server:** See [Cluster Bootstrap](https://aerial.zylman.com/#/docs/getting-started/cluster-bootstrap) for multi-node HA, GPU/kiosk pinning, and TLS, or run:
+### Bare-Host Linux
 
-  ```bash
-  curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/quickstart.sh | bash
-  ```
+Install directly onto a Linux host without a VM:
 
-- **Google Cloud (1-click):** [Open in Cloud Shell](https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/azylman/aerial&cloudshell_tutorial=deploy/gcp/cloudshell/tutorial.md&cloudshell_print=deploy/gcp/cloudshell/welcome.txt) to run [`deploy/gcp/cloudshell/launch.sh`](deploy/gcp/cloudshell/launch.sh) on a pre-baked golden image with zero public ports (tear down with [`teardown.sh`](deploy/gcp/cloudshell/teardown.sh)).
-- **Switching engines & day-2 config:** Pick `agy`, `claude`, `codex`, or `muse` in the Setup Wizard, or read [Using & Customizing](https://aerial.zylman.com/#/docs/using-and-customizing) for manual `aerial-config` overrides.
+```bash
+curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/quickstart.sh | bash
+```
+
+See [Cluster Bootstrap](https://aerial.zylman.com/#/docs/getting-started/cluster-bootstrap) for multi-node HA, GPU/kiosk pinning, and TLS.
+
+### Google Cloud (1-Click)
+
+[Open in Cloud Shell](https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/azylman/aerial&cloudshell_tutorial=deploy/gcp/cloudshell/tutorial.md&cloudshell_print=deploy/gcp/cloudshell/welcome.txt) to run [`deploy/gcp/cloudshell/launch.sh`](deploy/gcp/cloudshell/launch.sh) on a pre-baked golden image with zero public ports (tear down with [`teardown.sh`](deploy/gcp/cloudshell/teardown.sh)).
 
 ---
 
