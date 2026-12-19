@@ -549,7 +549,7 @@ kubectl get externalsecrets -A`,
       id: 'first-hour',
       title: 'First-Hour Walkthrough',
       summary:
-        'Verify Flux reconciliation and pod health, send your first Discord turn, confirm read-only isolation, and watch an automated pull request deploy.',
+        'Verify Flux reconciliation and pod health, send your first Discord turn, and watch an automated pull request deploy.',
       sections: [
         {
           id: 'verify-flux-and-pods',
@@ -593,23 +593,12 @@ kubectl get pods -A`,
             'The bot replies in Discord with live cluster pod status, and the completed turn is visible in `/console/`.',
         },
         {
-          id: 'verify-readonly-isolation',
-          title: 'How Workspace Isolation Protects Your Repos',
-          lead: 'Live checkouts under `/share/` stay read-only while every agent edit runs inside an isolated scratch clone.',
-          paragraphs: [
-            'Aerial protects live checkouts in `/share/aerial` and `/share/aerial-config` with compiled pre-tool hook interceptors and continuous `git-sync` reconciliation. Pre-tool hooks block direct edits to live checkouts, and `git-sync` keeps them locked to `main`.',
-            'When you ask Aerial to edit code or configuration, the agent clones into a temporary scratch workspace through `egress-proxy` (which injects Git credentials in memory and scans outbound pushes for leaked secrets), runs local verification, and opens a pull request instead of pushing directly to `main`.',
-          ],
-          checkpoint:
-            'Every edit Aerial makes lands on a feature branch pull request while `/share/aerial` and `/share/aerial-config` stay untouched.',
-        },
-        {
           id: 'watch-automated-pr-flow',
           title: 'Watch an Automated Pull Request Flow',
           lead: 'Complete the closed loop by shipping a small configuration change through CI and Flux CD.',
           paragraphs: [
             'Ask the agent in Discord to make a small edit to your private configuration repository. For example, add a channel description or update a persona rule.',
-            'The agent creates a scratch clone, runs `./scripts/verify.sh --staged`, and opens a pull request via `./scripts/aerial-pr.sh submit`.',
+            'The agent creates an isolated scratch clone, runs local verification, and opens a pull request instead of pushing to `main` directly (see **Read-Only Mounts & Scratch Workspaces** under **Security & Guardrails** for how live checkouts stay protected).',
           ],
           steps: [
             'Watch GitHub Actions CI and automated code review checks run on the pull request.',
