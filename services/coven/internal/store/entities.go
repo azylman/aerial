@@ -16,17 +16,18 @@ import (
 )
 
 const (
-	maxProvenanceDepth          = 10
-	maxFactsPerEntitySnapshot   = 5
-	maxFactsPerEntityMatch      = 10
-	maxFactsPerEntityQuery      = 50
-	maxFactsPerEntityQueryCap   = 100
-	defaultUnembeddedBatchLimit = 100
-	maxEdgesPerEntityMatch      = 12
-	maxEdgeNotesRunes           = 160
-	minMatchTermRunes           = 2
-	defaultEntityQueryLimit     = 10
-	maxEntityQueryLimit         = 50
+	maxProvenanceDepth               = 10
+	maxFactsPerEntitySnapshot        = 5
+	maxFactsPerEntityMatch           = 10
+	maxFactsPerEntityQuery           = 50
+	maxFactsPerEntityQueryCap        = 100
+	defaultUnembeddedBatchLimit      = 100
+	maxEdgesPerEntityMatch           = 12
+	maxEdgeNotesRunes                = 160
+	minMatchTermRunes                = 2
+	defaultEntityQueryLimit          = 10
+	maxEntityQueryLimit              = 50
+	entityFactSemanticDedupThreshold = 0.88
 )
 
 var symmetricEntityRelations = map[string]struct{}{
@@ -530,6 +531,16 @@ func (s *SQLStore) upsertEntityFacts(ctx context.Context, nameToID map[string]in
 			`SELECT id FROM entity_facts WHERE entity_id = $1 AND LOWER(BTRIM(fact_text)) = LOWER(BTRIM($2)) LIMIT 1`,
 			entID, factText,
 		).Scan(&existingID)
+		if errors.Is(findErr, sql.ErrNoRows) && emb.Valid {
+			findErr = s.db.QueryRowContext(
+				ctx,
+				`SELECT id FROM entity_facts
+				 WHERE entity_id = $1 AND embedding IS NOT NULL AND (1.0 - (embedding <=> $2)) >= $3
+				 ORDER BY embedding <=> $2 ASC, updated_at DESC, id DESC
+				 LIMIT 1`,
+				entID, emb.V, entityFactSemanticDedupThreshold,
+			).Scan(&existingID)
+		}
 		if findErr == nil {
 			_, updErr := s.db.ExecContext(
 				ctx,

@@ -1306,7 +1306,7 @@ func buildEntityGraphUpdate(threadID, agent string, updates []ExtractedEntityUpd
 	return graphUpdate
 }
 
-func applyExtractedEntityUpdates(ctx context.Context, s store.Store, threadID, agent string, updates []ExtractedEntityUpdate) error {
+func applyExtractedEntityUpdates(ctx context.Context, s store.Store, ollama store.OllamaClient, threadID, agent string, updates []ExtractedEntityUpdate) error {
 	if s == nil || len(updates) == 0 {
 		return nil
 	}
@@ -1314,6 +1314,7 @@ func applyExtractedEntityUpdates(ctx context.Context, s store.Store, threadID, a
 	if len(graphUpdate.Entities) == 0 {
 		return nil
 	}
+	embedEntityGraphFacts(ctx, ollama, &graphUpdate)
 	if err := s.UpsertEntityGraph(ctx, graphUpdate); err != nil {
 		return oops.In(errDomain).Wrapf(err, "failed to upsert extracted entity graph")
 	}

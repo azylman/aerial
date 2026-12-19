@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -1262,6 +1263,101 @@ func TestSQLStore_UpsertEntityFacts_Deduplication(t *testing.T) {
 	var threadID string
 	require.NoError(t, db.QueryRowContext(ctx, `SELECT source_thread_id FROM entity_facts WHERE entity_id = $1 AND LOWER(BTRIM(fact_text)) = 'uses reddit'`, zeroID).Scan(&threadID))
 	assert.Equal(t, "th-9", threadID)
+}
+
+func TestSQLStore_UpsertEntityFacts_SemanticDeduplication(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := NewSQLStore(db)
+
+	factID, err := s.InsertFactWithProvenance(ctx, "Alice prefers ceremonial matcha", angleEmbedding(0), "aerial", "th-fact-1", nil)
+	require.NoError(t, err)
+
+	emb0 := angleEmbedding(0)
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Entities: []EntityUpsertInput{
+			{CanonicalName: "Alice", Kind: "person"},
+			{CanonicalName: "Bob", Kind: "person"},
+		},
+		Facts: []EntityFactUpsertInput{
+			{EntityName: "Alice", FactText: "Loves oat matcha lattes", Embedding: emb0},
+		},
+	}))
+
+	var aliceID, bobID, origID int64
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT id FROM entities WHERE canonical_name = 'Alice'`).Scan(&aliceID))
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT id FROM entities WHERE canonical_name = 'Bob'`).Scan(&bobID))
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT id FROM entity_facts WHERE entity_id = $1`, aliceID).Scan(&origID))
+
+	oldTime := time.Date(2025, 1, 15, 12, 0, 0, 0, time.UTC)
+	_, err = db.ExecContext(ctx, `UPDATE entity_facts SET updated_at = $1 WHERE id = $2`, oldTime, origID)
+	require.NoError(t, err)
+
+	// (a) Cosine similarity cos(25°) ≈ 0.906 >= 0.88 reinforces existing same-entity row.
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Facts: []EntityFactUpsertInput{
+			{EntityName: "Alice", FactText: "Enjoys matcha lattes with oat milk", Embedding: angleEmbedding(25), FactID: &factID, SourceThreadID: "th-sem-1"},
+		},
+	}))
+
+	var aliceCount int
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entity_facts WHERE entity_id = $1`, aliceID).Scan(&aliceCount))
+	assert.Equal(t, 1, aliceCount)
+
+	var (
+		gotText   string
+		gotFactID sql.NullInt64
+		gotThread string
+		gotUpd    time.Time
+	)
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT fact_text, fact_id, source_thread_id, updated_at FROM entity_facts WHERE id = $1`, origID).Scan(&gotText, &gotFactID, &gotThread, &gotUpd))
+	assert.Equal(t, "Loves oat matcha lattes", gotText)
+	require.True(t, gotFactID.Valid)
+	assert.Equal(t, factID, gotFactID.Int64)
+	assert.Equal(t, "th-sem-1", gotThread)
+	assert.True(t, gotUpd.After(oldTime))
+
+	// (b) Cosine similarity cos(30°) ≈ 0.866 < 0.88 inserts a distinct row.
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Facts: []EntityFactUpsertInput{
+			{EntityName: "Alice", FactText: "Drinks iced green tea in summer", Embedding: angleEmbedding(30)},
+		},
+	}))
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entity_facts WHERE entity_id = $1`, aliceID).Scan(&aliceCount))
+	assert.Equal(t, 2, aliceCount)
+
+	// (c) Identical embedding on a different entity inserts without cross-entity suppression.
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Facts: []EntityFactUpsertInput{
+			{EntityName: "Bob", FactText: "Also loves oat matcha lattes", Embedding: emb0},
+		},
+	}))
+	var bobCount int
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entity_facts WHERE entity_id = $1`, bobID).Scan(&bobCount))
+	assert.Equal(t, 1, bobCount)
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entity_facts WHERE entity_id = $1`, aliceID).Scan(&aliceCount))
+	assert.Equal(t, 2, aliceCount)
+
+	// (d) Two semantically similar facts for the same entity in one batch collapse to one row.
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Facts: []EntityFactUpsertInput{
+			{EntityName: "Alice", FactText: "Runs trail marathons", Embedding: angleEmbedding(90)},
+			{EntityName: "Alice", FactText: "Competes in trail marathon races", Embedding: angleEmbedding(100)},
+		},
+	}))
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entity_facts WHERE entity_id = $1`, aliceID).Scan(&aliceCount))
+	assert.Equal(t, 3, aliceCount)
+
+	// (e) Nil and wrong-dimension embeddings fail open and insert without error.
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Facts: []EntityFactUpsertInput{
+			{EntityName: "Alice", FactText: "Unembedded fact alpha", Embedding: nil},
+			{EntityName: "Alice", FactText: "Unembedded fact beta", Embedding: []float32{1, 2, 3}},
+		},
+	}))
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entity_facts WHERE entity_id = $1`, aliceID).Scan(&aliceCount))
+	assert.Equal(t, 5, aliceCount)
 }
 
 func TestSQLStore_QueryEntities_ClosenessOrderAndFactCap(t *testing.T) {

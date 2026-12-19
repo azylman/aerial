@@ -493,6 +493,7 @@ func (b *CovenRelationshipsBackfill) processBatch(
 		}
 
 		upserted, upsertErr := restatekit.RunInSpan(ctx, "coven.relationships_backfill.upsert_entities", func(stepCtx context.Context, _ restate.RunContext) (bool, error) {
+			embedEntityGraphFacts(stepCtx, b.worker.ollama, &graphUpdate)
 			dbCtx, cancel := context.WithTimeout(stepCtx, relationshipsDBTimeout)
 			defer cancel()
 			if err := b.worker.store.UpsertEntityGraph(dbCtx, graphUpdate); err != nil {
