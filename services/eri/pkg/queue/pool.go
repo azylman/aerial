@@ -137,27 +137,28 @@ type profilePoolEntry struct {
 }
 
 type WorkerPool struct {
-	appCfg            *config.Config
-	hasExplicitAppCfg bool
-	overrideModel     string
-	cfg               WorkerPoolConfig
-	sessionMgr        *session.Manager
-	mu                sync.Mutex
-	turns             *TurnRegistry // Restate TurnRunner attempts live on this pod, by turn ID
-	wg                sync.WaitGroup
-	ctx               context.Context
-	cancel            context.CancelFunc
-	stopped           bool
-	quotaLockedUntil  atomic.Int64
-	scopeLocks        sync.Map
-	webhookDispatcher WebhookDispatcher
-	summaryGroup      singleflight.Group
-	pools             map[PoolKey]runner.AgentPool
-	profilePools      map[string]profilePoolEntry
-	voiceProcessPool  runner.AgentPool
-	eventBus          pubsub.Bus
-	createThreadFn    func(channelID, title string) (string, error)
-	agentName         string
+	appCfg               *config.Config
+	hasExplicitAppCfg    bool
+	overrideModel        string
+	cfg                  WorkerPoolConfig
+	sessionMgr           *session.Manager
+	mu                   sync.Mutex
+	turns                *TurnRegistry // Restate TurnRunner attempts live on this pod, by turn ID
+	wg                   sync.WaitGroup
+	ctx                  context.Context
+	cancel               context.CancelFunc
+	stopped              bool
+	quotaLockedUntil     atomic.Int64
+	scopeLocks           sync.Map
+	webhookDispatcher    WebhookDispatcher
+	summaryGroup         singleflight.Group
+	pools                map[PoolKey]runner.AgentPool
+	profilePools         map[string]profilePoolEntry
+	drainingProfilePools []runner.AgentPool
+	voiceProcessPool     runner.AgentPool
+	eventBus             pubsub.Bus
+	createThreadFn       func(channelID, title string) (string, error)
+	agentName            string
 
 	TranscriptStore         db.TranscriptStore
 	TranscriptsIndexerURL   string
@@ -793,7 +794,26 @@ func (p *WorkerPool) collectUniquePoolsLocked() []runner.AgentPool {
 	for _, entry := range p.profilePools {
 		add(entry.pool)
 	}
+	for _, dp := range p.drainingProfilePools {
+		add(dp)
+	}
 	return out
+}
+
+// drainReplacedProfilePool transitions a superseded profile pool into drain mode so in-flight
+// turns finish undisturbed under the old allowlist and daemons evict on Release; WorkerPool.Stop
+// closes every retained draining pool on shutdown.
+func drainReplacedProfilePool(stale runner.AgentPool) {
+	if stale == nil {
+		return
+	}
+	if drainer, ok := stale.(interface{ BeginDrain() }); ok {
+		drainer.BeginDrain()
+		return
+	}
+	if up := unwrapUnifiedPool(stale); up != nil {
+		up.BeginDrain()
+	}
 }
 
 // formatToolProfileAllowed returns the sorted, deduplicated comma-separated list of normalized
@@ -854,6 +874,9 @@ func (p *WorkerPool) resolveProfilePool(profileName string, profileCfg config.To
 		}
 		stale = existing.pool
 		delete(p.profilePools, profileName)
+		if stale != nil {
+			p.drainingProfilePools = append(p.drainingProfilePools, stale)
+		}
 	}
 	base := p.templateUnifiedPoolLocked()
 	var dataDir string
@@ -862,9 +885,7 @@ func (p *WorkerPool) resolveProfilePool(profileName string, profileCfg config.To
 	}
 	if base == nil || dataDir == "" {
 		p.mu.Unlock()
-		if stale != nil {
-			logInterruptWarning("close stale profile pool", stale.Close())
-		}
+		drainReplacedProfilePool(stale)
 		return nil, key, oops.In(errDomain).With("tool_profile", profileName).Errorf("queue: no isolated runtime pool available for tool_profile %q", profileName)
 	}
 	poolCfg := base.CloneConfig()
@@ -881,9 +902,7 @@ func (p *WorkerPool) resolveProfilePool(profileName string, profileCfg config.To
 	p.profilePools[profileName] = profilePoolEntry{pool: derived, allowedCSV: allowedCSV}
 	p.mu.Unlock()
 
-	if stale != nil {
-		logInterruptWarning("close stale profile pool", stale.Close())
-	}
+	drainReplacedProfilePool(stale)
 	return derived, key, nil
 }
 

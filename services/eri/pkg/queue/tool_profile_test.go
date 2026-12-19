@@ -166,14 +166,17 @@ func TestResolveProfilePool_DerivedAndReload(t *testing.T) {
 	require.NoError(t, err)
 	assert.Same(t, p1, p2)
 
-	// Updated allowlist replaces cached pool cleanly.
+	// Updated allowlist replaces cached pool and drains (never hard-closes) the stale pool.
 	p3, _, err := pool.resolveProfilePool("readonly_social", config.ToolProfileConfig{
 		AllowedTools: []string{"get_users_mentions", "escalate_to_discord"},
 	}, config.EffortLow)
 	require.NoError(t, err)
 	assert.NotSame(t, p1, p3)
+	assert.True(t, up1.Draining(), "replaced profile pool must enter drain mode so in-flight turns finish")
+	assert.Contains(t, pool.drainingProfilePools, p1, "replaced profile pool must be retained for Stop() cleanup")
 	up3 := unwrapUnifiedPool(p3)
 	require.NotNil(t, up3)
+	assert.False(t, up3.Draining())
 	assert.Equal(t, "escalate_to_discord,get_users_mentions", up3.CloneConfig().ToolProfileAllowed)
 }
 

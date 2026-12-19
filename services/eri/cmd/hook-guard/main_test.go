@@ -24,6 +24,7 @@ type runCLICase struct {
 	name       string
 	args       []string
 	input      string
+	env        map[string]string
 	wantDeny   bool
 	wantOutput string
 	wantCode   int
@@ -40,7 +41,17 @@ func assertRunCLICase(t *testing.T, tt runCLICase) {
 	if tt.brokenWriter {
 		w = &errWriter{}
 	}
-	code := RunCLI(tt.args, stdinBuf, w, hermeticEnv(t))
+	baseEnv := hermeticEnv(t)
+	getenv := baseEnv
+	if len(tt.env) > 0 {
+		getenv = func(k string) string {
+			if v, ok := tt.env[k]; ok {
+				return v
+			}
+			return baseEnv(k)
+		}
+	}
+	code := RunCLI(tt.args, stdinBuf, w, getenv)
 	assert.Equal(t, tt.wantCode, code, "exit code")
 	if tt.brokenWriter {
 		return
@@ -245,8 +256,31 @@ func runCLIExtraTestCases() []runCLICase {
 		{name: "malformed pre-invocation with broken writer", args: []string{"hook-guard", "pre-invocation"}, input: `{malformed`, wantCode: 1, brokenWriter: true},
 		{name: "help with broken writer", args: []string{"hook-guard", "--help"}, wantCode: 1, brokenWriter: true},
 		{name: "post-batch-guard symlink", args: []string{"/usr/local/bin/post-batch-guard"}, input: `{"conversationId":"c2","stepIdx":1,"toolCall":{"name":"edit_file","args":{"Path":"/tmp/a.go"}}}`, wantOutput: "{}", wantCode: 0},
-		{name: "tool-profile subcommand allows when unset", args: []string{"hook-guard", "tool-profile"}, input: `{"toolCall":{"name":"run_command","args":{"CommandLine":"ls"}}}`, wantDeny: false, wantCode: 0},
-		{name: "symlink tool-profile-guard base name", args: []string{"/usr/local/bin/tool-profile-guard"}, input: `{"toolCall":{"name":"run_command","args":{"CommandLine":"ls"}}}`, wantDeny: false, wantCode: 0},
+		{
+			name:     "tool-profile subcommand denies non-allowlisted tool",
+			args:     []string{"hook-guard", "tool-profile"},
+			input:    `{"toolCall":{"name":"run_command","args":{"CommandLine":"ls"}}}`,
+			env:      map[string]string{"ERI_TOOL_PROFILE": "readonly_social", "ERI_TOOL_PROFILE_ALLOWED": "get_users_mentions"},
+			wantDeny: true,
+			wantCode: 0,
+		},
+		{
+			// ModeAll would deny via CheckShare; ModeToolProfile evaluates only the profile allowlist.
+			name:     "tool-profile subcommand skips other guards",
+			args:     []string{"hook-guard", "tool-profile"},
+			input:    `{"toolCall":{"name":"write_to_file","args":{"TargetFile":"/share/aerial/test.go"}}}`,
+			env:      map[string]string{"ERI_TOOL_PROFILE": "custom", "ERI_TOOL_PROFILE_ALLOWED": "write_to_file"},
+			wantDeny: false,
+			wantCode: 0,
+		},
+		{
+			name:     "symlink tool-profile-guard skips other guards",
+			args:     []string{"/usr/local/bin/tool-profile-guard"},
+			input:    `{"toolCall":{"name":"write_to_file","args":{"TargetFile":"/share/aerial/test.go"}}}`,
+			env:      map[string]string{"ERI_TOOL_PROFILE": "custom", "ERI_TOOL_PROFILE_ALLOWED": "write_to_file"},
+			wantDeny: false,
+			wantCode: 0,
+		},
 	}
 }
 
