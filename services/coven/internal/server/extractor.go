@@ -1236,10 +1236,33 @@ type haroPreferenceRequest struct {
 	Active   bool   `json:"active"`
 }
 
-func applyExtractedEntityUpdates(ctx context.Context, s store.Store, threadID, agent string, updates []ExtractedEntityUpdate) error {
-	if s == nil || len(updates) == 0 {
-		return nil
+func embedEntityGraphFacts(ctx context.Context, ollama store.OllamaClient, update *store.EntityGraphUpdate) {
+	if ollama == nil || update == nil || len(update.Facts) == 0 {
+		return
 	}
+	for i := range update.Facts {
+		ef := &update.Facts[i]
+		if len(ef.Embedding) == store.ExpectedEmbeddingDim {
+			continue
+		}
+		factText := strings.TrimSpace(ef.FactText)
+		if factText == "" {
+			continue
+		}
+		vec, err := ollama.GenerateEmbedding(ctx, factText, false, 1)
+		if err != nil {
+			slog.WarnContext(ctx, "[Memory] Failed to embed entity fact; storing without embedding", "entity", ef.EntityName, "error", err)
+			continue
+		}
+		if len(vec) != store.ExpectedEmbeddingDim {
+			slog.WarnContext(ctx, "[Memory] Entity fact embedding has unexpected dimension; storing without embedding", "entity", ef.EntityName, "got_dim", len(vec), "expected_dim", store.ExpectedEmbeddingDim)
+			continue
+		}
+		ef.Embedding = vec
+	}
+}
+
+func buildEntityGraphUpdate(threadID, agent string, updates []ExtractedEntityUpdate) store.EntityGraphUpdate {
 	var graphUpdate store.EntityGraphUpdate
 	trimmedThread := strings.TrimSpace(threadID)
 	trimmedAgent := strings.TrimSpace(agent)
@@ -1280,6 +1303,14 @@ func applyExtractedEntityUpdates(ctx context.Context, s store.Store, threadID, a
 			})
 		}
 	}
+	return graphUpdate
+}
+
+func applyExtractedEntityUpdates(ctx context.Context, s store.Store, threadID, agent string, updates []ExtractedEntityUpdate) error {
+	if s == nil || len(updates) == 0 {
+		return nil
+	}
+	graphUpdate := buildEntityGraphUpdate(threadID, agent, updates)
 	if len(graphUpdate.Entities) == 0 {
 		return nil
 	}

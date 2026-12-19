@@ -15,13 +15,22 @@ import (
 // --- Test Fixtures & Mocks ---
 
 type MockOllamaClient struct {
-	embedding []float32
-	err       error
-	lastText  string
+	embedding      []float32
+	err            error
+	lastText       string
+	lastIsQuery    bool
+	lastMaxRetries int
+	calls          int
 }
 
 func (m *MockOllamaClient) GenerateEmbedding(ctx context.Context, text string, isQuery bool, maxRetries int) ([]float32, error) {
+	m.calls++
 	m.lastText = text
+	m.lastIsQuery = isQuery
+	m.lastMaxRetries = maxRetries
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if m.err != nil {
 		return nil, m.err
 	}
@@ -145,6 +154,142 @@ func TestMMRSelect(t *testing.T) {
 	}
 }
 
+func TestMMRSelectEntityFacts(t *testing.T) {
+	t.Parallel()
+	cand1 := store.ScoredEntityFactWithEmbedding{
+		Fact:      store.EntityFact{ID: 1, FactText: "EF 1"},
+		Embedding: []float32{1.0, 0.0, 0.0},
+		Score:     0.90,
+	}
+	cand2 := store.ScoredEntityFactWithEmbedding{
+		Fact:      store.EntityFact{ID: 2, FactText: "EF 2 Duplicate of 1"},
+		Embedding: []float32{0.99, 0.01, 0.0},
+		Score:     0.88,
+	}
+	cand3 := store.ScoredEntityFactWithEmbedding{
+		Fact:      store.EntityFact{ID: 3, FactText: "EF 3 Diverse"},
+		Embedding: []float32{0.0, 1.0, 0.0},
+		Score:     0.85,
+	}
+	nilHigh := store.ScoredEntityFactWithEmbedding{
+		Fact:  store.EntityFact{ID: 10, FactText: "Nil High"},
+		Score: 0.90,
+	}
+	nilMid := store.ScoredEntityFactWithEmbedding{
+		Fact:  store.EntityFact{ID: 20, FactText: "Nil Mid"},
+		Score: 0.60,
+	}
+	nilLow := store.ScoredEntityFactWithEmbedding{
+		Fact:  store.EntityFact{ID: 30, FactText: "Nil Low"},
+		Score: 0.30,
+	}
+
+	tests := []struct {
+		name       string
+		candidates []store.ScoredEntityFactWithEmbedding
+		lambda     float64
+		limit      int
+		wantIDs    []int64
+	}{
+		{name: "EmptyCandidates", candidates: nil, lambda: 0.85, limit: 5, wantIDs: nil},
+		{name: "LimitZero", candidates: []store.ScoredEntityFactWithEmbedding{cand1}, lambda: 0.85, limit: 0, wantIDs: nil},
+		{name: "DiversitySelectsDiverseOverDuplicate", candidates: []store.ScoredEntityFactWithEmbedding{cand1, cand2, cand3}, lambda: 0.5, limit: 2, wantIDs: []int64{1, 3}},
+		{name: "NilEmbeddingsFallbackToScoreOrder", candidates: []store.ScoredEntityFactWithEmbedding{nilLow, nilHigh, nilMid}, lambda: 0.5, limit: 3, wantIDs: []int64{10, 20, 30}},
+		{name: "InvalidLambdaDefaults", candidates: []store.ScoredEntityFactWithEmbedding{cand1, cand2}, lambda: -1.0, limit: 2, wantIDs: []int64{1, 2}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := MMRSelectEntityFacts(tc.candidates, tc.lambda, tc.limit)
+			if tc.wantIDs == nil {
+				assert.Empty(t, got)
+				return
+			}
+			gotIDs := make([]int64, len(got))
+			for i, item := range got {
+				gotIDs[i] = item.Fact.ID
+			}
+			assert.Equal(t, tc.wantIDs, gotIDs)
+		})
+	}
+}
+
+func TestEmbedEntityGraphFacts(t *testing.T) {
+	t.Parallel()
+	existingVec := testEmbeddingAt(3, 1.0)
+	generatedVec := testEmbeddingAt(1, 1.0)
+
+	tests := []struct {
+		name          string
+		nilOllama     bool
+		ollamaVec     []float32
+		ollamaErr     error
+		update        *store.EntityGraphUpdate
+		wantCalls     int
+		wantFirstDim  int
+		wantSecondDim int
+	}{
+		{
+			name:      "NilOllamaLeavesEmbeddingsNil",
+			nilOllama: true,
+			update:    &store.EntityGraphUpdate{Facts: []store.EntityFactUpsertInput{{EntityName: "Alice", FactText: "Likes tea"}}},
+			wantCalls: 0,
+		},
+		{
+			name:      "NilUpdateNoop",
+			ollamaVec: generatedVec,
+			update:    nil,
+			wantCalls: 0,
+		},
+		{
+			name:      "EmbedsMissingAndSkipsExisting",
+			ollamaVec: generatedVec,
+			update: &store.EntityGraphUpdate{
+				Facts: []store.EntityFactUpsertInput{
+					{EntityName: "Alice", FactText: "Already embedded", Embedding: existingVec},
+					{EntityName: "Alice", FactText: "Needs embedding"},
+					{EntityName: "Alice", FactText: "   "},
+				},
+			},
+			wantCalls:     1,
+			wantFirstDim:  store.ExpectedEmbeddingDim,
+			wantSecondDim: store.ExpectedEmbeddingDim,
+		},
+		{
+			name:      "OllamaErrorLeavesEmbeddingNil",
+			ollamaErr: errors.New("ollama unavailable"),
+			update:    &store.EntityGraphUpdate{Facts: []store.EntityFactUpsertInput{{EntityName: "Alice", FactText: "Needs embedding"}}},
+			wantCalls: 1,
+		},
+		{
+			name:      "UnexpectedDimensionLeavesEmbeddingNil",
+			ollamaVec: []float32{1.0, 2.0},
+			update:    &store.EntityGraphUpdate{Facts: []store.EntityFactUpsertInput{{EntityName: "Alice", FactText: "Wrong dim"}}},
+			wantCalls: 1,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			mock := &MockOllamaClient{embedding: tc.ollamaVec, err: tc.ollamaErr}
+			var client store.OllamaClient = mock
+			if tc.nilOllama {
+				client = nil
+			}
+			embedEntityGraphFacts(t.Context(), client, tc.update)
+			assert.Equal(t, tc.wantCalls, mock.calls)
+			if tc.update != nil && len(tc.update.Facts) > 0 {
+				assert.Len(t, tc.update.Facts[0].Embedding, tc.wantFirstDim)
+			}
+			if tc.update != nil && len(tc.update.Facts) > 1 {
+				assert.Len(t, tc.update.Facts[1].Embedding, tc.wantSecondDim)
+			}
+		})
+	}
+}
+
 // toolFactRow is one facts row as read back by toolFactRows.
 type toolFactRow struct {
 	id             int64
@@ -257,6 +402,126 @@ func TestToolHandler_MemorySearch_MMRLambdaPreservesSecondRelevantFact(t *testin
 	require.NoError(t, err, "MemorySearch()")
 	want := []string{"User lives in Metropolis", "User owns a home"}
 	assert.Equal(t, want, toolFactTexts(out.Facts), "facts")
+}
+
+func TestToolHandler_MemorySearch_EntityFactsAndSingleEmbed(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	queryEmb := testEmbedding(1.0)
+
+	factID, err := s.InsertFact(ctx, "Metropolis has great coffee", queryEmb)
+	require.NoError(t, err)
+	require.NoError(t, s.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
+		Entities: []store.EntityUpsertInput{{CanonicalName: "Alice", Kind: "person"}},
+		Facts: []store.EntityFactUpsertInput{
+			{EntityName: "Alice", FactText: "Alice loves Metropolis espresso", Embedding: queryEmb},
+			{EntityName: "Alice", FactText: "Alice commutes by bicycle", Embedding: testEmbeddingAt(5, 1.0)},
+		},
+	}))
+
+	tests := []struct {
+		name           string
+		nilOllama      bool
+		ollamaErr      error
+		cancelCtx      bool
+		query          string
+		wantCalls      int
+		wantFactCount  int
+		wantEntityText string
+		wantExplainID  int64
+	}{
+		{
+			name:           "SingleEmbedSharedAcrossFactsAndEntityFacts",
+			query:          "Metropolis",
+			wantCalls:      1,
+			wantFactCount:  1,
+			wantEntityText: "Alice loves Metropolis espresso",
+			wantExplainID:  factID,
+		},
+		{
+			name:           "OllamaErrorFallsBackToSparse",
+			ollamaErr:      errors.New("ollama down"),
+			query:          "Metropolis",
+			wantCalls:      1,
+			wantFactCount:  0,
+			wantEntityText: "Alice loves Metropolis espresso",
+		},
+		{
+			name:           "NilOllamaFallsBackToSparse",
+			nilOllama:      true,
+			query:          "Metropolis",
+			wantCalls:      0,
+			wantFactCount:  0,
+			wantEntityText: "Alice loves Metropolis espresso",
+		},
+		{
+			name:          "CanceledContextFailsOpenOnEmbed",
+			cancelCtx:     true,
+			query:         "Metropolis",
+			wantCalls:     1,
+			wantFactCount: 0,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			mock := &MockOllamaClient{embedding: queryEmb, err: tc.ollamaErr}
+			var client store.OllamaClient = mock
+			if tc.nilOllama {
+				client = nil
+			}
+			handler := NewToolHandler(&config.Config{}, s, client)
+			callCtx := ctx
+			if tc.cancelCtx {
+				var cancel context.CancelFunc
+				callCtx, cancel = context.WithCancel(ctx)
+				cancel()
+			}
+			out, searchErr := handler.MemorySearch(callCtx, MemorySearchArgs{Query: tc.query, Limit: 5})
+			require.NoError(t, searchErr)
+			assert.Equal(t, tc.wantCalls, mock.calls)
+			if tc.wantCalls > 0 {
+				assert.True(t, mock.lastIsQuery)
+				assert.Equal(t, 2, mock.lastMaxRetries)
+			}
+			assert.Len(t, out.Facts, tc.wantFactCount)
+			assert.Equal(t, len(out.Facts), out.Count)
+			if tc.wantEntityText != "" {
+				require.NotEmpty(t, out.EntityFacts)
+				assert.Equal(t, tc.wantEntityText, out.EntityFacts[0].FactText)
+			} else {
+				assert.Empty(t, out.EntityFacts)
+			}
+			if tc.wantExplainID > 0 {
+				exp, expErr := handler.MemoryExplain(ctx, MemoryExplainArgs{Query: tc.query})
+				require.NoError(t, expErr)
+				assert.Equal(t, tc.wantExplainID, exp.Fact.ID)
+			}
+		})
+	}
+}
+
+func TestToolHandler_MemorySearch_EntityFactSearchErrorDegradesGracefully(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	queryEmb := testEmbedding(1.0)
+	_, err := s.InsertFact(ctx, "Metropolis has great coffee", queryEmb)
+	require.NoError(t, err)
+	execSQL(t, db, `ALTER TABLE entity_facts DROP COLUMN fts_tokens`)
+
+	mock := &MockOllamaClient{embedding: queryEmb}
+	handler := NewToolHandler(&config.Config{}, s, mock)
+	out, err := handler.MemorySearch(ctx, MemorySearchArgs{Query: "Metropolis", Limit: 5})
+	require.NoError(t, err)
+	assert.Len(t, out.Facts, 1)
+	assert.Equal(t, 1, out.Count)
+	assert.Empty(t, out.EntityFacts)
+	assert.Equal(t, 1, mock.calls)
 }
 
 func TestToolHandler_MemoryStore(t *testing.T) {

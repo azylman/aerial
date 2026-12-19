@@ -434,6 +434,7 @@ func (r *CovenRelationships) processThreadGroups(ctx restate.ObjectContext, stac
 
 func (r *CovenRelationships) upsertRelationshipEntitiesStep(ctx restate.ObjectContext, threadID string, graphUpdate store.EntityGraphUpdate) (bool, error) {
 	return restatekit.RunInSpan(ctx, "coven.relationships.upsert_entities", func(stepCtx context.Context, _ restate.RunContext) (bool, error) {
+		embedEntityGraphFacts(stepCtx, r.worker.ollama, &graphUpdate)
 		dbCtx, cancel := context.WithTimeout(stepCtx, relationshipsDBTimeout)
 		defer cancel()
 		if err := r.worker.store.UpsertEntityGraph(dbCtx, graphUpdate); err != nil {

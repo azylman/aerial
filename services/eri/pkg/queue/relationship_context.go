@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	covenMatchTimeout          = 3 * time.Second
+	covenMatchTimeout          = 10 * time.Second
 	maxCovenMatchResponseBytes = 1 << 20 // 1 MiB
 )
 
@@ -26,8 +26,17 @@ type covenEntityMatchRequest struct {
 }
 
 type covenEntityMatchResponse struct {
-	Entities []json.RawMessage `json:"entities"`
-	Context  string            `json:"context"`
+	Entities      []json.RawMessage `json:"entities"`
+	Context       string            `json:"context"`
+	MemoryContext string            `json:"memory_context"`
+	MemoryCount   int               `json:"memory_count"`
+}
+
+type covenMatchResult struct {
+	Entities      int
+	Context       string
+	MemoryCount   int
+	MemoryContext string
 }
 
 func extractBurstMatchText(burst []db.Message) string {
@@ -64,73 +73,81 @@ func (p *WorkerPool) covenHTTPClient() *http.Client {
 	}
 }
 
-func fetchCovenRelationshipContext(ctx context.Context, client *http.Client, covenURL, text string) (int, string, error) {
+func fetchCovenRelationshipContext(ctx context.Context, client *http.Client, covenURL, text string) (covenMatchResult, error) {
 	payload, err := json.Marshal(covenEntityMatchRequest{Text: text})
 	if err != nil {
-		return 0, "", oops.In(errDomain).Wrapf(err, "marshal coven entity match request")
+		return covenMatchResult{}, oops.In(errDomain).Wrapf(err, "marshal coven entity match request")
 	}
 	endpoint := strings.TrimRight(strings.TrimSpace(covenURL), "/") + "/entities/match"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
-		return 0, "", oops.In(errDomain).Wrapf(err, "build coven entity match request")
+		return covenMatchResult{}, oops.In(errDomain).Wrapf(err, "build coven entity match request")
 	}
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0, "", oops.In(errDomain).With("coven_url", endpoint).Wrapf(err, "coven entity match request failed")
+		return covenMatchResult{}, oops.In(errDomain).With("coven_url", endpoint).Wrapf(err, "coven entity match request failed")
 	}
 	defer resp.Body.Close()
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxCovenMatchResponseBytes))
 	if err != nil {
-		return 0, "", oops.In(errDomain).With("coven_url", endpoint).Wrapf(err, "read coven entity match response")
+		return covenMatchResult{}, oops.In(errDomain).With("coven_url", endpoint).Wrapf(err, "read coven entity match response")
 	}
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return 0, "", oops.In(errDomain).With("status_code", resp.StatusCode).Errorf("coven entity match returned status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return covenMatchResult{}, oops.In(errDomain).With("status_code", resp.StatusCode).Errorf("coven entity match returned status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	var out covenEntityMatchResponse
 	if err := json.Unmarshal(body, &out); err != nil {
-		return 0, "", oops.In(errDomain).Wrapf(err, "decode coven entity match response")
+		return covenMatchResult{}, oops.In(errDomain).Wrapf(err, "decode coven entity match response")
 	}
-	return len(out.Entities), strings.TrimSpace(out.Context), nil
+	return covenMatchResult{
+		Entities:      len(out.Entities),
+		Context:       strings.TrimSpace(out.Context),
+		MemoryCount:   out.MemoryCount,
+		MemoryContext: strings.TrimSpace(out.MemoryContext),
+	}, nil
 }
 
-func (te *turnExecution) resolveRelationshipPromptContext(ctx context.Context) (string, error) {
+func (te *turnExecution) resolveRelationshipPromptContext(ctx context.Context) (covenMatchResult, error) {
 	if te == nil || te.pool == nil || te.pool.appCfg == nil {
-		return "", nil
+		return covenMatchResult{}, nil
 	}
 	cur := te.pool.appCfg.Current()
 	if cur == nil {
-		return "", nil
+		return covenMatchResult{}, nil
 	}
 	covenURL := strings.TrimRight(strings.TrimSpace(cur.CovenURL), "/")
 	if covenURL == "" {
-		return "", nil
+		return covenMatchResult{}, nil
 	}
 	burstText := extractBurstMatchText(te.burst)
 	if burstText == "" {
-		return "", nil
+		return covenMatchResult{}, nil
 	}
 
 	stepCtx, span := te.startPromptStep(promptStepCtx(te.poolCtx(), ctx), spanPromptRelationshipContext)
 	reqCtx, cancel := context.WithTimeout(stepCtx, covenMatchTimeout)
 	defer cancel()
 
-	matchedCount, relCtx, err := fetchCovenRelationshipContext(reqCtx, te.pool.covenHTTPClient(), covenURL, burstText)
+	res, err := fetchCovenRelationshipContext(reqCtx, te.pool.covenHTTPClient(), covenURL, burstText)
 	if err != nil {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, err.Error())
 		span.End()
-		return "", err
+		return covenMatchResult{}, err
 	}
 	span.SetAttributes(
-		attrPromptRelationshipEntities.Int(matchedCount),
-		attrPromptRelationshipChars.Int(len(relCtx)),
+		attrPromptRelationshipEntities.Int(res.Entities),
+		attrPromptRelationshipChars.Int(len(res.Context)),
 	)
 	span.End()
-	if relCtx != "" {
-		te.logCtxf(ctx, "[WorkerPool] Injected relationship context (%d entity match(es), %d chars) for #%s", matchedCount, len(relCtx), te.effectiveName)
+	if res.Context != "" {
+		te.logCtxf(ctx, "[WorkerPool] Injected relationship context (%d entity match(es), %d chars) for #%s", res.Entities, len(res.Context), te.effectiveName)
 	}
-	return relCtx, nil
+	if res.MemoryContext != "" {
+		te.logCtxf(ctx, "[WorkerPool] Injected retrieved memory (%d fact(s), %d chars) for #%s", res.MemoryCount, len(res.MemoryContext), te.effectiveName)
+	}
+	return res, nil
 }

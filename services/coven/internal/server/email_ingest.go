@@ -11,6 +11,7 @@ import (
 	"time"
 
 	restate "github.com/restatedev/sdk-go"
+	"github.com/samber/oops"
 	"gopkg.in/yaml.v3"
 
 	"github.com/azylman/aerial/pkg/eriwire"
@@ -505,12 +506,21 @@ func (d *CovenDreamer) upsertEmailEntities(ctx restate.ObjectContext, stack stri
 	}
 	_, upsertErr := restatekit.RunInSpan(ctx, "coven.dreamer.upsert_email_entities", func(stepCtx context.Context, _ restate.RunContext) (struct{}, error) {
 		if cand.IsSent {
-			return struct{}{}, applyExtractedEntityUpdates(stepCtx, d.worker.store, sourceThreadID, stack, updates)
+			graphUpdate := buildEntityGraphUpdate(sourceThreadID, stack, updates)
+			if len(graphUpdate.Entities) == 0 {
+				return struct{}{}, nil
+			}
+			embedEntityGraphFacts(stepCtx, d.worker.ollama, &graphUpdate)
+			if err := d.worker.store.UpsertEntityGraph(stepCtx, graphUpdate); err != nil {
+				return struct{}{}, oops.In(errDomain).Wrapf(err, "failed to upsert extracted entity graph")
+			}
+			return struct{}{}, nil
 		}
 		filtered := FilterInboundEntityUpdates(updates, matched, sourceThreadID)
 		if len(filtered.Facts) == 0 {
 			return struct{}{}, nil
 		}
+		embedEntityGraphFacts(stepCtx, d.worker.ollama, &filtered)
 		return struct{}{}, d.worker.store.UpsertEntityGraph(stepCtx, filtered)
 	}, restate.WithName("upsert-email-entities"))
 	if upsertErr != nil {

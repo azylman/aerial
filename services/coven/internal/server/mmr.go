@@ -23,23 +23,23 @@ func CosineSimilarity(a, b []float32) float64 {
 	return dot / (math.Sqrt(normA) * math.Sqrt(normB))
 }
 
-func normalizeCandidateScores(candidates []store.ScoredFactWithEmbedding) []float64 {
-	minScore := candidates[0].Score
-	maxScore := candidates[0].Score
-	for _, c := range candidates[1:] {
-		if c.Score < minScore {
-			minScore = c.Score
+func normalizeScores(scores []float64) []float64 {
+	minScore := scores[0]
+	maxScore := scores[0]
+	for _, s := range scores[1:] {
+		if s < minScore {
+			minScore = s
 		}
-		if c.Score > maxScore {
-			maxScore = c.Score
+		if s > maxScore {
+			maxScore = s
 		}
 	}
 
-	normScores := make([]float64, len(candidates))
+	normScores := make([]float64, len(scores))
 	scoreRange := maxScore - minScore
-	for i, c := range candidates {
+	for i, s := range scores {
 		if scoreRange > 1e-9 {
-			normScores[i] = (c.Score - minScore) / scoreRange
+			normScores[i] = (s - minScore) / scoreRange
 		} else {
 			normScores[i] = 1.0
 		}
@@ -63,23 +63,19 @@ func maxSimilarityToSelected(emb []float32, selectedEmbeddings [][]float32) floa
 	return maxSim
 }
 
-// MMRSelect performs Maximal Marginal Relevance diversity re-ranking on candidate facts.
-// Iteratively picks candidate c maximizing:
-//
-//	lambda * normScore(c) - (1-lambda) * max_{s in S} cosineSim(c.Embedding, s.Embedding)
-func MMRSelect(candidates []store.ScoredFactWithEmbedding, lambda float64, limit int) []store.ScoredFact {
-	if len(candidates) == 0 || limit <= 0 {
+func mmrSelectIndices(scores []float64, embeddings [][]float32, lambda float64, limit int) []int {
+	if len(scores) == 0 || limit <= 0 {
 		return nil
 	}
-	if limit > len(candidates) {
-		limit = len(candidates)
+	if limit > len(scores) {
+		limit = len(scores)
 	}
 	if lambda <= 0.0 || lambda > 1.0 {
 		lambda = 0.70
 	}
 
-	normScores := normalizeCandidateScores(candidates)
-	selected := make([]store.ScoredFact, 0, limit)
+	normScores := normalizeScores(scores)
+	selected := make([]int, 0, limit)
 	selectedEmbeddings := make([][]float32, 0, limit)
 	selectedIndices := make(map[int]bool, limit)
 
@@ -87,12 +83,12 @@ func MMRSelect(candidates []store.ScoredFactWithEmbedding, lambda float64, limit
 		bestIdx := -1
 		bestMMR := -math.MaxFloat64
 
-		for i, cand := range candidates {
+		for i := range scores {
 			if selectedIndices[i] {
 				continue
 			}
 
-			maxSim := maxSimilarityToSelected(cand.Embedding, selectedEmbeddings)
+			maxSim := maxSimilarityToSelected(embeddings[i], selectedEmbeddings)
 			mmrScore := lambda*normScores[i] - (1.0-lambda)*maxSim
 			if mmrScore > bestMMR {
 				bestMMR = mmrScore
@@ -105,12 +101,54 @@ func MMRSelect(candidates []store.ScoredFactWithEmbedding, lambda float64, limit
 		}
 
 		selectedIndices[bestIdx] = true
-		selected = append(selected, store.ScoredFact{
-			Fact:  candidates[bestIdx].Fact,
-			Score: candidates[bestIdx].Score,
-		})
-		selectedEmbeddings = append(selectedEmbeddings, candidates[bestIdx].Embedding)
+		selected = append(selected, bestIdx)
+		selectedEmbeddings = append(selectedEmbeddings, embeddings[bestIdx])
 	}
 
+	return selected
+}
+
+// MMRSelect performs Maximal Marginal Relevance diversity re-ranking on candidate facts.
+// Iteratively picks candidate c maximizing:
+//
+//	lambda * normScore(c) - (1-lambda) * max_{s in S} cosineSim(c.Embedding, s.Embedding)
+func MMRSelect(candidates []store.ScoredFactWithEmbedding, lambda float64, limit int) []store.ScoredFact {
+	if len(candidates) == 0 || limit <= 0 {
+		return nil
+	}
+	scores := make([]float64, len(candidates))
+	embeddings := make([][]float32, len(candidates))
+	for i, c := range candidates {
+		scores[i] = c.Score
+		embeddings[i] = c.Embedding
+	}
+	indices := mmrSelectIndices(scores, embeddings, lambda, limit)
+	selected := make([]store.ScoredFact, len(indices))
+	for i, idx := range indices {
+		selected[i] = store.ScoredFact{
+			Fact:  candidates[idx].Fact,
+			Score: candidates[idx].Score,
+		}
+	}
+	return selected
+}
+
+// MMRSelectEntityFacts performs Maximal Marginal Relevance diversity re-ranking on candidate
+// entity facts, gracefully falling back to score order when embeddings are nil or empty.
+func MMRSelectEntityFacts(candidates []store.ScoredEntityFactWithEmbedding, lambda float64, limit int) []store.ScoredEntityFactWithEmbedding {
+	if len(candidates) == 0 || limit <= 0 {
+		return nil
+	}
+	scores := make([]float64, len(candidates))
+	embeddings := make([][]float32, len(candidates))
+	for i, c := range candidates {
+		scores[i] = c.Score
+		embeddings[i] = c.Embedding
+	}
+	indices := mmrSelectIndices(scores, embeddings, lambda, limit)
+	selected := make([]store.ScoredEntityFactWithEmbedding, len(indices))
+	for i, idx := range indices {
+		selected[i] = candidates[idx]
+	}
 	return selected
 }

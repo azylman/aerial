@@ -406,7 +406,7 @@ func (te *turnExecution) buildTurnPrompt(ctx context.Context) error {
 	}
 
 	ambientCtx := te.resolveAmbientPromptContext(ctx)
-	relationshipCtx, err := te.resolveRelationshipPromptContext(ctx)
+	matchRes, err := te.resolveRelationshipPromptContext(ctx)
 	if err != nil {
 		return err
 	}
@@ -433,7 +433,8 @@ func (te *turnExecution) buildTurnPrompt(ctx context.Context) error {
 		IsThread:               isThread,
 		ChannelInstructions:    instructions,
 		InjectedHookContext:    te.injectedHookContext,
-		RelationshipContext:    relationshipCtx,
+		RelationshipContext:    matchRes.Context,
+		MemoryContext:          matchRes.MemoryContext,
 		AlignmentContext:       alignmentCtx,
 		Timezone:               tz,
 		NoProgressCards:        te.policy.NoProgressCards || isHTTPClientBurst(te.burst) || te.isDispatch(),
@@ -660,6 +661,7 @@ type DispatchPromptInput struct {
 	IsColdStart         bool
 	RecentDispatches    []db.Dispatch
 	RelationshipContext string
+	MemoryContext       string
 }
 
 func wrapDispatchDirective(prompt string) string {
@@ -711,6 +713,9 @@ func AssembleDispatchPrompt(input DispatchPromptInput) string {
 	if strings.TrimSpace(input.RelationshipContext) != "" {
 		basePrompt = prependPromptLayer(basePrompt, wrapPromptTag(input.RelationshipContext, "<RELATIONSHIP_CONTEXT>", "</RELATIONSHIP_CONTEXT>"))
 	}
+	if strings.TrimSpace(input.MemoryContext) != "" {
+		basePrompt = prependPromptLayer(basePrompt, wrapPromptTag(input.MemoryContext, "<retrieved_memory>", "</retrieved_memory>"))
+	}
 	return strings.TrimSpace(basePrompt)
 }
 
@@ -722,43 +727,46 @@ func isVanadisDispatch(d db.Dispatch) bool {
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(d.ID)), "vanadis-")
 }
 
-func (te *turnExecution) resolveDispatchRelationshipPromptContext(ctx context.Context, d db.Dispatch) string {
+func (te *turnExecution) resolveDispatchRelationshipPromptContext(ctx context.Context, d db.Dispatch) covenMatchResult {
 	if te == nil || te.pool == nil || te.pool.appCfg == nil {
-		return ""
+		return covenMatchResult{}
 	}
 	if isVanadisDispatch(d) || strings.TrimSpace(d.Prompt) == "" {
-		return ""
+		return covenMatchResult{}
 	}
 	cur := te.pool.appCfg.Current()
 	if cur == nil {
-		return ""
+		return covenMatchResult{}
 	}
 	covenURL := strings.TrimRight(strings.TrimSpace(cur.CovenURL), "/")
 	if covenURL == "" {
-		return ""
+		return covenMatchResult{}
 	}
 
 	stepCtx, span := te.startPromptStep(promptStepCtx(te.poolCtx(), ctx), spanPromptRelationshipContext)
 	reqCtx, cancel := context.WithTimeout(stepCtx, covenMatchTimeout)
 	defer cancel()
 
-	matchedCount, relCtx, err := fetchCovenRelationshipContext(reqCtx, te.pool.covenHTTPClient(), covenURL, d.Prompt)
+	res, err := fetchCovenRelationshipContext(reqCtx, te.pool.covenHTTPClient(), covenURL, d.Prompt)
 	if err != nil {
 		recordSpanError(span, err)
 		span.RecordError(err)
 		span.End()
 		te.logCtxf(ctx, "[WorkerPool] Warning resolving dispatch relationship context for %s: %v", d.ID, err)
-		return ""
+		return covenMatchResult{}
 	}
 	span.SetAttributes(
-		attrPromptRelationshipEntities.Int(matchedCount),
-		attrPromptRelationshipChars.Int(len(relCtx)),
+		attrPromptRelationshipEntities.Int(res.Entities),
+		attrPromptRelationshipChars.Int(len(res.Context)),
 	)
 	span.End()
-	if relCtx != "" {
-		te.logCtxf(ctx, "[WorkerPool] Injected dispatch relationship context (%d entity match(es), %d chars) for %s", matchedCount, len(relCtx), d.ID)
+	if res.Context != "" {
+		te.logCtxf(ctx, "[WorkerPool] Injected dispatch relationship context (%d entity match(es), %d chars) for %s", res.Entities, len(res.Context), d.ID)
 	}
-	return relCtx
+	if res.MemoryContext != "" {
+		te.logCtxf(ctx, "[WorkerPool] Injected dispatch retrieved memory (%d fact(s), %d chars) for %s", res.MemoryCount, len(res.MemoryContext), d.ID)
+	}
+	return res
 }
 
 // buildDispatchPrompt assembles the dispatch prompt. ctx carries the prompt.build span and is
@@ -777,13 +785,14 @@ func (te *turnExecution) buildDispatchPrompt(ctx context.Context) string {
 			recent = te.fetchRecentDispatches(ctx, s, d.SessionID)
 		}
 	}
-	relCtx := te.resolveDispatchRelationshipPromptContext(ctx, d)
+	matchRes := te.resolveDispatchRelationshipPromptContext(ctx, d)
 	prompt := AssembleDispatchPrompt(DispatchPromptInput{
 		Dispatch:            d,
 		PreviousSessionID:   prevID,
 		IsColdStart:         isColdStart,
 		RecentDispatches:    recent,
-		RelationshipContext: relCtx,
+		RelationshipContext: matchRes.Context,
+		MemoryContext:       matchRes.MemoryContext,
 	})
 	trace.SpanFromContext(ctx).SetAttributes(attrPromptColdStart.Bool(isColdStart), attrPromptChars.Int(len(prompt)))
 	return prompt

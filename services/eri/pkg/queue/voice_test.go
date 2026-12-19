@@ -1384,8 +1384,8 @@ func runVoiceRelationshipContextCase(t *testing.T, tc voiceRelationshipContextCa
 
 func TestWorkerPool_ExecuteVoiceTurn_RelationshipContext(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, "", (*WorkerPool)(nil).resolveVoiceRelationshipContext(context.Background(), "hello"))
-	assert.Equal(t, "", (&WorkerPool{}).resolveVoiceRelationshipContext(context.Background(), "hello"))
+	assert.Equal(t, covenMatchResult{}, (*WorkerPool)(nil).resolveVoiceRelationshipContext(context.Background(), "hello"))
+	assert.Equal(t, covenMatchResult{}, (&WorkerPool{}).resolveVoiceRelationshipContext(context.Background(), "hello"))
 
 	tests := []voiceRelationshipContextCase{
 		{
@@ -1395,6 +1395,22 @@ func TestWorkerPool_ExecuteVoiceTurn_RelationshipContext(t *testing.T) {
 			covenBody:   `{"entities":[{"id":"e1"}],"context":"- Sarah (spouse): lives at home"}`,
 			wantCalled:  true,
 			wantPrompt:  "<RELATIONSHIP_CONTEXT>\n- Sarah (spouse): lives at home\n</RELATIONSHIP_CONTEXT>\n\ntell Sarah I will be home at 6",
+		},
+		{
+			name:        "matching_entity_and_memory_prepends_both_blocks",
+			prompt:      "tell Sarah to grab matcha",
+			covenStatus: http.StatusOK,
+			covenBody:   `{"entities":[{"id":"e1"}],"context":"- Sarah (spouse): lives at home","memory_context":"- [id:5] Prefers ceremonial matcha","memory_count":1}`,
+			wantCalled:  true,
+			wantPrompt:  "<retrieved_memory>\n- [id:5] Prefers ceremonial matcha\n</retrieved_memory>\n\n<RELATIONSHIP_CONTEXT>\n- Sarah (spouse): lives at home\n</RELATIONSHIP_CONTEXT>\n\ntell Sarah to grab matcha",
+		},
+		{
+			name:        "memory_only_prepends_retrieved_memory",
+			prompt:      "what tea do we have",
+			covenStatus: http.StatusOK,
+			covenBody:   `{"entities":[],"context":"","memory_context":"- [id:6] Sencha in pantry","memory_count":1}`,
+			wantCalled:  true,
+			wantPrompt:  "<retrieved_memory>\n- [id:6] Sencha in pantry\n</retrieved_memory>\n\nwhat tea do we have",
 		},
 		{
 			name:               "slow_coven_endpoint_fails_open",
