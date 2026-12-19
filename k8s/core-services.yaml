@@ -1086,10 +1086,7 @@ spec:
     matchLabels:
       app.kubernetes.io/name: coven
   strategy:
-    rollingUpdate:
-      maxSurge: 1
-      maxUnavailable: 0
-    type: RollingUpdate
+    type: Recreate
   template:
     metadata:
       labels:

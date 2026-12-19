@@ -210,20 +210,19 @@ func (w *Worker) armRetryBounds() (time.Duration, time.Duration) {
 	return backoff, maxBackoff
 }
 
-func (w *Worker) armDreamer(ctx context.Context) error {
+func (w *Worker) armVirtualObject(ctx context.Context, serviceName, idempotencyKey, logPrefix string) error {
 	ic := ingress.NewClient(w.restateIngressURL, ingress.WithHttpClient(w.httpClient))
-	idempotencyKey := "coven:dreamer:arm:" + w.Stack()
 	backoff, maxBackoff := w.armRetryBounds()
 	for {
 		if err := restatekit.RegisterDeployment(ctx, w.httpClient, w.restateAdminURL, w.restateAdvertiseURL); err != nil {
-			log.Printf("[coven-dreamer] warning registering restate deployment: %v; will retry in %s", err, backoff)
+			log.Printf("[%s] warning registering restate deployment: %v; will retry in %s", logPrefix, err, backoff)
 			if err := sleepArmRetry(ctx, &backoff, maxBackoff); err != nil {
 				return err
 			}
 			continue
 		}
-		if _, err := ingress.Object[struct{}, restate.Void](ic, "CovenDreamer", url.PathEscape(w.Stack()), "Arm").Request(ctx, struct{}{}, restate.WithIdempotencyKey(idempotencyKey)); err != nil {
-			log.Printf("[coven-dreamer] warning arming CovenDreamer: %v; will retry in %s", err, backoff)
+		if _, err := ingress.Object[struct{}, restate.Void](ic, serviceName, url.PathEscape(w.Stack()), "Arm").Request(ctx, struct{}{}, restate.WithIdempotencyKey(idempotencyKey)); err != nil {
+			log.Printf("[%s] warning arming %s: %v; will retry in %s", logPrefix, serviceName, err, backoff)
 			if err := sleepArmRetry(ctx, &backoff, maxBackoff); err != nil {
 				return err
 			}
@@ -233,20 +232,12 @@ func (w *Worker) armDreamer(ctx context.Context) error {
 	}
 }
 
+func (w *Worker) armDreamer(ctx context.Context) error {
+	return w.armVirtualObject(ctx, "CovenDreamer", "coven:dreamer:arm:"+w.Stack(), "coven-dreamer")
+}
+
 func (w *Worker) armRelationships(ctx context.Context) error {
-	ic := ingress.NewClient(w.restateIngressURL, ingress.WithHttpClient(w.httpClient))
-	idempotencyKey := relationshipsArmIdempotencyPrefix + w.Stack()
-	backoff, maxBackoff := w.armRetryBounds()
-	for {
-		if _, err := ingress.Object[struct{}, restate.Void](ic, "CovenRelationships", url.PathEscape(w.Stack()), "Arm").Request(ctx, struct{}{}, restate.WithIdempotencyKey(idempotencyKey)); err != nil {
-			log.Printf("[coven-relationships] warning arming CovenRelationships: %v; will retry in %s", err, backoff)
-			if err := sleepArmRetry(ctx, &backoff, maxBackoff); err != nil {
-				return err
-			}
-			continue
-		}
-		return nil
-	}
+	return w.armVirtualObject(ctx, "CovenRelationships", relationshipsArmIdempotencyPrefix+w.Stack(), "coven-relationships")
 }
 
 func sleepArmRetry(ctx context.Context, backoff *time.Duration, maxBackoff time.Duration) error {

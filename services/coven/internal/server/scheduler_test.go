@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -73,7 +74,7 @@ func TestWorker_ArmDreamerAndStart(t *testing.T) {
 			name:               "Start_Success",
 			callStart:          true,
 			wantErr:            context.Canceled,
-			wantPaths:          []string{"/deployments", "/CovenDreamer/aerial/Arm", "/CovenRelationships/aerial/Arm"},
+			wantPaths:          []string{"/deployments", "/CovenDreamer/aerial/Arm", "/deployments", "/CovenRelationships/aerial/Arm"},
 			wantArmIdempotency: "coven:relationships:arm:aerial",
 		},
 		{
@@ -81,7 +82,7 @@ func TestWorker_ArmDreamerAndStart(t *testing.T) {
 			callStart:          true,
 			armFailures:        1,
 			wantErr:            context.Canceled,
-			wantPaths:          []string{"/deployments", "/CovenDreamer/aerial/Arm", "/deployments", "/CovenDreamer/aerial/Arm", "/CovenRelationships/aerial/Arm"},
+			wantPaths:          []string{"/deployments", "/CovenDreamer/aerial/Arm", "/deployments", "/CovenDreamer/aerial/Arm", "/deployments", "/CovenRelationships/aerial/Arm"},
 			wantArmIdempotency: "coven:relationships:arm:aerial",
 		},
 		{
@@ -172,8 +173,55 @@ func TestWorker_ArmRelationships_RetryAndCancel(t *testing.T) {
 	require.NoError(t, w.armRelationships(ctx))
 	stub.mu.Lock()
 	defer stub.mu.Unlock()
-	require.Equal(t, []string{"/CovenRelationships/aerial/Arm", "/CovenRelationships/aerial/Arm"}, stub.paths)
+	require.Equal(t, []string{"/deployments", "/CovenRelationships/aerial/Arm", "/deployments", "/CovenRelationships/aerial/Arm"}, stub.paths)
 	require.Equal(t, "coven:relationships:arm:aerial", stub.armHeaders[1].Get("Idempotency-Key"))
+}
+
+func TestWorker_ArmRelationships_ReRegistersOn404(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+
+	var armAttempts atomic.Int32
+	paths := make([]string, 0, 4)
+	armKeys := make([]string, 0, 2)
+	var pathMu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		pathMu.Lock()
+		paths = append(paths, r.URL.Path)
+		pathMu.Unlock()
+		switch r.URL.Path {
+		case "/deployments":
+			w.WriteHeader(http.StatusCreated)
+		case "/CovenRelationships/aerial/Arm":
+			pathMu.Lock()
+			armKeys = append(armKeys, r.Header.Get("Idempotency-Key"))
+			pathMu.Unlock()
+			if armAttempts.Add(1) == 1 {
+				http.Error(w, "service not found", http.StatusNotFound)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	w := NewWorker(WorkerConfig{
+		Stack:               "aerial",
+		RestateIngressURL:   srv.URL,
+		RestateAdminURL:     srv.URL,
+		RestateAdvertiseURL: "http://coven.aerial:9080",
+		HTTPClient:          srv.Client(),
+		ArmRetryInterval:    5 * time.Millisecond,
+	})
+	require.NoError(t, w.armRelationships(ctx))
+	pathMu.Lock()
+	defer pathMu.Unlock()
+	require.Equal(t, []string{"/deployments", "/CovenRelationships/aerial/Arm", "/deployments", "/CovenRelationships/aerial/Arm"}, paths)
+	require.Equal(t, []string{"coven:relationships:arm:aerial", "coven:relationships:arm:aerial"}, armKeys)
 }
 
 type extractWorkerConfig struct {
