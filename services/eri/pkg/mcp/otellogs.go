@@ -140,7 +140,7 @@ func (v *otlpAnyValue) AsScalar() (any, string) {
 		return nil, ""
 	}
 	if v.StringValue != nil {
-		return *v.StringValue, "string"
+		return *v.StringValue, schemaTypeString
 	}
 	if v.IntValue != nil {
 		switch iv := v.IntValue.(type) {
