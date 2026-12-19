@@ -285,7 +285,7 @@ describe('ComparisonMatrix Component', () => {
     render(<ComparisonMatrix />);
 
     const grid = screen.getByTestId('comparison-category-grid');
-    expect(CATEGORY_BOUNDARIES).toHaveLength(3);
+    expect(CATEGORY_BOUNDARIES.map((cat) => cat.id)).toEqual(['agents', 'runners', 'homelab']);
     for (const cat of CATEGORY_BOUNDARIES) {
       const card = within(grid).getByTestId(`comparison-category-${cat.id}`);
       expect(within(card).getByRole('heading', { level: 3, name: cat.name })).toBeTruthy();
@@ -298,7 +298,9 @@ describe('ComparisonMatrix Component', () => {
 
     const loopCard = screen.getByTestId('comparison-aerial-loop');
     expect(loopCard.textContent).toContain('AERIAL · CLOSED-LOOP');
-    expect(loopCard.textContent).toContain('One self-hosted agent for everyday tasks and your own apps');
+    expect(loopCard.textContent).toContain(
+      'One self-hosted agent for everyday tasks and your own apps, covering the full software-development lifecycle',
+    );
     expect(AERIAL_LOOP_STAGES).toHaveLength(4);
     for (const stage of AERIAL_LOOP_STAGES) {
       const stageEl = within(loopCard).getByTestId(`comparison-loop-stage-${stage.step}`);
