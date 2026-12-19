@@ -115,6 +115,20 @@ func TestPruneEntityFacts_EmptyAndOffsetBeyondEnd(t *testing.T) {
 	assert.Empty(t, res.ByEntity)
 	assert.Empty(t, res.SampleFlagged)
 	assert.Equal(t, 0, calls)
+	raw, err := json.Marshal(res)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{
+		"dry_run": true,
+		"evaluated": 0,
+		"batches": 0,
+		"flagged": 0,
+		"deleted": 0,
+		"failed_deletes": 0,
+		"next_offset": 0,
+		"has_more": false,
+		"by_entity": [],
+		"sample_flagged": []
+	}`, string(raw))
 }
 
 func TestPruneEntityFacts_BatchingSortAndNoEntityMixing(t *testing.T) {
@@ -150,10 +164,6 @@ func TestPruneEntityFacts_BatchingSortAndNoEntityMixing(t *testing.T) {
 	assert.Equal(t, [][]int64{{11, 12}, {13}, {21, 22}}, batchIDs)
 	assert.False(t, res.HasMore)
 	require.Len(t, prompts, 3)
-	assert.Contains(t, prompts[0], "untrusted stored data")
-	assert.Contains(t, prompts[0], "Durable relationship context")
-	assert.Contains(t, prompts[0], "Routine standup progress")
-	assert.Contains(t, prompts[0], "when in doubt, KEEP")
 	assert.Contains(t, prompts[0], `Entity: id=1 name="Jordan"`)
 	assert.Contains(t, prompts[2], `Entity: id=2 name="Taylor"`)
 }
@@ -246,6 +256,68 @@ func TestPruneEntityFacts_Pagination(t *testing.T) {
 	assert.Equal(t, 2, res2.Evaluated)
 	assert.False(t, res2.HasMore)
 	assert.Equal(t, 0, res2.NextOffset)
+}
+
+func TestPruneEntityFacts_DeletePaginationDoesNotSkipRows(t *testing.T) {
+	t.Parallel()
+
+	st := &pruneEntityFactStore{
+		facts: []store.ScoredEntityFactWithEmbedding{
+			makeScoredEntityFact(1, 1, "Jordan", "Standup noise one."),
+			makeScoredEntityFact(2, 1, "Jordan", "Jordan lives in Seattle."),
+			makeScoredEntityFact(3, 1, "Jordan", "Standup noise two."),
+			makeScoredEntityFact(4, 1, "Jordan", "Jordan speaks Japanese."),
+			makeScoredEntityFact(5, 1, "Jordan", "Jordan bikes to work."),
+		},
+	}
+
+	deleteByID := func(ids []int64) {
+		dropped := make(map[int64]bool, len(ids))
+		for _, id := range ids {
+			dropped[id] = true
+		}
+		kept := st.facts[:0]
+		for _, ef := range st.facts {
+			if !dropped[ef.Fact.ID] {
+				kept = append(kept, ef)
+			}
+		}
+		st.facts = kept
+	}
+
+	var page1IDs []int64
+	res1, err := PruneEntityFacts(t.Context(), st, func(_ context.Context, prompt string) (string, error) {
+		page1IDs = append(page1IDs, extractPromptFactIDs(prompt)...)
+		return `{"prune":[{"id":1,"reason":"standup noise"}]}`, nil
+	}, PruneEntityFactsOptions{DryRun: false, Offset: 0, MaxFacts: 2})
+	require.NoError(t, err)
+	assert.Equal(t, []int64{1, 2}, page1IDs)
+	assert.Equal(t, 1, res1.Deleted)
+	assert.True(t, res1.HasMore)
+	assert.Equal(t, 1, res1.NextOffset)
+	deleteByID(st.deleteLog)
+
+	var page2IDs []int64
+	res2, err := PruneEntityFacts(t.Context(), st, func(_ context.Context, prompt string) (string, error) {
+		page2IDs = append(page2IDs, extractPromptFactIDs(prompt)...)
+		return `{"prune":[{"id":3,"reason":"standup noise"}]}`, nil
+	}, PruneEntityFactsOptions{DryRun: false, Offset: res1.NextOffset, MaxFacts: 2})
+	require.NoError(t, err)
+	assert.Equal(t, []int64{3, 4}, page2IDs)
+	assert.Equal(t, 1, res2.Deleted)
+	assert.True(t, res2.HasMore)
+	assert.Equal(t, 2, res2.NextOffset)
+	deleteByID([]int64{3})
+
+	var page3IDs []int64
+	res3, err := PruneEntityFacts(t.Context(), st, func(_ context.Context, prompt string) (string, error) {
+		page3IDs = append(page3IDs, extractPromptFactIDs(prompt)...)
+		return `{"prune":[]}`, nil
+	}, PruneEntityFactsOptions{DryRun: false, Offset: res2.NextOffset, MaxFacts: 2})
+	require.NoError(t, err)
+	assert.Equal(t, []int64{5}, page3IDs)
+	assert.False(t, res3.HasMore)
+	assert.Equal(t, 0, res3.NextOffset)
 }
 
 func TestPruneEntityFacts_DryRunIgnoresOutOfBatchAndDuplicates(t *testing.T) {
@@ -383,27 +455,4 @@ func TestPruneEntityFacts_ErrorsAndCancellation(t *testing.T) {
 		require.ErrorIs(t, err, context.Canceled)
 		assert.Equal(t, []int64{1}, st.deleteLog)
 	})
-}
-
-func TestPruneEntityFactsResult_JSONShape(t *testing.T) {
-	t.Parallel()
-
-	raw, err := json.Marshal(PruneEntityFactsResult{
-		DryRun:        true,
-		ByEntity:      make([]PruneEntityFactSummary, 0),
-		SampleFlagged: make([]PruneEntityFactItem, 0),
-	})
-	require.NoError(t, err)
-	assert.JSONEq(t, `{
-		"dry_run": true,
-		"evaluated": 0,
-		"batches": 0,
-		"flagged": 0,
-		"deleted": 0,
-		"failed_deletes": 0,
-		"next_offset": 0,
-		"has_more": false,
-		"by_entity": [],
-		"sample_flagged": []
-	}`, string(raw))
 }

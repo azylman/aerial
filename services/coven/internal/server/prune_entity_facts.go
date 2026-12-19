@@ -23,6 +23,8 @@ const (
 )
 
 // PruneEntityFactsOptions configures a batched entity-fact retention sweep.
+// When DryRun is false, NextOffset is decremented by rows deleted during the page
+// so sequential delete sweeps do not skip unevaluated rows.
 type PruneEntityFactsOptions struct {
 	DryRun      bool
 	EntityID    int64
@@ -294,6 +296,9 @@ func evaluateEntityFactBatch(
 		}
 		result.Deleted++
 		result.ByEntity[idx].Deleted++
+		if result.HasMore {
+			result.NextOffset--
+		}
 	}
 
 	return nil
