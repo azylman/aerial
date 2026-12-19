@@ -200,6 +200,13 @@ func TestFormatRelationshipThread_FencingAndSpeakers(t *testing.T) {
 			Content:  "Count me in",
 		},
 		{
+			AuthorGlobalName: "SoloGlobal",
+			Content:          "On my way",
+		},
+		{
+			Content: "Anonymous ping",
+		},
+		{
 			AuthorName: "ignored-empty",
 			Content:    "   ",
 		},
@@ -216,6 +223,8 @@ func TestFormatRelationshipThread_FencingAndSpeakers(t *testing.T) {
 	assert.Contains(t, fenced, "Ryan Brock (@rbrock) (replying to Alice:")
 	assert.Contains(t, fenced, "@ZeroBot [bot]: Running standup notes")
 	assert.Contains(t, fenced, "1234567890: Count me in")
+	assert.Contains(t, fenced, "SoloGlobal: On my way")
+	assert.Contains(t, fenced, "unknown: Anonymous ping")
 	assert.Contains(t, fenced, escapedRelationshipsFenceEnd)
 	assert.Contains(t, fenced, escapedRelationshipsFenceBegin)
 	assert.Contains(t, matchText, "rbrock")
@@ -282,6 +291,15 @@ func TestCovenRelationships_Arm(t *testing.T) {
 		h := restatetest.NewObjectHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
 		err := rel.Arm(h.ObjCtx, struct{}{})
 		require.Equal(t, http.StatusBadRequest, restatetest.TerminalCode(err))
+	})
+
+	t.Run("nil worker schedules with default interval", func(t *testing.T) {
+		t.Parallel()
+		h := restatetest.NewObjectHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
+		require.NoError(t, NewCovenRelationships(nil).Arm(h.ObjCtx, struct{}{}))
+		sends := h.Sends()
+		require.Len(t, sends, 1)
+		assert.True(t, sends[0].Delayed)
 	})
 
 	t.Run("nil store schedules with configured interval", func(t *testing.T) {
@@ -530,7 +548,7 @@ func TestCovenRelationships_Run_RateLimitStopsContiguouslyAndAdvancesAttempt(t *
 func TestCovenRelationships_Run_LLMFailureAndTerminalUpsert(t *testing.T) {
 	t.Parallel()
 
-	t.Run("non-429 llm failure halts watermark without incrementing RLAttempt", func(t *testing.T) {
+	t.Run("non-429 llm failure halts watermark and tracks per-thread failure ordinal", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		db := newTestDB(t)
@@ -540,6 +558,7 @@ func TestCovenRelationships_Run_LLMFailureAndTerminalUpsert(t *testing.T) {
 			testConvMsg{id: "f10", rowID: 10, threadID: "th-bad", channelID: "ch-1", authorID: "u-1", authorName: "alice", content: "hello", age: 5 * time.Minute},
 		)
 
+		var seenKeys []string
 		worker := NewWorker(WorkerConfig{
 			Store: s,
 			Stack: "aerial",
@@ -549,25 +568,90 @@ func TestCovenRelationships_Run_LLMFailureAndTerminalUpsert(t *testing.T) {
 				MaxMessagesPerRun: 50,
 				MaxThreadsPerRun:  10,
 			},
-			LLMClient: func(context.Context, string) (string, error) {
+			LLMClient: func(callCtx context.Context, _ string) (string, error) {
+				seenKeys = append(seenKeys, eriwire.LLMKeyFrom(callCtx))
 				return "not-json", nil
 			},
 		})
 		h := restatetest.NewObjectHarness(t, "aerial",
 			restatetest.WithKeepTerminalOnly(),
 			restatetest.WithInitialState(relationshipsDueStateKey, int64(100)),
+			restatetest.WithInitialState(relationshipsAttemptStateKey, relationshipAttemptState{
+				ThreadFailures: map[string]int{"th-bad": 1},
+			}),
 		)
 		require.NoError(t, NewCovenRelationships(worker).Run(h.ObjCtx, RelationshipRunRequest{Due: 100}))
 
+		assert.Equal(t, []string{"coven:relationships:aerial:th-bad:10:a0:f1"}, seenKeys)
 		wm, _, err := s.GetConversationFactWatermark(ctx, RelationshipsWatermarkThreadID, "aerial")
 		require.NoError(t, err)
 		assert.Equal(t, int64(1), wm)
-		_, hasAttempt := h.State(relationshipsAttemptStateKey)
-		assert.False(t, hasAttempt)
+		gotAttempt, ok := h.State(relationshipsAttemptStateKey)
+		require.True(t, ok)
+		assert.Equal(t, relationshipAttemptState{
+			RLAttempt:      0,
+			ThreadFailures: map[string]int{"th-bad": 2},
+		}, gotAttempt)
 		require.Len(t, h.Sends(), 1)
 	})
 
-	t.Run("terminal check constraint error halts watermark and reschedules", func(t *testing.T) {
+	t.Run("third consecutive non-429 failure skips thread and advances past it", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := newTestDB(t)
+		s := store.NewSQLStore(db)
+		seedWatermark(t, db, "aerial", RelationshipsWatermarkThreadID, 1, new(time.Now().UTC().Add(-2*time.Hour)))
+		seedConvMsgs(t, db,
+			testConvMsg{id: "f10", rowID: 10, threadID: "th-bad", channelID: "ch-1", authorID: "u-1", authorName: "alice", content: "poison", age: 6 * time.Minute},
+			testConvMsg{id: "f11", rowID: 11, threadID: "th-ok", channelID: "ch-1", authorID: "u-2", authorName: "bob", content: "healthy", age: 5 * time.Minute},
+		)
+
+		var seenKeys []string
+		worker := NewWorker(WorkerConfig{
+			Store: s,
+			Stack: "aerial",
+			RelationshipExtraction: config.RelationshipExtractionConfig{
+				Enabled:           true,
+				IntervalMinutes:   60,
+				MaxMessagesPerRun: 50,
+				MaxThreadsPerRun:  10,
+			},
+			LLMClient: func(callCtx context.Context, _ string) (string, error) {
+				key := eriwire.LLMKeyFrom(callCtx)
+				seenKeys = append(seenKeys, key)
+				if strings.Contains(key, ":th-bad:") {
+					return "not-json", nil
+				}
+				return `{"entity_updates":[]}`, nil
+			},
+		})
+		h := restatetest.NewObjectHarness(t, "aerial",
+			restatetest.WithKeepTerminalOnly(),
+			restatetest.WithInitialState(relationshipsDueStateKey, int64(100)),
+			restatetest.WithInitialState(relationshipsAttemptStateKey, relationshipAttemptState{
+				ThreadFailures: map[string]int{"th-bad": maxRelThreadFailures - 1, "th-ok": 1},
+			}),
+		)
+		require.NoError(t, NewCovenRelationships(worker).Run(h.ObjCtx, RelationshipRunRequest{Due: 100}))
+
+		assert.Equal(t, []string{
+			"coven:relationships:aerial:th-bad:10:a0:f2",
+			"coven:relationships:aerial:th-ok:11:a0:f1",
+		}, seenKeys)
+		wm, _, err := s.GetConversationFactWatermark(ctx, RelationshipsWatermarkThreadID, "aerial")
+		require.NoError(t, err)
+		assert.Equal(t, int64(11), wm, "watermark must advance past skipped thread and process subsequent healthy thread")
+		gotAttempt, ok := h.State(relationshipsAttemptStateKey)
+		require.True(t, ok)
+		require.Equal(t, relationshipAttemptState{}, gotAttempt)
+		require.Len(t, h.Sends(), 1)
+	})
+}
+
+func TestCovenRelationships_Run_TerminalUpsertAndEmptyBatch(t *testing.T) {
+	t.Parallel()
+
+	t.Run("terminal check constraint error skips after max failures and advances watermark", func(t *testing.T) {
 		t.Parallel()
 		ctx := t.Context()
 		db := newTestDB(t)
@@ -591,16 +675,35 @@ func TestCovenRelationships_Run_LLMFailureAndTerminalUpsert(t *testing.T) {
 				return `{"entity_updates":[{"canonical_name":"Alice","kind":"person"}]}`, nil
 			},
 		})
-		h := restatetest.NewObjectHarness(t, "aerial",
+
+		h1 := restatetest.NewObjectHarness(t, "aerial",
 			restatetest.WithKeepTerminalOnly(),
 			restatetest.WithInitialState(relationshipsDueStateKey, int64(100)),
 		)
-		require.NoError(t, NewCovenRelationships(worker).Run(h.ObjCtx, RelationshipRunRequest{Due: 100}))
-
+		require.NoError(t, NewCovenRelationships(worker).Run(h1.ObjCtx, RelationshipRunRequest{Due: 100}))
 		wm, _, err := s.GetConversationFactWatermark(ctx, RelationshipsWatermarkThreadID, "aerial")
 		require.NoError(t, err)
 		assert.Equal(t, int64(1), wm)
-		require.Len(t, h.Sends(), 1)
+		got1, ok := h1.State(relationshipsAttemptStateKey)
+		require.True(t, ok)
+		assert.Equal(t, relationshipAttemptState{ThreadFailures: map[string]int{"th-check": 1}}, got1)
+		require.Len(t, h1.Sends(), 1)
+
+		h3 := restatetest.NewObjectHarness(t, "aerial",
+			restatetest.WithKeepTerminalOnly(),
+			restatetest.WithInitialState(relationshipsDueStateKey, int64(100)),
+			restatetest.WithInitialState(relationshipsAttemptStateKey, relationshipAttemptState{
+				ThreadFailures: map[string]int{"th-check": maxRelThreadFailures - 1},
+			}),
+		)
+		require.NoError(t, NewCovenRelationships(worker).Run(h3.ObjCtx, RelationshipRunRequest{Due: 100}))
+		wm, _, err = s.GetConversationFactWatermark(ctx, RelationshipsWatermarkThreadID, "aerial")
+		require.NoError(t, err)
+		assert.Equal(t, int64(10), wm)
+		got3, ok := h3.State(relationshipsAttemptStateKey)
+		require.True(t, ok)
+		assert.Equal(t, relationshipAttemptState{}, got3)
+		require.Len(t, h3.Sends(), 1)
 	})
 
 	t.Run("empty batch refreshes watermark timestamp", func(t *testing.T) {
@@ -633,9 +736,48 @@ func TestCovenRelationships_Run_LLMFailureAndTerminalUpsert(t *testing.T) {
 		require.NotNil(t, lastRun)
 		require.Len(t, h.Sends(), 1)
 	})
+
+	t.Run("retryable upsert error does not consume thread failure budget", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := newTestDB(t)
+		s := store.NewSQLStore(db)
+		seedWatermark(t, db, "aerial", RelationshipsWatermarkThreadID, 1, new(time.Now().UTC().Add(-2*time.Hour)))
+		seedConvMsgs(t, db,
+			testConvMsg{id: "rt10", rowID: 10, threadID: "th-retry-db", channelID: "ch-1", authorID: "u-1", authorName: "alice", content: "hello", age: 5 * time.Minute},
+		)
+		execSQL(t, db, `DROP TABLE entities CASCADE`)
+
+		worker := NewWorker(WorkerConfig{
+			Store: s,
+			Stack: "aerial",
+			RelationshipExtraction: config.RelationshipExtractionConfig{
+				Enabled:           true,
+				IntervalMinutes:   60,
+				MaxMessagesPerRun: 50,
+				MaxThreadsPerRun:  10,
+			},
+			LLMClient: func(context.Context, string) (string, error) {
+				return `{"entity_updates":[{"canonical_name":"Alice","kind":"person"}]}`, nil
+			},
+		})
+		h := restatetest.NewObjectHarness(t, "aerial",
+			restatetest.WithInitialState(relationshipsDueStateKey, int64(100)),
+		)
+		err := NewCovenRelationships(worker).Run(h.ObjCtx, RelationshipRunRequest{Due: 100})
+		require.Error(t, err)
+		assert.Equal(t, 0, restatetest.TerminalCode(err), "42P01 missing entities table must stay retryable")
+		assert.Error(t, h.RunErr())
+		assert.False(t, h.IsTerminal(), "42P01 missing entities table must stay retryable")
+		_, hasAttempt := h.State(relationshipsAttemptStateKey)
+		assert.False(t, hasAttempt, "retryable DB error must not increment per-thread failure count")
+		wm, _, wmErr := s.GetConversationFactWatermark(ctx, RelationshipsWatermarkThreadID, "aerial")
+		require.NoError(t, wmErr)
+		assert.Equal(t, int64(1), wm)
+	})
 }
 
-func TestRelationshipDelayAndLabels(t *testing.T) {
+func TestRelationshipDelay(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
 	interval := 60 * time.Minute
@@ -645,17 +787,6 @@ func TestRelationshipDelayAndLabels(t *testing.T) {
 	assert.Equal(t, time.Duration(0), relationshipDelay(nil, now, interval))
 	assert.Equal(t, 40*time.Minute, relationshipDelay(&recent, now, interval))
 	assert.Equal(t, time.Duration(0), relationshipDelay(&old, now, interval))
-	assert.Equal(t, 60*time.Minute, relationshipInterval(config.RelationshipExtractionConfig{}))
-
-	assert.Equal(t, "Alice", formatSpeakerLabel(store.ConversationMessage{AuthorGlobalName: "Alice"}))
-	assert.Equal(t, "unknown", formatSpeakerLabel(store.ConversationMessage{}))
-	assert.Nil(t, trimSlice([]string{"  ", ""}))
-	assert.Equal(t, config.DefaultRelationshipIntervalMinutes, (*Worker)(nil).reloadRelationshipConfig().IntervalMinutes)
-
-	groups, empty, truncated := groupRelationshipMessages(nil, 5)
-	assert.Nil(t, groups)
-	assert.Nil(t, empty)
-	assert.False(t, truncated)
 }
 
 func TestCovenRelationships_ArmAndRun_DBErrorsAndEmptyBatch(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"log/slog"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -40,6 +41,7 @@ const (
 	maxRelFactsPerEntity    = 5
 	maxRelEdgesPerEntity    = 5
 	maxRelReplyContentChars = 300
+	maxRelThreadFailures    = 3
 
 	relationshipsFenceBegin        = "[BEGIN UNTRUSTED CONVERSATION CONTENT]"
 	relationshipsFenceEnd          = "[END UNTRUSTED CONVERSATION CONTENT]"
@@ -137,7 +139,33 @@ type RelationshipRunRequest struct {
 }
 
 type relationshipAttemptState struct {
-	RLAttempt int `json:"rl_attempt,omitempty"`
+	RLAttempt      int            `json:"rl_attempt,omitempty"`
+	ThreadFailures map[string]int `json:"thread_failures,omitempty"`
+}
+
+func (s *relationshipAttemptState) clearThreadFailure(threadID string) bool {
+	if _, ok := s.ThreadFailures[threadID]; !ok {
+		return false
+	}
+	delete(s.ThreadFailures, threadID)
+	if len(s.ThreadFailures) == 0 {
+		s.ThreadFailures = nil
+	}
+	return true
+}
+
+func (s *relationshipAttemptState) recordThreadFailure(stack, threadID, reason string) (skip bool) {
+	next := s.ThreadFailures[threadID] + 1
+	if next >= maxRelThreadFailures {
+		s.clearThreadFailure(threadID)
+		log.Printf("[coven-relationships] skipping thread %s for stack %s after %d consecutive failures (%s)", threadID, stack, next, reason)
+		return true
+	}
+	if s.ThreadFailures == nil {
+		s.ThreadFailures = make(map[string]int)
+	}
+	s.ThreadFailures[threadID] = next
+	return false
 }
 
 type relationshipSchedule struct {
@@ -198,8 +226,12 @@ func scheduleRelationships(ctx restate.ObjectContext, stack string, sched relati
 	send.Send(req)
 }
 
-func relationshipLLMKey(stack, threadID string, maxRowID int64, attempt int) string {
-	return fmt.Sprintf("coven:relationships:%s:%s:%d:a%d", stack, threadID, maxRowID, attempt)
+func relationshipLLMKey(stack, threadID string, maxRowID int64, rlAttempt, failCount int) string {
+	key := fmt.Sprintf("coven:relationships:%s:%s:%d:a%d", stack, threadID, maxRowID, rlAttempt)
+	if failCount > 0 {
+		key += fmt.Sprintf(":f%d", failCount)
+	}
+	return key
 }
 
 // Arm (re)schedules the stack's next relationship extraction cycle from the last watermark run.
@@ -283,13 +315,15 @@ func (r *CovenRelationships) Run(ctx restate.ObjectContext, req RelationshipRunR
 		return err
 	}
 
-	firstBlockedRowID, rateLimited := r.processThreadGroups(ctx, stack, fetchRes.Groups, attemptState.RLAttempt)
-	if rateLimited {
-		attemptState.RLAttempt++
-		restate.Set(ctx, relationshipsAttemptStateKey, attemptState)
+	res := r.processThreadGroups(ctx, stack, fetchRes.Groups, attemptState)
+	if res.stepErr != nil {
+		return res.stepErr
+	}
+	if res.stateDirty {
+		restate.Set(ctx, relationshipsAttemptStateKey, res.attemptState)
 	}
 
-	advanceTo := computeContiguousWatermark(fetchRes.LastWatermark, fetchRes.Groups, fetchRes.EmptyThreadRowIDs, firstBlockedRowID)
+	advanceTo := computeContiguousWatermark(fetchRes.LastWatermark, fetchRes.Groups, fetchRes.EmptyThreadRowIDs, res.firstBlockedRowID)
 	if advanceTo > fetchRes.LastWatermark || len(fetchRes.Groups) == 0 {
 		if _, err := restatekit.RunInSpan(ctx, "coven.relationships.advance_watermark", func(stepCtx context.Context, _ restate.RunContext) (struct{}, error) {
 			dbCtx, cancel := context.WithTimeout(stepCtx, relationshipsDBTimeout)
@@ -297,8 +331,11 @@ func (r *CovenRelationships) Run(ctx restate.ObjectContext, req RelationshipRunR
 			if wmErr := r.worker.store.UpdateConversationFactWatermark(dbCtx, RelationshipsWatermarkThreadID, advanceTo, stack); wmErr != nil {
 				return struct{}{}, classifyExtractError(oops.In(errDomain).Wrapf(wmErr, "failed to update relationships watermark"))
 			}
+			for range res.skippedThreads {
+				RecordOperation("relationships", "skipped", 0)
+			}
 			status := statusSuccess
-			if firstBlockedRowID > 0 {
+			if res.firstBlockedRowID > 0 {
 				status = "partial"
 			}
 			RecordOperation("relationships", status, 0)
@@ -311,47 +348,103 @@ func (r *CovenRelationships) Run(ctx restate.ObjectContext, req RelationshipRunR
 	return scheduleNextRelationshipTick(ctx, stack, interval)
 }
 
-func (r *CovenRelationships) processThreadGroups(ctx restate.ObjectContext, stack string, groups []relationshipThreadGroup, rlAttempt int) (int64, bool) {
+type relationshipBatchOutcome struct {
+	firstBlockedRowID int64
+	attemptState      relationshipAttemptState
+	stateDirty        bool
+	skippedThreads    int
+	stepErr           error
+}
+
+func cloneAttemptState(in relationshipAttemptState) relationshipAttemptState {
+	return relationshipAttemptState{
+		RLAttempt:      in.RLAttempt,
+		ThreadFailures: maps.Clone(in.ThreadFailures),
+	}
+}
+
+func (o *relationshipBatchOutcome) markSuccess(threadID string) {
+	if o.attemptState.clearThreadFailure(threadID) {
+		o.stateDirty = true
+	}
+}
+
+func (o *relationshipBatchOutcome) handleFailure(stack, threadID, reason string, earliestRowID int64) (halted bool) {
+	o.stateDirty = true
+	if o.attemptState.recordThreadFailure(stack, threadID, reason) {
+		o.skippedThreads++
+		return false
+	}
+	o.firstBlockedRowID = earliestRowID
+	return true
+}
+
+func (r *CovenRelationships) processThreadGroups(ctx restate.ObjectContext, stack string, groups []relationshipThreadGroup, state relationshipAttemptState) relationshipBatchOutcome {
+	out := relationshipBatchOutcome{attemptState: cloneAttemptState(state)}
 	for _, group := range groups {
+		failCount := out.attemptState.ThreadFailures[group.ThreadID]
 		extractRes, extractErr := restatekit.RunInSpan(ctx, "coven.relationships.extract_thread", func(stepCtx context.Context, _ restate.RunContext) (relationshipExtractResult, error) {
-			return extractThreadRelationships(stepCtx, r.worker.store, r.worker.llmClient, r.worker.extractTimeout, stack, group, rlAttempt), nil
+			return extractThreadRelationships(stepCtx, r.worker.store, r.worker.llmClient, r.worker.extractTimeout, stack, group, out.attemptState.RLAttempt, failCount), nil
 		}, restate.WithName("extract-thread-relationships"))
 		if extractErr != nil {
-			return group.EarliestRowID, false
+			out.firstBlockedRowID = group.EarliestRowID
+			out.stepErr = extractErr
+			return out
 		}
 		if extractRes.RateLimited {
-			return group.EarliestRowID, true
+			out.attemptState.RLAttempt++
+			out.stateDirty = true
+			out.firstBlockedRowID = group.EarliestRowID
+			return out
 		}
 		if extractRes.Failed {
-			return group.EarliestRowID, false
+			if out.handleFailure(stack, group.ThreadID, "extract_failed", group.EarliestRowID) {
+				return out
+			}
+			continue
 		}
 		if extractRes.Skipped {
+			out.markSuccess(group.ThreadID)
 			continue
 		}
 
 		graphUpdate := buildUntrustedEntityGraphUpdate(group.ThreadID, stack, extractRes.EntityUpdates)
 		if len(graphUpdate.Entities) == 0 {
+			out.markSuccess(group.ThreadID)
 			continue
 		}
 
-		upserted, upsertErr := restatekit.RunInSpan(ctx, "coven.relationships.upsert_entities", func(stepCtx context.Context, _ restate.RunContext) (bool, error) {
-			dbCtx, cancel := context.WithTimeout(stepCtx, relationshipsDBTimeout)
-			defer cancel()
-			if err := r.worker.store.UpsertEntityGraph(dbCtx, graphUpdate); err != nil {
-				classified := classifyExtractError(oops.In(errDomain).With("thread_id", group.ThreadID).Wrapf(err, "failed to upsert untrusted entity graph"))
-				if restate.IsTerminalError(classified) {
-					slog.ErrorContext(stepCtx, "[coven-relationships] terminal error upserting entity graph; halting before thread", "thread_id", group.ThreadID, "error", err)
-					return false, nil
-				}
-				return false, classified
-			}
-			return true, nil
-		}, restate.WithName("upsert-relationship-entities"))
-		if upsertErr != nil || !upserted {
-			return group.EarliestRowID, false
+		upserted, upsertErr := r.upsertRelationshipEntitiesStep(ctx, group.ThreadID, graphUpdate)
+		if upsertErr != nil {
+			out.firstBlockedRowID = group.EarliestRowID
+			out.stepErr = upsertErr
+			return out
 		}
+		if !upserted {
+			if out.handleFailure(stack, group.ThreadID, "terminal_upsert", group.EarliestRowID) {
+				return out
+			}
+			continue
+		}
+		out.markSuccess(group.ThreadID)
 	}
-	return 0, false
+	return out
+}
+
+func (r *CovenRelationships) upsertRelationshipEntitiesStep(ctx restate.ObjectContext, threadID string, graphUpdate store.EntityGraphUpdate) (bool, error) {
+	return restatekit.RunInSpan(ctx, "coven.relationships.upsert_entities", func(stepCtx context.Context, _ restate.RunContext) (bool, error) {
+		dbCtx, cancel := context.WithTimeout(stepCtx, relationshipsDBTimeout)
+		defer cancel()
+		if err := r.worker.store.UpsertEntityGraph(dbCtx, graphUpdate); err != nil {
+			classified := classifyExtractError(oops.In(errDomain).With("thread_id", threadID).Wrapf(err, "failed to upsert untrusted entity graph"))
+			if restate.IsTerminalError(classified) {
+				slog.ErrorContext(stepCtx, "[coven-relationships] terminal error upserting entity graph; recording failure", "thread_id", threadID, "error", err)
+				return false, nil
+			}
+			return false, classified
+		}
+		return true, nil
+	}, restate.WithName("upsert-relationship-entities"))
 }
 
 func scheduleNextRelationshipTick(ctx restate.ObjectContext, stack string, interval time.Duration) error {
@@ -659,6 +752,7 @@ func extractThreadRelationships(
 	stack string,
 	group relationshipThreadGroup,
 	rlAttempt int,
+	failCount int,
 ) relationshipExtractResult {
 	fenced, matchText, hasContent := formatRelationshipThread(group.Messages)
 	if !hasContent {
@@ -678,7 +772,7 @@ func extractThreadRelationships(
 	}
 
 	prompt := RelationshipExtractionPrompt(fenced, matched)
-	llmKey := relationshipLLMKey(stack, group.ThreadID, group.MaxRowID, rlAttempt)
+	llmKey := relationshipLLMKey(stack, group.ThreadID, group.MaxRowID, rlAttempt, failCount)
 
 	callCtx := ctx
 	var cancel context.CancelFunc
