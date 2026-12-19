@@ -356,6 +356,7 @@ type TurnPromptInput struct {
 	ChannelInstructions    string // Deprecated: Use ScopeInstructions
 	InjectedHookContext    string
 	RelationshipContext    string
+	MemoryContext          string
 	AlignmentContext       string
 	AmbientContext         string
 	Timezone               string
@@ -405,6 +406,9 @@ func AssembleTurnPrompt(input TurnPromptInput) string {
 	}
 	if strings.TrimSpace(input.RelationshipContext) != "" {
 		basePrompt = prependPromptLayer(basePrompt, wrapPromptTag(input.RelationshipContext, "<RELATIONSHIP_CONTEXT>", "</RELATIONSHIP_CONTEXT>"))
+	}
+	if strings.TrimSpace(input.MemoryContext) != "" {
+		basePrompt = prependPromptLayer(basePrompt, wrapPromptTag(input.MemoryContext, "<retrieved_memory>", "</retrieved_memory>"))
 	}
 	if strings.TrimSpace(input.AlignmentContext) != "" {
 		basePrompt = prependPromptLayer(basePrompt, wrapPromptTag(input.AlignmentContext, "<ALIGNMENT_CONTEXT>", "</ALIGNMENT_CONTEXT>"))

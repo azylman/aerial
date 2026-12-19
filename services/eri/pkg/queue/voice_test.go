@@ -1339,6 +1339,7 @@ func runVoiceRelationshipContextCase(t *testing.T, tc voiceRelationshipContextCa
 	t.Helper()
 	var called atomic.Bool
 	var gotText atomic.Value
+	var gotIncludeMemory atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		called.Store(true)
 		body, readErr := io.ReadAll(r.Body)
@@ -1346,6 +1347,7 @@ func runVoiceRelationshipContextCase(t *testing.T, tc voiceRelationshipContextCa
 		var req covenEntityMatchRequest
 		assert.NoError(t, json.Unmarshal(body, &req))
 		gotText.Store(req.Text)
+		gotIncludeMemory.Store(req.IncludeMemory)
 		if tc.blockUntilCanceled {
 			<-r.Context().Done()
 			return
@@ -1378,14 +1380,15 @@ func runVoiceRelationshipContextCase(t *testing.T, tc voiceRelationshipContextCa
 	assert.Equal(t, tc.wantCalled, called.Load())
 	if tc.wantCalled {
 		assert.Equal(t, tc.prompt, gotText.Load())
+		assert.False(t, gotIncludeMemory.Load())
 	}
 	assert.Equal(t, tc.wantPrompt, recordedPrompt)
 }
 
 func TestWorkerPool_ExecuteVoiceTurn_RelationshipContext(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, "", (*WorkerPool)(nil).resolveVoiceRelationshipContext(context.Background(), "hello"))
-	assert.Equal(t, "", (&WorkerPool{}).resolveVoiceRelationshipContext(context.Background(), "hello"))
+	assert.Equal(t, covenMatchResult{}, (*WorkerPool)(nil).resolveVoiceRelationshipContext(context.Background(), "hello"))
+	assert.Equal(t, covenMatchResult{}, (&WorkerPool{}).resolveVoiceRelationshipContext(context.Background(), "hello"))
 
 	tests := []voiceRelationshipContextCase{
 		{
@@ -1395,6 +1398,22 @@ func TestWorkerPool_ExecuteVoiceTurn_RelationshipContext(t *testing.T) {
 			covenBody:   `{"entities":[{"id":"e1"}],"context":"- Sarah (spouse): lives at home"}`,
 			wantCalled:  true,
 			wantPrompt:  "<RELATIONSHIP_CONTEXT>\n- Sarah (spouse): lives at home\n</RELATIONSHIP_CONTEXT>\n\ntell Sarah I will be home at 6",
+		},
+		{
+			name:        "matching_entity_and_memory_prepends_both_blocks",
+			prompt:      "tell Sarah to grab matcha",
+			covenStatus: http.StatusOK,
+			covenBody:   `{"entities":[{"id":"e1"}],"context":"- Sarah (spouse): lives at home","memory_context":"- [id:5] Prefers ceremonial matcha","memory_count":1}`,
+			wantCalled:  true,
+			wantPrompt:  "<retrieved_memory>\n- [id:5] Prefers ceremonial matcha\n</retrieved_memory>\n\n<RELATIONSHIP_CONTEXT>\n- Sarah (spouse): lives at home\n</RELATIONSHIP_CONTEXT>\n\ntell Sarah to grab matcha",
+		},
+		{
+			name:        "memory_only_prepends_retrieved_memory",
+			prompt:      "what tea do we have",
+			covenStatus: http.StatusOK,
+			covenBody:   `{"entities":[],"context":"","memory_context":"- [id:6] Sencha in pantry","memory_count":1}`,
+			wantCalled:  true,
+			wantPrompt:  "<retrieved_memory>\n- [id:6] Sencha in pantry\n</retrieved_memory>\n\nwhat tea do we have",
 		},
 		{
 			name:               "slow_coven_endpoint_fails_open",

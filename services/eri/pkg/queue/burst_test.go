@@ -522,6 +522,17 @@ func TestAssembleTurnPrompt(t *testing.T) {
 			wantTagCounts: map[string]int{"<RELATIONSHIP_CONTEXT>": 1},
 		},
 		{
+			name: "MemoryContext wraps in retrieved_memory above RELATIONSHIP_CONTEXT",
+			input: TurnPromptInput{
+				Burst:               []db.Message{{Content: "ask Sam about matcha"}},
+				RelationshipContext: "Sam (colleague): leads platform team",
+				MemoryContext:       "- [id:42] Prefers oat matcha",
+				AmbientContext:      "recent channel chatter",
+			},
+			wantOrderedSubstrings: []string{"<ambient_context>", "<retrieved_memory>", "- [id:42] Prefers oat matcha", "</retrieved_memory>", "<RELATIONSHIP_CONTEXT>", "Sam (colleague): leads platform team", "</RELATIONSHIP_CONTEXT>", "ask Sam about matcha"},
+			wantTagCounts:         map[string]int{"<retrieved_memory>": 1, "<RELATIONSHIP_CONTEXT>": 1},
+		},
+		{
 			name:         "Empty or whitespace RelationshipContext adds zero extra tokens",
 			input:        TurnPromptInput{Burst: []db.Message{{Content: "plain message"}}, RelationshipContext: "   \n\t  "},
 			wantExact:    "plain message",

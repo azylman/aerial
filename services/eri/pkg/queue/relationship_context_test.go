@@ -64,6 +64,7 @@ func runRelationshipContextCase(t *testing.T, tc relationshipContextCase) {
 
 	var called atomic.Bool
 	var gotMethod, gotPath, gotText string
+	var gotIncludeMemory bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/alignment/active" {
 			w.WriteHeader(http.StatusOK)
@@ -79,6 +80,7 @@ func runRelationshipContextCase(t *testing.T, tc relationshipContextCase) {
 		var req covenEntityMatchRequest
 		assert.NoError(t, json.Unmarshal(body, &req))
 		gotText = req.Text
+		gotIncludeMemory = req.IncludeMemory
 		w.WriteHeader(tc.statusCode)
 		_, writeErr := io.WriteString(w, tc.responseBody)
 		assert.NoError(t, writeErr)
@@ -120,6 +122,7 @@ func runRelationshipContextCase(t *testing.T, tc relationshipContextCase) {
 		assert.Equal(t, http.MethodPost, gotMethod)
 		assert.Equal(t, "/entities/match", gotPath)
 		assert.Equal(t, tc.wantMatchText, gotText)
+		assert.True(t, gotIncludeMemory)
 	}
 
 	if tc.wantErr {
@@ -155,6 +158,29 @@ func TestBuildTurnPrompt_RelationshipContext(t *testing.T) {
 			wantContains:     []string{"<RELATIONSHIP_CONTEXT>", "Sam (person): Release lead", "</RELATIONSHIP_CONTEXT>", "tell Sam about the release"},
 			wantEntityCount:  1,
 			wantContextChars: len("Sam (person): Release lead"),
+		},
+		{
+			name:             "matching entities and memory inject both RELATIONSHIP_CONTEXT and retrieved_memory",
+			burst:            []db.Message{{Content: "ask Sam about matcha"}},
+			statusCode:       http.StatusOK,
+			responseBody:     `{"entities":[{"id":1,"canonical_name":"Sam","kind":"person","summary":"Release lead"}],"context":"Sam (person): Release lead","memory_context":"- [id:7] Prefers iced matcha","memory_count":1}`,
+			wantCalled:       true,
+			wantMatchText:    "ask Sam about matcha",
+			wantContains:     []string{"<retrieved_memory>", "- [id:7] Prefers iced matcha", "</retrieved_memory>", "<RELATIONSHIP_CONTEXT>", "Sam (person): Release lead", "</RELATIONSHIP_CONTEXT>", "ask Sam about matcha"},
+			wantEntityCount:  1,
+			wantContextChars: len("Sam (person): Release lead"),
+		},
+		{
+			name:             "memory without entities injects retrieved_memory only",
+			burst:            []db.Message{{Content: "what tea do I like?"}},
+			statusCode:       http.StatusOK,
+			responseBody:     `{"entities":[],"context":"","memory_context":"- [id:9] Drinks sencha","memory_count":1}`,
+			wantCalled:       true,
+			wantMatchText:    "what tea do I like?",
+			wantContains:     []string{"<retrieved_memory>", "- [id:9] Drinks sencha", "</retrieved_memory>", "what tea do I like?"},
+			wantExcludes:     []string{"<RELATIONSHIP_CONTEXT>"},
+			wantEntityCount:  0,
+			wantContextChars: 0,
 		},
 		{
 			name:             "zero matches succeed with zero extra prompt tokens",

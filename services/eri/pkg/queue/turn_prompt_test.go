@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1088,6 +1089,67 @@ func TestBuildTurnPrompt_ProgressCardsGuard(t *testing.T) {
 			require.NoError(t, te.buildTurnPrompt(context.Background()))
 			got := strings.Contains(te.turnPrompt, "- progress_cards: disabled")
 			assert.Equal(t, tc.wantDisabled, got, "prompt contains disabled note")
+		})
+	}
+}
+
+func TestBuildDispatchPrompt_RelationshipAndMemoryContext(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		statusCode   int
+		responseBody string
+		wantContains []string
+		wantExcludes []string
+	}{
+		{
+			name:         "injects both relationship context and retrieved memory",
+			statusCode:   http.StatusOK,
+			responseBody: `{"entities":[{"id":1,"canonical_name":"Sam"}],"context":"Sam (person): Release lead","memory_context":"- [id:11] Check staging first","memory_count":1}`,
+			wantContains: []string{"<retrieved_memory>", "- [id:11] Check staging first", "</retrieved_memory>", "<RELATIONSHIP_CONTEXT>", "Sam (person): Release lead", "</RELATIONSHIP_CONTEXT>"},
+		},
+		{
+			name:         "injects retrieved memory when no entities match",
+			statusCode:   http.StatusOK,
+			responseBody: `{"entities":[],"context":"","memory_context":"- [id:12] Prefer concise alerts","memory_count":1}`,
+			wantContains: []string{"<retrieved_memory>", "- [id:12] Prefer concise alerts", "</retrieved_memory>"},
+			wantExcludes: []string{"<RELATIONSHIP_CONTEXT>"},
+		},
+		{
+			name:         "fails open on coven error",
+			statusCode:   http.StatusInternalServerError,
+			responseBody: `{"error":"boom"}`,
+			wantExcludes: []string{"<retrieved_memory>", "<RELATIONSHIP_CONTEXT>"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.statusCode)
+				_, writeErr := io.WriteString(w, tc.responseBody)
+				assert.NoError(t, writeErr)
+			}))
+			t.Cleanup(srv.Close)
+
+			pool := &WorkerPool{
+				ctx:    context.Background(),
+				appCfg: newTestAppConfigWithCovenURL(srv.URL),
+				cfg:    WorkerPoolConfig{EriHTTPClient: srv.Client()},
+			}
+			te := &turnExecution{
+				pool:     pool,
+				dispatch: &db.Dispatch{ID: "dispatch-mem-1", Prompt: "ping Sam about the release"},
+			}
+			got := te.buildDispatchPrompt(context.Background())
+			for _, sub := range tc.wantContains {
+				assert.Contains(t, got, sub)
+			}
+			for _, sub := range tc.wantExcludes {
+				assert.NotContains(t, got, sub)
+			}
 		})
 	}
 }

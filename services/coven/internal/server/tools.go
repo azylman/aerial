@@ -3,7 +3,9 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -20,11 +22,19 @@ type MemorySearchArgs struct {
 	Limit int    `json:"limit,omitempty" jsonschema:"Maximum number of facts to return (default 5, max 20)."`
 }
 
+const (
+	queryEmbedTimeout    = 8 * time.Second
+	queryEmbedMaxRetries = 2
+	matchMemoryCandLimit = 15
+	matchMemoryLimit     = 5
+)
+
 // MemorySearchOutput defines the output structure for memory_search.
 type MemorySearchOutput struct {
-	Facts   []store.Fact `json:"facts"`
-	Count   int          `json:"count"`
-	Context string       `json:"context,omitempty"`
+	Facts       []store.Fact       `json:"facts"`
+	EntityFacts []store.EntityFact `json:"entity_facts,omitempty"`
+	Count       int                `json:"count"`
+	Context     string             `json:"context,omitempty"`
 }
 
 // MemoryStoreArgs defines inputs for the memory_store MCP tool.
@@ -58,15 +68,18 @@ type MemoryExplainOutput struct {
 
 // MatchEntitiesOutput defines the response payload for POST /entities/match.
 type MatchEntitiesOutput struct {
-	Entities []store.MatchedEntity `json:"entities"`
-	Context  string                `json:"context"`
+	Entities      []store.MatchedEntity `json:"entities"`
+	Context       string                `json:"context"`
+	MemoryContext string                `json:"memory_context,omitempty"`
+	MemoryCount   int                   `json:"memory_count,omitempty"`
 }
 
 // MemoryEntitiesArgs defines inputs for the memory_entities MCP tool.
 type MemoryEntitiesArgs struct {
-	Query string `json:"query,omitempty" jsonschema:"Optional case-insensitive substring to match against entity canonical names, aliases, or summaries."`
-	Kind  string `json:"kind,omitempty"  jsonschema:"Optional exact entity kind filter (e.g. person, place, organization, project, device)."`
-	Limit int    `json:"limit,omitempty" jsonschema:"Maximum number of entities to return (default 10, max 50)."`
+	Query      string `json:"query,omitempty"       jsonschema:"Optional case-insensitive substring to match against entity canonical names, aliases, or summaries."`
+	Kind       string `json:"kind,omitempty"        jsonschema:"Optional exact entity kind filter (e.g. person, place, organization, project, device)."`
+	Limit      int    `json:"limit,omitempty"       jsonschema:"Maximum number of entities to return (default 10, max 50)."`
+	FactsLimit int    `json:"facts_limit,omitempty" jsonschema:"Maximum number of linked facts per entity to return (default 50, max 100)."`
 }
 
 // MemoryEntitiesOutput defines the output structure for memory_entities.
@@ -120,6 +133,32 @@ func (h *ToolHandler) Role() string {
 	return ""
 }
 
+func (h *ToolHandler) embedQueryWithFallback(ctx context.Context, text, caller string) []float32 {
+	if h == nil || h.ollama == nil {
+		slog.WarnContext(ctx, "[Memory] Query embedding unavailable (nil ollama client); falling back to sparse/recency ranking", "caller", caller)
+		return nil
+	}
+	embedCtx, cancel := context.WithTimeout(ctx, queryEmbedTimeout)
+	defer cancel()
+	vec, err := h.ollama.GenerateEmbedding(embedCtx, text, true, queryEmbedMaxRetries)
+	if err != nil {
+		slog.WarnContext(ctx, "[Memory] Query embedding failed; falling back to sparse/recency ranking", "caller", caller, "error", err)
+		return nil
+	}
+	return vec
+}
+
+func formatRetrievedMemoryLines(scored []store.ScoredFact) string {
+	if len(scored) == 0 {
+		return ""
+	}
+	lines := make([]string, 0, len(scored))
+	for _, s := range scored {
+		lines = append(lines, fmt.Sprintf("- [id:%d] %s", s.Fact.ID, s.Fact.FactText))
+	}
+	return strings.Join(lines, "\n")
+}
+
 // MemorySearch executes semantic search with cosine similarity, saturating IDF-BM25 sparse boost, and MMR diversity re-ranking.
 func (h *ToolHandler) MemorySearch(ctx context.Context, args MemorySearchArgs) (MemorySearchOutput, error) {
 	start := time.Now()
@@ -138,16 +177,7 @@ func (h *ToolHandler) MemorySearch(ctx context.Context, args MemorySearchArgs) (
 	}
 
 	candidateLimit := max(limit*3, 30)
-
-	var emb []float32
-	if h.ollama != nil {
-		vec, err := h.ollama.GenerateEmbedding(ctx, query, true, 1)
-		if err != nil {
-			log.Printf("[Memory] Warning: Vector search embedding failed: %v. Falling back to sparse search.", err)
-		} else {
-			emb = vec
-		}
-	}
+	emb := h.embedQueryWithFallback(ctx, query, "memory_search")
 
 	candidates, err := h.store.SearchCandidateFacts(ctx, emb, query, candidateLimit, store.DefaultMinScore)
 	if err != nil {
@@ -161,10 +191,25 @@ func (h *ToolHandler) MemorySearch(ctx context.Context, args MemorySearchArgs) (
 		facts[i] = s.Fact
 	}
 
+	var entityFacts []store.EntityFact
+	efCandidates, efErr := h.store.SearchCandidateEntityFacts(ctx, emb, query, candidateLimit, store.DefaultMinScore)
+	if efErr != nil {
+		slog.WarnContext(ctx, "[Memory] Entity fact search failed; returning facts only", "error", efErr)
+	} else {
+		efScored := MMRSelectEntityFacts(efCandidates, 0.85, limit)
+		if len(efScored) > 0 {
+			entityFacts = make([]store.EntityFact, len(efScored))
+			for i, s := range efScored {
+				entityFacts[i] = s.Fact
+			}
+		}
+	}
+
 	RecordOperation("search", "success", time.Since(start).Seconds())
 	return MemorySearchOutput{
-		Facts: facts,
-		Count: len(facts),
+		Facts:       facts,
+		EntityFacts: entityFacts,
+		Count:       len(facts),
 	}, nil
 }
 
@@ -341,18 +386,39 @@ func (h *ToolHandler) MemoryExplain(ctx context.Context, args MemoryExplainArgs)
 }
 
 // MatchEntities matches entities in inbound text and formats a compact relationship context block.
-func (h *ToolHandler) MatchEntities(ctx context.Context, text string) (MatchEntitiesOutput, error) {
-	entities, err := h.store.MatchEntitiesInText(ctx, text)
+// When includeMemory is true, it eagerly generates one query embedding to rank matched entity facts
+// and retrieve top durable facts for pre-turn memory injection; when false, it stays entity-only
+// with zero Ollama calls so latency-sensitive callers (e.g. Voice's 500ms budget) never block on embedding.
+func (h *ToolHandler) MatchEntities(ctx context.Context, text string, includeMemory bool) (MatchEntitiesOutput, error) {
+	trimmed := strings.TrimSpace(text)
+	var emb []float32
+	var embedFn func(context.Context) []float32
+	if includeMemory && trimmed != "" {
+		emb = h.embedQueryWithFallback(ctx, trimmed, "entities_match")
+		embedFn = func(context.Context) []float32 { return emb }
+	}
+	entities, err := h.store.MatchEntitiesInTextWithEmbedding(ctx, text, embedFn)
 	if err != nil {
 		return MatchEntitiesOutput{Entities: []store.MatchedEntity{}}, oops.In(errDomain).Wrapf(err, "failed to match entities")
 	}
 	if entities == nil {
 		entities = []store.MatchedEntity{}
 	}
-	return MatchEntitiesOutput{
+	out := MatchEntitiesOutput{
 		Entities: entities,
 		Context:  store.FormatRelationshipContext(entities),
-	}, nil
+	}
+	if includeMemory && trimmed != "" {
+		candidates, memErr := h.store.SearchCandidateFacts(ctx, emb, trimmed, matchMemoryCandLimit, store.DefaultMinScore)
+		if memErr != nil {
+			slog.WarnContext(ctx, "[Memory] Fact retrieval failed during entity match; continuing without retrieved memory", "error", memErr)
+		} else {
+			scored := MMRSelect(candidates, 0.85, matchMemoryLimit)
+			out.MemoryContext = formatRetrievedMemoryLines(scored)
+			out.MemoryCount = len(scored)
+		}
+	}
+	return out, nil
 }
 
 // MemoryEntities queries the relational entity graph by optional name/alias/summary substring or kind.
@@ -369,9 +435,10 @@ func (h *ToolHandler) MemoryEntities(ctx context.Context, args MemoryEntitiesArg
 	}
 
 	entities, err := h.store.QueryEntities(ctx, store.EntityQueryFilter{
-		Query: query,
-		Kind:  kind,
-		Limit: limit,
+		Query:      query,
+		Kind:       kind,
+		Limit:      limit,
+		FactsLimit: args.FactsLimit,
 	})
 	if err != nil {
 		RecordOperation("entities", "error", time.Since(start).Seconds())

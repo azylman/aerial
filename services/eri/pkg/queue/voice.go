@@ -132,26 +132,26 @@ func (p *WorkerPool) persistVoiceTurnSession(ctx context.Context, deviceKey, con
 
 const voiceCovenMatchTimeout = 500 * time.Millisecond
 
-func (p *WorkerPool) resolveVoiceRelationshipContext(ctx context.Context, prompt string) string {
+func (p *WorkerPool) resolveVoiceRelationshipContext(ctx context.Context, prompt string) covenMatchResult {
 	if p == nil || p.appCfg == nil || strings.TrimSpace(prompt) == "" {
-		return ""
+		return covenMatchResult{}
 	}
 	cur := p.appCfg.Current()
 	if cur == nil {
-		return ""
+		return covenMatchResult{}
 	}
 	covenURL := strings.TrimRight(strings.TrimSpace(cur.CovenURL), "/")
 	if covenURL == "" {
-		return ""
+		return covenMatchResult{}
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, voiceCovenMatchTimeout)
 	defer cancel()
-	_, relCtx, err := fetchCovenRelationshipContext(reqCtx, p.covenHTTPClient(), covenURL, prompt)
+	res, err := fetchCovenRelationshipContext(reqCtx, p.covenHTTPClient(), covenURL, prompt, false)
 	if err != nil {
 		log.Printf("[WorkerPool] Warning resolving voice relationship context: %v", err)
-		return ""
+		return covenMatchResult{}
 	}
-	return relCtx
+	return res
 }
 
 // ExecuteVoiceTurn synchronously executes a turn for voice queries.
@@ -177,8 +177,12 @@ func (p *WorkerPool) ExecuteVoiceTurn(ctx context.Context, prompt, sessionID str
 	}
 
 	turnPrompt := prompt
-	if relCtx := p.resolveVoiceRelationshipContext(ctx, prompt); relCtx != "" {
-		turnPrompt = prependPromptLayer(turnPrompt, wrapPromptTag(relCtx, "<RELATIONSHIP_CONTEXT>", "</RELATIONSHIP_CONTEXT>"))
+	matchRes := p.resolveVoiceRelationshipContext(ctx, prompt)
+	if matchRes.Context != "" {
+		turnPrompt = prependPromptLayer(turnPrompt, wrapPromptTag(matchRes.Context, "<RELATIONSHIP_CONTEXT>", "</RELATIONSHIP_CONTEXT>"))
+	}
+	if matchRes.MemoryContext != "" {
+		turnPrompt = prependPromptLayer(turnPrompt, wrapPromptTag(matchRes.MemoryContext, "<retrieved_memory>", "</retrieved_memory>"))
 	}
 	if reply, conv, handled, customErr := p.executeCustomVoiceRunner(ctx, turnPrompt, deviceKey, onStatus, sentenceCb); handled {
 		if conv != "" {
