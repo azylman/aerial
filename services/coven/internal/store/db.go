@@ -195,6 +195,7 @@ type Store interface {
 	GetAllFactsWithEmbeddings(ctx context.Context) ([]ScoredFactWithEmbedding, error)
 	GetUnextractedAdminTurns(ctx context.Context, threadID string, limit int, agent ...string) ([]Message, error)
 	GetUnextractedConversationMessages(ctx context.Context, afterRowID int64, limit int, agent string, includeBots bool, excludedChannelIDs, excludedAuthorIDs []string) ([]ConversationMessage, error)
+	GetConversationMessagesInRange(ctx context.Context, afterRowID, maxRowID int64, limit int, agent string, includeBots bool, excludedChannelIDs, excludedAuthorIDs []string) ([]ConversationMessage, error)
 	GetConversationSeedRowID(ctx context.Context, agent string, lookback time.Duration) (int64, error)
 	GetMaxMessageRowID(ctx context.Context, threadID string, agent ...string) (int64, error)
 	GetConversationFactWatermark(ctx context.Context, threadID string, agent ...string) (int64, *time.Time, error)

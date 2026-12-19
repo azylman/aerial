@@ -735,6 +735,130 @@ func TestSQLStore_GetUnextractedConversationMessages(t *testing.T) {
 	}
 }
 
+func TestSQLStore_GetConversationMessagesInRange(t *testing.T) {
+	t.Parallel()
+	fixture := []convSeedRow{
+		{msg: ConversationMessage{ID: "m1", RowID: 1, ThreadID: "th-1", ChannelID: "ch-1", AuthorID: "u-1", AuthorName: "alice", Content: "first"}, age: 30 * time.Minute},
+		{msg: ConversationMessage{ID: "m2", RowID: 2, ThreadID: "th-1", ChannelID: "ch-1", ChannelName: "general", ThreadName: "chat", AuthorID: "u-2", AuthorName: "bob", AuthorGlobalName: "Bob B", IsAdmin: false, ReplyingToAuthor: "alice", ReplyingToContent: "hi", Content: "second"}, responseText: "aerial echo", age: 25 * time.Minute},
+		{msg: ConversationMessage{ID: "m3", RowID: 3, ThreadID: "th-2", ChannelID: "ch-2", AuthorID: "bot-1", AuthorName: "helperbot", AuthorBot: true, Content: "bot msg"}, age: 20 * time.Minute},
+		{msg: ConversationMessage{ID: "m4", RowID: 4, ThreadID: "th-2", ChannelID: "ch-excl", AuthorID: "u-3", AuthorName: "carol", Content: "excluded channel"}, age: 15 * time.Minute},
+		{msg: ConversationMessage{ID: "m5", RowID: 5, ThreadID: "th-3", ChannelID: "ch-1", AuthorID: "u-excl", AuthorName: "dave", Content: "excluded author"}, age: 10 * time.Minute},
+		{msg: ConversationMessage{ID: "m6", RowID: 6, ThreadID: "th-3", ChannelID: "ch-1", AuthorID: "u-4", AuthorName: "eve", Content: "failed msg"}, status: "FAILED", age: 8 * time.Minute},
+		{msg: ConversationMessage{ID: "m7", RowID: 7, ThreadID: "th-3", ChannelID: "ch-1", AuthorID: "u-4", AuthorName: "eve", Content: "other agent"}, agent: "other-agent", age: 6 * time.Minute},
+		{msg: ConversationMessage{ID: "m8", RowID: 8, ThreadID: "th-4", ChannelID: "ch-3", AuthorID: "u-5", AuthorName: "frank", IsAdmin: true, Content: "upper bound"}, age: 5 * time.Minute},
+		{msg: ConversationMessage{ID: "m9", RowID: 9, ThreadID: "th-4", ChannelID: "ch-3", AuthorID: "u-5", AuthorName: "frank", IsAdmin: true, Content: "beyond upper bound"}, age: 4 * time.Minute},
+	}
+
+	tests := []struct {
+		name               string
+		nilDB              bool
+		sabotage           string
+		afterRowID         int64
+		maxRowID           int64
+		limit              int
+		agent              string
+		includeBots        bool
+		excludedChannelIDs []string
+		excludedAuthorIDs  []string
+		wantErr            bool
+		wantIDs            []string
+	}{
+		{name: "NilDBError", nilDB: true, wantErr: true},
+		{name: "QueryError", sabotage: sabotageMessages, afterRowID: 0, maxRowID: 8, wantErr: true},
+		{
+			name:        "BoundedRangeIncludesExactMaxRowID",
+			afterRowID:  1,
+			maxRowID:    8,
+			limit:       10,
+			agent:       config.DefaultStack,
+			includeBots: true,
+			wantIDs:     []string{"m2", "m3", "m4", "m5", "m8"},
+		},
+		{
+			name:        "BoundedRangeSingleExactRow",
+			afterRowID:  7,
+			maxRowID:    8,
+			limit:       10,
+			agent:       config.DefaultStack,
+			includeBots: true,
+			wantIDs:     []string{"m8"},
+		},
+		{
+			name:        "EmptyWhenAfterEqualsMax",
+			afterRowID:  8,
+			maxRowID:    8,
+			limit:       10,
+			agent:       config.DefaultStack,
+			includeBots: true,
+			wantIDs:     []string{},
+		},
+		{
+			name:        "EmptyWhenAfterExceedsMax",
+			afterRowID:  9,
+			maxRowID:    5,
+			limit:       10,
+			agent:       config.DefaultStack,
+			includeBots: true,
+			wantIDs:     []string{},
+		},
+		{
+			name:               "BoundedRangeAppliesExclusionsAndBotFilter",
+			afterRowID:         0,
+			maxRowID:           8,
+			limit:              10,
+			agent:              config.DefaultStack,
+			includeBots:        false,
+			excludedChannelIDs: []string{"  ch-excl  ", ""},
+			excludedAuthorIDs:  []string{"u-excl", "   "},
+			wantIDs:            []string{"m1", "m2", "m8"},
+		},
+		{
+			name:        "UnboundedWhenMaxRowIDZero",
+			afterRowID:  7,
+			maxRowID:    0,
+			limit:       10,
+			agent:       config.DefaultStack,
+			includeBots: true,
+			wantIDs:     []string{"m8", "m9"},
+		},
+		{
+			name:        "BoundedRangeRespectsLimit",
+			afterRowID:  0,
+			maxRowID:    8,
+			limit:       2,
+			agent:       config.DefaultStack,
+			includeBots: true,
+			wantIDs:     []string{"m1", "m2"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store := &SQLStore{}
+			if !tc.nilDB {
+				db := newTestDB(t)
+				seedConversationRows(t, db, fixture...)
+				execSQL(t, db, tc.sabotage)
+				store = NewSQLStore(db)
+			}
+			got, err := store.GetConversationMessagesInRange(
+				context.Background(), tc.afterRowID, tc.maxRowID, tc.limit, tc.agent,
+				tc.includeBots, tc.excludedChannelIDs, tc.excludedAuthorIDs,
+			)
+			assertSQLStoreErr(t, err, tc.wantErr, nil)
+			if tc.wantErr {
+				return
+			}
+			ids := make([]string, 0, len(got))
+			for _, m := range got {
+				ids = append(ids, m.ID)
+			}
+			assertEqualSlice(t, tc.wantIDs, ids, "range conversation message IDs")
+		})
+	}
+}
+
 func TestSQLStore_GetConversationSeedRowID(t *testing.T) {
 	t.Parallel()
 	fixture := []convSeedRow{
