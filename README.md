@@ -76,19 +76,14 @@ See [Cluster Bootstrap](https://aerial.zylman.com/#/docs/getting-started/cluster
 
 ---
 
-## Two-Repository GitOps Layout
+## How It Fits Together
 
-Aerial separates the generic open-source engine from your private configuration and cluster overlays:
+- **Generic engine repo (`azylman/aerial`)**: Ships the core services, Kubernetes base manifests, built-in skills, and tool servers with zero personal data.
+- **Your private config repo (`aerial-config`)**: Holds your models, Discord channels, persona rules, custom skills, and cluster patches so your setup stays private and version-controlled.
+- **Managed Kubernetes runtime**: Runs the Discord gateway, durable workflow engine, memory store, and scheduler inside isolated containers instead of directly on your host.
+- **Continuous deployment loop**: Merged Pull Requests in your config, engine, or sidecar repos build and reconcile automatically onto your cluster—no manual restarts or SSH deploys.
 
-```text
-azylman/aerial (Engine Repo)              your-aerial-config (Private Overlay Repo)
-├── k8s/           Base k3s manifests     ├── config.yaml      Models, channels & MCP servers
-├── services/      Core Go microservices  ├── rules/           Persona & runtime rules
-├── mcp/           Streamable HTTP MCPs   ├── channels/        Per-channel markdown policies
-├── pkg/           Shared Go libraries    ├── custom-skills/   User SKILL.md runbooks
-├── rules/         Base engine invariants ├── services/        Service configs & dashboards
-└── .agents/skills/ Built-in agent skills └── k8s/             Flux patches & extra workloads
-```
+See [Architecture Deep-Dive](https://aerial.zylman.com/#/docs/architecture) for the full repository layout, service topology, and message flow.
 
 ---
 
@@ -110,7 +105,7 @@ Explore the [Aerial Website](https://aerial.zylman.com/) for interactive use cas
 - **[Using & Customizing](https://aerial.zylman.com/#/docs/using-and-customizing)** — Multi-engine CLI hot-swapping, channels, skills, MCP servers, and memory.
 - **[Day-2 Operations](https://aerial.zylman.com/#/docs/operations)** — Built-in web dashboards (Console, Restate, Perses, Infisical), observability, and backups.
 - **[Security & Guardrails](https://aerial.zylman.com/#/docs/security)** — Read-only workspaces, secret scrubbing, pre-tool hooks, and admin boundaries.
-- **[Architecture Deep-Dive](https://aerial.zylman.com/#/docs/architecture)** — Two-repo GitOps, gateway routing, Restate + NATS JetStream, task graphs, and multi-PR orchestration.
+- **[Architecture Deep-Dive](https://aerial.zylman.com/#/docs/architecture)** — Two-repo layout, gateway routing, Restate + NATS JetStream, task graphs, and multi-PR orchestration.
 - **[Reference](https://aerial.zylman.com/#/docs/reference)** — Built-in tools, MCP endpoints, configuration schema, and CLI reference.
 
 ---
