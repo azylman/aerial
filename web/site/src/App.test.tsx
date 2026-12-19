@@ -471,8 +471,8 @@ describe('App component', () => {
       expect(sectionLinks).toHaveLength(8);
       expect(Array.from(sectionLinks).map((link) => link.getAttribute('href'))).toEqual([
         '#/',
-        '#use-cases',
         '#comparison',
+        '#use-cases',
         '#software-factory',
         '#skill-refinement',
         '#security',
@@ -561,8 +561,8 @@ describe('App component', () => {
     window.scrollTo = scrollToSpy;
 
     const sectionTops: Record<string, number> = {
-      'use-cases': 500,
-      comparison: 1000,
+      comparison: 500,
+      'use-cases': 1000,
       'software-factory': 1500,
       'skill-refinement': 1900,
       security: 2300,
@@ -623,8 +623,8 @@ describe('App component', () => {
       expect(overviewLink.classList.contains('active')).toBe(true);
 
       // Scroll up to Security
-      sectionTops['use-cases'] = -1800;
-      sectionTops.comparison = -1300;
+      sectionTops.comparison = -1800;
+      sectionTops['use-cases'] = -1300;
       sectionTops['software-factory'] = -800;
       sectionTops['skill-refinement'] = -400;
       sectionTops.security = 80;
@@ -638,8 +638,8 @@ describe('App component', () => {
       expect(window.location.hash).toBe('#security');
 
       // Scroll up to RRSI
-      sectionTops['use-cases'] = -1400;
-      sectionTops.comparison = -900;
+      sectionTops.comparison = -1400;
+      sectionTops['use-cases'] = -900;
       sectionTops['software-factory'] = -400;
       sectionTops['skill-refinement'] = 80;
       sectionTops.security = 500;
@@ -653,13 +653,13 @@ describe('App component', () => {
       expect(window.location.hash).toBe('#skill-refinement');
 
       // Scroll up to Comparison
-      sectionTops['use-cases'] = -500;
       sectionTops.comparison = 80;
-      sectionTops['software-factory'] = 600;
-      sectionTops['skill-refinement'] = 1000;
-      sectionTops.security = 1400;
-      sectionTops.quickstart = 1900;
-      sectionTops.faq = 2500;
+      sectionTops['use-cases'] = 600;
+      sectionTops['software-factory'] = 1100;
+      sectionTops['skill-refinement'] = 1500;
+      sectionTops.security = 1900;
+      sectionTops.quickstart = 2400;
+      sectionTops.faq = 3000;
       act(() => {
         window.dispatchEvent(new Event('scroll'));
       });
@@ -667,9 +667,9 @@ describe('App component', () => {
       expect(rrsiLink.classList.contains('active')).toBe(false);
       expect(window.location.hash).toBe('#comparison');
 
-      // Scroll up to top (above Use Cases) -> Intro & Overview become active again and clear hash
-      sectionTops['use-cases'] = 500;
-      sectionTops.comparison = 1000;
+      // Scroll up to top (above Comparison) -> Intro & Overview become active again and clear hash
+      sectionTops.comparison = 500;
+      sectionTops['use-cases'] = 1000;
       sectionTops['software-factory'] = 1500;
       sectionTops['skill-refinement'] = 1900;
       sectionTops.security = 2300;

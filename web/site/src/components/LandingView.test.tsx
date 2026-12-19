@@ -84,8 +84,8 @@ describe('LandingView Component', () => {
     expect(within(screen.getByTestId('section-faq')).getByTestId('faq-section')).toBeTruthy();
     const sectionOrder = Array.from(document.querySelectorAll('.landing-section')).map((el) => el.id);
     expect(sectionOrder).toEqual([
-      'use-cases',
       'comparison',
+      'use-cases',
       'software-factory',
       'skill-refinement',
       'security',

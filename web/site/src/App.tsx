@@ -25,8 +25,8 @@ export interface RouteState {
 
 export const LANDING_SECTIONS = [
   'intro',
-  'use-cases',
   'comparison',
+  'use-cases',
   'software-factory',
   'skill-refinement',
   'security',
@@ -135,8 +135,8 @@ export function useHashRoute(): RouteState {
 }
 
 export const LANDING_NAV_SECTIONS = [
-  'use-cases',
   'comparison',
+  'use-cases',
   'software-factory',
   'skill-refinement',
   'security',
@@ -150,8 +150,8 @@ const LANDING_SUBBAR_LINKS: readonly {
   readonly testId: string;
 }[] = [
   { id: 'intro', label: 'Intro', testId: 'nav-link-intro' },
-  { id: 'use-cases', label: 'Use Cases', testId: 'nav-link-use-cases' },
   { id: 'comparison', label: 'Comparison', testId: 'nav-link-comparison' },
+  { id: 'use-cases', label: 'Use Cases', testId: 'nav-link-use-cases' },
   { id: 'software-factory', label: 'Pipeline', testId: 'nav-link-factory' },
   { id: 'skill-refinement', label: 'RRSI', testId: 'nav-link-rrsi' },
   { id: 'security', label: 'Security', testId: 'nav-link-security' },
