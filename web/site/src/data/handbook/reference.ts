@@ -16,15 +16,20 @@ export const REFERENCE_CATEGORY: HandbookCategory = {
         {
           id: 'repository-helper-scripts',
           title: 'Repository Helper Scripts',
-          lead: 'Use these seven scripts in `scripts/` to install Aerial on desktop or server hosts, submit pull requests, verify changes, and generate database migrations.',
+          lead: 'Use these scripts in `scripts/` to install Aerial on desktop or server hosts, submit pull requests, verify changes, and generate database migrations.',
           paragraphs: [
-            'The `quickstart.sh`, `verify.sh`, and `atlas-diff.sh` scripts print usage instructions when you pass `--help`. The desktop installers (`install-macos.sh`, `install-linux.sh`, and `install-windows.ps1`) accept optional version overrides instead of `--help`. The `aerial-pr.sh` script prints its usage line when you run it with no command.',
+            'The `quickstart.sh`, `verify.sh`, and `atlas-diff.sh` scripts print usage instructions when you pass `--help`. The desktop installers (`install.sh`, `install-macos.sh`, `install-linux.sh`, and `install-windows.ps1`) accept optional version overrides instead of `--help`. The `aerial-pr.sh` script prints its usage line when you run it with no command.',
             'Run `./scripts/aerial-pr.sh` to clone an isolated scratch workspace, verify staged changes, and open a pull request without writing tokens to disk.',
           ],
           tables: [
             {
               headers: ['Command / Tool', 'Purpose', 'Key Flags'],
               rows: [
+                [
+                  '`./scripts/install.sh`',
+                  'Detect macOS or Linux and dispatch to `install-macos.sh` or `install-linux.sh` from `AERIAL_INSTALL_BASE_URL` (default `https://aerial.zylman.com`). Prints the Windows PowerShell command on other OSes.',
+                  '`--version <TAG>`',
+                ],
                 [
                   '`./scripts/install-macos.sh`',
                   'Download and verify `Aerial.app` (with bundled Lima), install to `/Applications`, ad-hoc sign, and launch Aerial on macOS 13.5+.',

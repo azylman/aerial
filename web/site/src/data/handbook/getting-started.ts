@@ -128,16 +128,16 @@ export const GETTING_STARTED_CATEGORY: HandbookCategory = {
               language: 'bash',
               caption: 'Install Aerial on macOS or Linux',
               code: `# macOS (Aerial.app + bundled Lima)
-curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/install-macos.sh | bash
+curl -fsSL https://aerial.zylman.com/install.sh | bash
 
 # Linux (headless aerial CLI + bundled Lima VM)
-curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/install-linux.sh | bash
+curl -fsSL https://aerial.zylman.com/install.sh | bash
 aerial up`,
             },
             {
               language: 'powershell',
               caption: 'Install Aerial on Windows (PowerShell with Store WSL2)',
-              code: `irm https://raw.githubusercontent.com/azylman/aerial/main/scripts/install-windows.ps1 | iex`,
+              code: `irm https://aerial.zylman.com/install.ps1 | iex`,
             },
           ],
           checkpoint:

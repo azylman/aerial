@@ -488,6 +488,9 @@ describe('LandingView Hero Quick-Install Pill', () => {
 
     // Switch to macOS
     fireEvent.click(screen.getByTestId('hero-install-pill-platform-macos'));
+    expect(MACOS_INSTALL_COMMAND).toBe('curl -fsSL https://aerial.zylman.com/install.sh | bash');
+    expect(WINDOWS_INSTALL_COMMAND).toBe('irm https://aerial.zylman.com/install.ps1 | iex');
+    expect(LINUX_INSTALL_COMMAND).toBe('curl -fsSL https://aerial.zylman.com/install.sh | bash');
     expect(pill.querySelector('.install-pill-prompt')?.textContent).toBe('$');
     expect(pill.querySelector('.install-pill-code')?.textContent).toBe('./scripts/install-macos.sh');
     expect(pill.querySelector('.install-pill-code')?.getAttribute('title')).toBe(MACOS_INSTALL_COMMAND);

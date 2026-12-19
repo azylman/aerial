@@ -7,6 +7,10 @@ exports_files(
         "affected-restate-tests.sh",
         "atlas-diff.sh",
         "hooks/hooks.json",
+        "install.sh",
+        "install-linux.sh",
+        "install-macos.sh",
+        "install-windows.ps1",
         "lib/coverage-gate.awk",
         "lib/coverage-gate_test.sh",
     ],
@@ -29,6 +33,12 @@ sh_test(
     name = "aerial_pr_test",
     srcs = ["aerial-pr_test.sh"],
     data = ["aerial-pr.sh"],
+)
+
+sh_test(
+    name = "install_test",
+    srcs = ["install_test.sh"],
+    data = ["install.sh"],
 )
 
 sh_test(
