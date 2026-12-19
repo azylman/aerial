@@ -24,9 +24,11 @@
 </div>
 
 <p align="center">
-  <img alt="Aerial in Discord opening PR #4143 to update this README's tagline, with an inline build card tracking live CI status" src=".github/assets/discord-pr-workflow.jpg" width="400" />
+  <img alt="Aerial in Discord opening PR #4143 to update this README's tagline, with an inline build card tracking live CI status" src=".github/assets/discord-pr-workflow.jpg" width="380" align="top" />
+  &nbsp;&nbsp;
+  <img alt="Aerial in Discord surfacing a proactive restock alert from email with browser-checkout and one-time virtual card options" src=".github/assets/discord-restock-alert.jpg" width="380" align="top" />
   <br />
-  <sub><em>Driving Aerial directly from Discord—opening a verified PR to update this README's tagline with a live inline build card tracking CI and auto-merge.</em></sub>
+  <sub><em>Driving Aerial directly from Discord—shipping verified PRs with live inline build cards (left) and catching inbox restock alerts with browser-checkout and virtual-card options (right).</em></sub>
 </p>
 
 Standard GitOps homelabs stop at cluster infrastructure, standalone coding loops lack a deployment target, and chat assistants lack durable infrastructure. Aerial unifies all three in Go on Kubernetes (`k3s`) so your agents build, ship, and operate stateful homelab apps autonomously:
