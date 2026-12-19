@@ -94,6 +94,9 @@ func ConsolidateEntityFactsWithOptions(ctx context.Context, s store.Store, clien
 	}
 
 	if !embedFailed && !mergeFailed && !embedTruncated && !cliquesTruncated {
+		// UpdateConversationFactWatermark always stamps time.Now().UTC() (it takes no timestamp),
+		// so a fact updated between ListEntityFactsWithEmbeddings and this write waits until its
+		// next update or ?force=true. This matches dream_edges.go and dream_entities.go.
 		if wmUpdateErr := s.UpdateConversationFactWatermark(ctx, EntityFactConsolidationWatermarkThreadID, maxFactID); wmUpdateErr != nil {
 			log.Printf("[coven-entity-facts] warning: failed to update entity fact consolidation watermark: %v", wmUpdateErr)
 		}

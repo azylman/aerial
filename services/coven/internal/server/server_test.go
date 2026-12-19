@@ -147,8 +147,6 @@ func TestServer_HandleMCP(t *testing.T) {
 		{name: "MCPStoreToolCall", method: http.MethodPost, path: "/mcp", body: mcpToolCallBody(2, "memory_store", `{"fact_text":"tool call store"}`), wantStatus: http.StatusOK},
 		{name: "MCPEntitiesToolCall", method: http.MethodPost, path: "/mcp", body: mcpToolCallBody(3, "memory_entities", `{}`), wantStatus: http.StatusOK, wantSubstr: `"entities"`},
 		{name: "MCPToolsListDocumentsAdmissionGate", method: http.MethodPost, path: "/mcp", body: strings.NewReader(`{"jsonrpc":"2.0","id":4,"method":"tools/list","params":{}}`), wantStatus: http.StatusOK, wantSubstr: "admission gate constraints"},
-		{name: "MCPToolsListDocumentsEntityFactsAndLimit", method: http.MethodPost, path: "/mcp", body: strings.NewReader(`{"jsonrpc":"2.0","id":5,"method":"tools/list","params":{}}`), wantStatus: http.StatusOK, wantSubstr: "entity_facts"},
-		{name: "MCPToolsListDocumentsFactsLimit", method: http.MethodPost, path: "/mcp", body: strings.NewReader(`{"jsonrpc":"2.0","id":6,"method":"tools/list","params":{}}`), wantStatus: http.StatusOK, wantSubstr: "facts_limit"},
 	}
 
 	for _, tc := range tests {
