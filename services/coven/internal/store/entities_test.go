@@ -120,7 +120,7 @@ func TestSQLStore_EntityGraphAndMatch(t *testing.T) {
 					assert.Equal(t, "Staff platform engineering lead", m.Summary)
 					assert.Len(t, m.Edges, 1)
 					assert.Equal(t, "updated notes", m.Edges[0].Notes)
-					assert.Len(t, m.Facts, maxFactsPerEntityMatch)
+					assert.Len(t, m.Facts, 6)
 				}
 			}
 		})
@@ -748,7 +748,7 @@ func TestSQLStore_GetEntityGraphSnapshot(t *testing.T) {
 		assert.Equal(t, "Platform lead", alice.Summary)
 		assert.Equal(t, "aerial", alice.SourceAgent)
 		assert.Equal(t, []string{"Al", "Ally"}, alice.Aliases)
-		assert.Len(t, alice.Facts, maxFactsPerEntityMatch)
+		assert.Len(t, alice.Facts, maxFactsPerEntitySnapshot)
 		assert.False(t, alice.UpdatedAt.IsZero())
 
 		bob := snap.Entities[1]
@@ -1301,7 +1301,7 @@ func TestSQLStore_QueryEntities_ClosenessOrderAndFactCap(t *testing.T) {
 	assert.Greater(t, queried[0].ClosenessScore, queried[1].ClosenessScore)
 	assert.False(t, queried[0].LastMentionedAt.IsZero())
 	assert.False(t, queried[1].LastMentionedAt.IsZero())
-	assert.Len(t, queried[1].Facts, maxFactsPerEntityQuery)
+	assert.Len(t, queried[1].Facts, 18)
 
 	matched, err := s.MatchEntitiesInText(ctx, "Prolific is here")
 	require.NoError(t, err)

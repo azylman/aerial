@@ -11,18 +11,22 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/pgvector/pgvector-go"
 	"github.com/samber/oops"
 )
 
 const (
-	maxProvenanceDepth      = 10
-	maxFactsPerEntityMatch  = 5
-	maxFactsPerEntityQuery  = 15
-	maxEdgesPerEntityMatch  = 12
-	maxEdgeNotesRunes       = 160
-	minMatchTermRunes       = 2
-	defaultEntityQueryLimit = 10
-	maxEntityQueryLimit     = 50
+	maxProvenanceDepth          = 10
+	maxFactsPerEntitySnapshot   = 5
+	maxFactsPerEntityMatch      = 10
+	maxFactsPerEntityQuery      = 50
+	maxFactsPerEntityQueryCap   = 100
+	defaultUnembeddedBatchLimit = 100
+	maxEdgesPerEntityMatch      = 12
+	maxEdgeNotesRunes           = 160
+	minMatchTermRunes           = 2
+	defaultEntityQueryLimit     = 10
+	maxEntityQueryLimit         = 50
 )
 
 var symmetricEntityRelations = map[string]struct{}{
@@ -110,6 +114,7 @@ type EntityFact struct {
 	EntityName     string    `json:"entity_name,omitempty"`
 	FactID         *int64    `json:"fact_id,omitempty"`
 	FactText       string    `json:"fact_text"`
+	Embedding      []float32 `json:"-"`
 	SourceThreadID string    `json:"source_thread_id,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
@@ -162,9 +167,10 @@ type EntityGraphSnapshot struct {
 
 // EntityQueryFilter defines optional filters for querying the relational entity graph.
 type EntityQueryFilter struct {
-	Query string
-	Kind  string
-	Limit int
+	Query      string
+	Kind       string
+	Limit      int
+	FactsLimit int
 }
 
 // FactProvenance captures a fact, its supersession chain, and linked entity_facts.
@@ -193,10 +199,11 @@ type EntityEdgeUpsertInput struct {
 
 // EntityFactUpsertInput describes a fact linked to a named entity.
 type EntityFactUpsertInput struct {
-	EntityName     string `json:"entity_name"`
-	FactID         *int64 `json:"fact_id,omitempty"`
-	FactText       string `json:"fact_text"`
-	SourceThreadID string `json:"source_thread_id,omitempty"`
+	EntityName     string    `json:"entity_name"`
+	FactID         *int64    `json:"fact_id,omitempty"`
+	FactText       string    `json:"fact_text"`
+	Embedding      []float32 `json:"-"`
+	SourceThreadID string    `json:"source_thread_id,omitempty"`
 }
 
 // EntityGraphUpdate encapsulates an entity graph upsert batch.
@@ -310,27 +317,7 @@ func (s *SQLStore) getEntityFactsByFactID(ctx context.Context, factID int64) ([]
 		JOIN entities e ON e.id = ef.entity_id
 		WHERE ef.fact_id = $1
 		ORDER BY ef.updated_at DESC, ef.id DESC`
-	linked := make([]EntityFact, 0)
-	err := s.queryEachRow(ctx, "linked entity facts", query, func(rows *sql.Rows) error {
-		var ef EntityFact
-		var fid sql.NullInt64
-		var createdAt, updatedAt FactTime
-		if err := rows.Scan(&ef.ID, &ef.EntityID, &ef.EntityName, &fid, &ef.FactText, &ef.SourceThreadID, &createdAt, &updatedAt); err != nil {
-			return err
-		}
-		if fid.Valid {
-			v := fid.Int64
-			ef.FactID = &v
-		}
-		ef.CreatedAt = createdAt.Time
-		ef.UpdatedAt = updatedAt.Time
-		linked = append(linked, ef)
-		return nil
-	}, factID)
-	if err != nil {
-		return nil, err
-	}
-	return linked, nil
+	return s.queryEntityFacts(ctx, "linked entity facts", query, factID)
 }
 
 func (s *SQLStore) upsertEntity(ctx context.Context, name, kind, summary, sourceAgent string, untrusted bool) (int64, error) {
@@ -536,6 +523,7 @@ func (s *SQLStore) upsertEntityFacts(ctx context.Context, nameToID map[string]in
 		}
 		seen[key] = struct{}{}
 
+		emb := nullableVector(ef.Embedding)
 		var existingID int64
 		findErr := s.db.QueryRowContext(
 			ctx,
@@ -545,8 +533,8 @@ func (s *SQLStore) upsertEntityFacts(ctx context.Context, nameToID map[string]in
 		if findErr == nil {
 			_, updErr := s.db.ExecContext(
 				ctx,
-				`UPDATE entity_facts SET fact_id = COALESCE($1, fact_id), source_thread_id = COALESCE(NULLIF($2, ''), source_thread_id), updated_at = NOW() WHERE id = $3`,
-				ef.FactID, strings.TrimSpace(ef.SourceThreadID), existingID,
+				`UPDATE entity_facts SET fact_id = COALESCE($1, fact_id), source_thread_id = COALESCE(NULLIF($2, ''), source_thread_id), embedding = COALESCE(entity_facts.embedding, $3::vector(384)), updated_at = NOW() WHERE id = $4`,
+				ef.FactID, strings.TrimSpace(ef.SourceThreadID), emb, existingID,
 			)
 			if updErr != nil {
 				return oops.In(errDomain).Wrapf(updErr, "failed to update entity fact")
@@ -558,8 +546,8 @@ func (s *SQLStore) upsertEntityFacts(ctx context.Context, nameToID map[string]in
 		}
 		_, insErr := s.db.ExecContext(
 			ctx,
-			`INSERT INTO entity_facts (entity_id, fact_id, fact_text, source_thread_id) VALUES ($1, $2, $3, $4)`,
-			entID, ef.FactID, factText, strings.TrimSpace(ef.SourceThreadID),
+			`INSERT INTO entity_facts (entity_id, fact_id, fact_text, embedding, source_thread_id) VALUES ($1, $2, $3, $4::vector(384), $5)`,
+			entID, ef.FactID, factText, emb, strings.TrimSpace(ef.SourceThreadID),
 		)
 		if insErr != nil {
 			return oops.In(errDomain).Wrapf(insErr, "failed to insert entity fact")
@@ -607,8 +595,16 @@ func containsWordBoundary(textLower, termLower string) bool {
 
 // MatchEntitiesInText performs a fast, non-LLM, case-insensitive word-boundary match of text
 // against entities.canonical_name and entity_aliases.alias (ignoring <2-char aliases),
-// returning matched entities with their edges and up to 5 most recent entity_facts each.
+// returning matched entities with their edges and up to maxFactsPerEntityMatch most recent entity_facts each.
 func (s *SQLStore) MatchEntitiesInText(ctx context.Context, text string) ([]MatchedEntity, error) {
+	return s.MatchEntitiesInTextWithEmbedding(ctx, text, nil)
+}
+
+// MatchEntitiesInTextWithEmbedding performs the same word-boundary match as MatchEntitiesInText,
+// lazily invoking embedFn only when at least one entity matches. When embedFn returns a
+// 384-dim vector, attached facts are ranked by hybrid cosine similarity and recency with
+// unembedded rows ordered last; otherwise ranking falls back to updated_at DESC, id DESC.
+func (s *SQLStore) MatchEntitiesInTextWithEmbedding(ctx context.Context, text string, embedFn func(context.Context) []float32) ([]MatchedEntity, error) {
 	if err := s.checkDB(); err != nil {
 		return nil, err
 	}
@@ -640,10 +636,17 @@ func (s *SQLStore) MatchEntitiesInText(ctx context.Context, text string) ([]Matc
 	}
 	slices.Sort(matchedIDs)
 
+	var queryEmb []float32
+	if embedFn != nil {
+		if emb := embedFn(queryCtx); len(emb) == ExpectedEmbeddingDim {
+			queryEmb = emb
+		}
+	}
+
 	if err = s.attachMatchedEdges(queryCtx, matchedIDs, matchedSet, byID); err != nil {
 		return nil, err
 	}
-	if err = s.attachMatchedFacts(queryCtx, matchedIDs, byID, maxFactsPerEntityMatch); err != nil {
+	if err = s.attachMatchedFacts(queryCtx, matchedIDs, byID, maxFactsPerEntityMatch, queryEmb); err != nil {
 		return nil, err
 	}
 
@@ -672,6 +675,13 @@ func (s *SQLStore) QueryEntities(ctx context.Context, filter EntityQueryFilter) 
 	}
 	if limit > maxEntityQueryLimit {
 		limit = maxEntityQueryLimit
+	}
+	factsLimit := filter.FactsLimit
+	if factsLimit <= 0 {
+		factsLimit = maxFactsPerEntityQuery
+	}
+	if factsLimit > maxFactsPerEntityQueryCap {
+		factsLimit = maxFactsPerEntityQueryCap
 	}
 
 	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
@@ -717,7 +727,7 @@ func (s *SQLStore) QueryEntities(ctx context.Context, filter EntityQueryFilter) 
 	if err := s.attachMatchedEdges(queryCtx, matchedIDs, matchedSet, byID); err != nil {
 		return nil, err
 	}
-	if err := s.attachMatchedFacts(queryCtx, matchedIDs, byID, maxFactsPerEntityQuery); err != nil {
+	if err := s.attachMatchedFacts(queryCtx, matchedIDs, byID, factsLimit, nil); err != nil {
 		return nil, err
 	}
 
@@ -730,7 +740,7 @@ func (s *SQLStore) QueryEntities(ctx context.Context, filter EntityQueryFilter) 
 }
 
 // GetEntityGraphSnapshot returns the full relational entity graph (nodes with aliases and
-// up to maxFactsPerEntityMatch recent facts, plus all directed edges).
+// up to maxFactsPerEntitySnapshot recent facts, plus all directed edges).
 func (s *SQLStore) GetEntityGraphSnapshot(ctx context.Context) (*EntityGraphSnapshot, error) {
 	if err := s.checkDB(); err != nil {
 		return nil, err
@@ -810,7 +820,7 @@ func (s *SQLStore) GetEntityGraphSnapshot(ctx context.Context) (*EntityGraphSnap
 			nodes[idx].Facts = append(nodes[idx].Facts, ef)
 		}
 		return nil
-	}, maxFactsPerEntityMatch); err != nil {
+	}, maxFactsPerEntitySnapshot); err != nil {
 		return nil, err
 	}
 
@@ -907,17 +917,40 @@ func (s *SQLStore) attachMatchedEdges(ctx context.Context, matchedIDs []int64, m
 	}, matchedIDs)
 }
 
-func (s *SQLStore) attachMatchedFacts(ctx context.Context, matchedIDs []int64, byID map[int64]*MatchedEntity, maxFacts int) error {
-	factQuery := `WITH ranked AS (
-		SELECT id, entity_id, fact_id, fact_text, source_thread_id, created_at, updated_at,
-		       ROW_NUMBER() OVER (PARTITION BY entity_id ORDER BY updated_at DESC, id DESC) AS rn
-		FROM entity_facts
-		WHERE entity_id = ANY($1)
-	)
-	SELECT id, entity_id, fact_id, fact_text, source_thread_id, created_at, updated_at
-	FROM ranked
-	WHERE rn <= $2
-	ORDER BY entity_id ASC, rn ASC`
+func (s *SQLStore) attachMatchedFacts(ctx context.Context, matchedIDs []int64, byID map[int64]*MatchedEntity, maxFacts int, queryEmbedding []float32) error {
+	var factQuery string
+	var args []any
+	if len(queryEmbedding) == ExpectedEmbeddingDim {
+		factQuery = `WITH ranked AS (
+			SELECT id, entity_id, fact_id, fact_text, source_thread_id, created_at, updated_at,
+			       ROW_NUMBER() OVER (
+			           PARTITION BY entity_id
+			           ORDER BY (CASE WHEN embedding IS NOT NULL THEN 0 ELSE 1 END) ASC,
+			                    (0.85 * GREATEST(0.0, (1.0 - (embedding <=> $3))::float8)
+			                     + 0.15 * POWER(1.0 + GREATEST(0.0, EXTRACT(EPOCH FROM (NOW() - updated_at)) / 86400.0) / 30.0, -0.35)) DESC NULLS LAST,
+			                    updated_at DESC, id DESC
+			       ) AS rn
+			FROM entity_facts
+			WHERE entity_id = ANY($1)
+		)
+		SELECT id, entity_id, fact_id, fact_text, source_thread_id, created_at, updated_at
+		FROM ranked
+		WHERE rn <= $2
+		ORDER BY entity_id ASC, rn ASC`
+		args = []any{matchedIDs, maxFacts, pgvector.NewVector(queryEmbedding)}
+	} else {
+		factQuery = `WITH ranked AS (
+			SELECT id, entity_id, fact_id, fact_text, source_thread_id, created_at, updated_at,
+			       ROW_NUMBER() OVER (PARTITION BY entity_id ORDER BY updated_at DESC, id DESC) AS rn
+			FROM entity_facts
+			WHERE entity_id = ANY($1)
+		)
+		SELECT id, entity_id, fact_id, fact_text, source_thread_id, created_at, updated_at
+		FROM ranked
+		WHERE rn <= $2
+		ORDER BY entity_id ASC, rn ASC`
+		args = []any{matchedIDs, maxFacts}
+	}
 	return s.queryEachRow(ctx, "entity facts", factQuery, func(rows *sql.Rows) error {
 		var ef EntityFact
 		var fid sql.NullInt64
@@ -936,7 +969,7 @@ func (s *SQLStore) attachMatchedFacts(ctx context.Context, matchedIDs []int64, b
 			m.Facts = append(m.Facts, ef)
 		}
 		return nil
-	}, matchedIDs, maxFacts)
+	}, args...)
 }
 
 func sortMatchedEntitiesByCloseness(entities []MatchedEntity) {

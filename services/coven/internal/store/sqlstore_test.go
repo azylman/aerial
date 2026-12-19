@@ -624,6 +624,151 @@ func TestSQLStore_SearchCandidateFacts_IDFPreventsCommonTokenHijack(t *testing.T
 	require.Equal(t, "Espresso grinder uses flat burrs", results[0].Fact.FactText, "top result, want rare topic fact first")
 }
 
+type sqlstoreEntityFact struct {
+	entity   string
+	text     string
+	deg      float64
+	embedded bool
+	ageDays  int
+}
+
+func seedSQLStoreEntityFacts(t *testing.T, s *SQLStore, facts ...sqlstoreEntityFact) {
+	t.Helper()
+	ctx := t.Context()
+	ref := time.Now().UTC().Truncate(time.Second)
+	for _, f := range facts {
+		var emb []float32
+		if f.embedded {
+			emb = angleEmbedding(f.deg)
+		}
+		require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+			Entities: []EntityUpsertInput{{CanonicalName: f.entity, Kind: "person"}},
+			Facts: []EntityFactUpsertInput{
+				{EntityName: f.entity, FactText: f.text, Embedding: emb},
+			},
+		}))
+		execSQL(t, s.DB(), `UPDATE entity_facts SET updated_at = $1 WHERE fact_text = $2`, ref.AddDate(0, 0, -f.ageDays), f.text)
+	}
+}
+
+func TestSQLStore_SearchCandidateEntityFacts(t *testing.T) {
+	t.Parallel()
+	corpus := []sqlstoreEntityFact{
+		{entity: "Alice", text: "Drinks ceremonial matcha", deg: 0, embedded: true},
+		{entity: "Bob", text: "Owns a blue kayak", deg: 20, embedded: true},
+		{entity: "Carol", text: "Unrelated sushi note", deg: 90, embedded: true},
+		{entity: "Dave", text: "Fixes the kayak rack", embedded: false},
+		{entity: "Eve", text: "Reads mystery novels", embedded: false},
+	}
+
+	tests := []struct {
+		name      string
+		nilDB     bool
+		facts     []sqlstoreEntityFact
+		emb       []float32
+		query     string
+		limit     int
+		minScore  float64
+		sabotage  string
+		wantErr   bool
+		wantTexts []string
+		wantEnts  []string
+	}{
+		{name: "NilDBError", nilDB: true, emb: angleEmbedding(0), query: "kayak", wantErr: true},
+		{name: "EmptyQueryReturnsNil", facts: corpus, emb: angleEmbedding(0), query: "   ", wantTexts: []string{}, wantEnts: []string{}},
+		{name: "NoDenseAndStopwordsOnlyReturnsNil", facts: corpus, emb: nil, query: "the and of", wantTexts: []string{}, wantEnts: []string{}},
+		{name: "QueryError", facts: corpus, emb: angleEmbedding(0), query: "kayak", sabotage: `DROP TABLE entity_facts`, wantErr: true},
+		{
+			name:      "HybridIncludesUnembeddedKeywordHitLast",
+			facts:     corpus,
+			emb:       angleEmbedding(0),
+			query:     "kayak",
+			limit:     -1,
+			minScore:  -1,
+			wantTexts: []string{"Drinks ceremonial matcha", "Owns a blue kayak", "Fixes the kayak rack"},
+			wantEnts:  []string{"Alice", "Bob", "Dave"},
+		},
+		{
+			name:      "MinScoreFiltersEmbeddedButKeepsUnembeddedBM25Hit",
+			facts:     corpus,
+			emb:       angleEmbedding(0),
+			query:     "kayak",
+			limit:     10,
+			minScore:  0.99,
+			wantTexts: []string{"Drinks ceremonial matcha", "Fixes the kayak rack"},
+			wantEnts:  []string{"Alice", "Dave"},
+		},
+		{
+			name:      "SparseOnlyFallbackWhenEmbeddingMissing",
+			facts:     corpus,
+			emb:       nil,
+			query:     "kayak",
+			limit:     10,
+			minScore:  DefaultMinScore,
+			wantTexts: []string{"Owns a blue kayak", "Fixes the kayak rack"},
+			wantEnts:  []string{"Bob", "Dave"},
+		},
+		{
+			name:      "SparseOnlyFallbackWhenEmbeddingWrongDim",
+			facts:     corpus,
+			emb:       []float32{1, 2},
+			query:     "kayak",
+			limit:     10,
+			minScore:  DefaultMinScore,
+			wantTexts: []string{"Owns a blue kayak", "Fixes the kayak rack"},
+			wantEnts:  []string{"Bob", "Dave"},
+		},
+		{
+			name:      "CandidateLimitCapsResults",
+			facts:     corpus,
+			emb:       angleEmbedding(0),
+			query:     "kayak",
+			limit:     1,
+			minScore:  DefaultMinScore,
+			wantTexts: []string{"Drinks ceremonial matcha"},
+			wantEnts:  []string{"Alice"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var s *SQLStore
+			if tc.nilDB {
+				s = &SQLStore{}
+			} else {
+				s = newTestStore(t)
+				seedSQLStoreEntityFacts(t, s, tc.facts...)
+				if tc.sabotage != "" {
+					execSQL(t, s.DB(), tc.sabotage)
+				}
+			}
+
+			got, err := s.SearchCandidateEntityFacts(t.Context(), tc.emb, tc.query, tc.limit, tc.minScore)
+			assertSQLStoreErr(t, err, tc.wantErr, nil)
+			if tc.wantErr {
+				return
+			}
+			gotTexts := make([]string, len(got))
+			gotEnts := make([]string, len(got))
+			for i, r := range got {
+				gotTexts[i] = r.Fact.FactText
+				gotEnts[i] = r.Fact.EntityName
+				assert.False(t, r.Fact.CreatedAt.IsZero())
+				assert.False(t, r.Fact.UpdatedAt.IsZero())
+				if r.Fact.FactText == "Fixes the kayak rack" {
+					assert.Nil(t, r.Embedding)
+					assert.Nil(t, r.Fact.Embedding)
+				} else {
+					assert.Len(t, r.Embedding, ExpectedEmbeddingDim)
+				}
+			}
+			assert.Equal(t, tc.wantTexts, gotTexts)
+			assert.Equal(t, tc.wantEnts, gotEnts)
+		})
+	}
+}
+
 // sqlstorePageFacts ordered by reinforce_count desc, last_reinforced_at desc,
 // id desc: kernel (3, today), vim (3, 1 day ago), then the count-1 ties of
 // equal time by id desc: progress, linuxXuser, pasta, runs.
