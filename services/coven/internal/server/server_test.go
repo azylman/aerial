@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -118,6 +119,7 @@ func TestServer_Routes_ExtractorRole(t *testing.T) {
 		{name: "ExtractorAdminEmailBackfillBlocked", method: http.MethodGet, path: "/admin/email-backfill", wantStatus: http.StatusNotFound},
 		{name: "ExtractorAdminRelationshipsBackfillBlocked", method: http.MethodGet, path: "/admin/relationships-backfill", wantStatus: http.StatusNotFound},
 		{name: "ExtractorAdminConsolidateEntityFactsBlocked", method: http.MethodPost, path: "/admin/consolidate-entity-facts", wantStatus: http.StatusNotFound},
+		{name: "ExtractorAdminPruneEntityFactsBlocked", method: http.MethodPost, path: "/admin/prune-entity-facts", wantStatus: http.StatusNotFound},
 		{name: "ExtractorFactsBlocked", method: http.MethodGet, path: "/facts", wantStatus: http.StatusNotFound},
 		{name: "ExtractorAlignmentBlocked", method: http.MethodGet, path: "/alignment/active", wantStatus: http.StatusNotFound},
 		{name: "ExtractorIdeasBlocked", method: http.MethodGet, path: "/ideas", wantStatus: http.StatusNotFound},
@@ -1222,6 +1224,101 @@ func TestServer_AdminConsolidateEntities_LLMErrorReturns500(t *testing.T) {
 
 func TestServer_Auth_AdminConsolidateEntityFacts(t *testing.T) {
 	assertAdminConsolidationRBAC(t, "admin consolidate entity facts", "/admin/consolidate-entity-facts", `"merged_entity_facts":0`)
+}
+
+func TestServer_Auth_AdminPruneEntityFacts(t *testing.T) {
+	assertAdminConsolidationRBAC(t, "admin prune entity facts", "/admin/prune-entity-facts", `"dry_run":true`)
+}
+
+func TestServer_AdminPruneEntityFacts_EndpointsAndModes(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	sqlStore := store.NewSQLStore(newTestDB(t))
+	h := NewToolHandler(&config.Config{}, sqlStore, &MockOllamaClient{embedding: testEmbedding(1.0)})
+	srv := NewServer(h, nil)
+
+	// Method not allowed returns 405.
+	getReq := httptest.NewRequest(http.MethodGet, "/admin/prune-entity-facts", http.NoBody)
+	getRec := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(getRec, getReq)
+	require.Equal(t, http.StatusMethodNotAllowed, getRec.Code)
+
+	// Unconfigured llmClient returns 503.
+	unavailReq := httptest.NewRequest(http.MethodPost, "/admin/prune-entity-facts", http.NoBody)
+	unavailRec := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(unavailRec, unavailReq)
+	require.Equal(t, http.StatusServiceUnavailable, unavailRec.Code)
+
+	// Seed one entity with one embedded fact.
+	require.NoError(t, sqlStore.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
+		Entities: []store.EntityUpsertInput{{CanonicalName: "Jordan", Kind: "person"}},
+		Facts:    []store.EntityFactUpsertInput{{EntityName: "Jordan", FactText: "Jordan ran a temporary diagnostic check."}},
+	}))
+	unembedded, err := sqlStore.ListUnembeddedEntityFacts(ctx, 10)
+	require.NoError(t, err)
+	require.Len(t, unembedded, 1)
+	factID := unembedded[0].ID
+	require.NoError(t, sqlStore.UpdateEntityFactEmbedding(ctx, factID, vec384AtAngle(0)))
+
+	srv.SetLLMClient(func(_ context.Context, _ string) (string, error) {
+		return fmt.Sprintf(`{"prune":[{"id":%d,"reason":"diagnostic noise"}]}`, factID), nil
+	})
+
+	// Invalid JSON body returns 400.
+	badReq := httptest.NewRequest(http.MethodPost, "/admin/prune-entity-facts", strings.NewReader(`{bad`))
+	badRec := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(badRec, badReq)
+	require.Equal(t, http.StatusBadRequest, badRec.Code)
+
+	// Empty body defaults to dry_run=true and keeps the fact.
+	dryReq := httptest.NewRequest(http.MethodPost, "/admin/prune-entity-facts", http.NoBody)
+	dryRec := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(dryRec, dryReq)
+	require.Equal(t, http.StatusOK, dryRec.Code, "body: %s", dryRec.Body.String())
+	var dryRes PruneEntityFactsResult
+	require.NoError(t, json.Unmarshal(dryRec.Body.Bytes(), &dryRes))
+	assert.True(t, dryRes.DryRun)
+	assert.Equal(t, 1, dryRes.Evaluated)
+	assert.Equal(t, 1, dryRes.Flagged)
+	assert.Equal(t, 0, dryRes.Deleted)
+
+	remaining, err := sqlStore.ListEntityFactsWithEmbeddings(ctx)
+	require.NoError(t, err)
+	require.Len(t, remaining, 1)
+
+	// Explicit dry_run=false deletes the flagged fact.
+	delReq := httptest.NewRequest(http.MethodPost, "/admin/prune-entity-facts", strings.NewReader(`{"dry_run":false}`))
+	delRec := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(delRec, delReq)
+	require.Equal(t, http.StatusOK, delRec.Code, "body: %s", delRec.Body.String())
+	var delRes PruneEntityFactsResult
+	require.NoError(t, json.Unmarshal(delRec.Body.Bytes(), &delRes))
+	assert.False(t, delRes.DryRun)
+	assert.Equal(t, 1, delRes.Flagged)
+	assert.Equal(t, 1, delRes.Deleted)
+
+	remaining, err = sqlStore.ListEntityFactsWithEmbeddings(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, remaining)
+
+	// LLM error returns 500.
+	srv.SetLLMClient(func(_ context.Context, _ string) (string, error) {
+		return "", errors.New("upstream llm error")
+	})
+	require.NoError(t, sqlStore.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
+		Entities: []store.EntityUpsertInput{{CanonicalName: "Jordan", Kind: "person"}},
+		Facts:    []store.EntityFactUpsertInput{{EntityName: "Jordan", FactText: "Jordan checked another log line."}},
+	}))
+	unembedded, err = sqlStore.ListUnembeddedEntityFacts(ctx, 10)
+	require.NoError(t, err)
+	require.Len(t, unembedded, 1)
+	require.NoError(t, sqlStore.UpdateEntityFactEmbedding(ctx, unembedded[0].ID, vec384AtAngle(0)))
+
+	errReq := httptest.NewRequest(http.MethodPost, "/admin/prune-entity-facts", strings.NewReader(`{}`))
+	errRec := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(errRec, errReq)
+	require.Equal(t, http.StatusInternalServerError, errRec.Code)
 }
 
 func TestServer_AdminConsolidateEntityFacts_ServiceUnavailableForceAndError(t *testing.T) {
