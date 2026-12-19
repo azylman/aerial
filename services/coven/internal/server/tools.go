@@ -385,15 +385,19 @@ func (h *ToolHandler) MemoryExplain(ctx context.Context, args MemoryExplainArgs)
 	}, nil
 }
 
-// MatchEntities matches entities in inbound text, ranks their facts with a shared query embedding,
-// retrieves top durable facts for pre-turn memory injection, and formats a compact relationship context block.
-func (h *ToolHandler) MatchEntities(ctx context.Context, text string) (MatchEntitiesOutput, error) {
+// MatchEntities matches entities in inbound text and formats a compact relationship context block.
+// When includeMemory is true, it eagerly generates one query embedding to rank matched entity facts
+// and retrieve top durable facts for pre-turn memory injection; when false, it stays entity-only
+// with zero Ollama calls so latency-sensitive callers (e.g. Voice's 500ms budget) never block on embedding.
+func (h *ToolHandler) MatchEntities(ctx context.Context, text string, includeMemory bool) (MatchEntitiesOutput, error) {
 	trimmed := strings.TrimSpace(text)
 	var emb []float32
-	if trimmed != "" {
+	var embedFn func(context.Context) []float32
+	if includeMemory && trimmed != "" {
 		emb = h.embedQueryWithFallback(ctx, trimmed, "entities_match")
+		embedFn = func(context.Context) []float32 { return emb }
 	}
-	entities, err := h.store.MatchEntitiesInTextWithEmbedding(ctx, text, func(context.Context) []float32 { return emb })
+	entities, err := h.store.MatchEntitiesInTextWithEmbedding(ctx, text, embedFn)
 	if err != nil {
 		return MatchEntitiesOutput{Entities: []store.MatchedEntity{}}, oops.In(errDomain).Wrapf(err, "failed to match entities")
 	}
@@ -404,7 +408,7 @@ func (h *ToolHandler) MatchEntities(ctx context.Context, text string) (MatchEnti
 		Entities: entities,
 		Context:  store.FormatRelationshipContext(entities),
 	}
-	if trimmed != "" {
+	if includeMemory && trimmed != "" {
 		candidates, memErr := h.store.SearchCandidateFacts(ctx, emb, trimmed, matchMemoryCandLimit, store.DefaultMinScore)
 		if memErr != nil {
 			slog.WarnContext(ctx, "[Memory] Fact retrieval failed during entity match; continuing without retrieved memory", "error", memErr)

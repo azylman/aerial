@@ -64,6 +64,7 @@ func runRelationshipContextCase(t *testing.T, tc relationshipContextCase) {
 
 	var called atomic.Bool
 	var gotMethod, gotPath, gotText string
+	var gotIncludeMemory bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/alignment/active" {
 			w.WriteHeader(http.StatusOK)
@@ -79,6 +80,7 @@ func runRelationshipContextCase(t *testing.T, tc relationshipContextCase) {
 		var req covenEntityMatchRequest
 		assert.NoError(t, json.Unmarshal(body, &req))
 		gotText = req.Text
+		gotIncludeMemory = req.IncludeMemory
 		w.WriteHeader(tc.statusCode)
 		_, writeErr := io.WriteString(w, tc.responseBody)
 		assert.NoError(t, writeErr)
@@ -120,6 +122,7 @@ func runRelationshipContextCase(t *testing.T, tc relationshipContextCase) {
 		assert.Equal(t, http.MethodPost, gotMethod)
 		assert.Equal(t, "/entities/match", gotPath)
 		assert.Equal(t, tc.wantMatchText, gotText)
+		assert.True(t, gotIncludeMemory)
 	}
 
 	if tc.wantErr {

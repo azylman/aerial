@@ -755,10 +755,11 @@ type dispatchRelationshipContextCase struct {
 }
 
 type dispatchCovenMatchCapture struct {
-	called atomic.Bool
-	method string
-	path   string
-	text   string
+	called        atomic.Bool
+	method        string
+	path          string
+	text          string
+	includeMemory bool
 }
 
 func newDispatchCovenMatchServer(t *testing.T, statusCode int, responseBody string) (*httptest.Server, *dispatchCovenMatchCapture) {
@@ -773,6 +774,7 @@ func newDispatchCovenMatchServer(t *testing.T, statusCode int, responseBody stri
 		var req covenEntityMatchRequest
 		assert.NoError(t, json.Unmarshal(body, &req))
 		capture.text = req.Text
+		capture.includeMemory = req.IncludeMemory
 		w.WriteHeader(statusCode)
 		_, writeErr := io.WriteString(w, responseBody)
 		assert.NoError(t, writeErr)
@@ -826,6 +828,7 @@ func runDispatchRelationshipContextCase(t *testing.T, tc dispatchRelationshipCon
 		assert.Equal(t, http.MethodPost, capture.method)
 		assert.Equal(t, "/entities/match", capture.path)
 		assert.Equal(t, tc.prompt, capture.text)
+		assert.True(t, capture.includeMemory)
 	}
 	for _, sub := range tc.wantContains {
 		assert.Contains(t, got, sub)

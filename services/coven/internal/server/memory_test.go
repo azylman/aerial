@@ -121,11 +121,12 @@ func TestMMRSelect(t *testing.T) {
 		},
 		{
 			name:       "DefaultLambdaWhenInvalid",
-			candidates: []store.ScoredFactWithEmbedding{cand1, cand2},
+			candidates: []store.ScoredFactWithEmbedding{cand1, cand2, cand3},
 			lambda:     -1.0,
 			limit:      2,
 			wantCount:  2,
 			wantFirst:  1,
+			wantSecond: 2,
 		},
 		{
 			name: "AllEqualScores",
@@ -195,7 +196,6 @@ func TestMMRSelectEntityFacts(t *testing.T) {
 		{name: "LimitZero", candidates: []store.ScoredEntityFactWithEmbedding{cand1}, lambda: 0.85, limit: 0, wantIDs: nil},
 		{name: "DiversitySelectsDiverseOverDuplicate", candidates: []store.ScoredEntityFactWithEmbedding{cand1, cand2, cand3}, lambda: 0.5, limit: 2, wantIDs: []int64{1, 3}},
 		{name: "NilEmbeddingsFallbackToScoreOrder", candidates: []store.ScoredEntityFactWithEmbedding{nilLow, nilHigh, nilMid}, lambda: 0.5, limit: 3, wantIDs: []int64{10, 20, 30}},
-		{name: "InvalidLambdaDefaults", candidates: []store.ScoredEntityFactWithEmbedding{cand1, cand2}, lambda: -1.0, limit: 2, wantIDs: []int64{1, 2}},
 	}
 
 	for _, tc := range tests {

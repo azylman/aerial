@@ -1339,6 +1339,7 @@ func runVoiceRelationshipContextCase(t *testing.T, tc voiceRelationshipContextCa
 	t.Helper()
 	var called atomic.Bool
 	var gotText atomic.Value
+	var gotIncludeMemory atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		called.Store(true)
 		body, readErr := io.ReadAll(r.Body)
@@ -1346,6 +1347,7 @@ func runVoiceRelationshipContextCase(t *testing.T, tc voiceRelationshipContextCa
 		var req covenEntityMatchRequest
 		assert.NoError(t, json.Unmarshal(body, &req))
 		gotText.Store(req.Text)
+		gotIncludeMemory.Store(req.IncludeMemory)
 		if tc.blockUntilCanceled {
 			<-r.Context().Done()
 			return
@@ -1378,6 +1380,7 @@ func runVoiceRelationshipContextCase(t *testing.T, tc voiceRelationshipContextCa
 	assert.Equal(t, tc.wantCalled, called.Load())
 	if tc.wantCalled {
 		assert.Equal(t, tc.prompt, gotText.Load())
+		assert.False(t, gotIncludeMemory.Load())
 	}
 	assert.Equal(t, tc.wantPrompt, recordedPrompt)
 }

@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -366,6 +368,7 @@ func TestToolHandler_MatchEntities_SharedEmbeddingAndMemory(t *testing.T) {
 	tests := []struct {
 		name              string
 		text              string
+		includeMemory     bool
 		nilOllama         bool
 		ollamaErr         error
 		wantCalls         int
@@ -377,6 +380,7 @@ func TestToolHandler_MatchEntities_SharedEmbeddingAndMemory(t *testing.T) {
 		{
 			name:              "SharedEmbeddingRanksEntityFactsAndInjectsMemory",
 			text:              "Ask Alice about matcha",
+			includeMemory:     true,
 			wantCalls:         1,
 			wantEntities:      1,
 			wantTopEntityFact: "Alice drinks matcha",
@@ -384,8 +388,17 @@ func TestToolHandler_MatchEntities_SharedEmbeddingAndMemory(t *testing.T) {
 			wantMemoryLine:    fmt.Sprintf("- [id:%d] Alice prefers matcha lattes", factID),
 		},
 		{
+			name:            "IncludeMemoryFalseSkipsOllamaAndFactSearch",
+			text:            "Ask Alice about matcha",
+			includeMemory:   false,
+			wantCalls:       0,
+			wantEntities:    1,
+			wantMemoryCount: 0,
+		},
+		{
 			name:            "NoEntityMatchStillRetrievesMemoryWithSingleEmbed",
 			text:            "Tell me about matcha",
+			includeMemory:   true,
 			wantCalls:       1,
 			wantEntities:    0,
 			wantMemoryCount: 1,
@@ -394,6 +407,7 @@ func TestToolHandler_MatchEntities_SharedEmbeddingAndMemory(t *testing.T) {
 		{
 			name:            "OllamaErrorFailsOpenToRecencyWithoutMemory",
 			text:            "Ask Alice about matcha",
+			includeMemory:   true,
 			ollamaErr:       errors.New("ollama offline"),
 			wantCalls:       1,
 			wantEntities:    1,
@@ -402,6 +416,7 @@ func TestToolHandler_MatchEntities_SharedEmbeddingAndMemory(t *testing.T) {
 		{
 			name:            "NilOllamaFailsOpenToRecencyWithoutMemory",
 			text:            "Ask Alice about matcha",
+			includeMemory:   true,
 			nilOllama:       true,
 			wantCalls:       0,
 			wantEntities:    1,
@@ -410,6 +425,7 @@ func TestToolHandler_MatchEntities_SharedEmbeddingAndMemory(t *testing.T) {
 		{
 			name:            "WhitespaceSkipsOllamaAndFactSearch",
 			text:            "   ",
+			includeMemory:   true,
 			wantCalls:       0,
 			wantEntities:    0,
 			wantMemoryCount: 0,
@@ -425,7 +441,7 @@ func TestToolHandler_MatchEntities_SharedEmbeddingAndMemory(t *testing.T) {
 				client = nil
 			}
 			h := NewToolHandler(&config.Config{Stack: "aerial"}, s, client)
-			out, matchErr := h.MatchEntities(ctx, tc.text)
+			out, matchErr := h.MatchEntities(ctx, tc.text, tc.includeMemory)
 			require.NoError(t, matchErr)
 			assert.Equal(t, tc.wantCalls, mock.calls)
 			if tc.wantCalls > 0 {
@@ -447,6 +463,100 @@ func TestToolHandler_MatchEntities_SharedEmbeddingAndMemory(t *testing.T) {
 	}
 }
 
+type blockingOllamaClient struct {
+	calls atomic.Int64
+	done  <-chan struct{}
+	vec   []float32
+}
+
+func (b *blockingOllamaClient) GenerateEmbedding(ctx context.Context, _ string, _ bool, _ int) ([]float32, error) {
+	b.calls.Add(1)
+	select {
+	case <-b.done:
+		return b.vec, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func TestServer_HandleEntitiesMatch_IncludeMemoryOptIn(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	emb := testEmbedding(1.0)
+	factID, err := s.InsertFact(ctx, "Alice prefers matcha lattes", emb)
+	require.NoError(t, err)
+	require.NoError(t, s.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
+		Entities: []store.EntityUpsertInput{{CanonicalName: "Alice", Kind: "person", Summary: "Lead engineer"}},
+	}))
+
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+
+	tests := []struct {
+		name            string
+		body            string
+		blockOllama     bool
+		wantOllamaCalls int64
+		wantContextSub  string
+		wantMemoryCount int
+		wantMemorySub   string
+	}{
+		{
+			name:            "DefaultOmittingFlagReturnsEntityContextDespiteBlockedOllama",
+			body:            `{"text":"Ask Alice about matcha"}`,
+			blockOllama:     true,
+			wantOllamaCalls: 0,
+			wantContextSub:  "Alice (person): Lead engineer",
+			wantMemoryCount: 0,
+		},
+		{
+			name:            "IncludeMemoryTrueReturnsEntityContextAndMemory",
+			body:            `{"text":"Ask Alice about matcha","include_memory":true}`,
+			wantOllamaCalls: 1,
+			wantContextSub:  "Alice (person): Lead engineer",
+			wantMemoryCount: 1,
+			wantMemorySub:   fmt.Sprintf("- [id:%d] Alice prefers matcha lattes", factID),
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var ollama store.OllamaClient
+			var callCount func() int64
+			if tc.blockOllama {
+				b := &blockingOllamaClient{done: release, vec: emb}
+				ollama = b
+				callCount = b.calls.Load
+			} else {
+				m := &MockOllamaClient{embedding: emb}
+				ollama = m
+				callCount = func() int64 { return int64(m.calls) }
+			}
+			routes := NewServer(NewToolHandler(&config.Config{Stack: "aerial"}, s, ollama), nil).Routes()
+			reqCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+			defer cancel()
+			req := httptest.NewRequest(http.MethodPost, "/entities/match", bytes.NewBufferString(tc.body)).WithContext(reqCtx)
+			rec := httptest.NewRecorder()
+			routes.ServeHTTP(rec, req)
+			require.Equal(t, http.StatusOK, rec.Code)
+
+			var out MatchEntitiesOutput
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+			assert.Equal(t, tc.wantOllamaCalls, callCount())
+			assert.Contains(t, out.Context, tc.wantContextSub)
+			assert.Equal(t, tc.wantMemoryCount, out.MemoryCount)
+			if tc.wantMemorySub != "" {
+				assert.Contains(t, out.MemoryContext, tc.wantMemorySub)
+			} else {
+				assert.Empty(t, out.MemoryContext)
+			}
+		})
+	}
+}
+
 func TestToolHandler_MatchEntities_FactSearchErrorFailsOpen(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -459,7 +569,7 @@ func TestToolHandler_MatchEntities_FactSearchErrorFailsOpen(t *testing.T) {
 
 	mock := &MockOllamaClient{embedding: testEmbedding(1.0)}
 	h := NewToolHandler(&config.Config{Stack: "aerial"}, s, mock)
-	out, err := h.MatchEntities(ctx, "Ask Alice about deploys")
+	out, err := h.MatchEntities(ctx, "Ask Alice about deploys", true)
 	require.NoError(t, err)
 	assert.Len(t, out.Entities, 1)
 	assert.Empty(t, out.MemoryContext)

@@ -22,7 +22,8 @@ const (
 )
 
 type covenEntityMatchRequest struct {
-	Text string `json:"text"`
+	Text          string `json:"text"`
+	IncludeMemory bool   `json:"include_memory,omitempty"`
 }
 
 type covenEntityMatchResponse struct {
@@ -73,8 +74,8 @@ func (p *WorkerPool) covenHTTPClient() *http.Client {
 	}
 }
 
-func fetchCovenRelationshipContext(ctx context.Context, client *http.Client, covenURL, text string) (covenMatchResult, error) {
-	payload, err := json.Marshal(covenEntityMatchRequest{Text: text})
+func fetchCovenRelationshipContext(ctx context.Context, client *http.Client, covenURL, text string, includeMemory bool) (covenMatchResult, error) {
+	payload, err := json.Marshal(covenEntityMatchRequest{Text: text, IncludeMemory: includeMemory})
 	if err != nil {
 		return covenMatchResult{}, oops.In(errDomain).Wrapf(err, "marshal coven entity match request")
 	}
@@ -131,7 +132,7 @@ func (te *turnExecution) resolveRelationshipPromptContext(ctx context.Context) (
 	reqCtx, cancel := context.WithTimeout(stepCtx, covenMatchTimeout)
 	defer cancel()
 
-	res, err := fetchCovenRelationshipContext(reqCtx, te.pool.covenHTTPClient(), covenURL, burstText)
+	res, err := fetchCovenRelationshipContext(reqCtx, te.pool.covenHTTPClient(), covenURL, burstText, true)
 	if err != nil {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, err.Error())
