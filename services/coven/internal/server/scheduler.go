@@ -617,16 +617,17 @@ const (
 )
 
 type dreamAttemptState struct {
-	FactsRLAttempt     int `json:"facts_rl_attempt,omitempty"`
-	SkillsRLAttempt    int `json:"skills_rl_attempt,omitempty"`
-	EmailRLAttempt     int `json:"email_rl_attempt,omitempty"`
-	CalendarRLAttempt  int `json:"calendar_rl_attempt,omitempty"`
-	EntitiesRLAttempt  int `json:"entities_rl_attempt,omitempty"`
-	AlignmentRLAttempt int `json:"alignment_rl_attempt,omitempty"`
-	IdeasRLAttempt     int `json:"ideas_rl_attempt,omitempty"`
+	FactsRLAttempt       int `json:"facts_rl_attempt,omitempty"`
+	SkillsRLAttempt      int `json:"skills_rl_attempt,omitempty"`
+	EmailRLAttempt       int `json:"email_rl_attempt,omitempty"`
+	CalendarRLAttempt    int `json:"calendar_rl_attempt,omitempty"`
+	EntitiesRLAttempt    int `json:"entities_rl_attempt,omitempty"`
+	AlignmentRLAttempt   int `json:"alignment_rl_attempt,omitempty"`
+	IdeasRLAttempt       int `json:"ideas_rl_attempt,omitempty"`
+	EntityFactsRLAttempt int `json:"entity_facts_rl_attempt,omitempty"`
 }
 
-const currentDreamVersion = 3
+const currentDreamVersion = 4
 
 func isRateLimitTerminalError(err error) bool {
 	if err == nil {
@@ -643,7 +644,7 @@ func isRateLimitTerminalError(err error) bool {
 
 // DreamRequest is the Dream payload. Due is the token the scheduling handler stored; a legacy
 // empty payload decodes to Due 0, which matches an object that never stored a token.
-// Version gates replay-safe rollout of new journaled steps (Version >= 2 enables the 4 daily passes; Version >= 3 enables deterministic entity edge consolidation).
+// Version gates replay-safe rollout of new journaled steps (Version >= 2 enables the 4 daily passes; Version >= 3 enables deterministic entity edge consolidation; Version >= 4 enables entity fact embedding backfill and semantic deduplication).
 type DreamRequest struct {
 	Due            int64 `json:"due,omitempty"`
 	IngestEmails   bool  `json:"ingest_emails,omitempty"`
@@ -861,39 +862,21 @@ func (d *CovenDreamer) Dream(ctx restate.ObjectContext, req DreamRequest) error 
 		return d.runConsolidateSkills(withDreamKeyAttempt(stepCtx, attemptState.SkillsRLAttempt))
 	}, restate.WithName("consolidate-skills"))
 
-	var entitiesErr, alignmentErr, auditErr, ideasErr, edgesErr error
+	var entitiesErr, alignmentErr, auditErr, ideasErr, edgesErr, entityFactsErr error
 	if req.Version >= 2 {
 		entitiesErr, alignmentErr, auditErr, ideasErr = d.runV2DreamPasses(ctx, stack, attemptState)
 	}
 	if req.Version >= 3 {
-		_, edgesErr = restatekit.RunInSpan(ctx, "coven.dreamer.consolidate_entity_edges", func(stepCtx context.Context, _ restate.RunContext) (int, error) {
-			if d.worker == nil || d.worker.store == nil || d.worker.ollama == nil {
-				return 0, nil
-			}
-			return runDreamPass(withDreamKeyAttempt(stepCtx, attemptState.EntitiesRLAttempt), "coven.consolidate_entity_edges", "Entity edge consolidation", func(sctx context.Context) (int, error) {
-				return ConsolidateEntityEdges(sctx, d.worker.store, d.worker.ollama, d.worker.llmClient)
-			})
-		}, restate.WithName("consolidate-entity-edges"))
+		edgesErr = d.runV3EntityEdgePass(ctx, attemptState.EntitiesRLAttempt)
 	}
-	if isRateLimitTerminalError(factsErr) {
-		nextAttemptState.FactsRLAttempt++
+	if req.Version >= 4 {
+		entityFactsErr = d.runV4EntityFactPass(ctx, attemptState.EntityFactsRLAttempt)
 	}
-	if isRateLimitTerminalError(skillsErr) {
-		nextAttemptState.SkillsRLAttempt++
-	}
-	if isRateLimitTerminalError(entitiesErr) {
-		nextAttemptState.EntitiesRLAttempt++
-	}
-	if isRateLimitTerminalError(alignmentErr) {
-		nextAttemptState.AlignmentRLAttempt++
-	}
-	if isRateLimitTerminalError(ideasErr) {
-		nextAttemptState.IdeasRLAttempt++
-	}
+	d.bumpDreamAttemptState(attemptState, &nextAttemptState, factsErr, skillsErr, entitiesErr, alignmentErr, ideasErr, entityFactsErr)
 	if nextAttemptState != attemptState {
 		restate.Set(ctx, dreamAttemptStateKey, nextAttemptState)
 	}
-	runErr := errors.Join(factsErr, skillsErr, entitiesErr, alignmentErr, auditErr, ideasErr, edgesErr)
+	runErr := errors.Join(factsErr, skillsErr, entitiesErr, alignmentErr, auditErr, ideasErr, edgesErr, entityFactsErr)
 	if runErr != nil {
 		RecordOperation("consolidate", "error", 0)
 		log.Printf("[coven-dreamer] ERROR: consolidation failed terminally for stack %s: %v", stack, runErr)
@@ -909,4 +892,53 @@ func (d *CovenDreamer) Dream(ctx restate.ObjectContext, req DreamRequest) error 
 	}
 	scheduleDream(ctx, stack, sched)
 	return nil
+}
+
+func (d *CovenDreamer) runV3EntityEdgePass(ctx restate.ObjectContext, attempt int) error {
+	_, err := restatekit.RunInSpan(ctx, "coven.dreamer.consolidate_entity_edges", func(stepCtx context.Context, _ restate.RunContext) (int, error) {
+		if d.worker == nil || d.worker.store == nil || d.worker.ollama == nil {
+			return 0, nil
+		}
+		return runDreamPass(withDreamKeyAttempt(stepCtx, attempt), "coven.consolidate_entity_edges", "Entity edge consolidation", func(sctx context.Context) (int, error) {
+			return ConsolidateEntityEdges(sctx, d.worker.store, d.worker.ollama, d.worker.llmClient)
+		})
+	}, restate.WithName("consolidate-entity-edges"))
+	return err
+}
+
+func (d *CovenDreamer) runV4EntityFactPass(ctx restate.ObjectContext, attempt int) error {
+	_, err := restatekit.RunInSpan(ctx, "coven.dreamer.consolidate_entity_facts", func(stepCtx context.Context, _ restate.RunContext) (int, error) {
+		if d.worker == nil || d.worker.store == nil || d.worker.ollama == nil || d.worker.llmClient == nil {
+			return 0, nil
+		}
+		return runDreamPass(withDreamKeyAttempt(stepCtx, attempt), "coven.consolidate_entity_facts", "Entity fact consolidation", func(sctx context.Context) (int, error) {
+			return ConsolidateEntityFacts(sctx, d.worker.store, d.worker.ollama, d.worker.llmClient)
+		})
+	}, restate.WithName("consolidate-entity-facts"))
+	return err
+}
+
+func (*CovenDreamer) bumpDreamAttemptState(
+	_ dreamAttemptState,
+	next *dreamAttemptState,
+	factsErr, skillsErr, entitiesErr, alignmentErr, ideasErr, entityFactsErr error,
+) {
+	if isRateLimitTerminalError(factsErr) {
+		next.FactsRLAttempt++
+	}
+	if isRateLimitTerminalError(skillsErr) {
+		next.SkillsRLAttempt++
+	}
+	if isRateLimitTerminalError(entitiesErr) {
+		next.EntitiesRLAttempt++
+	}
+	if isRateLimitTerminalError(alignmentErr) {
+		next.AlignmentRLAttempt++
+	}
+	if isRateLimitTerminalError(ideasErr) {
+		next.IdeasRLAttempt++
+	}
+	if isRateLimitTerminalError(entityFactsErr) {
+		next.EntityFactsRLAttempt++
+	}
 }

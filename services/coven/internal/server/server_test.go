@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/k8sauthtest"
@@ -116,6 +117,7 @@ func TestServer_Routes_ExtractorRole(t *testing.T) {
 		{name: "ExtractorAdminExtract", method: http.MethodPost, path: "/admin/extract?thread_id=th-1", wantStatus: http.StatusOK, wantSubstr: `{"status":"ok"}`},
 		{name: "ExtractorAdminEmailBackfillBlocked", method: http.MethodGet, path: "/admin/email-backfill", wantStatus: http.StatusNotFound},
 		{name: "ExtractorAdminRelationshipsBackfillBlocked", method: http.MethodGet, path: "/admin/relationships-backfill", wantStatus: http.StatusNotFound},
+		{name: "ExtractorAdminConsolidateEntityFactsBlocked", method: http.MethodPost, path: "/admin/consolidate-entity-facts", wantStatus: http.StatusNotFound},
 		{name: "ExtractorFactsBlocked", method: http.MethodGet, path: "/facts", wantStatus: http.StatusNotFound},
 		{name: "ExtractorAlignmentBlocked", method: http.MethodGet, path: "/alignment/active", wantStatus: http.StatusNotFound},
 		{name: "ExtractorIdeasBlocked", method: http.MethodGet, path: "/ideas", wantStatus: http.StatusNotFound},
@@ -145,6 +147,8 @@ func TestServer_HandleMCP(t *testing.T) {
 		{name: "MCPStoreToolCall", method: http.MethodPost, path: "/mcp", body: mcpToolCallBody(2, "memory_store", `{"fact_text":"tool call store"}`), wantStatus: http.StatusOK},
 		{name: "MCPEntitiesToolCall", method: http.MethodPost, path: "/mcp", body: mcpToolCallBody(3, "memory_entities", `{}`), wantStatus: http.StatusOK, wantSubstr: `"entities"`},
 		{name: "MCPToolsListDocumentsAdmissionGate", method: http.MethodPost, path: "/mcp", body: strings.NewReader(`{"jsonrpc":"2.0","id":4,"method":"tools/list","params":{}}`), wantStatus: http.StatusOK, wantSubstr: "admission gate constraints"},
+		{name: "MCPToolsListDocumentsEntityFactsAndLimit", method: http.MethodPost, path: "/mcp", body: strings.NewReader(`{"jsonrpc":"2.0","id":5,"method":"tools/list","params":{}}`), wantStatus: http.StatusOK, wantSubstr: "entity_facts"},
+		{name: "MCPToolsListDocumentsFactsLimit", method: http.MethodPost, path: "/mcp", body: strings.NewReader(`{"jsonrpc":"2.0","id":6,"method":"tools/list","params":{}}`), wantStatus: http.StatusOK, wantSubstr: "facts_limit"},
 	}
 
 	for _, tc := range tests {
@@ -1103,33 +1107,34 @@ func TestServer_AdminConsolidateEdges_ForceQueryParam(t *testing.T) {
 	assert.JSONEq(t, `{"merged_edges":1}`, recForce.Body.String())
 }
 
-func TestServer_Auth_AdminConsolidateEntities(t *testing.T) {
+func assertAdminConsolidationRBAC(t *testing.T, label, path, wantSubstr string) {
+	t.Helper()
 	trSuccess := serverAuthAllowed()
 	trDenied := serverAuthDenied("access denied by test policy")
 
 	tests := []authEndpointTestCase{
 		{
-			name:       "admin consolidate entities allowed returns 200",
+			name:       label + " allowed returns 200",
 			method:     http.MethodPost,
-			path:       "/admin/consolidate-entities",
+			path:       path,
 			header:     map[string]string{"Authorization": "Bearer valid-token"},
 			rt:         trSuccess,
 			wantStatus: http.StatusOK,
-			wantSubstr: `"applied":0`,
+			wantSubstr: wantSubstr,
 		},
 		{
-			name:       "admin consolidate entities denied returns 403",
+			name:       label + " denied returns 403",
 			method:     http.MethodPost,
-			path:       "/admin/consolidate-entities",
+			path:       path,
 			header:     map[string]string{"Authorization": "Bearer valid-token"},
 			rt:         trDenied,
 			wantStatus: http.StatusForbidden,
 			wantSubstr: "access denied by test policy",
 		},
 		{
-			name:       "admin consolidate entities method not allowed returns 405",
+			name:       label + " method not allowed returns 405",
 			method:     http.MethodGet,
-			path:       "/admin/consolidate-entities",
+			path:       path,
 			header:     map[string]string{"Authorization": "Bearer valid-token"},
 			rt:         trSuccess,
 			wantStatus: http.StatusMethodNotAllowed,
@@ -1137,6 +1142,10 @@ func TestServer_Auth_AdminConsolidateEntities(t *testing.T) {
 		},
 	}
 	runAuthEndpointTests(t, trSuccess, tests)
+}
+
+func TestServer_Auth_AdminConsolidateEntities(t *testing.T) {
+	assertAdminConsolidationRBAC(t, "admin consolidate entities", "/admin/consolidate-entities", `"applied":0`)
 }
 
 func TestServer_AdminConsolidateEntities_ServiceUnavailableAndForceQueryParam(t *testing.T) {
@@ -1211,4 +1220,80 @@ func TestServer_AdminConsolidateEntities_LLMErrorReturns500(t *testing.T) {
 	rec := httptest.NewRecorder()
 	srv.Routes().ServeHTTP(rec, req)
 	require.Equal(t, http.StatusInternalServerError, rec.Code)
+}
+
+func TestServer_Auth_AdminConsolidateEntityFacts(t *testing.T) {
+	assertAdminConsolidationRBAC(t, "admin consolidate entity facts", "/admin/consolidate-entity-facts", `"merged_entity_facts":0`)
+}
+
+func TestServer_AdminConsolidateEntityFacts_ServiceUnavailableForceAndError(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	sqlStore := store.NewSQLStore(newTestDB(t))
+	ollama := &mockEdgeOllama{
+		vectors: map[string][]float32{
+			"Jordan prefers pour-over coffee.": vec384AtAngle(0),
+			"Jordan likes pour-over coffee.":   vec384AtAngle(3),
+			"Jordan drinks pour-over coffee.":  vec384AtAngle(1),
+		},
+	}
+	h := NewToolHandler(&config.Config{}, sqlStore, ollama)
+	srv := NewServer(h, nil)
+
+	// Unconfigured llmClient returns 503.
+	reqUnavail := httptest.NewRequest(http.MethodPost, "/admin/consolidate-entity-facts", http.NoBody)
+	recUnavail := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(recUnavail, reqUnavail)
+	require.Equal(t, http.StatusServiceUnavailable, recUnavail.Code)
+
+	require.NoError(t, sqlStore.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
+		Entities: []store.EntityUpsertInput{{CanonicalName: "Jordan", Kind: "person"}},
+		Facts: []store.EntityFactUpsertInput{
+			{EntityName: "Jordan", FactText: "Jordan prefers pour-over coffee."},
+			{EntityName: "Jordan", FactText: "Jordan likes pour-over coffee."},
+		},
+	}))
+
+	// First run backfills embeddings and sets watermark while returning no merge.
+	srv.SetLLMClient(func(_ context.Context, _ string) (string, error) {
+		return `{"facts":[]}`, nil
+	})
+	reqFirst := httptest.NewRequest(http.MethodPost, "/admin/consolidate-entity-facts", http.NoBody)
+	recFirst := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(recFirst, reqFirst)
+	require.Equal(t, http.StatusOK, recFirst.Code)
+	assert.JSONEq(t, `{"merged_entity_facts":0}`, recFirst.Body.String())
+
+	// Non-forced second run respects watermark even when LLM would merge.
+	srv.SetLLMClient(func(_ context.Context, _ string) (string, error) {
+		return `{"facts":[{"fact_text":"Jordan drinks pour-over coffee."}]}`, nil
+	})
+	reqSkip := httptest.NewRequest(http.MethodPost, "/admin/consolidate-entity-facts", http.NoBody)
+	recSkip := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(recSkip, reqSkip)
+	require.Equal(t, http.StatusOK, recSkip.Code)
+	assert.JSONEq(t, `{"merged_entity_facts":0}`, recSkip.Body.String())
+
+	// ?force=true bypasses watermark and merges 1 duplicate fact.
+	reqForce := httptest.NewRequest(http.MethodPost, "/admin/consolidate-entity-facts?force=true", http.NoBody)
+	recForce := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(recForce, reqForce)
+	require.Equal(t, http.StatusOK, recForce.Code)
+	assert.JSONEq(t, `{"merged_entity_facts":1}`, recForce.Body.String())
+
+	// Upstream rate-limit error with ?force=true returns 500.
+	require.NoError(t, sqlStore.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
+		Entities: []store.EntityUpsertInput{{CanonicalName: "Jordan", Kind: "person"}},
+		Facts: []store.EntityFactUpsertInput{
+			{EntityName: "Jordan", FactText: "Jordan prefers pour-over coffee."},
+		},
+	}))
+	srv.SetLLMClient(func(_ context.Context, _ string) (string, error) {
+		return "", fmt.Errorf("quota: %w", eriwire.ErrRateLimited)
+	})
+	reqErr := httptest.NewRequest(http.MethodPost, "/admin/consolidate-entity-facts?force=true", http.NoBody)
+	recErr := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(recErr, reqErr)
+	require.Equal(t, http.StatusInternalServerError, recErr.Code)
 }
