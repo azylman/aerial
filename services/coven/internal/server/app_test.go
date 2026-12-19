@@ -392,13 +392,16 @@ func TestNewRestateServer(t *testing.T) {
 		dreamer               *CovenDreamer
 		backfill              *CovenEmailBackfill
 		relationships         *CovenRelationships
+		relBackfill           *CovenRelationshipsBackfill
 		wantThread            bool
 		wantDreamer           bool
 		wantBackfill          bool
 		wantRelationships     bool
+		wantRelBackfill       bool
 		wantThreadOnMaxRetry  string
 		wantDreamerOnMaxRetry string
 		wantRelOnMaxRetry     string
+		wantRelBFOnMaxRetry   string
 	}{
 		{
 			name:                  "all bound",
@@ -406,13 +409,16 @@ func TestNewRestateServer(t *testing.T) {
 			dreamer:               NewCovenDreamer(nil),
 			backfill:              NewCovenEmailBackfill(nil),
 			relationships:         NewCovenRelationships(nil),
+			relBackfill:           NewCovenRelationshipsBackfill(nil),
 			wantThread:            true,
 			wantDreamer:           true,
 			wantBackfill:          true,
 			wantRelationships:     true,
+			wantRelBackfill:       true,
 			wantThreadOnMaxRetry:  "KILL",
 			wantDreamerOnMaxRetry: "",
 			wantRelOnMaxRetry:     "",
+			wantRelBFOnMaxRetry:   "",
 		},
 		{
 			name:                 "only thread bound",
@@ -448,13 +454,25 @@ func TestNewRestateServer(t *testing.T) {
 			relationships:     NewCovenRelationships(nil),
 			wantRelationships: true,
 		},
+		{
+			name:            "only relationship backfill bound",
+			relBackfill:     NewCovenRelationshipsBackfill(nil),
+			wantRelBackfill: true,
+		},
+	}
+
+	type serviceManifest struct {
+		Name                     string `json:"name"`
+		RetryPolicyOnMaxAttempts string `json:"retryPolicyOnMaxAttempts"`
+		InactivityTimeout        int64  `json:"inactivityTimeout"`
+		AbortTimeout             int64  `json:"abortTimeout"`
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			srv := NewRestateServer(tc.thread, tc.dreamer, tc.backfill, tc.relationships)
+			srv := NewRestateServer(tc.thread, tc.dreamer, tc.backfill, tc.relationships, tc.relBackfill)
 			require.NotNil(t, srv)
 			h, err := srv.Handler()
 			require.NoError(t, err)
@@ -466,52 +484,30 @@ func TestNewRestateServer(t *testing.T) {
 			require.Equal(t, http.StatusOK, rr.Code, "discover response: %s", rr.Body.String())
 
 			var manifest struct {
-				Services []struct {
-					Name                     string `json:"name"`
-					RetryPolicyOnMaxAttempts string `json:"retryPolicyOnMaxAttempts"`
-					InactivityTimeout        int64  `json:"inactivityTimeout"`
-					AbortTimeout             int64  `json:"abortTimeout"`
-				} `json:"services"`
+				Services []serviceManifest `json:"services"`
 			}
 			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &manifest))
 
-			hasThread := false
-			hasDreamer := false
-			hasBackfill := false
-			hasRelationships := false
-			var threadOnMaxRetry string
-			var dreamerOnMaxRetry string
-			var relOnMaxRetry string
-			var relInactivity, relAbort int64
+			byName := make(map[string]serviceManifest, len(manifest.Services))
 			for _, s := range manifest.Services {
-				if s.Name == "CovenThread" {
-					hasThread = true
-					threadOnMaxRetry = s.RetryPolicyOnMaxAttempts
-				}
-				if s.Name == "CovenDreamer" {
-					hasDreamer = true
-					dreamerOnMaxRetry = s.RetryPolicyOnMaxAttempts
-				}
-				if s.Name == "CovenEmailBackfill" {
-					hasBackfill = true
-				}
-				if s.Name == "CovenRelationships" {
-					hasRelationships = true
-					relOnMaxRetry = s.RetryPolicyOnMaxAttempts
-					relInactivity = s.InactivityTimeout
-					relAbort = s.AbortTimeout
-				}
+				byName[s.Name] = s
 			}
-			require.Equal(t, tc.wantThread, hasThread, "CovenThread binding mismatch")
-			require.Equal(t, tc.wantDreamer, hasDreamer, "CovenDreamer binding mismatch")
-			require.Equal(t, tc.wantBackfill, hasBackfill, "CovenEmailBackfill binding mismatch")
-			require.Equal(t, tc.wantRelationships, hasRelationships, "CovenRelationships binding mismatch")
-			require.Equal(t, tc.wantThreadOnMaxRetry, threadOnMaxRetry, "CovenThread retryPolicyOnMaxAttempts mismatch")
-			require.Equal(t, tc.wantDreamerOnMaxRetry, dreamerOnMaxRetry, "CovenDreamer retryPolicyOnMaxAttempts mismatch")
-			require.Equal(t, tc.wantRelOnMaxRetry, relOnMaxRetry, "CovenRelationships retryPolicyOnMaxAttempts mismatch")
+			require.Equal(t, tc.wantThread, byName["CovenThread"].Name != "", "CovenThread binding mismatch")
+			require.Equal(t, tc.wantDreamer, byName["CovenDreamer"].Name != "", "CovenDreamer binding mismatch")
+			require.Equal(t, tc.wantBackfill, byName["CovenEmailBackfill"].Name != "", "CovenEmailBackfill binding mismatch")
+			require.Equal(t, tc.wantRelationships, byName["CovenRelationships"].Name != "", "CovenRelationships binding mismatch")
+			require.Equal(t, tc.wantRelBackfill, byName["CovenRelationshipsBackfill"].Name != "", "CovenRelationshipsBackfill binding mismatch")
+			require.Equal(t, tc.wantThreadOnMaxRetry, byName["CovenThread"].RetryPolicyOnMaxAttempts, "CovenThread retryPolicyOnMaxAttempts mismatch")
+			require.Equal(t, tc.wantDreamerOnMaxRetry, byName["CovenDreamer"].RetryPolicyOnMaxAttempts, "CovenDreamer retryPolicyOnMaxAttempts mismatch")
+			require.Equal(t, tc.wantRelOnMaxRetry, byName["CovenRelationships"].RetryPolicyOnMaxAttempts, "CovenRelationships retryPolicyOnMaxAttempts mismatch")
+			require.Equal(t, tc.wantRelBFOnMaxRetry, byName["CovenRelationshipsBackfill"].RetryPolicyOnMaxAttempts, "CovenRelationshipsBackfill retryPolicyOnMaxAttempts mismatch")
 			if tc.wantRelationships {
-				require.Equal(t, int64(3600000), relInactivity, "CovenRelationships inactivityTimeout must be 1h")
-				require.Equal(t, int64(3600000), relAbort, "CovenRelationships abortTimeout must be 1h")
+				require.Equal(t, int64(3600000), byName["CovenRelationships"].InactivityTimeout, "CovenRelationships inactivityTimeout must be 1h")
+				require.Equal(t, int64(3600000), byName["CovenRelationships"].AbortTimeout, "CovenRelationships abortTimeout must be 1h")
+			}
+			if tc.wantRelBackfill {
+				require.Equal(t, int64(3600000), byName["CovenRelationshipsBackfill"].InactivityTimeout, "CovenRelationshipsBackfill inactivityTimeout must be 1h")
+				require.Equal(t, int64(3600000), byName["CovenRelationshipsBackfill"].AbortTimeout, "CovenRelationshipsBackfill abortTimeout must be 1h")
 			}
 		})
 	}
@@ -1016,4 +1012,54 @@ func TestNewBackfillHooks(t *testing.T) {
 		"admin:email-backfill:cancel:aerial:req-cancel-1",
 	}, idempotencyKeys)
 	require.Empty(t, adminBackfillIdempotencyKey("start", "aerial", "   "))
+}
+
+func TestNewRelationshipBackfillHooks(t *testing.T) {
+	t.Parallel()
+
+	var mu sync.Mutex
+	var paths []string
+	var idempotencyKeys []string
+	mockRestate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		paths = append(paths, r.URL.Path)
+		idempotencyKeys = append(idempotencyKeys, r.Header.Get("Idempotency-Key"))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"run_id":"rb-1","active":true,"end_row_id":100,"cursor_row_id":10}`))
+	}))
+	defer mockRestate.Close()
+
+	cfg := &config.Config{Stack: "aerial", RestateIngressURL: mockRestate.URL}
+	worker := NewWorker(WorkerConfig{
+		Stack:             "aerial",
+		RestateIngressURL: mockRestate.URL,
+		HTTPClient:        mockRestate.Client(),
+	})
+	hooks := newRelationshipBackfillHooks(cfg, worker)
+
+	st, err := hooks.Start(t.Context(), StartRelationshipBackfillRequest{EndRowID: 100}, "req-rb-start-1")
+	require.NoError(t, err)
+	require.Equal(t, "rb-1", st.RunID)
+
+	st, err = hooks.Status(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, int64(100), st.EndRowID)
+
+	st, err = hooks.Cancel(t.Context(), "req-rb-cancel-1")
+	require.NoError(t, err)
+	require.Equal(t, "rb-1", st.RunID)
+
+	require.Equal(t, []string{
+		"/CovenRelationshipsBackfill/aerial/Start",
+		"/CovenRelationshipsBackfill/aerial/Status",
+		"/CovenRelationshipsBackfill/aerial/Cancel",
+	}, paths)
+	require.Equal(t, []string{
+		"admin:relationships-backfill:start:aerial:req-rb-start-1",
+		"",
+		"admin:relationships-backfill:cancel:aerial:req-rb-cancel-1",
+	}, idempotencyKeys)
+	require.Empty(t, adminRelBackfillIdempotencyKey("start", "aerial", "   "))
 }

@@ -383,8 +383,9 @@ func (r *CovenRelationships) processThreadGroups(ctx restate.ObjectContext, stac
 	out := relationshipBatchOutcome{attemptState: cloneAttemptState(state)}
 	for _, group := range groups {
 		failCount := out.attemptState.ThreadFailures[group.ThreadID]
+		llmKey := relationshipLLMKey(stack, group.ThreadID, group.MaxRowID, out.attemptState.RLAttempt, failCount)
 		extractRes, extractErr := restatekit.RunInSpan(ctx, "coven.relationships.extract_thread", func(stepCtx context.Context, _ restate.RunContext) (relationshipExtractResult, error) {
-			return extractThreadRelationships(stepCtx, r.worker.store, r.worker.llmClient, r.worker.extractTimeout, stack, group, out.attemptState.RLAttempt, failCount), nil
+			return extractThreadRelationships(stepCtx, r.worker.store, r.worker.llmClient, r.worker.extractTimeout, llmKey, group), nil
 		}, restate.WithName("extract-thread-relationships"))
 		if extractErr != nil {
 			out.firstBlockedRowID = group.EarliestRowID
@@ -749,10 +750,8 @@ func extractThreadRelationships(
 	s store.Store,
 	llmClient LLMClientFunc,
 	timeout time.Duration,
-	stack string,
+	llmKey string,
 	group relationshipThreadGroup,
-	rlAttempt int,
-	failCount int,
 ) relationshipExtractResult {
 	fenced, matchText, hasContent := formatRelationshipThread(group.Messages)
 	if !hasContent {
@@ -772,7 +771,6 @@ func extractThreadRelationships(
 	}
 
 	prompt := RelationshipExtractionPrompt(fenced, matched)
-	llmKey := relationshipLLMKey(stack, group.ThreadID, group.MaxRowID, rlAttempt, failCount)
 
 	callCtx := ctx
 	var cancel context.CancelFunc
