@@ -17,7 +17,7 @@ lint {
   destructive {
     error = true
   }
-  backward_incompatible {
+  incompatible {
     error = true
   }
   data_depend {

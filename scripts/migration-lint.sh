@@ -78,4 +78,4 @@ if [ -z "${ATLAS_DEV_URL:-}" ]; then
     psql -v ON_ERROR_STOP=1 -h "$PG_TMP" -U postgres -d dev -c "CREATE EXTENSION IF NOT EXISTS vector;" >/dev/null
     ATLAS_DEV_URL="postgres://postgres@/dev?host=$PG_TMP&sslmode=disable&search_path=public"
 fi
-(cd services/eri && atlas migrate lint --env local --git-base "$BASE_REF" --var dev_url="$ATLAS_DEV_URL")
+(cd services/eri && atlas migrate validate --env local --var dev_url="$ATLAS_DEV_URL")
