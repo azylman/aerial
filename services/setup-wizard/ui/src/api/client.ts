@@ -67,8 +67,9 @@ export interface ApiClientOptions {
 
 export interface SetupApiClient {
   getStatus(): Promise<StatusResponse>;
-  verifyDiscord(botToken: string): Promise<DiscordBotIdentity>;
+  verifyDiscord(botToken: string, opts?: { confirmReplace?: boolean }): Promise<DiscordBotIdentity>;
   resolveDiscordChannel(channelId: string): Promise<DiscordChannelInfo>;
+  saveDiscordChannel(channelId: string): Promise<DiscordChannelInfo>;
   listDiscordChannels(signal?: AbortSignal): Promise<DiscordChannelsResponse>;
   createGitHubManifest(req: GitHubManifestRequest): Promise<GitHubManifestResponse>;
   getGitHubInstallations(installationId?: number): Promise<GitHubInstallationsResponse>;
@@ -154,13 +155,22 @@ export function createApiClient(options: ApiClientOptions = {}): SetupApiClient 
       return parseStatusResponse(data);
     },
 
-    async verifyDiscord(botToken: string): Promise<DiscordBotIdentity> {
-      const { data } = await requestRaw('POST', '/discord/verify', { bot_token: botToken });
+    async verifyDiscord(botToken: string, opts?: { confirmReplace?: boolean }): Promise<DiscordBotIdentity> {
+      const payload: { bot_token: string; confirm_replace?: boolean } = { bot_token: botToken };
+      if (opts?.confirmReplace) {
+        payload.confirm_replace = true;
+      }
+      const { data } = await requestRaw('POST', '/discord/verify', payload);
       return parseDiscordBotIdentity(data);
     },
 
     async resolveDiscordChannel(channelId: string): Promise<DiscordChannelInfo> {
       const { data } = await requestRaw('GET', `/discord/channel/${encodeURIComponent(channelId)}`);
+      return parseDiscordChannelInfo(data);
+    },
+
+    async saveDiscordChannel(channelId: string): Promise<DiscordChannelInfo> {
+      const { data } = await requestRaw('POST', `/discord/channel/${encodeURIComponent(channelId)}`);
       return parseDiscordChannelInfo(data);
     },
 

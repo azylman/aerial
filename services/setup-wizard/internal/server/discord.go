@@ -18,13 +18,50 @@ import (
 	"github.com/azylman/aerial/services/setup-wizard/internal/k8sboot"
 )
 
+func (s *Server) resolveDiscordBotIdentity(ctx context.Context, projectID string) (discordbot.BotIdentity, bool) {
+	tok := s.resolveStoredDiscordBotToken(ctx, projectID)
+	if tok == "" {
+		return discordbot.BotIdentity{}, false
+	}
+	s.mu.Lock()
+	if s.cachedDiscordBot != nil && s.cachedDiscordBotToken == tok &&
+		s.cachedDiscordBot.MessageContentIntent != nil && *s.cachedDiscordBot.MessageContentIntent {
+		id := *s.cachedDiscordBot
+		s.mu.Unlock()
+		return id, true
+	}
+	if s.cachedDiscordBotFailedToken == tok && time.Now().Before(s.cachedDiscordBotFailedUntil) {
+		s.mu.Unlock()
+		return discordbot.BotIdentity{}, false
+	}
+	s.mu.Unlock()
+
+	identity, err := s.deps.Discord.VerifyBotToken(ctx, tok)
+	if err != nil {
+		s.mu.Lock()
+		s.cachedDiscordBotFailedToken = tok
+		s.cachedDiscordBotFailedUntil = time.Now().Add(discordVerifyFailTTL)
+		s.mu.Unlock()
+		return discordbot.BotIdentity{}, false
+	}
+	s.mu.Lock()
+	copied := identity
+	s.cachedDiscordBot = &copied
+	s.cachedDiscordBotToken = tok
+	s.cachedDiscordBotFailedToken = ""
+	s.cachedDiscordBotFailedUntil = time.Time{}
+	s.mu.Unlock()
+	return identity, true
+}
+
 func (s *Server) handleDiscordVerify(w http.ResponseWriter, r *http.Request) {
 	if s.deps.Discord == nil {
 		writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).New("discord client not configured"))
 		return
 	}
 	var req struct {
-		BotToken string `json:"bot_token"`
+		BotToken       string `json:"bot_token"`
+		ConfirmReplace bool   `json:"confirm_replace"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -35,12 +72,17 @@ func (s *Server) handleDiscordVerify(w http.ResponseWriter, r *http.Request) {
 	if !explicitToken {
 		token = s.resolveStoredDiscordBotToken(r.Context(), "")
 	}
+	verifyOnly := explicitToken && !req.ConfirmReplace && s.isDay2Mode(r.Context()) && s.hasExistingDiscordBotToken(r.Context())
 	identity, err := s.deps.Discord.VerifyBotToken(r.Context(), token)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
 	sanitizer.RegisterSensitiveTokens(token)
+	if verifyOnly {
+		writeJSON(w, http.StatusOK, identity)
+		return
+	}
 	s.mu.Lock()
 	if explicitToken {
 		if s.storedDiscordBotToken != token {
@@ -90,24 +132,40 @@ func (s *Server) handleDiscordChannels(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"channels": channels})
 }
 
-func (s *Server) handleDiscordChannel(w http.ResponseWriter, r *http.Request) {
+func (s *Server) resolveDiscordChannelRequest(w http.ResponseWriter, r *http.Request) (string, discordbot.ChannelInfo, bool) {
 	if s.deps.Discord == nil {
 		writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).New("discord client not configured"))
-		return
+		return "", discordbot.ChannelInfo{}, false
 	}
 	channelID := strings.TrimSpace(r.PathValue("id"))
 	if !discordbot.IsSnowflake(channelID) {
 		writeError(w, http.StatusBadRequest, discordbot.ErrInvalidChannelID)
-		return
+		return "", discordbot.ChannelInfo{}, false
 	}
 	token := s.resolveStoredDiscordBotToken(r.Context(), "")
 	if token == "" {
 		writeError(w, http.StatusConflict, oops.In(errDomain).New("discord bot token must be verified before resolving channels"))
-		return
+		return "", discordbot.ChannelInfo{}, false
 	}
 	info, err := s.lookupOrFetchDiscordChannel(r.Context(), token, channelID)
 	if err != nil {
 		writeError(w, discordChannelErrorStatus(err), err)
+		return "", discordbot.ChannelInfo{}, false
+	}
+	return channelID, info, true
+}
+
+func (s *Server) handleDiscordChannel(w http.ResponseWriter, r *http.Request) {
+	_, info, ok := s.resolveDiscordChannelRequest(w, r)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+func (s *Server) handleSaveDiscordChannel(w http.ResponseWriter, r *http.Request) {
+	channelID, info, ok := s.resolveDiscordChannelRequest(w, r)
+	if !ok {
 		return
 	}
 	if err := s.persistDiscordDefaultChannelID(r.Context(), channelID, info.Name); err != nil {
@@ -185,22 +243,19 @@ func (s *Server) syncDiscordDefaultChannelToConfigRepo(ctx context.Context, chan
 		Body:           "Update default Discord system channel via Setup Wizard.",
 		DirectCommit:   true,
 	}
+	directCommit := true
+	isDay2 := s.isDay2Mode(ctx)
 	files := map[string]string{}
 	existingSynapse, exists, err := s.ghApp.ReadFile(ctx, prOpts, synapseConfigPath)
 	if err != nil {
 		return oops.In(errDomain).Wrapf(err, "read %s from config repo", synapseConfigPath)
 	}
 	if exists {
-		mergedSynapse, changed, mergeErr := mergeBootstrapYAMLDoc(existingSynapse, synapseConfigPath, func(doc map[string]any) bool {
-			if existing, ok := doc["system_channel_id"].(string); ok && strings.TrimSpace(existing) == channelID {
-				return false
-			}
-			doc["system_channel_id"] = channelID
-			return true
-		})
+		mergedSynapse, changed, dc, mergeErr := mergeSynapseChannelID(existingSynapse, channelID, isDay2)
 		if mergeErr != nil {
 			return mergeErr
 		}
+		directCommit = dc
 		if changed {
 			files[synapseConfigPath] = mergedSynapse
 		}
@@ -223,11 +278,34 @@ func (s *Server) syncDiscordDefaultChannelToConfigRepo(ctx context.Context, chan
 	if len(files) == 0 {
 		return nil
 	}
+	prOpts.DirectCommit = directCommit
 	prOpts.Files = files
 	if _, err := s.ghApp.CreateConfigPR(ctx, prOpts); err != nil {
 		return oops.In(errDomain).Wrapf(err, "commit default discord channel to config repo")
 	}
 	return nil
+}
+
+func mergeSynapseChannelID(existingSynapse, channelID string, isDay2 bool) (string, bool, bool, error) {
+	directCommit := true
+	merged, changed, err := mergeBootstrapYAMLDoc(existingSynapse, synapseConfigPath, func(doc map[string]any) bool {
+		var trimmedExisting string
+		if existing, ok := doc["system_channel_id"].(string); ok {
+			trimmedExisting = strings.TrimSpace(existing)
+		}
+		if trimmedExisting == channelID {
+			return false
+		}
+		if isDay2 && discordbot.IsSnowflake(trimmedExisting) {
+			directCommit = false
+		}
+		doc["system_channel_id"] = channelID
+		return true
+	})
+	if err != nil {
+		return "", false, true, err
+	}
+	return merged, changed, directCommit, nil
 }
 
 func (s *Server) resolveConfigRepoDefaultChannelID(ctx context.Context) string {
@@ -382,6 +460,28 @@ func (s *Server) hydrateStatusSecretsPresence(ctx context.Context, projectSlug s
 		secretsPresence["GITHUB_APP_PRIVATE_KEY"] = true
 	}
 	return secretsPresence, projectID
+}
+
+func (s *Server) hasExistingDiscordBotToken(ctx context.Context) bool {
+	s.mu.Lock()
+	hasCached := strings.TrimSpace(s.storedDiscordBotToken) != ""
+	s.mu.Unlock()
+	if hasCached {
+		return true
+	}
+	if ic := s.resolveInfisicalClient(ctx); ic != nil {
+		if pid := s.resolveProjectID(ctx, ""); pid != "" {
+			if exists, err := ic.SecretExists(ctx, pid, s.deps.InfisicalEnv, discordBotTokenKey); err == nil && exists {
+				return true
+			}
+		}
+	}
+	if s.deps.K8s != nil {
+		if secrets, err := s.deps.K8s.GetBootstrapSecrets(ctx); err == nil && strings.TrimSpace(secrets[discordBotTokenKey]) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) resolveStoredDiscordBotToken(ctx context.Context, projectID string) string {

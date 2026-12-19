@@ -527,4 +527,46 @@ describe('createApiClient', () => {
       }),
     );
   });
+
+  it('calls POST /discord/channel/{id} with X-Aerial-Setup and omits confirm_replace unless requested', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ id: '1', username: 'bot-a' }))
+      .mockResolvedValueOnce(jsonResponse({ id: '2', username: 'bot-b' }))
+      .mockResolvedValueOnce(jsonResponse({ id: '100000000000000001', name: 'general' }));
+    const client = createApiClient({ fetchImpl: fetchMock });
+
+    await client.verifyDiscord('tok-a');
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      './api/discord/verify',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ bot_token: 'tok-a' }),
+        headers: expect.objectContaining({ 'X-Aerial-Setup': '1' }),
+      }),
+    );
+
+    await client.verifyDiscord('tok-b', { confirmReplace: true });
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      './api/discord/verify',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ bot_token: 'tok-b', confirm_replace: true }),
+        headers: expect.objectContaining({ 'X-Aerial-Setup': '1' }),
+      }),
+    );
+
+    const saved = await client.saveDiscordChannel('100000000000000001');
+    expect(saved).toEqual({ id: '100000000000000001', name: 'general' });
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      3,
+      './api/discord/channel/100000000000000001',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ 'X-Aerial-Setup': '1' }),
+      }),
+    );
+  });
 });
