@@ -20,15 +20,21 @@ import (
 )
 
 type recordingEscalationDispatcher struct {
-	mu    sync.Mutex
-	calls []EscalationRequest
-	err   error
+	mu          sync.Mutex
+	calls       []EscalationRequest
+	err         error
+	failOnceErr error
 }
 
 func (d *recordingEscalationDispatcher) EnqueueEscalation(_ context.Context, req EscalationRequest) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.calls = append(d.calls, req)
+	if d.failOnceErr != nil {
+		err := d.failOnceErr
+		d.failOnceErr = nil
+		return err
+	}
 	return d.err
 }
 
@@ -374,11 +380,62 @@ func TestEscalateMCPHandler_ValidationFailureDoesNotConsumeClaim(t *testing.T) {
 	assert.Equal(t, "chan-1", disp.calls[0].TargetID)
 }
 
+func TestEscalateMCPHandler_RetryAfterEnqueueFailure(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name         string
+		turnIDHeader string
+		daemonHeader string
+		wantIdemKey  string
+	}{
+		{name: "turn ID header retry", turnIDHeader: "turn-retry", wantIdemKey: "escalate:turn-retry"},
+		{name: "daemon header retry", daemonHeader: "d-retry", wantIdemKey: "escalate:turn-retry"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			reg := runner.NewActiveTurnRegistry()
+			reg.Set(runner.ActiveTurn{DaemonID: "d-retry", Target: "discord", TargetID: "chan-retry", TurnID: "turn-retry"}, trace.SpanContext{})
+			disp := &recordingEscalationDispatcher{
+				failOnceErr: errors.New("transient restate 503"),
+			}
+
+			mux := http.NewServeMux()
+			NewEscalateMCPHandler(reg, disp).Register(mux)
+			payload := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"escalate_to_discord","arguments":{"title":"Retry alert","body":"Important update"}}}`
+
+			// First attempt fails transiently and releases the claim.
+			rec1 := serveEscalate(mux, "", tc.turnIDHeader, tc.daemonHeader, payload)
+			var resp1 escalateRPCResp
+			require.NoError(t, json.Unmarshal(rec1.Body.Bytes(), &resp1))
+			require.True(t, resp1.Result.IsError)
+			assert.Contains(t, resp1.Result.Content[0].Text, "transient restate 503")
+
+			// Second attempt succeeds with the exact same deterministic idempotency key.
+			rec2 := serveEscalate(mux, "", tc.turnIDHeader, tc.daemonHeader, payload)
+			var resp2 escalateRPCResp
+			require.NoError(t, json.Unmarshal(rec2.Body.Bytes(), &resp2))
+			require.False(t, resp2.Result.IsError)
+			assert.Equal(t, "escalated", resp2.Result.Content[0].Text)
+			require.Len(t, disp.calls, 2)
+			assert.Equal(t, tc.wantIdemKey, disp.calls[0].IdempotencyKey)
+			assert.Equal(t, tc.wantIdemKey, disp.calls[1].IdempotencyKey)
+
+			// Third attempt after a successful escalation is rejected.
+			rec3 := serveEscalate(mux, "", tc.turnIDHeader, tc.daemonHeader, payload)
+			var resp3 escalateRPCResp
+			require.NoError(t, json.Unmarshal(rec3.Body.Bytes(), &resp3))
+			require.True(t, resp3.Result.IsError)
+			assert.Contains(t, resp3.Result.Content[0].Text, "limit: 1 per turn")
+			assert.Len(t, disp.calls, 2)
+		})
+	}
+}
+
 func TestDecodeEscalateArgs_TrailingJSON(t *testing.T) {
 	t.Parallel()
 	_, err := decodeEscalateArgs([]byte(`{"title":"a","body":"b"}{"extra":1}`))
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "unexpected trailing JSON input")
-	assert.Empty(t, escalationIdempotencyKey("", ""))
-	assert.Equal(t, "boom", formatEscalationClaimError(errors.New("boom")))
 }

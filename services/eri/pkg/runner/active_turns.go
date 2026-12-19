@@ -199,6 +199,38 @@ func (r *ActiveTurnRegistry) ClaimEscalationByTurnID(turnID string) (targetID st
 	return "", ErrActiveTurnNotFound
 }
 
+// ReleaseEscalation resets the escalation claim for daemonID's active turn after a failed enqueue
+// so the caller can retry safely under the same deterministic idempotency key.
+func (r *ActiveTurnRegistry) ReleaseEscalation(daemonID string) {
+	if r == nil || daemonID == "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if e, ok := r.entries[daemonID]; ok {
+		e.escalated = false
+		r.entries[daemonID] = e
+	}
+}
+
+// ReleaseEscalationByTurnID resets the escalation claim for the active turn matching turnID after
+// a failed enqueue so the caller can retry safely under the same deterministic idempotency key.
+func (r *ActiveTurnRegistry) ReleaseEscalationByTurnID(turnID string) {
+	if r == nil || turnID == "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for daemonID, e := range r.entries {
+		if e.turn.TurnID != turnID {
+			continue
+		}
+		e.escalated = false
+		r.entries[daemonID] = e
+		return
+	}
+}
+
 // ToolSpan claims the execute_tool span behind an MCP request from daemonID (see
 // ToolSpanSource). With no source attached it returns false without waiting.
 func (r *ActiveTurnRegistry) ToolSpan(ctx context.Context, daemonID, server, tool, callID string) (trace.SpanContext, bool) {

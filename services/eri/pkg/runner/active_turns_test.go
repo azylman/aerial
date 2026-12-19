@@ -296,6 +296,25 @@ func TestActiveTurnRegistry_ClaimEscalation(t *testing.T) {
 	_, err = r.ClaimEscalationByTurnID("turn-1")
 	assert.ErrorIs(t, err, ErrAlreadyEscalated)
 
+	// ReleaseEscalation* guards on nil, empty, and unknown keys are safe no-ops.
+	nilReg.ReleaseEscalation("d-1")
+	nilReg.ReleaseEscalationByTurnID("turn-1")
+	r.ReleaseEscalation("")
+	r.ReleaseEscalationByTurnID("")
+	r.ReleaseEscalation("d-missing")
+	r.ReleaseEscalationByTurnID("turn-missing")
+
+	// Releasing by turn ID or daemon ID allows retrying the claim.
+	r.ReleaseEscalationByTurnID("turn-1")
+	target, err = r.ClaimEscalationByTurnID("turn-1")
+	require.NoError(t, err)
+	assert.Equal(t, "chan-123", target)
+	r.ReleaseEscalation("d-1")
+	target, turnID, err = r.ClaimEscalation("d-1")
+	require.NoError(t, err)
+	assert.Equal(t, "chan-123", target)
+	assert.Equal(t, "turn-1", turnID)
+
 	// Clearing and re-registering starts fresh.
 	r.Clear("d-1")
 	_, err = r.ClaimEscalationByTurnID("turn-1")

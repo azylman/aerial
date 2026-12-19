@@ -25,10 +25,12 @@ const (
 	maxEscalateBodyLen  = 16000
 )
 
-// EscalationTurns resolves active turns and atomically claims their single allowed escalation.
+// EscalationTurns resolves active turns and atomically claims or releases their single allowed escalation.
 type EscalationTurns interface {
 	ClaimEscalationByTurnID(turnID string) (targetID string, err error)
 	ClaimEscalation(daemonID string) (targetID, turnID string, err error)
+	ReleaseEscalationByTurnID(turnID string)
+	ReleaseEscalation(daemonID string)
 }
 
 // EscalationRequest carries a sanitized, taint-wrapped prompt bound to the active turn's TargetID.
@@ -172,6 +174,9 @@ func (h *EscalateMCPHandler) handleToolCall(r *http.Request, rawParams json.RawM
 		Prompt:         wrappedPrompt,
 		IdempotencyKey: escalationIdempotencyKey(turnID, r.Header.Get(env.DaemonHeader)),
 	}); err != nil {
+		// Release the claim so transient enqueue errors remain retryable; the
+		// deterministic IdempotencyKey deduplicates retries if Restate accepted the call.
+		h.releaseEscalation(r)
 		return "failed to enqueue escalation: " + err.Error(), true
 	}
 
@@ -206,14 +211,24 @@ func (h *EscalateMCPHandler) claimEscalation(r *http.Request) (targetID, turnID 
 	return "", "", runner.ErrActiveTurnNotFound
 }
 
+func (h *EscalateMCPHandler) releaseEscalation(r *http.Request) {
+	if h.turns == nil {
+		return
+	}
+	if hdrTurnID := strings.TrimSpace(r.Header.Get(HeaderAerialTurnID)); hdrTurnID != "" {
+		h.turns.ReleaseEscalationByTurnID(hdrTurnID)
+		return
+	}
+	if daemonID := strings.TrimSpace(r.Header.Get(env.DaemonHeader)); daemonID != "" {
+		h.turns.ReleaseEscalation(daemonID)
+	}
+}
+
 func escalationIdempotencyKey(turnID, daemonHeader string) string {
 	if trimmedTurnID := strings.TrimSpace(turnID); trimmedTurnID != "" {
 		return "escalate:" + trimmedTurnID
 	}
-	if daemonID := strings.TrimSpace(daemonHeader); daemonID != "" {
-		return "escalate:daemon:" + daemonID
-	}
-	return ""
+	return "escalate:daemon:" + strings.TrimSpace(daemonHeader)
 }
 
 func formatEscalationClaimError(err error) string {
