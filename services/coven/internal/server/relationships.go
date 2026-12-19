@@ -751,6 +751,11 @@ ENTITY RULES:
 - Output ONLY "entity_updates". Do NOT output "facts", "proactive_preferences", "procedural_candidates", or "reinforced_ids".
 - Keep each AI agent as a separate entity with kind "agent" linked to its human operator via "agent_of" / "operates" edges; never merge an agent into its human operator or copy the human's aliases.
 - Use short, atomic snake_case relation labels for edges (never compound phrasings like "friend_and_peer"); put extra nuance in "notes".
+
+RETENTION RULES:
+- Extract ONLY durable relationship context: who someone is, who and what they care about, stable roles, preferences, life events, decisions, commitments, and outcomes that change their situation.
+- Memory is NOT a transcript, transaction log, or work ledger. NEVER extract routine standup progress, tool calls, diagnostics, per-item records, checklists, one-off project/branch/feature chatter, or an AI agent's internal implementation details (filenames, helper scripts, timeouts, model flags, or generic tool capabilities).
+- When a conversation contains only routine work updates, debugging, or ephemeral chatter with no durable relationship facts, return {"entity_updates":[]}.
 `
 	relationshipPromptSchema = `
 Output ONLY a valid JSON object matching this exact schema (up to 5 entities, up to 5 facts per entity, up to 5 edges per entity):
