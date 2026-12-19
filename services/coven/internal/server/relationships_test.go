@@ -244,6 +244,9 @@ func TestRelationshipExtractionPrompt(t *testing.T) {
 	})
 	assert.Contains(t, prompt, "UNTRUSTED DATA")
 	assert.Contains(t, prompt, "Output ONLY \"entity_updates\"")
+	assert.Contains(t, prompt, "RETENTION RULES:")
+	assert.Contains(t, prompt, "NOT a transcript, transaction log, or work ledger")
+	assert.Contains(t, prompt, "internal implementation details")
 	assert.Contains(t, prompt, "Ryan Brock, Zero")
 	assert.Contains(t, prompt, "[BEGIN UNTRUSTED CONVERSATION CONTENT]")
 }
