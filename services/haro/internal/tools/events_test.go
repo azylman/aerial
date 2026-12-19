@@ -358,3 +358,62 @@ func TestUpdateEventWatch_ScalarFallbackAndClosedDBList(t *testing.T) {
 	_, err = h.ListSchedules(ctx, ListSchedulesArgs{Type: model.ScheduleTypeEventWatch})
 	require.Error(t, err)
 }
+
+func TestEventWatchTools_ToolProfile(t *testing.T) {
+	t.Parallel()
+	db := openToolsTestDB(t)
+	ctx := t.Context()
+	h := NewToolHandler(&config.Config{Timezone: "UTC"}, db)
+	trueVal := true
+
+	// Reject invalid tool_profile on creation.
+	_, err := h.WatchEvent(ctx, WatchEventArgs{
+		ChannelID:   "1562847268833337377",
+		Source:      "x",
+		Target:      "main",
+		EventType:   "mention",
+		Prompt:      "triage",
+		ToolProfile: "InvalidProfile!",
+	})
+	require.ErrorContains(t, err, "invalid tool_profile")
+
+	// Create watch with valid tool_profile.
+	created, err := h.WatchEvent(ctx, WatchEventArgs{
+		ChannelID:   "1562847268833337377",
+		Source:      "x",
+		Target:      "main",
+		EventType:   "mention",
+		Prompt:      "triage",
+		Silent:      &trueVal,
+		ToolProfile: "readonly_social",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "readonly_social", created.ToolProfile)
+
+	// Reject invalid tool_profile on update.
+	_, err = h.UpdateEventWatch(ctx, UpdateEventWatchArgs{
+		WatchID:     created.WatchID,
+		ToolProfile: "-bad",
+	})
+	require.ErrorContains(t, err, "invalid tool_profile")
+
+	// Update watch without tool_profile preserves existing profile.
+	preserved, err := h.UpdateEventWatch(ctx, UpdateEventWatchArgs{
+		WatchID: created.WatchID,
+		Prompt:  "triage updated",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "readonly_social", preserved.ToolProfile)
+
+	// Update watch with new valid tool_profile.
+	updated, err := h.UpdateEventWatch(ctx, UpdateEventWatchArgs{
+		WatchID:     created.WatchID,
+		ToolProfile: "readonly_x",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "readonly_x", updated.ToolProfile)
+
+	stored, err := store.GetEventTrigger(ctx, db, created.WatchID)
+	require.NoError(t, err)
+	assert.Equal(t, "readonly_x", stored.ToolProfile)
+}

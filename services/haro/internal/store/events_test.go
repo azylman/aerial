@@ -571,3 +571,46 @@ func TestConsumeEventTrigger(t *testing.T) {
 		})
 	}
 }
+
+func TestEventTrigger_ToolProfileRoundTrip(t *testing.T) {
+	t.Parallel()
+	db := openStoreTestDB(t)
+	ctx := t.Context()
+	now := time.Now().UTC()
+
+	trig := model.EventTrigger{
+		ID:          "et-profile-1",
+		Agent:       "aerial",
+		ChannelID:   "1562847268833337377",
+		Source:      "x",
+		Target:      "main",
+		EventType:   "mention",
+		Prompt:      "triage mention",
+		Effort:      model.EffortLow,
+		CreatedAt:   now,
+		Persistent:  true,
+		Silent:      true,
+		ToolProfile: " readonly_social ",
+	}
+	require.NoError(t, InsertEventTrigger(ctx, db, trig))
+
+	got, err := GetEventTrigger(ctx, db, "et-profile-1")
+	require.NoError(t, err)
+	assert.Equal(t, "readonly_social", got.ToolProfile)
+
+	listed, err := ListEventTriggers(ctx, db, "1562847268833337377", "aerial")
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	assert.Equal(t, "readonly_social", listed[0].ToolProfile)
+
+	matched, err := QueryMatchingEventTriggers(ctx, db, "x", []string{"main"}, "mention")
+	require.NoError(t, err)
+	require.Len(t, matched, 1)
+	assert.Equal(t, "readonly_social", matched[0].ToolProfile)
+
+	got.ToolProfile = "triage-v2"
+	require.NoError(t, UpdateEventTrigger(ctx, db, *got))
+	updated, err := GetEventTrigger(ctx, db, "et-profile-1")
+	require.NoError(t, err)
+	assert.Equal(t, "triage-v2", updated.ToolProfile)
+}
