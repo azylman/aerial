@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"log/slog"
 	"maps"
 	"net/http"
 	"time"
@@ -457,68 +456,41 @@ func (b *CovenRelationshipsBackfill) processBatch(
 		threadFailures: maps.Clone(state.ThreadFailures),
 	}
 
+	cfg := relGroupStepConfig{
+		stack:       stack,
+		timeout:     b.extractTimeout(),
+		extractSpan: "coven.relationships_backfill.extract_thread",
+		extractStep: "rel-backfill-extract-thread",
+		upsertSpan:  "coven.relationships_backfill.upsert_entities",
+		upsertStep:  "rel-backfill-upsert-entities",
+		logPrefix:   "[coven-relationships-backfill]",
+	}
+
 	for _, group := range groups {
 		failCount := out.threadFailures[group.ThreadID]
 		llmKey := relationshipBackfillLLMKey(stack, state.RunID, group.ThreadID, group.MaxRowID, out.rlAttempt, failCount)
-		extractRes, extractErr := restatekit.RunInSpan(ctx, "coven.relationships_backfill.extract_thread", func(stepCtx context.Context, _ restate.RunContext) (relationshipExtractResult, error) {
-			return extractThreadRelationships(stepCtx, b.worker.store, b.worker.llmClient, b.extractTimeout(), llmKey, group), nil
-		}, restate.WithName("rel-backfill-extract-thread"))
-		if extractErr != nil {
+		status, reason, stepErr := extractAndUpsertRelationshipGroup(ctx, b.worker, cfg, group, llmKey)
+		if stepErr != nil {
 			out.firstBlockedRowID = group.EarliestRowID
-			out.stepErr = extractErr
+			out.stepErr = stepErr
 			return out
 		}
-		if extractRes.RateLimited {
+		switch status {
+		case relGroupRateLimited:
 			out.rlAttempt++
 			out.rateLimited = true
 			out.firstBlockedRowID = group.EarliestRowID
 			return out
-		}
-		if extractRes.Failed {
-			if out.recordFailure(stack, group.ThreadID, "extract_failed", group.EarliestRowID) {
+		case relGroupFailed:
+			if out.recordFailure(stack, group.ThreadID, reason, group.EarliestRowID) {
 				return out
 			}
-			continue
-		}
-		if extractRes.Skipped {
+		case relGroupSkipped:
 			out.clearFailure(group.ThreadID)
-			continue
-		}
-
-		graphUpdate := buildUntrustedEntityGraphUpdate(group.ThreadID, stack, extractRes.EntityUpdates)
-		if len(graphUpdate.Entities) == 0 {
+		case relGroupOK:
 			out.clearFailure(group.ThreadID)
 			out.threadsProcessed++
-			continue
 		}
-
-		upserted, upsertErr := restatekit.RunInSpan(ctx, "coven.relationships_backfill.upsert_entities", func(stepCtx context.Context, _ restate.RunContext) (bool, error) {
-			embedEntityGraphFacts(stepCtx, b.worker.ollama, &graphUpdate)
-			dbCtx, cancel := context.WithTimeout(stepCtx, relationshipsDBTimeout)
-			defer cancel()
-			if err := b.worker.store.UpsertEntityGraph(dbCtx, graphUpdate); err != nil {
-				classified := classifyExtractError(oops.In(errDomain).With("thread_id", group.ThreadID).Wrapf(err, "failed to upsert untrusted entity graph"))
-				if restate.IsTerminalError(classified) {
-					slog.ErrorContext(stepCtx, "[coven-relationships-backfill] terminal error upserting entity graph; recording failure", "thread_id", group.ThreadID, "error", err)
-					return false, nil
-				}
-				return false, classified
-			}
-			return true, nil
-		}, restate.WithName("rel-backfill-upsert-entities"))
-		if upsertErr != nil {
-			out.firstBlockedRowID = group.EarliestRowID
-			out.stepErr = upsertErr
-			return out
-		}
-		if !upserted {
-			if out.recordFailure(stack, group.ThreadID, "terminal_upsert", group.EarliestRowID) {
-				return out
-			}
-			continue
-		}
-		out.clearFailure(group.ThreadID)
-		out.threadsProcessed++
 	}
 	return out
 }

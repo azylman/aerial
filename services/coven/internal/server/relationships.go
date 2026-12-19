@@ -379,74 +379,119 @@ func (o *relationshipBatchOutcome) handleFailure(stack, threadID, reason string,
 	return true
 }
 
+type relGroupStepConfig struct {
+	stack       string
+	timeout     time.Duration
+	extractSpan string
+	extractStep string
+	upsertSpan  string
+	upsertStep  string
+	logPrefix   string
+}
+
+type relGroupStatus int
+
+const (
+	relGroupOK relGroupStatus = iota
+	relGroupSkipped
+	relGroupRateLimited
+	relGroupFailed
+)
+
+func extractAndUpsertRelationshipGroup(
+	ctx restate.ObjectContext,
+	w *Worker,
+	cfg relGroupStepConfig,
+	group relationshipThreadGroup,
+	llmKey string,
+) (relGroupStatus, string, error) {
+	extractRes, extractErr := restatekit.RunInSpan(ctx, cfg.extractSpan, func(stepCtx context.Context, _ restate.RunContext) (relationshipExtractResult, error) {
+		return extractThreadRelationships(stepCtx, w.store, w.llmClient, cfg.timeout, llmKey, group), nil
+	}, restate.WithName(cfg.extractStep))
+	if extractErr != nil {
+		return relGroupFailed, "", extractErr
+	}
+	if extractRes.RateLimited {
+		return relGroupRateLimited, "", nil
+	}
+	if extractRes.Failed {
+		return relGroupFailed, "extract_failed", nil
+	}
+	if extractRes.Skipped {
+		return relGroupSkipped, "", nil
+	}
+
+	graphUpdate := buildUntrustedEntityGraphUpdate(group.ThreadID, cfg.stack, extractRes.EntityUpdates)
+	if len(graphUpdate.Entities) == 0 {
+		return relGroupOK, "", nil
+	}
+
+	upserted, upsertErr := upsertUntrustedEntityGraphStep(
+		ctx, w, cfg.upsertSpan, cfg.upsertStep, cfg.logPrefix, cfg.stack, group.ThreadID, graphUpdate,
+	)
+	if upsertErr != nil {
+		return relGroupFailed, "", upsertErr
+	}
+	if !upserted {
+		return relGroupFailed, "terminal_upsert", nil
+	}
+	return relGroupOK, "", nil
+}
+
 func (r *CovenRelationships) processThreadGroups(ctx restate.ObjectContext, stack string, groups []relationshipThreadGroup, state relationshipAttemptState) relationshipBatchOutcome {
 	out := relationshipBatchOutcome{attemptState: cloneAttemptState(state)}
+	cfg := relGroupStepConfig{
+		stack:       stack,
+		timeout:     r.worker.extractTimeout,
+		extractSpan: "coven.relationships.extract_thread",
+		extractStep: "extract-thread-relationships",
+		upsertSpan:  "coven.relationships.upsert_entities",
+		upsertStep:  "upsert-relationship-entities",
+		logPrefix:   "[coven-relationships]",
+	}
 	for _, group := range groups {
 		failCount := out.attemptState.ThreadFailures[group.ThreadID]
 		llmKey := relationshipLLMKey(stack, group.ThreadID, group.MaxRowID, out.attemptState.RLAttempt, failCount)
-		extractRes, extractErr := restatekit.RunInSpan(ctx, "coven.relationships.extract_thread", func(stepCtx context.Context, _ restate.RunContext) (relationshipExtractResult, error) {
-			return extractThreadRelationships(stepCtx, r.worker.store, r.worker.llmClient, r.worker.extractTimeout, llmKey, group), nil
-		}, restate.WithName("extract-thread-relationships"))
-		if extractErr != nil {
+		status, reason, stepErr := extractAndUpsertRelationshipGroup(ctx, r.worker, cfg, group, llmKey)
+		if stepErr != nil {
 			out.firstBlockedRowID = group.EarliestRowID
-			out.stepErr = extractErr
+			out.stepErr = stepErr
 			return out
 		}
-		if extractRes.RateLimited {
+		switch status {
+		case relGroupRateLimited:
 			out.attemptState.RLAttempt++
 			out.stateDirty = true
 			out.firstBlockedRowID = group.EarliestRowID
 			return out
-		}
-		if extractRes.Failed {
-			if out.handleFailure(stack, group.ThreadID, "extract_failed", group.EarliestRowID) {
+		case relGroupFailed:
+			if out.handleFailure(stack, group.ThreadID, reason, group.EarliestRowID) {
 				return out
 			}
-			continue
-		}
-		if extractRes.Skipped {
+		default:
 			out.markSuccess(group.ThreadID)
-			continue
 		}
-
-		graphUpdate := buildUntrustedEntityGraphUpdate(group.ThreadID, stack, extractRes.EntityUpdates)
-		if len(graphUpdate.Entities) == 0 {
-			out.markSuccess(group.ThreadID)
-			continue
-		}
-
-		upserted, upsertErr := r.upsertRelationshipEntitiesStep(ctx, group.ThreadID, graphUpdate)
-		if upsertErr != nil {
-			out.firstBlockedRowID = group.EarliestRowID
-			out.stepErr = upsertErr
-			return out
-		}
-		if !upserted {
-			if out.handleFailure(stack, group.ThreadID, "terminal_upsert", group.EarliestRowID) {
-				return out
-			}
-			continue
-		}
-		out.markSuccess(group.ThreadID)
 	}
 	return out
 }
 
-func (r *CovenRelationships) upsertRelationshipEntitiesStep(ctx restate.ObjectContext, threadID string, graphUpdate store.EntityGraphUpdate) (bool, error) {
-	return restatekit.RunInSpan(ctx, "coven.relationships.upsert_entities", func(stepCtx context.Context, _ restate.RunContext) (bool, error) {
-		embedEntityGraphFacts(stepCtx, r.worker.ollama, &graphUpdate)
-		dbCtx, cancel := context.WithTimeout(stepCtx, relationshipsDBTimeout)
-		defer cancel()
-		if err := r.worker.store.UpsertEntityGraph(dbCtx, graphUpdate); err != nil {
+func upsertUntrustedEntityGraphStep(
+	ctx restate.ObjectContext,
+	w *Worker,
+	spanName, stepName, logPrefix, stack, threadID string,
+	graphUpdate store.EntityGraphUpdate,
+) (bool, error) {
+	return restatekit.RunInSpan(ctx, spanName, func(stepCtx context.Context, _ restate.RunContext) (bool, error) {
+		if err := upsertAndReconcileEntityGraph(stepCtx, w.store, w.ollama, w.llmClient, graphUpdate, stack); err != nil {
 			classified := classifyExtractError(oops.In(errDomain).With("thread_id", threadID).Wrapf(err, "failed to upsert untrusted entity graph"))
 			if restate.IsTerminalError(classified) {
-				slog.ErrorContext(stepCtx, "[coven-relationships] terminal error upserting entity graph; recording failure", "thread_id", threadID, "error", err)
+				slog.ErrorContext(stepCtx, logPrefix+" terminal error upserting entity graph; recording failure", "thread_id", threadID, "error", err)
 				return false, nil
 			}
 			return false, classified
 		}
 		return true, nil
-	}, restate.WithName("upsert-relationship-entities"))
+	}, restate.WithName(stepName))
 }
 
 func scheduleNextRelationshipTick(ctx restate.ObjectContext, stack string, interval time.Duration) error {
@@ -706,6 +751,11 @@ ENTITY RULES:
 - Output ONLY "entity_updates". Do NOT output "facts", "proactive_preferences", "procedural_candidates", or "reinforced_ids".
 - Keep each AI agent as a separate entity with kind "agent" linked to its human operator via "agent_of" / "operates" edges; never merge an agent into its human operator or copy the human's aliases.
 - Use short, atomic snake_case relation labels for edges (never compound phrasings like "friend_and_peer"); put extra nuance in "notes".
+
+RETENTION RULES:
+- Extract ONLY durable relationship context: who someone is, who and what they care about, stable roles, preferences, life events, decisions, commitments, and outcomes that change their situation.
+- Memory is NOT a transcript, transaction log, or work ledger. NEVER extract routine standup progress, tool calls, diagnostics, per-item records, checklists, one-off project/branch/feature chatter, or an AI agent's internal implementation details (filenames, helper scripts, timeouts, model flags, or generic tool capabilities).
+- When a conversation contains only routine work updates, debugging, or ephemeral chatter with no durable relationship facts, return {"entity_updates":[]}.
 `
 	relationshipPromptSchema = `
 Output ONLY a valid JSON object matching this exact schema (up to 5 entities, up to 5 facts per entity, up to 5 edges per entity):

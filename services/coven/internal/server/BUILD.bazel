@@ -86,6 +86,7 @@ go_test(
         "instructions_test.go",
         "memory_test.go",
         "procedural_test.go",
+        "reconcile_test.go",
         "relationships_backfill_test.go",
         "relationships_integration_test.go",
         "relationships_test.go",

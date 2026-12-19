@@ -1236,32 +1236,6 @@ type haroPreferenceRequest struct {
 	Active   bool   `json:"active"`
 }
 
-func embedEntityGraphFacts(ctx context.Context, ollama store.OllamaClient, update *store.EntityGraphUpdate) {
-	if ollama == nil || update == nil || len(update.Facts) == 0 {
-		return
-	}
-	for i := range update.Facts {
-		ef := &update.Facts[i]
-		if len(ef.Embedding) == store.ExpectedEmbeddingDim {
-			continue
-		}
-		factText := strings.TrimSpace(ef.FactText)
-		if factText == "" {
-			continue
-		}
-		vec, err := ollama.GenerateEmbedding(ctx, factText, false, 1)
-		if err != nil {
-			slog.WarnContext(ctx, "[Memory] Failed to embed entity fact; storing without embedding", "entity", ef.EntityName, "error", err)
-			continue
-		}
-		if len(vec) != store.ExpectedEmbeddingDim {
-			slog.WarnContext(ctx, "[Memory] Entity fact embedding has unexpected dimension; storing without embedding", "entity", ef.EntityName, "got_dim", len(vec), "expected_dim", store.ExpectedEmbeddingDim)
-			continue
-		}
-		ef.Embedding = vec
-	}
-}
-
 func buildEntityGraphUpdate(threadID, agent string, updates []ExtractedEntityUpdate) store.EntityGraphUpdate {
 	var graphUpdate store.EntityGraphUpdate
 	trimmedThread := strings.TrimSpace(threadID)
@@ -1296,6 +1270,9 @@ func buildEntityGraphUpdate(threadID, agent string, updates []ExtractedEntityUpd
 			if factText == "" {
 				continue
 			}
+			if admit, _ := EvaluateCandidateAdmission(ExtractedFactItem{FactText: factText}); !admit {
+				continue
+			}
 			graphUpdate.Facts = append(graphUpdate.Facts, store.EntityFactUpsertInput{
 				EntityName:     name,
 				FactText:       factText,
@@ -1306,7 +1283,26 @@ func buildEntityGraphUpdate(threadID, agent string, updates []ExtractedEntityUpd
 	return graphUpdate
 }
 
-func applyExtractedEntityUpdates(ctx context.Context, s store.Store, ollama store.OllamaClient, threadID, agent string, updates []ExtractedEntityUpdate) error {
+func upsertAndReconcileEntityGraph(ctx context.Context, s store.Store, ollama store.OllamaClient, llmFunc LLMClientFunc, graphUpdate store.EntityGraphUpdate, agent string) error {
+	if s == nil {
+		return nil
+	}
+	if len(graphUpdate.Entities) > 0 || len(graphUpdate.Edges) > 0 {
+		nodesAndEdges := graphUpdate
+		nodesAndEdges.Facts = nil
+		if err := s.UpsertEntityGraph(ctx, nodesAndEdges); err != nil {
+			return oops.In(errDomain).Wrapf(err, "failed to upsert extracted entity graph")
+		}
+	}
+	for _, ef := range graphUpdate.Facts {
+		if err := reconcileEntityFact(ctx, s, ollama, llmFunc, ef, agent, graphUpdate.UntrustedSource); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func applyExtractedEntityUpdates(ctx context.Context, s store.Store, ollama store.OllamaClient, llmFunc LLMClientFunc, threadID, agent string, updates []ExtractedEntityUpdate) error {
 	if s == nil || len(updates) == 0 {
 		return nil
 	}
@@ -1314,11 +1310,7 @@ func applyExtractedEntityUpdates(ctx context.Context, s store.Store, ollama stor
 	if len(graphUpdate.Entities) == 0 {
 		return nil
 	}
-	embedEntityGraphFacts(ctx, ollama, &graphUpdate)
-	if err := s.UpsertEntityGraph(ctx, graphUpdate); err != nil {
-		return oops.In(errDomain).Wrapf(err, "failed to upsert extracted entity graph")
-	}
-	return nil
+	return upsertAndReconcileEntityGraph(ctx, s, ollama, llmFunc, graphUpdate, agent)
 }
 
 func pushExtractedProactivePreferences(ctx context.Context, httpClient *http.Client, haroURL, agent string, prefs []ExtractedProactivePref) error {
