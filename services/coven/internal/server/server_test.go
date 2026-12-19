@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	restate "github.com/restatedev/sdk-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -114,6 +115,7 @@ func TestServer_Routes_ExtractorRole(t *testing.T) {
 		{name: "ExtractorMetrics", method: http.MethodGet, path: "/metrics", wantStatus: http.StatusOK, wantSubstr: "coven_facts_total"},
 		{name: "ExtractorAdminExtract", method: http.MethodPost, path: "/admin/extract?thread_id=th-1", wantStatus: http.StatusOK, wantSubstr: `{"status":"ok"}`},
 		{name: "ExtractorAdminEmailBackfillBlocked", method: http.MethodGet, path: "/admin/email-backfill", wantStatus: http.StatusNotFound},
+		{name: "ExtractorAdminRelationshipsBackfillBlocked", method: http.MethodGet, path: "/admin/relationships-backfill", wantStatus: http.StatusNotFound},
 		{name: "ExtractorFactsBlocked", method: http.MethodGet, path: "/facts", wantStatus: http.StatusNotFound},
 		{name: "ExtractorAlignmentBlocked", method: http.MethodGet, path: "/alignment/active", wantStatus: http.StatusNotFound},
 		{name: "ExtractorIdeasBlocked", method: http.MethodGet, path: "/ideas", wantStatus: http.StatusNotFound},
@@ -819,7 +821,8 @@ func TestServer_AdminEmailBackfill_MethodsAndHooks(t *testing.T) {
 	assert.Equal(t, http.StatusMethodNotAllowed, putRec.Code)
 }
 
-func TestServer_AdminEmailBackfill_RBAC(t *testing.T) {
+func assertAdminBackfillRBAC(t *testing.T, path string) {
+	t.Helper()
 	tests := []struct {
 		name       string
 		method     string
@@ -850,13 +853,179 @@ func TestServer_AdminEmailBackfill_RBAC(t *testing.T) {
 				Status: func(_ context.Context) (EmailBackfillStatus, error) { return EmailBackfillStatus{}, nil },
 				Cancel: func(_ context.Context, _ string) (EmailBackfillStatus, error) { return EmailBackfillStatus{}, nil },
 			})
-			req := httptest.NewRequest(tc.method, "/admin/email-backfill", http.NoBody)
+			srv.SetRelationshipBackfillHooks(RelationshipBackfillHooks{
+				Start: func(_ context.Context, _ StartRelationshipBackfillRequest, _ string) (RelationshipBackfillState, error) {
+					return RelationshipBackfillState{}, nil
+				},
+				Status: func(_ context.Context) (RelationshipBackfillState, error) { return RelationshipBackfillState{}, nil },
+				Cancel: func(_ context.Context, _ string) (RelationshipBackfillState, error) {
+					return RelationshipBackfillState{}, nil
+				},
+			})
+			req := httptest.NewRequest(tc.method, path, http.NoBody)
 			req.Header.Set("Authorization", "Bearer valid-token")
 			rec := httptest.NewRecorder()
 			srv.Routes().ServeHTTP(rec, req)
 			assert.Equal(t, tc.wantStatus, rec.Code, "body: %s", rec.Body.String())
 		})
 	}
+}
+
+func TestServer_AdminEmailBackfill_RBAC(t *testing.T) {
+	assertAdminBackfillRBAC(t, "/admin/email-backfill")
+}
+
+func TestServer_AdminRelationshipsBackfill_RBAC(t *testing.T) {
+	assertAdminBackfillRBAC(t, "/admin/relationships-backfill")
+}
+
+func TestServer_AdminRelationshipsBackfill(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	h := NewToolHandler(&config.Config{}, s, &MockOllamaClient{embedding: testEmbedding(1.0)})
+	srv := NewServer(h, nil)
+	routes := srv.Routes()
+
+	// Unconfigured hooks return 503.
+	for _, method := range []string{http.MethodPost, http.MethodGet, http.MethodDelete} {
+		req := httptest.NewRequest(method, "/admin/relationships-backfill", http.NoBody)
+		rec := httptest.NewRecorder()
+		routes.ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code, "method=%s body=%s", method, rec.Body.String())
+	}
+
+	var gotStartReq StartRelationshipBackfillRequest
+	var gotStartReqID string
+	var gotCancelReqID string
+	startCalled := false
+	srv.SetRelationshipBackfillHooks(RelationshipBackfillHooks{
+		Start: func(_ context.Context, req StartRelationshipBackfillRequest, requestID string) (RelationshipBackfillState, error) {
+			startCalled = true
+			gotStartReq = req
+			gotStartReqID = requestID
+			return RelationshipBackfillState{RunID: "rb-1", Active: true, AfterRowID: req.AfterRowID, EndRowID: req.EndRowID, CursorRowID: req.AfterRowID}, nil
+		},
+		Status: func(_ context.Context) (RelationshipBackfillState, error) {
+			return RelationshipBackfillState{RunID: "rb-1", Active: true, EndRowID: 100, CursorRowID: 42}, nil
+		},
+		Cancel: func(_ context.Context, requestID string) (RelationshipBackfillState, error) {
+			gotCancelReqID = requestID
+			return RelationshipBackfillState{RunID: "rb-1", Active: false}, nil
+		},
+	})
+	routes = srv.Routes()
+
+	// Invalid JSON returns 400 without calling hook.
+	badReq := httptest.NewRequest(http.MethodPost, "/admin/relationships-backfill", strings.NewReader(`{not-json`))
+	badRec := httptest.NewRecorder()
+	routes.ServeHTTP(badRec, badReq)
+	require.Equal(t, http.StatusBadRequest, badRec.Code)
+	assert.False(t, startCalled)
+
+	// Out-of-bounds params fast-fail 400 without calling hook.
+	for _, body := range []string{
+		`{"after_row_id":-1}`,
+		`{"after_row_id":10,"end_row_id":10}`,
+		`{"max_threads_per_batch":26}`,
+		`{"max_messages_per_batch":5}`,
+		`{"pace_seconds":1}`,
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/admin/relationships-backfill", strings.NewReader(body))
+		rec := httptest.NewRecorder()
+		routes.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusBadRequest, rec.Code, "body=%s resp=%s", body, rec.Body.String())
+		assert.False(t, startCalled)
+	}
+
+	// POST starts backfill with X-Request-ID.
+	postReq := httptest.NewRequest(http.MethodPost, "/admin/relationships-backfill", strings.NewReader(`{"after_row_id":5,"end_row_id":100,"max_threads_per_batch":4,"max_messages_per_batch":50,"pace_seconds":20}`))
+	postReq.Header.Set("X-Request-ID", "req-rb-start-1")
+	postRec := httptest.NewRecorder()
+	routes.ServeHTTP(postRec, postReq)
+	require.Equal(t, http.StatusOK, postRec.Code, "body: %s", postRec.Body.String())
+	assert.True(t, startCalled)
+	assert.Equal(t, int64(5), gotStartReq.AfterRowID)
+	assert.Equal(t, int64(100), gotStartReq.EndRowID)
+	assert.Equal(t, "req-rb-start-1", gotStartReqID)
+
+	// GET returns status.
+	getReq := httptest.NewRequest(http.MethodGet, "/admin/relationships-backfill", http.NoBody)
+	getRec := httptest.NewRecorder()
+	routes.ServeHTTP(getRec, getReq)
+	require.Equal(t, http.StatusOK, getRec.Code)
+	assert.Contains(t, getRec.Body.String(), `"cursor_row_id":42`)
+
+	// DELETE cancels backfill with X-Request-ID.
+	delReq := httptest.NewRequest(http.MethodDelete, "/admin/relationships-backfill", http.NoBody)
+	delReq.Header.Set("X-Request-ID", "req-rb-cancel-1")
+	delRec := httptest.NewRecorder()
+	routes.ServeHTTP(delRec, delReq)
+	require.Equal(t, http.StatusOK, delRec.Code)
+	assert.Equal(t, "req-rb-cancel-1", gotCancelReqID)
+	assert.Contains(t, delRec.Body.String(), `"active":false`)
+
+	// Unsupported method returns 405.
+	putReq := httptest.NewRequest(http.MethodPut, "/admin/relationships-backfill", http.NoBody)
+	putRec := httptest.NewRecorder()
+	routes.ServeHTTP(putRec, putReq)
+	assert.Equal(t, http.StatusMethodNotAllowed, putRec.Code)
+}
+
+func TestServer_AdminRelationshipsBackfill_ErrorMapping(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		statusCode int
+		wantStatus int
+	}{
+		{name: "ingress_400", statusCode: http.StatusBadRequest, wantStatus: http.StatusBadRequest},
+		{name: "ingress_404", statusCode: http.StatusNotFound, wantStatus: http.StatusNotFound},
+		{name: "ingress_412", statusCode: http.StatusPreconditionFailed, wantStatus: http.StatusPreconditionFailed},
+		{name: "ingress_503_maps_500", statusCode: http.StatusServiceUnavailable, wantStatus: http.StatusInternalServerError},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			mockRestate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.statusCode)
+				_, writeErr := fmt.Fprintf(w, `{"message":"boom %d"}`, tc.statusCode)
+				assert.NoError(t, writeErr)
+			}))
+			defer mockRestate.Close()
+
+			cfg := &config.Config{Stack: "aerial", RestateIngressURL: mockRestate.URL}
+			worker := NewWorker(WorkerConfig{Stack: "aerial", RestateIngressURL: mockRestate.URL, HTTPClient: mockRestate.Client()})
+			srv := NewServer(NewToolHandler(cfg, newTestStore(t), &MockOllamaClient{embedding: testEmbedding(1.0)}), nil)
+			srv.SetRelationshipBackfillHooks(newRelationshipBackfillHooks(cfg, worker))
+
+			req := httptest.NewRequest(http.MethodPost, "/admin/relationships-backfill", strings.NewReader(`{"end_row_id":10}`))
+			rec := httptest.NewRecorder()
+			srv.Routes().ServeHTTP(rec, req)
+			require.Equal(t, tc.wantStatus, rec.Code, "body: %s", rec.Body.String())
+		})
+	}
+
+	// Terminal error codes returned directly by hooks also map to matching HTTP status codes.
+	for _, code := range []int{http.StatusBadRequest, http.StatusNotFound, http.StatusPreconditionFailed} {
+		assert.Equal(t, code, restateHTTPStatus(restate.ToTerminalError(errors.New("terminal"), restate.WithErrorCode(restate.Code(code)))))
+	}
+	assert.Equal(t, http.StatusInternalServerError, restateHTTPStatus(errors.New("plain error")))
+
+	// GET status error maps Restate terminal code through serveRelationshipBackfillAction.
+	srvErr := NewServer(NewToolHandler(&config.Config{}, newTestStore(t), &MockOllamaClient{embedding: testEmbedding(1.0)}), nil)
+	srvErr.SetRelationshipBackfillHooks(RelationshipBackfillHooks{
+		Status: func(_ context.Context) (RelationshipBackfillState, error) {
+			return RelationshipBackfillState{}, restate.ToTerminalError(errors.New("missing"), restate.WithErrorCode(http.StatusNotFound))
+		},
+	})
+	getReq := httptest.NewRequest(http.MethodGet, "/admin/relationships-backfill", http.NoBody)
+	getRec := httptest.NewRecorder()
+	srvErr.Routes().ServeHTTP(getRec, getReq)
+	assert.Equal(t, http.StatusNotFound, getRec.Code)
 }
 
 func TestServer_AdminConsolidateEdges_UsesConfiguredLLMClient(t *testing.T) {

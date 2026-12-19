@@ -257,7 +257,7 @@ func initCovenJetStreamWithFactory(ctx context.Context, worker *Worker, natsURL 
 }
 
 // NewRestateServer binds the Coven Virtual Objects and returns a Restate server.
-func NewRestateServer(thread *CovenThread, dreamer *CovenDreamer, backfill *CovenEmailBackfill, relationships *CovenRelationships) *restateserver.Restate {
+func NewRestateServer(thread *CovenThread, dreamer *CovenDreamer, backfill *CovenEmailBackfill, relationships *CovenRelationships, relBackfill *CovenRelationshipsBackfill) *restateserver.Restate {
 	tenMin := []restate.ServiceDefinitionOption{
 		restate.WithInactivityTimeout(10 * time.Minute),
 		restate.WithAbortTimeout(10 * time.Minute),
@@ -279,14 +279,17 @@ func NewRestateServer(thread *CovenThread, dreamer *CovenDreamer, backfill *Cove
 	if relationships != nil {
 		srv = srv.Bind(restate.Reflect(relationships, oneHour...))
 	}
+	if relBackfill != nil {
+		srv = srv.Bind(restate.Reflect(relBackfill, oneHour...))
+	}
 	if backfill != nil {
 		srv = srv.Bind(restate.Reflect(backfill, tenMin...))
 	}
 	return srv
 }
 
-func startRestateServer(ctx context.Context, cfg *config.Config, thread *CovenThread, dreamer *CovenDreamer, backfill *CovenEmailBackfill, relationships *CovenRelationships) (net.Listener, *http.Server, <-chan error, error) {
-	restateSrv := NewRestateServer(thread, dreamer, backfill, relationships)
+func startRestateServer(ctx context.Context, cfg *config.Config, thread *CovenThread, dreamer *CovenDreamer, backfill *CovenEmailBackfill, relationships *CovenRelationships, relBackfill *CovenRelationshipsBackfill) (net.Listener, *http.Server, <-chan error, error) {
+	restateSrv := NewRestateServer(thread, dreamer, backfill, relationships, relBackfill)
 	restateHandler, err := restateSrv.Handler()
 	if err != nil {
 		return nil, nil, nil, oops.In(errDomain).Wrapf(err, "create restate handler")
@@ -384,35 +387,76 @@ func adminBackfillIdempotencyKey(action, stack, requestID string) string {
 	return fmt.Sprintf("admin:email-backfill:%s:%s:%s", action, config.NormalizeStack(stack), requestID)
 }
 
+func adminRelBackfillIdempotencyKey(action, stack, requestID string) string {
+	requestID = strings.TrimSpace(requestID)
+	if requestID == "" {
+		return ""
+	}
+	return fmt.Sprintf("admin:relationships-backfill:%s:%s:%s", action, config.NormalizeStack(stack), requestID)
+}
+
+func restateIngressClient(cleanIngress string, worker *Worker) *ingress.Client {
+	var client *http.Client
+	if worker != nil {
+		client = worker.HTTPClient()
+	}
+	return ingress.NewClient(cleanIngress, ingress.WithHttpClient(tracing.Client(client)))
+}
+
+type restateBackfillClient[StartReq, StatusReq, CancelReq, Resp any] struct {
+	serviceName string
+	keyPrefix   string
+	stack       string
+	ingressURL  string
+	worker      *Worker
+}
+
+func (c restateBackfillClient[StartReq, StatusReq, CancelReq, Resp]) client() *ingress.Client {
+	return restateIngressClient(c.ingressURL, c.worker)
+}
+
+func (c restateBackfillClient[StartReq, StatusReq, CancelReq, Resp]) requestOpts(action, requestID string) []ingress.RequestOption {
+	requestID = strings.TrimSpace(requestID)
+	if requestID == "" {
+		return nil
+	}
+	return []ingress.RequestOption{restate.WithIdempotencyKey(fmt.Sprintf("%s:%s:%s:%s", c.keyPrefix, action, config.NormalizeStack(c.stack), requestID))}
+}
+
+func (c restateBackfillClient[StartReq, StatusReq, CancelReq, Resp]) start(ctx context.Context, req StartReq, requestID string) (Resp, error) {
+	return ingress.Object[StartReq, Resp](c.client(), c.serviceName, url.PathEscape(c.stack), "Start").Request(ctx, req, c.requestOpts("start", requestID)...)
+}
+
+func (c restateBackfillClient[StartReq, StatusReq, CancelReq, Resp]) status(ctx context.Context) (Resp, error) {
+	var zeroReq StatusReq
+	return ingress.Object[StatusReq, Resp](c.client(), c.serviceName, url.PathEscape(c.stack), "Status").Request(ctx, zeroReq)
+}
+
+func (c restateBackfillClient[StartReq, StatusReq, CancelReq, Resp]) cancel(ctx context.Context, requestID string) (Resp, error) {
+	var zeroReq CancelReq
+	return ingress.Object[CancelReq, Resp](c.client(), c.serviceName, url.PathEscape(c.stack), "Cancel").Request(ctx, zeroReq, c.requestOpts("cancel", requestID)...)
+}
+
 func newBackfillHooks(cfg *config.Config, worker *Worker) BackfillHooks {
-	stack := cfg.EffectiveStack()
-	cleanIngress := strings.TrimRight(strings.TrimSpace(cfg.RestateIngressURL), "/")
-	newClient := func() *ingress.Client {
-		var client *http.Client
-		if worker != nil {
-			client = worker.HTTPClient()
-		}
-		return ingress.NewClient(cleanIngress, ingress.WithHttpClient(tracing.Client(client)))
+	c := restateBackfillClient[StartBackfillRequest, StatusBackfillRequest, CancelBackfillRequest, EmailBackfillStatus]{
+		serviceName: "CovenEmailBackfill",
+		keyPrefix:   "admin:email-backfill",
+		stack:       cfg.EffectiveStack(),
+		ingressURL:  strings.TrimRight(strings.TrimSpace(cfg.RestateIngressURL), "/"),
+		worker:      worker,
 	}
-	return BackfillHooks{
-		Start: func(ctx context.Context, req StartBackfillRequest, requestID string) (EmailBackfillStatus, error) {
-			var opts []ingress.RequestOption
-			if key := adminBackfillIdempotencyKey("start", stack, requestID); key != "" {
-				opts = append(opts, restate.WithIdempotencyKey(key))
-			}
-			return ingress.Object[StartBackfillRequest, EmailBackfillStatus](newClient(), "CovenEmailBackfill", url.PathEscape(stack), "Start").Request(ctx, req, opts...)
-		},
-		Status: func(ctx context.Context) (EmailBackfillStatus, error) {
-			return ingress.Object[StatusBackfillRequest, EmailBackfillStatus](newClient(), "CovenEmailBackfill", url.PathEscape(stack), "Status").Request(ctx, StatusBackfillRequest{})
-		},
-		Cancel: func(ctx context.Context, requestID string) (EmailBackfillStatus, error) {
-			var opts []ingress.RequestOption
-			if key := adminBackfillIdempotencyKey("cancel", stack, requestID); key != "" {
-				opts = append(opts, restate.WithIdempotencyKey(key))
-			}
-			return ingress.Object[CancelBackfillRequest, EmailBackfillStatus](newClient(), "CovenEmailBackfill", url.PathEscape(stack), "Cancel").Request(ctx, CancelBackfillRequest{}, opts...)
-		},
+	return BackfillHooks{Start: c.start, Status: c.status, Cancel: c.cancel}
+}
+
+func newRelationshipBackfillHooks(cfg *config.Config, worker *Worker) RelationshipBackfillHooks {
+	c := restateBackfillClient[StartRelationshipBackfillRequest, StatusRelationshipBackfillRequest, CancelRelationshipBackfillRequest, RelationshipBackfillState]{
+		serviceName: "CovenRelationshipsBackfill",
+		keyPrefix:   "admin:relationships-backfill",
+		stack:       cfg.EffectiveStack(),
+		ingressURL:  strings.TrimRight(strings.TrimSpace(cfg.RestateIngressURL), "/"),
+		worker:      worker,
 	}
+	return RelationshipBackfillHooks{Start: c.start, Status: c.status, Cancel: c.cancel}
 }
 
 const githubCredentialReloadInterval = 30 * time.Second
@@ -642,6 +686,7 @@ func setupCovenDependencies(cfg *config.Config, database *sql.DB) (*Worker, *Ser
 	extractFn := newExtractFn(cfg, worker)
 	mcpServer := NewServer(toolHandler, extractFn)
 	mcpServer.SetBackfillHooks(newBackfillHooks(cfg, worker))
+	mcpServer.SetRelationshipBackfillHooks(newRelationshipBackfillHooks(cfg, worker))
 	mcpServer.SetLLMClient(worker.llmClient)
 	return worker, mcpServer
 }
@@ -705,7 +750,8 @@ func RunApp(ctx context.Context, cfg *config.Config) error {
 	dreamer := NewCovenDreamer(worker)
 	backfill := NewCovenEmailBackfill(worker)
 	relationships := NewCovenRelationships(worker)
-	restateLn, restateHTTPServer, restateErrChan, err := startRestateServer(ctx, cfg, thread, dreamer, backfill, relationships)
+	relBackfill := NewCovenRelationshipsBackfill(worker)
+	restateLn, restateHTTPServer, restateErrChan, err := startRestateServer(ctx, cfg, thread, dreamer, backfill, relationships, relBackfill)
 	if err != nil {
 		return err
 	}
