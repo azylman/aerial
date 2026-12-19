@@ -686,6 +686,93 @@ func TestCovenDreamer_Dream_V3HybridEdgeConsolidationWithLLM(t *testing.T) {
 	assert.Len(t, snapAfter.Edges, 2)
 }
 
+func TestCovenDreamer_Dream_V4ConsolidatesEntityFactsAndRateLimit(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	sqlStore := store.NewSQLStore(newTestDB(t))
+
+	require.NoError(t, sqlStore.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
+		Entities: []store.EntityUpsertInput{
+			{CanonicalName: "Jordan", Kind: "person"},
+		},
+		Facts: []store.EntityFactUpsertInput{
+			{EntityName: "Jordan", FactText: "Jordan prefers green tea."},
+			{EntityName: "Jordan", FactText: "Jordan likes green tea every day."},
+		},
+	}))
+
+	ollama := &mockEdgeOllama{
+		vectors: map[string][]float32{
+			"Jordan prefers green tea.":          vec384AtAngle(0),
+			"Jordan likes green tea every day.":  vec384AtAngle(4),
+			"Jordan drinks green tea every day.": vec384AtAngle(2),
+		},
+	}
+
+	var (
+		failRL          atomic.Bool
+		entityFactKeys  []string
+		entityFactCalls atomic.Int32
+	)
+	worker := NewWorker(WorkerConfig{
+		Store:  sqlStore,
+		Ollama: ollama,
+		LLMClient: func(callCtx context.Context, _ string) (string, error) {
+			key := eriwire.LLMKeyFrom(callCtx)
+			if strings.HasPrefix(key, "coven:entity-facts:") {
+				entityFactCalls.Add(1)
+				entityFactKeys = append(entityFactKeys, key)
+				if failRL.Load() {
+					return "", fmt.Errorf("quota: %w", eriwire.ErrRateLimited)
+				}
+				return `{"facts":[{"fact_text":"Jordan drinks green tea every day."}]}`, nil
+			}
+			return `{}`, nil
+		},
+	})
+	dreamer := NewCovenDreamer(worker)
+
+	// Version 3 replay must NOT run consolidate-entity-facts.
+	hV3 := restatetest.NewObjectHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
+	require.NoError(t, dreamer.Dream(hV3.ObjCtx, DreamRequest{Version: 3}))
+	assert.Zero(t, entityFactCalls.Load())
+	unembeddedV3, err := sqlStore.ListUnembeddedEntityFacts(ctx, 10)
+	require.NoError(t, err)
+	assert.Len(t, unembeddedV3, 2)
+
+	// Version 4 hitting 429 bumps EntityFactsRLAttempt without failing Dream.
+	failRL.Store(true)
+	hRL := restatetest.NewObjectHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
+	require.NoError(t, dreamer.Dream(hRL.ObjCtx, DreamRequest{Version: currentDreamVersion}))
+	require.Len(t, entityFactKeys, 1)
+	assert.True(t, strings.HasPrefix(entityFactKeys[0], "coven:entity-facts:"))
+	assert.False(t, strings.HasSuffix(entityFactKeys[0], ":a2"))
+	rawState, ok := hRL.State(dreamAttemptStateKey)
+	require.True(t, ok)
+	gotState, ok := rawState.(dreamAttemptState)
+	require.True(t, ok)
+	assert.Equal(t, 1, gotState.EntityFactsRLAttempt)
+
+	// Next Version 4 run uses :a2 key and merges the duplicate entity facts.
+	failRL.Store(false)
+	hV4 := restatetest.NewObjectHarness(t, "aerial",
+		restatetest.WithKeepTerminalOnly(),
+		restatetest.WithInitialState(dreamAttemptStateKey, gotState),
+	)
+	require.NoError(t, dreamer.Dream(hV4.ObjCtx, DreamRequest{Version: currentDreamVersion}))
+	require.Len(t, entityFactKeys, 2)
+	assert.Equal(t, entityFactKeys[0]+":a2", entityFactKeys[1])
+
+	embeddedAfter, err := sqlStore.ListEntityFactsWithEmbeddings(ctx)
+	require.NoError(t, err)
+	require.Len(t, embeddedAfter, 1)
+	assert.Equal(t, "Jordan drinks green tea every day.", embeddedAfter[0].Fact.FactText)
+
+	// Missing LLMClient skips consolidate-entity-facts cleanly.
+	hNilLLM := restatetest.NewObjectHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
+	require.NoError(t, NewCovenDreamer(NewWorker(WorkerConfig{Store: sqlStore, Ollama: ollama})).Dream(hNilLLM.ObjCtx, DreamRequest{Version: currentDreamVersion}))
+}
+
 func TestConsolidateProceduralSkills_PublishesPriorBatchesOnRateLimit(t *testing.T) {
 	t.Parallel()
 	db := newTestDB(t)
