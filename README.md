@@ -41,17 +41,39 @@ Standard GitOps homelabs stop at cluster infrastructure, standalone coding loops
 
 ## Quickstart
 
-Bootstrap Aerial on a single Linux host (minimum 4 vCPUs, 12 GiB RAM, 40 GB disk) with `curl`, `bash`, and `sudo`:
+Install the Aerial desktop app (macOS or Windows) or headless CLI (Linux) to boot a local `k3s` cluster and launch the browser-based Setup Wizard:
+
+**macOS (`Aerial.app` + bundled Lima)** — macOS 13.5+ (Apple Silicon or Intel):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/install-macos.sh | bash
+```
+
+**Windows (`Aerial.exe` + Store WSL2)** — Windows 10 (Build 19041+) or Windows 11 x64:
+
+```powershell
+irm https://raw.githubusercontent.com/azylman/aerial/main/scripts/install-windows.ps1 | iex
+```
+
+**Linux (`aerial` CLI + bundled Lima)** — `x86_64` or `arm64` with `/dev/kvm`, QEMU, and `ssh`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/install-linux.sh | bash
+```
+
+Start the local cluster (`Start` in **Aerial.app** / **Aerial.exe**, or `aerial up` on Linux), then open the Setup Wizard at `http://127.0.0.1:30090/setup` (and the Operator Console at `http://127.0.0.1:30080/console/` once running). In the Setup Wizard, you name your assistant, create a scoped GitHub App via the manifest flow, install it on your private `aerial-config` repository (created from [**`azylman/aerial-config-example`**](https://github.com/azylman/aerial-config-example)), connect your Discord bot, pick your LLM engine, and bootstrap Flux CD—which seeds Infisical via External Secrets Operator.
+
+> **Note:** All installers verify `SHA256SUMS` against the latest [GitHub Release](https://github.com/azylman/aerial/releases). The base quickstart manifest (`k8s/core-services.yaml`) runs the unified `ghcr.io/azylman/aerial-eri-restate` image paired with the Google Antigravity harness OCI `ImageVolume` (`ghcr.io/azylman/aerial-harness-agy:latest` mounted read-only at `/opt/harness`) so fresh pulls stay lightweight without per-harness image rebuilds.
+
+### Bare-host Linux server
+
+To install native `k3s` directly on a dedicated Linux host (minimum 4 vCPUs, 12 GiB RAM, 40 GB disk) with `curl`, `bash`, and `sudo`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/quickstart.sh | bash
 ```
 
-The bootstrap script installs `k3s` and `flux` if absent, deploys the First-Boot Setup Wizard on NodePort `30090`, and prints the LAN/localhost URL (such as `http://<lan-ip>:30090/`) with a `kubectl port-forward` fallback (`http://localhost:8090/`) for firewalled cloud VMs. In the Setup Wizard, you create a scoped GitHub App via the manifest flow, install it on your private `aerial-config` repository (created from [**`azylman/aerial-config-example`**](https://github.com/azylman/aerial-config-example)), verify your Discord bot token, pick your LLM engine, and bootstrap Flux CD—which seeds Infisical via External Secrets Operator.
-
-> **Note:** The base quickstart manifest (`k8s/core-services.yaml`) runs the unified `ghcr.io/azylman/aerial-eri-restate` image paired with the Google Antigravity harness OCI `ImageVolume` (`ghcr.io/azylman/aerial-harness-agy:latest` mounted read-only at `/opt/harness`). Harnesses and optional toolchains are composed via Kubernetes OCI `ImageVolume` mounts so fresh pulls stay lightweight without per-harness image rebuilds.
-
-Verify the cluster once bootstrap completes:
+The script installs `k3s` and `flux` if absent, exposes the Setup Wizard on NodePort `30090` (`http://<LAN_IP>:30090/`, with a `kubectl port-forward` fallback on `http://localhost:8090/`), and lets you verify the cluster once bootstrap completes:
 
 ```bash
 kubectl get nodes
