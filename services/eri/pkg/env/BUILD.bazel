@@ -32,6 +32,7 @@ go_test(
         "goleak_test.go",
         "hooks_test.go",
         "mcp_proxy_test.go",
+        "profile_test.go",
         "provisioner_test.go",
         "rules_test.go",
     ],
