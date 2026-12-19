@@ -687,3 +687,41 @@ func TestCovenRelationshipsBackfill_UpsertErrors(t *testing.T) {
 		assert.Nil(t, done.ThreadFailures)
 	})
 }
+
+func TestCovenRelationshipsBackfill_EmbedsEntityFactsBeforeUpsert(t *testing.T) {
+	t.Parallel()
+
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	seedConvMsgs(t, db,
+		testConvMsg{id: "emb-1", rowID: 10, threadID: "th-embed", channelID: "ch-1", authorID: "u-1", content: "Jordan climbs outdoors", age: time.Hour},
+	)
+
+	emb := angleEmbedding(20)
+	mockOllama := &MockOllamaClient{embedding: emb}
+	worker := NewWorker(WorkerConfig{
+		Store:  s,
+		Ollama: mockOllama,
+		Stack:  "aerial",
+		LLMClient: func(context.Context, string) (string, error) {
+			return `{"entity_updates":[{"canonical_name":"Jordan","kind":"person","facts":["Enjoys outdoor climbing"]}]}`, nil
+		},
+	})
+	bf := NewCovenRelationshipsBackfill(worker)
+	h := newRelBackfillHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
+
+	st, err := bf.Start(h.ObjCtx, StartRelationshipBackfillRequest{AfterRowID: 0, EndRowID: 10})
+	require.NoError(t, err)
+	require.NoError(t, bf.Step(h.ObjCtx, StepRelationshipBackfillRequest{RunID: st.RunID}))
+
+	assert.Equal(t, 1, mockOllama.calls)
+	assert.Equal(t, "Enjoys outdoor climbing", mockOllama.lastText)
+
+	embedded, err := s.ListEntityFactsWithEmbeddings(t.Context())
+	require.NoError(t, err)
+	require.Len(t, embedded, 1)
+	assert.Equal(t, "Jordan", embedded[0].Fact.EntityName)
+	assert.Equal(t, "Enjoys outdoor climbing", embedded[0].Fact.FactText)
+	assert.Len(t, embedded[0].Embedding, store.ExpectedEmbeddingDim)
+	assert.InDelta(t, emb[0], embedded[0].Embedding[0], 1e-5)
+}

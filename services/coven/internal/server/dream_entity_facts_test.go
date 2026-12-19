@@ -206,7 +206,7 @@ func TestConsolidateEntityFacts_BackfillAndMergeRealDB(t *testing.T) {
 		"Taylor lives near the botanical garden.":             vec384AtAngle(185),
 		"Jordan drinks pour-over coffee every morning.":       vec384AtAngle(2),
 		"Jordan always drinks pour-over coffee each morning.": vec384AtAngle(1),
-		"Taylor also enjoys acoustic fingerstyle guitar.":     vec384AtAngle(182),
+		"Taylor also enjoys acoustic fingerstyle guitar.":     vec384AtAngle(214),
 	}
 	ollama := &mockEdgeOllama{vectors: vectors}
 
@@ -295,14 +295,15 @@ func TestConsolidateEntityFacts_BackfillAndMergeRealDB(t *testing.T) {
 	assert.Zero(t, merged)
 	assert.Zero(t, llmCalls.Load())
 
-	// Adding a new embedded fact on Taylor (ID > watermarkFactID) evaluates the clique containing it.
+	// Adding a new embedded fact on Taylor (ID > watermarkFactID, 0.82 <= cos < 0.88 so it
+	// bypasses write-time semantic dedup) evaluates the clique containing it.
 	require.NoError(t, sqlStore.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
 		Entities: []store.EntityUpsertInput{{CanonicalName: "Taylor", Kind: "person"}},
 		Facts: []store.EntityFactUpsertInput{
 			{
 				EntityName: "Taylor",
 				FactText:   "Taylor also enjoys acoustic fingerstyle guitar.",
-				Embedding:  vec384AtAngle(182),
+				Embedding:  vec384AtAngle(214),
 			},
 		},
 	}))

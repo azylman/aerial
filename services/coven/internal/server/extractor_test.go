@@ -850,7 +850,7 @@ func TestApplyExtractedEntityUpdates(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			s := store.NewSQLStore(newTestDB(t))
-			err := applyExtractedEntityUpdates(t.Context(), s, "thread-dream-7", "aerial", tc.updates)
+			err := applyExtractedEntityUpdates(t.Context(), s, nil, "thread-dream-7", "aerial", tc.updates)
 			require.NoError(t, err)
 
 			matched, err := s.MatchEntitiesInText(t.Context(), "Tell me about Dr. Patel")
@@ -1004,11 +1004,53 @@ func TestApplyExtractedEntityUpdates_StoreError(t *testing.T) {
 	s := store.NewSQLStore(db)
 	require.NoError(t, db.Close())
 
-	err := applyExtractedEntityUpdates(t.Context(), s, "thread-err", "aerial", []ExtractedEntityUpdate{
+	err := applyExtractedEntityUpdates(t.Context(), s, nil, "thread-err", "aerial", []ExtractedEntityUpdate{
 		{CanonicalName: "Dr. Patel", Kind: "doctor"},
 	})
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "failed to upsert extracted entity graph")
+}
+
+func TestApplyExtractedEntityUpdates_EmbedsFactsBeforeUpsert(t *testing.T) {
+	t.Parallel()
+	s := store.NewSQLStore(newTestDB(t))
+	emb := angleEmbedding(15)
+	mockOllama := &MockOllamaClient{embedding: emb}
+
+	err := applyExtractedEntityUpdates(t.Context(), s, mockOllama, "thread-embed-1", "aerial", []ExtractedEntityUpdate{
+		{
+			CanonicalName: "Dr. Patel",
+			Kind:          "doctor",
+			Facts:         []string{"Accepts Friday morning appointments"},
+		},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 1, mockOllama.calls)
+	assert.Equal(t, "Accepts Friday morning appointments", mockOllama.lastText)
+
+	embedded, err := s.ListEntityFactsWithEmbeddings(t.Context())
+	require.NoError(t, err)
+	require.Len(t, embedded, 1)
+	assert.Equal(t, "Accepts Friday morning appointments", embedded[0].Fact.FactText)
+	assert.Len(t, embedded[0].Embedding, store.ExpectedEmbeddingDim)
+	assert.InDelta(t, emb[0], embedded[0].Embedding[0], 1e-5)
+
+	// Fail-open when Ollama returns an error: fact is still stored unembedded.
+	errOllama := &MockOllamaClient{err: errors.New("ollama unavailable")}
+	err = applyExtractedEntityUpdates(t.Context(), s, errOllama, "thread-embed-2", "aerial", []ExtractedEntityUpdate{
+		{
+			CanonicalName: "Dr. Patel",
+			Kind:          "doctor",
+			Facts:         []string{"Office is closed on Mondays"},
+		},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 1, errOllama.calls)
+
+	unembedded, err := s.ListUnembeddedEntityFacts(t.Context(), 10)
+	require.NoError(t, err)
+	require.Len(t, unembedded, 1)
+	assert.Equal(t, "Office is closed on Mondays", unembedded[0].FactText)
 }
 
 func TestPushExtractedProactivePreferences_EdgeAndTransportErrors(t *testing.T) {
