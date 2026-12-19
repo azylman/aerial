@@ -5,7 +5,7 @@
     <img alt="Aerial XVX V-Fin Crest" src="web/theme/aerial-mark.svg" width="72" />
   </picture>
   <h1>Aerial</h1>
-  <p><strong>Self-hosted application platform, autonomous software factory, and AI agent on Kubernetes.</strong></p>
+  <p><strong>A personal AI agent in Discord backed by a self-hosted application platform and autonomous software factory on Kubernetes.</strong></p>
   <p>
     <a href="https://github.com/azylman/aerial/actions/workflows/docker-publish.yml"><img src="https://img.shields.io/github/actions/workflow/status/azylman/aerial/docker-publish.yml?branch=main&style=flat-square&label=ci" alt="CI status" /></a>
     <a href="https://azylman.github.io/aerial/#/docs"><img src="https://img.shields.io/badge/docs-handbook-cba6f7?style=flat-square" alt="Documentation" /></a>
