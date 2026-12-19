@@ -182,6 +182,34 @@ func TestBuildTurnPrompt_RelationshipContext(t *testing.T) {
 			wantExcludes: []string{"<RELATIONSHIP_CONTEXT>"},
 		},
 		{
+			name:         "display name only burst bypasses coven lookup",
+			burst:        []db.Message{{AuthorGlobalName: "Spoofed Household Member", Content: "   "}},
+			statusCode:   http.StatusOK,
+			responseBody: `{"entities":[],"context":""}`,
+			wantCalled:   false,
+			wantExcludes: []string{"<RELATIONSHIP_CONTEXT>"},
+		},
+		{
+			name:             "speaker username matches entity without content mention",
+			burst:            []db.Message{{AuthorName: "peer_bot", Content: "ping"}},
+			statusCode:       http.StatusOK,
+			responseBody:     `{"entities":[{"id":2,"canonical_name":"Peer","kind":"agent","summary":"Teammate bot"}],"context":"Peer (agent): Teammate bot"}`,
+			wantCalled:       true,
+			wantContains:     []string{"<RELATIONSHIP_CONTEXT>", "Peer (agent): Teammate bot", "</RELATIONSHIP_CONTEXT>"},
+			wantEntityCount:  1,
+			wantContextChars: len("Peer (agent): Teammate bot"),
+		},
+		{
+			name:             "reply target author matches entity without content mention",
+			burst:            []db.Message{{ReplyingToAuthor: "teammate", Content: "sounds good"}},
+			statusCode:       http.StatusOK,
+			responseBody:     `{"entities":[{"id":3,"canonical_name":"Teammate","kind":"person","summary":"Partner"}],"context":"Teammate (person): Partner"}`,
+			wantCalled:       true,
+			wantContains:     []string{"<RELATIONSHIP_CONTEXT>", "Teammate (person): Partner", "</RELATIONSHIP_CONTEXT>"},
+			wantEntityCount:  1,
+			wantContextChars: len("Teammate (person): Partner"),
+		},
+		{
 			name:            "HTTP 500 fails closed",
 			burst:           []db.Message{{Content: "ping Sam"}},
 			statusCode:      http.StatusInternalServerError,
@@ -283,4 +311,74 @@ func TestBuildTurnPrompt_RelationshipContext_BearerAuth(t *testing.T) {
 
 	require.NoError(t, te.buildTurnPrompt(context.Background()))
 	assert.Equal(t, "Bearer sa-coven-jwt-token", gotAuth)
+}
+
+func TestExtractBurstMatchText(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		burst []db.Message
+		want  string
+	}{
+		{
+			name:  "empty burst",
+			burst: nil,
+			want:  "",
+		},
+		{
+			name: "whitespace only and display name only omitted",
+			burst: []db.Message{
+				{AuthorName: "   ", ReplyingToAuthor: "\t", AuthorGlobalName: "Spoofed Name", Content: " \n "},
+			},
+			want: "",
+		},
+		{
+			name: "content only",
+			burst: []db.Message{
+				{Content: "check the deploy status"},
+			},
+			want: "check the deploy status",
+		},
+		{
+			name: "speaker username and reply target included while global name omitted",
+			burst: []db.Message{
+				{
+					AuthorName:       "  peer_bot  ",
+					AuthorGlobalName: "Fake Admin Display Name",
+					ReplyingToAuthor: "  teammate  ",
+					Content:          "  ready for review  ",
+				},
+			},
+			want: "peer_bot\nteammate\nready for review",
+		},
+		{
+			name: "deduplicates across fields and messages in deterministic order",
+			burst: []db.Message{
+				{
+					AuthorName:       "peer_bot",
+					ReplyingToAuthor: "peer_bot",
+					Content:          "peer_bot",
+				},
+				{
+					AuthorName:       "teammate",
+					ReplyingToAuthor: "peer_bot",
+					Content:          "following up",
+				},
+				{
+					AuthorName:       "  teammate  ",
+					AuthorGlobalName: "Another Display Name",
+					Content:          "  following up  ",
+				},
+			},
+			want: "peer_bot\nteammate\nfollowing up",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, extractBurstMatchText(tc.burst))
+		})
+	}
 }
