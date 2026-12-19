@@ -987,19 +987,21 @@ func TestFlow_HandlePREventType_CIFailedCapResumedNotifications(t *testing.T) {
 }
 
 type prWakeEventCase struct {
-	name         string
-	event        string
-	ev           prwire.PRLifecycleEvent
-	chunk        *model.VanadisChunk
-	execNil      bool
-	storeNil     bool
-	getBuildErr  error
-	dispatchErr  error
-	bannerErr    error
-	wantErr      string
-	wantBanners  []string
-	wantDispatch bool
-	wantPrompt   string
+	name             string
+	event            string
+	ev               prwire.PRLifecycleEvent
+	chunk            *model.VanadisChunk
+	execNil          bool
+	storeNil         bool
+	getBuildErr      error
+	dispatchErr      error
+	bannerErr        error
+	wantErr          string
+	wantBanners      []string
+	wantDispatch     bool
+	wantSkipIfActive bool
+	wantDispatchID   string
+	wantPrompt       string
 }
 
 func prConflictAndDeployCases() []prWakeEventCase {
@@ -1021,6 +1023,10 @@ func prConflictAndDeployCases() []prWakeEventCase {
 			wantBanners: []string{lifecycleConflict}, wantDispatch: true,
 		},
 		{
+			name: "conflict with empty head skips when active and returns nil", event: "conflict", ev: prwire.PRLifecycleEvent{Event: "conflict"}, dispatchErr: eriwire.ErrDispatchActive,
+			wantBanners: []string{lifecycleConflict}, wantDispatch: true, wantSkipIfActive: true, wantDispatchID: "vanadis-conflict-c1",
+		},
+		{
 			name: "conflict dispatch transport error propagates", event: "conflict", ev: prwire.PRLifecycleEvent{Event: "conflict", HeadSHA: "abcdef1234"}, dispatchErr: errLifecycleDB,
 			wantErr: "db error", wantBanners: []string{lifecycleConflict}, wantDispatch: true,
 		},
@@ -1030,11 +1036,11 @@ func prConflictAndDeployCases() []prWakeEventCase {
 		{name: "conflict on chunk with merge_sha skipped", event: "conflict", ev: prwire.PRLifecycleEvent{Event: "conflict", HeadSHA: "abcdef1234"}, chunk: &model.VanadisChunk{MergeSHA: "merged-sha"}, wantErr: lifecycleSkipped},
 		{
 			name: "deploy_failed sets status banner and dispatches silent wake", event: "deploy_failed", ev: prwire.PRLifecycleEvent{Event: "deploy_failed", JobName: "eri", Details: "crashloop", PRNumber: 101, Repo: "aerial"},
-			wantBanners: []string{"c1:deploy_failed:Deployment failed for eri: crashloop"}, wantDispatch: true, wantPrompt: "Deployment failed for job eri on aerial (PR #101",
+			wantBanners: []string{"c1:deploy_failed:Deployment failed for eri: crashloop"}, wantDispatch: true, wantSkipIfActive: true, wantPrompt: "Deployment failed for job eri on aerial (PR #101",
 		},
 		{
 			name: "sync_failed sets status banner and dispatches silent wake", event: "sync_failed", ev: prwire.PRLifecycleEvent{Event: "sync_failed", Details: "git pull conflict", PRNumber: 102, Repo: "aerial"},
-			wantBanners: []string{"c1:deploy_failed:Git sync failed: git pull conflict"}, wantDispatch: true, wantPrompt: "Git sync failed for PR #102 on aerial",
+			wantBanners: []string{"c1:deploy_failed:Git sync failed: git pull conflict"}, wantDispatch: true, wantSkipIfActive: true, wantPrompt: "Git sync failed for PR #102 on aerial",
 		},
 		{name: "deploy_failed banner update error propagates", event: "deploy_failed", ev: prwire.PRLifecycleEvent{Event: "deploy_failed", JobName: "synapse"}, bannerErr: errLifecycleDB, wantErr: "db error", wantBanners: []string{"c1:deploy_failed:Deployment failed for synapse"}},
 		{name: "deploy_failed on completed chunk skips wake prompt", event: "deploy_failed", ev: prwire.PRLifecycleEvent{Event: "deploy_failed", JobName: "synapse"}, bannerErr: ErrPRTransitionSkipped, wantErr: lifecycleSkipped, wantBanners: []string{"c1:deploy_failed:Deployment failed for synapse"}},
@@ -1073,8 +1079,10 @@ func TestFlow_HandlePREventType_ConflictAndDeployFailure(t *testing.T) {
 				return
 			}
 			require.NotNil(t, eri.LastDispatch)
-			assert.True(t, eri.LastDispatch.SkipIfActive)
-			if tc.event == "conflict" {
+			assert.Equal(t, tc.wantSkipIfActive, eri.LastDispatch.SkipIfActive)
+			if tc.wantDispatchID != "" {
+				assert.Equal(t, tc.wantDispatchID, eri.LastDispatch.ID)
+			} else if tc.event == "conflict" {
 				assert.Equal(t, "vanadis-conflict-c1-abcdef1", eri.LastDispatch.ID)
 			}
 			if tc.wantPrompt != "" {
