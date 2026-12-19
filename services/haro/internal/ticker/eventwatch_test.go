@@ -341,3 +341,62 @@ func TestHandleExternalEvent(t *testing.T) {
 		})
 	}
 }
+
+func TestHaroEventWatch_FireSilentToolProfile(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name            string
+		toolProfile     string
+		wantContains    string
+		wantNotContains string
+	}{
+		{
+			name:            "with tool_profile forwards profile and uses escalate_to_discord",
+			toolProfile:     "readonly_social",
+			wantContains:    "escalate_to_discord",
+			wantNotContains: "http://eri.aerial/prompt",
+		},
+		{
+			name:            "empty tool_profile keeps legacy curl prompt",
+			toolProfile:     "",
+			wantContains:    "http://eri.aerial/prompt",
+			wantNotContains: "escalate_to_discord",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db := openTickerTestDB(t)
+			ctx := t.Context()
+			triggerID := "trig-silent-" + tc.name
+			require.NoError(t, store.InsertEventTrigger(ctx, db, model.EventTrigger{
+				ID:          triggerID,
+				ChannelID:   "100000000000000001",
+				Source:      "x",
+				Target:      "main",
+				EventType:   "mention",
+				Prompt:      "Inspect X event",
+				Persistent:  true,
+				Silent:      true,
+				ToolProfile: tc.toolProfile,
+			}))
+
+			h := restatetest.NewObjectHarness(t, triggerID)
+			disp := &fakeDispatcher{}
+			w := NewHaroEventWatch(db, disp)
+
+			_, err := w.Fire(h.ObjCtx, EventWatchFireRequest{
+				TriggerID:     triggerID,
+				Title:         "X mention",
+				ContextHeader: "Mention payload",
+				EventID:       "ev-silent-1",
+			})
+			require.NoError(t, err)
+			require.Len(t, disp.dispatchedRequests, 1)
+			assert.Equal(t, tc.toolProfile, disp.dispatchedRequests[0].ToolProfile)
+			assert.Contains(t, disp.dispatchedRequests[0].Prompt, tc.wantContains)
+			assert.NotContains(t, disp.dispatchedRequests[0].Prompt, tc.wantNotContains)
+		})
+	}
+}

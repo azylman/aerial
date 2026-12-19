@@ -53,14 +53,15 @@ func NewHaroEventWatch(db *sql.DB, dispatcher dispatch.PromptDispatcher) *HaroEv
 // eventWatchLoad is the load-trigger step result: the trigger fields the
 // dispatch needs.
 type eventWatchLoad struct {
-	ID         string          `json:"id"`
-	ChannelID  string          `json:"channel_id"`
-	Prompt     string          `json:"prompt"`
-	Effort     string          `json:"effort"`
-	Agent      string          `json:"agent"`
-	Persistent bool            `json:"persistent"`
-	Silent     bool            `json:"silent,omitempty"`
-	WatchState json.RawMessage `json:"watch_state,omitempty"`
+	ID          string          `json:"id"`
+	ChannelID   string          `json:"channel_id"`
+	Prompt      string          `json:"prompt"`
+	Effort      string          `json:"effort"`
+	Agent       string          `json:"agent"`
+	Persistent  bool            `json:"persistent"`
+	Silent      bool            `json:"silent,omitempty"`
+	ToolProfile string          `json:"tool_profile,omitempty"`
+	WatchState  json.RawMessage `json:"watch_state,omitempty"`
 }
 
 // Fire executes the event watch trigger in three durable Restate steps:
@@ -80,14 +81,15 @@ func (w *HaroEventWatch) Fire(ctx restate.ObjectContext, req EventWatchFireReque
 			return eventWatchLoad{}, getErr
 		}
 		return eventWatchLoad{
-			ID:         trig.ID,
-			ChannelID:  trig.ChannelID,
-			Prompt:     trig.Prompt,
-			Effort:     trig.Effort,
-			Agent:      trig.Agent,
-			Persistent: trig.Persistent,
-			Silent:     trig.Silent,
-			WatchState: trig.WatchState,
+			ID:          trig.ID,
+			ChannelID:   trig.ChannelID,
+			Prompt:      trig.Prompt,
+			Effort:      trig.Effort,
+			Agent:       trig.Agent,
+			Persistent:  trig.Persistent,
+			Silent:      trig.Silent,
+			ToolProfile: trig.ToolProfile,
+			WatchState:  trig.WatchState,
 		}, nil
 	}, restate.WithName("load-trigger"))
 	if restate.IsTerminalError(err) && restate.AsTerminalError(err).Code() == http.StatusNotFound {
@@ -113,13 +115,14 @@ func (w *HaroEventWatch) Fire(ctx restate.ObjectContext, req EventWatchFireReque
 		if loaded.Silent {
 			_, dispErr = dispatch.TraceFire(stepCtx, model.ScheduleTypeEventWatch, loaded.ID, func(dispCtx context.Context) (eriwire.DispatchEnqueueResponse, error) {
 				return w.dispatcher.Dispatch(dispCtx, eriwire.BrainDispatchRequest{
-					ID:        msgID,
-					Source:    model.ScheduleTypeEventWatch,
-					SessionID: "",
-					TargetID:  strings.TrimSpace(loaded.ChannelID),
-					Prompt:    model.BuildSilentPrompt(loaded.ChannelID, strutil.FirstNonEmpty(req.Title, "Event Watch"), prompt),
-					Effort:    loaded.Effort,
-					Agent:     loaded.Agent,
+					ID:          msgID,
+					Source:      model.ScheduleTypeEventWatch,
+					SessionID:   "",
+					TargetID:    strings.TrimSpace(loaded.ChannelID),
+					ToolProfile: loaded.ToolProfile,
+					Prompt:      model.BuildSilentPromptForProfile(loaded.ChannelID, strutil.FirstNonEmpty(req.Title, "Event Watch"), prompt, loaded.ToolProfile),
+					Effort:      loaded.Effort,
+					Agent:       loaded.Agent,
 				})
 			})
 		} else {
