@@ -257,10 +257,14 @@ func initCovenJetStreamWithFactory(ctx context.Context, worker *Worker, natsURL 
 }
 
 // NewRestateServer binds the Coven Virtual Objects and returns a Restate server.
-func NewRestateServer(thread *CovenThread, dreamer *CovenDreamer, backfill *CovenEmailBackfill) *restateserver.Restate {
+func NewRestateServer(thread *CovenThread, dreamer *CovenDreamer, backfill *CovenEmailBackfill, relationships *CovenRelationships) *restateserver.Restate {
 	tenMin := []restate.ServiceDefinitionOption{
 		restate.WithInactivityTimeout(10 * time.Minute),
 		restate.WithAbortTimeout(10 * time.Minute),
+	}
+	oneHour := []restate.ServiceDefinitionOption{
+		restate.WithInactivityTimeout(1 * time.Hour),
+		restate.WithAbortTimeout(1 * time.Hour),
 	}
 	srv := restateserver.NewRestate()
 	if thread != nil {
@@ -270,11 +274,10 @@ func NewRestateServer(thread *CovenThread, dreamer *CovenDreamer, backfill *Cove
 		srv = srv.Bind(restate.Reflect(thread, threadOpts...))
 	}
 	if dreamer != nil {
-		oneHour := []restate.ServiceDefinitionOption{
-			restate.WithInactivityTimeout(1 * time.Hour),
-			restate.WithAbortTimeout(1 * time.Hour),
-		}
 		srv = srv.Bind(restate.Reflect(dreamer, oneHour...))
+	}
+	if relationships != nil {
+		srv = srv.Bind(restate.Reflect(relationships, oneHour...))
 	}
 	if backfill != nil {
 		srv = srv.Bind(restate.Reflect(backfill, tenMin...))
@@ -282,8 +285,8 @@ func NewRestateServer(thread *CovenThread, dreamer *CovenDreamer, backfill *Cove
 	return srv
 }
 
-func startRestateServer(ctx context.Context, cfg *config.Config, thread *CovenThread, dreamer *CovenDreamer, backfill *CovenEmailBackfill) (net.Listener, *http.Server, <-chan error, error) {
-	restateSrv := NewRestateServer(thread, dreamer, backfill)
+func startRestateServer(ctx context.Context, cfg *config.Config, thread *CovenThread, dreamer *CovenDreamer, backfill *CovenEmailBackfill, relationships *CovenRelationships) (net.Listener, *http.Server, <-chan error, error) {
+	restateSrv := NewRestateServer(thread, dreamer, backfill, relationships)
 	restateHandler, err := restateSrv.Handler()
 	if err != nil {
 		return nil, nil, nil, oops.In(errDomain).Wrapf(err, "create restate handler")
@@ -297,7 +300,7 @@ func startRestateServer(ctx context.Context, cfg *config.Config, thread *CovenTh
 }
 
 // runWorkerAfterRegistration registers coven with Restate, then (when startWorker) starts the worker,
-// which arms CovenDreamer. Arming before registration would hit "service not found" at ingress.
+// which arms CovenDreamer and CovenRelationships. Arming before registration would hit "service not found" at ingress.
 func runWorkerAfterRegistration(ctx context.Context, client *http.Client, adminURL, advertiseURL string, backoff time.Duration, worker *Worker, startWorker bool) error {
 	if strings.TrimSpace(adminURL) == "" || strings.TrimSpace(advertiseURL) == "" {
 		log.Printf("[Coven] Restate admin or advertise URL empty; skipping deployment registration")
@@ -615,24 +618,25 @@ func setupCovenDependencies(cfg *config.Config, database *sql.DB) (*Worker, *Ser
 		calendarClient = NewMCPCalendarClient(calendarMCPURL, tracing.Client(&http.Client{Timeout: defaultCalendarMCPTimeout}))
 	}
 	worker := NewWorker(WorkerConfig{
-		Store:               sqlStore,
-		Ollama:              ollama,
-		LLMClient:           HTTPBrainLLMClient(cfg.EriLLMURL, nil),
-		Publisher:           publisher,
-		CustomSkillsDir:     cfg.CustomSkillsDir,
-		Role:                cfg.Role,
-		Stack:               cfg.EffectiveStack(),
-		ExtractTimeout:      cfg.ExtractTimeout(),
-		RestateIngressURL:   cfg.RestateIngressURL,
-		RestateAdminURL:     cfg.RestateAdminURL,
-		RestateAdvertiseURL: cfg.RestateAdvertiseURL,
-		HaroURL:             cfg.HaroURL,
-		HaroHTTPClient:      haroHTTPClient,
-		EmailClient:         emailClient,
-		EmailIngestion:      cfg.EmailIngestion,
-		CalendarClient:      calendarClient,
-		CalendarIngestion:   cfg.CalendarIngestion,
-		ConfigPath:          cfg.ConfigPath,
+		Store:                  sqlStore,
+		Ollama:                 ollama,
+		LLMClient:              HTTPBrainLLMClient(cfg.EriLLMURL, nil),
+		Publisher:              publisher,
+		CustomSkillsDir:        cfg.CustomSkillsDir,
+		Role:                   cfg.Role,
+		Stack:                  cfg.EffectiveStack(),
+		ExtractTimeout:         cfg.ExtractTimeout(),
+		RestateIngressURL:      cfg.RestateIngressURL,
+		RestateAdminURL:        cfg.RestateAdminURL,
+		RestateAdvertiseURL:    cfg.RestateAdvertiseURL,
+		HaroURL:                cfg.HaroURL,
+		HaroHTTPClient:         haroHTTPClient,
+		EmailClient:            emailClient,
+		EmailIngestion:         cfg.EmailIngestion,
+		CalendarClient:         calendarClient,
+		CalendarIngestion:      cfg.CalendarIngestion,
+		RelationshipExtraction: cfg.RelationshipExtraction,
+		ConfigPath:             cfg.ConfigPath,
 	})
 
 	extractFn := newExtractFn(cfg, worker)
@@ -700,7 +704,8 @@ func RunApp(ctx context.Context, cfg *config.Config) error {
 	thread := NewCovenThread(worker)
 	dreamer := NewCovenDreamer(worker)
 	backfill := NewCovenEmailBackfill(worker)
-	restateLn, restateHTTPServer, restateErrChan, err := startRestateServer(ctx, cfg, thread, dreamer, backfill)
+	relationships := NewCovenRelationships(worker)
+	restateLn, restateHTTPServer, restateErrChan, err := startRestateServer(ctx, cfg, thread, dreamer, backfill, relationships)
 	if err != nil {
 		return err
 	}

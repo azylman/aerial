@@ -391,22 +391,28 @@ func TestNewRestateServer(t *testing.T) {
 		thread                *CovenThread
 		dreamer               *CovenDreamer
 		backfill              *CovenEmailBackfill
+		relationships         *CovenRelationships
 		wantThread            bool
 		wantDreamer           bool
 		wantBackfill          bool
+		wantRelationships     bool
 		wantThreadOnMaxRetry  string
 		wantDreamerOnMaxRetry string
+		wantRelOnMaxRetry     string
 	}{
 		{
 			name:                  "all bound",
 			thread:                NewCovenThread(nil),
 			dreamer:               NewCovenDreamer(nil),
 			backfill:              NewCovenEmailBackfill(nil),
+			relationships:         NewCovenRelationships(nil),
 			wantThread:            true,
 			wantDreamer:           true,
 			wantBackfill:          true,
+			wantRelationships:     true,
 			wantThreadOnMaxRetry:  "KILL",
 			wantDreamerOnMaxRetry: "",
+			wantRelOnMaxRetry:     "",
 		},
 		{
 			name:                 "only thread bound",
@@ -437,13 +443,18 @@ func TestNewRestateServer(t *testing.T) {
 			wantDreamer:  false,
 			wantBackfill: true,
 		},
+		{
+			name:              "only relationships bound",
+			relationships:     NewCovenRelationships(nil),
+			wantRelationships: true,
+		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			srv := NewRestateServer(tc.thread, tc.dreamer, tc.backfill)
+			srv := NewRestateServer(tc.thread, tc.dreamer, tc.backfill, tc.relationships)
 			require.NotNil(t, srv)
 			h, err := srv.Handler()
 			require.NoError(t, err)
@@ -458,6 +469,8 @@ func TestNewRestateServer(t *testing.T) {
 				Services []struct {
 					Name                     string `json:"name"`
 					RetryPolicyOnMaxAttempts string `json:"retryPolicyOnMaxAttempts"`
+					InactivityTimeout        int64  `json:"inactivityTimeout"`
+					AbortTimeout             int64  `json:"abortTimeout"`
 				} `json:"services"`
 			}
 			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &manifest))
@@ -465,8 +478,11 @@ func TestNewRestateServer(t *testing.T) {
 			hasThread := false
 			hasDreamer := false
 			hasBackfill := false
+			hasRelationships := false
 			var threadOnMaxRetry string
 			var dreamerOnMaxRetry string
+			var relOnMaxRetry string
+			var relInactivity, relAbort int64
 			for _, s := range manifest.Services {
 				if s.Name == "CovenThread" {
 					hasThread = true
@@ -479,12 +495,24 @@ func TestNewRestateServer(t *testing.T) {
 				if s.Name == "CovenEmailBackfill" {
 					hasBackfill = true
 				}
+				if s.Name == "CovenRelationships" {
+					hasRelationships = true
+					relOnMaxRetry = s.RetryPolicyOnMaxAttempts
+					relInactivity = s.InactivityTimeout
+					relAbort = s.AbortTimeout
+				}
 			}
 			require.Equal(t, tc.wantThread, hasThread, "CovenThread binding mismatch")
 			require.Equal(t, tc.wantDreamer, hasDreamer, "CovenDreamer binding mismatch")
 			require.Equal(t, tc.wantBackfill, hasBackfill, "CovenEmailBackfill binding mismatch")
+			require.Equal(t, tc.wantRelationships, hasRelationships, "CovenRelationships binding mismatch")
 			require.Equal(t, tc.wantThreadOnMaxRetry, threadOnMaxRetry, "CovenThread retryPolicyOnMaxAttempts mismatch")
 			require.Equal(t, tc.wantDreamerOnMaxRetry, dreamerOnMaxRetry, "CovenDreamer retryPolicyOnMaxAttempts mismatch")
+			require.Equal(t, tc.wantRelOnMaxRetry, relOnMaxRetry, "CovenRelationships retryPolicyOnMaxAttempts mismatch")
+			if tc.wantRelationships {
+				require.Equal(t, int64(3600000), relInactivity, "CovenRelationships inactivityTimeout must be 1h")
+				require.Equal(t, int64(3600000), relAbort, "CovenRelationships abortTimeout must be 1h")
+			}
 		})
 	}
 }
@@ -692,9 +720,9 @@ type restateDeploymentRequest struct {
 	Force bool   `json:"force"`
 }
 
-// registrationAdminStub serves Restate admin /deployments and ingress CovenDreamer Arm, recording request order.
+// registrationAdminStub serves Restate admin /deployments and ingress CovenDreamer/CovenRelationships Arm, recording request order.
 // /deployments fails with 500 for the first `failures` attempts (forever when negative, cancelling on the 3rd);
-// Arm cancels the run so the worker returns.
+// CovenRelationships Arm (or failing arm when cancelOn=="arm") cancels the run so the worker returns.
 type registrationAdminStub struct {
 	mu          sync.Mutex
 	failures    int
@@ -713,7 +741,7 @@ func (s *registrationAdminStub) ServeHTTP(w http.ResponseWriter, r *http.Request
 	switch r.URL.Path {
 	case "/deployments":
 		s.serveDeployments(w, r)
-	case "/CovenDreamer/aerial/Arm":
+	case "/CovenDreamer/aerial/Arm", "/CovenRelationships/aerial/Arm":
 		s.armHeaders = append(s.armHeaders, r.Header.Clone())
 		armAttempt := len(s.armHeaders)
 		if (s.armFailures > 0 && armAttempt <= s.armFailures) || s.armFailures < 0 {
@@ -723,7 +751,7 @@ func (s *registrationAdminStub) ServeHTTP(w http.ResponseWriter, r *http.Request
 			http.Error(w, "arm failed", http.StatusServiceUnavailable)
 			return
 		}
-		if s.cancelOn != "never" && s.cancel != nil {
+		if r.URL.Path == "/CovenRelationships/aerial/Arm" && s.cancelOn != "never" && s.cancel != nil {
 			s.cancel()
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -775,6 +803,7 @@ func TestRunWorkerAfterRegistration(t *testing.T) {
 	// Not t.Parallel(): subtests share the process-wide coven_restate_registered gauge.
 	const deployPath = "/deployments"
 	const armPath = "/CovenDreamer/aerial/Arm"
+	const armRelPath = "/CovenRelationships/aerial/Arm"
 	const advertise = "http://coven.default.svc.cluster.local:9080"
 
 	tests := []struct {
@@ -786,11 +815,11 @@ func TestRunWorkerAfterRegistration(t *testing.T) {
 		wantErr       error
 		wantGauge     float64
 	}{
-		{name: "RegistersThenArms", adminFailures: 0, startWorker: true, wantPaths: []string{deployPath, armPath}, wantErr: context.Canceled, wantGauge: 1},
-		{name: "Non2xxRetriesThenArms", adminFailures: 2, startWorker: true, wantPaths: []string{deployPath, deployPath, deployPath, armPath}, wantErr: context.Canceled, wantGauge: 1},
+		{name: "RegistersThenArms", adminFailures: 0, startWorker: true, wantPaths: []string{deployPath, armPath, armRelPath}, wantErr: context.Canceled, wantGauge: 1},
+		{name: "Non2xxRetriesThenArms", adminFailures: 2, startWorker: true, wantPaths: []string{deployPath, deployPath, deployPath, armPath, armRelPath}, wantErr: context.Canceled, wantGauge: 1},
 		{name: "NeverRegisteredNeverArms", adminFailures: -1, startWorker: true, wantPaths: []string{deployPath, deployPath, deployPath}, wantErr: context.Canceled, wantGauge: 0},
 		{name: "ExtractorRegistersWithoutArming", adminFailures: 0, startWorker: false, wantPaths: []string{deployPath}, wantErr: nil, wantGauge: 1},
-		{name: "NoAdminURLSkipsRegistration", noAdminURL: true, startWorker: true, wantPaths: []string{armPath}, wantErr: context.Canceled, wantGauge: 0},
+		{name: "NoAdminURLSkipsRegistration", noAdminURL: true, startWorker: true, wantPaths: []string{armPath, armRelPath}, wantErr: context.Canceled, wantGauge: 0},
 	}
 
 	for _, tc := range tests {
