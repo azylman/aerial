@@ -10,7 +10,6 @@ import (
 	"time"
 
 	restate "github.com/restatedev/sdk-go"
-	"github.com/samber/oops"
 	"gopkg.in/yaml.v3"
 
 	"github.com/azylman/aerial/pkg/eriwire"
@@ -507,11 +506,7 @@ func (d *CovenDreamer) upsertCalendarEntities(ctx restate.ObjectContext, stack, 
 		if len(graphUpdate.Entities) == 0 {
 			return struct{}{}, nil
 		}
-		embedEntityGraphFacts(stepCtx, d.worker.ollama, &graphUpdate)
-		if err := d.worker.store.UpsertEntityGraph(stepCtx, graphUpdate); err != nil {
-			return struct{}{}, oops.In(errDomain).Wrapf(err, "failed to upsert extracted entity graph")
-		}
-		return struct{}{}, nil
+		return struct{}{}, upsertAndReconcileEntityGraph(stepCtx, d.worker.store, d.worker.ollama, d.worker.llmClient, graphUpdate, stack)
 	}, restate.WithName("upsert-calendar-entities"))
 	if upsertErr != nil {
 		slog.Warn("[coven-dreamer] upsert-calendar-entities failed; continuing", "event_key", evKey, "error", upsertErr)
