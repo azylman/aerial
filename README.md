@@ -58,7 +58,7 @@ curl -fsSL https://aerial.zylman.com/install.sh | bash
 irm https://aerial.zylman.com/install.ps1 | iex
 ```
 
-Click **Start** in **Aerial** (or run `aerial up` on Linux), then open `http://127.0.0.1:30090/setup` to connect Discord, GitHub, and your AI engine (`agy`, `claude`, `codex`, or `muse`). All installers verify `SHA256SUMS` against the latest [GitHub Release](https://github.com/azylman/aerial/releases); see [Using & Customizing](https://aerial.zylman.com/#/docs/using-and-customizing) for manual `aerial-config` overrides.
+Click **Start** in **Aerial** (or run `aerial up` on Linux), then open `http://127.0.0.1:30090/setup` to connect Discord, GitHub, and your AI engine (`claude`, `codex`, `agy`, or `muse`). All installers verify `SHA256SUMS` against the latest [GitHub Release](https://github.com/azylman/aerial/releases); see [Using & Customizing](https://aerial.zylman.com/#/docs/using-and-customizing) for manual `aerial-config` overrides.
 
 ### Bare-Host Linux
 
