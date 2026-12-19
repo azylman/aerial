@@ -19,7 +19,7 @@ export const CATEGORY_BOUNDARIES: readonly CategoryBoundary[] = [
     name: 'Homelab & GitOps',
     examples: 'e.g. Coolify · home-ops',
     greatAt: 'Running clusters & alerts',
-    stopsAt: 'No autonomous agents or triage',
+    stopsAt: 'Bring your own code & triage',
     keepIf: 'Manual-only infra',
   },
   {
