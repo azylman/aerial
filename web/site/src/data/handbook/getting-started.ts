@@ -38,7 +38,7 @@ export const GETTING_STARTED_CATEGORY: HandbookCategory = {
           ],
           bullets: [
             'Backlog to code: the agent pulls unblocked tasks from the PostgreSQL-backed dependency graph.',
-            'Code to merge: the build orchestrator sequences multi-repository pull requests with Restate virtual objects.',
+            'Code to merge: the build orchestrator sequences pull requests across repositories with Restate virtual objects.',
             'Merge to cluster: GitHub push webhooks trigger immediate Flux CD reconciliation.',
             'Failure to recovery: CI failure webhooks wake the execution engine with failure context for branch remediation.',
           ],

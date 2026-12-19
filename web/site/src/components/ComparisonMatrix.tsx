@@ -54,7 +54,7 @@ export const AERIAL_LOOP_STAGES: readonly AerialLoopStage[] = [
   {
     step: 3,
     title: 'Build & Ship',
-    detail: 'Multi-repo PRs, continuous deploy & CI auto-fix',
+    detail: 'Multi-part features, continuous deploy & CI auto-fix',
   },
   {
     step: 4,
