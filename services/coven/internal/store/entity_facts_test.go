@@ -338,3 +338,274 @@ func TestSQLStore_MergeDuplicateEntityFacts(t *testing.T) {
 	require.NoError(t, err)
 	assert.Error(t, NewSQLStore(brokenDB).MergeDuplicateEntityFacts(ctx, keepID, []int64{dropPlain}, "x", nil))
 }
+
+func TestSQLStore_FindNearestScoredEntityFacts(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := NewSQLStore(db)
+
+	ref := time.Date(2026, 2, 10, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Entities: []EntityUpsertInput{
+			{CanonicalName: "Alice", Kind: "person", Aliases: []string{"Ali", "A-Dog"}},
+			{CanonicalName: "Bob", Kind: "person"},
+		},
+	}))
+
+	var aliceID, bobID int64
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT id FROM entities WHERE canonical_name = 'Alice'`).Scan(&aliceID))
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT id FROM entities WHERE canonical_name = 'Bob'`).Scan(&bobID))
+
+	// Insert fixture rows directly so UpsertEntityGraph's 0.88 semantic dedup does not collapse
+	// identical/near-identical vectors used to verify ordering, tie-breaking, and limit defaults.
+	seedRows := []struct {
+		entityID int64
+		text     string
+		emb      []float32
+		threadID string
+		updated  time.Time
+	}{
+		{aliceID, "Exact match old", angleEmbedding(0), "t-old", ref.Add(-time.Hour)},
+		{aliceID, "Exact match new", angleEmbedding(0), "t-new", ref},
+		{aliceID, "Close match", angleEmbedding(25.84), "t-close", ref.Add(-2 * time.Hour)},
+		{aliceID, "Medium match", angleEmbedding(50), "t-med", ref.Add(-2 * time.Hour)},
+		{aliceID, "Low match", angleEmbedding(60), "t-low", ref.Add(-2 * time.Hour)},
+		{aliceID, "Distant match", angleEmbedding(90), "t-far", ref.Add(-2 * time.Hour)},
+		{aliceID, "Unembedded match", nil, "t-nil", ref},
+		{bobID, "Bob identical vector", angleEmbedding(0), "t-bob", ref},
+	}
+	for _, r := range seedRows {
+		_, err := db.ExecContext(
+			ctx,
+			`INSERT INTO entity_facts (entity_id, fact_text, embedding, source_thread_id, updated_at) VALUES ($1, $2, $3::vector(384), $4, $5)`,
+			r.entityID, r.text, nullableVector(r.emb), r.threadID, r.updated,
+		)
+		require.NoError(t, err)
+	}
+	var err error
+
+	// Canonical name and alias lookups are case-insensitive and isolate Bob's identical embedding.
+	tests := []struct {
+		name       string
+		entityName string
+		limit      int
+		minSim     float64
+		wantTexts  []string
+		wantTopMin float64
+	}{
+		{
+			name:       "CanonicalNameDefaultLimit5AndTieBreak",
+			entityName: "  aLiCe  ",
+			limit:      0,
+			minSim:     0.40,
+			wantTexts:  []string{"Exact match new", "Exact match old", "Close match", "Medium match", "Low match"},
+			wantTopMin: 0.999,
+		},
+		{
+			name:       "AliasLookupAppliesMinSimCutoff",
+			entityName: "a-dog",
+			limit:      5,
+			minSim:     0.60,
+			wantTexts:  []string{"Exact match new", "Exact match old", "Close match", "Medium match"},
+			wantTopMin: 0.999,
+		},
+		{
+			name:       "ExplicitLimitCapsResults",
+			entityName: "ali",
+			limit:      2,
+			minSim:     0.10,
+			wantTexts:  []string{"Exact match new", "Exact match old"},
+			wantTopMin: 0.999,
+		},
+		{
+			name:       "OtherEntityIsIsolated",
+			entityName: "Bob",
+			limit:      5,
+			minSim:     0.0,
+			wantTexts:  []string{"Bob identical vector"},
+			wantTopMin: 0.999,
+		},
+		{
+			name:       "UnknownEntityReturnsEmpty",
+			entityName: "Charlie",
+			limit:      5,
+			minSim:     0.60,
+			wantTexts:  []string{},
+			wantTopMin: 0.0,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, findErr := s.FindNearestScoredEntityFacts(ctx, tc.entityName, angleEmbedding(0), tc.limit, tc.minSim)
+			require.NoError(t, findErr)
+			require.NotNil(t, got)
+			gotTexts := make([]string, len(got))
+			for i, item := range got {
+				gotTexts[i] = item.Fact.FactText
+			}
+			assert.Equal(t, tc.wantTexts, gotTexts)
+			if len(got) > 0 {
+				assert.GreaterOrEqual(t, got[0].Score, tc.wantTopMin)
+				if tc.entityName == "  aLiCe  " {
+					assert.Equal(t, "t-new", got[0].Fact.SourceThreadID)
+					assert.True(t, got[0].Fact.LastReinforcedAt.UTC().Equal(ref))
+					assert.False(t, got[0].Fact.CreatedAt.IsZero())
+					assert.Positive(t, got[0].Fact.ID)
+				}
+			}
+		})
+	}
+
+	// Unknown entity lookup must NOT create any row in entities.
+	var entityCount int
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entities`).Scan(&entityCount))
+	assert.Equal(t, 2, entityCount)
+
+	// Validation errors.
+	_, err = s.FindNearestScoredEntityFacts(ctx, "   ", angleEmbedding(0), 5, 0.60)
+	assert.Error(t, err)
+	_, err = s.FindNearestScoredEntityFacts(ctx, "Alice", []float32{1, 2}, 5, 0.60)
+	assert.Error(t, err)
+
+	// Nil store, closed pool, and missing table errors.
+	var nilStore *SQLStore
+	_, err = nilStore.FindNearestScoredEntityFacts(ctx, "Alice", angleEmbedding(0), 5, 0.60)
+	assert.Error(t, err)
+
+	closedDB := newTestDB(t)
+	require.NoError(t, closedDB.Close())
+	_, err = NewSQLStore(closedDB).FindNearestScoredEntityFacts(ctx, "Alice", angleEmbedding(0), 5, 0.60)
+	assert.Error(t, err)
+
+	noAliasDB := newTestDB(t)
+	_, err = noAliasDB.ExecContext(ctx, `DROP TABLE entity_aliases`)
+	require.NoError(t, err)
+	_, err = NewSQLStore(noAliasDB).FindNearestScoredEntityFacts(ctx, "Alice", angleEmbedding(0), 5, 0.60)
+	assert.Error(t, err)
+
+	noFactsDB := newTestDB(t)
+	noFactsStore := NewSQLStore(noFactsDB)
+	require.NoError(t, noFactsStore.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Entities: []EntityUpsertInput{{CanonicalName: "Alice", Kind: "person"}},
+	}))
+	_, err = noFactsDB.ExecContext(ctx, `DROP TABLE entity_facts`)
+	require.NoError(t, err)
+	_, err = noFactsStore.FindNearestScoredEntityFacts(ctx, "Alice", angleEmbedding(0), 5, 0.60)
+	assert.Error(t, err)
+}
+
+func TestSQLStore_UpdateEntityFact(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := NewSQLStore(db)
+
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Entities: []EntityUpsertInput{{CanonicalName: "Alice", Kind: "person"}},
+		Facts:    []EntityFactUpsertInput{{EntityName: "Alice", FactText: "Old text", Embedding: angleEmbedding(0)}},
+	}))
+	var id int64
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT id FROM entity_facts WHERE fact_text = 'Old text'`).Scan(&id))
+
+	oldTime := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	_, err := db.ExecContext(ctx, `UPDATE entity_facts SET updated_at = $1 WHERE id = $2`, oldTime, id)
+	require.NoError(t, err)
+
+	require.NoError(t, s.UpdateEntityFact(ctx, id, "  New text  ", angleEmbedding(45)))
+	var gotText string
+	var gotUpdated time.Time
+	var embIsNull bool
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT fact_text, updated_at, embedding IS NULL FROM entity_facts WHERE id = $1`, id).Scan(&gotText, &gotUpdated, &embIsNull))
+	assert.Equal(t, "New text", gotText)
+	assert.True(t, gotUpdated.After(oldTime))
+	assert.False(t, embIsNull)
+
+	// Nil embedding clears embedding to NULL.
+	require.NoError(t, s.UpdateEntityFact(ctx, id, "No embedding text", nil))
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT fact_text, embedding IS NULL FROM entity_facts WHERE id = $1`, id).Scan(&gotText, &embIsNull))
+	assert.Equal(t, "No embedding text", gotText)
+	assert.True(t, embIsNull)
+
+	// Validation, not-found, nil store, and closed pool errors.
+	assert.Error(t, s.UpdateEntityFact(ctx, 0, "valid", angleEmbedding(0)))
+	assert.Error(t, s.UpdateEntityFact(ctx, id, "   ", angleEmbedding(0)))
+	assert.ErrorIs(t, s.UpdateEntityFact(ctx, 999999, "valid", angleEmbedding(0)), ErrFactNotFound)
+
+	var nilStore *SQLStore
+	assert.Error(t, nilStore.UpdateEntityFact(ctx, id, "valid", angleEmbedding(0)))
+	closedDB := newTestDB(t)
+	require.NoError(t, closedDB.Close())
+	assert.Error(t, NewSQLStore(closedDB).UpdateEntityFact(ctx, id, "valid", angleEmbedding(0)))
+}
+
+func TestSQLStore_ReinforceEntityFact(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := NewSQLStore(db)
+
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Entities: []EntityUpsertInput{{CanonicalName: "Alice", Kind: "person"}},
+		Facts:    []EntityFactUpsertInput{{EntityName: "Alice", FactText: "Loves oolong", Embedding: angleEmbedding(0)}},
+	}))
+	var id int64
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT id FROM entity_facts WHERE fact_text = 'Loves oolong'`).Scan(&id))
+
+	oldTime := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	_, err := db.ExecContext(ctx, `UPDATE entity_facts SET updated_at = $1 WHERE id = $2`, oldTime, id)
+	require.NoError(t, err)
+
+	require.NoError(t, s.ReinforceEntityFact(ctx, id))
+	var gotText string
+	var gotUpdated time.Time
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT fact_text, updated_at FROM entity_facts WHERE id = $1`, id).Scan(&gotText, &gotUpdated))
+	assert.Equal(t, "Loves oolong", gotText)
+	assert.True(t, gotUpdated.After(oldTime))
+
+	// Validation, not-found, nil store, and closed pool errors.
+	assert.Error(t, s.ReinforceEntityFact(ctx, 0))
+	assert.ErrorIs(t, s.ReinforceEntityFact(ctx, 999999), ErrFactNotFound)
+
+	var nilStore *SQLStore
+	assert.Error(t, nilStore.ReinforceEntityFact(ctx, id))
+	closedDB := newTestDB(t)
+	require.NoError(t, closedDB.Close())
+	assert.Error(t, NewSQLStore(closedDB).ReinforceEntityFact(ctx, id))
+}
+
+func TestSQLStore_DeleteEntityFact(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := NewSQLStore(db)
+
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Entities: []EntityUpsertInput{{CanonicalName: "Alice", Kind: "person"}},
+		Facts: []EntityFactUpsertInput{
+			{EntityName: "Alice", FactText: "Delete me", Embedding: angleEmbedding(0)},
+			{EntityName: "Alice", FactText: "Keep me", Embedding: angleEmbedding(30)},
+		},
+	}))
+	var deleteID int64
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT id FROM entity_facts WHERE fact_text = 'Delete me'`).Scan(&deleteID))
+
+	require.NoError(t, s.DeleteEntityFact(ctx, deleteID))
+	assert.ErrorIs(t, s.DeleteEntityFact(ctx, deleteID), ErrFactNotFound)
+
+	var remaining int
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entity_facts WHERE fact_text = 'Keep me'`).Scan(&remaining))
+	assert.Equal(t, 1, remaining)
+
+	// Validation, not-found, nil store, and closed pool errors.
+	assert.Error(t, s.DeleteEntityFact(ctx, 0))
+	assert.ErrorIs(t, s.DeleteEntityFact(ctx, 999999), ErrFactNotFound)
+
+	var nilStore *SQLStore
+	assert.Error(t, nilStore.DeleteEntityFact(ctx, 1))
+	closedDB := newTestDB(t)
+	require.NoError(t, closedDB.Close())
+	assert.Error(t, NewSQLStore(closedDB).DeleteEntityFact(ctx, 1))
+}
