@@ -52,6 +52,7 @@ type relationshipContextCase struct {
 	wantErr          bool
 	wantErrContains  string
 	wantCalled       bool
+	wantMatchText    string
 	wantContains     []string
 	wantExcludes     []string
 	wantEntityCount  int
@@ -118,7 +119,7 @@ func runRelationshipContextCase(t *testing.T, tc relationshipContextCase) {
 	if tc.wantCalled {
 		assert.Equal(t, http.MethodPost, gotMethod)
 		assert.Equal(t, "/entities/match", gotPath)
-		assert.Equal(t, extractBurstMatchText(tc.burst), gotText)
+		assert.Equal(t, tc.wantMatchText, gotText)
 	}
 
 	if tc.wantErr {
@@ -150,6 +151,7 @@ func TestBuildTurnPrompt_RelationshipContext(t *testing.T) {
 			statusCode:       http.StatusOK,
 			responseBody:     `{"entities":[{"id":1,"canonical_name":"Sam","kind":"person","summary":"Release lead"}],"context":"Sam (person): Release lead"}`,
 			wantCalled:       true,
+			wantMatchText:    "tell Sam about the release",
 			wantContains:     []string{"<RELATIONSHIP_CONTEXT>", "Sam (person): Release lead", "</RELATIONSHIP_CONTEXT>", "tell Sam about the release"},
 			wantEntityCount:  1,
 			wantContextChars: len("Sam (person): Release lead"),
@@ -160,6 +162,7 @@ func TestBuildTurnPrompt_RelationshipContext(t *testing.T) {
 			statusCode:       http.StatusOK,
 			responseBody:     `{"entities":[],"context":""}`,
 			wantCalled:       true,
+			wantMatchText:    "what is the weather?",
 			wantContains:     []string{"what is the weather?"},
 			wantExcludes:     []string{"<RELATIONSHIP_CONTEXT>"},
 			wantEntityCount:  0,
@@ -190,21 +193,23 @@ func TestBuildTurnPrompt_RelationshipContext(t *testing.T) {
 			wantExcludes: []string{"<RELATIONSHIP_CONTEXT>"},
 		},
 		{
-			name:             "speaker username matches entity without content mention",
-			burst:            []db.Message{{AuthorName: "peer_bot", Content: "ping"}},
+			name:             "speaker username only triggers coven lookup",
+			burst:            []db.Message{{AuthorName: "peer_bot", Content: "   "}},
 			statusCode:       http.StatusOK,
 			responseBody:     `{"entities":[{"id":2,"canonical_name":"Peer","kind":"agent","summary":"Teammate bot"}],"context":"Peer (agent): Teammate bot"}`,
 			wantCalled:       true,
+			wantMatchText:    "peer_bot",
 			wantContains:     []string{"<RELATIONSHIP_CONTEXT>", "Peer (agent): Teammate bot", "</RELATIONSHIP_CONTEXT>"},
 			wantEntityCount:  1,
 			wantContextChars: len("Peer (agent): Teammate bot"),
 		},
 		{
-			name:             "reply target author matches entity without content mention",
-			burst:            []db.Message{{ReplyingToAuthor: "teammate", Content: "sounds good"}},
+			name:             "reply target author only triggers coven lookup",
+			burst:            []db.Message{{ReplyingToAuthor: "teammate", Content: "   "}},
 			statusCode:       http.StatusOK,
 			responseBody:     `{"entities":[{"id":3,"canonical_name":"Teammate","kind":"person","summary":"Partner"}],"context":"Teammate (person): Partner"}`,
 			wantCalled:       true,
+			wantMatchText:    "teammate",
 			wantContains:     []string{"<RELATIONSHIP_CONTEXT>", "Teammate (person): Partner", "</RELATIONSHIP_CONTEXT>"},
 			wantEntityCount:  1,
 			wantContextChars: len("Teammate (person): Partner"),
@@ -215,6 +220,7 @@ func TestBuildTurnPrompt_RelationshipContext(t *testing.T) {
 			statusCode:      http.StatusInternalServerError,
 			responseBody:    `{"error":"database down"}`,
 			wantCalled:      true,
+			wantMatchText:   "ping Sam",
 			wantErr:         true,
 			wantErrContains: "returned status 500",
 		},
@@ -224,6 +230,7 @@ func TestBuildTurnPrompt_RelationshipContext(t *testing.T) {
 			statusCode:      http.StatusBadRequest,
 			responseBody:    `{"error":"bad request"}`,
 			wantCalled:      true,
+			wantMatchText:   "ping Sam",
 			wantErr:         true,
 			wantErrContains: "returned status 400",
 		},
@@ -233,6 +240,7 @@ func TestBuildTurnPrompt_RelationshipContext(t *testing.T) {
 			statusCode:      http.StatusOK,
 			responseBody:    `{"entities": [broken`,
 			wantCalled:      true,
+			wantMatchText:   "ping Sam",
 			wantErr:         true,
 			wantErrContains: "decode coven entity match response",
 		},
