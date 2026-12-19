@@ -57,15 +57,16 @@ const (
 type Mode string
 
 const (
-	ModeAll       Mode = "all"
-	ModeShare     Mode = "share"
-	ModeLiveState Mode = "live-state"
-	ModeSchedule  Mode = "schedule"
-	ModeBatch     Mode = "batch"
-	ModePost      Mode = "post-batch"
-	ModeInv       Mode = "pre-invocation"
-	ModeSearch    Mode = "search"
-	ModeCommit    Mode = "commit"
+	ModeAll         Mode = "all"
+	ModeShare       Mode = "share"
+	ModeLiveState   Mode = "live-state"
+	ModeSchedule    Mode = "schedule"
+	ModeBatch       Mode = "batch"
+	ModePost        Mode = "post-batch"
+	ModeInv         Mode = "pre-invocation"
+	ModeSearch      Mode = "search"
+	ModeCommit      Mode = "commit"
+	ModeToolProfile Mode = "tool-profile"
 )
 
 // IsInvocationMode reports whether mode uses the InvocationResponse ({}) stdout contract.
@@ -289,6 +290,8 @@ func evaluateGuardMode(payload Payload, args ToolArgs, mode string, opts Options
 		return CheckSearchWithSQL(payload.ToolCall.Name, args, opts.SQL)
 	case string(ModeCommit):
 		return CheckOutboundSecrets(payload.ToolCall.Name, payload.ToolCall.Args, args, opts.EgressScanner)
+	case string(ModeToolProfile):
+		return CheckToolProfile(payload.ToolCall.Name, args, opts.Getenv)
 	default:
 		return evaluateAllGuards(payload, args, opts)
 	}
@@ -296,6 +299,7 @@ func evaluateGuardMode(payload Payload, args ToolArgs, mode string, opts Options
 
 func evaluateAllGuards(payload Payload, args ToolArgs, opts Options) *Decision {
 	checks := []func() *Decision{
+		func() *Decision { return CheckToolProfile(payload.ToolCall.Name, args, opts.Getenv) },
 		func() *Decision { return CheckShare(payload.ToolCall.Name, args) },
 		func() *Decision { return CheckLiveState(payload.ToolCall.Name, args) },
 		func() *Decision { return CheckSchedule(payload, args) },

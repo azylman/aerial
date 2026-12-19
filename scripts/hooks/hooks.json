@@ -102,6 +102,20 @@
       }
     ]
   },
+  "tool-profile-guard": {
+    "PreToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "hook-guard tool-profile",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
   "trace-announce": {
     "PreToolUse": [
       {

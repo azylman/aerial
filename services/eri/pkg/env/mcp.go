@@ -14,8 +14,27 @@ import (
 
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 )
+
+// ProfileRuntimePrefix prefixes isolated tool-profile runtime directories under <dataDir>/runtimes/.
+const ProfileRuntimePrefix = "profile-"
+
+// ProfileRuntimeTarget returns the RuleTarget name for a named tool profile runtime.
+func ProfileRuntimeTarget(name string) RuleTarget {
+	return RuleTarget(ProfileRuntimePrefix + name)
+}
+
+// IsProfileRuntimeHome reports whether runtimeHome points at a profile-<name> runtime directory.
+func IsProfileRuntimeHome(runtimeHome string) bool {
+	return strings.HasPrefix(filepath.Base(filepath.Clean(runtimeHome)), ProfileRuntimePrefix)
+}
+
+// ProfileRuntimeHomeDir returns the isolated runtime home directory for a named tool profile.
+func (p *Provisioner) ProfileRuntimeHomeDir(name string) string {
+	return p.runtimeHomeDir(ProfileRuntimeTarget(name))
+}
 
 func selectTargetServers(cur *config.ConfigData, target RuleTarget) []map[string]json.RawMessage {
 	if target == TargetEphemeral {
@@ -149,7 +168,7 @@ func isEnforceableVoiceMCPServer(entry map[string]any) bool {
 	return false
 }
 
-func applyVoiceAllowedTools(mergedServers map[string]any, allowedTools []string) {
+func applyAllowedTools(mergedServers map[string]any, allowedTools []string) {
 	if allowedTools == nil {
 		return
 	}
@@ -172,7 +191,7 @@ func applyVoiceAllowedTools(mergedServers map[string]any, allowedTools []string)
 		entry, ok := v.(map[string]any)
 		if !ok || !isEnforceableVoiceMCPServer(entry) {
 			if ok {
-				log.Printf("dropping voice MCP server %q: cannot enforce allowed tools on non-streamable-http server", name)
+				log.Printf("dropping MCP server %q: cannot enforce allowed tools on non-streamable-http server", name)
 			}
 			delete(mergedServers, name)
 			continue
@@ -211,7 +230,7 @@ func (p *Provisioner) LoadTargetMCPConfig(cfg *config.Config, target RuleTarget)
 	// Overlay custom MCP servers from config.yaml
 	overlayConfigMCPServers(cfg, target, mergedServers)
 	if target == TargetVoice && cfg != nil && cfg.Current() != nil {
-		applyVoiceAllowedTools(mergedServers, cfg.Current().VoiceAllowedTools())
+		applyAllowedTools(mergedServers, cfg.Current().VoiceAllowedTools())
 	}
 	if target == TargetDiscord && p != nil && p.mcpProxy != nil && p.mcpProxy.port != "" {
 		if _, exists := mergedServers["checklist"]; !exists {
@@ -244,6 +263,51 @@ func (p *Provisioner) LoadTargetMCPConfig(cfg *config.Config, target RuleTarget)
 		return json.RawMessage(`{"mcpServers":{}}`)
 	}
 
+	return json.RawMessage(outBytes)
+}
+
+// LoadProfileMCPConfig constructs the filtered MCP configuration for a named tool profile.
+// It overlays common and discord MCP servers, injects the loopback escalate server when the
+// proxy port is configured, enforces profile.AllowedTools (failing closed on unknown profiles
+// or nil/empty allowlists), rewrites through mcpProxy under profile-<name>, and strips proxy
+// policy fields.
+func (p *Provisioner) LoadProfileMCPConfig(cfg *config.Config, profileName string) json.RawMessage {
+	if cfg == nil || cfg.Current() == nil {
+		return json.RawMessage(`{"mcpServers":{}}`)
+	}
+	profile, ok := cfg.Current().ToolProfile(profileName)
+	if !ok {
+		return json.RawMessage(`{"mcpServers":{}}`)
+	}
+
+	mergedServers := make(map[string]any)
+	overlayConfigMCPServers(cfg, TargetDiscord, mergedServers)
+	if p != nil && p.mcpProxy != nil && p.mcpProxy.port != "" {
+		if _, exists := mergedServers["escalate"]; !exists {
+			mergedServers["escalate"] = map[string]any{
+				mcpKeyType: mcpTypeHTTP,
+				mcpKeyURL:  "http://127.0.0.1:" + p.mcpProxy.port + eriwire.EscalateMCPPath,
+			}
+		}
+	}
+	allowed := profile.AllowedTools
+	if allowed == nil {
+		// Fail closed: an omitted allowed_tools list on an isolated profile exposes zero MCP tools.
+		allowed = []string{}
+	}
+	applyAllowedTools(mergedServers, allowed)
+	if p != nil {
+		p.mcpProxy.rewrite(ProfileRuntimeTarget(profileName), mergedServers)
+	}
+	StripProxyPolicyFields(mergedServers)
+
+	outBytes, err := json.Marshal(map[string]any{
+		mcpKeyMCPServers: mergedServers,
+	})
+	if err != nil {
+		log.Printf("Error marshaling profile %q MCP config: %v", profileName, err)
+		return json.RawMessage(`{"mcpServers":{}}`)
+	}
 	return json.RawMessage(outBytes)
 }
 
@@ -584,7 +648,7 @@ func (p *Provisioner) EnsureTargetCodexConfigTOML(codexDir string, rawConfig jso
 	}
 	var target string
 	base := filepath.Base(filepath.Dir(codexDir))
-	if base == string(TargetDiscord) || base == string(TargetVoice) || base == string(TargetEphemeral) {
+	if base == string(TargetDiscord) || base == string(TargetVoice) || base == string(TargetEphemeral) || strings.HasPrefix(base, ProfileRuntimePrefix) {
 		target = base
 	}
 	content := FormatCodexConfigTOML(rawConfig, proxyBase, target)
@@ -739,33 +803,96 @@ func (p *Provisioner) SyncMCP(ctx context.Context, cfg *config.Config) error {
 		}
 	}
 
-	if p.dataDir != "" {
-		configs := map[RuleTarget]json.RawMessage{
-			TargetDiscord:   discordConfig,
-			TargetVoice:     voiceConfig,
-			TargetEphemeral: ephemeralConfig,
+	if p.dataDir == "" {
+		return nil
+	}
+	configs := map[RuleTarget]json.RawMessage{
+		TargetDiscord:   discordConfig,
+		TargetVoice:     voiceConfig,
+		TargetEphemeral: ephemeralConfig,
+	}
+	for _, target := range allRuntimeTargets {
+		geminiDir := filepath.Join(p.runtimeHomeDir(target), ".gemini")
+		if err := p.EnsureTargetMcpConfig(geminiDir, configs[target]); err != nil {
+			return oops.In(errDomain).Wrapf(err, "failed to sync %s runtime mcp config", target)
 		}
-		for _, target := range allRuntimeTargets {
-			geminiDir := filepath.Join(p.runtimeHomeDir(target), ".gemini")
-			if err := p.EnsureTargetMcpConfig(geminiDir, configs[target]); err != nil {
-				return oops.In(errDomain).Wrapf(err, "failed to sync %s runtime mcp config", target)
-			}
-			claudeDir := filepath.Join(p.runtimeHomeDir(target), ".claude")
-			if err := p.EnsureTargetClaudeMcpConfig(claudeDir, configs[target]); err != nil {
-				return oops.In(errDomain).Wrapf(err, "failed to sync %s runtime claude mcp config", target)
-			}
-			codexDir := filepath.Join(p.runtimeHomeDir(target), ".codex")
-			if err := p.EnsureTargetCodexConfigTOML(codexDir, configs[target]); err != nil {
-				return oops.In(errDomain).Wrapf(err, "failed to sync %s runtime codex config", target)
-			}
-			museDir := filepath.Join(p.runtimeHomeDir(target), ".config", "muse")
-			if err := p.EnsureTargetMuseSettingsJSON(museDir, configs[target]); err != nil {
-				return oops.In(errDomain).Wrapf(err, "failed to sync %s runtime muse config", target)
-			}
+		claudeDir := filepath.Join(p.runtimeHomeDir(target), ".claude")
+		if err := p.EnsureTargetClaudeMcpConfig(claudeDir, configs[target]); err != nil {
+			return oops.In(errDomain).Wrapf(err, "failed to sync %s runtime claude mcp config", target)
+		}
+		codexDir := filepath.Join(p.runtimeHomeDir(target), ".codex")
+		if err := p.EnsureTargetCodexConfigTOML(codexDir, configs[target]); err != nil {
+			return oops.In(errDomain).Wrapf(err, "failed to sync %s runtime codex config", target)
+		}
+		museDir := filepath.Join(p.runtimeHomeDir(target), ".config", "muse")
+		if err := p.EnsureTargetMuseSettingsJSON(museDir, configs[target]); err != nil {
+			return oops.In(errDomain).Wrapf(err, "failed to sync %s runtime muse config", target)
 		}
 	}
+	return p.syncProfileRuntimes(cfg)
+}
 
+func (p *Provisioner) syncProfileRuntimes(cfg *config.Config) error {
+	if cfg == nil || cfg.Current() == nil {
+		return nil
+	}
+	hooksJSONContent, hooksDir := p.resolveHooksSource()
+	for _, name := range cfg.Current().ToolProfileNames() {
+		if err := p.syncProfileRuntime(cfg, name, hooksJSONContent, hooksDir); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+func (p *Provisioner) syncProfileRuntime(cfg *config.Config, profileName, hooksJSONContent, hooksDir string) error {
+	profileHome := p.ProfileRuntimeHomeDir(profileName)
+	profileConfig := p.LoadProfileMCPConfig(cfg, profileName)
+
+	p.syncProfileRules(profileName, profileHome)
+	if p.homeDir != "" {
+		p.provisionRuntimeSharedAssets(profileHome)
+	}
+
+	geminiDir := filepath.Join(profileHome, ".gemini")
+	if err := p.EnsureTargetMcpConfig(geminiDir, profileConfig); err != nil {
+		return oops.In(errDomain).Wrapf(err, "failed to sync profile %s runtime mcp config", profileName)
+	}
+	claudeDir := filepath.Join(profileHome, ".claude")
+	if err := p.EnsureTargetClaudeMcpConfig(claudeDir, profileConfig); err != nil {
+		return oops.In(errDomain).Wrapf(err, "failed to sync profile %s runtime claude mcp config", profileName)
+	}
+	codexDir := filepath.Join(profileHome, ".codex")
+	if err := p.EnsureTargetCodexConfigTOML(codexDir, profileConfig); err != nil {
+		return oops.In(errDomain).Wrapf(err, "failed to sync profile %s runtime codex config", profileName)
+	}
+	museDir := filepath.Join(profileHome, ".config", "muse")
+	if err := p.EnsureTargetMuseSettingsJSON(museDir, profileConfig); err != nil {
+		return oops.In(errDomain).Wrapf(err, "failed to sync profile %s runtime muse config", profileName)
+	}
+
+	p.syncHooksForHome(profileHome, hooksJSONContent, hooksDir)
+	return nil
+}
+
+func (p *Provisioner) syncProfileRules(profileName, profileHome string) {
+	rules, err := p.compileTargetRules(TargetEphemeral)
+	if err != nil {
+		log.Printf("[Env] Warning: failed to compile rules for profile %s: %v", profileName, err)
+		return
+	}
+	if err := p.syncRulesToDir(rules, filepath.Join(profileHome, ".gemini")); err != nil {
+		log.Printf("[Env] Warning: failed to sync rules to profile %s runtime: %v", profileName, err)
+	}
+	if err := p.syncClaudeMD(rules, filepath.Join(profileHome, ".claude")); err != nil {
+		log.Printf("[Env] Warning: failed to sync profile %s runtime CLAUDE.md: %v", profileName, err)
+	}
+	if err := p.syncCodexMD(rules, filepath.Join(profileHome, ".codex")); err != nil {
+		log.Printf("[Env] Warning: failed to sync profile %s runtime AGENTS.md: %v", profileName, err)
+	}
+	if err := p.syncCodexMD(rules, filepath.Join(profileHome, ".config", "muse")); err != nil {
+		log.Printf("[Env] Warning: failed to sync profile %s runtime muse AGENTS.md: %v", profileName, err)
+	}
 }
 
 // EnsureTargetMcpConfig writes raw JSON configuration into <targetGeminiDir>/config/mcp_config.json.

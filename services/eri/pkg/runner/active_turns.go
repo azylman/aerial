@@ -19,6 +19,8 @@ type ActiveTurn struct {
 	Agent string
 	// TurnID is the unique identifier of the turn in flight.
 	TurnID string
+	// TargetID is the pre-bound destination channel or thread ID for the turn (e.g. dispatch target_id).
+	TargetID string
 }
 
 // ActiveTurnOwner is implemented by session leases backed by a single daemon process. The

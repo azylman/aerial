@@ -25,16 +25,17 @@ const errDomain = "eri.hook-guard"
 type Mode string
 
 const (
-	ModeAll       Mode = "all"
-	ModeShare     Mode = "share"
-	ModeLiveState Mode = "live-state"
-	ModeSchedule  Mode = "schedule"
-	ModeBatch     Mode = "batch"
-	ModePost      Mode = "post-batch"
-	ModeInv       Mode = "pre-invocation"
-	ModeSearch    Mode = "search"
-	ModeCommit    Mode = "commit"
-	ModeTrace     Mode = "trace"
+	ModeAll         Mode = "all"
+	ModeShare       Mode = "share"
+	ModeLiveState   Mode = "live-state"
+	ModeSchedule    Mode = "schedule"
+	ModeBatch       Mode = "batch"
+	ModePost        Mode = "post-batch"
+	ModeInv         Mode = "pre-invocation"
+	ModeSearch      Mode = "search"
+	ModeCommit      Mode = "commit"
+	ModeTrace       Mode = "trace"
+	ModeToolProfile Mode = "tool-profile"
 )
 
 // traceAnnounceTimeout bounds the announcement POST so a stalled eri never delays a tool call.
@@ -48,7 +49,7 @@ type Config struct {
 
 // HelpMessage returns the CLI usage documentation.
 func HelpMessage() string {
-	return "Usage: hook-guard [share|live-state|schedule|batch|post-batch|pre-invocation|search|commit|trace|all]"
+	return "Usage: hook-guard [share|live-state|schedule|batch|post-batch|pre-invocation|search|commit|tool-profile|trace|all]"
 }
 
 func detectModeFromBase(base string) (Mode, bool) {
@@ -69,6 +70,8 @@ func detectModeFromBase(base string) (Mode, bool) {
 		return ModeSearch, true
 	case strings.Contains(base, "commit"):
 		return ModeCommit, true
+	case strings.Contains(base, "tool-profile"):
+		return ModeToolProfile, true
 	default:
 		return ModeAll, false
 	}
@@ -108,6 +111,8 @@ func ParseCLIConfig(args []string) Config {
 			cfg.Mode = ModeSearch
 		case "commit", "commit-guard", "commit-safety-guard":
 			cfg.Mode = ModeCommit
+		case "tool-profile", "tool-profile-guard":
+			cfg.Mode = ModeToolProfile
 		case "trace", "trace-announce":
 			cfg.Mode = ModeTrace
 		case "all":

@@ -564,7 +564,7 @@ func runTurnEnvFileCase(t *testing.T, wantTokenEnv string) {
 	h := startTestStreamingDaemon(t, cfg, "", true)
 
 	// Turn 1: explicit TargetID and VanadisChunkID
-	turn1 := &TurnContext{TurnID: "t1", TargetID: "discord-987654", VanadisChunkID: "build-abc-chunk-1", Prompt: "turn 1", Sink: newMockTurnSink(), CreatedAt: time.Now()}
+	turn1 := &TurnContext{TurnID: "t1", TargetID: "discord-987654", VanadisChunkID: "build-abc-chunk-1", ToolProfile: "readonly_social", ToolProfileAllowed: "escalate_to_discord,get_users_mentions", Prompt: "turn 1", Sink: newMockTurnSink(), CreatedAt: time.Now()}
 	require.NoError(t, h.daemon.Send("turn 1", turn1), "send turn 1 failed")
 
 	data1, err := os.ReadFile(envFile)
@@ -573,6 +573,8 @@ func runTurnEnvFileCase(t *testing.T, wantTokenEnv string) {
 	assert.Contains(t, content1, "unset BASH_ENV\n", "turn 1 env file content")
 	assert.Contains(t, content1, "export AERIAL_TARGET_ID='987654'\n", "turn 1 env file content")
 	assert.Contains(t, content1, "export AERIAL_VANADIS_CHUNK_ID='build-abc-chunk-1'\n", "turn 1 env file content")
+	assert.Contains(t, content1, "export ERI_TOOL_PROFILE='readonly_social'\n", "turn 1 env file content")
+	assert.Contains(t, content1, "export ERI_TOOL_PROFILE_ALLOWED='escalate_to_discord,get_users_mentions'\n", "turn 1 env file content")
 	wantTokenLine := ""
 	if wantTokenEnv != "" {
 		wantTokenLine = wantTokenEnv + "'" + filepath.Join(tempDir, "turn_env", "sa-token") + "'\n"
@@ -590,6 +592,8 @@ func runTurnEnvFileCase(t *testing.T, wantTokenEnv string) {
 	content2 := string(data2)
 	assert.Contains(t, content2, "export AERIAL_TARGET_ID='fallback-123'\n", "turn 2 env file content")
 	assert.Contains(t, content2, "unset AERIAL_VANADIS_CHUNK_ID\n", "turn 2 env file content")
+	assert.Contains(t, content2, "unset ERI_TOOL_PROFILE\n", "turn 2 env file content")
+	assert.Contains(t, content2, "unset ERI_TOOL_PROFILE_ALLOWED\n", "turn 2 env file content")
 
 	// Verify Close removes turn env file
 	require.NoError(t, h.daemon.Close(), "daemon close failed")

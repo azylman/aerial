@@ -443,6 +443,163 @@ func runMCPFallbacksAndErrorsCase(t *testing.T, tc mcpFallbacksAndErrorsCase) {
 	assertClaudeMCPServers(t, provCase, p, cfg)
 }
 
+func TestLoadProfileMCPConfig(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name        string
+		profileName string
+		profiles    map[string]config.ToolProfileConfig
+		withProxy   bool
+		wantPresent []string
+		wantAbsent  []string
+		wantTools   map[string][]string
+	}{
+		{
+			name:        "unknown profile fails closed with no servers",
+			profileName: "missing",
+			profiles:    map[string]config.ToolProfileConfig{"readonly_social": {AllowedTools: []string{"get_users_mentions"}}},
+			withProxy:   true,
+			wantAbsent:  []string{"x-aerial", "escalate", "stdio", "sse"},
+		},
+		{
+			name:        "omitted allowed_tools fails closed with no servers",
+			profileName: "empty_profile",
+			profiles:    map[string]config.ToolProfileConfig{"empty_profile": {}},
+			withProxy:   true,
+			wantAbsent:  []string{"x-aerial", "escalate", "stdio", "sse"},
+		},
+		{
+			name:        "overlays common and discord, injects escalate, intersects tools, drops non-http and disjoint, strips policy",
+			profileName: "readonly_social",
+			profiles: map[string]config.ToolProfileConfig{
+				"readonly_social": {
+					AllowedTools: []string{"get_users_mentions", "escalate_to_discord"},
+				},
+			},
+			withProxy:   true,
+			wantPresent: []string{"x-aerial", "escalate"},
+			wantAbsent:  []string{"github", "stdio", "sse"},
+			wantTools: map[string][]string{
+				"x-aerial": {"get_users_mentions"},
+				"escalate": {"escalate_to_discord", "get_users_mentions"},
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := newDisabledProvisioner(t, t.TempDir(), t.TempDir())
+			var routes *MCPProxyRoutes
+			if tc.withProxy {
+				routes = NewMCPProxyRoutes("8099")
+				p.WithMCPProxy(routes)
+			}
+			data := config.DefaultConfigData()
+			data.McpServers = config.TargetMcpConfig{
+				Common: map[string]json.RawMessage{
+					"stdio": json.RawMessage(`{"command":"npx","args":["foo"]}`),
+					"sse":   json.RawMessage(`{"type":"sse","url":"http://sse.local/events"}`),
+				},
+				Discord: map[string]json.RawMessage{
+					"x-aerial": json.RawMessage(`{"serverUrl":"http://x-aerial.aerial/mcp","enabledTools":["get_users_mentions","create_posts"],"disabledTools":["delete_post"]}`),
+					"github":   json.RawMessage(`{"serverUrl":"http://github.aerial/mcp","enabledTools":["add_issue_comment"]}`),
+				},
+			}
+			data.ToolProfiles = tc.profiles
+			cfg := config.NewFromData(data)
+
+			raw := p.LoadProfileMCPConfig(cfg, tc.profileName)
+			var parsed map[string]map[string]any
+			require.NoError(t, json.Unmarshal(raw, &parsed))
+			servers := parsed["mcpServers"]
+
+			for _, name := range tc.wantPresent {
+				entry, ok := servers[name].(map[string]any)
+				require.True(t, ok, "expected server %q in %+v", name, servers)
+				assert.NotContains(t, entry, "enabledTools")
+				assert.NotContains(t, entry, "enabled_tools")
+				assert.NotContains(t, entry, "disabledTools")
+				if tc.withProxy {
+					assert.Contains(t, fmt.Sprint(entry["serverUrl"])+fmt.Sprint(entry["url"]), "/internal/mcp-proxy/profile-"+tc.profileName+"/"+name)
+					pol, hasPol := routes.Policy(string(ProfileRuntimeTarget(tc.profileName)), name)
+					require.True(t, hasPol, "expected proxy policy for %s", name)
+					for _, tool := range tc.wantTools[name] {
+						assert.True(t, pol.EnabledTools[tool], "server %s missing enabled tool %s", name, tool)
+					}
+					assert.Len(t, pol.EnabledTools, len(tc.wantTools[name]), "server %s enabledTools=%+v", name, pol.EnabledTools)
+				}
+			}
+			for _, name := range tc.wantAbsent {
+				assert.NotContains(t, servers, name)
+			}
+			if tc.profileName == "readonly_social" && tc.withProxy {
+				escUpstream, ok := routes.Upstream(string(ProfileRuntimeTarget(tc.profileName)), "escalate")
+				require.True(t, ok)
+				assert.Equal(t, "http://127.0.0.1:8099/internal/escalate/mcp", escUpstream)
+			}
+		})
+	}
+}
+
+func TestSyncMCP_ProvisionsProfileRuntimes(t *testing.T) {
+	t.Parallel()
+	tmpHome := t.TempDir()
+	tmpData := t.TempDir()
+	p := newDisabledProvisioner(t, tmpHome, tmpData)
+	p.WithMCPProxy(NewMCPProxyRoutes("8099"))
+
+	// Seed auth sources and aerial common rule so profile runtime gets auth symlink + rules + hooks + mcp.
+	writeTestFile(t, filepath.Join(tmpData, "codex", "auth.json"), `{"token":"codex-auth"}`)
+	writeTestFile(t, filepath.Join(tmpData, "muse", "auth.json"), `{"token":"muse-auth"}`)
+	rulesDir := t.TempDir()
+	writeTestFile(t, filepath.Join(rulesDir, "common", "01-base.md"), "base rule")
+	p.aerialRulesDir = rulesDir
+	p.configRulesDir = t.TempDir()
+	p.hooksDir = t.TempDir()
+
+	data := config.DefaultConfigData()
+	data.McpServers = config.TargetMcpConfig{
+		Discord: map[string]json.RawMessage{
+			"x-aerial": json.RawMessage(`{"serverUrl":"http://x-aerial.aerial/mcp","enabledTools":["get_users_mentions","create_posts"]}`),
+		},
+	}
+	data.ToolProfiles = map[string]config.ToolProfileConfig{
+		"readonly_social": {AllowedTools: []string{"get_users_mentions", "escalate_to_discord"}},
+	}
+	cfg := config.NewFromData(data)
+
+	require.NoError(t, p.SyncMCP(context.Background(), cfg))
+
+	profileHome := filepath.Join(tmpData, "runtimes", "profile-readonly_social")
+	assert.FileExists(t, filepath.Join(profileHome, ".gemini", "config", "mcp_config.json"))
+	assert.FileExists(t, filepath.Join(profileHome, ".claude", "mcp_config.json"))
+	assert.FileExists(t, filepath.Join(profileHome, ".codex", "config.toml"))
+	assert.FileExists(t, filepath.Join(profileHome, ".config", "muse", "settings.json"))
+	assert.FileExists(t, filepath.Join(profileHome, ".gemini", "config", "hooks.json"))
+	assert.FileExists(t, filepath.Join(profileHome, ".claude", "settings.json"))
+	assert.FileExists(t, filepath.Join(profileHome, ".codex", "hooks.json"))
+	assert.FileExists(t, filepath.Join(profileHome, ".claude", "CLAUDE.md"))
+	assert.FileExists(t, filepath.Join(profileHome, ".codex", "AGENTS.md"))
+	assert.FileExists(t, filepath.Join(profileHome, ".codex", "auth.json"))
+	assert.FileExists(t, filepath.Join(profileHome, ".config", "muse", "auth.json"))
+
+	// Session storage must stay isolated (real directory, never symlinked to shared /data/brain).
+	fi, err := os.Lstat(filepath.Join(profileHome, ".gemini", "antigravity-cli", "brain"))
+	require.NoError(t, err)
+	assert.True(t, fi.IsDir())
+	assert.Zero(t, fi.Mode()&os.ModeSymlink)
+
+	hooksBytes, err := os.ReadFile(filepath.Join(profileHome, ".gemini", "config", "hooks.json"))
+	require.NoError(t, err)
+	assert.Contains(t, string(hooksBytes), "tool-profile-guard")
+	assert.Contains(t, string(hooksBytes), "hook-guard tool-profile")
+
+	// SyncHooks must also keep existing profile runtime hooks updated.
+	require.NoError(t, p.SyncHooks())
+	assert.FileExists(t, filepath.Join(profileHome, ".gemini", "config", "hooks.json"))
+}
+
 func TestMCPProvisioning(t *testing.T) {
 	tests := []mcpProvisioningCase{
 		{
@@ -582,7 +739,7 @@ func TestApplyVoiceAllowedTools(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			applyVoiceAllowedTools(tc.servers, tc.allowedTools)
+			applyAllowedTools(tc.servers, tc.allowedTools)
 			assertVoiceAllowedPresent(t, tc.servers, tc.wantPresent, tc.wantTools)
 			assertVoiceAllowedAbsent(t, tc.servers, tc.wantAbsent)
 		})

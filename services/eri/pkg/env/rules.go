@@ -416,6 +416,10 @@ func (p *Provisioner) provisionRuntimeSharedAssets(runtimeHome string) {
 		isolateEphemeralSessionStorage(runtimeHome, runtimeGemini)
 		return
 	}
+	if p.dataDir != "" && IsProfileRuntimeHome(runtimeHome) {
+		p.provisionProfileSessionStorage(runtimeHome, runtimeGemini)
+		return
+	}
 	if p.dataDir != "" && filepath.Clean(runtimeHome) == filepath.Clean(p.runtimeHomeDir(TargetVoice)) {
 		p.provisionVoiceSessionStorage(runtimeHome, runtimeGemini)
 		if err := p.EnsureEngineHome(runtimeHome); err != nil {
@@ -507,6 +511,18 @@ func (p *Provisioner) provisionVoiceSessionStorage(runtimeHome, runtimeGemini st
 	canonicalCodexAuth := filepath.Join(p.dataDir, "codex", "auth.json")
 	if _, err := os.Stat(canonicalCodexAuth); err == nil {
 		p.linkOrCopyAsset(canonicalCodexAuth, filepath.Join(runtimeHome, ".codex", "auth.json"))
+	}
+}
+
+func (p *Provisioner) provisionProfileSessionStorage(runtimeHome, runtimeGemini string) {
+	isolateEphemeralSessionStorage(runtimeHome, runtimeGemini)
+	canonicalCodexAuth := filepath.Join(p.resolveCodexAuthDir(), "auth.json")
+	if _, err := os.Stat(canonicalCodexAuth); err == nil {
+		p.linkOrCopyAsset(canonicalCodexAuth, filepath.Join(runtimeHome, ".codex", "auth.json"))
+	}
+	canonicalMuseAuth := filepath.Join(p.resolveCanonicalDir("muse", filepath.Join(".config", "muse")), "auth.json")
+	if _, err := os.Stat(canonicalMuseAuth); err == nil {
+		p.linkOrCopyAsset(canonicalMuseAuth, filepath.Join(runtimeHome, ".config", "muse", "auth.json"))
 	}
 }
 

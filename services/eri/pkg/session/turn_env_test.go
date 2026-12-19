@@ -89,6 +89,39 @@ func TestFormatTurnEnvFileContent(t *testing.T) {
 	}
 }
 
+func TestFormatToolProfileEnvLines(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		profile string
+		allowed string
+		want    string
+	}{
+		{
+			name: "empty profile unsets both vars",
+			want: "unset ERI_TOOL_PROFILE\nunset ERI_TOOL_PROFILE_ALLOWED\n",
+		},
+		{
+			name:    "active profile exports both vars even when allowlist is empty",
+			profile: "readonly_social",
+			allowed: "",
+			want:    "export ERI_TOOL_PROFILE='readonly_social'\nexport ERI_TOOL_PROFILE_ALLOWED=''\n",
+		},
+		{
+			name:    "escapes single quotes in profile and allowlist",
+			profile: "ro'1",
+			allowed: "a'b,c",
+			want:    "export ERI_TOOL_PROFILE='ro'\\''1'\nexport ERI_TOOL_PROFILE_ALLOWED='a'\\''b,c'\n",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, FormatToolProfileEnvLines(tc.profile, tc.allowed))
+		})
+	}
+}
+
 type syncTurnSATokenCase struct {
 	name      string
 	srcToken  string

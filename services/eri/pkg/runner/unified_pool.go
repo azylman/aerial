@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,35 +21,6 @@ import (
 	"github.com/azylman/aerial/services/eri/pkg/metrics"
 	"github.com/azylman/aerial/services/eri/pkg/session"
 )
-
-// PoolConfig specifies parameters for initializing and configuring UnifiedProcessPool.
-type PoolConfig struct {
-	Engine, ClaudeBin, CodexBin, MuseBin                          string
-	AgyBin, Model, DefaultModel, Cwd, GeminiHomeDir, Timezone     string
-	Stack                                                         string
-	Logger                                                        *slog.Logger
-	Env, ExtraEnv, PrewarmedTargets                               []string
-	MaxIdle, TargetLockTimeout, HandshakeTimeout                  time.Duration
-	TranscriptRescuer                                             func(ctx context.Context, convID string, since time.Time) string
-	TerminalTurnRescuer                                           func(ctx context.Context, convID string, since time.Time) string
-	WatchdogInterval                                              time.Duration
-	WatchdogIdleTimeout                                           time.Duration
-	MemoryRetriever                                               MemoryRetriever
-	AmbientContextRetriever                                       AmbientContextRetriever
-	SessionManager                                                *session.Manager
-	OnSessionRotated                                              func(ctx context.Context, targetKey, oldSessionID, newSessionID string) error
-	GetSessionRecord                                              func(ctx context.Context, targetKey string) (SessionRecord, error)
-	MaxSessionTurns, MinSessionTurns, EmergencyRotationMultiplier int
-	// MCPProxyPort is eri's HTTP port when MCP tracing is enabled ("" when disabled); daemons
-	// then get ERI_DAEMON_ID and ERI_HOOK_ENDPOINT so the loopback MCP proxy can find their turn.
-	MCPProxyPort string
-	// DisableIdleEviction keeps pre-warmed daemons alive indefinitely instead of
-	// reaping them after MaxIdle. Use for fixed-size pools (e.g. ephemeral workers)
-	// where the target set is bounded; leave false for per-thread pools.
-	DisableIdleEviction bool
-	// IsIdleEvictionExempt exempts individual targets from MaxIdle reaping without affecting BeginDrain, MarkDirty, or Close.
-	IsIdleEvictionExempt func(targetKey string) bool
-}
 
 // poolSeq numbers pools so daemon IDs stay unique across pools sharing a runtime home and key.
 var poolSeq atomic.Int64
@@ -526,17 +496,19 @@ func (p *UnifiedProcessPool) buildDaemonConfig(targetKey, trimmedSess string, in
 			log.Printf("[UnifiedProcessPool] Warning: failed syncing SA token file %q: %v", saTokenDest, syncErr)
 		}
 		daemonEnv = BuildAgyEnv(AgyEnvInput{
-			BaseEnv:      cfg.Env,
-			HomeDir:      home,
-			Engine:       cfg.Engine,
-			TargetID:     targetKey,
-			TurnEnvFile:  turnEnvFile,
-			SATokenPath:  syncedTokenPath,
-			Timezone:     cfg.Timezone,
-			DaemonID:     p.daemonID(targetKey),
-			MCPProxyPort: cfg.MCPProxyPort,
-			TraceEnv:     traceEnv,
-			ExtraEnv:     cfg.ExtraEnv,
+			BaseEnv:            cfg.Env,
+			HomeDir:            home,
+			Engine:             cfg.Engine,
+			TargetID:           targetKey,
+			TurnEnvFile:        turnEnvFile,
+			SATokenPath:        syncedTokenPath,
+			Timezone:           cfg.Timezone,
+			DaemonID:           p.daemonID(targetKey),
+			MCPProxyPort:       cfg.MCPProxyPort,
+			TraceEnv:           traceEnv,
+			ToolProfile:        cfg.ToolProfile,
+			ToolProfileAllowed: cfg.ToolProfileAllowed,
+			ExtraEnv:           cfg.ExtraEnv,
 		})
 	}
 

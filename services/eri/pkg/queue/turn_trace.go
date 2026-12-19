@@ -286,6 +286,11 @@ func (te *turnExecution) registerActiveTurn() {
 		turn.Agent = strings.TrimSpace(te.pool.cfg.AgentName)
 	}
 	turn.TurnID = strings.TrimSpace(te.turnID)
+	if te.isDispatch() && te.dispatch != nil {
+		if tid := runner.NormalizeEnvTargetID(te.dispatch.TargetID); tid != "" {
+			turn.TargetID = tid
+		}
+	}
 	var sc trace.SpanContext
 	if te.turnSpan != nil {
 		sc = te.turnSpan.SpanContext()

@@ -245,6 +245,8 @@ func runCLIExtraTestCases() []runCLICase {
 		{name: "malformed pre-invocation with broken writer", args: []string{"hook-guard", "pre-invocation"}, input: `{malformed`, wantCode: 1, brokenWriter: true},
 		{name: "help with broken writer", args: []string{"hook-guard", "--help"}, wantCode: 1, brokenWriter: true},
 		{name: "post-batch-guard symlink", args: []string{"/usr/local/bin/post-batch-guard"}, input: `{"conversationId":"c2","stepIdx":1,"toolCall":{"name":"edit_file","args":{"Path":"/tmp/a.go"}}}`, wantOutput: "{}", wantCode: 0},
+		{name: "tool-profile subcommand allows when unset", args: []string{"hook-guard", "tool-profile"}, input: `{"toolCall":{"name":"run_command","args":{"CommandLine":"ls"}}}`, wantDeny: false, wantCode: 0},
+		{name: "symlink tool-profile-guard base name", args: []string{"/usr/local/bin/tool-profile-guard"}, input: `{"toolCall":{"name":"run_command","args":{"CommandLine":"ls"}}}`, wantDeny: false, wantCode: 0},
 	}
 }
 

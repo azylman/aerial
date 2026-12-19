@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -88,6 +89,7 @@ type WorkerPoolConfig struct {
 	BackoffBase, IdleTimeout, RetryDelayOverride                                 time.Duration
 	SessionManager                                                               *session.Manager
 	Pools                                                                        map[PoolKey]runner.AgentPool
+	ProfilePools                                                                 map[string]runner.AgentPool
 	ProcessPool, LowEffortProcessPool, MediumEffortProcessPool, VoiceProcessPool runner.AgentPool
 	Classifier                                                                   *classifier.Classifier
 	NATSURL                                                                      string
@@ -129,6 +131,11 @@ type WorkerPoolConfig struct {
 	DrainHTTPClient                  *http.Client
 }
 
+type profilePoolEntry struct {
+	pool       runner.AgentPool
+	allowedCSV string
+}
+
 type WorkerPool struct {
 	appCfg            *config.Config
 	hasExplicitAppCfg bool
@@ -146,6 +153,7 @@ type WorkerPool struct {
 	webhookDispatcher WebhookDispatcher
 	summaryGroup      singleflight.Group
 	pools             map[PoolKey]runner.AgentPool
+	profilePools      map[string]profilePoolEntry
 	voiceProcessPool  runner.AgentPool
 	eventBus          pubsub.Bus
 	createThreadFn    func(channelID, title string) (string, error)
@@ -782,7 +790,101 @@ func (p *WorkerPool) collectUniquePoolsLocked() []runner.AgentPool {
 		}
 	}
 	add(p.voiceProcessPool)
+	for _, entry := range p.profilePools {
+		add(entry.pool)
+	}
 	return out
+}
+
+// formatToolProfileAllowed returns the sorted, deduplicated comma-separated list of normalized
+// MCP and native tool names permitted by profileCfg.
+func formatToolProfileAllowed(profileCfg config.ToolProfileConfig) string {
+	seen := make(map[string]bool, len(profileCfg.AllowedTools)+len(profileCfg.AllowedNativeTools))
+	var out []string
+	add := func(raw []string) {
+		for _, t := range raw {
+			if clean := strings.ToLower(strings.TrimSpace(t)); clean != "" && !seen[clean] {
+				seen[clean] = true
+				out = append(out, clean)
+			}
+		}
+	}
+	add(profileCfg.AllowedTools)
+	add(profileCfg.AllowedNativeTools)
+	slices.Sort(out)
+	return strings.Join(out, ",")
+}
+
+func (p *WorkerPool) templateUnifiedPoolLocked() *runner.UnifiedProcessPool {
+	for _, k := range []PoolKey{
+		{Ephemeral: false, Effort: config.EffortHigh},
+		{Ephemeral: false, Effort: config.EffortMedium},
+		{Ephemeral: false, Effort: config.EffortLow},
+		{Ephemeral: true, Effort: config.EffortMedium},
+		{Ephemeral: true, Effort: config.EffortLow},
+	} {
+		if up := unwrapUnifiedPool(p.pools[k]); up != nil {
+			return up
+		}
+	}
+	return nil
+}
+
+// resolveProfilePool returns an isolated runner.AgentPool bound to <dataDir>/runtimes/profile-<name>
+// with ERI_TOOL_PROFILE and ERI_TOOL_PROFILE_ALLOWED set. It fails closed with an error rather than
+// falling back to a full discord/ephemeral pool when no isolated pool can be built.
+func (p *WorkerPool) resolveProfilePool(profileName string, profileCfg config.ToolProfileConfig, effort string) (runner.AgentPool, PoolKey, error) {
+	key := PoolKey{Ephemeral: true, Effort: effort}
+	if p == nil {
+		return nil, key, oops.In(errDomain).With("tool_profile", profileName).Errorf("queue: no isolated runtime pool available for tool_profile %q", profileName)
+	}
+	if p.cfg.ProfilePools != nil {
+		if injected := p.cfg.ProfilePools[profileName]; injected != nil {
+			return injected, key, nil
+		}
+	}
+	allowedCSV := formatToolProfileAllowed(profileCfg)
+
+	var stale runner.AgentPool
+	p.mu.Lock()
+	if existing, ok := p.profilePools[profileName]; ok {
+		if existing.allowedCSV == allowedCSV && existing.pool != nil {
+			p.mu.Unlock()
+			return existing.pool, key, nil
+		}
+		stale = existing.pool
+		delete(p.profilePools, profileName)
+	}
+	base := p.templateUnifiedPoolLocked()
+	var dataDir string
+	if p.appCfg != nil {
+		dataDir = strings.TrimSpace(p.appCfg.DataDir())
+	}
+	if base == nil || dataDir == "" {
+		p.mu.Unlock()
+		if stale != nil {
+			logInterruptWarning("close stale profile pool", stale.Close())
+		}
+		return nil, key, oops.In(errDomain).With("tool_profile", profileName).Errorf("queue: no isolated runtime pool available for tool_profile %q", profileName)
+	}
+	poolCfg := base.CloneConfig()
+	poolCfg.GeminiHomeDir = filepath.Join(dataDir, "runtimes", "profile-"+profileName)
+	poolCfg.PrewarmedTargets = nil
+	poolCfg.DisableIdleEviction = false
+	poolCfg.IsIdleEvictionExempt = nil
+	poolCfg.ToolProfile = profileName
+	poolCfg.ToolProfileAllowed = allowedCSV
+	derived := runner.NewUnifiedProcessPool(poolCfg, nil)
+	if p.profilePools == nil {
+		p.profilePools = make(map[string]profilePoolEntry)
+	}
+	p.profilePools[profileName] = profilePoolEntry{pool: derived, allowedCSV: allowedCSV}
+	p.mu.Unlock()
+
+	if stale != nil {
+		logInterruptWarning("close stale profile pool", stale.Close())
+	}
+	return derived, key, nil
 }
 
 //nolint:contextcheck,nolintlint // Stop executes on process teardown after callers contexts are cancelled.

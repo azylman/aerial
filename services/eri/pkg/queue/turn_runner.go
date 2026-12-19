@@ -244,7 +244,7 @@ func (d dispatchRunner) prep(ctx context.Context, turnID string, _ []string) (Tu
 }
 
 func (d dispatchRunner) attemptInput(turnID string, ids []string, prep TurnPrep, ordinal int) AttemptInput {
-	return AttemptInput{SessionKey: d.sessionKey, TurnID: turnID, IDs: ids, Prep: prep, Ordinal: ordinal, RunIndex: 1}
+	return AttemptInput{SessionKey: d.sessionKey, TurnID: turnID, IDs: ids, Prep: prep, ToolProfile: prep.ToolProfile, Ordinal: ordinal, RunIndex: 1}
 }
 
 func (d dispatchRunner) attempt(ctx context.Context, in AttemptInput) (AttemptResult, error) {
