@@ -15,12 +15,12 @@ export interface AerialLoopStage {
 
 export const CATEGORY_BOUNDARIES: readonly CategoryBoundary[] = [
   {
-    id: 'homelab',
-    name: 'Homelab & GitOps',
-    examples: 'e.g. Coolify · home-ops',
-    greatAt: 'Running clusters & alerts',
-    stopsAt: 'Bring your own code & triage',
-    keepIf: 'Manual-only infra',
+    id: 'agents',
+    name: 'Personal AI Agents',
+    examples: 'e.g. OpenClaw · Hermes Agent',
+    greatAt: 'Chat & local scripts',
+    stopsAt: 'No deployment target (local files only)',
+    keepIf: 'Lightweight desktop bot',
   },
   {
     id: 'runners',
@@ -31,12 +31,12 @@ export const CATEGORY_BOUNDARIES: readonly CategoryBoundary[] = [
     keepIf: 'Ad-hoc PR generation',
   },
   {
-    id: 'agents',
-    name: 'Personal AI Agents',
-    examples: 'e.g. OpenClaw · Hermes Agent',
-    greatAt: 'Chat & local scripts',
-    stopsAt: 'No deployment target (local files only)',
-    keepIf: 'Lightweight desktop bot',
+    id: 'homelab',
+    name: 'Homelab & GitOps',
+    examples: 'e.g. Coolify · home-ops',
+    greatAt: 'Running clusters & alerts',
+    stopsAt: 'Bring your own code & triage',
+    keepIf: 'Manual-only infra',
   },
 ];
 
@@ -70,7 +70,7 @@ export function ComparisonMatrix() {
         <div className="section-eyebrow">Closing the Loop</div>
         <h2 className="section-title">Other tools stop halfway. Aerial closes the loop.</h2>
         <p className="section-subtitle">
-          Most setups duct-tape a cluster, a coding agent, and a personal assistant—leaving you to bridge the gaps.
+          Most setups duct-tape a personal assistant, a coding agent, and a cluster—leaving you to bridge the gaps.
         </p>
       </div>
 
@@ -144,7 +144,9 @@ export function ComparisonMatrix() {
       <section className="comparison-aerial-loop" data-testid="comparison-aerial-loop">
         <div className="comparison-aerial-header">
           <span className="comparison-aerial-pill">AERIAL · CLOSED-LOOP</span>
-          <h3 className="comparison-aerial-headline">One self-hosted agent for everyday tasks and your own apps</h3>
+          <h3 className="comparison-aerial-headline">
+            One self-hosted agent for everyday tasks and your own apps, covering the full software-development lifecycle
+          </h3>
         </div>
 
         <ol className="comparison-loop-stages">
