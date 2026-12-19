@@ -12,7 +12,6 @@ go_library(
     visibility = ["//services/eri-restate:__subpackages__"],
     deps = [
         "//pkg/agent",
-        "//pkg/eriwire",
         "//pkg/gitsyncwatch",
         "//pkg/httpkit",
         "//pkg/k8sauth",
@@ -59,6 +58,7 @@ go_test(
         "//pkg/eriwire",
         "//pkg/pgtest",
         "//services/eri/pkg/ambient",
+        "//services/eri/pkg/approvals",
         "//services/eri/pkg/bootstrap",
         "//services/eri/pkg/config",
         "//services/eri/pkg/db",

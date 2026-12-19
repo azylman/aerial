@@ -74,6 +74,7 @@ type ExecuteRequest struct {
 type threadWakeEnqueueRequest struct {
 	Prompt    string `json:"prompt,omitempty"`
 	ChannelID string `json:"channel_id,omitempty"`
+	Title     string `json:"title,omitempty"`
 	MessageID string `json:"message_id,omitempty"`
 }
 
@@ -417,6 +418,7 @@ func (o *ApprovalObject) completeWithoutActions(ctx restate.ObjectContext, st ap
 		restate.ObjectSend(ctx, eriwire.ThreadSessionServiceName(st.Agent), st.ChannelID, "Enqueue").Send(threadWakeEnqueueRequest{
 			Prompt:    buildApprovalWakePrompt(st.Title, st.ChosenLabel, st.DecidedBy, wakePrompt, nil),
 			ChannelID: st.ChannelID,
+			Title:     st.Title,
 			MessageID: approvalWakeMessageID(st.ID),
 		})
 	}

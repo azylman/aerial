@@ -317,6 +317,7 @@ func TestApprovalObject_ChooseWakePrompt(t *testing.T) {
 	wakeReq, ok := sends[0].payload.(threadWakeEnqueueRequest)
 	require.True(t, ok)
 	assert.Equal(t, "chan-wake-1", wakeReq.ChannelID)
+	assert.Equal(t, "Pick architecture", wakeReq.Title)
 	assert.Equal(t, "approval-wake-app-wake", wakeReq.MessageID)
 	assert.Contains(t, wakeReq.Prompt, "Pick architecture")
 	assert.Contains(t, wakeReq.Prompt, "Option A")
