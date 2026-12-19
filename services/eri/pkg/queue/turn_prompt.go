@@ -714,11 +714,19 @@ func AssembleDispatchPrompt(input DispatchPromptInput) string {
 	return strings.TrimSpace(basePrompt)
 }
 
+func isVanadisDispatch(d db.Dispatch) bool {
+	source := strings.ToLower(strings.TrimSpace(d.Source))
+	if source == "vanadis" || strings.HasPrefix(source, "vanadis-") {
+		return true
+	}
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(d.ID)), "vanadis-")
+}
+
 func (te *turnExecution) resolveDispatchRelationshipPromptContext(ctx context.Context, d db.Dispatch) string {
 	if te == nil || te.pool == nil || te.pool.appCfg == nil {
 		return ""
 	}
-	if strings.EqualFold(strings.TrimSpace(d.Source), "vanadis") || strings.TrimSpace(d.Prompt) == "" {
+	if isVanadisDispatch(d) || strings.TrimSpace(d.Prompt) == "" {
 		return ""
 	}
 	cur := te.pool.appCfg.Current()

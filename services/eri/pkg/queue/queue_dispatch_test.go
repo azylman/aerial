@@ -739,6 +739,7 @@ func TestAssembleDispatchPrompt_RelationshipContext(t *testing.T) {
 
 type dispatchRelationshipContextCase struct {
 	name             string
+	dispatchID       string
 	source           string
 	prompt           string
 	statusCode       int
@@ -803,10 +804,14 @@ func runDispatchRelationshipContextCase(t *testing.T, tc dispatchRelationshipCon
 			TracerProvider: tp,
 		},
 	}
+	dispatchID := tc.dispatchID
+	if dispatchID == "" {
+		dispatchID = "d-rel-1"
+	}
 	te := &turnExecution{
 		pool: pool,
 		dispatch: &db.Dispatch{
-			ID:     "d-rel-1",
+			ID:     dispatchID,
 			Source: tc.source,
 			Prompt: tc.prompt,
 		},
@@ -859,6 +864,29 @@ func TestBuildDispatchPrompt_RelationshipContext(t *testing.T) {
 		{
 			name:         "vanadis source skips coven match HTTP call entirely",
 			source:       " Vanadis ",
+			prompt:       "execute build chunk for Sam",
+			statusCode:   http.StatusOK,
+			responseBody: `{"entities":[{"id":"ent-1"}],"context":"Sam (partner)"}`,
+			wantCalled:   false,
+			wantContains: []string{"<SYSTEM_DIRECTIVE>\nexecute build chunk for Sam"},
+			wantExcludes: []string{"<RELATIONSHIP_CONTEXT>"},
+			wantSpan:     false,
+		},
+		{
+			name:         "vanadis-restate source skips coven match HTTP call entirely",
+			source:       "vanadis-restate",
+			prompt:       "execute build chunk for Sam",
+			statusCode:   http.StatusOK,
+			responseBody: `{"entities":[{"id":"ent-1"}],"context":"Sam (partner)"}`,
+			wantCalled:   false,
+			wantContains: []string{"<SYSTEM_DIRECTIVE>\nexecute build chunk for Sam"},
+			wantExcludes: []string{"<RELATIONSHIP_CONTEXT>"},
+			wantSpan:     false,
+		},
+		{
+			name:         "vanadis-prefixed dispatch ID skips coven match HTTP call even for http-client source",
+			dispatchID:   "vanadis-build-123-chunk-1",
+			source:       "http-client",
 			prompt:       "execute build chunk for Sam",
 			statusCode:   http.StatusOK,
 			responseBody: `{"entities":[{"id":"ent-1"}],"context":"Sam (partner)"}`,
