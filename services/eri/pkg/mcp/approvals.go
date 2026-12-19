@@ -24,6 +24,13 @@ const (
 	toolListApprovals  = "list_approvals"
 	toolCancelApproval = "cancel_approval"
 	mcpKeyTools        = "tools"
+	schemaKeyType      = "type"
+	schemaKeyDesc      = "description"
+	schemaKeyProps     = "properties"
+	schemaKeyReq       = "required"
+	schemaTypeObject   = "object"
+	schemaTypeString   = "string"
+	fieldTitle         = "title"
 )
 
 // ApprovalClient invokes ApprovalObject mutations via Restate ingress.
@@ -305,16 +312,9 @@ type approvalToolDef struct {
 
 func approvalsToolDefinitions() []approvalToolDef {
 	const (
-		schemaKeyType     = "type"
-		schemaKeyDesc     = "description"
-		schemaKeyProps    = "properties"
-		schemaKeyReq      = "required"
 		schemaKeyItems    = "items"
-		schemaTypeObject  = "object"
-		schemaTypeString  = "string"
 		schemaTypeArray   = "array"
 		schemaTypeInteger = "integer"
-		fieldTitle        = "title"
 		fieldChannelID    = "channel_id"
 		fieldApprovalID   = "approval_id"
 		fieldTool         = "tool"

@@ -2,6 +2,8 @@ package runner
 
 import (
 	"context"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -251,4 +253,106 @@ func TestLLMCallerKey(t *testing.T) {
 	assert.Empty(t, LLMCallerKey(t.Context()), "default LLMCallerKey()")
 	ctx := WithLLMCallerKey(t.Context(), "classify:chan:msg")
 	assert.Equal(t, "classify:chan:msg", LLMCallerKey(ctx), "LLMCallerKey()")
+}
+
+func TestActiveTurnRegistry_ClaimEscalation(t *testing.T) {
+	t.Parallel()
+	var nilReg *ActiveTurnRegistry
+	_, _, err := nilReg.ClaimEscalation("d-1")
+	assert.ErrorIs(t, err, ErrActiveTurnNotFound)
+	_, err = nilReg.ClaimEscalationByTurnID("turn-1")
+	assert.ErrorIs(t, err, ErrActiveTurnNotFound)
+
+	r := NewActiveTurnRegistry()
+	r.Set(ActiveTurn{DaemonID: "d-1", Target: "discord", TargetID: "  chan-123  ", TurnID: "turn-1"}, trace.SpanContext{})
+	r.Set(ActiveTurn{DaemonID: "d-no-target", Target: "discord", TurnID: "turn-no-target"}, trace.SpanContext{})
+
+	// Empty lookup keys return not found.
+	_, _, err = r.ClaimEscalation("")
+	assert.ErrorIs(t, err, ErrActiveTurnNotFound)
+	_, err = r.ClaimEscalationByTurnID("")
+	assert.ErrorIs(t, err, ErrActiveTurnNotFound)
+	_, _, err = r.ClaimEscalation("d-missing")
+	assert.ErrorIs(t, err, ErrActiveTurnNotFound)
+	_, err = r.ClaimEscalationByTurnID("turn-missing")
+	assert.ErrorIs(t, err, ErrActiveTurnNotFound)
+
+	// Missing TargetID returns ErrEscalationTargetMissing without consuming the claim.
+	_, turnID, err := r.ClaimEscalation("d-no-target")
+	assert.Equal(t, "turn-no-target", turnID)
+	assert.ErrorIs(t, err, ErrEscalationTargetMissing)
+	_, err = r.ClaimEscalationByTurnID("turn-no-target")
+	assert.ErrorIs(t, err, ErrEscalationTargetMissing)
+
+	// First claim by turn ID succeeds and trims TargetID.
+	target, err := r.ClaimEscalationByTurnID("turn-1")
+	require.NoError(t, err)
+	assert.Equal(t, "chan-123", target)
+
+	// Second claim (by either daemon ID or turn ID) returns ErrAlreadyEscalated.
+	_, turnID, err = r.ClaimEscalation("d-1")
+	assert.Equal(t, "turn-1", turnID)
+	assert.ErrorIs(t, err, ErrAlreadyEscalated)
+	_, err = r.ClaimEscalationByTurnID("turn-1")
+	assert.ErrorIs(t, err, ErrAlreadyEscalated)
+
+	// ReleaseEscalation* guards on nil, empty, and unknown keys are safe no-ops.
+	nilReg.ReleaseEscalation("d-1")
+	nilReg.ReleaseEscalationByTurnID("turn-1")
+	r.ReleaseEscalation("")
+	r.ReleaseEscalationByTurnID("")
+	r.ReleaseEscalation("d-missing")
+	r.ReleaseEscalationByTurnID("turn-missing")
+
+	// Releasing by turn ID or daemon ID allows retrying the claim.
+	r.ReleaseEscalationByTurnID("turn-1")
+	target, err = r.ClaimEscalationByTurnID("turn-1")
+	require.NoError(t, err)
+	assert.Equal(t, "chan-123", target)
+	r.ReleaseEscalation("d-1")
+	target, turnID, err = r.ClaimEscalation("d-1")
+	require.NoError(t, err)
+	assert.Equal(t, "chan-123", target)
+	assert.Equal(t, "turn-1", turnID)
+
+	// Clearing and re-registering starts fresh.
+	r.Clear("d-1")
+	_, err = r.ClaimEscalationByTurnID("turn-1")
+	assert.ErrorIs(t, err, ErrActiveTurnNotFound)
+	r.Set(ActiveTurn{DaemonID: "d-1", Target: "discord", TargetID: "chan-456", TurnID: "turn-2"}, trace.SpanContext{})
+	target, turnID, err = r.ClaimEscalation("d-1")
+	require.NoError(t, err)
+	assert.Equal(t, "chan-456", target)
+	assert.Equal(t, "turn-2", turnID)
+}
+
+func TestActiveTurnRegistry_ClaimEscalationConcurrent(t *testing.T) {
+	t.Parallel()
+	r := NewActiveTurnRegistry()
+	r.Set(ActiveTurn{DaemonID: "d-race", Target: "discord", TargetID: "chan-race", TurnID: "turn-race"}, trace.SpanContext{})
+
+	const workers = 16
+	var wg sync.WaitGroup
+	var wins atomic.Int32
+	var already atomic.Int32
+	for i := range workers {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			var err error
+			if idx%2 == 0 {
+				_, err = r.ClaimEscalationByTurnID("turn-race")
+			} else {
+				_, _, err = r.ClaimEscalation("d-race")
+			}
+			if err == nil {
+				wins.Add(1)
+			} else if assert.ErrorIs(t, err, ErrAlreadyEscalated) {
+				already.Add(1)
+			}
+		}(i)
+	}
+	wg.Wait()
+	assert.Equal(t, int32(1), wins.Load())
+	assert.Equal(t, int32(workers-1), already.Load())
 }

@@ -3,6 +3,7 @@ package env
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -74,12 +75,16 @@ func TestSyncProfileRules_FaultWarnings(t *testing.T) {
 		name       string
 		seedRule   bool
 		blockerRel string
+		wantGemini bool
+		wantClaude bool
+		wantCodex  bool
+		wantMuse   bool
 	}{
 		{name: "missing common rules logs warning"},
-		{name: "gemini rules blocker", seedRule: true, blockerRel: ".gemini/rules"},
-		{name: "claude md blocker", seedRule: true, blockerRel: ".claude"},
-		{name: "codex md blocker", seedRule: true, blockerRel: ".codex"},
-		{name: "muse md blocker", seedRule: true, blockerRel: ".config/muse"},
+		{name: "gemini rules blocker", seedRule: true, blockerRel: ".gemini/rules", wantClaude: true, wantCodex: true, wantMuse: true},
+		{name: "claude md blocker", seedRule: true, blockerRel: ".claude", wantGemini: true, wantCodex: true, wantMuse: true},
+		{name: "codex md blocker", seedRule: true, blockerRel: ".codex", wantGemini: true, wantClaude: true, wantMuse: true},
+		{name: "muse md blocker", seedRule: true, blockerRel: ".config/muse", wantGemini: true, wantClaude: true, wantCodex: true},
 	}
 
 	for _, tc := range tests {
@@ -98,8 +103,36 @@ func TestSyncProfileRules_FaultWarnings(t *testing.T) {
 				writeTestFile(t, filepath.Join(profileHome, tc.blockerRel), "blocker")
 			}
 
-			// syncProfileRules is best-effort and must not panic or abort provisioning.
+			// syncProfileRules is best-effort: a fault in one sink must not prevent others from syncing.
 			p.syncProfileRules("readonly_social", profileHome)
+
+			if !tc.seedRule {
+				assert.NoDirExists(t, profileHome)
+				return
+			}
+
+			if tc.blockerRel != "" {
+				got, err := os.ReadFile(filepath.Join(profileHome, tc.blockerRel))
+				require.NoError(t, err)
+				assert.Equal(t, "blocker", string(got))
+			}
+
+			sinks := []struct {
+				path string
+				want bool
+			}{
+				{path: filepath.Join(profileHome, ".gemini", "rules", "00_aerial_common_01-base.md"), want: tc.wantGemini},
+				{path: filepath.Join(profileHome, ".claude", "CLAUDE.md"), want: tc.wantClaude},
+				{path: filepath.Join(profileHome, ".codex", "AGENTS.md"), want: tc.wantCodex},
+				{path: filepath.Join(profileHome, ".config", "muse", "AGENTS.md"), want: tc.wantMuse},
+			}
+			for _, sink := range sinks {
+				if sink.want {
+					got, err := os.ReadFile(sink.path)
+					require.NoError(t, err)
+					assert.Contains(t, string(got), "base rule")
+				}
+			}
 		})
 	}
 }

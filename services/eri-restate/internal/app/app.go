@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,10 +16,12 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 	restate "github.com/restatedev/sdk-go"
+	"github.com/restatedev/sdk-go/ingress"
 	"github.com/restatedev/sdk-go/server"
 	"github.com/samber/oops"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/gitsyncwatch"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
@@ -144,6 +147,66 @@ type HealthMuxOptions struct {
 	// Config supplies the live GitHub PAT for the loopback-only GitHub egress
 	// proxy. A nil Config still mounts the routes; they answer 503.
 	Config *config.Config
+	// Escalator handles escalate_to_discord MCP tool calls. When nil and
+	// RestateIngressURL is set, SetupHealthMux wires a Restate ingress dispatcher.
+	Escalator mcp.EscalationDispatcher
+	// RestateIngressURL is the Restate ingress base URL for the default
+	// escalation dispatcher.
+	RestateIngressURL string
+}
+
+const defaultRestateIngressURL = "http://restate.aerial:8080"
+
+type restateEscalationDispatcher struct {
+	ingressURL string
+	agentName  string
+	httpClient *http.Client
+}
+
+func newRestateEscalationDispatcher(ingressURL, agentName string, httpClient *http.Client) *restateEscalationDispatcher {
+	trimmed := strings.TrimRight(strings.TrimSpace(ingressURL), "/")
+	if trimmed == "" {
+		trimmed = defaultRestateIngressURL
+	}
+	if httpClient == nil {
+		httpClient = tracing.Client(&http.Client{
+			Transport: &http.Transport{},
+			Timeout:   15 * time.Second,
+		})
+	}
+	return &restateEscalationDispatcher{
+		ingressURL: trimmed,
+		agentName:  strings.TrimSpace(agentName),
+		httpClient: httpClient,
+	}
+}
+
+func (d *restateEscalationDispatcher) EnqueueEscalation(ctx context.Context, req mcp.EscalationRequest) error {
+	targetID := strings.TrimSpace(req.TargetID)
+	if targetID == "" {
+		return oops.In(errDomain).New("escalation target_id is required")
+	}
+	client := ingress.NewClient(d.ingressURL, ingress.WithHttpClient(d.httpClient))
+	enqueueReq := queue.ThreadEnqueueRequest{
+		Prompt:      req.Prompt,
+		ChannelID:   targetID,
+		Title:       req.Title,
+		Traceparent: tracing.Traceparent(ctx),
+	}
+	var callOpts []ingress.RequestOption
+	if key := strings.TrimSpace(req.IdempotencyKey); key != "" {
+		callOpts = append(callOpts, restate.WithIdempotencyKey(key))
+	}
+	_, err := ingress.Object[queue.ThreadEnqueueRequest, queue.ThreadEnqueueResponse](
+		client,
+		url.PathEscape(eriwire.ThreadSessionServiceName(d.agentName)),
+		url.PathEscape(targetID),
+		"Enqueue",
+	).Request(ctx, enqueueReq, callOpts...)
+	if err != nil {
+		return oops.In(errDomain).With("target_id", targetID).Wrapf(err, "enqueue escalation")
+	}
+	return nil
 }
 
 func writeErr(w http.ResponseWriter, status int, msg string) {
@@ -205,6 +268,12 @@ func SetupHealthMux(opts HealthMuxOptions) *http.ServeMux {
 	}).Register(mux)
 
 	mcp.NewChecklistMCPHandler(opts.ActiveTurns).Register(mux)
+
+	escalator := opts.Escalator
+	if escalator == nil && strings.TrimSpace(opts.RestateIngressURL) != "" {
+		escalator = newRestateEscalationDispatcher(opts.RestateIngressURL, opts.AgentName, nil)
+	}
+	mcp.NewEscalateMCPHandler(opts.ActiveTurns, escalator).Register(mux)
 
 	if opts.Pool != nil {
 		queue.RegisterSteerHandler(mux, opts.Pool)
@@ -669,6 +738,7 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 		llmFn = pools.ephemeralPool.EphemeralLLMFunc("ephemeral:summarizer")
 	}
 
+	restateIngressURL := strings.TrimSpace(os.Getenv("RESTATE_INGRESS_URL"))
 	workerPool := queue.New(appCfg, queue.WorkerPoolConfig{
 		ParentContext:          ctx,
 		Store:                  store,
@@ -681,7 +751,7 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 		NATSURL:                cur.NATSURL,
 		AgentName:              cfg.AgentName,
 		EriURL:                 strings.TrimSpace(os.Getenv("ERI_URL")),
-		RestateIngressURL:      strings.TrimSpace(os.Getenv("RESTATE_INGRESS_URL")),
+		RestateIngressURL:      restateIngressURL,
 		TraceContent:           cfg.TraceContent,
 		ActiveTurns:            activeTurns,
 		ChunkStepFlushInterval: queue.DefaultChunkStepFlushInterval,
@@ -737,13 +807,14 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 	modelDiscoverer := NewModelDiscoverer(appCfg, pools.ephemeralHome, pools.discordHome, pools.poolEnv)
 
 	healthMux := SetupHealthMux(HealthMuxOptions{
-		AgentName:       cfg.AgentName,
-		MCPRoutes:       mcpRoutes,
-		ActiveTurns:     activeTurns,
-		ReloadTrigger:   reloadTrigger,
-		Pool:            workerPool,
-		ModelDiscoverer: modelDiscoverer,
-		Config:          appCfg,
+		AgentName:         cfg.AgentName,
+		MCPRoutes:         mcpRoutes,
+		ActiveTurns:       activeTurns,
+		ReloadTrigger:     reloadTrigger,
+		Pool:              workerPool,
+		ModelDiscoverer:   modelDiscoverer,
+		Config:            appCfg,
+		RestateIngressURL: strutil.FirstNonEmpty(restateIngressURL, defaultRestateIngressURL),
 	})
 
 	return runServers(ctx, cfg, restateHandler, healthMux)
