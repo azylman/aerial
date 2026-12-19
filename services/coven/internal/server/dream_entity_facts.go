@@ -121,6 +121,7 @@ func runEntityFactConsolidationPasses(
 	mergedEntities := make(map[int64]bool)
 	totalMerged := 0
 	var mergeFailed bool
+	var converged bool
 
 	for range maxEntityFactConsolidationPasses {
 		allFacts, listErr := s.ListEntityFactsWithEmbeddings(ctx)
@@ -143,6 +144,7 @@ func runEntityFactConsolidationPasses(
 			force,
 		)
 		if len(candidates) == 0 {
+			converged = true
 			break
 		}
 
@@ -157,12 +159,16 @@ func runEntityFactConsolidationPasses(
 		if mergeErr != nil {
 			return maxFactID, totalMerged, true, mergeErr
 		}
-		if passMerged == 0 || passFailed {
+		if passMerged == 0 {
+			converged = true
+			break
+		}
+		if passFailed {
 			break
 		}
 	}
 
-	return maxFactID, totalMerged, mergeFailed, nil
+	return maxFactID, totalMerged, mergeFailed || !converged, nil
 }
 
 func backfillEntityFactEmbeddings(ctx context.Context, s store.Store, client store.OllamaClient) (map[int64]bool, bool, bool, int64, error) {

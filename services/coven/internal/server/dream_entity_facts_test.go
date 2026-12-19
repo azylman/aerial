@@ -449,6 +449,50 @@ func TestConsolidateEntityFacts_MultiPassConvergenceAndTriedCliques(t *testing.T
 	assert.Equal(t, int64(102), st.watermarkMaxID)
 }
 
+func TestConsolidateEntityFacts_PassCapPreventsWatermarkAdvance(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+
+	// Chain of facts separated by 35 deg (cos 35 ~= 0.819 < 0.82), except (1,2).
+	// Each pass merges one pair and shifts the surviving vector into range of the
+	// next fact, exhausting maxEntityFactConsolidationPasses (3) while a mergeable
+	// pair (4 at 90 deg, 5 at 115 deg) still remains.
+	st := &mockEntityFactStore{
+		applyMerge: true,
+		embedded: []store.ScoredEntityFactWithEmbedding{
+			{Fact: store.EntityFact{ID: 1, EntityID: 1, EntityName: "Jordan", FactText: "f1"}, Embedding: vec384AtAngle(0)},
+			{Fact: store.EntityFact{ID: 2, EntityID: 1, EntityName: "Jordan", FactText: "f2"}, Embedding: vec384AtAngle(10)},
+			{Fact: store.EntityFact{ID: 3, EntityID: 1, EntityName: "Jordan", FactText: "f3"}, Embedding: vec384AtAngle(45)},
+			{Fact: store.EntityFact{ID: 4, EntityID: 1, EntityName: "Jordan", FactText: "f4"}, Embedding: vec384AtAngle(80)},
+			{Fact: store.EntityFact{ID: 5, EntityID: 1, EntityName: "Jordan", FactText: "f5"}, Embedding: vec384AtAngle(115)},
+		},
+	}
+	ollama := &mockEdgeOllama{
+		vectors: map[string][]float32{
+			"merged pass 1": vec384AtAngle(20),
+			"merged pass 2": vec384AtAngle(55),
+			"merged pass 3": vec384AtAngle(90),
+		},
+	}
+
+	var calls int
+	llm := func(_ context.Context, prompt string) (string, error) {
+		calls++
+		cids := extractCliqueIDsFromPrompt(prompt)
+		require.Len(t, cids, 1)
+		return marshalBatchMerges(t, []entityFactBatchMergeResult{
+			{CliqueID: cids[0], FactText: fmt.Sprintf("merged pass %d", calls)},
+		}), nil
+	}
+
+	merged, err := ConsolidateEntityFacts(ctx, st, ollama, llm)
+	require.NoError(t, err)
+	assert.Equal(t, 3, merged)
+	assert.Equal(t, maxEntityFactConsolidationPasses, calls)
+	assert.Len(t, st.embedded, 2)
+	assert.Zero(t, st.watermarkWrites)
+}
+
 func TestConsolidateEntityFacts_WatermarkFactIDSkipsOldPairs(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
