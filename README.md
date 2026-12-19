@@ -31,11 +31,11 @@
   <sub><em>Driving Aerial directly from Discord—shipping verified PRs with live inline build cards (left) and catching inbox restock alerts with browser-checkout and virtual-card options (right).</em></sub>
 </p>
 
-Standard GitOps homelabs stop at cluster infrastructure, standalone coding loops lack a deployment target, and chat assistants lack durable infrastructure. Aerial unifies all three in Go on Kubernetes (`k3s`) so your agents build, ship, and operate stateful homelab apps autonomously:
+Aerial is a self-hosted personal AI agent that lives in Discord (plus voice and phone calls) and runs on your own hardware with zero telemetry or hosted upsell:
 
-- **Self-Hosted Application Platform**: Declarative `k3s` fabric (single-node out of the box, multi-node via Flux patches) with **CloudNativePG** (PostgreSQL 19 + `pgvector`), **Restate** durable workflows, **NATS JetStream**, **Infisical** + External Secrets Operator, **NGINX Gateway Fabric**, and the **Victoria** metrics/logs/traces stack.
-- **Autonomous Software Factory**: Lights-out delivery loop from a dependency-aware **Vikunja** DAG backlog through isolated scratch Pull Requests, parallel multi-agent reviews, **Restate**-coordinated multi-PR DAG builds, GitHub Actions CI + **RoboRev** gates, push-driven **Flux CD** rollouts, and automatic CI failure remediation.
-- **Multimodal AI Agent**: Pluggable harnesses (**Claude Code**, **OpenAI Codex**, **Google Antigravity**, **Muse Code**) across **Claude**, **GPT**, **Gemini**, and **Muse** models over Discord, real-time voice, and Twilio PSTN phone calls—backed by hybrid semantic memory (`pgvector` + FTS), persistent cron/heartbeat/event-watch schedules, **Streamable HTTP MCP** tools, and `SKILL.md` workflows.
+- **Daily-Driver Personal Agent:** Swap between **Claude Code**, **Codex**, **Antigravity**, or **Muse** harnesses with cross-session memory, scheduled tasks and event watches, and extensible tools and skills.
+- **Builds & Deploys Your Own Apps:** Opens Pull Requests, runs tests and code review, and continuously deploys merged changes straight to your cluster—so the agent can build, fix, and maintain your own projects (and itself).
+- **Why Kubernetes?** Two reasons: **sandboxing** (agent tools run inside a managed cluster with read-only mounts and secret scrubbing instead of directly on your host) and **batteries-included app primitives**—workflow orchestration (**Restate**), a message broker (**NATS JetStream**), **Postgres 19**, **Infisical** secrets, and **Victoria** observability come wired out of the box so the apps you build run on the exact same stack Aerial itself is built on.
 
 ---
 
