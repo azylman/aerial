@@ -993,6 +993,9 @@ func runConfigAccessors(t *testing.T) {
 	assert.Equal(t, "agy", nilData.VoiceEngine(), "unexpected nil ConfigData responses")
 	assert.Nil(t, nilData.VoiceAmbientContext(), "unexpected nil ConfigData responses")
 	assert.Nil(t, nilData.VoiceAllowedTools(), "expected nil tools on nil ConfigData")
+	assert.Nil(t, nilData.ToolProfileNames(), "expected nil tool profile names on nil ConfigData")
+	_, ok := nilData.ToolProfile("readonly_social")
+	assert.False(t, ok, "expected false ToolProfile lookup on nil ConfigData")
 	assert.Nil(t, cloneConfigData(nil), "expected nil from cloneConfigData(nil)")
 
 	testCfg := NewTestConfig(func(d *ConfigData) {
@@ -1073,6 +1076,70 @@ func runConfigConcurrency(t *testing.T) {
 	assert.NotNil(t, cfgWithAmbient.Current().VoiceAmbientContext(), "expected non-nil voice ambient context")
 
 	assert.Equal(t, "", LoadScopeInstructions("general"), "LoadScopeInstructions(general)")
+}
+
+func TestToolProfiles_ValidationAndAccessors(t *testing.T) {
+	t.Parallel()
+
+	const validYAML = `
+model: test-model
+channels:
+  default:
+    mode: threads
+tool_profiles:
+  z-profile:
+    allowed_tools:
+      - escalate_to_discord
+    allowed_native_tools:
+      - read_file
+  readonly_social:
+    allowed_tools:
+      - x_get_mentions
+      - escalate_to_discord
+`
+	var parsed ConfigData
+	require.NoError(t, yaml.Unmarshal([]byte(validYAML), &parsed))
+	assert.Equal(t, []string{"readonly_social", "z-profile"}, parsed.ToolProfileNames())
+
+	prof, ok := parsed.ToolProfile("readonly_social")
+	require.True(t, ok)
+	assert.Equal(t, []string{"x_get_mentions", "escalate_to_discord"}, prof.AllowedTools)
+	assert.Empty(t, prof.AllowedNativeTools)
+
+	// Mutating returned profile or original ConfigData must not affect the other.
+	prof.AllowedTools[0] = "mutated"
+	profAgain, ok := parsed.ToolProfile("readonly_social")
+	require.True(t, ok)
+	assert.Equal(t, "x_get_mentions", profAgain.AllowedTools[0])
+
+	cloned := cloneConfigData(&parsed)
+	parsed.ToolProfiles["readonly_social"].AllowedTools[0] = "mutated-orig"
+	clonedProf, ok := cloned.ToolProfile("readonly_social")
+	require.True(t, ok)
+	assert.Equal(t, "x_get_mentions", clonedProf.AllowedTools[0])
+
+	_, missing := parsed.ToolProfile("nonexistent")
+	assert.False(t, missing)
+
+	invalidNames := []string{
+		"UpperCase",
+		"-starts-dash",
+		"_starts-underscore",
+		"has space",
+		"has/slash",
+		"has.dot",
+		strings.Repeat("a", 64),
+	}
+	for _, name := range invalidNames {
+		t.Run("invalid_"+name, func(t *testing.T) {
+			t.Parallel()
+			badYAML := "tool_profiles:\n  \"" + name + "\":\n    allowed_tools: [\"x\"]\n"
+			var cd ConfigData
+			err := yaml.Unmarshal([]byte(badYAML), &cd)
+			require.Error(t, err)
+			assert.ErrorContains(t, err, "invalid tool_profiles name")
+		})
+	}
 }
 
 func TestConfig_AccessorsAndConcurrency(t *testing.T) {

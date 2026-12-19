@@ -79,6 +79,7 @@ CREATE TABLE IF NOT EXISTS dispatches (
     target_id TEXT NOT NULL DEFAULT '',
     vanadis_chunk_id TEXT NOT NULL DEFAULT '',
     card_key TEXT NOT NULL DEFAULT '',
+    tool_profile TEXT NOT NULL DEFAULT '',
     prompt TEXT NOT NULL DEFAULT '',
     summary TEXT NOT NULL DEFAULT '',
     effort TEXT NOT NULL DEFAULT '',
@@ -349,6 +350,7 @@ CREATE TABLE IF NOT EXISTS event_triggers (
     persistent BOOLEAN NOT NULL DEFAULT FALSE,
     updated_at TIMESTAMPTZ,
     silent BOOLEAN NOT NULL DEFAULT FALSE,
+    tool_profile TEXT NOT NULL DEFAULT '',
     watch_state JSONB
 );
 
