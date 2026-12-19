@@ -240,6 +240,39 @@ bazel build //web/site:dist`,
             text: 'Never write `GITHUB_PAT` or other credentials into `.git/config`, YAML manifests, or source files. Pass Git credentials through ephemeral in-memory authentication only.',
           },
         },
+        {
+          id: 'rrsi-cli-reference',
+          title: 'RRSI Skill Evolution CLI Reference',
+          lead: 'Execute `rrsi run-round`, `rrsi frontier`, and `rrsi summarize` directly from an execution worker pod or action chunk.',
+          paragraphs: [
+            'Bring-Your-Own-Image support lets `rrsi-evaluator` run trials on the unified `aerial-rrsi-trial` image (paired with per-engine `aerial-harness-<engine>` OCI `ImageVolume` mounts at `/opt/harness`) or any operator-authorized OCI image by injecting `/usr/local/bin/rrsi-trial` at `/opt/rrsi/rrsi-trial` via an init container. Effective image precedence is: per-run override (`-runner-image` / `runner_image`) > `--runner-image-<engine>` > `--runner-image` > `--trial-harness-image`.',
+            'Per-run overrides are validated against the operator allowlist (`--trial-harness-image`, `--runner-image`, `--runner-image-<engine>`, or `--allowed-runner-images`). Point `-baseline-dir` at a dedicated symlink directory containing only fixed baseline runs so round outputs never pollute baseline comparisons.',
+          ],
+          codeSnippets: [
+            {
+              language: 'bash',
+              caption: 'Clone domains for local critic checks, run one RRSI round, and inspect the frontier',
+              code: `rm -rf /tmp/rrsi-domains && git clone --depth 1 http://egress-proxy.default.svc.cluster.local:4029/internal/github-git/azylman/aerial-rrsi-domains.git /tmp/rrsi-domains
+
+rrsi run-round \\
+  -evaluator-url http://rrsi-evaluator.aerial.svc.cluster.local:8080 \\
+  -artifacts-dir /data/eval-artifacts \\
+  -baseline-dir /data/eval-artifacts/suite-baseline \\
+  -ledger /data/eval-artifacts/suite-evolve-ledger.jsonl \\
+  -domain system-design-resilience/pulse \\
+  -domains-dir /tmp/rrsi-domains \\
+  -skill system-design-resilience \\
+  -engines claude,agy,codex,muse \\
+  -run-prefix suite-r1 \\
+  -proposer-cmd "rrsi propose -engine claude -domains-dir /tmp/rrsi-domains -domain system-design-resilience/pulse -repo-url http://egress-proxy.default.svc.cluster.local:4029/internal/github-git/azylman/aerial.git" \\
+  -cleanup=true \\
+  -timeout 1800
+
+rrsi frontier -ledger /data/eval-artifacts/suite-evolve-ledger.jsonl -engines claude,agy,codex,muse
+rrsi summarize -dir /data/eval-artifacts/suite-baseline -format markdown`,
+            },
+          ],
+        },
       ],
       relatedPages: [
         {
@@ -353,7 +386,7 @@ bazel build //web/site:dist`,
           codeSnippets: [
             {
               language: 'yaml',
-              caption: 'Top-level runtime, model, and engine configuration',
+              caption: 'Top-level runtime, model, engine, and voice configuration',
               code: `model: gemini-3.6-flash-low
 low_effort_model: gemini-3.8-flash-low
 medium_effort_model: gemini-3.8-flash-medium
@@ -362,7 +395,24 @@ system_channel: aerial-dev
 engine: agy
 turn_timeout_minutes: 120
 admin_users:
-  - "123456789012345678"`,
+  - "123456789012345678"
+
+credential_sources:
+  oauth:
+    path: /local/antigravity-oauth-token
+  codex:
+    disabled: true
+  muse:
+    disabled: true
+
+voice:
+  engine: agy
+  model: gemini-2.5-flash
+  prewarmed_targets:
+    - kiosk
+  allowed_tools:
+    - schedule_once
+    - list_schedules`,
             },
           ],
           callout: {
@@ -554,6 +604,67 @@ admin_users:
           tool: pods_list
           arguments:
             namespace: default`,
+            },
+            {
+              language: 'json',
+              caption: 'on_wake request and response payloads (POST, X-Aerial-Event: on_wake)',
+              code: `// Request
+{
+  "channel_id": "123456789012345678",
+  "thread_id": "987654321098765432",
+  "message": { "id": "msg-1", "content": "Check deployment status" },
+  "timestamp": "2026-12-02T19:00:00Z"
+}
+
+// Response
+{
+  "override": "wake",
+  "reason": "matched deployment keyword"
+}`,
+            },
+            {
+              language: 'json',
+              caption: 'pre_turn request and response payloads (POST, X-Aerial-Event: pre_turn)',
+              code: `// Request
+{
+  "channel_id": "123456789012345678",
+  "thread_id": "987654321098765432",
+  "burst_count": 1,
+  "messages": [],
+  "prompt": "Check deployment status",
+  "retry_count": 0,
+  "timestamp": "2026-12-02T19:00:01Z"
+}
+
+// Response
+{
+  "allow": true,
+  "action": "proceed",
+  "retry_after_seconds": 0,
+  "injected_context": "Active maintenance window ends at 20:00.",
+  "metadata": { "ticket_id": "OPS-42" }
+}`,
+            },
+            {
+              language: 'json',
+              caption: 'post_turn request and response payloads (POST, X-Aerial-Event: post_turn)',
+              code: `// Request
+{
+  "channel_id": "123456789012345678",
+  "thread_id": "987654321098765432",
+  "status": "success",
+  "response_text": "All deployments are healthy.",
+  "duration_ms": 4120,
+  "token_usage": { "input_tokens": 1200, "output_tokens": 180 },
+  "metadata": { "ticket_id": "OPS-42" },
+  "timestamp": "2026-12-02T19:00:05Z"
+}
+
+// Response
+{
+  "acknowledged": true,
+  "metadata": {}
+}`,
             },
           ],
         },

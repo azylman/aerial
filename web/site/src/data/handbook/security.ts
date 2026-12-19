@@ -38,37 +38,25 @@ export const SECURITY_CATEGORY: HandbookCategory = {
         },
         {
           id: 'scratch-workspace-init',
-          title: 'Initialize an Ephemeral Scratch Clone',
-          lead: 'Use `./scripts/aerial-pr.sh init` to create an isolated writable clone for every change.',
+          title: 'Isolated Ephemeral Scratch Clones',
+          lead: 'Every agent edit runs inside a temporary clone created via `./scripts/aerial-pr.sh init`.',
           paragraphs: [
-            'The `./scripts/aerial-pr.sh init` command clones the target repository through the `egress-proxy` Git route into `/data/scratch/`. The script sets `chmod 700` permissions on the scratch directory and checks out a fresh feature branch.',
-            'The script also prunes stale scratch directories older than 24 hours on startup. Agents perform all edits, builds, and tests inside the scratch directory.',
+            'Before editing any repository file, the agent initializes an isolated clone under `/data/scratch/` through the `egress-proxy` Git route. The helper script applies `chmod 700` permissions, checks out a fresh feature branch, and prunes stale scratch directories older than 24 hours.',
+            'All file edits, builds, and test runs happen inside that scratch directory so live checkouts under `/share/` never drift from `main`.',
           ],
-          steps: [
-            'Run `./scripts/aerial-pr.sh init <REPO>` before editing any repository file.',
-            'Pass `--branch <NAME>` when continuing work on an existing feature branch.',
-            'Keep all code edits and build artifacts inside the returned `scratch_dir` path.',
-          ],
-          codeSnippets: [
-            {
-              language: 'bash',
-              caption: 'Create an isolated scratch workspace for the core repository',
-              code: `/share/aerial/scripts/aerial-pr.sh init aerial`,
-            },
+          bullets: [
+            'Clones target repositories through `egress-proxy` with zero plaintext Git tokens on disk.',
+            'Isolates each change on a dedicated feature branch inside `/data/scratch/`.',
+            'See **Built-in Tools, MCPs & CLI Reference** for exact `aerial-pr.sh` flags and usage.',
           ],
         },
         {
           id: 'verify-and-submit',
-          title: 'Verify and Submit Changes',
-          lead: 'The submit command runs pre-flight checks, opens a Pull Request, and deletes the scratch directory.',
+          title: 'Automated Verification and Pull Request Submission',
+          lead: 'Every submission runs local verification, opens a Pull Request, and deletes the scratch directory.',
           paragraphs: [
             'Before pushing a branch, `./scripts/aerial-pr.sh submit` stages all changes except `PR_DESCRIPTION.md` and runs `./scripts/verify.sh --staged`. If verification fails, the script aborts the push and keeps the scratch directory for debugging.',
-            'After the Pull Request opens cleanly, an exit trap shuts down any local Bazel server and deletes the scratch directory.',
-          ],
-          steps: [
-            'Write a clear summary in `PR_DESCRIPTION.md` at the root of the scratch directory.',
-            'Run `./scripts/verify.sh --staged` locally before submitting the branch.',
-            'Run `./scripts/aerial-pr.sh submit <SCRATCH_DIR> "<COMMIT_MSG>"` to push and open the Pull Request.',
+            'After the Pull Request opens cleanly, an exit trap shuts down any local Bazel server and removes the scratch directory.',
           ],
           callout: {
             type: 'important',
