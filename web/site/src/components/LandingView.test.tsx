@@ -17,7 +17,6 @@ import {
 import {
   CLOUD_SHELL_URL,
   detectDefaultPlatform,
-  GCP_LAUNCH_COMMAND,
   LINUX_INSTALL_COMMAND,
   MACOS_INSTALL_COMMAND,
   QUICKSTART_PLATFORMS,
@@ -365,8 +364,15 @@ describe('QuickstartSteps Component', () => {
       expect(tab.getAttribute('tabindex')).toBe('0');
       const panel = screen.getByTestId(`quickstart-panel-${platform.id}`);
       expect(panel.textContent).toContain(platform.title);
-      expect(panel.textContent).toContain(platform.command);
       expect(panel.textContent).toContain(platform.requirements);
+      if (platform.id === 'gcp') {
+        expect(panel.textContent).not.toContain(platform.command);
+        expect(within(panel).queryByTestId('copy-btn-1')).toBeNull();
+        expect(panel.querySelector('.terminal-code-block')).toBeNull();
+      } else {
+        expect(panel.textContent).toContain(platform.command);
+        expect(within(panel).getByTestId('copy-btn-1')).toBeTruthy();
+      }
     }
 
     // Verify GCP CTA link when GCP tab is active
@@ -393,16 +399,26 @@ describe('QuickstartSteps Component', () => {
     fireEvent.keyDown(screen.getByTestId('quickstart-tab-gcp'), { key: 'a' });
     expect(screen.getByTestId('quickstart-tab-gcp').getAttribute('aria-selected')).toBe('true');
 
-    // Copy GCP command, then switch to Linux and verify copied state is isolated per platform
+    // Copy macOS command, then switch to Linux and verify copied state is isolated per platform
+    fireEvent.click(screen.getByTestId('quickstart-tab-macos'));
     const copyBtn1 = screen.getByTestId('copy-btn-1');
     await act(async () => {
       fireEvent.click(copyBtn1);
     });
-    expect(writeTextMock).toHaveBeenCalledWith(GCP_LAUNCH_COMMAND);
+    expect(writeTextMock).toHaveBeenCalledWith(MACOS_INSTALL_COMMAND);
     expect(screen.getByText('Copied to Clipboard!')).toBeTruthy();
 
     fireEvent.click(screen.getByTestId('quickstart-tab-linux'));
     expect(screen.getByText('Copy Command')).toBeTruthy();
+
+    // Verify setup notes use product names and scaling callout omits raw file paths
+    const stepCardText = screen.getByTestId('step-card-1').textContent ?? '';
+    expect(stepCardText).toContain('Google Antigravity, Claude Code, OpenAI Codex, and Muse Code');
+    expect(stepCardText).not.toContain('scripts/install-macos.sh');
+    expect(stepCardText).not.toContain('http://127.0.0.1:30090/setup');
+    const scalingText = screen.getByTestId('scaling-callout').textContent ?? '';
+    expect(scalingText).not.toContain('scripts/quickstart.sh');
+    expect(scalingText).not.toContain('cluster-overrides.yaml');
 
     // Click copy button on Linux tab
     await act(async () => {
@@ -493,14 +509,14 @@ describe('LandingView Hero Quick-Install Pill', () => {
     // Switch to macOS
     fireEvent.click(screen.getByTestId('hero-install-pill-platform-macos'));
     expect(pill.querySelector('.install-pill-prompt')?.textContent).toBe('$');
-    expect(pill.querySelector('.install-pill-code')?.textContent).toBe('./scripts/install-macos.sh');
+    expect(pill.querySelector('.install-pill-code')?.textContent).toBe(MACOS_INSTALL_COMMAND);
     expect(pill.querySelector('.install-pill-code')?.getAttribute('title')).toBe(MACOS_INSTALL_COMMAND);
     expect(screen.getByTestId('quickstart-tab-macos').getAttribute('aria-selected')).toBe('true');
 
     // Switch to Windows (PowerShell prompt)
     fireEvent.click(screen.getByTestId('hero-install-pill-platform-windows'));
     expect(pill.querySelector('.install-pill-prompt')?.textContent).toBe('PS>');
-    expect(pill.querySelector('.install-pill-code')?.textContent).toBe('install-windows.ps1');
+    expect(pill.querySelector('.install-pill-code')?.textContent).toBe(WINDOWS_INSTALL_COMMAND);
     expect(pill.querySelector('.install-pill-code')?.getAttribute('title')).toBe(WINDOWS_INSTALL_COMMAND);
     expect(screen.getByTestId('quickstart-tab-windows').getAttribute('aria-selected')).toBe('true');
 
@@ -512,14 +528,14 @@ describe('LandingView Hero Quick-Install Pill', () => {
 
     // Switch to Linux and verify copied state resets
     fireEvent.click(screen.getByTestId('hero-install-pill-platform-linux'));
-    expect(pill.querySelector('.install-pill-code')?.textContent).toBe('./scripts/install-linux.sh');
+    expect(pill.querySelector('.install-pill-code')?.textContent).toBe(LINUX_INSTALL_COMMAND);
     expect(pill.querySelector('.install-pill-code')?.getAttribute('title')).toBe(LINUX_INSTALL_COMMAND);
     expect(screen.getByTestId('hero-install-copy-btn').textContent).toContain('Copy');
 
     // Selecting GCP in QuickstartSteps keeps InstallPill on last CLI platform (linux)
     fireEvent.click(screen.getByTestId('quickstart-tab-gcp'));
     expect(screen.getByTestId('quickstart-panel-gcp')).toBeTruthy();
-    expect(pill.querySelector('.install-pill-code')?.textContent).toBe('./scripts/install-linux.sh');
+    expect(pill.querySelector('.install-pill-code')?.textContent).toBe(LINUX_INSTALL_COMMAND);
   });
 
   it('handles hero install clipboard failure gracefully', async () => {

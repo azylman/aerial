@@ -85,128 +85,70 @@ export const CLI_QUICKSTART_PLATFORMS: readonly CliQuickstartPlatform[] = [
     id: 'macos',
     label: 'macOS',
     pillLabel: 'macOS',
-    pillTitle: 'macOS Desktop (Aerial.app + Lima)',
-    badge: 'Aerial.app + Lima',
+    pillTitle: 'macOS Desktop',
+    badge: 'Desktop App',
     title: 'Install on macOS',
     summary:
-      'Installs the native Aerial desktop app with a bundled Lima VM so you can run a local k3s cluster with one click.',
-    requirements: 'macOS 13.5 or newer on Apple Silicon (arm64) or Intel (x86_64). Rosetta installs automatically on Apple Silicon if missing.',
+      'Installs the Aerial desktop app so you can run a local cluster with one click.',
+    requirements: 'macOS 13.5+ (Apple Silicon or Intel).',
     shell: 'bash',
     prompt: '$',
-    shortLabel: './scripts/install-macos.sh',
+    shortLabel: MACOS_INSTALL_COMMAND,
     command: MACOS_INSTALL_COMMAND,
     automates: [
-      <>
-        Inspect{' '}
-        <a
-          href="https://github.com/azylman/aerial/blob/main/scripts/install-macos.sh"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          scripts/install-macos.sh
-        </a>{' '}
-        before running: resolves the latest desktop release, downloads <code>Aerial-macos-&lt;arch&gt;.tar.gz</code>,
-        and verifies <code>SHA256SUMS</code>.
-      </>,
-      <>
-        Installs <code>Aerial.app</code> (with bundled <code>limactl</code>) to <code>/Applications</code>, applies
-        ad-hoc code signing, and launches the app.
-      </>,
+      'Downloads, verifies, and installs the Aerial desktop app.',
+      'Launches the app, boots the local cluster, and opens the Setup Wizard automatically.',
     ],
     nextSteps: [
-      <>
-        Click <strong>Start</strong> in <code>Aerial.app</code> to boot the local k3s cluster.
-      </>,
-      <>
-        Open the Setup Wizard at <code>http://127.0.0.1:30090/setup</code> (and the Operator Console at{' '}
-        <code>http://127.0.0.1:30080/console/</code> once running).
-      </>,
+      'Complete the Setup Wizard in your browser.',
     ],
   },
   {
     id: 'windows',
     label: 'Windows',
     pillLabel: 'Windows',
-    pillTitle: 'Windows Desktop (Aerial.exe + WSL2)',
-    badge: 'Aerial.exe + WSL2',
+    pillTitle: 'Windows Desktop',
+    badge: 'Desktop App + WSL2',
     title: 'Install on Windows',
     summary:
-      'Installs the native Aerial desktop app backed by Store WSL2 for local k3s execution with zero manual VM setup.',
-    requirements:
-      'Windows 10 (Build 19041+) or Windows 11 on x64 (amd64) with Store WSL2 (run wsl --install --no-distribution or wsl --update if needed). Windows ARM64 is not supported; Windows 10 below Build 22000 also requires the Microsoft Edge WebView2 Runtime.',
+      'Installs the Aerial desktop app backed by WSL2 for a local cluster with no manual VM setup.',
+    requirements: 'Windows 10/11 x64 with WSL2 (ARM64 is not supported).',
     shell: 'powershell',
     prompt: 'PS>',
-    shortLabel: 'install-windows.ps1',
+    shortLabel: WINDOWS_INSTALL_COMMAND,
     command: WINDOWS_INSTALL_COMMAND,
     automates: [
-      <>
-        Inspect{' '}
-        <a
-          href="https://github.com/azylman/aerial/blob/main/scripts/install-windows.ps1"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          scripts/install-windows.ps1
-        </a>{' '}
-        before running: verifies Windows version, x64 architecture, and Store WSL2, then downloads{' '}
-        <code>Aerial-windows-amd64.zip</code> and verifies <code>SHA256SUMS</code>.
-      </>,
-      <>
-        Installs <code>Aerial.exe</code> to <code>%LOCALAPPDATA%\Programs\Aerial</code>, creates a Start Menu shortcut,
-        and launches the app.
-      </>,
+      'Verifies WSL2, downloads, and installs the Aerial desktop app.',
+      'Launches the app, boots the local cluster, and opens the Setup Wizard automatically.',
     ],
     nextSteps: [
-      <>
-        Click <strong>Start</strong> in Aerial to boot the local k3s cluster inside WSL2.
-      </>,
-      <>
-        Open the Setup Wizard at <code>http://127.0.0.1:30090/setup</code> (and the Operator Console at{' '}
-        <code>http://127.0.0.1:30080/console/</code> once running).
-      </>,
+      'Complete the Setup Wizard in your browser.',
     ],
   },
   {
     id: 'linux',
     label: 'Linux',
     pillLabel: 'Linux',
-    pillTitle: 'Linux (CLI + Lima VM)',
-    badge: 'CLI + Lima VM',
+    pillTitle: 'Linux CLI',
+    badge: 'CLI',
     title: 'Install on Linux',
     summary:
-      'Installs the headless Aerial CLI with a bundled Lima VM for isolated local k3s runs on a KVM-capable Linux host.',
-    requirements:
-      'Linux (x86_64 or arm64) with read/write /dev/kvm (add your user to the kvm group; non-KVM VPS instances are unsupported), QEMU (qemu-system-x86_64 or qemu-system-aarch64 plus AAVMF_CODE.fd / QEMU_EFI.fd on arm64), qemu-img, and ssh.',
+      'Installs the headless Aerial CLI for running a local cluster on a Linux host.',
+    requirements: 'Linux (x86_64 or arm64).',
     shell: 'bash',
     prompt: '$',
-    shortLabel: './scripts/install-linux.sh',
+    shortLabel: LINUX_INSTALL_COMMAND,
     command: LINUX_INSTALL_COMMAND,
     automates: [
       <>
-        Inspect{' '}
-        <a
-          href="https://github.com/azylman/aerial/blob/main/scripts/install-linux.sh"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          scripts/install-linux.sh
-        </a>{' '}
-        before running: verifies KVM, QEMU, and SSH prerequisites, downloads <code>Aerial-linux-&lt;arch&gt;.tar.gz</code>,
-        and verifies <code>SHA256SUMS</code>.
-      </>,
-      <>
-        Installs the CLI and bundled Lima to <code>~/.local/share/aerial-cli</code> and symlinks{' '}
-        <code>~/.local/bin/aerial</code> (ensure <code>~/.local/bin</code> is in your <code>PATH</code>).
+        Checks host prerequisites (and prints actionable errors if anything is missing), then downloads and installs
+        the <code>aerial</code> CLI.
       </>,
     ],
     nextSteps: [
       <>
-        Run <code>aerial up</code> to boot the local k3s cluster (and <code>aerial service install</code> to enable
+        Run <code>aerial up</code> and open the printed Setup Wizard URL (run <code>aerial service install</code> to
         auto-start on boot).
-      </>,
-      <>
-        Open the Setup Wizard at <code>http://127.0.0.1:30090/setup</code> (and the Operator Console at{' '}
-        <code>http://127.0.0.1:30080/console/</code> once running).
       </>,
     ],
   },
@@ -218,9 +160,8 @@ const GCP_QUICKSTART_PLATFORM: QuickstartPlatform = {
   badge: 'Zero Hardware',
   title: 'Deploy on Google Cloud (1-Click)',
   summary:
-    'Provisions a zero-trust single-node k3s VM from Cloud Shell using the public pre-baked golden image—no local hardware or manual Packer builds.',
-  requirements:
-    'A Google Cloud project with billing enabled (provisions an e2-standard-4 VM with 4 vCPUs / 16 GiB RAM at ~$103/mo on-demand or ~$67/mo with a 1-year CUD).',
+    'Opens Google Cloud Shell with a guided launch that provisions a private single-node VM—no local hardware required.',
+  requirements: 'A Google Cloud project with billing enabled (~$103/mo on-demand).',
   shell: 'bash',
   prompt: '$',
   shortLabel: GCP_LAUNCH_COMMAND,
@@ -228,18 +169,13 @@ const GCP_QUICKSTART_PLATFORM: QuickstartPlatform = {
   ctaUrl: CLOUD_SHELL_URL,
   ctaLabel: 'Open in Cloud Shell ↗',
   automates: [
-    <>
-      Opens Cloud Shell with the repo cloned and guided walkthrough ready. Running{' '}
-      <code>./deploy/gcp/cloudshell/launch.sh</code> is a zero-prompt <code>gcloud</code> quick-launch that boots the
-      public golden image (<code>aerial-public/aerial-k3s-ubuntu-2604-amd64</code> with k3s, Setup Wizard, and all 4
-      CLI harnesses pre-loaded).
-    </>,
-    'Provisions a custom VPC, IAP-only firewall, least-privilege service account, and Shielded VM with zero public ingress ports. Tear down anytime with ./deploy/gcp/cloudshell/teardown.sh.',
+    'Runs a guided launch in Cloud Shell that provisions a private single-node VM (zero public ports) with k3s, the Setup Wizard, and all supported AI engines ready.',
+    'Includes one-command teardown when you want to remove the VM and cloud resources.',
   ],
   nextSteps: [
     <>
-      Click <strong>Web Preview → Preview on port 8080</strong> in Cloud Shell (or open the printed{' '}
-      <code>https://8080-.../setup</code> link) once the IAP tunnel opens.
+      Click <strong>Web Preview → Preview on port 8080</strong> in Cloud Shell (or open the printed Setup Wizard
+      link) once the tunnel opens.
     </>,
   ],
 };
@@ -283,10 +219,7 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
     hasPlatformSelector: true,
     notes: [
       'The Setup Wizard walks you inline through naming your assistant, creating and connecting a Discord bot, creating your private config repository from the template with a scoped GitHub App, choosing and signing into an AI engine, and wiring up automatic deploys.',
-      <>
-        You can switch between <code>agy</code>, <code>claude</code>, <code>codex</code>, and <code>muse</code> in
-        the Setup Wizard at any time.
-      </>,
+      'You can switch between Google Antigravity, Claude Code, OpenAI Codex, and Muse Code in the Setup Wizard at any time.',
     ],
     verify: 'Finish the wizard, then mention your bot in Discord to confirm it replies.',
   },
@@ -400,24 +333,26 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                         <h4 className="deploy-option-title">{activePlatform.title}</h4>
                         <span className="badge badge-accent">{activePlatform.badge}</span>
                       </div>
-                      <button
-                        type="button"
-                        className={`copy-code-btn ${isCopiedPlatform ? 'copied' : ''} ${isFailedPlatform ? 'failed' : ''}`}
-                        onClick={() => copy(activePlatform.command, activePlatform.id)}
-                        aria-label={`Copy command for ${activePlatform.label}`}
-                        data-testid={`copy-btn-${step.id}`}
-                      >
-                        <span className="copy-btn-icon" aria-hidden="true">
-                          {isCopiedPlatform ? CHECK_ICON : isFailedPlatform ? ALERT_ICON : COPY_ICON}
-                        </span>
-                        <span>
-                          {isCopiedPlatform
-                            ? 'Copied to Clipboard!'
-                            : isFailedPlatform
-                              ? 'Copy failed, select manually'
-                              : 'Copy Command'}
-                        </span>
-                      </button>
+                      {activePlatform.id !== 'gcp' && (
+                        <button
+                          type="button"
+                          className={`copy-code-btn ${isCopiedPlatform ? 'copied' : ''} ${isFailedPlatform ? 'failed' : ''}`}
+                          onClick={() => copy(activePlatform.command, activePlatform.id)}
+                          aria-label={`Copy command for ${activePlatform.label}`}
+                          data-testid={`copy-btn-${step.id}`}
+                        >
+                          <span className="copy-btn-icon" aria-hidden="true">
+                            {isCopiedPlatform ? CHECK_ICON : isFailedPlatform ? ALERT_ICON : COPY_ICON}
+                          </span>
+                          <span>
+                            {isCopiedPlatform
+                              ? 'Copied to Clipboard!'
+                              : isFailedPlatform
+                                ? 'Copy failed, select manually'
+                                : 'Copy Command'}
+                          </span>
+                        </button>
+                      )}
                     </div>
 
                     <p className="deploy-option-desc">{activePlatform.summary}</p>
@@ -439,15 +374,17 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                       </div>
                     )}
 
-                    <div className="terminal-code-block">
-                      <div className="terminal-shell-bar">
-                        <span className="shell-lang">{activePlatform.shell}</span>
-                        <span className="shell-tag">{activePlatform.id === 'gcp' ? 'cloud shell' : 'terminal'}</span>
+                    {activePlatform.id !== 'gcp' && (
+                      <div className="terminal-code-block">
+                        <div className="terminal-shell-bar">
+                          <span className="shell-lang">{activePlatform.shell}</span>
+                          <span className="shell-tag">terminal</span>
+                        </div>
+                        <pre>
+                          <code>{activePlatform.command}</code>
+                        </pre>
                       </div>
-                      <pre>
-                        <code>{activePlatform.command}</code>
-                      </pre>
-                    </div>
+                    )}
 
                     <div className="terminal-notes">
                       <span className="notes-label">What It Automates:</span>
@@ -501,10 +438,8 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
         </div>
         <div className="callout-text">
           <strong>Need a bare-host Linux server or multi-node cluster?</strong> See the{' '}
-          <strong>Prerequisites &amp; Cluster Bootstrap</strong> guide in the Docs for direct native k3s server
-          installs (<code>scripts/quickstart.sh</code>), or layer declarative patches in{' '}
-          <code>aerial-config/k8s/cluster-overrides.yaml</code> for high-availability PostgreSQL and dedicated GPU
-          nodes.
+          <strong>Prerequisites &amp; Cluster Bootstrap</strong> guide in the Docs for direct Linux server installs,
+          high-availability PostgreSQL, and dedicated GPU nodes.
         </div>
       </div>
     </div>

@@ -49,7 +49,7 @@ export const TECH_STACK_LAYERS: readonly TechStackLayer[] = [
   {
     id: 'agent-tools',
     title: 'Agent Tools',
-    summary: 'Sandboxed headful Chromium with live view, real-time phone and SMS, one-time virtual cards, and agent credential handoff.',
+    summary: 'Sandboxed headless Chromium with live view, real-time phone and SMS, one-time virtual cards, and agent credential handoff.',
     items: ['Kernel', 'Twilio + Gemini Live', 'Stripe Link', '1Password CLI'],
   },
 ];
