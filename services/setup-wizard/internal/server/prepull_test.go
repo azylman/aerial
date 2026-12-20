@@ -26,7 +26,7 @@ func (f *fakeK8s) PrepullImage(_ context.Context, jobName, image string) error {
 func TestServer_PrepullAddons(t *testing.T) {
 	t.Parallel()
 
-	t.Run("triggers allowlisted connector and tailscale-funnel prepulls and ignores connectors without images or unknown addons", func(t *testing.T) {
+	t.Run("triggers allowlisted shell-bearing prepulls and ignores distroless or unknown addons", func(t *testing.T) {
 		t.Parallel()
 		k8s := &fakeK8s{}
 		s := NewServer(Deps{K8s: k8s})
@@ -41,12 +41,10 @@ func TestServer_PrepullAddons(t *testing.T) {
 			Triggered []string `json:"triggered"`
 		}
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
-		assert.Equal(t, []string{"google", "tailscale-funnel", "bluesky", "twilio"}, body.Triggered)
+		assert.Equal(t, []string{"google", "tailscale-funnel"}, body.Triggered)
 		assert.Equal(t, [][2]string{
 			{"prepull-google-mcp", "ghcr.io/taylorwilsdon/google_workspace_mcp:2.2.1"},
 			{"prepull-tailscale-funnel", "ghcr.io/tailscale/tailscale:v1.106.4"},
-			{"prepull-bsky-mcp", "ghcr.io/azylman/aerial-bsky-mcp:latest"},
-			{"prepull-prospera", "ghcr.io/azylman/aerial-prospera:latest"},
 		}, k8s.prepullCalls)
 	})
 
@@ -81,7 +79,7 @@ func TestServer_PrepullAddons(t *testing.T) {
 		require.Equal(t, http.StatusBadRequest, rec.Code)
 	})
 
-	t.Run("respects configured ImageRegistry override for first-party addon images", func(t *testing.T) {
+	t.Run("skips distroless first-party addons even when ImageRegistry override is configured", func(t *testing.T) {
 		t.Parallel()
 		k8s := &fakeK8s{}
 		s := NewServer(Deps{
@@ -97,8 +95,6 @@ func TestServer_PrepullAddons(t *testing.T) {
 		assert.Equal(t, [][2]string{
 			{"prepull-google-mcp", "ghcr.io/taylorwilsdon/google_workspace_mcp:2.2.1"},
 			{"prepull-tailscale-funnel", "ghcr.io/tailscale/tailscale:v1.106.4"},
-			{"prepull-bsky-mcp", "ghcr.io/myfork/aerial-bsky-mcp:latest"},
-			{"prepull-prospera", "ghcr.io/myfork/aerial-prospera:latest"},
 		}, k8s.prepullCalls)
 	})
 }

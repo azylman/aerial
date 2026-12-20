@@ -236,9 +236,34 @@ EOF
   systemctl daemon-reload
   systemctl enable aerial-zram-swap.service
 fi
+pin_k3s_node_name() {
+  local dropin_dir="/etc/rancher/k3s/config.yaml.d"
+  local dropin_file="$${dropin_dir}/10-node-name.yaml"
+  if [[ -s "$${dropin_file}" ]]; then
+    return 0
+  fi
+  local existing_nodes="" node_name=""
+  if [[ -x /usr/local/bin/kubectl && -s /etc/rancher/k3s/k3s.yaml ]]; then
+    existing_nodes="$$(/usr/local/bin/kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null | sed '/^$$/d' || true)"
+    if [[ "$$(printf '%s\n' "$${existing_nodes}" | sed '/^$$/d' | wc -l)" -eq 1 ]]; then
+      node_name="$${existing_nodes}"
+    fi
+  fi
+  if [[ -z "$${node_name}" ]]; then
+    node_name="$$(hostname -s 2>/dev/null || hostname)"
+  fi
+  if [[ -n "$${node_name}" ]]; then
+    install -d -m 0755 "$${dropin_dir}"
+    printf 'node-name: "%s"\n' "$${node_name}" > "$${dropin_file}"
+    chmod 0644 "$${dropin_file}"
+    log "Pinned k3s node-name to $${node_name}"
+  fi
+}
+
 if ! systemctl is-active --quiet aerial-zram-swap.service; then
   if systemctl start aerial-zram-swap.service; then
     if systemctl is-active --quiet k3s.service; then
+      pin_k3s_node_name
       log "Restarting k3s.service so kubelet picks up newly activated zram swap"
       systemctl restart k3s.service || log "WARNING: k3s restart failed"
     fi
@@ -256,6 +281,7 @@ fi
 
 if [[ -x /usr/local/bin/k3s ]]; then
   if ! systemctl is-active --quiet k3s.service; then
+    pin_k3s_node_name
     log "Detected pre-baked k3s binary; ensuring k3s.service is enabled and starting"
     systemctl enable k3s.service
     systemctl start --no-block k3s.service

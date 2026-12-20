@@ -19,8 +19,8 @@ assert_no_match '\$\$\{' "${RENDERED}"
 for v in project_id image_registry enable_tailscale tailscale_secret_id tailscale_accept_routes cloudflare_secret_id cnpg_backup_secret_id setup_wizard_allowed_hosts; do
   assert_no_match "\\\$\{${v}\}" "${RENDERED}"
 done
-grep -qx 'PROJECT_ID="test-proj-123"' "${RENDERED}"
-grep -qx 'SETUP_WIZARD_ALLOWED_HOSTS="8080-cs.example.com"' "${RENDERED}"
+grep -qx 'PROJECT_ID="test-proj-123"' "${RENDERED}" && grep -qx 'SETUP_WIZARD_ALLOWED_HOSTS="8080-cs.example.com"' "${RENDERED}"
+grep -q '^pin_k3s_node_name()' "${RENDERED}" && grep -q '10-node-name\.yaml' "${RENDERED}"
 
 # 2. Hermetic sandbox with stubbed gcloud + open-tunnel.sh.
 S1="${TMP_ROOT}/s1"
