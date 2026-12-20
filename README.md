@@ -19,6 +19,7 @@
     <a href="https://aerial.zylman.com/#software-factory">Software Factory</a> &middot;
     <a href="https://aerial.zylman.com/#comparison">Comparison</a> &middot;
     <a href="https://aerial.zylman.com/#security">Security</a> &middot;
+    <a href="https://aerial.zylman.com/#tech-stack">Tech Stack</a> &middot;
     <a href="https://aerial.zylman.com/#faq">FAQ</a>
   </p>
 </div>
@@ -33,9 +34,10 @@
 
 Aerial is a self-hosted personal AI agent that lives in Discord (plus voice and phone calls) and ships with its own Kubernetes app stack and continuous CI/CD software factory on your own hardware:
 
-- **Daily-Driver Personal Agent:** Swap between **Claude Code**, **Codex**, **Antigravity**, or **Muse** harnesses with cross-session memory, scheduled tasks and event watches, and extensible tools and skills.
-- **Autonomous Software Factory (CI/CD):** Turns requests into dependency-ordered Pull Requests, runs GitHub Actions CI and automated **roborev** code review, repairs failing branches on webhook wakes, and reconciles merged changes straight onto your cluster via **Flux**—for your own apps, sidecars, and Aerial itself.
-- **Your Self-Hosted Homelab App Stack:** Apps Aerial builds run directly on your Kubernetes cluster alongside Aerial—wired out of the box to **Postgres 19** (`pgvector`), **Restate** durable workflows, **NATS JetStream**, **Infisical** secrets, **NGINX Gateway Fabric**, and **Victoria** metrics, logs, and traces.
+- **Daily-Driver Personal Agent:** Talk to Aerial in Discord, voice, or phone—powered under the hood by your existing **Claude Code**, **Codex**, **Antigravity**, or **Muse** subscription (hot-swappable anytime)—with cross-session memory, durable schedules and event watches, and headless browser tools.
+- **Multi-Agent Ready:** Run one primary assistant or multiple sibling agents across different harnesses and personas on the same cluster—sharing one Discord gateway, memory store, and dependency-aware task list while isolating each agent with its own Kubernetes identity and RBAC.
+- **Autonomous Software Factory (CI/CD):** Turns requests into dependency-ordered Pull Requests, runs CI and automated code review, repairs failing branches on webhook wakes, and rolls merged changes straight onto your cluster—for your own apps, sidecars, and Aerial itself.
+- **Self-Hosted Homelab App Stack:** Apps Aerial builds run directly on your Kubernetes cluster alongside Aerial, with relational + vector storage, durable workflows, event queues, secrets sync, LAN/edge ingress, and full observability wired out of the box.
 - **Sandboxed Execution by Default:** Agent tools run inside isolated containers with read-only repo mounts, secret scrubbing, and pre-tool hooks instead of directly on your host.
 
 ---
@@ -80,10 +82,25 @@ See [Cluster Bootstrap](https://aerial.zylman.com/#/docs/getting-started/cluster
 
 - **Generic engine repo (`azylman/aerial`)**: Ships the core services, Kubernetes base manifests, built-in skills, and tool servers with zero personal data.
 - **Your private config repo (`aerial-config`)**: Holds your models, channels, persona rules, custom skills, and manifests to deploy your own apps and tools alongside Aerial.
-- **Managed Kubernetes runtime**: Runs the Discord gateway, durable workflow engine, memory store, and scheduler inside isolated containers instead of directly on your host.
+- **Managed Kubernetes runtime**: Runs the Discord gateway, durable workflow engine, memory store, scheduler, and optional sibling agents inside isolated containers—each with its own engine, persona, and scoped Kubernetes ServiceAccount RBAC—instead of directly on your host.
 - **Continuous deployment loop**: Merged Pull Requests in your config, engine, or sidecar repos build and reconcile automatically onto your cluster—no manual restarts or SSH deploys.
 
 See [Architecture Deep-Dive](https://aerial.zylman.com/#/docs/architecture) for the full repository layout, service topology, and message flow.
+
+---
+
+## Tech Stack
+
+Aerial glues together proven, self-hosted open-source infrastructure rather than reinventing fragile wrappers:
+
+| Layer | Components |
+| --- | --- |
+| **Cluster & Delivery** | **k3s**, **NGINX Gateway Fabric** (Kubernetes Gateway API), **Flux**, `git-sync`, **Lima** / **WSL2** (desktop VMs) |
+| **State & Messaging** | **CloudNativePG** (**PostgreSQL 19** + `pgvector`), **Atlas** (declarative migrations), **Restate** (durable execution), **NATS JetStream** |
+| **Build, CI & Tasks** | **Bazel** (remote-cached builds), **GitHub Actions**, **roborev** (automated diff review), **Vikunja** (dependency-aware task graph) |
+| **Secrets & Isolation** | **Infisical**, **External Secrets Operator**, Kubernetes `ServiceAccount` RBAC (`SubjectAccessReview`), **NetworkPolicies** |
+| **Observability** | **VictoriaMetrics**, **VictoriaLogs**, **VictoriaTraces**, **OpenTelemetry Collector**, **Fluent Bit**, **Perses** |
+| **Harnesses & Local ML** | **Claude Code**, **OpenAI Codex**, **Google Antigravity**, **Muse Code**, **MCP**, **Kernel** (headless Chromium), **ONNX Runtime / CUDA** (Parakeet TDT, Kokoro-82M, ECAPA-TDNN) |
 
 ---
 

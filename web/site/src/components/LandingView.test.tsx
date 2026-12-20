@@ -80,6 +80,7 @@ describe('LandingView Component', () => {
     expect(within(screen.getByTestId('section-factory')).getByTestId('factory-stepper')).toBeTruthy();
     expect(within(screen.getByTestId('section-skill-refinement')).getByTestId('skill-eval-section')).toBeTruthy();
     expect(within(screen.getByTestId('section-security')).getByTestId('security-section')).toBeTruthy();
+    expect(within(screen.getByTestId('section-tech-stack')).getByTestId('tech-stack-section')).toBeTruthy();
     expect(within(screen.getByTestId('section-quickstart')).getByTestId('quickstart-steps')).toBeTruthy();
     expect(within(screen.getByTestId('section-faq')).getByTestId('faq-section')).toBeTruthy();
     const sectionOrder = Array.from(document.querySelectorAll('.landing-section')).map((el) => el.id);
@@ -89,6 +90,7 @@ describe('LandingView Component', () => {
       'software-factory',
       'skill-refinement',
       'security',
+      'tech-stack',
       'quickstart',
       'faq',
     ]);

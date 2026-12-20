@@ -51,6 +51,20 @@ export const USING_AND_CUSTOMIZING_CATEGORY: HandbookCategory = {
           },
         },
         {
+          id: 'running-multiple-agents',
+          title: 'Running Multiple Agents Side-by-Side',
+          lead: 'Host sibling agents on separate engines and personas inside one cluster while sharing memory, schedules, and task claims.',
+          paragraphs: [
+            'You do not have to choose a single model provider for your entire Discord server. One `synapse` gateway can route multiple Discord bot identities (`bots:` in `services/synapse/synapse.yaml`) to dedicated execution workers running different harnesses—such as Claude Code, OpenAI Codex, Google Antigravity, and Muse Code—with distinct personas and channel policies.',
+            'Sibling agents share the same durable scheduler, semantic memory store, and dependency-aware task list with atomic task claims so two agents never grab the same backlog item. Each agent runs under its own Kubernetes `ServiceAccount` with scoped RBAC so you can pair a primary admin assistant with narrower specialist or guest bots.',
+          ],
+          bullets: [
+            'Declare additional Discord bot identities under `bots:` in `services/synapse/synapse.yaml`.',
+            'Give each agent its own CLI harness, persona rules, and dedicated Kubernetes `ServiceAccount`.',
+            'Coordinate shared work across agents through atomic task claims without duplicating effort.',
+          ],
+        },
+        {
           id: 'credential-sources-and-binaries',
           title: 'Engine Credentials and Manual Overrides',
           lead: 'The Setup Wizard stores engine credentials in Infisical and wires `credential_sources` automatically.',
@@ -71,6 +85,12 @@ export const USING_AND_CUSTOMIZING_CATEGORY: HandbookCategory = {
           categoryId: 'architecture',
           pageId: 'ingress-and-sessions',
           label: 'Stateless Ingress & Durable Sessions',
+          relation: 'explanation',
+        },
+        {
+          categoryId: 'security',
+          pageId: 'hook-guard-rbac',
+          label: 'Pre-Tool hook-guard & Admin RBAC',
           relation: 'explanation',
         },
         {
@@ -242,6 +262,12 @@ export const USING_AND_CUSTOMIZING_CATEGORY: HandbookCategory = {
           pageId: 'tools-cli-reference',
           label: 'Built-in Tools, MCPs & CLI Reference',
           relation: 'reference',
+        },
+        {
+          categoryId: 'security',
+          pageId: 'hook-guard-rbac',
+          label: 'Pre-Tool hook-guard & Admin RBAC',
+          relation: 'explanation',
         },
         {
           categoryId: 'reference',
@@ -454,6 +480,12 @@ description: >-
         },
       ],
       relatedPages: [
+        {
+          categoryId: 'security',
+          pageId: 'hook-guard-rbac',
+          label: 'Pre-Tool hook-guard & Admin RBAC',
+          relation: 'explanation',
+        },
         {
           categoryId: 'reference',
           pageId: 'config-yaml-reference',
