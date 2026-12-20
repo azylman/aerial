@@ -32,7 +32,7 @@ describe('parseRouteHash', () => {
       'software-factory',
       'skill-refinement',
       'security',
-      'observability',
+      'tech-stack',
       'comparison',
       'quickstart',
       'faq',
@@ -441,7 +441,7 @@ describe('App component', () => {
 
       const subNav = screen.getByRole('navigation', { name: 'Overview sections' });
 
-      // Check all 8 section links exist in sub-bar in exact order and target real landing sections
+      // Check all 9 section links exist in sub-bar in exact order and target real landing sections
       const introLink = within(subNav).getByTestId('nav-link-intro');
       expect(introLink.getAttribute('href')).toBe('#/');
       expect(introLink.classList.contains('active')).toBe(true);
@@ -461,6 +461,9 @@ describe('App component', () => {
       const securityLink = within(subNav).getByTestId('nav-link-security');
       expect(securityLink.getAttribute('href')).toBe('#security');
 
+      const techStackLink = within(subNav).getByTestId('nav-link-tech-stack');
+      expect(techStackLink.getAttribute('href')).toBe('#tech-stack');
+
       const quickLink = within(subNav).getByTestId('nav-link-quickstart');
       expect(quickLink.getAttribute('href')).toBe('#quickstart');
 
@@ -468,7 +471,7 @@ describe('App component', () => {
       expect(faqLink.getAttribute('href')).toBe('#faq');
 
       const sectionLinks = subNav.querySelectorAll<HTMLAnchorElement>('.subbar-tab');
-      expect(sectionLinks).toHaveLength(8);
+      expect(sectionLinks).toHaveLength(9);
       expect(Array.from(sectionLinks).map((link) => link.getAttribute('href'))).toEqual([
         '#/',
         '#comparison',
@@ -476,6 +479,7 @@ describe('App component', () => {
         '#software-factory',
         '#skill-refinement',
         '#security',
+        '#tech-stack',
         '#quickstart',
         '#faq',
       ]);
@@ -517,6 +521,17 @@ describe('App component', () => {
       const sectionSecurity = screen.getByTestId('section-security');
       expect(sectionSecurity).toBeTruthy();
       expect(scrollSpy).toHaveBeenCalledWith(sectionSecurity, { behavior: 'smooth' });
+
+      // Navigate to #tech-stack
+      scrollSpy.mockClear();
+      act(() => {
+        window.location.hash = '#tech-stack';
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      });
+
+      const sectionTechStack = screen.getByTestId('section-tech-stack');
+      expect(sectionTechStack).toBeTruthy();
+      expect(scrollSpy).toHaveBeenCalledWith(sectionTechStack, { behavior: 'smooth' });
 
       // Navigate to #faq
       scrollSpy.mockClear();

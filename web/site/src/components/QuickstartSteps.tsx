@@ -281,7 +281,7 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
       'Pick your platform below to install Aerial and open the browser-based Setup Wizard.',
     hasPlatformSelector: true,
     notes: [
-      'The Setup Wizard walks you through naming your assistant, connecting a Discord bot, creating your private config repository with a scoped GitHub App, choosing an AI engine, and bootstrapping Flux CD.',
+      'The Setup Wizard walks you through naming your assistant, connecting a Discord bot, creating your private config repository with a scoped GitHub App, choosing an AI engine, and wiring up automatic deploys.',
       <>
         You can switch between <code>agy</code>, <code>claude</code>, <code>codex</code>, and <code>muse</code> in
         the Setup Wizard at any time.

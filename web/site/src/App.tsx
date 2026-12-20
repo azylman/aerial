@@ -30,7 +30,7 @@ export const LANDING_SECTIONS = [
   'software-factory',
   'skill-refinement',
   'security',
-  'observability',
+  'tech-stack',
   'quickstart',
   'faq',
 ] as const;
@@ -140,6 +140,7 @@ export const LANDING_NAV_SECTIONS = [
   'software-factory',
   'skill-refinement',
   'security',
+  'tech-stack',
   'quickstart',
   'faq',
 ] as const;
@@ -155,6 +156,7 @@ const LANDING_SUBBAR_LINKS: readonly {
   { id: 'software-factory', label: 'Pipeline', testId: 'nav-link-factory' },
   { id: 'skill-refinement', label: 'RRSI', testId: 'nav-link-rrsi' },
   { id: 'security', label: 'Security', testId: 'nav-link-security' },
+  { id: 'tech-stack', label: 'Tech Stack', testId: 'nav-link-tech-stack' },
   { id: 'quickstart', label: 'Quickstart', testId: 'nav-link-quickstart' },
   { id: 'faq', label: 'FAQ', testId: 'nav-link-faq' },
 ];
