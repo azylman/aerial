@@ -34,11 +34,11 @@ export const USING_AND_CUSTOMIZING_CATEGORY: HandbookCategory = {
           lead: 'Switch engines at any time while active Discord threads keep full context.',
           paragraphs: [
             'Conversation history, workspace state, and session records live in PostgreSQL while engine processes stay stateless between turns. Changing engines never resets your ongoing Discord threads.',
-            'When you switch engines in the Setup Wizard Day-2 Hub—or ask Aerial in Discord to open a config PR—GitOps sync reloads the configuration automatically and the next turn starts on the new engine with the full thread transcript.',
+            'When you switch engines in the Setup Wizard Day-2 Hub, it commits directly to `main` when unprotected (falling back to a PR only if branch protection blocks direct pushes). If you ask Aerial in Discord, it opens a config PR. Either way, GitOps sync reloads the configuration automatically and the next turn starts on the new engine with the full thread transcript.',
           ],
           steps: [
-            'Open the **Engines** card in the Setup Wizard Day-2 Hub (`/setup`), or ask Aerial in Discord to switch your active engine and model tiers.',
-            'Merge the resulting configuration pull request in your private `aerial-config` repository.',
+            'Open the **Engines** card in the Setup Wizard Day-2 Hub (`/setup/`), or ask Aerial in Discord to switch your active engine and model tiers.',
+            'Wait for GitOps sync to apply the change (or merge the PR if you used Discord or have branch protection enabled).',
             'Send a follow-up message in any active Discord thread to continue on the new engine.',
             'Confirm the active engine and model in the Operator Console (`/console/`).',
           ],

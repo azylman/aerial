@@ -89,21 +89,20 @@ export const GETTING_STARTED_CATEGORY: HandbookCategory = {
       id: 'cluster-bootstrap',
       title: 'Prerequisites & Cluster Bootstrap',
       summary:
-        'Prepare your host, create your private config repo and Discord bot, install on macOS, Windows, Linux, or Google Cloud, and launch the Setup Wizard.',
+        'Gather required accounts, choose a supported host, install on macOS, Windows, Linux, or Google Cloud, and launch the Setup Wizard.',
       sections: [
         {
           id: 'bootstrap-prerequisites',
           title: 'Host and Account Prerequisites',
-          lead: 'Aerial runs on macOS, Windows (WSL2), Linux (Lima VM + KVM), or Google Cloud, with a bare-host native k3s option for dedicated Linux servers.',
+          lead: 'Aerial runs on macOS, Windows (WSL2), Linux (Lima VM + KVM), bare-host Linux (native k3s), or Google Cloud.',
           paragraphs: [
-            'Choose a desktop installer for local workstation runs, a dedicated Linux host with `curl`, `bash`, and `sudo` for bare-metal or VPS hosting, or 1-Click Google Cloud Shell for zero local hardware.',
-            'Create your private configuration repository and Discord bot before opening the Setup Wizard. The wizard handles GitHub App creation via the manifest flow and stores credentials in Kubernetes and Infisical without writing plaintext tokens to Git configuration files.',
+            'Have the prerequisites below ready before launching an installer. The Setup Wizard walks you through creating the Discord bot (including Message Content Intent), creating your private `aerial-config` repository from the template, setting up the GitHub App via the manifest flow, and signing into your AI engine inline.',
           ],
-          steps: [
-            'Create a private `aerial-config` repository from `azylman/aerial-config-example` on GitHub and copy its repository URL.',
-            'Create a Discord application in the Discord Developer Portal and copy the bot token.',
-            'Enable Message Content Intent under Privileged Gateway Intents on the Discord Bot tab.',
-            'Invite the bot to your Discord server with permissions to read history, send messages, manage threads, attach files, and add reactions.',
+          bullets: [
+            'A Discord account (and a server where you can invite your bot).',
+            'A GitHub account.',
+            'An AI provider account or API key (Anthropic, OpenAI, Google, or Muse).',
+            'A supported host: ~8–16 GiB RAM for a local VM or bare-host Linux server, or a billing-enabled Google Cloud account.',
           ],
         },
         {
@@ -144,14 +143,12 @@ aerial up`,
           title: 'Single-Node Linux Server Bootstrap (Bare-Host Native k3s)',
           lead: 'Run one idempotent command on a dedicated bare-host Linux server or VPS to install native k3s without a VM and launch the Setup Wizard.',
           paragraphs: [
-            'Execute the quickstart script on your Linux host. The script checks whether each prerequisite exists before installing or creating resources.',
-            'The script disables Traefik during k3s installation so NGINX Gateway Fabric owns LAN and edge ingress routing.',
-            'It then runs `flux install`, applies the Setup Wizard (`k8s/bootstrap/`) on NodePort `30090`, waits for `deployment/setup-wizard`, and prints the LAN/localhost URL (with an SSH tunnel and `kubectl port-forward` fallback for firewalled cloud VMs) so you can create your least-privilege GitHub App, verify your Discord bot token, pick your LLM engine (`agy`, `claude`, `codex`, or `muse`), and connect optional addons in the browser.',
+            'Run the quickstart script on a dedicated Linux host with `curl`, `bash`, `sudo`, and ~8–16 GiB RAM. It disables Traefik so NGINX Gateway Fabric owns ingress, installs `k3s` (`>= 1.35`) and Flux if missing, and launches the Setup Wizard on NodePort `30090` with SSH tunnel and `kubectl port-forward` fallbacks for firewalled cloud VMs.',
           ],
           steps: [
             'Run the quickstart script command shown below.',
-            'Wait for the script to install `k3s` and the `flux` CLI if either binary is missing from `PATH`, install Flux controllers, and deploy the Setup Wizard.',
-            'Open the printed URL (`http://<lan-ip>:30090/` or the `kubectl port-forward` fallback `http://localhost:8090/`), complete the GitHub App manifest flow and install the App on your private config repo, run the Discord token check, click Bootstrap Cluster, merge the generated bootstrap config PR, and configure your LLM engine.',
+            'Wait for the script to finish installing `k3s`, Flux controllers, and the Setup Wizard.',
+            'Open the printed URL (`http://<lan-ip>:30090/` or the `kubectl port-forward` fallback `http://localhost:8090/`) and complete the Setup Wizard walkthrough. Changes commit directly to `main` when unprotected (falling back to a PR only if branch protection blocks direct pushes).',
           ],
           codeSnippets: [
             {
@@ -164,8 +161,8 @@ aerial up`,
             'Single-node k3s is active, Flux CD is reconciling your private `aerial-config` repository via the Setup Wizard, and the durable execution worker pod reports Ready.',
           callout: {
             type: 'tip',
-            title: 'Optional Quickstart Overrides',
-            text: 'Run `./scripts/quickstart.sh --help` or see **Built-in Tools, MCPs & CLI Reference** for optional `KUBECONFIG`, `AERIAL_BOOTSTRAP_MANIFESTS`, and `AERIAL_WAIT_TIMEOUT` overrides.',
+            title: 'Host Requirements & Overrides',
+            text: 'See **Built-in Tools, MCPs & CLI Reference** for host sysctls, `k3s >= 1.35` requirements, and `quickstart.sh` env var overrides (`KUBECONFIG`, `AERIAL_DATA_DIR`, `AERIAL_SYSCTL_DIR`, `AERIAL_K3S_AGENT_DIR`).',
           },
         },
         {
@@ -174,7 +171,7 @@ aerial up`,
           lead: 'Provision a zero-trust single-node Aerial k3s VM on Compute Engine from Cloud Shell with zero local hardware or manual Packer builds.',
           paragraphs: [
             'The Cloud Shell launcher (`deploy/gcp/cloudshell/launch.sh`) is a zero-prompt, idempotent `gcloud` quick-launch that provisions an `e2-standard-4` (4 vCPUs / 16 GiB RAM) Shielded Compute Engine VM (~$103/mo on-demand or ~$67/mo with a 1-year CUD) in your GCP project with a custom VPC and IAP-only ingress (zero public ports).',
-            'By default, it boots from the public pre-baked golden image (`aerial-public/aerial-k3s-ubuntu-2604-amd64`), which pre-loads Ubuntu 26.04 LTS, `k3s`, the `flux` CLI, the Setup Wizard manifest, and all five core OCI images (`aerial-setup-wizard` plus all four CLI harnesses). Re-running `launch.sh` when the VM already exists skips provisioning and reconnects directly.',
+            'By default, it boots from the public pre-baked Ubuntu 26.04 + k3s image (`aerial-public/aerial-k3s-ubuntu-2604-amd64`). Re-running `launch.sh` when the VM already exists skips provisioning and reconnects directly.',
             'Once bootstrap finishes, the launcher prints the Setup Wizard URL and opens an IAP tunnel on port `8080` so you can open the Setup Wizard directly through Cloud Shell Web Preview without exposing public ports.',
           ],
           bullets: [
@@ -225,36 +222,16 @@ aerial up`,
       sections: [
         {
           id: 'infisical-bootstrap-flow',
-          title: 'Infisical Vault and Machine Identities',
-          lead: 'In-cluster automation initializes Infisical and removes temporary bootstrap secrets automatically.',
+          title: 'Infisical Vault and Secret Sync',
+          lead: 'Aerial stores credentials in Infisical and syncs them into scoped Kubernetes Secrets automatically.',
           paragraphs: [
-            'During initial cluster reconciliation, the Infisical bootstrap job initializes the vault and creates a scoped machine identity. The job stores machine identity credentials in `Secret/infisical-universal-auth`.',
-            'The bootstrap job derives your private configuration repository URL from `GitRepository/flux-system`, pushes initial tokens into Infisical, and deletes `Secret/aerial-bootstrap-secrets`.',
+            'During setup, the cluster initializes Infisical and wires External Secrets Operator to project each credential into only the service pods that need it. You do not need to manage raw Kubernetes Secrets or write plaintext tokens to Git.',
+            'The execution worker strips sensitive environment variables before spawning agent CLI child processes.',
           ],
           bullets: [
             'Keep all long-lived API keys and tokens inside Infisical rather than Kubernetes manifests.',
-            'Rotate credentials in the Infisical web interface to propagate updates without manual secret edits.',
-            'Verify that `Secret/aerial-bootstrap-secrets` no longer exists after initial bootstrap completes.',
+            'Rotate credentials in the Setup Wizard or Infisical web interface to propagate updates automatically.',
           ],
-        },
-        {
-          id: 'external-secrets-sync',
-          title: 'External Secrets Operator Sync',
-          lead: 'External Secrets Operator projects Infisical entries into scoped per-service Kubernetes Secrets.',
-          paragraphs: [
-            '`ClusterSecretStore/infisical-cluster` authenticates to Infisical with `Secret/infisical-universal-auth`. Each `ExternalSecret` resource maps specific Infisical keys to one target Kubernetes Secret.',
-            'Services mount only the secrets required for their own role. The execution worker strips sensitive environment variables before spawning agent CLI child processes.',
-          ],
-          codeSnippets: [
-            {
-              language: 'bash',
-              caption: 'Verify ClusterSecretStore and ExternalSecret sync status',
-              code: `kubectl get clustersecretstore infisical-cluster
-kubectl get externalsecrets -A`,
-            },
-          ],
-          checkpoint:
-            '`ClusterSecretStore/infisical-cluster` reports Ready, all `ExternalSecret` resources report `SecretSynced`, and `Secret/aerial-bootstrap-secrets` is gone.',
           callout: {
             type: 'important',
             title: 'Zero Plaintext Git Tokens',
@@ -267,16 +244,16 @@ kubectl get externalsecrets -A`,
           lead: 'Connect Google Antigravity, Claude Code, OpenAI Codex, or Muse Code through the Setup Wizard—credentials sync through Infisical automatically.',
           paragraphs: [
             'Aerial supports four pluggable CLI execution harnesses: Google Antigravity (`agy`), Claude Code (`claude`), OpenAI Codex (`codex`), and Muse Code (`muse`). All deployments share one unified `ghcr.io/azylman/aerial-eri-restate` image and mount a single composable harness OCI `ImageVolume` at `/opt/harness`.',
-            'Open the **Engines** step in the Setup Wizard (`/setup`) to sign in or paste credentials for your preferred provider. The wizard stores secrets in Infisical, lets External Secrets Operator project them into `/local`, and opens a configuration PR that wires `engine`, `credential_sources`, and the matching `aerial-harness-<engine>` `ImageVolume`.',
+            'Open the **Engines** step in the Setup Wizard (`/setup/`) to sign in or paste credentials for your preferred provider. The wizard stores secrets in Infisical and commits `engine`, `credential_sources`, and the matching `aerial-harness-<engine>` `ImageVolume` directly to `main` (falling back to a PR only if branch protection blocks direct pushes).',
           ],
           steps: [
-            'Open `/setup` and select the **Engines** card.',
+            'Open `/setup/` and select the **Engines** card.',
             'Choose your active harness (`agy`, `claude`, `codex`, or `muse`) and complete its OAuth or API key setup.',
-            'Merge the generated configuration PR in your private `aerial-config` repository so Flux reconciles the harness.',
+            'Wait for Flux to reconcile the change from your private `aerial-config` repository (or merge the PR if branch protection is enabled).',
             'To rotate a token later, update it in the Setup Wizard or directly in the Infisical UI.',
           ],
           checkpoint:
-            'The Setup Wizard shows your chosen engine connected, External Secrets Operator reports `SecretSynced`, and the next Discord turn runs on the selected harness.',
+            'The Setup Wizard shows your chosen engine connected and the next Discord turn runs on the selected harness.',
           callout: {
             type: 'note',
             title: 'Manual Credential Sources',
@@ -316,8 +293,8 @@ kubectl get externalsecrets -A`,
           title: 'Setup Wizard, Discord PRs, and Live Reload',
           lead: 'The Setup Wizard generates your initial `aerial-config` repository; after bootstrap, customize settings through `/setup` or by asking Aerial in Discord.',
           paragraphs: [
-            'A `git-sync` sidecar continuously mirrors your private `aerial-config` repository into `/share/aerial-config`. Services reload `config.yaml`, persona rules, and channel policies live whenever a pull request merges—no manual pod restarts required.',
-            'For everyday changes—switching engines, adding connected apps, tuning channel behavior, or updating persona rules—use the Setup Wizard Day-2 Hub (`/setup`) or ask Aerial in Discord to open a PR. If a manual edit breaks YAML syntax, the runtime keeps its Last Known Good Configuration (LKGC) in memory and posts a diagnostic alert to `system_channel`.',
+            'Services live-reload `config.yaml`, persona rules, and channel policies from your private `aerial-config` repository whenever changes land on `main`—no manual pod restarts required.',
+            'For everyday changes—switching engines, adding connected apps, tuning channel behavior, or updating persona rules—use the Setup Wizard Day-2 Hub (`/setup/`) or ask Aerial in Discord to open a PR. If a manual edit breaks YAML syntax, the runtime keeps its Last Known Good Configuration (LKGC) in memory and posts a diagnostic alert to `system_channel`.',
           ],
           callout: {
             type: 'warning',
@@ -396,11 +373,11 @@ kubectl get externalsecrets -A`,
           title: 'Confirm Cluster Readiness',
           lead: 'Verify that bootstrap finished cleanly in the Setup Wizard and Operator Console before sending your first Discord turn.',
           paragraphs: [
-            'Once you merge the Setup Wizard’s bootstrap pull request and configure an engine, Flux CD reconciles your cluster automatically. Check the Setup Wizard Ready view (`/setup`) and open the Operator Console (`/console/`) to confirm your bot is online.',
+            'Once you finish the Setup Wizard and configure an engine, Flux CD reconciles your cluster automatically. Check the Setup Wizard Ready view (`/setup/`) and open the Operator Console (`/console/`) to confirm your bot is online.',
             'If a card stays pending or the console does not load after a few minutes, see **Troubleshooting & Recovery** for `flux` and `kubectl` health checks.',
           ],
           steps: [
-            'Confirm the Setup Wizard (`/setup`) shows Discord, your `aerial-config` repository, and your active engine connected.',
+            'Confirm the Setup Wizard (`/setup/`) shows Discord, your `aerial-config` repository, and your active engine connected.',
             'Open the Operator Console (`/console/`) and confirm the cluster status indicator is healthy.',
           ],
           checkpoint:
@@ -415,7 +392,6 @@ kubectl get externalsecrets -A`,
             'Open the operator console in your browser to inspect the completed turn, active thread state, and tool call trace.',
           ],
           steps: [
-            'Add your Discord user ID to `admin_users` in `aerial-config/config.yaml` if you have not added it yet.',
             'Send a message asking the agent to check cluster pod health.',
             'Confirm that the agent queries Kubernetes through MCP and replies in Discord.',
             'Verify that the session transcript appears in the session inspector web UI.',
