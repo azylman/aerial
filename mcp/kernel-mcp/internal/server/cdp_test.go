@@ -101,6 +101,12 @@ type fakeCDPServer struct {
 	nextContextID     int
 	lastEvalContextID int
 	lastMouseEvent    fakeCDPParams
+	mouseEvents       []fakeCDPParams
+	keyEvents         []fakeCDPParams
+	insertTexts       []string
+	evalExprs         []string
+	mousePressedCh    chan struct{}
+	keyDownCh         chan struct{}
 	activatedTargets  []string
 	closedTargets     []string
 	closedTargetCh    chan string
@@ -113,6 +119,39 @@ func (s *fakeCDPServer) getLastMouseEvent() fakeCDPParams {
 	s.wsMu.Lock()
 	defer s.wsMu.Unlock()
 	return s.lastMouseEvent
+}
+
+func (s *fakeCDPServer) getMouseEvents() []fakeCDPParams {
+	s.wsMu.Lock()
+	defer s.wsMu.Unlock()
+	return slices.Clone(s.mouseEvents)
+}
+
+func (s *fakeCDPServer) getKeyEvents() []fakeCDPParams {
+	s.wsMu.Lock()
+	defer s.wsMu.Unlock()
+	return slices.Clone(s.keyEvents)
+}
+
+func (s *fakeCDPServer) getInsertTexts() []string {
+	s.wsMu.Lock()
+	defer s.wsMu.Unlock()
+	return slices.Clone(s.insertTexts)
+}
+
+func (s *fakeCDPServer) getEvalExprs() []string {
+	s.wsMu.Lock()
+	defer s.wsMu.Unlock()
+	return slices.Clone(s.evalExprs)
+}
+
+func (s *fakeCDPServer) resetInputEvents() {
+	s.wsMu.Lock()
+	s.mouseEvents = nil
+	s.keyEvents = nil
+	s.insertTexts = nil
+	s.evalExprs = nil
+	s.wsMu.Unlock()
 }
 
 func (s *fakeCDPServer) getActivatedTargets() []string {
@@ -187,7 +226,17 @@ type fakeCDPReq struct {
 	Params    json.RawMessage `json:"params"`
 }
 
+type fakeCDPKeyParams struct {
+	Key                   string `json:"key"`
+	Code                  string `json:"code"`
+	Text                  string `json:"text"`
+	WindowsVirtualKeyCode int    `json:"windowsVirtualKeyCode"`
+	Modifiers             int    `json:"modifiers"`
+}
+
 type fakeCDPParams struct {
+	fakeCDPKeyParams
+
 	TargetID   string `json:"targetId"`
 	URL        string `json:"url"`
 	Background bool   `json:"background"`
@@ -200,8 +249,6 @@ type fakeCDPParams struct {
 	Y          int    `json:"y"`
 	DeltaX     int    `json:"deltaX"`
 	DeltaY     int    `json:"deltaY"`
-	Key        string `json:"key"`
-	Modifiers  int    `json:"modifiers"`
 }
 
 func (s *fakeCDPServer) write(ws *websocket.Conn, msg any) {
@@ -310,6 +357,7 @@ func (s *fakeCDPServer) reply(req fakeCDPReq) any {
 	case "Runtime.evaluate":
 		s.wsMu.Lock()
 		s.lastEvalContextID = p.ContextID
+		s.evalExprs = append(s.evalExprs, p.Expression)
 		s.wsMu.Unlock()
 		if s.opts.staleContextID > 0 && p.ContextID == s.opts.staleContextID {
 			return map[string]any{"id": req.ID, "error": map[string]any{"code": -32000, "message": "Cannot find context with specified id"}}
@@ -324,6 +372,22 @@ func (s *fakeCDPServer) reply(req fakeCDPReq) any {
 
 	case "Input.dispatchMouseEvent":
 		s.handleFakeMouseEvent(req.SessionID, p)
+
+	case "Input.dispatchKeyEvent":
+		s.wsMu.Lock()
+		s.keyEvents = append(s.keyEvents, p)
+		s.wsMu.Unlock()
+		if p.Type == "keyDown" {
+			select {
+			case s.keyDownCh <- struct{}{}:
+			default:
+			}
+		}
+
+	case "Input.insertText":
+		s.wsMu.Lock()
+		s.insertTexts = append(s.insertTexts, p.Text)
+		s.wsMu.Unlock()
 	}
 	return map[string]any{"id": req.ID, "result": map[string]any{}}
 }
@@ -356,6 +420,7 @@ func (s *fakeCDPServer) navHistoryReply(id int64) any {
 func (s *fakeCDPServer) handleFakeMouseEvent(sessionID string, p fakeCDPParams) {
 	s.wsMu.Lock()
 	s.lastMouseEvent = p
+	s.mouseEvents = append(s.mouseEvents, p)
 	if p.Type == "mouseReleased" && s.opts.openTabOnClick != nil {
 		popup := *s.opts.openTabOnClick
 		if popup.OpenerID == "" {
@@ -364,6 +429,12 @@ func (s *fakeCDPServer) handleFakeMouseEvent(sessionID string, p fakeCDPParams) 
 		s.targets[popup.TargetID] = popup
 	}
 	s.wsMu.Unlock()
+	if p.Type == "mousePressed" {
+		select {
+		case s.mousePressedCh <- struct{}{}:
+		default:
+		}
+	}
 }
 
 func (s *fakeCDPServer) evalReply(id int64, expr string) any {
@@ -411,6 +482,8 @@ func startFakeCDPServer(t *testing.T, opts fakeCDPOptions) (*fakeCDPServer, *con
 	t.Helper()
 	fake := &fakeCDPServer{
 		opts:           opts,
+		mousePressedCh: make(chan struct{}, 16),
+		keyDownCh:      make(chan struct{}, 16),
 		closedTargetCh: make(chan string, 16),
 		targets:        make(map[string]cdpTargetInfo),
 		sessions:       make(map[string]string),
@@ -552,12 +625,13 @@ func TestCDPClient_BackgroundReadsVsForegroundInput(t *testing.T) {
 	require.NoError(t, client.DispatchTrustedClick(t.Context(), tab.TabID, 10, 20))
 	require.NoError(t, client.Scroll(t.Context(), tab.TabID, 10, 20, 0, 100))
 	require.NoError(t, client.InsertText(t.Context(), tab.TabID, "hi"))
+	require.NoError(t, client.TypeText(t.Context(), tab.TabID, "ok"))
 	require.NoError(t, client.PressKey(t.Context(), tab.TabID, "Enter", nil, 1))
 	require.NoError(t, client.ClearFocusedInput(t.Context(), tab.TabID))
 	_, err = client.CaptureScreenshot(t.Context(), tab.TabID, "png")
 	require.NoError(t, err)
 
-	require.Len(t, fake.getActivatedTargets(), 6)
+	require.Len(t, fake.getActivatedTargets(), 7)
 }
 
 func TestCDPClient_TabDetachedAndDestroyedKeepBrowserWS(t *testing.T) {
@@ -706,17 +780,21 @@ func TestCDPClient_ResolveKeySpecTable(t *testing.T) {
 		modifiers []string
 		wantKey   string
 		wantCode  string
+		wantVK    int
 		wantMods  int
 		wantErr   string
 	}{
-		{"blank key", " ", nil, "", "", 0, "key is required"},
-		{"unknown modifier", "a", []string{"Super"}, "", "", 0, "unknown modifier"},
-		{"unsupported key", "F5", nil, "", "", 0, "unsupported key"},
-		{"named enter", "Enter", nil, "Enter", "Enter", 0, ""},
-		{"lowercase with shift", "a", []string{"Shift"}, "A", "KeyA", 8, ""},
-		{"uppercase", "Z", nil, "Z", "KeyZ", 0, ""},
-		{"digit", "7", nil, "7", "Digit7", 0, ""},
-		{"ctrl+alt+meta", "k", []string{"Ctrl", "Alt", "Cmd"}, "k", "KeyK", 7, ""},
+		{"blank key", " ", nil, "", "", 0, 0, "key is required"},
+		{"unknown modifier", "a", []string{"Super"}, "", "", 0, 0, "unknown modifier"},
+		{"unsupported key", "F5", nil, "", "", 0, 0, "unsupported key"},
+		{"named enter", "Enter", nil, "Enter", "Enter", 13, 0, ""},
+		{"lowercase with shift", "a", []string{"Shift"}, "A", "KeyA", 65, 8, ""},
+		{"uppercase", "Z", nil, "Z", "KeyZ", 90, 8, ""},
+		{"uppercase with ctrl skips implicit shift", "Z", []string{"Ctrl"}, "Z", "KeyZ", 90, 2, ""},
+		{"digit", "7", nil, "7", "Digit7", 55, 0, ""},
+		{"shifted symbol bang", "!", nil, "!", "Digit1", 49, 8, ""},
+		{"unshifted symbol minus", "-", nil, "-", "Minus", 189, 0, ""},
+		{"ctrl+alt+meta", "k", []string{"Ctrl", "Alt", "Cmd"}, "k", "KeyK", 75, 7, ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -726,10 +804,210 @@ func TestCDPClient_ResolveKeySpecTable(t *testing.T) {
 			if tc.wantErr == "" {
 				require.Equal(t, tc.wantKey, spec.key)
 				require.Equal(t, tc.wantCode, spec.code)
+				require.Equal(t, tc.wantVK, spec.vk)
 				require.Equal(t, tc.wantMods, spec.modifiers)
 			}
 		})
 	}
+}
+
+func TestCDPClient_ResolveRuneKeySpec(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		r        rune
+		wantOK   bool
+		wantCode string
+		wantVK   int
+		wantMods int
+		wantText string
+	}{
+		{"space", ' ', true, "Space", 32, 0, " "},
+		{"lowercase", 'q', true, "KeyQ", 81, 0, "q"},
+		{"uppercase", 'Q', true, "KeyQ", 81, 8, "Q"},
+		{"shifted symbol", '@', true, "Digit2", 50, 8, "@"},
+		{"newline falls back", '\n', false, "", 0, 0, ""},
+		{"non-ascii falls back", 'é', false, "", 0, 0, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			spec, ok := resolveRuneKeySpec(tc.r)
+			require.Equal(t, tc.wantOK, ok)
+			if ok {
+				require.Equal(t, tc.wantCode, spec.code)
+				require.Equal(t, tc.wantVK, spec.vk)
+				require.Equal(t, tc.wantMods, spec.modifiers)
+				require.Equal(t, tc.wantText, spec.text)
+			}
+		})
+	}
+}
+
+func TestCDPClient_ClickTrajectoryAndPointerPersistence(t *testing.T) {
+	t.Parallel()
+	fake, cfg := startFakeCDPServer(t, fakeCDPOptions{})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+
+	tab, err := client.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+
+	// First click initializes pointer position from viewport interior and moves in 5-10 steps.
+	require.NoError(t, client.DispatchTrustedClick(t.Context(), tab.TabID, 320, 240))
+	evs := fake.getMouseEvents()
+	require.GreaterOrEqual(t, len(evs), mouseMoveStepsMin+2)
+	require.LessOrEqual(t, len(evs), mouseMoveStepsMax+2)
+	for i := range len(evs) - 2 {
+		assert.Equal(t, "mouseMoved", evs[i].Type)
+	}
+	lastMove := evs[len(evs)-3]
+	assert.Equal(t, 320, lastMove.X)
+	assert.Equal(t, 240, lastMove.Y)
+	assert.Equal(t, "mousePressed", evs[len(evs)-2].Type)
+	assert.Equal(t, "mouseReleased", evs[len(evs)-1].Type)
+
+	px, py, hasPos := client.getTabMousePos(tab.TabID)
+	require.True(t, hasPos)
+	require.Equal(t, 320, px)
+	require.Equal(t, 240, py)
+
+	// Second click starts from persisted (320, 240) and moves toward (720, 480).
+	fake.resetInputEvents()
+	require.NoError(t, client.DispatchTrustedClick(t.Context(), tab.TabID, 720, 480))
+	evs2 := fake.getMouseEvents()
+	require.GreaterOrEqual(t, len(evs2), mouseMoveStepsMin+2)
+	require.LessOrEqual(t, len(evs2), mouseMoveStepsMax+2)
+	firstMove := evs2[0]
+	assert.Equal(t, "mouseMoved", firstMove.Type)
+	assert.GreaterOrEqual(t, firstMove.X, 280)
+	assert.LessOrEqual(t, firstMove.X, 720)
+	assert.Equal(t, 720, evs2[len(evs2)-3].X)
+	assert.Equal(t, 480, evs2[len(evs2)-3].Y)
+
+	px, py, hasPos = client.getTabMousePos(tab.TabID)
+	require.True(t, hasPos)
+	require.Equal(t, 720, px)
+	require.Equal(t, 480, py)
+
+	// Degenerate zero-distance trajectory lands cleanly on target.
+	pts := buildPointerTrajectory(100, 100, 100, 100, 5, 0)
+	require.Len(t, pts, 5)
+	assert.Equal(t, mousePoint{x: 100, y: 100}, pts[4])
+}
+
+func TestCDPClient_ClickHoldCancellation(t *testing.T) {
+	t.Parallel()
+	fake, cfg := startFakeCDPServer(t, fakeCDPOptions{settleDelay: 5 * time.Millisecond})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+
+	tab, err := client.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- client.DispatchTrustedClick(ctx, tab.TabID, 200, 300)
+	}()
+
+	select {
+	case <-fake.mousePressedCh:
+		cancel()
+	case <-time.After(2 * time.Second):
+		require.Fail(t, "timed out waiting for mousePressed")
+	}
+
+	require.ErrorIs(t, <-errCh, context.Canceled)
+	for _, ev := range fake.getMouseEvents() {
+		assert.NotEqual(t, "mouseReleased", ev.Type, "mouseReleased must not be dispatched after cancel during hold")
+	}
+}
+
+func TestCDPClient_TypeTextASCIIAndUnicode(t *testing.T) {
+	t.Parallel()
+	fake, cfg := startFakeCDPServer(t, fakeCDPOptions{})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+
+	tab, err := client.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+
+	require.NoError(t, client.TypeText(t.Context(), tab.TabID, "Hi !é\n"))
+	require.Len(t, fake.getActivatedTargets(), 1, "TypeText must acquire foreground lock once for full string")
+
+	keys := fake.getKeyEvents()
+	require.Len(t, keys, 8)
+	assert.Equal(t, "keyDown", keys[0].Type)
+	assert.Equal(t, "H", keys[0].Key)
+	assert.Equal(t, "KeyH", keys[0].Code)
+	assert.Equal(t, 72, keys[0].WindowsVirtualKeyCode)
+	assert.Equal(t, 8, keys[0].Modifiers)
+	assert.Equal(t, "keyUp", keys[1].Type)
+	assert.Equal(t, "i", keys[2].Key)
+	assert.Equal(t, "Space", keys[4].Code)
+	assert.Equal(t, " ", keys[4].Text)
+	assert.Equal(t, "Digit1", keys[6].Code)
+	assert.Equal(t, 8, keys[6].Modifiers)
+	assert.Equal(t, "!", keys[6].Text)
+
+	assert.Equal(t, []string{"é", "\n"}, fake.getInsertTexts())
+}
+
+func TestCDPClient_TypeTextPacingAndCancellation(t *testing.T) {
+	t.Parallel()
+	fake, cfg := startFakeCDPServer(t, fakeCDPOptions{settleDelay: 5 * time.Millisecond})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+
+	tab, err := client.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+
+	start := time.Now()
+	require.NoError(t, client.TypeText(t.Context(), tab.TabID, "ab"))
+	require.GreaterOrEqual(t, time.Since(start), keystrokeDelayMin)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- client.TypeText(ctx, tab.TabID, "abcdef")
+	}()
+	// Drain stale keyDown notifications from "ab".
+	for range 2 {
+		<-fake.keyDownCh
+	}
+	select {
+	case <-fake.keyDownCh:
+		cancel()
+	case <-time.After(2 * time.Second):
+		require.Fail(t, "timed out waiting for keyDown")
+	}
+	require.ErrorIs(t, <-errCh, context.Canceled)
+}
+
+func TestCDPClient_TypeTextErrors(t *testing.T) {
+	t.Parallel()
+	_, cfg1 := startFakeCDPServer(t, fakeCDPFailOn("Input.dispatchKeyEvent"))
+	c1 := NewCDPClient(cfg1)
+	t.Cleanup(func() { _ = c1.Close() })
+	t1, err := c1.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+	require.ErrorContains(t, c1.TypeText(t.Context(), t1.TabID, "a"), "Input.dispatchKeyEvent")
+
+	_, cfg2 := startFakeCDPServer(t, fakeCDPFailOn("Input.insertText"))
+	c2 := NewCDPClient(cfg2)
+	t.Cleanup(func() { _ = c2.Close() })
+	t2, err := c2.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+	require.ErrorContains(t, c2.TypeText(t.Context(), t2.TabID, "é"), "Input.insertText")
+
+	// Unpaced waitHumanDelay still honors already-canceled context.
+	canceledCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.ErrorIs(t, c2.waitHumanDelay(canceledCtx, mouseMoveStepMin, mouseMoveStepMax), context.Canceled)
 }
 
 func TestCDPClient_OpenTabAttachFailureClosesTarget(t *testing.T) {

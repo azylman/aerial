@@ -409,7 +409,7 @@ func (s *Server) toolBrowserClick(ctx context.Context, args ClickArgs) (string, 
 		"clicked":        true,
 		resultKeyTrusted: cr.HasRect,
 		"tag":            cr.Tag,
-		"text":           cr.Text,
+		cdpParamText:     cr.Text,
 	})
 }
 
@@ -476,7 +476,7 @@ func (s *Server) toolBrowserType(ctx context.Context, args TypeArgs) (string, bo
 		return s.typeFocusedOrCoords(ctx, tabID, args, shouldClear)
 	}
 
-	focusScript := config.BuildFocusAndClearScript(args.Selector, shouldClear)
+	focusScript := config.BuildFocusScript(args.Selector)
 	raw, err := s.client.EvaluateJS(ctx, tabID, focusScript, true, true)
 	if err != nil {
 		return fmt.Sprintf("Focus evaluation failed: %v", err), true
@@ -494,14 +494,14 @@ func (s *Server) toolBrowserType(ctx context.Context, args TypeArgs) (string, bo
 		}
 	}
 
-	if err = s.client.InsertText(ctx, tabID, args.Text); err != nil {
-		return fmt.Sprintf("Input.insertText failed: %v", err), true
+	if shouldClear {
+		if err = s.client.ClearFocusedInput(ctx, tabID); err != nil {
+			return fmt.Sprintf("Clear focused input failed: %v", err), true
+		}
 	}
 
-	dispatchScript := config.BuildDispatchInputEventsScript(args.Selector)
-	if _, err = s.client.EvaluateJS(ctx, tabID, dispatchScript, true, true); err != nil {
-		// best effort event dispatch
-		_ = err
+	if err = s.client.TypeText(ctx, tabID, args.Text); err != nil {
+		return fmt.Sprintf("Type text failed: %v", err), true
 	}
 
 	out, err := json.Marshal(map[string]any{
@@ -531,8 +531,8 @@ func (s *Server) typeFocusedOrCoords(ctx context.Context, tabID string, args Typ
 			return fmt.Sprintf("Clear focused input failed: %v", err), true
 		}
 	}
-	if err := s.client.InsertText(ctx, tabID, args.Text); err != nil {
-		return fmt.Sprintf("Input.insertText failed: %v", err), true
+	if err := s.client.TypeText(ctx, tabID, args.Text); err != nil {
+		return fmt.Sprintf("Type text failed: %v", err), true
 	}
 	out, err := json.Marshal(resp)
 	if err != nil {

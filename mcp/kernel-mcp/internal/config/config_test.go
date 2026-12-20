@@ -195,11 +195,11 @@ func TestScriptBuilders(t *testing.T) {
 		{"build snapshot script capped limit", BuildSnapshotScript(".item", 999), "Math.min(nodes.length, 200)"},
 		{"build snapshot script custom selector", BuildSnapshotScript("button.buy", 10), `document.querySelectorAll("button.buy")`},
 		{"build click target script geometry", BuildClickTargetScript(".btn-buy", "", -1), "getBoundingClientRect"},
+		{"build click target script viewport check", BuildClickTargetScript(".btn-buy", "", -1), "preRect.top < 0 || preRect.bottom > window.innerHeight || preRect.left < 0 || preRect.right > window.innerWidth"},
 		{"build click target script with text and index", BuildClickTargetScript("button", "Checkout", 2), `const needle = "checkout"`},
 		{"build click target script index", BuildClickTargetScript("button", "Checkout", 2), `const idx = 2;`},
-		{"build focus and clear true", BuildFocusAndClearScript("input#search", true), `el.value = ""`},
-		{"build focus and clear false", BuildFocusAndClearScript("input#search", false), `false`},
-		{"build dispatch input events", BuildDispatchInputEventsScript("input#name"), `Event("input"`},
+		{"build focus script focuses element", BuildFocusScript("input#search"), "el.focus()"},
+		{"build focus script viewport check", BuildFocusScript("input#search"), "preRect.top < 0 || preRect.bottom > window.innerHeight || preRect.left < 0 || preRect.right > window.innerWidth"},
 	}
 
 	for _, tc := range tests {
@@ -208,6 +208,7 @@ func TestScriptBuilders(t *testing.T) {
 			require.Contains(t, tc.script, tc.contains, "script in %s", tc.name)
 		})
 	}
+	require.NotContains(t, BuildFocusScript("input#search"), `el.value = ""`)
 }
 
 func TestJitterCoord(t *testing.T) {

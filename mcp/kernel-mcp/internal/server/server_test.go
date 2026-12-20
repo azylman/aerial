@@ -232,10 +232,12 @@ func TestServer_ToolsExecutionTable(t *testing.T) {
 		{"type coordinate typing success", true, "browser_type", `{"tab_id":"{{TAB}}","x":250,"y":180,"text":"hello"}`, none, `{"trusted":true,"typed":true,"x":250,"y":180}`, false},
 		{"type coordinate click failure", true, "browser_type", `{"tab_id":"{{TAB}}","x":250,"y":180,"text":"hello"}`, clickFails, "Dispatch trusted click failed: " + clickErr, true},
 		{"type coordinate clear failure", true, "browser_type", `{"tab_id":"{{TAB}}","x":250,"y":180,"text":"hello"}`, fakeCDPFailOn("Input.dispatchKeyEvent"), "Clear focused input failed:", true},
-		{"type coordinate insertText failure", true, "browser_type", `{"tab_id":"{{TAB}}","x":250,"y":180,"text":"hello"}`, fakeCDPFailOn("Input.insertText"), "Input.insertText failed:", true},
+		{"type coordinate insertText failure", true, "browser_type", `{"tab_id":"{{TAB}}","x":250,"y":180,"text":"é","clear":false}`, fakeCDPFailOn("Input.insertText"), "Type text failed:", true},
 		{"type not found", true, "browser_type", `{"tab_id":"{{TAB}}","selector":"#missing","text":"hello"}`, none, "Element not found for selector: #missing", true},
 		{"type eval failure", true, "browser_type", `{"tab_id":"{{TAB}}","selector":"input","text":"hello"}`, evalFails, "Focus evaluation failed:", true},
-		{"type insertText failure", true, "browser_type", `{"tab_id":"{{TAB}}","selector":"input","text":"hello"}`, fakeCDPFailOn("Input.insertText"), "Input.insertText failed:", true},
+		{"type selector clear failure", true, "browser_type", `{"tab_id":"{{TAB}}","selector":"input","text":"hello"}`, fakeCDPFailOn("Input.dispatchKeyEvent"), "Clear focused input failed:", true},
+		{"type selector ascii key failure", true, "browser_type", `{"tab_id":"{{TAB}}","selector":"input","text":"hello","clear":false}`, fakeCDPFailOn("Input.dispatchKeyEvent"), "Type text failed:", true},
+		{"type insertText failure", true, "browser_type", `{"tab_id":"{{TAB}}","selector":"input","text":"é","clear":false}`, fakeCDPFailOn("Input.insertText"), "Type text failed:", true},
 		{"type click best effort", true, "browser_type", `{"tab_id":"{{TAB}}","selector":"input","text":"hello"}`, clickFails, `{"trusted":true,"typed":true}`, false},
 		{"type success", true, "browser_type", `{"tab_id":"{{TAB}}","selector":"input","text":"chair","clear":true}`, none, `{"trusted":true,"typed":true}`, false},
 		{"press_key blank tab_id", false, "browser_press_key", `{"tab_id":"  ","key":"Enter"}`, none, errTabIDRequired, true},
@@ -301,6 +303,41 @@ func TestServer_ScrollDispatchesMouseWheelParams(t *testing.T) {
 			require.Equal(t, tc.wantDeltaY, got.DeltaY)
 		})
 	}
+}
+
+func TestServer_TypeSelectorTrustedClearNoSyntheticEvents(t *testing.T) {
+	t.Parallel()
+	fakeSrv, cfg := startFakeCDPServer(t, fakeCDPOptions{})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+	tab, err := client.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+	mux := NewHTTPMux(NewServer(cfg, client))
+
+	body := postKernelMCP(t, mux, "tools/call", map[string]any{
+		"name":      "browser_type",
+		"arguments": json.RawMessage(`{"tab_id":"` + tab.TabID + `","selector":"input","text":"Hi!","clear":true}`),
+	})
+	got, isErr := decodeToolCallResponse(t, body)
+	require.False(t, isErr)
+	require.Contains(t, got, `"typed":true`)
+
+	for _, expr := range fakeSrv.getEvalExprs() {
+		assert.NotContains(t, expr, `el.value = ""`)
+		assert.NotContains(t, expr, `Event("input"`)
+		assert.NotContains(t, expr, `Event("change"`)
+	}
+
+	keys := fakeSrv.getKeyEvents()
+	require.Len(t, keys, 10)
+	assert.Equal(t, "a", keys[0].Key)
+	assert.Equal(t, 2, keys[0].Modifiers)
+	assert.Equal(t, keyBackspace, keys[2].Key)
+	assert.Equal(t, "H", keys[4].Key)
+	assert.Equal(t, 8, keys[4].Modifiers)
+	assert.Equal(t, "i", keys[6].Key)
+	assert.Equal(t, "!", keys[8].Key)
+	assert.Equal(t, 8, keys[8].Modifiers)
 }
 
 func TestRunServer_Execution(t *testing.T) {

@@ -5,6 +5,7 @@ go_library(
     name = "server",
     srcs = [
         "cdp.go",
+        "input.go",
         "server.go",
     ],
     importpath = "github.com/azylman/aerial/mcp/kernel-mcp/internal/server",

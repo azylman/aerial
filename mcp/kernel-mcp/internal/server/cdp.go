@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"sort"
@@ -27,6 +29,7 @@ const (
 	cdpParamButton           = "button"
 	cdpParamTargetID         = "targetId"
 	cdpParamURL              = "url"
+	cdpParamText             = "text"
 	targetTypePage           = "page"
 	keyBackspace             = "Backspace"
 	defaultMaxTabs           = 8
@@ -60,6 +63,9 @@ type managedTab struct {
 	createdAt         time.Time
 	lastUsed          time.Time
 	idleTimer         *time.Timer
+	lastMouseX        int
+	lastMouseY        int
+	hasMousePos       bool
 }
 
 // cdpResponse encapsulates the result or error of a CDP command.
@@ -853,16 +859,55 @@ func (c *CDPClient) withForeground(ctx context.Context, tabID string, fn func(co
 	return fn(fgCtx)
 }
 
-// DispatchTrustedClick performs a foreground-locked 3-step mouse click sequence via CDP.
+func (c *CDPClient) getTabMousePos(tabID string) (int, int, bool) {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	if tab, ok := c.tabs[tabID]; ok && tab.hasMousePos {
+		return tab.lastMouseX, tab.lastMouseY, true
+	}
+	return 0, 0, false
+}
+
+func (c *CDPClient) setTabMousePos(tabID string, x, y int) {
+	c.stateMu.Lock()
+	if tab, ok := c.tabs[tabID]; ok {
+		tab.lastMouseX = x
+		tab.lastMouseY = y
+		tab.hasMousePos = true
+	}
+	c.stateMu.Unlock()
+}
+
+// DispatchTrustedClick performs a foreground-locked curved pointer trajectory, mousePressed,
+// human-range hold, and mouseReleased sequence via CDP.
 func (c *CDPClient) DispatchTrustedClick(ctx context.Context, tabID string, x, y int) error {
 	return c.withForeground(ctx, tabID, func(fgCtx context.Context) error {
-		if _, err := c.sendTabCDP(fgCtx, tabID, "Input.dispatchMouseEvent", map[string]any{
-			cdpParamType:   "mouseMoved",
-			"x":            x,
-			"y":            y,
-			cdpParamButton: "none",
-		}); err != nil {
-			return oops.In(errDomain).Wrapf(err, "mouseMoved")
+		startX, startY, hasPos := c.getTabMousePos(tabID)
+		if !hasPos {
+			startX, startY = randomStartPoint()
+		}
+		//nolint:gosec // G404: non-security step count and arc jitter for mouse trajectory.
+		steps := mouseMoveStepsMin + rand.IntN(mouseMoveStepsMax-mouseMoveStepsMin+1)
+		dist := math.Hypot(float64(x-startX), float64(y-startY))
+		maxArc := math.Min(40.0, dist*0.18)
+		//nolint:gosec // G404: non-security perpendicular arc offset for mouse trajectory.
+		arcOffset := (rand.Float64()*2 - 1) * maxArc
+
+		for i, pt := range buildPointerTrajectory(startX, startY, x, y, steps, arcOffset) {
+			if i > 0 {
+				if err := c.waitHumanDelay(fgCtx, mouseMoveStepMin, mouseMoveStepMax); err != nil {
+					return err
+				}
+			}
+			if _, err := c.sendTabCDP(fgCtx, tabID, "Input.dispatchMouseEvent", map[string]any{
+				cdpParamType:   "mouseMoved",
+				"x":            pt.x,
+				"y":            pt.y,
+				cdpParamButton: "none",
+			}); err != nil {
+				return oops.In(errDomain).Wrapf(err, "mouseMoved")
+			}
+			c.setTabMousePos(tabID, pt.x, pt.y)
 		}
 
 		if _, err := c.sendTabCDP(fgCtx, tabID, "Input.dispatchMouseEvent", map[string]any{
@@ -876,7 +921,9 @@ func (c *CDPClient) DispatchTrustedClick(ctx context.Context, tabID string, x, y
 			return oops.In(errDomain).Wrapf(err, "mousePressed")
 		}
 
-		c.waitSettleBestEffort(fgCtx)
+		if err := c.waitHumanDelay(fgCtx, clickHoldMin, clickHoldMax); err != nil {
+			return err
+		}
 
 		if _, err := c.sendTabCDP(fgCtx, tabID, "Input.dispatchMouseEvent", map[string]any{
 			cdpParamType:   "mouseReleased",
@@ -1163,100 +1210,41 @@ func (c *CDPClient) WaitSettle(ctx context.Context) error {
 func (c *CDPClient) InsertText(ctx context.Context, tabID, text string) error {
 	return c.withForeground(ctx, tabID, func(fgCtx context.Context) error {
 		_, err := c.sendTabCDP(fgCtx, tabID, "Input.insertText", map[string]any{
-			"text": text,
+			cdpParamText: text,
 		})
 		return err
 	})
 }
 
-type keySpec struct {
-	key       string
-	code      string
-	vk        int
-	text      string
-	modifiers int
-}
-
-var namedKeySpecs = map[string]keySpec{
-	"arrowdown":  {key: "ArrowDown", code: "ArrowDown", vk: 40},
-	"arrowup":    {key: "ArrowUp", code: "ArrowUp", vk: 38},
-	"arrowleft":  {key: "ArrowLeft", code: "ArrowLeft", vk: 37},
-	"arrowright": {key: "ArrowRight", code: "ArrowRight", vk: 39},
-	"enter":      {key: "Enter", code: "Enter", vk: 13, text: "\r"},
-	"tab":        {key: "Tab", code: "Tab", vk: 9},
-	"escape":     {key: "Escape", code: "Escape", vk: 27},
-	"backspace":  {key: keyBackspace, code: keyBackspace, vk: 8},
-	"delete":     {key: "Delete", code: "Delete", vk: 46},
-	"home":       {key: "Home", code: "Home", vk: 36},
-	"end":        {key: "End", code: "End", vk: 35},
-	"pageup":     {key: "PageUp", code: "PageUp", vk: 33},
-	"pagedown":   {key: "PageDown", code: "PageDown", vk: 34},
-	"space":      {key: " ", code: "Space", vk: 32, text: " "},
-}
-
-func resolveKeySpec(key string, modifiers []string) (keySpec, error) {
-	trimmed := strings.TrimSpace(key)
-	if trimmed == "" {
-		return keySpec{}, oops.In(errDomain).New("key is required")
-	}
-
-	const (
-		modAlt     = 1
-		modControl = 2
-		modMeta    = 4
-		modShift   = 8
-	)
-
-	var modMask int
-	for _, m := range modifiers {
-		switch strings.ToLower(strings.TrimSpace(m)) {
-		case "alt":
-			modMask |= modAlt
-		case "control", "ctrl":
-			modMask |= modControl
-		case "meta", "command", "cmd":
-			modMask |= modMeta
-		case "shift":
-			modMask |= modShift
-		default:
-			return keySpec{}, oops.In(errDomain).Errorf("unknown modifier %q", m)
-		}
-	}
-
-	var spec keySpec
-	if named, ok := namedKeySpecs[strings.ToLower(trimmed)]; ok {
-		spec = named
-	} else if len(trimmed) == 1 && trimmed[0] >= 0x21 && trimmed[0] <= 0x7E {
-		ch := trimmed[0]
-		spec = keySpec{
-			key:  trimmed,
-			text: trimmed,
-		}
-		switch {
-		case ch >= 'a' && ch <= 'z':
-			upper := ch - 'a' + 'A'
-			spec.code = "Key" + string(upper)
-			spec.vk = int(upper)
-			if modMask&modShift != 0 {
-				spec.key = string(upper)
-				spec.text = string(upper)
+// TypeText acquires the foreground lock once and types text rune-by-rune using native
+// Input.dispatchKeyEvent pairs for printable ASCII (0x20-0x7E) with randomized inter-keystroke
+// pacing when SettleDelay > 0, falling back to Input.insertText for newlines and non-ASCII runes.
+func (c *CDPClient) TypeText(ctx context.Context, tabID, text string) error {
+	return c.withForeground(ctx, tabID, func(fgCtx context.Context) error {
+		for i, r := range text {
+			if i > 0 {
+				if err := c.waitHumanDelay(fgCtx, keystrokeDelayMin, keystrokeDelayMax); err != nil {
+					return err
+				}
 			}
-		case ch >= 'A' && ch <= 'Z':
-			spec.code = "Key" + string(ch)
-			spec.vk = int(ch)
-		case ch >= '0' && ch <= '9':
-			spec.code = "Digit" + string(ch)
-			spec.vk = int(ch)
+			if err := c.dispatchRune(fgCtx, tabID, r); err != nil {
+				return err
+			}
 		}
-	} else {
-		return keySpec{}, oops.In(errDomain).Errorf("unsupported key %q", key)
-	}
+		return nil
+	})
+}
 
-	spec.modifiers = modMask
-	if modMask&(modAlt|modControl|modMeta) != 0 {
-		spec.text = ""
+func (c *CDPClient) dispatchRune(ctx context.Context, tabID string, r rune) error {
+	if spec, ok := resolveRuneKeySpec(r); ok {
+		return c.dispatchKeyPress(ctx, tabID, spec, "")
 	}
-	return spec, nil
+	if _, err := c.sendTabCDP(ctx, tabID, "Input.insertText", map[string]any{
+		cdpParamText: string(r),
+	}); err != nil {
+		return oops.In(errDomain).Wrapf(err, "Input.insertText")
+	}
+	return nil
 }
 
 func (c *CDPClient) dispatchKeyPress(ctx context.Context, tabID string, spec keySpec, label string) error {
