@@ -223,6 +223,11 @@ type ClickResult struct {
 	Height  int    `json:"height"`
 }
 
+const scrollIntoViewIfOutsideJS = `const preRect = el.getBoundingClientRect();
+  if (preRect.top < 0 || preRect.bottom > window.innerHeight || preRect.left < 0 || preRect.right > window.innerWidth) {
+    el.scrollIntoView({ behavior: "instant", block: "center" });
+  }`
+
 // BuildClickTargetScript builds a JS expression selecting by CSS selector,
 // optional case-insensitive text substring, and optional zero-based index
 // (index < 0 prefers the first visible match; index >= 0 selects matches[index]
@@ -248,7 +253,7 @@ func BuildClickTargetScript(selector, text string, index int) string {
   const idx = %d;
   const el = idx < 0 ? (matches.find(hasBox) || matches[0]) : matches[idx];
   if (!el) return { found: false, tag: "", text: "", hasRect: false, x: 0, y: 0, width: 0, height: 0 };
-  el.scrollIntoView({ behavior: "instant", block: "center" });
+  %s
   const rect = el.getBoundingClientRect();
   const hasRect = !!(rect && rect.width > 0 && rect.height > 0);
   const x = hasRect ? Math.round(rect.left + rect.width / 2) : 0;
@@ -268,10 +273,10 @@ func BuildClickTargetScript(selector, text string, index int) string {
     width: width,
     height: height
   };
-})()`, selJSON, textJSON, index)
+})()`, selJSON, textJSON, index, scrollIntoViewIfOutsideJS)
 }
 
-// FocusResult is the evaluated structure returned by BuildFocusAndClearScript.
+// FocusResult is the evaluated structure returned by BuildFocusScript.
 type FocusResult struct {
 	Found   bool `json:"found"`
 	HasRect bool `json:"hasRect"`
@@ -279,35 +284,20 @@ type FocusResult struct {
 	Y       int  `json:"y"`
 }
 
-// BuildFocusAndClearScript builds a JS expression to focus and optionally clear an input.
-func BuildFocusAndClearScript(selector string, shouldClear bool) string {
+// BuildFocusScript builds a JS expression to scroll (if outside viewport) and focus an input.
+func BuildFocusScript(selector string) string {
 	selJSON := strconv.Quote(selector)
 	return fmt.Sprintf(`(() => {
   const el = document.querySelector(%s);
   if (!el) return { found: false, hasRect: false, x: 0, y: 0 };
-  el.scrollIntoView({ behavior: "instant", block: "center" });
+  %s
   el.focus();
-  if (%t) {
-    el.value = "";
-  }
   const rect = el.getBoundingClientRect();
   const hasRect = !!(rect && rect.width > 0 && rect.height > 0);
   const x = hasRect ? Math.round(rect.left + rect.width / 2) : 0;
   const y = hasRect ? Math.round(rect.top + rect.height / 2) : 0;
   return { found: true, hasRect: hasRect, x: x, y: y };
-})()`, selJSON, shouldClear)
-}
-
-// BuildDispatchInputEventsScript builds a JS expression to trigger bubbling input and change events.
-func BuildDispatchInputEventsScript(selector string) string {
-	selJSON := strconv.Quote(selector)
-	return fmt.Sprintf(`(() => {
-  const el = document.querySelector(%s);
-  if (el) {
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-    el.dispatchEvent(new Event("change", { bubbles: true }));
-  }
-})()`, selJSON)
+})()`, selJSON, scrollIntoViewIfOutsideJS)
 }
 
 // Config represents service runtime configuration.
