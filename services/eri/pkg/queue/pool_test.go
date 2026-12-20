@@ -462,6 +462,11 @@ func TestReconcilePoolModelsAndVoiceTargets_Engine(t *testing.T) {
 	voiceMockClaude := &mockFullVoicePool{}
 	poolClaude.reconcilePoolModelsAndVoiceTargets(poolByKey, voiceMockClaude, true, []string{"kiosk-1"})
 	require.Equal(t, "claude", voiceMockClaude.updatedEngine)
+	for _, k := range AllValidPoolKeys() {
+		mockPool, ok := poolByKey[k].(*mockFullVoicePool)
+		require.True(t, ok, "expected mockFullVoicePool for key %v", k)
+		require.Equal(t, "claude", mockPool.updatedEngine, "pool %v should hot-switch engine to claude", k)
+	}
 }
 
 func assertPersistedVoiceTurn(t *testing.T, pool *WorkerPool, store db.Store, deviceKey, convID, key string) {

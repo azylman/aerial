@@ -447,6 +447,15 @@ spec:
             - mountPath: /opt/harness
               name: harness
               readOnly: true
+            - mountPath: /opt/harness-claude
+              name: harness-claude
+              readOnly: true
+            - mountPath: /opt/harness-codex
+              name: harness-codex
+              readOnly: true
+            - mountPath: /opt/harness-muse
+              name: harness-muse
+              readOnly: true
       initContainers:
         - command:
             - /bin/sh
@@ -603,6 +612,18 @@ spec:
             pullPolicy: Always
             reference: ${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-harness-agy:latest
           name: harness
+        - image:
+            pullPolicy: Always
+            reference: ${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-harness-claude:latest
+          name: harness-claude
+        - image:
+            pullPolicy: Always
+            reference: ${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-harness-codex:latest
+          name: harness-codex
+        - image:
+            pullPolicy: Always
+            reference: ${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-harness-muse:latest
+          name: harness-muse
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
