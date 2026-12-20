@@ -405,6 +405,7 @@ describe('createApiClient', () => {
     expect(minimalEngine?.auth_modes).toEqual([]);
     expect(minimalEngine?.models).toEqual([]);
     expect(parseEnginesResponse({ engines: [{ id: 'c', supports_cli_login: true }] }).engines[0]?.supports_cli_login).toBe(true);
+    expect(parseEnginesResponse({ engines: [{ id: 'codex', auth_modes: ['device_code'] }] }).engines[0]?.supports_cli_login).toBe(true);
     expect(parseEngineAuthResponse({ engine: 'e', storage: 's' }).patch_needed).toBe(false);
     expect(parseCLILoginSession({ id: '1', engine: 'e', status: 'pending' }).saved).toBe(false);
     expect(parseAddonsResponse({ addons: [{ name: 'a', display_name: 'A' }] }).addons[0]?.multi_account).toBe(false);

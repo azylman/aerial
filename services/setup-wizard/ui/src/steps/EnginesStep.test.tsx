@@ -1139,6 +1139,43 @@ describe('EnginesStep', () => {
     expect(screen.queryByText(/Status: completing/i)).toBeNull();
   });
 
+  it('enables browser device-code login for codex engines advertising only device_code', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      if (String(input).endsWith('/engines')) {
+        return new Response(
+          JSON.stringify({
+            engines: [
+              {
+                id: 'codex',
+                display_name: 'OpenAI Codex',
+                auth_modes: ['device_code'],
+                default_model: 'gpt-6-luna',
+                models: [
+                  { id: 'gpt-6-luna', display_name: 'GPT-6 Luna' },
+                  { id: 'gpt-5.6-luna', display_name: 'GPT-5.6 Luna' },
+                ],
+                secret_keys: ['CODEX_AUTH_JSON'],
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('not found', { status: 404 });
+    });
+    useWizardStore.setState({ status: { mode: 'day2', configured_keys: {} } });
+    useWizardStore.getState().setApiClient(createApiClient({ fetchImpl: fetchMock }));
+
+    render(<EnginesStep />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('radio', { name: /OpenAI Codex/i })).toBeTruthy();
+    });
+    expect(screen.getByText('Browser sign-in or key')).toBeTruthy();
+    expect(screen.queryByText('Manual credential')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Sign in with Browser' })).toBeTruthy();
+  });
+
   it('shows expired and generic failure recovery cards with one-click Try Again', async () => {
     let startAttempt = 0;
     const fetchMock = vi.fn<typeof fetch>(async (input) => {
