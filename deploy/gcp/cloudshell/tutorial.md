@@ -21,7 +21,7 @@ gcloud config set project <walkthrough-project-id/>
 
 The script runs with zero prompts (pass `--project`, `--region`, `--zone`, `--machine-type`, or `--name-prefix` to override defaults):
 1. Verifies your active `gcloud` login and GCP project (prompting only if no project is configured).
-2. Enables `compute.googleapis.com`, `iap.googleapis.com`, and `iam.googleapis.com`.
+2. Enables the required GCP APIs (`compute.googleapis.com`, `iap.googleapis.com`, `iam.googleapis.com`, `gmail.googleapis.com`, `calendar-json.googleapis.com`, and `tasks.googleapis.com`).
 3. Idempotently provisions the custom VPC (`aerial-vpc`), subnet (`aerial-subnet`), IAP-only firewall rule (`aerial-allow-iap`), least-privilege service account (`aerial-node`), and Shielded Compute Engine VM (`aerial-node`) from the public golden image (`aerial-public/aerial-k3s-ubuntu-2604-amd64`).
 4. Polls the VM over IAP SSH until bootstrap finishes and opens an IAP tunnel on port `8080`. Re-running `launch.sh` when `aerial-node` already exists skips provisioning and reconnects straight to the tunnel.
 
@@ -30,7 +30,7 @@ The script runs with zero prompts (pass `--project`, `--region`, `--zone`, `--ma
 Once the launcher prints the Setup Wizard URL and opens the IAP tunnel:
 
 1. Click <walkthrough-editor-spotlight spotlightId="devshell-web-preview-button">Web Preview</walkthrough-editor-spotlight> (top right of Cloud Shell) -> **Preview on port 8080**, or open the printed `https://8080-.../setup` link.
-2. Complete the 7-screen Setup Wizard to create your scoped GitHub App, attach your private `aerial-config` repository, verify your Discord bot token, choose your LLM engine, and bootstrap Flux CD.
+2. Complete the Setup Wizard to create your Discord bot, attach your private `aerial-config` repository with a scoped GitHub App, choose your LLM engine, and bootstrap Flux CD.
 
 ## Step 3: Teardown & Day-2 Operations
 

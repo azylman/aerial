@@ -16,23 +16,24 @@ export const SECURITY_CATEGORY: HandbookCategory = {
         {
           id: 'shared-repo-protection',
           title: 'Protected Shared Repository Mounts',
-          lead: 'Background git-sync containers mirror live repositories into `/share/` while pre-tool hooks block direct edits.',
+          lead: 'A node-level DaemonSet mirrors live repositories into `/share/` read-only while pre-tool hooks block direct edits.',
           paragraphs: [
-            'The execution pod mounts the shared `share` volume at `/share`. Dedicated `git-sync` init containers mirror the core repository to `/share/aerial` and the configuration repository to `/share/aerial-config` from the remote default branch.',
+            'A node-level `DaemonSet/git-sync-node` mirrors the core repository and your private `aerial-config` repository into `/var/lib/aerial/repos` on each host. Workload pods mount `/share` read-only from that host path so `/share/aerial` and `/share/aerial-config` stay synchronized without per-pod `git-sync` init containers.',
             'To protect these synced trees from accidental mutation, `hook-guard share` intercepts file-write and shell commands targeting `/share/` and denies them before execution. Agents treat `/share/` as read-only reference trees and never edit files there.',
           ],
           bullets: [
-            'Mount the shared `share` volume at `/share` in the execution pod.',
-            'Use `git-sync` containers to keep `/share/aerial` and `/share/aerial-config` synchronized with `main`.',
+            'Run `DaemonSet/git-sync-node` to sync `/share/aerial` and `/share/aerial-config` into `/var/lib/aerial/repos`.',
+            'Mount `/share` read-only into workload pods from the host path.',
             'Enforce write protection on `/share/` through the `hook-guard share` pre-tool hook.',
           ],
           codeSnippets: [
             {
               language: 'yaml',
-              caption: 'Shared repository volume mount in the execution pod spec',
+              caption: 'Read-only shared repository volume mount in workload pod specs',
               code: `volumeMounts:
   - mountPath: /share
-    name: share`,
+    name: share
+    readOnly: true`,
             },
           ],
         },
