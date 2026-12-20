@@ -108,47 +108,47 @@ export const GETTING_STARTED_CATEGORY: HandbookCategory = {
         {
           id: 'desktop-installers',
           title: 'Local VM installers (macOS, Windows, Linux)',
-          lead: 'Install Aerial locally on macOS, Windows, or Linux with a single checksum-verified installer command.',
+          lead: 'Install Aerial locally on macOS, Windows, or Linux with a single command.',
           paragraphs: [
-            'Desktop releases bundle a pre-configured local Kubernetes runtime so you can run Aerial without provisioning a separate server. Each installer verifies `SHA256SUMS` against the latest GitHub release before extracting.',
-            'On macOS and Windows, the installer launches the desktop app automatically. Click Start inside the app to boot the local cluster, then open `http://127.0.0.1:30090/setup`.',
+            'The local installers bundle a pre-configured Kubernetes VM so you can run Aerial on your own machine without provisioning a separate server.',
+            'On macOS and Windows, the installer opens the Aerial desktop app automatically. Click Start to boot the local cluster, then open http://127.0.0.1:30090/setup.',
           ],
           bullets: [
-            'macOS (`scripts/install-macos.sh`): requires macOS 13.5+ (`arm64` or `x86_64`; installs Rosetta on Apple Silicon if missing). Installs `Aerial.app` with bundled Lima to `/Applications`.',
-            'Windows (`scripts/install-windows.ps1`): requires Windows 10 (Build 19041+) or Windows 11 x64 (`amd64`) with Store WSL2 (`wsl --install --no-distribution` or `wsl --update`). Installs `Aerial.exe` to `%LOCALAPPDATA%\\Programs\\Aerial` and creates a Start Menu shortcut. Windows ARM64 is not supported; Windows 10 below Build 22000 also requires Edge WebView2.',
-            'Linux (`scripts/install-linux.sh`): requires Linux (`x86_64` or `arm64`) with read/write `/dev/kvm`, QEMU (`qemu-system-x86_64` or `qemu-system-aarch64` plus `AAVMF_CODE.fd`/`QEMU_EFI.fd` on `arm64`), `qemu-img`, and `ssh`. Installs the headless `aerial` CLI + bundled Lima VM to `~/.local/share/aerial-cli` (symlinked at `~/.local/bin/aerial`). Run `aerial up` to start and `aerial service install` for auto-start on boot.',
+            'macOS: macOS 13.5+ on Apple Silicon or Intel (installs Rosetta automatically if needed).',
+            'Windows: Windows 10 (Build 19041+) or Windows 11 x64 with Store WSL2 (Windows ARM64 is not supported).',
+            'Linux: x86_64 or arm64 with KVM, QEMU, and SSH. Installs the headless `aerial` CLI; run `aerial up` to start and `aerial service install` to auto-start on boot.',
           ],
           codeSnippets: [
             {
               language: 'bash',
               caption: 'Install Aerial on macOS or Linux',
-              code: `# macOS (Aerial.app + bundled Lima)
+              code: `# macOS
 curl -fsSL https://aerial.zylman.com/install.sh | bash
 
-# Linux (headless aerial CLI + bundled Lima VM)
+# Linux
 curl -fsSL https://aerial.zylman.com/install.sh | bash
 aerial up`,
             },
             {
               language: 'powershell',
-              caption: 'Install Aerial on Windows (PowerShell with Store WSL2)',
+              caption: 'Install Aerial on Windows (PowerShell)',
               code: `irm https://aerial.zylman.com/install.ps1 | iex`,
             },
           ],
           checkpoint:
-            'The local cluster boots via Aerial (or `aerial up` on Linux) and the Setup Wizard loads at `http://127.0.0.1:30090/setup`.',
+            'The local cluster boots and the Setup Wizard loads at http://127.0.0.1:30090/setup.',
         },
         {
           id: 'single-node-install',
           title: 'Single-Node Linux Server Bootstrap (Bare-Host Native k3s)',
-          lead: 'Run one idempotent command on a dedicated bare-host Linux server or VPS to install native k3s without a VM and launch the Setup Wizard.',
+          lead: 'Run one command on a dedicated Linux server or VPS to install native k3s and launch the Setup Wizard.',
           paragraphs: [
-            'Run the quickstart script on a dedicated Linux host with `curl`, `bash`, `sudo`, and ~8–16 GiB RAM. It disables Traefik so NGINX Gateway Fabric owns ingress, installs `k3s` (`>= 1.35`) and Flux if missing, and launches the Setup Wizard on NodePort `30090` with SSH tunnel and `kubectl port-forward` fallbacks for firewalled cloud VMs.',
+            'Run the quickstart script on a Linux host with sudo access and 8–16 GiB RAM. It installs k3s and Flux if missing, launches the Setup Wizard on port 30090, and prints the local URL (plus an SSH tunnel / port-forward command for firewalled cloud VMs).',
           ],
           steps: [
-            'Run the quickstart script command shown below.',
-            'Wait for the script to finish installing `k3s`, Flux controllers, and the Setup Wizard.',
-            'Open the printed URL (`http://<lan-ip>:30090/` or the `kubectl port-forward` fallback `http://localhost:8090/`) and complete the Setup Wizard walkthrough. Changes commit directly to `main` when unprotected (falling back to a PR only if branch protection blocks direct pushes).',
+            'Run the quickstart command below.',
+            'Wait for k3s, Flux, and the Setup Wizard to finish starting.',
+            'Open the printed Setup Wizard URL and follow the inline walkthrough.',
           ],
           codeSnippets: [
             {
@@ -158,39 +158,38 @@ aerial up`,
             },
           ],
           checkpoint:
-            'Single-node k3s is active, Flux CD is reconciling your private `aerial-config` repository via the Setup Wizard, and the durable execution worker pod reports Ready.',
+            'Single-node k3s is active, Flux is reconciling your private config repo, and the execution worker pod reports Ready.',
           callout: {
             type: 'tip',
             title: 'Host Requirements & Overrides',
-            text: 'See **Built-in Tools, MCPs & CLI Reference** for host sysctls, `k3s >= 1.35` requirements, and `quickstart.sh` env var overrides (`KUBECONFIG`, `AERIAL_DATA_DIR`, `AERIAL_SYSCTL_DIR`, `AERIAL_K3S_AGENT_DIR`).',
+            text: 'See **Built-in Tools, MCPs & CLI Reference** for host sysctls, k3s version requirements, and `quickstart.sh` environment overrides.',
           },
         },
         {
           id: 'deploy-on-google-cloud',
           title: 'Deploy on Google Cloud (1-Click)',
-          lead: 'Provision a zero-trust single-node Aerial k3s VM on Compute Engine from Cloud Shell with zero local hardware or manual Packer builds.',
+          lead: 'Provision a single-node Aerial VM on Google Compute Engine from Cloud Shell with zero local hardware.',
           paragraphs: [
-            'The Cloud Shell launcher (`deploy/gcp/cloudshell/launch.sh`) is a zero-prompt, idempotent `gcloud` quick-launch that provisions an `e2-standard-4` (4 vCPUs / 16 GiB RAM) Shielded Compute Engine VM (~$103/mo on-demand or ~$67/mo with a 1-year CUD) in your GCP project with a custom VPC and IAP-only ingress (zero public ports).',
-            'By default, it boots from the public pre-baked Ubuntu 26.04 + k3s image (`aerial-public/aerial-k3s-ubuntu-2604-amd64`). Re-running `launch.sh` when the VM already exists skips provisioning and reconnects directly.',
-            'Once bootstrap finishes, the launcher prints the Setup Wizard URL and opens an IAP tunnel on port `8080` so you can open the Setup Wizard directly through Cloud Shell Web Preview without exposing public ports.',
+            'The Cloud Shell launcher provisions a Shielded e2-standard-4 VM (4 vCPUs, 16 GiB RAM, ~$103/mo on-demand or ~$67/mo with a 1-year CUD) in a private VPC with IAP-only access and zero public ports, booting from a pre-baked Ubuntu 26.04 + k3s image.',
+            'Once bootstrap finishes, the launcher opens an IAP tunnel on port 8080 so you can open the Setup Wizard directly in Cloud Shell Web Preview. Re-running the launcher reconnects to an existing VM.',
           ],
           bullets: [
-            '1-Click Cloud Shell quick-launch: run `./deploy/gcp/cloudshell/launch.sh` to provision the VPC, subnet, IAP firewall rule, service account, and Shielded VM with zero prompts, poll VM bootstrap over IAP SSH, and open the Web Preview tunnel on port `8080`.',
-            'Clean teardown: run `./deploy/gcp/cloudshell/teardown.sh` to delete all 5 quick-launch resources cleanly in dependency order.',
+            'Launch: run `./deploy/gcp/cloudshell/launch.sh` in Google Cloud Shell.',
+            'Teardown: run `./deploy/gcp/cloudshell/teardown.sh` to remove all provisioned resources cleanly.',
           ],
           codeSnippets: [
             {
               language: 'bash',
-              caption: 'Run the zero-prompt Cloud Shell launcher or teardown',
-              code: `# In Google Cloud Shell (zero-prompt quick-launch)
+              caption: 'Run the Cloud Shell launcher or teardown',
+              code: `# In Google Cloud Shell
 ./deploy/gcp/cloudshell/launch.sh
 
-# Tear down quick-launch resources
+# Tear down provisioned resources
 ./deploy/gcp/cloudshell/teardown.sh`,
             },
           ],
           checkpoint:
-            'The Shielded VM boots, the IAP tunnel forwards port 8080 to the Setup Wizard service, and the Setup Wizard loads in Cloud Shell Web Preview.',
+            'The Shielded VM boots, the IAP tunnel forwards port 8080, and the Setup Wizard loads in Cloud Shell Web Preview.',
         },
       ],
       relatedPages: [
