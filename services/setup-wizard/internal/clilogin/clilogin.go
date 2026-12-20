@@ -506,7 +506,12 @@ func (m *Manager) SubmitCode(id, code string) (SessionView, error) {
 	sess.submittedCode = trimmed
 	sess.mu.Unlock()
 
-	if err := sess.proc.WriteStdin([]byte(trimmed + "\n")); err != nil {
+	eol := "\n"
+	if sess.spec.UsePTY {
+		// Raw-mode PTY TUIs (e.g. claude setup-token) disable ICRNL, so Enter is CR (\r) while LF (\n) is Ctrl-J.
+		eol = "\r"
+	}
+	if err := sess.proc.WriteStdin([]byte(trimmed + eol)); err != nil {
 		return SessionView{}, oops.In(errDomain).With("session_id", id).Wrapf(err, "submit authorization code")
 	}
 
