@@ -747,7 +747,7 @@ func (te *turnExecution) resolveDispatchRelationshipPromptContext(ctx context.Co
 	reqCtx, cancel := context.WithTimeout(stepCtx, covenMatchTimeout)
 	defer cancel()
 
-	res, err := fetchCovenRelationshipContext(reqCtx, te.pool.covenHTTPClient(), covenURL, d.Prompt, true)
+	res, err := fetchCovenRelationshipContext(reqCtx, te.pool.covenHTTPClient(), covenURL, d.Prompt, true, cur.RelationshipExcludeEntities)
 	if err != nil {
 		recordSpanError(span, err)
 		span.RecordError(err)
