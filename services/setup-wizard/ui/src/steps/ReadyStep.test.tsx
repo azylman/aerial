@@ -1,15 +1,56 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SetupApiClient } from '../api/client';
+import type { ClusterSummary } from '../api/schemas';
 import { useWizardStore } from '../store/wizardStore';
 import ReadyStep, { resolveConsoleHref } from './ReadyStep';
+
+function makeCluster(allReady: boolean): ClusterSummary {
+  return {
+    all_ready: allReady,
+    components: [
+      {
+        name: 'eri',
+        namespace: 'default',
+        present: true,
+        ready: true,
+        ready_replicas: 1,
+        desired_replicas: 1,
+      },
+      {
+        name: 'eri-restate',
+        namespace: 'default',
+        present: true,
+        ready: allReady,
+        ready_replicas: allReady ? 1 : 0,
+        desired_replicas: 1,
+      },
+      {
+        name: 'haro',
+        namespace: 'default',
+        present: true,
+        ready: allReady,
+        ready_replicas: allReady ? 1 : 0,
+        desired_replicas: 1,
+      },
+      {
+        name: 'restate-green',
+        namespace: 'restate-green',
+        present: true,
+        ready: allReady,
+        ready_replicas: allReady ? 1 : 0,
+        desired_replicas: 1,
+      },
+    ],
+  };
+}
 
 function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient {
   return {
     getStatus: vi.fn().mockResolvedValue({
       mode: 'day2',
       mode_info: { mode: 'day2', has_git_repository: true },
-      cluster: { pods_ready: 4, pods_total: 4 },
+      cluster: makeCluster(true),
       configured_keys: {
         DISCORD_BOT_TOKEN: true,
         GITHUB_APP_PRIVATE_KEY: true,
@@ -152,7 +193,7 @@ describe('ReadyStep', () => {
       getStatus: vi.fn().mockResolvedValue({
         mode: 'first_boot',
         mode_info: { mode: 'first_boot', has_git_repository: true },
-        cluster: { pods_ready: 1, pods_total: 4 },
+        cluster: makeCluster(false),
         funnel_fqdn: 'aerial.tailnet.ts.net',
         configured_keys: { TAILSCALE_AUTHKEY: true },
       }),
@@ -181,7 +222,7 @@ describe('ReadyStep', () => {
     const client = makeMockClient({
       getStatus: vi.fn().mockResolvedValue({
         mode: 'day2',
-        cluster: { pods_ready: 4, pods_total: 4 },
+        cluster: makeCluster(true),
         configured_keys: { DISCORD_BOT_TOKEN: true },
         discord_channel: {
           id: '111222333444555666',
@@ -436,7 +477,7 @@ describe('ReadyStep', () => {
       discordChannelId: '',
       status: {
         mode: 'day2',
-        cluster: { pods_ready: 2, pods_total: 5 },
+        cluster: makeCluster(false),
       },
     });
 
@@ -446,7 +487,7 @@ describe('ReadyStep', () => {
     useWizardStore.setState({
       status: {
         mode: 'day2',
-        cluster: { pods_ready: 5, pods_total: 5 },
+        cluster: makeCluster(true),
       },
     });
     rerender(<ReadyStep />);
@@ -458,17 +499,17 @@ describe('ReadyStep', () => {
       .fn()
       .mockResolvedValueOnce({
         mode: 'first_boot',
-        cluster: { pods_ready: 1, pods_total: 4 },
+        cluster: makeCluster(false),
         configured_keys: {},
       })
       .mockResolvedValueOnce({
         mode: 'first_boot',
-        cluster: { pods_ready: 2, pods_total: 4 },
+        cluster: makeCluster(false),
         configured_keys: {},
       })
       .mockResolvedValueOnce({
         mode: 'first_boot',
-        cluster: { pods_ready: 4, pods_total: 4 },
+        cluster: makeCluster(true),
         configured_keys: {},
       });
 
@@ -520,12 +561,12 @@ describe('ReadyStep', () => {
       .fn()
       .mockResolvedValueOnce({
         mode: 'first_boot',
-        cluster: { pods_ready: 1, pods_total: 4 },
+        cluster: makeCluster(false),
         configured_keys: {},
       })
       .mockResolvedValueOnce({
         mode: 'first_boot',
-        cluster: { pods_ready: 4, pods_total: 4 },
+        cluster: makeCluster(true),
         configured_keys: {},
       });
 
@@ -583,7 +624,7 @@ describe('ReadyStep', () => {
 
     render(<ReadyStep />);
     expect(
-      screen.getByText(
+      await screen.findByText(
         'Sending an intro message to #ops… Head over to Discord to start chatting, or close this window anytime.',
       ),
     ).toBeTruthy();
@@ -621,7 +662,7 @@ describe('ReadyStep', () => {
     });
     const getStatus = vi.fn().mockResolvedValue({
       mode: 'first_boot',
-      cluster: { pods_ready: 1, pods_total: 4 },
+      cluster: makeCluster(false),
       configured_keys: {
         CLAUDE_CODE_OAUTH_TOKEN: true,
         GOOGLE_OAUTH_CLIENT_SECRET: true,
@@ -640,7 +681,7 @@ describe('ReadyStep', () => {
       discordChannelName: 'ops',
       status: {
         mode: 'first_boot',
-        cluster: { pods_ready: 1, pods_total: 4 },
+        cluster: makeCluster(false),
         configured_keys: {
           CLAUDE_CODE_OAUTH_TOKEN: true,
           GOOGLE_OAUTH_CLIENT_SECRET: true,
@@ -677,7 +718,7 @@ describe('ReadyStep', () => {
     useWizardStore.setState({
       status: {
         mode: 'first_boot',
-        cluster: { pods_ready: 4, pods_total: 4 },
+        cluster: makeCluster(true),
         configured_keys: { CLAUDE_CODE_OAUTH_TOKEN: true, GOOGLE_OAUTH_CLIENT_SECRET: true },
       },
     });
@@ -685,6 +726,65 @@ describe('ReadyStep', () => {
     await waitFor(() => {
       expect(runTestTurn).toHaveBeenCalledWith('111');
     });
+  });
+
+  it('defers activation and polls when status.cluster is missing until all_ready becomes true', async () => {
+    const getStatus = vi
+      .fn()
+      .mockResolvedValueOnce({
+        mode: 'first_boot',
+        configured_keys: { DISCORD_BOT_TOKEN: true },
+      })
+      .mockResolvedValueOnce({
+        mode: 'first_boot',
+        cluster: makeCluster(false),
+        configured_keys: { DISCORD_BOT_TOKEN: true },
+      })
+      .mockResolvedValueOnce({
+        mode: 'first_boot',
+        cluster: makeCluster(true),
+        configured_keys: { DISCORD_BOT_TOKEN: true },
+      });
+
+    const client = makeMockClient({ getStatus });
+    useWizardStore.setState({
+      apiClient: client,
+      discordChannelId: '111222333444555666',
+      discordChannelName: 'ops',
+      status: null,
+    });
+
+    vi.useFakeTimers();
+    render(<ReadyStep />);
+
+    expect(screen.getByText('Services starting')).toBeTruthy();
+    expect(client.runTestTurn).not.toHaveBeenCalled();
+    expect(client.provisionClusterHeartbeat).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(getStatus).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Services starting')).toBeTruthy();
+    expect(client.runTestTurn).not.toHaveBeenCalled();
+    expect(client.provisionMorningBrief).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    expect(getStatus).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Services starting')).toBeTruthy();
+    expect(client.runTestTurn).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    expect(getStatus).toHaveBeenCalledTimes(3);
+    expect(client.runTestTurn).toHaveBeenCalledWith('111222333444555666');
+    expect(client.provisionClusterHeartbeat).toHaveBeenCalledTimes(1);
+    expect(client.provisionMorningBrief).toHaveBeenCalledTimes(1);
+    expect(client.provisionWeekAhead).toHaveBeenCalledTimes(1);
+    expect(client.provisionProactiveRoutines).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -36,7 +36,35 @@ describe('createApiClient', () => {
       jsonResponse({
         mode: 'day2',
         mode_info: { mode: 'day2', has_git_repository: true, config_repo_url: 'https://github.com/a/b', infisical_project_slug: 'proj' },
-        cluster: { namespace: 'default', pods_ready: 3, pods_total: 3 },
+        cluster: {
+          all_ready: true,
+          components: [
+            {
+              name: 'eri',
+              namespace: 'default',
+              present: true,
+              ready: true,
+              ready_replicas: 1,
+              desired_replicas: 1,
+            },
+            {
+              name: 'eri-restate',
+              namespace: 'default',
+              present: true,
+              ready: true,
+              ready_replicas: 1,
+              desired_replicas: 1,
+            },
+            {
+              name: 'restate-green',
+              namespace: 'restate-green',
+              present: true,
+              ready: true,
+              ready_replicas: 1,
+              desired_replicas: 1,
+            },
+          ],
+        },
         configured_keys: { DISCORD_BOT_TOKEN: true, IGNORED: 'not-bool' },
         discord_bot: {
           id: '123',
@@ -59,6 +87,35 @@ describe('createApiClient', () => {
 
     const status = await client.getStatus();
     expect(status.mode).toBe('day2');
+    expect(status.cluster).toEqual({
+      all_ready: true,
+      components: [
+        {
+          name: 'eri',
+          namespace: 'default',
+          present: true,
+          ready: true,
+          ready_replicas: 1,
+          desired_replicas: 1,
+        },
+        {
+          name: 'eri-restate',
+          namespace: 'default',
+          present: true,
+          ready: true,
+          ready_replicas: 1,
+          desired_replicas: 1,
+        },
+        {
+          name: 'restate-green',
+          namespace: 'restate-green',
+          present: true,
+          ready: true,
+          ready_replicas: 1,
+          desired_replicas: 1,
+        },
+      ],
+    });
     expect(status.discord_bot?.username).toBe('aerial');
     expect(status.google_oauth_connected).toBe(true);
     expect(fetchMock).toHaveBeenCalledWith(
@@ -302,7 +359,43 @@ describe('createApiClient', () => {
       id: '123456789012345678',
       name: 'general',
     });
-    expect(parseStatusResponse({ mode: 'first_boot', mode_info: { mode: 'first_boot' }, cluster: {} }).mode).toBe('first_boot');
+    expect(parseStatusResponse({ mode: 'first_boot', mode_info: { mode: 'first_boot' }, cluster: {} })).toEqual({
+      mode: 'first_boot',
+      mode_info: { mode: 'first_boot' },
+      cluster: { all_ready: false, components: [] },
+    });
+    expect(
+      parseStatusResponse({
+        mode: 'first_boot',
+        cluster: {
+          all_ready: false,
+          components: [
+            null,
+            { name: 'incomplete' },
+            {
+              name: 'haro',
+              namespace: 'default',
+              present: true,
+              ready: false,
+              ready_replicas: 0,
+              desired_replicas: 1,
+            },
+          ],
+        },
+      }).cluster,
+    ).toEqual({
+      all_ready: false,
+      components: [
+        {
+          name: 'haro',
+          namespace: 'default',
+          present: true,
+          ready: false,
+          ready_replicas: 0,
+          desired_replicas: 1,
+        },
+      ],
+    });
     expect(parseGitHubInstallationsResponse({ installations: [{ id: 1 }], repos: [{ owner: 'o', name: 'n' }] }).configured).toBe(false);
     expect(parseBootstrapResponse({ identity_pr: {} }).bootstrapped).toBe(false);
     expect(parseIdentityResponse({ path: 'p', content: 'c' })).toEqual({ path: 'p', content: 'c' });

@@ -11,7 +11,19 @@ describe('WelcomeStep', () => {
       view: { kind: 'ready' },
       status: {
         mode: 'first_boot',
-        cluster: { namespace: 'default', pods_ready: 5, pods_total: 5 },
+        cluster: {
+          all_ready: true,
+          components: [
+            {
+              name: 'eri',
+              namespace: 'default',
+              present: true,
+              ready: true,
+              ready_replicas: 1,
+              desired_replicas: 1,
+            },
+          ],
+        },
       },
       currentStep: 1,
       completedSteps: deriveCompletedSteps(null),
