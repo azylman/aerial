@@ -124,9 +124,10 @@ type StageRequest struct {
 
 // ChooseRequest is the input payload when an admin clicks an approval option.
 type ChooseRequest struct {
-	ApprovalID string `json:"approval_id"`
-	OptionID   string `json:"option_id"`
-	DecidedBy  string `json:"decided_by"`
+	ApprovalID          string `json:"approval_id"`
+	OptionID            string `json:"option_id"`
+	DecidedBy           string `json:"decided_by"`
+	SkipInitialCardSync bool   `json:"skip_initial_card_sync,omitempty"`
 }
 
 // CancelRequest is the input payload for cancelling a pending approval.
