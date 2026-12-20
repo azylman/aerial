@@ -1,11 +1,11 @@
 ============================================================
   Deploy Aerial on Google Cloud
 ============================================================
-Run the zero-prompt gcloud quick-launch to provision your VM
-and open the First-Boot Setup Wizard on port 8080:
+Follow the walkthrough on the right to select your project
+and launch Aerial, or run directly from the terminal:
 
   ./deploy/gcp/cloudshell/launch.sh
 
-Tear down quick-launch resources anytime with:
+Clean up anytime with:
 
   ./deploy/gcp/cloudshell/teardown.sh

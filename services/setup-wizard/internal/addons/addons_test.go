@@ -14,7 +14,8 @@ import (
 func TestRenderGoogleAddon(t *testing.T) {
 	t.Parallel()
 
-	got := addons.RenderGoogleAddon("  google-client-123  ")
+	got, err := addons.RenderGoogleAddon("  google-client-123  ", "")
+	require.NoError(t, err)
 	assert.Contains(t, got.Files["k8s/addons/google-mcp.yaml"], "path: ./k8s/addons/google-mcp")
 	assert.Equal(t, []string{"GOOGLE_OAUTH_CLIENT_SECRET"}, got.SecretKeys)
 	assert.Equal(t, map[string]string{"google": "http://google-mcp.aerial:8000/mcp"}, got.MCPServers)
@@ -27,7 +28,8 @@ func TestRenderGoogleAddon(t *testing.T) {
 		},
 	}, got.ConfigMapGenerators)
 
-	empty := addons.RenderGoogleAddon("   ")
+	empty, err := addons.RenderGoogleAddon("   ", "")
+	require.NoError(t, err)
 	assert.Equal(t, []string{"GOOGLE_OAUTH_CLIENT_SECRET"}, empty.SecretKeys)
 	assert.Empty(t, empty.ConfigMapGenerators)
 
@@ -45,6 +47,7 @@ func TestRenderGoogleAddon(t *testing.T) {
 					Name     string `yaml:"name"`
 					Optional bool   `yaml:"optional"`
 				} `yaml:"substituteFrom"`
+				Substitute map[string]string `yaml:"substitute"`
 			} `yaml:"postBuild"`
 		} `yaml:"spec"`
 	}
@@ -59,6 +62,86 @@ func TestRenderGoogleAddon(t *testing.T) {
 	assert.Equal(t, "ConfigMap", fluxDoc.Spec.PostBuild.SubstituteFrom[1].Kind)
 	assert.Equal(t, "aerial-image-tags", fluxDoc.Spec.PostBuild.SubstituteFrom[1].Name)
 	assert.True(t, fluxDoc.Spec.PostBuild.SubstituteFrom[1].Optional)
+	assert.Empty(t, fluxDoc.Spec.PostBuild.Substitute)
+}
+
+func TestRenderGoogleAddon_CallbackBaseURL(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		callbackBaseURL string
+		wantRedirectURI string
+	}{
+		{
+			name:            "tailscale funnel https origin",
+			callbackBaseURL: "https://aerial.tailnet.ts.net",
+			wantRedirectURI: "https://aerial.tailnet.ts.net/oauth2callback",
+		},
+		{
+			name:            "trims trailing slashes and whitespace",
+			callbackBaseURL: "  https://aerial.tailnet.ts.net///  ",
+			wantRedirectURI: "https://aerial.tailnet.ts.net/oauth2callback",
+		},
+		{
+			name:            "local http origin",
+			callbackBaseURL: "http://localhost:30090",
+			wantRedirectURI: "http://localhost:30090/oauth2callback",
+		},
+		{
+			name:            "empty leaves substitute nil",
+			callbackBaseURL: "   ",
+			wantRedirectURI: "",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := addons.RenderGoogleAddon("cid", tc.callbackBaseURL)
+			require.NoError(t, err)
+
+			var fluxDoc struct {
+				Spec struct {
+					PostBuild struct {
+						Substitute map[string]string `yaml:"substitute"`
+					} `yaml:"postBuild"`
+				} `yaml:"spec"`
+			}
+			require.NoError(t, yaml.Unmarshal([]byte(got.Files["k8s/addons/google-mcp.yaml"]), &fluxDoc))
+			if tc.wantRedirectURI == "" {
+				assert.Empty(t, fluxDoc.Spec.PostBuild.Substitute)
+				return
+			}
+			assert.Equal(t, tc.wantRedirectURI, fluxDoc.Spec.PostBuild.Substitute["GOOGLE_OAUTH_REDIRECT_URI"])
+		})
+	}
+}
+
+func TestRenderGoogleAddon_InvalidCallbackBaseURL(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		callbackBaseURL string
+	}{
+		{name: "ftp scheme", callbackBaseURL: "ftp://aerial.tailnet.ts.net"},
+		{name: "missing host https", callbackBaseURL: "https://"},
+		{name: "missing host http", callbackBaseURL: "http://"},
+		{name: "relative path", callbackBaseURL: "/oauth2callback"},
+		{name: "bare hostname", callbackBaseURL: "aerial.tailnet.ts.net"},
+		{name: "malformed url", callbackBaseURL: "://bad"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := addons.RenderGoogleAddon("cid", tc.callbackBaseURL)
+			require.Error(t, err)
+			assert.ErrorContains(t, err, "callback_base_url must be a valid http or https URL")
+		})
+	}
 }
 
 func TestRenderBlueskyAddon_MultiAccount(t *testing.T) {
