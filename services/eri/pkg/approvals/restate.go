@@ -334,7 +334,7 @@ func (o *ApprovalObject) Choose(ctx restate.ObjectContext, req ChooseRequest) (A
 	wakePrompt := strings.TrimSpace(chosen.WakePrompt)
 
 	if len(chosen.Actions) == 0 {
-		return o.completeWithoutActions(ctx, st, now, wakePrompt)
+		return o.completeWithoutActions(ctx, st, now, wakePrompt, req.SkipInitialCardSync)
 	}
 
 	st.Status = StatusExecuting
@@ -366,7 +366,7 @@ func (o *ApprovalObject) Choose(ctx restate.ObjectContext, req ChooseRequest) (A
 		Actions:     actions,
 	})
 
-	if st.MessageID != "" {
+	if st.MessageID != "" && !req.SkipInitialCardSync {
 		restate.ServiceSend(ctx, o.execName, "SyncCard").Send(SyncCardRequest{
 			Approval:   st.toApproval(),
 			Generation: st.Generation,
@@ -393,7 +393,7 @@ func (o *ApprovalObject) RefreshCard(ctx restate.ObjectSharedContext, _ restate.
 	return restate.Void{}, nil
 }
 
-func (o *ApprovalObject) completeWithoutActions(ctx restate.ObjectContext, st approvalState, now time.Time, wakePrompt string) (Approval, error) {
+func (o *ApprovalObject) completeWithoutActions(ctx restate.ObjectContext, st approvalState, now time.Time, wakePrompt string, skipInitialCardSync bool) (Approval, error) {
 	st.Status = StatusCompleted
 	st.Options = nil // scrub raw options/actions on terminal state
 
@@ -408,7 +408,7 @@ func (o *ApprovalObject) completeWithoutActions(ctx restate.ObjectContext, st ap
 	}
 
 	restate.Set(ctx, stateKey, st)
-	if st.MessageID != "" {
+	if st.MessageID != "" && !skipInitialCardSync {
 		restate.ServiceSend(ctx, o.execName, "SyncCard").Send(SyncCardRequest{
 			Approval:   st.toApproval(),
 			Generation: st.Generation,
