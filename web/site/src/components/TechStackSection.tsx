@@ -21,10 +21,10 @@ export const TECH_STACK_LAYERS: readonly TechStackLayer[] = [
     items: ['CloudNativePG (Postgres 19)', 'pgvector', 'Atlas', 'Restate', 'NATS JetStream'],
   },
   {
-    id: 'build-ci-tasks',
-    title: 'Build, CI & Tasks',
-    summary: 'Remote-cached builds, automated PR verification, diff review, and shared task graphs.',
-    items: ['Bazel', 'GitHub Actions', 'roborev', 'Vikunja'],
+    id: 'build-ci',
+    title: 'Build & CI',
+    summary: 'Remote-cached builds, automated PR verification, and independent diff review.',
+    items: ['Bazel', 'GitHub Actions', 'roborev'],
   },
   {
     id: 'secrets-isolation',
@@ -39,10 +39,10 @@ export const TECH_STACK_LAYERS: readonly TechStackLayer[] = [
     items: ['VictoriaMetrics', 'VictoriaLogs', 'VictoriaTraces', 'OpenTelemetry', 'Fluent Bit', 'Perses'],
   },
   {
-    id: 'harnesses-ml',
-    title: 'Harnesses & Local ML',
-    summary: 'Pluggable coding CLI harnesses, browser automation, MCP connectors, and local speech/vision.',
-    items: ['Claude Code', 'OpenAI Codex', 'Google Antigravity', 'Muse Code', 'MCP', 'Kernel', 'ONNX / CUDA'],
+    id: 'agent-tools',
+    title: 'Agent Tools & Browser',
+    summary: 'Tool protocol connectors, sandboxed headless Chromium, and shared dependency-aware task graphs.',
+    items: ['MCP', 'Kernel', 'Vikunja'],
   },
 ];
 
@@ -62,7 +62,7 @@ const TECH_STACK_ICONS: Readonly<Record<string, ReactNode>> = {
       <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
     </svg>
   ),
-  'build-ci-tasks': (
+  'build-ci': (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <polyline points="16 18 22 12 16 6" />
       <polyline points="8 6 2 12 8 18" />
@@ -78,14 +78,12 @@ const TECH_STACK_ICONS: Readonly<Record<string, ReactNode>> = {
       <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
     </svg>
   ),
-  'harnesses-ml': (
+  'agent-tools': (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="4" y="4" width="16" height="16" rx="2" />
-      <rect x="9" y="9" width="6" height="6" />
-      <line x1="9" y1="1" x2="9" y2="4" />
-      <line x1="15" y1="1" x2="15" y2="4" />
-      <line x1="9" y1="20" x2="9" y2="23" />
-      <line x1="15" y1="20" x2="15" y2="23" />
+      <rect x="2" y="4" width="20" height="16" rx="2" />
+      <line x1="2" y1="10" x2="22" y2="10" />
+      <line x1="6" y1="7" x2="6.01" y2="7" />
+      <line x1="10" y1="7" x2="10.01" y2="7" />
     </svg>
   ),
 };
