@@ -396,6 +396,53 @@ func TestGetBootstrapSecrets(t *testing.T) {
 	})
 }
 
+func TestDeleteBootstrapSecrets(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		statusCode int
+		wantErr    string
+	}{
+		{name: "200 ok", statusCode: http.StatusOK},
+		{name: "204 no content", statusCode: http.StatusNoContent},
+		{name: "404 ignored", statusCode: http.StatusNotFound},
+		{name: "403 forbidden returns error", statusCode: http.StatusForbidden, wantErr: "status 403"},
+		{name: "500 error returns error", statusCode: http.StatusInternalServerError, wantErr: "status 500"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, http.MethodDelete, r.Method)
+				assert.Equal(t, "/api/v1/namespaces/default/secrets/aerial-bootstrap-secrets", r.URL.Path)
+				w.WriteHeader(tc.statusCode)
+			}))
+			t.Cleanup(srv.Close)
+
+			c, err := NewClient(srv.URL, "k8s-tok-del-boot", srv.Client())
+			require.NoError(t, err)
+
+			err = c.DeleteBootstrapSecrets(t.Context())
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+
+	t.Run("cancelled context returns wrapped error", func(t *testing.T) {
+		t.Parallel()
+		c, err := NewClient("http://k8s.local", "k8s-tok-del-cancel", nil)
+		require.NoError(t, err)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		require.ErrorContains(t, c.DeleteBootstrapSecrets(ctx), "delete bootstrap secrets")
+	})
+}
+
 func TestWizardStateSecret(t *testing.T) {
 	t.Parallel()
 
@@ -728,14 +775,10 @@ func TestClusterStatus(t *testing.T) {
 
 	t.Run("all ready", func(t *testing.T) {
 		t.Parallel()
-		var seenRestate bool
+		var seenPaths []string
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/apis/restate.dev/v1beta1/namespaces/default/restatedeployments/eri-restate" {
-				seenRestate = true
-				_, _ = w.Write([]byte(`{"spec":{"replicas":1},"status":{"readyReplicas":1,"conditions":[{"type":"Ready","status":"True"}]}}`))
-				return
-			}
-			_, _ = w.Write([]byte(`{"spec":{"replicas":1},"status":{"readyReplicas":1}}`))
+			seenPaths = append(seenPaths, r.URL.RequestURI())
+			writeReadyClusterResponse(w, r)
 		}))
 		t.Cleanup(srv.Close)
 
@@ -744,35 +787,49 @@ func TestClusterStatus(t *testing.T) {
 
 		summary, err := c.ClusterStatus(t.Context())
 		require.NoError(t, err)
-		assert.True(t, seenRestate)
+		assert.Contains(t, seenPaths, "/apis/restate.dev/v1beta1/namespaces/default/restatedeployments/eri-restate")
+		assert.Contains(t, seenPaths, "/apis/apps/v1/namespaces/default/deployments/synapse")
+		assert.Contains(t, seenPaths, "/apis/apps/v1/namespaces/default/deployments/haro")
+		assert.Contains(t, seenPaths, "/api/v1/namespaces/default/pods?labelSelector=cnpg.io%2Fcluster%3Dpostgres-19%2Crole%3Dprimary")
+		assert.Contains(t, seenPaths, "/api/v1/namespaces/default/pods?labelSelector=app.kubernetes.io%2Fname%3Dnats")
+		assert.Contains(t, seenPaths, "/apis/restate.dev/v1/restateclusters/restate-green")
 		assert.True(t, summary.AllReady)
-		require.Len(t, summary.Components, 5)
+		require.Len(t, summary.Components, 10)
 		assert.Equal(t, "eri", summary.Components[0].Name)
 		assert.True(t, summary.Components[0].Present)
 		assert.True(t, summary.Components[0].Ready)
 		assert.Equal(t, "eri-restate", summary.Components[1].Name)
 		assert.True(t, summary.Components[1].Ready)
+		assert.Equal(t, "synapse", summary.Components[4].Name)
+		assert.True(t, summary.Components[4].Ready)
+		assert.Equal(t, "haro", summary.Components[5].Name)
+		assert.True(t, summary.Components[5].Ready)
+		assert.Equal(t, "postgres-19", summary.Components[7].Name)
+		assert.True(t, summary.Components[7].Ready)
+		assert.Equal(t, "nats", summary.Components[8].Name)
+		assert.True(t, summary.Components[8].Ready)
+		assert.Equal(t, "restate-green", summary.Components[9].Name)
+		assert.True(t, summary.Components[9].Ready)
 	})
 
-	t.Run("missing and unready components", func(t *testing.T) {
+	t.Run("restate-green forbidden is omitted without failing status", func(t *testing.T) {
 		t.Parallel()
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/apis/apps/v1/namespaces/default/deployments/infisical" {
-				w.WriteHeader(http.StatusNotFound)
+			if r.URL.Path == "/apis/restate.dev/v1/restateclusters/restate-green" {
+				w.WriteHeader(http.StatusForbidden)
 				return
 			}
-			_, _ = w.Write([]byte(`{"spec":{"replicas":2},"status":{"readyReplicas":1}}`))
+			writeReadyClusterResponse(w, r)
 		}))
 		t.Cleanup(srv.Close)
 
-		c, err := NewClient(srv.URL, "k8s-tok-status2", srv.Client())
+		c, err := NewClient(srv.URL, "k8s-tok-status-403", srv.Client())
 		require.NoError(t, err)
 
 		summary, err := c.ClusterStatus(t.Context())
 		require.NoError(t, err)
-		assert.False(t, summary.AllReady)
-		assert.False(t, summary.Components[3].Present)
-		assert.False(t, summary.Components[0].Ready)
+		assert.True(t, summary.AllReady)
+		assert.Len(t, summary.Components, 9)
 	})
 
 	t.Run("api error", func(t *testing.T) {
@@ -803,6 +860,193 @@ func TestClusterStatus(t *testing.T) {
 		_, err = c.ClusterStatus(t.Context())
 		require.ErrorContains(t, err, "decode deployment eri")
 	})
+}
+
+func writeReadyClusterResponse(w http.ResponseWriter, r *http.Request) {
+	switch r.URL.Path {
+	case "/apis/restate.dev/v1beta1/namespaces/default/restatedeployments/eri-restate":
+		_, _ = w.Write([]byte(`{"spec":{"replicas":1},"status":{"readyReplicas":1,"conditions":[{"type":"Ready","status":"True"}]}}`))
+	case "/apis/restate.dev/v1/restateclusters/restate-green":
+		_, _ = w.Write([]byte(`{"status":{"conditions":[{"type":"Ready","status":"True"}]}}`))
+	case "/api/v1/namespaces/default/pods":
+		_, _ = w.Write([]byte(`{"items":[{"metadata":{"name":"pod-1"},"status":{"conditions":[{"type":"Ready","status":"True"}]}}]}`))
+	default:
+		_, _ = w.Write([]byte(`{"spec":{"replicas":1},"status":{"readyReplicas":1}}`))
+	}
+}
+
+func TestClusterStatus_MissingAndUnready(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		matchPath   string
+		matchQuery  string
+		statusCode  int
+		body        string
+		wantComp    string
+		wantPresent bool
+	}{
+		{
+			name:        "infisical missing",
+			matchPath:   "/apis/apps/v1/namespaces/default/deployments/infisical",
+			statusCode:  http.StatusNotFound,
+			wantComp:    "infisical",
+			wantPresent: false,
+		},
+		{
+			name:        "synapse unready",
+			matchPath:   "/apis/apps/v1/namespaces/default/deployments/synapse",
+			statusCode:  http.StatusOK,
+			body:        `{"spec":{"replicas":1},"status":{"readyReplicas":0}}`,
+			wantComp:    "synapse",
+			wantPresent: true,
+		},
+		{
+			name:        "haro missing",
+			matchPath:   "/apis/apps/v1/namespaces/default/deployments/haro",
+			statusCode:  http.StatusNotFound,
+			wantComp:    "haro",
+			wantPresent: false,
+		},
+		{
+			name:        "postgres-19 pod unready",
+			matchPath:   "/api/v1/namespaces/default/pods",
+			matchQuery:  "labelSelector=cnpg.io%2Fcluster%3Dpostgres-19%2Crole%3Dprimary",
+			statusCode:  http.StatusOK,
+			body:        `{"items":[{"metadata":{"name":"postgres-19-1"},"status":{"conditions":[{"type":"Ready","status":"False"}]}}]}`,
+			wantComp:    "postgres-19",
+			wantPresent: true,
+		},
+		{
+			name:        "nats pod list missing",
+			matchPath:   "/api/v1/namespaces/default/pods",
+			matchQuery:  "labelSelector=app.kubernetes.io%2Fname%3Dnats",
+			statusCode:  http.StatusNotFound,
+			wantComp:    "nats",
+			wantPresent: false,
+		},
+		{
+			name:        "nats pod empty list",
+			matchPath:   "/api/v1/namespaces/default/pods",
+			matchQuery:  "labelSelector=app.kubernetes.io%2Fname%3Dnats",
+			statusCode:  http.StatusOK,
+			body:        `{"items":[]}`,
+			wantComp:    "nats",
+			wantPresent: false,
+		},
+		{
+			name:        "restate-green missing",
+			matchPath:   "/apis/restate.dev/v1/restateclusters/restate-green",
+			statusCode:  http.StatusNotFound,
+			wantComp:    "restate-green",
+			wantPresent: false,
+		},
+		{
+			name:        "restate-green unready",
+			matchPath:   "/apis/restate.dev/v1/restateclusters/restate-green",
+			statusCode:  http.StatusOK,
+			body:        `{"status":{"conditions":[{"type":"Ready","status":"False"}]}}`,
+			wantComp:    "restate-green",
+			wantPresent: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == tc.matchPath && (tc.matchQuery == "" || r.URL.RawQuery == tc.matchQuery) {
+					w.WriteHeader(tc.statusCode)
+					if tc.body != "" {
+						_, _ = w.Write([]byte(tc.body))
+					}
+					return
+				}
+				writeReadyClusterResponse(w, r)
+			}))
+			t.Cleanup(srv.Close)
+
+			c, err := NewClient(srv.URL, "k8s-tok-status2", srv.Client())
+			require.NoError(t, err)
+
+			summary, err := c.ClusterStatus(t.Context())
+			require.NoError(t, err)
+			assert.False(t, summary.AllReady)
+			var matched *ComponentStatus
+			for i := range summary.Components {
+				if summary.Components[i].Name == tc.wantComp {
+					matched = &summary.Components[i]
+					break
+				}
+			}
+			require.NotNil(t, matched)
+			assert.Equal(t, tc.wantPresent, matched.Present)
+			assert.False(t, matched.Ready)
+		})
+	}
+}
+
+func TestClusterStatus_StatefulErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		matchPath  string
+		statusCode int
+		body       string
+		wantErr    string
+	}{
+		{
+			name:       "pod api error",
+			matchPath:  "/api/v1/namespaces/default/pods",
+			statusCode: http.StatusInternalServerError,
+			wantErr:    "query pods postgres-19",
+		},
+		{
+			name:       "pod invalid json",
+			matchPath:  "/api/v1/namespaces/default/pods",
+			statusCode: http.StatusOK,
+			body:       `{bad`,
+			wantErr:    "decode pods postgres-19",
+		},
+		{
+			name:       "restatecluster api error",
+			matchPath:  "/apis/restate.dev/v1/restateclusters/restate-green",
+			statusCode: http.StatusInternalServerError,
+			wantErr:    "query restatecluster restate-green",
+		},
+		{
+			name:       "restatecluster invalid json",
+			matchPath:  "/apis/restate.dev/v1/restateclusters/restate-green",
+			statusCode: http.StatusOK,
+			body:       `{bad`,
+			wantErr:    "decode restatecluster restate-green",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == tc.matchPath {
+					w.WriteHeader(tc.statusCode)
+					if tc.body != "" {
+						_, _ = w.Write([]byte(tc.body))
+					}
+					return
+				}
+				writeReadyClusterResponse(w, r)
+			}))
+			t.Cleanup(srv.Close)
+
+			c, err := NewClient(srv.URL, "k8s-tok-status-err", srv.Client())
+			require.NoError(t, err)
+
+			_, err = c.ClusterStatus(t.Context())
+			require.ErrorContains(t, err, tc.wantErr)
+		})
+	}
 }
 
 func TestGetTailscaleFunnelFQDN(t *testing.T) {

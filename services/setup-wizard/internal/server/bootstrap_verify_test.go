@@ -1064,7 +1064,8 @@ func TestHandleBootstrap_HydratesDiscordTokenFromInfisical(t *testing.T) {
 		"github_private_key_pem": "PEM",
 	}))
 	require.Equal(t, http.StatusOK, rec.Code)
-	assert.Equal(t, []byte("infisical-persisted-token-xyz"), k8s.secrets["DISCORD_BOT_TOKEN"])
+	assert.Equal(t, 1, k8s.deleteBootstrapCalls)
+	assert.Empty(t, k8s.secrets)
 	assert.Equal(t, "infisical-persisted-token-xyz", inf.stored["DISCORD_BOT_TOKEN"])
 }
 

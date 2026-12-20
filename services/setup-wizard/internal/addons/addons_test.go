@@ -32,7 +32,13 @@ func TestRenderGoogleAddon(t *testing.T) {
 	assert.Empty(t, empty.ConfigMapGenerators)
 
 	var fluxDoc struct {
+		Metadata struct {
+			Annotations map[string]string `yaml:"annotations"`
+		} `yaml:"metadata"`
 		Spec struct {
+			DependsOn []struct {
+				Name string `yaml:"name"`
+			} `yaml:"dependsOn"`
 			PostBuild struct {
 				SubstituteFrom []struct {
 					Kind     string `yaml:"kind"`
@@ -43,6 +49,9 @@ func TestRenderGoogleAddon(t *testing.T) {
 		} `yaml:"spec"`
 	}
 	require.NoError(t, yaml.Unmarshal([]byte(got.Files["k8s/addons/google-mcp.yaml"]), &fluxDoc))
+	assert.Equal(t, "disabled", fluxDoc.Metadata.Annotations["kustomize.toolkit.fluxcd.io/substitute"])
+	require.Len(t, fluxDoc.Spec.DependsOn, 1)
+	assert.Equal(t, "aerial-infra", fluxDoc.Spec.DependsOn[0].Name)
 	require.Len(t, fluxDoc.Spec.PostBuild.SubstituteFrom, 2)
 	assert.Equal(t, "ConfigMap", fluxDoc.Spec.PostBuild.SubstituteFrom[0].Kind)
 	assert.Equal(t, "aerial-core-pin", fluxDoc.Spec.PostBuild.SubstituteFrom[0].Name)
@@ -62,7 +71,13 @@ func TestRenderBlueskyAddon_MultiAccount(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, got.Files["k8s/addons/bsky-mcp.yaml"], "path: ./k8s/addons/bsky-mcp")
 	var bskyFlux struct {
+		Metadata struct {
+			Annotations map[string]string `yaml:"annotations"`
+		} `yaml:"metadata"`
 		Spec struct {
+			DependsOn []struct {
+				Name string `yaml:"name"`
+			} `yaml:"dependsOn"`
 			PostBuild struct {
 				SubstituteFrom []struct {
 					Kind     string `yaml:"kind"`
@@ -73,6 +88,9 @@ func TestRenderBlueskyAddon_MultiAccount(t *testing.T) {
 		} `yaml:"spec"`
 	}
 	require.NoError(t, yaml.Unmarshal([]byte(got.Files["k8s/addons/bsky-mcp.yaml"]), &bskyFlux))
+	assert.Equal(t, "disabled", bskyFlux.Metadata.Annotations["kustomize.toolkit.fluxcd.io/substitute"])
+	require.Len(t, bskyFlux.Spec.DependsOn, 1)
+	assert.Equal(t, "aerial-infra", bskyFlux.Spec.DependsOn[0].Name)
 	require.Len(t, bskyFlux.Spec.PostBuild.SubstituteFrom, 2)
 	assert.Equal(t, "aerial-core-pin", bskyFlux.Spec.PostBuild.SubstituteFrom[0].Name)
 	assert.True(t, bskyFlux.Spec.PostBuild.SubstituteFrom[0].Optional)
@@ -436,9 +454,13 @@ func TestRenderTailscaleFunnelAddon_ValidHostnames(t *testing.T) {
 
 			var parsed struct {
 				Metadata struct {
-					Name string `yaml:"name"`
+					Name        string            `yaml:"name"`
+					Annotations map[string]string `yaml:"annotations"`
 				} `yaml:"metadata"`
 				Spec struct {
+					DependsOn []struct {
+						Name string `yaml:"name"`
+					} `yaml:"dependsOn"`
 					Path      string `yaml:"path"`
 					PostBuild struct {
 						Substitute    map[string]string `yaml:"substitute"`
@@ -448,6 +470,10 @@ func TestRenderTailscaleFunnelAddon_ValidHostnames(t *testing.T) {
 			}
 			require.NoError(t, yaml.Unmarshal([]byte(manifest), &parsed))
 			assert.Equal(t, "addon-tailscale-funnel", parsed.Metadata.Name)
+			assert.Equal(t, "disabled", parsed.Metadata.Annotations["kustomize.toolkit.fluxcd.io/substitute"])
+			require.Len(t, parsed.Spec.DependsOn, 2)
+			assert.Equal(t, "aerial-infra", parsed.Spec.DependsOn[0].Name)
+			assert.Equal(t, "aerial-core", parsed.Spec.DependsOn[1].Name)
 			assert.Equal(t, "./k8s/addons/tailscale-funnel", parsed.Spec.Path)
 			assert.Equal(t, tc.wantHostname, parsed.Spec.PostBuild.Substitute["TAILSCALE_FUNNEL_HOSTNAME"])
 
@@ -560,9 +586,13 @@ func TestRenderTwilioAddon_Valid(t *testing.T) {
 
 	var fluxDoc struct {
 		Metadata struct {
-			Name string `yaml:"name"`
+			Name        string            `yaml:"name"`
+			Annotations map[string]string `yaml:"annotations"`
 		} `yaml:"metadata"`
 		Spec struct {
+			DependsOn []struct {
+				Name string `yaml:"name"`
+			} `yaml:"dependsOn"`
 			Path      string `yaml:"path"`
 			PostBuild struct {
 				SubstituteFrom []struct {
@@ -576,6 +606,10 @@ func TestRenderTwilioAddon_Valid(t *testing.T) {
 	}
 	require.NoError(t, yaml.Unmarshal([]byte(got.Files["k8s/addons/prospera.yaml"]), &fluxDoc))
 	assert.Equal(t, "addon-prospera", fluxDoc.Metadata.Name)
+	assert.Equal(t, "disabled", fluxDoc.Metadata.Annotations["kustomize.toolkit.fluxcd.io/substitute"])
+	require.Len(t, fluxDoc.Spec.DependsOn, 2)
+	assert.Equal(t, "aerial-infra", fluxDoc.Spec.DependsOn[0].Name)
+	assert.Equal(t, "aerial-core", fluxDoc.Spec.DependsOn[1].Name)
 	assert.Equal(t, "./k8s/addons/prospera", fluxDoc.Spec.Path)
 	require.Len(t, fluxDoc.Spec.PostBuild.SubstituteFrom, 2)
 	assert.Equal(t, "ConfigMap", fluxDoc.Spec.PostBuild.SubstituteFrom[0].Kind)
@@ -584,11 +618,7 @@ func TestRenderTwilioAddon_Valid(t *testing.T) {
 	assert.Equal(t, "ConfigMap", fluxDoc.Spec.PostBuild.SubstituteFrom[1].Kind)
 	assert.Equal(t, "aerial-image-tags", fluxDoc.Spec.PostBuild.SubstituteFrom[1].Name)
 	assert.True(t, fluxDoc.Spec.PostBuild.SubstituteFrom[1].Optional)
-	assert.Equal(t, map[string]string{
-		"AERIAL_CONFIG_REPO_URL":     "https://github.com/acme/aerial-config",
-		"GITHUB_APP_ID":              "12345",
-		"GITHUB_APP_INSTALLATION_ID": "67890",
-	}, fluxDoc.Spec.PostBuild.Substitute)
+	assert.Empty(t, fluxDoc.Spec.PostBuild.Substitute)
 
 	var cfgDoc struct {
 		Port                  string   `yaml:"port"`

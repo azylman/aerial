@@ -29,6 +29,8 @@ const (
 	defaultTailscaleFunnelHostname = "aerial-edge"
 	aerialCorePinConfigMap         = "aerial-core-pin"
 	aerialImageTagsConfigMap       = "aerial-image-tags"
+	aerialInfraKustomization       = "aerial-infra"
+	aerialCoreKustomization        = "aerial-core"
 	yamlMapTag                     = "!!map"
 	yamlSeqTag                     = "!!seq"
 )
@@ -99,6 +101,7 @@ func RenderGoogleAddon(clientID string) RenderedAddon {
 			"k8s/addons/google-mcp.yaml": renderFluxKustomizationWithPostBuild(
 				"addon-google-mcp",
 				"./k8s/addons/google-mcp",
+				[]string{aerialInfraKustomization},
 				[]string{aerialCorePinConfigMap, aerialImageTagsConfigMap},
 				nil,
 			),
@@ -201,6 +204,7 @@ func RenderBlueskyAddon(accounts []BlueskyAccount) (RenderedAddon, error) {
 			"k8s/addons/bsky-mcp.yaml": renderFluxKustomizationWithPostBuild(
 				"addon-bsky-mcp",
 				"./k8s/addons/bsky-mcp",
+				[]string{aerialInfraKustomization},
 				[]string{aerialCorePinConfigMap, aerialImageTagsConfigMap},
 				nil,
 			),
@@ -453,6 +457,7 @@ func RenderTailscaleFunnelAddon(hostname string) (RenderedAddon, error) {
 			"k8s/addons/tailscale-funnel.yaml": renderFluxKustomizationWithSubstitute(
 				"addon-tailscale-funnel",
 				"./k8s/addons/tailscale-funnel",
+				[]string{aerialInfraKustomization, aerialCoreKustomization},
 				map[string]string{"TAILSCALE_FUNNEL_HOSTNAME": h},
 			),
 		},
@@ -535,24 +540,14 @@ func RenderTwilioAddon(cfg TwilioAddonConfig) (RenderedAddon, error) {
 		return RenderedAddon{}, oops.In(errDomain).Wrapf(err, "marshal prospera config")
 	}
 
-	substitute := map[string]string{}
-	if v := strings.TrimSpace(cfg.ConfigRepoURL); v != "" {
-		substitute["AERIAL_CONFIG_REPO_URL"] = v
-	}
-	if v := strings.TrimSpace(cfg.GitHubAppID); v != "" {
-		substitute["GITHUB_APP_ID"] = v
-	}
-	if v := strings.TrimSpace(cfg.GitHubInstallationID); v != "" {
-		substitute["GITHUB_APP_INSTALLATION_ID"] = v
-	}
-
 	return RenderedAddon{
 		Files: map[string]string{
 			"k8s/addons/prospera.yaml": renderFluxKustomizationWithPostBuild(
 				"addon-prospera",
 				"./k8s/addons/prospera",
+				[]string{aerialInfraKustomization, aerialCoreKustomization},
 				[]string{aerialCorePinConfigMap, aerialImageTagsConfigMap},
-				substitute,
+				nil,
 			),
 			"services/prospera/prospera.yaml": string(rawYAML),
 		},
@@ -563,25 +558,35 @@ func RenderTwilioAddon(cfg TwilioAddonConfig) (RenderedAddon, error) {
 	}, nil
 }
 
-func renderFluxKustomizationWithSubstitute(name, path string, substitute map[string]string) string {
-	return renderFluxKustomizationWithPostBuild(name, path, nil, substitute)
+func renderFluxKustomizationWithSubstitute(name, path string, dependsOn []string, substitute map[string]string) string {
+	return renderFluxKustomizationWithPostBuild(name, path, dependsOn, nil, substitute)
 }
 
-func renderFluxKustomizationWithPostBuild(name, path string, substituteFromConfigMaps []string, substitute map[string]string) string {
+func renderFluxKustomizationWithPostBuild(name, path string, dependsOn, substituteFromConfigMaps []string, substitute map[string]string) string {
 	lines := []string{
 		"apiVersion: kustomize.toolkit.fluxcd.io/v1",
 		"kind: Kustomization",
 		"metadata:",
 		"  name: " + name,
 		"  namespace: flux-system",
+		"  annotations:",
+		"    kustomize.toolkit.fluxcd.io/substitute: disabled",
 		"spec:",
+	}
+	if len(dependsOn) > 0 {
+		lines = append(lines, "  dependsOn:")
+		for _, dep := range dependsOn {
+			lines = append(lines, "    - name: "+dep)
+		}
+	}
+	lines = append(lines,
 		"  interval: 5m",
-		"  path: " + path,
+		"  path: "+path,
 		"  prune: true",
 		"  sourceRef:",
 		"    kind: GitRepository",
 		"    name: aerial",
-	}
+	)
 	if len(substituteFromConfigMaps) > 0 || len(substitute) > 0 {
 		lines = append(lines, "  postBuild:")
 		if len(substituteFromConfigMaps) > 0 {
