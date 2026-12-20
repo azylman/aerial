@@ -3,52 +3,29 @@ package server
 import (
 	"log/slog"
 	"net/http"
-	"os"
 	"strings"
 )
-
-const defaultImageRegistry = "ghcr.io/azylman"
 
 type prepullTarget struct {
 	jobName string
 	image   string
 }
 
-func resolveImageRegistry(raw string) string {
-	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
-	if trimmed == "" {
-		return defaultImageRegistry
-	}
-	return trimmed
-}
-
-func buildAddonPrepullAllowlist(registry string) map[string]prepullTarget {
-	reg := resolveImageRegistry(registry)
+// buildAddonPrepullAllowlist returns only shell-bearing third-party addon images.
+// First-party Go addon images (aerial-bsky-mcp, aerial-prospera) are small
+// distroless images without /bin/sh, so PrepullImage's `sh -c "exit 0"` command
+// would fail with BackoffLimitExceeded.
+func buildAddonPrepullAllowlist() map[string]prepullTarget {
 	return map[string]prepullTarget{
 		addonGoogle: {
 			jobName: "prepull-google-mcp",
 			image:   "ghcr.io/taylorwilsdon/google_workspace_mcp:2.2.1",
-		},
-		addonBluesky: {
-			jobName: "prepull-bsky-mcp",
-			image:   reg + "/aerial-bsky-mcp:latest",
-		},
-		addonTwilio: {
-			jobName: "prepull-prospera",
-			image:   reg + "/aerial-prospera:latest",
 		},
 		addonTailscaleFunnel: {
 			jobName: "prepull-tailscale-funnel",
 			image:   "ghcr.io/tailscale/tailscale:v1.106.4",
 		},
 	}
-}
-
-func (s *Server) imageRegistry() string {
-	if strings.TrimSpace(s.deps.ImageRegistry) != "" {
-		return s.deps.ImageRegistry
-	}
-	return os.Getenv("IMAGE_REGISTRY")
 }
 
 func (s *Server) handlePrepullAddons(w http.ResponseWriter, r *http.Request) {
@@ -60,7 +37,7 @@ func (s *Server) handlePrepullAddons(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	allowlist := buildAddonPrepullAllowlist(s.imageRegistry())
+	allowlist := buildAddonPrepullAllowlist()
 	triggered := make([]string, 0, len(req.Addons))
 	seen := make(map[string]struct{}, len(req.Addons))
 	for _, raw := range req.Addons {

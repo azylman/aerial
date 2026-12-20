@@ -2,9 +2,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-LAUNCH_SH="${SCRIPT_DIR}/launch.sh"
-TEARDOWN_SH="${SCRIPT_DIR}/teardown.sh"
-TEMPLATE_PATH="${SCRIPT_DIR}/startup.sh.tpl"
+LAUNCH_SH="${SCRIPT_DIR}/launch.sh"; TEARDOWN_SH="${SCRIPT_DIR}/teardown.sh"; TEMPLATE_PATH="${SCRIPT_DIR}/startup.sh.tpl"
 TMP_ROOT="$(mktemp -d)"; trap 'rm -rf "${TMP_ROOT}"' EXIT
 
 assert_no_match() { if grep -qE "$1" "$2"; then echo "FAIL: unexpected match '$1' in $2" >&2; exit 1; fi; }
@@ -21,6 +19,8 @@ for v in project_id image_registry enable_tailscale tailscale_secret_id tailscal
 done
 grep -qx 'PROJECT_ID="test-proj-123"' "${RENDERED}"
 grep -qx 'SETUP_WIZARD_ALLOWED_HOSTS="8080-cs.example.com"' "${RENDERED}"
+grep -q '^pin_k3s_node_name()' "${RENDERED}"
+grep -q '10-node-name\.yaml' "${RENDERED}"
 
 # 2. Hermetic sandbox with stubbed gcloud + open-tunnel.sh.
 S1="${TMP_ROOT}/s1"
