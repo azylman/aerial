@@ -168,18 +168,7 @@ func TestK8sManifests(t *testing.T) {
 
 	t.Run("kustomize_render", func(t *testing.T) {
 		t.Parallel()
-		wsRoot := resolveRunfilesRoot()
-		k8sDir := "."
-		if wsRoot != "" {
-			k8sDir = filepath.Join(wsRoot, "k8s")
-		}
-
-		kubectlBin := os.Getenv("KUBECTL_BIN")
-		if kubectlBin == "" {
-			kubectlBin = "kubectl"
-		} else if !filepath.IsAbs(kubectlBin) && wsRoot != "" {
-			kubectlBin = filepath.Join(wsRoot, kubectlBin)
-		}
+		k8sDir, kubectlBin := resolveK8sDirAndKubectl()
 
 		layers := append([]string{".", "infra", "migrate"}, discoverAddonLayers(t, k8sDir)...)
 
@@ -196,11 +185,7 @@ func TestK8sManifests(t *testing.T) {
 
 	t.Run("flux_substitutions", func(t *testing.T) {
 		t.Parallel()
-		wsRoot := resolveRunfilesRoot()
-		k8sDir := "."
-		if wsRoot != "" {
-			k8sDir = filepath.Join(wsRoot, "k8s")
-		}
+		k8sDir := resolveK8sFile(".")
 
 		var matches []string
 		for _, pattern := range []string{"*.yaml", filepath.Join("infra", "*.yaml"), filepath.Join("migrate", "*.yaml"), filepath.Join("addons", "*", "*.yaml")} {
@@ -240,6 +225,8 @@ func TestK8sManifests(t *testing.T) {
 	t.Run("db_migrate_layer_and_args", testDBMigrateLayerAndArgs)
 
 	t.Run("fresh_deploy_and_wizard_rbac", testFreshDeployAndWizardRBAC)
+
+	t.Run("bootstrap_manifest_hygiene", testBootstrapManifestHygiene)
 }
 
 type k8sResourceKey struct {
@@ -249,20 +236,24 @@ type k8sResourceKey struct {
 	name       string
 }
 
-func testNoDuplicateResourcesAcrossLayers(t *testing.T) {
-	t.Parallel()
+func resolveK8sDirAndKubectl() (k8sDir, kubectlBin string) {
 	wsRoot := resolveRunfilesRoot()
-	k8sDir := "."
+	k8sDir = "."
 	if wsRoot != "" {
 		k8sDir = filepath.Join(wsRoot, "k8s")
 	}
-
-	kubectlBin := os.Getenv("KUBECTL_BIN")
+	kubectlBin = os.Getenv("KUBECTL_BIN")
 	if kubectlBin == "" {
 		kubectlBin = "kubectl"
 	} else if !filepath.IsAbs(kubectlBin) && wsRoot != "" {
 		kubectlBin = filepath.Join(wsRoot, kubectlBin)
 	}
+	return k8sDir, kubectlBin
+}
+
+func testNoDuplicateResourcesAcrossLayers(t *testing.T) {
+	t.Parallel()
+	k8sDir, kubectlBin := resolveK8sDirAndKubectl()
 
 	seen := make(map[k8sResourceKey]string)
 	var duplicates []string
@@ -341,18 +332,7 @@ func decodeResourceKeys(t *testing.T, layer string, rendered []byte) []k8sResour
 
 func testGitSyncCoreRefs(t *testing.T) {
 	t.Parallel()
-	wsRoot := resolveRunfilesRoot()
-	k8sDir := "."
-	if wsRoot != "" {
-		k8sDir = filepath.Join(wsRoot, "k8s")
-	}
-
-	kubectlBin := os.Getenv("KUBECTL_BIN")
-	if kubectlBin == "" {
-		kubectlBin = "kubectl"
-	} else if !filepath.IsAbs(kubectlBin) && wsRoot != "" {
-		kubectlBin = filepath.Join(wsRoot, kubectlBin)
-	}
+	k8sDir, kubectlBin := resolveK8sDirAndKubectl()
 
 	layers := append([]string{"operators", "infra", "migrate", "."}, discoverAddonLayers(t, k8sDir)...)
 	aerialCount := 0
@@ -452,11 +432,7 @@ func checkGitSyncContainer(t *testing.T, layer string, item any) (int, int) {
 
 func testCSPReportRoute(t *testing.T) {
 	t.Parallel()
-	wsRoot := resolveRunfilesRoot()
-	gwPath := "gateways-and-networkpolicies.yaml"
-	if wsRoot != "" {
-		gwPath = filepath.Join(wsRoot, "k8s", "gateways-and-networkpolicies.yaml")
-	}
+	gwPath := resolveK8sFile("gateways-and-networkpolicies.yaml")
 
 	raw, err := os.ReadFile(gwPath)
 	require.NoError(t, err, "read %s", gwPath)
@@ -764,10 +740,6 @@ func testEgressProxyOAuthSecret(t *testing.T) {
 
 func testEriSecretHAToken(t *testing.T) {
 	t.Parallel()
-	path := resolveK8sFile("operators-and-storage.yaml")
-	raw, err := os.ReadFile(path)
-	require.NoError(t, err, "read %s", path)
-
 	type extSecretDoc struct {
 		Kind     string `yaml:"kind"`
 		Metadata struct {
@@ -784,26 +756,19 @@ func testEriSecretHAToken(t *testing.T) {
 			} `yaml:"dataFrom"`
 		} `yaml:"spec"`
 	}
-
-	var found bool
-	dec := yaml.NewDecoder(bytes.NewReader(raw))
-	for {
-		var doc extSecretDoc
-		err := dec.Decode(&doc)
-		if errors.Is(err, io.EOF) {
-			break
+	for _, doc := range decodeYAMLDocs[extSecretDoc](t, "operators-and-storage.yaml") {
+		if doc.Kind != "ExternalSecret" || doc.Metadata.Name != "eri-secret" {
+			continue
 		}
-		require.NoError(t, err, "decode %s", path)
-		if doc.Kind == "ExternalSecret" && doc.Metadata.Name == "eri-secret" {
-			found = true
-			require.Equal(t, "default", doc.Metadata.Namespace)
-			require.Len(t, doc.Spec.DataFrom, 1)
-			re, err := regexp.Compile(doc.Spec.DataFrom[0].Find.Name.Regexp)
-			require.NoError(t, err, "compile eri-secret regexp")
-			require.True(t, re.MatchString("HA_TOKEN"), "eri-secret regexp must match HA_TOKEN")
-		}
+		require.Equal(t, "default", doc.Metadata.Namespace)
+		require.Len(t, doc.Spec.DataFrom, 1)
+		re, err := regexp.Compile(doc.Spec.DataFrom[0].Find.Name.Regexp)
+		require.NoError(t, err, "compile eri-secret regexp")
+		require.True(t, re.MatchString("HA_TOKEN"), "eri-secret regexp must match HA_TOKEN")
+		require.False(t, re.MatchString("GITHUB_PAT"), "eri-secret regexp must not match GITHUB_PAT")
+		return
 	}
-	require.True(t, found, "ExternalSecret/eri-secret not found")
+	require.Fail(t, "ExternalSecret/eri-secret not found")
 }
 
 type netpolEgressRule struct {
@@ -1116,6 +1081,7 @@ func testDeploymentLivenessProbes(t *testing.T) {
 	files := []string{
 		"core-services.yaml",
 		"observability-and-mcp.yaml",
+		filepath.Join("bootstrap", "setup-wizard.yaml"),
 	}
 
 	for _, relPath := range files {
@@ -1262,32 +1228,11 @@ func testDBMigrateLayerAndArgs(t *testing.T) {
 		} `yaml:"spec"`
 	}
 
-	corePath := resolveK8sFile("core-services.yaml")
-	coreRaw, err := os.ReadFile(corePath)
-	require.NoError(t, err, "read %s", corePath)
-	coreDec := yaml.NewDecoder(bytes.NewReader(coreRaw))
-	for {
-		var doc jobDoc
-		decErr := coreDec.Decode(&doc)
-		if errors.Is(decErr, io.EOF) {
-			break
-		}
-		require.NoError(t, decErr, "decode %s", corePath)
+	for _, doc := range decodeYAMLDocs[jobDoc](t, "core-services.yaml") {
 		require.False(t, doc.Kind == "Job" && doc.Metadata.Name == "db-migrate", "Job/db-migrate must not be defined in k8s/core-services.yaml")
 	}
-
-	migratePath := resolveK8sFile(filepath.Join("migrate", "db-migrate.yaml"))
-	migrateRaw, err := os.ReadFile(migratePath)
-	require.NoError(t, err, "read %s", migratePath)
 	var foundJob bool
-	migrateDec := yaml.NewDecoder(bytes.NewReader(migrateRaw))
-	for {
-		var doc jobDoc
-		decErr := migrateDec.Decode(&doc)
-		if errors.Is(decErr, io.EOF) {
-			break
-		}
-		require.NoError(t, decErr, "decode %s", migratePath)
+	for _, doc := range decodeYAMLDocs[jobDoc](t, filepath.Join("migrate", "db-migrate.yaml")) {
 		if doc.Kind != "Job" || doc.Metadata.Name != "db-migrate" {
 			continue
 		}
@@ -1418,6 +1363,9 @@ func extractWizardExternalSecrets(t *testing.T, rel string, docs []freshDeployDo
 			continue
 		}
 		for _, r := range doc.Rules {
+			if slices.Equal(r.APIGroups, []string{""}) && slices.Equal(r.Resources, []string{"secrets"}) {
+				require.NotContains(t, r.ResourceNames, "github-app-auth", "%s Role/setup-wizard must not grant default-namespace access to github-app-auth", rel)
+			}
 			if slices.Equal(r.APIGroups, []string{"external-secrets.io"}) && slices.Equal(r.Resources, []string{"externalsecrets"}) {
 				require.Equal(t, []string{"get", "patch"}, r.Verbs, "%s Role/setup-wizard externalsecrets verbs", rel)
 				return r.ResourceNames
@@ -1453,4 +1401,91 @@ func assertWizardExternalSecretsRBAC(t *testing.T, coreDocs []freshDeployDoc) {
 
 	require.Equal(t, wantExternalSecrets, bootstrapNames, "bootstrap Role/setup-wizard externalsecrets resourceNames")
 	require.Equal(t, bootstrapNames, coreNames, "core Role/setup-wizard externalsecrets resourceNames must match bootstrap")
+}
+
+type bootstrapHygieneDoc struct {
+	Kind     string
+	Metadata struct{ Name string }
+	Spec     struct {
+		PostBuild struct {
+			SubstituteFrom []struct {
+				Kind, Name string
+				Optional   bool
+			} `yaml:"substituteFrom"`
+		} `yaml:"postBuild"`
+		Template struct {
+			Spec struct {
+				Containers []struct {
+					Name           string
+					ReadinessProbe map[string]any `yaml:"readinessProbe"`
+					LivenessProbe  map[string]any `yaml:"livenessProbe"`
+				}
+				Volumes []struct {
+					Name  string
+					Image map[string]string
+				}
+			}
+		}
+	}
+}
+
+func testBootstrapManifestHygiene(t *testing.T) {
+	t.Parallel()
+	pinIdx, tagsIdx := -1, -1
+	for _, d := range decodeYAMLDocs[bootstrapHygieneDoc](t, filepath.Join("bootstrap", "preboot-flux.yaml")) {
+		if d.Kind != "Kustomization" || d.Metadata.Name != "aerial-infra" {
+			continue
+		}
+		for i, ref := range d.Spec.PostBuild.SubstituteFrom {
+			if ref.Kind == "ConfigMap" && ref.Name == "aerial-core-pin" {
+				pinIdx = i
+				require.True(t, ref.Optional, "aerial-infra aerial-core-pin must be optional")
+			}
+			if ref.Kind == "ConfigMap" && ref.Name == "aerial-image-tags" {
+				tagsIdx = i
+			}
+		}
+	}
+	require.True(t, pinIdx >= 0 && tagsIdx > pinIdx, "aerial-core-pin must precede aerial-image-tags in aerial-infra")
+	br, bl, harness := extractWizardProbes(t, filepath.Join("bootstrap", "setup-wizard.yaml"), true)
+	cr, cl, coreHarness := extractWizardProbes(t, "core-services.yaml", false)
+	require.Equal(t, cr, br, "setup-wizard readinessProbe parity")
+	require.Equal(t, cl, bl, "setup-wizard livenessProbe parity")
+	require.Equal(t, 4, harness, "expected 4 aerial-harness-* ImageVolumes in bootstrap/setup-wizard.yaml")
+	require.Equal(t, 4, coreHarness, "expected 4 aerial-harness-* ImageVolumes in core-services.yaml")
+	gwRaw, err := os.ReadFile(resolveK8sFile("gateways-and-networkpolicies.yaml"))
+	require.NoError(t, err)
+	require.NotContains(t, string(gwRaw), "SETUP_WIZARD_TOKEN")
+	require.Contains(t, string(gwRaw), "guard.Middleware")
+	for _, rel := range []string{"infra/infisical.yaml", "migrate/db-migrate.yaml", "git-sync-daemonset.yaml", "agent-rbac.yaml", "core-services.yaml", "addons/prospera/rbac.yaml"} {
+		raw, err := os.ReadFile(resolveK8sFile(rel))
+		require.NoError(t, err, "read %s", rel)
+		require.NotContains(t, string(raw), "ghcr-creds", "%s must not reference ghcr-creds", rel)
+	}
+}
+
+func extractWizardProbes(t *testing.T, rel string, checkIfNotPresent bool) (r, l map[string]any, harness int) {
+	t.Helper()
+	for _, d := range decodeYAMLDocs[bootstrapHygieneDoc](t, rel) {
+		if d.Kind != "Deployment" || d.Metadata.Name != "setup-wizard" {
+			continue
+		}
+		for _, c := range d.Spec.Template.Spec.Containers {
+			if c.Name == "setup-wizard" {
+				r, l = c.ReadinessProbe, c.LivenessProbe
+			}
+		}
+		for _, v := range d.Spec.Template.Spec.Volumes {
+			if !strings.Contains(v.Image["reference"], "aerial-harness-") {
+				continue
+			}
+			harness++
+			if checkIfNotPresent {
+				require.Equal(t, "IfNotPresent", v.Image["pullPolicy"], "%s volume %s", rel, v.Name)
+			}
+		}
+	}
+	require.NotNil(t, r, "%s setup-wizard readinessProbe", rel)
+	require.NotNil(t, l, "%s setup-wizard livenessProbe", rel)
+	return r, l, harness
 }

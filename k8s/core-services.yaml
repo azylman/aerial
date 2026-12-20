@@ -35,8 +35,6 @@ rules:
       - watch
 ---
 apiVersion: v1
-imagePullSecrets:
-  - name: ghcr-creds
 kind: ServiceAccount
 metadata:
   name: console-sa
@@ -1576,8 +1574,6 @@ spec:
   type: ClusterIP
 ---
 apiVersion: v1
-imagePullSecrets:
-  - name: ghcr-creds
 kind: ServiceAccount
 metadata:
   name: synapse-sa
@@ -2515,7 +2511,6 @@ rules:
     resources: ["secrets"]
     resourceNames:
       - aerial-bootstrap-secrets
-      - github-app-auth
       - setup-wizard-state
     verbs: ["get", "patch", "update"]
   - apiGroups: [""]
