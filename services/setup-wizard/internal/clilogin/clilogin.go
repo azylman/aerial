@@ -22,13 +22,14 @@ import (
 )
 
 const (
-	errDomain         = "setup-wizard.clilogin"
-	defaultTTL        = 5 * time.Minute
-	defaultMaxActive  = 4
-	defaultEnvPATH    = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-	maxOutputTail     = 8
-	maxDiagLineRunes  = 240
-	maxDiagDetailSize = 320
+	errDomain             = "setup-wizard.clilogin"
+	defaultTTL            = 5 * time.Minute
+	defaultMaxActive      = 4
+	defaultPTYSubmitDelay = 250 * time.Millisecond
+	defaultEnvPATH        = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+	maxOutputTail         = 8
+	maxDiagLineRunes      = 240
+	maxDiagDetailSize     = 320
 
 	engineAgy    = "agy"
 	engineClaude = "claude"
@@ -341,14 +342,25 @@ func WithNow(fn func() time.Time) Option {
 	}
 }
 
+// WithPTYSubmitDelay overrides the pause between pasting an authorization code
+// and sending CR on PTY-backed sessions.
+func WithPTYSubmitDelay(d time.Duration) Option {
+	return func(m *Manager) {
+		if d >= 0 {
+			m.ptySubmitDelay = d
+		}
+	}
+}
+
 // Manager supervises active CLI login sessions and enforces TTL, concurrency,
 // and temp-directory hygiene.
 type Manager struct {
-	runner    ProcessRunner
-	ttl       time.Duration
-	maxActive int
-	tempDir   string
-	now       func() time.Time
+	runner         ProcessRunner
+	ttl            time.Duration
+	maxActive      int
+	ptySubmitDelay time.Duration
+	tempDir        string
+	now            func() time.Time
 
 	mu       sync.Mutex
 	closed   bool
@@ -360,6 +372,7 @@ type session struct {
 	spec       CommandSpec
 	tempHome   string
 	proc       Process
+	done       <-chan struct{}
 	cancel     context.CancelFunc
 	onComplete func(ctx context.Context, engine, secretKey, secretValue string) (CompletionResult, error)
 
@@ -377,12 +390,13 @@ func NewManager(runner ProcessRunner, opts ...Option) *Manager {
 		runner = execProcessRunner{}
 	}
 	m := &Manager{
-		runner:    runner,
-		ttl:       defaultTTL,
-		maxActive: defaultMaxActive,
-		tempDir:   os.TempDir(),
-		now:       time.Now,
-		sessions:  make(map[string]*session),
+		runner:         runner,
+		ttl:            defaultTTL,
+		maxActive:      defaultMaxActive,
+		ptySubmitDelay: defaultPTYSubmitDelay,
+		tempDir:        os.TempDir(),
+		now:            time.Now,
+		sessions:       make(map[string]*session),
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -446,6 +460,7 @@ func (m *Manager) Start(ctx context.Context, req StartRequest) (SessionView, err
 		spec:       spec,
 		tempHome:   tempHome,
 		proc:       proc,
+		done:       sessCtx.Done(),
 		cancel:     sessCancel,
 		onComplete: req.OnComplete,
 		view: SessionView{
@@ -506,13 +521,8 @@ func (m *Manager) SubmitCode(id, code string) (SessionView, error) {
 	sess.submittedCode = trimmed
 	sess.mu.Unlock()
 
-	eol := "\n"
-	if sess.spec.UsePTY {
-		// Raw-mode PTY TUIs (e.g. claude setup-token) disable ICRNL, so Enter is CR (\r) while LF (\n) is Ctrl-J.
-		eol = "\r"
-	}
-	if err := sess.proc.WriteStdin([]byte(trimmed + eol)); err != nil {
-		return SessionView{}, oops.In(errDomain).With("session_id", id).Wrapf(err, "submit authorization code")
+	if err := m.writeSubmittedCode(sess, id, trimmed); err != nil {
+		return SessionView{}, err
 	}
 
 	sess.mu.Lock()
@@ -523,6 +533,34 @@ func (m *Manager) SubmitCode(id, code string) (SessionView, error) {
 	view := sess.view
 	sess.mu.Unlock()
 	return view, nil
+}
+
+func (m *Manager) writeSubmittedCode(sess *session, id, trimmed string) error {
+	if !sess.spec.UsePTY {
+		if err := sess.proc.WriteStdin([]byte(trimmed + "\n")); err != nil {
+			return oops.In(errDomain).With("session_id", id).Wrapf(err, "submit authorization code")
+		}
+		return nil
+	}
+	// Raw-mode PTY TUIs (e.g. claude setup-token) disable ICRNL and treat a single
+	// long write containing a trailing CR as a paste burst (swallowing Enter).
+	// Write the code first, wait briefly, then send CR as a separate keypress.
+	if err := sess.proc.WriteStdin([]byte(trimmed)); err != nil {
+		return oops.In(errDomain).With("session_id", id).Wrapf(err, "submit authorization code")
+	}
+	if m.ptySubmitDelay > 0 && sess.done != nil {
+		timer := time.NewTimer(m.ptySubmitDelay)
+		defer timer.Stop()
+		select {
+		case <-sess.done:
+			return ErrSessionNotActive
+		case <-timer.C:
+		}
+	}
+	if err := sess.proc.WriteStdin([]byte("\r")); err != nil {
+		return oops.In(errDomain).With("session_id", id).Wrapf(err, "submit authorization code enter")
+	}
+	return nil
 }
 
 // Cancel terminates an active session and removes its ephemeral HOME directory.

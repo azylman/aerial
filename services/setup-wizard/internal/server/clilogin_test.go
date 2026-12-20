@@ -105,7 +105,10 @@ func TestServer_CLILogin_EndToEndFirstBootAndPR(t *testing.T) {
 	proc := newFakeCLIProcess()
 	mgr := clilogin.NewManager(fakeCLIRunner{
 		startFn: func(_ context.Context, spec clilogin.CommandSpec) (clilogin.Process, error) {
-			proc.onStdin = func(_ []byte) {
+			proc.onStdin = func(data []byte) {
+				if !bytes.HasSuffix(data, []byte("\r")) {
+					return
+				}
 				assert.NoError(t, os.MkdirAll(filepath.Dir(spec.TokenFile), 0o700))
 				assert.NoError(t, os.WriteFile(spec.TokenFile, []byte("secret-agy-oauth-value"), 0o600))
 				proc.finish(nil)
