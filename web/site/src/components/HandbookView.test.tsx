@@ -704,6 +704,23 @@ describe('handbook content integrity', () => {
     expect(new Set(pageIds).size).toBe(pageIds.length);
   });
 
+  it('has unique section IDs and no duplicate relatedPages links per page', () => {
+    const allSectionIds: string[] = [];
+    for (const category of HANDBOOK_CATEGORIES) {
+      for (const page of category.pages) {
+        const pageSectionIds = page.sections.map((sec) => sec.id);
+        expect(pageSectionIds).not.toContain(page.id);
+        allSectionIds.push(...pageSectionIds);
+
+        const relatedKeys = (page.relatedPages ?? []).map(
+          (link) => `${link.categoryId}/${link.pageId}`
+        );
+        expect(new Set(relatedKeys).size).toBe(relatedKeys.length);
+      }
+    }
+    expect(new Set(allSectionIds).size).toBe(allSectionIds.length);
+  });
+
   it('resolves every relatedPages link to an existing category and page ID', () => {
     const validPages = new Set(
       HANDBOOK_CATEGORIES.flatMap((category) =>

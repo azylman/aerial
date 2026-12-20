@@ -38,7 +38,7 @@ export const OPERATIONS_CATEGORY: HandbookCategory = {
           title: 'Built-In Web Dashboards',
           lead: 'Inspect live agent turns, build pipelines, workflows, and telemetry through built-in LAN web interfaces.',
           paragraphs: [
-            'The LAN gateway `HTTPRoute` (`aerial-lan-http-route` in `k8s/gateways-and-networkpolicies.yaml`) exposes core operational web interfaces on standard HTTP paths out of the box.',
+            'The LAN gateway exposes core operational web interfaces on standard HTTP paths out of the box.',
             'Additional cluster management interfaces run in the base manifests and are accessible via `kubectl port-forward` or a LAN gateway overlay in your private config repository.',
           ],
           tables: [
@@ -537,7 +537,7 @@ flux logs --level=error --since=15m`,
             {
               language: 'bash',
               caption: 'List unhealthy or not-Ready pods and recent cluster warning events',
-              code: `kubectl get pods -A | awk 'NR==1 || ($4!="Running" && $4!="Completed") || ($4=="Running" && split($3,a,"/")==2 && a[1]!=a[2])'
+              code: `kubectl get pods -A --field-selector=status.phase!=Running,status.phase!=Succeeded
 kubectl get events -n default --field-selector=type=Warning --sort-by=.lastTimestamp`,
             },
           ],

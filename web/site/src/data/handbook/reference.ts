@@ -18,7 +18,7 @@ export const REFERENCE_CATEGORY: HandbookCategory = {
           title: 'Repository Helper Scripts',
           lead: 'Use these scripts in `scripts/` to install Aerial on desktop or server hosts, submit pull requests, verify changes, and generate database migrations.',
           paragraphs: [
-            'The `quickstart.sh`, `verify.sh`, and `atlas-diff.sh` scripts print usage instructions when you pass `--help`. The desktop installers (`install.sh`, `install-macos.sh`, `install-linux.sh`, and `install-windows.ps1`) accept optional version overrides instead of `--help`. The `aerial-pr.sh` script prints its usage line when you run it with no command.',
+            'The `quickstart.sh`, `verify.sh`, and `atlas-diff.sh` scripts print usage instructions when you pass `--help`. The installer scripts back `https://aerial.zylman.com/install.{sh,ps1}` and accept optional version overrides instead of `--help`. The `aerial-pr.sh` script prints its usage line when you run it with no command.',
             'Run `./scripts/aerial-pr.sh` to clone an isolated scratch workspace, verify staged changes, and open a pull request without writing tokens to disk.',
           ],
           tables: [
@@ -27,22 +27,22 @@ export const REFERENCE_CATEGORY: HandbookCategory = {
               rows: [
                 [
                   '`./scripts/install.sh`',
-                  'Detect macOS or Linux and dispatch to `install-macos.sh` or `install-linux.sh` from `AERIAL_INSTALL_BASE_URL` (default `https://aerial.zylman.com`). Prints the Windows PowerShell command on other OSes.',
+                  'Hosted at `https://aerial.zylman.com/install.sh`; detects macOS or Linux and dispatches to the matching installer (prints the Windows PowerShell command on other OSes).',
                   '`--version <TAG>`',
                 ],
                 [
                   '`./scripts/install-macos.sh`',
-                  'Download and verify `Aerial.app` (with bundled Lima), install to `/Applications`, ad-hoc sign, and launch Aerial on macOS 13.5+.',
+                  'Download, verify, install, and launch the Aerial desktop app on macOS 13.5+.',
                   '`--version <TAG>`',
                 ],
                 [
                   '`./scripts/install-windows.ps1`',
-                  'Verify Store WSL2 and x64 Windows, download and verify `Aerial.exe`, install to `%LOCALAPPDATA%\\Programs\\Aerial`, add a Start Menu shortcut, and launch Aerial.',
+                  'Hosted at `https://aerial.zylman.com/install.ps1`; verifies WSL2 on Windows 10/11 x64 and installs and launches the Aerial desktop app.',
                   '`$env:AERIAL_VERSION`',
                 ],
                 [
                   '`./scripts/install-linux.sh`',
-                  'Verify `/dev/kvm`, QEMU, and SSH, download and verify the headless `aerial` CLI + bundled Lima, and symlink `~/.local/bin/aerial`.',
+                  'Verify host virtualization prerequisites, install the headless `aerial` CLI, and symlink `~/.local/bin/aerial`.',
                   '`--version <TAG>`',
                 ],
                 [
@@ -290,13 +290,13 @@ rrsi summarize -dir /data/eval-artifacts/suite-baseline -format markdown`,
         {
           categoryId: 'getting-started',
           pageId: 'configuration',
-          label: 'Declarative Configuration & LKGC',
+          label: 'Customizing Your Setup & Persona',
           relation: 'tutorial',
         },
         {
           categoryId: 'security',
           pageId: 'read-only-workspaces',
-          label: 'Read-Only Workspaces & Scratch Clones',
+          label: 'Read-Only Mounts & Scratch Workspaces',
           relation: 'how-to',
         },
         {
@@ -746,25 +746,25 @@ voice:
         {
           categoryId: 'getting-started',
           pageId: 'configuration',
-          label: 'Declarative Configuration & LKGC',
+          label: 'Customizing Your Setup & Persona',
           relation: 'tutorial',
         },
         {
           categoryId: 'using-and-customizing',
           pageId: 'multi-engine-cli',
-          label: 'Multi-Engine CLI & Model Routing',
+          label: 'Multi-Engine CLI & Hot-Swapping',
           relation: 'how-to',
         },
         {
           categoryId: 'using-and-customizing',
           pageId: 'mcp-and-webhooks',
-          label: 'MCP Servers & Lifecycle Webhooks',
+          label: 'Connected Apps, Custom MCPs & Webhooks',
           relation: 'how-to',
         },
         {
           categoryId: 'security',
           pageId: 'read-only-workspaces',
-          label: 'Read-Only Workspaces & Scratch Clones',
+          label: 'Read-Only Mounts & Scratch Workspaces',
           relation: 'how-to',
         },
         {

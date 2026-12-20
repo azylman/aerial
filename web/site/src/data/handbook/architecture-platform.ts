@@ -104,7 +104,7 @@ export const ARCHITECTURE_PLATFORM_PAGES: readonly HandbookPage[] = [
         title: 'LAN Gateway Versus Edge Gateway',
         lead: 'Aerial isolates internal operator dashboards from external webhook traffic with two separate Gateways.',
         paragraphs: [
-          'NGINX Gateway Fabric manages two `Gateway` resources in `k8s/gateways-and-networkpolicies.yaml`: `lan-gateway` and `edge-gateway`. Both `NginxProxy` resources configure an OpenTelemetry exporter, and `ObservabilityPolicy/gateway-tracing` enables tracing on `aerial-lan-http-route` and `aerial-lan-http-redirect-route`. The manifests do not attach a tracing policy to `edge-gateway`.',
+          'NGINX Gateway Fabric manages two `Gateway` resources in `k8s/gateways-and-networkpolicies.yaml`: `lan-gateway` and `edge-gateway`. Both gateway proxies configure an OpenTelemetry exporter, and tracing is enabled on the LAN gateway routes only (not on `edge-gateway`).',
           '`lan-gateway` serves internal dashboards, documentation, and observability tools on the local network. `edge-gateway` exposes only authenticated webhook routes through a `ClusterIP` service behind the external tunnel.',
         ],
         diagram: {
@@ -301,18 +301,6 @@ rewrite stop {
               ['`AERIAL_COALESCED`', 'Yes (`EnsureCoreStreams`)', 'Coalesced event batches awaiting downstream processing.'],
               ['`AERIAL_TRANSCRIPTS`', 'Yes (`EnsureCoreStreams`)', 'Agent execution step and transcript ingestion events.'],
             ],
-          },
-        ],
-        codeSnippets: [
-          {
-            language: 'go',
-            caption: 'Core JetStream stream constants provisioned by EnsureCoreStreams',
-            code: `const (
-    StreamAerialEvents      = "AERIAL_EVENTS"
-    StreamAerialJobs        = "AERIAL_JOBS"
-    StreamAerialCoalesced   = "AERIAL_COALESCED"
-    StreamAerialTranscripts = "AERIAL_TRANSCRIPTS"
-)`,
           },
         ],
       },

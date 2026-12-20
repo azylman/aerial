@@ -142,7 +142,7 @@ aerial up`,
           title: 'Single-Node Linux Server Bootstrap (Bare-Host Native k3s)',
           lead: 'Run one command on a dedicated Linux server or VPS to install native k3s and launch the Setup Wizard.',
           paragraphs: [
-            'Run the quickstart script on a Linux host with sudo access and 8–16 GiB RAM. It installs k3s and Flux if missing, launches the Setup Wizard on port 30090, and prints the local URL (plus an SSH tunnel / port-forward command for firewalled cloud VMs).',
+            'Run the quickstart script on a Linux host with sudo access and 8–16 GiB RAM. It installs k3s and Flux if missing, launches the Setup Wizard, and prints the local URL (plus an SSH tunnel / port-forward command for firewalled cloud VMs).',
           ],
           steps: [
             'Run the quickstart command below.',
@@ -157,7 +157,7 @@ aerial up`,
             },
           ],
           checkpoint:
-            'Single-node k3s is active, Flux is reconciling your private config repo, and the execution worker pod reports Ready.',
+            'Single-node k3s is active and the Setup Wizard opens at the printed URL.',
           callout: {
             type: 'tip',
             title: 'Host Requirements & Overrides',
@@ -167,28 +167,13 @@ aerial up`,
         {
           id: 'deploy-on-google-cloud',
           title: 'Deploy on Google Cloud (1-Click)',
-          lead: 'Provision a single-node Aerial VM on Google Compute Engine from Cloud Shell with zero local hardware.',
+          lead: 'Provision a private single-node Aerial VM on Google Compute Engine from Cloud Shell with zero local hardware.',
           paragraphs: [
-            'The Cloud Shell launcher provisions a Shielded e2-standard-4 VM (4 vCPUs, 16 GiB RAM, ~$103/mo on-demand or ~$67/mo with a 1-year CUD) in a private VPC with IAP-only access and zero public ports, booting from a pre-baked Ubuntu 26.04 + k3s image.',
-            'Once bootstrap finishes, the launcher opens an IAP tunnel on port 8080 so you can open the Setup Wizard directly in Cloud Shell Web Preview. Re-running the launcher reconnects to an existing VM.',
-          ],
-          bullets: [
-            'Launch: run `./deploy/gcp/cloudshell/launch.sh` in Google Cloud Shell.',
-            'Teardown: run `./deploy/gcp/cloudshell/teardown.sh` to remove all provisioned resources cleanly.',
-          ],
-          codeSnippets: [
-            {
-              language: 'bash',
-              caption: 'Run the Cloud Shell launcher or teardown',
-              code: `# In Google Cloud Shell
-./deploy/gcp/cloudshell/launch.sh
-
-# Tear down provisioned resources
-./deploy/gcp/cloudshell/teardown.sh`,
-            },
+            '[Open in Cloud Shell](https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/azylman/aerial&cloudshell_tutorial=deploy/gcp/cloudshell/tutorial.md&cloudshell_print=deploy/gcp/cloudshell/welcome.txt) to launch the guided tutorial in Google Cloud Shell.',
+            'The tutorial provisions a private single-node VM (~$103/mo on-demand, zero public ports) and opens the Setup Wizard directly in Cloud Shell Web Preview. Re-running it reconnects to your existing VM, and teardown instructions are included when you want to remove the provisioned resources.',
           ],
           checkpoint:
-            'The Shielded VM boots, the IAP tunnel forwards port 8080, and the Setup Wizard loads in Cloud Shell Web Preview.',
+            'The VM finishes booting and the Setup Wizard loads in Cloud Shell Web Preview.',
         },
       ],
       relatedPages: [
@@ -241,21 +226,21 @@ aerial up`,
           title: 'Authenticating Agent CLI Harnesses',
           lead: 'Connect Google Antigravity, Claude Code, OpenAI Codex, or Muse Code through the Setup Wizard—credentials sync through Infisical automatically.',
           paragraphs: [
-            'Aerial supports four pluggable CLI execution harnesses: Google Antigravity (`agy`), Claude Code (`claude`), OpenAI Codex (`codex`), and Muse Code (`muse`). All deployments share one unified `ghcr.io/azylman/aerial-eri-restate` image and mount a single composable harness OCI `ImageVolume` at `/opt/harness`.',
-            'Open the **Engines** step in the Setup Wizard (`/setup/`) to sign in or paste credentials for your preferred provider. The wizard stores secrets in Infisical and commits `engine`, `credential_sources`, and the matching `aerial-harness-<engine>` `ImageVolume` directly to `main` (falling back to a PR only if branch protection blocks direct pushes).',
+            'Aerial supports four pluggable CLI engines: Google Antigravity (`agy`), Claude Code (`claude`), OpenAI Codex (`codex`), and Muse Code (`muse`).',
+            'Open the **Engines** step in the Setup Wizard (`/setup/`) to sign in or paste credentials for your preferred provider. The wizard stores your secrets in Infisical and updates your configuration so credentials sync automatically.',
           ],
           steps: [
             'Open `/setup/` and select the **Engines** card.',
-            'Choose your active harness (`agy`, `claude`, `codex`, or `muse`) and complete its OAuth or API key setup.',
-            'Wait for Flux to reconcile the change from your private `aerial-config` repository (or merge the PR if branch protection is enabled).',
+            'Choose your active engine (Google Antigravity, Claude Code, OpenAI Codex, or Muse Code) and complete its OAuth or API key setup.',
+            'Wait for your configuration to sync from your private `aerial-config` repository.',
             'To rotate a token later, update it in the Setup Wizard or directly in the Infisical UI.',
           ],
           checkpoint:
-            'The Setup Wizard shows your chosen engine connected and the next Discord turn runs on the selected harness.',
+            'The Setup Wizard shows your chosen engine connected and the next Discord turn runs on the selected engine.',
           callout: {
             type: 'note',
-            title: 'Manual Credential Sources',
-            text: 'If you edit `aerial-config` by hand, see **config.yaml Schema Reference** for exact `credential_sources` keys and Infisical secret names.',
+            title: 'Manual Configuration',
+            text: 'If you edit `aerial-config` by hand, see **config.yaml Schema Reference** for exact credential keys and Infisical secret names.',
           },
         },
       ],
@@ -305,13 +290,13 @@ aerial up`,
           title: 'Channel Wake Modes, Effort Tiers, and Admin Access',
           lead: 'Control how Aerial participates in each Discord channel and who is allowed to approve infrastructure or repo changes.',
           paragraphs: [
-            'Each channel policy sets an interaction `mode`, `wake_mode`, and reasoning `effort` tier (`low`, `medium`, or `high`). Ask Aerial in Discord to adjust any channel policy, or edit `channels` in `config.yaml` directly.',
+            'Each channel policy sets an interaction mode, wake behavior, and reasoning effort tier (low, medium, or high). Ask Aerial in Discord to adjust any channel policy, or edit your channel configuration directly—see [config.yaml Schema Reference](#/docs/reference/config-yaml-reference) for exact YAML keys and defaults.',
           ],
           bullets: [
-            '**`mention`**: responds only to explicit `@mentions` and direct replies.',
-            '**`classifier`**: evaluates ambient channel messages before deciding whether to chime in.',
-            '**`all`**: responds to every message in dedicated threads or bot channels.',
-            '**`admin_users`**: restricts repository, schedule, and cluster changes to your listed Discord user IDs.',
+            '**Mention**: responds only to explicit @mentions and direct replies.',
+            '**Classifier**: evaluates ambient channel messages before deciding whether to chime in.',
+            '**All**: responds to every message in dedicated threads or bot channels.',
+            '**Admin access**: restricts repository, schedule, and cluster changes to your listed Discord user IDs.',
           ],
         },
         {
@@ -326,10 +311,9 @@ aerial up`,
         {
           id: 'synapse-bots-config',
           title: 'Multi-Bot Gateway Layout',
-          lead: 'One `synapse` gateway can host your primary assistant plus optional sibling bots.',
+          lead: 'One gateway can host your primary assistant alongside optional sibling bots.',
           paragraphs: [
-            'The Setup Wizard configures `services/synapse/synapse.yaml` for your default `aerial` bot automatically. If you later add sibling bots on separate engines or personas, declare them under `bots:` in `services/synapse/synapse.yaml`.',
-            'For the complete `config.yaml` schema, field defaults, and copy-paste YAML examples, see **config.yaml Schema Reference** in the **Reference** section.',
+            'The Setup Wizard configures your primary bot automatically. When you are ready to run multiple sibling agents on separate engines or personas, see [Multi-Engine CLI & Hot-Swapping](#/docs/using-and-customizing/multi-engine-cli) and [config.yaml Schema Reference](#/docs/reference/config-yaml-reference).',
           ],
         },
       ],

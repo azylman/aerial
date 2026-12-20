@@ -406,7 +406,7 @@ describe('App component', () => {
       render(<App />);
 
       act(() => {
-        window.location.hash = '#section-ingress-and-sessions';
+        window.location.hash = '#section-ingress-and-session-routing';
         window.dispatchEvent(new HashChangeEvent('hashchange'));
       });
 
@@ -417,7 +417,7 @@ describe('App component', () => {
       expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
         'Stateless Ingress & Durable Sessions'
       );
-      const target = screen.getByTestId('section-ingress-and-sessions');
+      const target = screen.getByTestId('section-ingress-and-session-routing');
       expect(target).toBeTruthy();
       expect(scrollSpy).toHaveBeenCalledWith(target, { behavior: 'smooth' });
     } finally {
