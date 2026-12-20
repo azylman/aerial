@@ -47,7 +47,7 @@ export const OPERATIONS_CATEGORY: HandbookCategory = {
               headers: ['Route / Access', 'Dashboard', 'Purpose'],
               rows: [
                 ['`/`', 'Homepage', 'Service discovery portal for cluster links and health status'],
-                ['`/setup` (NodePort `30090`)', 'Setup Wizard & Day-2 Hub', 'Connect or update Discord, GitHub config repo, CLI engines, remote access, and addons'],
+                ['`/setup/` (gateway) or `:30090/` (direct NodePort)', 'Setup Wizard & Day-2 Hub', 'Connect or update Discord, GitHub config repo, CLI engines, remote access, and addons'],
                 ['`/console/`', 'Operator Console', 'Live agent turns, multi-PR build pipelines, schedules, and semantic memory'],
                 ['`/perses/`', 'Perses', 'Lightweight file-backed dashboards over VictoriaMetrics'],
                 ['`/restate/`', 'Restate UI', 'Durable workflow journals and invocation state'],
@@ -277,9 +277,9 @@ spec:
                 ],
                 [
                   'Local VM and GCP host sizing',
-                  'Desktop / Linux CLI: `standard` (`4` vCPUs, `16 GiB` RAM, `60 GiB` disk) auto-clamped down to `compact` (`2` vCPUs, `8 GiB` RAM); GCP: `e2-standard-4`',
+                  'Profiles: `compact` (`2` vCPUs, `8 GiB` RAM) and `standard` (`4` vCPUs, `16 GiB` RAM, `60 GiB` disk; auto-clamps to `compact` on smaller hosts). GCP: `e2-standard-4`',
                   '`apps/desktop`, `deploy/gcp/cloudshell/launch.sh`',
-                  'Run `aerial up --profile standard --cpus <CPUS> --memory <MEMORY_GIB> --disk <DISK_GIB>` (run `aerial reset` before changing `--disk`), or pass `--machine-type <MACHINE_TYPE>` to `launch.sh`.',
+                  'Run `aerial up --profile compact|standard --cpus <CPUS> --memory <MEMORY_GIB> --disk <DISK_GIB>` (run `aerial reset` before changing `--disk`), or pass `--machine-type <MACHINE_TYPE>` to `launch.sh`.',
                 ],
               ],
             },
@@ -404,9 +404,9 @@ data:
           codeSnippets: [
             {
               language: 'bash',
-              caption: 'Reconcile core releases (aerial-core) or config changes (flux-system)',
+              caption: 'Reconcile core releases (aerial-core) or config changes (aerial-config)',
               code: `flux reconcile kustomization aerial-core --with-source
-flux reconcile kustomization flux-system --with-source
+flux reconcile kustomization aerial-config --with-source
 kubectl get deployments -n default`,
             },
           ],

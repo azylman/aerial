@@ -92,6 +92,8 @@ Each host configuration under `./hosts/<hostname>/default.nix` composes the modu
 - `nodeLabels` (`listOf str`, default `[ ]`): Node labels passed to K3s (`--node-label key=value`).
 - `nodeTaints` (`listOf str`, default `[ ]`): Node taints passed to K3s (`--node-taint key=value:effect`).
 - `extraFlags` (`listOf str`, default `[ ]`): Additional command-line flags for K3s.
+- `cpuWeight` (`ints.between 1 10000`, default `1000`): systemd `CPUWeight` for `k3s.slice`.
+- `ioWeight` (`ints.between 1 10000`, default `1000`): systemd `IOWeight` for `k3s.slice`.
 
 ---
 
@@ -136,3 +138,10 @@ colmena apply
 # Target a specific node
 colmena apply --on worker-agent
 ```
+
+### 3. Installer Images (`netboot` & `kiosk-kexec`)
+
+`nixos/flake.nix` also exports two `netboot-minimal` installer configurations under `nixosConfigurations` (with `aerial.node.bootloader = "none"`, `hardware.enableRedistributableFirmware = true`, and `sshKey` authorized for `root`):
+
+- **`netboot`**: wired-only minimal installer (`networking.wireless.enable = false`, `iwd` and `NetworkManager` disabled) for PXE/netboot provisioning.
+- **`kiosk-kexec`**: wireless-enabled minimal installer (`networking.wireless.enable = true`) for kexec booting kiosk hardware.
