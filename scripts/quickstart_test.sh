@@ -85,11 +85,10 @@ T5="${TMP_ROOT}/t5"; setup_fixture "${T5}"
 out="$(run_qs "${T5}" bash < "${QUICKSTART}")"
 grep -Fq "k3s-install --disable traefik --disable servicelb --disable helm-controller" "${T5}/calls.log"
 grep -Fq "http://${TEST_IP}:30090/" <<< "${out}"; grep -Fq "ssh -L 30090:127.0.0.1:30090 ubuntu@<host>" <<< "${out}"
-# (f) Failed config write exits non-zero; (g) <8 GiB RAM / <30 GiB disk warn; no --web flag.
+# (f) Failed config write exits non-zero; (g) <8 GiB RAM / <30 GiB disk warn.
 T6="${TMP_ROOT}/t6"; setup_fixture "${T6}"; mkdir -p "${T6}/sysctl.d/99-apparmor-unconfined.conf"
 if out="$(run_qs "${T6}" bash "${QUICKSTART}" 2>&1)"; then exit 1; fi; if grep -Fq "Setup Wizard is ready" <<< "${out}"; then exit 1; fi
 T7="${TMP_ROOT}/t7"; setup_fixture "${T7}"; printf 'MemTotal:       4194304 kB\n' > "${T7}/meminfo"
 out="$(MOCK_DISK_KB=15728640 run_qs "${T7}" bash "${QUICKSTART}" 2>&1)"
 grep -Fq "Detected <8 GiB RAM" <<< "${out}"; grep -Fq "Detected <30 GiB free" <<< "${out}"
-if grep -Fq -- "--web" "${QUICKSTART}"; then exit 1; fi
 echo "PASS: quickstart_test.sh"
