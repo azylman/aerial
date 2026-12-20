@@ -362,7 +362,19 @@ describe('wizardStore', () => {
           JSON.stringify({
             mode: 'day2',
             mode_info: { mode: 'day2', has_git_repository: true },
-            cluster: { pods_ready: 5, pods_total: 5 },
+            cluster: {
+              all_ready: true,
+              components: [
+                {
+                  name: 'eri',
+                  namespace: 'default',
+                  present: true,
+                  ready: true,
+                  ready_replicas: 1,
+                  desired_replicas: 1,
+                },
+              ],
+            },
             funnel_fqdn: 'aerial.tailnet.ts.net',
             configured_keys: {
               DISCORD_BOT_TOKEN: true,

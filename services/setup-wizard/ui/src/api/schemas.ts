@@ -7,10 +7,18 @@ export interface ModeInfo {
   infisical_project_slug?: string;
 }
 
+export interface ComponentStatus {
+  name: string;
+  namespace: string;
+  present: boolean;
+  ready: boolean;
+  ready_replicas: number;
+  desired_replicas: number;
+}
+
 export interface ClusterSummary {
-  namespace?: string;
-  pods_ready?: number;
-  pods_total?: number;
+  all_ready: boolean;
+  components: ComponentStatus[];
 }
 
 export interface DiscordBotIdentity {
@@ -411,6 +419,34 @@ export function parseDiscordChannelsResponse(value: unknown): DiscordChannelsRes
   };
 }
 
+function parseComponentStatus(value: unknown): ComponentStatus | undefined {
+  if (!isRecord(value)) return undefined;
+  const name = asString(value['name']);
+  const namespace = asString(value['namespace']);
+  const present = asBoolean(value['present']);
+  const ready = asBoolean(value['ready']);
+  const readyReplicas = asNumber(value['ready_replicas']);
+  const desiredReplicas = asNumber(value['desired_replicas']);
+  if (
+    name === undefined ||
+    namespace === undefined ||
+    present === undefined ||
+    ready === undefined ||
+    readyReplicas === undefined ||
+    desiredReplicas === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    name,
+    namespace,
+    present,
+    ready,
+    ready_replicas: readyReplicas,
+    desired_replicas: desiredReplicas,
+  };
+}
+
 export function parseStatusResponse(value: unknown): StatusResponse {
   if (!isRecord(value)) {
     throw new Error('Invalid status response');
@@ -440,14 +476,19 @@ export function parseStatusResponse(value: unknown): StatusResponse {
 
   if (isRecord(value['cluster'])) {
     const cl = value['cluster'];
-    const summary: ClusterSummary = {};
-    const ns = asString(cl['namespace']);
-    if (ns !== undefined) summary.namespace = ns;
-    const ready = asNumber(cl['pods_ready']);
-    if (ready !== undefined) summary.pods_ready = ready;
-    const total = asNumber(cl['pods_total']);
-    if (total !== undefined) summary.pods_total = total;
-    out.cluster = summary;
+    const components: ComponentStatus[] = [];
+    if (Array.isArray(cl['components'])) {
+      for (const item of cl['components']) {
+        const parsed = parseComponentStatus(item);
+        if (parsed !== undefined) {
+          components.push(parsed);
+        }
+      }
+    }
+    out.cluster = {
+      all_ready: asBoolean(cl['all_ready']) ?? false,
+      components,
+    };
   }
 
   const keys = parseBoolMap(value['configured_keys']);

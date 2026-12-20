@@ -128,11 +128,8 @@ export default function ReadyStep() {
   const channelLabel = normalizedChannelName ? `#${normalizedChannelName}` : '';
   const tz = timezone.trim() || 'America/Los_Angeles';
 
-  const hasClusterCounts = (status?.cluster?.pods_total ?? 0) > 0;
-  const isClusterReady = Boolean(
-    hasClusterCounts && (status?.cluster?.pods_ready ?? 0) >= (status?.cluster?.pods_total ?? 0),
-  );
-  const isServicesStarting = hasClusterCounts && !isClusterReady;
+  const isClusterReady = Boolean(status?.cluster?.all_ready);
+  const isServicesStarting = !isClusterReady;
 
   useEffect(() => {
     return () => {
@@ -201,12 +198,12 @@ export default function ReadyStep() {
       setRoutinesState({ kind: 'active' });
       return;
     }
-    if (!isClusterReady && hasClusterCounts) {
+    if (!isClusterReady) {
       return;
     }
     activatedChannelRef.current = targetChannel;
     void runActivation(targetChannel);
-  }, [hasClusterCounts, isClusterReady, runActivation, targetChannel]);
+  }, [isClusterReady, runActivation, targetChannel]);
 
   async function handleResendIntro(): Promise<void> {
     if (!targetChannel) return;
