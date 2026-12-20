@@ -280,10 +280,32 @@ func TestRunRoutineAutoSeeder_RetriesUntilSuccess(t *testing.T) {
 	haro := &flakyHaro{failFirst: 2}
 	srv := NewServer(Deps{K8s: k8s, Haro: haro})
 
-	srv.runRoutineAutoSeeder(t.Context(), time.Millisecond, 5)
+	srv.runRoutineAutoSeeder(t.Context(), time.Millisecond, 10*time.Millisecond, 5)
 
 	assert.Equal(t, int32(3), haro.calls.Load())
 	assert.Contains(t, k8s.wizardState, seededBuiltinRoutinesKey)
+}
+
+func TestRunRoutineAutoSeeder_CapsBackoffAndRidesOutColdBoot(t *testing.T) {
+	t.Parallel()
+
+	k8s := &fakeK8s{
+		wizardState: map[string][]byte{
+			discordDefaultChannelIDKey: []byte("123456789012345678"),
+		},
+	}
+	haro := &flakyHaro{failFirst: 7}
+	srv := NewServer(Deps{K8s: k8s, Haro: haro})
+
+	start := time.Now()
+	srv.runRoutineAutoSeeder(t.Context(), 5*time.Millisecond, 10*time.Millisecond, 10)
+	elapsed := time.Since(start)
+
+	assert.Equal(t, int32(8), haro.calls.Load())
+	assert.Contains(t, k8s.wizardState, seededBuiltinRoutinesKey)
+	// Without the 10ms cap, 7 retries starting at 5ms would sleep
+	// 5+10+20+40+80+160+320 = 635ms. With the cap it sleeps 5+6*10 = 65ms.
+	assert.Less(t, elapsed, 400*time.Millisecond)
 }
 
 func TestRunRoutineAutoSeeder_ExhaustsRetriesWithoutPanic(t *testing.T) {
@@ -297,7 +319,7 @@ func TestRunRoutineAutoSeeder_ExhaustsRetriesWithoutPanic(t *testing.T) {
 	haro := &flakyHaro{failFirst: 10}
 	srv := NewServer(Deps{K8s: k8s, Haro: haro})
 
-	srv.runRoutineAutoSeeder(t.Context(), time.Millisecond, 3)
+	srv.runRoutineAutoSeeder(t.Context(), time.Millisecond, 10*time.Millisecond, 3)
 
 	assert.Equal(t, int32(3), haro.calls.Load())
 	assert.NotContains(t, k8s.wizardState, seededBuiltinRoutinesKey)
@@ -318,7 +340,7 @@ func TestRunRoutineAutoSeeder_CancelsCleanly(t *testing.T) {
 	doneCh := make(chan struct{})
 	go func() {
 		defer close(doneCh)
-		srv.runRoutineAutoSeeder(ctx, time.Hour, 5)
+		srv.runRoutineAutoSeeder(ctx, time.Hour, time.Hour, 5)
 	}()
 
 	require.Eventually(t, func() bool {
@@ -370,7 +392,7 @@ func TestRunRoutineAutoSeeder_RetriesTransientGitHubReadForTimezone(t *testing.T
 		GitHubAppPrivateKeyPEM:  "fake-pem",
 	})
 
-	srv.runRoutineAutoSeeder(t.Context(), time.Millisecond, 5)
+	srv.runRoutineAutoSeeder(t.Context(), time.Millisecond, 10*time.Millisecond, 5)
 
 	assert.Equal(t, int32(2), gh.calls.Load())
 	assert.Equal(t, 1, haro.seedCalls)
