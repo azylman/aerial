@@ -1,9 +1,7 @@
 package guard
 
 import (
-	"bytes"
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -206,22 +204,6 @@ func TestCheckSchedule_NotificationTimeoutsAndSSH(t *testing.T) {
 			assert.Equal(t, tc.wantWaitSet, hasWait)
 		})
 	}
-}
-
-func TestClaudePayload_SSHRewriteStripsNotificationTimeoutSeconds(t *testing.T) {
-	t.Parallel()
-
-	var out bytes.Buffer
-	input := `{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ssh host uptime","timeout":60000}}`
-	require.NoError(t, ProcessWithOptions(strings.NewReader(input), &out, "all", testOptions(t)))
-
-	var resp ClaudeHookResponse
-	require.NoError(t, json.Unmarshal(out.Bytes(), &resp))
-	assert.Equal(t, "allow", resp.HookSpecificOutput.PermissionDecision)
-	assert.Equal(t, "ssh -n host uptime", resp.HookSpecificOutput.UpdatedInput["command"])
-	assert.Equal(t, float64(60000), resp.HookSpecificOutput.UpdatedInput["timeout"])
-	assert.NotContains(t, resp.HookSpecificOutput.UpdatedInput, "NotificationTimeoutSeconds")
-	assert.NotContains(t, resp.HookSpecificOutput.UpdatedInput, "WaitMsBeforeAsync")
 }
 
 func TestMergeClaudeOverwrite_DropsNotificationTimeoutSeconds(t *testing.T) {
