@@ -47,7 +47,7 @@ install_macos() {
     if [[ "${version}" == "latest" ]]; then
       local feed_url="${AERIAL_RELEASES_FEED_URL:-https://github.com/azylman/aerial/releases.atom}"
       local resolved_version
-      resolved_version="$(resolve_desktop_release_tag "$(curl -fsSL -H "Accept: application/atom+xml" "${feed_url}")")"
+      resolved_version="$(resolve_desktop_release_tag "$(curl --proto '=https' --tlsv1.2 -fsSL -H "Accept: application/atom+xml" "${feed_url}")")"
       [[ -n "${resolved_version}" ]] || { echo "no published desktop release found at ${feed_url}" >&2; return 1; }
       base_url="https://github.com/azylman/aerial/releases/download/${resolved_version}"
     else
@@ -56,18 +56,32 @@ install_macos() {
   fi
   local work_dir archive="Aerial-macos-${arch}.tar.gz"
   work_dir="$(mktemp -d)"; trap 'rm -rf "${work_dir}"' RETURN
-  curl -fsSL "${base_url}/${archive}" -o "${work_dir}/${archive}"
-  curl -fsSL "${base_url}/SHA256SUMS" -o "${work_dir}/SHA256SUMS"
+  curl --proto '=https' --tlsv1.2 -fsSL "${base_url}/${archive}" -o "${work_dir}/${archive}"
+  curl --proto '=https' --tlsv1.2 -fsSL "${base_url}/SHA256SUMS" -o "${work_dir}/SHA256SUMS"
   local expected
   expected="$(awk -v f="${archive}" '$2 == f {print $1}' "${work_dir}/SHA256SUMS")"
   [[ -n "${expected}" ]] || { echo "checksum entry missing for ${archive}" >&2; return 1; }
   echo "${expected}  ${work_dir}/${archive}" | shasum -a 256 -c -
-  local install_dir="${AERIAL_INSTALL_DIR:-/Applications}"; local app_dir="${install_dir}/Aerial.app"
-  mkdir -p "${install_dir}"; rm -rf "${app_dir}"; tar -xzf "${work_dir}/${archive}" -C "${install_dir}"
-  xattr -cr "${app_dir}"
-  codesign --force --sign - --entitlements "${app_dir}/Contents/Resources/entitlements-limactl.plist" \
-    "${app_dir}/Contents/Resources/lima/bin/limactl"
-  codesign --force --sign - "${app_dir}"
+  local install_dir="${AERIAL_INSTALL_DIR:-/Applications}" stage_dir backup_dir=""
+  local app_dir="${install_dir}/Aerial.app"
+  mkdir -p "${install_dir}"
+  stage_dir="$(mktemp -d "${install_dir}/.aerial-app.XXXXXX")"
+  if ! tar -xzf "${work_dir}/${archive}" -C "${stage_dir}" || [[ ! -d "${stage_dir}/Aerial.app" ]]; then
+    rm -rf "${stage_dir}"; echo "failed to extract Aerial.app from ${archive}" >&2; return 1
+  fi
+  if [[ -e "${app_dir}" ]]; then
+    backup_dir="${install_dir}/.Aerial.app.backup.$$"; rm -rf "${backup_dir}"; mv "${app_dir}" "${backup_dir}"
+  fi
+  if mv "${stage_dir}/Aerial.app" "${app_dir}" &&
+    xattr -cr "${app_dir}" &&
+    codesign --force --sign - --entitlements "${app_dir}/Contents/Resources/entitlements-limactl.plist" \
+      "${app_dir}/Contents/Resources/lima/bin/limactl" &&
+    codesign --force --sign - "${app_dir}"; then
+    rm -rf "${stage_dir}"; [[ -z "${backup_dir}" ]] || rm -rf "${backup_dir}"
+  else
+    rm -rf "${app_dir}" "${stage_dir}"; [[ -z "${backup_dir}" ]] || mv "${backup_dir}" "${app_dir}"
+    echo "failed to install Aerial.app to ${app_dir}" >&2; return 1
+  fi
   [[ -n "${AERIAL_SKIP_OPEN:-}" ]] || open "${app_dir}"
   printf 'Installed Aerial.app to %s\nNext steps:\n' "${app_dir}"
   printf '  1. Click Start in Aerial to boot the local cluster.\n'

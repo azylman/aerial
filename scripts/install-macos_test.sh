@@ -20,7 +20,7 @@ setup_fixture() {
 #!/usr/bin/env bash
 out=""; url=""
 while [[ \$# -gt 0 ]]; do
-  case "\$1" in -o) out="\$2"; shift 2;; -H) shift 2;; -*) shift;; *) url="\$1"; shift;; esac
+  case "\$1" in -o) out="\$2"; shift 2;; -H|--proto) echo "flag:\$1=\$2" >> "${dir}/curl_args.log"; shift 2;; --tlsv1.2) echo "flag:\$1" >> "${dir}/curl_args.log"; shift;; -*) shift;; *) url="\$1"; shift;; esac
 done
 echo "\${url}" >> "${dir}/curl_urls.log"
 if [[ -n "\${AERIAL_RELEASES_FEED_URL:-}" && "\${url}" == "\${AERIAL_RELEASES_FEED_URL}" ]]; then cat "${dir}/releases.atom"; exit 0; fi
@@ -41,8 +41,8 @@ grep -q "^codesign --force --sign - --entitlements .*entitlements-limactl.plist 
 grep -q "^codesign --force --sign - ${T1}/apps/Aerial.app$" "${T1}/calls.log"
 grep -q "^open ${T1}/apps/Aerial.app$" "${T1}/calls.log"
 grep -q "${T1}/apps/Aerial.app" <<< "${out}"
-grep -q "http://127.0.0.1:30090/setup" <<< "${out}"
-grep -q "http://127.0.0.1:30080/console/" <<< "${out}"
+grep -q "^flag:--proto==https$" "${T1}/curl_args.log"; grep -q "^flag:--tlsv1.2$" "${T1}/curl_args.log"
+grep -q "http://127.0.0.1:30090/setup" <<< "${out}"; grep -q "http://127.0.0.1:30080/console/" <<< "${out}"
 
 # 2. Reject macOS < 13.5 without side effects.
 T2="${TMP_ROOT}/t2"; setup_fixture "${T2}"
@@ -63,8 +63,8 @@ if PATH="${T4}/bin:${PATH}" AERIAL_RELEASE_URL="https://example.test" AERIAL_INS
 T5="${TMP_ROOT}/t5"; setup_fixture "${T5}"; touch "${T5}/rosetta"
 printf '<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>tag:github.com,2008:Repository/1348066760/vm/v0.1.0</id></entry><entry><id>tag:github.com,2008:Repository/1348066760/desktop/v0.2.0-rc.1</id></entry><entry><id>tag:github.com,2008:Repository/1348066760/desktop/v0.1.0</id></entry><entry><id>tag:github.com,2008:Repository/1348066760/desktop-20261209-191529</id></entry></feed>\n' > "${T5}/releases.atom"
 out="$(PATH="${T5}/bin:${PATH}" AERIAL_RELEASES_FEED_URL="https://github.example.test/releases.atom" AERIAL_INSTALL_DIR="${T5}/apps" AERIAL_ROSETTA_PATH="${T5}/rosetta" AERIAL_SKIP_OPEN=1 bash "${INSTALLER}" --version latest)"
-grep -q "http://127.0.0.1:30090/setup" <<< "${out}"
-grep -q "http://127.0.0.1:30080/console/" <<< "${out}"
+grep -q "^flag:--proto==https$" "${T5}/curl_args.log"; grep -q "^flag:--tlsv1.2$" "${T5}/curl_args.log"
+grep -q "http://127.0.0.1:30090/setup" <<< "${out}"; grep -q "http://127.0.0.1:30080/console/" <<< "${out}"
 grep -q "^https://github.example.test/releases.atom$" "${T5}/curl_urls.log"
 grep -q "^https://github.com/azylman/aerial/releases/download/desktop/v0.1.0/Aerial-macos-arm64.tar.gz$" "${T5}/curl_urls.log"
 grep -q "^https://github.com/azylman/aerial/releases/download/desktop/v0.1.0/SHA256SUMS$" "${T5}/curl_urls.log"
@@ -87,10 +87,13 @@ printf '<feed><entry><id>tag:github.com,2008:Repository/1348066760/vm/v0.1.0</id
 if err="$(PATH="${T8}/bin:${PATH}" AERIAL_RELEASES_FEED_URL="https://github.example.test/releases.atom" AERIAL_INSTALL_DIR="${T8}/apps" AERIAL_ROSETTA_PATH="${T8}/rosetta" bash "${INSTALLER}" --version latest 2>&1)"; then exit 1; fi
 grep -q "no published desktop release found" <<< "${err}"; [[ ! -e "${T8}/calls.log" && ! -e "${T8}/apps/Aerial.app" ]]
 
-# 9. Running via piped stdin (curl ... | bash) where BASH_SOURCE is unset succeeds.
+# 9. Piped stdin succeeds; 10. Existing Aerial.app preserved when codesign fails.
 T9="${TMP_ROOT}/t9"; setup_fixture "${T9}"; touch "${T9}/rosetta"
 out="$(PATH="${T9}/bin:${PATH}" AERIAL_RELEASE_URL="https://example.test" AERIAL_INSTALL_DIR="${T9}/apps" AERIAL_ROSETTA_PATH="${T9}/rosetta" AERIAL_SKIP_OPEN=1 bash < "${INSTALLER}")"
-grep -q "^xattr -cr ${T9}/apps/Aerial.app$" "${T9}/calls.log"
-grep -q "http://127.0.0.1:30090/setup" <<< "${out}"
+grep -q "^xattr -cr ${T9}/apps/Aerial.app$" "${T9}/calls.log"; grep -q "http://127.0.0.1:30090/setup" <<< "${out}"
+T10="${TMP_ROOT}/t10"; setup_fixture "${T10}"; touch "${T10}/rosetta"; mkdir -p "${T10}/apps/Aerial.app"; echo "old" > "${T10}/apps/Aerial.app/marker"
+printf '#!/usr/bin/env bash\nexit 1\n' > "${T10}/bin/codesign"; chmod +x "${T10}/bin/codesign"
+if PATH="${T10}/bin:${PATH}" AERIAL_RELEASE_URL="https://example.test" AERIAL_INSTALL_DIR="${T10}/apps" AERIAL_ROSETTA_PATH="${T10}/rosetta" AERIAL_SKIP_OPEN=1 bash "${INSTALLER}" 2>/dev/null; then exit 1; fi
+[[ "$(cat "${T10}/apps/Aerial.app/marker")" == "old" ]]
 
 echo "PASS: install-macos_test.sh"

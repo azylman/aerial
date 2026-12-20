@@ -58,6 +58,19 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    boot.kernelModules = [ "bfq" ];
+    services.udev.extraRules = ''
+      ACTION=="add|change", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd[a-z]*|nvme[0-9]*n[0-9]*", ATTR{queue/scheduler}="bfq"
+      ACTION=="add|change", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd[a-z]*|nvme[0-9]*n[0-9]*", ATTR{queue/rotational}=="0", ATTR{queue/iosched/slice_idle}="0"
+    '';
+
+    systemd.tmpfiles.rules = [
+      "d /var/lib/aerial 0755 root root -"
+      "d /var/lib/aerial/brain-data 0755 1000 1000 -"
+      "d /var/lib/aerial/ci-cache 0755 1000 1000 -"
+      "d /var/lib/aerial/codex-auth 0755 1000 1000 -"
+    ];
+
     systemd.slices.k3s.sliceConfig = {
       CPUWeight = cfg.cpuWeight;
       IOWeight = cfg.ioWeight;
@@ -83,7 +96,11 @@ in
       serverAddr = if cfg.role == "agent" then cfg.serverAddr else "";
       tokenFile = cfg.tokenFile;
       extraFlags = lib.concatStringsSep " " (
-        (lib.optional (cfg.role == "server") "--disable=traefik")
+        (lib.optionals (cfg.role == "server") [
+          "--disable=traefik"
+          "--disable=servicelb"
+          "--disable=helm-controller"
+        ])
         ++ (lib.optional (cfg.role == "server" && cfg.embeddedRegistry) "--embedded-registry")
         ++ (map (l: "--node-label ${l}") cfg.nodeLabels)
         ++ (map (t: "--node-taint ${t}") cfg.nodeTaints)
