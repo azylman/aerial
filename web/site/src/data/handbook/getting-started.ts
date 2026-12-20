@@ -110,13 +110,12 @@ export const GETTING_STARTED_CATEGORY: HandbookCategory = {
           title: 'Local VM installers (macOS, Windows, Linux)',
           lead: 'Install Aerial locally on macOS, Windows, or Linux with a single command.',
           paragraphs: [
-            'The local installers bundle a pre-configured Kubernetes VM so you can run Aerial on your own machine without provisioning a separate server.',
-            'On macOS and Windows, the installer opens the Aerial desktop app automatically. Click Start to boot the local cluster, then open http://127.0.0.1:30090/setup.',
+            'The local installers run Aerial in a lightweight Kubernetes VM on your own machine—no separate server needed. On macOS and Windows, the installer launches the Aerial desktop app, which boots the local cluster and opens the Setup Wizard automatically.',
           ],
           bullets: [
-            'macOS: macOS 13.5+ on Apple Silicon or Intel (installs Rosetta automatically if needed).',
-            'Windows: Windows 10 (Build 19041+) or Windows 11 x64 with Store WSL2 (Windows ARM64 is not supported).',
-            'Linux: x86_64 or arm64 with KVM, QEMU, and SSH. Installs the headless `aerial` CLI; run `aerial up` to start and `aerial service install` to auto-start on boot.',
+            'macOS: macOS 13.5+ (Apple Silicon or Intel).',
+            'Windows: Windows 10/11 x64 with WSL2 (ARM64 is not supported).',
+            'Linux: Installs the headless `aerial` CLI; run `aerial up` to start and follow the printed Setup Wizard URL (run `aerial service install` to auto-start on boot).',
           ],
           codeSnippets: [
             {
@@ -136,7 +135,7 @@ aerial up`,
             },
           ],
           checkpoint:
-            'The local cluster boots and the Setup Wizard loads at http://127.0.0.1:30090/setup.',
+            'The local cluster boots and the Setup Wizard opens in your browser.',
         },
         {
           id: 'single-node-install',
