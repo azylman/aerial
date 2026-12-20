@@ -308,6 +308,7 @@ func TestRenderXAddon_MultiAccount(t *testing.T) {
 	var parsed struct {
 		CallbackBaseURL string `yaml:"callback_base_url"`
 		Providers       map[string]struct {
+			UpstreamURL     string `yaml:"upstream_url"`
 			AuthType        string `yaml:"auth_type"`
 			ClientID        string `yaml:"client_id"`
 			ClientSecretEnv string `yaml:"client_secret_env"`
@@ -319,6 +320,7 @@ func TestRenderXAddon_MultiAccount(t *testing.T) {
 	require.NoError(t, yaml.Unmarshal([]byte(got.Files["services/egress-proxy/oauth.yaml"]), &parsed))
 	assert.Equal(t, "https://oauth.example.com", parsed.CallbackBaseURL)
 	require.Contains(t, parsed.Providers, "x")
+	assert.Equal(t, "https://api.x.com", parsed.Providers["x"].UpstreamURL)
 	assert.Equal(t, "oauth2", parsed.Providers["x"].AuthType)
 	assert.Equal(t, "x-client-123", parsed.Providers["x"].ClientID)
 	assert.Equal(t, []string{"tweet.read", "tweet.write"}, parsed.Providers["x"].Accounts["bot"].Scopes)
@@ -428,7 +430,7 @@ func TestRenderCloudflareAddon(t *testing.T) {
 	got := addons.RenderCloudflareAddon()
 	assert.Contains(t, got.Files["services/egress-proxy/oauth.yaml"], "static_token_env: CLOUDFLARE_MCP_TOKEN")
 	assert.Equal(t, []string{"CLOUDFLARE_MCP_TOKEN"}, got.SecretKeys)
-	assert.Equal(t, map[string]string{"cloudflare": "http://egress-proxy.aerial:4029/internal/oauth-mcp/cloudflare/mcp"}, got.MCPServers)
+	assert.Equal(t, map[string]string{"cloudflare": "http://egress-proxy.aerial:4029/internal/oauth-mcp/cloudflare/"}, got.MCPServers)
 }
 
 func TestMergeOAuthYAML_PreservesExistingAndMergesXAndCloudflare(t *testing.T) {

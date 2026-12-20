@@ -805,11 +805,12 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		adminUser = prefetched.botOwnerID
 	}
 	cfgPatch := harness.BootstrapConfigPatch{
-		GitHubAppID:          prParams.AppID,
-		GitHubInstallationID: prParams.InstallationID,
-		Timezone:             req.Timezone,
-		AdminUser:            adminUser,
-		SystemChannel:        prefetched.systemChannel,
+		GitHubAppID:              prParams.AppID,
+		GitHubInstallationID:     prParams.InstallationID,
+		Timezone:                 req.Timezone,
+		AdminUser:                adminUser,
+		SystemChannel:            prefetched.systemChannel,
+		EnabledCredentialEngines: s.savedCredentialEngines(r.Context()),
 	}
 	if err := s.openBootstrapConfigPR(r.Context(), prParams, prOpts, ruleContent, cfgPatch, req.SystemChannelID, prefetched, resp); err != nil {
 		writeError(w, http.StatusBadGateway, err)

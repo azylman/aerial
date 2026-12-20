@@ -265,6 +265,24 @@ func (s *Server) engineSecretExists(ctx context.Context, secretKey string) bool 
 	return false
 }
 
+func (s *Server) savedCredentialEngines(ctx context.Context) []string {
+	candidates := []struct {
+		engine    string
+		secretKey string
+	}{
+		{engine: "agy", secretKey: "ANTIGRAVITY_OAUTH_TOKEN"},
+		{engine: "codex", secretKey: "CODEX_AUTH_JSON"},
+		{engine: "muse", secretKey: "MUSE_AUTH_JSON"},
+	}
+	var enabled []string
+	for _, c := range candidates {
+		if s.engineSecretExists(ctx, c.secretKey) {
+			enabled = append(enabled, c.engine)
+		}
+	}
+	return enabled
+}
+
 func sessionViewMap(v clilogin.SessionView) map[string]any {
 	m := map[string]any{
 		"id":         v.ID,

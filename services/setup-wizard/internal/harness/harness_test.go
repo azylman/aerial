@@ -249,6 +249,31 @@ func TestMergeBootstrapConfigYAML_CredentialSources(t *testing.T) {
 	}
 }
 
+func TestMergeBootstrapConfigYAML_EnabledCredentialEngines(t *testing.T) {
+	t.Parallel()
+
+	got, changed, err := MergeBootstrapConfigYAML("", BootstrapConfigPatch{
+		Timezone:                 "America/Los_Angeles",
+		EnabledCredentialEngines: []string{"agy", "CODEX", "muse"},
+	})
+	require.NoError(t, err)
+	require.True(t, changed)
+
+	var parsed struct {
+		CredentialSources map[string]struct {
+			Path     string `yaml:"path"`
+			Disabled bool   `yaml:"disabled"`
+		} `yaml:"credential_sources"`
+	}
+	require.NoError(t, yaml.Unmarshal([]byte(got), &parsed))
+	assert.Equal(t, "/local/auth/antigravity-oauth-token", parsed.CredentialSources["oauth"].Path)
+	assert.False(t, parsed.CredentialSources["oauth"].Disabled)
+	assert.Equal(t, "/local/auth/codex-auth.json", parsed.CredentialSources["codex"].Path)
+	assert.False(t, parsed.CredentialSources["codex"].Disabled)
+	assert.Equal(t, "/local/auth/muse-auth.json", parsed.CredentialSources["muse"].Path)
+	assert.False(t, parsed.CredentialSources["muse"].Disabled)
+}
+
 func TestMergeBootstrapConfigYAML(t *testing.T) {
 	t.Parallel()
 
