@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/samber/oops"
@@ -370,6 +371,7 @@ func TestServer_TestTurn(t *testing.T) {
 						assert.Contains(t, promptText, "pirate")
 						assert.Contains(t, promptText, "rules/persona/01-persona.md")
 						assert.Contains(t, promptText, "config.yaml")
+						assert.NotContains(t, strings.ToLower(promptText), "unsolicited")
 						assert.NotEmpty(t, gotReq["timestamp"])
 					}
 					w.Header().Set("Content-Type", "application/json")
