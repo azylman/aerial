@@ -7,7 +7,7 @@ import {
   SkillEvalSection,
 } from './SkillEvalSection';
 import { SecuritySection, SECURITY_PILLARS } from './SecuritySection';
-import { TechStackSection, TECH_STACK_LAYERS } from './TechStackSection';
+import { TechStackSection } from './TechStackSection';
 import { ComparisonMatrix } from './ComparisonMatrix';
 import {
   ALERT_ICON,
@@ -70,8 +70,6 @@ export {
   SKILL_CATEGORIES,
   SecuritySection,
   SECURITY_PILLARS,
-  TechStackSection,
-  TECH_STACK_LAYERS,
   ComparisonMatrix,
   QuickstartSteps,
   UseCaseGallery,
