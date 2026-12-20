@@ -211,6 +211,7 @@ bazel build //web/site:dist`,
           paragraphs: [
             'Store all non-secret settings in `config.yaml` and `services/**/*.yaml` inside your private config repository. Never add ad-hoc environment variables for operational flags.',
             'Store all API tokens, bot credentials, and database passwords in Infisical. External Secrets Operator syncs those secrets into scoped per-service Kubernetes Secrets.',
+            '`./scripts/quickstart.sh` targets Linux (`x86_64`/`amd64` or `aarch64`/`arm64`) with `k3s >= 1.35` (required for `ImageVolume`), writes AppArmor (`99-apparmor-unconfined.conf`) and inotify (`99-aerial-inotify.conf`) sysctls plus containerd (`10-discard-unpacked.toml`) and kubelet (`10-parallel-pulls.conf`) drop-ins, and creates `/var/lib/aerial/{brain-data,ci-cache,codex-auth}` owned by `1000:1000`.',
           ],
           tables: [
             {
@@ -220,6 +221,11 @@ bazel build //web/site:dist`,
                   '`KUBECONFIG`, `AERIAL_BOOTSTRAP_MANIFESTS`, `AERIAL_WAIT_TIMEOUT`',
                   'Optional quickstart env vars',
                   'Customize kubeconfig path, Setup Wizard manifest source, and rollout timeout.',
+                ],
+                [
+                  '`AERIAL_DATA_DIR`, `AERIAL_SYSCTL_DIR`, `AERIAL_K3S_AGENT_DIR`',
+                  'Optional quickstart path overrides',
+                  'Override `/var/lib/aerial`, `/etc/sysctl.d`, and `/var/lib/rancher/k3s/agent` directories used by `quickstart.sh`.',
                 ],
                 [
                   '`ATLAS_DEV_URL`',
