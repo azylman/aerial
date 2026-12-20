@@ -90,9 +90,9 @@ var ErrInvalidEvent = errors.New("invalid restate event")
 
 // IsTerminal reports whether err can never succeed on retry: an invalid
 // payload, a Restate terminal invocation error, or a 4xx ingress rejection
-// other than 408 Request Timeout and 429 Too Many Requests. Transport
-// failures, 5xx, non-JSON error responses, and an unconfigured client are
-// retryable.
+// other than 408 Request Timeout, 429 Too Many Requests, and 404 responses
+// reporting an unregistered service during cold boot. Transport failures,
+// 5xx, non-JSON error responses, and an unconfigured client are retryable.
 func IsTerminal(err error) bool {
 	if errors.Is(err, ErrInvalidEvent) || restate.IsTerminalError(err) {
 		return true
@@ -105,6 +105,12 @@ func IsTerminal(err error) bool {
 	switch code {
 	case http.StatusRequestTimeout, http.StatusTooManyRequests:
 		return false
+	case http.StatusNotFound:
+		msg := strings.ToLower(ie.Error())
+		if strings.Contains(msg, "service ") && strings.Contains(msg, "not found") && !strings.Contains(msg, "handler ") {
+			return false
+		}
+		return true
 	default:
 		return code >= 400 && code < 500
 	}
