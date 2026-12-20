@@ -28,6 +28,7 @@ type fakeProcess struct {
 
 	mu       sync.Mutex
 	stdinBuf bytes.Buffer
+	writes   []string
 	stdinErr error
 	killErr  error
 	killed   bool
@@ -56,6 +57,7 @@ func (p *fakeProcess) WriteStdin(data []byte) error {
 	cb := p.onStdin
 	if err == nil {
 		_, _ = p.stdinBuf.Write(data)
+		p.writes = append(p.writes, string(data))
 	}
 	p.mu.Unlock()
 	if err != nil {
@@ -111,6 +113,14 @@ func (p *fakeProcess) stdinText() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.stdinBuf.String()
+}
+
+func (p *fakeProcess) stdinWrites() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([]string, len(p.writes))
+	copy(out, p.writes)
+	return out
 }
 
 type fakeRunner struct {
@@ -227,7 +237,10 @@ func TestManager_AgyFlow_PersistsAndCleansTempHome(t *testing.T) {
 			assert.NoError(t, err)
 			assert.Equal(t, os.FileMode(0o700), info.Mode().Perm())
 
-			proc.onStdin = func(_ []byte) {
+			proc.onStdin = func(data []byte) {
+				if !bytes.HasSuffix(data, []byte("\r")) {
+					return
+				}
 				assert.NoError(t, os.MkdirAll(filepath.Dir(spec.TokenFile), 0o700))
 				assert.NoError(t, os.WriteFile(spec.TokenFile, []byte("agy-secret-token-xyz\n"), 0o600))
 				proc.finish(nil)
@@ -272,6 +285,7 @@ func TestManager_AgyFlow_PersistsAndCleansTempHome(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, StatusCompleting, submitted.Status)
 	assert.Equal(t, "auth-code-999\r", proc.stdinText())
+	assert.Equal(t, []string{"auth-code-999", "\r"}, proc.stdinWrites())
 
 	require.Eventually(t, func() bool {
 		v, getErr := mgr.Get(view.ID)
@@ -301,7 +315,10 @@ func TestManager_ClaudeFlow_ExtractsStdoutToken(t *testing.T) {
 	proc := newFakeProcess()
 	runner := &fakeRunner{
 		startFn: func(_ context.Context, _ CommandSpec) (Process, error) {
-			proc.onStdin = func(_ []byte) {
+			proc.onStdin = func(data []byte) {
+				if !bytes.HasSuffix(data, []byte("\r")) {
+					return
+				}
 				_, writeErr := io.WriteString(proc.stdoutW, "Success! Your token is sk-ant-oat01-superSecretToken_99\n")
 				assert.NoError(t, writeErr)
 				proc.finish(nil)
@@ -335,6 +352,7 @@ func TestManager_ClaudeFlow_ExtractsStdoutToken(t *testing.T) {
 	_, err = mgr.SubmitCode(view.ID, "code-123")
 	require.NoError(t, err)
 	assert.Equal(t, "code-123\r", proc.stdinText())
+	assert.Equal(t, []string{"code-123", "\r"}, proc.stdinWrites())
 
 	require.Eventually(t, func() bool {
 		v, getErr := mgr.Get(view.ID)
@@ -1127,4 +1145,53 @@ func TestAppendBounded(t *testing.T) {
 		lines = appendBounded(lines, "line", maxOutputTail)
 	}
 	assert.Len(t, lines, maxOutputTail)
+}
+
+func TestWriteSubmittedCode_NonPTYAndPTYBranches(t *testing.T) {
+	t.Parallel()
+
+	t.Run("non-pty writes single newline chunk", func(t *testing.T) {
+		t.Parallel()
+		proc := newFakeProcess()
+		mgr := NewManager(&fakeRunner{}, WithPTYSubmitDelay(0))
+		sess := &session{spec: CommandSpec{UsePTY: false}, proc: proc, done: t.Context().Done()}
+		require.NoError(t, mgr.writeSubmittedCode(sess, "s1", "abc"))
+		assert.Equal(t, []string{"abc\n"}, proc.stdinWrites())
+	})
+
+	t.Run("non-pty propagates write error", func(t *testing.T) {
+		t.Parallel()
+		proc := newFakeProcess()
+		proc.stdinErr = errors.New("broken pipe")
+		mgr := NewManager(&fakeRunner{})
+		sess := &session{spec: CommandSpec{UsePTY: false}, proc: proc, done: t.Context().Done()}
+		err := mgr.writeSubmittedCode(sess, "s2", "abc")
+		assert.ErrorContains(t, err, "submit authorization code")
+	})
+
+	t.Run("pty cancels during enter delay", func(t *testing.T) {
+		t.Parallel()
+		proc := newFakeProcess()
+		ctx, cancel := context.WithCancel(t.Context())
+		proc.onStdin = func(_ []byte) { cancel() }
+		mgr := NewManager(&fakeRunner{}, WithPTYSubmitDelay(time.Second))
+		sess := &session{spec: CommandSpec{UsePTY: true}, proc: proc, done: ctx.Done()}
+		err := mgr.writeSubmittedCode(sess, "s3", "abc")
+		assert.ErrorIs(t, err, ErrSessionNotActive)
+		assert.Equal(t, []string{"abc"}, proc.stdinWrites())
+	})
+
+	t.Run("pty propagates enter write error", func(t *testing.T) {
+		t.Parallel()
+		proc := newFakeProcess()
+		proc.onStdin = func(_ []byte) {
+			proc.mu.Lock()
+			proc.stdinErr = errors.New("closed")
+			proc.mu.Unlock()
+		}
+		mgr := NewManager(&fakeRunner{}, WithPTYSubmitDelay(0))
+		sess := &session{spec: CommandSpec{UsePTY: true}, proc: proc, done: t.Context().Done()}
+		err := mgr.writeSubmittedCode(sess, "s4", "abc")
+		assert.ErrorContains(t, err, "submit authorization code enter")
+	})
 }
