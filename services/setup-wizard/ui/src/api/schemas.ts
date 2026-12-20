@@ -643,7 +643,10 @@ export function parseEnginesResponse(value: unknown): EnginesResponse {
     const id = asString(item['id']);
     if (!id) continue;
     const authModes = asStringArray(item['auth_modes']);
-    const supportsCli = authModes.includes('oauth') || Boolean(asBoolean(item['supports_cli_login']));
+    const supportsCli =
+      authModes.includes('oauth') ||
+      authModes.includes('device_code') ||
+      Boolean(asBoolean(item['supports_cli_login']));
     const info: EngineInfo = {
       id,
       display_name: asString(item['display_name']) ?? id,

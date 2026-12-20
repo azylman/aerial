@@ -435,7 +435,9 @@ export default function EnginesStep() {
   const selectedEngine = engines.find((e) => e.id === selectedEngineId) ?? engines[0] ?? null;
   const supportsBrowserLogin = Boolean(
     selectedEngine &&
-      (selectedEngine.supports_cli_login || selectedEngine.auth_modes.includes('oauth')),
+      (selectedEngine.supports_cli_login ||
+        selectedEngine.auth_modes.includes('oauth') ||
+        selectedEngine.auth_modes.includes('device_code')),
   );
   const isLoginInProgress = Boolean(
     selectedEngine &&
@@ -597,7 +599,10 @@ export default function EnginesStep() {
                 Boolean(signedInEngines[engine.id]) ||
                 engine.secret_keys.some((k) => Boolean(status?.configured_keys?.[k]));
               const isSelected = selectedEngine?.id === engine.id;
-              const hasOAuth = engine.supports_cli_login || engine.auth_modes.includes('oauth');
+              const hasOAuth =
+                engine.supports_cli_login ||
+                engine.auth_modes.includes('oauth') ||
+                engine.auth_modes.includes('device_code');
 
               return (
                 <button

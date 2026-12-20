@@ -80,11 +80,10 @@ var supportedEngines = []EngineSpec{
 		DisplayName:  "OpenAI Codex",
 		AuthModes:    []string{"device_code"},
 		SecretKeys:   []string{"CODEX_AUTH_JSON"},
-		DefaultModel: "gpt-5.4",
+		DefaultModel: "gpt-6-luna",
 		Models: []ModelOption{
-			{ID: "gpt-5.4", DisplayName: "GPT-5.4"},
-			{ID: "gpt-5.4-mini", DisplayName: "GPT-5.4 Mini"},
-			{ID: "o3", DisplayName: "o3"},
+			{ID: "gpt-6-luna", DisplayName: "GPT-6 Luna"},
+			{ID: "gpt-5.6-luna", DisplayName: "GPT-5.6 Luna"},
 		},
 	},
 	{

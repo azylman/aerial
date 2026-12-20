@@ -133,7 +133,7 @@ func TestMergeConfigYAML_CredentialSources(t *testing.T) {
 		{
 			name:   "codex enables codex path and disables oauth and muse",
 			engine: "codex",
-			model:  "gpt-5.4",
+			model:  "gpt-6-luna",
 			want: map[string]wantSource{
 				"oauth": {disabled: true},
 				"codex": {path: "/local/auth/codex-auth.json"},
@@ -158,7 +158,7 @@ func TestMergeConfigYAML_CredentialSources(t *testing.T) {
 				"  codex:\n" +
 				"    disabled: true\n",
 			engine: "codex",
-			model:  "gpt-5.4",
+			model:  "gpt-6-luna",
 			want: map[string]wantSource{
 				"oauth": {path: "/custom/oauth-token"},
 				"codex": {path: "/local/auth/codex-auth.json"},
@@ -631,7 +631,7 @@ func TestMergeEngineConfigYAML_PreserveDefaultWhenSetDefaultFalse(t *testing.T) 
 	t.Parallel()
 
 	existing := "engine: claude\nmodel: claude-sonnet-4-6\ncredential_sources:\n  oauth:\n    path: /local/auth/antigravity-oauth-token\n  codex:\n    disabled: true\n  muse:\n    disabled: true\n"
-	merged, err := MergeEngineConfigYAML(existing, "codex", "gpt-5.4", false)
+	merged, err := MergeEngineConfigYAML(existing, "codex", "gpt-6-luna", false)
 	require.NoError(t, err)
 
 	var parsed struct {
