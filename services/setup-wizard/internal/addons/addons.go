@@ -308,7 +308,7 @@ func RenderXAddon(cfg XAddonConfig) (RenderedAddon, error) {
 		CallbackBaseURL: baseURL,
 		Providers: map[string]xYAMLProvider{
 			"x": {
-				UpstreamURL:     "https://api.x.com/2/mcp",
+				UpstreamURL:     "https://api.x.com",
 				AuthType:        "oauth2",
 				AuthURL:         "https://x.com/i/oauth2/authorize",
 				TokenURL:        "https://api.x.com/2/oauth2/token",
@@ -366,7 +366,7 @@ func RenderCloudflareAddon() RenderedAddon {
 		},
 		SecretKeys: []string{"CLOUDFLARE_MCP_TOKEN"},
 		MCPServers: map[string]string{
-			"cloudflare": "http://egress-proxy.aerial:4029/internal/oauth-mcp/cloudflare/mcp",
+			"cloudflare": "http://egress-proxy.aerial:4029/internal/oauth-mcp/cloudflare/",
 		},
 	}
 }

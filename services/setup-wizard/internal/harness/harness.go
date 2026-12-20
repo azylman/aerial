@@ -311,7 +311,7 @@ var canonicalCredentialSources = []credentialSourceSpec{
 	{key: engineMuse, engine: engineMuse, path: authMusePath},
 }
 
-func ensureCredentialSources(doc map[string]any, selectedEngine string) {
+func ensureCredentialSources(doc map[string]any, selectedEngine string, extraEnabled ...string) {
 	selected := strings.ToLower(strings.TrimSpace(selectedEngine))
 	cs, ok := doc["credential_sources"].(map[string]any)
 	if !ok || cs == nil {
@@ -323,7 +323,10 @@ func ensureCredentialSources(doc map[string]any, selectedEngine string) {
 		if !ok || entry == nil {
 			entry = map[string]any{}
 		}
-		if selected == spec.engine {
+		enabled := selected == spec.engine || slices.ContainsFunc(extraEnabled, func(e string) bool {
+			return strings.EqualFold(strings.TrimSpace(e), spec.engine)
+		})
+		if enabled {
 			entry["path"] = spec.path
 			delete(entry, "disabled")
 			cs[spec.key] = entry
@@ -341,11 +344,12 @@ func ensureCredentialSources(doc map[string]any, selectedEngine string) {
 
 // BootstrapConfigPatch describes First-Boot fields to merge into config.yaml.
 type BootstrapConfigPatch struct {
-	GitHubAppID          int64
-	GitHubInstallationID int64
-	Timezone             string
-	AdminUser            string
-	SystemChannel        string
+	GitHubAppID              int64
+	GitHubInstallationID     int64
+	Timezone                 string
+	AdminUser                string
+	SystemChannel            string
+	EnabledCredentialEngines []string
 }
 
 // MergeBootstrapConfigYAML merges GitHub App credentials, timezone, admin_users,
@@ -415,7 +419,7 @@ func MergeBootstrapConfigYAML(existingYAML string, opts BootstrapConfigPatch) (s
 	if s, ok := doc["engine"].(string); ok {
 		existingEngine = s
 	}
-	ensureCredentialSources(doc, existingEngine)
+	ensureCredentialSources(doc, existingEngine, opts.EnabledCredentialEngines...)
 	raw, err := yaml.Marshal(doc)
 	if err != nil {
 		return "", false, oops.In(errDomain).Wrapf(err, "marshal merged config.yaml")

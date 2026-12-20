@@ -136,7 +136,7 @@ func TestServer_AddonPR_MCPServerMerges(t *testing.T) {
 			addon:      "cloudflare",
 			payload:    map[string]any{},
 			wantServer: "cloudflare:",
-			wantURL:    "http://egress-proxy.aerial:4029/internal/oauth-mcp/cloudflare/mcp",
+			wantURL:    "http://egress-proxy.aerial:4029/internal/oauth-mcp/cloudflare/",
 		},
 		{
 			name:       "homeassistant",
