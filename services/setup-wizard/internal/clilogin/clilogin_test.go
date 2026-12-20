@@ -271,7 +271,7 @@ func TestManager_AgyFlow_PersistsAndCleansTempHome(t *testing.T) {
 	submitted, err := mgr.SubmitCode(view.ID, "auth-code-999")
 	require.NoError(t, err)
 	assert.Equal(t, StatusCompleting, submitted.Status)
-	assert.Equal(t, "auth-code-999\n", proc.stdinText())
+	assert.Equal(t, "auth-code-999\r", proc.stdinText())
 
 	require.Eventually(t, func() bool {
 		v, getErr := mgr.Get(view.ID)
@@ -334,6 +334,7 @@ func TestManager_ClaudeFlow_ExtractsStdoutToken(t *testing.T) {
 
 	_, err = mgr.SubmitCode(view.ID, "code-123")
 	require.NoError(t, err)
+	assert.Equal(t, "code-123\r", proc.stdinText())
 
 	require.Eventually(t, func() bool {
 		v, getErr := mgr.Get(view.ID)
