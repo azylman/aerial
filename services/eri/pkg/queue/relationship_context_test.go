@@ -26,6 +26,13 @@ func newTestAppConfigWithCovenURL(covenURL string) *config.Config {
 	return config.NewFromData(&config.ConfigData{CovenURL: covenURL})
 }
 
+func newTestAppConfigWithCoven(covenURL string, excludeEntities []string) *config.Config {
+	return config.NewFromData(&config.ConfigData{
+		CovenURL:                    covenURL,
+		RelationshipExcludeEntities: excludeEntities,
+	})
+}
+
 func assertRelationshipSpan(t *testing.T, spans []sdktrace.ReadOnlySpan, wantEntities, wantChars int) {
 	t.Helper()
 	for _, s := range spans {
@@ -44,19 +51,21 @@ func assertRelationshipSpan(t *testing.T, spans []sdktrace.ReadOnlySpan, wantEnt
 }
 
 type relationshipContextCase struct {
-	name             string
-	burst            []db.Message
-	statusCode       int
-	responseBody     string
-	disableCovenURL  bool
-	wantErr          bool
-	wantErrContains  string
-	wantCalled       bool
-	wantMatchText    string
-	wantContains     []string
-	wantExcludes     []string
-	wantEntityCount  int
-	wantContextChars int
+	name                string
+	burst               []db.Message
+	excludeEntities     []string
+	statusCode          int
+	responseBody        string
+	disableCovenURL     bool
+	wantErr             bool
+	wantErrContains     string
+	wantCalled          bool
+	wantMatchText       string
+	wantExcludeEntities []string
+	wantContains        []string
+	wantExcludes        []string
+	wantEntityCount     int
+	wantContextChars    int
 }
 
 func runRelationshipContextCase(t *testing.T, tc relationshipContextCase) {
@@ -65,6 +74,7 @@ func runRelationshipContextCase(t *testing.T, tc relationshipContextCase) {
 	var called atomic.Bool
 	var gotMethod, gotPath, gotText string
 	var gotIncludeMemory bool
+	var gotExcludeEntities []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/alignment/active" {
 			w.WriteHeader(http.StatusOK)
@@ -81,6 +91,7 @@ func runRelationshipContextCase(t *testing.T, tc relationshipContextCase) {
 		assert.NoError(t, json.Unmarshal(body, &req))
 		gotText = req.Text
 		gotIncludeMemory = req.IncludeMemory
+		gotExcludeEntities = req.ExcludeEntities
 		w.WriteHeader(tc.statusCode)
 		_, writeErr := io.WriteString(w, tc.responseBody)
 		assert.NoError(t, writeErr)
@@ -91,7 +102,7 @@ func runRelationshipContextCase(t *testing.T, tc relationshipContextCase) {
 	if tc.disableCovenURL {
 		covenURL = ""
 	}
-	appCfg := newTestAppConfigWithCovenURL(covenURL)
+	appCfg := newTestAppConfigWithCoven(covenURL, tc.excludeEntities)
 
 	sr := tracetest.NewSpanRecorder()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sr))
@@ -123,6 +134,7 @@ func runRelationshipContextCase(t *testing.T, tc relationshipContextCase) {
 		assert.Equal(t, "/entities/match", gotPath)
 		assert.Equal(t, tc.wantMatchText, gotText)
 		assert.True(t, gotIncludeMemory)
+		assert.Equal(t, tc.wantExcludeEntities, gotExcludeEntities)
 	}
 
 	if tc.wantErr {
@@ -230,15 +242,25 @@ func TestBuildTurnPrompt_RelationshipContext(t *testing.T) {
 			wantContextChars: len("Peer (agent): Teammate bot"),
 		},
 		{
-			name:             "reply target author only triggers coven lookup",
-			burst:            []db.Message{{ReplyingToAuthor: "teammate", Content: "   "}},
-			statusCode:       http.StatusOK,
-			responseBody:     `{"entities":[{"id":3,"canonical_name":"Teammate","kind":"person","summary":"Partner"}],"context":"Teammate (person): Partner"}`,
-			wantCalled:       true,
-			wantMatchText:    "teammate",
-			wantContains:     []string{"<RELATIONSHIP_CONTEXT>", "Teammate (person): Partner", "</RELATIONSHIP_CONTEXT>"},
-			wantEntityCount:  1,
-			wantContextChars: len("Teammate (person): Partner"),
+			name:                "forwards configured exclude_entities in coven match request",
+			burst:               []db.Message{{Content: "ping Sam"}},
+			excludeEntities:     []string{"principal", "assistant"},
+			statusCode:          http.StatusOK,
+			responseBody:        `{"entities":[{"id":1,"canonical_name":"Sam","kind":"person","summary":"Release lead"}],"context":"Sam (person): Release lead"}`,
+			wantCalled:          true,
+			wantMatchText:       "ping Sam",
+			wantExcludeEntities: []string{"principal", "assistant"},
+			wantContains:        []string{"<RELATIONSHIP_CONTEXT>", "Sam (person): Release lead", "</RELATIONSHIP_CONTEXT>"},
+			wantEntityCount:     1,
+			wantContextChars:    len("Sam (person): Release lead"),
+		},
+		{
+			name:         "reply target author only burst bypasses coven lookup",
+			burst:        []db.Message{{ReplyingToAuthor: "teammate", Content: "   "}},
+			statusCode:   http.StatusOK,
+			responseBody: `{"entities":[],"context":""}`,
+			wantCalled:   false,
+			wantExcludes: []string{"<RELATIONSHIP_CONTEXT>"},
 		},
 		{
 			name:            "HTTP 500 fails closed",
@@ -375,7 +397,7 @@ func TestExtractBurstMatchText(t *testing.T) {
 			want: "check the deploy status",
 		},
 		{
-			name: "speaker username and reply target included while global name omitted",
+			name: "speaker username included while global name and reply target omitted",
 			burst: []db.Message{
 				{
 					AuthorName:       "  peer_bot  ",
@@ -384,7 +406,7 @@ func TestExtractBurstMatchText(t *testing.T) {
 					Content:          "  ready for review  ",
 				},
 			},
-			want: "peer_bot\nteammate\nready for review",
+			want: "peer_bot\nready for review",
 		},
 		{
 			name: "deduplicates across fields and messages in deterministic order",
@@ -396,7 +418,7 @@ func TestExtractBurstMatchText(t *testing.T) {
 				},
 				{
 					AuthorName:       "teammate",
-					ReplyingToAuthor: "peer_bot",
+					ReplyingToAuthor: "ignored_reply_target",
 					Content:          "following up",
 				},
 				{

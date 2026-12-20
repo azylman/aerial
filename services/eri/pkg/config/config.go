@@ -289,43 +289,44 @@ func (c CredentialSources) Validate() error {
 }
 
 type ConfigData struct {
-	CredentialSources  CredentialSources            `yaml:"credential_sources"            json:"credential_sources"`
-	Model              string                       `yaml:"model"                         json:"model"`
-	Timezone           string                       `yaml:"timezone"                      json:"timezone"`
-	SystemChannel      string                       `yaml:"system_channel"                json:"system_channel"`
-	AdminUsers         []string                     `yaml:"admin_users"                   json:"admin_users"`
-	Channels           map[string]ChannelPolicy     `yaml:"channels"                      json:"channels"`
-	McpServers         TargetMcpConfig              `yaml:"mcp_servers,omitempty"         json:"mcp_servers,omitempty"`
-	ToolProfiles       map[string]ToolProfileConfig `yaml:"tool_profiles,omitempty"       json:"tool_profiles,omitempty"`
-	Voice              VoiceConfig                  `yaml:"voice,omitempty"               json:"voice,omitempty"`
-	DatabaseURL        string                       `yaml:"database_url"                  json:"database_url"`
-	Port               string                       `yaml:"port"                          json:"port"`
-	AgyBin             string                       `yaml:"agy_bin"                       json:"agy_bin"`
-	APIKey             string                       `yaml:"api_key"                       json:"api_key"`
-	HarnessAPIKey      string                       `yaml:"harness_api_key,omitempty"     json:"harness_api_key,omitempty"`
-	DiscordToken       string                       `yaml:"discord_token"                 json:"discord_token"`
-	GitHubPAT          string                       `yaml:"github_pat"                    json:"github_pat"`
-	LowEffortModel     string                       `yaml:"low_effort_model"              json:"low_effort_model"`
-	MediumEffortModel  string                       `yaml:"medium_effort_model"           json:"medium_effort_model"`
-	ClassifierURL      string                       `yaml:"classifier_url,omitempty"      json:"classifier_url,omitempty"`
-	ClassifierModel    string                       `yaml:"classifier_model,omitempty"    json:"classifier_model,omitempty"`
-	ClassifierProtocol string                       `yaml:"classifier_protocol,omitempty" json:"classifier_protocol,omitempty"`
-	GeminiHomeDir      string                       `yaml:"gemini_home_dir,omitempty"     json:"gemini_home_dir,omitempty"`
-	DataDir            string                       `yaml:"data_dir,omitempty"            json:"data_dir,omitempty"`
-	Engine             string                       `yaml:"engine,omitempty"              json:"engine,omitempty"`
-	ClaudeBin          string                       `yaml:"claude_bin,omitempty"          json:"claude_bin,omitempty"`
-	CodexBin           string                       `yaml:"codex_bin,omitempty"           json:"codex_bin,omitempty"`
-	MuseBin            string                       `yaml:"muse_bin,omitempty"            json:"muse_bin,omitempty"`
-	BotID              string                       `yaml:"bot_id"                        json:"bot_id"`
-	SynapseURL         string                       `yaml:"synapse_url"                   json:"synapse_url"`
-	VanadisURL         string                       `yaml:"vanadis_url"                   json:"vanadis_url"`
-	HaroURL            string                       `yaml:"haro_url"                      json:"haro_url"`
-	CovenURL           string                       `yaml:"coven_url"                     json:"coven_url"`
-	NATSURL            string                       `yaml:"nats_url"                      json:"nats_url"`
-	RestateAdminURL    string                       `yaml:"restate_admin_url"             json:"restate_admin_url"`
-	Transcripts        TranscriptsConfig            `yaml:"transcripts,omitempty"         json:"transcripts,omitempty"`
-	PushScan           PushScanConfig               `yaml:"push_scan,omitempty"           json:"push_scan,omitempty"`
-	EgressScan         EgressScanConfig             `yaml:"egress_scan,omitempty"         json:"egress_scan,omitempty"`
+	CredentialSources           CredentialSources            `yaml:"credential_sources"            json:"credential_sources"`
+	Model                       string                       `yaml:"model"                         json:"model"`
+	Timezone                    string                       `yaml:"timezone"                      json:"timezone"`
+	SystemChannel               string                       `yaml:"system_channel"                json:"system_channel"`
+	AdminUsers                  []string                     `yaml:"admin_users"                   json:"admin_users"`
+	Channels                    map[string]ChannelPolicy     `yaml:"channels"                      json:"channels"`
+	McpServers                  TargetMcpConfig              `yaml:"mcp_servers,omitempty"         json:"mcp_servers,omitempty"`
+	ToolProfiles                map[string]ToolProfileConfig `yaml:"tool_profiles,omitempty"       json:"tool_profiles,omitempty"`
+	Voice                       VoiceConfig                  `yaml:"voice,omitempty"               json:"voice,omitempty"`
+	DatabaseURL                 string                       `yaml:"database_url"                  json:"database_url"`
+	Port                        string                       `yaml:"port"                          json:"port"`
+	AgyBin                      string                       `yaml:"agy_bin"                       json:"agy_bin"`
+	APIKey                      string                       `yaml:"api_key"                       json:"api_key"`
+	HarnessAPIKey               string                       `yaml:"harness_api_key,omitempty"     json:"harness_api_key,omitempty"`
+	DiscordToken                string                       `yaml:"discord_token"                 json:"discord_token"`
+	GitHubPAT                   string                       `yaml:"github_pat"                    json:"github_pat"`
+	LowEffortModel              string                       `yaml:"low_effort_model"              json:"low_effort_model"`
+	MediumEffortModel           string                       `yaml:"medium_effort_model"           json:"medium_effort_model"`
+	ClassifierURL               string                       `yaml:"classifier_url,omitempty"      json:"classifier_url,omitempty"`
+	ClassifierModel             string                       `yaml:"classifier_model,omitempty"    json:"classifier_model,omitempty"`
+	ClassifierProtocol          string                       `yaml:"classifier_protocol,omitempty" json:"classifier_protocol,omitempty"`
+	GeminiHomeDir               string                       `yaml:"gemini_home_dir,omitempty"     json:"gemini_home_dir,omitempty"`
+	DataDir                     string                       `yaml:"data_dir,omitempty"            json:"data_dir,omitempty"`
+	Engine                      string                       `yaml:"engine,omitempty"              json:"engine,omitempty"`
+	ClaudeBin                   string                       `yaml:"claude_bin,omitempty"          json:"claude_bin,omitempty"`
+	CodexBin                    string                       `yaml:"codex_bin,omitempty"           json:"codex_bin,omitempty"`
+	MuseBin                     string                       `yaml:"muse_bin,omitempty"            json:"muse_bin,omitempty"`
+	BotID                       string                       `yaml:"bot_id"                        json:"bot_id"`
+	SynapseURL                  string                       `yaml:"synapse_url"                   json:"synapse_url"`
+	VanadisURL                  string                       `yaml:"vanadis_url"                   json:"vanadis_url"`
+	HaroURL                     string                       `yaml:"haro_url"                      json:"haro_url"`
+	CovenURL                    string                       `yaml:"coven_url"                     json:"coven_url"`
+	RelationshipExcludeEntities []string                     `yaml:"relationship_exclude_entities" json:"relationship_exclude_entities"`
+	NATSURL                     string                       `yaml:"nats_url"                      json:"nats_url"`
+	RestateAdminURL             string                       `yaml:"restate_admin_url"             json:"restate_admin_url"`
+	Transcripts                 TranscriptsConfig            `yaml:"transcripts,omitempty"         json:"transcripts,omitempty"`
+	PushScan                    PushScanConfig               `yaml:"push_scan,omitempty"           json:"push_scan,omitempty"`
+	EgressScan                  EgressScanConfig             `yaml:"egress_scan,omitempty"         json:"egress_scan,omitempty"`
 	// TurnTimeoutMinutes caps one turn attempt; 0 (unset) resolves to DefaultTurnTimeoutMinutes.
 	// Read it through TurnTimeout, never directly.
 	TurnTimeoutMinutes int `yaml:"turn_timeout_minutes,omitempty" json:"turn_timeout_minutes,omitempty"`
@@ -536,6 +537,32 @@ func normalizeBlockedMCP(entries []string) []string {
 	return out
 }
 
+// normalizeRelationshipExcludeEntities trims entries, drops empty ones, and deduplicates
+// case-insensitively while preserving order.
+func normalizeRelationshipExcludeEntities(entries []string) []string {
+	if len(entries) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(entries))
+	out := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		trimmed := strings.TrimSpace(entry)
+		if trimmed == "" {
+			continue
+		}
+		key := strings.ToLower(trimmed)
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, trimmed)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 func normalizePrewarmedTargets(targets []string) []string {
 	if targets == nil {
 		return []string{}
@@ -596,49 +623,50 @@ func populateTargetMcpServers(rawServers map[string]any) (TargetMcpConfig, error
 
 func (c *ConfigData) UnmarshalYAML(value *yaml.Node) error {
 	type rawConfigHelper struct {
-		CredentialSources       CredentialSources            `yaml:"credential_sources"`
-		GeminiHomeDir           string                       `yaml:"gemini_home_dir"`
-		DataDir                 string                       `yaml:"data_dir"`
-		Model                   string                       `yaml:"model"`
-		Timezone                string                       `yaml:"timezone"`
-		SystemChannel           string                       `yaml:"system_channel"`
-		AdminUsers              []string                     `yaml:"admin_users"`
-		Channels                map[string]ChannelPolicy     `yaml:"channels"`
-		McpServers              map[string]any               `yaml:"mcp_servers"`
-		ToolProfiles            map[string]ToolProfileConfig `yaml:"tool_profiles"`
-		Voice                   VoiceConfig                  `yaml:"voice"`
-		DatabaseURL             string                       `yaml:"database_url"`
-		Port                    string                       `yaml:"port"`
-		AgyBin                  string                       `yaml:"agy_bin"`
-		APIKey                  string                       `yaml:"api_key"`
-		HarnessAPIKey           string                       `yaml:"harness_api_key"`
-		DiscordToken            string                       `yaml:"discord_token"`
-		GitHubPAT               string                       `yaml:"github_pat"`
-		GitHubAppID             string                       `yaml:"github_app_id"`
-		GitHubAppInstallationID string                       `yaml:"github_app_installation_id"`
-		GitHubCredential        string                       `yaml:"github_credential"`
-		GitAuthorEmail          string                       `yaml:"git_author_email"`
-		LowEffortModel          string                       `yaml:"low_effort_model"`
-		MediumEffortModel       string                       `yaml:"medium_effort_model"`
-		ClassifierURL           string                       `yaml:"classifier_url"`
-		ClassifierModel         string                       `yaml:"classifier_model"`
-		ClassifierProtocol      string                       `yaml:"classifier_protocol"`
-		Engine                  string                       `yaml:"engine"`
-		ClaudeBin               string                       `yaml:"claude_bin"`
-		CodexBin                string                       `yaml:"codex_bin"`
-		MuseBin                 string                       `yaml:"muse_bin"`
-		BotID                   string                       `yaml:"bot_id"`
-		SynapseURL              string                       `yaml:"synapse_url"`
-		VanadisURL              string                       `yaml:"vanadis_url"`
-		HaroURL                 string                       `yaml:"haro_url"`
-		CovenURL                string                       `yaml:"coven_url"`
-		NATSURL                 string                       `yaml:"nats_url"`
-		RestateAdminURL         string                       `yaml:"restate_admin_url"`
-		Transcripts             TranscriptsConfig            `yaml:"transcripts"`
-		PushScan                PushScanConfig               `yaml:"push_scan"`
-		EgressScan              EgressScanConfig             `yaml:"egress_scan"`
-		TurnTimeoutMinutes      int                          `yaml:"turn_timeout_minutes"`
-		EphemeralWorkers        int                          `yaml:"ephemeral_workers"`
+		CredentialSources           CredentialSources            `yaml:"credential_sources"`
+		GeminiHomeDir               string                       `yaml:"gemini_home_dir"`
+		DataDir                     string                       `yaml:"data_dir"`
+		Model                       string                       `yaml:"model"`
+		Timezone                    string                       `yaml:"timezone"`
+		SystemChannel               string                       `yaml:"system_channel"`
+		AdminUsers                  []string                     `yaml:"admin_users"`
+		Channels                    map[string]ChannelPolicy     `yaml:"channels"`
+		McpServers                  map[string]any               `yaml:"mcp_servers"`
+		ToolProfiles                map[string]ToolProfileConfig `yaml:"tool_profiles"`
+		Voice                       VoiceConfig                  `yaml:"voice"`
+		DatabaseURL                 string                       `yaml:"database_url"`
+		Port                        string                       `yaml:"port"`
+		AgyBin                      string                       `yaml:"agy_bin"`
+		APIKey                      string                       `yaml:"api_key"`
+		HarnessAPIKey               string                       `yaml:"harness_api_key"`
+		DiscordToken                string                       `yaml:"discord_token"`
+		GitHubPAT                   string                       `yaml:"github_pat"`
+		GitHubAppID                 string                       `yaml:"github_app_id"`
+		GitHubAppInstallationID     string                       `yaml:"github_app_installation_id"`
+		GitHubCredential            string                       `yaml:"github_credential"`
+		GitAuthorEmail              string                       `yaml:"git_author_email"`
+		LowEffortModel              string                       `yaml:"low_effort_model"`
+		MediumEffortModel           string                       `yaml:"medium_effort_model"`
+		ClassifierURL               string                       `yaml:"classifier_url"`
+		ClassifierModel             string                       `yaml:"classifier_model"`
+		ClassifierProtocol          string                       `yaml:"classifier_protocol"`
+		Engine                      string                       `yaml:"engine"`
+		ClaudeBin                   string                       `yaml:"claude_bin"`
+		CodexBin                    string                       `yaml:"codex_bin"`
+		MuseBin                     string                       `yaml:"muse_bin"`
+		BotID                       string                       `yaml:"bot_id"`
+		SynapseURL                  string                       `yaml:"synapse_url"`
+		VanadisURL                  string                       `yaml:"vanadis_url"`
+		HaroURL                     string                       `yaml:"haro_url"`
+		CovenURL                    string                       `yaml:"coven_url"`
+		RelationshipExcludeEntities []string                     `yaml:"relationship_exclude_entities"`
+		NATSURL                     string                       `yaml:"nats_url"`
+		RestateAdminURL             string                       `yaml:"restate_admin_url"`
+		Transcripts                 TranscriptsConfig            `yaml:"transcripts"`
+		PushScan                    PushScanConfig               `yaml:"push_scan"`
+		EgressScan                  EgressScanConfig             `yaml:"egress_scan"`
+		TurnTimeoutMinutes          int                          `yaml:"turn_timeout_minutes"`
+		EphemeralWorkers            int                          `yaml:"ephemeral_workers"`
 	}
 
 	var raw rawConfigHelper
@@ -667,6 +695,7 @@ func (c *ConfigData) UnmarshalYAML(value *yaml.Node) error {
 	c.VanadisURL = strings.TrimRight(strings.TrimSpace(raw.VanadisURL), "/")
 	c.HaroURL = strings.TrimRight(strings.TrimSpace(raw.HaroURL), "/")
 	c.CovenURL = strings.TrimRight(strings.TrimSpace(raw.CovenURL), "/")
+	c.RelationshipExcludeEntities = normalizeRelationshipExcludeEntities(raw.RelationshipExcludeEntities)
 	c.NATSURL = strings.TrimRight(strings.TrimSpace(raw.NATSURL), "/")
 	c.RestateAdminURL = strings.TrimRight(strings.TrimSpace(raw.RestateAdminURL), "/")
 	c.Transcripts = TranscriptsConfig{
@@ -811,6 +840,7 @@ func cloneConfigData(src *ConfigData) *ConfigData {
 	}
 	dst := *src
 	dst.AdminUsers = cloneStringSlice(src.AdminUsers)
+	dst.RelationshipExcludeEntities = cloneStringSlice(src.RelationshipExcludeEntities)
 	dst.PushScan.RegexAllowlist = cloneStringSlice(src.PushScan.RegexAllowlist)
 	dst.PushScan.SecretAllowlist = cloneStringSlice(src.PushScan.SecretAllowlist)
 	dst.EgressScan.BlockedMCP = cloneStringSlice(src.EgressScan.BlockedMCP)
