@@ -540,6 +540,47 @@ func TestFormatRelationshipContext(t *testing.T) {
 	assert.Contains(t, truncOut, "["+wantTrunc+"]")
 	assert.Contains(t, truncOut, "["+exactNotes+"]")
 	assert.NotContains(t, truncOut, exactNotes+"...")
+
+	// Preserves caller-provided entity order even when raw ClosenessScore is ascending.
+	orderOut := FormatRelationshipContext([]MatchedEntity{
+		{ID: 10, CanonicalName: "LowCloseness", Kind: "person", ClosenessScore: 1},
+		{ID: 20, CanonicalName: "HighCloseness", Kind: "person", ClosenessScore: 99},
+	})
+	assert.Less(t, strings.Index(orderOut, "- LowCloseness"), strings.Index(orderOut, "- HighCloseness"))
+
+	// Caps rendered output at 5 entities.
+	many := make([]MatchedEntity, 7)
+	for i := range many {
+		many[i] = MatchedEntity{
+			ID:            int64(i + 1),
+			CanonicalName: fmt.Sprintf("Entity-%d", i+1),
+			Kind:          "project",
+			Summary:       "summary",
+		}
+	}
+	cappedCountOut := FormatRelationshipContext(many)
+	assert.Contains(t, cappedCountOut, "- Entity-1 (project)")
+	assert.Contains(t, cappedCountOut, "- Entity-5 (project)")
+	assert.NotContains(t, cappedCountOut, "- Entity-6 (project)")
+	assert.NotContains(t, cappedCountOut, "- Entity-7 (project)")
+
+	// Enforces 7500-char ceiling while always rendering at least the first entity.
+	charCappedOut := FormatRelationshipContext([]MatchedEntity{
+		{ID: 1, CanonicalName: "First", Kind: "project", Summary: strings.Repeat("a", 4000)},
+		{ID: 2, CanonicalName: "Second", Kind: "project", Summary: strings.Repeat("b", 3000)},
+		{ID: 3, CanonicalName: "Third", Kind: "project", Summary: strings.Repeat("c", 1000)},
+	})
+	assert.Contains(t, charCappedOut, "- First (project)")
+	assert.Contains(t, charCappedOut, "- Second (project)")
+	assert.NotContains(t, charCappedOut, "- Third (project)")
+	assert.LessOrEqual(t, len(charCappedOut), 7500)
+
+	oversizedFirstOut := FormatRelationshipContext([]MatchedEntity{
+		{ID: 1, CanonicalName: "Oversized", Kind: "project", Summary: strings.Repeat("x", 8000)},
+		{ID: 2, CanonicalName: "Dropped", Kind: "project", Summary: "small"},
+	})
+	assert.Contains(t, oversizedFirstOut, "- Oversized (project)")
+	assert.NotContains(t, oversizedFirstOut, "- Dropped (project)")
 }
 
 func TestSQLStore_Entities_ClosedPool(t *testing.T) {
@@ -805,9 +846,9 @@ func TestSQLStore_EntityClosenessAndConsolidation(t *testing.T) {
 	assert.Equal(t, "Charlie", matched[1].CanonicalName)
 	assert.Greater(t, matched[0].ClosenessScore, matched[1].ClosenessScore)
 
-	// FormatRelationshipContext sorts by closeness_score DESC even if passed unsorted.
+	// FormatRelationshipContext preserves caller-provided order rather than re-sorting by raw closeness.
 	formatted := FormatRelationshipContext([]MatchedEntity{matched[1], matched[0]})
-	assert.Less(t, strings.Index(formatted, "- Dana"), strings.Index(formatted, "- Charlie"))
+	assert.Less(t, strings.Index(formatted, "- Charlie"), strings.Index(formatted, "- Dana"))
 
 	items, err := s.ListEntitiesForConsolidation(ctx)
 	require.NoError(t, err)

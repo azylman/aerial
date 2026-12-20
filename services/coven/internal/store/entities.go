@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -16,17 +17,22 @@ import (
 )
 
 const (
-	maxProvenanceDepth          = 10
-	maxFactsPerEntitySnapshot   = 5
-	maxFactsPerEntityMatch      = 10
-	maxFactsPerEntityQuery      = 50
-	maxFactsPerEntityQueryCap   = 100
-	defaultUnembeddedBatchLimit = 100
-	maxEdgesPerEntityMatch      = 12
-	maxEdgeNotesRunes           = 160
-	minMatchTermRunes           = 2
-	defaultEntityQueryLimit     = 10
-	maxEntityQueryLimit         = 50
+	maxProvenanceDepth                = 10
+	maxFactsPerEntitySnapshot         = 5
+	maxFactsPerEntityMatch            = 10
+	maxFactsPerEntityQuery            = 50
+	maxFactsPerEntityQueryCap         = 100
+	defaultUnembeddedBatchLimit       = 100
+	maxEdgesPerEntityMatch            = 12
+	maxEdgeNotesRunes                 = 160
+	minMatchTermRunes                 = 2
+	defaultEntityQueryLimit           = 10
+	maxEntityQueryLimit               = 50
+	maxEntitiesPerRelationshipContext = 5
+	maxRelationshipContextChars       = 7500
+	entityRelevanceSemanticWeight     = 0.70
+	entityRelevanceClosenessWeight    = 0.30
+	entityRelevanceSparseFloor        = 0.50
 )
 
 var symmetricEntityRelations = map[string]struct{}{
@@ -122,14 +128,16 @@ type EntityFact struct {
 
 // MatchedEntity is an entity matched in inbound text along with its edges and recent facts.
 type MatchedEntity struct {
-	ID              int64        `json:"id"`
-	CanonicalName   string       `json:"canonical_name"`
-	Kind            string       `json:"kind"`
-	Summary         string       `json:"summary"`
-	ClosenessScore  float64      `json:"closeness_score,omitempty"`
-	LastMentionedAt time.Time    `json:"last_mentioned_at,omitempty"`
-	Edges           []EntityEdge `json:"edges"`
-	Facts           []EntityFact `json:"facts"`
+	ID                 int64        `json:"id"`
+	CanonicalName      string       `json:"canonical_name"`
+	Kind               string       `json:"kind"`
+	Summary            string       `json:"summary"`
+	ClosenessScore     float64      `json:"closeness_score,omitempty"`
+	FactRelevanceScore float64      `json:"fact_relevance_score,omitempty"`
+	HasEmbeddedFacts   bool         `json:"has_embedded_facts,omitempty"`
+	LastMentionedAt    time.Time    `json:"last_mentioned_at,omitempty"`
+	Edges              []EntityEdge `json:"edges"`
+	Facts              []EntityFact `json:"facts"`
 }
 
 // EntityConsolidationItem summarizes an entity for duplicate detection and consolidation.
@@ -603,18 +611,32 @@ func containsWordBoundary(textLower, termLower string) bool {
 	return false
 }
 
+func buildExcludeSet(excludeEntities []string) map[string]struct{} {
+	set := make(map[string]struct{}, len(excludeEntities))
+	for _, raw := range excludeEntities {
+		if norm := strings.ToLower(strings.TrimSpace(raw)); norm != "" {
+			set[norm] = struct{}{}
+		}
+	}
+	return set
+}
+
 // MatchEntitiesInText performs a fast, non-LLM, case-insensitive word-boundary match of text
 // against entities.canonical_name and entity_aliases.alias (ignoring <2-char aliases),
-// returning matched entities with their edges and up to maxFactsPerEntityMatch most recent entity_facts each.
+// returning up to maxEntitiesPerRelationshipContext matched entities with their edges and
+// up to maxFactsPerEntityMatch most recent entity_facts each.
 func (s *SQLStore) MatchEntitiesInText(ctx context.Context, text string) ([]MatchedEntity, error) {
-	return s.MatchEntitiesInTextWithEmbedding(ctx, text, nil)
+	return s.MatchEntitiesInTextWithEmbedding(ctx, text, nil, nil)
 }
 
 // MatchEntitiesInTextWithEmbedding performs the same word-boundary match as MatchEntitiesInText,
-// lazily invoking embedFn only when at least one entity matches. When embedFn returns a
-// 384-dim vector, attached facts are ranked by hybrid cosine similarity and recency with
-// unembedded rows ordered last; otherwise ranking falls back to updated_at DESC, id DESC.
-func (s *SQLStore) MatchEntitiesInTextWithEmbedding(ctx context.Context, text string, embedFn func(context.Context) []float32) ([]MatchedEntity, error) {
+// skipping any entity whose canonical_name or matched alias appears in excludeEntities
+// (case-insensitive, trimmed), and lazily invoking embedFn only when at least one entity matches.
+// When embedFn returns a 384-dim vector, attached facts are ranked by hybrid cosine similarity
+// and recency with unembedded rows ordered last, and entities are ranked by blended semantic
+// fact relevance plus log-scaled closeness; otherwise ranking falls back to recency for facts
+// and log-scaled closeness for entities. Results are capped to maxEntitiesPerRelationshipContext.
+func (s *SQLStore) MatchEntitiesInTextWithEmbedding(ctx context.Context, text string, excludeEntities []string, embedFn func(context.Context) []float32) ([]MatchedEntity, error) {
 	if err := s.checkDB(); err != nil {
 		return nil, err
 	}
@@ -626,14 +648,15 @@ func (s *SQLStore) MatchEntitiesInTextWithEmbedding(ctx context.Context, text st
 	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	byID, matchedSet, err := s.loadAndMatchEntities(queryCtx, textLower)
+	excludeSet := buildExcludeSet(excludeEntities)
+	byID, matchedSet, err := s.loadAndMatchEntities(queryCtx, textLower, excludeSet)
 	if err != nil {
 		return nil, err
 	}
 	if len(byID) == 0 {
 		return []MatchedEntity{}, nil
 	}
-	if err = s.matchEntityAliases(queryCtx, textLower, byID, matchedSet); err != nil {
+	if err = s.matchEntityAliases(queryCtx, textLower, byID, matchedSet, excludeSet); err != nil {
 		return nil, err
 	}
 	if len(matchedSet) == 0 {
@@ -664,7 +687,10 @@ func (s *SQLStore) MatchEntitiesInTextWithEmbedding(ctx context.Context, text st
 	for _, id := range matchedIDs {
 		results = append(results, *byID[id])
 	}
-	sortMatchedEntitiesByCloseness(results)
+	sortMatchedEntitiesByRelevance(results, len(queryEmb) == ExpectedEmbeddingDim)
+	if len(results) > maxEntitiesPerRelationshipContext {
+		results = results[:maxEntitiesPerRelationshipContext]
+	}
 	return results, nil
 }
 
@@ -860,7 +886,7 @@ func (s *SQLStore) GetEntityGraphSnapshot(ctx context.Context) (*EntityGraphSnap
 	}, nil
 }
 
-func (s *SQLStore) loadAndMatchEntities(ctx context.Context, textLower string) (map[int64]*MatchedEntity, map[int64]struct{}, error) {
+func (s *SQLStore) loadAndMatchEntities(ctx context.Context, textLower string, excludeSet map[string]struct{}) (map[int64]*MatchedEntity, map[int64]struct{}, error) {
 	byID := make(map[int64]*MatchedEntity)
 	matchedSet := make(map[int64]struct{})
 	err := s.queryEachRow(ctx, "entities", `SELECT id, canonical_name, kind, summary, closeness_score, last_mentioned_at FROM entities ORDER BY closeness_score DESC, last_mentioned_at DESC, id ASC`, func(rows *sql.Rows) error {
@@ -869,11 +895,15 @@ func (s *SQLStore) loadAndMatchEntities(ctx context.Context, textLower string) (
 		if err := rows.Scan(&m.ID, &m.CanonicalName, &m.Kind, &m.Summary, &m.ClosenessScore, &lastMentioned); err != nil {
 			return err
 		}
+		nameLower := strings.ToLower(strings.TrimSpace(m.CanonicalName))
+		if _, excluded := excludeSet[nameLower]; excluded {
+			return nil
+		}
 		m.LastMentionedAt = lastMentioned.Time
 		m.Edges = []EntityEdge{}
 		m.Facts = []EntityFact{}
 		byID[m.ID] = &m
-		if containsWordBoundary(textLower, strings.ToLower(strings.TrimSpace(m.CanonicalName))) {
+		if containsWordBoundary(textLower, nameLower) {
 			matchedSet[m.ID] = struct{}{}
 		}
 		return nil
@@ -884,8 +914,9 @@ func (s *SQLStore) loadAndMatchEntities(ctx context.Context, textLower string) (
 	return byID, matchedSet, nil
 }
 
-func (s *SQLStore) matchEntityAliases(ctx context.Context, textLower string, byID map[int64]*MatchedEntity, matchedSet map[int64]struct{}) error {
-	return s.queryEachRow(ctx, "entity aliases", `SELECT entity_id, alias FROM entity_aliases`, func(rows *sql.Rows) error {
+func (s *SQLStore) matchEntityAliases(ctx context.Context, textLower string, byID map[int64]*MatchedEntity, matchedSet map[int64]struct{}, excludeSet map[string]struct{}) error {
+	excludedIDs := make(map[int64]struct{})
+	err := s.queryEachRow(ctx, "entity aliases", `SELECT entity_id, alias FROM entity_aliases`, func(rows *sql.Rows) error {
 		var entityID int64
 		var alias string
 		if err := rows.Scan(&entityID, &alias); err != nil {
@@ -894,11 +925,23 @@ func (s *SQLStore) matchEntityAliases(ctx context.Context, textLower string, byI
 		if _, exists := byID[entityID]; !exists {
 			return nil
 		}
-		if containsWordBoundary(textLower, strings.ToLower(strings.TrimSpace(alias))) {
+		aliasLower := strings.ToLower(strings.TrimSpace(alias))
+		if containsWordBoundary(textLower, aliasLower) {
+			if _, excluded := excludeSet[aliasLower]; excluded {
+				excludedIDs[entityID] = struct{}{}
+				return nil
+			}
 			matchedSet[entityID] = struct{}{}
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	for id := range excludedIDs {
+		delete(matchedSet, id)
+	}
+	return nil
 }
 
 func (s *SQLStore) attachMatchedEdges(ctx context.Context, matchedIDs []int64, matchedSet map[int64]struct{}, byID map[int64]*MatchedEntity) error {
@@ -928,58 +971,102 @@ func (s *SQLStore) attachMatchedEdges(ctx context.Context, matchedIDs []int64, m
 }
 
 func (s *SQLStore) attachMatchedFacts(ctx context.Context, matchedIDs []int64, byID map[int64]*MatchedEntity, maxFacts int, queryEmbedding []float32) error {
-	var factQuery string
-	var args []any
-	if len(queryEmbedding) == ExpectedEmbeddingDim {
-		factQuery = `WITH ranked AS (
+	hasQueryEmbedding := len(queryEmbedding) == ExpectedEmbeddingDim
+	factQuery := `WITH ranked AS (
+		SELECT id, entity_id, fact_id, fact_text, source_thread_id, created_at, updated_at,
+		       ROW_NUMBER() OVER (PARTITION BY entity_id ORDER BY updated_at DESC, id DESC) AS rn
+		FROM entity_facts WHERE entity_id = ANY($1)
+	)
+	SELECT id, entity_id, fact_id, fact_text, source_thread_id, created_at, updated_at, FALSE, NULL::float8
+	FROM ranked WHERE rn <= $2 ORDER BY entity_id ASC, rn ASC`
+	args := []any{matchedIDs, maxFacts}
+	if hasQueryEmbedding {
+		factQuery = `WITH scored AS (
 			SELECT id, entity_id, fact_id, fact_text, source_thread_id, created_at, updated_at,
-			       ROW_NUMBER() OVER (
-			           PARTITION BY entity_id
-			           ORDER BY (CASE WHEN embedding IS NOT NULL THEN 0 ELSE 1 END) ASC,
-			                    (0.85 * GREATEST(0.0, (1.0 - (embedding <=> $3))::float8)
-			                     + 0.15 * POWER(1.0 + GREATEST(0.0, EXTRACT(EPOCH FROM (NOW() - updated_at)) / 86400.0) / 30.0, -0.35)) DESC NULLS LAST,
-			                    updated_at DESC, id DESC
-			       ) AS rn
-			FROM entity_facts
-			WHERE entity_id = ANY($1)
+			       (embedding IS NOT NULL) AS has_embedding,
+			       CASE WHEN embedding IS NOT NULL THEN (0.85 * GREATEST(0.0, (1.0 - (embedding <=> $3))::float8) + 0.15 * POWER(1.0 + GREATEST(0.0, EXTRACT(EPOCH FROM (NOW() - updated_at)) / 86400.0) / 30.0, -0.35)) END AS fact_score
+			FROM entity_facts WHERE entity_id = ANY($1)
+		), ranked AS (
+			SELECT id, entity_id, fact_id, fact_text, source_thread_id, created_at, updated_at, has_embedding, fact_score,
+			       ROW_NUMBER() OVER (PARTITION BY entity_id ORDER BY (CASE WHEN has_embedding THEN 0 ELSE 1 END) ASC, fact_score DESC NULLS LAST, updated_at DESC, id DESC) AS rn
+			FROM scored
 		)
-		SELECT id, entity_id, fact_id, fact_text, source_thread_id, created_at, updated_at
-		FROM ranked
-		WHERE rn <= $2
-		ORDER BY entity_id ASC, rn ASC`
+		SELECT id, entity_id, fact_id, fact_text, source_thread_id, created_at, updated_at, has_embedding, fact_score
+		FROM ranked WHERE rn <= $2 ORDER BY entity_id ASC, rn ASC`
 		args = []any{matchedIDs, maxFacts, pgvector.NewVector(queryEmbedding)}
-	} else {
-		factQuery = `WITH ranked AS (
-			SELECT id, entity_id, fact_id, fact_text, source_thread_id, created_at, updated_at,
-			       ROW_NUMBER() OVER (PARTITION BY entity_id ORDER BY updated_at DESC, id DESC) AS rn
-			FROM entity_facts
-			WHERE entity_id = ANY($1)
-		)
-		SELECT id, entity_id, fact_id, fact_text, source_thread_id, created_at, updated_at
-		FROM ranked
-		WHERE rn <= $2
-		ORDER BY entity_id ASC, rn ASC`
-		args = []any{matchedIDs, maxFacts}
 	}
-	return s.queryEachRow(ctx, "entity facts", factQuery, func(rows *sql.Rows) error {
+	embeddedScores := make(map[int64][]float64)
+	err := s.queryEachRow(ctx, "entity facts", factQuery, func(rows *sql.Rows) error {
 		var ef EntityFact
 		var fid sql.NullInt64
 		var createdAt, updatedAt FactTime
-		if err := rows.Scan(&ef.ID, &ef.EntityID, &fid, &ef.FactText, &ef.SourceThreadID, &createdAt, &updatedAt); err != nil {
+		var hasEmbedding bool
+		var factScore sql.NullFloat64
+		if err := rows.Scan(&ef.ID, &ef.EntityID, &fid, &ef.FactText, &ef.SourceThreadID, &createdAt, &updatedAt, &hasEmbedding, &factScore); err != nil {
 			return err
 		}
 		if fid.Valid {
 			v := fid.Int64
 			ef.FactID = &v
 		}
-		ef.CreatedAt = createdAt.Time
-		ef.UpdatedAt = updatedAt.Time
+		ef.CreatedAt, ef.UpdatedAt = createdAt.Time, updatedAt.Time
 		if m, ok := byID[ef.EntityID]; ok {
 			ef.EntityName = m.CanonicalName
 			m.Facts = append(m.Facts, ef)
+			if hasQueryEmbedding && hasEmbedding && factScore.Valid && len(embeddedScores[ef.EntityID]) < 2 {
+				embeddedScores[ef.EntityID] = append(embeddedScores[ef.EntityID], factScore.Float64)
+			}
 		}
 		return nil
 	}, args...)
+	if err != nil {
+		return err
+	}
+	for entityID, scores := range embeddedScores {
+		m := byID[entityID]
+		m.HasEmbeddedFacts = true
+		m.FactRelevanceScore = scores[0]
+		if len(scores) >= 2 {
+			m.FactRelevanceScore = (scores[0] + scores[1]) / 2.0
+		}
+	}
+	return nil
+}
+
+func sortMatchedEntitiesByRelevance(entities []MatchedEntity, hasQueryEmbedding bool) {
+	if len(entities) <= 1 {
+		return
+	}
+	var maxLogCloseness float64
+	if hasQueryEmbedding {
+		for _, e := range entities {
+			maxLogCloseness = max(maxLogCloseness, math.Log1p(max(0, e.ClosenessScore)))
+		}
+	}
+	score := func(e MatchedEntity) float64 {
+		lc := math.Log1p(max(0, e.ClosenessScore))
+		if !hasQueryEmbedding {
+			return lc
+		}
+		closenessNorm := 0.0
+		if maxLogCloseness > 0 {
+			closenessNorm = lc / maxLogCloseness
+		}
+		semantic := entityRelevanceSparseFloor
+		if e.HasEmbeddedFacts {
+			semantic = e.FactRelevanceScore
+		}
+		return entityRelevanceSemanticWeight*semantic + entityRelevanceClosenessWeight*closenessNorm
+	}
+	slices.SortStableFunc(entities, func(a, b MatchedEntity) int {
+		if c := cmp.Compare(score(b), score(a)); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(b.LastMentionedAt.UnixNano(), a.LastMentionedAt.UnixNano()); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
 }
 
 func sortMatchedEntitiesByCloseness(entities []MatchedEntity) {
@@ -1345,56 +1432,55 @@ func truncateEdgeNotes(notes string) string {
 }
 
 // FormatRelationshipContext renders matched entities into a compact block ready for <RELATIONSHIP_CONTEXT> injection.
-// Returns an empty string when entities is empty.
+// It preserves caller-provided order and caps output at maxEntitiesPerRelationshipContext entities and
+// maxRelationshipContextChars characters (always rendering at least the first entity when non-empty).
 func FormatRelationshipContext(entities []MatchedEntity) string {
 	if len(entities) == 0 {
 		return ""
 	}
-	sorted := make([]MatchedEntity, len(entities))
-	copy(sorted, entities)
-	sortMatchedEntitiesByCloseness(sorted)
-
-	matchedIDs := make(map[int64]struct{}, len(sorted))
-	for _, ent := range sorted {
+	if len(entities) > maxEntitiesPerRelationshipContext {
+		entities = entities[:maxEntitiesPerRelationshipContext]
+	}
+	matchedIDs := make(map[int64]struct{}, len(entities))
+	for _, ent := range entities {
 		matchedIDs[ent.ID] = struct{}{}
 	}
-
 	var b strings.Builder
-	for i, ent := range sorted {
-		if i > 0 {
-			b.WriteByte('\n')
-		}
-		header := fmt.Sprintf("- %s (%s)", ent.CanonicalName, ent.Kind)
+	for i, ent := range entities {
+		var entry strings.Builder
+		fmt.Fprintf(&entry, "- %s (%s)", ent.CanonicalName, ent.Kind)
 		if s := strings.TrimSpace(ent.Summary); s != "" {
-			header += ": " + s
+			entry.WriteString(": " + s)
 		}
-		b.WriteString(header)
-
 		if len(ent.Edges) > 0 {
 			edges := selectMatchedEdges(ent.ID, ent.Edges, matchedIDs)
 			parts := make([]string, 0, len(edges))
 			for _, e := range edges {
-				var rel string
+				rel := fmt.Sprintf("%s -> %s (%s)", e.SourceName, ent.CanonicalName, e.Relation)
 				if e.SourceEntityID == ent.ID {
 					rel = fmt.Sprintf("%s -> %s", e.Relation, e.TargetName)
-				} else {
-					rel = fmt.Sprintf("%s -> %s (%s)", e.SourceName, ent.CanonicalName, e.Relation)
 				}
 				if notes := truncateEdgeNotes(e.Notes); notes != "" {
 					rel += " [" + notes + "]"
 				}
 				parts = append(parts, rel)
 			}
-			b.WriteString("\n  Relations: " + strings.Join(parts, "; "))
+			entry.WriteString("\n  Relations: " + strings.Join(parts, "; "))
 		}
-
 		if len(ent.Facts) > 0 {
 			parts := make([]string, 0, len(ent.Facts))
 			for _, f := range ent.Facts {
 				parts = append(parts, f.FactText)
 			}
-			b.WriteString("\n  Facts: " + strings.Join(parts, "; "))
+			entry.WriteString("\n  Facts: " + strings.Join(parts, "; "))
 		}
+		if i > 0 && b.Len()+1+entry.Len() > maxRelationshipContextChars {
+			break
+		}
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString(entry.String())
 	}
 	return b.String()
 }

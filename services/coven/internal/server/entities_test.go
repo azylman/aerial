@@ -132,6 +132,21 @@ func TestServer_HandleEntitiesMatch(t *testing.T) {
 			wantSubstr: "Alice (person)",
 		},
 		{
+			name:       "ExcludesCanonicalName",
+			method:     http.MethodPost,
+			body:       `{"text":"Ask Al about the Go service","exclude_entities":["alice"]}`,
+			wantStatus: http.StatusOK,
+			wantCount:  0,
+		},
+		{
+			name:       "ExcludesMatchedAlias",
+			method:     http.MethodPost,
+			body:       `{"text":"Ask Al and Bob about Go","exclude_entities":["al"]}`,
+			wantStatus: http.StatusOK,
+			wantCount:  1,
+			wantSubstr: "Bob (person)",
+		},
+		{
 			name:       "NoFalseSubstringMatch",
 			method:     http.MethodPost,
 			body:       `{"text":"We should always run tests"}`,
@@ -369,6 +384,7 @@ func TestToolHandler_MatchEntities_SharedEmbeddingAndMemory(t *testing.T) {
 		name              string
 		text              string
 		includeMemory     bool
+		excludeEntities   []string
 		nilOllama         bool
 		ollamaErr         error
 		wantCalls         int
@@ -386,6 +402,16 @@ func TestToolHandler_MatchEntities_SharedEmbeddingAndMemory(t *testing.T) {
 			wantTopEntityFact: "Alice drinks matcha",
 			wantMemoryCount:   1,
 			wantMemoryLine:    fmt.Sprintf("- [id:%d] Alice prefers matcha lattes", factID),
+		},
+		{
+			name:            "ExcludeEntitiesFiltersEntityWhileStillRetrievingMemory",
+			text:            "Ask Alice about matcha",
+			includeMemory:   true,
+			excludeEntities: []string{"Alice"},
+			wantCalls:       1,
+			wantEntities:    0,
+			wantMemoryCount: 1,
+			wantMemoryLine:  fmt.Sprintf("- [id:%d] Alice prefers matcha lattes", factID),
 		},
 		{
 			name:            "IncludeMemoryFalseSkipsOllamaAndFactSearch",
@@ -441,7 +467,7 @@ func TestToolHandler_MatchEntities_SharedEmbeddingAndMemory(t *testing.T) {
 				client = nil
 			}
 			h := NewToolHandler(&config.Config{Stack: "aerial"}, s, client)
-			out, matchErr := h.MatchEntities(ctx, tc.text, tc.includeMemory)
+			out, matchErr := h.MatchEntities(ctx, tc.text, tc.includeMemory, tc.excludeEntities)
 			require.NoError(t, matchErr)
 			assert.Equal(t, tc.wantCalls, mock.calls)
 			if tc.wantCalls > 0 {
@@ -569,7 +595,7 @@ func TestToolHandler_MatchEntities_FactSearchErrorFailsOpen(t *testing.T) {
 
 	mock := &MockOllamaClient{embedding: testEmbedding(1.0)}
 	h := NewToolHandler(&config.Config{Stack: "aerial"}, s, mock)
-	out, err := h.MatchEntities(ctx, "Ask Alice about deploys", true)
+	out, err := h.MatchEntities(ctx, "Ask Alice about deploys", true, nil)
 	require.NoError(t, err)
 	assert.Len(t, out.Entities, 1)
 	assert.Empty(t, out.MemoryContext)

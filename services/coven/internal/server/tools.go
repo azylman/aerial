@@ -389,7 +389,7 @@ func (h *ToolHandler) MemoryExplain(ctx context.Context, args MemoryExplainArgs)
 // When includeMemory is true, it eagerly generates one query embedding to rank matched entity facts
 // and retrieve top durable facts for pre-turn memory injection; when false, it stays entity-only
 // with zero Ollama calls so latency-sensitive callers (e.g. Voice's 500ms budget) never block on embedding.
-func (h *ToolHandler) MatchEntities(ctx context.Context, text string, includeMemory bool) (MatchEntitiesOutput, error) {
+func (h *ToolHandler) MatchEntities(ctx context.Context, text string, includeMemory bool, excludeEntities []string) (MatchEntitiesOutput, error) {
 	trimmed := strings.TrimSpace(text)
 	var emb []float32
 	var embedFn func(context.Context) []float32
@@ -397,7 +397,7 @@ func (h *ToolHandler) MatchEntities(ctx context.Context, text string, includeMem
 		emb = h.embedQueryWithFallback(ctx, trimmed, "entities_match")
 		embedFn = func(context.Context) []float32 { return emb }
 	}
-	entities, err := h.store.MatchEntitiesInTextWithEmbedding(ctx, text, embedFn)
+	entities, err := h.store.MatchEntitiesInTextWithEmbedding(ctx, text, excludeEntities, embedFn)
 	if err != nil {
 		return MatchEntitiesOutput{Entities: []store.MatchedEntity{}}, oops.In(errDomain).Wrapf(err, "failed to match entities")
 	}
