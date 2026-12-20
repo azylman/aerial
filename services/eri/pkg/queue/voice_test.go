@@ -1325,14 +1325,16 @@ func TestWorkerPool_ProcessBurstFailuresAndPolicies(t *testing.T) {
 }
 
 type voiceRelationshipContextCase struct {
-	name               string
-	prompt             string
-	covenStatus        int
-	covenBody          string
-	blockUntilCanceled bool
-	disableCovenURL    bool
-	wantCalled         bool
-	wantPrompt         string
+	name                string
+	prompt              string
+	excludeEntities     []string
+	covenStatus         int
+	covenBody           string
+	blockUntilCanceled  bool
+	disableCovenURL     bool
+	wantCalled          bool
+	wantExcludeEntities []string
+	wantPrompt          string
 }
 
 func runVoiceRelationshipContextCase(t *testing.T, tc voiceRelationshipContextCase) {
@@ -1340,6 +1342,7 @@ func runVoiceRelationshipContextCase(t *testing.T, tc voiceRelationshipContextCa
 	var called atomic.Bool
 	var gotText atomic.Value
 	var gotIncludeMemory atomic.Bool
+	var gotExcludeEntities atomic.Value
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		called.Store(true)
 		body, readErr := io.ReadAll(r.Body)
@@ -1348,6 +1351,7 @@ func runVoiceRelationshipContextCase(t *testing.T, tc voiceRelationshipContextCa
 		assert.NoError(t, json.Unmarshal(body, &req))
 		gotText.Store(req.Text)
 		gotIncludeMemory.Store(req.IncludeMemory)
+		gotExcludeEntities.Store(req.ExcludeEntities)
 		if tc.blockUntilCanceled {
 			<-r.Context().Done()
 			return
@@ -1363,7 +1367,7 @@ func runVoiceRelationshipContextCase(t *testing.T, tc voiceRelationshipContextCa
 		covenURL = ""
 	}
 	var recordedPrompt string
-	pool := New(newTestAppConfigWithCovenURL(covenURL), WorkerPoolConfig{
+	pool := New(newTestAppConfigWithCoven(covenURL, tc.excludeEntities), WorkerPoolConfig{
 		EriHTTPClient: srv.Client(),
 		VoiceRunnerFunc: func(ctx context.Context, prompt, sessionID string, onStatus func(string)) (string, string, error) {
 			recordedPrompt = prompt
@@ -1381,6 +1385,7 @@ func runVoiceRelationshipContextCase(t *testing.T, tc voiceRelationshipContextCa
 	if tc.wantCalled {
 		assert.Equal(t, tc.prompt, gotText.Load())
 		assert.False(t, gotIncludeMemory.Load())
+		assert.Equal(t, tc.wantExcludeEntities, gotExcludeEntities.Load())
 	}
 	assert.Equal(t, tc.wantPrompt, recordedPrompt)
 }
@@ -1392,12 +1397,14 @@ func TestWorkerPool_ExecuteVoiceTurn_RelationshipContext(t *testing.T) {
 
 	tests := []voiceRelationshipContextCase{
 		{
-			name:        "matching_entity_prepends_relationship_context",
-			prompt:      "tell Sarah I will be home at 6",
-			covenStatus: http.StatusOK,
-			covenBody:   `{"entities":[{"id":"e1"}],"context":"- Sarah (spouse): lives at home"}`,
-			wantCalled:  true,
-			wantPrompt:  "<RELATIONSHIP_CONTEXT>\n- Sarah (spouse): lives at home\n</RELATIONSHIP_CONTEXT>\n\ntell Sarah I will be home at 6",
+			name:                "matching_entity_prepends_relationship_context",
+			prompt:              "tell Sarah I will be home at 6",
+			excludeEntities:     []string{"principal", "assistant"},
+			covenStatus:         http.StatusOK,
+			covenBody:           `{"entities":[{"id":"e1"}],"context":"- Sarah (spouse): lives at home"}`,
+			wantCalled:          true,
+			wantExcludeEntities: []string{"principal", "assistant"},
+			wantPrompt:          "<RELATIONSHIP_CONTEXT>\n- Sarah (spouse): lives at home\n</RELATIONSHIP_CONTEXT>\n\ntell Sarah I will be home at 6",
 		},
 		{
 			name:        "matching_entity_and_memory_prepends_both_blocks",

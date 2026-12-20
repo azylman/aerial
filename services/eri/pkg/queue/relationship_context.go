@@ -22,8 +22,9 @@ const (
 )
 
 type covenEntityMatchRequest struct {
-	Text          string `json:"text"`
-	IncludeMemory bool   `json:"include_memory,omitempty"`
+	Text            string   `json:"text"`
+	IncludeMemory   bool     `json:"include_memory,omitempty"`
+	ExcludeEntities []string `json:"exclude_entities,omitempty"`
 }
 
 type covenEntityMatchResponse struct {
@@ -41,8 +42,8 @@ type covenMatchResult struct {
 }
 
 func extractBurstMatchText(burst []db.Message) string {
-	seen := make(map[string]struct{}, len(burst)*3)
-	parts := make([]string, 0, len(burst)*3)
+	seen := make(map[string]struct{}, len(burst)*2)
+	parts := make([]string, 0, len(burst)*2)
 	appendUnique := func(raw string) {
 		trimmed := strings.TrimSpace(raw)
 		if trimmed == "" {
@@ -55,10 +56,9 @@ func extractBurstMatchText(burst []db.Message) string {
 		parts = append(parts, trimmed)
 	}
 	for _, m := range burst {
-		// Intentionally omit m.AuthorGlobalName so arbitrary Discord display names
-		// cannot spoof household entity matches in shared channels.
+		// Intentionally omit m.AuthorGlobalName (display names can spoof matches)
+		// and m.ReplyingToAuthor (reply metadata auto-triggers hub entities).
 		appendUnique(m.AuthorName)
-		appendUnique(m.ReplyingToAuthor)
 		appendUnique(m.Content)
 	}
 	return strings.Join(parts, "\n")
@@ -74,8 +74,12 @@ func (p *WorkerPool) covenHTTPClient() *http.Client {
 	}
 }
 
-func fetchCovenRelationshipContext(ctx context.Context, client *http.Client, covenURL, text string, includeMemory bool) (covenMatchResult, error) {
-	payload, err := json.Marshal(covenEntityMatchRequest{Text: text, IncludeMemory: includeMemory})
+func fetchCovenRelationshipContext(ctx context.Context, client *http.Client, covenURL, text string, includeMemory bool, excludeEntities []string) (covenMatchResult, error) {
+	payload, err := json.Marshal(covenEntityMatchRequest{
+		Text:            text,
+		IncludeMemory:   includeMemory,
+		ExcludeEntities: excludeEntities,
+	})
 	if err != nil {
 		return covenMatchResult{}, oops.In(errDomain).Wrapf(err, "marshal coven entity match request")
 	}
@@ -132,7 +136,7 @@ func (te *turnExecution) resolveRelationshipPromptContext(ctx context.Context) (
 	reqCtx, cancel := context.WithTimeout(stepCtx, covenMatchTimeout)
 	defer cancel()
 
-	res, err := fetchCovenRelationshipContext(reqCtx, te.pool.covenHTTPClient(), covenURL, burstText, true)
+	res, err := fetchCovenRelationshipContext(reqCtx, te.pool.covenHTTPClient(), covenURL, burstText, true, cur.RelationshipExcludeEntities)
 	if err != nil {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, err.Error())

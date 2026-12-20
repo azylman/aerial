@@ -738,28 +738,31 @@ func TestAssembleDispatchPrompt_RelationshipContext(t *testing.T) {
 }
 
 type dispatchRelationshipContextCase struct {
-	name             string
-	dispatchID       string
-	source           string
-	prompt           string
-	statusCode       int
-	responseBody     string
-	disableCovenURL  bool
-	wantCalled       bool
-	wantContains     []string
-	wantExcludes     []string
-	wantSpan         bool
-	wantSpanErrored  bool
-	wantEntityCount  int
-	wantContextChars int
+	name                string
+	dispatchID          string
+	source              string
+	prompt              string
+	excludeEntities     []string
+	statusCode          int
+	responseBody        string
+	disableCovenURL     bool
+	wantCalled          bool
+	wantExcludeEntities []string
+	wantContains        []string
+	wantExcludes        []string
+	wantSpan            bool
+	wantSpanErrored     bool
+	wantEntityCount     int
+	wantContextChars    int
 }
 
 type dispatchCovenMatchCapture struct {
-	called        atomic.Bool
-	method        string
-	path          string
-	text          string
-	includeMemory bool
+	called          atomic.Bool
+	method          string
+	path            string
+	text            string
+	includeMemory   bool
+	excludeEntities []string
 }
 
 func newDispatchCovenMatchServer(t *testing.T, statusCode int, responseBody string) (*httptest.Server, *dispatchCovenMatchCapture) {
@@ -775,6 +778,7 @@ func newDispatchCovenMatchServer(t *testing.T, statusCode int, responseBody stri
 		assert.NoError(t, json.Unmarshal(body, &req))
 		capture.text = req.Text
 		capture.includeMemory = req.IncludeMemory
+		capture.excludeEntities = req.ExcludeEntities
 		w.WriteHeader(statusCode)
 		_, writeErr := io.WriteString(w, responseBody)
 		assert.NoError(t, writeErr)
@@ -800,7 +804,7 @@ func runDispatchRelationshipContextCase(t *testing.T, tc dispatchRelationshipCon
 
 	pool := &WorkerPool{
 		ctx:    context.Background(),
-		appCfg: newTestAppConfigWithCovenURL(covenURL),
+		appCfg: newTestAppConfigWithCoven(covenURL, tc.excludeEntities),
 		cfg: WorkerPoolConfig{
 			EriHTTPClient:  srv.Client(),
 			TracerProvider: tp,
@@ -829,6 +833,7 @@ func runDispatchRelationshipContextCase(t *testing.T, tc dispatchRelationshipCon
 		assert.Equal(t, "/entities/match", capture.path)
 		assert.Equal(t, tc.prompt, capture.text)
 		assert.True(t, capture.includeMemory)
+		assert.Equal(t, tc.wantExcludeEntities, capture.excludeEntities)
 	}
 	for _, sub := range tc.wantContains {
 		assert.Contains(t, got, sub)
@@ -853,16 +858,18 @@ func TestBuildDispatchPrompt_RelationshipContext(t *testing.T) {
 
 	tests := []dispatchRelationshipContextCase{
 		{
-			name:             "heartbeat dispatch matching entities injects RELATIONSHIP_CONTEXT before directive",
-			source:           "heartbeat",
-			prompt:           "check on Sam's flight",
-			statusCode:       http.StatusOK,
-			responseBody:     `{"entities":[{"id":"ent-1"}],"context":"Sam (partner): flying SFO to JFK"}`,
-			wantCalled:       true,
-			wantContains:     []string{"<RELATIONSHIP_CONTEXT>\nSam (partner): flying SFO to JFK\n</RELATIONSHIP_CONTEXT>\n\n- progress_cards: disabled\n\n<SYSTEM_DIRECTIVE>\ncheck on Sam's flight"},
-			wantSpan:         true,
-			wantEntityCount:  1,
-			wantContextChars: len("Sam (partner): flying SFO to JFK"),
+			name:                "heartbeat dispatch matching entities injects RELATIONSHIP_CONTEXT before directive",
+			source:              "heartbeat",
+			prompt:              "check on Sam's flight",
+			excludeEntities:     []string{"principal", "assistant"},
+			statusCode:          http.StatusOK,
+			responseBody:        `{"entities":[{"id":"ent-1"}],"context":"Sam (partner): flying SFO to JFK"}`,
+			wantCalled:          true,
+			wantExcludeEntities: []string{"principal", "assistant"},
+			wantContains:        []string{"<RELATIONSHIP_CONTEXT>\nSam (partner): flying SFO to JFK\n</RELATIONSHIP_CONTEXT>\n\n- progress_cards: disabled\n\n<SYSTEM_DIRECTIVE>\ncheck on Sam's flight"},
+			wantSpan:            true,
+			wantEntityCount:     1,
+			wantContextChars:    len("Sam (partner): flying SFO to JFK"),
 		},
 		{
 			name:         "vanadis source skips coven match HTTP call entirely",

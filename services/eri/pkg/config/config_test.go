@@ -178,17 +178,18 @@ func loadConfigIngestionCases() []loadConfigIngestionCase {
 }
 
 type loadConfigURLAndErrorCase struct {
-	name           string
-	content        string
-	envMap         map[string]string
-	wantBotID      string
-	wantSynapseURL string
-	wantVanadisURL string
-	wantHaroURL    string
-	wantCovenURL   string
-	wantNATSURL    string
-	wantErr        bool
-	errContains    string
+	name                            string
+	content                         string
+	envMap                          map[string]string
+	wantBotID                       string
+	wantSynapseURL                  string
+	wantVanadisURL                  string
+	wantHaroURL                     string
+	wantCovenURL                    string
+	wantRelationshipExcludeEntities []string
+	wantNATSURL                     string
+	wantErr                         bool
+	errContains                     string
 }
 
 func assertLoadConfigURLAndErrorCase(t *testing.T, tc loadConfigURLAndErrorCase) {
@@ -218,6 +219,9 @@ func assertLoadConfigURLAndErrorCase(t *testing.T, tc loadConfigURLAndErrorCase)
 	if tc.wantCovenURL != "" {
 		assert.Equal(t, tc.wantCovenURL, cur.CovenURL, "CovenURL = %q, want %q", cur.CovenURL, tc.wantCovenURL)
 	}
+	if tc.wantRelationshipExcludeEntities != nil {
+		assert.Equal(t, tc.wantRelationshipExcludeEntities, cur.RelationshipExcludeEntities, "RelationshipExcludeEntities")
+	}
 	if tc.wantNATSURL != "" {
 		assert.Equal(t, tc.wantNATSURL, cur.NATSURL, "NATSURL = %q, want %q", cur.NATSURL, tc.wantNATSURL)
 	}
@@ -240,6 +244,11 @@ func loadConfigURLAndErrorCases() []loadConfigURLAndErrorCase {
 			content:     "channels:\n  default:\n    mode: \"threads\"\nnats_url: \"nats://file-nats:4222\"\n",
 			envMap:      map[string]string{"NATS_URL": "nats://env-nats:4222"},
 			wantNATSURL: "nats://env-nats:4222",
+		},
+		{
+			name:                            "relationship exclude entities trims drops empty and deduplicates case insensitively",
+			content:                         "relationship_exclude_entities:\n  - \"  Principal  \"\n  - \"\"\n  - \"   \"\n  - \"assistant\"\n  - \"principal\"\n  - \"ASSISTANT\"\n  - \"  household_bot  \"\nchannels:\n  default:\n    mode: \"threads\"\n",
+			wantRelationshipExcludeEntities: []string{"Principal", "assistant", "household_bot"},
 		},
 		{
 			name:        "invalid yaml syntax",
@@ -286,6 +295,13 @@ func TestLoadConfig_ServiceURLsAndErrors(t *testing.T) {
 			assertLoadConfigURLAndErrorCase(t, tc)
 		})
 	}
+
+	t.Run("relationship exclude entities all blank normalizes to nil", func(t *testing.T) {
+		p := writeTempYAML(t, "relationship_exclude_entities:\n  - \"\"\n  - \"   \"\nchannels:\n  default:\n    mode: \"threads\"\n")
+		cfg, err := LoadConfigFromLookup(mapLookup(nil), p)
+		require.NoError(t, err)
+		assert.Nil(t, cfg.Current().RelationshipExcludeEntities)
+	})
 }
 
 type loadConfigLKGCBootCase struct {
