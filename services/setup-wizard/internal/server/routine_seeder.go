@@ -18,7 +18,8 @@ import (
 const (
 	seededBuiltinRoutinesKey    = "SEEDED_BUILTIN_ROUTINES"
 	routineSeederInitialBackoff = 3 * time.Second
-	routineSeederMaxAttempts    = 5
+	routineSeederMaxBackoff     = 30 * time.Second
+	routineSeederMaxAttempts    = 20
 )
 
 // ReconcileBuiltinRoutines seeds net-new built-in silent proactive routines in Haro
@@ -101,10 +102,10 @@ func (s *Server) ReconcileBuiltinRoutines(ctx context.Context) (bool, error) {
 // net-new built-in proactive routines on startup, retrying transient Haro/K8s
 // startup races with exponential backoff.
 func (s *Server) StartRoutineAutoSeeder(ctx context.Context) {
-	go s.runRoutineAutoSeeder(ctx, routineSeederInitialBackoff, routineSeederMaxAttempts)
+	go s.runRoutineAutoSeeder(ctx, routineSeederInitialBackoff, routineSeederMaxBackoff, routineSeederMaxAttempts)
 }
 
-func (s *Server) runRoutineAutoSeeder(ctx context.Context, initialBackoff time.Duration, maxAttempts int) {
+func (s *Server) runRoutineAutoSeeder(ctx context.Context, initialBackoff, maxBackoff time.Duration, maxAttempts int) {
 	backoff := initialBackoff
 	var lastErr error
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
@@ -132,7 +133,7 @@ func (s *Server) runRoutineAutoSeeder(ctx context.Context, initialBackoff time.D
 			return
 		case <-timer.C:
 		}
-		backoff *= 2
+		backoff = min(backoff*2, maxBackoff)
 	}
 	slog.WarnContext(ctx, "built-in proactive routine auto-seed exhausted retries",
 		"max_attempts", maxAttempts,
