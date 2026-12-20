@@ -361,6 +361,13 @@ spec:
                   - prospera
                   - egress-proxy
     - ports:
+        - port: 8090
+          protocol: TCP
+      to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: setup-wizard
+    - ports:
         - port: 4317
           protocol: TCP
       to:

@@ -33,3 +33,13 @@ spec:
           name: egress-proxy
           port: 4032
           weight: 1
+    - matches:
+        - path:
+            type: Exact
+            value: /oauth2callback
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: setup-wizard
+          port: 8090
+          weight: 1

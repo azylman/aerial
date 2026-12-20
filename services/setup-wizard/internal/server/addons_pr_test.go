@@ -262,4 +262,74 @@ func TestServer_AddonPR_GoogleConfigMapGeneratorAndSecret(t *testing.T) {
 	assert.Contains(t, kust, "namespace: default")
 	assert.Contains(t, kust, "disableNameSuffixHash: true")
 	assert.Contains(t, kust, "GOOGLE_OAUTH_CLIENT_ID=google-cid-123")
+	assert.NotContains(t, gh.lastPROpts.Files["k8s/addons/google-mcp.yaml"], "\n    substitute:")
+}
+
+func TestServer_AddonPR_GoogleCallbackBaseURL(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name            string
+		callbackBaseURL string
+		wantStatus      int
+		wantRedirectURI string
+	}{
+		{
+			name:            "funnel https callback base url",
+			callbackBaseURL: "https://aerial.tailnet.ts.net/",
+			wantStatus:      http.StatusOK,
+			wantRedirectURI: `GOOGLE_OAUTH_REDIRECT_URI: "https://aerial.tailnet.ts.net/oauth2callback"`,
+		},
+		{
+			name:            "local http origin fallback",
+			callbackBaseURL: "http://localhost:30090",
+			wantStatus:      http.StatusOK,
+			wantRedirectURI: `GOOGLE_OAUTH_REDIRECT_URI: "http://localhost:30090/oauth2callback"`,
+		},
+		{
+			name:            "invalid callback base url rejected",
+			callbackBaseURL: "ftp://invalid.example.com",
+			wantStatus:      http.StatusBadRequest,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			gh := &fakeGitHubApp{
+				existingFiles: map[string]string{
+					configYAMLPath:        "timezone: America/Los_Angeles\n",
+					kustomizationYAMLPath: "apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n  - cluster-overrides.yaml\n",
+				},
+				pr: githubapp.PRResult{Number: 105, HTMLURL: "https://github.com/acme/aerial-config/pull/105"},
+			}
+			inf := &fakeInfisical{projectID: "proj-1", stored: map[string]string{}}
+			s := NewServer(Deps{
+				Infisical:          inf,
+				InfisicalProjectID: "proj-1",
+				GitHubApp:          gh,
+			})
+
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/google", map[string]any{
+				"client_id":              "google-cid-123",
+				"callback_base_url":      tc.callbackBaseURL,
+				"secrets":                map[string]string{"GOOGLE_OAUTH_CLIENT_SECRET": "google-csec-456"},
+				"github_app_id":          42,
+				"github_installation_id": 77,
+				"github_private_key_pem": "PEM",
+				"config_repo_owner":      "acme",
+				"config_repo_name":       "aerial-config",
+			}))
+			require.Equal(t, tc.wantStatus, rec.Code)
+
+			if tc.wantStatus != http.StatusOK {
+				assert.Empty(t, inf.stored)
+				assert.Empty(t, gh.lastPROpts.Files)
+				return
+			}
+			assert.Contains(t, gh.lastPROpts.Files["k8s/addons/google-mcp.yaml"], tc.wantRedirectURI)
+		})
+	}
 }
