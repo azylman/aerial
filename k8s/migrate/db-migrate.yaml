@@ -56,6 +56,4 @@ spec:
             runAsGroup: 65532
             runAsNonRoot: true
             runAsUser: 65532
-      imagePullSecrets:
-        - name: ghcr-creds
       restartPolicy: OnFailure

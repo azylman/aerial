@@ -4,78 +4,56 @@ metadata:
   name: default
   namespace: default
 automountServiceAccountToken: false
-# Workloads without a dedicated ServiceAccount (sidecars, CronJobs) still pull
-# private GHCR images; without this they only run while the image is cached.
-imagePullSecrets:
-  - name: ghcr-creds
 ---
 apiVersion: v1
-imagePullSecrets:
-  - name: ghcr-creds
 kind: ServiceAccount
 metadata:
   name: eri-aerial
   namespace: default
 ---
 apiVersion: v1
-imagePullSecrets:
-  - name: ghcr-creds
 kind: ServiceAccount
 metadata:
   name: vanadis
   namespace: default
 ---
 apiVersion: v1
-imagePullSecrets:
-  - name: ghcr-creds
 kind: ServiceAccount
 metadata:
   name: vanadis-restate
   namespace: default
 ---
 apiVersion: v1
-imagePullSecrets:
-  - name: ghcr-creds
 kind: ServiceAccount
 metadata:
   name: vanadis-nats
   namespace: default
 ---
 apiVersion: v1
-imagePullSecrets:
-  - name: ghcr-creds
 kind: ServiceAccount
 metadata:
   name: haro
   namespace: default
 ---
 apiVersion: v1
-imagePullSecrets:
-  - name: ghcr-creds
 kind: ServiceAccount
 metadata:
   name: coven
   namespace: default
 ---
 apiVersion: v1
-imagePullSecrets:
-  - name: ghcr-creds
 kind: ServiceAccount
 metadata:
   name: transcripts
   namespace: default
 ---
 apiVersion: v1
-imagePullSecrets:
-  - name: ghcr-creds
 kind: ServiceAccount
 metadata:
   name: synapse
   namespace: default
 ---
 apiVersion: v1
-imagePullSecrets:
-  - name: ghcr-creds
 kind: ServiceAccount
 metadata:
   name: console

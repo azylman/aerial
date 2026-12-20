@@ -124,8 +124,6 @@ spec:
   type: ClusterIP
 ---
 apiVersion: v1
-imagePullSecrets:
-  - name: ghcr-creds
 kind: ServiceAccount
 metadata:
   name: infisical-bootstrap
@@ -288,8 +286,6 @@ spec:
     spec:
       serviceAccountName: infisical-bootstrap
       restartPolicy: OnFailure
-      imagePullSecrets:
-        - name: ghcr-creds
       containers:
         - name: infisical-bootstrap
           image: ${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-infisical-mcp:${TAG_AERIAL_INFISICAL_MCP:=latest}

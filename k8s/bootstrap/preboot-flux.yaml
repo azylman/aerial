@@ -56,6 +56,9 @@ spec:
       IMAGE_REGISTRY: ghcr.io/azylman
     substituteFrom:
       - kind: ConfigMap
+        name: aerial-core-pin
+        optional: true
+      - kind: ConfigMap
         name: aerial-image-tags
         optional: true
 ---
