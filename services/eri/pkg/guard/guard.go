@@ -134,8 +134,8 @@ func mergeClaudeOverwrite(toolInput json.RawMessage, overwrite map[string]any) m
 			if args, ok := v.(map[string]any); ok {
 				maps.Copy(merged, args)
 			}
-		case "WaitMsBeforeAsync":
-			// agy-only async threshold; Claude's Bash schema has no equivalent.
+		case "WaitMsBeforeAsync", "NotificationTimeoutSeconds":
+			// agy-only async/notification thresholds; Claude's Bash schema has no equivalent.
 		default:
 			merged[k] = v
 		}
