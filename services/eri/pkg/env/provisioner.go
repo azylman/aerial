@@ -346,14 +346,22 @@ func (*Provisioner) seedAndLinkAuth(srcPath, canonicalDir string, symlinkFn func
 	return nil
 }
 
-func (p *Provisioner) resolveCodexAuthDir() string {
-	if p.dataDir != "" {
-		sharedDir := filepath.Join(p.dataDir, "codex-auth")
+// ResolveCodexAuthDir returns the canonical directory holding Codex auth.json:
+// <dataDir>/codex-auth when dataDir is set and that mount directory exists,
+// <dataDir>/codex when dataDir is set otherwise, and <homeDir>/.codex when dataDir is empty.
+func ResolveCodexAuthDir(dataDir, homeDir string) string {
+	if dataDir != "" {
+		sharedDir := filepath.Join(dataDir, "codex-auth")
 		if fi, err := os.Stat(sharedDir); err == nil && fi.IsDir() {
 			return sharedDir
 		}
+		return filepath.Join(dataDir, "codex")
 	}
-	return p.resolveCanonicalDir("codex", ".codex")
+	return filepath.Join(homeDir, ".codex")
+}
+
+func (p *Provisioner) resolveCodexAuthDir() string {
+	return ResolveCodexAuthDir(p.dataDir, p.homeDir)
 }
 
 func parseCodexAuthRefresh(data []byte) (time.Time, bool) {

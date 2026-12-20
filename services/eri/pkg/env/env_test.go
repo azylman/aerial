@@ -816,3 +816,55 @@ func TestProvisionOAuthState_UpgradeWithoutMarkerPreservesToken(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "mounted-seed-v2", string(got))
 }
+
+func TestResolveCodexAuthDir_Exported(t *testing.T) {
+	t.Parallel()
+
+	homeDir := t.TempDir()
+	dataWithMount := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dataWithMount, "codex-auth"), 0o755))
+
+	dataWithFile := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dataWithFile, "codex-auth"), []byte("not-a-dir"), 0o600))
+
+	dataWithoutMount := t.TempDir()
+
+	tests := []struct {
+		name    string
+		dataDir string
+		homeDir string
+		want    string
+	}{
+		{
+			name:    "uses codex-auth mount dir when present",
+			dataDir: dataWithMount,
+			homeDir: homeDir,
+			want:    filepath.Join(dataWithMount, "codex-auth"),
+		},
+		{
+			name:    "falls back to dataDir codex when codex-auth is a file",
+			dataDir: dataWithFile,
+			homeDir: homeDir,
+			want:    filepath.Join(dataWithFile, "codex"),
+		},
+		{
+			name:    "falls back to dataDir codex when codex-auth dir is absent",
+			dataDir: dataWithoutMount,
+			homeDir: homeDir,
+			want:    filepath.Join(dataWithoutMount, "codex"),
+		},
+		{
+			name:    "falls back to homeDir .codex when dataDir is empty",
+			dataDir: "",
+			homeDir: homeDir,
+			want:    filepath.Join(homeDir, ".codex"),
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, ResolveCodexAuthDir(tc.dataDir, tc.homeDir))
+		})
+	}
+}
