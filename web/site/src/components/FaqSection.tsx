@@ -29,13 +29,19 @@ export const FAQ_ITEMS: readonly FaqItem[] = [
     id: 'agent-safety',
     question: 'How do you keep autonomous agents from breaking the cluster or leaking secrets?',
     answer:
-      'Agents work exclusively inside ephemeral scratch clones with read-only mounts for live repository state. An independent multi-agent code review panel and automated CI checks verify every pull request before Flux CD deploys changes. Infisical and External Secrets Operator inject credentials into scoped Kubernetes Secrets, keeping secrets out of Git and agent workspaces.',
+      'Agents work exclusively inside ephemeral scratch clones with read-only mounts for live repository state. An independent multi-agent code review panel and automated CI checks verify every pull request before Flux deploys changes. Infisical and External Secrets Operator inject credentials into scoped Kubernetes Secrets, keeping secrets out of Git and agent workspaces.',
   },
   {
     id: 'why-kubernetes-restate',
     question: 'Why Kubernetes and Restate instead of Docker Compose and SQLite?',
     answer:
       'Two reasons: sandboxing and batteries-included app primitives. Running agent tools inside a managed Kubernetes cluster with read-only mounts and secret scrubbing keeps them off your host OS. At the same time, Restate (durable workflows), NATS JetStream (message broker), Postgres 19 with pgvector, Infisical secrets, and Victoria observability come wired out of the box—so the apps you build run on the exact same stack Aerial itself uses.',
+  },
+  {
+    id: 'multi-agent-support',
+    question: 'Can I run multiple agents on different engines or personas?',
+    answer:
+      'Yes. One gateway and cluster can host your primary assistant alongside sibling agents—each running on its own CLI harness (Claude Code, OpenAI Codex, Google Antigravity, or Muse Code), persona rules, and dedicated Kubernetes ServiceAccount RBAC—while sharing memory, schedules, and atomic task claims.',
   },
   {
     id: 'bring-your-own-repos',

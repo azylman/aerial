@@ -7,6 +7,7 @@ import {
   SkillEvalSection,
 } from './SkillEvalSection';
 import { SecuritySection, SECURITY_PILLARS } from './SecuritySection';
+import { TechStackSection, TECH_STACK_LAYERS } from './TechStackSection';
 import { ComparisonMatrix } from './ComparisonMatrix';
 import {
   ALERT_ICON,
@@ -35,23 +36,23 @@ export const WORKS_WITH_GROUPS: readonly WorksWithGroup[] = [
 ] as const;
 
 export const PILLAR_CARDS: readonly PillarCard[] = [
-  { id: 'agent', title: 'Daily-Driver Personal Agent', description: 'Always-on chat, room voice, and phone operator with cross-session memory, event watches, and browser tools.', specs: [
-    { id: 'chat-voice-phone', capability: 'Chat, Voice & Phone', tech: 'Discord + Voice + Twilio', detail: 'Concurrent thread sessions, room audio & outbound phone calls' },
-    { id: 'cognitive-memory', capability: 'Cross-Session Memory', tech: 'pgvector + Dreaming', detail: 'Cross-session fact extraction, reinforcement & dreaming consolidation' },
+  { id: 'agent', title: 'Daily-Driver Personal Agent', description: 'Always-on chat, voice, and phone operator—or multiple sibling agents across separate harnesses and personas—with memory, watches, and browser tools.', specs: [
+    { id: 'chat-voice-phone', capability: 'Chat, Voice & Phone', tech: 'Discord + Voice + Phone', detail: 'Concurrent threads, optional sibling bots, room audio & outbound calls' },
+    { id: 'cognitive-memory', capability: 'Cross-Session Memory', tech: 'Hybrid Search + Dreaming', detail: 'Cross-session fact extraction, reinforcement & dreaming consolidation' },
     { id: 'proactive-schedules', capability: 'Schedules & Event Watches', tech: 'Durable Cron + Watches', detail: 'Recurring routines, silent API heartbeats & event triggers' },
-    { id: 'web-errand-tools', capability: 'Web & Errand Tools', tech: 'Kernel + 1Password + Stripe', detail: 'Real browser sessions, scoped vault logins & one-time payment cards' },
+    { id: 'web-errand-tools', capability: 'Web & Errand Tools', tech: 'Browser + Vault + Cards', detail: 'Real browser sessions, scoped vault logins & one-time payment cards' },
   ] },
   { id: 'factory', title: 'Autonomous Software Factory', description: 'Continuous CI/CD for every line of code it authors—dependency-ordered PRs, automated review, branch auto-fix, and GitOps rollout to your cluster.', specs: [
-    { id: 'multi-agent-task-tracker', capability: 'Shared Task List', tech: 'Vikunja', detail: 'Dependency-aware backlog with atomic agent claims' },
-    { id: 'adversarial-review', capability: 'CI & Automated Review', tech: 'GitHub Actions + RoboRev', detail: 'Pre-PR subagent audits plus independent CI code review on every diff' },
-    { id: 'dag-build-pipelines', capability: 'Multi-PR Build Pipelines', tech: 'Restate + Skills', detail: 'Coordinates dependency-ordered PRs across your app, config, and engine repos' },
-    { id: 'ci-self-healing', capability: 'GitOps Rollout & Auto-Fix', tech: 'Flux + Webhook Self-Heal', detail: 'Reconciles merged PRs onto your cluster and patches branches when CI fails' },
+    { id: 'multi-agent-task-tracker', capability: 'Shared Task Graph', tech: 'Dependency Queue', detail: 'Dependency-aware backlog with atomic multi-agent task claims' },
+    { id: 'adversarial-review', capability: 'CI & Automated Review', tech: 'CI + Diff Review', detail: 'Pre-PR subagent audits plus independent CI code review on every diff' },
+    { id: 'dag-build-pipelines', capability: 'Multi-PR Build Pipelines', tech: 'Durable Workflows', detail: 'Coordinates dependency-ordered PRs across your app, config, and engine repos' },
+    { id: 'ci-self-healing', capability: 'GitOps Rollout & Auto-Fix', tech: 'GitOps + Self-Heal', detail: 'Reconciles merged PRs onto your cluster and patches branches when CI fails' },
   ] },
-  { id: 'platform', title: 'Self-Hosted Homelab App Stack', description: 'Apps Aerial builds run directly on your k3s cluster with sandboxed execution and batteries-included infrastructure primitives.', specs: [
-    { id: 'storage-search', capability: 'Storage & Search', tech: 'Postgres 19 + pgvector', detail: 'Shared relational storage, app schemas & hybrid semantic search' },
-    { id: 'workflows-events', capability: 'Workflows & Events', tech: 'Restate + NATS JetStream', detail: 'Crash-safe workflow orchestration, work queues & webhook fan-out' },
-    { id: 'gitops-secrets', capability: 'Ingress, Secrets & Sandbox', tech: 'NGINX Gateway + Infisical', detail: 'LAN/edge routing, read-only mounts & in-memory secret syncing' },
-    { id: 'observability', capability: 'Built-in Observability', tech: 'Victoria Stack + OTel', detail: 'Metrics, logs, traces & alerts ready for Aerial and your own apps' },
+  { id: 'platform', title: 'Self-Hosted Homelab App Stack', description: 'Apps Aerial builds run directly on your Kubernetes cluster with sandboxed execution, per-agent RBAC, and batteries-included infrastructure.', specs: [
+    { id: 'storage-search', capability: 'Storage & Vector Search', tech: 'SQL + Semantic Index', detail: 'Shared relational storage, declarative migrations & hybrid search' },
+    { id: 'workflows-events', capability: 'Workflows & Event Bus', tech: 'Durable State + Queues', detail: 'Crash-safe workflow orchestration, work queues & webhook fan-out' },
+    { id: 'gitops-secrets', capability: 'Ingress, Secrets & RBAC', tech: 'Gateway + Scoped Auth', detail: 'LAN/edge routing, per-agent ServiceAccount RBAC & in-memory secret sync' },
+    { id: 'observability', capability: 'Built-in Observability', tech: 'Metrics + Logs + Traces', detail: 'Dashboards, alerts & queryable telemetry for Aerial and your own apps' },
   ] },
 ] as const;
 
@@ -69,6 +70,8 @@ export {
   SKILL_CATEGORIES,
   SecuritySection,
   SECURITY_PILLARS,
+  TechStackSection,
+  TECH_STACK_LAYERS,
   ComparisonMatrix,
   QuickstartSteps,
   UseCaseGallery,
@@ -190,7 +193,7 @@ export function LandingView() {
         <h1 className="hero-title">A Personal AI Agent for Builders</h1>
         <p className="hero-subtitle">
           A self-hosted personal AI agent in Discord (plus voice and phone calls) paired with its own Kubernetes app stack and closed-loop CI/CD software factory on your hardware.
-          Swap between Claude Code, Codex, Antigravity, or Muse to handle everyday errands and build, review, test, and deploy your own services straight onto your cluster.
+          Powered under the hood by your existing Claude Code, Codex, Antigravity, or Muse subscription to handle everyday errands and build, review, test, and deploy your own services straight onto your cluster.
         </p>
 
         {/* Quick-Install Terminal Pill */}
@@ -297,6 +300,11 @@ export function LandingView() {
       {/* Security & Defense-in-Depth */}
       <section className="landing-section" id="security" data-testid="section-security">
         <SecuritySection />
+      </section>
+
+      {/* Under the Hood · Tech Stack */}
+      <section className="landing-section" id="tech-stack" data-testid="section-tech-stack">
+        <TechStackSection />
       </section>
 
       {/* Platform Quickstart */}

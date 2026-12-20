@@ -383,12 +383,12 @@ export const SECURITY_CATEGORY: HandbookCategory = {
           lead: 'Each cluster service runs under a dedicated ServiceAccount with least-privilege RBAC.',
           paragraphs: [
             'The `k8s/agent-rbac.yaml` manifest disables automatic token mounting on the `default` `ServiceAccount` by setting `automountServiceAccountToken: false`. Pods that do not need Kubernetes API access receive no cluster token.',
-            'Workloads that interact with the Kubernetes API use dedicated `ServiceAccount` objects bound to minimal `Role` or `ClusterRole` permissions.',
+            'Workloads that interact with the Kubernetes API use dedicated `ServiceAccount` objects bound to minimal `Role` or `ClusterRole` permissions. When running multiple sibling agents on one cluster, each agent runs under its own `ServiceAccount` (`eri-<agent>`), and shared services authorize calls via Kubernetes `SubjectAccessReview` against virtual `aerial.io` resources (`memories`, `transcripts`, `schedules`, `builds`, `prs`).',
           ],
           bullets: [
             'Set `automountServiceAccountToken: false` on the `default` `ServiceAccount`.',
-            'Assign each core service its own dedicated `ServiceAccount`.',
-            'Grant only the exact API groups, resources, and verbs each service requires.',
+            'Assign each core service and each sibling agent its own dedicated `ServiceAccount`.',
+            'Authorize shared-service calls per agent via `SubjectAccessReview` on virtual `aerial.io` resources.',
           ],
           callout: {
             type: 'note',

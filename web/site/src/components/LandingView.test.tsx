@@ -12,6 +12,8 @@ import {
   SKILL_CATEGORIES,
   SKILL_EVAL_STAGES,
   SkillEvalSection,
+  TECH_STACK_LAYERS,
+  TechStackSection,
   WORKS_WITH_GROUPS,
 } from './LandingView';
 import {
@@ -80,6 +82,7 @@ describe('LandingView Component', () => {
     expect(within(screen.getByTestId('section-factory')).getByTestId('factory-stepper')).toBeTruthy();
     expect(within(screen.getByTestId('section-skill-refinement')).getByTestId('skill-eval-section')).toBeTruthy();
     expect(within(screen.getByTestId('section-security')).getByTestId('security-section')).toBeTruthy();
+    expect(within(screen.getByTestId('section-tech-stack')).getByTestId('tech-stack-section')).toBeTruthy();
     expect(within(screen.getByTestId('section-quickstart')).getByTestId('quickstart-steps')).toBeTruthy();
     expect(within(screen.getByTestId('section-faq')).getByTestId('faq-section')).toBeTruthy();
     const sectionOrder = Array.from(document.querySelectorAll('.landing-section')).map((el) => el.id);
@@ -89,6 +92,7 @@ describe('LandingView Component', () => {
       'software-factory',
       'skill-refinement',
       'security',
+      'tech-stack',
       'quickstart',
       'faq',
     ]);
@@ -273,6 +277,27 @@ describe('SecuritySection Component', () => {
 
     expect(screen.queryByTestId('security-handbook-cta')).toBeNull();
     expect(screen.queryAllByRole('link', { name: /Read specification/i })).toHaveLength(0);
+  });
+});
+
+describe('TechStackSection Component', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('renders all 6 infrastructure layers with their component chips', () => {
+    render(<TechStackSection />);
+
+    expect(TECH_STACK_LAYERS).toHaveLength(6);
+    const section = screen.getByTestId('tech-stack-section');
+    for (const layer of TECH_STACK_LAYERS) {
+      const card = within(section).getByTestId(`tech-stack-card-${layer.id}`);
+      expect(within(card).getByRole('heading', { level: 3, name: layer.title })).toBeTruthy();
+      expect(card.textContent).toContain(layer.summary);
+      for (const item of layer.items) {
+        expect(card.textContent).toContain(item);
+      }
+    }
   });
 });
 
