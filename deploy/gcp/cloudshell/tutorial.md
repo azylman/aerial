@@ -2,9 +2,9 @@
 
 ## Overview
 
-This walkthrough provisions a zero-trust, single-node **k3s** Aerial instance on Compute Engine (`e2-standard-4`, 4 vCPUs / 16 GiB RAM, Ubuntu 26.04 LTS, custom VPC, IAP-only firewall, Shielded VM) using a zero-prompt `gcloud` quick-launch and tunnels you straight into the First-Boot Setup Wizard.
+This walkthrough provisions a private Aerial VM on Google Compute Engine (zero public ports) and opens a secure tunnel straight to the Setup Wizard.
 
-Click **Start** below to pick a billing-enabled GCP project and run the launcher, or run `./deploy/gcp/cloudshell/launch.sh` directly in the terminal at any time.
+Click **Start** below to pick a billing-enabled Google Cloud project and launch Aerial.
 
 ## Step 1: Select Project & Launch Aerial
 
@@ -19,27 +19,19 @@ gcloud config set project <walkthrough-project-id/>
 ./deploy/gcp/cloudshell/launch.sh
 ```
 
-The script runs with zero prompts (pass `--project`, `--region`, `--zone`, `--machine-type`, or `--name-prefix` to override defaults):
-1. Verifies your active `gcloud` login and GCP project (prompting only if no project is configured).
-2. Enables the required GCP APIs (`compute.googleapis.com`, `iap.googleapis.com`, `iam.googleapis.com`, `gmail.googleapis.com`, `calendar-json.googleapis.com`, and `tasks.googleapis.com`).
-3. Idempotently provisions the custom VPC (`aerial-vpc`), subnet (`aerial-subnet`), IAP-only firewall rule (`aerial-allow-iap`), least-privilege service account (`aerial-node`), and Shielded Compute Engine VM (`aerial-node`) from the public golden image (`aerial-public/aerial-k3s-ubuntu-2604-amd64`).
-4. Polls the VM over IAP SSH until bootstrap finishes and opens an IAP tunnel on port `8080`. Re-running `launch.sh` when `aerial-node` already exists skips provisioning and reconnects straight to the tunnel.
+The launcher enables required APIs, creates a private VM with zero public ports, waits for Aerial to boot, and opens a secure tunnel to the Setup Wizard. Re-running it when your VM already exists reconnects straight to the tunnel. Pass `--help` to see region, zone, and machine-type overrides.
 
-## Step 2: Open the Setup Wizard (Port 8080)
+## Step 2: Complete the Setup Wizard
 
-Once the launcher prints the Setup Wizard URL and opens the IAP tunnel:
+Keep the terminal open while completing setup. Once the launcher prints the Setup Wizard URL:
 
-1. Click <walkthrough-editor-spotlight spotlightId="devshell-web-preview-button">Web Preview</walkthrough-editor-spotlight> (top right of Cloud Shell) -> **Preview on port 8080**, or open the printed `https://8080-.../setup` link.
-2. Complete the Setup Wizard to create your Discord bot, attach your private `aerial-config` repository with a scoped GitHub App, choose your LLM engine, and bootstrap Flux CD.
+1. Open the printed Setup Wizard link, or click <walkthrough-editor-spotlight spotlightId="devshell-web-preview-button">Web Preview</walkthrough-editor-spotlight> (top right of Cloud Shell) -> **Preview on port 8080**.
+2. Follow the Setup Wizard to connect Discord, GitHub, and your AI provider.
 
-## Step 3: Teardown & Day-2 Operations
+## Step 3: Teardown & Optional Setup
 
-- **Tear Down Quick-Launch Resources**: Remove the VM, firewall rule, subnet, VPC, and service account cleanly in dependency order:
+- **Tear Down**: Cleanly remove the VM and its supporting network resources anytime:
   ```bash
   ./deploy/gcp/cloudshell/teardown.sh
   ```
-- **Optional BYO Google OAuth Setup**: To connect Gmail, Calendar, or Google Tasks, use the project-scoped Google Cloud Console links printed by `launch.sh` to configure your OAuth consent screen and OAuth 2.0 client credentials.
-- **IAP SSH**: Connect anytime without public SSH ports:
-  ```bash
-  gcloud compute ssh aerial-node --zone=us-central1-a --project=<project> --tunnel-through-iap
-  ```
+- **Optional Google Workspace setup**: To connect Gmail, Calendar, or Google Tasks, use the project-scoped Google Cloud Console links printed by `launch.sh` to configure your OAuth consent screen and credentials.
