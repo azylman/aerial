@@ -140,7 +140,30 @@ func isTransientBinarySpawnError(bin string, cwd string, err error) bool {
 }
 
 // usrLocalBinDir is checked first for bare binary names, ahead of $PATH.
-const usrLocalBinDir = "/usr/local/bin"
+const (
+	usrLocalBinDir    = "/usr/local/bin"
+	defaultHarnessDir = "/opt"
+)
+
+func resolveHarnessBin(bin, harnessDir string, lookPath func(string) (string, error), stat func(string) (os.FileInfo, error)) string {
+	if bin == "" || filepath.IsAbs(bin) || strings.Contains(bin, "/") {
+		return bin
+	}
+	if _, err := lookPath(bin); err == nil {
+		return bin
+	}
+	switch bin {
+	case engineAgy, engineClaude, engineCodex, engineMuse:
+	default:
+		return bin
+	}
+	cand := filepath.Join(harnessDir, "harness-"+bin, "bin", bin)
+	info, err := stat(cand)
+	if err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
+		return cand
+	}
+	return bin
+}
 
 func hasActiveBinaryReplacement(bin string, cwd string) bool {
 	if bin == "" {
@@ -219,9 +242,10 @@ func (s *DefaultDaemonSpawner) SpawnWithStartupContext(lifetime, startup context
 	default:
 		bin = cfg.AgyBin
 		if bin == "" {
-			bin = "agy"
+			bin = engineAgy
 		}
 	}
+	bin = resolveHarnessBin(bin, defaultHarnessDir, exec.LookPath, os.Stat)
 	args := BuildDaemonArgs(cfg)
 
 	delays := s.RetryDelays

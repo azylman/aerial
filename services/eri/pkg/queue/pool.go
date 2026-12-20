@@ -1048,25 +1048,30 @@ func updatePoolModel(pool runner.AgentPool, model string) {
 	}
 }
 
-func updateVoiceEngine(voicePool runner.AgentPool, appCfg *config.Config) {
-	if appCfg == nil {
+func updatePoolEngine(pool runner.AgentPool, cur *config.ConfigData, engine string) {
+	if cur == nil || engine == "" {
 		return
 	}
-	cur := appCfg.Current()
-	if cur == nil {
-		return
-	}
-	if engineUpdater, ok := voicePool.(interface {
+	if engineUpdater, ok := pool.(interface {
 		UpdateEngine(engine, claudeBin string, extraBins ...string)
 	}); ok {
-		engineUpdater.UpdateEngine(cur.VoiceEngine(), cur.ClaudeBin, cur.CodexBin, cur.MuseBin)
+		engineUpdater.UpdateEngine(engine, cur.ClaudeBin, cur.CodexBin, cur.MuseBin)
 	}
 }
 
 func (p *WorkerPool) reconcilePoolModelsAndVoiceTargets(poolByKey map[PoolKey]runner.AgentPool, voicePool runner.AgentPool, hasExplicitAppCfg bool, voiceTargets []string) {
+	var cur *config.ConfigData
+	if hasExplicitAppCfg && p.appCfg != nil {
+		cur = p.appCfg.Current()
+	}
 	if hasExplicitAppCfg {
+		var engine string
+		if cur != nil {
+			engine = cur.GetEngine()
+		}
 		for _, k := range AllValidPoolKeys() {
 			updatePoolModel(poolByKey[k], p.poolModelForEffort(k.Effort))
+			updatePoolEngine(poolByKey[k], cur, engine)
 		}
 	}
 	if voicePool == nil {
@@ -1077,7 +1082,9 @@ func (p *WorkerPool) reconcilePoolModelsAndVoiceTargets(poolByKey map[PoolKey]ru
 	}
 	if hasExplicitAppCfg {
 		updatePoolModel(voicePool, p.VoiceModel())
-		updateVoiceEngine(voicePool, p.appCfg)
+		if cur != nil {
+			updatePoolEngine(voicePool, cur, cur.VoiceEngine())
+		}
 	}
 }
 

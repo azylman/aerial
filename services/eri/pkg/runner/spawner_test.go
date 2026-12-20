@@ -210,6 +210,48 @@ func TestOSProcessHandle_And_DefaultDaemonSpawner(t *testing.T) {
 	assertDefaultDaemonSpawnerEngine(t, engineMuse, "/custom/bin/muse", "muse")
 }
 
+func TestResolveHarnessBin(t *testing.T) {
+	t.Parallel()
+	harnessRoot := t.TempDir()
+	claudeBin := filepath.Join(harnessRoot, "harness-claude", "bin", "claude")
+	require.NoError(t, os.MkdirAll(filepath.Dir(claudeBin), 0o755))
+	require.NoError(t, os.WriteFile(claudeBin, []byte("stub"), 0o755))
+	codexBin := filepath.Join(harnessRoot, "harness-codex", "bin", "codex")
+	require.NoError(t, os.MkdirAll(filepath.Dir(codexBin), 0o755))
+	require.NoError(t, os.WriteFile(codexBin, []byte("stub"), 0o644))
+
+	foundInPath := func(string) (string, error) { return "/usr/local/bin/found", nil }
+	missingInPath := func(string) (string, error) { return "", exec.ErrNotFound }
+
+	tests := []struct {
+		name     string
+		bin      string
+		inPath   bool
+		wantPath string
+	}{
+		{name: "empty binary unchanged", bin: "", inPath: false, wantPath: ""},
+		{name: "absolute path unchanged", bin: "/custom/claude", inPath: false, wantPath: "/custom/claude"},
+		{name: "relative path unchanged", bin: "bin/claude", inPath: false, wantPath: "bin/claude"},
+		{name: "binary in PATH preferred", bin: "claude", inPath: true, wantPath: "claude"},
+		{name: "missing claude falls back to harness volume", bin: "claude", inPath: false, wantPath: claudeBin},
+		{name: "non-executable harness binary skipped", bin: "codex", inPath: false, wantPath: "codex"},
+		{name: "missing muse without volume unchanged", bin: "muse", inPath: false, wantPath: "muse"},
+		{name: "unknown bare binary unchanged", bin: "other-cli", inPath: false, wantPath: "other-cli"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			lookPath := missingInPath
+			if tc.inPath {
+				lookPath = foundInPath
+			}
+			got := resolveHarnessBin(tc.bin, harnessRoot, lookPath, os.Stat)
+			assert.Equal(t, tc.wantPath, got)
+		})
+	}
+}
+
 // retrySpawnStep scripts one spawnOnceFn attempt: delegate to the real spawnOnce, fail with err
 // (optionally cancelling the startup context first), or (zero value) succeed with pipes.
 type retrySpawnStep struct {
