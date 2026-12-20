@@ -5,14 +5,22 @@ export interface TechStackLayer {
   title: string;
   summary: string;
   items: readonly string[];
+  featured?: boolean;
 }
 
 export const TECH_STACK_LAYERS: readonly TechStackLayer[] = [
   {
+    id: 'application-ui',
+    title: 'Application & UI',
+    summary: 'Compiled Go core services and CLI, React web dashboards, and a native desktop app wrapping the local VM.',
+    items: ['Go', 'React', 'TypeScript', 'Vite', 'Wails v3'],
+    featured: true,
+  },
+  {
     id: 'cluster-delivery',
     title: 'Cluster & Delivery',
-    summary: 'Declarative Kubernetes runtime, LAN/edge ingress, GitOps sync, and desktop VMs.',
-    items: ['k3s', 'NGINX Gateway Fabric', 'Flux', 'git-sync', 'Lima / WSL2'],
+    summary: 'Declarative Kubernetes runtime, LAN/edge ingress, zero-port tunnels, GitOps sync, and desktop VMs.',
+    items: ['k3s', 'NGINX Gateway Fabric', 'Tailscale Funnel', 'Flux', 'git-sync', 'Lima / WSL2'],
   },
   {
     id: 'state-messaging',
@@ -21,10 +29,10 @@ export const TECH_STACK_LAYERS: readonly TechStackLayer[] = [
     items: ['CloudNativePG (Postgres 19)', 'pgvector', 'Atlas', 'Restate', 'NATS JetStream'],
   },
   {
-    id: 'build-ci',
-    title: 'Build & CI',
-    summary: 'Remote-cached builds, automated PR verification, and independent diff review.',
-    items: ['Bazel', 'GitHub Actions', 'roborev'],
+    id: 'software-factory-ci',
+    title: 'Software Factory & CI',
+    summary: 'Dependency-aware task graphs, remote-cached builds, automated PR verification, and independent diff review.',
+    items: ['Vikunja', 'Bazel', 'GitHub Actions', 'roborev'],
   },
   {
     id: 'secrets-isolation',
@@ -40,13 +48,20 @@ export const TECH_STACK_LAYERS: readonly TechStackLayer[] = [
   },
   {
     id: 'agent-tools',
-    title: 'Agent Tools & Browser',
-    summary: 'Tool protocol connectors, sandboxed headless Chromium, and shared dependency-aware task graphs.',
-    items: ['MCP', 'Kernel', 'Vikunja'],
+    title: 'Agent Tools',
+    summary: 'Sandboxed headful Chromium with live view, real-time phone and SMS, one-time virtual cards, and agent credential handoff.',
+    items: ['Kernel', 'Twilio + Gemini Live', 'Stripe Link', '1Password CLI'],
   },
 ];
 
 const TECH_STACK_ICONS: Readonly<Record<string, ReactNode>> = {
+  'application-ui': (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <polygon points="12 2 2 7 12 12 22 7 12 2" />
+      <polyline points="2 17 12 22 22 17" />
+      <polyline points="2 12 12 17 22 12" />
+    </svg>
+  ),
   'cluster-delivery': (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <rect x="2" y="3" width="20" height="7" rx="2" />
@@ -62,7 +77,7 @@ const TECH_STACK_ICONS: Readonly<Record<string, ReactNode>> = {
       <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
     </svg>
   ),
-  'build-ci': (
+  'software-factory-ci': (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <polyline points="16 18 22 12 16 6" />
       <polyline points="8 6 2 12 8 18" />
@@ -102,7 +117,11 @@ export function TechStackSection() {
 
       <div className="tech-stack-grid">
         {TECH_STACK_LAYERS.map((layer) => (
-          <article key={layer.id} className="tech-stack-card" data-testid={`tech-stack-card-${layer.id}`}>
+          <article
+            key={layer.id}
+            className={layer.featured ? 'tech-stack-card tech-stack-card--featured' : 'tech-stack-card'}
+            data-testid={`tech-stack-card-${layer.id}`}
+          >
             <div className="tech-stack-card-header">
               <span className="tech-stack-icon-box" aria-hidden="true">
                 {TECH_STACK_ICONS[layer.id]}
