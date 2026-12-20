@@ -40,20 +40,14 @@
     runc
   ];
 
-  systemd.tmpfiles.rules = [
-    "d /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d 0755 root root -"
-    "L+ /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/nvidia.toml - - - - ${pkgs.writeText "k3s-containerd-nvidia.toml" ''
-      [plugins."io.containerd.cri.v1.runtime"]
-        enable_cdi = true
-        cdi_spec_dirs = ["/etc/cdi", "/var/run/cdi"]
-
-        [plugins."io.containerd.cri.v1.runtime".containerd.runtimes.nvidia]
-          runtime_type = "io.containerd.runc.v2"
-          [plugins."io.containerd.cri.v1.runtime".containerd.runtimes.nvidia.options]
-            BinaryName = "${pkgs.nvidia-container-toolkit.tools}/bin/nvidia-container-runtime.cdi"
-            SystemdCgroup = true
-    ''}"
-  ];
+  # k3s auto-detects nvidia-container-runtime on its PATH and writes the
+  # containerd "nvidia" runtime itself. NixOS only supports CDI mode, so the
+  # runtime must be told to use it (the runtime fails in its default auto mode).
+  environment.etc."nvidia-container-runtime/config.toml".text = ''
+    [nvidia-container-runtime]
+    mode = "cdi"
+    runtimes = ["docker-runc", "runc", "crun"]
+  '';
 
   aerial.node.extraGroups = [ "docker" "video" "render" ];
 

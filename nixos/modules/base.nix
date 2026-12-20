@@ -60,6 +60,8 @@ in
   };
 
   config = {
+    nix.settings.experimental-features = [ "nix-command" "flakes" ];
+
     time.timeZone = cfg.timeZone;
 
     networking = {
@@ -67,8 +69,18 @@ in
       domain = cfg.domain;
       useDHCP = lib.mkDefault true;
       firewall.enable = false;
+      dhcpcd.denyInterfaces = [ "veth*" "cni*" "flannel*" "docker*" "onvif-*" ];
     };
     services.resolved.enable = false;
+    services.fstrim = {
+      enable = true;
+      interval = "daily";
+    };
+
+    boot.kernel.sysctl = {
+      "fs.inotify.max_user_instances" = 8192;
+      "fs.inotify.max_user_watches" = 524288;
+    };
 
     services.openssh = {
       enable = true;
