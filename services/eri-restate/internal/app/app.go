@@ -401,7 +401,7 @@ func startUsagePoller(ctx context.Context, cur *config.ConfigData, ephemeralHome
 	case config.EngineClaude:
 		startUsagePollerFn(ctx, 10*time.Minute, metrics.DefaultClaudeUsageRunner(os.Getenv("CLAUDE_CODE_OAUTH_TOKEN"), false), metrics.RecordClaudeUsageJSON)
 	case config.EngineCodex:
-		startUsagePollerFn(ctx, 10*time.Minute, metrics.DefaultCodexUsageRunner(filepath.Join(cur.DataDir, "codex", "auth.json"), false), metrics.RecordCodexUsageJSON)
+		startUsagePollerFn(ctx, 10*time.Minute, metrics.DefaultCodexUsageRunner(filepath.Join(env.ResolveCodexAuthDir(cur.DataDir, discordHome), "auth.json"), false), metrics.RecordCodexUsageJSON)
 	case config.EngineMuse:
 		// The long-lived muse serve daemons keep Meta auth and session state
 		// fresh under the discord runtime home; the ephemeral home is a cold

@@ -617,36 +617,17 @@ type usagePollerCase struct {
 	cur              *config.ConfigData
 	wantStarted      bool
 	proveDiscordHome bool
+	wantCodexRelAuth string
 }
 
 func TestStartUsagePoller(t *testing.T) {
 	tests := []usagePollerCase{
-		{
-			name:        "nil cur is safe no-op",
-			cur:         nil,
-			wantStarted: false,
-		},
-		{
-			name:        "agy engine",
-			cur:         &config.ConfigData{Engine: config.EngineAgy, AgyBin: "agy"},
-			wantStarted: true,
-		},
-		{
-			name:        "claude engine",
-			cur:         &config.ConfigData{Engine: config.EngineClaude},
-			wantStarted: true,
-		},
-		{
-			name:        "codex engine",
-			cur:         &config.ConfigData{Engine: config.EngineCodex},
-			wantStarted: true,
-		},
-		{
-			name:             "muse engine",
-			cur:              &config.ConfigData{Engine: config.EngineMuse, MuseBin: "muse"},
-			wantStarted:      true,
-			proveDiscordHome: true,
-		},
+		{name: "nil cur is safe no-op", cur: nil, wantStarted: false},
+		{name: "agy engine", cur: &config.ConfigData{Engine: config.EngineAgy, AgyBin: "agy"}, wantStarted: true},
+		{name: "claude engine", cur: &config.ConfigData{Engine: config.EngineClaude}, wantStarted: true},
+		{name: "codex engine uses codex-auth mount when present", cur: &config.ConfigData{Engine: config.EngineCodex}, wantStarted: true, wantCodexRelAuth: filepath.Join("codex-auth", "auth.json")},
+		{name: "codex engine falls back to codex dir when mount absent", cur: &config.ConfigData{Engine: config.EngineCodex}, wantStarted: true, wantCodexRelAuth: filepath.Join("codex", "auth.json")},
+		{name: "muse engine", cur: &config.ConfigData{Engine: config.EngineMuse, MuseBin: "muse"}, wantStarted: true, proveDiscordHome: true},
 	}
 
 	for _, tc := range tests {
@@ -674,6 +655,11 @@ func TestStartUsagePoller(t *testing.T) {
 				if cur.GetEngine() == config.EngineClaude {
 					t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "mock-token")
 				}
+				if tc.wantCodexRelAuth != "" {
+					authPath := filepath.Join(ephemeralHome, tc.wantCodexRelAuth)
+					require.NoError(t, os.MkdirAll(filepath.Dir(authPath), 0o755))
+					require.NoError(t, os.WriteFile(authPath, []byte(`{}`), 0o600))
+				}
 				if tc.proveDiscordHome {
 					script := filepath.Join(t.TempDir(), "mock-muse.sh")
 					scriptBody := "#!/bin/sh\nprintf 'HOME=%s\\nMUSE_AUTH_PATH=%s\\n' \"$HOME\" \"$MUSE_AUTH_PATH\" > \"" + recordFile + "\"\necho '{\"allowance\":{\"window\":{\"resetsAtMs\":1795037083000,\"usedPercent\":25}}}'\n"
@@ -688,6 +674,12 @@ func TestStartUsagePoller(t *testing.T) {
 				assert.Equal(t, 10*time.Minute, gotInterval)
 				assert.NotNil(t, gotRunner)
 				assert.NotNil(t, gotRecord)
+			}
+			if tc.wantCodexRelAuth != "" {
+				require.NotNil(t, gotRunner)
+				_, err := gotRunner(context.Background())
+				require.Error(t, err)
+				assert.ErrorContains(t, err, filepath.Join(ephemeralHome, tc.wantCodexRelAuth))
 			}
 			if tc.proveDiscordHome {
 				require.NotNil(t, gotRunner)
