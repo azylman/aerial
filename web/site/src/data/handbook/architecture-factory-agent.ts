@@ -13,12 +13,7 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
         lead: 'Vikunja and PostgreSQL 19 store every deferred task as a node in a directed acyclic graph.',
         paragraphs: [
           'The task graph service separates deferred backlog items from active build execution. Each task stores a title, scope description, status, and explicit blocker links.',
-          'Directed edges model prerequisite work across repositories and services. A task stays blocked until every upstream dependency closes.',
-        ],
-        steps: [
-          'Create tasks with explicit acceptance criteria and target repository names.',
-          'Link dependent tasks so the graph prevents out-of-order execution.',
-          'Claim a task before starting work to prevent duplicate effort across agents.',
+          'Directed edges model prerequisite work across repositories and services. A task stays blocked until every upstream dependency closes, and agents claim ownership before starting work to prevent duplicate effort.',
         ],
       },
       {
@@ -26,26 +21,8 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
         title: 'Ready Queue & Semantic Search',
         lead: 'Agents query the ready queue to find unblocked work without scanning the full backlog.',
         paragraphs: [
-          'The ready queue filters out closed items, claimed items, and items with open blockers. An agent picks the highest-priority ready task and claims ownership.',
-          'Semantic task search embeds task titles and descriptions in PostgreSQL 19 with `pgvector`. Agents find related prior work even when wording differs.',
-        ],
-        codeSnippets: [
-          {
-            language: 'json',
-            caption: 'Example MCP tool sequence for claiming unblocked work',
-            code: `{
-  "step_1": { "tool": "ready", "args": {} },
-  "step_2": { "tool": "claim", "args": { "id": 42 } },
-  "step_3": {
-    "tool": "close",
-    "args": {
-      "id": 42,
-      "resolution": "completed",
-      "reason": "Shipped and verified in PR"
-    }
-  }
-}`,
-          },
+          'The ready queue filters out closed items, claimed items, and items with open blockers so an agent picks the highest-priority unblocked task directly.',
+          'Semantic task search embeds task titles and descriptions in PostgreSQL 19 with `pgvector`, allowing agents to find related prior work even when wording differs.',
         ],
         callout: {
           type: 'note',
@@ -236,14 +213,7 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
         lead: 'Database tables evolve strictly through declarative schema files rather than runtime DDL.',
         paragraphs: [
           'Each service owns its tables in `schema.sql` and never queries another service table directly. Atlas compares the desired schema against the migration history and generates versioned SQL files.',
-          'Local verification blocks imperative DDL statements inside application code or startup hooks.',
-        ],
-        codeSnippets: [
-          {
-            language: 'bash',
-            caption: 'Run local verification before submitting a pull request',
-            code: './scripts/verify.sh --staged',
-          },
+          'Pre-push verification blocks imperative DDL statements inside application code or startup hooks.',
         ],
       },
       {
@@ -253,11 +223,6 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
         paragraphs: [
           'GitHub Actions runs Bazel build and test targets with remote build caching. Cached test outputs keep feedback fast across Go, Rust, and TypeScript packages.',
           'When all required checks and `roborev` pass, the repository merges the pull request automatically. A push webhook notifies Flux CD, which pulls the new container digest and rolls out updated pods.',
-        ],
-        steps: [
-          'Run `./scripts/verify.sh --staged` locally before pushing.',
-          'Verify all required GitHub Actions checks pass on the pull request.',
-          'Let Flux CD reconcile cluster manifests automatically after merge.',
         ],
       },
     ],
@@ -327,13 +292,13 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
       {
         categoryId: 'getting-started',
         pageId: 'configuration',
-        label: 'Configuring config.yaml & Persona',
+        label: 'Customizing Your Setup & Persona',
         relation: 'tutorial',
       },
       {
         categoryId: 'using-and-customizing',
         pageId: 'mcp-and-webhooks',
-        label: 'Custom MCP Servers & Channel Webhooks',
+        label: 'Connected Apps, Custom MCPs & Webhooks',
         relation: 'how-to',
       },
       {

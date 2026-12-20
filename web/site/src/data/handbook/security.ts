@@ -401,13 +401,13 @@ export const SECURITY_CATEGORY: HandbookCategory = {
         {
           categoryId: 'getting-started',
           pageId: 'configuration',
-          label: 'Configuring config.yaml & Persona',
+          label: 'Customizing Your Setup & Persona',
           relation: 'tutorial',
         },
         {
           categoryId: 'using-and-customizing',
           pageId: 'mcp-and-webhooks',
-          label: 'Custom MCP Servers & Channel Webhooks',
+          label: 'Connected Apps, Custom MCPs & Webhooks',
           relation: 'how-to',
         },
         {
