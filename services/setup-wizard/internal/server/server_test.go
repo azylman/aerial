@@ -90,6 +90,8 @@ type fakeK8s struct {
 	clusterErr                                                                 error
 	clusterUIDErr                                                              error
 	applyErr                                                                   error
+	deleteBootstrapErr                                                         error
+	deleteBootstrapCalls                                                       int
 	getSecretsErr, applyWizardStateErr, getWizardStateErr, getFluxGitHubAppErr error
 	infisicalTokenErr                                                          error
 	fluxErr                                                                    error

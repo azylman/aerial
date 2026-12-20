@@ -15,7 +15,7 @@ import (
 
 const (
 	errDomain          = "setup-wizard.harness"
-	defaultEnv         = "prod"
+	defaultEnv         = "default"
 	authModeOAuth      = "oauth"
 	defaultGeminiModel = "gemini-4-neon-medium"
 	engineAgy          = "agy"

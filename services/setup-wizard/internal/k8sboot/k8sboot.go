@@ -295,6 +295,20 @@ func (c *Client) GetBootstrapSecrets(ctx context.Context) (map[string]string, er
 	return c.getDecodedSecret(ctx, nsDefault, "aerial-bootstrap-secrets", "bootstrap secrets")
 }
 
+// DeleteBootstrapSecrets deletes Secret/aerial-bootstrap-secrets in namespace default.
+// It returns nil when the Secret does not exist (HTTP 404).
+func (c *Client) DeleteBootstrapSecrets(ctx context.Context) error {
+	const path = "/api/v1/namespaces/" + nsDefault + "/secrets/aerial-bootstrap-secrets"
+	status, err := c.doWrite(ctx, http.MethodDelete, path, "", nil)
+	if err != nil {
+		return oops.In(errDomain).With("path", path).Wrapf(err, "delete bootstrap secrets")
+	}
+	if status == http.StatusNotFound || (status >= 200 && status < 300) {
+		return nil
+	}
+	return oops.In(errDomain).With("path", path).With("status_code", status).Errorf("delete bootstrap secrets failed with status %d", status)
+}
+
 // GetWizardState reads Secret/setup-wizard-state in namespace default
 // and returns its base64-decoded string data. Returns nil, nil when the Secret does not exist.
 func (c *Client) GetWizardState(ctx context.Context) (map[string]string, error) {
@@ -698,12 +712,34 @@ var coreDeploymentTargets = []deploymentTarget{
 	{label: "eri-restate", namespace: nsDefault, deployment: "eri-restate", isRestate: true},
 	{label: "egress-proxy", namespace: nsDefault, deployment: "egress-proxy"},
 	{label: "infisical", namespace: nsDefault, deployment: "infisical"},
+	{label: "synapse", namespace: nsDefault, deployment: "synapse"},
+	{label: "haro", namespace: nsDefault, deployment: "haro"},
 	{label: "flux", namespace: nsFluxSystem, deployment: "kustomize-controller"},
+}
+
+type podTarget struct {
+	label         string
+	namespace     string
+	labelSelector string
+}
+
+var corePodTargets = []podTarget{
+	{label: "postgres-19", namespace: nsDefault, labelSelector: "cnpg.io/cluster=postgres-19,role=primary"},
+	{label: "nats", namespace: nsDefault, labelSelector: "app.kubernetes.io/name=nats"},
 }
 
 type statusCondition struct {
 	Type   string `json:"type"`
 	Status string `json:"status"`
+}
+
+func hasReadyCondition(conditions []statusCondition) bool {
+	for _, cond := range conditions {
+		if cond.Type == "Ready" && cond.Status == "True" {
+			return true
+		}
+	}
+	return false
 }
 
 type deploymentResource struct {
@@ -723,10 +759,11 @@ func (t deploymentTarget) resourcePath() string {
 	return "/apis/apps/v1/namespaces/" + t.namespace + "/deployments/" + t.deployment
 }
 
-// ClusterStatus returns a non-secret readiness summary of core cluster deployments.
+// ClusterStatus returns a non-secret readiness summary of core cluster deployments
+// and stateful dependencies (postgres-19, nats, and restate-green).
 func (c *Client) ClusterStatus(ctx context.Context) (ClusterSummary, error) {
 	summary := ClusterSummary{
-		Components: make([]ComponentStatus, 0, len(coreDeploymentTargets)),
+		Components: make([]ComponentStatus, 0, len(coreDeploymentTargets)+len(corePodTargets)+1),
 		AllReady:   true,
 	}
 	for _, target := range coreDeploymentTargets {
@@ -755,13 +792,7 @@ func (c *Client) ClusterStatus(ctx context.Context) (ClusterSummary, error) {
 		}
 		ready := desired > 0 && dep.Status.ReadyReplicas >= desired
 		if target.isRestate && len(dep.Status.Conditions) > 0 {
-			ready = false
-			for _, cond := range dep.Status.Conditions {
-				if cond.Type == "Ready" && cond.Status == "True" {
-					ready = true
-					break
-				}
-			}
+			ready = hasReadyCondition(dep.Status.Conditions)
 		}
 		summary.Components = append(summary.Components, ComponentStatus{
 			Name:            target.label,
@@ -775,7 +806,108 @@ func (c *Client) ClusterStatus(ctx context.Context) (ClusterSummary, error) {
 			summary.AllReady = false
 		}
 	}
+	for _, target := range corePodTargets {
+		comp, err := c.checkPodTarget(ctx, target)
+		if err != nil {
+			return ClusterSummary{}, err
+		}
+		summary.Components = append(summary.Components, comp)
+		if !comp.Ready {
+			summary.AllReady = false
+		}
+	}
+	if comp, ok, err := c.checkRestateClusterStatus(ctx); err != nil {
+		return ClusterSummary{}, err
+	} else if ok {
+		summary.Components = append(summary.Components, comp)
+		if !comp.Ready {
+			summary.AllReady = false
+		}
+	}
 	return summary, nil
+}
+
+func (c *Client) checkPodTarget(ctx context.Context, target podTarget) (ComponentStatus, error) {
+	path := "/api/v1/namespaces/" + target.namespace + "/pods?labelSelector=" + url.QueryEscape(target.labelSelector)
+	body, found, err := c.getOptional(ctx, path)
+	if err != nil {
+		return ComponentStatus{}, oops.In(errDomain).With("component", target.label).Wrapf(err, "query pods %s", target.label)
+	}
+	if !found {
+		return ComponentStatus{
+			Name:      target.label,
+			Namespace: target.namespace,
+			Present:   false,
+			Ready:     false,
+		}, nil
+	}
+	var list podListResponse
+	if err := json.Unmarshal(body, &list); err != nil {
+		return ComponentStatus{}, oops.In(errDomain).With("component", target.label).Wrapf(err, "decode pods %s", target.label)
+	}
+	active := activePods(list.Items)
+	if len(active) == 0 {
+		return ComponentStatus{
+			Name:      target.label,
+			Namespace: target.namespace,
+			Present:   false,
+			Ready:     false,
+		}, nil
+	}
+	var readyCount int32
+	for _, pod := range active {
+		if hasReadyCondition(pod.Status.Conditions) {
+			readyCount++
+		}
+	}
+	desired := int32(len(active))
+	return ComponentStatus{
+		Name:            target.label,
+		Namespace:       target.namespace,
+		Present:         true,
+		Ready:           readyCount >= desired,
+		ReadyReplicas:   readyCount,
+		DesiredReplicas: desired,
+	}, nil
+}
+
+func (c *Client) checkRestateClusterStatus(ctx context.Context) (ComponentStatus, bool, error) {
+	const (
+		targetName = "restate-green"
+		targetPath = "/apis/restate.dev/v1/restateclusters/restate-green"
+	)
+	body, found, err := c.getOptional(ctx, targetPath)
+	if err != nil {
+		if isHTTPStatus(err, http.StatusForbidden) {
+			return ComponentStatus{}, false, nil
+		}
+		return ComponentStatus{}, false, oops.In(errDomain).With("component", targetName).Wrapf(err, "query restatecluster %s", targetName)
+	}
+	if !found {
+		return ComponentStatus{
+			Name:      targetName,
+			Namespace: targetName,
+			Present:   false,
+			Ready:     false,
+		}, true, nil
+	}
+	var rc deploymentResource
+	if err := json.Unmarshal(body, &rc); err != nil {
+		return ComponentStatus{}, false, oops.In(errDomain).With("component", targetName).Wrapf(err, "decode restatecluster %s", targetName)
+	}
+	ready := hasReadyCondition(rc.Status.Conditions)
+	var readyReplicas int32
+	if ready {
+		readyReplicas = 1
+	}
+	return ComponentStatus{
+		Name:            targetName,
+		Namespace:       targetName,
+		Present:         true,
+		Ready:           ready,
+		ReadyReplicas:   readyReplicas,
+		DesiredReplicas: 1,
+	}, true, nil
 }
 
 type tailscaleFunnelState struct {
@@ -944,6 +1076,7 @@ type podItem struct {
 		DeletionTimestamp string `json:"deletionTimestamp"`
 	} `json:"metadata"`
 	Status struct {
+		Conditions        []statusCondition    `json:"conditions"`
 		ContainerStatuses []podContainerStatus `json:"containerStatuses"`
 	} `json:"status"`
 }

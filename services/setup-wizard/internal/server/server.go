@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -88,6 +87,7 @@ type K8sClient interface {
 	ClusterUID(ctx context.Context) (string, error)
 	ApplyBootstrapSecrets(ctx context.Context, data map[string][]byte) error
 	GetBootstrapSecrets(ctx context.Context) (map[string]string, error)
+	DeleteBootstrapSecrets(ctx context.Context) error
 	ApplyWizardState(ctx context.Context, data map[string][]byte) error
 	GetWizardState(ctx context.Context) (map[string]string, error)
 	GetFluxGitHubAppSecret(ctx context.Context) (map[string]string, error)
@@ -177,6 +177,7 @@ type Deps struct {
 	GitHubAppInstallationID int64
 	GitHubAppPrivateKeyPEM  string
 	GatewayPort             string
+	ImageRegistry           string
 	HTTPClient              *http.Client
 	LookupFunnelHost        func(ctx context.Context, host string) ([]string, error)
 	Now                     func() time.Time
@@ -667,7 +668,11 @@ func (s *Server) persistBootstrapState(ctx context.Context, discordToken string,
 			return err
 		}
 	}
-	s.seedBootstrapSecretsInInfisical(ctx, secretData)
+	if s.seedBootstrapSecretsInInfisical(ctx, secretData) {
+		if err := s.deps.K8s.DeleteBootstrapSecrets(ctx); err != nil {
+			slog.WarnContext(ctx, "best-effort delete aerial-bootstrap-secrets failed", "error", err)
+		}
+	}
 	return nil
 }
 
@@ -992,7 +997,7 @@ func (s *Server) handleConfigureAddon(w http.ResponseWriter, r *http.Request) {
 	}
 
 	prParams := s.resolvePRParams(r.Context(), req.configPRParams)
-	rendered, status, err := renderAddonPayload(name, req, prParams)
+	rendered, status, err := renderAddonPayload(name, req)
 	if err != nil {
 		writeError(w, status, err)
 		return
@@ -1069,7 +1074,7 @@ func (s *Server) maybeReconcileFluxConfig(ctx context.Context, pr githubapp.PRRe
 	}
 }
 
-func renderAddonPayload(name string, req configureAddonRequest, prParams configPRParams) (addons.RenderedAddon, int, error) {
+func renderAddonPayload(name string, req configureAddonRequest) (addons.RenderedAddon, int, error) {
 	switch name {
 	case addonGoogle:
 		return addons.RenderGoogleAddon(req.ClientID), http.StatusOK, nil
@@ -1109,11 +1114,6 @@ func renderAddonPayload(name string, req configureAddonRequest, prParams configP
 			PublicWebhookBaseURL:  req.PublicWebhookBaseURL,
 			DefaultDiscordChannel: req.DefaultDiscordChannel,
 			SMSReplyAllowlist:     req.SMSReplyAllowlist,
-		}
-		if prParams.isConfigured() {
-			cfg.ConfigRepoURL = fmt.Sprintf("https://github.com/%s/%s.git", prParams.Owner, prParams.Repo)
-			cfg.GitHubAppID = strconv.FormatInt(prParams.AppID, 10)
-			cfg.GitHubInstallationID = strconv.FormatInt(prParams.InstallationID, 10)
 		}
 		rendered, err := addons.RenderTwilioAddon(cfg)
 		return rendered, http.StatusBadRequest, err
@@ -1315,29 +1315,34 @@ func (s *Server) resolveInfisicalClient(ctx context.Context) InfisicalClient {
 	return cached
 }
 
-func (s *Server) seedBootstrapSecretsInInfisical(ctx context.Context, secretData map[string][]byte) {
+func (s *Server) seedBootstrapSecretsInInfisical(ctx context.Context, secretData map[string][]byte) bool {
 	ic := s.resolveInfisicalClient(ctx)
 	if ic == nil {
-		return
+		return false
 	}
 	pid := s.resolveProjectID(ctx, "")
 	if pid == "" {
-		return
+		return false
 	}
 	var writtenKeys []string
+	attempted := 0
+	allSeeded := true
 	for key, raw := range secretData {
 		val := strings.TrimSpace(string(raw))
 		if val == "" {
 			continue
 		}
+		attempted++
 		if err := ic.UpsertSecret(ctx, pid, s.deps.InfisicalEnv, key, val); err != nil {
 			slog.WarnContext(ctx, "best-effort seed bootstrap secret in infisical failed", "key", key, "error", err)
+			allSeeded = false
 			continue
 		}
 		writtenKeys = append(writtenKeys, key)
 	}
 	slices.Sort(writtenKeys)
 	s.forceSyncExternalSecretsForKeys(ctx, writtenKeys...)
+	return attempted > 0 && allSeeded
 }
 
 func (s *Server) resolveProjectID(ctx context.Context, slug string) string {

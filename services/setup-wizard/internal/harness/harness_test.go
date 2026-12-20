@@ -544,7 +544,7 @@ func TestSaveEngineCredentials_Success(t *testing.T) {
 	assert.True(t, res.PatchNeeded)
 	assert.Contains(t, res.ConfigPatch["config.yaml"], "engine: agy")
 	assert.Contains(t, res.ConfigPatch["config.yaml"], "model: gemini-4-neon-low")
-	assert.Equal(t, "secret-val-1", upserter.stored["proj-123/prod/GEMINI_HARNESS_API_KEY"])
+	assert.Equal(t, "secret-val-1", upserter.stored["proj-123/default/GEMINI_HARNESS_API_KEY"])
 }
 
 func TestSaveEngineCredentials_NoPatchWhenNotDefault(t *testing.T) {

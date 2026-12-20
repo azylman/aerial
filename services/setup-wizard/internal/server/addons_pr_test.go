@@ -46,9 +46,12 @@ func TestServer_AddonPR_TwilioSubstitutionsAndMCPMerge(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 
 	prosperaKust := gh.lastPROpts.Files["k8s/addons/prospera.yaml"]
-	assert.Contains(t, prosperaKust, `AERIAL_CONFIG_REPO_URL: "https://github.com/acme/aerial-config.git"`)
-	assert.Contains(t, prosperaKust, `GITHUB_APP_ID: "42"`)
-	assert.Contains(t, prosperaKust, `GITHUB_APP_INSTALLATION_ID: "77"`)
+	assert.Contains(t, prosperaKust, "kustomize.toolkit.fluxcd.io/substitute: disabled")
+	assert.Contains(t, prosperaKust, "name: aerial-infra")
+	assert.Contains(t, prosperaKust, "name: aerial-core")
+	assert.NotContains(t, prosperaKust, "AERIAL_CONFIG_REPO_URL")
+	assert.NotContains(t, prosperaKust, "GITHUB_APP_ID")
+	assert.NotContains(t, prosperaKust, "GITHUB_APP_INSTALLATION_ID")
 
 	cfgYAML := gh.lastPROpts.Files[configYAMLPath]
 	assert.Contains(t, cfgYAML, "prospera:")

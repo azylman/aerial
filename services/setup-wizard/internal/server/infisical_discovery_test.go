@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -132,4 +133,108 @@ func TestServer_ResolveInfisicalClient_ErrorAndBestEffortSeed(t *testing.T) {
 		"DISCORD_BOT_TOKEN": []byte("tok"),
 	})
 	assert.Empty(t, infFail.stored)
+}
+
+func (f *fakeK8s) DeleteBootstrapSecrets(_ context.Context) error {
+	f.deleteBootstrapCalls++
+	if f.deleteBootstrapErr != nil {
+		return f.deleteBootstrapErr
+	}
+	if f.err != nil {
+		return f.err
+	}
+	f.secrets = nil
+	return nil
+}
+
+func TestServer_PersistBootstrapState_SecretCleanup(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name               string
+		hasInfisical       bool
+		infisicalProjectID string
+		infisicalErr       error
+		deleteErr          error
+		wantDeleteCalls    int
+		wantBootstrapLeft  bool
+		wantInfisicalKeys  []string
+	}{
+		{
+			name:               "preboot ready seeds infisical and deletes bootstrap secret",
+			hasInfisical:       true,
+			infisicalProjectID: "proj-1",
+			wantDeleteCalls:    1,
+			wantBootstrapLeft:  false,
+			wantInfisicalKeys:  []string{"DISCORD_BOT_TOKEN", "GITHUB_APP_PRIVATE_KEY"},
+		},
+		{
+			name:               "preboot ready tolerates delete error best effort",
+			hasInfisical:       true,
+			infisicalProjectID: "proj-1",
+			deleteErr:          errors.New("rbac forbidden"),
+			wantDeleteCalls:    1,
+			wantBootstrapLeft:  true,
+			wantInfisicalKeys:  []string{"DISCORD_BOT_TOKEN", "GITHUB_APP_PRIVATE_KEY"},
+		},
+		{
+			name:              "pre-infisical fallback retains bootstrap secret",
+			hasInfisical:      false,
+			wantDeleteCalls:   0,
+			wantBootstrapLeft: true,
+		},
+		{
+			name:               "missing infisical project retains bootstrap secret",
+			hasInfisical:       true,
+			infisicalProjectID: "",
+			wantDeleteCalls:    0,
+			wantBootstrapLeft:  true,
+		},
+		{
+			name:               "infisical upsert error retains bootstrap secret",
+			hasInfisical:       true,
+			infisicalProjectID: "proj-1",
+			infisicalErr:       errors.New("infisical unavailable"),
+			wantDeleteCalls:    0,
+			wantBootstrapLeft:  true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			k8s := &fakeK8s{deleteBootstrapErr: tc.deleteErr}
+			var inf *fakeInfisical
+			deps := Deps{K8s: k8s}
+			if tc.hasInfisical {
+				inf = &fakeInfisical{
+					projectID: tc.infisicalProjectID,
+					err:       tc.infisicalErr,
+				}
+				deps.Infisical = inf
+				deps.InfisicalProjectID = tc.infisicalProjectID
+			}
+			srv := NewServer(deps)
+
+			err := srv.persistBootstrapState(t.Context(), "bot-tok", configPRParams{
+				AppID:          42,
+				InstallationID: 77,
+				PrivateKeyPEM:  "PEM-DATA",
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantDeleteCalls, k8s.deleteBootstrapCalls)
+			if tc.wantBootstrapLeft {
+				assert.NotEmpty(t, k8s.secrets)
+			} else {
+				assert.Empty(t, k8s.secrets)
+			}
+			for _, key := range tc.wantInfisicalKeys {
+				require.NotNil(t, inf)
+				assert.Contains(t, inf.stored, key)
+			}
+			assert.Equal(t, []byte("42"), k8s.wizardState["GITHUB_APP_ID"])
+			assert.Equal(t, []byte("77"), k8s.wizardState["GITHUB_APP_INSTALLATION_ID"])
+		})
+	}
 }
