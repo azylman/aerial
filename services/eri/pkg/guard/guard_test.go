@@ -458,18 +458,19 @@ func TestParseArgs(t *testing.T) {
 }
 
 type payloadArgsCase struct {
-	name        string
-	payload     *Payload
-	args        *ToolArgs
-	wantClaude  bool
-	wantAction  string
-	wantDaemon  bool
-	wantWaitMs  int
-	wantFile    string
-	wantHasAny  bool
-	wantCmd     string
-	wantCwd     string
-	wantTargets []string
+	name          string
+	payload       *Payload
+	args          *ToolArgs
+	wantClaude    bool
+	wantAction    string
+	wantDaemon    bool
+	wantWaitMs    int
+	wantNotifySec int
+	wantFile      string
+	wantHasAny    bool
+	wantCmd       string
+	wantCwd       string
+	wantTargets   []string
 }
 
 func assertToolArgs(t *testing.T, tc payloadArgsCase) {
@@ -479,6 +480,7 @@ func assertToolArgs(t *testing.T, tc payloadArgsCase) {
 	require.Equal(t, tc.wantAction, tc.args.NormalizedAction(), "NormalizedAction()")
 	require.Equal(t, tc.wantDaemon, tc.args.IsDaemonBool(), "IsDaemonBool()")
 	require.Equal(t, tc.wantWaitMs, tc.args.WaitMs(), "WaitMs()")
+	require.Equal(t, tc.wantNotifySec, tc.args.NotificationTimeoutSec(), "NotificationTimeoutSec()")
 	require.Equal(t, tc.wantFile, tc.args.FilePath(), "FilePath()")
 	require.Equal(t, tc.wantHasAny, tc.args.hasAnyField(), "hasAnyField()")
 	tc.args.Normalize()
@@ -522,6 +524,22 @@ func TestPayloadAndToolArgsAccessors(t *testing.T) {
 			},
 			wantDaemon: true,
 			wantHasAny: true,
+		},
+		{
+			name: "tool args notification timeout only",
+			args: &ToolArgs{
+				NotificationTimeoutSeconds: json.RawMessage(`"90"`),
+			},
+			wantNotifySec: 90,
+			wantHasAny:    true,
+		},
+		{
+			name: "tool args notification timeout numeric and unparseable",
+			args: &ToolArgs{
+				NotificationTimeoutSeconds: json.RawMessage(`"bad"`),
+			},
+			wantNotifySec: 0,
+			wantHasAny:    true,
 		},
 		{
 			name: "tool args codex cmd and workdir",

@@ -115,32 +115,33 @@ type ToolCall struct {
 
 // ToolArgs represents commonly inspected tool parameters.
 type ToolArgs struct {
-	TargetFile        string          `json:"TargetFile"`
-	AbsolutePath      string          `json:"AbsolutePath"`
-	Path              string          `json:"path"`
-	File              string          `json:"file"`
-	FilePathSnake     string          `json:"file_path,omitempty"`
-	Patch             string          `json:"patch,omitempty"`
-	Input             string          `json:"input,omitempty"`
-	Command           string          `json:"command,omitempty"`
-	Cmd               string          `json:"cmd,omitempty"`
-	Workdir           string          `json:"workdir,omitempty"`
-	Pattern           string          `json:"pattern,omitempty"`
-	Offset            int             `json:"offset,omitempty"`
-	Limit             int             `json:"limit,omitempty"`
-	StartLine         int             `json:"StartLine"`
-	EndLine           int             `json:"EndLine"`
-	CommandLine       string          `json:"CommandLine"`
-	Cwd               string          `json:"Cwd"`
-	ServerName        string          `json:"ServerName"`
-	ToolName          string          `json:"ToolName"`
-	Arguments         json.RawMessage `json:"Arguments"`
-	ServerNameLower   string          `json:"server_name,omitempty"`
-	ToolNameLower     string          `json:"tool_name,omitempty"`
-	ArgumentsLower    json.RawMessage `json:"arguments,omitempty"`
-	Action            string          `json:"Action"`
-	WaitMsBeforeAsync json.RawMessage `json:"WaitMsBeforeAsync"`
-	IsDaemon          json.RawMessage `json:"IsDaemon"`
+	TargetFile                 string          `json:"TargetFile"`
+	AbsolutePath               string          `json:"AbsolutePath"`
+	Path                       string          `json:"path"`
+	File                       string          `json:"file"`
+	FilePathSnake              string          `json:"file_path,omitempty"`
+	Patch                      string          `json:"patch,omitempty"`
+	Input                      string          `json:"input,omitempty"`
+	Command                    string          `json:"command,omitempty"`
+	Cmd                        string          `json:"cmd,omitempty"`
+	Workdir                    string          `json:"workdir,omitempty"`
+	Pattern                    string          `json:"pattern,omitempty"`
+	Offset                     int             `json:"offset,omitempty"`
+	Limit                      int             `json:"limit,omitempty"`
+	StartLine                  int             `json:"StartLine"`
+	EndLine                    int             `json:"EndLine"`
+	CommandLine                string          `json:"CommandLine"`
+	Cwd                        string          `json:"Cwd"`
+	ServerName                 string          `json:"ServerName"`
+	ToolName                   string          `json:"ToolName"`
+	Arguments                  json.RawMessage `json:"Arguments"`
+	ServerNameLower            string          `json:"server_name,omitempty"`
+	ToolNameLower              string          `json:"tool_name,omitempty"`
+	ArgumentsLower             json.RawMessage `json:"arguments,omitempty"`
+	Action                     string          `json:"Action"`
+	WaitMsBeforeAsync          json.RawMessage `json:"WaitMsBeforeAsync"`
+	NotificationTimeoutSeconds json.RawMessage `json:"NotificationTimeoutSeconds"`
+	IsDaemon                   json.RawMessage `json:"IsDaemon"`
 	// Namespace carries the payload-level Codex function_call namespace; it is never read
 	// from tool arguments (MCP arguments such as Kubernetes calls carry their own "namespace").
 	Namespace string `json:"-"`
@@ -167,7 +168,19 @@ func (a *ToolArgs) WaitMs() int {
 	if a == nil {
 		return 0
 	}
-	raw := strings.Trim(strings.TrimSpace(string(a.WaitMsBeforeAsync)), `"`)
+	return parseRawInt(a.WaitMsBeforeAsync)
+}
+
+// NotificationTimeoutSec returns the parsed integer value of NotificationTimeoutSeconds, or 0 if unset/unparseable.
+func (a *ToolArgs) NotificationTimeoutSec() int {
+	if a == nil {
+		return 0
+	}
+	return parseRawInt(a.NotificationTimeoutSeconds)
+}
+
+func parseRawInt(data json.RawMessage) int {
+	raw := strings.Trim(strings.TrimSpace(string(data)), `"`)
 	if raw == "" {
 		return 0
 	}
@@ -187,7 +200,7 @@ func (a *ToolArgs) hasAnyField() bool {
 		a.Cwd != "" || a.Workdir != "" ||
 		a.ToolName != "" || a.ServerName != "" || a.ToolNameLower != "" || a.ServerNameLower != "" ||
 		a.Action != "" || len(a.Arguments) > 0 || len(a.ArgumentsLower) > 0 ||
-		len(a.WaitMsBeforeAsync) > 0 || len(a.IsDaemon) > 0
+		len(a.WaitMsBeforeAsync) > 0 || len(a.NotificationTimeoutSeconds) > 0 || len(a.IsDaemon) > 0
 }
 
 func (a *ToolArgs) patchText() string {

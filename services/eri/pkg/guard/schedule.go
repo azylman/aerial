@@ -71,16 +71,34 @@ func checkScheduleRunCommand(args ToolArgs, isClaude bool) *Decision {
 	}
 
 	var overwrite map[string]any
-	if rewritten := stripGoTestVerbose(rewritePythonInlineQuotes(args.CommandLine)); rewritten != args.CommandLine {
+	rewritten, hasSSH := rewriteSSHCommand(stripGoTestVerbose(rewritePythonInlineQuotes(args.CommandLine)))
+	if rewritten != args.CommandLine {
 		overwrite = map[string]any{argCommandLine: rewritten}
 	}
-	if !isClaude && !args.IsDaemonBool() && args.WaitMs() != MaxSyncWaitMs {
+	if !isClaude && !args.IsDaemonBool() {
+		overwrite = applyRunCommandDefaults(overwrite, args, hasSSH)
+	}
+	return &Decision{Decision: DecisionAllow, Overwrite: overwrite}
+}
+
+func applyRunCommandDefaults(overwrite map[string]any, args ToolArgs, hasSSH bool) map[string]any {
+	ensure := func() map[string]any {
 		if overwrite == nil {
 			overwrite = make(map[string]any)
 		}
-		overwrite["WaitMsBeforeAsync"] = MaxSyncWaitMs
+		return overwrite
 	}
-	return &Decision{Decision: DecisionAllow, Overwrite: overwrite}
+	if args.WaitMs() != MaxSyncWaitMs {
+		ensure()["WaitMsBeforeAsync"] = MaxSyncWaitMs
+	}
+	if args.NotificationTimeoutSec() <= 0 {
+		timeoutSec := DefaultNotifyTimeoutSec
+		if hasSSH {
+			timeoutSec = SSHNotifyTimeoutSec
+		}
+		ensure()["NotificationTimeoutSeconds"] = timeoutSec
+	}
+	return overwrite
 }
 
 func rewritePythonInlineQuotes(cmd string) string {
