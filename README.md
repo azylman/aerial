@@ -46,7 +46,7 @@ Aerial is a self-hosted personal AI agent that lives in Discord (plus voice and 
 
 ### Desktop App & CLI (Local VM)
 
-Install the Aerial desktop app (macOS/Windows) or CLI (Linux) to boot a local `k3s` cluster inside a managed VM:
+Install the Aerial desktop app (macOS/Windows) or CLI (Linux) to boot a local k3s cluster inside a managed VM:
 
 **macOS & Linux**
 
@@ -60,7 +60,7 @@ curl -fsSL https://aerial.zylman.com/install.sh | bash
 irm https://aerial.zylman.com/install.ps1 | iex
 ```
 
-Click **Start** in **Aerial** (or run `aerial up` on Linux), then open `http://127.0.0.1:30090/setup` to connect Discord, GitHub, and your AI engine (`claude`, `codex`, `agy`, or `muse`). All installers verify `SHA256SUMS` against the latest [GitHub Release](https://github.com/azylman/aerial/releases); see [Using & Customizing](https://aerial.zylman.com/#/docs/using-and-customizing) for manual `aerial-config` overrides.
+The desktop app starts automatically and opens the Setup Wizard (on Linux, run `aerial up` and open the printed URL) to connect Discord, GitHub, and your AI provider. See [Getting Started](https://aerial.zylman.com/#/docs/getting-started) for full walkthroughs and configuration options.
 
 ### Bare-Host Linux
 
@@ -74,14 +74,14 @@ See [Cluster Bootstrap](https://aerial.zylman.com/#/docs/getting-started/cluster
 
 ### Google Cloud (1-Click)
 
-[Open in Cloud Shell](https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/azylman/aerial&cloudshell_tutorial=deploy/gcp/cloudshell/tutorial.md&cloudshell_print=deploy/gcp/cloudshell/welcome.txt) to run [`deploy/gcp/cloudshell/launch.sh`](deploy/gcp/cloudshell/launch.sh) on a pre-baked golden image with zero public ports (tear down with [`teardown.sh`](deploy/gcp/cloudshell/teardown.sh)).
+[Open in Cloud Shell](https://shell.cloud.google.com/cloudshell/editor?cloudshell_git_repo=https://github.com/azylman/aerial&cloudshell_tutorial=deploy/gcp/cloudshell/tutorial.md&cloudshell_print=deploy/gcp/cloudshell/welcome.txt) for a guided walkthrough that provisions a private VM with zero public ports, opens the Setup Wizard, and includes one-command teardown.
 
 ---
 
 ## How It Fits Together
 
-- **Generic engine repo (`azylman/aerial`)**: Ships the core services, Kubernetes base manifests, built-in skills, and tool servers with zero personal data.
-- **Your private config repo (`aerial-config`)**: Holds your models, channels, persona rules, custom skills, and manifests to deploy your own apps and tools alongside Aerial.
+- **Generic engine repo (azylman/aerial)**: Ships the core services, Kubernetes base manifests, built-in skills, and tool servers with zero personal data.
+- **Your private config repo (aerial-config)**: Holds your models, channels, persona rules, custom skills, and manifests to deploy your own apps and tools alongside Aerial.
 - **Managed Kubernetes runtime**: Runs the Discord gateway, durable workflow engine, memory store, scheduler, and optional sibling agents inside isolated containers—each with its own engine, persona, and scoped Kubernetes ServiceAccount RBAC—instead of directly on your host.
 - **Continuous deployment loop**: Merged Pull Requests in your config, engine, or sidecar repos build and reconcile automatically onto your cluster—no manual restarts or SSH deploys.
 
@@ -96,7 +96,7 @@ Aerial glues together proven, self-hosted open-source infrastructure rather than
 | Layer | Components |
 | --- | --- |
 | **Application & UI** | **Go** (core services, CLI), **React + TypeScript + Vite** (Console, Setup Wizard, docs), **Wails v3** (macOS/Windows desktop app) |
-| **Cluster & Delivery** | **k3s**, **NGINX Gateway Fabric** (Kubernetes Gateway API), **Tailscale Funnel**, **Flux**, `git-sync`, **Lima** / **WSL2** (desktop VMs) |
+| **Cluster & Delivery** | **k3s**, **NGINX Gateway Fabric** (Kubernetes Gateway API), **Tailscale Funnel**, **Flux**, **git-sync**, **Lima** / **WSL2** (desktop VMs) |
 | **State & Messaging** | **CloudNativePG** (**PostgreSQL 19** + `pgvector`), **Atlas** (declarative migrations), **Restate** (durable execution), **NATS JetStream** |
 | **Software Factory & CI** | **Vikunja** (dependency-aware task graph), **Bazel** (remote-cached builds), **GitHub Actions**, **roborev** (automated diff review) |
 | **Secrets & Isolation** | **Infisical**, **CNCF External Secrets Operator**, **Kubernetes** (`ServiceAccount` RBAC / `SubjectAccessReview`, `NetworkPolicy`) |
