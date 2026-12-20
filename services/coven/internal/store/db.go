@@ -168,7 +168,7 @@ type Store interface {
 	GetFactProvenance(ctx context.Context, factID int64) (*FactProvenance, error)
 	UpsertEntityGraph(ctx context.Context, update EntityGraphUpdate) error
 	MatchEntitiesInText(ctx context.Context, text string) ([]MatchedEntity, error)
-	MatchEntitiesInTextWithEmbedding(ctx context.Context, text string, embedFn func(context.Context) []float32) ([]MatchedEntity, error)
+	MatchEntitiesInTextWithEmbedding(ctx context.Context, text string, excludeEntities []string, embedFn func(context.Context) []float32) ([]MatchedEntity, error)
 	QueryEntities(ctx context.Context, filter EntityQueryFilter) ([]MatchedEntity, error)
 	GetEntityGraphSnapshot(ctx context.Context) (*EntityGraphSnapshot, error)
 	ListEntitiesForConsolidation(ctx context.Context) ([]EntityConsolidationItem, error)
