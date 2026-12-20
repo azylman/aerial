@@ -1152,3 +1152,50 @@ func TestCDPClient_NavigateCanceledWaitAndCloseTargetErr(t *testing.T) {
 	_, err = c2.OpenTab(t.Context(), "https://example.com")
 	require.ErrorContains(t, err, "Target.attachToTarget")
 }
+
+func TestCDPClient_WithForegroundRespectsContextCancellation(t *testing.T) {
+	t.Parallel()
+	_, cfg := startFakeCDPServer(t, fakeCDPOptions{maxTabs: 4})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+
+	tab, err := client.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+
+	// Simulate another foreground operation holding the lock.
+	client.fgCh <- struct{}{}
+	canceledCtx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+	err = client.DispatchTrustedClick(canceledCtx, tab.TabID, 10, 20)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.Less(t, time.Since(start), time.Second)
+
+	// Once the holder releases the lock, subsequent foreground calls succeed.
+	<-client.fgCh
+	require.NoError(t, client.DispatchTrustedClick(t.Context(), tab.TabID, 10, 20))
+}
+
+func TestCDPClient_WithForegroundPassesBoundedContext(t *testing.T) {
+	t.Parallel()
+	_, cfg := startFakeCDPServer(t, fakeCDPOptions{maxTabs: 4})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+
+	tab, err := client.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+
+	var gotDeadline bool
+	var remaining time.Duration
+	err = client.withForeground(t.Context(), tab.TabID, func(fgCtx context.Context) error {
+		deadline, ok := fgCtx.Deadline()
+		gotDeadline = ok
+		remaining = time.Until(deadline)
+		return nil
+	})
+	require.NoError(t, err)
+	require.True(t, gotDeadline)
+	require.Greater(t, remaining, time.Duration(0))
+	require.LessOrEqual(t, remaining, defaultForegroundTimeout)
+}

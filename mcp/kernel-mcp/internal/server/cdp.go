@@ -23,13 +23,14 @@ import (
 const errDomain = "kernel-mcp.server"
 
 const (
-	cdpParamType     = "type"
-	cdpParamButton   = "button"
-	cdpParamTargetID = "targetId"
-	cdpParamURL      = "url"
-	targetTypePage   = "page"
-	keyBackspace     = "Backspace"
-	defaultMaxTabs   = 8
+	cdpParamType             = "type"
+	cdpParamButton           = "button"
+	cdpParamTargetID         = "targetId"
+	cdpParamURL              = "url"
+	targetTypePage           = "page"
+	keyBackspace             = "Backspace"
+	defaultMaxTabs           = 8
+	defaultForegroundTimeout = 30 * time.Second
 )
 
 // ErrTabNotFound is returned when an operation references an unknown or expired tab_id.
@@ -86,7 +87,7 @@ type CDPClient struct {
 
 	initMu  sync.Mutex
 	writeMu sync.Mutex
-	fgMu    sync.Mutex
+	fgCh    chan struct{}
 	stateMu sync.Mutex
 
 	activeConn     *websocket.Conn
@@ -109,6 +110,7 @@ func NewCDPClient(cfg *config.Config) *CDPClient {
 		},
 		tabs:    make(map[string]*managedTab),
 		pending: make(map[int64]pendingReq),
+		fgCh:    make(chan struct{}, 1),
 	}
 }
 
@@ -640,8 +642,8 @@ func (c *CDPClient) CloseTab(ctx context.Context, tabID string) error {
 // FocusTab brings a managed tab to the foreground in Chromium (e.g. for Neko handoff)
 // and suspends its idle reaper until the next tool call on the tab.
 func (c *CDPClient) FocusTab(ctx context.Context, tabID string) (*TabInfo, error) {
-	if err := c.withForeground(ctx, tabID, func() error {
-		if _, err := c.sendTabCDP(ctx, tabID, "Page.bringToFront", nil); err != nil {
+	if err := c.withForeground(ctx, tabID, func(fgCtx context.Context) error {
+		if _, err := c.sendTabCDP(fgCtx, tabID, "Page.bringToFront", nil); err != nil {
 			// Best-effort Page.bringToFront after Target.activateTarget.
 			_ = err
 		}
@@ -825,27 +827,36 @@ func (c *CDPClient) attachPopupTarget(ctx context.Context, popup *cdpTargetInfo,
 	return TabInfo{TabID: popup.TargetID, URL: popup.URL, Title: popup.Title}, nil
 }
 
-// withForeground acquires the foreground lock, activates tabID so Chromium reports
-// genuine visibility/focus, and executes fn while holding fgMu.
-func (c *CDPClient) withForeground(ctx context.Context, tabID string, fn func() error) error {
+// withForeground acquires the foreground lock while respecting ctx cancellation,
+// bounds the operation by defaultForegroundTimeout so a hung tab cannot wedge
+// subsequent callers, activates tabID so Chromium reports genuine visibility/focus,
+// and executes fn with the bounded context while holding the lock.
+func (c *CDPClient) withForeground(ctx context.Context, tabID string, fn func(context.Context) error) error {
 	if _, _, err := c.acquireTabSession(ctx, tabID); err != nil {
 		return err
 	}
-	c.fgMu.Lock()
-	defer c.fgMu.Unlock()
+	fgCtx, cancel := context.WithTimeout(ctx, defaultForegroundTimeout)
+	defer cancel()
 
-	if _, err := c.SendCDP(ctx, "Target.activateTarget", map[string]any{
+	select {
+	case c.fgCh <- struct{}{}:
+		defer func() { <-c.fgCh }()
+	case <-fgCtx.Done():
+		return fgCtx.Err()
+	}
+
+	if _, err := c.SendCDP(fgCtx, "Target.activateTarget", map[string]any{
 		cdpParamTargetID: tabID,
 	}); err != nil {
 		return oops.In(errDomain).With("tab_id", tabID).Wrapf(err, "Target.activateTarget")
 	}
-	return fn()
+	return fn(fgCtx)
 }
 
 // DispatchTrustedClick performs a foreground-locked 3-step mouse click sequence via CDP.
 func (c *CDPClient) DispatchTrustedClick(ctx context.Context, tabID string, x, y int) error {
-	return c.withForeground(ctx, tabID, func() error {
-		if _, err := c.sendTabCDP(ctx, tabID, "Input.dispatchMouseEvent", map[string]any{
+	return c.withForeground(ctx, tabID, func(fgCtx context.Context) error {
+		if _, err := c.sendTabCDP(fgCtx, tabID, "Input.dispatchMouseEvent", map[string]any{
 			cdpParamType:   "mouseMoved",
 			"x":            x,
 			"y":            y,
@@ -854,7 +865,7 @@ func (c *CDPClient) DispatchTrustedClick(ctx context.Context, tabID string, x, y
 			return oops.In(errDomain).Wrapf(err, "mouseMoved")
 		}
 
-		if _, err := c.sendTabCDP(ctx, tabID, "Input.dispatchMouseEvent", map[string]any{
+		if _, err := c.sendTabCDP(fgCtx, tabID, "Input.dispatchMouseEvent", map[string]any{
 			cdpParamType:   "mousePressed",
 			"x":            x,
 			"y":            y,
@@ -865,9 +876,9 @@ func (c *CDPClient) DispatchTrustedClick(ctx context.Context, tabID string, x, y
 			return oops.In(errDomain).Wrapf(err, "mousePressed")
 		}
 
-		c.waitSettleBestEffort(ctx)
+		c.waitSettleBestEffort(fgCtx)
 
-		if _, err := c.sendTabCDP(ctx, tabID, "Input.dispatchMouseEvent", map[string]any{
+		if _, err := c.sendTabCDP(fgCtx, tabID, "Input.dispatchMouseEvent", map[string]any{
 			cdpParamType:   "mouseReleased",
 			"x":            x,
 			"y":            y,
@@ -884,8 +895,8 @@ func (c *CDPClient) DispatchTrustedClick(ctx context.Context, tabID string, x, y
 
 // Scroll dispatches a foreground-locked native CDP mouseWheel event at (x, y) and waits for settle delay.
 func (c *CDPClient) Scroll(ctx context.Context, tabID string, x, y, deltaX, deltaY int) error {
-	return c.withForeground(ctx, tabID, func() error {
-		if _, err := c.sendTabCDP(ctx, tabID, "Input.dispatchMouseEvent", map[string]any{
+	return c.withForeground(ctx, tabID, func(fgCtx context.Context) error {
+		if _, err := c.sendTabCDP(fgCtx, tabID, "Input.dispatchMouseEvent", map[string]any{
 			cdpParamType: "mouseWheel",
 			"x":          x,
 			"y":          y,
@@ -894,7 +905,7 @@ func (c *CDPClient) Scroll(ctx context.Context, tabID string, x, y, deltaX, delt
 		}); err != nil {
 			return oops.In(errDomain).Wrapf(err, "mouseWheel")
 		}
-		return c.WaitSettle(ctx)
+		return c.WaitSettle(fgCtx)
 	})
 }
 
@@ -1150,8 +1161,8 @@ func (c *CDPClient) WaitSettle(ctx context.Context) error {
 
 // InsertText sends foreground-locked Input.insertText via CDP.
 func (c *CDPClient) InsertText(ctx context.Context, tabID, text string) error {
-	return c.withForeground(ctx, tabID, func() error {
-		_, err := c.sendTabCDP(ctx, tabID, "Input.insertText", map[string]any{
+	return c.withForeground(ctx, tabID, func(fgCtx context.Context) error {
+		_, err := c.sendTabCDP(fgCtx, tabID, "Input.insertText", map[string]any{
 			"text": text,
 		})
 		return err
@@ -1288,13 +1299,13 @@ func (c *CDPClient) PressKey(ctx context.Context, tabID, key string, modifiers [
 	if err != nil {
 		return err
 	}
-	return c.withForeground(ctx, tabID, func() error {
+	return c.withForeground(ctx, tabID, func(fgCtx context.Context) error {
 		for range repeat {
-			if err := c.dispatchKeyPress(ctx, tabID, spec, ""); err != nil {
+			if err := c.dispatchKeyPress(fgCtx, tabID, spec, ""); err != nil {
 				return err
 			}
 		}
-		c.waitSettleBestEffort(ctx)
+		c.waitSettleBestEffort(fgCtx)
 		return nil
 	})
 }
@@ -1308,9 +1319,9 @@ func (c *CDPClient) ClearFocusedInput(ctx context.Context, tabID string) error {
 		{label: "selectAll", spec: keySpec{key: "a", code: "KeyA", vk: 65, modifiers: 2}},
 		{label: "backspace", spec: namedKeySpecs["backspace"]},
 	}
-	return c.withForeground(ctx, tabID, func() error {
+	return c.withForeground(ctx, tabID, func(fgCtx context.Context) error {
 		for _, k := range keys {
-			if err := c.dispatchKeyPress(ctx, tabID, k.spec, k.label); err != nil {
+			if err := c.dispatchKeyPress(fgCtx, tabID, k.spec, k.label); err != nil {
 				return err
 			}
 		}
@@ -1324,8 +1335,8 @@ func (c *CDPClient) CaptureScreenshot(ctx context.Context, tabID, format string)
 		format = "png"
 	}
 	var data string
-	err := c.withForeground(ctx, tabID, func() error {
-		resBytes, err := c.sendTabCDP(ctx, tabID, "Page.captureScreenshot", map[string]any{
+	err := c.withForeground(ctx, tabID, func(fgCtx context.Context) error {
+		resBytes, err := c.sendTabCDP(fgCtx, tabID, "Page.captureScreenshot", map[string]any{
 			"format": format,
 		})
 		if err != nil {
