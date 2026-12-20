@@ -14,8 +14,6 @@ spec:
       labels:
         app.kubernetes.io/name: git-sync-node
     spec:
-      imagePullSecrets:
-        - name: ghcr-creds
       initContainers:
         # Ensure hostPath /var/lib/aerial/repos is owned by 65533:65533 with 0755
         # so fs.protected_symlinks=1 allows uid 1000 / 65532 workloads to traverse

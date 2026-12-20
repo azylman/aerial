@@ -966,8 +966,9 @@ metadata:
 spec:
   ingress:
     # Allow both lan-gateway and NodePort 30090 traffic (LAN, k3s node SNAT, Tailscale, IAP tunnels)
-    # on port 8090 so First-Boot sessions survive Flux reconciling core-services.yaml; all routes
-    # remain gated by SETUP_WIZARD_TOKEN authentication.
+    # on port 8090 so First-Boot sessions survive Flux reconciling core-services.yaml; HTTP requests
+    # remain gated by guard.Middleware (LAN/private-IP/Tailscale/allowlisted Host checks, plus
+    # X-Aerial-Setup: 1 and Origin/Sec-Fetch-Site CSRF validation on mutating methods).
     - ports:
         - port: 8090
           protocol: TCP
