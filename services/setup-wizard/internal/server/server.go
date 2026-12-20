@@ -1090,7 +1090,8 @@ func (s *Server) maybeReconcileFluxConfig(ctx context.Context, pr githubapp.PRRe
 func renderAddonPayload(name string, req configureAddonRequest) (addons.RenderedAddon, int, error) {
 	switch name {
 	case addonGoogle:
-		return addons.RenderGoogleAddon(req.ClientID), http.StatusOK, nil
+		rendered, err := addons.RenderGoogleAddon(req.ClientID, req.CallbackBaseURL)
+		return rendered, http.StatusBadRequest, err
 	case addonBluesky:
 		accts := make([]addons.BlueskyAccount, 0, len(req.Accounts))
 		for _, a := range req.Accounts {

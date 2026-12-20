@@ -783,7 +783,8 @@ type netpolEgressRule struct {
 		} `yaml:"podSelector"`
 	} `yaml:"to"`
 	Ports []struct {
-		Port int `yaml:"port"`
+		Port     int    `yaml:"port"`
+		Protocol string `yaml:"protocol"`
 	} `yaml:"ports"`
 }
 
@@ -868,6 +869,7 @@ func testEgressProxyEdgeGatewayNetpol(t *testing.T) {
 			foundEdgeEgress = true
 			require.True(t, egressPermitsAppOnPort(doc.Spec.Egress, "egress-proxy", 4032),
 				"edge-gateway-netpol must allow egress to app.kubernetes.io/name=egress-proxy on 4032")
+			assertEdgeGatewaySetupWizardEgress(t, doc.Spec.Egress)
 		}
 	}
 	require.True(t, foundIngress, "NetworkPolicy/egress-proxy-ingress-netpol not found")
@@ -916,7 +918,8 @@ func testAddonOAuthAndWebhookHTTPRoutes(t *testing.T) {
 		routeName   string
 		gatewayName string
 		sectionName string
-		pathPrefix  string
+		pathType    string
+		pathValue   string
 		backendName string
 		backendPort int
 	}{
@@ -926,9 +929,21 @@ func testAddonOAuthAndWebhookHTTPRoutes(t *testing.T) {
 			routeName:   "tailscale-funnel-webhooks",
 			gatewayName: "edge-gateway",
 			sectionName: "http-edge",
-			pathPrefix:  "/oauth/",
+			pathType:    "PathPrefix",
+			pathValue:   "/oauth/",
 			backendName: "egress-proxy",
 			backendPort: 4032,
+		},
+		{
+			name:        "tailscale_funnel_google_oauth_callback_route",
+			relPath:     filepath.Join("addons", "tailscale-funnel", "httproute.yaml"),
+			routeName:   "tailscale-funnel-webhooks",
+			gatewayName: "edge-gateway",
+			sectionName: "http-edge",
+			pathType:    "Exact",
+			pathValue:   "/oauth2callback",
+			backendName: "setup-wizard",
+			backendPort: 8090,
 		},
 		{
 			name:        "prospera_twilio_webhook_route",
@@ -936,64 +951,17 @@ func testAddonOAuthAndWebhookHTTPRoutes(t *testing.T) {
 			routeName:   "prospera-webhooks",
 			gatewayName: "edge-gateway",
 			sectionName: "http-edge",
-			pathPrefix:  "/api/webhooks/twilio",
+			pathType:    "PathPrefix",
+			pathValue:   "/api/webhooks/twilio",
 			backendName: "prospera",
 			backendPort: 8080,
 		},
 	}
 
-	type httpRouteDoc struct {
-		Kind     string `yaml:"kind"`
-		Metadata struct {
-			Name string `yaml:"name"`
-		} `yaml:"metadata"`
-		Spec struct {
-			ParentRefs []struct {
-				Name        string `yaml:"name"`
-				SectionName string `yaml:"sectionName"`
-			} `yaml:"parentRefs"`
-			Rules []struct {
-				Matches []struct {
-					Path struct {
-						Type  string `yaml:"type"`
-						Value string `yaml:"value"`
-					} `yaml:"path"`
-				} `yaml:"matches"`
-				BackendRefs []struct {
-					Name string `yaml:"name"`
-					Port int    `yaml:"port"`
-				} `yaml:"backendRefs"`
-			} `yaml:"rules"`
-		} `yaml:"spec"`
-	}
-
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			path := resolveK8sFile(tc.relPath)
-			raw, err := os.ReadFile(path)
-			require.NoError(t, err, "read %s", path)
-
-			var doc httpRouteDoc
-			require.NoError(t, yaml.Unmarshal(raw, &doc), "decode %s", path)
-			require.Equal(t, "HTTPRoute", doc.Kind)
-			require.Equal(t, tc.routeName, doc.Metadata.Name)
-			require.Len(t, doc.Spec.ParentRefs, 1)
-			require.Equal(t, tc.gatewayName, doc.Spec.ParentRefs[0].Name)
-			require.Equal(t, tc.sectionName, doc.Spec.ParentRefs[0].SectionName)
-
-			var matched bool
-			for _, rule := range doc.Spec.Rules {
-				for _, m := range rule.Matches {
-					if m.Path.Type == "PathPrefix" && m.Path.Value == tc.pathPrefix {
-						require.Len(t, rule.BackendRefs, 1)
-						require.Equal(t, tc.backendName, rule.BackendRefs[0].Name)
-						require.Equal(t, tc.backendPort, rule.BackendRefs[0].Port)
-						matched = true
-					}
-				}
-			}
-			require.True(t, matched, "expected PathPrefix %s rule in %s", tc.pathPrefix, tc.relPath)
+			assertHTTPRouteMatch(t, tc.relPath, tc.routeName, tc.gatewayName, tc.sectionName, tc.pathType, tc.pathValue, tc.backendName, tc.backendPort)
 		})
 	}
 }
