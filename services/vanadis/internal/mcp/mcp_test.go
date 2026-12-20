@@ -843,3 +843,24 @@ func TestHandleMCPCreateBuild_SendsScopedChunkIDsToRestate(t *testing.T) {
 	require.Equal(t, "build-custom-1-c2", forwarded.Chunks[1].ID)
 	require.Equal(t, []string{"build-custom-1-c1"}, forwarded.Chunks[1].DependsOn)
 }
+
+func TestHandleMCPCompleteChunk_OversizedSummaryRejectedBeforeRestate(t *testing.T) {
+	t.Parallel()
+	restateCalled := false
+	restateSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		restateCalled = true
+		http.Error(w, "should not be called", http.StatusInternalServerError)
+	}))
+	t.Cleanup(restateSrv.Close)
+
+	st := storetest.New()
+	h := NewHandler(st, restate.NewClient(config.RestateConfig{RestateIngressURL: restateSrv.URL}, restateSrv.Client()))
+	_, err := h.handleMCPCompleteChunk(t.Context(), MCPCompleteChunkArgs{
+		ChunkID:    "chunk-1",
+		DispatchID: "vanadis-chunk-1-turn-0",
+		Summary:    strings.Repeat("a", 4001),
+	})
+	require.ErrorIs(t, err, model.ErrInvalidBuildInput)
+	require.ErrorContains(t, err, "summary exceeds 4000 characters")
+	require.False(t, restateCalled, "Restate idempotency key must not be poisoned by oversized summary")
+}
