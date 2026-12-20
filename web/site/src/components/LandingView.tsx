@@ -41,16 +41,16 @@ export const PILLAR_CARDS: readonly PillarCard[] = [
     { id: 'proactive-schedules', capability: 'Schedules & Event Watches', tech: 'Durable Cron + Watches', detail: 'Recurring routines, silent API heartbeats & event triggers' },
     { id: 'web-errand-tools', capability: 'Web & Errand Tools', tech: 'Kernel + 1Password + Stripe', detail: 'Real browser sessions, scoped vault logins & one-time payment cards' },
   ] },
-  { id: 'factory', title: 'Builds & Deploys Your Apps', description: 'Opens Pull Requests, runs tests and code review, and continuously deploys merged changes straight to your cluster.', specs: [
+  { id: 'factory', title: 'Autonomous Software Factory', description: 'Continuous CI/CD for every line of code it authors—dependency-ordered PRs, automated review, branch auto-fix, and GitOps rollout to your cluster.', specs: [
     { id: 'multi-agent-task-tracker', capability: 'Shared Task List', tech: 'Vikunja', detail: 'Dependency-aware backlog with atomic agent claims' },
-    { id: 'adversarial-review', capability: 'Code Review & CI', tech: 'GitHub Actions + RoboRev', detail: 'Pre-PR subagent audits plus an independent CI code review panel' },
-    { id: 'dag-build-pipelines', capability: 'Parallel Multi-PR Builds', tech: 'Restate + Skills', detail: 'Splits large features into dependency-ordered PRs across your repos' },
-    { id: 'ci-self-healing', capability: 'Continuous Deploy & Auto-Fix', tech: 'Flux CD + Auto-Fix', detail: 'Deploys merged PRs automatically and patches branches when CI fails' },
+    { id: 'adversarial-review', capability: 'CI & Automated Review', tech: 'GitHub Actions + RoboRev', detail: 'Pre-PR subagent audits plus independent CI code review on every diff' },
+    { id: 'dag-build-pipelines', capability: 'Multi-PR Build Pipelines', tech: 'Restate + Skills', detail: 'Coordinates dependency-ordered PRs across your app, config, and engine repos' },
+    { id: 'ci-self-healing', capability: 'GitOps Rollout & Auto-Fix', tech: 'Flux + Webhook Self-Heal', detail: 'Reconciles merged PRs onto your cluster and patches branches when CI fails' },
   ] },
-  { id: 'platform', title: 'Sandboxed Kubernetes & App Primitives', description: 'Agent tools run inside a managed cluster with read-only mounts, secret scrubbing, and batteries-included primitives.', specs: [
-    { id: 'storage-search', capability: 'Storage & Search', tech: 'Postgres 19 + pgvector', detail: 'App data, session state & hybrid semantic search' },
+  { id: 'platform', title: 'Self-Hosted Homelab App Stack', description: 'Apps Aerial builds run directly on your k3s cluster with sandboxed execution and batteries-included infrastructure primitives.', specs: [
+    { id: 'storage-search', capability: 'Storage & Search', tech: 'Postgres 19 + pgvector', detail: 'Shared relational storage, app schemas & hybrid semantic search' },
     { id: 'workflows-events', capability: 'Workflows & Events', tech: 'Restate + NATS JetStream', detail: 'Crash-safe workflow orchestration, work queues & webhook fan-out' },
-    { id: 'gitops-secrets', capability: 'Sandboxing & Secrets', tech: 'Read-Only Mounts + Infisical', detail: 'Isolated container execution with in-memory secret syncing' },
+    { id: 'gitops-secrets', capability: 'Ingress, Secrets & Sandbox', tech: 'NGINX Gateway + Infisical', detail: 'LAN/edge routing, read-only mounts & in-memory secret syncing' },
     { id: 'observability', capability: 'Built-in Observability', tech: 'Victoria Stack + OTel', detail: 'Metrics, logs, traces & alerts ready for Aerial and your own apps' },
   ] },
 ] as const;
@@ -189,8 +189,8 @@ export function LandingView() {
         </div>
         <h1 className="hero-title">A Personal AI Agent for Builders</h1>
         <p className="hero-subtitle">
-          A self-hosted personal AI agent that lives in Discord (plus voice and phone calls) and runs on your own hardware.
-          Swap between Claude Code, Codex, Antigravity, or Muse to handle everyday errands, scheduled watches, and build, test, and deploy your own projects and agent tools.
+          A self-hosted personal AI agent in Discord (plus voice and phone calls) paired with its own Kubernetes app stack and closed-loop CI/CD software factory on your hardware.
+          Swap between Claude Code, Codex, Antigravity, or Muse to handle everyday errands and build, review, test, and deploy your own services straight onto your cluster.
         </p>
 
         {/* Quick-Install Terminal Pill */}

@@ -5,7 +5,7 @@ export const USING_AND_CUSTOMIZING_CATEGORY: HandbookCategory = {
   number: 2,
   title: 'Using & Customizing',
   summary:
-    'Switch CLI engines, use scheduling, voice, phone, and browser tools, author and evolve skills, and connect addons or custom webhooks.',
+    'Switch CLI engines, build and deploy your own apps onto your cluster stack, use scheduling, voice, phone, and browser tools, evolve skills, and connect addons or webhooks.',
   pages: [
     {
       id: 'multi-engine-cli',
@@ -78,6 +78,91 @@ export const USING_AND_CUSTOMIZING_CATEGORY: HandbookCategory = {
           pageId: 'config-yaml-reference',
           label: 'config.yaml Schema Reference',
           relation: 'reference',
+        },
+      ],
+    },
+    {
+      id: 'building-and-deploying-apps',
+      title: 'Building & Deploying Your Own Apps',
+      summary:
+        'Use Aerial’s continuous CI/CD software factory to author, test, review, and deploy your own services onto your cluster’s Postgres, Restate, NATS, and observability stack.',
+      sections: [
+        {
+          id: 'homelab-app-stack',
+          title: 'Running Your Apps on Aerial’s Cluster Stack',
+          lead: 'Aerial does not shell out to an external PaaS—every service, sidecar, or custom tool it builds runs directly on your own k3s cluster.',
+          paragraphs: [
+            'When you ask Aerial to build a new web app, daemon, or custom MCP server, your service shares the same self-hosted infrastructure primitives that power Aerial itself. You get durable storage, workflows, messaging, secrets, routing, and telemetry out of the box without wiring third-party hosting accounts.',
+            'Application source code lives in a dedicated repository (or a sidecar repository), while cluster manifests, ingress routes, and secret mappings reconcile from your private `aerial-config` repository through Flux.',
+          ],
+          bullets: [
+            '**Postgres 19 (`pgvector`)**: dedicated app schemas managed through declarative Atlas migrations.',
+            '**Restate & NATS JetStream**: crash-safe durable workflows, background queues, and event fan-out.',
+            '**Infisical & External Secrets Operator**: scoped runtime credentials synced into Kubernetes Secrets without committing tokens to Git.',
+            '**NGINX Gateway Fabric**: clean LAN routes (`lan-gateway`) for dashboards and isolated webhook routes (`edge-gateway`) for external traffic.',
+            '**VictoriaMetrics, VictoriaLogs & VictoriaTraces**: built-in metrics, logs, and traces that both you and Aerial can query during debugging.',
+          ],
+        },
+        {
+          id: 'continuous-cicd-loop',
+          title: 'From Discord Request to Live Rollout',
+          lead: 'Every line of code Aerial authors moves through the same continuous CI/CD software factory—from isolated branch to live Flux rollout.',
+          paragraphs: [
+            'Rather than editing files on a live host or calling a hosted deploy MCP, Aerial runs a closed-loop delivery pipeline across your repositories. Large features split into dependency-ordered pull requests so code, container images, and cluster manifests land in the right order.',
+            'If a unit test, linter, or automated `roborev` code review flags a defect, GitHub webhooks wake Aerial with the failure logs so it patches the branch and re-verifies automatically.',
+          ],
+          steps: [
+            'Describe the service, schema, and UI or API behavior you want in a Discord engineering channel.',
+            'Aerial plans the build, writes code and tests in an isolated scratch clone, and runs a pre-PR review panel before opening pull requests.',
+            'GitHub Actions runs hermetic build and test checks alongside automated `roborev` diff review; if a check fails, Aerial auto-fixes the branch on the webhook wake.',
+            'Green checks trigger automatic squash-merge, container image publication, and GitOps reconciliation onto your k3s cluster via Flux.',
+          ],
+          checkpoint:
+            'All pull requests merge green, Flux reconciles the new Deployment and `HTTPRoute`, and your service is live on your LAN gateway with telemetry flowing into Perses and VictoriaLogs.',
+        },
+        {
+          id: 'wiring-cluster-primitives',
+          title: 'Wiring Storage, Routing, Secrets, and Telemetry',
+          lead: 'Keep every app declarative in `aerial-config` so rollouts, rollbacks, and incident triage stay uniform across your cluster.',
+          paragraphs: [
+            'Because each service follows the same Kubernetes and observability conventions as Aerial’s core components, Aerial can inspect your app’s pod status, query its logs and traces through MCP, and ship follow-up fixes through the same CI/CD loop.',
+          ],
+          bullets: [
+            'Add a `Deployment`, `Service`, and `HTTPRoute` under `aerial-config/k8s/` to expose a new UI or API on `lan-gateway`.',
+            'Declare an `ExternalSecret` referencing `ClusterSecretStore/infisical-cluster` whenever your app needs API keys or database credentials.',
+            'Attach a `VMServiceScrape` (and optional `VMRule` alerts) so metrics appear in VictoriaMetrics and Perses immediately after rollout.',
+          ],
+          callout: {
+            type: 'note',
+            title: 'Multi-Repo Rollout Ordering',
+            text: 'When a feature spans both a service repository and `aerial-config`, Aerial orders the code and image-publish pull request ahead of the manifest pull request so Flux never reconciles an unpublished image tag.',
+          },
+        },
+      ],
+      relatedPages: [
+        {
+          categoryId: 'architecture',
+          pageId: 'multi-pr-orchestration',
+          label: 'Multi-PR Cross-Repo Orchestration',
+          relation: 'explanation',
+        },
+        {
+          categoryId: 'architecture',
+          pageId: 'ci-cd-gitops',
+          label: 'Declarative Migrations, CI & GitOps Deploy',
+          relation: 'explanation',
+        },
+        {
+          categoryId: 'architecture',
+          pageId: 'state-and-durability',
+          label: 'PostgreSQL 19 & Restate Durable Execution',
+          relation: 'explanation',
+        },
+        {
+          categoryId: 'operations',
+          pageId: 'observability',
+          label: 'Observability (Metrics, Logs & Traces)',
+          relation: 'how-to',
         },
       ],
     },

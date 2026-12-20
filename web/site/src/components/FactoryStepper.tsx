@@ -73,8 +73,8 @@ export const FACTORY_STAGES: readonly FactoryStage[] = [
   {
     id: 5,
     title: 'Continuous Deployment & Self-Healing',
-    subtitle: 'Automatic deployment on merge or autonomous branch repair',
-    component: 'Webhooks + Flux CD + Restate',
+    subtitle: 'Automatic GitOps rollout on merge or autonomous branch repair',
+    component: 'Webhooks + Flux + Restate',
     whatHappens: [
       'Merged pull requests update image tags and trigger an immediate cluster rollout.',
       'When CI or review fails, webhooks wake a worker with the failure logs and file coordinates.',
@@ -149,11 +149,11 @@ export function FactoryStepper() {
   return (
     <div className="factory-stepper-container" data-testid="factory-stepper">
       <div className="factory-stepper-header">
-        <div className="section-eyebrow">Under the Hood · Build &amp; Deploy Pipeline</div>
-        <h2 className="section-title">How Code Changes Ship</h2>
+        <div className="section-eyebrow">Software Factory · Continuous CI/CD Pipeline</div>
+        <h2 className="section-title">Autonomous Software Factory</h2>
         <p className="section-subtitle">
-          Every code change moves through the same five-stage pipeline — powered by domain engineering skills
-          from a shared task list to live Flux CD deployment, with automatic branch repair when CI or review fails.
+          Every change Aerial authors—from a new homelab service or sidecar to a config update—moves through the same
+          five-stage CI/CD pipeline from shared task list to live Flux rollout on your cluster, with automatic branch repair when CI or review fails.
         </p>
 
         <div className="stepper-mode-controls">
@@ -187,7 +187,7 @@ export function FactoryStepper() {
             <h3 className="banner-title">Autonomous Self-Healing Loop</h3>
             <p className="banner-text">
               When CI or the code review panel flags an issue, a webhook wakes a worker with the failure logs to patch
-              the branch, re-run checks, and deploy via Flux CD automatically.
+              the branch, re-run checks, and roll out via Flux automatically.
             </p>
             <div className="remediation-diagram-pills">
               <span className="diagram-pill pill-fail">CI / Review Fails</span>
@@ -198,7 +198,7 @@ export function FactoryStepper() {
               <span className="diagram-arrow" aria-hidden="true">➔</span>
               <span className="diagram-pill pill-retry">Auto Re-Verify</span>
               <span className="diagram-arrow" aria-hidden="true">➔</span>
-              <span className="diagram-pill pill-success">Flux CD Deploy</span>
+              <span className="diagram-pill pill-success">Flux Rollout</span>
             </div>
           </div>
         </div>
