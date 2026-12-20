@@ -78,12 +78,23 @@ func (r *Router) handleComponent(ctx context.Context, s *discordgo.Session, i *d
 	done := make(chan chooseApprovalResult, 1)
 	r.bgWg.Go(func() {
 		chosen, err := chooser.ChooseApproval(ctx, approvalID, approvals.ChooseRequest{
-			ApprovalID: approvalID,
-			OptionID:   optionID,
-			DecidedBy:  decidedBy,
+			ApprovalID:          approvalID,
+			OptionID:            optionID,
+			DecidedBy:           decidedBy,
+			SkipInitialCardSync: true,
 		}, idempotencyKey)
 		done <- chooseApprovalResult{chosen: chosen, err: err}
 	})
+
+	refreshCard := func() {
+		if refresher, ok := chooser.(approvalCardRefresher); ok {
+			r.bgWg.Go(func() {
+				if err := refresher.RefreshApprovalCard(ctx, approvalID); err != nil {
+					log.Printf("[Interactions] RefreshApprovalCard failed for %s: %v", approvalID, err)
+				}
+			})
+		}
+	}
 
 	timer := time.NewTimer(r.getApprovalSyncWait())
 	defer timer.Stop()
@@ -101,15 +112,8 @@ func (r *Router) handleComponent(ctx context.Context, s *discordgo.Session, i *d
 		}
 		if err := s.InteractionRespond(i.Interaction, approvals.RenderCardInteractionUpdate(res.chosen), discordgo.WithContext(ctx)); err != nil {
 			log.Printf("[Interactions] Failed to update approval card for interaction %s: %v", i.ID, err)
-			return
 		}
-		if refresher, ok := chooser.(approvalCardRefresher); ok {
-			r.bgWg.Go(func() {
-				if err := refresher.RefreshApprovalCard(ctx, approvalID); err != nil {
-					log.Printf("[Interactions] RefreshApprovalCard failed for %s: %v", approvalID, err)
-				}
-			})
-		}
+		refreshCard()
 	case <-timer.C:
 		if err := s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 			Type: discordgo.InteractionResponseDeferredMessageUpdate,
@@ -126,7 +130,9 @@ func (r *Router) handleComponent(ctx context.Context, s *discordgo.Session, i *d
 				}
 				log.Printf("[Interactions] ChooseApproval failed for %s (%s): %v", approvalID, optionID, res.err)
 				sendEphemeralFollowup(ctx, s, i, "⚠️ Failed to process approval choice: "+res.err.Error())
+				return
 			}
+			refreshCard()
 		})
 	}
 }

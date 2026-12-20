@@ -113,11 +113,13 @@ func TestRouter_ApprovalComponentClick_Success(t *testing.T) {
 	dg, calls, mu := newTestDiscordSession(t)
 
 	var gotID, gotOpt, gotBy, gotIdem string
+	var gotSkipSync bool
 	chooser := &stubApprovalChooser{
 		chooseFn: func(_ context.Context, approvalID string, req approvals.ChooseRequest, idempotencyKey ...string) (approvals.Approval, error) {
 			gotID = approvalID
 			gotOpt = req.OptionID
 			gotBy = req.DecidedBy
+			gotSkipSync = req.SkipInitialCardSync
 			if len(idempotencyKey) > 0 {
 				gotIdem = idempotencyKey[0]
 			}
@@ -139,6 +141,7 @@ func TestRouter_ApprovalComponentClick_Success(t *testing.T) {
 	assert.Equal(t, "appr-1", gotID)
 	assert.Equal(t, "approve", gotOpt)
 	assert.Equal(t, "alex", gotBy)
+	assert.True(t, gotSkipSync)
 	assert.Equal(t, "approval:appr-1:choose:int-100", gotIdem)
 
 	mu.Lock()
@@ -480,6 +483,105 @@ func TestRouter_ApprovalComponentClick_RefreshErrorLogged(t *testing.T) {
 
 	r.Handle(t.Context(), dg, newComponentInteraction("int-403", "admin-1", "alex", "act:choose:appr-1:approve"))
 	r.bgWg.Wait()
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.Len(t, *calls, 1)
+}
+
+func TestRouter_ApprovalComponentClick_RespondErrorStillRefreshes(t *testing.T) {
+	t.Parallel()
+	dg, calls, mu := newTestDiscordSession(t)
+	dg.Client.Transport = roundTripFunc(func(_ *http.Request) (*http.Response, error) {
+		return nil, conflictStatusError{code: http.StatusBadGateway, msg: "discord timeout"}
+	})
+
+	var refreshMu sync.Mutex
+	var refreshedID string
+	var gotSkipSync bool
+	chooser := &stubApprovalChooser{
+		chooseFn: func(_ context.Context, approvalID string, req approvals.ChooseRequest, _ ...string) (approvals.Approval, error) {
+			refreshMu.Lock()
+			gotSkipSync = req.SkipInitialCardSync
+			refreshMu.Unlock()
+			return approvals.Approval{ID: approvalID, Status: approvals.StatusExecuting}, nil
+		},
+		refreshFn: func(_ context.Context, approvalID string) error {
+			refreshMu.Lock()
+			refreshedID = approvalID
+			refreshMu.Unlock()
+			return nil
+		},
+	}
+
+	cfg := config.NewFromData(&config.ConfigData{AdminUsers: []string{"admin-1"}})
+	r := NewRouter(InteractionDeps{
+		TokenPath:               testSATokenPath,
+		Config:                  cfg,
+		ApprovalChooserProvider: func() ApprovalChooser { return chooser },
+	})
+
+	r.Handle(t.Context(), dg, newComponentInteraction("int-404", "admin-1", "alex", "act:choose:appr-err-ack:approve"))
+	r.bgWg.Wait()
+
+	refreshMu.Lock()
+	defer refreshMu.Unlock()
+	assert.True(t, gotSkipSync)
+	assert.Equal(t, "appr-err-ack", refreshedID)
+
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Empty(t, *calls)
+}
+
+func TestRouter_ApprovalComponentClick_SlowFallbackSuccessRefreshes(t *testing.T) {
+	t.Parallel()
+	dg, calls, mu := newTestDiscordSession(t)
+
+	releaseChoose := make(chan struct{})
+	var refreshMu sync.Mutex
+	var refreshedID string
+	var gotSkipSync bool
+	chooser := &stubApprovalChooser{
+		chooseFn: func(_ context.Context, approvalID string, req approvals.ChooseRequest, _ ...string) (approvals.Approval, error) {
+			<-releaseChoose
+			refreshMu.Lock()
+			gotSkipSync = req.SkipInitialCardSync
+			refreshMu.Unlock()
+			return approvals.Approval{ID: approvalID, Status: approvals.StatusExecuting}, nil
+		},
+		refreshFn: func(_ context.Context, approvalID string) error {
+			refreshMu.Lock()
+			refreshedID = approvalID
+			refreshMu.Unlock()
+			return nil
+		},
+	}
+
+	cfg := config.NewFromData(&config.ConfigData{AdminUsers: []string{"admin-1"}})
+	r := NewRouter(InteractionDeps{
+		TokenPath:               testSATokenPath,
+		Config:                  cfg,
+		ApprovalChooserProvider: func() ApprovalChooser { return chooser },
+	})
+	r.approvalSyncWait = 10 * time.Millisecond
+
+	r.Handle(t.Context(), dg, newComponentInteraction("int-405", "admin-1", "alex", "act:choose:appr-slow-ok:approve"))
+
+	mu.Lock()
+	require.Len(t, *calls, 1)
+	var deferResp discordgo.InteractionResponse
+	require.NoError(t, json.Unmarshal([]byte((*calls)[0].Body), &deferResp))
+	assert.Equal(t, discordgo.InteractionResponseDeferredMessageUpdate, deferResp.Type)
+	mu.Unlock()
+
+	close(releaseChoose)
+	r.bgWg.Wait()
+
+	refreshMu.Lock()
+	defer refreshMu.Unlock()
+	assert.True(t, gotSkipSync)
+	assert.Equal(t, "appr-slow-ok", refreshedID)
 
 	mu.Lock()
 	defer mu.Unlock()

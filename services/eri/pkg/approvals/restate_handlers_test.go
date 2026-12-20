@@ -1352,3 +1352,83 @@ func TestApprovalObject_RefreshCard(t *testing.T) {
 	assert.Equal(t, StatusCompleted, syncReq.Approval.Status)
 	assert.Equal(t, 2, syncReq.Generation)
 }
+
+func TestApprovalObject_ChooseSkipInitialCardSync(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		optionID     string
+		skipSync     bool
+		wantStatus   string
+		wantHandlers []string
+	}{
+		{
+			name:         "action option skips SyncCard when requested",
+			optionID:     "act",
+			skipSync:     true,
+			wantStatus:   StatusExecuting,
+			wantHandlers: []string{"Execute"},
+		},
+		{
+			name:         "action option sends SyncCard by default",
+			optionID:     "act",
+			skipSync:     false,
+			wantStatus:   StatusExecuting,
+			wantHandlers: []string{"Execute", "SyncCard"},
+		},
+		{
+			name:         "actionless option skips SyncCard when requested",
+			optionID:     "ok",
+			skipSync:     true,
+			wantStatus:   StatusCompleted,
+			wantHandlers: []string{},
+		},
+		{
+			name:         "actionless option sends SyncCard by default",
+			optionID:     "ok",
+			skipSync:     false,
+			wantStatus:   StatusCompleted,
+			wantHandlers: []string{"SyncCard"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			obj := NewApprovalObject(noopStore{}, "aerial")
+			kv := &memApprovalKV{}
+			mc := newApprovalMockCtx(t, "appr-skip-sync", kv, nil)
+			ctx := restate.WithMockContext(mc)
+
+			_, err := obj.Stage(ctx, StageRequest{
+				ChannelID: "ch-1",
+				Title:     "Skip Sync Test",
+				Options: []ApprovalOption{
+					{ID: "act", Label: "Act", Actions: []ApprovalAction{{Server: "s", Tool: "t"}}},
+					{ID: "ok", Label: "OK"},
+				},
+			})
+			require.NoError(t, err)
+			_, err = obj.OnCardPosted(ctx, CardPostedRequest{MessageID: "msg-1", Generation: 1})
+			require.NoError(t, err)
+			kv.takeSends()
+
+			got, err := obj.Choose(ctx, ChooseRequest{
+				OptionID:            tc.optionID,
+				DecidedBy:           "admin",
+				SkipInitialCardSync: tc.skipSync,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantStatus, got.Status)
+
+			sends := kv.takeSends()
+			gotHandlers := make([]string, 0, len(sends))
+			for _, s := range sends {
+				gotHandlers = append(gotHandlers, s.handler)
+			}
+			assert.Equal(t, tc.wantHandlers, gotHandlers)
+		})
+	}
+}
