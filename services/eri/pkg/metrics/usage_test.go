@@ -182,6 +182,9 @@ func TestCodexUsageToGroups(t *testing.T) {
 		want          []QuotaGroup
 		wantErr       bool
 	}{
+		{name: "primary monthly only", payload: `{"rate_limit":{"primary_window":{"limit_window_seconds":2592000,"used_percent":1,"reset_at":1800354802},"secondary_window":null}}`, want: []QuotaGroup{{Name: "Codex", Buckets: []QuotaBucket{
+			{ID: "codex-thirty-day", Window: "monthly", ResetTime: "2027-01-19T10:33:22Z", RemainingFraction: 0.99},
+		}}}},
 		{name: "primary weekly only", payload: `{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":2}}}`, want: []QuotaGroup{{Name: "Codex", Buckets: []QuotaBucket{
 			{ID: "codex-seven-day", Window: "weekly", RemainingFraction: 0.98},
 		}}}},
@@ -205,6 +208,7 @@ func TestCodexUsageToGroups(t *testing.T) {
 		{name: "negative duration", payload: `{"rate_limit":{"primary_window":{"limit_window_seconds":-1,"used_percent":2},"secondary_window":null}}`, wantErr: true},
 		{name: "unsupported duration", payload: `{"rate_limit":{"primary_window":{"limit_window_seconds":60,"used_percent":2},"secondary_window":null}}`, wantErr: true},
 		{name: "missing percent", payload: `{"rate_limit":{"primary_window":{"limit_window_seconds":18000},"secondary_window":null}}`, wantErr: true},
+		{name: "duplicate monthly", payload: `{"rate_limit":{"primary_window":{"limit_window_seconds":2592000,"used_percent":1},"secondary_window":{"limit_window_seconds":2592000,"used_percent":2}}}`, wantErr: true},
 		{name: "duplicate weekly", payload: `{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":2},"secondary_window":{"limit_window_seconds":604800,"used_percent":3}}}`, wantErr: true},
 		{name: "duplicate five hour", payload: `{"rate_limit":{"primary_window":{"limit_window_seconds":18000,"used_percent":2},"secondary_window":{"limit_window_seconds":18000,"used_percent":3}}}`, wantErr: true},
 		{name: "null windows", payload: `{"rate_limit":{"primary_window":null,"secondary_window":null}}`, wantErr: true},

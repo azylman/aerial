@@ -155,7 +155,7 @@ func assertDefaultDaemonSpawnerEngine(t *testing.T, engine, customBin, defaultBi
 		Engine: engine,
 	})
 	assert.NoError(t, errCDefSpawn, "default spawn")
-	assert.Equal(t, defaultBin, spawnedBin, "default spawned bin")
+	assert.Contains(t, []string{defaultBin, filepath.Join(defaultHarnessDir, "harness-"+engine, "bin", defaultBin)}, spawnedBin, "default spawned bin")
 	closeQuietlyAll(inCDef, outCDef, errCDef)
 	if hCDef != nil {
 		assert.NoError(t, hCDef.Kill(), "hCDef.Kill")

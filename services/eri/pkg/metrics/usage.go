@@ -247,14 +247,19 @@ func CodexUsageToGroups(raw []byte) ([]QuotaGroup, error) {
 		return nil, oops.In(errDomain).New("codex usage payload contains no rate_limit object")
 	}
 	var buckets []QuotaBucket
-	for _, duration := range []int{604800, 18000} {
-		id, window := "codex-seven-day", windowWeekly
-		if duration == 18000 {
-			id, window = "codex-five-hour", "5h"
-		}
+	specs := []struct {
+		duration int
+		id       string
+		window   string
+	}{
+		{duration: 2592000, id: "codex-thirty-day", window: "monthly"},
+		{duration: 604800, id: "codex-seven-day", window: windowWeekly},
+		{duration: 18000, id: "codex-five-hour", window: "5h"},
+	}
+	for _, spec := range specs {
 		found := false
 		for _, win := range []*codexUsageWindow{resp.RateLimit.PrimaryWindow, resp.RateLimit.SecondaryWindow} {
-			if win == nil || win.UsedPercent == nil || win.LimitWindowSeconds != duration {
+			if win == nil || win.UsedPercent == nil || win.LimitWindowSeconds != spec.duration {
 				continue
 			}
 			if found {
@@ -266,7 +271,7 @@ func CodexUsageToGroups(raw []byte) ([]QuotaGroup, error) {
 				reset = time.Unix(*win.ResetAt, 0).UTC().Format(time.RFC3339)
 			}
 			buckets = append(buckets, QuotaBucket{
-				ID: id, Window: window, ResetTime: reset,
+				ID: spec.id, Window: spec.window, ResetTime: reset,
 				RemainingFraction: min(max((100-*win.UsedPercent)/100, 0), 1),
 			})
 		}
