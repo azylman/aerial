@@ -2748,6 +2748,14 @@ spec:
                   name: setup-wizard-github-app
                   key: GITHUB_APP_PRIVATE_KEY
                   optional: true
+            - name: NATS_AERIAL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: nats-aerial-client
+                  key: NATS_AERIAL_PASSWORD
+                  optional: true
+            - name: NATS_URL
+              value: nats://aerial:$(NATS_AERIAL_PASSWORD)@nats.aerial:4222
           ports:
             - containerPort: 8090
               name: http

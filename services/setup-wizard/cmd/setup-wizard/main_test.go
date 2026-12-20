@@ -7,7 +7,10 @@ import (
 	"net/http"
 	"testing"
 	"testing/fstest"
+	"time"
 
+	natsserver "github.com/nats-io/nats-server/v2/server"
+	"github.com/nats-io/nats.go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -103,4 +106,81 @@ func TestBuildDeps_GoogleMCPURLOverride(t *testing.T) {
 	}
 	deps := buildDeps(func(k string) string { return env[k] }, nil, nil)
 	assert.Equal(t, "http://custom-google-mcp.local:9000", deps.GoogleMCPBaseURL)
+}
+
+func TestBuildDeps_GitSyncRefresher(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		natsURL string
+		wantSet bool
+	}{
+		{name: "wired when authenticated URL present", natsURL: "nats://aerial:secret@nats.aerial:4222", wantSet: true},
+		{name: "wired when unauthenticated URL present", natsURL: "nats://127.0.0.1:4222", wantSet: true},
+		{name: "nil when URL missing", natsURL: "", wantSet: false},
+		{name: "nil when password empty", natsURL: "nats://aerial:@nats.aerial:4222", wantSet: false},
+		{name: "nil when k8s var unexpanded", natsURL: "nats://aerial:$(NATS_AERIAL_PASSWORD)@nats.aerial:4222", wantSet: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			env := map[string]string{"NATS_URL": tc.natsURL}
+			deps := buildDeps(func(k string) string { return env[k] }, nil, nil)
+			if tc.wantSet {
+				assert.NotNil(t, deps.GitSyncRefresher)
+			} else {
+				assert.Nil(t, deps.GitSyncRefresher)
+			}
+		})
+	}
+}
+
+func TestNATSGitsyncRefresher_PublishAndErrors(t *testing.T) {
+	t.Parallel()
+
+	ns, err := natsserver.NewServer(&natsserver.Options{Host: "127.0.0.1", Port: -1})
+	require.NoError(t, err)
+	go ns.Start()
+	require.True(t, ns.ReadyForConnections(5*time.Second))
+	t.Cleanup(ns.Shutdown)
+
+	subConn, err := nats.Connect(ns.ClientURL())
+	require.NoError(t, err)
+	t.Cleanup(subConn.Close)
+
+	type gotMsg struct {
+		subject string
+		data    string
+	}
+	msgCh := make(chan gotMsg, 1)
+	sub, err := subConn.Subscribe("aerial.gitsync.refresh.*", func(m *nats.Msg) {
+		msgCh <- gotMsg{subject: m.Subject, data: string(m.Data)}
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sub.Unsubscribe() })
+	require.NoError(t, subConn.Flush())
+
+	refresher := natsGitSyncRefresher{natsURL: ns.ClientURL()}
+	require.NoError(t, refresher.RefreshGitSync(t.Context(), "aerial-config"))
+
+	select {
+	case got := <-msgCh:
+		assert.Equal(t, "aerial.gitsync.refresh.aerial-config", got.subject)
+		assert.JSONEq(t, `{"repo":"aerial-config"}`, got.data)
+	case <-time.After(3 * time.Second):
+		require.Fail(t, "timed out waiting for git-sync refresh message")
+	}
+
+	canceledCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+	assert.ErrorContains(t, refresher.RefreshGitSync(canceledCtx, "aerial-config"), "flush git-sync refresh")
+
+	closedConn, err := nats.Connect(ns.ClientURL())
+	require.NoError(t, err)
+	closedConn.Close()
+	assert.ErrorContains(t, publishGitSyncRefresh(t.Context(), closedConn, "aerial-config"), "publish git-sync refresh")
+
+	assert.NoError(t, (natsGitSyncRefresher{}).RefreshGitSync(t.Context(), "aerial-config"))
+	assert.ErrorContains(t, (natsGitSyncRefresher{natsURL: "://bad-url"}).RefreshGitSync(t.Context(), "aerial-config"), "connect to nats")
 }
