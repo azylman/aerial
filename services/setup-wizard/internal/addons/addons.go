@@ -33,6 +33,7 @@ const (
 	aerialCoreKustomization        = "aerial-core"
 	yamlMapTag                     = "!!map"
 	yamlSeqTag                     = "!!seq"
+	schemeHTTPS                    = "https"
 )
 
 // ConfigMapGeneratorEntry describes a kustomize configMapGenerator item.
@@ -94,8 +95,23 @@ type TwilioAddonConfig struct {
 
 // RenderGoogleAddon renders the Flux Kustomization, MCP server entry,
 // optional non-secret ConfigMap generator, and required Infisical secret keys
-// for the Google Workspace addon (google-mcp).
-func RenderGoogleAddon(clientID string) RenderedAddon {
+// for the Google Workspace addon (google-mcp). When callbackBaseURL is
+// non-empty, it configures GOOGLE_OAUTH_REDIRECT_URI via Flux postBuild
+// substitution so google-mcp redirects to callbackBaseURL + "/oauth2callback".
+func RenderGoogleAddon(clientID, callbackBaseURL string) (RenderedAddon, error) {
+	var substitute map[string]string
+	if baseURL := strings.TrimRight(strings.TrimSpace(callbackBaseURL), "/"); baseURL != "" {
+		u, err := url.Parse(baseURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != schemeHTTPS) || u.Host == "" {
+			return RenderedAddon{}, oops.In(errDomain).
+				With("callback_base_url", callbackBaseURL).
+				New("callback_base_url must be a valid http or https URL")
+		}
+		substitute = map[string]string{
+			"GOOGLE_OAUTH_REDIRECT_URI": baseURL + "/oauth2callback",
+		}
+	}
+
 	out := RenderedAddon{
 		Files: map[string]string{
 			"k8s/addons/google-mcp.yaml": renderFluxKustomizationWithPostBuild(
@@ -103,7 +119,7 @@ func RenderGoogleAddon(clientID string) RenderedAddon {
 				"./k8s/addons/google-mcp",
 				[]string{aerialInfraKustomization},
 				[]string{aerialCorePinConfigMap, aerialImageTagsConfigMap},
-				nil,
+				substitute,
 			),
 		},
 		SecretKeys: []string{
@@ -123,7 +139,7 @@ func RenderGoogleAddon(clientID string) RenderedAddon {
 			},
 		}
 	}
-	return out
+	return out, nil
 }
 
 // RenderBlueskyAddon renders the Flux Kustomization, multi-account
@@ -234,7 +250,7 @@ func RenderXAddon(cfg XAddonConfig) (RenderedAddon, error) {
 	}
 	baseURL := strings.TrimRight(strings.TrimSpace(cfg.CallbackBaseURL), "/")
 	u, err := url.Parse(baseURL)
-	if err != nil || u.Scheme != "https" || u.Host == "" {
+	if err != nil || u.Scheme != schemeHTTPS || u.Host == "" {
 		return RenderedAddon{}, oops.In(errDomain).With("callback_base_url", cfg.CallbackBaseURL).New("callback_base_url must be a valid https URL")
 	}
 	if len(cfg.Accounts) == 0 {
@@ -481,7 +497,7 @@ func RenderTwilioAddon(cfg TwilioAddonConfig) (RenderedAddon, error) {
 	}
 	baseURL := strings.TrimRight(strings.TrimSpace(cfg.PublicWebhookBaseURL), "/")
 	u, err := url.Parse(baseURL)
-	if err != nil || u.Scheme != "https" || u.Host == "" {
+	if err != nil || u.Scheme != schemeHTTPS || u.Host == "" {
 		return RenderedAddon{}, oops.In(errDomain).
 			With("public_webhook_base_url", cfg.PublicWebhookBaseURL).
 			New("public_webhook_base_url must be a valid https URL")

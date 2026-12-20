@@ -146,6 +146,7 @@ describe('AddonConfigStep', () => {
       'google',
       expect.objectContaining({
         client_id: 'cid-123',
+        callback_base_url: window.location.origin,
         secrets: {
           GOOGLE_OAUTH_CLIENT_SECRET: 'csec-456',
         },
@@ -1030,6 +1031,57 @@ describe('AddonConfigStep', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Copied!' }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Copy failed' })).toBeTruthy();
+    });
+  });
+
+  it('uses Tailscale Funnel HTTPS origin for Google redirect URI and callback_base_url when Funnel is active', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+    const configureAddon = vi.fn().mockResolvedValue({
+      addon: 'google',
+      mcp_servers: ['google'],
+      callback_urls: [],
+      require_approval_tools: [],
+    });
+
+    useWizardStore.setState({
+      apiClient: makeMockClient({ configureAddon }),
+      status: {
+        mode: 'day2',
+        configured_keys: {},
+        funnel_fqdn: 'aerial.tailnet.ts.net',
+        google_oauth_connected: true,
+      },
+      selectedAddons: ['google'],
+      addonQueueIndex: 0,
+    });
+
+    render(<AddonConfigStep />);
+
+    const expectedRedirectUri = 'https://aerial.tailnet.ts.net/oauth2callback';
+    expect(screen.getByText(expectedRedirectUri)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Redirect URI' }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith(expectedRedirectUri);
+    });
+
+    fireEvent.change(screen.getByLabelText('Google OAuth Client ID'), { target: { value: 'cid-funnel' } });
+    fireEvent.change(screen.getByLabelText('Google OAuth Client Secret'), { target: { value: 'csec-funnel' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Finish →' }));
+
+    await waitFor(() => {
+      expect(configureAddon).toHaveBeenCalledWith(
+        'google',
+        expect.objectContaining({
+          client_id: 'cid-funnel',
+          callback_base_url: 'https://aerial.tailnet.ts.net',
+          secrets: { GOOGLE_OAUTH_CLIENT_SECRET: 'csec-funnel' },
+        }),
+      );
     });
   });
 
