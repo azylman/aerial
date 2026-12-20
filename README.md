@@ -5,7 +5,7 @@
     <img alt="Aerial XVX V-Fin Crest" src="web/theme/aerial-mark.svg" width="72" />
   </picture>
   <h1>Aerial</h1>
-  <p><strong>A self-hosted personal AI agent in Discord on Kubernetes that builds, tests, and deploys your own projects and tools.</strong></p>
+  <p><strong>A self-hosted personal AI agent with its own Kubernetes app stack and closed-loop CI/CD software factory.</strong></p>
   <p>
     <a href="https://github.com/azylman/aerial/actions/workflows/docker-publish.yml"><img src="https://img.shields.io/github/actions/workflow/status/azylman/aerial/docker-publish.yml?branch=main&style=flat-square&label=ci" alt="CI status" /></a>
     <a href="https://aerial.zylman.com/#/docs"><img src="https://img.shields.io/badge/docs-handbook-cba6f7?style=flat-square" alt="Documentation" /></a>
@@ -31,12 +31,12 @@
   <sub><em>Driving Aerial directly from Discord—shipping verified PRs with live inline build and deploy progress (left) and catching inbox restock alerts with browser-checkout and virtual-card options (right).</em></sub>
 </p>
 
-Aerial is a self-hosted personal AI agent that lives in Discord (plus voice and phone calls) and runs on your own hardware:
+Aerial is a self-hosted personal AI agent that lives in Discord (plus voice and phone calls) and ships with its own Kubernetes app stack and continuous CI/CD software factory on your own hardware:
 
 - **Daily-Driver Personal Agent:** Swap between **Claude Code**, **Codex**, **Antigravity**, or **Muse** harnesses with cross-session memory, scheduled tasks and event watches, and extensible tools and skills.
-- **Builds & Deploys Your Own Apps:** Opens Pull Requests, runs tests and code review, and continuously deploys merged changes straight to your cluster—so the agent can build, fix, and maintain your own projects and agent tools (and itself).
-- **Sandboxed Execution on Kubernetes:** Agent tools run inside a managed Kubernetes cluster with read-only mounts and secret scrubbing instead of directly on your host.
-- **Batteries-Included App Primitives:** Workflow orchestration (**Restate**), a message broker (**NATS JetStream**), **Postgres 19**, **Infisical** secrets, and **Victoria** observability come wired out of the box so the apps you build run on the exact same stack Aerial itself is built on.
+- **Autonomous Software Factory (CI/CD):** Turns requests into dependency-ordered Pull Requests, runs GitHub Actions CI and automated **roborev** code review, repairs failing branches on webhook wakes, and reconciles merged changes straight onto your cluster via **Flux**—for your own apps, sidecars, and Aerial itself.
+- **Your Self-Hosted Homelab App Stack:** Apps Aerial builds run directly on your Kubernetes cluster alongside Aerial—wired out of the box to **Postgres 19** (`pgvector`), **Restate** durable workflows, **NATS JetStream**, **Infisical** secrets, **NGINX Gateway Fabric**, and **Victoria** metrics, logs, and traces.
+- **Sandboxed Execution by Default:** Agent tools run inside isolated containers with read-only repo mounts, secret scrubbing, and pre-tool hooks instead of directly on your host.
 
 ---
 
@@ -103,7 +103,7 @@ Read the full threat model in [Security & Guardrails](https://aerial.zylman.com/
 Explore the [Aerial Website](https://aerial.zylman.com/) for interactive use cases, the [competitor comparison matrix](https://aerial.zylman.com/#comparison), and the documentation handbook:
 
 - **[Getting Started](https://aerial.zylman.com/#/docs/getting-started)** — Closed-loop thesis, single-node bootstrap, and multi-node overlays.
-- **[Using & Customizing](https://aerial.zylman.com/#/docs/using-and-customizing)** — Multi-engine CLI hot-swapping, channels, skills, MCP servers, and memory.
+- **[Using & Customizing](https://aerial.zylman.com/#/docs/using-and-customizing)** — Multi-engine CLI hot-swapping, building and deploying your own apps, scheduling, skills, and MCP servers.
 - **[Day-2 Operations](https://aerial.zylman.com/#/docs/operations)** — Built-in web dashboards (Console, Restate, Perses, Infisical), observability, and backups.
 - **[Security & Guardrails](https://aerial.zylman.com/#/docs/security)** — Read-only workspaces, secret scrubbing, pre-tool hooks, and admin boundaries.
 - **[Architecture Deep-Dive](https://aerial.zylman.com/#/docs/architecture)** — Two-repo layout, gateway routing, Restate + NATS JetStream, task graphs, and multi-PR orchestration.
