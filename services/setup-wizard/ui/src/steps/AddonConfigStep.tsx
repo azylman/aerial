@@ -699,7 +699,7 @@ export default function AddonConfigStep() {
   const customPrompt = `@${botMentionName} how do I give you access to Notion?`;
   const cloudflareTokenUrl = buildCloudflareTokenUrl(assistantName);
   const xCallbackFullUrl = validXCallbackBase ? `${xCallbackBaseTrimmed}/oauth/x/callback` : '';
-  const googleRedirectUri = `${window.location.origin}/oauth2callback`;
+  const googleRedirectUri = `${funnelBaseUrl || window.location.origin}/oauth2callback`;
   const resolvedGoogleEmail = primaryEmail.trim() || assistantEmail.trim() || googleAuthEmail.trim();
   const showGoogleEmailFallback = !primaryEmail.trim() && !assistantEmail.trim();
   const progressionBlocker = getAddonProgressionBlocker({
@@ -877,6 +877,7 @@ export default function AddonConfigStep() {
       setIfNonEmpty(secrets, 'GOOGLE_OAUTH_CLIENT_SECRET', googleClientSecret);
       if (Object.keys(secrets).length > 0) req.secrets = secrets;
       if (googleClientId.trim()) req.client_id = googleClientId.trim();
+      req.callback_base_url = funnelBaseUrl || window.location.origin;
       if (primaryEmail.trim()) req.primary_email = primaryEmail.trim();
       if (assistantEmail.trim()) req.assistant_email = assistantEmail.trim();
       if (discordChannelId.trim()) req.channel_id = discordChannelId.trim();
