@@ -38,7 +38,7 @@ export const TECH_STACK_LAYERS: readonly TechStackLayer[] = [
     id: 'secrets-isolation',
     title: 'Secrets & Isolation',
     summary: 'In-memory credential syncing, per-agent cluster identity, and network boundaries.',
-    items: ['Infisical', 'External Secrets Operator', 'Kubernetes RBAC', 'NetworkPolicies'],
+    items: ['Infisical', 'CNCF External Secrets Operator', 'Kubernetes (RBAC, NetworkPolicies)'],
   },
   {
     id: 'observability',
