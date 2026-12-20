@@ -242,7 +242,7 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
     ],
     stackBadges: ['Restate DAG', 'Postgres 19', 'roborev', 'Flux CD'],
     reply:
-      'Your bookmark tracker is live on the LAN gateway with full-text search, Postgres 19 storage, and a dark-mode UI. All 3 pull requests merged and Grafana metrics are streaming.',
+      'Your bookmark tracker is live on the LAN gateway with full-text search, Postgres 19 storage, and a dark-mode UI. All 3 pull requests merged and metrics are streaming to VictoriaMetrics and Perses.',
   },
   {
     id: 'proactive-cluster-triage',
@@ -312,7 +312,7 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
         duration: '42s',
       },
       {
-        text: 'Compile each generated service and run black-box chaos suites across Pulse, Forge, and Crucible.',
+        text: 'Compile each generated service and run black-box chaos suites across the system-design domains.',
         duration: '2m 48s',
       },
       {

@@ -51,7 +51,7 @@ export const PILLAR_CARDS: readonly PillarCard[] = [
   { id: 'platform', title: 'Self-Hosted Homelab App Stack', description: 'Apps Aerial builds run directly on your Kubernetes cluster with sandboxed execution, per-agent RBAC, and batteries-included infrastructure.', specs: [
     { id: 'storage-search', capability: 'Storage & Vector Search', tech: 'SQL + Semantic Index', detail: 'Shared relational storage, declarative migrations & hybrid search' },
     { id: 'workflows-events', capability: 'Workflows & Event Bus', tech: 'Durable State + Queues', detail: 'Crash-safe workflow orchestration, work queues & webhook fan-out' },
-    { id: 'gitops-secrets', capability: 'Ingress, Secrets & RBAC', tech: 'Gateway + Scoped Auth', detail: 'LAN/edge routing, per-agent ServiceAccount RBAC & in-memory secret sync' },
+    { id: 'gitops-secrets', capability: 'Ingress, Secrets & RBAC', tech: 'Gateway + Scoped Auth', detail: 'LAN/edge routing, per-agent RBAC & in-memory secret sync' },
     { id: 'observability', capability: 'Built-in Observability', tech: 'Metrics + Logs + Traces', detail: 'Dashboards, alerts & queryable telemetry for Aerial and your own apps' },
   ] },
 ] as const;

@@ -51,7 +51,7 @@ export const FACTORY_STAGES: readonly FactoryStage[] = [
       'Pull request events automatically start downstream chunks as soon as upstream PRs merge.',
     ],
     guardrails: [
-      'Durable RocksDB state machines prevent duplicate chunk runs across pod restarts.',
+      'Durable workflow state prevents duplicate chunk runs across pod restarts.',
       'Replay-safe execution resumes in-flight builds without manual operator handoffs.',
     ],
   },

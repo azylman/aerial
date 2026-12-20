@@ -123,7 +123,7 @@ export const SKILL_EVAL_STAGES: readonly SkillEvalStage[] = [
     badge: 'Evaluator · Control vs. Treatment',
     summary: 'The Evaluator runs every baseline and candidate skill trial in an isolated sandbox on operator-configured OCI images.',
     bullets: [
-      'Fresh isolated workspaces, disposable dependencies, and injected rrsi-trial runners spin up for every run.',
+      'Fresh isolated workspaces, disposable dependencies, and isolated trial runners spin up for every run.',
       'Zero state, history, or credentials leak between trials or from the host cluster.',
       'Every improvement is measured head-to-head against the baseline — never guessed.',
     ],

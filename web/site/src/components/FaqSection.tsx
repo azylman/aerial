@@ -17,13 +17,13 @@ export const FAQ_ITEMS: readonly FaqItem[] = [
     id: 'single-node-requirements',
     question: 'Do I need a multi-node Kubernetes cluster or a GPU to start?',
     answer:
-      'No, you can run the full stack locally on macOS (Aerial.app + Lima), Windows (Aerial.exe + WSL2), Linux (aerial CLI + Lima VM), or 1-Click on Google Cloud—and the detailed docs also cover bare-host Linux server installs with native k3s. A dedicated GPU is optional and only needed if you add local speech or vision sidecars.',
+      'No, you can run the full stack locally on macOS, Windows, Linux, or 1-Click on Google Cloud—and the docs also cover bare-host Linux server installs. A dedicated GPU is optional and only needed if you add local speech or vision sidecars.',
   },
   {
     id: 'bring-your-own-llms',
     question: 'Can I use my existing Claude, OpenAI, Gemini, or Muse subscriptions or local models?',
     answer:
-      'Aerial runs pluggable cloud-backed agent harnesses—Claude Code, OpenAI Codex, Google Antigravity, and Muse Code—using your Anthropic, OpenAI, Google, or Muse API keys or subscriptions. You configure preferred models and reasoning tiers in your private configuration repository, and optional local-ML sidecars can be added for speech or ambient audio.',
+      'Aerial runs pluggable cloud-backed agent harnesses—Claude Code, OpenAI Codex, Google Antigravity, and Muse Code—using your Anthropic, OpenAI, Google, or Muse API keys or subscriptions. You can switch engines and model tiers in the Setup Wizard or by asking Aerial in Discord, and optional local-ML sidecars can be added for speech or ambient audio.',
   },
   {
     id: 'agent-safety',
