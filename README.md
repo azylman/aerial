@@ -35,8 +35,8 @@
 Aerial is a self-hosted personal AI agent that lives in Discord (plus voice and phone calls) and ships with its own Kubernetes app stack and continuous CI/CD software factory on your own hardware:
 
 - **Daily-Driver Personal Agent:** Talk to Aerial in Discord, voice, or phone—powered under the hood by your existing **Claude Code**, **Codex**, **Antigravity**, or **Muse** subscription (hot-swappable anytime)—with cross-session memory, durable schedules and event watches, and headless browser tools.
-- **Multi-Agent Ready:** Run one primary assistant or multiple sibling agents across different harnesses and personas on the same cluster—sharing one Discord gateway, memory store, and dependency-aware task list while isolating each agent with its own Kubernetes identity and RBAC.
-- **Autonomous Software Factory (CI/CD):** Turns requests into dependency-ordered Pull Requests, runs CI and automated code review, repairs failing branches on webhook wakes, and rolls merged changes straight onto your cluster—for your own apps, sidecars, and Aerial itself.
+- **Multi-Agent Ready:** Run one primary assistant or multiple sibling agents across different harnesses and personas on the same cluster—sharing one Discord gateway, memory store, and dependency-aware task list while isolating each agent with its own permissions.
+- **Autonomous Software Factory (CI/CD):** Turns requests into dependency-ordered Pull Requests, runs CI and automated code review, automatically repairs failing branches, and rolls merged changes straight onto your cluster—for your own apps, agent tools, and Aerial itself.
 - **Self-Hosted Homelab App Stack:** Apps Aerial builds run directly on your Kubernetes cluster alongside Aerial, with relational + vector storage, durable workflows, event queues, secrets sync, LAN/edge ingress, and full observability wired out of the box.
 - **Sandboxed Execution by Default:** Agent tools run inside isolated containers with read-only repo mounts, secret scrubbing, and pre-tool hooks instead of directly on your host.
 
