@@ -4,13 +4,20 @@ This directory builds a pre-baked Ubuntu 26.04 LTS Compute Engine golden image (
 
 ## What Is Pre-Baked
 
-- **k3s binary** (`INSTALL_K3S_SKIP_START=true`, `INSTALL_K3S_SKIP_ENABLE=true`, `--disable traefik`) — ready to start cleanly on first boot without baking node-specific certificates or cluster tokens.
-- **Kubelet parallel image pulls** (`/var/lib/rancher/k3s/agent/etc/kubelet.conf.d/10-parallel-pulls.conf`).
-- **Flux CLI** (`/usr/local/bin/flux`).
-- **GCP Artifact Registry Kubelet credential provider** at k3s default paths (`/var/lib/rancher/credentialprovider/bin/auth-provider-gcp` and `/var/lib/rancher/credentialprovider/config.yaml` matching `*.pkg.dev` and `*.gcr.io` using the GCE metadata server).
-- **Setup Wizard bootstrap manifest** (`/opt/aerial/bootstrap/setup-wizard.yaml`).
-- **Pre-seeded Setup Wizard & CLI harness OCI images** (`aerial-setup-wizard` and the four `aerial-harness-*` CLI ImageVolumes — `agy`, `claude`, `codex`, `muse` — compressed as `.tar.zst` archives in `/var/lib/rancher/k3s/agent/images/` for instant first-boot wizard startup without cold registry pulls).
+### Shared Base (`deploy/packer/scripts/provision-base.sh`)
+
+- **k3s binary (`>= 1.35`)** (`INSTALL_K3S_SKIP_START=true`, `INSTALL_K3S_SKIP_ENABLE=true`, `--disable traefik --disable helm-controller --kubelet-arg=housekeeping-interval=30s`) — required for `ImageVolume` support without baking node-specific certificates or cluster tokens.
+- **Host sysctls** (`/etc/sysctl.d/99-apparmor-unconfined.conf` and `/etc/sysctl.d/99-aerial-inotify.conf`).
+- **Kubelet & containerd drop-ins**: parallel image pulls (`/var/lib/rancher/k3s/agent/etc/kubelet.conf.d/10-parallel-pulls.conf`), `LimitedSwap` (`/var/lib/rancher/k3s/agent/etc/kubelet.conf.d/20-swap.conf`), and `discard_unpacked_layers = true` (`/var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/10-discard-unpacked.toml`).
+- **Flux CLI & bootstrap manifests**: `/usr/local/bin/flux`, exported `/opt/aerial/bootstrap/flux-install.yaml`, `/opt/aerial/bootstrap/setup-wizard.yaml`, and optional `/opt/aerial/bootstrap/preboot-flux.yaml`.
+- **Pre-seeded containerd images**: Flux controller images (parsed from `flux-install.yaml`) and the four multi-arch `aerial-harness-*` CLI `ImageVolume` images (`agy`, `claude`, `codex`, `muse`) pulled directly into containerd via `k3s crictl pull`.
 - **Persistent host directories** (`/var/lib/aerial/{brain-data,ci-cache,codex-auth}` owned by `1000:1000`).
+
+### GCP Overlay (`deploy/gcp/packer/scripts/provision-gcp.sh`)
+
+- **GCP Artifact Registry Kubelet credential provider** (`/var/lib/rancher/credentialprovider/bin/auth-provider-gcp` and `/var/lib/rancher/credentialprovider/config.yaml` matching `*.pkg.dev`, `*.gcr.io`, and `gcr.io` using the GCE metadata server).
+- **k3s server config** (`/etc/rancher/k3s/config.yaml` with `disable: [traefik, servicelb, helm-controller]` and credential provider kubelet args).
+- **IMDS egress block** (`aerial-block-pod-imds.service` blocking `cni0` pod HTTP/HTTPS traffic to `169.254.169.254`).
 
 ## One-Time GitHub Actions WIF Setup
 
