@@ -8,6 +8,7 @@ go_library(
     importpath = "github.com/azylman/aerial/services/setup-wizard/cmd/setup-wizard",
     visibility = ["//visibility:private"],
     deps = [
+        "//pkg/pubsub",
         "//services/setup-wizard/internal/clilogin",
         "//services/setup-wizard/internal/discordbot",
         "//services/setup-wizard/internal/guard",
@@ -16,6 +17,7 @@ go_library(
         "//services/setup-wizard/internal/k8sboot",
         "//services/setup-wizard/internal/server",
         "//services/setup-wizard/internal/twilioclient",
+        "@com_github_nats_io_nats_go//:go_default_library",
         "@com_github_samber_oops//:go_default_library",
     ],
 )
@@ -32,6 +34,8 @@ go_test(
     embed = [":setup-wizard_lib"],
     deps = [
         "//services/setup-wizard/internal/server",
+        "@com_github_nats_io_nats_go//:go_default_library",
+        "@com_github_nats_io_nats_server_v2//server:go_default_library",
         "@com_github_stretchr_testify//assert:go_default_library",
         "@com_github_stretchr_testify//require:go_default_library",
     ],

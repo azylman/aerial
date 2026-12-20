@@ -7,7 +7,10 @@ load("//build:go_test.bzl", "go_test")
 # - //web/theme:theme (aerial-tokens.css, aerial-theme.js)
 go_test(
     name = "manifests_test",
-    srcs = ["manifests_test.go"],
+    srcs = [
+        "manifests_test.go",
+        "wizard_nats_test.go",
+    ],
     data = glob([
         "*.yaml",
         "bootstrap/*.yaml",

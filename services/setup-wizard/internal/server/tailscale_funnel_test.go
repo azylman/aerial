@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -257,13 +258,24 @@ func TestServer_TailscaleFunnelAddon_ForceSyncExternalSecret(t *testing.T) {
 	})
 }
 
+type fakeGitSyncRefresher struct {
+	calls []string
+	err   error
+}
+
+func (f *fakeGitSyncRefresher) RefreshGitSync(_ context.Context, repo string) error {
+	f.calls = append(f.calls, repo)
+	return f.err
+}
+
 func TestServer_ConfigureAddon_ReconcileFluxGitRepository(t *testing.T) {
 	t.Parallel()
 
-	t.Run("triggers flux reconcile after direct commit", func(t *testing.T) {
+	t.Run("triggers flux reconcile and git-sync refresh after direct commit", func(t *testing.T) {
 		t.Parallel()
 		inf := &fakeInfisical{projectID: "proj-1", stored: map[string]string{}}
 		k8s := &fakeK8s{}
+		refresher := &fakeGitSyncRefresher{}
 		gh := &fakeGitHubApp{
 			pr: githubapp.PRResult{DirectCommit: true, HTMLURL: "https://github.com/acme/aerial-config/commit/abc"},
 		}
@@ -271,6 +283,7 @@ func TestServer_ConfigureAddon_ReconcileFluxGitRepository(t *testing.T) {
 			Infisical:               inf,
 			InfisicalProjectID:      "proj-1",
 			K8s:                     k8s,
+			GitSyncRefresher:        refresher,
 			GitHubApp:               gh,
 			GitHubAppID:             1,
 			GitHubAppInstallationID: 2,
@@ -286,12 +299,14 @@ func TestServer_ConfigureAddon_ReconcileFluxGitRepository(t *testing.T) {
 		}))
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Equal(t, []string{"aerial-config"}, k8s.reconcileFluxCalls)
+		assert.Equal(t, []string{"aerial-config"}, refresher.calls)
 	})
 
-	t.Run("ignores flux reconcile error as best effort", func(t *testing.T) {
+	t.Run("ignores flux reconcile and git-sync refresh errors as best effort", func(t *testing.T) {
 		t.Parallel()
 		inf := &fakeInfisical{projectID: "proj-1", stored: map[string]string{}}
 		k8s := &fakeK8s{reconcileFluxErr: errors.New("gitrepositories.source.toolkit.fluxcd.io \"aerial-config\" not found")}
+		refresher := &fakeGitSyncRefresher{err: errors.New("nats unreachable")}
 		gh := &fakeGitHubApp{
 			pr: githubapp.PRResult{DirectCommit: true, HTMLURL: "https://github.com/acme/aerial-config/commit/abc"},
 		}
@@ -299,6 +314,7 @@ func TestServer_ConfigureAddon_ReconcileFluxGitRepository(t *testing.T) {
 			Infisical:               inf,
 			InfisicalProjectID:      "proj-1",
 			K8s:                     k8s,
+			GitSyncRefresher:        refresher,
 			GitHubApp:               gh,
 			GitHubAppID:             1,
 			GitHubAppInstallationID: 2,
@@ -314,12 +330,14 @@ func TestServer_ConfigureAddon_ReconcileFluxGitRepository(t *testing.T) {
 		}))
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Equal(t, []string{"aerial-config"}, k8s.reconcileFluxCalls)
+		assert.Equal(t, []string{"aerial-config"}, refresher.calls)
 	})
 
-	t.Run("skips flux reconcile when PR is not a direct commit", func(t *testing.T) {
+	t.Run("skips flux reconcile and git-sync refresh when PR is not a direct commit", func(t *testing.T) {
 		t.Parallel()
 		inf := &fakeInfisical{projectID: "proj-1", stored: map[string]string{}}
 		k8s := &fakeK8s{}
+		refresher := &fakeGitSyncRefresher{}
 		gh := &fakeGitHubApp{
 			pr: githubapp.PRResult{DirectCommit: false, Number: 42, HTMLURL: "https://github.com/acme/aerial-config/pull/42"},
 		}
@@ -327,6 +345,7 @@ func TestServer_ConfigureAddon_ReconcileFluxGitRepository(t *testing.T) {
 			Infisical:               inf,
 			InfisicalProjectID:      "proj-1",
 			K8s:                     k8s,
+			GitSyncRefresher:        refresher,
 			GitHubApp:               gh,
 			GitHubAppID:             1,
 			GitHubAppInstallationID: 2,
@@ -342,6 +361,7 @@ func TestServer_ConfigureAddon_ReconcileFluxGitRepository(t *testing.T) {
 		}))
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Empty(t, k8s.reconcileFluxCalls)
+		assert.Empty(t, refresher.calls)
 	})
 }
 

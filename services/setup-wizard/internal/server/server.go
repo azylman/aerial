@@ -153,12 +153,18 @@ type TwilioClient interface {
 	WirePhoneNumberWebhooks(ctx context.Context, accountSID, authToken, phoneNumber, webhookBaseURL string) (twilioclient.WebhookResult, error)
 }
 
+// GitSyncRefresher publishes best-effort git-sync refresh events after direct config commits.
+type GitSyncRefresher interface {
+	RefreshGitSync(ctx context.Context, repo string) error
+}
+
 // Deps holds all explicit dependencies for Server.
 type Deps struct {
 	GuardOptions            guard.Options
 	Infisical               InfisicalClient
 	NewInfisicalClient      func(token string) (InfisicalClient, error)
 	K8s                     K8sClient
+	GitSyncRefresher        GitSyncRefresher
 	Discord                 DiscordClient
 	Haro                    HaroClient
 	GitHubApp               GitHubAppClient
@@ -1066,11 +1072,18 @@ func (s *Server) applyAddonPR(ctx context.Context, name string, prParams configP
 }
 
 func (s *Server) maybeReconcileFluxConfig(ctx context.Context, pr githubapp.PRResult) {
-	if !pr.DirectCommit || s.deps.K8s == nil {
+	if !pr.DirectCommit {
 		return
 	}
-	if err := s.deps.K8s.ReconcileFluxGitRepository(ctx, "aerial-config"); err != nil {
-		slog.WarnContext(ctx, "reconcile flux gitrepository aerial-config failed", "error", err)
+	if s.deps.K8s != nil {
+		if err := s.deps.K8s.ReconcileFluxGitRepository(ctx, "aerial-config"); err != nil {
+			slog.WarnContext(ctx, "reconcile flux gitrepository aerial-config failed", "error", err)
+		}
+	}
+	if s.deps.GitSyncRefresher != nil {
+		if err := s.deps.GitSyncRefresher.RefreshGitSync(ctx, "aerial-config"); err != nil {
+			slog.WarnContext(ctx, "refresh git-sync aerial-config failed", "error", err)
+		}
 	}
 }
 

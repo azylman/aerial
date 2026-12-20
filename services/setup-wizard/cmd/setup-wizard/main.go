@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strconv"
@@ -14,8 +16,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/nats-io/nats.go"
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/setup-wizard/internal/clilogin"
 	"github.com/azylman/aerial/services/setup-wizard/internal/discordbot"
 	"github.com/azylman/aerial/services/setup-wizard/internal/guard"
@@ -37,7 +41,62 @@ const (
 	defaultEriURL              = "http://eri.aerial"
 	defaultGoogleMCPURL        = "http://google-mcp.default.svc.cluster.local:8000"
 	defaultCorePinURL          = "https://raw.githubusercontent.com/azylman/aerial/image-tags/core-images.json"
+	natsRefreshTimeout         = 2 * time.Second
 )
+
+type natsGitSyncRefresher struct {
+	natsURL string
+}
+
+func (r natsGitSyncRefresher) RefreshGitSync(ctx context.Context, repo string) error {
+	if r.natsURL == "" {
+		return nil
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, natsRefreshTimeout)
+	defer cancel()
+
+	nc, err := nats.Connect(r.natsURL,
+		nats.Name("setup-wizard"),
+		nats.Timeout(natsRefreshTimeout),
+		nats.NoReconnect(),
+	)
+	if err != nil {
+		return oops.In(errDomain).With("repo", repo).Wrapf(err, "connect to nats")
+	}
+	defer nc.Close()
+
+	return publishGitSyncRefresh(reqCtx, nc, repo)
+}
+
+func publishGitSyncRefresh(ctx context.Context, nc *nats.Conn, repo string) error {
+	subject := pubsub.SubjectGitSyncRefreshPrefix + pubsub.SanitizeSubjectToken(repo)
+	payload, err := json.Marshal(struct {
+		Repo string `json:"repo"`
+	}{Repo: repo})
+	if err != nil {
+		return oops.In(errDomain).With("repo", repo).Wrapf(err, "marshal git-sync refresh payload")
+	}
+	if err := nc.Publish(subject, payload); err != nil {
+		return oops.In(errDomain).With("repo", repo).With("subject", subject).Wrapf(err, "publish git-sync refresh")
+	}
+	if err := nc.FlushWithContext(ctx); err != nil {
+		return oops.In(errDomain).With("repo", repo).With("subject", subject).Wrapf(err, "flush git-sync refresh")
+	}
+	return nil
+}
+
+func resolveNATSURL(getenv func(string) string) string {
+	raw := strings.TrimSpace(getenv("NATS_URL"))
+	if raw == "" || strings.Contains(raw, "$(") {
+		return ""
+	}
+	if u, err := url.Parse(raw); err == nil && u.User != nil {
+		if pw, hasPW := u.User.Password(); hasPW && pw == "" {
+			return ""
+		}
+	}
+	return raw
+}
 
 func exitOnErr(err error, exit func(int)) {
 	if err != nil {
@@ -103,6 +162,11 @@ func buildDeps(getenv func(string) string, staticFS fs.FS, newK8s func() (server
 		}
 	}
 
+	var gitSyncRefresher server.GitSyncRefresher
+	if natsURL := resolveNATSURL(getenv); natsURL != "" {
+		gitSyncRefresher = natsGitSyncRefresher{natsURL: natsURL}
+	}
+
 	return server.Deps{
 		GuardOptions: guard.Options{
 			AllowedHosts: allowedHosts,
@@ -112,6 +176,7 @@ func buildDeps(getenv func(string) string, staticFS fs.FS, newK8s func() (server
 			return infisical.NewClient(infURL, tok, nil)
 		},
 		K8s:                     k8sClient,
+		GitSyncRefresher:        gitSyncRefresher,
 		Discord:                 discordbot.NewClient(envOrDefault(getenv, "DISCORD_API_URL", defaultDiscordURL), nil),
 		Haro:                    haroclient.NewClient(envOrDefault(getenv, "HARO_URL", defaultHaroURL), "", nil),
 		ModelDiscovery:          server.NewModelDiscoveryClient(envOrDefault(getenv, "ERI_RESTATE_HEALTH_URL", defaultEriRestateHealthURL), nil),
