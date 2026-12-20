@@ -280,6 +280,7 @@ func MergeEngineConfigYAML(existingYAML, engine, model string, setDefault bool) 
 	if setDefault {
 		doc["engine"] = engine
 		doc["model"] = model
+		alignEffortModelsForEngine(doc, engine, model)
 	}
 	ensureCredentialSources(doc, engine)
 	raw, err := yaml.Marshal(doc)
@@ -287,6 +288,37 @@ func MergeEngineConfigYAML(existingYAML, engine, model string, setDefault bool) 
 		return "", oops.In(errDomain).Wrapf(err, "marshal merged config.yaml")
 	}
 	return string(raw), nil
+}
+
+// inferModelEngine returns the engine ID associated with well-known model prefixes,
+// or "" when the prefix is unknown (so custom/proxy model IDs are preserved).
+func inferModelEngine(model string) string {
+	m := strings.ToLower(strings.TrimSpace(model))
+	switch {
+	case strings.HasPrefix(m, "gemini-"):
+		return engineAgy
+	case strings.HasPrefix(m, "claude-"):
+		return "claude"
+	case strings.HasPrefix(m, "gpt-"), strings.HasPrefix(m, "o1-"), strings.HasPrefix(m, "o3-"), strings.HasPrefix(m, "o4-"), strings.HasPrefix(m, "codex-"):
+		return engineCodex
+	case strings.HasPrefix(m, "muse-"):
+		return engineMuse
+	default:
+		return ""
+	}
+}
+
+func alignEffortModelsForEngine(doc map[string]any, engine, defaultModel string) {
+	normEngine := strings.ToLower(strings.TrimSpace(engine))
+	for _, key := range []string{"low_effort_model", "medium_effort_model"} {
+		existing, ok := doc[key].(string)
+		if !ok || strings.TrimSpace(existing) == "" {
+			continue
+		}
+		if inferred := inferModelEngine(existing); inferred != "" && inferred != normEngine {
+			doc[key] = defaultModel
+		}
+	}
 }
 
 func hasCanonicalCredentialSource(engine string) bool {

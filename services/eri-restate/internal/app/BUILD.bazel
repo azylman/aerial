@@ -48,6 +48,7 @@ go_test(
         "app_test.go",
         "bazel_downloader_test.go",
         "drain_poller_test.go",
+        "engine_reload_test.go",
         "escalate_test.go",
         "idle_eviction_test.go",
         "models_test.go",
