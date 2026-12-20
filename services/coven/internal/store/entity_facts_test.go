@@ -138,7 +138,7 @@ func TestSQLStore_MatchEntitiesInTextWithEmbedding(t *testing.T) {
 
 	// Zero entity matches must NOT invoke embedFn.
 	calls := 0
-	noMatch, err := s.MatchEntitiesInTextWithEmbedding(ctx, "No known entity here", func(_ context.Context) []float32 {
+	noMatch, err := s.MatchEntitiesInTextWithEmbedding(ctx, "No known entity here", nil, func(_ context.Context) []float32 {
 		calls++
 		return angleEmbedding(0)
 	})
@@ -148,16 +148,20 @@ func TestSQLStore_MatchEntitiesInTextWithEmbedding(t *testing.T) {
 
 	// Table-driven ranking vs graceful fallback behavior.
 	tests := []struct {
-		name      string
-		embedMode string // "valid", "nil", "short"
-		wantCalls int
-		wantOrder []string
+		name           string
+		embedMode      string // "valid", "nil", "short"
+		wantCalls      int
+		wantOrder      []string
+		wantHasEmbed   bool
+		wantScoreAbove float64
 	}{
 		{
-			name:      "ValidEmbeddingRanksCosineAndNullsLast",
-			embedMode: "valid",
-			wantCalls: 1,
-			wantOrder: []string{"Old exact match", "Fresh distant match", "Newest unembedded"},
+			name:           "ValidEmbeddingRanksCosineAndNullsLast",
+			embedMode:      "valid",
+			wantCalls:      1,
+			wantOrder:      []string{"Old exact match", "Fresh distant match", "Newest unembedded"},
+			wantHasEmbed:   true,
+			wantScoreAbove: 0.4,
 		},
 		{
 			name:      "NilEmbeddingFallsBackToRecency",
@@ -177,7 +181,7 @@ func TestSQLStore_MatchEntitiesInTextWithEmbedding(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			invocations := 0
-			matched, matchErr := s.MatchEntitiesInTextWithEmbedding(ctx, "Ask Alice about tea", func(_ context.Context) []float32 {
+			matched, matchErr := s.MatchEntitiesInTextWithEmbedding(ctx, "Ask Alice about tea", nil, func(_ context.Context) []float32 {
 				invocations++
 				switch tc.embedMode {
 				case "valid":
@@ -191,6 +195,12 @@ func TestSQLStore_MatchEntitiesInTextWithEmbedding(t *testing.T) {
 			require.NoError(t, matchErr)
 			require.Len(t, matched, 1)
 			assert.Equal(t, tc.wantCalls, invocations)
+			assert.Equal(t, tc.wantHasEmbed, matched[0].HasEmbeddedFacts)
+			if tc.wantHasEmbed {
+				assert.Greater(t, matched[0].FactRelevanceScore, tc.wantScoreAbove)
+			} else {
+				assert.Zero(t, matched[0].FactRelevanceScore)
+			}
 			gotTexts := make([]string, len(matched[0].Facts))
 			for i, f := range matched[0].Facts {
 				gotTexts[i] = f.FactText
@@ -198,6 +208,190 @@ func TestSQLStore_MatchEntitiesInTextWithEmbedding(t *testing.T) {
 			assert.Equal(t, tc.wantOrder, gotTexts)
 		})
 	}
+}
+
+func TestSQLStore_MatchEntitiesInTextWithEmbedding_Exclusions(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := NewSQLStore(db)
+
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Entities: []EntityUpsertInput{
+			{CanonicalName: "Alice", Kind: "person", Aliases: []string{"Ally"}},
+			{CanonicalName: "Bob", Kind: "person", Aliases: []string{"Bobby"}},
+		},
+	}))
+
+	tests := []struct {
+		name      string
+		text      string
+		excludes  []string
+		wantNames []string
+		wantCalls int
+	}{
+		{
+			name:      "ExcludesCanonicalNameEvenWhenMatchedByAlias",
+			text:      "Ask Ally and Bob",
+			excludes:  []string{"  ALICE  "},
+			wantNames: []string{"Bob"},
+			wantCalls: 1,
+		},
+		{
+			name:      "ExcludesMatchedAlias",
+			text:      "Ask Alice and Bobby",
+			excludes:  []string{"bobby"},
+			wantNames: []string{"Alice"},
+			wantCalls: 1,
+		},
+		{
+			name:      "ExcludesWhenBothCanonicalAndAliasAppear",
+			text:      "Ask Alice and Ally",
+			excludes:  []string{"ally"},
+			wantNames: []string{},
+			wantCalls: 0,
+		},
+		{
+			name:      "UnmatchedExcludedAliasDoesNotDropCanonicalMatch",
+			text:      "Ask Alice about builds",
+			excludes:  []string{"ally"},
+			wantNames: []string{"Alice"},
+			wantCalls: 1,
+		},
+		{
+			name:      "BlankExcludeEntriesIgnored",
+			text:      "Ask Alice",
+			excludes:  []string{"", "   "},
+			wantNames: []string{"Alice"},
+			wantCalls: 1,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			calls := 0
+			matched, err := s.MatchEntitiesInTextWithEmbedding(ctx, tc.text, tc.excludes, func(_ context.Context) []float32 {
+				calls++
+				return angleEmbedding(0)
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantCalls, calls)
+			gotNames := make([]string, len(matched))
+			for i, m := range matched {
+				gotNames[i] = m.CanonicalName
+			}
+			assert.Equal(t, tc.wantNames, gotNames)
+		})
+	}
+}
+
+func TestSQLStore_MatchEntitiesInTextWithEmbedding_HybridRankingAndCap(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := NewSQLStore(db)
+
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Entities: []EntityUpsertInput{
+			{CanonicalName: "Hub", Kind: "person", Summary: "High closeness irrelevant hub"},
+			{CanonicalName: "Specialist", Kind: "person", Summary: "Low closeness strong semantic match"},
+			{CanonicalName: "Sparse", Kind: "person", Summary: "New entity with no embedded facts"},
+			{CanonicalName: "Irrelevant", Kind: "person", Summary: "Low closeness irrelevant facts"},
+		},
+		Facts: []EntityFactUpsertInput{
+			{EntityName: "Hub", FactText: "Hub unrelated one", Embedding: angleEmbedding(90)},
+			{EntityName: "Specialist", FactText: "Specialist exact one", Embedding: angleEmbedding(0)},
+			{EntityName: "Specialist", FactText: "Specialist strong two", Embedding: angleEmbedding(35)},
+			{EntityName: "Specialist", FactText: "Specialist unrelated diluted", Embedding: angleEmbedding(90)},
+			{EntityName: "Irrelevant", FactText: "Irrelevant single fact", Embedding: angleEmbedding(90)},
+			{EntityName: "Sparse", FactText: "Unembedded note only", Embedding: nil},
+		},
+	}))
+
+	_, err := db.ExecContext(ctx, `UPDATE entities SET closeness_score = 100 WHERE canonical_name = 'Hub'`)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `UPDATE entities SET closeness_score = 1 WHERE canonical_name IN ('Specialist', 'Sparse', 'Irrelevant')`)
+	require.NoError(t, err)
+
+	// With query embedding: Specialist (semantic ~1.0) outranks Hub (closeness 100, semantic ~0.15),
+	// and Sparse (neutral 0.50 floor) outranks Irrelevant (semantic ~0.15).
+	matched, err := s.MatchEntitiesInTextWithEmbedding(ctx, "Hub Specialist Sparse Irrelevant", nil, func(_ context.Context) []float32 {
+		return angleEmbedding(0)
+	})
+	require.NoError(t, err)
+	require.Len(t, matched, 4)
+
+	assert.Equal(t, "Specialist", matched[0].CanonicalName)
+	assert.True(t, matched[0].HasEmbeddedFacts)
+	// Top-2 mean uses 0° (~1.00) and 35° (~0.846) => ~0.923, ignoring the 3rd orthogonal 90° fact (~0.15).
+	assert.Greater(t, matched[0].FactRelevanceScore, 0.85)
+
+	// With query embedding and maxLogCloseness = log1p(100):
+	//   Specialist (closeness 1, semantic ~0.923) => 0.70*0.923 + 0.30*0.150 = 0.691
+	//   Hub        (closeness 100, semantic ~0.15) => 0.70*0.15 + 0.30*1.000 = 0.405
+	//   Sparse     (closeness 1, floor 0.50)       => 0.70*0.50 + 0.30*0.150 = 0.395
+	//   Irrelevant (closeness 1, semantic ~0.15)   => 0.70*0.15 + 0.30*0.150 = 0.150
+	// Specialist outranks Hub, and Sparse (neutral 0.50 floor) outranks Irrelevant.
+	gotNames := []string{matched[0].CanonicalName, matched[1].CanonicalName, matched[2].CanonicalName, matched[3].CanonicalName}
+	assert.Equal(t, []string{"Specialist", "Hub", "Sparse", "Irrelevant"}, gotNames)
+	assert.False(t, matched[2].HasEmbeddedFacts)
+	assert.Zero(t, matched[2].FactRelevanceScore)
+
+	// Without query embedding: falls back to log-closeness DESC, putting Hub first.
+	noEmb, err := s.MatchEntitiesInTextWithEmbedding(ctx, "Hub Specialist Sparse Irrelevant", nil, nil)
+	require.NoError(t, err)
+	require.Len(t, noEmb, 4)
+	assert.Equal(t, "Hub", noEmb[0].CanonicalName)
+
+	// Cap at 5 returned entities even when >5 match.
+	extra := make([]EntityUpsertInput, 6)
+	for i := range extra {
+		extra[i] = EntityUpsertInput{CanonicalName: fmt.Sprintf("Extra-%d", i+1), Kind: "project"}
+	}
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{Entities: extra}))
+	capped, err := s.MatchEntitiesInTextWithEmbedding(ctx, "Hub Specialist Sparse Irrelevant Extra-1 Extra-2 Extra-3 Extra-4 Extra-5 Extra-6", nil, nil)
+	require.NoError(t, err)
+	assert.Len(t, capped, 5)
+	assert.Equal(t, "Hub", capped[0].CanonicalName)
+}
+
+func TestSortMatchedEntitiesByRelevance(t *testing.T) {
+	t.Parallel()
+	older := time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)
+	newer := older.Add(time.Hour)
+
+	entities := []MatchedEntity{
+		{ID: 3, CanonicalName: "TieOld", ClosenessScore: 5, LastMentionedAt: older},
+		{ID: 2, CanonicalName: "TieNewHighID", ClosenessScore: 5, LastMentionedAt: newer},
+		{ID: 1, CanonicalName: "TieNewLowID", ClosenessScore: 5, LastMentionedAt: newer},
+		{ID: 4, CanonicalName: "NegativeCloseness", ClosenessScore: -2, LastMentionedAt: newer},
+	}
+	sortMatchedEntitiesByRelevance(entities, false)
+	assert.Equal(t, []string{"TieNewLowID", "TieNewHighID", "TieOld", "NegativeCloseness"}, []string{
+		entities[0].CanonicalName,
+		entities[1].CanonicalName,
+		entities[2].CanonicalName,
+		entities[3].CanonicalName,
+	})
+
+	// Zero closeness across all entities avoids division by zero when hasQueryEmbedding is true,
+	// and equal blended scores break ties by LastMentionedAt DESC then ID ASC.
+	zeroEntities := []MatchedEntity{
+		{ID: 1, CanonicalName: "LowFact", ClosenessScore: 0, HasEmbeddedFacts: true, FactRelevanceScore: 0.2, LastMentionedAt: newer},
+		{ID: 4, CanonicalName: "SparseOld", ClosenessScore: 0, HasEmbeddedFacts: false, LastMentionedAt: older},
+		{ID: 3, CanonicalName: "SparseNewHighID", ClosenessScore: 0, HasEmbeddedFacts: false, LastMentionedAt: newer},
+		{ID: 2, CanonicalName: "SparseNewLowID", ClosenessScore: 0, HasEmbeddedFacts: false, LastMentionedAt: newer},
+		{ID: 5, CanonicalName: "HighFact", ClosenessScore: 0, HasEmbeddedFacts: true, FactRelevanceScore: 0.9, LastMentionedAt: older},
+	}
+	sortMatchedEntitiesByRelevance(zeroEntities, true)
+	assert.Equal(t, []string{"HighFact", "SparseNewLowID", "SparseNewHighID", "SparseOld", "LowFact"}, []string{
+		zeroEntities[0].CanonicalName,
+		zeroEntities[1].CanonicalName,
+		zeroEntities[2].CanonicalName,
+		zeroEntities[3].CanonicalName,
+		zeroEntities[4].CanonicalName,
+	})
 }
 
 func TestSQLStore_QueryEntities_FactsLimitAndSnapshotCap(t *testing.T) {
