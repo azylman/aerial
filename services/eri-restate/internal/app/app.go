@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -391,6 +392,114 @@ type appOptions struct {
 	bazelDownloaderCfgPath *string
 }
 
+type usagePollerController struct {
+	mu            sync.Mutex
+	ephemeralHome string
+	discordHome   string
+	envVars       []string
+	activeEngine  string
+	cancelActive  context.CancelFunc
+}
+
+func newUsagePollerController(ephemeralHome, discordHome string, envVars []string) *usagePollerController {
+	return &usagePollerController{
+		ephemeralHome: ephemeralHome,
+		discordHome:   discordHome,
+		envVars:       envVars,
+	}
+}
+
+func (u *usagePollerController) Sync(ctx context.Context, cur *config.ConfigData) {
+	if u == nil || cur == nil {
+		return
+	}
+	engine := cur.GetEngine()
+	u.mu.Lock()
+	if u.activeEngine == engine && u.cancelActive != nil {
+		u.mu.Unlock()
+		return
+	}
+	prevCancel := u.cancelActive
+	pollCtx, cancel := context.WithCancel(ctx)
+	u.activeEngine = engine
+	u.cancelActive = cancel
+	u.mu.Unlock()
+	if prevCancel != nil {
+		prevCancel()
+	}
+	startUsagePoller(pollCtx, cur, u.ephemeralHome, u.discordHome, u.envVars)
+}
+
+func (u *usagePollerController) Stop() {
+	if u == nil {
+		return
+	}
+	u.mu.Lock()
+	prevCancel := u.cancelActive
+	u.cancelActive = nil
+	u.activeEngine = ""
+	u.mu.Unlock()
+	if prevCancel != nil {
+		prevCancel()
+	}
+}
+
+type poolReloadAdapter struct {
+	appCfg      *config.Config
+	ephemeral   *runner.InterchangeablePool
+	syncUsageFn func(*config.ConfigData)
+}
+
+func (a poolReloadAdapter) MarkDirty() {
+	var cur *config.ConfigData
+	if a.appCfg != nil {
+		cur = a.appCfg.Current()
+	}
+	if cur != nil && a.ephemeral != nil {
+		lowModel, _ := resolvePoolEffortModels(cur)
+		a.ephemeral.UpdateModel(lowModel)
+		a.ephemeral.UpdateEngine(cur.GetEngine(), cur.ClaudeBin, cur.CodexBin, cur.MuseBin)
+	}
+	if a.ephemeral != nil {
+		a.ephemeral.MarkDirty()
+	}
+	if a.syncUsageFn != nil {
+		a.syncUsageFn(cur)
+	}
+}
+
+func startManagedUsagePoller(ctx context.Context, cur *config.ConfigData, pools agentPoolsBundle) (func(*config.ConfigData), func()) {
+	ctrl := newUsagePollerController(pools.ephemeralHome, pools.discordHome, pools.poolEnv)
+	ctrl.Sync(ctx, cur)
+	return func(next *config.ConfigData) {
+		ctrl.Sync(ctx, next)
+	}, ctrl.Stop
+}
+
+func resolvePoolEffortModels(cur *config.ConfigData) (string, string) {
+	if cur == nil {
+		return "gemini-3.8-flash-low", "gemini-3.8-flash-medium"
+	}
+	lowEffortModel := strings.TrimSpace(cur.LowEffortModel)
+	mediumEffortModel := strings.TrimSpace(cur.MediumEffortModel)
+	if cur.GetEngine() == config.EngineAgy {
+		if lowEffortModel == "" {
+			lowEffortModel = "gemini-3.8-flash-low"
+		}
+		if mediumEffortModel == "" {
+			mediumEffortModel = "gemini-3.8-flash-medium"
+		}
+		return lowEffortModel, mediumEffortModel
+	}
+	if lowEffortModel == "" {
+		lowEffortModel = strings.TrimSpace(cur.Model)
+	}
+	if mediumEffortModel == "" {
+		mediumEffortModel = strings.TrimSpace(cur.Model)
+	}
+	return lowEffortModel, mediumEffortModel
+}
+
 func startUsagePoller(ctx context.Context, cur *config.ConfigData, ephemeralHome, discordHome string, envVars []string) {
 	if cur == nil {
 		return
@@ -500,14 +609,7 @@ func initializeAgentPools(appCfg *config.Config, cur *config.ConfigData, cfg Con
 		}
 	}
 
-	lowEffortModel := cur.LowEffortModel
-	if lowEffortModel == "" {
-		lowEffortModel = "gemini-3.8-flash-low"
-	}
-	mediumEffortModel := cur.MediumEffortModel
-	if mediumEffortModel == "" {
-		mediumEffortModel = "gemini-3.8-flash-medium"
-	}
+	lowEffortModel, mediumEffortModel := resolvePoolEffortModels(cur)
 
 	discordPoolCfg := func(model, effort string) runner.PoolConfig {
 		pc := basePoolCfg(discordHome, model, nil)
@@ -815,7 +917,8 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 	PrewarmProcessPoolsSequentially(ctx, pools.allPools...)
 	stopAmbientPrewarm := PrewarmAmbientResolver(ctx, ambientResolver)
 	defer stopAmbientPrewarm()
-	startUsagePoller(ctx, cur, pools.ephemeralHome, pools.discordHome, pools.poolEnv)
+	syncUsage, stopUsagePoller := startManagedUsagePoller(ctx, cur, pools)
+	defer stopUsagePoller()
 
 	dgSession, closeIntegrations := wireOutboundIntegrations(ctx, cur, workerPool, appOpts.discordSessionHydrator)
 	if closeIntegrations != nil {
@@ -843,7 +946,7 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 		bootstrap.WithProvisionerFactory(ctx, provisioner, func(c *config.Config) (*env.Provisioner, error) {
 			return newConfiguredProvisioner(c, mcpRoutes, eriURL)
 		}),
-		bootstrap.WithDirtyPools(pools.ephemeralPool, workerPool)))
+		bootstrap.WithDirtyPools(poolReloadAdapter{appCfg: appCfg, ephemeral: pools.ephemeralPool, syncUsageFn: syncUsage}, workerPool)))
 	stopGitSyncWatch := startGitSyncWatch(ctx, reloadTrigger, cur.CredentialSources)
 	defer stopGitSyncWatch()
 	if provisioner == nil {

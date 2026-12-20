@@ -95,6 +95,99 @@ func TestMergeConfigYAML_PreservesUnrelatedKeys(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestMergeEngineConfigYAML_AlignsEffortModelsOnEngineSwitch(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		existing   string
+		engine     string
+		model      string
+		setDefault bool
+		wantLow    string
+		wantMedium string
+	}{
+		{
+			name:       "switching agy to codex replaces stale gemini effort models",
+			existing:   "engine: agy\nmodel: gemini-4-neon-medium\nlow_effort_model: gemini-4-hydrogen-medium\nmedium_effort_model: gemini-4-neon-low\n",
+			engine:     "codex",
+			model:      "gpt-6-luna",
+			setDefault: true,
+			wantLow:    "gpt-6-luna",
+			wantMedium: "gpt-6-luna",
+		},
+		{
+			name:       "switching agy to claude replaces stale gemini effort models",
+			existing:   "engine: agy\nlow_effort_model: gemini-4-hydrogen-medium\nmedium_effort_model: gemini-4-neon-low\n",
+			engine:     "claude",
+			model:      "claude-sonnet-4-6",
+			setDefault: true,
+			wantLow:    "claude-sonnet-4-6",
+			wantMedium: "claude-sonnet-4-6",
+		},
+		{
+			name:       "switching agy to muse replaces stale gemini effort models",
+			existing:   "engine: agy\nlow_effort_model: gemini-4-hydrogen-medium\nmedium_effort_model: gemini-4-neon-low\n",
+			engine:     "muse",
+			model:      "muse-spark-1.3-contributor",
+			setDefault: true,
+			wantLow:    "muse-spark-1.3-contributor",
+			wantMedium: "muse-spark-1.3-contributor",
+		},
+		{
+			name:       "switching codex to agy replaces stale gpt effort models",
+			existing:   "engine: codex\nlow_effort_model: gpt-6-luna\nmedium_effort_model: o3-mini\n",
+			engine:     "agy",
+			model:      "gemini-4-neon-medium",
+			setDefault: true,
+			wantLow:    "gemini-4-neon-medium",
+			wantMedium: "gemini-4-neon-medium",
+		},
+		{
+			name:       "same-engine and custom effort models are preserved",
+			existing:   "engine: agy\nlow_effort_model: gemini-4-hydrogen-low\nmedium_effort_model: custom-router-model\n",
+			engine:     "agy",
+			model:      "gemini-4-neon-high",
+			setDefault: true,
+			wantLow:    "gemini-4-hydrogen-low",
+			wantMedium: "custom-router-model",
+		},
+		{
+			name:       "setDefault false leaves effort models untouched",
+			existing:   "engine: agy\nlow_effort_model: gemini-4-hydrogen-medium\nmedium_effort_model: gemini-4-neon-low\n",
+			engine:     "codex",
+			model:      "gpt-6-luna",
+			setDefault: false,
+			wantLow:    "gemini-4-hydrogen-medium",
+			wantMedium: "gemini-4-neon-low",
+		},
+		{
+			name:       "empty effort models are not added",
+			existing:   "engine: agy\n",
+			engine:     "codex",
+			model:      "gpt-6-luna",
+			setDefault: true,
+			wantLow:    "",
+			wantMedium: "",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := MergeEngineConfigYAML(tc.existing, tc.engine, tc.model, tc.setDefault)
+			require.NoError(t, err)
+			var parsed struct {
+				LowEffortModel    string `yaml:"low_effort_model"`
+				MediumEffortModel string `yaml:"medium_effort_model"`
+			}
+			require.NoError(t, yaml.Unmarshal([]byte(got), &parsed))
+			assert.Equal(t, tc.wantLow, parsed.LowEffortModel)
+			assert.Equal(t, tc.wantMedium, parsed.MediumEffortModel)
+		})
+	}
+}
+
 func TestMergeConfigYAML_CredentialSources(t *testing.T) {
 	t.Parallel()
 
