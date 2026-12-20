@@ -2774,6 +2774,10 @@ summary:focus-visible,
   border-color: rgb(var(--ae-accent-rgb) / 0.55);
 }
 
+.tech-stack-card--featured {
+  grid-column: 1 / -1;
+}
+
 .tech-stack-card-header {
   display: flex;
   align-items: center;
