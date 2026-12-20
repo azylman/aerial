@@ -35,6 +35,7 @@ export const USING_AND_CUSTOMIZING_CATEGORY: HandbookCategory = {
           paragraphs: [
             'Conversation history, workspace state, and session records live in PostgreSQL while engine processes stay stateless between turns. Changing engines never resets your ongoing Discord threads.',
             'When you switch engines in the Setup Wizard Day-2 Hub, it commits directly to `main` when unprotected (falling back to a PR only if branch protection blocks direct pushes). If you ask Aerial in Discord, it opens a config PR. Either way, GitOps sync reloads the configuration automatically and the next turn starts on the new engine with the full thread transcript.',
+            'If you maintain `aerial-config` directly and want to configure credential paths or custom CLI binary overrides, see [config.yaml Schema Reference](#/docs/reference/config-yaml-reference).',
           ],
           steps: [
             'Open the **Engines** card in the Setup Wizard Day-2 Hub (`/setup/`), or ask Aerial in Discord to switch your active engine and model tiers.',
@@ -57,20 +58,6 @@ export const USING_AND_CUSTOMIZING_CATEGORY: HandbookCategory = {
           paragraphs: [
             'You do not have to choose a single model provider for your entire Discord server. One `synapse` gateway can route multiple Discord bot identities (`bots:` in `services/synapse/synapse.yaml`) to dedicated execution workers running different harnesses—such as Claude Code, OpenAI Codex, Google Antigravity, and Muse Code—with distinct personas and channel policies.',
             'Sibling agents share the same durable scheduler, semantic memory store, and dependency-aware task list with atomic task claims so two agents never grab the same backlog item. Each agent runs under its own Kubernetes `ServiceAccount` with scoped RBAC so you can pair a primary admin assistant with narrower specialist or guest bots.',
-          ],
-          bullets: [
-            'Declare additional Discord bot identities under `bots:` in `services/synapse/synapse.yaml`.',
-            'Give each agent its own CLI harness, persona rules, and dedicated Kubernetes `ServiceAccount`.',
-            'Coordinate shared work across agents through atomic task claims without duplicating effort.',
-          ],
-        },
-        {
-          id: 'credential-sources-and-binaries',
-          title: 'Engine Credentials and Manual Overrides',
-          lead: 'The Setup Wizard stores engine credentials in Infisical and wires `credential_sources` automatically.',
-          paragraphs: [
-            'When you connect a provider in `/setup`, the wizard writes its OAuth token or API key to Infisical and updates `aerial-config` so External Secrets Operator mounts the credential file and the matching harness `ImageVolume`.',
-            'If you maintain `aerial-config` directly or want to pin custom CLI binary paths (`claude_bin`, `codex_bin`, `agy_bin`, `muse_bin`), see the **config.yaml Schema Reference**.',
           ],
         },
       ],
@@ -190,7 +177,7 @@ export const USING_AND_CUSTOMIZING_CATEGORY: HandbookCategory = {
       id: 'multimodal-io',
       title: 'Scheduling, Voice, Phone & Browser',
       summary:
-        'Use persistent reminders and event watches, local CUDA speech pipelines, autonomous phone calls, and headless browser automation.',
+        'Use persistent reminders and event watches, local GPU voice pipelines, autonomous phone calls, and headless browser automation.',
       sections: [
         {
           id: 'persistent-scheduling',
@@ -213,12 +200,11 @@ export const USING_AND_CUSTOMIZING_CATEGORY: HandbookCategory = {
         },
         {
           id: 'local-cuda-voice',
-          title: 'Local CUDA Speech Recognition and Synthesis',
-          lead: 'Run low-latency voice turns on local GPU inference without third-party speech APIs.',
+          title: 'Local GPU Speech Recognition and Synthesis',
+          lead: 'Run low-latency voice turns on a GPU node without third-party speech APIs.',
           paragraphs: [
-            'The local speech service runs ONNX Runtime with CUDA acceleration. It performs speech recognition with NeMo Parakeet TDT 0.6B v2 and speech synthesis with Kokoro-82M.',
-            'Before routing a spoken command to the execution engine, the speech service verifies speaker identity with ECAPA-TDNN embeddings.',
-            'Ask Aerial in Discord to tune your voice model, allowed spoken tools, or pre-warmed kiosk audio targets, or inspect the `voice` schema in **config.yaml Schema Reference**.',
+            'Local voice requires a GPU node and handles speech recognition, speech synthesis, and speaker verification before routing a spoken command to the execution engine.',
+            'Ask Aerial in Discord to tune your voice model, allowed spoken tools, or pre-warmed kiosk audio targets, or inspect the `voice` schema in [config.yaml Schema Reference](#/docs/reference/config-yaml-reference).',
           ],
         },
         {
@@ -373,8 +359,7 @@ description: >-
           lead: 'Aerial includes a built-in RRSI framework that benchmarks candidate skill edits across engines before you merge them.',
           paragraphs: [
             'Manual prompt tuning rarely proves whether a skill edit helps across Claude, Codex, Antigravity, and Muse. Aerial’s RRSI loop runs isolated benchmark trials and promotes only candidates that improve results without regressions.',
-            'The generic harness lives in `aerial` (`rrsi/` and `services/rrsi-evaluator/`), while pluggable skill benchmark domains live in `aerial-rrsi-domains` (`domains/<skill>/<domain>/` with an `rrsi.json` manifest).',
-            'Each round coordinates five roles: the **Proposer** drafts a scoped skill edit, the **Critic** checks denylists and diff guards, the **Evaluator** runs isolated Kubernetes trial Jobs, the **History** ledger records outcomes, and the **Selector** computes the multi-engine Pareto frontier.',
+            'Each round coordinates five roles: the **Proposer** drafts a scoped skill edit, the **Critic** checks denylists and diff guards, the **Evaluator** runs isolated benchmark trials, the **History** ledger records outcomes, and the **Selector** computes the multi-engine Pareto frontier.',
           ],
         },
         {
@@ -383,19 +368,19 @@ description: >-
           lead: 'Ask Aerial in Discord to run an RRSI sweep for a skill and domain—the build orchestrator handles multi-round execution automatically.',
           paragraphs: [
             'Each benchmark domain defines a task spec, seed workspace, critic denylist, and deterministic verifier. When you ask Aerial in Discord to evolve a skill (for example, "run a 3-round RRSI sweep on `writing-go` across all four engines"), Aerial dispatches each round as an isolated action chunk so long matrices never time out.',
-            'Trials run on the unified `aerial-rrsi-trial` image paired with per-engine harness `ImageVolume` mounts, or on any operator-allowlisted OCI runner image via Bring-Your-Own-Image injection.',
+            'Trials execute inside isolated container runs using your configured engine harnesses or an operator-allowlisted runner image.',
           ],
           steps: [
             'Ask Aerial in Discord which skill, benchmark domain, and engines you want to evaluate.',
-            'Aerial captures a fixed baseline, runs sequential evolution rounds as chained action chunks, and records every trial in a JSONL ledger.',
+            'Aerial captures a fixed baseline, runs sequential evolution rounds as chained action chunks, and records every trial in a ledger.',
             'Inspect the per-engine pass rates, failure summaries, and candidate diffs Aerial posts back to the thread.',
           ],
           checkpoint:
             'Each round finishes cleanly and Aerial posts the updated multi-engine Pareto frontier comparison to Discord.',
           callout: {
             type: 'note',
-            title: 'Raw CLI Flags & Evaluator Controls',
-            text: 'For direct `rrsi run-round`, `rrsi frontier`, and `rrsi summarize` invocations and runner-image precedence rules, see **Built-in Tools, MCPs & CLI Reference**.',
+            title: 'CLI Flags & Domain Layout',
+            text: 'For direct CLI commands, domain repository layout, and runner-image precedence rules, see [Built-in Tools, MCPs & CLI Reference](#/docs/reference/tools-cli-reference).',
           },
         },
         {
@@ -469,14 +454,8 @@ description: >-
           title: 'Timeout Safeguards and JSON Contracts',
           lead: 'Safe timeout defaults ensure a slow external sidecar never floods a channel with unintended turns.',
           paragraphs: [
-            'Aerial sends HTTP `POST` requests with `Content-Type: application/json`, an `X-Aerial-Event` header, and a default `3000` ms timeout.',
-            'By default, `on_wake` falls back to `classify` on timeout, `pre_turn` falls back to `drop`, and `post_turn` is fire-and-forget. See **config.yaml Schema Reference** for the exact `config.yaml` block and JSON request/response payload contracts.',
+            'Lifecycle hooks send JSON HTTP POST requests with a 3-second default timeout and safe fallbacks (on-wake falls back to classifier triage, pre-turn drops the turn, and post-turn runs fire-and-forget). See [config.yaml Schema Reference](#/docs/reference/config-yaml-reference) for exact header names, timeout options, and request/response payloads.',
           ],
-          callout: {
-            type: 'tip',
-            title: 'Safe Timeout Defaults',
-            text: 'Keep `on_timeout` set to `classify` on `on_wake` and `drop` on `pre_turn` so a slow sidecar never triggers unintended turns.',
-          },
         },
       ],
       relatedPages: [
@@ -497,12 +476,6 @@ description: >-
           pageId: 'tools-cli-reference',
           label: 'Built-in Tools, MCPs & CLI Reference',
           relation: 'reference',
-        },
-        {
-          categoryId: 'security',
-          pageId: 'hook-guard-rbac',
-          label: 'Pre-Tool hook-guard & Admin RBAC',
-          relation: 'explanation',
         },
         {
           categoryId: 'architecture',

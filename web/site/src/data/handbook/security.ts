@@ -104,8 +104,8 @@ export const SECURITY_CATEGORY: HandbookCategory = {
           title: 'Egress Proxy Endpoints',
           lead: 'The standalone `egress-proxy` Service exposes GitHub proxy routes on port `4029` to labelled client pods only.',
           paragraphs: [
-            '`NewProxyMux` in `services/egress-proxy` registers four GitHub routes on port `4029`: `/internal/github-api/`, `/internal/github-git/`, `/internal/github-ghcr-token`, and `/internal/github-mcp`. The `egress-proxy-ingress-netpol` NetworkPolicy admits port `4029` traffic only from pods labelled `aerial.io/egress-proxy-client: "true"`; other pods cannot reach these routes.',
-            'Health, metrics, and coverage routes listen on a separate admin port (`4031`). The `/-/reload` admin route is `httpkit.LoopbackOnly`.',
+            'The `egress-proxy` service registers four GitHub routes on port `4029`: `/internal/github-api/`, `/internal/github-git/`, `/internal/github-ghcr-token`, and `/internal/github-mcp`. The `egress-proxy-ingress-netpol` NetworkPolicy admits port `4029` traffic only from pods labelled `aerial.io/egress-proxy-client: "true"`; other pods cannot reach these routes.',
+            'Health, metrics, and coverage routes listen on a separate admin port (`4031`). The `/-/reload` admin route is restricted to loopback traffic only.',
             'Agent subprocesses never receive a raw GitHub Personal Access Token (PAT) in their environment. Client pods find the proxy through `AERIAL_EGRESS_PROXY_URL`, and all git operations and Pull Request API calls route through it.',
           ],
           tables: [
@@ -134,7 +134,7 @@ export const SECURITY_CATEGORY: HandbookCategory = {
           title: 'Outbound Git Push and API Scanning',
           lead: 'The proxy inspects outbound git packfiles and API write bodies before forwarding traffic.',
           paragraphs: [
-            'When an agent pushes commits, `GitHandler` scans the outbound packfile with `scanGitPush` against the registered secret pool in memory. When an agent writes to the GitHub API, `APIHandler` scans the request body with `scanAPIWrite`.',
+            'When an agent pushes commits, the Git proxy handler scans the outbound packfile against the registered secret pool in memory. When an agent writes to the GitHub API, the API proxy handler scans the request body before forwarding.',
             'Registered-value matching depends on the active secret pool loaded in memory, and the proxy returns HTTP 503 only when the GitHub PAT is not configured. Regex credential pattern rules apply only to public-repository pushes and writes; non-repository API paths such as GraphQL use registered-value matching only.',
           ],
           bullets: [
@@ -167,7 +167,7 @@ export const SECURITY_CATEGORY: HandbookCategory = {
         {
           categoryId: 'getting-started',
           pageId: 'secrets-and-auth',
-          label: 'Secrets & Infisical Authentication',
+          label: 'Infisical Secrets & CLI Auth',
           relation: 'tutorial',
         },
         {
@@ -276,7 +276,7 @@ export const SECURITY_CATEGORY: HandbookCategory = {
         {
           categoryId: 'getting-started',
           pageId: 'secrets-and-auth',
-          label: 'Secrets & Infisical Authentication',
+          label: 'Infisical Secrets & CLI Auth',
           relation: 'tutorial',
         },
         {

@@ -35,7 +35,7 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
       {
         categoryId: 'getting-started',
         pageId: 'first-hour',
-        label: 'Your First Hour with Aerial',
+        label: 'First-Hour Walkthrough',
         relation: 'tutorial',
       },
       {
@@ -260,7 +260,7 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
       'Handling Discord, voice, and prompt ingress with crash-resilient Restate thread and dispatch sessions.',
     sections: [
       {
-        id: 'ingress-and-sessions',
+        id: 'ingress-and-session-routing',
         title: 'Stateless Ingress & System-1 Triage',
         lead: 'The stateless ingress service accepts Discord, voice, and HTTP prompts without holding in-memory state.',
         paragraphs: [
@@ -359,7 +359,7 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
       {
         categoryId: 'getting-started',
         pageId: 'first-hour',
-        label: 'Your First Hour with Aerial',
+        label: 'First-Hour Walkthrough',
         relation: 'tutorial',
       },
       {
