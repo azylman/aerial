@@ -53,13 +53,9 @@ export const GETTING_STARTED_CATEGORY: HandbookCategory = {
           title: 'Two-Repository GitOps Separation',
           lead: 'Aerial separates generic platform code from your private configuration across two Git repositories.',
           paragraphs: [
-            'The public engine repository holds core Go services, MCP servers, base Kubernetes manifests, and built-in skills. It contains zero personal data or site secrets.',
-            'Your private configuration repository holds `config.yaml`, persona rules, channel policies, custom skills, and cluster overlay patches. Flux CD reconciles both repositories into the cluster.',
+            'The public engine repository (`azylman/aerial`) holds core Go services, MCP servers, base Kubernetes manifests, and built-in skills with zero personal data or secrets.',
+            'Your private `aerial-config` repository holds `config.yaml`, persona rules, channel policies, custom skills, and cluster overlays reconciled by Flux CD. See **Two-Repo GitOps Philosophy** under **Architecture Deep-Dive** for the full topology and precedence rules.',
           ],
-          diagram: {
-            id: 'two-repo-gitops',
-            caption: 'Two-repository GitOps separation reconciled by Flux CD',
-          },
         },
       ],
       relatedPages: [
@@ -93,7 +89,7 @@ export const GETTING_STARTED_CATEGORY: HandbookCategory = {
       id: 'cluster-bootstrap',
       title: 'Prerequisites & Cluster Bootstrap',
       summary:
-        'Prepare your host, create your private config repo and Discord bot, install on macOS, Windows, Linux, or Google Cloud, launch the Setup Wizard, and tune resource limits.',
+        'Prepare your host, create your private config repo and Discord bot, install on macOS, Windows, Linux, or Google Cloud, and launch the Setup Wizard.',
       sections: [
         {
           id: 'bootstrap-prerequisites',
@@ -144,40 +140,6 @@ aerial up`,
             'The local cluster boots via Aerial (or `aerial up` on Linux) and the Setup Wizard loads at `http://127.0.0.1:30090/setup`.',
         },
         {
-          id: 'quickstart-variables',
-          title: 'Quickstart Environment Variables',
-          lead: 'Customize `./scripts/quickstart.sh` with optional environment variables for kubeconfig, manifest source, or rollout timeout.',
-          paragraphs: [
-            'The Linux server quickstart script installs single-node `k3s` (>= 1.35) and the `flux` CLI if missing, runs `flux install`, and deploys the Setup Wizard from `k8s/bootstrap/`.',
-            'Optional variables override the kubeconfig path, bootstrap manifest source, and wizard rollout timeout.',
-          ],
-          tables: [
-            {
-              caption: 'Optional environment variables accepted by scripts/quickstart.sh',
-              headers: ['Variable', 'Required', 'Default', 'Purpose'],
-              rows: [
-                ['`KUBECONFIG`', 'No', '`$HOME/.kube/config`', 'Target kubeconfig path written after k3s installation'],
-                ['`AERIAL_BOOTSTRAP_MANIFESTS`', 'No', '`k8s/bootstrap/` (checkout) or `https://raw.githubusercontent.com/azylman/aerial/main/k8s/bootstrap/setup-wizard.yaml` (`curl | bash`)', 'Local path or URL to the Setup Wizard manifests'],
-                ['`AERIAL_WAIT_TIMEOUT`', 'No', '`5m`', 'Maximum wait time for `deployment/setup-wizard` rollout'],
-              ],
-            },
-          ],
-          codeSnippets: [
-            {
-              language: 'bash',
-              caption: 'Optional environment variables before running scripts/quickstart.sh',
-              code: `# Optional overrides (defaults shown)
-export KUBECONFIG="$HOME/.kube/config"
-export AERIAL_WAIT_TIMEOUT="5m"`,
-            },
-          ],
-          callout: {
-            type: 'tip',
-            title: 'Inspect Script Options',
-            text: 'Run `./scripts/quickstart.sh --help` to print the current usage and bootstrap stages.',
-          },
-        },
-        {
           id: 'single-node-install',
           title: 'Single-Node Linux Server Bootstrap (Bare-Host Native k3s)',
           lead: 'Run one idempotent command on a dedicated bare-host Linux server or VPS to install native k3s without a VM and launch the Setup Wizard.',
@@ -200,6 +162,11 @@ export AERIAL_WAIT_TIMEOUT="5m"`,
           ],
           checkpoint:
             'Single-node k3s is active, Flux CD is reconciling your private `aerial-config` repository via the Setup Wizard, and the durable execution worker pod reports Ready.',
+          callout: {
+            type: 'tip',
+            title: 'Optional Quickstart Overrides',
+            text: 'Run `./scripts/quickstart.sh --help` or see **Built-in Tools, MCPs & CLI Reference** for optional `KUBECONFIG`, `AERIAL_BOOTSTRAP_MANIFESTS`, and `AERIAL_WAIT_TIMEOUT` overrides.',
+          },
         },
         {
           id: 'deploy-on-google-cloud',
@@ -227,133 +194,6 @@ export AERIAL_WAIT_TIMEOUT="5m"`,
           ],
           checkpoint:
             'The Shielded VM boots, the IAP tunnel forwards port 8080 to the Setup Wizard service, and the Setup Wizard loads in Cloud Shell Web Preview.',
-        },
-        {
-          id: 'resource-clamping-knobs',
-          title: 'Tuning resource limits and build parallelism',
-          lead: 'Default manifests and container settings are clamped for a 2-vCPU, 8 GiB single-node cluster; override them in `aerial-config/k8s/cluster-overrides.yaml` when you have more capacity.',
-          paragraphs: [
-            'Out of the box, Aerial caps worker pod limits, Bazel parallelism, CPU requests, and background polling intervals so the full stack schedules with headroom on a 2-vCPU / 8 GiB host without starving CoreDNS, PostgreSQL, or the k3s control plane.',
-            'On a 4+ vCPU workstation, bare-metal server, or multi-node cluster, raise these knobs through declarative patches in your private `aerial-config` repository rather than editing upstream manifests in `aerial/k8s`.',
-          ],
-          tables: [
-            {
-              caption: 'Default resource clamping knobs and how to scale them up',
-              headers: ['Knob', 'Default (2-vCPU / 8 GiB safe)', 'Source', 'How to give Aerial more capacity'],
-              rows: [
-                [
-                  '`RestateDeployment/eri-restate` container limits',
-                  '`cpu: 1500m`, `memory: 3Gi` (`requests`: `100m` / `1Gi`)',
-                  '`k8s/core-services.yaml`',
-                  'Patch `/spec/template/spec/containers/0/resources/limits` under `Kustomization/aerial-core` (for example `cpu: "4"`, `memory: 8Gi` on 4-vCPU hosts or `cpu: "6"`, `memory: 16Gi` on dedicated nodes).',
-                ],
-                [
-                  'Bazel daemon and build flags (`/etc/bazel.bazelrc`)',
-                  '`-Xmx1g`, `--jobs=1`, `--local_resources=cpu=1`, `--local_resources=memory=1024`, `--worker_max_instances=1`, `--local_test_jobs=1`, disk cache `10G`',
-                  '`images/base/toolchain.Dockerfile`',
-                  'Create a `ConfigMap/bazel-agent-rc` (`bazel.bazelrc` key) with higher heap, jobs, and local resources (plus optional `--remote_cache`) and mount it read-only over `/etc/bazel.bazelrc`.',
-                ],
-                [
-                  'Parallel Bazel verify slots (`BAZEL_SLOTS_MAX`)',
-                  '`1` (disk-backed `/data/cache/bazel-slots/agent-aerial`)',
-                  '`scripts/verify.sh`',
-                  'Add `BAZEL_SLOTS_MAX: "2"` (or higher) to `eri-restate` `env` for concurrent verification runs. On high-RAM nodes, you can also mount a memory-backed `emptyDir` at `/data/bazel-slots`.',
-                ],
-                [
-                  'Baseline pod CPU requests across `k8s/`',
-                  '`900m` total across core manifests (`Cluster/postgres-19`: `100m` / `512Mi` req, `2` / `2Gi` limit)',
-                  '`k8s/core-services.yaml`, `k8s/infra/`, `k8s/observability-and-mcp.yaml`, `k8s/operators-and-storage.yaml`',
-                  'Patch `resources.requests` and `resources.limits` per workload (such as `Cluster/postgres-19` or `Deployment/eri`) in `aerial-config/k8s/cluster-overrides.yaml`.',
-                ],
-                [
-                  'Background sync, scrape, and DNS intervals',
-                  'CoreDNS HPA `minReplicas: 1`; ESO `refreshInterval: 15m`; `VMServiceScrape` / `VMStaticScrape` `60s`; `vmalert` `2m`; `perses-config` `10m`; `fluent-bit` `Flush: 5`; Flux `GitRepository` `3m` / `Kustomization` `30m`',
-                  '`k8s/namespaces-and-coredns.yaml`, `k8s/operators-and-storage.yaml`, `k8s/observability-and-mcp.yaml`, `k8s/bootstrap/preboot-flux.yaml`',
-                  'Patch `HorizontalPodAutoscaler/coredns` to `minReplicas: 2` for HA DNS, or tighten ESO, VictoriaMetrics, and Flux intervals in `aerial-config/k8s/cluster-overrides.yaml`.',
-                ],
-                [
-                  'Local VM and GCP host sizing',
-                  'Desktop / Linux CLI: `standard` (`4` vCPUs, `16 GiB` RAM, `60 GiB` disk) auto-clamped down to `compact` (`2` vCPUs, `8 GiB` RAM); GCP: `e2-standard-4`',
-                  '`apps/desktop`, `deploy/gcp/cloudshell/launch.sh`',
-                  'Run `aerial up --profile standard --cpus <CPUS> --memory <MEMORY_GIB> --disk <DISK_GIB>` (run `aerial reset` before changing `--disk`), or pass `--machine-type <MACHINE_TYPE>` to `launch.sh`.',
-                ],
-              ],
-            },
-          ],
-          codeSnippets: [
-            {
-              language: 'yaml',
-              caption: 'Scale up eri-restate limits, Bazel flags, and parallel verify slots in aerial-config/k8s/cluster-overrides.yaml',
-              code: `# 1. Define a custom bazel-agent-rc ConfigMap in aerial-config/k8s/
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: bazel-agent-rc
-  namespace: default
-data:
-  bazel.bazelrc: |
-    startup --output_user_root=/opt/bazel-install
-    startup --host_jvm_args=-Xmx4g
-    common --repository_cache=/data/cache/bazel-repo-cache
-    common --repo_contents_cache=/data/cache/bazel-repo-contents
-    common --experimental_repository_cache_hardlinks
-    common --repo_contents_cache_gc_max_age=0
-    build --jobs=4
-    build --local_resources=cpu=4
-    build --local_resources=memory=4096
-    build --worker_max_instances=2
-    build --sandbox_base=/tmp
-    build --disk_cache=/data/cache/bazel-disk
-    build --experimental_disk_cache_gc_max_size=20G
-    test --local_test_jobs=2
----
-# 2. Patch RestateDeployment/eri-restate under spec.patches on Kustomization/aerial-core
-- patch: |-
-    - op: add
-      path: /spec/template/spec/containers/0/volumeMounts/-
-      value:
-        mountPath: /etc/bazel.bazelrc
-        name: bazel-agent-rc
-        subPath: bazel.bazelrc
-        readOnly: true
-    - op: add
-      path: /spec/template/spec/volumes/-
-      value:
-        name: bazel-agent-rc
-        configMap:
-          name: bazel-agent-rc
-    - op: add
-      path: /spec/template/spec/containers/0/env/-
-      value:
-        name: BAZEL_SLOTS_MAX
-        value: "2"
-    - op: replace
-      path: /spec/template/spec/containers/0/resources/limits
-      value:
-        cpu: "6"
-        memory: 16Gi
-  target:
-    kind: RestateDeployment
-    name: eri-restate
-    namespace: default`,
-            },
-          ],
-          checkpoint:
-            'After Flux reconciles `aerial-core`, `kubectl get restatedeployment eri-restate -o jsonpath=\'{.spec.template.spec.containers[0].resources.limits}\'` shows your updated CPU and memory limits, and `kubectl exec svc/eri-restate-health -- cat /etc/bazel.bazelrc` reflects `ConfigMap/bazel-agent-rc`.',
-        },
-        {
-          id: 'multi-node-overlays',
-          title: 'Scaling With Configuration Overlays',
-          lead: 'Scale from one node to a multi-node cluster without forking base engine manifests.',
-          paragraphs: [
-            'Base manifests in `aerial/k8s` use portable single-node defaults with single-instance PostgreSQL and HTTP-only routes. Add Flux Kustomization patches in `aerial-config/k8s/cluster-overrides.yaml` to enable multi-node features.',
-          ],
-          bullets: [
-            'Set `spec.instances` to `2` on `Cluster/postgres-19` for high-availability database failover.',
-            'Add `nodeSelector` and toleration patches to pin GPU inference, storage, or display pods to dedicated nodes.',
-            'Configure `barmanObjectStore` on `Cluster/postgres-19` and set `spec.suspend` to `false` on `ScheduledBackup/postgres-19-nightly-backup`.',
-            'Patch `Gateway/lan-gateway` with TLS listeners and custom domain `HTTPRoute` rules.',
-          ],
         },
       ],
       relatedPages: [
@@ -553,27 +393,18 @@ kubectl get externalsecrets -A`,
       sections: [
         {
           id: 'verify-flux-and-pods',
-          title: 'Verify Flux Reconciliation and Pods',
-          lead: 'Confirm that Flux CD reconciled all Kustomizations and that every core pod reports Ready.',
+          title: 'Confirm Cluster Readiness',
+          lead: 'Verify that bootstrap finished cleanly in the Setup Wizard and Operator Console before sending your first Discord turn.',
           paragraphs: [
-            'Run the three verification commands below from your cluster host. Resolve any failing `ExternalSecret` or `CrashLoopBackOff` pod before testing Discord interaction.',
+            'Once you merge the Setup Wizard’s bootstrap pull request and configure an engine, Flux CD reconciles your cluster automatically. Check the Setup Wizard Ready view (`/setup`) and open the Operator Console (`/console/`) to confirm your bot is online.',
+            'If a card stays pending or the console does not load after a few minutes, see **Troubleshooting & Recovery** for `flux` and `kubectl` health checks.',
           ],
           steps: [
-            'Check that all Flux Kustomizations report `Ready=True`.',
-            'Check that all `ExternalSecret` resources report `SecretSynced`.',
-            'Check that PostgreSQL, NATS JetStream, Restate, and the ingress and worker pods report `Running` and `Ready`.',
-          ],
-          codeSnippets: [
-            {
-              language: 'bash',
-              caption: 'Check Flux reconciliation, secrets, and pod health',
-              code: `flux get kustomizations -A
-kubectl get externalsecrets -A
-kubectl get pods -A`,
-            },
+            'Confirm the Setup Wizard (`/setup`) shows Discord, your `aerial-config` repository, and your active engine connected.',
+            'Open the Operator Console (`/console/`) and confirm the cluster status indicator is healthy.',
           ],
           checkpoint:
-            'Every Flux Kustomization reports `Ready=True`, every `ExternalSecret` reports `SecretSynced`, and all core pods report `Running` and `Ready`.',
+            'The Setup Wizard shows all core integrations connected and `/console/` loads cleanly.',
         },
         {
           id: 'first-discord-turn',
