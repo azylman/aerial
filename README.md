@@ -99,7 +99,7 @@ Aerial glues together proven, self-hosted open-source infrastructure rather than
 | **Cluster & Delivery** | **k3s**, **NGINX Gateway Fabric** (Kubernetes Gateway API), **Tailscale Funnel**, **Flux**, `git-sync`, **Lima** / **WSL2** (desktop VMs) |
 | **State & Messaging** | **CloudNativePG** (**PostgreSQL 19** + `pgvector`), **Atlas** (declarative migrations), **Restate** (durable execution), **NATS JetStream** |
 | **Software Factory & CI** | **Vikunja** (dependency-aware task graph), **Bazel** (remote-cached builds), **GitHub Actions**, **roborev** (automated diff review) |
-| **Secrets & Isolation** | **Infisical**, **External Secrets Operator**, Kubernetes `ServiceAccount` RBAC (`SubjectAccessReview`), **NetworkPolicies** |
+| **Secrets & Isolation** | **Infisical**, **CNCF External Secrets Operator**, **Kubernetes** (`ServiceAccount` RBAC / `SubjectAccessReview`, `NetworkPolicy`) |
 | **Observability** | **VictoriaMetrics**, **VictoriaLogs**, **VictoriaTraces**, **OpenTelemetry Collector**, **Fluent Bit**, **Perses** |
 | **Agent Tools** | **Kernel** (sandboxed headful Chromium with live view), **Twilio + Gemini Live** (phone & SMS), **Stripe Link** (one-time virtual cards), **1Password CLI** (agent credential handoff) |
 
