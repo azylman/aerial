@@ -6,6 +6,7 @@
   boot.extraModprobeConfig = "options snd_hda_intel power_save=0 power_save_controller=N\n";
 
   systemd.services."getty@tty1".enable = false;
+  systemd.services."autovt@tty1".enable = false;
 
   hardware.bluetooth = {
     enable = true;

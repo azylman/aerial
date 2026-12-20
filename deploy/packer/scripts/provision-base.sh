@@ -86,7 +86,7 @@ EOF
   }
   while IFS= read -r flux_img; do [[ -n "${flux_img}" ]] && pull_image "${flux_img}"; done < <(awk '/^[[:space:]]*image:[[:space:]]+/ { gsub(/["'\'']/, "", $2); print $2 }' /opt/aerial/bootstrap/flux-install.yaml | sort -u)
   # Harness images are multi-arch (linux/amd64 + linux/arm64); crictl pulls the guest's native architecture via CRI so discard_unpacked_layers applies.
-  for name in aerial-harness-agy aerial-harness-claude aerial-harness-codex aerial-harness-muse; do pull_image "ghcr.io/azylman/${name}:latest"; done
+  for name in aerial-setup-wizard aerial-harness-agy aerial-harness-claude aerial-harness-codex aerial-harness-muse; do pull_image "ghcr.io/azylman/${name}:latest"; done
   listed_images="$(/usr/local/bin/k3s ctr -a "${ctr_sock}" -n k8s.io images ls -q)"
   for name in "${pulled_images[@]}"; do grep -Fqx "${name}" <<<"${listed_images}" || { echo "[aerial-packer] ERROR: missing ${name}" >&2; return 1; }; done
   kill "${containerd_pid}" && wait "${containerd_pid}" || true; containerd_pid=""

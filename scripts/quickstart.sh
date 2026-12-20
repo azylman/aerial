@@ -9,7 +9,7 @@ containerd discard_unpacked_layers, Flux CLI, and the Setup Wizard on :30090.
 EOF
 }
 
-for a in "$@"; do case "$a" in -h|--help) usage; exit 0;; --web) ;; esac; done
+for a in "$@"; do case "$a" in -h|--help) usage; exit 0;; esac; done
 KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}"; export KUBECONFIG
 AERIAL_SYSCTL_DIR="${AERIAL_SYSCTL_DIR:-/etc/sysctl.d}"; AERIAL_K3S_AGENT_DIR="${AERIAL_K3S_AGENT_DIR:-/var/lib/rancher/k3s/agent}"
 AERIAL_DATA_DIR="${AERIAL_DATA_DIR:-/var/lib/aerial}"; AERIAL_MEMINFO_PATH="${AERIAL_MEMINFO_PATH:-/proc/meminfo}"; AERIAL_DISK_CHECK_PATH="${AERIAL_DISK_CHECK_PATH:-}"
@@ -26,7 +26,7 @@ check_k3s_version() {
   local raw ver; raw="$(k3s --version 2>/dev/null || true)"
   ver="$(printf '%s\n' "$raw" | awk 'NR==1 { gsub(/^v/, "", $3); split($3, a, /[.+-]/); if (a[1] ~ /^[0-9]+$/ && a[2] ~ /^[0-9]+$/) printf "%s.%s", a[1], a[2] }')"
   if [[ ! "$ver" =~ ^[0-9]+\.[0-9]+$ ]] || [[ "$(printf '1.35\n%s\n' "$ver" | sort -V | head -n1)" != "1.35" ]]; then
-    echo "ERROR: k3s ${ver:-unknown} is unsupported; ImageVolume requires k3s >= 1.35. Upgrade while preserving your install flags (quickstart: 'curl -sfL https://get.k3s.io | sh -s - --disable traefik --write-kubeconfig \"${KUBECONFIG}\" --write-kubeconfig-mode 600') and re-run." >&2; exit 1
+    echo "ERROR: k3s ${ver:-unknown} is unsupported; ImageVolume requires k3s >= 1.35. Upgrade while preserving your install flags (quickstart: 'curl -sfL https://get.k3s.io | sh -s - --disable traefik --disable servicelb --disable helm-controller --write-kubeconfig \"${KUBECONFIG}\" --write-kubeconfig-mode 600') and re-run." >&2; exit 1
   fi
 }
 preflight_checks() {
@@ -36,12 +36,12 @@ preflight_checks() {
   case "$arch" in x86_64|amd64|aarch64|arm64) ;; *) echo "ERROR: Unsupported architecture: ${arch}. Supported: x86_64/amd64, aarch64/arm64." >&2; exit 1 ;; esac
   if [ -r "$AERIAL_MEMINFO_PATH" ]; then
     mem_kb="$(awk '/^MemTotal:/ { print $2; exit }' "$AERIAL_MEMINFO_PATH" || true)"
-    [[ "$mem_kb" =~ ^[0-9]+$ ]] && [ "$mem_kb" -lt 4194304 ] && echo "WARN: Detected <4 GiB RAM (${mem_kb} KiB); Aerial recommends >=4 GiB." >&2
+    [[ "$mem_kb" =~ ^[0-9]+$ ]] && [ "$mem_kb" -lt 8388608 ] && echo "WARN: Detected <8 GiB RAM (${mem_kb} KiB); Aerial recommends >=8 GiB." >&2
   fi
   disk_path="${AERIAL_DISK_CHECK_PATH:-$([ -d /var/lib ] && echo /var/lib || echo /)}"
   if command -v df >/dev/null 2>&1; then
     avail_kb="$(df -Pk "$disk_path" 2>/dev/null | awk 'NR==2 { print $4; exit }' || true)"
-    [[ "$avail_kb" =~ ^[0-9]+$ ]] && [ "$avail_kb" -lt 15728640 ] && echo "WARN: Detected <15 GiB free on ${disk_path} (${avail_kb} KiB); Aerial recommends >=15 GiB." >&2
+    [[ "$avail_kb" =~ ^[0-9]+$ ]] && [ "$avail_kb" -lt 31457280 ] && echo "WARN: Detected <30 GiB free on ${disk_path} (${avail_kb} KiB); Aerial recommends >=30 GiB." >&2
   fi
   if command -v k3s >/dev/null 2>&1; then check_k3s_version; fi
 }
@@ -60,7 +60,7 @@ ensure_kubeconfig_readable() { if [ "$(id -u)" -ne 0 ] && [ -e "$KUBECONFIG" ] &
 install_k3s_if_missing() {
   if ! command -v k3s >/dev/null 2>&1; then
     echo "k3s not found. Installing single-node k3s..."; mkdir -p "$(dirname "$KUBECONFIG")"
-    curl -sfL "https://get.k3s.io" | sh -s - --disable traefik --write-kubeconfig "$KUBECONFIG" --write-kubeconfig-mode 600
+    curl -sfL "https://get.k3s.io" | sh -s - --disable traefik --disable servicelb --disable helm-controller --write-kubeconfig "$KUBECONFIG" --write-kubeconfig-mode 600
     check_k3s_version; ensure_kubeconfig_readable; echo "Waiting for k3s API server readiness..."; k3s_ready=0
     for ((i=1; i<=30; i++)); do kubectl get namespace default >/dev/null 2>&1 && { k3s_ready=1; break; }; sleep 1; done
     [ "$k3s_ready" -eq 1 ] || { echo "ERROR: Timed out waiting for k3s API server to become ready" >&2; exit 1; }
@@ -77,21 +77,20 @@ install_flux_and_dirs() {
 SCRIPT_SRC="${BASH_SOURCE[0]:-}"; LOCAL_BOOTSTRAP_DIR=""
 [ -n "$SCRIPT_SRC" ] && [ -d "$(cd "$(dirname "$SCRIPT_SRC")" && pwd)/../k8s/bootstrap" ] && LOCAL_BOOTSTRAP_DIR="$(cd "$(dirname "$SCRIPT_SRC")" && pwd)/../k8s/bootstrap"
 BOOTSTRAP_REF="${AERIAL_BOOTSTRAP_MANIFESTS:-${LOCAL_BOOTSTRAP_DIR:-https://raw.githubusercontent.com/azylman/aerial/main/k8s/bootstrap/setup-wizard.yaml}}"
+PREBOOT_FLUX_REF="${AERIAL_PREBOOT_FLUX_MANIFEST:-}"
+[ -z "$PREBOOT_FLUX_REF" ] && [ -d "$BOOTSTRAP_REF" ] && [ -f "${BOOTSTRAP_REF}/preboot-flux.yaml" ] && PREBOOT_FLUX_REF="${BOOTSTRAP_REF}/preboot-flux.yaml"
+[ -z "$PREBOOT_FLUX_REF" ] && [ -z "${AERIAL_BOOTSTRAP_MANIFESTS:-}" ] && PREBOOT_FLUX_REF="https://raw.githubusercontent.com/azylman/aerial/main/k8s/bootstrap/preboot-flux.yaml"
 preflight_checks; apply_host_tuning; install_k3s_if_missing; install_flux_and_dirs; flux install
 echo "Deploying First-Boot Setup Wizard from $BOOTSTRAP_REF..."
 if [ -d "$BOOTSTRAP_REF" ]; then kubectl apply -k "$BOOTSTRAP_REF"; else kubectl apply -f "$BOOTSTRAP_REF"; fi
+if [ -n "$PREBOOT_FLUX_REF" ] && ! kubectl -n flux-system get kustomization aerial-infra >/dev/null 2>&1; then
+  echo "Applying preboot Flux manifests from $PREBOOT_FLUX_REF..."; kubectl wait --for=condition=Established crd/gitrepositories.source.toolkit.fluxcd.io crd/kustomizations.kustomize.toolkit.fluxcd.io --timeout=120s; kubectl apply --server-side -f "$PREBOOT_FLUX_REF"
+fi
 kubectl rollout status deployment/setup-wizard -n default --timeout="${AERIAL_WAIT_TIMEOUT:-5m}"
-is_private_or_cgnat_ipv4() {
-  printf '%s\n' "$1" | awk '$0 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ { split($0, o, "."); a = o[1]+0; b = o[2]+0; if (a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168) || (a == 100 && b >= 64 && b <= 127)) { print $0; exit } }'
-}
+is_private_or_cgnat_ipv4() { printf '%s\n' "$1" | awk '$0 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ { split($0, o, "."); a = o[1]+0; b = o[2]+0; if (a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168) || (a == 100 && b >= 64 && b <= 127)) { print $0; exit } }'; }
 lan_ip=""
-if command -v ip >/dev/null 2>&1; then
-  route_ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1; i<=NF; i++) if ($i == "src") { print $(i+1); exit }}' || true)"
-  [ -n "$route_ip" ] && lan_ip="$(is_private_or_cgnat_ipv4 "$route_ip" || true)"
-fi
-if [ -z "$lan_ip" ] && command -v hostname >/dev/null 2>&1; then
-  lan_ip="$(hostname -I 2>/dev/null | awk '{ for (i=1; i<=NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && $i !~ /^10\.42\./ && $i !~ /^172\.17\./) { split($i, o, "."); a = o[1]+0; b = o[2]+0; if (a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168) || (a == 100 && b >= 64 && b <= 127)) { print $i; exit } } }' || true)"
-fi
+if command -v ip >/dev/null 2>&1; then route_ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1; i<=NF; i++) if ($i == "src") { print $(i+1); exit }}' || true)"; [ -n "$route_ip" ] && lan_ip="$(is_private_or_cgnat_ipv4 "$route_ip" || true)"; fi
+if [ -z "$lan_ip" ] && command -v hostname >/dev/null 2>&1; then lan_ip="$(hostname -I 2>/dev/null | awk '{ for (i=1; i<=NF; i++) if ($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ && $i !~ /^10\.42\./ && $i !~ /^172\.17\./) { split($i, o, "."); a = o[1]+0; b = o[2]+0; if (a == 10 || (a == 172 && b >= 16 && b <= 31) || (a == 192 && b == 168) || (a == 100 && b >= 64 && b <= 127)) { print $i; exit } } }' || true)"; fi
 ssh_user="${SUDO_USER:-${USER:-$(id -un 2>/dev/null || echo ubuntu)}}"
 if [ -n "$lan_ip" ]; then
   printf 'Setup Wizard is ready. Open http://%s:30090/\n  (or http://localhost:30090/ if running locally)\n  SSH tunnel (use your SSH host/IP): ssh -L 30090:127.0.0.1:30090 %s@<host> (then http://localhost:30090/)\n  Fallback for firewalled cloud VMs: kubectl port-forward -n default svc/setup-wizard 8090:8090 (then http://localhost:8090/)\n' "$lan_ip" "$ssh_user"
