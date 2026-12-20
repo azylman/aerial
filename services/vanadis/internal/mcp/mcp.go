@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	restatesdk "github.com/restatedev/sdk-go"
@@ -34,7 +35,8 @@ const (
 	statusPending   = "pending"
 	statusCompleted = "completed"
 
-	defaultAgent = "aerial"
+	defaultAgent           = "aerial"
+	maxVerdictSummaryRunes = 4000
 )
 
 // ServerInstructions is sent on initialize so clients that defer tool schemas
@@ -763,6 +765,9 @@ func (h *Handler) handleMCPCompleteChunk(ctx context.Context, args MCPCompleteCh
 	summary := strings.TrimSpace(args.Summary)
 	if chunkID == "" || dispatchID == "" || summary == "" {
 		return MCPCompleteChunkOutput{}, oops.In(errDomain).Errorf("%w: chunk_id, dispatch_id and summary are required", model.ErrInvalidBuildInput)
+	}
+	if utf8.RuneCountInString(summary) > maxVerdictSummaryRunes {
+		return MCPCompleteChunkOutput{}, oops.In(errDomain).Errorf("%w: summary exceeds %d characters", model.ErrInvalidBuildInput, maxVerdictSummaryRunes)
 	}
 	var caller k8sauth.CallerIdentity
 	if h.authEnabled() {
