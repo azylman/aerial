@@ -183,7 +183,6 @@ type Deps struct {
 	GitHubAppInstallationID int64
 	GitHubAppPrivateKeyPEM  string
 	GatewayPort             string
-	ImageRegistry           string
 	HTTPClient              *http.Client
 	LookupFunnelHost        func(ctx context.Context, host string) ([]string, error)
 	Now                     func() time.Time

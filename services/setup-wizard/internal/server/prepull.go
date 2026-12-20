@@ -15,7 +15,7 @@ type prepullTarget struct {
 // First-party Go addon images (aerial-bsky-mcp, aerial-prospera) are small
 // distroless images without /bin/sh, so PrepullImage's `sh -c "exit 0"` command
 // would fail with BackoffLimitExceeded.
-func buildAddonPrepullAllowlist(_ string) map[string]prepullTarget {
+func buildAddonPrepullAllowlist() map[string]prepullTarget {
 	return map[string]prepullTarget{
 		addonGoogle: {
 			jobName: "prepull-google-mcp",
@@ -37,7 +37,7 @@ func (s *Server) handlePrepullAddons(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	allowlist := buildAddonPrepullAllowlist("")
+	allowlist := buildAddonPrepullAllowlist()
 	triggered := make([]string, 0, len(req.Addons))
 	seen := make(map[string]struct{}, len(req.Addons))
 	for _, raw := range req.Addons {

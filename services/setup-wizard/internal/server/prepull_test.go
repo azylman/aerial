@@ -78,23 +78,4 @@ func TestServer_PrepullAddons(t *testing.T) {
 		s.Handler().ServeHTTP(rec, req)
 		require.Equal(t, http.StatusBadRequest, rec.Code)
 	})
-
-	t.Run("skips distroless first-party addons even when ImageRegistry override is configured", func(t *testing.T) {
-		t.Parallel()
-		k8s := &fakeK8s{}
-		s := NewServer(Deps{
-			K8s:           k8s,
-			ImageRegistry: "  ghcr.io/myfork/  ",
-		})
-
-		rec := httptest.NewRecorder()
-		s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/addons/prepull", map[string]any{
-			"addons": []string{"google", "tailscale-funnel", "bluesky", "twilio"},
-		}))
-		require.Equal(t, http.StatusOK, rec.Code)
-		assert.Equal(t, [][2]string{
-			{"prepull-google-mcp", "ghcr.io/taylorwilsdon/google_workspace_mcp:2.2.1"},
-			{"prepull-tailscale-funnel", "ghcr.io/tailscale/tailscale:v1.106.4"},
-		}, k8s.prepullCalls)
-	})
 }
