@@ -276,22 +276,28 @@ func RunApp(ctx context.Context, cfgSrc *httpkit.Reloadable[config.Config]) erro
 		}
 	}()
 
-	// Background Restate deployment registration and startup sweep
-	go func() {
-		regCtx, regCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		defer regCancel()
-		if regErr := restatekit.RegisterDeployment(regCtx, nil, cfg.RestateAdminURL, cfg.RestateAdvertiseURL); regErr != nil {
-			log.Printf("prospera: register restate deployment notice: %v", regErr)
-		}
-		if sweepErr := SweepUnfinishedReports(regCtx, nil, st, cfg.RestateIngressURL); sweepErr != nil {
-			log.Printf("prospera: sweep unfinished reports notice: %v", sweepErr)
-		}
-	}()
-
 	workerCtx, workerCancel := context.WithCancel(ctx)
 	defer workerCancel()
 
 	var wg sync.WaitGroup
+	// Background Restate deployment registration (retrying until Restate is ready or shutdown) and startup sweep.
+	wg.Go(func() {
+		if regErr := restatekit.RegisterDeploymentWithRetry(workerCtx, nil, cfg.RestateAdminURL, cfg.RestateAdvertiseURL, restatekit.RegisterRetryOptions{
+			OnError: func(err error, nextBackoff time.Duration) {
+				log.Printf("prospera: register restate deployment notice (retrying in %s): %v", nextBackoff, err)
+			},
+		}); regErr != nil && !errors.Is(regErr, context.Canceled) {
+			log.Printf("prospera: register restate deployment stopped: %v", regErr)
+		}
+		if workerCtx.Err() != nil {
+			return
+		}
+		sweepCtx, sweepCancel := context.WithTimeout(workerCtx, 10*time.Second)
+		defer sweepCancel()
+		if sweepErr := SweepUnfinishedReports(sweepCtx, nil, st, cfg.RestateIngressURL); sweepErr != nil {
+			log.Printf("prospera: sweep unfinished reports notice: %v", sweepErr)
+		}
+	})
 	wg.Go(func() {
 		runTranscriptBatcher(workerCtx, sessionMgr, reporter)
 	})
