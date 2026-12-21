@@ -18,6 +18,7 @@ Stage side-effecting MCP calls as one-click Discord approval cards so an admin c
   - Live browser automation (`kernel-mcp`), where DOM, session, or checkout state can drift between staging and click.
   - Multi-step writes whose later arguments depend on unknown outputs from earlier writes (resolve read-only IDs before staging; if an intermediate write output is required, handle it in a normal turn or stage a single build workflow).
   - Nested `approvals` or `checklist` calls (blocked by `ServerPolicy`).
+  - FYI-only alerts (routine login/OAuth security notifications or informational updates with no concrete outbound action) — post them as plain FYIs instead.
   - Non-admin users in shared channels: button clicks are gated to `admin_users`, so never stage a card expecting a non-admin to click it.
 
 ## 2. Pre-Stage Preparation (Zero-LLM Execution Guarantee)
@@ -48,7 +49,7 @@ Stage side-effecting MCP calls as one-click Discord approval cards so an admin c
   - `none` (default): keep the card quiet and status-only—use for pure side effects (sending emails, toggling devices, mutating tasks).
   - `raw`: post redacted tool output verbatim (chunked, replying directly to the approval card) on success—use for logs or verbatim text queries.
   - `summarize`: summarize structured MCP output concisely via the LLM service and reply directly to the approval card on success (falls back to redacted raw output if summarization fails)—use for structured queries meant for humans.
-- **`ttl_seconds`**: optional expiration in seconds (`0` = no expiry, max `604800` / 7 days). Set a bounded TTL (for example `3600`–`86400`) on time-sensitive actions so stale cards auto-disable.
+- **`ttl_seconds`**: optional expiration in seconds (defaults to `86400` / 24h when omitted, max `604800` / 7 days; negative values and values above `604800` are rejected). Set a shorter bounded TTL (for example `14400`–`21600` / 4–6h) for ephemeral social replies so unanswered drafts auto-expire quietly.
 - **No raw secrets**: Never put API keys, tokens, or credentials in `title`, `summary`, or `options`; outbound card text is redacted and cluster auth is injected host-side at execution time.
 
 ### Example `stage_approval` Call

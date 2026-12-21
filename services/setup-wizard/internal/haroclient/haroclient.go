@@ -170,6 +170,7 @@ func BuildInboxCalendarHeartbeatPrompt(opts GoogleHeartbeatOptions) string {
 	b.WriteString("\n## Actionability & Approval Policy\n")
 	b.WriteString("- For future time-sensitive follow-ups, autonomously schedule a one-shot reminder via `scheduler/schedule_once` (always checking `scheduler/list_schedules` first to avoid duplicates).\n")
 	b.WriteString("- For any side-effecting resolution (sending external comms, modifying events, replying to emails), stage a concrete `approvals/stage_approval` card with specific concrete buttons plus `Dismiss` (`actions: []`), a deterministic `idempotency_key`, bounded `ttl_seconds`, and the verbatim proposed message body.\n")
+	b.WriteString("- Post routine FYI alerts (such as login/OAuth security notices or informational emails with no recommended outbound write) as plain FYIs rather than staging persistent approval cards.\n")
 
 	return b.String()
 }
@@ -202,7 +203,7 @@ func localizeTimezoneLine(tz string) string {
 }
 
 // BuildMorningBriefPrompt renders a generic, zero-PII daily morning briefing
-// prompt summarizing priority mail, today's calendar, and open tasks/approvals.
+// prompt summarizing priority mail, today's calendar, and open tasks.
 func BuildMorningBriefPrompt(opts MorningBriefOptions) string {
 	var b strings.Builder
 	if name := strings.TrimSpace(opts.AssistantName); name != "" {
@@ -218,7 +219,7 @@ func BuildMorningBriefPrompt(opts MorningBriefOptions) string {
 	b.WriteString("\n## What to Include\n")
 	b.WriteString("1. **Overnight arrivals**: Check all configured Google accounts (the default account plus any additional connected accounts noted in identity rules or `coven` memory) for overnight arrivals since 10:00 PM local time, ignoring routine receipts, marketing, newsletters, and recruiting. Dedicated schedules own stalled threads, renewals, delivery exceptions, and 14-day trip prep; do not duplicate them here. Inspect the full thread including Sent messages via `get_gmail_thread_content`, preserve read/unread state, and name any unreadable mailbox or calendar.\n")
 	b.WriteString("2. **Today's schedule & transitions**: Summarize today's events, flagging overlaps, tentative holds as potential conflicts, DST shifts, tight travel buffers, and destination timezones for travel legs today.\n")
-	b.WriteString("3. **Tasks & pending approvals**: Surface due or overdue Google Tasks and pending `approvals/list_approvals` cards.\n")
+	b.WriteString("3. **Tasks**: Surface Google Tasks due today or overdue within the last 14 days (skip stale tasks overdue more than 14 days).\n")
 
 	b.WriteString("\n## Formatting & Timezone\n")
 	b.WriteString(localizeTimezoneLine(opts.Timezone))
@@ -228,7 +229,7 @@ func BuildMorningBriefPrompt(opts MorningBriefOptions) string {
 }
 
 // BuildWeekAheadPrompt renders a generic, zero-PII Sunday evening Week Ahead
-// planning prompt covering the next 7 days of calendar and open tasks/approvals.
+// planning prompt covering the next 7 days of calendar and open tasks.
 func BuildWeekAheadPrompt(opts WeekAheadOptions) string {
 	return strings.TrimSpace(`
 Run a silent weekly Week Ahead planning check. Stay completely silent if nothing needs prep.
@@ -240,7 +241,7 @@ Run a silent weekly Week Ahead planning check. Stay completely silent if nothing
 
 ## What to Scan
 - **Next 7 days of Google Calendar**: Flag conflicts, tentative holds, DST transitions, tight travel buffers, and out-of-town blocks. Name any unreadable calendar.
-- **Tasks, schedules, memory & approvals**: Review due Google Tasks, active schedules, relevant memory, and pending `+"`approvals/list_approvals`"+` cards.
+- **Tasks, schedules & memory**: Review Google Tasks due in the next 7 days or overdue within the last 14 days (skip stale tasks overdue more than 14 days), active schedules, and relevant memory.
 
 ## Formatting & Timezone
 `) + "\n" + localizeTimezoneLine(opts.Timezone) + "- If anything needs prep, output one scannable day-by-day plan with at most 3 top highlights.\n"
@@ -417,7 +418,7 @@ func BuildSocialWatchPrompts(source, alias, handle string) map[string]string {
 
 	interactivePrompt := func(eventLabel string) string {
 		return fmt.Sprintf(
-			"An incoming %s %s arrived for account %q (%s). Quote the incoming post verbatim, draft a concise suggested reply, and stage an `approvals/stage_approval` card with a Send Reply button plus Dismiss. Never auto-post without explicit user approval.",
+			"An incoming %s %s arrived for account %q (%s). Quote the incoming post verbatim, draft a concise suggested reply, and stage an `approvals/stage_approval` card with `ttl_seconds: 21600` (6 hours) and a Send Reply button plus Dismiss. Never auto-post without explicit user approval.",
 			src, eventLabel, acct, display,
 		)
 	}

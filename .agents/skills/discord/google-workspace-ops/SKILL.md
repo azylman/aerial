@@ -20,6 +20,7 @@ Operational guardrails for Gmail, Google Calendar, and Google Tasks via the `goo
 - **Transactional > Promotional Filtering**: Prioritize transactional mail over promotional/marketing mail, with explicit carve-outs for financial alerts (fraud, billing failures, statements, tax notices) and delivery/travel updates (shipping exceptions, carrier holds, itinerary changes).
 - **Uncertain Send Timeout**: If `send_gmail_message` times out or returns an ambiguous transport error, search `in:sent` (`search_gmail_messages`) before retrying so you never send a duplicate email.
 - **Approval-Gated Outbound Sends**: Stage all outbound sends (`send_gmail_message`) via `approvals` (`stage_approval`) unless the user explicitly instructed an immediate send in the current turn. Include the sending account, `To`/`Cc`/`Bcc`, `Subject`, and full message body in the card's top-level `summary`.
+- **FYI-Only Alerts Stay Plain Text**: Surface routine informational or login/OAuth security alerts that have no concrete recommended outbound write as plain FYIs rather than staging persistent approval cards.
 
 ## 2. Google Calendar Operations
 
