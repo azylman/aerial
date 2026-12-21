@@ -565,7 +565,7 @@ func TestBuildObject_OnDispatchOutcome_CIFixupTurnEnded(t *testing.T) {
 		openPR    = `{"state":"open","merged":false,"head":{"sha":"abcdef1234567"}}`
 		movedPR   = `{"state":"open","merged":false,"head":{"sha":"fedcba7654321"}}`
 		pauseMsg  = "🛑 [aerial#42] CI fix-up turn ended without pushing a fix, recording an override, or calling fail_chunk. Chunk paused for a decision."
-		buildWake = "[VANADIS BUILD FAILED]\nBuild ID: b1\nObjective: Fix CI\n\nBuild encountered failures.\nChunk 1 failed: ci_remediation_no_outcome [c1]"
+		buildWake = "[VANADIS BUILD FAILED]\nBuild encountered failures.\nChunk 1 failed: ci_remediation_no_outcome [c1]"
 	)
 	initialID := executor.CIRemediationDispatchID("c1", head, 2)
 	resumeID := executor.CIRemediationResumeDispatchID("c1", head, 2)
@@ -650,7 +650,7 @@ func TestBuildObject_OnDispatchOutcome_ConflictTurnEnded(t *testing.T) {
 		openPR    = `{"state":"open","merged":false,"head":{"sha":"abcdef1234567"}}`
 		movedPR   = `{"state":"open","merged":false,"head":{"sha":"fedcba7654321"}}`
 		pauseMsg  = "🛑 [aerial#42] Conflict remediation turn ended without pushing a new commit or calling fail_chunk. Chunk paused for a decision."
-		buildWake = "[VANADIS BUILD FAILED]\nBuild ID: b1\nObjective: Resolve conflict\n\nBuild encountered failures.\nChunk 1 failed: conflict_remediation_no_outcome [c1]"
+		buildWake = "[VANADIS BUILD FAILED]\nBuild encountered failures.\nChunk 1 failed: conflict_remediation_no_outcome [c1]"
 	)
 	initialID := executor.ConflictRemediationDispatchID("c1", head)
 	resumeID := executor.ConflictRemediationResumeDispatchID("c1", head)

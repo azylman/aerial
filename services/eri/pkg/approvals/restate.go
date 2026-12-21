@@ -14,6 +14,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/agent"
 	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/eri/pkg/delivery"
 )
@@ -72,50 +73,59 @@ type ExecuteRequest struct {
 // threadWakeEnqueueRequest matches queue.ThreadEnqueueRequest's JSON wire contract
 // for one-way ObjectSend calls to ThreadSession/<channel_id>/Enqueue.
 type threadWakeEnqueueRequest struct {
-	Prompt    string `json:"prompt,omitempty"`
-	ChannelID string `json:"channel_id,omitempty"`
-	Title     string `json:"title,omitempty"`
-	MessageID string `json:"message_id,omitempty"`
+	Prompt        string `json:"prompt,omitempty"`
+	PromptContext string `json:"prompt_context,omitempty"`
+	ChannelID     string `json:"channel_id,omitempty"`
+	Title         string `json:"title,omitempty"`
+	MessageID     string `json:"message_id,omitempty"`
 }
 
 func approvalWakeMessageID(approvalID string) string {
 	return "approval-wake-" + strings.TrimSpace(approvalID)
 }
 
-func buildApprovalWakePrompt(title, chosenLabel, decidedBy, wakePrompt string, results []ActionResult) string {
-	var b strings.Builder
-	b.WriteString("[APPROVAL SELECTED]\n")
+func buildApprovalWakePrompt(title, chosenLabel, decidedBy, wakePrompt string, results []ActionResult) (prompt, promptContext string) {
+	var pb strings.Builder
 	if t := strings.TrimSpace(delivery.RedactOutbound(title)); t != "" {
-		fmt.Fprintf(&b, "Approval: %s\n", t)
+		fmt.Fprintf(&pb, "Approval: %s\n", t)
 	}
-	if l := strings.TrimSpace(delivery.RedactOutbound(chosenLabel)); l != "" {
-		fmt.Fprintf(&b, "Choice: %s\n", l)
+	if wp := strings.TrimSpace(delivery.RedactOutbound(wakePrompt)); wp != "" {
+		if pb.Len() > 0 {
+			pb.WriteByte('\n')
+		}
+		pb.WriteString(wp)
 	}
-	if d := strings.TrimSpace(delivery.RedactOutbound(decidedBy)); d != "" {
-		fmt.Fprintf(&b, "Decided by: %s\n", d)
+
+	cleanCtx := func(s string) string {
+		return sanitizer.SanitizePromptTags(strings.TrimSpace(delivery.RedactOutbound(s)))
+	}
+
+	var cb strings.Builder
+	cb.WriteString("[APPROVAL SELECTED]\n")
+	if l := cleanCtx(chosenLabel); l != "" {
+		fmt.Fprintf(&cb, "Choice: %s\n", l)
+	}
+	if d := cleanCtx(decidedBy); d != "" {
+		fmt.Fprintf(&cb, "Decided by: %s\n", d)
 	}
 	if len(results) > 0 {
-		b.WriteString("Action results:\n")
+		cb.WriteString("Action results:\n")
 		for _, r := range results {
 			status := "ok"
 			if !r.OK {
 				status = "error"
 			}
-			line := fmt.Sprintf("- %s.%s (%s)", r.Server, r.Tool, status)
-			if out := strings.TrimSpace(delivery.RedactOutbound(r.Output)); out != "" {
+			line := fmt.Sprintf("- %s.%s (%s)", sanitizer.SanitizePromptTags(r.Server), sanitizer.SanitizePromptTags(r.Tool), status)
+			if out := cleanCtx(r.Output); out != "" {
 				line += ": " + strutil.TruncateRunes(out, 500)
-			} else if errMsg := strings.TrimSpace(delivery.RedactOutbound(r.Error)); errMsg != "" {
+			} else if errMsg := cleanCtx(r.Error); errMsg != "" {
 				line += ": " + strutil.TruncateRunes(errMsg, 500)
 			}
-			b.WriteString(line)
-			b.WriteByte('\n')
+			cb.WriteString(line)
+			cb.WriteByte('\n')
 		}
 	}
-	if wp := strings.TrimSpace(delivery.RedactOutbound(wakePrompt)); wp != "" {
-		b.WriteByte('\n')
-		b.WriteString(wp)
-	}
-	return strings.TrimSpace(b.String())
+	return strings.TrimSpace(pb.String()), strings.TrimSpace(cb.String())
 }
 
 // SyncCardRequest is sent by ApprovalObject to ApprovalExecutor.SyncCard to post or edit a Discord card.
@@ -415,11 +425,13 @@ func (o *ApprovalObject) completeWithoutActions(ctx restate.ObjectContext, st ap
 		})
 	}
 	if wakePrompt != "" && strings.TrimSpace(st.ChannelID) != "" {
+		prompt, promptCtx := buildApprovalWakePrompt(st.Title, st.ChosenLabel, st.DecidedBy, wakePrompt, nil)
 		restate.ObjectSend(ctx, eriwire.ThreadSessionServiceName(st.Agent), st.ChannelID, "Enqueue").Send(threadWakeEnqueueRequest{
-			Prompt:    buildApprovalWakePrompt(st.Title, st.ChosenLabel, st.DecidedBy, wakePrompt, nil),
-			ChannelID: st.ChannelID,
-			Title:     st.Title,
-			MessageID: approvalWakeMessageID(st.ID),
+			Prompt:        prompt,
+			PromptContext: promptCtx,
+			ChannelID:     st.ChannelID,
+			Title:         st.Title,
+			MessageID:     approvalWakeMessageID(st.ID),
 		})
 	}
 	return st.toApproval(), nil

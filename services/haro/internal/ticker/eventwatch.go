@@ -108,32 +108,35 @@ func (w *HaroEventWatch) Fire(ctx restate.ObjectContext, req EventWatchFireReque
 		}
 		prompt := model.FormatEventTriggerPrompt(req.ContextHeader, loaded.Prompt)
 		prefs := loadProactivePrefs(stepCtx, w.db, loaded.Agent, loaded.ID, req.Title)
-		prompt = model.InjectProactiveContext(prompt, prefs, loaded.WatchState)
 		msgID := uuid.NewSHA1(uuid.NameSpaceOID, []byte("event_watch:"+strings.TrimSpace(loaded.ID)+":"+strings.TrimSpace(req.EventID))).String()
 		start := time.Now()
 		var dispErr error
 		if loaded.Silent {
+			promptCtx := model.BuildSilentContextForProfile(loaded.ChannelID, strutil.FirstNonEmpty(req.Title, "Event Watch"), loaded.ToolProfile, prefs, loaded.WatchState)
 			_, dispErr = dispatch.TraceFire(stepCtx, model.ScheduleTypeEventWatch, loaded.ID, func(dispCtx context.Context) (eriwire.DispatchEnqueueResponse, error) {
 				return w.dispatcher.Dispatch(dispCtx, eriwire.BrainDispatchRequest{
-					ID:          msgID,
-					Source:      model.ScheduleTypeEventWatch,
-					SessionID:   "",
-					TargetID:    strings.TrimSpace(loaded.ChannelID),
-					ToolProfile: loaded.ToolProfile,
-					Prompt:      model.BuildSilentPromptForProfile(loaded.ChannelID, strutil.FirstNonEmpty(req.Title, "Event Watch"), prompt, loaded.ToolProfile),
-					Effort:      loaded.Effort,
-					Agent:       loaded.Agent,
+					ID:            msgID,
+					Source:        model.ScheduleTypeEventWatch,
+					SessionID:     "",
+					TargetID:      strings.TrimSpace(loaded.ChannelID),
+					ToolProfile:   loaded.ToolProfile,
+					Prompt:        prompt,
+					PromptContext: promptCtx,
+					Effort:        loaded.Effort,
+					Agent:         loaded.Agent,
 				})
 			})
 		} else {
+			promptCtx := model.FormatProactiveContext(prefs, loaded.WatchState)
 			_, dispErr = dispatch.TraceFire(stepCtx, model.ScheduleTypeEventWatch, loaded.ID, func(dispCtx context.Context) (dispatch.PromptDispatchResponse, error) {
 				return w.dispatcher.DispatchPrompt(dispCtx, dispatch.PromptDispatchRequest{
-					ChannelID: loaded.ChannelID,
-					Title:     req.Title,
-					MessageID: msgID,
-					Prompt:    prompt,
-					Effort:    loaded.Effort,
-					Agent:     loaded.Agent,
+					ChannelID:     loaded.ChannelID,
+					Title:         req.Title,
+					MessageID:     msgID,
+					Prompt:        prompt,
+					PromptContext: promptCtx,
+					Effort:        loaded.Effort,
+					Agent:         loaded.Agent,
 				})
 			})
 		}

@@ -231,6 +231,27 @@ func TestThreadCoordinator_Enqueue(t *testing.T) {
 	}
 }
 
+func TestThreadCoordinator_Enqueue_PromptContext(t *testing.T) {
+	t.Parallel()
+	const raw = "  <PROACTIVE_PREFERENCES>\n- [global] Quiet hours\n</PROACTIVE_PREFERENCES>  "
+	const want = "<PROACTIVE_PREFERENCES>\n- [global] Quiet hours\n</PROACTIVE_PREFERENCES>"
+	store := seedStore(t, nil, nil, "")
+	h := newCoordHarness(t, tcKey, tcInv, coordinatorState{})
+	resp, err := NewThreadCoordinator(store, nil, "aerial").Enqueue(h.sharedCtx(), ThreadEnqueueRequest{
+		Prompt:        "check backups",
+		PromptContext: raw,
+		MessageID:     "m-prompt-ctx",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, ThreadEnqueueResponse{Status: eriwire.StatusAccepted, ThreadID: tcKey, MessageID: "m-prompt-ctx"}, resp)
+	assert.Equal(t, []sentCall{threadSend(tcKey, HandlerAppend, AppendRequest{IDs: []string{"m-prompt-ctx"}}, 0)}, h.sends)
+	assertMessageRows(t, store, map[string]rowWant{"m-prompt-ctx": {status: db.StatusPending}})
+	m, getErr := store.GetMessage(context.Background(), "m-prompt-ctx")
+	require.NoError(t, getErr)
+	require.NotNil(t, m)
+	assert.Equal(t, want, m.PromptContext)
+}
+
 func TestThreadCoordinator_Enqueue_IngressWakeGating(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

@@ -617,7 +617,7 @@ func TestServer_HandleEntitiesMatch_IncludeMemoryOptIn(t *testing.T) {
 		},
 		{
 			name:            "IncludeMemoryTrueAuthorNameDoesNotBypassMemoryGate",
-			body:            `{"text":"Alice\nyeah do it","memory_query_text":"yeah do it","include_memory":true}`,
+			body:            `{"text":"alexander_h asks Alice\nyeah do it","memory_query_text":"yeah do it","include_memory":true}`,
 			wantOllamaCalls: 1,
 			wantContextSub:  "Alice (person): Lead engineer",
 			wantMemoryCount: 0,

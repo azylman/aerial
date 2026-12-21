@@ -115,7 +115,7 @@ func TestStore_MessageFlattenedFieldsRoundTrip(t *testing.T) {
 
 	msg := Message{
 		ID: "msg-meta-1", ThreadID: "thread-meta-1", GuildID: "guild-meta-1", AuthorID: "author-meta-1",
-		AuthorName: "Alice", Content: "Hey Aerial, check this out!", Summary: "Hey Aerial, check this out!", Status: StatusPending,
+		AuthorName: "Alice", Content: "Hey Aerial, check this out!", PromptContext: "<PROACTIVE_PREFERENCES>\n- [global] Quiet hours\n</PROACTIVE_PREFERENCES>", Summary: "Hey Aerial, check this out!", Status: StatusPending,
 		ChannelID: "chan-meta-1", ThreadName: "thread-meta-1",
 		AuthorGlobalName: "Alice In Wonderland", IsAdmin: true,
 		Mentions: []string{"aerial"}, MentionUserIDs: []string{"1000000000000000001"}, MentionRoleIDs: []string{"role-aerial"},
@@ -130,6 +130,7 @@ func TestStore_MessageFlattenedFieldsRoundTrip(t *testing.T) {
 	require.Equal(t, "chan-meta-1", fetched.ChannelID, "GetMessage ChannelID")
 	require.True(t, fetched.IsAdmin, "GetMessage IsAdmin")
 	assert.Equal(t, "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", fetched.Traceparent, "GetMessage Traceparent mismatch")
+	assert.Equal(t, "<PROACTIVE_PREFERENCES>\n- [global] Quiet hours\n</PROACTIVE_PREFERENCES>", fetched.PromptContext, "GetMessage PromptContext mismatch")
 	assert.Equal(t, []string{"1000000000000000001"}, fetched.MentionUserIDs, "GetMessage MentionUserIDs mismatch")
 	recent, err := store.GetRecentThreadMessages(ctx, msg.ThreadID, 10)
 	require.NoError(t, err, "GetRecentThreadMessages")

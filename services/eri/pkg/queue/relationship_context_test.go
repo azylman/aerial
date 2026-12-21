@@ -321,7 +321,21 @@ func TestBuildTurnPrompt_RelationshipContext_AuthorExcludedFromMemoryQuery(t *te
 		wantMatchText:       "alexander_h\nyeah do it",
 		wantMemoryQueryText: new("yeah do it"),
 		wantContains:        []string{"yeah do it"},
-		wantExcludes:        []string{"<RELATIONSHIP_CONTEXT>", "<retrieved_memory>"},
+	})
+}
+
+func TestBuildTurnPrompt_PromptContextExcludedFromCovenMatch(t *testing.T) {
+	t.Parallel()
+	runRelationshipContextCase(t, relationshipContextCase{
+		name:             "prompt context is preserved in turn prompt while omitted from coven match",
+		burst:            []db.Message{{Content: "check disk usage", PromptContext: "<PROACTIVE_PREFERENCES>\n- [global] Mention Sam only if urgent\n</PROACTIVE_PREFERENCES>\n\n<WATCH_STATE>\n{\"last_peer\":\"Jordan\"}\n</WATCH_STATE>"}},
+		statusCode:       http.StatusOK,
+		responseBody:     `{"entities":[{"id":1,"canonical_name":"Disk","kind":"system","summary":"Host note"}],"context":"Disk (system): Host note"}`,
+		wantCalled:       true,
+		wantMatchText:    "check disk usage",
+		wantContains:     []string{"<RELATIONSHIP_CONTEXT>", "Disk (system): Host note", "<PROACTIVE_PREFERENCES>", "- [global] Mention Sam only if urgent", "<WATCH_STATE>", "{\"last_peer\":\"Jordan\"}", "check disk usage"},
+		wantEntityCount:  1,
+		wantContextChars: len("Disk (system): Host note"),
 	})
 }
 
@@ -392,35 +406,39 @@ func TestBuildTurnPrompt_RelationshipContext_BearerAuth(t *testing.T) {
 	assert.Equal(t, "Bearer sa-coven-jwt-token", gotAuth)
 }
 
-func TestExtractBurstMatchText(t *testing.T) {
+func TestExtractBurstTexts(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name  string
-		burst []db.Message
-		want  string
+		name        string
+		burst       []db.Message
+		wantMatch   string
+		wantContent string
 	}{
 		{
-			name:  "empty burst",
-			burst: nil,
-			want:  "",
+			name:        "empty burst",
+			burst:       nil,
+			wantMatch:   "",
+			wantContent: "",
 		},
 		{
 			name: "whitespace only and display name only omitted",
 			burst: []db.Message{
 				{AuthorName: "   ", ReplyingToAuthor: "\t", AuthorGlobalName: "Spoofed Name", Content: " \n "},
 			},
-			want: "",
+			wantMatch:   "",
+			wantContent: "",
 		},
 		{
 			name: "content only",
 			burst: []db.Message{
 				{Content: "check the deploy status"},
 			},
-			want: "check the deploy status",
+			wantMatch:   "check the deploy status",
+			wantContent: "check the deploy status",
 		},
 		{
-			name: "speaker username included while global name and reply target omitted",
+			name: "speaker username included in match while excluded from content and global name and reply target omitted",
 			burst: []db.Message{
 				{
 					AuthorName:       "  peer_bot  ",
@@ -429,7 +447,8 @@ func TestExtractBurstMatchText(t *testing.T) {
 					Content:          "  ready for review  ",
 				},
 			},
-			want: "peer_bot\nready for review",
+			wantMatch:   "peer_bot\nready for review",
+			wantContent: "ready for review",
 		},
 		{
 			name: "deduplicates across fields and messages in deterministic order",
@@ -450,14 +469,17 @@ func TestExtractBurstMatchText(t *testing.T) {
 					Content:          "  following up  ",
 				},
 			},
-			want: "peer_bot\nteammate\nfollowing up",
+			wantMatch:   "peer_bot\nteammate\nfollowing up",
+			wantContent: "peer_bot\nfollowing up",
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tc.want, extractBurstMatchText(tc.burst))
+			gotMatch, gotContent := extractBurstTexts(tc.burst)
+			assert.Equal(t, tc.wantMatch, gotMatch)
+			assert.Equal(t, tc.wantContent, gotContent)
 		})
 	}
 }

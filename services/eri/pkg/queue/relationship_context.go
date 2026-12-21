@@ -42,11 +42,6 @@ type covenMatchResult struct {
 	MemoryContext string
 }
 
-func extractBurstMatchText(burst []db.Message) string {
-	matchText, _ := extractBurstTexts(burst)
-	return matchText
-}
-
 func extractBurstTexts(burst []db.Message) (matchText, contentText string) {
 	seenMatch := make(map[string]struct{}, len(burst)*2)
 	matchParts := make([]string, 0, len(burst)*2)

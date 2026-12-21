@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/azylman/aerial/apps/desktop/internal/installer"
@@ -133,50 +134,54 @@ type ServiceSnapshot struct {
 
 // DesktopServiceConfig configures a DesktopService instance.
 type DesktopServiceConfig struct {
-	Driver                  vm.VMDriver
-	Fetcher                 ImageFetcher
-	HTTPClient              *http.Client
-	Emitter                 EventEmitter
-	OpenBrowser             BrowserOpener
-	Quitter                 func()
-	Hider                   func()
-	SettingsShower          func()
-	OnboardingShower        func()
-	PrefsStore              PrefsStore
-	LaunchAgent             LaunchAgentManager
-	SleepInhibitor          SleepInhibitor
-	SelfUpdater             SelfUpdater
-	AppBundlePath           string
-	SelfUpdateErrorPath     string
-	DefaultKeepAwakeOnPower func() bool
-	HostResourceDetector    func() vm.HostResources
-	DesktopVersion          string
-	ReleaseVersion          string
-	ImageDir                string
-	LogDir                  string
-	ConsoleURL              string
-	InitialProfile          ResourceProfile
-	DisableResourceProfile  bool
+	Driver                       vm.VMDriver
+	Fetcher                      ImageFetcher
+	HTTPClient                   *http.Client
+	Emitter                      EventEmitter
+	OpenBrowser                  BrowserOpener
+	Quitter                      func()
+	Hider                        func()
+	SettingsShower               func()
+	OnboardingShower             func()
+	PrefsStore                   PrefsStore
+	LaunchAgent                  LaunchAgentManager
+	SleepInhibitor               SleepInhibitor
+	SelfUpdater                  SelfUpdater
+	AppBundlePath                string
+	SelfUpdateErrorPath          string
+	DefaultKeepAwakeOnPower      func() bool
+	HostResourceDetector         func() vm.HostResources
+	DesktopVersion               string
+	ReleaseVersion               string
+	ImageDir                     string
+	LogDir                       string
+	ConsoleURL                   string
+	InitialProfile               ResourceProfile
+	DisableResourceProfile       bool
+	UpdateQueuePollInterval      time.Duration
+	UpdateQueueHeartbeatInterval time.Duration
 }
 
 // DesktopService coordinates the local VM lifecycle, image downloads, and tray UI events.
 type DesktopService struct {
-	driver                  vm.VMDriver
-	fetcher                 ImageFetcher
-	httpClient              *http.Client
-	prefsStore              PrefsStore
-	launchAgent             LaunchAgentManager
-	sleepInhibitor          SleepInhibitor
-	selfUpdater             SelfUpdater
-	appBundlePath           string
-	selfUpdateErrorPath     string
-	desktopVersion          string
-	releaseVersion          string
-	imageDir                string
-	logDir                  string
-	consoleURL              string
-	supportsResourceProfile bool
-	resourceLimits          vm.ResourceLimits
+	driver                       vm.VMDriver
+	fetcher                      ImageFetcher
+	httpClient                   *http.Client
+	prefsStore                   PrefsStore
+	launchAgent                  LaunchAgentManager
+	sleepInhibitor               SleepInhibitor
+	selfUpdater                  SelfUpdater
+	appBundlePath                string
+	selfUpdateErrorPath          string
+	desktopVersion               string
+	releaseVersion               string
+	imageDir                     string
+	logDir                       string
+	consoleURL                   string
+	supportsResourceProfile      bool
+	resourceLimits               vm.ResourceLimits
+	updateQueuePollInterval      time.Duration
+	updateQueueHeartbeatInterval time.Duration
 
 	mu                  sync.RWMutex
 	emitter             EventEmitter
@@ -201,10 +206,14 @@ type DesktopService struct {
 	opStartedAt         int64
 	partIndex           int
 	partCount           int
+	selfUpdateLaunched  bool
+	pendingReport       *SystemUpdateReportRequest
 
-	pollMu     sync.Mutex
-	pollCancel context.CancelFunc
-	pollDone   chan struct{}
+	pollMu             sync.Mutex
+	pollCancel         context.CancelFunc
+	pollDone           chan struct{}
+	updatePollDone     chan struct{}
+	updateQueueRunning atomic.Bool
 
 	logMu        sync.RWMutex
 	activityLogs []string
@@ -284,33 +293,35 @@ func NewDesktopService(cfg DesktopServiceConfig) (*DesktopService, error) {
 		}
 	}
 	svc := &DesktopService{
-		driver:                  cfg.Driver,
-		fetcher:                 cfg.Fetcher,
-		httpClient:              httpClient,
-		prefsStore:              cfg.PrefsStore,
-		launchAgent:             cfg.LaunchAgent,
-		sleepInhibitor:          cfg.SleepInhibitor,
-		selfUpdater:             cfg.SelfUpdater,
-		appBundlePath:           strings.TrimSpace(cfg.AppBundlePath),
-		selfUpdateErrorPath:     strings.TrimSpace(cfg.SelfUpdateErrorPath),
-		emitter:                 cfg.Emitter,
-		openBrowser:             cfg.OpenBrowser,
-		quitter:                 cfg.Quitter,
-		hider:                   cfg.Hider,
-		settingsShower:          cfg.SettingsShower,
-		onboardingShower:        cfg.OnboardingShower,
-		desktopVersion:          strings.TrimSpace(cfg.DesktopVersion),
-		releaseVersion:          strings.TrimSpace(cfg.ReleaseVersion),
-		imageDir:                strings.TrimSpace(cfg.ImageDir),
-		logDir:                  strings.TrimSpace(cfg.LogDir),
-		consoleURL:              consoleURL,
-		supportsResourceProfile: !cfg.DisableResourceProfile,
-		resourceLimits:          resourceLimits,
-		profile:                 profile,
-		prefs:                   initialPrefs,
-		lastSnapshotRepoURL:     initialPrefs.ConfigRepoURL,
-		vmCfg:                   vmCfg,
-		lastStatus:              vm.VMStatus{State: vm.VMStateNotInstalled},
+		driver:                       cfg.Driver,
+		fetcher:                      cfg.Fetcher,
+		httpClient:                   httpClient,
+		prefsStore:                   cfg.PrefsStore,
+		launchAgent:                  cfg.LaunchAgent,
+		sleepInhibitor:               cfg.SleepInhibitor,
+		selfUpdater:                  cfg.SelfUpdater,
+		appBundlePath:                strings.TrimSpace(cfg.AppBundlePath),
+		selfUpdateErrorPath:          strings.TrimSpace(cfg.SelfUpdateErrorPath),
+		emitter:                      cfg.Emitter,
+		openBrowser:                  cfg.OpenBrowser,
+		quitter:                      cfg.Quitter,
+		hider:                        cfg.Hider,
+		settingsShower:               cfg.SettingsShower,
+		onboardingShower:             cfg.OnboardingShower,
+		desktopVersion:               strings.TrimSpace(cfg.DesktopVersion),
+		releaseVersion:               strings.TrimSpace(cfg.ReleaseVersion),
+		imageDir:                     strings.TrimSpace(cfg.ImageDir),
+		logDir:                       strings.TrimSpace(cfg.LogDir),
+		consoleURL:                   consoleURL,
+		supportsResourceProfile:      !cfg.DisableResourceProfile,
+		resourceLimits:               resourceLimits,
+		updateQueuePollInterval:      cfg.UpdateQueuePollInterval,
+		updateQueueHeartbeatInterval: cfg.UpdateQueueHeartbeatInterval,
+		profile:                      profile,
+		prefs:                        initialPrefs,
+		lastSnapshotRepoURL:          initialPrefs.ConfigRepoURL,
+		vmCfg:                        vmCfg,
+		lastStatus:                   vm.VMStatus{State: vm.VMStateNotInstalled},
 	}
 	if sr, ok := cfg.Fetcher.(stageReporter); ok {
 		sr.SetStageFunc(svc.handleFetchStage)
@@ -519,7 +530,9 @@ func (s *DesktopService) ResizePopover(height int) error {
 func (s *DesktopService) GetPreferences() DesktopPrefs {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.prefs
+	cp := s.prefs
+	cp.PendingDesktopUpdate = clonePendingDesktopUpdate(s.prefs.PendingDesktopUpdate)
+	return cp
 }
 
 // SetPreferences updates and persists desktop startup preferences and macOS LaunchAgent state.
@@ -529,6 +542,7 @@ func (s *DesktopService) SetPreferences(prefs DesktopPrefs) (DesktopPrefs, error
 	prefs.VMCPUs = s.prefs.VMCPUs
 	prefs.VMMemoryGiB = s.prefs.VMMemoryGiB
 	prefs.InstalledVMVersion = s.prefs.InstalledVMVersion
+	prefs.PendingDesktopUpdate = clonePendingDesktopUpdate(s.prefs.PendingDesktopUpdate)
 	if prefs.KeepAwakeOnPower == nil {
 		prefs.KeepAwakeOnPower = boolPtr(keepAwakeEnabled(s.prefs))
 	} else {
@@ -555,11 +569,14 @@ func (s *DesktopService) SetPreferences(prefs DesktopPrefs) (DesktopPrefs, error
 	prefs.VMCPUs = s.prefs.VMCPUs
 	prefs.VMMemoryGiB = s.prefs.VMMemoryGiB
 	prefs.InstalledVMVersion = s.prefs.InstalledVMVersion
+	prefs.PendingDesktopUpdate = clonePendingDesktopUpdate(s.prefs.PendingDesktopUpdate)
 	s.prefs = prefs
 	lastState := s.lastStatus.State
+	ret := prefs
+	ret.PendingDesktopUpdate = clonePendingDesktopUpdate(prefs.PendingDesktopUpdate)
 	s.mu.Unlock()
-	s.reconcileSleepInhibitor(lastState, keepAwakeEnabled(prefs))
-	return prefs, nil
+	s.reconcileSleepInhibitor(lastState, keepAwakeEnabled(ret))
+	return ret, nil
 }
 
 // Snapshot returns the last known status, active memory profile, and any in-flight progress.
@@ -1128,7 +1145,7 @@ func (s *DesktopService) ResourceProfile() ResourceProfile {
 	return s.profile
 }
 
-// StartPolling begins background VM status polling at the given interval.
+// StartPolling begins background VM status polling and the single-flight update-queue poller.
 func (s *DesktopService) StartPolling(ctx context.Context, interval time.Duration) {
 	if interval <= 0 {
 		interval = 5 * time.Second
@@ -1140,8 +1157,14 @@ func (s *DesktopService) StartPolling(ctx context.Context, interval time.Duratio
 	}
 	pollCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
+	updateDone := make(chan struct{})
 	s.pollCancel = cancel
 	s.pollDone = done
+	s.updatePollDone = updateDone
+	updateInterval := s.updateQueuePollInterval
+	if updateInterval <= 0 {
+		updateInterval = defaultUpdateQueuePollInterval
+	}
 	s.pollMu.Unlock()
 
 	go func() {
@@ -1158,15 +1181,22 @@ func (s *DesktopService) StartPolling(ctx context.Context, interval time.Duratio
 			}
 		}
 	}()
+
+	go func() {
+		defer close(updateDone)
+		s.runUpdateQueuePoller(pollCtx, updateInterval)
+	}()
 }
 
-// StopPolling stops background VM status polling and waits for the goroutine to exit.
+// StopPolling stops background VM status and update-queue polling and waits for both goroutines to exit.
 func (s *DesktopService) StopPolling() {
 	s.pollMu.Lock()
 	cancel := s.pollCancel
 	done := s.pollDone
+	updateDone := s.updatePollDone
 	s.pollCancel = nil
 	s.pollDone = nil
+	s.updatePollDone = nil
 	s.pollMu.Unlock()
 
 	if cancel != nil {
@@ -1174,6 +1204,9 @@ func (s *DesktopService) StopPolling() {
 	}
 	if done != nil {
 		<-done
+	}
+	if updateDone != nil {
+		<-updateDone
 	}
 	if s.sleepInhibitor != nil {
 		if err := s.sleepInhibitor.SetActive(false); err != nil {

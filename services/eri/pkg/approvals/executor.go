@@ -551,10 +551,12 @@ func (e *ApprovalExecutor) Execute(ctx restate.Context, req ExecuteRequest) (res
 	}
 
 	if wakePrompt := strings.TrimSpace(req.WakePrompt); wakePrompt != "" && strings.TrimSpace(req.ChannelID) != "" {
+		prompt, promptCtx := buildApprovalWakePrompt(req.Title, req.ChosenLabel, req.DecidedBy, wakePrompt, results)
 		restate.ObjectSend(ctx, eriwire.ThreadSessionServiceName(req.Agent), req.ChannelID, "Enqueue").Send(threadWakeEnqueueRequest{
-			Prompt:    buildApprovalWakePrompt(req.Title, req.ChosenLabel, req.DecidedBy, wakePrompt, results),
-			ChannelID: req.ChannelID,
-			MessageID: approvalWakeMessageID(req.ApprovalID),
+			Prompt:        prompt,
+			PromptContext: promptCtx,
+			ChannelID:     req.ChannelID,
+			MessageID:     approvalWakeMessageID(req.ApprovalID),
 		})
 	}
 

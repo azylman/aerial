@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -55,12 +56,18 @@ func decodeOptionalJSON(r *http.Request, dst any) error {
 	return nil
 }
 
-func (s *Server) handleGetCorePinUpdate(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+func shortCommitSHA(sha string) string {
+	trimmed := strings.TrimSpace(sha)
+	if len(trimmed) > 12 {
+		return trimmed[:12]
+	}
+	return trimmed
+}
+
+func (s *Server) getCorePinUpdateStatus(ctx context.Context) (CorePinUpdateStatus, int, error) {
 	prParams := s.resolvePRParams(ctx, configPRParams{})
 	if !prParams.isConfigured() || s.deps.CorePin == nil {
-		writeJSON(w, http.StatusOK, CorePinUpdateStatus{Available: false})
-		return
+		return CorePinUpdateStatus{Available: false}, http.StatusOK, nil
 	}
 
 	readOpts := githubapp.ConfigPROptions{
@@ -98,16 +105,13 @@ func (s *Server) handleGetCorePinUpdate(w http.ResponseWriter, r *http.Request) 
 	wg.Wait()
 
 	if snapErr != nil {
-		writeError(w, http.StatusBadGateway, oops.In(errDomain).Wrapf(snapErr, "fetch latest core pin"))
-		return
+		return CorePinUpdateStatus{}, http.StatusBadGateway, oops.In(errDomain).Wrapf(snapErr, "fetch latest core pin")
 	}
 	if overridesErr != nil {
-		writeError(w, http.StatusBadGateway, oops.In(errDomain).Wrapf(overridesErr, "read %s", clusterOverridesPath))
-		return
+		return CorePinUpdateStatus{}, http.StatusBadGateway, oops.In(errDomain).Wrapf(overridesErr, "read %s", clusterOverridesPath)
 	}
 	if corePinErr != nil {
-		writeError(w, http.StatusBadGateway, oops.In(errDomain).Wrapf(corePinErr, "read %s", corePinPath))
-		return
+		return CorePinUpdateStatus{}, http.StatusBadGateway, oops.In(errDomain).Wrapf(corePinErr, "read %s", corePinPath)
 	}
 
 	currentCommit := ExtractCurrentCorePinCommit(overridesYAML)
@@ -128,7 +132,7 @@ func (s *Server) handleGetCorePinUpdate(w http.ResponseWriter, r *http.Request) 
 	}
 	updateAvailable := pinned && currentCommit != snap.Commit
 
-	writeJSON(w, http.StatusOK, CorePinUpdateStatus{
+	return CorePinUpdateStatus{
 		Available:          true,
 		Pinned:             pinned,
 		CurrentCommit:      currentCommit,
@@ -137,28 +141,28 @@ func (s *Server) handleGetCorePinUpdate(w http.ResponseWriter, r *http.Request) 
 		PendingCheckpoints: pendingCheckpoints,
 		UpdateAvailable:    updateAvailable,
 		ChangedServices:    changedServices,
-	})
+	}, http.StatusOK, nil
 }
 
-func (s *Server) handleApplyCorePinUpdate(w http.ResponseWriter, r *http.Request) {
-	var req configPRParams
-	if err := decodeOptionalJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, err)
+func (s *Server) handleGetCorePinUpdate(w http.ResponseWriter, r *http.Request) {
+	status, code, err := s.getCorePinUpdateStatus(r.Context())
+	if err != nil {
+		writeError(w, code, err)
 		return
 	}
+	writeJSON(w, code, status)
+}
 
-	ctx := r.Context()
+func (s *Server) applyCorePinUpdate(ctx context.Context, req configPRParams) (CorePinUpdateResult, int, error) {
 	prParams := s.resolvePRParams(ctx, req)
 	if !prParams.isConfigured() {
 		missing := prParams.missingFields()
-		writeError(w, http.StatusPreconditionFailed, oops.In(errDomain).
+		return CorePinUpdateResult{}, http.StatusPreconditionFailed, oops.In(errDomain).
 			With("missing_fields", missing).
-			Errorf("cannot update core pin because GitHub repository configuration is missing (%s)", strings.Join(missing, ", ")))
-		return
+			Errorf("cannot update core pin because GitHub repository configuration is missing (%s)", strings.Join(missing, ", "))
 	}
 	if s.deps.CorePin == nil {
-		writeError(w, http.StatusServiceUnavailable, oops.In(errDomain).New("core pin fetcher is not configured"))
-		return
+		return CorePinUpdateResult{}, http.StatusServiceUnavailable, oops.In(errDomain).New("core pin fetcher is not configured")
 	}
 
 	readOpts := githubapp.ConfigPROptions{
@@ -205,26 +209,21 @@ func (s *Server) handleApplyCorePinUpdate(w http.ResponseWriter, r *http.Request
 	wg.Wait()
 
 	if snapErr != nil {
-		writeError(w, http.StatusBadGateway, oops.In(errDomain).Wrapf(snapErr, "fetch latest core pin"))
-		return
+		return CorePinUpdateResult{}, http.StatusBadGateway, oops.In(errDomain).Wrapf(snapErr, "fetch latest core pin")
 	}
 	if overridesErr != nil {
-		writeError(w, http.StatusBadGateway, oops.In(errDomain).Wrapf(overridesErr, "read %s", clusterOverridesPath))
-		return
+		return CorePinUpdateResult{}, http.StatusBadGateway, oops.In(errDomain).Wrapf(overridesErr, "read %s", clusterOverridesPath)
 	}
 	if corePinErr != nil {
-		writeError(w, http.StatusBadGateway, oops.In(errDomain).Wrapf(corePinErr, "read %s", corePinPath))
-		return
+		return CorePinUpdateResult{}, http.StatusBadGateway, oops.In(errDomain).Wrapf(corePinErr, "read %s", corePinPath)
 	}
 	if kustErr != nil {
-		writeError(w, http.StatusBadGateway, oops.In(errDomain).Wrapf(kustErr, "read %s", kustomizationYAMLPath))
-		return
+		return CorePinUpdateResult{}, http.StatusBadGateway, oops.In(errDomain).Wrapf(kustErr, "read %s", kustomizationYAMLPath)
 	}
 
 	currentCommit := ExtractCurrentCorePinCommit(overridesYAML)
 	if currentCommit == "" {
-		writeError(w, http.StatusPreconditionFailed, oops.In(errDomain).New("cannot update core pin because cluster is not pinned to a specific commit"))
-		return
+		return CorePinUpdateResult{}, http.StatusPreconditionFailed, oops.In(errDomain).New("cannot update core pin because cluster is not pinned to a specific commit")
 	}
 	target, pendingCheckpoints := ResolveNextCorePinTarget(currentCommit, snap)
 	currentTags := ExtractCurrentCorePinTags(corePinYAML)
@@ -232,23 +231,18 @@ func (s *Server) handleApplyCorePinUpdate(w http.ResponseWriter, r *http.Request
 
 	files, err := buildCorePinUpdateFiles(target, overridesYAML, overridesExists, corePinYAML, corePinExists, kustYAML, kustExists)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
+		return CorePinUpdateResult{}, http.StatusInternalServerError, err
 	}
 
 	if len(files) == 0 {
-		writeJSON(w, http.StatusOK, CorePinUpdateResult{
+		return CorePinUpdateResult{
 			Updated:       false,
 			CurrentCommit: target.Commit,
 			LatestCommit:  snap.Commit,
-		})
-		return
+		}, http.StatusOK, nil
 	}
 
-	shortSHA := target.Commit
-	if len(shortSHA) > 12 {
-		shortSHA = shortSHA[:12]
-	}
+	shortSHA := shortCommitSHA(target.Commit)
 
 	pr, err := s.ghApp.CreateConfigPR(ctx, githubapp.ConfigPROptions{
 		AppID:          prParams.AppID,
@@ -264,8 +258,7 @@ func (s *Server) handleApplyCorePinUpdate(w http.ResponseWriter, r *http.Request
 		DirectCommit:   true,
 	})
 	if err != nil {
-		writeError(w, http.StatusBadGateway, err)
-		return
+		return CorePinUpdateResult{}, http.StatusBadGateway, err
 	}
 	s.maybeReconcileFluxConfig(ctx, pr)
 
@@ -273,7 +266,7 @@ func (s *Server) handleApplyCorePinUpdate(w http.ResponseWriter, r *http.Request
 	if pendingCheckpoints > 0 {
 		nextCommit = target.Commit
 	}
-	writeJSON(w, http.StatusOK, CorePinUpdateResult{
+	return CorePinUpdateResult{
 		Updated:            true,
 		CurrentCommit:      currentCommit,
 		LatestCommit:       snap.Commit,
@@ -281,7 +274,22 @@ func (s *Server) handleApplyCorePinUpdate(w http.ResponseWriter, r *http.Request
 		PendingCheckpoints: pendingCheckpoints,
 		ChangedServices:    changedServices,
 		PR:                 &pr,
-	})
+	}, http.StatusOK, nil
+}
+
+func (s *Server) handleApplyCorePinUpdate(w http.ResponseWriter, r *http.Request) {
+	var req configPRParams
+	if err := decodeOptionalJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	result, code, err := s.applyCorePinUpdate(r.Context(), req)
+	if err != nil {
+		writeError(w, code, err)
+		return
+	}
+	writeJSON(w, code, result)
 }
 
 func buildCorePinUpdateFiles(
