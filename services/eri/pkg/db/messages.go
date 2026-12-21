@@ -29,6 +29,7 @@ type Message struct {
 	AuthorID          string   `json:"author_id"`
 	AuthorName        string   `json:"author_name"`
 	Content           string   `json:"content"`
+	ProactiveContext  string   `json:"proactive_context,omitempty"`
 	Summary           string   `json:"summary"`
 	Status            string   `json:"status"`
 	RetryCount        int      `json:"retry_count"`
@@ -77,7 +78,7 @@ func (m Message) BodyText() string {
 	return m.Content
 }
 
-const messageSelectCols = "agent, id, COALESCE(row_id, 0) AS row_id, thread_id, guild_id, author_id, author_name, content, COALESCE(summary, '') AS summary, status, retry_count, COALESCE(restart_count, 0) AS restart_count, COALESCE(effort, '') AS effort, COALESCE(error_message, '') AS error_message, COALESCE(response_text, '') AS response_text, COALESCE(conversation_id, '') AS conversation_id, COALESCE(channel_id, '') AS channel_id, COALESCE(channel_name, '') AS channel_name, COALESCE(thread_name, '') AS thread_name, COALESCE(author_global_name, '') AS author_global_name, COALESCE(author_bot, false) AS author_bot, COALESCE(is_admin, false) AS is_admin, mentions, mention_user_ids, mention_role_ids, COALESCE(replying_to_author, '') AS replying_to_author, COALESCE(replying_to_content, '') AS replying_to_content, attachments, COALESCE(model, '') AS model, COALESCE(duration_ms, 0) AS duration_ms, COALESCE(input_tokens, 0) AS input_tokens, COALESCE(output_tokens, 0) AS output_tokens, COALESCE(thinking_tokens, 0) AS thinking_tokens, COALESCE(cache_read_tokens, 0) AS cache_read_tokens, COALESCE(total_tokens, 0) AS total_tokens, COALESCE(turn_id, '') AS turn_id, COALESCE(traceparent, '') AS traceparent, created_at, updated_at"
+const messageSelectCols = "agent, id, COALESCE(row_id, 0) AS row_id, thread_id, guild_id, author_id, author_name, content, COALESCE(proactive_context, '') AS proactive_context, COALESCE(summary, '') AS summary, status, retry_count, COALESCE(restart_count, 0) AS restart_count, COALESCE(effort, '') AS effort, COALESCE(error_message, '') AS error_message, COALESCE(response_text, '') AS response_text, COALESCE(conversation_id, '') AS conversation_id, COALESCE(channel_id, '') AS channel_id, COALESCE(channel_name, '') AS channel_name, COALESCE(thread_name, '') AS thread_name, COALESCE(author_global_name, '') AS author_global_name, COALESCE(author_bot, false) AS author_bot, COALESCE(is_admin, false) AS is_admin, mentions, mention_user_ids, mention_role_ids, COALESCE(replying_to_author, '') AS replying_to_author, COALESCE(replying_to_content, '') AS replying_to_content, attachments, COALESCE(model, '') AS model, COALESCE(duration_ms, 0) AS duration_ms, COALESCE(input_tokens, 0) AS input_tokens, COALESCE(output_tokens, 0) AS output_tokens, COALESCE(thinking_tokens, 0) AS thinking_tokens, COALESCE(cache_read_tokens, 0) AS cache_read_tokens, COALESCE(total_tokens, 0) AS total_tokens, COALESCE(turn_id, '') AS turn_id, COALESCE(traceparent, '') AS traceparent, created_at, updated_at"
 
 // InsertMessage stores a new message in the database.
 func (s *SQLStore) InsertMessage(ctx context.Context, msg Message) (err error) {
@@ -108,7 +109,7 @@ func (s *SQLStore) InsertMessage(ctx context.Context, msg Message) (err error) {
 	}
 	err = s.execWithTimeout(ctx, `INSERT INTO messages (
 		agent, id, thread_id, guild_id, author_id, author_name,
-		content, summary, status, retry_count, restart_count,
+		content, proactive_context, summary, status, retry_count, restart_count,
 		effort, error_message, response_text, conversation_id,
 		channel_id, channel_name, thread_name, author_global_name,
 		author_bot, is_admin, mentions, mention_user_ids,
@@ -118,17 +119,17 @@ func (s *SQLStore) InsertMessage(ctx context.Context, msg Message) (err error) {
 		created_at, updated_at
 	) VALUES (
 		$1, $2, $3, $4, $5, $6,
-		$7, $8, $9, $10, $11,
-		$12, $13, $14, $15,
-		$16, $17, $18, $19,
-		$20, $21, $22, $23,
-		$24, $25, $26, $27,
-		$28, $29, $30, $31,
-		$32, $33, $34, $35, $36,
-		$37, $38
+		$7, $8, $9, $10, $11, $12,
+		$13, $14, $15, $16,
+		$17, $18, $19, $20,
+		$21, $22, $23, $24,
+		$25, $26, $27, $28,
+		$29, $30, $31, $32,
+		$33, $34, $35, $36, $37,
+		$38, $39
 	) ON CONFLICT (agent, id) DO NOTHING;`,
 		msg.Agent, msg.ID, msg.ThreadID, msg.GuildID, msg.AuthorID, msg.AuthorName,
-		msg.Content, msg.Summary, msg.Status, msg.RetryCount, msg.RestartCount,
+		msg.Content, msg.ProactiveContext, msg.Summary, msg.Status, msg.RetryCount, msg.RestartCount,
 		msg.Effort, msg.ErrorMessage, msg.ResponseText, msg.ConversationID,
 		msg.ChannelID, msg.ChannelName, msg.ThreadName, msg.AuthorGlobalName,
 		msg.AuthorBot, msg.IsAdmin, pgutil.FormatPGTextArray(msg.Mentions), pgutil.FormatPGTextArray(msg.MentionUserIDs),
@@ -144,7 +145,7 @@ func scanMessage(scanner interface{ Scan(dest ...any) error }, autoCleanSummary 
 	var m Message
 	var errMsg, respText, convID sql.NullString
 	if err := scanner.Scan(
-		&m.Agent, &m.ID, &m.RowID, &m.ThreadID, &m.GuildID, &m.AuthorID, &m.AuthorName, &m.Content, &m.Summary,
+		&m.Agent, &m.ID, &m.RowID, &m.ThreadID, &m.GuildID, &m.AuthorID, &m.AuthorName, &m.Content, &m.ProactiveContext, &m.Summary,
 		&m.Status, &m.RetryCount, &m.RestartCount, &m.Effort, &errMsg, &respText, &convID,
 		&m.ChannelID, &m.ChannelName, &m.ThreadName, &m.AuthorGlobalName,
 		&m.AuthorBot, &m.IsAdmin,

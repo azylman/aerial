@@ -333,19 +333,21 @@ func TestHandlePromptViaRestate_IdempotencyKey(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name               string
-		traceparent        string
-		skipIfActive       bool
-		channelID          string
-		recordID           string
-		keyID              string
-		wantRecordID       string
-		title              string
-		serverResp         string
-		wantIdempotencyKey string
-		wantTraceparent    string
-		wantTitle          string
-		wantResp           queue.ThreadEnqueueResponse
+		name                 string
+		traceparent          string
+		skipIfActive         bool
+		channelID            string
+		recordID             string
+		keyID                string
+		wantRecordID         string
+		title                string
+		proactiveContext     string
+		serverResp           string
+		wantIdempotencyKey   string
+		wantTraceparent      string
+		wantTitle            string
+		wantProactiveContext string
+		wantResp             queue.ThreadEnqueueResponse
 	}{
 		{
 			name:               "key names caller channel and message, not the thread Enqueue creates",
@@ -387,6 +389,17 @@ func TestHandlePromptViaRestate_IdempotencyKey(t *testing.T) {
 			wantIdempotencyKey: "prompt:ch-100:msg-200",
 			wantTraceparent:    "",
 			wantResp:           queue.ThreadEnqueueResponse{Status: "accepted"},
+		},
+		{
+			name:                 "proactive context trimmed and forwarded to ThreadEnqueueRequest",
+			channelID:            "ch-100",
+			recordID:             "msg-proactive-1",
+			keyID:                "msg-proactive-1",
+			wantRecordID:         "msg-proactive-1",
+			proactiveContext:     "  <PROACTIVE_PREFERENCES>\n- [global] Quiet hours\n</PROACTIVE_PREFERENCES>  ",
+			wantIdempotencyKey:   "prompt:ch-100:msg-proactive-1",
+			wantProactiveContext: "<PROACTIVE_PREFERENCES>\n- [global] Quiet hours\n</PROACTIVE_PREFERENCES>",
+			wantResp:             queue.ThreadEnqueueResponse{Status: "accepted"},
 		},
 		{
 			name:               "trace context propagated when active span in ctx",
@@ -437,9 +450,10 @@ func TestHandlePromptViaRestate_IdempotencyKey(t *testing.T) {
 				ctx = tracing.ContextWithTraceparent(ctx, tc.traceparent)
 			}
 			resp, err := handlePromptViaRestate(ctx, client, PromptRequest{
-				Prompt:       "hello world",
-				Title:        tc.title,
-				SkipIfActive: tc.skipIfActive,
+				Prompt:           "hello world",
+				ProactiveContext: tc.proactiveContext,
+				Title:            tc.title,
+				SkipIfActive:     tc.skipIfActive,
 			}, tc.channelID, tc.recordID, tc.keyID)
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantResp, resp)
@@ -450,6 +464,7 @@ func TestHandlePromptViaRestate_IdempotencyKey(t *testing.T) {
 			var enqueuedReq queue.ThreadEnqueueRequest
 			require.NoError(t, json.Unmarshal(capturedBody, &enqueuedReq))
 			assert.Equal(t, tc.wantTraceparent, enqueuedReq.Traceparent)
+			assert.Equal(t, tc.wantProactiveContext, enqueuedReq.ProactiveContext)
 			assert.Equal(t, tc.wantTitle, enqueuedReq.Title)
 			assert.Equal(t, tc.channelID, enqueuedReq.ChannelID)
 			assert.Equal(t, tc.wantRecordID, enqueuedReq.MessageID)

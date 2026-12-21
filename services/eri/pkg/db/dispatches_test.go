@@ -9,12 +9,13 @@ import (
 )
 
 type dispatchPersistenceCase struct {
-	name               string
-	dispatch           Dispatch
-	wantTargetID       string
-	wantVanadisChunkID string
-	wantTurnID         string
-	wantToolProfile    string
+	name                 string
+	dispatch             Dispatch
+	wantTargetID         string
+	wantVanadisChunkID   string
+	wantTurnID           string
+	wantToolProfile      string
+	wantProactiveContext string
 }
 
 func runDispatchPersistenceCase(ctx context.Context, t *testing.T, store Store, tc dispatchPersistenceCase) {
@@ -29,6 +30,7 @@ func runDispatchPersistenceCase(ctx context.Context, t *testing.T, store Store, 
 	assert.Equal(t, tc.wantVanadisChunkID, got.VanadisChunkID, "GetDispatch VanadisChunkID")
 	assert.Equal(t, tc.wantTurnID, got.TurnID, "GetDispatch TurnID")
 	assert.Equal(t, tc.wantToolProfile, got.ToolProfile, "GetDispatch ToolProfile")
+	assert.Equal(t, tc.wantProactiveContext, got.ProactiveContext, "GetDispatch ProactiveContext")
 }
 
 func TestDispatchPersistence_TargetAndChunkID(t *testing.T) {
@@ -67,6 +69,20 @@ func TestDispatchPersistence_TargetAndChunkID(t *testing.T) {
 			wantTargetID:    "987654321098765432",
 			wantTurnID:      "turn-dispatch-test-2",
 			wantToolProfile: "readonly_social",
+		},
+		{
+			name: "persists proactive_context",
+			dispatch: Dispatch{
+				ID:               "disp-proactive-1",
+				Source:           "haro",
+				SessionID:        "cron-1",
+				TargetID:         "987654321098765432",
+				Prompt:           "Check cluster health",
+				ProactiveContext: "<PROACTIVE_PREFERENCES>\n- [global] Quiet hours\n</PROACTIVE_PREFERENCES>",
+				Status:           StatusPending,
+			},
+			wantTargetID:         "987654321098765432",
+			wantProactiveContext: "<PROACTIVE_PREFERENCES>\n- [global] Quiet hours\n</PROACTIVE_PREFERENCES>",
 		},
 	}
 

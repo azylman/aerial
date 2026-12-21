@@ -34,15 +34,16 @@ func VoiceSessionServiceName(name string) string {
 
 // ThreadEnqueueRequest defines the payload for enqueuing a thread message or prompt.
 type ThreadEnqueueRequest struct {
-	Message      *db.Message `json:"message,omitempty"`
-	Prompt       string      `json:"prompt,omitempty"`
-	ChannelID    string      `json:"channel_id,omitempty"`
-	Title        string      `json:"title,omitempty"`
-	MessageID    string      `json:"message_id,omitempty"`
-	Model        string      `json:"model,omitempty"`
-	Effort       string      `json:"effort,omitempty"`
-	SkipIfActive bool        `json:"skip_if_active,omitempty"`
-	Traceparent  string      `json:"traceparent,omitempty"`
+	Message          *db.Message `json:"message,omitempty"`
+	Prompt           string      `json:"prompt,omitempty"`
+	ProactiveContext string      `json:"proactive_context,omitempty"`
+	ChannelID        string      `json:"channel_id,omitempty"`
+	Title            string      `json:"title,omitempty"`
+	MessageID        string      `json:"message_id,omitempty"`
+	Model            string      `json:"model,omitempty"`
+	Effort           string      `json:"effort,omitempty"`
+	SkipIfActive     bool        `json:"skip_if_active,omitempty"`
+	Traceparent      string      `json:"traceparent,omitempty"`
 }
 
 // ThreadEnqueueResponse defines the response after enqueuing a thread message.

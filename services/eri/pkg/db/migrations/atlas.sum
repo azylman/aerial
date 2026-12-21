@@ -1,4 +1,4 @@
-h1:LUZFpyAThQLF3p1NlirjafzQS+nSGKrShE/1JrHnsdk=
+h1:G5LSAcKUBDkQh4T9k/HCHQKt9h81H0yi/GBAhT6Io3w=
 20261001221347_baseline.sql h1:uwrTrII8CWvC/4E6FLZx5vGvYuO48AxqjCh+Wi/43kg=
 20261002155428_add_pr_registry.sql h1:tfYt/SDhTn/o/uTIcpHMD+XnpPELqiYySBkrwS+imJQ=
 20261002164500_add_river_queue.sql h1:TOtzV6uJrR9mibPzmVN8RRQ7fVAS95WmFLTvMQ9vETk=
@@ -73,3 +73,4 @@ h1:LUZFpyAThQLF3p1NlirjafzQS+nSGKrShE/1JrHnsdk=
 20261218064709_add_self_improvement_and_ideas_schema.sql h1:Y34YVlQE3q5+zaFkhm4tDW5CPgl+3lMDeOvDhHFWAmw=
 20261219075815_add_entity_facts_embedding_and_fts.sql h1:ug8PNOUTidOEpPs4NJ2fgzaS2YogeCeEMvsEZHruRgg=
 20261219193719_add_tool_profile.sql h1:WNLRG0zM9u2KVHgFr0EhXLUNn7XuD+F+9F20UTrfdus=
+20261221164723_add_proactive_context.sql h1:IJriJPfdwFDIAf4KtLUouducz4atDU9VUB/JCdDiAjk=

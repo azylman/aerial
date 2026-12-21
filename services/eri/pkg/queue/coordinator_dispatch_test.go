@@ -33,18 +33,19 @@ func dispatchSend(method string, input any) sentCall {
 func TestDispatchCoordinator_Enqueue(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name            string
-		key             string
-		state           coordinatorState
-		rows            []db.Dispatch
-		req             eriwire.BrainDispatchRequest
-		cancelStep      string
-		sabotageSQL     string
-		wantResp        eriwire.DispatchEnqueueResponse
-		wantSends       []sentCall
-		wantRows        map[string]rowWant
-		wantTraceparent string
-		wantCode        int
+		name                 string
+		key                  string
+		state                coordinatorState
+		rows                 []db.Dispatch
+		req                  eriwire.BrainDispatchRequest
+		cancelStep           string
+		sabotageSQL          string
+		wantResp             eriwire.DispatchEnqueueResponse
+		wantSends            []sentCall
+		wantRows             map[string]rowWant
+		wantTraceparent      string
+		wantProactiveContext string
+		wantCode             int
 	}{
 		{
 			name:      "EmptyKeyResolvesSessionFromID",
@@ -53,6 +54,15 @@ func TestDispatchCoordinator_Enqueue(t *testing.T) {
 			wantResp:  eriwire.DispatchEnqueueResponse{Status: eriwire.StatusAccepted, DispatchID: "d9", SessionID: "dispatch-d9"},
 			wantSends: []sentCall{{Service: dcSvc, Key: "dispatch-d9", Method: HandlerAppend, Input: AppendRequest{IDs: []string{"d9"}}}},
 			wantRows:  map[string]rowWant{"d9": {status: db.StatusPending}},
+		},
+		{
+			name:                 "AcceptedWithProactiveContext",
+			key:                  dcKey,
+			req:                  eriwire.BrainDispatchRequest{ID: "d-proactive", Source: "haro", Prompt: "check alerts", ProactiveContext: "  <WATCH_STATE>\n{\"ok\":true}\n</WATCH_STATE>  "},
+			wantResp:             eriwire.DispatchEnqueueResponse{Status: eriwire.StatusAccepted, DispatchID: "d-proactive", SessionID: dcKey},
+			wantSends:            []sentCall{dispatchSend(HandlerAppend, AppendRequest{IDs: []string{"d-proactive"}})},
+			wantRows:             map[string]rowWant{"d-proactive": {status: db.StatusPending}},
+			wantProactiveContext: "<WATCH_STATE>\n{\"ok\":true}\n</WATCH_STATE>",
 		},
 		{
 			name:            "Accepted",
@@ -112,6 +122,7 @@ func TestDispatchCoordinator_Enqueue(t *testing.T) {
 				require.NoError(t, getErr)
 				require.NotNil(t, d)
 				assert.Equal(t, tc.wantTraceparent, d.Traceparent)
+				assert.Equal(t, tc.wantProactiveContext, d.ProactiveContext)
 			}
 		})
 	}

@@ -700,6 +700,9 @@ func FormatDispatchHistory(sessionID string, dispatches []db.Dispatch) string {
 // AssembleDispatchPrompt deterministically composes the prompt for a headless background dispatch.
 func AssembleDispatchPrompt(input DispatchPromptInput) string {
 	basePrompt := prependPromptLayer(wrapDispatchDirective(input.Dispatch.Prompt), noProgressCardsDirective)
+	if proactive := strings.TrimSpace(input.Dispatch.ProactiveContext); proactive != "" {
+		basePrompt = prependPromptLayer(basePrompt, proactive)
+	}
 	if len(input.RecentDispatches) > 0 && strings.TrimSpace(input.Dispatch.SessionID) != "" {
 		if hist := FormatDispatchHistory(input.Dispatch.SessionID, input.RecentDispatches); hist != "" {
 			basePrompt = prependPromptLayer(basePrompt, hist)
