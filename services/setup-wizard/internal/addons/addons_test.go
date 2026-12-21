@@ -521,8 +521,9 @@ func TestMergeOAuthYAML_CallbackBaseURLConflict(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, mergedStatic, "callback_base_url: https://different.example.com")
 
-	_, err = addons.MergeOAuthYAML(staticExisting, "callback_base_url: \"   \"\n")
-	assert.NoError(t, err)
+	mergedBlank, err := addons.MergeOAuthYAML(staticExisting, "callback_base_url: \"   \"\n")
+	require.NoError(t, err)
+	assert.Contains(t, mergedBlank, "callback_base_url: https://existing.example.com")
 	resetMap, err := addons.MergeOAuthYAML("providers: not-a-map\n")
 	require.NoError(t, err)
 	assert.Contains(t, resetMap, "providers: {}")
