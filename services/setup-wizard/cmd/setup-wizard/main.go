@@ -19,6 +19,7 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/setup-wizard/internal/clilogin"
 	"github.com/azylman/aerial/services/setup-wizard/internal/discordbot"
@@ -119,6 +120,14 @@ func envOrDefault(getenv func(string) string, key, fallback string) string {
 	return fallback
 }
 
+func resolveK8sAuthConfig(getenv func(string) string) (k8sauth.Config, error) {
+	var cfg k8sauth.Config
+	if err := k8sauth.ApplyEnvOverride(&cfg, getenv); err != nil {
+		return k8sauth.Config{}, oops.In(errDomain).Wrapf(err, "parse k8s auth config")
+	}
+	return cfg, nil
+}
+
 func buildDeps(getenv func(string) string, staticFS fs.FS, newK8s func() (server.K8sClient, error)) server.Deps {
 	var k8sClient server.K8sClient
 	if newK8s != nil {
@@ -167,7 +176,13 @@ func buildDeps(getenv func(string) string, staticFS fs.FS, newK8s func() (server
 		gitSyncRefresher = natsGitSyncRefresher{natsURL: natsURL}
 	}
 
+	authCfg, err := resolveK8sAuthConfig(getenv)
+	if err != nil {
+		slog.Error("invalid K8S_AUTH_ENABLED value", "error", err)
+	}
+
 	return server.Deps{
+		Auth: authCfg,
 		GuardOptions: guard.Options{
 			AllowedHosts: allowedHosts,
 		},
@@ -235,6 +250,9 @@ func serveUntilDone(ctx context.Context, ln net.Listener, handler http.Handler) 
 }
 
 func run(ctx context.Context, getenv func(string) string, staticFS fs.FS, newK8s func() (server.K8sClient, error)) error {
+	if _, err := resolveK8sAuthConfig(getenv); err != nil {
+		return err
+	}
 	addr := resolveAddr(getenv)
 	deps := buildDeps(getenv, staticFS, newK8s)
 	if closer, ok := deps.CLILogin.(interface{ Close() error }); ok {

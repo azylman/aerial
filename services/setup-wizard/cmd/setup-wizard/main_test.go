@@ -106,6 +106,36 @@ func TestBuildDeps_GoogleMCPURLOverride(t *testing.T) {
 	}
 	deps := buildDeps(func(k string) string { return env[k] }, nil, nil)
 	assert.Equal(t, "http://custom-google-mcp.local:9000", deps.GoogleMCPBaseURL)
+	assert.False(t, deps.Auth.Enabled)
+}
+
+func TestBuildDeps_K8sAuthEnabled(t *testing.T) {
+	t.Parallel()
+
+	deps := buildDeps(func(k string) string {
+		if k == "K8S_AUTH_ENABLED" {
+			return "true"
+		}
+		return ""
+	}, nil, nil)
+	assert.True(t, deps.Auth.Enabled)
+
+	depsInvalid := buildDeps(func(k string) string {
+		if k == "K8S_AUTH_ENABLED" {
+			return "not-a-bool"
+		}
+		return ""
+	}, nil, nil)
+	assert.False(t, depsInvalid.Auth.Enabled)
+
+	err := run(t.Context(), func(k string) string {
+		if k == "K8S_AUTH_ENABLED" {
+			return "not-a-bool"
+		}
+		return ""
+	}, nil, nil)
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "parse k8s auth config")
 }
 
 func TestBuildDeps_GitSyncRefresher(t *testing.T) {
