@@ -554,13 +554,17 @@ export default function AddonConfigStep() {
   ]);
 
   useEffect(() => {
-    if (funnelBaseUrl && !xCallbackTouched && !xCallbackBaseUrl) {
+    void refreshStatus();
+  }, [refreshStatus]);
+
+  useEffect(() => {
+    if (funnelBaseUrl && !xCallbackTouched && xCallbackBaseUrl !== funnelBaseUrl) {
       setXCallbackBaseUrl(funnelBaseUrl);
     }
   }, [funnelBaseUrl, xCallbackTouched, xCallbackBaseUrl]);
 
   useEffect(() => {
-    if (funnelBaseUrl && !twilioWebhookTouched && !twilioWebhookBaseUrl) {
+    if (funnelBaseUrl && !twilioWebhookTouched && twilioWebhookBaseUrl !== funnelBaseUrl) {
       setTwilioWebhookBaseUrl(funnelBaseUrl);
     }
   }, [funnelBaseUrl, twilioWebhookTouched, twilioWebhookBaseUrl]);
@@ -1016,7 +1020,7 @@ export default function AddonConfigStep() {
         <nav className="addon-subprogress" aria-label="Selected apps progress">
           {selectedAddons.map((addon, idx) => {
             const isActive = idx === safeIndex;
-            const isDone = Boolean(savedAddons[addon]) || isAddonConfigured(addon, status);
+            const isDone = isAddonConfigured(addon, status, savedAddons);
             const shortTitle = ADDON_SHORT_TITLES[addon] ?? ADDON_TITLES[addon] ?? addon;
             const icon = ADDON_LOGOS[addon] ?? DEFAULT_ADDON_LOGO;
             return (

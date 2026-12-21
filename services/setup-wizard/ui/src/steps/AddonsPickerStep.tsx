@@ -41,6 +41,15 @@ function hasOAuthEntry(oauthStatus: unknown, provider: string): boolean {
     return true;
   }
   const providers = oauthStatus['providers'];
+  if (Array.isArray(providers)) {
+    return providers.some(
+      (item) =>
+        isRecord(item) &&
+        typeof item['provider'] === 'string' &&
+        item['provider'].trim().toLowerCase() === provider &&
+        (item['configured'] === true || item['connected'] === true),
+    );
+  }
   if (isRecord(providers)) {
     const entry = providers[provider];
     if (isRecord(entry) && (entry['configured'] === true || entry['connected'] === true)) {
@@ -50,12 +59,21 @@ function hasOAuthEntry(oauthStatus: unknown, provider: string): boolean {
   return false;
 }
 
-export function isAddonConfigured(name: string, status: StatusResponse | null): boolean {
+export function isAddonConfigured(
+  name: string,
+  status: StatusResponse | null,
+  savedAddons?: Readonly<Record<string, boolean>>,
+): boolean {
+  if (savedAddons?.[name]) return true;
   if (!status) return false;
   const keys = status.configured_keys ?? {};
   switch (name) {
     case 'google':
-      return Boolean(keys['GOOGLE_OAUTH_CLIENT_SECRET'] || hasOAuthEntry(status.oauth_status, 'google'));
+      return Boolean(
+        keys['GOOGLE_OAUTH_CLIENT_SECRET'] ||
+          status.google_oauth_connected ||
+          hasOAuthEntry(status.oauth_status, 'google'),
+      );
     case 'bluesky':
       return Object.entries(keys).some(([k, v]) => v && k.startsWith('BSKY_') && k.endsWith('_APP_PASSWORD'));
     case 'x':
@@ -76,10 +94,16 @@ export default function AddonsPickerStep() {
   const status = useWizardStore((s) => s.status);
   const assistantName = useWizardStore((s) => s.assistantName);
   const selectedAddons = useWizardStore((s) => s.selectedAddons);
+  const savedAddons = useWizardStore((s) => s.savedAddons);
   const setSelectedAddons = useWizardStore((s) => s.setSelectedAddons);
   const setStep = useWizardStore((s) => s.setStep);
+  const refreshStatus = useWizardStore((s) => s.refreshStatus);
 
   const [loadView, setLoadView] = useState<AddonsLoadView>({ kind: 'loading' });
+
+  useEffect(() => {
+    void refreshStatus();
+  }, [refreshStatus]);
 
   useEffect(() => {
     let cancelled = false;
@@ -158,7 +182,7 @@ export default function AddonsPickerStep() {
           <div className="connector-grid">
             {loadView.addons.map((addon) => {
               const selected = selectedAddons.includes(addon.name);
-              const configured = isAddonConfigured(addon.name, status);
+              const configured = isAddonConfigured(addon.name, status, savedAddons);
               const sub = ADDON_SUBTITLES[addon.name] ?? 'Integration';
               const icon = ADDON_LOGOS[addon.name] ?? DEFAULT_ADDON_LOGO;
 
