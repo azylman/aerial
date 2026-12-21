@@ -114,31 +114,56 @@ func usageEndpointHeader(seen <-chan http.Header) http.Header {
 
 func TestNewClaudeUsageRunner(t *testing.T) {
 	t.Parallel()
-	const token = "sk-ant-oat01-secret-token"
+	const fileToken = "sk-ant-oat01-file-secret-token"
+	const envToken = "sk-ant-oat01-env-secret-token"
+	tmp := t.TempDir()
+	writeCreds := func(name, content string) string {
+		p := filepath.Join(tmp, name)
+		require.NoError(t, os.WriteFile(p, []byte(content), 0o600))
+		return p
+	}
+	validFile := writeCreds("valid.json", `{"claudeAiOauth":{"accessToken":"`+fileToken+`"}}`)
+	noTokenFile := writeCreds("no-token.json", `{"claudeAiOauth":{}}`)
+	malformedFile := writeCreds("malformed.json", `{invalid`)
+	dirPath := filepath.Join(tmp, "creds-dir")
+	require.NoError(t, os.MkdirAll(dirPath, 0o700))
+	missingFile := filepath.Join(tmp, "missing.json")
+	envCredsJSON := `{"claudeAiOauth":{"accessToken":"` + envToken + `"}}`
+
 	closed := httptest.NewServer(http.NotFoundHandler())
 	closed.Close()
 	tests := []struct {
-		name     string
-		baseURL  string // "" targets the live fake endpoint
-		status   int
-		body     string
-		wantBody string
-		wantErr  string
-		wantAuth string // Authorization header the endpoint saw; "" means no request reached it
+		name      string
+		baseURL   string // "" targets the live fake endpoint
+		credsPath string
+		envToken  string
+		status    int
+		body      string
+		wantBody  string
+		wantErr   string
+		wantAuth  string // Authorization header the endpoint saw; "" means no request reached it
 	}{
-		{name: "ok", status: http.StatusOK, body: claudeUsageFixture, wantBody: claudeUsageFixture, wantAuth: "Bearer " + token},
-		{name: "forbidden", status: http.StatusForbidden, body: `{"error":"bad token ` + token + `"}`, wantErr: "claude usage endpoint returned HTTP 403", wantAuth: "Bearer " + token},
-		{name: "closed server", baseURL: closed.URL, wantErr: "connection refused"},
-		{name: "invalid url", baseURL: "http://bad host", wantErr: "invalid character"},
+		{name: "reads credentials file", credsPath: validFile, envToken: envToken, status: http.StatusOK, body: claudeUsageFixture, wantBody: claudeUsageFixture, wantAuth: "Bearer " + fileToken},
+		{name: "falls back to raw env token when file missing", credsPath: missingFile, envToken: envToken, status: http.StatusOK, body: claudeUsageFixture, wantBody: claudeUsageFixture, wantAuth: "Bearer " + envToken},
+		{name: "falls back to json env token when file missing", credsPath: missingFile, envToken: envCredsJSON, status: http.StatusOK, body: claudeUsageFixture, wantBody: claudeUsageFixture, wantAuth: "Bearer " + envToken},
+		{name: "falls back to env token when file lacks accessToken", credsPath: noTokenFile, envToken: envToken, status: http.StatusOK, body: claudeUsageFixture, wantBody: claudeUsageFixture, wantAuth: "Bearer " + envToken},
+		{name: "invalid file with no fallback errors", credsPath: malformedFile, wantErr: "claude credentials file invalid"},
+		{name: "empty file token with no fallback errors", credsPath: noTokenFile, wantErr: "has no accessToken"},
+		{name: "unreadable creds path errors", credsPath: dirPath, envToken: envToken, wantErr: "read claude credentials file"},
+		{name: "no creds source errors", credsPath: missingFile, wantErr: "claude oauth token is unavailable"},
+		{name: "forbidden", credsPath: validFile, status: http.StatusForbidden, body: `{"error":"bad token ` + fileToken + `"}`, wantErr: "claude usage endpoint returned HTTP 403", wantAuth: "Bearer " + fileToken},
+		{name: "closed server", baseURL: closed.URL, credsPath: validFile, wantErr: "connection refused"},
+		{name: "invalid url", baseURL: "http://bad host", credsPath: validFile, wantErr: "invalid character"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			srv, seen := newUsageEndpoint(t, "/api/oauth/usage", tc.status, tc.body)
-			out, err := NewClaudeUsageRunner(srv.Client(), cmp.Or(tc.baseURL, srv.URL), token)(context.Background())
+			out, err := NewClaudeUsageRunner(srv.Client(), cmp.Or(tc.baseURL, srv.URL), tc.credsPath, tc.envToken)(context.Background())
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)
-				require.NotContains(t, err.Error(), token, "error must not leak the token")
+				require.NotContains(t, err.Error(), fileToken, "error must not leak the token")
+				require.NotContains(t, err.Error(), envToken, "error must not leak the token")
 			} else {
 				require.NoError(t, err)
 				require.Equal(t, tc.wantBody, string(out))
@@ -147,9 +172,33 @@ func TestNewClaudeUsageRunner(t *testing.T) {
 			assert.Equal(t, tc.wantAuth, h.Get("Authorization"), "Authorization")
 			if tc.wantAuth != "" {
 				assert.Equal(t, "oauth-2025-04-20", h.Get("Anthropic-Beta"), "anthropic-beta")
+				assert.Equal(t, "claude-code/2.0.0", h.Get("User-Agent"), "user-agent")
 			}
 		})
 	}
+}
+
+func TestNewClaudeUsageRunner_RereadsRefreshedToken(t *testing.T) {
+	t.Parallel()
+	credsPath := filepath.Join(t.TempDir(), ".credentials.json")
+	require.NoError(t, os.WriteFile(credsPath, []byte(`{"claudeAiOauth":{"accessToken":"sk-ant-oat01-first"}}`), 0o600))
+	seen := make(chan string, 2)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen <- r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(claudeUsageFixture))
+	}))
+	t.Cleanup(srv.Close)
+
+	runner := NewClaudeUsageRunner(srv.Client(), srv.URL, credsPath, "")
+	_, err := runner(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "Bearer sk-ant-oat01-first", <-seen)
+
+	require.NoError(t, os.WriteFile(credsPath, []byte(`{"claudeAiOauth":{"accessToken":"sk-ant-oat01-refreshed"}}`), 0o600))
+	_, err = runner(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "Bearer sk-ant-oat01-refreshed", <-seen)
 }
 
 // TestDefaultUsageRunners covers both subscription runners, which share the (credential, isTest) contract.
@@ -167,10 +216,11 @@ func TestDefaultUsageRunners(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tc.wantNil, DefaultClaudeUsageRunner(tc.credential, tc.isTest) == nil, "DefaultClaudeUsageRunner(%q, %v) nil", tc.credential, tc.isTest)
+			assert.Equal(t, tc.wantNil, DefaultClaudeUsageRunner(tc.credential, "", tc.isTest) == nil, "DefaultClaudeUsageRunner(%q, %v) nil", tc.credential, tc.isTest)
 			assert.Equal(t, tc.wantNil, DefaultCodexUsageRunner(tc.credential, tc.isTest) == nil, "DefaultCodexUsageRunner(%q, %v) nil", tc.credential, tc.isTest)
 		})
 	}
+	assert.NotNil(t, DefaultClaudeUsageRunner("", "sk-ant-oat01-env", false))
 }
 
 const codexUsageFixture = `{"rate_limit":{"primary_window":{"limit_window_seconds":18000,"used_percent":56.0,"reset_at":1794254399},"secondary_window":{"limit_window_seconds":604800,"used_percent":19.0,"reset_at":1794625199}}}`

@@ -246,6 +246,23 @@ func TestFilterAgyBaseEnv(t *testing.T) {
 	}
 }
 
+func TestFilterAgyBaseEnv_StripsClaudeCredentialsJSON(t *testing.T) {
+	t.Parallel()
+	jsonCreds := `{"claudeAiOauth":{"accessToken":"sk-ant-oat01-json","refreshToken":"sk-ant-ort01-ref"}}`
+	filt := FilterAgyBaseEnv([]string{
+		"FOO=bar",
+		"CLAUDE_CODE_OAUTH_TOKEN=" + jsonCreds,
+	})
+	assert.Equal(t, []string{"FOO=bar"}, filt)
+
+	// Invalid JSON or missing accessToken stays untouched for backward compat.
+	keep := []string{
+		`CLAUDE_CODE_OAUTH_TOKEN={"claudeAiOauth":{}}`,
+		`CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-raw`,
+	}
+	assert.Equal(t, keep, FilterAgyBaseEnv(keep))
+}
+
 func TestBuildAgyEnv(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

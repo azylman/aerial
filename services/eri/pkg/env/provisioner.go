@@ -39,6 +39,7 @@ type Provisioner struct {
 	oauthTokenSourcePath string
 	codexAuthSourcePath  string
 	museAuthSourcePath   string
+	claudeAuthJSON       string
 	mcpProxy             *MCPProxyRoutes
 	approvalsURL         string
 
@@ -178,6 +179,18 @@ func (p *Provisioner) WithApprovalsURL(eriURL string) *Provisioner {
 	return p
 }
 
+// WithClaudeAuthJSON configures optional full Claude OAuth credentials JSON
+// (from CLAUDE_CODE_OAUTH_TOKEN) to seed into .claude/.credentials.json.
+// Legacy raw bearer tokens are ignored here and continue to flow via env.
+func (p *Provisioner) WithClaudeAuthJSON(raw string) *Provisioner {
+	if p != nil {
+		p.mu.Lock()
+		p.claudeAuthJSON = strings.TrimSpace(raw)
+		p.mu.Unlock()
+	}
+	return p
+}
+
 func (p *Provisioner) runtimeHomeDir(t RuleTarget) string {
 	return filepath.Join(p.dataDir, "runtimes", string(t))
 }
@@ -277,14 +290,7 @@ func (p *Provisioner) provisionOAuthState(configDir string) error {
 	return nil
 }
 
-func seedCodexAuth(srcPath, canonicalCodexDir, destAuthPath, seedSHAPath string) error {
-	if srcPath == "" {
-		return nil
-	}
-	srcData, err := os.ReadFile(srcPath)
-	if err != nil {
-		return &CredentialError{Err: oops.In(errDomain).Wrapf(err, "failed to read codex auth source")}
-	}
+func seedAuthData(srcData []byte, canonicalDir, destAuthPath, seedSHAPath string) error {
 	if len(bytes.TrimSpace(srcData)) == 0 {
 		return nil
 	}
@@ -299,8 +305,8 @@ func seedCodexAuth(srcPath, canonicalCodexDir, destAuthPath, seedSHAPath string)
 	if !destMissingOrEmpty && !seedSHADiffers {
 		return nil
 	}
-	if err := os.MkdirAll(canonicalCodexDir, 0o755); err != nil {
-		return oops.In(errDomain).Wrapf(err, "failed to create codex dir %s", canonicalCodexDir)
+	if err := os.MkdirAll(canonicalDir, 0o755); err != nil {
+		return oops.In(errDomain).Wrapf(err, "failed to create auth dir %s", canonicalDir)
 	}
 	if err := os.WriteFile(destAuthPath, srcData, 0o600); err != nil {
 		return oops.In(errDomain).Wrapf(err, "failed to write %s", destAuthPath)
@@ -311,22 +317,37 @@ func seedCodexAuth(srcPath, canonicalCodexDir, destAuthPath, seedSHAPath string)
 	return nil
 }
 
-func (p *Provisioner) symlinkCodexAuthToRuntimes(destAuthPath string) {
+func seedCodexAuth(srcPath, canonicalCodexDir, destAuthPath, seedSHAPath string) error {
+	if srcPath == "" {
+		return nil
+	}
+	srcData, err := os.ReadFile(srcPath)
+	if err != nil {
+		return &CredentialError{Err: oops.In(errDomain).Wrapf(err, "failed to read codex auth source")}
+	}
+	return seedAuthData(srcData, canonicalCodexDir, destAuthPath, seedSHAPath)
+}
+
+func (p *Provisioner) symlinkAuthFileToRuntimes(destPath, relDir, fileName string) {
 	if p.dataDir == "" {
 		return
 	}
-	if _, err := os.Stat(destAuthPath); err != nil {
+	if _, err := os.Stat(destPath); err != nil {
 		return
 	}
-	primaryCodexDir := filepath.Join(p.homeDir, ".codex")
-	ignore(os.MkdirAll(primaryCodexDir, 0o755))
-	p.linkOrCopyAsset(destAuthPath, filepath.Join(primaryCodexDir, "auth.json"))
+	primaryDir := filepath.Join(p.homeDir, relDir)
+	ignore(os.MkdirAll(primaryDir, 0o755))
+	p.linkOrCopyAsset(destPath, filepath.Join(primaryDir, fileName))
 
 	for _, target := range allRuntimeTargets {
-		rtCodexDir := filepath.Join(p.runtimeHomeDir(target), ".codex")
-		ignore(os.MkdirAll(rtCodexDir, 0o755))
-		p.linkOrCopyAsset(destAuthPath, filepath.Join(rtCodexDir, "auth.json"))
+		rtDir := filepath.Join(p.runtimeHomeDir(target), relDir)
+		ignore(os.MkdirAll(rtDir, 0o755))
+		p.linkOrCopyAsset(destPath, filepath.Join(rtDir, fileName))
 	}
+}
+
+func (p *Provisioner) symlinkCodexAuthToRuntimes(destAuthPath string) {
+	p.symlinkAuthFileToRuntimes(destAuthPath, ".codex", "auth.json")
 }
 
 func (p *Provisioner) resolveCanonicalDir(relDataDir, relHomeDir string) string {
@@ -420,16 +441,16 @@ func PromoteNewerCodexAuth(canonicalAuthPath string, candidatePaths ...string) e
 	return promoteNewerCodexAuth(canonicalAuthPath, candidatePaths...)
 }
 
-func promoteNewerCodexAuth(canonicalAuthPath string, candidatePaths ...string) error {
-	cleanCanonical := filepath.Clean(canonicalAuthPath)
+func promoteNewerAuthFile(canonicalPath string, parseVersion func([]byte) (int64, bool), candidatePaths ...string) error {
+	cleanCanonical := filepath.Clean(canonicalPath)
 
-	var canonicalTime time.Time
+	var canonicalVer int64
 	var hasCanonical bool
 	if canonicalData, err := os.ReadFile(cleanCanonical); err == nil {
-		canonicalTime, hasCanonical = parseCodexAuthRefresh(canonicalData)
+		canonicalVer, hasCanonical = parseVersion(canonicalData)
 	}
 
-	var bestTime time.Time
+	var bestVer int64
 	var bestData []byte
 	var hasBest bool
 	for _, candidate := range candidatePaths {
@@ -448,22 +469,32 @@ func promoteNewerCodexAuth(canonicalAuthPath string, candidatePaths ...string) e
 		if err != nil {
 			continue
 		}
-		candTime, ok := parseCodexAuthRefresh(data)
+		candVer, ok := parseVersion(data)
 		if !ok {
 			continue
 		}
 		if !hasBest {
-			if !hasCanonical || candTime.After(canonicalTime) {
-				bestTime, bestData, hasBest = candTime, data, true
+			if !hasCanonical || candVer > canonicalVer {
+				bestVer, bestData, hasBest = candVer, data, true
 			}
-		} else if candTime.After(bestTime) {
-			bestTime, bestData = candTime, data
+		} else if candVer > bestVer {
+			bestVer, bestData = candVer, data
 		}
 	}
 	if !hasBest {
 		return nil
 	}
 	return writeCodexAuthAtomic(cleanCanonical, bestData)
+}
+
+func promoteNewerCodexAuth(canonicalAuthPath string, candidatePaths ...string) error {
+	return promoteNewerAuthFile(canonicalAuthPath, func(data []byte) (int64, bool) {
+		t, ok := parseCodexAuthRefresh(data)
+		if !ok {
+			return 0, false
+		}
+		return t.UnixNano(), true
+	}, candidatePaths...)
 }
 
 func (p *Provisioner) provisionCodexAuthState() error {
@@ -518,6 +549,68 @@ func (p *Provisioner) provisionMuseAuthState() error {
 	p.mu.Unlock()
 
 	return p.seedAndLinkAuth(srcPath, p.resolveCanonicalDir("muse", filepath.Join(".config", "muse")), p.symlinkMuseAuthToRuntimes)
+}
+
+func parseClaudeCredentialsExpiry(data []byte) (int64, bool) {
+	var doc struct {
+		ClaudeAiOauth struct {
+			AccessToken string `json:"accessToken"`
+			ExpiresAt   int64  `json:"expiresAt"`
+		} `json:"claudeAiOauth"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return 0, false
+	}
+	if strings.TrimSpace(doc.ClaudeAiOauth.AccessToken) == "" {
+		return 0, false
+	}
+	return doc.ClaudeAiOauth.ExpiresAt, true
+}
+
+func promoteNewerClaudeCredentials(canonicalPath string, candidatePaths ...string) error {
+	return promoteNewerAuthFile(canonicalPath, func(data []byte) (int64, bool) {
+		exp, ok := parseClaudeCredentialsExpiry(data)
+		if !ok || exp <= 0 {
+			return 0, false
+		}
+		return exp, true
+	}, candidatePaths...)
+}
+
+func (p *Provisioner) symlinkClaudeCredentialsToRuntimes(destPath string) {
+	p.symlinkAuthFileToRuntimes(destPath, ".claude", ".credentials.json")
+}
+
+func (p *Provisioner) provisionClaudeAuthState() error {
+	if p == nil || p.homeDir == "" {
+		return nil
+	}
+	p.mu.Lock()
+	raw := p.claudeAuthJSON
+	p.mu.Unlock()
+	if !strings.HasPrefix(raw, "{") {
+		return nil
+	}
+	if _, ok := parseClaudeCredentialsExpiry([]byte(raw)); !ok {
+		return nil
+	}
+	canonicalDir := p.resolveCanonicalDir("claude", ".claude")
+	destPath := filepath.Join(canonicalDir, ".credentials.json")
+	candidates := []string{filepath.Join(p.homeDir, ".claude", ".credentials.json")}
+	if p.dataDir != "" {
+		for _, target := range allRuntimeTargets {
+			candidates = append(candidates, filepath.Join(p.runtimeHomeDir(target), ".claude", ".credentials.json"))
+		}
+	}
+	if err := promoteNewerClaudeCredentials(destPath, candidates...); err != nil {
+		return err
+	}
+	seedSHAPath := filepath.Join(canonicalDir, ".credentials.seed-sha256")
+	if err := seedAuthData([]byte(raw), canonicalDir, destPath, seedSHAPath); err != nil {
+		return err
+	}
+	p.symlinkClaudeCredentialsToRuntimes(destPath)
+	return nil
 }
 
 func (p *Provisioner) applyOAuthSettings(settings map[string]any, configDir, settingsPath string) error {
@@ -611,6 +704,10 @@ func (p *Provisioner) Sync(ctx context.Context, cfg *config.Config) error {
 
 	if err := p.provisionMuseAuthState(); err != nil {
 		return oops.In(errDomain).Wrapf(err, "failed to provision muse auth state")
+	}
+
+	if err := p.provisionClaudeAuthState(); err != nil {
+		return oops.In(errDomain).Wrapf(err, "failed to provision claude auth state")
 	}
 
 	if err := p.SyncRules(); err != nil {

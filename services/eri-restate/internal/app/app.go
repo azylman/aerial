@@ -516,7 +516,8 @@ func startUsagePoller(ctx context.Context, cur *config.ConfigData, ephemeralHome
 	case config.EngineAgy:
 		startUsagePollerFn(ctx, 10*time.Minute, metrics.DefaultUsageRunner(resolveEngineBin(cur.AgyBin, "agy"), ephemeralHome, envVars, false), metrics.RecordUsageJSON)
 	case config.EngineClaude:
-		startUsagePollerFn(ctx, 10*time.Minute, metrics.DefaultClaudeUsageRunner(os.Getenv("CLAUDE_CODE_OAUTH_TOKEN"), false), metrics.RecordClaudeUsageJSON)
+		claudeCredsPath := filepath.Join(discordHome, ".claude", ".credentials.json")
+		startUsagePollerFn(ctx, 10*time.Minute, metrics.DefaultClaudeUsageRunner(claudeCredsPath, os.Getenv("CLAUDE_CODE_OAUTH_TOKEN"), false), metrics.RecordClaudeUsageJSON)
 	case config.EngineCodex:
 		startUsagePollerFn(ctx, 10*time.Minute, metrics.DefaultCodexUsageRunner(filepath.Join(env.ResolveCodexAuthDir(cur.DataDir, discordHome), "auth.json"), false), metrics.RecordCodexUsageJSON)
 	case config.EngineMuse:
@@ -989,7 +990,7 @@ func newConfiguredProvisioner(appCfg *config.Config, mcpRoutes *env.MCPProxyRout
 	if err != nil || p == nil {
 		return nil, err
 	}
-	p.WithMCPProxy(mcpRoutes).WithApprovalsURL(eriURL)
+	p.WithMCPProxy(mcpRoutes).WithApprovalsURL(eriURL).WithClaudeAuthJSON(os.Getenv("CLAUDE_CODE_OAUTH_TOKEN"))
 	return p, nil
 }
 

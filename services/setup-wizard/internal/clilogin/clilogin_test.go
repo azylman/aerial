@@ -201,6 +201,13 @@ func TestEngineCommand(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantEngine, spec.Engine)
 			assert.Contains(t, spec.Env, "HOME="+tc.tempHome)
+			if tc.wantEngine == "claude" {
+				assert.Equal(t, []string{"auth", "login"}, spec.Args)
+				assert.Equal(t, filepath.Join(tc.tempHome, ".claude", ".credentials.json"), spec.TokenFile)
+				assert.Equal(t, "CLAUDE_CODE_OAUTH_TOKEN", spec.SecretKey)
+				assert.True(t, spec.NeedsCode)
+				assert.True(t, spec.UsePTY)
+			}
 		})
 	}
 }
@@ -309,18 +316,19 @@ func TestManager_AgyFlow_PersistsAndCleansTempHome(t *testing.T) {
 	assert.True(t, os.IsNotExist(statErr))
 }
 
-func TestManager_ClaudeFlow_ExtractsStdoutToken(t *testing.T) {
+func TestManager_ClaudeFlow_ExtractsCredentialsFile(t *testing.T) {
 	t.Parallel()
 
+	const credsJSON = `{"claudeAiOauth":{"accessToken":"sk-ant-oat01-superSecretToken_99","refreshToken":"sk-ant-ort01-superRefresh_88","expiresAt":4102444800000,"scopes":["user:inference","user:profile"]}}`
 	proc := newFakeProcess()
 	runner := &fakeRunner{
-		startFn: func(_ context.Context, _ CommandSpec) (Process, error) {
+		startFn: func(_ context.Context, spec CommandSpec) (Process, error) {
 			proc.onStdin = func(data []byte) {
 				if !bytes.HasSuffix(data, []byte("\r")) {
 					return
 				}
-				_, writeErr := io.WriteString(proc.stdoutW, "Success! Your token is sk-ant-oat01-superSecretToken_99\n")
-				assert.NoError(t, writeErr)
+				assert.NoError(t, os.MkdirAll(filepath.Dir(spec.TokenFile), 0o700))
+				assert.NoError(t, os.WriteFile(spec.TokenFile, []byte(credsJSON+"\n"), 0o600))
 				proc.finish(nil)
 			}
 			go func() {
@@ -334,10 +342,11 @@ func TestManager_ClaudeFlow_ExtractsStdoutToken(t *testing.T) {
 	mgr := NewManager(runner, WithTempDir(t.TempDir()))
 	t.Cleanup(func() { assert.NoError(t, mgr.Close()) })
 
-	var gotVal string
+	var gotKey, gotVal string
 	view, err := mgr.Start(t.Context(), StartRequest{
 		Engine: "claude",
-		OnComplete: func(_ context.Context, _, _, secretValue string) (CompletionResult, error) {
+		OnComplete: func(_ context.Context, _, secretKey, secretValue string) (CompletionResult, error) {
+			gotKey = secretKey
 			gotVal = secretValue
 			return CompletionResult{Storage: "bootstrap_secret"}, nil
 		},
@@ -359,7 +368,8 @@ func TestManager_ClaudeFlow_ExtractsStdoutToken(t *testing.T) {
 		return getErr == nil && v.Status == StatusCompleted
 	}, 2*time.Second, 10*time.Millisecond)
 
-	assert.Equal(t, "sk-ant-oat01-superSecretToken_99", gotVal)
+	assert.Equal(t, "CLAUDE_CODE_OAUTH_TOKEN", gotKey)
+	assert.JSONEq(t, credsJSON, gotVal)
 }
 
 func TestManager_CodexAndMuseDeviceFlows(t *testing.T) {
@@ -620,7 +630,7 @@ func TestManager_FailureModes(t *testing.T) {
 		}, 2*time.Second, 10*time.Millisecond)
 	})
 
-	t.Run("missing token file and missing claude stdout token", func(t *testing.T) {
+	t.Run("missing token file marks session failed", func(t *testing.T) {
 		t.Parallel()
 		runner := &fakeRunner{
 			startFn: func(_ context.Context, _ CommandSpec) (Process, error) {
@@ -643,18 +653,64 @@ func TestManager_FailureModes(t *testing.T) {
 		require.NoError(t, err)
 		require.Eventually(t, func() bool {
 			got, getErr := mgr.Get(v2.ID)
-			return getErr == nil && got.Status == StatusFailed && strings.Contains(got.Error, "no oauth token found")
+			return getErr == nil && got.Status == StatusFailed && strings.Contains(got.Error, "read extracted credential file")
 		}, 2*time.Second, 10*time.Millisecond)
+	})
+
+	t.Run("invalid claude credentials file marks session failed", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name    string
+			content string
+			wantErr string
+		}{
+			{name: "not json", content: "not-json", wantErr: "not valid JSON"},
+			{name: "missing accessToken", content: `{"claudeAiOauth":{}}`, wantErr: "missing claudeAiOauth.accessToken"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				runner := &fakeRunner{
+					startFn: func(_ context.Context, spec CommandSpec) (Process, error) {
+						p := newFakeProcess()
+						go func() {
+							assert.NoError(t, os.MkdirAll(filepath.Dir(spec.TokenFile), 0o700))
+							assert.NoError(t, os.WriteFile(spec.TokenFile, []byte(tc.content), 0o600))
+							p.finish(nil)
+						}()
+						return p, nil
+					},
+				}
+				mgr := NewManager(runner, WithTempDir(t.TempDir()))
+				t.Cleanup(func() { assert.NoError(t, mgr.Close()) })
+
+				v, err := mgr.Start(t.Context(), StartRequest{Engine: "claude"})
+				require.NoError(t, err)
+				require.Eventually(t, func() bool {
+					got, getErr := mgr.Get(v.ID)
+					return getErr == nil && got.Status == StatusFailed && strings.Contains(got.Error, tc.wantErr)
+				}, 2*time.Second, 10*time.Millisecond)
+			})
+		}
+	})
+
+	t.Run("extractSecret stdout fallback when TokenFile is empty", func(t *testing.T) {
+		t.Parallel()
+		_, err := extractSecret(&session{spec: CommandSpec{Engine: engineClaude}})
+		require.ErrorContains(t, err, "no oauth token found")
+		tok, err := extractSecret(&session{spec: CommandSpec{Engine: engineClaude}, claudeToken: "sk-ant-oat01-legacy"})
+		require.NoError(t, err)
+		assert.Equal(t, "sk-ant-oat01-legacy", tok)
 	})
 
 	t.Run("onComplete error marks session failed", func(t *testing.T) {
 		t.Parallel()
+		const credsJSON = `{"claudeAiOauth":{"accessToken":"sk-ant-oat01-token123"}}`
 		runner := &fakeRunner{
-			startFn: func(_ context.Context, _ CommandSpec) (Process, error) {
+			startFn: func(_ context.Context, spec CommandSpec) (Process, error) {
 				p := newFakeProcess()
 				go func() {
-					_, writeErr := io.WriteString(p.stdoutW, "sk-ant-oat01-token123\n")
-					assert.NoError(t, writeErr)
+					assert.NoError(t, os.MkdirAll(filepath.Dir(spec.TokenFile), 0o700))
+					assert.NoError(t, os.WriteFile(spec.TokenFile, []byte(credsJSON), 0o600))
 					p.finish(nil)
 				}()
 				return p, nil
@@ -740,11 +796,11 @@ func TestManager_ExecRunnerAndTerminalGuards(t *testing.T) {
 		entered := make(chan struct{})
 		release := make(chan struct{})
 		runner := &fakeRunner{
-			startFn: func(_ context.Context, _ CommandSpec) (Process, error) {
+			startFn: func(_ context.Context, spec CommandSpec) (Process, error) {
 				p := newFakeProcess()
 				go func() {
-					_, writeErr := io.WriteString(p.stdoutW, "sk-ant-oat01-raceToken\n")
-					assert.NoError(t, writeErr)
+					assert.NoError(t, os.MkdirAll(filepath.Dir(spec.TokenFile), 0o700))
+					assert.NoError(t, os.WriteFile(spec.TokenFile, []byte(`{"claudeAiOauth":{"accessToken":"sk-ant-oat01-raceToken"}}`), 0o600))
 					p.finish(nil)
 				}()
 				return p, nil
@@ -1018,6 +1074,11 @@ func TestSanitizeDiagnosticLine(t *testing.T) {
 			name: "oauth tokens and bearer redacted",
 			line: `Error: Bearer tok123 ya29.abc-123 1//ref_tok {"access_token":"secret"} code=4/0Axyz`,
 			want: `Error: [REDACTED] [REDACTED] [REDACTED] {[REDACTED]} [REDACTED]`,
+		},
+		{
+			name: "claude camelCase tokens and refresh token redacted",
+			line: `Error: sk-ant-ort01-ref123 {"accessToken":"secA","refreshToken":"secR"}`,
+			want: `Error: [REDACTED] {[REDACTED],[REDACTED]}`,
 		},
 		{
 			name: "overlong line truncated",
