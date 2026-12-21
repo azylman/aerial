@@ -1254,3 +1254,139 @@ func TestHandleBootstrap_AdminUserAutoPopulation(t *testing.T) {
 		})
 	}
 }
+
+func TestHandleBootstrap_EmptyRepoRetrySucceeds(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		readErr   error
+		prErr     error
+		wantError string
+	}{
+		{
+			name:      "read file 409 leaves cluster in first boot for retry",
+			readErr:   errors.New("repository is empty while reading k8s/cluster-overrides.yaml (status 409); initialize the repository with an initial commit and retry"),
+			wantError: "status 409",
+		},
+		{
+			name:      "create config pr 409 leaves cluster in first boot for retry",
+			prErr:     errors.New("repository is empty or branch \"main\" has no commits yet (status 409)"),
+			wantError: "status 409",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			k8s := &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeFirstBoot}}
+			gh := &fakeGitHubApp{
+				readErr: tc.readErr,
+				prErr:   tc.prErr,
+				pr:      githubapp.PRResult{Number: 12, HTMLURL: "https://github.com/org/aerial-config/pull/12"},
+				existingFiles: map[string]string{
+					clusterOverridesPath: "metadata:\n  name: aerial-core\nspec:\n  postBuild:\n    substitute:\n      AERIAL_CONFIG_REPO_URL: https://github.com/org/aerial-config.git\n",
+				},
+			}
+			srv := NewServer(Deps{K8s: k8s, GitHubApp: gh})
+			h := srv.Handler()
+
+			payload := map[string]any{
+				"discord_bot_token":      "secret-discord-token",
+				"config_repo_url":        "https://github.com/org/aerial-config.git",
+				"github_app_id":          11,
+				"github_installation_id": 22,
+				"github_private_key_pem": "SECRET-PEM-KEY",
+			}
+
+			// First attempt fails with empty-repo 409 and must NOT create GitRepository/aerial-config or flip mode.
+			rec1 := httptest.NewRecorder()
+			h.ServeHTTP(rec1, newLocalReq(http.MethodPost, "/api/bootstrap", payload))
+			require.Equal(t, http.StatusBadGateway, rec1.Code)
+			assert.Contains(t, rec1.Body.String(), tc.wantError)
+			assert.Empty(t, k8s.fluxRepo)
+			assert.Nil(t, k8s.secrets)
+
+			// Simulate user initializing the repo and retrying Step 3.
+			gh.readErr = nil
+			gh.prErr = nil
+			rec2 := httptest.NewRecorder()
+			h.ServeHTTP(rec2, newLocalReq(http.MethodPost, "/api/bootstrap", payload))
+			require.Equal(t, http.StatusOK, rec2.Code)
+			assert.NotContains(t, rec2.Body.String(), "day-2 mode")
+			assert.Equal(t, "https://github.com/org/aerial-config.git", k8s.fluxRepo)
+			assert.NotNil(t, k8s.secrets)
+
+			// Once ApplyFluxGitRepository ran, mode flips to day-2 on subsequent bootstrap attempts.
+			k8s.modeInfo.Mode = k8sboot.ModeDay2
+			rec3 := httptest.NewRecorder()
+			h.ServeHTTP(rec3, newLocalReq(http.MethodPost, "/api/bootstrap", payload))
+			assert.Equal(t, http.StatusForbidden, rec3.Code)
+			assert.Contains(t, rec3.Body.String(), "bootstrap is disabled in day-2 mode")
+		})
+	}
+}
+
+func TestDefaultGitHubAppClient_ReadFileEmptyRepoConflict(t *testing.T) {
+	t.Parallel()
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	pemBytes := pem.EncodeToMemory(&pem.Block{
+		Type:  "RSA PRIVATE KEY",
+		Bytes: x509.MarshalPKCS1PrivateKey(key),
+	})
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/app/installations/22/access_tokens":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"token":"ghs_test_token","expires_at":"` + time.Now().Add(time.Hour).UTC().Format(time.RFC3339) + `"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/org/aerial-config/contents/k8s/cluster-overrides.yaml":
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(`{"message":"This repository is empty."}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	client := newDefaultGitHubAppClient(srv.Client())
+	client.apiBaseURL = srv.URL
+	_, exists, err := client.ReadFile(t.Context(), githubapp.ConfigPROptions{
+		AppID:          11,
+		InstallationID: 22,
+		PrivateKeyPEM:  string(pemBytes),
+		Owner:          "org",
+		Repo:           "aerial-config",
+	}, clusterOverridesPath)
+	require.Error(t, err)
+	assert.False(t, exists)
+	assert.ErrorContains(t, err, "repository is empty")
+	assert.ErrorContains(t, err, "status 409")
+}
+
+func TestHandleBootstrap_MissingClusterOverridesWarning(t *testing.T) {
+	t.Parallel()
+
+	k8s := &fakeK8s{modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeFirstBoot}}
+	gh := &fakeGitHubApp{
+		pr: githubapp.PRResult{Number: 13, HTMLURL: "https://github.com/org/aerial-config/pull/13"},
+	}
+	srv := NewServer(Deps{K8s: k8s, GitHubApp: gh})
+
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/bootstrap", map[string]any{
+		"discord_bot_token":      "secret-discord-token",
+		"config_repo_url":        "https://github.com/org/aerial-config.git",
+		"github_app_id":          11,
+		"github_installation_id": 22,
+		"github_private_key_pem": "PEM",
+	}))
+	require.Equal(t, http.StatusOK, rec.Code)
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	assert.Equal(t, false, resp["overrides_patched"])
+	assert.Contains(t, resp["overrides_warning"], "k8s/cluster-overrides.yaml was not found")
+}

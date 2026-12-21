@@ -820,7 +820,12 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		SystemChannel:            prefetched.systemChannel,
 		EnabledCredentialEngines: s.savedCredentialEngines(r.Context()),
 	}
-	if err := s.openBootstrapConfigPR(r.Context(), prParams, prOpts, ruleContent, cfgPatch, req.SystemChannelID, prefetched, resp); err != nil {
+	pr, err := s.openBootstrapConfigPR(r.Context(), prParams, prOpts, ruleContent, cfgPatch, req.SystemChannelID, prefetched, resp)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	if err := s.applyBootstrapClusterState(r.Context(), discordToken, req.ConfigRepoURL, req.SystemChannelID, prParams, pr); err != nil {
 		writeError(w, http.StatusBadGateway, err)
 		return
 	}
