@@ -706,6 +706,7 @@ func TestAssembleDispatchPrompt_RelationshipContext(t *testing.T) {
 	tests := []struct {
 		name                string
 		relationshipContext string
+		promptContext       string
 		want                string
 	}{
 		{
@@ -723,13 +724,24 @@ func TestAssembleDispatchPrompt_RelationshipContext(t *testing.T) {
 			relationshipContext: "   \n\t  ",
 			want:                baseDirective,
 		},
+		{
+			name:                "prepends prompt context below relationship context and above directive",
+			relationshipContext: "Sam (colleague): leads platform team",
+			promptContext:       "  <PROACTIVE_PREFERENCES>\n- [global] Keep it short\n</PROACTIVE_PREFERENCES>\n\n<WATCH_STATE>\n{\"cursor\":3}\n</WATCH_STATE>  ",
+			want:                "<RELATIONSHIP_CONTEXT>\nSam (colleague): leads platform team\n</RELATIONSHIP_CONTEXT>\n\n<PROACTIVE_PREFERENCES>\n- [global] Keep it short\n</PROACTIVE_PREFERENCES>\n\n<WATCH_STATE>\n{\"cursor\":3}\n</WATCH_STATE>\n\n" + baseDirective,
+		},
+		{
+			name:          "whitespace-only prompt context adds zero extra text",
+			promptContext: " \n\t ",
+			want:          baseDirective,
+		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := AssembleDispatchPrompt(DispatchPromptInput{
-				Dispatch:            db.Dispatch{Prompt: "check flight"},
+				Dispatch:            db.Dispatch{Prompt: "check flight", PromptContext: tc.promptContext},
 				RelationshipContext: tc.relationshipContext,
 			})
 			assert.Equal(t, tc.want, got)
@@ -950,4 +962,48 @@ func TestBuildDispatchPrompt_RelationshipContext(t *testing.T) {
 			runDispatchRelationshipContextCase(t, tc)
 		})
 	}
+}
+
+func TestBuildDispatchPrompt_PromptContextExcludedFromCovenMatch(t *testing.T) {
+	t.Parallel()
+
+	const (
+		rawPrompt = "check disk usage"
+		promptCtx = "<PROACTIVE_PREFERENCES>\n- [global] Mention Sam only if urgent\n</PROACTIVE_PREFERENCES>\n\n<WATCH_STATE>\n{\"last_peer\":\"Jordan\"}\n</WATCH_STATE>"
+	)
+	srv, capture := newDispatchCovenMatchServer(t, http.StatusOK, `{"entities":[{"id":"ent-1"}],"context":"Disk host note"}`)
+	sr := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sr))
+	t.Cleanup(func() {
+		assert.NoError(t, tp.Shutdown(context.Background()))
+	})
+
+	te := &turnExecution{
+		pool: &WorkerPool{
+			ctx:    context.Background(),
+			appCfg: newTestAppConfigWithCoven(srv.URL, nil),
+			cfg: WorkerPoolConfig{
+				EriHTTPClient:  srv.Client(),
+				TracerProvider: tp,
+			},
+		},
+		dispatch: &db.Dispatch{
+			ID:            "d-prompt-ctx-rel-1",
+			Source:        "cron",
+			Prompt:        rawPrompt,
+			PromptContext: promptCtx,
+		},
+	}
+
+	ctx, root := tp.Tracer("test").Start(context.Background(), spanPrompt)
+	got := te.buildDispatchPrompt(ctx)
+	root.End()
+
+	require.True(t, capture.called.Load())
+	assert.Equal(t, http.MethodPost, capture.method)
+	assert.Equal(t, "/entities/match", capture.path)
+	assert.Equal(t, rawPrompt, capture.text)
+	assert.True(t, capture.includeMemory)
+	assert.Contains(t, got, "<RELATIONSHIP_CONTEXT>\nDisk host note\n</RELATIONSHIP_CONTEXT>\n\n"+promptCtx+"\n\n- progress_cards: disabled\n\n<SYSTEM_DIRECTIVE>\n"+rawPrompt)
+	assertRelationshipSpan(t, sr.Ended(), 1, len("Disk host note"))
 }

@@ -23,6 +23,7 @@ type Dispatch struct {
 	CardKey         string `json:"card_key,omitempty"`
 	ToolProfile     string `json:"tool_profile,omitempty"`
 	Prompt          string `json:"prompt"`
+	PromptContext   string `json:"prompt_context,omitempty"`
 	Summary         string `json:"summary"`
 	Effort          string `json:"effort,omitempty"`
 	Model           string `json:"model,omitempty"`
@@ -44,7 +45,7 @@ type Dispatch struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
-const dispatchSelectCols = "agent, id, COALESCE(row_id, 0) AS row_id, source, session_id, conversation_id, COALESCE(target_id, '') AS target_id, COALESCE(vanadis_chunk_id, '') AS vanadis_chunk_id, COALESCE(card_key, '') AS card_key, COALESCE(tool_profile, '') AS tool_profile, prompt, COALESCE(summary, '') AS summary, COALESCE(effort, '') AS effort, COALESCE(model, '') AS model, status, retry_count, restart_count, COALESCE(error_message, '') AS error_message, COALESCE(response_text, '') AS response_text, COALESCE(duration_ms, 0) AS duration_ms, COALESCE(input_tokens, 0) AS input_tokens, COALESCE(output_tokens, 0) AS output_tokens, COALESCE(thinking_tokens, 0) AS thinking_tokens, COALESCE(cache_read_tokens, 0) AS cache_read_tokens, COALESCE(total_tokens, 0) AS total_tokens, COALESCE(turn_id, '') AS turn_id, COALESCE(traceparent, '') AS traceparent, created_at, updated_at"
+const dispatchSelectCols = "agent, id, COALESCE(row_id, 0) AS row_id, source, session_id, conversation_id, COALESCE(target_id, '') AS target_id, COALESCE(vanadis_chunk_id, '') AS vanadis_chunk_id, COALESCE(card_key, '') AS card_key, COALESCE(tool_profile, '') AS tool_profile, prompt, COALESCE(prompt_context, '') AS prompt_context, COALESCE(summary, '') AS summary, COALESCE(effort, '') AS effort, COALESCE(model, '') AS model, status, retry_count, restart_count, COALESCE(error_message, '') AS error_message, COALESCE(response_text, '') AS response_text, COALESCE(duration_ms, 0) AS duration_ms, COALESCE(input_tokens, 0) AS input_tokens, COALESCE(output_tokens, 0) AS output_tokens, COALESCE(thinking_tokens, 0) AS thinking_tokens, COALESCE(cache_read_tokens, 0) AS cache_read_tokens, COALESCE(total_tokens, 0) AS total_tokens, COALESCE(turn_id, '') AS turn_id, COALESCE(traceparent, '') AS traceparent, created_at, updated_at"
 
 func scanDispatch(scanner interface{ Scan(dest ...any) error }) (Dispatch, error) {
 	var d Dispatch
@@ -52,7 +53,7 @@ func scanDispatch(scanner interface{ Scan(dest ...any) error }) (Dispatch, error
 	if err := scanner.Scan(
 		&d.Agent, &d.ID, &d.RowID, &d.Source, &d.SessionID, &d.ConversationID,
 		&d.TargetID, &d.VanadisChunkID, &d.CardKey, &d.ToolProfile,
-		&d.Prompt, &d.Summary, &d.Effort, &d.Model, &d.Status,
+		&d.Prompt, &d.PromptContext, &d.Summary, &d.Effort, &d.Model, &d.Status,
 		&d.RetryCount, &d.RestartCount, &errMsg, &respText,
 		&d.DurationMs, &d.InputTokens, &d.OutputTokens, &d.ThinkingTokens, &d.CacheReadTokens, &d.TotalTokens,
 		&d.TurnID,
@@ -120,7 +121,7 @@ func (s *SQLStore) InsertDispatch(ctx context.Context, d Dispatch) (bool, error)
 	query := `INSERT INTO dispatches (
 		id, agent, source, session_id, conversation_id,
 		target_id, vanadis_chunk_id, card_key, tool_profile,
-		prompt, summary, effort, model, status,
+		prompt, prompt_context, summary, effort, model, status,
 		retry_count, restart_count, error_message, response_text,
 		duration_ms, input_tokens, output_tokens,
 		thinking_tokens, cache_read_tokens, total_tokens, turn_id, traceparent,
@@ -128,17 +129,17 @@ func (s *SQLStore) InsertDispatch(ctx context.Context, d Dispatch) (bool, error)
 	) VALUES (
 		$1, $2, $3, $4, $5,
 		$6, $7, $8, $9,
-		$10, $11, $12, $13, $14,
-		$15, $16, $17, $18,
-		$19, $20, $21,
-		$22, $23, $24, $25, $26,
-		$27, $28
+		$10, $11, $12, $13, $14, $15,
+		$16, $17, $18, $19,
+		$20, $21, $22,
+		$23, $24, $25, $26, $27,
+		$28, $29
 	) ON CONFLICT (id) DO NOTHING;`
 
 	res, err := s.execResultWithTimeout(ctx, query,
 		d.ID, d.Agent, d.Source, d.SessionID, d.ConversationID,
 		d.TargetID, d.VanadisChunkID, d.CardKey, d.ToolProfile,
-		d.Prompt, d.Summary, d.Effort, d.Model, d.Status,
+		d.Prompt, d.PromptContext, d.Summary, d.Effort, d.Model, d.Status,
 		d.RetryCount, d.RestartCount, d.ErrorMessage, d.ResponseText,
 		d.DurationMs, d.InputTokens, d.OutputTokens,
 		d.ThinkingTokens, d.CacheReadTokens, d.TotalTokens, d.TurnID, d.Traceparent,

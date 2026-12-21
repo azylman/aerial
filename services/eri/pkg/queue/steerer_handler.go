@@ -190,6 +190,9 @@ func (*WorkerPool) drainDispatchTurn(ctx context.Context, te *turnExecution, s d
 		}
 		te.steeredDispatches = append(te.steeredDispatches, *d)
 		if pText := strings.TrimSpace(d.Prompt); pText != "" {
+			if promptCtx := strings.TrimSpace(d.PromptContext); promptCtx != "" {
+				pText = prependPromptLayer(pText, promptCtx)
+			}
 			prompts = append(prompts, pText)
 			te.drainedPrompts = append(te.drainedPrompts, pText)
 		}
@@ -225,6 +228,9 @@ func (p *WorkerPool) drainBurstTurn(ctx context.Context, te *turnExecution, s db
 	coalesced := CoalesceBurstPrompt(pendingRows, tz)
 	var prompts []string
 	if strings.TrimSpace(coalesced) != "" {
+		if promptCtx := extractBurstPromptContext(pendingRows); promptCtx != "" {
+			coalesced = prependPromptLayer(coalesced, promptCtx)
+		}
 		prompts = append(prompts, coalesced)
 		te.drainedPrompts = append(te.drainedPrompts, coalesced)
 	} else {
