@@ -140,10 +140,10 @@ func isTransientBinarySpawnError(bin string, cwd string, err error) bool {
 }
 
 // usrLocalBinDir is checked first for bare binary names, ahead of $PATH.
-const (
-	usrLocalBinDir    = "/usr/local/bin"
-	defaultHarnessDir = "/opt"
-)
+const usrLocalBinDir = "/usr/local/bin"
+
+// defaultHarnessDir is the OCI ImageVolume mount root for harness binaries.
+var defaultHarnessDir = "/opt"
 
 // ResolveHarnessBin resolves a bare harness binary name via PATH first, falling back to
 // /opt/harness-<bin>/bin/<bin> when that OCI ImageVolume binary is mounted and executable.

@@ -339,6 +339,7 @@ func (d *ModelDiscoverer) probe(ctx context.Context, engine string, cur *config.
 		if bin == "" {
 			bin = "agy"
 		}
+		bin = resolveHarnessBinFn(bin)
 		out, err := d.execFn(runCtx, bin, []string{modelsSubcommand}, metrics.SanitizeCLIEnv(d.baseEnv, d.ephemeralHome))
 		if err != nil {
 			log.Printf("[eri-restate] model discovery (%s) failed: %v", engine, err)
@@ -351,6 +352,7 @@ func (d *ModelDiscoverer) probe(ctx context.Context, engine string, cur *config.
 		if bin == "" {
 			bin = "muse"
 		}
+		bin = resolveHarnessBinFn(bin)
 		env := metrics.SanitizeCLIEnv(d.baseEnv, d.discordHome)
 		out, err := d.execFn(runCtx, bin, []string{modelsSubcommand, "--json"}, env)
 		if err == nil {
