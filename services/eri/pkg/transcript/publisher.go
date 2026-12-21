@@ -4,7 +4,9 @@
 package transcript
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"strings"
 	"sync"
@@ -103,6 +105,24 @@ func locateTranscriptPath(brainDir, sessionID string, extraDirs []string) (strin
 	return transcriptPath, nil
 }
 
+// normalizeRawJSON returns raw unchanged when it is valid JSON, nil when it is
+// empty/whitespace, and otherwise JSON-string-encodes it so downstream
+// json.Marshal calls on TranscriptStepBatch never fail on raw non-JSON bytes.
+func normalizeRawJSON(raw json.RawMessage) json.RawMessage {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return nil
+	}
+	if json.Valid(trimmed) {
+		return raw
+	}
+	encoded, err := json.Marshal(string(raw))
+	if err != nil {
+		return nil
+	}
+	return json.RawMessage(encoded)
+}
+
 func convertRawStepsToWire(parsed []rawTranscriptStep, watermark, headLimit, tailLimit int) []transcriptwire.TranscriptStep {
 	if headLimit <= 0 && tailLimit <= 0 {
 		headLimit = DefaultHeadLimit
@@ -125,7 +145,7 @@ func convertRawStepsToWire(parsed []rawTranscriptStep, watermark, headLimit, tai
 		for _, tc := range raw.ToolCalls {
 			toolCalls = append(toolCalls, transcriptwire.TranscriptToolCall{
 				Name: tc.Name,
-				Args: tc.Args,
+				Args: normalizeRawJSON(tc.Args),
 				ID:   tc.ID,
 			})
 		}

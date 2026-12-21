@@ -2,6 +2,7 @@ package transcript
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -400,4 +401,66 @@ func TestPublisher_BuildSessionBatches_VoiceRuntimeEngines(t *testing.T) {
 			runVoiceRuntimeBatchCase(t, brainDir, tc)
 		})
 	}
+}
+
+func TestNormalizeRawJSON(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		raw  json.RawMessage
+		want string
+	}{
+		{name: "nil stays empty", raw: nil, want: ""},
+		{name: "empty stays empty", raw: json.RawMessage{}, want: ""},
+		{name: "whitespace becomes empty", raw: json.RawMessage("   \n\t "), want: ""},
+		{name: "valid object unchanged", raw: json.RawMessage(`{"a":1}`), want: `{"a":1}`},
+		{name: "valid string unchanged", raw: json.RawMessage(`"hello"`), want: `"hello"`},
+		{name: "invalid raw command wrapped as JSON string", raw: json.RawMessage("cat /etc/hosts"), want: `"cat /etc/hosts"`},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := normalizeRawJSON(tc.raw)
+			if tc.want == "" {
+				assert.Empty(t, got)
+				return
+			}
+			assert.True(t, json.Valid(got), "expected valid JSON, got %q", string(got))
+			assert.JSONEq(t, tc.want, string(got))
+		})
+	}
+}
+
+func TestConvertRawStepsToWire_NormalizesInvalidToolCallArgs(t *testing.T) {
+	t.Parallel()
+	steps := []rawTranscriptStep{
+		{
+			StepIndex: 0,
+			Source:    sourceModel,
+			Type:      stepTypePlannerResponse,
+			Status:    stepStatusDone,
+			ToolName:  "shell",
+			ToolCalls: []rawToolCall{
+				{Name: "shell", Args: json.RawMessage("cat /tmp/out.txt"), ID: "call_1"},
+			},
+		},
+	}
+
+	wire := convertRawStepsToWire(steps, -1, 0, 0)
+	require.Len(t, wire, 1)
+	batch := transcriptwire.TranscriptStepBatch{
+		Stack:     "aerial",
+		SessionID: "sess-invalid-args",
+		Engine:    EngineCodex,
+		Steps:     wire,
+	}
+	encoded, err := json.Marshal(batch)
+	require.NoError(t, err)
+
+	var decoded transcriptwire.TranscriptStepBatch
+	require.NoError(t, json.Unmarshal(encoded, &decoded))
+	require.Len(t, decoded.Steps, 1)
+	require.Len(t, decoded.Steps[0].ToolCalls, 1)
+	assert.JSONEq(t, `"cat /tmp/out.txt"`, string(decoded.Steps[0].ToolCalls[0].Args))
 }
