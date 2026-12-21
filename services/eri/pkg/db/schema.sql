@@ -473,6 +473,7 @@ CREATE TABLE IF NOT EXISTS approvals (
     chosen_label TEXT NOT NULL DEFAULT '',
     decided_by TEXT NOT NULL DEFAULT '',
     decided_at TIMESTAMPTZ,
+    scheduled_for TIMESTAMPTZ,
     results_json JSONB,
     error_message TEXT NOT NULL DEFAULT '',
     turn_id TEXT NOT NULL DEFAULT '',

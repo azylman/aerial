@@ -44,6 +44,11 @@ type ExpireRequest struct {
 	Generation int `json:"generation"`
 }
 
+// FireScheduledRequest is sent by a delayed ObjectSend when a scheduled approval option is due.
+type FireScheduledRequest struct {
+	Generation int `json:"generation"`
+}
+
 // ExecutionOutcomeRequest is sent by ApprovalExecutor.Execute upon terminal completion or failure.
 type ExecutionOutcomeRequest struct {
 	Generation   int            `json:"generation"`
@@ -341,17 +346,62 @@ func (o *ApprovalObject) Choose(ctx restate.ObjectContext, req ChooseRequest) (A
 
 	wakePrompt := strings.TrimSpace(chosen.WakePrompt)
 
+	if chosen.DelaySeconds > 0 {
+		return o.scheduleExecution(ctx, st, now, chosen, req.SkipInitialCardSync)
+	}
+
 	if len(chosen.Actions) == 0 {
 		return o.completeWithoutActions(ctx, st, now, wakePrompt, req.SkipInitialCardSync)
 	}
 
-	st.Status = StatusExecuting
-	actions := append([]ApprovalAction(nil), chosen.Actions...)
+	return o.dispatchExecution(ctx, st, now, chosen, wakePrompt, req.SkipInitialCardSync)
+}
+
+func (o *ApprovalObject) scheduleExecution(ctx restate.ObjectContext, st approvalState, now time.Time, chosen *ApprovalOption, skipInitialCardSync bool) (Approval, error) {
+	scheduledFor := now.Add(time.Duration(chosen.DelaySeconds) * time.Second)
+	st.Status = StatusScheduled
+	st.ScheduledFor = &scheduledFor
 
 	if o.store != nil {
 		id, optID, optLabel, decidedBy, gen := st.ID, st.ChosenOptionID, st.ChosenLabel, st.DecidedBy, st.Generation
 		if _, err := restate.Run(ctx, func(runCtx restate.RunContext) (restate.Void, error) {
-			_, dbErr := o.store.MarkExecuting(runCtx, id, optID, optLabel, decidedBy, now, gen)
+			_, dbErr := o.store.MarkScheduled(runCtx, id, optID, optLabel, decidedBy, now, scheduledFor, gen)
+			return restate.Void{}, classifyStoreError(dbErr)
+		}, restate.WithName("pg-mark-scheduled")); err != nil {
+			return Approval{}, err
+		}
+	}
+
+	restate.Set(ctx, stateKey, st)
+
+	restate.ObjectSend(ctx, o.serviceName, st.ID, "FireScheduled").Send(
+		FireScheduledRequest{Generation: st.Generation},
+		restate.WithDelay(time.Duration(chosen.DelaySeconds)*time.Second),
+	)
+
+	if st.MessageID != "" && !skipInitialCardSync {
+		restate.ServiceSend(ctx, o.execName, "SyncCard").Send(SyncCardRequest{
+			Approval:   st.toApproval(),
+			Generation: st.Generation,
+		})
+	}
+
+	return st.toApproval(), nil
+}
+
+func (o *ApprovalObject) dispatchExecution(ctx restate.ObjectContext, st approvalState, now time.Time, chosen *ApprovalOption, wakePrompt string, skipInitialCardSync bool) (Approval, error) {
+	st.Status = StatusExecuting
+	actions := append([]ApprovalAction(nil), chosen.Actions...)
+
+	decidedAt := now
+	if st.DecidedAt != nil && !st.DecidedAt.IsZero() {
+		decidedAt = *st.DecidedAt
+	}
+
+	if o.store != nil {
+		id, optID, optLabel, decidedBy, gen := st.ID, st.ChosenOptionID, st.ChosenLabel, st.DecidedBy, st.Generation
+		if _, err := restate.Run(ctx, func(runCtx restate.RunContext) (restate.Void, error) {
+			_, dbErr := o.store.MarkExecuting(runCtx, id, optID, optLabel, decidedBy, decidedAt, gen)
 			return restate.Void{}, classifyStoreError(dbErr)
 		}, restate.WithName("pg-mark-executing")); err != nil {
 			return Approval{}, err
@@ -374,7 +424,7 @@ func (o *ApprovalObject) Choose(ctx restate.ObjectContext, req ChooseRequest) (A
 		Actions:     actions,
 	})
 
-	if st.MessageID != "" && !req.SkipInitialCardSync {
+	if st.MessageID != "" && !skipInitialCardSync {
 		restate.ServiceSend(ctx, o.execName, "SyncCard").Send(SyncCardRequest{
 			Approval:   st.toApproval(),
 			Generation: st.Generation,
@@ -382,6 +432,55 @@ func (o *ApprovalObject) Choose(ctx restate.ObjectContext, req ChooseRequest) (A
 	}
 
 	return st.toApproval(), nil
+}
+
+// FireScheduled executes a previously scheduled approval option if it is still scheduled
+// and matches the fencing generation. Cancelled or stale timers no-op cleanly.
+func (o *ApprovalObject) FireScheduled(ctx restate.ObjectContext, req FireScheduledRequest) (restate.Void, error) {
+	st, err := restate.Get[approvalState](ctx, stateKey)
+	if err != nil {
+		return restate.Void{}, err
+	}
+	if !st.Initialized || st.Status != StatusScheduled || (req.Generation > 0 && st.Generation != req.Generation) {
+		return restate.Void{}, nil
+	}
+
+	var chosen *ApprovalOption
+	for i := range st.Options {
+		if st.Options[i].ID == st.ChosenOptionID {
+			chosen = &st.Options[i]
+			break
+		}
+	}
+	if chosen == nil {
+		return restate.Void{}, terminalErr(
+			oops.In(errDomain).Errorf("unknown option_id %q", st.ChosenOptionID),
+			http.StatusPreconditionFailed,
+		)
+	}
+
+	now, err := restate.Run(ctx, func(_ restate.RunContext) (time.Time, error) {
+		return time.Now().UTC(), nil
+	}, restate.WithName("clock-fire-scheduled"))
+	if err != nil {
+		return restate.Void{}, err
+	}
+
+	st.Generation++
+	st.UpdatedAt = now
+	wakePrompt := strings.TrimSpace(chosen.WakePrompt)
+
+	if len(chosen.Actions) == 0 {
+		if _, err := o.completeWithoutActions(ctx, st, now, wakePrompt, false); err != nil {
+			return restate.Void{}, err
+		}
+		return restate.Void{}, nil
+	}
+
+	if _, err := o.dispatchExecution(ctx, st, now, chosen, wakePrompt, false); err != nil {
+		return restate.Void{}, err
+	}
+	return restate.Void{}, nil
 }
 
 // RefreshCard dispatches an ApprovalExecutor.SyncCard using the latest durable object state
@@ -476,7 +575,7 @@ func (o *ApprovalObject) finalizePending(ctx restate.ObjectContext, st approvalS
 	return st.toApproval(), nil
 }
 
-// Cancel transitions a pending approval to cancelled and scrubs raw options/actions.
+// Cancel transitions a pending or scheduled approval to cancelled and scrubs raw options/actions.
 func (o *ApprovalObject) Cancel(ctx restate.ObjectContext, req CancelRequest) (Approval, error) {
 	st, err := restate.Get[approvalState](ctx, stateKey)
 	if err != nil {
@@ -485,7 +584,7 @@ func (o *ApprovalObject) Cancel(ctx restate.ObjectContext, req CancelRequest) (A
 	if !st.Initialized {
 		return Approval{}, terminalErr(ErrNotFound, http.StatusNotFound)
 	}
-	if st.Status != StatusPending {
+	if st.Status != StatusPending && st.Status != StatusScheduled {
 		return Approval{}, terminalErr(
 			oops.In(errDomain).Errorf("approval already %s", st.Status),
 			http.StatusPreconditionFailed,

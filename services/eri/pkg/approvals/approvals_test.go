@@ -159,6 +159,12 @@ func TestStageRequest_Validate_OptionsAndActions(t *testing.T) {
 		{name: "missing action tool", req: stageReqWith("", "-", "-", "-", -999, []ApprovalOption{{ID: "ok", Label: "OK", Actions: []ApprovalAction{{Server: "s", Tool: ""}}}}), wantErr: "action tool is required"},
 		{name: "action arguments 40KB allowed within 64KB cap", req: stageReqWith("", "-", "-", "-", -999, []ApprovalOption{{ID: "ok", Label: "OK", Actions: []ApprovalAction{{Server: "s", Tool: "t", Arguments: largeValidArgs}}}})},
 		{name: "action arguments exceed max bytes", req: stageReqWith("", "-", "-", "-", -999, []ApprovalOption{{ID: "ok", Label: "OK", Actions: []ApprovalAction{{Server: "s", Tool: "t", Arguments: hugeArgs}}}}), wantErr: "action arguments exceed"},
+		{name: "delay_seconds negative rejected", req: stageReqWith("", "-", "-", "-", -999, []ApprovalOption{{ID: "ok", Label: "OK", DelaySeconds: -1, WakePrompt: "go"}}), wantErr: "delay_seconds must be between"},
+		{name: "delay_seconds exceeds max rejected", req: stageReqWith("", "-", "-", "-", -999, []ApprovalOption{{ID: "ok", Label: "OK", DelaySeconds: MaxDelaySeconds + 1, WakePrompt: "go"}}), wantErr: "delay_seconds must be between"},
+		{name: "delay_seconds on dismiss option rejected", req: stageReqWith("", "-", "-", "-", -999, []ApprovalOption{{ID: "dismiss", Label: "Dismiss", DelaySeconds: 60}}), wantErr: "delay_seconds cannot be set"},
+		{name: "delay_seconds on whitespace wake_prompt rejected", req: stageReqWith("", "-", "-", "-", -999, []ApprovalOption{{ID: "dismiss", Label: "Dismiss", DelaySeconds: 60, WakePrompt: "   "}}), wantErr: "delay_seconds cannot be set"},
+		{name: "delay_seconds valid on action option at max", req: stageReqWith("", "-", "-", "-", -999, []ApprovalOption{{ID: "ok", Label: "OK", DelaySeconds: MaxDelaySeconds, Actions: []ApprovalAction{{Server: "s", Tool: "t"}}}})},
+		{name: "delay_seconds valid on wake_prompt option", req: stageReqWith("", "-", "-", "-", -999, []ApprovalOption{{ID: "ok", Label: "OK", DelaySeconds: 30, WakePrompt: "run later"}})},
 	}
 
 	for _, tc := range tests {
@@ -236,6 +242,7 @@ func TestStatusAndStyleHelpers(t *testing.T) {
 	t.Parallel()
 
 	assert.False(t, IsTerminalStatus(StatusPending))
+	assert.False(t, IsTerminalStatus(StatusScheduled))
 	assert.False(t, IsTerminalStatus(StatusExecuting))
 	assert.True(t, IsTerminalStatus(StatusCompleted))
 	assert.True(t, IsTerminalStatus(StatusFailed))
@@ -499,6 +506,7 @@ func TestRenderCard_StatusColorsAndLabels(t *testing.T) {
 		label  string
 	}{
 		{StatusPending, colorPending, "Pending"},
+		{StatusScheduled, colorExecuting, "Scheduled"},
 		{StatusExecuting, colorExecuting, "Executing"},
 		{StatusCompleted, colorCompleted, "Completed"},
 		{StatusFailed, colorFailed, "Failed"},
@@ -601,6 +609,112 @@ func TestSQLStore_LifecycleAndGenerationGuards(t *testing.T) {
 	// Get missing returns ErrNotFound.
 	_, err = store.Get(ctx, "does-not-exist")
 	assert.ErrorIs(t, err, ErrNotFound)
+}
+
+func TestRenderCard_ScheduledTimestamp(t *testing.T) {
+	t.Parallel()
+
+	scheduledFor := time.Date(2026, 12, 22, 18, 30, 0, 0, time.UTC)
+	appr := Approval{
+		ID:             "appr-sched-1",
+		Title:          "Restart Later",
+		Status:         StatusScheduled,
+		ChosenOptionID: "approve",
+		ChosenLabel:    "Approve in 5m",
+		DecidedBy:      "alex",
+		ScheduledFor:   &scheduledFor,
+		Options: []ApprovalOption{
+			{ID: "approve", Label: "Approve in 5m", Style: StyleSuccess, DelaySeconds: 300},
+		},
+	}
+
+	send := RenderCard(appr)
+	require.Len(t, send.Components, 1)
+	container, ok := send.Components[0].(*discordgo.Container)
+	require.True(t, ok)
+	require.NotNil(t, container.AccentColor)
+	assert.Equal(t, colorExecuting, *container.AccentColor)
+	require.Len(t, container.Components, 4)
+
+	body, ok := container.Components[1].(*discordgo.TextDisplay)
+	require.True(t, ok)
+	assert.Contains(t, body.Content, "Scheduled for <t:1797964200:R>")
+	assert.Contains(t, body.Content, "**Choice:** Approve in 5m (by alex)")
+
+	row, ok := container.Components[2].(discordgo.ActionsRow)
+	require.True(t, ok)
+	require.Len(t, row.Components, 1)
+	btn, ok := row.Components[0].(discordgo.Button)
+	require.True(t, ok)
+	assert.True(t, btn.Disabled)
+
+	footer, ok := container.Components[3].(*discordgo.TextDisplay)
+	require.True(t, ok)
+	assert.Equal(t, "-# Scheduled • appr-sched-1", footer.Content)
+
+	// Non-scheduled status must not render Scheduled for timestamp.
+	appr.Status = StatusExecuting
+	execSend := RenderCard(appr)
+	execContainer, ok := execSend.Components[0].(*discordgo.Container)
+	require.True(t, ok)
+	execBody, ok := execContainer.Components[1].(*discordgo.TextDisplay)
+	require.True(t, ok)
+	assert.NotContains(t, execBody.Content, "Scheduled for <t:")
+}
+
+func TestSQLStore_MarkScheduledAndGenerationGuard(t *testing.T) {
+	t.Parallel()
+	store := newTestStore(t)
+	ctx := context.Background()
+
+	_, err := store.UpsertStaged(ctx, Approval{
+		ID:        "appr-sched-db-1",
+		Agent:     "aerial",
+		ChannelID: "ch-sched",
+		Title:     "Delayed restart",
+		Options: []ApprovalOption{
+			{ID: "later", Label: "Later", DelaySeconds: 300, Actions: []ApprovalAction{{Server: "ha", Tool: "restart"}}},
+		},
+	})
+	require.NoError(t, err)
+
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	scheduledFor := now.Add(5 * time.Minute)
+
+	// Stale generation 1 is rejected; generation 2 persists status and scheduled_for.
+	updated, err := store.MarkScheduled(ctx, "appr-sched-db-1", "later", "Later", "user-1", now, scheduledFor, 1)
+	require.NoError(t, err)
+	assert.False(t, updated)
+
+	updated, err = store.MarkScheduled(ctx, "appr-sched-db-1", "later", "Later", "user-1", now, scheduledFor, 2)
+	require.NoError(t, err)
+	assert.True(t, updated)
+
+	got, err := store.Get(ctx, "appr-sched-db-1")
+	require.NoError(t, err)
+	assert.Equal(t, StatusScheduled, got.Status)
+	assert.Equal(t, 2, got.Generation)
+	assert.Equal(t, "later", got.ChosenOptionID)
+	assert.Equal(t, "Later", got.ChosenLabel)
+	assert.Equal(t, "user-1", got.DecidedBy)
+	require.NotNil(t, got.ScheduledFor)
+	assert.True(t, scheduledFor.Equal(*got.ScheduledFor))
+	require.Len(t, got.Options, 1)
+	assert.Equal(t, 300, got.Options[0].DelaySeconds)
+
+	// MarkExecuting at stale gen 2 is rejected; gen 3 succeeds.
+	updated, err = store.MarkExecuting(ctx, "appr-sched-db-1", "later", "Later", "user-1", now, 2)
+	require.NoError(t, err)
+	assert.False(t, updated)
+
+	updated, err = store.MarkExecuting(ctx, "appr-sched-db-1", "later", "Later", "user-1", now, 3)
+	require.NoError(t, err)
+	assert.True(t, updated)
+
+	got, err = store.Get(ctx, "appr-sched-db-1")
+	require.NoError(t, err)
+	assert.Equal(t, StatusExecuting, got.Status)
+	assert.Equal(t, 3, got.Generation)
 }
 
 func TestSQLStore_CancelExpireAndList(t *testing.T) {
@@ -734,6 +848,8 @@ func TestSQLStore_ClosedPoolErrors(t *testing.T) {
 	_, err = store.UpsertStaged(ctx, Approval{ID: "x", ChannelID: "ch", Title: "t"})
 	assert.Error(t, err)
 	_, err = store.RecordMessageID(ctx, "x", "m", 1)
+	assert.Error(t, err)
+	_, err = store.MarkScheduled(ctx, "x", "opt", "Opt", "u", now, now.Add(time.Minute), 2)
 	assert.Error(t, err)
 	_, err = store.MarkExecuting(ctx, "x", "opt", "Opt", "u", now, 2)
 	assert.Error(t, err)

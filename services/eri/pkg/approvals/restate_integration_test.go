@@ -229,6 +229,10 @@ func TestApprovalRestateAlwaysReplay(t *testing.T) {
 	t.Run("Cancel pending approval", func(t *testing.T) {
 		testApprovalCancelAndExpire(t, h, objName, poster)
 	})
+
+	t.Run("Delayed execution fires and cancel prevents firing", func(t *testing.T) {
+		testApprovalDelayedExecution(t, h, objName, poster)
+	})
 }
 
 func testApprovalTerminalFailure(t *testing.T, h *restatetest.Harness, objName string, stats *testMCPStats) {
@@ -310,5 +314,93 @@ func testApprovalCancelAndExpire(t *testing.T, h *restatetest.Harness, objName s
 	})
 	h.Eventually("expired card edited", 10*time.Second, func() bool {
 		return poster.hasEdit(expID, StatusExpired)
+	})
+}
+
+func testApprovalDelayedExecution(t *testing.T, h *restatetest.Harness, objName string, poster *stubCardPoster) {
+	t.Helper()
+
+	execID := "app-delay-fire-1"
+	status := h.Call(objName, execID, "Stage", StageRequest{
+		ChannelID: "chan-1",
+		Title:     "Delayed execute test",
+		Options: []ApprovalOption{
+			{
+				ID:           "run_later",
+				Label:        "Run in 1s",
+				Style:        StyleSuccess,
+				DelaySeconds: 1,
+				Actions:      []ApprovalAction{{Server: "demo", Tool: "step2"}},
+			},
+		},
+	}, nil)
+	require.Equal(t, http.StatusOK, status)
+
+	var scheduled Approval
+	status = h.Call(objName, execID, "Choose", ChooseRequest{
+		ApprovalID: execID,
+		OptionID:   "run_later",
+		DecidedBy:  "user-1",
+	}, &scheduled)
+	require.Equal(t, http.StatusOK, status)
+	assert.Equal(t, StatusScheduled, scheduled.Status)
+	require.NotNil(t, scheduled.ScheduledFor)
+	assert.Len(t, scheduled.Options, 1)
+
+	var final Approval
+	h.Eventually("delayed approval completed", 15*time.Second, func() bool {
+		return h.Call(objName, execID, "Get", nil, &final) == http.StatusOK && final.Status == StatusCompleted
+	})
+	require.Len(t, final.Results, 1)
+	assert.True(t, final.Results[0].OK)
+	assert.Equal(t, "step2-ok", final.Results[0].Output)
+	assert.Empty(t, final.Options)
+
+	cancelID := "app-delay-cancel-1"
+	status = h.Call(objName, cancelID, "Stage", StageRequest{
+		ChannelID: "chan-1",
+		Title:     "Delayed cancel test",
+		Options: []ApprovalOption{
+			{
+				ID:           "run_later",
+				Label:        "Run in 2s",
+				Style:        StyleDanger,
+				DelaySeconds: 2,
+				Actions:      []ApprovalAction{{Server: "demo", Tool: "step2"}},
+			},
+		},
+	}, nil)
+	require.Equal(t, http.StatusOK, status)
+
+	status = h.Call(objName, cancelID, "Choose", ChooseRequest{
+		ApprovalID: cancelID,
+		OptionID:   "run_later",
+		DecidedBy:  "user-1",
+	}, &scheduled)
+	require.Equal(t, http.StatusOK, status)
+	assert.Equal(t, StatusScheduled, scheduled.Status)
+
+	var cancelled Approval
+	status = h.Call(objName, cancelID, "Cancel", CancelRequest{
+		ApprovalID: cancelID,
+		DecidedBy:  "admin",
+		Reason:     "abort delayed action",
+	}, &cancelled)
+	require.Equal(t, http.StatusOK, status)
+	assert.Equal(t, StatusCancelled, cancelled.Status)
+	assert.Empty(t, cancelled.Options)
+
+	// Explicit stale FireScheduled must no-op and keep approval cancelled.
+	status = h.Call(objName, cancelID, "FireScheduled", FireScheduledRequest{Generation: scheduled.Generation}, nil)
+	require.Equal(t, http.StatusOK, status)
+
+	var check Approval
+	status = h.Call(objName, cancelID, "Get", nil, &check)
+	require.Equal(t, http.StatusOK, status)
+	assert.Equal(t, StatusCancelled, check.Status)
+	assert.Empty(t, check.Results)
+
+	h.Eventually("scheduled cancel card edited", 10*time.Second, func() bool {
+		return poster.hasEdit(cancelID, StatusCancelled)
 	})
 }

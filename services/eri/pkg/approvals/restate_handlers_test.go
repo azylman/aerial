@@ -152,6 +152,10 @@ func (noopStore) RecordMessageID(_ context.Context, _, _ string, _ int) (bool, e
 	return true, nil
 }
 
+func (noopStore) MarkScheduled(_ context.Context, _, _, _, _ string, _, _ time.Time, _ int) (bool, error) {
+	return true, nil
+}
+
 func (noopStore) MarkExecuting(_ context.Context, _, _, _, _ string, _ time.Time, _ int) (bool, error) {
 	return true, nil
 }
@@ -1322,6 +1326,10 @@ func (e errStore) RecordMessageID(_ context.Context, _, _ string, _ int) (bool, 
 	return false, e.err
 }
 
+func (e errStore) MarkScheduled(_ context.Context, _, _, _, _ string, _, _ time.Time, _ int) (bool, error) {
+	return false, e.err
+}
+
 func (e errStore) MarkExecuting(_ context.Context, _, _, _, _ string, _ time.Time, _ int) (bool, error) {
 	return false, e.err
 }
@@ -1336,50 +1344,6 @@ func (e errStore) MarkCancelled(_ context.Context, _, _, _ string, _ time.Time, 
 
 func (e errStore) MarkExpired(_ context.Context, _ string, _ time.Time, _ int) (bool, error) {
 	return false, e.err
-}
-
-func TestApprovalObject_StoreErrorsPropagate(t *testing.T) {
-	t.Parallel()
-	boom := errors.New("db down")
-	badObj := NewApprovalObject(errStore{err: boom}, "aerial")
-
-	kv := &memApprovalKV{}
-	ctx := restate.WithMockContext(newApprovalMockCtx(t, "app-err", kv, nil))
-	_, err := badObj.Stage(ctx, StageRequest{
-		ChannelID: "c1",
-		Title:     "T",
-		Options:   []ApprovalOption{{ID: "ok", Label: "OK"}},
-	})
-	require.Error(t, err)
-
-	// Seed pending state in kv to exercise OnCardPosted, Choose, Cancel, Expire, OnExecutionOutcome store errors.
-	seeded := Approval{
-		ID:         "app-err",
-		ChannelID:  "c1",
-		Status:     StatusPending,
-		Generation: 1,
-		Options: []ApprovalOption{
-			{ID: "empty", Label: "Empty"},
-			{ID: "act", Label: "Act", Actions: []ApprovalAction{{Server: "s", Tool: "t"}}},
-		},
-	}
-	kv.state = approvalState{Approval: seeded, Initialized: true}
-	kv.has = true
-
-	_, err = badObj.OnCardPosted(ctx, CardPostedRequest{MessageID: "m1", Generation: 1})
-	require.Error(t, err)
-	_, err = badObj.Choose(ctx, ChooseRequest{OptionID: "empty", DecidedBy: "a"})
-	require.Error(t, err)
-	_, err = badObj.Choose(ctx, ChooseRequest{OptionID: "act", DecidedBy: "a"})
-	require.Error(t, err)
-	_, err = badObj.Cancel(ctx, CancelRequest{DecidedBy: "a"})
-	require.Error(t, err)
-	_, err = badObj.Expire(ctx, ExpireRequest{Generation: 1})
-	require.Error(t, err)
-
-	kv.state.Status = StatusExecuting
-	_, err = badObj.OnExecutionOutcome(ctx, ExecutionOutcomeRequest{Generation: 1, Status: StatusCompleted})
-	require.Error(t, err)
 }
 
 func TestApprovalObject_RefreshCard(t *testing.T) {

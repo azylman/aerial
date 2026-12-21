@@ -21,6 +21,7 @@ const (
 	defaultAgent = "aerial"
 
 	StatusPending   = "pending"
+	StatusScheduled = "scheduled"
 	StatusExecuting = "executing"
 	StatusCompleted = "completed"
 	StatusFailed    = "failed"
@@ -43,6 +44,7 @@ const (
 	MaxActionsPerOption = 10
 	DefaultTTLSeconds   = 86400  // 24 hours
 	MaxTTLSeconds       = 604800 // 7 days
+	MaxDelaySeconds     = 604800 // 7 days
 	MaxActionArgsBytes  = 64 * 1024
 	MaxTitleLen         = 200
 	MaxSummaryLen       = 2000
@@ -66,12 +68,13 @@ type ApprovalAction struct {
 
 // ApprovalOption describes a single clickable choice on an approval card.
 type ApprovalOption struct {
-	ID         string           `json:"id"`
-	Label      string           `json:"label"`
-	Style      string           `json:"style,omitempty"`
-	Summary    string           `json:"summary,omitempty"`
-	Actions    []ApprovalAction `json:"actions,omitempty"`
-	WakePrompt string           `json:"wake_prompt,omitempty"`
+	ID           string           `json:"id"`
+	Label        string           `json:"label"`
+	Style        string           `json:"style,omitempty"`
+	Summary      string           `json:"summary,omitempty"`
+	Actions      []ApprovalAction `json:"actions,omitempty"`
+	WakePrompt   string           `json:"wake_prompt,omitempty"`
+	DelaySeconds int              `json:"delay_seconds,omitempty"`
 }
 
 // ActionResult captures the outcome of executing one ApprovalAction.
@@ -102,6 +105,7 @@ type Approval struct {
 	ChosenLabel    string           `json:"chosen_label,omitempty"`
 	DecidedBy      string           `json:"decided_by,omitempty"`
 	DecidedAt      *time.Time       `json:"decided_at,omitempty"`
+	ScheduledFor   *time.Time       `json:"scheduled_for,omitempty"`
 	Results        []ActionResult   `json:"results,omitempty"`
 	ErrorMessage   string           `json:"error_message,omitempty"`
 	TurnID         string           `json:"turn_id,omitempty"`
@@ -272,6 +276,12 @@ func validateOption(opt ApprovalOption, seenIDs map[string]struct{}) error {
 	}
 	if utf8.RuneCountInString(opt.WakePrompt) > MaxWakePromptLen {
 		return oops.In(errDomain).Errorf("wake_prompt must be at most %d characters", MaxWakePromptLen)
+	}
+	if opt.DelaySeconds < 0 || opt.DelaySeconds > MaxDelaySeconds {
+		return oops.In(errDomain).Errorf("delay_seconds must be between 0 and %d", MaxDelaySeconds)
+	}
+	if opt.DelaySeconds > 0 && len(opt.Actions) == 0 && strings.TrimSpace(opt.WakePrompt) == "" {
+		return oops.In(errDomain).New("delay_seconds cannot be set on an option without actions or wake_prompt")
 	}
 	if len(opt.Actions) > MaxActionsPerOption {
 		return oops.In(errDomain).Errorf("actions must contain at most %d items", MaxActionsPerOption)
