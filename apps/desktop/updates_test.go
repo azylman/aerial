@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -463,11 +464,7 @@ func TestDesktopService_DesktopFeedFailureDegradesAndDoesNotBlockClusterUpdates(
 type fakeSelfUpdater struct {
 	mu          sync.Mutex
 	order       []string
-	archivePath string
-	fetchErr    error
 	stageDir    string
-	stagedApp   string
-	stageErr    error
 	signErr     error
 	spawnErr    error
 	spawnedArgs installer.MacUpdaterArgs
@@ -481,12 +478,6 @@ func (f *fakeSelfUpdater) FetchArchive(_ context.Context, _, _, destDir string, 
 	if progress != nil {
 		progress(50, 100)
 	}
-	if f.fetchErr != nil {
-		return "", f.fetchErr
-	}
-	if f.archivePath != "" {
-		return f.archivePath, nil
-	}
 	path := filepath.Join(destDir, "Aerial-macos-arm64.tar.gz")
 	if err := os.WriteFile(path, []byte("archive"), 0o600); err != nil {
 		return "", err
@@ -498,9 +489,6 @@ func (f *fakeSelfUpdater) StageBundle(_ context.Context, _, parentDir string) (s
 	f.mu.Lock()
 	f.order = append(f.order, "stage")
 	f.mu.Unlock()
-	if f.stageErr != nil {
-		return "", "", f.stageErr
-	}
 	stageDir := f.stageDir
 	if stageDir == "" && f.createStage {
 		dir, err := os.MkdirTemp(parentDir, ".aerial-update-*")
@@ -512,8 +500,8 @@ func (f *fakeSelfUpdater) StageBundle(_ context.Context, _, parentDir string) (s
 		f.stageDir = dir
 		f.mu.Unlock()
 	}
-	stagedApp := f.stagedApp
-	if stagedApp == "" && stageDir != "" {
+	var stagedApp string
+	if stageDir != "" {
 		stagedApp = filepath.Join(stageDir, "Aerial.app")
 	}
 	return stageDir, stagedApp, nil
@@ -587,13 +575,29 @@ func TestDesktopService_UpdateDesktopApp_HappyPathAndClearsPriorError(t *testing
 	assert.Equal(t, "previous rollback error", snap.LastSelfUpdateError)
 
 	forceQuitCalled := false
+	var (
+		leftoverDownloadDirs []string
+		globErr              error
+	)
 	svc.SetForceQuitter(func() {
 		forceQuitCalled = true
+		leftoverDownloadDirs, globErr = filepath.Glob(filepath.Join(root, ".aerial-download-*"))
 	})
 
 	require.NoError(t, svc.UpdateDesktopApp(t.Context()))
 	assert.True(t, forceQuitCalled)
+	require.NoError(t, globErr)
+	assert.Empty(t, leftoverDownloadDirs)
 	assert.Equal(t, []string{"fetch", "stage", "sign", "spawn"}, updater.order)
+	logs := svc.snapshotActivityLogs()
+	var seenUpdateLog bool
+	for _, line := range logs {
+		assert.NotContains(t, line, "Downloading image:")
+		if strings.Contains(line, "Downloading update: 50%") {
+			seenUpdateLog = true
+		}
+	}
+	assert.True(t, seenUpdateLog)
 	assert.NoFileExists(t, errFile)
 	assert.Empty(t, svc.Snapshot().LastSelfUpdateError)
 	assert.Equal(t, appDir, updater.spawnedArgs.AppDir)

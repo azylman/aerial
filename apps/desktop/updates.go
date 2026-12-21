@@ -375,7 +375,11 @@ func (s *DesktopService) downloadProgressCallbackForStage(startedAt int64, stage
 				if partIndex > 0 && partCount > 0 {
 					s.appendActivityLog("install", fmt.Sprintf("Downloading part %d/%d: %d%% (%.1f / %.1f MB, %.1f MB/s)", partIndex, partCount, bucket, dlMB, totMB, rateMB))
 				} else {
-					s.appendActivityLog("install", fmt.Sprintf("Downloading image: %d%% (%.1f / %.1f MB, %.1f MB/s)", bucket, dlMB, totMB, rateMB))
+					label := "image"
+					if stage == "app_downloading" {
+						label = "update"
+					}
+					s.appendActivityLog("install", fmt.Sprintf("Downloading %s: %d%% (%.1f / %.1f MB, %.1f MB/s)", label, bucket, dlMB, totMB, rateMB))
 				}
 			}
 		}
@@ -522,6 +526,7 @@ func (s *DesktopService) UpdateDesktopApp(ctx context.Context) error {
 		s.appendActivityLog("updates", fmt.Sprintf("Failed to stage desktop update: %v", err))
 		return oops.In(errDomain).Wrapf(err, "stage desktop update")
 	}
+	_ = os.RemoveAll(downloadDir)
 	spawned := false
 	defer func() {
 		if !spawned {

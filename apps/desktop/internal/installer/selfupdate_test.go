@@ -412,16 +412,13 @@ func TestFetchDesktopArchive(t *testing.T) {
 		}))
 		t.Cleanup(tlsSrv.Close)
 
-		client := tlsSrv.Client()
-		client.CheckRedirect = checkHTTPSRedirect
-
 		fetcher := NewReleaseFetcher(ReleaseFetcherConfig{
 			BaseURL:        tlsSrv.URL,
-			HTTPClient:     client,
 			DiskSpace:      func(string) (uint64, error) { return 1024 * 1024 * 1024, nil },
 			MaxPartRetries: 1,
 			RetryBackoff:   -1,
 		})
+		fetcher.httpClient.Transport = tlsSrv.Client().Transport
 		_, err := fetcher.FetchDesktopArchive(t.Context(), "desktop/v1.2.3", "arm64", t.TempDir(), nil)
 		require.ErrorContains(t, err, "non-HTTPS redirect")
 
@@ -587,9 +584,6 @@ func TestSignStagedMacBundle(t *testing.T) {
 			"codesign -d --entitlements - " + limactl,
 			"codesign --force --sign - " + stagedApp,
 		}, calls)
-		for _, call := range calls {
-			assert.NotContains(t, call, "--deep")
-		}
 	})
 
 	t.Run("fails_on_missing_entitlement_or_command_error", func(t *testing.T) {
@@ -639,11 +633,6 @@ func TestMacUpdaterScript(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX sh updater script test")
 	}
-
-	script := BuildMacUpdaterScript()
-	assert.Contains(t, script, `open "$app_dir"`)
-	assert.NotContains(t, script, "open -a")
-	assert.NotContains(t, script, "open -n")
 
 	t.Run("happy_swap_clears_err_file_and_cleans_dirs", func(t *testing.T) {
 		t.Parallel()
@@ -809,12 +798,41 @@ open() { printf '%s\n' "$*" > '` + openLog + `'; }
 
 	t.Run("rejects_invalid_args", func(t *testing.T) {
 		t.Parallel()
-		_, err := runMacUpdaterScriptWithStubs(t, "", "1", "/a", "/b")
-		require.Error(t, err)
-		_, err = runMacUpdaterScriptWithStubs(t, "", "abc", "/a", "/b", "/c", "/d", "/e")
-		require.Error(t, err)
-		_, err = runMacUpdaterScriptWithStubs(t, "", "1", "", "/b", "/c", "/d", "/e")
-		require.Error(t, err)
+		const stubPreamble = `
+mv() { echo "unexpected mv $*" >&2; return 99; }
+sleep() { :; }
+open() { echo "unexpected open $*" >&2; return 99; }
+kill() { return 1; }
+`
+		tests := []struct {
+			name    string
+			args    []string
+			wantErr string
+		}{
+			{
+				name:    "wrong_arg_count",
+				args:    []string{"1", "/a", "/b"},
+				wantErr: "invalid argument count",
+			},
+			{
+				name:    "non_numeric_pid",
+				args:    []string{"abc", "/a", "/b", "/c", "/d", "/e"},
+				wantErr: "invalid pid",
+			},
+			{
+				name:    "empty_argument",
+				args:    []string{"1", "", "/b", "/c", "/d", "/e"},
+				wantErr: "empty updater argument",
+			},
+		}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				out, err := runMacUpdaterScriptWithStubs(t, stubPreamble, tc.args...)
+				require.Error(t, err)
+				assert.Contains(t, out, tc.wantErr)
+			})
+		}
 	})
 }
 
