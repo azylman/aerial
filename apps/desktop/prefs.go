@@ -18,16 +18,33 @@ const (
 	launchAgentLabel = "io.aerial.desktop"
 )
 
+// PendingDesktopUpdate records an in-flight desktop self-update initiated by a queued request
+// so the relaunched Desktop instance can report the outcome back to setup-wizard.
+type PendingDesktopUpdate struct {
+	RequestID string `json:"request_id"`
+	Version   string `json:"version,omitempty"`
+	StartedAt string `json:"started_at"`
+}
+
+func clonePendingDesktopUpdate(in *PendingDesktopUpdate) *PendingDesktopUpdate {
+	if in == nil {
+		return nil
+	}
+	cp := *in
+	return &cp
+}
+
 // DesktopPrefs stores user-configurable desktop startup preferences.
 type DesktopPrefs struct {
-	LaunchAtLogin      bool            `json:"launch_at_login"`
-	AutoStartVM        bool            `json:"auto_start_vm"`
-	KeepAwakeOnPower   *bool           `json:"keep_awake_on_power,omitempty"`
-	ResourceProfile    ResourceProfile `json:"resource_profile,omitempty"`
-	VMCPUs             int             `json:"vm_cpus,omitempty"`
-	VMMemoryGiB        int             `json:"vm_memory_gib,omitempty"`
-	ConfigRepoURL      string          `json:"config_repo_url,omitempty"`
-	InstalledVMVersion string          `json:"installed_vm_version,omitempty"`
+	LaunchAtLogin        bool                  `json:"launch_at_login"`
+	AutoStartVM          bool                  `json:"auto_start_vm"`
+	KeepAwakeOnPower     *bool                 `json:"keep_awake_on_power,omitempty"`
+	ResourceProfile      ResourceProfile       `json:"resource_profile,omitempty"`
+	VMCPUs               int                   `json:"vm_cpus,omitempty"`
+	VMMemoryGiB          int                   `json:"vm_memory_gib,omitempty"`
+	ConfigRepoURL        string                `json:"config_repo_url,omitempty"`
+	InstalledVMVersion   string                `json:"installed_vm_version,omitempty"`
+	PendingDesktopUpdate *PendingDesktopUpdate `json:"pending_desktop_update,omitempty"`
 }
 
 func boolPtr(v bool) *bool {
