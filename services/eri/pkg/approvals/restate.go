@@ -177,8 +177,10 @@ func terminalErr(err error, code int) error {
 }
 
 // Stage initializes a pending approval, persists the read-model row, offloads the initial
-// Discord card post, and schedules an optional TTL expiration. Idempotent if already staged.
+// Discord card post, and schedules a TTL expiration (defaulting to DefaultTTLSeconds when omitted/0).
+// Idempotent if already staged.
 func (o *ApprovalObject) Stage(ctx restate.ObjectContext, req StageRequest) (Approval, error) {
+	req.TTLSeconds = NormalizeTTLSeconds(req.TTLSeconds)
 	if err := req.Validate(); err != nil {
 		return Approval{}, terminalErr(err, http.StatusBadRequest)
 	}
@@ -219,10 +221,8 @@ func (o *ApprovalObject) Stage(ctx restate.ObjectContext, req StageRequest) (App
 		UpdatedAt:  now,
 	}
 	st = approvalState{Approval: initial, Initialized: true}
-	if req.TTLSeconds > 0 {
-		exp := now.Add(time.Duration(req.TTLSeconds) * time.Second)
-		st.ExpiresAt = &exp
-	}
+	exp := now.Add(time.Duration(req.TTLSeconds) * time.Second)
+	st.ExpiresAt = &exp
 
 	if o.store != nil {
 		snapshot := st.toApproval()
@@ -241,12 +241,10 @@ func (o *ApprovalObject) Stage(ctx restate.ObjectContext, req StageRequest) (App
 		Generation: st.Generation,
 	})
 
-	if req.TTLSeconds > 0 {
-		restate.ObjectSend(ctx, o.serviceName, approvalID, "Expire").Send(
-			ExpireRequest{Generation: st.Generation},
-			restate.WithDelay(time.Duration(req.TTLSeconds)*time.Second),
-		)
-	}
+	restate.ObjectSend(ctx, o.serviceName, approvalID, "Expire").Send(
+		ExpireRequest{Generation: st.Generation},
+		restate.WithDelay(time.Duration(req.TTLSeconds)*time.Second),
+	)
 
 	return st.toApproval(), nil
 }

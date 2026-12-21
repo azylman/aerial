@@ -162,7 +162,7 @@ func (h *ApprovalsMCPHandler) callStageApproval(r *http.Request, argsBytes []byt
 		Summary:        args.Summary,
 		Options:        args.Options,
 		OutputMode:     args.OutputMode,
-		TTLSeconds:     args.TTLSeconds,
+		TTLSeconds:     approvals.NormalizeTTLSeconds(args.TTLSeconds),
 		TurnID:         turnID,
 	}
 	if err := req.Validate(); err != nil {
@@ -330,7 +330,7 @@ func approvalsToolDefinitions() []approvalToolDef {
 					fieldTitle:        map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Short title for the approval card (1-200 chars)."},
 					"summary":         map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Optional context explaining what is being requested (up to 2000 chars)."},
 					fieldChannelID:    map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Discord channel or thread ID where the approval card will be posted."},
-					"ttl_seconds":     map[string]any{schemaKeyType: schemaTypeInteger, schemaKeyDesc: "Optional expiration TTL in seconds (0 = no expiry, max 604800)."},
+					"ttl_seconds":     map[string]any{schemaKeyType: schemaTypeInteger, schemaKeyDesc: "Optional expiration TTL in seconds (omitted or 0 defaults to 86400s / 24 hours, max 604800)."},
 					"idempotency_key": map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Optional idempotency key to derive a deterministic approval_id and deduplicate retries."},
 					"output_mode":     map[string]any{schemaKeyType: schemaTypeString, "enum": []string{"none", "raw", "summarize"}, schemaKeyDesc: "Optional. Controls how non-empty tool output is delivered on success: 'none' (default, quiet for side effects), 'raw' (post redacted output as a reply to the card), or 'summarize' (concise human summary replied to the card)."},
 					"options": map[string]any{
