@@ -117,7 +117,67 @@ func recordQuotaGroups(groups []QuotaGroup) {
 // ClaudeUsageBaseURL is the Anthropic API origin serving the OAuth usage endpoint.
 const ClaudeUsageBaseURL = "https://api.anthropic.com"
 
-const claudeUsageMaxBody = 1 << 20
+const (
+	claudeUsageMaxBody   = 1 << 20
+	claudeUsageUserAgent = "claude-code/2.0.0"
+)
+
+type claudeCredentialsFile struct {
+	ClaudeAiOauth struct {
+		AccessToken string `json:"accessToken"`
+	} `json:"claudeAiOauth"`
+}
+
+func parseClaudeCredentialsToken(raw string) (string, error) {
+	var creds claudeCredentialsFile
+	if err := json.Unmarshal([]byte(raw), &creds); err != nil {
+		return "", oops.In(errDomain).New("unmarshal claude credentials json failed")
+	}
+	tok := strings.TrimSpace(creds.ClaudeAiOauth.AccessToken)
+	if tok == "" {
+		return "", oops.In(errDomain).New("claude credentials json has no accessToken")
+	}
+	return tok, nil
+}
+
+func readClaudeUsageFile(filePath string) (token string, fatal bool, err error) {
+	data, readErr := os.ReadFile(filePath)
+	if readErr != nil {
+		if errors.Is(readErr, os.ErrNotExist) {
+			return "", false, nil
+		}
+		return "", true, oops.In(errDomain).Wrapf(readErr, "read claude credentials file")
+	}
+	tok, parseErr := parseClaudeCredentialsToken(string(data))
+	if parseErr != nil {
+		return "", false, oops.In(errDomain).With("path", filePath).Wrapf(parseErr, "claude credentials file invalid")
+	}
+	return tok, false, nil
+}
+
+func resolveClaudeUsageToken(credsFilePath, envToken string) (string, error) {
+	filePath := strings.TrimSpace(credsFilePath)
+	fallback := strings.TrimSpace(envToken)
+	// When envToken is a raw bearer token (not credentials JSON), prefer it so a
+	// stale canonical .credentials.json left over from full-OAuth mode cannot
+	// override the active env token.
+	if fallback != "" && !strings.HasPrefix(fallback, "{") {
+		return fallback, nil
+	}
+	if filePath != "" {
+		tok, fatal, err := readClaudeUsageFile(filePath)
+		if tok != "" {
+			return tok, nil
+		}
+		if err != nil && (fatal || fallback == "") {
+			return "", err
+		}
+	}
+	if fallback != "" {
+		return parseClaudeCredentialsToken(fallback)
+	}
+	return "", oops.In(errDomain).New("claude oauth token is unavailable")
+}
 
 type claudeUsageWindow struct {
 	Utilization *float64 `json:"utilization"`
@@ -179,27 +239,37 @@ func RecordClaudeUsageJSON(raw []byte) error {
 	return nil
 }
 
-// DefaultClaudeUsageRunner returns nil (polling disabled) under tests or without a token.
-func DefaultClaudeUsageRunner(token string, isTest bool) UsageRunnerFunc {
-	if isTest || strings.TrimSpace(token) == "" {
+// DefaultClaudeUsageRunner returns nil (polling disabled) under tests or when
+// neither a credentials file path nor an env fallback token is configured.
+func DefaultClaudeUsageRunner(credsFilePath, envToken string, isTest bool) UsageRunnerFunc {
+	if isTest || (strings.TrimSpace(credsFilePath) == "" && strings.TrimSpace(envToken) == "") {
 		return nil
 	}
-	return NewClaudeUsageRunner(http.DefaultClient, ClaudeUsageBaseURL, token)
+	return NewClaudeUsageRunner(http.DefaultClient, ClaudeUsageBaseURL, credsFilePath, envToken)
 }
 
-// NewClaudeUsageRunner fetches the Anthropic OAuth usage endpoint. Errors never include the token.
-func NewClaudeUsageRunner(client *http.Client, baseURL, token string) UsageRunnerFunc {
+// NewClaudeUsageRunner fetches the Anthropic OAuth usage endpoint. When envToken
+// is a raw bearer token (not credentials JSON), it takes precedence so a stale
+// credentials file from a prior full-OAuth sign-in cannot override it. When
+// envToken is empty or credentials JSON, credsFilePath is re-read on every poll
+// so refreshed tokens are picked up automatically, falling back to envToken JSON.
+// Errors never include token values.
+func NewClaudeUsageRunner(client *http.Client, baseURL, credsFilePath, envToken string) UsageRunnerFunc {
 	endpoint := strings.TrimRight(baseURL, "/") + "/api/oauth/usage"
-	auth := "Bearer " + strings.TrimSpace(token)
 	return func(ctx context.Context) ([]byte, error) {
+		token, err := resolveClaudeUsageToken(credsFilePath, envToken)
+		if err != nil {
+			return nil, err
+		}
 		runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		req, err := http.NewRequestWithContext(runCtx, http.MethodGet, endpoint, http.NoBody)
 		if err != nil {
 			return nil, err
 		}
-		req.Header.Set("Authorization", auth)
+		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Anthropic-Beta", "oauth-2025-04-20")
+		req.Header.Set("User-Agent", claudeUsageUserAgent)
 		resp, err := client.Do(req)
 		if err != nil {
 			return nil, err

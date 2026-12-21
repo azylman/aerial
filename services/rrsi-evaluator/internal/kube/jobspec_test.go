@@ -291,6 +291,20 @@ func TestBuildEvalJob_HarnessImageVolume(t *testing.T) {
 	require.NotNil(t, foundMount, "expected harness volumeMount on trial container")
 	require.Equal(t, "/opt/harness", foundMount.MountPath)
 	require.True(t, foundMount.ReadOnly)
+
+	var foundRRSIEnv *corev1.EnvVar
+	for i := range trial.Env {
+		if trial.Env[i].Name == "CLAUDE_RRSI_OAUTH_TOKEN" {
+			foundRRSIEnv = &trial.Env[i]
+			break
+		}
+	}
+	require.NotNil(t, foundRRSIEnv, "expected optional CLAUDE_RRSI_OAUTH_TOKEN env var for claude trial")
+	require.NotNil(t, foundRRSIEnv.ValueFrom)
+	require.NotNil(t, foundRRSIEnv.ValueFrom.SecretKeyRef)
+	require.NotNil(t, foundRRSIEnv.ValueFrom.SecretKeyRef.Optional)
+	require.True(t, *foundRRSIEnv.ValueFrom.SecretKeyRef.Optional)
+	require.Equal(t, cfg.AuthSecretName, foundRRSIEnv.ValueFrom.SecretKeyRef.Name)
 }
 
 func TestBuildEvalJob_PerEngineRunnerImage(t *testing.T) {

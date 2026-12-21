@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -35,6 +36,7 @@ const (
 	engineClaude = "claude"
 	engineCodex  = "codex"
 	engineMuse   = "muse"
+	argLogin     = "login"
 )
 
 // Sentinel errors returned by Manager methods.
@@ -259,17 +261,18 @@ func EngineCommand(engine, tempHome string) (CommandSpec, error) {
 		return CommandSpec{
 			Engine:    engineClaude,
 			Path:      "/opt/harness-claude/bin/claude",
-			Args:      []string{"setup-token"},
+			Args:      []string{"auth", argLogin},
 			Env:       append(baseEnv, "BROWSER=false", "NO_COLOR=1", "TERM=xterm-256color"),
 			NeedsCode: true,
 			UsePTY:    true,
 			SecretKey: "CLAUDE_CODE_OAUTH_TOKEN",
+			TokenFile: filepath.Join(home, ".claude", ".credentials.json"),
 		}, nil
 	case engineCodex:
 		return CommandSpec{
 			Engine:    engineCodex,
 			Path:      "/opt/harness-codex/bin/codex",
-			Args:      []string{"login", "--device-auth"},
+			Args:      []string{argLogin, "--device-auth"},
 			Env:       append(baseEnv, "NO_COLOR=1"),
 			NeedsCode: false,
 			SecretKey: "CODEX_AUTH_JSON",
@@ -279,7 +282,7 @@ func EngineCommand(engine, tempHome string) (CommandSpec, error) {
 		return CommandSpec{
 			Engine:    engineMuse,
 			Path:      "/opt/harness-muse/bin/muse",
-			Args:      []string{"login"},
+			Args:      []string{argLogin},
 			Env:       append(baseEnv, "NO_COLOR=1"),
 			NeedsCode: false,
 			SecretKey: "MUSE_AUTH_JSON",
@@ -379,7 +382,6 @@ type session struct {
 	mu            sync.Mutex
 	view          SessionView
 	persisting    bool
-	claudeToken   string
 	submittedCode string
 	outputTail    []string
 }
@@ -542,7 +544,7 @@ func (m *Manager) writeSubmittedCode(sess *session, id, trimmed string) error {
 		}
 		return nil
 	}
-	// Raw-mode PTY TUIs (e.g. claude setup-token) disable ICRNL and treat a single
+	// Raw-mode PTY TUIs (e.g. claude auth login) disable ICRNL and treat a single
 	// long write containing a trailing CR as a paste burst (swallowing Enter).
 	// Write the code first, wait briefly, then send CR as a separate keypress.
 	if err := sess.proc.WriteStdin([]byte(trimmed)); err != nil {
@@ -768,22 +770,18 @@ func (m *Manager) parseLine(sess *session, line string) {
 	if !sess.spec.NeedsCode {
 		userCode = extractUserCode(line)
 	}
-	claudeTok := ""
-	if sess.spec.Engine == engineClaude {
-		claudeTok = extractClaudeToken(line)
-	}
 
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
 	if isTerminalStatus(sess.view.Status) {
 		return
 	}
-	if authURL == "" && claudeTok == "" {
+	if authURL == "" {
 		if diag := sanitizeDiagnosticLine(line, sess.submittedCode); diag != "" {
 			sess.outputTail = appendBounded(sess.outputTail, diag, maxOutputTail)
 		}
 	}
-	if authURL == "" && userCode == "" && claudeTok == "" {
+	if authURL == "" && userCode == "" {
 		return
 	}
 	changed := false
@@ -802,34 +800,26 @@ func (m *Manager) parseLine(sess *session, line string) {
 		sess.view.UserCode = userCode
 		changed = true
 	}
-	if claudeTok != "" {
-		sess.claudeToken = claudeTok
-	}
 	if changed {
 		sess.view.UpdatedAt = m.now().UTC()
 	}
 }
 
 func extractSecret(sess *session) (string, error) {
-	if sess.spec.TokenFile != "" {
-		raw, err := os.ReadFile(sess.spec.TokenFile)
-		if err != nil {
-			return "", oops.In(errDomain).With("engine", sess.spec.Engine).Wrapf(err, "read extracted credential file")
-		}
-		val := strings.TrimSpace(string(raw))
-		if val == "" {
-			return "", oops.In(errDomain).With("engine", sess.spec.Engine).New("extracted credential file is empty")
-		}
-		return val, nil
+	raw, err := os.ReadFile(sess.spec.TokenFile)
+	if err != nil {
+		return "", oops.In(errDomain).With("engine", sess.spec.Engine).Wrapf(err, "read extracted credential file")
 	}
-
-	sess.mu.Lock()
-	tok := strings.TrimSpace(sess.claudeToken)
-	sess.mu.Unlock()
-	if tok == "" {
-		return "", oops.In(errDomain).With("engine", sess.spec.Engine).New("no oauth token found in cli output")
+	val := strings.TrimSpace(string(raw))
+	if val == "" {
+		return "", oops.In(errDomain).With("engine", sess.spec.Engine).New("extracted credential file is empty")
 	}
-	return tok, nil
+	if sess.spec.Engine == engineClaude {
+		if err := validateClaudeCredentialsJSON(val); err != nil {
+			return "", err
+		}
+	}
+	return val, nil
 }
 
 func (m *Manager) markFailed(sess *session, msg string) {
@@ -856,12 +846,13 @@ var (
 	claudeTokenPattern = regexp.MustCompile(`sk-ant-oat01-[A-Za-z0-9_-]+`)
 	sensitivePatterns  = []*regexp.Regexp{
 		claudeTokenPattern,
+		regexp.MustCompile(`sk-ant-ort01-[A-Za-z0-9_-]+`),
 		regexp.MustCompile(`\bya29\.[A-Za-z0-9._-]+`),
 		regexp.MustCompile(`\b1//[A-Za-z0-9._-]+`),
 		regexp.MustCompile(`\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`),
 		regexp.MustCompile(`(?i)\bBearer\s+\S+`),
 		regexp.MustCompile(`(?i)\b(access_token|refresh_token|id_token|client_secret|code)=[^&\s"']+`),
-		regexp.MustCompile(`(?i)"(access_token|refresh_token|id_token|client_secret)"\s*:\s*"[^"]*"`),
+		regexp.MustCompile(`(?i)"(access_token|refresh_token|id_token|client_secret|accessToken|refreshToken)"\s*:\s*"[^"]*"`),
 	}
 	diagnosticPromptPrefixes = []string{
 		"authentication required",
@@ -1030,8 +1021,19 @@ func extractUserCode(line string) string {
 	return ""
 }
 
-func extractClaudeToken(line string) string {
-	return claudeTokenPattern.FindString(line)
+func validateClaudeCredentialsJSON(raw string) error {
+	var creds struct {
+		ClaudeAiOauth struct {
+			AccessToken string `json:"accessToken"`
+		} `json:"claudeAiOauth"`
+	}
+	if err := json.Unmarshal([]byte(raw), &creds); err != nil {
+		return oops.In(errDomain).With("engine", engineClaude).New("extracted claude credentials file is not valid JSON")
+	}
+	if strings.TrimSpace(creds.ClaudeAiOauth.AccessToken) == "" {
+		return oops.In(errDomain).With("engine", engineClaude).New("extracted claude credentials file is missing claudeAiOauth.accessToken")
+	}
+	return nil
 }
 
 func newSessionID() (string, error) {

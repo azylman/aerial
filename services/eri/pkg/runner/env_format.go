@@ -146,11 +146,32 @@ func isSecretEnvKey(key string) bool {
 	return false
 }
 
+// IsClaudeCredentialsJSON reports whether val contains a JSON object with a
+// non-empty claudeAiOauth.accessToken field.
+func IsClaudeCredentialsJSON(val string) bool {
+	trimmed := strings.TrimSpace(val)
+	if !strings.HasPrefix(trimmed, "{") {
+		return false
+	}
+	var creds struct {
+		ClaudeAiOauth struct {
+			AccessToken string `json:"accessToken"`
+		} `json:"claudeAiOauth"`
+	}
+	return json.Unmarshal([]byte(trimmed), &creds) == nil && strings.TrimSpace(creds.ClaudeAiOauth.AccessToken) != ""
+}
+
 func FilterAgyBaseEnv(env []string) []string {
 	filtered := make([]string, 0, len(env))
 	for _, e := range env {
-		if k, _, ok := strings.Cut(e, "="); ok {
+		if k, v, ok := strings.Cut(e, "="); ok {
 			if isSecretEnvKey(k) {
+				continue
+			}
+			// Full Claude OAuth credentials JSON is seeded to .credentials.json;
+			// passing raw JSON in CLAUDE_CODE_OAUTH_TOKEN causes claude CLI to
+			// send the literal JSON string as the Bearer header.
+			if strings.EqualFold(strings.TrimSpace(k), "CLAUDE_CODE_OAUTH_TOKEN") && IsClaudeCredentialsJSON(v) {
 				continue
 			}
 		}

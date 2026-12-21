@@ -415,6 +415,12 @@ func buildRunnerEnv(cfg JobTemplateConfig, req model.RunRequest) []corev1.EnvVar
 	if secretKey, ok := engineSecretKey[req.Engine]; ok {
 		env = append(env, secretEnvVar(secretKey, cfg.AuthSecretName, secretKey))
 	}
+	if req.Engine == engineClaude {
+		opt := true
+		rrsiEnv := secretEnvVar("CLAUDE_RRSI_OAUTH_TOKEN", cfg.AuthSecretName, "CLAUDE_RRSI_OAUTH_TOKEN")
+		rrsiEnv.ValueFrom.SecretKeyRef.Optional = &opt
+		env = append(env, rrsiEnv)
+	}
 	if wantsRustToolchain(cfg, req) {
 		env = append(env,
 			corev1.EnvVar{Name: "RUSTUP_HOME", Value: rustupHomeValue},

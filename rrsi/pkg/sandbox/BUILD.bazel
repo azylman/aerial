@@ -26,6 +26,7 @@ go_test(
     name = "sandbox_test",
     srcs = [
         "bwrap_test.go",
+        "claude_auth_test.go",
         "domain_test.go",
         "model_defaults_test.go",
         "prune_test.go",

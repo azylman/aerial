@@ -214,6 +214,9 @@ func BuildInnerConfigData(cfg InnerConfig) *config.ConfigData {
 // and persists the final trial-result.json in cfg.OutputDir.
 func RunTrial(ctx context.Context, cfg TrialConfig, deps RunnerDeps) (TrialResult, error) {
 	deps = deps.withDefaults()
+	if err := validateClaudeTrialEnv(cfg.Engine, cfg.AuthFilePath, os.Environ()); err != nil {
+		return TrialResult{}, err
+	}
 	paths, err := PrepareSterileTree(cfg)
 	if err != nil {
 		return TrialResult{}, err
@@ -405,7 +408,31 @@ func syncRefreshedCodexAuth(authRWDir, homeDir, runtimeHome string) error {
 	)
 }
 
-func seedInnerEngineAuth(engine string, cfg InnerConfig, homeDir, runtimeHome string) error {
+func lookupEnvTrimmed(environ []string, name string) string {
+	var val string
+	for _, e := range environ {
+		k, v, ok := strings.Cut(e, "=")
+		if ok && strings.EqualFold(strings.TrimSpace(k), name) {
+			val = strings.TrimSpace(v)
+		}
+	}
+	return val
+}
+
+func validateClaudeTrialEnv(engine, authFilePath string, environ []string) error {
+	if !strings.EqualFold(strings.TrimSpace(engine), config.EngineClaude) || strings.TrimSpace(authFilePath) != "" {
+		return nil
+	}
+	if lookupEnvTrimmed(environ, claudeRRSIOAuthTokenEnv) != "" || lookupEnvTrimmed(environ, "ANTHROPIC_API_KEY") != "" {
+		return nil
+	}
+	if runner.IsClaudeCredentialsJSON(lookupEnvTrimmed(environ, claudeOAuthTokenEnv)) {
+		return oops.In(errDomain).New("CLAUDE_CODE_OAUTH_TOKEN contains full OAuth credentials JSON with a rotating refresh token; set CLAUDE_RRSI_OAUTH_TOKEN to a long-lived setup-token or pass --auth-file to run RRSI Claude trials without invalidating production credentials")
+	}
+	return nil
+}
+
+func seedInnerEngineAuth(engine string, cfg InnerConfig, environ []string, homeDir, runtimeHome string) error {
 	if engine == config.EngineCodex && strings.TrimSpace(cfg.AuthRWDir) != "" {
 		if err := linkSharedCodexAuth(cfg.AuthRWDir, homeDir, runtimeHome); err != nil {
 			return oops.In(errDomain).Errorf("link shared codex auth: %w", err)
@@ -417,7 +444,7 @@ func seedInnerEngineAuth(engine string, cfg InnerConfig, homeDir, runtimeHome st
 			return oops.In(errDomain).Errorf("seed claude credentials: %w", err)
 		}
 	}
-	return nil
+	return validateClaudeTrialEnv(engine, cfg.AuthFilePath, environ)
 }
 
 // RunInner executes the stripped production Provisioner.Sync + UnifiedProcessPool turn
@@ -466,8 +493,9 @@ func RunInner(ctx context.Context, cfg InnerConfig, deps RunnerDeps) (TrialResul
 		return TrialResult{}, oops.In(errDomain).Errorf("clear hook-guard hooks: %w", err)
 	}
 
+	environ := os.Environ()
 	runtimeHome := filepath.Join(dataDir, "runtimes", "discord")
-	if err := seedInnerEngineAuth(engine, cfg, homeDir, runtimeHome); err != nil {
+	if err := seedInnerEngineAuth(engine, cfg, environ, homeDir, runtimeHome); err != nil {
 		return TrialResult{}, err
 	}
 	if engine == config.EngineCodex && strings.TrimSpace(cfg.AuthRWDir) != "" {
@@ -480,7 +508,7 @@ func RunInner(ctx context.Context, cfg InnerConfig, deps RunnerDeps) (TrialResul
 
 	timeout, poolTimeout := resolveTrialTimeout(cfg.Timeout)
 
-	baseEnv, extraEnv := buildInnerPoolEnv(engine, os.Environ())
+	baseEnv, extraEnv := buildInnerPoolEnv(engine, environ)
 	pool := deps.NewPool(runner.PoolConfig{
 		Engine:           engine,
 		Model:            strings.TrimSpace(cfg.Model),
@@ -749,11 +777,30 @@ func buildInnerPoolEnv(engine string, environ []string) ([]string, []string) {
 		baseEnv = append(baseEnv, e)
 	}
 
+	return baseEnv, buildInnerExtraEnv(engine, activeVals)
+}
+
+func buildInnerExtraEnv(engine string, activeVals map[string]string) []string {
 	var extraEnv []string
-	for _, k := range engineAuthEnvAllowlist[engine] {
-		if v := activeVals[k]; v != "" {
-			extraEnv = append(extraEnv, k+"="+v)
-		}
+	rrsiClaudeTok := activeVals[claudeRRSIOAuthTokenEnv]
+	if engine == config.EngineClaude && rrsiClaudeTok != "" {
+		extraEnv = append(extraEnv, claudeOAuthTokenEnv+"="+rrsiClaudeTok)
 	}
-	return baseEnv, extraEnv
+	for _, k := range engineAuthEnvAllowlist[engine] {
+		if k == claudeRRSIOAuthTokenEnv {
+			continue
+		}
+		if k == claudeOAuthTokenEnv && rrsiClaudeTok != "" {
+			continue
+		}
+		v := activeVals[k]
+		if v == "" {
+			continue
+		}
+		if k == claudeOAuthTokenEnv && runner.IsClaudeCredentialsJSON(v) {
+			continue
+		}
+		extraEnv = append(extraEnv, k+"="+v)
+	}
+	return extraEnv
 }

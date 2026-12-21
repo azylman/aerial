@@ -653,7 +653,9 @@ func TestStartUsagePoller(t *testing.T) {
 			if cur != nil {
 				cur.DataDir = ephemeralHome
 				if cur.GetEngine() == config.EngineClaude {
-					t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "mock-token")
+					t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", `{"claudeAiOauth":{"accessToken":"mock-token"}}`)
+					claudeCredsDir := filepath.Join(ephemeralHome, "claude", ".credentials.json")
+					require.NoError(t, os.MkdirAll(claudeCredsDir, 0o755))
 				}
 				if tc.wantCodexRelAuth != "" {
 					authPath := filepath.Join(ephemeralHome, tc.wantCodexRelAuth)
@@ -674,6 +676,12 @@ func TestStartUsagePoller(t *testing.T) {
 				assert.Equal(t, 10*time.Minute, gotInterval)
 				assert.NotNil(t, gotRunner)
 				assert.NotNil(t, gotRecord)
+			}
+			if cur != nil && cur.GetEngine() == config.EngineClaude {
+				require.NotNil(t, gotRunner)
+				_, err := gotRunner(context.Background())
+				require.Error(t, err)
+				assert.ErrorContains(t, err, "read claude credentials file")
 			}
 			if tc.wantCodexRelAuth != "" {
 				require.NotNil(t, gotRunner)
