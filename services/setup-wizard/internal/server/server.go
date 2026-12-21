@@ -68,6 +68,7 @@ const (
 	manifestStateTTL           = 15 * time.Minute
 	discordVerifyFailTTL       = 30 * time.Second
 	templateCreateURL          = "https://github.com/azylman/aerial-config-example/generate"
+	addonDetectionTimeout      = 2 * time.Second
 	testTurnTimeout            = 10 * time.Second
 	bootstrapHeartbeatTimeout  = 1500 * time.Millisecond
 	discordBotTokenKey         = "DISCORD_BOT_TOKEN"
@@ -85,6 +86,11 @@ type InfisicalClient interface {
 // secretGetter is an optional capability on infisical.Client to read back server-side secrets for internal verification.
 type secretGetter interface {
 	GetSecret(ctx context.Context, projectID, env, key string) (string, bool, error)
+}
+
+// secretKeyLister is an optional capability on infisical.Client to list secret key names without returning values.
+type secretKeyLister interface {
+	ListSecretKeys(ctx context.Context, projectID, env string) ([]string, error)
 }
 
 // K8sClient is the narrow Kubernetes bootstrap interface required by Server.

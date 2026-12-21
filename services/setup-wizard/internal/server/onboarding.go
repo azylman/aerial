@@ -298,12 +298,31 @@ func (s *Server) detectAddonLookupMode(ctx context.Context) (string, k8sboot.Mod
 	return info.InfisicalProjectSlug, mode
 }
 
-func (s *Server) hydrateExtraAddonSecrets(ctx context.Context, mode k8sboot.Mode, projectID string, secretsPresence map[string]bool) {
-	if ic := s.resolveInfisicalClient(ctx); ic != nil && projectID != "" {
+func (s *Server) hydrateExtraInfisicalAddonSecrets(ctx context.Context, projectID string, secretsPresence map[string]bool) {
+	ic := s.resolveInfisicalClient(ctx)
+	if ic == nil || projectID == "" {
+		return
+	}
+	lister, ok := ic.(secretKeyLister)
+	if !ok || lister == nil {
 		if exists, err := ic.SecretExists(ctx, projectID, s.deps.InfisicalEnv, "TWILIO_AUTH_TOKEN"); err == nil && exists {
 			secretsPresence["TWILIO_AUTH_TOKEN"] = true
 		}
+		return
 	}
+	keys, err := lister.ListSecretKeys(ctx, projectID, s.deps.InfisicalEnv)
+	if err != nil {
+		return
+	}
+	for _, key := range keys {
+		if key == "TWILIO_AUTH_TOKEN" || isBlueskyAppPasswordKey(key) {
+			secretsPresence[key] = true
+		}
+	}
+}
+
+func (s *Server) hydrateExtraAddonSecrets(ctx context.Context, mode k8sboot.Mode, projectID string, secretsPresence map[string]bool) {
+	s.hydrateExtraInfisicalAddonSecrets(ctx, projectID, secretsPresence)
 	if s.deps.K8s == nil || mode == k8sboot.ModeDay2 {
 		return
 	}
@@ -398,10 +417,11 @@ func (s *Server) handleTestTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), testTurnTimeout)
-	defer cancel()
+	detectCtx, detectCancel := context.WithTimeout(r.Context(), addonDetectionTimeout)
+	detectedAddons := s.resolveConnectedAddons(detectCtx)
+	detectCancel()
 
-	connectedAddons := mergeConnectedAddons(s.resolveConnectedAddons(ctx), req.ConnectedAddons)
+	connectedAddons := mergeConnectedAddons(detectedAddons, req.ConnectedAddons)
 	payload, err := json.Marshal(map[string]any{
 		"channel_id": channelID,
 		"prompt":     buildOnboardingKickoffPrompt(connectedAddons),
@@ -411,6 +431,9 @@ func (s *Server) handleTestTurn(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, oops.In(errDomain).Wrapf(err, "marshal test turn payload"))
 		return
 	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), testTurnTimeout)
+	defer cancel()
 
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, eriBase+"/prompt", bytes.NewReader(payload))
 	if err != nil {

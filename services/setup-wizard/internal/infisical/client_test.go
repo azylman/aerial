@@ -382,6 +382,9 @@ func TestClient_TruncatedResponseBody(t *testing.T) {
 
 	_, _, err = c.GetSecret(t.Context(), "proj-1", "default", "KEY")
 	require.ErrorContains(t, err, "read secret")
+
+	_, err = c.ListSecretKeys(t.Context(), "proj-1", "default")
+	require.ErrorContains(t, err, "read secret keys response")
 }
 
 func TestGetSecret(t *testing.T) {
@@ -475,4 +478,82 @@ func TestGetSecret_Validation(t *testing.T) {
 	_, found, err := c.GetSecret(t.Context(), "proj-1", "", "KEY")
 	assert.False(t, found)
 	require.ErrorContains(t, err, "required")
+}
+
+func TestListSecretKeys(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		statusCode int
+		body       string
+		wantKeys   []string
+		wantErr    string
+	}{
+		{
+			name:       "lists non-empty key names only",
+			statusCode: http.StatusOK,
+			body:       `{"secrets":[{"secretKey":"BSKY_MAIN_APP_PASSWORD","secretValue":"never-returned"},{"secretKey":"  "},{"secretKey":"TWILIO_AUTH_TOKEN","secretValue":"also-ignored"}]}`,
+			wantKeys:   []string{"BSKY_MAIN_APP_PASSWORD", "TWILIO_AUTH_TOKEN"},
+		},
+		{
+			name:       "empty secrets array",
+			statusCode: http.StatusOK,
+			body:       `{"secrets":[]}`,
+			wantKeys:   []string{},
+		},
+		{
+			name:       "server error",
+			statusCode: http.StatusBadGateway,
+			body:       `{"message":"upstream down"}`,
+			wantErr:    "status 502",
+		},
+		{
+			name:       "invalid json",
+			statusCode: http.StatusOK,
+			body:       `{bad-json`,
+			wantErr:    "decode secret keys",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, http.MethodGet, r.Method)
+				assert.Equal(t, "/api/v3/secrets/raw", r.URL.Path)
+				assert.Equal(t, "proj-1", r.URL.Query().Get("workspaceId"))
+				assert.Equal(t, "default", r.URL.Query().Get("environment"))
+				assert.Equal(t, "/", r.URL.Query().Get("secretPath"))
+				w.WriteHeader(tc.statusCode)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			t.Cleanup(srv.Close)
+
+			c, err := NewClient(srv.URL, "tok-list-1", srv.Client())
+			require.NoError(t, err)
+
+			keys, err := c.ListSecretKeys(t.Context(), "proj-1", "default")
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantKeys, keys)
+		})
+	}
+}
+
+func TestListSecretKeys_Validation(t *testing.T) {
+	t.Parallel()
+	c, err := NewClient("http://infisical.local:8080", "tok-list-2", nil)
+	require.NoError(t, err)
+
+	_, err = c.ListSecretKeys(t.Context(), "proj-1", "")
+	require.ErrorContains(t, err, "required")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = c.ListSecretKeys(ctx, "proj-1", "default")
+	require.Error(t, err)
 }

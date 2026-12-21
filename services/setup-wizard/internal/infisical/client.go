@@ -274,6 +274,57 @@ func (c *Client) SecretExists(ctx context.Context, projectID, env, key string) (
 	return false, oops.In(errDomain).With("secret_key", secretKey).With("status_code", status).Errorf("check secret %q failed with status %d", secretKey, status)
 }
 
+type secretListEnvelope struct {
+	Secrets []struct {
+		SecretKey string `json:"secretKey"`
+	} `json:"secrets"`
+}
+
+// ListSecretKeys returns only secret key names in Infisical without parsing or returning values.
+func (c *Client) ListSecretKeys(ctx context.Context, projectID, env string) ([]string, error) {
+	pid := strings.TrimSpace(projectID)
+	environment := strings.TrimSpace(env)
+	if pid == "" || environment == "" {
+		return nil, oops.In(errDomain).New("projectID and env are required")
+	}
+
+	query := url.Values{}
+	query.Set("workspaceId", pid)
+	query.Set("environment", environment)
+	query.Set("secretPath", "/")
+	endpoint := "/api/v3/secrets/raw?" + query.Encode()
+
+	req, err := c.newRequest(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "list secret keys")
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "read secret keys response")
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, oops.In(errDomain).With("status_code", resp.StatusCode).Errorf("list secret keys failed with status %d", resp.StatusCode)
+	}
+
+	var envResp secretListEnvelope
+	if err := json.Unmarshal(body, &envResp); err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "decode secret keys response")
+	}
+	keys := make([]string, 0, len(envResp.Secrets))
+	for _, item := range envResp.Secrets {
+		if k := strings.TrimSpace(item.SecretKey); k != "" {
+			keys = append(keys, k)
+		}
+	}
+	return keys, nil
+}
+
 func (c *Client) doStatus(ctx context.Context, method, endpoint string, body []byte) (int, error) {
 	req, err := c.newRequest(ctx, method, endpoint, body)
 	if err != nil {
