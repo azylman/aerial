@@ -39,14 +39,14 @@ import (
 )
 
 type PromptRequest struct {
-	Prompt           string `json:"prompt"`
-	ProactiveContext string `json:"proactive_context,omitempty"`
-	ChannelID        string `json:"channel_id"`
-	Title            string `json:"title,omitempty"`
-	MessageID        string `json:"message_id,omitempty"`
-	Model            string `json:"model,omitempty"`
-	Effort           string `json:"effort,omitempty"`
-	SkipIfActive     bool   `json:"skip_if_active,omitempty"`
+	Prompt        string `json:"prompt"`
+	PromptContext string `json:"prompt_context,omitempty"`
+	ChannelID     string `json:"channel_id"`
+	Title         string `json:"title,omitempty"`
+	MessageID     string `json:"message_id,omitempty"`
+	Model         string `json:"model,omitempty"`
+	Effort        string `json:"effort,omitempty"`
+	SkipIfActive  bool   `json:"skip_if_active,omitempty"`
 	// AuthorID and Timestamp only feed the derived idempotency key of a request sent without
 	// message_id, so distinct sends of the same text stay distinct.
 	AuthorID  string `json:"author_id,omitempty"`

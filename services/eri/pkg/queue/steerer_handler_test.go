@@ -422,8 +422,9 @@ func TestHandleDrainPending_BurstTurn(t *testing.T) {
 	t.Parallel()
 
 	store := testStore(t)
+	const burstWatchState = "<WATCH_STATE>\n{\"cursor\":11}\n</WATCH_STATE>"
 	m1 := db.Message{ID: "msg-steer-1", ThreadID: "thread-steer-burst", Content: "initial prompt", Status: db.StatusProcessing, CreatedAt: time.Now().UTC()}
-	m2 := db.Message{ID: "msg-steer-2", ThreadID: "thread-steer-burst", Content: "steer msg A", Status: db.StatusPending, CreatedAt: time.Now().UTC().Add(time.Second)}
+	m2 := db.Message{ID: "msg-steer-2", ThreadID: "thread-steer-burst", Content: "steer msg A", PromptContext: burstWatchState, Status: db.StatusPending, CreatedAt: time.Now().UTC().Add(time.Second)}
 	m3 := db.Message{ID: "msg-steer-3", ThreadID: "thread-steer-burst", Content: "steer msg B", Status: db.StatusPending, CreatedAt: time.Now().UTC().Add(2 * time.Second)}
 	seedMessageRows(t, store, []db.Message{m1, m2, m3})
 
@@ -470,6 +471,7 @@ func TestHandleDrainPending_BurstTurn(t *testing.T) {
 	var resp SteerDrainResponse
 	require.NoError(t, json.NewDecoder(rec.Body).Decode(&resp))
 	require.Len(t, resp.Prompts, 1)
+	assert.True(t, strings.HasPrefix(resp.Prompts[0], burstWatchState+"\n\n"))
 	assert.Contains(t, resp.Prompts[0], "steer msg A")
 	assert.Contains(t, resp.Prompts[0], "steer msg B")
 
@@ -511,8 +513,9 @@ func TestHandleDrainPending_DispatchTurn(t *testing.T) {
 	t.Parallel()
 
 	store := testStore(t)
+	const dispWatchState = "<WATCH_STATE>\n{\"cursor\":22}\n</WATCH_STATE>"
 	d1 := db.Dispatch{ID: "disp-1", SessionID: "sess-disp-test", Prompt: "initial prompt", Status: db.StatusProcessing, CreatedAt: time.Now().UTC()}
-	d2 := db.Dispatch{ID: "disp-2", SessionID: "sess-disp-test", Prompt: "steer prompt 2", Status: db.StatusPending, CreatedAt: time.Now().UTC().Add(time.Second)}
+	d2 := db.Dispatch{ID: "disp-2", SessionID: "sess-disp-test", Prompt: "steer prompt 2", PromptContext: dispWatchState, Status: db.StatusPending, CreatedAt: time.Now().UTC().Add(time.Second)}
 	d3 := db.Dispatch{ID: "disp-3", SessionID: "sess-disp-test", Prompt: "steer prompt 3", Status: db.StatusPending, CreatedAt: time.Now().UTC().Add(2 * time.Second)}
 	seedDispatchRows(t, store, []db.Dispatch{d1, d2, d3})
 
@@ -556,13 +559,14 @@ func TestHandleDrainPending_DispatchTurn(t *testing.T) {
 	assert.Equal(t, "/DispatchSession/sess-disp-test/DrainPending", restatePathSeen)
 	assert.Equal(t, "turn-disp-test", restateBodySeen.TurnID)
 
+	wantPrompts := []string{dispWatchState + "\n\nsteer prompt 2", "steer prompt 3"}
 	var resp SteerDrainResponse
 	require.NoError(t, json.NewDecoder(rec.Body).Decode(&resp))
-	require.Equal(t, []string{"steer prompt 2", "steer prompt 3"}, resp.Prompts)
+	require.Equal(t, wantPrompts, resp.Prompts)
 
 	te.steerMu.Lock()
 	assert.Equal(t, []string{d2.ID, d3.ID}, te.drainedIDs)
-	assert.Equal(t, []string{"steer prompt 2", "steer prompt 3"}, te.drainedPrompts)
+	assert.Equal(t, wantPrompts, te.drainedPrompts)
 	require.Len(t, te.steeredDispatches, 2)
 	assert.Equal(t, d2.ID, te.steeredDispatches[0].ID)
 	assert.Equal(t, d3.ID, te.steeredDispatches[1].ID)

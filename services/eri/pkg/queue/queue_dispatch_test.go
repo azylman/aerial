@@ -706,7 +706,7 @@ func TestAssembleDispatchPrompt_RelationshipContext(t *testing.T) {
 	tests := []struct {
 		name                string
 		relationshipContext string
-		proactiveContext    string
+		promptContext       string
 		want                string
 	}{
 		{
@@ -725,15 +725,15 @@ func TestAssembleDispatchPrompt_RelationshipContext(t *testing.T) {
 			want:                baseDirective,
 		},
 		{
-			name:                "prepends proactive context below relationship context and above directive",
+			name:                "prepends prompt context below relationship context and above directive",
 			relationshipContext: "Sam (colleague): leads platform team",
-			proactiveContext:    "  <PROACTIVE_PREFERENCES>\n- [global] Keep it short\n</PROACTIVE_PREFERENCES>\n\n<WATCH_STATE>\n{\"cursor\":3}\n</WATCH_STATE>  ",
+			promptContext:       "  <PROACTIVE_PREFERENCES>\n- [global] Keep it short\n</PROACTIVE_PREFERENCES>\n\n<WATCH_STATE>\n{\"cursor\":3}\n</WATCH_STATE>  ",
 			want:                "<RELATIONSHIP_CONTEXT>\nSam (colleague): leads platform team\n</RELATIONSHIP_CONTEXT>\n\n<PROACTIVE_PREFERENCES>\n- [global] Keep it short\n</PROACTIVE_PREFERENCES>\n\n<WATCH_STATE>\n{\"cursor\":3}\n</WATCH_STATE>\n\n" + baseDirective,
 		},
 		{
-			name:             "whitespace-only proactive context adds zero extra text",
-			proactiveContext: " \n\t ",
-			want:             baseDirective,
+			name:          "whitespace-only prompt context adds zero extra text",
+			promptContext: " \n\t ",
+			want:          baseDirective,
 		},
 	}
 
@@ -741,7 +741,7 @@ func TestAssembleDispatchPrompt_RelationshipContext(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := AssembleDispatchPrompt(DispatchPromptInput{
-				Dispatch:            db.Dispatch{Prompt: "check flight", ProactiveContext: tc.proactiveContext},
+				Dispatch:            db.Dispatch{Prompt: "check flight", PromptContext: tc.promptContext},
 				RelationshipContext: tc.relationshipContext,
 			})
 			assert.Equal(t, tc.want, got)
@@ -964,12 +964,12 @@ func TestBuildDispatchPrompt_RelationshipContext(t *testing.T) {
 	}
 }
 
-func TestBuildDispatchPrompt_ProactiveContextExcludedFromCovenMatch(t *testing.T) {
+func TestBuildDispatchPrompt_PromptContextExcludedFromCovenMatch(t *testing.T) {
 	t.Parallel()
 
 	const (
 		rawPrompt = "check disk usage"
-		proactive = "<PROACTIVE_PREFERENCES>\n- [global] Mention Sam only if urgent\n</PROACTIVE_PREFERENCES>\n\n<WATCH_STATE>\n{\"last_peer\":\"Jordan\"}\n</WATCH_STATE>"
+		promptCtx = "<PROACTIVE_PREFERENCES>\n- [global] Mention Sam only if urgent\n</PROACTIVE_PREFERENCES>\n\n<WATCH_STATE>\n{\"last_peer\":\"Jordan\"}\n</WATCH_STATE>"
 	)
 	srv, capture := newDispatchCovenMatchServer(t, http.StatusOK, `{"entities":[{"id":"ent-1"}],"context":"Disk host note"}`)
 	sr := tracetest.NewSpanRecorder()
@@ -988,10 +988,10 @@ func TestBuildDispatchPrompt_ProactiveContextExcludedFromCovenMatch(t *testing.T
 			},
 		},
 		dispatch: &db.Dispatch{
-			ID:               "d-proactive-rel-1",
-			Source:           "cron",
-			Prompt:           rawPrompt,
-			ProactiveContext: proactive,
+			ID:            "d-prompt-ctx-rel-1",
+			Source:        "cron",
+			Prompt:        rawPrompt,
+			PromptContext: promptCtx,
 		},
 	}
 
@@ -1003,9 +1003,7 @@ func TestBuildDispatchPrompt_ProactiveContextExcludedFromCovenMatch(t *testing.T
 	assert.Equal(t, http.MethodPost, capture.method)
 	assert.Equal(t, "/entities/match", capture.path)
 	assert.Equal(t, rawPrompt, capture.text)
-	assert.NotContains(t, capture.text, "Sam")
-	assert.NotContains(t, capture.text, "Jordan")
 	assert.True(t, capture.includeMemory)
-	assert.Contains(t, got, "<RELATIONSHIP_CONTEXT>\nDisk host note\n</RELATIONSHIP_CONTEXT>\n\n"+proactive+"\n\n- progress_cards: disabled\n\n<SYSTEM_DIRECTIVE>\n"+rawPrompt)
+	assert.Contains(t, got, "<RELATIONSHIP_CONTEXT>\nDisk host note\n</RELATIONSHIP_CONTEXT>\n\n"+promptCtx+"\n\n- progress_cards: disabled\n\n<SYSTEM_DIRECTIVE>\n"+rawPrompt)
 	assertRelationshipSpan(t, sr.Ended(), 1, len("Disk host note"))
 }

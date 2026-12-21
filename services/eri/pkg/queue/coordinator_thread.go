@@ -123,24 +123,24 @@ func buildEnqueuedMessage(req ThreadEnqueueRequest, finalThreadID, fallbackID st
 		msg = *req.Message
 	} else {
 		msg = db.Message{
-			ID:               strings.TrimSpace(req.MessageID),
-			ThreadID:         finalThreadID,
-			AuthorID:         httpClientAuthorID,
-			AuthorName:       "HTTP Client",
-			IsAdmin:          true,
-			Content:          req.Prompt,
-			ProactiveContext: strings.TrimSpace(req.ProactiveContext),
-			Summary:          db.CleanTaskSummary(req.Prompt),
-			Effort:           ResolvePromptEffort(strings.TrimSpace(req.Model), strings.TrimSpace(req.Effort)),
-			ChannelID:        finalThreadID,
-			Model:            strings.TrimSpace(req.Model),
-			Traceparent:      strings.TrimSpace(req.Traceparent),
-			CreatedAt:        now,
-			UpdatedAt:        now,
+			ID:            strings.TrimSpace(req.MessageID),
+			ThreadID:      finalThreadID,
+			AuthorID:      httpClientAuthorID,
+			AuthorName:    "HTTP Client",
+			IsAdmin:       true,
+			Content:       req.Prompt,
+			PromptContext: strings.TrimSpace(req.PromptContext),
+			Summary:       db.CleanTaskSummary(req.Prompt),
+			Effort:        ResolvePromptEffort(strings.TrimSpace(req.Model), strings.TrimSpace(req.Effort)),
+			ChannelID:     finalThreadID,
+			Model:         strings.TrimSpace(req.Model),
+			Traceparent:   strings.TrimSpace(req.Traceparent),
+			CreatedAt:     now,
+			UpdatedAt:     now,
 		}
 	}
-	if strings.TrimSpace(msg.ProactiveContext) == "" {
-		msg.ProactiveContext = strings.TrimSpace(req.ProactiveContext)
+	if strings.TrimSpace(msg.PromptContext) == "" {
+		msg.PromptContext = strings.TrimSpace(req.PromptContext)
 	}
 	if strings.TrimSpace(msg.Traceparent) == "" {
 		msg.Traceparent = strings.TrimSpace(req.Traceparent)

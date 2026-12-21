@@ -172,21 +172,21 @@ var ErrDispatchActive = errors.New("dispatch active; reconciliation deferred")
 
 // BrainDispatchRequest represents a headless dispatch payload.
 type BrainDispatchRequest struct {
-	ID               string `json:"id,omitempty"`
-	Agent            string `json:"agent,omitempty"`
-	Source           string `json:"source"`
-	SessionID        string `json:"session_id,omitempty"`
-	TargetID         string `json:"target_id,omitempty"`
-	VanadisChunkID   string `json:"vanadis_chunk_id,omitempty"`
-	VanadisBuildID   string `json:"vanadis_build_id,omitempty"`
-	CardKey          string `json:"card_key,omitempty"`
-	ToolProfile      string `json:"tool_profile,omitempty"`
-	Prompt           string `json:"prompt"`
-	ProactiveContext string `json:"proactive_context,omitempty"`
-	Effort           string `json:"effort,omitempty"`
-	Model            string `json:"model,omitempty"`
-	SkipIfActive     bool   `json:"skip_if_active,omitempty"`
-	Traceparent      string `json:"traceparent,omitempty"`
+	ID             string `json:"id,omitempty"`
+	Agent          string `json:"agent,omitempty"`
+	Source         string `json:"source"`
+	SessionID      string `json:"session_id,omitempty"`
+	TargetID       string `json:"target_id,omitempty"`
+	VanadisChunkID string `json:"vanadis_chunk_id,omitempty"`
+	VanadisBuildID string `json:"vanadis_build_id,omitempty"`
+	CardKey        string `json:"card_key,omitempty"`
+	ToolProfile    string `json:"tool_profile,omitempty"`
+	Prompt         string `json:"prompt"`
+	PromptContext  string `json:"prompt_context,omitempty"`
+	Effort         string `json:"effort,omitempty"`
+	Model          string `json:"model,omitempty"`
+	SkipIfActive   bool   `json:"skip_if_active,omitempty"`
+	Traceparent    string `json:"traceparent,omitempty"`
 }
 
 // DispatchEnqueueResponse defines the enqueue result for a dispatch.

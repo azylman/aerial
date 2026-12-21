@@ -77,22 +77,22 @@ func (r dispatchRecords) markSkipped(ctx context.Context, id string) error {
 // buildEnqueuedDispatch builds the PENDING dispatch row for req under sessionKey.
 func buildEnqueuedDispatch(req eriwire.BrainDispatchRequest, dispatchID, sessionKey string, now time.Time) db.Dispatch {
 	return db.Dispatch{
-		ID:               dispatchID,
-		Source:           strings.ToLower(strings.TrimSpace(req.Source)),
-		SessionID:        sessionKey,
-		TargetID:         session.NormalizeEnvTargetID(req.TargetID),
-		VanadisChunkID:   strings.TrimSpace(req.VanadisChunkID),
-		CardKey:          strings.TrimSpace(req.CardKey),
-		ToolProfile:      strings.TrimSpace(req.ToolProfile),
-		Prompt:           req.Prompt,
-		ProactiveContext: strings.TrimSpace(req.ProactiveContext),
-		Summary:          db.CleanTaskSummary(req.Prompt),
-		Effort:           strings.ToLower(strings.TrimSpace(req.Effort)),
-		Model:            strings.TrimSpace(req.Model),
-		Traceparent:      strings.TrimSpace(req.Traceparent),
-		Status:           db.StatusPending,
-		CreatedAt:        now,
-		UpdatedAt:        now,
+		ID:             dispatchID,
+		Source:         strings.ToLower(strings.TrimSpace(req.Source)),
+		SessionID:      sessionKey,
+		TargetID:       session.NormalizeEnvTargetID(req.TargetID),
+		VanadisChunkID: strings.TrimSpace(req.VanadisChunkID),
+		CardKey:        strings.TrimSpace(req.CardKey),
+		ToolProfile:    strings.TrimSpace(req.ToolProfile),
+		Prompt:         req.Prompt,
+		PromptContext:  strings.TrimSpace(req.PromptContext),
+		Summary:        db.CleanTaskSummary(req.Prompt),
+		Effort:         strings.ToLower(strings.TrimSpace(req.Effort)),
+		Model:          strings.TrimSpace(req.Model),
+		Traceparent:    strings.TrimSpace(req.Traceparent),
+		Status:         db.StatusPending,
+		CreatedAt:      now,
+		UpdatedAt:      now,
 	}
 }
 

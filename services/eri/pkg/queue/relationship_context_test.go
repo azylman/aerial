@@ -302,11 +302,11 @@ func TestBuildTurnPrompt_RelationshipContext(t *testing.T) {
 	}
 }
 
-func TestBuildTurnPrompt_ProactiveContextExcludedFromCovenMatch(t *testing.T) {
+func TestBuildTurnPrompt_PromptContextExcludedFromCovenMatch(t *testing.T) {
 	t.Parallel()
 	runRelationshipContextCase(t, relationshipContextCase{
-		name:             "proactive context is preserved in turn prompt while omitted from coven match",
-		burst:            []db.Message{{Content: "check disk usage", ProactiveContext: "<PROACTIVE_PREFERENCES>\n- [global] Mention Sam only if urgent\n</PROACTIVE_PREFERENCES>\n\n<WATCH_STATE>\n{\"last_peer\":\"Jordan\"}\n</WATCH_STATE>"}},
+		name:             "prompt context is preserved in turn prompt while omitted from coven match",
+		burst:            []db.Message{{Content: "check disk usage", PromptContext: "<PROACTIVE_PREFERENCES>\n- [global] Mention Sam only if urgent\n</PROACTIVE_PREFERENCES>\n\n<WATCH_STATE>\n{\"last_peer\":\"Jordan\"}\n</WATCH_STATE>"}},
 		statusCode:       http.StatusOK,
 		responseBody:     `{"entities":[{"id":1,"canonical_name":"Disk","kind":"system","summary":"Host note"}],"context":"Disk (system): Host note"}`,
 		wantCalled:       true,
@@ -422,17 +422,6 @@ func TestExtractBurstMatchText(t *testing.T) {
 				},
 			},
 			want: "peer_bot\nready for review",
-		},
-		{
-			name: "proactive context omitted from match text",
-			burst: []db.Message{
-				{
-					AuthorName:       "peer_bot",
-					Content:          "check disk usage",
-					ProactiveContext: "<PROACTIVE_PREFERENCES>\n- [global] Mention Sam\n</PROACTIVE_PREFERENCES>\n\n<WATCH_STATE>\n{\"peer\":\"Jordan\"}\n</WATCH_STATE>",
-				},
-			},
-			want: "peer_bot\ncheck disk usage",
 		},
 		{
 			name: "deduplicates across fields and messages in deterministic order",
