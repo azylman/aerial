@@ -82,6 +82,10 @@ func newDesktopApp(svc *DesktopService) (*application.App, error) {
 
 	svc.SetBrowserOpener(app.Browser.OpenURL)
 	svc.SetQuitter(requestQuit)
+	svc.SetForceQuitter(func() {
+		quitting.Store(true)
+		app.Quit()
+	})
 
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:           "aerial-tray-popover",

@@ -122,6 +122,8 @@ type ServiceSnapshot struct {
 	ResourceLimits          vm.ResourceLimits `json:"resource_limits"`
 	SupportsResourceProfile bool              `json:"supports_resource_profile"`
 	SupportsKeepAwake       bool              `json:"supports_keep_awake"`
+	SupportsSelfUpdate      bool              `json:"supports_self_update"`
+	LastSelfUpdateError     string            `json:"last_self_update_error,omitempty"`
 	SetupComplete           bool              `json:"setup_complete"`
 	ConfigRepoURL           string            `json:"config_repo_url,omitempty"`
 	Wizard                  *WizardSummary    `json:"wizard,omitempty"`
@@ -143,6 +145,9 @@ type DesktopServiceConfig struct {
 	PrefsStore              PrefsStore
 	LaunchAgent             LaunchAgentManager
 	SleepInhibitor          SleepInhibitor
+	SelfUpdater             SelfUpdater
+	AppBundlePath           string
+	SelfUpdateErrorPath     string
 	DefaultKeepAwakeOnPower func() bool
 	HostResourceDetector    func() vm.HostResources
 	DesktopVersion          string
@@ -162,6 +167,9 @@ type DesktopService struct {
 	prefsStore              PrefsStore
 	launchAgent             LaunchAgentManager
 	sleepInhibitor          SleepInhibitor
+	selfUpdater             SelfUpdater
+	appBundlePath           string
+	selfUpdateErrorPath     string
 	desktopVersion          string
 	releaseVersion          string
 	imageDir                string
@@ -174,6 +182,7 @@ type DesktopService struct {
 	emitter             EventEmitter
 	openBrowser         BrowserOpener
 	quitter             func()
+	forceQuitter        func()
 	hider               func()
 	popoverResizer      func(height int)
 	settingsShower      func()
@@ -281,6 +290,9 @@ func NewDesktopService(cfg DesktopServiceConfig) (*DesktopService, error) {
 		prefsStore:              cfg.PrefsStore,
 		launchAgent:             cfg.LaunchAgent,
 		sleepInhibitor:          cfg.SleepInhibitor,
+		selfUpdater:             cfg.SelfUpdater,
+		appBundlePath:           strings.TrimSpace(cfg.AppBundlePath),
+		selfUpdateErrorPath:     strings.TrimSpace(cfg.SelfUpdateErrorPath),
 		emitter:                 cfg.Emitter,
 		openBrowser:             cfg.OpenBrowser,
 		quitter:                 cfg.Quitter,
@@ -570,6 +582,8 @@ func (s *DesktopService) snapshotLocked() ServiceSnapshot {
 		ResourceLimits:          s.resourceLimits,
 		SupportsResourceProfile: s.supportsResourceProfile,
 		SupportsKeepAwake:       s.sleepInhibitor != nil,
+		SupportsSelfUpdate:      s.supportsSelfUpdate(),
+		LastSelfUpdateError:     readSelfUpdateError(s.selfUpdateErrorPath),
 		SetupComplete:           s.setupComplete,
 		ConfigRepoURL:           s.prefs.ConfigRepoURL,
 		Wizard:                  cloneWizardSummary(s.wizardSummary),
@@ -1195,8 +1209,6 @@ func (s *DesktopService) currentVMConfig() vm.VMConfig {
 	return s.vmCfg
 }
 
-const progressEmitInterval = 200 * time.Millisecond
-
 func (s *DesktopService) tryBeginOperation(opName string, starting bool) (int64, error) {
 	startedAt := time.Now().UnixMilli()
 	s.mu.Lock()
@@ -1255,11 +1267,12 @@ func (s *DesktopService) endOperation() {
 }
 
 func (s *DesktopService) handleFetchStage(stage, message string, partIndex, partCount int) {
+	isDownloading := stage == "downloading" || stage == "app_downloading"
 	s.mu.Lock()
 	if partCount > 0 {
 		s.partIndex = partIndex
 		s.partCount = partCount
-	} else if stage != "downloading" {
+	} else if !isDownloading {
 		s.partIndex = 0
 		s.partCount = 0
 	}
@@ -1270,7 +1283,7 @@ func (s *DesktopService) handleFetchStage(stage, message string, partIndex, part
 
 	s.emitProgress(ProgressEvent{
 		Stage:         stage,
-		Indeterminate: stage != "downloading",
+		Indeterminate: !isDownloading,
 		PartIndex:     partIndex,
 		PartCount:     partCount,
 		Message:       message,
@@ -1356,89 +1369,6 @@ func (s *DesktopService) handleDriverProgress(stage, message, detail string) {
 		Detail:        detail,
 		StartedAt:     startedAt,
 	})
-}
-
-func (s *DesktopService) downloadProgressCallback(startedAt int64) installer.ProgressFunc {
-	var (
-		lastEmit         time.Time
-		lastBytes        int64
-		smoothedRate     float64
-		lastLoggedBucket int
-		lastLoggedPart   int
-	)
-	return func(downloaded, total int64) {
-		now := time.Now()
-		done := total > 0 && downloaded >= total
-		if !done && !lastEmit.IsZero() && now.Sub(lastEmit) < progressEmitInterval {
-			return
-		}
-
-		if !lastEmit.IsZero() {
-			elapsed := now.Sub(lastEmit).Seconds()
-			deltaBytes := downloaded - lastBytes
-			if elapsed > 0 && deltaBytes > 0 {
-				instantRate := float64(deltaBytes) / elapsed
-				if smoothedRate == 0 {
-					smoothedRate = instantRate
-				} else {
-					smoothedRate = 0.3*instantRate + 0.7*smoothedRate
-				}
-			}
-		}
-		lastEmit = now
-		lastBytes = downloaded
-
-		indeterminate := total <= 0
-		pct := 0.0
-		if !indeterminate {
-			pct = float64(downloaded) / float64(total) * 100
-			if pct > 100 {
-				pct = 100
-			}
-		}
-
-		s.mu.RLock()
-		partIndex := s.partIndex
-		partCount := s.partCount
-		s.mu.RUnlock()
-
-		if partIndex != lastLoggedPart {
-			lastLoggedPart = partIndex
-			lastLoggedBucket = 0
-		}
-		if !indeterminate {
-			bucket := int(pct) / 10 * 10
-			if bucket >= 10 && bucket > lastLoggedBucket {
-				lastLoggedBucket = bucket
-				dlMB := float64(downloaded) / (1024 * 1024)
-				totMB := float64(total) / (1024 * 1024)
-				rateMB := smoothedRate / (1024 * 1024)
-				if partIndex > 0 && partCount > 0 {
-					s.appendActivityLog("install", fmt.Sprintf("Downloading part %d/%d: %d%% (%.1f / %.1f MB, %.1f MB/s)", partIndex, partCount, bucket, dlMB, totMB, rateMB))
-				} else {
-					s.appendActivityLog("install", fmt.Sprintf("Downloading image: %d%% (%.1f / %.1f MB, %.1f MB/s)", bucket, dlMB, totMB, rateMB))
-				}
-			}
-		}
-
-		msg := "Downloading Aerial..."
-		if partIndex > 0 && partCount > 0 {
-			msg = fmt.Sprintf("Downloading Aerial (part %d of %d)...", partIndex, partCount)
-		}
-
-		s.emitProgress(ProgressEvent{
-			Stage:         "downloading",
-			Percent:       pct,
-			Indeterminate: indeterminate,
-			Downloaded:    downloaded,
-			Total:         total,
-			BytesPerSec:   int64(smoothedRate),
-			PartIndex:     partIndex,
-			PartCount:     partCount,
-			Message:       msg,
-			StartedAt:     startedAt,
-		})
-	}
 }
 
 func (s *DesktopService) emitProgress(ev ProgressEvent) {

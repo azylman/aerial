@@ -77,12 +77,31 @@ func run(ctx context.Context) error {
 	fetcher := installer.NewReleaseFetcher(installer.ReleaseFetcherConfig{})
 	prefsStore := NewFilePrefsStore(filepath.Join(supportDir, "prefs.json"))
 	launchAgent := NewDarwinLaunchAgentManager(DefaultLaunchAgentPlistPath(homeDir), "")
+
+	var (
+		appBundlePath       string
+		selfUpdater         SelfUpdater
+		selfUpdateErrorPath string
+	)
+	if resolvedApp, resolveErr := installer.ResolveAppBundlePath(execPath); resolveErr != nil {
+		slog.Info("in-app self-update disabled for executable path", "path", execPath, "error", resolveErr)
+	} else if mkErr := os.MkdirAll(supportDir, 0o700); mkErr != nil {
+		slog.Warn("failed to prepare support directory; disabling in-app self-update", "dir", supportDir, "error", mkErr)
+	} else {
+		appBundlePath = resolvedApp
+		selfUpdateErrorPath = filepath.Join(supportDir, "self-update-error.txt")
+		selfUpdater = installer.NewMacSelfUpdater(fetcher, "/usr/bin/tar")
+	}
+
 	svc, err := NewDesktopService(DesktopServiceConfig{
 		Driver:                  driver,
 		Fetcher:                 fetcher,
 		PrefsStore:              prefsStore,
 		LaunchAgent:             launchAgent,
 		SleepInhibitor:          NewCaffeinateInhibitor(os.Getpid()),
+		SelfUpdater:             selfUpdater,
+		AppBundlePath:           appBundlePath,
+		SelfUpdateErrorPath:     selfUpdateErrorPath,
 		DefaultKeepAwakeOnPower: func() bool { return defaultKeepAwakeOnPower(DetectMacHasBattery()) },
 		DesktopVersion:          releaseVersion,
 		ReleaseVersion:          vmReleaseVersion,

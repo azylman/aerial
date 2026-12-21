@@ -2,6 +2,7 @@ package installer
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -31,6 +32,7 @@ const (
 	DefaultMaxPartRetries  = 3
 	DefaultRetryBackoff    = 500 * time.Millisecond
 	DefaultReadIdleTimeout = 60 * time.Second
+	maxChecksumBodyBytes   = 1 << 20 // 1 MiB
 	sumsFileName           = "SHA256SUMS"
 )
 
@@ -61,17 +63,30 @@ type ReleaseFetcherConfig struct {
 
 // ReleaseFetcher downloads and verifies Aerial VM disk images from GitHub Releases.
 type ReleaseFetcher struct {
-	baseURL         string
-	releasesFeedURL string
-	assetSuffix     string
-	httpClient      *http.Client
-	minFreeBytes    uint64
-	diskSpace       DiskSpaceChecker
-	maxPartRetries  int
-	retryBackoff    time.Duration
-	readIdleTimeout time.Duration
-	stageMu         sync.RWMutex
-	stageFunc       StageFunc
+	baseURL           string
+	releasesFeedURL   string
+	assetSuffix       string
+	httpClient        *http.Client
+	usesDefaultClient bool
+	minFreeBytes      uint64
+	diskSpace         DiskSpaceChecker
+	maxPartRetries    int
+	retryBackoff      time.Duration
+	readIdleTimeout   time.Duration
+	stageMu           sync.RWMutex
+	stageFunc         StageFunc
+}
+
+func checkHTTPSRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return oops.In(errDomain).New("stopped after 10 redirects")
+	}
+	if !strings.EqualFold(req.URL.Scheme, "https") {
+		return oops.In(errDomain).
+			With("url", req.URL.Redacted()).
+			Errorf("refusing non-HTTPS redirect to scheme %q", req.URL.Scheme)
+	}
+	return nil
 }
 
 // NewReleaseFetcher creates a ReleaseFetcher with sensible defaults.
@@ -84,6 +99,7 @@ func NewReleaseFetcher(cfg ReleaseFetcherConfig) *ReleaseFetcher {
 	if releasesFeedURL == "" {
 		releasesFeedURL = DefaultReleasesFeedURL
 	}
+	usesDefaultClient := cfg.HTTPClient == nil
 	client := cfg.HTTPClient
 	if client == nil {
 		dialer := &net.Dialer{
@@ -91,6 +107,7 @@ func NewReleaseFetcher(cfg ReleaseFetcherConfig) *ReleaseFetcher {
 			KeepAlive: 30 * time.Second,
 		}
 		client = &http.Client{
+			CheckRedirect: checkHTTPSRedirect,
 			Transport: &http.Transport{
 				Proxy:                 http.ProxyFromEnvironment,
 				DialContext:           dialer.DialContext,
@@ -129,16 +146,17 @@ func NewReleaseFetcher(cfg ReleaseFetcherConfig) *ReleaseFetcher {
 		readIdleTimeout = DefaultReadIdleTimeout
 	}
 	return &ReleaseFetcher{
-		baseURL:         baseURL,
-		releasesFeedURL: releasesFeedURL,
-		assetSuffix:     assetSuffix,
-		httpClient:      client,
-		minFreeBytes:    minFree,
-		diskSpace:       diskSpace,
-		maxPartRetries:  maxPartRetries,
-		retryBackoff:    retryBackoff,
-		readIdleTimeout: readIdleTimeout,
-		stageFunc:       cfg.StageFunc,
+		baseURL:           baseURL,
+		releasesFeedURL:   releasesFeedURL,
+		assetSuffix:       assetSuffix,
+		httpClient:        client,
+		usesDefaultClient: usesDefaultClient,
+		minFreeBytes:      minFree,
+		diskSpace:         diskSpace,
+		maxPartRetries:    maxPartRetries,
+		retryBackoff:      retryBackoff,
+		readIdleTimeout:   readIdleTimeout,
+		stageFunc:         cfg.StageFunc,
 	}
 }
 
@@ -413,26 +431,56 @@ func (f *ReleaseFetcher) Fetch(ctx context.Context, version, arch, destDir strin
 
 func (f *ReleaseFetcher) fetchChecksumPlan(ctx context.Context, version, asset string) (AssetChecksumPlan, error) {
 	sumsURL := f.baseURL + "/" + version + "/" + sumsFileName
+	var plan AssetChecksumPlan
+	err := f.retryDownload(ctx, func() (bool, error) {
+		p, retryable, err := f.fetchChecksumPlanAttempt(ctx, sumsURL, asset)
+		if err != nil {
+			return retryable, err
+		}
+		plan = p
+		return false, nil
+	})
+	if err != nil {
+		return AssetChecksumPlan{}, err
+	}
+	return plan, nil
+}
+
+func (f *ReleaseFetcher) fetchChecksumPlanAttempt(ctx context.Context, sumsURL, asset string) (AssetChecksumPlan, bool, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sumsURL, nil)
 	if err != nil {
-		return AssetChecksumPlan{}, oops.In(errDomain).Wrapf(err, "build SHA256SUMS request")
+		return AssetChecksumPlan{}, false, oops.In(errDomain).Wrapf(err, "build SHA256SUMS request")
 	}
 	resp, err := f.httpClient.Do(req)
 	if err != nil {
-		return AssetChecksumPlan{}, oops.In(errDomain).With("url", sumsURL).Wrapf(err, "fetch SHA256SUMS")
+		return AssetChecksumPlan{}, ctx.Err() == nil, oops.In(errDomain).With("url", sumsURL).Wrapf(err, "fetch SHA256SUMS")
 	}
 	defer func() {
-		_, _ = io.Copy(io.Discard, resp.Body)
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxChecksumBodyBytes+1))
 		_ = resp.Body.Close()
 	}()
 
 	if resp.StatusCode != http.StatusOK {
-		return AssetChecksumPlan{}, oops.In(errDomain).
+		return AssetChecksumPlan{}, isRetryableHTTPStatus(resp.StatusCode), oops.In(errDomain).
 			With("url", sumsURL).
 			With("status_code", resp.StatusCode).
 			Errorf("fetch SHA256SUMS returned HTTP %d", resp.StatusCode)
 	}
-	return ParseAssetChecksumPlan(resp.Body, asset)
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxChecksumBodyBytes+1))
+	if err != nil {
+		return AssetChecksumPlan{}, ctx.Err() == nil, oops.In(errDomain).With("url", sumsURL).Wrapf(err, "read SHA256SUMS")
+	}
+	if int64(len(data)) > maxChecksumBodyBytes {
+		return AssetChecksumPlan{}, false, oops.In(errDomain).
+			With("url", sumsURL).
+			With("max_bytes", maxChecksumBodyBytes).
+			New("SHA256SUMS exceeds maximum allowed size")
+	}
+	plan, err := ParseAssetChecksumPlan(bytes.NewReader(data), asset)
+	if err != nil {
+		return AssetChecksumPlan{}, false, err
+	}
+	return plan, false, nil
 }
 
 func (f *ReleaseFetcher) downloadPartsAndVerify(
@@ -737,14 +785,46 @@ func (p *partStreamWriter) Write(b []byte) (int, error) {
 	return n, err
 }
 
+type downloadStages struct {
+	downloading    string
+	downloadingMsg string
+	verifying      string
+	verifyingMsg   string
+}
+
+var (
+	vmDownloadStages = downloadStages{
+		downloading:    "downloading",
+		downloadingMsg: "Downloading Aerial...",
+		verifying:      "verifying",
+		verifyingMsg:   "Verifying downloaded image checksum...",
+	}
+	desktopDownloadStages = downloadStages{
+		downloading:    "app_downloading",
+		downloadingMsg: "Downloading Aerial update...",
+		verifying:      "app_verifying",
+		verifyingMsg:   "Verifying Aerial update...",
+	}
+)
+
 func (f *ReleaseFetcher) downloadAndVerify(
 	ctx context.Context,
 	assetURL, destDir, destPath, expectedHash string,
 	freeBytes uint64,
 	progress ProgressFunc,
 ) error {
+	return f.downloadAndVerifyWithStages(ctx, assetURL, destDir, destPath, expectedHash, freeBytes, progress, vmDownloadStages)
+}
+
+func (f *ReleaseFetcher) downloadAndVerifyWithStages(
+	ctx context.Context,
+	assetURL, destDir, destPath, expectedHash string,
+	freeBytes uint64,
+	progress ProgressFunc,
+	stages downloadStages,
+) error {
 	return f.retryDownload(ctx, func() (bool, error) {
-		return f.downloadAndVerifyAttempt(ctx, assetURL, destDir, destPath, expectedHash, freeBytes, progress)
+		return f.downloadAndVerifyAttempt(ctx, assetURL, destDir, destPath, expectedHash, freeBytes, progress, stages)
 	})
 }
 
@@ -753,6 +833,7 @@ func (f *ReleaseFetcher) downloadAndVerifyAttempt(
 	assetURL, destDir, destPath, expectedHash string,
 	freeBytes uint64,
 	progress ProgressFunc,
+	stages downloadStages,
 ) (bool, error) {
 	attemptCtx, cancelAttempt := context.WithCancel(ctx)
 	defer cancelAttempt()
@@ -797,7 +878,7 @@ func (f *ReleaseFetcher) downloadAndVerifyAttempt(
 		}
 	}()
 
-	f.emitStage("downloading", "Downloading Aerial...", 0, 0)
+	f.emitStage(stages.downloading, stages.downloadingMsg, 0, 0)
 	hasher := sha256.New()
 	writer := io.MultiWriter(tmpFile, hasher)
 	if progress != nil {
@@ -819,7 +900,7 @@ func (f *ReleaseFetcher) downloadAndVerifyAttempt(
 		return retryable, oops.In(errDomain).With("url", assetURL).Wrapf(err, "stream release asset to disk")
 	}
 
-	f.emitStage("verifying", "Verifying downloaded image checksum...", 0, 0)
+	f.emitStage(stages.verifying, stages.verifyingMsg, 0, 0)
 	actualHash := hex.EncodeToString(hasher.Sum(nil))
 	if actualHash != expectedHash {
 		return true, oops.In(errDomain).
