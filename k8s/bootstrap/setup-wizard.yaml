@@ -240,6 +240,8 @@ spec:
                   name: aerial-bootstrap-secrets
                   key: GITHUB_APP_PRIVATE_KEY
                   optional: true
+            - name: K8S_AUTH_ENABLED
+              value: "true"
           ports:
             - containerPort: 8090
               name: http

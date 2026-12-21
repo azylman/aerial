@@ -2781,6 +2781,8 @@ spec:
                   optional: true
             - name: NATS_URL
               value: nats://aerial:$(NATS_AERIAL_PASSWORD)@nats.aerial:4222
+            - name: K8S_AUTH_ENABLED
+              value: "true"
           ports:
             - containerPort: 8090
               name: http
