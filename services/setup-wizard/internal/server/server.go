@@ -52,15 +52,23 @@ const (
 	statusProvisioned          = "provisioned"
 	addonBluesky               = "bluesky"
 	addonGoogle                = "google"
+	addonHomeAssistant         = "homeassistant"
 	addonX                     = "x"
 	addonTwilio                = "twilio"
 	addonCloudflare            = "cloudflare"
 	addonTailscaleFunnel       = "tailscale-funnel"
+	addonDisplayGoogle         = "Google Workspace"
+	addonDisplayHomeAssistant  = "Home Assistant"
+	addonDisplayCloudflare     = "Cloudflare"
+	addonDisplayBluesky        = "Bluesky"
+	addonDisplayX              = "X (Twitter)"
+	addonDisplayTwilio         = "Twilio"
 	kustomizationYAMLPath      = "k8s/kustomization.yaml"
 	oauthYAMLPath              = "services/egress-proxy/oauth.yaml"
 	manifestStateTTL           = 15 * time.Minute
 	discordVerifyFailTTL       = 30 * time.Second
 	templateCreateURL          = "https://github.com/azylman/aerial-config-example/generate"
+	addonDetectionTimeout      = 2 * time.Second
 	testTurnTimeout            = 10 * time.Second
 	bootstrapHeartbeatTimeout  = 1500 * time.Millisecond
 	discordBotTokenKey         = "DISCORD_BOT_TOKEN"
@@ -68,11 +76,12 @@ const (
 	githubManifestStatesKey    = "GITHUB_MANIFEST_STATES"
 )
 
-// InfisicalClient is the narrow write-only Infisical interface required by Server.
+// InfisicalClient is the narrow Infisical interface required by Server.
 type InfisicalClient interface {
 	ResolveProjectID(ctx context.Context, projectSlug string) (string, error)
 	UpsertSecret(ctx context.Context, projectID, env, key, value string) error
 	SecretExists(ctx context.Context, projectID, env, key string) (bool, error)
+	ListSecretKeys(ctx context.Context, projectID, env string) ([]string, error)
 }
 
 // secretGetter is an optional capability on infisical.Client to read back server-side secrets for internal verification.
@@ -952,12 +961,12 @@ type addonCatalogEntry struct {
 func (*Server) handleListAddons(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"addons": []addonCatalogEntry{
-			{Name: addonGoogle, DisplayName: "Google Workspace", MultiAccount: false},
-			{Name: addonBluesky, DisplayName: "Bluesky", MultiAccount: true},
-			{Name: addonX, DisplayName: "X (Twitter)", MultiAccount: true},
-			{Name: "homeassistant", DisplayName: "Home Assistant", MultiAccount: false},
-			{Name: addonCloudflare, DisplayName: "Cloudflare", MultiAccount: false},
-			{Name: addonTwilio, DisplayName: "Twilio", MultiAccount: false},
+			{Name: addonGoogle, DisplayName: addonDisplayGoogle, MultiAccount: false},
+			{Name: addonBluesky, DisplayName: addonDisplayBluesky, MultiAccount: true},
+			{Name: addonX, DisplayName: addonDisplayX, MultiAccount: true},
+			{Name: addonHomeAssistant, DisplayName: addonDisplayHomeAssistant, MultiAccount: false},
+			{Name: addonCloudflare, DisplayName: addonDisplayCloudflare, MultiAccount: false},
+			{Name: addonTwilio, DisplayName: addonDisplayTwilio, MultiAccount: false},
 		},
 	})
 }
@@ -1117,7 +1126,7 @@ func renderAddonPayload(name string, req configureAddonRequest) (addons.Rendered
 			Accounts:        accts,
 		})
 		return rendered, http.StatusBadRequest, err
-	case "homeassistant":
+	case addonHomeAssistant:
 		return addons.RenderHomeAssistantAddon(), http.StatusOK, nil
 	case addonCloudflare:
 		return addons.RenderCloudflareAddon(), http.StatusOK, nil
