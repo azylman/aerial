@@ -538,6 +538,33 @@ func TestAssembleTurnPrompt(t *testing.T) {
 			wantExact:    "plain message",
 			wantExcludes: []string{"<RELATIONSHIP_CONTEXT>"},
 		},
+		{
+			name: "PromptContext prepends above progress_cards and below RELATIONSHIP_CONTEXT",
+			input: TurnPromptInput{
+				Burst:               []db.Message{{Content: "check backups", PromptContext: "  <PROACTIVE_PREFERENCES>\n- [global] Quiet hours\n</PROACTIVE_PREFERENCES>\n\n<WATCH_STATE>\n{\"ok\":true}\n</WATCH_STATE>  "}},
+				RelationshipContext: "Sam (colleague): owns backups",
+				NoProgressCards:     true,
+			},
+			wantOrderedSubstrings: []string{"<RELATIONSHIP_CONTEXT>", "<PROACTIVE_PREFERENCES>", "<WATCH_STATE>", "- progress_cards: disabled", "check backups"},
+			wantTagCounts:         map[string]int{"<PROACTIVE_PREFERENCES>": 1, "<WATCH_STATE>": 1},
+		},
+		{
+			name: "PromptContext deduplicates identical blocks across burst messages",
+			input: TurnPromptInput{
+				Burst: []db.Message{
+					{AuthorName: "alice", Content: "first", PromptContext: "<PROACTIVE_PREFERENCES>\n- [global] Quiet hours\n</PROACTIVE_PREFERENCES>", CreatedAt: now},
+					{AuthorName: "bob", Content: "second", PromptContext: "<PROACTIVE_PREFERENCES>\n- [global] Quiet hours\n</PROACTIVE_PREFERENCES>", CreatedAt: now.Add(time.Second)},
+					{AuthorName: "carol", Content: "third", PromptContext: "   ", CreatedAt: now.Add(2 * time.Second)},
+				},
+			},
+			wantTagCounts: map[string]int{"<PROACTIVE_PREFERENCES>": 1},
+		},
+		{
+			name:         "Whitespace-only PromptContext adds zero extra text",
+			input:        TurnPromptInput{Burst: []db.Message{{Content: "plain message", PromptContext: " \n\t "}}},
+			wantExact:    "plain message",
+			wantExcludes: []string{"<PROACTIVE_PREFERENCES>", "<WATCH_STATE>"},
+		},
 	}
 
 	for _, tc := range tests {
