@@ -405,26 +405,26 @@ func syncRefreshedCodexAuth(authRWDir, homeDir, runtimeHome string) error {
 	)
 }
 
-func seedClaudeCredentialsFromEnv(engine string, cfg InnerConfig, environ []string, runtimeHome string) error {
+func lookupEnvTrimmed(environ []string, name string) string {
+	var val string
+	for _, e := range environ {
+		k, v, ok := strings.Cut(e, "=")
+		if ok && strings.EqualFold(strings.TrimSpace(k), name) {
+			val = strings.TrimSpace(v)
+		}
+	}
+	return val
+}
+
+func validateClaudeTrialEnv(engine string, cfg InnerConfig, environ []string) error {
 	if engine != config.EngineClaude || strings.TrimSpace(cfg.AuthFilePath) != "" {
 		return nil
 	}
-	var raw string
-	for _, e := range environ {
-		k, v, ok := strings.Cut(e, "=")
-		if ok && strings.EqualFold(strings.TrimSpace(k), "CLAUDE_CODE_OAUTH_TOKEN") {
-			raw = strings.TrimSpace(v)
-		}
-	}
-	if !runner.IsClaudeCredentialsJSON(raw) {
+	if lookupEnvTrimmed(environ, claudeRRSIOAuthTokenEnv) != "" {
 		return nil
 	}
-	credDest := filepath.Join(runtimeHome, ".claude", ".credentials.json")
-	if err := os.MkdirAll(filepath.Dir(credDest), 0o700); err != nil {
-		return oops.In(errDomain).Errorf("create claude credentials dir: %w", err)
-	}
-	if err := os.WriteFile(credDest, []byte(raw), 0o600); err != nil {
-		return oops.In(errDomain).Errorf("write claude credentials from env: %w", err)
+	if runner.IsClaudeCredentialsJSON(lookupEnvTrimmed(environ, claudeOAuthTokenEnv)) {
+		return oops.In(errDomain).New("CLAUDE_CODE_OAUTH_TOKEN contains full OAuth credentials JSON with a rotating refresh token; set CLAUDE_RRSI_OAUTH_TOKEN to a long-lived setup-token or pass --auth-file to run RRSI Claude trials without invalidating production credentials")
 	}
 	return nil
 }
@@ -441,7 +441,7 @@ func seedInnerEngineAuth(engine string, cfg InnerConfig, environ []string, homeD
 			return oops.In(errDomain).Errorf("seed claude credentials: %w", err)
 		}
 	}
-	return seedClaudeCredentialsFromEnv(engine, cfg, environ, runtimeHome)
+	return validateClaudeTrialEnv(engine, cfg, environ)
 }
 
 // RunInner executes the stripped production Provisioner.Sync + UnifiedProcessPool turn
@@ -774,16 +774,30 @@ func buildInnerPoolEnv(engine string, environ []string) ([]string, []string) {
 		baseEnv = append(baseEnv, e)
 	}
 
+	return baseEnv, buildInnerExtraEnv(engine, activeVals)
+}
+
+func buildInnerExtraEnv(engine string, activeVals map[string]string) []string {
 	var extraEnv []string
+	rrsiClaudeTok := activeVals[claudeRRSIOAuthTokenEnv]
+	if engine == config.EngineClaude && rrsiClaudeTok != "" {
+		extraEnv = append(extraEnv, claudeOAuthTokenEnv+"="+rrsiClaudeTok)
+	}
 	for _, k := range engineAuthEnvAllowlist[engine] {
+		if k == claudeRRSIOAuthTokenEnv {
+			continue
+		}
+		if k == claudeOAuthTokenEnv && rrsiClaudeTok != "" {
+			continue
+		}
 		v := activeVals[k]
 		if v == "" {
 			continue
 		}
-		if k == "CLAUDE_CODE_OAUTH_TOKEN" && runner.IsClaudeCredentialsJSON(v) {
+		if k == claudeOAuthTokenEnv && runner.IsClaudeCredentialsJSON(v) {
 			continue
 		}
 		extraEnv = append(extraEnv, k+"="+v)
 	}
-	return baseEnv, extraEnv
+	return extraEnv
 }

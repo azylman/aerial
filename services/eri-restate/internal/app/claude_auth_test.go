@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/eri/pkg/config"
@@ -15,10 +14,6 @@ import (
 )
 
 func TestClaudeCredentialsSyncAndPrePollHook(t *testing.T) {
-	// Nil / non-positive interval returns safe no-op stop func.
-	startClaudeCredentialsSync(t.Context(), nil, time.Second)()
-	startClaudeCredentialsSync(t.Context(), func() {}, 0)()
-
 	called := make(chan struct{}, 2)
 	stop := startClaudeCredentialsSync(t.Context(), func() {
 		select {
@@ -36,14 +31,14 @@ func TestClaudeCredentialsSyncAndPrePollHook(t *testing.T) {
 	}
 	defer func() { startUsagePollerFn = oldStarter }()
 
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
 	dataDir := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(dataDir, "claude", ".credentials.json"), 0o755))
-	synced := false
+	credsPath := filepath.Join(dataDir, "claude", ".credentials.json")
 	startUsagePollerWithSync(t.Context(), &config.ConfigData{Engine: config.EngineClaude, DataDir: dataDir}, t.TempDir(), t.TempDir(), nil, func() {
-		synced = true
+		require.NoError(t, os.MkdirAll(credsPath, 0o755))
 	})
 	require.NotNil(t, gotRunner)
+	// If the hook ran after reading credentials, this would fail with "claude oauth token is unavailable".
 	_, err := gotRunner(t.Context())
-	require.Error(t, err)
-	assert.True(t, synced)
+	require.ErrorContains(t, err, "read claude credentials file")
 }

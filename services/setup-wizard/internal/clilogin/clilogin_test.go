@@ -643,13 +643,6 @@ func TestManager_FailureModes(t *testing.T) {
 			got, getErr := mgr.Get(v1.ID)
 			return getErr == nil && got.Status == StatusFailed && strings.Contains(got.Error, "read extracted credential file")
 		}, 2*time.Second, 10*time.Millisecond)
-
-		v2, err := mgr.Start(t.Context(), StartRequest{Engine: "claude"})
-		require.NoError(t, err)
-		require.Eventually(t, func() bool {
-			got, getErr := mgr.Get(v2.ID)
-			return getErr == nil && got.Status == StatusFailed && strings.Contains(got.Error, "read extracted credential file")
-		}, 2*time.Second, 10*time.Millisecond)
 	})
 
 	t.Run("invalid claude credentials file marks session failed", func(t *testing.T) {

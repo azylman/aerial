@@ -7,23 +7,27 @@ import (
 	"strings"
 
 	"github.com/samber/oops"
+
+	"github.com/azylman/aerial/services/eri/pkg/runner"
 )
 
 const (
-	harnessBinDir      = "/opt/harness/bin"
-	rustCargoBinDir    = "/opt/rust/cargo/bin"
-	npmGlobalBinDir    = "/opt/npm-global/bin"
-	defaultBwrapPath   = harnessBinDir + ":" + rustCargoBinDir + ":/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin:" + npmGlobalBinDir
-	bwrapHomeDir       = "/tmp/eval-home"
-	bwrapGoPath        = "/tmp/go"
-	bwrapGoModCache    = "/tmp/go/pkg/mod"
-	bwrapGoCache       = "/tmp/gocache"
-	bwrapHostModCache  = "/run/host-gomodcache"
-	bwrapTmpfsFlag     = "--tmpfs"
-	bwrapROBindTryFlag = "--ro-bind-try"
-	sterileShareMount  = "/share"
-	bwrapSelfBinPath   = "/run/eval-runner"
-	bwrapCodexAuthDir  = "/data/codex"
+	harnessBinDir           = "/opt/harness/bin"
+	rustCargoBinDir         = "/opt/rust/cargo/bin"
+	npmGlobalBinDir         = "/opt/npm-global/bin"
+	defaultBwrapPath        = harnessBinDir + ":" + rustCargoBinDir + ":/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin:" + npmGlobalBinDir
+	bwrapHomeDir            = "/tmp/eval-home"
+	bwrapGoPath             = "/tmp/go"
+	bwrapGoModCache         = "/tmp/go/pkg/mod"
+	bwrapGoCache            = "/tmp/gocache"
+	bwrapHostModCache       = "/run/host-gomodcache"
+	bwrapTmpfsFlag          = "--tmpfs"
+	bwrapROBindTryFlag      = "--ro-bind-try"
+	sterileShareMount       = "/share"
+	bwrapSelfBinPath        = "/run/eval-runner"
+	bwrapCodexAuthDir       = "/data/codex"
+	claudeOAuthTokenEnv     = "CLAUDE_CODE_OAUTH_TOKEN"
+	claudeRRSIOAuthTokenEnv = "CLAUDE_RRSI_OAUTH_TOKEN"
 )
 
 var maskedPrefixes = []string{
@@ -66,7 +70,7 @@ func isCoveredBySystemBind(p string) bool {
 
 var engineAuthEnvAllowlist = map[string][]string{
 	"agy":       {"GEMINI_API_KEY", "ANTIGRAVITY_API_KEY", "GOOGLE_GENAI_API_KEY"},
-	"claude":    {"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"},
+	"claude":    {claudeOAuthTokenEnv, claudeRRSIOAuthTokenEnv, "ANTHROPIC_API_KEY"},
 	engineCodex: {"OPENAI_API_KEY", "CODEX_API_KEY"},
 	"muse":      {"MUSE_API_KEY"},
 }
@@ -199,6 +203,10 @@ func appendBwrapEnv(args []string, engine string) []string {
 	}
 	for _, key := range engineAuthEnvAllowlist[engine] {
 		if val := strings.TrimSpace(os.Getenv(key)); val != "" {
+			// Never pass production's rotating OAuth refresh token into an ephemeral sandbox.
+			if key == claudeOAuthTokenEnv && runner.IsClaudeCredentialsJSON(val) {
+				continue
+			}
 			args = append(args, "--setenv", key, val)
 		}
 	}

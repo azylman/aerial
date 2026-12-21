@@ -592,9 +592,6 @@ func initProvisionerAndClaudeSync(ctx context.Context, appCfg *config.Config, mc
 }
 
 func startClaudeCredentialsSync(ctx context.Context, syncFn func(), interval time.Duration) func() {
-	if syncFn == nil || interval <= 0 {
-		return func() {}
-	}
 	syncCtx, stop := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
