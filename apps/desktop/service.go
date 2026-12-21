@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/azylman/aerial/apps/desktop/internal/installer"
@@ -157,6 +158,7 @@ type DesktopServiceConfig struct {
 	ConsoleURL              string
 	InitialProfile          ResourceProfile
 	DisableResourceProfile  bool
+	UpdateQueuePollInterval time.Duration
 }
 
 // DesktopService coordinates the local VM lifecycle, image downloads, and tray UI events.
@@ -177,6 +179,7 @@ type DesktopService struct {
 	consoleURL              string
 	supportsResourceProfile bool
 	resourceLimits          vm.ResourceLimits
+	updateQueuePollInterval time.Duration
 
 	mu                  sync.RWMutex
 	emitter             EventEmitter
@@ -201,10 +204,13 @@ type DesktopService struct {
 	opStartedAt         int64
 	partIndex           int
 	partCount           int
+	selfUpdateLaunched  bool
 
-	pollMu     sync.Mutex
-	pollCancel context.CancelFunc
-	pollDone   chan struct{}
+	pollMu             sync.Mutex
+	pollCancel         context.CancelFunc
+	pollDone           chan struct{}
+	updatePollDone     chan struct{}
+	updateQueueRunning atomic.Bool
 
 	logMu        sync.RWMutex
 	activityLogs []string
@@ -306,6 +312,7 @@ func NewDesktopService(cfg DesktopServiceConfig) (*DesktopService, error) {
 		consoleURL:              consoleURL,
 		supportsResourceProfile: !cfg.DisableResourceProfile,
 		resourceLimits:          resourceLimits,
+		updateQueuePollInterval: cfg.UpdateQueuePollInterval,
 		profile:                 profile,
 		prefs:                   initialPrefs,
 		lastSnapshotRepoURL:     initialPrefs.ConfigRepoURL,
@@ -519,7 +526,9 @@ func (s *DesktopService) ResizePopover(height int) error {
 func (s *DesktopService) GetPreferences() DesktopPrefs {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.prefs
+	cp := s.prefs
+	cp.PendingDesktopUpdate = clonePendingDesktopUpdate(s.prefs.PendingDesktopUpdate)
+	return cp
 }
 
 // SetPreferences updates and persists desktop startup preferences and macOS LaunchAgent state.
@@ -529,6 +538,7 @@ func (s *DesktopService) SetPreferences(prefs DesktopPrefs) (DesktopPrefs, error
 	prefs.VMCPUs = s.prefs.VMCPUs
 	prefs.VMMemoryGiB = s.prefs.VMMemoryGiB
 	prefs.InstalledVMVersion = s.prefs.InstalledVMVersion
+	prefs.PendingDesktopUpdate = clonePendingDesktopUpdate(s.prefs.PendingDesktopUpdate)
 	if prefs.KeepAwakeOnPower == nil {
 		prefs.KeepAwakeOnPower = boolPtr(keepAwakeEnabled(s.prefs))
 	} else {
@@ -555,11 +565,14 @@ func (s *DesktopService) SetPreferences(prefs DesktopPrefs) (DesktopPrefs, error
 	prefs.VMCPUs = s.prefs.VMCPUs
 	prefs.VMMemoryGiB = s.prefs.VMMemoryGiB
 	prefs.InstalledVMVersion = s.prefs.InstalledVMVersion
+	prefs.PendingDesktopUpdate = clonePendingDesktopUpdate(s.prefs.PendingDesktopUpdate)
 	s.prefs = prefs
 	lastState := s.lastStatus.State
+	ret := prefs
+	ret.PendingDesktopUpdate = clonePendingDesktopUpdate(prefs.PendingDesktopUpdate)
 	s.mu.Unlock()
-	s.reconcileSleepInhibitor(lastState, keepAwakeEnabled(prefs))
-	return prefs, nil
+	s.reconcileSleepInhibitor(lastState, keepAwakeEnabled(ret))
+	return ret, nil
 }
 
 // Snapshot returns the last known status, active memory profile, and any in-flight progress.
@@ -1128,7 +1141,7 @@ func (s *DesktopService) ResourceProfile() ResourceProfile {
 	return s.profile
 }
 
-// StartPolling begins background VM status polling at the given interval.
+// StartPolling begins background VM status polling and the single-flight update-queue poller.
 func (s *DesktopService) StartPolling(ctx context.Context, interval time.Duration) {
 	if interval <= 0 {
 		interval = 5 * time.Second
@@ -1140,8 +1153,14 @@ func (s *DesktopService) StartPolling(ctx context.Context, interval time.Duratio
 	}
 	pollCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
+	updateDone := make(chan struct{})
 	s.pollCancel = cancel
 	s.pollDone = done
+	s.updatePollDone = updateDone
+	updateInterval := s.updateQueuePollInterval
+	if updateInterval <= 0 {
+		updateInterval = defaultUpdateQueuePollInterval
+	}
 	s.pollMu.Unlock()
 
 	go func() {
@@ -1158,15 +1177,22 @@ func (s *DesktopService) StartPolling(ctx context.Context, interval time.Duratio
 			}
 		}
 	}()
+
+	go func() {
+		defer close(updateDone)
+		s.runUpdateQueuePoller(pollCtx, updateInterval)
+	}()
 }
 
-// StopPolling stops background VM status polling and waits for the goroutine to exit.
+// StopPolling stops background VM status and update-queue polling and waits for both goroutines to exit.
 func (s *DesktopService) StopPolling() {
 	s.pollMu.Lock()
 	cancel := s.pollCancel
 	done := s.pollDone
+	updateDone := s.updatePollDone
 	s.pollCancel = nil
 	s.pollDone = nil
+	s.updatePollDone = nil
 	s.pollMu.Unlock()
 
 	if cancel != nil {
@@ -1174,6 +1200,9 @@ func (s *DesktopService) StopPolling() {
 	}
 	if done != nil {
 		<-done
+	}
+	if updateDone != nil {
+		<-updateDone
 	}
 	if s.sleepInhibitor != nil {
 		if err := s.sleepInhibitor.SetActive(false); err != nil {
