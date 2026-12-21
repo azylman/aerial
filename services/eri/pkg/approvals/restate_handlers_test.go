@@ -320,9 +320,15 @@ func TestApprovalObject_ChooseWakePrompt(t *testing.T) {
 	assert.Equal(t, "Pick architecture", wakeReq.Title)
 	assert.Equal(t, "approval-wake-app-wake", wakeReq.MessageID)
 	assert.Contains(t, wakeReq.Prompt, "Pick architecture")
-	assert.Contains(t, wakeReq.Prompt, "Option A")
 	assert.Contains(t, wakeReq.Prompt, "Proceed with Option A using")
+	assert.NotContains(t, wakeReq.Prompt, "[APPROVAL SELECTED]")
+	assert.NotContains(t, wakeReq.Prompt, "Choice: Option A")
+	assert.NotContains(t, wakeReq.Prompt, "Decided by: admin")
 	assert.NotContains(t, wakeReq.Prompt, fakeToken)
+	assert.Contains(t, wakeReq.PromptContext, "[APPROVAL SELECTED]")
+	assert.Contains(t, wakeReq.PromptContext, "Choice: Option A")
+	assert.Contains(t, wakeReq.PromptContext, "Decided by: admin")
+	assert.NotContains(t, wakeReq.PromptContext, fakeToken)
 }
 
 func TestApprovalExecutor_ExecuteWakePrompt(t *testing.T) {
@@ -377,9 +383,16 @@ func TestApprovalExecutor_ExecuteWakePrompt(t *testing.T) {
 	assert.Equal(t, "chan-1", wakeReq.ChannelID)
 	assert.Equal(t, "approval-wake-app-wake-exec", wakeReq.MessageID)
 	assert.Contains(t, wakeReq.Prompt, "Deploy service")
-	assert.Contains(t, wakeReq.Prompt, "demo.ok_tool (ok)")
 	assert.Contains(t, wakeReq.Prompt, "Verify rollout with")
+	assert.NotContains(t, wakeReq.Prompt, "[APPROVAL SELECTED]")
+	assert.NotContains(t, wakeReq.Prompt, "demo.ok_tool (ok)")
 	assert.NotContains(t, wakeReq.Prompt, fakeToken)
+	assert.Contains(t, wakeReq.PromptContext, "[APPROVAL SELECTED]")
+	assert.Contains(t, wakeReq.PromptContext, "Choice: Deploy")
+	assert.Contains(t, wakeReq.PromptContext, "Decided by: admin")
+	assert.Contains(t, wakeReq.PromptContext, "demo.ok_tool (ok)")
+	assert.Contains(t, wakeReq.PromptContext, "ok-output")
+	assert.NotContains(t, wakeReq.PromptContext, fakeToken)
 
 	// Action failure must NOT send ThreadSession/Enqueue.
 	_, err = exec.Execute(ctx, ExecuteRequest{
