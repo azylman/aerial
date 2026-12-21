@@ -146,7 +146,7 @@ func (p *WorkerPool) resolveVoiceRelationshipContext(ctx context.Context, prompt
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, voiceCovenMatchTimeout)
 	defer cancel()
-	res, err := fetchCovenRelationshipContext(reqCtx, p.covenHTTPClient(), covenURL, prompt, false, cur.RelationshipExcludeEntities)
+	res, err := fetchCovenRelationshipContext(reqCtx, p.covenHTTPClient(), covenURL, prompt, nil, false, cur.RelationshipExcludeEntities)
 	if err != nil {
 		log.Printf("[WorkerPool] Warning resolving voice relationship context: %v", err)
 		return covenMatchResult{}

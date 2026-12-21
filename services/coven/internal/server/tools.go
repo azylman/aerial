@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/samber/oops"
 
@@ -27,7 +28,17 @@ const (
 	queryEmbedMaxRetries = 2
 	matchMemoryCandLimit = 15
 	matchMemoryLimit     = 5
+	matchMemoryMinScore  = 0.55
+	matchMemoryMinRunes  = 20
+	matchMemoryMinTokens = 3
 )
+
+func shouldRetrievePreTurnMemory(text string) bool {
+	if utf8.RuneCountInString(text) < matchMemoryMinRunes {
+		return false
+	}
+	return len(store.ExtractQueryLexemes(text)) >= matchMemoryMinTokens
+}
 
 // MemorySearchOutput defines the output structure for memory_search.
 type MemorySearchOutput struct {
@@ -386,16 +397,31 @@ func (h *ToolHandler) MemoryExplain(ctx context.Context, args MemoryExplainArgs)
 }
 
 // MatchEntities matches entities in inbound text and formats a compact relationship context block.
-// When includeMemory is true, it eagerly generates one query embedding to rank matched entity facts
-// and retrieve top durable facts for pre-turn memory injection; when false, it stays entity-only
-// with zero Ollama calls so latency-sensitive callers (e.g. Voice's 500ms budget) never block on embedding.
-func (h *ToolHandler) MatchEntities(ctx context.Context, text string, includeMemory bool, excludeEntities []string) (MatchEntitiesOutput, error) {
+// When memoryQueryText is non-nil, pre-turn memory gating, eager query embedding, and durable fact
+// retrieval use its trimmed value instead of text (so callers can keep author names out of the
+// memory gate while still matching entities against them); nil falls back to text.
+// When includeMemory is true and the memory query passes shouldRetrievePreTurnMemory, it eagerly
+// generates one query embedding to rank matched entity facts and retrieve durable facts clearing
+// matchMemoryMinScore for pre-turn memory injection; shorter/low-signal turns skip durable fact
+// retrieval and embed trimmed text lazily only if an entity matches and the memory query is
+// non-empty (preserving author-signal fact ranking). When includeMemory is false, it stays
+// entity-only with zero Ollama calls.
+func (h *ToolHandler) MatchEntities(ctx context.Context, text string, includeMemory bool, excludeEntities []string, memoryQueryText *string) (MatchEntitiesOutput, error) {
 	trimmed := strings.TrimSpace(text)
+	memoryQuery := trimmed
+	if memoryQueryText != nil {
+		memoryQuery = strings.TrimSpace(*memoryQueryText)
+	}
+	retrieveMemory := includeMemory && shouldRetrievePreTurnMemory(memoryQuery)
 	var emb []float32
 	var embedFn func(context.Context) []float32
-	if includeMemory && trimmed != "" {
-		emb = h.embedQueryWithFallback(ctx, trimmed, "entities_match")
+	if retrieveMemory {
+		emb = h.embedQueryWithFallback(ctx, memoryQuery, "entities_match")
 		embedFn = func(context.Context) []float32 { return emb }
+	} else if includeMemory && memoryQuery != "" {
+		embedFn = func(embedCtx context.Context) []float32 {
+			return h.embedQueryWithFallback(embedCtx, trimmed, "entities_match")
+		}
 	}
 	entities, err := h.store.MatchEntitiesInTextWithEmbedding(ctx, text, excludeEntities, embedFn)
 	if err != nil {
@@ -408,8 +434,8 @@ func (h *ToolHandler) MatchEntities(ctx context.Context, text string, includeMem
 		Entities: entities,
 		Context:  store.FormatRelationshipContext(entities),
 	}
-	if includeMemory && trimmed != "" {
-		candidates, memErr := h.store.SearchCandidateFacts(ctx, emb, trimmed, matchMemoryCandLimit, store.DefaultMinScore)
+	if retrieveMemory {
+		candidates, memErr := h.store.SearchCandidateFacts(ctx, emb, memoryQuery, matchMemoryCandLimit, matchMemoryMinScore)
 		if memErr != nil {
 			slog.WarnContext(ctx, "[Memory] Fact retrieval failed during entity match; continuing without retrieved memory", "error", memErr)
 		} else {

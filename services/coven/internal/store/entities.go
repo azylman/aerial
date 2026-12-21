@@ -36,21 +36,9 @@ const (
 )
 
 var symmetricEntityRelations = map[string]struct{}{
-	"friend_of":             {},
-	"spouse":                {},
-	"spouse_of":             {},
-	"partner_of":            {},
-	"collaborates_with":     {},
-	"household_member":      {},
-	"peer":                  {},
-	"lives_with":            {},
-	"shares_tasks_with":     {},
-	"attended_wedding_with": {},
-	"acquaintance":          {},
-	"knows":                 {},
-	"interacts_with":        {},
-	"github_contact":        {},
-	"works_with":            {},
+	"friend_of": {}, "spouse": {}, "spouse_of": {}, "partner_of": {}, "collaborates_with": {},
+	"household_member": {}, "peer": {}, "lives_with": {}, "shares_tasks_with": {}, "attended_wedding_with": {},
+	"acquaintance": {}, "knows": {}, "interacts_with": {}, "github_contact": {}, "works_with": {},
 }
 
 var inverseEntityRelations = map[string]string{
@@ -339,40 +327,25 @@ func (s *SQLStore) upsertEntity(ctx context.Context, name, kind, summary, source
 	if agent == "" {
 		agent = s.effectiveStack()
 	}
-	var existingID int64
-	if err := s.db.QueryRowContext(
-		ctx,
-		`SELECT id FROM entities WHERE LOWER(canonical_name) = LOWER($1) LIMIT 1`,
-		name,
-	).Scan(&existingID); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return 0, oops.In(errDomain).With("canonical_name", name).Wrapf(err, "failed to look up entity by canonical name")
+	existingID, aliasEntityID, err := s.lookupEntityIDByNameOrAlias(ctx, name)
+	if err != nil {
+		return 0, err
 	}
-	if existingID == 0 {
-		var aliasEntityID int64
-		aliasErr := s.db.QueryRowContext(
-			ctx,
-			`SELECT entity_id FROM entity_aliases WHERE LOWER(alias) = LOWER($1) LIMIT 1`,
-			name,
-		).Scan(&aliasEntityID)
-		if aliasErr != nil && !errors.Is(aliasErr, sql.ErrNoRows) {
-			return 0, oops.In(errDomain).With("canonical_name", name).Wrapf(aliasErr, "failed to look up entity alias")
+	if existingID == 0 && aliasEntityID != 0 {
+		updateByAliasQuery := `UPDATE entities SET
+			kind = COALESCE(NULLIF(kind, ''), $2),
+			summary = COALESCE(NULLIF(summary, ''), $3),
+			source_agent = COALESCE(NULLIF(source_agent, ''), $4),
+			closeness_score = closeness_score + 1.0,
+			last_mentioned_at = NOW(),
+			updated_at = NOW()
+			WHERE id = $1
+			RETURNING id`
+		var updatedID int64
+		if err := s.db.QueryRowContext(ctx, updateByAliasQuery, aliasEntityID, kind, summary, agent).Scan(&updatedID); err != nil {
+			return 0, oops.In(errDomain).With("canonical_name", name).With("entity_id", aliasEntityID).Wrapf(err, "failed to update entity matched by alias")
 		}
-		if aliasErr == nil {
-			updateByAliasQuery := `UPDATE entities SET
-				kind = COALESCE(NULLIF(kind, ''), $2),
-				summary = COALESCE(NULLIF(summary, ''), $3),
-				source_agent = COALESCE(NULLIF(source_agent, ''), $4),
-				closeness_score = closeness_score + 1.0,
-				last_mentioned_at = NOW(),
-				updated_at = NOW()
-				WHERE id = $1
-				RETURNING id`
-			var updatedID int64
-			if err := s.db.QueryRowContext(ctx, updateByAliasQuery, aliasEntityID, kind, summary, agent).Scan(&updatedID); err != nil {
-				return 0, oops.In(errDomain).With("canonical_name", name).With("entity_id", aliasEntityID).Wrapf(err, "failed to update entity matched by alias")
-			}
-			return updatedID, nil
-		}
+		return updatedID, nil
 	}
 
 	query := `INSERT INTO entities (canonical_name, kind, summary, source_agent, closeness_score, last_mentioned_at)
@@ -448,29 +421,8 @@ func (s *SQLStore) upsertEntityNodes(ctx context.Context, nameToID map[string]in
 		}
 		nameToID[strings.ToLower(name)] = id
 
-		for _, alias := range ent.Aliases {
-			trimmedAlias := strings.TrimSpace(alias)
-			if utf8.RuneCountInString(trimmedAlias) < minMatchTermRunes {
-				continue
-			}
-			aliasQuery := `INSERT INTO entity_aliases (entity_id, alias)
-				VALUES ($1, $2)
-				ON CONFLICT (LOWER(alias)) DO UPDATE SET entity_id = EXCLUDED.entity_id`
-			if untrusted {
-				aliasQuery = `INSERT INTO entity_aliases (entity_id, alias)
-				VALUES ($1, $2)
-				ON CONFLICT (LOWER(alias)) DO NOTHING`
-			}
-			res, aliasErr := s.db.ExecContext(ctx, aliasQuery, id, trimmedAlias)
-			if aliasErr != nil {
-				return oops.In(errDomain).With("alias", trimmedAlias).Wrapf(aliasErr, "failed to upsert entity alias")
-			}
-			if untrusted {
-				if affected, affErr := res.RowsAffected(); affErr == nil && affected == 0 {
-					continue
-				}
-			}
-			nameToID[strings.ToLower(trimmedAlias)] = id
+		if err := s.upsertEntityAliases(ctx, nameToID, id, ent.Aliases, untrusted); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -914,36 +866,6 @@ func (s *SQLStore) loadAndMatchEntities(ctx context.Context, textLower string, e
 	return byID, matchedSet, nil
 }
 
-func (s *SQLStore) matchEntityAliases(ctx context.Context, textLower string, byID map[int64]*MatchedEntity, matchedSet map[int64]struct{}, excludeSet map[string]struct{}) error {
-	excludedIDs := make(map[int64]struct{})
-	err := s.queryEachRow(ctx, "entity aliases", `SELECT entity_id, alias FROM entity_aliases`, func(rows *sql.Rows) error {
-		var entityID int64
-		var alias string
-		if err := rows.Scan(&entityID, &alias); err != nil {
-			return err
-		}
-		if _, exists := byID[entityID]; !exists {
-			return nil
-		}
-		aliasLower := strings.ToLower(strings.TrimSpace(alias))
-		if containsWordBoundary(textLower, aliasLower) {
-			if _, excluded := excludeSet[aliasLower]; excluded {
-				excludedIDs[entityID] = struct{}{}
-				return nil
-			}
-			matchedSet[entityID] = struct{}{}
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	for id := range excludedIDs {
-		delete(matchedSet, id)
-	}
-	return nil
-}
-
 func (s *SQLStore) attachMatchedEdges(ctx context.Context, matchedIDs []int64, matchedSet map[int64]struct{}, byID map[int64]*MatchedEntity) error {
 	edgeQuery := `SELECT ee.id, ee.source_entity_id, ee.target_entity_id, src.canonical_name, dst.canonical_name, ee.relation, ee.notes, ee.updated_at
 		FROM entity_edges ee
@@ -1196,9 +1118,10 @@ func reassignEntityChildren(ctx context.Context, execDB DBTX, keepID, dropID int
 	if _, err := execDB.ExecContext(ctx, `UPDATE entity_aliases SET entity_id = $1 WHERE entity_id = $2`, keepID, dropID); err != nil {
 		return oops.In(errDomain).With("keep_id", keepID).With("drop_id", dropID).Wrapf(err, "failed to reassign entity aliases")
 	}
-	if utf8.RuneCountInString(strings.TrimSpace(dropName)) >= minMatchTermRunes && !strings.EqualFold(strings.TrimSpace(dropName), strings.TrimSpace(keepName)) {
-		if _, err := execDB.ExecContext(ctx, `INSERT INTO entity_aliases (entity_id, alias) VALUES ($1, $2) ON CONFLICT (LOWER(alias)) DO NOTHING`, keepID, strings.TrimSpace(dropName)); err != nil {
-			return oops.In(errDomain).With("alias", dropName).Wrapf(err, "failed to preserve dropped canonical name as alias")
+	trimmedDrop := strings.TrimSpace(dropName)
+	if !isBlockedEntityAlias(trimmedDrop) && !strings.EqualFold(trimmedDrop, strings.TrimSpace(keepName)) {
+		if _, err := execDB.ExecContext(ctx, `INSERT INTO entity_aliases (entity_id, alias) VALUES ($1, $2) ON CONFLICT (LOWER(alias)) DO NOTHING`, keepID, trimmedDrop); err != nil {
+			return oops.In(errDomain).With("alias", trimmedDrop).Wrapf(err, "failed to preserve dropped canonical name as alias")
 		}
 	}
 
@@ -1349,24 +1272,6 @@ func (s *SQLStore) DeleteEntityEdges(ctx context.Context, edgeIDs []int64) error
 
 	if _, err := s.db.ExecContext(queryCtx, `DELETE FROM entity_edges WHERE id = ANY($1)`, filtered); err != nil {
 		return oops.In(errDomain).Wrapf(err, "failed to delete entity edges")
-	}
-	return nil
-}
-
-// DeleteEntityAlias removes a specific alias from an entity.
-func (s *SQLStore) DeleteEntityAlias(ctx context.Context, entityID int64, alias string) error {
-	if err := s.checkDB(); err != nil {
-		return err
-	}
-	trimmed := strings.TrimSpace(alias)
-	if entityID <= 0 || trimmed == "" {
-		return oops.In(errDomain).Errorf("entity_id must be positive and alias must be non-empty")
-	}
-	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
-	defer cancel()
-
-	if _, err := s.db.ExecContext(queryCtx, `DELETE FROM entity_aliases WHERE entity_id = $1 AND LOWER(alias) = LOWER($2)`, entityID, trimmed); err != nil {
-		return oops.In(errDomain).With("entity_id", entityID).With("alias", trimmed).Wrapf(err, "failed to delete entity alias")
 	}
 	return nil
 }

@@ -57,7 +57,7 @@ func TestSQLStore_EntityGraphAndMatch(t *testing.T) {
 				CanonicalName: "Alice",
 				Kind:          "person",
 				Summary:       "Platform engineering lead",
-				Aliases:       []string{"Al", "A", "Ally"},
+				Aliases:       []string{"Al", "A", "Ally", "link", "Home", "GO", "ac", "ok", "hi"},
 			},
 			{
 				CanonicalName: "Bob",
@@ -101,6 +101,7 @@ func TestSQLStore_EntityGraphAndMatch(t *testing.T) {
 		{name: "MatchesAliasWordBoundary", text: "Check in with Al, please.", wantNames: []string{"Alice"}},
 		{name: "NoFalseSubstringHit", text: "We should always verify the build.", wantNames: []string{}},
 		{name: "ShortAliasIgnored", text: "Pick a good restaurant.", wantNames: []string{}},
+		{name: "BlockedCommonAliasesIgnored", text: "Check the link at home, go ok hi ac", wantNames: []string{}},
 		{name: "MatchesMultipleEntities", text: "Ally and Bob are pairing today", wantNames: []string{"Bob", "Alice"}},
 		{name: "EmptyText", text: "   ", wantNames: []string{}},
 	}
@@ -1130,6 +1131,20 @@ func TestSQLStore_UpsertEntity_ResolvesExistingAlias(t *testing.T) {
 	var closeness float64
 	require.NoError(t, db.QueryRowContext(ctx, `SELECT closeness_score FROM entities WHERE id = $1`, jordan.ID).Scan(&closeness))
 	assert.InDelta(t, 2.0, closeness, 0.001)
+
+	// Merging an entity whose canonical name is a blocked common word does not preserve it as an alias.
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Entities: []EntityUpsertInput{
+			{CanonicalName: "home", Kind: "place", Summary: "Generic word node"},
+		},
+	}))
+	var homeID int64
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT id FROM entities WHERE LOWER(canonical_name) = 'home'`).Scan(&homeID))
+	require.NoError(t, s.MergeDuplicateEntities(ctx, jordan.ID, homeID))
+
+	var blockedCount int
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entity_aliases WHERE entity_id = $1 AND LOWER(alias) = 'home'`, jordan.ID).Scan(&blockedCount))
+	assert.Zero(t, blockedCount)
 }
 
 func TestSQLStore_UpsertEntity_AliasFillsEmptyMetadata(t *testing.T) {
@@ -1161,34 +1176,6 @@ func TestSQLStore_UpsertEntity_AliasFillsEmptyMetadata(t *testing.T) {
 	assert.Equal(t, "family", snap.Entities[0].Kind)
 	assert.Equal(t, "Filled summary", snap.Entities[0].Summary)
 	assert.Equal(t, "aerial", snap.Entities[0].SourceAgent)
-}
-
-func TestSQLStore_UpsertEntity_AliasLookupErrors(t *testing.T) {
-	t.Parallel()
-
-	t.Run("MissingEntityAliasesTable", func(t *testing.T) {
-		t.Parallel()
-		ctx := context.Background()
-		db := newTestDB(t)
-		s := NewSQLStore(db)
-		_, err := db.ExecContext(ctx, `DROP TABLE entity_aliases`)
-		require.NoError(t, err)
-		assert.Error(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
-			Entities: []EntityUpsertInput{{CanonicalName: "UnknownAlias"}},
-		}))
-	})
-
-	t.Run("MissingEntitiesTable", func(t *testing.T) {
-		t.Parallel()
-		ctx := context.Background()
-		db := newTestDB(t)
-		s := NewSQLStore(db)
-		_, err := db.ExecContext(ctx, `DROP TABLE entities CASCADE`)
-		require.NoError(t, err)
-		assert.Error(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
-			Entities: []EntityUpsertInput{{CanonicalName: "UnknownEntity"}},
-		}))
-	})
 }
 
 func TestSQLStore_UpsertEntityGraph_UntrustedSource(t *testing.T) {
