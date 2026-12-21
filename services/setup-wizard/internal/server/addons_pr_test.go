@@ -262,7 +262,8 @@ func TestServer_AddonPR_GoogleConfigMapGeneratorAndSecret(t *testing.T) {
 	assert.Contains(t, kust, "namespace: default")
 	assert.Contains(t, kust, "disableNameSuffixHash: true")
 	assert.Contains(t, kust, "GOOGLE_OAUTH_CLIENT_ID=google-cid-123")
-	assert.NotContains(t, gh.lastPROpts.Files["k8s/addons/google-mcp.yaml"], "\n    substitute:")
+	assert.Contains(t, gh.lastPROpts.Files["k8s/addons/google-mcp.yaml"], `AERIAL_POSTBUILD_ENVSUBST: "1"`)
+	assert.NotContains(t, gh.lastPROpts.Files["k8s/addons/google-mcp.yaml"], "GOOGLE_OAUTH_REDIRECT_URI")
 }
 
 func TestServer_AddonPR_GoogleCallbackBaseURL(t *testing.T) {

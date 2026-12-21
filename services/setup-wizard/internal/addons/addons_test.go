@@ -62,7 +62,7 @@ func TestRenderGoogleAddon(t *testing.T) {
 	assert.Equal(t, "ConfigMap", fluxDoc.Spec.PostBuild.SubstituteFrom[1].Kind)
 	assert.Equal(t, "aerial-image-tags", fluxDoc.Spec.PostBuild.SubstituteFrom[1].Name)
 	assert.True(t, fluxDoc.Spec.PostBuild.SubstituteFrom[1].Optional)
-	assert.Empty(t, fluxDoc.Spec.PostBuild.Substitute)
+	assert.Equal(t, map[string]string{"AERIAL_POSTBUILD_ENVSUBST": "1"}, fluxDoc.Spec.PostBuild.Substitute)
 }
 
 func TestRenderGoogleAddon_CallbackBaseURL(t *testing.T) {
@@ -111,7 +111,7 @@ func TestRenderGoogleAddon_CallbackBaseURL(t *testing.T) {
 			}
 			require.NoError(t, yaml.Unmarshal([]byte(got.Files["k8s/addons/google-mcp.yaml"]), &fluxDoc))
 			if tc.wantRedirectURI == "" {
-				assert.Empty(t, fluxDoc.Spec.PostBuild.Substitute)
+				assert.Equal(t, map[string]string{"AERIAL_POSTBUILD_ENVSUBST": "1"}, fluxDoc.Spec.PostBuild.Substitute)
 				return
 			}
 			assert.Equal(t, tc.wantRedirectURI, fluxDoc.Spec.PostBuild.Substitute["GOOGLE_OAUTH_REDIRECT_URI"])
@@ -167,6 +167,7 @@ func TestRenderBlueskyAddon_MultiAccount(t *testing.T) {
 					Name     string `yaml:"name"`
 					Optional bool   `yaml:"optional"`
 				} `yaml:"substituteFrom"`
+				Substitute map[string]string `yaml:"substitute"`
 			} `yaml:"postBuild"`
 		} `yaml:"spec"`
 	}
@@ -179,6 +180,7 @@ func TestRenderBlueskyAddon_MultiAccount(t *testing.T) {
 	assert.True(t, bskyFlux.Spec.PostBuild.SubstituteFrom[0].Optional)
 	assert.Equal(t, "aerial-image-tags", bskyFlux.Spec.PostBuild.SubstituteFrom[1].Name)
 	assert.True(t, bskyFlux.Spec.PostBuild.SubstituteFrom[1].Optional)
+	assert.Equal(t, map[string]string{"AERIAL_POSTBUILD_ENVSUBST": "1"}, bskyFlux.Spec.PostBuild.Substitute)
 	assert.Equal(t, []string{
 		"BSKY_PERSONAL_APP_PASSWORD",
 		"BSKY_WORK_BOT_APP_PASSWORD",
@@ -506,6 +508,24 @@ func TestMergeOAuthYAML_CallbackBaseURLConflict(t *testing.T) {
 	require.NoError(t, err)
 	_, err = addons.MergeOAuthYAML(existing, xConflict.Files["services/egress-proxy/oauth.yaml"])
 	assert.ErrorContains(t, err, "conflicts with existing")
+
+	staticExisting := strings.Join([]string{
+		"callback_base_url: https://existing.example.com",
+		"providers:",
+		"  cloudflare:",
+		"    upstream_url: https://mcp.cloudflare.com/mcp",
+		"    auth_type: static",
+		"",
+	}, "\n")
+	mergedStatic, err := addons.MergeOAuthYAML(staticExisting, xConflict.Files["services/egress-proxy/oauth.yaml"])
+	require.NoError(t, err)
+	assert.Contains(t, mergedStatic, "callback_base_url: https://different.example.com")
+
+	_, err = addons.MergeOAuthYAML(staticExisting, "callback_base_url: \"   \"\n")
+	assert.NoError(t, err)
+	resetMap, err := addons.MergeOAuthYAML("providers: not-a-map\n")
+	require.NoError(t, err)
+	assert.Contains(t, resetMap, "providers: {}")
 }
 
 func TestRenderTailscaleFunnelAddon_ValidHostnames(t *testing.T) {
@@ -703,7 +723,7 @@ func TestRenderTwilioAddon_Valid(t *testing.T) {
 	assert.Equal(t, "ConfigMap", fluxDoc.Spec.PostBuild.SubstituteFrom[1].Kind)
 	assert.Equal(t, "aerial-image-tags", fluxDoc.Spec.PostBuild.SubstituteFrom[1].Name)
 	assert.True(t, fluxDoc.Spec.PostBuild.SubstituteFrom[1].Optional)
-	assert.Empty(t, fluxDoc.Spec.PostBuild.Substitute)
+	assert.Equal(t, map[string]string{"AERIAL_POSTBUILD_ENVSUBST": "1"}, fluxDoc.Spec.PostBuild.Substitute)
 
 	var cfgDoc struct {
 		Port                  string   `yaml:"port"`
