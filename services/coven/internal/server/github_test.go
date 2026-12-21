@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -8,6 +9,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -247,6 +249,7 @@ func TestReloadableGitHubTokenSource_HotReloadAndErrorRetention(t *testing.T) {
 	src := newReloadableGitHubTokenSource(cfg, reloadableGitHubTokenSourceOptions{
 		APIURL:     srv.URL,
 		MintClient: srv.Client(),
+		Getenv:     func(string) string { return "" },
 		Now:        nowFn,
 	})
 
@@ -311,4 +314,49 @@ func TestReloadableGitHubTokenSource_HotReloadAndErrorRetention(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "pat-initial", tok)
 	assert.Equal(t, githubauth.SourcePAT, source)
+}
+
+func TestReloadableGitHubTokenSource_EnvFallbackAcrossRefresh(t *testing.T) {
+	t.Parallel()
+
+	pemKey := generateTestRSAPEM(t)
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"token":      "ghs_env_token",
+			"expires_at": now.Add(time.Hour).Format(time.RFC3339),
+		})
+	}))
+	t.Cleanup(srv.Close)
+
+	cfgPath := filepath.Join(t.TempDir(), "coven.yaml")
+	require.NoError(t, os.WriteFile(cfgPath, []byte("github_credential: app\n"), 0o644))
+
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelError}))
+	env := map[string]string{
+		"GITHUB_APP_ID":              "101",
+		"GITHUB_APP_INSTALLATION_ID": "202",
+	}
+	cfg := &config.Config{
+		ConfigPath:          cfgPath,
+		GitHubAppPrivateKey: pemKey,
+		GitHubCredential:    "app",
+	}
+	src := newReloadableGitHubTokenSource(cfg, reloadableGitHubTokenSourceOptions{
+		APIURL:     srv.URL,
+		MintClient: srv.Client(),
+		Getenv:     func(k string) string { return env[k] },
+		Now:        func() time.Time { return now },
+		Logger:     logger,
+	})
+
+	tok, source, err := src.Token(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "ghs_env_token", tok)
+	assert.Equal(t, githubauth.SourceApp, source)
+	assert.Empty(t, logBuf.String())
 }
