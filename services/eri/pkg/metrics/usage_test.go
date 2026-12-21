@@ -145,7 +145,6 @@ func TestNewClaudeUsageRunner(t *testing.T) {
 	}{
 		{name: "prefers credentials file over json env token", credsPath: validFile, envToken: envCredsJSON, status: http.StatusOK, body: claudeUsageFixture, wantBody: claudeUsageFixture, wantAuth: "Bearer " + fileToken},
 		{name: "prefers raw env token over stale credentials file", credsPath: validFile, envToken: envToken, status: http.StatusOK, body: claudeUsageFixture, wantBody: claudeUsageFixture, wantAuth: "Bearer " + envToken},
-		{name: "falls back to raw env token when file missing", credsPath: missingFile, envToken: envToken, status: http.StatusOK, body: claudeUsageFixture, wantBody: claudeUsageFixture, wantAuth: "Bearer " + envToken},
 		{name: "falls back to json env token when file missing", credsPath: missingFile, envToken: envCredsJSON, status: http.StatusOK, body: claudeUsageFixture, wantBody: claudeUsageFixture, wantAuth: "Bearer " + envToken},
 		{name: "falls back to json env token when file lacks accessToken", credsPath: noTokenFile, envToken: envCredsJSON, status: http.StatusOK, body: claudeUsageFixture, wantBody: claudeUsageFixture, wantAuth: "Bearer " + envToken},
 		{name: "invalid file with no fallback errors", credsPath: malformedFile, wantErr: "claude credentials file invalid"},

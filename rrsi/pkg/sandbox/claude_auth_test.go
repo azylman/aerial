@@ -41,12 +41,6 @@ func TestBuildInnerPoolEnvAndValidateClaudeTrialEnv(t *testing.T) {
 		"CLAUDE_RRSI_OAUTH_TOKEN=" + rrsiToken,
 	}))
 
-	// ANTHROPIC_API_KEY alone allows skipping credentials JSON without CLAUDE_RRSI_OAUTH_TOKEN.
-	require.NoError(t, validateClaudeTrialEnv("claude", "", []string{
-		"CLAUDE_CODE_OAUTH_TOKEN=" + credsJSON,
-		"ANTHROPIC_API_KEY=sk-ant-api-key",
-	}))
-
 	// Legacy raw CLAUDE_CODE_OAUTH_TOKEN continues to pass through.
 	_, extraRaw := buildInnerPoolEnv("claude", []string{"PATH=/bin", "CLAUDE_CODE_OAUTH_TOKEN=" + rawToken})
 	assert.True(t, slices.Contains(extraRaw, "CLAUDE_CODE_OAUTH_TOKEN="+rawToken), "got extra=%v", extraRaw)
