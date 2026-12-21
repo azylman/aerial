@@ -20,6 +20,16 @@ RUN --mount=type=cache,target=/root/.npm npm install --ignore-scripts
 RUN npm run build
 RUN npm prune --omit=dev --ignore-scripts
 
+# Patch @discordjs/ws WebSocketShard#destroy() (upstream discordjs/discord.js#11716 / #11737):
+# close sockets still in CONNECTING state with a no-op error listener so an orphaned opening
+# handshake timeout cannot crash Node with an unhandled 'error' event. Fails loudly on build
+# if a future @discordjs/ws update changes the anchor line.
+RUN node -e 'const fs=require("fs"),a="      this.connection.onerror = null;\n";for(const [f,wsRef] of [["index.js","import_ws.WebSocket"],["defaultWorker.js","import_ws.WebSocket"],["index.mjs","WebSocket"],["defaultWorker.mjs","WebSocket"]]){const p="node_modules/@discordjs/ws/dist/"+f;const s=fs.readFileSync(p,"utf8");if(s.split(a).length!==2)throw new Error("expected exactly one anchor match in "+p);const r="      if (this.connection.readyState === "+wsRef+".CONNECTING) {\n        this.connection.onerror = () => {};\n        this.connection.close();\n      } else {\n  "+a+"      }\n";fs.writeFileSync(p,s.replace(a,r));}' && \
+    grep -q "import_ws.WebSocket.CONNECTING" node_modules/@discordjs/ws/dist/index.js && \
+    grep -q "WebSocket.CONNECTING" node_modules/@discordjs/ws/dist/index.mjs && \
+    grep -q "import_ws.WebSocket.CONNECTING" node_modules/@discordjs/ws/dist/defaultWorker.js && \
+    grep -q "WebSocket.CONNECTING" node_modules/@discordjs/ws/dist/defaultWorker.mjs
+
 # -----------------------------------------------------------------------------
 # Stage 2: Production Runtime
 # -----------------------------------------------------------------------------
