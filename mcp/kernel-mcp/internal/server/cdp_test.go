@@ -967,7 +967,7 @@ func TestCDPClient_TypeTextPacingAndCancellation(t *testing.T) {
 
 	start := time.Now()
 	require.NoError(t, client.TypeText(t.Context(), tab.TabID, "ab"))
-	require.GreaterOrEqual(t, time.Since(start), keystrokeDelayMin)
+	require.GreaterOrEqual(t, time.Since(start), minKeystrokeDelay)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -1007,7 +1007,7 @@ func TestCDPClient_TypeTextErrors(t *testing.T) {
 	// Unpaced waitHumanDelay still honors already-canceled context.
 	canceledCtx, cancel := context.WithCancel(t.Context())
 	cancel()
-	require.ErrorIs(t, c2.waitHumanDelay(canceledCtx, mouseMoveStepMin, mouseMoveStepMax), context.Canceled)
+	require.ErrorIs(t, c2.waitHumanDelay(canceledCtx, minMouseMoveStep, mouseMoveStepMax), context.Canceled)
 }
 
 func TestCDPClient_OpenTabAttachFailureClosesTarget(t *testing.T) {
