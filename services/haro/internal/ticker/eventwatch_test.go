@@ -395,8 +395,54 @@ func TestHaroEventWatch_FireSilentToolProfile(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, disp.dispatchedRequests, 1)
 			assert.Equal(t, tc.toolProfile, disp.dispatchedRequests[0].ToolProfile)
-			assert.Contains(t, disp.dispatchedRequests[0].Prompt, tc.wantContains)
-			assert.NotContains(t, disp.dispatchedRequests[0].Prompt, tc.wantNotContains)
+			assert.Equal(t, "Mention payload\n\nInspect X event", disp.dispatchedRequests[0].Prompt)
+			assert.Contains(t, disp.dispatchedRequests[0].PromptContext, "<SILENT_TURN_INSTRUCTIONS>")
+			assert.Contains(t, disp.dispatchedRequests[0].PromptContext, tc.wantContains)
+			assert.NotContains(t, disp.dispatchedRequests[0].PromptContext, tc.wantNotContains)
 		})
 	}
+}
+
+func TestHaroEventWatch_FireSeparatesProactiveContext(t *testing.T) {
+	t.Parallel()
+	db := openTickerTestDB(t)
+	ctx := t.Context()
+
+	_, err := store.UpsertProactivePreference(ctx, db, model.ProactivePreference{
+		Agent:    "aerial",
+		Scope:    "global",
+		RuleText: "Keep event updates concise",
+		Source:   model.SourceUserExplicit,
+		Active:   true,
+	})
+	require.NoError(t, err)
+
+	triggerID := "trig-proactive-ctx"
+	require.NoError(t, store.InsertEventTrigger(ctx, db, model.EventTrigger{
+		ID:         triggerID,
+		ChannelID:  "100000000000000001",
+		Source:     "flux",
+		Target:     "aerial",
+		EventType:  "sync_success",
+		Prompt:     "Verify rollout",
+		Persistent: true,
+		Silent:     false,
+		WatchState: json.RawMessage(`{"rev":12}`),
+	}))
+
+	h := restatetest.NewObjectHarness(t, triggerID)
+	disp := &fakeDispatcher{}
+	w := NewHaroEventWatch(db, disp)
+
+	_, err = w.Fire(h.ObjCtx, EventWatchFireRequest{
+		TriggerID:     triggerID,
+		Title:         "Flux Sync",
+		ContextHeader: "Sync complete",
+		EventID:       "ev-proactive-1",
+	})
+	require.NoError(t, err)
+	require.Len(t, disp.dispatched, 1)
+	assert.Equal(t, "Sync complete\n\nVerify rollout", disp.dispatched[0].Prompt)
+	assert.Contains(t, disp.dispatched[0].PromptContext, "<PROACTIVE_PREFERENCES>\n- [global] Keep event updates concise\n</PROACTIVE_PREFERENCES>")
+	assert.Contains(t, disp.dispatched[0].PromptContext, "<WATCH_STATE>\n{\"rev\":12}\n</WATCH_STATE>")
 }

@@ -111,17 +111,18 @@ func TestFormatWatchStateBlock(t *testing.T) {
 	}
 }
 
-func TestInjectProactiveContext(t *testing.T) {
+func TestFormatProactiveContext(t *testing.T) {
 	t.Parallel()
 	prefs := []ProactivePreference{{Scope: "global", RuleText: "Keep it brief"}}
 	state := json.RawMessage(`{"cursor":7}`)
 
-	assert.Equal(t, "Check cluster", InjectProactiveContext("Check cluster", nil, nil))
-	assert.Equal(t, "<PROACTIVE_PREFERENCES>\n- [global] Keep it brief\n</PROACTIVE_PREFERENCES>\n\n<WATCH_STATE>\n{\"cursor\":7}\n</WATCH_STATE>", InjectProactiveContext("", prefs, state))
-	assert.Equal(t, "<PROACTIVE_PREFERENCES>\n- [global] Keep it brief\n</PROACTIVE_PREFERENCES>\n\n<WATCH_STATE>\n{\"cursor\":7}\n</WATCH_STATE>\n\nCheck cluster", InjectProactiveContext("Check cluster", prefs, state))
+	assert.Empty(t, FormatProactiveContext(nil, nil))
+	assert.Equal(t, "<PROACTIVE_PREFERENCES>\n- [global] Keep it brief\n</PROACTIVE_PREFERENCES>", FormatProactiveContext(prefs, nil))
+	assert.Equal(t, "<WATCH_STATE>\n{\"cursor\":7}\n</WATCH_STATE>", FormatProactiveContext(nil, state))
+	assert.Equal(t, "<PROACTIVE_PREFERENCES>\n- [global] Keep it brief\n</PROACTIVE_PREFERENCES>\n\n<WATCH_STATE>\n{\"cursor\":7}\n</WATCH_STATE>", FormatProactiveContext(prefs, state))
 }
 
-func TestBuildHeartbeatPromptWithPrefs(t *testing.T) {
+func TestBuildHeartbeatContext_WithPrefsAndWatchState(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
 	hb := CronSchedule{
@@ -135,9 +136,10 @@ func TestBuildHeartbeatPromptWithPrefs(t *testing.T) {
 		{Scope: "global", RuleText: "Do not wake before 8am"},
 	}
 
-	got := BuildHeartbeatPromptWithPrefs(hb, prefs, now)
-	assert.Contains(t, got, "<HEARTBEAT_WATERMARK>")
-	assert.Contains(t, got, "<PROACTIVE_PREFERENCES>\n- [global] Do not wake before 8am\n</PROACTIVE_PREFERENCES>")
-	assert.Contains(t, got, "<WATCH_STATE>\n{\"last_restarts\":2}\n</WATCH_STATE>")
-	assert.Contains(t, got, "Inspect pod restarts.")
+	gotCtx := BuildHeartbeatContext(hb, prefs, now)
+	assert.Contains(t, gotCtx, `<\HEARTBEAT_INSTRUCTIONS>`)
+	assert.Contains(t, gotCtx, "<HEARTBEAT_WATERMARK>")
+	assert.Contains(t, gotCtx, "<PROACTIVE_PREFERENCES>\n- [global] Do not wake before 8am\n</PROACTIVE_PREFERENCES>")
+	assert.Contains(t, gotCtx, "<WATCH_STATE>\n{\"last_restarts\":2}\n</WATCH_STATE>")
+	assert.NotContains(t, gotCtx, "Inspect pod restarts.")
 }
