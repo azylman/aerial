@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,7 +8,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -152,43 +150,24 @@ func (s *DesktopService) getCorePinUpdateStatus(ctx context.Context) CorePinUpda
 }
 
 func (s *DesktopService) applyCorePinUpdate(ctx context.Context) (CorePinUpdateResult, error) {
-	reqCtx, cancel := context.WithTimeout(ctx, buildConcurrencyTimeout)
+	reqCtx, cancel := context.WithTimeout(ctx, corePinUpdateTimeout)
 	defer cancel()
 
 	origin, err := s.resolveWizardOrigin(reqCtx)
 	if err != nil {
 		return CorePinUpdateResult{}, oops.In(errDomain).Wrapf(err, "resolve setup wizard URL for core pin update")
 	}
-	endpoint := (&url.URL{
-		Scheme: origin.Scheme,
-		Host:   origin.Host,
-		Path:   "/api/updates/core-pin",
-	}).String()
-
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, endpoint, bytes.NewReader([]byte(`{}`)))
+	statusCode, respBody, err := s.postWizardJSON(reqCtx, origin, "/api/updates/core-pin", []byte(`{}`), corePinUpdateTimeout, "apply core pin update")
 	if err != nil {
-		return CorePinUpdateResult{}, oops.In(errDomain).Wrapf(err, "create core pin update request")
+		return CorePinUpdateResult{}, err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Aerial-Setup", "1")
-	req.Header.Set("Origin", origin.String())
-
-	resp, err := s.buildConcurrencyHTTPClient().Do(req)
-	if err != nil {
-		return CorePinUpdateResult{}, oops.In(errDomain).Wrapf(err, "apply core pin update")
-	}
-	defer func() {
-		_, _ = io.Copy(io.Discard, resp.Body)
-		_ = resp.Body.Close()
-	}()
-	if resp.StatusCode != http.StatusOK {
-		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	if statusCode != http.StatusOK {
 		return CorePinUpdateResult{}, oops.In(errDomain).
-			With("status_code", resp.StatusCode).
-			Errorf("apply core pin update failed (%d): %s", resp.StatusCode, strings.TrimSpace(string(errBody)))
+			With("status_code", statusCode).
+			Errorf("apply core pin update failed (%d): %s", statusCode, strings.TrimSpace(string(respBody)))
 	}
 	var payload CorePinUpdateResult
-	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+	if err := json.Unmarshal(respBody, &payload); err != nil {
 		return CorePinUpdateResult{}, oops.In(errDomain).Wrapf(err, "decode core pin update response")
 	}
 	return payload, nil
