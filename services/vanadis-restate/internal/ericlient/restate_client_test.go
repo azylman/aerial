@@ -298,6 +298,53 @@ func TestRestateEriClient_PromptKeyed(t *testing.T) {
 	})
 }
 
+func TestRestateEriClient_PromptKeyedWithContext(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		thread    string
+		prompt    string
+		promptCtx string
+		key       string
+		path      string
+		wantCalls []string
+		wantBody  string
+	}{
+		{
+			name:      "sends prompt and prompt_context separately",
+			thread:    "th-1",
+			prompt:    "concise summary",
+			promptCtx: "  verbose directive and logs  ",
+			key:       "occ-ctx-1",
+			path:      "/ThreadSession/th-1/Enqueue",
+			wantCalls: []string{"restate /ThreadSession/th-1/Enqueue key=prompt:th-1:" + deterministicPromptMessageID("th-1", "occ-ctx-1")},
+			wantBody:  `{"channel_id":"th-1","prompt":"concise summary","prompt_context":"verbose directive and logs","message_id":"` + deterministicPromptMessageID("th-1", "occ-ctx-1") + `"}`,
+		},
+		{
+			name:      "omits prompt_context when empty or whitespace",
+			thread:    "th-1",
+			prompt:    "concise summary",
+			promptCtx: "   ",
+			key:       "occ-ctx-2",
+			path:      "/ThreadSession/th-1/Enqueue",
+			wantCalls: []string{"restate /ThreadSession/th-1/Enqueue key=prompt:th-1:" + deterministicPromptMessageID("th-1", "occ-ctx-2")},
+			wantBody:  `{"channel_id":"th-1","prompt":"concise summary","message_id":"` + deterministicPromptMessageID("th-1", "occ-ctx-2") + `"}`,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ingress, eri := restateClientFake(t, tc.path, 0, `{"status":"accepted"}`)
+			restateURL, eriURL := restateClientURLs(ingress, eri, false, false, "")
+			require.NoError(t, NewRestateEriClient(restateURL, eriURL, "aerial", nil, nil).PromptKeyedWithContext(context.Background(), tc.thread, tc.prompt, tc.promptCtx, tc.key))
+			assert.Equal(t, tc.wantCalls, restateClientCalls(ingress, eri))
+			calls := ingress.Calls()
+			require.Len(t, calls, 1)
+			assert.JSONEq(t, tc.wantBody, string(calls[0].Body))
+		})
+	}
+}
+
 func TestRestateEriClient_Prompt(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

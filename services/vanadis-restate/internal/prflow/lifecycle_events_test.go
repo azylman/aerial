@@ -742,7 +742,9 @@ func assertCapReachedStore(t *testing.T, spy *checkStatusSpyStore, tc prCIFailCa
 func assertCapReachedEri(t *testing.T, eri *eritest.Client, tc prCIFailCapCase, capPrompt string) {
 	t.Helper()
 	if len(tc.wantFailed) > 0 {
-		assert.Contains(t, eri.LastPrompt, capPrompt)
+		assert.Contains(t, eri.LastPrompt, "failed")
+		assert.NotContains(t, eri.LastPrompt, capPrompt)
+		assert.Contains(t, eri.LastPromptContext, capPrompt)
 		assert.Equal(t, "th-1", eri.LastThreadID)
 		assert.Equal(t, tc.wantPromptKey, eri.LastPromptKey)
 		if tc.wantPromptKeys != nil {
@@ -755,6 +757,7 @@ func assertCapReachedEri(t *testing.T, eri *eritest.Client, tc prCIFailCapCase, 
 		assert.NotNil(t, eri.LastUpsertCard)
 	} else {
 		assert.Empty(t, eri.LastPrompt)
+		assert.Empty(t, eri.LastPromptContext)
 		assert.Empty(t, eri.LastPromptKey)
 		assert.Empty(t, eri.LastCancel)
 	}
@@ -977,7 +980,9 @@ func TestFlow_HandlePREventType_CIFailedCapResumedNotifications(t *testing.T) {
 			assert.Len(t, spy.failCountCalls, tc.wantFailCalls)
 			assert.Equal(t, "c1", eri.LastCancel)
 			assert.Equal(t, "th-1", eri.LastThreadID)
-			assert.Contains(t, eri.LastPrompt, capPrompt)
+			assert.Contains(t, eri.LastPrompt, "failed")
+			assert.NotContains(t, eri.LastPrompt, capPrompt)
+			assert.Contains(t, eri.LastPromptContext, capPrompt)
 			if tc.notifyErr == nil {
 				assert.NotNil(t, eri.LastUpsertCard)
 			}
