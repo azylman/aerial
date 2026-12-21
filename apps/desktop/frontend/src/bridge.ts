@@ -485,6 +485,7 @@ export function parseServiceSnapshot(value: unknown): ServiceSnapshot {
       profile: 'standard',
       supports_resource_profile: true,
       supports_keep_awake: false,
+      supports_self_update: false,
       setup_complete: false,
     };
   }
@@ -495,6 +496,8 @@ export function parseServiceSnapshot(value: unknown): ServiceSnapshot {
     resource_limits?: ResourceLimits;
     supports_resource_profile: boolean;
     supports_keep_awake: boolean;
+    supports_self_update: boolean;
+    last_self_update_error?: string;
     setup_complete: boolean;
     config_repo_url?: string;
     wizard?: WizardSummary;
@@ -508,8 +511,13 @@ export function parseServiceSnapshot(value: unknown): ServiceSnapshot {
         ? value.supports_resource_profile
         : true,
     supports_keep_awake: value.supports_keep_awake === true,
+    supports_self_update: value.supports_self_update === true,
     setup_complete: value.setup_complete === true,
   };
+  const lastSelfUpdateError = parseOptionalTrimmedString(value.last_self_update_error);
+  if (lastSelfUpdateError !== undefined) {
+    result.last_self_update_error = lastSelfUpdateError;
+  }
   const vmResources = parseVMResources(value.vm_resources);
   if (vmResources !== undefined) {
     result.vm_resources = vmResources;
@@ -647,6 +655,9 @@ export const defaultDesktopBridge: DesktopBridge = {
   async applyClusterUpdates() {
     const raw = await callBackend('ApplyClusterUpdates');
     return parseClusterUpdateResult(raw);
+  },
+  async updateDesktopApp() {
+    await callBackend('UpdateDesktopApp');
   },
   async openURL(url: string) {
     await callBackend('OpenURL', url);

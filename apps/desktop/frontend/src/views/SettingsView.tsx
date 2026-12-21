@@ -138,12 +138,15 @@ export interface SettingsViewProps {
   readonly allUpdates: AllUpdatesStatus | null;
   readonly checkingUpdates: boolean;
   readonly cancelling: boolean;
+  readonly selfUpdateError?: string | null | undefined;
   readonly onSetVMResources: (cpus: number, memoryGib: number) => void;
   readonly onGetBuildConcurrency: () => Promise<BuildConcurrencySettings>;
   readonly onSetBuildConcurrency: (maxActiveChunks: number) => Promise<BuildConcurrencySettings>;
   readonly onUpdatePrefs: (prefs: DesktopPrefs) => void;
   readonly onCheckUpdates: () => void;
   readonly onApplyClusterUpdates: () => void;
+  readonly onUpdateDesktopApp: () => void;
+  readonly onDismissSelfUpdateError?: (() => void) | undefined;
   readonly onRefreshRuntime: () => void;
   readonly onReset: () => void;
   readonly onCancelOperation: () => void;
@@ -159,12 +162,15 @@ export default function SettingsView({
   allUpdates,
   checkingUpdates,
   cancelling,
+  selfUpdateError,
   onSetVMResources,
   onGetBuildConcurrency,
   onSetBuildConcurrency,
   onUpdatePrefs,
   onCheckUpdates,
   onApplyClusterUpdates,
+  onUpdateDesktopApp,
+  onDismissSelfUpdateError,
   onRefreshRuntime,
   onReset,
   onCancelOperation,
@@ -178,6 +184,8 @@ export default function SettingsView({
   onProfileRender?.();
   const prefs = useDesktopStore((s) => s.prefs);
   const supportsKeepAwake = useDesktopStore((s) => s.supportsKeepAwake);
+  const supportsSelfUpdate = useDesktopStore((s) => s.supportsSelfUpdate);
+  const lastSelfUpdateError = useDesktopStore((s) => s.lastSelfUpdateError);
   const configRepoURL = useDesktopStore((s) => s.configRepoURL);
   const versionInfo = useDesktopStore((s) => s.versionInfo);
   const busyAction = useDesktopStore((s) => s.busyAction);
@@ -186,6 +194,9 @@ export default function SettingsView({
   const errorMessage = useDesktopStore((s) => s.errorMessage);
 
   const [confirmReset, setConfirmReset] = useState(false);
+
+  const activeSelfUpdateError = selfUpdateError ?? lastSelfUpdateError;
+  const desktopReleaseURL = allUpdates?.desktop.release_url;
 
   const isBusy = busyAction !== null;
   const isCancellable =
@@ -251,6 +262,47 @@ export default function SettingsView({
       <header className="settings-header">
         <h1 className="settings-title">Aerial Settings</h1>
       </header>
+
+      {activeSelfUpdateError ? (
+        <div className="error-banner error-banner--actionable" role="alert">
+          <div className="error-banner-top">
+            <span className="error-banner-text">{activeSelfUpdateError}</span>
+            <button
+              type="button"
+              className="error-dismiss-btn"
+              aria-label="Dismiss update error"
+              onClick={() => {
+                if (onDismissSelfUpdateError) {
+                  onDismissSelfUpdateError();
+                } else {
+                  useDesktopStore.getState().setLastSelfUpdateError(null);
+                }
+              }}
+            >
+              ×
+            </button>
+          </div>
+          <div className="error-banner-actions">
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={isBusy}
+              onClick={onUpdateDesktopApp}
+            >
+              {busyAction === 'self_update' ? 'Updating...' : 'Retry Update'}
+            </button>
+            {desktopReleaseURL ? (
+              <button
+                type="button"
+                className="btn-link-subtle"
+                onClick={() => onOpenURL(desktopReleaseURL)}
+              >
+                Download manually
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
 
       {errorMessage ? (
         <div className="error-banner" role="alert">
@@ -448,14 +500,29 @@ export default function SettingsView({
                   {busyAction === 'update' ? 'Updating...' : 'Update'}
                 </button>
               ) : null}
-              {allUpdates?.desktop.update_available && allUpdates.desktop.release_url ? (
-                <button
-                  type="button"
-                  className={allUpdates.any_cluster ? 'btn btn-sm' : 'btn btn-primary btn-sm'}
-                  onClick={() => onOpenURL(allUpdates.desktop.release_url ?? '')}
-                >
-                  Download App
-                </button>
+              {allUpdates?.desktop.update_available ? (
+                supportsSelfUpdate ? (
+                  <button
+                    type="button"
+                    className={allUpdates.any_cluster ? 'btn btn-sm' : 'btn btn-primary btn-sm'}
+                    disabled={isBusy}
+                    onClick={onUpdateDesktopApp}
+                  >
+                    {busyAction === 'self_update'
+                      ? 'Updating...'
+                      : activeSelfUpdateError
+                        ? 'Retry Update'
+                        : 'Update & Relaunch'}
+                  </button>
+                ) : desktopReleaseURL ? (
+                  <button
+                    type="button"
+                    className={allUpdates.any_cluster ? 'btn btn-sm' : 'btn btn-primary btn-sm'}
+                    onClick={() => onOpenURL(desktopReleaseURL)}
+                  >
+                    Download App
+                  </button>
+                ) : null
               ) : null}
             </div>
           </div>

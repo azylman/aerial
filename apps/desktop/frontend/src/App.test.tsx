@@ -1,5 +1,5 @@
 import { Profiler } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App, PopoverStatusHeader } from './App';
 import {
@@ -45,6 +45,7 @@ function createMockBridge(
     profile: initialPrefs.resource_profile ?? 'standard',
     supports_resource_profile: true,
     supports_keep_awake: true,
+    supports_self_update: false,
     setup_complete: true,
   };
 
@@ -121,6 +122,7 @@ function createMockBridge(
         latest_commit: 'abc1234567890',
       },
     })),
+    updateDesktopApp: vi.fn(async () => undefined),
     openURL: vi.fn(async () => undefined),
     openLogFolder: vi.fn(async () => undefined),
     buildDiagnostics: vi.fn(async () => 'Aerial Desktop Diagnostics\n'),
@@ -719,14 +721,19 @@ describe('Render Isolation & Parsers', () => {
       status: { state: 'running' },
       profile: 'compact',
       supports_resource_profile: false,
+      supports_self_update: true,
+      last_self_update_error: 'Swap failed; rolled back',
       setup_complete: true,
     });
     expect(snap.setup_complete).toBe(true);
     expect(snap.profile).toBe('compact');
     expect(snap.supports_resource_profile).toBe(false);
+    expect(snap.supports_self_update).toBe(true);
+    expect(snap.last_self_update_error).toBe('Swap failed; rolled back');
 
     const fallback = parseServiceSnapshot(null);
     expect(fallback.setup_complete).toBe(false);
+    expect(fallback.supports_self_update).toBe(false);
     expect(fallback.status.state).toBe('not_installed');
 
     expect(formatBytes(2_500_000_000)).toBe('2.50 GB');
@@ -1160,5 +1167,233 @@ describe('Unified Updates UI', () => {
 
     const checklist = await screen.findByRole('list', { name: 'Available updates' });
     expect(checklist.textContent).toContain('Aerial Core · Step 1 of 2 (migration checkpoint)');
+  });
+
+  it('renders Update & Relaunch when supports_self_update is true and does not call trailing getStatus', async () => {
+    const { bridge } = createMockBridge(
+      { state: 'running' },
+      { desktop_version: 'v0.2.0', vm_version: 'v0.1.0' },
+      undefined,
+      {
+        status: { state: 'running' },
+        profile: 'standard',
+        supports_resource_profile: true,
+        supports_keep_awake: true,
+        supports_self_update: true,
+        setup_complete: true,
+      },
+    );
+    bridge.checkAllUpdates = vi.fn(async () => ({
+      desktop: {
+        current_version: 'v0.2.0',
+        latest_version: 'desktop/v0.3.0',
+        release_url: 'https://github.com/azylman/aerial/releases/tag/desktop/v0.3.0',
+        update_available: true,
+      },
+      runtime: { current_version: 'v0.1.0', update_available: false },
+      core: { available: false, pinned: false, update_available: false },
+      any_cluster: false,
+      any_update: true,
+    }));
+
+    let resolveUpdate: (() => void) | undefined;
+    bridge.updateDesktopApp = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveUpdate = resolve;
+        }),
+    );
+
+    render(<App bridge={bridge} />);
+
+    const updateBtn = (await screen.findByRole('button', {
+      name: 'Update & Relaunch',
+    })) as HTMLButtonElement;
+    expect(screen.queryByRole('button', { name: 'Download App' })).toBeNull();
+
+    const getStatusCallsBefore = (bridge.getStatus as ReturnType<typeof vi.fn>).mock.calls.length;
+
+    fireEvent.click(updateBtn);
+    await waitFor(() => {
+      expect(bridge.updateDesktopApp).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.getByRole('button', { name: 'Updating...' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Updating...' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+
+    await act(async () => {
+      resolveUpdate?.();
+    });
+
+    expect((bridge.getStatus as ReturnType<typeof vi.fn>).mock.calls.length).toBe(
+      getStatusCallsBefore,
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('surfaces pre-quit self-update failure with Retry Update primary and Download manually secondary', async () => {
+    const releaseURL = 'https://github.com/azylman/aerial/releases/tag/desktop/v0.3.0';
+    const { bridge } = createMockBridge(
+      { state: 'running' },
+      { desktop_version: 'v0.2.0', vm_version: 'v0.1.0' },
+      undefined,
+      {
+        status: { state: 'running' },
+        profile: 'standard',
+        supports_resource_profile: true,
+        supports_keep_awake: true,
+        supports_self_update: true,
+        setup_complete: true,
+      },
+    );
+    bridge.checkAllUpdates = vi.fn(async () => ({
+      desktop: {
+        current_version: 'v0.2.0',
+        latest_version: 'desktop/v0.3.0',
+        release_url: releaseURL,
+        update_available: true,
+      },
+      runtime: { current_version: 'v0.1.0', update_available: false },
+      core: { available: false, pinned: false, update_available: false },
+      any_cluster: false,
+      any_update: true,
+    }));
+    bridge.updateDesktopApp = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Checksum verification failed'))
+      .mockResolvedValueOnce(undefined);
+
+    render(<App bridge={bridge} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Update & Relaunch' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Checksum verification failed');
+    expect(useDesktopStore.getState().errorMessage).toBeNull();
+    expect(useDesktopStore.getState().busyAction).toBeNull();
+    expect(useDesktopStore.getState().progress).toBeNull();
+
+    const downloadManually = within(alert).getByRole('button', { name: 'Download manually' });
+    fireEvent.click(downloadManually);
+    await waitFor(() => {
+      expect(bridge.openURL).toHaveBeenCalledWith(releaseURL);
+    });
+
+    const retryBtn = within(alert).getByRole('button', { name: 'Retry Update' });
+    fireEvent.click(retryBtn);
+    await waitFor(() => {
+      expect(bridge.updateDesktopApp).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('surfaces post-rollback last_self_update_error on relaunch in popover and SettingsView', async () => {
+    const releaseURL = 'https://github.com/azylman/aerial/releases/tag/desktop/v0.3.0';
+    const { bridge } = createMockBridge(
+      { state: 'running' },
+      { desktop_version: 'v0.2.0', vm_version: 'v0.1.0' },
+      undefined,
+      {
+        status: { state: 'running' },
+        profile: 'standard',
+        supports_resource_profile: true,
+        supports_keep_awake: true,
+        supports_self_update: true,
+        last_self_update_error: 'Update rolled back after swap failed',
+        setup_complete: true,
+      },
+    );
+    bridge.checkAllUpdates = vi.fn(async () => ({
+      desktop: {
+        current_version: 'v0.2.0',
+        latest_version: 'desktop/v0.3.0',
+        release_url: releaseURL,
+        update_available: true,
+      },
+      runtime: { current_version: 'v0.1.0', update_available: false },
+      core: { available: false, pinned: false, update_available: false },
+      any_cluster: false,
+      any_update: true,
+    }));
+
+    const { unmount } = render(<App bridge={bridge} />);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('Update rolled back after swap failed');
+    expect(within(alert).getByRole('button', { name: 'Retry Update' })).toBeTruthy();
+    expect(within(alert).getByRole('button', { name: 'Download manually' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Download App' })).toBeNull();
+
+    // Verify SettingsView also surfaces post-rollback error and triggers updateDesktopApp.
+    unmount();
+    render(<App bridge={bridge} view="settings" />);
+    const settingsAlert = await screen.findByRole('alert');
+    expect(settingsAlert.textContent).toContain('Update rolled back after swap failed');
+    expect(screen.queryByRole('button', { name: 'Download App' })).toBeNull();
+
+    const settingsRetry = within(settingsAlert).getByRole('button', { name: 'Retry Update' });
+    fireEvent.click(settingsRetry);
+    await waitFor(() => {
+      expect(bridge.updateDesktopApp).toHaveBeenCalledTimes(1);
+    });
+    expect(useDesktopStore.getState().lastSelfUpdateError).toBeNull();
+  });
+
+  it('never shows Download manually or Retry Update on unrelated error banners', async () => {
+    const { bridge } = createMockBridge(
+      { state: 'running' },
+      { desktop_version: 'v0.2.0', vm_version: 'v0.1.0' },
+      undefined,
+      {
+        status: { state: 'running' },
+        profile: 'standard',
+        supports_resource_profile: true,
+        supports_keep_awake: true,
+        supports_self_update: true,
+        setup_complete: true,
+      },
+    );
+    bridge.checkAllUpdates = vi.fn(async () => ({
+      desktop: {
+        current_version: 'v0.2.0',
+        latest_version: 'desktop/v0.3.0',
+        release_url: 'https://github.com/azylman/aerial/releases/tag/desktop/v0.3.0',
+        update_available: true,
+      },
+      runtime: { current_version: 'v0.1.0', update_available: false },
+      core: { available: false, pinned: false, update_available: false },
+      any_cluster: false,
+      any_update: true,
+    }));
+
+    render(<App bridge={bridge} />);
+    await screen.findByRole('button', { name: 'Update & Relaunch' });
+
+    act(() => {
+      useDesktopStore.getState().setErrorMessage('Failed to update VM resources');
+    });
+
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('Failed to update VM resources');
+    expect(within(alert).queryByRole('button', { name: 'Download manually' })).toBeNull();
+    expect(within(alert).queryByRole('button', { name: 'Retry Update' })).toBeNull();
+  });
+
+  it('hides the 3-step VM startup stepper in ProgressBanner for self-update stages', () => {
+    for (const stage of ['app_downloading', 'app_verifying', 'app_staging']) {
+      act(() => {
+        useDesktopStore.getState().setProgress({
+          stage,
+          percent: 50,
+          indeterminate: true,
+          non_cancellable: true,
+          message: `Stage ${stage}`,
+        });
+      });
+      const { unmount } = render(<ProgressBanner />);
+      expect(screen.getByText(`Stage ${stage}`)).toBeTruthy();
+      expect(screen.queryByRole('list', { name: 'Startup steps' })).toBeNull();
+      unmount();
+    }
   });
 });

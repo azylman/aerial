@@ -214,6 +214,8 @@ export function App({
   const status = useDesktopStore((s) => s.status);
   const statusLoaded = useDesktopStore((s) => s.statusLoaded);
   const setupComplete = useDesktopStore((s) => s.setupComplete);
+  const supportsSelfUpdate = useDesktopStore((s) => s.supportsSelfUpdate);
+  const lastSelfUpdateError = useDesktopStore((s) => s.lastSelfUpdateError);
   const wizard = useDesktopStore((s) => s.wizard);
   const busyAction = useDesktopStore((s) => s.busyAction);
   const progress = useDesktopStore((s) => s.progress);
@@ -224,6 +226,7 @@ export function App({
   const [allUpdates, setAllUpdates] = useState<AllUpdatesStatus | null>(null);
   const [checkingUpdates, setCheckingUpdates] = useState(false);
   const [updateDismissed, setUpdateDismissed] = useState(false);
+  const [selfUpdateError, setSelfUpdateError] = useState<string | null>(null);
   const cancelRequestedRef = useRef(false);
   const popoverRef = useRef<HTMLElement | null>(null);
 
@@ -527,6 +530,34 @@ export function App({
     });
   }
 
+  function handleDismissSelfUpdateError() {
+    setSelfUpdateError(null);
+    useDesktopStore.getState().setLastSelfUpdateError(null);
+  }
+
+  async function handleUpdateDesktopApp() {
+    if (!bridge.updateDesktopApp) {
+      setSelfUpdateError('In-app self-update is unavailable in this build.');
+      return;
+    }
+    const store = useDesktopStore.getState();
+    cancelRequestedRef.current = false;
+    setCancelling(false);
+    setSelfUpdateError(null);
+    store.setLastSelfUpdateError(null);
+    store.setBusyAction('self_update');
+    try {
+      await bridge.updateDesktopApp();
+    } catch (err: unknown) {
+      store.setProgress(null);
+      store.setBusyAction(null);
+      setSelfUpdateError(err instanceof Error ? err.message : 'Failed to update Aerial Desktop');
+    }
+  }
+
+  const activeSelfUpdateError = selfUpdateError ?? lastSelfUpdateError;
+  const desktopReleaseURL = allUpdates?.desktop.release_url;
+
   if (activeView === 'settings') {
     return (
       <Suspense fallback={<main className="settings-shell"><p className="muted-text">Loading settings...</p></main>}>
@@ -534,12 +565,15 @@ export function App({
           allUpdates={allUpdates}
           checkingUpdates={checkingUpdates}
           cancelling={cancelling}
+          selfUpdateError={activeSelfUpdateError}
           onSetVMResources={(cpus, mem) => void handleSetVMResources(cpus, mem)}
           onGetBuildConcurrency={() => bridge.getBuildConcurrency()}
           onSetBuildConcurrency={(n) => bridge.setBuildConcurrency(n)}
           onUpdatePrefs={(p) => void handleUpdatePrefs(p)}
           onCheckUpdates={() => void handleCheckUpdates()}
           onApplyClusterUpdates={() => void handleApplyClusterUpdates()}
+          onUpdateDesktopApp={() => void handleUpdateDesktopApp()}
+          onDismissSelfUpdateError={handleDismissSelfUpdateError}
           onRefreshRuntime={() => void runAction('repull', () => bridge.repullVMImage())}
           onReset={() => void runAction('reset', () => bridge.reset())}
           onCancelOperation={() => void handleCancelOperation()}
@@ -625,18 +659,31 @@ export function App({
                 {busyAction === 'update' ? 'Updating...' : 'Update'}
               </button>
             ) : null}
-            {allUpdates.desktop.update_available && allUpdates.desktop.release_url ? (
-              <button
-                type="button"
-                className={allUpdates.any_cluster ? 'btn btn-sm' : 'btn btn-primary btn-sm'}
-                onClick={() =>
-                  void openLink('open release notes', () =>
-                    bridge.openURL(allUpdates.desktop.release_url ?? ''),
-                  )
-                }
-              >
-                Download App
-              </button>
+            {allUpdates.desktop.update_available ? (
+              supportsSelfUpdate ? (
+                <button
+                  type="button"
+                  className={allUpdates.any_cluster ? 'btn btn-sm' : 'btn btn-primary btn-sm'}
+                  disabled={isBusy}
+                  onClick={() => void handleUpdateDesktopApp()}
+                >
+                  {busyAction === 'self_update'
+                    ? 'Updating...'
+                    : activeSelfUpdateError
+                      ? 'Retry Update'
+                      : 'Update & Relaunch'}
+                </button>
+              ) : desktopReleaseURL ? (
+                <button
+                  type="button"
+                  className={allUpdates.any_cluster ? 'btn btn-sm' : 'btn btn-primary btn-sm'}
+                  onClick={() =>
+                    void openLink('open release notes', () => bridge.openURL(desktopReleaseURL))
+                  }
+                >
+                  Download App
+                </button>
+              ) : null
             ) : null}
             <button
               type="button"
@@ -646,6 +693,43 @@ export function App({
             >
               ×
             </button>
+          </div>
+        </div>
+      ) : null}
+
+      {activeSelfUpdateError ? (
+        <div className="error-banner error-banner--actionable" role="alert">
+          <div className="error-banner-top">
+            <span className="error-banner-text">{activeSelfUpdateError}</span>
+            <button
+              type="button"
+              className="error-dismiss-btn"
+              aria-label="Dismiss update error"
+              onClick={handleDismissSelfUpdateError}
+            >
+              ×
+            </button>
+          </div>
+          <div className="error-banner-actions">
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={isBusy}
+              onClick={() => void handleUpdateDesktopApp()}
+            >
+              {busyAction === 'self_update' ? 'Updating...' : 'Retry Update'}
+            </button>
+            {desktopReleaseURL ? (
+              <button
+                type="button"
+                className="btn-link-subtle"
+                onClick={() =>
+                  void openLink('open release notes', () => bridge.openURL(desktopReleaseURL))
+                }
+              >
+                Download manually
+              </button>
+            ) : null}
           </div>
         </div>
       ) : null}

@@ -40,6 +40,8 @@ export interface DesktopState {
   resourceLimits: ResourceLimits | null;
   supportsResourceProfile: boolean;
   supportsKeepAwake: boolean;
+  supportsSelfUpdate: boolean;
+  lastSelfUpdateError: string | null;
   setupComplete: boolean;
   configRepoURL: string | null;
   wizard: WizardSummary | null;
@@ -62,6 +64,7 @@ export interface DesktopState {
   setProgress: (progress: ProgressEvent | null) => void;
   setBusyAction: (action: string | null) => void;
   setErrorMessage: (message: string | null) => void;
+  setLastSelfUpdateError: (message: string | null) => void;
   setLogsOpen: (open: boolean) => void;
   setLogsState: (state: LogsViewState) => void;
   appendLogLine: (line: string) => void;
@@ -91,6 +94,8 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
   resourceLimits: null,
   supportsResourceProfile: true,
   supportsKeepAwake: false,
+  supportsSelfUpdate: false,
+  lastSelfUpdateError: null,
   setupComplete: false,
   configRepoURL: null,
   wizard: null,
@@ -118,6 +123,10 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
       snapshot.config_repo_url && snapshot.config_repo_url.trim().length > 0
         ? snapshot.config_repo_url.trim()
         : null;
+    const lastSelfUpdateError =
+      snapshot.last_self_update_error && snapshot.last_self_update_error.trim().length > 0
+        ? snapshot.last_self_update_error.trim()
+        : null;
     set((state) => ({
       status: snapshot.status,
       statusLoaded: true,
@@ -130,6 +139,8 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
       resourceLimits: snapshot.resource_limits ?? state.resourceLimits,
       supportsResourceProfile: snapshot.supports_resource_profile,
       supportsKeepAwake: snapshot.supports_keep_awake,
+      supportsSelfUpdate: snapshot.supports_self_update === true,
+      lastSelfUpdateError,
       setupComplete: snapshot.setup_complete,
       configRepoURL,
       wizard: snapshot.wizard ?? null,
@@ -164,6 +175,7 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
     })),
   setBusyAction: (busyAction) => set({ busyAction, hydratedBusy: false }),
   setErrorMessage: (errorMessage) => set({ errorMessage }),
+  setLastSelfUpdateError: (lastSelfUpdateError) => set({ lastSelfUpdateError }),
   setLogsOpen: (logsOpen) => set({ logsOpen }),
   setLogsState: (logsState) => set({ logsState }),
   appendLogLine: (line) => {
@@ -203,6 +215,8 @@ export const useDesktopStore = create<DesktopState>()((set) => ({
       resourceLimits: null,
       supportsResourceProfile: true,
       supportsKeepAwake: false,
+      supportsSelfUpdate: false,
+      lastSelfUpdateError: null,
       setupComplete: false,
       configRepoURL: null,
       wizard: null,
