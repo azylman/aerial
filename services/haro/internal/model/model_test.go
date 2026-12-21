@@ -557,6 +557,21 @@ func TestBuildSilentPromptForProfile_ReadOnlyTriage(t *testing.T) {
 	assert.Equal(t, BuildSilentPrompt(target, "X Mentions", "body"), BuildSilentPromptForProfile(target, "X Mentions", "body", ""))
 }
 
+func TestBuildSilentContextForProfile_SeparatesContextFromPrompt(t *testing.T) {
+	t.Parallel()
+	target := "1562847268833337377"
+	prefs := []ProactivePreference{{Scope: "global", RuleText: "Keep alerts short"}}
+	ctxBlock := BuildSilentContextForProfile(target, "X Mentions", "readonly_social", prefs, []byte(`{"cursor":"42"}`))
+
+	assert.Contains(t, ctxBlock, "<SILENT_TURN_INSTRUCTIONS>")
+	assert.Contains(t, ctxBlock, "</SILENT_TURN_INSTRUCTIONS>")
+	assert.Contains(t, ctxBlock, "Tool Profile: readonly_social")
+	assert.Contains(t, ctxBlock, "escalate_to_discord")
+	assert.Contains(t, ctxBlock, "<PROACTIVE_PREFERENCES>\n- [global] Keep alerts short\n</PROACTIVE_PREFERENCES>")
+	assert.Contains(t, ctxBlock, "<WATCH_STATE>\n{\"cursor\":\"42\"}\n</WATCH_STATE>")
+	assert.NotContains(t, ctxBlock, "http://eri.aerial/prompt")
+}
+
 func TestNormalizeToolProfile(t *testing.T) {
 	t.Parallel()
 	buf := make([]byte, 64)

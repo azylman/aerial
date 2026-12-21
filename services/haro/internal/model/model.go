@@ -279,9 +279,9 @@ func FormatWatchStateBlock(watchState json.RawMessage) string {
 	return "<WATCH_STATE>\n" + string(trimmed) + "\n</WATCH_STATE>"
 }
 
-// InjectProactiveContext prepends non-empty <PROACTIVE_PREFERENCES> and
-// <WATCH_STATE> blocks before prompt.
-func InjectProactiveContext(prompt string, prefs []ProactivePreference, watchState json.RawMessage) string {
+// FormatProactiveContext renders non-empty <PROACTIVE_PREFERENCES> and
+// <WATCH_STATE> blocks separated by a blank line, or returns "" when neither is present.
+func FormatProactiveContext(prefs []ProactivePreference, watchState json.RawMessage) string {
 	var blocks []string
 	if pb := FormatProactivePreferencesBlock(prefs); pb != "" {
 		blocks = append(blocks, pb)
@@ -289,14 +289,13 @@ func InjectProactiveContext(prompt string, prefs []ProactivePreference, watchSta
 	if wb := FormatWatchStateBlock(watchState); wb != "" {
 		blocks = append(blocks, wb)
 	}
-	body := strings.TrimSpace(prompt)
-	if len(blocks) == 0 {
-		return body
-	}
-	if body == "" {
-		return strings.Join(blocks, "\n\n")
-	}
-	return strings.Join(blocks, "\n\n") + "\n\n" + body
+	return strings.Join(blocks, "\n\n")
+}
+
+// InjectProactiveContext prepends non-empty <PROACTIVE_PREFERENCES> and
+// <WATCH_STATE> blocks before prompt.
+func InjectProactiveContext(prompt string, prefs []ProactivePreference, watchState json.RawMessage) string {
+	return FormatEventTriggerPrompt(FormatProactiveContext(prefs, watchState), prompt)
 }
 
 const (
@@ -319,10 +318,9 @@ type silentPromptSpec struct {
 	escalatePrefix    string
 	placeholder       string
 	contextBlocks     []string
-	body              string
 }
 
-func renderSilentPrompt(spec silentPromptSpec) string {
+func renderSilentContext(spec silentPromptSpec) string {
 	var quietLines strings.Builder
 	for _, rule := range spec.quietRules {
 		quietLines.WriteString("   - ")
@@ -401,10 +399,9 @@ EOF
 		)
 	}
 
-	sections := make([]string, 0, len(spec.contextBlocks)+2)
+	sections := make([]string, 0, len(spec.contextBlocks)+1)
 	sections = append(sections, header)
 	sections = append(sections, spec.contextBlocks...)
-	sections = append(sections, strings.TrimSpace(spec.body))
 	return strings.Join(sections, "\n\n")
 }
 
@@ -413,10 +410,10 @@ func BuildHeartbeatPrompt(hb CronSchedule, currentCheck ...time.Time) string {
 	return BuildHeartbeatPromptWithPrefs(hb, nil, currentCheck...)
 }
 
-// BuildHeartbeatPromptWithPrefs wraps a raw heartbeat prompt with runtime
-// instructions, <HEARTBEAT_WATERMARK>, and optional <PROACTIVE_PREFERENCES>
-// and <WATCH_STATE> blocks.
-func BuildHeartbeatPromptWithPrefs(hb CronSchedule, prefs []ProactivePreference, currentCheck ...time.Time) string {
+// BuildHeartbeatContext renders the runtime instruction, <HEARTBEAT_WATERMARK>,
+// and optional <PROACTIVE_PREFERENCES> and <WATCH_STATE> blocks for a heartbeat
+// dispatch without embedding hb.Prompt.
+func BuildHeartbeatContext(hb CronSchedule, prefs []ProactivePreference, currentCheck ...time.Time) string {
 	targetID := strings.TrimSpace(hb.TargetID)
 	title := strings.TrimSpace(hb.TitlePrefix)
 	if title == "" {
@@ -442,14 +439,11 @@ Watermark Rule: Only inspect events, logs, metrics, or alerts that occurred AFTE
 </HEARTBEAT_WATERMARK>`, lastStr, currStr)
 
 	contextBlocks := []string{watermarkBlock}
-	if pb := FormatProactivePreferencesBlock(prefs); pb != "" {
-		contextBlocks = append(contextBlocks, pb)
-	}
-	if wb := FormatWatchStateBlock(hb.WatchState); wb != "" {
-		contextBlocks = append(contextBlocks, wb)
+	if proactive := FormatProactiveContext(prefs, hb.WatchState); proactive != "" {
+		contextBlocks = append(contextBlocks, proactive)
 	}
 
-	return renderSilentPrompt(silentPromptSpec{
+	return renderSilentContext(silentPromptSpec{
 		openTag:           `<\HEARTBEAT_INSTRUCTIONS>`,
 		closeTag:          `<\/HEARTBEAT_INSTRUCTIONS>`,
 		targetLabel:       "Target Discord Channel ID for Escalations",
@@ -464,8 +458,14 @@ Watermark Rule: Only inspect events, logs, metrics, or alerts that occurred AFTE
 		escalatePrefix: "If and only if a clear, high-signal state transition requires user attention, send an HTTP POST request to http://eri.aerial/prompt using channel_id %s.",
 		placeholder:    "<INSERT_ACTUAL_FINDINGS_AND_METRICS_HERE>",
 		contextBlocks:  contextBlocks,
-		body:           hb.Prompt,
 	})
+}
+
+// BuildHeartbeatPromptWithPrefs wraps a raw heartbeat prompt with runtime
+// instructions, <HEARTBEAT_WATERMARK>, and optional <PROACTIVE_PREFERENCES>
+// and <WATCH_STATE> blocks.
+func BuildHeartbeatPromptWithPrefs(hb CronSchedule, prefs []ProactivePreference, currentCheck ...time.Time) string {
+	return FormatEventTriggerPrompt(BuildHeartbeatContext(hb, prefs, currentCheck...), hb.Prompt)
 }
 
 func shellSingleQuote(s string) string {
@@ -479,10 +479,12 @@ func BuildSilentPrompt(targetID, title, prompt string) string {
 	return BuildSilentPromptForProfile(targetID, title, prompt, "")
 }
 
-// BuildSilentPromptForProfile wraps a silent one-shot or event-watch prompt with runtime
-// instructions for a headless DispatchSession turn. When toolProfile is non-empty, step 3
-// instructs the model to call the escalate_to_discord MCP tool instead of Bash/curl.
-func BuildSilentPromptForProfile(targetID, title, prompt, toolProfile string) string {
+// BuildSilentContextForProfile renders the <SILENT_TURN_INSTRUCTIONS> block and
+// optional <PROACTIVE_PREFERENCES> / <WATCH_STATE> blocks for a headless
+// DispatchSession turn without embedding the task prompt. When toolProfile is
+// non-empty, step 3 instructs the model to call the escalate_to_discord MCP
+// tool instead of Bash/curl.
+func BuildSilentContextForProfile(targetID, title, toolProfile string, prefs []ProactivePreference, watchState json.RawMessage) string {
 	targetID = strings.TrimSpace(targetID)
 	title = strings.TrimSpace(title)
 	if title == "" {
@@ -497,7 +499,12 @@ func BuildSilentPromptForProfile(targetID, title, prompt, toolProfile string) st
 		escalatePrefix = "If and only if user attention is required, call the escalate_to_discord MCP tool."
 	}
 
-	return renderSilentPrompt(silentPromptSpec{
+	var contextBlocks []string
+	if proactive := FormatProactiveContext(prefs, watchState); proactive != "" {
+		contextBlocks = append(contextBlocks, proactive)
+	}
+
+	return renderSilentContext(silentPromptSpec{
 		openTag:           "<SILENT_TURN_INSTRUCTIONS>",
 		closeTag:          "</SILENT_TURN_INSTRUCTIONS>",
 		targetLabel:       "Target Discord Channel or Thread ID for Escalations",
@@ -509,8 +516,15 @@ func BuildSilentPromptForProfile(targetID, title, prompt, toolProfile string) st
 		quietRules:        []string{quietRule},
 		escalatePrefix:    escalatePrefix,
 		placeholder:       "<INSERT_ACTUAL_FINDINGS_AND_CONTEXT_HERE>",
-		body:              prompt,
+		contextBlocks:     contextBlocks,
 	})
+}
+
+// BuildSilentPromptForProfile wraps a silent one-shot or event-watch prompt with runtime
+// instructions for a headless DispatchSession turn. When toolProfile is non-empty, step 3
+// instructs the model to call the escalate_to_discord MCP tool instead of Bash/curl.
+func BuildSilentPromptForProfile(targetID, title, prompt, toolProfile string) string {
+	return FormatEventTriggerPrompt(BuildSilentContextForProfile(targetID, title, toolProfile, nil, nil), prompt)
 }
 
 var reToolProfile = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)

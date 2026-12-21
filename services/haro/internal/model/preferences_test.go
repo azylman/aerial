@@ -111,6 +111,17 @@ func TestFormatWatchStateBlock(t *testing.T) {
 	}
 }
 
+func TestFormatProactiveContext(t *testing.T) {
+	t.Parallel()
+	prefs := []ProactivePreference{{Scope: "global", RuleText: "Keep it brief"}}
+	state := json.RawMessage(`{"cursor":7}`)
+
+	assert.Empty(t, FormatProactiveContext(nil, nil))
+	assert.Equal(t, "<PROACTIVE_PREFERENCES>\n- [global] Keep it brief\n</PROACTIVE_PREFERENCES>", FormatProactiveContext(prefs, nil))
+	assert.Equal(t, "<WATCH_STATE>\n{\"cursor\":7}\n</WATCH_STATE>", FormatProactiveContext(nil, state))
+	assert.Equal(t, "<PROACTIVE_PREFERENCES>\n- [global] Keep it brief\n</PROACTIVE_PREFERENCES>\n\n<WATCH_STATE>\n{\"cursor\":7}\n</WATCH_STATE>", FormatProactiveContext(prefs, state))
+}
+
 func TestInjectProactiveContext(t *testing.T) {
 	t.Parallel()
 	prefs := []ProactivePreference{{Scope: "global", RuleText: "Keep it brief"}}
@@ -135,9 +146,13 @@ func TestBuildHeartbeatPromptWithPrefs(t *testing.T) {
 		{Scope: "global", RuleText: "Do not wake before 8am"},
 	}
 
+	gotCtx := BuildHeartbeatContext(hb, prefs, now)
+	assert.Contains(t, gotCtx, `<\HEARTBEAT_INSTRUCTIONS>`)
+	assert.Contains(t, gotCtx, "<HEARTBEAT_WATERMARK>")
+	assert.Contains(t, gotCtx, "<PROACTIVE_PREFERENCES>\n- [global] Do not wake before 8am\n</PROACTIVE_PREFERENCES>")
+	assert.Contains(t, gotCtx, "<WATCH_STATE>\n{\"last_restarts\":2}\n</WATCH_STATE>")
+	assert.NotContains(t, gotCtx, "Inspect pod restarts.")
+
 	got := BuildHeartbeatPromptWithPrefs(hb, prefs, now)
-	assert.Contains(t, got, "<HEARTBEAT_WATERMARK>")
-	assert.Contains(t, got, "<PROACTIVE_PREFERENCES>\n- [global] Do not wake before 8am\n</PROACTIVE_PREFERENCES>")
-	assert.Contains(t, got, "<WATCH_STATE>\n{\"last_restarts\":2}\n</WATCH_STATE>")
-	assert.Contains(t, got, "Inspect pod restarts.")
+	assert.Equal(t, gotCtx+"\n\nInspect pod restarts.", got)
 }
