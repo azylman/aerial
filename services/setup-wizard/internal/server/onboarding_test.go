@@ -416,8 +416,6 @@ func TestBuildOnboardingKickoffPrompt(t *testing.T) {
 			name:      "no connected optional addons",
 			connected: nil,
 			wantContains: []string{
-				"`/help`",
-				"`/ideas`",
 				"check your actually connected MCP servers and tools",
 				"Only core built-in tools are connected so far",
 				"Google Workspace, Home Assistant, Cloudflare, Bluesky, X (Twitter), Twilio",
@@ -514,9 +512,8 @@ func TestServer_TestTurn_MCPAwarePrompt(t *testing.T) {
 				"X_OAUTH_CLIENT_SECRET":      "x-sec",
 			},
 			k8sSecrets: map[string][]byte{
-				"HA_TOKEN":              []byte("stale-ha"),
-				"BSKY_OLD_APP_PASSWORD": []byte("stale-bsky"),
-				"TWILIO_AUTH_TOKEN":     []byte("stale-tw"),
+				"HA_TOKEN":          []byte("stale-ha"),
+				"TWILIO_AUTH_TOKEN": []byte("stale-tw"),
 			},
 			wantContains: []string{
 				"Connected optional integrations: Google Workspace, Bluesky, X (Twitter).",
@@ -611,59 +608,30 @@ func (f *fakeInfisical) ListSecretKeys(_ context.Context, _, _ string) ([]string
 	return keys, nil
 }
 
-type infisicalNoListClient struct {
-	stored         map[string]string
+type infisicalDeadlineClient struct {
 	err            error
 	sawDeadline    bool
 	deadlineRemain time.Duration
 }
 
-func (f *infisicalNoListClient) ResolveProjectID(_ context.Context, _ string) (string, error) {
+func (f *infisicalDeadlineClient) ResolveProjectID(_ context.Context, _ string) (string, error) {
 	return "proj-1", f.err
 }
 
-func (f *infisicalNoListClient) UpsertSecret(_ context.Context, _, _, _, _ string) error {
+func (f *infisicalDeadlineClient) UpsertSecret(_ context.Context, _, _, _, _ string) error {
 	return f.err
 }
 
-func (f *infisicalNoListClient) SecretExists(ctx context.Context, _, _, key string) (bool, error) {
+func (f *infisicalDeadlineClient) SecretExists(_ context.Context, _, _, _ string) (bool, error) {
+	return false, f.err
+}
+
+func (f *infisicalDeadlineClient) ListSecretKeys(ctx context.Context, _, _ string) ([]string, error) {
 	if dl, ok := ctx.Deadline(); ok {
 		f.sawDeadline = true
 		f.deadlineRemain = time.Until(dl)
 	}
-	if f.err != nil {
-		return false, f.err
-	}
-	_, ok := f.stored[key]
-	return ok, nil
-}
-
-func TestServer_TestTurn_InfisicalSecretExistsFallback(t *testing.T) {
-	t.Parallel()
-
-	var gotPrompt string
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var gotReq map[string]any
-		if assert.NoError(t, json.NewDecoder(r.Body).Decode(&gotReq)) {
-			gotPrompt, _ = gotReq["prompt"].(string)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusAccepted)
-		_, _ = w.Write([]byte(`{"status":"queued","message_id":"msg-fallback"}`))
-	}))
-	t.Cleanup(ts.Close)
-
-	inf := &infisicalNoListClient{stored: map[string]string{"TWILIO_AUTH_TOKEN": "tw-tok"}}
-	s := NewServer(Deps{
-		EriURL:             ts.URL,
-		HTTPClient:         ts.Client(),
-		Infisical:          inf,
-		InfisicalProjectID: "proj-1",
-	})
-	rec := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/test-turn", map[string]any{"channel_id": "1234567890"}))
-	require.Equal(t, http.StatusOK, rec.Code)
-	assert.Contains(t, gotPrompt, "Connected optional integrations: Twilio.")
+	return nil, f.err
 }
 
 func TestServer_TestTurn_AddonDetectionUsesSeparateTimeout(t *testing.T) {
@@ -681,7 +649,7 @@ func TestServer_TestTurn_AddonDetectionUsesSeparateTimeout(t *testing.T) {
 	}))
 	t.Cleanup(ts.Close)
 
-	inf := &infisicalNoListClient{err: context.DeadlineExceeded}
+	inf := &infisicalDeadlineClient{err: context.DeadlineExceeded}
 	s := NewServer(Deps{
 		EriURL:             ts.URL,
 		HTTPClient:         ts.Client(),

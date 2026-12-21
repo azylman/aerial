@@ -555,5 +555,5 @@ func TestListSecretKeys_Validation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	_, err = c.ListSecretKeys(ctx, "proj-1", "default")
-	require.Error(t, err)
+	require.ErrorIs(t, err, context.Canceled)
 }

@@ -76,21 +76,17 @@ const (
 	githubManifestStatesKey    = "GITHUB_MANIFEST_STATES"
 )
 
-// InfisicalClient is the narrow write-only Infisical interface required by Server.
+// InfisicalClient is the narrow Infisical interface required by Server.
 type InfisicalClient interface {
 	ResolveProjectID(ctx context.Context, projectSlug string) (string, error)
 	UpsertSecret(ctx context.Context, projectID, env, key, value string) error
 	SecretExists(ctx context.Context, projectID, env, key string) (bool, error)
+	ListSecretKeys(ctx context.Context, projectID, env string) ([]string, error)
 }
 
 // secretGetter is an optional capability on infisical.Client to read back server-side secrets for internal verification.
 type secretGetter interface {
 	GetSecret(ctx context.Context, projectID, env, key string) (string, bool, error)
-}
-
-// secretKeyLister is an optional capability on infisical.Client to list secret key names without returning values.
-type secretKeyLister interface {
-	ListSecretKeys(ctx context.Context, projectID, env string) ([]string, error)
 }
 
 // K8sClient is the narrow Kubernetes bootstrap interface required by Server.

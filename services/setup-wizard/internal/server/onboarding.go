@@ -303,14 +303,7 @@ func (s *Server) hydrateExtraInfisicalAddonSecrets(ctx context.Context, projectI
 	if ic == nil || projectID == "" {
 		return
 	}
-	lister, ok := ic.(secretKeyLister)
-	if !ok || lister == nil {
-		if exists, err := ic.SecretExists(ctx, projectID, s.deps.InfisicalEnv, "TWILIO_AUTH_TOKEN"); err == nil && exists {
-			secretsPresence["TWILIO_AUTH_TOKEN"] = true
-		}
-		return
-	}
-	keys, err := lister.ListSecretKeys(ctx, projectID, s.deps.InfisicalEnv)
+	keys, err := ic.ListSecretKeys(ctx, projectID, s.deps.InfisicalEnv)
 	if err != nil {
 		return
 	}
