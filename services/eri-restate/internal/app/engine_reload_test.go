@@ -146,10 +146,27 @@ func TestStartUsagePoller_ResolvesHarnessBin(t *testing.T) {
 	}
 	t.Cleanup(func() { startUsagePollerFn = oldStarter })
 
-	startUsagePoller(context.Background(), &config.ConfigData{Engine: config.EngineMuse, MuseBin: "muse"}, t.TempDir(), t.TempDir(), nil)
-	assert.Equal(t, []string{"muse"}, resolvedInputs)
-	require.NotNil(t, gotRunner)
-	out, err := gotRunner(context.Background())
-	require.NoError(t, err)
-	assert.Contains(t, string(out), "allowance")
+	tests := []struct {
+		name      string
+		cur       *config.ConfigData
+		wantInput string
+	}{
+		{name: "muse empty bin defaults before resolve", cur: &config.ConfigData{Engine: config.EngineMuse}, wantInput: "muse"},
+		{name: "muse whitespace bin defaults before resolve", cur: &config.ConfigData{Engine: config.EngineMuse, MuseBin: "  "}, wantInput: "muse"},
+		{name: "muse bare bin resolves", cur: &config.ConfigData{Engine: config.EngineMuse, MuseBin: "muse"}, wantInput: "muse"},
+		{name: "agy empty bin defaults before resolve", cur: &config.ConfigData{Engine: config.EngineAgy}, wantInput: "agy"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			resolvedInputs = nil
+			gotRunner = nil
+			startUsagePoller(context.Background(), tc.cur, t.TempDir(), t.TempDir(), nil)
+			assert.Equal(t, []string{tc.wantInput}, resolvedInputs)
+			require.NotNil(t, gotRunner)
+			out, err := gotRunner(context.Background())
+			require.NoError(t, err)
+			assert.Contains(t, string(out), "allowance")
+		})
+	}
 }
