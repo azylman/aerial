@@ -1007,3 +1007,136 @@ func TestPRObjectService_HandleAutoMergeDisarmed(t *testing.T) {
 	require.False(t, rec.setCalled)
 	require.Empty(t, rec.sends.snapshot())
 }
+
+func TestPRObjectService_CheckHeadRecoveryEmitsSynchronizedFact(t *testing.T) {
+	t.Parallel()
+	seedState := func() *PRState {
+		st := NewPRState("azylman/aerial", 101)
+		st.HeadSHA = "h1"
+		st.Branch = "feat-a"
+		st.Title = "Feat A"
+		st.TargetID = "100000000000000009"
+		st.Status = RegistryStatusOpen
+		return st
+	}
+	openGH := func() *fakeGitHub {
+		return &fakeGitHub{
+			fetches: map[int]fetchResult{
+				101: {pr: GitHubPR{Number: 101, State: "open", Head: GitHubPRRef{SHA: "h2"}}},
+			},
+		}
+	}
+
+	t.Run("check failed recovery prepends synchronized fact and deduplicates later real synchronized", func(t *testing.T) {
+		t.Parallel()
+		pub := &fakeFactPublisher{}
+		svc := NewPRObjectService().WithGitHub(openGH()).WithFactPublisher(pub)
+		mc, rec := newStateMock(t, seedState())
+		stubRun(mc, true)
+
+		backing := make([]prwire.PRLifecycleEvent, 1, 4)
+		backing[0] = prwire.PRLifecycleEvent{Event: "ci_failed", Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h2", CheckName: "ci/unit"}
+		ev := PREvent{
+			Event:     "check_failed",
+			Repo:      "azylman/aerial",
+			PRNumber:  101,
+			HeadSHA:   "h2",
+			CheckName: "ci/unit",
+			Facts:     backing,
+		}
+		require.NoError(t, svc.HandleCheckFailed(restate.WithMockContext(mc), ev))
+		require.True(t, rec.setCalled)
+		require.Equal(t, "h2", rec.saved.HeadSHA)
+		require.Equal(t, RegistryStatusCIFailed, rec.saved.Status)
+		// Caller's backing slice must remain untouched.
+		require.Equal(t, "ci_failed", backing[0].Event)
+		require.Len(t, backing, 1)
+
+		calls := pub.Calls()
+		require.Len(t, calls, 2)
+		assert.Equal(t, "synchronized", calls[0].fact.Event)
+		assert.Equal(t, "azylman/aerial", calls[0].fact.Repo)
+		assert.Equal(t, 101, calls[0].fact.PRNumber)
+		assert.Equal(t, "h2", calls[0].fact.HeadSHA)
+		assert.Equal(t, "feat-a", calls[0].fact.Branch)
+		assert.Equal(t, "Feat A", calls[0].fact.Title)
+		assert.Equal(t, "100000000000000009", calls[0].fact.TargetID)
+		assert.Equal(t, "ci_failed", calls[1].fact.Event)
+		assert.Equal(t, "h2", calls[1].fact.HeadSHA)
+
+		syncKey := FactEffectKey(rec.saved, prwire.PRLifecycleEvent{Event: "synchronized", HeadSHA: "h2"})
+		assert.True(t, rec.saved.WasEffectDispatched(syncKey))
+
+		// Subsequent real synchronized for the same head must deduplicate cleanly.
+		mc2, rec2 := newStateMock(t, rec.saved)
+		stubRun(mc2, true)
+		realSyncEv := PREvent{
+			Event:     "synchronized",
+			Repo:      "azylman/aerial",
+			PRNumber:  101,
+			BeforeSHA: "h1",
+			HeadSHA:   "h2",
+			Branch:    "feat-a",
+			Title:     "Feat A",
+			Facts:     []prwire.PRLifecycleEvent{{Event: "synchronized", Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h2"}},
+		}
+		require.NoError(t, svc.HandleSynchronized(restate.WithMockContext(mc2), realSyncEv))
+		require.True(t, rec2.setCalled)
+		require.Len(t, pub.Calls(), 2, "real synchronized for adopted head must not double-publish")
+	})
+
+	t.Run("check passed recovery prepends synchronized before check_updated", func(t *testing.T) {
+		t.Parallel()
+		pub := &fakeFactPublisher{}
+		svc := NewPRObjectService().WithGitHub(openGH()).WithFactPublisher(pub)
+		mc, rec := newStateMock(t, seedState())
+		stubRun(mc, true)
+
+		ev := PREvent{
+			Event:     "check_passed",
+			Repo:      "azylman/aerial",
+			PRNumber:  101,
+			HeadSHA:   "h2",
+			CheckName: "ci/lint",
+			Facts: []prwire.PRLifecycleEvent{{
+				Event:      "check_updated",
+				Repo:       "azylman/aerial",
+				PRNumber:   101,
+				HeadSHA:    "h2",
+				CheckName:  "ci/lint",
+				CheckState: "passed",
+			}},
+		}
+		require.NoError(t, svc.HandleCheckPassed(restate.WithMockContext(mc), ev))
+		require.True(t, rec.setCalled)
+		require.Equal(t, "h2", rec.saved.HeadSHA)
+
+		calls := pub.Calls()
+		require.Len(t, calls, 2)
+		assert.Equal(t, "synchronized", calls[0].fact.Event)
+		assert.Equal(t, "h2", calls[0].fact.HeadSHA)
+		assert.Equal(t, "check_updated", calls[1].fact.Event)
+		assert.Equal(t, "h2", calls[1].fact.HeadSHA)
+	})
+
+	t.Run("nil fact publisher skips synthetic synchronized emission", func(t *testing.T) {
+		t.Parallel()
+		svc := NewPRObjectService().WithGitHub(openGH())
+		mc, rec := newStateMock(t, seedState())
+		stubRun(mc, true)
+
+		ev := PREvent{
+			Event:     "check_failed",
+			Repo:      "azylman/aerial",
+			PRNumber:  101,
+			HeadSHA:   "h2",
+			CheckName: "ci/unit",
+		}
+		require.NoError(t, svc.HandleCheckFailed(restate.WithMockContext(mc), ev))
+		require.True(t, rec.setCalled)
+		require.Equal(t, "h2", rec.saved.HeadSHA)
+		for _, s := range rec.sends.snapshot() {
+			assert.NotEqual(t, PRHandlerRetryFactEffect, s.method)
+		}
+	})
+}
