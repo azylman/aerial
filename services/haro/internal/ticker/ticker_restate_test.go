@@ -1183,7 +1183,6 @@ func TestHaroSchedule_Fire_SilentOneShot(t *testing.T) {
 	assert.Equal(t, model.ScheduleTypeOneShot, disp.dispatchedRequests[0].Source)
 	assert.Equal(t, "1562847268833337377", disp.dispatchedRequests[0].TargetID)
 	assert.Equal(t, "Check deployment silently", disp.dispatchedRequests[0].Prompt)
-	assert.NotContains(t, disp.dispatchedRequests[0].Prompt, "<SILENT_TURN_INSTRUCTIONS>")
 	assert.Contains(t, disp.dispatchedRequests[0].PromptContext, "<SILENT_TURN_INSTRUCTIONS>")
 
 	run, err := store.GetScheduleRunByDispatchID(ctx, db, "disp-silent-1")
@@ -1224,6 +1223,5 @@ func TestHaroEventWatch_Fire_Silent(t *testing.T) {
 	assert.Equal(t, model.ScheduleTypeEventWatch, disp.dispatchedRequests[0].Source)
 	assert.Equal(t, "1562847268833337377", disp.dispatchedRequests[0].TargetID)
 	assert.Equal(t, "[Flux] synced\n\nVerify rollout silently", disp.dispatchedRequests[0].Prompt)
-	assert.NotContains(t, disp.dispatchedRequests[0].Prompt, "<SILENT_TURN_INSTRUCTIONS>")
 	assert.Contains(t, disp.dispatchedRequests[0].PromptContext, "<SILENT_TURN_INSTRUCTIONS>")
 }

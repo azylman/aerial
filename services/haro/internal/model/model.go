@@ -292,12 +292,6 @@ func FormatProactiveContext(prefs []ProactivePreference, watchState json.RawMess
 	return strings.Join(blocks, "\n\n")
 }
 
-// InjectProactiveContext prepends non-empty <PROACTIVE_PREFERENCES> and
-// <WATCH_STATE> blocks before prompt.
-func InjectProactiveContext(prompt string, prefs []ProactivePreference, watchState json.RawMessage) string {
-	return FormatEventTriggerPrompt(FormatProactiveContext(prefs, watchState), prompt)
-}
-
 const (
 	silentNoNominalPaddingRule = `Never include clear, empty, or nominal status padding (e.g., "everything else is clear", "nothing on X", or "no conflicts in the next 48 hours")—include only the specific items that actually require user attention.`
 	silentNoLabelRule          = `Never label or announce the underlying heartbeat, check-in, schedule, watch, or reminder (e.g., no "Money & Renewals check-in", "Inbox check-in", or "Heartbeat update") in your findings.`
@@ -405,11 +399,6 @@ EOF
 	return strings.Join(sections, "\n\n")
 }
 
-// BuildHeartbeatPrompt wraps a raw heartbeat prompt with runtime instructions for the LLM.
-func BuildHeartbeatPrompt(hb CronSchedule, currentCheck ...time.Time) string {
-	return BuildHeartbeatPromptWithPrefs(hb, nil, currentCheck...)
-}
-
 // BuildHeartbeatContext renders the runtime instruction, <HEARTBEAT_WATERMARK>,
 // and optional <PROACTIVE_PREFERENCES> and <WATCH_STATE> blocks for a heartbeat
 // dispatch without embedding hb.Prompt.
@@ -461,22 +450,9 @@ Watermark Rule: Only inspect events, logs, metrics, or alerts that occurred AFTE
 	})
 }
 
-// BuildHeartbeatPromptWithPrefs wraps a raw heartbeat prompt with runtime
-// instructions, <HEARTBEAT_WATERMARK>, and optional <PROACTIVE_PREFERENCES>
-// and <WATCH_STATE> blocks.
-func BuildHeartbeatPromptWithPrefs(hb CronSchedule, prefs []ProactivePreference, currentCheck ...time.Time) string {
-	return FormatEventTriggerPrompt(BuildHeartbeatContext(hb, prefs, currentCheck...), hb.Prompt)
-}
-
 func shellSingleQuote(s string) string {
 	clean := strings.NewReplacer("\r", "", "\n", "", "\x00", "").Replace(s)
 	return "'" + strings.ReplaceAll(clean, "'", `'\''`) + "'"
-}
-
-// BuildSilentPrompt wraps a silent one-shot or event-watch prompt with runtime
-// instructions for a headless DispatchSession turn.
-func BuildSilentPrompt(targetID, title, prompt string) string {
-	return BuildSilentPromptForProfile(targetID, title, prompt, "")
 }
 
 // BuildSilentContextForProfile renders the <SILENT_TURN_INSTRUCTIONS> block and
@@ -518,13 +494,6 @@ func BuildSilentContextForProfile(targetID, title, toolProfile string, prefs []P
 		placeholder:       "<INSERT_ACTUAL_FINDINGS_AND_CONTEXT_HERE>",
 		contextBlocks:     contextBlocks,
 	})
-}
-
-// BuildSilentPromptForProfile wraps a silent one-shot or event-watch prompt with runtime
-// instructions for a headless DispatchSession turn. When toolProfile is non-empty, step 3
-// instructs the model to call the escalate_to_discord MCP tool instead of Bash/curl.
-func BuildSilentPromptForProfile(targetID, title, prompt, toolProfile string) string {
-	return FormatEventTriggerPrompt(BuildSilentContextForProfile(targetID, title, toolProfile, nil, nil), prompt)
 }
 
 var reToolProfile = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)

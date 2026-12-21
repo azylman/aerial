@@ -396,9 +396,6 @@ func TestHaroEventWatch_FireSilentToolProfile(t *testing.T) {
 			require.Len(t, disp.dispatchedRequests, 1)
 			assert.Equal(t, tc.toolProfile, disp.dispatchedRequests[0].ToolProfile)
 			assert.Equal(t, "Mention payload\n\nInspect X event", disp.dispatchedRequests[0].Prompt)
-			assert.NotContains(t, disp.dispatchedRequests[0].Prompt, "<SILENT_TURN_INSTRUCTIONS>")
-			assert.NotContains(t, disp.dispatchedRequests[0].Prompt, "<PROACTIVE_PREFERENCES>")
-			assert.NotContains(t, disp.dispatchedRequests[0].Prompt, "<WATCH_STATE>")
 			assert.Contains(t, disp.dispatchedRequests[0].PromptContext, "<SILENT_TURN_INSTRUCTIONS>")
 			assert.Contains(t, disp.dispatchedRequests[0].PromptContext, tc.wantContains)
 			assert.NotContains(t, disp.dispatchedRequests[0].PromptContext, tc.wantNotContains)
@@ -446,8 +443,6 @@ func TestHaroEventWatch_FireSeparatesProactiveContext(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, disp.dispatched, 1)
 	assert.Equal(t, "Sync complete\n\nVerify rollout", disp.dispatched[0].Prompt)
-	assert.NotContains(t, disp.dispatched[0].Prompt, "<PROACTIVE_PREFERENCES>")
-	assert.NotContains(t, disp.dispatched[0].Prompt, "<WATCH_STATE>")
 	assert.Contains(t, disp.dispatched[0].PromptContext, "<PROACTIVE_PREFERENCES>\n- [global] Keep event updates concise\n</PROACTIVE_PREFERENCES>")
 	assert.Contains(t, disp.dispatched[0].PromptContext, "<WATCH_STATE>\n{\"rev\":12}\n</WATCH_STATE>")
 }

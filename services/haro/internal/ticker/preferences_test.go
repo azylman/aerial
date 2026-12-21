@@ -76,9 +76,6 @@ func TestHaroSchedule_InjectsPreferencesAndWatchState(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "running", res.Status)
 	assert.Equal(t, "Check node health.", disp.lastBrain.Prompt)
-	assert.NotContains(t, disp.lastBrain.Prompt, "<PROACTIVE_PREFERENCES>")
-	assert.NotContains(t, disp.lastBrain.Prompt, "<WATCH_STATE>")
-	assert.NotContains(t, disp.lastBrain.Prompt, `<\HEARTBEAT_INSTRUCTIONS>`)
 	assert.Contains(t, disp.lastBrain.PromptContext, `<\HEARTBEAT_INSTRUCTIONS>`)
 	assert.Contains(t, disp.lastBrain.PromptContext, "<PROACTIVE_PREFERENCES>")
 	assert.Contains(t, disp.lastBrain.PromptContext, "- [global] Stay concise in alerts")
@@ -91,8 +88,6 @@ func TestHaroSchedule_InjectsPreferencesAndWatchState(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, model.StatusCompleted, res.Status)
 	assert.Equal(t, "Check node health.", disp.lastPrompt.Prompt)
-	assert.NotContains(t, disp.lastPrompt.Prompt, "<PROACTIVE_PREFERENCES>")
-	assert.NotContains(t, disp.lastPrompt.Prompt, "<WATCH_STATE>")
 	assert.Contains(t, disp.lastPrompt.PromptContext, "<PROACTIVE_PREFERENCES>")
 	assert.Contains(t, disp.lastPrompt.PromptContext, "<WATCH_STATE>")
 
@@ -101,8 +96,6 @@ func TestHaroSchedule_InjectsPreferencesAndWatchState(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "running", res.Status)
 	assert.Equal(t, "Check node health.", disp.lastBrain.Prompt)
-	assert.NotContains(t, disp.lastBrain.Prompt, "<SILENT_TURN_INSTRUCTIONS>")
-	assert.NotContains(t, disp.lastBrain.Prompt, "<PROACTIVE_PREFERENCES>")
 	assert.Contains(t, disp.lastBrain.PromptContext, "<SILENT_TURN_INSTRUCTIONS>")
 	assert.Contains(t, disp.lastBrain.PromptContext, "- [global] Stay concise in alerts")
 }

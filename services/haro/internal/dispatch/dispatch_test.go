@@ -230,12 +230,13 @@ func TestHTTPPromptDispatcherDispatchPrompt(t *testing.T) {
 			require.NoError(t, json.Unmarshal(got.body, &sent), "decode sent body")
 			assert.Equal(t, resp.ChannelID, sent.ChannelID, "sent channel id")
 			assert.Equal(t, resp.MessageID, sent.MessageID, "sent message id")
-			assert.Equal(t, tc.req.PromptContext, sent.PromptContext, "sent prompt_context")
+			var raw map[string]any
+			require.NoError(t, json.Unmarshal(got.body, &raw), "decode raw body")
 			if tc.req.PromptContext == "" {
-				var raw map[string]any
-				require.NoError(t, json.Unmarshal(got.body, &raw), "decode raw body")
 				_, present := raw["prompt_context"]
 				assert.False(t, present, "empty prompt_context should be omitted")
+			} else {
+				assert.Equal(t, tc.req.PromptContext, raw["prompt_context"], "raw prompt_context wire key")
 			}
 		})
 	}
