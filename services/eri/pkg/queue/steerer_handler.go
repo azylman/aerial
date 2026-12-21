@@ -82,7 +82,7 @@ func (p *WorkerPool) HandleDrainPending(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	te := p.turns.FindExecution(func(candidate *turnExecution) bool {
+	te := p.turns.findExecution(func(candidate *turnExecution) bool {
 		return matchTurnExecution(candidate, reqDaemonID, reqConvID, reqSessID)
 	})
 	if te == nil {

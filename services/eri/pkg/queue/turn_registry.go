@@ -108,8 +108,8 @@ func (r *TurnRegistry) Tombstoned(turnID string) bool {
 	return stopped
 }
 
-// LiveExecution returns the live turnExecution registered for turnID, if any.
-func (r *TurnRegistry) LiveExecution(turnID string) *turnExecution {
+// liveExecution returns the live turnExecution registered for turnID, if any.
+func (r *TurnRegistry) liveExecution(turnID string) *turnExecution {
 	if r == nil {
 		return nil
 	}
@@ -121,8 +121,8 @@ func (r *TurnRegistry) LiveExecution(turnID string) *turnExecution {
 	return nil
 }
 
-// FindExecution returns the first live turnExecution satisfying predicate, or nil.
-func (r *TurnRegistry) FindExecution(predicate func(te *turnExecution) bool) *turnExecution {
+// findExecution returns the first live turnExecution satisfying predicate, or nil.
+func (r *TurnRegistry) findExecution(predicate func(te *turnExecution) bool) *turnExecution {
 	if r == nil || predicate == nil {
 		return nil
 	}

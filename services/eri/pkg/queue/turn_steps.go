@@ -979,7 +979,7 @@ func (p *WorkerPool) StopBurstTurn(ctx context.Context, turnID string, ids []str
 	if err != nil {
 		return err
 	}
-	if live := p.turns.LiveExecution(turnID); live != nil {
+	if live := p.turns.liveExecution(turnID); live != nil {
 		live.steerMu.Lock()
 		if len(live.drainedIDs) > 0 {
 			ids = append(ids, live.drainedIDs...)
@@ -996,7 +996,7 @@ func (p *WorkerPool) StopDispatchTurn(ctx context.Context, turnID string, ids []
 	if _, err := p.stepStore(); err != nil {
 		return err
 	}
-	if live := p.turns.LiveExecution(turnID); live != nil {
+	if live := p.turns.liveExecution(turnID); live != nil {
 		live.steerMu.Lock()
 		if len(live.drainedIDs) > 0 {
 			ids = append(ids, live.drainedIDs...)
