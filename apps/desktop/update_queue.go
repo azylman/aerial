@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/azylman/aerial/apps/desktop/internal/vm"
@@ -26,10 +27,11 @@ const (
 	systemUpdateStatusCompleted = "completed"
 	systemUpdateStatusFailed    = "failed"
 
-	defaultUpdateQueuePollInterval = 15 * time.Second
-	updateQueueHTTPTimeout         = 15 * time.Second
-	updateQueueReportTimeout       = 15 * time.Second
-	corePinUpdateTimeout           = 60 * time.Second
+	defaultUpdateQueuePollInterval      = 15 * time.Second
+	defaultUpdateQueueHeartbeatInterval = 30 * time.Second
+	updateQueueHTTPTimeout              = 15 * time.Second
+	updateQueueReportTimeout            = 15 * time.Second
+	corePinUpdateTimeout                = 60 * time.Second
 
 	updateQueuePendingPath = "/api/updates/requests/pending"
 	updateQueueClaimPath   = "/api/updates/requests/claim"
@@ -121,6 +123,38 @@ func formatUpdateAllSummary(vmSummary, coreSummary, desktopSummary string) strin
 	return strings.Join([]string{vmSummary, coreSummary, desktopSummary}, "; ")
 }
 
+func normalizeDesktopVersion(raw string) string {
+	s := strings.TrimSpace(raw)
+	s = strings.TrimPrefix(s, "desktop/")
+	s = strings.TrimPrefix(s, "v")
+	return strings.ToLower(strings.TrimSpace(s))
+}
+
+func desktopVersionsMatch(running, target string) bool {
+	normRun := normalizeDesktopVersion(running)
+	normTarget := normalizeDesktopVersion(target)
+	return normRun != "" && normTarget != "" && normRun == normTarget
+}
+
+func cloneSystemUpdateReport(in *SystemUpdateReportRequest) *SystemUpdateReportRequest {
+	if in == nil {
+		return nil
+	}
+	cp := *in
+	if in.CorePinResult != nil {
+		coreCopy := *in.CorePinResult
+		if len(in.CorePinResult.ChangedServices) > 0 {
+			coreCopy.ChangedServices = append([]string(nil), in.CorePinResult.ChangedServices...)
+		}
+		if in.CorePinResult.PR != nil {
+			prCopy := *in.CorePinResult.PR
+			coreCopy.PR = &prCopy
+		}
+		cp.CorePinResult = &coreCopy
+	}
+	return &cp
+}
+
 func buildPendingDesktopUpdateReport(pending PendingDesktopUpdate, errMsg, currentDesktopVersion string) SystemUpdateReportRequest {
 	trimmedErr := strings.TrimSpace(errMsg)
 	if trimmedErr != "" {
@@ -131,18 +165,32 @@ func buildPendingDesktopUpdateReport(pending PendingDesktopUpdate, errMsg, curre
 			Error:   trimmedErr,
 		}
 	}
-	version := strings.TrimSpace(currentDesktopVersion)
-	if version == "" {
-		version = strings.TrimSpace(pending.Version)
+	target := strings.TrimSpace(pending.Version)
+	running := strings.TrimSpace(currentDesktopVersion)
+	if target == "" {
+		return SystemUpdateReportRequest{
+			ID:      pending.RequestID,
+			Status:  systemUpdateStatusFailed,
+			Summary: "Desktop app update failed",
+			Error:   "Desktop app update did not record a target version; could not verify installation",
+		}
 	}
-	summary := "Desktop app update completed"
-	if version != "" {
-		summary = "Updated Desktop app to " + version
+	if !desktopVersionsMatch(running, target) {
+		actual := running
+		if actual == "" {
+			actual = "unknown"
+		}
+		return SystemUpdateReportRequest{
+			ID:      pending.RequestID,
+			Status:  systemUpdateStatusFailed,
+			Summary: "Desktop app update failed",
+			Error:   fmt.Sprintf("Desktop app update to %s did not take effect (running %s)", target, actual),
+		}
 	}
 	return SystemUpdateReportRequest{
 		ID:      pending.RequestID,
 		Status:  systemUpdateStatusCompleted,
-		Summary: summary,
+		Summary: "Updated Desktop app to " + running,
 	}
 }
 
@@ -217,6 +265,26 @@ func (s *DesktopService) setSelfUpdateLaunched(launched bool) {
 	s.mu.Unlock()
 }
 
+func (s *DesktopService) getPendingReport() *SystemUpdateReportRequest {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return cloneSystemUpdateReport(s.pendingReport)
+}
+
+func (s *DesktopService) setPendingReport(report *SystemUpdateReportRequest) {
+	s.mu.Lock()
+	s.pendingReport = cloneSystemUpdateReport(report)
+	s.mu.Unlock()
+}
+
+func (s *DesktopService) clearPendingReportIfID(requestID string) {
+	s.mu.Lock()
+	if s.pendingReport != nil && s.pendingReport.ID == requestID {
+		s.pendingReport = nil
+	}
+	s.mu.Unlock()
+}
+
 func (s *DesktopService) getPendingDesktopUpdate() *PendingDesktopUpdate {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -278,6 +346,15 @@ func (s *DesktopService) pollUpdateQueueOnce(ctx context.Context) {
 		return
 	}
 
+	if pendingReport := s.getPendingReport(); pendingReport != nil {
+		if !s.flushPendingReport(ctx, origin, *pendingReport) {
+			return
+		}
+		if ctx.Err() != nil {
+			return
+		}
+	}
+
 	if pending := s.getPendingDesktopUpdate(); pending != nil {
 		if !s.reconcilePendingDesktopUpdate(ctx, origin, *pending) {
 			return
@@ -312,7 +389,7 @@ func (s *DesktopService) pollUpdateQueueOnce(ctx context.Context) {
 		return
 	}
 	if !isValidSystemUpdateAction(claimed.Action) {
-		s.reportSystemUpdateBestEffort(ctx, origin, SystemUpdateReportRequest{
+		s.reportSystemUpdateTerminal(ctx, origin, SystemUpdateReportRequest{
 			ID:      claimed.ID,
 			Status:  systemUpdateStatusFailed,
 			Summary: "Unsupported update action",
@@ -321,7 +398,7 @@ func (s *DesktopService) pollUpdateQueueOnce(ctx context.Context) {
 		return
 	}
 	if s.isOperationActive() {
-		s.reportSystemUpdateBestEffort(ctx, origin, SystemUpdateReportRequest{
+		s.reportSystemUpdateTerminal(ctx, origin, SystemUpdateReportRequest{
 			ID:      claimed.ID,
 			Status:  systemUpdateStatusFailed,
 			Summary: "Another VM operation is already in progress",
@@ -331,6 +408,61 @@ func (s *DesktopService) pollUpdateQueueOnce(ctx context.Context) {
 	}
 
 	s.executeSystemUpdateRequest(ctx, origin, claimed)
+}
+
+func (s *DesktopService) flushPendingReport(ctx context.Context, origin *url.URL, report SystemUpdateReportRequest) bool {
+	statusCode, err := s.reportSystemUpdate(ctx, origin, report)
+	switch {
+	case err == nil && statusCode == http.StatusOK:
+		s.appendActivityLog("updates", fmt.Sprintf("Retried terminal update report (%s)", report.Status))
+	case statusCode == http.StatusConflict || statusCode == http.StatusPreconditionFailed:
+		slog.Warn("clearing stale retried terminal update report after fenced response", "request_id", report.ID, "status", report.Status, "status_code", statusCode)
+	default:
+		slog.Warn("failed to retry terminal update report; will retry again", "request_id", report.ID, "status", report.Status, "status_code", statusCode, "error", err)
+		return false
+	}
+	s.clearPendingReportIfID(report.ID)
+	return true
+}
+
+func (s *DesktopService) startUpdateExecutionHeartbeat(ctx context.Context, origin *url.URL, requestID string) func() {
+	interval := s.updateQueueHeartbeatInterval
+	if interval <= 0 {
+		interval = defaultUpdateQueueHeartbeatInterval
+	}
+	hbCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-hbCtx.Done():
+				return
+			case <-ticker.C:
+				if hbCtx.Err() != nil {
+					return
+				}
+				if _, err := s.reportSystemUpdate(hbCtx, origin, SystemUpdateReportRequest{
+					ID:     requestID,
+					Status: systemUpdateStatusRunning,
+				}); err != nil && hbCtx.Err() == nil {
+					slog.Debug("update execution lease heartbeat failed", "request_id", requestID, "error", err)
+				}
+				if _, err := s.fetchPendingSystemUpdate(hbCtx, origin); err != nil && hbCtx.Err() == nil {
+					slog.Debug("update execution host heartbeat failed", "request_id", requestID, "error", err)
+				}
+			}
+		}
+	}()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			cancel()
+			<-done
+		})
+	}
 }
 
 func (s *DesktopService) reconcilePendingDesktopUpdate(ctx context.Context, origin *url.URL, pending PendingDesktopUpdate) bool {
@@ -362,11 +494,15 @@ func (s *DesktopService) reconcilePendingDesktopUpdate(ctx context.Context, orig
 }
 
 func (s *DesktopService) executeSystemUpdateRequest(ctx context.Context, origin *url.URL, req *SystemUpdateRequest) {
+	stopHeartbeat := s.startUpdateExecutionHeartbeat(ctx, origin, req.ID)
+	defer stopHeartbeat()
+
 	switch req.Action {
 	case systemUpdateActionVM:
 		_, summary, err := s.runVMRuntimeUpdateStep(ctx)
+		stopHeartbeat()
 		if err != nil {
-			s.reportSystemUpdateBestEffort(ctx, origin, SystemUpdateReportRequest{
+			s.reportSystemUpdateTerminal(ctx, origin, SystemUpdateReportRequest{
 				ID:      req.ID,
 				Status:  systemUpdateStatusFailed,
 				Summary: "VM runtime update failed",
@@ -374,7 +510,7 @@ func (s *DesktopService) executeSystemUpdateRequest(ctx context.Context, origin 
 			})
 			return
 		}
-		s.reportSystemUpdateBestEffort(ctx, origin, SystemUpdateReportRequest{
+		s.reportSystemUpdateTerminal(ctx, origin, SystemUpdateReportRequest{
 			ID:      req.ID,
 			Status:  systemUpdateStatusCompleted,
 			Summary: summary,
@@ -382,8 +518,9 @@ func (s *DesktopService) executeSystemUpdateRequest(ctx context.Context, origin 
 
 	case systemUpdateActionCore:
 		coreRes, _, summary, err := s.runCorePinUpdateStep(ctx)
+		stopHeartbeat()
 		if err != nil {
-			s.reportSystemUpdateBestEffort(ctx, origin, SystemUpdateReportRequest{
+			s.reportSystemUpdateTerminal(ctx, origin, SystemUpdateReportRequest{
 				ID:      req.ID,
 				Status:  systemUpdateStatusFailed,
 				Summary: "Aerial Core update failed",
@@ -391,7 +528,7 @@ func (s *DesktopService) executeSystemUpdateRequest(ctx context.Context, origin 
 			})
 			return
 		}
-		s.reportSystemUpdateBestEffort(ctx, origin, SystemUpdateReportRequest{
+		s.reportSystemUpdateTerminal(ctx, origin, SystemUpdateReportRequest{
 			ID:                 req.ID,
 			Status:             systemUpdateStatusCompleted,
 			Summary:            summary,
@@ -401,8 +538,9 @@ func (s *DesktopService) executeSystemUpdateRequest(ctx context.Context, origin 
 
 	case systemUpdateActionDesktop:
 		launched, summary, err := s.runDesktopUpdateStep(ctx, req.ID)
+		stopHeartbeat()
 		if err != nil {
-			s.reportSystemUpdateBestEffort(ctx, origin, SystemUpdateReportRequest{
+			s.reportSystemUpdateTerminal(ctx, origin, SystemUpdateReportRequest{
 				ID:      req.ID,
 				Status:  systemUpdateStatusFailed,
 				Summary: "Desktop app update failed",
@@ -410,26 +548,31 @@ func (s *DesktopService) executeSystemUpdateRequest(ctx context.Context, origin 
 			})
 			return
 		}
-		status := systemUpdateStatusCompleted
 		if launched {
-			status = systemUpdateStatusRunning
+			s.reportSystemUpdateBestEffort(ctx, origin, SystemUpdateReportRequest{
+				ID:      req.ID,
+				Status:  systemUpdateStatusRunning,
+				Summary: summary,
+			})
+			return
 		}
-		s.reportSystemUpdateBestEffort(ctx, origin, SystemUpdateReportRequest{
+		s.reportSystemUpdateTerminal(ctx, origin, SystemUpdateReportRequest{
 			ID:      req.ID,
-			Status:  status,
+			Status:  systemUpdateStatusCompleted,
 			Summary: summary,
 		})
 
 	case systemUpdateActionAll:
-		s.executeUpdateAll(ctx, origin, req)
+		s.executeUpdateAll(ctx, origin, req, stopHeartbeat)
 	}
 }
 
-func (s *DesktopService) executeUpdateAll(ctx context.Context, origin *url.URL, req *SystemUpdateRequest) {
+func (s *DesktopService) executeUpdateAll(ctx context.Context, origin *url.URL, req *SystemUpdateRequest, stopHeartbeat func()) {
 	// Step 1/3: VM Runtime.
 	_, vmSummary, err := s.runVMRuntimeUpdateStep(ctx)
 	if err != nil {
-		s.reportSystemUpdateBestEffort(ctx, origin, SystemUpdateReportRequest{
+		stopHeartbeat()
+		s.reportSystemUpdateTerminal(ctx, origin, SystemUpdateReportRequest{
 			ID:      req.ID,
 			Status:  systemUpdateStatusFailed,
 			Summary: "VM runtime update failed",
@@ -446,7 +589,8 @@ func (s *DesktopService) executeUpdateAll(ctx context.Context, origin *url.URL, 
 	// Step 2/3: Aerial Core (strictly 1 checkpoint).
 	coreRes, _, coreSummary, err := s.runCorePinUpdateStep(ctx)
 	if err != nil {
-		s.reportSystemUpdateBestEffort(ctx, origin, SystemUpdateReportRequest{
+		stopHeartbeat()
+		s.reportSystemUpdateTerminal(ctx, origin, SystemUpdateReportRequest{
 			ID:      req.ID,
 			Status:  systemUpdateStatusFailed,
 			Summary: "Aerial Core update failed after VM step",
@@ -462,10 +606,23 @@ func (s *DesktopService) executeUpdateAll(ctx context.Context, origin *url.URL, 
 		PendingCheckpoints: coreRes.PendingCheckpoints,
 	})
 
-	// Step 3/3: Desktop App.
+	// Step 3/3: Desktop App (skip cleanly when self-update is unsupported on this install).
+	if !s.supportsSelfUpdate() {
+		stopHeartbeat()
+		desktopSummary := "Desktop app self-update skipped (not supported on this installation)"
+		s.reportSystemUpdateTerminal(ctx, origin, SystemUpdateReportRequest{
+			ID:                 req.ID,
+			Status:             systemUpdateStatusCompleted,
+			Summary:            formatUpdateAllSummary(vmSummary, coreSummary, desktopSummary),
+			CorePinResult:      &coreRes,
+			PendingCheckpoints: coreRes.PendingCheckpoints,
+		})
+		return
+	}
 	launched, desktopSummary, err := s.runDesktopUpdateStep(ctx, req.ID)
+	stopHeartbeat()
 	if err != nil {
-		s.reportSystemUpdateBestEffort(ctx, origin, SystemUpdateReportRequest{
+		s.reportSystemUpdateTerminal(ctx, origin, SystemUpdateReportRequest{
 			ID:                 req.ID,
 			Status:             systemUpdateStatusFailed,
 			Summary:            "Desktop app update failed after VM and Core steps",
@@ -485,7 +642,7 @@ func (s *DesktopService) executeUpdateAll(ctx context.Context, origin *url.URL, 
 		})
 		return
 	}
-	s.reportSystemUpdateBestEffort(ctx, origin, SystemUpdateReportRequest{
+	s.reportSystemUpdateTerminal(ctx, origin, SystemUpdateReportRequest{
 		ID:                 req.ID,
 		Status:             systemUpdateStatusCompleted,
 		Summary:            formatUpdateAllSummary(vmSummary, coreSummary, desktopSummary),
@@ -658,5 +815,20 @@ func (s *DesktopService) reportSystemUpdateBestEffort(ctx context.Context, origi
 	statusCode, err := s.reportSystemUpdate(reportCtx, origin, report)
 	if err != nil {
 		slog.Warn("failed to report system update progress", "request_id", report.ID, "status", report.Status, "status_code", statusCode, "error", err)
+	}
+}
+
+func (s *DesktopService) reportSystemUpdateTerminal(ctx context.Context, origin *url.URL, report SystemUpdateReportRequest) {
+	reportCtx := context.WithoutCancel(ctx)
+	statusCode, err := s.reportSystemUpdate(reportCtx, origin, report)
+	switch {
+	case err == nil && statusCode == http.StatusOK:
+		s.clearPendingReportIfID(report.ID)
+	case statusCode == http.StatusConflict || statusCode == http.StatusPreconditionFailed:
+		slog.Warn("dropping stale terminal update report after fenced response", "request_id", report.ID, "status", report.Status, "status_code", statusCode)
+		s.clearPendingReportIfID(report.ID)
+	default:
+		slog.Warn("failed to send terminal update report; will retry on next poll", "request_id", report.ID, "status", report.Status, "status_code", statusCode, "error", err)
+		s.setPendingReport(&report)
 	}
 }

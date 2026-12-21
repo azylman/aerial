@@ -38,7 +38,6 @@ type recordedQueueServer struct {
 	pendingHeaders []http.Header
 	reportHeaders  []http.Header
 	reports        []SystemUpdateReportRequest
-	events         []string
 
 	onPending func()
 	onCore    func()
@@ -131,7 +130,6 @@ func newRecordedQueueServer(t *testing.T) *recordedQueueServer {
 			}
 			qs.mu.Lock()
 			qs.corePostHits++
-			qs.events = append(qs.events, "core")
 			status := qs.coreStatus
 			res := qs.coreResult
 			cb := qs.onCore
@@ -549,6 +547,11 @@ func TestUpdateQueue_UpdateAll_StopsOnEarlierFailure(t *testing.T) {
 		fetcher := &fakeUnifiedUpdateFetcher{
 			vmInfo:   installer.VMUpdateInfo{CurrentVersion: "vm/v0.1.0", LatestVersion: "vm/v0.2.0", UpdateAvailable: true},
 			fetchErr: errors.New("vm download failed"),
+			desktopInfo: installer.DesktopUpdateInfo{
+				CurrentVersion:  "desktop/v0.1.0",
+				LatestVersion:   "desktop/v0.2.0",
+				UpdateAvailable: true,
+			},
 		}
 		svc, err := NewDesktopService(DesktopServiceConfig{
 			Driver:         &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}, wizardURL: qs.server.URL},
@@ -585,6 +588,11 @@ func TestUpdateQueue_UpdateAll_StopsOnEarlierFailure(t *testing.T) {
 		fetcher := &fakeUnifiedUpdateFetcher{
 			vmInfo:      installer.VMUpdateInfo{CurrentVersion: "vm/v0.1.0", LatestVersion: "vm/v0.2.0", UpdateAvailable: true},
 			resolvedTag: "vm/v0.2.0",
+			desktopInfo: installer.DesktopUpdateInfo{
+				CurrentVersion:  "desktop/v0.1.0",
+				LatestVersion:   "desktop/v0.2.0",
+				UpdateAvailable: true,
+			},
 		}
 		svc, err := NewDesktopService(DesktopServiceConfig{
 			Driver:         &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}, wizardURL: qs.server.URL},
@@ -946,35 +954,23 @@ func TestUpdateQueue_CoreOnlyAndHelpers(t *testing.T) {
 	assert.Contains(t, reports[0].Summary, "ccc3333")
 	assert.Contains(t, reports[0].Summary, "1 checkpoint(s) remaining")
 
-	actionCases := []struct {
-		name   string
-		action string
-		want   bool
-	}{
-		{name: "core", action: systemUpdateActionCore, want: true},
-		{name: "vm", action: systemUpdateActionVM, want: true},
-		{name: "desktop", action: systemUpdateActionDesktop, want: true},
-		{name: "all", action: systemUpdateActionAll, want: true},
-		{name: "empty", action: "", want: false},
-		{name: "arbitrary", action: "https://evil.example/run", want: false},
-	}
-	for _, tc := range actionCases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tc.want, isValidSystemUpdateAction(tc.action))
-		})
-	}
-
-	assert.Equal(t, "VM runtime is already up to date", formatVMUpdateSummary(false, "vm/v0.2.0"))
 	assert.Equal(t, "Updated VM runtime to vm/v0.2.0", formatVMUpdateSummary(true, "vm/v0.2.0"))
 	assert.Equal(t, "Updated VM runtime", formatVMUpdateSummary(true, ""))
 	assert.Equal(t, "Aerial Core is already up to date", formatCoreUpToDateSummary(""))
 	assert.Equal(t, "Aerial Core is already up to date at aaa1111", formatCoreUpToDateSummary("aaa11112222"))
 	assert.Equal(t, "Updated Aerial Core pin", formatCorePinResultSummary(CorePinUpdateResult{Updated: true}))
 	assert.Equal(t, "Aerial Core is already up to date at aaa1111", formatCorePinResultSummary(CorePinUpdateResult{Updated: false, CurrentCommit: "aaa1111"}))
-	assert.Equal(t, "Desktop app update completed", buildPendingDesktopUpdateReport(PendingDesktopUpdate{RequestID: "r1"}, "", "").Summary)
-	assert.Equal(t, "Updated Desktop app to desktop/v0.2.0", buildPendingDesktopUpdateReport(PendingDesktopUpdate{RequestID: "r1", Version: "desktop/v0.2.0"}, "", "").Summary)
-	assert.Nil(t, clonePendingDesktopUpdate(nil))
+
+	// Post-relaunch reconciliation requires running version to match target version.
+	mismatch := buildPendingDesktopUpdateReport(PendingDesktopUpdate{RequestID: "r1", Version: "desktop/v0.2.0"}, "", "desktop/v0.1.0")
+	assert.Equal(t, systemUpdateStatusFailed, mismatch.Status)
+	assert.Contains(t, mismatch.Error, "did not take effect")
+	missingTarget := buildPendingDesktopUpdateReport(PendingDesktopUpdate{RequestID: "r2"}, "", "desktop/v0.2.0")
+	assert.Equal(t, systemUpdateStatusFailed, missingTarget.Status)
+	assert.Contains(t, missingTarget.Error, "did not record a target version")
+	prefixedMatch := buildPendingDesktopUpdateReport(PendingDesktopUpdate{RequestID: "r3", Version: "desktop/v0.2.0"}, "", "v0.2.0")
+	assert.Equal(t, systemUpdateStatusCompleted, prefixedMatch.Status)
+	assert.Equal(t, "Updated Desktop app to v0.2.0", prefixedMatch.Summary)
 }
 
 func TestUpdateQueue_UpdateVMAndCoreResults(t *testing.T) {
@@ -1098,7 +1094,7 @@ func TestUpdateQueue_UpdateVMAndCoreResults(t *testing.T) {
 		require.NotNil(t, svc.GetPreferences().PendingDesktopUpdate)
 	})
 
-	t.Run("update_all completes when desktop up to date and fails on desktop error", func(t *testing.T) {
+	t.Run("update_all completes when desktop up to date", func(t *testing.T) {
 		t.Parallel()
 
 		qs := newRecordedQueueServer(t)
@@ -1127,25 +1123,188 @@ func TestUpdateQueue_UpdateVMAndCoreResults(t *testing.T) {
 		assert.Equal(t, "completed", reports[2].Status)
 		assert.Contains(t, reports[2].Summary, "VM runtime is already up to date")
 		assert.Contains(t, reports[2].Summary, "Desktop app is already up to date")
+	})
 
-		// Without SelfUpdater, desktop step fails after VM and Core succeed.
-		qs2 := newRecordedQueueServer(t)
-		qs2.pendingReq = &SystemUpdateRequest{ID: "upd-all-desk-err", Action: systemUpdateActionAll, Status: "pending"}
-		svc2, err := NewDesktopService(DesktopServiceConfig{
-			Driver:         &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}, wizardURL: qs2.server.URL},
+	t.Run("update_all skips unsupported desktop, fails on real desktop error, and standalone update_desktop still fails", func(t *testing.T) {
+		t.Parallel()
+
+		fetcher := &fakeUnifiedUpdateFetcher{
+			vmInfo:      installer.VMUpdateInfo{CurrentVersion: "vm/v0.2.0", LatestVersion: "vm/v0.2.0", UpdateAvailable: false},
+			desktopInfo: installer.DesktopUpdateInfo{CurrentVersion: "desktop/v0.2.0", LatestVersion: "desktop/v0.2.0", UpdateAvailable: false},
+		}
+
+		// When self-update is unsupported, update_all skips the desktop step and reports completed.
+		qsSkip := newRecordedQueueServer(t)
+		qsSkip.pendingReq = &SystemUpdateRequest{ID: "upd-all-skip", Action: systemUpdateActionAll, Status: "pending"}
+		svcSkip, err := NewDesktopService(DesktopServiceConfig{
+			Driver:         &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}, wizardURL: qsSkip.server.URL},
 			Fetcher:        fetcher,
-			HTTPClient:     qs2.server.Client(),
+			HTTPClient:     qsSkip.server.Client(),
 			PrefsStore:     &hookPrefsStore{},
 			DesktopVersion: "desktop/v0.2.0",
 			ReleaseVersion: "latest",
 			ImageDir:       t.TempDir(),
 		})
 		require.NoError(t, err)
-		svc2.pollUpdateQueueOnce(t.Context())
-		reports2 := qs2.snapshotReports()
-		require.Len(t, reports2, 3)
-		assert.Equal(t, "failed", reports2[2].Status)
-		assert.Contains(t, reports2[2].Error, "not supported")
+		svcSkip.pollUpdateQueueOnce(t.Context())
+		reportsSkip := qsSkip.snapshotReports()
+		require.Len(t, reportsSkip, 3)
+		assert.Equal(t, "completed", reportsSkip[2].Status)
+		assert.Contains(t, reportsSkip[2].Summary, "skipped (not supported")
+
+		// Real desktop update failure inside update_all still reports failed.
+		root := t.TempDir()
+		appDir := filepath.Join(root, "Aerial.app")
+		require.NoError(t, os.MkdirAll(appDir, 0o755))
+		qsRealErr := newRecordedQueueServer(t)
+		qsRealErr.pendingReq = &SystemUpdateRequest{ID: "upd-all-sign-err", Action: systemUpdateActionAll, Status: "pending"}
+		svcRealErr, err := NewDesktopService(DesktopServiceConfig{
+			Driver: &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}, wizardURL: qsRealErr.server.URL},
+			Fetcher: &fakeUnifiedUpdateFetcher{
+				vmInfo:      installer.VMUpdateInfo{CurrentVersion: "vm/v0.2.0", LatestVersion: "vm/v0.2.0", UpdateAvailable: false},
+				desktopInfo: installer.DesktopUpdateInfo{CurrentVersion: "desktop/v0.1.0", LatestVersion: "desktop/v0.2.0", UpdateAvailable: true},
+			},
+			HTTPClient:     qsRealErr.server.Client(),
+			PrefsStore:     &hookPrefsStore{},
+			SelfUpdater:    &fakeSelfUpdater{createStage: true, signErr: errors.New("codesign failed")},
+			AppBundlePath:  appDir,
+			DesktopVersion: "desktop/v0.1.0",
+			ReleaseVersion: "latest",
+			ImageDir:       t.TempDir(),
+		})
+		require.NoError(t, err)
+		svcRealErr.SetForceQuitter(func() {})
+		svcRealErr.pollUpdateQueueOnce(t.Context())
+		reportsRealErr := qsRealErr.snapshotReports()
+		require.Len(t, reportsRealErr, 3)
+		assert.Equal(t, "failed", reportsRealErr[2].Status)
+		assert.Contains(t, reportsRealErr[2].Error, "codesign failed")
+
+		// Standalone update_desktop still fails when self-update is unsupported.
+		qsDesk := newRecordedQueueServer(t)
+		qsDesk.pendingReq = &SystemUpdateRequest{ID: "upd-desk-unsupported", Action: systemUpdateActionDesktop, Status: "pending"}
+		svcDesk, err := NewDesktopService(DesktopServiceConfig{
+			Driver:         &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}, wizardURL: qsDesk.server.URL},
+			HTTPClient:     qsDesk.server.Client(),
+			PrefsStore:     &hookPrefsStore{},
+			DesktopVersion: "desktop/v0.2.0",
+		})
+		require.NoError(t, err)
+		svcDesk.pollUpdateQueueOnce(t.Context())
+		reportsDesk := qsDesk.snapshotReports()
+		require.Len(t, reportsDesk, 1)
+		assert.Equal(t, "failed", reportsDesk[0].Status)
+		assert.Contains(t, reportsDesk[0].Error, "not supported")
+	})
+
+	t.Run("retries unsent terminal report before fetching new work without rerunning update", func(t *testing.T) {
+		t.Parallel()
+
+		qs := newRecordedQueueServer(t)
+		qs.pendingReq = &SystemUpdateRequest{ID: "upd-core-retry", Action: systemUpdateActionCore, Status: "pending"}
+		qs.reportStatus = http.StatusBadGateway
+		svc, err := NewDesktopService(DesktopServiceConfig{
+			Driver:     &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}, wizardURL: qs.server.URL},
+			HTTPClient: qs.server.Client(),
+		})
+		require.NoError(t, err)
+
+		// First poll executes Core update once; terminal report gets 502 and is queued for retry.
+		svc.pollUpdateQueueOnce(t.Context())
+		qs.mu.Lock()
+		assert.Equal(t, 1, qs.corePostHits)
+		assert.Equal(t, 1, qs.pendingHits)
+		qs.mu.Unlock()
+		require.NotNil(t, svc.getPendingReport())
+
+		// While report still fails with 502, poller retries report and does NOT fetch new work or rerun Core.
+		svc.pollUpdateQueueOnce(t.Context())
+		qs.mu.Lock()
+		assert.Equal(t, 1, qs.corePostHits)
+		assert.Equal(t, 1, qs.pendingHits)
+		qs.mu.Unlock()
+		assert.Len(t, qs.snapshotReports(), 2)
+		require.NotNil(t, svc.getPendingReport())
+
+		// Once setup-wizard recovers (200 OK), poller flushes report, clears retry state, and resumes polling.
+		qs.mu.Lock()
+		qs.reportStatus = http.StatusOK
+		qs.pendingReq = nil
+		qs.mu.Unlock()
+		svc.pollUpdateQueueOnce(t.Context())
+		assert.Nil(t, svc.getPendingReport())
+		qs.mu.Lock()
+		assert.Equal(t, 1, qs.corePostHits)
+		assert.Equal(t, 2, qs.pendingHits)
+		qs.mu.Unlock()
+		reports := qs.snapshotReports()
+		require.Len(t, reports, 3)
+		assert.Equal(t, "completed", reports[2].Status)
+		require.NotNil(t, reports[2].CorePinResult)
+		assert.Equal(t, 1, reports[2].PendingCheckpoints)
+	})
+
+	t.Run("renews lease and host heartbeat while update step executes", func(t *testing.T) {
+		t.Parallel()
+
+		qs := newRecordedQueueServer(t)
+		qs.pendingReq = &SystemUpdateRequest{ID: "upd-hb-1", Action: systemUpdateActionVM, Status: "pending"}
+
+		hbSeen := make(chan struct{}, 1)
+		qs.onReport = func(r SystemUpdateReportRequest) {
+			if r.Status == systemUpdateStatusRunning && r.Summary == "" {
+				select {
+				case hbSeen <- struct{}{}:
+				default:
+				}
+			}
+		}
+
+		fetchDone := make(chan struct{})
+		releaseFetch := make(chan struct{})
+		fetcher := &fakeUnifiedUpdateFetcher{
+			vmInfo:      installer.VMUpdateInfo{CurrentVersion: "vm/v0.1.0", LatestVersion: "vm/v0.2.0", UpdateAvailable: true},
+			resolvedTag: "vm/v0.2.0",
+			onFetch: func() {
+				close(fetchDone)
+				<-releaseFetch
+			},
+		}
+		svc, err := NewDesktopService(DesktopServiceConfig{
+			Driver:                       &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}, wizardURL: qs.server.URL},
+			Fetcher:                      fetcher,
+			HTTPClient:                   qs.server.Client(),
+			ReleaseVersion:               "latest",
+			ImageDir:                     t.TempDir(),
+			UpdateQueueHeartbeatInterval: 15 * time.Millisecond,
+		})
+		require.NoError(t, err)
+
+		pollDone := make(chan struct{})
+		go func() {
+			defer close(pollDone)
+			svc.pollUpdateQueueOnce(t.Context())
+		}()
+
+		<-fetchDone
+		select {
+		case <-hbSeen:
+		case <-time.After(2 * time.Second):
+			require.Fail(t, "timed out waiting for lease-renewal heartbeat during update execution")
+		}
+		// Host heartbeat also ran via /pending while executing.
+		require.Eventually(t, func() bool {
+			qs.mu.Lock()
+			defer qs.mu.Unlock()
+			return qs.pendingHits >= 2
+		}, 2*time.Second, 10*time.Millisecond)
+
+		close(releaseFetch)
+		<-pollDone
+
+		reports := qs.snapshotReports()
+		require.NotEmpty(t, reports)
+		assert.Equal(t, "completed", reports[len(reports)-1].Status)
 	})
 
 	t.Run("defends against disallowed claimed action, empty request ID, and 409 conflict", func(t *testing.T) {

@@ -134,52 +134,54 @@ type ServiceSnapshot struct {
 
 // DesktopServiceConfig configures a DesktopService instance.
 type DesktopServiceConfig struct {
-	Driver                  vm.VMDriver
-	Fetcher                 ImageFetcher
-	HTTPClient              *http.Client
-	Emitter                 EventEmitter
-	OpenBrowser             BrowserOpener
-	Quitter                 func()
-	Hider                   func()
-	SettingsShower          func()
-	OnboardingShower        func()
-	PrefsStore              PrefsStore
-	LaunchAgent             LaunchAgentManager
-	SleepInhibitor          SleepInhibitor
-	SelfUpdater             SelfUpdater
-	AppBundlePath           string
-	SelfUpdateErrorPath     string
-	DefaultKeepAwakeOnPower func() bool
-	HostResourceDetector    func() vm.HostResources
-	DesktopVersion          string
-	ReleaseVersion          string
-	ImageDir                string
-	LogDir                  string
-	ConsoleURL              string
-	InitialProfile          ResourceProfile
-	DisableResourceProfile  bool
-	UpdateQueuePollInterval time.Duration
+	Driver                       vm.VMDriver
+	Fetcher                      ImageFetcher
+	HTTPClient                   *http.Client
+	Emitter                      EventEmitter
+	OpenBrowser                  BrowserOpener
+	Quitter                      func()
+	Hider                        func()
+	SettingsShower               func()
+	OnboardingShower             func()
+	PrefsStore                   PrefsStore
+	LaunchAgent                  LaunchAgentManager
+	SleepInhibitor               SleepInhibitor
+	SelfUpdater                  SelfUpdater
+	AppBundlePath                string
+	SelfUpdateErrorPath          string
+	DefaultKeepAwakeOnPower      func() bool
+	HostResourceDetector         func() vm.HostResources
+	DesktopVersion               string
+	ReleaseVersion               string
+	ImageDir                     string
+	LogDir                       string
+	ConsoleURL                   string
+	InitialProfile               ResourceProfile
+	DisableResourceProfile       bool
+	UpdateQueuePollInterval      time.Duration
+	UpdateQueueHeartbeatInterval time.Duration
 }
 
 // DesktopService coordinates the local VM lifecycle, image downloads, and tray UI events.
 type DesktopService struct {
-	driver                  vm.VMDriver
-	fetcher                 ImageFetcher
-	httpClient              *http.Client
-	prefsStore              PrefsStore
-	launchAgent             LaunchAgentManager
-	sleepInhibitor          SleepInhibitor
-	selfUpdater             SelfUpdater
-	appBundlePath           string
-	selfUpdateErrorPath     string
-	desktopVersion          string
-	releaseVersion          string
-	imageDir                string
-	logDir                  string
-	consoleURL              string
-	supportsResourceProfile bool
-	resourceLimits          vm.ResourceLimits
-	updateQueuePollInterval time.Duration
+	driver                       vm.VMDriver
+	fetcher                      ImageFetcher
+	httpClient                   *http.Client
+	prefsStore                   PrefsStore
+	launchAgent                  LaunchAgentManager
+	sleepInhibitor               SleepInhibitor
+	selfUpdater                  SelfUpdater
+	appBundlePath                string
+	selfUpdateErrorPath          string
+	desktopVersion               string
+	releaseVersion               string
+	imageDir                     string
+	logDir                       string
+	consoleURL                   string
+	supportsResourceProfile      bool
+	resourceLimits               vm.ResourceLimits
+	updateQueuePollInterval      time.Duration
+	updateQueueHeartbeatInterval time.Duration
 
 	mu                  sync.RWMutex
 	emitter             EventEmitter
@@ -205,6 +207,7 @@ type DesktopService struct {
 	partIndex           int
 	partCount           int
 	selfUpdateLaunched  bool
+	pendingReport       *SystemUpdateReportRequest
 
 	pollMu             sync.Mutex
 	pollCancel         context.CancelFunc
@@ -290,34 +293,35 @@ func NewDesktopService(cfg DesktopServiceConfig) (*DesktopService, error) {
 		}
 	}
 	svc := &DesktopService{
-		driver:                  cfg.Driver,
-		fetcher:                 cfg.Fetcher,
-		httpClient:              httpClient,
-		prefsStore:              cfg.PrefsStore,
-		launchAgent:             cfg.LaunchAgent,
-		sleepInhibitor:          cfg.SleepInhibitor,
-		selfUpdater:             cfg.SelfUpdater,
-		appBundlePath:           strings.TrimSpace(cfg.AppBundlePath),
-		selfUpdateErrorPath:     strings.TrimSpace(cfg.SelfUpdateErrorPath),
-		emitter:                 cfg.Emitter,
-		openBrowser:             cfg.OpenBrowser,
-		quitter:                 cfg.Quitter,
-		hider:                   cfg.Hider,
-		settingsShower:          cfg.SettingsShower,
-		onboardingShower:        cfg.OnboardingShower,
-		desktopVersion:          strings.TrimSpace(cfg.DesktopVersion),
-		releaseVersion:          strings.TrimSpace(cfg.ReleaseVersion),
-		imageDir:                strings.TrimSpace(cfg.ImageDir),
-		logDir:                  strings.TrimSpace(cfg.LogDir),
-		consoleURL:              consoleURL,
-		supportsResourceProfile: !cfg.DisableResourceProfile,
-		resourceLimits:          resourceLimits,
-		updateQueuePollInterval: cfg.UpdateQueuePollInterval,
-		profile:                 profile,
-		prefs:                   initialPrefs,
-		lastSnapshotRepoURL:     initialPrefs.ConfigRepoURL,
-		vmCfg:                   vmCfg,
-		lastStatus:              vm.VMStatus{State: vm.VMStateNotInstalled},
+		driver:                       cfg.Driver,
+		fetcher:                      cfg.Fetcher,
+		httpClient:                   httpClient,
+		prefsStore:                   cfg.PrefsStore,
+		launchAgent:                  cfg.LaunchAgent,
+		sleepInhibitor:               cfg.SleepInhibitor,
+		selfUpdater:                  cfg.SelfUpdater,
+		appBundlePath:                strings.TrimSpace(cfg.AppBundlePath),
+		selfUpdateErrorPath:          strings.TrimSpace(cfg.SelfUpdateErrorPath),
+		emitter:                      cfg.Emitter,
+		openBrowser:                  cfg.OpenBrowser,
+		quitter:                      cfg.Quitter,
+		hider:                        cfg.Hider,
+		settingsShower:               cfg.SettingsShower,
+		onboardingShower:             cfg.OnboardingShower,
+		desktopVersion:               strings.TrimSpace(cfg.DesktopVersion),
+		releaseVersion:               strings.TrimSpace(cfg.ReleaseVersion),
+		imageDir:                     strings.TrimSpace(cfg.ImageDir),
+		logDir:                       strings.TrimSpace(cfg.LogDir),
+		consoleURL:                   consoleURL,
+		supportsResourceProfile:      !cfg.DisableResourceProfile,
+		resourceLimits:               resourceLimits,
+		updateQueuePollInterval:      cfg.UpdateQueuePollInterval,
+		updateQueueHeartbeatInterval: cfg.UpdateQueueHeartbeatInterval,
+		profile:                      profile,
+		prefs:                        initialPrefs,
+		lastSnapshotRepoURL:          initialPrefs.ConfigRepoURL,
+		vmCfg:                        vmCfg,
+		lastStatus:                   vm.VMStatus{State: vm.VMStateNotInstalled},
 	}
 	if sr, ok := cfg.Fetcher.(stageReporter); ok {
 		sr.SetStageFunc(svc.handleFetchStage)
