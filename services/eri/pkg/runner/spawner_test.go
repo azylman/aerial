@@ -250,6 +250,7 @@ func TestResolveHarnessBin(t *testing.T) {
 			assert.Equal(t, tc.wantPath, got)
 		})
 	}
+	assert.Equal(t, "/custom/muse", ResolveHarnessBin("/custom/muse"))
 }
 
 // retrySpawnStep scripts one spawnOnceFn attempt: delegate to the real spawnOnce, fail with err

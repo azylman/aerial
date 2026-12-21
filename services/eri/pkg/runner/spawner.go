@@ -145,6 +145,12 @@ const (
 	defaultHarnessDir = "/opt"
 )
 
+// ResolveHarnessBin resolves a bare harness binary name via PATH first, falling back to
+// /opt/harness-<bin>/bin/<bin> when that OCI ImageVolume binary is mounted and executable.
+func ResolveHarnessBin(bin string) string {
+	return resolveHarnessBin(bin, defaultHarnessDir, exec.LookPath, os.Stat)
+}
+
 func resolveHarnessBin(bin, harnessDir string, lookPath func(string) (string, error), stat func(string) (os.FileInfo, error)) string {
 	if bin == "" || filepath.IsAbs(bin) || strings.Contains(bin, "/") {
 		return bin
