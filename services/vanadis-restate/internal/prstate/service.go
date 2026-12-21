@@ -327,6 +327,20 @@ func (s *PRObjectService) mutateCheckEvent(ctx restate.ObjectContext, ev PREvent
 	}
 	before := adoptCheckHead(st, ev)
 	noteCheckHeadRecovered(ctx, st, before.head, strings.TrimSpace(ev.HeadSHA))
+	if s.facts != nil {
+		syncFact := prwire.PRLifecycleEvent{
+			Event:    "synchronized",
+			Repo:     st.Repo,
+			PRNumber: st.PRNumber,
+			HeadSHA:  strings.TrimSpace(ev.HeadSHA),
+			Branch:   strings.TrimSpace(st.Branch),
+			Title:    strings.TrimSpace(st.Title),
+			TargetID: strings.TrimSpace(st.TargetID),
+		}
+		facts := make([]prwire.PRLifecycleEvent, 0, len(ev.Facts)+1)
+		facts = append(facts, syncFact)
+		ev.Facts = append(facts, ev.Facts...)
+	}
 	return s.commitCheckEvent(ctx, st, ev, before, mutate)
 }
 
