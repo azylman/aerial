@@ -63,7 +63,7 @@ var (
 	FormatCIFailurePrompt                 = prompt.FormatCIFailurePrompt
 	FormatAdditionalCIFailurePrompt       = prompt.FormatAdditionalCIFailurePrompt
 	FormatCIRemediationResumePrompt       = prompt.FormatCIRemediationResumePrompt
-	FormatInlineCapRemediationPrompt      = prompt.FormatInlineCapRemediationPrompt
+	FormatInlineCapRemediationPromptParts = prompt.FormatInlineCapRemediationPromptParts
 	FormatNoPRResumePrompt                = prompt.FormatNoPRResumePrompt
 	FormatActionResumePrompt              = prompt.FormatActionResumePrompt
 	FormatConflictPrompt                  = prompt.FormatConflictPrompt
@@ -426,6 +426,16 @@ func (e *Executor) DispatchWakePromptKeyed(ctx context.Context, threadID, wakePr
 		return nil
 	}
 	return e.EriClient.PromptKeyed(ctx, threadID, wakePrompt, idempotencyKey)
+}
+
+// DispatchWakePromptKeyedWithContext dispatches a concise wake prompt to a
+// Discord thread with separate prompt_context (excluded from entity matching)
+// and an explicit occurrence-scoped idempotency key.
+func (e *Executor) DispatchWakePromptKeyedWithContext(ctx context.Context, threadID, wakePrompt, promptContext, idempotencyKey string) error {
+	if e == nil || e.EriClient == nil {
+		return nil
+	}
+	return e.EriClient.PromptKeyedWithContext(ctx, threadID, wakePrompt, strings.TrimSpace(promptContext), idempotencyKey)
 }
 
 // DispatchSilentWakePrompt wakes a thread via Eri's DispatchSession so the turn runs

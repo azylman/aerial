@@ -84,6 +84,14 @@ func (m *mockEriClient) PromptKeyed(ctx context.Context, threadID, prompt, idemp
 	return err
 }
 
+func (m *mockEriClient) PromptKeyedWithContext(ctx context.Context, threadID, prompt, promptContext, idempotencyKey string) error {
+	err := m.Client.PromptKeyedWithContext(ctx, threadID, prompt, promptContext, idempotencyKey)
+	if m.promptFn != nil {
+		return m.promptFn(ctx, threadID, prompt)
+	}
+	return err
+}
+
 func (m *mockEriClient) UpsertCard(ctx context.Context, cardKey string, req cardwire.UpsertCardRequest) (string, error) {
 	id, err := m.Client.UpsertCard(ctx, cardKey, req)
 	if m.widgetFn != nil && m.LastWidget != nil {

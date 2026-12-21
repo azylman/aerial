@@ -113,6 +113,27 @@ func TestExecutorEriDelegation(t *testing.T) {
 	}
 }
 
+func TestExecutorDispatchWakePromptKeyedWithContext(t *testing.T) {
+	t.Parallel()
+
+	t.Run("nil client is a noop", func(t *testing.T) {
+		t.Parallel()
+		exec := NewExecutor("", nil, nil, "", "example-owner", nil)
+		assert.NoError(t, exec.DispatchWakePromptKeyedWithContext(context.Background(), "th1", "summary", "details", "k1"))
+	})
+
+	t.Run("delegates separately to PromptKeyedWithContext", func(t *testing.T) {
+		t.Parallel()
+		eri := &eritest.Client{}
+		exec := NewExecutor("", eri, nil, "", "example-owner", nil)
+		require.NoError(t, exec.DispatchWakePromptKeyedWithContext(context.Background(), "th1", "summary", "  details  ", "k1"))
+		assert.Equal(t, "th1", eri.LastThreadID)
+		assert.Equal(t, "summary", eri.LastPrompt)
+		assert.Equal(t, "details", eri.LastPromptContext)
+		assert.Equal(t, "k1", eri.LastPromptKey)
+	})
+}
+
 func TestExecutorFormatChunkPrompt(t *testing.T) {
 	t.Parallel()
 	build := model.VanadisBuild{ID: "b1", Title: "Build 1", Objective: "Make everything awesome", ThreadID: "th-1"}
