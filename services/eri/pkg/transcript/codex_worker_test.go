@@ -10,6 +10,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/azylman/aerial/pkg/transcriptwire"
 )
 
 func TestExtractCodexSessionID_TableDriven(t *testing.T) {
@@ -295,6 +297,70 @@ func TestExtractOutputText_TableDriven(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			assert.Equal(t, tc.want, extractOutputText(tc.raw, tc.fallback), "extractOutputText(%s, %q)", string(tc.raw), tc.fallback)
+		})
+	}
+}
+
+func TestParseCodexToolCall_NonJSONStringArgsRoundTrip(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		payload  string
+		wantArgs string
+	}{
+		{
+			name:     "custom_tool_call raw command starting with c",
+			payload:  `{"type":"custom_tool_call","call_id":"ct_1","name":"shell","input":"cat /etc/hosts"}`,
+			wantArgs: `"cat /etc/hosts"`,
+		},
+		{
+			name:     "function_call non-JSON arguments string",
+			payload:  `{"type":"function_call","call_id":"fn_1","name":"exec","arguments":"curl https://example.com"}`,
+			wantArgs: `"curl https://example.com"`,
+		},
+		{
+			name:     "local_shell_call raw command string in arguments",
+			payload:  `{"type":"local_shell_call","call_id":"sh_raw","arguments":"cd /tmp && ls"}`,
+			wantArgs: `"cd /tmp && ls"`,
+		},
+		{
+			name:     "function_call JSON-encoded object string unwraps cleanly",
+			payload:  `{"type":"function_call","call_id":"fn_json","name":"exec","arguments":"{\"command\":\"ls\"}"}`,
+			wantArgs: `{"command":"ls"}`,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			st := &transcriptScanState{firstParsedStep: -1, maxStepIndex: -1}
+			handled := st.parseCodexEntry(codexLineEnvelope{
+				Type:    "response_item",
+				Payload: json.RawMessage(tc.payload),
+			})
+			require.True(t, handled)
+			require.Len(t, st.parsedSteps, 1)
+			require.Len(t, st.parsedSteps[0].ToolCalls, 1)
+			gotArgs := st.parsedSteps[0].ToolCalls[0].Args
+			assert.True(t, json.Valid(gotArgs), "parsed args must be valid JSON: %s", string(gotArgs))
+			assert.JSONEq(t, tc.wantArgs, string(gotArgs))
+
+			wireSteps := convertRawStepsToWire(st.parsedSteps, -1, 0, 0)
+			require.Len(t, wireSteps, 1)
+			batch := transcriptwire.TranscriptStepBatch{
+				Stack:     "aerial",
+				SessionID: "codex-sess",
+				Engine:    EngineCodex,
+				Steps:     wireSteps,
+			}
+			encoded, err := json.Marshal(batch)
+			require.NoError(t, err, "TranscriptStepBatch marshal failed")
+
+			var decoded transcriptwire.TranscriptStepBatch
+			require.NoError(t, json.Unmarshal(encoded, &decoded), "TranscriptStepBatch unmarshal failed")
+			require.Len(t, decoded.Steps, 1)
+			require.Len(t, decoded.Steps[0].ToolCalls, 1)
+			assert.JSONEq(t, tc.wantArgs, string(decoded.Steps[0].ToolCalls[0].Args))
 		})
 	}
 }

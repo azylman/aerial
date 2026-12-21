@@ -836,9 +836,10 @@ func parseCodexToolCall(payload codexPayload, ts string, st *transcriptScanState
 	}
 
 	var strArgs string
-	if json.Unmarshal(args, &strArgs) == nil {
+	if json.Unmarshal(args, &strArgs) == nil && json.Valid([]byte(strArgs)) {
 		args = json.RawMessage(strArgs)
 	}
+	args = normalizeRawJSON(args)
 	raw := rawTranscriptStep{
 		StepIndex: st.maxStepIndex + 1,
 		Source:    sourceModel,
