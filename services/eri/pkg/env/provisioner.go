@@ -403,14 +403,14 @@ func parseCodexAuthRefresh(data []byte) (time.Time, bool) {
 	return t, true
 }
 
-func writeCodexAuthAtomic(dstPath string, data []byte) error {
+func writeAuthFileAtomic(dstPath string, data []byte) error {
 	dir := filepath.Dir(dstPath)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return oops.In(errDomain).Wrapf(err, "create codex auth dir %s", dir)
+		return oops.In(errDomain).Wrapf(err, "create auth dir %s", dir)
 	}
-	tmpFile, err := os.CreateTemp(dir, ".auth.json.tmp-*")
+	tmpFile, err := os.CreateTemp(dir, ".auth.tmp-*")
 	if err != nil {
-		return oops.In(errDomain).Wrapf(err, "create temp codex auth in %s", dir)
+		return oops.In(errDomain).Wrapf(err, "create temp auth file in %s", dir)
 	}
 	tmpPath := tmpFile.Name()
 	cleanupTmp := true
@@ -420,16 +420,16 @@ func writeCodexAuthAtomic(dstPath string, data []byte) error {
 		}
 	}()
 	if err := tmpFile.Chmod(0o600); err != nil {
-		return errors.Join(oops.In(errDomain).Wrapf(err, "chmod temp codex auth"), tmpFile.Close())
+		return errors.Join(oops.In(errDomain).Wrapf(err, "chmod temp auth file"), tmpFile.Close())
 	}
 	if _, err := tmpFile.Write(data); err != nil {
-		return errors.Join(oops.In(errDomain).Wrapf(err, "write temp codex auth"), tmpFile.Close())
+		return errors.Join(oops.In(errDomain).Wrapf(err, "write temp auth file"), tmpFile.Close())
 	}
 	if err := tmpFile.Close(); err != nil {
-		return oops.In(errDomain).Wrapf(err, "close temp codex auth")
+		return oops.In(errDomain).Wrapf(err, "close temp auth file")
 	}
 	if err := os.Rename(tmpPath, dstPath); err != nil {
-		return oops.In(errDomain).Wrapf(err, "rename promoted codex auth to %s", dstPath)
+		return oops.In(errDomain).Wrapf(err, "rename promoted auth file to %s", dstPath)
 	}
 	cleanupTmp = false
 	return nil
@@ -441,7 +441,7 @@ func PromoteNewerCodexAuth(canonicalAuthPath string, candidatePaths ...string) e
 	return promoteNewerCodexAuth(canonicalAuthPath, candidatePaths...)
 }
 
-func promoteNewerAuthFile(canonicalPath string, parseVersion func([]byte) (int64, bool), candidatePaths ...string) error {
+func promoteNewerAuthFile(canonicalPath string, parseVersion func([]byte) (int64, bool), candidatePaths ...string) (bool, error) {
 	cleanCanonical := filepath.Clean(canonicalPath)
 
 	var canonicalVer int64
@@ -482,19 +482,23 @@ func promoteNewerAuthFile(canonicalPath string, parseVersion func([]byte) (int64
 		}
 	}
 	if !hasBest {
-		return nil
+		return false, nil
 	}
-	return writeCodexAuthAtomic(cleanCanonical, bestData)
+	if err := writeAuthFileAtomic(cleanCanonical, bestData); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func promoteNewerCodexAuth(canonicalAuthPath string, candidatePaths ...string) error {
-	return promoteNewerAuthFile(canonicalAuthPath, func(data []byte) (int64, bool) {
+	_, err := promoteNewerAuthFile(canonicalAuthPath, func(data []byte) (int64, bool) {
 		t, ok := parseCodexAuthRefresh(data)
 		if !ok {
 			return 0, false
 		}
 		return t.UnixNano(), true
 	}, candidatePaths...)
+	return err
 }
 
 func (p *Provisioner) provisionCodexAuthState() error {
@@ -567,7 +571,7 @@ func parseClaudeCredentialsExpiry(data []byte) (int64, bool) {
 	return doc.ClaudeAiOauth.ExpiresAt, true
 }
 
-func promoteNewerClaudeCredentials(canonicalPath string, candidatePaths ...string) error {
+func promoteNewerClaudeCredentials(canonicalPath string, candidatePaths ...string) (bool, error) {
 	return promoteNewerAuthFile(canonicalPath, func(data []byte) (int64, bool) {
 		exp, ok := parseClaudeCredentialsExpiry(data)
 		if !ok || exp <= 0 {
@@ -581,13 +585,64 @@ func (p *Provisioner) symlinkClaudeCredentialsToRuntimes(destPath string) {
 	p.symlinkAuthFileToRuntimes(destPath, ".claude", ".credentials.json")
 }
 
+func (p *Provisioner) claudeCandidatePaths() []string {
+	candidates := []string{filepath.Join(p.homeDir, ".claude", ".credentials.json")}
+	if p.dataDir != "" {
+		for _, target := range allRuntimeTargets {
+			candidates = append(candidates, filepath.Join(p.runtimeHomeDir(target), ".claude", ".credentials.json"))
+		}
+	}
+	return candidates
+}
+
+// SyncRefreshedClaudeCredentials promotes any runtime .credentials.json that was
+// replaced by a newer atomic rename into the persistent canonical store and
+// re-links all runtime directories to share that single file.
+func (p *Provisioner) SyncRefreshedClaudeCredentials() error {
+	if p == nil || p.homeDir == "" || p.dataDir == "" {
+		return nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !strings.HasPrefix(p.claudeAuthJSON, "{") {
+		return nil
+	}
+	if _, ok := parseClaudeCredentialsExpiry([]byte(p.claudeAuthJSON)); !ok {
+		return nil
+	}
+	canonicalDir := p.resolveCanonicalDir("claude", ".claude")
+	destPath := filepath.Join(canonicalDir, ".credentials.json")
+	candidates := p.claudeCandidatePaths()
+	promoted, err := promoteNewerClaudeCredentials(destPath, candidates...)
+	if err != nil {
+		return err
+	}
+	diverged := promoted
+	if !diverged {
+		cleanDest := filepath.Clean(destPath)
+		for _, cand := range candidates {
+			if filepath.Clean(cand) == cleanDest {
+				continue
+			}
+			if fi, lErr := os.Lstat(cand); lErr == nil && fi.Mode().IsRegular() {
+				diverged = true
+				break
+			}
+		}
+	}
+	if diverged {
+		p.symlinkClaudeCredentialsToRuntimes(destPath)
+	}
+	return nil
+}
+
 func (p *Provisioner) provisionClaudeAuthState() error {
 	if p == nil || p.homeDir == "" {
 		return nil
 	}
 	p.mu.Lock()
+	defer p.mu.Unlock()
 	raw := p.claudeAuthJSON
-	p.mu.Unlock()
 	if !strings.HasPrefix(raw, "{") {
 		return nil
 	}
@@ -596,13 +651,7 @@ func (p *Provisioner) provisionClaudeAuthState() error {
 	}
 	canonicalDir := p.resolveCanonicalDir("claude", ".claude")
 	destPath := filepath.Join(canonicalDir, ".credentials.json")
-	candidates := []string{filepath.Join(p.homeDir, ".claude", ".credentials.json")}
-	if p.dataDir != "" {
-		for _, target := range allRuntimeTargets {
-			candidates = append(candidates, filepath.Join(p.runtimeHomeDir(target), ".claude", ".credentials.json"))
-		}
-	}
-	if err := promoteNewerClaudeCredentials(destPath, candidates...); err != nil {
+	if _, err := promoteNewerClaudeCredentials(destPath, p.claudeCandidatePaths()...); err != nil {
 		return err
 	}
 	seedSHAPath := filepath.Join(canonicalDir, ".credentials.seed-sha256")

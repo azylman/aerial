@@ -382,7 +382,6 @@ type session struct {
 	mu            sync.Mutex
 	view          SessionView
 	persisting    bool
-	claudeToken   string
 	submittedCode string
 	outputTail    []string
 }
@@ -771,22 +770,18 @@ func (m *Manager) parseLine(sess *session, line string) {
 	if !sess.spec.NeedsCode {
 		userCode = extractUserCode(line)
 	}
-	claudeTok := ""
-	if sess.spec.Engine == engineClaude && sess.spec.TokenFile == "" {
-		claudeTok = extractClaudeToken(line)
-	}
 
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
 	if isTerminalStatus(sess.view.Status) {
 		return
 	}
-	if authURL == "" && claudeTok == "" {
+	if authURL == "" {
 		if diag := sanitizeDiagnosticLine(line, sess.submittedCode); diag != "" {
 			sess.outputTail = appendBounded(sess.outputTail, diag, maxOutputTail)
 		}
 	}
-	if authURL == "" && userCode == "" && claudeTok == "" {
+	if authURL == "" && userCode == "" {
 		return
 	}
 	changed := false
@@ -805,15 +800,12 @@ func (m *Manager) parseLine(sess *session, line string) {
 		sess.view.UserCode = userCode
 		changed = true
 	}
-	if claudeTok != "" {
-		sess.claudeToken = claudeTok
-	}
 	if changed {
 		sess.view.UpdatedAt = m.now().UTC()
 	}
 }
 
-func extractTokenFileSecret(sess *session) (string, error) {
+func extractSecret(sess *session) (string, error) {
 	raw, err := os.ReadFile(sess.spec.TokenFile)
 	if err != nil {
 		return "", oops.In(errDomain).With("engine", sess.spec.Engine).Wrapf(err, "read extracted credential file")
@@ -828,20 +820,6 @@ func extractTokenFileSecret(sess *session) (string, error) {
 		}
 	}
 	return val, nil
-}
-
-func extractSecret(sess *session) (string, error) {
-	if sess.spec.TokenFile != "" {
-		return extractTokenFileSecret(sess)
-	}
-
-	sess.mu.Lock()
-	tok := strings.TrimSpace(sess.claudeToken)
-	sess.mu.Unlock()
-	if tok == "" {
-		return "", oops.In(errDomain).With("engine", sess.spec.Engine).New("no oauth token found in cli output")
-	}
-	return tok, nil
 }
 
 func (m *Manager) markFailed(sess *session, msg string) {
@@ -1041,10 +1019,6 @@ func extractUserCode(line string) string {
 		return m[1]
 	}
 	return ""
-}
-
-func extractClaudeToken(line string) string {
-	return claudeTokenPattern.FindString(line)
 }
 
 func validateClaudeCredentialsJSON(raw string) error {

@@ -117,24 +117,52 @@ func TestProvisionClaudeAuthState(t *testing.T) {
 	require.NoError(t, os.Remove(voiceCreds))
 	writeTestFile(t, voiceCreds, `not-json`)
 
-	require.NoError(t, p.provisionClaudeAuthState())
+	require.NoError(t, p.SyncRefreshedClaudeCredentials())
 	gotAfter, err := os.ReadFile(canonical)
 	require.NoError(t, err)
 	assert.Equal(t, newerJSON, string(gotAfter))
+	// All runtimes are re-symlinked to the persistent canonical file immediately.
+	for _, target := range allRuntimeTargets {
+		rtCreds := filepath.Join(p.runtimeHomeDir(target), ".claude", ".credentials.json")
+		targetPath, linkErr := os.Readlink(rtCreds)
+		require.NoError(t, linkErr)
+		assert.Equal(t, canonical, targetPath)
+	}
 
-	// Exercise promoteNewerClaudeCredentials skip guards and empty dataDir symlink guard.
-	require.NoError(t, promoteNewerClaudeCredentials(canonical, "", canonical))
-	emptyDataP := newDisabledProvisioner(t, t.TempDir(), "")
-	emptyDataP.symlinkClaudeCredentialsToRuntimes(filepath.Join(t.TempDir(), "missing.json"))
-	p.symlinkClaudeCredentialsToRuntimes(filepath.Join(t.TempDir(), "missing.json"))
+	// Wipe /data/runtimes and re-run Sync: the refreshed token must persist
+	// when the seed secret has not changed, and a new seed secret must override it.
+	require.NoError(t, os.RemoveAll(filepath.Join(dataDir, "runtimes")))
+	require.NoError(t, p.provisionClaudeAuthState())
+	gotAfterWipe, err := os.ReadFile(canonical)
+	require.NoError(t, err)
+	assert.Equal(t, newerJSON, string(gotAfterWipe))
 
-	// Seed error when canonical directory is blocked by a regular file, and invalid JSON skip.
-	assert.False(t, func() bool { _, ok := parseClaudeCredentialsExpiry([]byte(`{bad`)); return ok }())
+	resigninJSON := `{"claudeAiOauth":{"accessToken":"sk-ant-oat01-resignin","refreshToken":"sk-ant-ort01-resignin","expiresAt":4000}}`
+	p.WithClaudeAuthJSON(resigninJSON)
+	require.NoError(t, p.provisionClaudeAuthState())
+	gotResignin, err := os.ReadFile(canonical)
+	require.NoError(t, err)
+	assert.Equal(t, resigninJSON, string(gotResignin))
+
+	// A stale regular file in a runtime is re-linked to canonical without overwriting it.
+	staleDiscord := filepath.Join(p.runtimeHomeDir(TargetDiscord), ".claude", ".credentials.json")
+	require.NoError(t, os.Remove(staleDiscord))
+	writeTestFile(t, staleDiscord, seedJSON)
+	require.NoError(t, p.SyncRefreshedClaudeCredentials())
+	linkAfter, err := os.Readlink(staleDiscord)
+	require.NoError(t, err)
+	assert.Equal(t, canonical, linkAfter)
+	gotStillFresh, err := os.ReadFile(canonical)
+	require.NoError(t, err)
+	assert.Equal(t, resigninJSON, string(gotStillFresh))
+
+	// Seed error when canonical directory is blocked by a nested directory.
 	badDir, badHome := t.TempDir(), t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(badDir, "claude", ".credentials.json", "nested"), 0o755))
 	writeTestFile(t, filepath.Join(badHome, ".claude", ".credentials.json"), refreshedJSON)
 	badP := newDisabledProvisioner(t, badHome, badDir).WithClaudeAuthJSON(seedJSON)
 	require.Error(t, badP.provisionClaudeAuthState())
+	require.Error(t, badP.SyncRefreshedClaudeCredentials())
 
 	// Sync error propagation when claude auth state fails.
 	syncErr := badP.Sync(t.Context(), newTestConfig(func(d *config.ConfigData) {

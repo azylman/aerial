@@ -654,7 +654,7 @@ func TestStartUsagePoller(t *testing.T) {
 				cur.DataDir = ephemeralHome
 				if cur.GetEngine() == config.EngineClaude {
 					t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "mock-token")
-					claudeCredsDir := filepath.Join(discordHome, ".claude", ".credentials.json")
+					claudeCredsDir := filepath.Join(ephemeralHome, "claude", ".credentials.json")
 					require.NoError(t, os.MkdirAll(claudeCredsDir, 0o755))
 				}
 				if tc.wantCodexRelAuth != "" {

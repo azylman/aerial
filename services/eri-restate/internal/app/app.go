@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -393,12 +394,13 @@ type appOptions struct {
 }
 
 type usagePollerController struct {
-	mu            sync.Mutex
-	ephemeralHome string
-	discordHome   string
-	envVars       []string
-	activeEngine  string
-	cancelActive  context.CancelFunc
+	mu              sync.Mutex
+	ephemeralHome   string
+	discordHome     string
+	envVars         []string
+	syncClaudeCreds func()
+	activeEngine    string
+	cancelActive    context.CancelFunc
 }
 
 func newUsagePollerController(ephemeralHome, discordHome string, envVars []string) *usagePollerController {
@@ -423,11 +425,12 @@ func (u *usagePollerController) Sync(ctx context.Context, cur *config.ConfigData
 	pollCtx, cancel := context.WithCancel(ctx)
 	u.activeEngine = engine
 	u.cancelActive = cancel
+	syncFn := u.syncClaudeCreds
 	u.mu.Unlock()
 	if prevCancel != nil {
 		prevCancel()
 	}
-	startUsagePoller(pollCtx, cur, u.ephemeralHome, u.discordHome, u.envVars)
+	startUsagePollerWithSync(pollCtx, cur, u.ephemeralHome, u.discordHome, u.envVars, syncFn)
 }
 
 func (u *usagePollerController) Stop() {
@@ -468,8 +471,11 @@ func (a poolReloadAdapter) MarkDirty() {
 	}
 }
 
-func startManagedUsagePoller(ctx context.Context, cur *config.ConfigData, pools agentPoolsBundle) (func(*config.ConfigData), func()) {
+func startManagedUsagePoller(ctx context.Context, cur *config.ConfigData, pools agentPoolsBundle, syncClaudeCreds ...func()) (func(*config.ConfigData), func()) {
 	ctrl := newUsagePollerController(pools.ephemeralHome, pools.discordHome, pools.poolEnv)
+	if len(syncClaudeCreds) > 0 {
+		ctrl.syncClaudeCreds = syncClaudeCreds[0]
+	}
 	ctrl.Sync(ctx, cur)
 	return func(next *config.ConfigData) {
 		ctrl.Sync(ctx, next)
@@ -509,6 +515,10 @@ func resolveEngineBin(raw, fallback string) string {
 }
 
 func startUsagePoller(ctx context.Context, cur *config.ConfigData, ephemeralHome, discordHome string, envVars []string) {
+	startUsagePollerWithSync(ctx, cur, ephemeralHome, discordHome, envVars, nil)
+}
+
+func startUsagePollerWithSync(ctx context.Context, cur *config.ConfigData, ephemeralHome, discordHome string, envVars []string, syncClaudeCreds func()) {
 	if cur == nil {
 		return
 	}
@@ -517,7 +527,18 @@ func startUsagePoller(ctx context.Context, cur *config.ConfigData, ephemeralHome
 		startUsagePollerFn(ctx, 10*time.Minute, metrics.DefaultUsageRunner(resolveEngineBin(cur.AgyBin, "agy"), ephemeralHome, envVars, false), metrics.RecordUsageJSON)
 	case config.EngineClaude:
 		claudeCredsPath := filepath.Join(discordHome, ".claude", ".credentials.json")
-		startUsagePollerFn(ctx, 10*time.Minute, metrics.DefaultClaudeUsageRunner(claudeCredsPath, os.Getenv("CLAUDE_CODE_OAUTH_TOKEN"), false), metrics.RecordClaudeUsageJSON)
+		if strings.TrimSpace(cur.DataDir) != "" {
+			claudeCredsPath = filepath.Join(cur.DataDir, "claude", ".credentials.json")
+		}
+		baseRunner := metrics.DefaultClaudeUsageRunner(claudeCredsPath, os.Getenv("CLAUDE_CODE_OAUTH_TOKEN"), false)
+		if baseRunner != nil && syncClaudeCreds != nil {
+			inner := baseRunner
+			baseRunner = func(pollCtx context.Context) ([]byte, error) {
+				syncClaudeCreds()
+				return inner(pollCtx)
+			}
+		}
+		startUsagePollerFn(ctx, 10*time.Minute, baseRunner, metrics.RecordClaudeUsageJSON)
 	case config.EngineCodex:
 		startUsagePollerFn(ctx, 10*time.Minute, metrics.DefaultCodexUsageRunner(filepath.Join(env.ResolveCodexAuthDir(cur.DataDir, discordHome), "auth.json"), false), metrics.RecordCodexUsageJSON)
 	case config.EngineMuse:
@@ -527,6 +548,71 @@ func startUsagePoller(ctx context.Context, cur *config.ConfigData, ephemeralHome
 		// payloads. Only muse runs here; every other engine keeps its
 		// existing home.
 		startUsagePollerFn(ctx, 10*time.Minute, metrics.DefaultMuseUsageRunner(resolveEngineBin(cur.MuseBin, "muse"), discordHome, envVars, false), metrics.RecordMuseUsageJSON)
+	}
+}
+
+const claudeCredentialsSyncInterval = 5 * time.Second
+
+func newClaudeCredentialsSyncFunc(activeProv *atomic.Pointer[env.Provisioner]) func() {
+	return func() {
+		p := activeProv.Load()
+		if p == nil {
+			return
+		}
+		if err := p.SyncRefreshedClaudeCredentials(); err != nil {
+			log.Printf("[eri-restate] Warning: claude credentials sync error: %v", err)
+		}
+	}
+}
+
+func newTrackedProvisionerFactory(activeProv *atomic.Pointer[env.Provisioner], mcpRoutes *env.MCPProxyRoutes, eriURL string) func(*config.Config) (*env.Provisioner, error) {
+	return func(c *config.Config) (*env.Provisioner, error) {
+		next, err := newConfiguredProvisioner(c, mcpRoutes, eriURL)
+		if err == nil && next != nil {
+			activeProv.Store(next)
+		}
+		return next, err
+	}
+}
+
+func initProvisionerAndClaudeSync(ctx context.Context, appCfg *config.Config, mcpRoutes *env.MCPProxyRoutes, eriURL string) (*env.Provisioner, *atomic.Pointer[env.Provisioner], func(), func()) {
+	var activeProv atomic.Pointer[env.Provisioner]
+	provisioner, pErr := newConfiguredProvisioner(appCfg, mcpRoutes, eriURL)
+	if pErr != nil {
+		log.Printf("[eri-restate] Warning: initial env provisioner setup failed (will retry on reload): %v", pErr)
+	} else if provisioner != nil {
+		activeProv.Store(provisioner)
+		if err := provisioner.Sync(ctx, appCfg); err != nil {
+			log.Printf("[eri-restate] Warning: env sync error: %v", err)
+		}
+	}
+	syncClaudeCreds := newClaudeCredentialsSyncFunc(&activeProv)
+	stopClaudeCredsSync := startClaudeCredentialsSync(ctx, syncClaudeCreds, claudeCredentialsSyncInterval)
+	return provisioner, &activeProv, syncClaudeCreds, stopClaudeCredsSync
+}
+
+func startClaudeCredentialsSync(ctx context.Context, syncFn func(), interval time.Duration) func() {
+	if syncFn == nil || interval <= 0 {
+		return func() {}
+	}
+	syncCtx, stop := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-syncCtx.Done():
+				return
+			case <-ticker.C:
+				syncFn()
+			}
+		}
+	}()
+	return func() {
+		stop()
+		<-done
 	}
 }
 
@@ -869,14 +955,8 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 		eriURL = "http://eri.aerial"
 	}
 
-	provisioner, pErr := newConfiguredProvisioner(appCfg, mcpRoutes, eriURL)
-	if pErr != nil {
-		log.Printf("[eri-restate] Warning: initial env provisioner setup failed (will retry on reload): %v", pErr)
-	} else if provisioner != nil {
-		if err := provisioner.Sync(ctx, appCfg); err != nil {
-			log.Printf("[eri-restate] Warning: env sync error: %v", err)
-		}
-	}
+	provisioner, activeProv, syncClaudeCreds, stopClaudeCredsSync := initProvisionerAndClaudeSync(ctx, appCfg, mcpRoutes, eriURL)
+	defer stopClaudeCredsSync()
 
 	sessionMgr := session.New(appCfg.GeminiHomeDir(), appCfg.DataDir())
 	ambientResolver := ambient.NewResolver(appCfg)
@@ -927,7 +1007,7 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 	PrewarmProcessPoolsSequentially(ctx, pools.allPools...)
 	stopAmbientPrewarm := PrewarmAmbientResolver(ctx, ambientResolver)
 	defer stopAmbientPrewarm()
-	syncUsage, stopUsagePoller := startManagedUsagePoller(ctx, cur, pools)
+	syncUsage, stopUsagePoller := startManagedUsagePoller(ctx, cur, pools, syncClaudeCreds)
 	defer stopUsagePoller()
 
 	dgSession, closeIntegrations := wireOutboundIntegrations(ctx, cur, workerPool, appOpts.discordSessionHydrator)
@@ -953,9 +1033,7 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 
 	reloadTrigger := bootstrap.NewReloadTrigger(ctx, bootstrap.CreateReloadConfigFunc(appCfg,
 		bootstrap.WithDiscordSession(dgSession),
-		bootstrap.WithProvisionerFactory(ctx, provisioner, func(c *config.Config) (*env.Provisioner, error) {
-			return newConfiguredProvisioner(c, mcpRoutes, eriURL)
-		}),
+		bootstrap.WithProvisionerFactory(ctx, provisioner, newTrackedProvisionerFactory(activeProv, mcpRoutes, eriURL)),
 		bootstrap.WithDirtyPools(poolReloadAdapter{appCfg: appCfg, ephemeral: pools.ephemeralPool, syncUsageFn: syncUsage}, workerPool)))
 	stopGitSyncWatch := startGitSyncWatch(ctx, reloadTrigger, cur.CredentialSources)
 	defer stopGitSyncWatch()

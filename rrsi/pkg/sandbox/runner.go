@@ -405,7 +405,31 @@ func syncRefreshedCodexAuth(authRWDir, homeDir, runtimeHome string) error {
 	)
 }
 
-func seedInnerEngineAuth(engine string, cfg InnerConfig, homeDir, runtimeHome string) error {
+func seedClaudeCredentialsFromEnv(engine string, cfg InnerConfig, environ []string, runtimeHome string) error {
+	if engine != config.EngineClaude || strings.TrimSpace(cfg.AuthFilePath) != "" {
+		return nil
+	}
+	var raw string
+	for _, e := range environ {
+		k, v, ok := strings.Cut(e, "=")
+		if ok && strings.EqualFold(strings.TrimSpace(k), "CLAUDE_CODE_OAUTH_TOKEN") {
+			raw = strings.TrimSpace(v)
+		}
+	}
+	if !runner.IsClaudeCredentialsJSON(raw) {
+		return nil
+	}
+	credDest := filepath.Join(runtimeHome, ".claude", ".credentials.json")
+	if err := os.MkdirAll(filepath.Dir(credDest), 0o700); err != nil {
+		return oops.In(errDomain).Errorf("create claude credentials dir: %w", err)
+	}
+	if err := os.WriteFile(credDest, []byte(raw), 0o600); err != nil {
+		return oops.In(errDomain).Errorf("write claude credentials from env: %w", err)
+	}
+	return nil
+}
+
+func seedInnerEngineAuth(engine string, cfg InnerConfig, environ []string, homeDir, runtimeHome string) error {
 	if engine == config.EngineCodex && strings.TrimSpace(cfg.AuthRWDir) != "" {
 		if err := linkSharedCodexAuth(cfg.AuthRWDir, homeDir, runtimeHome); err != nil {
 			return oops.In(errDomain).Errorf("link shared codex auth: %w", err)
@@ -417,7 +441,7 @@ func seedInnerEngineAuth(engine string, cfg InnerConfig, homeDir, runtimeHome st
 			return oops.In(errDomain).Errorf("seed claude credentials: %w", err)
 		}
 	}
-	return nil
+	return seedClaudeCredentialsFromEnv(engine, cfg, environ, runtimeHome)
 }
 
 // RunInner executes the stripped production Provisioner.Sync + UnifiedProcessPool turn
@@ -466,8 +490,9 @@ func RunInner(ctx context.Context, cfg InnerConfig, deps RunnerDeps) (TrialResul
 		return TrialResult{}, oops.In(errDomain).Errorf("clear hook-guard hooks: %w", err)
 	}
 
+	environ := os.Environ()
 	runtimeHome := filepath.Join(dataDir, "runtimes", "discord")
-	if err := seedInnerEngineAuth(engine, cfg, homeDir, runtimeHome); err != nil {
+	if err := seedInnerEngineAuth(engine, cfg, environ, homeDir, runtimeHome); err != nil {
 		return TrialResult{}, err
 	}
 	if engine == config.EngineCodex && strings.TrimSpace(cfg.AuthRWDir) != "" {
@@ -480,7 +505,7 @@ func RunInner(ctx context.Context, cfg InnerConfig, deps RunnerDeps) (TrialResul
 
 	timeout, poolTimeout := resolveTrialTimeout(cfg.Timeout)
 
-	baseEnv, extraEnv := buildInnerPoolEnv(engine, os.Environ())
+	baseEnv, extraEnv := buildInnerPoolEnv(engine, environ)
 	pool := deps.NewPool(runner.PoolConfig{
 		Engine:           engine,
 		Model:            strings.TrimSpace(cfg.Model),
@@ -751,9 +776,14 @@ func buildInnerPoolEnv(engine string, environ []string) ([]string, []string) {
 
 	var extraEnv []string
 	for _, k := range engineAuthEnvAllowlist[engine] {
-		if v := activeVals[k]; v != "" {
-			extraEnv = append(extraEnv, k+"="+v)
+		v := activeVals[k]
+		if v == "" {
+			continue
 		}
+		if k == "CLAUDE_CODE_OAUTH_TOKEN" && runner.IsClaudeCredentialsJSON(v) {
+			continue
+		}
+		extraEnv = append(extraEnv, k+"="+v)
 	}
 	return baseEnv, extraEnv
 }

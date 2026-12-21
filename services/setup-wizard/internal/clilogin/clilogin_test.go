@@ -204,9 +204,6 @@ func TestEngineCommand(t *testing.T) {
 			if tc.wantEngine == "claude" {
 				assert.Equal(t, []string{"auth", "login"}, spec.Args)
 				assert.Equal(t, filepath.Join(tc.tempHome, ".claude", ".credentials.json"), spec.TokenFile)
-				assert.Equal(t, "CLAUDE_CODE_OAUTH_TOKEN", spec.SecretKey)
-				assert.True(t, spec.NeedsCode)
-				assert.True(t, spec.UsePTY)
 			}
 		})
 	}
@@ -228,8 +225,6 @@ func TestParseHelpers(t *testing.T) {
 	assert.Equal(t, "WXYZ-56789", extractUserCode("  WXYZ-56789  "))
 	assert.Empty(t, extractUserCode("https://auth.openai.com/ABCD-1234"))
 	assert.Empty(t, extractUserCode("no code here"))
-
-	assert.Equal(t, "sk-ant-oat01-abcDEF_123-xyz", extractClaudeToken("Token: sk-ant-oat01-abcDEF_123-xyz"))
 }
 
 func TestManager_AgyFlow_PersistsAndCleansTempHome(t *testing.T) {
@@ -691,15 +686,6 @@ func TestManager_FailureModes(t *testing.T) {
 				}, 2*time.Second, 10*time.Millisecond)
 			})
 		}
-	})
-
-	t.Run("extractSecret stdout fallback when TokenFile is empty", func(t *testing.T) {
-		t.Parallel()
-		_, err := extractSecret(&session{spec: CommandSpec{Engine: engineClaude}})
-		require.ErrorContains(t, err, "no oauth token found")
-		tok, err := extractSecret(&session{spec: CommandSpec{Engine: engineClaude}, claudeToken: "sk-ant-oat01-legacy"})
-		require.NoError(t, err)
-		assert.Equal(t, "sk-ant-oat01-legacy", tok)
 	})
 
 	t.Run("onComplete error marks session failed", func(t *testing.T) {
