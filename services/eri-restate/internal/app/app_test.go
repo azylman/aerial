@@ -162,7 +162,7 @@ func TestEriRestateDefinitions(t *testing.T) {
 			"LLM" + suffix + " SERVICE":                 {"Complete": "-"},
 			"ApprovalObject" + suffix + " VIRTUAL_OBJECT": {
 				"Stage": "EXCLUSIVE", "OnCardPosted": "EXCLUSIVE", "Choose": "EXCLUSIVE",
-				"Cancel": "EXCLUSIVE", "Expire": "EXCLUSIVE", "OnExecutionOutcome": "EXCLUSIVE",
+				"FireScheduled": "EXCLUSIVE", "Cancel": "EXCLUSIVE", "Expire": "EXCLUSIVE", "OnExecutionOutcome": "EXCLUSIVE",
 				"Get": "SHARED", "RefreshCard": "SHARED",
 			},
 			"ApprovalExecutor" + suffix + " SERVICE": {"Execute": "-", "PostOutput": "-", "SyncCard": "-"},

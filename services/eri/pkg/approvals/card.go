@@ -95,6 +95,9 @@ func buildContainer(a Approval, emojis *progresscard.EmojiSet) *discordgo.Contai
 	if a.Status == StatusPending && a.ExpiresAt != nil && !a.ExpiresAt.IsZero() {
 		sections = append(sections, fmt.Sprintf("Expires <t:%d:R>", a.ExpiresAt.Unix()))
 	}
+	if a.Status == StatusScheduled && a.ScheduledFor != nil && !a.ScheduledFor.IsZero() {
+		sections = append(sections, fmt.Sprintf("Scheduled for <t:%d:R>", a.ScheduledFor.Unix()))
+	}
 
 	if a.ChosenLabel != "" || a.ChosenOptionID != "" {
 		choice := strings.TrimSpace(delivery.RedactOutbound(a.ChosenLabel))
@@ -224,7 +227,7 @@ func statusColor(status string) int {
 	switch status {
 	case StatusPending:
 		return colorPending
-	case StatusExecuting:
+	case StatusScheduled, StatusExecuting:
 		return colorExecuting
 	case StatusCompleted:
 		return colorCompleted
@@ -243,6 +246,8 @@ func statusLabel(status string) string {
 	switch status {
 	case StatusPending:
 		return "Pending"
+	case StatusScheduled:
+		return "Scheduled"
 	case StatusExecuting:
 		return "Executing"
 	case StatusCompleted:

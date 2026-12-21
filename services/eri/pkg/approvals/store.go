@@ -35,6 +35,7 @@ type ListFilter struct {
 type Store interface {
 	UpsertStaged(ctx context.Context, a Approval) (Approval, error)
 	RecordMessageID(ctx context.Context, id, messageID string, generation int) (bool, error)
+	MarkScheduled(ctx context.Context, id, optionID, optionLabel, decidedBy string, decidedAt, scheduledFor time.Time, generation int) (bool, error)
 	MarkExecuting(ctx context.Context, id, optionID, optionLabel, decidedBy string, decidedAt time.Time, generation int) (bool, error)
 	RecordOutcome(ctx context.Context, id, status, optionID, optionLabel, decidedBy string, decidedAt time.Time, results []ActionResult, errMsg string, generation int) (bool, error)
 	MarkCancelled(ctx context.Context, id, decidedBy, reason string, decidedAt time.Time, generation int) (bool, error)
@@ -55,7 +56,7 @@ func NewSQLStore(db *sql.DB) *SQLStore {
 
 const approvalColumns = `id, agent, channel_id, message_id, title, summary, options_json,
 	output_mode, status, generation, ttl_seconds, expires_at, chosen_option_id, chosen_label,
-	decided_by, decided_at, results_json, error_message, turn_id, created_at, updated_at`
+	decided_by, decided_at, scheduled_for, results_json, error_message, turn_id, created_at, updated_at`
 
 func withQueryTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
 	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= queryTimeout {
@@ -66,11 +67,12 @@ func withQueryTimeout(ctx context.Context) (context.Context, context.CancelFunc)
 
 func scanApprovalRow(scanner interface{ Scan(dest ...any) error }) (Approval, error) {
 	var (
-		a          Approval
-		optionsRaw []byte
-		resultsRaw []byte
-		expiresAt  sql.NullTime
-		decidedAt  sql.NullTime
+		a            Approval
+		optionsRaw   []byte
+		resultsRaw   []byte
+		expiresAt    sql.NullTime
+		decidedAt    sql.NullTime
+		scheduledFor sql.NullTime
 	)
 	err := scanner.Scan(
 		&a.ID,
@@ -89,6 +91,7 @@ func scanApprovalRow(scanner interface{ Scan(dest ...any) error }) (Approval, er
 		&a.ChosenLabel,
 		&a.DecidedBy,
 		&decidedAt,
+		&scheduledFor,
 		&resultsRaw,
 		&a.ErrorMessage,
 		&a.TurnID,
@@ -105,6 +108,10 @@ func scanApprovalRow(scanner interface{ Scan(dest ...any) error }) (Approval, er
 	if decidedAt.Valid {
 		t := decidedAt.Time
 		a.DecidedAt = &t
+	}
+	if scheduledFor.Valid {
+		t := scheduledFor.Time
+		a.ScheduledFor = &t
 	}
 	if len(optionsRaw) > 0 {
 		if err := json.Unmarshal(optionsRaw, &a.Options); err != nil {
@@ -207,6 +214,22 @@ func (s *SQLStore) RecordMessageID(ctx context.Context, id, messageID string, ge
 		    updated_at = CURRENT_TIMESTAMP
 		WHERE id = $1 AND generation <= $3
 	`, id, messageID, generation)
+}
+
+// MarkScheduled transitions an approval to scheduled when generation strictly advances.
+func (s *SQLStore) MarkScheduled(ctx context.Context, id, optionID, optionLabel, decidedBy string, decidedAt, scheduledFor time.Time, generation int) (bool, error) {
+	return s.execUpdate(ctx, id, "mark scheduled", `
+		UPDATE approvals
+		SET status = $2,
+		    chosen_option_id = $3,
+		    chosen_label = $4,
+		    decided_by = $5,
+		    decided_at = $6,
+		    scheduled_for = $7,
+		    generation = $8,
+		    updated_at = CURRENT_TIMESTAMP
+		WHERE id = $1 AND generation < $8
+	`, id, StatusScheduled, optionID, delivery.RedactOutbound(optionLabel), decidedBy, decidedAt, scheduledFor, generation)
 }
 
 // MarkExecuting transitions an approval to executing when generation strictly advances.

@@ -364,3 +364,239 @@ func TestSanitizePGTextAndOutcomeTerminalDBError(t *testing.T) {
 	assert.Equal(t, StatusCompleted, kv.state.Status)
 	assert.Equal(t, "out", kv.state.Results[0].Output)
 }
+
+func TestApprovalObject_StoreErrorsPropagate(t *testing.T) {
+	t.Parallel()
+	boom := errors.New("db down")
+	badObj := NewApprovalObject(errStore{err: boom}, "aerial")
+
+	kv := &memApprovalKV{}
+	ctx := restate.WithMockContext(newApprovalMockCtx(t, "app-err", kv, nil))
+	_, err := badObj.Stage(ctx, StageRequest{
+		ChannelID: "c1",
+		Title:     "T",
+		Options:   []ApprovalOption{{ID: "ok", Label: "OK"}},
+	})
+	require.Error(t, err)
+
+	// Seed pending state in kv to exercise OnCardPosted, Choose, Cancel, Expire, FireScheduled, OnExecutionOutcome store errors.
+	seeded := Approval{
+		ID:         "app-err",
+		ChannelID:  "c1",
+		Status:     StatusPending,
+		Generation: 1,
+		Options: []ApprovalOption{
+			{ID: "empty", Label: "Empty"},
+			{ID: "act", Label: "Act", Actions: []ApprovalAction{{Server: "s", Tool: "t"}}},
+			{ID: "dly", Label: "Delayed", DelaySeconds: 60, Actions: []ApprovalAction{{Server: "s", Tool: "t"}}},
+			{ID: "dly_wake", Label: "Delayed Wake", DelaySeconds: 60, WakePrompt: "wake later"},
+		},
+	}
+	kv.state = approvalState{Approval: seeded, Initialized: true}
+	kv.has = true
+
+	_, err = badObj.OnCardPosted(ctx, CardPostedRequest{MessageID: "m1", Generation: 1})
+	require.Error(t, err)
+	_, err = badObj.Choose(ctx, ChooseRequest{OptionID: "empty", DecidedBy: "a"})
+	require.Error(t, err)
+	_, err = badObj.Choose(ctx, ChooseRequest{OptionID: "act", DecidedBy: "a"})
+	require.Error(t, err)
+	_, err = badObj.Choose(ctx, ChooseRequest{OptionID: "dly", DecidedBy: "a"})
+	require.Error(t, err)
+	_, err = badObj.Cancel(ctx, CancelRequest{DecidedBy: "a"})
+	require.Error(t, err)
+	_, err = badObj.Expire(ctx, ExpireRequest{Generation: 1})
+	require.Error(t, err)
+
+	kv.state.Status = StatusScheduled
+	kv.state.ChosenOptionID = "dly"
+	_, err = badObj.FireScheduled(ctx, FireScheduledRequest{Generation: 1})
+	require.Error(t, err)
+	kv.state.ChosenOptionID = "dly_wake"
+	_, err = badObj.FireScheduled(ctx, FireScheduledRequest{Generation: 1})
+	require.Error(t, err)
+
+	kv.state.Status = StatusExecuting
+	_, err = badObj.OnExecutionOutcome(ctx, ExecutionOutcomeRequest{Generation: 1, Status: StatusCompleted})
+	require.Error(t, err)
+}
+
+func TestApprovalObject_DelayedActionExecution(t *testing.T) {
+	t.Parallel()
+
+	obj := NewApprovalObject(noopStore{}, "aerial")
+	kv := &memApprovalKV{}
+	ctx := restate.WithMockContext(newApprovalMockCtx(t, "appr-delay-act", kv, nil))
+
+	// Uninitialized FireScheduled is a clean no-op.
+	_, err := obj.FireScheduled(ctx, FireScheduledRequest{Generation: 1})
+	require.NoError(t, err)
+	assert.Empty(t, kv.takeSends())
+
+	_, err = obj.Stage(ctx, StageRequest{
+		ChannelID: "chan-1",
+		Title:     "Delayed action",
+		Options: []ApprovalOption{
+			{
+				ID:           "approve_later",
+				Label:        "Approve in 2m",
+				Style:        StyleSuccess,
+				DelaySeconds: 120,
+				WakePrompt:   "verify afterward",
+				Actions:      []ApprovalAction{{Server: "demo", Tool: "run"}},
+			},
+		},
+	})
+	require.NoError(t, err)
+	_, err = obj.OnCardPosted(ctx, CardPostedRequest{MessageID: "msg-1", Generation: 1})
+	require.NoError(t, err)
+	kv.takeSends()
+
+	sched, err := obj.Choose(ctx, ChooseRequest{OptionID: "approve_later", DecidedBy: "admin"})
+	require.NoError(t, err)
+	assert.Equal(t, StatusScheduled, sched.Status)
+	assert.Equal(t, 2, sched.Generation)
+	require.NotNil(t, sched.ScheduledFor)
+	require.NotNil(t, sched.DecidedAt)
+	assert.Equal(t, sched.DecidedAt.Add(120*time.Second), *sched.ScheduledFor)
+	require.Len(t, sched.Options, 1, "options must be retained until FireScheduled executes")
+
+	sends := kv.takeSends()
+	require.Len(t, sends, 2)
+	assert.Equal(t, "FireScheduled", sends[0].handler)
+	assert.True(t, sends[0].delayed)
+	fireReq, ok := sends[0].payload.(FireScheduledRequest)
+	require.True(t, ok)
+	assert.Equal(t, 2, fireReq.Generation)
+	assert.Equal(t, "SyncCard", sends[1].handler)
+
+	// Choose while scheduled returns 412.
+	_, err = obj.Choose(ctx, ChooseRequest{OptionID: "approve_later", DecidedBy: "admin"})
+	require.Error(t, err)
+	assert.Equal(t, restate.Code(http.StatusPreconditionFailed), restate.AsTerminalError(err).Code())
+
+	// Expire while scheduled is a no-op.
+	stillSched, err := obj.Expire(ctx, ExpireRequest{Generation: 1})
+	require.NoError(t, err)
+	assert.Equal(t, StatusScheduled, stillSched.Status)
+
+	// FireScheduled with stale generation is a no-op.
+	_, err = obj.FireScheduled(ctx, FireScheduledRequest{Generation: 1})
+	require.NoError(t, err)
+	assert.Empty(t, kv.takeSends())
+	got, err := obj.Get(ctx, restate.Void{})
+	require.NoError(t, err)
+	assert.Equal(t, StatusScheduled, got.Status)
+
+	// Matching FireScheduled transitions to executing and dispatches Execute + SyncCard.
+	_, err = obj.FireScheduled(ctx, FireScheduledRequest{Generation: 2})
+	require.NoError(t, err)
+	got, err = obj.Get(ctx, restate.Void{})
+	require.NoError(t, err)
+	assert.Equal(t, StatusExecuting, got.Status)
+	assert.Equal(t, 3, got.Generation)
+
+	fireSends := kv.takeSends()
+	require.Len(t, fireSends, 2)
+	assert.Equal(t, "Execute", fireSends[0].handler)
+	execReq, ok := fireSends[0].payload.(ExecuteRequest)
+	require.True(t, ok)
+	assert.Equal(t, 3, execReq.Generation)
+	assert.Equal(t, "verify afterward", execReq.WakePrompt)
+	assert.Len(t, execReq.Actions, 1)
+	assert.Equal(t, "SyncCard", fireSends[1].handler)
+}
+
+func TestApprovalObject_DelayedWakePromptAndCancel(t *testing.T) {
+	t.Parallel()
+
+	obj := NewApprovalObject(noopStore{}, "aerial")
+
+	// Wake-prompt-only delayed option completes and enqueues ThreadSession wake when fired.
+	kvWake := &memApprovalKV{}
+	ctxWake := restate.WithMockContext(newApprovalMockCtx(t, "appr-delay-wake", kvWake, nil))
+	_, err := obj.Stage(ctxWake, StageRequest{
+		ChannelID: "chan-wake",
+		Title:     "Delayed wake",
+		Options: []ApprovalOption{
+			{ID: "remind", Label: "Remind", DelaySeconds: 60, WakePrompt: "follow up now"},
+		},
+	})
+	require.NoError(t, err)
+	_, err = obj.OnCardPosted(ctxWake, CardPostedRequest{MessageID: "msg-w", Generation: 1})
+	require.NoError(t, err)
+	kvWake.takeSends()
+
+	sched, err := obj.Choose(ctxWake, ChooseRequest{OptionID: "remind", DecidedBy: "admin", SkipInitialCardSync: true})
+	require.NoError(t, err)
+	assert.Equal(t, StatusScheduled, sched.Status)
+	chooseSends := kvWake.takeSends()
+	require.Len(t, chooseSends, 1)
+	assert.Equal(t, "FireScheduled", chooseSends[0].handler)
+
+	_, err = obj.FireScheduled(ctxWake, FireScheduledRequest{Generation: sched.Generation})
+	require.NoError(t, err)
+	done, err := obj.Get(ctxWake, restate.Void{})
+	require.NoError(t, err)
+	assert.Equal(t, StatusCompleted, done.Status)
+	assert.Equal(t, 3, done.Generation)
+	assert.Empty(t, done.Options)
+
+	wakeSends := kvWake.takeSends()
+	require.Len(t, wakeSends, 2)
+	assert.Equal(t, "SyncCard", wakeSends[0].handler)
+	assert.Equal(t, "ThreadSession", wakeSends[1].service)
+	assert.Equal(t, "Enqueue", wakeSends[1].handler)
+
+	// Cancel while scheduled scrubs options, increments generation, and makes FireScheduled no-op.
+	kvCancel := &memApprovalKV{}
+	ctxCancel := restate.WithMockContext(newApprovalMockCtx(t, "appr-delay-cancel", kvCancel, nil))
+	_, err = obj.Stage(ctxCancel, StageRequest{
+		ChannelID: "chan-c",
+		Title:     "Cancel scheduled",
+		Options: []ApprovalOption{
+			{ID: "later", Label: "Later", DelaySeconds: 300, Actions: []ApprovalAction{{Server: "demo", Tool: "run"}}},
+		},
+	})
+	require.NoError(t, err)
+	_, err = obj.OnCardPosted(ctxCancel, CardPostedRequest{MessageID: "msg-c", Generation: 1})
+	require.NoError(t, err)
+	schedCancel, err := obj.Choose(ctxCancel, ChooseRequest{OptionID: "later", DecidedBy: "admin"})
+	require.NoError(t, err)
+	assert.Equal(t, StatusScheduled, schedCancel.Status)
+	kvCancel.takeSends()
+
+	cancelled, err := obj.Cancel(ctxCancel, CancelRequest{DecidedBy: "admin", Reason: "changed mind"})
+	require.NoError(t, err)
+	assert.Equal(t, StatusCancelled, cancelled.Status)
+	assert.Equal(t, 3, cancelled.Generation)
+	assert.Empty(t, cancelled.Options)
+	cancelSends := kvCancel.takeSends()
+	require.Len(t, cancelSends, 1)
+	assert.Equal(t, "SyncCard", cancelSends[0].handler)
+
+	_, err = obj.FireScheduled(ctxCancel, FireScheduledRequest{Generation: schedCancel.Generation})
+	require.NoError(t, err)
+	assert.Empty(t, kvCancel.takeSends())
+	stillCancelled, err := obj.Get(ctxCancel, restate.Void{})
+	require.NoError(t, err)
+	assert.Equal(t, StatusCancelled, stillCancelled.Status)
+
+	// Corrupted scheduled state with missing option returns terminal 412.
+	kvCorrupt := &memApprovalKV{
+		has: true,
+		state: approvalState{
+			Initialized: true,
+			Approval: Approval{
+				ID:             "appr-delay-corrupt",
+				Status:         StatusScheduled,
+				Generation:     2,
+				ChosenOptionID: "missing",
+			},
+		},
+	}
+	ctxCorrupt := restate.WithMockContext(newApprovalMockCtx(t, "appr-delay-corrupt", kvCorrupt, nil))
+	_, err = obj.FireScheduled(ctxCorrupt, FireScheduledRequest{Generation: 2})
+	require.Error(t, err)
+	assert.Equal(t, restate.Code(http.StatusPreconditionFailed), restate.AsTerminalError(err).Code())
+}
