@@ -29,6 +29,7 @@ func TestBuildInboxCalendarHeartbeatPrompt(t *testing.T) {
 	assert.Contains(t, prompt, "Dedicated schedules own renewals/invoices")
 	assert.Contains(t, prompt, "stay completely silent and do not post an error or alert")
 	assert.Contains(t, prompt, "all configured Google accounts")
+	assert.Contains(t, prompt, "plain FYIs rather than staging persistent approval cards")
 	assert.NotContains(t, prompt, "trial expirations")
 	assert.NotContains(t, prompt, "duplicate bookings")
 }
@@ -39,6 +40,7 @@ func TestBuildSocialWatchPrompts(t *testing.T) {
 	prompts := BuildSocialWatchPrompts("bsky", "main", "@example.bsky.social")
 	require.Len(t, prompts, 4)
 	assert.Contains(t, prompts[socialEventReply], "stage_approval")
+	assert.Contains(t, prompts[socialEventReply], "ttl_seconds: 21600")
 	assert.Contains(t, prompts[socialEventQuote], "verbatim")
 	assert.Contains(t, prompts[socialEventMention], "Never auto-post")
 	assert.Contains(t, prompts[socialEventDM], "Never auto-reply")
@@ -504,8 +506,10 @@ func TestBuildMorningBriefPrompt(t *testing.T) {
 				"Deliver a concise daily morning briefing.",
 				"all configured Google accounts",
 				"configured timezone",
+				"overdue within the last 14 days",
+				"skip stale tasks overdue more than 14 days",
 			},
-			wantAbsent: []string{"You are "},
+			wantAbsent: []string{"You are ", "list_approvals", "pending approvals"},
 		},
 		{
 			name: "custom assistant name and timezone",
@@ -542,6 +546,7 @@ func TestBuildWeekAheadPrompt(t *testing.T) {
 		name        string
 		opts        WeekAheadOptions
 		wantContain []string
+		wantAbsent  []string
 	}{
 		{
 			name: "default timezone",
@@ -549,7 +554,10 @@ func TestBuildWeekAheadPrompt(t *testing.T) {
 			wantContain: []string{
 				"configured timezone",
 				"silently skip the unavailable Google source",
+				"overdue within the last 14 days",
+				"skip stale tasks overdue more than 14 days",
 			},
+			wantAbsent: []string{"list_approvals", "approvals"},
 		},
 		{
 			name: "custom timezone",
@@ -566,6 +574,9 @@ func TestBuildWeekAheadPrompt(t *testing.T) {
 			got := BuildWeekAheadPrompt(tc.opts)
 			for _, sub := range tc.wantContain {
 				assert.Contains(t, got, sub)
+			}
+			for _, sub := range tc.wantAbsent {
+				assert.NotContains(t, got, sub)
 			}
 		})
 	}
