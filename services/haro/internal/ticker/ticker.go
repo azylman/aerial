@@ -460,16 +460,17 @@ func (s *HaroSchedule) dispatchHeartbeatStep(ctx context.Context, loaded Schedul
 		WatchState:      loaded.WatchState,
 	}
 	prefs := loadProactivePrefs(ctx, s.db, loaded.Agent, scheduleID, loaded.TitlePrefix)
-	wrappedPrompt := model.BuildHeartbeatPromptWithPrefs(hb, prefs, now)
+	promptCtx := model.BuildHeartbeatContext(hb, prefs, now)
 	dispReq := eriwire.BrainDispatchRequest{
-		ID:           idempotencyKey,
-		Source:       model.ScheduleTypeHeartbeat,
-		SessionID:    "",
-		TargetID:     strings.TrimSpace(loaded.TargetID),
-		Prompt:       wrappedPrompt,
-		Effort:       loaded.Effort,
-		SkipIfActive: true,
-		Agent:        loaded.Agent,
+		ID:            idempotencyKey,
+		Source:        model.ScheduleTypeHeartbeat,
+		SessionID:     "",
+		TargetID:      strings.TrimSpace(loaded.TargetID),
+		Prompt:        strings.TrimSpace(loaded.Prompt),
+		PromptContext: promptCtx,
+		Effort:        loaded.Effort,
+		SkipIfActive:  true,
+		Agent:         loaded.Agent,
 	}
 	dispatchStart := time.Now()
 	resp, dispatchErr := dispatch.TraceFire(ctx, model.ScheduleTypeHeartbeat, scheduleID, func(dispCtx context.Context) (eriwire.DispatchEnqueueResponse, error) {
@@ -503,15 +504,16 @@ func (s *HaroSchedule) dispatchSilentOneShotStep(ctx context.Context, loaded Sch
 	}
 	sessionKey := "oneshot-" + scheduleID
 	prefs := loadProactivePrefs(ctx, s.db, loaded.Agent, scheduleID, "")
-	enrichedPrompt := model.InjectProactiveContext(loaded.Prompt, prefs, loaded.WatchState)
+	promptCtx := model.BuildSilentContextForProfile(loaded.TargetID, "Silent Reminder", "", prefs, loaded.WatchState)
 	dispReq := eriwire.BrainDispatchRequest{
-		ID:        idempotencyKey,
-		Source:    model.ScheduleTypeOneShot,
-		SessionID: "",
-		TargetID:  strings.TrimSpace(loaded.TargetID),
-		Prompt:    model.BuildSilentPrompt(loaded.TargetID, "Silent Reminder", enrichedPrompt),
-		Effort:    loaded.Effort,
-		Agent:     loaded.Agent,
+		ID:            idempotencyKey,
+		Source:        model.ScheduleTypeOneShot,
+		SessionID:     "",
+		TargetID:      strings.TrimSpace(loaded.TargetID),
+		Prompt:        strings.TrimSpace(loaded.Prompt),
+		PromptContext: promptCtx,
+		Effort:        loaded.Effort,
+		Agent:         loaded.Agent,
 	}
 	dispatchStart := time.Now()
 	resp, dispatchErr := dispatch.TraceFire(ctx, model.ScheduleTypeOneShot, scheduleID, func(dispCtx context.Context) (eriwire.DispatchEnqueueResponse, error) {
@@ -536,14 +538,15 @@ func (s *HaroSchedule) dispatchPromptStep(ctx context.Context, loaded ScheduleRo
 	}
 
 	prefs := loadProactivePrefs(ctx, s.db, loaded.Agent, scheduleID, loaded.TitlePrefix)
-	enrichedPrompt := model.InjectProactiveContext(loaded.Prompt, prefs, loaded.WatchState)
+	promptCtx := model.FormatProactiveContext(prefs, loaded.WatchState)
 	dispReq := dispatch.PromptDispatchRequest{
-		Prompt:    enrichedPrompt,
-		ChannelID: loaded.TargetID,
-		Title:     loaded.TitlePrefix,
-		MessageID: idempotencyKey,
-		Effort:    loaded.Effort,
-		Agent:     loaded.Agent,
+		Prompt:        strings.TrimSpace(loaded.Prompt),
+		PromptContext: promptCtx,
+		ChannelID:     loaded.TargetID,
+		Title:         loaded.TitlePrefix,
+		MessageID:     idempotencyKey,
+		Effort:        loaded.Effort,
+		Agent:         loaded.Agent,
 	}
 	dispatchStart := time.Now()
 	resp, dispatchErr := dispatch.TraceFire(ctx, schedType, scheduleID, func(dispCtx context.Context) (dispatch.PromptDispatchResponse, error) {
