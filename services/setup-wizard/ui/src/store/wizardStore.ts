@@ -441,6 +441,7 @@ export interface WizardState {
   addonQueueIndex: number;
   savedAddons: Record<string, boolean>;
   addonDrafts: AddonFormDrafts;
+  funnelPrSkipped: boolean;
   theme: ThemeMode;
   banner: BannerState | null;
   apiClient: SetupApiClient;
@@ -460,10 +461,15 @@ export interface WizardState {
   markAddonSaved: (addon: string) => void;
   setAddonDraft: <K extends keyof AddonFormDrafts>(addon: K, draft: AddonFormDrafts[K]) => void;
   setFunnelFqdn: (fqdn: string) => void;
+  setFunnelPrSkipped: (skipped: boolean) => void;
   markFunnelSkipped: () => void;
   toggleTheme: () => void;
   setBanner: (banner: BannerState | null) => void;
   setApiClient: (client: SetupApiClient) => void;
+}
+
+function isExtraAddonSecretKey(key: string): boolean {
+  return key === 'TWILIO_AUTH_TOKEN' || (key.startsWith('BSKY_') && key.endsWith('_APP_PASSWORD'));
 }
 
 export const useWizardStore = create<WizardState>()((set, get) => {
@@ -485,6 +491,7 @@ export const useWizardStore = create<WizardState>()((set, get) => {
     addonQueueIndex: readStoredQueueIndex(),
     savedAddons: readStoredSavedAddons(),
     addonDrafts: readStoredAddonDrafts(),
+    funnelPrSkipped: false,
     theme: readInitialTheme(),
     banner: null,
     apiClient: defaultClient,
@@ -589,7 +596,35 @@ export const useWizardStore = create<WizardState>()((set, get) => {
 
     async refreshStatus(): Promise<void> {
       try {
-        const status = await get().apiClient.getStatus();
+        const incoming = await get().apiClient.getStatus();
+        const prevStatus = get().status;
+
+        // Preserve extra add-on keys omitted by /api/status when already set optimistically in-session.
+        const serverKeys = incoming.configured_keys;
+        let mergedKeys: Record<string, boolean> | undefined = serverKeys
+          ? { ...serverKeys }
+          : undefined;
+        if (prevStatus?.configured_keys) {
+          for (const [key, val] of Object.entries(prevStatus.configured_keys)) {
+            if (val && isExtraAddonSecretKey(key) && !(serverKeys && key in serverKeys)) {
+              mergedKeys = mergedKeys ?? {};
+              mergedKeys[key] = true;
+            }
+          }
+        }
+
+        // Preserve a known funnel_fqdn when /api/status omits it (e.g. transient lookup error or race);
+        // any non-empty server funnel_fqdn replaces stale values immediately.
+        const resolvedFqdn = incoming.funnel_fqdn?.trim() || prevStatus?.funnel_fqdn?.trim();
+
+        const status: StatusResponse = {
+          ...incoming,
+          ...(mergedKeys !== undefined ? { configured_keys: mergedKeys } : {}),
+        };
+        if (resolvedFqdn) {
+          status.funnel_fqdn = resolvedFqdn;
+        }
+
         const completedSteps = deriveCompletedSteps(status);
         let discordChannelId = get().discordChannelId.trim();
         let discordChannelName = get().discordChannelName.trim();
@@ -781,6 +816,10 @@ export const useWizardStore = create<WizardState>()((set, get) => {
           },
         };
       });
+    },
+
+    setFunnelPrSkipped(skipped: boolean): void {
+      set({ funnelPrSkipped: skipped });
     },
 
     markFunnelSkipped(): void {

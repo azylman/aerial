@@ -2,6 +2,7 @@ import { type ComponentType, lazy, startTransition, Suspense, useEffect, useRef,
 import { useShallow } from 'zustand/react/shallow';
 import { StatusBanner } from './components/StatusBanner';
 import { TopChrome } from './components/TopChrome';
+import { useWebhookSync } from './hooks/useWebhookSync';
 import { parseStepFromSearch, useWizardStore, type WizardStepId } from './store/wizardStore';
 
 const stepLoaders: Record<WizardStepId, () => Promise<{ default: ComponentType }>> = {
@@ -54,6 +55,7 @@ export function App() {
     apiClient,
     currentStep,
     navigationDirection,
+    funnelPrSkipped,
     banner,
     hydrate,
     setBanner,
@@ -65,6 +67,7 @@ export function App() {
       apiClient: s.apiClient,
       currentStep: s.currentStep,
       navigationDirection: s.navigationDirection,
+      funnelPrSkipped: s.funnelPrSkipped,
       banner: s.banner,
       hydrate: s.hydrate,
       setBanner: s.setBanner,
@@ -72,6 +75,17 @@ export function App() {
   );
   const [displayedStep, setDisplayedStep] = useState<WizardStepId>(currentStep);
   const prepulledRef = useRef(false);
+  const hasTailscaleOrFunnel = Boolean(
+    status?.configured_keys?.['TAILSCALE_AUTHKEY'] || status?.funnel_fqdn?.trim(),
+  );
+  const shouldContinueWebhookSync =
+    view.kind === 'ready' &&
+    activeView === 'step' &&
+    currentStep >= 6 &&
+    hasTailscaleOrFunnel &&
+    !funnelPrSkipped;
+  // Keep webhook sync running after leaving Step 5 so GitHub App webhook URLs finish wiring.
+  useWebhookSync(apiClient, shouldContinueWebhookSync);
 
   useEffect(() => {
     void hydrate({ respectQueryStep: true });

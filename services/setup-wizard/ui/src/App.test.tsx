@@ -20,6 +20,7 @@ describe('App', () => {
       assistantName: 'Aerial',
       avatarUrl: null,
       selectedAddons: [],
+      funnelPrSkipped: false,
       theme: 'dark',
       banner: null,
     });
@@ -489,5 +490,89 @@ describe('App', () => {
       expect(useWizardStore.getState().view.kind).toBe('ready');
     });
     expect(prepullAddons).not.toHaveBeenCalled();
+  });
+
+  it('continues webhook sync after advancing from Step 5 to Step 6 and syncs funnel_fqdn into store', async () => {
+    window.history.replaceState(null, '', '/setup/?step=6');
+    const getWebhookStatus = vi.fn().mockResolvedValue({
+      status: 'waiting_for_funnel',
+      funnel_ready: true,
+      funnel_fqdn: 'live-r6.tail123.ts.net',
+      github_wired: false,
+      github_events_configured: true,
+    });
+    const syncWebhooks = vi.fn().mockResolvedValue({
+      status: 'wired',
+      funnel_ready: true,
+      funnel_fqdn: 'live-r6.tail123.ts.net',
+      webhook_url: 'https://live-r6.tail123.ts.net/webhooks/github',
+      github_wired: true,
+      github_events_configured: true,
+    });
+    const client = createApiClient({
+      fetchImpl: vi.fn<typeof fetch>(async (input) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes('/addons')) {
+          return new Response(JSON.stringify({ addons: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            mode: 'day2',
+            configured_keys: { TAILSCALE_AUTHKEY: true, GITHUB_APP_PRIVATE_KEY: true },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }),
+    });
+    client.getWebhookStatus = getWebhookStatus;
+    client.syncWebhooks = syncWebhooks;
+    useWizardStore.getState().setApiClient(client);
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(syncWebhooks).toHaveBeenCalledTimes(1);
+    });
+    expect(getWebhookStatus).toHaveBeenCalledTimes(1);
+    expect(useWizardStore.getState().status?.funnel_fqdn).toBe('live-r6.tail123.ts.net');
+  });
+
+  it('skips shell webhook sync on Step 6 when funnelPrSkipped is true', async () => {
+    window.history.replaceState(null, '', '/setup/?step=6');
+    const getWebhookStatus = vi.fn();
+    const syncWebhooks = vi.fn();
+    const client = createApiClient({
+      fetchImpl: vi.fn<typeof fetch>(async (input) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes('/addons')) {
+          return new Response(JSON.stringify({ addons: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            mode: 'day2',
+            configured_keys: { TAILSCALE_AUTHKEY: true, GITHUB_APP_PRIVATE_KEY: true },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }),
+    });
+    client.getWebhookStatus = getWebhookStatus;
+    client.syncWebhooks = syncWebhooks;
+    useWizardStore.getState().setApiClient(client);
+    useWizardStore.setState({ funnelPrSkipped: true });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Connect Your Apps' })).toBeTruthy();
+    });
+    expect(getWebhookStatus).not.toHaveBeenCalled();
+    expect(syncWebhooks).not.toHaveBeenCalled();
   });
 });

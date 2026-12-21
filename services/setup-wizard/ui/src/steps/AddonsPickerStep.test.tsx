@@ -75,7 +75,27 @@ describe('AddonsPickerStep', () => {
     cleanup();
   });
 
-  it('loads available addons and shows configured badges', async () => {
+  it('loads available addons, refreshes status on mount, and shows configured badges', async () => {
+    const getStatus = vi.fn().mockResolvedValue({
+      mode: 'day2',
+      funnel_fqdn: 'fresh.tail123.ts.net',
+      configured_keys: {
+        GOOGLE_OAUTH_CLIENT_SECRET: true,
+        BSKY_MAIN_APP_PASSWORD: true,
+        HA_TOKEN: true,
+        CLOUDFLARE_MCP_TOKEN: true,
+        TWILIO_AUTH_TOKEN: true,
+      },
+      oauth_status: {
+        providers: {
+          x: { connected: true },
+        },
+      },
+    });
+    useWizardStore.setState({
+      apiClient: makeMockClient({ getStatus }),
+      savedAddons: {},
+    });
     render(<AddonsPickerStep />);
 
     expect(screen.getByText('Loading available integrations...')).toBeTruthy();
@@ -83,6 +103,11 @@ describe('AddonsPickerStep', () => {
     await waitFor(() => {
       expect(screen.getByText('Google Workspace')).toBeTruthy();
     });
+
+    await waitFor(() => {
+      expect(useWizardStore.getState().status?.funnel_fqdn).toBe('fresh.tail123.ts.net');
+    });
+    expect(getStatus).toHaveBeenCalledTimes(1);
 
     expect(screen.getByText('Bluesky')).toBeTruthy();
     expect(screen.getByText('X (Twitter)')).toBeTruthy();
@@ -99,6 +124,43 @@ describe('AddonsPickerStep', () => {
     const xTile = screen.getByRole('button', { name: /X \(Twitter\)/ });
     expect(xTile.querySelector('rect[fill="#000000"]')).not.toBeNull();
     expect(xTile.querySelector('path[fill="#FFFFFF"]')).not.toBeNull();
+  });
+
+  it('shows Configured badges for Bluesky and Twilio from savedAddons even when /api/status omits their keys', async () => {
+    const getStatus = vi.fn().mockResolvedValue({
+      mode: 'day2',
+      configured_keys: {
+        GOOGLE_OAUTH_CLIENT_SECRET: true,
+        X_OAUTH_CLIENT_SECRET: true,
+        HA_TOKEN: true,
+        CLOUDFLARE_MCP_TOKEN: true,
+      },
+    });
+    useWizardStore.setState({
+      apiClient: makeMockClient({ getStatus }),
+      status: {
+        mode: 'day2',
+        configured_keys: {
+          GOOGLE_OAUTH_CLIENT_SECRET: true,
+          X_OAUTH_CLIENT_SECRET: true,
+          HA_TOKEN: true,
+          CLOUDFLARE_MCP_TOKEN: true,
+        },
+      },
+      savedAddons: {
+        bluesky: true,
+        twilio: true,
+      },
+    });
+
+    render(<AddonsPickerStep />);
+    await waitFor(() => {
+      expect(screen.getByText('Twilio')).toBeTruthy();
+    });
+    await waitFor(() => {
+      expect(getStatus).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.getAllByText('Configured')).toHaveLength(6);
   });
 
   it('toggles addon selection and updates the single forward CTA label', async () => {
@@ -172,6 +234,21 @@ describe('AddonsPickerStep', () => {
     expect(isAddonConfigured('x', { mode: 'day2', oauth_status: { providers: { x: { configured: false } } } })).toBe(false);
     expect(isAddonConfigured('twilio', { mode: 'day2', configured_keys: { TWILIO_AUTH_TOKEN: true } })).toBe(true);
     expect(isAddonConfigured('twilio', { mode: 'day2', configured_keys: {} })).toBe(false);
+    expect(isAddonConfigured('bluesky', { mode: 'day2', configured_keys: {} }, { bluesky: true })).toBe(true);
+    expect(isAddonConfigured('twilio', null, { twilio: true })).toBe(true);
+    expect(isAddonConfigured('google', { mode: 'day2', google_oauth_connected: true })).toBe(true);
+    expect(
+      isAddonConfigured('x', {
+        mode: 'day2',
+        oauth_status: { providers: [{ provider: 'x', account: 'main', connected: true }] },
+      }),
+    ).toBe(true);
+    expect(
+      isAddonConfigured('x', {
+        mode: 'day2',
+        oauth_status: { providers: [{ provider: 'x', account: 'main', connected: false }] },
+      }),
+    ).toBe(false);
   });
 
   it('fires prepullAddons without blocking navigation when non-google connectors are selected', async () => {

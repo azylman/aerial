@@ -47,10 +47,13 @@ function makeMockClient(overrides: Partial<SetupApiClient> = {}): SetupApiClient
 }
 
 describe('AddonConfigStep', () => {
+  const realRefreshStatus = useWizardStore.getState().refreshStatus;
+
   beforeEach(() => {
     window.localStorage.clear();
     useWizardStore.setState({
       apiClient: makeMockClient(),
+      refreshStatus: realRefreshStatus,
       status: { mode: 'day2', oauth_status_error: 'OAuth proxy unreachable' },
       selectedAddons: ['google', 'bluesky'],
       addonQueueIndex: 0,
@@ -98,7 +101,7 @@ describe('AddonConfigStep', () => {
 
     const subNav = screen.getByRole('navigation', { name: 'Selected apps progress' });
     expect(subNav.querySelectorAll('button')).toHaveLength(2);
-    expect(screen.getByRole('button', { name: 'Google' }).getAttribute('aria-current')).toBe('step');
+    expect(screen.getByRole('button', { name: 'Google (configured)' }).getAttribute('aria-current')).toBe('step');
     expect(screen.getByRole('button', { name: 'Bluesky' }).getAttribute('aria-current')).toBeNull();
     expect(screen.queryByText(/OAuth proxy unreachable/)).toBeNull();
     expect(screen.queryByLabelText('Timezone')).toBeNull();
@@ -996,7 +999,7 @@ describe('AddonConfigStep', () => {
     expect(screen.getByRole('link', { name: 'https://github.com/acme/aerial-config/pull/55' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Save/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Finish Setup →' })).toBeTruthy();
-    expect(getStatus).toHaveBeenCalledTimes(1);
+    expect(getStatus).toHaveBeenCalledTimes(3);
   });
 
   it('displays Google OAuth redirect URI with Copy Redirect URI button in setup instructions', async () => {
@@ -1835,6 +1838,8 @@ describe('AddonConfigStep', () => {
     });
     const refreshStatus = vi
       .fn()
+      // Mount refresh
+      .mockImplementationOnce(async () => {})
       .mockImplementationOnce(async () => {})
       .mockImplementationOnce(async () => {})
       .mockImplementationOnce(async () => {
@@ -2211,5 +2216,63 @@ describe('AddonConfigStep', () => {
     expect(
       screen.queryByText('Authorize all X accounts above to continue, or click Skip App.'),
     ).toBeNull();
+  });
+
+  it('refreshes status on mount and updates Google, X, and Twilio URLs when funnel_fqdn changes without reload', async () => {
+    const getStatus = vi.fn().mockResolvedValue({
+      mode: 'day2',
+      funnel_fqdn: 'fresh.tail123.ts.net',
+      configured_keys: {},
+    });
+    useWizardStore.setState({
+      apiClient: makeMockClient({ getStatus }),
+      status: {
+        mode: 'day2',
+        funnel_fqdn: 'stale.tail123.ts.net',
+        configured_keys: {},
+      },
+      selectedAddons: ['google', 'x', 'twilio'],
+      addonQueueIndex: 0,
+      savedAddons: {},
+      addonDrafts: {
+        x: {
+          clientId: 'x-cid',
+          callbackBaseUrl: 'https://stale.tail123.ts.net',
+          accounts: [{ id: 1, alias: 'main', scopes: 'tweet.read', watchEvents: false }],
+        },
+        twilio: {
+          accountSid: 'AC123',
+          fromNumber: '+15551234567',
+          webhookBaseUrl: 'https://stale.tail123.ts.net',
+          smsAllowlist: '',
+        },
+      },
+    });
+
+    render(<AddonConfigStep />);
+
+    await waitFor(() => {
+      expect(getStatus).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expect(screen.getByText('https://fresh.tail123.ts.net/oauth2callback')).toBeTruthy();
+    });
+
+    // Switch to X tab -> callback URL immediately reflects fresh funnel_fqdn and updates draft.
+    fireEvent.click(screen.getByRole('button', { name: 'X' }));
+    await waitFor(() => {
+      expect(screen.getByText('https://fresh.tail123.ts.net/oauth/x/callback')).toBeTruthy();
+    });
+    expect(useWizardStore.getState().addonDrafts.x?.callbackBaseUrl).toBe(
+      'https://fresh.tail123.ts.net',
+    );
+
+    // Switch to Twilio tab -> untouched webhook draft updates to fresh funnel_fqdn.
+    fireEvent.click(screen.getByRole('button', { name: 'Twilio' }));
+    await waitFor(() => {
+      expect(useWizardStore.getState().addonDrafts.twilio?.webhookBaseUrl).toBe(
+        'https://fresh.tail123.ts.net',
+      );
+    });
   });
 });
