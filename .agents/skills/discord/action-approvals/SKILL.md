@@ -49,7 +49,7 @@ Stage side-effecting MCP calls as one-click Discord approval cards so an admin c
   - `none` (default): keep the card quiet and status-only—use for pure side effects (sending emails, toggling devices, mutating tasks).
   - `raw`: post redacted tool output verbatim (chunked, replying directly to the approval card) on success—use for logs or verbatim text queries.
   - `summarize`: summarize structured MCP output concisely via the LLM service and reply directly to the approval card on success (falls back to redacted raw output if summarization fails)—use for structured queries meant for humans.
-- **`ttl_seconds`**: optional expiration in seconds (defaults to `86400` / 24h when omitted, max `604800` / 7 days; negative values and values above `604800` are rejected). Set a shorter bounded TTL (for example `14400`–`21600` / 4–6h) for ephemeral social replies so unanswered drafts auto-expire quietly.
+- **`ttl_seconds`**: optional expiration in seconds (max `604800` / 7 days; negative values and values above `604800` are rejected). Always set `ttl_seconds` explicitly (for example `86400` / 24h for standard approvals, or `14400`–`21600` / 4–6h for ephemeral social replies) so unanswered drafts auto-expire quietly; omitting it defaults to `86400` (24h) once the parallel `default-approval-ttl` change lands (previously no expiry).
 - **No raw secrets**: Never put API keys, tokens, or credentials in `title`, `summary`, or `options`; outbound card text is redacted and cluster auth is injected host-side at execution time.
 
 ### Example `stage_approval` Call

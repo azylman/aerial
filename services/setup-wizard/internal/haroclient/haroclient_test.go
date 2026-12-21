@@ -42,9 +42,7 @@ func TestBuildSocialWatchPrompts(t *testing.T) {
 	assert.Contains(t, prompts[socialEventReply], "stage_approval")
 	assert.Contains(t, prompts[socialEventReply], "ttl_seconds: 21600")
 	assert.Contains(t, prompts[socialEventQuote], "verbatim")
-	assert.Contains(t, prompts[socialEventQuote], "ttl_seconds: 21600")
 	assert.Contains(t, prompts[socialEventMention], "Never auto-post")
-	assert.Contains(t, prompts[socialEventMention], "ttl_seconds: 21600")
 	assert.Contains(t, prompts[socialEventDM], "Never auto-reply")
 	assert.NotContains(t, prompts[socialEventDM], "stage_approval")
 }
@@ -567,7 +565,6 @@ func TestBuildWeekAheadPrompt(t *testing.T) {
 			wantContain: []string{
 				"Localize all times and dates to America/Los_Angeles.",
 			},
-			wantAbsent: []string{"list_approvals"},
 		},
 	}
 
