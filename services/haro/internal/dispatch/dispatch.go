@@ -33,17 +33,18 @@ func DispatchSessionServiceName(name string) string {
 }
 
 type PromptDispatchRequest struct {
-	Agent        string `json:"agent,omitempty"`
-	Prompt       string `json:"prompt"`
-	ChannelID    string `json:"channel_id,omitempty"`
-	SessionID    string `json:"session_id,omitempty"`
-	Title        string `json:"title,omitempty"`
-	MessageID    string `json:"message_id,omitempty"`
-	Effort       string `json:"effort,omitempty"`
-	Silent       bool   `json:"silent,omitempty"`
-	Ephemeral    *bool  `json:"ephemeral,omitempty"`
-	SkipIfActive bool   `json:"skip_if_active,omitempty"`
-	Traceparent  string `json:"traceparent,omitempty"`
+	Agent         string `json:"agent,omitempty"`
+	Prompt        string `json:"prompt"`
+	PromptContext string `json:"prompt_context,omitempty"`
+	ChannelID     string `json:"channel_id,omitempty"`
+	SessionID     string `json:"session_id,omitempty"`
+	Title         string `json:"title,omitempty"`
+	MessageID     string `json:"message_id,omitempty"`
+	Effort        string `json:"effort,omitempty"`
+	Silent        bool   `json:"silent,omitempty"`
+	Ephemeral     *bool  `json:"ephemeral,omitempty"`
+	SkipIfActive  bool   `json:"skip_if_active,omitempty"`
+	Traceparent   string `json:"traceparent,omitempty"`
 }
 
 type PromptDispatchResponse struct {

@@ -432,7 +432,8 @@ func TestHeartbeatRunLifecycle(t *testing.T) {
 			fireHeartbeatAt(t, s, tc.scheduleID, due1, fired1)
 			require.Len(t, disp.dispatchedRequests, 1)
 			assert.Equal(t, tc.wantDispatchID, disp.dispatchedRequests[0].ID)
-			assertWatermark(t, disp.dispatchedRequests[0].Prompt, tc.wantFirstMark)
+			assert.Equal(t, "Prompt heartbeat", disp.dispatchedRequests[0].Prompt)
+			assertWatermark(t, disp.dispatchedRequests[0].PromptContext, tc.wantFirstMark)
 
 			deliverLifecycleOutcome(ctx, t, db, tc.wantDispatchID, tc.outcomeStatus, fired1)
 			run, err := store.GetScheduleRunByDispatchID(ctx, db, tc.wantDispatchID)
@@ -443,7 +444,8 @@ func TestHeartbeatRunLifecycle(t *testing.T) {
 			gotSecond := len(disp.dispatchedRequests) == 2
 			require.Equal(t, tc.wantSecondDispatch, gotSecond)
 			if gotSecond {
-				assertWatermark(t, disp.dispatchedRequests[1].Prompt, tc.wantSecondMark)
+				assert.Equal(t, "Prompt heartbeat", disp.dispatchedRequests[1].Prompt)
+				assertWatermark(t, disp.dispatchedRequests[1].PromptContext, tc.wantSecondMark)
 			}
 		})
 	}
