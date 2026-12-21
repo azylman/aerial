@@ -136,6 +136,8 @@ export interface ServiceSnapshot {
   readonly resource_limits?: ResourceLimits;
   readonly supports_resource_profile: boolean;
   readonly supports_keep_awake: boolean;
+  readonly supports_self_update?: boolean;
+  readonly last_self_update_error?: string;
   readonly setup_complete: boolean;
   readonly config_repo_url?: string;
   readonly wizard?: WizardSummary;
@@ -179,6 +181,8 @@ export interface DesktopBridge {
   checkForUpdate: () => Promise<DesktopUpdateInfo>;
   checkAllUpdates: () => Promise<AllUpdatesStatus>;
   applyClusterUpdates: () => Promise<ClusterUpdateResult>;
+  updateDesktopApp?: () => Promise<boolean>;
+  clearSelfUpdateError?: () => Promise<void>;
   openURL: (url: string) => Promise<void>;
   openLogFolder: () => Promise<void>;
   buildDiagnostics: () => Promise<string>;

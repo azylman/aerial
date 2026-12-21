@@ -1376,6 +1376,56 @@ html.light .zone-slider-pip {
   text-align: left;
 }
 
+.error-banner--actionable {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.error-banner-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.error-banner-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.btn-link-subtle {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--ae-ink-muted);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  transition-property: color, opacity;
+  transition-duration: 120ms;
+  transition-timing-function: ease-out;
+}
+
+.btn-link-subtle:hover:not(:disabled) {
+  color: var(--ae-ink);
+}
+
+.btn-link-subtle:focus-visible {
+  outline: 2px solid var(--ae-accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.btn-link-subtle:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .error-banner-text {
   min-width: 0;
   flex: 1;
@@ -1541,6 +1591,7 @@ html.light .zone-slider-pip {
 
 @media (prefers-reduced-motion: reduce) {
   .btn,
+  .btn-link-subtle,
   .bento-tile,
   .tray-row,
   .runtime-seg-btn,

@@ -68,6 +68,19 @@ describe('defaultDesktopBridge', () => {
     expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.CancelOperation');
     expect(cancelled).toBe(true);
 
+    byNameMock.mockResolvedValueOnce(true);
+    const relaunching = await defaultDesktopBridge.updateDesktopApp?.();
+    expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.UpdateDesktopApp');
+    expect(relaunching).toBe(true);
+
+    byNameMock.mockResolvedValueOnce(false);
+    const noOp = await defaultDesktopBridge.updateDesktopApp?.();
+    expect(noOp).toBe(false);
+
+    byNameMock.mockResolvedValueOnce(undefined);
+    await defaultDesktopBridge.clearSelfUpdateError?.();
+    expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.ClearSelfUpdateError');
+
     byNameMock.mockResolvedValueOnce({
       current_version: 'v1.0.0',
       latest_version: 'desktop/v1.1.0',
@@ -142,6 +155,7 @@ describe('defaultDesktopBridge', () => {
       profile: 'standard',
       supports_resource_profile: true,
       supports_keep_awake: false,
+      supports_self_update: false,
       setup_complete: true,
       wizard: {
         discord_channel_url: 'discord://discord.com/channels/987654321098765432/123456789012345678',
@@ -214,6 +228,7 @@ describe('defaultDesktopBridge', () => {
       profile: 'standard',
       supports_resource_profile: true,
       supports_keep_awake: false,
+      supports_self_update: false,
       setup_complete: false,
     });
 
@@ -223,6 +238,8 @@ describe('defaultDesktopBridge', () => {
         profile: 'compact',
         supports_resource_profile: false,
         supports_keep_awake: true,
+        supports_self_update: true,
+        last_self_update_error: '  rollback restored previous version  ',
         setup_complete: true,
         progress: { stage: 'downloading', percent: 50 },
         active_op: 'repull',
@@ -232,6 +249,8 @@ describe('defaultDesktopBridge', () => {
       profile: 'compact',
       supports_resource_profile: false,
       supports_keep_awake: true,
+      supports_self_update: true,
+      last_self_update_error: 'rollback restored previous version',
       setup_complete: true,
       progress: { stage: 'downloading', percent: 50 },
       active_op: 'repull',
@@ -241,6 +260,8 @@ describe('defaultDesktopBridge', () => {
       parseServiceSnapshot({
         status: { state: 'stopped' },
         profile: 'invalid',
+        supports_self_update: 'yes',
+        last_self_update_error: '   ',
         progress: { stage: 'bad' },
         active_op: '',
       }),
@@ -249,6 +270,7 @@ describe('defaultDesktopBridge', () => {
       profile: 'standard',
       supports_resource_profile: true,
       supports_keep_awake: false,
+      supports_self_update: false,
       setup_complete: false,
     });
 
@@ -346,6 +368,7 @@ describe('defaultDesktopBridge', () => {
       resource_limits: limits,
       supports_resource_profile: true,
       supports_keep_awake: false,
+      supports_self_update: false,
       setup_complete: true,
     });
 
