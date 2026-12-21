@@ -419,6 +419,131 @@ describe('wizardStore', () => {
     expect(useWizardStore.getState().currentStep).toBe(8);
   });
 
+  it('refreshStatus preserves omitted Bluesky/Twilio keys and honors explicit false values', async () => {
+    useWizardStore.setState({
+      status: {
+        mode: 'day2',
+        configured_keys: {
+          BSKY_MAIN_APP_PASSWORD: true,
+          TWILIO_AUTH_TOKEN: true,
+          HA_TOKEN: true,
+        },
+      },
+    });
+    const client = createApiClient({
+      fetchImpl: vi.fn<typeof fetch>(async () =>
+        new Response(
+          JSON.stringify({
+            mode: 'day2',
+            configured_keys: {
+              GOOGLE_OAUTH_CLIENT_SECRET: true,
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    });
+    useWizardStore.getState().setApiClient(client);
+
+    await useWizardStore.getState().refreshStatus();
+    expect(useWizardStore.getState().status?.configured_keys).toEqual({
+      GOOGLE_OAUTH_CLIENT_SECRET: true,
+      BSKY_MAIN_APP_PASSWORD: true,
+      TWILIO_AUTH_TOKEN: true,
+    });
+
+    // When /api/status explicitly returns false for a key, honor false.
+    const explicitFalseClient = createApiClient({
+      fetchImpl: vi.fn<typeof fetch>(async () =>
+        new Response(
+          JSON.stringify({
+            mode: 'day2',
+            configured_keys: {
+              TWILIO_AUTH_TOKEN: false,
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    });
+    useWizardStore.getState().setApiClient(explicitFalseClient);
+    await useWizardStore.getState().refreshStatus();
+    expect(useWizardStore.getState().status?.configured_keys?.['TWILIO_AUTH_TOKEN']).toBe(false);
+    expect(useWizardStore.getState().status?.configured_keys?.['BSKY_MAIN_APP_PASSWORD']).toBe(true);
+
+    // Works even when server omits configured_keys completely.
+    const emptyKeysClient = createApiClient({
+      fetchImpl: vi.fn<typeof fetch>(async () =>
+        new Response(JSON.stringify({ mode: 'day2' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    });
+    useWizardStore.getState().setApiClient(emptyKeysClient);
+    await useWizardStore.getState().refreshStatus();
+    expect(useWizardStore.getState().status?.configured_keys).toEqual({
+      BSKY_MAIN_APP_PASSWORD: true,
+    });
+  });
+
+  it('refreshStatus keeps a newer funnel_fqdn pushed during an in-flight GET and clears stale fqdn when omitted otherwise', async () => {
+    let resolveStatus!: (res: Response) => void;
+    const client = createApiClient({
+      fetchImpl: vi.fn<typeof fetch>(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveStatus = resolve;
+          }),
+      ),
+    });
+    useWizardStore.setState({
+      apiClient: client,
+      status: { mode: 'first_boot' },
+    });
+
+    const pending = useWizardStore.getState().refreshStatus();
+    useWizardStore.getState().setFunnelFqdn('live-from-webhook.tail123.ts.net');
+    resolveStatus(
+      new Response(JSON.stringify({ mode: 'first_boot' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    await pending;
+    expect(useWizardStore.getState().status?.funnel_fqdn).toBe('live-from-webhook.tail123.ts.net');
+
+    // Omitted funnel_fqdn preserves the known value; a non-empty server value replaces it.
+    const omittedClient = createApiClient({
+      fetchImpl: vi.fn<typeof fetch>(async () =>
+        new Response(JSON.stringify({ mode: 'first_boot' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    });
+    useWizardStore.getState().setApiClient(omittedClient);
+    await useWizardStore.getState().refreshStatus();
+    expect(useWizardStore.getState().status?.funnel_fqdn).toBe('live-from-webhook.tail123.ts.net');
+
+    const updatedClient = createApiClient({
+      fetchImpl: vi.fn<typeof fetch>(async () =>
+        new Response(JSON.stringify({ mode: 'first_boot', funnel_fqdn: 'next.tail123.ts.net' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    });
+    useWizardStore.getState().setApiClient(updatedClient);
+    await useWizardStore.getState().refreshStatus();
+    expect(useWizardStore.getState().status?.funnel_fqdn).toBe('next.tail123.ts.net');
+
+    useWizardStore.getState().setFunnelPrSkipped(true);
+    expect(useWizardStore.getState().funnelPrSkipped).toBe(true);
+    useWizardStore.getState().setFunnelPrSkipped(false);
+    expect(useWizardStore.getState().funnelPrSkipped).toBe(false);
+  });
+
   it('persists selectedAddons and addonQueueIndex and resets queueIndex when selection changes', () => {
     expect(readStoredSelectedAddons()).toEqual([]);
     expect(readStoredQueueIndex()).toBe(0);

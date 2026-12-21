@@ -78,6 +78,7 @@ describe('FunnelStep', () => {
       apiClient: makeMockClient(),
       status: { mode: 'day2', configured_keys: {} },
       currentStep: 5,
+      funnelPrSkipped: false,
     });
   });
 
@@ -495,6 +496,7 @@ describe('FunnelStep', () => {
     expect(screen.queryByText(/Setting up your secure web address/)).toBeNull();
     expect(getWebhookStatus).not.toHaveBeenCalled();
     expect(syncWebhooks).not.toHaveBeenCalled();
+    expect(useWizardStore.getState().funnelPrSkipped).toBe(true);
   });
 
   it('persists custom Funnel hostname in localStorage across remounts', () => {

@@ -99,6 +99,7 @@ export default function FunnelStep() {
   const status = useWizardStore((s) => s.status);
   const setStep = useWizardStore((s) => s.setStep);
   const refreshStatus = useWizardStore((s) => s.refreshStatus);
+  const setFunnelPrSkipped = useWizardStore((s) => s.setFunnelPrSkipped);
   const markFunnelSkipped = useWizardStore((s) => s.markFunnelSkipped);
 
   const isConfiguredOnServer = Boolean(status?.configured_keys?.['TAILSCALE_AUTHKEY']);
@@ -198,6 +199,7 @@ export default function FunnelStep() {
       setSavedLocally(true);
       setSavedHostname(canonicalHost);
       setEditing(false);
+      setFunnelPrSkipped(Boolean(response.pr_skipped));
       useWizardStore.setState((prev) => ({
         completedSteps: { ...prev.completedSteps, 5: true },
         status: {
