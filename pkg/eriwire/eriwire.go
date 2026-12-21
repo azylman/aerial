@@ -182,6 +182,7 @@ type BrainDispatchRequest struct {
 	CardKey        string `json:"card_key,omitempty"`
 	ToolProfile    string `json:"tool_profile,omitempty"`
 	Prompt         string `json:"prompt"`
+	PromptContext  string `json:"prompt_context,omitempty"`
 	Effort         string `json:"effort,omitempty"`
 	Model          string `json:"model,omitempty"`
 	SkipIfActive   bool   `json:"skip_if_active,omitempty"`

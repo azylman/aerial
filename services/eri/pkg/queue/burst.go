@@ -367,11 +367,32 @@ type TurnPromptInput struct {
 
 const noProgressCardsDirective = "- progress_cards: disabled"
 
+// extractBurstPromptContext collects unique non-empty prompt context blocks from a burst in order.
+func extractBurstPromptContext(burst []db.Message) string {
+	seen := make(map[string]struct{}, len(burst))
+	parts := make([]string, 0, len(burst))
+	for _, m := range burst {
+		trimmed := strings.TrimSpace(m.PromptContext)
+		if trimmed == "" {
+			continue
+		}
+		if _, exists := seen[trimmed]; exists {
+			continue
+		}
+		seen[trimmed] = struct{}{}
+		parts = append(parts, trimmed)
+	}
+	return strings.Join(parts, "\n\n")
+}
+
 // AssembleTurnPrompt deterministically composes the turn prompt in exact top-to-bottom document order.
 func AssembleTurnPrompt(input TurnPromptInput) string {
 	basePrompt := CoalesceBurstPrompt(input.Burst, input.Timezone)
 	if input.NoProgressCards {
 		basePrompt = prependPromptLayer(basePrompt, noProgressCardsDirective)
+	}
+	if promptCtx := extractBurstPromptContext(input.Burst); promptCtx != "" {
+		basePrompt = prependPromptLayer(basePrompt, promptCtx)
 	}
 	if strings.TrimSpace(input.ThreadSummary) != "" {
 		basePrompt = prependPromptLayer(basePrompt, wrapPromptTag(input.ThreadSummary, "<THREAD_SUMMARY>", "</THREAD_SUMMARY>"))

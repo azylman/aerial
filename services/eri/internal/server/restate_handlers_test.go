@@ -341,10 +341,12 @@ func TestHandlePromptViaRestate_IdempotencyKey(t *testing.T) {
 		keyID              string
 		wantRecordID       string
 		title              string
+		promptContext      string
 		serverResp         string
 		wantIdempotencyKey string
 		wantTraceparent    string
 		wantTitle          string
+		wantPromptContext  string
 		wantResp           queue.ThreadEnqueueResponse
 	}{
 		{
@@ -386,6 +388,17 @@ func TestHandlePromptViaRestate_IdempotencyKey(t *testing.T) {
 			wantRecordID:       "msg-200",
 			wantIdempotencyKey: "prompt:ch-100:msg-200",
 			wantTraceparent:    "",
+			wantResp:           queue.ThreadEnqueueResponse{Status: "accepted"},
+		},
+		{
+			name:               "prompt context trimmed and forwarded to ThreadEnqueueRequest",
+			channelID:          "ch-100",
+			recordID:           "msg-prompt-ctx-1",
+			keyID:              "msg-prompt-ctx-1",
+			wantRecordID:       "msg-prompt-ctx-1",
+			promptContext:      "  <PROACTIVE_PREFERENCES>\n- [global] Quiet hours\n</PROACTIVE_PREFERENCES>  ",
+			wantIdempotencyKey: "prompt:ch-100:msg-prompt-ctx-1",
+			wantPromptContext:  "<PROACTIVE_PREFERENCES>\n- [global] Quiet hours\n</PROACTIVE_PREFERENCES>",
 			wantResp:           queue.ThreadEnqueueResponse{Status: "accepted"},
 		},
 		{
@@ -437,9 +450,10 @@ func TestHandlePromptViaRestate_IdempotencyKey(t *testing.T) {
 				ctx = tracing.ContextWithTraceparent(ctx, tc.traceparent)
 			}
 			resp, err := handlePromptViaRestate(ctx, client, PromptRequest{
-				Prompt:       "hello world",
-				Title:        tc.title,
-				SkipIfActive: tc.skipIfActive,
+				Prompt:        "hello world",
+				PromptContext: tc.promptContext,
+				Title:         tc.title,
+				SkipIfActive:  tc.skipIfActive,
 			}, tc.channelID, tc.recordID, tc.keyID)
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantResp, resp)
@@ -450,6 +464,7 @@ func TestHandlePromptViaRestate_IdempotencyKey(t *testing.T) {
 			var enqueuedReq queue.ThreadEnqueueRequest
 			require.NoError(t, json.Unmarshal(capturedBody, &enqueuedReq))
 			assert.Equal(t, tc.wantTraceparent, enqueuedReq.Traceparent)
+			assert.Equal(t, tc.wantPromptContext, enqueuedReq.PromptContext)
 			assert.Equal(t, tc.wantTitle, enqueuedReq.Title)
 			assert.Equal(t, tc.channelID, enqueuedReq.ChannelID)
 			assert.Equal(t, tc.wantRecordID, enqueuedReq.MessageID)
