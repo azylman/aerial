@@ -306,13 +306,13 @@ func (f *Flow) HandleCIRemediationCapReached(ctx context.Context, chunkID string
 	if cErr := f.Exec.CancelChunkDispatch(ctx, chunkID); cErr != nil {
 		slog.WarnContext(ctx, "[vanadis-restate] cancel chunk dispatch failed", "chunk_id", chunkID, "error", cErr)
 	}
-	prompt := executor.FormatInlineCapRemediationPrompt(ev, details, chunkID, failCount, executor.MaxCIRemediationAttempts)
+	summary, promptCtx := executor.FormatInlineCapRemediationPromptParts(ev, details, chunkID, failCount, executor.MaxCIRemediationAttempts)
 	headSHA := strings.ToLower(strings.TrimSpace(ev.HeadSHA))
 	wakeKey := fmt.Sprintf("vanadis-ci-cap:%s:%s:%d", strings.TrimSpace(chunkID), headSHA, failCount)
 	if chk != nil && !chk.CompletedAt.IsZero() {
 		wakeKey += ":" + chk.CompletedAt.UTC().Format(time.RFC3339Nano)
 	}
-	promptErr := f.Exec.DispatchWakePromptKeyed(ctx, strings.TrimSpace(bld.ThreadID), prompt, wakeKey)
+	promptErr := f.Exec.DispatchWakePromptKeyedWithContext(ctx, strings.TrimSpace(bld.ThreadID), summary, promptCtx, wakeKey)
 	banner := fmt.Sprintf("CI remediation cap (%d/%d) reached — inline thread remediation in progress", executor.MaxCIRemediationAttempts, executor.MaxCIRemediationAttempts)
 	f.syncBuildWidget(ctx, bld.ID, banner)
 	return promptErr

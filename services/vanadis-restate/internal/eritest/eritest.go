@@ -42,6 +42,7 @@ type Client struct {
 	CancelAgent         string
 	LastThreadID        string
 	LastPrompt          string
+	LastPromptContext   string
 	LastPromptKey       string
 	PromptKeys          []string
 	LastWidget          *ericlient.StatusWidgetRequest
@@ -125,6 +126,17 @@ func (c *Client) Prompt(_ context.Context, threadID, prompt string) error {
 func (c *Client) PromptKeyed(_ context.Context, threadID, prompt, idempotencyKey string) error {
 	c.LastThreadID = threadID
 	c.LastPrompt = prompt
+	c.LastPromptContext = ""
+	c.LastPromptKey = idempotencyKey
+	c.PromptKeys = append(c.PromptKeys, idempotencyKey)
+	return c.PromptErr
+}
+
+// PromptKeyedWithContext records threadID, prompt, promptContext, and idempotencyKey, then returns PromptErr.
+func (c *Client) PromptKeyedWithContext(_ context.Context, threadID, prompt, promptContext, idempotencyKey string) error {
+	c.LastThreadID = threadID
+	c.LastPrompt = prompt
+	c.LastPromptContext = promptContext
 	c.LastPromptKey = idempotencyKey
 	c.PromptKeys = append(c.PromptKeys, idempotencyKey)
 	return c.PromptErr

@@ -288,12 +288,13 @@ func (b *BuildObject) notifyBuildTerminal(ctx context.Context, build *model.Vana
 	}
 	var wakeErr error
 	if !build.Quiet && promptHeader != "" {
-		prompt := fmt.Sprintf("[%s]\nBuild ID: %s\nObjective: %s\n\n%s", promptHeader, build.ID, build.Objective, promptMsg)
+		wakePrompt := fmt.Sprintf("[%s]\n%s", promptHeader, promptMsg)
+		promptContext := buildWakeMetadata(build)
 		var err error
 		if idempotencyKey != "" {
-			err = b.executor.DispatchWakePromptKeyed(ctx, build.ThreadID, prompt, idempotencyKey)
+			err = b.executor.DispatchWakePromptKeyedWithContext(ctx, build.ThreadID, wakePrompt, promptContext, idempotencyKey)
 		} else {
-			err = b.executor.DispatchWakePrompt(ctx, build.ThreadID, prompt)
+			err = b.executor.DispatchWakePrompt(ctx, build.ThreadID, wakePrompt)
 		}
 		if err != nil {
 			slog.WarnContext(ctx, "[vanadis-restate] wake prompt warning", "error", err)
@@ -448,6 +449,24 @@ func isCapReachedChunkFailure(c model.VanadisChunk) bool {
 	return strings.HasSuffix(strings.TrimSpace(c.Banner), ": ci_remediation_cap_reached")
 }
 
+func buildWakeMetadata(build *model.VanadisBuild, extra ...string) string {
+	var parts []string
+	if build != nil {
+		if id := strings.TrimSpace(build.ID); id != "" {
+			parts = append(parts, "Build ID: "+id)
+		}
+		if obj := strings.TrimSpace(build.Objective); obj != "" {
+			parts = append(parts, "Objective: "+obj)
+		}
+	}
+	for _, line := range extra {
+		if clean := strings.TrimSpace(line); clean != "" {
+			parts = append(parts, clean)
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
 // notifyChunkFailures wakes the build's thread once per newly failed chunk and
 // publishes its vanadis_chunk failed event, recording each in notified. A
 // failed wake returns its error so the journaled step retries: a retry may
@@ -459,8 +478,9 @@ func (b *BuildObject) notifyChunkFailures(ctx context.Context, build *model.Vana
 	for _, c := range failures {
 		if b.executor != nil {
 			if !build.Quiet && !isCapReachedChunkFailure(c) {
-				prompt := fmt.Sprintf("[VANADIS CHUNK FAILED]\nBuild ID: %s\nObjective: %s\n\n%s\nOther chunks continue; only this chunk's dependents wait. Repair in place with retry_action_chunk.", build.ID, build.Objective, chunkFailureLine(c))
-				if err := b.executor.DispatchWakePromptKeyed(ctx, build.ThreadID, prompt, "vanadis-chunk-failed:"+build.ID+":"+failureNotifyKey(c)); err != nil {
+				wakePrompt := "[VANADIS CHUNK FAILED]\n" + chunkFailureLine(c)
+				promptContext := buildWakeMetadata(build, "Other chunks continue; only this chunk's dependents wait. Repair in place with retry_action_chunk.")
+				if err := b.executor.DispatchWakePromptKeyedWithContext(ctx, build.ThreadID, wakePrompt, promptContext, "vanadis-chunk-failed:"+build.ID+":"+failureNotifyKey(c)); err != nil {
 					slog.WarnContext(ctx, "[vanadis-restate] chunk failure wake warning", "chunk_id", c.ID, "error", err)
 					return err
 				}
