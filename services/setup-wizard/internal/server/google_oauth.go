@@ -263,7 +263,7 @@ func (s *Server) startGoogleMCPAuth(ctx context.Context, mcpURL, email string) (
 			"name": "start_google_auth",
 			"arguments": map[string]any{
 				"user_google_email": email,
-				"service_name":      "Google Workspace",
+				"service_name":      addonDisplayGoogle,
 			},
 		},
 	}

@@ -402,6 +402,228 @@ func TestServer_TestTurn(t *testing.T) {
 	}
 }
 
+func TestBuildOnboardingKickoffPrompt(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		connected      []string
+		wantContains   []string
+		wantNotContain []string
+	}{
+		{
+			name:      "no connected optional addons",
+			connected: nil,
+			wantContains: []string{
+				"just finished setting you up",
+				"mentioned in Discord",
+				"`/help`",
+				"`/ideas`",
+				"build an application from scratch",
+				"other Discord channels or servers",
+				"whimsical",
+				"pirate",
+				"rules/persona/01-persona.md",
+				"config.yaml",
+				"check your actually connected MCP servers and tools",
+				"Only core built-in tools are connected so far",
+				"Google Workspace, Home Assistant, Cloudflare, Bluesky, X (Twitter), Twilio",
+			},
+			wantNotContain: []string{
+				"unsolicited",
+				"Connected optional integrations:",
+				"All standard optional integrations are already connected",
+			},
+		},
+		{
+			name:      "subset connected deduplicated and ordered canonically",
+			connected: []string{"twilio", "Google Workspace", "  google  ", "Home Assistant", "", "  ", "Notion", "notion"},
+			wantContains: []string{
+				"check your actually connected MCP servers and tools",
+				"Connected optional integrations: Google Workspace, Home Assistant, Twilio, Notion.",
+				"unconnected optional integrations as optional extras: Cloudflare, Bluesky, X (Twitter).",
+				"rules/persona/01-persona.md",
+				"config.yaml",
+			},
+			wantNotContain: []string{
+				"unsolicited",
+				"Only core built-in tools are connected so far",
+				"All standard optional integrations are already connected",
+			},
+		},
+		{
+			name:      "all optional addons connected",
+			connected: []string{"Twilio", "X", "Bluesky", "Cloudflare", "homeassistant", "google"},
+			wantContains: []string{
+				"Connected optional integrations: Google Workspace, Home Assistant, Cloudflare, Bluesky, X (Twitter), Twilio.",
+				"All standard optional integrations are already connected",
+			},
+			wantNotContain: []string{
+				"unsolicited",
+				"unconnected optional integrations as optional extras:",
+				"Only core built-in tools are connected so far",
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := buildOnboardingKickoffPrompt(tc.connected)
+			for _, sub := range tc.wantContains {
+				assert.Contains(t, got, sub)
+			}
+			lower := strings.ToLower(got)
+			for _, forbidden := range tc.wantNotContain {
+				if forbidden == "unsolicited" {
+					assert.NotContains(t, lower, forbidden)
+				} else {
+					assert.NotContains(t, got, forbidden)
+				}
+			}
+		})
+	}
+}
+
+func TestServer_TestTurn_MCPAwarePrompt(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		mode            k8sboot.Mode
+		projectSlug     string
+		detectErr       error
+		infSecrets      map[string]string
+		k8sSecrets      map[string][]byte
+		googleConnected bool
+		callerAddons    []string
+		wantContains    []string
+		wantNotContain  []string
+	}{
+		{
+			name: "first boot merges infisical k8s googleOAuth and caller addons",
+			mode: k8sboot.ModeFirstBoot,
+			infSecrets: map[string]string{
+				"HA_TOKEN":          "ha-tok",
+				"TWILIO_AUTH_TOKEN": "tw-tok",
+			},
+			k8sSecrets: map[string][]byte{
+				"CLOUDFLARE_MCP_TOKEN":    []byte("cf-tok"),
+				"BSKY_MAIN_APP_PASSWORD":  []byte("bsky-pw"),
+				"BSKY_EMPTY_APP_PASSWORD": []byte("   "),
+			},
+			googleConnected: true,
+			callerAddons:    []string{"X", "google workspace", "Home Assistant", "CustomApp"},
+			wantContains: []string{
+				"Connected optional integrations: Google Workspace, Home Assistant, Cloudflare, Bluesky, X (Twitter), Twilio, CustomApp.",
+				"All standard optional integrations are already connected",
+			},
+			wantNotContain: []string{
+				"unsolicited",
+				"unconnected optional integrations as optional extras:",
+			},
+		},
+		{
+			name:        "day2 uses infisical and ignores stale k8s bootstrap secrets",
+			mode:        k8sboot.ModeDay2,
+			projectSlug: "aerial",
+			infSecrets: map[string]string{
+				"GOOGLE_OAUTH_CLIENT_SECRET": "g-sec",
+				"X_OAUTH_CLIENT_SECRET":      "x-sec",
+			},
+			k8sSecrets: map[string][]byte{
+				"HA_TOKEN":              []byte("stale-ha"),
+				"BSKY_OLD_APP_PASSWORD": []byte("stale-bsky"),
+				"TWILIO_AUTH_TOKEN":     []byte("stale-tw"),
+			},
+			wantContains: []string{
+				"Connected optional integrations: Google Workspace, X (Twitter).",
+				"unconnected optional integrations as optional extras: Home Assistant, Cloudflare, Bluesky, Twilio.",
+			},
+			wantNotContain: []string{
+				"unsolicited",
+				"All standard optional integrations are already connected",
+			},
+		},
+		{
+			name:       "detect mode error falls back cleanly to first boot secrets",
+			detectErr:  errors.New("apiserver timeout"),
+			k8sSecrets: map[string][]byte{"TWILIO_AUTH_TOKEN": []byte("tw-boot")},
+			wantContains: []string{
+				"Connected optional integrations: Twilio.",
+				"unconnected optional integrations as optional extras: Google Workspace, Home Assistant, Cloudflare, Bluesky, X (Twitter).",
+			},
+			wantNotContain: []string{"unsolicited"},
+		},
+		{
+			name: "no secrets or caller addons reports core only",
+			mode: k8sboot.ModeFirstBoot,
+			wantContains: []string{
+				"Only core built-in tools are connected so far",
+				"Google Workspace, Home Assistant, Cloudflare, Bluesky, X (Twitter), Twilio",
+			},
+			wantNotContain: []string{"unsolicited", "Connected optional integrations:"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var gotPrompt string
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var gotReq map[string]any
+				if assert.NoError(t, json.NewDecoder(r.Body).Decode(&gotReq)) {
+					gotPrompt, _ = gotReq["prompt"].(string)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusAccepted)
+				_, _ = w.Write([]byte(`{"status":"queued","message_id":"msg-mcp"}`))
+			}))
+			t.Cleanup(ts.Close)
+
+			var inf InfisicalClient
+			if tc.infSecrets != nil {
+				inf = &fakeInfisical{projectID: "proj-1", stored: tc.infSecrets}
+			}
+			k8s := &fakeK8s{
+				modeInfo:  k8sboot.ModeInfo{Mode: tc.mode, InfisicalProjectSlug: tc.projectSlug},
+				detectErr: tc.detectErr,
+				secrets:   tc.k8sSecrets,
+			}
+			s := NewServer(Deps{
+				EriURL:             ts.URL,
+				HTTPClient:         ts.Client(),
+				K8s:                k8s,
+				Infisical:          inf,
+				InfisicalProjectID: "proj-1",
+			})
+			s.mu.Lock()
+			s.googleOAuthConnected = tc.googleConnected
+			s.mu.Unlock()
+
+			body := map[string]any{"channel_id": "1234567890"}
+			if len(tc.callerAddons) > 0 {
+				body["connected_addons"] = tc.callerAddons
+			}
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/test-turn", body))
+			require.Equal(t, http.StatusOK, rec.Code)
+
+			for _, sub := range tc.wantContains {
+				assert.Contains(t, gotPrompt, sub)
+			}
+			lower := strings.ToLower(gotPrompt)
+			for _, forbidden := range tc.wantNotContain {
+				if forbidden == "unsolicited" {
+					assert.NotContains(t, lower, forbidden)
+				} else {
+					assert.NotContains(t, gotPrompt, forbidden)
+				}
+			}
+		})
+	}
+}
+
 func TestServer_MorningBrief(t *testing.T) {
 	t.Parallel()
 

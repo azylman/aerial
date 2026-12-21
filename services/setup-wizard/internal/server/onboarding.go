@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/azylman/aerial/services/setup-wizard/internal/githubapp"
 	"github.com/azylman/aerial/services/setup-wizard/internal/guard"
 	"github.com/azylman/aerial/services/setup-wizard/internal/haroclient"
+	"github.com/azylman/aerial/services/setup-wizard/internal/k8sboot"
 )
 
 func (s *Server) hydrateGitHubAppCreds(ctx context.Context) (appID, installID int64, appPEM, htmlURL string) {
@@ -190,11 +192,196 @@ func (s *Server) handleGitHubInstallations(w http.ResponseWriter, r *http.Reques
 	}))
 }
 
-const onboardingKickoffPrompt = "The user just finished setting you up! Introduce yourself, let the user know that you respond whenever you are mentioned in Discord, mention that they can run `/help` anytime in Discord to see all available slash commands — for example `/ideas` to browse daily curated automation and project ideas — briefly explain what you can help with (highlight that you can build an application from scratch, automate daily workflows, and connect external apps/tools — avoid dull phrasing like 'helping out with code or home infrastructure'), suggest 2–3 easy daily routines or extra apps/tools to connect, ask if they want you enabled in any other Discord channels or servers, and ask a few quick questions to personalize your personality and tone — offering both everyday styles (e.g. warm and friendly, crisp and direct, dry and witty) and fun, whimsical options (e.g. talking like a pirate, a medieval knight, or a dramatic noir detective). Note: once the user replies with their personality/tone preferences, persist them into a new persona rule file (rules/persona/01-persona.md) in the user's config repository via PR rather than leaving them only in chat history; if they ask to enable additional channels or servers, add them to config.yaml via PR as well."
+const onboardingKickoffPrompt = "The user just finished setting you up! Introduce yourself, let the user know that you respond whenever you are mentioned in Discord, mention that they can run `/help` anytime in Discord to see all available slash commands — for example `/ideas` to browse daily curated automation and project ideas — briefly explain what you can help with (highlight that you can build an application from scratch, automate daily workflows, and connect external apps/tools — avoid dull phrasing like 'helping out with code or home infrastructure'), ask if they want you enabled in any other Discord channels or servers, and ask a few quick questions to personalize your personality and tone — offering both everyday styles (e.g. warm and friendly, crisp and direct, dry and witty) and fun, whimsical options (e.g. talking like a pirate, a medieval knight, or a dramatic noir detective). Note: once the user replies with their personality/tone preferences, persist them into a new persona rule file (rules/persona/01-persona.md) in the user's config repository via PR rather than leaving them only in chat history; if they ask to enable additional channels or servers, add them to config.yaml via PR as well."
+
+var optionalAddonCatalog = []string{
+	addonDisplayGoogle,
+	addonDisplayHomeAssistant,
+	addonDisplayCloudflare,
+	addonDisplayBluesky,
+	addonDisplayX,
+	addonDisplayTwilio,
+}
+
+func isBlueskyAppPasswordKey(key string) bool {
+	return strings.HasPrefix(key, "BSKY_") && strings.HasSuffix(key, "_APP_PASSWORD")
+}
+
+func hasBlueskyAppPassword(secretsPresence map[string]bool) bool {
+	for key, present := range secretsPresence {
+		if present && isBlueskyAppPasswordKey(key) {
+			return true
+		}
+	}
+	return false
+}
+
+func canonicalAddonName(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	switch strings.ToLower(trimmed) {
+	case addonGoogle, "google workspace":
+		return addonDisplayGoogle, true
+	case addonHomeAssistant, "home assistant":
+		return addonDisplayHomeAssistant, true
+	case addonCloudflare:
+		return addonDisplayCloudflare, true
+	case addonBluesky:
+		return addonDisplayBluesky, true
+	case addonX, "twitter", "x (twitter)":
+		return addonDisplayX, true
+	case addonTwilio:
+		return addonDisplayTwilio, true
+	default:
+		return trimmed, false
+	}
+}
+
+func mergeConnectedAddons(detected, supplied []string) []string {
+	seenCatalog := make(map[string]bool, len(optionalAddonCatalog))
+	seenExtra := make(map[string]bool)
+	var extras []string
+
+	add := func(raw string) {
+		name, inCatalog := canonicalAddonName(raw)
+		if name == "" {
+			return
+		}
+		if inCatalog {
+			seenCatalog[name] = true
+			return
+		}
+		key := strings.ToLower(name)
+		if !seenExtra[key] {
+			seenExtra[key] = true
+			extras = append(extras, name)
+		}
+	}
+
+	for _, name := range detected {
+		add(name)
+	}
+	for _, name := range supplied {
+		add(name)
+	}
+
+	merged := make([]string, 0, len(seenCatalog)+len(extras))
+	for _, name := range optionalAddonCatalog {
+		if seenCatalog[name] {
+			merged = append(merged, name)
+		}
+	}
+	return append(merged, extras...)
+}
+
+func unconnectedOptionalAddons(connected []string) []string {
+	var unconnected []string
+	for _, name := range optionalAddonCatalog {
+		if !slices.Contains(connected, name) {
+			unconnected = append(unconnected, name)
+		}
+	}
+	return unconnected
+}
+
+func (s *Server) detectAddonLookupMode(ctx context.Context) (string, k8sboot.Mode) {
+	if s.deps.K8s == nil {
+		return "", k8sboot.ModeFirstBoot
+	}
+	info, err := s.deps.K8s.DetectMode(ctx)
+	if err != nil {
+		return "", k8sboot.ModeFirstBoot
+	}
+	mode := info.Mode
+	if mode == "" {
+		mode = k8sboot.ModeFirstBoot
+	}
+	return info.InfisicalProjectSlug, mode
+}
+
+func (s *Server) hydrateExtraAddonSecrets(ctx context.Context, mode k8sboot.Mode, projectID string, secretsPresence map[string]bool) {
+	if ic := s.resolveInfisicalClient(ctx); ic != nil && projectID != "" {
+		if exists, err := ic.SecretExists(ctx, projectID, s.deps.InfisicalEnv, "TWILIO_AUTH_TOKEN"); err == nil && exists {
+			secretsPresence["TWILIO_AUTH_TOKEN"] = true
+		}
+	}
+	if s.deps.K8s == nil || mode == k8sboot.ModeDay2 {
+		return
+	}
+	k8sSecrets, err := s.deps.K8s.GetBootstrapSecrets(ctx)
+	if err != nil {
+		return
+	}
+	for key, val := range k8sSecrets {
+		if strings.TrimSpace(val) != "" && (key == "TWILIO_AUTH_TOKEN" || isBlueskyAppPasswordKey(key)) {
+			secretsPresence[key] = true
+		}
+	}
+}
+
+func connectedAddonsFromPresence(secretsPresence map[string]bool, googleConnected bool) []string {
+	checks := []struct {
+		name    string
+		present bool
+	}{
+		{name: addonDisplayGoogle, present: secretsPresence["GOOGLE_OAUTH_CLIENT_SECRET"] || googleConnected},
+		{name: addonDisplayHomeAssistant, present: secretsPresence["HA_TOKEN"]},
+		{name: addonDisplayCloudflare, present: secretsPresence["CLOUDFLARE_MCP_TOKEN"]},
+		{name: addonDisplayBluesky, present: hasBlueskyAppPassword(secretsPresence)},
+		{name: addonDisplayX, present: secretsPresence["X_OAUTH_CLIENT_SECRET"]},
+		{name: addonDisplayTwilio, present: secretsPresence["TWILIO_AUTH_TOKEN"]},
+	}
+	var connected []string
+	for _, c := range checks {
+		if c.present {
+			connected = append(connected, c.name)
+		}
+	}
+	return connected
+}
+
+func (s *Server) resolveConnectedAddons(ctx context.Context) []string {
+	projectSlug, mode := s.detectAddonLookupMode(ctx)
+	secretsPresence, projectID := s.hydrateStatusSecretsPresence(ctx, projectSlug, mode)
+	s.hydrateExtraAddonSecrets(ctx, mode, projectID, secretsPresence)
+
+	s.mu.Lock()
+	googleConnected := s.googleOAuthConnected
+	s.mu.Unlock()
+
+	return connectedAddonsFromPresence(secretsPresence, googleConnected)
+}
+
+func buildOnboardingKickoffPrompt(connectedAddons []string) string {
+	connected := mergeConnectedAddons(connectedAddons, nil)
+	unconnected := unconnectedOptionalAddons(connected)
+
+	var b strings.Builder
+	b.WriteString(onboardingKickoffPrompt)
+	b.WriteString(" Before replying, check your actually connected MCP servers and tools so your capability summary and starter routine suggestions stay strictly grounded in what is currently live — do not pitch routines for unconnected integrations as if they were already live, and do not suggest connecting an integration that is already connected.")
+	if len(connected) == 0 {
+		b.WriteString(" Only core built-in tools are connected so far (no optional integrations are connected yet); suggest 2–3 easy core routines and mention optional integrations you could connect later (")
+		b.WriteString(strings.Join(optionalAddonCatalog, ", "))
+		b.WriteString(") strictly as optional extras.")
+		return b.String()
+	}
+
+	b.WriteString(" Connected optional integrations: ")
+	b.WriteString(strings.Join(connected, ", "))
+	b.WriteString(". Highlight 2–3 concrete starter workflows using those connected integrations.")
+	if len(unconnected) > 0 {
+		b.WriteString(" If you suggest additional apps/tools to connect, mention only these unconnected optional integrations as optional extras: ")
+		b.WriteString(strings.Join(unconnected, ", "))
+		b.WriteString(".")
+	} else {
+		b.WriteString(" All standard optional integrations are already connected, so focus on workflows using them instead of pitching standard integrations to connect.")
+	}
+	return b.String()
+}
 
 func (s *Server) handleTestTurn(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		ChannelID string `json:"channel_id"`
+		ChannelID       string   `json:"channel_id"`
+		ConnectedAddons []string `json:"connected_addons,omitempty"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -211,18 +398,19 @@ func (s *Server) handleTestTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	ctx, cancel := context.WithTimeout(r.Context(), testTurnTimeout)
+	defer cancel()
+
+	connectedAddons := mergeConnectedAddons(s.resolveConnectedAddons(ctx), req.ConnectedAddons)
 	payload, err := json.Marshal(map[string]any{
 		"channel_id": channelID,
-		"prompt":     onboardingKickoffPrompt,
+		"prompt":     buildOnboardingKickoffPrompt(connectedAddons),
 		"timestamp":  time.Now().UTC().Format(time.RFC3339Nano),
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, oops.In(errDomain).Wrapf(err, "marshal test turn payload"))
 		return
 	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), testTurnTimeout)
-	defer cancel()
 
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, eriBase+"/prompt", bytes.NewReader(payload))
 	if err != nil {
