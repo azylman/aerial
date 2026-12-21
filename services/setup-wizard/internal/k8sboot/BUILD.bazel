@@ -20,6 +20,7 @@ go_test(
         "k8sboot_test.go",
         "prepull_test.go",
         "tailscale_funnel_test.go",
+        "wizard_state_sanitizer_test.go",
     ],
     embed = [":k8sboot"],
     deps = [

@@ -30,7 +30,16 @@ const (
 	fluxConfigName         = "aerial-config"
 	wizardStateSecretName  = "setup-wizard-state"
 	tailscaleContainerName = "tailscale"
+
+	// WizardStateSystemUpdateRequestKey stores non-secret JSON queue state in Secret/setup-wizard-state.
+	WizardStateSystemUpdateRequestKey = "system_update_request"
+	// WizardStateSystemUpdateHostSeenAtKey stores the last Desktop poll timestamp in Secret/setup-wizard-state.
+	WizardStateSystemUpdateHostSeenAtKey = "system_update_host_seen_at"
 )
+
+func isNonSecretWizardStateKey(key string) bool {
+	return key == WizardStateSystemUpdateRequestKey || key == WizardStateSystemUpdateHostSeenAtKey
+}
 
 var (
 	defaultServiceAccDir = "/var/run/secrets/kubernetes.io/serviceaccount"
@@ -259,7 +268,7 @@ func (c *Client) applySecretWithFluxMirror(ctx context.Context, secretName, labe
 		if key == "" {
 			continue
 		}
-		if registerSensitive && len(v) > 0 {
+		if registerSensitive && len(v) > 0 && (secretName != wizardStateSecretName || !isNonSecretWizardStateKey(key)) {
 			sanitizer.RegisterSensitiveTokens(string(v))
 		}
 		encoded := base64.StdEncoding.EncodeToString(v)
@@ -390,7 +399,7 @@ func (c *Client) getDecodedSecret(ctx context.Context, namespace, name, label st
 			return nil, oops.In(errDomain).With("key", k).Wrapf(err, "decode %s value", strings.TrimSuffix(label, "s"))
 		}
 		val := string(decoded)
-		if val != "" {
+		if val != "" && (namespace != nsDefault || name != wizardStateSecretName || !isNonSecretWizardStateKey(k)) {
 			sanitizer.RegisterSensitiveTokens(val)
 		}
 		out[k] = val
