@@ -18,6 +18,7 @@ go_library(
         "//pkg/k8sauth",
         "//pkg/mcpkit/client",
         "//pkg/progresscard",
+        "//pkg/sanitizer",
         "//pkg/strutil",
         "//services/eri/pkg/config",
         "//services/eri/pkg/delivery",

@@ -14,6 +14,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/agent"
 	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/eri/pkg/delivery"
 )
@@ -95,12 +96,16 @@ func buildApprovalWakePrompt(title, chosenLabel, decidedBy, wakePrompt string, r
 		pb.WriteString(wp)
 	}
 
+	cleanCtx := func(s string) string {
+		return sanitizer.SanitizePromptTags(strings.TrimSpace(delivery.RedactOutbound(s)))
+	}
+
 	var cb strings.Builder
 	cb.WriteString("[APPROVAL SELECTED]\n")
-	if l := strings.TrimSpace(delivery.RedactOutbound(chosenLabel)); l != "" {
+	if l := cleanCtx(chosenLabel); l != "" {
 		fmt.Fprintf(&cb, "Choice: %s\n", l)
 	}
-	if d := strings.TrimSpace(delivery.RedactOutbound(decidedBy)); d != "" {
+	if d := cleanCtx(decidedBy); d != "" {
 		fmt.Fprintf(&cb, "Decided by: %s\n", d)
 	}
 	if len(results) > 0 {
@@ -110,10 +115,10 @@ func buildApprovalWakePrompt(title, chosenLabel, decidedBy, wakePrompt string, r
 			if !r.OK {
 				status = "error"
 			}
-			line := fmt.Sprintf("- %s.%s (%s)", r.Server, r.Tool, status)
-			if out := strings.TrimSpace(delivery.RedactOutbound(r.Output)); out != "" {
+			line := fmt.Sprintf("- %s.%s (%s)", sanitizer.SanitizePromptTags(r.Server), sanitizer.SanitizePromptTags(r.Tool), status)
+			if out := cleanCtx(r.Output); out != "" {
 				line += ": " + strutil.TruncateRunes(out, 500)
-			} else if errMsg := strings.TrimSpace(delivery.RedactOutbound(r.Error)); errMsg != "" {
+			} else if errMsg := cleanCtx(r.Error); errMsg != "" {
 				line += ": " + strutil.TruncateRunes(errMsg, 500)
 			}
 			cb.WriteString(line)
