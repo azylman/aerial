@@ -158,6 +158,12 @@ func readClaudeUsageFile(filePath string) (token string, fatal bool, err error) 
 func resolveClaudeUsageToken(credsFilePath, envToken string) (string, error) {
 	filePath := strings.TrimSpace(credsFilePath)
 	fallback := strings.TrimSpace(envToken)
+	// When envToken is a raw bearer token (not credentials JSON), prefer it so a
+	// stale canonical .credentials.json left over from full-OAuth mode cannot
+	// override the active env token.
+	if fallback != "" && !strings.HasPrefix(fallback, "{") {
+		return fallback, nil
+	}
 	if filePath != "" {
 		tok, fatal, err := readClaudeUsageFile(filePath)
 		if tok != "" {
@@ -168,10 +174,7 @@ func resolveClaudeUsageToken(credsFilePath, envToken string) (string, error) {
 		}
 	}
 	if fallback != "" {
-		if strings.HasPrefix(fallback, "{") {
-			return parseClaudeCredentialsToken(fallback)
-		}
-		return fallback, nil
+		return parseClaudeCredentialsToken(fallback)
 	}
 	return "", oops.In(errDomain).New("claude oauth token is unavailable")
 }
@@ -245,9 +248,12 @@ func DefaultClaudeUsageRunner(credsFilePath, envToken string, isTest bool) Usage
 	return NewClaudeUsageRunner(http.DefaultClient, ClaudeUsageBaseURL, credsFilePath, envToken)
 }
 
-// NewClaudeUsageRunner fetches the Anthropic OAuth usage endpoint. It re-reads
-// credsFilePath on every poll so refreshed tokens are picked up automatically,
-// falling back to envToken (raw token or credentials JSON). Errors never include token values.
+// NewClaudeUsageRunner fetches the Anthropic OAuth usage endpoint. When envToken
+// is a raw bearer token (not credentials JSON), it takes precedence so a stale
+// credentials file from a prior full-OAuth sign-in cannot override it. When
+// envToken is empty or credentials JSON, credsFilePath is re-read on every poll
+// so refreshed tokens are picked up automatically, falling back to envToken JSON.
+// Errors never include token values.
 func NewClaudeUsageRunner(client *http.Client, baseURL, credsFilePath, envToken string) UsageRunnerFunc {
 	endpoint := strings.TrimRight(baseURL, "/") + "/api/oauth/usage"
 	return func(ctx context.Context) ([]byte, error) {

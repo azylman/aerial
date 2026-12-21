@@ -214,6 +214,9 @@ func BuildInnerConfigData(cfg InnerConfig) *config.ConfigData {
 // and persists the final trial-result.json in cfg.OutputDir.
 func RunTrial(ctx context.Context, cfg TrialConfig, deps RunnerDeps) (TrialResult, error) {
 	deps = deps.withDefaults()
+	if err := validateClaudeTrialEnv(cfg.Engine, cfg.AuthFilePath, os.Environ()); err != nil {
+		return TrialResult{}, err
+	}
 	paths, err := PrepareSterileTree(cfg)
 	if err != nil {
 		return TrialResult{}, err
@@ -416,11 +419,11 @@ func lookupEnvTrimmed(environ []string, name string) string {
 	return val
 }
 
-func validateClaudeTrialEnv(engine string, cfg InnerConfig, environ []string) error {
-	if engine != config.EngineClaude || strings.TrimSpace(cfg.AuthFilePath) != "" {
+func validateClaudeTrialEnv(engine, authFilePath string, environ []string) error {
+	if !strings.EqualFold(strings.TrimSpace(engine), config.EngineClaude) || strings.TrimSpace(authFilePath) != "" {
 		return nil
 	}
-	if lookupEnvTrimmed(environ, claudeRRSIOAuthTokenEnv) != "" {
+	if lookupEnvTrimmed(environ, claudeRRSIOAuthTokenEnv) != "" || lookupEnvTrimmed(environ, "ANTHROPIC_API_KEY") != "" {
 		return nil
 	}
 	if runner.IsClaudeCredentialsJSON(lookupEnvTrimmed(environ, claudeOAuthTokenEnv)) {
@@ -441,7 +444,7 @@ func seedInnerEngineAuth(engine string, cfg InnerConfig, environ []string, homeD
 			return oops.In(errDomain).Errorf("seed claude credentials: %w", err)
 		}
 	}
-	return validateClaudeTrialEnv(engine, cfg, environ)
+	return validateClaudeTrialEnv(engine, cfg.AuthFilePath, environ)
 }
 
 // RunInner executes the stripped production Provisioner.Sync + UnifiedProcessPool turn

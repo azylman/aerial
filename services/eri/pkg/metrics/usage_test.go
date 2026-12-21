@@ -143,13 +143,14 @@ func TestNewClaudeUsageRunner(t *testing.T) {
 		wantErr   string
 		wantAuth  string // Authorization header the endpoint saw; "" means no request reached it
 	}{
-		{name: "reads credentials file", credsPath: validFile, envToken: envToken, status: http.StatusOK, body: claudeUsageFixture, wantBody: claudeUsageFixture, wantAuth: "Bearer " + fileToken},
+		{name: "prefers credentials file over json env token", credsPath: validFile, envToken: envCredsJSON, status: http.StatusOK, body: claudeUsageFixture, wantBody: claudeUsageFixture, wantAuth: "Bearer " + fileToken},
+		{name: "prefers raw env token over stale credentials file", credsPath: validFile, envToken: envToken, status: http.StatusOK, body: claudeUsageFixture, wantBody: claudeUsageFixture, wantAuth: "Bearer " + envToken},
 		{name: "falls back to raw env token when file missing", credsPath: missingFile, envToken: envToken, status: http.StatusOK, body: claudeUsageFixture, wantBody: claudeUsageFixture, wantAuth: "Bearer " + envToken},
 		{name: "falls back to json env token when file missing", credsPath: missingFile, envToken: envCredsJSON, status: http.StatusOK, body: claudeUsageFixture, wantBody: claudeUsageFixture, wantAuth: "Bearer " + envToken},
-		{name: "falls back to env token when file lacks accessToken", credsPath: noTokenFile, envToken: envToken, status: http.StatusOK, body: claudeUsageFixture, wantBody: claudeUsageFixture, wantAuth: "Bearer " + envToken},
+		{name: "falls back to json env token when file lacks accessToken", credsPath: noTokenFile, envToken: envCredsJSON, status: http.StatusOK, body: claudeUsageFixture, wantBody: claudeUsageFixture, wantAuth: "Bearer " + envToken},
 		{name: "invalid file with no fallback errors", credsPath: malformedFile, wantErr: "claude credentials file invalid"},
 		{name: "empty file token with no fallback errors", credsPath: noTokenFile, wantErr: "has no accessToken"},
-		{name: "unreadable creds path errors", credsPath: dirPath, envToken: envToken, wantErr: "read claude credentials file"},
+		{name: "unreadable creds path errors when env is json", credsPath: dirPath, envToken: envCredsJSON, wantErr: "read claude credentials file"},
 		{name: "no creds source errors", credsPath: missingFile, wantErr: "claude oauth token is unavailable"},
 		{name: "forbidden", credsPath: validFile, status: http.StatusForbidden, body: `{"error":"bad token ` + fileToken + `"}`, wantErr: "claude usage endpoint returned HTTP 403", wantAuth: "Bearer " + fileToken},
 		{name: "closed server", baseURL: closed.URL, credsPath: validFile, wantErr: "connection refused"},
