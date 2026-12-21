@@ -269,6 +269,9 @@ func (d defaultGitHubAppClient) ReadFile(ctx context.Context, opts githubapp.Con
 	if resp.StatusCode == http.StatusNotFound {
 		return "", false, nil
 	}
+	if resp.StatusCode == http.StatusConflict {
+		return "", false, oops.In(errDomain).With("status_code", resp.StatusCode).Errorf("repository is empty while reading %s (status 409); initialize the repository with an initial commit and retry", filePath)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return "", false, oops.In(errDomain).With("status_code", resp.StatusCode).Errorf("read github file %s failed with status %d", filePath, resp.StatusCode)
 	}

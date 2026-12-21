@@ -316,8 +316,8 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 	}
 
 	gitHubPAT := strutil.FirstNonEmpty(getenv("GITHUB_PAT"), ycfg.GitHubPAT)
-	gitHubAppID := strings.TrimSpace(ycfg.GitHubAppID)
-	gitHubAppInstallationID := strings.TrimSpace(ycfg.GitHubAppInstallationID)
+	gitHubAppID := strutil.FirstNonEmpty(ycfg.GitHubAppID, getenv("GITHUB_APP_ID"))
+	gitHubAppInstallationID := strutil.FirstNonEmpty(ycfg.GitHubAppInstallationID, getenv("GITHUB_APP_INSTALLATION_ID"))
 	gitHubAppPrivateKey := strings.TrimSpace(getenv("GITHUB_APP_PRIVATE_KEY"))
 	gitHubCredential := strings.ToLower(strings.TrimSpace(ycfg.GitHubCredential))
 	if gitHubCredential == "" {

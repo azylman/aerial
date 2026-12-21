@@ -48,6 +48,7 @@ func TestBuildManifest_Success(t *testing.T) {
 		"metadata":      "read",
 		"checks":        "write",
 		"actions":       "read",
+		"statuses":      "read",
 	}, m.DefaultPermissions)
 	assert.Equal(t, []string{
 		"push",
@@ -420,6 +421,9 @@ func handleBaseRefFailure(w http.ResponseWriter, failStep string) {
 	switch failStep {
 	case "base_ref_eof":
 		closeConn(w)
+	case "base_ref_conflict":
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"message":"Git Repository is empty."}`))
 	case "base_ref":
 		w.WriteHeader(http.StatusInternalServerError)
 	case "base_ref_json":
@@ -474,6 +478,7 @@ func TestCreateConfigPR_APIFailures(t *testing.T) {
 	}{
 		{name: "mint token fails", failStep: "mint", wantErr: "mint installation token"},
 		{name: "get base ref transport error", failStep: "base_ref_eof", wantErr: "git/ref/heads/main"},
+		{name: "get base ref empty repo conflict", failStep: "base_ref_conflict", wantErr: "repository is empty"},
 		{name: "get base ref fails", failStep: "base_ref", wantErr: "get base branch ref failed with status 500"},
 		{name: "get base ref bad json", failStep: "base_ref_json", wantErr: "invalid git ref response"},
 		{name: "create branch transport error", failStep: "create_branch_eof", wantErr: "git/refs"},
