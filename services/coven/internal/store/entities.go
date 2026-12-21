@@ -48,21 +48,9 @@ func isBlockedEntityAlias(alias string) bool {
 }
 
 var symmetricEntityRelations = map[string]struct{}{
-	"friend_of":             {},
-	"spouse":                {},
-	"spouse_of":             {},
-	"partner_of":            {},
-	"collaborates_with":     {},
-	"household_member":      {},
-	"peer":                  {},
-	"lives_with":            {},
-	"shares_tasks_with":     {},
-	"attended_wedding_with": {},
-	"acquaintance":          {},
-	"knows":                 {},
-	"interacts_with":        {},
-	"github_contact":        {},
-	"works_with":            {},
+	"friend_of": {}, "spouse": {}, "spouse_of": {}, "partner_of": {}, "collaborates_with": {},
+	"household_member": {}, "peer": {}, "lives_with": {}, "shares_tasks_with": {}, "attended_wedding_with": {},
+	"acquaintance": {}, "knows": {}, "interacts_with": {}, "github_contact": {}, "works_with": {},
 }
 
 var inverseEntityRelations = map[string]string{
@@ -460,30 +448,43 @@ func (s *SQLStore) upsertEntityNodes(ctx context.Context, nameToID map[string]in
 		}
 		nameToID[strings.ToLower(name)] = id
 
-		for _, alias := range ent.Aliases {
-			trimmedAlias := strings.TrimSpace(alias)
-			if isBlockedEntityAlias(trimmedAlias) {
-				continue
-			}
-			aliasQuery := `INSERT INTO entity_aliases (entity_id, alias)
-				VALUES ($1, $2)
-				ON CONFLICT (LOWER(alias)) DO UPDATE SET entity_id = EXCLUDED.entity_id`
-			if untrusted {
-				aliasQuery = `INSERT INTO entity_aliases (entity_id, alias)
-				VALUES ($1, $2)
-				ON CONFLICT (LOWER(alias)) DO NOTHING`
-			}
-			res, aliasErr := s.db.ExecContext(ctx, aliasQuery, id, trimmedAlias)
-			if aliasErr != nil {
-				return oops.In(errDomain).With("alias", trimmedAlias).Wrapf(aliasErr, "failed to upsert entity alias")
-			}
-			if untrusted {
-				if affected, affErr := res.RowsAffected(); affErr == nil && affected == 0 {
-					continue
+		if err := s.upsertEntityAliases(ctx, nameToID, id, ent.Aliases, untrusted); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *SQLStore) upsertEntityAliases(ctx context.Context, nameToID map[string]int64, id int64, aliases []string, untrusted bool) error {
+	for _, alias := range aliases {
+		trimmedAlias := strings.TrimSpace(alias)
+		aliasKey := strings.ToLower(trimmedAlias)
+		if isBlockedEntityAlias(trimmedAlias) {
+			if aliasKey != "" {
+				if _, exists := nameToID[aliasKey]; !exists {
+					nameToID[aliasKey] = id
 				}
 			}
-			nameToID[strings.ToLower(trimmedAlias)] = id
+			continue
 		}
+		aliasQuery := `INSERT INTO entity_aliases (entity_id, alias)
+			VALUES ($1, $2)
+			ON CONFLICT (LOWER(alias)) DO UPDATE SET entity_id = EXCLUDED.entity_id`
+		if untrusted {
+			aliasQuery = `INSERT INTO entity_aliases (entity_id, alias)
+			VALUES ($1, $2)
+			ON CONFLICT (LOWER(alias)) DO NOTHING`
+		}
+		res, aliasErr := s.db.ExecContext(ctx, aliasQuery, id, trimmedAlias)
+		if aliasErr != nil {
+			return oops.In(errDomain).With("alias", trimmedAlias).Wrapf(aliasErr, "failed to upsert entity alias")
+		}
+		if untrusted {
+			if affected, affErr := res.RowsAffected(); affErr == nil && affected == 0 {
+				continue
+			}
+		}
+		nameToID[aliasKey] = id
 	}
 	return nil
 }

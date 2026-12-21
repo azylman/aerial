@@ -61,6 +61,7 @@ type relationshipContextCase struct {
 	wantErrContains     string
 	wantCalled          bool
 	wantMatchText       string
+	wantMemoryQueryText *string
 	wantExcludeEntities []string
 	wantContains        []string
 	wantExcludes        []string
@@ -73,6 +74,7 @@ func runRelationshipContextCase(t *testing.T, tc relationshipContextCase) {
 
 	var called atomic.Bool
 	var gotMethod, gotPath, gotText string
+	var gotMemoryQueryText *string
 	var gotIncludeMemory bool
 	var gotExcludeEntities []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -90,6 +92,7 @@ func runRelationshipContextCase(t *testing.T, tc relationshipContextCase) {
 		var req covenEntityMatchRequest
 		assert.NoError(t, json.Unmarshal(body, &req))
 		gotText = req.Text
+		gotMemoryQueryText = req.MemoryQueryText
 		gotIncludeMemory = req.IncludeMemory
 		gotExcludeEntities = req.ExcludeEntities
 		w.WriteHeader(tc.statusCode)
@@ -133,6 +136,10 @@ func runRelationshipContextCase(t *testing.T, tc relationshipContextCase) {
 		assert.Equal(t, http.MethodPost, gotMethod)
 		assert.Equal(t, "/entities/match", gotPath)
 		assert.Equal(t, tc.wantMatchText, gotText)
+		if tc.wantMemoryQueryText != nil {
+			require.NotNil(t, gotMemoryQueryText)
+			assert.Equal(t, *tc.wantMemoryQueryText, *gotMemoryQueryText)
+		}
 		assert.True(t, gotIncludeMemory)
 		assert.Equal(t, tc.wantExcludeEntities, gotExcludeEntities)
 	}
@@ -231,15 +238,16 @@ func TestBuildTurnPrompt_RelationshipContext(t *testing.T) {
 			wantExcludes: []string{"<RELATIONSHIP_CONTEXT>"},
 		},
 		{
-			name:             "speaker username only triggers coven lookup",
-			burst:            []db.Message{{AuthorName: "peer_bot", Content: "   "}},
-			statusCode:       http.StatusOK,
-			responseBody:     `{"entities":[{"id":2,"canonical_name":"Peer","kind":"agent","summary":"Teammate bot"}],"context":"Peer (agent): Teammate bot"}`,
-			wantCalled:       true,
-			wantMatchText:    "peer_bot",
-			wantContains:     []string{"<RELATIONSHIP_CONTEXT>", "Peer (agent): Teammate bot", "</RELATIONSHIP_CONTEXT>"},
-			wantEntityCount:  1,
-			wantContextChars: len("Peer (agent): Teammate bot"),
+			name:                "speaker username only triggers coven lookup with empty memory query",
+			burst:               []db.Message{{AuthorName: "peer_bot", Content: "   "}},
+			statusCode:          http.StatusOK,
+			responseBody:        `{"entities":[{"id":2,"canonical_name":"Peer","kind":"agent","summary":"Teammate bot"}],"context":"Peer (agent): Teammate bot"}`,
+			wantCalled:          true,
+			wantMatchText:       "peer_bot",
+			wantMemoryQueryText: new(""),
+			wantContains:        []string{"<RELATIONSHIP_CONTEXT>", "Peer (agent): Teammate bot", "</RELATIONSHIP_CONTEXT>"},
+			wantEntityCount:     1,
+			wantContextChars:    len("Peer (agent): Teammate bot"),
 		},
 		{
 			name:                "forwards configured exclude_entities in coven match request",
@@ -300,6 +308,21 @@ func TestBuildTurnPrompt_RelationshipContext(t *testing.T) {
 			runRelationshipContextCase(t, tc)
 		})
 	}
+}
+
+func TestBuildTurnPrompt_RelationshipContext_AuthorExcludedFromMemoryQuery(t *testing.T) {
+	t.Parallel()
+	runRelationshipContextCase(t, relationshipContextCase{
+		name:                "long author name stays in text while memory query uses content only",
+		burst:               []db.Message{{AuthorName: "alexander_h", Content: "yeah do it"}},
+		statusCode:          http.StatusOK,
+		responseBody:        `{"entities":[],"context":""}`,
+		wantCalled:          true,
+		wantMatchText:       "alexander_h\nyeah do it",
+		wantMemoryQueryText: new("yeah do it"),
+		wantContains:        []string{"yeah do it"},
+		wantExcludes:        []string{"<RELATIONSHIP_CONTEXT>", "<retrieved_memory>"},
+	})
 }
 
 func TestBuildTurnPrompt_RelationshipContext_TimeoutFailsClosed(t *testing.T) {

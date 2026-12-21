@@ -23,6 +23,7 @@ const (
 
 type covenEntityMatchRequest struct {
 	Text            string   `json:"text"`
+	MemoryQueryText *string  `json:"memory_query_text,omitempty"`
 	IncludeMemory   bool     `json:"include_memory,omitempty"`
 	ExcludeEntities []string `json:"exclude_entities,omitempty"`
 }
@@ -42,9 +43,16 @@ type covenMatchResult struct {
 }
 
 func extractBurstMatchText(burst []db.Message) string {
-	seen := make(map[string]struct{}, len(burst)*2)
-	parts := make([]string, 0, len(burst)*2)
-	appendUnique := func(raw string) {
+	matchText, _ := extractBurstTexts(burst)
+	return matchText
+}
+
+func extractBurstTexts(burst []db.Message) (matchText, contentText string) {
+	seenMatch := make(map[string]struct{}, len(burst)*2)
+	matchParts := make([]string, 0, len(burst)*2)
+	seenContent := make(map[string]struct{}, len(burst))
+	contentParts := make([]string, 0, len(burst))
+	appendUnique := func(seen map[string]struct{}, parts *[]string, raw string) {
 		trimmed := strings.TrimSpace(raw)
 		if trimmed == "" {
 			return
@@ -53,15 +61,16 @@ func extractBurstMatchText(burst []db.Message) string {
 			return
 		}
 		seen[trimmed] = struct{}{}
-		parts = append(parts, trimmed)
+		*parts = append(*parts, trimmed)
 	}
 	for _, m := range burst {
 		// Intentionally omit m.AuthorGlobalName (display names can spoof matches)
 		// and m.ReplyingToAuthor (reply metadata auto-triggers hub entities).
-		appendUnique(m.AuthorName)
-		appendUnique(m.Content)
+		appendUnique(seenMatch, &matchParts, m.AuthorName)
+		appendUnique(seenMatch, &matchParts, m.Content)
+		appendUnique(seenContent, &contentParts, m.Content)
 	}
-	return strings.Join(parts, "\n")
+	return strings.Join(matchParts, "\n"), strings.Join(contentParts, "\n")
 }
 
 func (p *WorkerPool) covenHTTPClient() *http.Client {
@@ -74,9 +83,10 @@ func (p *WorkerPool) covenHTTPClient() *http.Client {
 	}
 }
 
-func fetchCovenRelationshipContext(ctx context.Context, client *http.Client, covenURL, text string, includeMemory bool, excludeEntities []string) (covenMatchResult, error) {
+func fetchCovenRelationshipContext(ctx context.Context, client *http.Client, covenURL, text string, memoryQueryText *string, includeMemory bool, excludeEntities []string) (covenMatchResult, error) {
 	payload, err := json.Marshal(covenEntityMatchRequest{
 		Text:            text,
+		MemoryQueryText: memoryQueryText,
 		IncludeMemory:   includeMemory,
 		ExcludeEntities: excludeEntities,
 	})
@@ -127,7 +137,7 @@ func (te *turnExecution) resolveRelationshipPromptContext(ctx context.Context) (
 	if covenURL == "" {
 		return covenMatchResult{}, nil
 	}
-	burstText := extractBurstMatchText(te.burst)
+	burstText, contentText := extractBurstTexts(te.burst)
 	if burstText == "" {
 		return covenMatchResult{}, nil
 	}
@@ -136,7 +146,7 @@ func (te *turnExecution) resolveRelationshipPromptContext(ctx context.Context) (
 	reqCtx, cancel := context.WithTimeout(stepCtx, covenMatchTimeout)
 	defer cancel()
 
-	res, err := fetchCovenRelationshipContext(reqCtx, te.pool.covenHTTPClient(), covenURL, burstText, true, cur.RelationshipExcludeEntities)
+	res, err := fetchCovenRelationshipContext(reqCtx, te.pool.covenHTTPClient(), covenURL, burstText, &contentText, true, cur.RelationshipExcludeEntities)
 	if err != nil {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, err.Error())

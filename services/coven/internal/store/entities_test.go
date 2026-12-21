@@ -1147,6 +1147,42 @@ func TestSQLStore_UpsertEntity_ResolvesExistingAlias(t *testing.T) {
 	assert.Zero(t, blockedCount)
 }
 
+func TestSQLStore_UpsertEntityGraph_BlockedAliasMapsInBatchWithoutCreatingEntity(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := NewSQLStore(db)
+
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Entities: []EntityUpsertInput{
+			{CanonicalName: "Golang", Kind: "project", Aliases: []string{"go"}},
+			{CanonicalName: "Home", Kind: "place"},
+			{CanonicalName: "Remote", Kind: "project", Aliases: []string{"home"}},
+		},
+		Facts: []EntityFactUpsertInput{{EntityName: "go", FactText: "Compiles to static binaries"}, {EntityName: "home", FactText: "Primary residence"}},
+	}))
+
+	var goEntities, goAliases int
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entities WHERE LOWER(canonical_name) = 'go'`).Scan(&goEntities))
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entity_aliases WHERE LOWER(alias) = 'go'`).Scan(&goAliases))
+	assert.Zero(t, goEntities)
+	assert.Zero(t, goAliases)
+
+	for _, tc := range []struct {
+		query, want string
+	}{{"Golang", "Compiles to static binaries"}, {"Home", "Primary residence"}, {"Remote", ""}} {
+		matched, err := s.QueryEntities(ctx, EntityQueryFilter{Query: tc.query})
+		require.NoError(t, err)
+		require.Len(t, matched, 1)
+		if tc.want == "" {
+			assert.Empty(t, matched[0].Facts)
+			continue
+		}
+		require.Len(t, matched[0].Facts, 1)
+		assert.Equal(t, tc.want, matched[0].Facts[0].FactText)
+	}
+}
+
 func TestSQLStore_UpsertEntity_AliasFillsEmptyMetadata(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

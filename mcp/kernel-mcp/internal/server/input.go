@@ -13,11 +13,11 @@ import (
 const (
 	mouseMoveStepsMin = 5
 	mouseMoveStepsMax = 10
-	mouseMoveStepMin  = 8 * time.Millisecond
+	minMouseMoveStep  = 8 * time.Millisecond
 	mouseMoveStepMax  = 20 * time.Millisecond
-	clickHoldMin      = 50 * time.Millisecond
+	minClickHold      = 50 * time.Millisecond
 	clickHoldMax      = 110 * time.Millisecond
-	keystrokeDelayMin = 35 * time.Millisecond
+	minKeystrokeDelay = 35 * time.Millisecond
 	keystrokeDelayMax = 95 * time.Millisecond
 	modAlt            = 1
 	modControl        = 2

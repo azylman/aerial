@@ -467,7 +467,7 @@ func TestToolHandler_MatchEntities_SharedEmbeddingAndMemory(t *testing.T) {
 				client = nil
 			}
 			h := NewToolHandler(&config.Config{Stack: "aerial"}, s, client)
-			out, matchErr := h.MatchEntities(ctx, tc.text, tc.includeMemory, tc.excludeEntities)
+			out, matchErr := h.MatchEntities(ctx, tc.text, tc.includeMemory, tc.excludeEntities, nil)
 			require.NoError(t, matchErr)
 			assert.Equal(t, tc.wantCalls, mock.calls)
 			if tc.wantCalls > 0 {
@@ -510,15 +510,27 @@ func TestToolHandler_MatchEntities_ShortAndLowSignalGates(t *testing.T) {
 	tests := []struct {
 		name              string
 		text              string
+		memoryQueryText   *string
 		wantCalls         int
 		wantEntities      int
 		wantTopEntityFact string
 	}{
-		{name: "ShortAckSkipsOllamaAndMemory", text: "Thanks"},
-		{name: "ShortApprovalSkipsOllamaAndMemory", text: "Yeah do it"},
-		{name: "ShortLowSignalPhraseSkipsOllamaAndMemory", text: "As is I guess"},
-		{name: "LongStopwordOnlySkipsOllamaAndMemory", text: "the and or for of to in on at is are"},
+		{name: "ShortMessageWithThreeLexemesSkipsOllamaAndMemory", text: "Buy oat milk now"},
 		{name: "LongRepeatedFillerSkipsOllamaAndMemory", text: "thanks a lot for that and this"},
+		{
+			name:            "AuthorNameDoesNotBypassShortAckMemoryGate",
+			text:            "alexander_h\nyeah do it",
+			memoryQueryText: new("yeah do it"),
+			wantCalls:       0,
+			wantEntities:    0,
+		},
+		{
+			name:            "EmptyContentWithAuthorOnlySkipsMemory",
+			text:            "Alice",
+			memoryQueryText: new(""),
+			wantCalls:       0,
+			wantEntities:    1,
+		},
 		{
 			name:              "ShortMessageNamingEntityEmbedsLazilyWithoutMemory",
 			text:              "Ask Alice",
@@ -533,7 +545,7 @@ func TestToolHandler_MatchEntities_ShortAndLowSignalGates(t *testing.T) {
 			t.Parallel()
 			mock := &MockOllamaClient{embedding: matchEmb}
 			h := NewToolHandler(&config.Config{Stack: "aerial"}, s, mock)
-			out, matchErr := h.MatchEntities(ctx, tc.text, true, nil)
+			out, matchErr := h.MatchEntities(ctx, tc.text, true, nil, tc.memoryQueryText)
 			require.NoError(t, matchErr)
 			assert.Equal(t, tc.wantCalls, mock.calls)
 			assert.Len(t, out.Entities, tc.wantEntities)
@@ -604,40 +616,21 @@ func TestServer_HandleEntitiesMatch_IncludeMemoryOptIn(t *testing.T) {
 			wantMemorySub:   fmt.Sprintf("- [id:%d] Alice prefers matcha lattes", factID),
 		},
 		{
-			name:            "IncludeMemoryTrueShortEntityMessageSkipsMemory",
-			body:            `{"text":"Ask Alice","include_memory":true}`,
+			name:            "IncludeMemoryTrueAuthorNameDoesNotBypassMemoryGate",
+			body:            `{"text":"Alice\nyeah do it","memory_query_text":"yeah do it","include_memory":true}`,
 			wantOllamaCalls: 1,
 			wantContextSub:  "Alice (person): Lead engineer",
 			wantMemoryCount: 0,
 		},
 	}
 
-	// Add a weak-match case verifying facts below matchMemoryMinScore (0.55) are omitted.
+	// Insert a weak fact (cosine 0.40 against dim-0 queries) so IncludeMemoryTrueReturnsEntityContextAndMemory
+	// detects any regression of matchMemoryMinScore (0.55) toward store.DefaultMinScore (0.08).
 	weakEmb := testEmbeddingAt(5, 1.0)
 	weakEmb[0] = 0.4
-	weakEmb[5] = 0.91651514 // unit-ish vector with cos=0.40 against dim-0 query
+	weakEmb[5] = 0.91651514
 	_, err = s.InsertFact(ctx, "Weakly related matcha note", weakEmb)
 	require.NoError(t, err)
-	t.Run("IncludeMemoryTrueFiltersFactsBelowMinScore", func(t *testing.T) {
-		t.Parallel()
-		queryEmb := testEmbeddingAt(5, 1.0)
-		queryEmb[0] = -0.2
-		queryEmb[5] = 0.3
-		queryEmb[7] = 0.9327379 // cos with matchEmb = -0.2, cos with weakEmb = -0.08 + 0.275 = 0.195 (> 0.08, < 0.55)
-		m := &MockOllamaClient{embedding: queryEmb}
-		routes := NewServer(NewToolHandler(&config.Config{Stack: "aerial"}, s, m), nil).Routes()
-		req := httptest.NewRequest(http.MethodPost, "/entities/match", bytes.NewBufferString(`{"text":"Ask Alice about something unrelated","include_memory":true}`))
-		rec := httptest.NewRecorder()
-		routes.ServeHTTP(rec, req)
-		require.Equal(t, http.StatusOK, rec.Code)
-
-		var out MatchEntitiesOutput
-		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
-		assert.Equal(t, 1, m.calls)
-		assert.Contains(t, out.Context, "Alice (person): Lead engineer")
-		assert.Zero(t, out.MemoryCount)
-		assert.Empty(t, out.MemoryContext)
-	})
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -687,7 +680,7 @@ func TestToolHandler_MatchEntities_FactSearchErrorFailsOpen(t *testing.T) {
 
 	mock := &MockOllamaClient{embedding: testEmbedding(1.0)}
 	h := NewToolHandler(&config.Config{Stack: "aerial"}, s, mock)
-	out, err := h.MatchEntities(ctx, "Ask Alice about deploys", true, nil)
+	out, err := h.MatchEntities(ctx, "Ask Alice about deploys", true, nil, nil)
 	require.NoError(t, err)
 	assert.Len(t, out.Entities, 1)
 	assert.Empty(t, out.MemoryContext)
