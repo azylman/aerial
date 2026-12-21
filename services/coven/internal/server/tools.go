@@ -397,16 +397,18 @@ func (h *ToolHandler) MemoryExplain(ctx context.Context, args MemoryExplainArgs)
 }
 
 // MatchEntities matches entities in inbound text and formats a compact relationship context block.
-// When memoryQueryText is non-nil, pre-turn memory gating, query embedding, and durable fact
+// When memoryQueryText is non-nil, pre-turn memory gating, eager query embedding, and durable fact
 // retrieval use its trimmed value instead of text (so callers can keep author names out of the
 // memory gate while still matching entities against them); nil falls back to text.
 // When includeMemory is true and the memory query passes shouldRetrievePreTurnMemory, it eagerly
 // generates one query embedding to rank matched entity facts and retrieve durable facts clearing
 // matchMemoryMinScore for pre-turn memory injection; shorter/low-signal turns skip durable fact
-// retrieval and embed lazily only if an entity matches and the memory query is non-empty. When
-// includeMemory is false, it stays entity-only with zero Ollama calls.
+// retrieval and embed trimmed text lazily only if an entity matches and the memory query is
+// non-empty (preserving author-signal fact ranking). When includeMemory is false, it stays
+// entity-only with zero Ollama calls.
 func (h *ToolHandler) MatchEntities(ctx context.Context, text string, includeMemory bool, excludeEntities []string, memoryQueryText *string) (MatchEntitiesOutput, error) {
-	memoryQuery := strings.TrimSpace(text)
+	trimmed := strings.TrimSpace(text)
+	memoryQuery := trimmed
 	if memoryQueryText != nil {
 		memoryQuery = strings.TrimSpace(*memoryQueryText)
 	}
@@ -418,7 +420,7 @@ func (h *ToolHandler) MatchEntities(ctx context.Context, text string, includeMem
 		embedFn = func(context.Context) []float32 { return emb }
 	} else if includeMemory && memoryQuery != "" {
 		embedFn = func(embedCtx context.Context) []float32 {
-			return h.embedQueryWithFallback(embedCtx, memoryQuery, "entities_match")
+			return h.embedQueryWithFallback(embedCtx, trimmed, "entities_match")
 		}
 	}
 	entities, err := h.store.MatchEntitiesInTextWithEmbedding(ctx, text, excludeEntities, embedFn)

@@ -514,6 +514,7 @@ func TestToolHandler_MatchEntities_ShortAndLowSignalGates(t *testing.T) {
 		wantCalls         int
 		wantEntities      int
 		wantTopEntityFact string
+		wantLastEmbedText string
 	}{
 		{name: "ShortMessageWithThreeLexemesSkipsOllamaAndMemory", text: "Buy oat milk now"},
 		{name: "LongRepeatedFillerSkipsOllamaAndMemory", text: "thanks a lot for that and this"},
@@ -532,11 +533,21 @@ func TestToolHandler_MatchEntities_ShortAndLowSignalGates(t *testing.T) {
 			wantEntities:    1,
 		},
 		{
+			name:              "LazyAuthorOnlyMatchEmbedsFullText",
+			text:              "Alice\nyeah do it",
+			memoryQueryText:   new("yeah do it"),
+			wantCalls:         1,
+			wantEntities:      1,
+			wantTopEntityFact: "Alice drinks matcha",
+			wantLastEmbedText: "Alice\nyeah do it",
+		},
+		{
 			name:              "ShortMessageNamingEntityEmbedsLazilyWithoutMemory",
 			text:              "Ask Alice",
 			wantCalls:         1,
 			wantEntities:      1,
 			wantTopEntityFact: "Alice drinks matcha",
+			wantLastEmbedText: "Ask Alice",
 		},
 	}
 
@@ -548,6 +559,9 @@ func TestToolHandler_MatchEntities_ShortAndLowSignalGates(t *testing.T) {
 			out, matchErr := h.MatchEntities(ctx, tc.text, true, nil, tc.memoryQueryText)
 			require.NoError(t, matchErr)
 			assert.Equal(t, tc.wantCalls, mock.calls)
+			if tc.wantLastEmbedText != "" {
+				assert.Equal(t, tc.wantLastEmbedText, mock.lastText)
+			}
 			assert.Len(t, out.Entities, tc.wantEntities)
 			if tc.wantTopEntityFact != "" {
 				require.NotEmpty(t, out.Entities[0].Facts)

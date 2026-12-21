@@ -1147,42 +1147,6 @@ func TestSQLStore_UpsertEntity_ResolvesExistingAlias(t *testing.T) {
 	assert.Zero(t, blockedCount)
 }
 
-func TestSQLStore_UpsertEntityGraph_BlockedAliasMapsInBatchWithoutCreatingEntity(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
-	db := newTestDB(t)
-	s := NewSQLStore(db)
-
-	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
-		Entities: []EntityUpsertInput{
-			{CanonicalName: "Golang", Kind: "project", Aliases: []string{"go"}},
-			{CanonicalName: "Home", Kind: "place"},
-			{CanonicalName: "Remote", Kind: "project", Aliases: []string{"home"}},
-		},
-		Facts: []EntityFactUpsertInput{{EntityName: "go", FactText: "Compiles to static binaries"}, {EntityName: "home", FactText: "Primary residence"}},
-	}))
-
-	var goEntities, goAliases int
-	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entities WHERE LOWER(canonical_name) = 'go'`).Scan(&goEntities))
-	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM entity_aliases WHERE LOWER(alias) = 'go'`).Scan(&goAliases))
-	assert.Zero(t, goEntities)
-	assert.Zero(t, goAliases)
-
-	for _, tc := range []struct {
-		query, want string
-	}{{"Golang", "Compiles to static binaries"}, {"Home", "Primary residence"}, {"Remote", ""}} {
-		matched, err := s.QueryEntities(ctx, EntityQueryFilter{Query: tc.query})
-		require.NoError(t, err)
-		require.Len(t, matched, 1)
-		if tc.want == "" {
-			assert.Empty(t, matched[0].Facts)
-			continue
-		}
-		require.Len(t, matched[0].Facts, 1)
-		assert.Equal(t, tc.want, matched[0].Facts[0].FactText)
-	}
-}
-
 func TestSQLStore_UpsertEntity_AliasFillsEmptyMetadata(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -1212,34 +1176,6 @@ func TestSQLStore_UpsertEntity_AliasFillsEmptyMetadata(t *testing.T) {
 	assert.Equal(t, "family", snap.Entities[0].Kind)
 	assert.Equal(t, "Filled summary", snap.Entities[0].Summary)
 	assert.Equal(t, "aerial", snap.Entities[0].SourceAgent)
-}
-
-func TestSQLStore_UpsertEntity_AliasLookupErrors(t *testing.T) {
-	t.Parallel()
-
-	t.Run("MissingEntityAliasesTable", func(t *testing.T) {
-		t.Parallel()
-		ctx := context.Background()
-		db := newTestDB(t)
-		s := NewSQLStore(db)
-		_, err := db.ExecContext(ctx, `DROP TABLE entity_aliases`)
-		require.NoError(t, err)
-		assert.Error(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
-			Entities: []EntityUpsertInput{{CanonicalName: "UnknownAlias"}},
-		}))
-	})
-
-	t.Run("MissingEntitiesTable", func(t *testing.T) {
-		t.Parallel()
-		ctx := context.Background()
-		db := newTestDB(t)
-		s := NewSQLStore(db)
-		_, err := db.ExecContext(ctx, `DROP TABLE entities CASCADE`)
-		require.NoError(t, err)
-		assert.Error(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
-			Entities: []EntityUpsertInput{{CanonicalName: "UnknownEntity"}},
-		}))
-	})
 }
 
 func TestSQLStore_UpsertEntityGraph_UntrustedSource(t *testing.T) {
