@@ -21,6 +21,10 @@ rules:
     resources: ["secrets"]
     resourceNames:
       - aerial-bootstrap-secrets
+    verbs: ["get", "patch", "update", "delete"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames:
       - setup-wizard-state
     verbs: ["get", "patch", "update"]
   - apiGroups: [""]
