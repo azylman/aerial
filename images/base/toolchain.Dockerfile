@@ -115,7 +115,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     gzip && \
     mkdir -p /out-shared/usr/local/bin /out-eri/usr/local/bin /out-agy/usr/local/bin /out-muse/usr/local/bin /out-runner/usr/local/bin /out-rust/usr/local/bin
 
-COPY --link --from=jdxcode/mise:2026.12.5 /usr/local/bin/mise /usr/local/bin/mise
+COPY --link --from=jdxcode/mise:2026.12.10 /usr/local/bin/mise /usr/local/bin/mise
 COPY mise.toml /tmp/mise/mise.toml
 
 RUN MISE_DATA_DIR=/opt/mise \
@@ -208,7 +208,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 
 # Copy Go SDK, golangci-lint, Node.js 26 LTS, Atlas, and shared CLI binaries
 COPY --link --from=go-tools-builder /usr/local/go /usr/local/go
-COPY --link --from=golangci/golangci-lint:v2.15.0 /usr/bin/golangci-lint /usr/local/bin/golangci-lint
+COPY --link --from=golangci/golangci-lint:v2.16.0 /usr/bin/golangci-lint /usr/local/bin/golangci-lint
 COPY --link --from=node:26-bookworm-slim /usr/local/bin/node /usr/local/bin/node
 COPY --link --from=node:26-bookworm-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
@@ -216,7 +216,7 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
     ln -s ../lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack && \
     node --version && \
     npm --version
-COPY --link --chmod=0755 --from=arigaio/atlas:1.4.4 /atlas /usr/local/bin/atlas
+COPY --link --chmod=0755 --from=arigaio/atlas:1.4.5 /atlas /usr/local/bin/atlas
 COPY --link --from=go-tools-builder /out/shared/bin/ /usr/local/bin/
 COPY --link --from=registry.k8s.io/kubectl:v1.35.8 /bin/kubectl /usr/local/bin/kubectl
 COPY --link --from=gcr.io/go-containerregistry/crane:v0.22.1 /ko-app/crane /usr/local/bin/crane
