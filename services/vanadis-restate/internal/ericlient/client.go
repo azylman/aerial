@@ -131,17 +131,11 @@ type EriClient interface {
 	CancelDispatch(ctx context.Context, chunkID string) error
 	Prompt(ctx context.Context, threadID, prompt string) error
 	PromptKeyed(ctx context.Context, threadID, prompt, idempotencyKey string) error
+	PromptKeyedWithContext(ctx context.Context, threadID, prompt, promptContext, idempotencyKey string) error
 	UpsertCard(ctx context.Context, cardKey string, req cardwire.UpsertCardRequest) (string, error)
 	SinkCard(ctx context.Context, cardKey string, req cardwire.SinkCardRequest) (string, error)
 	Message(ctx context.Context, channelID, content string) error
 	ClaimChecklistHandoff(ctx context.Context, threadID, buildID string) (cardwire.ClaimChecklistHandoffResponse, error)
-}
-
-// KeyedContextPrompter is optionally implemented by EriClient implementations
-// that send prompt_context separately from prompt on ThreadSession.Enqueue so
-// verbose directives, logs, and metadata stay out of entity matching.
-type KeyedContextPrompter interface {
-	PromptKeyedWithContext(ctx context.Context, threadID, prompt, promptContext, idempotencyKey string) error
 }
 
 func deterministicPromptMessageID(threadID, prompt string) string {

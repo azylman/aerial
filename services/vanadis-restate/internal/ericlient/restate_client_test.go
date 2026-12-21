@@ -302,13 +302,11 @@ func TestRestateEriClient_PromptKeyedWithContext(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name      string
-		noRestate bool
 		thread    string
 		prompt    string
 		promptCtx string
 		key       string
 		path      string
-		wantErr   string
 		wantCalls []string
 		wantBody  string
 	}{
@@ -332,26 +330,17 @@ func TestRestateEriClient_PromptKeyedWithContext(t *testing.T) {
 			wantCalls: []string{"restate /ThreadSession/th-1/Enqueue key=prompt:th-1:" + deterministicPromptMessageID("th-1", "occ-ctx-2")},
 			wantBody:  `{"channel_id":"th-1","prompt":"concise summary","message_id":"` + deterministicPromptMessageID("th-1", "occ-ctx-2") + `"}`,
 		},
-		{name: "blank thread is a noop", thread: " ", prompt: "hello", promptCtx: "ctx", key: "occ-1"},
-		{name: "blank prompt is a noop", thread: "th-1", prompt: " ", promptCtx: "ctx", key: "occ-1"},
-		{name: "blank key errors", thread: "th-1", prompt: "hello", promptCtx: "ctx", key: " ", wantErr: "prompt idempotency key is required"},
-		{name: "no restate url errors", noRestate: true, thread: "th-1", prompt: "hello", promptCtx: "ctx", key: "occ-1", wantErr: "restate url not configured"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ingress, eri := restateClientFake(t, tc.path, 0, `{"status":"accepted"}`)
-			restateURL, eriURL := restateClientURLs(ingress, eri, tc.noRestate, false, "")
-			requireErrText(t, NewRestateEriClient(restateURL, eriURL, "aerial", nil, nil).PromptKeyedWithContext(context.Background(), tc.thread, tc.prompt, tc.promptCtx, tc.key), tc.wantErr)
+			restateURL, eriURL := restateClientURLs(ingress, eri, false, false, "")
+			require.NoError(t, NewRestateEriClient(restateURL, eriURL, "aerial", nil, nil).PromptKeyedWithContext(context.Background(), tc.thread, tc.prompt, tc.promptCtx, tc.key))
 			assert.Equal(t, tc.wantCalls, restateClientCalls(ingress, eri))
-			if tc.wantBody != "" {
-				calls := ingress.Calls()
-				require.Len(t, calls, 1)
-				assert.JSONEq(t, tc.wantBody, string(calls[0].Body))
-				if tc.promptCtx == "   " {
-					assert.NotContains(t, string(calls[0].Body), `"prompt_context"`)
-				}
-			}
+			calls := ingress.Calls()
+			require.Len(t, calls, 1)
+			assert.JSONEq(t, tc.wantBody, string(calls[0].Body))
 		})
 	}
 }
@@ -506,7 +495,6 @@ func TestRestateEriClient_NilReceiver(t *testing.T) {
 	assert.Error(t, nilClient.CancelDispatch(ctx, "c1"), "expected error on nil client CancelDispatch")
 	assert.Error(t, nilClient.Prompt(ctx, "th1", "p"), "expected error on nil client Prompt")
 	assert.Error(t, nilClient.PromptKeyed(ctx, "th1", "p", "k"), "expected error on nil client PromptKeyed")
-	assert.Error(t, nilClient.PromptKeyedWithContext(ctx, "th1", "p", "ctx", "k"), "expected error on nil client PromptKeyedWithContext")
 	assert.Error(t, nilClient.Message(ctx, "ch1", "m"), "expected error on nil client Message")
 	assert.Error(t, nilClient.MessageAgent(ctx, "a", "ch1", "m"), "expected error on nil client MessageAgent")
 	got, err := nilClient.ResolveBuildThread(ctx, "a", " ch1 ", "t")

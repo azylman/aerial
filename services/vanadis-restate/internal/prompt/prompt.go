@@ -129,15 +129,6 @@ func buildInlineCapDirective(ev prwire.PRLifecycleEvent, shortRepo, branchArg st
 	}
 }
 
-// FormatInlineCapRemediationPrompt formats the prompt sent to the build's source thread
-// when worker CI remediation attempts are exhausted.
-func FormatInlineCapRemediationPrompt(ev prwire.PRLifecycleEvent, details, chunkID string, failCount, maxAttempts int) string {
-	meta := parseCIPromptMeta(ev)
-	header := fmt.Sprintf("CI check %q failed %d times for PR #%d on %s (chunk: %s, head commit: %s; worker remediation cap %d/%d reached).", ev.CheckName, failCount, ev.PRNumber, ev.Repo, chunkID, ev.HeadSHA, maxAttempts, maxAttempts)
-	directive := buildInlineCapDirective(ev, meta.shortRepo, meta.branchArg, maxAttempts)
-	return formatErrorDetailsBlock(header, details, meta.extraLine, directive)
-}
-
 // FormatInlineCapRemediationPromptParts splits the inline-cap remediation wake
 // into a concise summary (used for entity matching) and promptContext containing
 // failing check details, metadata, and the mandatory remediation directive.

@@ -61,10 +61,7 @@ type Client struct {
 	active *eriwire.BrainDispatchRequest
 }
 
-var (
-	_ ericlient.EriClient            = (*Client)(nil)
-	_ ericlient.KeyedContextPrompter = (*Client)(nil)
-)
+var _ ericlient.EriClient = (*Client)(nil)
 
 // Dispatch records req and returns DispatchErr.
 func (c *Client) Dispatch(_ context.Context, req eriwire.BrainDispatchRequest) error {

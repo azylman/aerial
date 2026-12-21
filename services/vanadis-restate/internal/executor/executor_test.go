@@ -122,7 +122,7 @@ func TestExecutorDispatchWakePromptKeyedWithContext(t *testing.T) {
 		assert.NoError(t, exec.DispatchWakePromptKeyedWithContext(context.Background(), "th1", "summary", "details", "k1"))
 	})
 
-	t.Run("delegates separately to KeyedContextPrompter", func(t *testing.T) {
+	t.Run("delegates separately to PromptKeyedWithContext", func(t *testing.T) {
 		t.Parallel()
 		eri := &eritest.Client{}
 		exec := NewExecutor("", eri, nil, "", "example-owner", nil)
@@ -131,27 +131,6 @@ func TestExecutorDispatchWakePromptKeyedWithContext(t *testing.T) {
 		assert.Equal(t, "summary", eri.LastPrompt)
 		assert.Equal(t, "details", eri.LastPromptContext)
 		assert.Equal(t, "k1", eri.LastPromptKey)
-	})
-
-	t.Run("falls back to PromptKeyed when client lacks KeyedContextPrompter", func(t *testing.T) {
-		t.Parallel()
-		base := &eritest.Client{}
-		plain := struct{ EriClient }{EriClient: base}
-		exec := NewExecutor("", plain, nil, "", "example-owner", nil)
-		require.NoError(t, exec.DispatchWakePromptKeyedWithContext(context.Background(), "th1", "summary", "  details  ", "k2"))
-		assert.Equal(t, "th1", base.LastThreadID)
-		assert.Equal(t, "summary\n\ndetails", base.LastPrompt)
-		assert.Empty(t, base.LastPromptContext)
-		assert.Equal(t, "k2", base.LastPromptKey)
-	})
-
-	t.Run("fallback sends only context when prompt is empty", func(t *testing.T) {
-		t.Parallel()
-		base := &eritest.Client{}
-		plain := struct{ EriClient }{EriClient: base}
-		exec := NewExecutor("", plain, nil, "", "example-owner", nil)
-		require.NoError(t, exec.DispatchWakePromptKeyedWithContext(context.Background(), "th1", " ", "details", "k3"))
-		assert.Equal(t, "details", base.LastPrompt)
 	})
 }
 

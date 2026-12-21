@@ -364,17 +364,18 @@ func TestFormatAdditionalCIFailurePrompt(t *testing.T) {
 	}
 }
 
-func TestFormatInlineCapRemediationPrompt(t *testing.T) {
+func TestFormatInlineCapRemediationPromptParts(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name         string
-		ev           prwire.PRLifecycleEvent
-		details      string
-		chunkID      string
-		failCount    int
-		maxAttempts  int
-		wantContains []string
-		wantMissing  []string
+		name        string
+		ev          prwire.PRLifecycleEvent
+		details     string
+		chunkID     string
+		failCount   int
+		maxAttempts int
+		wantSummary string
+		wantContext []string
+		wantMissing []string
 	}{
 		{
 			name:        "ci check cap reached instructs source thread remediation",
@@ -383,8 +384,8 @@ func TestFormatInlineCapRemediationPrompt(t *testing.T) {
 			chunkID:     "chunk-a",
 			failCount:   5,
 			maxAttempts: 5,
-			wantContains: []string{
-				`CI check "test-unit" failed 5 times for PR #123 on acme/aerial (chunk: chunk-a, head commit: abcdef1; worker remediation cap 5/5 reached).`,
+			wantSummary: `CI check "test-unit" failed 5 times for PR #123 on acme/aerial (chunk: chunk-a, head commit: abcdef1; worker remediation cap 5/5 reached).`,
+			wantContext: []string{
 				"Branch: feat/test",
 				"Check URL: https://ci.example.com/build/1",
 				"extracted failure details",
@@ -404,8 +405,8 @@ func TestFormatInlineCapRemediationPrompt(t *testing.T) {
 			chunkID:     "chunk-b",
 			failCount:   5,
 			maxAttempts: 5,
-			wantContains: []string{
-				`CI check "roborev" failed 5 times for PR #101 on aerial (chunk: chunk-b, head commit: abcdef1; worker remediation cap 5/5 reached).`,
+			wantSummary: `CI check "roborev" failed 5 times for PR #101 on aerial (chunk: chunk-b, head commit: abcdef1; worker remediation cap 5/5 reached).`,
+			wantContext: []string{
 				"[VANADIS INLINE THREAD CI REMEDIATION — MANDATORY]",
 				"critically evaluating each RoboRev finding against codebase reality and full thread context",
 				"git fetch origin main && git merge origin/main",
@@ -421,8 +422,8 @@ func TestFormatInlineCapRemediationPrompt(t *testing.T) {
 			chunkID:     "chunk-c",
 			failCount:   5,
 			maxAttempts: 5,
-			wantContains: []string{
-				`CI check "lint, roborev" failed 5 times for PR #101 on aerial (chunk: chunk-c, head commit: abcdef1; worker remediation cap 5/5 reached).`,
+			wantSummary: `CI check "lint, roborev" failed 5 times for PR #101 on aerial (chunk: chunk-c, head commit: abcdef1; worker remediation cap 5/5 reached).`,
+			wantContext: []string{
 				"[VANADIS INLINE THREAD CI REMEDIATION — MANDATORY]",
 				"fixing all deterministic CI failures and critically evaluating each RoboRev finding",
 				"git fetch origin main && git merge origin/main",
@@ -435,35 +436,16 @@ func TestFormatInlineCapRemediationPrompt(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := FormatInlineCapRemediationPrompt(tc.ev, tc.details, tc.chunkID, tc.failCount, tc.maxAttempts)
-			for _, want := range tc.wantContains {
-				assert.Contains(t, got, want)
+			summary, promptCtx := FormatInlineCapRemediationPromptParts(tc.ev, tc.details, tc.chunkID, tc.failCount, tc.maxAttempts)
+			assert.Equal(t, tc.wantSummary, summary)
+			for _, want := range tc.wantContext {
+				assert.Contains(t, promptCtx, want)
 			}
 			for _, missing := range tc.wantMissing {
-				assert.NotContains(t, got, missing)
+				assert.NotContains(t, promptCtx, missing)
 			}
 		})
 	}
-}
-
-func TestFormatInlineCapRemediationPromptParts(t *testing.T) {
-	t.Parallel()
-	ev := prwire.PRLifecycleEvent{
-		Repo:      "acme/aerial",
-		PRNumber:  123,
-		CheckName: "test-unit",
-		Branch:    "feat/test",
-		HeadSHA:   "abcdef1",
-		CheckURL:  "https://ci.example.com/build/1",
-	}
-	summary, promptCtx := FormatInlineCapRemediationPromptParts(ev, "extracted failure details", "chunk-a", 5, 5)
-	assert.Equal(t, `CI check "test-unit" failed 5 times for PR #123 on acme/aerial (chunk: chunk-a, head commit: abcdef1; worker remediation cap 5/5 reached).`, summary)
-	assert.NotContains(t, summary, "extracted failure details")
-	assert.NotContains(t, summary, "[VANADIS INLINE THREAD CI REMEDIATION")
-	assert.Contains(t, promptCtx, "extracted failure details")
-	assert.Contains(t, promptCtx, "Branch: feat/test")
-	assert.Contains(t, promptCtx, "Check URL: https://ci.example.com/build/1")
-	assert.Contains(t, promptCtx, "[VANADIS INLINE THREAD CI REMEDIATION — MANDATORY]")
 }
 
 func TestHasCoalescedRoboRevCheck(t *testing.T) {
