@@ -6,10 +6,14 @@
 FROM node:26-alpine AS node-build
 WORKDIR /app
 
-# Download pinned release tarball directly and isolate McpServer protocol instance per HTTP session
+# Download pinned release tarball directly, isolate McpServer protocol instance per HTTP session,
+# and register Discord client error/shardError listeners so transient WebSocket handshake timeouts
+# do not crash the process as unhandled EventEmitter error events.
 RUN wget -qO- https://github.com/vianaz/mcp-discord/archive/f350aac986338cf14d9b210104cb594385347508.tar.gz | tar -xz --strip-components=1 && \
     sed -i 's/await server\.connect(transport);/await createMcpServer(discord).connect(transport);/g' src/app.ts && \
-    grep -q 'await createMcpServer(discord).connect(transport);' src/app.ts
+    grep -q 'await createMcpServer(discord).connect(transport);' src/app.ts && \
+    node -e 'const fs=require("fs"),f="src/app.ts",a="    if (token) {";let s=fs.readFileSync(f,"utf8");if(s.split(a).length!==2)throw new Error("expected exactly one anchor match in "+f);const h="    client.on(\x27error\x27, (err: Error) => {\n        process.stderr.write(\x27Discord client error: \x27 + String(err) + \x27\\n\x27);\n    });\n    client.on(\x27shardError\x27, (err: Error, shardId: number) => {\n        process.stderr.write(\x27Discord shard \x27 + String(shardId) + \x27 error: \x27 + String(err) + \x27\\n\x27);\n    });\n";fs.writeFileSync(f,s.replace(a,h+a));' && \
+    grep -q "client.on('shardError'" src/app.ts
 
 # Install dependencies with cache mount and build TypeScript
 RUN --mount=type=cache,target=/root/.npm npm install --ignore-scripts
