@@ -186,10 +186,16 @@ func TestApprovalObject_LifecycleHandlers(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, restate.Code(http.StatusNotFound), restate.AsTerminalError(err).Code())
 
-	// Invalid StageRequest -> 400.
-	_, err = obj.Stage(ctx, StageRequest{})
-	require.Error(t, err)
-	assert.Equal(t, restate.Code(http.StatusBadRequest), restate.AsTerminalError(err).Code())
+	// Invalid StageRequest (empty, negative TTL, >MaxTTLSeconds) -> 400.
+	for _, bad := range []StageRequest{
+		{},
+		{ChannelID: "chan-1", Title: "Bad", TTLSeconds: -1, Options: []ApprovalOption{{ID: "ok", Label: "OK"}}},
+		{ChannelID: "chan-1", Title: "Bad", TTLSeconds: MaxTTLSeconds + 1, Options: []ApprovalOption{{ID: "ok", Label: "OK"}}},
+	} {
+		_, err = obj.Stage(ctx, bad)
+		require.Error(t, err)
+		assert.Equal(t, restate.Code(http.StatusBadRequest), restate.AsTerminalError(err).Code())
+	}
 
 	// Valid Stage with TTL.
 	staged, err := obj.Stage(ctx, StageRequest{
@@ -205,7 +211,9 @@ func TestApprovalObject_LifecycleHandlers(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, StatusPending, staged.Status)
 	assert.Equal(t, OutputModeSummarize, staged.OutputMode)
-	assert.NotNil(t, staged.ExpiresAt)
+	assert.Equal(t, 60, staged.TTLSeconds)
+	require.NotNil(t, staged.ExpiresAt)
+	assert.Equal(t, staged.CreatedAt.Add(60*time.Second), *staged.ExpiresAt)
 
 	// Idempotent re-Stage returns existing state.
 	staged2, err := obj.Stage(ctx, StageRequest{
@@ -493,16 +501,26 @@ func TestApprovalObject_EmptyChooseCancelExpire(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, StatusCancelled, cancelled.Status)
 
-	// Expire pending approval.
+	// Expire pending approval (omitted TTL defaults to 86400s and schedules delayed Expire).
 	kv3 := &memApprovalKV{}
 	mc3 := newApprovalMockCtx(t, "app-expire", kv3, nil)
 	ctx3 := restate.WithMockContext(mc3)
-	_, err = obj.Stage(ctx3, StageRequest{
+	expStaged, err := obj.Stage(ctx3, StageRequest{
 		ChannelID: "chan-1",
 		Title:     "Expire",
 		Options:   []ApprovalOption{{ID: "ok", Label: "OK"}},
 	})
 	require.NoError(t, err)
+	assert.Equal(t, 86400, expStaged.TTLSeconds)
+	require.NotNil(t, expStaged.ExpiresAt)
+	assert.Equal(t, expStaged.CreatedAt.Add(86400*time.Second), *expStaged.ExpiresAt)
+	hasDelayedExpire := false
+	for _, s := range kv3.takeSends() {
+		if req, ok := s.payload.(ExpireRequest); ok && s.handler == "Expire" && s.delayed && req.Generation == 1 {
+			hasDelayedExpire = true
+		}
+	}
+	assert.True(t, hasDelayedExpire)
 	expired, err := obj.Expire(ctx3, ExpireRequest{Generation: 1})
 	require.NoError(t, err)
 	assert.Equal(t, StatusExpired, expired.Status)
