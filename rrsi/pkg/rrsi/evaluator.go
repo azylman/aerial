@@ -23,7 +23,7 @@ const (
 	DefaultEvaluatorURL = "http://rrsi-evaluator.aerial.svc.cluster.local:8080"
 
 	defaultEvaluatorHTTPTimeout = 30 * time.Second
-	defaultPollMin              = 2 * time.Second
+	defaultMinPoll              = 2 * time.Second
 	defaultPollMax              = 15 * time.Second
 	defaultCleanupTimeout       = 10 * time.Second
 	defaultMatrixTimeoutSec     = 1800
@@ -97,7 +97,7 @@ func NewEvaluatorClient(baseURL string, httpClient *http.Client) *EvaluatorClien
 	return &EvaluatorClient{
 		baseURL:    base,
 		httpClient: httpClient,
-		pollMin:    defaultPollMin,
+		pollMin:    defaultMinPoll,
 		pollMax:    defaultPollMax,
 	}
 }
@@ -184,7 +184,7 @@ func (c *EvaluatorClient) DeleteRun(ctx context.Context, runID string) error {
 func (c *EvaluatorClient) WaitRun(ctx context.Context, runID string) (RunStatus, error) {
 	delay := c.pollMin
 	if delay <= 0 {
-		delay = defaultPollMin
+		delay = defaultMinPoll
 	}
 	maxDelay := max(c.pollMax, delay)
 	consecutiveErrs := 0

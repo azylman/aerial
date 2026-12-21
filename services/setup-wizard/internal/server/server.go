@@ -206,7 +206,7 @@ type Server struct {
 	ghApp                       GitHubAppClient
 	now                         func() time.Time
 	funnelDNSGracePeriod        time.Duration
-	mu                          sync.Mutex
+	mu, systemUpdateMu          sync.Mutex
 	infisicalClient             InfisicalClient
 	manifestStates              map[string]time.Time
 	funnelDNSFirstMissing       map[string]time.Time
@@ -306,6 +306,7 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("PUT /api/settings/build-concurrency", s.handlePutBuildConcurrency)
 	apiMux.HandleFunc("GET /api/updates/core-pin", s.handleGetCorePinUpdate)
 	apiMux.HandleFunc("POST /api/updates/core-pin", s.handleApplyCorePinUpdate)
+	s.registerSystemUpdateRoutes(apiMux)
 
 	root := http.NewServeMux()
 	root.HandleFunc("GET /healthz", s.handleHealthz)

@@ -895,7 +895,7 @@ func (c *CDPClient) DispatchTrustedClick(ctx context.Context, tabID string, x, y
 
 		for i, pt := range buildPointerTrajectory(startX, startY, x, y, steps, arcOffset) {
 			if i > 0 {
-				if err := c.waitHumanDelay(fgCtx, mouseMoveStepMin, mouseMoveStepMax); err != nil {
+				if err := c.waitHumanDelay(fgCtx, minMouseMoveStep, mouseMoveStepMax); err != nil {
 					return err
 				}
 			}
@@ -921,7 +921,7 @@ func (c *CDPClient) DispatchTrustedClick(ctx context.Context, tabID string, x, y
 			return oops.In(errDomain).Wrapf(err, "mousePressed")
 		}
 
-		if err := c.waitHumanDelay(fgCtx, clickHoldMin, clickHoldMax); err != nil {
+		if err := c.waitHumanDelay(fgCtx, minClickHold, clickHoldMax); err != nil {
 			return err
 		}
 
@@ -1223,7 +1223,7 @@ func (c *CDPClient) TypeText(ctx context.Context, tabID, text string) error {
 	return c.withForeground(ctx, tabID, func(fgCtx context.Context) error {
 		for i, r := range text {
 			if i > 0 {
-				if err := c.waitHumanDelay(fgCtx, keystrokeDelayMin, keystrokeDelayMax); err != nil {
+				if err := c.waitHumanDelay(fgCtx, minKeystrokeDelay, keystrokeDelayMax); err != nil {
 					return err
 				}
 			}
