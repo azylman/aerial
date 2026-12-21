@@ -615,16 +615,20 @@ func renderFluxKustomizationWithPostBuild(name, path string, dependsOn, substitu
 				)
 			}
 		}
-		if len(substitute) > 0 {
-			keys := make([]string, 0, len(substitute))
-			for k := range substitute {
-				keys = append(keys, k)
-			}
-			slices.Sort(keys)
-			lines = append(lines, "    substitute:")
-			for _, k := range keys {
-				lines = append(lines, "      "+k+": "+strconv.Quote(substitute[k]))
-			}
+		if len(substitute) == 0 {
+			// Ensure postBuild.substitute is non-empty so Flux kustomize-controller
+			// runs envsubst on ${IMAGE_REGISTRY:=...}:${TAG_*:=latest} defaults even
+			// before optional ConfigMaps (aerial-core-pin, aerial-image-tags) exist.
+			substitute = map[string]string{"AERIAL_POSTBUILD_ENVSUBST": "1"}
+		}
+		keys := make([]string, 0, len(substitute))
+		for k := range substitute {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		lines = append(lines, "    substitute:")
+		for _, k := range keys {
+			lines = append(lines, "      "+k+": "+strconv.Quote(substitute[k]))
 		}
 	}
 	lines = append(lines, "")
