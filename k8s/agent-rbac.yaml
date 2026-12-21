@@ -101,6 +101,14 @@ rules:
       - create
       - update
       - patch
+  - apiGroups:
+      - aerial.io
+    resources:
+      - updates
+    verbs:
+      - get
+      - create
+      - delete
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -126,6 +134,15 @@ rules:
       - create
       - update
       - patch
+      - delete
+  - apiGroups:
+      - aerial.io
+    resources:
+      - updates
+      - updates/all
+    verbs:
+      - get
+      - create
       - delete
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -389,6 +406,9 @@ subjects:
     namespace: default
   - kind: ServiceAccount
     name: synapse-sa
+    namespace: default
+  - kind: ServiceAccount
+    name: setup-wizard
     namespace: default
 ---
 apiVersion: rbac.authorization.k8s.io/v1
