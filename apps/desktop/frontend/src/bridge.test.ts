@@ -68,9 +68,18 @@ describe('defaultDesktopBridge', () => {
     expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.CancelOperation');
     expect(cancelled).toBe(true);
 
-    byNameMock.mockResolvedValueOnce(undefined);
-    await defaultDesktopBridge.updateDesktopApp?.();
+    byNameMock.mockResolvedValueOnce(true);
+    const relaunching = await defaultDesktopBridge.updateDesktopApp?.();
     expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.UpdateDesktopApp');
+    expect(relaunching).toBe(true);
+
+    byNameMock.mockResolvedValueOnce(false);
+    const noOp = await defaultDesktopBridge.updateDesktopApp?.();
+    expect(noOp).toBe(false);
+
+    byNameMock.mockResolvedValueOnce(undefined);
+    await defaultDesktopBridge.clearSelfUpdateError?.();
+    expect(byNameMock).toHaveBeenCalledWith('main.DesktopService.ClearSelfUpdateError');
 
     byNameMock.mockResolvedValueOnce({
       current_version: 'v1.0.0',

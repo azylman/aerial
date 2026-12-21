@@ -435,6 +435,21 @@ func readSelfUpdateError(path string) string {
 	return strings.TrimSpace(string(data))
 }
 
+func (s *DesktopService) clearSelfUpdateErrorFile() error {
+	if s.selfUpdateErrorPath == "" {
+		return nil
+	}
+	if err := os.Remove(s.selfUpdateErrorPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return oops.In(errDomain).With("path", s.selfUpdateErrorPath).Wrapf(err, "clear self-update error file")
+	}
+	return nil
+}
+
+// ClearSelfUpdateError removes the persisted post-rollback self-update error file, if present.
+func (s *DesktopService) ClearSelfUpdateError() error {
+	return s.clearSelfUpdateErrorFile()
+}
+
 func (s *DesktopService) supportsSelfUpdate() bool {
 	return s.selfUpdater != nil &&
 		s.appBundlePath != "" &&
@@ -444,20 +459,21 @@ func (s *DesktopService) supportsSelfUpdate() bool {
 
 // UpdateDesktopApp downloads, stages, signs, and applies a macOS desktop update in place,
 // spawning a detached swap/relaunch updater and calling the dialog-bypassing force quitter.
-func (s *DesktopService) UpdateDesktopApp(ctx context.Context) error {
+// It returns true when a relaunch was initiated and false when no update was available.
+func (s *DesktopService) UpdateDesktopApp(ctx context.Context) (bool, error) {
 	if !s.supportsSelfUpdate() {
-		return oops.In(errDomain).New("in-app self-update is not supported on this installation")
+		return false, oops.In(errDomain).New("in-app self-update is not supported on this installation")
 	}
 	s.mu.RLock()
 	forceQuitter := s.forceQuitter
 	s.mu.RUnlock()
 	if forceQuitter == nil {
-		return oops.In(errDomain).New("force quitter is not configured")
+		return false, oops.In(errDomain).New("force quitter is not configured")
 	}
 
 	startedAt, err := s.tryBeginOperation("self_update", false)
 	if err != nil {
-		return err
+		return false, err
 	}
 	ended := false
 	defer func() {
@@ -468,26 +484,27 @@ func (s *DesktopService) UpdateDesktopApp(ctx context.Context) error {
 
 	info, err := s.CheckForUpdate(ctx)
 	if err != nil {
-		return oops.In(errDomain).Wrapf(err, "check desktop update before installing")
+		return false, oops.In(errDomain).Wrapf(err, "check desktop update before installing")
 	}
 	if !info.UpdateAvailable {
-		return nil
+		if rmErr := s.clearSelfUpdateErrorFile(); rmErr != nil {
+			slog.Warn("failed to clear stale self-update error file", "path", s.selfUpdateErrorPath, "error", rmErr)
+		}
+		return false, nil
 	}
 	tag := strings.TrimSpace(info.LatestVersion)
 	if err := installer.ValidateDesktopReleaseTag(tag); err != nil {
-		return oops.In(errDomain).Wrapf(err, "validate desktop release tag")
+		return false, oops.In(errDomain).Wrapf(err, "validate desktop release tag")
 	}
 
-	if s.selfUpdateErrorPath != "" {
-		if rmErr := os.Remove(s.selfUpdateErrorPath); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
-			slog.Warn("failed to clear previous self-update error file", "path", s.selfUpdateErrorPath, "error", rmErr)
-		}
+	if rmErr := s.clearSelfUpdateErrorFile(); rmErr != nil {
+		slog.Warn("failed to clear previous self-update error file", "path", s.selfUpdateErrorPath, "error", rmErr)
 	}
 
 	parentDir := filepath.Dir(s.appBundlePath)
 	downloadDir, err := os.MkdirTemp(parentDir, ".aerial-download-*")
 	if err != nil {
-		return oops.In(errDomain).With("parent_dir", parentDir).Wrapf(err, "create desktop update download directory")
+		return false, oops.In(errDomain).With("parent_dir", parentDir).Wrapf(err, "create desktop update download directory")
 	}
 	defer func() { _ = os.RemoveAll(downloadDir) }()
 
@@ -510,7 +527,7 @@ func (s *DesktopService) UpdateDesktopApp(ctx context.Context) error {
 	if err != nil {
 		s.clearProgress()
 		s.appendActivityLog("updates", fmt.Sprintf("Failed to download desktop update: %v", err))
-		return oops.In(errDomain).Wrapf(err, "download desktop update")
+		return false, oops.In(errDomain).Wrapf(err, "download desktop update")
 	}
 
 	s.emitProgress(ProgressEvent{
@@ -524,7 +541,7 @@ func (s *DesktopService) UpdateDesktopApp(ctx context.Context) error {
 	if err != nil {
 		s.clearProgress()
 		s.appendActivityLog("updates", fmt.Sprintf("Failed to stage desktop update: %v", err))
-		return oops.In(errDomain).Wrapf(err, "stage desktop update")
+		return false, oops.In(errDomain).Wrapf(err, "stage desktop update")
 	}
 	_ = os.RemoveAll(downloadDir)
 	spawned := false
@@ -544,18 +561,18 @@ func (s *DesktopService) UpdateDesktopApp(ctx context.Context) error {
 	if err := s.selfUpdater.SignBundle(ctx, stagedApp); err != nil {
 		s.clearProgress()
 		s.appendActivityLog("updates", fmt.Sprintf("Failed to sign desktop update: %v", err))
-		return oops.In(errDomain).Wrapf(err, "sign desktop update")
+		return false, oops.In(errDomain).Wrapf(err, "sign desktop update")
 	}
 
 	backupDir, err := os.MkdirTemp(parentDir, ".aerial-backup-*")
 	if err != nil {
 		s.clearProgress()
-		return oops.In(errDomain).With("parent_dir", parentDir).Wrapf(err, "create desktop update backup directory")
+		return false, oops.In(errDomain).With("parent_dir", parentDir).Wrapf(err, "create desktop update backup directory")
 	}
 	if err := os.Chmod(backupDir, 0o700); err != nil {
 		_ = os.RemoveAll(backupDir)
 		s.clearProgress()
-		return oops.In(errDomain).With("backup_dir", backupDir).Wrapf(err, "set backup directory permissions")
+		return false, oops.In(errDomain).With("backup_dir", backupDir).Wrapf(err, "set backup directory permissions")
 	}
 	defer func() {
 		if !spawned {
@@ -581,14 +598,14 @@ func (s *DesktopService) UpdateDesktopApp(ctx context.Context) error {
 	}); err != nil {
 		s.clearProgress()
 		s.appendActivityLog("updates", fmt.Sprintf("Failed to launch desktop updater: %v", err))
-		return oops.In(errDomain).Wrapf(err, "spawn detached macOS updater")
+		return false, oops.In(errDomain).Wrapf(err, "spawn detached macOS updater")
 	}
 
 	spawned = true
 	ended = true
 	s.appendActivityLog("updates", fmt.Sprintf("Staged Aerial Desktop %s; relaunching...", tag))
 	forceQuitter()
-	return nil
+	return true, nil
 }
 
 func shortCommitSHA(sha string) string {

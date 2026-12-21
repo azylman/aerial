@@ -584,7 +584,9 @@ func TestDesktopService_UpdateDesktopApp_HappyPathAndClearsPriorError(t *testing
 		leftoverDownloadDirs, globErr = filepath.Glob(filepath.Join(root, ".aerial-download-*"))
 	})
 
-	require.NoError(t, svc.UpdateDesktopApp(t.Context()))
+	relaunching, err := svc.UpdateDesktopApp(t.Context())
+	require.NoError(t, err)
+	assert.True(t, relaunching)
 	assert.True(t, forceQuitCalled)
 	require.NoError(t, globErr)
 	assert.Empty(t, leftoverDownloadDirs)
@@ -630,21 +632,69 @@ func TestDesktopService_UpdateDesktopApp_HappyPathAndClearsPriorError(t *testing
 func TestDesktopService_UpdateDesktopApp_UpToDateNoOp(t *testing.T) {
 	t.Parallel()
 
+	root := t.TempDir()
+	errFile := filepath.Join(root, "self-update-error.txt")
+	require.NoError(t, os.WriteFile(errFile, []byte("stale rollback error\n"), 0o600))
+
 	updater := &fakeSelfUpdater{createStage: true}
 	svc, err := NewDesktopService(DesktopServiceConfig{
-		Driver:         &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}},
-		Fetcher:        &fakeUnifiedUpdateFetcher{desktopInfo: installer.DesktopUpdateInfo{CurrentVersion: "desktop/v0.2.0", LatestVersion: "desktop/v0.2.0", UpdateAvailable: false}},
-		SelfUpdater:    updater,
-		AppBundlePath:  filepath.Join(t.TempDir(), "Aerial.app"),
-		DesktopVersion: "desktop/v0.2.0",
+		Driver:              &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}},
+		Fetcher:             &fakeUnifiedUpdateFetcher{desktopInfo: installer.DesktopUpdateInfo{CurrentVersion: "desktop/v0.2.0", LatestVersion: "desktop/v0.2.0", UpdateAvailable: false}},
+		SelfUpdater:         updater,
+		AppBundlePath:       filepath.Join(root, "Aerial.app"),
+		SelfUpdateErrorPath: errFile,
+		DesktopVersion:      "desktop/v0.2.0",
 	})
 	require.NoError(t, err)
 	forceQuitCalled := false
 	svc.SetForceQuitter(func() { forceQuitCalled = true })
 
-	require.NoError(t, svc.UpdateDesktopApp(t.Context()))
+	relaunching, err := svc.UpdateDesktopApp(t.Context())
+	require.NoError(t, err)
+	assert.False(t, relaunching)
 	assert.False(t, forceQuitCalled)
 	assert.Empty(t, updater.order)
+	assert.NoFileExists(t, errFile)
+	assert.Empty(t, svc.Snapshot().LastSelfUpdateError)
+}
+
+func TestDesktopService_ClearSelfUpdateError(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	errFile := filepath.Join(root, "self-update-error.txt")
+	require.NoError(t, os.WriteFile(errFile, []byte("rollback error\n"), 0o600))
+
+	svc, err := NewDesktopService(DesktopServiceConfig{
+		Driver:              &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}},
+		SelfUpdateErrorPath: errFile,
+	})
+	require.NoError(t, err)
+
+	assert.Equal(t, "rollback error", svc.Snapshot().LastSelfUpdateError)
+	require.NoError(t, svc.ClearSelfUpdateError())
+	assert.NoFileExists(t, errFile)
+	assert.Empty(t, svc.Snapshot().LastSelfUpdateError)
+
+	// Clearing again when absent is a no-op.
+	require.NoError(t, svc.ClearSelfUpdateError())
+
+	// Empty path is a no-op.
+	emptySvc, err := NewDesktopService(DesktopServiceConfig{
+		Driver: &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}},
+	})
+	require.NoError(t, err)
+	require.NoError(t, emptySvc.ClearSelfUpdateError())
+
+	// Non-empty directory fails to remove and returns an error.
+	dirPath := filepath.Join(root, "err-dir")
+	require.NoError(t, os.MkdirAll(filepath.Join(dirPath, "child"), 0o700))
+	dirSvc, err := NewDesktopService(DesktopServiceConfig{
+		Driver:              &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}},
+		SelfUpdateErrorPath: dirPath,
+	})
+	require.NoError(t, err)
+	require.ErrorContains(t, dirSvc.ClearSelfUpdateError(), "clear self-update error file")
 }
 
 func TestDesktopService_UpdateDesktopApp_UnsupportedAndDevGuard(t *testing.T) {
@@ -659,7 +709,9 @@ func TestDesktopService_UpdateDesktopApp_UnsupportedAndDevGuard(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.False(t, devSvc.Snapshot().SupportsSelfUpdate)
-	require.ErrorContains(t, devSvc.UpdateDesktopApp(t.Context()), "not supported")
+	relaunching, err := devSvc.UpdateDesktopApp(t.Context())
+	assert.False(t, relaunching)
+	require.ErrorContains(t, err, "not supported")
 
 	noUpdaterSvc, err := NewDesktopService(DesktopServiceConfig{
 		Driver:         &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}},
@@ -668,7 +720,9 @@ func TestDesktopService_UpdateDesktopApp_UnsupportedAndDevGuard(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.False(t, noUpdaterSvc.Snapshot().SupportsSelfUpdate)
-	require.ErrorContains(t, noUpdaterSvc.UpdateDesktopApp(t.Context()), "not supported")
+	relaunching, err = noUpdaterSvc.UpdateDesktopApp(t.Context())
+	assert.False(t, relaunching)
+	require.ErrorContains(t, err, "not supported")
 
 	noQuitSvc, err := NewDesktopService(DesktopServiceConfig{
 		Driver:         &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}},
@@ -678,7 +732,9 @@ func TestDesktopService_UpdateDesktopApp_UnsupportedAndDevGuard(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.True(t, noQuitSvc.Snapshot().SupportsSelfUpdate)
-	require.ErrorContains(t, noQuitSvc.UpdateDesktopApp(t.Context()), "force quitter")
+	relaunching, err = noQuitSvc.UpdateDesktopApp(t.Context())
+	assert.False(t, relaunching)
+	require.ErrorContains(t, err, "force quitter")
 }
 
 func TestDesktopService_UpdateDesktopApp_SignFailureSkipsQuitAndCleansStage(t *testing.T) {
@@ -710,7 +766,8 @@ func TestDesktopService_UpdateDesktopApp_SignFailureSkipsQuitAndCleansStage(t *t
 	forceQuitCalled := false
 	svc.SetForceQuitter(func() { forceQuitCalled = true })
 
-	err = svc.UpdateDesktopApp(t.Context())
+	relaunching, err := svc.UpdateDesktopApp(t.Context())
+	assert.False(t, relaunching)
 	require.ErrorContains(t, err, "sign desktop update")
 	assert.False(t, forceQuitCalled)
 	assert.Equal(t, []string{"fetch", "stage", "sign"}, updater.order)
@@ -746,7 +803,8 @@ func TestDesktopService_UpdateDesktopApp_SpawnFailureSkipsQuitAndCleansDirs(t *t
 	forceQuitCalled := false
 	svc.SetForceQuitter(func() { forceQuitCalled = true })
 
-	err = svc.UpdateDesktopApp(t.Context())
+	relaunching, err := svc.UpdateDesktopApp(t.Context())
+	assert.False(t, relaunching)
 	require.ErrorContains(t, err, "spawn detached macOS updater")
 	assert.False(t, forceQuitCalled)
 	assert.NoDirExists(t, updater.stageDir)

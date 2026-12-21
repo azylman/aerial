@@ -533,6 +533,7 @@ export function App({
   function handleDismissSelfUpdateError() {
     setSelfUpdateError(null);
     useDesktopStore.getState().setLastSelfUpdateError(null);
+    void bridge.clearSelfUpdateError?.()?.catch(() => undefined);
   }
 
   async function handleUpdateDesktopApp() {
@@ -547,7 +548,17 @@ export function App({
     store.setLastSelfUpdateError(null);
     store.setBusyAction('self_update');
     try {
-      await bridge.updateDesktopApp();
+      const relaunching = await bridge.updateDesktopApp();
+      if (!relaunching) {
+        store.setProgress(null);
+        store.setBusyAction(null);
+        try {
+          const info = await bridge.checkAllUpdates();
+          setAllUpdates(info);
+        } catch {
+          // Non-fatal: update status will refresh on next check.
+        }
+      }
     } catch (err: unknown) {
       store.setProgress(null);
       store.setBusyAction(null);

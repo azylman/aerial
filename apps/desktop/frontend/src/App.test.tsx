@@ -122,7 +122,8 @@ function createMockBridge(
         latest_commit: 'abc1234567890',
       },
     })),
-    updateDesktopApp: vi.fn(async () => undefined),
+    updateDesktopApp: vi.fn(async () => true),
+    clearSelfUpdateError: vi.fn(async () => undefined),
     openURL: vi.fn(async () => undefined),
     openLogFolder: vi.fn(async () => undefined),
     buildDiagnostics: vi.fn(async () => 'Aerial Desktop Diagnostics\n'),
@@ -721,19 +722,14 @@ describe('Render Isolation & Parsers', () => {
       status: { state: 'running' },
       profile: 'compact',
       supports_resource_profile: false,
-      supports_self_update: true,
-      last_self_update_error: 'Swap failed; rolled back',
       setup_complete: true,
     });
     expect(snap.setup_complete).toBe(true);
     expect(snap.profile).toBe('compact');
     expect(snap.supports_resource_profile).toBe(false);
-    expect(snap.supports_self_update).toBe(true);
-    expect(snap.last_self_update_error).toBe('Swap failed; rolled back');
 
     const fallback = parseServiceSnapshot(null);
     expect(fallback.setup_complete).toBe(false);
-    expect(fallback.supports_self_update).toBe(false);
     expect(fallback.status.state).toBe('not_installed');
 
     expect(formatBytes(2_500_000_000)).toBe('2.50 GB');
@@ -1196,10 +1192,10 @@ describe('Unified Updates UI', () => {
       any_update: true,
     }));
 
-    let resolveUpdate: (() => void) | undefined;
+    let resolveUpdate: ((relaunching: boolean) => void) | undefined;
     bridge.updateDesktopApp = vi.fn(
       () =>
-        new Promise<void>((resolve) => {
+        new Promise<boolean>((resolve) => {
           resolveUpdate = resolve;
         }),
     );
@@ -1223,18 +1219,88 @@ describe('Unified Updates UI', () => {
     );
 
     await act(async () => {
-      resolveUpdate?.();
+      resolveUpdate?.(true);
     });
 
     expect((bridge.getStatus as ReturnType<typeof vi.fn>).mock.calls.length).toBe(
       getStatusCallsBefore,
     );
+    expect(screen.getByRole('button', { name: 'Updating...' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Updating...' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('clears busy state and refreshes update status when updateDesktopApp returns false (no update available)', async () => {
+    const { bridge } = createMockBridge(
+      { state: 'running' },
+      { desktop_version: 'v0.3.0', vm_version: 'v0.1.0' },
+      undefined,
+      {
+        status: { state: 'running' },
+        profile: 'standard',
+        supports_resource_profile: true,
+        supports_keep_awake: true,
+        supports_self_update: true,
+        last_self_update_error: 'Stale rollback error',
+        setup_complete: true,
+      },
+    );
+    const checkAllUpdatesMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        desktop: {
+          current_version: 'v0.2.0',
+          latest_version: 'desktop/v0.3.0',
+          release_url: 'https://github.com/azylman/aerial/releases/tag/desktop/v0.3.0',
+          update_available: true,
+        },
+        runtime: { current_version: 'v0.1.0', update_available: false },
+        core: { available: false, pinned: false, update_available: false },
+        any_cluster: false,
+        any_update: true,
+      })
+      .mockResolvedValueOnce({
+        desktop: {
+          current_version: 'v0.3.0',
+          latest_version: 'desktop/v0.3.0',
+          update_available: false,
+        },
+        runtime: { current_version: 'v0.1.0', update_available: false },
+        core: { available: false, pinned: false, update_available: false },
+        any_cluster: false,
+        any_update: false,
+      });
+    bridge.checkAllUpdates = checkAllUpdatesMock;
+    bridge.updateDesktopApp = vi.fn(async () => false);
+
+    render(<App bridge={bridge} />);
+
+    const alert = await screen.findByRole('alert');
+    const getStatusCallsBefore = (bridge.getStatus as ReturnType<typeof vi.fn>).mock.calls.length;
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry Update' }));
+
+    await waitFor(() => {
+      expect(bridge.updateDesktopApp).toHaveBeenCalledTimes(1);
+      expect(checkAllUpdatesMock).toHaveBeenCalledTimes(2);
+    });
+    expect(useDesktopStore.getState().busyAction).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('Updates available')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Updating...' })).toBeNull();
+    expect((screen.getByRole('button', { name: 'Restart' }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+    expect((bridge.getStatus as ReturnType<typeof vi.fn>).mock.calls.length).toBe(
+      getStatusCallsBefore,
+    );
   });
 
   it('surfaces pre-quit self-update failure with Retry Update primary and Download manually secondary', async () => {
     const releaseURL = 'https://github.com/azylman/aerial/releases/tag/desktop/v0.3.0';
-    const { bridge } = createMockBridge(
+    const { bridge, emitProgress } = createMockBridge(
       { state: 'running' },
       { desktop_version: 'v0.2.0', vm_version: 'v0.1.0' },
       undefined,
@@ -1261,8 +1327,17 @@ describe('Unified Updates UI', () => {
     }));
     bridge.updateDesktopApp = vi
       .fn()
-      .mockRejectedValueOnce(new Error('Checksum verification failed'))
-      .mockResolvedValueOnce(undefined);
+      .mockImplementationOnce(async () => {
+        emitProgress({
+          stage: 'app_downloading',
+          percent: 35,
+          indeterminate: true,
+          non_cancellable: true,
+          message: 'Downloading Aerial update...',
+        });
+        throw new Error('Checksum verification failed');
+      })
+      .mockResolvedValueOnce(true);
 
     render(<App bridge={bridge} />);
 
@@ -1337,6 +1412,41 @@ describe('Unified Updates UI', () => {
       expect(bridge.updateDesktopApp).toHaveBeenCalledTimes(1);
     });
     expect(useDesktopStore.getState().lastSelfUpdateError).toBeNull();
+  });
+
+  it('clears persisted post-rollback error on dismiss so focus snapshot hydration does not restore it', async () => {
+    let persistedError: string | undefined = 'Update rolled back after swap failed';
+    const { bridge } = createMockBridge(
+      { state: 'running' },
+      { desktop_version: 'v0.2.0', vm_version: 'v0.1.0' },
+    );
+    bridge.getSnapshot = vi.fn(async (): Promise<ServiceSnapshot> => ({
+      status: { state: 'running' },
+      profile: 'standard',
+      supports_resource_profile: true,
+      supports_keep_awake: true,
+      supports_self_update: true,
+      ...(persistedError ? { last_self_update_error: persistedError } : {}),
+      setup_complete: true,
+    }));
+    bridge.clearSelfUpdateError = vi.fn(async () => {
+      persistedError = undefined;
+    });
+
+    render(<App bridge={bridge} />);
+    expect(await screen.findByRole('alert')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss update error' }));
+    await waitFor(() => {
+      expect(bridge.clearSelfUpdateError).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    fireEvent(window, new Event('focus'));
+    await waitFor(() => {
+      expect(bridge.getSnapshot).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('never shows Download manually or Retry Update on unrelated error banners', async () => {

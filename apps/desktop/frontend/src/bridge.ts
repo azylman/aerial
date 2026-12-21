@@ -657,7 +657,11 @@ export const defaultDesktopBridge: DesktopBridge = {
     return parseClusterUpdateResult(raw);
   },
   async updateDesktopApp() {
-    await callBackend('UpdateDesktopApp');
+    const raw = await callBackend('UpdateDesktopApp');
+    return raw === true;
+  },
+  async clearSelfUpdateError() {
+    await callBackend('ClearSelfUpdateError');
   },
   async openURL(url: string) {
     await callBackend('OpenURL', url);

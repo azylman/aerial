@@ -181,7 +181,8 @@ export interface DesktopBridge {
   checkForUpdate: () => Promise<DesktopUpdateInfo>;
   checkAllUpdates: () => Promise<AllUpdatesStatus>;
   applyClusterUpdates: () => Promise<ClusterUpdateResult>;
-  updateDesktopApp?: () => Promise<void>;
+  updateDesktopApp?: () => Promise<boolean>;
+  clearSelfUpdateError?: () => Promise<void>;
   openURL: (url: string) => Promise<void>;
   openLogFolder: () => Promise<void>;
   buildDiagnostics: () => Promise<string>;
