@@ -4,13 +4,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/azylman/aerial/apps/desktop/internal/installer"
 	"github.com/samber/oops"
@@ -301,6 +306,289 @@ func (s *DesktopService) ApplyClusterUpdates(ctx context.Context) (ClusterUpdate
 	}
 
 	return result, nil
+}
+
+const (
+	maxSelfUpdateErrorBytes = 1024
+	progressEmitInterval    = 200 * time.Millisecond
+)
+
+func (s *DesktopService) downloadProgressCallback(startedAt int64) installer.ProgressFunc {
+	return s.downloadProgressCallbackForStage(startedAt, "downloading", "Downloading Aerial...")
+}
+
+func (s *DesktopService) downloadProgressCallbackForStage(startedAt int64, stage, defaultMsg string) installer.ProgressFunc {
+	var (
+		lastEmit         time.Time
+		lastBytes        int64
+		smoothedRate     float64
+		lastLoggedBucket int
+		lastLoggedPart   int
+	)
+	return func(downloaded, total int64) {
+		now := time.Now()
+		done := total > 0 && downloaded >= total
+		if !done && !lastEmit.IsZero() && now.Sub(lastEmit) < progressEmitInterval {
+			return
+		}
+
+		if !lastEmit.IsZero() {
+			elapsed := now.Sub(lastEmit).Seconds()
+			deltaBytes := downloaded - lastBytes
+			if elapsed > 0 && deltaBytes > 0 {
+				instantRate := float64(deltaBytes) / elapsed
+				if smoothedRate == 0 {
+					smoothedRate = instantRate
+				} else {
+					smoothedRate = 0.3*instantRate + 0.7*smoothedRate
+				}
+			}
+		}
+		lastEmit = now
+		lastBytes = downloaded
+
+		indeterminate := total <= 0
+		pct := 0.0
+		if !indeterminate {
+			pct = float64(downloaded) / float64(total) * 100
+			if pct > 100 {
+				pct = 100
+			}
+		}
+
+		s.mu.RLock()
+		partIndex := s.partIndex
+		partCount := s.partCount
+		s.mu.RUnlock()
+
+		if partIndex != lastLoggedPart {
+			lastLoggedPart = partIndex
+			lastLoggedBucket = 0
+		}
+		if !indeterminate {
+			bucket := int(pct) / 10 * 10
+			if bucket >= 10 && bucket > lastLoggedBucket {
+				lastLoggedBucket = bucket
+				dlMB := float64(downloaded) / (1024 * 1024)
+				totMB := float64(total) / (1024 * 1024)
+				rateMB := smoothedRate / (1024 * 1024)
+				if partIndex > 0 && partCount > 0 {
+					s.appendActivityLog("install", fmt.Sprintf("Downloading part %d/%d: %d%% (%.1f / %.1f MB, %.1f MB/s)", partIndex, partCount, bucket, dlMB, totMB, rateMB))
+				} else {
+					label := "image"
+					if stage == "app_downloading" {
+						label = "update"
+					}
+					s.appendActivityLog("install", fmt.Sprintf("Downloading %s: %d%% (%.1f / %.1f MB, %.1f MB/s)", label, bucket, dlMB, totMB, rateMB))
+				}
+			}
+		}
+
+		msg := defaultMsg
+		if partIndex > 0 && partCount > 0 {
+			msg = fmt.Sprintf("Downloading Aerial (part %d of %d)...", partIndex, partCount)
+		}
+
+		s.emitProgress(ProgressEvent{
+			Stage:         stage,
+			Percent:       pct,
+			Indeterminate: indeterminate,
+			Downloaded:    downloaded,
+			Total:         total,
+			BytesPerSec:   int64(smoothedRate),
+			PartIndex:     partIndex,
+			PartCount:     partCount,
+			Message:       msg,
+			StartedAt:     startedAt,
+		})
+	}
+}
+
+// SelfUpdater downloads, stages, signs, and applies a macOS desktop app update in place.
+type SelfUpdater interface {
+	FetchArchive(ctx context.Context, tag, goarch, destDir string, progress installer.ProgressFunc) (string, error)
+	StageBundle(ctx context.Context, archivePath, parentDir string) (stageDir, stagedApp string, err error)
+	SignBundle(ctx context.Context, stagedApp string) error
+	SpawnUpdater(args installer.MacUpdaterArgs) error
+}
+
+// SetForceQuitter attaches or replaces the dialog-bypassing quit callback used by self-update.
+func (s *DesktopService) SetForceQuitter(quitter func()) {
+	s.mu.Lock()
+	s.forceQuitter = quitter
+	s.mu.Unlock()
+}
+
+func readSelfUpdateError(path string) string {
+	if path == "" {
+		return ""
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, maxSelfUpdateErrorBytes))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
+
+func (s *DesktopService) supportsSelfUpdate() bool {
+	return s.selfUpdater != nil &&
+		s.appBundlePath != "" &&
+		s.desktopVersion != "" &&
+		!strings.EqualFold(s.desktopVersion, "dev")
+}
+
+// UpdateDesktopApp downloads, stages, signs, and applies a macOS desktop update in place,
+// spawning a detached swap/relaunch updater and calling the dialog-bypassing force quitter.
+func (s *DesktopService) UpdateDesktopApp(ctx context.Context) error {
+	if !s.supportsSelfUpdate() {
+		return oops.In(errDomain).New("in-app self-update is not supported on this installation")
+	}
+	s.mu.RLock()
+	forceQuitter := s.forceQuitter
+	s.mu.RUnlock()
+	if forceQuitter == nil {
+		return oops.In(errDomain).New("force quitter is not configured")
+	}
+
+	startedAt, err := s.tryBeginOperation("self_update", false)
+	if err != nil {
+		return err
+	}
+	ended := false
+	defer func() {
+		if !ended {
+			s.endOperation()
+		}
+	}()
+
+	info, err := s.CheckForUpdate(ctx)
+	if err != nil {
+		return oops.In(errDomain).Wrapf(err, "check desktop update before installing")
+	}
+	if !info.UpdateAvailable {
+		return nil
+	}
+	tag := strings.TrimSpace(info.LatestVersion)
+	if err := installer.ValidateDesktopReleaseTag(tag); err != nil {
+		return oops.In(errDomain).Wrapf(err, "validate desktop release tag")
+	}
+
+	if s.selfUpdateErrorPath != "" {
+		if rmErr := os.Remove(s.selfUpdateErrorPath); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			slog.Warn("failed to clear previous self-update error file", "path", s.selfUpdateErrorPath, "error", rmErr)
+		}
+	}
+
+	parentDir := filepath.Dir(s.appBundlePath)
+	downloadDir, err := os.MkdirTemp(parentDir, ".aerial-download-*")
+	if err != nil {
+		return oops.In(errDomain).With("parent_dir", parentDir).Wrapf(err, "create desktop update download directory")
+	}
+	defer func() { _ = os.RemoveAll(downloadDir) }()
+
+	s.appendActivityLog("updates", fmt.Sprintf("Downloading Aerial Desktop %s...", tag))
+	s.emitProgress(ProgressEvent{
+		Stage:          "app_downloading",
+		Indeterminate:  true,
+		NonCancellable: true,
+		Message:        "Downloading Aerial update...",
+		StartedAt:      startedAt,
+	})
+
+	archivePath, err := s.selfUpdater.FetchArchive(
+		ctx,
+		tag,
+		runtime.GOARCH,
+		downloadDir,
+		s.downloadProgressCallbackForStage(startedAt, "app_downloading", "Downloading Aerial update..."),
+	)
+	if err != nil {
+		s.clearProgress()
+		s.appendActivityLog("updates", fmt.Sprintf("Failed to download desktop update: %v", err))
+		return oops.In(errDomain).Wrapf(err, "download desktop update")
+	}
+
+	s.emitProgress(ProgressEvent{
+		Stage:          "app_staging",
+		Indeterminate:  true,
+		NonCancellable: true,
+		Message:        "Preparing Aerial update...",
+		StartedAt:      startedAt,
+	})
+	stageDir, stagedApp, err := s.selfUpdater.StageBundle(ctx, archivePath, parentDir)
+	if err != nil {
+		s.clearProgress()
+		s.appendActivityLog("updates", fmt.Sprintf("Failed to stage desktop update: %v", err))
+		return oops.In(errDomain).Wrapf(err, "stage desktop update")
+	}
+	_ = os.RemoveAll(downloadDir)
+	spawned := false
+	defer func() {
+		if !spawned {
+			_ = os.RemoveAll(stageDir)
+		}
+	}()
+
+	s.emitProgress(ProgressEvent{
+		Stage:          "app_staging",
+		Indeterminate:  true,
+		NonCancellable: true,
+		Message:        "Verifying app signature...",
+		StartedAt:      startedAt,
+	})
+	if err := s.selfUpdater.SignBundle(ctx, stagedApp); err != nil {
+		s.clearProgress()
+		s.appendActivityLog("updates", fmt.Sprintf("Failed to sign desktop update: %v", err))
+		return oops.In(errDomain).Wrapf(err, "sign desktop update")
+	}
+
+	backupDir, err := os.MkdirTemp(parentDir, ".aerial-backup-*")
+	if err != nil {
+		s.clearProgress()
+		return oops.In(errDomain).With("parent_dir", parentDir).Wrapf(err, "create desktop update backup directory")
+	}
+	if err := os.Chmod(backupDir, 0o700); err != nil {
+		_ = os.RemoveAll(backupDir)
+		s.clearProgress()
+		return oops.In(errDomain).With("backup_dir", backupDir).Wrapf(err, "set backup directory permissions")
+	}
+	defer func() {
+		if !spawned {
+			_ = os.RemoveAll(backupDir)
+		}
+	}()
+
+	s.emitProgress(ProgressEvent{
+		Stage:          "app_staging",
+		Indeterminate:  true,
+		NonCancellable: true,
+		Message:        "Relaunching Aerial...",
+		StartedAt:      startedAt,
+	})
+	if err := s.selfUpdater.SpawnUpdater(installer.MacUpdaterArgs{
+		OldPID:    os.Getpid(),
+		AppDir:    s.appBundlePath,
+		StagedApp: stagedApp,
+		StageDir:  stageDir,
+		BackupDir: backupDir,
+		ErrFile:   s.selfUpdateErrorPath,
+		LogDir:    s.logDir,
+	}); err != nil {
+		s.clearProgress()
+		s.appendActivityLog("updates", fmt.Sprintf("Failed to launch desktop updater: %v", err))
+		return oops.In(errDomain).Wrapf(err, "spawn detached macOS updater")
+	}
+
+	spawned = true
+	ended = true
+	s.appendActivityLog("updates", fmt.Sprintf("Staged Aerial Desktop %s; relaunching...", tag))
+	forceQuitter()
+	return nil
 }
 
 func shortCommitSHA(sha string) string {

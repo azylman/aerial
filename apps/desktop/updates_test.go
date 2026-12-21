@@ -6,6 +6,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -456,4 +459,296 @@ func TestDesktopService_DesktopFeedFailureDegradesAndDoesNotBlockClusterUpdates(
 	require.NoError(t, err)
 	assert.True(t, res.RuntimeUpdated)
 	assert.True(t, res.CoreUpdated)
+}
+
+type fakeSelfUpdater struct {
+	mu          sync.Mutex
+	order       []string
+	stageDir    string
+	signErr     error
+	spawnErr    error
+	spawnedArgs installer.MacUpdaterArgs
+	createStage bool
+}
+
+func (f *fakeSelfUpdater) FetchArchive(_ context.Context, _, _, destDir string, progress installer.ProgressFunc) (string, error) {
+	f.mu.Lock()
+	f.order = append(f.order, "fetch")
+	f.mu.Unlock()
+	if progress != nil {
+		progress(50, 100)
+	}
+	path := filepath.Join(destDir, "Aerial-macos-arm64.tar.gz")
+	if err := os.WriteFile(path, []byte("archive"), 0o600); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+func (f *fakeSelfUpdater) StageBundle(_ context.Context, _, parentDir string) (string, string, error) {
+	f.mu.Lock()
+	f.order = append(f.order, "stage")
+	f.mu.Unlock()
+	stageDir := f.stageDir
+	if stageDir == "" && f.createStage {
+		dir, err := os.MkdirTemp(parentDir, ".aerial-update-*")
+		if err != nil {
+			return "", "", err
+		}
+		stageDir = dir
+		f.mu.Lock()
+		f.stageDir = dir
+		f.mu.Unlock()
+	}
+	var stagedApp string
+	if stageDir != "" {
+		stagedApp = filepath.Join(stageDir, "Aerial.app")
+	}
+	return stageDir, stagedApp, nil
+}
+
+func (f *fakeSelfUpdater) SignBundle(_ context.Context, _ string) error {
+	f.mu.Lock()
+	f.order = append(f.order, "sign")
+	f.mu.Unlock()
+	return f.signErr
+}
+
+func (f *fakeSelfUpdater) SpawnUpdater(args installer.MacUpdaterArgs) error {
+	f.mu.Lock()
+	f.order = append(f.order, "spawn")
+	f.spawnedArgs = args
+	f.mu.Unlock()
+	return f.spawnErr
+}
+
+type recordingEventEmitter struct {
+	mu     sync.Mutex
+	events []ProgressEvent
+}
+
+func (r *recordingEventEmitter) Emit(event string, data any) {
+	if event != EventVMProgress {
+		return
+	}
+	if ev, ok := data.(ProgressEvent); ok {
+		r.mu.Lock()
+		r.events = append(r.events, ev)
+		r.mu.Unlock()
+	}
+}
+
+func TestDesktopService_UpdateDesktopApp_HappyPathAndClearsPriorError(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	appDir := filepath.Join(root, "Aerial.app")
+	errFile := filepath.Join(root, "self-update-error.txt")
+	logDir := filepath.Join(root, "logs")
+	require.NoError(t, os.MkdirAll(appDir, 0o755))
+	require.NoError(t, os.WriteFile(errFile, []byte("  previous rollback error  \n"), 0o600))
+
+	updater := &fakeSelfUpdater{createStage: true}
+	emitter := &recordingEventEmitter{}
+	fetcher := &fakeUnifiedUpdateFetcher{
+		desktopInfo: installer.DesktopUpdateInfo{
+			CurrentVersion:  "desktop/v0.1.0",
+			LatestVersion:   "desktop/v0.2.0",
+			UpdateAvailable: true,
+		},
+	}
+
+	svc, err := NewDesktopService(DesktopServiceConfig{
+		Driver:              &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}},
+		Fetcher:             fetcher,
+		Emitter:             emitter,
+		SelfUpdater:         updater,
+		AppBundlePath:       appDir,
+		SelfUpdateErrorPath: errFile,
+		LogDir:              logDir,
+		DesktopVersion:      "desktop/v0.1.0",
+	})
+	require.NoError(t, err)
+
+	snap := svc.Snapshot()
+	assert.True(t, snap.SupportsSelfUpdate)
+	assert.Equal(t, "previous rollback error", snap.LastSelfUpdateError)
+
+	forceQuitCalled := false
+	var (
+		leftoverDownloadDirs []string
+		globErr              error
+	)
+	svc.SetForceQuitter(func() {
+		forceQuitCalled = true
+		leftoverDownloadDirs, globErr = filepath.Glob(filepath.Join(root, ".aerial-download-*"))
+	})
+
+	require.NoError(t, svc.UpdateDesktopApp(t.Context()))
+	assert.True(t, forceQuitCalled)
+	require.NoError(t, globErr)
+	assert.Empty(t, leftoverDownloadDirs)
+	assert.Equal(t, []string{"fetch", "stage", "sign", "spawn"}, updater.order)
+	logs := svc.snapshotActivityLogs()
+	var seenUpdateLog bool
+	for _, line := range logs {
+		assert.NotContains(t, line, "Downloading image:")
+		if strings.Contains(line, "Downloading update: 50%") {
+			seenUpdateLog = true
+		}
+	}
+	assert.True(t, seenUpdateLog)
+	assert.NoFileExists(t, errFile)
+	assert.Empty(t, svc.Snapshot().LastSelfUpdateError)
+	assert.Equal(t, appDir, updater.spawnedArgs.AppDir)
+	assert.Equal(t, errFile, updater.spawnedArgs.ErrFile)
+	assert.Equal(t, logDir, updater.spawnedArgs.LogDir)
+	assert.DirExists(t, updater.spawnedArgs.StageDir)
+	assert.DirExists(t, updater.spawnedArgs.BackupDir)
+	t.Cleanup(func() {
+		_ = os.RemoveAll(updater.spawnedArgs.StageDir)
+		_ = os.RemoveAll(updater.spawnedArgs.BackupDir)
+	})
+
+	emitter.mu.Lock()
+	defer emitter.mu.Unlock()
+	require.NotEmpty(t, emitter.events)
+	var seenDownloading, seenStaging bool
+	for _, ev := range emitter.events {
+		assert.True(t, ev.NonCancellable)
+		if ev.Stage == "app_downloading" {
+			seenDownloading = true
+		}
+		if ev.Stage == "app_staging" {
+			seenStaging = true
+		}
+	}
+	assert.True(t, seenDownloading)
+	assert.True(t, seenStaging)
+}
+
+func TestDesktopService_UpdateDesktopApp_UpToDateNoOp(t *testing.T) {
+	t.Parallel()
+
+	updater := &fakeSelfUpdater{createStage: true}
+	svc, err := NewDesktopService(DesktopServiceConfig{
+		Driver:         &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}},
+		Fetcher:        &fakeUnifiedUpdateFetcher{desktopInfo: installer.DesktopUpdateInfo{CurrentVersion: "desktop/v0.2.0", LatestVersion: "desktop/v0.2.0", UpdateAvailable: false}},
+		SelfUpdater:    updater,
+		AppBundlePath:  filepath.Join(t.TempDir(), "Aerial.app"),
+		DesktopVersion: "desktop/v0.2.0",
+	})
+	require.NoError(t, err)
+	forceQuitCalled := false
+	svc.SetForceQuitter(func() { forceQuitCalled = true })
+
+	require.NoError(t, svc.UpdateDesktopApp(t.Context()))
+	assert.False(t, forceQuitCalled)
+	assert.Empty(t, updater.order)
+}
+
+func TestDesktopService_UpdateDesktopApp_UnsupportedAndDevGuard(t *testing.T) {
+	t.Parallel()
+
+	appDir := filepath.Join(t.TempDir(), "Aerial.app")
+	devSvc, err := NewDesktopService(DesktopServiceConfig{
+		Driver:         &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}},
+		SelfUpdater:    &fakeSelfUpdater{},
+		AppBundlePath:  appDir,
+		DesktopVersion: "dev",
+	})
+	require.NoError(t, err)
+	assert.False(t, devSvc.Snapshot().SupportsSelfUpdate)
+	require.ErrorContains(t, devSvc.UpdateDesktopApp(t.Context()), "not supported")
+
+	noUpdaterSvc, err := NewDesktopService(DesktopServiceConfig{
+		Driver:         &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}},
+		AppBundlePath:  appDir,
+		DesktopVersion: "desktop/v0.1.0",
+	})
+	require.NoError(t, err)
+	assert.False(t, noUpdaterSvc.Snapshot().SupportsSelfUpdate)
+	require.ErrorContains(t, noUpdaterSvc.UpdateDesktopApp(t.Context()), "not supported")
+
+	noQuitSvc, err := NewDesktopService(DesktopServiceConfig{
+		Driver:         &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}},
+		SelfUpdater:    &fakeSelfUpdater{},
+		AppBundlePath:  appDir,
+		DesktopVersion: "desktop/v0.1.0",
+	})
+	require.NoError(t, err)
+	assert.True(t, noQuitSvc.Snapshot().SupportsSelfUpdate)
+	require.ErrorContains(t, noQuitSvc.UpdateDesktopApp(t.Context()), "force quitter")
+}
+
+func TestDesktopService_UpdateDesktopApp_SignFailureSkipsQuitAndCleansStage(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	appDir := filepath.Join(root, "Aerial.app")
+	require.NoError(t, os.MkdirAll(appDir, 0o755))
+
+	updater := &fakeSelfUpdater{
+		createStage: true,
+		signErr:     errors.New("codesign failed"),
+	}
+	svc, err := NewDesktopService(DesktopServiceConfig{
+		Driver: &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}},
+		Fetcher: &fakeUnifiedUpdateFetcher{
+			desktopInfo: installer.DesktopUpdateInfo{
+				CurrentVersion:  "desktop/v0.1.0",
+				LatestVersion:   "desktop/v0.2.0",
+				UpdateAvailable: true,
+			},
+		},
+		SelfUpdater:    updater,
+		AppBundlePath:  appDir,
+		DesktopVersion: "desktop/v0.1.0",
+	})
+	require.NoError(t, err)
+
+	forceQuitCalled := false
+	svc.SetForceQuitter(func() { forceQuitCalled = true })
+
+	err = svc.UpdateDesktopApp(t.Context())
+	require.ErrorContains(t, err, "sign desktop update")
+	assert.False(t, forceQuitCalled)
+	assert.Equal(t, []string{"fetch", "stage", "sign"}, updater.order)
+	assert.NoDirExists(t, updater.stageDir)
+}
+
+func TestDesktopService_UpdateDesktopApp_SpawnFailureSkipsQuitAndCleansDirs(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	appDir := filepath.Join(root, "Aerial.app")
+	require.NoError(t, os.MkdirAll(appDir, 0o755))
+
+	updater := &fakeSelfUpdater{
+		createStage: true,
+		spawnErr:    errors.New("spawn failed"),
+	}
+	svc, err := NewDesktopService(DesktopServiceConfig{
+		Driver: &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}},
+		Fetcher: &fakeUnifiedUpdateFetcher{
+			desktopInfo: installer.DesktopUpdateInfo{
+				CurrentVersion:  "desktop/v0.1.0",
+				LatestVersion:   "desktop/v0.2.0",
+				UpdateAvailable: true,
+			},
+		},
+		SelfUpdater:    updater,
+		AppBundlePath:  appDir,
+		DesktopVersion: "desktop/v0.1.0",
+	})
+	require.NoError(t, err)
+
+	forceQuitCalled := false
+	svc.SetForceQuitter(func() { forceQuitCalled = true })
+
+	err = svc.UpdateDesktopApp(t.Context())
+	require.ErrorContains(t, err, "spawn detached macOS updater")
+	assert.False(t, forceQuitCalled)
+	assert.NoDirExists(t, updater.stageDir)
+	assert.NoDirExists(t, updater.spawnedArgs.BackupDir)
 }
