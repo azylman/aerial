@@ -506,7 +506,7 @@ func startUsagePoller(ctx context.Context, cur *config.ConfigData, ephemeralHome
 	}
 	switch cur.GetEngine() {
 	case config.EngineAgy:
-		startUsagePollerFn(ctx, 10*time.Minute, metrics.DefaultUsageRunner(cur.AgyBin, ephemeralHome, envVars, false), metrics.RecordUsageJSON)
+		startUsagePollerFn(ctx, 10*time.Minute, metrics.DefaultUsageRunner(resolveHarnessBinFn(cur.AgyBin), ephemeralHome, envVars, false), metrics.RecordUsageJSON)
 	case config.EngineClaude:
 		startUsagePollerFn(ctx, 10*time.Minute, metrics.DefaultClaudeUsageRunner(os.Getenv("CLAUDE_CODE_OAUTH_TOKEN"), false), metrics.RecordClaudeUsageJSON)
 	case config.EngineCodex:
@@ -517,13 +517,14 @@ func startUsagePoller(ctx context.Context, cur *config.ConfigData, ephemeralHome
 		// summarizer pool whose stale auth silently yields allowance-less
 		// payloads. Only muse runs here; every other engine keeps its
 		// existing home.
-		startUsagePollerFn(ctx, 10*time.Minute, metrics.DefaultMuseUsageRunner(cur.MuseBin, discordHome, envVars, false), metrics.RecordMuseUsageJSON)
+		startUsagePollerFn(ctx, 10*time.Minute, metrics.DefaultMuseUsageRunner(resolveHarnessBinFn(cur.MuseBin), discordHome, envVars, false), metrics.RecordMuseUsageJSON)
 	}
 }
 
 var (
-	onServerReady      func(restateAddr, healthAddr string)
-	startUsagePollerFn = metrics.StartUsagePoller
+	onServerReady       func(restateAddr, healthAddr string)
+	startUsagePollerFn  = metrics.StartUsagePoller
+	resolveHarnessBinFn = runner.ResolveHarnessBin
 )
 
 type agentPoolsBundle struct {

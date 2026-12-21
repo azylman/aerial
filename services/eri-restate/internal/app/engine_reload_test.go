@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -122,4 +124,32 @@ func TestUsagePollerControllerAndReloadAdapter(t *testing.T) {
 	assert.ErrorIs(t, ctxs[2].Err(), context.Canceled)
 	stopFn()
 	assert.ErrorIs(t, ctxs[3].Err(), context.Canceled)
+}
+
+func TestStartUsagePoller_ResolvesHarnessBin(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "mock-muse.sh")
+	require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\necho '{\"allowance\":{\"window\":{\"resetsAtMs\":1795037083000,\"usedPercent\":10}}}'\n"), 0o755))
+
+	var resolvedInputs []string
+	oldResolve := resolveHarnessBinFn
+	resolveHarnessBinFn = func(bin string) string {
+		resolvedInputs = append(resolvedInputs, bin)
+		return script
+	}
+	t.Cleanup(func() { resolveHarnessBinFn = oldResolve })
+
+	var gotRunner metrics.UsageRunnerFunc
+	oldStarter := startUsagePollerFn
+	startUsagePollerFn = func(_ context.Context, _ time.Duration, run metrics.UsageRunnerFunc, _ func([]byte) error) {
+		gotRunner = run
+	}
+	t.Cleanup(func() { startUsagePollerFn = oldStarter })
+
+	startUsagePoller(context.Background(), &config.ConfigData{Engine: config.EngineMuse, MuseBin: "muse"}, t.TempDir(), t.TempDir(), nil)
+	assert.Equal(t, []string{"muse"}, resolvedInputs)
+	require.NotNil(t, gotRunner)
+	out, err := gotRunner(context.Background())
+	require.NoError(t, err)
+	assert.Contains(t, string(out), "allowance")
 }

@@ -252,6 +252,20 @@ func TestResolveHarnessBin(t *testing.T) {
 	}
 }
 
+func TestResolveHarnessBin_UsesDefaultHarnessDir(t *testing.T) {
+	harnessRoot := t.TempDir()
+	museBin := filepath.Join(harnessRoot, "harness-muse", "bin", "muse")
+	require.NoError(t, os.MkdirAll(filepath.Dir(museBin), 0o755))
+	require.NoError(t, os.WriteFile(museBin, []byte("#!/bin/sh\n"), 0o755))
+
+	origDir := defaultHarnessDir
+	defaultHarnessDir = harnessRoot
+	t.Cleanup(func() { defaultHarnessDir = origDir })
+	t.Setenv("PATH", t.TempDir())
+
+	assert.Equal(t, museBin, ResolveHarnessBin("muse"))
+}
+
 // retrySpawnStep scripts one spawnOnceFn attempt: delegate to the real spawnOnce, fail with err
 // (optionally cancelling the startup context first), or (zero value) succeed with pipes.
 type retrySpawnStep struct {

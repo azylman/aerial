@@ -316,3 +316,53 @@ func TestSetupHealthMux_InternalModels(t *testing.T) {
 	assert.Equal(t, config.EngineAgy, snap.Engine)
 	assert.Equal(t, []ModelOption{{ID: "gemini-4-neon-high", DisplayName: "Gemini 4 Neon (High)"}}, snap.Models)
 }
+
+func TestModelDiscoverer_ResolvesHarnessBin(t *testing.T) {
+	oldResolve := resolveHarnessBinFn
+	var resolvedInputs []string
+	resolveHarnessBinFn = func(bin string) string {
+		resolvedInputs = append(resolvedInputs, bin)
+		return "/opt/harness-" + bin + "/bin/" + bin
+	}
+	t.Cleanup(func() { resolveHarnessBinFn = oldResolve })
+
+	tests := []struct {
+		name      string
+		engine    string
+		wantInput string
+		wantBin   string
+		output    string
+	}{
+		{
+			name:      "muse resolves default bare binary",
+			engine:    config.EngineMuse,
+			wantInput: "muse",
+			wantBin:   "/opt/harness-muse/bin/muse",
+			output:    `{"models":[{"id":"muse-spark-1.3-contributor","display_name":"Muse Spark"}]}`,
+		},
+		{
+			name:      "agy resolves default bare binary",
+			engine:    config.EngineAgy,
+			wantInput: "agy",
+			wantBin:   "/opt/harness-agy/bin/agy",
+			output:    "gemini-4-neon-high   Gemini 4 Neon (High)\n",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			resolvedInputs = nil
+			var gotBins []string
+			cfg := config.NewFromData(&config.ConfigData{Engine: tc.engine})
+			d := NewModelDiscoverer(cfg, "/ephemeral", "/discord", nil)
+			d.execFn = func(_ context.Context, bin string, _ []string, _ []string) ([]byte, error) {
+				gotBins = append(gotBins, bin)
+				return []byte(tc.output), nil
+			}
+			snap := d.Discover(t.Context())
+			require.NotEmpty(t, snap.Models)
+			assert.Equal(t, []string{tc.wantInput}, resolvedInputs)
+			assert.Equal(t, []string{tc.wantBin}, gotBins)
+		})
+	}
+}
