@@ -100,6 +100,8 @@ func TestStageRequest_Validate_Fields(t *testing.T) {
 		{name: "empty title", req: stageReqWith("", "-", "   ", "-", -999, nil), wantErr: "title must be between"},
 		{name: "title too long", req: stageReqWith("", "-", strings.Repeat("a", MaxTitleLen+1), "-", -999, nil), wantErr: "title must be between"},
 		{name: "summary too long", req: stageReqWith("", "-", "-", strings.Repeat("a", MaxSummaryLen+1), -999, nil), wantErr: "summary must be at most"},
+		{name: "zero ttl valid", req: stageReqWith("", "-", "-", "-", 0, nil)},
+		{name: "max ttl valid", req: stageReqWith("", "-", "-", "-", MaxTTLSeconds, nil)},
 		{name: "negative ttl", req: stageReqWith("", "-", "-", "-", -1, nil), wantErr: "ttl_seconds must be between"},
 		{name: "ttl exceeds max", req: stageReqWith("", "-", "-", "-", MaxTTLSeconds+1, nil), wantErr: "ttl_seconds must be between"},
 		{name: "valid output_mode none", req: func() StageRequest { r := validStageRequest(); r.OutputMode = OutputModeNone; return r }()},
@@ -253,6 +255,12 @@ func TestStatusAndStyleHelpers(t *testing.T) {
 	assert.Equal(t, OutputModeNone, NormalizeOutputMode("  "))
 	assert.Equal(t, OutputModeRaw, NormalizeOutputMode(" RAW "))
 	assert.Equal(t, OutputModeSummarize, NormalizeOutputMode("Summarize"))
+
+	assert.Equal(t, 86400, NormalizeTTLSeconds(0))
+	assert.Equal(t, 300, NormalizeTTLSeconds(300))
+	assert.Equal(t, MaxTTLSeconds, NormalizeTTLSeconds(MaxTTLSeconds))
+	assert.Equal(t, -1, NormalizeTTLSeconds(-1))
+	assert.Equal(t, MaxTTLSeconds+1, NormalizeTTLSeconds(MaxTTLSeconds+1))
 }
 
 func TestRenderCard_MultiRowAndRedaction(t *testing.T) {

@@ -41,6 +41,7 @@ const (
 	MaxOptionIDLen      = 24
 	MaxLabelLen         = 80
 	MaxActionsPerOption = 10
+	DefaultTTLSeconds   = 86400  // 24 hours
 	MaxTTLSeconds       = 604800 // 7 days
 	MaxActionArgsBytes  = 64 * 1024
 	MaxTitleLen         = 200
@@ -140,6 +141,15 @@ type CancelRequest struct {
 // NormalizeAgent returns the normalized agent identifier, defaulting to "aerial".
 func NormalizeAgent(agentName string) string {
 	return strutil.FirstNonEmpty(agent.Normalize(agentName), defaultAgent)
+}
+
+// NormalizeTTLSeconds returns DefaultTTLSeconds when ttl is 0, and returns ttl
+// unchanged otherwise so callers still reject negative values or values above MaxTTLSeconds.
+func NormalizeTTLSeconds(ttl int) int {
+	if ttl == 0 {
+		return DefaultTTLSeconds
+	}
+	return ttl
 }
 
 // IsTerminalStatus reports whether status is a terminal approval lifecycle state.

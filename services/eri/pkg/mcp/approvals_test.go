@@ -108,6 +108,7 @@ func TestApprovalsMCPHandler_ProtocolMethods(t *testing.T) {
 		assert.Contains(t, body, toolCancelApproval)
 		assert.Contains(t, body, `"output_mode"`)
 		assert.Contains(t, body, `"wake_prompt"`)
+		assert.Contains(t, body, "defaults to 86400s / 24 hours")
 	})
 }
 
@@ -175,8 +176,106 @@ func TestApprovalsMCPHandler_StageApproval(t *testing.T) {
 	assert.Equal(t, "alpha", gotReq.Agent)
 	assert.Equal(t, "turn-42", gotReq.TurnID)
 	assert.Equal(t, approvals.OutputModeSummarize, gotReq.OutputMode)
+	assert.Equal(t, 300, gotReq.TTLSeconds)
 	require.Len(t, gotReq.Options, 2)
 	assert.NotContains(t, rec.Body.String(), `"isError":true`)
+}
+
+func TestApprovalsMCPHandler_StageApprovalTTLNormalization(t *testing.T) {
+	t.Parallel()
+	cfg := testApprovalsConfig(t)
+
+	tests := []struct {
+		name    string
+		args    map[string]any
+		wantTTL int
+		wantErr string
+	}{
+		{
+			name: "omitted_defaults_to_24h",
+			args: map[string]any{
+				"title":      "Default TTL",
+				"channel_id": "1234567890",
+				"options":    []map[string]any{{"id": "dismiss", "label": "Dismiss"}},
+			},
+			wantTTL: 86400,
+		},
+		{
+			name: "zero_defaults_to_24h",
+			args: map[string]any{
+				"title":       "Zero TTL",
+				"channel_id":  "1234567890",
+				"ttl_seconds": 0,
+				"options":     []map[string]any{{"id": "dismiss", "label": "Dismiss"}},
+			},
+			wantTTL: 86400,
+		},
+		{
+			name: "explicit_bounded_preserved",
+			args: map[string]any{
+				"title":       "Bounded TTL",
+				"channel_id":  "1234567890",
+				"ttl_seconds": 1800,
+				"options":     []map[string]any{{"id": "dismiss", "label": "Dismiss"}},
+			},
+			wantTTL: 1800,
+		},
+		{
+			name: "negative_rejected",
+			args: map[string]any{
+				"title":       "Negative TTL",
+				"channel_id":  "1234567890",
+				"ttl_seconds": -1,
+				"options":     []map[string]any{{"id": "dismiss", "label": "Dismiss"}},
+			},
+			wantErr: "ttl_seconds must be between",
+		},
+		{
+			name: "above_max_rejected",
+			args: map[string]any{
+				"title":       "Too Large TTL",
+				"channel_id":  "1234567890",
+				"ttl_seconds": approvals.MaxTTLSeconds + 1,
+				"options":     []map[string]any{{"id": "dismiss", "label": "Dismiss"}},
+			},
+			wantErr: "ttl_seconds must be between",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var gotReq approvals.StageRequest
+			client := &stubApprovalClient{
+				stageFn: func(_ context.Context, approvalID string, req approvals.StageRequest, _ ...string) (approvals.Approval, error) {
+					gotReq = req
+					return approvals.Approval{ID: approvalID, Status: approvals.StatusPending, TTLSeconds: req.TTLSeconds}, nil
+				},
+			}
+			h := NewApprovalsMCPHandler(ApprovalsMCPConfig{
+				AgentName:      "aerial",
+				Client:         client,
+				ConfigProvider: func() *config.Config { return cfg },
+			})
+			rec := postApprovalsRPC(t, h, map[string]any{
+				"jsonrpc": "2.0",
+				"id":      1,
+				"method":  "tools/call",
+				"params": map[string]any{
+					"name":      toolStageApproval,
+					"arguments": tc.args,
+				},
+			}, nil)
+			assert.Equal(t, http.StatusOK, rec.Code)
+			if tc.wantErr != "" {
+				assert.Contains(t, rec.Body.String(), `"isError":true`)
+				assert.Contains(t, rec.Body.String(), tc.wantErr)
+				return
+			}
+			assert.NotContains(t, rec.Body.String(), `"isError":true`)
+			assert.Equal(t, tc.wantTTL, gotReq.TTLSeconds)
+		})
+	}
 }
 
 func TestApprovalsMCPHandler_StageApprovalPolicyRejection(t *testing.T) {
