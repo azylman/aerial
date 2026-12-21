@@ -35,6 +35,18 @@ const (
 	entityRelevanceSparseFloor        = 0.50
 )
 
+func isBlockedEntityAlias(alias string) bool {
+	norm := strings.ToLower(strings.TrimSpace(alias))
+	if utf8.RuneCountInString(norm) < minMatchTermRunes {
+		return true
+	}
+	switch norm {
+	case "link", "home", "work", "mail", "test", "code", "book", "file", "page", "chat", "time", "date", "name", "user", "help", "info", "data", "note", "plan", "list", "task", "call", "send", "read", "open", "save", "sync", "prod", "main", "root", "node", "host", "port", "path", "logs", "docs", "apps", "tool", "news", "week", "days", "ac", "npm", "go", "ok", "no", "hi":
+		return true
+	}
+	return false
+}
+
 var symmetricEntityRelations = map[string]struct{}{
 	"friend_of":             {},
 	"spouse":                {},
@@ -450,7 +462,7 @@ func (s *SQLStore) upsertEntityNodes(ctx context.Context, nameToID map[string]in
 
 		for _, alias := range ent.Aliases {
 			trimmedAlias := strings.TrimSpace(alias)
-			if utf8.RuneCountInString(trimmedAlias) < minMatchTermRunes {
+			if isBlockedEntityAlias(trimmedAlias) {
 				continue
 			}
 			aliasQuery := `INSERT INTO entity_aliases (entity_id, alias)
@@ -1196,9 +1208,10 @@ func reassignEntityChildren(ctx context.Context, execDB DBTX, keepID, dropID int
 	if _, err := execDB.ExecContext(ctx, `UPDATE entity_aliases SET entity_id = $1 WHERE entity_id = $2`, keepID, dropID); err != nil {
 		return oops.In(errDomain).With("keep_id", keepID).With("drop_id", dropID).Wrapf(err, "failed to reassign entity aliases")
 	}
-	if utf8.RuneCountInString(strings.TrimSpace(dropName)) >= minMatchTermRunes && !strings.EqualFold(strings.TrimSpace(dropName), strings.TrimSpace(keepName)) {
-		if _, err := execDB.ExecContext(ctx, `INSERT INTO entity_aliases (entity_id, alias) VALUES ($1, $2) ON CONFLICT (LOWER(alias)) DO NOTHING`, keepID, strings.TrimSpace(dropName)); err != nil {
-			return oops.In(errDomain).With("alias", dropName).Wrapf(err, "failed to preserve dropped canonical name as alias")
+	trimmedDrop := strings.TrimSpace(dropName)
+	if !isBlockedEntityAlias(trimmedDrop) && !strings.EqualFold(trimmedDrop, strings.TrimSpace(keepName)) {
+		if _, err := execDB.ExecContext(ctx, `INSERT INTO entity_aliases (entity_id, alias) VALUES ($1, $2) ON CONFLICT (LOWER(alias)) DO NOTHING`, keepID, trimmedDrop); err != nil {
+			return oops.In(errDomain).With("alias", trimmedDrop).Wrapf(err, "failed to preserve dropped canonical name as alias")
 		}
 	}
 

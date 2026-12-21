@@ -489,6 +489,64 @@ func TestToolHandler_MatchEntities_SharedEmbeddingAndMemory(t *testing.T) {
 	}
 }
 
+func TestToolHandler_MatchEntities_ShortAndLowSignalGates(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	matchEmb := testEmbedding(1.0)
+	otherEmb := testEmbeddingAt(5, 1.0)
+
+	_, err := s.InsertFact(ctx, "Alice prefers matcha lattes", matchEmb)
+	require.NoError(t, err)
+	require.NoError(t, s.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
+		Entities: []store.EntityUpsertInput{{CanonicalName: "Alice", Kind: "person", Summary: "Lead engineer"}},
+		Facts: []store.EntityFactUpsertInput{
+			{EntityName: "Alice", FactText: "Alice drinks matcha", Embedding: matchEmb},
+			{EntityName: "Alice", FactText: "Alice rides a road bike", Embedding: otherEmb},
+		},
+	}))
+
+	tests := []struct {
+		name              string
+		text              string
+		wantCalls         int
+		wantEntities      int
+		wantTopEntityFact string
+	}{
+		{name: "ShortAckSkipsOllamaAndMemory", text: "Thanks"},
+		{name: "ShortApprovalSkipsOllamaAndMemory", text: "Yeah do it"},
+		{name: "ShortLowSignalPhraseSkipsOllamaAndMemory", text: "As is I guess"},
+		{name: "LongStopwordOnlySkipsOllamaAndMemory", text: "the and or for of to in on at is are"},
+		{name: "LongRepeatedFillerSkipsOllamaAndMemory", text: "thanks a lot for that and this"},
+		{
+			name:              "ShortMessageNamingEntityEmbedsLazilyWithoutMemory",
+			text:              "Ask Alice",
+			wantCalls:         1,
+			wantEntities:      1,
+			wantTopEntityFact: "Alice drinks matcha",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			mock := &MockOllamaClient{embedding: matchEmb}
+			h := NewToolHandler(&config.Config{Stack: "aerial"}, s, mock)
+			out, matchErr := h.MatchEntities(ctx, tc.text, true, nil)
+			require.NoError(t, matchErr)
+			assert.Equal(t, tc.wantCalls, mock.calls)
+			assert.Len(t, out.Entities, tc.wantEntities)
+			if tc.wantTopEntityFact != "" {
+				require.NotEmpty(t, out.Entities[0].Facts)
+				assert.Equal(t, tc.wantTopEntityFact, out.Entities[0].Facts[0].FactText)
+			}
+			assert.Zero(t, out.MemoryCount)
+			assert.Empty(t, out.MemoryContext)
+		})
+	}
+}
+
 type blockingOllamaClient struct {
 	calls atomic.Int64
 	done  <-chan struct{}
@@ -545,7 +603,41 @@ func TestServer_HandleEntitiesMatch_IncludeMemoryOptIn(t *testing.T) {
 			wantMemoryCount: 1,
 			wantMemorySub:   fmt.Sprintf("- [id:%d] Alice prefers matcha lattes", factID),
 		},
+		{
+			name:            "IncludeMemoryTrueShortEntityMessageSkipsMemory",
+			body:            `{"text":"Ask Alice","include_memory":true}`,
+			wantOllamaCalls: 1,
+			wantContextSub:  "Alice (person): Lead engineer",
+			wantMemoryCount: 0,
+		},
 	}
+
+	// Add a weak-match case verifying facts below matchMemoryMinScore (0.55) are omitted.
+	weakEmb := testEmbeddingAt(5, 1.0)
+	weakEmb[0] = 0.4
+	weakEmb[5] = 0.91651514 // unit-ish vector with cos=0.40 against dim-0 query
+	_, err = s.InsertFact(ctx, "Weakly related matcha note", weakEmb)
+	require.NoError(t, err)
+	t.Run("IncludeMemoryTrueFiltersFactsBelowMinScore", func(t *testing.T) {
+		t.Parallel()
+		queryEmb := testEmbeddingAt(5, 1.0)
+		queryEmb[0] = -0.2
+		queryEmb[5] = 0.3
+		queryEmb[7] = 0.9327379 // cos with matchEmb = -0.2, cos with weakEmb = -0.08 + 0.275 = 0.195 (> 0.08, < 0.55)
+		m := &MockOllamaClient{embedding: queryEmb}
+		routes := NewServer(NewToolHandler(&config.Config{Stack: "aerial"}, s, m), nil).Routes()
+		req := httptest.NewRequest(http.MethodPost, "/entities/match", bytes.NewBufferString(`{"text":"Ask Alice about something unrelated","include_memory":true}`))
+		rec := httptest.NewRecorder()
+		routes.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code)
+
+		var out MatchEntitiesOutput
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+		assert.Equal(t, 1, m.calls)
+		assert.Contains(t, out.Context, "Alice (person): Lead engineer")
+		assert.Zero(t, out.MemoryCount)
+		assert.Empty(t, out.MemoryContext)
+	})
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
