@@ -47,17 +47,6 @@ func (s *Server) prefetchBootstrapInputs(ctx context.Context, p bootstrapPrefetc
 	g, gctx := errgroup.WithContext(ctx)
 
 	g.Go(func() error {
-		if err := s.persistBootstrapState(gctx, p.discordToken, p.prParams); err != nil {
-			return err
-		}
-		if err := s.deps.K8s.ApplyFluxGitRepository(gctx, p.configRepoURL, "github-app-auth"); err != nil {
-			return err
-		}
-		s.persistDiscordDefaultChannelIDBestEffort(gctx, p.systemChannelID)
-		return nil
-	})
-
-	g.Go(func() error {
 		prefetched.systemChannel = s.resolveBootstrapSystemChannel(gctx, p.discordToken, p.systemChannelID)
 		return nil
 	})
@@ -126,13 +115,13 @@ func (s *Server) prefetchBootstrapInputs(ctx context.Context, p bootstrapPrefetc
 	return prefetched, nil
 }
 
-func (s *Server) openBootstrapConfigPR(ctx context.Context, prParams configPRParams, prOpts githubapp.ConfigPROptions, ruleContent string, cfgPatch harness.BootstrapConfigPatch, systemChannelID string, prefetched bootstrapPrefetch, resp map[string]any) error {
+func (s *Server) openBootstrapConfigPR(ctx context.Context, prParams configPRParams, prOpts githubapp.ConfigPROptions, ruleContent string, cfgPatch harness.BootstrapConfigPatch, systemChannelID string, prefetched bootstrapPrefetch, resp map[string]any) (githubapp.PRResult, error) {
 	if !prParams.isConfigured() {
 		if ruleContent != "" {
 			resp["pr_skipped"] = true
 			resp["identity_rule_rendered"] = true
 		}
-		return nil
+		return githubapp.PRResult{}, nil
 	}
 	files := map[string]string{}
 	if ruleContent != "" {
@@ -152,36 +141,54 @@ func (s *Server) openBootstrapConfigPR(ctx context.Context, prParams configPRPar
 	}
 	overridesChanged, err := s.applyBootstrapCorePin(prefetched, overridesChanged, files, resp)
 	if err != nil {
-		return err
+		return githubapp.PRResult{}, err
 	}
 	if err = s.patchBootstrapServiceConfigs(prParams, systemChannelID, prefetched, files); err != nil {
-		return err
+		return githubapp.PRResult{}, err
 	}
 	mergedCfg, cfgChanged, err := harness.MergeBootstrapConfigYAML(prefetched.existingCfg, cfgPatch)
 	if err != nil {
-		return err
+		return githubapp.PRResult{}, err
 	}
 	if cfgChanged {
 		files[configYAMLPath] = mergedCfg
 	}
 	resp["overrides_patched"] = overridesPlaced
 	if !overridesPlaced {
-		resp["overrides_warning"] = "Could not locate the aerial-core substitute block in k8s/cluster-overrides.yaml; add GITHUB_APP_ID and GITHUB_APP_INSTALLATION_ID manually so core git-sync can authenticate."
+		if !prefetched.overridesExist {
+			resp["overrides_warning"] = "k8s/cluster-overrides.yaml was not found in the repository; ensure your config repository is initialized from the template or add GITHUB_APP_ID and GITHUB_APP_INSTALLATION_ID manually so core git-sync can authenticate."
+		} else {
+			resp["overrides_warning"] = "Could not locate the aerial-core substitute block in k8s/cluster-overrides.yaml; add GITHUB_APP_ID and GITHUB_APP_INSTALLATION_ID manually so core git-sync can authenticate."
+		}
 	}
 	if len(files) == 0 {
-		return nil
+		return githubapp.PRResult{}, nil
 	}
 	prOpts.Files = files
 	pr, err := s.ghApp.CreateConfigPR(ctx, prOpts)
 	if err != nil {
-		return err
+		return githubapp.PRResult{}, err
 	}
-	s.maybeReconcileFluxConfig(ctx, pr)
 	if pr.DirectCommit {
 		resp["direct_commit"] = true
 	} else if overridesChanged {
 		resp["overrides_pr_included"] = true
 	}
 	resp["identity_pr"] = pr
+	return pr, nil
+}
+
+// applyBootstrapClusterState persists secrets and creates Flux GitRepository/aerial-config
+// only after repo validation and config bootstrap succeed, so failures (such as an empty
+// repo 409) leave the cluster in first-boot mode for clean retries.
+func (s *Server) applyBootstrapClusterState(ctx context.Context, discordToken, configRepoURL, systemChannelID string, prParams configPRParams, pr githubapp.PRResult) error {
+	if err := s.persistBootstrapState(ctx, discordToken, prParams); err != nil {
+		return err
+	}
+	if err := s.deps.K8s.ApplyFluxGitRepository(ctx, configRepoURL, "github-app-auth"); err != nil {
+		return err
+	}
+	s.persistDiscordDefaultChannelIDBestEffort(ctx, systemChannelID)
+	s.maybeReconcileFluxConfig(ctx, pr)
 	return nil
 }

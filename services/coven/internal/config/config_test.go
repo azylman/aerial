@@ -149,6 +149,38 @@ var covenLoadConfigCases = []struct {
 		},
 	},
 	{
+		name:  "github app ids fall back to env when omitted from yaml",
+		yaml:  covenDarkBaseConfig,
+		dbArg: covenTestDSN,
+		env: map[string]string{
+			"GITHUB_APP_ID":              "54321",
+			"GITHUB_APP_INSTALLATION_ID": "98765",
+			"GITHUB_APP_PRIVATE_KEY":     "test-pem-key-value",
+		},
+		want: map[string]string{
+			"GitHubAppID":             "54321",
+			"GitHubAppInstallationID": "98765",
+			"GitHubAppPrivateKey":     "test-pem-key-value",
+			"GitHubCredential":        "app",
+		},
+	},
+	{
+		name:  "github app ids in yaml override env fallback",
+		yaml:  covenDarkBaseConfig + "github_app_id: '11111'\ngithub_app_installation_id: '22222'\n",
+		dbArg: covenTestDSN,
+		env: map[string]string{
+			"GITHUB_APP_ID":              "54321",
+			"GITHUB_APP_INSTALLATION_ID": "98765",
+			"GITHUB_APP_PRIVATE_KEY":     "test-pem-key-value",
+		},
+		want: map[string]string{
+			"GitHubAppID":             "11111",
+			"GitHubAppInstallationID": "22222",
+			"GitHubAppPrivateKey":     "test-pem-key-value",
+			"GitHubCredential":        "app",
+		},
+	},
+	{
 		name:  "restate config loads from yaml without env",
 		yaml:  covenDarkBaseConfig + "restate_port: '9081'\nrestate_ingress_url: 'http://yaml.restate:8080'\nrestate_admin_url: 'http://yaml.restate:9070'\nrestate_advertise_url: 'http://yaml.coven:9080'\n",
 		dbArg: covenTestDSN,

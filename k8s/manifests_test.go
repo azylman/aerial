@@ -1313,6 +1313,12 @@ func assertCovenOptionalSecret(t *testing.T, coreDocs []freshDeployDoc) {
 			if c.Name != "coven" {
 				continue
 			}
+			envMap := make(map[string]string, len(c.Env))
+			for _, e := range c.Env {
+				envMap[e.Name] = e.Value
+			}
+			require.Equal(t, `${quote:="}${GITHUB_APP_ID:=}${quote:="}`, envMap["GITHUB_APP_ID"], "coven must wire GITHUB_APP_ID via Flux postBuild substitution")
+			require.Equal(t, `${quote:="}${GITHUB_APP_INSTALLATION_ID:=}${quote:="}`, envMap["GITHUB_APP_INSTALLATION_ID"], "coven must wire GITHUB_APP_INSTALLATION_ID via Flux postBuild substitution")
 			for _, ef := range c.EnvFrom {
 				if ef.SecretRef.Name == "coven-secret" {
 					require.True(t, ef.SecretRef.Optional, "coven envFrom secretRef coven-secret must be optional: true")

@@ -1157,6 +1157,10 @@ spec:
               value: nats://aerial:$(NATS_AERIAL_PASSWORD)@nats.aerial:4222
             - name: POSTGRES_URL
               value: postgres://coven@postgres-19-rw:5432/aerial?sslmode=verify-full&sslcert=/var/run/secrets/pg-tls/tls.crt&sslkey=/var/run/secrets/pg-tls/tls.key&sslrootcert=/var/run/secrets/pg-tls/ca.crt
+            - name: GITHUB_APP_ID
+              value: ${quote:="}${GITHUB_APP_ID:=}${quote:="}
+            - name: GITHUB_APP_INSTALLATION_ID
+              value: ${quote:="}${GITHUB_APP_INSTALLATION_ID:=}${quote:="}
           envFrom:
             - secretRef:
                 name: coven-secret

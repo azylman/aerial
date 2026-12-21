@@ -95,6 +95,7 @@ func BuildManifest(opts ManifestOptions) (Manifest, error) {
 			"metadata":      permRead,
 			"checks":        permWrite,
 			"actions":       permRead,
+			"statuses":      permRead,
 		},
 		DefaultEvents: []string{
 			"push",
@@ -786,6 +787,9 @@ func (c *ghClient) getBranchSHA(ctx context.Context, branch string) (string, err
 	status, body, err := c.doJSON(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return "", err
+	}
+	if status == http.StatusConflict {
+		return "", oops.In(errDomain).With("status_code", status).With("branch", branch).Errorf("repository is empty or branch %q has no commits yet (status 409)", branch)
 	}
 	if status != http.StatusOK {
 		return "", oops.In(errDomain).With("status_code", status).With("branch", branch).Errorf("get base branch ref failed with status %d", status)

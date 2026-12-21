@@ -28,6 +28,7 @@ import (
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/restatekit"
+	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/coven/internal/config"
 	"github.com/azylman/aerial/services/coven/internal/store"
@@ -488,6 +489,7 @@ type reloadableGitHubTokenSource struct {
 	apiURL        string
 	mintClient    *http.Client
 	readFile      func(string) ([]byte, error)
+	getenv        func(string) string
 	now           func() time.Time
 	logger        *slog.Logger
 
@@ -505,6 +507,7 @@ type reloadableGitHubTokenSourceOptions struct {
 	APIURL     string
 	MintClient *http.Client
 	ReadFile   func(string) ([]byte, error)
+	Getenv     func(string) string
 	Now        func() time.Time
 	Logger     *slog.Logger
 }
@@ -514,6 +517,10 @@ func newReloadableGitHubTokenSource(cfg *config.Config, opts reloadableGitHubTok
 	if readFile == nil {
 		readFile = os.ReadFile
 	}
+	getenv := opts.Getenv
+	if getenv == nil {
+		getenv = os.Getenv
+	}
 	now := opts.Now
 	if now == nil {
 		now = time.Now
@@ -522,8 +529,8 @@ func newReloadableGitHubTokenSource(cfg *config.Config, opts reloadableGitHubTok
 	if logger == nil {
 		logger = slog.Default()
 	}
-	appID := strings.TrimSpace(cfg.GitHubAppID)
-	instID := strings.TrimSpace(cfg.GitHubAppInstallationID)
+	appID := strutil.FirstNonEmpty(cfg.GitHubAppID, getenv("GITHUB_APP_ID"))
+	instID := strutil.FirstNonEmpty(cfg.GitHubAppInstallationID, getenv("GITHUB_APP_INSTALLATION_ID"))
 	cred := normalizeGitHubCredential(cfg.GitHubCredential)
 	r := &reloadableGitHubTokenSource{
 		configPath:     strings.TrimSpace(cfg.ConfigPath),
@@ -532,6 +539,7 @@ func newReloadableGitHubTokenSource(cfg *config.Config, opts reloadableGitHubTok
 		apiURL:         strings.TrimSpace(opts.APIURL),
 		mintClient:     opts.MintClient,
 		readFile:       readFile,
+		getenv:         getenv,
 		now:            now,
 		logger:         logger,
 		appID:          appID,
@@ -594,8 +602,8 @@ func (r *reloadableGitHubTokenSource) refresh() (githubauth.TokenSource, githuba
 	r.credential = nextCred
 	setGitHubCredentialConfigured(nextCred)
 
-	nextAppID := strings.TrimSpace(ycfg.GitHubAppID)
-	nextInstID := strings.TrimSpace(ycfg.GitHubAppInstallationID)
+	nextAppID := strutil.FirstNonEmpty(ycfg.GitHubAppID, r.getenv("GITHUB_APP_ID"))
+	nextInstID := strutil.FirstNonEmpty(ycfg.GitHubAppInstallationID, r.getenv("GITHUB_APP_INSTALLATION_ID"))
 	if nextAppID != r.appID || nextInstID != r.installationID {
 		r.appID = nextAppID
 		r.installationID = nextInstID
