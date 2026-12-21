@@ -138,6 +138,26 @@ func FormatInlineCapRemediationPrompt(ev prwire.PRLifecycleEvent, details, chunk
 	return formatErrorDetailsBlock(header, details, meta.extraLine, directive)
 }
 
+// FormatInlineCapRemediationPromptParts splits the inline-cap remediation wake
+// into a concise summary (used for entity matching) and promptContext containing
+// failing check details, metadata, and the mandatory remediation directive.
+func FormatInlineCapRemediationPromptParts(ev prwire.PRLifecycleEvent, details, chunkID string, failCount, maxAttempts int) (summary, promptContext string) {
+	meta := parseCIPromptMeta(ev)
+	summary = fmt.Sprintf("CI check %q failed %d times for PR #%d on %s (chunk: %s, head commit: %s; worker remediation cap %d/%d reached).", ev.CheckName, failCount, ev.PRNumber, ev.Repo, chunkID, ev.HeadSHA, maxAttempts, maxAttempts)
+	directive := buildInlineCapDirective(ev, meta.shortRepo, meta.branchArg, maxAttempts)
+	var parts []string
+	if cleanDetails := strings.TrimSpace(details); cleanDetails != "" {
+		parts = append(parts, "Details:\n"+cleanDetails)
+	}
+	if meta.extraLine != "" {
+		parts = append(parts, meta.extraLine)
+	}
+	if directive != "" {
+		parts = append(parts, directive)
+	}
+	return summary, strings.Join(parts, "\n\n")
+}
+
 // FormatCIRemediationResumePrompt builds a self-contained resume prompt for a
 // CI remediation turn that ended without pushing a fix, recording a RoboRev
 // override, or calling fail_chunk.

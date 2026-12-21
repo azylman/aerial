@@ -475,7 +475,7 @@ func TestActionCompletionContinuation(t *testing.T) {
 	next := model.VanadisChunk{ID: "next", BuildID: "b1", Mode: "pr", Status: "pending", Repo: "owner/repo", TargetFiles: []string{"main.go"}, DependsOn: []string{"c1"}}
 	donePR := model.VanadisChunk{ID: "c2", BuildID: "b1", Mode: "pr", Status: "completed"}
 	const turn1 = "vanadis-c1-turn-1"
-	const completedPrompt = "[VANADIS BUILD COMPLETED]\nBuild ID: b1\nObjective: Ship it\n\nAll chunks completed successfully."
+	const completedPrompt = "[VANADIS BUILD COMPLETED]\nAll chunks completed successfully."
 	// startStatus, when set, is the build status a reconcile-build transition
 	// sees before the mutations run against buildStatus: a redelivered
 	// completion after reconciliation already completed the build.
@@ -545,9 +545,9 @@ func TestDispatchCompletionContinuation(t *testing.T) {
 	prFailed := model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "pr", Status: "failed", Repo: "aerial", Title: "Chunk 1"}
 	const actionResume1 = "[VANADIS AUTOMATIC RESUME 1/12]\nYour previous turn for action chunk c1 ended without calling complete_chunk."
 	// The failed wake lists each chunk by its persisted FailChunk banner.
-	const buildFailedAction = "[VANADIS BUILD FAILED]\nBuild ID: b1\nObjective: Ship it\n\nBuild encountered failures.\nChunk 1 failed: RESUMABLE: action turn ended without complete_chunk after 12 automatic resumes [c1]"
-	const buildFailedNoPR = "[VANADIS BUILD FAILED]\nBuild ID: b1\nObjective: Ship it\n\nBuild encountered failures.\nChunk 1 failed: chunk turn ended without opening a PR (after one automatic resume) [c1]"
-	const buildFailedTimeout = "[VANADIS BUILD FAILED]\nBuild ID: b1\nObjective: Ship it\n\nBuild encountered failures.\nChunk 1 failed: dispatch outcome failed [c1]"
+	const buildFailedAction = "[VANADIS BUILD FAILED]\nBuild encountered failures.\nChunk 1 failed: RESUMABLE: action turn ended without complete_chunk after 12 automatic resumes [c1]"
+	const buildFailedNoPR = "[VANADIS BUILD FAILED]\nBuild encountered failures.\nChunk 1 failed: chunk turn ended without opening a PR (after one automatic resume) [c1]"
+	const buildFailedTimeout = "[VANADIS BUILD FAILED]\nBuild encountered failures.\nChunk 1 failed: dispatch outcome failed [c1]"
 	const actionFailReason = "RESUMABLE: action turn ended without complete_chunk after 12 automatic resumes"
 	tests := []struct {
 		name, identity, chunkID, status string

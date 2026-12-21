@@ -113,6 +113,48 @@ func TestExecutorEriDelegation(t *testing.T) {
 	}
 }
 
+func TestExecutorDispatchWakePromptKeyedWithContext(t *testing.T) {
+	t.Parallel()
+
+	t.Run("nil client is a noop", func(t *testing.T) {
+		t.Parallel()
+		exec := NewExecutor("", nil, nil, "", "example-owner", nil)
+		assert.NoError(t, exec.DispatchWakePromptKeyedWithContext(context.Background(), "th1", "summary", "details", "k1"))
+	})
+
+	t.Run("delegates separately to KeyedContextPrompter", func(t *testing.T) {
+		t.Parallel()
+		eri := &eritest.Client{}
+		exec := NewExecutor("", eri, nil, "", "example-owner", nil)
+		require.NoError(t, exec.DispatchWakePromptKeyedWithContext(context.Background(), "th1", "summary", "  details  ", "k1"))
+		assert.Equal(t, "th1", eri.LastThreadID)
+		assert.Equal(t, "summary", eri.LastPrompt)
+		assert.Equal(t, "details", eri.LastPromptContext)
+		assert.Equal(t, "k1", eri.LastPromptKey)
+	})
+
+	t.Run("falls back to PromptKeyed when client lacks KeyedContextPrompter", func(t *testing.T) {
+		t.Parallel()
+		base := &eritest.Client{}
+		plain := struct{ EriClient }{EriClient: base}
+		exec := NewExecutor("", plain, nil, "", "example-owner", nil)
+		require.NoError(t, exec.DispatchWakePromptKeyedWithContext(context.Background(), "th1", "summary", "  details  ", "k2"))
+		assert.Equal(t, "th1", base.LastThreadID)
+		assert.Equal(t, "summary\n\ndetails", base.LastPrompt)
+		assert.Empty(t, base.LastPromptContext)
+		assert.Equal(t, "k2", base.LastPromptKey)
+	})
+
+	t.Run("fallback sends only context when prompt is empty", func(t *testing.T) {
+		t.Parallel()
+		base := &eritest.Client{}
+		plain := struct{ EriClient }{EriClient: base}
+		exec := NewExecutor("", plain, nil, "", "example-owner", nil)
+		require.NoError(t, exec.DispatchWakePromptKeyedWithContext(context.Background(), "th1", " ", "details", "k3"))
+		assert.Equal(t, "details", base.LastPrompt)
+	})
+}
+
 func TestExecutorFormatChunkPrompt(t *testing.T) {
 	t.Parallel()
 	build := model.VanadisBuild{ID: "b1", Title: "Build 1", Objective: "Make everything awesome", ThreadID: "th-1"}

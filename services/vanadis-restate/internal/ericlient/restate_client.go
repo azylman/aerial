@@ -291,13 +291,20 @@ func (c *RestateEriClient) Prompt(ctx context.Context, threadID, prompt string) 
 	}
 
 	msgID := deterministicPromptMessageID(cleanThreadID, cleanPrompt)
-	return c.enqueueThreadPrompt(ctx, c.effectiveAgent(ctx), cleanThreadID, cleanPrompt, msgID, "prompt:"+cleanThreadID+":"+msgID)
+	return c.enqueueThreadPrompt(ctx, c.effectiveAgent(ctx), cleanThreadID, cleanPrompt, "", msgID, "prompt:"+cleanThreadID+":"+msgID)
 }
 
 // PromptKeyed enqueues a prompt turn on the effective agent's ThreadSession
 // keyed by a caller-supplied occurrence idempotency key so distinct occurrences
 // with identical prompt text are never deduplicated against an earlier wake.
 func (c *RestateEriClient) PromptKeyed(ctx context.Context, threadID, prompt, idempotencyKey string) error {
+	return c.PromptKeyedWithContext(ctx, threadID, prompt, "", idempotencyKey)
+}
+
+// PromptKeyedWithContext enqueues a prompt turn on the effective agent's
+// ThreadSession with an optional prompt_context field kept separate from prompt
+// for entity matching, keyed by a caller-supplied occurrence idempotency key.
+func (c *RestateEriClient) PromptKeyedWithContext(ctx context.Context, threadID, prompt, promptContext, idempotencyKey string) error {
 	if c == nil {
 		return oops.In(errDomain).New("restate eri client is nil")
 	}
@@ -313,22 +320,24 @@ func (c *RestateEriClient) PromptKeyed(ctx context.Context, threadID, prompt, id
 	}
 
 	msgID := deterministicPromptMessageID(cleanThreadID, cleanKey)
-	return c.enqueueThreadPrompt(ctx, c.effectiveAgent(ctx), cleanThreadID, cleanPrompt, msgID, "prompt:"+cleanThreadID+":"+msgID)
+	return c.enqueueThreadPrompt(ctx, c.effectiveAgent(ctx), cleanThreadID, cleanPrompt, strings.TrimSpace(promptContext), msgID, "prompt:"+cleanThreadID+":"+msgID)
 }
 
 // enqueueThreadPrompt enqueues one prompt turn on agent's ThreadSession
 // Virtual Object keyed by the thread.
-func (c *RestateEriClient) enqueueThreadPrompt(ctx context.Context, agentName, threadID, prompt, msgID, idempotencyKey string) error {
+func (c *RestateEriClient) enqueueThreadPrompt(ctx context.Context, agentName, threadID, prompt, promptContext, msgID, idempotencyKey string) error {
 	svc := ThreadSessionServiceName(agentName)
 	type promptRequest struct {
-		ChannelID string `json:"channel_id"`
-		Prompt    string `json:"prompt"`
-		MessageID string `json:"message_id"`
+		ChannelID     string `json:"channel_id"`
+		Prompt        string `json:"prompt"`
+		PromptContext string `json:"prompt_context,omitempty"`
+		MessageID     string `json:"message_id"`
 	}
 	reqBody := promptRequest{
-		ChannelID: threadID,
-		Prompt:    prompt,
-		MessageID: msgID,
+		ChannelID:     threadID,
+		Prompt:        prompt,
+		PromptContext: strings.TrimSpace(promptContext),
+		MessageID:     msgID,
 	}
 	_, err := ingress.Object[promptRequest, struct{}](
 		c.ingressClient,

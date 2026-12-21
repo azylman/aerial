@@ -446,6 +446,26 @@ func TestFormatInlineCapRemediationPrompt(t *testing.T) {
 	}
 }
 
+func TestFormatInlineCapRemediationPromptParts(t *testing.T) {
+	t.Parallel()
+	ev := prwire.PRLifecycleEvent{
+		Repo:      "acme/aerial",
+		PRNumber:  123,
+		CheckName: "test-unit",
+		Branch:    "feat/test",
+		HeadSHA:   "abcdef1",
+		CheckURL:  "https://ci.example.com/build/1",
+	}
+	summary, promptCtx := FormatInlineCapRemediationPromptParts(ev, "extracted failure details", "chunk-a", 5, 5)
+	assert.Equal(t, `CI check "test-unit" failed 5 times for PR #123 on acme/aerial (chunk: chunk-a, head commit: abcdef1; worker remediation cap 5/5 reached).`, summary)
+	assert.NotContains(t, summary, "extracted failure details")
+	assert.NotContains(t, summary, "[VANADIS INLINE THREAD CI REMEDIATION")
+	assert.Contains(t, promptCtx, "extracted failure details")
+	assert.Contains(t, promptCtx, "Branch: feat/test")
+	assert.Contains(t, promptCtx, "Check URL: https://ci.example.com/build/1")
+	assert.Contains(t, promptCtx, "[VANADIS INLINE THREAD CI REMEDIATION — MANDATORY]")
+}
+
 func TestHasCoalescedRoboRevCheck(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

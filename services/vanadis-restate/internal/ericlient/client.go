@@ -137,6 +137,13 @@ type EriClient interface {
 	ClaimChecklistHandoff(ctx context.Context, threadID, buildID string) (cardwire.ClaimChecklistHandoffResponse, error)
 }
 
+// KeyedContextPrompter is optionally implemented by EriClient implementations
+// that send prompt_context separately from prompt on ThreadSession.Enqueue so
+// verbose directives, logs, and metadata stay out of entity matching.
+type KeyedContextPrompter interface {
+	PromptKeyedWithContext(ctx context.Context, threadID, prompt, promptContext, idempotencyKey string) error
+}
+
 func deterministicPromptMessageID(threadID, prompt string) string {
 	sum := sha256.Sum256([]byte(threadID + "\x00" + prompt))
 	return "vanadis-prompt-" + hex.EncodeToString(sum[:16])
