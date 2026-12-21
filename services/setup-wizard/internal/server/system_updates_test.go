@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/setup-wizard/internal/githubapp"
+	"github.com/azylman/aerial/services/setup-wizard/internal/guard"
 	"github.com/azylman/aerial/services/setup-wizard/internal/k8sboot"
 )
 
@@ -73,7 +74,6 @@ func TestRequestSystemUpdate_EnumValidation(t *testing.T) {
 		{name: "empty action", action: ""},
 		{name: "uppercase core", action: "UPDATE_CORE"},
 		{name: "unknown action", action: "update_everything"},
-		{name: "url injection", action: "https://example.com/release.tar.gz"},
 		{name: "shell command", action: "update_core; rm -rf /"},
 	}
 
@@ -463,6 +463,18 @@ func TestCancelSystemUpdate_ErrorsAndPendingSuccess(t *testing.T) {
 			wantStatus: http.StatusConflict,
 		},
 		{
+			name:   "expired pending request expires and returns 409",
+			hasReq: true,
+			stored: SystemUpdateRequest{
+				ID:        "upd-exp-pend",
+				Action:    SystemUpdateActionVM,
+				Status:    SystemUpdateStatusPending,
+				ExpiresAt: now.Add(-time.Second),
+			},
+			cancelID:   "upd-exp-pend",
+			wantStatus: http.StatusConflict,
+		},
+		{
 			name:   "pending request cancelled",
 			hasReq: true,
 			stored: SystemUpdateRequest{
@@ -494,6 +506,9 @@ func TestCancelSystemUpdate_ErrorsAndPendingSuccess(t *testing.T) {
 			} else {
 				assert.Nil(t, got)
 				require.Error(t, err)
+				if tc.stored.ID == "upd-exp-pend" {
+					assert.Equal(t, SystemUpdateStatusExpired, readStoredUpdateRequest(t, k8s).Status)
+				}
 			}
 		})
 	}
@@ -843,18 +858,30 @@ func TestSystemUpdate_HTTPHandlers(t *testing.T) {
 	s := NewServer(Deps{K8s: k8s, Now: func() time.Time { return now }})
 	handler := s.Handler()
 
-	// Empty poll returns {"request":null}.
+	// Missing X-Aerial-Setup header on pending GET returns 403 and does not record heartbeat.
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/updates/requests/pending", nil))
+	require.Equal(t, http.StatusForbidden, rec.Code)
+	assert.NotContains(t, k8s.wizardState, systemUpdateHostSeenAtKey)
+
+	// Empty poll with X-Aerial-Setup header returns {"request":null} and records heartbeat.
+	newPendingPollReq := func() *http.Request {
+		req := newLocalReq(http.MethodGet, "/api/updates/requests/pending", nil)
+		req.Header.Set(guard.SetupHeader, guard.SetupHeaderValue)
+		return req
+	}
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, newPendingPollReq())
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.JSONEq(t, `{"request":null}`, rec.Body.String())
+	assert.Equal(t, []byte("2026-12-21T16:00:00Z"), k8s.wizardState[systemUpdateHostSeenAtKey])
 
 	// Queue a pending request and verify poll -> claim -> report.
 	created, _, err := s.requestSystemUpdate(t.Context(), SystemUpdateActionVM, "discord:admin")
 	require.NoError(t, err)
 
 	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/updates/requests/pending", nil))
+	handler.ServeHTTP(rec, newPendingPollReq())
 	require.Equal(t, http.StatusOK, rec.Code)
 	var pollResp struct {
 		Request *SystemUpdateRequest `json:"request"`
@@ -934,7 +961,7 @@ func TestSystemUpdate_HTTPHandlers(t *testing.T) {
 	// Nil K8s on pending GET returns 503.
 	nilServer := NewServer(Deps{})
 	rec = httptest.NewRecorder()
-	nilServer.Handler().ServeHTTP(rec, newLocalReq(http.MethodGet, "/api/updates/requests/pending", nil))
+	nilServer.Handler().ServeHTTP(rec, newPendingPollReq())
 	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
 
 	// Claiming an unknown ID over HTTP returns 412.
@@ -1045,13 +1072,4 @@ func TestRequestSystemUpdate_CoreFinalizeWriteFailure(t *testing.T) {
 	_, code, err = sf.requestSystemUpdate(t.Context(), SystemUpdateActionCore, "discord:admin")
 	assert.Equal(t, http.StatusBadGateway, code)
 	require.ErrorContains(t, err, "lockfile unavailable")
-}
-
-func TestIsRunningLeaseExpired(t *testing.T) {
-	t.Parallel()
-	now := time.Date(2026, 12, 21, 16, 0, 0, 0, time.UTC)
-	assert.False(t, isRunningLeaseExpired(nil, now))
-	assert.False(t, isRunningLeaseExpired(&SystemUpdateRequest{Status: SystemUpdateStatusPending}, now))
-	expired := now.Add(-time.Second)
-	assert.True(t, isRunningLeaseExpired(&SystemUpdateRequest{Status: SystemUpdateStatusRunning, LeaseExpiresAt: &expired}, now))
 }

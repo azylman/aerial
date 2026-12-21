@@ -13,6 +13,7 @@ import (
 
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/services/setup-wizard/internal/guard"
 	"github.com/azylman/aerial/services/setup-wizard/internal/k8sboot"
 )
 
@@ -108,9 +109,6 @@ func isSystemUpdateActive(req *SystemUpdateRequest) bool {
 }
 
 func isRunningLeaseExpired(req *SystemUpdateRequest, now time.Time) bool {
-	if req == nil || req.Status != SystemUpdateStatusRunning {
-		return false
-	}
 	return req.LeaseExpiresAt != nil && !now.Before(*req.LeaseExpiresAt)
 }
 
@@ -398,6 +396,14 @@ func (s *Server) cancelSystemUpdate(ctx context.Context, id string) (*SystemUpda
 
 	switch current.Status {
 	case SystemUpdateStatusPending:
+		if applySystemUpdateExpiry(current, now) {
+			if saveErr := s.saveSystemUpdateRequestLocked(ctx, current); saveErr != nil {
+				return nil, http.StatusBadGateway, saveErr
+			}
+			return nil, http.StatusConflict, oops.In(errDomain).
+				With("request_id", current.ID).
+				New("system update request has expired")
+		}
 	case SystemUpdateStatusRunning:
 		if !isRunningLeaseExpired(current, now) {
 			return nil, http.StatusConflict, oops.In(errDomain).
@@ -589,6 +595,10 @@ func (s *Server) registerSystemUpdateRoutes(apiMux *http.ServeMux) {
 }
 
 func (s *Server) handleGetPendingSystemUpdate(w http.ResponseWriter, r *http.Request) {
+	if strings.TrimSpace(r.Header.Get(guard.SetupHeader)) != guard.SetupHeaderValue {
+		writeError(w, http.StatusForbidden, oops.In(errDomain).New("missing or invalid "+guard.SetupHeader+" header"))
+		return
+	}
 	req, code, err := s.pollPendingSystemUpdate(r.Context())
 	if err != nil {
 		writeError(w, code, err)
