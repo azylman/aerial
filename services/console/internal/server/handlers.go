@@ -1,18 +1,23 @@
 package server
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/samber/oops"
 
+	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/tracing"
 )
@@ -132,6 +137,27 @@ func fetchUpstreamJSON(ctx context.Context, client *http.Client, targetURL strin
 	return http.StatusOK, "", nil
 }
 
+func writeUpstreamGETError[T any](
+	w http.ResponseWriter,
+	r *http.Request,
+	upstreamLabel, unreachableMsg, targetURL string,
+	statusCode int,
+	fetchErr error,
+	makeErrPayload func(status, errMsg string) T,
+) {
+	if statusCode == 0 {
+		log.Printf("[Console] Upstream %s request failed (%s): %v", upstreamLabel, targetURL, fetchErr)
+		writeJSON(w, r, http.StatusServiceUnavailable, makeErrPayload(statusDegraded, unreachableMsg))
+		return
+	}
+	if statusCode != http.StatusOK {
+		log.Printf("[Console] Upstream %s returned status %d", upstreamLabel, statusCode)
+		writeJSON(w, r, statusCode, makeErrPayload(statusError, "Upstream "+upstreamLabel+" error occurred"))
+		return
+	}
+	writeJSON(w, r, http.StatusBadGateway, makeErrPayload(statusError, "Failed to decode upstream "+upstreamLabel+" response"))
+}
+
 func serveUpstreamGET[T any](
 	w http.ResponseWriter,
 	r *http.Request,
@@ -158,17 +184,7 @@ func serveUpstreamGET[T any](
 	var data T
 	statusCode, _, fetchErr := fetchUpstreamJSON(r.Context(), client, targetURL, &data)
 	if fetchErr != nil {
-		if statusCode == 0 {
-			log.Printf("[Console] Upstream %s request failed (%s): %v", upstreamLabel, targetURL, fetchErr)
-			writeJSON(w, r, http.StatusServiceUnavailable, makeErrPayload("degraded", unreachableMsg))
-			return
-		}
-		if statusCode != http.StatusOK {
-			log.Printf("[Console] Upstream %s returned status %d", upstreamLabel, statusCode)
-			writeJSON(w, r, statusCode, makeErrPayload("error", "Upstream "+upstreamLabel+" error occurred"))
-			return
-		}
-		writeJSON(w, r, http.StatusBadGateway, makeErrPayload("error", "Failed to decode upstream "+upstreamLabel+" response"))
+		writeUpstreamGETError(w, r, upstreamLabel, unreachableMsg, targetURL, statusCode, fetchErr, makeErrPayload)
 		return
 	}
 
@@ -179,30 +195,199 @@ func serveUpstreamGET[T any](
 	writeJSON(w, r, http.StatusOK, data)
 }
 
+const (
+	defaultFactsCacheTTL        = 10 * time.Second
+	defaultFactsCacheMaxEntries = 64
+)
+
+type factsCacheKey struct {
+	targetURL       string
+	normalizedAgent string
+}
+
+type factsCacheEntry struct {
+	rawJSON   []byte
+	gzipJSON  []byte
+	fetchedAt time.Time
+}
+
+type factsResponseCache struct {
+	mu         sync.RWMutex
+	entries    map[factsCacheKey]factsCacheEntry
+	ttl        time.Duration
+	maxEntries int
+	now        func() time.Time
+}
+
+func newFactsResponseCache(nowFn func() time.Time) *factsResponseCache {
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	return &factsResponseCache{
+		entries:    make(map[factsCacheKey]factsCacheEntry),
+		ttl:        defaultFactsCacheTTL,
+		maxEntries: defaultFactsCacheMaxEntries,
+		now:        nowFn,
+	}
+}
+
+func (c *factsResponseCache) reset() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	clear(c.entries)
+}
+
+func (c *factsResponseCache) get(key factsCacheKey) (factsCacheEntry, bool) {
+	now := c.now()
+	c.mu.RLock()
+	entry, ok := c.entries[key]
+	c.mu.RUnlock()
+	if !ok || now.Sub(entry.fetchedAt) >= c.ttl {
+		return factsCacheEntry{}, false
+	}
+	return entry, true
+}
+
+func (c *factsResponseCache) set(key factsCacheKey, entry factsCacheEntry) {
+	now := c.now()
+	if entry.fetchedAt.IsZero() {
+		entry.fetchedAt = now
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for k, existing := range c.entries {
+		if now.Sub(existing.fetchedAt) >= c.ttl {
+			delete(c.entries, k)
+		}
+	}
+	if _, exists := c.entries[key]; !exists && len(c.entries) >= c.maxEntries {
+		var oldestKey factsCacheKey
+		var oldestTime time.Time
+		first := true
+		for k, existing := range c.entries {
+			if first || existing.fetchedAt.Before(oldestTime) {
+				oldestKey = k
+				oldestTime = existing.fetchedAt
+				first = false
+			}
+		}
+		if !first {
+			delete(c.entries, oldestKey)
+		}
+	}
+	c.entries[key] = entry
+}
+
+var factsCache = newFactsResponseCache(nil)
+
+func normalizeFactsAgentFilter(rawAgent string) string {
+	if rawAgent == "" || strings.EqualFold(rawAgent, "all") {
+		return ""
+	}
+	normalized := NormalizeAgent(rawAgent)
+	if normalized == "" || normalized == "all" {
+		return ""
+	}
+	return normalized
+}
+
+func encodeFactsCacheEntry(data FactsAPIResponse, fetchedAt time.Time) (factsCacheEntry, error) {
+	rawJSON, err := json.Marshal(data)
+	if err != nil {
+		return factsCacheEntry{}, err
+	}
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	var gzipJSON []byte
+	if _, err := gz.Write(rawJSON); err == nil && gz.Close() == nil {
+		gzipJSON = buf.Bytes()
+	}
+	return factsCacheEntry{
+		rawJSON:   rawJSON,
+		gzipJSON:  gzipJSON,
+		fetchedAt: fetchedAt,
+	}, nil
+}
+
+func writeCachedFactsResponse(w http.ResponseWriter, r *http.Request, entry factsCacheEntry) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+	w.Header().Set("Vary", "Accept-Encoding")
+	body := entry.rawJSON
+	if len(entry.gzipJSON) > 0 && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		w.Header().Set("Content-Encoding", "gzip")
+		body = entry.gzipJSON
+	}
+	w.WriteHeader(http.StatusOK)
+	httpkit.WriteResponse(w, r, "console", body)
+}
+
 func factsHandler(client *http.Client, brainBaseURL string) http.HandlerFunc {
+	return factsHandlerWithCache(client, brainBaseURL, factsCache)
+}
+
+func factsHandlerWithCache(client *http.Client, brainBaseURL string, cache *factsResponseCache) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		targetURL, limit, offset, err := BuildFactsUpstreamURL(brainBaseURL, r.URL.Query())
-		serveUpstreamGET(
-			w, r, client, "brain", "Brain service unreachable. Retrying...", targetURL, err,
-			func(status, errMsg string) FactsAPIResponse {
-				return FactsAPIResponse{
-					Facts:  []FactItem{},
-					Total:  0,
-					Limit:  limit,
-					Offset: offset,
-					Status: status,
-					Error:  errMsg,
-				}
-			},
-			func(d *FactsAPIResponse) {
-				if d.Facts == nil {
-					d.Facts = []FactItem{}
-				}
-				if agent := r.URL.Query().Get("agent"); agent != "" && !strings.EqualFold(agent, "all") {
-					d.Facts = FilterFactsByAgent(d.Facts, agent)
-				}
-			},
-		)
+		if r.Method != http.MethodGet {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			http.Error(w, `{"error":"Method Not Allowed"}`, http.StatusMethodNotAllowed)
+			return
+		}
+
+		query := r.URL.Query()
+		targetURL, limit, offset, err := BuildFactsUpstreamURL(brainBaseURL, query)
+		if err != nil {
+			http.Error(w, `{"error":"Invalid upstream URL configuration"}`, http.StatusInternalServerError)
+			return
+		}
+
+		normalizedAgent := normalizeFactsAgentFilter(query.Get("agent"))
+		key := factsCacheKey{
+			targetURL:       targetURL,
+			normalizedAgent: normalizedAgent,
+		}
+		if entry, ok := cache.get(key); ok {
+			writeCachedFactsResponse(w, r, entry)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+
+		var data FactsAPIResponse
+		statusCode, _, fetchErr := fetchUpstreamJSON(r.Context(), client, targetURL, &data)
+		if fetchErr != nil {
+			writeUpstreamGETError(
+				w, r, "brain", "Brain service unreachable. Retrying...", targetURL, statusCode, fetchErr,
+				func(status, errMsg string) FactsAPIResponse {
+					return FactsAPIResponse{
+						Facts:  []FactItem{},
+						Total:  0,
+						Limit:  limit,
+						Offset: offset,
+						Status: status,
+						Error:  errMsg,
+					}
+				},
+			)
+			return
+		}
+
+		if data.Facts == nil {
+			data.Facts = []FactItem{}
+		}
+		if normalizedAgent != "" {
+			data.Facts = FilterFactsByAgent(data.Facts, normalizedAgent)
+		}
+
+		entry, err := encodeFactsCacheEntry(data, cache.now())
+		if err != nil {
+			slog.ErrorContext(r.Context(), "[Console:HTTP] failed to marshal facts JSON response", "error", err)
+			http.Error(w, `{"error":"Internal error"}`, http.StatusInternalServerError)
+			return
+		}
+		cache.set(key, entry)
+		writeCachedFactsResponse(w, r, entry)
 	}
 }
 
