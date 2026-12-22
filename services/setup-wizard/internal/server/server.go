@@ -104,6 +104,8 @@ type K8sClient interface {
 	InspectTailscaleFunnelHealth(ctx context.Context) (k8sboot.TailscaleFunnelHealth, error)
 	InspectGoogleMCPStatus(ctx context.Context) (k8sboot.GoogleMCPPodStatus, error)
 	ForceSyncExternalSecret(ctx context.Context, namespace, name string) error
+	GetExternalSecretStatus(ctx context.Context, namespace, name string) (k8sboot.ExternalSecretStatus, bool, error)
+	RestartRestateDeployment(ctx context.Context, namespace, name string) error
 	ReconcileFluxGitRepository(ctx context.Context, name string) error
 	PrepullImage(ctx context.Context, jobName, image string) error
 }

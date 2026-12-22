@@ -45,6 +45,11 @@ rules:
   - apiGroups: ["restate.dev"]
     resources: ["restatedeployments"]
     verbs: ["get"]
+  - apiGroups: ["restate.dev"]
+    resources: ["restatedeployments"]
+    resourceNames:
+      - eri-restate
+    verbs: ["patch"]
   - apiGroups: ["external-secrets.io"]
     resources: ["secretstores"]
     verbs: ["get"]
