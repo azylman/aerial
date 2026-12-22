@@ -9,8 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -361,6 +363,7 @@ func writeTestCA(t *testing.T, srv *httptest.Server) string {
 
 func runFetchK8sClusterStateCase(t *testing.T, tc fetchK8sClusterStateTestCase, tempDir string, k8sAPI *fakeK8sAPI) {
 	t.Helper()
+	k8sStateCache.reset()
 	k8sAPI.lastAuth.Store("")
 	if tc.tokenPath != "" {
 		kubeTokenPath = tc.tokenPath
@@ -400,4 +403,390 @@ func runFetchK8sClusterStateCase(t *testing.T, tc fetchK8sClusterStateTestCase, 
 		val, _ := k8sAPI.lastAuth.Load().(string)
 		assert.Equal(t, tc.wantAuth, val, "Authorization header")
 	}
+}
+
+func useTestK8sClient(t *testing.T) {
+	t.Helper()
+	origClient := k8sHTTPClient
+	origTokenSource := k8sTokenSource
+	origTokenPath := kubeTokenPath
+	origCAPath := kubeCAPath
+	origCache := k8sStateCache
+	t.Cleanup(func() {
+		if k8sHTTPClient != nil {
+			k8sHTTPClient.CloseIdleConnections()
+		}
+		k8sHTTPClient = origClient
+		k8sTokenSource = origTokenSource
+		kubeTokenPath = origTokenPath
+		kubeCAPath = origCAPath
+		k8sStateCache = origCache
+		if k8sHTTPClient != nil {
+			k8sHTTPClient.CloseIdleConnections()
+		}
+	})
+	tempDir := t.TempDir()
+	kubeTokenPath = filepath.Join(tempDir, "nonexistent")
+	kubeCAPath = filepath.Join(tempDir, "nonexistent-ca")
+	k8sTokenSource = k8sauth.NewTokenSource(kubeTokenPath, nil)
+	k8sHTTPClient = buildK8sHTTPClient()
+}
+
+func TestFetchK8sClusterState_FetchesDeploymentsAndPodsConcurrently(t *testing.T) {
+	useTestK8sClient(t)
+	k8sStateCache = newK8sClusterStateCache(nil)
+
+	depsEntered := make(chan struct{})
+	podsEntered := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case k8sDeploymentsPath:
+			close(depsEntered)
+			select {
+			case <-podsEntered:
+			case <-r.Context().Done():
+				http.Error(w, "timed out waiting for pods request", http.StatusGatewayTimeout)
+				return
+			}
+			_, _ = w.Write([]byte(deps(dep("eri", 1, 1, 1))))
+		case k8sPodsPath:
+			close(podsEntered)
+			select {
+			case <-depsEntered:
+			case <-r.Context().Done():
+				http.Error(w, "timed out waiting for deployments request", http.StatusGatewayTimeout)
+				return
+			}
+			_, _ = w.Write([]byte(pods(pod("eri-1", "app.kubernetes.io/name=eri", "Running", "", time.Time{}))))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	services, err := fetchK8sClusterState(ctx, srv.URL)
+	require.NoError(t, err)
+	require.Len(t, services, 1)
+	assert.Equal(t, "eri", services[0].Name)
+	assert.Equal(t, healthHealthy, services[0].Status)
+}
+
+func TestFetchK8sClusterState_CacheHitExpiryAndDefensiveCopy(t *testing.T) {
+	useTestK8sClient(t)
+
+	var clockMu sync.Mutex
+	curNow := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	k8sStateCache = newK8sClusterStateCache(func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return curNow
+	})
+
+	var depCalls, podCalls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case k8sDeploymentsPath:
+			n := depCalls.Add(1)
+			name := fmt.Sprintf("svc-%d", n)
+			_, _ = w.Write([]byte(deps(dep(name, 1, 1, 1))))
+		case k8sPodsPath:
+			podCalls.Add(1)
+			_, _ = w.Write([]byte(pods()))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	first, err := fetchK8sClusterState(context.Background(), srv.URL+"/")
+	require.NoError(t, err)
+	require.Len(t, first, 1)
+	assert.Equal(t, "svc-1", first[0].Name)
+	assert.Equal(t, int32(1), depCalls.Load())
+	assert.Equal(t, int32(1), podCalls.Load())
+
+	// Mutating the returned slice must not corrupt cached entries.
+	first[0].Name = "mutated"
+
+	clockMu.Lock()
+	curNow = curNow.Add(defaultK8sCacheTTL - time.Millisecond)
+	clockMu.Unlock()
+
+	second, err := fetchK8sClusterState(context.Background(), srv.URL)
+	require.NoError(t, err)
+	require.Len(t, second, 1)
+	assert.Equal(t, "svc-1", second[0].Name)
+	assert.Equal(t, int32(1), depCalls.Load())
+	assert.Equal(t, int32(1), podCalls.Load())
+
+	// After TTL expires, cache refreshes from upstream.
+	clockMu.Lock()
+	curNow = curNow.Add(time.Millisecond)
+	clockMu.Unlock()
+
+	third, err := fetchK8sClusterState(context.Background(), srv.URL)
+	require.NoError(t, err)
+	require.Len(t, third, 1)
+	assert.Equal(t, "svc-2", third[0].Name)
+	assert.Equal(t, int32(2), depCalls.Load())
+	assert.Equal(t, int32(2), podCalls.Load())
+}
+
+func TestFetchK8sClusterState_DoesNotCacheErrors(t *testing.T) {
+	useTestK8sClient(t)
+	k8sStateCache = newK8sClusterStateCache(nil)
+
+	var depCalls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case k8sDeploymentsPath:
+			if depCalls.Add(1) == 1 {
+				http.Error(w, "temporary error", http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(deps(dep("recovered", 1, 1, 1))))
+		case k8sPodsPath:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(pods()))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	_, err := fetchK8sClusterState(context.Background(), srv.URL)
+	require.ErrorContains(t, err, "k8s deployments returned HTTP 500")
+	assert.Equal(t, int32(1), depCalls.Load())
+
+	services, err := fetchK8sClusterState(context.Background(), srv.URL)
+	require.NoError(t, err)
+	require.Len(t, services, 1)
+	assert.Equal(t, "recovered", services[0].Name)
+	assert.Equal(t, int32(2), depCalls.Load())
+}
+
+func TestFetchK8sClusterState_CoalescesConcurrentRequests(t *testing.T) {
+	useTestK8sClient(t)
+	k8sStateCache = newK8sClusterStateCache(nil)
+
+	var depCalls, podCalls atomic.Int32
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case k8sDeploymentsPath:
+			depCalls.Add(1)
+			select {
+			case entered <- struct{}{}:
+			default:
+			}
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+			_, _ = w.Write([]byte(deps(dep("coalesced", 1, 1, 1))))
+		case k8sPodsPath:
+			podCalls.Add(1)
+			_, _ = w.Write([]byte(pods()))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	type result struct {
+		services []ServiceStatus
+		err      error
+	}
+	resCh := make(chan result, 2)
+
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		svcs, err := fetchK8sClusterState(context.Background(), srv.URL)
+		resCh <- result{services: svcs, err: err}
+	})
+
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		require.FailNow(t, "leader fetch did not start")
+	}
+
+	wg.Go(func() {
+		svcs, err := fetchK8sClusterState(context.Background(), srv.URL)
+		resCh <- result{services: svcs, err: err}
+	})
+
+	close(release)
+	wg.Wait()
+	close(resCh)
+
+	var results []result
+	for res := range resCh {
+		require.NoError(t, res.err)
+		require.Len(t, res.services, 1)
+		assert.Equal(t, "coalesced", res.services[0].Name)
+		results = append(results, res)
+	}
+	require.Len(t, results, 2)
+	results[0].services[0].Name = "mutated"
+	assert.Equal(t, "coalesced", results[1].services[0].Name)
+	assert.Equal(t, int32(1), depCalls.Load())
+	assert.Equal(t, int32(1), podCalls.Load())
+}
+
+func TestK8sClusterStateCache_WaiterCancellationAndPanic(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		cache := newK8sClusterStateCache(nil)
+
+		started := make(chan struct{})
+		release := make(chan struct{})
+		fetchErr := fmt.Errorf("upstream boom")
+
+		leaderErrCh := make(chan error, 1)
+		go func() {
+			_, err := cache.getOrFetch(context.Background(), "https://k8s.test", func(context.Context) ([]ServiceStatus, error) {
+				close(started)
+				<-release
+				return nil, fetchErr
+			})
+			leaderErrCh <- err
+		}()
+		<-started
+
+		waiterCtx, cancelWaiter := context.WithCancel(context.Background())
+		waiterErrCh := make(chan error, 1)
+		go func() {
+			_, err := cache.getOrFetch(waiterCtx, "https://k8s.test", func(context.Context) ([]ServiceStatus, error) {
+				return nil, fmt.Errorf("should not execute")
+			})
+			waiterErrCh <- err
+		}()
+		synctest.Wait()
+
+		cancelWaiter()
+		require.ErrorIs(t, <-waiterErrCh, context.Canceled)
+
+		close(release)
+		require.ErrorIs(t, <-leaderErrCh, fetchErr)
+
+		// Panic in fetch must unblock waiters and must not cache.
+		panicStarted := make(chan struct{})
+		panicRelease := make(chan struct{})
+		panicDone := make(chan any, 1)
+		go func() {
+			defer func() { panicDone <- recover() }()
+			if _, err := cache.getOrFetch(context.Background(), "https://k8s.panic", func(context.Context) ([]ServiceStatus, error) {
+				close(panicStarted)
+				<-panicRelease
+				panic("boom")
+			}); err != nil {
+				panicDone <- err
+			}
+		}()
+		<-panicStarted
+
+		panicWaiterErrCh := make(chan error, 1)
+		go func() {
+			_, wErr := cache.getOrFetch(context.Background(), "https://k8s.panic", func(context.Context) ([]ServiceStatus, error) {
+				return nil, fmt.Errorf("should not execute")
+			})
+			panicWaiterErrCh <- wErr
+		}()
+		synctest.Wait()
+
+		close(panicRelease)
+		require.Equal(t, "boom", <-panicDone)
+		require.ErrorContains(t, <-panicWaiterErrCh, "k8s cluster state fetch aborted")
+
+		// Next call after panic succeeds and is not poisoned by cache.
+		svcs, err := cache.getOrFetch(context.Background(), "https://k8s.panic", func(context.Context) ([]ServiceStatus, error) {
+			return []ServiceStatus{{Name: "ok", Status: healthHealthy}}, nil
+		})
+		require.NoError(t, err)
+		require.Len(t, svcs, 1)
+		assert.Equal(t, "ok", svcs[0].Name)
+	})
+}
+
+func TestK8sClusterStateCache_WaiterReceivesLeaderResultAndError(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		cache := newK8sClusterStateCache(nil)
+
+		// Error propagation to coalesced waiter.
+		started := make(chan struct{})
+		release := make(chan struct{})
+		fetchErr := fmt.Errorf("shared upstream error")
+
+		leaderErrCh := make(chan error, 1)
+		go func() {
+			_, err := cache.getOrFetch(context.Background(), "https://k8s.err", func(context.Context) ([]ServiceStatus, error) {
+				close(started)
+				<-release
+				return nil, fetchErr
+			})
+			leaderErrCh <- err
+		}()
+		<-started
+
+		waiterErrCh := make(chan error, 1)
+		go func() {
+			_, err := cache.getOrFetch(context.Background(), "https://k8s.err", func(context.Context) ([]ServiceStatus, error) {
+				return nil, fmt.Errorf("should not execute")
+			})
+			waiterErrCh <- err
+		}()
+		synctest.Wait()
+
+		close(release)
+		require.ErrorIs(t, <-leaderErrCh, fetchErr)
+		require.ErrorIs(t, <-waiterErrCh, fetchErr)
+
+		// Success propagation with defensive copy to coalesced waiter.
+		okStarted := make(chan struct{})
+		okRelease := make(chan struct{})
+		type res struct {
+			svcs []ServiceStatus
+			err  error
+		}
+		leaderResCh := make(chan res, 1)
+		go func() {
+			svcs, err := cache.getOrFetch(context.Background(), "https://k8s.ok", func(context.Context) ([]ServiceStatus, error) {
+				close(okStarted)
+				<-okRelease
+				return []ServiceStatus{{Name: "shared", Status: healthHealthy}}, nil
+			})
+			leaderResCh <- res{svcs: svcs, err: err}
+		}()
+		<-okStarted
+
+		waiterResCh := make(chan res, 1)
+		go func() {
+			svcs, err := cache.getOrFetch(context.Background(), "https://k8s.ok", func(context.Context) ([]ServiceStatus, error) {
+				return nil, fmt.Errorf("should not execute")
+			})
+			waiterResCh <- res{svcs: svcs, err: err}
+		}()
+		synctest.Wait()
+
+		close(okRelease)
+		leaderRes := <-leaderResCh
+		waiterRes := <-waiterResCh
+		require.NoError(t, leaderRes.err)
+		require.NoError(t, waiterRes.err)
+		require.Len(t, leaderRes.svcs, 1)
+		require.Len(t, waiterRes.svcs, 1)
+		leaderRes.svcs[0].Name = "mutated"
+		assert.Equal(t, "shared", waiterRes.svcs[0].Name)
+	})
 }

@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/samber/oops"
@@ -315,12 +317,117 @@ func fetchK8sJSON(ctx context.Context, targetURL, bearerToken, desc string) ([]b
 	return data, nil
 }
 
+const defaultK8sCacheTTL = 3 * time.Second
+
+type k8sCacheEntry struct {
+	services  []ServiceStatus
+	fetchedAt time.Time
+}
+
+type k8sInFlightCall struct {
+	done     chan struct{}
+	services []ServiceStatus
+	err      error
+}
+
+type k8sClusterStateCache struct {
+	mu       sync.Mutex
+	entries  map[string]k8sCacheEntry
+	inFlight map[string]*k8sInFlightCall
+	ttl      time.Duration
+	now      func() time.Time
+}
+
+func newK8sClusterStateCache(nowFn func() time.Time) *k8sClusterStateCache {
+	if nowFn == nil {
+		nowFn = func() time.Time { return time.Now().UTC() }
+	}
+	return &k8sClusterStateCache{
+		entries:  make(map[string]k8sCacheEntry),
+		inFlight: make(map[string]*k8sInFlightCall),
+		ttl:      defaultK8sCacheTTL,
+		now:      nowFn,
+	}
+}
+
+func (c *k8sClusterStateCache) reset() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	clear(c.entries)
+	clear(c.inFlight)
+}
+
+func (c *k8sClusterStateCache) getOrFetch(ctx context.Context, key string, fetch func(context.Context) ([]ServiceStatus, error)) ([]ServiceStatus, error) {
+	c.mu.Lock()
+	now := c.now()
+	if entry, ok := c.entries[key]; ok && now.Sub(entry.fetchedAt) < c.ttl {
+		out := slices.Clone(entry.services)
+		c.mu.Unlock()
+		return out, nil
+	}
+	if call, ok := c.inFlight[key]; ok {
+		c.mu.Unlock()
+		select {
+		case <-call.done:
+			if call.err != nil {
+				return nil, call.err
+			}
+			return slices.Clone(call.services), nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	call := &k8sInFlightCall{done: make(chan struct{})}
+	c.inFlight[key] = call
+	c.mu.Unlock()
+
+	var (
+		services  []ServiceStatus
+		err       error
+		completed bool
+	)
+	defer func() {
+		if !completed {
+			err = oops.In(errDomain).Errorf("k8s cluster state fetch aborted")
+		}
+		call.services = services
+		call.err = err
+		c.mu.Lock()
+		if completed && err == nil {
+			c.entries[key] = k8sCacheEntry{
+				services:  slices.Clone(services),
+				fetchedAt: c.now(),
+			}
+		}
+		if c.inFlight[key] == call {
+			delete(c.inFlight, key)
+		}
+		c.mu.Unlock()
+		close(call.done)
+	}()
+
+	services, err = fetch(ctx)
+	completed = true
+	if err != nil {
+		return nil, err
+	}
+	return slices.Clone(services), nil
+}
+
+var k8sStateCache = newK8sClusterStateCache(nil)
+
 func fetchK8sClusterState(ctx context.Context, kubeAPIServer string) ([]ServiceStatus, error) {
 	cleanServer := strings.TrimRight(strings.TrimSpace(kubeAPIServer), "/")
 	if cleanServer == "" {
 		return nil, oops.In(errDomain).Errorf("empty kubernetes API server address")
 	}
 
+	return k8sStateCache.getOrFetch(ctx, cleanServer, func(fetchCtx context.Context) ([]ServiceStatus, error) {
+		return fetchK8sClusterStateUncached(fetchCtx, cleanServer)
+	})
+}
+
+func fetchK8sClusterStateUncached(ctx context.Context, cleanServer string) ([]ServiceStatus, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 
@@ -331,14 +438,24 @@ func fetchK8sClusterState(ctx context.Context, kubeAPIServer string) ([]ServiceS
 		}
 	}
 
-	depsData, err := fetchK8sJSON(reqCtx, cleanServer+"/apis/apps/v1/namespaces/default/deployments", bearerToken, "k8s deployments")
-	if err != nil {
-		return nil, err
-	}
+	var (
+		depsData, podsData []byte
+		depsErr, podsErr   error
+		wg                 sync.WaitGroup
+	)
+	wg.Go(func() {
+		depsData, depsErr = fetchK8sJSON(reqCtx, cleanServer+"/apis/apps/v1/namespaces/default/deployments", bearerToken, "k8s deployments")
+	})
+	wg.Go(func() {
+		podsData, podsErr = fetchK8sJSON(reqCtx, cleanServer+"/api/v1/namespaces/default/pods", bearerToken, "k8s pods")
+	})
+	wg.Wait()
 
-	podsData, err := fetchK8sJSON(reqCtx, cleanServer+"/api/v1/namespaces/default/pods", bearerToken, "k8s pods")
-	if err != nil {
-		return nil, err
+	if depsErr != nil {
+		return nil, depsErr
+	}
+	if podsErr != nil {
+		return nil, podsErr
 	}
 
 	return ParseK8sClusterState(depsData, podsData, time.Now().UTC())

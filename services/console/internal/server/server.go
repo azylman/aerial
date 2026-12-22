@@ -490,14 +490,28 @@ func statusHandler(clients upstreamClients, brainURL, gitCommit string, optional
 			ghRuns, ghJobs = globalGHPoller.GetSnapshot()
 		}
 
-		services, rawContainers, currentCommit := resolveClusterState(ctx, kubeAPIServer, gitCommit, now)
+		agentParam := strings.TrimSpace(r.URL.Query().Get("agent"))
+
+		var (
+			services         []ServiceStatus
+			rawContainers    []DockerContainerJSON
+			currentCommit    string
+			allTasks         []ActiveTaskStatus
+			configuredAgents []string
+			wg               sync.WaitGroup
+		)
+		wg.Go(func() {
+			services, rawContainers, currentCommit = resolveClusterState(ctx, kubeAPIServer, gitCommit, now)
+		})
+		wg.Go(func() {
+			allTasks, configuredAgents = fetchAllAgentsActiveTasks(ctx, clients, brainURL, haroURL, vanadisURL, now)
+		})
+		wg.Wait()
+
 		deployments := MergeClusterDeployments(ghRuns, ghJobs, rawContainers, currentCommit, time.Time{})
 		if deployments == nil {
 			deployments = []DeploymentStatus{}
 		}
-
-		agentParam := strings.TrimSpace(r.URL.Query().Get("agent"))
-		allTasks, configuredAgents := fetchAllAgentsActiveTasks(ctx, clients, brainURL, haroURL, vanadisURL, now)
 
 		activeTasks := allTasks
 		if agentParam != "" && !strings.EqualFold(agentParam, "all") {
