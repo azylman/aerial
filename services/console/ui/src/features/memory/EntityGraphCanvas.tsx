@@ -1,4 +1,4 @@
-import { type KeyboardEvent, memo, type PointerEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, memo, type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   type EntityGraphLayout,
   type EntityNeighborhood,
@@ -8,10 +8,23 @@ import {
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 2.5;
 const ZOOM_STEP = 1.2;
+const DEFAULT_CONTAINER_WIDTH = 800;
+const DEFAULT_CONTAINER_HEIGHT = 520;
+const VIEWPORT_OVERSCAN_PX = 240;
 
 function clampZoom(z: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
 }
+
+interface ContainerSize {
+  readonly cw: number;
+  readonly ch: number;
+}
+
+const DEFAULT_CONTAINER_SIZE: ContainerSize = {
+  cw: DEFAULT_CONTAINER_WIDTH,
+  ch: DEFAULT_CONTAINER_HEIGHT,
+};
 
 interface ViewportTransform {
   readonly x: number;
@@ -72,16 +85,22 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
   } | null>(null);
 
   const [viewport, setViewport] = useState<ViewportTransform>(DEFAULT_VIEWPORT);
+  const [containerSize, setContainerSize] = useState<ContainerSize>(DEFAULT_CONTAINER_SIZE);
   const [dragging, setDragging] = useState(false);
 
-  const getContainerSize = useCallback((): { readonly cw: number; readonly ch: number } => {
+  const getContainerSize = useCallback((): ContainerSize => {
     const el = containerRef.current;
     const rect = el?.getBoundingClientRect();
     return {
-      cw: rect && rect.width > 0 ? rect.width : 800,
-      ch: rect && rect.height > 0 ? rect.height : 520,
+      cw: rect && rect.width > 0 ? rect.width : DEFAULT_CONTAINER_WIDTH,
+      ch: rect && rect.height > 0 ? rect.height : DEFAULT_CONTAINER_HEIGHT,
     };
   }, []);
+
+  const syncContainerSize = useCallback((): void => {
+    const next = getContainerSize();
+    setContainerSize((prev) => (prev.cw === next.cw && prev.ch === next.ch ? prev : next));
+  }, [getContainerSize]);
 
   const computeFitViewport = useCallback((): ViewportTransform => {
     const { cw, ch } = getContainerSize();
@@ -121,14 +140,16 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
   // Frame the graph on initial mount and whenever the filtered layout changes.
   useEffect(() => {
     hasUserInteractedRef.current = false;
+    syncContainerSize();
     setViewport(computeInitialViewport());
-  }, [layout, computeInitialViewport]);
+  }, [layout, computeInitialViewport, syncContainerSize]);
 
-  // Re-apply initial framing when container dimensions settle or resize before manual interaction.
+  // Track container dimensions on resize and re-apply initial framing before manual interaction.
   useEffect(() => {
     const el = containerRef.current;
     if (el === null || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => {
+      syncContainerSize();
       if (!hasUserInteractedRef.current) {
         setViewport(computeInitialViewport());
       }
@@ -137,7 +158,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
     return () => {
       observer.disconnect();
     };
-  }, [computeInitialViewport]);
+  }, [computeInitialViewport, syncContainerSize]);
 
   const zoomAroundCenter = useCallback(
     (factor: number) => {
@@ -279,6 +300,37 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
   const hasSelection = selectedId !== null;
   const zoomPercent = Math.round(viewport.scale * 100);
 
+  const visibleBounds = useMemo(() => {
+    const safeScale = Math.max(viewport.scale, MIN_ZOOM);
+    const overscan = VIEWPORT_OVERSCAN_PX / Math.max(viewport.scale, 0.1);
+    return {
+      minX: -viewport.x / safeScale - overscan,
+      minY: -viewport.y / safeScale - overscan,
+      maxX: (containerSize.cw - viewport.x) / safeScale + overscan,
+      maxY: (containerSize.ch - viewport.y) / safeScale + overscan,
+    };
+  }, [viewport.x, viewport.y, viewport.scale, containerSize.cw, containerSize.ch]);
+
+  const visibleNodes = useMemo(() => {
+    const { minX, minY, maxX, maxY } = visibleBounds;
+    return layout.nodes.filter(({ entity, x, y, width, height }) => {
+      if (entity.id === selectedId || (hasSelection && neighborhood.nodeIds.has(entity.id))) {
+        return true;
+      }
+      return x + width >= minX && x <= maxX && y + height >= minY && y <= maxY;
+    });
+  }, [layout.nodes, visibleBounds, selectedId, hasSelection, neighborhood.nodeIds]);
+
+  const visibleEdges = useMemo(() => {
+    const visibleNodeIds = new Set<number>(visibleNodes.map((n) => n.entity.id));
+    return layout.edges.filter((edge) => {
+      if (hasSelection && edge.edgeIds.some((id) => neighborhood.edgeIds.has(id))) {
+        return true;
+      }
+      return visibleNodeIds.has(edge.sourceEntityId) || visibleNodeIds.has(edge.targetEntityId);
+    });
+  }, [layout.edges, visibleNodes, hasSelection, neighborhood.edgeIds]);
+
   return (
     <div
       ref={containerRef}
@@ -369,7 +421,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
 
         <g transform={`translate(${viewport.x.toFixed(1)}, ${viewport.y.toFixed(1)}) scale(${viewport.scale.toFixed(3)})`}>
           <g className="entity-graph-edges">
-            {layout.edges.map((edge) => {
+            {visibleEdges.map((edge) => {
               const isHighlighted = hasSelection && edge.edgeIds.some((id) => neighborhood.edgeIds.has(id));
               const isDimmed = hasSelection && !isHighlighted;
               const edgeClass = isHighlighted
@@ -406,7 +458,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
           </g>
 
           <g className="entity-graph-nodes">
-            {layout.nodes.map(({ entity, x, y, width, height }) => {
+            {visibleNodes.map(({ entity, x, y, width, height }) => {
               const isSelected = entity.id === selectedId;
               const isNeighbor = hasSelection && !isSelected && neighborhood.nodeIds.has(entity.id);
               const isDimmed = hasSelection && !isSelected && !isNeighbor;

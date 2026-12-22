@@ -550,4 +550,161 @@ describe('EntityGraphView', () => {
     expect(pathEl.getAttribute('marker-end')).toBe('url(#entity-arrow)');
     expect(screen.getByText('parent_of (+1)')).toBeTruthy();
   });
+
+  it('culls off-screen nodes and edges while preserving aria totals, selected/neighbor nodes, and ResizeObserver sizing', () => {
+    let resizeCallback: ResizeObserverCallback | null = null;
+    class MockResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        resizeCallback = cb;
+      }
+      observe = vi.fn();
+      unobserve = vi.fn();
+      disconnect = vi.fn();
+    }
+    vi.stubGlobal('ResizeObserver', MockResizeObserver);
+
+    const makeEntity = (id: number, name: string) => ({
+      id,
+      canonical_name: name,
+      kind: 'person',
+      summary: '',
+      source_agent: 'aerial',
+      aliases: [],
+      facts: [],
+      updated_at: '2026-12-18T00:00:00Z',
+    });
+    const makeRawEdge = (id: number, source: number, target: number, relation: string) => ({
+      id,
+      source_entity_id: source,
+      target_entity_id: target,
+      source_name: `Entity ${source}`,
+      target_name: `Entity ${target}`,
+      relation,
+      notes: '',
+      updated_at: '2026-12-18T00:00:00Z',
+    });
+
+    const rawEdges = [
+      makeRawEdge(1, 1, 2, 'visible_to_far'),
+      makeRawEdge(2, 2, 3, 'far_pair'),
+      makeRawEdge(3, 4, 5, 'selected_far_pair'),
+    ];
+    const layout = {
+      width: 6000,
+      height: 6000,
+      nodes: [
+        { entity: makeEntity(1, 'In View'), x: 100, y: 100, width: 188, height: 64 },
+        { entity: makeEntity(2, 'Far Two'), x: 4000, y: 4000, width: 188, height: 64 },
+        { entity: makeEntity(3, 'Far Three'), x: 4400, y: 4000, width: 188, height: 64 },
+        { entity: makeEntity(4, 'Far Selected'), x: 5000, y: 5000, width: 188, height: 64 },
+        { entity: makeEntity(5, 'Far Neighbor'), x: 5400, y: 5000, width: 188, height: 64 },
+      ],
+      edges: [
+        {
+          id: '1-2',
+          sourceEntityId: 1,
+          targetEntityId: 2,
+          edges: [rawEdges[0]!],
+          edgeIds: [1],
+          bidirectional: false,
+          label: 'visible_to_far',
+          path: 'M 288.0 132.0 L 4000.0 4032.0',
+          labelX: 2144,
+          labelY: 2082,
+        },
+        {
+          id: '2-3',
+          sourceEntityId: 2,
+          targetEntityId: 3,
+          edges: [rawEdges[1]!],
+          edgeIds: [2],
+          bidirectional: false,
+          label: 'far_pair',
+          path: 'M 4188.0 4032.0 L 4400.0 4032.0',
+          labelX: 4294,
+          labelY: 4032,
+        },
+        {
+          id: '4-5',
+          sourceEntityId: 4,
+          targetEntityId: 5,
+          edges: [rawEdges[2]!],
+          edgeIds: [3],
+          bidirectional: false,
+          label: 'selected_far_pair',
+          path: 'M 5188.0 5032.0 L 5400.0 5032.0',
+          labelX: 5294,
+          labelY: 5032,
+        },
+      ],
+    };
+
+    const { rerender } = render(
+      <EntityGraphCanvas
+        layout={layout}
+        selectedId={null}
+        initialFocusId={1}
+        neighborhood={computeNeighborhood(null, rawEdges)}
+        focusRequest={null}
+        onSelectEntity={vi.fn()}
+      />,
+    );
+
+    // SVG aria-label preserves full graph totals even while off-screen elements are culled.
+    const svg = screen.getByRole('img', {
+      name: 'Entity relationship graph with 5 entities and 3 relationships',
+    });
+    expect(svg).toBeTruthy();
+
+    // Only the in-view node renders; all far off-screen nodes are culled.
+    expect(screen.getByRole('button', { name: 'In View (person)' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Far Two (person)' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Far Three (person)' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Far Selected (person)' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Far Neighbor (person)' })).toBeNull();
+
+    // Edge with an in-view endpoint stays rendered; edges between culled nodes are culled.
+    expect(screen.getByText('visible_to_far')).toBeTruthy();
+    expect(screen.queryByText('far_pair')).toBeNull();
+    expect(screen.queryByText('selected_far_pair')).toBeNull();
+
+    // Selected and neighbor nodes (and their incident edge) stay rendered even when off-screen.
+    rerender(
+      <EntityGraphCanvas
+        layout={layout}
+        selectedId={4}
+        initialFocusId={1}
+        neighborhood={computeNeighborhood(4, rawEdges)}
+        focusRequest={null}
+        onSelectEntity={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'In View (person)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Far Selected (person)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Far Neighbor (person)' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Far Two (person)' })).toBeNull();
+    expect(screen.getByText('visible_to_far')).toBeTruthy();
+    expect(screen.getByText('selected_far_pair')).toBeTruthy();
+    expect(screen.queryByText('far_pair')).toBeNull();
+
+    // Expanding the container via ResizeObserver updates the culling viewport.
+    const canvas = document.querySelector('.entity-graph-canvas-wrap') as HTMLElement;
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
+      width: 6000,
+      height: 6000,
+      top: 0,
+      left: 0,
+      right: 6000,
+      bottom: 6000,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    expect(resizeCallback).not.toBeNull();
+    act(() => {
+      resizeCallback?.([], {} as ResizeObserver);
+    });
+    expect(screen.getByRole('button', { name: 'Far Two (person)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Far Three (person)' })).toBeTruthy();
+  });
 });
