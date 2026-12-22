@@ -190,9 +190,10 @@ describe('MemoryView actions', () => {
   it.each([
     { name: 'retries a failed boot load on open', data: null, error: 'Brain offline', tabs: [true], wantFetches: 1 },
     { name: 'does not refetch loaded facts on open', data: payload(), error: null, tabs: [true], wantFetches: 0 },
-    { name: 'leaves an in-flight boot load alone', data: null, error: null, tabs: [true], wantFetches: 0 },
+    { name: 'loads full facts on first open when cache is empty', data: null, error: null, tabs: [true], wantFetches: 1 },
     { name: 'waits while its tab is hidden', data: null, error: 'Brain offline', tabs: [false], wantFetches: 0 },
     { name: 'retries once its hidden tab is shown', data: null, error: 'Brain offline', tabs: [false, true], wantFetches: 1 },
+    { name: 'loads full facts once its hidden tab is shown', data: null, error: null, tabs: [false, true], wantFetches: 1 },
   ])('$name', ({ data, error, tabs, wantFetches }) => {
     act(() => {
       if (data !== null) useConsoleStore.getState().setFacts(data);

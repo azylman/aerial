@@ -48,6 +48,7 @@ const BODIES: Readonly<Record<string, unknown>> = {
   },
   '/console/api/schedules': { status: 'ok', summary: { total_active: 3 }, crons: [], one_shots: [] },
   '/console/api/facts': { facts: [], total: 9, limit: 0, offset: 0 },
+  '/console/api/facts?limit=1': { facts: [], total: 9, limit: 1, offset: 0 },
   '/console/api/builds': { status: 'ok', running_count: 1, queued_count: 1, completed_count: 0, builds: [] },
 };
 
@@ -96,10 +97,10 @@ describe('App', () => {
   });
 
   it.each([
-    { name: 'default route', hash: '', wantPanel: 'telemetry-view', wantHash: '#telemetry', wantStatus: 1 },
-    { name: 'tasks deep link', hash: '#tasks', wantPanel: 'tasks-view', wantHash: '#tasks', wantStatus: 1 },
-    { name: 'memory deep link skips status', hash: '#memory', wantPanel: 'memory-view', wantHash: '#memory', wantStatus: 0 },
-  ])('$name mounts only the active view and loads badge data once', async ({ hash, wantPanel, wantHash, wantStatus }) => {
+    { name: 'default route', hash: '', wantPanel: 'telemetry-view', wantHash: '#telemetry', wantStatus: 1, wantFacts: '/console/api/facts?limit=1' },
+    { name: 'tasks deep link', hash: '#tasks', wantPanel: 'tasks-view', wantHash: '#tasks', wantStatus: 1, wantFacts: '/console/api/facts?limit=1' },
+    { name: 'memory deep link skips status', hash: '#memory', wantPanel: 'memory-view', wantHash: '#memory', wantStatus: 0, wantFacts: '/console/api/facts' },
+  ])('$name mounts only the active view and loads badge data once', async ({ hash, wantPanel, wantHash, wantStatus, wantFacts }) => {
     boot(`/console/next/${hash}`);
     render(<App />);
     await flush();
@@ -108,7 +109,8 @@ describe('App', () => {
     expect(panels.map((p) => p.id)).toEqual([wantPanel]);
     expect(window.location.hash).toBe(wantHash);
     expect(count('/console/api/status')).toBe(wantStatus);
-    expect([count('/console/api/schedules'), count('/console/api/facts'), count('/console/api/builds')]).toEqual([1, 1, 1]);
+    expect([count('/console/api/schedules'), count(wantFacts), count('/console/api/builds')]).toEqual([1, 1, 1]);
+    expect(count(wantFacts === '/console/api/facts' ? '/console/api/facts?limit=1' : '/console/api/facts')).toBe(0);
     expect(screen.getByRole('tab', { name: /Memory/ }).textContent).toContain('9');
     expect(screen.getByRole('tab', { name: /Builds/ }).textContent).toContain('2');
   });
@@ -122,7 +124,7 @@ describe('App', () => {
     expect([s.status.cluster.error, s.schedules.list.error, s.memory.facts.error, s.builds.list.error]).toEqual([
       'upstream down',
       'upstream down',
-      'upstream down',
+      null,
       'upstream down',
     ]);
     expect(screen.getByText('Ready')).toBeTruthy();

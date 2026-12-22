@@ -62,7 +62,10 @@ describe('tab badge counts', () => {
       want: 2,
     },
     { name: 'memory before first poll', got: () => memoryBadgeCount(null), want: 0 },
-    { name: 'memory uses the server total', got: () => memoryBadgeCount(facts(150)), want: 150 },
+    { name: 'memory uses factsCount before full facts load', got: () => memoryBadgeCount(null, 'all', 42), want: 42 },
+    { name: 'memory uses factsCount with default agent', got: () => memoryBadgeCount(null, undefined, 42), want: 42 },
+    { name: 'memory returns 0 for specific agent before full facts load', got: () => memoryBadgeCount(null, 'agent-alpha', 42), want: 0 },
+    { name: 'memory uses the server total', got: () => memoryBadgeCount(facts(150), 'all', 42), want: 150 },
     {
       name: 'memory counts by agent',
       got: () =>

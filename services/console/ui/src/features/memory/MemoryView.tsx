@@ -285,13 +285,13 @@ export default function MemoryView() {
   const [syncedAt, touchSynced] = useSyncStamp(data);
   const refresh = useManualSync(touchSynced);
 
-  // The shell's boot load failed: opening the tab retries it (fetchFacts on enter until loaded).
+  // Full facts load on first visit to #memory (or retry after a failed load).
+  // syncFacts joins boot's in-flight request on #memory deep links instead of issuing a second one.
   // The view stays mounted while hidden, so "opening" is each switch to an active tab.
   const tabActive = useTabActive();
   useEffect(() => {
     if (!tabActive) return;
-    const { data: cached, error: failed } = useConsoleStore.getState().memory.facts;
-    if (cached === null && failed !== null) refresh();
+    if (useConsoleStore.getState().memory.facts.data === null) refresh();
   }, [refresh, tabActive]);
 
   const [subView, setSubView] = useState<MemorySubView>('facts');

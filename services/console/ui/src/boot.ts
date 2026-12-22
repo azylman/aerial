@@ -2,7 +2,7 @@ import { type ComponentType } from 'react';
 import { fetchStatus } from './api/api';
 import type { DrawerPanels } from './components/Drawer';
 import { syncBuilds } from './features/builds/data';
-import { syncFacts } from './features/memory/data';
+import { syncFacts, syncFactsCount } from './features/memory/data';
 import { syncScheduleRuns, syncSchedules } from './features/schedules/data';
 import { type PollFetcher, syncResource } from './hooks/usePollingSync';
 import { type TabId, useConsoleStore } from './store/store';
@@ -86,11 +86,12 @@ export const pollStatus = syncResource(
 /** Tabs whose content reads /api/status (the header gauge and dock read it too). */
 export const statusPolledOn = (tab: TabId): boolean => tab === 'telemetry' || tab === 'tasks';
 
-/** Schedules, facts and builds load once at boot so every tab badge has a count. */
-const SHELL_LOADS: readonly PollFetcher[] = [syncSchedules, syncFacts, syncBuilds];
+/** Schedules and builds load once at boot so every tab badge has a count. */
+const SHELL_LOADS: readonly PollFetcher[] = [syncSchedules, syncBuilds];
 
 /**
- * Each view's own first polls beyond the shell loads: SchedulesView also polls the run feed, and
+ * Each view's own first polls beyond the shell loads: SchedulesView also polls the run feed,
+ * MemoryView loads the full facts archive (other tabs only fetch the lightweight badge count), and
  * BuildsView's queue poll is the shell's syncBuilds load. DocketView fetches nothing at boot: its
  * list poll depends on the pill, so it starts when the view mounts.
  */
@@ -98,7 +99,7 @@ const VIEW_POLLS: Readonly<Record<TabId, readonly PollFetcher[]>> = {
   telemetry: [],
   tasks: [],
   schedules: [syncScheduleRuns],
-  memory: [],
+  memory: [syncFacts],
   builds: [],
   docket: [],
 };
@@ -110,7 +111,12 @@ const VIEW_POLLS: Readonly<Record<TabId, readonly PollFetcher[]>> = {
  */
 export function startBoot(tab: TabId): Promise<void> {
   const signal = new AbortController().signal;
-  const fetchers = [...(statusPolledOn(tab) ? [pollStatus] : []), ...SHELL_LOADS, ...VIEW_POLLS[tab]];
+  const fetchers = [
+    ...(statusPolledOn(tab) ? [pollStatus] : []),
+    ...SHELL_LOADS,
+    ...(tab === 'memory' ? [] : [syncFactsCount]),
+    ...VIEW_POLLS[tab],
+  ];
   const work: Promise<unknown>[] = [VIEW_LOADERS[tab](), ...fetchers.map((fetcher) => fetcher(signal))];
   return Promise.allSettled(work).then(() => undefined);
 }

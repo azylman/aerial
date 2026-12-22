@@ -63,6 +63,9 @@ export const fetchStatus = (signal: AbortSignal, agent?: string): Promise<Cluste
 export const fetchFacts = (signal: AbortSignal, agent?: string): Promise<FactsAPIResponse> =>
   getJSON(withAgent('/api/facts', agent), signal);
 
+export const fetchFactsCount = (signal: AbortSignal, agent?: string): Promise<FactsAPIResponse> =>
+  getJSON(withAgent('/api/facts?limit=1', agent), signal);
+
 export async function fetchEntityGraph(signal: AbortSignal): Promise<EntityGraphAPIResponse> {
   const res = await fetch(`${apiBase(window.location.pathname)}/api/entities/graph`, { signal });
   if (!res.ok) throw new ApiError(res.status, errorMessage(res.status, await res.text()));
