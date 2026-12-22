@@ -836,3 +836,53 @@ func setupMediaWebSocketStoreCall(t *testing.T, st *store.PGStore, tc mediaWebSo
 		}), "CreateInboundCall")
 	}
 }
+
+func TestMediaStreamSession_InterruptedTranscriptTag(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	st := testutil.SetUpTestStore(t)
+	const callID = "call-interrupted-transcript"
+	require.NoError(t, st.CreateOutboundCall(ctx, model.VoiceCall{
+		CallID:     callID,
+		Direction:  "outbound",
+		State:      "in-progress",
+		FromNumber: "+15105550100",
+		ToNumber:   "+15105550199",
+		StartedAt:  time.Now().UTC(),
+		UpdatedAt:  time.Now().UTC(),
+	}, 5), "CreateOutboundCall")
+
+	sess := NewMediaStreamSession(MediaStreamSessionConfig{
+		CallID: callID,
+		Store:  st,
+	})
+
+	// 1. Interrupted with buffered assistant output appends " — [interrupted]".
+	sess.handleServerContent(ctx, &genai.LiveServerContent{
+		OutputTranscription: &genai.Transcription{Text: "The inspection is $9.99 and alignment is $149.99."},
+	})
+	sess.handleServerContent(ctx, &genai.LiveServerContent{
+		Interrupted: true,
+	})
+
+	// 2. Interrupted with an empty output buffer emits no empty turn.
+	sess.handleServerContent(ctx, &genai.LiveServerContent{
+		Interrupted: true,
+	})
+
+	// 3. Normal TurnComplete flushes without the interrupted suffix.
+	sess.handleServerContent(ctx, &genai.LiveServerContent{
+		OutputTranscription: &genai.Transcription{Text: "Yes, it is an electric vehicle."},
+		TurnComplete:        true,
+	})
+
+	call, err := st.GetCall(ctx, callID)
+	require.NoError(t, err, "GetCall")
+	require.NotNil(t, call, "call should exist")
+	require.Len(t, call.Transcript, 2, "expected exactly 2 transcript turns")
+	assert.Equal(t, "assistant", call.Transcript[0].Role)
+	assert.Equal(t, "The inspection is $9.99 and alignment is $149.99. — [interrupted]", call.Transcript[0].Text)
+	assert.Equal(t, "assistant", call.Transcript[1].Role)
+	assert.Equal(t, "Yes, it is an electric vehicle.", call.Transcript[1].Text)
+}
