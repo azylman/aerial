@@ -36,6 +36,12 @@ sh_test(
 )
 
 sh_test(
+    name = "aerial_pr_fork_test",
+    srcs = ["aerial-pr-fork_test.sh"],
+    data = ["aerial-pr.sh"],
+)
+
+sh_test(
     name = "install_test",
     srcs = ["install_test.sh"],
     data = ["install.sh"],
