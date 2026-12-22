@@ -296,6 +296,7 @@ func runStatusClusterCase(t *testing.T, tc statusClusterTestCase, k8sURL string)
 	}
 
 	kubeAPIServer := statusMockURL(k8sURL, tc.k8sPath)
+	k8sStateCache.reset()
 	discoveredAgentsCache.reset()
 
 	h := statusHandler(testClients, "", "testcommit", kubeAPIServer, "", "")
@@ -317,6 +318,64 @@ func runStatusClusterCase(t *testing.T, tc statusClusterTestCase, k8sURL string)
 	require.NoError(t, json.NewDecoder(rr.Body).Decode(&resp), "failed to decode response")
 
 	assertClusterResponse(t, tc, resp)
+}
+
+func TestStatusHandler_ResolvesClusterAndTasksConcurrently(t *testing.T) {
+	k8sStateCache.reset()
+	discoveredAgentsCache.reset()
+
+	k8sEntered := make(chan struct{})
+	brainEntered := make(chan struct{})
+
+	k8sSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case k8sDeploymentsPath:
+			close(k8sEntered)
+			select {
+			case <-brainEntered:
+			case <-r.Context().Done():
+				http.Error(w, "timed out waiting for brain", http.StatusGatewayTimeout)
+				return
+			}
+			_, _ = w.Write([]byte(deps(dep("k8s-parallel", 1, 1, 1))))
+		case k8sPodsPath:
+			_, _ = w.Write([]byte(pods(pod("k8s-parallel-0", "app.kubernetes.io/name=k8s-parallel", "Running", "", time.Time{}))))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(k8sSrv.Close)
+
+	brainSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/tasks" {
+			http.NotFound(w, r)
+			return
+		}
+		close(brainEntered)
+		select {
+		case <-k8sEntered:
+		case <-r.Context().Done():
+			http.Error(w, "timed out waiting for k8s", http.StatusGatewayTimeout)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"ok","total":1,"tasks":[{"id":"task-parallel","status":"PROCESSING","agent":"aerial","trigger_type":"discord","created_at":"2026-08-30T12:00:00Z","updated_at":"2026-08-30T12:00:10Z"}]}`))
+	}))
+	t.Cleanup(brainSrv.Close)
+
+	h := statusHandler(testClients, brainSrv.URL, "testcommit", k8sSrv.URL, "", "")
+	req := httptest.NewRequest(http.MethodGet, "/api/status", http.NoBody)
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+
+	require.Equal(t, http.StatusOK, rr.Code)
+	var resp ClusterResponse
+	require.NoError(t, json.NewDecoder(rr.Body).Decode(&resp))
+	require.Len(t, resp.Services, 1)
+	assert.Equal(t, "k8s-parallel", resp.Services[0].Name)
+	require.Len(t, resp.ActiveTasks, 1)
+	assert.Equal(t, "task-parallel", resp.ActiveTasks[0].ID)
 }
 
 func assertClusterResponse(t *testing.T, tc statusClusterTestCase, resp ClusterResponse) {
