@@ -10,7 +10,9 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -580,4 +582,389 @@ func TestVikunjaClient_AuthAndRetry(t *testing.T) {
 			assertVikunjaCalls(t, fake, tc.wantCalls)
 		})
 	}
+}
+
+type testClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *testClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *testClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+func setupCachedTasksClient(t *testing.T, routes map[string][]vikunjaResp) (*VikunjaClient, *vikunjaFake, *testClock, *atomic.Int64) {
+	t.Helper()
+	var listPage1Calls atomic.Int64
+	fake := &vikunjaFake{routes: map[string][]vikunjaResp{}}
+	for k, v := range routes {
+		fake.routes[k] = slices.Clone(v)
+	}
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/api/v1/projects/1/tasks" {
+			page := r.URL.Query().Get("page")
+			w.Header().Set("Content-Type", "application/json")
+			if page == "1" {
+				listPage1Calls.Add(1)
+				_, _ = w.Write([]byte(`[{"id":1,"title":"Cached"}]`))
+				return
+			}
+			_, _ = w.Write([]byte(`[]`))
+			return
+		}
+		fake.ServeHTTP(w, r)
+	}))
+	t.Cleanup(ts.Close)
+
+	clock := &testClock{now: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)}
+	client := NewVikunjaClient(&config.Config{VikunjaURL: ts.URL}, ts.Client())
+	client.now = clock.Now
+	setTestToken(client, "dummy")
+
+	tasks, err := client.ListProjectTasks(context.Background(), 1)
+	require.NoError(t, err)
+	require.Len(t, tasks, 1)
+	require.Equal(t, int64(1), listPage1Calls.Load())
+	return client, fake, clock, &listPage1Calls
+}
+
+func TestVikunjaClient_ListProjectTasks_CacheHitAndExpiry(t *testing.T) {
+	t.Parallel()
+
+	var page1Calls atomic.Int64
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("page") == "1" {
+			n := page1Calls.Add(1)
+			_, _ = w.Write(fmt.Appendf(nil, `[{"id":1,"title":"Fetch %d"}]`, n))
+			return
+		}
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(ts.Close)
+
+	clock := &testClock{now: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)}
+	client := NewVikunjaClient(&config.Config{VikunjaURL: ts.URL}, ts.Client())
+	client.now = clock.Now
+	client.tasksCacheTTL = 10 * time.Second
+	setTestToken(client, "dummy")
+
+	first, err := client.ListProjectTasks(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, []config.VikunjaTask{{ID: 1, Title: "Fetch 1"}}, first)
+	require.Equal(t, int64(1), page1Calls.Load())
+
+	clock.Advance(9 * time.Second)
+	second, err := client.ListProjectTasks(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, []config.VikunjaTask{{ID: 1, Title: "Fetch 1"}}, second)
+	require.Equal(t, int64(1), page1Calls.Load(), "should serve cached tasks within TTL")
+
+	// At exact TTL boundary (10s elapsed), cache expires and refetches.
+	clock.Advance(1 * time.Second)
+	third, err := client.ListProjectTasks(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, []config.VikunjaTask{{ID: 1, Title: "Fetch 2"}}, third)
+	require.Equal(t, int64(2), page1Calls.Load(), "should refetch after TTL expires")
+}
+
+func TestVikunjaClient_ListProjectTasks_ProjectCacheIsolation(t *testing.T) {
+	t.Parallel()
+
+	var mu sync.Mutex
+	calls := make(map[string]int)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("page") != "1" {
+			_, _ = w.Write([]byte(`[]`))
+			return
+		}
+		mu.Lock()
+		calls[r.URL.Path]++
+		mu.Unlock()
+		if r.URL.Path == "/api/v1/projects/1/tasks" {
+			_, _ = w.Write([]byte(`[{"id":1,"title":"Proj 1"}]`))
+			return
+		}
+		_, _ = w.Write([]byte(`[{"id":2,"title":"Proj 2"}]`))
+	}))
+	t.Cleanup(ts.Close)
+
+	clock := &testClock{now: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)}
+	client := NewVikunjaClient(&config.Config{VikunjaURL: ts.URL}, ts.Client())
+	client.now = clock.Now
+	setTestToken(client, "dummy")
+
+	p1, err := client.ListProjectTasks(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, []config.VikunjaTask{{ID: 1, Title: "Proj 1"}}, p1)
+
+	p2, err := client.ListProjectTasks(context.Background(), 2)
+	require.NoError(t, err)
+	require.Equal(t, []config.VikunjaTask{{ID: 2, Title: "Proj 2"}}, p2)
+
+	p1Again, err := client.ListProjectTasks(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, []config.VikunjaTask{{ID: 1, Title: "Proj 1"}}, p1Again)
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.Equal(t, map[string]int{
+		"/api/v1/projects/1/tasks": 1,
+		"/api/v1/projects/2/tasks": 1,
+	}, calls)
+}
+
+func TestVikunjaClient_ListProjectTasks_DefensiveCopyIsolation(t *testing.T) {
+	t.Parallel()
+
+	doneAt := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	original := []config.VikunjaTask{
+		{
+			ID:     1,
+			Title:  "Original",
+			DoneAt: &doneAt,
+			RelatedTasks: map[string][]config.VikunjaTask{
+				"blocking": {{ID: 2, Title: "Blocked Task"}},
+			},
+		},
+	}
+	payload, err := json.Marshal(original)
+	require.NoError(t, err)
+
+	var page1Calls atomic.Int64
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("page") == "1" {
+			page1Calls.Add(1)
+			_, _ = w.Write(payload)
+			return
+		}
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(ts.Close)
+
+	clock := &testClock{now: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)}
+	client := NewVikunjaClient(&config.Config{VikunjaURL: ts.URL}, ts.Client())
+	client.now = clock.Now
+	setTestToken(client, "dummy")
+
+	first, err := client.ListProjectTasks(context.Background(), 1)
+	require.NoError(t, err)
+	require.Len(t, first, 1)
+
+	// Mutate every layer of the returned slice and nested structs.
+	first[0].Title = "Mutated"
+	*first[0].DoneAt = doneAt.Add(24 * time.Hour)
+	first[0].RelatedTasks["blocking"][0].Title = "Mutated Related"
+	first[0].RelatedTasks["related"] = []config.VikunjaTask{{ID: 99, Title: "Injected"}}
+
+	second, err := client.ListProjectTasks(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, int64(1), page1Calls.Load())
+	require.Equal(t, "Original", second[0].Title)
+	require.True(t, second[0].DoneAt.Equal(doneAt))
+	require.Equal(t, "Blocked Task", second[0].RelatedTasks["blocking"][0].Title)
+	require.NotContains(t, second[0].RelatedTasks, "related")
+}
+
+func TestVikunjaClient_ListProjectTasks_ErrorNotCached(t *testing.T) {
+	t.Parallel()
+
+	var attempt atomic.Int64
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("page") == "1" {
+			if attempt.Add(1) == 1 {
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(vikunjaErrBody))
+				return
+			}
+			_, _ = w.Write([]byte(`[{"id":1,"title":"Recovered"}]`))
+			return
+		}
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(ts.Close)
+
+	clock := &testClock{now: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)}
+	client := NewVikunjaClient(&config.Config{VikunjaURL: ts.URL}, ts.Client())
+	client.now = clock.Now
+	setTestToken(client, "dummy")
+
+	_, err := client.ListProjectTasks(context.Background(), 1)
+	require.ErrorContains(t, err, vikunjaErr500)
+
+	tasks, err := client.ListProjectTasks(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, []config.VikunjaTask{{ID: 1, Title: "Recovered"}}, tasks)
+	require.Equal(t, int64(2), attempt.Load())
+}
+
+func TestVikunjaClient_ListProjectTasks_EmptyProjectCached(t *testing.T) {
+	t.Parallel()
+
+	var calls atomic.Int64
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(ts.Close)
+
+	clock := &testClock{now: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)}
+	client := NewVikunjaClient(&config.Config{VikunjaURL: ts.URL}, ts.Client())
+	client.now = clock.Now
+	setTestToken(client, "dummy")
+
+	first, err := client.ListProjectTasks(context.Background(), 1)
+	require.NoError(t, err)
+	require.Empty(t, first)
+	require.Equal(t, int64(1), calls.Load())
+
+	second, err := client.ListProjectTasks(context.Background(), 1)
+	require.NoError(t, err)
+	require.Empty(t, second)
+	require.Equal(t, int64(1), calls.Load())
+}
+
+func TestVikunjaClient_ListProjectTasks_NoStaleWriteAfterInvalidation(t *testing.T) {
+	t.Parallel()
+
+	enteredList := make(chan struct{})
+	releaseList := make(chan struct{})
+	var page1Calls atomic.Int64
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPut && r.URL.Path == "/api/v1/projects/1/tasks" {
+			_, _ = w.Write([]byte(`{"id":2,"title":"New"}`))
+			return
+		}
+		if r.URL.Query().Get("page") == "1" {
+			n := page1Calls.Add(1)
+			if n == 1 {
+				close(enteredList)
+				<-releaseList
+				_, _ = w.Write([]byte(`[{"id":1,"title":"Stale"}]`))
+				return
+			}
+			_, _ = w.Write([]byte(`[{"id":1,"title":"Fresh"}]`))
+			return
+		}
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(ts.Close)
+
+	clock := &testClock{now: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)}
+	client := NewVikunjaClient(&config.Config{VikunjaURL: ts.URL}, ts.Client())
+	client.now = clock.Now
+	setTestToken(client, "dummy")
+
+	errCh := make(chan error, 1)
+	go func() {
+		_, err := client.ListProjectTasks(context.Background(), 1)
+		errCh <- err
+	}()
+
+	<-enteredList
+	_, err := client.CreateTask(context.Background(), 1, "New", "Desc")
+	require.NoError(t, err)
+	close(releaseList)
+	require.NoError(t, <-errCh)
+
+	after, err := client.ListProjectTasks(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, []config.VikunjaTask{{ID: 1, Title: "Fresh"}}, after)
+	require.Equal(t, int64(2), page1Calls.Load())
+}
+
+func TestVikunjaClient_CreateTask_InvalidatesTasksCache(t *testing.T) {
+	t.Parallel()
+
+	const route = "PUT /api/v1/projects/1/tasks"
+	client, fake, _, listCalls := setupCachedTasksClient(t, map[string][]vikunjaResp{
+		route: vikunjaOK(`{"id":2,"title":"Created"}`),
+	})
+
+	_, err := client.CreateTask(context.Background(), 1, "Created", "Desc")
+	require.NoError(t, err)
+	assertVikunjaCalls(t, fake, []string{route})
+
+	_, err = client.ListProjectTasks(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), listCalls.Load())
+}
+
+func TestVikunjaClient_UpdateTask_InvalidatesTasksCache(t *testing.T) {
+	t.Parallel()
+
+	const route = "POST /api/v1/tasks/10"
+	client, fake, _, listCalls := setupCachedTasksClient(t, map[string][]vikunjaResp{
+		route: vikunjaOK(`{"id":10,"title":"Updated"}`),
+	})
+
+	_, err := client.UpdateTask(context.Background(), &config.VikunjaTask{ID: 10, Title: "Updated"})
+	require.NoError(t, err)
+	assertVikunjaCalls(t, fake, []string{route})
+
+	_, err = client.ListProjectTasks(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), listCalls.Load())
+}
+
+func TestVikunjaClient_CreateRelation_InvalidatesTasksCache(t *testing.T) {
+	t.Parallel()
+
+	const route = "PUT /api/v1/tasks/10/relations"
+	client, fake, _, listCalls := setupCachedTasksClient(t, map[string][]vikunjaResp{
+		route: vikunjaOK(`{}`),
+	})
+
+	require.NoError(t, client.CreateRelation(context.Background(), 10, 2, "blocking"))
+	assertVikunjaCalls(t, fake, []string{route})
+
+	_, err := client.ListProjectTasks(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), listCalls.Load())
+}
+
+func TestVikunjaClient_DeleteRelation_InvalidatesTasksCache(t *testing.T) {
+	t.Parallel()
+
+	const route = "DELETE /api/v1/tasks/10/relations/blocking/2"
+	client, fake, _, listCalls := setupCachedTasksClient(t, map[string][]vikunjaResp{
+		route: vikunjaOK(`{}`),
+	})
+
+	require.NoError(t, client.DeleteRelation(context.Background(), 10, 2, "blocking"))
+	assertVikunjaCalls(t, fake, []string{route})
+
+	_, err := client.ListProjectTasks(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), listCalls.Load())
+}
+
+func TestVikunjaClient_CreateComment_InvalidatesTasksCache(t *testing.T) {
+	t.Parallel()
+
+	const route = "PUT /api/v1/tasks/10/comments"
+	client, fake, _, listCalls := setupCachedTasksClient(t, map[string][]vikunjaResp{
+		route: vikunjaOK(`{}`),
+	})
+
+	require.NoError(t, client.CreateComment(context.Background(), 10, "New comment"))
+	assertVikunjaCalls(t, fake, []string{route})
+
+	_, err := client.ListProjectTasks(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), listCalls.Load())
 }
