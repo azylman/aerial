@@ -130,7 +130,6 @@
 body {
     background-color: var(--bg-base);
     background-image: var(--ae-ambient-backdrop);
-    background-attachment: fixed;
     color: var(--text-primary);
     font-family: var(--font-main);
     min-height: 100vh;
@@ -178,6 +177,7 @@ body::after {
     top: 0;
     z-index: 100;
     margin-bottom: 0;
+    contain: layout style;
 }
 
 .hud-header-inner {
