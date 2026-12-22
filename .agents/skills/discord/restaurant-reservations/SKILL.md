@@ -20,7 +20,7 @@ Never guess or infer table availability from search snippets, review sites, or p
 When booking or checking availability, cascade automatically across routes without stopping to ask between failed routes:
 1. **Booking Platform**: Check the venue's primary platform (OpenTable, Resy, Tock, SevenRooms, Yelp) via `using-kernel`.
 2. **Restaurant Official Website**: If the platform shows no tables or errors, check the restaurant's own website for direct booking widgets, walk-in/bar policies, or waitlist links.
-3. **Outbound Phone Call (`prospera`)**: If online routes are exhausted, ambiguous, or required for large parties/special requests, place an outbound call via `prospera` (`initiate_call`) to check live host-stand availability or book directly.
+3. **Outbound Phone Call (`prospera`)**: If online routes are exhausted, ambiguous, or required for large parties/special requests, place an outbound call via `prospera` (`initiate_call`) following the `phone-calls` skill to check live host-stand availability or book directly.
 
 ## 3. Hold Resolution & No Double-Booking
 
