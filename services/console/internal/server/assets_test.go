@@ -1,12 +1,17 @@
 package server
 
 import (
+	"bytes"
+	"compress/gzip"
 	"errors"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -133,4 +138,126 @@ func TestAssetRegistry_Reload(t *testing.T) {
 			assert.Contains(t, rec.Body.String(), tc.wantBodyMatch, "expected body to contain %q, got: %s", tc.wantBodyMatch, rec.Body.String())
 		})
 	}
+}
+
+func TestAssetRegistry_Gzip(t *testing.T) {
+	t.Parallel()
+
+	jsBody := []byte(strings.Repeat("console.log('aerial console bundle');", 20))
+	tinyJSBody := []byte("x=1")
+	pngBody := bytes.Repeat([]byte{0x89, 'P', 'N', 'G', 0x00, 0x01, 0x02, 0x03}, 64)
+
+	reg, err := NewAssetRegistry(fstest.MapFS{
+		"assets/app-1234.js":    {Data: jsBody},
+		"assets/tiny-1234.js":   {Data: tinyJSBody},
+		"assets/image-1234.png": {Data: pngBody},
+	})
+	require.NoError(t, err, "NewAssetRegistry failed")
+
+	jsAsset := reg.assets["assets/app-1234.js"]
+	require.NotEmpty(t, jsAsset.GzipData, "expected JS asset to be pre-compressed")
+	require.Less(t, len(jsAsset.GzipData), len(jsBody), "expected compressed JS to be smaller than raw")
+
+	tests := []struct {
+		name           string
+		method         string
+		path           string
+		acceptEncoding string
+		ifNoneMatch    string
+		wantCode       int
+		wantEncoding   string
+		wantVary       string
+		wantLen        int
+		wantRawBody    []byte
+		wantDecompress bool
+		wantEmptyBody  bool
+	}{
+		{name: "js_gzip_served", method: http.MethodGet, path: "/console/assets/app-1234.js", acceptEncoding: "gzip, deflate, br", wantCode: http.StatusOK, wantEncoding: "gzip", wantVary: "Accept-Encoding", wantLen: len(jsAsset.GzipData), wantRawBody: jsBody, wantDecompress: true},
+		{name: "js_fallback_no_header", method: http.MethodGet, path: "/console/assets/app-1234.js", wantCode: http.StatusOK, wantVary: "Accept-Encoding", wantLen: len(jsBody), wantRawBody: jsBody},
+		{name: "js_fallback_deflate", method: http.MethodGet, path: "/console/assets/app-1234.js", acceptEncoding: "deflate", wantCode: http.StatusOK, wantVary: "Accept-Encoding", wantLen: len(jsBody), wantRawBody: jsBody},
+		{name: "head_with_gzip", method: http.MethodHead, path: "/console/assets/app-1234.js", acceptEncoding: "gzip", wantCode: http.StatusOK, wantEncoding: "gzip", wantVary: "Accept-Encoding", wantLen: len(jsAsset.GzipData), wantEmptyBody: true},
+		{name: "head_without_gzip", method: http.MethodHead, path: "/console/assets/app-1234.js", wantCode: http.StatusOK, wantVary: "Accept-Encoding", wantLen: len(jsBody), wantEmptyBody: true},
+		{name: "not_modified_with_gzip", method: http.MethodGet, path: "/console/assets/app-1234.js", acceptEncoding: "gzip", ifNoneMatch: jsAsset.ETag, wantCode: http.StatusNotModified, wantEncoding: "gzip", wantVary: "Accept-Encoding", wantLen: len(jsAsset.GzipData), wantEmptyBody: true},
+		{name: "tiny_js_not_compressed", method: http.MethodGet, path: "/console/assets/tiny-1234.js", acceptEncoding: "gzip", wantCode: http.StatusOK, wantLen: len(tinyJSBody), wantRawBody: tinyJSBody},
+		{name: "png_not_compressed", method: http.MethodGet, path: "/console/assets/image-1234.png", acceptEncoding: "gzip", wantCode: http.StatusOK, wantLen: len(pngBody), wantRawBody: pngBody},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			req := httptest.NewRequest(tc.method, tc.path, http.NoBody)
+			if tc.acceptEncoding != "" {
+				req.Header.Set("Accept-Encoding", tc.acceptEncoding)
+			}
+			if tc.ifNoneMatch != "" {
+				req.Header.Set("If-None-Match", tc.ifNoneMatch)
+			}
+			rec := httptest.NewRecorder()
+			reg.ServeHTTP(rec, req)
+
+			require.Equal(t, tc.wantCode, rec.Code, "status")
+			assert.Equal(t, tc.wantEncoding, rec.Header().Get("Content-Encoding"), "Content-Encoding")
+			assert.Equal(t, tc.wantVary, rec.Header().Get("Vary"), "Vary")
+			assert.Equal(t, "public, max-age=31536000, immutable", rec.Header().Get("Cache-Control"), "Cache-Control")
+			assert.Equal(t, strconv.Itoa(tc.wantLen), rec.Header().Get("Content-Length"), "Content-Length")
+
+			if tc.wantEmptyBody {
+				assert.Empty(t, rec.Body.Bytes(), "expected empty body")
+				return
+			}
+			if tc.wantDecompress {
+				assertGzipBodyEqual(t, tc.wantRawBody, rec.Body.Bytes())
+				return
+			}
+			assert.Equal(t, tc.wantRawBody, rec.Body.Bytes(), "body")
+		})
+	}
+}
+
+func TestAssetRegistry_GzipExtensions(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		assetPath string
+		reqPath   string
+		body      []byte
+		wantCache string
+	}{
+		{name: "css", assetPath: "assets/app-1234.css", reqPath: "/assets/app-1234.css", body: []byte(strings.Repeat(":root{color-scheme:dark;margin:0;padding:0;}", 20)), wantCache: "public, max-age=31536000, immutable"},
+		{name: "html", assetPath: "index.html", reqPath: "/console/", body: []byte(strings.Repeat(`<div class="panel"><span>Aerial Console</span></div>`, 15)), wantCache: "no-cache, must-revalidate"},
+		{name: "svg", assetPath: "logo.svg", reqPath: "/logo.svg", body: []byte(strings.Repeat(`<path d="M0 0 L10 10 L20 0 Z"/>`, 20)), wantCache: "no-cache, must-revalidate"},
+		{name: "json", assetPath: "data.json", reqPath: "/data.json", body: []byte(strings.Repeat(`{"key":"value","enabled":true},`, 20)), wantCache: "no-cache, must-revalidate"},
+		{name: "webmanifest", assetPath: "manifest.webmanifest", reqPath: "/manifest.webmanifest", body: []byte(strings.Repeat(`{"name":"Aerial Console"},`, 20)), wantCache: "no-cache, must-revalidate"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			reg, err := NewAssetRegistry(fstest.MapFS{tc.assetPath: {Data: tc.body}})
+			require.NoError(t, err, "NewAssetRegistry failed")
+
+			req := httptest.NewRequest(http.MethodGet, tc.reqPath, http.NoBody)
+			req.Header.Set("Accept-Encoding", "gzip")
+			rec := httptest.NewRecorder()
+			reg.ServeHTTP(rec, req)
+
+			require.Equal(t, http.StatusOK, rec.Code, "status")
+			assert.Equal(t, "gzip", rec.Header().Get("Content-Encoding"), "Content-Encoding")
+			assert.Equal(t, "Accept-Encoding", rec.Header().Get("Vary"), "Vary")
+			assert.Equal(t, tc.wantCache, rec.Header().Get("Cache-Control"), "Cache-Control")
+			assert.Less(t, rec.Body.Len(), len(tc.body), "expected gzip response smaller than raw")
+			assertGzipBodyEqual(t, tc.body, rec.Body.Bytes())
+		})
+	}
+}
+
+func assertGzipBodyEqual(t *testing.T, want, compressed []byte) {
+	t.Helper()
+	zr, err := gzip.NewReader(bytes.NewReader(compressed))
+	require.NoError(t, err, "gzip.NewReader")
+	got, err := io.ReadAll(zr)
+	require.NoError(t, err, "reading gzip body")
+	require.NoError(t, zr.Close(), "closing gzip reader")
+	assert.Equal(t, want, got, "decompressed body")
 }
