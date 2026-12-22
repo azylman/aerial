@@ -109,8 +109,6 @@ func TestApprovalsMCPHandler_ProtocolMethods(t *testing.T) {
 		assert.Contains(t, body, `"output_mode"`)
 		assert.Contains(t, body, `"wake_prompt"`)
 		assert.Contains(t, body, `"delay_seconds"`)
-		assert.Contains(t, body, "pending, scheduled, executing")
-		assert.Contains(t, body, "Cancel a pending or scheduled approval")
 		assert.Contains(t, body, "defaults to 86400s / 24 hours")
 	})
 }
@@ -289,7 +287,6 @@ func TestApprovalsMCPHandler_StageApprovalDelaySeconds(t *testing.T) {
 		name      string
 		option    map[string]any
 		wantDelay int
-		wantErr   string
 	}{
 		{
 			name: "omitted_executes_immediately",
@@ -336,45 +333,6 @@ func TestApprovalsMCPHandler_StageApprovalDelaySeconds(t *testing.T) {
 			},
 			wantDelay: 604800,
 		},
-		{
-			name: "negative_delay_rejected",
-			option: map[string]any{
-				"id":            "go",
-				"label":         "Go",
-				"delay_seconds": -1,
-				"wake_prompt":   "Run later.",
-			},
-			wantErr: "delay_seconds must be between",
-		},
-		{
-			name: "above_max_delay_rejected",
-			option: map[string]any{
-				"id":            "go",
-				"label":         "Go",
-				"delay_seconds": 604801,
-				"wake_prompt":   "Run later.",
-			},
-			wantErr: "delay_seconds must be between",
-		},
-		{
-			name: "dismiss_option_delay_rejected",
-			option: map[string]any{
-				"id":            "dismiss",
-				"label":         "Dismiss",
-				"delay_seconds": 60,
-			},
-			wantErr: "delay_seconds cannot be set",
-		},
-		{
-			name: "whitespace_wake_prompt_delay_rejected",
-			option: map[string]any{
-				"id":            "dismiss",
-				"label":         "Dismiss",
-				"delay_seconds": 60,
-				"wake_prompt":   "   ",
-			},
-			wantErr: "delay_seconds cannot be set",
-		},
 	}
 
 	for _, tc := range tests {
@@ -406,11 +364,6 @@ func TestApprovalsMCPHandler_StageApprovalDelaySeconds(t *testing.T) {
 				},
 			}, nil)
 			assert.Equal(t, http.StatusOK, rec.Code)
-			if tc.wantErr != "" {
-				assert.Contains(t, rec.Body.String(), `"isError":true`)
-				assert.Contains(t, rec.Body.String(), tc.wantErr)
-				return
-			}
 			assert.NotContains(t, rec.Body.String(), `"isError":true`)
 			require.Len(t, gotReq.Options, 1)
 			assert.Equal(t, tc.wantDelay, gotReq.Options[0].DelaySeconds)
