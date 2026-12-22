@@ -340,11 +340,12 @@ func approvalsToolDefinitions() []approvalToolDef {
 							schemaKeyType: schemaTypeObject,
 							schemaKeyReq:  []string{"id", "label"},
 							schemaKeyProps: map[string]any{
-								"id":          map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Option ID matching ^[a-z0-9][a-z0-9_-]{0,23}$."},
-								"label":       map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Button label (1-80 chars)."},
-								"style":       map[string]any{schemaKeyType: schemaTypeString, "enum": []string{"primary", "secondary", "success", "danger"}},
-								"summary":     map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Optional description of what this choice does."},
-								"wake_prompt": map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Optional prompt that wakes the Discord thread with an agent turn when this option is selected (either standalone when actions is empty, or after actions succeed; max 4000 chars)."},
+								"id":            map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Option ID matching ^[a-z0-9][a-z0-9_-]{0,23}$."},
+								"label":         map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Button label (1-80 chars)."},
+								"style":         map[string]any{schemaKeyType: schemaTypeString, "enum": []string{"primary", "secondary", "success", "danger"}},
+								"summary":       map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Optional description of what this choice does."},
+								"wake_prompt":   map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Optional prompt that wakes the Discord thread with an agent turn when this option is selected (either standalone when actions is empty, or after actions succeed; max 4000 chars)."},
+								"delay_seconds": map[string]any{schemaKeyType: schemaTypeInteger, schemaKeyDesc: "Optional execution delay in seconds (0-604800 / 7 days; omitted or 0 executes immediately). When positive, clicking schedules durable execution after the delay and remains cancellable via cancel_approval until it fires. Cannot be set on pure dismiss options with empty actions and no wake_prompt."},
 								"actions": map[string]any{
 									schemaKeyType: schemaTypeArray,
 									schemaKeyDesc: "Zero or more MCP tool calls to execute deterministically when chosen.",
@@ -381,7 +382,7 @@ func approvalsToolDefinitions() []approvalToolDef {
 			InputSchema: map[string]any{
 				schemaKeyType: schemaTypeObject,
 				schemaKeyProps: map[string]any{
-					"status":       map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Optional status filter (pending, executing, completed, failed, cancelled, expired)."},
+					"status":       map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Optional status filter (pending, scheduled, executing, completed, failed, cancelled, expired)."},
 					fieldChannelID: map[string]any{schemaKeyType: schemaTypeString, schemaKeyDesc: "Optional Discord channel ID filter."},
 					"limit":        map[string]any{schemaKeyType: schemaTypeInteger, schemaKeyDesc: "Maximum number of rows to return (default 50, max 200)."},
 				},
@@ -389,7 +390,7 @@ func approvalsToolDefinitions() []approvalToolDef {
 		},
 		{
 			Name:        toolCancelApproval,
-			Description: "Cancel a pending approval before an admin clicks a choice.",
+			Description: "Cancel a pending or scheduled approval before it executes or fires.",
 			InputSchema: map[string]any{
 				schemaKeyType: schemaTypeObject,
 				schemaKeyReq:  []string{fieldApprovalID},

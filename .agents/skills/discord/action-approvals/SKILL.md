@@ -1,6 +1,6 @@
 ---
 name: action-approvals
-description: Use when staging deterministic, one-click Discord action approval cards, choosing between staged approvals and plain-text confirmation, or inspecting and cancelling pending approvals via the approvals MCP server (stage_approval, get_approval, list_approvals, cancel_approval).
+description: Use when staging deterministic, one-click Discord action approval cards, choosing between staged approvals and plain-text confirmation, or inspecting and cancelling pending or scheduled approvals via the approvals MCP server (stage_approval, get_approval, list_approvals, cancel_approval).
 ---
 
 # Deterministic Action Approvals
@@ -45,6 +45,7 @@ Stage side-effecting MCP calls as one-click Discord approval cards so an admin c
     - Pair with `actions` when a deterministic MCP call should also trigger a follow-up agent turn after execution.
     - Pair with `actions: []` for open-ended forks or multi-option decisions where clicking should wake Aerial to inspect, plan, or author work in the chosen direction.
     - Omit on pure Dismiss/Reject options (`actions: []`).
+  - `delay_seconds`: optional execution delay in seconds (`1`–`604800` / 7 days; omitted or `0` executes immediately). When positive, clicking transitions the approval to `scheduled` with a live Discord countdown (`Scheduled for <t:...:R>`) and fires the option's `actions` or `wake_prompt` durably after the delay elapses. Cannot be set on pure Dismiss/Reject options (empty `actions` and no `wake_prompt`).
 - **`output_mode`**: optional approval-level output delivery mode (`none` | `raw` | `summarize`, defaults to `none`):
   - `none` (default): keep the card quiet and status-only—use for pure side effects (sending emails, toggling devices, mutating tasks).
   - `raw`: post redacted tool output verbatim (chunked, replying directly to the approval card) on success—use for logs or verbatim text queries.
@@ -94,6 +95,6 @@ Stage side-effecting MCP calls as one-click Discord approval cards so an admin c
 
 - **End the turn after staging**: Once `stage_approval` succeeds, reply briefly (without duplicating the full card text, which relies on the card's top-level `summary` already displaying the full concrete proposals) and end the turn. **Never poll `get_approval`** waiting for a click.
 - **Inspecting state**: Use `get_approval` or `list_approvals` only to check past outcomes, audit results, avoid duplicating an existing pending approval, or perform a one-off live-status check on a returned `approval_id` when a reused `idempotency_key` may have returned a cached `stage_approval` response.
-- **Retracting stale cards**: Call `cancel_approval` with a short `reason` if a pending approval is superseded or no longer valid before an admin clicks it.
+- **Retracting stale or scheduled cards**: Call `cancel_approval` with a short `reason` if a `pending` approval is superseded before an admin clicks it, or to abort a `scheduled` delayed approval before its timer fires.
 - **Post-Approval Drift Guard**: If price, terms, recipient, quantities, or target state drift after staging an approval card, immediately call `cancel_approval` on the stale card and re-stage a fresh card with a new `idempotency_key` (e.g. `-v2`) rather than allowing stale frozen arguments to execute.
 - **Uncertain-Write Verification**: If a side-effecting tool call (staged or direct) times out or returns an ambiguous transport/server error, inspect live target state first (e.g., sent mail, calendar events, order history, or cluster objects) before retrying or re-staging so you never duplicate an external write.
