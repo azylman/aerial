@@ -329,7 +329,7 @@ func TestForkHandler_ExistingFork(t *testing.T) {
 		case r.Method == http.MethodGet && r.URL.Path == "/user":
 			_, _ = io.WriteString(w, `{"login":"fork-owner"}`)
 		case r.Method == http.MethodGet && r.URL.Path == "/repos/fork-owner/target-repo":
-			_, _ = io.WriteString(w, `{"html_url":"https://github.com/fork-owner/target-repo","full_name":"fork-owner/target-repo"}`)
+			_, _ = io.WriteString(w, `{"html_url":"https://github.com/fork-owner/target-repo","full_name":"fork-owner/target-repo","fork":true,"parent":{"full_name":"upstream-org/target-repo"}}`)
 		default:
 			http.Error(w, "unexpected request "+r.Method+" "+r.URL.Path, http.StatusInternalServerError)
 		}
@@ -347,6 +347,73 @@ func TestForkHandler_ExistingFork(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	assert.Equal(t, []string{"token pat-fork-test", "token pat-fork-test", "token pat-fork-test"}, authHeaders)
+}
+
+func TestForkHandler_ExistingRepoValidation(t *testing.T) {
+	tests := []struct {
+		name         string
+		existingBody string
+		wantStatus   int
+		wantSubstr   string
+	}{
+		{
+			name:         "matches parent case-insensitively",
+			existingBody: `{"html_url":"https://github.com/fork-owner/target-repo","full_name":"fork-owner/target-repo","fork":true,"parent":{"full_name":"Upstream-Org/Target-Repo"}}`,
+			wantStatus:   http.StatusOK,
+			wantSubstr:   `"status":"exists"`,
+		},
+		{
+			name:         "matches source case-insensitively",
+			existingBody: `{"html_url":"https://github.com/fork-owner/target-repo","full_name":"fork-owner/target-repo","fork":true,"parent":{"full_name":"mid-org/target-repo"},"source":{"full_name":"UPSTREAM-ORG/target-repo"}}`,
+			wantStatus:   http.StatusOK,
+			wantSubstr:   `"status":"exists"`,
+		},
+		{
+			name:         "unrelated non-fork repo returns 409",
+			existingBody: `{"html_url":"https://github.com/fork-owner/target-repo","full_name":"fork-owner/target-repo","fork":false}`,
+			wantStatus:   http.StatusConflict,
+			wantSubstr:   "is not a fork of upstream-org/target-repo",
+		},
+		{
+			name:         "fork of different upstream returns 409",
+			existingBody: `{"html_url":"https://github.com/fork-owner/target-repo","full_name":"fork-owner/target-repo","fork":true,"parent":{"full_name":"other-org/target-repo"},"source":{"full_name":"other-org/target-repo"}}`,
+			wantStatus:   http.StatusConflict,
+			wantSubstr:   "is not a fork of upstream-org/target-repo",
+		},
+		{
+			name:         "fork missing parent and source returns 409",
+			existingBody: `{"html_url":"https://github.com/fork-owner/target-repo","full_name":"fork-owner/target-repo","fork":true}`,
+			wantStatus:   http.StatusConflict,
+			wantSubstr:   "is not a fork of upstream-org/target-repo",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/repos/upstream-org/target-repo":
+					_, _ = io.WriteString(w, `{"private":false}`)
+				case "/user":
+					_, _ = io.WriteString(w, `{"login":"fork-owner"}`)
+				case "/repos/fork-owner/target-repo":
+					_, _ = io.WriteString(w, tc.existingBody)
+				default:
+					http.Error(w, "unexpected request "+r.Method+" "+r.URL.Path, http.StatusInternalServerError)
+				}
+			}))
+			t.Cleanup(upstream.Close)
+			t.Setenv("GITHUB_API_URL", upstream.URL)
+
+			req := httptest.NewRequest(http.MethodPost, ForkPath, strings.NewReader(`{"owner":"upstream-org","repo":"target-repo"}`))
+			rec := httptest.NewRecorder()
+			ForkHandler(cfgWithPAT("pat-fork-check")).ServeHTTP(rec, req)
+
+			require.Equal(t, tc.wantStatus, rec.Code, "body: %s", rec.Body.String())
+			assert.Contains(t, rec.Body.String(), tc.wantSubstr)
+		})
+	}
 }
 
 func TestForkHandler_CreatesForkOn404(t *testing.T) {

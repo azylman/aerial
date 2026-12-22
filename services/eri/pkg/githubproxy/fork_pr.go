@@ -38,6 +38,21 @@ type forkPRRequest struct {
 type forkRepoMeta struct {
 	HTMLURL  string `json:"html_url"`
 	FullName string `json:"full_name"`
+	Fork     bool   `json:"fork"`
+	Parent   struct {
+		FullName string `json:"full_name"`
+	} `json:"parent"`
+	Source struct {
+		FullName string `json:"full_name"`
+	} `json:"source"`
+}
+
+func isForkOfUpstream(meta forkRepoMeta, owner, repo string) bool {
+	if !meta.Fork {
+		return false
+	}
+	want := owner + "/" + repo
+	return strings.EqualFold(meta.Parent.FullName, want) || strings.EqualFold(meta.Source.FullName, want)
 }
 
 type forkResponse struct {
@@ -183,6 +198,48 @@ func postGitHubJSON(ctx context.Context, targetURL, pat string, payload any) (*h
 	return resp, nil
 }
 
+func handleExistingFork(w http.ResponseWriter, forkCtx forkContext, owner, repo string, existing forkRepoMeta) {
+	if !isForkOfUpstream(existing, owner, repo) {
+		writeJSONError(w, http.StatusConflict, "repository already exists at "+forkCtx.forkOwner+"/"+repo+" and is not a fork of "+owner+"/"+repo)
+		return
+	}
+	httpkit.WriteJSON(w, http.StatusOK, forkResponse{
+		Status:    "exists",
+		ForkOwner: forkCtx.forkOwner,
+		Repo:      repo,
+		HTMLURL:   existing.HTMLURL,
+		FullName:  existing.FullName,
+	})
+}
+
+func createFork(w http.ResponseWriter, r *http.Request, forkCtx forkContext, owner, repo string) {
+	resp, err := postGitHubJSON(r.Context(), forkCtx.apiBase+"/repos/"+owner+"/"+repo+"/forks", forkCtx.pat, struct {
+		DefaultBranchOnly bool `json:"default_branch_only"`
+	}{DefaultBranchOnly: false})
+	if err != nil {
+		writeJSONError(w, http.StatusBadGateway, "upstream GitHub API error: "+oneLine(err.Error()))
+		return
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
+		StreamResponse(w, resp)
+		return
+	}
+	var created forkRepoMeta
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxScanBodyBytes)).Decode(&created); err != nil {
+		writeJSONError(w, http.StatusBadGateway, "failed to decode fork response: "+oneLine(err.Error()))
+		return
+	}
+	httpkit.WriteJSON(w, resp.StatusCode, forkResponse{
+		Status:    "created",
+		ForkOwner: forkCtx.forkOwner,
+		Repo:      repo,
+		HTMLURL:   created.HTMLURL,
+		FullName:  created.FullName,
+	})
+}
+
 // ForkHandler ensures a fork of a public upstream repository exists under the
 // authenticated PAT user's account. It always uses resolvePAT(cfg) and never
 // falls back from or uses a GitHub App installation token.
@@ -230,13 +287,7 @@ func ForkHandler(cfg *config.Config) http.HandlerFunc {
 		var existing forkRepoMeta
 		err = getJSON(r.Context(), forkCtx.apiBase+"/repos/"+forkCtx.forkOwner+"/"+repo, forkCtx.pat, &existing)
 		if err == nil {
-			httpkit.WriteJSON(w, http.StatusOK, forkResponse{
-				Status:    "exists",
-				ForkOwner: forkCtx.forkOwner,
-				Repo:      repo,
-				HTMLURL:   existing.HTMLURL,
-				FullName:  existing.FullName,
-			})
+			handleExistingFork(w, forkCtx, owner, repo, existing)
 			return
 		}
 		if statusErr, ok := errors.AsType[*httpStatusError](err); !ok || statusErr.code != http.StatusNotFound {
@@ -245,31 +296,7 @@ func ForkHandler(cfg *config.Config) http.HandlerFunc {
 			return
 		}
 
-		resp, err := postGitHubJSON(r.Context(), forkCtx.apiBase+"/repos/"+owner+"/"+repo+"/forks", forkCtx.pat, struct {
-			DefaultBranchOnly bool `json:"default_branch_only"`
-		}{DefaultBranchOnly: false})
-		if err != nil {
-			writeJSONError(w, http.StatusBadGateway, "upstream GitHub API error: "+oneLine(err.Error()))
-			return
-		}
-		defer resp.Body.Close()
-
-		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
-			StreamResponse(w, resp)
-			return
-		}
-		var created forkRepoMeta
-		if err := json.NewDecoder(io.LimitReader(resp.Body, maxScanBodyBytes)).Decode(&created); err != nil {
-			writeJSONError(w, http.StatusBadGateway, "failed to decode fork response: "+oneLine(err.Error()))
-			return
-		}
-		httpkit.WriteJSON(w, resp.StatusCode, forkResponse{
-			Status:    "created",
-			ForkOwner: forkCtx.forkOwner,
-			Repo:      repo,
-			HTMLURL:   created.HTMLURL,
-			FullName:  created.FullName,
-		})
+		createFork(w, r, forkCtx, owner, repo)
 	}
 }
 
