@@ -203,10 +203,7 @@ export default function AddonsPickerStep() {
                   <span className="connector-tile-name">{addon.display_name}</span>
                   <span className="connector-tile-sub">{sub}</span>
                   {configured ? (
-                    <span className="badge badge-ok">
-                      {CHECK_ICON}
-                      Configured
-                    </span>
+                    <span className="badge badge-ok">Configured</span>
                   ) : null}
                 </button>
               );

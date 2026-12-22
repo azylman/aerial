@@ -99,9 +99,10 @@
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  padding: 16px;
-  border-radius: 14px;
-  border: 1px solid rgb(var(--ae-ok-rgb) / 0.45);
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 0;
+  border-left: 3.5px solid var(--ae-ok);
   background: rgb(var(--ae-ok-rgb) / 0.1);
 }
 
@@ -138,7 +139,7 @@
 }
 
 .cli-login-panel-ok {
-  border-color: rgb(var(--ae-ok-rgb) / 0.45);
+  border-left-color: var(--ae-ok);
   background: rgb(var(--ae-ok-rgb) / 0.1);
 }
 
@@ -165,10 +166,11 @@
   align-items: center;
   gap: 8px;
   margin-top: 8px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid rgb(var(--ae-ok-rgb) / 0.45);
-  background: rgb(var(--ae-ok-rgb) / 0.12);
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 0;
+  border-left: 3.5px solid var(--ae-ok);
+  background: rgb(var(--ae-ok-rgb) / 0.1);
   color: var(--ae-ok);
   font-size: 0.84rem;
   font-weight: 600;
@@ -262,8 +264,9 @@
   gap: 10px;
   padding: 10px 14px;
   border-radius: 12px;
-  border: 1px solid rgb(var(--ae-ok-rgb) / 0.35);
-  background: rgb(var(--ae-ok-rgb) / 0.08);
+  border: 0;
+  border-left: 3.5px solid var(--ae-ok);
+  background: rgb(var(--ae-ok-rgb) / 0.09);
 }
 
 .gh-step-row-done-main {
@@ -318,20 +321,20 @@
 .cli-login-timer {
   display: inline-flex;
   align-items: center;
-  padding: 3px 9px;
-  border-radius: 999px;
-  font-size: 0.76rem;
+  padding: 0;
+  border-radius: 0;
+  font-size: 0.78rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  border: 1px solid rgb(var(--ae-info-rgb) / 0.45);
-  background: rgb(var(--ae-info-rgb) / 0.14);
+  border: 0;
+  background: transparent;
   color: var(--ae-info);
   white-space: nowrap;
 }
 
 .cli-login-timer.is-urgent {
-  border-color: rgb(var(--ae-warn-rgb) / 0.55);
-  background: rgb(var(--ae-warn-rgb) / 0.16);
+  border: 0;
+  background: transparent;
   color: var(--ae-warn);
 }
 
@@ -425,7 +428,8 @@
   gap: 8px;
   padding: 12px 14px;
   border-radius: 12px;
-  border: 1px solid rgb(var(--ae-warn-rgb) / 0.5);
+  border: 0;
+  border-left: 3.5px solid var(--ae-warn);
   background: rgb(var(--ae-warn-rgb) / 0.1);
 }
 

@@ -10,22 +10,6 @@ const BRAND_LOGO = (
   </svg>
 );
 
-const STEP_CHECK_ICON = (
-  <svg
-    width="10"
-    height="10"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.75"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M20 6L9 17l-5-5" />
-  </svg>
-);
-
 const SUN_ICON = (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <circle cx="12" cy="12" r="4" />
@@ -124,9 +108,7 @@ export function TopChrome() {
                     data-active={active ? 'true' : 'false'}
                     data-completed={done ? 'true' : 'false'}
                     onClick={() => setStep(step.targetStep)}
-                  >
-                    {done ? <span className="step-check">{STEP_CHECK_ICON}</span> : null}
-                  </button>
+                  />
                 );
               })}
             </nav>
