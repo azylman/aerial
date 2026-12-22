@@ -6,6 +6,7 @@ go_library(
     srcs = [
         "k8sboot.go",
         "restate_restart.go",
+        "tailscale_funnel.go",
     ],
     importpath = "github.com/azylman/aerial/services/setup-wizard/internal/k8sboot",
     visibility = ["//services/setup-wizard:__subpackages__"],
