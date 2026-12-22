@@ -98,8 +98,8 @@ type fakeK8s struct {
 	funnelErr                                                                  error
 	funnelHealthErr                                                            error
 	googleMCPStatusErr                                                         error
-	forceSyncErr                                                               error
-	forceSyncCalls                                                             [][2]string
+	forceSyncErr, restartRestateErr                                            error
+	forceSyncCalls, restartRestateCalls                                        [][2]string
 	reconcileFluxErr                                                           error
 	reconcileFluxCalls                                                         []string
 	prepullErr                                                                 error

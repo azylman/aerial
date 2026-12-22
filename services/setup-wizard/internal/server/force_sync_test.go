@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,14 @@ import (
 
 	"github.com/azylman/aerial/services/setup-wizard/internal/discordbot"
 )
+
+func (f *fakeK8s) RestartRestateDeployment(_ context.Context, namespace, name string) error {
+	f.restartRestateCalls = append(f.restartRestateCalls, [2]string{namespace, name})
+	if f.restartRestateErr != nil {
+		return f.restartRestateErr
+	}
+	return f.err
+}
 
 func TestServer_ForceSyncExternalSecrets_Helper(t *testing.T) {
 	t.Parallel()
@@ -26,6 +35,9 @@ func TestServer_ForceSyncExternalSecrets_Helper(t *testing.T) {
 			{"default", "shared-secrets"},
 			{"default", "synapse-secret"},
 		}, k8s.forceSyncCalls)
+		assert.Equal(t, [][2]string{
+			{"default", "eri-restate"},
+		}, k8s.restartRestateCalls)
 	})
 
 	t.Run("no-ops cleanly when K8s is nil", func(t *testing.T) {
@@ -35,7 +47,7 @@ func TestServer_ForceSyncExternalSecrets_Helper(t *testing.T) {
 		s.forceSyncExternalSecretsForKeys(t.Context(), "DISCORD_BOT_TOKEN")
 	})
 
-	t.Run("continues syncing remaining targets on error", func(t *testing.T) {
+	t.Run("continues syncing remaining targets on error and skips restart on failed sync", func(t *testing.T) {
 		t.Parallel()
 		k8s := &fakeK8s{forceSyncErr: errors.New("not found")}
 		s := NewServer(Deps{K8s: k8s})
@@ -45,6 +57,22 @@ func TestServer_ForceSyncExternalSecrets_Helper(t *testing.T) {
 			{"default", "eri-secret"},
 			{"default", "shared-secrets"},
 		}, k8s.forceSyncCalls)
+		assert.Empty(t, k8s.restartRestateCalls)
+	})
+
+	t.Run("continues syncing remaining targets when restart fails", func(t *testing.T) {
+		t.Parallel()
+		k8s := &fakeK8s{restartRestateErr: errors.New("forbidden")}
+		s := NewServer(Deps{K8s: k8s})
+
+		s.forceSyncExternalSecrets(t.Context(), "eri-secret", "shared-secrets")
+		assert.Equal(t, [][2]string{
+			{"default", "eri-secret"},
+			{"default", "shared-secrets"},
+		}, k8s.forceSyncCalls)
+		assert.Equal(t, [][2]string{
+			{"default", "eri-restate"},
+		}, k8s.restartRestateCalls)
 	})
 }
 

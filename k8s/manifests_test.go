@@ -1375,6 +1375,28 @@ func assertWizardExternalSecretsRBAC(t *testing.T, coreDocs []freshDeployDoc) {
 
 	require.Equal(t, wantExternalSecrets, bootstrapNames, "bootstrap Role/setup-wizard externalsecrets resourceNames")
 	require.Equal(t, bootstrapNames, coreNames, "core Role/setup-wizard externalsecrets resourceNames must match bootstrap")
+
+	for _, pair := range []struct {
+		rel  string
+		docs []freshDeployDoc
+	}{
+		{rel: bootstrapRel, docs: bootstrapDocs},
+		{rel: "core-services.yaml", docs: coreDocs},
+	} {
+		foundPatch := false
+		for _, doc := range pair.docs {
+			if doc.Kind != "Role" || doc.Metadata.Name != "setup-wizard" || doc.Metadata.Namespace != "default" {
+				continue
+			}
+			for _, r := range doc.Rules {
+				if slices.Equal(r.APIGroups, []string{"restate.dev"}) && slices.Equal(r.Resources, []string{"restatedeployments"}) && slices.Equal(r.Verbs, []string{"patch"}) {
+					require.Equal(t, []string{"eri-restate"}, r.ResourceNames, "%s Role/setup-wizard restatedeployments patch resourceNames", pair.rel)
+					foundPatch = true
+				}
+			}
+		}
+		require.True(t, foundPatch, "%s Role/setup-wizard must grant patch on restatedeployments/eri-restate", pair.rel)
+	}
 }
 
 type bootstrapHygieneDoc struct {
