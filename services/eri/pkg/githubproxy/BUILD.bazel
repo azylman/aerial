@@ -4,6 +4,7 @@ load("//build:go_test.bzl", "go_test")
 go_library(
     name = "githubproxy",
     srcs = [
+        "fork_pr.go",
         "proxy.go",
         "scan.go",
     ],
@@ -21,7 +22,10 @@ go_library(
 
 go_test(
     name = "githubproxy_test",
-    srcs = ["proxy_test.go"],
+    srcs = [
+        "fork_pr_test.go",
+        "proxy_test.go",
+    ],
     embed = [":githubproxy"],
     deps = [
         "//pkg/githubauth",

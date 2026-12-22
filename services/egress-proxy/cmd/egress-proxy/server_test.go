@@ -192,6 +192,32 @@ func TestNewProxyMuxRoutes(t *testing.T) {
 			wantStatus: http.StatusForbidden,
 		},
 		{
+			name:       "github fork mounted (503 without PAT)",
+			method:     http.MethodPost,
+			path:       githubproxy.ForkPath,
+			body:       `{"owner":"upstream-org","repo":"target-repo"}`,
+			wantStatus: http.StatusServiceUnavailable,
+		},
+		{
+			name:       "github fork rejects non-POST (405)",
+			method:     http.MethodGet,
+			path:       githubproxy.ForkPath,
+			wantStatus: http.StatusMethodNotAllowed,
+		},
+		{
+			name:       "github fork pr mounted (503 without PAT)",
+			method:     http.MethodPost,
+			path:       githubproxy.ForkPRPath,
+			body:       `{"owner":"upstream-org","repo":"target-repo","head_branch":"fix","base":"main","title":"Fix","body":"Body"}`,
+			wantStatus: http.StatusServiceUnavailable,
+		},
+		{
+			name:       "github fork pr rejects non-POST (405)",
+			method:     http.MethodGet,
+			path:       githubproxy.ForkPRPath,
+			wantStatus: http.StatusMethodNotAllowed,
+		},
+		{
 			name:       "egress scan mounted",
 			method:     http.MethodPost,
 			path:       egressscan.Path,
