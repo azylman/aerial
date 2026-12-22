@@ -356,3 +356,99 @@ func TestInspectTailscaleFunnelHealth_TerminatingPods(t *testing.T) {
 		})
 	}
 }
+
+func TestClassifyTailscaleFunnelLogForFQDN(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		logText     string
+		currentFQDN string
+		wantCode    string
+	}{
+		{
+			name:        "ignores stale funnel error referencing previous hostname",
+			logText:     `2026/12/22 06:45:29 cert("aerial-edge-18.tail59c9bb.ts.net"): acme: using dns-01: Funnel is not enabled for aerial-edge-18.tail59c9bb.ts.net:443`,
+			currentFQDN: "aerial-e2e-r3.tail59c9bb.ts.net",
+			wantCode:    "",
+		},
+		{
+			name:        "reports funnel error referencing current hostname",
+			logText:     `2026/12/22 06:45:29 cert("aerial-e2e-r3.tail59c9bb.ts.net"): acme: using dns-01: Funnel is not enabled for aerial-e2e-r3.tail59c9bb.ts.net:443`,
+			currentFQDN: "aerial-e2e-r3.tail59c9bb.ts.net.",
+			wantCode:    FunnelErrorFunnelNotEnabled,
+		},
+		{
+			name:        "reports funnel error when current hostname appears after stale line",
+			logText:     "cert(\"old.tail59c9bb.ts.net\"): Funnel is not enabled for old.tail59c9bb.ts.net:443\ncert(\"new.tail59c9bb.ts.net\"): Funnel is not enabled for new.tail59c9bb.ts.net:443",
+			currentFQDN: "new.tail59c9bb.ts.net",
+			wantCode:    FunnelErrorFunnelNotEnabled,
+		},
+		{
+			name:        "reports generic tailnet funnel error without hostname",
+			logText:     "HTTPS is not enabled on tailnet",
+			currentFQDN: "aerial-e2e-r3.tail59c9bb.ts.net",
+			wantCode:    FunnelErrorFunnelNotEnabled,
+		},
+		{
+			name:        "reports invalid auth key regardless of hostname",
+			logText:     "aerial-edge-18.tail59c9bb.ts.net login failed: invalid key",
+			currentFQDN: "aerial-e2e-r3.tail59c9bb.ts.net",
+			wantCode:    FunnelErrorInvalidAuthKey,
+		},
+		{
+			name:        "reports funnel error when current hostname unknown",
+			logText:     `cert("aerial-edge-18.tail59c9bb.ts.net"): Funnel is not enabled for aerial-edge-18.tail59c9bb.ts.net:443`,
+			currentFQDN: "",
+			wantCode:    FunnelErrorFunnelNotEnabled,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			code, msg := classifyTailscaleFunnelLogForFQDN(tc.logText, tc.currentFQDN)
+			assert.Equal(t, tc.wantCode, code)
+			if tc.wantCode == "" {
+				assert.Empty(t, msg)
+			} else {
+				assert.NotEmpty(t, msg)
+			}
+		})
+	}
+}
+
+func TestInspectTailscaleFunnelHealth_IgnoresStaleHostnameError(t *testing.T) {
+	t.Parallel()
+
+	encode := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+	secretBody := `{"data":{"device_fqdn":"` + encode("aerial-e2e-r3.tail59c9bb.ts.net.") + `","aerial-e2e-r3.tail59c9bb.ts.net.crt":"` + encode("CERTDATA") + `"}}`
+	podBody := `{"items":[{"metadata":{"name":"ts-1","creationTimestamp":"2026-01-01T00:00:00Z"},"status":{"containerStatuses":[{"name":"tailscale","state":{"running":{"startedAt":"2026-01-01T00:00:01Z"}}}]}}]}`
+	logBody := `2026/12/22 06:45:29 cert("aerial-edge-18.tail59c9bb.ts.net"): acme: using dns-01: Funnel is not enabled for aerial-edge-18.tail59c9bb.ts.net:443`
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/namespaces/default/pods":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(podBody))
+		case "/api/v1/namespaces/default/secrets/tailscale-funnel-state":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(secretBody))
+		case "/api/v1/namespaces/default/pods/ts-1/log":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(logBody))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	c, err := NewClient(srv.URL, "k8s-tok-stale-fqdn", srv.Client())
+	require.NoError(t, err)
+
+	got, err := c.InspectTailscaleFunnelHealth(t.Context())
+	require.NoError(t, err)
+	assert.True(t, got.PodPresent)
+	assert.Empty(t, got.ErrorCode)
+	assert.Equal(t, FunnelStageOnline, got.Stage)
+}
