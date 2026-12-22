@@ -22,11 +22,12 @@ import (
 )
 
 const (
-	roleUser           = "user"
-	twilioEventMedia   = "media"
-	twilioEventMark    = "mark"
-	twilioKeyEvent     = "event"
-	twilioKeyStreamSid = "streamSid"
+	roleUser              = "user"
+	interruptedTurnSuffix = " — [interrupted]"
+	twilioEventMedia      = "media"
+	twilioEventMark       = "mark"
+	twilioKeyEvent        = "event"
+	twilioKeyStreamSid    = "streamSid"
 )
 
 // MediaStreamSessionConfig defines the construction parameters for MediaStreamSession.
@@ -501,7 +502,7 @@ func (s *MediaStreamSession) readGeminiLoop(ctx context.Context) {
 
 func (s *MediaStreamSession) handleServerContent(ctx context.Context, sc *genai.LiveServerContent) {
 	if sc.Interrupted {
-		s.flushTranscriptBuf(ctx, "assistant", &s.outputTranscriptBuf)
+		s.flushTranscriptBufWithSuffix(ctx, "assistant", &s.outputTranscriptBuf, interruptedTurnSuffix)
 		s.drainOutboundQueue()
 		s.sendTwilioClear()
 	}
@@ -536,6 +537,10 @@ func (s *MediaStreamSession) flushPendingTranscripts(ctx context.Context) {
 }
 
 func (s *MediaStreamSession) flushTranscriptBuf(ctx context.Context, role string, buf *strings.Builder) {
+	s.flushTranscriptBufWithSuffix(ctx, role, buf, "")
+}
+
+func (s *MediaStreamSession) flushTranscriptBufWithSuffix(ctx context.Context, role string, buf *strings.Builder, suffix string) {
 	s.mu.Lock()
 	text := strings.TrimSpace(buf.String())
 	buf.Reset()
@@ -548,6 +553,9 @@ func (s *MediaStreamSession) flushTranscriptBuf(ctx context.Context, role string
 	s.mu.Unlock()
 	if text == "" || s.store == nil {
 		return
+	}
+	if suffix != "" {
+		text += suffix
 	}
 	if err := s.store.AppendTranscriptTurn(ctx, s.callID, model.TranscriptTurn{
 		Role:      role,

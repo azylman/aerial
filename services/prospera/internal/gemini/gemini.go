@@ -21,6 +21,11 @@ const ArgQuery = "query"
 // EndCallToolName is the Gemini function declaration name that ends the call.
 const EndCallToolName = "end_call"
 
+// defaultSilenceDurationMs is the non-speech silence duration before Gemini Live
+// commits end-of-speech. Pairing a 700ms window with EndSensitivityLow prevents
+// brief mid-sentence pauses ("um...") from triggering premature interruptions.
+const defaultSilenceDurationMs int32 = 700
+
 // LiveSession is the subset of *genai.Session used by the Prospera media bridge.
 type LiveSession interface {
 	Receive() (*genai.LiveServerMessage, error)
@@ -127,8 +132,18 @@ func BuildLiveConnectConfig(model, systemPrompt string, opts ...string) *genai.L
 			},
 			LanguageCode: languageCode,
 		},
-		InputAudioTranscription:  &genai.AudioTranscriptionConfig{},
-		OutputAudioTranscription: &genai.AudioTranscriptionConfig{},
+		InputAudioTranscription: &genai.AudioTranscriptionConfig{
+			LanguageCodes: []string{languageCode},
+		},
+		OutputAudioTranscription: &genai.AudioTranscriptionConfig{
+			LanguageCodes: []string{languageCode},
+		},
+		RealtimeInputConfig: &genai.RealtimeInputConfig{
+			AutomaticActivityDetection: &genai.AutomaticActivityDetection{
+				EndOfSpeechSensitivity: genai.EndSensitivityLow,
+				SilenceDurationMs:      new(defaultSilenceDurationMs),
+			},
+		},
 		SystemInstruction: &genai.Content{
 			Parts: []*genai.Part{genai.NewPartFromText(systemPrompt)},
 		},

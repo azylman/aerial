@@ -121,6 +121,18 @@ func TestConnectLive_ContextCanceled(t *testing.T) {
 	require.Nil(t, sess, "expected nil session on canceled connect")
 }
 
+func TestConnectLive_PreCanceled(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	cfg := BuildLiveConnectConfig("gemini-3.8-live", "system instructions")
+	sess, err := ConnectLive(ctx, "my-test-key", "ws://127.0.0.1:1", "gemini-3.8-live", cfg)
+	require.ErrorIs(t, err, context.Canceled, "ConnectLive()")
+	require.Nil(t, sess, "expected nil session on pre-canceled context")
+}
+
 func TestBuildLiveConnectConfig(t *testing.T) {
 	t.Parallel()
 
@@ -129,8 +141,20 @@ func TestBuildLiveConnectConfig(t *testing.T) {
 	if assert.NotEmpty(t, cfg.Tools, "tools") {
 		assert.Len(t, cfg.Tools[0].FunctionDeclarations, 4, "tool declarations")
 	}
-	assert.NotNil(t, cfg.InputAudioTranscription, "expected InputAudioTranscription enabled in config")
-	assert.NotNil(t, cfg.OutputAudioTranscription, "expected OutputAudioTranscription enabled in config")
+	if assert.NotNil(t, cfg.InputAudioTranscription, "expected InputAudioTranscription enabled in config") {
+		assert.Equal(t, []string{"en-US"}, cfg.InputAudioTranscription.LanguageCodes, "input transcription languageCodes")
+	}
+	if assert.NotNil(t, cfg.OutputAudioTranscription, "expected OutputAudioTranscription enabled in config") {
+		assert.Equal(t, []string{"en-US"}, cfg.OutputAudioTranscription.LanguageCodes, "output transcription languageCodes")
+	}
+	if assert.NotNil(t, cfg.RealtimeInputConfig, "expected RealtimeInputConfig enabled in config") &&
+		assert.NotNil(t, cfg.RealtimeInputConfig.AutomaticActivityDetection, "expected AutomaticActivityDetection configured") {
+		aad := cfg.RealtimeInputConfig.AutomaticActivityDetection
+		assert.Equal(t, genai.EndSensitivityLow, aad.EndOfSpeechSensitivity, "EndOfSpeechSensitivity")
+		if assert.NotNil(t, aad.SilenceDurationMs, "SilenceDurationMs") {
+			assert.Equal(t, int32(700), *aad.SilenceDurationMs, "SilenceDurationMs value")
+		}
+	}
 	assert.Equal(t, "Kore", cfg.SpeechConfig.VoiceConfig.PrebuiltVoiceConfig.VoiceName, "voice")
 	assert.Equal(t, "en-US", cfg.SpeechConfig.LanguageCode, "languageCode")
 	assert.Nil(t, cfg.EnableAffectiveDialog, "EnableAffectiveDialog want nil for non-native-audio model")
@@ -141,10 +165,14 @@ func TestBuildLiveConnectConfig(t *testing.T) {
 	}
 	assert.Equal(t, "Kore", cfgNative.SpeechConfig.VoiceConfig.PrebuiltVoiceConfig.VoiceName, "fallback voice")
 	assert.Equal(t, "en-US", cfgNative.SpeechConfig.LanguageCode, "fallback languageCode")
+	assert.Equal(t, []string{"en-US"}, cfgNative.InputAudioTranscription.LanguageCodes, "fallback input languageCodes")
+	assert.Equal(t, []string{"en-US"}, cfgNative.OutputAudioTranscription.LanguageCodes, "fallback output languageCodes")
 
 	cfgCustomVoice := BuildLiveConnectConfig("models/gemini-3.8-live", "system instructions", "Aoede", "es-US")
 	assert.Equal(t, "Aoede", cfgCustomVoice.SpeechConfig.VoiceConfig.PrebuiltVoiceConfig.VoiceName, "custom voice")
 	assert.Equal(t, "es-US", cfgCustomVoice.SpeechConfig.LanguageCode, "custom languageCode")
+	assert.Equal(t, []string{"es-US"}, cfgCustomVoice.InputAudioTranscription.LanguageCodes, "custom input languageCodes")
+	assert.Equal(t, []string{"es-US"}, cfgCustomVoice.OutputAudioTranscription.LanguageCodes, "custom output languageCodes")
 }
 
 func TestBuildLiveMessages(t *testing.T) {
