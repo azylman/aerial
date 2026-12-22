@@ -29,6 +29,8 @@ const DaemonHeader = "X-Eri-Daemon"
 // HeaderAerialApproved marks an outbound MCP request as explicitly approved by a user via ApprovalExecutor.
 const HeaderAerialApproved = "X-Aerial-Approved"
 
+const defaultDeniedDiscordTool = "discord_send"
+
 // mcpURLKeys are the MCP config fields naming an HTTP server's URL.
 var mcpURLKeys = []string{"serverUrl", "server_url", "url"}
 
@@ -154,6 +156,7 @@ func (r *MCPProxyRoutes) rewrite(target RuleTarget, servers map[string]any) {
 				policy.DisabledTools = make(map[string]bool)
 			}
 			policy.ResponseFilters = extractResponseFilters(entry, policy.DisabledTools)
+			applyDefaultServerToolPolicy(name, &policy)
 			if len(policy.DisabledTools) == 0 {
 				policy.DisabledTools = nil
 			}
@@ -165,6 +168,31 @@ func (r *MCPProxyRoutes) rewrite(target RuleTarget, servers map[string]any) {
 	defer r.mu.Unlock()
 	r.upstreams[string(target)] = upstreams
 	r.policies[string(target)] = policies
+}
+
+func isDiscordMCPServer(name, upstreamURL string) bool {
+	if strings.EqualFold(strings.TrimSpace(name), "discord") {
+		return true
+	}
+	u, err := url.Parse(strings.TrimSpace(upstreamURL))
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	return host == "discord-mcp" || strings.HasPrefix(host, "discord-mcp.")
+}
+
+func applyDefaultServerToolPolicy(name string, policy *ServerPolicy) {
+	if policy == nil || !isDiscordMCPServer(name, policy.UpstreamURL) {
+		return
+	}
+	if policy.EnabledTools[defaultDeniedDiscordTool] {
+		return
+	}
+	if policy.DisabledTools == nil {
+		policy.DisabledTools = make(map[string]bool)
+	}
+	policy.DisabledTools[defaultDeniedDiscordTool] = true
 }
 
 func addToolStrings(set map[string]bool, raw any) {

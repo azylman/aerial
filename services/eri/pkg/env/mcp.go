@@ -125,6 +125,7 @@ func ResolveDiscordMCPServers(cfg *config.Config) map[string]ResolvedMCPServer {
 			DisabledTools:         extractToolSet(entry, "disabledTools", "disabled_tools"),
 			ApprovalRequiredTools: extractToolSet(entry, "requireApprovalTools", "require_approval_tools"),
 		}
+		applyDefaultServerToolPolicy(name, &policy)
 		resolved[name] = ResolvedMCPServer{
 			Name:      name,
 			ServerURL: serverURL,

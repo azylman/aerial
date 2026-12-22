@@ -589,3 +589,118 @@ func TestResolveDiscordMCPServers(t *testing.T) {
 	assert.False(t, ha.Policy.RequiresApproval("turn_off"))
 	assert.False(t, ha.Policy.RequiresApproval(""))
 }
+
+func TestDefaultDenyDiscordSend(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name            string
+		serverName      string
+		entryJSON       string
+		wantAllowSend   bool
+		wantAllowSearch bool
+		wantDisabled    bool
+	}{
+		{
+			name:            "discord server without enabledTools denies discord_send and allows search",
+			serverName:      "discord",
+			entryJSON:       `{"url":"http://chat.example.internal/mcp","type":"http"}`,
+			wantAllowSend:   false,
+			wantAllowSearch: true,
+			wantDisabled:    true,
+		},
+		{
+			name:            "custom server name with discord-mcp host without enabledTools denies discord_send",
+			serverName:      "community",
+			entryJSON:       `{"url":"http://discord-mcp.aerial/mcp","type":"http"}`,
+			wantAllowSend:   false,
+			wantAllowSearch: true,
+			wantDisabled:    true,
+		},
+		{
+			name:            "custom server name with bare discord-mcp host and port denies discord_send",
+			serverName:      "community",
+			entryJSON:       `{"url":"http://discord-mcp:4001/mcp","type":"http"}`,
+			wantAllowSend:   false,
+			wantAllowSearch: true,
+			wantDisabled:    true,
+		},
+		{
+			name:            "discord server with explicit discord_send in enabledTools allows discord_send",
+			serverName:      "discord",
+			entryJSON:       `{"url":"http://discord-mcp.aerial/mcp","type":"http","enabledTools":["discord_send","discord_search_messages"]}`,
+			wantAllowSend:   true,
+			wantAllowSearch: true,
+			wantDisabled:    false,
+		},
+		{
+			name:            "discord server explicitly disabling discord_send even when enabled stays denied",
+			serverName:      "discord",
+			entryJSON:       `{"url":"http://discord-mcp.aerial/mcp","type":"http","enabledTools":["discord_send"],"disabledTools":["discord_send"]}`,
+			wantAllowSend:   false,
+			wantAllowSearch: false,
+			wantDisabled:    true,
+		},
+		{
+			name:            "non-discord server is unaffected",
+			serverName:      "docket",
+			entryJSON:       `{"url":"http://docket-mcp.aerial/mcp","type":"http"}`,
+			wantAllowSend:   true,
+			wantAllowSearch: true,
+			wantDisabled:    false,
+		},
+		{
+			name:            "non-discord server with discord-mcp prefix in hostname is unaffected",
+			serverName:      "other",
+			entryJSON:       `{"url":"http://discord-mcp-proxy.example.com/mcp","type":"http"}`,
+			wantAllowSend:   true,
+			wantAllowSearch: true,
+			wantDisabled:    false,
+		},
+		{
+			name:            "non-discord server with invalid url is unaffected",
+			serverName:      "broken",
+			entryJSON:       `{"url":"://bad-url","type":"http"}`,
+			wantAllowSend:   true,
+			wantAllowSearch: true,
+			wantDisabled:    false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var entry map[string]any
+			require.NoError(t, json.Unmarshal([]byte(tc.entryJSON), &entry))
+
+			routes := NewMCPProxyRoutes("8080")
+			routes.rewrite(TargetDiscord, map[string]any{tc.serverName: entry})
+			proxyPolicy, ok := routes.Policy(string(TargetDiscord), tc.serverName)
+			require.True(t, ok, "proxy policy missing for %q", tc.serverName)
+			assert.Equal(t, tc.wantAllowSend, proxyPolicy.AllowsTool("discord_send"), "proxy AllowsTool(discord_send)")
+			assert.Equal(t, tc.wantAllowSearch, proxyPolicy.AllowsTool("discord_search_messages"), "proxy AllowsTool(discord_search_messages)")
+			assert.Equal(t, tc.wantDisabled, proxyPolicy.DisabledTools["discord_send"], "proxy DisabledTools[discord_send]")
+
+			cfg := config.NewFromData(&config.ConfigData{
+				McpServers: config.TargetMcpConfig{
+					Discord: map[string]json.RawMessage{
+						tc.serverName: json.RawMessage(tc.entryJSON),
+					},
+				},
+			})
+			resolved := ResolveDiscordMCPServers(cfg)
+			srv, ok := resolved[tc.serverName]
+			require.True(t, ok, "resolved server missing for %q", tc.serverName)
+			assert.Equal(t, tc.wantAllowSend, srv.Policy.AllowsTool("discord_send"), "resolved AllowsTool(discord_send)")
+			assert.Equal(t, tc.wantAllowSearch, srv.Policy.AllowsTool("discord_search_messages"), "resolved AllowsTool(discord_search_messages)")
+			assert.Equal(t, tc.wantDisabled, srv.Policy.DisabledTools["discord_send"], "resolved DisabledTools[discord_send]")
+		})
+	}
+}
+
+func TestApplyDefaultServerToolPolicy_NilPolicy(t *testing.T) {
+	t.Parallel()
+	assert.NotPanics(t, func() {
+		applyDefaultServerToolPolicy("discord", nil)
+	})
+}
