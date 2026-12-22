@@ -1,6 +1,7 @@
 package server
 
 import (
+	"compress/gzip"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -9,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -573,4 +576,288 @@ func TestVanadisHTTPClientAuthorization(t *testing.T) {
 			require.Equal(t, tc.wantAuth, string(body), "Authorization")
 		})
 	}
+}
+
+func readGzipBody(t *testing.T, rr *httptest.ResponseRecorder) string {
+	t.Helper()
+	gr, err := gzip.NewReader(rr.Body)
+	require.NoError(t, err)
+	defer gr.Close()
+	data, err := io.ReadAll(gr)
+	require.NoError(t, err)
+	return strings.TrimSpace(string(data))
+}
+
+func TestNormalizeFactsAgentFilter(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{name: "empty", raw: "", want: ""},
+		{name: "whitespace", raw: "   ", want: ""},
+		{name: "all lower", raw: "all", want: ""},
+		{name: "all upper", raw: "ALL", want: ""},
+		{name: "all trimmed", raw: "  all  ", want: ""},
+		{name: "mixed case slug", raw: "Aerial", want: "aerial"},
+		{name: "trimmed slug with symbols", raw: "  Agent-Alpha! ", want: "agent-alpha"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, normalizeFactsAgentFilter(tc.raw))
+		})
+	}
+}
+
+func TestFactsHandler_CacheHitKeysGzipAndTTLExpiry(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int64
+	var version atomic.Int64
+	version.Store(1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		v := version.Load()
+		resp := fmt.Sprintf(`{"facts":[{"id":%d,"fact_text":"v%d:%s","reinforce_count":1,"created_at":"2026-01-01T03:04:05Z","agent":"aerial"},{"id":%d,"fact_text":"alpha:%d","reinforce_count":1,"created_at":"2026-01-01T03:04:05Z","agent":"agent-alpha"}],"total":2,"limit":0,"offset":0}`,
+			v, v, r.URL.RawQuery, v+100, v)
+		_, _ = io.WriteString(w, resp)
+	}))
+	t.Cleanup(srv.Close)
+
+	var clockMu sync.Mutex
+	curNow := time.Date(2026, 12, 22, 15, 0, 0, 0, time.UTC)
+	cache := newFactsResponseCache(func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return curNow
+	})
+	handler := factsHandlerWithCache(testClients.brain, srv.URL, cache)
+
+	doGet := func(target, acceptEncoding string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, target, http.NoBody)
+		if acceptEncoding != "" {
+			req.Header.Set("Accept-Encoding", acceptEncoding)
+		}
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		return rr
+	}
+
+	assertFactsHeaders := func(rr *httptest.ResponseRecorder, wantGzip bool) {
+		assert.Equal(t, http.StatusOK, rr.Code)
+		assert.Equal(t, "application/json; charset=utf-8", rr.Header().Get("Content-Type"))
+		assert.Equal(t, "no-cache, no-store, must-revalidate", rr.Header().Get("Cache-Control"))
+		assert.Equal(t, "Accept-Encoding", rr.Header().Get("Vary"))
+		if wantGzip {
+			assert.Equal(t, "gzip", rr.Header().Get("Content-Encoding"))
+		} else {
+			assert.Empty(t, rr.Header().Get("Content-Encoding"))
+		}
+	}
+
+	// First request (uncompressed) misses cache and hits upstream.
+	rr1 := doGet("/api/facts", "")
+	assertFactsHeaders(rr1, false)
+	assert.Contains(t, rr1.Body.String(), `"fact_text":"v1:"`)
+	require.Equal(t, int64(1), hits.Load())
+
+	// Second request within TTL requesting gzip serves pre-gzipped body with zero upstream hits.
+	clockMu.Lock()
+	curNow = curNow.Add(defaultFactsCacheTTL - time.Millisecond)
+	clockMu.Unlock()
+	rr2 := doGet("/api/facts", "gzip, deflate")
+	assertFactsHeaders(rr2, true)
+	assert.Equal(t, strings.TrimSpace(rr1.Body.String()), readGzipBody(t, rr2))
+	require.Equal(t, int64(1), hits.Load())
+
+	// Equivalent "all" agent filter reuses the unfiltered cache entry.
+	rrAll := doGet("/api/facts?agent=ALL", "")
+	assertFactsHeaders(rrAll, false)
+	assert.Equal(t, rr1.Body.String(), rrAll.Body.String())
+	require.Equal(t, int64(1), hits.Load())
+
+	// limit=1 uses a separate cache key from full facts and caches independently.
+	rrLimit1 := doGet("/api/facts?limit=1", "")
+	assertFactsHeaders(rrLimit1, false)
+	assert.Contains(t, rrLimit1.Body.String(), `"fact_text":"v1:limit=1"`)
+	require.Equal(t, int64(2), hits.Load())
+	rrLimit1Hit := doGet("/api/facts?limit=1", "gzip")
+	assertFactsHeaders(rrLimit1Hit, true)
+	assert.Contains(t, readGzipBody(t, rrLimit1Hit), `"fact_text":"v1:limit=1"`)
+	require.Equal(t, int64(2), hits.Load())
+
+	// Per-agent filters use separate cache keys and preserve filtered facts.
+	rrAerial := doGet("/api/facts?agent=aerial", "")
+	assertFactsHeaders(rrAerial, false)
+	assert.Contains(t, rrAerial.Body.String(), `"fact_text":"v1:agent=aerial"`)
+	assert.NotContains(t, rrAerial.Body.String(), `"alpha:1"`)
+	require.Equal(t, int64(3), hits.Load())
+
+	rrAlpha := doGet("/api/facts?agent=agent-alpha", "")
+	assertFactsHeaders(rrAlpha, false)
+	assert.Contains(t, rrAlpha.Body.String(), `"alpha:1"`)
+	assert.NotContains(t, rrAlpha.Body.String(), `"fact_text":"v1:agent=agent-alpha"`)
+	require.Equal(t, int64(4), hits.Load())
+
+	// Advancing past TTL refreshes /api/facts from upstream.
+	version.Store(2)
+	clockMu.Lock()
+	curNow = curNow.Add(time.Millisecond)
+	clockMu.Unlock()
+	rrRefreshed := doGet("/api/facts", "")
+	assertFactsHeaders(rrRefreshed, false)
+	assert.Contains(t, rrRefreshed.Body.String(), `"fact_text":"v2:"`)
+	require.Equal(t, int64(5), hits.Load())
+
+	// reset() drops cached entries so the next request fetches upstream again.
+	version.Store(3)
+	cache.reset()
+	rrAfterReset := doGet("/api/facts", "")
+	assertFactsHeaders(rrAfterReset, false)
+	assert.Contains(t, rrAfterReset.Body.String(), `"fact_text":"v3:"`)
+	require.Equal(t, int64(6), hits.Load())
+}
+
+func TestFactsHandler_SharedCacheAcrossMuxPrefixes(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"facts":[{"id":1,"fact_text":"shared","reinforce_count":1,"created_at":"2026-01-01T03:04:05Z","agent":"aerial"}],"total":1,"limit":0,"offset":0}`)
+	}))
+	t.Cleanup(srv.Close)
+
+	mux := SetupConsoleMux(ConsoleConfig{BrainURL: srv.URL, TokenPath: testSATokenPath}, nil)
+
+	rr1 := httptest.NewRecorder()
+	mux.ServeHTTP(rr1, httptest.NewRequest(http.MethodGet, "/api/facts?q=shared-prefix-key", http.NoBody))
+	require.Equal(t, http.StatusOK, rr1.Code)
+
+	rr2 := httptest.NewRecorder()
+	mux.ServeHTTP(rr2, httptest.NewRequest(http.MethodGet, "/console/api/facts?q=shared-prefix-key", http.NoBody))
+	require.Equal(t, http.StatusOK, rr2.Code)
+
+	assert.Equal(t, rr1.Body.String(), rr2.Body.String())
+	assert.Equal(t, int64(1), hits.Load())
+}
+
+func TestFactsHandler_DoesNotCacheErrors(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int64
+	var mode atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		switch mode.Load() {
+		case 0:
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"error":"boom"}`))
+		case 1:
+			_, _ = w.Write([]byte(`{invalid-json`))
+		default:
+			_, _ = w.Write([]byte(`{"facts":[{"id":9,"fact_text":"recovered","reinforce_count":1,"created_at":"2026-01-01T03:04:05Z"}],"total":1,"limit":0,"offset":0}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	cache := newFactsResponseCache(nil)
+	handler := factsHandlerWithCache(testClients.brain, srv.URL, cache)
+
+	doGet := func() *httptest.ResponseRecorder {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/facts", http.NoBody))
+		return rr
+	}
+
+	// Upstream 500 is never cached.
+	assert.Equal(t, http.StatusInternalServerError, doGet().Code)
+	assert.Equal(t, http.StatusInternalServerError, doGet().Code)
+	require.Equal(t, int64(2), hits.Load())
+
+	// Upstream 502 (invalid JSON) is never cached.
+	mode.Store(1)
+	assert.Equal(t, http.StatusBadGateway, doGet().Code)
+	assert.Equal(t, http.StatusBadGateway, doGet().Code)
+	require.Equal(t, int64(4), hits.Load())
+
+	// Recovery to 200 OK succeeds and caches.
+	mode.Store(2)
+	rrOK := doGet()
+	assert.Equal(t, http.StatusOK, rrOK.Code)
+	assert.Contains(t, rrOK.Body.String(), `"recovered"`)
+	assert.Equal(t, http.StatusOK, doGet().Code)
+	assert.Equal(t, int64(5), hits.Load())
+
+	// Degraded/unreachable response is never cached.
+	deadHandler := factsHandlerWithCache(testClients.brain, downServerURL(t), newFactsResponseCache(nil))
+	for range 2 {
+		rr := httptest.NewRecorder()
+		deadHandler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/facts", http.NoBody))
+		assert.Equal(t, http.StatusServiceUnavailable, rr.Code)
+		assert.Contains(t, rr.Body.String(), `"status":"degraded"`)
+	}
+}
+
+func TestFactsResponseCache_BoundedEvictionAndConcurrency(t *testing.T) {
+	t.Parallel()
+	curNow := time.Date(2026, 12, 22, 15, 0, 0, 0, time.UTC)
+	cache := newFactsResponseCache(func() time.Time { return curNow })
+	cache.maxEntries = 3
+
+	k1 := factsCacheKey{targetURL: "http://brain/facts?q=1"}
+	k2 := factsCacheKey{targetURL: "http://brain/facts?q=2"}
+	k3 := factsCacheKey{targetURL: "http://brain/facts?q=3"}
+	k4 := factsCacheKey{targetURL: "http://brain/facts?q=4"}
+	k5 := factsCacheKey{targetURL: "http://brain/facts?q=5"}
+
+	cache.set(k1, factsCacheEntry{rawJSON: []byte(`{"v":1}`)})
+	curNow = curNow.Add(time.Second)
+	cache.set(k2, factsCacheEntry{rawJSON: []byte(`{"v":2}`)})
+	curNow = curNow.Add(time.Second)
+	cache.set(k3, factsCacheEntry{rawJSON: []byte(`{"v":3}`)})
+	require.Len(t, cache.entries, 3)
+
+	// Updating an existing key keeps capacity at 3 without evicting live keys.
+	cache.set(k2, factsCacheEntry{rawJSON: []byte(`{"v":22}`)})
+	require.Len(t, cache.entries, 3)
+	entry2, ok := cache.get(k2)
+	require.True(t, ok)
+	assert.Equal(t, `{"v":22}`, string(entry2.rawJSON))
+
+	// Inserting a 4th live key evicts the oldest entry (k1).
+	curNow = curNow.Add(time.Second)
+	cache.set(k4, factsCacheEntry{rawJSON: []byte(`{"v":4}`)})
+	require.Len(t, cache.entries, 3)
+	_, ok = cache.get(k1)
+	assert.False(t, ok)
+	_, ok = cache.get(k4)
+	assert.True(t, ok)
+
+	// Advancing past TTL causes expired entries to be purged on insert.
+	curNow = curNow.Add(defaultFactsCacheTTL)
+	cache.set(k5, factsCacheEntry{rawJSON: []byte(`{"v":5}`)})
+	require.Len(t, cache.entries, 1)
+	_, ok = cache.get(k5)
+	assert.True(t, ok)
+
+	// Concurrent reads and writes remain race-free and bounded.
+	raceCache := newFactsResponseCache(nil)
+	raceCache.maxEntries = 4
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Go(func() {
+			k := factsCacheKey{targetURL: fmt.Sprintf("http://brain/facts?q=%d", i)}
+			for range 20 {
+				raceCache.set(k, factsCacheEntry{rawJSON: []byte(`{}`), gzipJSON: []byte{}})
+				raceCache.get(k)
+			}
+		})
+	}
+	wg.Wait()
+	raceCache.mu.RLock()
+	assert.LessOrEqual(t, len(raceCache.entries), raceCache.maxEntries)
+	raceCache.mu.RUnlock()
 }
