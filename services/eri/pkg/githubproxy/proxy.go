@@ -23,12 +23,14 @@ import (
 	"github.com/azylman/aerial/services/eri/pkg/config"
 )
 
-// Route prefixes served by the proxy.
+// Route prefixes and paths served by the proxy.
 const (
 	APIPrefix       = "/internal/github-api/"
 	GitPrefix       = "/internal/github-git/"
 	GHCRTokenPrefix = "/internal/github-ghcr-token"
 	MCPPrefix       = "/internal/github-mcp"
+	ForkPath        = "/internal/github-fork"
+	ForkPRPath      = "/internal/github-fork-pr"
 )
 
 const (

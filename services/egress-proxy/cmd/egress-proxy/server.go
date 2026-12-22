@@ -355,6 +355,8 @@ func newProxyMuxWithOAuth(appCfg *config.Config, getenv func(string) string, oau
 	mux.Handle(githubproxy.GHCRTokenPrefix+"/", githubproxy.GHCRTokenHandler(appCfg))
 	mux.Handle(githubproxy.MCPPrefix, githubproxy.MCPHandlerWithTokenSource(appCfg, tokenSrc))
 	mux.Handle(githubproxy.MCPPrefix+"/", githubproxy.MCPHandlerWithTokenSource(appCfg, tokenSrc))
+	mux.Handle("POST "+githubproxy.ForkPath, githubproxy.ForkHandler(appCfg))
+	mux.Handle("POST "+githubproxy.ForkPRPath, githubproxy.ForkPRHandler(appCfg))
 	mux.Handle("POST "+egressscan.Path, egressscan.Handler(appCfg, getenv))
 	mux.Handle("POST "+RedactPath, RedactHandler())
 	if oauthState != nil {
