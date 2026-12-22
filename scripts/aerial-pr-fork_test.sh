@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 SCRIPT="$(dirname "$0")/aerial-pr.sh"; tmp_dir=$(mktemp -d); trap 'rm -rf "$tmp_dir"' EXIT
-eq() { [ "$2" = "$3" ] || { echo "FAIL $1: got=[$2] want=[$3]" >&2; exit 1; }; }; has_ref() { git -C "$1" rev-parse --verify -q "refs/heads/$2" >/dev/null; }
+eq() { [ "$2" = "$3" ] || { echo "FAIL $1: got=[$2] want=[$3]" >&2; exit 1; }; }; has_ref() { git -C "$1" rev-parse --verify -q "refs/heads/$2" >/dev/null; }; not() { if "$@"; then echo "FAIL expected failure: $*" >&2; exit 1; fi; }
 setup() {
   local d="$1"; mkdir -p "$d/bin" "$d/repos" "$d/scratch" "$d/cfg/services/vanadis"
   printf 'github_owner: acme\n' > "$d/cfg/services/vanadis/vanadis.yaml"
@@ -52,7 +52,7 @@ eq "t2 status" "$(echo "$sub" | jq -r .status)" "submitted"; eq "t2 pr" "$(echo 
 eq "t2 repo" "$(echo "$sub" | jq -r .repo)" "demo"; eq "t2 turn" "$(echo "$sub" | jq -r .turn_action)" "end_turn"
 has_ref "$t/repos/acme/demo.git" "$br" || { echo "FAIL t2 push" >&2; exit 1; }
 grep -Fq "POST http://proxy.test/internal/github-api/repos/acme/demo/pulls " "$t/curl.log"
-! grep -Fq "/internal/github-fork" "$t/curl.log"
+not grep -Fq "/internal/github-fork" "$t/curl.log"
 # 3. Cross-repo fork submit creates fork, pushes to returned fork_owner, opens fork PR, never pushes upstream.
 t="$tmp_dir/t3"; prep_case "$t" upstream cool-lib bot-fork; enc_br=$(jq -rn --arg b "$br" '$b|@uri')
 printf 'fix\n' >> "$sd/README.md"; printf 'Fork body\n' > "$sd/PR_DESCRIPTION.md"
@@ -61,7 +61,7 @@ eq "t3 status" "$(echo "$sub" | jq -r .status)" "submitted"; eq "t3 pr" "$(echo 
 eq "t3 url" "$(echo "$sub" | jq -r .pr_url)" "https://github.com/upstream/cool-lib/pull/77"
 eq "t3 repo" "$(echo "$sub" | jq -r .repo)" "cool-lib"; eq "t3 async" "$(echo "$sub" | jq -r .async)" "true"
 eq "t3 turn" "$(echo "$sub" | jq -r .turn_action)" "end_turn"; [ -n "$(echo "$sub" | jq -r .commit_sha)" ]
-! has_ref "$t/repos/upstream/cool-lib.git" "$br"
+not has_ref "$t/repos/upstream/cool-lib.git" "$br"
 has_ref "$t/repos/bot-fork/cool-lib.git" "$br" || { echo "FAIL t3 fork push" >&2; exit 1; }
 fk_req=$(awk '/^POST http:\/\/proxy\.test\/internal\/github-fork /{sub(/^[^ ]+ [^ ]+ /,""); print}' "$t/curl.log")
 eq "t3 fk owner" "$(echo "$fk_req" | jq -r .owner)" "upstream"; eq "t3 fk repo" "$(echo "$fk_req" | jq -r .repo)" "cool-lib"
@@ -70,7 +70,7 @@ pr_req=$(awk '/^POST http:\/\/proxy\.test\/internal\/github-fork-pr /{sub(/^[^ ]
 eq "t3 pr owner" "$(echo "$pr_req" | jq -r .owner)" "upstream"; eq "t3 pr repo" "$(echo "$pr_req" | jq -r .repo)" "cool-lib"
 eq "t3 pr head" "$(echo "$pr_req" | jq -r .head_branch)" "$br"; eq "t3 pr base" "$(echo "$pr_req" | jq -r .base)" "main"
 eq "t3 pr title" "$(echo "$pr_req" | jq -r .title)" "fix: upstream bug"; eq "t3 pr body" "$(echo "$pr_req" | jq -r .body)" "Fork body"
-! grep -Fq "/internal/github-api/repos/upstream/cool-lib/pulls " "$t/curl.log"
+not grep -Fq "/internal/github-api/repos/upstream/cool-lib/pulls " "$t/curl.log"
 # 4. Omitted fork_owner falls back to FORK_OWNER even with explicit --repo.
 t="$tmp_dir/t4"; prep_case "$t" upstream cool-lib acme
 printf 'fb\n' >> "$sd/README.md"; printf 'FB\n' > "$sd/PR_DESCRIPTION.md"
@@ -81,20 +81,20 @@ has_ref "$t/repos/acme/cool-lib.git" "$br" || { echo "FAIL t4 fallback push" >&2
 t="$tmp_dir/t5"; prep_case "$t" upstream cool-lib bot-fork
 printf 'u\n' >> "$sd/README.md"; printf 'U\n' > "$sd/PR_DESCRIPTION.md"
 sub=$(MOCK_EXISTING_PR='[{"number":88,"html_url":"https://github.com/upstream/cool-lib/pull/88","title":"e","body":"e"}]' run_pr "$t" submit "$sd" "fix: u")
-eq "t5 pr" "$(echo "$sub" | jq -r .pr_number)" "88"; ! grep -Fq "/internal/github-fork-pr" "$t/curl.log"
+eq "t5 pr" "$(echo "$sub" | jq -r .pr_number)" "88"; not grep -Fq "/internal/github-fork-pr" "$t/curl.log"
 # 6. Non-2xx on /internal/github-fork aborts before push or PR creation.
 t="$tmp_dir/t6"; prep_case "$t" upstream cool-lib bot-fork
 printf 'b\n' >> "$sd/README.md"; printf 'B\n' > "$sd/PR_DESCRIPTION.md"
-! err=$(MOCK_FORK_CODE=403 MOCK_FORK_BODY='{"error":"private repo"}' run_pr "$t" submit "$sd" "fix: b" 2>&1)
-grep -Fq "HTTP 403" <<< "$err"; ! has_ref "$t/repos/bot-fork/cool-lib.git" "$br"; ! grep -Fq "/internal/github-fork-pr" "$t/curl.log"
+if err=$(MOCK_FORK_CODE=403 MOCK_FORK_BODY='{"error":"private repo"}' run_pr "$t" submit "$sd" "fix: b" 2>&1); then echo "FAIL t6: expected fork error" >&2; exit 1; fi
+grep -Fq "HTTP 403" <<< "$err"; not has_ref "$t/repos/bot-fork/cool-lib.git" "$br"; not grep -Fq "/internal/github-fork-pr" "$t/curl.log"
 # 7. Non-2xx on /internal/github-fork-pr surfaces status and body.
 t="$tmp_dir/t7"; prep_case "$t" upstream cool-lib bot-fork
 printf 's\n' >> "$sd/README.md"; printf 'S\n' > "$sd/PR_DESCRIPTION.md"
-! err=$(MOCK_FORK_PR_CODE=403 MOCK_FORK_PR_BODY='{"error":"secret detected"}' run_pr "$t" submit "$sd" "fix: s" 2>&1)
+if err=$(MOCK_FORK_PR_CODE=403 MOCK_FORK_PR_BODY='{"error":"secret detected"}' run_pr "$t" submit "$sd" "fix: s" 2>&1); then echo "FAIL t7: expected fork-pr error" >&2; exit 1; fi
 grep -Fq "HTTP 403" <<< "$err"; grep -Fq "secret detected" <<< "$err"
 # 8. Case-insensitive owner match stays same-repo; 9. no_changes skips fork creation.
 t="$tmp_dir/t8"; prep_case "$t" Acme demo; printf 'c\n' >> "$sd/README.md"; printf 'C\n' > "$sd/PR_DESCRIPTION.md"
-eq "t8 status" "$(run_pr "$t" submit "$sd" "fix: c" | jq -r .status)" "submitted"; ! grep -Fq "/internal/github-fork" "$t/curl.log"
+eq "t8 status" "$(run_pr "$t" submit "$sd" "fix: c" | jq -r .status)" "submitted"; not grep -Fq "/internal/github-fork" "$t/curl.log"
 t="$tmp_dir/t9"; prep_case "$t" upstream cool-lib; printf 'Empty\n' > "$sd/PR_DESCRIPTION.md"
 eq "t9 status" "$(run_pr "$t" submit "$sd" "chore: noop" | jq -r .status)" "no_changes"
 if [ -f "$t/curl.log" ] && grep -Fq "/internal/github-fork" "$t/curl.log"; then exit 1; fi
