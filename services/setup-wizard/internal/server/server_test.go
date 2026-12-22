@@ -98,8 +98,12 @@ type fakeK8s struct {
 	funnelErr                                                                  error
 	funnelHealthErr                                                            error
 	googleMCPStatusErr                                                         error
-	forceSyncErr, restartRestateErr                                            error
+	forceSyncErr, restartRestateErr, esStatusErr                               error
+	esStatusMissing                                                            bool
+	esStatuses                                                                 []k8sboot.ExternalSecretStatus
+	esStatusCalls                                                              int
 	forceSyncCalls, restartRestateCalls                                        [][2]string
+	forceSyncEvents                                                            []string
 	reconcileFluxErr                                                           error
 	reconcileFluxCalls                                                         []string
 	prepullErr                                                                 error
@@ -150,14 +154,6 @@ func (f *fakeK8s) ApplyFluxGitRepository(_ context.Context, repoURL, _ string) e
 	}
 	f.fluxRepo = repoURL
 	return nil
-}
-
-func (f *fakeK8s) ForceSyncExternalSecret(_ context.Context, namespace, name string) error {
-	f.forceSyncCalls = append(f.forceSyncCalls, [2]string{namespace, name})
-	if f.forceSyncErr != nil {
-		return f.forceSyncErr
-	}
-	return f.err
 }
 
 type fakeGitHubApp struct {

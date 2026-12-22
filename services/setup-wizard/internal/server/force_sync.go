@@ -4,6 +4,11 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"time"
+
+	"github.com/samber/oops"
+
+	"github.com/azylman/aerial/services/setup-wizard/internal/k8sboot"
 )
 
 const (
@@ -11,6 +16,8 @@ const (
 	githubAppPrivateKeyKey         = "GITHUB_APP_PRIVATE_KEY"
 	synapseExternalSecret          = "synapse-secret"
 	sharedExternalSecret           = "shared-secrets"
+	externalSecretSyncWaitTimeout  = 10 * time.Second
+	externalSecretSyncPollInterval = 250 * time.Millisecond
 )
 
 // secretKeyExternalSecrets maps Infisical secret keys to the ExternalSecrets in
@@ -57,8 +64,10 @@ var externalSecretRestateDeployments = map[string][]string{
 
 // forceSyncExternalSecrets triggers best-effort ForceSyncExternalSecret calls in
 // namespace default for each unique, non-empty ExternalSecret name in order.
-// For ExternalSecrets backing RestateDeployments, it triggers a rolling restart
-// immediately after a successful sync so newly updated env secrets take effect.
+// For ExternalSecrets backing RestateDeployments, it records the pre-sync
+// status, waits until External Secrets Operator refreshes the Secret past that
+// baseline (within a bounded timeout), and then triggers a rolling restart so
+// newly updated env secrets take effect without racing the Secret update.
 func (s *Server) forceSyncExternalSecrets(ctx context.Context, names ...string) {
 	if s.deps.K8s == nil || len(names) == 0 {
 		return
@@ -73,6 +82,27 @@ func (s *Server) forceSyncExternalSecrets(ctx context.Context, names ...string) 
 			continue
 		}
 		seen[name] = struct{}{}
+
+		restateTargets := externalSecretRestateDeployments[name]
+		var (
+			baseline    k8sboot.ExternalSecretStatus
+			hasBaseline bool
+		)
+		if len(restateTargets) > 0 {
+			var baselineErr error
+			baseline, _, baselineErr = s.deps.K8s.GetExternalSecretStatus(ctx, defaultExternalSecretNamespace, name)
+			if baselineErr != nil {
+				slog.WarnContext(ctx, "read external secret baseline status failed",
+					"namespace", defaultExternalSecretNamespace,
+					"external_secret", name,
+					"error", baselineErr,
+				)
+			} else {
+				hasBaseline = true
+			}
+		}
+
+		syncRequestedAt := time.Now().UTC()
 		if syncErr := s.deps.K8s.ForceSyncExternalSecret(ctx, defaultExternalSecretNamespace, name); syncErr != nil {
 			slog.WarnContext(ctx, "force-sync external secret failed",
 				"namespace", defaultExternalSecretNamespace,
@@ -81,7 +111,18 @@ func (s *Server) forceSyncExternalSecrets(ctx context.Context, names ...string) 
 			)
 			continue
 		}
-		for _, rd := range externalSecretRestateDeployments[name] {
+		if len(restateTargets) == 0 {
+			continue
+		}
+		if waitErr := s.waitForExternalSecretRefresh(ctx, defaultExternalSecretNamespace, name, baseline, hasBaseline, syncRequestedAt, externalSecretSyncWaitTimeout, externalSecretSyncPollInterval); waitErr != nil {
+			slog.WarnContext(ctx, "external secret refresh wait failed; skipping restatedeployment restart",
+				"namespace", defaultExternalSecretNamespace,
+				"external_secret", name,
+				"error", waitErr,
+			)
+			continue
+		}
+		for _, rd := range restateTargets {
 			if restartErr := s.deps.K8s.RestartRestateDeployment(ctx, defaultExternalSecretNamespace, rd); restartErr != nil {
 				slog.WarnContext(ctx, "restart restatedeployment after external secret sync failed",
 					"namespace", defaultExternalSecretNamespace,
@@ -89,6 +130,61 @@ func (s *Server) forceSyncExternalSecrets(ctx context.Context, names ...string) 
 					"restatedeployment", rd,
 					"error", restartErr,
 				)
+			}
+		}
+	}
+}
+
+func externalSecretRefreshed(baseline k8sboot.ExternalSecretStatus, hasBaseline bool, cur k8sboot.ExternalSecretStatus, syncRequestedAt time.Time) bool {
+	if !cur.Ready || cur.RefreshTime.IsZero() {
+		return false
+	}
+	if !hasBaseline {
+		return !cur.RefreshTime.Before(syncRequestedAt.Truncate(time.Second))
+	}
+	if cur.RefreshTime.After(baseline.RefreshTime) {
+		return true
+	}
+	return baseline.SyncedResourceVersion != "" &&
+		cur.SyncedResourceVersion != "" &&
+		cur.SyncedResourceVersion != baseline.SyncedResourceVersion
+}
+
+func (s *Server) waitForExternalSecretRefresh(
+	ctx context.Context,
+	namespace, name string,
+	baseline k8sboot.ExternalSecretStatus,
+	hasBaseline bool,
+	syncRequestedAt time.Time,
+	timeout, interval time.Duration,
+) error {
+	waitCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	var lastErr error
+	for {
+		select {
+		case <-waitCtx.Done():
+			if lastErr != nil {
+				return oops.In(errDomain).With("external_secret", name).Wrapf(lastErr, "timed out waiting for externalsecret %s refresh", name)
+			}
+			return oops.In(errDomain).With("external_secret", name).Wrapf(waitCtx.Err(), "wait for externalsecret %s refresh", name)
+		case <-ticker.C:
+			cur, found, err := s.deps.K8s.GetExternalSecretStatus(waitCtx, namespace, name)
+			if err != nil {
+				lastErr = err
+				continue
+			}
+			if !found {
+				lastErr = oops.In(errDomain).With("external_secret", name).Errorf("externalsecret %s not found", name)
+				continue
+			}
+			lastErr = nil
+			if externalSecretRefreshed(baseline, hasBaseline, cur, syncRequestedAt) {
+				return nil
 			}
 		}
 	}
