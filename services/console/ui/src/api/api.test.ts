@@ -6,6 +6,7 @@ import {
   fetchBuilds,
   fetchEntityGraph,
   fetchFacts,
+  fetchFactsCount,
   fetchScheduleRuns,
   fetchSchedules,
   fetchStatus,
@@ -34,13 +35,14 @@ afterEach(() => {
 
 const OK_BODY = '{"status":"ok"}';
 
-const FETCHERS = { fetchStatus, fetchFacts, fetchSchedules, fetchScheduleRuns, fetchBuilds } as const;
+const FETCHERS = { fetchStatus, fetchFacts, fetchFactsCount, fetchSchedules, fetchScheduleRuns, fetchBuilds } as const;
 
 describe('typed fetchers', () => {
   it.each([
     { name: 'fetchStatus', fetcher: 'fetchStatus' as const, pathname: '/console/next/', wantURL: '/console/api/status' },
     { name: 'fetchStatus at root', fetcher: 'fetchStatus' as const, pathname: '/next/', wantURL: '/api/status' },
     { name: 'fetchFacts', fetcher: 'fetchFacts' as const, pathname: '/console/next/', wantURL: '/console/api/facts' },
+    { name: 'fetchFactsCount', fetcher: 'fetchFactsCount' as const, pathname: '/console/next/', wantURL: '/console/api/facts?limit=1' },
     { name: 'fetchSchedules', fetcher: 'fetchSchedules' as const, pathname: '/console/next/', wantURL: '/console/api/schedules' },
     {
       name: 'fetchScheduleRuns',
@@ -51,6 +53,7 @@ describe('typed fetchers', () => {
     { name: 'fetchBuilds', fetcher: 'fetchBuilds' as const, pathname: '/console/next/builds', wantURL: '/console/api/builds' },
     { name: 'fetchStatus with agent', fetcher: 'fetchStatus' as const, pathname: '/console/next/', agent: 'agent-alpha', wantURL: '/console/api/status?agent=agent-alpha' },
     { name: 'fetchFacts with agent', fetcher: 'fetchFacts' as const, pathname: '/console/next/', agent: 'agent-beta', wantURL: '/console/api/facts?agent=agent-beta' },
+    { name: 'fetchFactsCount with agent', fetcher: 'fetchFactsCount' as const, pathname: '/console/next/', agent: 'agent-beta', wantURL: '/console/api/facts?limit=1&agent=agent-beta' },
     { name: 'fetchSchedules with agent', fetcher: 'fetchSchedules' as const, pathname: '/console/next/', agent: 'aerial', wantURL: '/console/api/schedules?agent=aerial' },
     {
       name: 'fetchScheduleRuns with agent',

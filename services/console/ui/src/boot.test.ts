@@ -52,24 +52,24 @@ describe('startBoot', () => {
   it.each<BootRow>([
     {
       tab: 'telemetry',
-      wantRequests: ['/console/api/status', '/console/api/schedules', '/console/api/facts', '/console/api/builds'],
+      wantRequests: ['/console/api/status', '/console/api/schedules', '/console/api/builds', '/console/api/facts?limit=1'],
     },
     {
       tab: 'tasks',
-      wantRequests: ['/console/api/status', '/console/api/schedules', '/console/api/facts', '/console/api/builds'],
+      wantRequests: ['/console/api/status', '/console/api/schedules', '/console/api/builds', '/console/api/facts?limit=1'],
     },
     {
       tab: 'schedules',
       wantRequests: [
         '/console/api/schedules',
-        '/console/api/facts',
         '/console/api/builds',
+        '/console/api/facts?limit=1',
         '/console/api/schedules/runs?limit=50&offset=0',
       ],
     },
-    { tab: 'memory', wantRequests: ['/console/api/schedules', '/console/api/facts', '/console/api/builds'] },
-    { tab: 'builds', wantRequests: ['/console/api/schedules', '/console/api/facts', '/console/api/builds'] },
-    { tab: 'docket', wantRequests: ['/console/api/schedules', '/console/api/facts', '/console/api/builds'] },
+    { tab: 'memory', wantRequests: ['/console/api/schedules', '/console/api/builds', '/console/api/facts'] },
+    { tab: 'builds', wantRequests: ['/console/api/schedules', '/console/api/builds', '/console/api/facts?limit=1'] },
+    { tab: 'docket', wantRequests: ['/console/api/schedules', '/console/api/builds', '/console/api/facts?limit=1'] },
   ])('$tab starts its view chunk and first fetches before any render', async ({ tab, wantRequests }) => {
     const settled = startBoot(tab);
     // Every request and the chunk download are issued synchronously, before React renders.

@@ -35,8 +35,15 @@ export const schedulesBadgeCount = (schedules: SchedulesAPIResponse | null, agen
   return crons + oneShots;
 };
 
-export const memoryBadgeCount = (facts: FactsAPIResponse | null, agent: string = 'all'): number => {
-  if (facts === null) return 0;
+export const memoryBadgeCount = (
+  facts: FactsAPIResponse | null,
+  agent: string = 'all',
+  factsCount: number | null = null,
+): number => {
+  if (facts === null) {
+    if (!agent || agent === 'all') return factsCount ?? 0;
+    return 0;
+  }
   if (!agent || agent === 'all') return facts.total;
   if (!facts.facts || facts.facts.length === 0) return 0;
   return facts.facts.filter((f) => (f.agent || 'aerial') === agent).length;
