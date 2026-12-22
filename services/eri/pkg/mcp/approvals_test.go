@@ -108,6 +108,9 @@ func TestApprovalsMCPHandler_ProtocolMethods(t *testing.T) {
 		assert.Contains(t, body, toolCancelApproval)
 		assert.Contains(t, body, `"output_mode"`)
 		assert.Contains(t, body, `"wake_prompt"`)
+		assert.Contains(t, body, `"delay_seconds"`)
+		assert.Contains(t, body, "pending, scheduled, executing")
+		assert.Contains(t, body, "Cancel a pending or scheduled approval")
 		assert.Contains(t, body, "defaults to 86400s / 24 hours")
 	})
 }
@@ -274,6 +277,143 @@ func TestApprovalsMCPHandler_StageApprovalTTLNormalization(t *testing.T) {
 			}
 			assert.NotContains(t, rec.Body.String(), `"isError":true`)
 			assert.Equal(t, tc.wantTTL, gotReq.TTLSeconds)
+		})
+	}
+}
+
+func TestApprovalsMCPHandler_StageApprovalDelaySeconds(t *testing.T) {
+	t.Parallel()
+	cfg := testApprovalsConfig(t)
+
+	tests := []struct {
+		name      string
+		option    map[string]any
+		wantDelay int
+		wantErr   string
+	}{
+		{
+			name: "omitted_executes_immediately",
+			option: map[string]any{
+				"id":    "go",
+				"label": "Go",
+				"actions": []map[string]any{
+					{"server": "homeassistant", "tool": "turn_on"},
+				},
+			},
+			wantDelay: 0,
+		},
+		{
+			name: "zero_executes_immediately",
+			option: map[string]any{
+				"id":            "go",
+				"label":         "Go",
+				"delay_seconds": 0,
+				"actions": []map[string]any{
+					{"server": "homeassistant", "tool": "turn_on"},
+				},
+			},
+			wantDelay: 0,
+		},
+		{
+			name: "positive_delay_on_action_forwarded",
+			option: map[string]any{
+				"id":            "go",
+				"label":         "Go Later",
+				"delay_seconds": 300,
+				"actions": []map[string]any{
+					{"server": "homeassistant", "tool": "turn_on"},
+				},
+			},
+			wantDelay: 300,
+		},
+		{
+			name: "max_delay_on_wake_prompt_forwarded",
+			option: map[string]any{
+				"id":            "remind",
+				"label":         "Remind Later",
+				"delay_seconds": 604800,
+				"wake_prompt":   "Follow up on this.",
+			},
+			wantDelay: 604800,
+		},
+		{
+			name: "negative_delay_rejected",
+			option: map[string]any{
+				"id":            "go",
+				"label":         "Go",
+				"delay_seconds": -1,
+				"wake_prompt":   "Run later.",
+			},
+			wantErr: "delay_seconds must be between",
+		},
+		{
+			name: "above_max_delay_rejected",
+			option: map[string]any{
+				"id":            "go",
+				"label":         "Go",
+				"delay_seconds": 604801,
+				"wake_prompt":   "Run later.",
+			},
+			wantErr: "delay_seconds must be between",
+		},
+		{
+			name: "dismiss_option_delay_rejected",
+			option: map[string]any{
+				"id":            "dismiss",
+				"label":         "Dismiss",
+				"delay_seconds": 60,
+			},
+			wantErr: "delay_seconds cannot be set",
+		},
+		{
+			name: "whitespace_wake_prompt_delay_rejected",
+			option: map[string]any{
+				"id":            "dismiss",
+				"label":         "Dismiss",
+				"delay_seconds": 60,
+				"wake_prompt":   "   ",
+			},
+			wantErr: "delay_seconds cannot be set",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var gotReq approvals.StageRequest
+			client := &stubApprovalClient{
+				stageFn: func(_ context.Context, approvalID string, req approvals.StageRequest, _ ...string) (approvals.Approval, error) {
+					gotReq = req
+					return approvals.Approval{ID: approvalID, Status: approvals.StatusPending, Options: req.Options}, nil
+				},
+			}
+			h := NewApprovalsMCPHandler(ApprovalsMCPConfig{
+				AgentName:      "aerial",
+				Client:         client,
+				ConfigProvider: func() *config.Config { return cfg },
+			})
+			rec := postApprovalsRPC(t, h, map[string]any{
+				"jsonrpc": "2.0",
+				"id":      1,
+				"method":  "tools/call",
+				"params": map[string]any{
+					"name": toolStageApproval,
+					"arguments": map[string]any{
+						"title":      "Delayed approval test",
+						"channel_id": "1234567890",
+						"options":    []map[string]any{tc.option},
+					},
+				},
+			}, nil)
+			assert.Equal(t, http.StatusOK, rec.Code)
+			if tc.wantErr != "" {
+				assert.Contains(t, rec.Body.String(), `"isError":true`)
+				assert.Contains(t, rec.Body.String(), tc.wantErr)
+				return
+			}
+			assert.NotContains(t, rec.Body.String(), `"isError":true`)
+			require.Len(t, gotReq.Options, 1)
+			assert.Equal(t, tc.wantDelay, gotReq.Options[0].DelaySeconds)
 		})
 	}
 }
