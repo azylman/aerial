@@ -36,6 +36,7 @@ export interface ConsoleState {
   };
   readonly memory: {
     readonly facts: Resource<FactsAPIResponse>;
+    readonly factsCount: number | null;
     readonly graph: Resource<EntityGraphAPIResponse>;
   };
   readonly builds: {
@@ -60,6 +61,7 @@ export interface ConsoleActions {
   readonly setScheduleRuns: (data: ScheduleRunsAPIResponse) => void;
   readonly failScheduleRuns: (error: string) => void;
   readonly setFacts: (data: FactsAPIResponse) => void;
+  readonly setFactsCount: (total: number) => void;
   readonly failFacts: (error: string) => void;
   readonly setEntityGraph: (data: EntityGraphAPIResponse) => void;
   readonly failEntityGraph: (error: string) => void;
@@ -125,7 +127,7 @@ export const useConsoleStore = create<ConsoleStore>()((set) => {
   return {
     status: { cluster: EMPTY_RESOURCE },
     schedules: { list: EMPTY_RESOURCE, runs: EMPTY_RESOURCE },
-    memory: { facts: EMPTY_RESOURCE, graph: EMPTY_RESOURCE },
+    memory: { facts: EMPTY_RESOURCE, factsCount: null, graph: EMPTY_RESOURCE },
     builds: { list: EMPTY_RESOURCE, detail: EMPTY_RESOURCE },
     docket: { list: EMPTY_RESOURCE, search: EMPTY_RESOURCE, detail: EMPTY_RESOURCE },
     drawer: CLOSED_DRAWER,
@@ -138,7 +140,15 @@ export const useConsoleStore = create<ConsoleStore>()((set) => {
     failSchedules: (error) => patchSlice('schedules', 'list', (prev) => fault(prev, error)),
     setScheduleRuns: (data) => patchSlice('schedules', 'runs', (prev) => settle(prev, data)),
     failScheduleRuns: (error) => patchSlice('schedules', 'runs', (prev) => fault(prev, error)),
-    setFacts: (data) => patchSlice('memory', 'facts', (prev) => settle(prev, data)),
+    setFacts: (data) =>
+      set((state) => {
+        const facts = settle(state.memory.facts, data);
+        const factsCount = data.total;
+        if (facts === state.memory.facts && state.memory.factsCount === factsCount) return state;
+        return { memory: { ...state.memory, facts, factsCount } };
+      }),
+    setFactsCount: (total) =>
+      set((state) => (state.memory.factsCount === total ? state : { memory: { ...state.memory, factsCount: total } })),
     failFacts: (error) => patchSlice('memory', 'facts', (prev) => fault(prev, error)),
     setEntityGraph: (data) =>
       patchSlice('memory', 'graph', (prev) => {
