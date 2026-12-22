@@ -1,6 +1,8 @@
 package server
 
 import (
+	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -16,6 +18,7 @@ import (
 
 type StaticAsset struct {
 	Data        []byte
+	GzipData    []byte
 	Hash        string
 	ETag        string
 	ContentType string
@@ -48,8 +51,13 @@ func buildAssetMap(fsys fs.FS) (map[string]StaticAsset, error) {
 		}
 		hash := sha256.Sum256(data)
 		hashStr := hex.EncodeToString(hash[:])
+		var gzData []byte
+		if isCompressibleAsset(name) {
+			gzData = gzipBytes(data)
+		}
 		assets[name] = StaticAsset{
 			Data:        data,
+			GzipData:    gzData,
 			Hash:        hashStr,
 			ETag:        fmt.Sprintf(`"%s"`, hashStr[:16]),
 			ContentType: GetMimeType(name),
@@ -118,7 +126,16 @@ func (ar *AssetRegistry) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("ETag", asset.ETag)
 	w.Header().Set("Content-Type", asset.ContentType)
-	w.Header().Set("Content-Length", strconv.Itoa(len(asset.Data)))
+
+	body := asset.Data
+	if len(asset.GzipData) > 0 {
+		w.Header().Set("Vary", "Accept-Encoding")
+		if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			w.Header().Set("Content-Encoding", "gzip")
+			body = asset.GzipData
+		}
+	}
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 
 	// Check conditional validation (If-None-Match)
 	if MatchesETag(r.Header.Get("If-None-Match"), asset.ETag, asset.Hash) {
@@ -130,7 +147,30 @@ func (ar *AssetRegistry) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodHead {
 		return
 	}
-	httpkit.WriteResponse(w, r, "console", asset.Data)
+	httpkit.WriteResponse(w, r, "console", body)
+}
+
+func isCompressibleAsset(name string) bool {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".js", ".css", ".html", ".svg", ".json", ".webmanifest":
+		return true
+	default:
+		return false
+	}
+}
+
+func gzipBytes(data []byte) []byte {
+	var buf bytes.Buffer
+	gz, err := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+	if err != nil {
+		return nil
+	}
+	_, writeErr := gz.Write(data)
+	closeErr := gz.Close()
+	if writeErr != nil || closeErr != nil || buf.Len() >= len(data) {
+		return nil
+	}
+	return buf.Bytes()
 }
 
 // isClientRoute reports whether a missing path is a console deep link that should receive the
