@@ -17,11 +17,17 @@ import (
 	"github.com/azylman/aerial/mcp/docket-mcp/internal/config"
 )
 
-const defaultTasksCacheTTL = 10 * time.Second
+const defaultTasksCacheTTL = 60 * time.Second
 
 type projectTasksCacheEntry struct {
 	tasks     []config.VikunjaTask
 	fetchedAt time.Time
+}
+
+type tasksFlight struct {
+	done  chan struct{}
+	tasks []config.VikunjaTask
+	err   error
 }
 
 // VikunjaClient provides HTTP interaction with Vikunja REST API.
@@ -35,6 +41,7 @@ type VikunjaClient struct {
 	tasksCacheTTL    time.Duration
 	tasksCache       map[int64]projectTasksCacheEntry
 	tasksCacheGen    uint64
+	tasksInFlight    map[int64]*tasksFlight
 }
 
 // NewVikunjaClient initializes a new Vikunja client.
@@ -49,6 +56,7 @@ func NewVikunjaClient(cfg *config.Config, hc *http.Client) *VikunjaClient {
 		now:              time.Now,
 		tasksCacheTTL:    defaultTasksCacheTTL,
 		tasksCache:       make(map[int64]projectTasksCacheEntry),
+		tasksInFlight:    make(map[int64]*tasksFlight),
 	}
 }
 
@@ -272,12 +280,14 @@ func (c *VikunjaClient) invalidateTasksCache() {
 	defer c.mu.Unlock()
 	c.tasksCacheGen++
 	clear(c.tasksCache)
+	clear(c.tasksInFlight)
 }
 
 // ListProjectTasks fetches every task within a project, page by page, caching
-// results per project for tasksCacheTTL and invalidating on writes. Paging stops
-// only on an empty page or a page that adds no unseen task (a server ignoring the
-// page param), never on a short page, since Vikunja may cap pages below per_page.
+// results per project for tasksCacheTTL, coalescing concurrent misses per
+// project, and invalidating on writes. Paging stops only on an empty page or a
+// page that adds no unseen task (a server ignoring the page param), never on a
+// short page, since Vikunja may cap pages below per_page.
 func (c *VikunjaClient) ListProjectTasks(ctx context.Context, projectID int64) ([]config.VikunjaTask, error) {
 	c.mu.Lock()
 	if entry, ok := c.tasksCache[projectID]; ok && c.now().Sub(entry.fetchedAt) < c.tasksCacheTTL {
@@ -285,9 +295,48 @@ func (c *VikunjaClient) ListProjectTasks(ctx context.Context, projectID int64) (
 		c.mu.Unlock()
 		return cached, nil
 	}
+	if flight, ok := c.tasksInFlight[projectID]; ok {
+		c.mu.Unlock()
+		select {
+		case <-flight.done:
+			if flight.err != nil {
+				return nil, flight.err
+			}
+			return cloneVikunjaTasks(flight.tasks), nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 	gen := c.tasksCacheGen
+	flight := &tasksFlight{done: make(chan struct{})}
+	c.tasksInFlight[projectID] = flight
 	c.mu.Unlock()
 
+	tasks, err := c.fetchProjectTasks(ctx, projectID)
+
+	c.mu.Lock()
+	if err == nil && c.tasksCacheGen == gen {
+		c.tasksCache[projectID] = projectTasksCacheEntry{
+			tasks:     cloneVikunjaTasks(tasks),
+			fetchedAt: c.now(),
+		}
+	}
+	if c.tasksInFlight[projectID] == flight {
+		delete(c.tasksInFlight, projectID)
+	}
+	c.mu.Unlock()
+
+	flight.tasks = tasks
+	flight.err = err
+	close(flight.done)
+
+	if err != nil {
+		return nil, err
+	}
+	return cloneVikunjaTasks(tasks), nil
+}
+
+func (c *VikunjaClient) fetchProjectTasks(ctx context.Context, projectID int64) ([]config.VikunjaTask, error) {
 	var allTasks []config.VikunjaTask
 	seen := make(map[int64]bool)
 	for page := 1; ; page++ {
@@ -306,15 +355,7 @@ func (c *VikunjaClient) ListProjectTasks(ctx context.Context, projectID int64) (
 			added++
 		}
 		if added == 0 {
-			c.mu.Lock()
-			if c.tasksCacheGen == gen {
-				c.tasksCache[projectID] = projectTasksCacheEntry{
-					tasks:     cloneVikunjaTasks(allTasks),
-					fetchedAt: c.now(),
-				}
-			}
-			c.mu.Unlock()
-			return cloneVikunjaTasks(allTasks), nil
+			return allTasks, nil
 		}
 	}
 }
