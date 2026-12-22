@@ -17,6 +17,13 @@ import (
 	"github.com/azylman/aerial/mcp/docket-mcp/internal/config"
 )
 
+const defaultTasksCacheTTL = 10 * time.Second
+
+type projectTasksCacheEntry struct {
+	tasks     []config.VikunjaTask
+	fetchedAt time.Time
+}
+
 // VikunjaClient provides HTTP interaction with Vikunja REST API.
 type VikunjaClient struct {
 	cfg              *config.Config
@@ -24,6 +31,10 @@ type VikunjaClient struct {
 	mu               sync.Mutex
 	token            string
 	defaultProjectID int64
+	now              func() time.Time
+	tasksCacheTTL    time.Duration
+	tasksCache       map[int64]projectTasksCacheEntry
+	tasksCacheGen    uint64
 }
 
 // NewVikunjaClient initializes a new Vikunja client.
@@ -35,6 +46,9 @@ func NewVikunjaClient(cfg *config.Config, hc *http.Client) *VikunjaClient {
 		cfg:              cfg,
 		httpClient:       hc,
 		defaultProjectID: cfg.DefaultProjectID,
+		now:              time.Now,
+		tasksCacheTTL:    defaultTasksCacheTTL,
+		tasksCache:       make(map[int64]projectTasksCacheEntry),
 	}
 }
 
@@ -227,10 +241,53 @@ func (c *VikunjaClient) CreateProject(ctx context.Context, title string) (*confi
 // vikunjaPageSize is the largest page Vikunja serves; it caps per_page at this value.
 const vikunjaPageSize = 50
 
-// ListProjectTasks fetches every task within a project, page by page. Paging stops
+func cloneVikunjaTasks(tasks []config.VikunjaTask) []config.VikunjaTask {
+	if tasks == nil {
+		return nil
+	}
+	out := make([]config.VikunjaTask, len(tasks))
+	for i, t := range tasks {
+		out[i] = cloneVikunjaTask(t)
+	}
+	return out
+}
+
+func cloneVikunjaTask(t config.VikunjaTask) config.VikunjaTask {
+	if t.DoneAt != nil {
+		doneAt := *t.DoneAt
+		t.DoneAt = &doneAt
+	}
+	if t.RelatedTasks != nil {
+		related := make(map[string][]config.VikunjaTask, len(t.RelatedTasks))
+		for kind, relTasks := range t.RelatedTasks {
+			related[kind] = cloneVikunjaTasks(relTasks)
+		}
+		t.RelatedTasks = related
+	}
+	return t
+}
+
+func (c *VikunjaClient) invalidateTasksCache() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.tasksCacheGen++
+	clear(c.tasksCache)
+}
+
+// ListProjectTasks fetches every task within a project, page by page, caching
+// results per project for tasksCacheTTL and invalidating on writes. Paging stops
 // only on an empty page or a page that adds no unseen task (a server ignoring the
 // page param), never on a short page, since Vikunja may cap pages below per_page.
 func (c *VikunjaClient) ListProjectTasks(ctx context.Context, projectID int64) ([]config.VikunjaTask, error) {
+	c.mu.Lock()
+	if entry, ok := c.tasksCache[projectID]; ok && c.now().Sub(entry.fetchedAt) < c.tasksCacheTTL {
+		cached := cloneVikunjaTasks(entry.tasks)
+		c.mu.Unlock()
+		return cached, nil
+	}
+	gen := c.tasksCacheGen
+	c.mu.Unlock()
+
 	var allTasks []config.VikunjaTask
 	seen := make(map[int64]bool)
 	for page := 1; ; page++ {
@@ -249,7 +306,15 @@ func (c *VikunjaClient) ListProjectTasks(ctx context.Context, projectID int64) (
 			added++
 		}
 		if added == 0 {
-			return allTasks, nil
+			c.mu.Lock()
+			if c.tasksCacheGen == gen {
+				c.tasksCache[projectID] = projectTasksCacheEntry{
+					tasks:     cloneVikunjaTasks(allTasks),
+					fetchedAt: c.now(),
+				}
+			}
+			c.mu.Unlock()
+			return cloneVikunjaTasks(allTasks), nil
 		}
 	}
 }
@@ -275,6 +340,7 @@ func (c *VikunjaClient) CreateTask(ctx context.Context, projectID int64, title, 
 	if err := c.doJSON(ctx, http.MethodPut, path, req, &task); err != nil {
 		return nil, err
 	}
+	c.invalidateTasksCache()
 	return &task, nil
 }
 
@@ -285,6 +351,7 @@ func (c *VikunjaClient) UpdateTask(ctx context.Context, task *config.VikunjaTask
 	if err := c.doJSON(ctx, http.MethodPost, path, task, &updated); err != nil {
 		return nil, err
 	}
+	c.invalidateTasksCache()
 	return &updated, nil
 }
 
@@ -295,13 +362,21 @@ func (c *VikunjaClient) CreateRelation(ctx context.Context, taskID, otherTaskID 
 		RelationKind: kind,
 	}
 	path := fmt.Sprintf("/api/v1/tasks/%d/relations", taskID)
-	return c.doJSON(ctx, http.MethodPut, path, req, nil)
+	if err := c.doJSON(ctx, http.MethodPut, path, req, nil); err != nil {
+		return err
+	}
+	c.invalidateTasksCache()
+	return nil
 }
 
 // DeleteRelation removes a directed relation between two tasks.
 func (c *VikunjaClient) DeleteRelation(ctx context.Context, taskID, otherTaskID int64, kind string) error {
 	path := fmt.Sprintf("/api/v1/tasks/%d/relations/%s/%d", taskID, kind, otherTaskID)
-	return c.doJSON(ctx, http.MethodDelete, path, nil, nil)
+	if err := c.doJSON(ctx, http.MethodDelete, path, nil, nil); err != nil {
+		return err
+	}
+	c.invalidateTasksCache()
+	return nil
 }
 
 // ListComments retrieves all comments on a task.
@@ -318,5 +393,9 @@ func (c *VikunjaClient) ListComments(ctx context.Context, taskID int64) ([]confi
 func (c *VikunjaClient) CreateComment(ctx context.Context, taskID int64, commentText string) error {
 	req := map[string]string{"comment": commentText}
 	path := fmt.Sprintf("/api/v1/tasks/%d/comments", taskID)
-	return c.doJSON(ctx, http.MethodPut, path, req, nil)
+	if err := c.doJSON(ctx, http.MethodPut, path, req, nil); err != nil {
+		return err
+	}
+	c.invalidateTasksCache()
+	return nil
 }
