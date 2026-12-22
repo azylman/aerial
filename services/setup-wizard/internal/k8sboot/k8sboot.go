@@ -999,56 +999,11 @@ const (
 	FunnelStageOnline           = "online"
 )
 
-var (
-	invalidAuthKeyPatterns = []string{
-		"invalid key",
-		"api key not valid",
-		"api key does not exist",
-		"invalid authkey",
-		"authkey expired",
-		"authkey is invalid",
-		"authkey not found",
-		"key has expired",
-		"already used",
-		"401 unauthorized",
-	}
-	funnelNotEnabledPatterns = []string{
-		"funnel not available",
-		"funnel is not enabled",
-		"https is not enabled",
-		"not able to issue tls certs",
-		"ensure that https is enabled",
-		"magicdns must be enabled",
-		"magicdns is not enabled",
-		"not allowed to enable funnel",
-		"missing funnel nodeattrs",
-	}
-	podWaitingErrorReasons = map[string]struct{}{
-		"CrashLoopBackOff":           {},
-		"ImagePullBackOff":           {},
-		"ErrImagePull":               {},
-		"CreateContainerConfigError": {},
-	}
-)
-
-// ClassifyTailscaleFunnelLog inspects tailscale-funnel container logs and returns
-// a structured error code and user-facing message when a known failure is detected.
-func ClassifyTailscaleFunnelLog(logText string) (string, string) {
-	lower := strings.ToLower(logText)
-	if strings.TrimSpace(lower) == "" {
-		return "", ""
-	}
-	for _, pat := range invalidAuthKeyPatterns {
-		if strings.Contains(lower, pat) {
-			return FunnelErrorInvalidAuthKey, "Tailscale rejected the auth key (invalid, expired, or already used). Generate a new Reusable auth key in the Tailscale Admin Console and retry."
-		}
-	}
-	for _, pat := range funnelNotEnabledPatterns {
-		if strings.Contains(lower, pat) {
-			return FunnelErrorFunnelNotEnabled, "Tailscale Funnel is not enabled for this tailnet. Enable MagicDNS and HTTPS Certificates in Tailscale DNS settings, then retry."
-		}
-	}
-	return "", ""
+var podWaitingErrorReasons = map[string]struct{}{
+	"CrashLoopBackOff":           {},
+	"ImagePullBackOff":           {},
+	"ErrImagePull":               {},
+	"CreateContainerConfigError": {},
 }
 
 type podContainerWaiting struct {
@@ -1128,8 +1083,10 @@ func (c *Client) InspectTailscaleFunnelHealth(ctx context.Context) (TailscaleFun
 	newest := pickNewestPod(active)
 	health := TailscaleFunnelHealth{PodPresent: true}
 	var certReady bool
+	var currentFQDN string
 	if state, stateErr := c.readTailscaleFunnelState(ctx); stateErr == nil {
 		health.DeviceID = state.deviceID
+		currentFQDN = state.fqdn
 		certReady = state.certReady
 	}
 
@@ -1137,7 +1094,7 @@ func (c *Client) InspectTailscaleFunnelHealth(ctx context.Context) (TailscaleFun
 	logPath := "/api/v1/namespaces/default/pods/" + url.PathEscape(newest.Metadata.Name) + "/log?container=tailscale&tailLines=80"
 	if logBytes, found, err := c.getBody(ctx, logPath, "application/json, */*", 256<<10, true); err == nil && found {
 		logText = string(logBytes)
-		if code, msg := ClassifyTailscaleFunnelLog(logText); code != "" {
+		if code, msg := classifyTailscaleFunnelLogForFQDN(logText, currentFQDN); code != "" {
 			health.ErrorCode = code
 			health.ErrorMessage = sanitizer.SanitizeString(msg)
 			return health, nil
@@ -1146,7 +1103,7 @@ func (c *Client) InspectTailscaleFunnelHealth(ctx context.Context) (TailscaleFun
 
 	if shouldCheckPreviousLogs(newest.Status.ContainerStatuses) {
 		if prevBytes, found, err := c.getBody(ctx, logPath+"&previous=true", "application/json, */*", 256<<10, true); err == nil && found {
-			if code, msg := ClassifyTailscaleFunnelLog(string(prevBytes)); code != "" {
+			if code, msg := classifyTailscaleFunnelLogForFQDN(string(prevBytes), currentFQDN); code != "" {
 				health.ErrorCode = code
 				health.ErrorMessage = sanitizer.SanitizeString(msg)
 				return health, nil
