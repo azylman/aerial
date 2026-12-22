@@ -426,9 +426,14 @@ html.motion-ready .step-panel.step-active {
     animation: pulse-panel 1.5s infinite alternate;
 }
 
+@keyframes pulse-border {
+    0% { opacity: 0.68; }
+    100% { opacity: 1; }
+}
+
 @keyframes pulse-panel {
-    0% { border-color: var(--card-border); }
-    100% { border-color: var(--accent-primary); }
+    0% { opacity: 0.68; }
+    100% { opacity: 1; }
 }
 
 .step-panel.step-pending {
