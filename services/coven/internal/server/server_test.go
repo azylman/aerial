@@ -866,6 +866,15 @@ func assertAdminBackfillRBAC(t *testing.T, path string) {
 					return RelationshipBackfillState{}, nil
 				},
 			})
+			srv.SetHindsightBackfillHooks(HindsightBackfillHooks{
+				Start: func(_ context.Context, _ StartHindsightBackfillRequest, _ string) (HindsightBackfillStatus, error) {
+					return HindsightBackfillStatus{}, nil
+				},
+				Status: func(_ context.Context) (HindsightBackfillStatus, error) { return HindsightBackfillStatus{}, nil },
+				Cancel: func(_ context.Context, _ string) (HindsightBackfillStatus, error) {
+					return HindsightBackfillStatus{}, nil
+				},
+			})
 			req := httptest.NewRequest(tc.method, path, http.NoBody)
 			req.Header.Set("Authorization", "Bearer valid-token")
 			rec := httptest.NewRecorder()

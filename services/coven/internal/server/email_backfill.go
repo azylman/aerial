@@ -410,35 +410,49 @@ func recordBackfillSeenThread(seen map[string]string, threadID, msgID string, pr
 	seen[threadID] = msgID
 }
 
-func (b *CovenEmailBackfill) searchBackfillWindow(ctx context.Context, state EmailBackfillState, seen map[string]string) (backfillWindowSearchResult, error) {
-	if b == nil || b.worker == nil || b.worker.emailClient == nil {
+type emailBackfillWindowQuery struct {
+	Phase      string
+	StartUnix  int64
+	CursorUnix int64
+	WindowDays int
+	BatchLimit int
+	PageToken  string
+}
+
+func fetchEmailBackfillWindow(
+	ctx context.Context,
+	worker *Worker,
+	q emailBackfillWindowQuery,
+	seen map[string]string,
+) (backfillWindowSearchResult, error) {
+	if worker == nil || worker.emailClient == nil {
 		return backfillWindowSearchResult{
-			CursorUnix: state.CursorUnix,
+			CursorUnix: q.CursorUnix,
 			FatalError: "email client is not configured",
 		}, nil
 	}
-	cfg := b.worker.reloadEmailConfig()
+	cfg := worker.reloadEmailConfig()
 	if !cfg.Enabled || cfg.UserEmail == "" {
 		return backfillWindowSearchResult{
-			CursorUnix: state.CursorUnix,
+			CursorUnix: q.CursorUnix,
 			FatalError: "email ingestion is disabled or missing user_email",
 		}, nil
 	}
 
-	cursorUnix := state.CursorUnix
-	pageToken := state.PageToken
+	cursorUnix := q.CursorUnix
+	pageToken := q.PageToken
 	windowsAdvanced := 0
-	pageSize := max(state.BatchLimit*2, 25)
+	pageSize := max(q.BatchLimit*2, 25)
 
 	for range maxBackfillFastForwardWindows {
-		if cursorUnix <= state.StartUnix {
+		if cursorUnix <= q.StartUnix {
 			break
 		}
 		winEnd := cursorUnix
-		winStart := max(state.StartUnix, cursorUnix-int64(state.WindowDays)*secondsPerDay)
-		query := buildBackfillGmailQuery(state.Phase, winStart, winEnd, cfg.ExcludedSentDomains)
+		winStart := max(q.StartUnix, cursorUnix-int64(q.WindowDays)*secondsPerDay)
+		query := buildBackfillGmailQuery(q.Phase, winStart, winEnd, cfg.ExcludedSentDomains)
 
-		headers, nextToken, err := b.worker.emailClient.SearchMessages(ctx, cfg.UserEmail, query, pageSize, pageToken)
+		headers, nextToken, err := worker.emailClient.SearchMessages(ctx, cfg.UserEmail, query, pageSize, pageToken)
 		if err != nil {
 			if isTransientBackfillSearchError(err) {
 				return backfillWindowSearchResult{}, err
@@ -451,7 +465,7 @@ func (b *CovenEmailBackfill) searchBackfillWindow(ctx context.Context, state Ema
 		}
 
 		var candidates []EmailCandidate
-		if state.Phase == backfillPhasePrimary {
+		if q.Phase == backfillPhasePrimary {
 			candidates = DeduplicateAndRankEmailThreads(nil, headers, seen, len(headers)+1)
 		} else {
 			candidates = DeduplicateAndRankEmailThreads(headers, nil, seen, len(headers)+1)
@@ -489,6 +503,23 @@ func (b *CovenEmailBackfill) searchBackfillWindow(ctx context.Context, state Ema
 		CursorUnix:      cursorUnix,
 		WindowsAdvanced: windowsAdvanced,
 	}, nil
+}
+
+func (b *CovenEmailBackfill) searchBackfillWindow(ctx context.Context, state EmailBackfillState, seen map[string]string) (backfillWindowSearchResult, error) {
+	if b == nil {
+		return backfillWindowSearchResult{
+			CursorUnix: state.CursorUnix,
+			FatalError: "email client is not configured",
+		}, nil
+	}
+	return fetchEmailBackfillWindow(ctx, b.worker, emailBackfillWindowQuery{
+		Phase:      state.Phase,
+		StartUnix:  state.StartUnix,
+		CursorUnix: state.CursorUnix,
+		WindowDays: state.WindowDays,
+		BatchLimit: state.BatchLimit,
+		PageToken:  state.PageToken,
+	}, seen)
 }
 
 // Cancel stops an active backfill run and clears the seen-threads map.

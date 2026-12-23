@@ -287,6 +287,43 @@ func firstNonEmptyChannelID(turns []store.Message) string {
 	return ""
 }
 
+func buildHindsightDiscordRetainReq(
+	cfg config.HindsightConfig,
+	channelID, threadID, docID, itemContext, content string,
+	lastCreatedAt time.Time,
+) HindsightRetainRequest {
+	bankID, domain := resolveHindsightBank(cfg, channelID, threadID)
+	tagChannel := strings.TrimSpace(channelID)
+	if tagChannel == "" {
+		tagChannel = threadID
+	}
+	ts := ""
+	if !lastCreatedAt.IsZero() {
+		ts = lastCreatedAt.UTC().Format(time.RFC3339)
+	}
+	return HindsightRetainRequest{
+		BaseURL:        cfg.URL,
+		BankID:         bankID,
+		Source:         hindsightSourceDiscord,
+		DocumentID:     docID,
+		SendKeyBase:    docID,
+		IdempotencyKey: docID,
+		Items: []HindsightRetainItem{
+			{
+				Content:    content,
+				Context:    itemContext,
+				Timestamp:  ts,
+				DocumentID: docID,
+				Tags: []string{
+					"source:" + hindsightSourceDiscord,
+					"channel:" + tagChannel,
+					"domain:" + domain,
+				},
+			},
+		},
+	}
+}
+
 func buildHindsightDiscordBatch(cfg config.HindsightConfig, agent, threadID string, turns []store.Message, batchLimit int) hindsightThreadBatchResult {
 	if len(turns) == 0 {
 		return hindsightThreadBatchResult{Enabled: true}
@@ -295,41 +332,17 @@ func buildHindsightDiscordBatch(cfg config.HindsightConfig, agent, threadID stri
 	lastTurn := turns[len(turns)-1]
 	lastRow := lastTurn.RowID
 	channelID := firstNonEmptyChannelID(turns)
-	bankID, domain := resolveHindsightBank(cfg, channelID, threadID)
 	tagChannel := channelID
 	if tagChannel == "" {
 		tagChannel = threadID
 	}
 	docID := fmt.Sprintf("discord:%s:%s:%d-%d", config.NormalizeStack(agent), threadID, firstRow, lastRow)
-	ts := ""
-	if !lastTurn.CreatedAt.IsZero() {
-		ts = lastTurn.CreatedAt.UTC().Format(time.RFC3339)
-	}
+	itemContext := fmt.Sprintf("Discord thread %s in channel %s", threadID, tagChannel)
 	return hindsightThreadBatchResult{
-		Enabled:  true,
-		HasMore:  len(turns) >= batchLimit,
-		MaxRowID: lastRow,
-		RetainReq: HindsightRetainRequest{
-			BaseURL:        cfg.URL,
-			BankID:         bankID,
-			Source:         hindsightSourceDiscord,
-			DocumentID:     docID,
-			SendKeyBase:    docID,
-			IdempotencyKey: docID,
-			Items: []HindsightRetainItem{
-				{
-					Content:    formatHindsightDiscordTurns(turns),
-					Context:    fmt.Sprintf("Discord thread %s in channel %s", threadID, tagChannel),
-					Timestamp:  ts,
-					DocumentID: docID,
-					Tags: []string{
-						"source:" + hindsightSourceDiscord,
-						"channel:" + tagChannel,
-						"domain:" + domain,
-					},
-				},
-			},
-		},
+		Enabled:   true,
+		HasMore:   len(turns) >= batchLimit,
+		MaxRowID:  lastRow,
+		RetainReq: buildHindsightDiscordRetainReq(cfg, channelID, threadID, docID, itemContext, formatHindsightDiscordTurns(turns), lastTurn.CreatedAt),
 	}
 }
 

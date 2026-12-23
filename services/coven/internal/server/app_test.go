@@ -472,7 +472,7 @@ func TestNewRestateServer(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			srv := NewRestateServer(tc.thread, tc.dreamer, tc.backfill, tc.relationships, tc.relBackfill, nil, nil, nil)
+			srv := NewRestateServer(tc.thread, tc.dreamer, tc.backfill, tc.relationships, tc.relBackfill, nil, nil, nil, nil)
 			require.NotNil(t, srv)
 			h, err := srv.Handler()
 			require.NoError(t, err)
@@ -1063,4 +1063,53 @@ func TestNewRelationshipBackfillHooks(t *testing.T) {
 		"admin:relationships-backfill:cancel:aerial:req-rb-cancel-1",
 	}, idempotencyKeys)
 	require.Empty(t, adminRelBackfillIdempotencyKey("start", "aerial", "   "))
+}
+
+func TestNewHindsightBackfillHooks(t *testing.T) {
+	t.Parallel()
+
+	var mu sync.Mutex
+	var paths []string
+	var idempotencyKeys []string
+	mockRestate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		paths = append(paths, r.URL.Path)
+		idempotencyKeys = append(idempotencyKeys, r.Header.Get("Idempotency-Key"))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"run_id":"hb-1","active":true,"phase":"discord","end_row_id":80,"cursor_row_id":10,"seen_email_count":3}`))
+	}))
+	defer mockRestate.Close()
+
+	cfg := &config.Config{Stack: "aerial", RestateIngressURL: mockRestate.URL}
+	worker := NewWorker(WorkerConfig{
+		Stack:             "aerial",
+		RestateIngressURL: mockRestate.URL,
+		HTTPClient:        mockRestate.Client(),
+	})
+	hooks := newHindsightBackfillHooks(cfg, worker)
+
+	st, err := hooks.Start(t.Context(), StartHindsightBackfillRequest{EndRowID: 80}, "req-hb-start-1")
+	require.NoError(t, err)
+	require.Equal(t, "hb-1", st.RunID)
+
+	st, err = hooks.Status(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, 3, st.SeenEmailCount)
+
+	st, err = hooks.Cancel(t.Context(), "req-hb-cancel-1")
+	require.NoError(t, err)
+	require.Equal(t, "hb-1", st.RunID)
+
+	require.Equal(t, []string{
+		"/HindsightBackfill/aerial/Start",
+		"/HindsightBackfill/aerial/Status",
+		"/HindsightBackfill/aerial/Cancel",
+	}, paths)
+	require.Equal(t, []string{
+		"admin:hindsight-backfill:start:aerial:req-hb-start-1",
+		"",
+		"admin:hindsight-backfill:cancel:aerial:req-hb-cancel-1",
+	}, idempotencyKeys)
 }

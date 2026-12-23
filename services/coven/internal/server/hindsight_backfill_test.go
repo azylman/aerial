@@ -1,0 +1,745 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	restate "github.com/restatedev/sdk-go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/azylman/aerial/pkg/restatetest"
+	"github.com/azylman/aerial/services/coven/internal/config"
+	"github.com/azylman/aerial/services/coven/internal/store"
+)
+
+func newHindsightBackfillHarness(t *testing.T, key string, opts ...restatetest.Option) *restatetest.ObjectHarness {
+	t.Helper()
+	h := restatetest.NewObjectHarness(t, key, opts...)
+	h.Context.On("RandUUID").Return(uuid.MustParse("33333333-3333-3333-3333-333333333333")).Maybe()
+	return h
+}
+
+func seedHindsightConvMsg(t *testing.T, db store.DBTX, m testConvMsg) {
+	t.Helper()
+	seedConvMsgs(t, db, m)
+}
+
+func testHindsightConfig() config.HindsightConfig {
+	return config.HindsightConfig{
+		Enabled:               true,
+		URL:                   "http://hindsight.invalid:8888",
+		BankID:                "aerial-personal",
+		EngineeringBankID:     "aerial-eng",
+		EngineeringChannelIDs: []string{"ch-eng"},
+	}
+}
+
+func TestHindsightBackfill_StartValidationAndDefaults(t *testing.T) {
+	t.Parallel()
+
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	seedHindsightConvMsg(t, db, testConvMsg{id: "hb-seed-1", rowID: 42, threadID: "th-1", channelID: "ch-gen", authorID: "u-1", authorName: "jordan", content: "hi", age: 2 * time.Hour})
+	execSQL(t, db, `DROP TABLE extraction_watermarks`)
+
+	bf := NewHindsightBackfill(NewWorker(WorkerConfig{
+		Store:     s,
+		Stack:     "aerial",
+		Hindsight: testHindsightConfig(),
+	}))
+
+	invalidCases := []struct {
+		name string
+		req  StartHindsightBackfillRequest
+	}{
+		{name: "both_disabled", req: StartHindsightBackfillRequest{IncludeDiscord: new(false), IncludeEmail: new(false)}},
+		{name: "negative_after_row_id", req: StartHindsightBackfillRequest{AfterRowID: -1}},
+		{name: "negative_end_row_id", req: StartHindsightBackfillRequest{EndRowID: -1}},
+		{name: "end_equal_after", req: StartHindsightBackfillRequest{AfterRowID: 10, EndRowID: 10}},
+		{name: "end_less_than_after", req: StartHindsightBackfillRequest{AfterRowID: 10, EndRowID: 9}},
+		{name: "negative_email_days", req: StartHindsightBackfillRequest{EmailDays: -1}},
+		{name: "too_many_email_days", req: StartHindsightBackfillRequest{EmailDays: 366}},
+		{name: "negative_email_window_days", req: StartHindsightBackfillRequest{EmailWindowDays: -1}},
+		{name: "too_many_email_window_days", req: StartHindsightBackfillRequest{EmailWindowDays: 15}},
+		{name: "negative_max_threads", req: StartHindsightBackfillRequest{MaxThreadsPerBatch: -1}},
+		{name: "too_many_threads", req: StartHindsightBackfillRequest{MaxThreadsPerBatch: 21}},
+		{name: "too_few_turns", req: StartHindsightBackfillRequest{MaxTurnsPerBatch: 9}},
+		{name: "too_many_turns", req: StartHindsightBackfillRequest{MaxTurnsPerBatch: 501}},
+		{name: "negative_email_batch_limit", req: StartHindsightBackfillRequest{EmailBatchLimit: -1}},
+		{name: "too_many_email_batch_limit", req: StartHindsightBackfillRequest{EmailBatchLimit: 11}},
+		{name: "too_small_pace", req: StartHindsightBackfillRequest{PaceSeconds: 4}},
+		{name: "too_large_pace", req: StartHindsightBackfillRequest{PaceSeconds: 3601}},
+	}
+	for _, tc := range invalidCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHindsightBackfillHarness(t, "aerial")
+			_, err := bf.Start(h.ObjCtx, tc.req)
+			require.Error(t, err)
+			assert.Equal(t, http.StatusBadRequest, restatetest.TerminalCode(err))
+		})
+	}
+
+	// Defaults resolve EndRowID via GetConversationSeedRowID without touching extraction_watermarks.
+	h := newHindsightBackfillHarness(t, "aerial")
+	st, err := bf.Start(h.ObjCtx, StartHindsightBackfillRequest{})
+	require.NoError(t, err)
+	assert.True(t, st.Active)
+	assert.Equal(t, hindsightBackfillPhaseDiscord, st.Phase)
+	assert.True(t, st.IncludeDiscord)
+	assert.True(t, st.IncludeEmail)
+	assert.True(t, st.IncludePrimaryEmail)
+	assert.Equal(t, int64(0), st.AfterRowID)
+	assert.Equal(t, int64(42), st.EndRowID)
+	assert.Equal(t, int64(0), st.CursorRowID)
+	assert.Equal(t, defaultHindsightBackfillEmailDays, int((st.EmailEndUnix-st.EmailStartUnix)/secondsPerDay))
+	assert.Equal(t, defaultHindsightBackfillEmailWindowDays, st.EmailWindowDays)
+	assert.Equal(t, defaultHindsightBackfillMaxThreadsPerBatch, st.MaxThreadsPerBatch)
+	assert.Equal(t, defaultHindsightBackfillMaxTurnsPerBatch, st.MaxTurnsPerBatch)
+	assert.Equal(t, defaultHindsightBackfillEmailBatchLimit, st.EmailBatchLimit)
+	assert.Equal(t, defaultHindsightBackfillPaceSeconds, st.PaceSeconds)
+	assert.Equal(t, 0, st.SeenEmailCount)
+
+	sends := h.Sends()
+	require.Len(t, sends, 1)
+	assert.Equal(t, hindsightBackfillObjectName, sends[0].Service)
+	assert.Equal(t, "Step", sends[0].Method)
+	assert.Equal(t, StepHindsightBackfillRequest{RunID: st.RunID}, sends[0].Input)
+
+	// Active run conflict returns terminal 412 (never 409).
+	_, err = bf.Start(h.ObjCtx, StartHindsightBackfillRequest{EndRowID: 50})
+	require.Error(t, err)
+	assert.Equal(t, http.StatusPreconditionFailed, restatetest.TerminalCode(err))
+
+	// Empty Discord range with IncludeEmail=false returns terminal 400.
+	hEmpty := newHindsightBackfillHarness(t, "aerial")
+	_, err = bf.Start(hEmpty.ObjCtx, StartHindsightBackfillRequest{AfterRowID: 42, IncludeEmail: new(false)})
+	require.Error(t, err)
+	assert.Equal(t, http.StatusBadRequest, restatetest.TerminalCode(err))
+
+	// Empty Discord range with IncludeEmail=true skips straight to email_sent.
+	hEmail := newHindsightBackfillHarness(t, "aerial")
+	stEmail, err := bf.Start(hEmail.ObjCtx, StartHindsightBackfillRequest{AfterRowID: 42})
+	require.NoError(t, err)
+	assert.Equal(t, hindsightBackfillPhaseEmailSent, stEmail.Phase)
+	assert.Equal(t, int64(42), stEmail.CursorRowID)
+
+	// Nil store with EndRowID=0 and IncludeDiscord=true returns terminal 400.
+	bfNil := NewHindsightBackfill(NewWorker(WorkerConfig{Stack: "aerial"}))
+	hNil := newHindsightBackfillHarness(t, "aerial")
+	_, err = bfNil.Start(hNil.ObjCtx, StartHindsightBackfillRequest{})
+	require.Error(t, err)
+	assert.Equal(t, http.StatusBadRequest, restatetest.TerminalCode(err))
+}
+
+func TestHindsightBackfill_DiscordMultiThreadBatchingAndCursorAccuracy(t *testing.T) {
+	t.Parallel()
+
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	// Interleave threads and mix admin, non-admin, bot, excluded channel, and excluded author messages.
+	seedConvMsgs(t, db,
+		testConvMsg{id: "d1", rowID: 10, threadID: "th-z", channelID: "ch-eng", channelName: "eng", threadName: "Deploy Sync", authorID: "u-casey", authorName: "casey", authorGlobalName: "Casey", isAdmin: true, content: "deploying now", age: 9 * time.Hour},
+		testConvMsg{id: "d2", rowID: 11, threadID: "th-a", channelID: "ch-gen", channelName: "general", threadName: "Dinner", authorID: "u-jordan", authorName: "jordan", authorGlobalName: "Jordan", isAdmin: false, content: "tacos tonight?", age: 8 * time.Hour},
+		testConvMsg{id: "d-skip-ch", rowID: 12, threadID: "th-skip-ch", channelID: "ch-skip", authorID: "u-jordan", authorName: "jordan", content: "ignore channel", age: 7 * time.Hour},
+		testConvMsg{id: "d-skip-au", rowID: 13, threadID: "th-skip-au", channelID: "ch-gen", authorID: "u-skip", authorName: "spammer", content: "ignore author", age: 6 * time.Hour},
+		testConvMsg{id: "d-bot", rowID: 14, threadID: "th-bot", channelID: "ch-gen", authorID: "b-1", authorName: "bot", authorBot: true, content: "ignore bot", age: 5 * time.Hour},
+		testConvMsg{id: "d3", rowID: 15, threadID: "th-z", channelID: "ch-eng", channelName: "eng", threadName: "Deploy Sync", authorID: "u-sam", authorName: "sam", replyAuthor: "Casey", isAdmin: false, content: "looks green!", age: 4 * time.Hour},
+		testConvMsg{id: "d4", rowID: 16, threadID: "th-m", channelID: "ch-gen", authorID: "u-maya", authorName: "maya", isAdmin: false, content: "count me in", age: 3 * time.Hour},
+		testConvMsg{id: "d5", rowID: 17, threadID: "th-a", channelID: "ch-gen", channelName: "general", threadName: "Dinner", authorID: "u-casey", authorGlobalName: "Casey", replyAuthor: "Jordan", isAdmin: true, content: "yes please", age: 2 * time.Hour},
+		testConvMsg{id: "d6", rowID: 18, threadID: "th-z", channelID: "ch-eng", channelName: "eng", threadName: "Deploy Sync", authorID: "u-casey", authorName: "casey", isAdmin: true, content: "all verified", age: 1 * time.Hour},
+		// Beyond EndRowID=18: must never be loaded.
+		testConvMsg{id: "d7", rowID: 25, threadID: "th-future", channelID: "ch-gen", authorID: "u-future", content: "future message", age: 10 * time.Minute},
+	)
+	// Drop extraction_watermarks to prove backfill never reads or writes it.
+	execSQL(t, db, `DROP TABLE extraction_watermarks`)
+
+	bf := NewHindsightBackfill(NewWorker(WorkerConfig{
+		Store:     s,
+		Stack:     "aerial",
+		Hindsight: testHindsightConfig(),
+		RelationshipExtraction: config.RelationshipExtractionConfig{
+			IncludeBotMessages: false,
+			ExcludedChannelIDs: []string{"ch-skip"},
+			ExcludedAuthorIDs:  []string{"u-skip"},
+		},
+	}))
+	h := newHindsightBackfillHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
+
+	st, err := bf.Start(h.ObjCtx, StartHindsightBackfillRequest{
+		IncludeEmail:       new(false),
+		AfterRowID:         0,
+		EndRowID:           18,
+		MaxThreadsPerBatch: 2,
+		MaxTurnsPerBatch:   10,
+		PaceSeconds:        15,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, hindsightBackfillPhaseDiscord, st.Phase)
+
+	// Step 1: picks rows 10..15 (th-z and th-a; rows 12..14 filtered in SQL), stops before row 16 (th-m) so th-m/th-a@17/th-z@18 are not lost.
+	// Sends are emitted in sorted thread_id order: th-a before th-z.
+	require.NoError(t, bf.Step(h.ObjCtx, StepHindsightBackfillRequest{RunID: st.RunID}))
+	mid, err := bf.Status(h.ObjCtx, StatusHindsightBackfillRequest{})
+	require.NoError(t, err)
+	assert.True(t, mid.Active)
+	assert.Equal(t, hindsightBackfillPhaseDiscord, mid.Phase)
+	assert.Equal(t, int64(15), mid.CursorRowID)
+	assert.Equal(t, 2, mid.ThreadsDispatched)
+	assert.Equal(t, 3, mid.TurnsDispatched)
+	assert.Equal(t, 1, mid.BatchesCompleted)
+
+	// Step 2: picks rows 16..17 (th-m and th-a), stops before row 18 (th-z).
+	require.NoError(t, bf.Step(h.ObjCtx, StepHindsightBackfillRequest{RunID: st.RunID}))
+	mid2, err := bf.Status(h.ObjCtx, StatusHindsightBackfillRequest{})
+	require.NoError(t, err)
+	assert.True(t, mid2.Active)
+	assert.Equal(t, int64(17), mid2.CursorRowID)
+	assert.Equal(t, 4, mid2.ThreadsDispatched)
+	assert.Equal(t, 5, mid2.TurnsDispatched)
+	assert.Equal(t, 2, mid2.BatchesCompleted)
+
+	// Step 3: picks row 18 (th-z), reaches EndRowID=18, completes.
+	require.NoError(t, bf.Step(h.ObjCtx, StepHindsightBackfillRequest{RunID: st.RunID}))
+	done, err := bf.Status(h.ObjCtx, StatusHindsightBackfillRequest{})
+	require.NoError(t, err)
+	assert.False(t, done.Active)
+	assert.Empty(t, done.Phase)
+	assert.Equal(t, int64(18), done.CursorRowID)
+	assert.Equal(t, 5, done.ThreadsDispatched)
+	assert.Equal(t, 6, done.TurnsDispatched)
+	assert.Equal(t, 3, done.BatchesCompleted)
+
+	var retainReqs []HindsightRetainRequest
+	var retainOpts []any
+	var delayedSteps int
+	for _, s := range h.Sends() {
+		if s.Service == hindsightRetainServiceName {
+			req, ok := s.Input.(HindsightRetainRequest)
+			require.True(t, ok)
+			retainReqs = append(retainReqs, req)
+			require.NotEmpty(t, s.Options)
+			retainOpts = append(retainOpts, s.Options[0])
+		} else if s.Service == hindsightBackfillObjectName && s.Delayed {
+			delayedSteps++
+		}
+	}
+	assert.Equal(t, 2, delayedSteps)
+	require.Len(t, retainReqs, 5)
+
+	wantDocIDs := []string{
+		"discord:conv:aerial:th-a:11-11",
+		"discord:conv:aerial:th-z:10-15",
+		"discord:conv:aerial:th-a:17-17",
+		"discord:conv:aerial:th-m:16-16",
+		"discord:conv:aerial:th-z:18-18",
+	}
+	gotDocIDs := make([]string, 0, len(retainReqs))
+	for _, r := range retainReqs {
+		gotDocIDs = append(gotDocIDs, r.DocumentID)
+	}
+	assert.Equal(t, wantDocIDs, gotDocIDs)
+	assert.Equal(t, []any{
+		restate.WithIdempotencyKey(hindsightRetainSendKey("discord:conv:aerial:th-a:11-11", 0)),
+		restate.WithIdempotencyKey(hindsightRetainSendKey("discord:conv:aerial:th-z:10-15", 0)),
+		restate.WithIdempotencyKey(hindsightRetainSendKey("discord:conv:aerial:th-a:17-17", 0)),
+		restate.WithIdempotencyKey(hindsightRetainSendKey("discord:conv:aerial:th-m:16-16", 0)),
+		restate.WithIdempotencyKey(hindsightRetainSendKey("discord:conv:aerial:th-z:18-18", 0)),
+	}, retainOpts)
+
+	// Verify engineering vs personal bank, tags, channel/thread context, and speaker + reply attribution.
+	assert.Equal(t, "aerial-personal", retainReqs[0].BankID)
+	assert.Equal(t, []string{"source:discord", "channel:ch-gen", "domain:personal"}, retainReqs[0].Items[0].Tags)
+	assert.Equal(t, "Discord thread th-a (Dinner) in channel #general (ch-gen)", retainReqs[0].Items[0].Context)
+	assert.Contains(t, retainReqs[0].Items[0].Content, "Jordan (id:u-jordan): tacos tonight?")
+
+	assert.Equal(t, "aerial-eng", retainReqs[1].BankID)
+	assert.Equal(t, []string{"source:discord", "channel:ch-eng", "domain:engineering"}, retainReqs[1].Items[0].Tags)
+	assert.Equal(t, "Discord thread th-z (Deploy Sync) in channel #eng (ch-eng)", retainReqs[1].Items[0].Context)
+	assert.Contains(t, retainReqs[1].Items[0].Content, "Casey (id:u-casey): deploying now")
+	assert.Contains(t, retainReqs[1].Items[0].Content, "sam (id:u-sam) (replying to Casey): looks green!")
+	assert.NotContains(t, retainReqs[1].Items[0].Content, "ignore channel")
+	assert.NotContains(t, retainReqs[1].Items[0].Content, "ignore author")
+	assert.NotContains(t, retainReqs[1].Items[0].Content, "ignore bot")
+
+	assert.Contains(t, retainReqs[2].Items[0].Content, "Casey (id:u-casey) (replying to Jordan): yes please")
+}
+
+func TestHindsightBackfill_DiscordToEmailSentToEmailPrimary(t *testing.T) {
+	t.Parallel()
+
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	seedHindsightConvMsg(t, db, testConvMsg{id: "ep-1", rowID: 10, threadID: "th-d1", channelID: "ch-gen", authorID: "u-1", authorName: "casey", content: "hi", age: 2 * time.Hour})
+
+	now := time.Now().UTC()
+	emailClient := &backfillStubEmailClient{
+		searchFunc: func(query, pageToken string) ([]EmailMessageHeader, string, error) {
+			if strings.Contains(query, "in:sent") {
+				if pageToken == "" {
+					return []EmailMessageHeader{
+						{MessageID: "m-sent-1", ThreadID: "th-sent-1", From: "user@example.com", Date: now},
+						{MessageID: "m-sent-skip", ThreadID: "th-sent-skip", From: "user@example.com", Date: now},
+					}, "page-2", nil
+				}
+				return []EmailMessageHeader{
+					{MessageID: "m-sent-fail", ThreadID: "th-sent-fail", From: "user@example.com", Date: now},
+				}, "", nil
+			}
+			return []EmailMessageHeader{
+				{MessageID: "m-in-1", ThreadID: "th-primary-1", From: "friend@example.com", Date: now},
+			}, "", nil
+		},
+		threads: map[string]*EmailThread{
+			"th-sent-1": {
+				ThreadID: "th-sent-1",
+				Subject:  "Trip Plans",
+				Messages: []EmailThreadMessage{{From: "user@example.com", To: "jordan@example.com", Body: "Flight lands at 5pm"}},
+			},
+			"th-sent-skip": {
+				ThreadID: "th-sent-skip",
+				Subject:  "Excluded",
+				Messages: []EmailThreadMessage{{From: "user@example.com", To: "noreply@skip.example", Body: "skip me"}},
+			},
+			"th-primary-1": {
+				ThreadID: "th-primary-1",
+				Subject:  "Dinner",
+				Messages: []EmailThreadMessage{{From: "friend@example.com", To: "user@example.com", Body: "See you Friday"}},
+			},
+		},
+		threadErrs: map[string]error{
+			"th-sent-fail": errors.New("404 thread vanished"),
+		},
+	}
+
+	bf := NewHindsightBackfill(NewWorker(WorkerConfig{
+		Store:       s,
+		Stack:       "aerial",
+		Hindsight:   testHindsightConfig(),
+		EmailClient: emailClient,
+		EmailIngestion: config.EmailIngestionConfig{
+			Enabled:             true,
+			MCPURL:              "http://google-mcp.aerial/mcp",
+			UserEmail:           "user@example.com",
+			ExcludedSentDomains: []string{"skip.example"},
+		},
+	}))
+	h := newHindsightBackfillHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
+
+	st, err := bf.Start(h.ObjCtx, StartHindsightBackfillRequest{
+		EmailDays:          3,
+		EmailWindowDays:    3,
+		EmailBatchLimit:    1,
+		MaxThreadsPerBatch: 3,
+		MaxTurnsPerBatch:   10,
+		PaceSeconds:        10,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, hindsightBackfillPhaseDiscord, st.Phase)
+
+	// Step 1: Discord exhausted -> transitions to email_sent.
+	require.NoError(t, bf.Step(h.ObjCtx, StepHindsightBackfillRequest{RunID: st.RunID}))
+	s1, err := bf.Status(h.ObjCtx, StatusHindsightBackfillRequest{})
+	require.NoError(t, err)
+	assert.True(t, s1.Active)
+	assert.Equal(t, hindsightBackfillPhaseEmailSent, s1.Phase)
+	assert.Equal(t, 1, s1.ThreadsDispatched)
+	assert.Equal(t, 1, s1.TurnsDispatched)
+
+	// Step 2: email_sent page 1, first item (th-sent-1 dispatched, th-sent-skip still in page).
+	require.NoError(t, bf.Step(h.ObjCtx, StepHindsightBackfillRequest{RunID: st.RunID}))
+	s2, err := bf.Status(h.ObjCtx, StatusHindsightBackfillRequest{})
+	require.NoError(t, err)
+	assert.Equal(t, hindsightBackfillPhaseEmailSent, s2.Phase)
+	assert.Equal(t, 1, s2.EmailThreadsDispatched)
+	assert.Equal(t, 1, s2.SeenEmailCount)
+
+	// Step 3: email_sent page 1, second item (th-sent-skip skipped, advances to page-2).
+	require.NoError(t, bf.Step(h.ObjCtx, StepHindsightBackfillRequest{RunID: st.RunID}))
+	s3, err := bf.Status(h.ObjCtx, StatusHindsightBackfillRequest{})
+	require.NoError(t, err)
+	assert.Equal(t, hindsightBackfillPhaseEmailSent, s3.Phase)
+	assert.Equal(t, "page-2", s3.EmailPageToken)
+	assert.Equal(t, 1, s3.EmailThreadsDispatched)
+	assert.Equal(t, 2, s3.SeenEmailCount)
+
+	// Step 4: email_sent page-2 (th-sent-fail recorded seen, window drained -> transitions to email_primary).
+	require.NoError(t, bf.Step(h.ObjCtx, StepHindsightBackfillRequest{RunID: st.RunID}))
+	s4, err := bf.Status(h.ObjCtx, StatusHindsightBackfillRequest{})
+	require.NoError(t, err)
+	assert.True(t, s4.Active)
+	assert.Equal(t, hindsightBackfillPhaseEmailPrimary, s4.Phase)
+	assert.Equal(t, s4.EmailEndUnix, s4.EmailCursorUnix)
+	assert.Empty(t, s4.EmailPageToken)
+	assert.Equal(t, 3, s4.SeenEmailCount)
+
+	// Step 5: email_primary dispatches th-primary-1 and completes, clearing seen emails.
+	require.NoError(t, bf.Step(h.ObjCtx, StepHindsightBackfillRequest{RunID: st.RunID}))
+	done, err := bf.Status(h.ObjCtx, StatusHindsightBackfillRequest{})
+	require.NoError(t, err)
+	assert.False(t, done.Active)
+	assert.Empty(t, done.Phase)
+	assert.Equal(t, 2, done.EmailThreadsDispatched)
+	assert.Equal(t, 0, done.SeenEmailCount)
+
+	var emailReqs []HindsightRetainRequest
+	for _, send := range h.Sends() {
+		if send.Service == hindsightRetainServiceName {
+			req, ok := send.Input.(HindsightRetainRequest)
+			require.True(t, ok)
+			if req.Source == hindsightSourceEmail {
+				emailReqs = append(emailReqs, req)
+			}
+		}
+	}
+	require.Len(t, emailReqs, 2)
+	assert.Equal(t, "email:th-sent-1", emailReqs[0].DocumentID)
+	assert.Equal(t, "email:th-sent-1:m-sent-1", emailReqs[0].SendKeyBase)
+	assert.Equal(t, []string{"source:email", "channel:gmail", "domain:personal"}, emailReqs[0].Items[0].Tags)
+	assert.Equal(t, "email:th-primary-1", emailReqs[1].DocumentID)
+}
+
+func TestHindsightBackfill_CancelAndStaleStep(t *testing.T) {
+	t.Parallel()
+
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	seedHindsightConvMsg(t, db, testConvMsg{id: "cs-1", rowID: 10, threadID: "th-1", channelID: "ch-gen", authorID: "u-1", authorName: "casey", content: "hi", age: 2 * time.Hour})
+
+	bf := NewHindsightBackfill(NewWorker(WorkerConfig{
+		Store:     s,
+		Stack:     "aerial",
+		Hindsight: testHindsightConfig(),
+	}))
+	h := newHindsightBackfillHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
+
+	st, err := bf.Start(h.ObjCtx, StartHindsightBackfillRequest{EndRowID: 20})
+	require.NoError(t, err)
+	sendCountAfterStart := len(h.Sends())
+
+	// Stale RunID while active is a no-op.
+	require.NoError(t, bf.Step(h.ObjCtx, StepHindsightBackfillRequest{RunID: "wrong-run-id"}))
+	assert.Len(t, h.Sends(), sendCountAfterStart)
+
+	cancelled, err := bf.Cancel(h.ObjCtx, CancelHindsightBackfillRequest{})
+	require.NoError(t, err)
+	assert.False(t, cancelled.Active)
+	assert.Empty(t, cancelled.Phase)
+	assert.Equal(t, 0, cancelled.SeenEmailCount)
+
+	// Step after Cancel is a no-op.
+	require.NoError(t, bf.Step(h.ObjCtx, StepHindsightBackfillRequest{RunID: st.RunID}))
+	assert.Len(t, h.Sends(), sendCountAfterStart)
+
+	got, err := bf.Status(h.ObjCtx, StatusHindsightBackfillRequest{})
+	require.NoError(t, err)
+	assert.False(t, got.Active)
+	assert.Empty(t, got.Phase)
+}
+
+func TestHindsightBackfill_DisabledAndNilGuards(t *testing.T) {
+	t.Parallel()
+
+	t.Run("discord_disabled_hindsight_stops_cleanly", func(t *testing.T) {
+		t.Parallel()
+		bf := NewHindsightBackfill(NewWorker(WorkerConfig{
+			Store: newTestStore(t),
+			Stack: "aerial",
+		}))
+		h := newHindsightBackfillHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
+		st, err := bf.Start(h.ObjCtx, StartHindsightBackfillRequest{EndRowID: 10, IncludeEmail: new(false)})
+		require.NoError(t, err)
+		require.NoError(t, bf.Step(h.ObjCtx, StepHindsightBackfillRequest{RunID: st.RunID}))
+		got, err := bf.Status(h.ObjCtx, StatusHindsightBackfillRequest{})
+		require.NoError(t, err)
+		assert.False(t, got.Active)
+		assert.Contains(t, got.LastError, "disabled")
+	})
+
+	t.Run("discord_nil_store_stops_cleanly", func(t *testing.T) {
+		t.Parallel()
+		bf := NewHindsightBackfill(NewWorker(WorkerConfig{Stack: "aerial", Hindsight: testHindsightConfig()}))
+		h := newHindsightBackfillHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
+		st, err := bf.Start(h.ObjCtx, StartHindsightBackfillRequest{EndRowID: 10, IncludeEmail: new(false)})
+		require.NoError(t, err)
+		require.NoError(t, bf.Step(h.ObjCtx, StepHindsightBackfillRequest{RunID: st.RunID}))
+		got, err := bf.Status(h.ObjCtx, StatusHindsightBackfillRequest{})
+		require.NoError(t, err)
+		assert.False(t, got.Active)
+		assert.Contains(t, got.LastError, "store")
+	})
+
+	t.Run("email_disabled_hindsight_stops_cleanly", func(t *testing.T) {
+		t.Parallel()
+		bf := NewHindsightBackfill(NewWorker(WorkerConfig{Stack: "aerial"}))
+		h := newHindsightBackfillHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
+		st, err := bf.Start(h.ObjCtx, StartHindsightBackfillRequest{IncludeDiscord: new(false)})
+		require.NoError(t, err)
+		require.NoError(t, bf.Step(h.ObjCtx, StepHindsightBackfillRequest{RunID: st.RunID}))
+		got, err := bf.Status(h.ObjCtx, StatusHindsightBackfillRequest{})
+		require.NoError(t, err)
+		assert.False(t, got.Active)
+		assert.Contains(t, got.LastError, "disabled")
+	})
+
+	t.Run("unknown_phase_stops_cleanly", func(t *testing.T) {
+		t.Parallel()
+		bf := NewHindsightBackfill(NewWorker(WorkerConfig{Stack: "aerial"}))
+		h := newHindsightBackfillHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
+		st, err := bf.Start(h.ObjCtx, StartHindsightBackfillRequest{IncludeDiscord: new(false)})
+		require.NoError(t, err)
+		st.Phase = "mystery"
+		h.SetState(hindsightBackfillStateKey, st.HindsightBackfillState)
+		require.NoError(t, bf.Step(h.ObjCtx, StepHindsightBackfillRequest{RunID: st.RunID}))
+		done, err := bf.Status(h.ObjCtx, StatusHindsightBackfillRequest{})
+		require.NoError(t, err)
+		assert.False(t, done.Active)
+		assert.Empty(t, done.Phase)
+	})
+}
+
+func TestHindsightBackfill_EmailErrorsAndFormatting(t *testing.T) {
+	t.Parallel()
+
+	t.Run("email_transient_search_error_retries", func(t *testing.T) {
+		t.Parallel()
+		emailClient := &backfillStubEmailClient{
+			searchFunc: func(_, _ string) ([]EmailMessageHeader, string, error) {
+				return nil, "", errors.New("503 service unavailable")
+			},
+		}
+		bf := NewHindsightBackfill(NewWorker(WorkerConfig{
+			Stack:       "aerial",
+			Hindsight:   testHindsightConfig(),
+			EmailClient: emailClient,
+			EmailIngestion: config.EmailIngestionConfig{
+				Enabled:   true,
+				UserEmail: "user@example.com",
+			},
+		}))
+		h := newHindsightBackfillHarness(t, "aerial")
+		st, err := bf.Start(h.ObjCtx, StartHindsightBackfillRequest{IncludeDiscord: new(false)})
+		require.NoError(t, err)
+		err = bf.Step(h.ObjCtx, StepHindsightBackfillRequest{RunID: st.RunID})
+		require.Error(t, err)
+		assert.Equal(t, 0, restatetest.TerminalCode(err))
+	})
+
+	t.Run("email_fatal_search_error_stops_cleanly", func(t *testing.T) {
+		t.Parallel()
+		emailClient := &backfillStubEmailClient{
+			searchFunc: func(_, _ string) ([]EmailMessageHeader, string, error) {
+				return nil, "", errors.New("invalid gmail query syntax")
+			},
+		}
+		bf := NewHindsightBackfill(NewWorker(WorkerConfig{
+			Stack:       "aerial",
+			Hindsight:   testHindsightConfig(),
+			EmailClient: emailClient,
+			EmailIngestion: config.EmailIngestionConfig{
+				Enabled:   true,
+				UserEmail: "user@example.com",
+			},
+		}))
+		h := newHindsightBackfillHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
+		st, err := bf.Start(h.ObjCtx, StartHindsightBackfillRequest{IncludeDiscord: new(false)})
+		require.NoError(t, err)
+		require.NoError(t, bf.Step(h.ObjCtx, StepHindsightBackfillRequest{RunID: st.RunID}))
+		got, err := bf.Status(h.ObjCtx, StatusHindsightBackfillRequest{})
+		require.NoError(t, err)
+		assert.False(t, got.Active)
+		assert.Contains(t, got.LastError, "invalid gmail query syntax")
+	})
+
+	t.Run("discord_db_error_returns_retryable_error", func(t *testing.T) {
+		t.Parallel()
+		db := newTestDB(t)
+		execSQL(t, db, `DROP TABLE messages`)
+		bf := NewHindsightBackfill(NewWorker(WorkerConfig{
+			Store:     store.NewSQLStore(db),
+			Stack:     "aerial",
+			Hindsight: testHindsightConfig(),
+		}))
+		h := newHindsightBackfillHarness(t, "aerial")
+		st, err := bf.Start(h.ObjCtx, StartHindsightBackfillRequest{EndRowID: 10, IncludeEmail: new(false)})
+		require.NoError(t, err)
+		err = bf.Step(h.ObjCtx, StepHindsightBackfillRequest{RunID: st.RunID})
+		require.Error(t, err)
+		assert.Equal(t, 0, restatetest.TerminalCode(err))
+	})
+
+	t.Run("email_sent_only_completes_without_primary", func(t *testing.T) {
+		t.Parallel()
+		emailClient := &backfillStubEmailClient{}
+		bf := NewHindsightBackfill(NewWorker(WorkerConfig{
+			Stack:       "aerial",
+			Hindsight:   testHindsightConfig(),
+			EmailClient: emailClient,
+			EmailIngestion: config.EmailIngestionConfig{
+				Enabled:   true,
+				UserEmail: "user@example.com",
+			},
+		}))
+		h := newHindsightBackfillHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
+		st, err := bf.Start(h.ObjCtx, StartHindsightBackfillRequest{
+			IncludeDiscord:      new(false),
+			IncludePrimaryEmail: new(false),
+			EmailDays:           3,
+			EmailWindowDays:     3,
+		})
+		require.NoError(t, err)
+		require.NoError(t, bf.Step(h.ObjCtx, StepHindsightBackfillRequest{RunID: st.RunID}))
+		done, err := bf.Status(h.ObjCtx, StatusHindsightBackfillRequest{})
+		require.NoError(t, err)
+		assert.False(t, done.Active)
+		assert.Empty(t, done.Phase)
+	})
+
+	t.Run("blank_thread_ids_advance_cursor", func(t *testing.T) {
+		t.Parallel()
+		batches, lastRowID, count, truncated := buildHindsightDiscordBatches(testHindsightConfig(), "aerial", []store.ConversationMessage{
+			{RowID: 7, ThreadID: "   ", Content: "orphan"},
+			{RowID: 9, ThreadID: "th-empty", Content: "   "},
+		}, 3)
+		assert.Empty(t, batches)
+		assert.Equal(t, int64(9), lastRowID)
+		assert.Equal(t, 0, count)
+		assert.False(t, truncated)
+	})
+
+	t.Run("conversation_formatting_fallbacks", func(t *testing.T) {
+		t.Parallel()
+		assert.Empty(t, buildHindsightConversationBatch(testHindsightConfig(), "aerial", "th-1", nil).Items)
+		req := buildHindsightConversationBatch(testHindsightConfig(), "aerial", "th-1", []store.ConversationMessage{
+			{RowID: 3, ThreadID: "th-1", Content: "anonymous note"},
+		})
+		require.Len(t, req.Items, 1)
+		assert.Equal(t, "Discord thread th-1 in channel th-1", req.Items[0].Context)
+		assert.Equal(t, "unknown-author: anonymous note", req.Items[0].Content)
+		assert.Equal(t, []string{"source:discord", "channel:th-1", "domain:personal"}, req.Items[0].Tags)
+	})
+}
+
+func TestServer_AdminHindsightBackfill_RBAC(t *testing.T) {
+	assertAdminBackfillRBAC(t, "/admin/hindsight-backfill")
+}
+
+func TestServer_AdminHindsightBackfill(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+	h := NewToolHandler(&config.Config{}, s, &MockOllamaClient{embedding: testEmbedding(1.0)})
+	srv := NewServer(h, nil)
+	routes := srv.Routes()
+
+	for _, method := range []string{http.MethodPost, http.MethodGet, http.MethodDelete} {
+		req := httptest.NewRequest(method, "/admin/hindsight-backfill", http.NoBody)
+		rec := httptest.NewRecorder()
+		routes.ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code, "method=%s body=%s", method, rec.Body.String())
+	}
+
+	var gotStartReq StartHindsightBackfillRequest
+	var gotStartReqID, gotCancelReqID string
+	startCalled := false
+	srv.SetHindsightBackfillHooks(HindsightBackfillHooks{
+		Start: func(_ context.Context, req StartHindsightBackfillRequest, requestID string) (HindsightBackfillStatus, error) {
+			startCalled = true
+			gotStartReq = req
+			gotStartReqID = requestID
+			return hindsightBackfillStatusFromState(HindsightBackfillState{RunID: "hb-1", Active: true, Phase: hindsightBackfillPhaseDiscord, EndRowID: req.EndRowID}, 0), nil
+		},
+		Status: func(_ context.Context) (HindsightBackfillStatus, error) {
+			return hindsightBackfillStatusFromState(HindsightBackfillState{RunID: "hb-1", Active: true, Phase: hindsightBackfillPhaseEmailSent, CursorRowID: 42}, 5), nil
+		},
+		Cancel: func(_ context.Context, requestID string) (HindsightBackfillStatus, error) {
+			gotCancelReqID = requestID
+			return hindsightBackfillStatusFromState(HindsightBackfillState{RunID: "hb-1", Active: false}, 0), nil
+		},
+	})
+	routes = srv.Routes()
+
+	badReq := httptest.NewRequest(http.MethodPost, "/admin/hindsight-backfill", strings.NewReader(`{not-json`))
+	badRec := httptest.NewRecorder()
+	routes.ServeHTTP(badRec, badReq)
+	require.Equal(t, http.StatusBadRequest, badRec.Code)
+	assert.False(t, startCalled)
+
+	for _, body := range []string{
+		`{"include_discord":false,"include_email":false}`,
+		`{"after_row_id":-1}`,
+		`{"after_row_id":10,"end_row_id":10}`,
+		`{"max_threads_per_batch":21}`,
+		`{"max_turns_per_batch":5}`,
+		`{"email_days":366}`,
+		`{"email_window_days":15}`,
+		`{"email_batch_limit":11}`,
+		`{"pace_seconds":4}`,
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/admin/hindsight-backfill", strings.NewReader(body))
+		rec := httptest.NewRecorder()
+		routes.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusBadRequest, rec.Code, "body=%s resp=%s", body, rec.Body.String())
+		assert.False(t, startCalled)
+	}
+
+	postReq := httptest.NewRequest(http.MethodPost, "/admin/hindsight-backfill", strings.NewReader(`{"after_row_id":5,"end_row_id":100,"max_threads_per_batch":4,"max_turns_per_batch":50,"email_days":30,"pace_seconds":20}`))
+	postReq.Header.Set("X-Request-ID", "req-hb-start-1")
+	postRec := httptest.NewRecorder()
+	routes.ServeHTTP(postRec, postReq)
+	require.Equal(t, http.StatusOK, postRec.Code, "body: %s", postRec.Body.String())
+	assert.True(t, startCalled)
+	assert.Equal(t, int64(5), gotStartReq.AfterRowID)
+	assert.Equal(t, int64(100), gotStartReq.EndRowID)
+	assert.Equal(t, 30, gotStartReq.EmailDays)
+	assert.Equal(t, "req-hb-start-1", gotStartReqID)
+
+	getReq := httptest.NewRequest(http.MethodGet, "/admin/hindsight-backfill", http.NoBody)
+	getRec := httptest.NewRecorder()
+	routes.ServeHTTP(getRec, getReq)
+	require.Equal(t, http.StatusOK, getRec.Code)
+	assert.Contains(t, getRec.Body.String(), `"seen_email_count":5`)
+	assert.Contains(t, getRec.Body.String(), `"phase":"email_sent"`)
+
+	delReq := httptest.NewRequest(http.MethodDelete, "/admin/hindsight-backfill", http.NoBody)
+	delReq.Header.Set("X-Request-ID", "req-hb-cancel-1")
+	delRec := httptest.NewRecorder()
+	routes.ServeHTTP(delRec, delReq)
+	require.Equal(t, http.StatusOK, delRec.Code)
+	assert.Equal(t, "req-hb-cancel-1", gotCancelReqID)
+	assert.Contains(t, delRec.Body.String(), `"active":false`)
+
+	putReq := httptest.NewRequest(http.MethodPut, "/admin/hindsight-backfill", http.NoBody)
+	putRec := httptest.NewRecorder()
+	routes.ServeHTTP(putRec, putReq)
+	assert.Equal(t, http.StatusMethodNotAllowed, putRec.Code)
+}
+
+func TestServer_AdminHindsightBackfill_ErrorMapping(t *testing.T) {
+	t.Parallel()
+
+	mockRestate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusPreconditionFailed)
+		_, writeErr := w.Write([]byte(`{"message":"hindsight backfill is already active"}`))
+		assert.NoError(t, writeErr)
+	}))
+	defer mockRestate.Close()
+
+	cfg := &config.Config{Stack: "aerial", RestateIngressURL: mockRestate.URL}
+	worker := NewWorker(WorkerConfig{Stack: "aerial", RestateIngressURL: mockRestate.URL, HTTPClient: mockRestate.Client()})
+	srv := NewServer(NewToolHandler(cfg, newTestStore(t), &MockOllamaClient{embedding: testEmbedding(1.0)}), nil)
+	srv.SetHindsightBackfillHooks(newHindsightBackfillHooks(cfg, worker))
+
+	req := httptest.NewRequest(http.MethodPost, "/admin/hindsight-backfill", strings.NewReader(`{"end_row_id":10}`))
+	rec := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusPreconditionFailed, rec.Code, "body: %s", rec.Body.String())
+}
