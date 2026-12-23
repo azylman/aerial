@@ -451,7 +451,11 @@ func TestMCP_Tools(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.tool+" "+tc.name, func(t *testing.T) {
 			t.Parallel()
-			assertMCPToolResult(t, callMCPTool(t, tc, nil, nil), tc.wantToolErr, tc.wantSubstr)
+			resp := callMCPTool(t, tc, nil, nil)
+			assertMCPToolResult(t, resp, tc.wantToolErr, tc.wantSubstr)
+			if tc.tool == "create_build" && !tc.wantToolErr {
+				require.NotContains(t, string(resp), "chunk_count")
+			}
 		})
 	}
 }
