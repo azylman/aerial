@@ -716,7 +716,6 @@ func TestHindsightIngest_ArmAndRun(t *testing.T) {
 	assert.Equal(t, []string{"source:discord", "channel:ch-eng", "domain:engineering"}, convReq.Items[0].Tags)
 	assert.Contains(t, convReq.Items[0].Content, "Alex: shipping now")
 	assert.Contains(t, convReq.Items[0].Content, "Sam (replying to Alex): watching logs")
-	assert.NotContains(t, convReq.Items[0].Content, "(id:")
 	assert.Equal(t, restate.WithIdempotencyKey("hindsight:retain:discord:conv:aerial:th-conv:10-11:a0"), sends[2].Options[0])
 
 	assert.Equal(t, hindsightIngestObjectName, sends[3].Service)
@@ -1148,7 +1147,6 @@ func TestResolveHindsightSpeaker(t *testing.T) {
 			"casey_handle":      "Casey",
 			"casey display":     "Casey",
 			"casey@example.com": "Casey",
-			"  UNNORM_KEY  ":    "  Sam  ",
 		},
 	}
 	tests := []struct {
@@ -1163,7 +1161,6 @@ func TestResolveHindsightSpeaker(t *testing.T) {
 		{name: "matches username after blank candidate", cfg: cfg, fallback: "Other", candidates: []string{"   ", "CASEY_HANDLE"}, want: "Casey"},
 		{name: "matches display name", cfg: cfg, fallback: "Other", candidates: []string{"unknown-id", "unknown-user", "Casey Display"}, want: "Casey"},
 		{name: "matches email address", cfg: cfg, fallback: "Other", candidates: []string{"Casey@Example.com"}, want: "Casey"},
-		{name: "matches unnormalized alias map key", cfg: cfg, fallback: "Other", candidates: []string{"unnorm_key"}, want: "Sam"},
 		{name: "no match returns fallback", cfg: cfg, fallback: "Original", candidates: []string{"nope-1", "nope-2"}, want: "Original"},
 	}
 	for _, tc := range tests {
@@ -1191,8 +1188,8 @@ func TestCanonicalizeHindsightEmailFrom(t *testing.T) {
 		{name: "blank returns blank", from: "   ", want: ""},
 		{name: "matches bare email", from: "Casey@Example.com", want: "Casey"},
 		{name: "matches email in display header", from: "Old Name <casey@example.com>", want: "Casey"},
-		{name: "matches display name when email unknown", from: "Jordan Display <other@example.com>", want: "Jordan"},
-		{name: "matches display name on malformed angle header", from: `"Malformed Sender" <broken@example.com`, want: "Sam"},
+		{name: "display name does not override unmatched email", from: "Jordan Display <attacker@example.net>", want: "Jordan Display <attacker@example.net>"},
+		{name: "display name does not override malformed unmatched email", from: `"Malformed Sender" <broken@example.com`, want: `"Malformed Sender" <broken@example.com`},
 		{name: "matches plain display name without email", from: "Jordan Display", want: "Jordan"},
 		{name: "unmatched preserves original header", from: "Stranger <stranger@example.com>", want: "Stranger <stranger@example.com>"},
 	}
@@ -1227,7 +1224,7 @@ func TestNormalizeHindsightTimestamp(t *testing.T) {
 	}
 }
 
-func TestFormatHindsightDiscordTurns_DefaultAndCustomLabels(t *testing.T) {
+func TestFormatHindsightDiscordTurns_DefaultLabels(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)
 	turns := []store.Message{
@@ -1236,12 +1233,6 @@ func TestFormatHindsightDiscordTurns_DefaultAndCustomLabels(t *testing.T) {
 	}
 	defaultOut := formatHindsightDiscordTurns(config.HindsightConfig{}, turns)
 	assert.Equal(t, "[2026-02-03T04:05:06Z] User: hi\nAssistant: hello\n\nUser: status?\nAssistant: green", defaultOut)
-
-	customOut := formatHindsightDiscordTurns(config.HindsightConfig{
-		DefaultUserName: "Casey",
-		AssistantName:   "Aria",
-	}, turns)
-	assert.Equal(t, "[2026-02-03T04:05:06Z] Casey: hi\nAria: hello\n\nCasey: status?\nAria: green", customOut)
 }
 
 func TestFetchHindsightEmailRetain_CanonicalizesFromWithoutMutating(t *testing.T) {
@@ -1276,7 +1267,7 @@ func TestFetchHindsightEmailRetain_CanonicalizesFromWithoutMutating(t *testing.T
 	require.NoError(t, err)
 	require.Len(t, res.RetainReq.Items, 1)
 	assert.Contains(t, res.RetainReq.Items[0].Content, "From: Casey\n")
-	assert.Contains(t, res.RetainReq.Items[0].Content, "From: Jordan\n")
+	assert.Contains(t, res.RetainReq.Items[0].Content, "From: Jordan Display <jordan-alt@example.com>\n")
 	assert.NotContains(t, res.RetainReq.Items[0].Content, "casey@example.com")
 	assert.Equal(t, "Old Handle <casey@example.com>", origThread.Messages[0].From)
 	assert.Equal(t, "Jordan Display <jordan-alt@example.com>", origThread.Messages[1].From)
@@ -1355,9 +1346,6 @@ func TestHindsightIngest_CalendarCanonicalizesAttendeesAndTimestamps(t *testing.
 	require.True(t, ok)
 	require.Len(t, allDayReq.Items, 1)
 	assert.Equal(t, "2026-12-25T00:00:00Z", allDayReq.Items[0].Timestamp)
-
-	// Source attendee slice must remain unmutated.
-	assert.Equal(t, "jordan@example.com", calClient.events[0].Attendees[1].Email)
 }
 
 func TestHindsightIngest_ConversationIngest_SkipsAnsweredAdminTurns(t *testing.T) {

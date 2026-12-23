@@ -260,20 +260,17 @@ func TestHindsightBackfill_DiscordMultiThreadBatchingAndCursorAccuracy(t *testin
 	assert.Equal(t, []string{"source:discord", "channel:ch-gen", "domain:personal"}, retainReqs[0].Items[0].Tags)
 	assert.Equal(t, "Discord thread th-a (Dinner) in channel #general (ch-gen)", retainReqs[0].Items[0].Context)
 	assert.Contains(t, retainReqs[0].Items[0].Content, "Jordan: tacos tonight?")
-	assert.NotContains(t, retainReqs[0].Items[0].Content, "(id:")
 
 	assert.Equal(t, "aerial-eng", retainReqs[1].BankID)
 	assert.Equal(t, []string{"source:discord", "channel:ch-eng", "domain:engineering"}, retainReqs[1].Items[0].Tags)
 	assert.Equal(t, "Discord thread th-z (Deploy Sync) in channel #eng (ch-eng)", retainReqs[1].Items[0].Context)
 	assert.Contains(t, retainReqs[1].Items[0].Content, "Casey: deploying now")
 	assert.Contains(t, retainReqs[1].Items[0].Content, "sam (replying to Casey): looks green!")
-	assert.NotContains(t, retainReqs[1].Items[0].Content, "(id:")
 	assert.NotContains(t, retainReqs[1].Items[0].Content, "ignore channel")
 	assert.NotContains(t, retainReqs[1].Items[0].Content, "ignore author")
 	assert.NotContains(t, retainReqs[1].Items[0].Content, "ignore bot")
 
 	assert.Contains(t, retainReqs[2].Items[0].Content, "Casey (replying to Jordan): yes please")
-	assert.NotContains(t, retainReqs[2].Items[0].Content, "(id:")
 }
 
 func TestHindsightBackfill_DiscordToEmailSentToEmailPrimary(t *testing.T) {
@@ -782,11 +779,12 @@ func TestHindsightBackfill_EmailErrorsAndFormatting(t *testing.T) {
 		aliasReq := buildHindsightConversationBatch(aliasCfg, "aerial", "th-2", []store.ConversationMessage{
 			{RowID: 4, ThreadID: "th-2", AuthorID: "U-100", AuthorName: "casey_alt", AuthorGlobalName: "Casey Alt", IsAdmin: true, HasResponse: true, Content: "id match"},
 			{RowID: 5, ThreadID: "th-2", AuthorID: "u-200", AuthorName: "SAM_HANDLE", AuthorGlobalName: "Sam Display", ReplyingToAuthor: "Old Alias", Content: "name match"},
+			{RowID: 6, ThreadID: "th-2", AuthorID: "u-999", AuthorName: "attacker", AuthorGlobalName: "Old Alias", Content: "spoofed display with handle"},
+			{RowID: 7, ThreadID: "th-2", AuthorID: "u-888", AuthorGlobalName: "Old Alias", Content: "spoofed display without handle"},
 		})
 		require.Len(t, aliasReq.Items, 1)
-		assert.Equal(t, "discord:conv:aerial:th-2:4-5", aliasReq.Items[0].DocumentID)
-		assert.Equal(t, "Casey: id match\nSam (replying to Jordan): name match", aliasReq.Items[0].Content)
-		assert.NotContains(t, aliasReq.Items[0].Content, "(id:")
+		assert.Equal(t, "discord:conv:aerial:th-2:4-7", aliasReq.Items[0].DocumentID)
+		assert.Equal(t, "Casey: id match\nSam (replying to Jordan): name match\nOld Alias (@attacker): spoofed display with handle\nOld Alias (id:u-888): spoofed display without handle", aliasReq.Items[0].Content)
 	})
 }
 

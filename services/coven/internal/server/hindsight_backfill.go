@@ -374,6 +374,25 @@ func conversationAuthorLabel(m store.ConversationMessage) string {
 	return "unknown-author"
 }
 
+// formatConversationSpeaker resolves only stable identifiers (Discord ID, username) through
+// SpeakerAliases. If neither matches and the sender-controlled display name collides with an
+// alias key, the author's real handle or ID is appended so messages stay distinguishable.
+func formatConversationSpeaker(cfg config.HindsightConfig, m store.ConversationMessage) string {
+	if canonical := resolveHindsightSpeaker(cfg, "", m.AuthorID, m.AuthorName); canonical != "" {
+		return canonical
+	}
+	label := conversationAuthorLabel(m)
+	if global := strings.TrimSpace(m.AuthorGlobalName); global != "" && resolveHindsightSpeaker(cfg, "", global) != "" {
+		if user := strings.TrimSpace(m.AuthorName); user != "" && !strings.EqualFold(global, user) {
+			return label + " (@" + user + ")"
+		}
+		if id := strings.TrimSpace(m.AuthorID); id != "" {
+			return label + " (id:" + id + ")"
+		}
+	}
+	return label
+}
+
 func formatHindsightConversationMessages(cfg config.HindsightConfig, msgs []store.ConversationMessage) string {
 	var b strings.Builder
 	for i, m := range msgs {
@@ -385,7 +404,7 @@ func formatHindsightConversationMessages(cfg config.HindsightConfig, msgs []stor
 			b.WriteString(m.CreatedAt.UTC().Format(time.RFC3339))
 			b.WriteString("] ")
 		}
-		b.WriteString(resolveHindsightSpeaker(cfg, conversationAuthorLabel(m), m.AuthorID, m.AuthorName, m.AuthorGlobalName))
+		b.WriteString(formatConversationSpeaker(cfg, m))
 		if replyTo := strings.TrimSpace(m.ReplyingToAuthor); replyTo != "" {
 			b.WriteString(" (replying to ")
 			b.WriteString(resolveHindsightSpeaker(cfg, replyTo, replyTo))

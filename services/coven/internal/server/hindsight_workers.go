@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/mail"
 	"net/url"
 	"slices"
 	"strings"
@@ -86,12 +85,11 @@ func normalizeHindsightConfig(cfg config.HindsightConfig) config.HindsightConfig
 }
 
 // resolveHindsightSpeaker returns the first non-empty canonical alias matching any candidate
-// (case-insensitive, trimmed), or fallback when none match.
+// (case-insensitive, trimmed), or fallback when none match. Callers pass normalized maps.
 func resolveHindsightSpeaker(cfg config.HindsightConfig, fallback string, candidates ...string) string {
 	if len(cfg.SpeakerAliases) == 0 {
 		return fallback
 	}
-	var sortedKeys []string
 	for _, cand := range candidates {
 		key := strings.ToLower(strings.TrimSpace(cand))
 		if key == "" {
@@ -100,41 +98,23 @@ func resolveHindsightSpeaker(cfg config.HindsightConfig, fallback string, candid
 		if canonical := strings.TrimSpace(cfg.SpeakerAliases[key]); canonical != "" {
 			return canonical
 		}
-		if sortedKeys == nil {
-			sortedKeys = make([]string, 0, len(cfg.SpeakerAliases))
-			for k := range cfg.SpeakerAliases {
-				sortedKeys = append(sortedKeys, k)
-			}
-			slices.Sort(sortedKeys)
-		}
-		for _, k := range sortedKeys {
-			if strings.ToLower(strings.TrimSpace(k)) == key {
-				if canonical := strings.TrimSpace(cfg.SpeakerAliases[k]); canonical != "" {
-					return canonical
-				}
-			}
-		}
 	}
 	return fallback
 }
 
-// canonicalizeHindsightEmailFrom checks the parsed email address and trimmed display name against
-// cfg.SpeakerAliases, returning the canonical speaker name on match or the original header otherwise.
+// canonicalizeHindsightEmailFrom matches only the parsed email address against cfg.SpeakerAliases
+// when an address is present, so a sender-controlled display name can never impersonate a
+// configured person or hide an unmatched address. When no email address is present, it falls back
+// to matching the trimmed header text.
 func canonicalizeHindsightEmailFrom(cfg config.HindsightConfig, from string) string {
 	trimmed := strings.TrimSpace(from)
 	if trimmed == "" {
 		return ""
 	}
-	email := extractEmailAddress(trimmed)
-	displayName := ""
-	if addr, err := mail.ParseAddress(trimmed); err == nil {
-		displayName = strings.TrimSpace(addr.Name)
-	} else if idx := strings.Index(trimmed, "<"); idx > 0 {
-		displayName = strings.Trim(strings.TrimSpace(trimmed[:idx]), `"'`)
-	} else if email == "" {
-		displayName = trimmed
+	if email := extractEmailAddress(trimmed); email != "" {
+		return resolveHindsightSpeaker(cfg, from, email)
 	}
-	return resolveHindsightSpeaker(cfg, from, email, displayName)
+	return resolveHindsightSpeaker(cfg, from, trimmed)
 }
 
 // normalizeHindsightTimestamp trims whitespace, strips any trailing bracketed metadata suffix
