@@ -1143,6 +1143,7 @@ func TestVoiceDirectEngineAndThinkingLevel(t *testing.T) {
 
 	orig := &ConfigData{Voice: VoiceConfig{Engine: EngineDirect, ThinkingLevel: "low"}}
 	cloned := cloneConfigData(orig)
+	require.Equal(t, "low", cloned.Voice.ThinkingLevel)
 	cloned.Voice.ThinkingLevel = "high"
 	assert.Equal(t, "low", orig.Voice.ThinkingLevel)
 	assert.Equal(t, "high", cloned.Voice.ThinkingLevel)
