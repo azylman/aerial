@@ -396,16 +396,25 @@ func TestExtractVoiceMCPServersAndFingerprints(t *testing.T) {
 	assert.Equal(t, "beta", got[1].Name)
 	assert.Equal(t, "zebra", got[2].Name)
 
-	fpAll := directVoiceFingerprint("gemini-3.5-flash-lite", "minimal", "k1", nil, got)
-	fpEmpty := directVoiceFingerprint("gemini-3.5-flash-lite", "minimal", "k1", []string{}, got)
-	fpSortedA := directVoiceFingerprint("gemini-3.5-flash-lite", "minimal", "k1", []string{"b", "a"}, got)
-	fpSortedB := directVoiceFingerprint("gemini-3.5-flash-lite", "minimal", "k1", []string{"a", "b"}, got)
-	fpDiffKey := directVoiceFingerprint("gemini-3.5-flash-lite", "minimal", "k2", nil, got)
+	var tracker credentialRevisionTracker
+	rev1 := tracker.revision("test-key-1")
+	assert.Equal(t, uint64(1), rev1)
+	assert.Equal(t, rev1, tracker.revision("test-key-1"))
+	rev2 := tracker.revision("test-key-2")
+	assert.Equal(t, uint64(2), rev2)
+	assert.Equal(t, uint64(3), tracker.revision("test-key-1"))
+
+	fpAll := directVoiceFingerprint("gemini-3.5-flash-lite", "minimal", rev1, nil, got)
+	fpEmpty := directVoiceFingerprint("gemini-3.5-flash-lite", "minimal", rev1, []string{}, got)
+	fpSortedA := directVoiceFingerprint("gemini-3.5-flash-lite", "minimal", rev1, []string{"b", "a"}, got)
+	fpSortedB := directVoiceFingerprint("gemini-3.5-flash-lite", "minimal", rev1, []string{"a", "b"}, got)
+	fpDiffKey := directVoiceFingerprint("gemini-3.5-flash-lite", "minimal", rev2, nil, got)
 
 	assert.NotEqual(t, fpAll, fpEmpty)
 	assert.Equal(t, fpSortedA, fpSortedB)
 	assert.NotEqual(t, fpAll, fpDiffKey)
-	assert.NotContains(t, fpAll, "k1")
+	assert.Contains(t, fpAll, "key_rev=1")
+	assert.NotContains(t, fpAll, "test-key-1")
 
 	cliFP := cliVoiceFingerprint("agy", "gemini-3.8-flash-low", "/data/runtimes/voice", []string{"kiosk-1", "kiosk-2"})
 	assert.Equal(t, "cli|engine=agy|model=gemini-3.8-flash-low|home=/data/runtimes/voice|prewarmed=kiosk-1,kiosk-2", cliFP)

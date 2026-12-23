@@ -3,9 +3,8 @@ package app
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
+	"crypto/subtle"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -708,7 +707,25 @@ func extractVoiceMCPServers(cur *config.ConfigData) []mcp.ServerConfig {
 	return result
 }
 
-func directVoiceFingerprint(model, thinkingLevel, apiKey string, allowedTools []string, servers []mcp.ServerConfig) string {
+type credentialRevisionTracker struct {
+	mu          sync.Mutex
+	initialized bool
+	last        []byte
+	rev         uint64
+}
+
+func (t *credentialRevisionTracker) revision(secret string) uint64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.initialized || subtle.ConstantTimeCompare(t.last, []byte(secret)) != 1 {
+		t.initialized = true
+		t.last = []byte(secret)
+		t.rev++
+	}
+	return t.rev
+}
+
+func directVoiceFingerprint(model, thinkingLevel string, keyRev uint64, allowedTools []string, servers []mcp.ServerConfig) string {
 	allowedDesc := "<all>"
 	if allowedTools != nil {
 		sorted := slices.Clone(allowedTools)
@@ -719,9 +736,8 @@ func directVoiceFingerprint(model, thinkingLevel, apiKey string, allowedTools []
 	if err != nil {
 		srvBytes = nil
 	}
-	keySum := sha256.Sum256([]byte(apiKey))
-	return fmt.Sprintf("direct|model=%s|thinking=%s|allowed=%s|servers=%s|key=%s",
-		model, thinkingLevel, allowedDesc, string(srvBytes), hex.EncodeToString(keySum[:8]))
+	return fmt.Sprintf("direct|model=%s|thinking=%s|allowed=%s|servers=%s|key_rev=%d",
+		model, thinkingLevel, allowedDesc, string(srvBytes), keyRev)
 }
 
 func cliVoiceFingerprint(engine, model, voiceHome string, prewarmed []string) string {
@@ -737,6 +753,7 @@ func makeVoicePoolFactory(
 	spawner runner.DaemonSpawner,
 	ambientRetriever func(context.Context) (string, error),
 ) runner.DynamicVoicePoolFactory {
+	var credTracker credentialRevisionTracker
 	return func() (runner.AgentPool, string, error) {
 		active := startupCur
 		if appCfg != nil {
@@ -770,7 +787,7 @@ func makeVoicePoolFactory(
 				}
 				return nil, "", oops.In(errDomain).Wrapf(err, "initialize direct voice pool")
 			}
-			return pool, directVoiceFingerprint(model, thinkingLevel, apiKey, allowedTools, servers), nil
+			return pool, directVoiceFingerprint(model, thinkingLevel, credTracker.revision(apiKey), allowedTools, servers), nil
 		}
 
 		lowEffortModel, _ := resolvePoolEffortModels(active)
