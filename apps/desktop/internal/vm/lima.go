@@ -28,13 +28,14 @@ import (
 const (
 	defaultHealthURL          = "http://127.0.0.1:30090/healthz"
 	defaultHealthPollInterval = 2 * time.Second
-	defaultHealthTimeout      = 15 * time.Minute
-	defaultCoreImagesURL      = "https://raw.githubusercontent.com/azylman/aerial/image-tags/core-images.json"
-	setupWizardImagePrefix    = "ghcr.io/azylman/aerial-setup-wizard:"
-	maxCoreImagesBodyBytes    = 1 << 20
-	defaultBootstrapTimeout   = 30 * time.Second
-	setupWizardURLPath        = "/var/lib/aerial/setup-wizard-url.txt"
-	defaultTailLines          = 100
+	// Cold root-disk refreshes re-pull containerd layers before setup-wizard /healthz responds.
+	defaultHealthTimeout    = 15 * time.Minute
+	defaultCoreImagesURL    = "https://raw.githubusercontent.com/azylman/aerial/image-tags/core-images.json"
+	setupWizardImagePrefix  = "ghcr.io/azylman/aerial-setup-wizard:"
+	maxCoreImagesBodyBytes  = 1 << 20
+	defaultBootstrapTimeout = 30 * time.Second
+	setupWizardURLPath      = "/var/lib/aerial/setup-wizard-url.txt"
+	defaultTailLines        = 100
 )
 
 var (
