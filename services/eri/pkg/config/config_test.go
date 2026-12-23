@@ -1007,6 +1007,7 @@ func runConfigAccessors(t *testing.T) {
 	assert.Equal(t, "", nilCfg.DataDir(), "expected empty dirs on nil Config")
 	var nilData *ConfigData
 	assert.Equal(t, "agy", nilData.VoiceEngine(), "unexpected nil ConfigData responses")
+	assert.Equal(t, "minimal", nilData.VoiceThinkingLevel(), "unexpected nil ConfigData VoiceThinkingLevel")
 	assert.Nil(t, nilData.VoiceAmbientContext(), "unexpected nil ConfigData responses")
 	assert.Nil(t, nilData.VoiceAllowedTools(), "expected nil tools on nil ConfigData")
 	assert.Nil(t, nilData.ToolProfileNames(), "expected nil tool profile names on nil ConfigData")
@@ -1092,6 +1093,60 @@ func runConfigConcurrency(t *testing.T) {
 	assert.NotNil(t, cfgWithAmbient.Current().VoiceAmbientContext(), "expected non-nil voice ambient context")
 
 	assert.Equal(t, "", LoadScopeInstructions("general"), "LoadScopeInstructions(general)")
+}
+
+func TestVoiceDirectEngineAndThinkingLevel(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name              string
+		yaml              string
+		wantEngine        string
+		wantThinkingLevel string
+	}{
+		{
+			name:              "defaults when omitted",
+			yaml:              "channels: {default: {mode: threads}}\n",
+			wantEngine:        EngineAgy,
+			wantThinkingLevel: "minimal",
+		},
+		{
+			name:              "direct engine and uppercase thinking level normalized",
+			yaml:              "channels: {default: {mode: threads}}\nvoice: {engine: ' DIRECT ', thinking_level: ' LOW '}\n",
+			wantEngine:        EngineDirect,
+			wantThinkingLevel: "low",
+		},
+		{
+			name:              "direct engine with blank thinking level defaults to minimal",
+			yaml:              "channels: {default: {mode: threads}}\nvoice: {engine: direct, thinking_level: '   '}\n",
+			wantEngine:        EngineDirect,
+			wantThinkingLevel: "minimal",
+		},
+		{
+			name:              "medium thinking level preserved",
+			yaml:              "channels: {default: {mode: threads}}\nvoice: {engine: direct, thinking_level: medium}\n",
+			wantEngine:        EngineDirect,
+			wantThinkingLevel: "medium",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg, err := LoadConfigFromLookup(func(string) string { return "" }, writeTempYAML(t, tc.yaml))
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantEngine, cfg.VoiceEngine())
+			assert.Equal(t, tc.wantEngine, cfg.Current().VoiceEngine())
+			assert.Equal(t, tc.wantThinkingLevel, cfg.Current().VoiceThinkingLevel())
+		})
+	}
+
+	orig := &ConfigData{Voice: VoiceConfig{Engine: EngineDirect, ThinkingLevel: "low"}}
+	cloned := cloneConfigData(orig)
+	require.Equal(t, "low", cloned.Voice.ThinkingLevel)
+	cloned.Voice.ThinkingLevel = "high"
+	assert.Equal(t, "low", orig.Voice.ThinkingLevel)
+	assert.Equal(t, "high", cloned.Voice.ThinkingLevel)
 }
 
 func TestToolProfiles_ValidationAndAccessors(t *testing.T) {

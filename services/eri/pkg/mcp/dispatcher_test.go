@@ -109,6 +109,13 @@ func TestDefaultDispatcher_Execute(t *testing.T) {
 			wantText: "beta-ok",
 		},
 		{
+			name:        "JIT discovery skips dead server",
+			prime:       false,
+			includeDead: true,
+			tool:        "beta",
+			wantText:    "beta-ok",
+		},
+		{
 			name:        "dead server does not block Prime or Execute on healthy server",
 			prime:       true,
 			includeDead: true,
@@ -207,4 +214,105 @@ func TestDefaultDispatcher_OTelTracePropagation(t *testing.T) {
 	require.Equal(t, "traced-ok", got, "Execute()")
 	tpHeader, _ := srv.lastTraceID.Load().(string)
 	require.Contains(t, tpHeader, wantTraceID, "Traceparent header")
+}
+
+func TestDefaultDispatcher_ListTools(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		includeDead  bool
+		primeFirst   bool
+		jitTool      string
+		allowedTools []string
+		wantNames    []string
+	}{
+		{
+			name:      "unprimed ListTools primes and sorts across servers",
+			wantNames: []string{"alpha", "beta", "gamma"},
+		},
+		{
+			name:       "primed ListTools returns cached descriptors",
+			primeFirst: true,
+			wantNames:  []string{"alpha", "beta", "gamma"},
+		},
+		{
+			name:         "allowedTools filters descriptors",
+			allowedTools: []string{"gamma", "alpha"},
+			wantNames:    []string{"alpha", "gamma"},
+		},
+		{
+			name:        "dead server does not fail ListTools",
+			includeDead: true,
+			wantNames:   []string{"alpha", "beta", "gamma"},
+		},
+		{
+			name:      "JIT discovery caches tool descriptors",
+			jitTool:   "beta",
+			wantNames: []string{"alpha", "beta", "gamma"},
+		},
+		{
+			name:         "JIT discovery skips disallowed tools",
+			jitTool:      "beta",
+			allowedTools: []string{"beta"},
+			wantNames:    []string{"beta"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+
+			srvA := newFakeMCPServer(t, "gamma", "alpha")
+			srvB := newFakeMCPServer(t, "beta")
+			servers := []mcp.ServerConfig{
+				{Name: "srv-a", ServerURL: srvA.URL},
+				{Name: "srv-b", ServerURL: srvB.URL},
+			}
+			if tc.includeDead {
+				servers = append([]mcp.ServerConfig{{Name: "dead", ServerURL: closedServerURL()}}, servers...)
+			}
+
+			d := mcp.NewDispatcher(servers, srvA.Client(), tc.allowedTools)
+			t.Cleanup(func() {
+				assert.NoError(t, d.Close(), "Close()")
+			})
+
+			if tc.primeFirst {
+				require.NoError(t, d.Prime(ctx), "Prime()")
+			}
+			if tc.jitTool != "" {
+				_, err := d.Execute(ctx, tc.jitTool, nil)
+				require.NoError(t, err, "Execute()")
+			}
+
+			tools, err := d.ListTools(ctx)
+			require.NoError(t, err, "ListTools()")
+
+			gotNames := make([]string, 0, len(tools))
+			for _, tool := range tools {
+				gotNames = append(gotNames, tool.Name)
+				assert.NotNil(t, tool.InputSchema, "tool %s InputSchema", tool.Name)
+			}
+			assert.Equal(t, tc.wantNames, gotNames)
+		})
+	}
+}
+
+func TestDefaultDispatcher_ListTools_CanceledContext(t *testing.T) {
+	t.Parallel()
+
+	srv := newFakeMCPServer(t, "alpha")
+	d := mcp.NewDispatcher([]mcp.ServerConfig{{Name: "srv", ServerURL: srv.URL}}, srv.Client())
+	t.Cleanup(func() {
+		assert.NoError(t, d.Close(), "Close()")
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	tools, err := d.ListTools(ctx)
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Nil(t, tools)
 }

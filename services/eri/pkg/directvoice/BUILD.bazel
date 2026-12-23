@@ -1,0 +1,33 @@
+load("//build:go_library.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "directvoice",
+    srcs = ["pool.go"],
+    importpath = "github.com/azylman/aerial/services/eri/pkg/directvoice",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/tracing",
+        "//services/eri/pkg/runner",
+        "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",
+        "@com_github_samber_oops//:go_default_library",
+        "@org_golang_google_genai//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "directvoice_test",
+    srcs = [
+        "goleak_test.go",
+        "pool_test.go",
+    ],
+    embed = [":directvoice"],
+    deps = [
+        "//services/eri/pkg/runner",
+        "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+        "@org_golang_google_genai//:go_default_library",
+        "@org_uber_go_goleak//:go_default_library",
+    ],
+)

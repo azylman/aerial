@@ -310,6 +310,8 @@ func TestComputeDaemonReloadFingerprint(t *testing.T) {
 		{name: "changed model produces different fingerprint", cfg: fingerprintCfg("gemini-2.5-pro", "gemini")},
 		{name: "changed engine produces different fingerprint", cfg: fingerprintCfg("gemini-3.8-flash-low", "claude")},
 		{name: "voice ambient context changes fingerprint", cfg: config.NewFromData(&config.ConfigData{Model: "gemini-3.8-flash-low", LowEffortModel: "gemini-3.8-flash-low", Engine: "gemini", CredentialSources: disabledCreds, Voice: config.VoiceConfig{AmbientContext: &config.AmbientContextConfig{Template: "hi"}}})},
+		{name: "explicit default voice thinking level matches base", cfg: config.NewFromData(&config.ConfigData{Model: "gemini-3.8-flash-low", LowEffortModel: "gemini-3.8-flash-low", Engine: "gemini", CredentialSources: disabledCreds, Voice: config.VoiceConfig{ThinkingLevel: "minimal"}}), wantSame: true},
+		{name: "voice thinking level changes fingerprint", cfg: config.NewFromData(&config.ConfigData{Model: "gemini-3.8-flash-low", LowEffortModel: "gemini-3.8-flash-low", Engine: "gemini", CredentialSources: disabledCreds, Voice: config.VoiceConfig{ThinkingLevel: "low"}})},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
