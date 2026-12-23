@@ -142,6 +142,12 @@ type RuntimeRefresher interface {
 	RefreshRuntime(ctx context.Context, cfg VMConfig) error
 }
 
+// LegacyWizardBootstrapper is an optional interface implemented by VMDriver backends that can
+// upgrade a legacy setup-wizard deployment predating /api/updates/core-pin.
+type LegacyWizardBootstrapper interface {
+	BootstrapLegacySetupWizard(ctx context.Context) error
+}
+
 // ExecRunner abstracts command execution so VMDriver implementations can be tested hermetically.
 type ExecRunner interface {
 	Run(ctx context.Context, name string, args []string, env []string) (stdout []byte, stderr []byte, err error)

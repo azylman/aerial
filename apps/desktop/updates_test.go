@@ -93,6 +93,7 @@ func TestDesktopService_CheckAllUpdates(t *testing.T) {
 		wantAnyCluster         bool
 		wantAnyUpdate          bool
 		wantCoreAvail          bool
+		wantCoreLegacy         bool
 		wantCoreUpdate         bool
 		wantNextCommit         string
 		wantPendingCheckpoints int
@@ -176,6 +177,7 @@ func TestDesktopService_CheckAllUpdates(t *testing.T) {
 			wantAnyCluster: false,
 			wantAnyUpdate:  false,
 			wantCoreAvail:  false,
+			wantCoreLegacy: true,
 			wantCoreUpdate: false,
 		},
 		{
@@ -189,6 +191,7 @@ func TestDesktopService_CheckAllUpdates(t *testing.T) {
 			wantAnyCluster: false,
 			wantAnyUpdate:  false,
 			wantCoreAvail:  false,
+			wantCoreLegacy: false,
 			wantCoreUpdate: false,
 		},
 	}
@@ -231,6 +234,7 @@ func TestDesktopService_CheckAllUpdates(t *testing.T) {
 			assert.Equal(t, tc.wantAnyCluster, got.AnyCluster)
 			assert.Equal(t, tc.wantAnyUpdate, got.AnyUpdate)
 			assert.Equal(t, tc.wantCoreAvail, got.Core.Available)
+			assert.Equal(t, tc.wantCoreLegacy, got.Core.LegacyWizard)
 			assert.Equal(t, tc.wantCoreUpdate, got.Core.HasUpdate)
 			assert.Equal(t, tc.wantNextCommit, got.Core.NextCommit)
 			assert.Equal(t, tc.wantPendingCheckpoints, got.Core.PendingCheckpoints)
@@ -459,6 +463,216 @@ func TestDesktopService_DesktopFeedFailureDegradesAndDoesNotBlockClusterUpdates(
 	require.NoError(t, err)
 	assert.True(t, res.RuntimeUpdated)
 	assert.True(t, res.CoreUpdated)
+}
+
+type fakeLegacyBootstrapDriver struct {
+	*fakeVMDriver
+	bootstrapErr error
+	onBootstrap  func()
+}
+
+func (f *fakeLegacyBootstrapDriver) BootstrapLegacySetupWizard(_ context.Context) error {
+	if f.onBootstrap != nil {
+		f.onBootstrap()
+	}
+	return f.bootstrapErr
+}
+
+func (f *fakeLegacyBootstrapDriver) RefreshRuntime(_ context.Context, _ vm.VMConfig) error {
+	f.mu.Lock()
+	f.status.State = vm.VMStateRunning
+	f.mu.Unlock()
+	return nil
+}
+
+func TestDesktopService_ApplyClusterUpdates_LegacyWizardBootstraps(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name               string
+		initialVMState     vm.VMState
+		runtimeUpdateAvail bool
+		hasBootstrapper    bool
+		bootstrapErr       error
+		wantOrder          []string
+		wantRuntimeUpdated bool
+		wantCoreUpdated    bool
+		wantErrText        string
+	}{
+		{
+			name:               "running_with_runtime_update_bootstraps_after_runtime",
+			initialVMState:     vm.VMStateRunning,
+			runtimeUpdateAvail: true,
+			hasBootstrapper:    true,
+			wantOrder:          []string{"runtime", "bootstrap", "core"},
+			wantRuntimeUpdated: true,
+			wantCoreUpdated:    true,
+		},
+		{
+			name:               "running_without_runtime_update_bootstraps_and_applies_core",
+			initialVMState:     vm.VMStateRunning,
+			runtimeUpdateAvail: false,
+			hasBootstrapper:    true,
+			wantOrder:          []string{"bootstrap", "core"},
+			wantRuntimeUpdated: false,
+			wantCoreUpdated:    true,
+		},
+		{
+			name:               "stopped_initially_rechecks_after_runtime_and_bootstraps",
+			initialVMState:     vm.VMStateStopped,
+			runtimeUpdateAvail: true,
+			hasBootstrapper:    true,
+			wantOrder:          []string{"runtime", "bootstrap", "core"},
+			wantRuntimeUpdated: true,
+			wantCoreUpdated:    true,
+		},
+		{
+			name:               "bootstrap_failure_returns_error",
+			initialVMState:     vm.VMStateRunning,
+			runtimeUpdateAvail: false,
+			hasBootstrapper:    true,
+			bootstrapErr:       errors.New("kubectl failed"),
+			wantOrder:          []string{"bootstrap"},
+			wantErrText:        "bootstrap legacy setup-wizard",
+		},
+		{
+			name:               "driver_without_bootstrapper_skips_core_cleanly",
+			initialVMState:     vm.VMStateRunning,
+			runtimeUpdateAvail: false,
+			hasBootstrapper:    false,
+			wantOrder:          nil,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				mu           sync.Mutex
+				bootstrapped bool
+				order        []string
+			)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/api/updates/core-pin" {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				mu.Lock()
+				ready := bootstrapped
+				mu.Unlock()
+				switch r.Method {
+				case http.MethodGet:
+					if !ready {
+						w.WriteHeader(http.StatusNotFound)
+						return
+					}
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write([]byte(`{"available":true,"pinned":true,"current_commit":"aaa1111","latest_commit":"bbb2222","update_available":true}`))
+				case http.MethodPost:
+					mu.Lock()
+					order = append(order, "core")
+					mu.Unlock()
+					w.Header().Set("Content-Type", "application/json")
+					_ = json.NewEncoder(w).Encode(CorePinUpdateResult{
+						Updated:       true,
+						CurrentCommit: "aaa1111",
+						LatestCommit:  "bbb2222",
+					})
+				default:
+					w.WriteHeader(http.StatusMethodNotAllowed)
+				}
+			}))
+			t.Cleanup(srv.Close)
+
+			baseDriver := &fakeVMDriver{status: vm.VMStatus{State: tc.initialVMState}, wizardURL: srv.URL + "/?token=xyz"}
+			var drv vm.VMDriver = baseDriver
+			if tc.hasBootstrapper {
+				drv = &fakeLegacyBootstrapDriver{
+					fakeVMDriver: baseDriver,
+					bootstrapErr: tc.bootstrapErr,
+					onBootstrap: func() {
+						mu.Lock()
+						order = append(order, "bootstrap")
+						if tc.bootstrapErr == nil {
+							bootstrapped = true
+						}
+						mu.Unlock()
+					},
+				}
+			}
+
+			fetcher := &fakeUnifiedUpdateFetcher{
+				desktopInfo: installer.DesktopUpdateInfo{CurrentVersion: "desktop/v0.2.0"},
+				vmInfo:      installer.VMUpdateInfo{CurrentVersion: "vm/v0.1.0", LatestVersion: "vm/v0.2.0", UpdateAvailable: tc.runtimeUpdateAvail},
+				resolvedTag: "vm/v0.2.0",
+				onFetch: func() {
+					mu.Lock()
+					order = append(order, "runtime")
+					mu.Unlock()
+				},
+			}
+
+			svc, err := NewDesktopService(DesktopServiceConfig{
+				Driver:         drv,
+				Fetcher:        fetcher,
+				HTTPClient:     srv.Client(),
+				DesktopVersion: "desktop/v0.2.0",
+				ReleaseVersion: "latest",
+				ImageDir:       t.TempDir(),
+			})
+			require.NoError(t, err)
+
+			res, err := svc.ApplyClusterUpdates(t.Context())
+			if tc.wantErrText != "" {
+				require.ErrorContains(t, err, tc.wantErrText)
+				assert.Equal(t, tc.wantOrder, order)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantRuntimeUpdated, res.RuntimeUpdated)
+			assert.Equal(t, tc.wantCoreUpdated, res.CoreUpdated)
+			assert.Equal(t, tc.wantOrder, order)
+		})
+	}
+}
+
+func TestDesktopService_GetCorePinUpdateStatus_Errors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		statusCode int
+		body       string
+		wizardErr  error
+	}{
+		{name: "server_500", statusCode: http.StatusInternalServerError, body: "boom"},
+		{name: "invalid_json", statusCode: http.StatusOK, body: "{bad"},
+		{name: "wizard_url_error", statusCode: http.StatusOK, wizardErr: errors.New("no url")},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.statusCode)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			t.Cleanup(srv.Close)
+
+			svc, err := NewDesktopService(DesktopServiceConfig{
+				Driver:     &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}, wizardURL: srv.URL, wizardErr: tc.wizardErr},
+				HTTPClient: srv.Client(),
+			})
+			require.NoError(t, err)
+
+			got := svc.getCorePinUpdateStatus(t.Context())
+			assert.False(t, got.Available)
+			assert.False(t, got.LegacyWizard)
+			assert.False(t, got.HasUpdate)
+		})
+	}
 }
 
 type fakeSelfUpdater struct {
