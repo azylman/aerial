@@ -35,6 +35,8 @@ const (
 	defaultCorePinHTTPTimeout     = 30 * time.Second
 )
 
+var errCorePinUnsupported = errors.New("setup-wizard does not support /api/updates/core-pin")
+
 // PersistedConfig stores user CLI preferences across `up`, `restart`, and systemd invocations.
 type PersistedConfig struct {
 	WizardBind             string `json:"wizard_bind"`
@@ -770,6 +772,9 @@ func (c *CLI) doCorePinRequest(ctx context.Context, method, origin, op string, b
 
 	if resp.StatusCode != http.StatusOK {
 		rawBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		if resp.StatusCode == http.StatusNotFound {
+			return oops.In(errDomain).With("status", resp.StatusCode).Wrapf(errCorePinUnsupported, "%s: HTTP %d: %s", op, resp.StatusCode, strings.TrimSpace(string(rawBody)))
+		}
 		return oops.In(errDomain).With("status", resp.StatusCode).Errorf("%s: HTTP %d: %s", op, resp.StatusCode, strings.TrimSpace(string(rawBody)))
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
@@ -900,6 +905,10 @@ func (c *CLI) runUpdateCheck(ctx context.Context, cfg PersistedConfig, wantRunti
 		}
 		info, err := c.fetchCorePinStatus(ctx, origin)
 		if err != nil {
+			if errors.Is(err, errCorePinUnsupported) {
+				_, _ = fmt.Fprintln(c.stdout, "Aerial Core: legacy setup-wizard (will bootstrap automatically on 'aerial update')")
+				return nil
+			}
 			return err
 		}
 		if !info.Available {
@@ -1023,7 +1032,21 @@ func (c *CLI) applyCoreUpdate(ctx context.Context, driver vm.VMDriver) error {
 	}
 	info, err := c.fetchCorePinStatus(ctx, origin)
 	if err != nil {
-		return err
+		if !errors.Is(err, errCorePinUnsupported) {
+			return err
+		}
+		bootstrapper, ok := driver.(vm.LegacyWizardBootstrapper)
+		if !ok {
+			return err
+		}
+		_, _ = fmt.Fprintln(c.stdout, "Detected legacy setup-wizard; bootstrapping latest setup-wizard image...")
+		if bootErr := bootstrapper.BootstrapLegacySetupWizard(ctx); bootErr != nil {
+			return oops.In(errDomain).Wrapf(bootErr, "bootstrap legacy setup-wizard")
+		}
+		info, err = c.fetchCorePinStatus(ctx, origin)
+		if err != nil {
+			return err
+		}
 	}
 	if !info.Available {
 		_, _ = fmt.Fprintln(c.stdout, "Aerial Core: unavailable")

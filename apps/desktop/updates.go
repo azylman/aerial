@@ -16,12 +16,14 @@ import (
 	"time"
 
 	"github.com/azylman/aerial/apps/desktop/internal/installer"
+	"github.com/azylman/aerial/apps/desktop/internal/vm"
 	"github.com/samber/oops"
 )
 
 // CorePinUpdateInfo describes the Aerial Core pin update status from setup-wizard.
 type CorePinUpdateInfo struct {
 	Available          bool     `json:"available"`
+	LegacyWizard       bool     `json:"legacy_wizard,omitempty"`
 	Pinned             bool     `json:"pinned"`
 	CurrentCommit      string   `json:"current_commit,omitempty"`
 	LatestCommit       string   `json:"latest_commit,omitempty"`
@@ -142,11 +144,52 @@ func (s *DesktopService) checkVMUpdate(ctx context.Context) (installer.VMUpdateI
 }
 
 func (s *DesktopService) getCorePinUpdateStatus(ctx context.Context) CorePinUpdateInfo {
-	var payload CorePinUpdateInfo
-	if !s.getWizardJSON(ctx, "/api/updates/core-pin", &payload) {
+	reqCtx, cancel := context.WithTimeout(ctx, buildConcurrencyTimeout)
+	defer cancel()
+
+	st, err := s.driver.Status(reqCtx)
+	if err != nil || st.State != vm.VMStateRunning {
 		return CorePinUpdateInfo{Available: false}
 	}
-	return payload
+
+	origin, err := s.resolveWizardOrigin(reqCtx)
+	if err != nil {
+		return CorePinUpdateInfo{Available: false}
+	}
+
+	originStr := origin.Scheme + "://" + origin.Host
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, originStr+"/api/updates/core-pin", http.NoBody)
+	if err != nil {
+		return CorePinUpdateInfo{Available: false}
+	}
+	req.Header.Set("X-Aerial-Setup", "1")
+	req.Header.Set("Origin", originStr)
+
+	resp, err := s.buildConcurrencyHTTPClient().Do(req)
+	if err != nil {
+		return CorePinUpdateInfo{Available: false}
+	}
+	defer func() {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}()
+
+	switch resp.StatusCode {
+	case http.StatusNotFound:
+		return CorePinUpdateInfo{Available: false, LegacyWizard: true}
+	case http.StatusOK:
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		if readErr != nil {
+			return CorePinUpdateInfo{Available: false}
+		}
+		var payload CorePinUpdateInfo
+		if unmarshalErr := json.Unmarshal(body, &payload); unmarshalErr != nil {
+			return CorePinUpdateInfo{Available: false}
+		}
+		return payload
+	default:
+		return CorePinUpdateInfo{Available: false}
+	}
 }
 
 func (s *DesktopService) applyCorePinUpdate(ctx context.Context) (CorePinUpdateResult, error) {
@@ -257,6 +300,22 @@ func (s *DesktopService) ApplyClusterUpdates(ctx context.Context) (ClusterUpdate
 		}
 		result.RuntimeUpdated = true
 		s.appendActivityLog("updates", "Aerial VM runtime updated")
+	}
+
+	if result.RuntimeUpdated && !coreInfo.Available && !coreInfo.LegacyWizard {
+		coreInfo = s.getCorePinUpdateStatus(ctx)
+	}
+
+	if coreInfo.LegacyWizard {
+		if bootstrapper, ok := s.driver.(vm.LegacyWizardBootstrapper); ok {
+			s.appendActivityLog("updates", "Upgrading legacy setup-wizard...")
+			if err := bootstrapper.BootstrapLegacySetupWizard(ctx); err != nil {
+				s.appendActivityLog("updates", fmt.Sprintf("Legacy setup-wizard bootstrap failed: %v", err))
+				return result, oops.In(errDomain).Wrapf(err, "bootstrap legacy setup-wizard")
+			}
+			s.appendActivityLog("updates", "Legacy setup-wizard upgraded")
+			coreInfo = s.getCorePinUpdateStatus(ctx)
+		}
 	}
 
 	if coreInfo.HasUpdate {

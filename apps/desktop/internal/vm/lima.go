@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -28,6 +29,10 @@ const (
 	defaultHealthURL          = "http://127.0.0.1:30090/healthz"
 	defaultHealthPollInterval = 2 * time.Second
 	defaultHealthTimeout      = 5 * time.Minute
+	defaultCoreImagesURL      = "https://raw.githubusercontent.com/azylman/aerial/image-tags/core-images.json"
+	setupWizardImagePrefix    = "ghcr.io/azylman/aerial-setup-wizard:"
+	maxCoreImagesBodyBytes    = 1 << 20
+	defaultBootstrapTimeout   = 30 * time.Second
 	setupWizardURLPath        = "/var/lib/aerial/setup-wizard-url.txt"
 	defaultTailLines          = 100
 )
@@ -35,6 +40,7 @@ const (
 var (
 	tokenParamPattern = regexp.MustCompile(`(?i)([?&]token=)[^&\s"']+`)
 	limaMsgPattern    = regexp.MustCompile(`\bmsg="((?:[^"\\]|\\.)*)"`)
+	corePinSHAPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
 // ImageEnsurer resolves or downloads the VM disk image for the given config.
@@ -52,6 +58,7 @@ type LimaDriverConfig struct {
 	HealthURL          string
 	HealthPollInterval time.Duration
 	HealthTimeout      time.Duration
+	CoreImagesURL      string
 	Runner             ExecRunner
 	HTTPClient         *http.Client
 	ImageEnsurer       ImageEnsurer
@@ -69,6 +76,7 @@ type LimaDriver struct {
 	healthURL          string
 	healthPollInterval time.Duration
 	healthTimeout      time.Duration
+	coreImagesURL      string
 	runner             ExecRunner
 	httpClient         *http.Client
 	imageEnsurer       ImageEnsurer
@@ -248,6 +256,10 @@ func NewLimaDriver(cfg LimaDriverConfig) (*LimaDriver, error) {
 	if healthTimeout <= 0 {
 		healthTimeout = defaultHealthTimeout
 	}
+	coreImagesURL := strings.TrimSpace(cfg.CoreImagesURL)
+	if coreImagesURL == "" {
+		coreImagesURL = defaultCoreImagesURL
+	}
 	runner := cfg.Runner
 	if runner == nil {
 		runner = OSExecRunner{}
@@ -267,6 +279,7 @@ func NewLimaDriver(cfg LimaDriverConfig) (*LimaDriver, error) {
 		healthURL:          healthURL,
 		healthPollInterval: pollInterval,
 		healthTimeout:      healthTimeout,
+		coreImagesURL:      coreImagesURL,
 		runner:             runner,
 		httpClient:         client,
 		imageEnsurer:       cfg.ImageEnsurer,
@@ -1178,6 +1191,171 @@ func (d *LimaDriver) RefreshRuntime(ctx context.Context, cfg VMConfig) error {
 		return oops.In(errDomain).Wrapf(err, "post-refresh verification failed: /var/lib/rancher/k3s/server is not bind-mounted from persistent data disk")
 	}
 	return nil
+}
+
+var (
+	_ RuntimeRefresher         = (*LimaDriver)(nil)
+	_ LegacyWizardBootstrapper = (*LimaDriver)(nil)
+)
+
+type coreImagesLockfile struct {
+	Tags map[string]string `json:"tags"`
+}
+
+func (d *LimaDriver) fetchSetupWizardImageSHA(ctx context.Context) (string, error) {
+	lockfileURL := strings.TrimSpace(d.coreImagesURL)
+	if lockfileURL == "" {
+		lockfileURL = defaultCoreImagesURL
+	}
+	parsed, err := url.Parse(lockfileURL)
+	if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
+		return "", oops.In(errDomain).With("url", lockfileURL).New("core-images.json URL must be a valid https URL")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, lockfileURL, http.NoBody)
+	if err != nil {
+		return "", oops.In(errDomain).With("url", lockfileURL).Wrapf(err, "build core-images.json request")
+	}
+	resp, err := d.httpClient.Do(req)
+	if err != nil {
+		return "", oops.In(errDomain).With("url", lockfileURL).Wrapf(err, "fetch core-images.json")
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1024))
+		return "", oops.In(errDomain).With("url", lockfileURL).With("status_code", resp.StatusCode).Errorf("core-images.json returned HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxCoreImagesBodyBytes+1))
+	if err != nil {
+		return "", oops.In(errDomain).With("url", lockfileURL).Wrapf(err, "read core-images.json")
+	}
+	if len(body) > maxCoreImagesBodyBytes {
+		return "", oops.In(errDomain).With("url", lockfileURL).New("core-images.json exceeds 1 MiB limit")
+	}
+	var lockfile coreImagesLockfile
+	if err := json.Unmarshal(body, &lockfile); err != nil {
+		return "", oops.In(errDomain).With("url", lockfileURL).Wrapf(err, "decode core-images.json")
+	}
+	sha := lockfile.Tags["TAG_AERIAL_SETUP_WIZARD"]
+	if sha == "" {
+		return "", oops.In(errDomain).With("url", lockfileURL).New("missing TAG_AERIAL_SETUP_WIZARD in core-images.json")
+	}
+	if !corePinSHAPattern.MatchString(sha) {
+		return "", oops.In(errDomain).With("url", lockfileURL).With("tag_value", sha).New("invalid TAG_AERIAL_SETUP_WIZARD SHA in core-images.json")
+	}
+	return sha, nil
+}
+
+func (d *LimaDriver) probeCorePinReady(ctx context.Context, origin, corePinURL string) (bool, int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, corePinURL, http.NoBody)
+	if err != nil {
+		return false, 0, err
+	}
+	req.Header.Set("X-Aerial-Setup", "1")
+	req.Header.Set("Origin", origin)
+	resp, err := d.httpClient.Do(req)
+	if err != nil {
+		return false, 0, err
+	}
+	_, _ = io.Copy(io.Discard, resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable {
+		return false, resp.StatusCode, nil
+	}
+	return true, resp.StatusCode, nil
+}
+
+func (d *LimaDriver) waitForCorePinReady(ctx context.Context, origin, corePinURL string) error {
+	timeout := d.healthTimeout
+	if timeout <= 0 || timeout > defaultBootstrapTimeout {
+		timeout = defaultBootstrapTimeout
+	}
+	pollInterval := d.healthPollInterval
+	if pollInterval <= 0 {
+		pollInterval = defaultHealthPollInterval
+	}
+	pollCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	ready, lastStatus, lastErr := d.probeCorePinReady(pollCtx, origin, corePinURL)
+	if ready {
+		d.emitLog("setup-wizard /api/updates/core-pin is ready")
+		return nil
+	}
+
+	ticker := time.NewTicker(pollInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-pollCtx.Done():
+			if lastErr != nil {
+				return oops.In(errDomain).
+					With("core_pin_url", corePinURL).
+					With("last_status", lastStatus).
+					Wrapf(pollCtx.Err(), "timed out waiting for setup-wizard /api/updates/core-pin after legacy bootstrap: %v", lastErr)
+			}
+			return oops.In(errDomain).
+				With("core_pin_url", corePinURL).
+				With("last_status", lastStatus).
+				Wrapf(pollCtx.Err(), "timed out waiting for setup-wizard /api/updates/core-pin after legacy bootstrap")
+		case <-ticker.C:
+			ready, lastStatus, lastErr = d.probeCorePinReady(pollCtx, origin, corePinURL)
+			if ready {
+				d.emitLog("setup-wizard /api/updates/core-pin is ready")
+				return nil
+			}
+		}
+	}
+}
+
+// BootstrapLegacySetupWizard upgrades a pre-core-pin setup-wizard deployment in place by fetching
+// the pinned TAG_AERIAL_SETUP_WIZARD SHA from core-images.json, updating the deployment image via
+// kubectl, waiting for rollout completion, and polling /api/updates/core-pin until it stops
+// returning HTTP 404.
+func (d *LimaDriver) BootstrapLegacySetupWizard(ctx context.Context) error {
+	sha, err := d.fetchSetupWizardImageSHA(ctx)
+	if err != nil {
+		return err
+	}
+	imageRef := setupWizardImagePrefix + sha
+	d.emitProgress("updating_wizard", "Updating setup wizard...", "Upgrading legacy setup-wizard deployment...")
+	d.emitLog("Bootstrapping legacy setup-wizard deployment to " + imageRef)
+
+	if _, _, err := d.runLima(
+		ctx,
+		"shell", d.instanceName, "--",
+		"sudo", "k3s", "kubectl", "-n", "default",
+		"set", "image", "deployment/setup-wizard", "setup-wizard="+imageRef,
+	); err != nil {
+		return oops.In(errDomain).Wrapf(err, "bootstrap legacy setup-wizard image")
+	}
+	if _, _, err := d.runLima(
+		ctx,
+		"shell", d.instanceName, "--",
+		"sudo", "k3s", "kubectl", "-n", "default",
+		"rollout", "status", "deployment/setup-wizard", "--timeout=180s",
+	); err != nil {
+		return oops.In(errDomain).Wrapf(err, "wait for legacy setup-wizard rollout")
+	}
+
+	rawWizardURL, err := d.ReadWizardURL(ctx)
+	if err != nil {
+		return oops.In(errDomain).Wrapf(err, "read setup-wizard URL after legacy bootstrap")
+	}
+	parsed, err := url.Parse(strings.TrimSpace(rawWizardURL))
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return oops.In(errDomain).
+			With("wizard_url", RedactWizardURL(rawWizardURL)).
+			New("invalid setup-wizard URL after legacy bootstrap")
+	}
+	origin := parsed.Scheme + "://" + parsed.Host
+	corePinURL := (&url.URL{
+		Scheme: parsed.Scheme,
+		Host:   parsed.Host,
+		Path:   "/api/updates/core-pin",
+	}).String()
+	return d.waitForCorePinReady(ctx, origin, corePinURL)
 }
 
 // ReadWizardURL reads the setup-wizard URL from inside the VM, redacting any token in error paths.
