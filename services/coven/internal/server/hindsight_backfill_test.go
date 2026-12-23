@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -589,6 +590,173 @@ func TestHindsightBackfill_EmailTransientFetchRetriesThenDispatches(t *testing.T
 	}
 	require.Len(t, dispatched, 1)
 	assert.Equal(t, "email:th-retry", dispatched[0].DocumentID)
+}
+
+type stubTimeoutNetError struct{}
+
+func (stubTimeoutNetError) Error() string   { return "dial failed" }
+func (stubTimeoutNetError) Timeout() bool   { return true }
+func (stubTimeoutNetError) Temporary() bool { return true }
+
+func TestIsTransientEmailError(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		err      error
+		threadID string
+		want     bool
+	}{
+		{name: "nil_error", err: nil, threadID: "18c500ab", want: false},
+		{name: "context_deadline", err: context.DeadlineExceeded, threadID: "18c500ab", want: true},
+		{name: "io_eof", err: io.EOF, threadID: "18c500ab", want: true},
+		{name: "unexpected_eof", err: io.ErrUnexpectedEOF, threadID: "18c500ab", want: true},
+		{name: "net_timeout", err: stubTimeoutNetError{}, threadID: "18c500ab", want: true},
+		{name: "404_with_500_in_thread_id_and_url", err: errors.New(`get_gmail_thread_content failed: tool returned error: <HttpError 404 when requesting https://gmail.googleapis.com/gmail/v1/users/me/threads/18c500ab?format=full&alt=json returned "Requested entity was not found.">`), threadID: "18c500ab", want: false},
+		{name: "404_with_429_in_thread_id", err: errors.New("get_gmail_thread_content failed: tool returned error: 404 for thread 18c429ab"), threadID: "18c429ab", want: false},
+		{name: "404_with_503_in_url_and_no_thread_id", err: errors.New("get_gmail_thread_content failed: tool returned error: 404 when calling https://gmail.googleapis.com/gmail/v1/users/me/threads/5030001"), threadID: "", want: false},
+		{name: "generic_error_with_digits_in_thread_id", err: errors.New("get_gmail_thread_content failed: tool returned error: invalid thread 50012345"), threadID: "50012345", want: false},
+		{name: "non_status_500_count", err: errors.New("get_gmail_thread_content failed: tool returned error: message count 500 exceeded limit"), threadID: "", want: false},
+		{name: "max_results_500_config_error", err: errors.New("search_gmail_messages failed: tool returned error: max_results: 500"), threadID: "", want: false},
+		{name: "403_user_rate_limit_exceeded", err: errors.New(`get_gmail_thread_content failed: tool returned error: <HttpError 403 when requesting https://gmail.googleapis.com/gmail/v1/users/me/threads/18c500ab?format=full returned "User Rate Limit Exceeded". Details: "[{'reason': 'userRateLimitExceeded'}]">`), threadID: "18c500ab", want: true},
+		{name: "403_hyphenated_user_rate_limit", err: errors.New(`tool returned error: HttpError 403 returned "User-rate limit exceeded"`), threadID: "18c500ab", want: true},
+		{name: "403_insufficient_permission", err: errors.New(`tool returned error: <HttpError 403 when requesting https://gmail.googleapis.com/gmail/v1/users/me/threads/18c500ab returned "Insufficient Permission">`), threadID: "18c500ab", want: false},
+		{name: "403_daily_limit_exceeded", err: errors.New(`tool returned error: <HttpError 403 returned "Daily Limit Exceeded">`), threadID: "18c500ab", want: false},
+		{name: "404_not_found_phrase_with_later_rate_limit_text", err: errors.New(`tool returned error: HttpError 404 returned "rate limit doc not found"`), threadID: "18c500ab", want: false},
+		{name: "400_bad_request", err: errors.New("tool returned error: googleapi: Error 400: Invalid id value"), threadID: "18c500ab", want: false},
+		{name: "401_unauthorized", err: errors.New("tool returned error: HttpError 401 unauthorized"), threadID: "18c500ab", want: false},
+		{name: "410_gone", err: errors.New("tool returned error: 410 gone"), threadID: "18c500ab", want: false},
+		{name: "408_request_timeout", err: errors.New("tool returned error: status 408"), threadID: "18c500ab", want: true},
+		{name: "429_http_error", err: errors.New("tool returned error: HttpError 429 when requesting https://gmail.googleapis.com/gmail/v1/users/me/threads/18c500ab"), threadID: "18c500ab", want: true},
+		{name: "500_http_error", err: errors.New("tool returned error: HttpError 500 when requesting https://gmail.googleapis.com/gmail/v1/users/me/threads/18c500ab"), threadID: "18c500ab", want: true},
+		{name: "502_bad_gateway", err: errors.New("tool returned error: 502 bad gateway"), threadID: "18c500ab", want: true},
+		{name: "503_service_unavailable", err: errors.New("upstream 503 service unavailable"), threadID: "", want: true},
+		{name: "504_phrase_after_prefix", err: errors.New("get_gmail_thread_content failed: tool returned error: failed to fetch thread 18c500ab: 504 gateway timeout"), threadID: "18c500ab", want: true},
+		{name: "quota_exceeded_without_status", err: errors.New("tool returned error: Quota exceeded for quota metric 'Total Query Cost'"), threadID: "18c500ab", want: true},
+		{name: "backend_error_without_status", err: errors.New("tool returned error: backendError"), threadID: "18c500ab", want: true},
+		{name: "connection_reset", err: errors.New("read tcp 198.51.100.1:1234->203.0.113.2:443: connection reset by peer"), threadID: "18c500ab", want: true},
+		{name: "connection_refused", err: errors.New("dial tcp 203.0.113.2:443: connection refused"), threadID: "18c500ab", want: true},
+		{name: "eof_word_boundary_true", err: errors.New("tool returned error: unexpected EOF"), threadID: "18c500ab", want: true},
+		{name: "eof_substring_in_word_false", err: errors.New("tool returned error: invalid portion thereof"), threadID: "18c500ab", want: false},
+		{name: "invalid_query_syntax", err: errors.New("invalid gmail query syntax"), threadID: "", want: false},
+		{name: "oauth_token_revoked", err: errors.New("oauth token revoked"), threadID: "", want: false},
+		{name: "requested_entity_not_found", err: errors.New("tool returned error: Requested entity was not found"), threadID: "18c500ab", want: false},
+		{name: "short_thread_id_does_not_mask_status", err: errors.New("503 service unavailable"), threadID: "503", want: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, isTransientEmailError(tc.err, tc.threadID))
+		})
+	}
+}
+
+func TestHindsightBackfill_Email404WithDigitsInThreadIDAdvances(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UTC()
+	emailClient := &backfillStubEmailClient{
+		searchFunc: func(query, _ string) ([]EmailMessageHeader, string, error) {
+			if strings.Contains(query, "in:sent") {
+				return []EmailMessageHeader{
+					{MessageID: "m-404", ThreadID: "18c500ab", From: "user@example.com", Date: now},
+				}, "", nil
+			}
+			return nil, "", nil
+		},
+		threadErrs: map[string]error{
+			"18c500ab": errors.New(`get_gmail_thread_content failed: tool returned error: <HttpError 404 when requesting https://gmail.googleapis.com/gmail/v1/users/me/threads/18c500ab?format=full&alt=json returned "Requested entity was not found.">`),
+		},
+	}
+	bf := NewHindsightBackfill(NewWorker(WorkerConfig{
+		Stack:       "aerial",
+		Hindsight:   testHindsightConfig(),
+		EmailClient: emailClient,
+		EmailIngestion: config.EmailIngestionConfig{
+			Enabled:   true,
+			UserEmail: "user@example.com",
+		},
+	}))
+	h := newHindsightBackfillHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
+	st, err := bf.Start(h.ObjCtx, StartHindsightBackfillRequest{
+		IncludeDiscord:      new(false),
+		IncludePrimaryEmail: new(false),
+		EmailDays:           3,
+		EmailWindowDays:     3,
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, bf.Step(h.ObjCtx, StepHindsightBackfillRequest{RunID: st.RunID}))
+	done, err := bf.Status(h.ObjCtx, StatusHindsightBackfillRequest{})
+	require.NoError(t, err)
+	assert.False(t, done.Active)
+	assert.Empty(t, done.Phase)
+	assert.Equal(t, 0, done.EmailThreadsDispatched)
+	assert.Equal(t, 1, done.EmailThreadsFailed)
+	assert.Contains(t, done.LastError, "18c500ab")
+	assert.Equal(t, 0, done.SeenEmailCount)
+}
+
+func TestHindsightBackfill_Email403RateLimitRetriesThenDispatches(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UTC()
+	attempts := 0
+	emailClient := &transientOnceEmailClient{
+		searchFunc: func(query, _ string) ([]EmailMessageHeader, string, error) {
+			if strings.Contains(query, "in:sent") {
+				return []EmailMessageHeader{
+					{MessageID: "m-rl-1", ThreadID: "18c500cd", From: "user@example.com", Date: now},
+				}, "", nil
+			}
+			return nil, "", nil
+		},
+		getThreadFunc: func(threadID string) (*EmailThread, error) {
+			attempts++
+			if attempts == 1 {
+				return nil, errors.New(`get_gmail_thread_content failed: tool returned error: <HttpError 403 when requesting https://gmail.googleapis.com/gmail/v1/users/me/threads/18c500cd?format=full returned "User Rate Limit Exceeded">`)
+			}
+			return &EmailThread{
+				ThreadID: threadID,
+				Subject:  "Quota Recovered",
+				Messages: []EmailThreadMessage{{From: "user@example.com", To: "jordan@example.com", Body: "Hello"}},
+			}, nil
+		},
+	}
+	bf := NewHindsightBackfill(NewWorker(WorkerConfig{
+		Stack:       "aerial",
+		Hindsight:   testHindsightConfig(),
+		EmailClient: emailClient,
+		EmailIngestion: config.EmailIngestionConfig{
+			Enabled:   true,
+			UserEmail: "user@example.com",
+		},
+	}))
+	h := newHindsightBackfillHarness(t, "aerial")
+	st, err := bf.Start(h.ObjCtx, StartHindsightBackfillRequest{
+		IncludeDiscord:      new(false),
+		IncludePrimaryEmail: new(false),
+		EmailDays:           3,
+		EmailWindowDays:     3,
+	})
+	require.NoError(t, err)
+
+	err = bf.Step(h.ObjCtx, StepHindsightBackfillRequest{RunID: st.RunID})
+	require.Error(t, err)
+	assert.Equal(t, 0, restatetest.TerminalCode(err))
+	mid, statusErr := bf.Status(h.ObjCtx, StatusHindsightBackfillRequest{})
+	require.NoError(t, statusErr)
+	assert.True(t, mid.Active)
+	assert.Equal(t, 0, mid.SeenEmailCount)
+	assert.Equal(t, 0, mid.EmailThreadsDispatched)
+	assert.Equal(t, 0, mid.EmailThreadsFailed)
+
+	require.NoError(t, bf.Step(h.ObjCtx, StepHindsightBackfillRequest{RunID: st.RunID}))
+	done, statusErr := bf.Status(h.ObjCtx, StatusHindsightBackfillRequest{})
+	require.NoError(t, statusErr)
+	assert.False(t, done.Active)
+	assert.Equal(t, 1, done.EmailThreadsDispatched)
+	assert.Equal(t, 0, done.EmailThreadsFailed)
+	assert.Empty(t, done.LastError)
 }
 
 func TestHindsightBackfill_EmailErrorsAndFormatting(t *testing.T) {

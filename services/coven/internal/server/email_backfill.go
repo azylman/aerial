@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -98,11 +100,24 @@ type backfillWindowSearchResult struct {
 	FatalError      string                      `json:"fatal_error,omitempty"`
 }
 
+var (
+	backfillURLRe        = regexp.MustCompile(`https?://\S+`)
+	backfillEOFRe        = regexp.MustCompile(`\beof\b`)
+	backfillHTTPStatusRe = regexp.MustCompile(
+		`(?i)(?:^|\b(?:http(?:error)?|status(?:\s+code)?|code|error|upstream|returned|response|failed)\s*[:=]?\s*|tool returned error:\s*)(400|401|403|404|408|410|429|500|502|503|504)\b` +
+			`|\b(400|401|403|404|408|410|429|500|502|503|504)\s+(?:bad request|unauthorized|forbidden|not found|request timeout|gone|too many requests|internal server error|bad gateway|service unavailable|gateway timeout)\b`,
+	)
+)
+
 func isTransientBackfillSearchError(err error) bool {
+	return isTransientEmailError(err, "")
+}
+
+func isTransientEmailError(err error, threadID string) bool {
 	if err == nil {
 		return false
 	}
-	if errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 		return true
 	}
 	var netErr net.Error
@@ -110,7 +125,59 @@ func isTransientBackfillSearchError(err error) bool {
 		return true
 	}
 	msg := strings.ToLower(err.Error())
-	for _, marker := range []string{"500", "502", "503", "504", "429", "connection refused", "connection reset", "i/o timeout", "timeout", "temporary", "eof"} {
+	msg = backfillURLRe.ReplaceAllString(msg, " ")
+	if id := strings.ToLower(strings.TrimSpace(threadID)); len(id) >= 4 {
+		msg = strings.ReplaceAll(msg, id, " ")
+	}
+	if m := backfillHTTPStatusRe.FindStringSubmatch(msg); len(m) > 0 {
+		code := m[1]
+		if code == "" {
+			code = m[2]
+		}
+		switch code {
+		case "408", "429", "500", "502", "503", "504":
+			return true
+		case "403":
+			return hasTransientRateLimitMarker(msg)
+		case "400", "401", "404", "410":
+			return false
+		}
+	}
+	if hasTransientRateLimitMarker(msg) {
+		return true
+	}
+	for _, marker := range []string{
+		"too many requests",
+		"backenderror",
+		"backend error",
+		"service unavailable",
+		"gateway timeout",
+		"bad gateway",
+		"internal server error",
+		"internalerror",
+		"internal error",
+		"connection refused",
+		"connection reset",
+		"i/o timeout",
+		"timeout",
+		"temporary",
+	} {
+		if strings.Contains(msg, marker) {
+			return true
+		}
+	}
+	return backfillEOFRe.MatchString(msg)
+}
+
+func hasTransientRateLimitMarker(msg string) bool {
+	for _, marker := range []string{
+		"rate limit",
+		"rate_limit",
+		"rate-limit",
+		"ratelimit",
+		"quota exceeded",
+		"quotaexceeded",
+	} {
 		if strings.Contains(msg, marker) {
 			return true
 		}

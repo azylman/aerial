@@ -632,7 +632,7 @@ func (b *HindsightBackfill) dispatchEmailBatch(
 		res, fetchErr := restatekit.RunInSpan(ctx, "coven.hindsight_backfill.fetch_email", func(stepCtx context.Context, _ restate.RunContext) (hindsightEmailFetchResult, error) {
 			out, err := fetchHindsightEmailRetainWithErr(stepCtx, b.worker.emailClient, emailCfg, hCfg, cand)
 			if err != nil {
-				if isTransientBackfillSearchError(err) {
+				if isTransientEmailError(err, cand.ThreadID) {
 					return hindsightEmailFetchResult{}, err
 				}
 				slog.WarnContext(stepCtx, "[hindsight-backfill] permanent email thread fetch failure; skipping thread", "thread_id", cand.ThreadID, "error", err)
