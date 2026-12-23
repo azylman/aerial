@@ -297,23 +297,11 @@ func (p *DynamicVoicePool) MarkDirty() {
 		}
 		return
 	}
-	propagateDrainToCandidate(candidatePool, p.draining.Load())
-
-	p.mu.Lock()
-	if p.closed {
-		p.mu.Unlock()
-		if cErr := candidatePool.Close(); cErr != nil {
-			log.Printf("[DynamicVoicePool] Warning closing candidate pool on closed parent: %v", cErr)
-		}
+	drainedCandidate := propagateDrainToCandidate(candidatePool, p.draining.Load())
+	oldPool, ok := p.swapCandidatePool(candidatePool, newKey, drainedCandidate)
+	if !ok {
 		return
 	}
-	oldPool := p.currentPool
-	p.currentPool, p.currentKey = candidatePool, newKey
-	if oldPool != nil {
-		p.retiringWg.Add(1)
-	}
-	p.mu.Unlock()
-
 	if oldPool != nil {
 		go func(retiring AgentPool) {
 			defer p.retiringWg.Done()
@@ -324,15 +312,43 @@ func (p *DynamicVoicePool) MarkDirty() {
 	}
 }
 
+// swapCandidatePool installs candidatePool under p.mu, closing it if the parent
+// closed in the meantime and clearing drain if ClearDrain raced with MarkDirty.
+func (p *DynamicVoicePool) swapCandidatePool(candidatePool AgentPool, newKey string, drainedCandidate bool) (AgentPool, bool) {
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		if cErr := candidatePool.Close(); cErr != nil {
+			log.Printf("[DynamicVoicePool] Warning closing candidate pool on closed parent: %v", cErr)
+		}
+		return nil, false
+	}
+	reconcileClear := drainedCandidate && !p.draining.Load()
+	oldPool := p.currentPool
+	p.currentPool, p.currentKey = candidatePool, newKey
+	if oldPool != nil {
+		p.retiringWg.Add(1)
+	}
+	p.mu.Unlock()
+	if reconcileClear {
+		if d, ok := candidatePool.(interface{ ClearDrain() }); ok {
+			d.ClearDrain()
+		}
+	}
+	return oldPool, true
+}
+
 // propagateDrainToCandidate latches drain on a freshly adopted pool when the
 // wrapper already drained, so the new primary resumes the same sessions.
-func propagateDrainToCandidate(candidatePool AgentPool, draining bool) {
+func propagateDrainToCandidate(candidatePool AgentPool, draining bool) bool {
 	if !draining {
-		return
+		return false
 	}
 	if d, ok := candidatePool.(interface{ BeginDrain() }); ok {
 		d.BeginDrain()
+		return true
 	}
+	return false
 }
 
 // AcquireLease delegates lease acquisition to the underlying pool.
@@ -359,6 +375,19 @@ func (p *DynamicVoicePool) BeginDrain() {
 	if pool, err := p.activePool(); err == nil {
 		if d, ok := pool.(interface{ BeginDrain() }); ok {
 			d.BeginDrain()
+		}
+	}
+}
+
+// ClearDrain exits drain mode on this wrapper and the active pool when this pod becomes primary again.
+func (p *DynamicVoicePool) ClearDrain() {
+	if p == nil {
+		return
+	}
+	p.draining.Store(false)
+	if pool, err := p.activePool(); err == nil {
+		if d, ok := pool.(interface{ ClearDrain() }); ok {
+			d.ClearDrain()
 		}
 	}
 }

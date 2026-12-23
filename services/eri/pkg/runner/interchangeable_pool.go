@@ -231,6 +231,14 @@ func (p *InterchangeablePool) BeginDrain() {
 	p.underlying.BeginDrain()
 }
 
+// ClearDrain clears drain on the underlying unified pool when this pod becomes primary again.
+func (p *InterchangeablePool) ClearDrain() {
+	if p == nil || p.underlying == nil {
+		return
+	}
+	p.underlying.ClearDrain()
+}
+
 func (p *InterchangeablePool) Close() error {
 	if p == nil {
 		return nil
