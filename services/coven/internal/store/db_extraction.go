@@ -63,7 +63,30 @@ func (s *SQLStore) GetUnextractedAdminTurns(ctx context.Context, threadID string
 	if err != nil {
 		return nil, err
 	}
+	return s.queryAdminTurnsAfterRowID(ctx, threadID, lastRowID, limit, targetAgent)
+}
 
+// GetAdminTurnsAfterRowID retrieves extractable admin turns ordered by row_id ASC above afterRowID,
+// including parent channel_id so parallel workers (such as HindsightThread) never read or mutate
+// Postgres extraction_watermarks and route threads consistently with eri.
+func (s *SQLStore) GetAdminTurnsAfterRowID(ctx context.Context, threadID string, afterRowID int64, limit int, agent string) ([]Message, error) {
+	if err := s.checkDB(); err != nil {
+		return nil, err
+	}
+	if threadID = strings.TrimSpace(threadID); threadID == "" {
+		return nil, nil
+	}
+	targetAgent := s.effectiveAgent()
+	if strings.TrimSpace(agent) != "" {
+		targetAgent = strings.TrimSpace(agent)
+	}
+	if afterRowID < 0 {
+		afterRowID = 0
+	}
+	return s.queryAdminTurnsAfterRowID(ctx, threadID, afterRowID, limit, targetAgent)
+}
+
+func (s *SQLStore) queryAdminTurnsAfterRowID(ctx context.Context, threadID string, afterRowID int64, limit int, targetAgent string) ([]Message, error) {
 	batchLimit := 50
 	if limit > 0 {
 		batchLimit = limit
@@ -72,19 +95,23 @@ func (s *SQLStore) GetUnextractedAdminTurns(ctx context.Context, threadID string
 	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	query := `SELECT id, COALESCE(row_id, 0), thread_id, content, COALESCE(response_text, ''), status, is_admin, created_at, updated_at
+	query := `SELECT id, COALESCE(row_id, 0), thread_id, COALESCE(channel_id, ''), content, COALESCE(response_text, ''), status, is_admin, created_at, updated_at
 	FROM messages
 	WHERE agent = $1 AND thread_id = $2 AND status = 'COMPLETED' AND is_admin = true AND row_id > $3
 	  AND COALESCE(response_text, '') ~ '^\s*[^\s\[]'
 	ORDER BY row_id ASC
 	LIMIT $4`
 
-	rows, err := s.db.QueryContext(queryCtx, query, targetAgent, threadID, lastRowID, batchLimit)
+	rows, err := s.db.QueryContext(queryCtx, query, targetAgent, threadID, afterRowID, batchLimit)
 	if err != nil {
-		return nil, err
+		return nil, oops.In(errDomain).Wrapf(err, "failed to query admin turns after row_id")
 	}
 	defer rows.Close()
 
+	return scanAdminTurnMessages(rows)
+}
+
+func scanAdminTurnMessages(rows *sql.Rows) ([]Message, error) {
 	var turns []Message
 	for rows.Next() {
 		var (
@@ -92,8 +119,8 @@ func (s *SQLStore) GetUnextractedAdminTurns(ctx context.Context, threadID string
 			createdAt FactTime
 			updatedAt FactTime
 		)
-		if err := rows.Scan(&m.ID, &m.RowID, &m.ThreadID, &m.Content, &m.ResponseText, &m.Status, &m.IsAdmin, &createdAt, &updatedAt); err != nil {
-			return nil, oops.In(errDomain).Wrapf(err, "failed to scan turn message")
+		if err := rows.Scan(&m.ID, &m.RowID, &m.ThreadID, &m.ChannelID, &m.Content, &m.ResponseText, &m.Status, &m.IsAdmin, &createdAt, &updatedAt); err != nil {
+			return nil, oops.In(errDomain).Wrapf(err, "failed to scan admin turn message")
 		}
 		m.CreatedAt = createdAt.Time
 		m.UpdatedAt = updatedAt.Time
@@ -102,9 +129,8 @@ func (s *SQLStore) GetUnextractedAdminTurns(ctx context.Context, threadID string
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, oops.In(errDomain).Wrapf(err, "failed reading unextracted turn rows")
+		return nil, oops.In(errDomain).Wrapf(err, "failed reading admin turn rows after row_id")
 	}
-
 	return turns, nil
 }
 

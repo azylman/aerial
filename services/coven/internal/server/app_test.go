@@ -472,7 +472,7 @@ func TestNewRestateServer(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			srv := NewRestateServer(tc.thread, tc.dreamer, tc.backfill, tc.relationships, tc.relBackfill)
+			srv := NewRestateServer(tc.thread, tc.dreamer, tc.backfill, tc.relationships, tc.relBackfill, nil, nil, nil)
 			require.NotNil(t, srv)
 			h, err := srv.Handler()
 			require.NoError(t, err)

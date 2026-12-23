@@ -114,6 +114,7 @@ type Message struct {
 	ID           string    `json:"id"`
 	RowID        int64     `json:"row_id,omitempty"`
 	ThreadID     string    `json:"thread_id"`
+	ChannelID    string    `json:"channel_id,omitempty"`
 	Content      string    `json:"content"`
 	ResponseText string    `json:"response_text,omitempty"`
 	Status       string    `json:"status"`
@@ -204,6 +205,7 @@ type Store interface {
 	GetFactsPaginated(ctx context.Context, filter FactsFilter) (*FactsResult, error)
 	GetAllFactsWithEmbeddings(ctx context.Context) ([]ScoredFactWithEmbedding, error)
 	GetUnextractedAdminTurns(ctx context.Context, threadID string, limit int, agent ...string) ([]Message, error)
+	GetAdminTurnsAfterRowID(ctx context.Context, threadID string, afterRowID int64, limit int, agent string) ([]Message, error)
 	GetUnextractedConversationMessages(ctx context.Context, afterRowID int64, limit int, agent string, includeBots bool, excludedChannelIDs, excludedAuthorIDs []string) ([]ConversationMessage, error)
 	GetConversationMessagesInRange(ctx context.Context, afterRowID, maxRowID int64, limit int, agent string, includeBots bool, excludedChannelIDs, excludedAuthorIDs []string) ([]ConversationMessage, error)
 	GetConversationSeedRowID(ctx context.Context, agent string, lookback time.Duration) (int64, error)

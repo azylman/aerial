@@ -69,6 +69,21 @@ func dispatchCovenExtract(ctx context.Context, worker *Worker, targetAgent, thre
 	return err
 }
 
+func nakExtractJob(ctx context.Context, msg pubsub.Message, label string, err error) error {
+	if msg != nil {
+		if nakErr := msg.NakWithDelay(pubsub.NakBackoff(msg.NumDelivered(), covenMaxNakDelay)); nakErr != nil {
+			slog.WarnContext(ctx, "[Coven] error naking "+label, "error", nakErr)
+		}
+	}
+	return err
+}
+
+func shouldFanOutHindsight(worker *Worker, targetAgent string) bool {
+	return worker != nil &&
+		config.NormalizeStack(targetAgent) == config.NormalizeStack(worker.Stack()) &&
+		worker.reloadHindsightConfig().Enabled
+}
+
 func handleCovenExtractJob(ctx context.Context, msg pubsub.Message, worker *Worker) error {
 	var args CovenExtractJobArgs
 	if err := json.Unmarshal(msg.Data(), &args); err != nil {
@@ -110,12 +125,12 @@ func handleCovenExtractJob(ctx context.Context, msg pubsub.Message, worker *Work
 		msgKey = strings.TrimSpace(msg.Header().Get(pubsub.HeaderMsgID))
 	}
 	if err := dispatchCovenExtract(ctx, worker, targetAgent, threadID, msgKey); err != nil {
-		if msg != nil {
-			if nakErr := msg.NakWithDelay(pubsub.NakBackoff(msg.NumDelivered(), covenMaxNakDelay)); nakErr != nil {
-				slog.WarnContext(ctx, "[Coven] error naking coven extract job", "error", nakErr)
-			}
+		return nakExtractJob(ctx, msg, "coven extract job", err)
+	}
+	if shouldFanOutHindsight(worker, targetAgent) {
+		if err := dispatchHindsightExtract(ctx, worker, targetAgent, threadID, msgKey); err != nil {
+			return nakExtractJob(ctx, msg, "hindsight extract job", err)
 		}
-		return err
 	}
 	return nil
 }
@@ -257,8 +272,8 @@ func initCovenJetStreamWithFactory(ctx context.Context, worker *Worker, natsURL 
 	return b
 }
 
-// NewRestateServer binds the Coven Virtual Objects and returns a Restate server.
-func NewRestateServer(thread *CovenThread, dreamer *CovenDreamer, backfill *CovenEmailBackfill, relationships *CovenRelationships, relBackfill *CovenRelationshipsBackfill) *restateserver.Restate {
+// NewRestateServer binds the Coven Virtual Objects and Services and returns a Restate server.
+func NewRestateServer(thread *CovenThread, dreamer *CovenDreamer, backfill *CovenEmailBackfill, relationships *CovenRelationships, relBackfill *CovenRelationshipsBackfill, hindsightRetain *HindsightRetainService, hindsightThread *HindsightThread, hindsightIngest *HindsightIngest) *restateserver.Restate {
 	tenMin := []restate.ServiceDefinitionOption{
 		restate.WithInactivityTimeout(10 * time.Minute),
 		restate.WithAbortTimeout(10 * time.Minute),
@@ -286,11 +301,20 @@ func NewRestateServer(thread *CovenThread, dreamer *CovenDreamer, backfill *Cove
 	if backfill != nil {
 		srv = srv.Bind(restate.Reflect(backfill, tenMin...))
 	}
+	if hindsightRetain != nil {
+		srv = srv.Bind(restate.Reflect(hindsightRetain, tenMin...))
+	}
+	if hindsightThread != nil {
+		srv = srv.Bind(restate.Reflect(hindsightThread, tenMin...))
+	}
+	if hindsightIngest != nil {
+		srv = srv.Bind(restate.Reflect(hindsightIngest, oneHour...))
+	}
 	return srv
 }
 
-func startRestateServer(ctx context.Context, cfg *config.Config, thread *CovenThread, dreamer *CovenDreamer, backfill *CovenEmailBackfill, relationships *CovenRelationships, relBackfill *CovenRelationshipsBackfill) (net.Listener, *http.Server, <-chan error, error) {
-	restateSrv := NewRestateServer(thread, dreamer, backfill, relationships, relBackfill)
+func startRestateServer(ctx context.Context, cfg *config.Config, thread *CovenThread, dreamer *CovenDreamer, backfill *CovenEmailBackfill, relationships *CovenRelationships, relBackfill *CovenRelationshipsBackfill, hindsightRetain *HindsightRetainService, hindsightThread *HindsightThread, hindsightIngest *HindsightIngest) (net.Listener, *http.Server, <-chan error, error) {
+	restateSrv := NewRestateServer(thread, dreamer, backfill, relationships, relBackfill, hindsightRetain, hindsightThread, hindsightIngest)
 	restateHandler, err := restateSrv.Handler()
 	if err != nil {
 		return nil, nil, nil, oops.In(errDomain).Wrapf(err, "create restate handler")
@@ -688,6 +712,7 @@ func setupCovenDependencies(cfg *config.Config, database *sql.DB) (*Worker, *Ser
 		CalendarClient:         calendarClient,
 		CalendarIngestion:      cfg.CalendarIngestion,
 		RelationshipExtraction: cfg.RelationshipExtraction,
+		Hindsight:              cfg.Hindsight,
 		ConfigPath:             cfg.ConfigPath,
 	})
 
@@ -759,7 +784,10 @@ func RunApp(ctx context.Context, cfg *config.Config) error {
 	backfill := NewCovenEmailBackfill(worker)
 	relationships := NewCovenRelationships(worker)
 	relBackfill := NewCovenRelationshipsBackfill(worker)
-	restateLn, restateHTTPServer, restateErrChan, err := startRestateServer(ctx, cfg, thread, dreamer, backfill, relationships, relBackfill)
+	hindsightRetain := NewHindsightRetainService(worker)
+	hindsightThread := NewHindsightThread(worker)
+	hindsightIngest := NewHindsightIngest(worker)
+	restateLn, restateHTTPServer, restateErrChan, err := startRestateServer(ctx, cfg, thread, dreamer, backfill, relationships, relBackfill, hindsightRetain, hindsightThread, hindsightIngest)
 	if err != nil {
 		return err
 	}

@@ -250,6 +250,15 @@ func bindSendMocks(mc *mocks.MockContext, mClient *mocks.MockClient, mInv *mocks
 		})
 	}).Return(mClient).Maybe()
 
+	mc.On("Service", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		h.sends = append(h.sends, SentCall{
+			Service: args.String(0),
+			Method:  args.String(1),
+		})
+	}).Return(mClient).Maybe()
+
 	mClient.On("Send", mock.Anything).Run(func(args mock.Arguments) {
 		h.completeSend(args.Get(0), false, nil)
 	}).Return(mInv).Maybe()
