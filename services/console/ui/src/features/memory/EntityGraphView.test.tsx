@@ -663,8 +663,12 @@ describe('EntityGraphView', () => {
     expect(screen.queryByRole('button', { name: 'Far Selected (person)' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Far Neighbor (person)' })).toBeNull();
 
-    // Edge with an in-view endpoint stays rendered; edges between culled nodes are culled.
-    expect(screen.getByText('visible_to_far')).toBeTruthy();
+    // Edge with an in-view endpoint stays rendered (its non-highlighted label is hidden at 65% < 85%);
+    // edges between culled nodes are culled completely.
+    const edgePaths = () =>
+      Array.from(document.querySelectorAll('.entity-edge-path')).map((el) => el.getAttribute('d'));
+    expect(edgePaths()).toEqual(['M 288.0 132.0 L 4000.0 4032.0']);
+    expect(screen.queryByText('visible_to_far')).toBeNull();
     expect(screen.queryByText('far_pair')).toBeNull();
     expect(screen.queryByText('selected_far_pair')).toBeNull();
 
@@ -683,7 +687,8 @@ describe('EntityGraphView', () => {
     expect(screen.getByRole('button', { name: 'Far Selected (person)' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Far Neighbor (person)' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Far Two (person)' })).toBeNull();
-    expect(screen.getByText('visible_to_far')).toBeTruthy();
+    expect(edgePaths()).toEqual(['M 288.0 132.0 L 4000.0 4032.0', 'M 5188.0 5032.0 L 5400.0 5032.0']);
+    expect(screen.queryByText('visible_to_far')).toBeNull();
     expect(screen.getByText('selected_far_pair')).toBeTruthy();
     expect(screen.queryByText('far_pair')).toBeNull();
 
