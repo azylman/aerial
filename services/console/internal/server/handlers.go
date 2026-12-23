@@ -196,8 +196,10 @@ func serveUpstreamGET[T any](
 }
 
 const (
-	defaultFactsCacheTTL        = 10 * time.Second
-	defaultFactsCacheMaxEntries = 64
+	defaultFactsCacheTTL            = 15 * time.Second
+	defaultFactsCacheStaleTTL       = 10 * time.Minute
+	defaultFactsCacheRefreshTimeout = 5 * time.Second
+	defaultFactsCacheMaxEntries     = 64
 )
 
 type factsCacheKey struct {
@@ -214,9 +216,13 @@ type factsCacheEntry struct {
 type factsResponseCache struct {
 	mu         sync.RWMutex
 	entries    map[factsCacheKey]factsCacheEntry
+	refreshing map[factsCacheKey]struct{}
+	gen        uint64
 	ttl        time.Duration
+	staleTTL   time.Duration
 	maxEntries int
 	now        func() time.Time
+	wg         sync.WaitGroup
 }
 
 func newFactsResponseCache(nowFn func() time.Time) *factsResponseCache {
@@ -225,27 +231,46 @@ func newFactsResponseCache(nowFn func() time.Time) *factsResponseCache {
 	}
 	return &factsResponseCache{
 		entries:    make(map[factsCacheKey]factsCacheEntry),
+		refreshing: make(map[factsCacheKey]struct{}),
 		ttl:        defaultFactsCacheTTL,
+		staleTTL:   defaultFactsCacheStaleTTL,
 		maxEntries: defaultFactsCacheMaxEntries,
 		now:        nowFn,
 	}
 }
 
-func (c *factsResponseCache) reset() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	clear(c.entries)
+func (c *factsResponseCache) wait() {
+	c.wg.Wait()
 }
 
-func (c *factsResponseCache) get(key factsCacheKey) (factsCacheEntry, bool) {
+func (c *factsResponseCache) reset() {
+	c.mu.Lock()
+	c.gen++
+	clear(c.entries)
+	clear(c.refreshing)
+	c.mu.Unlock()
+	c.wait()
+}
+
+// get returns the cached entry, whether a serveable entry was found (fresh or stale),
+// and whether that entry is past ttl and should trigger a background revalidation.
+func (c *factsResponseCache) get(key factsCacheKey) (factsCacheEntry, bool, bool) {
 	now := c.now()
 	c.mu.RLock()
 	entry, ok := c.entries[key]
+	ttl, staleTTL := c.ttl, c.staleTTL
 	c.mu.RUnlock()
-	if !ok || now.Sub(entry.fetchedAt) >= c.ttl {
-		return factsCacheEntry{}, false
+	if !ok {
+		return factsCacheEntry{}, false, false
 	}
-	return entry, true
+	age := now.Sub(entry.fetchedAt)
+	if age < ttl {
+		return entry, true, false
+	}
+	if age < staleTTL {
+		return entry, true, true
+	}
+	return factsCacheEntry{}, false, false
 }
 
 func (c *factsResponseCache) set(key factsCacheKey, entry factsCacheEntry) {
@@ -255,8 +280,26 @@ func (c *factsResponseCache) set(key factsCacheKey, entry factsCacheEntry) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.setLocked(key, entry, now)
+}
+
+func (c *factsResponseCache) setWithGen(key factsCacheKey, entry factsCacheEntry, gen uint64) {
+	now := c.now()
+	if entry.fetchedAt.IsZero() {
+		entry.fetchedAt = now
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.gen != gen {
+		return
+	}
+	c.setLocked(key, entry, now)
+}
+
+func (c *factsResponseCache) setLocked(key factsCacheKey, entry factsCacheEntry, now time.Time) {
+	expireAfter := max(c.ttl, c.staleTTL)
 	for k, existing := range c.entries {
-		if now.Sub(existing.fetchedAt) >= c.ttl {
+		if now.Sub(existing.fetchedAt) >= expireAfter {
 			delete(c.entries, k)
 		}
 	}
@@ -276,6 +319,59 @@ func (c *factsResponseCache) set(key factsCacheKey, entry factsCacheEntry) {
 		}
 	}
 	c.entries[key] = entry
+}
+
+func (c *factsResponseCache) refreshAsync(parentCtx context.Context, key factsCacheKey, fetch func(context.Context) (factsCacheEntry, bool)) {
+	c.mu.Lock()
+	if _, inFlight := c.refreshing[key]; inFlight {
+		c.mu.Unlock()
+		return
+	}
+	c.refreshing[key] = struct{}{}
+	gen := c.gen
+	c.wg.Add(1)
+	c.mu.Unlock()
+
+	refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(parentCtx), defaultFactsCacheRefreshTimeout)
+	go func() {
+		defer c.wg.Done()
+		defer cancel()
+		defer func() {
+			c.mu.Lock()
+			if c.gen == gen {
+				delete(c.refreshing, key)
+			}
+			c.mu.Unlock()
+		}()
+
+		entry, ok := fetch(refreshCtx)
+		if !ok {
+			return
+		}
+		c.setWithGen(key, entry, gen)
+	}()
+}
+
+func refreshCachedResponse[T any](
+	ctx context.Context,
+	cache *factsResponseCache,
+	key factsCacheKey,
+	upstreamLabel string,
+	fetch func(context.Context) (T, int, error),
+) {
+	cache.refreshAsync(ctx, key, func(bgCtx context.Context) (factsCacheEntry, bool) {
+		data, statusCode, fetchErr := fetch(bgCtx)
+		if fetchErr != nil {
+			slog.WarnContext(bgCtx, "[Console] Background cache refresh failed", "upstream", upstreamLabel, "status", statusCode, "error", fetchErr)
+			return factsCacheEntry{}, false
+		}
+		freshEntry, encErr := encodeResponseCacheEntry(data, cache.now())
+		if encErr != nil {
+			slog.ErrorContext(bgCtx, "[Console:HTTP] failed to marshal cached JSON response", "upstream", upstreamLabel, "error", encErr)
+			return factsCacheEntry{}, false
+		}
+		return freshEntry, true
+	})
 }
 
 var (
@@ -349,7 +445,24 @@ func factsHandlerWithCache(client *http.Client, brainBaseURL string, cache *fact
 			targetURL:       targetURL,
 			normalizedAgent: normalizedAgent,
 		}
-		if entry, ok := cache.get(key); ok {
+		fetchFacts := func(ctx context.Context) (FactsAPIResponse, int, error) {
+			var data FactsAPIResponse
+			statusCode, _, fetchErr := fetchUpstreamJSON(ctx, client, targetURL, &data)
+			if fetchErr != nil {
+				return FactsAPIResponse{}, statusCode, fetchErr
+			}
+			if data.Facts == nil {
+				data.Facts = []FactItem{}
+			}
+			if normalizedAgent != "" {
+				data.Facts = FilterFactsByAgent(data.Facts, normalizedAgent)
+			}
+			return data, http.StatusOK, nil
+		}
+		if entry, ok, stale := cache.get(key); ok {
+			if stale {
+				refreshCachedResponse(r.Context(), cache, key, "brain", fetchFacts)
+			}
 			writeCachedFactsResponse(w, r, entry)
 			return
 		}
@@ -357,8 +470,7 @@ func factsHandlerWithCache(client *http.Client, brainBaseURL string, cache *fact
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 
-		var data FactsAPIResponse
-		statusCode, _, fetchErr := fetchUpstreamJSON(r.Context(), client, targetURL, &data)
+		data, statusCode, fetchErr := fetchFacts(r.Context())
 		if fetchErr != nil {
 			writeUpstreamGETError(
 				w, r, "brain", "Brain service unreachable. Retrying...", targetURL, statusCode, fetchErr,
@@ -374,13 +486,6 @@ func factsHandlerWithCache(client *http.Client, brainBaseURL string, cache *fact
 				},
 			)
 			return
-		}
-
-		if data.Facts == nil {
-			data.Facts = []FactItem{}
-		}
-		if normalizedAgent != "" {
-			data.Facts = FilterFactsByAgent(data.Facts, normalizedAgent)
 		}
 
 		entry, err := encodeResponseCacheEntry(data, cache.now())
@@ -433,7 +538,19 @@ func entityGraphHandlerWithCache(client *http.Client, memoryURL string, cache *f
 		}
 
 		key := factsCacheKey{targetURL: targetURL}
-		if entry, ok := cache.get(key); ok {
+		fetchGraph := func(ctx context.Context) (EntityGraphAPIResponse, int, error) {
+			var data EntityGraphAPIResponse
+			statusCode, _, fetchErr := fetchUpstreamJSON(ctx, client, targetURL, &data)
+			if fetchErr != nil {
+				return EntityGraphAPIResponse{}, statusCode, fetchErr
+			}
+			normalizeEntityGraphResponse(&data)
+			return data, http.StatusOK, nil
+		}
+		if entry, ok, stale := cache.get(key); ok {
+			if stale {
+				refreshCachedResponse(r.Context(), cache, key, "coven", fetchGraph)
+			}
 			writeCachedFactsResponse(w, r, entry)
 			return
 		}
@@ -441,8 +558,7 @@ func entityGraphHandlerWithCache(client *http.Client, memoryURL string, cache *f
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 
-		var data EntityGraphAPIResponse
-		statusCode, _, fetchErr := fetchUpstreamJSON(r.Context(), client, targetURL, &data)
+		data, statusCode, fetchErr := fetchGraph(r.Context())
 		if fetchErr != nil {
 			writeUpstreamGETError(
 				w, r, "coven", "Coven service unreachable. Retrying...", targetURL, statusCode, fetchErr,
@@ -460,8 +576,6 @@ func entityGraphHandlerWithCache(client *http.Client, memoryURL string, cache *f
 			)
 			return
 		}
-
-		normalizeEntityGraphResponse(&data)
 
 		entry, err := encodeResponseCacheEntry(data, cache.now())
 		if err != nil {
