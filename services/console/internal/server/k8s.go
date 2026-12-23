@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"sort"
@@ -317,7 +318,10 @@ func fetchK8sJSON(ctx context.Context, targetURL, bearerToken, desc string) ([]b
 	return data, nil
 }
 
-const defaultK8sCacheTTL = 3 * time.Second
+const (
+	defaultK8sCacheTTL     = 10 * time.Second
+	defaultK8sWarmInterval = 4 * time.Second
+)
 
 type k8sCacheEntry struct {
 	services  []ServiceStatus
@@ -358,12 +362,18 @@ func (c *k8sClusterStateCache) reset() {
 }
 
 func (c *k8sClusterStateCache) getOrFetch(ctx context.Context, key string, fetch func(context.Context) ([]ServiceStatus, error)) ([]ServiceStatus, error) {
+	return c.fetch(ctx, key, false, fetch)
+}
+
+func (c *k8sClusterStateCache) fetch(ctx context.Context, key string, force bool, fetch func(context.Context) ([]ServiceStatus, error)) ([]ServiceStatus, error) {
 	c.mu.Lock()
 	now := c.now()
-	if entry, ok := c.entries[key]; ok && now.Sub(entry.fetchedAt) < c.ttl {
-		out := slices.Clone(entry.services)
-		c.mu.Unlock()
-		return out, nil
+	if !force {
+		if entry, ok := c.entries[key]; ok && now.Sub(entry.fetchedAt) < c.ttl {
+			out := slices.Clone(entry.services)
+			c.mu.Unlock()
+			return out, nil
+		}
 	}
 	if call, ok := c.inFlight[key]; ok {
 		c.mu.Unlock()
@@ -414,7 +424,60 @@ func (c *k8sClusterStateCache) getOrFetch(ctx context.Context, key string, fetch
 	return slices.Clone(services), nil
 }
 
+// StartWarmer performs an immediate warm fetch and then refreshes key on interval
+// until ctx is canceled, returning a channel closed when the warmer goroutine exits.
+// Failed warm fetches are logged and leave any previously cached entry intact.
+func (c *k8sClusterStateCache) StartWarmer(ctx context.Context, kubeAPIServer string, interval time.Duration, fetch func(context.Context) ([]ServiceStatus, error)) (done <-chan struct{}) {
+	ch := make(chan struct{})
+	cleanServer := strings.TrimRight(strings.TrimSpace(kubeAPIServer), "/")
+	if cleanServer == "" || fetch == nil || ctx.Err() != nil {
+		close(ch)
+		return ch
+	}
+	if interval <= 0 {
+		interval = defaultK8sWarmInterval
+	}
+
+	go func() {
+		defer close(ch)
+
+		warm := func() {
+			if _, err := c.fetch(ctx, cleanServer, true, fetch); err != nil {
+				if ctx.Err() == nil {
+					slog.WarnContext(ctx, "[Console] background K8s cluster state warm failed", "kube_api_server", cleanServer, "error", err)
+				}
+			}
+		}
+
+		warm()
+		if ctx.Err() != nil {
+			return
+		}
+
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				warm()
+			}
+		}
+	}()
+
+	return ch
+}
+
 var k8sStateCache = newK8sClusterStateCache(nil)
+
+func startK8sStateWarmer(ctx context.Context, kubeAPIServer string, interval time.Duration) <-chan struct{} {
+	cleanServer := strings.TrimRight(strings.TrimSpace(kubeAPIServer), "/")
+	return k8sStateCache.StartWarmer(ctx, cleanServer, interval, func(fetchCtx context.Context) ([]ServiceStatus, error) {
+		return fetchK8sClusterStateUncached(fetchCtx, cleanServer)
+	})
+}
 
 func fetchK8sClusterState(ctx context.Context, kubeAPIServer string) ([]ServiceStatus, error) {
 	cleanServer := strings.TrimRight(strings.TrimSpace(kubeAPIServer), "/")
