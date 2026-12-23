@@ -135,6 +135,8 @@ func TestBuildCriticPrompt(t *testing.T) {
 		"2048 bytes",
 		"add static retry limit",
 		"Use exponential backoff.",
+		"4. Domain-specific tailoring or non-generalizable advice:",
+		"universal engineering principles applicable across arbitrary projects",
 	} {
 		if !strings.Contains(prompt, want) {
 			require.FailNowf(t, "test failed", "prompt missing %q:\n%s", want, prompt)
