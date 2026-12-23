@@ -1641,7 +1641,7 @@ spec:
         - args:
             - --config=/etc/perses/config.yaml
             - --web.listen-address=:8080
-          image: persesdev/perses:v0.55.1
+          image: ghcr.io/azylman/mirror-perses:v0.55.1
           livenessProbe:
             httpGet:
               path: /perses/api/config
@@ -2694,7 +2694,7 @@ spec:
                 fieldRef:
                   apiVersion: v1
                   fieldPath: status.hostIP
-          image: onkernel/chromium-headful:18b59bc
+          image: ghcr.io/azylman/mirror-chromium-headful:18b59bc
           name: kernel-browser
           ports:
             - containerPort: 8080
