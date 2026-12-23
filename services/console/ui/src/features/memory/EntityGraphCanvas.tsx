@@ -1,4 +1,14 @@
-import { type KeyboardEvent, memo, type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  memo,
+  type PointerEvent,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   type EntityGraphLayout,
   type EntityNeighborhood,
@@ -11,6 +21,7 @@ const ZOOM_STEP = 1.2;
 const DEFAULT_CONTAINER_WIDTH = 800;
 const DEFAULT_CONTAINER_HEIGHT = 520;
 const VIEWPORT_OVERSCAN_PX = 240;
+const EDGE_LABEL_MIN_SCALE = 0.85;
 
 function clampZoom(z: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
@@ -87,6 +98,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
   const [viewport, setViewport] = useState<ViewportTransform>(DEFAULT_VIEWPORT);
   const [containerSize, setContainerSize] = useState<ContainerSize>(DEFAULT_CONTAINER_SIZE);
   const [dragging, setDragging] = useState(false);
+  const [framed, setFramed] = useState(false);
 
   const getContainerSize = useCallback((): ContainerSize => {
     const el = containerRef.current;
@@ -137,11 +149,12 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
     setViewport(computeFitViewport());
   }, [computeFitViewport]);
 
-  // Frame the graph on initial mount and whenever the filtered layout changes.
-  useEffect(() => {
+  // Frame the graph synchronously before paint on initial mount and whenever the filtered layout changes.
+  useLayoutEffect(() => {
     hasUserInteractedRef.current = false;
     syncContainerSize();
     setViewport(computeInitialViewport());
+    setFramed(true);
   }, [layout, computeInitialViewport, syncContainerSize]);
 
   // Track container dimensions on resize and re-apply initial framing before manual interaction.
@@ -312,6 +325,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
   }, [viewport.x, viewport.y, viewport.scale, containerSize.cw, containerSize.ch]);
 
   const visibleNodes = useMemo(() => {
+    if (!framed) return [];
     const { minX, minY, maxX, maxY } = visibleBounds;
     return layout.nodes.filter(({ entity, x, y, width, height }) => {
       if (entity.id === selectedId || (hasSelection && neighborhood.nodeIds.has(entity.id))) {
@@ -319,9 +333,10 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
       }
       return x + width >= minX && x <= maxX && y + height >= minY && y <= maxY;
     });
-  }, [layout.nodes, visibleBounds, selectedId, hasSelection, neighborhood.nodeIds]);
+  }, [framed, layout.nodes, visibleBounds, selectedId, hasSelection, neighborhood.nodeIds]);
 
   const visibleEdges = useMemo(() => {
+    if (!framed) return [];
     const visibleNodeIds = new Set<number>(visibleNodes.map((n) => n.entity.id));
     return layout.edges.filter((edge) => {
       if (hasSelection && edge.edgeIds.some((id) => neighborhood.edgeIds.has(id))) {
@@ -329,7 +344,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
       }
       return visibleNodeIds.has(edge.sourceEntityId) || visibleNodeIds.has(edge.targetEntityId);
     });
-  }, [layout.edges, visibleNodes, hasSelection, neighborhood.edgeIds]);
+  }, [framed, layout.edges, visibleNodes, hasSelection, neighborhood.edgeIds]);
 
   return (
     <div
@@ -419,83 +434,85 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
           </marker>
         </defs>
 
-        <g transform={`translate(${viewport.x.toFixed(1)}, ${viewport.y.toFixed(1)}) scale(${viewport.scale.toFixed(3)})`}>
-          <g className="entity-graph-edges">
-            {visibleEdges.map((edge) => {
-              const isHighlighted = hasSelection && edge.edgeIds.some((id) => neighborhood.edgeIds.has(id));
-              const isDimmed = hasSelection && !isHighlighted;
-              const edgeClass = isHighlighted
-                ? 'entity-edge highlighted'
-                : isDimmed
-                  ? 'entity-edge dimmed'
-                  : 'entity-edge';
-              const markerUrl = isHighlighted ? 'url(#entity-arrow-active)' : 'url(#entity-arrow)';
-              return (
-                <g
-                  key={edge.id}
-                  className={edgeClass}
-                  data-bidirectional={edge.bidirectional ? 'true' : undefined}
-                >
-                  <path
-                    d={edge.path}
-                    className="entity-edge-path"
-                    markerStart={edge.bidirectional ? markerUrl : undefined}
-                    markerEnd={markerUrl}
-                  />
-                  {isHighlighted || viewport.scale >= 0.45 ? (
-                    <text
-                      x={edge.labelX}
-                      y={edge.labelY - 6}
-                      textAnchor="middle"
-                      className="entity-edge-label"
-                    >
-                      {truncateLabel(edge.label, 24)}
-                    </text>
-                  ) : null}
-                </g>
-              );
-            })}
-          </g>
-
-          <g className="entity-graph-nodes">
-            {visibleNodes.map(({ entity, x, y, width, height }) => {
-              const isSelected = entity.id === selectedId;
-              const isNeighbor = hasSelection && !isSelected && neighborhood.nodeIds.has(entity.id);
-              const isDimmed = hasSelection && !isSelected && !isNeighbor;
-              const stateClass = isSelected
-                ? 'selected'
-                : isNeighbor
-                  ? 'neighbor'
+        {framed ? (
+          <g transform={`translate(${viewport.x.toFixed(1)}, ${viewport.y.toFixed(1)}) scale(${viewport.scale.toFixed(3)})`}>
+            <g className="entity-graph-edges">
+              {visibleEdges.map((edge) => {
+                const isHighlighted = hasSelection && edge.edgeIds.some((id) => neighborhood.edgeIds.has(id));
+                const isDimmed = hasSelection && !isHighlighted;
+                const edgeClass = isHighlighted
+                  ? 'entity-edge highlighted'
                   : isDimmed
-                    ? 'dimmed'
-                    : '';
-              return (
-                <g
-                  key={entity.id}
-                  data-entity-node="true"
-                  data-entity-id={entity.id}
-                  className={`entity-node ${kindClassName(entity.kind)} ${stateClass}`.trim()}
-                  transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)})`}
-                  role="button"
-                  tabIndex={0}
-                  aria-pressed={isSelected}
-                  aria-label={`${entity.canonical_name} (${entity.kind})`}
-                  onClick={() => onSelectEntity(entity.id)}
-                  onKeyDown={(e) => handleNodeKeyDown(entity.id, e)}
-                >
-                  <rect width={width} height={height} rx={10} ry={10} className="entity-node-rect" />
-                  <rect width={5} height={height - 16} x={8} y={8} rx={2.5} className="entity-node-accent" />
-                  <text x={22} y={27} className="entity-node-title">
-                    {truncateLabel(entity.canonical_name, 20)}
-                  </text>
-                  <text x={22} y={46} className="entity-node-meta">
-                    {entity.kind.toUpperCase()} · {entity.facts.length} {entity.facts.length === 1 ? 'FACT' : 'FACTS'}
-                  </text>
-                </g>
-              );
-            })}
+                    ? 'entity-edge dimmed'
+                    : 'entity-edge';
+                const markerUrl = isHighlighted ? 'url(#entity-arrow-active)' : 'url(#entity-arrow)';
+                return (
+                  <g
+                    key={edge.id}
+                    className={edgeClass}
+                    data-bidirectional={edge.bidirectional ? 'true' : undefined}
+                  >
+                    <path
+                      d={edge.path}
+                      className="entity-edge-path"
+                      markerStart={edge.bidirectional ? markerUrl : undefined}
+                      markerEnd={markerUrl}
+                    />
+                    {isHighlighted || viewport.scale >= EDGE_LABEL_MIN_SCALE ? (
+                      <text
+                        x={edge.labelX}
+                        y={edge.labelY - 6}
+                        textAnchor="middle"
+                        className="entity-edge-label"
+                      >
+                        {truncateLabel(edge.label, 24)}
+                      </text>
+                    ) : null}
+                  </g>
+                );
+              })}
+            </g>
+
+            <g className="entity-graph-nodes">
+              {visibleNodes.map(({ entity, x, y, width, height }) => {
+                const isSelected = entity.id === selectedId;
+                const isNeighbor = hasSelection && !isSelected && neighborhood.nodeIds.has(entity.id);
+                const isDimmed = hasSelection && !isSelected && !isNeighbor;
+                const stateClass = isSelected
+                  ? 'selected'
+                  : isNeighbor
+                    ? 'neighbor'
+                    : isDimmed
+                      ? 'dimmed'
+                      : '';
+                return (
+                  <g
+                    key={entity.id}
+                    data-entity-node="true"
+                    data-entity-id={entity.id}
+                    className={`entity-node ${kindClassName(entity.kind)} ${stateClass}`.trim()}
+                    transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)})`}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={isSelected}
+                    aria-label={`${entity.canonical_name} (${entity.kind})`}
+                    onClick={() => onSelectEntity(entity.id)}
+                    onKeyDown={(e) => handleNodeKeyDown(entity.id, e)}
+                  >
+                    <rect width={width} height={height} rx={10} ry={10} className="entity-node-rect" />
+                    <rect width={5} height={height - 16} x={8} y={8} rx={2.5} className="entity-node-accent" />
+                    <text x={22} y={27} className="entity-node-title">
+                      {truncateLabel(entity.canonical_name, 20)}
+                    </text>
+                    <text x={22} y={46} className="entity-node-meta">
+                      {entity.kind.toUpperCase()} · {entity.facts.length} {entity.facts.length === 1 ? 'FACT' : 'FACTS'}
+                    </text>
+                  </g>
+                );
+              })}
+            </g>
           </g>
-        </g>
+        ) : null}
       </svg>
     </div>
   );
