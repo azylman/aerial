@@ -1100,3 +1100,80 @@ func TestSetupConsoleMux_CSPHeadersAndReportSink(t *testing.T) {
 		})
 	}
 }
+
+func TestRunConsoleServer_StartsAndStopsK8sWarmer(t *testing.T) {
+	useTestK8sClient(t)
+	k8sStateCache = newK8sClusterStateCache(nil)
+
+	k8sSrv, depCalls := newCountingFakeK8sServer(t, "k8s-warm")
+
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err, "listen failed")
+	addr, ok := l.Addr().(*net.TCPAddr)
+	require.True(t, ok, "listener address is %T, want *net.TCPAddr", l.Addr())
+	port := strconv.Itoa(addr.Port)
+	_ = l.Close()
+
+	origSighupNotify := sighupNotifyFn
+	sighupNotifyFn = func(chan<- os.Signal) {}
+	t.Cleanup(func() { sighupNotifyFn = origSighupNotify })
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	cfg := ConsoleConfig{
+		Port:          port,
+		KubeAPIServer: k8sSrv.URL,
+		GitCommit:     "warmsha",
+		TokenPath:     testSATokenPath,
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- runConsoleServer(ctx, cfg, "")
+	}()
+
+	require.Eventually(t, func() bool {
+		k8sStateCache.mu.Lock()
+		_, warmed := k8sStateCache.entries[k8sSrv.URL]
+		k8sStateCache.mu.Unlock()
+		return warmed
+	}, 2*time.Second, 5*time.Millisecond, "expected background K8s warmer to populate cache on startup")
+	assert.Equal(t, int32(1), depCalls.Load())
+
+	probeAddr := "127.0.0.1:" + port
+	require.Eventually(t, func() bool {
+		conn, dialErr := net.DialTimeout("tcp", probeAddr, 15*time.Millisecond)
+		if dialErr == nil {
+			_ = conn.Close()
+			return true
+		}
+		return false
+	}, 2*time.Second, 5*time.Millisecond, "server failed to listen on %s", probeAddr)
+
+	client := k8sSrv.Client()
+	t.Cleanup(client.CloseIdleConnections)
+
+	reqCtx, reqCancel := context.WithTimeout(ctx, 2*time.Second)
+	defer reqCancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, "http://"+probeAddr+"/api/status", http.NoBody)
+	require.NoError(t, err)
+	resp, err := client.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	var statusResp ClusterResponse
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&statusResp))
+	found := slices.ContainsFunc(statusResp.Services, func(s ServiceStatus) bool { return s.Name == "k8s-warm" })
+	assert.True(t, found, "expected warm k8s-warm service in /api/status response, got %+v", statusResp.Services)
+	assert.Equal(t, int32(1), depCalls.Load(), "/api/status should hit the warm cache without refetching")
+
+	cancel()
+	select {
+	case err := <-done:
+		assert.NoError(t, err)
+	case <-time.After(2 * time.Second):
+		require.FailNow(t, "runConsoleServer did not shut down cleanly")
+	}
+}
