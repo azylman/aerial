@@ -790,3 +790,197 @@ func TestK8sClusterStateCache_WaiterReceivesLeaderResultAndError(t *testing.T) {
 		assert.Equal(t, "shared", waiterRes.svcs[0].Name)
 	})
 }
+
+func TestK8sClusterStateCache_StartWarmer_Guards(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		cache := newK8sClusterStateCache(nil)
+		var calls atomic.Int32
+		noopFetch := func(context.Context) ([]ServiceStatus, error) {
+			calls.Add(1)
+			return nil, nil
+		}
+
+		canceledCtx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		tests := []struct {
+			name   string
+			ctx    context.Context
+			server string
+			fetch  bool
+		}{
+			{name: "empty server", ctx: context.Background(), server: "   ", fetch: true},
+			{name: "nil fetch", ctx: context.Background(), server: "https://k8s.test", fetch: false},
+			{name: "canceled context", ctx: canceledCtx, server: "https://k8s.test", fetch: true},
+		}
+
+		for _, tc := range tests {
+			var fn func(context.Context) ([]ServiceStatus, error)
+			if tc.fetch {
+				fn = noopFetch
+			}
+			done := cache.StartWarmer(tc.ctx, tc.server, defaultK8sWarmInterval, fn)
+			select {
+			case <-done:
+			default:
+				require.FailNowf(t, "expected closed done channel", "case=%s", tc.name)
+			}
+		}
+		assert.Equal(t, int32(0), calls.Load())
+	})
+}
+
+func TestK8sClusterStateCache_StartWarmer_ImmediateRefreshErrorRetentionAndCancel(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		cache := newK8sClusterStateCache(time.Now)
+
+		var calls atomic.Int32
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		done := cache.StartWarmer(ctx, " https://k8s.test/ ", 0, func(context.Context) ([]ServiceStatus, error) {
+			n := calls.Add(1)
+			switch n {
+			case 1:
+				return []ServiceStatus{{Name: "svc-1", Status: healthHealthy}}, nil
+			case 2:
+				return []ServiceStatus{{Name: "svc-2", Status: healthHealthy}}, nil
+			case 3:
+				return nil, fmt.Errorf("transient kube API failure")
+			default:
+				return []ServiceStatus{{Name: fmt.Sprintf("svc-%d", n), Status: healthHealthy}}, nil
+			}
+		})
+
+		// Immediate initial warm completes before any interval elapses.
+		synctest.Wait()
+		require.Equal(t, int32(1), calls.Load())
+		got, err := cache.getOrFetch(context.Background(), "https://k8s.test", func(context.Context) ([]ServiceStatus, error) {
+			return nil, fmt.Errorf("unexpected uncached fetch after warm")
+		})
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Equal(t, "svc-1", got[0].Name)
+
+		// Default warm interval (4s) refreshes before the 10s cache TTL expires.
+		<-time.After(defaultK8sWarmInterval)
+		synctest.Wait()
+		require.Equal(t, int32(2), calls.Load())
+		got, err = cache.getOrFetch(context.Background(), "https://k8s.test", func(context.Context) ([]ServiceStatus, error) {
+			return nil, fmt.Errorf("unexpected uncached fetch after refresh")
+		})
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Equal(t, "svc-2", got[0].Name)
+
+		// Failed warm tick keeps the previously cached good snapshot intact.
+		<-time.After(defaultK8sWarmInterval)
+		synctest.Wait()
+		require.Equal(t, int32(3), calls.Load())
+		got, err = cache.getOrFetch(context.Background(), "https://k8s.test", func(context.Context) ([]ServiceStatus, error) {
+			return nil, fmt.Errorf("unexpected uncached fetch after failed warm")
+		})
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Equal(t, "svc-2", got[0].Name)
+
+		// Next successful warm tick replaces the retained snapshot.
+		<-time.After(defaultK8sWarmInterval)
+		synctest.Wait()
+		require.Equal(t, int32(4), calls.Load())
+		got, err = cache.getOrFetch(context.Background(), "https://k8s.test", func(context.Context) ([]ServiceStatus, error) {
+			return nil, fmt.Errorf("unexpected uncached fetch after recovery")
+		})
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Equal(t, "svc-4", got[0].Name)
+
+		// Canceling context stops the warmer cleanly.
+		cancel()
+		synctest.Wait()
+		select {
+		case <-done:
+		default:
+			require.FailNow(t, "expected warmer done channel to close after cancel")
+		}
+	})
+}
+
+func TestK8sClusterStateCache_StartWarmer_CancelDuringInitialWarm(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		cache := newK8sClusterStateCache(time.Now)
+		started := make(chan struct{})
+		release := make(chan struct{})
+
+		ctx, cancel := context.WithCancel(context.Background())
+		done := cache.StartWarmer(ctx, "https://k8s.cancel", defaultK8sWarmInterval, func(fetchCtx context.Context) ([]ServiceStatus, error) {
+			close(started)
+			<-release
+			return nil, fetchCtx.Err()
+		})
+
+		<-started
+		cancel()
+		close(release)
+		synctest.Wait()
+
+		select {
+		case <-done:
+		default:
+			require.FailNow(t, "expected warmer to exit immediately after canceled initial warm")
+		}
+	})
+}
+
+func newCountingFakeK8sServer(t *testing.T, svcName string) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var depCalls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case k8sDeploymentsPath:
+			depCalls.Add(1)
+			_, _ = w.Write([]byte(deps(dep(svcName, 1, 1, 1))))
+		case k8sPodsPath:
+			_, _ = w.Write([]byte(pods(pod(svcName+"-0", "app.kubernetes.io/name="+svcName, "Running", "", time.Time{}))))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &depCalls
+}
+
+func TestStartK8sStateWarmer_WarmsCacheAndStopsCleanly(t *testing.T) {
+	useTestK8sClient(t)
+	k8sStateCache = newK8sClusterStateCache(nil)
+
+	srv, depCalls := newCountingFakeK8sServer(t, "warmed-svc")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	done := startK8sStateWarmer(ctx, srv.URL+"/", time.Hour)
+	require.Eventually(t, func() bool {
+		k8sStateCache.mu.Lock()
+		_, ok := k8sStateCache.entries[srv.URL]
+		k8sStateCache.mu.Unlock()
+		return ok
+	}, 2*time.Second, 5*time.Millisecond)
+
+	svcs, err := fetchK8sClusterState(context.Background(), srv.URL)
+	require.NoError(t, err)
+	require.Len(t, svcs, 1)
+	assert.Equal(t, "warmed-svc", svcs[0].Name)
+	assert.Equal(t, int32(1), depCalls.Load())
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		require.FailNow(t, "startK8sStateWarmer did not exit on cancel")
+	}
+}
