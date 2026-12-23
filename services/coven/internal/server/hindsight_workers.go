@@ -22,18 +22,19 @@ import (
 )
 
 const (
-	hindsightWatermarkStateKey     = "hindsight_watermark"
-	hindsightIngestDueStateKey     = "hindsight_ingest_due"
-	hindsightEmailSeenStateKey     = "hindsight_email_seen"
-	hindsightCalendarSeenStateKey  = "hindsight_calendar_seen"
-	hindsightIngestArmKeyPrefix    = "coven:hindsight:ingest:arm:"
-	hindsightRetainServiceName     = "HindsightRetainService"
-	hindsightThreadObjectName      = "HindsightThread"
-	hindsightIngestObjectName      = "HindsightIngest"
-	hindsightDefaultTurnBatchLimit = 50
-	hindsightDBTimeout             = 5 * time.Second
-	hindsightDomainEngineering     = "engineering"
-	hindsightDomainPersonal        = "personal"
+	hindsightWatermarkStateKey             = "hindsight_watermark"
+	hindsightConversationWatermarkStateKey = "hindsight_conversation_watermark"
+	hindsightIngestDueStateKey             = "hindsight_ingest_due"
+	hindsightEmailSeenStateKey             = "hindsight_email_seen"
+	hindsightCalendarSeenStateKey          = "hindsight_calendar_seen"
+	hindsightIngestArmKeyPrefix            = "coven:hindsight:ingest:arm:"
+	hindsightRetainServiceName             = "HindsightRetainService"
+	hindsightThreadObjectName              = "HindsightThread"
+	hindsightIngestObjectName              = "HindsightIngest"
+	hindsightDefaultTurnBatchLimit         = 50
+	hindsightDBTimeout                     = 5 * time.Second
+	hindsightDomainEngineering             = "engineering"
+	hindsightDomainPersonal                = "personal"
 )
 
 type covenHindsightYAML struct {
@@ -410,9 +411,9 @@ type HindsightIngestRunRequest struct {
 	Due int64 `json:"due,omitempty"`
 }
 
-// HindsightIngest is a Restate Virtual Object keyed by <stack> that maintains independent Gmail
-// and Google Calendar cursors in Restate K/V and fans out read-only fetched content to
-// HindsightRetainService on a delayed self-send schedule.
+// HindsightIngest is a Restate Virtual Object keyed by <stack> that maintains independent Gmail,
+// Google Calendar, and all-participant Discord conversation cursors in Restate K/V and fans out
+// read-only fetched content to HindsightRetainService on a delayed self-send schedule.
 type HindsightIngest struct {
 	worker *Worker
 }
@@ -423,10 +424,11 @@ func NewHindsightIngest(worker *Worker) *HindsightIngest {
 }
 
 type hindsightIngestConfigSnapshot struct {
-	Hindsight config.HindsightConfig         `json:"hindsight"`
-	Email     config.EmailIngestionConfig    `json:"email"`
-	Calendar  config.CalendarIngestionConfig `json:"calendar"`
-	NowUnix   int64                          `json:"now_unix"`
+	Hindsight     config.HindsightConfig              `json:"hindsight"`
+	Email         config.EmailIngestionConfig         `json:"email"`
+	Calendar      config.CalendarIngestionConfig      `json:"calendar"`
+	Relationships config.RelationshipExtractionConfig `json:"relationships"`
+	NowUnix       int64                               `json:"now_unix"`
 }
 
 type hindsightSchedule struct {
@@ -663,7 +665,83 @@ func (h *HindsightIngest) runCalendarIngest(ctx restate.ObjectContext, snap hind
 	return nil
 }
 
-// Run executes one Gmail + Calendar shadow ingestion cycle into Hindsight and schedules the next run.
+type hindsightConversationFetchResult struct {
+	Batches       []HindsightRetainRequest `json:"batches,omitempty"`
+	NextWatermark int64                    `json:"next_watermark"`
+	Seeded        bool                     `json:"seeded,omitempty"`
+}
+
+func (h *HindsightIngest) runConversationIngest(ctx restate.ObjectContext, stack string, snap hindsightIngestConfigSnapshot) error {
+	if !snap.Hindsight.Enabled || snap.Hindsight.URL == "" || snap.Hindsight.BankID == "" || h.worker == nil || h.worker.store == nil {
+		return nil
+	}
+	afterRowID, err := restate.Get[int64](ctx, hindsightConversationWatermarkStateKey)
+	if err != nil {
+		return err
+	}
+
+	res, err := restatekit.RunInSpan(ctx, "coven.hindsight.fetch_conversations", func(stepCtx context.Context, _ restate.RunContext) (hindsightConversationFetchResult, error) {
+		relCfg := normalizeRelationshipConfig(snap.Relationships)
+		dbCtx, cancel := context.WithTimeout(stepCtx, hindsightDBTimeout)
+		defer cancel()
+
+		cursor := afterRowID
+		seeded := false
+		if cursor == 0 {
+			seedRowID, seedErr := h.worker.store.GetConversationSeedRowID(dbCtx, stack, time.Duration(relCfg.InitialLookbackHours)*time.Hour)
+			if seedErr != nil {
+				return hindsightConversationFetchResult{}, classifyExtractError(oops.In(errDomain).Wrapf(seedErr, "failed to seed hindsight conversation watermark"))
+			}
+			cursor = seedRowID
+			seeded = true
+		}
+
+		msgs, fetchErr := h.worker.store.GetUnextractedConversationMessages(
+			dbCtx,
+			cursor,
+			relCfg.MaxMessagesPerRun,
+			stack,
+			relCfg.IncludeBotMessages,
+			relCfg.ExcludedChannelIDs,
+			relCfg.ExcludedAuthorIDs,
+		)
+		if fetchErr != nil {
+			return hindsightConversationFetchResult{}, classifyExtractError(oops.In(errDomain).Wrapf(fetchErr, "failed to fetch hindsight conversation messages"))
+		}
+
+		groups, emptyRowIDs, _ := groupRelationshipMessages(msgs, relCfg.MaxThreadsPerRun)
+		nextWatermark := computeContiguousWatermark(cursor, groups, emptyRowIDs, 0)
+		batches := make([]HindsightRetainRequest, 0, len(groups))
+		for _, g := range groups {
+			retainReq := buildHindsightConversationBatch(snap.Hindsight, stack, g.ThreadID, g.Messages)
+			if len(retainReq.Items) > 0 {
+				batches = append(batches, retainReq)
+			}
+		}
+		return hindsightConversationFetchResult{
+			Batches:       batches,
+			NextWatermark: nextWatermark,
+			Seeded:        seeded,
+		}, nil
+	}, restate.WithName("hindsight-fetch-conversations"))
+	if err != nil {
+		return err
+	}
+
+	for _, retainReq := range res.Batches {
+		restate.ServiceSend(ctx, hindsightRetainServiceName, "Retain").Send(
+			retainReq,
+			restate.WithIdempotencyKey(hindsightRetainSendKey(retainReq.SendKeyBase, 0)),
+		)
+	}
+	if res.Seeded || res.NextWatermark > afterRowID {
+		restate.Set(ctx, hindsightConversationWatermarkStateKey, res.NextWatermark)
+	}
+	return nil
+}
+
+// Run executes one Gmail + Calendar + all-participant Discord conversation ingestion cycle into
+// Hindsight and schedules the next run.
 func (h *HindsightIngest) Run(ctx restate.ObjectContext, req HindsightIngestRunRequest) error {
 	_ = restatekit.ContextWithTrace(context.Background(), ctx)
 	stack := config.NormalizeStack(restate.Key(ctx))
@@ -678,10 +756,11 @@ func (h *HindsightIngest) Run(ctx restate.ObjectContext, req HindsightIngestRunR
 	snap, err := restate.Run(ctx, func(restate.RunContext) (hindsightIngestConfigSnapshot, error) {
 		now := time.Now().UTC()
 		return hindsightIngestConfigSnapshot{
-			Hindsight: h.worker.reloadHindsightConfig(),
-			Email:     h.worker.reloadEmailConfig(),
-			Calendar:  h.worker.reloadCalendarConfig(),
-			NowUnix:   now.Unix(),
+			Hindsight:     h.worker.reloadHindsightConfig(),
+			Email:         h.worker.reloadEmailConfig(),
+			Calendar:      h.worker.reloadCalendarConfig(),
+			Relationships: normalizeRelationshipConfig(h.worker.reloadRelationshipConfig()),
+			NowUnix:       now.Unix(),
 		}, nil
 	}, restate.WithName("load-hindsight-ingest-config"))
 	if err != nil {
@@ -693,6 +772,9 @@ func (h *HindsightIngest) Run(ctx restate.ObjectContext, req HindsightIngestRunR
 			return err
 		}
 		if err := h.runCalendarIngest(ctx, snap); err != nil {
+			return err
+		}
+		if err := h.runConversationIngest(ctx, stack, snap); err != nil {
 			return err
 		}
 	}

@@ -615,6 +615,15 @@ func (*stubHindsightCalendarClient) Close() error { return nil }
 
 func TestHindsightIngest_ArmAndRun(t *testing.T) {
 	t.Parallel()
+	db := newTestDB(t)
+	// Drop extraction_watermarks to prove HindsightIngest never touches it.
+	execSQL(t, db, sabotageWatermarks)
+	seedConvMsgs(t, db,
+		testConvMsg{id: "hi-old", rowID: 5, threadID: "th-old", channelID: "ch-gen", authorID: "u-old", authorName: "old", content: "ancient", age: 48 * time.Hour},
+		testConvMsg{id: "hi-10", rowID: 10, threadID: "th-conv", channelID: "ch-eng", channelName: "ops", threadName: "Rollout", authorID: "u-alex", authorName: "alex", authorGlobalName: "Alex", isAdmin: true, content: "shipping now", age: time.Hour},
+		testConvMsg{id: "hi-11", rowID: 11, threadID: "th-conv", channelID: "ch-eng", channelName: "ops", threadName: "Rollout", authorID: "u-sam", authorName: "sam", authorGlobalName: "Sam", isAdmin: false, replyAuthor: "Alex", content: "watching logs", age: 30 * time.Minute},
+	)
+
 	eventDate := time.Date(2026, 3, 4, 15, 0, 0, 0, time.UTC)
 	emailClient := &stubHindsightEmailClient{
 		headers: []EmailMessageHeader{
@@ -633,18 +642,22 @@ func TestHindsightIngest_ArmAndRun(t *testing.T) {
 		},
 	}
 	worker := NewWorker(WorkerConfig{
-		Stack:             "aerial",
-		EmailClient:       emailClient,
-		CalendarClient:    calClient,
-		EmailIngestion:    config.EmailIngestionConfig{Enabled: true, UserEmail: "user@example.com", LookbackDays: 2, MaxThreadsPerRun: 10},
-		CalendarIngestion: config.CalendarIngestionConfig{Enabled: true, UserEmail: "user@example.com", CalendarIDs: []string{"primary"}, LookbackDays: 2, LookaheadDays: 2, MaxEventsPerRun: 10},
+		Store:                  store.NewSQLStore(db),
+		Stack:                  "aerial",
+		EmailClient:            emailClient,
+		CalendarClient:         calClient,
+		EmailIngestion:         config.EmailIngestionConfig{Enabled: true, UserEmail: "user@example.com", LookbackDays: 2, MaxThreadsPerRun: 10},
+		CalendarIngestion:      config.CalendarIngestionConfig{Enabled: true, UserEmail: "user@example.com", CalendarIDs: []string{"primary"}, LookbackDays: 2, LookaheadDays: 2, MaxEventsPerRun: 10},
+		RelationshipExtraction: config.RelationshipExtractionConfig{Enabled: false, InitialLookbackHours: 24},
 		Hindsight: config.HindsightConfig{
-			Enabled:         true,
-			URL:             "http://hindsight.test:8888",
-			BankID:          "aerial-personal",
-			EmailEnabled:    true,
-			CalendarEnabled: true,
-			IntervalMinutes: 30,
+			Enabled:               true,
+			URL:                   "http://hindsight.test:8888",
+			BankID:                "aerial-personal",
+			EngineeringBankID:     "aerial-eng",
+			EngineeringChannelIDs: []string{"ch-eng"},
+			EmailEnabled:          true,
+			CalendarEnabled:       true,
+			IntervalMinutes:       30,
 		},
 	})
 	ingest := NewHindsightIngest(worker)
@@ -665,12 +678,12 @@ func TestHindsightIngest_ArmAndRun(t *testing.T) {
 	require.NoError(t, ingest.Run(hStale.ObjCtx, HindsightIngestRunRequest{Due: due - 1}))
 	assert.Empty(t, hStale.Sends())
 
-	// Matching due token fans out email + calendar retains and reschedules.
+	// Matching due token fans out email + calendar + all-participant conversation retains and reschedules.
 	hRun := restatetest.NewObjectHarness(t, "aerial", restatetest.WithInitialState(hindsightIngestDueStateKey, due))
 	require.NoError(t, ingest.Run(hRun.ObjCtx, HindsightIngestRunRequest{Due: due}))
 
 	sends := hRun.Sends()
-	require.Len(t, sends, 3)
+	require.Len(t, sends, 4)
 
 	emailReq, ok := sends[0].Input.(HindsightRetainRequest)
 	require.True(t, ok)
@@ -684,10 +697,28 @@ func TestHindsightIngest_ArmAndRun(t *testing.T) {
 	assert.Equal(t, "calendar:primary:ev-1", calReq.DocumentID)
 	assert.Equal(t, restate.WithIdempotencyKey("hindsight:retain:calendar:primary:ev-1:a0"), sends[1].Options[0])
 
-	assert.Equal(t, hindsightIngestObjectName, sends[2].Service)
-	assert.Equal(t, "Run", sends[2].Method)
-	assert.True(t, sends[2].Delayed)
-	assert.Equal(t, restate.WithDelay(30*time.Minute), sends[2].Options[0])
+	convReq, ok := sends[2].Input.(HindsightRetainRequest)
+	require.True(t, ok)
+	assert.Equal(t, hindsightRetainServiceName, sends[2].Service)
+	assert.Equal(t, "Retain", sends[2].Method)
+	assert.Equal(t, "discord", convReq.Source)
+	assert.Equal(t, "aerial-eng", convReq.BankID)
+	assert.Equal(t, "discord:conv:aerial:th-conv:10-11", convReq.DocumentID)
+	require.Len(t, convReq.Items, 1)
+	assert.Equal(t, "Discord thread th-conv (Rollout) in channel #ops (ch-eng)", convReq.Items[0].Context)
+	assert.Equal(t, []string{"source:discord", "channel:ch-eng", "domain:engineering"}, convReq.Items[0].Tags)
+	assert.Contains(t, convReq.Items[0].Content, "Alex (id:u-alex): shipping now")
+	assert.Contains(t, convReq.Items[0].Content, "Sam (id:u-sam) (replying to Alex): watching logs")
+	assert.Equal(t, restate.WithIdempotencyKey("hindsight:retain:discord:conv:aerial:th-conv:10-11:a0"), sends[2].Options[0])
+
+	assert.Equal(t, hindsightIngestObjectName, sends[3].Service)
+	assert.Equal(t, "Run", sends[3].Method)
+	assert.True(t, sends[3].Delayed)
+	assert.Equal(t, restate.WithDelay(30*time.Minute), sends[3].Options[0])
+
+	convWMVal, ok := hRun.State(hindsightConversationWatermarkStateKey)
+	require.True(t, ok)
+	assert.Equal(t, int64(11), convWMVal)
 
 	emailSeenVal, ok := hRun.State(hindsightEmailSeenStateKey)
 	require.True(t, ok)
@@ -702,6 +733,186 @@ func TestHindsightIngest_ArmAndRun(t *testing.T) {
 	require.True(t, ok)
 	assert.Contains(t, calSeen, "ev-1")
 	assert.Contains(t, calSeen, "ev-cancel")
+}
+
+func TestHindsightIngest_ConversationIngest(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name               string
+		msgs               []testConvMsg
+		initialWM          int64
+		relCfg             config.RelationshipExtractionConfig
+		wantDocs           []string
+		wantBanks          []string
+		wantTags           [][]string
+		wantContentContain []string
+		wantWM             int64
+	}{
+		{
+			name: "cold start seeds watermark when no new messages",
+			msgs: []testConvMsg{
+				{id: "cs-1", rowID: 40, threadID: "th-old", channelID: "ch-gen", authorID: "u-1", authorName: "jordan", content: "old msg", age: 72 * time.Hour},
+			},
+			relCfg: config.RelationshipExtractionConfig{Enabled: false, InitialLookbackHours: 24},
+			wantWM: 40,
+		},
+		{
+			name: "multi speaker attribution and relationship exclusions",
+			msgs: []testConvMsg{
+				{id: "ex-old", rowID: 5, threadID: "th-old", channelID: "ch-gen", authorID: "u-0", authorName: "old", content: "old", age: 72 * time.Hour},
+				{id: "ex-10", rowID: 10, threadID: "th-mix", channelID: "ch-gen", channelName: "general", authorID: "u-admin", authorName: "adminuser", authorGlobalName: "Admin User", isAdmin: true, content: "anyone free?", age: 2 * time.Hour},
+				{id: "ex-11", rowID: 11, threadID: "th-mix", channelID: "ch-gen", channelName: "general", authorID: "u-peer", authorName: "peeruser", replyAuthor: "Admin User", content: "yep!", age: 90 * time.Minute},
+				{id: "ex-12", rowID: 12, threadID: "th-mix", channelID: "ch-gen", authorID: "u-bot", authorName: "bot", authorBot: true, content: "bot noise", age: 80 * time.Minute},
+				{id: "ex-13", rowID: 13, threadID: "th-muted", channelID: "ch-muted", authorID: "u-peer", authorName: "peeruser", content: "muted channel", age: 70 * time.Minute},
+				{id: "ex-14", rowID: 14, threadID: "th-skip", channelID: "ch-gen", authorID: "u-skip", authorName: "skipme", content: "excluded author", age: 60 * time.Minute},
+				{id: "ex-15", rowID: 15, threadID: "th-mix", channelID: "ch-gen", authorID: "u-peer", authorName: "peeruser", content: "   ", age: 50 * time.Minute},
+				{id: "ex-16", rowID: 16, threadID: "th-eng", channelID: "ch-eng", channelName: "eng", threadName: "Alert", authorID: "u-peer", authorName: "peeruser", content: "cpu spike", age: 40 * time.Minute},
+			},
+			relCfg: config.RelationshipExtractionConfig{
+				Enabled:              false,
+				InitialLookbackHours: 24,
+				IncludeBotMessages:   false,
+				ExcludedChannelIDs:   []string{"ch-muted"},
+				ExcludedAuthorIDs:    []string{"u-skip"},
+			},
+			wantDocs:  []string{"discord:conv:aerial:th-mix:10-11", "discord:conv:aerial:th-eng:16-16"},
+			wantBanks: []string{"aerial-personal", "aerial-eng"},
+			wantTags: [][]string{
+				{"source:discord", "channel:ch-gen", "domain:personal"},
+				{"source:discord", "channel:ch-eng", "domain:engineering"},
+			},
+			wantContentContain: []string{
+				"Admin User (id:u-admin): anyone free?\n",
+				"peeruser (id:u-peer) (replying to Admin User): yep!",
+			},
+			wantWM: 16,
+		},
+		{
+			name: "includes bot messages when enabled",
+			msgs: []testConvMsg{
+				{id: "bot-20", rowID: 20, threadID: "th-bot", channelID: "ch-gen", authorID: "u-bot", authorName: "helperbot", authorBot: true, content: "deploy green", age: time.Hour},
+			},
+			relCfg:    config.RelationshipExtractionConfig{Enabled: false, InitialLookbackHours: 24, IncludeBotMessages: true},
+			wantDocs:  []string{"discord:conv:aerial:th-bot:20-20"},
+			wantBanks: []string{"aerial-personal"},
+			wantTags:  [][]string{{"source:discord", "channel:ch-gen", "domain:personal"}},
+			wantWM:    20,
+		},
+		{
+			name: "blank content and empty thread advance watermark without sending",
+			msgs: []testConvMsg{
+				{id: "bl-30", rowID: 30, threadID: "th-blank", channelID: "ch-gen", authorID: "u-1", authorName: "a", content: "   ", age: time.Hour},
+				{id: "bl-31", rowID: 31, threadID: "   ", channelID: "ch-gen", authorID: "u-1", authorName: "a", content: "orphan", age: time.Hour},
+			},
+			initialWM: 25,
+			relCfg:    config.RelationshipExtractionConfig{Enabled: false, InitialLookbackHours: 24},
+			wantWM:    31,
+		},
+		{
+			name: "existing watermark skips cold start seed",
+			msgs: []testConvMsg{
+				{id: "wm-55", rowID: 55, threadID: "th-old-new", channelID: "ch-gen", authorID: "u-1", authorName: "pat", content: "backlog row", age: 72 * time.Hour},
+			},
+			initialWM: 50,
+			relCfg:    config.RelationshipExtractionConfig{Enabled: false, InitialLookbackHours: 24},
+			wantDocs:  []string{"discord:conv:aerial:th-old-new:55-55"},
+			wantBanks: []string{"aerial-personal"},
+			wantTags:  [][]string{{"source:discord", "channel:ch-gen", "domain:personal"}},
+			wantWM:    55,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db := newTestDB(t)
+			execSQL(t, db, sabotageWatermarks)
+			seedConvMsgs(t, db, tc.msgs...)
+
+			hCfg := config.HindsightConfig{
+				Enabled:               true,
+				URL:                   "http://hindsight.test:8888",
+				BankID:                "aerial-personal",
+				EngineeringBankID:     "aerial-eng",
+				EngineeringChannelIDs: []string{"ch-eng"},
+				IntervalMinutes:       30,
+			}
+			worker := NewWorker(WorkerConfig{
+				Store:                  store.NewSQLStore(db),
+				Stack:                  "aerial",
+				Hindsight:              hCfg,
+				RelationshipExtraction: tc.relCfg,
+			})
+			var opts []restatetest.Option
+			if tc.initialWM > 0 {
+				opts = append(opts, restatetest.WithInitialState(hindsightConversationWatermarkStateKey, tc.initialWM))
+			}
+			h := restatetest.NewObjectHarness(t, "aerial", opts...)
+			snap := hindsightIngestConfigSnapshot{
+				Hindsight:     hCfg,
+				Relationships: normalizeRelationshipConfig(tc.relCfg),
+			}
+			require.NoError(t, NewHindsightIngest(worker).runConversationIngest(h.ObjCtx, "aerial", snap))
+
+			wm, ok := h.State(hindsightConversationWatermarkStateKey)
+			require.True(t, ok)
+			assert.Equal(t, tc.wantWM, wm)
+
+			sends := h.Sends()
+			require.Len(t, sends, len(tc.wantDocs))
+			for i, wantDoc := range tc.wantDocs {
+				assert.Equal(t, hindsightRetainServiceName, sends[i].Service)
+				assert.Equal(t, "Retain", sends[i].Method)
+				req, ok := sends[i].Input.(HindsightRetainRequest)
+				require.True(t, ok)
+				assert.Equal(t, wantDoc, req.DocumentID)
+				assert.Equal(t, tc.wantBanks[i], req.BankID)
+				assert.Equal(t, "discord", req.Source)
+				require.Len(t, req.Items, 1)
+				assert.Equal(t, tc.wantTags[i], req.Items[0].Tags)
+				assert.Equal(t, restate.WithIdempotencyKey("hindsight:retain:"+wantDoc+":a0"), sends[i].Options[0])
+				if i == 0 {
+					for _, sub := range tc.wantContentContain {
+						assert.Contains(t, req.Items[0].Content, sub)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestHindsightIngest_ConversationIngest_ErrorsAndGuards(t *testing.T) {
+	t.Parallel()
+	db := newTestDB(t)
+	execSQL(t, db, sabotageMessages)
+	hCfg := config.HindsightConfig{
+		Enabled: true,
+		URL:     "http://hindsight.test:8888",
+		BankID:  "aerial-personal",
+	}
+	worker := NewWorker(WorkerConfig{
+		Store:     store.NewSQLStore(db),
+		Stack:     "aerial",
+		Hindsight: hCfg,
+	})
+	ingest := NewHindsightIngest(worker)
+
+	// Missing store no-ops cleanly.
+	hNoStore := restatetest.NewObjectHarness(t, "aerial")
+	require.NoError(t, NewHindsightIngest(NewWorker(WorkerConfig{Hindsight: hCfg})).runConversationIngest(hNoStore.ObjCtx, "aerial", hindsightIngestConfigSnapshot{Hindsight: hCfg}))
+	assert.False(t, hNoStore.Ran())
+
+	// Cold-start seed DB error surfaces as retryable error.
+	hSeedErr := restatetest.NewObjectHarness(t, "aerial")
+	err := ingest.runConversationIngest(hSeedErr.ObjCtx, "aerial", hindsightIngestConfigSnapshot{Hindsight: hCfg})
+	require.Error(t, err)
+	assert.Equal(t, 0, restatetest.TerminalCode(err))
+
+	// Message fetch DB error with existing watermark surfaces as retryable error.
+	hFetchErr := restatetest.NewObjectHarness(t, "aerial", restatetest.WithInitialState(hindsightConversationWatermarkStateKey, int64(10)))
+	err = ingest.runConversationIngest(hFetchErr.ObjCtx, "aerial", hindsightIngestConfigSnapshot{Hindsight: hCfg})
+	require.Error(t, err)
+	assert.Equal(t, 0, restatetest.TerminalCode(err))
 }
 
 func TestHandleCovenExtractJob_HindsightFanOutAndIsolation(t *testing.T) {
@@ -771,6 +982,9 @@ func TestHandleCovenExtractJob_HindsightFanOutAndIsolation(t *testing.T) {
 
 func TestHindsightIngest_DisabledSkipsMCPAndReschedules(t *testing.T) {
 	t.Parallel()
+	db := newTestDB(t)
+	// Drop messages so any DB query while Hindsight is disabled fails the test.
+	execSQL(t, db, sabotageMessages)
 	emailClient := &stubHindsightEmailClient{
 		headers: []EmailMessageHeader{{MessageID: "msg-1", ThreadID: "em-1", Subject: "Should skip"}},
 	}
@@ -778,6 +992,7 @@ func TestHindsightIngest_DisabledSkipsMCPAndReschedules(t *testing.T) {
 		events: []CalendarEvent{{ID: "ev-1", CalendarID: "primary", Summary: "Should skip"}},
 	}
 	worker := NewWorker(WorkerConfig{
+		Store:             store.NewSQLStore(db),
 		Stack:             "aerial",
 		EmailClient:       emailClient,
 		CalendarClient:    calClient,
@@ -800,4 +1015,6 @@ func TestHindsightIngest_DisabledSkipsMCPAndReschedules(t *testing.T) {
 	assert.Equal(t, "Run", sends[0].Method)
 	assert.True(t, sends[0].Delayed)
 	assert.Equal(t, restate.WithDelay(30*time.Minute), sends[0].Options[0])
+	_, wmSet := h.State(hindsightConversationWatermarkStateKey)
+	assert.False(t, wmSet, "disabled ingest must leave conversation watermark unset")
 }
