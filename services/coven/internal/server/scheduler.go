@@ -285,9 +285,10 @@ func sleepArmRetry(ctx context.Context, backoff *time.Duration, maxBackoff time.
 	}
 }
 
-// Start arms the CovenDreamer and CovenRelationships Virtual Objects for this stack and then
-// waits for ctx to end. Extractor-role workers never dream or extract relationships. RunApp
-// refuses to start without a Restate ingress URL, so there is no in-process fallback.
+// Start arms the CovenDreamer, CovenRelationships, and HindsightIngest Virtual Objects for this
+// stack and then waits for ctx to end. Extractor-role workers never dream or ingest.
+// HindsightIngest is armed unconditionally so hot-reloading hindsight.enabled from false to true
+// takes effect on the next interval without restarting; Run skips MCP/Hindsight calls while disabled.
 func (w *Worker) Start(ctx context.Context) error {
 	if w == nil || strings.EqualFold(w.role, "extractor") {
 		<-ctx.Done()
@@ -299,10 +300,8 @@ func (w *Worker) Start(ctx context.Context) error {
 	if err := w.armRelationships(ctx); err != nil {
 		return err
 	}
-	if w.reloadHindsightConfig().Enabled {
-		if err := w.armHindsightIngest(ctx); err != nil {
-			return err
-		}
+	if err := w.armHindsightIngest(ctx); err != nil {
+		return err
 	}
 	<-ctx.Done()
 	return ctx.Err()

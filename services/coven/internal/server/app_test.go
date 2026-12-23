@@ -716,9 +716,9 @@ type restateDeploymentRequest struct {
 	Force bool   `json:"force"`
 }
 
-// registrationAdminStub serves Restate admin /deployments and ingress CovenDreamer/CovenRelationships Arm, recording request order.
+// registrationAdminStub serves Restate admin /deployments and ingress CovenDreamer/CovenRelationships/HindsightIngest Arm, recording request order.
 // /deployments fails with 500 for the first `failures` attempts (forever when negative, cancelling on the 3rd);
-// CovenRelationships Arm (or failing arm when cancelOn=="arm") cancels the run so the worker returns.
+// HindsightIngest Arm (or failing arm when cancelOn=="arm") cancels the run so the worker returns.
 type registrationAdminStub struct {
 	mu          sync.Mutex
 	failures    int
@@ -737,7 +737,7 @@ func (s *registrationAdminStub) ServeHTTP(w http.ResponseWriter, r *http.Request
 	switch r.URL.Path {
 	case "/deployments":
 		s.serveDeployments(w, r)
-	case "/CovenDreamer/aerial/Arm", "/CovenRelationships/aerial/Arm":
+	case "/CovenDreamer/aerial/Arm", "/CovenRelationships/aerial/Arm", "/HindsightIngest/aerial/Arm":
 		s.armHeaders = append(s.armHeaders, r.Header.Clone())
 		armAttempt := len(s.armHeaders)
 		if (s.armFailures > 0 && armAttempt <= s.armFailures) || s.armFailures < 0 {
@@ -747,7 +747,7 @@ func (s *registrationAdminStub) ServeHTTP(w http.ResponseWriter, r *http.Request
 			http.Error(w, "arm failed", http.StatusServiceUnavailable)
 			return
 		}
-		if r.URL.Path == "/CovenRelationships/aerial/Arm" && s.cancelOn != "never" && s.cancel != nil {
+		if r.URL.Path == "/HindsightIngest/aerial/Arm" && s.cancelOn != "never" && s.cancel != nil {
 			s.cancel()
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -800,6 +800,7 @@ func TestRunWorkerAfterRegistration(t *testing.T) {
 	const deployPath = "/deployments"
 	const armPath = "/CovenDreamer/aerial/Arm"
 	const armRelPath = "/CovenRelationships/aerial/Arm"
+	const armHindsightPath = "/HindsightIngest/aerial/Arm"
 	const advertise = "http://coven.default.svc.cluster.local:9080"
 
 	tests := []struct {
@@ -811,11 +812,11 @@ func TestRunWorkerAfterRegistration(t *testing.T) {
 		wantErr       error
 		wantGauge     float64
 	}{
-		{name: "RegistersThenArms", adminFailures: 0, startWorker: true, wantPaths: []string{deployPath, armPath, armRelPath}, wantErr: context.Canceled, wantGauge: 1},
-		{name: "Non2xxRetriesThenArms", adminFailures: 2, startWorker: true, wantPaths: []string{deployPath, deployPath, deployPath, armPath, armRelPath}, wantErr: context.Canceled, wantGauge: 1},
+		{name: "RegistersThenArms", adminFailures: 0, startWorker: true, wantPaths: []string{deployPath, armPath, armRelPath, armHindsightPath}, wantErr: context.Canceled, wantGauge: 1},
+		{name: "Non2xxRetriesThenArms", adminFailures: 2, startWorker: true, wantPaths: []string{deployPath, deployPath, deployPath, armPath, armRelPath, armHindsightPath}, wantErr: context.Canceled, wantGauge: 1},
 		{name: "NeverRegisteredNeverArms", adminFailures: -1, startWorker: true, wantPaths: []string{deployPath, deployPath, deployPath}, wantErr: context.Canceled, wantGauge: 0},
 		{name: "ExtractorRegistersWithoutArming", adminFailures: 0, startWorker: false, wantPaths: []string{deployPath}, wantErr: nil, wantGauge: 1},
-		{name: "NoAdminURLSkipsRegistration", noAdminURL: true, startWorker: true, wantPaths: []string{armPath, armRelPath}, wantErr: context.Canceled, wantGauge: 0},
+		{name: "NoAdminURLSkipsRegistration", noAdminURL: true, startWorker: true, wantPaths: []string{armPath, armRelPath, armHindsightPath}, wantErr: context.Canceled, wantGauge: 0},
 	}
 
 	for _, tc := range tests {

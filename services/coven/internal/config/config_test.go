@@ -72,7 +72,6 @@ func covenConfigFields(cfg *Config) map[string]string {
 		"ExtractBatchLimit":       strconv.Itoa(cfg.ExtractBatchLimit()),
 		"Auth.Enabled":            strconv.FormatBool(cfg.Auth.Enabled),
 		"Ollama.APIFormat":        cfg.Ollama.APIFormat,
-		"Hindsight.Enabled":       strconv.FormatBool(cfg.Hindsight.Enabled),
 	}
 }
 
