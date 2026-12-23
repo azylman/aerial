@@ -32,6 +32,10 @@ const (
 	hindsightStatusClientError = "client_error"
 	hindsightStatusServerError = "server_error"
 	hindsightStatusTimeout     = "timeout"
+
+	covenShadowStatusOK      = "ok"
+	covenShadowStatusFailed  = "failed"
+	covenShadowStatusUnknown = "unknown"
 )
 
 type covenEntityMatchRequest struct {
@@ -56,6 +60,7 @@ type covenMatchResult struct {
 }
 
 type covenShadowSummary struct {
+	status      string
 	entities    int
 	memoryCount int
 }
@@ -111,7 +116,7 @@ func (p *WorkerPool) covenHTTPClient() *http.Client {
 }
 
 func (p *WorkerPool) hindsightHTTPClient(timeout time.Duration) *http.Client {
-	if p != nil && p.cfg.EriHTTPClient != nil {
+	if p.cfg.EriHTTPClient != nil {
 		return p.cfg.EriHTTPClient
 	}
 	return &http.Client{
@@ -184,7 +189,7 @@ func fetchHindsightRecall(ctx context.Context, client *http.Client, hindsightURL
 }
 
 func (te *turnExecution) slogLogger() *slog.Logger {
-	if te != nil && te.pool != nil && te.pool.cfg.Logger != nil {
+	if te.pool.cfg.Logger != nil {
 		return te.pool.cfg.Logger
 	}
 	return slog.Default()
@@ -217,10 +222,13 @@ func (te *turnExecution) shadowHindsightRecall(sc trace.SpanContext, cfg config.
 
 		formatted := formatHindsightRecallContext(res.Results)
 
-		var covenSummary covenShadowSummary
+		covenSummary := covenShadowSummary{status: covenShadowStatusUnknown}
 		if covenDone != nil {
 			select {
-			case covenSummary = <-covenDone:
+			case s, ok := <-covenDone:
+				if ok {
+					covenSummary = s
+				}
 			case <-shadowParent.Done():
 			}
 		}
@@ -229,12 +237,17 @@ func (te *turnExecution) shadowHindsightRecall(sc trace.SpanContext, cfg config.
 			"bank_id", bankID,
 			"channel_id", channelID,
 			"thread_id", threadID,
-			"coven_entities", covenSummary.entities,
-			"coven_memory_count", covenSummary.memoryCount,
+			"coven_status", covenSummary.status,
 			"hindsight_count", len(res.Results),
 			"hindsight_chars", len(formatted),
 			"latency_ms", latency.Milliseconds(),
 			"status", status,
+		}
+		if covenSummary.status == covenShadowStatusOK {
+			attrs = append(attrs,
+				"coven_entities", covenSummary.entities,
+				"coven_memory_count", covenSummary.memoryCount,
+			)
 		}
 		if recallErr != nil {
 			attrs = append(attrs, "error", recallErr)
@@ -319,7 +332,11 @@ func (te *turnExecution) resolveRelationshipPromptContext(ctx context.Context) (
 
 	res, err := fetchCovenRelationshipContext(reqCtx, te.pool.covenHTTPClient(), covenURL, burstText, &contentText, true, cur.RelationshipExcludeEntities)
 	if covenDone != nil {
-		covenDone <- covenShadowSummary{entities: res.Entities, memoryCount: res.MemoryCount}
+		if err != nil {
+			covenDone <- covenShadowSummary{status: covenShadowStatusFailed}
+		} else {
+			covenDone <- covenShadowSummary{status: covenShadowStatusOK, entities: res.Entities, memoryCount: res.MemoryCount}
+		}
 	}
 	if err != nil {
 		span.RecordError(err)

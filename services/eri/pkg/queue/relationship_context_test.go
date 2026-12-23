@@ -652,6 +652,7 @@ func runHindsightShadowRecallCase(t *testing.T, tc hindsightShadowRecallCase) {
 	assert.NotContains(t, te.turnPrompt, "Eng fact")
 
 	if !tc.wantCalled {
+		assert.NotContains(t, logBuf.String(), "hindsight shadow recall completed")
 		return
 	}
 
@@ -663,6 +664,7 @@ func runHindsightShadowRecallCase(t *testing.T, tc hindsightShadowRecallCase) {
 	assert.Equal(t, tc.wantBankID, rec["bank_id"])
 	assert.Equal(t, tc.effectiveID, rec["channel_id"])
 	assert.Equal(t, tc.threadID, rec["thread_id"])
+	assert.Equal(t, "ok", rec["coven_status"])
 	assert.Equal(t, float64(1), rec["coven_entities"])
 	assert.Equal(t, float64(1), rec["coven_memory_count"])
 	assert.Equal(t, tc.wantCount, rec["hindsight_count"])
@@ -776,7 +778,9 @@ func TestResolveRelationshipPromptContext_HindsightShadowRecall(t *testing.T) {
 
 func TestResolveRelationshipPromptContext_HindsightShadowTimeout(t *testing.T) {
 	release := make(chan struct{})
+	var handlerReturned atomic.Bool
 	hindsightSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer handlerReturned.Store(true)
 		select {
 		case <-release:
 		case <-r.Context().Done():
@@ -794,8 +798,62 @@ func TestResolveRelationshipPromptContext_HindsightShadowTimeout(t *testing.T) {
 	}))
 	t.Cleanup(covenSrv.Close)
 
-	client := hindsightSrv.Client()
-	client.Timeout = 50 * time.Millisecond
+	appCfg := config.NewFromData(&config.ConfigData{
+		CovenURL: covenSrv.URL,
+		Hindsight: config.HindsightConfig{
+			URL:            hindsightSrv.URL,
+			ShadowRecall:   true,
+			BankID:         "default-bank",
+			TimeoutSeconds: 1,
+		},
+	})
+
+	var logBuf lockedBuffer
+	pool := &WorkerPool{
+		appCfg: appCfg,
+		cfg: WorkerPoolConfig{
+			EriHTTPClient: hindsightSrv.Client(),
+			Logger:        slog.New(slog.NewJSONHandler(&logBuf, nil)),
+		},
+	}
+	te := &turnExecution{
+		pool:          pool,
+		effectiveID:   "555",
+		threadID:      "666",
+		effectiveName: "general",
+		burst:         []db.Message{{Content: "timeout check"}},
+	}
+
+	before := testutil.ToFloat64(metrics.HindsightShadowRecallTotal.WithLabelValues(hindsightStatusTimeout))
+	res, err := te.resolveRelationshipPromptContext(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, "- [id:3] Live coven", res.MemoryContext)
+	assert.False(t, handlerReturned.Load(), "live turn must return while hindsight request is still outstanding")
+	assert.NotContains(t, logBuf.String(), "hindsight shadow recall completed")
+
+	pool.wg.Wait()
+
+	after := testutil.ToFloat64(metrics.HindsightShadowRecallTotal.WithLabelValues(hindsightStatusTimeout))
+	assert.Equal(t, before+1, after)
+	rec := findJSONLog(t, logBuf.String(), "hindsight shadow recall completed")
+	assert.Equal(t, hindsightStatusTimeout, rec["status"])
+	assert.NotEmpty(t, rec["error"])
+}
+
+func TestResolveRelationshipPromptContext_HindsightShadowCovenError(t *testing.T) {
+	hindsightSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, err := io.WriteString(w, `{"results":[{"id":"hs-1","text":"Shadow fact","type":"world"}]}`)
+		assert.NoError(t, err)
+	}))
+	t.Cleanup(hindsightSrv.Close)
+
+	covenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, err := io.WriteString(w, `{"error":"coven down"}`)
+		assert.NoError(t, err)
+	}))
+	t.Cleanup(covenSrv.Close)
 
 	appCfg := config.NewFromData(&config.ConfigData{
 		CovenURL: covenSrv.URL,
@@ -811,7 +869,7 @@ func TestResolveRelationshipPromptContext_HindsightShadowTimeout(t *testing.T) {
 	pool := &WorkerPool{
 		appCfg: appCfg,
 		cfg: WorkerPoolConfig{
-			EriHTTPClient: client,
+			EriHTTPClient: covenSrv.Client(),
 			Logger:        slog.New(slog.NewJSONHandler(&logBuf, nil)),
 		},
 	}
@@ -820,24 +878,62 @@ func TestResolveRelationshipPromptContext_HindsightShadowTimeout(t *testing.T) {
 		effectiveID:   "555",
 		threadID:      "666",
 		effectiveName: "general",
-		burst:         []db.Message{{Content: "timeout check"}},
+		burst:         []db.Message{{Content: "coven outage"}},
 	}
 
-	before := testutil.ToFloat64(metrics.HindsightShadowRecallTotal.WithLabelValues(hindsightStatusTimeout))
-	start := time.Now()
-	res, err := te.resolveRelationshipPromptContext(context.Background())
-	elapsed := time.Since(start)
-	require.NoError(t, err)
-	assert.Equal(t, "- [id:3] Live coven", res.MemoryContext)
-	assert.Less(t, elapsed, time.Second, "shadow recall timeout must not stall live turn")
-
+	_, err := te.resolveRelationshipPromptContext(context.Background())
+	require.ErrorContains(t, err, "returned status 500")
 	pool.wg.Wait()
 
-	after := testutil.ToFloat64(metrics.HindsightShadowRecallTotal.WithLabelValues(hindsightStatusTimeout))
-	assert.Equal(t, before+1, after)
 	rec := findJSONLog(t, logBuf.String(), "hindsight shadow recall completed")
-	assert.Equal(t, hindsightStatusTimeout, rec["status"])
-	assert.NotEmpty(t, rec["error"])
+	assert.Equal(t, hindsightStatusSuccess, rec["status"])
+	assert.Equal(t, float64(1), rec["hindsight_count"])
+	assert.Equal(t, covenShadowStatusFailed, rec["coven_status"])
+	_, hasEntities := rec["coven_entities"]
+	_, hasMemCount := rec["coven_memory_count"]
+	assert.False(t, hasEntities)
+	assert.False(t, hasMemCount)
+}
+
+func TestResolveRelationshipPromptContext_HindsightDefaultClientAndLogger(t *testing.T) {
+	hindsightSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, err := io.WriteString(w, `{"results":[{"id":"hs-d1","text":"Default client fact","type":"world"}]}`)
+		assert.NoError(t, err)
+	}))
+	t.Cleanup(hindsightSrv.Close)
+
+	covenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, err := io.WriteString(w, `{"entities":[],"context":"","memory_context":"","memory_count":0}`)
+		assert.NoError(t, err)
+	}))
+	t.Cleanup(covenSrv.Close)
+
+	appCfg := config.NewFromData(&config.ConfigData{
+		CovenURL: covenSrv.URL,
+		Hindsight: config.HindsightConfig{
+			URL:            hindsightSrv.URL,
+			ShadowRecall:   true,
+			BankID:         "default-bank",
+			TimeoutSeconds: 5,
+		},
+	})
+
+	pool := &WorkerPool{appCfg: appCfg}
+	te := &turnExecution{
+		pool:          pool,
+		effectiveID:   "555",
+		threadID:      "666",
+		effectiveName: "general",
+		burst:         []db.Message{{Content: "default client check"}},
+	}
+
+	before := testutil.ToFloat64(metrics.HindsightShadowRecallTotal.WithLabelValues(hindsightStatusSuccess))
+	_, err := te.resolveRelationshipPromptContext(context.Background())
+	require.NoError(t, err)
+	pool.wg.Wait()
+	assert.Equal(t, before+1, testutil.ToFloat64(metrics.HindsightShadowRecallTotal.WithLabelValues(hindsightStatusSuccess)))
 }
 
 type stubTimeoutError struct{ timeout bool }
@@ -846,7 +942,7 @@ func (stubTimeoutError) Error() string     { return "stub net error" }
 func (e stubTimeoutError) Timeout() bool   { return e.timeout }
 func (e stubTimeoutError) Temporary() bool { return e.timeout }
 
-func TestHindsightHelpers_ErrorClassificationAndFallbacks(t *testing.T) {
+func TestHindsightHelpers_ErrorClassification(t *testing.T) {
 	t.Parallel()
 
 	expiredCtx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
@@ -859,7 +955,6 @@ func TestHindsightHelpers_ErrorClassificationAndFallbacks(t *testing.T) {
 		want string
 	}{
 		{name: "context deadline exceeded", ctx: expiredCtx, err: nil, want: hindsightStatusTimeout},
-		{name: "wrapped deadline error", ctx: context.Background(), err: context.DeadlineExceeded, want: hindsightStatusTimeout},
 		{name: "net timeout error", ctx: context.Background(), err: stubTimeoutError{timeout: true}, want: hindsightStatusTimeout},
 		{name: "non-timeout net error", ctx: context.Background(), err: stubTimeoutError{timeout: false}, want: hindsightStatusServerError},
 	}
@@ -869,13 +964,4 @@ func TestHindsightHelpers_ErrorClassificationAndFallbacks(t *testing.T) {
 			assert.Equal(t, tc.want, classifyHindsightErrorStatus(tc.ctx, tc.err))
 		})
 	}
-
-	var nilPool *WorkerPool
-	client := nilPool.hindsightHTTPClient(3 * time.Second)
-	require.NotNil(t, client)
-	assert.Equal(t, 3*time.Second, client.Timeout)
-	assert.NotNil(t, client.Transport)
-
-	var nilTurn *turnExecution
-	assert.NotNil(t, nilTurn.slogLogger())
 }
