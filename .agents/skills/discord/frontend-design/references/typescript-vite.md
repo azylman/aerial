@@ -202,7 +202,7 @@ export function useMinuteClock(format: (now: Date) => string): string {
 
 ### Fixed-Height Row Windowing
 
-For tables/feeds with hundreds or thousands of records, mount only the visible slice + overscan (do not mount every row relying on `content-visibility: auto` alone):
+For tables or feeds that can hold hundreds or thousands of records, **always** mount only the visible slice + overscan—never substitute `content-visibility: auto` over a full-DOM table (mounting every row still pays full React reconciliation, memory, and style costs during filtering and scrolling):
 
 ```ts
 export function computeRowWindow(
@@ -219,24 +219,58 @@ export function computeRowWindow(
 }
 ```
 
-Track viewport height via `ResizeObserver` (non-zero fallback preserves headless/jsdom rendering), coalesce scroll reads via `requestAnimationFrame`, reset `scrollTop = 0` on filter changes, and set `aria-rowcount` / `aria-rowindex`.
+Track viewport height via `ResizeObserver` (non-zero fallback preserves headless/jsdom rendering), coalesce scroll reads via `requestAnimationFrame`, and reset `scrollTop = 0` on filter changes. Preserve full-table semantics and discoverability without mounting offscreen rows by setting `aria-rowcount` / `aria-rowindex`, displaying an explicit visible match/total count, and filtering against pre-computed lowercase haystacks with `useDeferredValue`.
 
-### Interactive SVG Graphs (Zoom-LOD & Connected-Edge Highlighting)
+### Interactive SVG Graphs (Compound Edges, Semantic Zoom & Connected-Edge Highlighting)
 
-- Transform one `<g transform={`translate(${cam.x} ${cam.y}) scale(${cam.k})`}>`, attach `{ passive: false }` `wheel` zoom in a cleanup-paired `useEffect`, and defer pan pointer capture past a small drag threshold so node clicks select reliably.
-- Cull offscreen elements and **unmount** edge `<text>` labels from JSX when zoomed out or offscreen (never leave hundreds mounted with `opacity: 0` or `display: none`); render labels only at legible zoom within the viewport or for incident edges of the selected node.
-- Stop click propagation on nodes, set `pointer-events: none` on decorative edge labels/markers, and render incident edges in a foreground `<g>` layer with distinct accent `stroke`, thicker `strokeWidth`, full opacity, and `data-highlighted="true"`:
+- **Single Camera Transform & Click-Safe Panning**: Transform one `<g transform={`translate(${cam.x} ${cam.y}) scale(${cam.k})`}>`, attach `{ passive: false }` `wheel` zoom in a cleanup-paired `useEffect`, defer `setPointerCapture` past a small drag threshold (`try/catch`), and skip background click-clear right after a pan drag so node clicks select reliably.
+- **Compound `<path>` Background Edges (`O(1)` DOM)**: Concatenate non-highlighted edges into one compound `<path>` for shafts plus a companion compound `<path>` for clipped arrowhead triangles (`marker-end` only draws on a path's final vertex). Memoize on `[edges, selectedNodeId]` so pan/zoom never recomputes geometry, excluding incident edges from the dimmed background paths.
+- **Semantic Zoom (LOD) & Modeless Inspector**: Cull offscreen elements when zoomed in (keeping selected node + neighbors). At zoomed-out overview scales, render each non-selected node as a single shape (`<circle>`/`<rect>` with `role="button"`, `tabIndex={0}`, `aria-label`) and **unmount** (never CSS-hide) edge and dense non-selected node `<text>` labels; mount labels on zoom-in or for the selected node and its incident edges. Stop click propagation on nodes, set `pointer-events: none` on edge layers/labels/markers, render incident edges as individual foreground `<path>`s (accent `stroke`, thicker `stroke-width`, full opacity, arrowhead, `data-highlighted="true"`), and keep the side inspector **modeless** (do not mark the canvas `inert`):
 
 ```tsx
-<g className="edges-base">
-  {visibleUnselectedEdges.map((e) => (
-    <path key={e.id} d={edgePath(e)} className={selectedNodeId ? 'edge-dimmed' : 'edge-default'} />
+function buildCompoundEdgePaths(
+  edges: readonly GraphEdge[],
+  nodesById: ReadonlyMap<string, GraphNode>,
+  r: number,
+) {
+  const shafts: string[] = [];
+  const heads: string[] = [];
+  for (const e of edges) {
+    const s = nodesById.get(e.source);
+    const t = nodesById.get(e.target);
+    if (!s || !t) continue;
+    const dx = t.x - s.x, dy = t.y - s.y, len = Math.hypot(dx, dy);
+    if (len <= r * 2) continue;
+    const ux = dx / len, uy = dy / len;
+    const sx = s.x + ux * r, sy = s.y + uy * r;
+    const ex = t.x - ux * (r + 2), ey = t.y - uy * (r + 2);
+    shafts.push(`M${sx} ${sy}L${ex} ${ey}`);
+    const bx = ex - ux * 8, by = ey - uy * 8;
+    heads.push(`M${ex} ${ey}L${bx - uy * 4} ${by + ux * 4}L${bx + uy * 4} ${by - ux * 4}Z`);
+  }
+  return { shaftD: shafts.join(''), headD: heads.join('') };
+}
+
+// Inside the single camera-transformed <g>:
+<g className="edges-base" pointerEvents="none">
+  <path d={bgPaths.shaftD} className={selectedNodeId ? 'edges-shaft edges-shaft--dimmed' : 'edges-shaft'} fill="none" />
+  <path d={bgPaths.headD} className={selectedNodeId ? 'edges-head edges-head--dimmed' : 'edges-head'} stroke="none" />
+</g>
+<g className="nodes">
+  {visibleNodes.map((n) => (
+    <circle
+      key={n.id} cx={n.x} cy={n.y} r={NODE_RADIUS}
+      role="button" tabIndex={0} aria-label={`${n.label} (${n.status})`}
+      className={n.id === selectedNodeId ? 'node node--selected' : `node node--${n.status}`}
+      onClick={(ev) => { ev.stopPropagation(); setSelectedNodeId(n.id); }}
+      onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); setSelectedNodeId(n.id); } }}
+    />
   ))}
 </g>
 {selectedNodeId && (
-  <g className="edges-highlighted">
+  <g className="edges-highlighted" pointerEvents="none">
     {incidentEdges.map((e) => (
-      <path key={e.id} d={edgePath(e)} data-highlighted="true" className="edge-highlighted" />
+      <path key={e.id} d={singleClippedEdgePath(e, nodesById, NODE_RADIUS)} data-highlighted="true" className="edge-highlighted" markerEnd="url(#arrow-highlight)" fill="none" />
     ))}
   </g>
 )}
