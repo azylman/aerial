@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -94,6 +95,7 @@ type HindsightBackfillState struct {
 	ThreadsDispatched      int    `json:"threads_dispatched,omitempty"`
 	TurnsDispatched        int    `json:"turns_dispatched,omitempty"`
 	EmailThreadsDispatched int    `json:"email_threads_dispatched,omitempty"`
+	EmailThreadsFailed     int    `json:"email_threads_failed,omitempty"`
 	BatchesCompleted       int    `json:"batches_completed,omitempty"`
 	LastError              string `json:"last_error,omitempty"`
 }
@@ -628,12 +630,23 @@ func (b *HindsightBackfill) dispatchEmailBatch(
 ) error {
 	for _, cand := range batch {
 		res, fetchErr := restatekit.RunInSpan(ctx, "coven.hindsight_backfill.fetch_email", func(stepCtx context.Context, _ restate.RunContext) (hindsightEmailFetchResult, error) {
-			return fetchHindsightEmailRetain(stepCtx, b.worker.emailClient, emailCfg, hCfg, cand), nil
+			out, err := fetchHindsightEmailRetainWithErr(stepCtx, b.worker.emailClient, emailCfg, hCfg, cand)
+			if err != nil {
+				if isTransientBackfillSearchError(err) {
+					return hindsightEmailFetchResult{}, err
+				}
+				slog.WarnContext(stepCtx, "[hindsight-backfill] permanent email thread fetch failure; skipping thread", "thread_id", cand.ThreadID, "error", err)
+				return out, nil
+			}
+			return out, nil
 		}, restate.WithName("hindsight-backfill-fetch-email"))
 		if fetchErr != nil {
 			return fetchErr
 		}
-		if !res.Failed && !res.Skipped && len(res.RetainReq.Items) > 0 {
+		if res.Failed {
+			state.EmailThreadsFailed++
+			state.LastError = fmt.Sprintf("email thread %s fetch failed: %s", cand.ThreadID, res.Error)
+		} else if !res.Skipped && len(res.RetainReq.Items) > 0 {
 			restate.ServiceSend(ctx, hindsightRetainServiceName, "Retain").Send(
 				res.RetainReq,
 				restate.WithIdempotencyKey(hindsightRetainSendKey(res.RetainReq.SendKeyBase, 0)),
@@ -647,7 +660,9 @@ func (b *HindsightBackfill) dispatchEmailBatch(
 
 func advanceHindsightEmailPhase(ctx restate.ObjectContext, objKey string, state HindsightBackfillState, seen map[string]string, searchRes backfillWindowSearchResult, hasMoreInPage bool) error {
 	state.BatchesCompleted++
-	state.LastError = ""
+	if state.EmailThreadsFailed == 0 {
+		state.LastError = ""
+	}
 	if !hasMoreInPage {
 		state.EmailPageToken = searchRes.NextPageToken
 	}
@@ -658,7 +673,7 @@ func advanceHindsightEmailPhase(ctx restate.ObjectContext, objKey string, state 
 	}
 	if windowDrained && state.EmailCursorUnix <= state.EmailStartUnix {
 		if state.Phase != hindsightBackfillPhaseEmailSent || !state.IncludePrimaryEmail {
-			return stopHindsightBackfill(ctx, state, "")
+			return stopHindsightBackfill(ctx, state, state.LastError)
 		}
 		state.Phase = hindsightBackfillPhaseEmailPrimary
 		state.EmailCursorUnix = state.EmailEndUnix

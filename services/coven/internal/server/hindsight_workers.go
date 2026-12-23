@@ -462,23 +462,23 @@ func (*HindsightIngest) Arm(ctx restate.ObjectContext, _ struct{}) error {
 type hindsightEmailFetchResult struct {
 	Skipped   bool                   `json:"skipped"`
 	Failed    bool                   `json:"failed"`
+	Error     string                 `json:"error,omitempty"`
 	RetainReq HindsightRetainRequest `json:"retain_req"`
 }
 
-func fetchHindsightEmailRetain(
+func fetchHindsightEmailRetainWithErr(
 	ctx context.Context,
 	client EmailClient,
 	emailCfg config.EmailIngestionConfig,
 	hCfg config.HindsightConfig,
 	cand EmailCandidate,
-) hindsightEmailFetchResult {
+) (hindsightEmailFetchResult, error) {
 	thread, err := client.GetThreadContent(ctx, emailCfg.UserEmail, cand.ThreadID)
 	if err != nil {
-		slog.WarnContext(ctx, "[hindsight] failed to fetch email thread; will retry next cycle", "thread_id", cand.ThreadID, "error", err)
-		return hindsightEmailFetchResult{Failed: true}
+		return hindsightEmailFetchResult{Failed: true, Error: err.Error()}, err
 	}
 	if thread == nil || len(thread.Messages) == 0 {
-		return hindsightEmailFetchResult{Skipped: true}
+		return hindsightEmailFetchResult{Skipped: true}, nil
 	}
 	filterCfg := EmailFilterConfig{
 		BlockedSenderPrefixes:          emailCfg.BlockedSenderPrefixes,
@@ -487,10 +487,10 @@ func fetchHindsightEmailRetain(
 		MaxRecipientsForEntityCreation: emailCfg.MaxRecipientsForEntityCreation,
 	}
 	if cand.IsSent && len(emailCfg.ExcludedSentDomains) > 0 && ShouldDropSentThread(thread, emailCfg.UserEmail, emailCfg.ExcludedSentDomains) {
-		return hindsightEmailFetchResult{Skipped: true}
+		return hindsightEmailFetchResult{Skipped: true}, nil
 	}
 	if !cand.IsSent && shouldDropInboundThread(thread, emailCfg.UserEmail, filterCfg) {
-		return hindsightEmailFetchResult{Skipped: true}
+		return hindsightEmailFetchResult{Skipped: true}, nil
 	}
 
 	fenced := SanitizeAndFenceThread(thread, 0)
@@ -525,7 +525,22 @@ func fetchHindsightEmailRetain(
 				},
 			},
 		},
+	}, nil
+}
+
+func fetchHindsightEmailRetain(
+	ctx context.Context,
+	client EmailClient,
+	emailCfg config.EmailIngestionConfig,
+	hCfg config.HindsightConfig,
+	cand EmailCandidate,
+) hindsightEmailFetchResult {
+	res, err := fetchHindsightEmailRetainWithErr(ctx, client, emailCfg, hCfg, cand)
+	if err != nil {
+		slog.WarnContext(ctx, "[hindsight] failed to fetch email thread; will retry next cycle", "thread_id", cand.ThreadID, "error", err)
+		return hindsightEmailFetchResult{Failed: true, Error: err.Error()}
 	}
+	return res
 }
 
 func (h *HindsightIngest) runEmailIngest(ctx restate.ObjectContext, snap hindsightIngestConfigSnapshot) error {
