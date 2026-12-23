@@ -1434,3 +1434,61 @@ func TestHindsightIngest_ConversationIngest_SkipsAnsweredAdminTurns(t *testing.T
 	require.True(t, ok)
 	assert.Equal(t, int64(10), wmTrunc)
 }
+
+func TestWithHindsightSpeakerContext(t *testing.T) {
+	t.Parallel()
+	tests := []struct{ name, user, assistant, base, want string }{
+		{"both with base", "Jordan Taylor", "Atlas", "Discord thread th-1 in channel ch-1", "Discord thread th-1 in channel ch-1 — participants: Jordan Taylor (the user), Atlas (the assistant)"},
+		{"user only with base", "  Jordan Taylor  ", "   ", "Gmail thread th-2: Schedule", "Gmail thread th-2: Schedule — participants: Jordan Taylor (the user)"},
+		{"assistant only with base", "", "  Atlas ", "Google Calendar primary event ev-1", "Google Calendar primary event ev-1 — participants: Atlas (the assistant)"},
+		{"both empty preserves base", "", "", "Discord thread th-3 in channel ch-3", "Discord thread th-3 in channel ch-3"},
+		{"whitespace only preserves base", "   ", "\t", "Gmail thread th-4: Notes", "Gmail thread th-4: Notes"},
+		{"both with empty base", "Jordan Taylor", "Atlas", "", "Jordan Taylor (the user), Atlas (the assistant)"},
+		{"user only with empty base", "Jordan Taylor", "", "", "Jordan Taylor (the user)"},
+		{"both empty with empty base", "", "", "", ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, withHindsightSpeakerContext(config.HindsightConfig{DefaultUserName: tc.user, AssistantName: tc.assistant}, tc.base))
+		})
+	}
+}
+
+func TestHindsightRetain_SpeakerContextAnchorPropagation(t *testing.T) {
+	t.Parallel()
+	hCfg := config.HindsightConfig{Enabled: true, URL: "http://hindsight.test:8888", BankID: "aerial-personal", CalendarEnabled: true, DefaultUserName: "Jordan Taylor", AssistantName: "Atlas"}
+
+	dReq := buildHindsightDiscordRetainReq(hCfg, "ch-general", "th-discord", "discord:aerial:th-discord:1-2", "Discord thread th-discord in channel ch-general", "Jordan Taylor: hello\nAtlas: hi", time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
+	require.Len(t, dReq.Items, 1)
+	assert.Equal(t, "discord:aerial:th-discord:1-2", dReq.DocumentID)
+	assert.Equal(t, "discord:aerial:th-discord:1-2", dReq.SendKeyBase)
+	assert.Equal(t, "discord:aerial:th-discord:1-2", dReq.IdempotencyKey)
+	assert.Equal(t, []string{"source:discord", "channel:ch-general", "domain:personal"}, dReq.Items[0].Tags)
+	assert.Equal(t, "Discord thread th-discord in channel ch-general — participants: Jordan Taylor (the user), Atlas (the assistant)", dReq.Items[0].Context)
+
+	emailClient := &stubHindsightEmailClient{threads: map[string]*EmailThread{"th-email": {ThreadID: "th-email", Subject: "Trip Logistics", Messages: []EmailThreadMessage{{From: "Jordan Taylor <jordan@example.com>", Body: "Confirming flight times"}}}}}
+	emailRes, err := fetchHindsightEmailRetainWithErr(t.Context(), emailClient, config.EmailIngestionConfig{UserEmail: "jordan@example.com"}, hCfg, EmailCandidate{ThreadID: "th-email", LatestMessageID: "m-9", IsSent: true})
+	require.NoError(t, err)
+	require.Len(t, emailRes.RetainReq.Items, 1)
+	assert.Equal(t, "email:th-email", emailRes.RetainReq.DocumentID)
+	assert.Equal(t, "email:th-email:m-9", emailRes.RetainReq.SendKeyBase)
+	assert.Equal(t, "email:th-email:m-9", emailRes.RetainReq.IdempotencyKey)
+	assert.Equal(t, []string{"source:email", "channel:gmail", "domain:personal"}, emailRes.RetainReq.Items[0].Tags)
+	assert.Equal(t, "Gmail thread th-email: Trip Logistics — participants: Jordan Taylor (the user), Atlas (the assistant)", emailRes.RetainReq.Items[0].Context)
+
+	calClient := &stubHindsightCalendarClient{events: []CalendarEvent{{ID: "ev-anchor", CalendarID: "primary", Summary: "Planning Sync", Start: "2026-12-24T10:00:00-08:00", End: "2026-12-24T10:30:00-08:00", Organizer: "jordan@example.com"}}}
+	worker := NewWorker(WorkerConfig{CalendarClient: calClient, Hindsight: hCfg})
+	snap := hindsightIngestConfigSnapshot{Hindsight: worker.reloadHindsightConfig(), Calendar: config.CalendarIngestionConfig{Enabled: true, UserEmail: "jordan@example.com", CalendarIDs: []string{"primary"}, MaxAttendees: 6, MaxEventsPerRun: 10}}
+	h := restatetest.NewObjectHarness(t, "aerial")
+	require.NoError(t, NewHindsightIngest(worker).runCalendarIngest(h.ObjCtx, snap))
+	require.Len(t, h.Sends(), 1)
+	calReq, ok := h.Sends()[0].Input.(HindsightRetainRequest)
+	require.True(t, ok)
+	require.Len(t, calReq.Items, 1)
+	assert.Equal(t, "calendar:primary:ev-anchor", calReq.DocumentID)
+	assert.Equal(t, "calendar:primary:ev-anchor", calReq.SendKeyBase)
+	assert.Equal(t, "calendar:primary:ev-anchor", calReq.IdempotencyKey)
+	assert.Equal(t, []string{"source:calendar", "channel:primary", "domain:personal"}, calReq.Items[0].Tags)
+	assert.Equal(t, "Google Calendar primary event ev-anchor — participants: Jordan Taylor (the user), Atlas (the assistant)", calReq.Items[0].Context)
+}

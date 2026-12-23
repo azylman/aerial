@@ -355,6 +355,23 @@ func firstNonEmptyChannelID(turns []store.Message) string {
 	return ""
 }
 
+func withHindsightSpeakerContext(cfg config.HindsightConfig, base string) string {
+	var parts []string
+	if user := strings.TrimSpace(cfg.DefaultUserName); user != "" {
+		parts = append(parts, user+" (the user)")
+	}
+	if assistant := strings.TrimSpace(cfg.AssistantName); assistant != "" {
+		parts = append(parts, assistant+" (the assistant)")
+	}
+	if len(parts) == 0 {
+		return base
+	}
+	if base == "" {
+		return strings.Join(parts, ", ")
+	}
+	return base + " — participants: " + strings.Join(parts, ", ")
+}
+
 func buildHindsightDiscordRetainReq(
 	cfg config.HindsightConfig,
 	channelID, threadID, docID, itemContext, content string,
@@ -379,7 +396,7 @@ func buildHindsightDiscordRetainReq(
 		Items: []HindsightRetainItem{
 			{
 				Content:    content,
-				Context:    itemContext,
+				Context:    withHindsightSpeakerContext(cfg, itemContext),
 				Timestamp:  ts,
 				DocumentID: docID,
 				Tags: []string{
@@ -590,7 +607,7 @@ func fetchHindsightEmailRetainWithErr(
 			Items: []HindsightRetainItem{
 				{
 					Content:    fenced,
-					Context:    fmt.Sprintf("Gmail thread %s: %s", cand.ThreadID, strings.TrimSpace(thread.Subject)),
+					Context:    withHindsightSpeakerContext(hCfg, fmt.Sprintf("Gmail thread %s: %s", cand.ThreadID, strings.TrimSpace(thread.Subject))),
 					Timestamp:  ts,
 					DocumentID: docID,
 					Tags: []string{
@@ -726,7 +743,7 @@ func (h *HindsightIngest) runCalendarIngest(ctx restate.ObjectContext, snap hind
 				Items: []HindsightRetainItem{
 					{
 						Content:    fenced,
-						Context:    fmt.Sprintf("Google Calendar %s event %s", cand.CalendarID, cand.EventKey),
+						Context:    withHindsightSpeakerContext(snap.Hindsight, fmt.Sprintf("Google Calendar %s event %s", cand.CalendarID, cand.EventKey)),
 						Timestamp:  normalizeHindsightTimestamp(ev.Start),
 						DocumentID: docID,
 						Tags: []string{
