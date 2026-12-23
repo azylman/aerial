@@ -18,7 +18,6 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/google/uuid"
-	"github.com/restatedev/sdk-go/ingress"
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/discordutil"
@@ -374,16 +373,7 @@ func handleInternalLLM(client *restateclient.RestateIngressClient) http.HandlerF
 		}
 		resp, err := client.CompleteLLM(r.Context(), req)
 		if err != nil {
-			status := http.StatusBadGateway
-			if ie, ok := errors.AsType[ingress.Error](err); ok {
-				switch int(ie.Code()) {
-				case http.StatusBadRequest:
-					status = http.StatusBadRequest
-				case http.StatusTooManyRequests:
-					status = http.StatusTooManyRequests
-				}
-			}
-			writeErr(w, status, err.Error())
+			writeErr(w, llmIngressStatus(err), err.Error())
 			return
 		}
 		httpkit.WriteJSON(w, http.StatusOK, map[string]string{"response": resp})
@@ -612,6 +602,7 @@ func (rec *statusRecorder) Flush() {
 func normalizeRoute(path string) string {
 	switch {
 	case path == "/prompt", path == "/metrics", path == "/internal/llm",
+		path == "/internal/v1/chat/completions",
 		path == "/discord/message",
 		path == "/internal/discord/message", path == "/internal/discord/interaction",
 		path == env.ApprovalsMCPPath:
@@ -666,7 +657,10 @@ func SetupBrainMux(store db.Store, pool *queue.WorkerPool, agentName string) *ht
 
 	mux.HandleFunc("/voice/ask", handleVoiceAsk(pool))
 	mux.HandleFunc("/tasks", handleTasks(store))
-	mux.HandleFunc("/internal/llm", handleInternalLLM(restateclient.ActiveRestateIngressClient()))
+	llmClient := restateclient.ActiveRestateIngressClient()
+	mux.HandleFunc("/internal/llm", handleInternalLLM(llmClient))
+	mux.HandleFunc("/internal/v1/chat/completions", handleOpenAIChatCompletions(llmClient))
+	mux.HandleFunc("/internal/v1/models", handleOpenAIModels())
 	mcp.NewApprovalsMCPHandler(mcp.ApprovalsMCPConfig{
 		AgentName: agentName,
 		Store:     resolveApprovalStore(store),

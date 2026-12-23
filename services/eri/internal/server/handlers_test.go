@@ -556,6 +556,7 @@ func TestNormalizeRoute(t *testing.T) {
 		{"/tasks", "/tasks"},
 		{"/tasks/456", "/tasks"},
 		{"/internal/llm", "/internal/llm"},
+		{"/internal/v1/chat/completions", "/internal/v1/chat/completions"},
 		{"/internal/discord/message", "/internal/discord/message"},
 		{"/internal/discord/interaction", "/internal/discord/interaction"},
 		{"/schedules", "unmatched"},
@@ -798,6 +799,14 @@ func TestSetupBrainMux_And_Endpoints(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, runHTTP(mux.ServeHTTP, http.MethodGet, "/tasks", nil).Code, "Expected 200 from /tasks")
 	assert.Equal(t, http.StatusNotFound, runHTTP(mux.ServeHTTP, http.MethodGet, "/transcripts", nil).Code, "Expected 404 from deleted /transcripts")
+
+	modelsResp := runHTTP(mux.ServeHTTP, http.MethodGet, "/internal/v1/models", nil)
+	assert.Equal(t, http.StatusOK, modelsResp.Code, "Expected 200 from /internal/v1/models")
+	assert.Contains(t, modelsResp.Body.String(), `"id":"default"`)
+
+	chatMethodResp := runHTTP(mux.ServeHTTP, http.MethodGet, "/internal/v1/chat/completions", nil)
+	assert.Equal(t, http.StatusMethodNotAllowed, chatMethodResp.Code, "Expected 405 from GET /internal/v1/chat/completions")
+	assert.Contains(t, chatMethodResp.Body.String(), `"type":"invalid_request_error"`)
 
 	oldFn := httpkit.WriteCountersDirFn
 	defer func() { httpkit.WriteCountersDirFn = oldFn }()
