@@ -1,17 +1,22 @@
 package queue
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
@@ -20,6 +25,7 @@ import (
 
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
+	"github.com/azylman/aerial/services/eri/pkg/metrics"
 )
 
 func newTestAppConfigWithCovenURL(covenURL string) *config.Config {
@@ -482,4 +488,394 @@ func TestExtractBurstTexts(t *testing.T) {
 			assert.Equal(t, tc.wantContent, gotContent)
 		})
 	}
+}
+
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func findJSONLog(t *testing.T, raw, wantMsg string) map[string]any {
+	t.Helper()
+	for line := range strings.SplitSeq(strings.TrimSpace(raw), "\n") {
+		var rec map[string]any
+		if err := json.Unmarshal([]byte(line), &rec); err == nil && rec["msg"] == wantMsg {
+			return rec
+		}
+	}
+	require.FailNowf(t, "missing log line", "expected JSON log line with msg=%q in:\n%s", wantMsg, raw)
+	return nil
+}
+
+func TestFormatHindsightRecallContext(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		results []hindsightRecallResult
+		want    string
+	}{
+		{
+			name:    "empty results",
+			results: nil,
+			want:    "",
+		},
+		{
+			name: "skips blank text items",
+			results: []hindsightRecallResult{
+				{ID: "1", Text: "   "},
+				{ID: "2", Text: ""},
+			},
+			want: "",
+		},
+		{
+			name: "formats entries with and without ids",
+			results: []hindsightRecallResult{
+				{ID: "fact-1", Text: "  Prefers iced matcha  "},
+				{ID: "", Text: "Uses k3s in homelab"},
+			},
+			want: "- [id:fact-1] Prefers iced matcha\n- Uses k3s in homelab",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, formatHindsightRecallContext(tc.results))
+		})
+	}
+}
+
+type hindsightShadowRecallCase struct {
+	name            string
+	shadowRecall    bool
+	disableURL      bool
+	effectiveID     string
+	threadID        string
+	burst           []db.Message
+	hindsightStatus int
+	hindsightBody   string
+	wantCalled      bool
+	wantBankID      string
+	wantStatus      string
+	wantCount       float64
+	wantChars       float64
+	wantErrField    bool
+}
+
+func runHindsightShadowRecallCase(t *testing.T, tc hindsightShadowRecallCase) {
+	t.Helper()
+	const covenResp = `{"entities":[{"id":1,"canonical_name":"Sam","kind":"person","summary":"Lead"}],"context":"Sam (person): Lead","memory_context":"- [id:7] Coven fact","memory_count":1}`
+
+	var hindsightCalled atomic.Bool
+	var gotPath, gotQuery string
+	hindsightSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hindsightCalled.Store(true)
+		gotPath = r.URL.Path
+		var req hindsightRecallRequest
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+		gotQuery = req.Query
+		w.WriteHeader(tc.hindsightStatus)
+		_, err := io.WriteString(w, tc.hindsightBody)
+		assert.NoError(t, err)
+	}))
+	t.Cleanup(hindsightSrv.Close)
+
+	covenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/alignment/active" {
+			w.WriteHeader(http.StatusOK)
+			_, err := io.WriteString(w, `{"agent":"","synthesis":"","open_repairs":[]}`)
+			assert.NoError(t, err)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, err := io.WriteString(w, covenResp)
+		assert.NoError(t, err)
+	}))
+	t.Cleanup(covenSrv.Close)
+
+	hURL := hindsightSrv.URL
+	if tc.disableURL {
+		hURL = ""
+	}
+	appCfg := config.NewFromData(&config.ConfigData{
+		CovenURL: covenSrv.URL,
+		Hindsight: config.HindsightConfig{
+			URL:                   hURL,
+			ShadowRecall:          tc.shadowRecall,
+			BankID:                "default-bank",
+			EngineeringBankID:     "eng-bank",
+			EngineeringChannelIDs: []string{"eng-parent-100", "eng-thread-200"},
+			TimeoutSeconds:        5,
+		},
+	})
+
+	var logBuf lockedBuffer
+	pool := &WorkerPool{
+		appCfg: appCfg,
+		cfg: WorkerPoolConfig{
+			EriHTTPClient: covenSrv.Client(),
+			Logger:        slog.New(slog.NewJSONHandler(&logBuf, nil)),
+		},
+	}
+	te := &turnExecution{
+		pool:          pool,
+		effectiveID:   tc.effectiveID,
+		threadID:      tc.threadID,
+		effectiveName: "general",
+		burst:         tc.burst,
+	}
+
+	var before float64
+	if tc.wantStatus != "" {
+		before = testutil.ToFloat64(metrics.HindsightShadowRecallTotal.WithLabelValues(tc.wantStatus))
+	}
+
+	require.NoError(t, te.buildTurnPrompt(context.Background()))
+	pool.wg.Wait()
+
+	assert.Equal(t, tc.wantCalled, hindsightCalled.Load())
+	assert.Contains(t, te.turnPrompt, "- [id:7] Coven fact")
+	assert.NotContains(t, te.turnPrompt, "Shadow fact one")
+	assert.NotContains(t, te.turnPrompt, "Eng fact")
+
+	if !tc.wantCalled {
+		return
+	}
+
+	assert.Equal(t, "/v1/default/banks/"+tc.wantBankID+"/memories/recall", gotPath)
+	assert.Equal(t, strings.TrimSpace(tc.burst[0].Content), gotQuery)
+	assert.Equal(t, before+1, testutil.ToFloat64(metrics.HindsightShadowRecallTotal.WithLabelValues(tc.wantStatus)))
+
+	rec := findJSONLog(t, logBuf.String(), "hindsight shadow recall completed")
+	assert.Equal(t, tc.wantBankID, rec["bank_id"])
+	assert.Equal(t, tc.effectiveID, rec["channel_id"])
+	assert.Equal(t, tc.threadID, rec["thread_id"])
+	assert.Equal(t, float64(1), rec["coven_entities"])
+	assert.Equal(t, float64(1), rec["coven_memory_count"])
+	assert.Equal(t, tc.wantCount, rec["hindsight_count"])
+	assert.Equal(t, tc.wantChars, rec["hindsight_chars"])
+	assert.Equal(t, tc.wantStatus, rec["status"])
+	_, hasLatency := rec["latency_ms"]
+	assert.True(t, hasLatency)
+	if tc.wantErrField {
+		assert.NotEmpty(t, rec["error"])
+	} else {
+		_, hasErr := rec["error"]
+		assert.False(t, hasErr)
+	}
+}
+
+func TestResolveRelationshipPromptContext_HindsightShadowRecall(t *testing.T) {
+	// Subtests run sequentially because Prometheus counters are global to metrics.Registry.
+	tests := []hindsightShadowRecallCase{
+		{
+			name:            "shadow success routes to default bank without altering prompt",
+			shadowRecall:    true,
+			effectiveID:     "555",
+			threadID:        "666",
+			burst:           []db.Message{{Content: "what tea do I like?"}},
+			hindsightStatus: http.StatusOK,
+			hindsightBody:   `{"results":[{"id":"hs-1","text":"Shadow fact one","type":"world"},{"id":"hs-2","text":"Shadow fact two","type":"experience"}]}`,
+			wantCalled:      true,
+			wantBankID:      "default-bank",
+			wantStatus:      hindsightStatusSuccess,
+			wantCount:       2,
+			wantChars:       float64(len("- [id:hs-1] Shadow fact one\n- [id:hs-2] Shadow fact two")),
+		},
+		{
+			name:            "matches parent channel id to engineering bank",
+			shadowRecall:    true,
+			effectiveID:     "eng-parent-100",
+			threadID:        "thread-999",
+			burst:           []db.Message{{Content: "deploy status"}},
+			hindsightStatus: http.StatusOK,
+			hindsightBody:   `{"results":[{"id":"hs-e1","text":"Eng fact","type":"world"}]}`,
+			wantCalled:      true,
+			wantBankID:      "eng-bank",
+			wantStatus:      hindsightStatusSuccess,
+			wantCount:       1,
+			wantChars:       float64(len("- [id:hs-e1] Eng fact")),
+		},
+		{
+			name:            "matches thread id to engineering bank",
+			shadowRecall:    true,
+			effectiveID:     "other-parent",
+			threadID:        "eng-thread-200",
+			burst:           []db.Message{{Content: "ci flake"}},
+			hindsightStatus: http.StatusOK,
+			hindsightBody:   `{"results":[]}`,
+			wantCalled:      true,
+			wantBankID:      "eng-bank",
+			wantStatus:      hindsightStatusSuccess,
+			wantCount:       0,
+			wantChars:       0,
+		},
+		{
+			name:            "5xx error is isolated and logged",
+			shadowRecall:    true,
+			effectiveID:     "555",
+			threadID:        "666",
+			burst:           []db.Message{{Content: "hello"}},
+			hindsightStatus: http.StatusInternalServerError,
+			hindsightBody:   `{"error":"boom"}`,
+			wantCalled:      true,
+			wantBankID:      "default-bank",
+			wantStatus:      hindsightStatusServerError,
+			wantErrField:    true,
+		},
+		{
+			name:            "4xx error is isolated and classified as client_error",
+			shadowRecall:    true,
+			effectiveID:     "555",
+			threadID:        "666",
+			burst:           []db.Message{{Content: "hello"}},
+			hindsightStatus: http.StatusNotFound,
+			hindsightBody:   `{"error":"bank not found"}`,
+			wantCalled:      true,
+			wantBankID:      "default-bank",
+			wantStatus:      hindsightStatusClientError,
+			wantErrField:    true,
+		},
+		{
+			name:            "invalid json is isolated and classified as server_error",
+			shadowRecall:    true,
+			effectiveID:     "555",
+			threadID:        "666",
+			burst:           []db.Message{{Content: "hello"}},
+			hindsightStatus: http.StatusOK,
+			hindsightBody:   `{invalid json`,
+			wantCalled:      true,
+			wantBankID:      "default-bank",
+			wantStatus:      hindsightStatusServerError,
+			wantErrField:    true,
+		},
+		{name: "disabled shadow recall is no-op", shadowRecall: false, effectiveID: "555", threadID: "666", burst: []db.Message{{Content: "hello"}}},
+		{name: "empty hindsight url is no-op", shadowRecall: true, disableURL: true, effectiveID: "555", threadID: "666", burst: []db.Message{{Content: "hello"}}},
+		{name: "author-only burst without content skips shadow recall", shadowRecall: true, effectiveID: "555", threadID: "666", burst: []db.Message{{AuthorName: "peer_bot", Content: "   "}}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			runHindsightShadowRecallCase(t, tc)
+		})
+	}
+}
+
+func TestResolveRelationshipPromptContext_HindsightShadowTimeout(t *testing.T) {
+	release := make(chan struct{})
+	hindsightSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(func() {
+		close(release)
+		hindsightSrv.Close()
+	})
+
+	covenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, err := io.WriteString(w, `{"entities":[],"context":"","memory_context":"- [id:3] Live coven","memory_count":1}`)
+		assert.NoError(t, err)
+	}))
+	t.Cleanup(covenSrv.Close)
+
+	client := hindsightSrv.Client()
+	client.Timeout = 50 * time.Millisecond
+
+	appCfg := config.NewFromData(&config.ConfigData{
+		CovenURL: covenSrv.URL,
+		Hindsight: config.HindsightConfig{
+			URL:            hindsightSrv.URL,
+			ShadowRecall:   true,
+			BankID:         "default-bank",
+			TimeoutSeconds: 5,
+		},
+	})
+
+	var logBuf lockedBuffer
+	pool := &WorkerPool{
+		appCfg: appCfg,
+		cfg: WorkerPoolConfig{
+			EriHTTPClient: client,
+			Logger:        slog.New(slog.NewJSONHandler(&logBuf, nil)),
+		},
+	}
+	te := &turnExecution{
+		pool:          pool,
+		effectiveID:   "555",
+		threadID:      "666",
+		effectiveName: "general",
+		burst:         []db.Message{{Content: "timeout check"}},
+	}
+
+	before := testutil.ToFloat64(metrics.HindsightShadowRecallTotal.WithLabelValues(hindsightStatusTimeout))
+	start := time.Now()
+	res, err := te.resolveRelationshipPromptContext(context.Background())
+	elapsed := time.Since(start)
+	require.NoError(t, err)
+	assert.Equal(t, "- [id:3] Live coven", res.MemoryContext)
+	assert.Less(t, elapsed, time.Second, "shadow recall timeout must not stall live turn")
+
+	pool.wg.Wait()
+
+	after := testutil.ToFloat64(metrics.HindsightShadowRecallTotal.WithLabelValues(hindsightStatusTimeout))
+	assert.Equal(t, before+1, after)
+	rec := findJSONLog(t, logBuf.String(), "hindsight shadow recall completed")
+	assert.Equal(t, hindsightStatusTimeout, rec["status"])
+	assert.NotEmpty(t, rec["error"])
+}
+
+type stubTimeoutError struct{ timeout bool }
+
+func (stubTimeoutError) Error() string     { return "stub net error" }
+func (e stubTimeoutError) Timeout() bool   { return e.timeout }
+func (e stubTimeoutError) Temporary() bool { return e.timeout }
+
+func TestHindsightHelpers_ErrorClassificationAndFallbacks(t *testing.T) {
+	t.Parallel()
+
+	expiredCtx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	t.Cleanup(cancel)
+
+	tests := []struct {
+		name string
+		ctx  context.Context
+		err  error
+		want string
+	}{
+		{name: "context deadline exceeded", ctx: expiredCtx, err: nil, want: hindsightStatusTimeout},
+		{name: "wrapped deadline error", ctx: context.Background(), err: context.DeadlineExceeded, want: hindsightStatusTimeout},
+		{name: "net timeout error", ctx: context.Background(), err: stubTimeoutError{timeout: true}, want: hindsightStatusTimeout},
+		{name: "non-timeout net error", ctx: context.Background(), err: stubTimeoutError{timeout: false}, want: hindsightStatusServerError},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, classifyHindsightErrorStatus(tc.ctx, tc.err))
+		})
+	}
+
+	var nilPool *WorkerPool
+	client := nilPool.hindsightHTTPClient(3 * time.Second)
+	require.NotNil(t, client)
+	assert.Equal(t, 3*time.Second, client.Timeout)
+	assert.NotNil(t, client.Transport)
+
+	var nilTurn *turnExecution
+	assert.NotNil(t, nilTurn.slogLogger())
 }

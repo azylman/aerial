@@ -349,6 +349,24 @@ var (
 		},
 		[]string{"skill", labelSource},
 	)
+
+	// HindsightShadowRecallTotal counts shadow recall requests against Hindsight by outcome status.
+	HindsightShadowRecallTotal = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "eri_hindsight_shadow_recall_total",
+			Help: "Total Hindsight shadow recall requests executed by eri, by outcome status.",
+		},
+		[]string{labelStatus},
+	)
+
+	// HindsightShadowRecallDurationSeconds tracks latency of Hindsight shadow recall requests in seconds.
+	HindsightShadowRecallDurationSeconds = prometheus.NewHistogram(
+		prometheus.HistogramOpts{
+			Name:    "eri_hindsight_shadow_recall_duration_seconds",
+			Help:    "Latency of Hindsight shadow recall requests in seconds.",
+			Buckets: []float64{0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0},
+		},
+	)
 )
 
 func init() {
@@ -361,6 +379,8 @@ func init() {
 		ToolCallsTotal,
 		ToolDurationSeconds,
 		SkillInvocationsTotal,
+		HindsightShadowRecallTotal,
+		HindsightShadowRecallDurationSeconds,
 		TurnsTotal,
 		MCPTraceAnnouncementsTotal,
 		TurnDurationSeconds,
@@ -407,6 +427,11 @@ func init() {
 		for _, status := range []string{"success", "error"} {
 			VoiceTTFRDurationSeconds.WithLabelValues(mode, status)
 		}
+	}
+
+	// Pre-initialize Hindsight shadow recall status series for zero-gap alerting.
+	for _, status := range []string{"success", "client_error", "server_error", "timeout"} {
+		HindsightShadowRecallTotal.WithLabelValues(status)
 	}
 }
 
@@ -752,4 +777,17 @@ func RecordSkillActivation(skill, source string) {
 		source = unknownLabelValue
 	}
 	SkillInvocationsTotal.WithLabelValues(skill, source).Inc()
+}
+
+// RecordHindsightShadowRecall records a Hindsight shadow recall attempt's status and duration.
+func RecordHindsightShadowRecall(status string, duration time.Duration) {
+	status = strings.TrimSpace(status)
+	if status == "" {
+		status = unknownLabelValue
+	}
+	if duration < 0 {
+		duration = 0
+	}
+	HindsightShadowRecallTotal.WithLabelValues(status).Inc()
+	HindsightShadowRecallDurationSeconds.Observe(duration.Seconds())
 }

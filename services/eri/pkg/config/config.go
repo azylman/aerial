@@ -253,6 +253,61 @@ type VoiceConfig struct {
 	AmbientContext   *AmbientContextConfig `yaml:"ambient_context,omitempty"   json:"ambient_context,omitempty"`
 }
 
+// DefaultHindsightTimeoutSeconds is the default recall timeout for Hindsight shadow recall.
+const DefaultHindsightTimeoutSeconds = 5
+
+// HindsightConfig configures parallel shadow recall against a Hindsight memory server.
+type HindsightConfig struct {
+	URL                   string   `yaml:"url,omitempty"                     json:"url,omitempty"`
+	ShadowRecall          bool     `yaml:"shadow_recall,omitempty"           json:"shadow_recall,omitempty"`
+	BankID                string   `yaml:"bank_id,omitempty"                 json:"bank_id,omitempty"`
+	EngineeringBankID     string   `yaml:"engineering_bank_id,omitempty"     json:"engineering_bank_id,omitempty"`
+	EngineeringChannelIDs []string `yaml:"engineering_channel_ids,omitempty" json:"engineering_channel_ids,omitempty"`
+	TimeoutSeconds        int      `yaml:"timeout_seconds,omitempty"         json:"timeout_seconds,omitempty"`
+}
+
+// GetTimeout returns the configured Hindsight recall timeout, defaulting to DefaultHindsightTimeoutSeconds.
+func (h HindsightConfig) GetTimeout() time.Duration {
+	if h.TimeoutSeconds <= 0 {
+		return DefaultHindsightTimeoutSeconds * time.Second
+	}
+	return time.Duration(h.TimeoutSeconds) * time.Second
+}
+
+// ResolveBankID returns EngineeringBankID when either parentChannelID or threadID matches
+// EngineeringChannelIDs (and EngineeringBankID is non-empty); otherwise BankID.
+func (h HindsightConfig) ResolveBankID(parentChannelID, threadID string) string {
+	if engBank := strings.TrimSpace(h.EngineeringBankID); engBank != "" {
+		parent := strings.TrimSpace(parentChannelID)
+		thread := strings.TrimSpace(threadID)
+		for _, id := range h.EngineeringChannelIDs {
+			trimmed := strings.TrimSpace(id)
+			if trimmed == "" {
+				continue
+			}
+			if (parent != "" && trimmed == parent) || (thread != "" && trimmed == thread) {
+				return engBank
+			}
+		}
+	}
+	return strings.TrimSpace(h.BankID)
+}
+
+func normalizeHindsightConfig(raw HindsightConfig) HindsightConfig {
+	timeout := raw.TimeoutSeconds
+	if timeout <= 0 {
+		timeout = DefaultHindsightTimeoutSeconds
+	}
+	return HindsightConfig{
+		URL:                   strings.TrimRight(strings.TrimSpace(raw.URL), "/"),
+		ShadowRecall:          raw.ShadowRecall,
+		BankID:                strings.TrimSpace(raw.BankID),
+		EngineeringBankID:     strings.TrimSpace(raw.EngineeringBankID),
+		EngineeringChannelIDs: normalizeRelationshipExcludeEntities(raw.EngineeringChannelIDs),
+		TimeoutSeconds:        timeout,
+	}
+}
+
 // TranscriptsConfig points the transcript index at the transcripts service or stack label.
 // Stack labels the rows this instance writes (empty defaults to its own DatabaseURL DB name).
 type TranscriptsConfig struct {
@@ -323,6 +378,7 @@ type ConfigData struct {
 	VanadisURL                  string                       `yaml:"vanadis_url"                   json:"vanadis_url"`
 	HaroURL                     string                       `yaml:"haro_url"                      json:"haro_url"`
 	CovenURL                    string                       `yaml:"coven_url"                     json:"coven_url"`
+	Hindsight                   HindsightConfig              `yaml:"hindsight,omitempty"           json:"hindsight,omitempty"`
 	RelationshipExcludeEntities []string                     `yaml:"relationship_exclude_entities" json:"relationship_exclude_entities"`
 	NATSURL                     string                       `yaml:"nats_url"                      json:"nats_url"`
 	RestateAdminURL             string                       `yaml:"restate_admin_url"             json:"restate_admin_url"`
@@ -661,6 +717,7 @@ func (c *ConfigData) UnmarshalYAML(value *yaml.Node) error {
 		VanadisURL                  string                       `yaml:"vanadis_url"`
 		HaroURL                     string                       `yaml:"haro_url"`
 		CovenURL                    string                       `yaml:"coven_url"`
+		Hindsight                   HindsightConfig              `yaml:"hindsight"`
 		RelationshipExcludeEntities []string                     `yaml:"relationship_exclude_entities"`
 		NATSURL                     string                       `yaml:"nats_url"`
 		RestateAdminURL             string                       `yaml:"restate_admin_url"`
@@ -698,6 +755,7 @@ func (c *ConfigData) UnmarshalYAML(value *yaml.Node) error {
 	c.VanadisURL = strings.TrimRight(strings.TrimSpace(raw.VanadisURL), "/")
 	c.HaroURL = strings.TrimRight(strings.TrimSpace(raw.HaroURL), "/")
 	c.CovenURL = strings.TrimRight(strings.TrimSpace(raw.CovenURL), "/")
+	c.Hindsight = normalizeHindsightConfig(raw.Hindsight)
 	c.RelationshipExcludeEntities = normalizeRelationshipExcludeEntities(raw.RelationshipExcludeEntities)
 	c.NATSURL = strings.TrimRight(strings.TrimSpace(raw.NATSURL), "/")
 	c.RestateAdminURL = strings.TrimRight(strings.TrimSpace(raw.RestateAdminURL), "/")
@@ -843,6 +901,14 @@ func cloneConfigData(src *ConfigData) *ConfigData {
 	}
 	dst := *src
 	dst.AdminUsers = cloneStringSlice(src.AdminUsers)
+	dst.Hindsight = HindsightConfig{
+		URL:                   src.Hindsight.URL,
+		ShadowRecall:          src.Hindsight.ShadowRecall,
+		BankID:                src.Hindsight.BankID,
+		EngineeringBankID:     src.Hindsight.EngineeringBankID,
+		EngineeringChannelIDs: cloneStringSlice(src.Hindsight.EngineeringChannelIDs),
+		TimeoutSeconds:        src.Hindsight.TimeoutSeconds,
+	}
 	dst.RelationshipExcludeEntities = cloneStringSlice(src.RelationshipExcludeEntities)
 	dst.PushScan.RegexAllowlist = cloneStringSlice(src.PushScan.RegexAllowlist)
 	dst.PushScan.SecretAllowlist = cloneStringSlice(src.PushScan.SecretAllowlist)
@@ -914,6 +980,9 @@ func DefaultConfigData() *ConfigData {
 		CodexBin:           "codex",
 		MuseBin:            "muse",
 		NATSURL:            "",
+		Hindsight: HindsightConfig{
+			TimeoutSeconds: DefaultHindsightTimeoutSeconds,
+		},
 	}
 }
 
