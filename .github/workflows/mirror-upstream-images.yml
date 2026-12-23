@@ -1,0 +1,85 @@
+name: Mirror Upstream Images
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/mirror-upstream-images.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: mirror-upstream-images-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  mirror-upstream-images:
+    name: Mirror Upstream Docker Hub Images to GHCR
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install crane
+        run: |
+          set -euo pipefail
+          IMAGE="gcr.io/go-containerregistry/crane:v0.22.1"
+          docker pull "$IMAGE"
+          CID=$(docker create "$IMAGE")
+          trap 'docker rm -f "$CID" >/dev/null 2>&1 || true' EXIT
+          sudo docker cp "$CID:/ko-app/crane" /usr/local/bin/crane
+          sudo chmod 0755 /usr/local/bin/crane
+          crane version
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Mirror Pinned Images to GHCR
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          OWNER_LC="${OWNER,,}"
+          MIRRORS=(
+            "docker.io/infisical/infisical:v0.167.4|ghcr.io/${OWNER_LC}/mirror-infisical:v0.167.4"
+            "docker.io/persesdev/perses:v0.55.1|ghcr.io/${OWNER_LC}/mirror-perses:v0.55.1"
+            "docker.io/onkernel/chromium-headful:18b59bc|ghcr.io/${OWNER_LC}/mirror-chromium-headful:18b59bc"
+          )
+
+          for entry in "${MIRRORS[@]}"; do
+            SRC="${entry%%|*}"
+            DST="${entry#*|}"
+            echo "::group::Mirroring ${SRC} -> ${DST}"
+            SRC_DIGEST=$(crane digest "${SRC}")
+            DST_DIGEST=""
+            if DST_OUT=$(crane digest "${DST}" 2>&1); then
+              DST_DIGEST="${DST_OUT}"
+            elif ! printf '%s' "${DST_OUT}" | grep -qiE '(404|not found|NAME_UNKNOWN|MANIFEST_UNKNOWN|UNAUTHORIZED|DENIED)'; then
+              echo "::error::Failed to inspect destination digest for ${DST}: ${DST_OUT}" >&2
+              exit 1
+            fi
+
+            if [ -n "${DST_DIGEST}" ] && [ "${SRC_DIGEST}" = "${DST_DIGEST}" ]; then
+              echo "Already mirrored with matching digest (${SRC_DIGEST}); skipping copy."
+            else
+              echo "Copying ${SRC} (${SRC_DIGEST}) -> ${DST} (existing: ${DST_DIGEST:-none})"
+              crane copy "${SRC}" "${DST}"
+              COPIED_DIGEST=$(crane digest "${DST}")
+              if [ "${COPIED_DIGEST}" != "${SRC_DIGEST}" ]; then
+                echo "::error::Digest mismatch after copy for ${DST}: expected ${SRC_DIGEST}, got ${COPIED_DIGEST}" >&2
+                exit 1
+              fi
+              echo "Verified ${DST} matches ${COPIED_DIGEST}."
+            fi
+            echo "::endgroup::"
+          done
