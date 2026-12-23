@@ -439,7 +439,23 @@ func formatHindsightConversationContext(threadID, tagChannel, channelName, threa
 	return b.String()
 }
 
+func filterNonEmptyConversationMessages(msgs []store.ConversationMessage) []store.ConversationMessage {
+	for _, m := range msgs {
+		if strings.TrimSpace(m.Content) == "" {
+			out := make([]store.ConversationMessage, 0, len(msgs))
+			for _, item := range msgs {
+				if strings.TrimSpace(item.Content) != "" {
+					out = append(out, item)
+				}
+			}
+			return out
+		}
+	}
+	return msgs
+}
+
 func buildHindsightConversationBatch(cfg config.HindsightConfig, agent, threadID string, msgs []store.ConversationMessage) HindsightRetainRequest {
+	msgs = filterNonEmptyConversationMessages(msgs)
 	if len(msgs) == 0 {
 		return HindsightRetainRequest{}
 	}
