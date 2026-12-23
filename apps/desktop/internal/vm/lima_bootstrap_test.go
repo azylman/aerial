@@ -1,0 +1,296 @@
+package vm
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestLimaDriver_BootstrapLegacySetupWizard_Success(t *testing.T) {
+	t.Parallel()
+
+	const validSHA = "0123456789abcdef0123456789abcdef01234567"
+
+	lockfileSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"commit":"` + validSHA + `","tags":{"TAG_AERIAL_SETUP_WIZARD":"` + validSHA + `"}}`))
+	}))
+	t.Cleanup(lockfileSrv.Close)
+
+	var (
+		probeCalls atomic.Int32
+		gotHeader  atomic.Value
+		gotOrigin  atomic.Value
+	)
+	wizardSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/updates/core-pin", r.URL.Path)
+		gotHeader.Store(r.Header.Get("X-Aerial-Setup"))
+		gotOrigin.Store(r.Header.Get("Origin"))
+		call := probeCalls.Add(1)
+		switch call {
+		case 1:
+			w.WriteHeader(http.StatusNotFound)
+		case 2:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"available":true}`))
+		}
+	}))
+	t.Cleanup(wizardSrv.Close)
+
+	runner := &stubRunner{
+		results: []stubRunnerResult{
+			{stdout: []byte("")},
+			{stdout: []byte("deployment \"setup-wizard\" successfully rolled out\n")},
+			{stdout: []byte(wizardSrv.URL + "/?token=supersecret\n")},
+		},
+	}
+
+	var (
+		mu   sync.Mutex
+		logs []string
+	)
+	d, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath:        "/bin/limactl",
+		LimaHome:           filepath.Join(t.TempDir(), "lima"),
+		CoreImagesURL:      lockfileSrv.URL + "/core-images.json",
+		HealthPollInterval: 5 * time.Millisecond,
+		HealthTimeout:      time.Second,
+		Runner:             runner,
+		HTTPClient:         lockfileSrv.Client(),
+	})
+	require.NoError(t, err)
+	d.SetLogReporter(func(line string) {
+		mu.Lock()
+		logs = append(logs, line)
+		mu.Unlock()
+	})
+
+	require.NoError(t, d.BootstrapLegacySetupWizard(t.Context()))
+
+	require.Len(t, runner.calls, 3)
+	assert.Equal(t, []string{
+		"shell", "aerial", "--",
+		"sudo", "k3s", "kubectl", "-n", "default",
+		"set", "image", "deployment/setup-wizard",
+		"setup-wizard=ghcr.io/azylman/aerial-setup-wizard:" + validSHA,
+	}, runner.calls[0].args)
+	assert.Equal(t, []string{
+		"shell", "aerial", "--",
+		"sudo", "k3s", "kubectl", "-n", "default",
+		"rollout", "status", "deployment/setup-wizard", "--timeout=180s",
+	}, runner.calls[1].args)
+	assert.Equal(t, []string{"shell", "aerial", "--", "sudo", "cat", setupWizardURLPath}, runner.calls[2].args)
+	assert.Equal(t, int32(3), probeCalls.Load())
+	assert.Equal(t, "1", gotHeader.Load())
+	assert.Equal(t, wizardSrv.URL, gotOrigin.Load())
+
+	mu.Lock()
+	joined := strings.Join(logs, "\n")
+	mu.Unlock()
+	assert.Contains(t, joined, "ghcr.io/azylman/aerial-setup-wizard:"+validSHA)
+	assert.Contains(t, joined, "setup-wizard /api/updates/core-pin is ready")
+	assert.NotContains(t, joined, "supersecret")
+}
+
+func TestLimaDriver_BootstrapLegacySetupWizard_LockfileErrors(t *testing.T) {
+	t.Parallel()
+
+	oversized := `{"tags":{"TAG_AERIAL_SETUP_WIZARD":"` + strings.Repeat("a", maxCoreImagesBodyBytes) + `"}}`
+	tests := []struct {
+		name        string
+		plainHTTP   bool
+		statusCode  int
+		body        string
+		wantErrText string
+	}{
+		{
+			name:        "non-https URL rejected",
+			plainHTTP:   true,
+			statusCode:  http.StatusOK,
+			body:        `{}`,
+			wantErrText: "must be a valid https URL",
+		},
+		{
+			name:        "non-200 status rejected",
+			statusCode:  http.StatusInternalServerError,
+			body:        "boom",
+			wantErrText: "returned HTTP 500",
+		},
+		{
+			name:        "invalid json rejected",
+			statusCode:  http.StatusOK,
+			body:        "{not-json",
+			wantErrText: "decode core-images.json",
+		},
+		{
+			name:        "missing TAG_AERIAL_SETUP_WIZARD rejected",
+			statusCode:  http.StatusOK,
+			body:        `{"tags":{"TAG_AERIAL_ERI":"0123456789abcdef0123456789abcdef01234567"}}`,
+			wantErrText: "missing TAG_AERIAL_SETUP_WIZARD",
+		},
+		{
+			name:        "short SHA rejected",
+			statusCode:  http.StatusOK,
+			body:        `{"tags":{"TAG_AERIAL_SETUP_WIZARD":"abcdef1234"}}`,
+			wantErrText: "invalid TAG_AERIAL_SETUP_WIZARD SHA",
+		},
+		{
+			name:        "uppercase SHA rejected",
+			statusCode:  http.StatusOK,
+			body:        `{"tags":{"TAG_AERIAL_SETUP_WIZARD":"0123456789ABCDEF0123456789ABCDEF01234567"}}`,
+			wantErrText: "invalid TAG_AERIAL_SETUP_WIZARD SHA",
+		},
+		{
+			name:        "shell metacharacters rejected",
+			statusCode:  http.StatusOK,
+			body:        `{"tags":{"TAG_AERIAL_SETUP_WIZARD":"abc; rm -rf /"}}`,
+			wantErrText: "invalid TAG_AERIAL_SETUP_WIZARD SHA",
+		},
+		{
+			name:        "oversized lockfile rejected",
+			statusCode:  http.StatusOK,
+			body:        oversized,
+			wantErrText: "exceeds 1 MiB limit",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.statusCode)
+				_, _ = w.Write([]byte(tc.body))
+			})
+			var srv *httptest.Server
+			if tc.plainHTTP {
+				srv = httptest.NewServer(handler)
+			} else {
+				srv = httptest.NewTLSServer(handler)
+			}
+			t.Cleanup(srv.Close)
+
+			runner := &stubRunner{}
+			d, err := NewLimaDriver(LimaDriverConfig{
+				LimaCtlPath:   "/bin/limactl",
+				LimaHome:      filepath.Join(t.TempDir(), "lima"),
+				CoreImagesURL: srv.URL + "/core-images.json",
+				Runner:        runner,
+				HTTPClient:    srv.Client(),
+			})
+			require.NoError(t, err)
+
+			err = d.BootstrapLegacySetupWizard(t.Context())
+			require.ErrorContains(t, err, tc.wantErrText)
+			assert.Empty(t, runner.calls)
+		})
+	}
+}
+
+func TestLimaDriver_BootstrapLegacySetupWizard_RolloutAndReadinessErrors(t *testing.T) {
+	t.Parallel()
+
+	const validSHA = "0123456789abcdef0123456789abcdef01234567"
+
+	lockfileSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"tags":{"TAG_AERIAL_SETUP_WIZARD":"` + validSHA + `"}}`))
+	}))
+	t.Cleanup(lockfileSrv.Close)
+
+	always404Srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(always404Srv.Close)
+
+	closedSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	closedURL := closedSrv.URL
+	closedSrv.Close()
+
+	tests := []struct {
+		name        string
+		results     []stubRunnerResult
+		wantErrText string
+		wantIsErr   error
+	}{
+		{
+			name: "set image fails",
+			results: []stubRunnerResult{
+				{err: errors.New("kubectl failed")},
+			},
+			wantErrText: "bootstrap legacy setup-wizard image",
+		},
+		{
+			name: "rollout status fails",
+			results: []stubRunnerResult{
+				{stdout: []byte("")},
+				{err: errors.New("rollout timeout")},
+			},
+			wantErrText: "wait for legacy setup-wizard rollout",
+		},
+		{
+			name: "read wizard url fails",
+			results: []stubRunnerResult{
+				{stdout: []byte("")},
+				{stdout: []byte("")},
+				{err: errors.New("missing file")},
+			},
+			wantErrText: "read setup-wizard URL after legacy bootstrap",
+		},
+		{
+			name: "core-pin stays 404 until timeout",
+			results: []stubRunnerResult{
+				{stdout: []byte("")},
+				{stdout: []byte("")},
+				{stdout: []byte(always404Srv.URL + "/?token=abc\n")},
+			},
+			wantErrText: "timed out waiting for setup-wizard /api/updates/core-pin",
+			wantIsErr:   context.DeadlineExceeded,
+		},
+		{
+			name: "core-pin unreachable until timeout",
+			results: []stubRunnerResult{
+				{stdout: []byte("")},
+				{stdout: []byte("")},
+				{stdout: []byte(closedURL + "/?token=abc\n")},
+			},
+			wantErrText: "timed out waiting for setup-wizard /api/updates/core-pin",
+			wantIsErr:   context.DeadlineExceeded,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			runner := &stubRunner{results: tc.results}
+			d, err := NewLimaDriver(LimaDriverConfig{
+				LimaCtlPath:        "/bin/limactl",
+				LimaHome:           filepath.Join(t.TempDir(), "lima"),
+				CoreImagesURL:      lockfileSrv.URL + "/core-images.json",
+				HealthPollInterval: 5 * time.Millisecond,
+				HealthTimeout:      30 * time.Millisecond,
+				Runner:             runner,
+				HTTPClient:         lockfileSrv.Client(),
+			})
+			require.NoError(t, err)
+
+			err = d.BootstrapLegacySetupWizard(t.Context())
+			require.ErrorContains(t, err, tc.wantErrText)
+			if tc.wantIsErr != nil {
+				assert.ErrorIs(t, err, tc.wantIsErr)
+			}
+		})
+	}
+}
