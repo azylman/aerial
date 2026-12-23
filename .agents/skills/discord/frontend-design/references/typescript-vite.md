@@ -1,6 +1,6 @@
 # TypeScript & Vite Hygiene
 
-Strict TypeScript, runtime boundary validation, and Vite bundle discipline for React 19 frontends.
+Strict TypeScript, resilient runtime boundary validation, and Vite bundle discipline for React 19 frontends.
 
 ## 1. Strict `tsconfig.json` Compiler Baseline
 
@@ -17,22 +17,43 @@ Strict TypeScript, runtime boundary validation, and Vite bundle discipline for R
 }
 ```
 
-- `noUncheckedIndexedAccess`: Forces `undefined` checks on `arr[i]` and `record[key]` lookups, preventing runtime crashes on sparse or empty payloads.
-- `exactOptionalPropertyTypes`: Separates omitted optional props (`prop?: T`) from explicit `prop: T | undefined`, catching accidental `undefined` prop leaks.
-- `verbatimModuleSyntax`: Requires `import type` / `export type` for type-only symbols so Vite/esbuild elides them cleanly without circular runtime imports.
-- `moduleResolution: "bundler"` + `noEmit: true`: Aligns `tsc --noEmit` resolution with Vite's bundler pipeline while leaving emission to Vite.
+- `noUncheckedIndexedAccess`: Requires `undefined` checks on `arr[i]` / `record[key]` lookups.
+- `exactOptionalPropertyTypes`: Distinguishes omitted `prop?: T` from explicit `prop: T | undefined`.
+- `verbatimModuleSyntax`: Requires `import type` / `export type` for type-only imports so Vite elides them cleanly.
+- `moduleResolution: "bundler"` + `noEmit: true`: Matches Vite resolution while leaving emit to Vite.
 
-## 2. Boundary Parsing & Zero Unsafe Casts
+## 2. Resilient Boundary Parsing & Zero Unsafe Casts
 
-Ban `any`, `@ts-ignore`, and blind assertions (`await res.json() as Foo`, `JSON.parse(ev.data) as Bar`, `as unknown as T`) at HTTP, SSE, WebSocket, `localStorage`, and URL boundaries. Narrow `unknown` with runtime type guards or Zod schemas so malformed or drifted frames fail gracefully without crashing the UI:
+Ban `any`, `@ts-ignore`, and blind casts (`await res.json() as Foo`, `JSON.parse(ev.data) as Bar`, `as unknown as T`) at HTTP, SSE, WebSocket, `localStorage`, and URL boundaries. Narrow `unknown` with type guards or Zod so drifted payloads fail gracefully without dropping valid items:
 
 ```ts
-function parseEventFrame(raw: string): MetricFrame | null {
-  const parsed: unknown = JSON.parse(raw);
-  if (typeof parsed !== 'object' || parsed === null || !('id' in parsed) || typeof parsed.id !== 'string') {
-    return null;
-  }
-  return { id: parsed.id };
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function readId(value: unknown): string | null {
+  if (typeof value === 'string' && value.length > 0) return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return null;
+}
+
+function readOptionalString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
+function parseMediaItem(raw: unknown): MediaItem | null {
+  if (!isRecord(raw)) return null;
+  const id = readId(raw['id']);
+  const url = readOptionalString(raw['url']);
+  if (id === null || url === undefined) return null;
+
+  // Tolerate null, omitted, or non-ISO optional metadata without dropping valid items
+  const caption = readOptionalString(raw['caption']) ?? '';
+  const rawTakenAt = readOptionalString(raw['taken_at']);
+  const parsedMs = rawTakenAt !== undefined ? Date.parse(rawTakenAt) : Number.NaN;
+  const takenAtLabel = Number.isFinite(parsedMs) ? MEDIA_DATE_FMT.format(parsedMs) : (rawTakenAt ?? '');
+
+  return { id, url, caption, takenAtLabel };
 }
 
 const STATUS_TONES = { ok: 'success', warn: 'warning' } as const satisfies Record<string, string>;
@@ -42,27 +63,20 @@ function assertNever(value: never): never {
 }
 ```
 
-Use `satisfies` for token/config maps to preserve literal key types while validating shapes, and `assertNever(x)` in `switch` defaults for exhaustive union checks.
+- **Postel's Law on Server Payloads**: Reject broken top-level envelopes (non-object or missing collection arrays) so API errors trigger error + Retry. Inside valid arrays, drop only items missing core render fields (`id`, `url`/`title`). Normalize `string | number` IDs to `string`, ignore extra keys, tolerate `null`/omitted optional metadata (`location`, `caption`, `taken_at`, `label`, `description`), and omit absent optional properties under `exactOptionalPropertyTypes`. For user-config lists, apply per-field defaults (`label ?? id`, `order ?? index`, `visible ?? true`) rather than dropping the whole list.
+- **Pre-Compute at Ingestion**: Parse ISO dates once (`Date.parse`), pre-format with module-hoisted `Intl.DateTimeFormat` (falling back to the raw string if `NaN`), and pre-compute lowercase search haystacks so rendering/filtering never repeats ICU work.
 
-- **Strict on Required, Tolerant on Optional/Extra**: Reject missing or wrong-typed required fields, but tolerate omitted optional metadata and unknown extra keys so minor backend additions never break hydration. When validating arrays or stream events, drop individual malformed items/frames rather than failing the whole snapshot or closing the stream.
-- **Pre-Compute Hot Render Fields at Ingestion**: Parse ISO timestamps once into numeric `timestampMs` (`Date.parse`), pre-format display timestamps using a module-hoisted `Intl.DateTimeFormat`, and pre-compute lowercase search haystacks inside the boundary parser so sorting, filtering, and rendering 100+ items never repeat ICU formatting or date parsing on the main thread.
-
-## 3. Discriminated Unions for Async & Stream View States
-
-Model async views as a tagged union instead of independent `isLoading` / `error` / `data` booleans that permit impossible states:
+## 3. Discriminated Unions & Effect-Safe Fetching
 
 ```ts
-// Single-query views (local state or non-streaming screen):
+// Single-query views:
 type ViewState<T> =
-  | { status: 'loading' }
-  | { status: 'empty' }
-  | { status: 'error'; message: string }
-  | { status: 'ready'; data: T };
+  | { readonly status: 'loading' }
+  | { readonly status: 'empty' }
+  | { readonly status: 'error'; readonly message: string }
+  | { readonly status: 'ready'; readonly data: T };
 
 // Multi-widget streaming dashboards (Zustand store):
-// Keep boot lifecycle separate from normalized live slices so live updates never
-// allocate a new view object or re-render the shell, and render per-widget empty
-// placeholders inside collection panels while keeping the live stream connected.
 type BootState =
   | { readonly status: 'loading' }
   | { readonly status: 'error'; readonly message: string }
@@ -71,28 +85,74 @@ type BootState =
 const READY_VIEW: BootState = Object.freeze({ status: 'ready' } as const);
 ```
 
-## 4. Async Waterfall & Bundle Hygiene
+- **Effect-Safe `AbortController`**: Drive fetches from stable triggers (`requestNonce`, `enabled`, route params)—**never** put `view.status` in the dependency array of a `useEffect` whose cleanup calls `controller.abort()`. Setting `status: 'loading'` immediately runs cleanup, aborts its own request, and stalls in `'loading'`.
 
-- **Parallel Initial Fetches**: Fetch independent resources for the active view concurrently with `Promise.all` or `Promise.allSettled` instead of sequential `await` chains.
-- **Route-Scoped Lazy Data Loading**: Do not eagerly download heavy secondary-tab datasets (large tables, logs, full graph topologies) at root mount when landing on the initial route. Fetch each heavy dataset when its tab or route activates (caching successful responses across tab switches). When persistent navigation chrome needs a badge count for an unvisited tab, issue only a lightweight metadata/count query (e.g., a summary endpoint or zero-item limit query such as `?limit=0`, degrading gracefully on error) in parallel with the active view's fetch.
-- **Lazy State Initializers**: Pass a function to `useState(() => readSavedFilter())` for expensive computations or `localStorage` reads so they run once on mount.
-- **Direct Concrete Imports**: Import from concrete modules (`./metrics/format`) rather than wide barrel `index.ts` re-exports to keep tree-shaking and HMR fast.
-- **Code Splitting**: Lazy-load heavy secondary views, charts, or inspectors with `React.lazy` + `<Suspense>`:
-  ```tsx
-  const InspectorDrawer = lazy(() => import('./InspectorDrawer'));
-  // Render inside <Suspense fallback={<PanelSkeleton />}><InspectorDrawer /></Suspense>
-  ```
+## 4. Async Hygiene & Two-Tier Code Splitting
+
+- **Parallel Active Fetches**: Load independent active-view resources with `Promise.all` / `Promise.allSettled` (never sequential `await` chains).
+- **Route-Scoped Lazy Data Loading**: Defer heavy secondary-pane datasets (large galleries, tables, logs, topologies) until activation and cache across switches; use lightweight count/summary queries (`?limit=0`) for shell badges.
+- **Lazy State Initializers & Direct Imports**: Use `useState(() => readSavedFilter())` for expensive reads; import concrete modules (`./metrics/format`) over wide barrel `index.ts` files.
+- **Two-Tier Splitting Pattern**:
+  - **Tier 1 (Adjacent/offscreen pager panes)**: Hydrate only the active pane on cold boot. Warm adjacent panes **post-load** via `requestIdleCallback` (with a `setTimeout` fallback, cancelled on unmount), keeping inactive panes `inert`, `aria-hidden`, and `visibility: hidden` while idle and gating heavy data fetches on `isActive`. Swiping lands immediately with zero `<Suspense>` or cold-mount flash.
+  - **Tier 2 (Rarely-opened modals, editors & drawers)**: Gate `React.lazy(() => import(...))` + `<Suspense>` strictly on `isOpen` so deferred `.js` chunks load only when clicked. Never statically import runtime values from a lazy target into the entry bundle (use `import type` or shared `.ts` helpers), and never preload Tier 2 chunks at mount.
+
+```tsx
+const AdjacentPane = lazy(() => import('./AdjacentPane')); // Tier 1: warmed post-load
+const SettingsModal = lazy(() => import('./SettingsModal')); // Tier 2: loaded on open only
+
+function useIdleWarm(enabled: boolean): boolean {
+  const [warmed, setWarmed] = useState(false);
+  useEffect(() => {
+    if (!enabled || warmed) return;
+    let idleId: number | undefined;
+    let timerId: ReturnType<typeof setTimeout> | undefined;
+    const warm = () => setWarmed(true);
+    const schedule = () => {
+      if ('requestIdleCallback' in window) {
+        idleId = window.requestIdleCallback(warm, { timeout: 1500 });
+      } else {
+        timerId = setTimeout(warm, 200);
+      }
+    };
+    if (document.readyState === 'complete') schedule();
+    else window.addEventListener('load', schedule, { once: true });
+    return () => {
+      window.removeEventListener('load', schedule);
+      if (idleId !== undefined && 'cancelIdleCallback' in window) window.cancelIdleCallback(idleId);
+      if (timerId !== undefined) clearTimeout(timerId);
+    };
+  }, [enabled, warmed]);
+  return warmed;
+}
+
+// Tier 1 pager slot: warms after initial load; heavy fetch stays gated on isActive
+<section className="pager-pane" inert={!isSecondaryActive} aria-hidden={!isSecondaryActive}>
+  {isSecondaryActive || idleWarmed ? (
+    <Suspense fallback={<PanelSkeleton />}>
+      <AdjacentPane isActive={isSecondaryActive} />
+    </Suspense>
+  ) : null}
+</section>
+
+// Tier 2 overlay: never mounts or fetches JS chunk until opened
+{isSettingsOpen ? (
+  <Suspense fallback={<PanelSkeleton />}>
+    <SettingsModal onClose={() => setIsSettingsOpen(false)} />
+  </Suspense>
+) : null}
+```
+
+Verify over HTTP (via `performance.getEntriesByType('resource')` / network logs): zero heavy secondary-route **data** fetches on cold boot, immediate Tier 1 pane paint on swipe after idle warming, and at least one new deferred `.js` chunk fetched only when opening a Tier 2 modal/editor/drawer.
 
 ## 5. Vite Client Env & Secret Safety
 
-Never place API keys, bearer tokens, signing secrets, or passwords in `VITE_*` environment variables—Vite statically inlines every `import.meta.env.VITE_*` reference into the public client JS bundle. Reserve `VITE_*` strictly for non-secret public configuration and route authenticated requests through a same-origin backend proxy (`/api/...`).
+Never put API keys, tokens, signing secrets, or passwords in `VITE_*` vars—Vite inlines `import.meta.env.VITE_*` into public JS. Proxy authenticated requests through same-origin `/api/...`.
 
 ## 6. External Override Stylesheets (Vite + CSS `@layer`)
 
-When an app allows an external runtime stylesheet to override bundled styles, avoid imperative `document.createElement('link')` calls in React. Wrap bundled rules in `@layer app { ... }` so unlayered external overrides win regardless of specificity, and append the `<link>` at the end of `<head>` after Vite injects bundled CSS:
+Wrap bundled rules in `@layer app { ... }` so unlayered overrides win regardless of specificity, and append the `<link>` at the end of `<head>` via Vite `transformIndexHtml` (never imperative `document.createElement('link')`):
 
 ```ts
-// vite.config.ts
 import type { Plugin } from 'vite';
 
 function appendExternalStylesheet(href: string): Plugin {
@@ -101,10 +161,7 @@ function appendExternalStylesheet(href: string): Plugin {
     transformIndexHtml: {
       order: 'post',
       handler(html) {
-        return {
-          html,
-          tags: [{ tag: 'link', attrs: { rel: 'stylesheet', href }, injectTo: 'head' }],
-        };
+        return { html, tags: [{ tag: 'link', attrs: { rel: 'stylesheet', href }, injectTo: 'head' }] };
       },
     },
   };
@@ -113,7 +170,7 @@ function appendExternalStylesheet(href: string): Plugin {
 
 ## 7. Precision-Matched Boundary Timers & `useDocumentVisible`
 
-Never run a 1-second `setInterval` for minute-resolution displays. Subscribe to `document` visibility via `useSyncExternalStore` and schedule a single `setTimeout` aligned to the next minute boundary, returning the formatted string so React skips commits while the displayed value is unchanged:
+Never run a 1Hz `setInterval` for minute-resolution displays. Subscribe to `document.hidden` via `useSyncExternalStore` and schedule one boundary-aligned `setTimeout`, returning the formatted string so React skips no-op commits:
 
 ```ts
 import { useEffect, useState, useSyncExternalStore } from 'react';
@@ -124,11 +181,7 @@ function subscribeVisibility(onChange: () => void): () => void {
 }
 
 export function useDocumentVisible(): boolean {
-  return useSyncExternalStore(
-    subscribeVisibility,
-    () => !document.hidden,
-    () => true,
-  );
+  return useSyncExternalStore(subscribeVisibility, () => !document.hidden, () => true);
 }
 
 export function useMinuteClock(format: (now: Date) => string): string {
@@ -141,13 +194,11 @@ export function useMinuteClock(format: (now: Date) => string): string {
     const syncAndSchedule = () => {
       const now = new Date();
       setLabel(format(now));
-      const msUntilNextMinute = 60_000 - (now.getSeconds() * 1000 + now.getMilliseconds());
-      timerId = setTimeout(syncAndSchedule, Math.max(100, msUntilNextMinute));
+      const ms = 60_000 - (now.getSeconds() * 1000 + now.getMilliseconds());
+      timerId = setTimeout(syncAndSchedule, Math.max(100, ms));
     };
     syncAndSchedule();
-    return () => {
-      if (timerId !== undefined) clearTimeout(timerId);
-    };
+    return () => { if (timerId !== undefined) clearTimeout(timerId); };
   }, [visible, format]);
 
   return label;
@@ -158,15 +209,11 @@ export function useMinuteClock(format: (now: Date) => string): string {
 
 ### Fixed-Height Row Windowing
 
-For tables/feeds with hundreds or thousands of records, mount only the visible slice + overscan (do not mount every row relying on `content-visibility: auto` alone):
+For tables/feeds with hundreds or thousands of rows, **always** mount only the visible slice + overscan—never substitute `content-visibility: auto` over a full-DOM table:
 
 ```ts
 export function computeRowWindow(
-  total: number,
-  scrollTop: number,
-  viewportHeight: number,
-  rowHeight: number,
-  overscan = 8,
+  total: number, scrollTop: number, viewportHeight: number, rowHeight: number, overscan = 8,
 ) {
   const height = viewportHeight > 0 ? viewportHeight : rowHeight * 15;
   const start = Math.max(0, Math.floor(scrollTop / rowHeight) - overscan);
@@ -175,25 +222,73 @@ export function computeRowWindow(
 }
 ```
 
-Track viewport height via `ResizeObserver` (non-zero fallback preserves headless/jsdom rendering), coalesce scroll reads via `requestAnimationFrame`, reset `scrollTop = 0` on filter changes, and set `aria-rowcount` / `aria-rowindex`.
+Track height via `ResizeObserver` (with non-zero headless/jsdom fallback), coalesce scroll reads in `requestAnimationFrame`, reset `scrollTop = 0` on filter change, and preserve semantics with `aria-rowcount` / `aria-rowindex`, visible match/total count, and pre-indexed search + `useDeferredValue`.
 
-### Interactive SVG Graphs (Zoom-LOD & Connected-Edge Highlighting)
+### Interactive SVG Graphs (Compound `<path>`, Semantic Zoom & Modeless Inspector)
 
-- Transform one `<g transform={`translate(${cam.x} ${cam.y}) scale(${cam.k})`}>`, attach `{ passive: false }` `wheel` zoom in a cleanup-paired `useEffect`, and defer pan pointer capture past a small drag threshold so node clicks select reliably.
-- Cull offscreen elements and **unmount** edge `<text>` labels from JSX when zoomed out or offscreen (never leave hundreds mounted with `opacity: 0` or `display: none`); render labels only at legible zoom within the viewport or for incident edges of the selected node.
-- Stop click propagation on nodes, set `pointer-events: none` on decorative edge labels/markers, and render incident edges in a foreground `<g>` layer with distinct accent `stroke`, thicker `strokeWidth`, full opacity, and `data-highlighted="true"`:
+- **Camera & Click-Safe Pan**: Transform one `<g transform={`translate(${cam.x} ${cam.y}) scale(${cam.k})`}>`, attach `{ passive: false }` `wheel` zoom in cleanup-paired `useEffect`, defer `try/catch` `setPointerCapture` past a small drag threshold, and suppress background click-clear immediately after a pan drag.
+- **O(1) Compound Background `<path>`**: Concatenate non-highlighted edges into one shaft `<path>` plus a companion arrowhead `<path>` (`marker-end` draws only at a path's final vertex). Memoize on `[edges, selectedNodeId]` and exclude incident edges.
+- **Semantic Zoom (LOD) & Highlighting**: Cull offscreen elements when zoomed in (keep selected + neighbors). When zoomed out, render each non-selected node as one shape (`role="button"`, `tabIndex={0}`, `aria-label`) and **unmount** (never CSS-hide) edge/node `<text>` labels; mount labels on zoom-in or for selected node + incident edges. Render incident edges individually in a foreground `<g>` (`data-highlighted="true"`, accent stroke, thicker width, full opacity, arrowhead). Keep side inspectors **modeless** (never mark canvas `inert`).
 
 ```tsx
-<g className="edges-base">
-  {visibleUnselectedEdges.map((e) => (
-    <path key={e.id} d={edgePath(e)} className={selectedNodeId ? 'edge-dimmed' : 'edge-default'} />
+function clipEdge(s: GraphNode, t: GraphNode, r: number) {
+  const dx = t.x - s.x, dy = t.y - s.y, len = Math.hypot(dx, dy);
+  if (len <= r * 2) return null;
+  const ux = dx / len, uy = dy / len;
+  const sx = s.x + ux * r, sy = s.y + uy * r;
+  const ex = t.x - ux * (r + 2), ey = t.y - uy * (r + 2);
+  const bx = ex - ux * 8, by = ey - uy * 8;
+  return {
+    shaft: `M${sx} ${sy}L${ex} ${ey}`,
+    head: `M${ex} ${ey}L${bx - uy * 4} ${by + ux * 4}L${bx + uy * 4} ${by - ux * 4}Z`,
+  };
+}
+
+function buildCompoundEdgePaths(edges: readonly GraphEdge[], nodesById: ReadonlyMap<string, GraphNode>, r: number) {
+  const shafts: string[] = [];
+  const heads: string[] = [];
+  for (const e of edges) {
+    const s = nodesById.get(e.source), t = nodesById.get(e.target);
+    const seg = s && t ? clipEdge(s, t, r) : null;
+    if (!seg) continue;
+    shafts.push(seg.shaft);
+    heads.push(seg.head);
+  }
+  return { shaftD: shafts.join(''), headD: heads.join('') };
+}
+
+// Inside the single camera-transformed <g>:
+<g className="edges-base" pointerEvents="none">
+  <path d={bgPaths.shaftD} className={selectedNodeId ? 'edges-shaft edges-shaft--dimmed' : 'edges-shaft'} fill="none" />
+  <path d={bgPaths.headD} className={selectedNodeId ? 'edges-head edges-head--dimmed' : 'edges-head'} stroke="none" />
+</g>
+<g className="nodes">
+  {visibleNodes.map((n) => (
+    <circle
+      key={n.id} cx={n.x} cy={n.y} r={NODE_RADIUS}
+      role="button" tabIndex={0} aria-label={`${n.label} (${n.status})`}
+      className={n.id === selectedNodeId ? 'node node--selected' : `node node--${n.status}`}
+      onClick={(ev) => { ev.stopPropagation(); setSelectedNodeId(n.id); }}
+      onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); setSelectedNodeId(n.id); } }}
+    />
   ))}
 </g>
 {selectedNodeId && (
-  <g className="edges-highlighted">
-    {incidentEdges.map((e) => (
-      <path key={e.id} d={edgePath(e)} data-highlighted="true" className="edge-highlighted" />
-    ))}
+  <g className="edges-highlighted" pointerEvents="none">
+    {incidentEdges.map((e) => {
+      const s = nodesById.get(e.source), t = nodesById.get(e.target);
+      const seg = s && t ? clipEdge(s, t, NODE_RADIUS) : null;
+      return seg ? (
+        <path key={e.id} d={seg.shaft} data-highlighted="true" className="edge-highlighted" markerEnd="url(#arrow-highlight)" fill="none" />
+      ) : null;
+    })}
   </g>
 )}
 ```
+
+## 9. Multi-Pane Swipe Pagers: Zero-Reflow Drag & Gesture Hygiene
+
+- **Viewport-Scoped Listeners & Native Nav**: Keep `<header>` and screen nav buttons outside the swipe container in normal flex flow. Use native `<button type="button" aria-current={isActive ? 'page' : undefined}>` inside `<nav>` (not `role="tab"`).
+- **Zero-Reflow rAF Drag & Release Cleanup**: Cache `viewportRef.current.clientWidth` **once** on start. Update `trackRef.current.style.transform` (`translate3d(${offsetPx}px, 0, 0)`) in one coalesced `requestAnimationFrame` callback during moves (no per-move `setState` or layout reads). On release/cancel (`pointerup`/`touchend`/`pointercancel`/`touchcancel`), call `cancelAnimationFrame` and immediately restore/clear inline `style.transform` (essential on snap-back to unchanged index). Commit `onActiveChange(nextIndex)` once and animate snap via CSS `transition-property: transform`. Set `contain: layout style;` on each `flex: 0 0 100%` pane.
+- **Active-Source Pointer/Touch Deduplication**: Track active source in a ref (`'pointer' | 'touch' | null`) claimed by whichever start fires first, cleared on end/cancel (with a short post-`touchend` guard against compatibility mouse events). Never ignore `pointerType === 'touch'`, never abort `pointermove` on `e.buttons === 0`, defer `setPointerCapture` past ~10–12px, and wrap `setPointerCapture`/`releasePointerCapture` in `try { ... } catch {}`. Commit threshold: ~50–60px or ~15% viewport width.
+- **Pane Isolation, Media & Modals**: Clear `inert`, `aria-hidden`, and `visibility: hidden` immediately on activation; apply idle `visibility: hidden` only to inactive panes post-transition (cleared fallback timeout, immediate settle under reduced motion). In gallery panes, render above-the-fold thumbnails eagerly (`loading={index < 8 ? 'eager' : 'lazy'}`) and avoid `content-visibility: auto` on cards holding lazy images inside transformed panes. Render modals/lightboxes outside the track via `<dialog>.showModal()` or `createPortal(..., document.body)`, capturing the trigger before setting `inert` on the app shell.
