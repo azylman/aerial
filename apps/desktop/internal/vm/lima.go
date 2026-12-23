@@ -28,7 +28,7 @@ import (
 const (
 	defaultHealthURL          = "http://127.0.0.1:30090/healthz"
 	defaultHealthPollInterval = 2 * time.Second
-	defaultHealthTimeout      = 5 * time.Minute
+	defaultHealthTimeout      = 15 * time.Minute
 	defaultCoreImagesURL      = "https://raw.githubusercontent.com/azylman/aerial/image-tags/core-images.json"
 	setupWizardImagePrefix    = "ghcr.io/azylman/aerial-setup-wizard:"
 	maxCoreImagesBodyBytes    = 1 << 20

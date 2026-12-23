@@ -608,3 +608,15 @@ func TestLimaDriver_RefreshRuntime_QuiesceFailureAbortsWithoutDelete(t *testing.
 		assert.NotEqual(t, "delete", call.args[0], "must not delete old VM when quiesce fails")
 	}
 }
+
+func TestLimaDriver_DefaultHealthTimeoutCoversColdRefresh(t *testing.T) {
+	t.Parallel()
+
+	d, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath: "/bin/limactl",
+		LimaHome:    t.TempDir(),
+		Runner:      &stubRunner{},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 15*time.Minute, d.healthTimeout)
+}
