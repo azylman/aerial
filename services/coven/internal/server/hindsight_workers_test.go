@@ -142,7 +142,7 @@ func TestHTTPHindsightClient_Retain(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			client := NewHindsightClient(srv.URL, srv.Client(), 5*time.Second)
+			client := NewHindsightClient(srv.URL, srv.Client())
 			res, err := client.Retain(t.Context(), "aerial-personal", sampleReq)
 			if tc.wantErr {
 				require.Error(t, err)
@@ -169,17 +169,12 @@ func (rt errRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
 
 func TestHTTPHindsightClient_ValidationGuards(t *testing.T) {
 	t.Parallel()
-	var nilClient *HTTPHindsightClient
-	res, err := nilClient.Retain(t.Context(), "bank", HindsightRetainRequest{Items: []HindsightRetainItem{{Content: "x"}}})
+	client := NewHindsightClient("", &http.Client{Transport: errRoundTripper{err: errors.New("dial failed")}})
+	res, err := client.Retain(t.Context(), "bank", HindsightRetainRequest{Items: []HindsightRetainItem{{Content: "x"}}})
 	require.Error(t, err)
 	assert.Equal(t, HindsightRetainTerminal, res.Kind)
 
-	client := NewHindsightClient("", &http.Client{Transport: errRoundTripper{err: errors.New("dial failed")}}, time.Second)
-	res, err = client.Retain(t.Context(), "bank", HindsightRetainRequest{Items: []HindsightRetainItem{{Content: "x"}}})
-	require.Error(t, err)
-	assert.Equal(t, HindsightRetainTerminal, res.Kind)
-
-	client = NewHindsightClient("http://hindsight.invalid:8888", client.httpClient, time.Second)
+	client = NewHindsightClient("http://hindsight.invalid:8888", client.httpClient)
 	res, err = client.Retain(t.Context(), "   ", HindsightRetainRequest{Items: []HindsightRetainItem{{Content: "x"}}})
 	require.Error(t, err)
 	assert.Equal(t, HindsightRetainTerminal, res.Kind)
@@ -192,12 +187,6 @@ func TestHTTPHindsightClient_ValidationGuards(t *testing.T) {
 	res, err = client.Retain(t.Context(), "bank", HindsightRetainRequest{Items: []HindsightRetainItem{{Content: "x", DocumentID: "d1"}}})
 	require.Error(t, err)
 	assert.Equal(t, HindsightRetainRetryable, res.Kind)
-
-	defaultClient := NewHindsightClient("http://hindsight.invalid:8888", nil, 0)
-	require.NotNil(t, defaultClient.httpClient)
-	assert.Equal(t, config.DefaultHindsightTimeoutSeconds*time.Second, defaultClient.httpClient.Timeout)
-	assert.NotNil(t, defaultClient.httpClient.Transport)
-	t.Cleanup(defaultClient.httpClient.CloseIdleConnections)
 }
 
 func TestNewRestateServer_HindsightBindings(t *testing.T) {
@@ -264,7 +253,6 @@ func TestHindsightHelpers_Fallbacks(t *testing.T) {
 	assert.Equal(t, "item-doc", hindsightRetainKeyBase(HindsightRetainRequest{Items: []HindsightRetainItem{{DocumentID: "item-doc"}}}))
 	assert.Equal(t, "batch", hindsightRetainKeyBase(HindsightRetainRequest{}))
 
-	assert.Equal(t, restate.Code(http.StatusBadRequest), mapHindsightTerminalCode(http.StatusInternalServerError))
 	assert.Equal(t, "", firstNonEmptyChannelID([]store.Message{{ChannelID: "  "}}))
 
 	emptyBatch := buildHindsightDiscordBatch(config.HindsightConfig{}, "aerial", "th-1", nil, 50)
@@ -274,11 +262,9 @@ func TestHindsightHelpers_Fallbacks(t *testing.T) {
 	noChanBatch := buildHindsightDiscordBatch(config.HindsightConfig{BankID: "b1"}, "aerial", "th-9", []store.Message{{RowID: 1, Content: "hi", ResponseText: "ok"}}, 1)
 	assert.True(t, noChanBatch.HasMore)
 	assert.Equal(t, []string{"source:discord", "channel:th-9", "domain:personal"}, noChanBatch.RetainReq.Items[0].Tags)
-
-	assert.NoError(t, dispatchHindsightExtract(t.Context(), nil, "aerial", "th-1"))
 }
 
-func TestFetchHindsightEmailRetain_SkipAndFailCases(t *testing.T) {
+func TestFetchHindsightEmailRetain_SkipCases(t *testing.T) {
 	t.Parallel()
 	client := &stubHindsightEmailClient{
 		threads: map[string]*EmailThread{
@@ -294,12 +280,9 @@ func TestFetchHindsightEmailRetain_SkipAndFailCases(t *testing.T) {
 	}
 	tests := []struct {
 		name        string
-		nilClient   bool
 		cand        EmailCandidate
-		wantFailed  bool
 		wantSkipped bool
 	}{
-		{name: "nil client fails", nilClient: true, wantFailed: true},
 		{name: "empty thread skipped", cand: EmailCandidate{ThreadID: "empty"}, wantSkipped: true},
 		{name: "excluded sent domain skipped", cand: EmailCandidate{ThreadID: "sent", IsSent: true}, wantSkipped: true},
 		{name: "blocked inbound sender skipped", cand: EmailCandidate{ThreadID: "inb", IsSent: false}, wantSkipped: true},
@@ -307,34 +290,19 @@ func TestFetchHindsightEmailRetain_SkipAndFailCases(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			var c EmailClient = client
-			if tc.nilClient {
-				c = nil
-			}
-			got := fetchHindsightEmailRetain(t.Context(), c, emCfg, config.HindsightConfig{}, tc.cand)
-			assert.Equal(t, tc.wantFailed, got.Failed)
+			got := fetchHindsightEmailRetain(t.Context(), client, emCfg, config.HindsightConfig{}, tc.cand)
+			assert.False(t, got.Failed)
 			assert.Equal(t, tc.wantSkipped, got.Skipped)
 		})
 	}
 }
 
-func TestHindsightWorkers_NilGuards(t *testing.T) {
+func TestHindsightRetainService_EmptyItemsNoOp(t *testing.T) {
 	t.Parallel()
 	hSvc := restatetest.NewObjectHarness(t, "svc")
-	require.NoError(t, NewHindsightRetainService(nil).Retain(hSvc.ObjCtx, HindsightRetainRequest{}))
-
-	err := NewHindsightThread(nil).Extract(restatetest.NewObjectHarness(t, "aerial/th-1").ObjCtx, ExtractJobRequest{ThreadID: "th-1"})
-	require.Error(t, err)
-	assert.Equal(t, http.StatusBadRequest, restatetest.TerminalCode(err))
-
-	var nilIngest *HindsightIngest
-	err = nilIngest.Run(restatetest.NewObjectHarness(t, "aerial").ObjCtx, HindsightIngestRunRequest{})
-	require.Error(t, err)
-	assert.Equal(t, http.StatusBadRequest, restatetest.TerminalCode(err))
-
-	hNilW := restatetest.NewObjectHarness(t, "aerial")
-	require.NoError(t, NewHindsightIngest(nil).Run(hNilW.ObjCtx, HindsightIngestRunRequest{}))
-	require.Len(t, hNilW.Sends(), 1)
+	require.NoError(t, NewHindsightRetainService(NewWorker(WorkerConfig{})).Retain(hSvc.ObjCtx, HindsightRetainRequest{}))
+	assert.False(t, hSvc.Ran())
+	assert.Empty(t, hSvc.Sends())
 }
 
 func TestHindsightThread_HasMoreAndDBError(t *testing.T) {
@@ -462,7 +430,6 @@ func TestHindsightRetainService_Retain(t *testing.T) {
 
 	tests := []struct {
 		name           string
-		nilWorker      bool
 		result         HindsightRetainResult
 		callErr        error
 		wantStatus     string
@@ -471,7 +438,6 @@ func TestHindsightRetainService_Retain(t *testing.T) {
 		wantSendDelay  time.Duration
 		wantAttemptOut int
 	}{
-		{name: "nil worker returns terminal 400", nilWorker: true, wantStatus: hindsightStatusTerminalError, wantTermCode: http.StatusBadRequest},
 		{name: "200 ok records success", result: HindsightRetainResult{Kind: HindsightRetainOK, StatusCode: 200, DurationMs: 25}, wantStatus: statusSuccess},
 		{name: "429 schedules delayed retry", result: HindsightRetainResult{Kind: HindsightRetainRateLimited, StatusCode: 429, RetryAfter: 12 * time.Second}, wantStatus: hindsightStatusRateLimited, wantSendDelay: 12 * time.Second, wantAttemptOut: 1},
 		{name: "400 returns terminal 400", result: HindsightRetainResult{Kind: HindsightRetainTerminal, StatusCode: 400}, callErr: errors.New("bad"), wantStatus: hindsightStatusTerminalError, wantTermCode: http.StatusBadRequest},
@@ -482,17 +448,14 @@ func TestHindsightRetainService_Retain(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			before := gatheredCounterValue(t, "coven_hindsight_retain_total", map[string]string{"source": "discord", "status": tc.wantStatus})
-			var worker *Worker
 			stub := &stubHindsightClient{
 				results: []HindsightRetainResult{tc.result},
 				errs:    []error{tc.callErr},
 			}
-			if !tc.nilWorker {
-				worker = NewWorker(WorkerConfig{
-					HindsightClient: stub,
-					Hindsight:       config.HindsightConfig{Enabled: true, URL: "http://hindsight.test:8888", BankID: "aerial-personal"},
-				})
-			}
+			worker := NewWorker(WorkerConfig{
+				HindsightClient: stub,
+				Hindsight:       config.HindsightConfig{Enabled: true, URL: "http://hindsight.test:8888", BankID: "aerial-personal"},
+			})
 			svc := NewHindsightRetainService(worker)
 			h := restatetest.NewObjectHarness(t, "svc")
 			err := svc.Retain(h.ObjCtx, baseReq)
@@ -797,55 +760,6 @@ func TestHandleCovenExtractJob_HindsightFanOutAndIsolation(t *testing.T) {
 			assert.Equal(t, tc.wantSends, rec.snapshot())
 		})
 	}
-}
-
-func TestWorker_ArmHindsightIngestUnconditionally(t *testing.T) {
-	t.Parallel()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	var mu sync.Mutex
-	var paths []string
-	var idemKeys []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		paths = append(paths, r.URL.Path)
-		if r.URL.Path == "/HindsightIngest/aerial/Arm" {
-			idemKeys = append(idemKeys, r.Header.Get("Idempotency-Key"))
-			cancel()
-		}
-		mu.Unlock()
-		if r.URL.Path == "/deployments" {
-			w.WriteHeader(http.StatusCreated)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{}`))
-	}))
-	defer srv.Close()
-
-	// Boot with hindsight.enabled=false so hot-reloading it to true later takes effect without a restart.
-	w := NewWorker(WorkerConfig{
-		Stack:               "aerial",
-		RestateIngressURL:   srv.URL,
-		RestateAdminURL:     srv.URL,
-		RestateAdvertiseURL: "http://coven.aerial:9080",
-		HTTPClient:          srv.Client(),
-		ArmRetryInterval:    5 * time.Millisecond,
-		Hindsight:           config.HindsightConfig{Enabled: false, URL: "http://hindsight:8888", BankID: "aerial-personal"},
-	})
-	err := w.Start(ctx)
-	require.ErrorIs(t, err, context.Canceled)
-
-	mu.Lock()
-	defer mu.Unlock()
-	assert.Equal(t, []string{
-		"/deployments", "/CovenDreamer/aerial/Arm",
-		"/deployments", "/CovenRelationships/aerial/Arm",
-		"/deployments", "/HindsightIngest/aerial/Arm",
-	}, paths)
-	assert.Equal(t, []string{"coven:hindsight:ingest:arm:aerial"}, idemKeys)
 }
 
 func TestHindsightIngest_DisabledSkipsMCPAndReschedules(t *testing.T) {

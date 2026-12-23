@@ -14,7 +14,6 @@ import (
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/tracing"
-	"github.com/azylman/aerial/services/coven/internal/config"
 )
 
 const (
@@ -85,17 +84,8 @@ type HTTPHindsightClient struct {
 	now        func() time.Time
 }
 
-// NewHindsightClient constructs an HTTPHindsightClient with explicit transport and timeout.
-func NewHindsightClient(baseURL string, httpClient *http.Client, timeout time.Duration) *HTTPHindsightClient {
-	if timeout <= 0 {
-		timeout = config.DefaultHindsightTimeoutSeconds * time.Second
-	}
-	if httpClient == nil {
-		httpClient = &http.Client{
-			Transport: http.DefaultTransport,
-			Timeout:   timeout,
-		}
-	}
+// NewHindsightClient constructs an HTTPHindsightClient backed by the caller-supplied client.
+func NewHindsightClient(baseURL string, httpClient *http.Client) *HTTPHindsightClient {
 	return &HTTPHindsightClient{
 		baseURL:    strings.TrimRight(strings.TrimSpace(baseURL), "/"),
 		httpClient: tracing.Client(httpClient),
@@ -109,10 +99,6 @@ func NewHindsightClient(baseURL string, httpClient *http.Client, timeout time.Du
 // Other 4xx responses are returned as HindsightRetainTerminal, and 5xx/network/timeout failures
 // are returned as HindsightRetainRetryable.
 func (c *HTTPHindsightClient) Retain(ctx context.Context, bankID string, req HindsightRetainRequest) (HindsightRetainResult, error) {
-	if c == nil || c.httpClient == nil {
-		return HindsightRetainResult{Kind: HindsightRetainTerminal, StatusCode: http.StatusBadRequest, Message: "hindsight client is nil"},
-			oops.In(errDomain).New("hindsight client is nil")
-	}
 	baseURL := strings.TrimRight(strings.TrimSpace(req.BaseURL), "/")
 	if baseURL == "" {
 		baseURL = c.baseURL

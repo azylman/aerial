@@ -189,7 +189,7 @@ func (w *Worker) getHindsightClient(cfg config.HindsightConfig) HindsightClient 
 	}
 	// Timeout is enforced per call via context.WithTimeout(stepCtx, cfg.Timeout()) so
 	// hot-reloaded timeout_seconds values take effect without rebuilding transports.
-	return NewHindsightClient(cfg.URL, &http.Client{Transport: transport}, cfg.Timeout())
+	return NewHindsightClient(cfg.URL, &http.Client{Transport: transport})
 }
 
 // Stack returns the configured stack namespace, defaulting to config.DefaultStack ("aerial").

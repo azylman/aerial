@@ -70,6 +70,7 @@ func TestWorker_ArmDreamerAndStart(t *testing.T) {
 			wantPaths:   []string{"/deployments", "/CovenDreamer/aerial/Arm"},
 		},
 		{
+			// HindsightIngest is armed unconditionally even with default disabled config so hot-reloading hindsight.enabled takes effect without a restart.
 			name:               "Start_Success",
 			callStart:          true,
 			wantErr:            context.Canceled,

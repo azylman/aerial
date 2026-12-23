@@ -153,11 +153,6 @@ func (s *HindsightRetainService) Retain(ctx restate.Context, req HindsightRetain
 	keyBase := hindsightRetainKeyBase(req)
 
 	res, err := restatekit.RunInSpan(ctx, "coven.hindsight.retain", func(stepCtx context.Context, _ restate.RunContext) (HindsightRetainResult, error) {
-		if s == nil || s.worker == nil {
-			err := oops.In(errDomain).New("hindsight worker is nil")
-			RecordHindsightRetain(source, hindsightStatusTerminalError, 0)
-			return HindsightRetainResult{Kind: HindsightRetainTerminal}, restate.ToTerminalError(err, restate.WithErrorCode(http.StatusBadRequest))
-		}
 		cfg := s.worker.reloadHindsightConfig()
 		baseURL := strings.TrimRight(strings.TrimSpace(req.BaseURL), "/")
 		if baseURL == "" {
@@ -363,9 +358,6 @@ func (t *HindsightThread) Extract(ctx restate.ObjectContext, req ExtractJobReque
 	}
 
 	batch, err := restatekit.RunInSpan(ctx, "coven.hindsight.load_turns", func(stepCtx context.Context, _ restate.RunContext) (hindsightThreadBatchResult, error) {
-		if t == nil || t.worker == nil || t.worker.store == nil {
-			return hindsightThreadBatchResult{}, restate.ToTerminalError(oops.In(errDomain).New("hindsight worker or store is nil"), restate.WithErrorCode(http.StatusBadRequest))
-		}
 		cfg := t.worker.reloadHindsightConfig()
 		if !cfg.Enabled || cfg.URL == "" || cfg.BankID == "" {
 			return hindsightThreadBatchResult{Enabled: false}, nil
@@ -467,9 +459,6 @@ func fetchHindsightEmailRetain(
 	hCfg config.HindsightConfig,
 	cand EmailCandidate,
 ) hindsightEmailFetchResult {
-	if client == nil {
-		return hindsightEmailFetchResult{Failed: true}
-	}
 	thread, err := client.GetThreadContent(ctx, emailCfg.UserEmail, cand.ThreadID)
 	if err != nil {
 		slog.WarnContext(ctx, "[hindsight] failed to fetch email thread; will retry next cycle", "thread_id", cand.ThreadID, "error", err)
@@ -649,9 +638,6 @@ func (h *HindsightIngest) runCalendarIngest(ctx restate.ObjectContext, snap hind
 // Run executes one Gmail + Calendar shadow ingestion cycle into Hindsight and schedules the next run.
 func (h *HindsightIngest) Run(ctx restate.ObjectContext, req HindsightIngestRunRequest) error {
 	_ = restatekit.ContextWithTrace(context.Background(), ctx)
-	if h == nil {
-		return restate.ToTerminalError(oops.In(errDomain).New("hindsight ingest is nil"), restate.WithErrorCode(http.StatusBadRequest))
-	}
 	stack := config.NormalizeStack(restate.Key(ctx))
 	due, err := restate.Get[int64](ctx, hindsightIngestDueStateKey)
 	if err != nil {
@@ -663,9 +649,6 @@ func (h *HindsightIngest) Run(ctx restate.ObjectContext, req HindsightIngestRunR
 
 	snap, err := restate.Run(ctx, func(restate.RunContext) (hindsightIngestConfigSnapshot, error) {
 		now := time.Now().UTC()
-		if h.worker == nil {
-			return hindsightIngestConfigSnapshot{NowUnix: now.Unix()}, nil
-		}
 		return hindsightIngestConfigSnapshot{
 			Hindsight: h.worker.reloadHindsightConfig(),
 			Email:     h.worker.reloadEmailConfig(),
@@ -700,9 +683,6 @@ func (h *HindsightIngest) Run(ctx restate.ObjectContext, req HindsightIngestRunR
 
 // dispatchHindsightExtract forwards thread ingestion to the HindsightThread Virtual Object.
 func dispatchHindsightExtract(ctx context.Context, worker *Worker, targetAgent, threadID string, msgKey ...string) error {
-	if worker == nil {
-		return nil
-	}
 	cleanIngress := strings.TrimRight(strings.TrimSpace(worker.RestateIngressURL()), "/")
 	ic := ingress.NewClient(cleanIngress, ingress.WithHttpClient(tracing.Client(worker.HTTPClient())))
 	scopedKey := config.ScopedThreadKey(targetAgent, threadID)
