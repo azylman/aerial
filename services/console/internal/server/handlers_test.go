@@ -611,6 +611,19 @@ func TestNormalizeFactsAgentFilter(t *testing.T) {
 	}
 }
 
+func assertCachedJSONHeaders(t *testing.T, rr *httptest.ResponseRecorder, wantGzip bool) {
+	t.Helper()
+	assert.Equal(t, http.StatusOK, rr.Code)
+	assert.Equal(t, "application/json; charset=utf-8", rr.Header().Get("Content-Type"))
+	assert.Equal(t, "no-cache, no-store, must-revalidate", rr.Header().Get("Cache-Control"))
+	assert.Equal(t, "Accept-Encoding", rr.Header().Get("Vary"))
+	if wantGzip {
+		assert.Equal(t, "gzip", rr.Header().Get("Content-Encoding"))
+	} else {
+		assert.Empty(t, rr.Header().Get("Content-Encoding"))
+	}
+}
+
 func TestFactsHandler_CacheHitKeysGzipAndTTLExpiry(t *testing.T) {
 	t.Parallel()
 	var hits atomic.Int64
@@ -645,21 +658,9 @@ func TestFactsHandler_CacheHitKeysGzipAndTTLExpiry(t *testing.T) {
 		return rr
 	}
 
-	assertFactsHeaders := func(rr *httptest.ResponseRecorder, wantGzip bool) {
-		assert.Equal(t, http.StatusOK, rr.Code)
-		assert.Equal(t, "application/json; charset=utf-8", rr.Header().Get("Content-Type"))
-		assert.Equal(t, "no-cache, no-store, must-revalidate", rr.Header().Get("Cache-Control"))
-		assert.Equal(t, "Accept-Encoding", rr.Header().Get("Vary"))
-		if wantGzip {
-			assert.Equal(t, "gzip", rr.Header().Get("Content-Encoding"))
-		} else {
-			assert.Empty(t, rr.Header().Get("Content-Encoding"))
-		}
-	}
-
 	// First request (uncompressed) misses cache and hits upstream.
 	rr1 := doGet("/api/facts", "")
-	assertFactsHeaders(rr1, false)
+	assertCachedJSONHeaders(t, rr1, false)
 	assert.Contains(t, rr1.Body.String(), `"fact_text":"v1:"`)
 	require.Equal(t, int64(1), hits.Load())
 
@@ -668,35 +669,35 @@ func TestFactsHandler_CacheHitKeysGzipAndTTLExpiry(t *testing.T) {
 	curNow = curNow.Add(defaultFactsCacheTTL - time.Millisecond)
 	clockMu.Unlock()
 	rr2 := doGet("/api/facts", "gzip, deflate")
-	assertFactsHeaders(rr2, true)
+	assertCachedJSONHeaders(t, rr2, true)
 	assert.Equal(t, strings.TrimSpace(rr1.Body.String()), readGzipBody(t, rr2))
 	require.Equal(t, int64(1), hits.Load())
 
 	// Equivalent "all" agent filter reuses the unfiltered cache entry.
 	rrAll := doGet("/api/facts?agent=ALL", "")
-	assertFactsHeaders(rrAll, false)
+	assertCachedJSONHeaders(t, rrAll, false)
 	assert.Equal(t, rr1.Body.String(), rrAll.Body.String())
 	require.Equal(t, int64(1), hits.Load())
 
 	// limit=1 uses a separate cache key from full facts and caches independently.
 	rrLimit1 := doGet("/api/facts?limit=1", "")
-	assertFactsHeaders(rrLimit1, false)
+	assertCachedJSONHeaders(t, rrLimit1, false)
 	assert.Contains(t, rrLimit1.Body.String(), `"fact_text":"v1:limit=1"`)
 	require.Equal(t, int64(2), hits.Load())
 	rrLimit1Hit := doGet("/api/facts?limit=1", "gzip")
-	assertFactsHeaders(rrLimit1Hit, true)
+	assertCachedJSONHeaders(t, rrLimit1Hit, true)
 	assert.Contains(t, readGzipBody(t, rrLimit1Hit), `"fact_text":"v1:limit=1"`)
 	require.Equal(t, int64(2), hits.Load())
 
 	// Per-agent filters use separate cache keys and preserve filtered facts.
 	rrAerial := doGet("/api/facts?agent=aerial", "")
-	assertFactsHeaders(rrAerial, false)
+	assertCachedJSONHeaders(t, rrAerial, false)
 	assert.Contains(t, rrAerial.Body.String(), `"fact_text":"v1:agent=aerial"`)
 	assert.NotContains(t, rrAerial.Body.String(), `"alpha:1"`)
 	require.Equal(t, int64(3), hits.Load())
 
 	rrAlpha := doGet("/api/facts?agent=agent-alpha", "")
-	assertFactsHeaders(rrAlpha, false)
+	assertCachedJSONHeaders(t, rrAlpha, false)
 	assert.Contains(t, rrAlpha.Body.String(), `"alpha:1"`)
 	assert.NotContains(t, rrAlpha.Body.String(), `"fact_text":"v1:agent=agent-alpha"`)
 	require.Equal(t, int64(4), hits.Load())
@@ -707,7 +708,7 @@ func TestFactsHandler_CacheHitKeysGzipAndTTLExpiry(t *testing.T) {
 	curNow = curNow.Add(time.Millisecond)
 	clockMu.Unlock()
 	rrRefreshed := doGet("/api/facts", "")
-	assertFactsHeaders(rrRefreshed, false)
+	assertCachedJSONHeaders(t, rrRefreshed, false)
 	assert.Contains(t, rrRefreshed.Body.String(), `"fact_text":"v2:"`)
 	require.Equal(t, int64(5), hits.Load())
 
@@ -715,7 +716,7 @@ func TestFactsHandler_CacheHitKeysGzipAndTTLExpiry(t *testing.T) {
 	version.Store(3)
 	cache.reset()
 	rrAfterReset := doGet("/api/facts", "")
-	assertFactsHeaders(rrAfterReset, false)
+	assertCachedJSONHeaders(t, rrAfterReset, false)
 	assert.Contains(t, rrAfterReset.Body.String(), `"fact_text":"v3:"`)
 	require.Equal(t, int64(6), hits.Load())
 }
@@ -860,4 +861,192 @@ func TestFactsResponseCache_BoundedEvictionAndConcurrency(t *testing.T) {
 	raceCache.mu.RLock()
 	assert.LessOrEqual(t, len(raceCache.entries), raceCache.maxEntries)
 	raceCache.mu.RUnlock()
+}
+
+func TestEntityGraphHandler_CacheHitGzipAndTTLExpiry(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int64
+	var version atomic.Int64
+	version.Store(1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		v := version.Load()
+		resp := fmt.Sprintf(`{"entities":[{"id":%d,"canonical_name":"Entity v%d","kind":"family","aliases":null,"facts":null}],"edges":null,"status":""}`, v, v)
+		_, _ = io.WriteString(w, resp)
+	}))
+	t.Cleanup(srv.Close)
+
+	var clockMu sync.Mutex
+	curNow := time.Date(2026, 12, 22, 15, 0, 0, 0, time.UTC)
+	cache := newFactsResponseCache(func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return curNow
+	})
+	handler := entityGraphHandlerWithCache(testClients.brain, srv.URL, cache)
+
+	doGet := func(acceptEncoding string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/entities/graph", http.NoBody)
+		if acceptEncoding != "" {
+			req.Header.Set("Accept-Encoding", acceptEncoding)
+		}
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		return rr
+	}
+
+	// First request (uncompressed) misses cache, normalizes nil slices/status, and hits upstream.
+	rr1 := doGet("")
+	assertCachedJSONHeaders(t, rr1, false)
+	assert.Contains(t, rr1.Body.String(), `"canonical_name":"Entity v1"`)
+	assert.Contains(t, rr1.Body.String(), `"aliases":[]`)
+	assert.Contains(t, rr1.Body.String(), `"facts":[]`)
+	assert.Contains(t, rr1.Body.String(), `"edges":[]`)
+	assert.Contains(t, rr1.Body.String(), `"status":"ok"`)
+	require.Equal(t, int64(1), hits.Load())
+
+	// Second request within TTL with gzip serves pre-gzipped body without hitting upstream.
+	clockMu.Lock()
+	curNow = curNow.Add(defaultFactsCacheTTL - time.Millisecond)
+	clockMu.Unlock()
+	rr2 := doGet("gzip, deflate")
+	assertCachedJSONHeaders(t, rr2, true)
+	assert.Equal(t, strings.TrimSpace(rr1.Body.String()), readGzipBody(t, rr2))
+	require.Equal(t, int64(1), hits.Load())
+
+	// Advancing past TTL refreshes from upstream.
+	version.Store(2)
+	clockMu.Lock()
+	curNow = curNow.Add(time.Millisecond)
+	clockMu.Unlock()
+	rrRefreshed := doGet("")
+	assertCachedJSONHeaders(t, rrRefreshed, false)
+	assert.Contains(t, rrRefreshed.Body.String(), `"canonical_name":"Entity v2"`)
+	require.Equal(t, int64(2), hits.Load())
+
+	// reset() drops cached entries so the next request fetches upstream again.
+	version.Store(3)
+	cache.reset()
+	rrAfterReset := doGet("gzip")
+	assertCachedJSONHeaders(t, rrAfterReset, true)
+	assert.Contains(t, readGzipBody(t, rrAfterReset), `"canonical_name":"Entity v3"`)
+	require.Equal(t, int64(3), hits.Load())
+}
+
+func TestEntityGraphHandler_SharedCacheAcrossMuxPrefixes(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"entities":[{"id":1,"canonical_name":"Shared Entity","kind":"person","aliases":[],"facts":[]}],"edges":[],"status":"ok"}`)
+	}))
+	t.Cleanup(srv.Close)
+
+	mux := SetupConsoleMux(ConsoleConfig{MemoryURL: srv.URL, TokenPath: testSATokenPath}, nil)
+
+	rr1 := httptest.NewRecorder()
+	mux.ServeHTTP(rr1, httptest.NewRequest(http.MethodGet, "/api/entities/graph", http.NoBody))
+	require.Equal(t, http.StatusOK, rr1.Code)
+
+	rr2 := httptest.NewRecorder()
+	req2 := httptest.NewRequest(http.MethodGet, "/console/api/entities/graph", http.NoBody)
+	req2.Header.Set("Accept-Encoding", "gzip")
+	mux.ServeHTTP(rr2, req2)
+	require.Equal(t, http.StatusOK, rr2.Code)
+	assert.Equal(t, "gzip", rr2.Header().Get("Content-Encoding"))
+	assert.Equal(t, strings.TrimSpace(rr1.Body.String()), readGzipBody(t, rr2))
+	assert.Equal(t, int64(1), hits.Load())
+}
+
+func TestEntityGraphHandler_DoesNotCacheErrors(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int64
+	var mode atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		switch mode.Load() {
+		case 0:
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"error":"boom"}`))
+		case 1:
+			_, _ = w.Write([]byte(`{invalid-json`))
+		default:
+			_, _ = w.Write([]byte(`{"entities":[{"id":9,"canonical_name":"Recovered","kind":"topic","aliases":[],"facts":[]}],"edges":[],"status":"ok"}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	cache := newFactsResponseCache(nil)
+	handler := entityGraphHandlerWithCache(testClients.brain, srv.URL, cache)
+
+	doGet := func() *httptest.ResponseRecorder {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/entities/graph", http.NoBody))
+		return rr
+	}
+
+	// Upstream 500 is never cached.
+	assert.Equal(t, http.StatusInternalServerError, doGet().Code)
+	assert.Equal(t, http.StatusInternalServerError, doGet().Code)
+	require.Equal(t, int64(2), hits.Load())
+
+	// Upstream 502 (invalid JSON) is never cached.
+	mode.Store(1)
+	assert.Equal(t, http.StatusBadGateway, doGet().Code)
+	assert.Equal(t, http.StatusBadGateway, doGet().Code)
+	require.Equal(t, int64(4), hits.Load())
+
+	// Recovery to 200 OK succeeds and caches.
+	mode.Store(2)
+	rrOK := doGet()
+	assert.Equal(t, http.StatusOK, rrOK.Code)
+	assert.Contains(t, rrOK.Body.String(), `"Recovered"`)
+	assert.Equal(t, http.StatusOK, doGet().Code)
+	assert.Equal(t, int64(5), hits.Load())
+
+	// Degraded/unreachable response is never cached.
+	deadHandler := entityGraphHandlerWithCache(testClients.brain, downServerURL(t), newFactsResponseCache(nil))
+	for range 2 {
+		rr := httptest.NewRecorder()
+		deadHandler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/entities/graph", http.NoBody))
+		assert.Equal(t, http.StatusServiceUnavailable, rr.Code)
+		assert.Equal(t, `{"entities":[],"edges":[],"status":"degraded"}`, strings.TrimSpace(rr.Body.String()))
+	}
+}
+
+func TestEntityGraphHandler_ConcurrentAccess(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"entities":[{"id":1,"canonical_name":"Concurrent","kind":"topic","aliases":[],"facts":[]}],"edges":[],"status":"ok"}`)
+	}))
+	t.Cleanup(srv.Close)
+
+	cache := newFactsResponseCache(nil)
+	handler := entityGraphHandlerWithCache(testClients.brain, srv.URL, cache)
+
+	var wg sync.WaitGroup
+	for i := range 8 {
+		useGzip := i%2 == 0
+		wg.Go(func() {
+			for range 10 {
+				req := httptest.NewRequest(http.MethodGet, "/api/entities/graph", http.NoBody)
+				if useGzip {
+					req.Header.Set("Accept-Encoding", "gzip")
+				}
+				rr := httptest.NewRecorder()
+				handler.ServeHTTP(rr, req)
+				assert.Equal(t, http.StatusOK, rr.Code)
+				if useGzip {
+					assert.Equal(t, "gzip", rr.Header().Get("Content-Encoding"))
+				} else {
+					assert.Empty(t, rr.Header().Get("Content-Encoding"))
+				}
+			}
+		})
+	}
+	wg.Wait()
 }

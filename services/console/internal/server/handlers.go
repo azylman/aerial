@@ -278,7 +278,10 @@ func (c *factsResponseCache) set(key factsCacheKey, entry factsCacheEntry) {
 	c.entries[key] = entry
 }
 
-var factsCache = newFactsResponseCache(nil)
+var (
+	factsCache       = newFactsResponseCache(nil)
+	entityGraphCache = newFactsResponseCache(nil)
+)
 
 func normalizeFactsAgentFilter(rawAgent string) string {
 	if rawAgent == "" || strings.EqualFold(rawAgent, "all") {
@@ -291,7 +294,7 @@ func normalizeFactsAgentFilter(rawAgent string) string {
 	return normalized
 }
 
-func encodeFactsCacheEntry(data FactsAPIResponse, fetchedAt time.Time) (factsCacheEntry, error) {
+func encodeResponseCacheEntry(data any, fetchedAt time.Time) (factsCacheEntry, error) {
 	rawJSON, err := json.Marshal(data)
 	if err != nil {
 		return factsCacheEntry{}, err
@@ -380,7 +383,7 @@ func factsHandlerWithCache(client *http.Client, brainBaseURL string, cache *fact
 			data.Facts = FilterFactsByAgent(data.Facts, normalizedAgent)
 		}
 
-		entry, err := encodeFactsCacheEntry(data, cache.now())
+		entry, err := encodeResponseCacheEntry(data, cache.now())
 		if err != nil {
 			slog.ErrorContext(r.Context(), "[Console:HTTP] failed to marshal facts JSON response", "error", err)
 			http.Error(w, `{"error":"Internal error"}`, http.StatusInternalServerError)
@@ -391,42 +394,83 @@ func factsHandlerWithCache(client *http.Client, brainBaseURL string, cache *fact
 	}
 }
 
+func normalizeEntityGraphResponse(d *EntityGraphAPIResponse) {
+	if d.Entities == nil {
+		d.Entities = []EntityGraphNodeDTO{}
+	}
+	for i := range d.Entities {
+		if d.Entities[i].Aliases == nil {
+			d.Entities[i].Aliases = []string{}
+		}
+		if d.Entities[i].Facts == nil {
+			d.Entities[i].Facts = []EntityGraphFactDTO{}
+		}
+	}
+	if d.Edges == nil {
+		d.Edges = []EntityGraphEdgeDTO{}
+	}
+	if d.Status == "" {
+		d.Status = "ok"
+	}
+}
+
 func entityGraphHandler(client *http.Client, memoryURL string) http.HandlerFunc {
+	return entityGraphHandlerWithCache(client, memoryURL, entityGraphCache)
+}
+
+func entityGraphHandlerWithCache(client *http.Client, memoryURL string, cache *factsResponseCache) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			http.Error(w, `{"error":"Method Not Allowed"}`, http.StatusMethodNotAllowed)
+			return
+		}
+
 		targetURL, err := BuildEntityGraphUpstreamURL(memoryURL)
-		serveUpstreamGET(
-			w, r, client, "coven", "Coven service unreachable. Retrying...", targetURL, err,
-			func(status, errMsg string) EntityGraphAPIResponse {
-				resp := EntityGraphAPIResponse{
-					Entities: []EntityGraphNodeDTO{},
-					Edges:    []EntityGraphEdgeDTO{},
-					Status:   status,
-				}
-				if status != statusDegraded {
-					resp.Error = errMsg
-				}
-				return resp
-			},
-			func(d *EntityGraphAPIResponse) {
-				if d.Entities == nil {
-					d.Entities = []EntityGraphNodeDTO{}
-				}
-				for i := range d.Entities {
-					if d.Entities[i].Aliases == nil {
-						d.Entities[i].Aliases = []string{}
+		if err != nil {
+			http.Error(w, `{"error":"Invalid upstream URL configuration"}`, http.StatusInternalServerError)
+			return
+		}
+
+		key := factsCacheKey{targetURL: targetURL}
+		if entry, ok := cache.get(key); ok {
+			writeCachedFactsResponse(w, r, entry)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+
+		var data EntityGraphAPIResponse
+		statusCode, _, fetchErr := fetchUpstreamJSON(r.Context(), client, targetURL, &data)
+		if fetchErr != nil {
+			writeUpstreamGETError(
+				w, r, "coven", "Coven service unreachable. Retrying...", targetURL, statusCode, fetchErr,
+				func(status, errMsg string) EntityGraphAPIResponse {
+					resp := EntityGraphAPIResponse{
+						Entities: []EntityGraphNodeDTO{},
+						Edges:    []EntityGraphEdgeDTO{},
+						Status:   status,
 					}
-					if d.Entities[i].Facts == nil {
-						d.Entities[i].Facts = []EntityGraphFactDTO{}
+					if status != statusDegraded {
+						resp.Error = errMsg
 					}
-				}
-				if d.Edges == nil {
-					d.Edges = []EntityGraphEdgeDTO{}
-				}
-				if d.Status == "" {
-					d.Status = "ok"
-				}
-			},
-		)
+					return resp
+				},
+			)
+			return
+		}
+
+		normalizeEntityGraphResponse(&data)
+
+		entry, err := encodeResponseCacheEntry(data, cache.now())
+		if err != nil {
+			slog.ErrorContext(r.Context(), "[Console:HTTP] failed to marshal entity graph JSON response", "error", err)
+			http.Error(w, `{"error":"Internal error"}`, http.StatusInternalServerError)
+			return
+		}
+		cache.set(key, entry)
+		writeCachedFactsResponse(w, r, entry)
 	}
 }
 
