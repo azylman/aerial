@@ -336,6 +336,7 @@ func (b *CovenRelationshipsBackfill) Step(ctx restate.ObjectContext, req StepRel
 		if fetchErr != nil {
 			return relationshipFetchResult{}, classifyExtractError(oops.In(errDomain).Wrapf(fetchErr, "failed to fetch relationship backfill messages"))
 		}
+		stripConversationResponseText(msgs)
 		groups, emptyRowIDs, truncated := groupRelationshipMessages(msgs, state.MaxThreadsPerBatch)
 		return relationshipFetchResult{
 			Groups:              groups,

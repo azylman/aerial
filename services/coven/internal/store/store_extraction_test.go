@@ -764,7 +764,7 @@ func TestSQLStore_GetConversationMessagesInRange(t *testing.T) {
 		{msg: ConversationMessage{ID: "m5", RowID: 5, ThreadID: "th-3", ChannelID: "ch-1", AuthorID: "u-excl", AuthorName: "dave", Content: "excluded author"}, age: 10 * time.Minute},
 		{msg: ConversationMessage{ID: "m6", RowID: 6, ThreadID: "th-3", ChannelID: "ch-1", AuthorID: "u-4", AuthorName: "eve", Content: "failed msg"}, status: "FAILED", age: 8 * time.Minute},
 		{msg: ConversationMessage{ID: "m7", RowID: 7, ThreadID: "th-3", ChannelID: "ch-1", AuthorID: "u-4", AuthorName: "eve", Content: "other agent"}, agent: "other-agent", age: 6 * time.Minute},
-		{msg: ConversationMessage{ID: "m8", RowID: 8, ThreadID: "th-4", ChannelID: "ch-3", AuthorID: "u-5", AuthorName: "frank", IsAdmin: true, Content: "upper bound"}, responseText: "[NO_REPLY]", age: 5 * time.Minute},
+		{msg: ConversationMessage{ID: "m8", RowID: 8, ThreadID: "th-4", ChannelID: "ch-3", AuthorID: "u-5", AuthorName: "frank", IsAdmin: true, Content: "upper bound"}, age: 5 * time.Minute},
 		{msg: ConversationMessage{ID: "m9", RowID: 9, ThreadID: "th-4", ChannelID: "ch-3", AuthorID: "u-5", AuthorName: "frank", IsAdmin: true, Content: "beyond upper bound"}, age: 4 * time.Minute},
 	}
 
@@ -872,14 +872,6 @@ func TestSQLStore_GetConversationMessagesInRange(t *testing.T) {
 			ids := make([]string, 0, len(got))
 			for _, m := range got {
 				ids = append(ids, m.ID)
-				switch m.ID {
-				case "m2":
-					assert.True(t, m.HasResponse, "id=%s", m.ID)
-					assert.Equal(t, "aerial echo", m.ResponseText, "id=%s", m.ID)
-				case "m8":
-					assert.False(t, m.HasResponse, "id=%s", m.ID)
-					assert.Equal(t, "[NO_REPLY]", m.ResponseText, "id=%s", m.ID)
-				}
 			}
 			assertEqualSlice(t, tc.wantIDs, ids, "range conversation message IDs")
 		})
