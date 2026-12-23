@@ -12,7 +12,9 @@ import (
 )
 
 const (
-	statusSuccess = "success"
+	statusSuccess     = "success"
+	metricLabelSource = "source"
+	metricLabelStatus = "status"
 )
 
 var (
@@ -28,7 +30,7 @@ var (
 			Name: "coven_operations_total",
 			Help: "Total number of memory operations executed by operation name and status.",
 		},
-		[]string{"op", "status"},
+		[]string{"op", metricLabelStatus},
 	)
 
 	OperationDurationSeconds = prometheus.NewHistogramVec(
@@ -54,6 +56,23 @@ var (
 		},
 	)
 
+	HindsightRetainTotal = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "coven_hindsight_retain_total",
+			Help: "Total number of Hindsight retain requests by source and status.",
+		},
+		[]string{metricLabelSource, metricLabelStatus},
+	)
+
+	HindsightRetainDurationSeconds = prometheus.NewHistogramVec(
+		prometheus.HistogramOpts{
+			Name:    "coven_hindsight_retain_duration_seconds",
+			Help:    "Latency of synchronous Hindsight retain requests in seconds by source.",
+			Buckets: prometheus.DefBuckets,
+		},
+		[]string{metricLabelSource},
+	)
+
 	FactsStoredTotal = prometheus.NewCounterVec(
 		prometheus.CounterOpts{
 			Name: "coven_facts_stored_total",
@@ -67,7 +86,7 @@ var (
 			Name: "github_requests_by_source_total",
 			Help: "GitHub REST requests sent, by credential source (app or pat).",
 		},
-		[]string{"source"},
+		[]string{metricLabelSource},
 	)
 
 	githubRateLimitRemaining = prometheus.NewGaugeVec(
@@ -75,7 +94,7 @@ var (
 			Name: "github_rate_limit_remaining",
 			Help: "Last X-RateLimit-Remaining GitHub returned, by credential source.",
 		},
-		[]string{"source"},
+		[]string{metricLabelSource},
 	)
 
 	githubTokenMints = prometheus.NewCounterVec(
@@ -120,9 +139,11 @@ func setGitHubCredentialConfigured(active string) {
 }
 
 var (
-	knownOps         = []string{"search", "store", "forget", "context", "extract", "consolidate"}
-	knownStatuses    = []string{statusSuccess, "error"}
-	knownFactActions = []string{"inserted", "updated", "reinforced", "deleted"}
+	knownOps               = []string{"search", "store", "forget", "context", "extract", "consolidate"}
+	knownStatuses          = []string{statusSuccess, "error"}
+	knownFactActions       = []string{"inserted", "updated", "reinforced", "deleted"}
+	knownHindsightSources  = []string{"discord", "email", "calendar"}
+	knownHindsightStatuses = []string{statusSuccess, "rate_limited", "terminal_error", "retryable_error"}
 )
 
 func init() {
@@ -132,6 +153,8 @@ func init() {
 	httpkit.RegisterCollector(FactsStoredTotal)
 	httpkit.RegisterCollector(RestateRegistered)
 	httpkit.RegisterCollector(ExtractBatchesRejectedTotal)
+	httpkit.RegisterCollector(HindsightRetainTotal)
+	httpkit.RegisterCollector(HindsightRetainDurationSeconds)
 	httpkit.RegisterCollector(githubRequestsBySource)
 	httpkit.RegisterCollector(githubRateLimitRemaining)
 	httpkit.RegisterCollector(githubTokenMints)
@@ -148,6 +171,18 @@ func init() {
 	for _, action := range knownFactActions {
 		FactsStoredTotal.WithLabelValues(action).Add(0)
 	}
+	for _, source := range knownHindsightSources {
+		HindsightRetainDurationSeconds.WithLabelValues(source)
+		for _, status := range knownHindsightStatuses {
+			HindsightRetainTotal.WithLabelValues(source, status).Add(0)
+		}
+	}
+}
+
+// RecordHindsightRetain increments coven_hindsight_retain_total and observes coven_hindsight_retain_duration_seconds.
+func RecordHindsightRetain(source, status string, durationSeconds float64) {
+	HindsightRetainTotal.WithLabelValues(source, status).Inc()
+	HindsightRetainDurationSeconds.WithLabelValues(source).Observe(durationSeconds)
 }
 
 // RecordOperation increments coven_operations_total and observes coven_operation_duration_seconds.

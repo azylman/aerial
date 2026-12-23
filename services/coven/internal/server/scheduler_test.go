@@ -70,19 +70,20 @@ func TestWorker_ArmDreamerAndStart(t *testing.T) {
 			wantPaths:   []string{"/deployments", "/CovenDreamer/aerial/Arm"},
 		},
 		{
+			// HindsightIngest is armed unconditionally even with default disabled config so hot-reloading hindsight.enabled takes effect without a restart.
 			name:               "Start_Success",
 			callStart:          true,
 			wantErr:            context.Canceled,
-			wantPaths:          []string{"/deployments", "/CovenDreamer/aerial/Arm", "/deployments", "/CovenRelationships/aerial/Arm"},
-			wantArmIdempotency: "coven:relationships:arm:aerial",
+			wantPaths:          []string{"/deployments", "/CovenDreamer/aerial/Arm", "/deployments", "/CovenRelationships/aerial/Arm", "/deployments", "/HindsightIngest/aerial/Arm"},
+			wantArmIdempotency: "coven:hindsight:ingest:arm:aerial",
 		},
 		{
 			name:               "Start_ArmRetry",
 			callStart:          true,
 			armFailures:        1,
 			wantErr:            context.Canceled,
-			wantPaths:          []string{"/deployments", "/CovenDreamer/aerial/Arm", "/deployments", "/CovenDreamer/aerial/Arm", "/deployments", "/CovenRelationships/aerial/Arm"},
-			wantArmIdempotency: "coven:relationships:arm:aerial",
+			wantPaths:          []string{"/deployments", "/CovenDreamer/aerial/Arm", "/deployments", "/CovenDreamer/aerial/Arm", "/deployments", "/CovenRelationships/aerial/Arm", "/deployments", "/HindsightIngest/aerial/Arm"},
+			wantArmIdempotency: "coven:hindsight:ingest:arm:aerial",
 		},
 		{
 			name:      "Start_ExtractorRole",

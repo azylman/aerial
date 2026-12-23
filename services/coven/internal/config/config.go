@@ -91,6 +91,41 @@ const DefaultRelationshipMaxThreadsPerRun = 15
 // DefaultRelationshipInitialLookbackHours bounds the cold-start lookback window for relationship extraction.
 const DefaultRelationshipInitialLookbackHours = 24
 
+// DefaultHindsightIntervalMinutes is the default interval between Hindsight Gmail/Calendar ingest runs.
+const DefaultHindsightIntervalMinutes = 60
+
+// DefaultHindsightTimeoutSeconds is the default HTTP timeout for Hindsight retain calls.
+const DefaultHindsightTimeoutSeconds = 120
+
+// HindsightConfig defines parallel shadow memory ingestion settings for Hindsight.
+type HindsightConfig struct {
+	Enabled               bool     `yaml:"enabled"`
+	URL                   string   `yaml:"url"`
+	BankID                string   `yaml:"bank_id"`
+	EngineeringBankID     string   `yaml:"engineering_bank_id"`
+	EngineeringChannelIDs []string `yaml:"engineering_channel_ids"`
+	EmailEnabled          bool     `yaml:"email_enabled"`
+	CalendarEnabled       bool     `yaml:"calendar_enabled"`
+	IntervalMinutes       int      `yaml:"interval_minutes"`
+	TimeoutSeconds        int      `yaml:"timeout_seconds"`
+}
+
+// Interval returns the configured ingest interval, defaulting to DefaultHindsightIntervalMinutes.
+func (c HindsightConfig) Interval() time.Duration {
+	if c.IntervalMinutes <= 0 {
+		return DefaultHindsightIntervalMinutes * time.Minute
+	}
+	return time.Duration(c.IntervalMinutes) * time.Minute
+}
+
+// Timeout returns the configured HTTP retain timeout, defaulting to DefaultHindsightTimeoutSeconds.
+func (c HindsightConfig) Timeout() time.Duration {
+	if c.TimeoutSeconds <= 0 {
+		return DefaultHindsightTimeoutSeconds * time.Second
+	}
+	return time.Duration(c.TimeoutSeconds) * time.Second
+}
+
 // RelationshipExtractionConfig defines channel-agnostic hourly relationship extraction settings for CovenRelationships.
 type RelationshipExtractionConfig struct {
 	Enabled              bool     `yaml:"enabled"`
@@ -193,6 +228,7 @@ type Config struct {
 	EmailIngestion          EmailIngestionConfig         `yaml:"email_ingestion"`
 	CalendarIngestion       CalendarIngestionConfig      `yaml:"calendar_ingestion"`
 	RelationshipExtraction  RelationshipExtractionConfig `yaml:"relationship_extraction"`
+	Hindsight               HindsightConfig              `yaml:"hindsight"`
 }
 
 // NormalizeStack trims s and defaults empty stacks to DefaultStack.
@@ -305,6 +341,10 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 		return nil, err
 	}
 	relationshipExtractionCfg := validateRelationshipExtractionConfig(ycfg.RelationshipExtraction)
+	hindsightCfg, err := validateHindsightConfig(ycfg.Hindsight, cleanPath)
+	if err != nil {
+		return nil, err
+	}
 
 	envDB, err := pgutil.BuildPostgresDSN(getenv, "aerial")
 	if err != nil {
@@ -376,6 +416,7 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 		EmailIngestion:          emailIngestionCfg,
 		CalendarIngestion:       calendarIngestionCfg,
 		RelationshipExtraction:  relationshipExtractionCfg,
+		Hindsight:               hindsightCfg,
 	}, nil
 }
 
@@ -485,6 +526,39 @@ func validateCalendarIngestionConfig(cfg CalendarIngestionConfig, cleanPath stri
 		LookaheadDays:   lookaheadDays,
 		MaxAttendees:    maxAttendees,
 		MaxEventsPerRun: maxEventsPerRun,
+	}, nil
+}
+
+func validateHindsightConfig(cfg HindsightConfig, cleanPath string) (HindsightConfig, error) {
+	if !cfg.Enabled {
+		return cfg, nil
+	}
+	baseURL := strings.TrimRight(strings.TrimSpace(cfg.URL), "/")
+	if baseURL == "" {
+		return HindsightConfig{}, oops.In(errDomain).Errorf("config: hindsight.url is required when hindsight.enabled is true in %s", cleanPath)
+	}
+	bankID := strings.TrimSpace(cfg.BankID)
+	if bankID == "" {
+		return HindsightConfig{}, oops.In(errDomain).Errorf("config: hindsight.bank_id is required when hindsight.enabled is true in %s", cleanPath)
+	}
+	interval := cfg.IntervalMinutes
+	if interval <= 0 {
+		interval = DefaultHindsightIntervalMinutes
+	}
+	timeout := cfg.TimeoutSeconds
+	if timeout <= 0 {
+		timeout = DefaultHindsightTimeoutSeconds
+	}
+	return HindsightConfig{
+		Enabled:               true,
+		URL:                   baseURL,
+		BankID:                bankID,
+		EngineeringBankID:     strings.TrimSpace(cfg.EngineeringBankID),
+		EngineeringChannelIDs: normalizeTrimmedSlice(cfg.EngineeringChannelIDs),
+		EmailEnabled:          cfg.EmailEnabled,
+		CalendarEnabled:       cfg.CalendarEnabled,
+		IntervalMinutes:       interval,
+		TimeoutSeconds:        timeout,
 	}, nil
 }
 

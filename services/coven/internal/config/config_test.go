@@ -656,6 +656,105 @@ calendar_ingestion:
 	}
 }
 
+func TestLoadConfigFile_Hindsight(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		yaml    string
+		want    HindsightConfig
+		wantErr string
+	}{
+		{
+			name: "disabled by default",
+			yaml: covenDarkBaseConfig,
+			want: HindsightConfig{},
+		},
+		{
+			name: "enabled valid with defaults",
+			yaml: covenDarkBaseConfig + `
+hindsight:
+  enabled: true
+  url: '  http://hindsight.aerial:8888/  '
+  bank_id: '  personal  '
+`,
+			want: HindsightConfig{
+				Enabled:         true,
+				URL:             "http://hindsight.aerial:8888",
+				BankID:          "personal",
+				IntervalMinutes: DefaultHindsightIntervalMinutes,
+				TimeoutSeconds:  DefaultHindsightTimeoutSeconds,
+			},
+		},
+		{
+			name: "enabled with custom overrides and trimmed channel ids",
+			yaml: covenDarkBaseConfig + `
+hindsight:
+  enabled: true
+  url: 'http://hindsight.aerial:8888'
+  bank_id: 'aerial-personal'
+  engineering_bank_id: '  aerial-eng  '
+  engineering_channel_ids: ['  111 ', '   ', '222']
+  email_enabled: true
+  calendar_enabled: true
+  interval_minutes: 30
+  timeout_seconds: 90
+`,
+			want: HindsightConfig{
+				Enabled:               true,
+				URL:                   "http://hindsight.aerial:8888",
+				BankID:                "aerial-personal",
+				EngineeringBankID:     "aerial-eng",
+				EngineeringChannelIDs: []string{"111", "222"},
+				EmailEnabled:          true,
+				CalendarEnabled:       true,
+				IntervalMinutes:       30,
+				TimeoutSeconds:        90,
+			},
+		},
+		{
+			name: "enabled without url returns error",
+			yaml: covenDarkBaseConfig + `
+hindsight:
+  enabled: true
+  bank_id: 'personal'
+`,
+			wantErr: "config: hindsight.url is required",
+		},
+		{
+			name: "enabled without bank_id returns error",
+			yaml: covenDarkBaseConfig + `
+hindsight:
+  enabled: true
+  url: 'http://hindsight.aerial:8888'
+`,
+			wantErr: "config: hindsight.bank_id is required",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg, err := covenLoadConfig(t, tc.yaml, "", covenTestDSN, nil)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, cfg.Hindsight)
+			if tc.want.Enabled {
+				assert.Equal(t, tc.want.IntervalMinutes, int(cfg.Hindsight.Interval().Minutes()), "Interval()")
+				assert.Equal(t, tc.want.TimeoutSeconds, int(cfg.Hindsight.Timeout().Seconds()), "Timeout()")
+			}
+		})
+	}
+}
+
+func TestHindsightConfig_ZeroDefaults(t *testing.T) {
+	t.Parallel()
+	var cfg HindsightConfig
+	assert.Equal(t, 60, int(cfg.Interval().Minutes()))
+	assert.Equal(t, 120, int(cfg.Timeout().Seconds()))
+}
+
 func TestLoadConfigFile_RelationshipExtraction(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

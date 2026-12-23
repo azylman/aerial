@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -907,6 +908,98 @@ func TestSQLStore_GetConversationSeedRowID(t *testing.T) {
 				return
 			}
 			assert.Equal(t, tc.wantID, got)
+		})
+	}
+}
+
+func TestSQLStore_GetAdminTurnsAfterRowID(t *testing.T) {
+	t.Parallel()
+	seedAdminTurnWithChannel := func(t *testing.T, db DBTX, id string, rowID int64, agent, threadID, channelID, content, response, status string, isAdmin bool) {
+		t.Helper()
+		at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC).Add(time.Duration(rowID) * time.Second)
+		var resp any
+		if response != "" {
+			resp = response
+		}
+		execSQL(t, db, `INSERT INTO messages (id, row_id, agent, thread_id, channel_id, content, response_text, status, is_admin, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)`,
+			id, rowID, agent, threadID, channelID, content, resp, status, isAdmin, at)
+	}
+
+	seedFixture := func(t *testing.T, db DBTX) {
+		t.Helper()
+		seedAdminTurnWithChannel(t, db, "t5", 5, "agent-alpha", "th-1", "ch-eng", "old", "below cursor", "COMPLETED", true)
+		seedAdminTurnWithChannel(t, db, "t12", 12, "agent-alpha", "th-1", "ch-eng", "hello", "world", "COMPLETED", true)
+		seedAdminTurnWithChannel(t, db, "t13", 13, "agent-alpha", "th-1", "ch-eng", "guest", "not admin", "COMPLETED", false)
+		seedAdminTurnWithChannel(t, db, "t14", 14, "agent-alpha", "th-1", "ch-eng", "pending", "not completed", "PENDING", true)
+		seedAdminTurnWithChannel(t, db, "t15", 15, "agent-alpha", "th-1", "ch-eng", "silent", "[SILENT_TURN]", "COMPLETED", true)
+		seedAdminTurnWithChannel(t, db, "t16", 16, "agent-alpha", "th-1", "ch-eng", "blank", "", "COMPLETED", true)
+		seedAdminTurnWithChannel(t, db, "t19", 19, "agent-alpha", "th-1", "ch-eng", "follow up", "reply", "COMPLETED", true)
+		seedAdminTurnWithChannel(t, db, "t20", 20, "aerial", "th-1", "ch-general", "default agent", "ok", "COMPLETED", true)
+		seedAdminTurnWithChannel(t, db, "t21", 21, "agent-alpha", "th-2", "ch-other", "other thread", "ok", "COMPLETED", true)
+	}
+
+	tests := []struct {
+		name       string
+		nilDB      bool
+		threadID   string
+		afterRowID int64
+		limit      int
+		agent      string
+		sabotage   string
+		wantErr    bool
+		want       []string // id|row|channel|content|response
+	}{
+		{name: "NilDBError", nilDB: true, threadID: "th-1", wantErr: true},
+		{name: "EmptyThreadID", threadID: "   ", want: []string{}},
+		{name: "QueryError", threadID: "th-1", sabotage: sabotageTurnReads, wantErr: true},
+		{
+			name:       "IgnoresExtractionWatermarksTableAndReturnsChannelID",
+			threadID:   " th-1 ",
+			afterRowID: 10,
+			limit:      50,
+			agent:      " agent-alpha ",
+			sabotage:   sabotageWatermarks,
+			want:       []string{"t12|12|ch-eng|hello|world", "t19|19|ch-eng|follow up|reply"},
+		},
+		{
+			name:       "NegativeAfterRowIDClampedToZero",
+			threadID:   "th-1",
+			afterRowID: -5,
+			limit:      1,
+			agent:      "agent-alpha",
+			want:       []string{"t5|5|ch-eng|old|below cursor"},
+		},
+		{
+			name:       "BlankAgentDefaultsToStoreStack",
+			threadID:   "th-1",
+			afterRowID: 0,
+			limit:      0,
+			agent:      "  ",
+			want:       []string{"t20|20|ch-general|default agent|ok"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store := &SQLStore{}
+			if !tc.nilDB {
+				db := newTestDB(t)
+				seedFixture(t, db)
+				execSQL(t, db, tc.sabotage)
+				store = NewSQLStore(db)
+			}
+			turns, err := store.GetAdminTurnsAfterRowID(context.Background(), tc.threadID, tc.afterRowID, tc.limit, tc.agent)
+			assertSQLStoreErr(t, err, tc.wantErr, nil)
+			if tc.wantErr {
+				return
+			}
+			got := make([]string, 0, len(turns))
+			for _, m := range turns {
+				got = append(got, strings.Join([]string{m.ID, strconv.FormatInt(m.RowID, 10), m.ChannelID, m.Content, m.ResponseText}, "|"))
+			}
+			assert.Equal(t, tc.want, got)
 		})
 	}
 }

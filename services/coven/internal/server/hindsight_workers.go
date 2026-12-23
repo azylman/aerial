@@ -1,0 +1,699 @@
+package server
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	restate "github.com/restatedev/sdk-go"
+	ingress "github.com/restatedev/sdk-go/ingress"
+	"github.com/samber/oops"
+	"gopkg.in/yaml.v3"
+
+	"github.com/azylman/aerial/pkg/restatekit"
+	"github.com/azylman/aerial/pkg/tracing"
+	"github.com/azylman/aerial/services/coven/internal/config"
+	"github.com/azylman/aerial/services/coven/internal/store"
+)
+
+const (
+	hindsightWatermarkStateKey     = "hindsight_watermark"
+	hindsightIngestDueStateKey     = "hindsight_ingest_due"
+	hindsightEmailSeenStateKey     = "hindsight_email_seen"
+	hindsightCalendarSeenStateKey  = "hindsight_calendar_seen"
+	hindsightIngestArmKeyPrefix    = "coven:hindsight:ingest:arm:"
+	hindsightRetainServiceName     = "HindsightRetainService"
+	hindsightThreadObjectName      = "HindsightThread"
+	hindsightIngestObjectName      = "HindsightIngest"
+	hindsightDefaultTurnBatchLimit = 50
+	hindsightDBTimeout             = 5 * time.Second
+	hindsightDomainEngineering     = "engineering"
+	hindsightDomainPersonal        = "personal"
+)
+
+type covenHindsightYAML struct {
+	Hindsight *config.HindsightConfig `yaml:"hindsight"`
+}
+
+type reloadableHindsightConfig = reloadableYAMLConfig[config.HindsightConfig]
+
+func newReloadableHindsightConfig(configPath string, initial config.HindsightConfig, readFile func(string) ([]byte, error), logger *slog.Logger) *reloadableHindsightConfig {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	path := strings.TrimSpace(configPath)
+	return newReloadableYAMLConfig("hindsight", path, normalizeHindsightConfig(initial), readFile, func(data []byte) (config.HindsightConfig, bool) {
+		var ycfg covenHindsightYAML
+		if err := yaml.Unmarshal(data, &ycfg); err != nil {
+			logger.Error("[coven] hindsight config reload parse failed; keeping last good config", "path", path, "error", err)
+			return config.HindsightConfig{}, false
+		}
+		if ycfg.Hindsight == nil {
+			return normalizeHindsightConfig(config.HindsightConfig{}), true
+		}
+		next := normalizeHindsightConfig(*ycfg.Hindsight)
+		if next.Enabled && (next.URL == "" || next.BankID == "") {
+			logger.Error("[coven] invalid hindsight config (enabled without url or bank_id); keeping last good config", "path", path)
+			return config.HindsightConfig{}, false
+		}
+		return next, true
+	}, logger)
+}
+
+func normalizeHindsightConfig(cfg config.HindsightConfig) config.HindsightConfig {
+	cfg.URL = strings.TrimRight(strings.TrimSpace(cfg.URL), "/")
+	cfg.BankID = strings.TrimSpace(cfg.BankID)
+	cfg.EngineeringBankID = strings.TrimSpace(cfg.EngineeringBankID)
+	cfg.EngineeringChannelIDs = trimSlice(cfg.EngineeringChannelIDs)
+	if cfg.IntervalMinutes <= 0 {
+		cfg.IntervalMinutes = config.DefaultHindsightIntervalMinutes
+	}
+	if cfg.TimeoutSeconds <= 0 {
+		cfg.TimeoutSeconds = config.DefaultHindsightTimeoutSeconds
+	}
+	return cfg
+}
+
+// resolveHindsightBank matches engineering_channel_ids against BOTH parent channel ID and thread ID
+// so threads route identically across eri and coven.
+func resolveHindsightBank(cfg config.HindsightConfig, channelID, threadID string) (bankID, domain string) {
+	ch := strings.TrimSpace(channelID)
+	th := strings.TrimSpace(threadID)
+	if (ch != "" && slices.Contains(cfg.EngineeringChannelIDs, ch)) ||
+		(th != "" && slices.Contains(cfg.EngineeringChannelIDs, th)) {
+		bankID = strings.TrimSpace(cfg.EngineeringBankID)
+		if bankID == "" {
+			bankID = strings.TrimSpace(cfg.BankID)
+		}
+		return bankID, hindsightDomainEngineering
+	}
+	return strings.TrimSpace(cfg.BankID), hindsightDomainPersonal
+}
+
+func hindsightSourceOrDefault(source string) string {
+	s := strings.ToLower(strings.TrimSpace(source))
+	if s == "" {
+		return hindsightSourceDiscord
+	}
+	return s
+}
+
+func hindsightRetainKeyBase(req HindsightRetainRequest) string {
+	if base := strings.TrimSpace(req.SendKeyBase); base != "" {
+		return base
+	}
+	if docID := strings.TrimSpace(req.DocumentID); docID != "" {
+		return docID
+	}
+	if len(req.Items) > 0 && strings.TrimSpace(req.Items[0].DocumentID) != "" {
+		return strings.TrimSpace(req.Items[0].DocumentID)
+	}
+	return "batch"
+}
+
+func hindsightRetainSendKey(keyBase string, attempt int) string {
+	return fmt.Sprintf("hindsight:retain:%s:a%d", keyBase, attempt)
+}
+
+func mapHindsightTerminalCode(statusCode int) restate.Code {
+	// Never emit 409 because Restate reserves 409 for invocation cancellation.
+	if statusCode == http.StatusConflict {
+		return restate.Code(http.StatusPreconditionFailed)
+	}
+	if statusCode >= 400 && statusCode < 500 {
+		return restate.Code(statusCode)
+	}
+	return restate.Code(http.StatusBadRequest)
+}
+
+// HindsightRetainService is a stateless Restate Service executing synchronous Hindsight retain
+// calls outside any Virtual Object lock.
+type HindsightRetainService struct {
+	worker *Worker
+}
+
+// NewHindsightRetainService constructs a HindsightRetainService bound to worker.
+func NewHindsightRetainService(worker *Worker) *HindsightRetainService {
+	return &HindsightRetainService{worker: worker}
+}
+
+// Retain performs one synchronous Hindsight retain batch, records Prometheus metrics and
+// structured error logs, classifies 4xx/429/5xx explicitly, and schedules a delayed retry on 429.
+func (s *HindsightRetainService) Retain(ctx restate.Context, req HindsightRetainRequest) error {
+	_ = restatekit.ContextWithTrace(context.Background(), ctx)
+	if len(req.Items) == 0 {
+		return nil
+	}
+	source := hindsightSourceOrDefault(req.Source)
+	keyBase := hindsightRetainKeyBase(req)
+
+	res, err := restatekit.RunInSpan(ctx, "coven.hindsight.retain", func(stepCtx context.Context, _ restate.RunContext) (HindsightRetainResult, error) {
+		cfg := s.worker.reloadHindsightConfig()
+		baseURL := strings.TrimRight(strings.TrimSpace(req.BaseURL), "/")
+		if baseURL == "" {
+			baseURL = cfg.URL
+		}
+		bankID := strings.TrimSpace(req.BankID)
+		if bankID == "" {
+			bankID = cfg.BankID
+		}
+		client := s.worker.getHindsightClient(cfg)
+		callReq := req
+		callReq.BaseURL = baseURL
+		callReq.BankID = bankID
+		if strings.TrimSpace(callReq.IdempotencyKey) == "" {
+			callReq.IdempotencyKey = keyBase
+		}
+
+		callCtx, cancel := context.WithTimeout(stepCtx, cfg.Timeout())
+		defer cancel()
+		out, callErr := client.Retain(callCtx, bankID, callReq)
+		durSec := float64(out.DurationMs) / 1000.0
+		switch out.Kind {
+		case HindsightRetainOK:
+			RecordHindsightRetain(source, statusSuccess, durSec)
+			return out, nil
+		case HindsightRetainRateLimited:
+			RecordHindsightRetain(source, hindsightStatusRateLimited, durSec)
+			slog.WarnContext(stepCtx, "[hindsight] retain rate-limited (429); scheduling delayed retry",
+				"source", source,
+				"bank_id", bankID,
+				"document_id", keyBase,
+				"attempt", req.Attempt,
+				"retry_after", out.RetryAfter.String(),
+			)
+			return out, nil
+		case HindsightRetainTerminal:
+			RecordHindsightRetain(source, hindsightStatusTerminalError, durSec)
+			slog.ErrorContext(stepCtx, "[hindsight] retain failed terminally",
+				"source", source,
+				"bank_id", bankID,
+				"document_id", keyBase,
+				"status_code", out.StatusCode,
+				"error", callErr,
+			)
+			if callErr == nil {
+				callErr = oops.In(errDomain).Errorf("hindsight retain terminal failure HTTP %d", out.StatusCode)
+			}
+			return out, restate.ToTerminalError(callErr, restate.WithErrorCode(mapHindsightTerminalCode(out.StatusCode)))
+		default:
+			RecordHindsightRetain(source, hindsightStatusRetryableError, durSec)
+			slog.ErrorContext(stepCtx, "[hindsight] retain failed with retryable error",
+				"source", source,
+				"bank_id", bankID,
+				"document_id", keyBase,
+				"status_code", out.StatusCode,
+				"error", callErr,
+			)
+			if callErr == nil {
+				callErr = oops.In(errDomain).Errorf("hindsight retain retryable failure HTTP %d", out.StatusCode)
+			}
+			return out, callErr
+		}
+	}, restate.WithName("hindsight-retain"))
+	if err != nil {
+		return err
+	}
+
+	if res.Kind == HindsightRetainRateLimited {
+		delay := res.RetryAfter
+		if delay <= 0 {
+			delay = defaultHindsightRateLimitDelay
+		}
+		retryReq := req
+		retryReq.Attempt = req.Attempt + 1
+		retryReq.SendKeyBase = keyBase
+		if strings.TrimSpace(retryReq.IdempotencyKey) == "" {
+			retryReq.IdempotencyKey = keyBase
+		}
+		restate.ServiceSend(ctx, hindsightRetainServiceName, "Retain").Send(
+			retryReq,
+			restate.WithDelay(delay),
+			restate.WithIdempotencyKey(hindsightRetainSendKey(keyBase, retryReq.Attempt)),
+		)
+	}
+	return nil
+}
+
+// HindsightThread is a Restate Virtual Object keyed by <stack>/<thread_id> that reads completed
+// admin turns using its own Restate K/V watermark (never touching Postgres extraction_watermarks)
+// and fans out retain batches asynchronously to HindsightRetainService.
+type HindsightThread struct {
+	worker *Worker
+}
+
+// NewHindsightThread constructs a HindsightThread Virtual Object bound to worker.
+func NewHindsightThread(worker *Worker) *HindsightThread {
+	return &HindsightThread{worker: worker}
+}
+
+type hindsightThreadBatchResult struct {
+	Enabled   bool                   `json:"enabled"`
+	HasMore   bool                   `json:"has_more"`
+	MaxRowID  int64                  `json:"max_row_id"`
+	RetainReq HindsightRetainRequest `json:"retain_req"`
+}
+
+func formatHindsightDiscordTurns(turns []store.Message) string {
+	var b strings.Builder
+	for i, m := range turns {
+		if i > 0 {
+			b.WriteString("\n\n")
+		}
+		if !m.CreatedAt.IsZero() {
+			b.WriteByte('[')
+			b.WriteString(m.CreatedAt.UTC().Format(time.RFC3339))
+			b.WriteString("] ")
+		}
+		b.WriteString("User: ")
+		b.WriteString(strings.TrimSpace(m.Content))
+		b.WriteString("\nAssistant: ")
+		b.WriteString(strings.TrimSpace(m.ResponseText))
+	}
+	return b.String()
+}
+
+func firstNonEmptyChannelID(turns []store.Message) string {
+	for _, m := range turns {
+		if ch := strings.TrimSpace(m.ChannelID); ch != "" {
+			return ch
+		}
+	}
+	return ""
+}
+
+func buildHindsightDiscordBatch(cfg config.HindsightConfig, agent, threadID string, turns []store.Message, batchLimit int) hindsightThreadBatchResult {
+	if len(turns) == 0 {
+		return hindsightThreadBatchResult{Enabled: true}
+	}
+	firstRow := turns[0].RowID
+	lastTurn := turns[len(turns)-1]
+	lastRow := lastTurn.RowID
+	channelID := firstNonEmptyChannelID(turns)
+	bankID, domain := resolveHindsightBank(cfg, channelID, threadID)
+	tagChannel := channelID
+	if tagChannel == "" {
+		tagChannel = threadID
+	}
+	docID := fmt.Sprintf("discord:%s:%s:%d-%d", config.NormalizeStack(agent), threadID, firstRow, lastRow)
+	ts := ""
+	if !lastTurn.CreatedAt.IsZero() {
+		ts = lastTurn.CreatedAt.UTC().Format(time.RFC3339)
+	}
+	return hindsightThreadBatchResult{
+		Enabled:  true,
+		HasMore:  len(turns) >= batchLimit,
+		MaxRowID: lastRow,
+		RetainReq: HindsightRetainRequest{
+			BaseURL:        cfg.URL,
+			BankID:         bankID,
+			Source:         hindsightSourceDiscord,
+			DocumentID:     docID,
+			SendKeyBase:    docID,
+			IdempotencyKey: docID,
+			Items: []HindsightRetainItem{
+				{
+					Content:    formatHindsightDiscordTurns(turns),
+					Context:    fmt.Sprintf("Discord thread %s in channel %s", threadID, tagChannel),
+					Timestamp:  ts,
+					DocumentID: docID,
+					Tags: []string{
+						"source:" + hindsightSourceDiscord,
+						"channel:" + tagChannel,
+						"domain:" + domain,
+					},
+				},
+			},
+		},
+	}
+}
+
+// Extract loads turns strictly after this object's Restate K/V watermark, dispatches the retain
+// batch to stateless HindsightRetainService via ServiceSend (never holding the object lock across
+// outbound HTTP), and advances the watermark.
+func (t *HindsightThread) Extract(ctx restate.ObjectContext, req ExtractJobRequest) error {
+	_ = restatekit.ContextWithTrace(context.Background(), ctx)
+	key := restate.Key(ctx)
+	agent, threadID := config.ParseScopedThreadKey(key)
+	if strings.TrimSpace(req.ThreadID) != "" {
+		threadID = req.ThreadID
+	}
+	if strings.TrimSpace(req.Agent) != "" {
+		agent = req.Agent
+	}
+	threadID = strings.TrimSpace(threadID)
+	agent = config.NormalizeStack(agent)
+	if threadID == "" {
+		return nil
+	}
+
+	afterRowID, err := restate.Get[int64](ctx, hindsightWatermarkStateKey)
+	if err != nil {
+		return err
+	}
+
+	batch, err := restatekit.RunInSpan(ctx, "coven.hindsight.load_turns", func(stepCtx context.Context, _ restate.RunContext) (hindsightThreadBatchResult, error) {
+		cfg := t.worker.reloadHindsightConfig()
+		if !cfg.Enabled || cfg.URL == "" || cfg.BankID == "" {
+			return hindsightThreadBatchResult{Enabled: false}, nil
+		}
+		dbCtx, cancel := context.WithTimeout(stepCtx, hindsightDBTimeout)
+		defer cancel()
+		turns, fetchErr := t.worker.store.GetAdminTurnsAfterRowID(dbCtx, threadID, afterRowID, hindsightDefaultTurnBatchLimit, agent)
+		if fetchErr != nil {
+			return hindsightThreadBatchResult{}, classifyExtractError(fetchErr)
+		}
+		return buildHindsightDiscordBatch(cfg, agent, threadID, turns, hindsightDefaultTurnBatchLimit), nil
+	}, restate.WithName("load-hindsight-turns"))
+	if err != nil {
+		return err
+	}
+	if !batch.Enabled || len(batch.RetainReq.Items) == 0 {
+		return nil
+	}
+
+	restate.ServiceSend(ctx, hindsightRetainServiceName, "Retain").Send(
+		batch.RetainReq,
+		restate.WithIdempotencyKey(hindsightRetainSendKey(batch.RetainReq.SendKeyBase, 0)),
+	)
+	restate.Set(ctx, hindsightWatermarkStateKey, batch.MaxRowID)
+
+	if batch.HasMore {
+		restate.ObjectSend(ctx, hindsightThreadObjectName, restate.Key(ctx), "Extract").Send(ExtractJobRequest{
+			ThreadID: threadID,
+			Agent:    agent,
+		})
+	}
+	return nil
+}
+
+// HindsightIngestRunRequest carries the due token for one scheduled HindsightIngest run.
+type HindsightIngestRunRequest struct {
+	Due int64 `json:"due,omitempty"`
+}
+
+// HindsightIngest is a Restate Virtual Object keyed by <stack> that maintains independent Gmail
+// and Google Calendar cursors in Restate K/V and fans out read-only fetched content to
+// HindsightRetainService on a delayed self-send schedule.
+type HindsightIngest struct {
+	worker *Worker
+}
+
+// NewHindsightIngest constructs a HindsightIngest Virtual Object bound to worker.
+func NewHindsightIngest(worker *Worker) *HindsightIngest {
+	return &HindsightIngest{worker: worker}
+}
+
+type hindsightIngestConfigSnapshot struct {
+	Hindsight config.HindsightConfig         `json:"hindsight"`
+	Email     config.EmailIngestionConfig    `json:"email"`
+	Calendar  config.CalendarIngestionConfig `json:"calendar"`
+	NowUnix   int64                          `json:"now_unix"`
+}
+
+type hindsightSchedule struct {
+	Delay time.Duration `json:"delay"`
+	Due   int64         `json:"due"`
+}
+
+func scheduleHindsightIngest(ctx restate.ObjectContext, stack string, sched hindsightSchedule) {
+	restate.Set(ctx, hindsightIngestDueStateKey, sched.Due)
+	send := restate.ObjectSend(ctx, hindsightIngestObjectName, stack, "Run")
+	req := HindsightIngestRunRequest{Due: sched.Due}
+	if sched.Delay > 0 {
+		send.Send(req, restate.WithDelay(sched.Delay))
+		return
+	}
+	send.Send(req)
+}
+
+// Arm schedules an immediate HindsightIngest Run for this stack, superseding any prior chain.
+func (*HindsightIngest) Arm(ctx restate.ObjectContext, _ struct{}) error {
+	stack := config.NormalizeStack(restate.Key(ctx))
+	sched, err := restate.Run(ctx, func(restate.RunContext) (hindsightSchedule, error) {
+		now := time.Now().UTC()
+		return hindsightSchedule{Delay: 0, Due: now.UnixMilli()}, nil
+	}, restate.WithName("hindsight-ingest-arm"))
+	if err != nil {
+		return err
+	}
+	scheduleHindsightIngest(ctx, stack, sched)
+	return nil
+}
+
+type hindsightEmailFetchResult struct {
+	Skipped   bool                   `json:"skipped"`
+	Failed    bool                   `json:"failed"`
+	RetainReq HindsightRetainRequest `json:"retain_req"`
+}
+
+func fetchHindsightEmailRetain(
+	ctx context.Context,
+	client EmailClient,
+	emailCfg config.EmailIngestionConfig,
+	hCfg config.HindsightConfig,
+	cand EmailCandidate,
+) hindsightEmailFetchResult {
+	thread, err := client.GetThreadContent(ctx, emailCfg.UserEmail, cand.ThreadID)
+	if err != nil {
+		slog.WarnContext(ctx, "[hindsight] failed to fetch email thread; will retry next cycle", "thread_id", cand.ThreadID, "error", err)
+		return hindsightEmailFetchResult{Failed: true}
+	}
+	if thread == nil || len(thread.Messages) == 0 {
+		return hindsightEmailFetchResult{Skipped: true}
+	}
+	filterCfg := EmailFilterConfig{
+		BlockedSenderPrefixes:          emailCfg.BlockedSenderPrefixes,
+		BlockedDomains:                 emailCfg.BlockedDomains,
+		ExcludedSentDomains:            emailCfg.ExcludedSentDomains,
+		MaxRecipientsForEntityCreation: emailCfg.MaxRecipientsForEntityCreation,
+	}
+	if cand.IsSent && len(emailCfg.ExcludedSentDomains) > 0 && ShouldDropSentThread(thread, emailCfg.UserEmail, emailCfg.ExcludedSentDomains) {
+		return hindsightEmailFetchResult{Skipped: true}
+	}
+	if !cand.IsSent && shouldDropInboundThread(thread, emailCfg.UserEmail, filterCfg) {
+		return hindsightEmailFetchResult{Skipped: true}
+	}
+
+	fenced := SanitizeAndFenceThread(thread, 0)
+	docID := "email:" + cand.ThreadID
+	keyBase := docID
+	if msgID := strings.TrimSpace(cand.LatestMessageID); msgID != "" {
+		keyBase = docID + ":" + msgID
+	}
+	ts := ""
+	if !cand.LatestDate.IsZero() {
+		ts = cand.LatestDate.UTC().Format(time.RFC3339)
+	}
+	return hindsightEmailFetchResult{
+		RetainReq: HindsightRetainRequest{
+			BaseURL:        hCfg.URL,
+			BankID:         hCfg.BankID,
+			Source:         hindsightSourceEmail,
+			DocumentID:     docID,
+			SendKeyBase:    keyBase,
+			IdempotencyKey: keyBase,
+			Items: []HindsightRetainItem{
+				{
+					Content:    fenced,
+					Context:    fmt.Sprintf("Gmail thread %s: %s", cand.ThreadID, strings.TrimSpace(thread.Subject)),
+					Timestamp:  ts,
+					DocumentID: docID,
+					Tags: []string{
+						"source:" + hindsightSourceEmail,
+						"channel:gmail",
+						"domain:" + hindsightDomainPersonal,
+					},
+				},
+			},
+		},
+	}
+}
+
+func (h *HindsightIngest) runEmailIngest(ctx restate.ObjectContext, snap hindsightIngestConfigSnapshot) error {
+	if !snap.Hindsight.EmailEnabled || h.worker == nil || h.worker.emailClient == nil {
+		return nil
+	}
+	seen, err := restate.Get[map[string]emailIngestedEntry](ctx, hindsightEmailSeenStateKey)
+	if err != nil {
+		return err
+	}
+	if seen == nil {
+		seen = make(map[string]emailIngestedEntry)
+	}
+	emailCfg := snap.Email
+	emailCfg.Enabled = true
+
+	searchRes, err := restatekit.RunInSpan(ctx, "coven.hindsight.search_email", func(stepCtx context.Context, _ restate.RunContext) (emailSearchResult, error) {
+		return fetchEmailCandidates(stepCtx, h.worker.emailClient, emailCfg, seen)
+	}, restate.WithName("hindsight-search-email"))
+	if err != nil {
+		return err
+	}
+	if pruned, ok := pruneEmailWatermarks(seen, searchRes.NowUnix); ok {
+		seen = pruned
+		restate.Set(ctx, hindsightEmailSeenStateKey, seen)
+	}
+
+	for _, cand := range searchRes.Candidates {
+		res, fetchErr := restatekit.RunInSpan(ctx, "coven.hindsight.fetch_email", func(stepCtx context.Context, _ restate.RunContext) (hindsightEmailFetchResult, error) {
+			return fetchHindsightEmailRetain(stepCtx, h.worker.emailClient, searchRes.Config, snap.Hindsight, cand), nil
+		}, restate.WithName("hindsight-fetch-email"))
+		if fetchErr != nil {
+			return fetchErr
+		}
+		if res.Failed {
+			continue
+		}
+		if !res.Skipped && len(res.RetainReq.Items) > 0 {
+			restate.ServiceSend(ctx, hindsightRetainServiceName, "Retain").Send(
+				res.RetainReq,
+				restate.WithIdempotencyKey(hindsightRetainSendKey(res.RetainReq.SendKeyBase, 0)),
+			)
+		}
+		seen[cand.ThreadID] = emailIngestedEntry{
+			LastMessageID:  cand.LatestMessageID,
+			IngestedAtUnix: searchRes.NowUnix,
+		}
+		restate.Set(ctx, hindsightEmailSeenStateKey, seen)
+	}
+	return nil
+}
+
+func (h *HindsightIngest) runCalendarIngest(ctx restate.ObjectContext, snap hindsightIngestConfigSnapshot) error {
+	if !snap.Hindsight.CalendarEnabled || h.worker == nil || h.worker.calendarClient == nil {
+		return nil
+	}
+	seen, err := restate.Get[map[string]int64](ctx, hindsightCalendarSeenStateKey)
+	if err != nil {
+		return err
+	}
+	if seen == nil {
+		seen = make(map[string]int64)
+	}
+	calCfg := snap.Calendar
+	calCfg.Enabled = true
+
+	seenEntries := make(map[string]calendarIngestedEntry, len(seen))
+	for k, ts := range seen {
+		seenEntries[k] = calendarIngestedEntry{IngestedAtUnix: ts}
+	}
+
+	searchRes, err := restatekit.RunInSpan(ctx, "coven.hindsight.search_calendar", func(stepCtx context.Context, _ restate.RunContext) (calendarSearchResult, error) {
+		return fetchCalendarCandidates(stepCtx, h.worker.calendarClient, calCfg, seenEntries), nil
+	}, restate.WithName("hindsight-search-calendar"))
+	if err != nil {
+		return err
+	}
+	if pruned, ok := pruneCalendarWatermarks(seen, searchRes.NowUnix); ok {
+		seen = pruned
+		restate.Set(ctx, hindsightCalendarSeenStateKey, seen)
+	}
+
+	filterCfg := EmailFilterConfig{}
+	for _, cand := range searchRes.Candidates {
+		keep, cleanAttendees := FilterCalendarEvent(cand.Event, searchRes.Config.UserEmail, searchRes.Config.MaxAttendees, filterCfg)
+		if keep {
+			ev := cand.Event
+			ev.Attendees = cleanAttendees
+			fenced := SanitizeAndFenceCalendarEvents([]CalendarEvent{ev}, defaultCalendarMaxDescChars)
+			docID := fmt.Sprintf("calendar:%s:%s", cand.CalendarID, cand.EventKey)
+			retainReq := HindsightRetainRequest{
+				BaseURL:        snap.Hindsight.URL,
+				BankID:         snap.Hindsight.BankID,
+				Source:         hindsightSourceCalendar,
+				DocumentID:     docID,
+				SendKeyBase:    docID,
+				IdempotencyKey: docID,
+				Items: []HindsightRetainItem{
+					{
+						Content:    fenced,
+						Context:    fmt.Sprintf("Google Calendar %s event %s", cand.CalendarID, cand.EventKey),
+						Timestamp:  strings.TrimSpace(ev.Start),
+						DocumentID: docID,
+						Tags: []string{
+							"source:" + hindsightSourceCalendar,
+							"channel:" + cand.CalendarID,
+							"domain:" + hindsightDomainPersonal,
+						},
+					},
+				},
+			}
+			restate.ServiceSend(ctx, hindsightRetainServiceName, "Retain").Send(
+				retainReq,
+				restate.WithIdempotencyKey(hindsightRetainSendKey(docID, 0)),
+			)
+		}
+		seen[cand.EventKey] = searchRes.NowUnix
+		restate.Set(ctx, hindsightCalendarSeenStateKey, seen)
+	}
+	return nil
+}
+
+// Run executes one Gmail + Calendar shadow ingestion cycle into Hindsight and schedules the next run.
+func (h *HindsightIngest) Run(ctx restate.ObjectContext, req HindsightIngestRunRequest) error {
+	_ = restatekit.ContextWithTrace(context.Background(), ctx)
+	stack := config.NormalizeStack(restate.Key(ctx))
+	due, err := restate.Get[int64](ctx, hindsightIngestDueStateKey)
+	if err != nil {
+		return err
+	}
+	if due != req.Due {
+		return nil
+	}
+
+	snap, err := restate.Run(ctx, func(restate.RunContext) (hindsightIngestConfigSnapshot, error) {
+		now := time.Now().UTC()
+		return hindsightIngestConfigSnapshot{
+			Hindsight: h.worker.reloadHindsightConfig(),
+			Email:     h.worker.reloadEmailConfig(),
+			Calendar:  h.worker.reloadCalendarConfig(),
+			NowUnix:   now.Unix(),
+		}, nil
+	}, restate.WithName("load-hindsight-ingest-config"))
+	if err != nil {
+		return err
+	}
+
+	if snap.Hindsight.Enabled && snap.Hindsight.URL != "" && snap.Hindsight.BankID != "" {
+		if err := h.runEmailIngest(ctx, snap); err != nil {
+			return err
+		}
+		if err := h.runCalendarIngest(ctx, snap); err != nil {
+			return err
+		}
+	}
+
+	interval := snap.Hindsight.Interval()
+	sched, err := restate.Run(ctx, func(restate.RunContext) (hindsightSchedule, error) {
+		next := time.Now().UTC().Add(interval)
+		return hindsightSchedule{Delay: interval, Due: next.UnixMilli()}, nil
+	}, restate.WithName("next-hindsight-ingest"))
+	if err != nil {
+		return err
+	}
+	scheduleHindsightIngest(ctx, stack, sched)
+	return nil
+}
+
+// dispatchHindsightExtract forwards thread ingestion to the HindsightThread Virtual Object.
+func dispatchHindsightExtract(ctx context.Context, worker *Worker, targetAgent, threadID string, msgKey ...string) error {
+	cleanIngress := strings.TrimRight(strings.TrimSpace(worker.RestateIngressURL()), "/")
+	ic := ingress.NewClient(cleanIngress, ingress.WithHttpClient(tracing.Client(worker.HTTPClient())))
+	scopedKey := config.ScopedThreadKey(targetAgent, threadID)
+	req := ExtractJobRequest{
+		ThreadID: threadID,
+		Agent:    targetAgent,
+	}
+	var opts []ingress.SendOption
+	if len(msgKey) > 0 && strings.TrimSpace(msgKey[0]) != "" {
+		opts = append(opts, restate.WithIdempotencyKey(fmt.Sprintf("hindsight:extract:%s:%s", scopedKey, strings.TrimSpace(msgKey[0]))))
+	}
+	_, err := ingress.ObjectSend[ExtractJobRequest](ic, hindsightThreadObjectName, url.PathEscape(scopedKey), "Extract").Send(ctx, req, opts...)
+	return err
+}

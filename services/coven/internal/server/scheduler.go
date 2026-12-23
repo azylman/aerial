@@ -54,6 +54,8 @@ type WorkerConfig struct {
 	CalendarClient         CalendarClient
 	CalendarIngestion      config.CalendarIngestionConfig
 	RelationshipExtraction config.RelationshipExtractionConfig
+	HindsightClient        HindsightClient
+	Hindsight              config.HindsightConfig
 	ConfigPath             string
 }
 
@@ -80,6 +82,8 @@ type Worker struct {
 	calendarClient      CalendarClient
 	calendarConfig      *reloadableCalendarConfig
 	relationshipConfig  *reloadableRelationshipConfig
+	hindsightClient     HindsightClient
+	hindsightConfig     *reloadableHindsightConfig
 }
 
 // NewWorker initializes a new background Worker instance.
@@ -123,6 +127,8 @@ func NewWorker(cfg WorkerConfig) *Worker {
 		calendarClient:      cfg.CalendarClient,
 		calendarConfig:      newReloadableCalendarConfig(cfg.ConfigPath, cfg.CalendarIngestion, nil, nil),
 		relationshipConfig:  newReloadableRelationshipConfig(cfg.ConfigPath, cfg.RelationshipExtraction, nil, nil),
+		hindsightClient:     cfg.HindsightClient,
+		hindsightConfig:     newReloadableHindsightConfig(cfg.ConfigPath, cfg.Hindsight, nil, nil),
 	}
 }
 
@@ -164,6 +170,26 @@ func (w *Worker) reloadRelationshipConfig() config.RelationshipExtractionConfig 
 		return normalizeRelationshipConfig(config.RelationshipExtractionConfig{})
 	}
 	return w.relationshipConfig.Reload()
+}
+
+func (w *Worker) reloadHindsightConfig() config.HindsightConfig {
+	if w == nil || w.hindsightConfig == nil {
+		return normalizeHindsightConfig(config.HindsightConfig{})
+	}
+	return w.hindsightConfig.Reload()
+}
+
+func (w *Worker) getHindsightClient(cfg config.HindsightConfig) HindsightClient {
+	if w != nil && w.hindsightClient != nil {
+		return w.hindsightClient
+	}
+	transport := http.DefaultTransport
+	if w != nil && w.httpClient != nil && w.httpClient.Transport != nil {
+		transport = w.httpClient.Transport
+	}
+	// Timeout is enforced per call via context.WithTimeout(stepCtx, cfg.Timeout()) so
+	// hot-reloaded timeout_seconds values take effect without rebuilding transports.
+	return NewHindsightClient(cfg.URL, &http.Client{Transport: transport})
 }
 
 // Stack returns the configured stack namespace, defaulting to config.DefaultStack ("aerial").
@@ -240,6 +266,10 @@ func (w *Worker) armRelationships(ctx context.Context) error {
 	return w.armVirtualObject(ctx, "CovenRelationships", relationshipsArmIdempotencyPrefix+w.Stack(), "coven-relationships")
 }
 
+func (w *Worker) armHindsightIngest(ctx context.Context) error {
+	return w.armVirtualObject(ctx, hindsightIngestObjectName, hindsightIngestArmKeyPrefix+w.Stack(), "coven-hindsight")
+}
+
 func sleepArmRetry(ctx context.Context, backoff *time.Duration, maxBackoff time.Duration) error {
 	timer := time.NewTimer(*backoff)
 	select {
@@ -255,9 +285,10 @@ func sleepArmRetry(ctx context.Context, backoff *time.Duration, maxBackoff time.
 	}
 }
 
-// Start arms the CovenDreamer and CovenRelationships Virtual Objects for this stack and then
-// waits for ctx to end. Extractor-role workers never dream or extract relationships. RunApp
-// refuses to start without a Restate ingress URL, so there is no in-process fallback.
+// Start arms the CovenDreamer, CovenRelationships, and HindsightIngest Virtual Objects for this
+// stack and then waits for ctx to end. Extractor-role workers never dream or ingest.
+// HindsightIngest is armed unconditionally so hot-reloading hindsight.enabled from false to true
+// takes effect on the next interval without restarting; Run skips MCP/Hindsight calls while disabled.
 func (w *Worker) Start(ctx context.Context) error {
 	if w == nil || strings.EqualFold(w.role, "extractor") {
 		<-ctx.Done()
@@ -267,6 +298,9 @@ func (w *Worker) Start(ctx context.Context) error {
 		return err
 	}
 	if err := w.armRelationships(ctx); err != nil {
+		return err
+	}
+	if err := w.armHindsightIngest(ctx); err != nil {
 		return err
 	}
 	<-ctx.Done()
