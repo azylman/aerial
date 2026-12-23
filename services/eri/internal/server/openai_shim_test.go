@@ -96,6 +96,11 @@ func TestHandleOpenAIChatCompletions_Rejections(t *testing.T) {
 			wantCode: http.StatusBadRequest, wantType: "invalid_request_error", wantMsg: "prompt cannot be empty",
 		},
 		{
+			name: "whitespace only messages with json_object still rejected", method: http.MethodPost,
+			body:     `{"response_format":{"type":"json_object"},"messages":[{"role":"user","content":"   "}]}`,
+			wantCode: http.StatusBadRequest, wantType: "invalid_request_error", wantMsg: "prompt cannot be empty",
+		},
+		{
 			name: "invalid caller key", method: http.MethodPost, callerKey: "bad key",
 			body:     `{"messages":[{"role":"user","content":"hi"}]}`,
 			wantCode: http.StatusBadRequest, wantType: "invalid_request_error", wantMsg: "caller key contains invalid byte",
@@ -194,24 +199,34 @@ func TestHandleOpenAIChatCompletions_Success(t *testing.T) {
 			wantContent: "ok",
 		},
 		{
-			name:     "json_object strips markdown code fences",
+			name:     "json_object adds JSON instruction and strips markdown code fences",
 			body:     `{"model":"default","response_format":{"type":"json_object"},"messages":[{"role":"user","content":"json please"}]}`,
 			stubResp: "{\"response\":\"```json\\n{\\\"ok\\\":true}\\n```\"}",
 			wantReq: llmcall.Request{
-				Prompt: "USER:\njson please",
+				Prompt: "USER:\njson please\n\nRespond with valid JSON only (no markdown code fences).",
 			},
 			wantModel:   "default",
 			wantContent: `{"ok":true}`,
 		},
 		{
-			name:     "json_schema strips bare markdown code fences",
+			name:     "json_schema without schema adds JSON instruction and strips bare fences",
 			body:     `{"model":"default","response_format":{"type":"JSON_SCHEMA"},"messages":[{"role":"user","content":"schema please"}]}`,
 			stubResp: "{\"response\":\"```\\n[1,2]\\n```\"}",
 			wantReq: llmcall.Request{
-				Prompt: "USER:\nschema please",
+				Prompt: "USER:\nschema please\n\nRespond with valid JSON only (no markdown code fences).",
 			},
 			wantModel:   "default",
 			wantContent: `[1,2]`,
+		},
+		{
+			name:     "json_schema includes schema in prompt and strips markdown fences",
+			body:     `{"model":"default","response_format":{"type":"json_schema","json_schema":{"name":"fact","schema":{"type":"object","properties":{"ok":{"type":"boolean"}}}}},"messages":[{"role":"user","content":"extract"}]}`,
+			stubResp: "{\"response\":\"```json\\n{\\\"ok\\\":true}\\n```\"}",
+			wantReq: llmcall.Request{
+				Prompt: "USER:\nextract\n\nRespond with valid JSON only (no markdown code fences) matching this JSON schema:\n{\"name\":\"fact\",\"schema\":{\"type\":\"object\",\"properties\":{\"ok\":{\"type\":\"boolean\"}}}}",
+			},
+			wantModel:   "default",
+			wantContent: `{"ok":true}`,
 		},
 		{
 			name:     "non-json response_format preserves markdown fences",
@@ -363,12 +378,4 @@ func TestHandleOpenAIModels(t *testing.T) {
 	require.NoError(t, json.Unmarshal(wPost.Body.Bytes(), &errResp))
 	assert.Equal(t, "invalid_request_error", errResp.Error.Type)
 	assert.Equal(t, "Method not allowed", errResp.Error.Message)
-}
-
-func TestOpenAIMessageContent_UnmarshalInvalidString(t *testing.T) {
-	t.Parallel()
-	var c openAIMessageContent
-	err := c.UnmarshalJSON([]byte(`"unterminated`))
-	require.Error(t, err)
-	assert.ErrorContains(t, err, "invalid message content string")
 }

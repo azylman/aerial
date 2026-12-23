@@ -557,6 +557,7 @@ func TestNormalizeRoute(t *testing.T) {
 		{"/tasks/456", "/tasks"},
 		{"/internal/llm", "/internal/llm"},
 		{"/internal/v1/chat/completions", "/internal/v1/chat/completions"},
+		{"/internal/v1/models", "/internal/v1/models"},
 		{"/internal/discord/message", "/internal/discord/message"},
 		{"/internal/discord/interaction", "/internal/discord/interaction"},
 		{"/schedules", "unmatched"},

@@ -51,11 +51,9 @@ func (c *openAIMessageContent) UnmarshalJSON(data []byte) error {
 	}
 	if strings.HasPrefix(trimmed, `"`) {
 		var s string
-		if err := json.Unmarshal(data, &s); err != nil {
-			return oops.In(errDomain).Wrapf(err, "invalid message content string")
-		}
+		err := json.Unmarshal(data, &s)
 		*c = openAIMessageContent(s)
-		return nil
+		return oops.In(errDomain).Wrapf(err, "invalid message content string")
 	}
 	if strings.HasPrefix(trimmed, "[") {
 		var parts []openAIContentPart
@@ -83,7 +81,8 @@ type openAIChatMessage struct {
 }
 
 type openAIResponseFormat struct {
-	Type string `json:"type"`
+	Type       string          `json:"type"`
+	JSONSchema json.RawMessage `json:"json_schema,omitempty"`
 }
 
 type openAIChatCompletionRequest struct {
@@ -210,6 +209,19 @@ func renderOpenAIMessages(messages []openAIChatMessage) string {
 	return strings.Join(blocks, "\n\n")
 }
 
+func renderOpenAIPrompt(messages []openAIChatMessage, rf *openAIResponseFormat) string {
+	prompt := renderOpenAIMessages(messages)
+	if prompt == "" || !requestsJSONFormat(rf) {
+		return prompt
+	}
+	if strings.EqualFold(strings.TrimSpace(rf.Type), "json_schema") {
+		if schema := strings.TrimSpace(string(rf.JSONSchema)); schema != "" && schema != openAIJSONNull {
+			return prompt + "\n\nRespond with valid JSON only (no markdown code fences) matching this JSON schema:\n" + schema
+		}
+	}
+	return prompt + "\n\nRespond with valid JSON only (no markdown code fences)."
+}
+
 func stripMarkdownCodeFences(s string) string {
 	trimmed := strings.TrimSpace(s)
 	if !strings.HasPrefix(trimmed, "```") {
@@ -295,7 +307,7 @@ func handleOpenAIChatCompletions(client *restateclient.RestateIngressClient) htt
 		}
 		reqModel, respModel := normalizeOpenAIModel(body.Model)
 		llmReq := llmcall.Request{
-			Prompt:    renderOpenAIMessages(body.Messages),
+			Prompt:    renderOpenAIPrompt(body.Messages, body.ResponseFormat),
 			Model:     reqModel,
 			CallerKey: strings.TrimSpace(r.Header.Get("Idempotency-Key")),
 		}

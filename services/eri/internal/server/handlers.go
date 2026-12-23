@@ -602,7 +602,7 @@ func (rec *statusRecorder) Flush() {
 func normalizeRoute(path string) string {
 	switch {
 	case path == "/prompt", path == "/metrics", path == "/internal/llm",
-		path == "/internal/v1/chat/completions",
+		path == "/internal/v1/chat/completions", path == "/internal/v1/models",
 		path == "/discord/message",
 		path == "/internal/discord/message", path == "/internal/discord/interaction",
 		path == env.ApprovalsMCPPath:
