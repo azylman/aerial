@@ -1424,3 +1424,47 @@ func TestGitHubAppConfigFields(t *testing.T) {
 	assert.Equal(t, "dummy-test-app-private-key-material", cloned.GitHubAppPrivateKey)
 	assert.Contains(t, collectCoreTokens(cloned), "dummy-test-app-private-key-material")
 }
+
+func TestHindsightConfig_UnmarshalCloneAndRouting(t *testing.T) {
+	t.Parallel()
+	p := writeTempYAML(t, "hindsight:\n  url: \"  http://hindsight.memory.svc:8888///  \"\n  shadow_recall: true\n  bank_id: \"  aerial-default  \"\n  engineering_bank_id: \"  aerial-eng  \"\n  engineering_channel_ids: [\"  111222333  \", \"\", \"   \", \"444555666\", \"111222333\"]\n  timeout_seconds: 0\nchannels:\n  default:\n    mode: \"threads\"\n")
+	cfg, err := LoadConfigFromLookup(mapLookup(nil), p)
+	require.NoError(t, err)
+	got := cfg.Current().Hindsight
+	assert.Equal(t, "http://hindsight.memory.svc:8888", got.URL)
+	assert.True(t, got.ShadowRecall)
+	assert.Equal(t, "aerial-default", got.BankID)
+	assert.Equal(t, "aerial-eng", got.EngineeringBankID)
+	assert.Equal(t, []string{"111222333", "444555666"}, got.EngineeringChannelIDs)
+	assert.Equal(t, DefaultHindsightTimeoutSeconds, got.TimeoutSeconds)
+	assert.Equal(t, 5*time.Second, got.GetTimeout())
+
+	cloned := cloneConfigData(cfg.Current())
+	cloned.Hindsight.EngineeringChannelIDs[0] = "mutated"
+	assert.Equal(t, "111222333", cfg.Current().Hindsight.EngineeringChannelIDs[0])
+
+	def := DefaultConfigData().Hindsight
+	assert.Equal(t, DefaultHindsightTimeoutSeconds, def.TimeoutSeconds)
+	assert.False(t, def.ShadowRecall)
+	assert.Empty(t, def.URL)
+
+	base := HindsightConfig{BankID: "default-bank", EngineeringBankID: "eng-bank", EngineeringChannelIDs: []string{"100", "200"}}
+	tests := []struct {
+		name, parentID, threadID, wantBank string
+		cfg                                HindsightConfig
+		wantTimeout                        time.Duration
+	}{
+		{name: "matches parent channel ID", cfg: base, parentID: "100", threadID: "999", wantBank: "eng-bank", wantTimeout: 5 * time.Second},
+		{name: "matches thread ID", cfg: base, parentID: "555", threadID: "200", wantBank: "eng-bank", wantTimeout: 5 * time.Second},
+		{name: "falls back to default bank", cfg: base, parentID: "555", threadID: "666", wantBank: "default-bank", wantTimeout: 5 * time.Second},
+		{name: "empty eng bank falls back and negative timeout defaults", cfg: HindsightConfig{BankID: "default-bank", EngineeringChannelIDs: []string{"100"}, TimeoutSeconds: -3}, parentID: "100", wantBank: "default-bank", wantTimeout: 5 * time.Second},
+		{name: "explicit positive timeout and trimmed IDs", cfg: HindsightConfig{BankID: "  default-bank  ", EngineeringBankID: "  eng-bank  ", EngineeringChannelIDs: []string{"  100  ", ""}, TimeoutSeconds: 12}, parentID: " 100 ", wantBank: "eng-bank", wantTimeout: 12 * time.Second},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.wantBank, tc.cfg.ResolveBankID(tc.parentID, tc.threadID))
+			assert.Equal(t, tc.wantTimeout, tc.cfg.GetTimeout())
+		})
+	}
+}
