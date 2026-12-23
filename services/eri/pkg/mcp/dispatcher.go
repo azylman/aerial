@@ -1,14 +1,17 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/samber/oops"
 	"golang.org/x/sync/errgroup"
 
@@ -33,6 +36,7 @@ type serverEntry struct {
 type DefaultDispatcher struct {
 	servers      []serverEntry
 	toolRoutes   map[string]*mcpclient.Client
+	toolDescs    map[string]*sdkmcp.Tool
 	allowedTools map[string]struct{}
 	mu           sync.RWMutex
 }
@@ -74,6 +78,7 @@ func NewDispatcher(servers []ServerConfig, client *http.Client, allowedTools ...
 	return &DefaultDispatcher{
 		servers:      entries,
 		toolRoutes:   make(map[string]*mcpclient.Client),
+		toolDescs:    make(map[string]*sdkmcp.Tool),
 		allowedTools: allowed,
 	}
 }
@@ -102,6 +107,7 @@ func (d *DefaultDispatcher) Prime(ctx context.Context) error {
 			for _, tool := range tools {
 				if tool != nil && tool.Name != "" && d.isAllowed(tool.Name) {
 					d.toolRoutes[tool.Name] = srv.client
+					d.toolDescs[tool.Name] = tool
 				}
 			}
 			d.mu.Unlock()
@@ -109,6 +115,37 @@ func (d *DefaultDispatcher) Prime(ctx context.Context) error {
 		})
 	}
 	return g.Wait()
+}
+
+// ListTools returns discovered allowed MCP tool descriptors sorted deterministically
+// by name, calling Prime if no tools have been cached yet.
+func (d *DefaultDispatcher) ListTools(ctx context.Context) ([]*sdkmcp.Tool, error) {
+	d.mu.RLock()
+	empty := len(d.toolDescs) == 0
+	d.mu.RUnlock()
+
+	if empty {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if err := d.Prime(ctx); err != nil {
+			return nil, err
+		}
+	}
+
+	d.mu.RLock()
+	tools := make([]*sdkmcp.Tool, 0, len(d.toolDescs))
+	for _, tool := range d.toolDescs {
+		if tool != nil && d.isAllowed(tool.Name) {
+			tools = append(tools, tool)
+		}
+	}
+	d.mu.RUnlock()
+
+	slices.SortFunc(tools, func(a, b *sdkmcp.Tool) int {
+		return cmp.Compare(a.Name, b.Name)
+	})
+	return tools, nil
 }
 
 // Execute invokes the named tool on the MCP server that provides it, performing
@@ -145,6 +182,7 @@ func (d *DefaultDispatcher) discoverTool(ctx context.Context, name string) *mcpc
 				continue
 			}
 			d.toolRoutes[tool.Name] = srv.client
+			d.toolDescs[tool.Name] = tool
 			if tool.Name == name {
 				matched = srv.client
 			}

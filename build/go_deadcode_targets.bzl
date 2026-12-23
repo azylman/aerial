@@ -162,6 +162,8 @@ GO_DEADCODE_TARGETS = [
     "//services/eri/pkg/db:db_test",
     "//services/eri/pkg/delivery:delivery",
     "//services/eri/pkg/delivery:delivery_test",
+    "//services/eri/pkg/directvoice:directvoice",
+    "//services/eri/pkg/directvoice:directvoice_test",
     "//services/eri/pkg/discord:discord",
     "//services/eri/pkg/discord:discord_test",
     "//services/eri/pkg/egressscan:egressscan",

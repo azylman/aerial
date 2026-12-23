@@ -54,6 +54,7 @@ const (
 	EngineClaude = "claude"
 	EngineCodex  = "codex"
 	EngineMuse   = "muse"
+	EngineDirect = "direct"
 )
 
 var ConfigSearchPaths = []string{
@@ -246,6 +247,7 @@ func cloneToolProfilesMap(src map[string]ToolProfileConfig) map[string]ToolProfi
 type VoiceConfig struct {
 	Engine           string                `yaml:"engine,omitempty"            json:"engine,omitempty"`
 	Model            string                `yaml:"model,omitempty"             json:"model,omitempty"`
+	ThinkingLevel    string                `yaml:"thinking_level,omitempty"    json:"thinking_level,omitempty"`
 	PrewarmedTargets []string              `yaml:"prewarmed_targets,omitempty" json:"prewarmed_targets,omitempty"`
 	AllowedTools     []string              `yaml:"allowed_tools,omitempty"     json:"allowed_tools,omitempty"`
 	AmbientContext   *AmbientContextConfig `yaml:"ambient_context,omitempty"   json:"ambient_context,omitempty"`
@@ -682,6 +684,7 @@ func (c *ConfigData) UnmarshalYAML(value *yaml.Node) error {
 	c.Channels = raw.Channels
 	c.Voice = raw.Voice
 	c.Voice.Engine = strings.TrimSpace(raw.Voice.Engine)
+	c.Voice.ThinkingLevel = strings.ToLower(strings.TrimSpace(raw.Voice.ThinkingLevel))
 	c.Voice.PrewarmedTargets = normalizePrewarmedTargets(raw.Voice.PrewarmedTargets)
 	c.DatabaseURL = raw.DatabaseURL
 	c.Port = raw.Port
@@ -860,6 +863,7 @@ func cloneConfigData(src *ConfigData) *ConfigData {
 	dst.Voice = VoiceConfig{
 		Engine:           src.Voice.Engine,
 		Model:            src.Voice.Model,
+		ThinkingLevel:    src.Voice.ThinkingLevel,
 		PrewarmedTargets: cloneStringSlice(src.Voice.PrewarmedTargets),
 		AllowedTools:     cloneStringSlice(src.Voice.AllowedTools),
 	}
@@ -1028,11 +1032,26 @@ func (c *ConfigData) VoiceEngine() string {
 		return EngineCodex
 	case EngineMuse:
 		return EngineMuse
+	case EngineDirect:
+		return EngineDirect
 	case EngineAgy:
 		return EngineAgy
 	default:
 		return EngineAgy
 	}
+}
+
+// VoiceThinkingLevel returns the configured voice thinking level normalized to lowercase,
+// defaulting to "minimal" when unset.
+func (c *ConfigData) VoiceThinkingLevel() string {
+	if c == nil {
+		return "minimal"
+	}
+	level := strings.ToLower(strings.TrimSpace(c.Voice.ThinkingLevel))
+	if level == "" {
+		return "minimal"
+	}
+	return level
 }
 
 // VoiceAmbientContext returns a deep copy of the configured voice ambient context, or nil if unset.

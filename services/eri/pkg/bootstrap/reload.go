@@ -240,6 +240,8 @@ func computeDaemonReloadFingerprint(cfg *config.Config) string {
 	b.WriteString(cur.Voice.Engine)
 	b.WriteString("\nvoice.model:")
 	b.WriteString(cur.Voice.Model)
+	b.WriteString("\nvoice.thinkingLevel:")
+	b.WriteString(cur.VoiceThinkingLevel())
 	b.WriteString("\nvoice.prewarmedTargets:")
 	b.WriteString(strings.Join(cur.Voice.PrewarmedTargets, ","))
 	b.WriteString("\nvoiceAllowedTools:")
