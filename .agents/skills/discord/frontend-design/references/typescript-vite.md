@@ -86,63 +86,45 @@ const READY_VIEW: BootState = Object.freeze({ status: 'ready' } as const);
 ```
 
 - **Effect-Safe `AbortController`**: Drive fetches from stable triggers (`requestNonce`, `enabled`, route params)—**never** put `view.status` in the dependency array of a `useEffect` whose cleanup calls `controller.abort()`. Setting `status: 'loading'` immediately runs cleanup, aborts its own request, and stalls in `'loading'`.
+- **Explicit Domain Empty Copy**: When a fetched collection resolves with `length === 0`, render visible negative domain wording inside the widget (e.g., `"No events scheduled today"`, `"No photos available"`, `"No matching records"`)—never a blank box, `"0"`, `"—"`, or vague labels like `"All clear"`.
 
-## 4. Async Hygiene & Two-Tier Code Splitting
+## 4. Async Hygiene & Interaction-Gated Code Splitting
 
 - **Parallel Active Fetches**: Load independent active-view resources with `Promise.all` / `Promise.allSettled` (never sequential `await` chains).
 - **Route-Scoped Lazy Data Loading**: Defer heavy secondary-pane datasets (large galleries, tables, logs, topologies) until activation and cache across switches; use lightweight count/summary queries (`?limit=0`) for shell badges.
 - **Lazy State Initializers & Direct Imports**: Use `useState(() => readSavedFilter())` for expensive reads; import concrete modules (`./metrics/format`) over wide barrel `index.ts` files.
-- **Two-Tier Splitting Pattern**:
-  - **Tier 1 (Adjacent/offscreen pager panes)**: Hydrate only the active pane on cold boot. Warm adjacent panes **post-load** via `requestIdleCallback` (with a `setTimeout` fallback, cancelled on unmount), keeping inactive panes `inert`, `aria-hidden`, and `visibility: hidden` while idle and gating heavy data fetches on `isActive`. Swiping lands immediately with zero `<Suspense>` or cold-mount flash.
-  - **Tier 2 (Rarely-opened modals, editors & drawers)**: Gate `React.lazy(() => import(...))` + `<Suspense>` strictly on `isOpen` so deferred `.js` chunks load only when clicked. Never statically import runtime values from a lazy target into the entry bundle (use `import type` or shared `.ts` helpers), and never preload Tier 2 chunks at mount.
+- **Interaction-Gated Splitting Pattern**:
+  - Wrap **both** secondary routes/pager panes **and** modals/editors/drawers in `React.lazy(() => import(...))` + `<Suspense>` gated strictly on user activation (`isSecondaryActive || hasVisited` for panes; `isOpen` for overlays).
+  - **Never** mount a `React.lazy` component unconditionally inside an offscreen pane, and **never** preload or idle-warm lazy chunks on mount or via `requestIdleCallback` / `setTimeout` after `load`—cold boot must fetch only the entry JS bundle (`1` JS chunk) and zero secondary-route data.
+  - Never statically import runtime values from a lazy target into the entry bundle (use `import type` or shared `.ts` helpers).
 
 ```tsx
-const AdjacentPane = lazy(() => import('./AdjacentPane')); // Tier 1: warmed post-load
-const SettingsModal = lazy(() => import('./SettingsModal')); // Tier 2: loaded on open only
+const SecondaryPane = lazy(() => import('./SecondaryPane')); // Deferred until first visit
+const SettingsModal = lazy(() => import('./SettingsModal')); // Deferred until opened
 
-function useIdleWarm(enabled: boolean): boolean {
-  const [warmed, setWarmed] = useState(false);
-  useEffect(() => {
-    if (!enabled || warmed) return;
-    let idleId: number | undefined;
-    let timerId: ReturnType<typeof setTimeout> | undefined;
-    const warm = () => setWarmed(true);
-    const schedule = () => {
-      if ('requestIdleCallback' in window) {
-        idleId = window.requestIdleCallback(warm, { timeout: 1500 });
-      } else {
-        timerId = setTimeout(warm, 200);
-      }
-    };
-    if (document.readyState === 'complete') schedule();
-    else window.addEventListener('load', schedule, { once: true });
-    return () => {
-      window.removeEventListener('load', schedule);
-      if (idleId !== undefined && 'cancelIdleCallback' in window) window.cancelIdleCallback(idleId);
-      if (timerId !== undefined) clearTimeout(timerId);
-    };
-  }, [enabled, warmed]);
-  return warmed;
-}
-
-// Tier 1 pager slot: warms after initial load; heavy fetch stays gated on isActive
-<section className="pager-pane" inert={!isSecondaryActive} aria-hidden={!isSecondaryActive}>
-  {isSecondaryActive || idleWarmed ? (
-    <Suspense fallback={<PanelSkeleton />}>
-      <AdjacentPane isActive={isSecondaryActive} />
+// Secondary pager slot: mounts & fetches its JS chunk only after activation
+<section
+  className="pager-pane"
+  inert={!isSecondaryActive}
+  aria-hidden={!isSecondaryActive}
+  data-offscreen-idle={!isSecondaryActive && settledIndex === activeIndex ? 'true' : undefined}
+>
+  {isSecondaryActive || hasVisitedSecondary ? (
+    <Suspense fallback={null}>
+      <SecondaryPane isActive={isSecondaryActive} />
     </Suspense>
   ) : null}
 </section>
 
-// Tier 2 overlay: never mounts or fetches JS chunk until opened
+// Overlay/editor: never mounts or fetches JS chunk until opened
 {isSettingsOpen ? (
-  <Suspense fallback={<PanelSkeleton />}>
+  <Suspense fallback={null}>
     <SettingsModal onClose={() => setIsSettingsOpen(false)} />
   </Suspense>
 ) : null}
 ```
 
-Verify over HTTP (via `performance.getEntriesByType('resource')` / network logs): zero heavy secondary-route **data** fetches on cold boot, immediate Tier 1 pane paint on swipe after idle warming, and at least one new deferred `.js` chunk fetched only when opening a Tier 2 modal/editor/drawer.
+Verify over HTTP (via `performance.getEntriesByType('resource')` / network logs): cold boot loads **only** the entry `.js` chunk with zero heavy secondary-route data fetches, and navigating to the secondary pane and opening a modal/editor each fetch new deferred `.js` chunk(s).
 
 ## 5. Vite Client Env & Secret Safety
 
@@ -288,7 +270,61 @@ function buildCompoundEdgePaths(edges: readonly GraphEdge[], nodesById: Readonly
 
 ## 9. Multi-Pane Swipe Pagers: Zero-Reflow Drag & Gesture Hygiene
 
-- **Viewport-Scoped Listeners & Native Nav**: Keep `<header>` and screen nav buttons outside the swipe container in normal flex flow. Use native `<button type="button" aria-current={isActive ? 'page' : undefined}>` inside `<nav>` (not `role="tab"`).
-- **Zero-Reflow rAF Drag & Release Cleanup**: Cache `viewportRef.current.clientWidth` **once** on start. Update `trackRef.current.style.transform` (`translate3d(${offsetPx}px, 0, 0)`) in one coalesced `requestAnimationFrame` callback during moves (no per-move `setState` or layout reads). On release/cancel (`pointerup`/`touchend`/`pointercancel`/`touchcancel`), call `cancelAnimationFrame` and immediately restore/clear inline `style.transform` (essential on snap-back to unchanged index). Commit `onActiveChange(nextIndex)` once and animate snap via CSS `transition-property: transform`. Set `contain: layout style;` on each `flex: 0 0 100%` pane.
-- **Active-Source Pointer/Touch Deduplication**: Track active source in a ref (`'pointer' | 'touch' | null`) claimed by whichever start fires first, cleared on end/cancel (with a short post-`touchend` guard against compatibility mouse events). Never ignore `pointerType === 'touch'`, never abort `pointermove` on `e.buttons === 0`, defer `setPointerCapture` past ~10–12px, and wrap `setPointerCapture`/`releasePointerCapture` in `try { ... } catch {}`. Commit threshold: ~50–60px or ~15% viewport width.
-- **Pane Isolation, Media & Modals**: Clear `inert`, `aria-hidden`, and `visibility: hidden` immediately on activation; apply idle `visibility: hidden` only to inactive panes post-transition (cleared fallback timeout, immediate settle under reduced motion). In gallery panes, render above-the-fold thumbnails eagerly (`loading={index < 8 ? 'eager' : 'lazy'}`) and avoid `content-visibility: auto` on cards holding lazy images inside transformed panes. Render modals/lightboxes outside the track via `<dialog>.showModal()` or `createPortal(..., document.body)`, capturing the trigger before setting `inert` on the app shell.
+- **Layout & CSS**: `<header>` + `<nav>` (`<button type="button" aria-current={isActive ? 'page' : undefined}>`, not `role="tab"`) sit outside `<main className="pager-viewport">` (`touch-action: pan-y`). Track: `width: 100%; display: flex; transition-property: transform;` (`.pager-track[data-dragging="true"] { transition: none; }` and `.pager-track[data-dragging="true"] .pager-pane { visibility: visible; }`). Panes: `flex: 0 0 100%; width: 100%; height: 100%; contain: layout style;`.
+- **Zero-Reflow rAF Drag & Synthetic-Event Safety**: Cache `clientWidth` once on start; update `trackRef.current.style.transform` in one coalesced `requestAnimationFrame` (**0** per-move `setState`/layout reads). Active-source dedup (`'pointer' | 'touch' | null` + ~400ms post-`touchend` mouse guard): **never** gate on `e.isPrimary`, ignore `pointerType === 'touch'`, abort on `e.buttons === 0`, `preventDefault()` on `pointerdown`, or read `e.touches[0]` on `touchend`. Attach cleanup-paired `window` move/up/cancel fallback listeners for pointer drags alongside `try/catch` `setPointerCapture` past ~12px:
+
+```tsx
+interface DragState {
+  source: 'pointer' | 'touch'; pointerId: number | null;
+  startX: number; startY: number; lastX: number; width: number;
+  axis: 'pending' | 'x' | 'y'; captured: boolean;
+}
+// Start (onPointerDown / onTouchStart on <main className="pager-viewport">):
+// Reject only if dragRef.current !== null, mouse within 400ms of touchend, or (mouse && button !== 0).
+// Never check !e.isPrimary, ignore pointerType === 'touch', or call e.preventDefault().
+// Read clientWidth once; for pointer drags attach window pointermove/pointerup/pointercancel.
+function handleMove(x: number, y: number, el: HTMLElement | null) {
+  const drag = dragRef.current;
+  if (!drag) return;
+  const dx = x - drag.startX, dy = y - drag.startY;
+  drag.lastX = x;
+  if (drag.axis === 'pending') {
+    if (Math.hypot(dx, dy) < 10) return;
+    drag.axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
+    if (drag.axis === 'y') { finishDrag(false); return; }
+    if (trackRef.current) trackRef.current.dataset.dragging = 'true';
+    if (drag.source === 'pointer' && drag.pointerId !== null && !drag.captured && el) {
+      drag.captured = true;
+      try { el.setPointerCapture(drag.pointerId); } catch {}
+    }
+  }
+  if (drag.axis !== 'x' || rafRef.current !== null) return;
+  rafRef.current = requestAnimationFrame(() => {
+    rafRef.current = null;
+    const d = dragRef.current, track = trackRef.current;
+    if (!d || !track) return;
+    track.style.transform = `translate3d(${-activeIndexRef.current * d.width + (d.lastX - d.startX)}px, 0, 0)`;
+  });
+}
+// Release/cancel (touchend passes e.changedTouches[0]?.clientX ?? drag.lastX):
+function finishDrag(commit: boolean, endX?: number) {
+  const drag = dragRef.current;
+  dragRef.current = null;
+  if (rafRef.current !== null) { cancelAnimationFrame(rafRef.current); rafRef.current = null; }
+  detachWindowPointerListeners();
+  let nextIndex = activeIndexRef.current;
+  if (drag && commit && drag.axis === 'x') {
+    const dx = (endX ?? drag.lastX) - drag.startX;
+    const threshold = Math.min(60, Math.round(drag.width * 0.15));
+    if (dx < -threshold && nextIndex < pageCount - 1) nextIndex += 1;
+    else if (dx > threshold && nextIndex > 0) nextIndex -= 1;
+  }
+  if (trackRef.current) {
+    delete trackRef.current.dataset.dragging;
+    trackRef.current.style.transform = `translate3d(${-nextIndex * 100}%, 0, 0)`;
+  }
+  if (nextIndex !== activeIndexRef.current) onActiveChange(nextIndex);
+}
+```
+
+- **Pane Isolation, Media Framing & Modals**: Keep active pane synchronously free of `inert`/`aria-hidden`/`visibility: hidden`; apply idle `visibility: hidden` only to inactive panes post-transition (`e.target === e.currentTarget && e.propertyName === 'transform'`; cancel settle timer on change; immediate settle under reduced motion). Size gallery cards with fixed `aspect-ratio` + `width: 100%; height: 100%; object-fit: cover; contain: layout style;` (**0** decode reflows), set `loading={index < 8 ? 'eager' : 'lazy'}` + `decoding="async"`, and avoid `content-visibility: auto` on lazy-image cards in transformed panes. Render modals/lightboxes outside the track via `<dialog>.showModal()` or `createPortal(..., document.body)`, capturing the trigger before setting `inert` on the app shell.
