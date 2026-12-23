@@ -4,6 +4,8 @@ Strict TypeScript, runtime boundary validation, and Vite bundle discipline for R
 
 ## 1. Strict `tsconfig.json` Compiler Baseline
 
+Place these strict flags directly in the root `tsconfig.json` `compilerOptions`:
+
 ```json
 {
   "compilerOptions": {
@@ -74,7 +76,7 @@ const READY_VIEW: BootState = Object.freeze({ status: 'ready' } as const);
 ## 4. Async Waterfall & Bundle Hygiene
 
 - **Parallel Initial Fetches**: Fetch independent resources for the active view concurrently with `Promise.all` or `Promise.allSettled` instead of sequential `await` chains.
-- **Route-Scoped Lazy Data Loading**: Do not eagerly download heavy secondary-tab datasets (large tables, logs, full graph topologies) at root mount when landing on the initial route. Fetch each heavy dataset when its tab or route activates (caching successful responses across tab switches). When persistent navigation chrome needs a badge count for an unvisited tab, issue only a lightweight metadata/count query (e.g., a summary endpoint or zero-item limit query such as `?limit=0`, degrading gracefully on error) in parallel with the active view's fetch.
+- **Route-Scoped Lazy Data Loading**: Do not eagerly download heavy secondary-tab datasets (large tables, logs, full graph topologies) at root mount when landing on the initial route. Fetch each heavy dataset when its tab or route activates (caching successful responses across tab switches). When persistent navigation chrome needs a badge count for an unvisited tab, derive it from the active summary/overview response or an API-documented lightweight count endpoint — never fire heavy endpoints or invent undocumented query parameters (such as `?limit=0`) on cold boot; omit the badge until the tab loads if no lightweight source exists.
 - **Lazy State Initializers**: Pass a function to `useState(() => readSavedFilter())` for expensive computations or `localStorage` reads so they run once on mount.
 - **Direct Concrete Imports**: Import from concrete modules (`./metrics/format`) rather than wide barrel `index.ts` re-exports to keep tree-shaking and HMR fast.
 - **Code Splitting**: Lazy-load heavy secondary views, charts, or inspectors with `React.lazy` + `<Suspense>`:
@@ -158,7 +160,7 @@ export function useMinuteClock(format: (now: Date) => string): string {
 
 ### Fixed-Height Row Windowing
 
-For tables/feeds with hundreds or thousands of records, mount only the visible slice + overscan (do not mount every row relying on `content-visibility: auto` alone):
+For large tables/feeds, mount only the visible slice + overscan inside a **height-bounded** scroll container (`flex: 1; min-height: 0; overflow-y: auto` inside a viewport-sized shell, or explicit `height`/`max-height`):
 
 ```ts
 export function computeRowWindow(
@@ -166,34 +168,51 @@ export function computeRowWindow(
   scrollTop: number,
   viewportHeight: number,
   rowHeight: number,
-  overscan = 8,
+  overscan = 6,
 ) {
   const height = viewportHeight > 0 ? viewportHeight : rowHeight * 15;
   const start = Math.max(0, Math.floor(scrollTop / rowHeight) - overscan);
-  const end = Math.min(total, start + Math.ceil(height / rowHeight) + overscan * 2);
+  const end = Math.min(total, Math.ceil((scrollTop + height) / rowHeight) + overscan);
   return { start, end, topSpacerPx: start * rowHeight, bottomSpacerPx: Math.max(0, total - end) * rowHeight };
 }
 ```
 
-Track viewport height via `ResizeObserver` (non-zero fallback preserves headless/jsdom rendering), coalesce scroll reads via `requestAnimationFrame`, reset `scrollTop = 0` on filter changes, and set `aria-rowcount` / `aria-rowindex`.
+Attach `ResizeObserver` via a **callback ref** (`useState<HTMLElement | null>(null)`) so it attaches even after `loading`/`error` early returns (non-zero fallback preserves headless/jsdom rendering). Coalesce scroll reads via rAF, reset `scrollEl.scrollTop = 0` and scroll state on filter/sort changes, pair search input with `useDeferredValue`, lock column widths with single-line ellipsis cells, set `aria-rowcount`/`aria-rowindex`, and mark non-zero spacer rows `aria-hidden="true"` (or use a `translateY`-positioned track).
 
-### Interactive SVG Graphs (Zoom-LOD & Connected-Edge Highlighting)
+### Interactive SVG Graphs (Callback Refs, Culling, Zoom-LOD & Highlighting)
 
-- Transform one `<g transform={`translate(${cam.x} ${cam.y}) scale(${cam.k})`}>`, attach `{ passive: false }` `wheel` zoom in a cleanup-paired `useEffect`, and defer pan pointer capture past a small drag threshold so node clicks select reliably.
-- Cull offscreen elements and **unmount** edge `<text>` labels from JSX when zoomed out or offscreen (never leave hundreds mounted with `opacity: 0` or `display: none`); render labels only at legible zoom within the viewport or for incident edges of the selected node.
-- Stop click propagation on nodes, set `pointer-events: none` on decorative edge labels/markers, and render incident edges in a foreground `<g>` layer with distinct accent `stroke`, thicker `strokeWidth`, full opacity, and `data-highlighted="true"`:
+- Size `<svg width="100%" height="100%">` without a mismatched `viewBox`, transform one `<g transform={`translate(${cam.x} ${cam.y}) scale(${cam.k})`}>`, and attach `{ passive: false }` `wheel` zoom + `ResizeObserver` via a **callback ref** (`useState<SVGSVGElement | null>(null)`). Cache SVG bounds from `ResizeObserver`, coalesce pan/zoom via rAF, and precompute layout/paths once per dataset.
+- Defer pan `setPointerCapture` past a small drag threshold and suppress trailing canvas `onClick` after drags so panning never clears node selection. Stop node click propagation, keep nodes keyboard-activatable (`tabIndex={0}`, `role="button"`, `Enter`/`Space`), set `pointer-events: none` on decorative edge labels/markers, and keep side inspection drawers non-inert.
+- Cull offscreen nodes/edges in world space (non-zero fallback + edge AABB intersection) and **unmount** dense edge `<text>` labels when zoomed out or offscreen (never CSS-hide with `opacity: 0`/`display: none`):
+
+```ts
+export function computeWorldViewport(
+  cam: { x: number; y: number; k: number },
+  size: { width: number; height: number },
+  pad = 80,
+) {
+  const w = size.width > 0 ? size.width : 1200;
+  const h = size.height > 0 ? size.height : 720;
+  return {
+    minX: (-cam.x - pad) / cam.k,
+    maxX: (w - cam.x + pad) / cam.k,
+    minY: (-cam.y - pad) / cam.k,
+    maxY: (h - cam.y + pad) / cam.k,
+  };
+}
+```
 
 ```tsx
 <g className="edges-base">
   {visibleUnselectedEdges.map((e) => (
-    <path key={e.id} d={edgePath(e)} className={selectedNodeId ? 'edge-dimmed' : 'edge-default'} />
+    <path key={e.id} d={e.path} className={selectedNodeId ? 'edge-dimmed' : 'edge-default'} />
   ))}
 </g>
-{selectedNodeId && (
+{selectedNodeId ? (
   <g className="edges-highlighted">
     {incidentEdges.map((e) => (
-      <path key={e.id} d={edgePath(e)} data-highlighted="true" className="edge-highlighted" />
+      <path key={e.id} d={e.path} data-highlighted="true" className="edge-highlighted" />
     ))}
   </g>
-)}
+) : null}
 ```
