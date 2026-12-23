@@ -912,6 +912,57 @@ func TestSQLStore_GetConversationSeedRowID(t *testing.T) {
 	}
 }
 
+func TestSQLStore_GetOldestInFlightMessageRowID(t *testing.T) {
+	t.Parallel()
+	fixture := []convSeedRow{
+		{msg: ConversationMessage{ID: "i1", RowID: 5, ThreadID: "th-1", Content: "below cursor pending"}, status: "PENDING", age: 5 * time.Minute},
+		{msg: ConversationMessage{ID: "i2", RowID: 10, ThreadID: "th-1", Content: "stale pending"}, status: "PENDING", age: 3 * time.Hour},
+		{msg: ConversationMessage{ID: "i3", RowID: 12, ThreadID: "th-1", Content: "failed recent"}, status: "FAILED", age: 5 * time.Minute},
+		{msg: ConversationMessage{ID: "i4", RowID: 14, ThreadID: "th-1", Content: "other agent pending"}, agent: "other-agent", status: "PENDING", age: 5 * time.Minute},
+		{msg: ConversationMessage{ID: "i5", RowID: 15, ThreadID: "th-1", Content: "completed recent"}, status: "COMPLETED", age: 5 * time.Minute},
+		{msg: ConversationMessage{ID: "i6", RowID: 20, ThreadID: "th-1", Content: "recent pending"}, status: "PENDING", age: 10 * time.Minute},
+		{msg: ConversationMessage{ID: "i7", RowID: 25, ThreadID: "th-1", Content: "recent processing"}, status: "PROCESSING", age: 5 * time.Minute},
+	}
+
+	tests := []struct {
+		name       string
+		nilDB      bool
+		sabotage   string
+		afterRowID int64
+		agent      string
+		maxAge     time.Duration
+		wantErr    bool
+		wantID     int64
+	}{
+		{name: "NilDBError", nilDB: true, wantErr: true},
+		{name: "QueryError", sabotage: sabotageMessages, afterRowID: 5, maxAge: time.Hour, wantErr: true},
+		{name: "RespectsCursorStatusAgentAndMaxAge", afterRowID: 5, agent: config.DefaultStack, maxAge: 2 * time.Hour, wantID: 20},
+		{name: "DefaultAgentWhenBlank", afterRowID: 20, agent: "  ", maxAge: 2 * time.Hour, wantID: 25},
+		{name: "UnboundedMaxAgeIncludesStalePending", afterRowID: 5, agent: config.DefaultStack, maxAge: 0, wantID: 10},
+		{name: "OtherAgentScoped", afterRowID: 5, agent: "other-agent", maxAge: 2 * time.Hour, wantID: 14},
+		{name: "NoMatchingInFlightReturnsZero", afterRowID: 25, agent: config.DefaultStack, maxAge: 2 * time.Hour, wantID: 0},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store := &SQLStore{}
+			if !tc.nilDB {
+				db := newTestDB(t)
+				seedConversationRows(t, db, fixture...)
+				execSQL(t, db, tc.sabotage)
+				store = NewSQLStore(db)
+			}
+			got, err := store.GetOldestInFlightMessageRowID(context.Background(), tc.afterRowID, tc.agent, tc.maxAge)
+			assertSQLStoreErr(t, err, tc.wantErr, nil)
+			if tc.wantErr {
+				return
+			}
+			assert.Equal(t, tc.wantID, got)
+		})
+	}
+}
+
 func TestSQLStore_GetAdminTurnsAfterRowID(t *testing.T) {
 	t.Parallel()
 	seedAdminTurnWithChannel := func(t *testing.T, db DBTX, id string, rowID int64, agent, threadID, channelID, content, response, status string, isAdmin bool) {

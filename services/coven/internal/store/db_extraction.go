@@ -225,9 +225,7 @@ func (s *SQLStore) queryConversationMessages(ctx context.Context, afterRowID, ma
 	return msgs, nil
 }
 
-// GetConversationSeedRowID returns the highest completed message row_id older than lookback
-// so cold-start relationship extraction seeds to a bounded lookback window instead of crawling full history.
-func (s *SQLStore) GetConversationSeedRowID(ctx context.Context, agent string, lookback time.Duration) (int64, error) {
+func (s *SQLStore) queryMessageRowIDBound(ctx context.Context, agent, query string, args []any, errMsg string) (int64, error) {
 	if err := s.checkDB(); err != nil {
 		return 0, err
 	}
@@ -235,23 +233,44 @@ func (s *SQLStore) GetConversationSeedRowID(ctx context.Context, agent string, l
 	if strings.TrimSpace(agent) != "" {
 		targetAgent = strings.TrimSpace(agent)
 	}
-	if lookback < 0 {
-		lookback = 0
-	}
-	interval := fmt.Sprintf("%f seconds", lookback.Seconds())
+	allArgs := append([]any{targetAgent}, args...)
 
 	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	query := `SELECT COALESCE(MAX(row_id), 0) FROM messages WHERE agent = $1 AND status = 'COMPLETED' AND created_at < NOW() - $2::interval`
-	var seedRowID int64
-	if err := s.db.QueryRowContext(queryCtx, query, targetAgent, interval).Scan(&seedRowID); err != nil {
+	var rowID int64
+	if err := s.db.QueryRowContext(queryCtx, query, allArgs...).Scan(&rowID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, nil
 		}
-		return 0, oops.In(errDomain).Wrapf(err, "failed to query conversation seed row_id")
+		return 0, oops.In(errDomain).Wrapf(err, "%s", errMsg)
 	}
-	return seedRowID, nil
+	return rowID, nil
+}
+
+// GetConversationSeedRowID returns the highest completed message row_id older than lookback
+// so cold-start relationship extraction seeds to a bounded lookback window instead of crawling full history.
+func (s *SQLStore) GetConversationSeedRowID(ctx context.Context, agent string, lookback time.Duration) (int64, error) {
+	if lookback < 0 {
+		lookback = 0
+	}
+	interval := fmt.Sprintf("%f seconds", lookback.Seconds())
+	query := `SELECT COALESCE(MAX(row_id), 0) FROM messages WHERE agent = $1 AND status = 'COMPLETED' AND created_at < NOW() - $2::interval`
+	return s.queryMessageRowIDBound(ctx, agent, query, []any{interval}, "failed to query conversation seed row_id")
+}
+
+// GetOldestInFlightMessageRowID returns the lowest row_id of a PENDING or PROCESSING message above
+// afterRowID for agent (bounded to rows created within maxAge when maxAge > 0) so live ingestion
+// does not advance its watermark past in-flight turns while letting permanently stuck or FAILED
+// rows stop stalling progress. Returns 0 when no matching in-flight row exists.
+func (s *SQLStore) GetOldestInFlightMessageRowID(ctx context.Context, afterRowID int64, agent string, maxAge time.Duration) (int64, error) {
+	query := `SELECT COALESCE(MIN(row_id), 0) FROM messages WHERE agent = $1 AND status IN ('PENDING', 'PROCESSING') AND row_id > $2`
+	args := []any{afterRowID}
+	if maxAge > 0 {
+		args = append(args, fmt.Sprintf("%f seconds", maxAge.Seconds()))
+		query += ` AND created_at >= NOW() - $3::interval`
+	}
+	return s.queryMessageRowIDBound(ctx, agent, query, args, "failed to query oldest in-flight message row_id")
 }
 
 // GetMaxMessageRowID returns the maximum row ID of completed messages for a thread.

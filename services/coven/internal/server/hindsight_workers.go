@@ -33,6 +33,7 @@ const (
 	hindsightIngestObjectName              = "HindsightIngest"
 	hindsightDefaultTurnBatchLimit         = 50
 	hindsightDBTimeout                     = 5 * time.Second
+	hindsightInFlightHoldMaxAge            = 2 * time.Hour
 	hindsightDomainEngineering             = "engineering"
 	hindsightDomainPersonal                = "personal"
 )
@@ -696,15 +697,44 @@ func (h *HindsightIngest) runConversationIngest(ctx restate.ObjectContext, stack
 			seeded = true
 		}
 
-		msgs, fetchErr := h.worker.store.GetUnextractedConversationMessages(
-			dbCtx,
-			cursor,
-			relCfg.MaxMessagesPerRun,
-			stack,
-			relCfg.IncludeBotMessages,
-			relCfg.ExcludedChannelIDs,
-			relCfg.ExcludedAuthorIDs,
+		oldestInFlightRowID, inFlightErr := h.worker.store.GetOldestInFlightMessageRowID(dbCtx, cursor, stack, hindsightInFlightHoldMaxAge)
+		if inFlightErr != nil {
+			return hindsightConversationFetchResult{}, classifyExtractError(oops.In(errDomain).Wrapf(inFlightErr, "failed to check in-flight hindsight conversation messages"))
+		}
+
+		var (
+			msgs     []store.ConversationMessage
+			fetchErr error
 		)
+		if oldestInFlightRowID > 0 {
+			maxRowID := oldestInFlightRowID - 1
+			if maxRowID <= cursor {
+				return hindsightConversationFetchResult{
+					NextWatermark: cursor,
+					Seeded:        seeded,
+				}, nil
+			}
+			msgs, fetchErr = h.worker.store.GetConversationMessagesInRange(
+				dbCtx,
+				cursor,
+				maxRowID,
+				relCfg.MaxMessagesPerRun,
+				stack,
+				relCfg.IncludeBotMessages,
+				relCfg.ExcludedChannelIDs,
+				relCfg.ExcludedAuthorIDs,
+			)
+		} else {
+			msgs, fetchErr = h.worker.store.GetUnextractedConversationMessages(
+				dbCtx,
+				cursor,
+				relCfg.MaxMessagesPerRun,
+				stack,
+				relCfg.IncludeBotMessages,
+				relCfg.ExcludedChannelIDs,
+				relCfg.ExcludedAuthorIDs,
+			)
+		}
 		if fetchErr != nil {
 			return hindsightConversationFetchResult{}, classifyExtractError(oops.In(errDomain).Wrapf(fetchErr, "failed to fetch hindsight conversation messages"))
 		}

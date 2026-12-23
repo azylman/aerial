@@ -881,6 +881,90 @@ func TestHindsightIngest_ConversationIngest(t *testing.T) {
 	}
 }
 
+func TestHindsightIngest_ConversationIngest_HoldsWatermarkForInFlight(t *testing.T) {
+	t.Parallel()
+	db := newTestDB(t)
+	execSQL(t, db, sabotageWatermarks)
+	now := time.Now().UTC()
+	execSQL(t, db, `INSERT INTO messages (id, row_id, agent, thread_id, channel_id, author_id, author_name, content, status, created_at, updated_at)
+VALUES ('if-8', 8, 'aerial', 'th-8', 'ch-gen', 'u-1', 'alex', 'before gap', 'COMPLETED', $1, $1),
+       ('if-10', 10, 'aerial', 'th-a', 'ch-gen', 'u-1', 'alex', 'long running turn', 'PENDING', $2, $2),
+       ('if-11', 11, 'aerial', 'th-b', 'ch-gen', 'u-2', 'sam', 'finished earlier', 'COMPLETED', $3, $3)`,
+		now.Add(-10*time.Minute), now.Add(-5*time.Minute), now.Add(-1*time.Minute),
+	)
+
+	hCfg := config.HindsightConfig{
+		Enabled:         true,
+		URL:             "http://hindsight.test:8888",
+		BankID:          "aerial-personal",
+		IntervalMinutes: 30,
+	}
+	worker := NewWorker(WorkerConfig{
+		Store:     store.NewSQLStore(db),
+		Stack:     "aerial",
+		Hindsight: hCfg,
+	})
+	ingest := NewHindsightIngest(worker)
+	snap := hindsightIngestConfigSnapshot{
+		Hindsight:     hCfg,
+		Relationships: normalizeRelationshipConfig(config.RelationshipExtractionConfig{}),
+	}
+
+	// Run 1: row 10 is PENDING, so only row 8 is retained and watermark holds at 8.
+	h1 := restatetest.NewObjectHarness(t, "aerial", restatetest.WithInitialState(hindsightConversationWatermarkStateKey, int64(5)))
+	require.NoError(t, ingest.runConversationIngest(h1.ObjCtx, "aerial", snap))
+	wm1, ok := h1.State(hindsightConversationWatermarkStateKey)
+	require.True(t, ok)
+	assert.Equal(t, int64(8), wm1)
+	require.Len(t, h1.Sends(), 1)
+	req1, ok := h1.Sends()[0].Input.(HindsightRetainRequest)
+	require.True(t, ok)
+	assert.Equal(t, "discord:conv:aerial:th-8:8-8", req1.DocumentID)
+
+	// Run 2: row 10 is still PENDING, so bounded query (8, 9] returns nothing and holds at 8.
+	h2 := restatetest.NewObjectHarness(t, "aerial", restatetest.WithInitialState(hindsightConversationWatermarkStateKey, int64(8)))
+	require.NoError(t, ingest.runConversationIngest(h2.ObjCtx, "aerial", snap))
+	assert.Empty(t, h2.Sends())
+
+	// Run 2b: cursor=9 directly hits maxRowID <= cursor guard (row 10 is cursor+1).
+	h2b := restatetest.NewObjectHarness(t, "aerial", restatetest.WithInitialState(hindsightConversationWatermarkStateKey, int64(9)))
+	require.NoError(t, ingest.runConversationIngest(h2b.ObjCtx, "aerial", snap))
+	assert.Empty(t, h2b.Sends())
+
+	// Complete row 10; Run 3 must retain both row 10 and row 11 and advance to 11.
+	execSQL(t, db, `UPDATE messages SET status = 'COMPLETED' WHERE id = 'if-10'`)
+	h3 := restatetest.NewObjectHarness(t, "aerial", restatetest.WithInitialState(hindsightConversationWatermarkStateKey, int64(8)))
+	require.NoError(t, ingest.runConversationIngest(h3.ObjCtx, "aerial", snap))
+	wm3, ok := h3.State(hindsightConversationWatermarkStateKey)
+	require.True(t, ok)
+	assert.Equal(t, int64(11), wm3)
+	require.Len(t, h3.Sends(), 2)
+	gotDocs := make([]string, 0, len(h3.Sends()))
+	for _, s := range h3.Sends() {
+		r, isReq := s.Input.(HindsightRetainRequest)
+		require.True(t, isReq)
+		gotDocs = append(gotDocs, r.DocumentID)
+	}
+	assert.Equal(t, []string{"discord:conv:aerial:th-a:10-10", "discord:conv:aerial:th-b:11-11"}, gotDocs)
+
+	// Stale PENDING (>2h) and terminal FAILED rows must not stall ingestion of newer COMPLETED rows.
+	execSQL(t, db, `INSERT INTO messages (id, row_id, agent, thread_id, channel_id, author_id, author_name, content, status, created_at, updated_at)
+VALUES ('if-20', 20, 'aerial', 'th-stale', 'ch-gen', 'u-1', 'alex', 'stuck pending', 'PENDING', $1, $1),
+       ('if-21', 21, 'aerial', 'th-fail', 'ch-gen', 'u-1', 'alex', 'failed turn', 'FAILED', $2, $2),
+       ('if-22', 22, 'aerial', 'th-ok', 'ch-gen', 'u-2', 'sam', 'after stale and failed', 'COMPLETED', $3, $3)`,
+		now.Add(-3*time.Hour), now.Add(-5*time.Minute), now.Add(-1*time.Minute),
+	)
+	h4 := restatetest.NewObjectHarness(t, "aerial", restatetest.WithInitialState(hindsightConversationWatermarkStateKey, int64(11)))
+	require.NoError(t, ingest.runConversationIngest(h4.ObjCtx, "aerial", snap))
+	wm4, ok := h4.State(hindsightConversationWatermarkStateKey)
+	require.True(t, ok)
+	assert.Equal(t, int64(22), wm4)
+	require.Len(t, h4.Sends(), 1)
+	req4, ok := h4.Sends()[0].Input.(HindsightRetainRequest)
+	require.True(t, ok)
+	assert.Equal(t, "discord:conv:aerial:th-ok:22-22", req4.DocumentID)
+}
+
 func TestHindsightIngest_ConversationIngest_ErrorsAndGuards(t *testing.T) {
 	t.Parallel()
 	db := newTestDB(t)
@@ -902,16 +986,29 @@ func TestHindsightIngest_ConversationIngest_ErrorsAndGuards(t *testing.T) {
 	require.NoError(t, NewHindsightIngest(NewWorker(WorkerConfig{Hindsight: hCfg})).runConversationIngest(hNoStore.ObjCtx, "aerial", hindsightIngestConfigSnapshot{Hindsight: hCfg}))
 	assert.False(t, hNoStore.Ran())
 
-	// Cold-start seed DB error surfaces as retryable error.
+	// Cold-start seed DB error surfaces specifically from seed step as retryable.
 	hSeedErr := restatetest.NewObjectHarness(t, "aerial")
 	err := ingest.runConversationIngest(hSeedErr.ObjCtx, "aerial", hindsightIngestConfigSnapshot{Hindsight: hCfg})
-	require.Error(t, err)
+	require.ErrorContains(t, err, "failed to seed hindsight conversation watermark")
 	assert.Equal(t, 0, restatetest.TerminalCode(err))
 
-	// Message fetch DB error with existing watermark surfaces as retryable error.
+	// In-flight check DB error with existing watermark surfaces specifically as retryable.
+	hInFlightErr := restatetest.NewObjectHarness(t, "aerial", restatetest.WithInitialState(hindsightConversationWatermarkStateKey, int64(10)))
+	err = ingest.runConversationIngest(hInFlightErr.ObjCtx, "aerial", hindsightIngestConfigSnapshot{Hindsight: hCfg})
+	require.ErrorContains(t, err, "failed to check in-flight hindsight conversation messages")
+	assert.Equal(t, 0, restatetest.TerminalCode(err))
+
+	// Drop only content column so in-flight check succeeds and fetch step fails specifically as retryable.
+	dbFetch := newTestDB(t)
+	execSQL(t, dbFetch, `ALTER TABLE messages DROP COLUMN content`)
+	fetchIngest := NewHindsightIngest(NewWorker(WorkerConfig{
+		Store:     store.NewSQLStore(dbFetch),
+		Stack:     "aerial",
+		Hindsight: hCfg,
+	}))
 	hFetchErr := restatetest.NewObjectHarness(t, "aerial", restatetest.WithInitialState(hindsightConversationWatermarkStateKey, int64(10)))
-	err = ingest.runConversationIngest(hFetchErr.ObjCtx, "aerial", hindsightIngestConfigSnapshot{Hindsight: hCfg})
-	require.Error(t, err)
+	err = fetchIngest.runConversationIngest(hFetchErr.ObjCtx, "aerial", hindsightIngestConfigSnapshot{Hindsight: hCfg})
+	require.ErrorContains(t, err, "failed to fetch hindsight conversation messages")
 	assert.Equal(t, 0, restatetest.TerminalCode(err))
 }
 
