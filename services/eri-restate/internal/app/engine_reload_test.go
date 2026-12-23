@@ -345,6 +345,7 @@ func TestMakeVoicePoolFactory_DirectTypeAndMissingKeyError(t *testing.T) {
 	require.IsType(t, (*directvoice.Pool)(nil), pool)
 	assert.Contains(t, fp, "direct|model=gemini-3.5-flash-lite|")
 	assert.NotContains(t, fp, "test-secret-key-value")
+	assert.Equal(t, []string{"/share/aerial", "/share/aerial-config"}, defaultDirectVoiceRuleDirs)
 	require.NoError(t, pool.Close())
 
 	missingKeyCfg := &config.ConfigData{

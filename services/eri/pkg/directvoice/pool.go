@@ -48,9 +48,10 @@ type StreamClient interface {
 
 // PoolConfig configures a direct Gemini API voice Pool.
 type PoolConfig struct {
-	APIKey                  string
-	Model                   string
-	ThinkingLevel           string
+	APIKey        string
+	Model         string
+	ThinkingLevel string
+	// RuleDirs are repository root directories containing rules/{common,persona,voice} markdown files.
 	RuleDirs                []string
 	Dispatcher              ToolDispatcher
 	AmbientContextRetriever runner.AmbientContextRetriever
@@ -581,11 +582,16 @@ func buildSystemPrompt(ctx context.Context, ruleDirs []string, scopeInstructions
 
 func loadRuleFiles(ruleDirs []string) string {
 	var sections []string
-	for _, dir := range ruleDirs {
-		if strings.TrimSpace(dir) == "" {
-			continue
-		}
-		for _, subdir := range []string{filepath.Join("rules", "common"), filepath.Join("rules", "voice")} {
+	subdirs := []string{
+		filepath.Join("rules", "common"),
+		filepath.Join("rules", "persona"),
+		filepath.Join("rules", "voice"),
+	}
+	for _, subdir := range subdirs {
+		for _, dir := range ruleDirs {
+			if strings.TrimSpace(dir) == "" {
+				continue
+			}
 			dirPath := filepath.Join(dir, subdir)
 			entries, err := os.ReadDir(dirPath)
 			if err != nil {

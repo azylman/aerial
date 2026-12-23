@@ -274,16 +274,26 @@ func TestPool_InitializeAndAcquireLease(t *testing.T) {
 func TestPool_ExecuteStreamsDeltasAndSystemPrompt(t *testing.T) {
 	t.Parallel()
 
-	ruleDir := t.TempDir()
-	commonDir := filepath.Join(ruleDir, "rules", "common")
-	voiceDir := filepath.Join(ruleDir, "rules", "voice")
-	require.NoError(t, os.MkdirAll(commonDir, 0o755))
-	require.NoError(t, os.MkdirAll(voiceDir, 0o755))
+	baseDir := t.TempDir()
+	userDir := t.TempDir()
+	commonDir := filepath.Join(baseDir, "rules", "common")
+	discordDir := filepath.Join(baseDir, "rules", "discord")
+	voiceDir := filepath.Join(baseDir, "rules", "voice")
+	userCommonDir := filepath.Join(userDir, "rules", "common")
+	userPersonaDir := filepath.Join(userDir, "rules", "persona")
+	userVoiceDir := filepath.Join(userDir, "rules", "voice")
+	for _, d := range []string{commonDir, discordDir, voiceDir, userCommonDir, userPersonaDir, userVoiceDir} {
+		require.NoError(t, os.MkdirAll(d, 0o755))
+	}
 	require.NoError(t, os.WriteFile(filepath.Join(commonDir, "01-base.md"), []byte("Common rule A"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(commonDir, "02-empty.md"), []byte("   "), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(commonDir, "notes.txt"), []byte("ignored"), 0o600))
 	require.NoError(t, os.Mkdir(filepath.Join(commonDir, "subdir.md"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(discordDir, "01-discord.md"), []byte("Discord only"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(voiceDir, "01-tone.md"), []byte("Voice rule B"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(userCommonDir, "01-user.md"), []byte("User common"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(userPersonaDir, "01-persona.md"), []byte("User persona"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(userVoiceDir, "01-style.md"), []byte("User voice"), 0o600))
 
 	client := &fakeStreamClient{
 		rounds: [][]streamChunk{{
@@ -330,7 +340,7 @@ func TestPool_ExecuteStreamsDeltasAndSystemPrompt(t *testing.T) {
 	pool, err := NewPool(PoolConfig{
 		Model:         "gemini-3.5-flash-lite",
 		ThinkingLevel: "minimal",
-		RuleDirs:      []string{"", filepath.Join(t.TempDir(), "missing"), ruleDir},
+		RuleDirs:      []string{"", filepath.Join(t.TempDir(), "missing"), baseDir, userDir},
 		Dispatcher:    disp,
 		AmbientContextRetriever: func(context.Context) (string, error) {
 			return "Ambient: sunny", nil
@@ -371,7 +381,7 @@ func TestPool_ExecuteStreamsDeltasAndSystemPrompt(t *testing.T) {
 	require.NotNil(t, reqs[0].cfg.ThinkingConfig)
 	assert.Equal(t, genai.ThinkingLevelMinimal, reqs[0].cfg.ThinkingConfig.ThinkingLevel)
 	require.NotNil(t, reqs[0].cfg.SystemInstruction)
-	assert.Equal(t, "Common rule A\n\nVoice rule B\n\nScope rule C\n\nAmbient: sunny", reqs[0].cfg.SystemInstruction.Parts[0].Text)
+	assert.Equal(t, "Common rule A\n\nUser common\n\nUser persona\n\nVoice rule B\n\nUser voice\n\nScope rule C\n\nAmbient: sunny", reqs[0].cfg.SystemInstruction.Parts[0].Text)
 	require.Len(t, reqs[0].cfg.Tools, 1)
 	require.Len(t, reqs[0].cfg.Tools[0].FunctionDeclarations, 1)
 	assert.Equal(t, "get_weather", reqs[0].cfg.Tools[0].FunctionDeclarations[0].Name)
