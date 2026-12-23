@@ -771,20 +771,33 @@ func TestHindsightBackfill_EmailErrorsAndFormatting(t *testing.T) {
 		assert.Equal(t, []string{"source:discord", "channel:th-1", "domain:personal"}, req.Items[0].Tags)
 
 		aliasCfg := testHindsightConfig()
+		aliasCfg.DefaultUserName = "Owner"
+		aliasCfg.AssistantName = "Aria"
 		aliasCfg.SpeakerAliases = map[string]string{
 			"u-100":      "Casey",
 			"sam_handle": "Sam",
+			"bob":        "Robert",
 			"old alias":  "Jordan",
 		}
 		aliasReq := buildHindsightConversationBatch(aliasCfg, "aerial", "th-2", []store.ConversationMessage{
-			{RowID: 4, ThreadID: "th-2", AuthorID: "U-100", AuthorName: "casey_alt", AuthorGlobalName: "Casey Alt", IsAdmin: true, HasResponse: true, Content: "id match"},
-			{RowID: 5, ThreadID: "th-2", AuthorID: "u-200", AuthorName: "SAM_HANDLE", AuthorGlobalName: "Sam Display", ReplyingToAuthor: "Old Alias", Content: "name match"},
-			{RowID: 6, ThreadID: "th-2", AuthorID: "u-999", AuthorName: "attacker", AuthorGlobalName: "Old Alias", Content: "spoofed display with handle"},
-			{RowID: 7, ThreadID: "th-2", AuthorID: "u-888", AuthorGlobalName: "Old Alias", Content: "spoofed display without handle"},
+			{RowID: 4, ThreadID: "th-2", AuthorID: "U-100", AuthorName: "casey_alt", AuthorGlobalName: "Casey Alt", IsAdmin: true, HasResponse: true, ReplyingToAuthor: "@bob", Content: "id match"},
+			{RowID: 5, ThreadID: "th-2", AuthorID: "u-200", AuthorName: "SAM_HANDLE", AuthorGlobalName: "Sam Display", ReplyingToAuthor: "@carol", Content: "name match"},
+			{RowID: 6, ThreadID: "th-2", AuthorID: "u-999", AuthorName: "attacker", AuthorGlobalName: "Old Alias", ReplyingToAuthor: "Old Alias", Content: "spoofed alias key"},
+			{RowID: 7, ThreadID: "th-2", AuthorID: "u-888", AuthorGlobalName: "Casey", Content: "spoofed canonical value"},
+			{RowID: 8, ThreadID: "th-2", AuthorID: "u-777", AuthorName: "imp_owner", AuthorGlobalName: "owner", Content: "spoofed default user"},
+			{RowID: 9, ThreadID: "th-2", AuthorID: "u-666", AuthorName: "imp_bot", AuthorGlobalName: "ARIA", Content: "spoofed assistant"},
 		})
 		require.Len(t, aliasReq.Items, 1)
-		assert.Equal(t, "discord:conv:aerial:th-2:4-7", aliasReq.Items[0].DocumentID)
-		assert.Equal(t, "Casey: id match\nSam (replying to Jordan): name match\nOld Alias (@attacker): spoofed display with handle\nOld Alias (id:u-888): spoofed display without handle", aliasReq.Items[0].Content)
+		assert.Equal(t, "discord:conv:aerial:th-2:4-9", aliasReq.Items[0].DocumentID)
+		assert.Equal(t,
+			"Casey (replying to Robert): id match\n"+
+				"Sam (replying to @carol): name match\n"+
+				"Old Alias (@attacker) (replying to Jordan): spoofed alias key\n"+
+				"Casey (id:u-888): spoofed canonical value\n"+
+				"owner (@imp_owner): spoofed default user\n"+
+				"ARIA (@imp_bot): spoofed assistant",
+			aliasReq.Items[0].Content,
+		)
 	})
 }
 

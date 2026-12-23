@@ -570,7 +570,7 @@ func validateHindsightConfig(cfg HindsightConfig, cleanPath string) (HindsightCo
 }
 
 // NormalizeSpeakerAliases lowercases and trims map keys, trims values, and drops empty entries
-// deterministically by processing keys in sorted order. Returns nil when no entries remain.
+// deterministically by processing keys in sorted order.
 func NormalizeSpeakerAliases(in map[string]string) map[string]string {
 	if len(in) == 0 {
 		return nil
@@ -588,9 +588,6 @@ func NormalizeSpeakerAliases(in map[string]string) map[string]string {
 			continue
 		}
 		out[normKey] = normVal
-	}
-	if len(out) == 0 {
-		return nil
 	}
 	return out
 }

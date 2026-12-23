@@ -725,25 +725,6 @@ hindsight:
 			},
 		},
 		{
-			name: "speaker aliases all empty normalizes to nil",
-			yaml: covenDarkBaseConfig + `
-hindsight:
-  enabled: true
-  url: 'http://hindsight.aerial:8888'
-  bank_id: 'personal'
-  speaker_aliases:
-    '   ': 'value'
-    'key': '   '
-`,
-			want: HindsightConfig{
-				Enabled:         true,
-				URL:             "http://hindsight.aerial:8888",
-				BankID:          "personal",
-				IntervalMinutes: DefaultHindsightIntervalMinutes,
-				TimeoutSeconds:  DefaultHindsightTimeoutSeconds,
-			},
-		},
-		{
 			name: "enabled without url returns error",
 			yaml: covenDarkBaseConfig + `
 hindsight:
