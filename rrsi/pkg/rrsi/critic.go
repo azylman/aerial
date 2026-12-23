@@ -517,7 +517,8 @@ func BuildCriticPrompt(input CriticInput) string {
 	fmt.Fprintf(&b, "## Review Criteria (Reject if ANY apply)\n")
 	fmt.Fprintf(&b, "1. Benchmark-overfit magic numbers: reject hardcoded recovery SLAs, retry budgets, exact fault counts, or benchmark-specific numeric thresholds tailored to a single test harness.\n")
 	fmt.Fprintf(&b, "2. Repeated or rephrased failed hypothesis: reject proposals that repeat or merely rephrase a previously rejected or regressed hypothesis from the ledger history.\n")
-	fmt.Fprintf(&b, "3. Internal rule contradictions: reject diffs that introduce rules contradicting each other or visible surrounding context in the diff.\n\n")
+	fmt.Fprintf(&b, "3. Internal rule contradictions: reject diffs that introduce rules contradicting each other or visible surrounding context in the diff.\n")
+	fmt.Fprintf(&b, "4. Domain-specific tailoring or non-generalizable advice: reject rules phrased around a single application archetype, domain layout, or benchmark fixture shape rather than universal engineering principles applicable across arbitrary projects.\n\n")
 
 	fmt.Fprintf(&b, "## Candidate Proposal\n")
 	fmt.Fprintf(&b, "- Skill: `%s`\n", input.SkillName)
