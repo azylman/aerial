@@ -229,7 +229,7 @@ Track height via `ResizeObserver` (with non-zero headless/jsdom fallback), coale
 - **Camera & Click-Safe Pan**: Transform one `<g transform={`translate(${cam.x} ${cam.y}) scale(${cam.k})`}>`, attach `{ passive: false }` `wheel` zoom in cleanup-paired `useEffect`, defer `try/catch` `setPointerCapture` past a small drag threshold, and suppress background click-clear right after a pan drag.
 - **O(1) Compound Background `<path>`**: At Fit-All zoom, viewport culling removes zero elements—per-edge `<line>`/`<path>` elements create `O(N + E)` SVG DOM nodes. Batch all non-highlighted background edges into **one** shaft `<path>` + **one** arrowhead `<path>` (`marker-end` draws only at a path's final vertex), memoized on `[edges, selectedNodeId]`, excluding inbound and outbound edges of `selectedNodeId`.
 - **Single-Shape Nodes & Unmounted Overview `<text>`**: Below `LABEL_ZOOM_THRESHOLD`, render each non-selected node as **one** shape (`<circle>`/`<rect>` with `role="button"`, `tabIndex={0}`, `aria-label`) and **unmount** (never CSS-hide) **both** edge and non-selected node `<text>` labels. Mount labels only when zoomed in (for culled in-view items) or for the selected node and incident edges (`O(N)` overview DOM: `N` node shapes + 2 edge `<path>`s).
-- **Direct Per-`<path>` Highlighting & Modeless Inspector**: CSS `opacity` does not inherit from `<g>`, and generic `svg path` rules can override single-class highlights. Put `data-dimmed="true"` and reduced `opacity` **directly on background `<path>`s**, and render each incident edge (`e.source === selectedNodeId || e.target === selectedNodeId`, never culled) as a foreground `<path>` with `data-highlighted="true"`, `data-source`, `data-target`, explicit accent `stroke`, thicker `strokeWidth`, full `opacity={1}`, and matching arrowhead. Never mark the canvas `inert` behind a side inspector.
+- **Direct Per-`<path>` Highlighting & Modeless Inspector**: CSS `opacity` does not inherit from `<g>`, and SVG presentation attributes (`stroke=`, `strokeWidth=`, `opacity=`, `fill=`) lose to **every** author CSS rule—including generic `path {}` and `svg path {}` rules. Apply `fill`, `stroke`, `strokeWidth`, and `opacity` **directly on each `<path>`** via inline `style={{ ... }}` (beats author rules, including unlayered non-`!important` `svg path` rules) or same-layer higher-specificity selectors (e.g., `svg path.edge-highlighted[data-highlighted="true"]` and `svg path[data-dimmed="true"]`). Mark dimmed background `<path>`s with `data-dimmed="true"` and reduced `opacity`, and render each incident edge (`e.source === selectedNodeId || e.target === selectedNodeId`, never culled) as a foreground `<path>` with `data-highlighted="true"`, `data-source`, `data-target`, accent `stroke`, thicker `strokeWidth`, full `opacity: 1`, and matching arrowhead. Never mark the canvas `inert` behind a side inspector.
 
 ```tsx
 function clipEdge(s: GraphNode, t: GraphNode, r: number) {
@@ -268,8 +268,18 @@ function buildCompoundEdgePaths(edges: readonly GraphEdge[], nodesById: Readonly
 const showZoomLabels = cam.k >= LABEL_ZOOM_THRESHOLD;
 
 <g className="edges-base" pointerEvents="none">
-  <path d={bgPaths.shaftD} data-dimmed={selectedNodeId ? 'true' : undefined} className={selectedNodeId ? 'edges-shaft edges-shaft--dimmed' : 'edges-shaft'} fill="none" stroke="var(--graph-edge-base)" strokeWidth={1.25} opacity={selectedNodeId ? 0.2 : 0.75} />
-  <path d={bgPaths.headD} data-dimmed={selectedNodeId ? 'true' : undefined} className={selectedNodeId ? 'edges-head edges-head--dimmed' : 'edges-head'} fill="var(--graph-edge-base)" stroke="none" opacity={selectedNodeId ? 0.2 : 0.75} />
+  <path
+    d={bgPaths.shaftD}
+    data-dimmed={selectedNodeId ? 'true' : undefined}
+    className={selectedNodeId ? 'edges-shaft edges-shaft--dimmed' : 'edges-shaft'}
+    style={{ fill: 'none', stroke: 'var(--graph-edge-base)', strokeWidth: '1.25px', opacity: selectedNodeId ? 0.2 : 0.75 }}
+  />
+  <path
+    d={bgPaths.headD}
+    data-dimmed={selectedNodeId ? 'true' : undefined}
+    className={selectedNodeId ? 'edges-head edges-head--dimmed' : 'edges-head'}
+    style={{ fill: 'var(--graph-edge-base)', stroke: 'none', opacity: selectedNodeId ? 0.2 : 0.75 }}
+  />
 </g>
 <g className="nodes">
   {visibleNodes.map((n) => (
@@ -288,7 +298,17 @@ const showZoomLabels = cam.k >= LABEL_ZOOM_THRESHOLD;
       const s = nodesById.get(e.source), t = nodesById.get(e.target);
       const seg = s && t ? clipEdge(s, t, NODE_RADIUS) : null;
       return seg ? (
-        <path key={e.id} d={seg.shaft} data-highlighted="true" data-edge-id={e.id} data-source={e.source} data-target={e.target} className="edge-highlighted" fill="none" stroke="var(--graph-edge-highlight)" strokeWidth={2.75} opacity={1} markerEnd="url(#arrow-highlight)" />
+        <path
+          key={e.id}
+          d={seg.shaft}
+          data-highlighted="true"
+          data-edge-id={e.id}
+          data-source={e.source}
+          data-target={e.target}
+          className="edge-highlighted"
+          markerEnd="url(#arrow-highlight)"
+          style={{ fill: 'none', stroke: 'var(--graph-edge-highlight)', strokeWidth: '2.75px', opacity: 1 }}
+        />
       ) : null;
     })}
   </g>
