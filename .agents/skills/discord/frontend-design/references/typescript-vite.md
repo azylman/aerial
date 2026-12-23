@@ -77,11 +77,21 @@ const READY_VIEW: BootState = Object.freeze({ status: 'ready' } as const);
 - **Route-Scoped Lazy Data Loading**: Do not eagerly download heavy secondary-tab datasets (large tables, logs, full graph topologies) at root mount when landing on the initial route. Fetch each heavy dataset when its tab or route activates (caching successful responses across tab switches). When persistent navigation chrome needs a badge count for an unvisited tab, issue only a lightweight metadata/count query (e.g., a summary endpoint or zero-item limit query such as `?limit=0`, degrading gracefully on error) in parallel with the active view's fetch.
 - **Lazy State Initializers**: Pass a function to `useState(() => readSavedFilter())` for expensive computations or `localStorage` reads so they run once on mount.
 - **Direct Concrete Imports**: Import from concrete modules (`./metrics/format`) rather than wide barrel `index.ts` re-exports to keep tree-shaking and HMR fast.
-- **Code Splitting**: Lazy-load heavy secondary views, charts, or inspectors with `React.lazy` + `<Suspense>`:
+- **Code Splitting & Conditional Lazy Mounting**: Lazy-load **both** heavy secondary views/panes and heavy modals/inspectors with `React.lazy` + `<Suspense>`, and **gate mounting** behind an explicit visited/open flag so offscreen pager/carousel/tab slots do not trigger dynamic `import()` during cold boot. Never statically import runtime values (helpers, constants) from a `React.lazy` target in the entry bundle (use `import type` only or move shared helpers to a separate `.ts` module), or Rollup/Vite will fold the lazy target back into the main chunk:
   ```tsx
-  const InspectorDrawer = lazy(() => import('./InspectorDrawer'));
-  // Render inside <Suspense fallback={<PanelSkeleton />}><InspectorDrawer /></Suspense>
+  const SecondaryPane = lazy(() => import('./SecondaryPane'));
+  const SettingsModal = lazy(() => import('./SettingsModal'));
+
+  // Inside a multi-pane pager: only mount SecondaryPane once visited/activated
+  <section className="pager-pane" inert={!isSecondaryActive} aria-hidden={!isSecondaryActive}>
+    {hasVisitedSecondary ? (
+      <Suspense fallback={<PanelSkeleton />}>
+        <SecondaryPane isActive={isSecondaryActive} />
+      </Suspense>
+    ) : null}
+  </section>
   ```
+  Verify at runtime (not just by counting `dist/assets/*.js`) that cold initial-route boot loads only the entry JS chunk(s) and navigating to the secondary pane or opening a lazy modal fetches at least one new `.js` chunk afterward.
 
 ## 5. Vite Client Env & Secret Safety
 
@@ -197,3 +207,20 @@ Track viewport height via `ResizeObserver` (non-zero fallback preserves headless
   </g>
 )}
 ```
+
+## 9. Multi-Pane Swipe Pagers: Zero-Reflow Drag & Input-Resilient Gestures
+
+Keep horizontal swipe gestures smooth under CPU throttling and reliable across mouse drag, real touch, and synthetic Pointer/Touch events:
+
+- **Attach Listeners to the Pager Viewport Only**: Keep `<header>` and screen navigation buttons outside the swipe container in normal flex flow so swipe handlers never swallow nav clicks.
+- **Zero Per-Frame React Renders or Layout Reads**: Cache `viewportRef.current.clientWidth` **once** on gesture start. During `pointermove`/`touchmove`, update `trackRef.current.style.transform` (`translate3d(${offsetPx}px, 0, 0)`) inside a single coalesced `requestAnimationFrame` callback—never call React `setState` or read `getBoundingClientRect()`/`offsetWidth` per move event. Commit `onActiveChange(nextIndex)` once on release and let CSS `transition: transform 240ms cubic-bezier(...)` animate the snap. Set `contain: layout style;` on each `flex: 0 0 100%` pane.
+- **Active-Source Deduplication (Never Drop Touch Pointers or Synthetic Events)**:
+  - Track the active input stream in a ref (`'pointer' | 'touch' | null`) claimed by whichever start event fires first and cleared on end/cancel (with a short timestamp guard after `touchend` to ignore compatibility mouse events). **Never** unconditionally return early on `e.pointerType === 'touch'` inside pointer handlers (environments dispatching `PointerEvent({ pointerType: 'touch' })` without `TouchEvent` would be ignored).
+  - Track active drag state in your own ref—**never** abort `pointermove` when `e.buttons === 0` (synthetic `PointerEvent`s default `buttons` to `0`).
+  - Defer `setPointerCapture(e.pointerId)` until horizontal intent exceeds ~`10–12px` so taps still reach nested buttons, and **always wrap `setPointerCapture` / `releasePointerCapture` in `try { ... } catch {}`** so synthetic `PointerEvent`s without an active hardware pointer never throw `NotFoundError`.
+  - Use a moderate commit threshold (~`50–60px` or ~`15%` of viewport width) and clear drag state on `pointercancel`/`touchcancel`.
+- **Offscreen Pane Isolation & Above-the-Fold Media**:
+  - Clear `inert`, `aria-hidden`, and `visibility: hidden` **immediately** when a pane becomes active—never wait for `transitionend` to reveal the active pane.
+  - Apply idle `visibility: hidden` only to inactive panes after transition end (paired with a cleared fallback timeout and immediate settle when `prefers-reduced-motion: reduce` disables transitions).
+  - Inside a lazily mounted secondary gallery pane, render initial above-the-fold thumbnails eagerly (`loading={index < 6 ? 'eager' : 'lazy'}`) and below-the-fold items with `loading="lazy"` so visible thumbnails decode immediately on arrival without stalling inside `translate3d` transitions.
+  - Render modals/lightboxes outside the transformed track via native `<dialog>.showModal()` or `createPortal(..., document.body)` so CSS `transform` on the swipe track never clips `position: fixed` overlays.
