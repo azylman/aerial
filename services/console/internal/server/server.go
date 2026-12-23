@@ -681,6 +681,17 @@ func runConsoleServer(ctx context.Context, cfg ConsoleConfig, githubAPIBaseURL s
 		globalGHPoller.Start(ctx)
 	}
 
+	var k8sWarmerDone <-chan struct{}
+	if strings.TrimSpace(cfg.KubeAPIServer) != "" {
+		k8sWarmerDone = startK8sStateWarmer(ctx, cfg.KubeAPIServer, defaultK8sWarmInterval)
+	}
+	defer func() {
+		cancel()
+		if k8sWarmerDone != nil {
+			<-k8sWarmerDone
+		}
+	}()
+
 	handler := SetupConsoleMux(cfg, assetReg)
 
 	log.Printf("aerial-console server starting on :%s (upstream brain=%s)", cfg.Port, cfg.BrainURL)
