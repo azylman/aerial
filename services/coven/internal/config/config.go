@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -99,15 +100,18 @@ const DefaultHindsightTimeoutSeconds = 120
 
 // HindsightConfig defines parallel shadow memory ingestion settings for Hindsight.
 type HindsightConfig struct {
-	Enabled               bool     `yaml:"enabled"`
-	URL                   string   `yaml:"url"`
-	BankID                string   `yaml:"bank_id"`
-	EngineeringBankID     string   `yaml:"engineering_bank_id"`
-	EngineeringChannelIDs []string `yaml:"engineering_channel_ids"`
-	EmailEnabled          bool     `yaml:"email_enabled"`
-	CalendarEnabled       bool     `yaml:"calendar_enabled"`
-	IntervalMinutes       int      `yaml:"interval_minutes"`
-	TimeoutSeconds        int      `yaml:"timeout_seconds"`
+	Enabled               bool              `yaml:"enabled"`
+	URL                   string            `yaml:"url"`
+	BankID                string            `yaml:"bank_id"`
+	EngineeringBankID     string            `yaml:"engineering_bank_id"`
+	EngineeringChannelIDs []string          `yaml:"engineering_channel_ids"`
+	DefaultUserName       string            `yaml:"default_user_name"`
+	AssistantName         string            `yaml:"assistant_name"`
+	SpeakerAliases        map[string]string `yaml:"speaker_aliases"`
+	EmailEnabled          bool              `yaml:"email_enabled"`
+	CalendarEnabled       bool              `yaml:"calendar_enabled"`
+	IntervalMinutes       int               `yaml:"interval_minutes"`
+	TimeoutSeconds        int               `yaml:"timeout_seconds"`
 }
 
 // Interval returns the configured ingest interval, defaulting to DefaultHindsightIntervalMinutes.
@@ -555,11 +559,40 @@ func validateHindsightConfig(cfg HindsightConfig, cleanPath string) (HindsightCo
 		BankID:                bankID,
 		EngineeringBankID:     strings.TrimSpace(cfg.EngineeringBankID),
 		EngineeringChannelIDs: normalizeTrimmedSlice(cfg.EngineeringChannelIDs),
+		DefaultUserName:       strings.TrimSpace(cfg.DefaultUserName),
+		AssistantName:         strings.TrimSpace(cfg.AssistantName),
+		SpeakerAliases:        NormalizeSpeakerAliases(cfg.SpeakerAliases),
 		EmailEnabled:          cfg.EmailEnabled,
 		CalendarEnabled:       cfg.CalendarEnabled,
 		IntervalMinutes:       interval,
 		TimeoutSeconds:        timeout,
 	}, nil
+}
+
+// NormalizeSpeakerAliases lowercases and trims map keys, trims values, and drops empty entries
+// deterministically by processing keys in sorted order. Returns nil when no entries remain.
+func NormalizeSpeakerAliases(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(in))
+	for k := range in {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	out := make(map[string]string, len(keys))
+	for _, k := range keys {
+		normKey := strings.ToLower(strings.TrimSpace(k))
+		normVal := strings.TrimSpace(in[k])
+		if normKey == "" || normVal == "" {
+			continue
+		}
+		out[normKey] = normVal
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func validateRelationshipExtractionConfig(cfg RelationshipExtractionConfig) RelationshipExtractionConfig {

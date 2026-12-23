@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/mail"
 	"net/url"
 	"slices"
 	"strings"
@@ -72,6 +73,9 @@ func normalizeHindsightConfig(cfg config.HindsightConfig) config.HindsightConfig
 	cfg.BankID = strings.TrimSpace(cfg.BankID)
 	cfg.EngineeringBankID = strings.TrimSpace(cfg.EngineeringBankID)
 	cfg.EngineeringChannelIDs = trimSlice(cfg.EngineeringChannelIDs)
+	cfg.DefaultUserName = strings.TrimSpace(cfg.DefaultUserName)
+	cfg.AssistantName = strings.TrimSpace(cfg.AssistantName)
+	cfg.SpeakerAliases = config.NormalizeSpeakerAliases(cfg.SpeakerAliases)
 	if cfg.IntervalMinutes <= 0 {
 		cfg.IntervalMinutes = config.DefaultHindsightIntervalMinutes
 	}
@@ -79,6 +83,77 @@ func normalizeHindsightConfig(cfg config.HindsightConfig) config.HindsightConfig
 		cfg.TimeoutSeconds = config.DefaultHindsightTimeoutSeconds
 	}
 	return cfg
+}
+
+// resolveHindsightSpeaker returns the first non-empty canonical alias matching any candidate
+// (case-insensitive, trimmed), or fallback when none match.
+func resolveHindsightSpeaker(cfg config.HindsightConfig, fallback string, candidates ...string) string {
+	if len(cfg.SpeakerAliases) == 0 {
+		return fallback
+	}
+	var sortedKeys []string
+	for _, cand := range candidates {
+		key := strings.ToLower(strings.TrimSpace(cand))
+		if key == "" {
+			continue
+		}
+		if canonical := strings.TrimSpace(cfg.SpeakerAliases[key]); canonical != "" {
+			return canonical
+		}
+		if sortedKeys == nil {
+			sortedKeys = make([]string, 0, len(cfg.SpeakerAliases))
+			for k := range cfg.SpeakerAliases {
+				sortedKeys = append(sortedKeys, k)
+			}
+			slices.Sort(sortedKeys)
+		}
+		for _, k := range sortedKeys {
+			if strings.ToLower(strings.TrimSpace(k)) == key {
+				if canonical := strings.TrimSpace(cfg.SpeakerAliases[k]); canonical != "" {
+					return canonical
+				}
+			}
+		}
+	}
+	return fallback
+}
+
+// canonicalizeHindsightEmailFrom checks the parsed email address and trimmed display name against
+// cfg.SpeakerAliases, returning the canonical speaker name on match or the original header otherwise.
+func canonicalizeHindsightEmailFrom(cfg config.HindsightConfig, from string) string {
+	trimmed := strings.TrimSpace(from)
+	if trimmed == "" {
+		return ""
+	}
+	email := extractEmailAddress(trimmed)
+	displayName := ""
+	if addr, err := mail.ParseAddress(trimmed); err == nil {
+		displayName = strings.TrimSpace(addr.Name)
+	} else if idx := strings.Index(trimmed, "<"); idx > 0 {
+		displayName = strings.Trim(strings.TrimSpace(trimmed[:idx]), `"'`)
+	} else if email == "" {
+		displayName = trimmed
+	}
+	return resolveHindsightSpeaker(cfg, from, email, displayName)
+}
+
+// normalizeHindsightTimestamp trims whitespace, strips any trailing bracketed metadata suffix
+// injected by eri (e.g. "[America/Los_Angeles; weekday: Wednesday]"), and expands date-only
+// YYYY-MM-DD values to RFC3339 midnight UTC so Hindsight receives valid ISO-8601.
+func normalizeHindsightTimestamp(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	if idx := strings.IndexByte(s, '['); idx >= 0 && strings.HasSuffix(s, "]") {
+		s = strings.TrimSpace(s[:idx])
+	}
+	if len(s) == len("2006-01-02") {
+		if _, err := time.Parse("2006-01-02", s); err == nil {
+			return s + "T00:00:00Z"
+		}
+	}
+	return s
 }
 
 // resolveHindsightBank matches engineering_channel_ids against BOTH parent channel ID and thread ID
@@ -261,7 +336,15 @@ type hindsightThreadBatchResult struct {
 	RetainReq HindsightRetainRequest `json:"retain_req"`
 }
 
-func formatHindsightDiscordTurns(turns []store.Message) string {
+func formatHindsightDiscordTurns(cfg config.HindsightConfig, turns []store.Message) string {
+	userLabel := strings.TrimSpace(cfg.DefaultUserName)
+	if userLabel == "" {
+		userLabel = "User"
+	}
+	assistantLabel := strings.TrimSpace(cfg.AssistantName)
+	if assistantLabel == "" {
+		assistantLabel = "Assistant"
+	}
 	var b strings.Builder
 	for i, m := range turns {
 		if i > 0 {
@@ -272,9 +355,12 @@ func formatHindsightDiscordTurns(turns []store.Message) string {
 			b.WriteString(m.CreatedAt.UTC().Format(time.RFC3339))
 			b.WriteString("] ")
 		}
-		b.WriteString("User: ")
+		b.WriteString(userLabel)
+		b.WriteString(": ")
 		b.WriteString(strings.TrimSpace(m.Content))
-		b.WriteString("\nAssistant: ")
+		b.WriteByte('\n')
+		b.WriteString(assistantLabel)
+		b.WriteString(": ")
 		b.WriteString(strings.TrimSpace(m.ResponseText))
 	}
 	return b.String()
@@ -344,7 +430,7 @@ func buildHindsightDiscordBatch(cfg config.HindsightConfig, agent, threadID stri
 		Enabled:   true,
 		HasMore:   len(turns) >= batchLimit,
 		MaxRowID:  lastRow,
-		RetainReq: buildHindsightDiscordRetainReq(cfg, channelID, threadID, docID, itemContext, formatHindsightDiscordTurns(turns), lastTurn.CreatedAt),
+		RetainReq: buildHindsightDiscordRetainReq(cfg, channelID, threadID, docID, itemContext, formatHindsightDiscordTurns(cfg, turns), lastTurn.CreatedAt),
 	}
 }
 
@@ -496,7 +582,14 @@ func fetchHindsightEmailRetainWithErr(
 		return hindsightEmailFetchResult{Skipped: true}, nil
 	}
 
-	fenced := SanitizeAndFenceThread(thread, 0)
+	canonicalThread := *thread
+	canonicalMsgs := make([]EmailThreadMessage, len(thread.Messages))
+	copy(canonicalMsgs, thread.Messages)
+	for i := range canonicalMsgs {
+		canonicalMsgs[i].From = canonicalizeHindsightEmailFrom(hCfg, canonicalMsgs[i].From)
+	}
+	canonicalThread.Messages = canonicalMsgs
+	fenced := SanitizeAndFenceThread(&canonicalThread, 0)
 	docID := "email:" + cand.ThreadID
 	keyBase := docID
 	if msgID := strings.TrimSpace(cand.LatestMessageID); msgID != "" {
@@ -631,7 +724,16 @@ func (h *HindsightIngest) runCalendarIngest(ctx restate.ObjectContext, snap hind
 		keep, cleanAttendees := FilterCalendarEvent(cand.Event, searchRes.Config.UserEmail, searchRes.Config.MaxAttendees, filterCfg)
 		if keep {
 			ev := cand.Event
-			ev.Attendees = cleanAttendees
+			if len(cleanAttendees) > 0 {
+				canonicalAttendees := make([]CalendarAttendee, len(cleanAttendees))
+				for i, att := range cleanAttendees {
+					att.Email = resolveHindsightSpeaker(snap.Hindsight, att.Email, att.Email)
+					canonicalAttendees[i] = att
+				}
+				ev.Attendees = canonicalAttendees
+			} else {
+				ev.Attendees = cleanAttendees
+			}
 			fenced := SanitizeAndFenceCalendarEvents([]CalendarEvent{ev}, defaultCalendarMaxDescChars)
 			docID := fmt.Sprintf("calendar:%s:%s", cand.CalendarID, cand.EventKey)
 			retainReq := HindsightRetainRequest{
@@ -645,7 +747,7 @@ func (h *HindsightIngest) runCalendarIngest(ctx restate.ObjectContext, snap hind
 					{
 						Content:    fenced,
 						Context:    fmt.Sprintf("Google Calendar %s event %s", cand.CalendarID, cand.EventKey),
-						Timestamp:  strings.TrimSpace(ev.Start),
+						Timestamp:  normalizeHindsightTimestamp(ev.Start),
 						DocumentID: docID,
 						Tags: []string{
 							"source:" + hindsightSourceCalendar,
@@ -670,6 +772,28 @@ type hindsightConversationFetchResult struct {
 	Batches       []HindsightRetainRequest `json:"batches,omitempty"`
 	NextWatermark int64                    `json:"next_watermark"`
 	Seeded        bool                     `json:"seeded,omitempty"`
+}
+
+func buildHindsightConversationBatches(cfg config.HindsightConfig, stack string, groups []relationshipThreadGroup) []HindsightRetainRequest {
+	batches := make([]HindsightRetainRequest, 0, len(groups))
+	for _, g := range groups {
+		// Skip answered admin turns because HindsightThread already ingests them with replies;
+		// callers keep g.Messages intact so nextWatermark advances contiguously past them.
+		filtered := make([]store.ConversationMessage, 0, len(g.Messages))
+		for _, m := range g.Messages {
+			if m.IsAdmin && m.HasResponse {
+				continue
+			}
+			filtered = append(filtered, m)
+		}
+		if len(filtered) == 0 {
+			continue
+		}
+		if retainReq := buildHindsightConversationBatch(cfg, stack, g.ThreadID, filtered); len(retainReq.Items) > 0 {
+			batches = append(batches, retainReq)
+		}
+	}
+	return batches
 }
 
 func (h *HindsightIngest) runConversationIngest(ctx restate.ObjectContext, stack string, snap hindsightIngestConfigSnapshot) error {
@@ -741,13 +865,7 @@ func (h *HindsightIngest) runConversationIngest(ctx restate.ObjectContext, stack
 
 		groups, emptyRowIDs, _ := groupRelationshipMessages(msgs, relCfg.MaxThreadsPerRun)
 		nextWatermark := computeContiguousWatermark(cursor, groups, emptyRowIDs, 0)
-		batches := make([]HindsightRetainRequest, 0, len(groups))
-		for _, g := range groups {
-			retainReq := buildHindsightConversationBatch(snap.Hindsight, stack, g.ThreadID, g.Messages)
-			if len(retainReq.Items) > 0 {
-				batches = append(batches, retainReq)
-			}
-		}
+		batches := buildHindsightConversationBatches(snap.Hindsight, stack, groups)
 		return hindsightConversationFetchResult{
 			Batches:       batches,
 			NextWatermark: nextWatermark,

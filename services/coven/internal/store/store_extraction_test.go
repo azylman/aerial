@@ -638,6 +638,9 @@ func TestSQLStore_GetUnextractedConversationMessages(t *testing.T) {
 		{msg: ConversationMessage{ID: "m6", RowID: 6, ThreadID: "th-3", ChannelID: "ch-1", AuthorID: "u-4", AuthorName: "eve", Content: "failed msg"}, status: "FAILED", age: 8 * time.Minute},
 		{msg: ConversationMessage{ID: "m7", RowID: 7, ThreadID: "th-3", ChannelID: "ch-1", AuthorID: "u-4", AuthorName: "eve", Content: "other agent"}, agent: "other-agent", age: 6 * time.Minute},
 		{msg: ConversationMessage{ID: "m8", RowID: 8, ThreadID: "th-4", ChannelID: "ch-3", AuthorID: "u-5", AuthorName: "frank", IsAdmin: true, Content: "admin msg"}, age: 5 * time.Minute},
+		{msg: ConversationMessage{ID: "m9", RowID: 9, ThreadID: "th-4", ChannelID: "ch-3", AuthorID: "u-5", AuthorName: "frank", IsAdmin: true, Content: "admin silent"}, responseText: "[SILENT_TURN]", age: 4 * time.Minute},
+		{msg: ConversationMessage{ID: "m10", RowID: 10, ThreadID: "th-4", ChannelID: "ch-3", AuthorID: "u-5", AuthorName: "frank", IsAdmin: true, Content: "admin answered"}, responseText: "  hello back  ", age: 3 * time.Minute},
+		{msg: ConversationMessage{ID: "m11", RowID: 11, ThreadID: "th-4", ChannelID: "ch-3", AuthorID: "u-5", AuthorName: "frank", IsAdmin: true, Content: "admin whitespace"}, responseText: "   \n  ", age: 2 * time.Minute},
 	}
 
 	tests := []struct {
@@ -658,22 +661,22 @@ func TestSQLStore_GetUnextractedConversationMessages(t *testing.T) {
 		{
 			name:               "ExcludesBotsChannelsAuthorsAndBelowWatermark",
 			afterRowID:         1,
-			limit:              10,
+			limit:              20,
 			agent:              config.DefaultStack,
 			includeBots:        false,
 			excludedChannelIDs: []string{"  ch-excl  ", ""},
 			excludedAuthorIDs:  []string{"u-excl", "   "},
-			wantIDs:            []string{"m2", "m8"},
+			wantIDs:            []string{"m2", "m8", "m9", "m10", "m11"},
 		},
 		{
 			name:               "IncludesBotsWhenEnabled",
 			afterRowID:         1,
-			limit:              10,
+			limit:              20,
 			agent:              "",
 			includeBots:        true,
 			excludedChannelIDs: []string{"ch-excl"},
 			excludedAuthorIDs:  []string{"u-excl"},
-			wantIDs:            []string{"m2", "m3", "m8"},
+			wantIDs:            []string{"m2", "m3", "m8", "m9", "m10", "m11"},
 		},
 		{
 			name:        "RespectsLimitAndAscendingOrder",
@@ -714,7 +717,8 @@ func TestSQLStore_GetUnextractedConversationMessages(t *testing.T) {
 			ids := make([]string, 0, len(got))
 			for _, m := range got {
 				ids = append(ids, m.ID)
-				if m.ID == "m2" {
+				switch m.ID {
+				case "m2":
 					assert.Equal(t, int64(2), m.RowID)
 					assert.Equal(t, "th-1", m.ThreadID)
 					assert.Equal(t, "ch-1", m.ChannelID)
@@ -725,10 +729,15 @@ func TestSQLStore_GetUnextractedConversationMessages(t *testing.T) {
 					assert.Equal(t, "Bob B", m.AuthorGlobalName)
 					assert.False(t, m.AuthorBot)
 					assert.False(t, m.IsAdmin)
+					assert.True(t, m.HasResponse)
 					assert.Equal(t, "alice", m.ReplyingToAuthor)
 					assert.Equal(t, "hi", m.ReplyingToContent)
 					assert.Equal(t, "non-admin msg", m.Content)
 					assert.False(t, m.CreatedAt.IsZero())
+				case "m8", "m9", "m11":
+					assert.False(t, m.HasResponse, "id=%s", m.ID)
+				case "m10":
+					assert.True(t, m.HasResponse, "id=%s", m.ID)
 				}
 			}
 			assertEqualSlice(t, tc.wantIDs, ids, "conversation message IDs")

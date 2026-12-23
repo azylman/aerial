@@ -374,7 +374,7 @@ func conversationAuthorLabel(m store.ConversationMessage) string {
 	return "unknown-author"
 }
 
-func formatHindsightConversationMessages(msgs []store.ConversationMessage) string {
+func formatHindsightConversationMessages(cfg config.HindsightConfig, msgs []store.ConversationMessage) string {
 	var b strings.Builder
 	for i, m := range msgs {
 		if i > 0 {
@@ -385,15 +385,10 @@ func formatHindsightConversationMessages(msgs []store.ConversationMessage) strin
 			b.WriteString(m.CreatedAt.UTC().Format(time.RFC3339))
 			b.WriteString("] ")
 		}
-		b.WriteString(conversationAuthorLabel(m))
-		if id := strings.TrimSpace(m.AuthorID); id != "" {
-			b.WriteString(" (id:")
-			b.WriteString(id)
-			b.WriteByte(')')
-		}
+		b.WriteString(resolveHindsightSpeaker(cfg, conversationAuthorLabel(m), m.AuthorID, m.AuthorName, m.AuthorGlobalName))
 		if replyTo := strings.TrimSpace(m.ReplyingToAuthor); replyTo != "" {
 			b.WriteString(" (replying to ")
-			b.WriteString(replyTo)
+			b.WriteString(resolveHindsightSpeaker(cfg, replyTo, replyTo))
 			b.WriteByte(')')
 		}
 		b.WriteString(": ")
@@ -469,7 +464,7 @@ func buildHindsightConversationBatch(cfg config.HindsightConfig, agent, threadID
 	}
 	docID := fmt.Sprintf("discord:conv:%s:%s:%d-%d", config.NormalizeStack(agent), threadID, firstRow, lastRow)
 	itemContext := formatHindsightConversationContext(threadID, tagChannel, channelName, threadName)
-	return buildHindsightDiscordRetainReq(cfg, channelID, threadID, docID, itemContext, formatHindsightConversationMessages(msgs), lastMsg.CreatedAt)
+	return buildHindsightDiscordRetainReq(cfg, channelID, threadID, docID, itemContext, formatHindsightConversationMessages(cfg, msgs), lastMsg.CreatedAt)
 }
 
 // buildHindsightDiscordBatches selects a contiguous row_id prefix containing at most
