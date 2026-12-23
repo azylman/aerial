@@ -671,7 +671,7 @@ func isDiscordChannelModeTarget(appCfg *config.Config, targetKey, poolEffort str
 
 const defaultDirectVoiceModel = "gemini-3.5-flash-lite"
 
-var defaultDirectVoiceRuleDirs = []string{"/share/aerial/rules", "/share/aerial-config/rules"}
+var defaultDirectVoiceRuleDirs = []string{"/share/aerial", "/share/aerial-config"}
 
 func extractVoiceMCPServers(cur *config.ConfigData) []mcp.ServerConfig {
 	if cur == nil {
