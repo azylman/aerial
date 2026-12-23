@@ -33,7 +33,7 @@ const (
 
 const (
 	MaxAttachmentsPerMessage = 10
-	MaxAttachmentSizeBytes   = 8 * 1024 * 1024 // 8 MB
+	MaxAttachmentSizeBytes   = 20 * 1024 * 1024 // 20 MiB (Discord baseline upload limit)
 
 	// MaxInternalLLMAttachments caps attachments on eri's /internal/llm
 	// endpoint. It is independent of Discord's per-message file cap
