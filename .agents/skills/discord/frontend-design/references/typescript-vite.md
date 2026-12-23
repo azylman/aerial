@@ -82,6 +82,63 @@ const READY_VIEW: BootState = Object.freeze({ status: 'ready' } as const);
   // Render inside <Suspense fallback={<PanelSkeleton />}><InspectorDrawer /></Suspense>
   ```
 
-## 5. Vite Client Env & Secret Safety
+## 5. Head Hygiene, Override Stylesheets & Precision Timers
+
+- **Zero-404 Favicon (`index.html`)**: Always include a valid `<link rel="icon">` (either an inline SVG data URI or a real static file in `public/`) so browsers never issue a failing `GET /favicon.ico` 404 request on cold boot:
+  ```html
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23111827'/%3E%3C/svg%3E" />
+  ```
+- **Declarative Override Stylesheets (Zero Imperative DOM Injection)**: Never append `<link rel="stylesheet">` via `document.createElement` / `document.getElementById` inside React components. Wrap built-in app CSS in `@layer app { ... }` so unlayered operator overrides automatically win at any specificity, and append the override `<link>` after Vite's bundled CSS at build/serve time using a post-order `transformIndexHtml` plugin in `vite.config.ts`:
+  ```ts
+  import type { Plugin } from 'vite';
+
+  function appendOverrideStylesheet(href: string): Plugin {
+    return {
+      name: 'append-override-stylesheet',
+      transformIndexHtml: {
+        order: 'post',
+        handler(html) {
+          return {
+            html,
+            tags: [{ tag: 'link', attrs: { rel: 'stylesheet', href }, injectTo: 'head' }],
+          };
+        },
+      },
+    };
+  }
+  ```
+- **Minute-Boundary Wall Clock (Zero Idle 1Hz Polling)**: When displaying minute-precision time (`HH:MM`) or dates, align a single-shot `setTimeout` to the next minute boundary and store the formatted string (never a `1000ms` `setInterval` or raw `Date` state):
+  ```ts
+  const TIME_FMT = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hour12: false });
+
+  export function useMinuteClock(): string {
+    const [label, setLabel] = useState(() => TIME_FMT.format(Date.now()));
+    useEffect(() => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const scheduleNext = () => {
+        if (!document.hidden) {
+          timer = setTimeout(sync, 60_000 - (Date.now() % 60_000) + 50);
+        }
+      };
+      const sync = () => {
+        setLabel(TIME_FMT.format(Date.now()));
+        scheduleNext();
+      };
+      const onVisibility = () => {
+        if (timer !== undefined) clearTimeout(timer);
+        if (!document.hidden) sync();
+      };
+      scheduleNext();
+      document.addEventListener('visibilitychange', onVisibility);
+      return () => {
+        if (timer !== undefined) clearTimeout(timer);
+        document.removeEventListener('visibilitychange', onVisibility);
+      };
+    }, []);
+    return label;
+  }
+  ```
+
+## 6. Vite Client Env & Secret Safety
 
 Never place API keys, bearer tokens, signing secrets, or passwords in `VITE_*` environment variables—Vite statically inlines every `import.meta.env.VITE_*` reference into the public client JS bundle. Reserve `VITE_*` strictly for non-secret public configuration and route authenticated requests through a same-origin backend proxy (`/api/...`).
