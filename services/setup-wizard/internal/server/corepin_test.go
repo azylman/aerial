@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -295,6 +296,493 @@ spec:
 	assert.Contains(t, updated, `AERIAL_CORE_REF: "`+testCoreSHA2+`"`)
 	assert.NotContains(t, updated, testCoreSHA1)
 	assert.Equal(t, 3, strings.Count(updated, "name: aerial-core-pin"))
+}
+
+type parsedOverrideDoc struct {
+	APIVersion string `yaml:"apiVersion"`
+	Kind       string `yaml:"kind"`
+	Metadata   struct {
+		Name        string            `yaml:"name"`
+		Namespace   string            `yaml:"namespace"`
+		Annotations map[string]string `yaml:"annotations"`
+	} `yaml:"metadata"`
+	Spec struct {
+		Interval  string `yaml:"interval"`
+		Timeout   string `yaml:"timeout"`
+		Path      string `yaml:"path"`
+		Prune     bool   `yaml:"prune"`
+		Wait      bool   `yaml:"wait"`
+		DependsOn []struct {
+			Name      string `yaml:"name"`
+			Namespace string `yaml:"namespace"`
+		} `yaml:"dependsOn"`
+		SourceRef struct {
+			Kind string `yaml:"kind"`
+			Name string `yaml:"name"`
+		} `yaml:"sourceRef"`
+		PostBuild struct {
+			Substitute     map[string]string `yaml:"substitute"`
+			SubstituteFrom []struct {
+				Kind     string `yaml:"kind"`
+				Name     string `yaml:"name"`
+				Optional bool   `yaml:"optional"`
+			} `yaml:"substituteFrom"`
+		} `yaml:"postBuild"`
+	} `yaml:"spec"`
+}
+
+func decodeAllOverrideDocs(t *testing.T, raw string) []parsedOverrideDoc {
+	t.Helper()
+	dec := yaml.NewDecoder(strings.NewReader(raw))
+	var docs []parsedOverrideDoc
+	for {
+		var doc parsedOverrideDoc
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		require.NoError(t, err)
+		if doc.Kind == "" && doc.Metadata.Name == "" {
+			continue
+		}
+		docs = append(docs, doc)
+	}
+	return docs
+}
+
+type aerialMigrateUpgradeCase struct {
+	name              string
+	input             string
+	wantDocNames      []string
+	wantMigrateCount  int
+	wantCoreDependsOn []string
+	wantMigrateReg    string
+	wantMigrateIntv   string
+	wantComment       string
+	wantSnippet       string
+}
+
+func assertAerialMigrateUpgrade(t *testing.T, tc aerialMigrateUpgradeCase) {
+	t.Helper()
+
+	patched, changed := PatchClusterOverridesCorePin(tc.input, testCoreSHA1)
+	require.True(t, changed)
+
+	if tc.wantComment != "" {
+		assert.Contains(t, patched, tc.wantComment)
+	}
+	if tc.wantSnippet != "" {
+		assert.Contains(t, patched, tc.wantSnippet)
+	}
+
+	docs := decodeAllOverrideDocs(t, patched)
+	gotNames := make([]string, 0, len(docs))
+	migrateCount := 0
+	var migrateDoc, coreDoc parsedOverrideDoc
+	for _, d := range docs {
+		gotNames = append(gotNames, d.Metadata.Name)
+		if d.Kind == kindKustomization && d.Metadata.Name == kustAerialMigrate {
+			migrateCount++
+			migrateDoc = d
+		}
+		if d.Kind == kindKustomization && d.Metadata.Name == kustAerialCore {
+			coreDoc = d
+		}
+	}
+	assert.Equal(t, tc.wantDocNames, gotNames)
+	assert.Equal(t, tc.wantMigrateCount, migrateCount)
+
+	if tc.wantMigrateCount > 0 {
+		assert.Equal(t, "flux-system", migrateDoc.Metadata.Namespace)
+		assert.Equal(t, "./k8s/migrate", migrateDoc.Spec.Path)
+		assert.Equal(t, "GitRepository", migrateDoc.Spec.SourceRef.Kind)
+		assert.Equal(t, "aerial", migrateDoc.Spec.SourceRef.Name)
+		assert.Equal(t, tc.wantMigrateIntv, migrateDoc.Spec.Interval)
+		require.Len(t, migrateDoc.Spec.DependsOn, 1)
+		assert.Equal(t, kustAerialInfra, migrateDoc.Spec.DependsOn[0].Name)
+		assert.Equal(t, tc.wantMigrateReg, migrateDoc.Spec.PostBuild.Substitute["IMAGE_REGISTRY"])
+		require.Len(t, migrateDoc.Spec.PostBuild.SubstituteFrom, 2)
+		assert.Equal(t, "aerial-core-pin", migrateDoc.Spec.PostBuild.SubstituteFrom[0].Name)
+		assert.True(t, migrateDoc.Spec.PostBuild.SubstituteFrom[0].Optional)
+		assert.Equal(t, "aerial-image-tags", migrateDoc.Spec.PostBuild.SubstituteFrom[1].Name)
+	}
+
+	gotDeps := make([]string, 0, len(coreDoc.Spec.DependsOn))
+	for _, dep := range coreDoc.Spec.DependsOn {
+		gotDeps = append(gotDeps, dep.Name)
+	}
+	if len(tc.wantCoreDependsOn) == 0 {
+		assert.Empty(t, gotDeps)
+	} else {
+		assert.Equal(t, tc.wantCoreDependsOn, gotDeps)
+	}
+
+	// Second pass with the same commit must be a no-op.
+	again, changedAgain := PatchClusterOverridesCorePin(patched, testCoreSHA1)
+	assert.False(t, changedAgain)
+	assert.Equal(t, patched, again)
+
+	// Advancing to a new commit must not duplicate aerial-migrate or dependsOn entries.
+	updated, changedUpdated := PatchClusterOverridesCorePin(patched, testCoreSHA2)
+	require.True(t, changedUpdated)
+	updatedDocs := decodeAllOverrideDocs(t, updated)
+	updatedNames := make([]string, 0, len(updatedDocs))
+	for _, d := range updatedDocs {
+		updatedNames = append(updatedNames, d.Metadata.Name)
+	}
+	assert.Equal(t, tc.wantDocNames, updatedNames)
+}
+
+const (
+	testPreDec18OverridesYAML = `apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: aerial
+  namespace: flux-system
+spec:
+  interval: 3m
+  url: https://github.com/azylman/aerial.git
+  ref:
+    branch: main
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aerial-infra
+  namespace: flux-system
+spec:
+  dependsOn:
+    - name: aerial-operators
+  interval: 30m
+  postBuild:
+    substitute:
+      IMAGE_REGISTRY: ghcr.io/azylman
+    substituteFrom:
+      - kind: ConfigMap
+        name: aerial-image-tags
+        optional: true
+---
+# Keep core comment attached
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aerial-core
+  namespace: flux-system
+spec:
+  dependsOn:
+    - name: aerial-operators
+    - name: aerial-infra # postgres + nats
+      namespace: flux-system
+    # gateway API must be ready
+    - name: gateway-api-crds
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: aerial-image-tags
+        optional: true
+    substitute:
+      AERIAL_CONFIG_REPO_URL: https://github.com/acme/aerial-config.git
+`
+	testCompactPreDec18OverridesYAML = `apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: aerial
+  namespace: flux-system
+spec:
+  ref:
+    branch: main
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aerial-infra
+  namespace: flux-system
+spec:
+  dependsOn:
+  - name: aerial-operators
+  interval: 5m
+  postBuild:
+    substituteFrom:
+    - kind: ConfigMap
+      name: aerial-image-tags
+      optional: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aerial-core
+  namespace: flux-system
+spec:
+  dependsOn:
+  - name: aerial-operators
+  - name: aerial-infra
+  postBuild:
+    substituteFrom:
+    - kind: ConfigMap
+      name: aerial-image-tags
+      optional: true
+    substitute:
+      AERIAL_CONFIG_REPO_URL: https://github.com/acme/aerial-config.git
+`
+	testNoDependsOnOverridesYAML = `apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aerial-infra
+  namespace: flux-system
+spec:
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: aerial-image-tags
+        optional: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aerial-core
+  namespace: flux-system
+spec:
+  postBuild:
+    substitute:
+      AERIAL_CONFIG_REPO_URL: https://github.com/acme/aerial-config.git
+`
+	testEmptyDependsOnOverridesYAML = `apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aerial-infra
+  namespace: flux-system
+spec:
+  interval: 10m
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aerial-core
+  namespace: flux-system
+spec:
+  dependsOn: []
+  postBuild:
+    substitute:
+      AERIAL_CONFIG_REPO_URL: https://github.com/acme/aerial-config.git
+`
+	testExistingMigrateDepOverridesYAML = `apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aerial-infra
+  namespace: flux-system
+spec:
+  interval: 15m
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aerial-core
+  namespace: flux-system
+spec:
+  dependsOn:
+    - name: aerial-infra
+    - name: "aerial-migrate" # already listed
+  postBuild:
+    substitute:
+      AERIAL_CONFIG_REPO_URL: https://github.com/acme/aerial-config.git
+`
+	testNoInfraDepOverridesYAML = `apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aerial-infra
+  namespace: flux-system
+spec:
+  interval: 5m
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aerial-core
+  namespace: flux-system
+spec:
+  dependsOn:
+    - name: aerial-operators
+  postBuild:
+    substitute:
+      AERIAL_CONFIG_REPO_URL: https://github.com/acme/aerial-config.git
+`
+	testCoreFirstOverridesYAML = `apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aerial-core
+  namespace: flux-system
+spec:
+  dependsOn:
+    - name: aerial-infra
+  postBuild:
+    substitute:
+      AERIAL_CONFIG_REPO_URL: https://github.com/acme/aerial-config.git
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aerial-infra
+  namespace: flux-system
+spec:
+  interval: 5m
+`
+	testModernOverridesYAML = `apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: aerial
+  namespace: flux-system
+spec:
+  ref:
+    branch: main
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aerial-infra
+  namespace: flux-system
+spec:
+  interval: 5m
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: aerial-image-tags
+        optional: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aerial-migrate
+  namespace: flux-system
+spec:
+  dependsOn:
+    - name: aerial-infra
+  interval: 5m
+  sourceRef:
+    kind: GitRepository
+    name: aerial
+  path: ./k8s/migrate
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: aerial-image-tags
+        optional: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aerial-core
+  namespace: flux-system
+spec:
+  dependsOn:
+    - name: aerial-infra
+    - name: aerial-migrate
+  postBuild:
+    substituteFrom:
+      - kind: ConfigMap
+        name: aerial-image-tags
+        optional: true
+    substitute:
+      AERIAL_CONFIG_REPO_URL: https://github.com/acme/aerial-config.git
+`
+	testCoreOnlyOverridesYAML = `apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: aerial-core
+  namespace: flux-system
+spec:
+  postBuild:
+    substitute:
+      AERIAL_CONFIG_REPO_URL: https://github.com/acme/aerial-config.git
+`
+)
+
+func TestPatchClusterOverridesCorePin_AerialMigrateUpgrade(t *testing.T) {
+	t.Parallel()
+
+	tests := []aerialMigrateUpgradeCase{
+		{
+			name:              "pre-dec18 inserts aerial-migrate and updates aerial-core dependsOn preserving comments and 6-space indent",
+			input:             testPreDec18OverridesYAML,
+			wantDocNames:      []string{"aerial", "aerial-infra", "aerial-migrate", "aerial-core"},
+			wantMigrateCount:  1,
+			wantCoreDependsOn: []string{"aerial-operators", "aerial-infra", "aerial-migrate", "gateway-api-crds"},
+			wantMigrateReg:    "ghcr.io/azylman",
+			wantMigrateIntv:   "30m",
+			wantComment:       "# Keep core comment attached",
+			wantSnippet:       "      - kind: ConfigMap\n        name: aerial-core-pin\n        optional: true\n      - kind: ConfigMap\n        name: aerial-image-tags",
+		},
+		{
+			name:              "compact yaml.v3 indent matches 2-space dependsOn and 4-space substituteFrom without IMAGE_REGISTRY",
+			input:             testCompactPreDec18OverridesYAML,
+			wantDocNames:      []string{"aerial", "aerial-infra", "aerial-migrate", "aerial-core"},
+			wantMigrateCount:  1,
+			wantCoreDependsOn: []string{"aerial-operators", "aerial-infra", "aerial-migrate"},
+			wantMigrateReg:    "",
+			wantMigrateIntv:   "5m",
+			wantSnippet:       "  dependsOn:\n  - name: aerial-infra\n",
+		},
+		{
+			name:              "pre-dec18 aerial-core without dependsOn gets dependsOn inserted",
+			input:             testNoDependsOnOverridesYAML,
+			wantDocNames:      []string{"aerial-infra", "aerial-migrate", "aerial-core"},
+			wantMigrateCount:  1,
+			wantCoreDependsOn: []string{"aerial-migrate"},
+			wantMigrateIntv:   "30m",
+		},
+		{
+			name:              "pre-dec18 aerial-core with empty flow dependsOn expands to block list",
+			input:             testEmptyDependsOnOverridesYAML,
+			wantDocNames:      []string{"aerial-infra", "aerial-migrate", "aerial-core"},
+			wantMigrateCount:  1,
+			wantCoreDependsOn: []string{"aerial-migrate"},
+			wantMigrateIntv:   "10m",
+		},
+		{
+			name:              "pre-dec18 aerial-core with existing aerial-migrate dependsOn does not duplicate entry",
+			input:             testExistingMigrateDepOverridesYAML,
+			wantDocNames:      []string{"aerial-infra", "aerial-migrate", "aerial-core"},
+			wantMigrateCount:  1,
+			wantCoreDependsOn: []string{"aerial-infra", "aerial-migrate"},
+			wantMigrateIntv:   "15m",
+		},
+		{
+			name:              "pre-dec18 aerial-core with dependsOn lacking aerial-infra appends aerial-migrate",
+			input:             testNoInfraDepOverridesYAML,
+			wantDocNames:      []string{"aerial-infra", "aerial-migrate", "aerial-core"},
+			wantMigrateCount:  1,
+			wantCoreDependsOn: []string{"aerial-operators", "aerial-migrate"},
+			wantMigrateIntv:   "5m",
+		},
+		{
+			name:              "aerial-core at document index zero inserts separator cleanly before aerial-core",
+			input:             testCoreFirstOverridesYAML,
+			wantDocNames:      []string{"aerial-migrate", "aerial-core", "aerial-infra"},
+			wantMigrateCount:  1,
+			wantCoreDependsOn: []string{"aerial-infra", "aerial-migrate"},
+			wantMigrateIntv:   "5m",
+		},
+		{
+			name:              "modern overrides with aerial-migrate stays unchanged aside from commit and core-pin",
+			input:             testModernOverridesYAML,
+			wantDocNames:      []string{"aerial", "aerial-infra", "aerial-migrate", "aerial-core"},
+			wantMigrateCount:  1,
+			wantCoreDependsOn: []string{"aerial-infra", "aerial-migrate"},
+			wantMigrateIntv:   "5m",
+		},
+		{
+			name:             "overrides missing aerial-infra does not insert aerial-migrate",
+			input:            testCoreOnlyOverridesYAML,
+			wantDocNames:     []string{"aerial-core"},
+			wantMigrateCount: 0,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assertAerialMigrateUpgrade(t, tc)
+		})
+	}
 }
 
 type fakeCorePinFetcher struct {
