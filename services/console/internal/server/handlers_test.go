@@ -2,6 +2,7 @@ package server
 
 import (
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -702,23 +703,39 @@ func TestFactsHandler_CacheHitKeysGzipAndTTLExpiry(t *testing.T) {
 	assert.NotContains(t, rrAlpha.Body.String(), `"fact_text":"v1:agent=agent-alpha"`)
 	require.Equal(t, int64(4), hits.Load())
 
-	// Advancing past TTL refreshes /api/facts from upstream.
+	// Advancing into the stale window serves v1 immediately and refreshes asynchronously to v2.
 	version.Store(2)
 	clockMu.Lock()
 	curNow = curNow.Add(time.Millisecond)
 	clockMu.Unlock()
-	rrRefreshed := doGet("/api/facts", "")
-	assertCachedJSONHeaders(t, rrRefreshed, false)
-	assert.Contains(t, rrRefreshed.Body.String(), `"fact_text":"v2:"`)
+	rrStale := doGet("/api/facts", "")
+	assertCachedJSONHeaders(t, rrStale, false)
+	assert.Contains(t, rrStale.Body.String(), `"fact_text":"v1:"`)
+	cache.wait()
 	require.Equal(t, int64(5), hits.Load())
 
-	// reset() drops cached entries so the next request fetches upstream again.
+	rrAfterSWR := doGet("/api/facts", "gzip")
+	assertCachedJSONHeaders(t, rrAfterSWR, true)
+	assert.Contains(t, readGzipBody(t, rrAfterSWR), `"fact_text":"v2:"`)
+	require.Equal(t, int64(5), hits.Load())
+
+	// Advancing past staleTTL hard-expires the entry and fetches v3 synchronously.
 	version.Store(3)
+	clockMu.Lock()
+	curNow = curNow.Add(defaultFactsCacheStaleTTL)
+	clockMu.Unlock()
+	rrHardExpired := doGet("/api/facts", "")
+	assertCachedJSONHeaders(t, rrHardExpired, false)
+	assert.Contains(t, rrHardExpired.Body.String(), `"fact_text":"v3:"`)
+	require.Equal(t, int64(6), hits.Load())
+
+	// reset() drops cached entries so the next request fetches upstream again.
+	version.Store(4)
 	cache.reset()
 	rrAfterReset := doGet("/api/facts", "")
 	assertCachedJSONHeaders(t, rrAfterReset, false)
-	assert.Contains(t, rrAfterReset.Body.String(), `"fact_text":"v3:"`)
-	require.Equal(t, int64(6), hits.Load())
+	assert.Contains(t, rrAfterReset.Body.String(), `"fact_text":"v4:"`)
+	require.Equal(t, int64(7), hits.Load())
 }
 
 func TestFactsHandler_SharedCacheAcrossMuxPrefixes(t *testing.T) {
@@ -824,25 +841,39 @@ func TestFactsResponseCache_BoundedEvictionAndConcurrency(t *testing.T) {
 	// Updating an existing key keeps capacity at 3 without evicting live keys.
 	cache.set(k2, factsCacheEntry{rawJSON: []byte(`{"v":22}`)})
 	require.Len(t, cache.entries, 3)
-	entry2, ok := cache.get(k2)
+	entry2, ok, stale := cache.get(k2)
 	require.True(t, ok)
+	assert.False(t, stale)
 	assert.Equal(t, `{"v":22}`, string(entry2.rawJSON))
 
 	// Inserting a 4th live key evicts the oldest entry (k1).
 	curNow = curNow.Add(time.Second)
 	cache.set(k4, factsCacheEntry{rawJSON: []byte(`{"v":4}`)})
 	require.Len(t, cache.entries, 3)
-	_, ok = cache.get(k1)
+	_, ok, stale = cache.get(k1)
 	assert.False(t, ok)
-	_, ok = cache.get(k4)
+	assert.False(t, stale)
+	_, ok, stale = cache.get(k4)
 	assert.True(t, ok)
+	assert.False(t, stale)
 
-	// Advancing past TTL causes expired entries to be purged on insert.
+	// Advancing past TTL keeps entries serveable as stale within staleTTL.
 	curNow = curNow.Add(defaultFactsCacheTTL)
+	entry4, ok, stale := cache.get(k4)
+	require.True(t, ok)
+	assert.True(t, stale)
+	assert.Equal(t, `{"v":4}`, string(entry4.rawJSON))
+
+	// Advancing past staleTTL causes hard-expired entries to be purged on insert.
+	curNow = curNow.Add(defaultFactsCacheStaleTTL)
+	_, ok, stale = cache.get(k4)
+	assert.False(t, ok)
+	assert.False(t, stale)
 	cache.set(k5, factsCacheEntry{rawJSON: []byte(`{"v":5}`)})
 	require.Len(t, cache.entries, 1)
-	_, ok = cache.get(k5)
+	_, ok, stale = cache.get(k5)
 	assert.True(t, ok)
+	assert.False(t, stale)
 
 	// Concurrent reads and writes remain race-free and bounded.
 	raceCache := newFactsResponseCache(nil)
@@ -915,23 +946,39 @@ func TestEntityGraphHandler_CacheHitGzipAndTTLExpiry(t *testing.T) {
 	assert.Equal(t, strings.TrimSpace(rr1.Body.String()), readGzipBody(t, rr2))
 	require.Equal(t, int64(1), hits.Load())
 
-	// Advancing past TTL refreshes from upstream.
+	// Advancing into the stale window serves v1 immediately and refreshes asynchronously to v2.
 	version.Store(2)
 	clockMu.Lock()
 	curNow = curNow.Add(time.Millisecond)
 	clockMu.Unlock()
-	rrRefreshed := doGet("")
-	assertCachedJSONHeaders(t, rrRefreshed, false)
-	assert.Contains(t, rrRefreshed.Body.String(), `"canonical_name":"Entity v2"`)
+	rrStale := doGet("")
+	assertCachedJSONHeaders(t, rrStale, false)
+	assert.Contains(t, rrStale.Body.String(), `"canonical_name":"Entity v1"`)
+	cache.wait()
 	require.Equal(t, int64(2), hits.Load())
 
-	// reset() drops cached entries so the next request fetches upstream again.
+	rrAfterSWR := doGet("gzip")
+	assertCachedJSONHeaders(t, rrAfterSWR, true)
+	assert.Contains(t, readGzipBody(t, rrAfterSWR), `"canonical_name":"Entity v2"`)
+	require.Equal(t, int64(2), hits.Load())
+
+	// Advancing past staleTTL hard-expires the entry and fetches v3 synchronously.
 	version.Store(3)
+	clockMu.Lock()
+	curNow = curNow.Add(defaultFactsCacheStaleTTL)
+	clockMu.Unlock()
+	rrHardExpired := doGet("")
+	assertCachedJSONHeaders(t, rrHardExpired, false)
+	assert.Contains(t, rrHardExpired.Body.String(), `"canonical_name":"Entity v3"`)
+	require.Equal(t, int64(3), hits.Load())
+
+	// reset() drops cached entries so the next request fetches upstream again.
+	version.Store(4)
 	cache.reset()
 	rrAfterReset := doGet("gzip")
 	assertCachedJSONHeaders(t, rrAfterReset, true)
-	assert.Contains(t, readGzipBody(t, rrAfterReset), `"canonical_name":"Entity v3"`)
-	require.Equal(t, int64(3), hits.Load())
+	assert.Contains(t, readGzipBody(t, rrAfterReset), `"canonical_name":"Entity v4"`)
+	require.Equal(t, int64(4), hits.Load())
 }
 
 func TestEntityGraphHandler_SharedCacheAcrossMuxPrefixes(t *testing.T) {
@@ -1049,4 +1096,335 @@ func TestEntityGraphHandler_ConcurrentAccess(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+func TestFactsHandler_SWRDeduplicatesConcurrentRefreshes(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int64
+	var version atomic.Int64
+	version.Store(1)
+
+	refreshEntered := make(chan struct{}, 4)
+	releaseRefresh := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		v := version.Load()
+		if v == 2 {
+			refreshEntered <- struct{}{}
+			<-releaseRefresh
+		}
+		w.Header().Set("Content-Type", "application/json")
+		resp := fmt.Sprintf(`{"facts":[{"id":%d,"fact_text":"v%d","reinforce_count":1,"created_at":"2026-01-01T03:04:05Z","agent":"aerial"}],"total":1,"limit":0,"offset":0}`, v, v)
+		_, _ = io.WriteString(w, resp)
+	}))
+	t.Cleanup(srv.Close)
+
+	var clockMu sync.Mutex
+	curNow := time.Date(2026, 12, 22, 15, 0, 0, 0, time.UTC)
+	cache := newFactsResponseCache(func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return curNow
+	})
+	cache.ttl = 5 * time.Second
+	cache.staleTTL = 1 * time.Minute
+	t.Cleanup(cache.wait)
+
+	handler := factsHandlerWithCache(testClients.brain, srv.URL, cache)
+
+	// Prime cache with v1.
+	rrPrime := httptest.NewRecorder()
+	handler.ServeHTTP(rrPrime, httptest.NewRequest(http.MethodGet, "/api/facts", http.NoBody))
+	require.Equal(t, http.StatusOK, rrPrime.Code)
+	require.Contains(t, rrPrime.Body.String(), `"fact_text":"v1"`)
+	require.Equal(t, int64(1), hits.Load())
+
+	// Move into stale window and send concurrent requests (including a cancelled caller context).
+	version.Store(2)
+	clockMu.Lock()
+	curNow = curNow.Add(cache.ttl)
+	clockMu.Unlock()
+
+	const callers = 5
+	recorders := make([]*httptest.ResponseRecorder, callers)
+	var wg sync.WaitGroup
+	for i := range callers {
+		useGzip := i%2 == 0
+		cancelCtx := i == 0
+		wg.Go(func() {
+			ctx, cancel := context.WithCancel(t.Context())
+			if cancelCtx {
+				cancel()
+			} else {
+				defer cancel()
+			}
+			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/facts", http.NoBody)
+			if useGzip {
+				req.Header.Set("Accept-Encoding", "gzip")
+			}
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+			recorders[i] = rr
+		})
+	}
+	wg.Wait()
+	for i, rr := range recorders {
+		require.NotNil(t, rr)
+		assert.Equal(t, http.StatusOK, rr.Code)
+		if i%2 == 0 {
+			assert.Equal(t, "gzip", rr.Header().Get("Content-Encoding"))
+			assert.Contains(t, readGzipBody(t, rr), `"fact_text":"v1"`)
+		} else {
+			assert.Contains(t, rr.Body.String(), `"fact_text":"v1"`)
+		}
+	}
+
+	// Exactly one background refresh must have reached upstream while all callers received v1.
+	select {
+	case <-refreshEntered:
+	case <-time.After(2 * time.Second):
+		require.FailNow(t, "expected background refresh to reach upstream")
+	}
+	close(releaseRefresh)
+	cache.wait()
+	require.Equal(t, int64(2), hits.Load())
+
+	// Next request serves the refreshed v2 entry without hitting upstream again.
+	rrFresh := httptest.NewRecorder()
+	reqFresh := httptest.NewRequest(http.MethodGet, "/api/facts", http.NoBody)
+	reqFresh.Header.Set("Accept-Encoding", "gzip")
+	handler.ServeHTTP(rrFresh, reqFresh)
+	assertCachedJSONHeaders(t, rrFresh, true)
+	assert.Contains(t, readGzipBody(t, rrFresh), `"fact_text":"v2"`)
+	assert.Equal(t, int64(2), hits.Load())
+}
+
+func TestFactsHandler_SWRErrorRetainsStaleEntry(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int64
+	var mode atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		switch mode.Load() {
+		case 0:
+			_, _ = io.WriteString(w, `{"facts":[{"id":1,"fact_text":"v1-stale","reinforce_count":1,"created_at":"2026-01-01T03:04:05Z","agent":"aerial"}],"total":1,"limit":0,"offset":0}`)
+		case 1:
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = io.WriteString(w, `{"error":"boom"}`)
+		default:
+			_, _ = io.WriteString(w, `{"facts":[{"id":2,"fact_text":"v2-recovered","reinforce_count":1,"created_at":"2026-01-01T03:04:05Z","agent":"aerial"}],"total":1,"limit":0,"offset":0}`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	var clockMu sync.Mutex
+	curNow := time.Date(2026, 12, 22, 15, 0, 0, 0, time.UTC)
+	cache := newFactsResponseCache(func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return curNow
+	})
+	cache.ttl = 5 * time.Second
+	cache.staleTTL = 1 * time.Minute
+	t.Cleanup(cache.wait)
+
+	handler := factsHandlerWithCache(testClients.brain, srv.URL, cache)
+
+	doGet := func(acceptEncoding string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/facts", http.NoBody)
+		if acceptEncoding != "" {
+			req.Header.Set("Accept-Encoding", acceptEncoding)
+		}
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		return rr
+	}
+
+	// Prime cache with v1-stale.
+	rr1 := doGet("")
+	assertCachedJSONHeaders(t, rr1, false)
+	require.Contains(t, rr1.Body.String(), `"fact_text":"v1-stale"`)
+	require.Equal(t, int64(1), hits.Load())
+
+	// Advance into stale window; background refresh fails with 500 and retains stale v1.
+	mode.Store(1)
+	clockMu.Lock()
+	curNow = curNow.Add(cache.ttl)
+	clockMu.Unlock()
+	rrErr := doGet("gzip")
+	assertCachedJSONHeaders(t, rrErr, true)
+	assert.Contains(t, readGzipBody(t, rrErr), `"fact_text":"v1-stale"`)
+	cache.wait()
+	require.Equal(t, int64(2), hits.Load())
+
+	// Upstream recovers; next stale hit serves v1-stale and refreshes asynchronously to v2-recovered.
+	mode.Store(2)
+	rrRetained := doGet("gzip")
+	assertCachedJSONHeaders(t, rrRetained, true)
+	assert.Contains(t, readGzipBody(t, rrRetained), `"fact_text":"v1-stale"`)
+	cache.wait()
+	require.Equal(t, int64(3), hits.Load())
+
+	rrRecovered := doGet("")
+	assertCachedJSONHeaders(t, rrRecovered, false)
+	assert.Contains(t, rrRecovered.Body.String(), `"fact_text":"v2-recovered"`)
+	assert.Equal(t, int64(3), hits.Load())
+}
+
+func TestEntityGraphHandler_SWRDeduplicatesAndRetainsOnError(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int64
+	var mode atomic.Int32
+	refreshEntered := make(chan struct{}, 4)
+	releaseRefresh := make(chan struct{})
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		switch mode.Load() {
+		case 0:
+			_, _ = io.WriteString(w, `{"entities":[{"id":1,"canonical_name":"Graph v1","kind":"family","aliases":[],"facts":[]}],"edges":[],"status":"ok"}`)
+		case 1:
+			refreshEntered <- struct{}{}
+			<-releaseRefresh
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = io.WriteString(w, `{"error":"upstream down"}`)
+		default:
+			_, _ = io.WriteString(w, `{"entities":[{"id":2,"canonical_name":"Graph v2","kind":"family","aliases":[],"facts":[]}],"edges":[],"status":"ok"}`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	var clockMu sync.Mutex
+	curNow := time.Date(2026, 12, 22, 15, 0, 0, 0, time.UTC)
+	cache := newFactsResponseCache(func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return curNow
+	})
+	cache.ttl = 5 * time.Second
+	cache.staleTTL = 1 * time.Minute
+	t.Cleanup(cache.wait)
+
+	handler := entityGraphHandlerWithCache(testClients.brain, srv.URL, cache)
+
+	// Prime cache with Graph v1.
+	rrPrime := httptest.NewRecorder()
+	handler.ServeHTTP(rrPrime, httptest.NewRequest(http.MethodGet, "/api/entities/graph", http.NoBody))
+	require.Equal(t, http.StatusOK, rrPrime.Code)
+	require.Contains(t, rrPrime.Body.String(), `"canonical_name":"Graph v1"`)
+	require.Equal(t, int64(1), hits.Load())
+
+	// Concurrent stale hits trigger a single async refresh; upstream error leaves Graph v1 intact.
+	mode.Store(1)
+	clockMu.Lock()
+	curNow = curNow.Add(cache.ttl)
+	clockMu.Unlock()
+
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/entities/graph", http.NoBody))
+			assert.Equal(t, http.StatusOK, rr.Code)
+			assert.Contains(t, rr.Body.String(), `"canonical_name":"Graph v1"`)
+		})
+	}
+	wg.Wait()
+
+	select {
+	case <-refreshEntered:
+	case <-time.After(2 * time.Second):
+		require.FailNow(t, "expected background entity graph refresh to reach upstream")
+	}
+	close(releaseRefresh)
+	cache.wait()
+	require.Equal(t, int64(2), hits.Load())
+
+	// Recovery replaces stale entry asynchronously.
+	mode.Store(2)
+	rrStillStale := httptest.NewRecorder()
+	handler.ServeHTTP(rrStillStale, httptest.NewRequest(http.MethodGet, "/api/entities/graph", http.NoBody))
+	require.Equal(t, http.StatusOK, rrStillStale.Code)
+	assert.Contains(t, rrStillStale.Body.String(), `"canonical_name":"Graph v1"`)
+	cache.wait()
+	require.Equal(t, int64(3), hits.Load())
+
+	rrFresh := httptest.NewRecorder()
+	reqFresh := httptest.NewRequest(http.MethodGet, "/api/entities/graph", http.NoBody)
+	reqFresh.Header.Set("Accept-Encoding", "gzip")
+	handler.ServeHTTP(rrFresh, reqFresh)
+	assertCachedJSONHeaders(t, rrFresh, true)
+	assert.Contains(t, readGzipBody(t, rrFresh), `"canonical_name":"Graph v2"`)
+	assert.Equal(t, int64(3), hits.Load())
+}
+
+func TestFactsResponseCache_ResetDiscardsInFlightRefresh(t *testing.T) {
+	t.Parallel()
+	curNow := time.Date(2026, 12, 22, 15, 0, 0, 0, time.UTC)
+	cache := newFactsResponseCache(func() time.Time { return curNow })
+	key := factsCacheKey{targetURL: "http://brain/facts"}
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var gotDeadline bool
+	var ctxErr error
+
+	parentCtx, cancelParent := context.WithCancel(t.Context())
+	cancelParent()
+
+	cache.refreshAsync(parentCtx, key, func(bgCtx context.Context) (factsCacheEntry, bool) {
+		ctxErr = bgCtx.Err()
+		deadline, ok := bgCtx.Deadline()
+		gotDeadline = ok && time.Until(deadline) <= defaultFactsCacheRefreshTimeout && time.Until(deadline) > 0
+		close(entered)
+		<-release
+		return factsCacheEntry{rawJSON: []byte(`{"stale_write":true}`)}, true
+	})
+
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		require.FailNow(t, "background refresh did not start")
+	}
+
+	cache.mu.RLock()
+	origGen := cache.gen
+	cache.mu.RUnlock()
+
+	// Call the real reset() while the refresh is blocked and confirm it advances gen and waits.
+	resetDone := make(chan struct{})
+	go func() {
+		cache.reset()
+		close(resetDone)
+	}()
+
+	require.Eventually(t, func() bool {
+		cache.mu.RLock()
+		defer cache.mu.RUnlock()
+		return cache.gen != origGen
+	}, 2*time.Second, time.Millisecond, "reset() did not advance cache generation")
+
+	select {
+	case <-resetDone:
+		require.FailNow(t, "reset() returned while background refresh was still in flight")
+	default:
+	}
+
+	close(release)
+
+	select {
+	case <-resetDone:
+	case <-time.After(2 * time.Second):
+		require.FailNow(t, "reset() did not return after background refresh unblocked")
+	}
+	cache.wait()
+
+	assert.NoError(t, ctxErr, "background refresh context must ignore parent cancellation")
+	assert.True(t, gotDeadline, "background refresh context must have a bounded timeout")
+	cache.mu.RLock()
+	assert.Empty(t, cache.entries, "pre-reset refresh must not repopulate cache after reset")
+	assert.Empty(t, cache.refreshing, "refreshing map must be empty after reset")
+	cache.mu.RUnlock()
 }
