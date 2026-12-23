@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,9 +11,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/services/eri/pkg/ambient"
 	"github.com/azylman/aerial/services/eri/pkg/config"
+	"github.com/azylman/aerial/services/eri/pkg/directvoice"
 	"github.com/azylman/aerial/services/eri/pkg/metrics"
 	"github.com/azylman/aerial/services/eri/pkg/runner"
+	"github.com/azylman/aerial/services/eri/pkg/session"
 )
 
 func TestResolvePoolEffortModels(t *testing.T) {
@@ -169,4 +173,240 @@ func TestStartUsagePoller_ResolvesHarnessBin(t *testing.T) {
 			assert.Contains(t, string(out), "allowance")
 		})
 	}
+}
+
+func TestDynamicVoicePool_HotReloadBetweenCLIAndDirect(t *testing.T) {
+	t.Parallel()
+
+	subTmp := t.TempDir()
+	initial := &config.ConfigData{
+		Engine:         config.EngineAgy,
+		DataDir:        subTmp + "/data",
+		Model:          "gemini-4-neon-medium",
+		LowEffortModel: "gemini-3.8-flash-low",
+		Voice: config.VoiceConfig{
+			Engine: config.EngineAgy,
+		},
+	}
+	appCfg := config.NewFromData(initial)
+	sessionMgr := session.New(subTmp+"/home", subTmp+"/data")
+	ambientResolver := ambient.NewResolver(appCfg)
+	spawner := &recordingSpawner{}
+
+	bundle := initializeAgentPools(appCfg, initial, Config{HealthPort: "4028", AgentName: "aerial"}, sessionMgr, spawner, ambientResolver)
+	require.NotNil(t, bundle.voicePool)
+	t.Cleanup(func() {
+		for _, p := range bundle.allPools {
+			_ = p.Close()
+		}
+	})
+
+	require.NotNil(t, bundle.voicePool.Underlying())
+	assert.Equal(t, config.EngineAgy, bundle.voicePool.Underlying().Engine())
+	assert.Equal(t, "gemini-3.8-flash-low", bundle.voicePool.Model())
+
+	// Reload to direct without an API key retains the LKGP CLI pool untouched.
+	noKey := &config.ConfigData{
+		Engine:         config.EngineAgy,
+		DataDir:        subTmp + "/data",
+		Model:          "gemini-4-neon-medium",
+		LowEffortModel: "gemini-3.8-flash-low",
+		Voice: config.VoiceConfig{
+			Engine: config.EngineDirect,
+		},
+	}
+	appCfg.Update(noKey)
+	bundle.voicePool.MarkDirty()
+	require.NotNil(t, bundle.voicePool.Underlying())
+	assert.Equal(t, config.EngineAgy, bundle.voicePool.Underlying().Engine())
+
+	// Reload to direct with an API key hot-swaps to directvoice.Pool.
+	directCfg := &config.ConfigData{
+		Engine:         config.EngineAgy,
+		DataDir:        subTmp + "/data",
+		Model:          "gemini-4-neon-medium",
+		LowEffortModel: "gemini-3.8-flash-low",
+		HarnessAPIKey:  "test-hot-reload-key",
+		Voice: config.VoiceConfig{
+			Engine: config.EngineDirect,
+		},
+	}
+	appCfg.Update(directCfg)
+	bundle.voicePool.MarkDirty()
+	assert.Nil(t, bundle.voicePool.Underlying())
+	assert.Equal(t, "gemini-3.5-flash-lite", bundle.voicePool.Model())
+	lease, err := bundle.voicePool.AcquireLease(t.Context(), "kiosk-reload")
+	require.NoError(t, err)
+	assert.Equal(t, "direct-kiosk-reload", lease.SessionID())
+	assert.NoError(t, lease.Release())
+
+	// Reload back to CLI hot-swaps back to UnifiedProcessPool.
+	cliCfg := &config.ConfigData{
+		Engine:         config.EngineAgy,
+		DataDir:        subTmp + "/data",
+		Model:          "gemini-4-neon-medium",
+		LowEffortModel: "gemini-3.8-flash-low",
+		Voice: config.VoiceConfig{
+			Engine: config.EngineAgy,
+			Model:  "gemini-3.8-flash-voice",
+		},
+	}
+	appCfg.Update(cliCfg)
+	bundle.voicePool.MarkDirty()
+	require.NotNil(t, bundle.voicePool.Underlying())
+	assert.Equal(t, config.EngineAgy, bundle.voicePool.Underlying().Engine())
+	assert.Equal(t, "gemini-3.8-flash-voice", bundle.voicePool.Model())
+}
+
+func TestInitializeAgentPools_DirectVoiceConfiguration(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		harnessAPIKey string
+		apiKey        string
+		voiceModel    string
+		thinkingLevel string
+		allowedTools  []string
+		wantModel     string
+		wantTarget    string
+	}{
+		{
+			name:          "uses harness api key and default model when unspecified",
+			harnessAPIKey: "test-harness-key",
+			wantModel:     "gemini-3.5-flash-lite",
+			wantTarget:    "kiosk-kitchen",
+		},
+		{
+			name:          "falls back to api key and preserves explicit model and thinking level",
+			apiKey:        "test-fallback-key",
+			voiceModel:    "gemini-3.5-flash-lite-custom",
+			thinkingLevel: "low",
+			allowedTools:  []string{"get_time"},
+			wantModel:     "gemini-3.5-flash-lite-custom",
+			wantTarget:    "kiosk-office",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			subTmp := t.TempDir()
+			cur := &config.ConfigData{
+				Engine:         config.EngineAgy,
+				DataDir:        subTmp + "/data",
+				Model:          "gemini-4-neon-medium",
+				LowEffortModel: "gemini-3.8-flash-low",
+				HarnessAPIKey:  tc.harnessAPIKey,
+				APIKey:         tc.apiKey,
+				Voice: config.VoiceConfig{
+					Engine:        config.EngineDirect,
+					Model:         tc.voiceModel,
+					ThinkingLevel: tc.thinkingLevel,
+					AllowedTools:  tc.allowedTools,
+				},
+			}
+			appCfg := config.NewFromData(cur)
+			sessionMgr := session.New(subTmp+"/home", subTmp+"/data")
+			ambientResolver := ambient.NewResolver(appCfg)
+			cfg := Config{HealthPort: "4028", AgentName: "aerial"}
+
+			bundle := initializeAgentPools(appCfg, cur, cfg, sessionMgr, &recordingSpawner{}, ambientResolver)
+			require.NotNil(t, bundle.voicePool)
+			t.Cleanup(func() { _ = bundle.voicePool.Close() })
+
+			assert.Nil(t, bundle.voicePool.Underlying())
+			assert.Equal(t, tc.wantModel, bundle.voicePool.Model())
+
+			lease, err := bundle.voicePool.AcquireLease(t.Context(), tc.wantTarget)
+			require.NoError(t, err)
+			assert.Equal(t, "direct-"+tc.wantTarget, lease.SessionID())
+			assert.NoError(t, lease.Release())
+		})
+	}
+}
+
+func TestMakeVoicePoolFactory_DirectTypeAndMissingKeyError(t *testing.T) {
+	t.Parallel()
+
+	basePoolCfg := func(src *config.ConfigData, home, model string, prewarmed []string) runner.PoolConfig {
+		return runner.PoolConfig{Engine: src.GetEngine(), GeminiHomeDir: home, Model: model, PrewarmedTargets: prewarmed}
+	}
+
+	okCfg := &config.ConfigData{
+		HarnessAPIKey: "test-secret-key-value",
+		Voice: config.VoiceConfig{
+			Engine: config.EngineDirect,
+		},
+	}
+	factory := makeVoicePoolFactory(config.NewFromData(okCfg), okCfg, t.TempDir(), basePoolCfg, &recordingSpawner{}, nil)
+	pool, fp, err := factory()
+	require.NoError(t, err)
+	require.IsType(t, (*directvoice.Pool)(nil), pool)
+	assert.Contains(t, fp, "direct|model=gemini-3.5-flash-lite|")
+	assert.NotContains(t, fp, "test-secret-key-value")
+	require.NoError(t, pool.Close())
+
+	missingKeyCfg := &config.ConfigData{
+		Voice: config.VoiceConfig{
+			Engine: config.EngineDirect,
+		},
+	}
+	missingKeyFactory := makeVoicePoolFactory(config.NewFromData(missingKeyCfg), missingKeyCfg, t.TempDir(), basePoolCfg, &recordingSpawner{}, nil)
+	pool, fp, err = missingKeyFactory()
+	assert.Nil(t, pool)
+	assert.Empty(t, fp)
+	require.Error(t, err)
+
+	nilCfgFactory := makeVoicePoolFactory(nil, nil, t.TempDir(), basePoolCfg, &recordingSpawner{}, nil)
+	pool, fp, err = nilCfgFactory()
+	assert.Nil(t, pool)
+	assert.Empty(t, fp)
+	require.Error(t, err)
+}
+
+func TestExtractVoiceMCPServersAndFingerprints(t *testing.T) {
+	t.Parallel()
+
+	assert.Nil(t, extractVoiceMCPServers(nil))
+
+	cur := &config.ConfigData{
+		McpServers: config.TargetMcpConfig{
+			Common: map[string]json.RawMessage{
+				"zebra":   json.RawMessage(`{"serverUrl":"http://zebra.local/mcp"}`),
+				"alpha":   json.RawMessage(`{"serverUrl":"http://common-alpha.local/mcp","headers":{"X-Env":"common"}}`),
+				"invalid": json.RawMessage(`{not-json`),
+				"blank":   json.RawMessage(`{"serverUrl":"   "}`),
+			},
+			Discord: map[string]json.RawMessage{
+				"discord-only": json.RawMessage(`{"serverUrl":"http://discord.local/mcp"}`),
+			},
+			Voice: map[string]json.RawMessage{
+				"alpha": json.RawMessage(`{"serverUrl":" http://voice-alpha.local/mcp ","headers":{"X-Env":"voice"}}`),
+				"beta":  json.RawMessage(`{"serverUrl":"http://beta.local/mcp"}`),
+			},
+		},
+	}
+
+	got := extractVoiceMCPServers(cur)
+	require.Len(t, got, 3)
+	assert.Equal(t, "alpha", got[0].Name)
+	assert.Equal(t, "http://voice-alpha.local/mcp", got[0].ServerURL)
+	assert.Equal(t, map[string]string{"X-Env": "voice"}, got[0].Headers)
+	assert.Equal(t, "beta", got[1].Name)
+	assert.Equal(t, "zebra", got[2].Name)
+
+	fpAll := directVoiceFingerprint("gemini-3.5-flash-lite", "minimal", "k1", nil, got)
+	fpEmpty := directVoiceFingerprint("gemini-3.5-flash-lite", "minimal", "k1", []string{}, got)
+	fpSortedA := directVoiceFingerprint("gemini-3.5-flash-lite", "minimal", "k1", []string{"b", "a"}, got)
+	fpSortedB := directVoiceFingerprint("gemini-3.5-flash-lite", "minimal", "k1", []string{"a", "b"}, got)
+	fpDiffKey := directVoiceFingerprint("gemini-3.5-flash-lite", "minimal", "k2", nil, got)
+
+	assert.NotEqual(t, fpAll, fpEmpty)
+	assert.Equal(t, fpSortedA, fpSortedB)
+	assert.NotEqual(t, fpAll, fpDiffKey)
+	assert.NotContains(t, fpAll, "k1")
+
+	cliFP := cliVoiceFingerprint("agy", "gemini-3.8-flash-low", "/data/runtimes/voice", []string{"kiosk-1", "kiosk-2"})
+	assert.Equal(t, "cli|engine=agy|model=gemini-3.8-flash-low|home=/data/runtimes/voice|prewarmed=kiosk-1,kiosk-2", cliFP)
 }

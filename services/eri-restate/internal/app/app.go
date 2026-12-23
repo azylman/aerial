@@ -1,8 +1,12 @@
 package app
 
 import (
+	"cmp"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -11,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -37,6 +42,7 @@ import (
 	"github.com/azylman/aerial/services/eri/pkg/classifier"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
+	"github.com/azylman/aerial/services/eri/pkg/directvoice"
 	"github.com/azylman/aerial/services/eri/pkg/discord"
 	"github.com/azylman/aerial/services/eri/pkg/env"
 	"github.com/azylman/aerial/services/eri/pkg/llmcall"
@@ -664,6 +670,118 @@ func isDiscordChannelModeTarget(appCfg *config.Config, targetKey, poolEffort str
 		strings.EqualFold(strings.TrimSpace(poolEffort), policy.GetEffort())
 }
 
+const defaultDirectVoiceModel = "gemini-3.5-flash-lite"
+
+var defaultDirectVoiceRuleDirs = []string{"/share/aerial/rules", "/share/aerial-config/rules"}
+
+func extractVoiceMCPServers(cur *config.ConfigData) []mcp.ServerConfig {
+	if cur == nil {
+		return nil
+	}
+	type srvJSON struct {
+		ServerURL string            `json:"serverUrl"`
+		Headers   map[string]string `json:"headers,omitempty"`
+	}
+	serverMap := make(map[string]mcp.ServerConfig)
+	parseMap := func(m map[string]json.RawMessage) {
+		for name, raw := range m {
+			var sj srvJSON
+			if err := json.Unmarshal(raw, &sj); err == nil && strings.TrimSpace(sj.ServerURL) != "" {
+				serverMap[name] = mcp.ServerConfig{
+					Name:      name,
+					ServerURL: strings.TrimSpace(sj.ServerURL),
+					Headers:   sj.Headers,
+				}
+			}
+		}
+	}
+	parseMap(cur.McpServers.Common)
+	parseMap(cur.McpServers.Voice)
+
+	result := make([]mcp.ServerConfig, 0, len(serverMap))
+	for _, s := range serverMap {
+		result = append(result, s)
+	}
+	slices.SortFunc(result, func(a, b mcp.ServerConfig) int {
+		return cmp.Compare(a.Name, b.Name)
+	})
+	return result
+}
+
+func directVoiceFingerprint(model, thinkingLevel, apiKey string, allowedTools []string, servers []mcp.ServerConfig) string {
+	allowedDesc := "<all>"
+	if allowedTools != nil {
+		sorted := slices.Clone(allowedTools)
+		slices.Sort(sorted)
+		allowedDesc = strings.Join(sorted, ",")
+	}
+	srvBytes, err := json.Marshal(servers)
+	if err != nil {
+		srvBytes = nil
+	}
+	keySum := sha256.Sum256([]byte(apiKey))
+	return fmt.Sprintf("direct|model=%s|thinking=%s|allowed=%s|servers=%s|key=%s",
+		model, thinkingLevel, allowedDesc, string(srvBytes), hex.EncodeToString(keySum[:8]))
+}
+
+func cliVoiceFingerprint(engine, model, voiceHome string, prewarmed []string) string {
+	return fmt.Sprintf("cli|engine=%s|model=%s|home=%s|prewarmed=%s",
+		engine, model, voiceHome, strings.Join(prewarmed, ","))
+}
+
+func makeVoicePoolFactory(
+	appCfg *config.Config,
+	startupCur *config.ConfigData,
+	voiceHome string,
+	basePoolCfg func(*config.ConfigData, string, string, []string) runner.PoolConfig,
+	spawner runner.DaemonSpawner,
+	ambientRetriever func(context.Context) (string, error),
+) runner.DynamicVoicePoolFactory {
+	return func() (runner.AgentPool, string, error) {
+		active := startupCur
+		if appCfg != nil {
+			if live := appCfg.Current(); live != nil {
+				active = live
+			}
+		}
+		if active == nil {
+			return nil, "", oops.In(errDomain).New("voice pool config is unavailable")
+		}
+
+		voiceEngine := active.VoiceEngine()
+		if voiceEngine == config.EngineDirect {
+			servers := extractVoiceMCPServers(active)
+			allowedTools := active.VoiceAllowedTools()
+			apiKey := strutil.FirstNonEmpty(strings.TrimSpace(active.HarnessAPIKey), strings.TrimSpace(active.APIKey))
+			model := strutil.FirstNonEmpty(strings.TrimSpace(active.Voice.Model), defaultDirectVoiceModel)
+			thinkingLevel := active.VoiceThinkingLevel()
+			disp := mcp.NewDispatcher(servers, nil, allowedTools)
+			pool, err := directvoice.NewPool(directvoice.PoolConfig{
+				APIKey:                  apiKey,
+				Model:                   model,
+				ThinkingLevel:           thinkingLevel,
+				RuleDirs:                defaultDirectVoiceRuleDirs,
+				Dispatcher:              disp,
+				AmbientContextRetriever: ambientRetriever,
+			})
+			if err != nil {
+				if closeErr := disp.Close(); closeErr != nil {
+					log.Printf("[eri-restate] Warning closing unused direct voice MCP dispatcher: %v", closeErr)
+				}
+				return nil, "", oops.In(errDomain).Wrapf(err, "initialize direct voice pool")
+			}
+			return pool, directVoiceFingerprint(model, thinkingLevel, apiKey, allowedTools, servers), nil
+		}
+
+		lowEffortModel, _ := resolvePoolEffortModels(active)
+		voiceModel := strutil.FirstNonEmpty(strings.TrimSpace(active.Voice.Model), lowEffortModel)
+		voicePoolCfg := basePoolCfg(active, voiceHome, voiceModel, active.Voice.PrewarmedTargets)
+		voicePoolCfg.Engine = voiceEngine
+		voicePoolCfg.AmbientContextRetriever = ambientRetriever
+		return runner.NewUnifiedProcessPool(voicePoolCfg, spawner), cliVoiceFingerprint(voiceEngine, voiceModel, voiceHome, active.Voice.PrewarmedTargets), nil
+	}
+}
+
 func initializeAgentPools(appCfg *config.Config, cur *config.ConfigData, cfg Config, sessionMgr *session.Manager, spawner runner.DaemonSpawner, ambientResolver *ambient.Resolver) agentPoolsBundle {
 	runtimeBase := cur.DataDir
 	discordHome := filepath.Join(runtimeBase, "runtimes", "discord")
@@ -681,18 +799,18 @@ func initializeAgentPools(appCfg *config.Config, cur *config.ConfigData, cfg Con
 		poolEnv = append(poolEnv, "VANADIS_URL="+cur.VanadisURL)
 	}
 
-	basePoolCfg := func(home, model string, prewarmed []string) runner.PoolConfig {
+	basePoolCfgFor := func(src *config.ConfigData, home, model string, prewarmed []string) runner.PoolConfig {
 		return runner.PoolConfig{
-			Engine:              cur.GetEngine(),
-			ClaudeBin:           cur.ClaudeBin,
-			CodexBin:            cur.CodexBin,
-			MuseBin:             cur.MuseBin,
+			Engine:              src.GetEngine(),
+			ClaudeBin:           src.ClaudeBin,
+			CodexBin:            src.CodexBin,
+			MuseBin:             src.MuseBin,
 			GeminiHomeDir:       home,
 			Model:               model,
-			AgyBin:              cur.AgyBin,
-			Cwd:                 cur.DataDir,
+			AgyBin:              src.AgyBin,
+			Cwd:                 src.DataDir,
 			Env:                 poolEnv,
-			Timezone:            cur.Timezone,
+			Timezone:            src.Timezone,
 			TranscriptRescuer:   sessionMgr.ExtractResponseSinceContext,
 			TerminalTurnRescuer: sessionMgr.ExtractDefaultTerminalTurnResponse,
 			SessionManager:      sessionMgr,
@@ -700,6 +818,9 @@ func initializeAgentPools(appCfg *config.Config, cur *config.ConfigData, cfg Con
 			MCPProxyPort:        cfg.HealthPort,
 			Stack:               cfg.AgentName,
 		}
+	}
+	basePoolCfg := func(home, model string, prewarmed []string) runner.PoolConfig {
+		return basePoolCfgFor(cur, home, model, prewarmed)
 	}
 
 	lowEffortModel, mediumEffortModel := resolvePoolEffortModels(cur)
@@ -736,14 +857,8 @@ func initializeAgentPools(appCfg *config.Config, cur *config.ConfigData, cfg Con
 		CaptureContent: cfg.TraceContent,
 	})
 
-	voiceModel := strutil.FirstNonEmpty(strings.TrimSpace(cur.Voice.Model), lowEffortModel)
-	voicePoolCfg := basePoolCfg(voiceHome, voiceModel, cur.Voice.PrewarmedTargets)
-	voicePoolCfg.Engine = cur.VoiceEngine()
-	voicePoolCfg.AmbientContextRetriever = makeVoiceAmbientContextRetriever(appCfg, ambientResolver)
-	voiceUnderlying := runner.NewUnifiedProcessPool(voicePoolCfg, spawner)
-	voicePool := runner.NewDynamicVoicePool(func() (runner.AgentPool, string, error) {
-		return voiceUnderlying, "voice-static", nil
-	})
+	voiceAmbientRetriever := makeVoiceAmbientContextRetriever(appCfg, ambientResolver)
+	voicePool := runner.NewDynamicVoicePool(makeVoicePoolFactory(appCfg, cur, voiceHome, basePoolCfgFor, spawner, voiceAmbientRetriever))
 
 	allPools := []runner.AgentPool{dHigh, dMedium, dLow, ephemeralPool, voicePool}
 	return agentPoolsBundle{
@@ -962,6 +1077,7 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 			log.Printf("[eri-restate] Warning closing ambient resolver: %v", cErr)
 		}
 	}()
+	//nolint:contextcheck // DynamicVoicePoolFactory runs outside request context on reload.
 	pools := initializeAgentPools(appCfg, cur, cfg, sessionMgr, appOpts.processSpawner, ambientResolver)
 	configureBazelDownloader(os.Getenv, appOpts.bazelDownloaderCfgPath, pools.discordHome, pools.ephemeralHome, pools.voiceHome)
 	defer func() {
