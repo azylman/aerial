@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -17,7 +18,12 @@ import (
 	"github.com/azylman/aerial/mcp/docket-mcp/internal/config"
 )
 
-const defaultTasksCacheTTL = 60 * time.Second
+const (
+	defaultTasksCacheTTL       = 60 * time.Second
+	defaultTasksStaleTTL       = 15 * time.Minute
+	defaultTasksRefreshTimeout = 10 * time.Second
+	defaultTasksWarmInterval   = 45 * time.Second
+)
 
 type projectTasksCacheEntry struct {
 	tasks     []config.VikunjaTask
@@ -41,9 +47,14 @@ type VikunjaClient struct {
 	defaultProjectID int64
 	now              func() time.Time
 	tasksCacheTTL    time.Duration
+	tasksStaleTTL    time.Duration
 	tasksCache       map[int64]projectTasksCacheEntry
 	tasksCacheGen    uint64
 	tasksInFlight    map[int64]*tasksFlight
+	warmerGen        uint64
+	swrStopped       bool
+	bgCancels        map[*tasksFlight]context.CancelFunc
+	bgWG             sync.WaitGroup
 }
 
 // NewVikunjaClient initializes a new Vikunja client.
@@ -57,8 +68,10 @@ func NewVikunjaClient(cfg *config.Config, hc *http.Client) *VikunjaClient {
 		defaultProjectID: cfg.DefaultProjectID,
 		now:              time.Now,
 		tasksCacheTTL:    defaultTasksCacheTTL,
+		tasksStaleTTL:    defaultTasksStaleTTL,
 		tasksCache:       make(map[int64]projectTasksCacheEntry),
 		tasksInFlight:    make(map[int64]*tasksFlight),
+		bgCancels:        make(map[*tasksFlight]context.CancelFunc),
 	}
 }
 
@@ -286,17 +299,28 @@ func (c *VikunjaClient) invalidateTasksCache() {
 }
 
 // ListProjectTasks fetches every task within a project, page by page, caching
-// results per project for tasksCacheTTL, coalescing concurrent misses per
-// project, and invalidating on writes. Paging stops only on an empty page or a
-// page that adds no unseen task (a server ignoring the page param), never on a
-// short page, since Vikunja may cap pages below per_page.
+// results per project for tasksCacheTTL, serving stale entries up to
+// tasksStaleTTL while triggering a single coalesced background refresh per
+// project, coalescing concurrent misses per project, and invalidating
+// synchronously on writes. Paging stops only on an empty page or a page that
+// adds no unseen task (a server ignoring the page param), never on a short
+// page, since Vikunja may cap pages below per_page.
 func (c *VikunjaClient) ListProjectTasks(ctx context.Context, projectID int64) ([]config.VikunjaTask, error) {
 	for {
 		c.mu.Lock()
-		if entry, ok := c.tasksCache[projectID]; ok && c.now().Sub(entry.fetchedAt) < c.tasksCacheTTL {
-			cached := cloneVikunjaTasks(entry.tasks)
-			c.mu.Unlock()
-			return cached, nil
+		if entry, ok := c.tasksCache[projectID]; ok {
+			age := c.now().Sub(entry.fetchedAt)
+			if age < c.tasksCacheTTL {
+				cached := cloneVikunjaTasks(entry.tasks)
+				c.mu.Unlock()
+				return cached, nil
+			}
+			if age < c.tasksStaleTTL {
+				cached := cloneVikunjaTasks(entry.tasks)
+				c.maybeStartTasksRefreshLocked(ctx, projectID)
+				c.mu.Unlock()
+				return cached, nil
+			}
 		}
 		if flight, ok := c.tasksInFlight[projectID]; ok {
 			flight.waiters++
@@ -319,29 +343,118 @@ func (c *VikunjaClient) ListProjectTasks(ctx context.Context, projectID int64) (
 		c.tasksInFlight[projectID] = flight
 		c.mu.Unlock()
 
-		tasks, err := c.fetchProjectTasks(ctx, projectID)
-
-		c.mu.Lock()
-		if err == nil && c.tasksCacheGen == gen {
-			c.tasksCache[projectID] = projectTasksCacheEntry{
-				tasks:     cloneVikunjaTasks(tasks),
-				fetchedAt: c.now(),
-			}
-		}
-		if c.tasksInFlight[projectID] == flight {
-			delete(c.tasksInFlight, projectID)
-		}
-		c.mu.Unlock()
-
-		flight.tasks = tasks
-		flight.err = err
-		flight.leaderCanceled = err != nil && ctx.Err() != nil
-		close(flight.done)
-
+		tasks, err := c.fetchAndStoreProjectTasks(ctx, projectID, gen, flight)
 		if err != nil {
 			return nil, err
 		}
 		return cloneVikunjaTasks(tasks), nil
+	}
+}
+
+func (c *VikunjaClient) maybeStartTasksRefreshLocked(callerCtx context.Context, projectID int64) {
+	if _, inFlight := c.tasksInFlight[projectID]; inFlight || c.swrStopped {
+		return
+	}
+	gen := c.tasksCacheGen
+	flight := &tasksFlight{done: make(chan struct{})}
+	c.tasksInFlight[projectID] = flight
+	refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(callerCtx), defaultTasksRefreshTimeout)
+	c.bgCancels[flight] = cancel
+	c.bgWG.Go(func() {
+		defer func() {
+			cancel()
+			c.mu.Lock()
+			delete(c.bgCancels, flight)
+			c.mu.Unlock()
+		}()
+		if _, err := c.fetchAndStoreProjectTasks(refreshCtx, projectID, gen, flight); err != nil && !errors.Is(err, context.Canceled) {
+			slog.Warn("docket-mcp: background tasks cache refresh failed", "project_id", projectID, "error", err)
+		}
+	})
+}
+
+func (c *VikunjaClient) fetchAndStoreProjectTasks(ctx context.Context, projectID int64, gen uint64, flight *tasksFlight) ([]config.VikunjaTask, error) {
+	tasks, err := c.fetchProjectTasks(ctx, projectID)
+
+	c.mu.Lock()
+	if err == nil && c.tasksCacheGen == gen {
+		c.tasksCache[projectID] = projectTasksCacheEntry{
+			tasks:     cloneVikunjaTasks(tasks),
+			fetchedAt: c.now(),
+		}
+	}
+	if c.tasksInFlight[projectID] == flight {
+		delete(c.tasksInFlight, projectID)
+	}
+	c.mu.Unlock()
+
+	flight.tasks = tasks
+	flight.err = err
+	flight.leaderCanceled = err != nil && ctx.Err() != nil
+	close(flight.done)
+
+	return tasks, err
+}
+
+// StartTasksCacheWarmer resolves the default project ID via GetDefaultProject
+// and warms ListProjectTasks immediately on startup and every interval. When
+// ctx is canceled, it waits for any in-flight SWR refresh goroutine to finish
+// before closing the returned channel.
+func (c *VikunjaClient) StartTasksCacheWarmer(ctx context.Context, interval time.Duration) <-chan struct{} {
+	if interval <= 0 {
+		interval = defaultTasksWarmInterval
+	}
+	c.mu.Lock()
+	c.warmerGen++
+	warmerGen := c.warmerGen
+	c.swrStopped = false
+	c.mu.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		defer func() {
+			c.mu.Lock()
+			if c.warmerGen == warmerGen {
+				c.swrStopped = true
+				for _, cancel := range c.bgCancels {
+					cancel()
+				}
+			}
+			c.mu.Unlock()
+			c.bgWG.Wait()
+			close(done)
+		}()
+		if ctx.Err() != nil {
+			return
+		}
+		c.warmDefaultProjectTasks(ctx)
+
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				c.warmDefaultProjectTasks(ctx)
+			}
+		}
+	}()
+	return done
+}
+
+func (c *VikunjaClient) warmDefaultProjectTasks(ctx context.Context) {
+	warmCtx, cancel := context.WithTimeout(ctx, defaultTasksRefreshTimeout)
+	defer cancel()
+	projectID, err := c.GetDefaultProject(warmCtx)
+	if err != nil {
+		if ctx.Err() == nil {
+			slog.Warn("docket-mcp: failed to resolve default project for cache warm", "error", err)
+		}
+		return
+	}
+	if _, err := c.ListProjectTasks(warmCtx, projectID); err != nil && ctx.Err() == nil {
+		slog.Warn("docket-mcp: failed to warm project tasks cache", "project_id", projectID, "error", err)
 	}
 }
 
