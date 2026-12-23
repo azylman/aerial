@@ -1389,16 +1389,37 @@ func TestFactsResponseCache_ResetDiscardsInFlightRefresh(t *testing.T) {
 		require.FailNow(t, "background refresh did not start")
 	}
 
-	// Simulate reset() advancing the cache generation before the in-flight refresh completes.
-	cache.mu.Lock()
-	cache.gen++
-	clear(cache.entries)
-	clear(cache.refreshing)
-	cache.mu.Unlock()
+	cache.mu.RLock()
+	origGen := cache.gen
+	cache.mu.RUnlock()
+
+	// Call the real reset() while the refresh is blocked and confirm it advances gen and waits.
+	resetDone := make(chan struct{})
+	go func() {
+		cache.reset()
+		close(resetDone)
+	}()
+
+	require.Eventually(t, func() bool {
+		cache.mu.RLock()
+		defer cache.mu.RUnlock()
+		return cache.gen != origGen
+	}, 2*time.Second, time.Millisecond, "reset() did not advance cache generation")
+
+	select {
+	case <-resetDone:
+		require.FailNow(t, "reset() returned while background refresh was still in flight")
+	default:
+	}
 
 	close(release)
+
+	select {
+	case <-resetDone:
+	case <-time.After(2 * time.Second):
+		require.FailNow(t, "reset() did not return after background refresh unblocked")
+	}
 	cache.wait()
-	cache.reset()
 
 	assert.NoError(t, ctxErr, "background refresh context must ignore parent cancellation")
 	assert.True(t, gotDeadline, "background refresh context must have a bounded timeout")
