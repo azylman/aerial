@@ -926,10 +926,26 @@ VALUES ('if-8', 8, 'aerial', 'th-8', 'ch-gen', 'u-1', 'alex', 'before gap', 'COM
 	require.NoError(t, ingest.runConversationIngest(h2.ObjCtx, "aerial", snap))
 	assert.Empty(t, h2.Sends())
 
-	// Run 2b: cursor=9 directly hits maxRowID <= cursor guard (row 10 is cursor+1).
-	h2b := restatetest.NewObjectHarness(t, "aerial", restatetest.WithInitialState(hindsightConversationWatermarkStateKey, int64(9)))
-	require.NoError(t, ingest.runConversationIngest(h2b.ObjCtx, "aerial", snap))
+	// Run 2b: cold start with no seedable history, PENDING row 1, and COMPLETED row 2.
+	// Without the maxRowID <= cursor guard, maxRowID=0 would be treated as unbounded and retain row 2.
+	dbZero := newTestDB(t)
+	execSQL(t, dbZero, sabotageWatermarks)
+	execSQL(t, dbZero, `INSERT INTO messages (id, row_id, agent, thread_id, channel_id, author_id, author_name, content, status, created_at, updated_at)
+VALUES ('if-z1', 1, 'aerial', 'th-z1', 'ch-gen', 'u-1', 'alex', 'first row pending', 'PENDING', $1, $1),
+       ('if-z2', 2, 'aerial', 'th-z2', 'ch-gen', 'u-2', 'sam', 'second row completed', 'COMPLETED', $2, $2)`,
+		now.Add(-5*time.Minute), now.Add(-1*time.Minute),
+	)
+	zeroIngest := NewHindsightIngest(NewWorker(WorkerConfig{
+		Store:     store.NewSQLStore(dbZero),
+		Stack:     "aerial",
+		Hindsight: hCfg,
+	}))
+	h2b := restatetest.NewObjectHarness(t, "aerial")
+	require.NoError(t, zeroIngest.runConversationIngest(h2b.ObjCtx, "aerial", snap))
 	assert.Empty(t, h2b.Sends())
+	wmZero, ok := h2b.State(hindsightConversationWatermarkStateKey)
+	require.True(t, ok)
+	assert.Equal(t, int64(0), wmZero)
 
 	// Complete row 10; Run 3 must retain both row 10 and row 11 and advance to 11.
 	execSQL(t, db, `UPDATE messages SET status = 'COMPLETED' WHERE id = 'if-10'`)

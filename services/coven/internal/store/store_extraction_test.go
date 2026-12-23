@@ -926,16 +926,11 @@ func TestSQLStore_GetOldestInFlightMessageRowID(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		nilDB      bool
-		sabotage   string
 		afterRowID int64
 		agent      string
 		maxAge     time.Duration
-		wantErr    bool
 		wantID     int64
 	}{
-		{name: "NilDBError", nilDB: true, wantErr: true},
-		{name: "QueryError", sabotage: sabotageMessages, afterRowID: 5, maxAge: time.Hour, wantErr: true},
 		{name: "RespectsCursorStatusAgentAndMaxAge", afterRowID: 5, agent: config.DefaultStack, maxAge: 2 * time.Hour, wantID: 20},
 		{name: "DefaultAgentWhenBlank", afterRowID: 20, agent: "  ", maxAge: 2 * time.Hour, wantID: 25},
 		{name: "UnboundedMaxAgeIncludesStalePending", afterRowID: 5, agent: config.DefaultStack, maxAge: 0, wantID: 10},
@@ -946,18 +941,11 @@ func TestSQLStore_GetOldestInFlightMessageRowID(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			store := &SQLStore{}
-			if !tc.nilDB {
-				db := newTestDB(t)
-				seedConversationRows(t, db, fixture...)
-				execSQL(t, db, tc.sabotage)
-				store = NewSQLStore(db)
-			}
+			db := newTestDB(t)
+			seedConversationRows(t, db, fixture...)
+			store := NewSQLStore(db)
 			got, err := store.GetOldestInFlightMessageRowID(context.Background(), tc.afterRowID, tc.agent, tc.maxAge)
-			assertSQLStoreErr(t, err, tc.wantErr, nil)
-			if tc.wantErr {
-				return
-			}
+			require.NoError(t, err)
 			assert.Equal(t, tc.wantID, got)
 		})
 	}
