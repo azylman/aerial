@@ -209,7 +209,7 @@ export function useMinuteClock(format: (now: Date) => string): string {
 
 ### Fixed-Height Row Windowing
 
-For tables/feeds with hundreds or thousands of rows, **always** mount only the visible slice + overscan—never substitute `content-visibility: auto` over a full-DOM table:
+For tables/feeds with hundreds or thousands of rows, **always** mount only the visible slice + overscan—never substitute `content-visibility: auto` over a full-DOM table, even when thinking about find-in-page or DOM row-count checks (`content-visibility: auto` still pays full DOM construction and React reconciliation cost):
 
 ```ts
 export function computeRowWindow(
@@ -224,19 +224,20 @@ export function computeRowWindow(
 
 Track height via `ResizeObserver` (with non-zero headless/jsdom fallback), coalesce scroll reads in `requestAnimationFrame`, reset `scrollTop = 0` on filter change, and preserve semantics with `aria-rowcount` / `aria-rowindex`, visible match/total count, and pre-indexed search + `useDeferredValue`.
 
-### Interactive SVG Graphs (Compound `<path>`, Semantic Zoom & Modeless Inspector)
+### Interactive SVG Graphs (Compound `<path>`, Semantic Zoom & Direct Edge Highlighting)
 
-- **Camera & Click-Safe Pan**: Transform one `<g transform={`translate(${cam.x} ${cam.y}) scale(${cam.k})`}>`, attach `{ passive: false }` `wheel` zoom in cleanup-paired `useEffect`, defer `try/catch` `setPointerCapture` past a small drag threshold, and suppress background click-clear immediately after a pan drag.
-- **O(1) Compound Background `<path>`**: Concatenate non-highlighted edges into one shaft `<path>` plus a companion arrowhead `<path>` (`marker-end` draws only at a path's final vertex). Memoize on `[edges, selectedNodeId]` and exclude incident edges.
-- **Semantic Zoom (LOD) & Highlighting**: Cull offscreen elements when zoomed in (keep selected + neighbors). When zoomed out, render each non-selected node as one shape (`role="button"`, `tabIndex={0}`, `aria-label`) and **unmount** (never CSS-hide) edge/node `<text>` labels; mount labels on zoom-in or for selected node + incident edges. Render incident edges individually in a foreground `<g>` (`data-highlighted="true"`, accent stroke, thicker width, full opacity, arrowhead). Keep side inspectors **modeless** (never mark canvas `inert`).
+- **Camera & Click-Safe Pan**: Transform one `<g transform={`translate(${cam.x} ${cam.y}) scale(${cam.k})`}>`, attach `{ passive: false }` `wheel` zoom in cleanup-paired `useEffect`, defer `try/catch` `setPointerCapture` past a small drag threshold, and suppress background click-clear right after a pan drag.
+- **O(1) Compound Background `<path>`**: At Fit-All zoom, viewport culling removes zero elements—per-edge `<line>`/`<path>` elements create `O(N + E)` SVG DOM nodes. Batch all non-highlighted background edges into **one** shaft `<path>` + **one** arrowhead `<path>` (`marker-end` draws only at a path's final vertex), memoized on `[edges, selectedNodeId]`, excluding inbound and outbound edges of `selectedNodeId`.
+- **Single-Shape Nodes & Unmounted Overview `<text>`**: Below `LABEL_ZOOM_THRESHOLD`, render each non-selected node as **one** shape (`<circle>`/`<rect>` with `role="button"`, `tabIndex={0}`, `aria-label`) and **unmount** (never CSS-hide) **both** edge and non-selected node `<text>` labels. Mount labels only when zoomed in (for culled in-view items) or for the selected node and incident edges (`O(N)` overview DOM: `N` node shapes + 2 edge `<path>`s).
+- **Direct Per-`<path>` Highlighting & Modeless Inspector**: CSS `opacity` does not inherit from `<g>`, and SVG presentation attributes (`stroke=`, `strokeWidth=`, `opacity=`, `fill=`) lose to **every** author CSS rule—including generic `path {}` and `svg path {}` rules. Apply `fill`, `stroke`, `strokeWidth`, and `opacity` **directly on each `<path>`** via inline `style={{ ... }}` (beats author rules, including unlayered non-`!important` `svg path` rules) or same-layer higher-specificity selectors (e.g., `svg path.edge-highlighted[data-highlighted="true"]` and `svg path[data-dimmed="true"]`). Mark dimmed background `<path>`s with `data-dimmed="true"` and reduced `opacity`, and render each incident edge (`e.source === selectedNodeId || e.target === selectedNodeId`, never culled) as a foreground `<path>` with `data-highlighted="true"`, `data-source`, `data-target`, accent `stroke`, thicker `strokeWidth`, full `opacity: 1`, and matching arrowhead. Never mark the canvas `inert` behind a side inspector.
 
 ```tsx
 function clipEdge(s: GraphNode, t: GraphNode, r: number) {
   const dx = t.x - s.x, dy = t.y - s.y, len = Math.hypot(dx, dy);
-  if (len <= r * 2) return null;
-  const ux = dx / len, uy = dy / len;
-  const sx = s.x + ux * r, sy = s.y + uy * r;
-  const ex = t.x - ux * (r + 2), ey = t.y - uy * (r + 2);
+  if (len === 0) return null;
+  const ux = dx / len, uy = dy / len, inset = len > r * 2 + 4 ? r : 0;
+  const sx = s.x + ux * inset, sy = s.y + uy * inset;
+  const ex = t.x - ux * (inset > 0 ? inset + 2 : 0), ey = t.y - uy * (inset > 0 ? inset + 2 : 0);
   const bx = ex - ux * 8, by = ey - uy * 8;
   return {
     shaft: `M${sx} ${sy}L${ex} ${ey}`,
@@ -244,9 +245,15 @@ function clipEdge(s: GraphNode, t: GraphNode, r: number) {
   };
 }
 
+function partitionEdges(edges: readonly GraphEdge[], selectedNodeId: string | null) {
+  if (selectedNodeId === null) return { background: edges, incident: [] as GraphEdge[] };
+  const background: GraphEdge[] = [], incident: GraphEdge[] = [];
+  for (const e of edges) (e.source === selectedNodeId || e.target === selectedNodeId ? incident : background).push(e);
+  return { background, incident };
+}
+
 function buildCompoundEdgePaths(edges: readonly GraphEdge[], nodesById: ReadonlyMap<string, GraphNode>, r: number) {
-  const shafts: string[] = [];
-  const heads: string[] = [];
+  const shafts: string[] = [], heads: string[] = [];
   for (const e of edges) {
     const s = nodesById.get(e.source), t = nodesById.get(e.target);
     const seg = s && t ? clipEdge(s, t, r) : null;
@@ -257,10 +264,22 @@ function buildCompoundEdgePaths(edges: readonly GraphEdge[], nodesById: Readonly
   return { shaftD: shafts.join(''), headD: heads.join('') };
 }
 
-// Inside the single camera-transformed <g>:
+// Inside the single camera-transformed <g> (overview DOM = N node shapes + 2 compound edge <path>s):
+const showZoomLabels = cam.k >= LABEL_ZOOM_THRESHOLD;
+
 <g className="edges-base" pointerEvents="none">
-  <path d={bgPaths.shaftD} className={selectedNodeId ? 'edges-shaft edges-shaft--dimmed' : 'edges-shaft'} fill="none" />
-  <path d={bgPaths.headD} className={selectedNodeId ? 'edges-head edges-head--dimmed' : 'edges-head'} stroke="none" />
+  <path
+    d={bgPaths.shaftD}
+    data-dimmed={selectedNodeId ? 'true' : undefined}
+    className={selectedNodeId ? 'edges-shaft edges-shaft--dimmed' : 'edges-shaft'}
+    style={{ fill: 'none', stroke: 'var(--graph-edge-base)', strokeWidth: '1.25px', opacity: selectedNodeId ? 0.2 : 0.75 }}
+  />
+  <path
+    d={bgPaths.headD}
+    data-dimmed={selectedNodeId ? 'true' : undefined}
+    className={selectedNodeId ? 'edges-head edges-head--dimmed' : 'edges-head'}
+    style={{ fill: 'var(--graph-edge-base)', stroke: 'none', opacity: selectedNodeId ? 0.2 : 0.75 }}
+  />
 </g>
 <g className="nodes">
   {visibleNodes.map((n) => (
@@ -279,9 +298,24 @@ function buildCompoundEdgePaths(edges: readonly GraphEdge[], nodesById: Readonly
       const s = nodesById.get(e.source), t = nodesById.get(e.target);
       const seg = s && t ? clipEdge(s, t, NODE_RADIUS) : null;
       return seg ? (
-        <path key={e.id} d={seg.shaft} data-highlighted="true" className="edge-highlighted" markerEnd="url(#arrow-highlight)" fill="none" />
+        <path
+          key={e.id}
+          d={seg.shaft}
+          data-highlighted="true"
+          data-edge-id={e.id}
+          data-source={e.source}
+          data-target={e.target}
+          className="edge-highlighted"
+          markerEnd="url(#arrow-highlight)"
+          style={{ fill: 'none', stroke: 'var(--graph-edge-highlight)', strokeWidth: '2.75px', opacity: 1 }}
+        />
       ) : null;
     })}
+  </g>
+)}
+{(showZoomLabels || selectedNodeId !== null) && (
+  <g className="graph-labels" pointerEvents="none">
+    {/* Mount node/edge <text> only for culled zoomed-in items, or selected node + incident edges */}
   </g>
 )}
 ```
