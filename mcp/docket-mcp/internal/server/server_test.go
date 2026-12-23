@@ -1195,6 +1195,58 @@ func TestServer_UnclaimStoreError(t *testing.T) {
 	require.Contains(t, resp.Result.Content[0].Text, "db unclaim error")
 }
 
+func TestRunServer_StartsAndDrainsTasksCacheWarmer(t *testing.T) {
+	t.Parallel()
+
+	warmed := make(chan struct{})
+	var once sync.Once
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/login":
+			_, _ = w.Write([]byte(`{"token":"warm-token"}`))
+		case "/api/v1/projects/1/tasks":
+			if r.URL.Query().Get("page") == "1" {
+				_, _ = w.Write([]byte(`[{"id":1,"title":"Warm"}]`))
+				once.Do(func() { close(warmed) })
+				return
+			}
+			_, _ = w.Write([]byte(`[]`))
+		default:
+			_, _ = w.Write([]byte(`[]`))
+		}
+	}))
+	t.Cleanup(ts.Close)
+
+	sqlOpen := func(string, string) (*sql.DB, error) {
+		return sql.OpenDB(&testConnector{conn: &testConn{}}), nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- RunServer(ctx, &config.Config{
+			Port:             "0",
+			DatabaseURL:      "postgres://mock",
+			VikunjaURL:       ts.URL,
+			DefaultProjectID: 1,
+		}, sqlOpen)
+	}()
+
+	select {
+	case <-warmed:
+	case <-time.After(2 * time.Second):
+		cancel()
+		require.Fail(t, "timed out waiting for startup tasks cache warm")
+	}
+
+	cancel()
+	err := <-errCh
+	if errors.Is(err, http.ErrServerClosed) || errors.Is(err, context.Canceled) {
+		err = nil
+	}
+	require.NoError(t, err, "RunServer")
+}
+
 func errText(err error) string {
 	if err == nil {
 		return ""

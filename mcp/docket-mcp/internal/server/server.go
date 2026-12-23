@@ -1193,6 +1193,18 @@ func RunServer(ctx context.Context, cfg *config.Config, sqlOpen func(string, str
 	vikunjaClient := store.NewVikunjaClient(cfg, nil)
 	ollamaClient := ollama.NewDynamicClient(func() ollama.Config { return cfg.Ollama })
 
+	warmerCtx, cancelWarmer := context.WithCancel(ctx)
+	var warmerDone <-chan struct{}
+	if strings.TrimSpace(cfg.VikunjaURL) != "" {
+		warmerDone = vikunjaClient.StartTasksCacheWarmer(warmerCtx, 45*time.Second)
+	}
+	defer func() {
+		cancelWarmer()
+		if warmerDone != nil {
+			<-warmerDone
+		}
+	}()
+
 	srv := NewServer(cfg, vikunjaClient, storeInstance, ollamaClient)
 	mux := NewHTTPMux(srv)
 
