@@ -1481,3 +1481,19 @@ func TestHindsightRetain_SpeakerContextAnchorPropagation(t *testing.T) {
 	assert.Equal(t, []string{"source:calendar", "channel:primary", "domain:personal"}, calReq.Items[0].Tags)
 	assert.Equal(t, "Google Calendar primary event ev-anchor — identities: Jordan Taylor (the user), Atlas (the assistant)", calReq.Items[0].Context)
 }
+
+func TestBuildHindsightConversationBatches_AssistantRepliesAndAdminSkip(t *testing.T) {
+	t.Parallel()
+	groups := []relationshipThreadGroup{{ThreadID: "th-mix", Messages: []store.ConversationMessage{
+		{RowID: 1, ThreadID: "th-mix", AuthorID: "u-admin", AuthorName: "casey", IsAdmin: true, Content: "admin resp", ResponseText: "handled"},
+		{RowID: 2, ThreadID: "th-mix", AuthorID: "u-admin", AuthorName: "casey", IsAdmin: true, HasResponse: true, Content: "admin flag"},
+		{RowID: 3, ThreadID: "th-mix", AuthorID: "u-peer", AuthorName: "sam", HasResponse: true, Content: "peer q", ResponseText: "peer a"},
+		{RowID: 4, ThreadID: "th-mix", AuthorID: "u-peer", AuthorName: "sam", Content: "peer silent", ResponseText: "[NO_REPLY]"},
+	}}}
+	for _, tc := range []struct{ assistant, want string }{{"Atlas", "Atlas"}, {"", "Assistant"}} {
+		batches := buildHindsightConversationBatches(config.HindsightConfig{Enabled: true, URL: "http://hindsight.test:8888", BankID: "aerial-personal", AssistantName: tc.assistant, SpeakerAliases: map[string]string{"u-peer": "Sam"}}, "aerial", groups)
+		require.Len(t, batches, 1)
+		assert.Equal(t, "discord:conv:aerial:th-mix:3-4", batches[0].DocumentID)
+		assert.Equal(t, "Sam: peer q\n"+tc.want+": peer a\nSam: peer silent", batches[0].Items[0].Content)
+	}
+}

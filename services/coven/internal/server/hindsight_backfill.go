@@ -419,6 +419,10 @@ func formatConversationSpeaker(cfg config.HindsightConfig, m store.ConversationM
 }
 
 func formatHindsightConversationMessages(cfg config.HindsightConfig, msgs []store.ConversationMessage) string {
+	assistantLabel := strings.TrimSpace(cfg.AssistantName)
+	if assistantLabel == "" {
+		assistantLabel = "Assistant"
+	}
 	var b strings.Builder
 	for i, m := range msgs {
 		if i > 0 {
@@ -439,6 +443,12 @@ func formatHindsightConversationMessages(cfg config.HindsightConfig, msgs []stor
 		}
 		b.WriteString(": ")
 		b.WriteString(strings.TrimSpace(m.Content))
+		if store.HasExtractableResponse(m.ResponseText) {
+			b.WriteByte('\n')
+			b.WriteString(assistantLabel)
+			b.WriteString(": ")
+			b.WriteString(strings.TrimSpace(m.ResponseText))
+		}
 	}
 	return b.String()
 }

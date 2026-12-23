@@ -775,7 +775,7 @@ func buildHindsightConversationBatches(cfg config.HindsightConfig, stack string,
 		// callers keep g.Messages intact so nextWatermark advances contiguously past them.
 		filtered := make([]store.ConversationMessage, 0, len(g.Messages))
 		for _, m := range g.Messages {
-			if m.IsAdmin && m.HasResponse {
+			if m.IsAdmin && (m.HasResponse || store.HasExtractableResponse(m.ResponseText)) {
 				continue
 			}
 			filtered = append(filtered, m)
