@@ -313,7 +313,7 @@ func TestHandleDirectMessage(t *testing.T) {
 		},
 	})
 
-	oversizedB64 := base64.StdEncoding.EncodeToString(make([]byte, 8*1024*1024+1))
+	oversizedB64 := base64.StdEncoding.EncodeToString(make([]byte, 20*1024*1024+1))
 
 	for _, tc := range []directMessageCase{
 		{"method not allowed", http.MethodGet, &queue.WorkerPool{}, nil, http.StatusMethodNotAllowed, "Method not allowed"},

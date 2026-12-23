@@ -274,11 +274,23 @@ func TestResolveAndValidateLocalImage_MIMETypesAndEdges(t *testing.T) {
 	_, err = ResolveAndValidateLocalImage(unsupportedFile, tmpDir)
 	assert.Error(t, err, "expected error for unsupported bin MIME type")
 
+	// File above legacy 8 MiB cap but within 20 MiB Discord cap succeeds
+	midFile := filepath.Join(tmpDir, "mid.png")
+	mf, err := os.Create(midFile)
+	require.NoError(t, err, "os.Create")
+	err = mf.Truncate(9 * 1024 * 1024)
+	require.NoError(t, err, "Truncate")
+	err = mf.Close()
+	require.NoError(t, err, "Close")
+	midAtt, err := ResolveAndValidateLocalImage(midFile, tmpDir)
+	require.NoError(t, err, "expected 9 MiB file to succeed within 20 MiB cap")
+	assert.Len(t, midAtt.Data, 9*1024*1024)
+
 	// Oversized file > MaxAttachmentSizeBytes
 	bigFile := filepath.Join(tmpDir, "big.png")
 	bf, err := os.Create(bigFile)
 	require.NoError(t, err, "os.Create")
-	err = bf.Truncate(9 * 1024 * 1024)
+	err = bf.Truncate(21 * 1024 * 1024)
 	require.NoError(t, err, "Truncate")
 	err = bf.Close()
 	require.NoError(t, err, "Close")
@@ -466,7 +478,7 @@ func TestExtractAndSanitizeMedia_InternalAerialImages(t *testing.T) {
 		case "/media/oversized.png":
 			w.WriteHeader(http.StatusOK)
 			chunk := make([]byte, 1024*1024)
-			for range 9 {
+			for range 21 {
 				_, _ = w.Write(chunk)
 			}
 		case "/media/corrupt.png":

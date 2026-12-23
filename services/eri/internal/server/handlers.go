@@ -288,7 +288,7 @@ func handleDirectMessage(pool *queue.WorkerPool) http.HandlerFunc {
 		}
 
 		var req DirectMessageRequest
-		if !readPostJSONWithLimit(w, r, &req, 12<<20) {
+		if !readPostJSONWithLimit(w, r, &req, 30<<20) {
 			return
 		}
 
