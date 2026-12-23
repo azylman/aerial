@@ -128,20 +128,6 @@ func drainHostLabel(rawURI string) string {
 	return host
 }
 
-// decideDrain is the pure drain decision: given the pod's self name, the agent's
-// wanted service set, the listed deployments, and the prior consecutive-confirmation
-// count, it returns the updated count and transition verdict. Self is the single
-// deployment whose HostLabel equals selfName exactly: zero matches or more than one
-// match (for example a stale plus a fresh registration of the same ReplicaSet) leaves
-// self unidentified and returns drainHold. Any other inconclusive input (empty self
-// name or wanted set, self without the full set, malformed timestamps, a partial set
-// anywhere, a full-set deployment with no host label, or a tied timestamp) resets the
-// counter and returns drainHold so the poller neither drains a healthy primary nor
-// clears a draining one. A deployment only counts as newer when it carries a different
-// host label and a created_at strictly after self's, so the pod's own (re)registration
-// can never supersede it. When self is unambiguously strictly newer than every other
-// full-set deployment (or is the only one), decideDrain returns drainClear so a
-// reused ReplicaSet recovers after restate-operator updates its registration.
 // findSelfDeployment returns the sole deployment matching selfName exactly.
 func findSelfDeployment(selfName string, deps []deploymentInfo) *deploymentInfo {
 	var self *deploymentInfo
@@ -157,6 +143,20 @@ func findSelfDeployment(selfName string, deps []deploymentInfo) *deploymentInfo 
 	return self
 }
 
+// decideDrain is the pure drain decision: given the pod's self name, the agent's
+// wanted service set, the listed deployments, and the prior consecutive-confirmation
+// count, it returns the updated count and transition verdict. Self is the single
+// deployment whose HostLabel equals selfName exactly: zero matches or more than one
+// match (for example a stale plus a fresh registration of the same ReplicaSet) leaves
+// self unidentified and returns drainHold. Any other inconclusive input (empty self
+// name or wanted set, self without the full set, malformed timestamps, a partial set
+// anywhere, a full-set deployment with no host label, or a tied timestamp) resets the
+// counter and returns drainHold so the poller neither drains a healthy primary nor
+// clears a draining one. A deployment only counts as newer when it carries a different
+// host label and a created_at strictly after self's, so the pod's own (re)registration
+// can never supersede it. When self is unambiguously strictly newer than every other
+// full-set deployment (or is the only one), decideDrain returns drainClear so a
+// reused ReplicaSet recovers after restate-operator updates its registration.
 func decideDrain(selfName string, want []string, deps []deploymentInfo, prior int) (int, drainVerdict) {
 	if strings.TrimSpace(selfName) == "" || len(want) == 0 {
 		return 0, drainHold

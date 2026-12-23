@@ -96,13 +96,25 @@ func (p *UnifiedProcessPool) BeginDrain() {
 	p.closeEvictedEntries(toEvict)
 }
 
-// ClearDrain exits drain mode so pre-warming and normal lease rotations resume.
+// ClearDrain exits drain mode and asynchronously re-warms any configured
+// PrewarmedTargets evicted while draining so recovery does not block callers.
 // Retired tool-profile pools never call ClearDrain and remain drained until closed.
 func (p *UnifiedProcessPool) ClearDrain() {
-	if p == nil {
+	if p == nil || !p.draining.CompareAndSwap(true, false) {
 		return
 	}
-	p.draining.Store(false)
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return
+	}
+	toPrewarm := p.collectPrewarmsLocked()
+	p.bgWg.Add(len(toPrewarm))
+	p.mu.Unlock()
+
+	for _, target := range toPrewarm {
+		go p.rewarmTarget(p.ctx, target)
+	}
 }
 
 // NewUnifiedProcessPool creates a new process pool with the given configuration and spawner.
@@ -808,6 +820,14 @@ func (p *UnifiedProcessPool) collectDirtyEvictionsAndPrewarmsLocked() ([]evicted
 		}
 	}
 
+	toPrewarm = append(toPrewarm, p.collectPrewarmsLocked()...)
+
+	p.bgWg.Add(len(toClose) + len(toPrewarm))
+	return toClose, toPrewarm
+}
+
+func (p *UnifiedProcessPool) collectPrewarmsLocked() []string {
+	var toPrewarm []string
 	for _, rawTarget := range p.cfg.PrewarmedTargets {
 		target := strings.TrimSpace(rawTarget)
 		if target != "" && p.shouldPrewarmTargetLocked(target) {
@@ -815,9 +835,7 @@ func (p *UnifiedProcessPool) collectDirtyEvictionsAndPrewarmsLocked() ([]evicted
 			toPrewarm = append(toPrewarm, target)
 		}
 	}
-
-	p.bgWg.Add(len(toClose) + len(toPrewarm))
-	return toClose, toPrewarm
+	return toPrewarm
 }
 
 // MarkDirty marks all active daemons as dirty and optimistically rotates idle daemons.

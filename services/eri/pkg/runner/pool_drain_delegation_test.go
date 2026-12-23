@@ -1,6 +1,8 @@
 package runner
 
 import (
+	"context"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -88,6 +90,53 @@ func TestDynamicVoicePool_ClearDrain_NilSafe(t *testing.T) {
 	var nilPool *DynamicVoicePool
 	nilPool.ClearDrain()
 	assert.False(t, nilPool.Draining())
+}
+
+type drainRaceCandidatePool struct {
+	draining   atomic.Bool
+	onBeginFn  func()
+	clearCalls atomic.Int32
+}
+
+func (*drainRaceCandidatePool) AcquireLease(context.Context, string) (SessionLease, error) {
+	return nil, ErrPoolDraining
+}
+func (*drainRaceCandidatePool) Initialize(context.Context) error { return nil }
+func (*drainRaceCandidatePool) Close() error                     { return nil }
+func (c *drainRaceCandidatePool) Draining() bool                 { return c.draining.Load() }
+
+func (c *drainRaceCandidatePool) BeginDrain() {
+	c.draining.Store(true)
+	if c.onBeginFn != nil {
+		c.onBeginFn()
+	}
+}
+
+func (c *drainRaceCandidatePool) ClearDrain() {
+	c.clearCalls.Add(1)
+	c.draining.Store(false)
+}
+
+func TestDynamicVoicePool_ClearDrainDuringMarkDirty(t *testing.T) {
+	initial := NewUnifiedProcessPool(PoolConfig{}, nil)
+	candidate := &drainRaceCandidatePool{}
+	var pool *DynamicVoicePool
+	candidate.onBeginFn = func() {
+		// Simulate ClearDrain landing between propagateDrainToCandidate and swapCandidatePool.
+		pool.ClearDrain()
+	}
+	pool = NewDynamicVoicePoolWithInitial(initial, "voice-v1", func() (AgentPool, string, error) {
+		return candidate, "voice-v2", nil
+	})
+	defer pool.Close()
+
+	pool.BeginDrain()
+	require.True(t, pool.Draining())
+
+	pool.MarkDirty()
+	assert.False(t, pool.Draining(), "wrapper must remain cleared after racing ClearDrain")
+	assert.False(t, candidate.Draining(), "adopted candidate must not stay draining after racing ClearDrain")
+	assert.GreaterOrEqual(t, candidate.clearCalls.Load(), int32(1), "expected swapCandidatePool to reconcile ClearDrain on adopted candidate")
 }
 
 func TestDynamicVoicePool_BeginDrain_Suite(t *testing.T) {
