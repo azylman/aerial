@@ -1394,6 +1394,9 @@ func TestHindsightIngest_ConversationIngest_SkipsAnsweredAdminTurns(t *testing.T
 		gotDocs = append(gotDocs, req.DocumentID)
 		assert.NotContains(t, req.Items[0].Content, "already handled")
 		assert.NotContains(t, req.Items[0].Content, "answered admin in mixed")
+		if req.DocumentID == "discord:conv:aerial:th-mixed:12-12" {
+			assert.Contains(t, req.Items[0].Content, "Assistant: non-admin echo")
+		}
 	}
 	assert.Equal(t, []string{
 		"discord:conv:aerial:th-mixed:12-12",

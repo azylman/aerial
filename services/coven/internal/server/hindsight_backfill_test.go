@@ -801,6 +801,28 @@ func TestHindsightBackfill_EmailErrorsAndFormatting(t *testing.T) {
 	})
 }
 
+func TestFormatHindsightConversationMessages_AssistantReplies(t *testing.T) {
+	t.Parallel()
+	msgs := []store.ConversationMessage{
+		{RowID: 1, ThreadID: "th-rep", AuthorName: "casey", Content: "first", ResponseText: "  helpful reply  "},
+		{RowID: 2, ThreadID: "th-rep", AuthorName: "casey", Content: "empty", ResponseText: "   "},
+		{RowID: 3, ThreadID: "th-rep", AuthorName: "casey", Content: "bracketed", ResponseText: "[NO_REPLY]"},
+	}
+	customCfg := testHindsightConfig()
+	customCfg.AssistantName = "Aria"
+	assert.Equal(t,
+		"casey: first\nAria: helpful reply\ncasey: empty\ncasey: bracketed",
+		formatHindsightConversationMessages(customCfg, msgs),
+	)
+
+	defaultCfg := testHindsightConfig()
+	defaultCfg.AssistantName = "   "
+	assert.Equal(t,
+		"casey: first\nAssistant: helpful reply\ncasey: empty\ncasey: bracketed",
+		formatHindsightConversationMessages(defaultCfg, msgs),
+	)
+}
+
 func TestServer_AdminHindsightBackfill_RBAC(t *testing.T) {
 	assertAdminBackfillRBAC(t, "/admin/hindsight-backfill")
 }

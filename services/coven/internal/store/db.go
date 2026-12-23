@@ -123,9 +123,10 @@ type Message struct {
 	UpdatedAt    time.Time `json:"updated_at"`
 }
 
-// ConversationMessage represents a completed Discord message for channel-agnostic relationship extraction.
-// ResponseText is intentionally omitted to prevent self-echo loops; HasResponse only flags whether a
-// non-empty, non-bracket response exists so HindsightIngest can skip turns already sent by HindsightThread.
+// ConversationMessage represents a completed Discord message for conversation extraction and replay.
+// ResponseText is populated for Hindsight conversation replay, while formatRelationshipThread
+// intentionally ignores it to prevent self-echo loops. HasResponse flags whether ResponseText
+// satisfies HasExtractableResponse so HindsightIngest can skip turns already sent by HindsightThread.
 type ConversationMessage struct {
 	ID                string    `json:"id"`
 	RowID             int64     `json:"row_id,omitempty"`
@@ -142,7 +143,14 @@ type ConversationMessage struct {
 	ReplyingToAuthor  string    `json:"replying_to_author,omitempty"`
 	ReplyingToContent string    `json:"replying_to_content,omitempty"`
 	Content           string    `json:"content"`
+	ResponseText      string    `json:"response_text,omitempty"`
 	CreatedAt         time.Time `json:"created_at"`
+}
+
+// HasExtractableResponse reports whether resp is non-empty after trimming and does not start with "[".
+func HasExtractableResponse(resp string) bool {
+	trimmed := strings.TrimSpace(resp)
+	return trimmed != "" && !strings.HasPrefix(trimmed, "[")
 }
 
 // IsExtractableAdminTurn returns true if the message is completed, from an admin, and has non-empty, non-bracket response text.
@@ -150,8 +158,7 @@ func IsExtractableAdminTurn(m Message) bool {
 	if m.Status != "COMPLETED" || !m.IsAdmin {
 		return false
 	}
-	resp := strings.TrimSpace(m.ResponseText)
-	return resp != "" && !strings.HasPrefix(resp, "[")
+	return HasExtractableResponse(m.ResponseText)
 }
 
 // DBTX abstracts common SQL execution methods shared by *sql.DB and *sql.Tx.

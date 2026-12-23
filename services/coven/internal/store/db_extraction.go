@@ -145,14 +145,14 @@ func trimNonEmptyStrings(values []string) []string {
 }
 
 // GetUnextractedConversationMessages retrieves completed messages ordered by row_id ASC above afterRowID
-// for channel-agnostic relationship extraction, omitting response_text to prevent self-echo loops.
+// for channel-agnostic relationship extraction and Hindsight conversation replay.
 func (s *SQLStore) GetUnextractedConversationMessages(ctx context.Context, afterRowID int64, limit int, agent string, includeBots bool, excludedChannelIDs, excludedAuthorIDs []string) ([]ConversationMessage, error) {
 	return s.queryConversationMessages(ctx, afterRowID, 0, limit, agent, includeBots, excludedChannelIDs, excludedAuthorIDs)
 }
 
 // GetConversationMessagesInRange retrieves completed messages ordered by row_id ASC in the half-open
-// range (afterRowID, maxRowID] (unbounded above when maxRowID <= 0), omitting response_text to prevent
-// self-echo loops.
+// range (afterRowID, maxRowID] (unbounded above when maxRowID <= 0) for relationship extraction and
+// Hindsight conversation replay.
 func (s *SQLStore) GetConversationMessagesInRange(ctx context.Context, afterRowID, maxRowID int64, limit int, agent string, includeBots bool, excludedChannelIDs, excludedAuthorIDs []string) ([]ConversationMessage, error) {
 	return s.queryConversationMessages(ctx, afterRowID, maxRowID, limit, agent, includeBots, excludedChannelIDs, excludedAuthorIDs)
 }
@@ -188,7 +188,7 @@ func (s *SQLStore) queryConversationMessages(ctx context.Context, afterRowID, ma
 		clauses = append(clauses, fmt.Sprintf("author_id <> ALL($%d)", len(args)))
 	}
 	args = append(args, batchLimit)
-	query := fmt.Sprintf(`SELECT id, COALESCE(row_id, 0), thread_id, channel_id, channel_name, thread_name, author_id, author_name, author_global_name, author_bot, is_admin, (COALESCE(response_text, '') ~ '^\s*[^\s\[]'), replying_to_author, replying_to_content, content, created_at
+	query := fmt.Sprintf(`SELECT id, COALESCE(row_id, 0), thread_id, channel_id, channel_name, thread_name, author_id, author_name, author_global_name, author_bot, is_admin, COALESCE(response_text, ''), replying_to_author, replying_to_content, content, created_at
 	FROM messages
 	WHERE %s
 	ORDER BY row_id ASC
@@ -211,11 +211,12 @@ func (s *SQLStore) queryConversationMessages(ctx context.Context, afterRowID, ma
 		)
 		if err := rows.Scan(
 			&m.ID, &m.RowID, &m.ThreadID, &m.ChannelID, &m.ChannelName, &m.ThreadName,
-			&m.AuthorID, &m.AuthorName, &m.AuthorGlobalName, &m.AuthorBot, &m.IsAdmin, &m.HasResponse,
+			&m.AuthorID, &m.AuthorName, &m.AuthorGlobalName, &m.AuthorBot, &m.IsAdmin, &m.ResponseText,
 			&m.ReplyingToAuthor, &m.ReplyingToContent, &m.Content, &createdAt,
 		); err != nil {
 			return nil, oops.In(errDomain).Wrapf(err, "failed to scan conversation message")
 		}
+		m.HasResponse = HasExtractableResponse(m.ResponseText)
 		m.CreatedAt = createdAt.Time
 		msgs = append(msgs, m)
 	}

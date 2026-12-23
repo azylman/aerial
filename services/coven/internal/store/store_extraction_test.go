@@ -730,14 +730,23 @@ func TestSQLStore_GetUnextractedConversationMessages(t *testing.T) {
 					assert.False(t, m.AuthorBot)
 					assert.False(t, m.IsAdmin)
 					assert.True(t, m.HasResponse)
+					assert.Equal(t, "aerial echo", m.ResponseText)
 					assert.Equal(t, "alice", m.ReplyingToAuthor)
 					assert.Equal(t, "hi", m.ReplyingToContent)
 					assert.Equal(t, "non-admin msg", m.Content)
 					assert.False(t, m.CreatedAt.IsZero())
-				case "m8", "m9", "m11":
+				case "m8":
 					assert.False(t, m.HasResponse, "id=%s", m.ID)
+					assert.Empty(t, m.ResponseText, "id=%s", m.ID)
+				case "m9":
+					assert.False(t, m.HasResponse, "id=%s", m.ID)
+					assert.Equal(t, "[SILENT_TURN]", m.ResponseText, "id=%s", m.ID)
+				case "m11":
+					assert.False(t, m.HasResponse, "id=%s", m.ID)
+					assert.Equal(t, "   \n  ", m.ResponseText, "id=%s", m.ID)
 				case "m10":
 					assert.True(t, m.HasResponse, "id=%s", m.ID)
+					assert.Equal(t, "  hello back  ", m.ResponseText, "id=%s", m.ID)
 				}
 			}
 			assertEqualSlice(t, tc.wantIDs, ids, "conversation message IDs")

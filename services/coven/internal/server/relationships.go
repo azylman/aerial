@@ -538,6 +538,7 @@ func fetchRelationshipBatches(ctx context.Context, s store.Store, stack string, 
 		return relationshipFetchResult{}, oops.In(errDomain).Wrapf(err, "failed to fetch unextracted conversation messages")
 	}
 
+	stripConversationResponseText(msgs)
 	groups, emptyRowIDs, truncated := groupRelationshipMessages(msgs, cfg.MaxThreadsPerRun)
 	return relationshipFetchResult{
 		Groups:              groups,
@@ -546,6 +547,14 @@ func fetchRelationshipBatches(ctx context.Context, s store.Store, stack string, 
 		Truncated:           truncated,
 		TotalMessagesLoaded: len(msgs),
 	}, nil
+}
+
+// stripConversationResponseText clears assistant reply bodies before Restate journals
+// relationship fetch results while preserving HasResponse.
+func stripConversationResponseText(msgs []store.ConversationMessage) {
+	for i := range msgs {
+		msgs[i].ResponseText = ""
+	}
 }
 
 // groupRelationshipMessages truncates the row_id ASC slice strictly before the first message
