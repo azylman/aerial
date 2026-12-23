@@ -85,3 +85,70 @@ const READY_VIEW: BootState = Object.freeze({ status: 'ready' } as const);
 ## 5. Vite Client Env & Secret Safety
 
 Never place API keys, bearer tokens, signing secrets, or passwords in `VITE_*` environment variables—Vite statically inlines every `import.meta.env.VITE_*` reference into the public client JS bundle. Reserve `VITE_*` strictly for non-secret public configuration and route authenticated requests through a same-origin backend proxy (`/api/...`).
+
+## 6. External Override Stylesheets (Vite + CSS `@layer`)
+
+When an app allows an external runtime stylesheet to override bundled styles, avoid imperative `document.createElement('link')` calls in React. Wrap bundled rules in `@layer app { ... }` so unlayered external overrides win regardless of specificity, and append the `<link>` at the end of `<head>` after Vite injects bundled CSS:
+
+```ts
+// vite.config.ts
+import type { Plugin } from 'vite';
+
+function appendExternalStylesheet(href: string): Plugin {
+  return {
+    name: 'append-external-stylesheet',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html) {
+        return {
+          html,
+          tags: [{ tag: 'link', attrs: { rel: 'stylesheet', href }, injectTo: 'head' }],
+        };
+      },
+    },
+  };
+}
+```
+
+## 7. Precision-Matched Boundary Timers & `useDocumentVisible`
+
+Never run a 1-second `setInterval` for minute-resolution displays. Subscribe to `document` visibility via `useSyncExternalStore` and schedule a single `setTimeout` aligned to the next minute boundary, returning the formatted string so React skips commits while the displayed value is unchanged:
+
+```ts
+import { useEffect, useState, useSyncExternalStore } from 'react';
+
+function subscribeVisibility(onChange: () => void): () => void {
+  document.addEventListener('visibilitychange', onChange);
+  return () => document.removeEventListener('visibilitychange', onChange);
+}
+
+export function useDocumentVisible(): boolean {
+  return useSyncExternalStore(
+    subscribeVisibility,
+    () => !document.hidden,
+    () => true,
+  );
+}
+
+export function useMinuteClock(format: (now: Date) => string): string {
+  const visible = useDocumentVisible();
+  const [label, setLabel] = useState(() => format(new Date()));
+
+  useEffect(() => {
+    if (!visible) return;
+    let timerId: ReturnType<typeof setTimeout> | undefined;
+    const syncAndSchedule = () => {
+      const now = new Date();
+      setLabel(format(now));
+      const msUntilNextMinute = 60_000 - (now.getSeconds() * 1000 + now.getMilliseconds());
+      timerId = setTimeout(syncAndSchedule, Math.max(100, msUntilNextMinute));
+    };
+    syncAndSchedule();
+    return () => {
+      if (timerId !== undefined) clearTimeout(timerId);
+    };
+  }, [visible, format]);
+
+  return label;
+}
+```
