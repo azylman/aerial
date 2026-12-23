@@ -76,7 +76,6 @@ type MCPCreateBuildOutput struct {
 	BuildID      string   `json:"build_id"`
 	ThreadID     string   `json:"thread_id"`
 	Tier         int      `json:"tier"`
-	ChunkCount   int      `json:"chunk_count"`
 	FirstChunkID string   `json:"first_chunk_id"`
 	ChunkIDs     []string `json:"chunk_ids,omitempty"`
 	TurnAction   string   `json:"turn_action"`
@@ -988,7 +987,6 @@ func (h *Handler) handleMCPCreateBuild(ctx context.Context, args MCPCreateBuildA
 		BuildID:      strutil.FirstNonEmpty(created.ID, buildID),
 		ThreadID:     strutil.FirstNonEmpty(created.ThreadID, threadID),
 		Tier:         outTier,
-		ChunkCount:   len(chunks),
 		FirstChunkID: chunks[0].ID,
 		ChunkIDs:     chunkIDs,
 		TurnAction:   "end_turn",
