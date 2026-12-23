@@ -968,3 +968,352 @@ func TestVikunjaClient_CreateComment_InvalidatesTasksCache(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int64(2), listCalls.Load())
 }
+
+func TestVikunjaClient_ListProjectTasks_DefaultCacheTTL(t *testing.T) {
+	t.Parallel()
+
+	var page1Calls atomic.Int64
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("page") == "1" {
+			n := page1Calls.Add(1)
+			_, _ = w.Write(fmt.Appendf(nil, `[{"id":1,"title":"Fetch %d"}]`, n))
+			return
+		}
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(ts.Close)
+
+	clock := &testClock{now: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)}
+	client := NewVikunjaClient(&config.Config{VikunjaURL: ts.URL}, ts.Client())
+	client.now = clock.Now
+	setTestToken(client, "dummy")
+
+	first, err := client.ListProjectTasks(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, []config.VikunjaTask{{ID: 1, Title: "Fetch 1"}}, first)
+	require.Equal(t, int64(1), page1Calls.Load())
+
+	clock.Advance(59 * time.Second)
+	second, err := client.ListProjectTasks(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, []config.VikunjaTask{{ID: 1, Title: "Fetch 1"}}, second)
+	require.Equal(t, int64(1), page1Calls.Load(), "should serve cached tasks within 60s default TTL")
+
+	// At exact 60s boundary, cache expires and refetches.
+	clock.Advance(1 * time.Second)
+	third, err := client.ListProjectTasks(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, []config.VikunjaTask{{ID: 1, Title: "Fetch 2"}}, third)
+	require.Equal(t, int64(2), page1Calls.Load(), "should refetch after 60s default TTL expires")
+}
+
+func TestVikunjaClient_ListProjectTasks_CoalescesConcurrentMisses(t *testing.T) {
+	t.Parallel()
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var page1Calls atomic.Int64
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("page") == "1" {
+			if page1Calls.Add(1) == 1 {
+				close(entered)
+				<-release
+			}
+			_, _ = w.Write([]byte(`[{"id":1,"title":"Shared"}]`))
+			return
+		}
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(ts.Close)
+
+	clock := &testClock{now: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)}
+	client := NewVikunjaClient(&config.Config{VikunjaURL: ts.URL}, ts.Client())
+	client.now = clock.Now
+	setTestToken(client, "dummy")
+
+	type result struct {
+		tasks []config.VikunjaTask
+		err   error
+	}
+	const callers = 8
+	results := make(chan result, callers)
+
+	// Start leader first so it holds the in-flight slot before waiters join.
+	go func() {
+		tasks, err := client.ListProjectTasks(context.Background(), 1)
+		results <- result{tasks: tasks, err: err}
+	}()
+	<-entered
+
+	for range callers - 1 {
+		go func() {
+			tasks, err := client.ListProjectTasks(context.Background(), 1)
+			results <- result{tasks: tasks, err: err}
+		}()
+	}
+
+	require.Eventually(t, func() bool {
+		client.mu.Lock()
+		defer client.mu.Unlock()
+		return client.tasksInFlight[1] != nil
+	}, time.Second, time.Millisecond)
+
+	close(release)
+
+	for i := range callers {
+		res := <-results
+		require.NoError(t, res.err, "caller %d", i)
+		require.Equal(t, []config.VikunjaTask{{ID: 1, Title: "Shared"}}, res.tasks, "caller %d", i)
+		res.tasks[0].Title = fmt.Sprintf("Mutated %d", i)
+	}
+	require.Equal(t, int64(1), page1Calls.Load(), "concurrent cold misses must share one upstream fetch")
+
+	cached, err := client.ListProjectTasks(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, []config.VikunjaTask{{ID: 1, Title: "Shared"}}, cached)
+	require.Equal(t, int64(1), page1Calls.Load())
+}
+
+func TestVikunjaClient_ListProjectTasks_CoalesceErrorSharedAndNotCached(t *testing.T) {
+	t.Parallel()
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var page1Calls atomic.Int64
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("page") == "1" {
+			n := page1Calls.Add(1)
+			if n == 1 {
+				close(entered)
+				<-release
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(vikunjaErrBody))
+				return
+			}
+			_, _ = w.Write([]byte(`[{"id":1,"title":"Recovered"}]`))
+			return
+		}
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(ts.Close)
+
+	clock := &testClock{now: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)}
+	client := NewVikunjaClient(&config.Config{VikunjaURL: ts.URL}, ts.Client())
+	client.now = clock.Now
+	setTestToken(client, "dummy")
+
+	errCh := make(chan error, 2)
+	go func() {
+		_, err := client.ListProjectTasks(context.Background(), 1)
+		errCh <- err
+	}()
+	<-entered
+
+	go func() {
+		_, err := client.ListProjectTasks(context.Background(), 1)
+		errCh <- err
+	}()
+
+	close(release)
+	require.ErrorContains(t, <-errCh, vikunjaErr500)
+	require.ErrorContains(t, <-errCh, vikunjaErr500)
+	require.Equal(t, int64(1), page1Calls.Load())
+
+	tasks, err := client.ListProjectTasks(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, []config.VikunjaTask{{ID: 1, Title: "Recovered"}}, tasks)
+	require.Equal(t, int64(2), page1Calls.Load())
+}
+
+func TestVikunjaClient_ListProjectTasks_CoalesceRespectsInvalidation(t *testing.T) {
+	t.Parallel()
+
+	enteredFirst := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	enteredSecond := make(chan struct{})
+	releaseSecond := make(chan struct{})
+	var page1Calls atomic.Int64
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPut && r.URL.Path == "/api/v1/projects/1/tasks" {
+			_, _ = w.Write([]byte(`{"id":2,"title":"New"}`))
+			return
+		}
+		if r.URL.Query().Get("page") == "1" {
+			n := page1Calls.Add(1)
+			if n == 1 {
+				close(enteredFirst)
+				<-releaseFirst
+				_, _ = w.Write([]byte(`[{"id":1,"title":"Stale"}]`))
+				return
+			}
+			close(enteredSecond)
+			<-releaseSecond
+			_, _ = w.Write([]byte(`[{"id":1,"title":"Fresh"}]`))
+			return
+		}
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(ts.Close)
+
+	clock := &testClock{now: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)}
+	client := NewVikunjaClient(&config.Config{VikunjaURL: ts.URL}, ts.Client())
+	client.now = clock.Now
+	setTestToken(client, "dummy")
+
+	type result struct {
+		tasks []config.VikunjaTask
+		err   error
+	}
+	firstRes := make(chan result, 1)
+	go func() {
+		tasks, err := client.ListProjectTasks(context.Background(), 1)
+		firstRes <- result{tasks: tasks, err: err}
+	}()
+	<-enteredFirst
+
+	_, err := client.CreateTask(context.Background(), 1, "New", "Desc")
+	require.NoError(t, err)
+
+	secondRes := make(chan result, 1)
+	go func() {
+		tasks, listErr := client.ListProjectTasks(context.Background(), 1)
+		secondRes <- result{tasks: tasks, err: listErr}
+	}()
+	<-enteredSecond
+
+	close(releaseFirst)
+	r1 := <-firstRes
+	require.NoError(t, r1.err)
+	require.Equal(t, []config.VikunjaTask{{ID: 1, Title: "Stale"}}, r1.tasks)
+
+	close(releaseSecond)
+	r2 := <-secondRes
+	require.NoError(t, r2.err)
+	require.Equal(t, []config.VikunjaTask{{ID: 1, Title: "Fresh"}}, r2.tasks)
+	require.Equal(t, int64(2), page1Calls.Load())
+
+	cached, err := client.ListProjectTasks(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, []config.VikunjaTask{{ID: 1, Title: "Fresh"}}, cached)
+	require.Equal(t, int64(2), page1Calls.Load())
+}
+
+func TestVikunjaClient_ListProjectTasks_CoalesceWaiterContextCanceled(t *testing.T) {
+	t.Parallel()
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var page1Calls atomic.Int64
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("page") == "1" {
+			if page1Calls.Add(1) == 1 {
+				close(entered)
+				<-release
+			}
+			_, _ = w.Write([]byte(`[{"id":1,"title":"Leader Result"}]`))
+			return
+		}
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(ts.Close)
+
+	clock := &testClock{now: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)}
+	client := NewVikunjaClient(&config.Config{VikunjaURL: ts.URL}, ts.Client())
+	client.now = clock.Now
+	setTestToken(client, "dummy")
+
+	leaderErr := make(chan error, 1)
+	go func() {
+		_, err := client.ListProjectTasks(context.Background(), 1)
+		leaderErr <- err
+	}()
+	<-entered
+
+	waiterCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := client.ListProjectTasks(waiterCtx, 1)
+	require.ErrorIs(t, err, context.Canceled)
+
+	close(release)
+	require.NoError(t, <-leaderErr)
+	require.Equal(t, int64(1), page1Calls.Load())
+
+	cached, err := client.ListProjectTasks(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, []config.VikunjaTask{{ID: 1, Title: "Leader Result"}}, cached)
+	require.Equal(t, int64(1), page1Calls.Load())
+}
+
+func TestVikunjaClient_ListProjectTasks_CoalesceLeaderContextCanceled(t *testing.T) {
+	t.Parallel()
+
+	entered := make(chan struct{})
+	var page1Calls atomic.Int64
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("page") == "1" {
+			if page1Calls.Add(1) == 1 {
+				close(entered)
+				<-r.Context().Done()
+				return
+			}
+			_, _ = w.Write([]byte(`[{"id":1,"title":"Waiter Retry Result"}]`))
+			return
+		}
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(ts.Close)
+
+	clock := &testClock{now: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)}
+	client := NewVikunjaClient(&config.Config{VikunjaURL: ts.URL}, ts.Client())
+	client.now = clock.Now
+	setTestToken(client, "dummy")
+
+	leaderCtx, cancelLeader := context.WithCancel(context.Background())
+	leaderErr := make(chan error, 1)
+	go func() {
+		_, err := client.ListProjectTasks(leaderCtx, 1)
+		leaderErr <- err
+	}()
+	<-entered
+
+	type result struct {
+		tasks []config.VikunjaTask
+		err   error
+	}
+	waiterRes := make(chan result, 1)
+	go func() {
+		tasks, err := client.ListProjectTasks(context.Background(), 1)
+		waiterRes <- result{tasks: tasks, err: err}
+	}()
+
+	require.Eventually(t, func() bool {
+		client.mu.Lock()
+		defer client.mu.Unlock()
+		flight := client.tasksInFlight[1]
+		return flight != nil && flight.waiters == 1
+	}, time.Second, time.Millisecond)
+
+	cancelLeader()
+	require.ErrorIs(t, <-leaderErr, context.Canceled)
+
+	res := <-waiterRes
+	require.NoError(t, res.err)
+	require.Equal(t, []config.VikunjaTask{{ID: 1, Title: "Waiter Retry Result"}}, res.tasks)
+	require.Equal(t, int64(2), page1Calls.Load())
+
+	cached, err := client.ListProjectTasks(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, []config.VikunjaTask{{ID: 1, Title: "Waiter Retry Result"}}, cached)
+	require.Equal(t, int64(2), page1Calls.Load())
+}
