@@ -287,6 +287,43 @@ func firstNonEmptyChannelID(turns []store.Message) string {
 	return ""
 }
 
+func buildHindsightDiscordRetainReq(
+	cfg config.HindsightConfig,
+	channelID, threadID, docID, itemContext, content string,
+	lastCreatedAt time.Time,
+) HindsightRetainRequest {
+	bankID, domain := resolveHindsightBank(cfg, channelID, threadID)
+	tagChannel := strings.TrimSpace(channelID)
+	if tagChannel == "" {
+		tagChannel = threadID
+	}
+	ts := ""
+	if !lastCreatedAt.IsZero() {
+		ts = lastCreatedAt.UTC().Format(time.RFC3339)
+	}
+	return HindsightRetainRequest{
+		BaseURL:        cfg.URL,
+		BankID:         bankID,
+		Source:         hindsightSourceDiscord,
+		DocumentID:     docID,
+		SendKeyBase:    docID,
+		IdempotencyKey: docID,
+		Items: []HindsightRetainItem{
+			{
+				Content:    content,
+				Context:    itemContext,
+				Timestamp:  ts,
+				DocumentID: docID,
+				Tags: []string{
+					"source:" + hindsightSourceDiscord,
+					"channel:" + tagChannel,
+					"domain:" + domain,
+				},
+			},
+		},
+	}
+}
+
 func buildHindsightDiscordBatch(cfg config.HindsightConfig, agent, threadID string, turns []store.Message, batchLimit int) hindsightThreadBatchResult {
 	if len(turns) == 0 {
 		return hindsightThreadBatchResult{Enabled: true}
@@ -295,41 +332,17 @@ func buildHindsightDiscordBatch(cfg config.HindsightConfig, agent, threadID stri
 	lastTurn := turns[len(turns)-1]
 	lastRow := lastTurn.RowID
 	channelID := firstNonEmptyChannelID(turns)
-	bankID, domain := resolveHindsightBank(cfg, channelID, threadID)
 	tagChannel := channelID
 	if tagChannel == "" {
 		tagChannel = threadID
 	}
 	docID := fmt.Sprintf("discord:%s:%s:%d-%d", config.NormalizeStack(agent), threadID, firstRow, lastRow)
-	ts := ""
-	if !lastTurn.CreatedAt.IsZero() {
-		ts = lastTurn.CreatedAt.UTC().Format(time.RFC3339)
-	}
+	itemContext := fmt.Sprintf("Discord thread %s in channel %s", threadID, tagChannel)
 	return hindsightThreadBatchResult{
-		Enabled:  true,
-		HasMore:  len(turns) >= batchLimit,
-		MaxRowID: lastRow,
-		RetainReq: HindsightRetainRequest{
-			BaseURL:        cfg.URL,
-			BankID:         bankID,
-			Source:         hindsightSourceDiscord,
-			DocumentID:     docID,
-			SendKeyBase:    docID,
-			IdempotencyKey: docID,
-			Items: []HindsightRetainItem{
-				{
-					Content:    formatHindsightDiscordTurns(turns),
-					Context:    fmt.Sprintf("Discord thread %s in channel %s", threadID, tagChannel),
-					Timestamp:  ts,
-					DocumentID: docID,
-					Tags: []string{
-						"source:" + hindsightSourceDiscord,
-						"channel:" + tagChannel,
-						"domain:" + domain,
-					},
-				},
-			},
-		},
+		Enabled:   true,
+		HasMore:   len(turns) >= batchLimit,
+		MaxRowID:  lastRow,
+		RetainReq: buildHindsightDiscordRetainReq(cfg, channelID, threadID, docID, itemContext, formatHindsightDiscordTurns(turns), lastTurn.CreatedAt),
 	}
 }
 
@@ -449,23 +462,23 @@ func (*HindsightIngest) Arm(ctx restate.ObjectContext, _ struct{}) error {
 type hindsightEmailFetchResult struct {
 	Skipped   bool                   `json:"skipped"`
 	Failed    bool                   `json:"failed"`
+	Error     string                 `json:"error,omitempty"`
 	RetainReq HindsightRetainRequest `json:"retain_req"`
 }
 
-func fetchHindsightEmailRetain(
+func fetchHindsightEmailRetainWithErr(
 	ctx context.Context,
 	client EmailClient,
 	emailCfg config.EmailIngestionConfig,
 	hCfg config.HindsightConfig,
 	cand EmailCandidate,
-) hindsightEmailFetchResult {
+) (hindsightEmailFetchResult, error) {
 	thread, err := client.GetThreadContent(ctx, emailCfg.UserEmail, cand.ThreadID)
 	if err != nil {
-		slog.WarnContext(ctx, "[hindsight] failed to fetch email thread; will retry next cycle", "thread_id", cand.ThreadID, "error", err)
-		return hindsightEmailFetchResult{Failed: true}
+		return hindsightEmailFetchResult{Failed: true, Error: err.Error()}, err
 	}
 	if thread == nil || len(thread.Messages) == 0 {
-		return hindsightEmailFetchResult{Skipped: true}
+		return hindsightEmailFetchResult{Skipped: true}, nil
 	}
 	filterCfg := EmailFilterConfig{
 		BlockedSenderPrefixes:          emailCfg.BlockedSenderPrefixes,
@@ -474,10 +487,10 @@ func fetchHindsightEmailRetain(
 		MaxRecipientsForEntityCreation: emailCfg.MaxRecipientsForEntityCreation,
 	}
 	if cand.IsSent && len(emailCfg.ExcludedSentDomains) > 0 && ShouldDropSentThread(thread, emailCfg.UserEmail, emailCfg.ExcludedSentDomains) {
-		return hindsightEmailFetchResult{Skipped: true}
+		return hindsightEmailFetchResult{Skipped: true}, nil
 	}
 	if !cand.IsSent && shouldDropInboundThread(thread, emailCfg.UserEmail, filterCfg) {
-		return hindsightEmailFetchResult{Skipped: true}
+		return hindsightEmailFetchResult{Skipped: true}, nil
 	}
 
 	fenced := SanitizeAndFenceThread(thread, 0)
@@ -512,7 +525,22 @@ func fetchHindsightEmailRetain(
 				},
 			},
 		},
+	}, nil
+}
+
+func fetchHindsightEmailRetain(
+	ctx context.Context,
+	client EmailClient,
+	emailCfg config.EmailIngestionConfig,
+	hCfg config.HindsightConfig,
+	cand EmailCandidate,
+) hindsightEmailFetchResult {
+	res, err := fetchHindsightEmailRetainWithErr(ctx, client, emailCfg, hCfg, cand)
+	if err != nil {
+		slog.WarnContext(ctx, "[hindsight] failed to fetch email thread; will retry next cycle", "thread_id", cand.ThreadID, "error", err)
+		return hindsightEmailFetchResult{Failed: true, Error: err.Error()}
 	}
+	return res
 }
 
 func (h *HindsightIngest) runEmailIngest(ctx restate.ObjectContext, snap hindsightIngestConfigSnapshot) error {

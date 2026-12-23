@@ -37,23 +37,33 @@ type RelationshipBackfillHooks struct {
 	Cancel func(ctx context.Context, requestID string) (RelationshipBackfillState, error)
 }
 
+// HindsightBackfillHooks configures the Restate ingress hooks for /admin/hindsight-backfill.
+type HindsightBackfillHooks struct {
+	Start  func(ctx context.Context, req StartHindsightBackfillRequest, requestID string) (HindsightBackfillStatus, error)
+	Status func(ctx context.Context) (HindsightBackfillStatus, error)
+	Cancel func(ctx context.Context, requestID string) (HindsightBackfillStatus, error)
+}
+
 // Server encapsulates the Streamable HTTP MCP server and auxiliary HTTP endpoints.
 type Server struct {
-	handler             *ToolHandler
-	mcpServer           *mcp.Server
-	opts                *mcp.StreamableHTTPOptions
-	streamHandler       http.Handler
-	role                string
-	stack               string
-	auth                *k8sauth.Authenticator
-	extractFn           func(ctx context.Context, threadID, requestID string) error
-	llmClient           LLMClientFunc
-	startBackfillFn     func(ctx context.Context, req StartBackfillRequest, requestID string) (EmailBackfillStatus, error)
-	statusBackfillFn    func(ctx context.Context) (EmailBackfillStatus, error)
-	cancelBackfillFn    func(ctx context.Context, requestID string) (EmailBackfillStatus, error)
-	startRelBackfillFn  func(ctx context.Context, req StartRelationshipBackfillRequest, requestID string) (RelationshipBackfillState, error)
-	statusRelBackfillFn func(ctx context.Context) (RelationshipBackfillState, error)
-	cancelRelBackfillFn func(ctx context.Context, requestID string) (RelationshipBackfillState, error)
+	handler                   *ToolHandler
+	mcpServer                 *mcp.Server
+	opts                      *mcp.StreamableHTTPOptions
+	streamHandler             http.Handler
+	role                      string
+	stack                     string
+	auth                      *k8sauth.Authenticator
+	extractFn                 func(ctx context.Context, threadID, requestID string) error
+	llmClient                 LLMClientFunc
+	startBackfillFn           func(ctx context.Context, req StartBackfillRequest, requestID string) (EmailBackfillStatus, error)
+	statusBackfillFn          func(ctx context.Context) (EmailBackfillStatus, error)
+	cancelBackfillFn          func(ctx context.Context, requestID string) (EmailBackfillStatus, error)
+	startRelBackfillFn        func(ctx context.Context, req StartRelationshipBackfillRequest, requestID string) (RelationshipBackfillState, error)
+	statusRelBackfillFn       func(ctx context.Context) (RelationshipBackfillState, error)
+	cancelRelBackfillFn       func(ctx context.Context, requestID string) (RelationshipBackfillState, error)
+	startHindsightBackfillFn  func(ctx context.Context, req StartHindsightBackfillRequest, requestID string) (HindsightBackfillStatus, error)
+	statusHindsightBackfillFn func(ctx context.Context) (HindsightBackfillStatus, error)
+	cancelHindsightBackfillFn func(ctx context.Context, requestID string) (HindsightBackfillStatus, error)
 }
 
 // serverInstructions is sent on initialize so clients that defer tool schemas
@@ -120,6 +130,13 @@ func (s *Server) SetRelationshipBackfillHooks(hooks RelationshipBackfillHooks) {
 	s.startRelBackfillFn = hooks.Start
 	s.statusRelBackfillFn = hooks.Status
 	s.cancelRelBackfillFn = hooks.Cancel
+}
+
+// SetHindsightBackfillHooks configures the Restate ingress hooks used by /admin/hindsight-backfill.
+func (s *Server) SetHindsightBackfillHooks(hooks HindsightBackfillHooks) {
+	s.startHindsightBackfillFn = hooks.Start
+	s.statusHindsightBackfillFn = hooks.Status
+	s.cancelHindsightBackfillFn = hooks.Cancel
 }
 
 // SetLLMClient configures the LLM client used by admin consolidation endpoints.
@@ -205,6 +222,7 @@ func (s *Server) Routes() http.Handler {
 
 	mux.HandleFunc("/admin/email-backfill", s.handleAdminEmailBackfill)
 	mux.HandleFunc("/admin/relationships-backfill", s.handleAdminRelationshipsBackfill)
+	mux.HandleFunc("/admin/hindsight-backfill", s.handleAdminHindsightBackfill)
 	mux.HandleFunc("/admin/consolidate-edges", s.handleAdminConsolidateEdges)
 	mux.HandleFunc("/admin/consolidate-entities", s.handleAdminConsolidateEntities)
 	mux.HandleFunc("/admin/consolidate-entity-facts", s.handleAdminConsolidateEntityFacts)
@@ -622,6 +640,19 @@ func (s *Server) handleAdminRelationshipsBackfill(w http.ResponseWriter, r *http
 		cancel: s.cancelRelBackfillFn,
 		validate: func(req StartRelationshipBackfillRequest) error {
 			_, err := normalizeStartRelationshipBackfillRequest(req)
+			return err
+		},
+	})
+}
+
+func (s *Server) handleAdminHindsightBackfill(w http.ResponseWriter, r *http.Request) {
+	s.serveBackfillEndpoint(w, r, backfillEndpoint[StartHindsightBackfillRequest, HindsightBackfillStatus]{
+		label:  "hindsight",
+		start:  s.startHindsightBackfillFn,
+		status: s.statusHindsightBackfillFn,
+		cancel: s.cancelHindsightBackfillFn,
+		validate: func(req StartHindsightBackfillRequest) error {
+			_, err := normalizeStartHindsightBackfillRequest(req)
 			return err
 		},
 	})

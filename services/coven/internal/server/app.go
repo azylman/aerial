@@ -273,7 +273,7 @@ func initCovenJetStreamWithFactory(ctx context.Context, worker *Worker, natsURL 
 }
 
 // NewRestateServer binds the Coven Virtual Objects and Services and returns a Restate server.
-func NewRestateServer(thread *CovenThread, dreamer *CovenDreamer, backfill *CovenEmailBackfill, relationships *CovenRelationships, relBackfill *CovenRelationshipsBackfill, hindsightRetain *HindsightRetainService, hindsightThread *HindsightThread, hindsightIngest *HindsightIngest) *restateserver.Restate {
+func NewRestateServer(thread *CovenThread, dreamer *CovenDreamer, backfill *CovenEmailBackfill, relationships *CovenRelationships, relBackfill *CovenRelationshipsBackfill, hindsightRetain *HindsightRetainService, hindsightThread *HindsightThread, hindsightIngest *HindsightIngest, hindsightBackfill *HindsightBackfill) *restateserver.Restate {
 	tenMin := []restate.ServiceDefinitionOption{
 		restate.WithInactivityTimeout(10 * time.Minute),
 		restate.WithAbortTimeout(10 * time.Minute),
@@ -310,11 +310,14 @@ func NewRestateServer(thread *CovenThread, dreamer *CovenDreamer, backfill *Cove
 	if hindsightIngest != nil {
 		srv = srv.Bind(restate.Reflect(hindsightIngest, oneHour...))
 	}
+	if hindsightBackfill != nil {
+		srv = srv.Bind(restate.Reflect(hindsightBackfill, oneHour...))
+	}
 	return srv
 }
 
-func startRestateServer(ctx context.Context, cfg *config.Config, thread *CovenThread, dreamer *CovenDreamer, backfill *CovenEmailBackfill, relationships *CovenRelationships, relBackfill *CovenRelationshipsBackfill, hindsightRetain *HindsightRetainService, hindsightThread *HindsightThread, hindsightIngest *HindsightIngest) (net.Listener, *http.Server, <-chan error, error) {
-	restateSrv := NewRestateServer(thread, dreamer, backfill, relationships, relBackfill, hindsightRetain, hindsightThread, hindsightIngest)
+func startRestateServer(ctx context.Context, cfg *config.Config, thread *CovenThread, dreamer *CovenDreamer, backfill *CovenEmailBackfill, relationships *CovenRelationships, relBackfill *CovenRelationshipsBackfill, hindsightRetain *HindsightRetainService, hindsightThread *HindsightThread, hindsightIngest *HindsightIngest, hindsightBackfill *HindsightBackfill) (net.Listener, *http.Server, <-chan error, error) {
+	restateSrv := NewRestateServer(thread, dreamer, backfill, relationships, relBackfill, hindsightRetain, hindsightThread, hindsightIngest, hindsightBackfill)
 	restateHandler, err := restateSrv.Handler()
 	if err != nil {
 		return nil, nil, nil, oops.In(errDomain).Wrapf(err, "create restate handler")
@@ -482,6 +485,17 @@ func newRelationshipBackfillHooks(cfg *config.Config, worker *Worker) Relationsh
 		worker:      worker,
 	}
 	return RelationshipBackfillHooks{Start: c.start, Status: c.status, Cancel: c.cancel}
+}
+
+func newHindsightBackfillHooks(cfg *config.Config, worker *Worker) HindsightBackfillHooks {
+	c := restateBackfillClient[StartHindsightBackfillRequest, StatusHindsightBackfillRequest, CancelHindsightBackfillRequest, HindsightBackfillStatus]{
+		serviceName: hindsightBackfillObjectName,
+		keyPrefix:   "admin:hindsight-backfill",
+		stack:       cfg.EffectiveStack(),
+		ingressURL:  strings.TrimRight(strings.TrimSpace(cfg.RestateIngressURL), "/"),
+		worker:      worker,
+	}
+	return HindsightBackfillHooks{Start: c.start, Status: c.status, Cancel: c.cancel}
 }
 
 const githubCredentialReloadInterval = 30 * time.Second
@@ -720,6 +734,7 @@ func setupCovenDependencies(cfg *config.Config, database *sql.DB) (*Worker, *Ser
 	mcpServer := NewServer(toolHandler, extractFn)
 	mcpServer.SetBackfillHooks(newBackfillHooks(cfg, worker))
 	mcpServer.SetRelationshipBackfillHooks(newRelationshipBackfillHooks(cfg, worker))
+	mcpServer.SetHindsightBackfillHooks(newHindsightBackfillHooks(cfg, worker))
 	mcpServer.SetLLMClient(worker.llmClient)
 	return worker, mcpServer
 }
@@ -787,7 +802,8 @@ func RunApp(ctx context.Context, cfg *config.Config) error {
 	hindsightRetain := NewHindsightRetainService(worker)
 	hindsightThread := NewHindsightThread(worker)
 	hindsightIngest := NewHindsightIngest(worker)
-	restateLn, restateHTTPServer, restateErrChan, err := startRestateServer(ctx, cfg, thread, dreamer, backfill, relationships, relBackfill, hindsightRetain, hindsightThread, hindsightIngest)
+	hindsightBackfill := NewHindsightBackfill(worker)
+	restateLn, restateHTTPServer, restateErrChan, err := startRestateServer(ctx, cfg, thread, dreamer, backfill, relationships, relBackfill, hindsightRetain, hindsightThread, hindsightIngest, hindsightBackfill)
 	if err != nil {
 		return err
 	}
