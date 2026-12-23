@@ -22,11 +22,13 @@ import (
 // fallbackImageBaseName names an image attachment whose URL has no usable file name.
 const fallbackImageBaseName = "image.jpg"
 
-// Audio extensions that need MIME sniffing corrections.
+// Audio and video extensions and MIME constants that need sniffing corrections.
 const (
-	extWAV = ".wav"
-	extOGG = ".ogg"
-	extM4A = ".m4a"
+	extWAV       = ".wav"
+	extOGG       = ".ogg"
+	extM4A       = ".m4a"
+	extMOV       = ".mov"
+	mimeVideoMP4 = "video/mp4"
 )
 
 const (
@@ -449,6 +451,9 @@ var extMIMEMap = map[string]string{
 	extOGG:  "audio/ogg",
 	extM4A:  "audio/mp4",
 	".flac": "audio/flac",
+	".mp4":  mimeVideoMP4,
+	".webm": "video/webm",
+	extMOV:  "video/quicktime",
 	".json": "application/json",
 	".pdf":  "application/pdf",
 	".txt":  "text/plain",
@@ -462,10 +467,18 @@ func resolveFallbackMIMEType(mimeType, ext string) string {
 		}
 	case mimeType == "application/ogg" && ext == extOGG:
 		return "audio/ogg"
-	case mimeType == "video/mp4" && ext == extM4A:
+	case mimeType == mimeVideoMP4 && ext == extM4A:
 		return "audio/mp4"
+	case mimeType == mimeVideoMP4 && ext == extMOV:
+		return "video/quicktime"
 	}
 	return mimeType
+}
+
+func isAllowedMediaMIME(mimeType string) bool {
+	return strings.HasPrefix(mimeType, "image/") ||
+		strings.HasPrefix(mimeType, "audio/") ||
+		strings.HasPrefix(mimeType, "video/")
 }
 
 func detectAttachmentMIMETypeBytes(data []byte, ext string) string {
@@ -483,14 +496,13 @@ func detectMediaMIMETypeBytes(data []byte, ext string) (string, error) {
 	mimeType := http.DetectContentType(data)
 	ext = strings.ToLower(ext)
 
-	if !strings.HasPrefix(mimeType, "image/") && !strings.HasPrefix(mimeType, "audio/") {
-		mimeType = resolveFallbackMIMEType(mimeType, ext)
-	} else if strings.HasPrefix(mimeType, "audio/") && ext == extWAV && (mimeType == "audio/wave" || mimeType == "audio/x-wav") {
+	mimeType = resolveFallbackMIMEType(mimeType, ext)
+	if strings.HasPrefix(mimeType, "audio/") && ext == extWAV && (mimeType == "audio/wave" || mimeType == "audio/x-wav") {
 		mimeType = "audio/wav"
 	}
 
-	if !strings.HasPrefix(mimeType, "image/") && !strings.HasPrefix(mimeType, "audio/") {
-		return "", oops.In(errDomain).Errorf("unsupported MIME type %q: only image/* and audio/* allowed", mimeType)
+	if !isAllowedMediaMIME(mimeType) {
+		return "", oops.In(errDomain).Errorf("unsupported MIME type %q: only image/*, audio/*, and video/* allowed", mimeType)
 	}
 	return mimeType, nil
 }

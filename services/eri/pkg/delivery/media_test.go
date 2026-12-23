@@ -254,16 +254,16 @@ func TestResolveAndValidateLocalImage_MIMETypesAndEdges(t *testing.T) {
 	_, err = ResolveAndValidateLocalImage(subDir, tmpDir)
 	assert.Error(t, err, "expected error for directory")
 
-	// Octet stream extensions (.png, .jpg, .gif, .webp, audio files)
-	for _, ext := range []string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".wav", ".mp3", ".ogg", ".m4a", ".flac"} {
+	// Octet stream extensions (.png, .jpg, .gif, .webp, audio and video files)
+	for _, ext := range []string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".wav", ".mp3", ".ogg", ".m4a", ".flac", ".mp4", ".webm", ".mov"} {
 		f := filepath.Join(tmpDir, "sample"+ext)
 		writeErr := os.WriteFile(f, []byte{0x00, 0x01, 0x02, 0x03, 0x04}, 0o644)
 		require.NoError(t, writeErr, "WriteFile")
 		att, resolveErr := ResolveAndValidateLocalImage(f, tmpDir)
 		assert.NoError(t, resolveErr, "unexpected error for %s", ext)
 		if assert.NotNil(t, att, "attachment for %s", ext) {
-			assert.True(t, strings.HasPrefix(att.ContentType, "image/") || strings.HasPrefix(att.ContentType, "audio/"),
-				"expected image/ or audio/ contentType for %s, got %+v", ext, att)
+			assert.True(t, strings.HasPrefix(att.ContentType, "image/") || strings.HasPrefix(att.ContentType, "audio/") || strings.HasPrefix(att.ContentType, "video/"),
+				"expected image/, audio/, or video/ contentType for %s, got %+v", ext, att)
 		}
 	}
 
@@ -336,6 +336,27 @@ func TestResolveAndValidateLocalImage_AudioAndHeaderSniffing(t *testing.T) {
 			wantErr:    false,
 		},
 		{
+			name:       "valid mp4 with ftyp box",
+			filename:   "video.mp4",
+			headerData: []byte("\x00\x00\x00\x20ftypisom\x00\x00\x02\x00isomiso2avc1mp41"),
+			wantMIME:   "video/mp4",
+			wantErr:    false,
+		},
+		{
+			name:       "valid webm with EBML header",
+			filename:   "video.webm",
+			headerData: []byte("\x1a\x45\xdf\xa3\x9f\x42\x86\x81\x01"),
+			wantMIME:   "video/webm",
+			wantErr:    false,
+		},
+		{
+			name:       "valid mov with ftyp qt box",
+			filename:   "video.mov",
+			headerData: []byte("\x00\x00\x00\x14ftypqt  \x20\x05\x03\x00qt  "),
+			wantMIME:   "video/quicktime",
+			wantErr:    false,
+		},
+		{
 			name:       "plaintext masquerading as ogg rejected",
 			filename:   "fake.ogg",
 			headerData: []byte("Hello, this is just plain text content masquerading as ogg audio file."),
@@ -346,6 +367,13 @@ func TestResolveAndValidateLocalImage_AudioAndHeaderSniffing(t *testing.T) {
 			name:       "plaintext masquerading as m4a rejected",
 			filename:   "fake.m4a",
 			headerData: []byte("This is plain text not m4a."),
+			wantMIME:   "",
+			wantErr:    true,
+		},
+		{
+			name:       "plaintext masquerading as mp4 rejected",
+			filename:   "fake.mp4",
+			headerData: []byte("This is plain text masquerading as an mp4 video."),
 			wantMIME:   "",
 			wantErr:    true,
 		},
