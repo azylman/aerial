@@ -1297,9 +1297,13 @@ func TestVikunjaClient_ListProjectTasks_CoalesceLeaderContextCanceled(t *testing
 		waiterRes <- result{tasks: tasks, err: err}
 	}()
 
-	// Wait until the waiter is parked on the leader's flight before cancelling.
-	// Using a short yield is avoided by cancelling after waiter goroutine enters;
-	// whether waiter joins flight 1 and retries or starts flight 2, it must succeed.
+	require.Eventually(t, func() bool {
+		client.mu.Lock()
+		defer client.mu.Unlock()
+		flight := client.tasksInFlight[1]
+		return flight != nil && flight.waiters == 1
+	}, time.Second, time.Millisecond)
+
 	cancelLeader()
 	require.ErrorIs(t, <-leaderErr, context.Canceled)
 

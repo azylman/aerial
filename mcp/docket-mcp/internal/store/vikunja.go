@@ -29,6 +29,7 @@ type tasksFlight struct {
 	tasks          []config.VikunjaTask
 	err            error
 	leaderCanceled bool
+	waiters        int
 }
 
 // VikunjaClient provides HTTP interaction with Vikunja REST API.
@@ -298,6 +299,7 @@ func (c *VikunjaClient) ListProjectTasks(ctx context.Context, projectID int64) (
 			return cached, nil
 		}
 		if flight, ok := c.tasksInFlight[projectID]; ok {
+			flight.waiters++
 			c.mu.Unlock()
 			select {
 			case <-flight.done:
