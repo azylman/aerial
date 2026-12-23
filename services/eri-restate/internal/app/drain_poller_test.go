@@ -95,7 +95,7 @@ type decideDrainCase struct {
 	deps              []drainDepSpec
 	prior             int
 	wantConfirmations int
-	wantDrain         bool
+	wantVerdict       drainVerdict
 }
 
 func drainTestDeps(t *testing.T, specs []drainDepSpec) []deploymentInfo {
@@ -109,9 +109,9 @@ func drainTestDeps(t *testing.T, specs []drainDepSpec) []deploymentInfo {
 
 func runDecideDrainCase(t *testing.T, tc decideDrainCase) {
 	t.Helper()
-	gotConfirmations, gotDrain := decideDrain(tc.selfName, tc.want, drainTestDeps(t, tc.deps), tc.prior)
+	gotConfirmations, gotVerdict := decideDrain(tc.selfName, tc.want, drainTestDeps(t, tc.deps), tc.prior)
 	assert.Equal(t, tc.wantConfirmations, gotConfirmations, "decideDrain() confirmations")
-	assert.Equal(t, tc.wantDrain, gotDrain, "decideDrain() drain")
+	assert.Equal(t, tc.wantVerdict, gotVerdict, "decideDrain() verdict")
 }
 
 func drainTestTime(t *testing.T, raw string) time.Time {
@@ -145,31 +145,31 @@ func TestDecideDrain_Suite(t *testing.T) {
 	prev := drainDepSpec{id: "dep-prev", host: drainTestPrev, created: older, services: full}
 	next := drainDepSpec{id: "dep-next", host: drainTestNext, created: newer, services: full}
 	tests := []decideDrainCase{
-		{name: "single deployment is healthy primary", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self}, wantConfirmations: 0, wantDrain: false},
-		{name: "regression: self not registered yet, only previous version listed", selfName: drainTestSelf, want: full, deps: []drainDepSpec{prev}, prior: 1, wantConfirmations: 0, wantDrain: false},
-		{name: "regression: self registered as newest never drains", selfName: drainTestSelf, want: full, deps: []drainDepSpec{prev, selfNewest}, prior: 1, wantConfirmations: 0, wantDrain: false},
-		{name: "regression: same replicaset listed twice first sighting resets", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, selfReregistered}, wantConfirmations: 0, wantDrain: false},
-		{name: "regression: same replicaset listed twice second sighting still resets", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, selfReregistered}, prior: 1, wantConfirmations: 0, wantDrain: false},
-		{name: "equal created_at with other deployment resets", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, tied}, prior: 1, wantConfirmations: 0, wantDrain: false},
-		{name: "newer full-set deployment without uri never drains", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, ghost}, prior: 1, wantConfirmations: 0, wantDrain: false},
-		{name: "genuine supersede first sighting", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, next}, prior: 0, wantConfirmations: 1, wantDrain: false},
-		{name: "genuine supersede second poll latches", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, next}, prior: 1, wantConfirmations: 2, wantDrain: true},
-		{name: "third consecutive poll stays latched", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, next}, prior: 2, wantConfirmations: 3, wantDrain: true},
-		{name: "self name prefix is not an exact match", selfName: "eri-alpha-restate", want: full, deps: []drainDepSpec{self, next}, prior: 1, wantConfirmations: 0, wantDrain: false},
-		{name: "deployment without uri host is never self", selfName: drainTestSelf, want: full, deps: []drainDepSpec{{id: "dep-self", created: older, services: full}, next}, prior: 1, wantConfirmations: 0, wantDrain: false},
-		{name: "empty self name resets", selfName: "", want: full, deps: []drainDepSpec{self, next}, prior: 1, wantConfirmations: 0, wantDrain: false},
-		{name: "empty wanted set resets", selfName: drainTestSelf, deps: []drainDepSpec{self, next}, prior: 1, wantConfirmations: 0, wantDrain: false},
-		{name: "partial newer set resets", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, {id: "dep-next", host: drainTestNext, created: newer, services: full[:4]}}, prior: 1, wantConfirmations: 0, wantDrain: false},
-		{name: "empty listing resets", selfName: drainTestSelf, want: full, prior: 1, wantConfirmations: 0, wantDrain: false},
-		{name: "self with partial set is inconclusive", selfName: drainTestSelf, want: full, deps: []drainDepSpec{{id: "dep-self", host: drainTestSelf, created: older, services: full[:4]}, next}, prior: 1, wantConfirmations: 0, wantDrain: false},
-		{name: "zero self timestamp resets", selfName: drainTestSelf, want: full, deps: []drainDepSpec{{id: "dep-self", host: drainTestSelf, services: full}, next}, prior: 1, wantConfirmations: 0, wantDrain: false},
-		{name: "zero other timestamp resets", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, {id: "dep-next", host: drainTestNext, services: full}}, prior: 1, wantConfirmations: 0, wantDrain: false},
-		{name: "unrelated deployments skipped", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, {id: "dep-other", host: "other-svc", created: newer, services: []string{"OtherStack-svc"}}}, wantConfirmations: 0, wantDrain: false},
-		{name: "aerial default agent uses unscoped names", selfName: "eri-restate-1a2b3c4d5e", want: drainTestFullAerial, deps: []drainDepSpec{{id: "dep-a", host: "eri-restate-1a2b3c4d5e", created: older, services: drainTestFullAerial}, {id: "dep-b", host: "eri-restate-6f7a8b9c0d", created: newer, services: drainTestFullAerial}}, prior: 1, wantConfirmations: 2, wantDrain: true},
-		{name: "core-only newer drains self still carrying SessionManager", selfName: drainTestSelf, want: full, deps: []drainDepSpec{{id: "dep-self", host: drainTestSelf, created: older, services: drainTestLegacyAlpha}, next}, prior: 1, wantConfirmations: 2, wantDrain: true},
-		{name: "newer carrying SessionManager drains core-only self", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, {id: "dep-next", host: drainTestNext, created: newer, services: drainTestLegacyAlpha}}, prior: 1, wantConfirmations: 2, wantDrain: true},
-		{name: "newer with SessionManager but missing TurnRunner is partial and resets", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, {id: "dep-next", host: drainTestNext, created: newer, services: drainTestLegacyNoTurnRunnerAlpha}, {id: "dep-prev", host: drainTestPrev, created: newer, services: full}}, prior: 1, wantConfirmations: 0, wantDrain: false},
-		{name: "aerial default agent ignores newer agent-alpha stack", selfName: "eri-restate-1a2b3c4d5e", want: drainTestFullAerial, deps: []drainDepSpec{{id: "dep-a", host: "eri-restate-1a2b3c4d5e", created: older, services: drainTestFullAerial}, next}, prior: 1, wantConfirmations: 0, wantDrain: false},
+		{name: "single deployment is healthy primary", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self}, wantConfirmations: 0, wantVerdict: drainClear},
+		{name: "regression: self not registered yet, only previous version listed", selfName: drainTestSelf, want: full, deps: []drainDepSpec{prev}, prior: 1, wantConfirmations: 0, wantVerdict: drainHold},
+		{name: "regression: self registered as newest clears drain", selfName: drainTestSelf, want: full, deps: []drainDepSpec{prev, selfNewest}, prior: 1, wantConfirmations: 0, wantVerdict: drainClear},
+		{name: "regression: same replicaset listed twice first sighting resets", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, selfReregistered}, wantConfirmations: 0, wantVerdict: drainHold},
+		{name: "regression: same replicaset listed twice second sighting still resets", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, selfReregistered}, prior: 1, wantConfirmations: 0, wantVerdict: drainHold},
+		{name: "equal created_at with other deployment resets", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, tied}, prior: 1, wantConfirmations: 0, wantVerdict: drainHold},
+		{name: "newer full-set deployment without uri never drains", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, ghost}, prior: 1, wantConfirmations: 0, wantVerdict: drainHold},
+		{name: "genuine supersede first sighting", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, next}, prior: 0, wantConfirmations: 1, wantVerdict: drainHold},
+		{name: "genuine supersede second poll latches", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, next}, prior: 1, wantConfirmations: 2, wantVerdict: drainBegin},
+		{name: "third consecutive poll stays latched", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, next}, prior: 2, wantConfirmations: 3, wantVerdict: drainBegin},
+		{name: "self name prefix is not an exact match", selfName: "eri-alpha-restate", want: full, deps: []drainDepSpec{self, next}, prior: 1, wantConfirmations: 0, wantVerdict: drainHold},
+		{name: "deployment without uri host is never self", selfName: drainTestSelf, want: full, deps: []drainDepSpec{{id: "dep-self", created: older, services: full}, next}, prior: 1, wantConfirmations: 0, wantVerdict: drainHold},
+		{name: "empty self name resets", selfName: "", want: full, deps: []drainDepSpec{self, next}, prior: 1, wantConfirmations: 0, wantVerdict: drainHold},
+		{name: "empty wanted set resets", selfName: drainTestSelf, deps: []drainDepSpec{self, next}, prior: 1, wantConfirmations: 0, wantVerdict: drainHold},
+		{name: "partial newer set resets", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, {id: "dep-next", host: drainTestNext, created: newer, services: full[:4]}}, prior: 1, wantConfirmations: 0, wantVerdict: drainHold},
+		{name: "empty listing resets", selfName: drainTestSelf, want: full, prior: 1, wantConfirmations: 0, wantVerdict: drainHold},
+		{name: "self with partial set is inconclusive", selfName: drainTestSelf, want: full, deps: []drainDepSpec{{id: "dep-self", host: drainTestSelf, created: older, services: full[:4]}, next}, prior: 1, wantConfirmations: 0, wantVerdict: drainHold},
+		{name: "zero self timestamp resets", selfName: drainTestSelf, want: full, deps: []drainDepSpec{{id: "dep-self", host: drainTestSelf, services: full}, next}, prior: 1, wantConfirmations: 0, wantVerdict: drainHold},
+		{name: "zero other timestamp resets", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, {id: "dep-next", host: drainTestNext, services: full}}, prior: 1, wantConfirmations: 0, wantVerdict: drainHold},
+		{name: "unrelated deployments skipped", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, {id: "dep-other", host: "other-svc", created: newer, services: []string{"OtherStack-svc"}}}, wantConfirmations: 0, wantVerdict: drainClear},
+		{name: "aerial default agent uses unscoped names", selfName: "eri-restate-1a2b3c4d5e", want: drainTestFullAerial, deps: []drainDepSpec{{id: "dep-a", host: "eri-restate-1a2b3c4d5e", created: older, services: drainTestFullAerial}, {id: "dep-b", host: "eri-restate-6f7a8b9c0d", created: newer, services: drainTestFullAerial}}, prior: 1, wantConfirmations: 2, wantVerdict: drainBegin},
+		{name: "core-only newer drains self still carrying SessionManager", selfName: drainTestSelf, want: full, deps: []drainDepSpec{{id: "dep-self", host: drainTestSelf, created: older, services: drainTestLegacyAlpha}, next}, prior: 1, wantConfirmations: 2, wantVerdict: drainBegin},
+		{name: "newer carrying SessionManager drains core-only self", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, {id: "dep-next", host: drainTestNext, created: newer, services: drainTestLegacyAlpha}}, prior: 1, wantConfirmations: 2, wantVerdict: drainBegin},
+		{name: "newer with SessionManager but missing TurnRunner is partial and resets", selfName: drainTestSelf, want: full, deps: []drainDepSpec{self, {id: "dep-next", host: drainTestNext, created: newer, services: drainTestLegacyNoTurnRunnerAlpha}, {id: "dep-prev", host: drainTestPrev, created: newer, services: full}}, prior: 1, wantConfirmations: 0, wantVerdict: drainHold},
+		{name: "aerial default agent ignores newer agent-alpha stack", selfName: "eri-restate-1a2b3c4d5e", want: drainTestFullAerial, deps: []drainDepSpec{{id: "dep-a", host: "eri-restate-1a2b3c4d5e", created: older, services: drainTestFullAerial}, next}, prior: 1, wantConfirmations: 0, wantVerdict: drainClear},
 	}
 
 	for _, tc := range tests {
@@ -223,11 +223,16 @@ func TestDrainServiceNames_Suite(t *testing.T) {
 }
 
 type fakeDrainTarget struct {
-	calls atomic.Int32
+	calls  atomic.Int32
+	clears atomic.Int32
 }
 
 func (f *fakeDrainTarget) BeginDrain() {
 	f.calls.Add(1)
+}
+
+func (f *fakeDrainTarget) ClearDrain() {
+	f.clears.Add(1)
 }
 
 type drainStepCase struct {
@@ -236,6 +241,7 @@ type drainStepCase struct {
 	steps       int
 	wantLatched bool
 	wantDrains  int
+	wantClears  int
 }
 
 func runDrainStepCase(t *testing.T, tc drainStepCase) {
@@ -269,6 +275,7 @@ func runDrainStepCase(t *testing.T, tc drainStepCase) {
 	assert.Equal(t, tc.wantLatched, state.latched, "latched (confirmations=%d self=%q)", state.confirmations, state.selfName)
 	for i, fake := range fakes {
 		assert.Equal(t, tc.wantDrains, int(fake.calls.Load()), "target %d BeginDrain calls", i)
+		assert.Equal(t, tc.wantClears, int(fake.clears.Load()), "target %d ClearDrain calls", i)
 	}
 }
 
@@ -290,6 +297,14 @@ func TestDrainPollState_Step_Suite(t *testing.T) {
 		drainTestDeployment(drainTestSelf, older, drainTestFullAlpha),
 		drainTestDeployment(drainTestNext, newer, drainTestFullAlpha[:4]),
 	)
+	selfReregisteredNewest := drainTestPayload(
+		drainTestDeployment(drainTestSelf, "2026-07-01T00:00:00Z", drainTestFullAlpha),
+		drainTestDeployment(drainTestNext, newer, drainTestFullAlpha),
+	)
+	evenNewer := drainTestPayload(
+		drainTestDeployment(drainTestSelf, "2026-07-01T00:00:00Z", drainTestFullAlpha),
+		drainTestDeployment(drainTestNext, "2026-08-01T00:00:00Z", drainTestFullAlpha),
+	)
 	tests := []drainStepCase{
 		{name: "healthy primary never latches", payloads: []string{selfOnly, selfOnly}, steps: 2, wantLatched: false, wantDrains: 0},
 		{name: "rollout race: self registers after first poll never latches", payloads: []string{prevOnly, prevThenSelf, prevThenSelf, prevThenSelf}, steps: 4, wantLatched: false, wantDrains: 0},
@@ -299,6 +314,9 @@ func TestDrainPollState_Step_Suite(t *testing.T) {
 		{name: "partial set never latches", payloads: []string{selfOnly, partial, partial, partial}, steps: 4, wantLatched: false, wantDrains: 0},
 		{name: "unreachable admin never latches", payloads: []string{"ERR500", "ERR500"}, steps: 2, wantLatched: false, wantDrains: 0},
 		{name: "empty listing never latches", payloads: []string{`{"deployments":[]}`}, steps: 1, wantLatched: false, wantDrains: 0},
+		{name: "replicaset reuse: self becomes newest clears drain", payloads: []string{both, both, selfReregisteredNewest}, steps: 3, wantLatched: false, wantDrains: 1, wantClears: 1},
+		{name: "inconclusive polls while latched keep drain sticky", payloads: []string{both, both, "ERR500", partial, prevOnly, `{"deployments":[]}`}, steps: 6, wantLatched: true, wantDrains: 1, wantClears: 0},
+		{name: "can drain again after replicaset reuse recovery", payloads: []string{both, both, selfReregisteredNewest, evenNewer, evenNewer}, steps: 5, wantLatched: true, wantDrains: 2, wantClears: 1},
 	}
 
 	for _, tc := range tests {
@@ -403,18 +421,26 @@ func TestFetchDrainDeployments_Suite(t *testing.T) {
 }
 
 type signalDrainTarget struct {
-	calls atomic.Int32
-	once  sync.Once
-	done  chan struct{}
+	calls   atomic.Int32
+	clears  atomic.Int32
+	once    sync.Once
+	done    chan struct{}
+	clrOnce sync.Once
+	cleared chan struct{}
 }
 
 func newSignalDrainTarget() *signalDrainTarget {
-	return &signalDrainTarget{done: make(chan struct{})}
+	return &signalDrainTarget{done: make(chan struct{}), cleared: make(chan struct{})}
 }
 
 func (f *signalDrainTarget) BeginDrain() {
 	f.calls.Add(1)
 	f.once.Do(func() { close(f.done) })
+}
+
+func (f *signalDrainTarget) ClearDrain() {
+	f.clears.Add(1)
+	f.clrOnce.Do(func() { close(f.cleared) })
 }
 
 func TestDrainPollState_Step_Guards(t *testing.T) {
@@ -423,12 +449,6 @@ func TestDrainPollState_Step_Guards(t *testing.T) {
 	empty.step(context.Background(), "   ", time.Second, nil)
 	assert.Zero(t, empty.confirmations, "empty admin URL must be a no-op, got %+v", empty)
 	assert.False(t, empty.latched, "empty admin URL must be a no-op, got %+v", empty)
-
-	latched := newDrainPollState(drainTestSelf, drainTestFullAlpha)
-	latched.latched = true
-	fake := newSignalDrainTarget()
-	latched.step(context.Background(), "http://127.0.0.1:1", time.Second, []drainTarget{fake})
-	assert.Zero(t, fake.calls.Load(), "latched state must not poll or drain")
 }
 
 type drainPollerRunCase struct {
@@ -484,4 +504,45 @@ func TestStartDrainPoller_Run_Suite(t *testing.T) {
 			runDrainPollerRunCase(t, tc)
 		})
 	}
+}
+
+func TestStartDrainPoller_RecoversAfterReplicaSetReuse(t *testing.T) {
+	t.Parallel()
+	older := "2026-01-01T00:00:00Z"
+	newer := "2026-06-01T00:00:00Z"
+	reregistered := "2026-07-01T00:00:00Z"
+	bodies := []string{
+		drainTestPayload(drainTestDeployment(drainTestSelf, older, drainTestFullAlpha), drainTestDeployment(drainTestNext, newer, drainTestFullAlpha)),
+		drainTestPayload(drainTestDeployment(drainTestSelf, older, drainTestFullAlpha), drainTestDeployment(drainTestNext, newer, drainTestFullAlpha)),
+		drainTestPayload(drainTestDeployment(drainTestSelf, reregistered, drainTestFullAlpha), drainTestDeployment(drainTestNext, newer, drainTestFullAlpha)),
+	}
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		idx := int(calls.Add(1)) - 1
+		if idx >= len(bodies) {
+			idx = len(bodies) - 1
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(bodies[idx]))
+	}))
+	defer srv.Close()
+
+	appCfg := config.NewFromData(&config.ConfigData{RestateAdminURL: srv.URL})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	fake := newSignalDrainTarget()
+	startDrainPollerWithInterval(ctx, appCfg, drainTestSelf, drainTestFullAlpha, []drainTarget{fake}, 10*time.Millisecond, 2*time.Second)
+
+	select {
+	case <-fake.done:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "poller did not latch drain")
+	}
+	select {
+	case <-fake.cleared:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "poller did not stay alive and clear drain after ReplicaSet re-registration")
+	}
+	assert.Equal(t, int32(1), fake.calls.Load())
+	assert.Equal(t, int32(1), fake.clears.Load())
 }

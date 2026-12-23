@@ -25,19 +25,31 @@ import (
 // first DNS label of the deployment uri and the pod's ReplicaSet name (hostname minus
 // its final pod suffix), because the Restate operator registers each ReplicaSet as
 // http://<replicaset>.<ns>.svc.cluster.local:9080/. Two consecutive conclusive
-// newer-not-self polls latch BeginDrain on every underlying unified pool. Any error,
-// malformed payload, unregistered self, or partial set resets the counter and logs
-// fail-open, so an inconclusive poll never drains a healthy primary.
+// newer-not-self polls call BeginDrain on every underlying unified pool. Any error,
+// malformed payload, unregistered self, or partial set resets the counter and holds
+// the current state (fail-open when healthy, sticky when draining). The poller stays
+// alive so if a reused ReplicaSet is re-registered as newest after pod start, a
+// conclusive self-is-newest poll calls ClearDrain and resumes normal operation.
 const (
 	drainPollInterval = 10 * time.Second
 	drainPollTimeout  = 5 * time.Second
 )
 
-// drainTarget is anything that can latch pool drain (unified pools directly, or the
-// InterchangeablePool/DynamicVoicePool wrappers that delegate to their underlying).
+// drainTarget is anything that can enter and exit pool drain (unified pools directly,
+// or the InterchangeablePool/DynamicVoicePool wrappers that delegate to their underlying).
 type drainTarget interface {
 	BeginDrain()
+	ClearDrain()
 }
+
+// drainVerdict is the pure per-poll state transition returned by decideDrain.
+type drainVerdict int
+
+const (
+	drainHold  drainVerdict = iota // inconclusive, error, or single sighting: keep current state
+	drainBegin                     // confirmed newer primary for >= 2 consecutive polls
+	drainClear                     // confirmed self is undisputed newest primary
+)
 
 // deploymentInfo is the poller-local view of one Restate admin deployment.
 // HostLabel is the first DNS label of the deployment uri host ("" when unknown,
@@ -118,42 +130,50 @@ func drainHostLabel(rawURI string) string {
 
 // decideDrain is the pure drain decision: given the pod's self name, the agent's
 // wanted service set, the listed deployments, and the prior consecutive-confirmation
-// count, it returns the updated count and whether to latch drain. Self is the
-// single deployment whose HostLabel equals selfName exactly: zero matches or more
-// than one match (for example a stale plus a fresh registration of the same
-// ReplicaSet) leaves self unidentified and resets. Any other inconclusive input
-// (empty self name or wanted set, self without the full set, malformed timestamps,
-// a partial set anywhere, a full-set deployment with no host label, or no other
-// full-set deployment strictly newer than self) resets to zero and never drains.
-// A deployment only counts as newer when it carries a different host label and a
-// created_at strictly after self's, so the pod's own (re)registration can never
-// supersede it.
-func decideDrain(selfName string, want []string, deps []deploymentInfo, prior int) (int, bool) {
-	if strings.TrimSpace(selfName) == "" || len(want) == 0 {
-		return 0, false
-	}
+// count, it returns the updated count and transition verdict. Self is the single
+// deployment whose HostLabel equals selfName exactly: zero matches or more than one
+// match (for example a stale plus a fresh registration of the same ReplicaSet) leaves
+// self unidentified and returns drainHold. Any other inconclusive input (empty self
+// name or wanted set, self without the full set, malformed timestamps, a partial set
+// anywhere, a full-set deployment with no host label, or a tied timestamp) resets the
+// counter and returns drainHold so the poller neither drains a healthy primary nor
+// clears a draining one. A deployment only counts as newer when it carries a different
+// host label and a created_at strictly after self's, so the pod's own (re)registration
+// can never supersede it. When self is unambiguously strictly newer than every other
+// full-set deployment (or is the only one), decideDrain returns drainClear so a
+// reused ReplicaSet recovers after restate-operator updates its registration.
+// findSelfDeployment returns the sole deployment matching selfName exactly.
+func findSelfDeployment(selfName string, deps []deploymentInfo) *deploymentInfo {
 	var self *deploymentInfo
-	selfMatches := 0
 	for i := range deps {
-		if deps[i].HostLabel == selfName {
-			selfMatches++
-			if self == nil {
-				self = &deps[i]
-			}
+		if deps[i].HostLabel != selfName {
+			continue
 		}
+		if self != nil {
+			return nil
+		}
+		self = &deps[i]
 	}
-	if selfMatches != 1 || self == nil || self.CreatedAt.IsZero() || !hasFullServiceSet(self.Services, want) {
-		return 0, false
+	return self
+}
+
+func decideDrain(selfName string, want []string, deps []deploymentInfo, prior int) (int, drainVerdict) {
+	if strings.TrimSpace(selfName) == "" || len(want) == 0 {
+		return 0, drainHold
+	}
+	self := findSelfDeployment(selfName, deps)
+	if self == nil || self.CreatedAt.IsZero() || !hasFullServiceSet(self.Services, want) {
+		return 0, drainHold
 	}
 	var newest *deploymentInfo
 	for i := range deps {
 		d := &deps[i]
 		if d.CreatedAt.IsZero() {
-			return 0, false
+			return 0, drainHold
 		}
 		if !hasFullServiceSet(d.Services, want) {
 			if hasPartialServiceSet(d.Services, want) {
-				return 0, false
+				return 0, drainHold
 			}
 			continue
 		}
@@ -161,17 +181,23 @@ func decideDrain(selfName string, want []string, deps []deploymentInfo, prior in
 			continue
 		}
 		if d.HostLabel == "" {
-			return 0, false
+			return 0, drainHold
 		}
 		if newest == nil || d.CreatedAt.After(newest.CreatedAt) {
 			newest = d
 		}
 	}
-	if newest == nil || !newest.CreatedAt.After(self.CreatedAt) {
-		return 0, false
+	if newest == nil || self.CreatedAt.After(newest.CreatedAt) {
+		return 0, drainClear
+	}
+	if !newest.CreatedAt.After(self.CreatedAt) {
+		return 0, drainHold
 	}
 	next := prior + 1
-	return next, next >= 2
+	if next >= 2 {
+		return next, drainBegin
+	}
+	return next, drainHold
 }
 
 type restateDeploymentService struct {
@@ -253,10 +279,11 @@ func newDrainPollState(selfName string, want []string) *drainPollState {
 	return &drainPollState{selfName: selfName, want: want}
 }
 
-// step performs one poll against adminURL and latches BeginDrain on targets once
-// decideDrain confirms a newer primary twice in a row.
+// step performs one poll against adminURL, calling BeginDrain once decideDrain
+// confirms a newer primary twice in a row and ClearDrain if self later becomes
+// the undisputed newest primary (for example after ReplicaSet reuse).
 func (s *drainPollState) step(ctx context.Context, adminURL string, timeout time.Duration, targets []drainTarget) {
-	if s == nil || s.latched {
+	if s == nil {
 		return
 	}
 	base := strings.TrimRight(strings.TrimSpace(adminURL), "/")
@@ -269,16 +296,31 @@ func (s *drainPollState) step(ctx context.Context, adminURL string, timeout time
 		s.confirmations = 0
 		return
 	}
-	var drain bool
-	s.confirmations, drain = decideDrain(s.selfName, s.want, deps, s.confirmations)
-	if drain {
-		s.latched = true
-		for _, t := range targets {
-			if t != nil {
-				t.BeginDrain()
+	var verdict drainVerdict
+	s.confirmations, verdict = decideDrain(s.selfName, s.want, deps, s.confirmations)
+	switch verdict {
+	case drainHold:
+		// Keep current latched state on inconclusive polls or single sightings.
+	case drainBegin:
+		if !s.latched {
+			s.latched = true
+			for _, t := range targets {
+				if t != nil {
+					t.BeginDrain()
+				}
 			}
+			log.Printf("[eri-restate] drain poller: superseded by newer deployment, pools draining")
 		}
-		log.Printf("[eri-restate] drain poller: superseded by newer deployment, pools draining")
+	case drainClear:
+		if s.latched {
+			s.latched = false
+			for _, t := range targets {
+				if t != nil {
+					t.ClearDrain()
+				}
+			}
+			log.Printf("[eri-restate] drain poller: self is now newest deployment, pools resumed")
+		}
 	}
 }
 
@@ -315,19 +357,14 @@ func startDrainPollerWithInterval(ctx context.Context, appCfg *config.Config, se
 	go func() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
-		poll := func(pollCtx context.Context) {
-			state.step(pollCtx, appCfg.Current().RestateAdminURL, timeout, targets)
-		}
-		poll(ctx)
+		// Wait one interval before the first poll so restate-operator has time to
+		// update a reused ReplicaSet registration before two consecutive polls confirm.
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				poll(ctx)
-				if state.latched {
-					return
-				}
+				state.step(ctx, appCfg.Current().RestateAdminURL, timeout, targets)
 			}
 		}
 	}()

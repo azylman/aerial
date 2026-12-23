@@ -68,12 +68,13 @@ func (p *UnifiedProcessPool) Draining() bool {
 	return p != nil && p.draining.Load()
 }
 
-// BeginDrain irreversibly (CompareAndSwap) moves the pool into drain mode:
+// BeginDrain moves the pool into drain mode:
 // ephemeral execution stays allowed, pre-warming stops, and every daemon with zero
 // in-flight turns that is not holding a target lock is evicted after unlocking,
 // reusing the reapIdlePrewarmedDaemons eligibility via closeEvictedEntries.
 // AcquireLease remains open for Restate-pinned in-flight turns, and leased
-// daemons evict on Release without calling OnSessionRotated.
+// daemons evict on Release without calling OnSessionRotated. Call ClearDrain to
+// exit drain mode when a reused ReplicaSet becomes the newest primary again.
 func (p *UnifiedProcessPool) BeginDrain() {
 	if p == nil {
 		return
@@ -93,6 +94,15 @@ func (p *UnifiedProcessPool) BeginDrain() {
 	p.mu.Unlock()
 
 	p.closeEvictedEntries(toEvict)
+}
+
+// ClearDrain exits drain mode so pre-warming and normal lease rotations resume.
+// Retired tool-profile pools never call ClearDrain and remain drained until closed.
+func (p *UnifiedProcessPool) ClearDrain() {
+	if p == nil {
+		return
+	}
+	p.draining.Store(false)
 }
 
 // NewUnifiedProcessPool creates a new process pool with the given configuration and spawner.

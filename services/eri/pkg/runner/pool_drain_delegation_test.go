@@ -24,7 +24,9 @@ func runInterchangeableDrainCase(t *testing.T, tc interchangeableDrainCase) {
 	defer pool.Close()
 
 	pool.BeginDrain()
-	assert.Equal(t, tc.wantDraining, pool.Draining(), "Draining()")
+	assert.Equal(t, tc.wantDraining, pool.Draining(), "Draining() after BeginDrain")
+	pool.ClearDrain()
+	assert.False(t, pool.Draining(), "Draining() after ClearDrain")
 }
 
 func TestInterchangeablePool_BeginDrain_Suite(t *testing.T) {
@@ -73,6 +75,19 @@ func runDynamicDrainCase(t *testing.T, tc dynamicDrainCase) {
 		d, ok := active.(interface{ Draining() bool })
 		assert.True(t, ok && d.Draining(), "expected adopted candidate pool to be draining")
 	}
+
+	pool.ClearDrain()
+	assert.False(t, pool.Draining(), "expected wrapper to exit drain mode after ClearDrain")
+	active, err := pool.activePool()
+	require.NoError(t, err, "activePool failed")
+	d, ok := active.(interface{ Draining() bool })
+	assert.True(t, ok && !d.Draining(), "expected active pool to exit drain mode after ClearDrain")
+}
+
+func TestDynamicVoicePool_ClearDrain_NilSafe(t *testing.T) {
+	var nilPool *DynamicVoicePool
+	nilPool.ClearDrain()
+	assert.False(t, nilPool.Draining())
 }
 
 func TestDynamicVoicePool_BeginDrain_Suite(t *testing.T) {
