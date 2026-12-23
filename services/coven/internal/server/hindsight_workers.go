@@ -366,10 +366,7 @@ func withHindsightSpeakerContext(cfg config.HindsightConfig, base string) string
 	if len(parts) == 0 {
 		return base
 	}
-	if base == "" {
-		return strings.Join(parts, ", ")
-	}
-	return base + " — participants: " + strings.Join(parts, ", ")
+	return base + " — identities: " + strings.Join(parts, ", ")
 }
 
 func buildHindsightDiscordRetainReq(
