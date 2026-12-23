@@ -1252,3 +1252,64 @@ func TestVikunjaClient_ListProjectTasks_CoalesceWaiterContextCanceled(t *testing
 	require.Equal(t, []config.VikunjaTask{{ID: 1, Title: "Leader Result"}}, cached)
 	require.Equal(t, int64(1), page1Calls.Load())
 }
+
+func TestVikunjaClient_ListProjectTasks_CoalesceLeaderContextCanceled(t *testing.T) {
+	t.Parallel()
+
+	entered := make(chan struct{})
+	var page1Calls atomic.Int64
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("page") == "1" {
+			if page1Calls.Add(1) == 1 {
+				close(entered)
+				<-r.Context().Done()
+				return
+			}
+			_, _ = w.Write([]byte(`[{"id":1,"title":"Waiter Retry Result"}]`))
+			return
+		}
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	t.Cleanup(ts.Close)
+
+	clock := &testClock{now: time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)}
+	client := NewVikunjaClient(&config.Config{VikunjaURL: ts.URL}, ts.Client())
+	client.now = clock.Now
+	setTestToken(client, "dummy")
+
+	leaderCtx, cancelLeader := context.WithCancel(context.Background())
+	leaderErr := make(chan error, 1)
+	go func() {
+		_, err := client.ListProjectTasks(leaderCtx, 1)
+		leaderErr <- err
+	}()
+	<-entered
+
+	type result struct {
+		tasks []config.VikunjaTask
+		err   error
+	}
+	waiterRes := make(chan result, 1)
+	go func() {
+		tasks, err := client.ListProjectTasks(context.Background(), 1)
+		waiterRes <- result{tasks: tasks, err: err}
+	}()
+
+	// Wait until the waiter is parked on the leader's flight before cancelling.
+	// Using a short yield is avoided by cancelling after waiter goroutine enters;
+	// whether waiter joins flight 1 and retries or starts flight 2, it must succeed.
+	cancelLeader()
+	require.ErrorIs(t, <-leaderErr, context.Canceled)
+
+	res := <-waiterRes
+	require.NoError(t, res.err)
+	require.Equal(t, []config.VikunjaTask{{ID: 1, Title: "Waiter Retry Result"}}, res.tasks)
+	require.Equal(t, int64(2), page1Calls.Load())
+
+	cached, err := client.ListProjectTasks(context.Background(), 1)
+	require.NoError(t, err)
+	require.Equal(t, []config.VikunjaTask{{ID: 1, Title: "Waiter Retry Result"}}, cached)
+	require.Equal(t, int64(2), page1Calls.Load())
+}
