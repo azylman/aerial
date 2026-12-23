@@ -211,3 +211,32 @@ func TestUnifiedProcessPool_DrainDuringBackgroundRotation(t *testing.T) {
 	assert.False(t, poolHasDaemon(pool, targetKey), "expected daemon to be evicted when pool drained during background rotation")
 	assert.False(t, onRotatedCalled.Load(), "expected OnSessionRotated NOT to be called when pool drains during background rotation")
 }
+
+func TestUnifiedProcessPool_ClearDrain(t *testing.T) {
+	ctx := context.Background()
+	var nilPool *UnifiedProcessPool
+	nilPool.ClearDrain()
+
+	const prewarmTargetKey = "clear-drain-prewarm-target"
+	pool := NewUnifiedProcessPool(PoolConfig{
+		MaxSessionTurns:  5,
+		PrewarmedTargets: []string{prewarmTargetKey},
+	}, newPipeMockSpawner(pipeMockSpawnerOpts{pid: 353, initSessID: uuid.New().String(), echoRes: "ok"}))
+	defer pool.Close()
+
+	require.NoError(t, pool.Initialize(ctx))
+	require.True(t, poolHasDaemon(pool, prewarmTargetKey), "expected prewarmed target to be live after Initialize")
+
+	pool.BeginDrain()
+	require.True(t, pool.Draining())
+	waitPoolBackground(pool)
+	require.False(t, poolHasDaemon(pool, prewarmTargetKey), "expected BeginDrain to evict idle prewarmed daemon")
+
+	pool.ClearDrain()
+	assert.False(t, pool.Draining(), "expected ClearDrain to exit drain mode")
+	waitPoolBackground(pool)
+	assert.True(t, poolHasDaemon(pool, prewarmTargetKey), "expected ClearDrain to automatically re-warm evicted prewarmed target")
+
+	pool.BeginDrain()
+	assert.True(t, pool.Draining(), "expected BeginDrain to latch again after ClearDrain")
+}
