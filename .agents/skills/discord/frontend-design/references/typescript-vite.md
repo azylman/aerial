@@ -85,3 +85,83 @@ const READY_VIEW: BootState = Object.freeze({ status: 'ready' } as const);
 ## 5. Vite Client Env & Secret Safety
 
 Never place API keys, bearer tokens, signing secrets, or passwords in `VITE_*` environment variables—Vite statically inlines every `import.meta.env.VITE_*` reference into the public client JS bundle. Reserve `VITE_*` strictly for non-secret public configuration and route authenticated requests through a same-origin backend proxy (`/api/...`).
+
+## 6. Boundary-Aligned Wall-Clock & Visibility Hooks
+
+Match timer cadence to the precision rendered on screen. For minute-resolution or coarser displays, avoid sub-minute `setInterval` loops; schedule a single-shot `setTimeout` aligned to the next display boundary, pause while `document.hidden` is `true`, and resync on `visibilitychange` (encapsulating the global `document` listener inside a hook with cleanup):
+
+```ts
+import { useEffect, useState, useSyncExternalStore } from 'react';
+
+function subscribeVisibility(onChange: () => void): () => void {
+  document.addEventListener('visibilitychange', onChange);
+  return () => document.removeEventListener('visibilitychange', onChange);
+}
+
+export function useDocumentVisible(): boolean {
+  return useSyncExternalStore(
+    subscribeVisibility,
+    () => !document.hidden,
+    () => true,
+  );
+}
+
+// Pass a module-scope formatter (using a hoisted Intl.DateTimeFormat) so React
+// skips commits whenever the formatted display string is unchanged.
+export function useMinuteClock(format: (now: Date) => string): string {
+  const visible = useDocumentVisible();
+  const [label, setLabel] = useState(() => format(new Date()));
+
+  useEffect(() => {
+    if (!visible) return;
+    let timerId: ReturnType<typeof setTimeout> | undefined;
+
+    const schedule = (): void => {
+      const now = new Date();
+      setLabel(format(now));
+      const elapsedMs = now.getSeconds() * 1000 + now.getMilliseconds();
+      const delayMs = 60_000 - elapsedMs + 50;
+      timerId = setTimeout(schedule, delayMs);
+    };
+
+    schedule();
+    return () => {
+      if (timerId !== undefined) clearTimeout(timerId);
+    };
+  }, [visible, format]);
+
+  return label;
+}
+```
+
+## 7. Favicon Head Hygiene & Declarative Override Stylesheets
+
+- **Zero Cold-Boot Favicon 404s**: Include an explicit `<link rel="icon">` in `index.html` (or place a static favicon under `public/`) so browsers never issue a failing `/favicon.ico` request on load:
+  ```html
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='4' fill='%231e293b'/></svg>" />
+  ```
+- **Declarative Override Stylesheet Precedence**: Wrap built-in application styles inside `@layer app { ... }` so unlayered external/operator stylesheet rules always take precedence without specificity escalation. When source-order placement strictly after Vite's emitted CSS bundle is also required, inject the `<link rel="stylesheet">` via a post-order `transformIndexHtml` Vite plugin instead of imperatively mutating `document.head` at runtime:
+  ```ts
+  import type { Plugin } from 'vite';
+
+  function appendOverrideStylesheet(href: string): Plugin {
+    return {
+      name: 'append-override-stylesheet',
+      transformIndexHtml: {
+        order: 'post',
+        handler(html) {
+          return {
+            html,
+            tags: [{ tag: 'link', attrs: { rel: 'stylesheet', href }, injectTo: 'head' }],
+          };
+        },
+      },
+    };
+  }
+  ```
+
+## 8. Multi-Pane Pager Geometry & Modal Isolation
+
+- **Non-Overlapping Shell & Track Geometry**: Reserve a dedicated grid row for persistent chrome (`display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100dvh; overflow: hidden;`) so headers never overlap scrollable panes. Size the horizontal track to `display: flex; width: 100%; height: 100%;` with each pane at `flex: 0 0 100%; min-width: 100%;`, and translate strictly with compositor-only `transform: translate3d(${-activeIndex * 100}%, 0, 0)`. Cache container width at gesture start instead of reading layout inside move handlers.
+- **Off-Screen Pane Isolation**: Keep mounted off-screen panes out of focus order, pointer hit-testing, and accessibility queries by passing React 19 boolean `inert={!isActive}` and `aria-hidden={!isActive}`, and applying `visibility: hidden` once transitions settle (restoring `visibility: visible` while dragging or transitioning).
+- **Modal Background Isolation**: Prefer native `<dialog>` opened with `.showModal()`, or pair a portal `role="dialog" aria-modal="true"` with `inert={isModalOpen}` and `aria-hidden={isModalOpen}` on the main app shell while open so background controls cannot intercept clicks, focus, or role queries. Restore focus to the trigger element on close.
