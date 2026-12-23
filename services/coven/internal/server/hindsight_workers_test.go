@@ -354,10 +354,13 @@ func TestReloadableHindsightConfig(t *testing.T) {
 	assert.Equal(t, initial, r.Reload())
 
 	// Valid reload updates snapshot.
-	require.NoError(t, os.WriteFile(cfgPath, []byte("hindsight:\n  enabled: true\n  url: 'http://h2:8888/'\n  bank_id: 'b2'\n  interval_minutes: 15\n  timeout_seconds: 30\n"), 0o644))
+	require.NoError(t, os.WriteFile(cfgPath, []byte("hindsight:\n  enabled: true\n  url: 'http://h2:8888/'\n  bank_id: 'b2'\n  default_user_name: '  Casey  '\n  assistant_name: '  Aria  '\n  speaker_aliases:\n    '  U-1  ': '  Casey  '\n    '': 'ignored'\n  interval_minutes: 15\n  timeout_seconds: 30\n"), 0o644))
 	got := r.Reload()
 	assert.Equal(t, "http://h2:8888", got.URL)
 	assert.Equal(t, "b2", got.BankID)
+	assert.Equal(t, "Casey", got.DefaultUserName)
+	assert.Equal(t, "Aria", got.AssistantName)
+	assert.Equal(t, map[string]string{"u-1": "Casey"}, got.SpeakerAliases)
 	assert.Equal(t, 15, got.IntervalMinutes)
 	assert.Equal(t, 30, got.TimeoutSeconds)
 
@@ -522,6 +525,8 @@ VALUES ('m1', 10, 'aerial', 'th-eng', 'ch-eng', 'deploy?', 'done', 'COMPLETED', 
 			BankID:                "aerial-personal",
 			EngineeringBankID:     "aerial-eng",
 			EngineeringChannelIDs: []string{"ch-eng"},
+			DefaultUserName:       "Casey",
+			AssistantName:         "Aria",
 		},
 	})
 	thread := NewHindsightThread(worker)
@@ -544,6 +549,8 @@ VALUES ('m1', 10, 'aerial', 'th-eng', 'ch-eng', 'deploy?', 'done', 'COMPLETED', 
 	require.Len(t, gotReq.Items, 1)
 	assert.Equal(t, []string{"source:discord", "channel:ch-eng", "domain:engineering"}, gotReq.Items[0].Tags)
 	assert.Equal(t, at2.Format(time.RFC3339), gotReq.Items[0].Timestamp)
+	assert.Contains(t, gotReq.Items[0].Content, "Casey: deploy?\nAria: done")
+	assert.Contains(t, gotReq.Items[0].Content, "Casey: verify?\nAria: green")
 	assert.Equal(t, restate.WithIdempotencyKey("hindsight:retain:discord:aerial:th-eng:10-12:a0"), sends[0].Options[0])
 }
 
@@ -707,8 +714,8 @@ func TestHindsightIngest_ArmAndRun(t *testing.T) {
 	require.Len(t, convReq.Items, 1)
 	assert.Equal(t, "Discord thread th-conv (Rollout) in channel #ops (ch-eng)", convReq.Items[0].Context)
 	assert.Equal(t, []string{"source:discord", "channel:ch-eng", "domain:engineering"}, convReq.Items[0].Tags)
-	assert.Contains(t, convReq.Items[0].Content, "Alex (id:u-alex): shipping now")
-	assert.Contains(t, convReq.Items[0].Content, "Sam (id:u-sam) (replying to Alex): watching logs")
+	assert.Contains(t, convReq.Items[0].Content, "Alex: shipping now")
+	assert.Contains(t, convReq.Items[0].Content, "Sam (replying to Alex): watching logs")
 	assert.Equal(t, restate.WithIdempotencyKey("hindsight:retain:discord:conv:aerial:th-conv:10-11:a0"), sends[2].Options[0])
 
 	assert.Equal(t, hindsightIngestObjectName, sends[3].Service)
@@ -782,8 +789,8 @@ func TestHindsightIngest_ConversationIngest(t *testing.T) {
 				{"source:discord", "channel:ch-eng", "domain:engineering"},
 			},
 			wantContentContain: []string{
-				"Admin User (id:u-admin): anyone free?\n",
-				"peeruser (id:u-peer) (replying to Admin User): yep!",
+				"Admin User: anyone free?\n",
+				"peeruser (replying to Admin User): yep!",
 			},
 			wantWM: 16,
 		},
@@ -1130,4 +1137,300 @@ func TestHindsightIngest_DisabledSkipsMCPAndReschedules(t *testing.T) {
 	assert.Equal(t, restate.WithDelay(30*time.Minute), sends[0].Options[0])
 	_, wmSet := h.State(hindsightConversationWatermarkStateKey)
 	assert.False(t, wmSet, "disabled ingest must leave conversation watermark unset")
+}
+
+func TestResolveHindsightSpeaker(t *testing.T) {
+	t.Parallel()
+	cfg := config.HindsightConfig{
+		SpeakerAliases: map[string]string{
+			"u-123":             "Casey",
+			"casey_handle":      "Casey",
+			"casey display":     "Casey",
+			"casey@example.com": "Casey",
+		},
+	}
+	tests := []struct {
+		name       string
+		cfg        config.HindsightConfig
+		fallback   string
+		candidates []string
+		want       string
+	}{
+		{name: "empty alias map returns fallback", cfg: config.HindsightConfig{}, fallback: "Fallback", candidates: []string{"u-123"}, want: "Fallback"},
+		{name: "matches discord id case-insensitively", cfg: cfg, fallback: "Other", candidates: []string{"  U-123  "}, want: "Casey"},
+		{name: "matches username after blank candidate", cfg: cfg, fallback: "Other", candidates: []string{"   ", "CASEY_HANDLE"}, want: "Casey"},
+		{name: "matches display name", cfg: cfg, fallback: "Other", candidates: []string{"unknown-id", "unknown-user", "Casey Display"}, want: "Casey"},
+		{name: "matches email address", cfg: cfg, fallback: "Other", candidates: []string{"Casey@Example.com"}, want: "Casey"},
+		{name: "no match returns fallback", cfg: cfg, fallback: "Original", candidates: []string{"nope-1", "nope-2"}, want: "Original"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, resolveHindsightSpeaker(tc.cfg, tc.fallback, tc.candidates...))
+		})
+	}
+}
+
+func TestCanonicalizeHindsightEmailFrom(t *testing.T) {
+	t.Parallel()
+	cfg := config.HindsightConfig{
+		SpeakerAliases: map[string]string{
+			"casey@example.com": "Casey",
+			"jordan display":    "Jordan",
+			"malformed sender":  "Sam",
+		},
+	}
+	tests := []struct {
+		name string
+		from string
+		want string
+	}{
+		{name: "blank returns blank", from: "   ", want: ""},
+		{name: "matches bare email", from: "Casey@Example.com", want: "Casey"},
+		{name: "matches email in display header", from: "Old Name <casey@example.com>", want: "Casey"},
+		{name: "display name does not override unmatched email", from: "Jordan Display <attacker@example.net>", want: "Jordan Display <attacker@example.net>"},
+		{name: "display name does not override malformed unmatched email", from: `"Malformed Sender" <broken@example.com`, want: `"Malformed Sender" <broken@example.com`},
+		{name: "matches plain display name without email", from: "Jordan Display", want: "Jordan"},
+		{name: "unmatched preserves original header", from: "Stranger <stranger@example.com>", want: "Stranger <stranger@example.com>"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, canonicalizeHindsightEmailFrom(cfg, tc.from))
+		})
+	}
+}
+
+func TestNormalizeHindsightTimestamp(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{name: "blank returns empty", raw: "   ", want: ""},
+		{name: "strips eri bracketed metadata suffix", raw: " 2026-12-23T15:00:00-08:00 [America/Los_Angeles; weekday: Wednesday] ", want: "2026-12-23T15:00:00-08:00"},
+		{name: "strips bracket suffix without leading space", raw: "2026-12-23T15:00:00Z[UTC]", want: "2026-12-23T15:00:00Z"},
+		{name: "converts date-only to midnight UTC", raw: "2026-12-23", want: "2026-12-23T00:00:00Z"},
+		{name: "strips bracket suffix then converts date-only", raw: "2026-12-23 [weekday: Wednesday]", want: "2026-12-23T00:00:00Z"},
+		{name: "preserves valid RFC3339", raw: "2026-12-23T15:00:00Z", want: "2026-12-23T15:00:00Z"},
+		{name: "leaves invalid non-date unchanged", raw: "not-a-date", want: "not-a-date"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, normalizeHindsightTimestamp(tc.raw))
+		})
+	}
+}
+
+func TestFormatHindsightDiscordTurns_DefaultLabels(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)
+	turns := []store.Message{
+		{Content: "hi", ResponseText: "hello", CreatedAt: at},
+		{Content: "status?", ResponseText: "green"},
+	}
+	defaultOut := formatHindsightDiscordTurns(config.HindsightConfig{}, turns)
+	assert.Equal(t, "[2026-02-03T04:05:06Z] User: hi\nAssistant: hello\n\nUser: status?\nAssistant: green", defaultOut)
+}
+
+func TestFetchHindsightEmailRetain_CanonicalizesFromWithoutMutating(t *testing.T) {
+	t.Parallel()
+	origThread := &EmailThread{
+		ThreadID: "th-canon",
+		Subject:  "Weekend Plan",
+		Messages: []EmailThreadMessage{
+			{From: "Old Handle <casey@example.com>", Body: "Coffee Saturday?"},
+			{From: "Jordan Display <jordan-alt@example.com>", Body: "Sounds good"},
+		},
+	}
+	client := &stubHindsightEmailClient{
+		threads: map[string]*EmailThread{"th-canon": origThread},
+	}
+	hCfg := config.HindsightConfig{
+		Enabled: true,
+		URL:     "http://hindsight.test:8888",
+		BankID:  "aerial-personal",
+		SpeakerAliases: map[string]string{
+			"casey@example.com": "Casey",
+			"jordan display":    "Jordan",
+		},
+	}
+	res, err := fetchHindsightEmailRetainWithErr(
+		t.Context(),
+		client,
+		config.EmailIngestionConfig{UserEmail: "owner@example.com"},
+		hCfg,
+		EmailCandidate{ThreadID: "th-canon", LatestMessageID: "m-2", IsSent: true},
+	)
+	require.NoError(t, err)
+	require.Len(t, res.RetainReq.Items, 1)
+	assert.Contains(t, res.RetainReq.Items[0].Content, "From: Casey\n")
+	assert.Contains(t, res.RetainReq.Items[0].Content, "From: Jordan Display <jordan-alt@example.com>\n")
+	assert.NotContains(t, res.RetainReq.Items[0].Content, "casey@example.com")
+	assert.Equal(t, "Old Handle <casey@example.com>", origThread.Messages[0].From)
+	assert.Equal(t, "Jordan Display <jordan-alt@example.com>", origThread.Messages[1].From)
+}
+
+func TestHindsightIngest_CalendarCanonicalizesAttendeesAndTimestamps(t *testing.T) {
+	t.Parallel()
+	calClient := &stubHindsightCalendarClient{
+		events: []CalendarEvent{
+			{
+				ID:         "ev-meta",
+				CalendarID: "primary",
+				Summary:    "Lunch",
+				Start:      "2026-12-23T12:30:00-08:00 [America/Los_Angeles; weekday: Wednesday]",
+				End:        "2026-12-23T13:30:00-08:00 [America/Los_Angeles; weekday: Wednesday]",
+				Organizer:  "owner@example.com",
+				Attendees: []CalendarAttendee{
+					{Email: "owner@example.com", Status: "accepted"},
+					{Email: "jordan@example.com", Status: "accepted"},
+					{Email: "stranger@example.com", Status: "accepted"},
+				},
+			},
+			{
+				ID:         "ev-allday",
+				CalendarID: "primary",
+				Summary:    "Holiday",
+				Start:      "2026-12-25",
+				End:        "2026-12-26",
+				Organizer:  "owner@example.com",
+			},
+		},
+	}
+	worker := NewWorker(WorkerConfig{
+		CalendarClient: calClient,
+		Hindsight: config.HindsightConfig{
+			Enabled:         true,
+			URL:             "http://hindsight.test:8888",
+			BankID:          "aerial-personal",
+			CalendarEnabled: true,
+			SpeakerAliases: map[string]string{
+				"jordan@example.com": "Jordan",
+			},
+		},
+	})
+	snap := hindsightIngestConfigSnapshot{
+		Hindsight: worker.reloadHindsightConfig(),
+		Calendar: config.CalendarIngestionConfig{
+			Enabled:         true,
+			UserEmail:       "owner@example.com",
+			CalendarIDs:     []string{"primary"},
+			MaxAttendees:    6,
+			MaxEventsPerRun: 10,
+		},
+	}
+	h := restatetest.NewObjectHarness(t, "aerial")
+	require.NoError(t, NewHindsightIngest(worker).runCalendarIngest(h.ObjCtx, snap))
+
+	sends := h.Sends()
+	require.Len(t, sends, 2)
+
+	byDoc := make(map[string]HindsightRetainRequest, len(sends))
+	for _, s := range sends {
+		req, ok := s.Input.(HindsightRetainRequest)
+		require.True(t, ok)
+		byDoc[req.DocumentID] = req
+	}
+
+	metaReq, ok := byDoc["calendar:primary:ev-meta"]
+	require.True(t, ok)
+	require.Len(t, metaReq.Items, 1)
+	assert.Equal(t, "2026-12-23T12:30:00-08:00", metaReq.Items[0].Timestamp)
+	assert.Contains(t, metaReq.Items[0].Content, "Attendees: Jordan, stranger@example.com")
+	assert.NotContains(t, metaReq.Items[0].Content, "jordan@example.com")
+
+	allDayReq, ok := byDoc["calendar:primary:ev-allday"]
+	require.True(t, ok)
+	require.Len(t, allDayReq.Items, 1)
+	assert.Equal(t, "2026-12-25T00:00:00Z", allDayReq.Items[0].Timestamp)
+}
+
+func TestHindsightIngest_ConversationIngest_SkipsAnsweredAdminTurns(t *testing.T) {
+	t.Parallel()
+	db := newTestDB(t)
+	execSQL(t, db, sabotageWatermarks)
+	seedConvMsgs(t, db,
+		testConvMsg{id: "sa-10", rowID: 10, threadID: "th-answered-only", channelID: "ch-gen", authorID: "u-admin", authorName: "casey", isAdmin: true, content: "already handled", responseText: "got it", age: time.Hour},
+		testConvMsg{id: "sa-11", rowID: 11, threadID: "th-mixed", channelID: "ch-gen", authorID: "u-admin", authorName: "casey", isAdmin: true, content: "answered admin in mixed", responseText: "replied", age: 50 * time.Minute},
+		testConvMsg{id: "sa-12", rowID: 12, threadID: "th-mixed", channelID: "ch-gen", authorID: "u-peer", authorName: "sam", isAdmin: false, content: "peer message", responseText: "non-admin echo", age: 40 * time.Minute},
+		testConvMsg{id: "sa-13", rowID: 13, threadID: "th-unanswered", channelID: "ch-gen", authorID: "u-admin", authorName: "casey", isAdmin: true, content: "no reply yet", responseText: "", age: 30 * time.Minute},
+		testConvMsg{id: "sa-14", rowID: 14, threadID: "th-silent", channelID: "ch-gen", authorID: "u-admin", authorName: "casey", isAdmin: true, content: "silent admin turn", responseText: "[SILENT_TURN]", age: 20 * time.Minute},
+	)
+	hCfg := config.HindsightConfig{
+		Enabled: true,
+		URL:     "http://hindsight.test:8888",
+		BankID:  "aerial-personal",
+		SpeakerAliases: map[string]string{
+			"u-admin": "Casey",
+			"u-peer":  "Sam",
+		},
+	}
+	worker := NewWorker(WorkerConfig{
+		Store:     store.NewSQLStore(db),
+		Stack:     "aerial",
+		Hindsight: hCfg,
+	})
+	snap := hindsightIngestConfigSnapshot{
+		Hindsight:     hCfg,
+		Relationships: normalizeRelationshipConfig(config.RelationshipExtractionConfig{MaxThreadsPerRun: 10}),
+	}
+	h := restatetest.NewObjectHarness(t, "aerial", restatetest.WithInitialState(hindsightConversationWatermarkStateKey, int64(5)))
+	require.NoError(t, NewHindsightIngest(worker).runConversationIngest(h.ObjCtx, "aerial", snap))
+
+	wm, ok := h.State(hindsightConversationWatermarkStateKey)
+	require.True(t, ok)
+	assert.Equal(t, int64(14), wm)
+
+	sends := h.Sends()
+	require.Len(t, sends, 3)
+
+	gotDocs := make([]string, 0, len(sends))
+	for _, s := range sends {
+		req, isReq := s.Input.(HindsightRetainRequest)
+		require.True(t, isReq)
+		gotDocs = append(gotDocs, req.DocumentID)
+		assert.NotContains(t, req.Items[0].Content, "already handled")
+		assert.NotContains(t, req.Items[0].Content, "answered admin in mixed")
+	}
+	assert.Equal(t, []string{
+		"discord:conv:aerial:th-mixed:12-12",
+		"discord:conv:aerial:th-unanswered:13-13",
+		"discord:conv:aerial:th-silent:14-14",
+	}, gotDocs)
+
+	// Batch containing only answered admin turns advances watermark with zero sends.
+	dbOnly := newTestDB(t)
+	execSQL(t, dbOnly, sabotageWatermarks)
+	seedConvMsgs(t, dbOnly,
+		testConvMsg{id: "only-20", rowID: 20, threadID: "th-only", channelID: "ch-gen", authorID: "u-admin", authorName: "casey", isAdmin: true, content: "handled", responseText: "done", age: time.Hour},
+	)
+	onlyWorker := NewWorker(WorkerConfig{Store: store.NewSQLStore(dbOnly), Stack: "aerial", Hindsight: hCfg})
+	hOnly := restatetest.NewObjectHarness(t, "aerial", restatetest.WithInitialState(hindsightConversationWatermarkStateKey, int64(15)))
+	require.NoError(t, NewHindsightIngest(onlyWorker).runConversationIngest(hOnly.ObjCtx, "aerial", snap))
+	wmOnly, ok := hOnly.State(hindsightConversationWatermarkStateKey)
+	require.True(t, ok)
+	assert.Equal(t, int64(20), wmOnly)
+	assert.Empty(t, hOnly.Sends())
+
+	// Truncation guard: answered admin row after the MaxThreadsPerRun cutoff must not jump watermark over skipped threads.
+	dbTrunc := newTestDB(t)
+	execSQL(t, dbTrunc, sabotageWatermarks)
+	seedConvMsgs(t, dbTrunc,
+		testConvMsg{id: "tr-10", rowID: 10, threadID: "th-1", channelID: "ch-gen", authorID: "u-peer", authorName: "sam", content: "first", age: time.Hour},
+		testConvMsg{id: "tr-11", rowID: 11, threadID: "th-2", channelID: "ch-gen", authorID: "u-peer", authorName: "sam", content: "second", age: 50 * time.Minute},
+		testConvMsg{id: "tr-12", rowID: 12, threadID: "th-3", channelID: "ch-gen", authorID: "u-admin", authorName: "casey", isAdmin: true, content: "after cutoff", responseText: "answered", age: 40 * time.Minute},
+	)
+	truncWorker := NewWorker(WorkerConfig{Store: store.NewSQLStore(dbTrunc), Stack: "aerial", Hindsight: hCfg})
+	truncSnap := hindsightIngestConfigSnapshot{
+		Hindsight:     hCfg,
+		Relationships: normalizeRelationshipConfig(config.RelationshipExtractionConfig{MaxThreadsPerRun: 1}),
+	}
+	hTrunc := restatetest.NewObjectHarness(t, "aerial", restatetest.WithInitialState(hindsightConversationWatermarkStateKey, int64(5)))
+	require.NoError(t, NewHindsightIngest(truncWorker).runConversationIngest(hTrunc.ObjCtx, "aerial", truncSnap))
+	wmTrunc, ok := hTrunc.State(hindsightConversationWatermarkStateKey)
+	require.True(t, ok)
+	assert.Equal(t, int64(10), wmTrunc)
 }

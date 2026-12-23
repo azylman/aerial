@@ -374,7 +374,51 @@ func conversationAuthorLabel(m store.ConversationMessage) string {
 	return "unknown-author"
 }
 
-func formatHindsightConversationMessages(msgs []store.ConversationMessage) string {
+// isReservedSpeakerName reports whether name matches any configured alias key, canonical alias
+// value, DefaultUserName, or AssistantName (case-insensitive, trimmed).
+func isReservedSpeakerName(cfg config.HindsightConfig, name string) bool {
+	norm := strings.ToLower(strings.TrimSpace(name))
+	if norm == "" {
+		return false
+	}
+	if resolveHindsightSpeaker(cfg, "", norm) != "" {
+		return true
+	}
+	if user := strings.ToLower(strings.TrimSpace(cfg.DefaultUserName)); user != "" && norm == user {
+		return true
+	}
+	if asst := strings.ToLower(strings.TrimSpace(cfg.AssistantName)); asst != "" && norm == asst {
+		return true
+	}
+	for _, canonical := range cfg.SpeakerAliases {
+		if strings.ToLower(strings.TrimSpace(canonical)) == norm {
+			return true
+		}
+	}
+	return false
+}
+
+// formatConversationSpeaker resolves only stable identifiers (Discord ID, username) through
+// SpeakerAliases. If neither matches and the sender-controlled display name collides with a
+// configured alias key or canonical/configured speaker name, the author's real handle or ID is
+// appended so messages stay distinguishable.
+func formatConversationSpeaker(cfg config.HindsightConfig, m store.ConversationMessage) string {
+	if canonical := resolveHindsightSpeaker(cfg, "", m.AuthorID, m.AuthorName); canonical != "" {
+		return canonical
+	}
+	label := conversationAuthorLabel(m)
+	if global := strings.TrimSpace(m.AuthorGlobalName); global != "" && isReservedSpeakerName(cfg, global) {
+		if user := strings.TrimSpace(m.AuthorName); user != "" && !strings.EqualFold(global, user) {
+			return label + " (@" + user + ")"
+		}
+		if id := strings.TrimSpace(m.AuthorID); id != "" {
+			return label + " (id:" + id + ")"
+		}
+	}
+	return label
+}
+
+func formatHindsightConversationMessages(cfg config.HindsightConfig, msgs []store.ConversationMessage) string {
 	var b strings.Builder
 	for i, m := range msgs {
 		if i > 0 {
@@ -385,15 +429,12 @@ func formatHindsightConversationMessages(msgs []store.ConversationMessage) strin
 			b.WriteString(m.CreatedAt.UTC().Format(time.RFC3339))
 			b.WriteString("] ")
 		}
-		b.WriteString(conversationAuthorLabel(m))
-		if id := strings.TrimSpace(m.AuthorID); id != "" {
-			b.WriteString(" (id:")
-			b.WriteString(id)
-			b.WriteByte(')')
-		}
+		b.WriteString(formatConversationSpeaker(cfg, m))
 		if replyTo := strings.TrimSpace(m.ReplyingToAuthor); replyTo != "" {
 			b.WriteString(" (replying to ")
-			b.WriteString(replyTo)
+			// eri stores ReplyingToAuthor as "@<username>"; strip leading "@" for alias lookup
+			// while keeping the original string as the fallback when unmatched.
+			b.WriteString(resolveHindsightSpeaker(cfg, replyTo, strings.TrimPrefix(replyTo, "@")))
 			b.WriteByte(')')
 		}
 		b.WriteString(": ")
@@ -469,7 +510,7 @@ func buildHindsightConversationBatch(cfg config.HindsightConfig, agent, threadID
 	}
 	docID := fmt.Sprintf("discord:conv:%s:%s:%d-%d", config.NormalizeStack(agent), threadID, firstRow, lastRow)
 	itemContext := formatHindsightConversationContext(threadID, tagChannel, channelName, threadName)
-	return buildHindsightDiscordRetainReq(cfg, channelID, threadID, docID, itemContext, formatHindsightConversationMessages(msgs), lastMsg.CreatedAt)
+	return buildHindsightDiscordRetainReq(cfg, channelID, threadID, docID, itemContext, formatHindsightConversationMessages(cfg, msgs), lastMsg.CreatedAt)
 }
 
 // buildHindsightDiscordBatches selects a contiguous row_id prefix containing at most

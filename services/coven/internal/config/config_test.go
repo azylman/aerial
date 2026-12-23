@@ -686,7 +686,7 @@ hindsight:
 			},
 		},
 		{
-			name: "enabled with custom overrides and trimmed channel ids",
+			name: "enabled with custom overrides, speaker config, and trimmed channel ids",
 			yaml: covenDarkBaseConfig + `
 hindsight:
   enabled: true
@@ -694,6 +694,13 @@ hindsight:
   bank_id: 'aerial-personal'
   engineering_bank_id: '  aerial-eng  '
   engineering_channel_ids: ['  111 ', '   ', '222']
+  default_user_name: '  Casey  '
+  assistant_name: '  Aria  '
+  speaker_aliases:
+    '  U-123  ': '  Casey  '
+    'CASEY@EXAMPLE.COM': 'Casey'
+    '   ': 'drop-empty-key'
+    'drop-empty-val': '   '
   email_enabled: true
   calendar_enabled: true
   interval_minutes: 30
@@ -705,10 +712,16 @@ hindsight:
 				BankID:                "aerial-personal",
 				EngineeringBankID:     "aerial-eng",
 				EngineeringChannelIDs: []string{"111", "222"},
-				EmailEnabled:          true,
-				CalendarEnabled:       true,
-				IntervalMinutes:       30,
-				TimeoutSeconds:        90,
+				DefaultUserName:       "Casey",
+				AssistantName:         "Aria",
+				SpeakerAliases: map[string]string{
+					"u-123":             "Casey",
+					"casey@example.com": "Casey",
+				},
+				EmailEnabled:    true,
+				CalendarEnabled: true,
+				IntervalMinutes: 30,
+				TimeoutSeconds:  90,
 			},
 		},
 		{

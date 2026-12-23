@@ -147,7 +147,7 @@ func TestHindsightBackfill_DiscordMultiThreadBatchingAndCursorAccuracy(t *testin
 	s := store.NewSQLStore(db)
 	// Interleave threads and mix admin, non-admin, bot, excluded channel, and excluded author messages.
 	seedConvMsgs(t, db,
-		testConvMsg{id: "d1", rowID: 10, threadID: "th-z", channelID: "ch-eng", channelName: "eng", threadName: "Deploy Sync", authorID: "u-casey", authorName: "casey", authorGlobalName: "Casey", isAdmin: true, content: "deploying now", age: 9 * time.Hour},
+		testConvMsg{id: "d1", rowID: 10, threadID: "th-z", channelID: "ch-eng", channelName: "eng", threadName: "Deploy Sync", authorID: "u-casey", authorName: "casey", authorGlobalName: "Casey", isAdmin: true, content: "deploying now", responseText: "ack", age: 9 * time.Hour},
 		testConvMsg{id: "d2", rowID: 11, threadID: "th-a", channelID: "ch-gen", channelName: "general", threadName: "Dinner", authorID: "u-jordan", authorName: "jordan", authorGlobalName: "Jordan", isAdmin: false, content: "tacos tonight?", age: 8 * time.Hour},
 		testConvMsg{id: "d-skip-ch", rowID: 12, threadID: "th-skip-ch", channelID: "ch-skip", authorID: "u-jordan", authorName: "jordan", content: "ignore channel", age: 7 * time.Hour},
 		testConvMsg{id: "d-skip-au", rowID: 13, threadID: "th-skip-au", channelID: "ch-gen", authorID: "u-skip", authorName: "spammer", content: "ignore author", age: 6 * time.Hour},
@@ -259,18 +259,18 @@ func TestHindsightBackfill_DiscordMultiThreadBatchingAndCursorAccuracy(t *testin
 	assert.Equal(t, "aerial-personal", retainReqs[0].BankID)
 	assert.Equal(t, []string{"source:discord", "channel:ch-gen", "domain:personal"}, retainReqs[0].Items[0].Tags)
 	assert.Equal(t, "Discord thread th-a (Dinner) in channel #general (ch-gen)", retainReqs[0].Items[0].Context)
-	assert.Contains(t, retainReqs[0].Items[0].Content, "Jordan (id:u-jordan): tacos tonight?")
+	assert.Contains(t, retainReqs[0].Items[0].Content, "Jordan: tacos tonight?")
 
 	assert.Equal(t, "aerial-eng", retainReqs[1].BankID)
 	assert.Equal(t, []string{"source:discord", "channel:ch-eng", "domain:engineering"}, retainReqs[1].Items[0].Tags)
 	assert.Equal(t, "Discord thread th-z (Deploy Sync) in channel #eng (ch-eng)", retainReqs[1].Items[0].Context)
-	assert.Contains(t, retainReqs[1].Items[0].Content, "Casey (id:u-casey): deploying now")
-	assert.Contains(t, retainReqs[1].Items[0].Content, "sam (id:u-sam) (replying to Casey): looks green!")
+	assert.Contains(t, retainReqs[1].Items[0].Content, "Casey: deploying now")
+	assert.Contains(t, retainReqs[1].Items[0].Content, "sam (replying to Casey): looks green!")
 	assert.NotContains(t, retainReqs[1].Items[0].Content, "ignore channel")
 	assert.NotContains(t, retainReqs[1].Items[0].Content, "ignore author")
 	assert.NotContains(t, retainReqs[1].Items[0].Content, "ignore bot")
 
-	assert.Contains(t, retainReqs[2].Items[0].Content, "Casey (id:u-casey) (replying to Jordan): yes please")
+	assert.Contains(t, retainReqs[2].Items[0].Content, "Casey (replying to Jordan): yes please")
 }
 
 func TestHindsightBackfill_DiscordToEmailSentToEmailPrimary(t *testing.T) {
@@ -769,6 +769,35 @@ func TestHindsightBackfill_EmailErrorsAndFormatting(t *testing.T) {
 		assert.Equal(t, "Discord thread th-1 in channel th-1", req.Items[0].Context)
 		assert.Equal(t, "unknown-author: anonymous note", req.Items[0].Content)
 		assert.Equal(t, []string{"source:discord", "channel:th-1", "domain:personal"}, req.Items[0].Tags)
+
+		aliasCfg := testHindsightConfig()
+		aliasCfg.DefaultUserName = "Owner"
+		aliasCfg.AssistantName = "Aria"
+		aliasCfg.SpeakerAliases = map[string]string{
+			"u-100":      "Casey",
+			"sam_handle": "Sam",
+			"bob":        "Robert",
+			"old alias":  "Jordan",
+		}
+		aliasReq := buildHindsightConversationBatch(aliasCfg, "aerial", "th-2", []store.ConversationMessage{
+			{RowID: 4, ThreadID: "th-2", AuthorID: "U-100", AuthorName: "casey_alt", AuthorGlobalName: "Casey Alt", IsAdmin: true, HasResponse: true, ReplyingToAuthor: "@bob", Content: "id match"},
+			{RowID: 5, ThreadID: "th-2", AuthorID: "u-200", AuthorName: "SAM_HANDLE", AuthorGlobalName: "Sam Display", ReplyingToAuthor: "@carol", Content: "name match"},
+			{RowID: 6, ThreadID: "th-2", AuthorID: "u-999", AuthorName: "attacker", AuthorGlobalName: "Old Alias", ReplyingToAuthor: "Old Alias", Content: "spoofed alias key"},
+			{RowID: 7, ThreadID: "th-2", AuthorID: "u-888", AuthorGlobalName: "Casey", Content: "spoofed canonical value"},
+			{RowID: 8, ThreadID: "th-2", AuthorID: "u-777", AuthorName: "imp_owner", AuthorGlobalName: "owner", Content: "spoofed default user"},
+			{RowID: 9, ThreadID: "th-2", AuthorID: "u-666", AuthorName: "imp_bot", AuthorGlobalName: "ARIA", Content: "spoofed assistant"},
+		})
+		require.Len(t, aliasReq.Items, 1)
+		assert.Equal(t, "discord:conv:aerial:th-2:4-9", aliasReq.Items[0].DocumentID)
+		assert.Equal(t,
+			"Casey (replying to Robert): id match\n"+
+				"Sam (replying to @carol): name match\n"+
+				"Old Alias (@attacker) (replying to Jordan): spoofed alias key\n"+
+				"Casey (id:u-888): spoofed canonical value\n"+
+				"owner (@imp_owner): spoofed default user\n"+
+				"ARIA (@imp_bot): spoofed assistant",
+			aliasReq.Items[0].Content,
+		)
 	})
 }
 

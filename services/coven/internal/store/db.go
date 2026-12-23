@@ -124,7 +124,8 @@ type Message struct {
 }
 
 // ConversationMessage represents a completed Discord message for channel-agnostic relationship extraction.
-// ResponseText is intentionally omitted to prevent self-echo loops.
+// ResponseText is intentionally omitted to prevent self-echo loops; HasResponse only flags whether a
+// non-empty, non-bracket response exists so HindsightIngest can skip turns already sent by HindsightThread.
 type ConversationMessage struct {
 	ID                string    `json:"id"`
 	RowID             int64     `json:"row_id,omitempty"`
@@ -137,6 +138,7 @@ type ConversationMessage struct {
 	AuthorGlobalName  string    `json:"author_global_name,omitempty"`
 	AuthorBot         bool      `json:"author_bot,omitempty"`
 	IsAdmin           bool      `json:"is_admin,omitempty"`
+	HasResponse       bool      `json:"has_response,omitempty"`
 	ReplyingToAuthor  string    `json:"replying_to_author,omitempty"`
 	ReplyingToContent string    `json:"replying_to_content,omitempty"`
 	Content           string    `json:"content"`

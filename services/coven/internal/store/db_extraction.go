@@ -188,7 +188,7 @@ func (s *SQLStore) queryConversationMessages(ctx context.Context, afterRowID, ma
 		clauses = append(clauses, fmt.Sprintf("author_id <> ALL($%d)", len(args)))
 	}
 	args = append(args, batchLimit)
-	query := fmt.Sprintf(`SELECT id, COALESCE(row_id, 0), thread_id, channel_id, channel_name, thread_name, author_id, author_name, author_global_name, author_bot, is_admin, replying_to_author, replying_to_content, content, created_at
+	query := fmt.Sprintf(`SELECT id, COALESCE(row_id, 0), thread_id, channel_id, channel_name, thread_name, author_id, author_name, author_global_name, author_bot, is_admin, (COALESCE(response_text, '') ~ '^\s*[^\s\[]'), replying_to_author, replying_to_content, content, created_at
 	FROM messages
 	WHERE %s
 	ORDER BY row_id ASC
@@ -211,7 +211,7 @@ func (s *SQLStore) queryConversationMessages(ctx context.Context, afterRowID, ma
 		)
 		if err := rows.Scan(
 			&m.ID, &m.RowID, &m.ThreadID, &m.ChannelID, &m.ChannelName, &m.ThreadName,
-			&m.AuthorID, &m.AuthorName, &m.AuthorGlobalName, &m.AuthorBot, &m.IsAdmin,
+			&m.AuthorID, &m.AuthorName, &m.AuthorGlobalName, &m.AuthorBot, &m.IsAdmin, &m.HasResponse,
 			&m.ReplyingToAuthor, &m.ReplyingToContent, &m.Content, &createdAt,
 		); err != nil {
 			return nil, oops.In(errDomain).Wrapf(err, "failed to scan conversation message")
