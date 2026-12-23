@@ -123,7 +123,7 @@ function appendExternalStylesheet(href: string): Plugin {
 
 ## 7. Precision-Matched Boundary Timers & `useDocumentVisible`
 
-Never run a 1-second `setInterval` for minute-resolution displays. Subscribe to `document` visibility via `useSyncExternalStore` and schedule a single `setTimeout` aligned to the next minute boundary, returning the formatted string so React skips commits while the displayed value is unchanged:
+Never run a 1-second `setInterval` for minute-resolution displays. Subscribe to `document` visibility via `useSyncExternalStore` and schedule a single `setTimeout` aligned to the next minute boundary, passing a module-hoisted `format` function and returning the formatted string so React skips commits while the displayed value is unchanged:
 
 ```ts
 import { useEffect, useState, useSyncExternalStore } from 'react';
@@ -168,7 +168,7 @@ export function useMinuteClock(format: (now: Date) => string): string {
 
 ### Fixed-Height Row Windowing
 
-For tables/feeds with hundreds or thousands of records, mount only the visible slice + overscan (do not mount every row relying on `content-visibility: auto` alone):
+Whenever a table or feed can exceed ~150 records, **always window/virtualize** so only the visible viewport slice + small overscan mounts (keeping mounted DOM rows bounded at `<= ~60–100` regardless of total dataset size). Never substitute `content-visibility: auto` alone or skip windowing out of concern for "full-table row completeness"—windowing preserves full dataset semantics via `aria-rowcount`, per-row `aria-rowindex`, and visible match counts, while scrolling reveals any offset and search/filtering narrows the dataset so matching records mount immediately in the visible window:
 
 ```ts
 export function computeRowWindow(
@@ -185,24 +185,48 @@ export function computeRowWindow(
 }
 ```
 
-Track viewport height via `ResizeObserver` (non-zero fallback preserves headless/jsdom rendering), coalesce scroll reads via `requestAnimationFrame`, reset `scrollTop = 0` on filter changes, and set `aria-rowcount` / `aria-rowindex`.
+Track viewport height via `ResizeObserver` (non-zero fallback preserves headless/jsdom rendering), coalesce scroll reads via `requestAnimationFrame`, reset `scrollTop = 0` on filter changes, apply `contain: layout style;` on the scroll container, and set `aria-rowcount` / `aria-rowindex`.
 
-### Interactive SVG Graphs (Zoom-LOD & Connected-Edge Highlighting)
+### Interactive SVG Graphs (DOM Budget, Zoom-LOD & Connected-Edge Highlighting)
 
-- Transform one `<g transform={`translate(${cam.x} ${cam.y}) scale(${cam.k})`}>`, attach `{ passive: false }` `wheel` zoom in a cleanup-paired `useEffect`, and defer pan pointer capture past a small drag threshold so node clicks select reliably.
-- Cull offscreen elements and **unmount** edge `<text>` labels from JSX when zoomed out or offscreen (never leave hundreds mounted with `opacity: 0` or `display: none`); render labels only at legible zoom within the viewport or for incident edges of the selected node.
-- Stop click propagation on nodes, set `pointer-events: none` on decorative edge labels/markers, and render incident edges in a foreground `<g>` layer with distinct accent `stroke`, thicker `strokeWidth`, full opacity, and `data-highlighted="true"`:
+- **Pan/Zoom & Click Reliability**: Transform one `<g transform={`translate(${cam.x} ${cam.y}) scale(${cam.k})`}>`, attach `{ passive: false }` `wheel` zoom in a cleanup-paired `useEffect`, and defer pan pointer capture past a small drag threshold (~4–6px) so node clicks select reliably. Stop click propagation on nodes and set `pointer-events: none` on decorative edges, arrowheads, and labels.
+- **Zoomed-Out SVG DOM Budget (`<= ~800–1,000` Total SVG Elements)**: For large topologies (hundreds of nodes and edges), viewport culling alone does **not** reduce DOM count when zoomed out to fit the whole graph. Keep mounted SVG shapes + `<text>` well under 1,000 at every zoom level:
+  - **Batch unselected background edges into compound `<path>` chunks** (e.g., 25–40 edges per `<path d="M...L... M...L...">`, with matching chunked triangle-arrowhead `<path>`s or arrowheads omitted at tiny zoom scales) so 700+ background edges cost ~20–30 `<path>` elements instead of 700.
+  - **Minimal zoomed-out node shapes & unmounted `<text>` labels**: Render 1 shape per node when zoomed out (no extra status-dot/ring shapes per node), and **unmount** both edge `<text>` labels and dense non-selected node `<text>` labels from JSX when zoomed out or offscreen (never CSS-hide with `opacity: 0`/`display: none`, and never keep hundreds of overlapping zoomed-out edge labels mounted for "completeness"). Keep `aria-label={node.label}` on every interactive node and mount `<text>` labels when zoomed in with few visible items or for the selected node, its direct neighbors, and its incident edges.
+- **Direct-Element Connected-Edge Highlighting & Modeless Inspector**:
+  - Apply dimming `opacity` (e.g., `0.2`), `className="edge-dimmed"`, and `data-dimmed="true"` **directly on each unselected edge `<path>`**—never only on an ancestor `<g>`, because CSS `opacity` is not inherited by child `<path>` computed styles.
+  - Render all inbound and outbound incident edges (`e.source === selectedNodeId || e.target === selectedNodeId`) as individual `<path>` elements in a foreground `<g className="edges-highlighted">` layer with distinct accent `stroke`, thicker `strokeWidth` (e.g., `2.5` vs `1.2`), `opacity: 1`, `className="edge-highlighted"`, and `data-highlighted="true"` directly on each `<path>`.
+  - Keep side inspector drawers **modeless** (do **not** mark the graph canvas `inert` while an inspector drawer is open) so clicking another node switches selection directly while `Escape` or the close button dismisses and restores focus.
 
 ```tsx
-<g className="edges-base">
-  {visibleUnselectedEdges.map((e) => (
-    <path key={e.id} d={edgePath(e)} className={selectedNodeId ? 'edge-dimmed' : 'edge-default'} />
+// Batch unselected visible edges into ~25–40 edge compound <path> chunks to stay well under 1,000 SVG elements at fit-all zoom.
+const baseEdgeChunks = useMemo(() => chunkEdgePaths(visibleUnselectedEdges, 30), [visibleUnselectedEdges]);
+
+<g className="edges-base" pointerEvents="none">
+  {baseEdgeChunks.map((d, idx) => (
+    <path
+      key={idx}
+      d={d}
+      fill="none"
+      data-dimmed={selectedNodeId ? 'true' : undefined}
+      className={selectedNodeId ? 'edge-base edge-dimmed' : 'edge-base'}
+      opacity={selectedNodeId ? 0.2 : 0.75}
+    />
   ))}
 </g>
 {selectedNodeId && (
-  <g className="edges-highlighted">
+  <g className="edges-highlighted" pointerEvents="none">
     {incidentEdges.map((e) => (
-      <path key={e.id} d={edgePath(e)} data-highlighted="true" className="edge-highlighted" />
+      <path
+        key={e.id}
+        d={edgePath(e)}
+        fill="none"
+        data-highlighted="true"
+        className="edge-highlighted"
+        stroke="var(--accent-edge)"
+        strokeWidth={2.5}
+        opacity={1}
+      />
     ))}
   </g>
 )}
@@ -213,7 +237,7 @@ Track viewport height via `ResizeObserver` (non-zero fallback preserves headless
 Keep horizontal swipe gestures smooth under CPU throttling and reliable across mouse drag, real touch, and synthetic Pointer/Touch events:
 
 - **Attach Listeners to the Pager Viewport Only**: Keep `<header>` and screen navigation buttons outside the swipe container in normal flex flow so swipe handlers never swallow nav clicks.
-- **Zero Per-Frame React Renders or Layout Reads**: Cache `viewportRef.current.clientWidth` **once** on gesture start. During `pointermove`/`touchmove`, update `trackRef.current.style.transform` (`translate3d(${offsetPx}px, 0, 0)`) inside a single coalesced `requestAnimationFrame` callback—never call React `setState` or read `getBoundingClientRect()`/`offsetWidth` per move event. Commit `onActiveChange(nextIndex)` once on release and let CSS `transition: transform 240ms cubic-bezier(...)` animate the snap. Set `contain: layout style;` on each `flex: 0 0 100%` pane.
+- **Zero Per-Frame React Renders or Layout Reads**: Cache `viewportRef.current.clientWidth` **once** on gesture start. During `pointermove`/`touchmove`, update `trackRef.current.style.transform` (`translate3d(${offsetPx}px, 0, 0)`) inside a single coalesced `requestAnimationFrame` callback—never call React `setState` or read `getBoundingClientRect()`/`offsetWidth` per move event. On release/cancel, **cancel any pending `rAF`** first (so a queued frame never overwrites the snap position), restore `trackRef.current.style.transition = ''`, set the snapped `translate3d(-${nextIndex * 100}%, 0, 0)` (even when snapping back to the same pane), and commit `onActiveChange(nextIndex)` once so CSS `transition: transform 240ms cubic-bezier(...)` animates the snap. Set `contain: layout style;` on each `flex: 0 0 100%` pane.
 - **Active-Source Deduplication (Never Drop Touch Pointers or Synthetic Events)**:
   - Track the active input stream in a ref (`'pointer' | 'touch' | null`) claimed by whichever start event fires first and cleared on end/cancel (with a short timestamp guard after `touchend` to ignore compatibility mouse events). **Never** unconditionally return early on `e.pointerType === 'touch'` inside pointer handlers (environments dispatching `PointerEvent({ pointerType: 'touch' })` without `TouchEvent` would be ignored).
   - Track active drag state in your own ref—**never** abort `pointermove` when `e.buttons === 0` (synthetic `PointerEvent`s default `buttons` to `0`).
