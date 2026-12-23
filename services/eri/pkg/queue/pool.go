@@ -1081,9 +1081,11 @@ func (p *WorkerPool) reconcilePoolModelsAndVoiceTargets(poolByKey map[PoolKey]ru
 		targetUpdater.UpdatePrewarmedTargets(voiceTargets)
 	}
 	if hasExplicitAppCfg {
-		updatePoolModel(voicePool, p.VoiceModel())
-		if cur != nil {
-			updatePoolEngine(voicePool, cur, cur.VoiceEngine())
+		if cur == nil || cur.VoiceEngine() != config.EngineDirect {
+			updatePoolModel(voicePool, p.VoiceModel())
+			if cur != nil {
+				updatePoolEngine(voicePool, cur, cur.VoiceEngine())
+			}
 		}
 	}
 }
@@ -1130,11 +1132,27 @@ func (p *WorkerPool) LowEffortModel() string {
 	return def
 }
 
-// VoiceModel returns the configured voice model name, falling back to LowEffortModel.
+const defaultDirectVoiceModel = "gemini-3.5-flash-lite"
+
+func voiceModelFromConfig(cur *config.ConfigData) string {
+	if cur == nil {
+		return ""
+	}
+	if model := strings.TrimSpace(cur.Voice.Model); model != "" {
+		return model
+	}
+	if cur.VoiceEngine() == config.EngineDirect {
+		return defaultDirectVoiceModel
+	}
+	return ""
+}
+
+// VoiceModel returns the configured voice model name, falling back to the direct voice
+// default model when voice.engine is "direct", or LowEffortModel otherwise.
 func (p *WorkerPool) VoiceModel() string {
 	if p != nil && p.appCfg != nil {
-		if cur := p.appCfg.Current(); cur != nil && strings.TrimSpace(cur.Voice.Model) != "" {
-			return strings.TrimSpace(cur.Voice.Model)
+		if model := voiceModelFromConfig(p.appCfg.Current()); model != "" {
+			return model
 		}
 	}
 	if p != nil && !p.hasExplicitAppCfg && p.voiceProcessPool != nil {

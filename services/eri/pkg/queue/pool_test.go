@@ -467,6 +467,24 @@ func TestReconcilePoolModelsAndVoiceTargets_Engine(t *testing.T) {
 		require.True(t, ok, "expected mockFullVoicePool for key %v", k)
 		require.Equal(t, "claude", mockPool.updatedEngine, "pool %v should hot-switch engine to claude", k)
 	}
+
+	appCfgDirect := config.NewFromData(&config.ConfigData{
+		Engine:         "agy",
+		Model:          "base-model",
+		LowEffortModel: "cli-low-model",
+		Voice: config.VoiceConfig{
+			Engine: config.EngineDirect,
+		},
+	})
+	poolDirect := &WorkerPool{
+		appCfg:            appCfgDirect,
+		hasExplicitAppCfg: true,
+	}
+	voiceMockDirect := &mockFullVoicePool{}
+	poolDirect.reconcilePoolModelsAndVoiceTargets(poolByKey, voiceMockDirect, true, []string{"kiosk-1"})
+	assert.Equal(t, "gemini-3.5-flash-lite", poolDirect.VoiceModel())
+	assert.Empty(t, voiceMockDirect.updatedEngine)
+	assert.Empty(t, voiceMockDirect.updatedModel)
 }
 
 func assertPersistedVoiceTurn(t *testing.T, pool *WorkerPool, store db.Store, deviceKey, convID, key string) {
