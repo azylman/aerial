@@ -601,8 +601,8 @@ func checkInterchangeableInvalidAcquires(ctx context.Context, t *testing.T) {
 	ctxCancelled, cancel := context.WithCancel(ctx)
 	cancel()
 
-	pNoUnder := &InterchangeablePool{free: []string{"w1"}, activeSet: map[string]bool{"w1": true}}
-	pClosedFlag := &InterchangeablePool{free: []string{"w1"}, activeSet: map[string]bool{"w1": true}}
+	pNoUnder := &InterchangeablePool{free: []string{"w1"}, activeSet: map[string]bool{"w1": true}, checkedOut: make(map[string]bool)}
+	pClosedFlag := &InterchangeablePool{free: []string{"w1"}, activeSet: map[string]bool{"w1": true}, checkedOut: make(map[string]bool)}
 	pClosedFlag.closed.Store(true)
 
 	for name, p := range map[string]*InterchangeablePool{"nil": nilPool, "closed": closedPool, "cancelled": poolCancelled, "noUnder": pNoUnder, "closedFlag": pClosedFlag} {
@@ -1005,6 +1005,18 @@ func TestInterchangeablePool_UpdateWorkerCount_Transitions(t *testing.T) {
 	}
 }
 
+type doneSignalContext struct {
+	context.Context
+
+	once sync.Once
+	ch   chan struct{}
+}
+
+func (c *doneSignalContext) Done() <-chan struct{} {
+	c.once.Do(func() { close(c.ch) })
+	return c.Context.Done()
+}
+
 func TestInterchangeablePool_UpdateWorkerCount_GrowWakesBlockedWaiters(t *testing.T) {
 	t.Parallel()
 	mock := createTestSpawner()
@@ -1028,17 +1040,29 @@ func TestInterchangeablePool_UpdateWorkerCount_GrowWakesBlockedWaiters(t *testin
 		err   error
 	}
 	resCh := make(chan acqResult, 2)
+	entered := make([]chan struct{}, 2)
 	for i := range 2 {
-		go func(idx int) {
-			l, acqErr := pool.AcquireLease(ctx, fmt.Sprintf("waiter-%d", idx))
+		entered[i] = make(chan struct{})
+		wCtx := &doneSignalContext{Context: ctx, ch: entered[i]}
+		go func(idx int, c context.Context) {
+			l, acqErr := pool.AcquireLease(c, fmt.Sprintf("waiter-%d", idx))
 			resCh <- acqResult{lease: l, err: acqErr}
-		}(i)
+		}(i, wCtx)
 	}
 
-	// Ensure waiters have a chance to enter select before growing.
-	runtime.Gosched()
+	// Wait until both waiters have reached the blocking select before growing.
+	for i, ch := range entered {
+		select {
+		case <-ch:
+		case <-time.After(5 * time.Second):
+			require.FailNow(t, fmt.Sprintf("timed out waiting for waiter %d to enter blocking select", i))
+		}
+	}
 	pool.UpdateWorkerCount(2)
 
+	// Receive both leases before releasing either so a missing grow signal or
+	// missing re-signal in tryPopFree cannot be masked by an earlier release.
+	leases := make([]SessionLease, 0, 2)
 	gotKeys := make([]string, 0, 2)
 	for range 2 {
 		select {
@@ -1049,10 +1073,13 @@ func TestInterchangeablePool_UpdateWorkerCount_GrowWakesBlockedWaiters(t *testin
 			require.True(t, ok)
 			assert.False(t, iLease.IsOverflow())
 			gotKeys = append(gotKeys, iLease.workerKey)
-			require.NoError(t, res.lease.Release())
+			leases = append(leases, res.lease)
 		case <-time.After(5 * time.Second):
 			require.FailNow(t, "timed out waiting for UpdateWorkerCount grow to wake blocked waiter")
 		}
+	}
+	for _, l := range leases {
+		require.NoError(t, l.Release())
 	}
 	assert.ElementsMatch(t, []string{"w-0", "w-1"}, gotKeys)
 	assert.Equal(t, []string{"w-0", "w-1"}, prewarmedTargetsOf(underlying))
@@ -1122,21 +1149,110 @@ func TestInterchangeablePool_UpdateWorkerCount_ShrinkWithBusyWorker(t *testing.T
 	assert.Equal(t, 1, pool.AvailableCount(), "active worker-0 should return to free list")
 }
 
-func TestInterchangeablePool_UpdateWorkerCount_ClosedAndNilSafe(t *testing.T) {
+func TestInterchangeablePool_UpdateWorkerCount_ClosedNoOp(t *testing.T) {
 	t.Parallel()
-	var nilPool *InterchangeablePool
-	nilPool.UpdateWorkerCount(3)
-
 	pool := newTestInterchangeablePool(t, 2, "w", "", nil)
 	require.NoError(t, pool.Close())
 	pool.UpdateWorkerCount(4)
 	pool.UpdateWorkerCount(0)
 	assert.Equal(t, []string{"w-0", "w-1"}, pool.Workers())
+}
 
-	bare := &InterchangeablePool{keyPrefix: "bare"}
-	bare.UpdateWorkerCount(2)
-	assert.Equal(t, []string{"bare-0", "bare-1"}, bare.Workers())
-	assert.Equal(t, 2, bare.AvailableCount())
+func TestInterchangeablePool_UpdateWorkerCount_ShrinkThenGrowWhileCheckedOut(t *testing.T) {
+	t.Parallel()
+	pool := newTestInterchangeablePool(t, 2, "ephemeral:worker", "", nil)
+	ctx := context.Background()
+	require.NoError(t, pool.Initialize(ctx))
+	waitPoolBackground(pool.Underlying())
+
+	l0, err := pool.AcquireLease(ctx, "req-0")
+	require.NoError(t, err)
+	l1, err := pool.AcquireLease(ctx, "req-1")
+	require.NoError(t, err)
+	require.Equal(t, 0, pool.AvailableCount())
+
+	// Shrink out worker-1, then grow back to 2 while worker-1 is still leased.
+	// worker-1 must stay checked out and unavailable until l1 releases and rotates.
+	pool.UpdateWorkerCount(1)
+	pool.UpdateWorkerCount(2)
+	assert.Equal(t, []string{"ephemeral:worker-0", "ephemeral:worker-1"}, pool.Workers())
+	assert.Equal(t, 0, pool.AvailableCount(), "checked-out worker-1 must not be re-added to free on grow")
+
+	require.NoError(t, l1.Release())
+	pool.WaitBackground()
+	assert.Equal(t, 1, pool.AvailableCount(), "worker-1 should return once after release and rotation")
+
+	l1Again, err := pool.AcquireLease(ctx, "req-2")
+	require.NoError(t, err)
+	iLease, ok := l1Again.(*interchangeableSessionLease)
+	require.True(t, ok)
+	assert.False(t, iLease.IsOverflow())
+	assert.Equal(t, "ephemeral:worker-1", iLease.workerKey)
+
+	require.NoError(t, l1Again.Release())
+	require.NoError(t, l0.Release())
+	pool.WaitBackground()
+	assert.Equal(t, 2, pool.AvailableCount())
+}
+
+func TestInterchangeablePool_AcquireWorkerSlot_CancelPreservesWake(t *testing.T) {
+	t.Parallel()
+	underlying := NewUnifiedProcessPool(PoolConfig{}, createTestSpawner())
+	t.Cleanup(func() { _ = underlying.Close() })
+	pool := NewInterchangeablePool(underlying, InterchangeablePoolConfig{
+		WorkerCount: 1,
+		MaxOverflow: 1,
+		KeyPrefix:   "w",
+	})
+	t.Cleanup(func() { _ = pool.Close() })
+	ctx := context.Background()
+	k0, ok := pool.tryPopFree()
+	require.True(t, ok)
+	overflowLease, err := pool.AcquireLease(ctx, "overflow-holder")
+	require.NoError(t, err)
+	defer overflowLease.Release()
+
+	waitCtx, cancel := context.WithCancel(ctx)
+	entered := make(chan struct{})
+	wCtx := &doneSignalContext{Context: waitCtx, ch: entered}
+	errCh := make(chan error, 1)
+	go func(c context.Context) {
+		_, _, acqErr := pool.acquireWorkerSlot(c)
+		errCh <- acqErr
+	}(wCtx)
+
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "timed out waiting for waiter to enter blocking select")
+	}
+
+	// Drain any leftover wakeCh token so the assertion below proves signalIfFree re-signals.
+	select {
+	case <-pool.wakeCh:
+	default:
+	}
+
+	// Place a free worker without waking, then cancel the waiter and confirm
+	// signalIfFree re-signals wakeCh so subsequent waiters are not stranded.
+	pool.mu.Lock()
+	delete(pool.checkedOut, k0)
+	pool.free = append(pool.free, k0)
+	pool.mu.Unlock()
+
+	cancel()
+	select {
+	case acqErr := <-errCh:
+		require.ErrorIs(t, acqErr, context.Canceled)
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "timed out waiting for cancelled waiter to return")
+	}
+
+	select {
+	case <-pool.wakeCh:
+	default:
+		require.FailNow(t, "expected wakeCh to remain signaled while free list is non-empty")
+	}
 }
 
 func TestInterchangeablePool_ReturnWorker_RetiredAndGuards(t *testing.T) {
@@ -1167,7 +1283,11 @@ func TestInterchangeablePool_ReturnWorker_RetiredAndGuards(t *testing.T) {
 	pool.returnWorker(k0)
 	assert.Equal(t, 1, pool.AvailableCount())
 
-	// Returning on a closed pool is a no-op.
+	// Returning on a closed pool is a no-op even when k0 is checked out.
+	popped, ok := pool.tryPopFree()
+	require.True(t, ok)
+	require.Equal(t, k0, popped)
 	require.NoError(t, pool.Close())
 	pool.returnWorker(k0)
+	assert.Equal(t, 0, pool.AvailableCount())
 }

@@ -3,8 +3,11 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -424,7 +427,7 @@ func TestExtractVoiceMCPServersAndFingerprints(t *testing.T) {
 func TestPoolReloadAdapter_ResizesEphemeralPool(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
+	growTests := []struct {
 		name           string
 		initialWorkers int
 		nextWorkers    int
@@ -442,21 +445,9 @@ func TestPoolReloadAdapter_ResizesEphemeralPool(t *testing.T) {
 			nextWorkers:    2,
 			wantWorkers:    []string{"ephemeral:worker-0", "ephemeral:worker-1"},
 		},
-		{
-			name:           "shrink from 3 to 1 on reload",
-			initialWorkers: 3,
-			nextWorkers:    1,
-			wantWorkers:    []string{"ephemeral:worker-0"},
-		},
-		{
-			name:           "shrink from 2 to 0 on reload",
-			initialWorkers: 2,
-			nextWorkers:    0,
-			wantWorkers:    []string{},
-		},
 	}
 
-	for _, tc := range tests {
+	for _, tc := range growTests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			subTmp := t.TempDir()
@@ -483,13 +474,11 @@ func TestPoolReloadAdapter_ResizesEphemeralPool(t *testing.T) {
 			adapter := poolReloadAdapter{appCfg: appCfg, ephemeral: bundle.ephemeralPool}
 			adapter.MarkDirty()
 
-			if len(tc.wantWorkers) > 0 {
-				require.Eventually(t, func() bool {
-					spawner.mu.Lock()
-					defer spawner.mu.Unlock()
-					return len(spawner.calls) >= len(tc.wantWorkers)
-				}, 5*time.Second, 10*time.Millisecond, "expected reloaded pool to prewarm %v", tc.wantWorkers)
-			}
+			require.Eventually(t, func() bool {
+				spawner.mu.Lock()
+				defer spawner.mu.Unlock()
+				return len(spawner.calls) >= len(tc.wantWorkers)
+			}, 5*time.Second, 10*time.Millisecond, "expected reloaded pool to prewarm %v", tc.wantWorkers)
 			require.NoError(t, bundle.ephemeralPool.Close())
 
 			spawner.mu.Lock()
@@ -501,4 +490,144 @@ func TestPoolReloadAdapter_ResizesEphemeralPool(t *testing.T) {
 			assert.ElementsMatch(t, tc.wantWorkers, gotIDs)
 		})
 	}
+}
+
+type gatedErrorSpawner struct {
+	mu          sync.Mutex
+	calls       []string
+	arrived     chan struct{}
+	release     chan struct{}
+	releaseOnce sync.Once
+}
+
+func (s *gatedErrorSpawner) Spawn(_ context.Context, cfg runner.DaemonConfig) (io.WriteCloser, io.ReadCloser, io.ReadCloser, runner.ProcessHandle, error) {
+	s.mu.Lock()
+	s.calls = append(s.calls, cfg.ThreadID)
+	s.mu.Unlock()
+	if s.arrived != nil {
+		s.arrived <- struct{}{}
+	}
+	if s.release != nil {
+		<-s.release
+	}
+	return nil, nil, nil, nil, errors.New("gated spawner stop")
+}
+
+func TestPoolReloadAdapter_ShrinksEphemeralPool(t *testing.T) {
+	t.Parallel()
+
+	t.Run("shrink from 2 to 0 routes acquire to on-demand", func(t *testing.T) {
+		t.Parallel()
+		subTmp := t.TempDir()
+		cur := &config.ConfigData{
+			Engine:           config.EngineAgy,
+			DataDir:          subTmp + "/data",
+			Model:            "gemini-3.6-flash-low",
+			LowEffortModel:   "gemini-3.8-flash-low",
+			EphemeralWorkers: 2,
+		}
+		appCfg := config.NewFromData(cur)
+		sessionMgr := session.New(subTmp+"/home", subTmp+"/data")
+		ambientResolver := ambient.NewResolver(appCfg)
+		spawner := &recordingSpawner{}
+
+		bundle := initializeAgentPools(appCfg, cur, Config{HealthPort: "4028", AgentName: "aerial"}, sessionMgr, spawner, ambientResolver)
+		require.NotNil(t, bundle.ephemeralPool)
+		t.Cleanup(func() { _ = bundle.ephemeralPool.Close() })
+
+		next := *cur
+		next.EphemeralWorkers = 0
+		appCfg.Update(&next)
+
+		adapter := poolReloadAdapter{appCfg: appCfg, ephemeral: bundle.ephemeralPool}
+		adapter.MarkDirty()
+
+		_, err := bundle.ephemeralPool.AcquireLease(context.Background(), "probe")
+		require.Error(t, err)
+		require.NoError(t, bundle.ephemeralPool.Close())
+
+		spawner.mu.Lock()
+		gotIDs := make([]string, 0, len(spawner.calls))
+		for _, call := range spawner.calls {
+			gotIDs = append(gotIDs, call.ThreadID)
+		}
+		spawner.mu.Unlock()
+		assert.Contains(t, gotIDs, "ephemeral:worker-ondemand-1")
+		assert.NotContains(t, gotIDs, "ephemeral:worker-0")
+		assert.NotContains(t, gotIDs, "ephemeral:worker-1")
+	})
+
+	t.Run("shrink from 3 to 1 overflows second concurrent acquire", func(t *testing.T) {
+		t.Parallel()
+		subTmp := t.TempDir()
+		cur := &config.ConfigData{
+			Engine:           config.EngineAgy,
+			DataDir:          subTmp + "/data",
+			Model:            "gemini-3.6-flash-low",
+			LowEffortModel:   "gemini-3.8-flash-low",
+			EphemeralWorkers: 3,
+		}
+		appCfg := config.NewFromData(cur)
+		sessionMgr := session.New(subTmp+"/home", subTmp+"/data")
+		ambientResolver := ambient.NewResolver(appCfg)
+		spawner := &gatedErrorSpawner{
+			arrived: make(chan struct{}, 4),
+			release: make(chan struct{}),
+		}
+		t.Cleanup(func() { spawner.releaseOnce.Do(func() { close(spawner.release) }) })
+
+		bundle := initializeAgentPools(appCfg, cur, Config{HealthPort: "4028", AgentName: "aerial"}, sessionMgr, spawner, ambientResolver)
+		require.NotNil(t, bundle.ephemeralPool)
+		t.Cleanup(func() { _ = bundle.ephemeralPool.Close() })
+
+		next := *cur
+		next.EphemeralWorkers = 1
+		appCfg.Update(&next)
+
+		adapter := poolReloadAdapter{appCfg: appCfg, ephemeral: bundle.ephemeralPool}
+		adapter.MarkDirty()
+
+		// Wait for MarkDirty's rewarm of worker-0 to block in Spawn, then issue two
+		// concurrent acquires: on a 1-worker pool probe-1 takes worker-0 (waiting on
+		// its target lock) and probe-2 overflows to ondemand-1; without resizing,
+		// probe-2 would take worker-1 instead.
+		select {
+		case <-spawner.arrived:
+		case <-time.After(5 * time.Second):
+			require.FailNow(t, "timed out waiting for worker-0 rewarm to start")
+		}
+
+		errCh := make(chan error, 2)
+		for _, target := range []string{"probe-1", "probe-2"} {
+			go func(tgt string) {
+				_, acqErr := bundle.ephemeralPool.AcquireLease(context.Background(), tgt)
+				errCh <- acqErr
+			}(target)
+		}
+		select {
+		case <-spawner.arrived:
+		case <-time.After(5 * time.Second):
+			require.FailNow(t, "timed out waiting for overflow acquire to reach spawner")
+		}
+
+		// Release all blocked spawns and wait for both acquires to return errors.
+		spawner.releaseOnce.Do(func() { close(spawner.release) })
+		for range 2 {
+			select {
+			case err := <-errCh:
+				require.Error(t, err)
+			case <-time.After(5 * time.Second):
+				require.FailNow(t, "timed out waiting for concurrent acquire to return")
+			}
+		}
+		require.NoError(t, bundle.ephemeralPool.Close())
+
+		spawner.mu.Lock()
+		gotIDs := append([]string(nil), spawner.calls...)
+		spawner.mu.Unlock()
+		assert.Contains(t, gotIDs, "ephemeral:worker-0")
+		assert.Contains(t, gotIDs, "ephemeral:worker-ondemand-1")
+		assert.NotContains(t, gotIDs, "ephemeral:worker-1")
+		assert.NotContains(t, gotIDs, "ephemeral:worker-2")
+	})
 }
