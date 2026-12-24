@@ -823,8 +823,13 @@ func TestFlow_NoPRTurnAction(t *testing.T) {
 		{"action launch turn resumes", act("running", 0), "running", "vanadis-c1-turn-1", NoPRActionResume},
 		{"action resume below cap resumes", act("running", 0), "running", "vanadis-c1-turn-1-resume-11", NoPRActionResume},
 		{"action last resume fails", act("running", 0), "running", "vanadis-c1-turn-1-resume-12", NoPRActionFailAction},
-		{"action repair pr opened resumes", act("pr_opened", 7), "running", "vanadis-c1-turn-1", NoPRActionResume},
-		{"action repair deploying resumes", act("deploying", 7), "running", "vanadis-c1-turn-1-resume-2", NoPRActionResume},
+		{"action repair pr opened deferred", act("pr_opened", 7), "running", "vanadis-c1-turn-1", NoPRActionNone},
+		{"action repair merged deferred", act("merged", 7), "running", "vanadis-c1-turn-1", NoPRActionNone},
+		{"action repair synced deferred", act("synced", 7), "running", "vanadis-c1-turn-1-resume-1", NoPRActionNone},
+		{"action repair deploying deferred", act("deploying", 7), "running", "vanadis-c1-turn-1-resume-2", NoPRActionNone},
+		{"action repair ci failed resumes", act("ci_failed", 7), "running", "vanadis-c1-turn-1", NoPRActionResume},
+		{"action repair conflict resumes", act("conflict", 7), "running", "vanadis-c1-turn-1-resume-1", NoPRActionResume},
+		{"action repair deployed resumes", act("deployed", 7), "running", "vanadis-c1-turn-1-resume-2", NoPRActionResume},
 		{"action repair deploy failed at cap fails", act("deploy_failed", 7), "running", "vanadis-c1-turn-1-resume-12", NoPRActionFailAction},
 		{"action pr status without pr ignored", act("pr_opened", 0), "running", "vanadis-c1-turn-1", NoPRActionNone},
 		{"completed action ignored", act("completed", 0), "running", "vanadis-c1-turn-1", NoPRActionNone},
@@ -1426,4 +1431,13 @@ func TestFlow_HandlePREventType_SynchronizeAutoMerge(t *testing.T) {
 	assert.NoError(t, err)
 	assert.True(t, patched)
 	assert.Contains(t, spy.resets, "c1:sha-new:")
+}
+
+func TestFlow_LookupBuildChunk_InvalidEffortFallback(t *testing.T) {
+	t.Parallel()
+	spy := &checkStatusSpyStore{chunks: []model.VanadisChunk{{ID: "c1", Effort: "invalid-effort"}}}
+	f := NewFlow(spy, nil)
+	_, chunk, err := f.LookupBuildChunk(context.Background(), "b1", "c1")
+	require.NoError(t, err)
+	assert.Equal(t, effortMedium, chunk.Effort)
 }
