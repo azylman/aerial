@@ -34,6 +34,40 @@ func TestRun_GracefulShutdown(t *testing.T) {
 	require.NoError(t, err)
 }
 
+type startupLegacySecretK8s struct {
+	server.K8sClient
+
+	onEnsure func(namespace, secretName string)
+}
+
+func (k *startupLegacySecretK8s) EnsureLegacyImagePullSecretIfReferenced(_ context.Context, namespace, secretName string) (bool, error) {
+	k.onEnsure(namespace, secretName)
+	return true, nil
+}
+
+func TestRun_EnsuresLegacyImagePullSecretOnStartup(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	var got [2]string
+	kc := &startupLegacySecretK8s{
+		onEnsure: func(namespace, secretName string) {
+			got = [2]string{namespace, secretName}
+			cancel()
+		},
+	}
+	env := map[string]string{
+		"PORT": "127.0.0.1:0",
+	}
+	err := run(ctx, func(k string) string { return env[k] }, fstest.MapFS{
+		"index.html": {Data: []byte("<html>ok</html>")},
+	}, func() (server.K8sClient, error) { return kc, nil })
+	require.NoError(t, err)
+	assert.Equal(t, [2]string{"default", "ghcr-creds"}, got)
+}
+
 func TestRun_InvalidAddr(t *testing.T) {
 	t.Parallel()
 

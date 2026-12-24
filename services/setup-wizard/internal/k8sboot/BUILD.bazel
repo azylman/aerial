@@ -5,6 +5,7 @@ go_library(
     name = "k8sboot",
     srcs = [
         "k8sboot.go",
+        "legacy_pull_secret.go",
         "restate_restart.go",
         "tailscale_funnel.go",
     ],
@@ -22,6 +23,7 @@ go_test(
         "flux_github_app_test.go",
         "google_mcp_test.go",
         "k8sboot_test.go",
+        "legacy_pull_secret_test.go",
         "prepull_test.go",
         "restate_restart_test.go",
         "tailscale_funnel_test.go",

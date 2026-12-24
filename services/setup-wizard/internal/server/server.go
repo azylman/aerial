@@ -108,6 +108,7 @@ type K8sClient interface {
 	RestartRestateDeployment(ctx context.Context, namespace, name string) error
 	ReconcileFluxGitRepository(ctx context.Context, name string) error
 	PrepullImage(ctx context.Context, jobName, image string) error
+	EnsureLegacyImagePullSecretIfReferenced(ctx context.Context, namespace, secretName string) (bool, error)
 }
 
 // DiscordClient verifies Discord bot tokens and resolves channel metadata.
