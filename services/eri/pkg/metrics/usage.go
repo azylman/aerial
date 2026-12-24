@@ -461,6 +461,10 @@ func museAllowanceMissingError(resp museUsageResponse) error {
 	return oops.In(errDomain).New(msg)
 }
 
+// museReasonServerSentNoUsage is emitted by `muse usage --json` before the
+// first request in a fresh quota window, when no allowance object exists yet.
+const museReasonServerSentNoUsage = "server_sent_no_usage"
+
 // MuseUsageToGroups maps a `muse usage --json` payload onto the shared QuotaGroup contract.
 // Buckets are ordered weekly first, then the rolling window, matching the other engines.
 func MuseUsageToGroups(raw []byte) ([]QuotaGroup, error) {
@@ -469,6 +473,15 @@ func MuseUsageToGroups(raw []byte) ([]QuotaGroup, error) {
 		return nil, err
 	}
 	if resp.Allowance == nil {
+		if resp.Reason != nil && strings.EqualFold(strings.TrimSpace(*resp.Reason), museReasonServerSentNoUsage) {
+			return []QuotaGroup{{
+				Name: "Muse",
+				Buckets: []QuotaBucket{
+					{ID: "muse-seven-day", Window: windowWeekly, ResetTime: "", RemainingFraction: 1},
+					{ID: "muse-five-hour", Window: "5h", ResetTime: "", RemainingFraction: 1},
+				},
+			}}, nil
+		}
 		return nil, museAllowanceMissingError(resp)
 	}
 	windows := []struct {
