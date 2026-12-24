@@ -175,6 +175,7 @@ spec:
                 values:
                   - eri
                   - eri-restate
+                  - agentgateway
                   - synapse
                   - gatus
                   - coverage-ingest

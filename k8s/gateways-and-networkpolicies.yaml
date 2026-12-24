@@ -606,6 +606,7 @@ spec:
                 values:
                   - eri
                   - eri-restate
+                  - agentgateway
                   - console
                   - prospera
                   - gatus
@@ -635,6 +636,7 @@ spec:
                 values:
                   - eri
                   - eri-restate
+                  - agentgateway
                   - vmsingle
                   - gatus
       ports:
@@ -661,6 +663,7 @@ spec:
                 values:
                   - eri
                   - eri-restate
+                  - agentgateway
                   - vmsingle
                   - gatus
       ports:
@@ -687,6 +690,7 @@ spec:
                 values:
                   - eri
                   - eri-restate
+                  - agentgateway
                   - synapse
                   - haro
                   - vanadis-restate
@@ -732,6 +736,7 @@ spec:
                 values:
                   - eri
                   - eri-restate
+                  - agentgateway
                   - synapse
                   - coven
                   - console
@@ -910,6 +915,9 @@ spec:
         - podSelector:
             matchLabels:
               aerial.io/egress-proxy-client: "true"
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: agentgateway
       ports:
         - port: 4029
           protocol: TCP
@@ -956,6 +964,9 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: egress-proxy
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: agentgateway
       ports:
         - port: 8080
           protocol: TCP
