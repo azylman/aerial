@@ -1,0 +1,153 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: HelmRepository
+metadata:
+  name: hindsight
+  namespace: flux-system
+spec:
+  interval: 1h
+  type: oci
+  url: oci://images.hindsight.ai/charts
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hindsight-values-base
+  namespace: default
+  annotations:
+    kustomize.toolkit.fluxcd.io/substitute: disabled
+data:
+  values.yaml: |
+    postgresql:
+      enabled: false
+      external:
+        host: postgres.default.svc.cluster.local
+        port: 5432
+        database: hindsight
+        username: aerial
+        existingSecret: postgres-aerial-role
+        existingSecretPasswordKey: password
+    api:
+      env:
+        HINDSIGHT_API_LLM_PROVIDER: openai
+        HINDSIGHT_API_LLM_BASE_URL: http://eri.aerial/internal/v1
+        HINDSIGHT_API_LLM_MODEL: default
+        HINDSIGHT_API_LLM_API_KEY: eri-internal
+        HINDSIGHT_API_LLM_MAX_CONCURRENT: "4"
+        HINDSIGHT_API_RETAIN_LLM_MAX_CONCURRENT: "2"
+        HINDSIGHT_API_CONSOLIDATION_LLM_MAX_CONCURRENT: "2"
+        HINDSIGHT_API_CONSOLIDATION_LLM_BATCH_SIZE: "20"
+        HINDSIGHT_API_CONSOLIDATION_LLM_PARALLELISM: "2"
+        HINDSIGHT_API_CONSOLIDATION_LLM_TIMEOUT: "180"
+        HINDSIGHT_API_EMBEDDINGS_PROVIDER: tei
+        HINDSIGHT_API_EMBEDDINGS_TEI_URL: http://embeddings.default.svc.cluster.local:8080
+        HINDSIGHT_API_RERANKER_PROVIDER: flashrank
+        HINDSIGHT_API_RERANKER_FLASHRANK_MODEL: ms-marco-TinyBERT-L-2-v2
+        HINDSIGHT_API_RERANKER_MAX_CANDIDATES: "64"
+        HINDSIGHT_API_WORKER_ID: hindsight-api-1
+        HINDSIGHT_API_DEFAULT_OBSERVATION_SCOPES: "shared"
+        HINDSIGHT_API_RETAIN_MISSION: "Focus on durable facts about people, relationships, household/family details, preferences, routines, hardware/system architecture decisions, bug root causes, non-obvious gotchas, verified fixes, and lessons learned. Ignore transient CI/PR/build status updates, ephemeral operational tweaks (temporary batch sizes, retry counts, pod restarts), and routine acknowledgment chatter."
+        HINDSIGHT_API_OBSERVATIONS_MISSION: "Synthesize durable, high-level beliefs about people, relationships, household/family details, preferences, routines, ongoing projects, architectural decisions, design constraints, and incident root causes or lessons learned. Skip code-level file paths, symbol/function/column/flag names, and test assertions; point-in-time metrics, benchmarks, LoC counts, and measurements; PR/issue/ticket/thread IDs, IP/port coordinates, and temporary device or debug states; proposed or in-flight plans, rollout phases/chunks, approval/shipping/verification receipts, and superseded before/after diffs; peer-bot internal mechanics and third-party side-project trivia; and routine CI/build/standup chatter."
+      resources:
+        limits:
+          memory: 2Gi
+        requests:
+          memory: 512Mi
+      startupProbe:
+        httpGet:
+          path: /health/live
+          port: 8888
+        periodSeconds: 10
+        failureThreshold: 30
+    controlPlane:
+      enabled: true
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: hindsight
+  namespace: default
+spec:
+  releaseName: hindsight
+  interval: 30m
+  targetNamespace: default
+  chart:
+    spec:
+      chart: hindsight
+      version: "1.4.1"
+      sourceRef:
+        kind: HelmRepository
+        name: hindsight
+        namespace: flux-system
+  valuesFrom:
+    - kind: ConfigMap
+      name: hindsight-values-base
+      valuesKey: values.yaml
+    - kind: ConfigMap
+      name: hindsight-values-override
+      valuesKey: values.yaml
+      optional: true
+---
+# Restricts hindsight-api ingress (port 8888) to authorized internal callers,
+# control plane, gateway, and observability probes.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: hindsight-api-ingress-netpol
+  namespace: default
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: hindsight
+      app.kubernetes.io/instance: hindsight
+      app.kubernetes.io/component: api
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - eri
+                  - eri-restate
+                  - coven
+                  - gatus
+                  - vmsingle
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: hindsight
+              app.kubernetes.io/instance: hindsight
+              app.kubernetes.io/component: control-plane
+        - podSelector:
+            matchLabels:
+              gateway.networking.k8s.io/gateway-name: lan-gateway
+      ports:
+        - port: 8888
+          protocol: TCP
+---
+# Restricts hindsight-control-plane ingress (port 3000) to lan-gateway and health probes.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: hindsight-control-plane-ingress-netpol
+  namespace: default
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: hindsight
+      app.kubernetes.io/instance: hindsight
+      app.kubernetes.io/component: control-plane
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              gateway.networking.k8s.io/gateway-name: lan-gateway
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: gatus
+      ports:
+        - port: 3000
+          protocol: TCP

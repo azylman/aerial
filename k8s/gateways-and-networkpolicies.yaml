@@ -541,6 +541,15 @@ spec:
       ports:
         - port: 8080
           protocol: TCP
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: hindsight
+              app.kubernetes.io/instance: hindsight
+              app.kubernetes.io/component: api
+      ports:
+        - port: 8080
+          protocol: TCP
   podSelector:
     matchLabels:
       app.kubernetes.io/name: eri
@@ -1009,6 +1018,15 @@ spec:
                   - docket-mcp
                   - vmsingle
                   - gatus
+      ports:
+        - port: 8080
+          protocol: TCP
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: hindsight
+              app.kubernetes.io/instance: hindsight
+              app.kubernetes.io/component: api
       ports:
         - port: 8080
           protocol: TCP

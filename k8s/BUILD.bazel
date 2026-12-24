@@ -9,6 +9,7 @@ go_test(
     name = "manifests_test",
     srcs = [
         "google_oauth_funnel_test.go",
+        "hindsight_test.go",
         "manifests_test.go",
         "wizard_nats_test.go",
     ],
