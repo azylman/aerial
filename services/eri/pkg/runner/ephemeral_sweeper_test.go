@@ -139,8 +139,24 @@ func TestUnifiedProcessPool_GeminiHomeDirAndActiveSessionIDs(t *testing.T) {
 	assert.Equal(t, home, pool.GeminiHomeDir())
 	assert.Empty(t, pool.ActiveSessionIDs())
 
-	liveDaemon := &StreamingDaemon{sessionID: "sess-live", state: StateReady}
-	closedDaemon := &StreamingDaemon{sessionID: "sess-closed", state: StateClosed}
+	liveDaemon := &StreamingDaemon{
+		sessionID: "sess-live",
+		state:     StateReady,
+		inflight: []*TurnContext{
+			{
+				pendingAgySubagents:    []pendingAgySubagent{{conversationID: "agy-child-1"}},
+				museChildParentID:      map[string]string{"muse-child-parent": "item-1"},
+				museSubscribedChildren: map[string]bool{"muse-child-sub": true},
+				museItemChildSession:   map[string]string{"item-2": "muse-child-item"},
+			},
+			nil,
+		},
+	}
+	closedDaemon := &StreamingDaemon{
+		sessionID: "sess-closed",
+		state:     StateClosed,
+		inflight:  []*TurnContext{{pendingAgySubagents: []pendingAgySubagent{{conversationID: "closed-child"}}}},
+	}
 	pool.mu.Lock()
 	pool.daemons["w-0"] = liveDaemon
 	pool.daemons["w-1"] = closedDaemon
@@ -148,7 +164,47 @@ func TestUnifiedProcessPool_GeminiHomeDirAndActiveSessionIDs(t *testing.T) {
 	pool.mu.Unlock()
 
 	ids := pool.ActiveSessionIDs()
-	assert.Equal(t, map[string]struct{}{"sess-live": {}}, ids)
+	assert.Equal(t, map[string]struct{}{
+		"sess-live":         {},
+		"agy-child-1":       {},
+		"muse-child-parent": {},
+		"muse-child-sub":    {},
+		"muse-child-item":   {},
+	}, ids)
+}
+
+func TestSweepEphemeralRuntimeHome_PreservesAgedBrainDirWithRecentNestedTranscript(t *testing.T) {
+	t.Parallel()
+
+	home := t.TempDir()
+	now := time.Now()
+	ttl := 2 * time.Minute
+	oldTime := now.Add(-10 * time.Minute)
+	brainDir := filepath.Join(home, ".gemini", "antigravity-cli", "brain")
+
+	childBrain := filepath.Join(brainDir, "child-active-transcript")
+	childLogsDir := filepath.Join(childBrain, ".system_generated", "logs")
+	childTranscript := filepath.Join(childLogsDir, "transcript.jsonl")
+	createAgedFile(t, childTranscript, 10*time.Second, now)
+	require.NoError(t, os.Chtimes(childLogsDir, oldTime, oldTime))
+	require.NoError(t, os.Chtimes(filepath.Join(childBrain, ".system_generated"), oldTime, oldTime))
+	require.NoError(t, os.Chtimes(childBrain, oldTime, oldTime))
+
+	finishedBrain := filepath.Join(brainDir, "finished-session")
+	finishedTranscript := filepath.Join(finishedBrain, ".system_generated", "logs", "transcript.jsonl")
+	createAgedFile(t, finishedTranscript, 10*time.Minute, now)
+	require.NoError(t, os.Chtimes(filepath.Dir(finishedTranscript), oldTime, oldTime))
+	require.NoError(t, os.Chtimes(filepath.Join(finishedBrain, ".system_generated"), oldTime, oldTime))
+	require.NoError(t, os.Chtimes(finishedBrain, oldTime, oldTime))
+
+	removed := sweepEphemeralRuntimeHome(home, ttl, now, map[string]struct{}{"parent-live": {}})
+	assert.Equal(t, 1, removed)
+
+	_, err := os.Stat(childTranscript)
+	assert.NoError(t, err, "expected brain dir with recent nested transcript to survive")
+
+	_, err = os.Stat(finishedBrain)
+	assert.True(t, os.IsNotExist(err), "expected finished unrelated brain dir to be removed")
 }
 
 func TestInterchangeablePool_InitializeSweepsExpiredArtifactsAndStopsCleanly(t *testing.T) {

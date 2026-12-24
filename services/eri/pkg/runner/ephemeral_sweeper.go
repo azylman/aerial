@@ -10,9 +10,9 @@ import (
 
 const (
 	// DefaultEphemeralSweepInterval is the default interval between TTL sweeps of ephemeral runtime state.
-	DefaultEphemeralSweepInterval = 15 * time.Minute
+	DefaultEphemeralSweepInterval = 1 * time.Minute
 	// DefaultEphemeralSweepTTL is the default age threshold after which inactive ephemeral session artifacts are pruned.
-	DefaultEphemeralSweepTTL = 1 * time.Hour
+	DefaultEphemeralSweepTTL = 2 * time.Minute
 )
 
 var (
@@ -62,6 +62,27 @@ func matchesActiveSession(name string, activeIDs map[string]struct{}) bool {
 	return false
 }
 
+func dirHasRecentEntry(dir string, ttl time.Duration, now time.Time) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		fullPath := filepath.Join(dir, entry.Name())
+		info, err := os.Lstat(fullPath)
+		if err != nil || info.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		if now.Sub(info.ModTime()) < ttl {
+			return true
+		}
+		if info.IsDir() && dirHasRecentEntry(fullPath, ttl, now) {
+			return true
+		}
+	}
+	return false
+}
+
 func sweepFlatSessionDir(dir string, ttl time.Duration, now time.Time, activeIDs map[string]struct{}) int {
 	if !isRealDir(dir) {
 		return 0
@@ -85,6 +106,9 @@ func sweepFlatSessionDir(dir string, ttl time.Duration, now time.Time, activeIDs
 			continue
 		}
 		if info.IsDir() {
+			if dirHasRecentEntry(fullPath, ttl, now) {
+				continue
+			}
 			if err := os.RemoveAll(fullPath); err == nil {
 				removed++
 			}
@@ -195,21 +219,57 @@ func (p *UnifiedProcessPool) GeminiHomeDir() string {
 	return strings.TrimSpace(p.cfg.GeminiHomeDir)
 }
 
-// ActiveSessionIDs returns the set of non-empty CLI session IDs currently owned by live daemons.
+func addTrimmedSessionID(ids map[string]struct{}, raw string) {
+	if id := strings.TrimSpace(raw); id != "" {
+		ids[id] = struct{}{}
+	}
+}
+
+func (d *StreamingDaemon) appendActiveSessionIDs(ids map[string]struct{}) {
+	if d == nil || d.State() == StateClosed {
+		return
+	}
+	addTrimmedSessionID(ids, d.SessionID())
+
+	d.inflightMu.Lock()
+	defer d.inflightMu.Unlock()
+	for _, turn := range d.inflight {
+		if turn == nil {
+			continue
+		}
+		for _, sub := range turn.pendingAgySubagents {
+			addTrimmedSessionID(ids, sub.conversationID)
+		}
+		for childID := range turn.museChildParentID {
+			addTrimmedSessionID(ids, childID)
+		}
+		for childID := range turn.museSubscribedChildren {
+			addTrimmedSessionID(ids, childID)
+		}
+		for _, childID := range turn.museItemChildSession {
+			addTrimmedSessionID(ids, childID)
+		}
+	}
+}
+
+// ActiveSessionIDs returns the set of non-empty CLI session IDs and tracked in-flight
+// child/subagent session IDs currently owned by live daemons.
 func (p *UnifiedProcessPool) ActiveSessionIDs() map[string]struct{} {
 	if p == nil {
 		return nil
 	}
 	p.mu.RLock()
-	defer p.mu.RUnlock()
-	ids := make(map[string]struct{}, len(p.daemons))
+	daemons := make([]*StreamingDaemon, 0, len(p.daemons))
 	for _, d := range p.daemons {
-		if d == nil || d.State() == StateClosed {
-			continue
+		if d != nil {
+			daemons = append(daemons, d)
 		}
-		if id := strings.TrimSpace(d.SessionID()); id != "" {
-			ids[id] = struct{}{}
-		}
+	}
+	p.mu.RUnlock()
+
+	ids := make(map[string]struct{}, len(daemons))
+	for _, d := range daemons {
+		d.appendActiveSessionIDs(ids)
 	}
 	return ids
 }
