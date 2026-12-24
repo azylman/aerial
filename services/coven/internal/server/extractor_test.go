@@ -1083,6 +1083,86 @@ func TestFactExtractionPromptIncludesAgentKind(t *testing.T) {
 	assert.Contains(t, FactExtractionPrompt, "operates")
 }
 
+func TestParseFactsJSON_Hardened(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		raw       string
+		wantErr   bool
+		wantFacts []ExtractedFactItem
+	}{
+		{
+			name:      "fenced payload preferred over unfenced prose example",
+			raw:       "Ignore {\"facts\":[]} in prose.\n```json\n{\"facts\":[{\"fact_text\":\"User prefers oolong tea.\"}]}\n```",
+			wantFacts: []ExtractedFactItem{{FactText: "User prefers oolong tea."}},
+		},
+		{
+			name:    "invalid fenced block falls back and returns error",
+			raw:     "Bad example:\n```\n{not json}\n```\nNo valid payload follows.",
+			wantErr: true,
+		},
+		{
+			name:      "stray brace before raw json object ignored",
+			raw:       "Response from {model} had one fact: {\"facts\":[{\"fact_text\":\"User likes espresso.\"}]}",
+			wantFacts: []ExtractedFactItem{{FactText: "User likes espresso."}},
+		},
+		{
+			name:      "unrelated valid json before schema json skipped",
+			raw:       "Meta: {\"model\":\"test\"} Payload: {\"facts\":[{\"fact_text\":\"User bikes daily.\"}]}",
+			wantFacts: []ExtractedFactItem{{FactText: "User bikes daily."}},
+		},
+		{
+			name:      "literal empty object decodes cleanly",
+			raw:       "{}",
+			wantFacts: nil,
+		},
+		{
+			name:      "braces and escaped quotes inside json string preserved",
+			raw:       `{"facts":[{"fact_text":"Template uses {model} and \"quoted\" } braces"}]}`,
+			wantFacts: []ExtractedFactItem{{FactText: `Template uses {model} and "quoted" } braces`}},
+		},
+		{
+			name:    "unrelated json without schema fields rejected",
+			raw:     "Meta: {\"model\":\"test\"}",
+			wantErr: true,
+		},
+		{
+			name:    "trailing comma payload rejected",
+			raw:     `{"facts":[{"fact_text":"a"},]}`,
+			wantErr: true,
+		},
+		{
+			name:    "truncated payload rejected",
+			raw:     `{"facts":[{"fact_text":"a"}`,
+			wantErr: true,
+		},
+		{
+			name:    "type mismatch payload rejected",
+			raw:     `{"reinforced_ids":["42"],"facts":[{"fact_text":"a"}]}`,
+			wantErr: true,
+		},
+		{
+			name:    "truncated payload with complete entity object rejected",
+			raw:     `{"entity_updates":[{"canonical_name":"Alex","facts":["Likes tea"]}],"facts":[`,
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			payload, err := parseFactsJSON(tc.raw)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, payload)
+			assert.Equal(t, tc.wantFacts, payload.Facts)
+		})
+	}
+}
+
 func TestExtractedFactItem_UnmarshalJSON(t *testing.T) {
 	t.Parallel()
 
