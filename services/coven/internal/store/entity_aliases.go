@@ -93,7 +93,7 @@ func (s *SQLStore) upsertEntityAliases(ctx context.Context, nameToID map[string]
 	return nil
 }
 
-func (s *SQLStore) matchEntityAliases(ctx context.Context, textLower string, byID map[int64]*MatchedEntity, matchedSet map[int64]struct{}, excludeSet map[string]struct{}) error {
+func (s *SQLStore) matchEntityAliases(ctx context.Context, textLower string, byID map[int64]*MatchedEntity, allNames map[int64]string, matchedSet map[int64]struct{}, excludeSet map[string]struct{}, matchedAliases map[string]string) error {
 	excludedIDs := make(map[int64]struct{})
 	err := s.queryEachRow(ctx, "entity aliases", `SELECT entity_id, alias FROM entity_aliases`, func(rows *sql.Rows) error {
 		var entityID int64
@@ -101,11 +101,18 @@ func (s *SQLStore) matchEntityAliases(ctx context.Context, textLower string, byI
 		if err := rows.Scan(&entityID, &alias); err != nil {
 			return err
 		}
-		if _, exists := byID[entityID]; !exists {
+		canonical, known := allNames[entityID]
+		if !known {
 			return nil
 		}
 		aliasLower := strings.ToLower(strings.TrimSpace(alias))
 		if containsWordBoundary(textLower, aliasLower) {
+			if !strings.EqualFold(aliasLower, strings.TrimSpace(canonical)) {
+				matchedAliases[aliasLower] = canonical
+			}
+			if _, exists := byID[entityID]; !exists {
+				return nil
+			}
 			if _, excluded := excludeSet[aliasLower]; excluded {
 				excludedIDs[entityID] = struct{}{}
 				return nil

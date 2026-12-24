@@ -83,6 +83,8 @@ type MatchEntitiesOutput struct {
 	Context       string                `json:"context"`
 	MemoryContext string                `json:"memory_context,omitempty"`
 	MemoryCount   int                   `json:"memory_count,omitempty"`
+	// MatchedAliases maps lowercase matched alias -> entity canonical_name (omitted when empty).
+	MatchedAliases map[string]string `json:"matched_aliases,omitempty"`
 }
 
 // MemoryEntitiesArgs defines inputs for the memory_entities MCP tool.
@@ -441,7 +443,7 @@ func (h *ToolHandler) MatchEntities(ctx context.Context, text string, includeMem
 			return h.embedQueryWithFallback(embedCtx, trimmed, "entities_match")
 		}
 	}
-	entities, err := h.store.MatchEntitiesInTextWithEmbedding(ctx, text, excludeEntities, embedFn)
+	entities, matchedAliases, err := h.store.MatchEntitiesWithAliases(ctx, text, excludeEntities, embedFn)
 	if err != nil {
 		return MatchEntitiesOutput{Entities: []store.MatchedEntity{}}, oops.In(errDomain).Wrapf(err, "failed to match entities")
 	}
@@ -451,6 +453,9 @@ func (h *ToolHandler) MatchEntities(ctx context.Context, text string, includeMem
 	out := MatchEntitiesOutput{
 		Entities: entities,
 		Context:  store.FormatRelationshipContext(entities),
+	}
+	if len(matchedAliases) > 0 {
+		out.MatchedAliases = matchedAliases
 	}
 	if retrieveMemory {
 		candidates, memErr := h.store.SearchCandidateFacts(ctx, emb, memoryQuery, matchMemoryCandLimit, matchMemoryMinScore)
