@@ -728,7 +728,7 @@ func TestDesktopService_ApplyClusterUpdates_DistinguishesResumeReadError(t *test
 		{
 			name:        "read_error_omits_manual_command",
 			resumeErr:   errors.Join(vm.ErrCoreSuspendStateRead, errors.New("api unreachable")),
-			wantContain: "Warning: could not check Flux aerial-core suspension state",
+			wantContain: "Warning: could not check Flux aerial-core/aerial-config suspension state",
 			wantOmit:    vm.ManualResumeCoreCmd,
 		},
 		{

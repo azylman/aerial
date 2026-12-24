@@ -149,20 +149,24 @@ type LegacyWizardBootstrapper interface {
 	BootstrapLegacySetupWizard(ctx context.Context) error
 }
 
-// CoreReconcileResumeTimeout bounds deferred Flux aerial-core resume cleanup attempts so
-// a hung VM shell command cannot block CLI shutdown or GUI completion indefinitely.
+// CoreReconcileResumeTimeout bounds deferred Flux aerial-core/aerial-config resume cleanup
+// attempts so a hung VM shell command cannot block CLI shutdown or GUI completion indefinitely.
 const CoreReconcileResumeTimeout = 30 * time.Second
 
 // ManualResumeCoreCmd is the manual recovery command for a stuck legacy bootstrap suspension.
-const ManualResumeCoreCmd = `kubectl -n flux-system patch kustomization aerial-core --type=merge -p '{"spec":{"suspend":false},"metadata":{"annotations":{"aerial.dev/legacy-bootstrap-suspend":null}}}'`
+// It resumes aerial-core then aerial-config only when carrying the legacy bootstrap annotation,
+// preserving operator-initiated suspensions while surfacing read/patch errors and continuing
+// across both resources.
+const ManualResumeCoreCmd = `(rc=0; for k in aerial-core aerial-config; do ann=$(kubectl -n flux-system get kustomization "$k" --ignore-not-found -o jsonpath='{.metadata.annotations.aerial\.dev/legacy-bootstrap-suspend}') || { rc=1; continue; }; if [ "$ann" = "true" ]; then kubectl -n flux-system patch kustomization "$k" --type=merge -p '{"spec":{"suspend":false},"metadata":{"annotations":{"aerial.dev/legacy-bootstrap-suspend":null}}}' || rc=1; fi; done; exit "$rc")`
 
-// ErrCoreSuspendStateRead reports that Flux aerial-core suspension state could not be read,
-// distinguishing a read failure from a failed resume patch of a confirmed marked suspension.
-var ErrCoreSuspendStateRead = errors.New("read Flux aerial-core suspension state")
+// ErrCoreSuspendStateRead reports that Flux aerial-core/aerial-config suspension state could not
+// be read, distinguishing a pure read failure from a failed resume patch of a confirmed marked
+// suspension.
+var ErrCoreSuspendStateRead = errors.New("read Flux reconciliation suspension state")
 
 // CoreReconcileResumer is an optional interface implemented by VMDriver backends that suspend
-// Flux reconciliation of aerial-core during BootstrapLegacySetupWizard so Flux cannot revert
-// the bootstrapped setup-wizard image before the core-pin update request completes.
+// Flux reconciliation of aerial-config and aerial-core during BootstrapLegacySetupWizard so Flux
+// cannot revert the bootstrapped setup-wizard image before the core-pin update request completes.
 type CoreReconcileResumer interface {
 	ResumeCoreReconciliation(ctx context.Context) error
 }

@@ -1081,14 +1081,14 @@ func (c *CLI) resumeCoreReconciliation(ctx context.Context, driver vm.VMDriver) 
 	if errors.Is(lastErr, vm.ErrCoreSuspendStateRead) {
 		_, _ = fmt.Fprintf(
 			c.stderr,
-			"Warning: could not check Flux aerial-core suspension state: %v\n",
+			"Warning: could not check Flux aerial-core/aerial-config suspension state: %v\n",
 			lastErr,
 		)
 		return
 	}
 	_, _ = fmt.Fprintf(
 		c.stderr,
-		"Warning: failed to resume Flux aerial-core reconciliation: %v\nTo recover manually, run inside the VM: %s\n",
+		"Warning: failed to resume Flux aerial-core/aerial-config reconciliation: %v\nTo recover manually, run inside the VM: %s\n",
 		lastErr,
 		vm.ManualResumeCoreCmd,
 	)

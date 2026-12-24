@@ -297,12 +297,12 @@ func (s *DesktopService) resumeCoreReconciliation(ctx context.Context) {
 		backoff *= 2
 	}
 	if errors.Is(lastErr, vm.ErrCoreSuspendStateRead) {
-		slog.Warn("could not check Flux aerial-core suspension state", "error", lastErr)
-		s.appendActivityLog("updates", fmt.Sprintf("Warning: could not check Flux aerial-core suspension state: %v", lastErr))
+		slog.Warn("could not check Flux aerial-core/aerial-config suspension state", "error", lastErr)
+		s.appendActivityLog("updates", fmt.Sprintf("Warning: could not check Flux aerial-core/aerial-config suspension state: %v", lastErr))
 		return
 	}
-	slog.Warn("failed to resume Flux aerial-core reconciliation", "error", lastErr, "recovery_command", vm.ManualResumeCoreCmd)
-	s.appendActivityLog("updates", fmt.Sprintf("Warning: failed to resume Flux aerial-core reconciliation: %v (run inside VM: %s)", lastErr, vm.ManualResumeCoreCmd))
+	slog.Warn("failed to resume Flux aerial-core/aerial-config reconciliation", "error", lastErr, "recovery_command", vm.ManualResumeCoreCmd)
+	s.appendActivityLog("updates", fmt.Sprintf("Warning: failed to resume Flux aerial-core/aerial-config reconciliation: %v (run inside VM: %s)", lastErr, vm.ManualResumeCoreCmd))
 }
 
 // ApplyClusterUpdates sequentially applies available VM Runtime and Aerial Core updates.
