@@ -420,3 +420,85 @@ func TestExtractVoiceMCPServersAndFingerprints(t *testing.T) {
 	cliFP := cliVoiceFingerprint("agy", "gemini-3.8-flash-low", "/data/runtimes/voice", []string{"kiosk-1", "kiosk-2"})
 	assert.Equal(t, "cli|engine=agy|model=gemini-3.8-flash-low|home=/data/runtimes/voice|prewarmed=kiosk-1,kiosk-2", cliFP)
 }
+
+func TestPoolReloadAdapter_ResizesEphemeralPool(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		initialWorkers int
+		nextWorkers    int
+		wantWorkers    []string
+	}{
+		{
+			name:           "grow from 1 to 3 on reload",
+			initialWorkers: 1,
+			nextWorkers:    3,
+			wantWorkers:    []string{"ephemeral:worker-0", "ephemeral:worker-1", "ephemeral:worker-2"},
+		},
+		{
+			name:           "grow from 0 to 2 on reload",
+			initialWorkers: 0,
+			nextWorkers:    2,
+			wantWorkers:    []string{"ephemeral:worker-0", "ephemeral:worker-1"},
+		},
+		{
+			name:           "shrink from 3 to 1 on reload",
+			initialWorkers: 3,
+			nextWorkers:    1,
+			wantWorkers:    []string{"ephemeral:worker-0"},
+		},
+		{
+			name:           "shrink from 2 to 0 on reload",
+			initialWorkers: 2,
+			nextWorkers:    0,
+			wantWorkers:    []string{},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			subTmp := t.TempDir()
+			cur := &config.ConfigData{
+				Engine:           config.EngineAgy,
+				DataDir:          subTmp + "/data",
+				Model:            "gemini-3.6-flash-low",
+				LowEffortModel:   "gemini-3.8-flash-low",
+				EphemeralWorkers: tc.initialWorkers,
+			}
+			appCfg := config.NewFromData(cur)
+			sessionMgr := session.New(subTmp+"/home", subTmp+"/data")
+			ambientResolver := ambient.NewResolver(appCfg)
+			spawner := &recordingSpawner{}
+
+			bundle := initializeAgentPools(appCfg, cur, Config{HealthPort: "4028", AgentName: "aerial"}, sessionMgr, spawner, ambientResolver)
+			require.NotNil(t, bundle.ephemeralPool)
+			t.Cleanup(func() { _ = bundle.ephemeralPool.Close() })
+
+			next := *cur
+			next.EphemeralWorkers = tc.nextWorkers
+			appCfg.Update(&next)
+
+			adapter := poolReloadAdapter{appCfg: appCfg, ephemeral: bundle.ephemeralPool}
+			adapter.MarkDirty()
+
+			if len(tc.wantWorkers) > 0 {
+				require.Eventually(t, func() bool {
+					spawner.mu.Lock()
+					defer spawner.mu.Unlock()
+					return len(spawner.calls) >= len(tc.wantWorkers)
+				}, 5*time.Second, 10*time.Millisecond, "expected reloaded pool to prewarm %v", tc.wantWorkers)
+			}
+			require.NoError(t, bundle.ephemeralPool.Close())
+
+			spawner.mu.Lock()
+			gotIDs := make([]string, 0, len(spawner.calls))
+			for _, call := range spawner.calls {
+				gotIDs = append(gotIDs, call.ThreadID)
+			}
+			spawner.mu.Unlock()
+			assert.ElementsMatch(t, tc.wantWorkers, gotIDs)
+		})
+	}
+}
