@@ -212,8 +212,8 @@ Requirements:
 6. Proactive Preferences ("proactive_preferences"):
    Extract behavioral or proactive adjustments (repeated user corrections, noisy alerts, timing/cadence preferences) into "proactive_preferences" with scope (default "global"), rule_text, and action ("upsert" or "deactivate") ONLY when clearly supported by conversation friction or explicit feedback. If none apply, set "proactive_preferences": [].
 7. If retrieved memory facts with [id:N] directly informed the assistant's response or tool calls in this turn, include their integer IDs in "reinforced_ids". If none were used, set "reinforced_ids": [].
-8. If no durable facts are present in the conversation, return {"facts": []}.
-9. Do NOT include markdown text formatting outside the JSON block.
+8. If a transcript batch contains no durable facts, procedural candidates, entity updates, or proactive preferences, the response MUST be {"facts": []} — never prose, apologies, or explanations.
+9. Do NOT include prose, explanations, or markdown text formatting outside the JSON object.
 `
 
 var (
@@ -631,13 +631,14 @@ func loadExtractBatch(ctx context.Context, s store.Store, threadID, agent string
 }
 
 // callExtractLLM sends the extraction prompt (Idempotency-Key taken from ctx) and validates the
-// answer. Transport errors are returned; an unparseable answer is reported as Rejected.
-func callExtractLLM(ctx context.Context, llmFunc LLMClientFunc, prompt string) (extractAnswer, error) {
+// answer, returning the raw response text for bounded rejection diagnostics without journaling it.
+// Transport errors are returned; an unparseable answer is reported as Rejected.
+func callExtractLLM(ctx context.Context, llmFunc LLMClientFunc, prompt string) (extractAnswer, string, error) {
 	resp, err := llmFunc(ctx, prompt)
 	if err != nil {
-		return extractAnswer{}, oops.In(errDomain).Wrapf(err, "LLM fact extraction call failed")
+		return extractAnswer{}, "", oops.In(errDomain).Wrapf(err, "LLM fact extraction call failed")
 	}
-	return validateExtractAnswer(resp), nil
+	return validateExtractAnswer(resp), resp, nil
 }
 
 // validateExtractAnswer parses an extraction answer; an invalid one is data (Rejected), not an error.
@@ -721,23 +722,135 @@ func formatExtractableTurns(turns []store.Message) string {
 	return text
 }
 
+var fencedCodeBlockRegex = regexp.MustCompile("(?is)```(?:json\\b)?\\s*(.*?)```")
+
+func hasExtractedPayloadField(p *ExtractedFactsPayload) bool {
+	return p.Facts != nil ||
+		p.ReinforcedIDs != nil ||
+		p.ProceduralCandidates != nil ||
+		p.EntityUpdates != nil ||
+		p.ProactivePreferences != nil
+}
+
+// findBalancedBraceEnd returns the exclusive end offset of the balanced '{'...'}'
+// span starting at start, respecting JSON strings and backslash escapes.
+// Returns (0, false) when the object is unterminated.
+func findBalancedBraceEnd(s string, start int) (int, bool) {
+	depth := 0
+	inString := false
+	escaped := false
+	for i := start; i < len(s); i++ {
+		ch := s[i]
+		if inString {
+			if escaped {
+				escaped = false
+				continue
+			}
+			if ch == '\\' {
+				escaped = true
+				continue
+			}
+			if ch == '"' {
+				inString = false
+			}
+			continue
+		}
+		switch ch {
+		case '"':
+			inString = true
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return i + 1, true
+			}
+		}
+	}
+	return 0, false
+}
+
+func isEmptyJSONObject(span string) bool {
+	trimmed := strings.TrimSpace(span)
+	return len(trimmed) >= 2 && trimmed[0] == '{' && trimmed[len(trimmed)-1] == '}' &&
+		strings.TrimSpace(trimmed[1:len(trimmed)-1]) == ""
+}
+
+func decodeFactsPayloadFromBraces(candidate string) (*ExtractedFactsPayload, bool, error) {
+	var (
+		fallback *ExtractedFactsPayload
+		lastErr  error
+	)
+	for offset := 0; offset < len(candidate); {
+		rel := strings.IndexByte(candidate[offset:], '{')
+		if rel == -1 {
+			break
+		}
+		start := offset + rel
+		end, balanced := findBalancedBraceEnd(candidate, start)
+		if !balanced {
+			var payload ExtractedFactsPayload
+			lastErr = json.Unmarshal([]byte(candidate[start:]), &payload)
+			break
+		}
+		span := candidate[start:end]
+		offset = end
+		var payload ExtractedFactsPayload
+		if err := json.Unmarshal([]byte(span), &payload); err != nil {
+			lastErr = err
+			continue
+		}
+		if hasExtractedPayloadField(&payload) {
+			return &payload, true, nil
+		}
+		if isEmptyJSONObject(span) && fallback == nil {
+			p := payload
+			fallback = &p
+		}
+	}
+	return fallback, false, lastErr
+}
+
 func parseFactsJSON(raw string) (*ExtractedFactsPayload, error) {
 	clean := strings.TrimSpace(raw)
 	if clean == "" {
 		return nil, oops.In(errDomain).Errorf("empty raw facts payload")
 	}
 
-	firstBrace := strings.Index(clean, "{")
-	if firstBrace == -1 {
-		return nil, oops.In(errDomain).Errorf("no json object found in raw output")
+	var (
+		fallback *ExtractedFactsPayload
+		lastErr  error
+	)
+	for _, match := range fencedCodeBlockRegex.FindAllStringSubmatch(clean, -1) {
+		payload, matched, err := decodeFactsPayloadFromBraces(match[1])
+		if matched {
+			return payload, nil
+		}
+		if payload != nil && fallback == nil {
+			fallback = payload
+		}
+		if err != nil {
+			lastErr = err
+		}
 	}
 
-	var payload ExtractedFactsPayload
-	dec := json.NewDecoder(strings.NewReader(clean[firstBrace:]))
-	if err := dec.Decode(&payload); err != nil {
-		return nil, err
+	payload, matched, err := decodeFactsPayloadFromBraces(clean)
+	if matched {
+		return payload, nil
 	}
-	return &payload, nil
+	if payload != nil && fallback == nil {
+		fallback = payload
+	}
+	if fallback != nil {
+		return fallback, nil
+	}
+	if err != nil {
+		lastErr = err
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, oops.In(errDomain).Errorf("no json object found in raw output")
 }
 
 // DefaultConsolidationMinSim is the minimum pairwise cosine similarity for fact consolidation cliques.
