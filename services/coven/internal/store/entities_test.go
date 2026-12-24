@@ -129,6 +129,28 @@ func TestSQLStore_EntityGraphAndMatch(t *testing.T) {
 	}
 }
 
+func TestSQLStore_MatchEntitiesWithAliases(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := NewSQLStore(newTestDB(t))
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Entities: []EntityUpsertInput{
+			{CanonicalName: "Alice", Kind: "person", Aliases: []string{"Al", "alice"}},
+			{CanonicalName: "Bob", Kind: "person"},
+		},
+	}))
+
+	_, aliases, err := s.MatchEntitiesWithAliases(ctx, "Ask Al and Alice", nil, nil)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"al": "Alice"}, aliases)
+
+	matched, aliases, err := s.MatchEntitiesWithAliases(ctx, "Ask Al and Bob", []string{"Alice"}, nil)
+	require.NoError(t, err)
+	require.Len(t, matched, 1)
+	assert.Equal(t, "Bob", matched[0].CanonicalName)
+	assert.Equal(t, map[string]string{"al": "Alice"}, aliases)
+}
+
 func TestSQLStore_QueryEntities(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

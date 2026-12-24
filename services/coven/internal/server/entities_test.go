@@ -122,6 +122,7 @@ func TestServer_HandleEntitiesMatch(t *testing.T) {
 		wantStatus int
 		wantCount  int
 		wantSubstr string
+		wantAlias  map[string]string
 	}{
 		{
 			name:       "MatchesEntity",
@@ -130,6 +131,7 @@ func TestServer_HandleEntitiesMatch(t *testing.T) {
 			wantStatus: http.StatusOK,
 			wantCount:  1,
 			wantSubstr: "Alice (person)",
+			wantAlias:  map[string]string{"al": "Alice"},
 		},
 		{
 			name:       "ExcludesCanonicalName",
@@ -137,6 +139,7 @@ func TestServer_HandleEntitiesMatch(t *testing.T) {
 			body:       `{"text":"Ask Al about the Go service","exclude_entities":["alice"]}`,
 			wantStatus: http.StatusOK,
 			wantCount:  0,
+			wantAlias:  map[string]string{"al": "Alice"},
 		},
 		{
 			name:       "ExcludesMatchedAlias",
@@ -185,6 +188,9 @@ func TestServer_HandleEntitiesMatch(t *testing.T) {
 				var out MatchEntitiesOutput
 				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
 				assert.Len(t, out.Entities, tc.wantCount)
+				if tc.wantAlias != nil {
+					assert.Equal(t, tc.wantAlias, out.MatchedAliases)
+				}
 				if tc.wantCount == 0 {
 					assert.Empty(t, out.Context)
 				} else {

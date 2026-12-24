@@ -589,30 +589,40 @@ func (s *SQLStore) MatchEntitiesInText(ctx context.Context, text string) ([]Matc
 // fact relevance plus log-scaled closeness; otherwise ranking falls back to recency for facts
 // and log-scaled closeness for entities. Results are capped to maxEntitiesPerRelationshipContext.
 func (s *SQLStore) MatchEntitiesInTextWithEmbedding(ctx context.Context, text string, excludeEntities []string, embedFn func(context.Context) []float32) ([]MatchedEntity, error) {
+	results, _, err := s.MatchEntitiesWithAliases(ctx, text, excludeEntities, embedFn)
+	return results, err
+}
+
+// MatchEntitiesWithAliases behaves like MatchEntitiesInTextWithEmbedding and additionally returns
+// a map of lowercase matched alias -> entity canonical_name for every alias found in text,
+// including aliases of entities in excludeEntities and uncapped by maxEntitiesPerRelationshipContext.
+// Aliases equal (case-insensitively) to their canonical name are omitted.
+func (s *SQLStore) MatchEntitiesWithAliases(ctx context.Context, text string, excludeEntities []string, embedFn func(context.Context) []float32) ([]MatchedEntity, map[string]string, error) {
+	matchedAliases := map[string]string{}
 	if err := s.checkDB(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	textLower := strings.ToLower(strings.TrimSpace(text))
 	if textLower == "" {
-		return []MatchedEntity{}, nil
+		return []MatchedEntity{}, matchedAliases, nil
 	}
 
 	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
 	defer cancel()
 
 	excludeSet := buildExcludeSet(excludeEntities)
-	byID, matchedSet, err := s.loadAndMatchEntities(queryCtx, textLower, excludeSet)
+	byID, matchedSet, allNames, err := s.loadAndMatchEntities(queryCtx, textLower, excludeSet)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if len(byID) == 0 {
-		return []MatchedEntity{}, nil
+	if len(allNames) == 0 {
+		return []MatchedEntity{}, matchedAliases, nil
 	}
-	if err = s.matchEntityAliases(queryCtx, textLower, byID, matchedSet, excludeSet); err != nil {
-		return nil, err
+	if err = s.matchEntityAliases(queryCtx, textLower, byID, allNames, matchedSet, excludeSet, matchedAliases); err != nil {
+		return nil, nil, err
 	}
 	if len(matchedSet) == 0 {
-		return []MatchedEntity{}, nil
+		return []MatchedEntity{}, matchedAliases, nil
 	}
 
 	matchedIDs := make([]int64, 0, len(matchedSet))
@@ -629,10 +639,10 @@ func (s *SQLStore) MatchEntitiesInTextWithEmbedding(ctx context.Context, text st
 	}
 
 	if err = s.attachMatchedEdges(queryCtx, matchedIDs, matchedSet, byID); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err = s.attachMatchedFacts(queryCtx, matchedIDs, byID, maxFactsPerEntityMatch, queryEmb); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	results := make([]MatchedEntity, 0, len(matchedIDs))
@@ -643,7 +653,7 @@ func (s *SQLStore) MatchEntitiesInTextWithEmbedding(ctx context.Context, text st
 	if len(results) > maxEntitiesPerRelationshipContext {
 		results = results[:maxEntitiesPerRelationshipContext]
 	}
-	return results, nil
+	return results, matchedAliases, nil
 }
 
 // QueryEntities searches the relational entity graph by optional case-insensitive substring
@@ -838,8 +848,9 @@ func (s *SQLStore) GetEntityGraphSnapshot(ctx context.Context) (*EntityGraphSnap
 	}, nil
 }
 
-func (s *SQLStore) loadAndMatchEntities(ctx context.Context, textLower string, excludeSet map[string]struct{}) (map[int64]*MatchedEntity, map[int64]struct{}, error) {
+func (s *SQLStore) loadAndMatchEntities(ctx context.Context, textLower string, excludeSet map[string]struct{}) (map[int64]*MatchedEntity, map[int64]struct{}, map[int64]string, error) {
 	byID := make(map[int64]*MatchedEntity)
+	allNames := make(map[int64]string)
 	matchedSet := make(map[int64]struct{})
 	err := s.queryEachRow(ctx, "entities", `SELECT id, canonical_name, kind, summary, closeness_score, last_mentioned_at FROM entities ORDER BY closeness_score DESC, last_mentioned_at DESC, id ASC`, func(rows *sql.Rows) error {
 		var m MatchedEntity
@@ -847,6 +858,7 @@ func (s *SQLStore) loadAndMatchEntities(ctx context.Context, textLower string, e
 		if err := rows.Scan(&m.ID, &m.CanonicalName, &m.Kind, &m.Summary, &m.ClosenessScore, &lastMentioned); err != nil {
 			return err
 		}
+		allNames[m.ID] = m.CanonicalName
 		nameLower := strings.ToLower(strings.TrimSpace(m.CanonicalName))
 		if _, excluded := excludeSet[nameLower]; excluded {
 			return nil
@@ -861,9 +873,9 @@ func (s *SQLStore) loadAndMatchEntities(ctx context.Context, textLower string, e
 		return nil
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return byID, matchedSet, nil
+	return byID, matchedSet, allNames, nil
 }
 
 func (s *SQLStore) attachMatchedEdges(ctx context.Context, matchedIDs []int64, matchedSet map[int64]struct{}, byID map[int64]*MatchedEntity) error {
