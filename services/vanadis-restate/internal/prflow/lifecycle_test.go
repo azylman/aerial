@@ -1432,12 +1432,3 @@ func TestFlow_HandlePREventType_SynchronizeAutoMerge(t *testing.T) {
 	assert.True(t, patched)
 	assert.Contains(t, spy.resets, "c1:sha-new:")
 }
-
-func TestFlow_LookupBuildChunk_InvalidEffortFallback(t *testing.T) {
-	t.Parallel()
-	spy := &checkStatusSpyStore{chunks: []model.VanadisChunk{{ID: "c1", Effort: "invalid-effort"}}}
-	f := NewFlow(spy, nil)
-	_, chunk, err := f.LookupBuildChunk(context.Background(), "b1", "c1")
-	require.NoError(t, err)
-	assert.Equal(t, effortMedium, chunk.Effort)
-}

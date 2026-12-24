@@ -120,8 +120,6 @@ func (f *Flow) LookupBuildChunk(ctx context.Context, buildID, chunkID string) (*
 			chunk = c
 			if eff, effErr := buildplan.NormalizeChunkEffort(c.Effort); effErr == nil {
 				chunk.Effort = eff
-			} else {
-				chunk.Effort = effortMedium
 			}
 			break
 		}

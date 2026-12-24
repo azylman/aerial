@@ -3,6 +3,7 @@ package build
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -173,7 +174,7 @@ func (b *BuildObject) completePRDeploymentMutation(ctx context.Context, buildID 
 		return nil
 	}
 	if deploying.Mode == chunkModeAction {
-		return b.markActionRepairDeployed(ctx, deploying, chunks, mutation)
+		return b.markActionRepairDeployed(ctx, build, deploying, chunks, mutation)
 	}
 	if err := b.store.CompletePRDeployment(ctx, mutation.ChunkID, mutation.RolloutState); err != nil {
 		if errors.Is(err, errPRTransitionSkipped) {
@@ -187,7 +188,7 @@ func (b *BuildObject) completePRDeploymentMutation(ctx context.Context, buildID 
 	if !alreadyCompleted {
 		b.notifyChunkCompleted(ctx, build, mutation.ChunkID)
 	}
-	if err := b.completeSweptDeployments(ctx, chunks, mutation.ChunkID); err != nil {
+	if err := b.completeSweptDeployments(ctx, build, chunks, mutation.ChunkID); err != nil {
 		return err
 	}
 	return b.completeCrossBuildSweptDeployments(ctx, deploying)
@@ -196,9 +197,11 @@ func (b *BuildObject) completePRDeploymentMutation(ctx context.Context, buildID 
 // markActionRepairDeployed handles deploy_success for a repair PR attached to
 // an action chunk. The repair is a step inside the chunk: the chunk moves back
 // to running and completes only on its complete_chunk verdict, so no
-// completed event is published and its dispatch is never cancelled. The
-// landed commit still supersedes earlier merged chunks, so both sweeps run.
-func (b *BuildObject) markActionRepairDeployed(ctx context.Context, deploying model.VanadisChunk, chunks []model.VanadisChunk, mutation *BuildMutationRequest) error {
+// completed event is published and its dispatch is never cancelled. Because
+// auto-resume is deferred while the repair PR is in a pre-deploy state, we
+// dispatch a post-deploy resume turn (skipIfActive=true) once the repair lands.
+// The landed commit still supersedes earlier merged chunks, so both sweeps run.
+func (b *BuildObject) markActionRepairDeployed(ctx context.Context, build *model.VanadisBuild, deploying model.VanadisChunk, chunks []model.VanadisChunk, mutation *BuildMutationRequest) error {
 	if err := b.store.MarkActionRepairDeployed(ctx, mutation.ChunkID, mutation.RolloutState); err != nil {
 		if errors.Is(err, errPRTransitionSkipped) {
 			return nil
@@ -208,10 +211,30 @@ func (b *BuildObject) markActionRepairDeployed(ctx context.Context, deploying mo
 	if mutation.RolloutState != nil {
 		deploying.RolloutState = mutation.RolloutState
 	}
-	if err := b.completeSweptDeployments(ctx, chunks, mutation.ChunkID); err != nil {
+	b.resumeActionRepairDeployed(ctx, build, chunks, mutation.ChunkID)
+	if err := b.completeSweptDeployments(ctx, build, chunks, mutation.ChunkID); err != nil {
 		return err
 	}
 	return b.completeCrossBuildSweptDeployments(ctx, deploying)
+}
+
+// resumeActionRepairDeployed dispatches a post-deploy resume turn for an action
+// chunk whose repair PR just deployed and returned the chunk to running.
+// SkipIfActive prevents starting a duplicate turn if one is still running.
+func (b *BuildObject) resumeActionRepairDeployed(ctx context.Context, build *model.VanadisBuild, chunks []model.VanadisChunk, chunkID string) {
+	if b.executor == nil || build == nil {
+		return
+	}
+	idx := findChunkIndex(chunks, chunkID)
+	if idx < 0 {
+		return
+	}
+	chunk := chunks[idx]
+	dispatchID := fmt.Sprintf("vanadis-%s-repair-deployed-pr-%d", strings.TrimSpace(chunk.ID), chunk.PRNumber)
+	prompt := fmt.Sprintf("[VANADIS REPAIR PR DEPLOYED]\nYour attached repair PR #%d for chunk %s has deployed and the chunk is back in running state. Continue verifying and call complete_chunk (or fail_chunk) when done.", chunk.PRNumber, chunk.ID)
+	if err := prflow.NewFlow(b.store, b.executor).DispatchChunkRemediationForChunk(ctx, build, chunk, dispatchID, prompt, true); err != nil {
+		slog.WarnContext(ctx, "[vanadis-restate] resume action repair deployed warning", "chunk_id", chunk.ID, "pr_number", chunk.PRNumber, "error", err)
+	}
 }
 
 // completeCrossBuildSweptDeployments completes eligible earlier chunks in
@@ -229,16 +252,20 @@ func (b *BuildObject) completeCrossBuildSweptDeployments(ctx context.Context, de
 
 // completeSweptDeployments completes earlier PR chunks superseded by the
 // deploying chunk's landed commit, publishing a completed event per chunk.
-// Superseded action chunks only have their repair marked deployed.
+// Superseded action chunks only have their repair marked deployed and resumed.
 // Skipped transitions (a concurrent completion, failure, or cancellation)
 // are harmless; other errors abort so the journaled step retries the sweep.
-func (b *BuildObject) completeSweptDeployments(ctx context.Context, chunks []model.VanadisChunk, chunkID string) error {
+func (b *BuildObject) completeSweptDeployments(ctx context.Context, build *model.VanadisBuild, chunks []model.VanadisChunk, chunkID string) error {
 	for _, sweptID := range store.EarlierDeploymentSweepIDs(b.executor.GitHubOwner(), chunks, chunkID) {
 		if idx := findChunkIndex(chunks, sweptID); idx >= 0 && chunks[idx].Mode == chunkModeAction {
 			// A swept action chunk's repair deployed; it stays running.
-			if err := b.store.MarkActionRepairDeployed(ctx, sweptID, nil); err != nil && !errors.Is(err, errPRTransitionSkipped) {
+			if err := b.store.MarkActionRepairDeployed(ctx, sweptID, nil); err != nil {
+				if errors.Is(err, errPRTransitionSkipped) {
+					continue
+				}
 				return err
 			}
+			b.resumeActionRepairDeployed(ctx, build, chunks, sweptID)
 			continue
 		}
 		if err := b.store.CompletePRDeployment(ctx, sweptID, nil); err != nil {
