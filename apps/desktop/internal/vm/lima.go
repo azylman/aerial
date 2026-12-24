@@ -1000,7 +1000,7 @@ func ensureDataDiskInLimaYAML(limaYAMLPath string) (bool, error) {
 }
 
 func (d *LimaDriver) quiesceGuest(ctx context.Context) error {
-	script := "set -e; if pkill -TERM -x eri-restate 2>/dev/null; then sleep 2; fi; systemctl stop aerial-first-boot.service k3s.service || true; /usr/local/bin/k3s-killall.sh; if systemctl is-active --quiet k3s.service; then exit 1; fi; sync"
+	script := "set -e; if pkill -TERM -x eri-restate 2>/dev/null; then i=0; while [ \"$i\" -lt 15 ] && pgrep -x eri-restate >/dev/null 2>&1; do sleep 1; i=$((i + 1)); done; fi; systemctl stop aerial-first-boot.service k3s.service || true; /usr/local/bin/k3s-killall.sh; if systemctl is-active --quiet k3s.service; then exit 1; fi; sync"
 	_, _, err := d.runLima(ctx, "shell", d.instanceName, "--", "sudo", "sh", "-c", script)
 	if err != nil {
 		return oops.In(errDomain).Wrapf(err, "quiesce guest workloads")
