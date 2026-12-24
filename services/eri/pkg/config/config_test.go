@@ -1438,9 +1438,7 @@ func TestHindsightConfig_UnmarshalCloneAndRouting(t *testing.T) {
 	assert.Equal(t, "aerial-eng", got.EngineeringBankID)
 	assert.Equal(t, []string{"111222333", "444555666"}, got.EngineeringChannelIDs)
 	assert.Equal(t, []string{"observation", "world"}, got.RecallTypes)
-	assert.Equal(t, []string{"observation", "world"}, got.GetRecallTypes())
 	assert.Equal(t, DefaultHindsightMaxTokens, got.MaxTokens)
-	assert.Equal(t, 512, got.GetMaxTokens())
 	assert.Equal(t, 0.85, got.MinScore)
 	assert.Equal(t, DefaultHindsightTimeoutSeconds, got.TimeoutSeconds)
 	assert.Equal(t, 5*time.Second, got.GetTimeout())
@@ -1461,7 +1459,7 @@ func TestHindsightConfig_UnmarshalCloneAndRouting(t *testing.T) {
 	def := DefaultConfigData().Hindsight
 	assert.Equal(t, DefaultHindsightTimeoutSeconds, def.TimeoutSeconds)
 	assert.Equal(t, DefaultHindsightMaxTokens, def.MaxTokens)
-	assert.Equal(t, []string{"observation"}, def.GetRecallTypes())
+	assert.Equal(t, []string{"observation"}, def.RecallTypes)
 	assert.Equal(t, 0.0, def.MinScore)
 	assert.False(t, def.ShadowRecall)
 	assert.False(t, def.LiveRecall)

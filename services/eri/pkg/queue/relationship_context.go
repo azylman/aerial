@@ -100,7 +100,7 @@ type aliasReplacement struct {
 	canonical string
 }
 
-var leadingDiscordMentionRe = regexp.MustCompile(`^<@!?\d+>[,:]?\s*`)
+var leadingDiscordMentionRe = regexp.MustCompile(`^<@!?(\d+)>[,:]?\s*`)
 
 func isAliasWordRune(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_'
@@ -146,42 +146,54 @@ func normalizeBotNamesForStrip(botNames []string) []string {
 	return out
 }
 
-func stripLeadingBotMentions(content string, sortedBotNames []string) string {
-	s := strings.TrimLeftFunc(content, unicode.IsSpace)
-	for s != "" {
-		if loc := leadingDiscordMentionRe.FindStringIndex(s); loc != nil {
-			s = strings.TrimLeftFunc(s[loc[1]:], unicode.IsSpace)
+func trimLeadingBotDiscordMention(s, botUserID string) (string, bool) {
+	if botUserID == "" {
+		return s, false
+	}
+	m := leadingDiscordMentionRe.FindStringSubmatchIndex(s)
+	if len(m) != 4 || s[m[2]:m[3]] != botUserID {
+		return s, false
+	}
+	return strings.TrimLeftFunc(s[m[1]:], unicode.IsSpace), true
+}
+
+func trimLeadingBotNameMention(s string, sortedBotNames []string) (string, bool) {
+	if s == "" || s[0] != '@' {
+		return s, false
+	}
+	for _, botName := range sortedBotNames {
+		endRel, ok := foldPrefixEnd(s[1:], botName)
+		if !ok {
 			continue
 		}
-		stripped := false
-		if s[0] == '@' {
-			for _, botName := range sortedBotNames {
-				endRel, ok := foldPrefixEnd(s[1:], botName)
-				if !ok {
-					continue
-				}
-				after := s[1+endRel:]
-				if after == "" {
-					s = ""
-					stripped = true
-					break
-				}
-				if after[0] == ':' || after[0] == ',' {
-					s = strings.TrimLeftFunc(after[1:], unicode.IsSpace)
-					stripped = true
-					break
-				}
-				next, _ := utf8.DecodeRuneInString(after)
-				if unicode.IsSpace(next) {
-					s = strings.TrimLeftFunc(after, unicode.IsSpace)
-					stripped = true
-					break
-				}
-			}
+		after := s[1+endRel:]
+		if after == "" {
+			return "", true
 		}
-		if !stripped {
-			break
+		if after[0] == ':' || after[0] == ',' {
+			return strings.TrimLeftFunc(after[1:], unicode.IsSpace), true
 		}
+		next, _ := utf8.DecodeRuneInString(after)
+		if unicode.IsSpace(next) {
+			return strings.TrimLeftFunc(after, unicode.IsSpace), true
+		}
+	}
+	return s, false
+}
+
+func stripLeadingBotMentions(content, botUserID string, sortedBotNames []string) string {
+	botUserID = strings.TrimSpace(botUserID)
+	s := strings.TrimLeftFunc(content, unicode.IsSpace)
+	for s != "" {
+		if rest, ok := trimLeadingBotDiscordMention(s, botUserID); ok {
+			s = rest
+			continue
+		}
+		if rest, ok := trimLeadingBotNameMention(s, sortedBotNames); ok {
+			s = rest
+			continue
+		}
+		break
 	}
 	return strings.TrimSpace(s)
 }
@@ -196,19 +208,30 @@ func buildAliasReplacements(matchedAliases map[string]string) []aliasReplacement
 	}
 	sort.Strings(keys)
 
-	seen := make(map[string]struct{}, len(keys))
-	out := make([]aliasReplacement, 0, len(keys))
+	seen := make(map[string]struct{}, len(keys)*2)
+	out := make([]aliasReplacement, 0, len(keys)*2)
+	canonicals := make([]string, 0, len(keys))
 	for _, k := range keys {
 		alias := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(k), "@")))
 		canonical := strings.TrimSpace(matchedAliases[k])
 		if alias == "" || canonical == "" {
 			continue
 		}
+		canonicals = append(canonicals, canonical)
 		if _, exists := seen[alias]; exists {
 			continue
 		}
 		seen[alias] = struct{}{}
 		out = append(out, aliasReplacement{alias: alias, canonical: canonical})
+	}
+	// Protect already-canonical names from partial rewrites (e.g. "Sam Lee" with alias "sam" -> "Sam Lee").
+	for _, canonical := range canonicals {
+		key := strings.ToLower(canonical)
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, aliasReplacement{alias: key, canonical: canonical})
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if len(out[i].alias) != len(out[j].alias) {
@@ -281,14 +304,14 @@ func rewriteAliases(text string, aliases []aliasReplacement) string {
 	return sb.String()
 }
 
-func normalizeHindsightRecallQuery(burst []db.Message, matchedAliases map[string]string, botNames []string) string {
+func normalizeHindsightRecallQuery(burst []db.Message, matchedAliases map[string]string, botUserID string, botNames []string) string {
 	sortedBotNames := normalizeBotNamesForStrip(botNames)
 	aliases := buildAliasReplacements(matchedAliases)
 
 	seen := make(map[string]struct{}, len(burst))
 	lines := make([]string, 0, len(burst))
 	for _, m := range burst {
-		content := stripLeadingBotMentions(m.Content, sortedBotNames)
+		content := stripLeadingBotMentions(m.Content, botUserID, sortedBotNames)
 		if content == "" {
 			continue
 		}
@@ -564,6 +587,7 @@ func (te *turnExecution) runLiveHindsightRecall(ctx context.Context, cfg config.
 	start := time.Now()
 	hsRes, status, recallErr := fetchHindsightRecall(hsCtx, te.pool.hindsightHTTPClient(timeout), strings.TrimSpace(cfg.URL), bankID, query, cfg.GetRecallTypes(), cfg.GetMaxTokens())
 	latency := time.Since(start)
+	metrics.RecordHindsightLiveRecall(status, latency)
 	if recallErr != nil {
 		te.slogLogger().WarnContext(ctx, "hindsight live recall failed; failing open with empty memory",
 			"bank_id", bankID,
@@ -616,7 +640,9 @@ func (te *turnExecution) resolveRelationshipPromptContext(ctx context.Context) (
 	bankID := cur.Hindsight.ResolveBankID(te.effectiveID, te.threadID)
 	liveHindsight := cur.Hindsight.LiveRecall && hindsightURL != "" && bankID != ""
 	shadowHindsight := !cur.Hindsight.LiveRecall && cur.Hindsight.ShadowRecall && hindsightURL != "" && bankID != ""
-	botNames := ResolveBotAliases(te.pool.getDiscordSession(), cur.BotID, te.pool.cfg.AgentName)
+	sess := te.pool.getDiscordSession()
+	botUserID := ResolveBotUserID(sess)
+	botNames := ResolveBotAliases(sess, cur.BotID, te.pool.cfg.AgentName)
 
 	stepCtx, span := te.startPromptStep(promptStepCtx(te.poolCtx(), ctx), spanPromptRelationshipContext)
 	reqCtx, cancel := context.WithTimeout(stepCtx, covenMatchTimeout)
@@ -628,7 +654,7 @@ func (te *turnExecution) resolveRelationshipPromptContext(ctx context.Context) (
 		span.SetStatus(codes.Error, err.Error())
 		span.End()
 		if shadowHindsight {
-			if query := normalizeHindsightRecallQuery(te.burst, nil, botNames); query != "" {
+			if query := normalizeHindsightRecallQuery(te.burst, nil, botUserID, botNames); query != "" {
 				te.shadowHindsightRecall(trace.SpanContextFromContext(ctx), cur.Hindsight, bankID, query, covenShadowSummary{status: covenShadowStatusFailed}) //nolint:contextcheck,nolintlint // shadow recall derives from poolCtx so live turn cancellation never aborts it.
 			}
 		}
@@ -641,9 +667,9 @@ func (te *turnExecution) resolveRelationshipPromptContext(ctx context.Context) (
 	span.End()
 
 	if liveHindsight {
-		res.MemoryContext, res.MemoryCount = te.runLiveHindsightRecall(ctx, cur.Hindsight, bankID, normalizeHindsightRecallQuery(te.burst, res.MatchedAliases, botNames))
+		res.MemoryContext, res.MemoryCount = te.runLiveHindsightRecall(ctx, cur.Hindsight, bankID, normalizeHindsightRecallQuery(te.burst, res.MatchedAliases, botUserID, botNames))
 	} else if shadowHindsight {
-		if query := normalizeHindsightRecallQuery(te.burst, res.MatchedAliases, botNames); query != "" {
+		if query := normalizeHindsightRecallQuery(te.burst, res.MatchedAliases, botUserID, botNames); query != "" {
 			te.shadowHindsightRecall(trace.SpanContextFromContext(ctx), cur.Hindsight, bankID, query, covenShadowSummary{status: covenShadowStatusOK, entities: res.Entities, memoryCount: res.MemoryCount}) //nolint:contextcheck,nolintlint // shadow recall derives from poolCtx so live turn cancellation never aborts it.
 		}
 	}

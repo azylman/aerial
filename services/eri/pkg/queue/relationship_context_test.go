@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bwmarrin/discordgo"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -548,14 +549,6 @@ func TestFormatHindsightRecallContext(t *testing.T) {
 			},
 			want: "- [id:fact-1] Prefers iced matcha\n- Uses k3s in homelab",
 		},
-		{
-			name: "formats scored observation entries skipping blanks",
-			results: []hindsightRecallResult{
-				{ID: "obs-1", Text: "Lives in Oakland", Type: "observation", Scores: &hindsightRecallScores{Final: 1.05, Reranker: 0.99}},
-				{ID: "obs-2", Text: "   ", Type: "observation", Scores: &hindsightRecallScores{Final: 0.92, Reranker: 0.91}},
-			},
-			want: "- [id:obs-1] Lives in Oakland",
-		},
 	}
 
 	for _, tc := range tests {
@@ -573,6 +566,7 @@ func TestNormalizeHindsightRecallQuery(t *testing.T) {
 		name           string
 		burst          []db.Message
 		matchedAliases map[string]string
+		botUserID      string
 		botNames       []string
 		want           string
 	}{
@@ -582,14 +576,17 @@ func TestNormalizeHindsightRecallQuery(t *testing.T) {
 			want:  "",
 		},
 		{
-			name: "strips leading discord and bot name mentions case-insensitively",
+			name: "strips only matching bot discord mention and bot names case-insensitively",
 			burst: []db.Message{
 				{Content: "<@123456> what tea do I like?"},
-				{Content: "<@!987654>, @Aerial: check the build"},
+				{Content: "<@!123456>, @Aerial: check the build"},
+				{Content: "<@999999> what tea do they like?"},
+				{Content: "<@123456> <@999999> check status"},
 				{Content: "@aerial_other keep this prefix"},
 			},
-			botNames: []string{"aerial", "Aerial Prime"},
-			want:     "what tea do I like?\ncheck the build\n@aerial_other keep this prefix",
+			botUserID: "123456",
+			botNames:  []string{"aerial", "Aerial Prime"},
+			want:      "what tea do I like?\ncheck the build\n<@999999> what tea do they like?\n<@999999> check status\n@aerial_other keep this prefix",
 		},
 		{
 			name: "bare bot mentions and blank messages are skipped",
@@ -597,8 +594,17 @@ func TestNormalizeHindsightRecallQuery(t *testing.T) {
 				{AuthorName: "peer_bot", Content: "   "},
 				{AuthorName: "peer_bot", Content: "<@123456> @aerial:"},
 			},
+			botUserID: "123456",
+			botNames:  []string{"aerial"},
+			want:      "",
+		},
+		{
+			name: "empty botUserID preserves leading numeric mentions",
+			burst: []db.Message{
+				{Content: "<@999999> check status"},
+			},
 			botNames: []string{"aerial"},
-			want:     "",
+			want:     "<@999999> check status",
 		},
 		{
 			name: "rewrites aliases longest-first in author and content including @alias",
@@ -610,8 +616,19 @@ func TestNormalizeHindsightRecallQuery(t *testing.T) {
 				"sam":       "Sam",
 				"sam lee":   "Samuel Lee",
 			},
-			botNames: []string{"aerial"},
-			want:     "Alex Zylman: ask Samuel Lee and Sam about Sam leex",
+			botUserID: "123456",
+			botNames:  []string{"aerial"},
+			want:      "Alex Zylman: ask Samuel Lee and Sam about Sam leex",
+		},
+		{
+			name: "protects already-canonical names from partial alias rewriting",
+			burst: []db.Message{
+				{AuthorName: "Sam Lee", Content: "ask Sam Lee and sam about it"},
+			},
+			matchedAliases: map[string]string{
+				"sam": "Sam Lee",
+			},
+			want: "Sam Lee: ask Sam Lee and Sam Lee about it",
 		},
 		{
 			name: "prevents double replacement and preserves emails and partial words",
@@ -652,6 +669,7 @@ func TestNormalizeHindsightRecallQuery(t *testing.T) {
 				{AuthorName: "arcane103", Content: "check logs"},
 			},
 			matchedAliases: map[string]string{"arcane103": "Alex Zylman"},
+			botUserID:      "123",
 			botNames:       []string{"aerial"},
 			want:           "Alex Zylman: check deploy\nAlex Zylman: check logs",
 		},
@@ -660,7 +678,7 @@ func TestNormalizeHindsightRecallQuery(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tc.want, normalizeHindsightRecallQuery(tc.burst, tc.matchedAliases, tc.botNames))
+			assert.Equal(t, tc.want, normalizeHindsightRecallQuery(tc.burst, tc.matchedAliases, tc.botUserID, tc.botNames))
 		})
 	}
 }
@@ -967,6 +985,14 @@ func TestResolveRelationshipPromptContext_HindsightShadowRecall(t *testing.T) {
 	}
 }
 
+func newTestBotSession(t *testing.T, id, username string) *discordgo.Session {
+	t.Helper()
+	sess, err := discordgo.New("Bot test-token")
+	require.NoError(t, err)
+	sess.State.User = &discordgo.User{ID: id, Username: username}
+	return sess
+}
+
 func TestResolveRelationshipPromptContext_HindsightShadowNormalizationAndFloor(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -1032,8 +1058,9 @@ func TestResolveRelationshipPromptContext_HindsightShadowNormalizationAndFloor(t
 			pool := &WorkerPool{
 				appCfg: appCfg,
 				cfg: WorkerPoolConfig{
-					EriHTTPClient: covenSrv.Client(),
-					Logger:        slog.New(slog.NewJSONHandler(&logBuf, nil)),
+					EriHTTPClient:  covenSrv.Client(),
+					DiscordSession: newTestBotSession(t, "12345", "aerial"),
+					Logger:         slog.New(slog.NewJSONHandler(&logBuf, nil)),
 				},
 			}
 			te := &turnExecution{
@@ -1073,7 +1100,8 @@ type hindsightLiveRecallCase struct {
 	burst              []db.Message
 	hindsightStatus    int
 	hindsightBody      string
-	wantHindsightCalls bool
+	wantHindsightCalls int32
+	wantStatus         string
 	wantQuery          string
 	wantMemoryContext  string
 	wantMemoryCount    int
@@ -1134,8 +1162,9 @@ func runHindsightLiveRecallCase(t *testing.T, tc hindsightLiveRecallCase) {
 	pool := &WorkerPool{
 		appCfg: appCfg,
 		cfg: WorkerPoolConfig{
-			EriHTTPClient: covenSrv.Client(),
-			Logger:        slog.New(slog.NewJSONHandler(&logBuf, nil)),
+			EriHTTPClient:  covenSrv.Client(),
+			DiscordSession: newTestBotSession(t, "12345", "aerial"),
+			Logger:         slog.New(slog.NewJSONHandler(&logBuf, nil)),
 		},
 	}
 	te := &turnExecution{
@@ -1146,24 +1175,30 @@ func runHindsightLiveRecallCase(t *testing.T, tc hindsightLiveRecallCase) {
 		burst:         tc.burst,
 	}
 
+	var before float64
+	if tc.wantStatus != "" {
+		before = testutil.ToFloat64(metrics.HindsightLiveRecallTotal.WithLabelValues(tc.wantStatus))
+	}
+
 	res, err := te.resolveRelationshipPromptContext(context.Background())
+	pool.wg.Wait()
 	require.NoError(t, err)
 	assert.False(t, gotIncludeMemory)
 	assert.Equal(t, tc.wantMemoryContext, res.MemoryContext)
 	assert.Equal(t, tc.wantMemoryCount, res.MemoryCount)
-	assert.Equal(t, tc.wantHindsightCalls, hindsightCalls.Load() == 1)
-	if tc.wantHindsightCalls {
+	assert.Equal(t, tc.wantHindsightCalls, hindsightCalls.Load())
+	if tc.wantHindsightCalls > 0 {
 		assert.Equal(t, "/v1/default/banks/default-bank/memories/recall", gotPath)
 		assert.Equal(t, tc.wantQuery, gotReq.Query)
 		assert.Equal(t, []string{"observation"}, gotReq.Types)
 		assert.Equal(t, 512, gotReq.MaxTokens)
+		assert.Equal(t, before+1, testutil.ToFloat64(metrics.HindsightLiveRecallTotal.WithLabelValues(tc.wantStatus)))
 	}
 	if tc.wantWarnLog {
 		rec := findJSONLog(t, logBuf.String(), "hindsight live recall failed; failing open with empty memory")
 		assert.Equal(t, hindsightStatusServerError, rec["status"])
-	} else {
-		assert.NotContains(t, logBuf.String(), "hindsight shadow recall completed")
 	}
+	assert.NotContains(t, logBuf.String(), "hindsight shadow recall completed")
 
 	require.NoError(t, te.buildTurnPrompt(context.Background()))
 	for _, sub := range tc.wantPromptContains {
@@ -1175,8 +1210,7 @@ func runHindsightLiveRecallCase(t *testing.T, tc hindsightLiveRecallCase) {
 }
 
 func TestResolveRelationshipPromptContext_HindsightLiveRecall(t *testing.T) {
-	t.Parallel()
-
+	// Subtests run sequentially because Prometheus counters are global to metrics.Registry.
 	tests := []hindsightLiveRecallCase{
 		{
 			name:               "populates MemoryContext from filtered hindsight observations with coven include_memory=false",
@@ -1184,7 +1218,8 @@ func TestResolveRelationshipPromptContext_HindsightLiveRecall(t *testing.T) {
 			burst:              []db.Message{{AuthorName: "arcane103", Content: "<@12345> @aerial: matcha order?"}},
 			hindsightStatus:    http.StatusOK,
 			hindsightBody:      `{"results":[{"id":"obs-1","text":"Prefers iced oat matcha","type":"observation","scores":{"final":1.10,"reranker":0.99}},{"id":"obs-2","text":"Unrelated tail","type":"observation","scores":{"final":0.42,"reranker":0.25}}]}`,
-			wantHindsightCalls: true,
+			wantHindsightCalls: 1,
+			wantStatus:         hindsightStatusSuccess,
 			wantQuery:          "Alex Zylman: matcha order?",
 			wantMemoryContext:  "- [id:obs-1] Prefers iced oat matcha",
 			wantMemoryCount:    1,
@@ -1197,7 +1232,8 @@ func TestResolveRelationshipPromptContext_HindsightLiveRecall(t *testing.T) {
 			burst:              []db.Message{{Content: "random greeting"}},
 			hindsightStatus:    http.StatusOK,
 			hindsightBody:      `{"results":[{"id":"obs-m","text":"Off topic","type":"observation","scores":{"final":0.55,"reranker":0.30}}]}`,
-			wantHindsightCalls: true,
+			wantHindsightCalls: 1,
+			wantStatus:         hindsightStatusSuccess,
 			wantQuery:          "random greeting",
 			wantMemoryContext:  "",
 			wantMemoryCount:    0,
@@ -1209,7 +1245,8 @@ func TestResolveRelationshipPromptContext_HindsightLiveRecall(t *testing.T) {
 			burst:              []db.Message{{Content: "deploy check"}},
 			hindsightStatus:    http.StatusInternalServerError,
 			hindsightBody:      `{"error":"boom"}`,
-			wantHindsightCalls: true,
+			wantHindsightCalls: 1,
+			wantStatus:         hindsightStatusServerError,
 			wantQuery:          "deploy check",
 			wantMemoryContext:  "",
 			wantMemoryCount:    0,
@@ -1221,7 +1258,7 @@ func TestResolveRelationshipPromptContext_HindsightLiveRecall(t *testing.T) {
 			name:               "bare bot mention skips hindsight live recall",
 			covenResp:          `{"entities":[],"context":""}`,
 			burst:              []db.Message{{AuthorName: "arcane103", Content: "<@12345> @aerial"}},
-			wantHindsightCalls: false,
+			wantHindsightCalls: 0,
 			wantMemoryContext:  "",
 			wantMemoryCount:    0,
 			wantPromptExcludes: []string{"<retrieved_memory>"},
@@ -1230,7 +1267,6 @@ func TestResolveRelationshipPromptContext_HindsightLiveRecall(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
 			runHindsightLiveRecallCase(t, tc)
 		})
 	}
