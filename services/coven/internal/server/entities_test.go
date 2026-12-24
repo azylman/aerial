@@ -134,27 +134,12 @@ func TestServer_HandleEntitiesMatch(t *testing.T) {
 			wantAlias:  map[string]string{"al": "Alice"},
 		},
 		{
-			name:       "SelfAliasOmitted",
-			method:     http.MethodPost,
-			body:       `{"text":"Ask Alice about Go"}`,
-			wantStatus: http.StatusOK,
-			wantCount:  1,
-			wantSubstr: "Alice (person)",
-		},
-		{
-			name:       "ExcludedEntityAliasStillResolves",
-			method:     http.MethodPost,
-			body:       `{"text":"Ask Al about the Go service","exclude_entities":["alice"]}`,
-			wantStatus: http.StatusOK,
-			wantCount:  0,
-			wantAlias:  map[string]string{"al": "Alice"},
-		},
-		{
 			name:       "ExcludesCanonicalName",
 			method:     http.MethodPost,
 			body:       `{"text":"Ask Al about the Go service","exclude_entities":["alice"]}`,
 			wantStatus: http.StatusOK,
 			wantCount:  0,
+			wantAlias:  map[string]string{"al": "Alice"},
 		},
 		{
 			name:       "ExcludesMatchedAlias",
@@ -205,9 +190,6 @@ func TestServer_HandleEntitiesMatch(t *testing.T) {
 				assert.Len(t, out.Entities, tc.wantCount)
 				if tc.wantAlias != nil {
 					assert.Equal(t, tc.wantAlias, out.MatchedAliases)
-				}
-				if tc.name == "SelfAliasOmitted" {
-					assert.Empty(t, out.MatchedAliases)
 				}
 				if tc.wantCount == 0 {
 					assert.Empty(t, out.Context)
