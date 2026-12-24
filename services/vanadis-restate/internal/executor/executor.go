@@ -66,6 +66,8 @@ var (
 	FormatInlineCapRemediationPromptParts = prompt.FormatInlineCapRemediationPromptParts
 	FormatNoPRResumePrompt                = prompt.FormatNoPRResumePrompt
 	FormatActionResumePrompt              = prompt.FormatActionResumePrompt
+	FormatActionRepairDeployedNotice      = prompt.FormatActionRepairDeployedNotice
+	FormatActionDeployFailurePrompt       = prompt.FormatActionDeployFailurePrompt
 	FormatConflictPrompt                  = prompt.FormatConflictPrompt
 	FormatConflictRemediationResumePrompt = prompt.FormatConflictRemediationResumePrompt
 	FormatDeployFailureBanner             = prompt.FormatDeployFailureBanner
@@ -401,6 +403,28 @@ func (e *Executor) ChunkDispatchStatus(ctx context.Context, chunkID string) (Dis
 		return DispatchSessionStatus{}, nil
 	}
 	return e.EriClient.DispatchStatus(ctx, chunkID)
+}
+
+// HasActiveActionTurn reports whether chunk's current action generation has an
+// active or queued turn on Eri's DispatchSession. Callers set any build-owner
+// agent on ctx.
+func (e *Executor) HasActiveActionTurn(ctx context.Context, chunk model.VanadisChunk) (bool, error) {
+	if e == nil || e.EriClient == nil {
+		return false, nil
+	}
+	status, err := e.ChunkDispatchStatus(ctx, chunk.ID)
+	if err != nil {
+		return false, err
+	}
+	if !status.Active {
+		return false, nil
+	}
+	for _, id := range status.ItemIDs {
+		if _, ok := store.ActionResumeIndex(chunk, id); ok {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // CancelChunkDispatch cancels a chunk's dispatch through Eri's DispatchSession.

@@ -4,6 +4,7 @@ load("//build:go_test.bzl", "go_test")
 go_library(
     name = "prflow",
     srcs = [
+        "deploy_failure.go",
         "head_validation.go",
         "lifecycle.go",
     ],

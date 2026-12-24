@@ -86,12 +86,42 @@ func ActionRepairInFlight(c model.VanadisChunk) bool {
 }
 
 // MarkActionRepairDeployed moves an action chunk whose repair PR deployed
-// back to running. The repair is a step inside the chunk, so the chunk keeps
-// its repo and pr_number, stores the rollout evidence, clears its banner and
-// waits for its complete_chunk verdict. Chunks outside a repair stage report
-// ErrPRTransitionSkipped.
-func (s *Store) MarkActionRepairDeployed(ctx context.Context, chunkID string, rolloutState *prwire.PRRolloutState) error {
-	return s.execDeployTransition(ctx, chunkID, rolloutState, "mark action repair deployed", `UPDATE vanadis_chunks AS c SET status = 'running', banner = '', rollout_state = COALESCE($1::jsonb, c.rollout_state), completed_at = NULL, updated_at = CURRENT_TIMESTAMP FROM vanadis_builds AS b WHERE c.id = $3 AND b.id = c.build_id AND c.mode = 'action' AND COALESCE(c.pr_number, 0) > 0 AND c.status = ANY($2) AND b.status NOT IN ('cancelled', 'completed');`, actionRepairStageStatuses)
+// back to running. When bumpGeneration is true (no active action turn is in
+// flight on eri), it also increments stall_nudges so the next turn launches
+// with a fresh generation dispatch ID. When bumpGeneration is false, it keeps
+// stall_nudges unchanged so a still-running repair turn can deliver its
+// verdict without a duplicate relaunch. The repair is a step inside the chunk,
+// so the chunk keeps its repo and pr_number, stores the rollout evidence,
+// clears its banner and waits for its complete_chunk verdict. Chunks outside a
+// repair stage (or at the int32 generation limit when bumping) report
+// ErrPRTransitionSkipped, so replayed deploy_success events bump stall_nudges
+// at most once.
+func (s *Store) MarkActionRepairDeployed(ctx context.Context, chunkID string, rolloutState *prwire.PRRolloutState, bumpGeneration bool) error {
+	return s.execDeployTransition(ctx, chunkID, rolloutState, "mark action repair deployed", `UPDATE vanadis_chunks AS c SET status = 'running', stall_nudges = CASE WHEN $3::boolean THEN COALESCE(c.stall_nudges, 0) + 1 ELSE COALESCE(c.stall_nudges, 0) END, banner = '', rollout_state = COALESCE($1::jsonb, c.rollout_state), completed_at = NULL, updated_at = CURRENT_TIMESTAMP FROM vanadis_builds AS b WHERE c.id = $4 AND b.id = c.build_id AND c.mode = 'action' AND COALESCE(c.pr_number, 0) > 0 AND c.status = ANY($2) AND (NOT $3::boolean OR COALESCE(c.stall_nudges, 0) < 2147483647) AND b.status NOT IN ('cancelled', 'completed');`, actionRepairStageStatuses, bumpGeneration)
+}
+
+// MarkActionDeployFailed moves a PR-attached action chunk to deploy_failed and
+// updates its banner. When bumpGeneration is true and the chunk was not
+// already in deploy_failed, it atomically increments stall_nudges (guarded
+// against int32 overflow) so the deploy-failure wake runs under a fresh,
+// counted action generation rather than an unrecognized silent-wake ID.
+// Terminal and failed chunks are left unchanged and report ErrPRTransitionSkipped.
+func (s *Store) MarkActionDeployFailed(ctx context.Context, chunkID, banner string, bumpGeneration bool) error {
+	if s == nil || s.db == nil {
+		return oops.In(errDomain).New("database connection is nil")
+	}
+	id := strings.TrimSpace(chunkID)
+	if id == "" {
+		return oops.In(errDomain).New("chunk_id cannot be empty")
+	}
+	tag, err := s.db.Exec(ctx, `UPDATE vanadis_chunks AS c SET status = 'deploy_failed', banner = $1, stall_nudges = CASE WHEN $2::boolean AND c.status != 'deploy_failed' AND COALESCE(c.stall_nudges, 0) < 2147483647 THEN COALESCE(c.stall_nudges, 0) + 1 ELSE COALESCE(c.stall_nudges, 0) END, updated_at = CURRENT_TIMESTAMP FROM vanadis_builds AS b WHERE c.id = $3 AND b.id = c.build_id AND c.mode = 'action' AND COALESCE(c.pr_number, 0) > 0 AND c.status NOT IN ('completed', 'failed', 'cancelled') AND b.status NOT IN ('cancelled', 'completed');`, strings.TrimSpace(banner), bumpGeneration, id)
+	if err != nil {
+		return oops.In(errDomain).Wrapf(err, "mark action deploy failed")
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrPRTransitionSkipped
+	}
+	return nil
 }
 
 // SweptChunk identifies one cross-build swept chunk and the foreign build

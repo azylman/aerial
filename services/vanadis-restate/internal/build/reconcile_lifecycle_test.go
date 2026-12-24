@@ -539,6 +539,7 @@ func TestDispatchCompletionContinuation(t *testing.T) {
 	actionDone := model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "action", Status: "completed", StallNudges: 1}
 	actionRunning := model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "action", Status: "running", StallNudges: 1, Title: "Chunk 1", Instructions: "Do step 1"}
 	actionDeploying := model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "action", Status: "deploying", Repo: "aerial", PRNumber: 7, StallNudges: 1, Title: "Chunk 1", Instructions: "Do step 1"}
+	actionDeployFailed := model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "action", Status: "deploy_failed", Repo: "aerial", PRNumber: 7, StallNudges: 1, Title: "Chunk 1", Instructions: "Do step 1"}
 	prRunning := model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "pr", Status: "running", Repo: "aerial", Title: "Chunk 1", Instructions: "Do step 1"}
 	prOpened := model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "pr", Status: "pr_opened", PRNumber: 7, Repo: "aerial", Title: "Chunk 1"}
 	// prFailed is a PR chunk a timeout reaches after it already failed: FailChunk skips it.
@@ -568,7 +569,8 @@ func TestDispatchCompletionContinuation(t *testing.T) {
 		{"action launch turn without verdict resumes", "vanadis-c1-turn-1", "c1", "completed", actionRunning, "running", false, nil, nil, "", 0, "vanadis-c1-turn-1-resume-1", "vanadis-c1", actionResume1, "", nil},
 		{"whitespace identity resumes to the last resume", "vanadis-c1-turn-1-resume-11", " c1 ", "completed", actionRunning, "running", false, nil, nil, "", 0, "vanadis-c1-turn-1-resume-12", "vanadis-c1", "[VANADIS AUTOMATIC RESUME 12/12]\n", "", nil},
 		{"timeout action turn resumes like a verdictless turn", "vanadis-c1-turn-1-resume-3", "c1", "timeout", actionRunning, "running", false, nil, nil, "", 0, "vanadis-c1-turn-1-resume-4", "vanadis-c1", "[VANADIS AUTOMATIC RESUME 4/12]\n", "", nil},
-		{"action in repair pr stage resumes", "vanadis-c1-turn-1", "c1", "completed", actionDeploying, "running", false, nil, nil, "", 0, "vanadis-c1-turn-1-resume-1", "vanadis-c1", actionResume1, "", nil},
+		{"action in pre-deploy repair pr stage defers resume", "vanadis-c1-turn-1", "c1", "completed", actionDeploying, "running", false, nil, nil, "", 0, "", "", "", "", nil},
+		{"action in deploy failed repair pr stage resumes", "vanadis-c1-turn-1", "c1", "completed", actionDeployFailed, "running", false, nil, nil, "", 0, "vanadis-c1-turn-1-resume-1", "vanadis-c1", actionResume1, "", nil},
 		{"last action resume fails resumable and wakes thread", "vanadis-c1-turn-1-resume-12", "c1", "completed", actionRunning, "running", false, nil, nil, "", 2, "", "", "", actionFailReason, []string{buildFailedAction}},
 		{"timeout on last action resume fails resumable", "vanadis-c1-turn-1-resume-12", "c1", "timeout", actionRunning, "running", false, nil, nil, "", 2, "", "", "", actionFailReason, []string{buildFailedAction}},
 		{"other generation action turn ignored", "vanadis-c1-turn-0", "c1", "completed", actionRunning, "running", false, nil, nil, "", 0, "", "", "", "", nil},

@@ -447,7 +447,7 @@ func (s *fakeStore) CompletePRDeployment(_ context.Context, chunkID string, roll
 
 // MarkActionRepairDeployed returns an action chunk to running once its
 // repair PR deployed.
-func (s *fakeStore) MarkActionRepairDeployed(_ context.Context, chunkID string, rolloutState *prwire.PRRolloutState) error {
+func (s *fakeStore) MarkActionRepairDeployed(_ context.Context, chunkID string, rolloutState *prwire.PRRolloutState, _ bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.fault("MarkActionRepairDeployed", chunkID); err != nil {
@@ -462,6 +462,18 @@ func (s *fakeStore) MarkActionRepairDeployed(_ context.Context, chunkID string, 
 		c.RolloutState = rolloutState
 	}
 	return s.done(nil, "MarkActionRepairDeployed", chunkID)
+}
+
+func (s *fakeStore) MarkActionDeployFailed(_ context.Context, chunkID, banner string, _ bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.fault("MarkActionDeployFailed", chunkID); err != nil {
+		return s.done(err, "MarkActionDeployFailed", chunkID, banner)
+	}
+	if c := s.chunk(chunkID); c != nil {
+		c.Status, c.Banner = statusDeployFailed, banner
+	}
+	return s.done(nil, "MarkActionDeployFailed", chunkID, banner)
 }
 
 // SweepEarlierDeploymentsAcrossBuilds records the deploying chunk and its

@@ -1137,7 +1137,7 @@ func (b *BuildObject) reconcileAttachedChunkState(ctx context.Context, buildID, 
 	}
 	if chunk.Status == statusCompleted {
 		b.notifyChunkCompleted(ctx, bld, chunkID)
-		if sErr := b.completeSweptDeployments(ctx, chunks, chunkID); sErr != nil {
+		if sErr := b.completeSweptDeployments(ctx, bld, chunks, chunkID); sErr != nil {
 			return sErr
 		}
 	}

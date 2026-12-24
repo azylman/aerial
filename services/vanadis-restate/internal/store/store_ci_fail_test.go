@@ -212,7 +212,7 @@ func TestMarkActionRepairDeployed(t *testing.T) {
 			if tc.evidence {
 				evidence = &prwire.PRRolloutState{ExpectedJobs: []string{"service"}}
 			}
-			err := st.MarkActionRepairDeployed(context.Background(), tc.chunkID, evidence)
+			err := st.MarkActionRepairDeployed(context.Background(), tc.chunkID, evidence, false)
 			assert.Equal(t, tc.wantErr, err != nil, "err = %v", err)
 			assert.Equal(t, tc.wantSkipped, errors.Is(err, ErrPRTransitionSkipped))
 			if tc.wantErr {
