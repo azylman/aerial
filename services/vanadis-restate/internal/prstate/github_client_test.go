@@ -37,6 +37,7 @@ const (
 	openPRsRoute      = "GET /repos/azylman/aerial/pulls?state=open&base=main&sort=created&direction=asc&per_page=100"
 	pr7Route          = "GET /repos/azylman/aerial/pulls/7"
 	checksRoute       = "GET /repos/azylman/aerial/commits/h1/check-runs?per_page=100"
+	statusRoute       = "GET /repos/azylman/aerial/commits/h1/status?per_page=100&page=1"
 	rerunRoute        = "POST /repos/azylman/aerial/actions/runs/55/rerun-failed-jobs"
 )
 
@@ -431,6 +432,103 @@ func TestGitHubClientHeadCheckStatus(t *testing.T) {
 			t.Parallel()
 			c := newFakeGitHubClient(t, tc.routes)
 			require.Equal(t, tc.want, c.HeadCheckStatus(context.Background(), "azylman/aerial", tc.sha))
+		})
+	}
+}
+
+func TestGitHubClientUnstableHeadCheckStatus(t *testing.T) {
+	t.Parallel()
+	passingCheck := apiResponse{Status: 200, Body: `{"check_runs":[{"id":1,"name":"Maintainer Approval","status":"in_progress"},{"id":2,"name":"validate-config","status":"completed","conclusion":"success"}]}`}
+	tests := []struct {
+		name   string
+		sha    string
+		routes map[string][]apiResponse
+		want   HeadCheckStatus
+	}{
+		{
+			name:   "passing check with empty statuses array returns clear even when combined state is pending",
+			sha:    "h1",
+			routes: map[string][]apiResponse{checksRoute: {passingCheck}, statusRoute: {{Status: 200, Body: `{"state":"pending","statuses":[]}`}}},
+			want:   HeadCheckClear,
+		},
+		{
+			name:   "passing check with failing commit status blocks",
+			sha:    "h1",
+			routes: map[string][]apiResponse{checksRoute: {passingCheck}, statusRoute: {{Status: 200, Body: `{"state":"failure","statuses":[{"context":"ci/legacy","state":"failure"}]}`}}},
+			want:   HeadCheckBlocked,
+		},
+		{
+			name:   "passing check with error commit status blocks",
+			sha:    "h1",
+			routes: map[string][]apiResponse{checksRoute: {passingCheck}, statusRoute: {{Status: 200, Body: `{"state":"error","statuses":[{"context":"ci/legacy","state":"error"}]}`}}},
+			want:   HeadCheckBlocked,
+		},
+		{
+			name:   "passing check with pending commit status blocks",
+			sha:    "h1",
+			routes: map[string][]apiResponse{checksRoute: {passingCheck}, statusRoute: {{Status: 200, Body: `{"state":"pending","statuses":[{"context":"ci/legacy","state":"pending"}]}`}}},
+			want:   HeadCheckBlocked,
+		},
+		{
+			name:   "passing check with ignored pending status and passing status returns clear",
+			sha:    "h1",
+			routes: map[string][]apiResponse{checksRoute: {passingCheck}, statusRoute: {{Status: 200, Body: `{"state":"pending","statuses":[{"context":"Maintainer Approval","state":"pending"},{"context":"build-metadata","state":"pending"},{"context":" ","state":"pending"},{"context":"ci/legacy","state":"success"}]}`}}},
+			want:   HeadCheckClear,
+		},
+		{
+			name:   "status read 500 returns retryable error",
+			sha:    "h1",
+			routes: map[string][]apiResponse{checksRoute: {passingCheck}, statusRoute: {{Status: 500}}},
+			want:   HeadCheckError,
+		},
+		{
+			name:   "status read 403 fails closed",
+			sha:    "h1",
+			routes: map[string][]apiResponse{checksRoute: {passingCheck}, statusRoute: {{Status: 403}}},
+			want:   HeadCheckBlocked,
+		},
+		{
+			name:   "cancelled non-ignored check run blocks",
+			sha:    "h1",
+			routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"test","status":"completed","conclusion":"cancelled"}]}`}}, statusRoute: {{Status: 200, Body: `{"state":"pending","statuses":[]}`}}},
+			want:   HeadCheckBlocked,
+		},
+		{
+			name:   "passing gate with pending non-gate check blocks",
+			sha:    "h1",
+			routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"CI Gate","status":"completed","conclusion":"success"},{"id":2,"name":"external-scan","status":"in_progress"}]}`}}, statusRoute: {{Status: 200, Body: `{"state":"pending","statuses":[]}`}}},
+			want:   HeadCheckBlocked,
+		},
+		{
+			name:   "cancelled check superseded by newer passing run returns clear",
+			sha:    "h1",
+			routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"test","status":"completed","conclusion":"cancelled"},{"id":2,"name":"test","status":"completed","conclusion":"success"}]}`}}, statusRoute: {{Status: 200, Body: `{"state":"pending","statuses":[]}`}}},
+			want:   HeadCheckClear,
+		},
+		{
+			name:   "cancelled maintainer approval check does not block",
+			sha:    "h1",
+			routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"Maintainer Approval","status":"completed","conclusion":"cancelled"},{"id":2,"name":"validate-config","status":"completed","conclusion":"success"}]}`}}, statusRoute: {{Status: 200, Body: `{"state":"pending","statuses":[]}`}}},
+			want:   HeadCheckClear,
+		},
+		{
+			name:   "missing commit check-runs fails closed",
+			sha:    "h1",
+			routes: map[string][]apiResponse{statusRoute: {{Status: 200, Body: `{"state":"pending","statuses":[]}`}}},
+			want:   HeadCheckBlocked,
+		},
+		{
+			name:   "empty check runs returns empty without reading statuses",
+			sha:    "h1",
+			routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[]}`}}},
+			want:   HeadCheckEmpty,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := newFakeGitHubClient(t, tc.routes)
+			require.Equal(t, tc.want, c.UnstableHeadCheckStatus(context.Background(), "azylman/aerial", tc.sha))
 		})
 	}
 }

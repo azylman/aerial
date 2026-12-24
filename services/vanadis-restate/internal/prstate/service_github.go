@@ -103,6 +103,16 @@ func (j journaledGitHub) HeadCheckStatus(_ context.Context, repo, sha string) He
 	return status
 }
 
+func (j journaledGitHub) UnstableHeadCheckStatus(_ context.Context, repo, sha string) HeadCheckStatus {
+	status, gerr := journalGitHub(j.ctx, "github-unstable-head-check-status", func(rc context.Context) (HeadCheckStatus, *GitHubError) {
+		return j.gh.UnstableHeadCheckStatus(rc, repo, sha), nil
+	})
+	if gerr != nil {
+		return HeadCheckError
+	}
+	return status
+}
+
 func (j journaledGitHub) UpdateBranch(_ context.Context, repo string, prNumber int) (UpdateBranchOutcome, *GitHubError) {
 	return journalGitHub(j.ctx, "github-update-branch", func(rc context.Context) (UpdateBranchOutcome, *GitHubError) {
 		return j.gh.UpdateBranch(rc, repo, prNumber)

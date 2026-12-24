@@ -340,6 +340,7 @@ func (h *RepoHandlers) ExpireHeld(ctx context.Context, repo string, id uint64) (
 type GitHubEffector interface {
 	ListOpenPRs(ctx context.Context, repo string) ([]GitHubPR, *GitHubError)
 	HeadCheckStatus(ctx context.Context, repo, sha string) HeadCheckStatus
+	UnstableHeadCheckStatus(ctx context.Context, repo, sha string) HeadCheckStatus
 	UpdateBranch(ctx context.Context, repo string, prNumber int) (UpdateBranchOutcome, *GitHubError)
 	FetchPR(ctx context.Context, repo string, prNumber int) (GitHubPR, *GitHubError)
 	FetchPRMergeability(ctx context.Context, repo string, prNumber int) (GitHubPR, *GitHubError)

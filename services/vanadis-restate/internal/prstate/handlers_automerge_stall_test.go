@@ -173,9 +173,49 @@ func TestPRObjectService_HandleAutoMergeStallCheck_Guards(t *testing.T) {
 	}
 }
 
+func TestPRObjectService_HandleAutoMergeStallCheck_UnstableGuards(t *testing.T) {
+	t.Parallel()
+	unstablePR := stallTestCleanPR()
+	unstablePR.MergeableState = "unstable"
+
+	tests := []struct {
+		name      string
+		req       AutoMergeStallCheckRequest
+		gh        *fakeGitHub
+		wantCalls []string
+	}{
+		{
+			name:      "unstable pr with blocked head checks does not merge",
+			req:       AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3},
+			gh:        &fakeGitHub{mergeability: fetchResult{pr: unstablePR}, blocked: map[string]bool{"h1": true}},
+			wantCalls: []string{"mergeability 101", "unstable-checks h1"},
+		},
+		{
+			name:      "unstable pr with empty head checks does not merge even after grace",
+			req:       AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3, EmptyCheckGraceDone: true},
+			gh:        &fakeGitHub{mergeability: fetchResult{pr: unstablePR}, emptyChecks: map[string]bool{"h1": true}},
+			wantCalls: []string{"mergeability 101", "unstable-checks h1"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			mc, rec := newStateMock(t, stallTestBaseState())
+			stubRun(mc, true)
+			err := NewPRObjectService().WithGitHub(tc.gh).HandleAutoMergeStallCheck(restate.WithMockContext(mc), tc.req)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantCalls, tc.gh.Calls())
+			require.Empty(t, rec.sends.snapshot())
+		})
+	}
+}
+
 func TestPRObjectService_HandleAutoMergeStallCheck_Merge(t *testing.T) {
 	baseReq := AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3}
 
+	unstablePR := stallTestCleanPR()
+	unstablePR.MergeableState = "unstable"
 	tests := []struct {
 		name               string
 		seed               *PRState
@@ -195,6 +235,18 @@ func TestPRObjectService_HandleAutoMergeStallCheck_Merge(t *testing.T) {
 				mergePR:      mergePRResult{outcome: MergePRMerged},
 			},
 			wantCalls:          []string{"mergeability 101", "checks h1", "runs h1", "merge 101 h1 squash"},
+			wantRemediatedIncr: 1,
+		},
+		{
+			name: "unstable check-clear pr merges when non-required check is ignored",
+			seed: stallTestBaseState(),
+			req:  baseReq,
+			gh: &fakeGitHub{
+				mergeability: fetchResult{pr: unstablePR},
+				workflowRuns: map[string][]MetadataWorkflowRun{"h1": {{ID: 1, Status: "completed", Conclusion: "success"}}},
+				mergePR:      mergePRResult{outcome: MergePRMerged},
+			},
+			wantCalls:          []string{"mergeability 101", "unstable-checks h1", "runs h1", "merge 101 h1 squash"},
 			wantRemediatedIncr: 1,
 		},
 		{

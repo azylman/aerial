@@ -140,17 +140,27 @@ func (s *PRObjectService) handleStallCheckPR(ctx restate.ObjectContext, st *PRSt
 	if !isPRCleanForMerge(pr) {
 		return nil
 	}
-	handleStallCheckHeadStatus(ctx, gh, req)
+	allowEmptyChecks := strings.EqualFold(strings.TrimSpace(pr.MergeableState), "clean")
+	handleStallCheckHeadStatus(ctx, gh, req, allowEmptyChecks)
 	return nil
 }
 
-func handleStallCheckHeadStatus(ctx restate.ObjectContext, gh GitHubEffector, req AutoMergeStallCheckRequest) {
-	switch gh.HeadCheckStatus(ctx, req.Repo, req.HeadSHA) {
+func handleStallCheckHeadStatus(ctx restate.ObjectContext, gh GitHubEffector, req AutoMergeStallCheckRequest, allowEmptyChecks bool) {
+	var status HeadCheckStatus
+	if allowEmptyChecks {
+		status = gh.HeadCheckStatus(ctx, req.Repo, req.HeadSHA)
+	} else {
+		status = gh.UnstableHeadCheckStatus(ctx, req.Repo, req.HeadSHA)
+	}
+	switch status {
 	case HeadCheckClear:
 		if workflowRunsAllowMerge(ctx, gh, req, false) {
 			executeAutoMergeStallMerge(ctx, gh, req, "squash")
 		}
 	case HeadCheckEmpty:
+		if !allowEmptyChecks {
+			return
+		}
 		if !req.EmptyCheckGraceDone {
 			next := req
 			next.EmptyCheckGraceDone = true
@@ -266,7 +276,11 @@ func isPROpenAtHead(pr GitHubPR, headSHA string) bool {
 }
 
 func isPRCleanForMerge(pr GitHubPR) bool {
-	return pr.Mergeable != nil && *pr.Mergeable && strings.EqualFold(strings.TrimSpace(pr.MergeableState), "clean")
+	if pr.Mergeable == nil || !*pr.Mergeable {
+		return false
+	}
+	state := strings.TrimSpace(pr.MergeableState)
+	return strings.EqualFold(state, "clean") || strings.EqualFold(state, "unstable")
 }
 
 func isPRDirty(pr GitHubPR) bool {
