@@ -15,8 +15,10 @@ import (
 	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/prwire"
+	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
+	"github.com/azylman/aerial/services/vanadis-restate/internal/store"
 )
 
 // Frozen wire names, keys, and timing. Values stay byte-identical with the
@@ -69,10 +71,14 @@ func (r *fakeRuntime) RunStep(name string, fn func(ctx context.Context) (StepOut
 
 type fakeStore struct {
 	buildStatus     string
+	buildAgent      string
 	nilBuild        bool
 	getBuildErr     error
+	getBuildErrs    []error
 	statusErr       error
 	bannerErr       error
+	markActionErr   error
+	markActionCalls []bool
 	rolloutErr      error
 	chunks          []model.VanadisChunk
 	lifecycleStatus string
@@ -89,6 +95,13 @@ func (s *fakeStore) chunk(id string) *model.VanadisChunk {
 }
 
 func (s *fakeStore) GetBuild(_ context.Context, buildID string) (*model.VanadisBuild, []model.VanadisChunk, error) {
+	if len(s.getBuildErrs) > 0 {
+		err := s.getBuildErrs[0]
+		s.getBuildErrs = s.getBuildErrs[1:]
+		if err != nil {
+			return nil, nil, err
+		}
+	}
 	if s.getBuildErr != nil {
 		return nil, nil, s.getBuildErr
 	}
@@ -99,7 +112,7 @@ func (s *fakeStore) GetBuild(_ context.Context, buildID string) (*model.VanadisB
 	if status == "" {
 		status = statusRunning
 	}
-	return &model.VanadisBuild{ID: buildID, Status: status, ThreadID: "th-1"}, append([]model.VanadisChunk(nil), s.chunks...), nil
+	return &model.VanadisBuild{ID: buildID, Status: status, ThreadID: "th-1", Agent: s.buildAgent}, append([]model.VanadisChunk(nil), s.chunks...), nil
 }
 
 func (s *fakeStore) UpdatePRLifecycleStatus(_ context.Context, id, status string) error {
@@ -121,6 +134,20 @@ func (s *fakeStore) UpdateChunkBannerAndStatus(_ context.Context, id, status, ba
 	return nil
 }
 
+func (s *fakeStore) MarkActionDeployFailed(_ context.Context, id, banner string, bumpGeneration bool) error {
+	s.markActionCalls = append(s.markActionCalls, bumpGeneration)
+	if s.markActionErr != nil {
+		return s.markActionErr
+	}
+	c := s.chunk(id)
+	if bumpGeneration && c.Status != statusDeployFailed {
+		c.StallNudges++
+	}
+	c.Status = statusDeployFailed
+	c.Banner = banner
+	return nil
+}
+
 func (s *fakeStore) RecordPRRolloutState(_ context.Context, id, status string, rollout *prwire.PRRolloutState) error {
 	if s.rolloutErr != nil {
 		return s.rolloutErr
@@ -136,18 +163,23 @@ func (s *fakeStore) RecordPRRolloutState(_ context.Context, id, status string, r
 // fakeEriClient records DispatchAccepted calls; each call pops the next
 // dispatchErrs entry (nil once exhausted).
 type fakeEriClient struct {
-	dispatchErrs []error
-	lastDispatch *eriwire.BrainDispatchRequest
-	dispatchIDs  []string
+	dispatchErrs      []error
+	lastDispatch      *eriwire.BrainDispatchRequest
+	dispatchIDs       []string
+	status            executor.DispatchSessionStatus
+	statusErr         error
+	lastStatusAgent   string
+	lastDispatchAgent string
 }
 
 func (*fakeEriClient) Dispatch(context.Context, eriwire.BrainDispatchRequest) error {
 	return nil
 }
 
-func (f *fakeEriClient) DispatchAccepted(_ context.Context, req eriwire.BrainDispatchRequest) error {
+func (f *fakeEriClient) DispatchAccepted(ctx context.Context, req eriwire.BrainDispatchRequest) error {
 	cp := req
 	f.lastDispatch = &cp
+	f.lastDispatchAgent = ericlient.AgentFromContext(ctx)
 	f.dispatchIDs = append(f.dispatchIDs, req.ID)
 	if len(f.dispatchErrs) == 0 {
 		return nil
@@ -158,8 +190,9 @@ func (f *fakeEriClient) DispatchAccepted(_ context.Context, req eriwire.BrainDis
 }
 
 func (*fakeEriClient) CancelDispatch(context.Context, string) error { return nil }
-func (*fakeEriClient) DispatchStatus(context.Context, string) (executor.DispatchSessionStatus, error) {
-	return executor.DispatchSessionStatus{}, nil
+func (f *fakeEriClient) DispatchStatus(ctx context.Context, _ string) (executor.DispatchSessionStatus, error) {
+	f.lastStatusAgent = ericlient.AgentFromContext(ctx)
+	return f.status, f.statusErr
 }
 
 func (*fakeEriClient) Prompt(context.Context, string, string) error { return nil }
@@ -674,6 +707,198 @@ func TestDeploymentDeadlineDeliveryFailures(t *testing.T) {
 			out, err := NewGate(st, exec).DeliverDeadline(context.Background(), "b", Attempt{ChunkID: tc.chunkID, PRNumber: 1, Revision: "sha", Generation: 1})
 			require.NoError(t, err)
 			require.Equal(t, tc.wantError, out.Error != "")
+		})
+	}
+}
+
+func TestDeploymentDeadlineActionChunk(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name           string
+		initialStatus  string
+		initialGen     int
+		active         bool
+		itemIDs        []string
+		wantBumpCalls  []bool
+		wantFinalGen   int
+		wantDispatchID string
+	}{
+		{
+			name:           "inactive action chunk bumps generation and dispatches counted wake",
+			initialStatus:  statusDeploying,
+			initialGen:     0,
+			wantBumpCalls:  []bool{true},
+			wantFinalGen:   1,
+			wantDispatchID: "vanadis-c-turn-1",
+		},
+		{
+			name:          "active matching action turn preserves generation without duplicate wake",
+			initialStatus: statusDeploying,
+			initialGen:    0,
+			active:        true,
+			itemIDs:       []string{"vanadis-c-turn-0-resume-1"},
+			wantBumpCalls: []bool{false},
+			wantFinalGen:  0,
+		},
+		{
+			name:           "active non-action turn still bumps generation and dispatches",
+			initialStatus:  statusDeploying,
+			initialGen:     0,
+			active:         true,
+			itemIDs:        []string{"vanadis-c-cifail-abc-1"},
+			wantBumpCalls:  []bool{true},
+			wantFinalGen:   1,
+			wantDispatchID: "vanadis-c-turn-1",
+		},
+		{
+			name:           "redelivered deploy_failed reuses current generation without double bump",
+			initialStatus:  statusDeployFailed,
+			initialGen:     1,
+			wantBumpCalls:  []bool{false},
+			wantFinalGen:   1,
+			wantDispatchID: "vanadis-c-turn-1",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			st := &fakeStore{
+				buildAgent: "calibarn",
+				chunks: []model.VanadisChunk{{
+					ID:          "c",
+					Mode:        "action",
+					Repo:        "owner/repo",
+					PRNumber:    7,
+					MergeSHA:    "sha",
+					Status:      tc.initialStatus,
+					StallNudges: tc.initialGen,
+					Title:       "Verify repair",
+				}},
+			}
+			eri := &fakeEriClient{
+				status: executor.DispatchSessionStatus{Active: tc.active, ItemIDs: tc.itemIDs},
+			}
+			out, err := NewGate(st, &executor.Executor{EriClient: eri}).DeliverDeadline(context.Background(), "b", Attempt{ChunkID: "c", PRNumber: 7, Revision: "sha", Generation: 1})
+			require.NoError(t, err)
+			require.Empty(t, out.Error)
+			require.Equal(t, tc.wantBumpCalls, st.markActionCalls)
+			require.Equal(t, statusDeployFailed, st.chunks[0].Status)
+			require.Equal(t, tc.wantFinalGen, st.chunks[0].StallNudges)
+			require.Equal(t, "calibarn", eri.lastStatusAgent)
+			if tc.wantDispatchID == "" {
+				require.Nil(t, eri.lastDispatch)
+				return
+			}
+			require.NotNil(t, eri.lastDispatch)
+			require.Equal(t, tc.wantDispatchID, eri.lastDispatch.ID)
+			require.Equal(t, "calibarn", eri.lastDispatchAgent)
+			require.Contains(t, eri.lastDispatch.Prompt, "[VANADIS ACTION REPAIR DEPLOY FAILED]")
+			require.Contains(t, eri.lastDispatch.Prompt, "PR #7 on owner/repo")
+		})
+	}
+}
+
+func TestDeploymentDeadlineActionChunkFailures(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name            string
+		statusErr       error
+		markActionErr   error
+		getBuildErrs    []error
+		dispatchErrs    []error
+		nilExec         bool
+		wantOutErr      string
+		wantBumpCalls   []bool
+		wantFinalStatus string
+		wantFinalGen    int
+		wantDispatchID  string
+	}{
+		{
+			name:            "dispatch status error retries deadline delivery",
+			statusErr:       errors.New("status unavailable"),
+			wantOutErr:      "status unavailable",
+			wantFinalStatus: statusDeploying,
+		},
+		{
+			name:            "mark action deploy failed error retries deadline delivery",
+			markActionErr:   errors.New("db unavailable"),
+			wantOutErr:      "db unavailable",
+			wantBumpCalls:   []bool{true},
+			wantFinalStatus: statusDeploying,
+		},
+		{
+			name:            "skipped transition on terminal or failed chunk skips wake cleanly",
+			markActionErr:   store.ErrPRTransitionSkipped,
+			wantBumpCalls:   []bool{true},
+			wantFinalStatus: statusDeploying,
+		},
+		{
+			name:            "nil executor persists bump and returns retryable output error",
+			nilExec:         true,
+			wantOutErr:      "deadline wake executor unavailable",
+			wantBumpCalls:   []bool{true},
+			wantFinalStatus: statusDeployFailed,
+			wantFinalGen:    1,
+		},
+		{
+			name:            "refresh error after bump retries deadline delivery",
+			getBuildErrs:    []error{nil, errors.New("refresh unavailable")},
+			wantOutErr:      "refresh unavailable",
+			wantBumpCalls:   []bool{true},
+			wantFinalStatus: statusDeployFailed,
+			wantFinalGen:    1,
+		},
+		{
+			name:            "dispatch error surfaces in output for retry",
+			dispatchErrs:    []error{errors.New("eri unavailable")},
+			wantOutErr:      "eri unavailable",
+			wantBumpCalls:   []bool{true},
+			wantFinalStatus: statusDeployFailed,
+			wantFinalGen:    1,
+			wantDispatchID:  "vanadis-c-turn-1",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			st := &fakeStore{
+				buildAgent:    "calibarn",
+				getBuildErrs:  tc.getBuildErrs,
+				markActionErr: tc.markActionErr,
+				chunks: []model.VanadisChunk{{
+					ID:       "c",
+					Mode:     "action",
+					Repo:     "owner/repo",
+					PRNumber: 7,
+					MergeSHA: "sha",
+					Status:   statusDeploying,
+					Title:    "Verify repair",
+				}},
+			}
+			eri := &fakeEriClient{
+				statusErr:    tc.statusErr,
+				dispatchErrs: tc.dispatchErrs,
+			}
+			var exec *executor.Executor
+			if !tc.nilExec {
+				exec = &executor.Executor{EriClient: eri}
+			}
+			out, err := NewGate(st, exec).DeliverDeadline(context.Background(), "b", Attempt{ChunkID: "c", PRNumber: 7, Revision: "sha", Generation: 1})
+			require.NoError(t, err)
+			require.Equal(t, tc.wantOutErr, out.Error)
+			require.Equal(t, tc.wantBumpCalls, st.markActionCalls)
+			require.Equal(t, tc.wantFinalStatus, st.chunks[0].Status)
+			require.Equal(t, tc.wantFinalGen, st.chunks[0].StallNudges)
+			if !tc.nilExec {
+				require.Equal(t, "calibarn", eri.lastStatusAgent)
+			}
+			if tc.wantDispatchID == "" {
+				require.Nil(t, eri.lastDispatch)
+				return
+			}
+			require.NotNil(t, eri.lastDispatch)
+			require.Equal(t, tc.wantDispatchID, eri.lastDispatch.ID)
+			require.Equal(t, "calibarn", eri.lastDispatchAgent)
 		})
 	}
 }

@@ -25,6 +25,7 @@ import (
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/deploygate"
+	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/restatetest"
@@ -956,4 +957,97 @@ func TestBuildObject_ActionDeployFailure_DispatchesCountedGeneration(t *testing.
 	}))
 	_, chunks = loadBuild(t, st, "b1")
 	assert.Equal(t, statusFailed, chunks[0].Status)
+}
+
+type agentRecordingEriClient struct {
+	*mockEriClient
+
+	statusAgents []string
+}
+
+func (a *agentRecordingEriClient) DispatchStatus(ctx context.Context, chunkID string) (executor.DispatchSessionStatus, error) {
+	a.statusAgents = append(a.statusAgents, ericlient.AgentFromContext(ctx))
+	return a.mockEriClient.DispatchStatus(ctx, chunkID)
+}
+
+func TestBuildObject_ActionRepairDeploy_ScopesDispatchStatusToBuildOwner(t *testing.T) {
+	t.Parallel()
+	mergeBase := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name      string
+		targetID  string
+		chunks    []model.VanadisChunk
+		wantAgent string
+	}{
+		{
+			name:     "direct action repair deploy wraps build owner",
+			targetID: "c1",
+			chunks: []model.VanadisChunk{{
+				ID:          "c1",
+				BuildID:     "b1",
+				Mode:        chunkModeAction,
+				Repo:        "owner/repo",
+				PRNumber:    7,
+				Status:      statusDeploying,
+				StallNudges: 0,
+				Title:       "Verify repair",
+			}},
+			wantAgent: "calibarn",
+		},
+		{
+			name:     "swept action repair deploy wraps build owner",
+			targetID: "c2",
+			chunks: []model.VanadisChunk{
+				{
+					ID:          "c1",
+					BuildID:     "b1",
+					ChunkIndex:  0,
+					Mode:        chunkModeAction,
+					Repo:        "owner/repo",
+					PRNumber:    7,
+					Status:      statusMerged,
+					StallNudges: 0,
+					Title:       "Verify earlier repair",
+					CompletedAt: mergeBase,
+				},
+				{
+					ID:          "c2",
+					BuildID:     "b1",
+					ChunkIndex:  1,
+					Mode:        "pr",
+					Repo:        "owner/repo",
+					PRNumber:    9,
+					Status:      statusDeploying,
+					Title:       "Later PR",
+					CompletedAt: mergeBase.Add(time.Hour),
+				},
+			},
+			wantAgent: "calibarn",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			b1 := model.VanadisBuild{ID: "b1", Agent: "calibarn", Status: statusRunning, ThreadID: "th-1", Objective: "Owner scoping"}
+			st := seededStoreOnly(t, []model.VanadisBuild{b1}, tc.chunks)
+			inner := &mockEriClient{}
+			inner.SimulateActive = true
+			inner.ActiveDispatchID = "vanadis-c1-turn-0-resume-1"
+			eri := &agentRecordingEriClient{mockEriClient: inner}
+			bo := NewBuildObject("", nil).WithAuthority(st, executor.NewExecutor("", eri, pubsubtest.NewMemoryBus(), "token", "example-owner", nil))
+
+			// Incoming context deliberately omits the build owner agent, matching cross-build reconcile mutations.
+			err := bo.completePRDeploymentMutation(context.Background(), "b1", &BuildMutationRequest{
+				Action:  "chunk_deploy_success",
+				ChunkID: tc.targetID,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, []string{tc.wantAgent}, eri.statusAgents)
+
+			_, gotChunks := loadBuild(t, st, "b1")
+			require.NotEmpty(t, gotChunks)
+			assert.Equal(t, statusRunning, gotChunks[0].Status)
+			assert.Equal(t, 0, gotChunks[0].StallNudges, "owner-scoped active turn check must preserve generation")
+		})
+	}
 }

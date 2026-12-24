@@ -625,6 +625,7 @@ func TestPostgresVanadisStore_MarkActionDeployFailed(t *testing.T) {
 		{name: "active turn preserves generation", initialStatus: "deploying", initialGen: 0, bump: false, wantStatus: "deploy_failed", wantGeneration: 0},
 		{name: "int32 max updates status without overflow", initialStatus: "deploying", initialGen: math.MaxInt32, bump: true, wantStatus: "deploy_failed", wantGeneration: math.MaxInt32},
 		{name: "completed chunk skipped", initialStatus: "completed", initialGen: 0, bump: true, wantErrIs: ErrPRTransitionSkipped, wantStatus: "completed", wantGeneration: 0},
+		{name: "failed chunk skipped", initialStatus: "failed", initialGen: 0, bump: true, wantErrIs: ErrPRTransitionSkipped, wantStatus: "failed", wantGeneration: 0},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

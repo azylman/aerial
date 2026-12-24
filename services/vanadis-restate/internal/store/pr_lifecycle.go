@@ -105,6 +105,7 @@ func (s *Store) MarkActionRepairDeployed(ctx context.Context, chunkID string, ro
 // already in deploy_failed, it atomically increments stall_nudges (guarded
 // against int32 overflow) so the deploy-failure wake runs under a fresh,
 // counted action generation rather than an unrecognized silent-wake ID.
+// Terminal and failed chunks are left unchanged and report ErrPRTransitionSkipped.
 func (s *Store) MarkActionDeployFailed(ctx context.Context, chunkID, banner string, bumpGeneration bool) error {
 	if s == nil || s.db == nil {
 		return oops.In(errDomain).New("database connection is nil")
@@ -113,7 +114,7 @@ func (s *Store) MarkActionDeployFailed(ctx context.Context, chunkID, banner stri
 	if id == "" {
 		return oops.In(errDomain).New("chunk_id cannot be empty")
 	}
-	tag, err := s.db.Exec(ctx, `UPDATE vanadis_chunks AS c SET status = 'deploy_failed', banner = $1, stall_nudges = CASE WHEN $2::boolean AND c.status != 'deploy_failed' AND COALESCE(c.stall_nudges, 0) < 2147483647 THEN COALESCE(c.stall_nudges, 0) + 1 ELSE COALESCE(c.stall_nudges, 0) END, updated_at = CURRENT_TIMESTAMP FROM vanadis_builds AS b WHERE c.id = $3 AND b.id = c.build_id AND c.mode = 'action' AND COALESCE(c.pr_number, 0) > 0 AND c.status NOT IN ('completed', 'cancelled') AND b.status NOT IN ('cancelled', 'completed');`, strings.TrimSpace(banner), bumpGeneration, id)
+	tag, err := s.db.Exec(ctx, `UPDATE vanadis_chunks AS c SET status = 'deploy_failed', banner = $1, stall_nudges = CASE WHEN $2::boolean AND c.status != 'deploy_failed' AND COALESCE(c.stall_nudges, 0) < 2147483647 THEN COALESCE(c.stall_nudges, 0) + 1 ELSE COALESCE(c.stall_nudges, 0) END, updated_at = CURRENT_TIMESTAMP FROM vanadis_builds AS b WHERE c.id = $3 AND b.id = c.build_id AND c.mode = 'action' AND COALESCE(c.pr_number, 0) > 0 AND c.status NOT IN ('completed', 'failed', 'cancelled') AND b.status NOT IN ('cancelled', 'completed');`, strings.TrimSpace(banner), bumpGeneration, id)
 	if err != nil {
 		return oops.In(errDomain).Wrapf(err, "mark action deploy failed")
 	}

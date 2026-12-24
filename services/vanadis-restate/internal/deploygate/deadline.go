@@ -9,6 +9,7 @@ package deploygate
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -105,6 +106,7 @@ type Store interface {
 	GetBuild(ctx context.Context, buildID string) (*model.VanadisBuild, []model.VanadisChunk, error)
 	UpdatePRLifecycleStatus(ctx context.Context, chunkID, status string) error
 	UpdateChunkBannerAndStatus(ctx context.Context, chunkID, status, banner string) error
+	MarkActionDeployFailed(ctx context.Context, chunkID, banner string, bumpGeneration bool) error
 	RecordPRRolloutState(ctx context.Context, chunkID, status string, rolloutState *prwire.PRRolloutState) error
 }
 
@@ -356,42 +358,125 @@ func (g *Gate) DeliverDeadline(ctx context.Context, buildID string, a Attempt) (
 		}
 		details := "Readiness remains unconfirmed after the 15-minute deployment deadline. Last persisted job/Kustomization evidence (not a fresh Kubernetes observation): " + string(evidence)
 		ev := prwire.PRLifecycleEvent{Event: "deploy_failed", Repo: c.Repo, PRNumber: c.PRNumber, MergeSHA: a.Revision, Details: details}
-		if e = g.store.UpdateChunkBannerAndStatus(ctx, c.ID, statusDeployFailed, executor.FormatDeployFailureBanner(ev)); e != nil {
-			return deliveryFailure(e)
-		}
-		if g.exec == nil || g.exec.EriClient == nil {
-			result.Error = "deadline wake executor unavailable"
-			return result, nil
-		}
-		// Strict durable acceptance reuses one identity across ambiguous HTTP errors.
-		// Eri's dedup retention bounds that guarantee; delivery after retention may
-		// duplicate a wake if an earlier acceptance response was lost.
-		id := fmt.Sprintf("vanadis-deploy-deadline-%s-%d-%s-%d", c.ID, a.PRNumber, a.Revision, a.Generation)
 		agent := strings.TrimSpace(build.Agent)
 		wakeCtx := ctx
 		if agent != "" {
 			wakeCtx = ericlient.WithAgent(ctx, agent)
 		}
-		deadlineEffort, deadlineEffErr := buildplan.NormalizeChunkEffort(c.Effort)
-		if deadlineEffErr != nil {
-			deadlineEffort = eriwire.EffortMedium
+		if c.Mode == "action" && c.PRNumber > 0 {
+			return g.deliverActionDeadline(ctx, wakeCtx, build, c, ev)
 		}
-		e = g.exec.EriClient.DispatchAccepted(wakeCtx, eriwire.BrainDispatchRequest{
-			ID:             id,
-			Source:         "vanadis-restate",
-			SessionID:      "vanadis-" + c.ID,
-			VanadisChunkID: c.ID,
-			VanadisBuildID: build.ID,
-			CardKey:        executor.ResolveBuildCardKey(*build),
-			TargetID:       build.ThreadID,
-			Prompt:         executor.FormatDeployFailurePrompt(ev),
-			Agent:          agent,
-			Effort:         deadlineEffort,
-		})
-		if e != nil {
-			result.Error = e.Error()
-		}
+		return g.deliverPRDeadline(ctx, wakeCtx, build, c, a, ev)
+	}
+	return result, nil
+}
+
+func (g *Gate) deliverPRDeadline(ctx, wakeCtx context.Context, build *model.VanadisBuild, c model.VanadisChunk, a Attempt, ev prwire.PRLifecycleEvent) (StepOutput, error) {
+	result := StepOutput{}
+	if e := g.store.UpdateChunkBannerAndStatus(ctx, c.ID, statusDeployFailed, executor.FormatDeployFailureBanner(ev)); e != nil {
+		return deliveryFailure(e)
+	}
+	if g.exec == nil || g.exec.EriClient == nil {
+		result.Error = "deadline wake executor unavailable"
 		return result, nil
+	}
+	// Strict durable acceptance reuses one identity across ambiguous HTTP errors.
+	// Eri's dedup retention bounds that guarantee; delivery after retention may
+	// duplicate a wake if an earlier acceptance response was lost.
+	id := fmt.Sprintf("vanadis-deploy-deadline-%s-%d-%s-%d", c.ID, a.PRNumber, a.Revision, a.Generation)
+	deadlineEffort, deadlineEffErr := buildplan.NormalizeChunkEffort(c.Effort)
+	if deadlineEffErr != nil {
+		deadlineEffort = eriwire.EffortMedium
+	}
+	if e := g.exec.EriClient.DispatchAccepted(wakeCtx, eriwire.BrainDispatchRequest{
+		ID:             id,
+		Source:         "vanadis-restate",
+		SessionID:      "vanadis-" + c.ID,
+		VanadisChunkID: c.ID,
+		VanadisBuildID: build.ID,
+		CardKey:        executor.ResolveBuildCardKey(*build),
+		TargetID:       build.ThreadID,
+		Prompt:         executor.FormatDeployFailurePrompt(ev),
+		Agent:          strings.TrimSpace(build.Agent),
+		Effort:         deadlineEffort,
+	}); e != nil {
+		result.Error = e.Error()
+	}
+	return result, nil
+}
+
+func (g *Gate) hasActiveActionTurn(ctx context.Context, chunk model.VanadisChunk) (bool, error) {
+	if g.exec == nil || g.exec.EriClient == nil {
+		return false, nil
+	}
+	status, err := g.exec.ChunkDispatchStatus(ctx, chunk.ID)
+	if err != nil {
+		return false, err
+	}
+	if !status.Active {
+		return false, nil
+	}
+	for _, id := range status.ItemIDs {
+		if _, ok := store.ActionResumeIndex(chunk, id); ok {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// deliverActionDeadline marks a PR-attached action chunk deploy_failed and
+// wakes it under a counted action generation so verdictless turn handling
+// cannot strand it while preserving deadline delivery's retry-safe acceptance.
+func (g *Gate) deliverActionDeadline(ctx, wakeCtx context.Context, build *model.VanadisBuild, c model.VanadisChunk, ev prwire.PRLifecycleEvent) (StepOutput, error) {
+	result := StepOutput{}
+	active, err := g.hasActiveActionTurn(wakeCtx, c)
+	if err != nil {
+		return deliveryFailure(err)
+	}
+	bump := !active && c.Status != statusDeployFailed
+	if e := g.store.MarkActionDeployFailed(ctx, c.ID, executor.FormatDeployFailureBanner(ev), bump); e != nil {
+		if errors.Is(e, store.ErrPRTransitionSkipped) {
+			return result, nil
+		}
+		return deliveryFailure(e)
+	}
+	if g.exec == nil || g.exec.EriClient == nil {
+		result.Error = "deadline wake executor unavailable"
+		return result, nil
+	}
+	if active {
+		return result, nil
+	}
+	if bump {
+		_, refreshed, rErr := g.store.GetBuild(ctx, build.ID)
+		if rErr != nil {
+			return deliveryFailure(rErr)
+		}
+		for _, rc := range refreshed {
+			if rc.ID == c.ID {
+				c = rc
+				break
+			}
+		}
+	}
+	deadlineEffort, deadlineEffErr := buildplan.NormalizeChunkEffort(c.Effort)
+	if deadlineEffErr != nil {
+		deadlineEffort = eriwire.EffortMedium
+	}
+	e := g.exec.EriClient.DispatchAccepted(wakeCtx, eriwire.BrainDispatchRequest{
+		ID:             model.ActionDispatchID(c),
+		Source:         "vanadis-restate",
+		SessionID:      "vanadis-" + c.ID,
+		VanadisChunkID: c.ID,
+		VanadisBuildID: build.ID,
+		CardKey:        executor.ResolveBuildCardKey(*build),
+		TargetID:       build.ThreadID,
+		Prompt:         executor.FormatActionDeployFailurePrompt(c, ev),
+		Agent:          strings.TrimSpace(build.Agent),
+		Effort:         deadlineEffort,
+	})
+	if e != nil {
+		result.Error = e.Error()
 	}
 	return result, nil
 }
