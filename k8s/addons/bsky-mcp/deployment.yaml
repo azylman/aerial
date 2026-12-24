@@ -127,6 +127,7 @@ spec:
                 values:
                   - eri
                   - eri-restate
+                  - agentgateway
                   - gatus
                   - vmsingle
       ports:
