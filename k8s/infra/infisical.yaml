@@ -51,6 +51,13 @@ spec:
     app.kubernetes.io/name: valkey
   type: ClusterIP
 ---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: infisical
+  namespace: default
+automountServiceAccountToken: false
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -76,6 +83,7 @@ spec:
       labels:
         app.kubernetes.io/name: infisical
     spec:
+      serviceAccountName: infisical
       containers:
         - env:
             - name: REDIS_URL

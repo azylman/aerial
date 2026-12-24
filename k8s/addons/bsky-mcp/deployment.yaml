@@ -1,3 +1,10 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: bsky-mcp
+  namespace: default
+automountServiceAccountToken: false
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -22,6 +29,7 @@ spec:
       labels:
         app.kubernetes.io/name: bsky-mcp
     spec:
+      serviceAccountName: bsky-mcp
       containers:
         - env:
             - name: NATS_AERIAL_PASSWORD
