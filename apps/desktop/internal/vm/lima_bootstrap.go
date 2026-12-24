@@ -186,23 +186,30 @@ func (d *LimaDriver) patchKustomization(ctx context.Context, name, patch string)
 // ResumeCoreReconciliation resumes Flux reconciliation of kustomization/aerial-core and
 // kustomization/aerial-config only when a legacy bootstrap run marked them via
 // aerial.dev/legacy-bootstrap-suspend=true, preserving any operator-initiated suspension
-// and ignoring missing Flux resources.
+// and ignoring missing Flux resources. Confirmed patch failures take precedence over
+// ErrCoreSuspendStateRead so callers always emit manual recovery guidance when a resume patch fails.
 func (d *LimaDriver) ResumeCoreReconciliation(ctx context.Context) error {
-	var errs []error
+	var readErrs, patchErrs []error
 	for _, name := range legacyBootstrapResumeOrder {
 		exists, _, marked, err := d.readKustomizationSuspendState(ctx, name)
 		if err != nil {
-			errs = append(errs, oops.In(errDomain).With("kustomization", name).Wrapf(errors.Join(ErrCoreSuspendStateRead, err), "read Flux %s suspension state", name))
+			readErrs = append(readErrs, oops.In(errDomain).With("kustomization", name).Wrapf(err, "read Flux %s suspension state", name))
 			continue
 		}
 		if !exists || !marked {
 			continue
 		}
 		if _, err := d.patchKustomization(ctx, name, legacyBootstrapResumePatch); err != nil {
-			errs = append(errs, oops.In(errDomain).With("kustomization", name).Wrapf(err, "resume Flux %s reconciliation", name))
+			patchErrs = append(patchErrs, oops.In(errDomain).With("kustomization", name).Wrapf(err, "resume Flux %s reconciliation", name))
 		}
 	}
-	return errors.Join(errs...)
+	if len(patchErrs) > 0 {
+		return errors.Join(append(patchErrs, readErrs...)...)
+	}
+	if len(readErrs) > 0 {
+		return errors.Join(ErrCoreSuspendStateRead, errors.Join(readErrs...))
+	}
+	return nil
 }
 
 // BootstrapLegacySetupWizard upgrades a pre-core-pin setup-wizard deployment in place by fetching

@@ -466,7 +466,7 @@ func TestLimaDriver_ResumeCoreReconciliation(t *testing.T) {
 		require.NoError(t, d.ResumeCoreReconciliation(t.Context()))
 	})
 
-	t.Run("wraps state read error with ErrCoreSuspendStateRead and still checks aerial-config", func(t *testing.T) {
+	t.Run("wraps pure state read error with ErrCoreSuspendStateRead and still checks aerial-config", func(t *testing.T) {
 		t.Parallel()
 		runner := &stubRunner{results: []stubRunnerResult{
 			{stderr: []byte("connection refused"), err: errors.New("exit status 1")},
@@ -484,6 +484,29 @@ func TestLimaDriver_ResumeCoreReconciliation(t *testing.T) {
 		assert.ErrorContains(t, err, "read Flux aerial-core suspension state")
 		require.Len(t, runner.calls, 3)
 		assert.Contains(t, runner.calls[2].args, "aerial-config")
+	})
+
+	t.Run("confirmed patch failure takes precedence over ErrCoreSuspendStateRead", func(t *testing.T) {
+		t.Parallel()
+		runner := &stubRunner{results: []stubRunnerResult{
+			{stderr: []byte("api timeout"), err: errors.New("exit status 1")},
+			{stdout: []byte("true|true")},
+			{stderr: []byte("patch forbidden"), err: errors.New("exit status 1")},
+		}}
+		d, err := NewLimaDriver(LimaDriverConfig{
+			LimaCtlPath: "/bin/limactl",
+			LimaHome:    filepath.Join(t.TempDir(), "lima"),
+			Runner:      runner,
+		})
+		require.NoError(t, err)
+		err = d.ResumeCoreReconciliation(t.Context())
+		require.Error(t, err)
+		assert.NotErrorIs(t, err, ErrCoreSuspendStateRead)
+		assert.ErrorContains(t, err, "resume Flux aerial-config reconciliation")
+		assert.ErrorContains(t, err, "read Flux aerial-core suspension state")
+		assert.Contains(t, ManualResumeCoreCmd, "aerial-core")
+		assert.Contains(t, ManualResumeCoreCmd, "aerial-config")
+		assert.Contains(t, ManualResumeCoreCmd, legacyBootstrapSuspendAnnotation)
 	})
 
 	t.Run("wraps non-not-found error and still resumes aerial-config", func(t *testing.T) {

@@ -213,7 +213,7 @@ func TestCLI_Update_LegacyWizardRetriesTransientEOFAndResumes(t *testing.T) {
 	assert.Equal(t, int32(2), rt.calls.Load())
 	assert.True(t, postCalled.Load())
 	assert.Equal(t, int32(3), drv.resumeCalls.Load())
-	assert.Contains(t, h.stderr.String(), "Warning: failed to resume Flux aerial-core reconciliation")
+	assert.Contains(t, h.stderr.String(), "Warning: failed to resume Flux aerial-core/aerial-config reconciliation")
 	assert.Contains(t, h.stderr.String(), vm.ManualResumeCoreCmd)
 }
 
@@ -245,7 +245,7 @@ func TestCLI_Update_StateReadErrorOmitsManualResumeCommand(t *testing.T) {
 
 	require.NoError(t, h.cli.Run(t.Context(), []string{"update", "--core"}))
 	assert.Equal(t, int32(3), drv.resumeCalls.Load())
-	assert.Contains(t, h.stderr.String(), "Warning: could not check Flux aerial-core suspension state")
+	assert.Contains(t, h.stderr.String(), "Warning: could not check Flux aerial-core/aerial-config suspension state")
 	assert.NotContains(t, h.stderr.String(), vm.ManualResumeCoreCmd)
 }
 
