@@ -720,3 +720,142 @@ func TestBuildObject_OnDispatchOutcome_ConflictTurnEnded(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildObject_ActionRepairDeploy_BumpsGenerationAndRetriesDispatch(t *testing.T) {
+	t.Parallel()
+	b1 := model.VanadisBuild{ID: "b1", Status: statusRunning, ThreadID: "th-1", Objective: "Repair and verify"}
+	c1 := model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: chunkModeAction, Repo: "owner/repo", PRNumber: 7, Status: statusPROpened, StallNudges: 0, Title: "Verify", Instructions: "Verify repair"}
+	st := seededStoreOnly(t, []model.VanadisBuild{b1}, []model.VanadisChunk{c1})
+
+	var dispatched []string
+	var failNext atomic.Bool
+	eri := &mockEriClient{
+		dispatchFn: func(_ context.Context, req eriwire.BrainDispatchRequest) error {
+			dispatched = append(dispatched, req.ID)
+			if failNext.Swap(false) {
+				return errors.New("eri unavailable")
+			}
+			return nil
+		},
+	}
+	rt := newFakeObjectRuntime("b1")
+	rt.launched = map[string]bool{"c1": true}
+	bo := NewBuildObject("", nil, func(restate.ObjectContext) objectRuntime { return rt }).WithAuthority(st, executor.NewExecutor("", eri, pubsubtest.NewMemoryBus(), "token", "example-owner", nil))
+	ctx := makeObjectMockContext(t, "b1")
+
+	// Resume 1 opened repair PR #7 and finished while CI/deploy is active: defer auto-resume.
+	require.NoError(t, bo.OnDispatchOutcome(ctx, pubsub.DispatchOutcomeEvent{
+		VanadisChunkID: "c1",
+		DispatchID:     "vanadis-c1-turn-0-resume-1",
+		Status:         statusCompleted,
+	}))
+	assert.Empty(t, dispatched)
+
+	// Deploy succeeds, but the first eri dispatch attempt fails transiently.
+	failNext.Store(true)
+	err := bo.OnPREvent(ctx, prwire.PRLifecycleEvent{Event: "deploy_success", Repo: "owner/repo", PRNumber: 7})
+	require.ErrorContains(t, err, "eri unavailable")
+	assert.Equal(t, []string{"vanadis-c1-turn-1"}, dispatched)
+	assert.False(t, rt.launched["dispatch:vanadis-c1-turn-1"], "failed dispatch must not mark generation launched")
+
+	_, chunks := loadBuild(t, st, "b1")
+	require.Len(t, chunks, 1)
+	assert.Equal(t, statusRunning, chunks[0].Status)
+	assert.Equal(t, 1, chunks[0].StallNudges)
+	assert.Equal(t, 7, chunks[0].PRNumber)
+
+	// Retry via Reconcile dispatches generation 1 and marks it launched.
+	res, err := bo.Reconcile(ctx, ReconcileBuildRequest{Reason: "retry"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"c1"}, res.LaunchedChunks)
+	assert.Equal(t, []string{"vanadis-c1-turn-1", "vanadis-c1-turn-1"}, dispatched)
+	assert.True(t, rt.launched["dispatch:vanadis-c1-turn-1"])
+
+	// Replayed deploy_success is a no-op and never bumps generation again.
+	require.NoError(t, bo.OnPREvent(ctx, prwire.PRLifecycleEvent{Event: "deploy_success", Repo: "owner/repo", PRNumber: 7}))
+	assert.Len(t, dispatched, 2)
+	_, chunks = loadBuild(t, st, "b1")
+	assert.Equal(t, 1, chunks[0].StallNudges)
+
+	// Attach a second repair PR #8: chunk returns to pr_opened without relaunching.
+	_, err = bo.AttachPR(ctx, store.AttachChunkPRRequest{ChunkID: "c1", Repo: "owner/repo", PRNumber: 8})
+	require.NoError(t, err)
+	assert.Len(t, dispatched, 2)
+	_, chunks = loadBuild(t, st, "b1")
+	assert.Equal(t, statusPROpened, chunks[0].Status)
+	assert.Equal(t, 8, chunks[0].PRNumber)
+	assert.Equal(t, 1, chunks[0].StallNudges)
+
+	// Second repair PR deploys: generation bumps 1 -> 2 and dispatches vanadis-c1-turn-2.
+	require.NoError(t, bo.OnPREvent(ctx, prwire.PRLifecycleEvent{Event: "deploy_success", Repo: "owner/repo", PRNumber: 8}))
+	assert.Equal(t, []string{"vanadis-c1-turn-1", "vanadis-c1-turn-1", "vanadis-c1-turn-2"}, dispatched)
+	assert.True(t, rt.launched["dispatch:vanadis-c1-turn-2"])
+
+	// CompleteChunk verdict for generation 2 succeeds regardless of attached PRNumber.
+	verdict, err := bo.CompleteChunk(ctx, CompleteChunkRequest{
+		BuildID:    "b1",
+		ChunkID:    "c1",
+		DispatchID: "vanadis-c1-turn-2",
+		Summary:    "second repair verified",
+	})
+	require.NoError(t, err)
+	assert.True(t, verdict.Completed)
+	assert.Equal(t, "completed", verdict.Status)
+}
+
+func TestBuildObject_SweptActionRepairDeploy_DispatchesNextGeneration(t *testing.T) {
+	t.Parallel()
+	mergeBase := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	b1 := model.VanadisBuild{ID: "b1", Status: statusRunning, ThreadID: "th-1", Objective: "Sweep action repair"}
+	earlier := model.VanadisChunk{
+		ID:           "c1",
+		BuildID:      "b1",
+		ChunkIndex:   0,
+		Mode:         chunkModeAction,
+		Repo:         "owner/repo",
+		PRNumber:     7,
+		Status:       statusMerged,
+		StallNudges:  0,
+		Title:        "Verify earlier repair",
+		Instructions: "Run live check",
+		CompletedAt:  mergeBase,
+	}
+	later := model.VanadisChunk{
+		ID:          "c2",
+		BuildID:     "b1",
+		ChunkIndex:  1,
+		Mode:        "pr",
+		Repo:        "owner/repo",
+		PRNumber:    9,
+		Status:      statusDeploying,
+		Title:       "Later PR",
+		CompletedAt: mergeBase.Add(time.Hour),
+	}
+	st := seededStoreOnly(t, []model.VanadisBuild{b1}, []model.VanadisChunk{earlier, later})
+
+	var dispatched []string
+	eri := &mockEriClient{
+		dispatchFn: func(_ context.Context, req eriwire.BrainDispatchRequest) error {
+			dispatched = append(dispatched, req.ID)
+			return nil
+		},
+	}
+	rt := newFakeObjectRuntime("b1")
+	rt.launched = map[string]bool{"c1": true, "c2": true}
+	bo := NewBuildObject("", nil, func(restate.ObjectContext) objectRuntime { return rt }).WithAuthority(st, executor.NewExecutor("", eri, pubsubtest.NewMemoryBus(), "token", "example-owner", nil))
+
+	err := bo.OnPREvent(makeObjectMockContext(t, "b1"), prwire.PRLifecycleEvent{
+		Event:    "deploy_success",
+		Repo:     "owner/repo",
+		PRNumber: 9,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"vanadis-c1-turn-1"}, dispatched)
+	assert.True(t, rt.launched["dispatch:vanadis-c1-turn-1"])
+
+	_, chunks := loadBuild(t, st, "b1")
+	require.Len(t, chunks, 2)
+	assert.Equal(t, statusRunning, chunks[0].Status)
+	assert.Equal(t, 1, chunks[0].StallNudges)
+	assert.Equal(t, statusCompleted, chunks[1].Status)
+}

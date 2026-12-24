@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"math"
 	"sync"
 	"testing"
 	"time"
@@ -543,7 +544,9 @@ func TestPostgresVanadisStore_UpdatePRLifecycleStatus_ActionRepairGuard(t *testi
 			st, pool := fx.open(t)
 			if tc.markRepairDeployed {
 				require.NoError(t, st.MarkActionRepairDeployed(context.Background(), "c1", nil))
-				require.Equal(t, "running", loadChunk(t, pool, "c1").Status)
+				got := loadChunk(t, pool, "c1")
+				require.Equal(t, "running", got.Status)
+				require.Equal(t, 1, got.StallNudges)
 			}
 			err := st.UpdatePRLifecycleStatus(context.Background(), "c1", tc.targetStatus)
 			if tc.wantErrIs != nil {
@@ -552,6 +555,58 @@ func TestPostgresVanadisStore_UpdatePRLifecycleStatus_ActionRepairGuard(t *testi
 				require.NoError(t, err)
 			}
 			assert.Equal(t, tc.wantStatus, loadChunk(t, pool, "c1").Status)
+		})
+	}
+}
+
+func TestPostgresVanadisStore_MarkActionRepairDeployed_GenerationBumpAndReplay(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name           string
+		initialStatus  string
+		initialGen     int
+		wantErrIs      error
+		wantStatus     string
+		wantGeneration int
+	}{
+		{name: "bumps generation from 0 to 1 on deploying repair", initialStatus: "deploying", initialGen: 0, wantStatus: "running", wantGeneration: 1},
+		{name: "bumps generation from 1 to 2 on second repair", initialStatus: "merged", initialGen: 1, wantStatus: "running", wantGeneration: 2},
+		{name: "skips int32 max generation without overflow", initialStatus: "deploying", initialGen: math.MaxInt32, wantErrIs: ErrPRTransitionSkipped, wantStatus: "deploying", wantGeneration: math.MaxInt32},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			chunk := saChunk("c1", 0, "action", tc.initialStatus, tc.initialGen, 42)
+			chunk.Banner = "deploy in progress"
+			chunk.CompletedAt = time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+			fx := paFixture{
+				builds: saActionBuild("running"),
+				chunks: []model.VanadisChunk{chunk},
+			}
+			st, pool := fx.open(t)
+
+			err := st.MarkActionRepairDeployed(context.Background(), "c1", nil)
+			if tc.wantErrIs != nil {
+				require.ErrorIs(t, err, tc.wantErrIs)
+				got := loadChunk(t, pool, "c1")
+				assert.Equal(t, tc.wantStatus, got.Status)
+				assert.Equal(t, tc.wantGeneration, got.StallNudges)
+				return
+			}
+			require.NoError(t, err)
+			got := loadChunk(t, pool, "c1")
+			assert.Equal(t, tc.wantStatus, got.Status)
+			assert.Equal(t, tc.wantGeneration, got.StallNudges)
+			assert.Equal(t, 42, got.PRNumber)
+			assert.Equal(t, "aerial", got.Repo)
+			assert.Empty(t, got.Banner)
+			assert.True(t, got.CompletedAt.IsZero())
+
+			// Replay of deploy_success is skipped and never double-bumps stall_nudges.
+			require.ErrorIs(t, st.MarkActionRepairDeployed(context.Background(), "c1", nil), ErrPRTransitionSkipped)
+			replayed := loadChunk(t, pool, "c1")
+			assert.Equal(t, tc.wantStatus, replayed.Status)
+			assert.Equal(t, tc.wantGeneration, replayed.StallNudges)
 		})
 	}
 }

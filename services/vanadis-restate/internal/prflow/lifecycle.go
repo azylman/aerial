@@ -1319,11 +1319,13 @@ const (
 // chunk exhausts its automatic resumes without a complete_chunk verdict.
 var ActionResumeFailureReason = fmt.Sprintf("RESUMABLE: action turn ended without complete_chunk after %d automatic resumes", store.MaxActionResumes)
 
-// actionRepairPRStatuses are the PR stages an action chunk passes through
-// while a repair PR it submitted moves toward deployment.
+// actionRepairPRStatuses are the wakeable PR stages in which an action chunk
+// may auto-resume or fail on a verdictless turn. Active pre-deploy waiting
+// states (pr_opened, merged, synced, deploying) defer auto-resume until CI or
+// deploy reaches a wakeable stage or deploy_success bumps stall_nudges and
+// relaunches the chunk.
 var actionRepairPRStatuses = map[string]bool{
-	"pr_opened": true, statusCIFailed: true, statusConflict: true, statusMerged: true,
-	statusSynced: true, statusDeploying: true, statusDeployed: true, statusDeployFailed: true,
+	statusCIFailed: true, statusConflict: true, statusDeployed: true, statusDeployFailed: true,
 }
 
 // NoPRFailureReason is the failure reason recorded when a PR chunk turn ends

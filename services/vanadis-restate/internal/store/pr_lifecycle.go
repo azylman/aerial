@@ -86,12 +86,14 @@ func ActionRepairInFlight(c model.VanadisChunk) bool {
 }
 
 // MarkActionRepairDeployed moves an action chunk whose repair PR deployed
-// back to running. The repair is a step inside the chunk, so the chunk keeps
-// its repo and pr_number, stores the rollout evidence, clears its banner and
-// waits for its complete_chunk verdict. Chunks outside a repair stage report
-// ErrPRTransitionSkipped.
+// back to running and increments stall_nudges so the next turn launches with a
+// fresh generation dispatch ID. The repair is a step inside the chunk, so the
+// chunk keeps its repo and pr_number, stores the rollout evidence, clears its
+// banner and waits for its complete_chunk verdict. Chunks outside a repair
+// stage or at the int32 generation limit report ErrPRTransitionSkipped, so
+// replayed deploy_success events bump stall_nudges at most once.
 func (s *Store) MarkActionRepairDeployed(ctx context.Context, chunkID string, rolloutState *prwire.PRRolloutState) error {
-	return s.execDeployTransition(ctx, chunkID, rolloutState, "mark action repair deployed", `UPDATE vanadis_chunks AS c SET status = 'running', banner = '', rollout_state = COALESCE($1::jsonb, c.rollout_state), completed_at = NULL, updated_at = CURRENT_TIMESTAMP FROM vanadis_builds AS b WHERE c.id = $3 AND b.id = c.build_id AND c.mode = 'action' AND COALESCE(c.pr_number, 0) > 0 AND c.status = ANY($2) AND b.status NOT IN ('cancelled', 'completed');`, actionRepairStageStatuses)
+	return s.execDeployTransition(ctx, chunkID, rolloutState, "mark action repair deployed", `UPDATE vanadis_chunks AS c SET status = 'running', stall_nudges = COALESCE(c.stall_nudges, 0) + 1, banner = '', rollout_state = COALESCE($1::jsonb, c.rollout_state), completed_at = NULL, updated_at = CURRENT_TIMESTAMP FROM vanadis_builds AS b WHERE c.id = $3 AND b.id = c.build_id AND c.mode = 'action' AND COALESCE(c.pr_number, 0) > 0 AND c.status = ANY($2) AND COALESCE(c.stall_nudges, 0) < 2147483647 AND b.status NOT IN ('cancelled', 'completed');`, actionRepairStageStatuses)
 }
 
 // SweptChunk identifies one cross-build swept chunk and the foreign build

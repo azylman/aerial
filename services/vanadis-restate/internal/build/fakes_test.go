@@ -11,6 +11,7 @@ package build
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -446,7 +447,7 @@ func (s *fakeStore) CompletePRDeployment(_ context.Context, chunkID string, roll
 }
 
 // MarkActionRepairDeployed returns an action chunk to running once its
-// repair PR deployed.
+// repair PR deployed, incrementing StallNudges at most once per repair stage.
 func (s *fakeStore) MarkActionRepairDeployed(_ context.Context, chunkID string, rolloutState *prwire.PRRolloutState) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -454,10 +455,16 @@ func (s *fakeStore) MarkActionRepairDeployed(_ context.Context, chunkID string, 
 		return s.done(err, "MarkActionRepairDeployed", chunkID)
 	}
 	c := s.chunk(chunkID)
-	if c == nil || c.Mode != "action" {
+	if c == nil || c.Mode != "action" || c.PRNumber <= 0 || c.StallNudges >= math.MaxInt32 || !slices.Contains([]string{"pr_opened", "ci_failed", "conflict", "merged", "synced", "deploying", "deployed", "deploy_failed"}, strings.ToLower(strings.TrimSpace(c.Status))) {
+		return s.done(store.ErrPRTransitionSkipped, "MarkActionRepairDeployed", chunkID)
+	}
+	if b := s.build(c.BuildID); b != nil && (b.Status == statusCancelled || b.Status == statusCompleted) {
 		return s.done(store.ErrPRTransitionSkipped, "MarkActionRepairDeployed", chunkID)
 	}
 	c.Status = statusRunning
+	c.StallNudges++
+	c.Banner = ""
+	c.CompletedAt = time.Time{}
 	if rolloutState != nil {
 		c.RolloutState = rolloutState
 	}
