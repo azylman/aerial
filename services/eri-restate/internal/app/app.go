@@ -467,6 +467,7 @@ func (a poolReloadAdapter) MarkDirty() {
 		lowModel, _ := resolvePoolEffortModels(cur)
 		a.ephemeral.UpdateModel(lowModel)
 		a.ephemeral.UpdateEngine(cur.GetEngine(), cur.ClaudeBin, cur.CodexBin, cur.MuseBin)
+		a.ephemeral.UpdateWorkerCount(cur.EphemeralWorkerCount())
 	}
 	if a.ephemeral != nil {
 		a.ephemeral.MarkDirty()
