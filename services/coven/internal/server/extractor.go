@@ -732,6 +732,50 @@ func hasExtractedPayloadField(p *ExtractedFactsPayload) bool {
 		p.ProactivePreferences != nil
 }
 
+// findBalancedBraceEnd returns the exclusive end offset of the balanced '{'...'}'
+// span starting at start, respecting JSON strings and backslash escapes.
+// Returns (0, false) when the object is unterminated.
+func findBalancedBraceEnd(s string, start int) (int, bool) {
+	depth := 0
+	inString := false
+	escaped := false
+	for i := start; i < len(s); i++ {
+		ch := s[i]
+		if inString {
+			if escaped {
+				escaped = false
+				continue
+			}
+			if ch == '\\' {
+				escaped = true
+				continue
+			}
+			if ch == '"' {
+				inString = false
+			}
+			continue
+		}
+		switch ch {
+		case '"':
+			inString = true
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return i + 1, true
+			}
+		}
+	}
+	return 0, false
+}
+
+func isEmptyJSONObject(span string) bool {
+	trimmed := strings.TrimSpace(span)
+	return len(trimmed) >= 2 && trimmed[0] == '{' && trimmed[len(trimmed)-1] == '}' &&
+		strings.TrimSpace(trimmed[1:len(trimmed)-1]) == ""
+}
+
 func decodeFactsPayloadFromBraces(candidate string) (*ExtractedFactsPayload, bool, error) {
 	var (
 		fallback *ExtractedFactsPayload
@@ -743,16 +787,23 @@ func decodeFactsPayloadFromBraces(candidate string) (*ExtractedFactsPayload, boo
 			break
 		}
 		start := offset + rel
-		offset = start + 1
+		end, balanced := findBalancedBraceEnd(candidate, start)
+		if !balanced {
+			var payload ExtractedFactsPayload
+			lastErr = json.Unmarshal([]byte(candidate[start:]), &payload)
+			break
+		}
+		span := candidate[start:end]
+		offset = end
 		var payload ExtractedFactsPayload
-		if err := json.NewDecoder(strings.NewReader(candidate[start:])).Decode(&payload); err != nil {
+		if err := json.Unmarshal([]byte(span), &payload); err != nil {
 			lastErr = err
 			continue
 		}
 		if hasExtractedPayloadField(&payload) {
 			return &payload, true, nil
 		}
-		if fallback == nil {
+		if isEmptyJSONObject(span) && fallback == nil {
 			p := payload
 			fallback = &p
 		}

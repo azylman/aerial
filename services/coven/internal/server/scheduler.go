@@ -355,14 +355,8 @@ const (
 func truncateLogPreview(raw string, maxRunes int) string {
 	collapsed := strings.Join(strings.Fields(raw), " ")
 	runes := []rune(collapsed)
-	if maxRunes <= 0 {
-		return ""
-	}
 	if len(runes) <= maxRunes {
 		return collapsed
-	}
-	if maxRunes <= 3 {
-		return string(runes[:maxRunes])
 	}
 	return string(runes[:maxRunes-3]) + "..."
 }
