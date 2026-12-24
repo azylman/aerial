@@ -146,7 +146,13 @@ func (s *PRObjectService) handleStallCheckPR(ctx restate.ObjectContext, st *PRSt
 }
 
 func handleStallCheckHeadStatus(ctx restate.ObjectContext, gh GitHubEffector, req AutoMergeStallCheckRequest, allowEmptyChecks bool) {
-	switch gh.HeadCheckStatus(ctx, req.Repo, req.HeadSHA) {
+	var status HeadCheckStatus
+	if allowEmptyChecks {
+		status = gh.HeadCheckStatus(ctx, req.Repo, req.HeadSHA)
+	} else {
+		status = gh.UnstableHeadCheckStatus(ctx, req.Repo, req.HeadSHA)
+	}
+	switch status {
 	case HeadCheckClear:
 		if workflowRunsAllowMerge(ctx, gh, req, false) {
 			executeAutoMergeStallMerge(ctx, gh, req, "squash")

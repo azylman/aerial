@@ -69,6 +69,15 @@ func (f *fakeGitHub) ListOpenPRs(_ context.Context, repo string) ([]GitHubPR, *G
 
 func (f *fakeGitHub) HeadCheckStatus(_ context.Context, _ string, sha string) HeadCheckStatus {
 	f.record("checks " + sha)
+	return f.checkStatus(sha)
+}
+
+func (f *fakeGitHub) UnstableHeadCheckStatus(_ context.Context, _ string, sha string) HeadCheckStatus {
+	f.record("unstable-checks " + sha)
+	return f.checkStatus(sha)
+}
+
+func (f *fakeGitHub) checkStatus(sha string) HeadCheckStatus {
 	if f.checkErrors[sha] {
 		return HeadCheckError
 	}

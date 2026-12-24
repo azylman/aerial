@@ -188,13 +188,13 @@ func TestPRObjectService_HandleAutoMergeStallCheck_UnstableGuards(t *testing.T) 
 			name:      "unstable pr with blocked head checks does not merge",
 			req:       AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3},
 			gh:        &fakeGitHub{mergeability: fetchResult{pr: unstablePR}, blocked: map[string]bool{"h1": true}},
-			wantCalls: []string{"mergeability 101", "checks h1"},
+			wantCalls: []string{"mergeability 101", "unstable-checks h1"},
 		},
 		{
 			name:      "unstable pr with empty head checks does not merge even after grace",
 			req:       AutoMergeStallCheckRequest{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Seq: 3, EmptyCheckGraceDone: true},
 			gh:        &fakeGitHub{mergeability: fetchResult{pr: unstablePR}, emptyChecks: map[string]bool{"h1": true}},
-			wantCalls: []string{"mergeability 101", "checks h1"},
+			wantCalls: []string{"mergeability 101", "unstable-checks h1"},
 		},
 	}
 
@@ -246,7 +246,7 @@ func TestPRObjectService_HandleAutoMergeStallCheck_Merge(t *testing.T) {
 				workflowRuns: map[string][]MetadataWorkflowRun{"h1": {{ID: 1, Status: "completed", Conclusion: "success"}}},
 				mergePR:      mergePRResult{outcome: MergePRMerged},
 			},
-			wantCalls:          []string{"mergeability 101", "checks h1", "runs h1", "merge 101 h1 squash"},
+			wantCalls:          []string{"mergeability 101", "unstable-checks h1", "runs h1", "merge 101 h1 squash"},
 			wantRemediatedIncr: 1,
 		},
 		{

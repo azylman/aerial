@@ -309,10 +309,41 @@ const (
 	HeadCheckError   HeadCheckStatus = "error"
 )
 
+// GitHubCommitStatus is one commit status returned by GitHub's combined commit
+// status API (/repos/{owner}/{repo}/commits/{ref}/status).
+type GitHubCommitStatus struct {
+	Context string `json:"context"`
+	State   string `json:"state"`
+}
+
 // HeadCheckStatus reports whether the commit's check runs are clear, blocked
 // by pending/failed checks, empty (no non-ignored check runs registered yet),
 // or failed with a retryable read error.
 func (c *GitHubClient) HeadCheckStatus(ctx context.Context, repo, sha string) HeadCheckStatus {
+	return c.headCheckStatus(ctx, repo, sha, false)
+}
+
+// UnstableHeadCheckStatus evaluates an unstable PR head strictly for merge
+// remediation: any cancelled, pending, or failed non-ignored check run blocks
+// merging, a missing check-runs response fails closed, and once check runs are
+// clear all non-ignored entries in /commits/{sha}/status must report success
+// (ignoring the combined state field, which is pending when statuses is empty).
+func (c *GitHubClient) UnstableHeadCheckStatus(ctx context.Context, repo, sha string) HeadCheckStatus {
+	status := c.headCheckStatus(ctx, repo, sha, true)
+	if status != HeadCheckClear {
+		return status
+	}
+	statuses, gerr := c.ListCommitStatuses(ctx, repo, sha)
+	if gerr != nil {
+		if gerr.Retryable() {
+			return HeadCheckError
+		}
+		return HeadCheckBlocked
+	}
+	return commitStatusesStatus(statuses)
+}
+
+func (c *GitHubClient) headCheckStatus(ctx context.Context, repo, sha string, blockCancelled bool) HeadCheckStatus {
 	repo = strings.TrimSpace(repo)
 	sha = strings.TrimSpace(sha)
 	if repo == "" || sha == "" || prwire.IsZeroSHA(sha) {
@@ -324,6 +355,9 @@ func (c *GitHubClient) HeadCheckStatus(ctx context.Context, repo, sha string) He
 	path := fmt.Sprintf("/repos/%s/commits/%s/check-runs?per_page=100", repo, url.PathEscape(sha))
 	if gerr := c.getJSON(ctx, path, 2<<20, &resp); gerr != nil {
 		if gerr.NotFound() {
+			if blockCancelled {
+				return HeadCheckBlocked
+			}
 			return HeadCheckClear
 		}
 		if gerr.Retryable() {
@@ -331,21 +365,34 @@ func (c *GitHubClient) HeadCheckStatus(ctx context.Context, repo, sha string) He
 		}
 		return HeadCheckBlocked
 	}
-	return checkRunsStatus(resp.CheckRuns)
+	return classifyCheckRuns(resp.CheckRuns, blockCancelled)
 }
 
-// checkRunsStatus dedupes runs to the newest per canonical name (skipping
+func commitStatusesStatus(statuses []GitHubCommitStatus) HeadCheckStatus {
+	for _, st := range statuses {
+		name := strings.TrimSpace(st.Context)
+		if name == "" || isBuildMetadataCheckName(name) || prwire.IsMaintainerApprovalCheck(name) {
+			continue
+		}
+		if !strings.EqualFold(strings.TrimSpace(st.State), "success") {
+			return HeadCheckBlocked
+		}
+	}
+	return HeadCheckClear
+}
+
+// classifyCheckRuns dedupes runs to the newest per canonical name (skipping
 // build-metadata and dependabot runs) and reports HeadCheckEmpty when no
 // non-ignored check runs exist yet (for example right after a push before
 // GitHub registers workflow runs, or on a conflicting PR where pull_request
 // workflows do not run), HeadCheckBlocked when any non-gate non-cancelled
-// failure, pending gate aggregator, pending RoboRev review, or remaining
-// pending non-gate check blocks branch auto-updates, and HeadCheckClear
-// otherwise. A completed "success" gate aggregator overrides remaining pending
-// non-RoboRev, non-gate checks (such as stuck third-party summary runs), while
-// cancelled runs alone do not block branch updates so interrupted PRs can
-// re-sync with main.
-func checkRunsStatus(runs []gitHubCheckRun) HeadCheckStatus {
+// failure (or cancelled run when blockCancelled is true), pending gate
+// aggregator, pending RoboRev review, or remaining pending non-gate check
+// blocks, and HeadCheckClear otherwise. A completed "success" gate aggregator
+// overrides remaining pending non-RoboRev, non-gate checks (such as stuck
+// third-party summary runs). When blockCancelled is false, cancelled runs alone
+// do not block branch updates so interrupted PRs can re-sync with main.
+func classifyCheckRuns(runs []gitHubCheckRun, blockCancelled bool) HeadCheckStatus {
 	deduped := dedupeLatestCheckRuns(runs)
 	if len(deduped) == 0 {
 		return HeadCheckEmpty
@@ -355,6 +402,9 @@ func checkRunsStatus(runs []gitHubCheckRun) HeadCheckStatus {
 		status := strings.TrimSpace(cr.Status)
 		conclusion := strings.TrimSpace(cr.Conclusion)
 		if strings.EqualFold(status, "completed") && strings.EqualFold(conclusion, "cancelled") {
+			if blockCancelled {
+				return HeadCheckBlocked
+			}
 			continue
 		}
 		state := prwire.ClassifyCheckState(status, conclusion)
@@ -582,6 +632,11 @@ func listGitHubPagesBySHA[T any](ctx context.Context, c *GitHubClient, repo, sha
 // ListCommitCheckRuns lists all check runs for a commit across pages (up to MaxMetadataListPages).
 func (c *GitHubClient) ListCommitCheckRuns(ctx context.Context, repo, sha string) ([]GitHubMetadataCheck, *GitHubError) {
 	return listGitHubPagesBySHA[GitHubMetadataCheck](ctx, c, repo, url.PathEscape(strings.TrimSpace(sha)), "check_runs", 8<<20, "/repos/%s/commits/%s/check-runs?filter=all&per_page=%d&page=%d")
+}
+
+// ListCommitStatuses lists all commit statuses for a commit across pages (up to MaxMetadataListPages).
+func (c *GitHubClient) ListCommitStatuses(ctx context.Context, repo, sha string) ([]GitHubCommitStatus, *GitHubError) {
+	return listGitHubPagesBySHA[GitHubCommitStatus](ctx, c, repo, url.PathEscape(strings.TrimSpace(sha)), "statuses", 4<<20, "/repos/%s/commits/%s/status?per_page=%d&page=%d")
 }
 
 // ListWorkflowRunsBySHA lists all workflow runs for a head SHA across pages (up to MaxMetadataListPages).

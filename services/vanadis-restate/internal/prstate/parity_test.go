@@ -324,6 +324,10 @@ func (*paritySim) HeadCheckStatus(context.Context, string, string) HeadCheckStat
 	return HeadCheckClear
 }
 
+func (*paritySim) UnstableHeadCheckStatus(context.Context, string, string) HeadCheckStatus {
+	return HeadCheckClear
+}
+
 func (s *paritySim) UpdateBranch(context.Context, string, int) (UpdateBranchOutcome, *GitHubError) {
 	s.record("unexpected_update_branch", s.current.key)
 	return UpdateBranchOutcome(""), nil
