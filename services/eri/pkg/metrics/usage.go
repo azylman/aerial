@@ -469,6 +469,13 @@ func MuseUsageToGroups(raw []byte) ([]QuotaGroup, error) {
 		return nil, err
 	}
 	if resp.Allowance == nil {
+		if resp.Reason != nil && strings.EqualFold(strings.TrimSpace(*resp.Reason), "server_sent_no_usage") {
+			// New window with no prior usage: the CLI sends no allowance, so report full quota.
+			return []QuotaGroup{{Name: "Muse", Buckets: []QuotaBucket{
+				{ID: "muse-seven-day", Window: windowWeekly, ResetTime: "", RemainingFraction: 1},
+				{ID: "muse-five-hour", Window: "5h", ResetTime: "", RemainingFraction: 1},
+			}}}, nil
+		}
 		return nil, museAllowanceMissingError(resp)
 	}
 	windows := []struct {
