@@ -53,21 +53,21 @@ MC
 }
 run_override() {
   local d="$1"; shift
-  PATH="$d/bin:$PATH" MOCK_CURL_LOG="$d/curl.log" AERIAL_EGRESS_PROXY_URL="http://proxy.test" AERIAL_CONFIG_DIR="$d/cfg" \
+  PATH="$d/bin:$PATH" MOCK_CURL_LOG="$d/curl.log" GITHUB_API_URL="" AERIAL_EGRESS_PROXY_URL="http://proxy.test" AERIAL_CONFIG_DIR="$d/cfg" \
     AERIAL_CONFIG_PATH="$d/missing.yaml" AERIAL_NO_VANADIS_CHUNK=1 AERIAL_REPO_OWNER="" bash "$SCRIPT" override-roborev "$@"
 }
 
-# 1. Selects failed RoboRev Code Review check run alongside unrelated Desktop CI check run.
+# 1. Selects failed RoboRev Code Review check run over higher-id failed Desktop CI check run.
 t="$tmp_dir/ov1"; setup_override "$t"
-out=$(MOCK_CHECKS_BODY='{"check_runs":[{"id":101,"name":"Desktop CI","app":{"slug":"github-actions"},"conclusion":"success"},{"id":202,"name":"RoboRev Code Review","app":{"slug":"github-actions"},"conclusion":"failure"}]}' MOCK_JOB_BODY='{"run_id":7777}' MOCK_RUN_BODY='{"status":"completed"}' run_override "$t" --repo acme/aerial 99 "False positive: invariant holds")
+out=$(MOCK_CHECKS_BODY='{"check_runs":[{"id":999,"name":"Desktop CI","app":{"slug":"github-actions"},"conclusion":"failure"},{"id":202,"name":"RoboRev Code Review","app":{"slug":"github-actions"},"conclusion":"failure"}]}' MOCK_JOB_BODY='{"run_id":7777}' MOCK_RUN_BODY='{"status":"completed"}' run_override "$t" --repo acme/aerial 99 "False positive: invariant holds")
 eq "ov1 status" "$(echo "$out" | jq -r .status)" "overridden"; eq "ov1 pr_number" "$(echo "$out" | jq -r .pr_number)" "99"
 eq "ov1 pr_url" "$(echo "$out" | jq -r .pr_url)" "https://github.com/acme/aerial/pull/99"; eq "ov1 commit_sha" "$(echo "$out" | jq -r .commit_sha)" "abcdef1234567890"
 eq "ov1 run_id" "$(echo "$out" | jq -r .run_id)" "7777"; eq "ov1 repo" "$(echo "$out" | jq -r .repo)" "aerial"; eq "ov1 turn_action" "$(echo "$out" | jq -r .turn_action)" "end_turn"
+grep -Fq "Re-run triggered." <<< "$(echo "$out" | jq -r .message)"
 grep -Fq "GET http://proxy.test/internal/github-api/repos/acme/aerial/commits/abcdef1234567890/check-runs?per_page=100" "$t/curl.log"
 grep -Fq "GET http://proxy.test/internal/github-api/repos/acme/aerial/actions/jobs/202" "$t/curl.log"
 grep -Fq "GET http://proxy.test/internal/github-api/repos/acme/aerial/actions/runs/7777" "$t/curl.log"
 grep -Fq "POST http://proxy.test/internal/github-api/repos/acme/aerial/actions/runs/7777/rerun-failed-jobs" "$t/curl.log"
-not_ok grep -Fq "/actions/runs?head_sha=" "$t/curl.log"
 
 # 2. Matches lowercase roborev check run name (aerial-config); 3. Prefers failed over passing RoboRev run.
 t="$tmp_dir/ov2"; setup_override "$t"
@@ -83,13 +83,14 @@ t="$tmp_dir/ov4"; setup_override "$t"
 if err=$(MOCK_CHECKS_BODY='{"check_runs":[{"id":501,"name":"RoboRev Code Review","app":{"slug":"github-actions"},"conclusion":"failure"}]}' MOCK_JOB_BODY='{"run_id":9002}' MOCK_RERUN_FAILED_CODE=403 MOCK_RERUN_CODE=403 run_override "$t" --repo acme/aerial 99 "Blocked rerun" 2>&1); then echo "FAIL ov4: expected non-zero exit on 403" >&2; exit 1; fi
 grep -Fq "Rerun failed" <<< "$err"; grep -Fq "POST http://proxy.test/internal/github-api/repos/acme/aerial/actions/runs/9002/rerun-failed-jobs" "$t/curl.log"; grep -Fq "POST http://proxy.test/internal/github-api/repos/acme/aerial/actions/runs/9002/rerun " "$t/curl.log"
 
-# 5. Skips rerun when in_progress; succeeds on HTTP 409.
+# 5. Skips rerun (accurate message) when in_progress; succeeds on HTTP 409 without fallback.
 t="$tmp_dir/ov5a"; setup_override "$t"
 out=$(MOCK_CHECKS_BODY='{"check_runs":[{"id":601,"name":"RoboRev Code Review","app":{"slug":"github-actions"},"conclusion":"failure"}]}' MOCK_JOB_BODY='{"run_id":9003}' MOCK_RUN_BODY='{"status":"in_progress"}' run_override "$t" --repo acme/aerial 99 "Running")
 eq "ov5a status" "$(echo "$out" | jq -r .status)" "overridden"; eq "ov5a run_id" "$(echo "$out" | jq -r .run_id)" "9003"; not_ok grep -Fq "/rerun" "$t/curl.log"
+grep -Fq "Re-run skipped (workflow run status: in_progress" <<< "$(echo "$out" | jq -r .message)"; not_ok grep -Fq "Re-run triggered" <<< "$(echo "$out" | jq -r .message)"
 t="$tmp_dir/ov5b"; setup_override "$t"
-out=$(MOCK_CHECKS_BODY='{"check_runs":[{"id":602,"name":"RoboRev Code Review","app":{"slug":"github-actions"},"conclusion":"failure"}]}' MOCK_JOB_BODY='{"run_id":9004}' MOCK_RERUN_FAILED_CODE=409 run_override "$t" --repo acme/aerial 99 "Conflict")
-eq "ov5b status" "$(echo "$out" | jq -r .status)" "overridden"; eq "ov5b run_id" "$(echo "$out" | jq -r .run_id)" "9004"
+out=$(MOCK_CHECKS_BODY='{"check_runs":[{"id":602,"name":"RoboRev Code Review","app":{"slug":"github-actions"},"conclusion":"failure"}]}' MOCK_JOB_BODY='{"run_id":9004}' MOCK_RERUN_FAILED_CODE=409 MOCK_RERUN_CODE=403 run_override "$t" --repo acme/aerial 99 "Conflict")
+eq "ov5b status" "$(echo "$out" | jq -r .status)" "overridden"; eq "ov5b run_id" "$(echo "$out" | jq -r .run_id)" "9004"; not_ok grep -Fq "POST http://proxy.test/internal/github-api/repos/acme/aerial/actions/runs/9004/rerun " "$t/curl.log"
 
 # 6. Fails cleanly when no RoboRev check run exists on the commit.
 t="$tmp_dir/ov6"; setup_override "$t"
