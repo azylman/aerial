@@ -1451,3 +1451,29 @@ func TestUnifiedProcessPool_CloneConfig(t *testing.T) {
 	assert.Equal(t, []string{"B=2"}, again.ExtraEnv)
 	assert.Equal(t, []string{"t1"}, again.PrewarmedTargets)
 }
+
+func TestUnifiedProcessPool_Initialize_SkipsRetiredTarget(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var spawned []string
+	var pool *UnifiedProcessPool
+	spawner := &MockDaemonSpawner{
+		SpawnFn: func(_ context.Context, cfg DaemonConfig) (io.WriteCloser, io.ReadCloser, io.ReadCloser, ProcessHandle, error) {
+			mu.Lock()
+			spawned = append(spawned, cfg.ThreadID)
+			mu.Unlock()
+			if cfg.ThreadID == "w-0" {
+				pool.UpdatePrewarmedTargets([]string{"w-0"})
+			}
+			return nil, nil, nil, nil, errors.New("stop spawn")
+		},
+	}
+	pool = NewUnifiedProcessPool(PoolConfig{PrewarmedTargets: []string{"w-0", "w-1"}}, spawner)
+	t.Cleanup(func() { _ = pool.Close() })
+
+	require.NoError(t, pool.Initialize(context.Background()))
+	mu.Lock()
+	got := append([]string(nil), spawned...)
+	mu.Unlock()
+	assert.Equal(t, []string{"w-0"}, got)
+}

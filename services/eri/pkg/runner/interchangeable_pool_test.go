@@ -1195,6 +1195,26 @@ func TestInterchangeablePool_UpdateWorkerCount_ShrinkThenGrowWhileCheckedOut(t *
 	assert.Equal(t, 2, pool.AvailableCount())
 }
 
+type wakeCancelContext struct {
+	context.Context
+
+	once     sync.Once
+	entered  chan struct{}
+	canceled atomic.Bool
+}
+
+func (c *wakeCancelContext) Done() <-chan struct{} {
+	c.once.Do(func() { close(c.entered) })
+	return nil
+}
+
+func (c *wakeCancelContext) Err() error {
+	if c.canceled.Load() {
+		return context.Canceled
+	}
+	return nil
+}
+
 func TestInterchangeablePool_AcquireWorkerSlot_CancelPreservesWake(t *testing.T) {
 	t.Parallel()
 	underlying := NewUnifiedProcessPool(PoolConfig{}, createTestSpawner())
@@ -1208,13 +1228,19 @@ func TestInterchangeablePool_AcquireWorkerSlot_CancelPreservesWake(t *testing.T)
 	ctx := context.Background()
 	k0, ok := pool.tryPopFree()
 	require.True(t, ok)
+
+	// Drain the initial wakeCh token so only returnWorker can wake the waiter.
+	select {
+	case <-pool.wakeCh:
+	default:
+	}
+
 	overflowLease, err := pool.AcquireLease(ctx, "overflow-holder")
 	require.NoError(t, err)
 	defer overflowLease.Release()
 
-	waitCtx, cancel := context.WithCancel(ctx)
 	entered := make(chan struct{})
-	wCtx := &doneSignalContext{Context: waitCtx, ch: entered}
+	wCtx := &wakeCancelContext{Context: ctx, entered: entered}
 	errCh := make(chan error, 1)
 	go func(c context.Context) {
 		_, _, acqErr := pool.acquireWorkerSlot(c)
@@ -1227,27 +1253,20 @@ func TestInterchangeablePool_AcquireWorkerSlot_CancelPreservesWake(t *testing.T)
 		require.FailNow(t, "timed out waiting for waiter to enter blocking select")
 	}
 
-	// Drain any leftover wakeCh token so the assertion below proves signalIfFree re-signals.
-	select {
-	case <-pool.wakeCh:
-	default:
-	}
+	// Flip Err() to Canceled while Done() stays open, then return k0 through the
+	// real returnWorker path so the waiter can exit only by consuming wakeCh and
+	// hitting the loop-top ctx.Err() check (which must call signalIfFree).
+	wCtx.canceled.Store(true)
+	pool.returnWorker(k0)
 
-	// Place a free worker without waking, then cancel the waiter and confirm
-	// signalIfFree re-signals wakeCh so subsequent waiters are not stranded.
-	pool.mu.Lock()
-	delete(pool.checkedOut, k0)
-	pool.free = append(pool.free, k0)
-	pool.mu.Unlock()
-
-	cancel()
 	select {
 	case acqErr := <-errCh:
 		require.ErrorIs(t, acqErr, context.Canceled)
 	case <-time.After(5 * time.Second):
-		require.FailNow(t, "timed out waiting for cancelled waiter to return")
+		require.FailNow(t, "timed out waiting for wake-then-cancelled waiter to return")
 	}
 
+	assert.Equal(t, 1, pool.AvailableCount())
 	select {
 	case <-pool.wakeCh:
 	default:
