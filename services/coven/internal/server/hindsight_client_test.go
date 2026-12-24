@@ -165,8 +165,9 @@ func TestHTTPHindsightClient_ConcurrencyLimit(t *testing.T) {
 	saturatedRes, saturatedErr := client2.Retain(t.Context(), "aerial-personal", sampleReq)
 	require.NoError(t, saturatedErr)
 	assert.Equal(t, HindsightRetainRateLimited, saturatedRes.Kind)
+	assert.True(t, saturatedRes.LocalSaturated)
 	assert.Equal(t, 0, saturatedRes.StatusCode)
-	assert.Equal(t, defaultHindsightRateLimitDelay, saturatedRes.RetryAfter)
+	assert.Equal(t, defaultHindsightLocalSaturatedDelay, saturatedRes.RetryAfter)
 	assert.Equal(t, "local hindsight retain concurrency limit reached", saturatedRes.Message)
 	assert.Equal(t, int64(2), hits.Load())
 

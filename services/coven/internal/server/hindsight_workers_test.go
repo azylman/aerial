@@ -351,21 +351,27 @@ func TestHindsightRetainService_Retain(t *testing.T) {
 	}
 
 	tests := []struct {
-		name           string
-		attemptIn      int
-		result         HindsightRetainResult
-		callErr        error
-		wantStatus     string
-		wantTermCode   int
-		wantRetryErr   bool
-		wantBaseDelay  time.Duration
-		wantAttemptOut int
-		wantSendKey    string
+		name                   string
+		attemptIn              int
+		upstreamAttemptIn      int
+		result                 HindsightRetainResult
+		callErr                error
+		wantStatus             string
+		wantTermCode           int
+		wantRetryErr           bool
+		wantBaseDelay          time.Duration
+		wantJitterBound        time.Duration
+		wantAttemptOut         int
+		wantUpstreamAttemptOut int
+		wantSendKey            string
 	}{
 		{name: "200 ok records success", result: HindsightRetainResult{Kind: HindsightRetainOK, StatusCode: 200, DurationMs: 25}, wantStatus: statusSuccess},
-		{name: "429 attempt 0 schedules jittered delayed retry", attemptIn: 0, result: HindsightRetainResult{Kind: HindsightRetainRateLimited, StatusCode: 429, RetryAfter: 12 * time.Second}, wantStatus: hindsightStatusRateLimited, wantBaseDelay: 12 * time.Second, wantAttemptOut: 1, wantSendKey: "hindsight:retain:discord:aerial:th-1:1-2:a1"},
-		{name: "503 attempt 2 doubles backoff with jitter", attemptIn: 2, result: HindsightRetainResult{Kind: HindsightRetainRateLimited, StatusCode: 503, RetryAfter: 30 * time.Second}, wantStatus: hindsightStatusRateLimited, wantBaseDelay: 120 * time.Second, wantAttemptOut: 3, wantSendKey: "hindsight:retain:discord:aerial:th-1:1-2:a3"},
-		{name: "local saturation attempt 5 caps backoff at 5m plus jitter", attemptIn: 5, result: HindsightRetainResult{Kind: HindsightRetainRateLimited, RetryAfter: 30 * time.Second, Message: "local hindsight retain concurrency limit reached"}, wantStatus: hindsightStatusRateLimited, wantBaseDelay: 5 * time.Minute, wantAttemptOut: 6, wantSendKey: "hindsight:retain:discord:aerial:th-1:1-2:a6"},
+		{name: "429 attempt 0 schedules jittered delayed retry", attemptIn: 0, upstreamAttemptIn: 0, result: HindsightRetainResult{Kind: HindsightRetainRateLimited, StatusCode: 429, RetryAfter: 12 * time.Second}, wantStatus: hindsightStatusRateLimited, wantBaseDelay: 12 * time.Second, wantJitterBound: maxHindsightRetryJitter, wantAttemptOut: 1, wantUpstreamAttemptOut: 1, wantSendKey: "hindsight:retain:discord:aerial:th-1:1-2:a1"},
+		{name: "429 after local saturations starts at base upstream backoff", attemptIn: 6, upstreamAttemptIn: 0, result: HindsightRetainResult{Kind: HindsightRetainRateLimited, StatusCode: 429, RetryAfter: 12 * time.Second}, wantStatus: hindsightStatusRateLimited, wantBaseDelay: 12 * time.Second, wantJitterBound: maxHindsightRetryJitter, wantAttemptOut: 7, wantUpstreamAttemptOut: 1, wantSendKey: "hindsight:retain:discord:aerial:th-1:1-2:a7"},
+		{name: "503 upstream attempt 2 doubles backoff with jitter", attemptIn: 2, upstreamAttemptIn: 2, result: HindsightRetainResult{Kind: HindsightRetainRateLimited, StatusCode: 503, RetryAfter: 30 * time.Second}, wantStatus: hindsightStatusRateLimited, wantBaseDelay: 120 * time.Second, wantJitterBound: maxHindsightRetryJitter, wantAttemptOut: 3, wantUpstreamAttemptOut: 3, wantSendKey: "hindsight:retain:discord:aerial:th-1:1-2:a3"},
+		{name: "503 upstream attempt 5 caps backoff at 5m plus jitter", attemptIn: 5, upstreamAttemptIn: 5, result: HindsightRetainResult{Kind: HindsightRetainRateLimited, StatusCode: 503, RetryAfter: 30 * time.Second}, wantStatus: hindsightStatusRateLimited, wantBaseDelay: 5 * time.Minute, wantJitterBound: maxHindsightRetryJitter, wantAttemptOut: 6, wantUpstreamAttemptOut: 6, wantSendKey: "hindsight:retain:discord:aerial:th-1:1-2:a6"},
+		{name: "local saturation keeps short delay and wide jitter without escalating upstream attempt", attemptIn: 5, upstreamAttemptIn: 0, result: HindsightRetainResult{Kind: HindsightRetainRateLimited, LocalSaturated: true, RetryAfter: defaultHindsightLocalSaturatedDelay, Message: "local hindsight retain concurrency limit reached"}, wantStatus: hindsightStatusRateLimited, wantBaseDelay: defaultHindsightLocalSaturatedDelay, wantJitterBound: maxHindsightLocalSaturatedJitter, wantAttemptOut: 6, wantUpstreamAttemptOut: 0, wantSendKey: "hindsight:retain:discord:aerial:th-1:1-2:a6"},
+		{name: "local saturation with zero retry after defaults to short base", attemptIn: 2, upstreamAttemptIn: 1, result: HindsightRetainResult{Kind: HindsightRetainRateLimited, LocalSaturated: true, Message: "local hindsight retain concurrency limit reached"}, wantStatus: hindsightStatusRateLimited, wantBaseDelay: defaultHindsightLocalSaturatedDelay, wantJitterBound: maxHindsightLocalSaturatedJitter, wantAttemptOut: 3, wantUpstreamAttemptOut: 1, wantSendKey: "hindsight:retain:discord:aerial:th-1:1-2:a3"},
 		{name: "400 returns terminal 400", result: HindsightRetainResult{Kind: HindsightRetainTerminal, StatusCode: 400}, callErr: errors.New("bad"), wantStatus: hindsightStatusTerminalError, wantTermCode: http.StatusBadRequest},
 		{name: "409 remapped to terminal 412", result: HindsightRetainResult{Kind: HindsightRetainTerminal, StatusCode: 409}, callErr: errors.New("conflict"), wantStatus: hindsightStatusTerminalError, wantTermCode: http.StatusPreconditionFailed},
 		{name: "502 returns retryable error", result: HindsightRetainResult{Kind: HindsightRetainRetryable, StatusCode: 502}, callErr: errors.New("down"), wantStatus: hindsightStatusRetryableError, wantRetryErr: true},
@@ -384,11 +390,15 @@ func TestHindsightRetainService_Retain(t *testing.T) {
 			})
 			svc := NewHindsightRetainService(worker)
 			h := restatetest.NewObjectHarness(t, "svc")
-			expectedJitter := time.Duration(rand.New(rand.NewPCG(7, 42)).Int64N(int64(15 * time.Second)))
+			var expectedJitter time.Duration
+			if tc.wantJitterBound > 0 {
+				expectedJitter = time.Duration(rand.New(rand.NewPCG(7, 42)).Int64N(int64(tc.wantJitterBound)))
+			}
 			h.Context.On("RandInstance").Return(rand.New(rand.NewPCG(7, 42))).Maybe()
 
 			req := baseReq
 			req.Attempt = tc.attemptIn
+			req.UpstreamAttempt = tc.upstreamAttemptIn
 			err := svc.Retain(h.ObjCtx, req)
 
 			after := gatheredCounterValue(t, "coven_hindsight_retain_total", map[string]string{"source": "discord", "status": tc.wantStatus})
@@ -415,6 +425,7 @@ func TestHindsightRetainService_Retain(t *testing.T) {
 					gotReq, ok := sends[0].Input.(HindsightRetainRequest)
 					require.True(t, ok)
 					assert.Equal(t, tc.wantAttemptOut, gotReq.Attempt)
+					assert.Equal(t, tc.wantUpstreamAttemptOut, gotReq.UpstreamAttempt)
 					assert.Equal(t, baseReq.IdempotencyKey, gotReq.IdempotencyKey)
 					assert.Equal(t, restate.WithDelay(tc.wantBaseDelay+expectedJitter), sends[0].Options[0])
 					assert.Equal(t, restate.WithIdempotencyKey(tc.wantSendKey), sends[0].Options[1])

@@ -19,15 +19,16 @@ import (
 )
 
 const (
-	hindsightSourceDiscord         = "discord"
-	hindsightSourceEmail           = "email"
-	hindsightSourceCalendar        = "calendar"
-	hindsightSourceMemoryStore     = "memory_store"
-	hindsightStatusRateLimited     = "rate_limited"
-	hindsightStatusTerminalError   = "terminal_error"
-	hindsightStatusRetryableError  = "retryable_error"
-	defaultHindsightRateLimitDelay = 30 * time.Second
-	maxHindsightErrorBodyBytes     = 2048
+	hindsightSourceDiscord              = "discord"
+	hindsightSourceEmail                = "email"
+	hindsightSourceCalendar             = "calendar"
+	hindsightSourceMemoryStore          = "memory_store"
+	hindsightStatusRateLimited          = "rate_limited"
+	hindsightStatusTerminalError        = "terminal_error"
+	hindsightStatusRetryableError       = "retryable_error"
+	defaultHindsightRateLimitDelay      = 30 * time.Second
+	defaultHindsightLocalSaturatedDelay = 10 * time.Second
+	maxHindsightErrorBodyBytes          = 2048
 )
 
 // HindsightRetainItem is one item sent to POST /v1/default/banks/{bank_id}/memories.
@@ -41,14 +42,15 @@ type HindsightRetainItem struct {
 
 // HindsightRetainRequest is the payload for HindsightRetainService.Retain and HindsightClient.Retain.
 type HindsightRetainRequest struct {
-	BaseURL        string                `json:"base_url,omitempty"`
-	BankID         string                `json:"bank_id"`
-	Source         string                `json:"source"`
-	Items          []HindsightRetainItem `json:"items"`
-	DocumentID     string                `json:"document_id,omitempty"`
-	SendKeyBase    string                `json:"send_key_base,omitempty"`
-	IdempotencyKey string                `json:"idempotency_key,omitempty"`
-	Attempt        int                   `json:"attempt,omitempty"`
+	BaseURL         string                `json:"base_url,omitempty"`
+	BankID          string                `json:"bank_id"`
+	Source          string                `json:"source"`
+	Items           []HindsightRetainItem `json:"items"`
+	DocumentID      string                `json:"document_id,omitempty"`
+	SendKeyBase     string                `json:"send_key_base,omitempty"`
+	IdempotencyKey  string                `json:"idempotency_key,omitempty"`
+	Attempt         int                   `json:"attempt,omitempty"`
+	UpstreamAttempt int                   `json:"upstream_attempt,omitempty"`
 }
 
 // HindsightRetainKind classifies the outcome of a single synchronous Hindsight retain HTTP call.
@@ -63,11 +65,12 @@ const (
 
 // HindsightRetainResult describes the classified HTTP outcome of a retain request.
 type HindsightRetainResult struct {
-	Kind       HindsightRetainKind `json:"kind"`
-	StatusCode int                 `json:"status_code,omitempty"`
-	RetryAfter time.Duration       `json:"retry_after,omitempty"`
-	Message    string              `json:"message,omitempty"`
-	DurationMs int64               `json:"duration_ms,omitempty"`
+	Kind           HindsightRetainKind `json:"kind"`
+	StatusCode     int                 `json:"status_code,omitempty"`
+	LocalSaturated bool                `json:"local_saturated,omitempty"`
+	RetryAfter     time.Duration       `json:"retry_after,omitempty"`
+	Message        string              `json:"message,omitempty"`
+	DurationMs     int64               `json:"duration_ms,omitempty"`
 }
 
 // HindsightClient executes synchronous memory retain calls against Hindsight.
@@ -196,9 +199,10 @@ func (c *HTTPHindsightClient) Retain(ctx context.Context, bankID string, req Hin
 
 	if !c.tryAcquire() {
 		return HindsightRetainResult{
-			Kind:       HindsightRetainRateLimited,
-			RetryAfter: defaultHindsightRateLimitDelay,
-			Message:    "local hindsight retain concurrency limit reached",
+			Kind:           HindsightRetainRateLimited,
+			LocalSaturated: true,
+			RetryAfter:     defaultHindsightLocalSaturatedDelay,
+			Message:        "local hindsight retain concurrency limit reached",
 		}, nil
 	}
 	defer c.release()

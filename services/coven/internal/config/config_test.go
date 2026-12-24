@@ -770,9 +770,7 @@ func TestHindsightConfig_ZeroDefaults(t *testing.T) {
 	var cfg HindsightConfig
 	assert.Equal(t, 60, int(cfg.Interval().Minutes()))
 	assert.Equal(t, 300, int(cfg.Timeout().Seconds()))
-	assert.Equal(t, 300, DefaultHindsightTimeoutSeconds)
 	assert.Equal(t, 8, cfg.MaxConcurrent())
-	assert.Equal(t, 8, DefaultHindsightMaxConcurrency)
 }
 
 func TestLoadConfigFile_RelationshipExtraction(t *testing.T) {
