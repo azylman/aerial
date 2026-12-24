@@ -418,6 +418,11 @@ type attemptRun struct {
 	poolMissing bool
 }
 
+// attemptParentCancelled reports whether the request context ended or a failed attempt hit pool shutdown.
+func (p *WorkerPool) attemptParentCancelled(ctx context.Context, failed bool) bool {
+	return ctx.Err() != nil || (failed && p.shuttingDown())
+}
+
 //nolint:contextcheck,nolintlint // the reused turn helpers own their contexts; store calls take ctx.
 func (p *WorkerPool) executeAttempt(ctx context.Context, s db.Store, te *turnExecution, subj attemptSubject, in AttemptInput, ids []string) (res AttemptResult, err error) {
 	maxAttempts := p.maxAttempts()
@@ -488,7 +493,7 @@ func (p *WorkerPool) executeAttempt(ctx context.Context, s db.Store, te *turnExe
 	classIn := attemptClassInput{
 		Failed: st.isFailure, ErrDetail: st.errDetail, Stderr: st.stderr, Transient: st.isTransient, SessionCorruption: st.isSessionCorruption,
 		AutoResumes: in.AutoResumes, MaxAutoResumes: MaxYieldTrapAutoResumes, Ordinal: in.Ordinal, MaxAttempts: maxAttempts,
-		ParentCancelled: ctx.Err() != nil || p.shuttingDown(), Interrupted: te.isInterrupted(), RunDeadline: run.runDeadline,
+		ParentCancelled: p.attemptParentCancelled(ctx, st.isFailure), Interrupted: te.isInterrupted(), RunDeadline: run.runDeadline,
 	}
 	if !st.isFailure && st.resp != nil {
 		classIn.SuccessErr, classIn.YieldTrap = te.inspectSuccess(st)
@@ -654,9 +659,6 @@ func abortedAttempt(ctx context.Context, te *turnExecution, in AttemptInput, bas
 	err := ctx.Err() // classAborted without an interrupt means the request or pool context ended
 	if err == nil && te != nil && te.pool != nil && te.pool.ctx != nil {
 		err = te.pool.ctx.Err()
-	}
-	if err == nil {
-		err = context.Canceled
 	}
 	base.Reason = err.Error()
 	te.logCtxf(ctx, "[TurnRunner] Attempt %d of turn %s aborted: %v", in.Ordinal, in.TurnID, err)

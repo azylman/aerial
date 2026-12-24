@@ -1280,25 +1280,71 @@ func TestRunBurstAttempt_PoolAlreadyShuttingDownAbortsWithoutRestartBump(t *test
 	assert.Empty(t, notices.all())
 }
 
-func TestAbortedAttempt_FallbackWithoutRequestErr(t *testing.T) {
+type cancelParentSuccessLease struct {
+	runner.SessionLease
+
+	cancel context.CancelFunc
+	reply  string
+}
+
+func (l *cancelParentSuccessLease) Execute(context.Context, *runner.TurnContext) (*runner.TurnResult, error) {
+	l.cancel()
+	return &runner.TurnResult{
+		ConversationID: attemptConvID,
+		Response:       l.reply,
+	}, nil
+}
+
+type cancelParentSuccessPool struct {
+	*testRunnerAgentPool
+
+	cancel context.CancelFunc
+	reply  string
+}
+
+func (p *cancelParentSuccessPool) AcquireLease(ctx context.Context, targetKey string) (runner.SessionLease, error) {
+	lease, err := p.testRunnerAgentPool.AcquireLease(ctx, targetKey)
+	if err != nil {
+		return nil, err
+	}
+	return &cancelParentSuccessLease{SessionLease: lease, cancel: p.cancel, reply: p.reply}, nil
+}
+
+func TestRunBurstAttempt_PoolShutdownAfterSuccessPreservesReply(t *testing.T) {
 	t.Parallel()
-	poolCtx, poolCancel := context.WithCancel(context.Background())
-	poolCancel()
-	tests := []struct {
-		name string
-		pool *WorkerPool
-	}{
-		{name: "UsesPoolCtxErr", pool: &WorkerPool{ctx: poolCtx}},
-		{name: "FallsBackToContextCanceled", pool: &WorkerPool{}},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			te := &turnExecution{pool: tc.pool, threadID: "thread-steps", turnID: "turn-abort-fallback"}
-			res, err := abortedAttempt(context.Background(), te, AttemptInput{TurnID: "turn-abort-fallback", Ordinal: 3}, AttemptResult{})
-			assertAttemptErr(t, err, codeCanceled)
-			assert.Equal(t, AttemptKindAborted, res.Kind)
-			assert.Equal(t, context.Canceled.Error(), res.Reason)
-		})
-	}
+	store := openStepDB(t, stepFixture{msgs: []db.Message{stepMsg("a", db.StatusProcessing, 2, 0)}}).store
+	parentCtx, parentCancel := context.WithCancel(context.Background())
+	defer parentCancel()
+	notices := &noticeRecorder{}
+	basePool := newTestRunnerAgentPool(WorkerPoolConfig{Store: store}, nil)
+	pool := New(nil, WorkerPoolConfig{
+		ParentContext:        parentCtx,
+		Store:                store,
+		MaxAttempts:          3,
+		BackoffBase:          10e6,
+		RetryDelayOverride:   250e6,
+		ProcessPool:          &cancelParentSuccessPool{testRunnerAgentPool: basePool, cancel: parentCancel, reply: "finished cleanly"},
+		ResolveChannelPolicy: func(string, string) config.ChannelPolicy { return config.ChannelPolicy{Mode: "thread"} },
+		DeliveryFunc:         notices.deliver,
+		NotifierFunc:         func(_, _, desc string) string { return "NOTICE: " + desc },
+	})
+	pool.Start()
+	t.Cleanup(pool.Stop)
+
+	reqCtx := context.Background()
+	res, err := pool.RunBurstAttempt(reqCtx, AttemptInput{
+		ThreadID: "thread-steps",
+		TurnID:   "turn-shutdown-after-success",
+		IDs:      []string{"a"},
+		Prep:     TurnPrep{Decision: TurnDecisionRun, Prompt: "answer the user"},
+		Ordinal:  3,
+	})
+
+	require.NoError(t, err)
+	assert.NoError(t, reqCtx.Err(), "request context must remain active")
+	assert.ErrorIs(t, parentCtx.Err(), context.Canceled)
+	assert.Equal(t, AttemptKindSuccess, res.Kind)
+	assert.Equal(t, "finished cleanly", res.ResponseText)
+	assertRows(t, store, rowA(db.StatusProcessing, "", 3, 0))
+	assert.Empty(t, notices.all())
 }
