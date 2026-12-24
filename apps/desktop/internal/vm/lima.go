@@ -1310,11 +1310,82 @@ func (d *LimaDriver) waitForCorePinReady(ctx context.Context, origin, corePinURL
 	}
 }
 
+const (
+	legacyBootstrapSuspendAnnotation = "aerial.dev/legacy-bootstrap-suspend"
+	legacyBootstrapSuspendPatch      = `{"spec":{"suspend":true},"metadata":{"annotations":{"aerial.dev/legacy-bootstrap-suspend":"true"}}}`
+	legacyBootstrapResumePatch       = `{"spec":{"suspend":false},"metadata":{"annotations":{"aerial.dev/legacy-bootstrap-suspend":null}}}`
+)
+
+func isK8sNotFound(stderr []byte, err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(string(stderr) + " " + err.Error())
+	return strings.Contains(msg, "notfound") || strings.Contains(msg, "not found")
+}
+
+func (d *LimaDriver) readCoreKustomizationSuspendState(ctx context.Context) (exists, suspended, marked bool, err error) {
+	stdout, stderr, runErr := d.runLima(
+		ctx,
+		"shell", d.instanceName, "--",
+		"sudo", "k3s", "kubectl", "-n", "flux-system",
+		"get", "kustomization", "aerial-core",
+		"-o", `jsonpath={.spec.suspend}|{.metadata.annotations.aerial\.dev/legacy-bootstrap-suspend}`,
+	)
+	if runErr != nil {
+		if isK8sNotFound(stderr, runErr) {
+			return false, false, false, nil
+		}
+		return false, false, false, runErr
+	}
+	parts := strings.SplitN(strings.TrimSpace(string(stdout)), "|", 2)
+	suspended = len(parts) > 0 && strings.EqualFold(strings.TrimSpace(parts[0]), "true")
+	marked = len(parts) > 1 && strings.EqualFold(strings.TrimSpace(parts[1]), "true")
+	return true, suspended, marked, nil
+}
+
+func (d *LimaDriver) patchCoreKustomization(ctx context.Context, patch string) (bool, error) {
+	_, stderr, err := d.runLima(
+		ctx,
+		"shell", d.instanceName, "--",
+		"sudo", "k3s", "kubectl", "-n", "flux-system",
+		"patch", "kustomization", "aerial-core",
+		"--type=merge", "-p", patch,
+	)
+	if err != nil {
+		if isK8sNotFound(stderr, err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+// ResumeCoreReconciliation resumes Flux reconciliation of kustomization/aerial-core only if a
+// legacy bootstrap run marked it via aerial.dev/legacy-bootstrap-suspend=true, preserving any
+// operator-initiated suspension and ignoring missing Flux resources.
+func (d *LimaDriver) ResumeCoreReconciliation(ctx context.Context) error {
+	exists, _, marked, err := d.readCoreKustomizationSuspendState(ctx)
+	if err != nil {
+		return oops.In(errDomain).Wrapf(errors.Join(ErrCoreSuspendStateRead, err), "read Flux aerial-core suspension state")
+	}
+	if !exists || !marked {
+		return nil
+	}
+	if _, err := d.patchCoreKustomization(ctx, legacyBootstrapResumePatch); err != nil {
+		return oops.In(errDomain).Wrapf(err, "resume Flux aerial-core reconciliation")
+	}
+	return nil
+}
+
 // BootstrapLegacySetupWizard upgrades a pre-core-pin setup-wizard deployment in place by fetching
-// the pinned TAG_AERIAL_SETUP_WIZARD SHA from core-images.json, updating the deployment image via
-// kubectl, waiting for rollout completion, and polling /api/updates/core-pin until it stops
-// returning HTTP 404.
-func (d *LimaDriver) BootstrapLegacySetupWizard(ctx context.Context) error {
+// the pinned TAG_AERIAL_SETUP_WIZARD SHA from core-images.json, temporarily suspending Flux
+// kustomization/aerial-core when it is not already suspended (marking it with
+// aerial.dev/legacy-bootstrap-suspend=true so later runs can recover even after crashes),
+// updating the deployment image via kubectl, waiting for rollout completion, and polling
+// /api/updates/core-pin until it stops returning HTTP 404. Callers implementing
+// CoreReconcileResumer should invoke ResumeCoreReconciliation once the core-pin update finishes.
+func (d *LimaDriver) BootstrapLegacySetupWizard(ctx context.Context) (retErr error) {
 	sha, err := d.fetchSetupWizardImageSHA(ctx)
 	if err != nil {
 		return err
@@ -1322,6 +1393,32 @@ func (d *LimaDriver) BootstrapLegacySetupWizard(ctx context.Context) error {
 	imageRef := setupWizardImagePrefix + sha
 	d.emitProgress("updating_wizard", "Updating setup wizard...", "Upgrading legacy setup-wizard deployment...")
 	d.emitLog("Bootstrapping legacy setup-wizard deployment to " + imageRef)
+
+	var suspended bool
+	exists, alreadySuspended, marked, stateErr := d.readCoreKustomizationSuspendState(ctx)
+	switch {
+	case stateErr != nil:
+		d.emitLog("Warning: failed to read Flux aerial-core suspension state before legacy setup-wizard bootstrap: " + stateErr.Error())
+	case exists && !alreadySuspended:
+		var suspendErr error
+		suspended, suspendErr = d.patchCoreKustomization(ctx, legacyBootstrapSuspendPatch)
+		if suspendErr != nil {
+			d.emitLog("Warning: failed to suspend Flux aerial-core before legacy setup-wizard bootstrap: " + suspendErr.Error())
+		}
+	case exists && alreadySuspended && !marked:
+		d.emitLog("Flux aerial-core is already suspended by operator; leaving suspension state untouched")
+	}
+	if suspended {
+		defer func() {
+			if retErr != nil {
+				resumeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), CoreReconcileResumeTimeout)
+				defer cancel()
+				if resumeErr := d.ResumeCoreReconciliation(resumeCtx); resumeErr != nil {
+					d.emitLog("Warning: failed to resume Flux aerial-core after bootstrap error: " + resumeErr.Error())
+				}
+			}
+		}()
+	}
 
 	if _, _, err := d.runLima(
 		ctx,

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -146,6 +147,24 @@ type RuntimeRefresher interface {
 // upgrade a legacy setup-wizard deployment predating /api/updates/core-pin.
 type LegacyWizardBootstrapper interface {
 	BootstrapLegacySetupWizard(ctx context.Context) error
+}
+
+// CoreReconcileResumeTimeout bounds deferred Flux aerial-core resume cleanup attempts so
+// a hung VM shell command cannot block CLI shutdown or GUI completion indefinitely.
+const CoreReconcileResumeTimeout = 30 * time.Second
+
+// ManualResumeCoreCmd is the manual recovery command for a stuck legacy bootstrap suspension.
+const ManualResumeCoreCmd = `kubectl -n flux-system patch kustomization aerial-core --type=merge -p '{"spec":{"suspend":false},"metadata":{"annotations":{"aerial.dev/legacy-bootstrap-suspend":null}}}'`
+
+// ErrCoreSuspendStateRead reports that Flux aerial-core suspension state could not be read,
+// distinguishing a read failure from a failed resume patch of a confirmed marked suspension.
+var ErrCoreSuspendStateRead = errors.New("read Flux aerial-core suspension state")
+
+// CoreReconcileResumer is an optional interface implemented by VMDriver backends that suspend
+// Flux reconciliation of aerial-core during BootstrapLegacySetupWizard so Flux cannot revert
+// the bootstrapped setup-wizard image before the core-pin update request completes.
+type CoreReconcileResumer interface {
+	ResumeCoreReconciliation(ctx context.Context) error
 }
 
 // ExecRunner abstracts command execution so VMDriver implementations can be tested hermetically.
