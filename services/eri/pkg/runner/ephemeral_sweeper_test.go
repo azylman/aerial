@@ -186,3 +186,16 @@ func TestInterchangeablePool_InitializeSweepsExpiredArtifactsAndStopsCleanly(t *
 
 	require.NoError(t, pool.Close())
 }
+
+func TestInterchangeablePool_DefaultSweepSettings(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, 1*time.Minute, DefaultEphemeralSweepInterval)
+	assert.Equal(t, 2*time.Minute, DefaultEphemeralSweepTTL)
+
+	pool := NewInterchangeablePool(nil, InterchangeablePoolConfig{})
+	t.Cleanup(func() { _ = pool.Close() })
+
+	assert.Equal(t, 1*time.Minute, pool.sweepInterval)
+	assert.Equal(t, 2*time.Minute, pool.sweepTTL)
+}

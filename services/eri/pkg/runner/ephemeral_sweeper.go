@@ -10,9 +10,9 @@ import (
 
 const (
 	// DefaultEphemeralSweepInterval is the default interval between TTL sweeps of ephemeral runtime state.
-	DefaultEphemeralSweepInterval = 15 * time.Minute
+	DefaultEphemeralSweepInterval = 1 * time.Minute
 	// DefaultEphemeralSweepTTL is the default age threshold after which inactive ephemeral session artifacts are pruned.
-	DefaultEphemeralSweepTTL = 1 * time.Hour
+	DefaultEphemeralSweepTTL = 2 * time.Minute
 )
 
 var (
