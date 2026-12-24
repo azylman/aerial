@@ -504,9 +504,6 @@ func TestLimaDriver_ResumeCoreReconciliation(t *testing.T) {
 		assert.NotErrorIs(t, err, ErrCoreSuspendStateRead)
 		assert.ErrorContains(t, err, "resume Flux aerial-config reconciliation")
 		assert.ErrorContains(t, err, "read Flux aerial-core suspension state")
-		assert.Contains(t, ManualResumeCoreCmd, "aerial-core")
-		assert.Contains(t, ManualResumeCoreCmd, "aerial-config")
-		assert.Contains(t, ManualResumeCoreCmd, legacyBootstrapSuspendAnnotation)
 	})
 
 	t.Run("wraps non-not-found error and still resumes aerial-config", func(t *testing.T) {

@@ -155,8 +155,9 @@ const CoreReconcileResumeTimeout = 30 * time.Second
 
 // ManualResumeCoreCmd is the manual recovery command for a stuck legacy bootstrap suspension.
 // It resumes aerial-core then aerial-config only when carrying the legacy bootstrap annotation,
-// preserving operator-initiated suspensions.
-const ManualResumeCoreCmd = `for k in aerial-core aerial-config; do if [ "$(kubectl -n flux-system get kustomization "$k" -o jsonpath='{.metadata.annotations.aerial\.dev/legacy-bootstrap-suspend}' 2>/dev/null)" = "true" ]; then kubectl -n flux-system patch kustomization "$k" --type=merge -p '{"spec":{"suspend":false},"metadata":{"annotations":{"aerial.dev/legacy-bootstrap-suspend":null}}}'; fi; done`
+// preserving operator-initiated suspensions while surfacing read/patch errors and continuing
+// across both resources.
+const ManualResumeCoreCmd = `(rc=0; for k in aerial-core aerial-config; do ann=$(kubectl -n flux-system get kustomization "$k" --ignore-not-found -o jsonpath='{.metadata.annotations.aerial\.dev/legacy-bootstrap-suspend}') || { rc=1; continue; }; if [ "$ann" = "true" ]; then kubectl -n flux-system patch kustomization "$k" --type=merge -p '{"spec":{"suspend":false},"metadata":{"annotations":{"aerial.dev/legacy-bootstrap-suspend":null}}}' || rc=1; fi; done; exit "$rc")`
 
 // ErrCoreSuspendStateRead reports that Flux aerial-core/aerial-config suspension state could not
 // be read, distinguishing a pure read failure from a failed resume patch of a confirmed marked
