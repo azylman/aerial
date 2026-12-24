@@ -812,15 +812,83 @@ func TestFormatHindsightConversationMessages_AssistantReplies(t *testing.T) {
 	customCfg.AssistantName = "Aria"
 	assert.Equal(t,
 		"casey: first\nAria: helpful reply\ncasey: empty\ncasey: bracketed",
-		formatHindsightConversationMessages(customCfg, msgs),
+		formatHindsightConversationMessages(customCfg, "", msgs),
 	)
 
 	defaultCfg := testHindsightConfig()
 	defaultCfg.AssistantName = "   "
 	assert.Equal(t,
 		"casey: first\nAssistant: helpful reply\ncasey: empty\ncasey: bracketed",
-		formatHindsightConversationMessages(defaultCfg, msgs),
+		formatHindsightConversationMessages(defaultCfg, "", msgs),
 	)
+}
+
+func TestBuildHindsightConversationBatch_SiblingAttribution(t *testing.T) {
+	t.Parallel()
+	cfg := config.HindsightConfig{
+		URL:             "http://hindsight.test:8888",
+		BankID:          "shared-personal",
+		DefaultUserName: "Owner",
+		AssistantName:   "Aria",
+		SpeakerAliases: map[string]string{
+			"bot-b": "Bravo",
+			"u-1":   "Casey",
+		},
+	}
+	msgs := []store.ConversationMessage{
+		{RowID: 5, ThreadID: "th-sib", ChannelID: "ch-2", AuthorID: "u-1", AuthorName: "casey", Content: "ping", ResponseText: "pong"},
+	}
+	tests := []struct {
+		name        string
+		cfg         config.HindsightConfig
+		agent       string
+		wantDocID   string
+		wantContent string
+		wantContext string
+	}{
+		{
+			name:        "aliased sibling uses canonical alias",
+			cfg:         cfg,
+			agent:       "bot-b",
+			wantDocID:   "discord:conv:bot-b:th-sib:5-5",
+			wantContent: "Casey: ping\nBravo: pong",
+			wantContext: "Discord thread th-sib in channel ch-2 — identities: Owner (the user), Bravo (the assistant)",
+		},
+		{
+			name:        "unaliased sibling uses agent slug",
+			cfg:         cfg,
+			agent:       "bot-c",
+			wantDocID:   "discord:conv:bot-c:th-sib:5-5",
+			wantContent: "Casey: ping\nbot-c: pong",
+			wantContext: "Discord thread th-sib in channel ch-2 — identities: Owner (the user), bot-c (the assistant)",
+		},
+		{
+			name:        "default stack uses AssistantName",
+			cfg:         cfg,
+			agent:       "aerial",
+			wantDocID:   "discord:conv:aerial:th-sib:5-5",
+			wantContent: "Casey: ping\nAria: pong",
+			wantContext: "Discord thread th-sib in channel ch-2 — identities: Owner (the user), Aria (the assistant)",
+		},
+		{
+			name:        "default stack with empty AssistantName falls back to Assistant",
+			cfg:         config.HindsightConfig{URL: "http://hindsight.test:8888", BankID: "shared-personal"},
+			agent:       "aerial",
+			wantDocID:   "discord:conv:aerial:th-sib:5-5",
+			wantContent: "casey: ping\nAssistant: pong",
+			wantContext: "Discord thread th-sib in channel ch-2",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			req := buildHindsightConversationBatch(tc.cfg, tc.agent, "th-sib", msgs)
+			require.Len(t, req.Items, 1)
+			assert.Equal(t, tc.wantDocID, req.DocumentID)
+			assert.Equal(t, tc.wantContent, req.Items[0].Content)
+			assert.Equal(t, tc.wantContext, req.Items[0].Context)
+		})
+	}
 }
 
 func TestServer_AdminHindsightBackfill_RBAC(t *testing.T) {

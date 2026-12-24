@@ -20,6 +20,7 @@ const (
 	hindsightSourceDiscord         = "discord"
 	hindsightSourceEmail           = "email"
 	hindsightSourceCalendar        = "calendar"
+	hindsightSourceMemoryStore     = "memory_store"
 	hindsightStatusRateLimited     = "rate_limited"
 	hindsightStatusTerminalError   = "terminal_error"
 	hindsightStatusRetryableError  = "retryable_error"

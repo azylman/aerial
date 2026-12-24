@@ -730,6 +730,8 @@ func setupCovenDependencies(cfg *config.Config, database *sql.DB) (*Worker, *Ser
 		ConfigPath:             cfg.ConfigPath,
 	})
 
+	toolHandler.SetHindsightStoreHook(newHindsightMemoryStoreHook(worker))
+
 	extractFn := newExtractFn(cfg, worker)
 	mcpServer := NewServer(toolHandler, extractFn)
 	mcpServer.SetBackfillHooks(newBackfillHooks(cfg, worker))

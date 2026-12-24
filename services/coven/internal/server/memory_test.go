@@ -688,3 +688,97 @@ func TestToolHandler_MemoryStoreWithInput(t *testing.T) {
 		})
 	}
 }
+
+func TestToolHandler_MemoryStoreWithInput_HindsightHook(t *testing.T) {
+	t.Parallel()
+	type hookCall struct {
+		factID         int64
+		action         string
+		factText       string
+		sourceAgent    string
+		sourceThreadID string
+	}
+	var nilHandler *ToolHandler
+	nilHandler.SetHindsightStoreHook(func(context.Context, int64, string, string, string, string) {})
+
+	tests := []struct {
+		name       string
+		seedText   string
+		seedEmbVal float32
+		input      FactInput
+		wantAction string
+		wantErr    bool
+		wantCalls  []hookCall
+	}{
+		{
+			name:       "inserted invokes hook",
+			input:      FactInput{FactText: "Prefers black tea in the morning", SourceAgent: "bot-b", SourceThreadID: "th-1"},
+			wantAction: "inserted",
+			wantCalls: []hookCall{
+				{factID: 1, action: "inserted", factText: "Prefers black tea in the morning", sourceAgent: "bot-b", sourceThreadID: "th-1"},
+			},
+		},
+		{
+			name:       "updated via supersedes invokes hook",
+			seedText:   "Original fact text for update test",
+			seedEmbVal: 1.0,
+			input:      FactInput{FactText: "Updated fact text for update test", SupersedesID: 1, SourceAgent: "bot-c", SourceThreadID: "th-2"},
+			wantAction: "updated",
+			wantCalls: []hookCall{
+				{factID: 1, action: "updated", factText: "Updated fact text for update test", sourceAgent: "bot-c", sourceThreadID: "th-2"},
+			},
+		},
+		{
+			name:       "reinforced duplicate skips hook",
+			seedText:   "Prefers black tea in the morning",
+			seedEmbVal: 1.0,
+			input:      FactInput{FactText: "Prefers black tea in the morning", SourceAgent: "bot-b", SourceThreadID: "th-3"},
+			wantAction: "reinforced",
+			wantCalls:  nil,
+		},
+		{
+			name:      "missing supersedes target skips hook",
+			input:     FactInput{FactText: "Replacement for missing fact id", SupersedesID: 99, SourceAgent: "bot-b"},
+			wantErr:   true,
+			wantCalls: nil,
+		},
+		{
+			name:      "rejected admission skips hook",
+			input:     FactInput{FactText: "too short", SourceAgent: "bot-b"},
+			wantErr:   true,
+			wantCalls: nil,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db := newTestDB(t)
+			s := store.NewSQLStore(db)
+			if tc.seedText != "" {
+				_, err := s.InsertFact(t.Context(), tc.seedText, testEmbedding(tc.seedEmbVal), "aerial")
+				require.NoError(t, err)
+			}
+			ollama := &MockOllamaClient{embedding: testEmbedding(1.0)}
+			handler := NewToolHandler(&config.Config{Stack: "aerial"}, s, ollama)
+			var calls []hookCall
+			handler.SetHindsightStoreHook(func(_ context.Context, factID int64, action, factText, sourceAgent, sourceThreadID string) {
+				calls = append(calls, hookCall{
+					factID:         factID,
+					action:         action,
+					factText:       factText,
+					sourceAgent:    sourceAgent,
+					sourceThreadID: sourceThreadID,
+				})
+			})
+			out, err := handler.MemoryStoreWithInput(t.Context(), tc.input)
+			if tc.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, tc.wantAction, out.Action)
+			}
+			assert.Equal(t, tc.wantCalls, calls)
+		})
+	}
+}

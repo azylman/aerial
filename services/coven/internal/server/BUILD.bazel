@@ -88,6 +88,7 @@ go_test(
         "goleak_test.go",
         "hindsight_backfill_test.go",
         "hindsight_integration_test.go",
+        "hindsight_memory_store_test.go",
         "hindsight_workers_test.go",
         "indexed_handler_test.go",
         "instructions_test.go",

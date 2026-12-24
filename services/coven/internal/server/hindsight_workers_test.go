@@ -1231,7 +1231,7 @@ func TestFormatHindsightDiscordTurns_DefaultLabels(t *testing.T) {
 		{Content: "hi", ResponseText: "hello", CreatedAt: at},
 		{Content: "status?", ResponseText: "green"},
 	}
-	defaultOut := formatHindsightDiscordTurns(config.HindsightConfig{}, turns)
+	defaultOut := formatHindsightDiscordTurns(config.HindsightConfig{}, "", turns)
 	assert.Equal(t, "[2026-02-03T04:05:06Z] User: hi\nAssistant: hello\n\nUser: status?\nAssistant: green", defaultOut)
 }
 
@@ -1459,7 +1459,7 @@ func TestHindsightRetain_SpeakerContextAnchorPropagation(t *testing.T) {
 	t.Parallel()
 	hCfg := config.HindsightConfig{Enabled: true, URL: "http://hindsight.test:8888", BankID: "aerial-personal", CalendarEnabled: true, DefaultUserName: "Jordan Taylor", AssistantName: "Atlas"}
 
-	dReq := buildHindsightDiscordRetainReq(hCfg, "ch-general", "th-discord", "discord:aerial:th-discord:1-2", "Discord thread th-discord in channel ch-general", "Jordan Taylor: hello\nAtlas: hi", time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
+	dReq := buildHindsightDiscordRetainReq(hCfg, "aerial", "ch-general", "th-discord", "discord:aerial:th-discord:1-2", "Discord thread th-discord in channel ch-general", "Jordan Taylor: hello\nAtlas: hi", time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
 	require.Len(t, dReq.Items, 1)
 	assert.Equal(t, "discord:aerial:th-discord:1-2", dReq.IdempotencyKey)
 	assert.Equal(t, "Discord thread th-discord in channel ch-general — identities: Jordan Taylor (the user), Atlas (the assistant)", dReq.Items[0].Context)

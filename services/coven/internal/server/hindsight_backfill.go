@@ -418,11 +418,8 @@ func formatConversationSpeaker(cfg config.HindsightConfig, m store.ConversationM
 	return label
 }
 
-func formatHindsightConversationMessages(cfg config.HindsightConfig, msgs []store.ConversationMessage) string {
-	assistantLabel := strings.TrimSpace(cfg.AssistantName)
-	if assistantLabel == "" {
-		assistantLabel = "Assistant"
-	}
+func formatHindsightConversationMessages(cfg config.HindsightConfig, agent string, msgs []store.ConversationMessage) string {
+	assistantLabel := resolveHindsightAssistantName(cfg, agent)
 	var b strings.Builder
 	for i, m := range msgs {
 		if i > 0 {
@@ -520,7 +517,7 @@ func buildHindsightConversationBatch(cfg config.HindsightConfig, agent, threadID
 	}
 	docID := fmt.Sprintf("discord:conv:%s:%s:%d-%d", config.NormalizeStack(agent), threadID, firstRow, lastRow)
 	itemContext := formatHindsightConversationContext(threadID, tagChannel, channelName, threadName)
-	return buildHindsightDiscordRetainReq(cfg, channelID, threadID, docID, itemContext, formatHindsightConversationMessages(cfg, msgs), lastMsg.CreatedAt)
+	return buildHindsightDiscordRetainReq(cfg, agent, channelID, threadID, docID, itemContext, formatHindsightConversationMessages(cfg, agent, msgs), lastMsg.CreatedAt)
 }
 
 // buildHindsightDiscordBatches selects a contiguous row_id prefix containing at most
