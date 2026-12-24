@@ -51,6 +51,7 @@ func TestLimaDriver_BootstrapLegacySetupWizard_Success(t *testing.T) {
 
 	runner := &stubRunner{
 		results: []stubRunnerResult{
+			{stdout: []byte("kustomization.kustomize.toolkit.fluxcd.io/aerial-core patched\n")},
 			{stdout: []byte("")},
 			{stdout: []byte("deployment \"setup-wizard\" successfully rolled out\n")},
 			{stdout: []byte(wizardSrv.URL + "/?token=supersecret\n")},
@@ -79,19 +80,25 @@ func TestLimaDriver_BootstrapLegacySetupWizard_Success(t *testing.T) {
 
 	require.NoError(t, d.BootstrapLegacySetupWizard(t.Context()))
 
-	require.Len(t, runner.calls, 3)
+	require.Len(t, runner.calls, 4)
+	assert.Equal(t, []string{
+		"shell", "aerial", "--",
+		"sudo", "k3s", "kubectl", "-n", "flux-system",
+		"patch", "kustomization", "aerial-core",
+		"--type=merge", "-p", `{"spec":{"suspend":true}}`,
+	}, runner.calls[0].args)
 	assert.Equal(t, []string{
 		"shell", "aerial", "--",
 		"sudo", "k3s", "kubectl", "-n", "default",
 		"set", "image", "deployment/setup-wizard",
 		"setup-wizard=ghcr.io/azylman/aerial-setup-wizard:" + validSHA,
-	}, runner.calls[0].args)
+	}, runner.calls[1].args)
 	assert.Equal(t, []string{
 		"shell", "aerial", "--",
 		"sudo", "k3s", "kubectl", "-n", "default",
 		"rollout", "status", "deployment/setup-wizard", "--timeout=180s",
-	}, runner.calls[1].args)
-	assert.Equal(t, []string{"shell", "aerial", "--", "sudo", "cat", setupWizardURLPath}, runner.calls[2].args)
+	}, runner.calls[2].args)
+	assert.Equal(t, []string{"shell", "aerial", "--", "sudo", "cat", setupWizardURLPath}, runner.calls[3].args)
 	assert.Equal(t, int32(3), probeCalls.Load())
 	assert.Equal(t, "1", gotHeader.Load())
 	assert.Equal(t, wizardSrv.URL, gotOrigin.Load())
@@ -227,33 +234,41 @@ func TestLimaDriver_BootstrapLegacySetupWizard_RolloutAndReadinessErrors(t *test
 		{
 			name: "set image fails",
 			results: []stubRunnerResult{
+				{stdout: []byte("patched\n")},
 				{err: errors.New("kubectl failed")},
+				{stdout: []byte("resumed\n")},
 			},
 			wantErrText: "bootstrap legacy setup-wizard image",
 		},
 		{
 			name: "rollout status fails",
 			results: []stubRunnerResult{
+				{stdout: []byte("patched\n")},
 				{stdout: []byte("")},
 				{err: errors.New("rollout timeout")},
+				{stdout: []byte("resumed\n")},
 			},
 			wantErrText: "wait for legacy setup-wizard rollout",
 		},
 		{
 			name: "read wizard url fails",
 			results: []stubRunnerResult{
+				{stdout: []byte("patched\n")},
 				{stdout: []byte("")},
 				{stdout: []byte("")},
 				{err: errors.New("missing file")},
+				{stdout: []byte("resumed\n")},
 			},
 			wantErrText: "read setup-wizard URL after legacy bootstrap",
 		},
 		{
 			name: "core-pin stays 404 until timeout",
 			results: []stubRunnerResult{
+				{stdout: []byte("patched\n")},
 				{stdout: []byte("")},
 				{stdout: []byte("")},
 				{stdout: []byte(always404Srv.URL + "/?token=abc\n")},
+				{stdout: []byte("resumed\n")},
 			},
 			wantErrText: "timed out waiting for setup-wizard /api/updates/core-pin",
 			wantIsErr:   context.DeadlineExceeded,
@@ -261,9 +276,11 @@ func TestLimaDriver_BootstrapLegacySetupWizard_RolloutAndReadinessErrors(t *test
 		{
 			name: "core-pin unreachable until timeout",
 			results: []stubRunnerResult{
+				{stdout: []byte("patched\n")},
 				{stdout: []byte("")},
 				{stdout: []byte("")},
 				{stdout: []byte(closedURL + "/?token=abc\n")},
+				{stdout: []byte("resumed\n")},
 			},
 			wantErrText: "timed out waiting for setup-wizard /api/updates/core-pin",
 			wantIsErr:   context.DeadlineExceeded,
@@ -291,6 +308,56 @@ func TestLimaDriver_BootstrapLegacySetupWizard_RolloutAndReadinessErrors(t *test
 			if tc.wantIsErr != nil {
 				assert.ErrorIs(t, err, tc.wantIsErr)
 			}
+			lastCall := runner.calls[len(runner.calls)-1]
+			assert.Equal(t, []string{
+				"shell", "aerial", "--",
+				"sudo", "k3s", "kubectl", "-n", "flux-system",
+				"patch", "kustomization", "aerial-core",
+				"--type=merge", "-p", `{"spec":{"suspend":false}}`,
+			}, lastCall.args)
 		})
 	}
+}
+
+func TestLimaDriver_ResumeCoreReconciliation(t *testing.T) {
+	t.Parallel()
+
+	t.Run("resumes aerial-core kustomization", func(t *testing.T) {
+		t.Parallel()
+		runner := &stubRunner{results: []stubRunnerResult{{stdout: []byte("patched\n")}}}
+		d, err := NewLimaDriver(LimaDriverConfig{
+			LimaCtlPath: "/bin/limactl",
+			LimaHome:    filepath.Join(t.TempDir(), "lima"),
+			Runner:      runner,
+		})
+		require.NoError(t, err)
+		require.NoError(t, d.ResumeCoreReconciliation(t.Context()))
+		require.Len(t, runner.calls, 1)
+		assert.Equal(t, `{"spec":{"suspend":false}}`, runner.calls[0].args[len(runner.calls[0].args)-1])
+	})
+
+	t.Run("ignores missing aerial-core kustomization", func(t *testing.T) {
+		t.Parallel()
+		runner := &stubRunner{results: []stubRunnerResult{{stderr: []byte("Error from server (NotFound): kustomizations.kustomize.toolkit.fluxcd.io \"aerial-core\" not found"), err: errors.New("exit status 1")}}}
+		d, err := NewLimaDriver(LimaDriverConfig{
+			LimaCtlPath: "/bin/limactl",
+			LimaHome:    filepath.Join(t.TempDir(), "lima"),
+			Runner:      runner,
+		})
+		require.NoError(t, err)
+		require.NoError(t, d.ResumeCoreReconciliation(t.Context()))
+	})
+
+	t.Run("wraps non-not-found error", func(t *testing.T) {
+		t.Parallel()
+		runner := &stubRunner{results: []stubRunnerResult{{stderr: []byte("connection refused"), err: errors.New("exit status 1")}}}
+		d, err := NewLimaDriver(LimaDriverConfig{
+			LimaCtlPath: "/bin/limactl",
+			LimaHome:    filepath.Join(t.TempDir(), "lima"),
+			Runner:      runner,
+		})
+		require.NoError(t, err)
+		err = d.ResumeCoreReconciliation(t.Context())
+		require.ErrorContains(t, err, "resume Flux aerial-core reconciliation")
+	})
 }

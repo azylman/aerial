@@ -20,6 +20,8 @@ type fakeBootstrapDriver struct {
 	*fakeRefreshDriver
 	bootstrapCalled bool
 	bootstrapErr    error
+	resumeCalled    bool
+	resumeErr       error
 	onBootstrap     func()
 }
 
@@ -29,6 +31,11 @@ func (f *fakeBootstrapDriver) BootstrapLegacySetupWizard(_ context.Context) erro
 		f.onBootstrap()
 	}
 	return f.bootstrapErr
+}
+
+func (f *fakeBootstrapDriver) ResumeCoreReconciliation(_ context.Context) error {
+	f.resumeCalled = true
+	return f.resumeErr
 }
 
 func TestCLI_Update_CheckLegacyWizardGraceful(t *testing.T) {
@@ -123,10 +130,89 @@ func TestCLI_Update_LegacyWizardAutoBootstraps(t *testing.T) {
 
 	require.NoError(t, h.cli.Run(t.Context(), []string{"update", "--core"}))
 	assert.True(t, drv.bootstrapCalled)
+	assert.True(t, drv.resumeCalled)
 	assert.Equal(t, 2, getCalls)
 	assert.True(t, postCalled)
 	assert.Contains(t, h.stdout.String(), "Detected legacy setup-wizard; bootstrapping latest setup-wizard image...")
 	assert.Contains(t, h.stdout.String(), "Aerial Core updated (1111111 -> 2222222).")
+}
+
+func TestCLI_Update_LegacyWizardRetriesTransientEOFAndResumes(t *testing.T) {
+	t.Parallel()
+
+	var (
+		bootstrapped atomic.Bool
+		getCalls     atomic.Int32
+		postCalled   atomic.Bool
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			call := getCalls.Add(1)
+			if !bootstrapped.Load() {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			if call == 2 {
+				hj, ok := w.(http.Hijacker)
+				if ok {
+					conn, _, err := hj.Hijack()
+					if err == nil {
+						_ = conn.Close()
+						return
+					}
+				}
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(corePinUpdateInfo{
+				Available:       true,
+				CurrentCommit:   "1111111aaaaaaa",
+				LatestCommit:    "2222222bbbbbbb",
+				UpdateAvailable: true,
+			})
+		case http.MethodPost:
+			postCalled.Store(true)
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(corePinUpdateResult{
+				CurrentCommit: "1111111aaaaaaa",
+				LatestCommit:  "2222222bbbbbbb",
+			})
+		default:
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	base := &fakeRefreshDriver{fakeDriver: &fakeDriver{status: vm.VMStatus{State: vm.VMStateRunning}, wizardURL: srv.URL + "/"}}
+	drv := &fakeBootstrapDriver{
+		fakeRefreshDriver: base,
+		resumeErr:         errors.New("transient resume warn"),
+		onBootstrap: func() {
+			bootstrapped.Store(true)
+		},
+	}
+	h := newTestCLI(t, base.fakeDriver, &fakeImageFetcher{path: "/tmp/img.qcow2"})
+	h.cli.driverFactory = func(onLog func(string)) (vm.VMDriver, error) {
+		drv.onLog = onLog
+		return drv, nil
+	}
+	h.cli.httpClient = srv.Client()
+
+	require.NoError(t, h.cli.Run(t.Context(), []string{"update", "--core"}))
+	assert.True(t, drv.bootstrapCalled)
+	assert.True(t, drv.resumeCalled)
+	assert.Equal(t, int32(3), getCalls.Load())
+	assert.True(t, postCalled.Load())
+	assert.Contains(t, h.stderr.String(), "Warning: failed to resume Flux aerial-core reconciliation")
+}
+
+func TestIsTransientCorePinError(t *testing.T) {
+	t.Parallel()
+
+	assert.False(t, isTransientCorePinError(nil))
+	assert.True(t, isTransientCorePinError(errors.New("Get http://x: EOF")))
+	assert.True(t, isTransientCorePinError(errors.New("read tcp: connection reset by peer")))
+	assert.False(t, isTransientCorePinError(errors.New("HTTP 500: internal server error")))
 }
 
 func TestCLI_Update_LegacyWizardBootstrapErrors(t *testing.T) {

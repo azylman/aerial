@@ -148,6 +148,13 @@ type LegacyWizardBootstrapper interface {
 	BootstrapLegacySetupWizard(ctx context.Context) error
 }
 
+// CoreReconcileResumer is an optional interface implemented by VMDriver backends that suspend
+// Flux reconciliation of aerial-core during BootstrapLegacySetupWizard so Flux cannot revert
+// the bootstrapped setup-wizard image before the core-pin update request completes.
+type CoreReconcileResumer interface {
+	ResumeCoreReconciliation(ctx context.Context) error
+}
+
 // ExecRunner abstracts command execution so VMDriver implementations can be tested hermetically.
 type ExecRunner interface {
 	Run(ctx context.Context, name string, args []string, env []string) (stdout []byte, stderr []byte, err error)

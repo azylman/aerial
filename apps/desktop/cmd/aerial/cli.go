@@ -783,6 +783,42 @@ func (c *CLI) doCorePinRequest(ctx context.Context, method, origin, op string, b
 	return nil
 }
 
+func isTransientCorePinError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "eof") || strings.Contains(msg, "connection reset")
+}
+
+func (c *CLI) fetchCorePinStatusWithRetry(ctx context.Context, origin string) (corePinUpdateInfo, error) {
+	const maxAttempts = 5
+	backoff := 100 * time.Millisecond
+	var lastErr error
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		info, err := c.fetchCorePinStatus(ctx, origin)
+		if err == nil {
+			return info, nil
+		}
+		lastErr = err
+		if !isTransientCorePinError(err) || attempt == maxAttempts {
+			return corePinUpdateInfo{}, err
+		}
+		timer := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return corePinUpdateInfo{}, ctx.Err()
+		case <-timer.C:
+		}
+		backoff *= 2
+	}
+	return corePinUpdateInfo{}, lastErr
+}
+
 func (c *CLI) fetchCorePinStatus(ctx context.Context, origin string) (corePinUpdateInfo, error) {
 	var info corePinUpdateInfo
 	err := c.doCorePinRequest(ctx, http.MethodGet, origin, "check Aerial Core updates", nil, &info)
@@ -1043,7 +1079,14 @@ func (c *CLI) applyCoreUpdate(ctx context.Context, driver vm.VMDriver) error {
 		if bootErr := bootstrapper.BootstrapLegacySetupWizard(ctx); bootErr != nil {
 			return oops.In(errDomain).Wrapf(bootErr, "bootstrap legacy setup-wizard")
 		}
-		info, err = c.fetchCorePinStatus(ctx, origin)
+		if resumer, ok := driver.(vm.CoreReconcileResumer); ok {
+			defer func() {
+				if resumeErr := resumer.ResumeCoreReconciliation(context.WithoutCancel(ctx)); resumeErr != nil {
+					_, _ = fmt.Fprintf(c.stderr, "Warning: failed to resume Flux aerial-core reconciliation: %v\n", resumeErr)
+				}
+			}()
+		}
+		info, err = c.fetchCorePinStatusWithRetry(ctx, origin)
 		if err != nil {
 			return err
 		}

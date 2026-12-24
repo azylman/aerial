@@ -1310,11 +1310,51 @@ func (d *LimaDriver) waitForCorePinReady(ctx context.Context, origin, corePinURL
 	}
 }
 
+func isK8sNotFound(stderr []byte, err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(string(stderr) + " " + err.Error())
+	return strings.Contains(msg, "notfound") || strings.Contains(msg, "not found")
+}
+
+func (d *LimaDriver) setCoreKustomizationSuspend(ctx context.Context, suspend bool) (bool, error) {
+	patch := `{"spec":{"suspend":false}}`
+	if suspend {
+		patch = `{"spec":{"suspend":true}}`
+	}
+	_, stderr, err := d.runLima(
+		ctx,
+		"shell", d.instanceName, "--",
+		"sudo", "k3s", "kubectl", "-n", "flux-system",
+		"patch", "kustomization", "aerial-core",
+		"--type=merge", "-p", patch,
+	)
+	if err != nil {
+		if isK8sNotFound(stderr, err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+// ResumeCoreReconciliation resumes Flux reconciliation of kustomization/aerial-core after
+// BootstrapLegacySetupWizard completes or fails. Missing Flux resources are ignored.
+func (d *LimaDriver) ResumeCoreReconciliation(ctx context.Context) error {
+	if _, err := d.setCoreKustomizationSuspend(ctx, false); err != nil {
+		return oops.In(errDomain).Wrapf(err, "resume Flux aerial-core reconciliation")
+	}
+	return nil
+}
+
 // BootstrapLegacySetupWizard upgrades a pre-core-pin setup-wizard deployment in place by fetching
-// the pinned TAG_AERIAL_SETUP_WIZARD SHA from core-images.json, updating the deployment image via
-// kubectl, waiting for rollout completion, and polling /api/updates/core-pin until it stops
-// returning HTTP 404.
-func (d *LimaDriver) BootstrapLegacySetupWizard(ctx context.Context) error {
+// the pinned TAG_AERIAL_SETUP_WIZARD SHA from core-images.json, temporarily suspending Flux
+// kustomization/aerial-core (so Flux cannot revert the image before /api/updates/core-pin runs),
+// updating the deployment image via kubectl, waiting for rollout completion, and polling
+// /api/updates/core-pin until it stops returning HTTP 404. Callers implementing
+// CoreReconcileResumer should invoke ResumeCoreReconciliation once the core-pin update finishes.
+func (d *LimaDriver) BootstrapLegacySetupWizard(ctx context.Context) (retErr error) {
 	sha, err := d.fetchSetupWizardImageSHA(ctx)
 	if err != nil {
 		return err
@@ -1322,6 +1362,20 @@ func (d *LimaDriver) BootstrapLegacySetupWizard(ctx context.Context) error {
 	imageRef := setupWizardImagePrefix + sha
 	d.emitProgress("updating_wizard", "Updating setup wizard...", "Upgrading legacy setup-wizard deployment...")
 	d.emitLog("Bootstrapping legacy setup-wizard deployment to " + imageRef)
+
+	suspended, suspendErr := d.setCoreKustomizationSuspend(ctx, true)
+	if suspendErr != nil {
+		d.emitLog("Warning: failed to suspend Flux aerial-core before legacy setup-wizard bootstrap: " + suspendErr.Error())
+	}
+	if suspended {
+		defer func() {
+			if retErr != nil {
+				if resumeErr := d.ResumeCoreReconciliation(context.WithoutCancel(ctx)); resumeErr != nil {
+					d.emitLog("Warning: failed to resume Flux aerial-core after bootstrap error: " + resumeErr.Error())
+				}
+			}
+		}()
+	}
 
 	if _, _, err := d.runLima(
 		ctx,
