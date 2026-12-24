@@ -471,6 +471,10 @@ func TestMuseUsageToGroups(t *testing.T) {
 			{ID: "muse-seven-day", Window: "weekly", ResetTime: "", RemainingFraction: 0},
 			{ID: "muse-five-hour", Window: "5h", ResetTime: "", RemainingFraction: 1},
 		}}}},
+		{name: "server sent no usage", payload: `{"allowance":null,"reason":"server_sent_no_usage","hint":"the server sent no usage data for this subscription; this can happen before your first use in a new window"}`, want: []QuotaGroup{{Name: "Muse", Buckets: []QuotaBucket{
+			{ID: "muse-seven-day", Window: "weekly", ResetTime: "", RemainingFraction: 1},
+			{ID: "muse-five-hour", Window: "5h", ResetTime: "", RemainingFraction: 1},
+		}}}},
 		{name: "missing allowance", payload: `{"hint":null}`, wantErr: true},
 		{name: "missing allowance surfaces reason and hint", payload: `{"reason":"credential_rejected","hint":"run muse auth login"}`, wantErr: true, wantErrContains: []string{"contains no allowance object", "credential_rejected", "run muse auth login"}},
 		{name: "all null windows", payload: `{"allowance":{"weekly":null,"window":null}}`, wantErr: true},
@@ -500,6 +504,7 @@ func TestRecordMuseUsageJSON(t *testing.T) {
 	}{
 		{"fixture", museUsageFixture, `aerial_brain_usage_quota_remaining_fraction{bucket_id="muse-five-hour",disabled="false",group="Muse",window="5h"} 0.92`, false},
 		{"reset gauge", museUsageFixture, `aerial_brain_usage_quota_reset_timestamp_seconds{bucket_id="muse-seven-day",group="Muse",window="weekly"} 1.795392e+09`, false},
+		{"no usage yet", `{"allowance":null,"reason":"server_sent_no_usage","hint":"x"}`, `aerial_brain_usage_quota_remaining_fraction{bucket_id="muse-seven-day",disabled="false",group="Muse",window="weekly"} 1`, false},
 		{"all null", `{"allowance":{"weekly":null}}`, "", true},
 	}
 	for _, tc := range tests {
