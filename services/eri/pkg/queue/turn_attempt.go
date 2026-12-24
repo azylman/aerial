@@ -281,6 +281,11 @@ func (p *WorkerPool) RunDispatchAttempt(ctx context.Context, in AttemptInput) (A
 	return p.runAttempt(ctx, in, dispatchSubject{pool: p, ids: in.IDs})
 }
 
+// shuttingDown reports whether the worker pool's parent context has been cancelled (SIGTERM / Stop).
+func (p *WorkerPool) shuttingDown() bool {
+	return p != nil && p.ctx != nil && p.ctx.Err() != nil
+}
+
 //nolint:contextcheck,nolintlint // the reused turn helpers own their contexts; store calls take ctx.
 func (p *WorkerPool) runAttempt(ctx context.Context, in AttemptInput, subj attemptSubject) (res AttemptResult, err error) {
 	s, err := p.stepStore()
@@ -289,6 +294,10 @@ func (p *WorkerPool) runAttempt(ctx context.Context, in AttemptInput, subj attem
 	}
 	turnCtx, turnCancel := context.WithCancel(ctx)
 	defer turnCancel()
+	if p.ctx != nil {
+		stopLink := context.AfterFunc(p.ctx, turnCancel)
+		defer stopLink()
+	}
 	te := &turnExecution{
 		pool:              p,
 		threadID:          in.ThreadID,
@@ -341,6 +350,14 @@ func (p *WorkerPool) runAttempt(ctx context.Context, in AttemptInput, subj attem
 	if te.isExecutionPoolDraining() {
 		te.logCtxf(ctx, "[TurnRunner] Attempt %d of turn %s deferred: %v", in.Ordinal, in.TurnID, runner.ErrPoolDraining)
 		return poolDrainingAttemptResult(te, in, runner.ErrPoolDraining, in.SkipBeginAttempt), nil
+	}
+
+	// (b.6) Abort immediately if the worker pool is already shutting down so Restate replays
+	// cleanly after restart without bumping restart_count toward CrashLoopCap.
+	if p.shuttingDown() {
+		shutdownErr := p.ctx.Err()
+		te.logCtxf(ctx, "[TurnRunner] Attempt %d of turn %s aborted: worker pool shutting down (%v)", in.Ordinal, in.TurnID, shutdownErr)
+		return AttemptResult{Kind: AttemptKindAborted, Reason: shutdownErr.Error(), AutoResumes: in.AutoResumes}, shutdownErr
 	}
 
 	// (c) Record the attempt start; a re-entry counts a crash.
@@ -471,7 +488,7 @@ func (p *WorkerPool) executeAttempt(ctx context.Context, s db.Store, te *turnExe
 	classIn := attemptClassInput{
 		Failed: st.isFailure, ErrDetail: st.errDetail, Stderr: st.stderr, Transient: st.isTransient, SessionCorruption: st.isSessionCorruption,
 		AutoResumes: in.AutoResumes, MaxAutoResumes: MaxYieldTrapAutoResumes, Ordinal: in.Ordinal, MaxAttempts: maxAttempts,
-		ParentCancelled: ctx.Err() != nil, Interrupted: te.isInterrupted(), RunDeadline: run.runDeadline,
+		ParentCancelled: ctx.Err() != nil || p.shuttingDown(), Interrupted: te.isInterrupted(), RunDeadline: run.runDeadline,
 	}
 	if !st.isFailure && st.resp != nil {
 		classIn.SuccessErr, classIn.YieldTrap = te.inspectSuccess(st)
@@ -634,7 +651,13 @@ func abortedAttempt(ctx context.Context, te *turnExecution, in AttemptInput, bas
 		te.logCtxf(ctx, "[TurnRunner] Attempt %d of turn %s interrupted: %s", in.Ordinal, in.TurnID, base.Reason)
 		return base, attemptInterruptedError(in.TurnID)
 	}
-	err := ctx.Err() // classAborted without an interrupt means the parent context ended
+	err := ctx.Err() // classAborted without an interrupt means the request or pool context ended
+	if err == nil && te != nil && te.pool != nil && te.pool.ctx != nil {
+		err = te.pool.ctx.Err()
+	}
+	if err == nil {
+		err = context.Canceled
+	}
 	base.Reason = err.Error()
 	te.logCtxf(ctx, "[TurnRunner] Attempt %d of turn %s aborted: %v", in.Ordinal, in.TurnID, err)
 	return base, err

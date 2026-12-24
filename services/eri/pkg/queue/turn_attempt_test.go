@@ -132,6 +132,9 @@ func (r *scriptedAttemptRunner) run(ctx context.Context, _, prompt, _, _, _ stri
 	case "cancelParent":
 		r.cancel()
 		<-ctx.Done()
+		if sc.err != "" {
+			return "", "", 1, errors.New(sc.err)
+		}
 		return "", "", 1, errors.New("signal: killed")
 	case "stop":
 		r.onStop()
@@ -1182,4 +1185,120 @@ func TestRunBurstAttempt_DiscordThreadSkipsVanadisEviction(t *testing.T) {
 	assert.Equal(t, AttemptKindSuccess, res.Kind)
 	assert.Empty(t, trackingPool.evictedKeys)
 	assert.Equal(t, []string{"release"}, trackingPool.events)
+}
+
+func TestRunBurstAttempt_PoolShutdownMidAttemptOnFinalOrdinalAborts(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		errMsg string
+	}{
+		{name: "ChildKilled", errMsg: "signal: killed"},
+		{name: "TransientError", errMsg: attemptTransientErr},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store := openStepDB(t, stepFixture{msgs: []db.Message{stepMsg("a", db.StatusProcessing, 2, 0)}}).store
+			parentCtx, parentCancel := context.WithCancel(context.Background())
+			defer parentCancel()
+			notices := &noticeRecorder{}
+			sr := &scriptedAttemptRunner{
+				scripts: []attemptScript{{action: "cancelParent", err: tc.errMsg}},
+				cancel:  parentCancel,
+			}
+			pool := New(nil, WorkerPoolConfig{
+				ParentContext:        parentCtx,
+				Store:                store,
+				MaxAttempts:          3,
+				BackoffBase:          10e6,
+				RetryDelayOverride:   250e6,
+				ResolveChannelPolicy: func(string, string) config.ChannelPolicy { return config.ChannelPolicy{Mode: "thread"} },
+				RunnerFunc:           sr.run,
+				DeliveryFunc:         notices.deliver,
+				NotifierFunc:         func(_, _, desc string) string { return "NOTICE: " + desc },
+			})
+			pool.Start()
+			t.Cleanup(pool.Stop)
+
+			reqCtx := context.Background()
+			res, err := pool.RunBurstAttempt(reqCtx, AttemptInput{
+				ThreadID: "thread-steps",
+				TurnID:   "turn-shutdown-" + tc.name,
+				IDs:      []string{"a"},
+				Prep:     TurnPrep{Decision: TurnDecisionRun, Prompt: "answer the user"},
+				Ordinal:  3,
+			})
+
+			assertAttemptErr(t, err, codeCanceled)
+			assert.NoError(t, reqCtx.Err(), "request context must remain active")
+			assert.Equal(t, AttemptKindAborted, res.Kind)
+			assert.Equal(t, context.Canceled.Error(), res.Reason)
+			assert.Equal(t, 1, sr.callCount())
+			assertRows(t, store, rowA(db.StatusProcessing, "", 3, 0))
+			assert.Empty(t, notices.all())
+		})
+	}
+}
+
+func TestRunBurstAttempt_PoolAlreadyShuttingDownAbortsWithoutRestartBump(t *testing.T) {
+	t.Parallel()
+	store := openStepDB(t, stepFixture{msgs: []db.Message{stepMsg("a", db.StatusProcessing, 1, 1)}}).store
+	parentCtx, parentCancel := context.WithCancel(context.Background())
+	parentCancel()
+	notices := &noticeRecorder{}
+	sr := &scriptedAttemptRunner{scripts: []attemptScript{replyScript("must not run")}}
+	pool := New(nil, WorkerPoolConfig{
+		ParentContext:        parentCtx,
+		Store:                store,
+		MaxAttempts:          3,
+		BackoffBase:          10e6,
+		RetryDelayOverride:   250e6,
+		ResolveChannelPolicy: func(string, string) config.ChannelPolicy { return config.ChannelPolicy{Mode: "thread"} },
+		RunnerFunc:           sr.run,
+		DeliveryFunc:         notices.deliver,
+		NotifierFunc:         func(_, _, desc string) string { return "NOTICE: " + desc },
+	})
+	pool.Start()
+	t.Cleanup(pool.Stop)
+
+	res, err := pool.RunBurstAttempt(context.Background(), AttemptInput{
+		ThreadID:    "thread-steps",
+		TurnID:      "turn-pre-shutdown",
+		IDs:         []string{"a"},
+		Prep:        TurnPrep{Decision: TurnDecisionRun, Prompt: "answer the user"},
+		Ordinal:     1,
+		AutoResumes: 1,
+	})
+
+	assertAttemptErr(t, err, codeCanceled)
+	assert.Equal(t, AttemptKindAborted, res.Kind)
+	assert.Equal(t, context.Canceled.Error(), res.Reason)
+	assert.Equal(t, 1, res.AutoResumes)
+	assert.Equal(t, 0, sr.callCount())
+	assertRows(t, store, rowA(db.StatusProcessing, "", 1, 1))
+	assert.Empty(t, notices.all())
+}
+
+func TestAbortedAttempt_FallbackWithoutRequestErr(t *testing.T) {
+	t.Parallel()
+	poolCtx, poolCancel := context.WithCancel(context.Background())
+	poolCancel()
+	tests := []struct {
+		name string
+		pool *WorkerPool
+	}{
+		{name: "UsesPoolCtxErr", pool: &WorkerPool{ctx: poolCtx}},
+		{name: "FallsBackToContextCanceled", pool: &WorkerPool{}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			te := &turnExecution{pool: tc.pool, threadID: "thread-steps", turnID: "turn-abort-fallback"}
+			res, err := abortedAttempt(context.Background(), te, AttemptInput{TurnID: "turn-abort-fallback", Ordinal: 3}, AttemptResult{})
+			assertAttemptErr(t, err, codeCanceled)
+			assert.Equal(t, AttemptKindAborted, res.Kind)
+			assert.Equal(t, context.Canceled.Error(), res.Reason)
+		})
+	}
 }
