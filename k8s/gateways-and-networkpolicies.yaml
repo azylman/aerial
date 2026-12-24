@@ -634,8 +634,6 @@ spec:
               - key: app.kubernetes.io/name
                 operator: In
                 values:
-                  - eri
-                  - eri-restate
                   - agentgateway
                   - vmsingle
                   - gatus
@@ -661,8 +659,6 @@ spec:
               - key: app.kubernetes.io/name
                 operator: In
                 values:
-                  - eri
-                  - eri-restate
                   - agentgateway
                   - vmsingle
                   - gatus
