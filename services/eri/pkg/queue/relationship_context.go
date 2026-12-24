@@ -11,8 +11,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
+	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/samber/oops"
 	"go.opentelemetry.io/otel/codes"
@@ -46,17 +50,19 @@ type covenEntityMatchRequest struct {
 }
 
 type covenEntityMatchResponse struct {
-	Entities      []json.RawMessage `json:"entities"`
-	Context       string            `json:"context"`
-	MemoryContext string            `json:"memory_context"`
-	MemoryCount   int               `json:"memory_count"`
+	Entities       []json.RawMessage `json:"entities"`
+	Context        string            `json:"context"`
+	MemoryContext  string            `json:"memory_context"`
+	MemoryCount    int               `json:"memory_count"`
+	MatchedAliases map[string]string `json:"matched_aliases,omitempty"`
 }
 
 type covenMatchResult struct {
-	Entities      int
-	Context       string
-	MemoryCount   int
-	MemoryContext string
+	Entities       int
+	Context        string
+	MemoryCount    int
+	MemoryContext  string
+	MatchedAliases map[string]string
 }
 
 type covenShadowSummary struct {
@@ -66,17 +72,285 @@ type covenShadowSummary struct {
 }
 
 type hindsightRecallRequest struct {
-	Query string `json:"query"`
+	Query     string   `json:"query"`
+	Types     []string `json:"types,omitempty"`
+	MaxTokens int      `json:"max_tokens,omitempty"`
+}
+
+type hindsightRecallScores struct {
+	Final    float64  `json:"final"`
+	Reranker float64  `json:"reranker"`
+	Semantic *float64 `json:"semantic,omitempty"`
+	Keyword  *float64 `json:"keyword,omitempty"`
 }
 
 type hindsightRecallResult struct {
-	ID   string `json:"id"`
-	Text string `json:"text"`
-	Type string `json:"type"`
+	ID     string                 `json:"id"`
+	Text   string                 `json:"text"`
+	Type   string                 `json:"type"`
+	Scores *hindsightRecallScores `json:"scores,omitempty"`
 }
 
 type hindsightRecallResponse struct {
 	Results []hindsightRecallResult `json:"results"`
+}
+
+type aliasReplacement struct {
+	alias     string
+	canonical string
+}
+
+var leadingDiscordMentionRe = regexp.MustCompile(`^<@!?(\d+)>[,:]?\s*`)
+
+func isAliasWordRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_'
+}
+
+func foldPrefixEnd(s, lowerPrefix string) (int, bool) {
+	si, pi := 0, 0
+	for pi < len(lowerPrefix) {
+		if si >= len(s) {
+			return 0, false
+		}
+		sr, sSize := utf8.DecodeRuneInString(s[si:])
+		pr, pSize := utf8.DecodeRuneInString(lowerPrefix[pi:])
+		if unicode.ToLower(sr) != pr {
+			return 0, false
+		}
+		si += sSize
+		pi += pSize
+	}
+	return si, true
+}
+
+func normalizeBotNamesForStrip(botNames []string) []string {
+	seen := make(map[string]struct{}, len(botNames))
+	out := make([]string, 0, len(botNames))
+	for _, raw := range botNames {
+		name := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(raw), "@"))
+		if name == "" {
+			continue
+		}
+		if _, exists := seen[name]; exists {
+			continue
+		}
+		seen[name] = struct{}{}
+		out = append(out, name)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if len(out[i]) != len(out[j]) {
+			return len(out[i]) > len(out[j])
+		}
+		return out[i] < out[j]
+	})
+	return out
+}
+
+func trimLeadingBotDiscordMention(s, botUserID string) (string, bool) {
+	if botUserID == "" {
+		return s, false
+	}
+	m := leadingDiscordMentionRe.FindStringSubmatchIndex(s)
+	if len(m) != 4 || s[m[2]:m[3]] != botUserID {
+		return s, false
+	}
+	return strings.TrimLeftFunc(s[m[1]:], unicode.IsSpace), true
+}
+
+func trimLeadingBotNameMention(s string, sortedBotNames []string) (string, bool) {
+	if s == "" || s[0] != '@' {
+		return s, false
+	}
+	for _, botName := range sortedBotNames {
+		endRel, ok := foldPrefixEnd(s[1:], botName)
+		if !ok {
+			continue
+		}
+		after := s[1+endRel:]
+		if after == "" {
+			return "", true
+		}
+		if after[0] == ':' || after[0] == ',' {
+			return strings.TrimLeftFunc(after[1:], unicode.IsSpace), true
+		}
+		next, _ := utf8.DecodeRuneInString(after)
+		if unicode.IsSpace(next) {
+			return strings.TrimLeftFunc(after, unicode.IsSpace), true
+		}
+	}
+	return s, false
+}
+
+func stripLeadingBotMentions(content, botUserID string, sortedBotNames []string) string {
+	botUserID = strings.TrimSpace(botUserID)
+	s := strings.TrimLeftFunc(content, unicode.IsSpace)
+	for s != "" {
+		if rest, ok := trimLeadingBotDiscordMention(s, botUserID); ok {
+			s = rest
+			continue
+		}
+		if rest, ok := trimLeadingBotNameMention(s, sortedBotNames); ok {
+			s = rest
+			continue
+		}
+		break
+	}
+	return strings.TrimSpace(s)
+}
+
+func buildAliasReplacements(matchedAliases map[string]string) []aliasReplacement {
+	if len(matchedAliases) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(matchedAliases))
+	for k := range matchedAliases {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	seen := make(map[string]struct{}, len(keys)*2)
+	out := make([]aliasReplacement, 0, len(keys)*2)
+	canonicals := make([]string, 0, len(keys))
+	for _, k := range keys {
+		alias := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(k), "@")))
+		canonical := strings.TrimSpace(matchedAliases[k])
+		if alias == "" || canonical == "" {
+			continue
+		}
+		canonicals = append(canonicals, canonical)
+		if _, exists := seen[alias]; exists {
+			continue
+		}
+		seen[alias] = struct{}{}
+		out = append(out, aliasReplacement{alias: alias, canonical: canonical})
+	}
+	// Protect already-canonical names from partial rewrites (e.g. "Sam Lee" with alias "sam" -> "Sam Lee").
+	for _, canonical := range canonicals {
+		key := strings.ToLower(canonical)
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, aliasReplacement{alias: key, canonical: canonical})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if len(out[i].alias) != len(out[j].alias) {
+			return len(out[i].alias) > len(out[j].alias)
+		}
+		return out[i].alias < out[j].alias
+	})
+	return out
+}
+
+func isAliasLeftBoundary(text string, i int) bool {
+	if i == 0 {
+		return true
+	}
+	prev, _ := utf8.DecodeLastRuneInString(text[:i])
+	return prev != '@' && !isAliasWordRune(prev)
+}
+
+func matchAliasAt(text string, i int, aliases []aliasReplacement) (canonical string, end int, ok bool) {
+	if !isAliasLeftBoundary(text, i) {
+		return "", 0, false
+	}
+	matchStart := i
+	if text[i] == '@' {
+		matchStart = i + 1
+	}
+	for _, a := range aliases {
+		endRel, matched := foldPrefixEnd(text[matchStart:], a.alias)
+		if !matched {
+			continue
+		}
+		candidateEnd := matchStart + endRel
+		if candidateEnd < len(text) {
+			next, _ := utf8.DecodeRuneInString(text[candidateEnd:])
+			if isAliasWordRune(next) {
+				continue
+			}
+		}
+		return a.canonical, candidateEnd, true
+	}
+	return "", 0, false
+}
+
+func rewriteAliases(text string, aliases []aliasReplacement) string {
+	if text == "" || len(aliases) == 0 {
+		return text
+	}
+	var sb strings.Builder
+	wrote := false
+	for i := 0; i < len(text); {
+		if canonical, end, ok := matchAliasAt(text, i, aliases); ok {
+			if !wrote {
+				sb.Grow(len(text))
+				sb.WriteString(text[:i])
+				wrote = true
+			}
+			sb.WriteString(canonical)
+			i = end
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(text[i:])
+		if wrote {
+			sb.WriteRune(r)
+		}
+		i += size
+	}
+	if !wrote {
+		return text
+	}
+	return sb.String()
+}
+
+func normalizeHindsightRecallQuery(burst []db.Message, matchedAliases map[string]string, botUserID string, botNames []string) string {
+	sortedBotNames := normalizeBotNamesForStrip(botNames)
+	aliases := buildAliasReplacements(matchedAliases)
+
+	seen := make(map[string]struct{}, len(burst))
+	lines := make([]string, 0, len(burst))
+	for _, m := range burst {
+		content := stripLeadingBotMentions(m.Content, botUserID, sortedBotNames)
+		if content == "" {
+			continue
+		}
+		content = strings.TrimSpace(rewriteAliases(content, aliases))
+		if content == "" {
+			continue
+		}
+		author := strings.TrimSpace(m.AuthorName)
+		if author != "" {
+			author = strings.TrimSpace(rewriteAliases(author, aliases))
+		}
+		line := content
+		if author != "" {
+			line = author + ": " + content
+		}
+		if _, exists := seen[line]; exists {
+			continue
+		}
+		seen[line] = struct{}{}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
+}
+
+func filterHindsightRecallResults(results []hindsightRecallResult, minScore float64) (kept []hindsightRecallResult, topScore float64) {
+	hasScore := false
+	for _, item := range results {
+		if item.Scores != nil && (!hasScore || item.Scores.Final > topScore) {
+			topScore = item.Scores.Final
+			hasScore = true
+		}
+		if minScore > 0 {
+			if item.Scores == nil || item.Scores.Final < minScore {
+				continue
+			}
+		}
+		kept = append(kept, item)
+	}
+	return kept, topScore
 }
 
 func extractBurstTexts(burst []db.Message) (matchText, contentText string) {
@@ -152,8 +426,12 @@ func classifyHindsightErrorStatus(ctx context.Context, err error) string {
 	return hindsightStatusServerError
 }
 
-func fetchHindsightRecall(ctx context.Context, client *http.Client, hindsightURL, bankID, query string) (hindsightRecallResponse, string, error) {
-	payload, err := json.Marshal(hindsightRecallRequest{Query: query})
+func fetchHindsightRecall(ctx context.Context, client *http.Client, hindsightURL, bankID, query string, recallTypes []string, maxTokens int) (hindsightRecallResponse, string, error) {
+	payload, err := json.Marshal(hindsightRecallRequest{
+		Query:     query,
+		Types:     recallTypes,
+		MaxTokens: maxTokens,
+	})
 	if err != nil {
 		return hindsightRecallResponse{}, hindsightStatusClientError, oops.In(errDomain).Wrapf(err, "marshal hindsight recall request")
 	}
@@ -195,11 +473,14 @@ func (te *turnExecution) slogLogger() *slog.Logger {
 	return slog.Default()
 }
 
-func (te *turnExecution) shadowHindsightRecall(sc trace.SpanContext, cfg config.HindsightConfig, bankID, query string, covenDone <-chan covenShadowSummary) {
+func (te *turnExecution) shadowHindsightRecall(sc trace.SpanContext, cfg config.HindsightConfig, bankID, query string, covenSummary covenShadowSummary) {
 	if te == nil || te.pool == nil {
 		return
 	}
 	timeout := cfg.GetTimeout()
+	recallTypes := cfg.GetRecallTypes()
+	maxTokens := cfg.GetMaxTokens()
+	minScore := cfg.MinScore
 	shadowParent := te.poolCtx()
 	logCtx := shadowParent
 	if sc.IsValid() {
@@ -216,21 +497,15 @@ func (te *turnExecution) shadowHindsightRecall(sc trace.SpanContext, cfg config.
 		defer cancel()
 
 		start := time.Now()
-		res, status, recallErr := fetchHindsightRecall(reqCtx, client, cfg.URL, bankID, query)
+		res, status, recallErr := fetchHindsightRecall(reqCtx, client, cfg.URL, bankID, query, recallTypes, maxTokens)
 		latency := time.Since(start)
 		metrics.RecordHindsightShadowRecall(status, latency)
 
-		formatted := formatHindsightRecallContext(res.Results)
+		kept, topScore := filterHindsightRecallResults(res.Results, minScore)
+		formatted := formatHindsightRecallContext(kept)
 
-		covenSummary := covenShadowSummary{status: covenShadowStatusUnknown}
-		if covenDone != nil {
-			select {
-			case s, ok := <-covenDone:
-				if ok {
-					covenSummary = s
-				}
-			case <-shadowParent.Done():
-			}
+		if covenSummary.status == "" {
+			covenSummary.status = covenShadowStatusUnknown
 		}
 
 		attrs := []any{
@@ -238,7 +513,9 @@ func (te *turnExecution) shadowHindsightRecall(sc trace.SpanContext, cfg config.
 			"channel_id", channelID,
 			"thread_id", threadID,
 			"coven_status", covenSummary.status,
-			"hindsight_count", len(res.Results),
+			"hindsight_raw_count", len(res.Results),
+			"hindsight_count", len(kept),
+			"hindsight_top_score", topScore,
 			"hindsight_chars", len(formatted),
 			"latency_ms", latency.Milliseconds(),
 			"status", status,
@@ -291,11 +568,55 @@ func fetchCovenRelationshipContext(ctx context.Context, client *http.Client, cov
 		return covenMatchResult{}, oops.In(errDomain).Wrapf(err, "decode coven entity match response")
 	}
 	return covenMatchResult{
-		Entities:      len(out.Entities),
-		Context:       strings.TrimSpace(out.Context),
-		MemoryCount:   out.MemoryCount,
-		MemoryContext: strings.TrimSpace(out.MemoryContext),
+		Entities:       len(out.Entities),
+		Context:        strings.TrimSpace(out.Context),
+		MemoryCount:    out.MemoryCount,
+		MemoryContext:  strings.TrimSpace(out.MemoryContext),
+		MatchedAliases: out.MatchedAliases,
 	}, nil
+}
+
+func (te *turnExecution) runLiveHindsightRecall(ctx context.Context, cfg config.HindsightConfig, bankID, query string) (string, int) {
+	if query == "" {
+		return "", 0
+	}
+	timeout := cfg.GetTimeout()
+	hsCtx, hsCancel := context.WithTimeout(promptStepCtx(te.poolCtx(), ctx), timeout)
+	defer hsCancel()
+
+	start := time.Now()
+	hsRes, status, recallErr := fetchHindsightRecall(hsCtx, te.pool.hindsightHTTPClient(timeout), strings.TrimSpace(cfg.URL), bankID, query, cfg.GetRecallTypes(), cfg.GetMaxTokens())
+	latency := time.Since(start)
+	metrics.RecordHindsightLiveRecall(status, latency)
+	if recallErr != nil {
+		te.slogLogger().WarnContext(ctx, "hindsight live recall failed; failing open with empty memory",
+			"bank_id", bankID,
+			"channel_id", te.effectiveID,
+			"thread_id", te.threadID,
+			"status", status,
+			"latency_ms", latency.Milliseconds(),
+			"error", recallErr,
+		)
+		return "", 0
+	}
+	kept, topScore := filterHindsightRecallResults(hsRes.Results, cfg.MinScore)
+	formatted := formatHindsightRecallContext(kept)
+	count := 0
+	if formatted != "" {
+		count = len(kept)
+	}
+	te.slogLogger().InfoContext(ctx, "hindsight live recall completed",
+		"bank_id", bankID,
+		"channel_id", te.effectiveID,
+		"thread_id", te.threadID,
+		"hindsight_raw_count", len(hsRes.Results),
+		"hindsight_count", len(kept),
+		"hindsight_top_score", topScore,
+		"hindsight_chars", len(formatted),
+		"latency_ms", latency.Milliseconds(),
+		"status", status,
+	)
+	return formatted, count
 }
 
 func (te *turnExecution) resolveRelationshipPromptContext(ctx context.Context) (covenMatchResult, error) {
@@ -315,33 +636,28 @@ func (te *turnExecution) resolveRelationshipPromptContext(ctx context.Context) (
 		return covenMatchResult{}, nil
 	}
 
-	var covenDone chan covenShadowSummary
-	if cur.Hindsight.ShadowRecall && strings.TrimSpace(cur.Hindsight.URL) != "" {
-		if query := strings.TrimSpace(contentText); query != "" {
-			if bankID := cur.Hindsight.ResolveBankID(te.effectiveID, te.threadID); bankID != "" {
-				covenDone = make(chan covenShadowSummary, 1)
-				defer close(covenDone)
-				te.shadowHindsightRecall(trace.SpanContextFromContext(ctx), cur.Hindsight, bankID, query, covenDone) //nolint:contextcheck,nolintlint // shadow recall derives from poolCtx so live turn cancellation never aborts it.
-			}
-		}
-	}
+	hindsightURL := strings.TrimSpace(cur.Hindsight.URL)
+	bankID := cur.Hindsight.ResolveBankID(te.effectiveID, te.threadID)
+	liveHindsight := cur.Hindsight.LiveRecall && hindsightURL != "" && bankID != ""
+	shadowHindsight := !cur.Hindsight.LiveRecall && cur.Hindsight.ShadowRecall && hindsightURL != "" && bankID != ""
+	sess := te.pool.getDiscordSession()
+	botUserID := ResolveBotUserID(sess)
+	botNames := ResolveBotAliases(sess, cur.BotID, te.pool.cfg.AgentName)
 
 	stepCtx, span := te.startPromptStep(promptStepCtx(te.poolCtx(), ctx), spanPromptRelationshipContext)
 	reqCtx, cancel := context.WithTimeout(stepCtx, covenMatchTimeout)
 	defer cancel()
 
-	res, err := fetchCovenRelationshipContext(reqCtx, te.pool.covenHTTPClient(), covenURL, burstText, &contentText, true, cur.RelationshipExcludeEntities)
-	if covenDone != nil {
-		if err != nil {
-			covenDone <- covenShadowSummary{status: covenShadowStatusFailed}
-		} else {
-			covenDone <- covenShadowSummary{status: covenShadowStatusOK, entities: res.Entities, memoryCount: res.MemoryCount}
-		}
-	}
+	res, err := fetchCovenRelationshipContext(reqCtx, te.pool.covenHTTPClient(), covenURL, burstText, &contentText, !liveHindsight, cur.RelationshipExcludeEntities)
 	if err != nil {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, err.Error())
 		span.End()
+		if shadowHindsight {
+			if query := normalizeHindsightRecallQuery(te.burst, nil, botUserID, botNames); query != "" {
+				te.shadowHindsightRecall(trace.SpanContextFromContext(ctx), cur.Hindsight, bankID, query, covenShadowSummary{status: covenShadowStatusFailed}) //nolint:contextcheck,nolintlint // shadow recall derives from poolCtx so live turn cancellation never aborts it.
+			}
+		}
 		return covenMatchResult{}, err
 	}
 	span.SetAttributes(
@@ -349,6 +665,15 @@ func (te *turnExecution) resolveRelationshipPromptContext(ctx context.Context) (
 		attrPromptRelationshipChars.Int(len(res.Context)),
 	)
 	span.End()
+
+	if liveHindsight {
+		res.MemoryContext, res.MemoryCount = te.runLiveHindsightRecall(ctx, cur.Hindsight, bankID, normalizeHindsightRecallQuery(te.burst, res.MatchedAliases, botUserID, botNames))
+	} else if shadowHindsight {
+		if query := normalizeHindsightRecallQuery(te.burst, res.MatchedAliases, botUserID, botNames); query != "" {
+			te.shadowHindsightRecall(trace.SpanContextFromContext(ctx), cur.Hindsight, bankID, query, covenShadowSummary{status: covenShadowStatusOK, entities: res.Entities, memoryCount: res.MemoryCount}) //nolint:contextcheck,nolintlint // shadow recall derives from poolCtx so live turn cancellation never aborts it.
+		}
+	}
+
 	if res.Context != "" {
 		te.logCtxf(ctx, "[WorkerPool] Injected relationship context (%d entity match(es), %d chars) for #%s", res.Entities, len(res.Context), te.effectiveName)
 	}

@@ -367,6 +367,24 @@ var (
 			Buckets: []float64{0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0},
 		},
 	)
+
+	// HindsightLiveRecallTotal counts live recall requests against Hindsight by outcome status.
+	HindsightLiveRecallTotal = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "eri_hindsight_live_recall_total",
+			Help: "Total Hindsight live recall requests executed by eri, by outcome status.",
+		},
+		[]string{labelStatus},
+	)
+
+	// HindsightLiveRecallDurationSeconds tracks latency of Hindsight live recall requests in seconds.
+	HindsightLiveRecallDurationSeconds = prometheus.NewHistogram(
+		prometheus.HistogramOpts{
+			Name:    "eri_hindsight_live_recall_duration_seconds",
+			Help:    "Latency of Hindsight live recall requests in seconds.",
+			Buckets: []float64{0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0},
+		},
+	)
 )
 
 func init() {
@@ -381,6 +399,8 @@ func init() {
 		SkillInvocationsTotal,
 		HindsightShadowRecallTotal,
 		HindsightShadowRecallDurationSeconds,
+		HindsightLiveRecallTotal,
+		HindsightLiveRecallDurationSeconds,
 		TurnsTotal,
 		MCPTraceAnnouncementsTotal,
 		TurnDurationSeconds,
@@ -429,9 +449,10 @@ func init() {
 		}
 	}
 
-	// Pre-initialize Hindsight shadow recall status series for zero-gap alerting.
+	// Pre-initialize Hindsight shadow and live recall status series for zero-gap alerting.
 	for _, status := range []string{"success", "client_error", "server_error", "timeout"} {
 		HindsightShadowRecallTotal.WithLabelValues(status)
+		HindsightLiveRecallTotal.WithLabelValues(status)
 	}
 }
 
@@ -781,6 +802,15 @@ func RecordSkillActivation(skill, source string) {
 
 // RecordHindsightShadowRecall records a Hindsight shadow recall attempt's status and duration.
 func RecordHindsightShadowRecall(status string, duration time.Duration) {
+	recordHindsightRecall(HindsightShadowRecallTotal, HindsightShadowRecallDurationSeconds, status, duration)
+}
+
+// RecordHindsightLiveRecall records a Hindsight live recall attempt's status and duration.
+func RecordHindsightLiveRecall(status string, duration time.Duration) {
+	recordHindsightRecall(HindsightLiveRecallTotal, HindsightLiveRecallDurationSeconds, status, duration)
+}
+
+func recordHindsightRecall(counter *prometheus.CounterVec, hist prometheus.Histogram, status string, duration time.Duration) {
 	status = strings.TrimSpace(status)
 	if status == "" {
 		status = unknownLabelValue
@@ -788,6 +818,6 @@ func RecordHindsightShadowRecall(status string, duration time.Duration) {
 	if duration < 0 {
 		duration = 0
 	}
-	HindsightShadowRecallTotal.WithLabelValues(status).Inc()
-	HindsightShadowRecallDurationSeconds.Observe(duration.Seconds())
+	counter.WithLabelValues(status).Inc()
+	hist.Observe(duration.Seconds())
 }

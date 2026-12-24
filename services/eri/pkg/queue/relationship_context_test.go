@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bwmarrin/discordgo"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -558,6 +559,206 @@ func TestFormatHindsightRecallContext(t *testing.T) {
 	}
 }
 
+func TestNormalizeHindsightRecallQuery(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		burst          []db.Message
+		matchedAliases map[string]string
+		botUserID      string
+		botNames       []string
+		want           string
+	}{
+		{
+			name:  "empty burst",
+			burst: nil,
+			want:  "",
+		},
+		{
+			name: "strips only matching bot discord mention and bot names case-insensitively",
+			burst: []db.Message{
+				{Content: "<@123456> what tea do I like?"},
+				{Content: "<@!123456>, @Aerial: check the build"},
+				{Content: "<@999999> what tea do they like?"},
+				{Content: "<@123456> <@999999> check status"},
+				{Content: "@aerial_other keep this prefix"},
+			},
+			botUserID: "123456",
+			botNames:  []string{"aerial", "Aerial Prime"},
+			want:      "what tea do I like?\ncheck the build\n<@999999> what tea do they like?\n<@999999> check status\n@aerial_other keep this prefix",
+		},
+		{
+			name: "bare bot mentions and blank messages are skipped",
+			burst: []db.Message{
+				{AuthorName: "peer_bot", Content: "   "},
+				{AuthorName: "peer_bot", Content: "<@123456> @aerial:"},
+			},
+			botUserID: "123456",
+			botNames:  []string{"aerial"},
+			want:      "",
+		},
+		{
+			name: "empty botUserID preserves leading numeric mentions",
+			burst: []db.Message{
+				{Content: "<@999999> check status"},
+			},
+			botNames: []string{"aerial"},
+			want:     "<@999999> check status",
+		},
+		{
+			name: "rewrites aliases longest-first in author and content including @alias",
+			burst: []db.Message{
+				{AuthorName: "user123", Content: "<@123456> ask @sam lee and sam about sam leex"},
+			},
+			matchedAliases: map[string]string{
+				"user123": "Taylor Example",
+				"sam":     "Sam",
+				"sam lee": "Samuel Lee",
+			},
+			botUserID: "123456",
+			botNames:  []string{"aerial"},
+			want:      "Taylor Example: ask Samuel Lee and Sam about Sam leex",
+		},
+		{
+			name: "protects already-canonical names from partial alias rewriting",
+			burst: []db.Message{
+				{AuthorName: "Sam Lee", Content: "ask Sam Lee and sam about it"},
+			},
+			matchedAliases: map[string]string{
+				"sam": "Sam Lee",
+			},
+			want: "Sam Lee: ask Sam Lee and Sam Lee about it",
+		},
+		{
+			name: "prevents double replacement and preserves emails and partial words",
+			burst: []db.Message{
+				{Content: "ping @sam lee, email user@sam.com, check patterson"},
+			},
+			matchedAliases: map[string]string{
+				"sam lee": "Sam Lee",
+				"sam":     "Sam Lee",
+				"pat":     "Pat Example",
+			},
+			want: "ping Sam Lee, email user@sam.com, check patterson",
+		},
+		{
+			name: "handles @-prefixed alias keys and empty alias map",
+			burst: []db.Message{
+				{AuthorName: "jdoe", Content: "hey @jdoe and @bob"},
+			},
+			matchedAliases: map[string]string{
+				"@jdoe": "Jane Doe",
+				"":      "Ignored",
+			},
+			want: "Jane Doe: hey Jane Doe and @bob",
+		},
+		{
+			name: "nil matched aliases leaves author and content intact",
+			burst: []db.Message{
+				{AuthorName: "user123", Content: "@aerial status please"},
+			},
+			botNames: []string{"aerial"},
+			want:     "user123: status please",
+		},
+		{
+			name: "deduplicates identical normalized lines preserving order",
+			burst: []db.Message{
+				{AuthorName: "user123", Content: "<@123> check deploy"},
+				{AuthorName: "user123", Content: "@aerial: check deploy"},
+				{AuthorName: "user123", Content: "check logs"},
+			},
+			matchedAliases: map[string]string{"user123": "Taylor Example"},
+			botUserID:      "123",
+			botNames:       []string{"aerial"},
+			want:           "Taylor Example: check deploy\nTaylor Example: check logs",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, normalizeHindsightRecallQuery(tc.burst, tc.matchedAliases, tc.botUserID, tc.botNames))
+		})
+	}
+}
+
+func TestFilterHindsightRecallResults(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		results      []hindsightRecallResult
+		minScore     float64
+		wantIDs      []string
+		wantTopScore float64
+	}{
+		{
+			name:         "empty results",
+			results:      nil,
+			minScore:     0.85,
+			wantIDs:      nil,
+			wantTopScore: 0,
+		},
+		{
+			name: "minScore zero keeps all results including nil scores",
+			results: []hindsightRecallResult{
+				{ID: "a", Text: "one", Scores: &hindsightRecallScores{Final: 0.4}},
+				{ID: "b", Text: "two", Scores: nil},
+				{ID: "c", Text: "three", Scores: &hindsightRecallScores{Final: 1.02}},
+			},
+			minScore:     0,
+			wantIDs:      []string{"a", "b", "c"},
+			wantTopScore: 1.02,
+		},
+		{
+			name: "minScore filters below threshold and nil scores",
+			results: []hindsightRecallResult{
+				{ID: "hit-1", Text: "strong", Scores: &hindsightRecallScores{Final: 1.12, Reranker: 0.99}},
+				{ID: "edge", Text: "exact floor", Scores: &hindsightRecallScores{Final: 0.85, Reranker: 0.90}},
+				{ID: "miss", Text: "noise", Scores: &hindsightRecallScores{Final: 0.84, Reranker: 0.80}},
+				{ID: "unscored", Text: "no score", Scores: nil},
+			},
+			minScore:     0.85,
+			wantIDs:      []string{"hit-1", "edge"},
+			wantTopScore: 1.12,
+		},
+		{
+			name: "all misses return empty slice and still report top score",
+			results: []hindsightRecallResult{
+				{ID: "m1", Text: "miss one", Scores: &hindsightRecallScores{Final: 0.31}},
+				{ID: "m2", Text: "miss two", Scores: &hindsightRecallScores{Final: 0.62}},
+			},
+			minScore:     0.85,
+			wantIDs:      nil,
+			wantTopScore: 0.62,
+		},
+		{
+			name: "negative scores track max when minScore disabled",
+			results: []hindsightRecallResult{
+				{ID: "n1", Text: "neg one", Scores: &hindsightRecallScores{Final: -0.9}},
+				{ID: "n2", Text: "neg two", Scores: &hindsightRecallScores{Final: -0.2}},
+			},
+			minScore:     0,
+			wantIDs:      []string{"n1", "n2"},
+			wantTopScore: -0.2,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			kept, topScore := filterHindsightRecallResults(tc.results, tc.minScore)
+			var gotIDs []string
+			for _, item := range kept {
+				gotIDs = append(gotIDs, item.ID)
+			}
+			assert.Equal(t, tc.wantIDs, gotIDs)
+			assert.Equal(t, tc.wantTopScore, topScore)
+		})
+	}
+}
+
 type hindsightShadowRecallCase struct {
 	name            string
 	shadowRecall    bool
@@ -580,13 +781,13 @@ func runHindsightShadowRecallCase(t *testing.T, tc hindsightShadowRecallCase) {
 	const covenResp = `{"entities":[{"id":1,"canonical_name":"Sam","kind":"person","summary":"Lead"}],"context":"Sam (person): Lead","memory_context":"- [id:7] Coven fact","memory_count":1}`
 
 	var hindsightCalled atomic.Bool
-	var gotPath, gotQuery string
+	var gotPath string
+	var gotReq hindsightRecallRequest
+	var gotIncludeMemory bool
 	hindsightSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hindsightCalled.Store(true)
 		gotPath = r.URL.Path
-		var req hindsightRecallRequest
-		assert.NoError(t, json.NewDecoder(r.Body).Decode(&req))
-		gotQuery = req.Query
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&gotReq))
 		w.WriteHeader(tc.hindsightStatus)
 		_, err := io.WriteString(w, tc.hindsightBody)
 		assert.NoError(t, err)
@@ -600,6 +801,9 @@ func runHindsightShadowRecallCase(t *testing.T, tc hindsightShadowRecallCase) {
 			assert.NoError(t, err)
 			return
 		}
+		var req covenEntityMatchRequest
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+		gotIncludeMemory = req.IncludeMemory
 		w.WriteHeader(http.StatusOK)
 		_, err := io.WriteString(w, covenResp)
 		assert.NoError(t, err)
@@ -646,6 +850,7 @@ func runHindsightShadowRecallCase(t *testing.T, tc hindsightShadowRecallCase) {
 	require.NoError(t, te.buildTurnPrompt(context.Background()))
 	pool.wg.Wait()
 
+	assert.True(t, gotIncludeMemory)
 	assert.Equal(t, tc.wantCalled, hindsightCalled.Load())
 	assert.Contains(t, te.turnPrompt, "- [id:7] Coven fact")
 	assert.NotContains(t, te.turnPrompt, "Shadow fact one")
@@ -657,7 +862,9 @@ func runHindsightShadowRecallCase(t *testing.T, tc hindsightShadowRecallCase) {
 	}
 
 	assert.Equal(t, "/v1/default/banks/"+tc.wantBankID+"/memories/recall", gotPath)
-	assert.Equal(t, strings.TrimSpace(tc.burst[0].Content), gotQuery)
+	assert.Equal(t, strings.TrimSpace(tc.burst[0].Content), gotReq.Query)
+	assert.Equal(t, []string{"observation"}, gotReq.Types)
+	assert.Equal(t, config.DefaultHindsightMaxTokens, gotReq.MaxTokens)
 	assert.Equal(t, before+1, testutil.ToFloat64(metrics.HindsightShadowRecallTotal.WithLabelValues(tc.wantStatus)))
 
 	rec := findJSONLog(t, logBuf.String(), "hindsight shadow recall completed")
@@ -667,7 +874,9 @@ func runHindsightShadowRecallCase(t *testing.T, tc hindsightShadowRecallCase) {
 	assert.Equal(t, "ok", rec["coven_status"])
 	assert.Equal(t, float64(1), rec["coven_entities"])
 	assert.Equal(t, float64(1), rec["coven_memory_count"])
+	assert.Equal(t, tc.wantCount, rec["hindsight_raw_count"])
 	assert.Equal(t, tc.wantCount, rec["hindsight_count"])
+	assert.Equal(t, float64(0), rec["hindsight_top_score"])
 	assert.Equal(t, tc.wantChars, rec["hindsight_chars"])
 	assert.Equal(t, tc.wantStatus, rec["status"])
 	_, hasLatency := rec["latency_ms"]
@@ -772,6 +981,293 @@ func TestResolveRelationshipPromptContext_HindsightShadowRecall(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			runHindsightShadowRecallCase(t, tc)
+		})
+	}
+}
+
+func newTestBotSession(t *testing.T, id, username string) *discordgo.Session {
+	t.Helper()
+	sess, err := discordgo.New("Bot test-token")
+	require.NoError(t, err)
+	sess.State.User = &discordgo.User{ID: id, Username: username}
+	return sess
+}
+
+func TestResolveRelationshipPromptContext_HindsightShadowNormalizationAndFloor(t *testing.T) {
+	tests := []struct {
+		name         string
+		burst        []db.Message
+		wantCalled   bool
+		wantQuery    string
+		wantRawCount float64
+		wantCount    float64
+		wantTopScore float64
+		wantChars    float64
+	}{
+		{
+			name:         "rewrites aliases strips bot mention and applies min_score floor",
+			burst:        []db.Message{{AuthorName: "user123", Content: "<@12345> @aerial: what did sam decide?"}},
+			wantCalled:   true,
+			wantQuery:    "Taylor Example: what did Sam Lee decide?",
+			wantRawCount: 3,
+			wantCount:    1,
+			wantTopScore: 1.08,
+			wantChars:    float64(len("- [id:obs-1] Kept hit")),
+		},
+		{
+			name:       "bare bot mention skips shadow recall",
+			burst:      []db.Message{{AuthorName: "user123", Content: "<@12345> @aerial"}},
+			wantCalled: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var hindsightCalled atomic.Bool
+			var gotReq hindsightRecallRequest
+			hindsightSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				hindsightCalled.Store(true)
+				assert.NoError(t, json.NewDecoder(r.Body).Decode(&gotReq))
+				w.WriteHeader(http.StatusOK)
+				_, err := io.WriteString(w, `{"results":[{"id":"obs-1","text":"Kept hit","type":"observation","scores":{"final":1.08,"reranker":0.99}},{"id":"obs-2","text":"Dropped miss","type":"observation","scores":{"final":0.62,"reranker":0.40}},{"id":"obs-3","text":"Dropped unscored","type":"observation"}]}`)
+				assert.NoError(t, err)
+			}))
+			t.Cleanup(hindsightSrv.Close)
+
+			covenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusOK)
+				_, err := io.WriteString(w, `{"entities":[{"id":1,"canonical_name":"Sam","kind":"person","summary":"Lead"}],"context":"Sam (person): Lead","memory_context":"- [id:7] Coven fact","memory_count":1,"matched_aliases":{"user123":"Taylor Example","sam":"Sam Lee"}}`)
+				assert.NoError(t, err)
+			}))
+			t.Cleanup(covenSrv.Close)
+
+			var logBuf lockedBuffer
+			appCfg := config.NewFromData(&config.ConfigData{
+				BotID:    "aerial",
+				CovenURL: covenSrv.URL,
+				Hindsight: config.HindsightConfig{
+					URL:            hindsightSrv.URL,
+					ShadowRecall:   true,
+					BankID:         "default-bank",
+					RecallTypes:    []string{"observation"},
+					MaxTokens:      256,
+					MinScore:       0.85,
+					TimeoutSeconds: 5,
+				},
+			})
+			pool := &WorkerPool{
+				appCfg: appCfg,
+				cfg: WorkerPoolConfig{
+					EriHTTPClient:  covenSrv.Client(),
+					DiscordSession: newTestBotSession(t, "12345", "aerial"),
+					Logger:         slog.New(slog.NewJSONHandler(&logBuf, nil)),
+				},
+			}
+			te := &turnExecution{
+				pool:          pool,
+				effectiveID:   "555",
+				threadID:      "666",
+				effectiveName: "general",
+				burst:         tc.burst,
+			}
+
+			_, err := te.resolveRelationshipPromptContext(context.Background())
+			require.NoError(t, err)
+			pool.wg.Wait()
+
+			assert.Equal(t, tc.wantCalled, hindsightCalled.Load())
+			if !tc.wantCalled {
+				assert.NotContains(t, logBuf.String(), "hindsight shadow recall completed")
+				return
+			}
+			assert.Equal(t, tc.wantQuery, gotReq.Query)
+			assert.Equal(t, []string{"observation"}, gotReq.Types)
+			assert.Equal(t, 256, gotReq.MaxTokens)
+
+			rec := findJSONLog(t, logBuf.String(), "hindsight shadow recall completed")
+			assert.Equal(t, tc.wantRawCount, rec["hindsight_raw_count"])
+			assert.Equal(t, tc.wantCount, rec["hindsight_count"])
+			assert.Equal(t, tc.wantTopScore, rec["hindsight_top_score"])
+			assert.Equal(t, tc.wantChars, rec["hindsight_chars"])
+			assert.Equal(t, hindsightStatusSuccess, rec["status"])
+		})
+	}
+}
+
+type hindsightLiveRecallCase struct {
+	name               string
+	covenResp          string
+	burst              []db.Message
+	hindsightStatus    int
+	hindsightBody      string
+	wantHindsightCalls int32
+	wantStatus         string
+	wantQuery          string
+	wantMemoryContext  string
+	wantMemoryCount    int
+	wantPromptContains []string
+	wantPromptExcludes []string
+	wantWarnLog        bool
+}
+
+func runHindsightLiveRecallCase(t *testing.T, tc hindsightLiveRecallCase) {
+	t.Helper()
+
+	var gotIncludeMemory bool
+	var hindsightCalls atomic.Int32
+	var gotReq hindsightRecallRequest
+	var gotPath string
+
+	hindsightSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hindsightCalls.Add(1)
+		gotPath = r.URL.Path
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&gotReq))
+		w.WriteHeader(tc.hindsightStatus)
+		_, err := io.WriteString(w, tc.hindsightBody)
+		assert.NoError(t, err)
+	}))
+	t.Cleanup(hindsightSrv.Close)
+
+	covenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/alignment/active" {
+			w.WriteHeader(http.StatusOK)
+			_, err := io.WriteString(w, `{"agent":"","synthesis":"","open_repairs":[]}`)
+			assert.NoError(t, err)
+			return
+		}
+		var req covenEntityMatchRequest
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+		gotIncludeMemory = req.IncludeMemory
+		w.WriteHeader(http.StatusOK)
+		_, err := io.WriteString(w, tc.covenResp)
+		assert.NoError(t, err)
+	}))
+	t.Cleanup(covenSrv.Close)
+
+	var logBuf lockedBuffer
+	appCfg := config.NewFromData(&config.ConfigData{
+		BotID:    "aerial",
+		CovenURL: covenSrv.URL,
+		Hindsight: config.HindsightConfig{
+			URL:            hindsightSrv.URL,
+			ShadowRecall:   true,
+			LiveRecall:     true,
+			BankID:         "default-bank",
+			RecallTypes:    []string{"observation"},
+			MaxTokens:      512,
+			MinScore:       0.85,
+			TimeoutSeconds: 5,
+		},
+	})
+	pool := &WorkerPool{
+		appCfg: appCfg,
+		cfg: WorkerPoolConfig{
+			EriHTTPClient:  covenSrv.Client(),
+			DiscordSession: newTestBotSession(t, "12345", "aerial"),
+			Logger:         slog.New(slog.NewJSONHandler(&logBuf, nil)),
+		},
+	}
+	te := &turnExecution{
+		pool:          pool,
+		effectiveID:   "555",
+		threadID:      "666",
+		effectiveName: "general",
+		burst:         tc.burst,
+	}
+
+	var before float64
+	if tc.wantStatus != "" {
+		before = testutil.ToFloat64(metrics.HindsightLiveRecallTotal.WithLabelValues(tc.wantStatus))
+	}
+
+	res, err := te.resolveRelationshipPromptContext(context.Background())
+	pool.wg.Wait()
+	require.NoError(t, err)
+	assert.False(t, gotIncludeMemory)
+	assert.Equal(t, tc.wantMemoryContext, res.MemoryContext)
+	assert.Equal(t, tc.wantMemoryCount, res.MemoryCount)
+	assert.Equal(t, tc.wantHindsightCalls, hindsightCalls.Load())
+	if tc.wantHindsightCalls > 0 {
+		assert.Equal(t, "/v1/default/banks/default-bank/memories/recall", gotPath)
+		assert.Equal(t, tc.wantQuery, gotReq.Query)
+		assert.Equal(t, []string{"observation"}, gotReq.Types)
+		assert.Equal(t, 512, gotReq.MaxTokens)
+		assert.Equal(t, before+1, testutil.ToFloat64(metrics.HindsightLiveRecallTotal.WithLabelValues(tc.wantStatus)))
+	}
+	if tc.wantWarnLog {
+		rec := findJSONLog(t, logBuf.String(), "hindsight live recall failed; failing open with empty memory")
+		assert.Equal(t, hindsightStatusServerError, rec["status"])
+	}
+	assert.NotContains(t, logBuf.String(), "hindsight shadow recall completed")
+
+	require.NoError(t, te.buildTurnPrompt(context.Background()))
+	for _, sub := range tc.wantPromptContains {
+		assert.Contains(t, te.turnPrompt, sub)
+	}
+	for _, sub := range tc.wantPromptExcludes {
+		assert.NotContains(t, te.turnPrompt, sub)
+	}
+}
+
+func TestResolveRelationshipPromptContext_HindsightLiveRecall(t *testing.T) {
+	// Subtests run sequentially because Prometheus counters are global to metrics.Registry.
+	tests := []hindsightLiveRecallCase{
+		{
+			name:               "populates MemoryContext from filtered hindsight observations with coven include_memory=false",
+			covenResp:          `{"entities":[{"id":1,"canonical_name":"Sam","kind":"person","summary":"Lead"}],"context":"Sam (person): Lead","matched_aliases":{"user123":"Taylor Example"}}`,
+			burst:              []db.Message{{AuthorName: "user123", Content: "<@12345> @aerial: matcha order?"}},
+			hindsightStatus:    http.StatusOK,
+			hindsightBody:      `{"results":[{"id":"obs-1","text":"Prefers iced oat matcha","type":"observation","scores":{"final":1.10,"reranker":0.99}},{"id":"obs-2","text":"Unrelated tail","type":"observation","scores":{"final":0.42,"reranker":0.25}}]}`,
+			wantHindsightCalls: 1,
+			wantStatus:         hindsightStatusSuccess,
+			wantQuery:          "Taylor Example: matcha order?",
+			wantMemoryContext:  "- [id:obs-1] Prefers iced oat matcha",
+			wantMemoryCount:    1,
+			wantPromptContains: []string{"<retrieved_memory>", "- [id:obs-1] Prefers iced oat matcha", "<RELATIONSHIP_CONTEXT>", "Sam (person): Lead"},
+			wantPromptExcludes: []string{"Unrelated tail"},
+		},
+		{
+			name:               "all misses below min_score inject zero memory",
+			covenResp:          `{"entities":[],"context":""}`,
+			burst:              []db.Message{{Content: "random greeting"}},
+			hindsightStatus:    http.StatusOK,
+			hindsightBody:      `{"results":[{"id":"obs-m","text":"Off topic","type":"observation","scores":{"final":0.55,"reranker":0.30}}]}`,
+			wantHindsightCalls: 1,
+			wantStatus:         hindsightStatusSuccess,
+			wantQuery:          "random greeting",
+			wantMemoryContext:  "",
+			wantMemoryCount:    0,
+			wantPromptExcludes: []string{"<retrieved_memory>", "Off topic"},
+		},
+		{
+			name:               "hindsight error fails open to empty memory and preserves relationship context",
+			covenResp:          `{"entities":[{"id":1,"canonical_name":"Sam","kind":"person","summary":"Lead"}],"context":"Sam (person): Lead"}`,
+			burst:              []db.Message{{Content: "deploy check"}},
+			hindsightStatus:    http.StatusInternalServerError,
+			hindsightBody:      `{"error":"boom"}`,
+			wantHindsightCalls: 1,
+			wantStatus:         hindsightStatusServerError,
+			wantQuery:          "deploy check",
+			wantMemoryContext:  "",
+			wantMemoryCount:    0,
+			wantPromptContains: []string{"<RELATIONSHIP_CONTEXT>", "Sam (person): Lead"},
+			wantPromptExcludes: []string{"<retrieved_memory>"},
+			wantWarnLog:        true,
+		},
+		{
+			name:               "bare bot mention skips hindsight live recall",
+			covenResp:          `{"entities":[],"context":""}`,
+			burst:              []db.Message{{AuthorName: "user123", Content: "<@12345> @aerial"}},
+			wantHindsightCalls: 0,
+			wantMemoryContext:  "",
+			wantMemoryCount:    0,
+			wantPromptExcludes: []string{"<retrieved_memory>"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			runHindsightLiveRecallCase(t, tc)
 		})
 	}
 }
