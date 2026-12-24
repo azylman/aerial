@@ -238,8 +238,14 @@ func (s *HindsightRetainService) Retain(ctx restate.Context, req HindsightRetain
 			st = s.worker.store
 		}
 		if drop, checkErr := shouldDropStaleMemoryStoreRetain(stepCtx, st, source, bankID, callReq); checkErr != nil {
-			RecordHindsightRetain(source, hindsightStatusRetryableError, 0)
-			return HindsightRetainResult{Kind: HindsightRetainRetryable, Message: checkErr.Error()}, checkErr
+			kind := HindsightRetainRetryable
+			status := hindsightStatusRetryableError
+			if restate.IsTerminalError(checkErr) {
+				kind = HindsightRetainTerminal
+				status = hindsightStatusTerminalError
+			}
+			RecordHindsightRetain(source, status, 0)
+			return HindsightRetainResult{Kind: kind, Message: checkErr.Error()}, checkErr
 		} else if drop {
 			return HindsightRetainResult{Kind: HindsightRetainOK}, nil
 		}
@@ -1033,7 +1039,7 @@ func shouldDropStaleMemoryStoreRetain(ctx context.Context, st store.Store, sourc
 		return true, nil
 	}
 	if err != nil {
-		return false, oops.In(errDomain).With("fact_id", factID, "document_id", docID).Wrapf(err, "failed to verify current memory_store fact before hindsight retain")
+		return false, classifyExtractError(oops.In(errDomain).With("fact_id", factID, "document_id", docID).Wrapf(err, "failed to verify current memory_store fact before hindsight retain"))
 	}
 	if prov != nil && strings.TrimSpace(prov.Fact.FactText) != strings.TrimSpace(req.Items[0].Content) {
 		slog.InfoContext(ctx, "[hindsight] dropping stale memory_store retain; fact was superseded",

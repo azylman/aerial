@@ -24,14 +24,10 @@ import (
 
 type recordingRoundTripper struct {
 	calls atomic.Int64
-	err   error
 }
 
 func (r *recordingRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
 	r.calls.Add(1)
-	if r.err != nil {
-		return nil, r.err
-	}
 	return nil, errors.New("unexpected transport call")
 }
 
@@ -471,9 +467,9 @@ func TestHindsightRetainService_MemoryStoreStaleGuard(t *testing.T) {
 			wantCalls: 0,
 		},
 		{
-			name:      "non-memory_store source bypasses guard",
+			name:      "non-memory_store source bypasses guard even with parseable fact doc id",
 			source:    hindsightSourceDiscord,
-			docID:     "discord:aerial:th-1:1-1",
+			docID:     "memory_store:fact:999",
 			content:   "User: hi\nAtlas: hello",
 			wantCalls: 1,
 		},
@@ -515,28 +511,61 @@ func TestHindsightRetainService_MemoryStoreStaleGuard(t *testing.T) {
 	}
 }
 
-func TestHindsightRetainService_MemoryStoreStaleGuard_DBErrorRetries(t *testing.T) {
+func TestHindsightRetainService_MemoryStoreStaleGuard_DBErrors(t *testing.T) {
 	t.Parallel()
-	db := newTestDB(t)
-	s := store.NewSQLStore(db)
-	require.NoError(t, db.Close())
-
-	client := &stubHindsightClient{}
-	worker := NewWorker(WorkerConfig{
-		Store:           s,
-		HindsightClient: client,
-		Hindsight:       config.HindsightConfig{Enabled: true, URL: "http://hindsight.test:8888", BankID: "shared-personal"},
-	})
-	req := HindsightRetainRequest{
-		BaseURL:    "http://hindsight.test:8888",
-		BankID:     "shared-personal",
-		Source:     hindsightSourceMemoryStore,
-		DocumentID: "memory_store:fact:1",
-		Items:      []HindsightRetainItem{{Content: "Fact text", DocumentID: "memory_store:fact:1"}},
+	tests := []struct {
+		name         string
+		sabotageSQL  string
+		closeDB      bool
+		wantTermCode int
+	}{
+		{
+			name:         "closed db stays retryable",
+			closeDB:      true,
+			wantTermCode: 0,
+		},
+		{
+			name:         "missing table 42P01 stays retryable for rolling migrations",
+			sabotageSQL:  sabotageFacts,
+			wantTermCode: 0,
+		},
+		{
+			name:         "deterministic SQLSTATE 22012 fails terminally",
+			sabotageSQL:  `DROP TABLE facts CASCADE; CREATE VIEW facts AS SELECT 1::bigint AS id, 'x'::text AS fact_text, now() AS created_at, now() AS last_reinforced_at, 1 AS reinforce_count, ''::text AS source_agent, ''::text AS source_thread_id, NULL::bigint AS superseded_from_id WHERE 1 / 0 = 1`,
+			wantTermCode: http.StatusBadRequest,
+		},
 	}
-	h := restatetest.NewObjectHarness(t, "svc")
-	require.Error(t, NewHindsightRetainService(worker).Retain(h.ObjCtx, req))
-	assert.Empty(t, client.calls)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db := newTestDB(t)
+			s := store.NewSQLStore(db)
+			if tc.sabotageSQL != "" {
+				execSQL(t, db, tc.sabotageSQL)
+			}
+			if tc.closeDB {
+				require.NoError(t, db.Close())
+			}
+			client := &stubHindsightClient{}
+			worker := NewWorker(WorkerConfig{
+				Store:           s,
+				HindsightClient: client,
+				Hindsight:       config.HindsightConfig{Enabled: true, URL: "http://hindsight.test:8888", BankID: "shared-personal"},
+			})
+			req := HindsightRetainRequest{
+				BaseURL:    "http://hindsight.test:8888",
+				BankID:     "shared-personal",
+				Source:     hindsightSourceMemoryStore,
+				DocumentID: "memory_store:fact:1",
+				Items:      []HindsightRetainItem{{Content: "Fact text", DocumentID: "memory_store:fact:1"}},
+			}
+			h := restatetest.NewObjectHarness(t, "svc")
+			err := NewHindsightRetainService(worker).Retain(h.ObjCtx, req)
+			require.Error(t, err)
+			assert.Equal(t, tc.wantTermCode, restatetest.TerminalCode(err), "err=%v", err)
+			assert.Empty(t, client.calls)
+		})
+	}
 }
 
 func TestMetrics_MemoryStoreSourcePreInitialized(t *testing.T) {
@@ -558,10 +587,10 @@ func TestMetrics_MemoryStoreSourcePreInitialized(t *testing.T) {
 					status = lp.GetValue()
 				}
 			}
-			if src == hindsightSourceMemoryStore && status == statusSuccess {
+			if src == hindsightSourceMemoryStore && status == hindsightStatusRateLimited {
 				found = true
 			}
 		}
 	}
-	assert.True(t, found, "expected coven_hindsight_retain_total series for source=memory_store,status=success to be pre-initialized")
+	assert.True(t, found, "expected coven_hindsight_retain_total series for source=memory_store,status=rate_limited to be pre-initialized")
 }
