@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"log"
+	"math"
 	"os"
 	stdpath "path"
 	"regexp"
@@ -253,16 +254,24 @@ type VoiceConfig struct {
 	AmbientContext   *AmbientContextConfig `yaml:"ambient_context,omitempty"   json:"ambient_context,omitempty"`
 }
 
-// DefaultHindsightTimeoutSeconds is the default recall timeout for Hindsight shadow recall.
-const DefaultHindsightTimeoutSeconds = 5
+// Default Hindsight recall limits and memory type.
+const (
+	DefaultHindsightTimeoutSeconds = 5
+	DefaultHindsightMaxTokens      = 512
+	defaultHindsightRecallType     = "observation"
+)
 
-// HindsightConfig configures parallel shadow recall against a Hindsight memory server.
+// HindsightConfig configures shadow and live recall against a Hindsight memory server.
 type HindsightConfig struct {
 	URL                   string   `yaml:"url,omitempty"                     json:"url,omitempty"`
 	ShadowRecall          bool     `yaml:"shadow_recall,omitempty"           json:"shadow_recall,omitempty"`
+	LiveRecall            bool     `yaml:"live_recall,omitempty"             json:"live_recall,omitempty"`
 	BankID                string   `yaml:"bank_id,omitempty"                 json:"bank_id,omitempty"`
 	EngineeringBankID     string   `yaml:"engineering_bank_id,omitempty"     json:"engineering_bank_id,omitempty"`
 	EngineeringChannelIDs []string `yaml:"engineering_channel_ids,omitempty" json:"engineering_channel_ids,omitempty"`
+	RecallTypes           []string `yaml:"recall_types,omitempty"            json:"recall_types,omitempty"`
+	MaxTokens             int      `yaml:"max_tokens,omitempty"              json:"max_tokens,omitempty"`
+	MinScore              float64  `yaml:"min_score,omitempty"               json:"min_score,omitempty"`
 	TimeoutSeconds        int      `yaml:"timeout_seconds,omitempty"         json:"timeout_seconds,omitempty"`
 }
 
@@ -274,18 +283,34 @@ func (h HindsightConfig) GetTimeout() time.Duration {
 	return time.Duration(h.TimeoutSeconds) * time.Second
 }
 
+// GetRecallTypes returns the normalized Hindsight recall memory types, defaulting to ["observation"].
+func (h HindsightConfig) GetRecallTypes() []string {
+	out := normalizeRelationshipExcludeEntities(h.RecallTypes)
+	if len(out) == 0 {
+		return []string{defaultHindsightRecallType}
+	}
+	for i, v := range out {
+		out[i] = strings.ToLower(v)
+	}
+	return out
+}
+
+// GetMaxTokens returns the configured Hindsight recall token budget, defaulting to DefaultHindsightMaxTokens.
+func (h HindsightConfig) GetMaxTokens() int {
+	if h.MaxTokens <= 0 {
+		return DefaultHindsightMaxTokens
+	}
+	return h.MaxTokens
+}
+
 // ResolveBankID returns EngineeringBankID when either parentChannelID or threadID matches
 // EngineeringChannelIDs (and EngineeringBankID is non-empty); otherwise BankID.
 func (h HindsightConfig) ResolveBankID(parentChannelID, threadID string) string {
 	if engBank := strings.TrimSpace(h.EngineeringBankID); engBank != "" {
-		parent := strings.TrimSpace(parentChannelID)
-		thread := strings.TrimSpace(threadID)
+		parent, thread := strings.TrimSpace(parentChannelID), strings.TrimSpace(threadID)
 		for _, id := range h.EngineeringChannelIDs {
 			trimmed := strings.TrimSpace(id)
-			if trimmed == "" {
-				continue
-			}
-			if (parent != "" && trimmed == parent) || (thread != "" && trimmed == thread) {
+			if trimmed != "" && ((parent != "" && trimmed == parent) || (thread != "" && trimmed == thread)) {
 				return engBank
 			}
 		}
@@ -294,16 +319,23 @@ func (h HindsightConfig) ResolveBankID(parentChannelID, threadID string) string 
 }
 
 func normalizeHindsightConfig(raw HindsightConfig) HindsightConfig {
-	timeout := raw.TimeoutSeconds
+	timeout, minScore := raw.TimeoutSeconds, raw.MinScore
 	if timeout <= 0 {
 		timeout = DefaultHindsightTimeoutSeconds
+	}
+	if minScore < 0 || math.IsNaN(minScore) {
+		minScore = 0
 	}
 	return HindsightConfig{
 		URL:                   strings.TrimRight(strings.TrimSpace(raw.URL), "/"),
 		ShadowRecall:          raw.ShadowRecall,
+		LiveRecall:            raw.LiveRecall,
 		BankID:                strings.TrimSpace(raw.BankID),
 		EngineeringBankID:     strings.TrimSpace(raw.EngineeringBankID),
 		EngineeringChannelIDs: normalizeRelationshipExcludeEntities(raw.EngineeringChannelIDs),
+		RecallTypes:           raw.GetRecallTypes(),
+		MaxTokens:             raw.GetMaxTokens(),
+		MinScore:              minScore,
 		TimeoutSeconds:        timeout,
 	}
 }
@@ -904,9 +936,13 @@ func cloneConfigData(src *ConfigData) *ConfigData {
 	dst.Hindsight = HindsightConfig{
 		URL:                   src.Hindsight.URL,
 		ShadowRecall:          src.Hindsight.ShadowRecall,
+		LiveRecall:            src.Hindsight.LiveRecall,
 		BankID:                src.Hindsight.BankID,
 		EngineeringBankID:     src.Hindsight.EngineeringBankID,
 		EngineeringChannelIDs: cloneStringSlice(src.Hindsight.EngineeringChannelIDs),
+		RecallTypes:           cloneStringSlice(src.Hindsight.RecallTypes),
+		MaxTokens:             src.Hindsight.MaxTokens,
+		MinScore:              src.Hindsight.MinScore,
 		TimeoutSeconds:        src.Hindsight.TimeoutSeconds,
 	}
 	dst.RelationshipExcludeEntities = cloneStringSlice(src.RelationshipExcludeEntities)
@@ -982,6 +1018,8 @@ func DefaultConfigData() *ConfigData {
 		NATSURL:            "",
 		Hindsight: HindsightConfig{
 			TimeoutSeconds: DefaultHindsightTimeoutSeconds,
+			RecallTypes:    []string{defaultHindsightRecallType},
+			MaxTokens:      DefaultHindsightMaxTokens,
 		},
 	}
 }
