@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -13,6 +14,11 @@ import (
 
 	"github.com/azylman/aerial/services/setup-wizard/internal/addons"
 	"github.com/azylman/aerial/services/setup-wizard/internal/githubapp"
+)
+
+const (
+	legacyImagePullSecretNamespace = "default"
+	legacyImagePullSecretName      = "ghcr-creds"
 )
 
 // CorePinUpdateStatus describes whether an Aerial Core pin update is available
@@ -242,6 +248,8 @@ func (s *Server) applyCorePinUpdate(ctx context.Context, req configPRParams) (Co
 		}, http.StatusOK, nil
 	}
 
+	s.ensureLegacyImagePullSecret(ctx)
+
 	shortSHA := shortCommitSHA(target.Commit)
 
 	pr, err := s.ghApp.CreateConfigPR(ctx, githubapp.ConfigPROptions{
@@ -275,6 +283,27 @@ func (s *Server) applyCorePinUpdate(ctx context.Context, req configPRParams) (Co
 		ChangedServices:    changedServices,
 		PR:                 &pr,
 	}, http.StatusOK, nil
+}
+
+func (s *Server) ensureLegacyImagePullSecret(ctx context.Context) {
+	if s.deps.K8s == nil {
+		return
+	}
+	created, err := s.deps.K8s.EnsureLegacyImagePullSecretIfReferenced(ctx, legacyImagePullSecretNamespace, legacyImagePullSecretName)
+	if err != nil {
+		slog.WarnContext(ctx, "best-effort legacy image pull secret check failed",
+			"namespace", legacyImagePullSecretNamespace,
+			"secret_name", legacyImagePullSecretName,
+			"error", err,
+		)
+		return
+	}
+	if created {
+		slog.InfoContext(ctx, "ensured legacy image pull secret for draining pods",
+			"namespace", legacyImagePullSecretNamespace,
+			"secret_name", legacyImagePullSecretName,
+		)
+	}
 }
 
 func (s *Server) handleApplyCorePinUpdate(w http.ResponseWriter, r *http.Request) {

@@ -441,8 +441,9 @@ func (c *Client) GetInfisicalToken(ctx context.Context) (string, error) {
 }
 
 type objectMeta struct {
-	Name      string `json:"name"`
-	Namespace string `json:"namespace"`
+	Name      string            `json:"name"`
+	Namespace string            `json:"namespace"`
+	Labels    map[string]string `json:"labels,omitempty"`
 }
 
 type secretManifest struct {
@@ -1039,6 +1040,9 @@ type podItem struct {
 		CreationTimestamp string `json:"creationTimestamp"`
 		DeletionTimestamp string `json:"deletionTimestamp"`
 	} `json:"metadata"`
+	Spec struct {
+		ImagePullSecrets []namedRef `json:"imagePullSecrets"`
+	} `json:"spec"`
 	Status struct {
 		Conditions        []statusCondition    `json:"conditions"`
 		ContainerStatuses []podContainerStatus `json:"containerStatuses"`
