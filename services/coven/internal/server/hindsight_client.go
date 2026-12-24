@@ -9,11 +9,13 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/tracing"
+	"github.com/azylman/aerial/services/coven/internal/config"
 )
 
 const (
@@ -80,30 +82,84 @@ type hindsightAPIRequest struct {
 
 // HTTPHindsightClient calls Hindsight's REST API over HTTP with synchronous retain (async: false).
 type HTTPHindsightClient struct {
-	baseURL    string
-	httpClient *http.Client
-	now        func() time.Time
+	mu             sync.Mutex
+	baseURL        string
+	maxConcurrency int
+	inFlight       int
+	httpClient     *http.Client
+	now            func() time.Time
 }
 
 // NewHindsightClient constructs an HTTPHindsightClient backed by the caller-supplied client.
 func NewHindsightClient(baseURL string, httpClient *http.Client) *HTTPHindsightClient {
 	return &HTTPHindsightClient{
-		baseURL:    strings.TrimRight(strings.TrimSpace(baseURL), "/"),
-		httpClient: tracing.Client(httpClient),
-		now:        time.Now,
+		baseURL:        strings.TrimRight(strings.TrimSpace(baseURL), "/"),
+		maxConcurrency: config.DefaultHindsightMaxConcurrency,
+		httpClient:     tracing.Client(httpClient),
+		now:            time.Now,
+	}
+}
+
+// SetMaxConcurrency updates the local retain concurrency limit for subsequent calls.
+func (c *HTTPHindsightClient) SetMaxConcurrency(limit int) {
+	if limit <= 0 {
+		limit = config.DefaultHindsightMaxConcurrency
+	}
+	c.mu.Lock()
+	c.maxConcurrency = limit
+	c.mu.Unlock()
+}
+
+func (c *HTTPHindsightClient) setBaseURLAndLimit(baseURL string, limit int) {
+	trimmed := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if limit <= 0 {
+		limit = config.DefaultHindsightMaxConcurrency
+	}
+	c.mu.Lock()
+	c.baseURL = trimmed
+	c.maxConcurrency = limit
+	c.mu.Unlock()
+}
+
+func (c *HTTPHindsightClient) effectiveBaseURL(override string) string {
+	if base := strings.TrimRight(strings.TrimSpace(override), "/"); base != "" {
+		return base
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.baseURL
+}
+
+func (c *HTTPHindsightClient) tryAcquire() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	limit := c.maxConcurrency
+	if limit <= 0 {
+		limit = config.DefaultHindsightMaxConcurrency
+	}
+	if c.inFlight >= limit {
+		return false
+	}
+	c.inFlight++
+	return true
+}
+
+func (c *HTTPHindsightClient) release() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.inFlight > 0 {
+		c.inFlight--
 	}
 }
 
 // Retain executes POST /v1/default/banks/{bank_id}/memories with async: false.
-// 429 is returned as HindsightRetainRateLimited with parsed Retry-After and a nil error so
-// Restate callers can schedule a delayed ServiceSend outside restate.Run without holding locks.
-// Other 4xx responses are returned as HindsightRetainTerminal, and 5xx/network/timeout failures
-// are returned as HindsightRetainRetryable.
+// 429, 503, and local concurrency saturation are returned as HindsightRetainRateLimited with
+// parsed Retry-After (or defaultHindsightRateLimitDelay) and a nil error so Restate callers can
+// schedule a delayed ServiceSend outside restate.Run without holding locks.
+// Other 4xx responses are returned as HindsightRetainTerminal, and other 5xx/network/timeout
+// failures are returned as HindsightRetainRetryable.
 func (c *HTTPHindsightClient) Retain(ctx context.Context, bankID string, req HindsightRetainRequest) (HindsightRetainResult, error) {
-	baseURL := strings.TrimRight(strings.TrimSpace(req.BaseURL), "/")
-	if baseURL == "" {
-		baseURL = c.baseURL
-	}
+	baseURL := c.effectiveBaseURL(req.BaseURL)
 	bankID = strings.TrimSpace(bankID)
 	if baseURL == "" {
 		return HindsightRetainResult{Kind: HindsightRetainTerminal, StatusCode: http.StatusBadRequest, Message: "hindsight base url is empty"},
@@ -138,6 +194,15 @@ func (c *HTTPHindsightClient) Retain(ctx context.Context, bankID string, req Hin
 		httpReq.Header.Set("Idempotency-Key", key)
 	}
 
+	if !c.tryAcquire() {
+		return HindsightRetainResult{
+			Kind:       HindsightRetainRateLimited,
+			RetryAfter: defaultHindsightRateLimitDelay,
+			Message:    "local hindsight retain concurrency limit reached",
+		}, nil
+	}
+	defer c.release()
+
 	nowFn := c.now
 	if nowFn == nil {
 		nowFn = time.Now
@@ -167,7 +232,7 @@ func (c *HTTPHindsightClient) Retain(ctx context.Context, bankID string, req Hin
 			StatusCode: resp.StatusCode,
 			DurationMs: durationMs,
 		}, nil
-	case resp.StatusCode == http.StatusTooManyRequests:
+	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable:
 		retryAfter := parseRetryAfterHeader(resp.Header.Get("Retry-After"), nowFn())
 		return HindsightRetainResult{
 			Kind:       HindsightRetainRateLimited,
