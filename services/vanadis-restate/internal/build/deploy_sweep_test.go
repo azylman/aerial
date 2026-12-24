@@ -83,6 +83,7 @@ func TestCompletePRDeploymentMutation_SameBuildSweep(t *testing.T) {
 		bus             sweepEventBus
 		wantErr         string
 		wantCrossCalled bool
+		wantReconciles  []store.SweptChunk
 		wantCompleted   []string
 		wantRepaired    []string
 		wantStatus      string
@@ -99,7 +100,7 @@ func TestCompletePRDeploymentMutation_SameBuildSweep(t *testing.T) {
 		{name: "deployed repair keeps action running and still sweeps", buildStatus: statusRunning, own: cks(earlier("pr"), dep("action", statusDeploying)), bus: &recordingChunkBus{}, wantCrossCalled: true, wantCompleted: []string{"earlier"}, wantRepaired: []string{"deploying"}, wantStatus: statusRunning, wantEvents: []string{"earlier"}},
 		{name: "skipped repair mark completes nothing", buildStatus: statusRunning, own: cks(earlier("pr"), dep("action", statusDeploying)), sweepSkip: "deploying", wantStatus: statusDeploying},
 		{name: "repair mark error aborts", buildStatus: statusRunning, own: cks(earlier("pr"), dep("action", statusDeploying)), sweepErr: "deploying", wantErr: "repair mark unavailable", wantStatus: statusDeploying},
-		{name: "swept action repair stays running without completed event", buildStatus: statusRunning, own: cks(earlier("action"), dep("pr", statusDeploying)), bus: &recordingChunkBus{}, wantCrossCalled: true, wantCompleted: []string{"deploying"}, wantRepaired: []string{"earlier"}, wantStatus: statusCompleted, wantEvents: []string{"deploying"}},
+		{name: "swept action repair stays running without completed event", buildStatus: statusRunning, own: cks(earlier("action"), dep("pr", statusDeploying)), bus: &recordingChunkBus{}, wantCrossCalled: true, wantReconciles: []store.SweptChunk{{ChunkID: "earlier", BuildID: "b1"}}, wantCompleted: []string{"deploying"}, wantRepaired: []string{"earlier"}, wantStatus: statusCompleted, wantEvents: []string{"deploying"}},
 		{name: "swept action repair skip continues", buildStatus: statusRunning, own: cks(earlier("action"), dep("pr", statusDeploying)), sweepSkip: "earlier", wantCrossCalled: true, wantCompleted: []string{"deploying"}, wantStatus: statusCompleted},
 		{name: "swept action repair error aborts", buildStatus: statusRunning, own: cks(earlier("action"), dep("pr", statusDeploying)), sweepErr: "earlier", wantErr: "repair mark unavailable", wantCompleted: []string{"deploying"}, wantStatus: statusCompleted},
 		// Eligibility of failed deploying chunks.
@@ -130,7 +131,7 @@ func TestCompletePRDeploymentMutation_SameBuildSweep(t *testing.T) {
 			assert.Equal(t, tc.wantCompleted, pickCalls(calls, "CompletePRDeployment", "", 0))
 			assert.Equal(t, tc.wantRepaired, pickCalls(calls, "MarkActionRepairDeployed", "", 0))
 			assert.Equal(t, tc.wantStatus, spy.chunkSnapshot("deploying").Status)
-			assert.Empty(t, crossBuild.list())
+			assert.Equal(t, tc.wantReconciles, crossBuild.list())
 			assert.Empty(t, pickCalls(calls, "UpdateBuildStatus", "=", 0, 1), "other builds must never be evaluated by this runner")
 			assert.Empty(t, spy.foreignReads("b1"), "other builds must never be read for local evaluation")
 			if tc.bus != nil {

@@ -104,12 +104,18 @@ func ActionResumeDispatchID(chunk model.VanadisChunk, k int) string {
 	return model.ActionDispatchID(chunk) + "-resume-" + strconv.Itoa(k)
 }
 
+// ActionRepairDispatchID identifies the post-deploy continuation turn for an
+// action chunk's attached repair PR in its current generation.
+func ActionRepairDispatchID(chunk model.VanadisChunk) string {
+	return model.ActionDispatchID(chunk) + "-repair-" + strconv.Itoa(chunk.PRNumber)
+}
+
 // ActionResumeIndex maps a current-generation action dispatch ID to its resume
-// ordinal: 0 for the launch turn, k for resume 1..maxActionResumes. Any other
-// ID, including other generations' IDs, reports false.
+// ordinal: 0 for the launch turn or repair post-deploy turn, k for resume
+// 1..maxActionResumes. Any other ID, including other generations' IDs, reports false.
 func ActionResumeIndex(chunk model.VanadisChunk, dispatchID string) (int, bool) {
 	launch := model.ActionDispatchID(chunk)
-	if dispatchID == launch {
+	if dispatchID == launch || (chunk.PRNumber > 0 && dispatchID == ActionRepairDispatchID(chunk)) {
 		return 0, true
 	}
 	suffix, ok := strings.CutPrefix(dispatchID, launch+"-resume-")

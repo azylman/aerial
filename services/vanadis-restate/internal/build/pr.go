@@ -237,7 +237,7 @@ func (b *BuildObject) resumeActionRepairDeployed(ctx context.Context, build *mod
 		return nil
 	}
 	chunk := chunks[idx]
-	dispatchID := store.ActionResumeDispatchID(chunk, 1)
+	dispatchID := store.ActionRepairDispatchID(chunk)
 	prompt := fmt.Sprintf("[VANADIS REPAIR PR DEPLOYED]\nYour attached repair PR #%d for chunk %s has deployed and the chunk is back in running state. Continue verifying and call complete_chunk (or fail_chunk) with dispatch_id=%s when done.", chunk.PRNumber, chunk.ID, dispatchID)
 	if err := prflow.NewFlow(b.store, b.executor).DispatchChunkRemediationForChunk(ctx, build, chunk, dispatchID, prompt, true); err != nil && !errors.Is(err, eriwire.ErrDispatchActive) {
 		return err
@@ -273,8 +273,8 @@ func (b *BuildObject) completeSweptDeployments(ctx context.Context, build *model
 				}
 				return err
 			}
-			if err := b.resumeActionRepairDeployed(ctx, build, chunks, sweptID); err != nil {
-				return err
+			if build != nil {
+				recordCrossBuildReconcile(ctx, store.SweptChunk{BuildID: build.ID, ChunkID: sweptID})
 			}
 			continue
 		}
