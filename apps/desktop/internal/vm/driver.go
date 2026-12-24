@@ -161,8 +161,8 @@ const ManualResumeCoreCmd = `kubectl -n flux-system patch kustomization aerial-c
 var ErrCoreSuspendStateRead = errors.New("read Flux aerial-core suspension state")
 
 // CoreReconcileResumer is an optional interface implemented by VMDriver backends that suspend
-// Flux reconciliation of aerial-core during BootstrapLegacySetupWizard so Flux cannot revert
-// the bootstrapped setup-wizard image before the core-pin update request completes.
+// Flux reconciliation of aerial-config and aerial-core during BootstrapLegacySetupWizard so Flux
+// cannot revert the bootstrapped setup-wizard image before the core-pin update request completes.
 type CoreReconcileResumer interface {
 	ResumeCoreReconciliation(ctx context.Context) error
 }
