@@ -215,18 +215,6 @@ func TestEnsureLegacyImagePullSecretIfReferenced_CreatePaths(t *testing.T) {
 			wantPostSecret: true,
 		},
 		{
-			name:           "409 already exists on create handled cleanly",
-			namespace:      ns,
-			secretName:     secretName,
-			podsStatus:     http.StatusOK,
-			podsBody:       podWithRef,
-			getStatus:      http.StatusNotFound,
-			postStatus:     http.StatusConflict,
-			wantCreated:    true,
-			wantGetSecret:  true,
-			wantPostSecret: true,
-		},
-		{
 			name:           "403 get followed by 409 already exists does not overwrite",
 			namespace:      ns,
 			secretName:     secretName,

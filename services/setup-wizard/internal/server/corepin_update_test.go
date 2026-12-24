@@ -514,6 +514,7 @@ func TestHandleApplyCorePinUpdate_AlreadyCurrentNoOp(t *testing.T) {
 	assert.Nil(t, got.PR)
 	assert.Empty(t, gh.lastPROpts.Branch)
 	assert.Empty(t, k8s.reconcileFluxCalls)
+	assert.Equal(t, [][2]string{{"default", "ghcr-creds"}}, k8s.calls)
 }
 
 func TestHandleApplyCorePinUpdate_ErrorPaths(t *testing.T) {
@@ -640,11 +641,8 @@ func TestHandleCorePinUpdate_CheckpointHopping(t *testing.T) {
 			HTMLURL:      "https://github.com/acme/aerial-config/commit/cp1",
 		},
 	}
-	k8s := &recordingLegacySecretK8s{
-		fakeK8s: &fakeK8s{
-			modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeDay2, ConfigRepoURL: "https://github.com/acme/aerial-config.git"},
-		},
-		created: true,
+	k8s := &fakeK8s{
+		modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeDay2, ConfigRepoURL: "https://github.com/acme/aerial-config.git"},
 	}
 	s := NewServer(Deps{
 		CorePin:                 &fakeCorePinFetcher{snap: snap},
@@ -693,77 +691,83 @@ func TestHandleCorePinUpdate_CheckpointHopping(t *testing.T) {
 	assert.Contains(t, gh.lastPROpts.Files[corePinPath], `TAG_AERIAL_ERI_RESTATE: "`+testCoreSHA1+`"`)
 }
 
-func TestHandleApplyCorePinUpdate_LegacyImagePullSecret(t *testing.T) {
+func TestHandleApplyCorePinUpdate_LegacySecretErrorDoesNotBlockUpdate(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name      string
-		created   bool
-		ensureErr error
-	}{
-		{
-			name:    "missing secret created before applying update",
-			created: true,
+	gh := &fakeGitHubApp{
+		existingFiles: map[string]string{
+			clusterOverridesPath:  testPinnedOverridesYAML,
+			corePinPath:           RenderCorePinConfigMap(map[string]string{"TAG_AERIAL_ERI": testCoreSHA1}),
+			kustomizationYAMLPath: testBaseKustomizationYAML,
 		},
-		{
-			name:    "existing secret or unreferenced pod is no-op",
-			created: false,
-		},
-		{
-			name:      "helper error is best-effort and does not block update",
-			ensureErr: errors.New("k8s api temporarily unavailable"),
+		pr: githubapp.PRResult{
+			DirectCommit: true,
+			HTMLURL:      "https://github.com/acme/aerial-config/commit/abc123",
 		},
 	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			gh := &fakeGitHubApp{
-				existingFiles: map[string]string{
-					clusterOverridesPath:  testPinnedOverridesYAML,
-					corePinPath:           RenderCorePinConfigMap(map[string]string{"TAG_AERIAL_ERI": testCoreSHA1}),
-					kustomizationYAMLPath: testBaseKustomizationYAML,
-				},
-				pr: githubapp.PRResult{
-					DirectCommit: true,
-					HTMLURL:      "https://github.com/acme/aerial-config/commit/abc123",
-				},
-			}
-			recorder := &recordingLegacySecretK8s{
-				fakeK8s: &fakeK8s{
-					modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeDay2, ConfigRepoURL: "https://github.com/acme/aerial-config.git"},
-				},
-				created: tc.created,
-				err:     tc.ensureErr,
-			}
-
-			s := NewServer(Deps{
-				CorePin: &fakeCorePinFetcher{snap: CorePinSnapshot{
-					Commit: testCoreSHA2,
-					Tags:   map[string]string{"TAG_AERIAL_ERI": testCoreSHA2},
-				}},
-				GitHubApp:               gh,
-				K8s:                     recorder,
-				GitHubAppID:             123,
-				GitHubAppInstallationID: 456,
-				GitHubAppPrivateKeyPEM:  "pem-data",
-			})
-
-			rec := httptest.NewRecorder()
-			s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/updates/core-pin", map[string]any{}))
-			require.Equal(t, http.StatusOK, rec.Code)
-
-			var got CorePinUpdateResult
-			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
-			assert.True(t, got.Updated)
-			assert.Equal(t, testCoreSHA2, got.LatestCommit)
-			assert.Equal(t, [][2]string{{"default", "ghcr-creds"}}, recorder.calls)
-		})
+	recorder := &recordingLegacySecretK8s{
+		fakeK8s: &fakeK8s{
+			modeInfo: k8sboot.ModeInfo{Mode: k8sboot.ModeDay2, ConfigRepoURL: "https://github.com/acme/aerial-config.git"},
+		},
+		err: errors.New("k8s api temporarily unavailable"),
 	}
+	s := NewServer(Deps{
+		CorePin: &fakeCorePinFetcher{snap: CorePinSnapshot{
+			Commit: testCoreSHA2,
+			Tags:   map[string]string{"TAG_AERIAL_ERI": testCoreSHA2},
+		}},
+		GitHubApp:               gh,
+		K8s:                     recorder,
+		GitHubAppID:             123,
+		GitHubAppInstallationID: 456,
+		GitHubAppPrivateKeyPEM:  "pem-data",
+	})
+
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/updates/core-pin", map[string]any{}))
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var got CorePinUpdateResult
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+	assert.True(t, got.Updated)
+	assert.Equal(t, testCoreSHA2, got.LatestCommit)
+	assert.Equal(t, [][2]string{{"default", "ghcr-creds"}}, recorder.calls)
 }
 
-func TestServer_EnsureLegacyImagePullSecret_NilK8sNoOp(t *testing.T) {
+func TestHandleApplyCorePinUpdate_NilK8sDoesNotBlockUpdate(t *testing.T) {
 	t.Parallel()
-	s := NewServer(Deps{})
-	s.ensureLegacyImagePullSecret(t.Context())
+
+	gh := &fakeGitHubApp{
+		existingFiles: map[string]string{
+			clusterOverridesPath:  testPinnedOverridesYAML,
+			corePinPath:           RenderCorePinConfigMap(map[string]string{"TAG_AERIAL_ERI": testCoreSHA1}),
+			kustomizationYAMLPath: testBaseKustomizationYAML,
+		},
+		pr: githubapp.PRResult{
+			DirectCommit: true,
+			HTMLURL:      "https://github.com/acme/aerial-config/commit/abc123",
+		},
+	}
+	s := NewServer(Deps{
+		CorePin: &fakeCorePinFetcher{snap: CorePinSnapshot{
+			Commit: testCoreSHA2,
+			Tags:   map[string]string{"TAG_AERIAL_ERI": testCoreSHA2},
+		}},
+		GitHubApp:               gh,
+		GitHubAppID:             123,
+		GitHubAppInstallationID: 456,
+		GitHubAppPrivateKeyPEM:  "pem-data",
+	})
+
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, newLocalReq(http.MethodPost, "/api/updates/core-pin", map[string]any{
+		"config_repo_owner": "acme",
+		"config_repo_name":  "aerial-config",
+	}))
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var got CorePinUpdateResult
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+	assert.True(t, got.Updated)
+	assert.Equal(t, testCoreSHA2, got.LatestCommit)
 }

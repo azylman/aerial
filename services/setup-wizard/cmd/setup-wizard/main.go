@@ -269,6 +269,7 @@ func run(ctx context.Context, getenv func(string) string, staticFS fs.FS, newK8s
 	if err != nil {
 		return oops.In(errDomain).With("addr", addr).Wrapf(err, "listen on %s", addr)
 	}
+	srv.EnsureLegacyImagePullSecret(ctx)
 	srv.StartRoutineAutoSeeder(ctx)
 	return serveUntilDone(ctx, ln, srv.Handler())
 }

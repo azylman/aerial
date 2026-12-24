@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/samber/oops"
 
@@ -19,6 +20,7 @@ import (
 const (
 	legacyImagePullSecretNamespace = "default"
 	legacyImagePullSecretName      = "ghcr-creds"
+	legacyImagePullSecretTimeout   = 5 * time.Second
 )
 
 // CorePinUpdateStatus describes whether an Aerial Core pin update is available
@@ -240,6 +242,10 @@ func (s *Server) applyCorePinUpdate(ctx context.Context, req configPRParams) (Co
 		return CorePinUpdateResult{}, http.StatusInternalServerError, err
 	}
 
+	// Run before the no-op early return so already-current or externally
+	// updated clusters still silence draining legacy pods referencing ghcr-creds.
+	s.EnsureLegacyImagePullSecret(ctx)
+
 	if len(files) == 0 {
 		return CorePinUpdateResult{
 			Updated:       false,
@@ -247,8 +253,6 @@ func (s *Server) applyCorePinUpdate(ctx context.Context, req configPRParams) (Co
 			LatestCommit:  snap.Commit,
 		}, http.StatusOK, nil
 	}
-
-	s.ensureLegacyImagePullSecret(ctx)
 
 	shortSHA := shortCommitSHA(target.Commit)
 
@@ -285,11 +289,16 @@ func (s *Server) applyCorePinUpdate(ctx context.Context, req configPRParams) (Co
 	}, http.StatusOK, nil
 }
 
-func (s *Server) ensureLegacyImagePullSecret(ctx context.Context) {
-	if s.deps.K8s == nil {
+// EnsureLegacyImagePullSecret best-effort ensures Secret/ghcr-creds exists in
+// namespace default when any pod still references it (e.g. legacy eri-restate
+// pods kept alive to drain invocations after a core upgrade).
+func (s *Server) EnsureLegacyImagePullSecret(ctx context.Context) {
+	if s.deps.K8s == nil || ctx.Err() != nil {
 		return
 	}
-	created, err := s.deps.K8s.EnsureLegacyImagePullSecretIfReferenced(ctx, legacyImagePullSecretNamespace, legacyImagePullSecretName)
+	reqCtx, cancel := context.WithTimeout(ctx, legacyImagePullSecretTimeout)
+	defer cancel()
+	created, err := s.deps.K8s.EnsureLegacyImagePullSecretIfReferenced(reqCtx, legacyImagePullSecretNamespace, legacyImagePullSecretName)
 	if err != nil {
 		slog.WarnContext(ctx, "best-effort legacy image pull secret check failed",
 			"namespace", legacyImagePullSecretNamespace,
