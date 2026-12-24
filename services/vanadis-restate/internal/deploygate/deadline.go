@@ -405,31 +405,12 @@ func (g *Gate) deliverPRDeadline(ctx, wakeCtx context.Context, build *model.Vana
 	return result, nil
 }
 
-func (g *Gate) hasActiveActionTurn(ctx context.Context, chunk model.VanadisChunk) (bool, error) {
-	if g.exec == nil || g.exec.EriClient == nil {
-		return false, nil
-	}
-	status, err := g.exec.ChunkDispatchStatus(ctx, chunk.ID)
-	if err != nil {
-		return false, err
-	}
-	if !status.Active {
-		return false, nil
-	}
-	for _, id := range status.ItemIDs {
-		if _, ok := store.ActionResumeIndex(chunk, id); ok {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
 // deliverActionDeadline marks a PR-attached action chunk deploy_failed and
 // wakes it under a counted action generation so verdictless turn handling
 // cannot strand it while preserving deadline delivery's retry-safe acceptance.
 func (g *Gate) deliverActionDeadline(ctx, wakeCtx context.Context, build *model.VanadisBuild, c model.VanadisChunk, ev prwire.PRLifecycleEvent) (StepOutput, error) {
 	result := StepOutput{}
-	active, err := g.hasActiveActionTurn(wakeCtx, c)
+	active, err := g.exec.HasActiveActionTurn(wakeCtx, c)
 	if err != nil {
 		return deliveryFailure(err)
 	}
@@ -445,6 +426,9 @@ func (g *Gate) deliverActionDeadline(ctx, wakeCtx context.Context, build *model.
 		return result, nil
 	}
 	if active {
+		// MarkActionDeployFailed persisted the failure banner; keep generation
+		// unchanged so the active turn finishes and FormatActionResumePrompt
+		// delivers the banner and evidence on the next automatic resume.
 		return result, nil
 	}
 	if bump {

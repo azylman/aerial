@@ -3,6 +3,7 @@
 package prompt
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -239,20 +240,37 @@ func actionVerdictContract(chunkID, dispatchID string, maxResumes int) string {
 
 // FormatActionResumePrompt builds the self-contained prompt for automatic
 // resume k of an action chunk whose previous turn ended without a verdict. It
-// re-includes the full chunk prompt because sessions rotate.
+// re-includes the full chunk prompt because sessions rotate. When the chunk is
+// in deploy_failed, it also carries the persisted failure banner and rollout
+// evidence so failures arriving during an active turn still reach the agent.
 func FormatActionResumePrompt(chunk model.VanadisChunk, chunkPrompt string, k, maxResumes int) string {
 	chunkID := strings.TrimSpace(chunk.ID)
 	chunk.ID = chunkID
 	dispatchID := store.ActionResumeDispatchID(chunk, k)
+	var deployFailure string
+	if strings.EqualFold(strings.TrimSpace(chunk.Status), "deploy_failed") {
+		banner := strutil.FirstNonEmpty(strings.TrimSpace(chunk.Banner), "Deployment failed.")
+		prRef := fmt.Sprintf("PR #%d", chunk.PRNumber)
+		if repo := strings.TrimSpace(chunk.Repo); repo != "" {
+			prRef = fmt.Sprintf("%s#%d", repo, chunk.PRNumber)
+		}
+		var evidence string
+		if chunk.RolloutState != nil && !strings.Contains(banner, "Last persisted job/Kustomization evidence") {
+			if raw, err := json.Marshal(chunk.RolloutState); err == nil {
+				evidence = "\nLast recorded rollout state: " + string(raw)
+			}
+		}
+		deployFailure = fmt.Sprintf("\n[VANADIS ACTION REPAIR DEPLOY FAILED]\nRepair %s is in deploy_failed:\n%s%s\nDo not wait further for that failed deployment; investigate live state, submit a fix-forward repair PR with --vanadis-chunk %s, or call fail_chunk if blocked.\n", prRef, banner, evidence, chunkID)
+	}
 	return fmt.Sprintf(`[VANADIS AUTOMATIC RESUME %d/%d]
 Your previous turn for action chunk %s ended without calling complete_chunk. Dispatch ID for this turn: %s (use it, not the one in the original prompt, for complete_chunk and fail_chunk).
 
 Continue from your checkpoint (/tmp/vanadis-%s/checkpoint.md and your previous final message, if present); do not restart work that is already done and verified.
-
+%s
 %s
 The original chunk instructions follow.
 
-%s`, k, maxResumes, chunkID, dispatchID, chunkID, actionVerdictContract(chunkID, dispatchID, maxResumes), chunkPrompt)
+%s`, k, maxResumes, chunkID, dispatchID, chunkID, deployFailure, actionVerdictContract(chunkID, dispatchID, maxResumes), chunkPrompt)
 }
 
 // FormatActionRepairDeployedNotice prefixes the relaunch prompt of an action

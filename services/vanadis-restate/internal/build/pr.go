@@ -199,22 +199,14 @@ func (b *BuildObject) completePRDeploymentMutation(ctx context.Context, buildID 
 // unchanged so that turn's verdict and failure IDs remain valid and no
 // duplicate turn starts.
 func (b *BuildObject) shouldBumpRepairGeneration(ctx context.Context, build *model.VanadisBuild, chunk model.VanadisChunk) (bool, error) {
-	if !store.ActionRepairInFlight(chunk) || b.executor == nil || b.executor.EriClient == nil {
+	if !store.ActionRepairInFlight(chunk) {
 		return true, nil
 	}
-	status, err := b.executor.ChunkDispatchStatus(withBuildOwner(ctx, build), chunk.ID)
+	active, err := b.executor.HasActiveActionTurn(withBuildOwner(ctx, build), chunk)
 	if err != nil {
 		return false, err
 	}
-	if !status.Active {
-		return true, nil
-	}
-	for _, id := range status.ItemIDs {
-		if _, ok := store.ActionResumeIndex(chunk, id); ok {
-			return false, nil
-		}
-	}
-	return true, nil
+	return !active, nil
 }
 
 // markActionRepairDeployed handles deploy_success for a repair PR attached to

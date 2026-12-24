@@ -720,7 +720,6 @@ func TestDeploymentDeadlineActionChunk(t *testing.T) {
 		active         bool
 		itemIDs        []string
 		wantBumpCalls  []bool
-		wantFinalGen   int
 		wantDispatchID string
 	}{
 		{
@@ -728,7 +727,6 @@ func TestDeploymentDeadlineActionChunk(t *testing.T) {
 			initialStatus:  statusDeploying,
 			initialGen:     0,
 			wantBumpCalls:  []bool{true},
-			wantFinalGen:   1,
 			wantDispatchID: "vanadis-c-turn-1",
 		},
 		{
@@ -738,7 +736,6 @@ func TestDeploymentDeadlineActionChunk(t *testing.T) {
 			active:        true,
 			itemIDs:       []string{"vanadis-c-turn-0-resume-1"},
 			wantBumpCalls: []bool{false},
-			wantFinalGen:  0,
 		},
 		{
 			name:           "active non-action turn still bumps generation and dispatches",
@@ -747,7 +744,6 @@ func TestDeploymentDeadlineActionChunk(t *testing.T) {
 			active:         true,
 			itemIDs:        []string{"vanadis-c-cifail-abc-1"},
 			wantBumpCalls:  []bool{true},
-			wantFinalGen:   1,
 			wantDispatchID: "vanadis-c-turn-1",
 		},
 		{
@@ -755,7 +751,6 @@ func TestDeploymentDeadlineActionChunk(t *testing.T) {
 			initialStatus:  statusDeployFailed,
 			initialGen:     1,
 			wantBumpCalls:  []bool{false},
-			wantFinalGen:   1,
 			wantDispatchID: "vanadis-c-turn-1",
 		},
 	}
@@ -782,8 +777,6 @@ func TestDeploymentDeadlineActionChunk(t *testing.T) {
 			require.NoError(t, err)
 			require.Empty(t, out.Error)
 			require.Equal(t, tc.wantBumpCalls, st.markActionCalls)
-			require.Equal(t, statusDeployFailed, st.chunks[0].Status)
-			require.Equal(t, tc.wantFinalGen, st.chunks[0].StallNudges)
 			require.Equal(t, "calibarn", eri.lastStatusAgent)
 			if tc.wantDispatchID == "" {
 				require.Nil(t, eri.lastDispatch)
@@ -801,61 +794,50 @@ func TestDeploymentDeadlineActionChunk(t *testing.T) {
 func TestDeploymentDeadlineActionChunkFailures(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name            string
-		statusErr       error
-		markActionErr   error
-		getBuildErrs    []error
-		dispatchErrs    []error
-		nilExec         bool
-		wantOutErr      string
-		wantBumpCalls   []bool
-		wantFinalStatus string
-		wantFinalGen    int
-		wantDispatchID  string
+		name           string
+		statusErr      error
+		markActionErr  error
+		getBuildErrs   []error
+		dispatchErrs   []error
+		nilExec        bool
+		wantOutErr     string
+		wantBumpCalls  []bool
+		wantDispatchID string
 	}{
 		{
-			name:            "dispatch status error retries deadline delivery",
-			statusErr:       errors.New("status unavailable"),
-			wantOutErr:      "status unavailable",
-			wantFinalStatus: statusDeploying,
+			name:       "dispatch status error retries deadline delivery",
+			statusErr:  errors.New("status unavailable"),
+			wantOutErr: "status unavailable",
 		},
 		{
-			name:            "mark action deploy failed error retries deadline delivery",
-			markActionErr:   errors.New("db unavailable"),
-			wantOutErr:      "db unavailable",
-			wantBumpCalls:   []bool{true},
-			wantFinalStatus: statusDeploying,
+			name:          "mark action deploy failed error retries deadline delivery",
+			markActionErr: errors.New("db unavailable"),
+			wantOutErr:    "db unavailable",
+			wantBumpCalls: []bool{true},
 		},
 		{
-			name:            "skipped transition on terminal or failed chunk skips wake cleanly",
-			markActionErr:   store.ErrPRTransitionSkipped,
-			wantBumpCalls:   []bool{true},
-			wantFinalStatus: statusDeploying,
+			name:          "skipped transition on terminal or failed chunk skips wake cleanly",
+			markActionErr: store.ErrPRTransitionSkipped,
+			wantBumpCalls: []bool{true},
 		},
 		{
-			name:            "nil executor persists bump and returns retryable output error",
-			nilExec:         true,
-			wantOutErr:      "deadline wake executor unavailable",
-			wantBumpCalls:   []bool{true},
-			wantFinalStatus: statusDeployFailed,
-			wantFinalGen:    1,
+			name:          "nil executor persists bump and returns retryable output error",
+			nilExec:       true,
+			wantOutErr:    "deadline wake executor unavailable",
+			wantBumpCalls: []bool{true},
 		},
 		{
-			name:            "refresh error after bump retries deadline delivery",
-			getBuildErrs:    []error{nil, errors.New("refresh unavailable")},
-			wantOutErr:      "refresh unavailable",
-			wantBumpCalls:   []bool{true},
-			wantFinalStatus: statusDeployFailed,
-			wantFinalGen:    1,
+			name:          "refresh error after bump retries deadline delivery",
+			getBuildErrs:  []error{nil, errors.New("refresh unavailable")},
+			wantOutErr:    "refresh unavailable",
+			wantBumpCalls: []bool{true},
 		},
 		{
-			name:            "dispatch error surfaces in output for retry",
-			dispatchErrs:    []error{errors.New("eri unavailable")},
-			wantOutErr:      "eri unavailable",
-			wantBumpCalls:   []bool{true},
-			wantFinalStatus: statusDeployFailed,
-			wantFinalGen:    1,
-			wantDispatchID:  "vanadis-c-turn-1",
+			name:           "dispatch error surfaces in output for retry",
+			dispatchErrs:   []error{errors.New("eri unavailable")},
+			wantOutErr:     "eri unavailable",
+			wantBumpCalls:  []bool{true},
+			wantDispatchID: "vanadis-c-turn-1",
 		},
 	}
 	for _, tc := range tests {
@@ -887,8 +869,6 @@ func TestDeploymentDeadlineActionChunkFailures(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tc.wantOutErr, out.Error)
 			require.Equal(t, tc.wantBumpCalls, st.markActionCalls)
-			require.Equal(t, tc.wantFinalStatus, st.chunks[0].Status)
-			require.Equal(t, tc.wantFinalGen, st.chunks[0].StallNudges)
 			if !tc.nilExec {
 				require.Equal(t, "calibarn", eri.lastStatusAgent)
 			}

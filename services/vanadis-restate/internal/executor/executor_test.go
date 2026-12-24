@@ -175,6 +175,67 @@ func TestExecutorFormatChunkPrompt(t *testing.T) {
 	}
 }
 
+func TestExecutorHasActiveActionTurn(t *testing.T) {
+	t.Parallel()
+	chunk := model.VanadisChunk{ID: "c1", Mode: chunkModeAction, StallNudges: 1}
+	tests := []struct {
+		name      string
+		nilExec   bool
+		nilEri    bool
+		active    bool
+		itemID    string
+		statusErr error
+		want      bool
+		wantErr   error
+	}{
+		{name: "nil executor returns false", nilExec: true},
+		{name: "nil eri client returns false", nilEri: true},
+		{name: "inactive session returns false"},
+		{name: "status error propagates", statusErr: errDelegation, wantErr: errDelegation},
+		{name: "active non-action item returns false", active: true, itemID: "vanadis-c1-cifail-abc-1"},
+		{name: "active stale generation item returns false", active: true, itemID: "vanadis-c1-turn-0-resume-1"},
+		{name: "active matching launch turn returns true", active: true, itemID: "vanadis-c1-turn-1", want: true},
+		{name: "active matching resume turn returns true", active: true, itemID: "vanadis-c1-turn-1-resume-2", want: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var exec *Executor
+			if !tc.nilExec {
+				var cli EriClient
+				if !tc.nilEri {
+					cli = &statusFaultEriClient{
+						Client:    &eritest.Client{SimulateActive: tc.active, ActiveDispatchID: tc.itemID},
+						statusErr: tc.statusErr,
+					}
+				}
+				exec = NewExecutor("", cli, nil, "", "example-owner", nil)
+			}
+			got, err := exec.HasActiveActionTurn(context.Background(), chunk)
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
+				assert.False(t, got)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+type statusFaultEriClient struct {
+	*eritest.Client
+
+	statusErr error
+}
+
+func (c *statusFaultEriClient) DispatchStatus(ctx context.Context, chunkID string) (ericlient.DispatchSessionStatus, error) {
+	if c.statusErr != nil {
+		return ericlient.DispatchSessionStatus{}, c.statusErr
+	}
+	return c.Client.DispatchStatus(ctx, chunkID)
+}
+
 func TestExecutorPublishExternalEvent(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

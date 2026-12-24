@@ -757,6 +757,7 @@ func TestFormatActionResumePrompt(t *testing.T) {
 		k            int
 		wantPrefix   string
 		wantContains []string
+		wantExcludes []string
 	}{
 		{
 			name:        "first resume",
@@ -772,6 +773,7 @@ func TestFormatActionResumePrompt(t *testing.T) {
 				`fail_chunk(chunk_id="c1", dispatch_id="vanadis-c1-turn-1-resume-1", reason="RESUMABLE: <blocker>")`,
 				"The original chunk instructions follow.\n\nORIGINAL CHUNK PROMPT",
 			},
+			wantExcludes: []string{"[VANADIS ACTION REPAIR DEPLOY FAILED]"},
 		},
 		{
 			name:         "trims chunk id on last resume",
@@ -780,6 +782,66 @@ func TestFormatActionResumePrompt(t *testing.T) {
 			k:            12,
 			wantPrefix:   "[VANADIS AUTOMATIC RESUME 12/12]\nYour previous turn for action chunk c2 ended",
 			wantContains: []string{"Dispatch ID for this turn: vanadis-c2-turn-0-resume-12 ", "--vanadis-chunk c2)"},
+			wantExcludes: []string{"[VANADIS ACTION REPAIR DEPLOY FAILED]"},
+		},
+		{
+			name: "deploy_failed includes deadline banner without duplicating rollout json",
+			chunk: model.VanadisChunk{
+				ID:           "c3",
+				Mode:         "action",
+				Status:       "deploy_failed",
+				Repo:         "owner/repo",
+				PRNumber:     7,
+				Banner:       `Deployment failed: Readiness remains unconfirmed after the 15-minute deployment deadline. Last persisted job/Kustomization evidence (not a fresh Kubernetes observation): {"started_jobs":["synapse"]}`,
+				RolloutState: &prwire.PRRolloutState{StartedJobs: []string{"synapse"}},
+			},
+			chunkPrompt: "P",
+			k:           1,
+			wantPrefix:  "[VANADIS AUTOMATIC RESUME 1/12]\nYour previous turn for action chunk c3 ended",
+			wantContains: []string{
+				"[VANADIS ACTION REPAIR DEPLOY FAILED]",
+				"Repair owner/repo#7 is in deploy_failed:",
+				"Readiness remains unconfirmed after the 15-minute deployment deadline",
+				`{"started_jobs":["synapse"]}`,
+				"submit a fix-forward repair PR with --vanadis-chunk c3",
+			},
+			wantExcludes: []string{"Last recorded rollout state:"},
+		},
+		{
+			name: "deploy_failed includes webhook banner and rollout state",
+			chunk: model.VanadisChunk{
+				ID:           "c4",
+				Mode:         "action",
+				Status:       "deploy_failed",
+				PRNumber:     9,
+				Banner:       "Deployment failed for synapse: crashloop",
+				RolloutState: &prwire.PRRolloutState{JobStates: map[string]string{"synapse": "failed"}},
+			},
+			chunkPrompt: "P",
+			k:           2,
+			wantPrefix:  "[VANADIS AUTOMATIC RESUME 2/12]\nYour previous turn for action chunk c4 ended",
+			wantContains: []string{
+				"[VANADIS ACTION REPAIR DEPLOY FAILED]",
+				"Repair PR #9 is in deploy_failed:",
+				"Deployment failed for synapse: crashloop",
+				`Last recorded rollout state: {"job_states":{"synapse":"failed"}}`,
+			},
+		},
+		{
+			name:         "deploy_failed with empty banner uses fallback",
+			chunk:        model.VanadisChunk{ID: "c5", Mode: "action", Status: "deploy_failed", PRNumber: 11},
+			chunkPrompt:  "P",
+			k:            1,
+			wantPrefix:   "[VANADIS AUTOMATIC RESUME 1/12]\nYour previous turn for action chunk c5 ended",
+			wantContains: []string{"[VANADIS ACTION REPAIR DEPLOY FAILED]", "Repair PR #11 is in deploy_failed:\nDeployment failed."},
+		},
+		{
+			name:         "running chunk with banner omits deploy failure section",
+			chunk:        model.VanadisChunk{ID: "c6", Mode: "action", Status: "running", Banner: "stale banner"},
+			chunkPrompt:  "P",
+			k:            1,
+			wantPrefix:   "[VANADIS AUTOMATIC RESUME 1/12]\nYour previous turn for action chunk c6 ended",
+			wantExcludes: []string{"[VANADIS ACTION REPAIR DEPLOY FAILED]", "stale banner"},
 		},
 	}
 	for _, tc := range tests {
@@ -789,6 +851,9 @@ func TestFormatActionResumePrompt(t *testing.T) {
 			assert.True(t, strings.HasPrefix(got, tc.wantPrefix), got)
 			for _, want := range tc.wantContains {
 				assert.Contains(t, got, want)
+			}
+			for _, excl := range tc.wantExcludes {
+				assert.NotContains(t, got, excl)
 			}
 		})
 	}

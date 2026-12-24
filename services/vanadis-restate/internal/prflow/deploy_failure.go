@@ -6,7 +6,6 @@ import (
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
-	"github.com/azylman/aerial/services/vanadis-restate/internal/store"
 )
 
 // HandleDeployFailureEvent marks the chunk deploy-failed and wakes the thread.
@@ -17,7 +16,10 @@ func (f *Flow) HandleDeployFailureEvent(ctx context.Context, buildID, chunkID st
 	banner := executor.FormatDeployFailureBanner(ev)
 	if f.Store != nil {
 		bld, chunk, err := f.LookupBuildChunk(ctx, buildID, chunkID)
-		if err == nil && chunk.Mode == chunkModeAction && chunk.PRNumber > 0 {
+		if err != nil {
+			return err
+		}
+		if chunk.Mode == chunkModeAction && chunk.PRNumber > 0 {
 			return f.handleActionDeployFailure(ctx, buildID, chunkID, banner, bld, chunk, ev)
 		}
 		if err := f.Store.UpdateChunkBannerAndStatus(ctx, chunkID, statusDeployFailed, banner); err != nil {
@@ -33,27 +35,8 @@ func (f *Flow) HandleDeployFailureEvent(ctx context.Context, buildID, chunkID st
 	return nil
 }
 
-func (f *Flow) hasActiveActionTurn(ctx context.Context, chunk model.VanadisChunk) (bool, error) {
-	if f.Exec == nil || f.Exec.EriClient == nil {
-		return false, nil
-	}
-	status, err := f.Exec.ChunkDispatchStatus(ctx, chunk.ID)
-	if err != nil {
-		return false, err
-	}
-	if !status.Active {
-		return false, nil
-	}
-	for _, id := range status.ItemIDs {
-		if _, ok := store.ActionResumeIndex(chunk, id); ok {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
 func (f *Flow) handleActionDeployFailure(ctx context.Context, buildID, chunkID, banner string, bld *model.VanadisBuild, chunk model.VanadisChunk, ev prwire.PRLifecycleEvent) error {
-	active, err := f.hasActiveActionTurn(ctx, chunk)
+	active, err := f.Exec.HasActiveActionTurn(ctx, chunk)
 	if err != nil {
 		return err
 	}
@@ -65,6 +48,9 @@ func (f *Flow) handleActionDeployFailure(ctx context.Context, buildID, chunkID, 
 		return nil
 	}
 	if active {
+		// MarkActionDeployFailed persisted the failure banner; keep generation
+		// unchanged so the active turn finishes and FormatActionResumePrompt
+		// delivers the banner and evidence on the next automatic resume.
 		f.syncBuildWidget(ctx, buildID, banner+" — remediation in progress")
 		return nil
 	}

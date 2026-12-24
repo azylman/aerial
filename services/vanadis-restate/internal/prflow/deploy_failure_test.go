@@ -61,6 +61,9 @@ func TestFlow_HandleDeployFailureEvent(t *testing.T) {
 			}
 			err := NewFlow(st, exec).HandleDeployFailureEvent(context.Background(), "b1", "c1", prwire.PRLifecycleEvent{Event: "deploy_failed", JobName: "synapse", Details: tc.details})
 			assertLifecycleErr(t, tc.wantErr, err)
+			if tc.getBuildErr != nil {
+				assert.Empty(t, spy.banners, "lookup error must retry before mutating chunk status or banner")
+			}
 			if tc.wantNotFound {
 				assert.ErrorIs(t, err, store.ErrBuildNotFound)
 			}
@@ -132,10 +135,12 @@ func TestFlow_HandleDeployFailureEvent_ActionChunk(t *testing.T) {
 		name           string
 		activeID       string
 		status         string
+		agent          string
+		effort         string
 		wantBump       bool
 		wantDispatchID string
 	}{
-		{name: "inactive deploying chunk bumps and dispatches counted generation", status: statusDeploying, wantBump: true, wantDispatchID: "vanadis-c1-turn-1"},
+		{name: "inactive deploying chunk bumps and dispatches counted generation", status: statusDeploying, agent: "calibarn", effort: "bogus", wantBump: true, wantDispatchID: "vanadis-c1-turn-1"},
 		{name: "active non-action turn still bumps and dispatches counted generation", activeID: "vanadis-c1-cifail-abc-1", status: statusDeploying, wantBump: true, wantDispatchID: "vanadis-c1-turn-1"},
 		{name: "active action turn keeps generation without duplicate dispatch", activeID: "vanadis-c1-turn-0-resume-1", status: statusDeploying, wantBump: false},
 		{name: "redelivered deploy_failed reuses current generation", status: statusDeployFailed, wantBump: false, wantDispatchID: "vanadis-c1-turn-0"},
@@ -144,7 +149,8 @@ func TestFlow_HandleDeployFailureEvent_ActionChunk(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			spy := &actionDeployFailSpy{}
-			spy.chunks = []model.VanadisChunk{{ID: "c1", BuildID: "b1", Mode: chunkModeAction, Repo: "owner/repo", PRNumber: 7, Status: tc.status}}
+			spy.agent = tc.agent
+			spy.chunks = []model.VanadisChunk{{ID: "c1", BuildID: "b1", Mode: chunkModeAction, Repo: "owner/repo", PRNumber: 7, Status: tc.status, Effort: tc.effort}}
 			eri := &eritest.Client{}
 			if tc.activeID != "" {
 				eri.SimulateActive = true
@@ -160,6 +166,12 @@ func TestFlow_HandleDeployFailureEvent_ActionChunk(t *testing.T) {
 			}
 			require.NotNil(t, eri.LastDispatch)
 			assert.Equal(t, tc.wantDispatchID, eri.LastDispatch.ID)
+			if tc.agent != "" {
+				assert.Equal(t, tc.agent, eri.LastDispatch.Agent)
+			}
+			if tc.effort == "bogus" {
+				assert.Equal(t, effortMedium, eri.LastDispatch.Effort)
+			}
 			assert.Contains(t, eri.LastDispatch.Prompt, "[VANADIS ACTION REPAIR DEPLOY FAILED]")
 		})
 	}

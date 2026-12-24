@@ -959,6 +959,55 @@ func TestBuildObject_ActionDeployFailure_DispatchesCountedGeneration(t *testing.
 	assert.Equal(t, statusFailed, chunks[0].Status)
 }
 
+func TestBuildObject_ActionDeployFailure_ActiveTurnReceivesEvidenceOnResume(t *testing.T) {
+	t.Parallel()
+	b1 := model.VanadisBuild{ID: "b1", Status: statusRunning, ThreadID: "th-1", Objective: "Recover deploy failure"}
+	c1 := model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: chunkModeAction, Repo: "owner/repo", PRNumber: 7, Status: statusDeploying, StallNudges: 0, Title: "Verify", Instructions: "Verify repair"}
+	st := seededStoreOnly(t, []model.VanadisBuild{b1}, []model.VanadisChunk{c1})
+
+	var dispatched []eriwire.BrainDispatchRequest
+	eri := &mockEriClient{
+		dispatchFn: func(_ context.Context, req eriwire.BrainDispatchRequest) error {
+			dispatched = append(dispatched, req)
+			return nil
+		},
+	}
+	eri.SimulateActive = true
+	eri.ActiveDispatchID = "vanadis-c1-turn-0"
+
+	rt := newFakeObjectRuntime("b1")
+	rt.launched = map[string]bool{"c1": true}
+	bo := NewBuildObject("", nil, func(restate.ObjectContext) objectRuntime { return rt }).WithAuthority(st, executor.NewExecutor("", eri, pubsubtest.NewMemoryBus(), "token", "example-owner", nil))
+	ctx := makeObjectMockContext(t, "b1")
+
+	require.NoError(t, bo.OnPREvent(ctx, prwire.PRLifecycleEvent{
+		Event:        "deploy_failed",
+		Repo:         "owner/repo",
+		PRNumber:     7,
+		JobName:      "synapse",
+		Details:      "crashloop",
+		RolloutState: &prwire.PRRolloutState{JobStates: map[string]string{"synapse": "failed"}},
+	}))
+	assert.Empty(t, dispatched, "must not bump or launch a duplicate turn while the action turn is active")
+
+	_, chunks := loadBuild(t, st, "b1")
+	require.Len(t, chunks, 1)
+	assert.Equal(t, statusDeployFailed, chunks[0].Status)
+	assert.Equal(t, 0, chunks[0].StallNudges)
+
+	// When the active turn ends without a verdict, the next automatic resume carries the failure and rollout state.
+	require.NoError(t, bo.OnDispatchOutcome(ctx, pubsub.DispatchOutcomeEvent{
+		VanadisChunkID: "c1",
+		DispatchID:     "vanadis-c1-turn-0",
+		Status:         statusCompleted,
+	}))
+	require.Len(t, dispatched, 1)
+	assert.Equal(t, "vanadis-c1-turn-0-resume-1", dispatched[0].ID)
+	assert.Contains(t, dispatched[0].Prompt, "[VANADIS ACTION REPAIR DEPLOY FAILED]")
+	assert.Contains(t, dispatched[0].Prompt, "Deployment failed for synapse: crashloop")
+	assert.Contains(t, dispatched[0].Prompt, `Last recorded rollout state: {"job_states":{"synapse":"failed"}}`)
+}
+
 type agentRecordingEriClient struct {
 	*mockEriClient
 
