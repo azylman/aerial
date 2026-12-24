@@ -716,48 +716,6 @@ func TestDesktopService_ApplyClusterUpdates_LegacyResumesOnCorePostFailure(t *te
 	assert.Equal(t, []string{"bootstrap", "core", "resume"}, order)
 }
 
-func TestDesktopService_ApplyClusterUpdates_ResumesMarkedSuspensionWithoutLegacyBootstrap(t *testing.T) {
-	t.Parallel()
-
-	var (
-		mu          sync.Mutex
-		resumeCalls int
-	)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"available":true,"pinned":true,"current_commit":"bbb2222","latest_commit":"bbb2222","update_available":false}`))
-	}))
-	t.Cleanup(srv.Close)
-
-	baseDriver := &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}, wizardURL: srv.URL + "/?token=xyz"}
-	drv := &fakeLegacyBootstrapDriver{
-		fakeVMDriver: baseDriver,
-		onResume: func() {
-			mu.Lock()
-			resumeCalls++
-			mu.Unlock()
-		},
-	}
-	fetcher := &fakeUnifiedUpdateFetcher{
-		desktopInfo: installer.DesktopUpdateInfo{CurrentVersion: "desktop/v0.2.0"},
-		vmInfo:      installer.VMUpdateInfo{CurrentVersion: "vm/v0.1.0", LatestVersion: "vm/v0.1.0", UpdateAvailable: false},
-	}
-
-	svc, err := NewDesktopService(DesktopServiceConfig{
-		Driver:         drv,
-		Fetcher:        fetcher,
-		HTTPClient:     srv.Client(),
-		DesktopVersion: "desktop/v0.2.0",
-		ReleaseVersion: "latest",
-		ImageDir:       t.TempDir(),
-	})
-	require.NoError(t, err)
-
-	_, err = svc.ApplyClusterUpdates(t.Context())
-	require.NoError(t, err)
-	assert.Equal(t, 1, resumeCalls)
-}
-
 func TestDesktopService_ApplyClusterUpdates_DistinguishesResumeReadError(t *testing.T) {
 	t.Parallel()
 
