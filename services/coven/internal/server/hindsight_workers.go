@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"slices"
@@ -40,6 +41,9 @@ const (
 	hindsightInFlightHoldMaxAge            = 2 * time.Hour
 	hindsightDomainEngineering             = "engineering"
 	hindsightDomainPersonal                = "personal"
+	maxHindsightRetryBackoff               = 5 * time.Minute
+	maxHindsightRetryJitter                = 15 * time.Second
+	maxHindsightLocalSaturatedJitter       = 60 * time.Second
 )
 
 type covenHindsightYAML struct {
@@ -84,6 +88,9 @@ func normalizeHindsightConfig(cfg config.HindsightConfig) config.HindsightConfig
 	}
 	if cfg.TimeoutSeconds <= 0 {
 		cfg.TimeoutSeconds = config.DefaultHindsightTimeoutSeconds
+	}
+	if cfg.MaxConcurrency <= 0 {
+		cfg.MaxConcurrency = config.DefaultHindsightMaxConcurrency
 	}
 	return cfg
 }
@@ -203,8 +210,41 @@ func NewHindsightRetainService(worker *Worker) *HindsightRetainService {
 	return &HindsightRetainService{worker: worker}
 }
 
+func hindsightRateLimitBackoff(retryAfter time.Duration, attempt int) time.Duration {
+	delay := retryAfter
+	if delay <= 0 {
+		delay = defaultHindsightRateLimitDelay
+	}
+	if delay >= maxHindsightRetryBackoff {
+		return maxHindsightRetryBackoff
+	}
+	for range max(0, attempt) {
+		if delay >= maxHindsightRetryBackoff/2 {
+			return maxHindsightRetryBackoff
+		}
+		delay *= 2
+	}
+	return delay
+}
+
+func hindsightRetryBaseDelay(res HindsightRetainResult, upstreamAttempt int) time.Duration {
+	if res.LocalSaturated {
+		return res.RetryAfter
+	}
+	return hindsightRateLimitBackoff(res.RetryAfter, upstreamAttempt)
+}
+
+func hindsightRetryDelay(res HindsightRetainResult, upstreamAttempt int, rng *rand.Rand) time.Duration {
+	base := hindsightRetryBaseDelay(res, upstreamAttempt)
+	if res.LocalSaturated {
+		return base + time.Duration(rng.Int64N(int64(maxHindsightLocalSaturatedJitter)))
+	}
+	return base + time.Duration(rng.Int64N(int64(maxHindsightRetryJitter)))
+}
+
 // Retain performs one synchronous Hindsight retain batch, records Prometheus metrics and
-// structured error logs, classifies 4xx/429/5xx explicitly, and schedules a delayed retry on 429.
+// structured error logs, classifies 4xx/429/503/5xx explicitly, and schedules a jittered delayed retry
+// on rate-limit, 503 capacity rejection, or local concurrency saturation.
 func (s *HindsightRetainService) Retain(ctx restate.Context, req HindsightRetainRequest) error {
 	_ = restatekit.ContextWithTrace(context.Background(), ctx)
 	if len(req.Items) == 0 {
@@ -260,12 +300,17 @@ func (s *HindsightRetainService) Retain(ctx restate.Context, req HindsightRetain
 			return out, nil
 		case HindsightRetainRateLimited:
 			RecordHindsightRetain(source, hindsightStatusRateLimited, durSec)
-			slog.WarnContext(stepCtx, "[hindsight] retain rate-limited (429); scheduling delayed retry",
+			backoffDelay := hindsightRetryBaseDelay(out, req.UpstreamAttempt)
+			slog.WarnContext(stepCtx, "[hindsight] retain rate-limited or at capacity; scheduling delayed retry",
 				"source", source,
 				"bank_id", bankID,
 				"document_id", keyBase,
+				"status_code", out.StatusCode,
+				"local_saturated", out.LocalSaturated,
 				"attempt", req.Attempt,
+				"upstream_attempt", req.UpstreamAttempt,
 				"retry_after", out.RetryAfter.String(),
+				"backoff_delay", backoffDelay.String(),
 			)
 			return out, nil
 		case HindsightRetainTerminal:
@@ -301,12 +346,12 @@ func (s *HindsightRetainService) Retain(ctx restate.Context, req HindsightRetain
 	}
 
 	if res.Kind == HindsightRetainRateLimited {
-		delay := res.RetryAfter
-		if delay <= 0 {
-			delay = defaultHindsightRateLimitDelay
-		}
+		delay := hindsightRetryDelay(res, req.UpstreamAttempt, restate.Rand(ctx))
 		retryReq := req
 		retryReq.Attempt = req.Attempt + 1
+		if !res.LocalSaturated {
+			retryReq.UpstreamAttempt = req.UpstreamAttempt + 1
+		}
 		retryReq.SendKeyBase = keyBase
 		if strings.TrimSpace(retryReq.IdempotencyKey) == "" {
 			retryReq.IdempotencyKey = keyBase

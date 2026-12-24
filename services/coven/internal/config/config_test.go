@@ -683,6 +683,7 @@ hindsight:
 				BankID:          "personal",
 				IntervalMinutes: DefaultHindsightIntervalMinutes,
 				TimeoutSeconds:  DefaultHindsightTimeoutSeconds,
+				MaxConcurrency:  DefaultHindsightMaxConcurrency,
 			},
 		},
 		{
@@ -705,6 +706,7 @@ hindsight:
   calendar_enabled: true
   interval_minutes: 30
   timeout_seconds: 90
+  max_concurrency: 12
 `,
 			want: HindsightConfig{
 				Enabled:               true,
@@ -722,6 +724,7 @@ hindsight:
 				CalendarEnabled: true,
 				IntervalMinutes: 30,
 				TimeoutSeconds:  90,
+				MaxConcurrency:  12,
 			},
 		},
 		{
@@ -756,6 +759,7 @@ hindsight:
 			if tc.want.Enabled {
 				assert.Equal(t, tc.want.IntervalMinutes, int(cfg.Hindsight.Interval().Minutes()), "Interval()")
 				assert.Equal(t, tc.want.TimeoutSeconds, int(cfg.Hindsight.Timeout().Seconds()), "Timeout()")
+				assert.Equal(t, tc.want.MaxConcurrency, cfg.Hindsight.MaxConcurrent(), "MaxConcurrent()")
 			}
 		})
 	}
@@ -765,7 +769,8 @@ func TestHindsightConfig_ZeroDefaults(t *testing.T) {
 	t.Parallel()
 	var cfg HindsightConfig
 	assert.Equal(t, 60, int(cfg.Interval().Minutes()))
-	assert.Equal(t, 120, int(cfg.Timeout().Seconds()))
+	assert.Equal(t, 300, int(cfg.Timeout().Seconds()))
+	assert.Equal(t, 8, cfg.MaxConcurrent())
 }
 
 func TestLoadConfigFile_RelationshipExtraction(t *testing.T) {
