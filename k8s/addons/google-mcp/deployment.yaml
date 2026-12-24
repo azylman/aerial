@@ -143,6 +143,7 @@ spec:
                   - coven
                   - eri
                   - eri-restate
+                  - agentgateway
                   - prospera
                   - setup-wizard
                   - vmsingle
