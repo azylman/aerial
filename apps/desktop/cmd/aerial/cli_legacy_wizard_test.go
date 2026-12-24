@@ -214,7 +214,56 @@ func TestCLI_Update_LegacyWizardRetriesTransientEOFAndResumes(t *testing.T) {
 	assert.True(t, postCalled.Load())
 	assert.Equal(t, int32(3), drv.resumeCalls.Load())
 	assert.Contains(t, h.stderr.String(), "Warning: failed to resume Flux aerial-core reconciliation")
-	assert.Contains(t, h.stderr.String(), manualResumeCoreCmd)
+	assert.Contains(t, h.stderr.String(), vm.ManualResumeCoreCmd)
+}
+
+func TestCLI_Update_StateReadErrorOmitsManualResumeCommand(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(corePinUpdateInfo{
+			Available:       true,
+			CurrentCommit:   "2222222bbbbbbb",
+			LatestCommit:    "2222222bbbbbbb",
+			UpdateAvailable: false,
+		})
+	}))
+	t.Cleanup(srv.Close)
+
+	base := &fakeRefreshDriver{fakeDriver: &fakeDriver{status: vm.VMStatus{State: vm.VMStateRunning}, wizardURL: srv.URL + "/"}}
+	drv := &fakeBootstrapDriver{
+		fakeRefreshDriver: base,
+		resumeErr:         errors.Join(vm.ErrCoreSuspendStateRead, errors.New("api unreachable")),
+	}
+	h := newTestCLI(t, base.fakeDriver, &fakeImageFetcher{path: "/tmp/img.qcow2"})
+	h.cli.driverFactory = func(onLog func(string)) (vm.VMDriver, error) {
+		drv.onLog = onLog
+		return drv, nil
+	}
+	h.cli.httpClient = srv.Client()
+
+	require.NoError(t, h.cli.Run(t.Context(), []string{"update", "--core"}))
+	assert.Equal(t, int32(3), drv.resumeCalls.Load())
+	assert.Contains(t, h.stderr.String(), "Warning: could not check Flux aerial-core suspension state")
+	assert.NotContains(t, h.stderr.String(), vm.ManualResumeCoreCmd)
+}
+
+func TestCLI_Update_ReadWizardURLErrorSkipsResume(t *testing.T) {
+	t.Parallel()
+
+	base := &fakeRefreshDriver{fakeDriver: &fakeDriver{status: vm.VMStatus{State: vm.VMStateStopped}, wizardURLErr: errors.New("vm stopped")}}
+	drv := &fakeBootstrapDriver{fakeRefreshDriver: base}
+	h := newTestCLI(t, base.fakeDriver, &fakeImageFetcher{path: "/tmp/img.qcow2"})
+	h.cli.driverFactory = func(onLog func(string)) (vm.VMDriver, error) {
+		drv.onLog = onLog
+		return drv, nil
+	}
+
+	err := h.cli.Run(t.Context(), []string{"update", "--core"})
+	require.ErrorContains(t, err, "vm stopped")
+	assert.Equal(t, int32(0), drv.resumeCalls.Load())
+	assert.Empty(t, h.stderr.String())
 }
 
 func TestCLI_Update_ResumesMarkedSuspensionWithoutLegacyBootstrap(t *testing.T) {
@@ -248,7 +297,6 @@ func TestCLI_Update_ResumesMarkedSuspensionWithoutLegacyBootstrap(t *testing.T) 
 func TestIsTransientCorePinError(t *testing.T) {
 	t.Parallel()
 
-	assert.False(t, isTransientCorePinError(nil))
 	assert.True(t, isTransientCorePinError(errors.New("Get http://x: EOF")))
 	assert.True(t, isTransientCorePinError(errors.New("read tcp: connection reset by peer")))
 	assert.False(t, isTransientCorePinError(errors.New("HTTP 500: internal server error")))

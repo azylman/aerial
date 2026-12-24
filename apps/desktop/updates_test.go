@@ -468,7 +468,9 @@ func TestDesktopService_DesktopFeedFailureDegradesAndDoesNotBlockClusterUpdates(
 type fakeLegacyBootstrapDriver struct {
 	*fakeVMDriver
 	bootstrapErr error
+	resumeErr    error
 	onBootstrap  func()
+	onResume     func()
 }
 
 func (f *fakeLegacyBootstrapDriver) BootstrapLegacySetupWizard(_ context.Context) error {
@@ -476,6 +478,13 @@ func (f *fakeLegacyBootstrapDriver) BootstrapLegacySetupWizard(_ context.Context
 		f.onBootstrap()
 	}
 	return f.bootstrapErr
+}
+
+func (f *fakeLegacyBootstrapDriver) ResumeCoreReconciliation(_ context.Context) error {
+	if f.onResume != nil {
+		f.onResume()
+	}
+	return f.resumeErr
 }
 
 func (f *fakeLegacyBootstrapDriver) RefreshRuntime(_ context.Context, _ vm.VMConfig) error {
@@ -504,7 +513,7 @@ func TestDesktopService_ApplyClusterUpdates_LegacyWizardBootstraps(t *testing.T)
 			initialVMState:     vm.VMStateRunning,
 			runtimeUpdateAvail: true,
 			hasBootstrapper:    true,
-			wantOrder:          []string{"runtime", "bootstrap", "core"},
+			wantOrder:          []string{"runtime", "bootstrap", "core", "resume"},
 			wantRuntimeUpdated: true,
 			wantCoreUpdated:    true,
 		},
@@ -513,7 +522,7 @@ func TestDesktopService_ApplyClusterUpdates_LegacyWizardBootstraps(t *testing.T)
 			initialVMState:     vm.VMStateRunning,
 			runtimeUpdateAvail: false,
 			hasBootstrapper:    true,
-			wantOrder:          []string{"bootstrap", "core"},
+			wantOrder:          []string{"bootstrap", "core", "resume"},
 			wantRuntimeUpdated: false,
 			wantCoreUpdated:    true,
 		},
@@ -522,7 +531,7 @@ func TestDesktopService_ApplyClusterUpdates_LegacyWizardBootstraps(t *testing.T)
 			initialVMState:     vm.VMStateStopped,
 			runtimeUpdateAvail: true,
 			hasBootstrapper:    true,
-			wantOrder:          []string{"runtime", "bootstrap", "core"},
+			wantOrder:          []string{"runtime", "bootstrap", "core", "resume"},
 			wantRuntimeUpdated: true,
 			wantCoreUpdated:    true,
 		},
@@ -532,7 +541,7 @@ func TestDesktopService_ApplyClusterUpdates_LegacyWizardBootstraps(t *testing.T)
 			runtimeUpdateAvail: false,
 			hasBootstrapper:    true,
 			bootstrapErr:       errors.New("kubectl failed"),
-			wantOrder:          []string{"bootstrap"},
+			wantOrder:          []string{"bootstrap", "resume"},
 			wantErrText:        "bootstrap legacy setup-wizard",
 		},
 		{
@@ -599,6 +608,11 @@ func TestDesktopService_ApplyClusterUpdates_LegacyWizardBootstraps(t *testing.T)
 						}
 						mu.Unlock()
 					},
+					onResume: func() {
+						mu.Lock()
+						order = append(order, "resume")
+						mu.Unlock()
+					},
 				}
 			}
 
@@ -633,6 +647,179 @@ func TestDesktopService_ApplyClusterUpdates_LegacyWizardBootstraps(t *testing.T)
 			assert.Equal(t, tc.wantRuntimeUpdated, res.RuntimeUpdated)
 			assert.Equal(t, tc.wantCoreUpdated, res.CoreUpdated)
 			assert.Equal(t, tc.wantOrder, order)
+		})
+	}
+}
+
+func TestDesktopService_ApplyClusterUpdates_LegacyResumesOnCorePostFailure(t *testing.T) {
+	t.Parallel()
+
+	var (
+		mu           sync.Mutex
+		bootstrapped bool
+		order        []string
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		ready := bootstrapped
+		mu.Unlock()
+		switch r.Method {
+		case http.MethodGet:
+			if !ready {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"available":true,"pinned":true,"current_commit":"aaa1111","latest_commit":"bbb2222","update_available":true}`))
+		case http.MethodPost:
+			mu.Lock()
+			order = append(order, "core")
+			mu.Unlock()
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte("boom"))
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	baseDriver := &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}, wizardURL: srv.URL + "/?token=xyz"}
+	drv := &fakeLegacyBootstrapDriver{
+		fakeVMDriver: baseDriver,
+		onBootstrap: func() {
+			mu.Lock()
+			order = append(order, "bootstrap")
+			bootstrapped = true
+			mu.Unlock()
+		},
+		onResume: func() {
+			mu.Lock()
+			order = append(order, "resume")
+			mu.Unlock()
+		},
+	}
+	fetcher := &fakeUnifiedUpdateFetcher{
+		desktopInfo: installer.DesktopUpdateInfo{CurrentVersion: "desktop/v0.2.0"},
+		vmInfo:      installer.VMUpdateInfo{CurrentVersion: "vm/v0.1.0", LatestVersion: "vm/v0.1.0", UpdateAvailable: false},
+	}
+
+	svc, err := NewDesktopService(DesktopServiceConfig{
+		Driver:         drv,
+		Fetcher:        fetcher,
+		HTTPClient:     srv.Client(),
+		DesktopVersion: "desktop/v0.2.0",
+		ReleaseVersion: "latest",
+		ImageDir:       t.TempDir(),
+	})
+	require.NoError(t, err)
+
+	_, err = svc.ApplyClusterUpdates(t.Context())
+	require.ErrorContains(t, err, "apply Aerial Core update")
+	assert.Equal(t, []string{"bootstrap", "core", "resume"}, order)
+}
+
+func TestDesktopService_ApplyClusterUpdates_ResumesMarkedSuspensionWithoutLegacyBootstrap(t *testing.T) {
+	t.Parallel()
+
+	var (
+		mu          sync.Mutex
+		resumeCalls int
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"available":true,"pinned":true,"current_commit":"bbb2222","latest_commit":"bbb2222","update_available":false}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	baseDriver := &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}, wizardURL: srv.URL + "/?token=xyz"}
+	drv := &fakeLegacyBootstrapDriver{
+		fakeVMDriver: baseDriver,
+		onResume: func() {
+			mu.Lock()
+			resumeCalls++
+			mu.Unlock()
+		},
+	}
+	fetcher := &fakeUnifiedUpdateFetcher{
+		desktopInfo: installer.DesktopUpdateInfo{CurrentVersion: "desktop/v0.2.0"},
+		vmInfo:      installer.VMUpdateInfo{CurrentVersion: "vm/v0.1.0", LatestVersion: "vm/v0.1.0", UpdateAvailable: false},
+	}
+
+	svc, err := NewDesktopService(DesktopServiceConfig{
+		Driver:         drv,
+		Fetcher:        fetcher,
+		HTTPClient:     srv.Client(),
+		DesktopVersion: "desktop/v0.2.0",
+		ReleaseVersion: "latest",
+		ImageDir:       t.TempDir(),
+	})
+	require.NoError(t, err)
+
+	_, err = svc.ApplyClusterUpdates(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 1, resumeCalls)
+}
+
+func TestDesktopService_ApplyClusterUpdates_DistinguishesResumeReadError(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		resumeErr   error
+		wantContain string
+		wantOmit    string
+	}{
+		{
+			name:        "read_error_omits_manual_command",
+			resumeErr:   errors.Join(vm.ErrCoreSuspendStateRead, errors.New("api unreachable")),
+			wantContain: "Warning: could not check Flux aerial-core suspension state",
+			wantOmit:    vm.ManualResumeCoreCmd,
+		},
+		{
+			name:        "patch_error_includes_manual_command",
+			resumeErr:   errors.New("patch denied"),
+			wantContain: vm.ManualResumeCoreCmd,
+			wantOmit:    "could not check",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var resumeCalls int
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"available":true,"pinned":true,"current_commit":"bbb2222","latest_commit":"bbb2222","update_available":false}`))
+			}))
+			t.Cleanup(srv.Close)
+
+			baseDriver := &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}, wizardURL: srv.URL + "/?token=xyz"}
+			drv := &fakeLegacyBootstrapDriver{
+				fakeVMDriver: baseDriver,
+				resumeErr:    tc.resumeErr,
+				onResume: func() {
+					resumeCalls++
+				},
+			}
+			fetcher := &fakeUnifiedUpdateFetcher{
+				desktopInfo: installer.DesktopUpdateInfo{CurrentVersion: "desktop/v0.2.0"},
+				vmInfo:      installer.VMUpdateInfo{CurrentVersion: "vm/v0.1.0", LatestVersion: "vm/v0.1.0", UpdateAvailable: false},
+			}
+
+			svc, err := NewDesktopService(DesktopServiceConfig{
+				Driver:         drv,
+				Fetcher:        fetcher,
+				HTTPClient:     srv.Client(),
+				DesktopVersion: "desktop/v0.2.0",
+				ReleaseVersion: "latest",
+				ImageDir:       t.TempDir(),
+			})
+			require.NoError(t, err)
+
+			_, err = svc.ApplyClusterUpdates(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, 3, resumeCalls)
+			logs := strings.Join(svc.snapshotActivityLogs(), "\n")
+			assert.Contains(t, logs, tc.wantContain)
+			assert.NotContains(t, logs, tc.wantOmit)
 		})
 	}
 }

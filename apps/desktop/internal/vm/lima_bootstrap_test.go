@@ -414,6 +414,22 @@ func TestLimaDriver_ResumeCoreReconciliation(t *testing.T) {
 		require.NoError(t, d.ResumeCoreReconciliation(t.Context()))
 	})
 
+	t.Run("wraps state read error with ErrCoreSuspendStateRead", func(t *testing.T) {
+		t.Parallel()
+		runner := &stubRunner{results: []stubRunnerResult{
+			{stderr: []byte("connection refused"), err: errors.New("exit status 1")},
+		}}
+		d, err := NewLimaDriver(LimaDriverConfig{
+			LimaCtlPath: "/bin/limactl",
+			LimaHome:    filepath.Join(t.TempDir(), "lima"),
+			Runner:      runner,
+		})
+		require.NoError(t, err)
+		err = d.ResumeCoreReconciliation(t.Context())
+		require.ErrorIs(t, err, ErrCoreSuspendStateRead)
+		assert.ErrorContains(t, err, "read Flux aerial-core suspension state")
+	})
+
 	t.Run("wraps non-not-found error", func(t *testing.T) {
 		t.Parallel()
 		runner := &stubRunner{results: []stubRunnerResult{

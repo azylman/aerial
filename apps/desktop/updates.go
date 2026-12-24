@@ -265,6 +265,46 @@ func (s *DesktopService) CheckAllUpdates(ctx context.Context) (AllUpdatesStatus,
 	}, nil
 }
 
+func (s *DesktopService) resumeCoreReconciliation(ctx context.Context) {
+	resumer, ok := s.driver.(vm.CoreReconcileResumer)
+	if !ok {
+		return
+	}
+	resumeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), vm.CoreReconcileResumeTimeout)
+	defer cancel()
+	const maxAttempts = 3
+	backoff := 100 * time.Millisecond
+	var lastErr error
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		if err := resumer.ResumeCoreReconciliation(resumeCtx); err == nil {
+			return
+		} else {
+			lastErr = err
+		}
+		if attempt == maxAttempts {
+			break
+		}
+		timer := time.NewTimer(backoff)
+		select {
+		case <-resumeCtx.Done():
+			timer.Stop()
+			lastErr = resumeCtx.Err()
+		case <-timer.C:
+		}
+		if resumeCtx.Err() != nil {
+			break
+		}
+		backoff *= 2
+	}
+	if errors.Is(lastErr, vm.ErrCoreSuspendStateRead) {
+		slog.Warn("could not check Flux aerial-core suspension state", "error", lastErr)
+		s.appendActivityLog("updates", fmt.Sprintf("Warning: could not check Flux aerial-core suspension state: %v", lastErr))
+		return
+	}
+	slog.Warn("failed to resume Flux aerial-core reconciliation", "error", lastErr, "recovery_command", vm.ManualResumeCoreCmd)
+	s.appendActivityLog("updates", fmt.Sprintf("Warning: failed to resume Flux aerial-core reconciliation: %v (run inside VM: %s)", lastErr, vm.ManualResumeCoreCmd))
+}
+
 // ApplyClusterUpdates sequentially applies available VM Runtime and Aerial Core updates.
 // It checks only VM Runtime and Aerial Core status so a transient desktop release feed error
 // never blocks cluster updates.
@@ -304,6 +344,12 @@ func (s *DesktopService) ApplyClusterUpdates(ctx context.Context) (ClusterUpdate
 
 	if result.RuntimeUpdated && !coreInfo.Available && !coreInfo.LegacyWizard {
 		coreInfo = s.getCorePinUpdateStatus(ctx)
+	}
+	// Always attempt recovery of any aerial-core suspension left behind by an earlier
+	// interrupted or failed legacy bootstrap once the VM is reachable, including on runs
+	// that skip the legacy-bootstrap branch or fail during the core-pin POST.
+	if coreInfo.Available || coreInfo.LegacyWizard {
+		defer s.resumeCoreReconciliation(ctx)
 	}
 
 	if coreInfo.LegacyWizard {

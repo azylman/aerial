@@ -1367,7 +1367,7 @@ func (d *LimaDriver) patchCoreKustomization(ctx context.Context, patch string) (
 func (d *LimaDriver) ResumeCoreReconciliation(ctx context.Context) error {
 	exists, _, marked, err := d.readCoreKustomizationSuspendState(ctx)
 	if err != nil {
-		return oops.In(errDomain).Wrapf(err, "read Flux aerial-core suspension state")
+		return oops.In(errDomain).Wrapf(errors.Join(ErrCoreSuspendStateRead, err), "read Flux aerial-core suspension state")
 	}
 	if !exists || !marked {
 		return nil
@@ -1411,7 +1411,9 @@ func (d *LimaDriver) BootstrapLegacySetupWizard(ctx context.Context) (retErr err
 	if suspended {
 		defer func() {
 			if retErr != nil {
-				if resumeErr := d.ResumeCoreReconciliation(context.WithoutCancel(ctx)); resumeErr != nil {
+				resumeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), CoreReconcileResumeTimeout)
+				defer cancel()
+				if resumeErr := d.ResumeCoreReconciliation(resumeCtx); resumeErr != nil {
 					d.emitLog("Warning: failed to resume Flux aerial-core after bootstrap error: " + resumeErr.Error())
 				}
 			}

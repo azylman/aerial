@@ -784,9 +784,6 @@ func (c *CLI) doCorePinRequest(ctx context.Context, method, origin, op string, b
 }
 
 func isTransientCorePinError(err error) bool {
-	if err == nil {
-		return false
-	}
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 		return true
 	}
@@ -1050,18 +1047,18 @@ func (c *CLI) applyRuntimeUpdate(ctx context.Context, cfg *PersistedConfig, targ
 	return driver, nil
 }
 
-const manualResumeCoreCmd = `kubectl -n flux-system patch kustomization aerial-core --type=merge -p '{"spec":{"suspend":false},"metadata":{"annotations":{"aerial.dev/legacy-bootstrap-suspend":null}}}'`
-
 func (c *CLI) resumeCoreReconciliation(ctx context.Context, driver vm.VMDriver) {
 	resumer, ok := driver.(vm.CoreReconcileResumer)
 	if !ok {
 		return
 	}
+	resumeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), vm.CoreReconcileResumeTimeout)
+	defer cancel()
 	const maxAttempts = 3
 	backoff := 100 * time.Millisecond
 	var lastErr error
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
-		if err := resumer.ResumeCoreReconciliation(ctx); err == nil {
+		if err := resumer.ResumeCoreReconciliation(resumeCtx); err == nil {
 			return
 		} else {
 			lastErr = err
@@ -1071,21 +1068,29 @@ func (c *CLI) resumeCoreReconciliation(ctx context.Context, driver vm.VMDriver) 
 		}
 		timer := time.NewTimer(backoff)
 		select {
-		case <-ctx.Done():
+		case <-resumeCtx.Done():
 			timer.Stop()
-			lastErr = ctx.Err()
+			lastErr = resumeCtx.Err()
 		case <-timer.C:
 		}
-		if ctx.Err() != nil {
+		if resumeCtx.Err() != nil {
 			break
 		}
 		backoff *= 2
+	}
+	if errors.Is(lastErr, vm.ErrCoreSuspendStateRead) {
+		_, _ = fmt.Fprintf(
+			c.stderr,
+			"Warning: could not check Flux aerial-core suspension state: %v\n",
+			lastErr,
+		)
+		return
 	}
 	_, _ = fmt.Fprintf(
 		c.stderr,
 		"Warning: failed to resume Flux aerial-core reconciliation: %v\nTo recover manually, run inside the VM: %s\n",
 		lastErr,
-		manualResumeCoreCmd,
+		vm.ManualResumeCoreCmd,
 	)
 }
 
@@ -1097,15 +1102,15 @@ func (c *CLI) applyCoreUpdate(ctx context.Context, driver vm.VMDriver) error {
 			return err
 		}
 	}
-	// Always attempt recovery of any aerial-core suspension left behind by an earlier
-	// interrupted or failed legacy bootstrap, even when this run does not enter the
-	// legacy-bootstrap branch.
-	defer c.resumeCoreReconciliation(context.WithoutCancel(ctx), driver)
 
 	rawWizardURL, err := driver.ReadWizardURL(ctx)
 	if err != nil {
 		return err
 	}
+	// Always attempt recovery of any aerial-core suspension left behind by an earlier
+	// interrupted or failed legacy bootstrap once the VM is reachable, even when this
+	// run does not enter the legacy-bootstrap branch.
+	defer c.resumeCoreReconciliation(ctx, driver)
 	origin, err := wizardOriginFromURL(rawWizardURL)
 	if err != nil {
 		return err
