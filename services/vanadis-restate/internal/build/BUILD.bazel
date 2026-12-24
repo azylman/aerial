@@ -21,6 +21,7 @@ go_library(
         "//pkg/buildplan",
         "//pkg/cardwire",
         "//pkg/discordutil",
+        "//pkg/eriwire",
         "//pkg/githubapi",
         "//pkg/progresscard",
         "//pkg/prwire",

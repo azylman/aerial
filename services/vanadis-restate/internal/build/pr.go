@@ -10,6 +10,7 @@ import (
 
 	restate "github.com/restatedev/sdk-go"
 
+	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/pubsub"
@@ -202,16 +203,19 @@ func (b *BuildObject) completePRDeploymentMutation(ctx context.Context, buildID 
 // dispatch a post-deploy resume turn (skipIfActive=true) once the repair lands.
 // The landed commit still supersedes earlier merged chunks, so both sweeps run.
 func (b *BuildObject) markActionRepairDeployed(ctx context.Context, build *model.VanadisBuild, deploying model.VanadisChunk, chunks []model.VanadisChunk, mutation *BuildMutationRequest) error {
-	if err := b.store.MarkActionRepairDeployed(ctx, mutation.ChunkID, mutation.RolloutState); err != nil {
-		if errors.Is(err, errPRTransitionSkipped) {
-			return nil
-		}
+	err := b.store.MarkActionRepairDeployed(ctx, mutation.ChunkID, mutation.RolloutState)
+	if err != nil && !errors.Is(err, errPRTransitionSkipped) {
 		return err
+	}
+	if errors.Is(err, errPRTransitionSkipped) && deploying.Status != statusRunning {
+		return nil
 	}
 	if mutation.RolloutState != nil {
 		deploying.RolloutState = mutation.RolloutState
 	}
-	b.resumeActionRepairDeployed(ctx, build, chunks, mutation.ChunkID)
+	if err := b.resumeActionRepairDeployed(ctx, build, chunks, mutation.ChunkID); err != nil {
+		return err
+	}
 	if err := b.completeSweptDeployments(ctx, build, chunks, mutation.ChunkID); err != nil {
 		return err
 	}
@@ -220,21 +224,25 @@ func (b *BuildObject) markActionRepairDeployed(ctx context.Context, build *model
 
 // resumeActionRepairDeployed dispatches a post-deploy resume turn for an action
 // chunk whose repair PR just deployed and returned the chunk to running.
-// SkipIfActive prevents starting a duplicate turn if one is still running.
-func (b *BuildObject) resumeActionRepairDeployed(ctx context.Context, build *model.VanadisBuild, chunks []model.VanadisChunk, chunkID string) {
+// It uses the current generation's action resume dispatch ID so complete_chunk,
+// fail_chunk, and verdictless continuation handling all recognize the turn.
+// ErrDispatchActive is treated as benign because the active turn can resume
+// when it ends; any other error is returned so Restate retries the step.
+func (b *BuildObject) resumeActionRepairDeployed(ctx context.Context, build *model.VanadisBuild, chunks []model.VanadisChunk, chunkID string) error {
 	if b.executor == nil || build == nil {
-		return
+		return nil
 	}
 	idx := findChunkIndex(chunks, chunkID)
 	if idx < 0 {
-		return
+		return nil
 	}
 	chunk := chunks[idx]
-	dispatchID := fmt.Sprintf("vanadis-%s-repair-deployed-pr-%d", strings.TrimSpace(chunk.ID), chunk.PRNumber)
-	prompt := fmt.Sprintf("[VANADIS REPAIR PR DEPLOYED]\nYour attached repair PR #%d for chunk %s has deployed and the chunk is back in running state. Continue verifying and call complete_chunk (or fail_chunk) when done.", chunk.PRNumber, chunk.ID)
-	if err := prflow.NewFlow(b.store, b.executor).DispatchChunkRemediationForChunk(ctx, build, chunk, dispatchID, prompt, true); err != nil {
-		slog.WarnContext(ctx, "[vanadis-restate] resume action repair deployed warning", "chunk_id", chunk.ID, "pr_number", chunk.PRNumber, "error", err)
+	dispatchID := store.ActionResumeDispatchID(chunk, 1)
+	prompt := fmt.Sprintf("[VANADIS REPAIR PR DEPLOYED]\nYour attached repair PR #%d for chunk %s has deployed and the chunk is back in running state. Continue verifying and call complete_chunk (or fail_chunk) with dispatch_id=%s when done.", chunk.PRNumber, chunk.ID, dispatchID)
+	if err := prflow.NewFlow(b.store, b.executor).DispatchChunkRemediationForChunk(ctx, build, chunk, dispatchID, prompt, true); err != nil && !errors.Is(err, eriwire.ErrDispatchActive) {
+		return err
 	}
+	return nil
 }
 
 // completeCrossBuildSweptDeployments completes eligible earlier chunks in
@@ -265,7 +273,9 @@ func (b *BuildObject) completeSweptDeployments(ctx context.Context, build *model
 				}
 				return err
 			}
-			b.resumeActionRepairDeployed(ctx, build, chunks, sweptID)
+			if err := b.resumeActionRepairDeployed(ctx, build, chunks, sweptID); err != nil {
+				return err
+			}
 			continue
 		}
 		if err := b.store.CompletePRDeployment(ctx, sweptID, nil); err != nil {
