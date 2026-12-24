@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -39,17 +40,20 @@ type InterchangeablePoolConfig struct {
 // attrEphemeralTarget names the target key an ephemeral run (caption, summary) was issued for.
 const attrEphemeralTarget = attribute.Key("aerial.ephemeral.target")
 
-// InterchangeablePool manages a fixed set of interchangeable low-effort worker daemons.
+// InterchangeablePool manages a dynamically resizable set of interchangeable low-effort worker daemons.
 type InterchangeablePool struct {
 	underlying    *UnifiedProcessPool
 	workers       []string
+	activeSet     map[string]bool
+	checkedOut    map[string]bool
+	free          []string
+	wakeCh        chan struct{}
 	keyPrefix     string
 	capture       bool // record prompt/response on invoke_agent spans
 	sweepInterval time.Duration
 	sweepTTL      time.Duration
 	sweepOnce     sync.Once
 	overflowSeq   atomic.Uint64
-	available     chan string
 	overflowSem   chan struct{}
 	mu            sync.Mutex
 	closed        atomic.Bool
@@ -73,14 +77,22 @@ func NewInterchangeablePool(underlying *UnifiedProcessPool, cfg InterchangeableP
 		keyPrefix = "ephemeral:worker"
 	}
 
-	workers, available := make([]string, workerCount), make(chan string, workerCount)
+	workers := make([]string, workerCount)
+	activeSet := make(map[string]bool, workerCount)
+	free := make([]string, workerCount)
 	for i := range workerCount {
 		key := fmt.Sprintf("%s-%d", keyPrefix, i)
 		workers[i] = key
-		available <- key
+		activeSet[key] = true
+		free[i] = key
 	}
 	if underlying != nil {
 		underlying.UpdatePrewarmedTargets(workers)
+	}
+
+	wakeCh := make(chan struct{}, 1)
+	if workerCount > 0 {
+		wakeCh <- struct{}{}
 	}
 
 	sweepInterval := cfg.SweepInterval
@@ -96,9 +108,10 @@ func NewInterchangeablePool(underlying *UnifiedProcessPool, cfg InterchangeableP
 
 	ctx, cancel := context.WithCancel(context.Background())
 	return &InterchangeablePool{
-		underlying: underlying, workers: workers, keyPrefix: keyPrefix, capture: cfg.CaptureContent,
+		underlying: underlying, workers: workers, activeSet: activeSet, checkedOut: make(map[string]bool),
+		free: free, wakeCh: wakeCh, keyPrefix: keyPrefix, capture: cfg.CaptureContent,
 		sweepInterval: sweepInterval, sweepTTL: sweepTTL,
-		available: available, overflowSem: overflowSem, ctx: ctx, cancel: cancel,
+		overflowSem: overflowSem, ctx: ctx, cancel: cancel,
 	}
 }
 
@@ -116,6 +129,41 @@ func (p *InterchangeablePool) Initialize(ctx context.Context) error {
 	return p.underlying.Initialize(ctx)
 }
 
+func (p *InterchangeablePool) signalWake() {
+	if p.wakeCh == nil {
+		return
+	}
+	select {
+	case p.wakeCh <- struct{}{}:
+	default:
+	}
+}
+
+func (p *InterchangeablePool) signalIfFree() {
+	p.mu.Lock()
+	if len(p.free) > 0 && !p.closed.Load() {
+		p.signalWake()
+	}
+	p.mu.Unlock()
+}
+
+func (p *InterchangeablePool) tryPopFree() (string, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.free) == 0 {
+		return "", false
+	}
+	key := p.free[0]
+	copy(p.free, p.free[1:])
+	p.free[len(p.free)-1] = ""
+	p.free = p.free[:len(p.free)-1]
+	p.checkedOut[key] = true
+	if len(p.free) > 0 {
+		p.signalWake()
+	}
+	return key, true
+}
+
 func (p *InterchangeablePool) acquireWorkerSlot(ctx context.Context) (string, bool, error) {
 	if p.closed.Load() || (p.ctx != nil && p.ctx.Err() != nil) {
 		return "", false, oops.In(errDomain).New("interchangeable pool is closed")
@@ -125,10 +173,8 @@ func (p *InterchangeablePool) acquireWorkerSlot(ctx context.Context) (string, bo
 	}
 
 	// 1. Try available prewarmed worker first.
-	select {
-	case key := <-p.available:
+	if key, ok := p.tryPopFree(); ok {
 		return key, false, nil
-	default:
 	}
 
 	// 2. Try non-blocking overflow allocation.
@@ -144,15 +190,29 @@ func (p *InterchangeablePool) acquireWorkerSlot(ctx context.Context) (string, bo
 	if p.ctx != nil {
 		poolDone = p.ctx.Done()
 	}
-	select {
-	case <-ctx.Done():
-		return "", false, ctx.Err()
-	case <-poolDone:
-		return "", false, oops.In(errDomain).New("interchangeable pool is closed")
-	case key := <-p.available:
-		return key, false, nil
-	case p.overflowSem <- struct{}{}:
-		return fmt.Sprintf("%s-ondemand-%d", p.keyPrefix, p.overflowSeq.Add(1)), true, nil
+	for {
+		if p.closed.Load() || (p.ctx != nil && p.ctx.Err() != nil) {
+			return "", false, oops.In(errDomain).New("interchangeable pool is closed")
+		}
+		if err := ctx.Err(); err != nil {
+			p.signalIfFree()
+			return "", false, err
+		}
+		if key, ok := p.tryPopFree(); ok {
+			return key, false, nil
+		}
+		select {
+		case <-ctx.Done():
+			p.signalIfFree()
+			return "", false, ctx.Err()
+		case <-poolDone:
+			return "", false, oops.In(errDomain).New("interchangeable pool is closed")
+		case <-p.wakeCh:
+			// Re-check p.free (and re-signal remaining free workers inside tryPopFree).
+		case p.overflowSem <- struct{}{}:
+			p.signalIfFree()
+			return fmt.Sprintf("%s-ondemand-%d", p.keyPrefix, p.overflowSeq.Add(1)), true, nil
+		}
 	}
 }
 
@@ -166,9 +226,24 @@ func (p *InterchangeablePool) releaseWorkerKey(workerKey string, isOverflow bool
 		default:
 		}
 		p.evictOverflow(workerKey)
-	} else {
-		p.rotateAndRelease(p.ctx, workerKey)
+		return
 	}
+	p.mu.Lock()
+	if p.closed.Load() {
+		delete(p.checkedOut, workerKey)
+		p.mu.Unlock()
+		return
+	}
+	if !p.activeSet[workerKey] {
+		// Keep workerKey in p.checkedOut until evictSession completes so a
+		// concurrent grow cannot re-issue it while EvictSession is running.
+		p.bgWg.Add(1)
+		p.mu.Unlock()
+		go p.evictSession(workerKey)
+		return
+	}
+	p.mu.Unlock()
+	p.rotateAndRelease(p.ctx, workerKey)
 }
 
 // rotateAndRelease rotates the worker's daemon in the background, bounded by ctx (the pool's
@@ -176,6 +251,7 @@ func (p *InterchangeablePool) releaseWorkerKey(workerKey string, isOverflow bool
 func (p *InterchangeablePool) rotateAndRelease(ctx context.Context, workerKey string) {
 	p.mu.Lock()
 	if p.closed.Load() {
+		delete(p.checkedOut, workerKey)
 		p.mu.Unlock()
 		return
 	}
@@ -195,6 +271,24 @@ func (p *InterchangeablePool) rotateAndRelease(ctx context.Context, workerKey st
 	}()
 }
 
+func (p *InterchangeablePool) evictSession(workerKey string) {
+	defer func() {
+		p.mu.Lock()
+		delete(p.checkedOut, workerKey)
+		if !p.closed.Load() && p.activeSet[workerKey] && !strings.Contains(workerKey, "-ondemand-") && !slices.Contains(p.free, workerKey) {
+			p.free = append(p.free, workerKey)
+			p.signalWake()
+		}
+		p.mu.Unlock()
+		p.bgWg.Done()
+	}()
+	if p.underlying != nil {
+		if err := p.underlying.EvictSession(workerKey); err != nil && !p.closed.Load() {
+			log.Printf("[InterchangeablePool] Warning: worker eviction failed for %q: %v", workerKey, err)
+		}
+	}
+}
+
 func (p *InterchangeablePool) evictOverflow(workerKey string) {
 	p.mu.Lock()
 	if p.closed.Load() {
@@ -204,14 +298,7 @@ func (p *InterchangeablePool) evictOverflow(workerKey string) {
 	p.bgWg.Add(1)
 	p.mu.Unlock()
 
-	go func() {
-		defer p.bgWg.Done()
-		if p.underlying != nil {
-			if err := p.underlying.EvictSession(workerKey); err != nil && !p.closed.Load() {
-				log.Printf("[InterchangeablePool] Warning: overflow worker eviction failed for %q: %v", workerKey, err)
-			}
-		}
-	}()
+	go p.evictSession(workerKey)
 }
 
 // Draining reports whether BeginDrain has latched on the underlying pool.
@@ -373,6 +460,93 @@ func (p *InterchangeablePool) UpdateEngine(engine, claudeBin string, extraBins .
 	}
 }
 
+func (p *InterchangeablePool) growWorkersLocked(old, target int) {
+	addedFree := false
+	for i := old; i < target; i++ {
+		key := fmt.Sprintf("%s-%d", p.keyPrefix, i)
+		p.workers = append(p.workers, key)
+		p.activeSet[key] = true
+		if !p.checkedOut[key] {
+			p.free = append(p.free, key)
+			addedFree = true
+		}
+	}
+	if addedFree {
+		p.signalWake()
+	}
+}
+
+func (p *InterchangeablePool) shrinkWorkersLocked(old, target int) []string {
+	retired := make(map[string]bool, old-target)
+	for i := target; i < old; i++ {
+		key := p.workers[i]
+		delete(p.activeSet, key)
+		retired[key] = true
+	}
+	shrunk := make([]string, target)
+	copy(shrunk, p.workers[:target])
+	p.workers = shrunk
+
+	var toEvict []string
+	kept := p.free[:0]
+	for _, key := range p.free {
+		if retired[key] {
+			p.checkedOut[key] = true
+			toEvict = append(toEvict, key)
+		} else {
+			kept = append(kept, key)
+		}
+	}
+	clear(p.free[len(kept):])
+	p.free = kept
+	return toEvict
+}
+
+// UpdateWorkerCount resizes the pool's prewarmed worker slots dynamically.
+// On grow, new worker keys are added to workers, activeSet, and free (unless still checked out
+// from before an earlier shrink), waiters are signaled, and the underlying pool's prewarmed
+// targets are updated.
+// On shrink, retired keys are removed from activeSet and workers; idle retired keys are removed
+// from free and evicted in the background, while in-flight retired keys are evicted on release.
+func (p *InterchangeablePool) UpdateWorkerCount(count int) {
+	if p == nil || p.closed.Load() {
+		return
+	}
+	target := max(count, 0)
+
+	p.mu.Lock()
+	if p.closed.Load() {
+		p.mu.Unlock()
+		return
+	}
+	old := len(p.workers)
+	if target == old {
+		p.mu.Unlock()
+		return
+	}
+
+	var toEvict []string
+	if target > old {
+		p.growWorkersLocked(old, target)
+	} else {
+		toEvict = p.shrinkWorkersLocked(old, target)
+	}
+
+	nextWorkers := make([]string, len(p.workers))
+	copy(nextWorkers, p.workers)
+	if len(toEvict) > 0 {
+		p.bgWg.Add(len(toEvict))
+	}
+	p.mu.Unlock()
+
+	if p.underlying != nil {
+		p.underlying.UpdatePrewarmedTargets(nextWorkers)
+	}
+	for _, key := range toEvict {
+		go p.evictSession(key)
+	}
+}
+
 func (p *InterchangeablePool) MarkDirty() {
 	if p != nil && p.underlying != nil {
 		p.underlying.MarkDirty()
@@ -383,10 +557,28 @@ func (p *InterchangeablePool) returnWorker(workerKey string) {
 	if p == nil || strings.Contains(workerKey, "-ondemand-") {
 		return
 	}
-	select {
-	case p.available <- workerKey:
-	default:
+	p.mu.Lock()
+	if p.closed.Load() {
+		delete(p.checkedOut, workerKey)
+		p.mu.Unlock()
+		return
 	}
+	if !p.activeSet[workerKey] {
+		// Keep workerKey in p.checkedOut until evictSession completes so a
+		// concurrent grow cannot re-issue it while EvictSession is running.
+		p.bgWg.Add(1)
+		p.mu.Unlock()
+		go p.evictSession(workerKey)
+		return
+	}
+	delete(p.checkedOut, workerKey)
+	if slices.Contains(p.free, workerKey) {
+		p.mu.Unlock()
+		return
+	}
+	p.free = append(p.free, workerKey)
+	p.signalWake()
+	p.mu.Unlock()
 }
 
 func (p *InterchangeablePool) AcquireLease(ctx context.Context, targetKey string) (SessionLease, error) {

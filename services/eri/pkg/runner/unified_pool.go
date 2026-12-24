@@ -298,29 +298,6 @@ func (p *UnifiedProcessPool) UpdateEngine(engine, claudeBin string, extraBins ..
 	p.mu.Unlock()
 }
 
-// Initialize pre-warms configured target daemons sequentially in the caller's context.
-func (p *UnifiedProcessPool) Initialize(ctx context.Context) error {
-	if p.isClosed() {
-		return oops.In(errDomain).Errorf("process pool is closed")
-	}
-	for _, target := range p.cfg.PrewarmedTargets {
-		if p.isClosed() {
-			return oops.In(errDomain).Errorf("process pool is closed")
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		initCtx, cancel := context.WithTimeout(ctx, 35*time.Second)
-		if err := p.prewarmTarget(initCtx, target); err != nil {
-			log.Printf("[UnifiedProcessPool] Warning: pre-warming target %q failed: %v", target, err)
-		} else {
-			log.Printf("[UnifiedProcessPool] Pre-warmed target %q successfully", target)
-		}
-		cancel()
-	}
-	return nil
-}
-
 // isStaleIsolatedSession reports whether homeDir has an isolated conversation or brain
 // directory (a real non-symlinked directory, or a symlink pointing to a /voice-sessions/ directory)
 // that lacks the given session ID on disk.

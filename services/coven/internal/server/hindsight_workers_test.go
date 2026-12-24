@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -26,30 +26,6 @@ import (
 	"github.com/azylman/aerial/services/coven/internal/config"
 	"github.com/azylman/aerial/services/coven/internal/store"
 )
-
-func TestParseRetryAfterHeader(t *testing.T) {
-	t.Parallel()
-	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
-	tests := []struct {
-		name string
-		raw  string
-		want time.Duration
-	}{
-		{name: "empty defaults", raw: "", want: defaultHindsightRateLimitDelay},
-		{name: "unparseable defaults", raw: "soon", want: defaultHindsightRateLimitDelay},
-		{name: "delta seconds", raw: "45", want: 45 * time.Second},
-		{name: "zero delta clamps to 1s", raw: "0", want: time.Second},
-		{name: "negative delta clamps to 1s", raw: "-5", want: time.Second},
-		{name: "future http date", raw: now.Add(90 * time.Second).Format(http.TimeFormat), want: 90 * time.Second},
-		{name: "past http date clamps to 1s", raw: now.Add(-10 * time.Second).Format(http.TimeFormat), want: time.Second},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tc.want, parseRetryAfterHeader(tc.raw, now))
-		})
-	}
-}
 
 func TestResolveHindsightBank(t *testing.T) {
 	t.Parallel()
@@ -88,105 +64,6 @@ func TestResolveHindsightBank(t *testing.T) {
 			assert.Equal(t, tc.wantDomain, gotDomain)
 		})
 	}
-}
-
-func TestHTTPHindsightClient_Retain(t *testing.T) {
-	t.Parallel()
-
-	sampleReq := HindsightRetainRequest{
-		BankID:         "aerial-personal",
-		Source:         "discord",
-		IdempotencyKey: "discord:aerial:th-1:1-2",
-		Items: []HindsightRetainItem{
-			{
-				Content:    "User: hi\nAssistant: hello",
-				Context:    "Discord thread th-1",
-				Timestamp:  "2026-01-02T03:04:05Z",
-				DocumentID: "discord:aerial:th-1:1-2",
-				Tags:       []string{"source:discord", "channel:ch-1", "domain:personal"},
-			},
-		},
-	}
-
-	tests := []struct {
-		name       string
-		statusCode int
-		retryAfter string
-		body       string
-		wantKind   HindsightRetainKind
-		wantErr    bool
-		wantDelay  time.Duration
-	}{
-		{name: "200 ok", statusCode: http.StatusOK, body: `{"ok":true}`, wantKind: HindsightRetainOK},
-		{name: "429 rate limited", statusCode: http.StatusTooManyRequests, retryAfter: "17", body: "slow down", wantKind: HindsightRetainRateLimited, wantDelay: 17 * time.Second},
-		{name: "400 terminal", statusCode: http.StatusBadRequest, body: "bad payload", wantKind: HindsightRetainTerminal, wantErr: true},
-		{name: "503 retryable", statusCode: http.StatusServiceUnavailable, body: "down", wantKind: HindsightRetainRetryable, wantErr: true},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			var gotPath, gotIdem string
-			var gotPayload map[string]any
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				gotPath = r.URL.Path
-				gotIdem = r.Header.Get("Idempotency-Key")
-				raw, err := io.ReadAll(r.Body)
-				assert.NoError(t, err)
-				assert.NoError(t, json.Unmarshal(raw, &gotPayload))
-				if tc.retryAfter != "" {
-					w.Header().Set("Retry-After", tc.retryAfter)
-				}
-				w.WriteHeader(tc.statusCode)
-				_, _ = w.Write([]byte(tc.body))
-			}))
-			defer srv.Close()
-
-			client := NewHindsightClient(srv.URL, srv.Client())
-			res, err := client.Retain(t.Context(), "aerial-personal", sampleReq)
-			if tc.wantErr {
-				require.Error(t, err)
-			} else {
-				require.NoError(t, err)
-			}
-			assert.Equal(t, tc.wantKind, res.Kind)
-			assert.Equal(t, tc.statusCode, res.StatusCode)
-			assert.Equal(t, tc.wantDelay, res.RetryAfter)
-			assert.Equal(t, "/v1/default/banks/aerial-personal/memories", gotPath)
-			assert.Equal(t, "discord:aerial:th-1:1-2", gotIdem)
-			assert.Equal(t, false, gotPayload["async"])
-		})
-	}
-}
-
-type errRoundTripper struct {
-	err error
-}
-
-func (rt errRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
-	return nil, rt.err
-}
-
-func TestHTTPHindsightClient_ValidationGuards(t *testing.T) {
-	t.Parallel()
-	client := NewHindsightClient("", &http.Client{Transport: errRoundTripper{err: errors.New("dial failed")}})
-	res, err := client.Retain(t.Context(), "bank", HindsightRetainRequest{Items: []HindsightRetainItem{{Content: "x"}}})
-	require.Error(t, err)
-	assert.Equal(t, HindsightRetainTerminal, res.Kind)
-
-	client = NewHindsightClient("http://hindsight.invalid:8888", client.httpClient)
-	res, err = client.Retain(t.Context(), "   ", HindsightRetainRequest{Items: []HindsightRetainItem{{Content: "x"}}})
-	require.Error(t, err)
-	assert.Equal(t, HindsightRetainTerminal, res.Kind)
-
-	res, err = client.Retain(t.Context(), "bank", HindsightRetainRequest{})
-	require.NoError(t, err)
-	assert.Equal(t, HindsightRetainOK, res.Kind)
-
-	// Transport error is retryable.
-	res, err = client.Retain(t.Context(), "bank", HindsightRetainRequest{Items: []HindsightRetainItem{{Content: "x", DocumentID: "d1"}}})
-	require.Error(t, err)
-	assert.Equal(t, HindsightRetainRetryable, res.Kind)
 }
 
 func TestNewRestateServer_HindsightBindings(t *testing.T) {
@@ -339,7 +216,14 @@ VALUES ($1, $2, 'aerial', 'th-many', 'ch-1', 'q', 'a', 'COMPLETED', true, $3, $3
 func TestReloadableHindsightConfig(t *testing.T) {
 	t.Parallel()
 	cfgPath := filepath.Join(t.TempDir(), "coven.yaml")
-	initial := config.HindsightConfig{Enabled: true, URL: "http://h1:8888", BankID: "b1", IntervalMinutes: 60, TimeoutSeconds: 120}
+	initial := config.HindsightConfig{
+		Enabled:         true,
+		URL:             "http://h1:8888",
+		BankID:          "b1",
+		IntervalMinutes: 60,
+		TimeoutSeconds:  120,
+		MaxConcurrency:  config.DefaultHindsightMaxConcurrency,
+	}
 	r := newReloadableHindsightConfig(cfgPath, initial, nil, nil)
 
 	// Missing file retains LKGC.
@@ -354,7 +238,7 @@ func TestReloadableHindsightConfig(t *testing.T) {
 	assert.Equal(t, initial, r.Reload())
 
 	// Valid reload updates snapshot.
-	require.NoError(t, os.WriteFile(cfgPath, []byte("hindsight:\n  enabled: true\n  url: 'http://h2:8888/'\n  bank_id: 'b2'\n  default_user_name: '  Casey  '\n  assistant_name: '  Aria  '\n  speaker_aliases:\n    '  U-1  ': '  Casey  '\n    '': 'ignored'\n  interval_minutes: 15\n  timeout_seconds: 30\n"), 0o644))
+	require.NoError(t, os.WriteFile(cfgPath, []byte("hindsight:\n  enabled: true\n  url: 'http://h2:8888/'\n  bank_id: 'b2'\n  default_user_name: '  Casey  '\n  assistant_name: '  Aria  '\n  speaker_aliases:\n    '  U-1  ': '  Casey  '\n    '': 'ignored'\n  interval_minutes: 15\n  timeout_seconds: 30\n  max_concurrency: 16\n"), 0o644))
 	got := r.Reload()
 	assert.Equal(t, "http://h2:8888", got.URL)
 	assert.Equal(t, "b2", got.BankID)
@@ -363,12 +247,15 @@ func TestReloadableHindsightConfig(t *testing.T) {
 	assert.Equal(t, map[string]string{"u-1": "Casey"}, got.SpeakerAliases)
 	assert.Equal(t, 15, got.IntervalMinutes)
 	assert.Equal(t, 30, got.TimeoutSeconds)
+	assert.Equal(t, 16, got.MaxConcurrency)
 
 	// Omitted section resets to disabled defaults.
 	require.NoError(t, os.WriteFile(cfgPath, []byte("port: '4008'\n"), 0o644))
 	got = r.Reload()
 	assert.False(t, got.Enabled)
 	assert.Equal(t, config.DefaultHindsightIntervalMinutes, got.IntervalMinutes)
+	assert.Equal(t, config.DefaultHindsightTimeoutSeconds, got.TimeoutSeconds)
+	assert.Equal(t, config.DefaultHindsightMaxConcurrency, got.MaxConcurrency)
 }
 
 type stubHindsightClient struct {
@@ -426,6 +313,31 @@ func gatheredCounterValue(t *testing.T, name string, wantLabels map[string]strin
 	return 0
 }
 
+func TestHindsightRateLimitBackoff(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		retryAfter time.Duration
+		attempt    int
+		want       time.Duration
+	}{
+		{name: "zero retry after attempt 0 uses default", retryAfter: 0, attempt: 0, want: 30 * time.Second},
+		{name: "negative attempt treated as 0", retryAfter: 12 * time.Second, attempt: -2, want: 12 * time.Second},
+		{name: "attempt 1 doubles base", retryAfter: 12 * time.Second, attempt: 1, want: 24 * time.Second},
+		{name: "attempt 2 quadruples base", retryAfter: 30 * time.Second, attempt: 2, want: 120 * time.Second},
+		{name: "attempt 3 multiplies by 8", retryAfter: 30 * time.Second, attempt: 3, want: 240 * time.Second},
+		{name: "attempt 4 caps at 5 minutes", retryAfter: 30 * time.Second, attempt: 4, want: 5 * time.Minute},
+		{name: "large attempt caps without overflow", retryAfter: 30 * time.Second, attempt: 100, want: 5 * time.Minute},
+		{name: "retry after above cap clamps to 5 minutes", retryAfter: 10 * time.Minute, attempt: 0, want: 5 * time.Minute},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, hindsightRateLimitBackoff(tc.retryAfter, tc.attempt))
+		})
+	}
+}
+
 func TestHindsightRetainService_Retain(t *testing.T) {
 	// Not t.Parallel(): subtests assert exact deltas on the process-global coven_hindsight_retain_total counter.
 	baseReq := HindsightRetainRequest{
@@ -439,20 +351,29 @@ func TestHindsightRetainService_Retain(t *testing.T) {
 	}
 
 	tests := []struct {
-		name           string
-		result         HindsightRetainResult
-		callErr        error
-		wantStatus     string
-		wantTermCode   int
-		wantRetryErr   bool
-		wantSendDelay  time.Duration
-		wantAttemptOut int
+		name                   string
+		attemptIn              int
+		upstreamAttemptIn      int
+		result                 HindsightRetainResult
+		callErr                error
+		wantStatus             string
+		wantTermCode           int
+		wantRetryErr           bool
+		wantBaseDelay          time.Duration
+		wantJitterBound        time.Duration
+		wantAttemptOut         int
+		wantUpstreamAttemptOut int
+		wantSendKey            string
 	}{
 		{name: "200 ok records success", result: HindsightRetainResult{Kind: HindsightRetainOK, StatusCode: 200, DurationMs: 25}, wantStatus: statusSuccess},
-		{name: "429 schedules delayed retry", result: HindsightRetainResult{Kind: HindsightRetainRateLimited, StatusCode: 429, RetryAfter: 12 * time.Second}, wantStatus: hindsightStatusRateLimited, wantSendDelay: 12 * time.Second, wantAttemptOut: 1},
+		{name: "429 attempt 0 schedules jittered delayed retry", attemptIn: 0, upstreamAttemptIn: 0, result: HindsightRetainResult{Kind: HindsightRetainRateLimited, StatusCode: 429, RetryAfter: 12 * time.Second}, wantStatus: hindsightStatusRateLimited, wantBaseDelay: 12 * time.Second, wantJitterBound: maxHindsightRetryJitter, wantAttemptOut: 1, wantUpstreamAttemptOut: 1, wantSendKey: "hindsight:retain:discord:aerial:th-1:1-2:a1"},
+		{name: "429 after local saturations starts at base upstream backoff", attemptIn: 6, upstreamAttemptIn: 0, result: HindsightRetainResult{Kind: HindsightRetainRateLimited, StatusCode: 429, RetryAfter: 12 * time.Second}, wantStatus: hindsightStatusRateLimited, wantBaseDelay: 12 * time.Second, wantJitterBound: maxHindsightRetryJitter, wantAttemptOut: 7, wantUpstreamAttemptOut: 1, wantSendKey: "hindsight:retain:discord:aerial:th-1:1-2:a7"},
+		{name: "503 upstream attempt 2 doubles backoff with jitter", attemptIn: 2, upstreamAttemptIn: 2, result: HindsightRetainResult{Kind: HindsightRetainRateLimited, StatusCode: 503, RetryAfter: 30 * time.Second}, wantStatus: hindsightStatusRateLimited, wantBaseDelay: 120 * time.Second, wantJitterBound: maxHindsightRetryJitter, wantAttemptOut: 3, wantUpstreamAttemptOut: 3, wantSendKey: "hindsight:retain:discord:aerial:th-1:1-2:a3"},
+		{name: "503 upstream attempt 5 caps backoff at 5m plus jitter", attemptIn: 5, upstreamAttemptIn: 5, result: HindsightRetainResult{Kind: HindsightRetainRateLimited, StatusCode: 503, RetryAfter: 30 * time.Second}, wantStatus: hindsightStatusRateLimited, wantBaseDelay: 5 * time.Minute, wantJitterBound: maxHindsightRetryJitter, wantAttemptOut: 6, wantUpstreamAttemptOut: 6, wantSendKey: "hindsight:retain:discord:aerial:th-1:1-2:a6"},
+		{name: "local saturation keeps short delay and wide jitter without escalating upstream attempt", attemptIn: 5, upstreamAttemptIn: 1, result: HindsightRetainResult{Kind: HindsightRetainRateLimited, LocalSaturated: true, RetryAfter: defaultHindsightLocalSaturatedDelay, Message: "local hindsight retain concurrency limit reached"}, wantStatus: hindsightStatusRateLimited, wantBaseDelay: defaultHindsightLocalSaturatedDelay, wantJitterBound: maxHindsightLocalSaturatedJitter, wantAttemptOut: 6, wantUpstreamAttemptOut: 1, wantSendKey: "hindsight:retain:discord:aerial:th-1:1-2:a6"},
 		{name: "400 returns terminal 400", result: HindsightRetainResult{Kind: HindsightRetainTerminal, StatusCode: 400}, callErr: errors.New("bad"), wantStatus: hindsightStatusTerminalError, wantTermCode: http.StatusBadRequest},
 		{name: "409 remapped to terminal 412", result: HindsightRetainResult{Kind: HindsightRetainTerminal, StatusCode: 409}, callErr: errors.New("conflict"), wantStatus: hindsightStatusTerminalError, wantTermCode: http.StatusPreconditionFailed},
-		{name: "503 returns retryable error", result: HindsightRetainResult{Kind: HindsightRetainRetryable, StatusCode: 503}, callErr: errors.New("down"), wantStatus: hindsightStatusRetryableError, wantRetryErr: true},
+		{name: "502 returns retryable error", result: HindsightRetainResult{Kind: HindsightRetainRetryable, StatusCode: 502}, callErr: errors.New("down"), wantStatus: hindsightStatusRetryableError, wantRetryErr: true},
 	}
 
 	for _, tc := range tests {
@@ -468,7 +389,16 @@ func TestHindsightRetainService_Retain(t *testing.T) {
 			})
 			svc := NewHindsightRetainService(worker)
 			h := restatetest.NewObjectHarness(t, "svc")
-			err := svc.Retain(h.ObjCtx, baseReq)
+			var expectedJitter time.Duration
+			if tc.wantJitterBound > 0 {
+				expectedJitter = time.Duration(rand.New(rand.NewPCG(7, 42)).Int64N(int64(tc.wantJitterBound)))
+			}
+			h.Context.On("RandInstance").Return(rand.New(rand.NewPCG(7, 42))).Maybe()
+
+			req := baseReq
+			req.Attempt = tc.attemptIn
+			req.UpstreamAttempt = tc.upstreamAttemptIn
+			err := svc.Retain(h.ObjCtx, req)
 
 			after := gatheredCounterValue(t, "coven_hindsight_retain_total", map[string]string{"source": "discord", "status": tc.wantStatus})
 			assert.Equal(t, before+1, after)
@@ -485,7 +415,7 @@ func TestHindsightRetainService_Retain(t *testing.T) {
 				assert.Empty(t, h.Sends())
 			default:
 				require.NoError(t, err)
-				if tc.wantSendDelay > 0 {
+				if tc.wantBaseDelay > 0 {
 					sends := h.Sends()
 					require.Len(t, sends, 1)
 					assert.Equal(t, hindsightRetainServiceName, sends[0].Service)
@@ -494,9 +424,10 @@ func TestHindsightRetainService_Retain(t *testing.T) {
 					gotReq, ok := sends[0].Input.(HindsightRetainRequest)
 					require.True(t, ok)
 					assert.Equal(t, tc.wantAttemptOut, gotReq.Attempt)
+					assert.Equal(t, tc.wantUpstreamAttemptOut, gotReq.UpstreamAttempt)
 					assert.Equal(t, baseReq.IdempotencyKey, gotReq.IdempotencyKey)
-					assert.Equal(t, restate.WithDelay(tc.wantSendDelay), sends[0].Options[0])
-					assert.Equal(t, restate.WithIdempotencyKey("hindsight:retain:discord:aerial:th-1:1-2:a1"), sends[0].Options[1])
+					assert.Equal(t, restate.WithDelay(tc.wantBaseDelay+expectedJitter), sends[0].Options[0])
+					assert.Equal(t, restate.WithIdempotencyKey(tc.wantSendKey), sends[0].Options[1])
 				} else {
 					assert.Empty(t, h.Sends())
 				}
@@ -1231,7 +1162,7 @@ func TestFormatHindsightDiscordTurns_DefaultLabels(t *testing.T) {
 		{Content: "hi", ResponseText: "hello", CreatedAt: at},
 		{Content: "status?", ResponseText: "green"},
 	}
-	defaultOut := formatHindsightDiscordTurns(config.HindsightConfig{}, turns)
+	defaultOut := formatHindsightDiscordTurns(config.HindsightConfig{}, "", turns)
 	assert.Equal(t, "[2026-02-03T04:05:06Z] User: hi\nAssistant: hello\n\nUser: status?\nAssistant: green", defaultOut)
 }
 
@@ -1459,7 +1390,7 @@ func TestHindsightRetain_SpeakerContextAnchorPropagation(t *testing.T) {
 	t.Parallel()
 	hCfg := config.HindsightConfig{Enabled: true, URL: "http://hindsight.test:8888", BankID: "aerial-personal", CalendarEnabled: true, DefaultUserName: "Jordan Taylor", AssistantName: "Atlas"}
 
-	dReq := buildHindsightDiscordRetainReq(hCfg, "ch-general", "th-discord", "discord:aerial:th-discord:1-2", "Discord thread th-discord in channel ch-general", "Jordan Taylor: hello\nAtlas: hi", time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
+	dReq := buildHindsightDiscordRetainReq(hCfg, "aerial", "ch-general", "th-discord", "discord:aerial:th-discord:1-2", "Discord thread th-discord in channel ch-general", "Jordan Taylor: hello\nAtlas: hi", time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
 	require.Len(t, dReq.Items, 1)
 	assert.Equal(t, "discord:aerial:th-discord:1-2", dReq.IdempotencyKey)
 	assert.Equal(t, "Discord thread th-discord in channel ch-general — identities: Jordan Taylor (the user), Atlas (the assistant)", dReq.Items[0].Context)

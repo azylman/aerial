@@ -30,6 +30,7 @@ go_library(
         "streaming_daemon_watchdog.go",
         "tracing_sink.go",
         "unified_pool.go",
+        "unified_pool_init.go",
         "usage.go",
     ],
     importpath = "github.com/azylman/aerial/services/eri/pkg/runner",

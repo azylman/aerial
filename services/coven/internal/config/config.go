@@ -96,7 +96,10 @@ const DefaultRelationshipInitialLookbackHours = 24
 const DefaultHindsightIntervalMinutes = 60
 
 // DefaultHindsightTimeoutSeconds is the default HTTP timeout for Hindsight retain calls.
-const DefaultHindsightTimeoutSeconds = 120
+const DefaultHindsightTimeoutSeconds = 300
+
+// DefaultHindsightMaxConcurrency is the default maximum number of concurrent local Hindsight retain calls.
+const DefaultHindsightMaxConcurrency = 8
 
 // HindsightConfig defines parallel shadow memory ingestion settings for Hindsight.
 type HindsightConfig struct {
@@ -112,6 +115,7 @@ type HindsightConfig struct {
 	CalendarEnabled       bool              `yaml:"calendar_enabled"`
 	IntervalMinutes       int               `yaml:"interval_minutes"`
 	TimeoutSeconds        int               `yaml:"timeout_seconds"`
+	MaxConcurrency        int               `yaml:"max_concurrency"`
 }
 
 // Interval returns the configured ingest interval, defaulting to DefaultHindsightIntervalMinutes.
@@ -128,6 +132,14 @@ func (c HindsightConfig) Timeout() time.Duration {
 		return DefaultHindsightTimeoutSeconds * time.Second
 	}
 	return time.Duration(c.TimeoutSeconds) * time.Second
+}
+
+// MaxConcurrent returns the configured max concurrent retain calls, defaulting to DefaultHindsightMaxConcurrency.
+func (c HindsightConfig) MaxConcurrent() int {
+	if c.MaxConcurrency <= 0 {
+		return DefaultHindsightMaxConcurrency
+	}
+	return c.MaxConcurrency
 }
 
 // RelationshipExtractionConfig defines channel-agnostic hourly relationship extraction settings for CovenRelationships.
@@ -553,6 +565,10 @@ func validateHindsightConfig(cfg HindsightConfig, cleanPath string) (HindsightCo
 	if timeout <= 0 {
 		timeout = DefaultHindsightTimeoutSeconds
 	}
+	maxConcurrency := cfg.MaxConcurrency
+	if maxConcurrency <= 0 {
+		maxConcurrency = DefaultHindsightMaxConcurrency
+	}
 	return HindsightConfig{
 		Enabled:               true,
 		URL:                   baseURL,
@@ -566,6 +582,7 @@ func validateHindsightConfig(cfg HindsightConfig, cleanPath string) (HindsightCo
 		CalendarEnabled:       cfg.CalendarEnabled,
 		IntervalMinutes:       interval,
 		TimeoutSeconds:        timeout,
+		MaxConcurrency:        maxConcurrency,
 	}, nil
 }
 

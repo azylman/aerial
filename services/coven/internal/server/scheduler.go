@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -83,6 +84,8 @@ type Worker struct {
 	calendarConfig      *reloadableCalendarConfig
 	relationshipConfig  *reloadableRelationshipConfig
 	hindsightClient     HindsightClient
+	hindsightHTTPMu     sync.Mutex
+	hindsightHTTP       *HTTPHindsightClient
 	hindsightConfig     *reloadableHindsightConfig
 }
 
@@ -180,16 +183,27 @@ func (w *Worker) reloadHindsightConfig() config.HindsightConfig {
 }
 
 func (w *Worker) getHindsightClient(cfg config.HindsightConfig) HindsightClient {
-	if w != nil && w.hindsightClient != nil {
+	if w == nil {
+		client := NewHindsightClient(cfg.URL, &http.Client{Transport: http.DefaultTransport})
+		client.SetMaxConcurrency(cfg.MaxConcurrent())
+		return client
+	}
+	if w.hindsightClient != nil {
 		return w.hindsightClient
 	}
-	transport := http.DefaultTransport
-	if w != nil && w.httpClient != nil && w.httpClient.Transport != nil {
-		transport = w.httpClient.Transport
+	w.hindsightHTTPMu.Lock()
+	defer w.hindsightHTTPMu.Unlock()
+	if w.hindsightHTTP == nil {
+		transport := http.DefaultTransport
+		if w.httpClient != nil && w.httpClient.Transport != nil {
+			transport = w.httpClient.Transport
+		}
+		// Timeout is enforced per call via context.WithTimeout(stepCtx, cfg.Timeout()) so
+		// hot-reloaded timeout_seconds values take effect without rebuilding transports.
+		w.hindsightHTTP = NewHindsightClient(cfg.URL, &http.Client{Transport: transport})
 	}
-	// Timeout is enforced per call via context.WithTimeout(stepCtx, cfg.Timeout()) so
-	// hot-reloaded timeout_seconds values take effect without rebuilding transports.
-	return NewHindsightClient(cfg.URL, &http.Client{Transport: transport})
+	w.hindsightHTTP.setBaseURLAndLimit(cfg.URL, cfg.MaxConcurrent())
+	return w.hindsightHTTP
 }
 
 // Stack returns the configured stack namespace, defaulting to config.DefaultStack ("aerial").
