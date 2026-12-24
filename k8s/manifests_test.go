@@ -227,6 +227,8 @@ func TestK8sManifests(t *testing.T) {
 	t.Run("fresh_deploy_and_wizard_rbac", testFreshDeployAndWizardRBAC)
 
 	t.Run("bootstrap_manifest_hygiene", testBootstrapManifestHygiene)
+
+	t.Run("hindsight_helmrelease_and_netpols", testHindsightHelmReleaseAndNetpols)
 }
 
 type k8sResourceKey struct {

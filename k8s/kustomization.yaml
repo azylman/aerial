@@ -9,6 +9,7 @@ resources:
   - core-services.yaml
   - git-sync-daemonset.yaml
   - observability-and-mcp.yaml
+  - hindsight.yaml
 
 generatorOptions:
   disableNameSuffixHash: true
