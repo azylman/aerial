@@ -255,6 +255,42 @@ The original chunk instructions follow.
 %s`, k, maxResumes, chunkID, dispatchID, chunkID, actionVerdictContract(chunkID, dispatchID, maxResumes), chunkPrompt)
 }
 
+// FormatActionRepairDeployedNotice prefixes the relaunch prompt of an action
+// chunk whose repair PR has deployed so a rotated or reset session continues
+// from its checkpoint and re-verifies live instead of redoing the repair.
+// First launches (StallNudges == 0) and retry_action_chunk launches (PRNumber == 0,
+// status pending) return an empty prefix.
+func FormatActionRepairDeployedNotice(chunk model.VanadisChunk) string {
+	if chunk.Mode != "action" || !strings.EqualFold(strings.TrimSpace(chunk.Status), "running") || chunk.StallNudges <= 0 || chunk.PRNumber <= 0 {
+		return ""
+	}
+	chunkID := strings.TrimSpace(chunk.ID)
+	chunk.ID = chunkID
+	prRef := fmt.Sprintf("PR #%d", chunk.PRNumber)
+	if repo := strings.TrimSpace(chunk.Repo); repo != "" {
+		prRef = fmt.Sprintf("%s#%d", repo, chunk.PRNumber)
+	}
+	dispatchID := model.ActionDispatchID(chunk)
+	return fmt.Sprintf(`[VANADIS REPAIR PR DEPLOYED]
+Repair %s for action chunk %s has deployed. Read your checkpoint (/tmp/vanadis-%s/checkpoint.md and your previous final message, if present); do not redo the repair or open a duplicate PR. Re-verify live before calling complete_chunk(chunk_id=%q, dispatch_id=%q, summary="<PASS evidence>").
+
+`, prRef, chunkID, chunkID, chunkID, dispatchID)
+}
+
+// FormatActionDeployFailurePrompt builds a self-contained prompt for a counted
+// action generation waking on deploy_failed or sync_failed.
+func FormatActionDeployFailurePrompt(chunk model.VanadisChunk, ev prwire.PRLifecycleEvent) string {
+	chunkID := strings.TrimSpace(chunk.ID)
+	chunk.ID = chunkID
+	dispatchID := model.ActionDispatchID(chunk)
+	return fmt.Sprintf(`[VANADIS ACTION REPAIR DEPLOY FAILED]
+%s
+
+Continue from your checkpoint (/tmp/vanadis-%s/checkpoint.md and your previous final message, if present). Dispatch ID for this turn: %s. Submit a fix-forward repair PR with --vanadis-chunk %s or call fail_chunk if blocked.
+
+%s`, FormatDeployFailurePrompt(ev), chunkID, dispatchID, chunkID, actionVerdictContract(chunkID, dispatchID, store.MaxActionResumes))
+}
+
 // FormatConflictPrompt formats the conflict prompt when merge conflict is detected.
 func FormatConflictPrompt(ev prwire.PRLifecycleEvent) string {
 	shortRepo := strutil.FirstNonEmpty(model.CleanRepoName(ev.Repo), "aerial")

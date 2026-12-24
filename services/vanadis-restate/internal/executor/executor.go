@@ -66,6 +66,8 @@ var (
 	FormatInlineCapRemediationPromptParts = prompt.FormatInlineCapRemediationPromptParts
 	FormatNoPRResumePrompt                = prompt.FormatNoPRResumePrompt
 	FormatActionResumePrompt              = prompt.FormatActionResumePrompt
+	FormatActionRepairDeployedNotice      = prompt.FormatActionRepairDeployedNotice
+	FormatActionDeployFailurePrompt       = prompt.FormatActionDeployFailurePrompt
 	FormatConflictPrompt                  = prompt.FormatConflictPrompt
 	FormatConflictRemediationResumePrompt = prompt.FormatConflictRemediationResumePrompt
 	FormatDeployFailureBanner             = prompt.FormatDeployFailureBanner

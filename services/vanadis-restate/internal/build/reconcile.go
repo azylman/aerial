@@ -251,7 +251,7 @@ func (b *BuildObject) launchEligibleChunks(ctx context.Context, build model.Vana
 		if !resuming {
 			activeCount++
 		}
-		if err := b.executor.ExecuteLaunchChunk(ctx, b.store, build, chunks, idx, ""); err != nil {
+		if err := b.executor.ExecuteLaunchChunk(ctx, b.store, build, chunks, idx, executor.FormatActionRepairDeployedNotice(chunk)); err != nil {
 			launchErrors = append(launchErrors, err)
 			continue
 		}

@@ -950,23 +950,6 @@ func (f *Flow) HandleClosedPREvent(ctx context.Context, chunkID string, ev prwir
 	return nil
 }
 
-// HandleDeployFailureEvent marks the chunk deploy-failed and wakes the thread.
-func (f *Flow) HandleDeployFailureEvent(ctx context.Context, buildID, chunkID string, ev prwire.PRLifecycleEvent) error {
-	banner := executor.FormatDeployFailureBanner(ev)
-	if f.Store != nil {
-		if err := f.Store.UpdateChunkBannerAndStatus(ctx, chunkID, statusDeployFailed, banner); err != nil {
-			return err
-		}
-	}
-	if f.Exec != nil {
-		if err := f.dispatchSilentThreadWakePrompt(ctx, buildID, chunkID, executor.FormatDeployFailurePrompt(ev), ""); err != nil {
-			return err
-		}
-		f.syncBuildWidget(ctx, buildID, banner+" — remediation in progress")
-	}
-	return nil
-}
-
 func (f *Flow) ensureOpenedPRBuildContext(ctx context.Context, buildID, chunkID string, prNumber int) {
 	bld, chunks, err := f.Store.GetBuild(ctx, buildID)
 	if err != nil || bld == nil {

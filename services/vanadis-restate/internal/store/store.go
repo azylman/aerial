@@ -149,7 +149,8 @@ type VanadisStore interface {
 	ResetPRCheckState(ctx context.Context, chunkID, headSHA, mergeSHA string) error
 	IncrementChunkCIFailCount(ctx context.Context, chunkID, banner string, headSHA ...string) (int, error)
 	CompletePRDeployment(ctx context.Context, chunkID string, rolloutState *prwire.PRRolloutState) error
-	MarkActionRepairDeployed(ctx context.Context, chunkID string, rolloutState *prwire.PRRolloutState) error
+	MarkActionRepairDeployed(ctx context.Context, chunkID string, rolloutState *prwire.PRRolloutState, bumpGeneration bool) error
+	MarkActionDeployFailed(ctx context.Context, chunkID, banner string, bumpGeneration bool) error
 	SweepEarlierDeploymentsAcrossBuilds(ctx context.Context, deploying model.VanadisChunk) ([]SweptChunk, error)
 	UpdatePRLifecycleStatus(ctx context.Context, chunkID, status string) error
 	UpdateChunkBannerAndStatus(ctx context.Context, chunkID, status, banner string) error

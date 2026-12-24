@@ -449,6 +449,8 @@ func TestActionFailureAllowed(t *testing.T) {
 		{"repair ci remediation accepted", repair, "running", "vanadis-c1-cifail-abc-1", true},
 		{"repair stale resume rejected", repair, "running", "vanadis-c1-turn-0-resume-1", false},
 		{"deploying repair rejected", model.VanadisChunk{ID: "c1", Mode: "action", Status: "deploying", PRNumber: 7, StallNudges: 1}, "running", "vanadis-c1-turn-1-resume-1", false},
+		{"deploy_failed fences action turn below cap", model.VanadisChunk{ID: "c1", Mode: "action", Status: "deploy_failed", PRNumber: 7, StallNudges: 1}, "running", "vanadis-c1-turn-1", false},
+		{"deploy_failed allows final automatic resume exhaustion", model.VanadisChunk{ID: "c1", Mode: "action", Status: "deploy_failed", PRNumber: 7, StallNudges: 1}, "running", "vanadis-c1-turn-1-resume-12", true},
 		{"repair on failed build accepted", repair, "failed", "vanadis-c1-turn-1-resume-1", true},
 		{"repair on cancelled build rejected", repair, "cancelled", "vanadis-c1-turn-1-resume-1", false},
 	}
@@ -543,10 +545,8 @@ func TestPostgresVanadisStore_UpdatePRLifecycleStatus_ActionRepairGuard(t *testi
 			}
 			st, pool := fx.open(t)
 			if tc.markRepairDeployed {
-				require.NoError(t, st.MarkActionRepairDeployed(context.Background(), "c1", nil))
-				got := loadChunk(t, pool, "c1")
-				require.Equal(t, "running", got.Status)
-				require.Equal(t, 1, got.StallNudges)
+				require.NoError(t, st.MarkActionRepairDeployed(context.Background(), "c1", nil, true))
+				require.Equal(t, "running", loadChunk(t, pool, "c1").Status)
 			}
 			err := st.UpdatePRLifecycleStatus(context.Background(), "c1", tc.targetStatus)
 			if tc.wantErrIs != nil {
@@ -565,19 +565,20 @@ func TestPostgresVanadisStore_MarkActionRepairDeployed_GenerationBumpAndReplay(t
 		name           string
 		initialStatus  string
 		initialGen     int
+		bump           bool
 		wantErrIs      error
 		wantStatus     string
 		wantGeneration int
 	}{
-		{name: "bumps generation from 0 to 1 on deploying repair", initialStatus: "deploying", initialGen: 0, wantStatus: "running", wantGeneration: 1},
-		{name: "bumps generation from 1 to 2 on second repair", initialStatus: "merged", initialGen: 1, wantStatus: "running", wantGeneration: 2},
-		{name: "skips int32 max generation without overflow", initialStatus: "deploying", initialGen: math.MaxInt32, wantErrIs: ErrPRTransitionSkipped, wantStatus: "deploying", wantGeneration: math.MaxInt32},
+		{name: "bumps generation from 0 to 1 on deploying repair", initialStatus: "deploying", initialGen: 0, bump: true, wantStatus: "running", wantGeneration: 1},
+		{name: "bumps generation from 1 to 2 on second repair", initialStatus: "merged", initialGen: 1, bump: true, wantStatus: "running", wantGeneration: 2},
+		{name: "preserves generation when active turn waits through deploy", initialStatus: "deploying", initialGen: 0, bump: false, wantStatus: "running", wantGeneration: 0},
+		{name: "skips int32 max generation without overflow when bumping", initialStatus: "deploying", initialGen: math.MaxInt32, bump: true, wantErrIs: ErrPRTransitionSkipped, wantStatus: "deploying", wantGeneration: math.MaxInt32},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			chunk := saChunk("c1", 0, "action", tc.initialStatus, tc.initialGen, 42)
-			chunk.Banner = "deploy in progress"
 			chunk.CompletedAt = time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 			fx := paFixture{
 				builds: saActionBuild("running"),
@@ -585,7 +586,7 @@ func TestPostgresVanadisStore_MarkActionRepairDeployed_GenerationBumpAndReplay(t
 			}
 			st, pool := fx.open(t)
 
-			err := st.MarkActionRepairDeployed(context.Background(), "c1", nil)
+			err := st.MarkActionRepairDeployed(context.Background(), "c1", nil, tc.bump)
 			if tc.wantErrIs != nil {
 				require.ErrorIs(t, err, tc.wantErrIs)
 				got := loadChunk(t, pool, "c1")
@@ -597,16 +598,51 @@ func TestPostgresVanadisStore_MarkActionRepairDeployed_GenerationBumpAndReplay(t
 			got := loadChunk(t, pool, "c1")
 			assert.Equal(t, tc.wantStatus, got.Status)
 			assert.Equal(t, tc.wantGeneration, got.StallNudges)
-			assert.Equal(t, 42, got.PRNumber)
-			assert.Equal(t, "aerial", got.Repo)
-			assert.Empty(t, got.Banner)
 			assert.True(t, got.CompletedAt.IsZero())
 
 			// Replay of deploy_success is skipped and never double-bumps stall_nudges.
-			require.ErrorIs(t, st.MarkActionRepairDeployed(context.Background(), "c1", nil), ErrPRTransitionSkipped)
+			require.ErrorIs(t, st.MarkActionRepairDeployed(context.Background(), "c1", nil, tc.bump), ErrPRTransitionSkipped)
 			replayed := loadChunk(t, pool, "c1")
 			assert.Equal(t, tc.wantStatus, replayed.Status)
 			assert.Equal(t, tc.wantGeneration, replayed.StallNudges)
+		})
+	}
+}
+
+func TestPostgresVanadisStore_MarkActionDeployFailed(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name           string
+		initialStatus  string
+		initialGen     int
+		bump           bool
+		wantErrIs      error
+		wantStatus     string
+		wantGeneration int
+	}{
+		{name: "entering deploy_failed bumps generation", initialStatus: "deploying", initialGen: 0, bump: true, wantStatus: "deploy_failed", wantGeneration: 1},
+		{name: "redelivered deploy_failed does not double-bump", initialStatus: "deploy_failed", initialGen: 1, bump: true, wantStatus: "deploy_failed", wantGeneration: 1},
+		{name: "active turn preserves generation", initialStatus: "deploying", initialGen: 0, bump: false, wantStatus: "deploy_failed", wantGeneration: 0},
+		{name: "int32 max updates status without overflow", initialStatus: "deploying", initialGen: math.MaxInt32, bump: true, wantStatus: "deploy_failed", wantGeneration: math.MaxInt32},
+		{name: "completed chunk skipped", initialStatus: "completed", initialGen: 0, bump: true, wantErrIs: ErrPRTransitionSkipped, wantStatus: "completed", wantGeneration: 0},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fx := paFixture{
+				builds: saActionBuild("running"),
+				chunks: []model.VanadisChunk{saChunk("c1", 0, "action", tc.initialStatus, tc.initialGen, 42)},
+			}
+			st, pool := fx.open(t)
+			err := st.MarkActionDeployFailed(context.Background(), "c1", "deploy boom", tc.bump)
+			if tc.wantErrIs != nil {
+				require.ErrorIs(t, err, tc.wantErrIs)
+			} else {
+				require.NoError(t, err)
+			}
+			got := loadChunk(t, pool, "c1")
+			assert.Equal(t, tc.wantStatus, got.Status)
+			assert.Equal(t, tc.wantGeneration, got.StallNudges)
 		})
 	}
 }

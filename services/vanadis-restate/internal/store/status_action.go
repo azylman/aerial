@@ -340,10 +340,14 @@ func ActionFailureAllowed(c model.VanadisChunk, buildStatus, dispatchID string) 
 	}
 	// PR attachment retains action mode. PR closure and remediation retain their
 	// identities, while old action-turn identities must still match the generation.
+	// deploy_failed fences delayed action failures, except exhaustion of the final
+	// automatic resume so a deferred action chunk never strands in deploy_failed.
 	prIdentity := dispatchID == "" || strings.HasPrefix(dispatchID, "vanadis-"+c.ID+"-cifail-") ||
 		dispatchID == "vanadis-conflict-"+c.ID || strings.HasPrefix(dispatchID, "vanadis-conflict-"+c.ID+"-")
-	return buildActive(buildStatus) && c.Status != statusMerged && c.Status != statusDeploying && c.Status != statusDeployFailed &&
-		(prIdentity || currentActionIdentity(c, dispatchID))
+	k, actionMatch := ActionResumeIndex(c, dispatchID)
+	finalResume := actionMatch && k == maxActionResumes
+	statusAllowed := c.Status != statusMerged && c.Status != statusDeploying && (c.Status != statusDeployFailed || finalResume)
+	return buildActive(buildStatus) && statusAllowed && (prIdentity || actionMatch)
 }
 
 func failureSkipped(c model.VanadisChunk, buildStatus, dispatchID string) bool {

@@ -193,13 +193,40 @@ func (b *BuildObject) completePRDeploymentMutation(ctx context.Context, buildID 
 	return b.completeCrossBuildSweptDeployments(ctx, deploying)
 }
 
+// shouldBumpRepairGeneration reports whether a repair deploy needs a fresh
+// action turn generation. If the current generation already has an active or
+// queued turn on eri's DispatchSession, keep stall_nudges unchanged so that
+// turn's verdict and failure IDs remain valid and no duplicate turn starts.
+func (b *BuildObject) shouldBumpRepairGeneration(ctx context.Context, chunk model.VanadisChunk) (bool, error) {
+	if !store.ActionRepairInFlight(chunk) || b.executor == nil || b.executor.EriClient == nil {
+		return true, nil
+	}
+	status, err := b.executor.ChunkDispatchStatus(ctx, chunk.ID)
+	if err != nil {
+		return false, err
+	}
+	if !status.Active {
+		return true, nil
+	}
+	for _, id := range status.ItemIDs {
+		if _, ok := store.ActionResumeIndex(chunk, id); ok {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
 // markActionRepairDeployed handles deploy_success for a repair PR attached to
 // an action chunk. The repair is a step inside the chunk: the chunk moves back
 // to running and completes only on its complete_chunk verdict, so no
 // completed event is published and its dispatch is never cancelled. The
 // landed commit still supersedes earlier merged chunks, so both sweeps run.
 func (b *BuildObject) markActionRepairDeployed(ctx context.Context, deploying model.VanadisChunk, chunks []model.VanadisChunk, mutation *BuildMutationRequest) error {
-	if err := b.store.MarkActionRepairDeployed(ctx, mutation.ChunkID, mutation.RolloutState); err != nil {
+	bump, err := b.shouldBumpRepairGeneration(ctx, deploying)
+	if err != nil {
+		return err
+	}
+	if err := b.store.MarkActionRepairDeployed(ctx, mutation.ChunkID, mutation.RolloutState, bump); err != nil {
 		if errors.Is(err, errPRTransitionSkipped) {
 			return nil
 		}
@@ -236,7 +263,11 @@ func (b *BuildObject) completeSweptDeployments(ctx context.Context, chunks []mod
 	for _, sweptID := range store.EarlierDeploymentSweepIDs(b.executor.GitHubOwner(), chunks, chunkID) {
 		if idx := findChunkIndex(chunks, sweptID); idx >= 0 && chunks[idx].Mode == chunkModeAction {
 			// A swept action chunk's repair deployed; it stays running.
-			if err := b.store.MarkActionRepairDeployed(ctx, sweptID, nil); err != nil && !errors.Is(err, errPRTransitionSkipped) {
+			bump, err := b.shouldBumpRepairGeneration(ctx, chunks[idx])
+			if err != nil {
+				return err
+			}
+			if err := b.store.MarkActionRepairDeployed(ctx, sweptID, nil, bump); err != nil && !errors.Is(err, errPRTransitionSkipped) {
 				return err
 			}
 			continue

@@ -793,3 +793,60 @@ func TestFormatActionResumePrompt(t *testing.T) {
 		})
 	}
 }
+
+func TestFormatActionRepairDeployedNotice(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name         string
+		chunk        model.VanadisChunk
+		wantEmpty    bool
+		wantContains []string
+	}{
+		{
+			name:  "deployed repair includes PR, checkpoint, and complete_chunk",
+			chunk: model.VanadisChunk{ID: "c1", Mode: "action", Status: "running", Repo: "owner/repo", PRNumber: 7, StallNudges: 1},
+			wantContains: []string{
+				"[VANADIS REPAIR PR DEPLOYED]",
+				"owner/repo#7",
+				"/tmp/vanadis-c1/checkpoint.md",
+				"do not redo the repair or open a duplicate PR",
+				`complete_chunk(chunk_id="c1", dispatch_id="vanadis-c1-turn-1", summary="<PASS evidence>")`,
+			},
+		},
+		{
+			name:         "deployed repair without repo uses PR number",
+			chunk:        model.VanadisChunk{ID: "c1", Mode: "action", Status: "running", PRNumber: 9, StallNudges: 2},
+			wantContains: []string{"Repair PR #9", `dispatch_id="vanadis-c1-turn-2"`},
+		},
+		{name: "first launch returns empty", chunk: model.VanadisChunk{ID: "c1", Mode: "action", Status: "running", StallNudges: 0, PRNumber: 7}, wantEmpty: true},
+		{name: "retry_action_chunk launch returns empty", chunk: model.VanadisChunk{ID: "c1", Mode: "action", Status: "pending", StallNudges: 1, PRNumber: 0}, wantEmpty: true},
+		{name: "pr chunk returns empty", chunk: model.VanadisChunk{ID: "c1", Mode: "pr", Status: "running", StallNudges: 1, PRNumber: 7}, wantEmpty: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := FormatActionRepairDeployedNotice(tc.chunk)
+			if tc.wantEmpty {
+				assert.Empty(t, got)
+				return
+			}
+			for _, want := range tc.wantContains {
+				assert.Contains(t, got, want)
+			}
+		})
+	}
+}
+
+func TestFormatActionDeployFailurePrompt(t *testing.T) {
+	t.Parallel()
+	got := FormatActionDeployFailurePrompt(
+		model.VanadisChunk{ID: "c1", Mode: "action", Status: "deploy_failed", Repo: "owner/repo", PRNumber: 7, StallNudges: 1},
+		prwire.PRLifecycleEvent{Event: "deploy_failed", JobName: "synapse", Repo: "owner/repo", PRNumber: 7, Details: "crashloop"},
+	)
+	assert.Contains(t, got, "[VANADIS ACTION REPAIR DEPLOY FAILED]")
+	assert.Contains(t, got, "Deployment failed for job synapse")
+	assert.Contains(t, got, "/tmp/vanadis-c1/checkpoint.md")
+	assert.Contains(t, got, "vanadis-c1-turn-1")
+	assert.Contains(t, got, "--vanadis-chunk c1")
+	assert.Contains(t, got, `complete_chunk(chunk_id="c1", dispatch_id="vanadis-c1-turn-1"`)
+}
