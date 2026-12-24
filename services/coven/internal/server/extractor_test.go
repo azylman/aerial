@@ -1083,6 +1083,103 @@ func TestFactExtractionPromptIncludesAgentKind(t *testing.T) {
 	assert.Contains(t, FactExtractionPrompt, "operates")
 }
 
+func TestFactExtractionPromptEnforcesEmptyJSON(t *testing.T) {
+	t.Parallel()
+	assert.Contains(t, FactExtractionPrompt, "procedural candidates, entity updates, or proactive preferences")
+	assert.Contains(t, FactExtractionPrompt, `MUST be {"facts": []}`)
+	assert.Contains(t, FactExtractionPrompt, "never prose, apologies, or explanations")
+}
+
+func TestParseFactsJSON_Hardened(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		raw        string
+		wantErr    bool
+		wantErrSub string
+		wantFacts  []ExtractedFactItem
+	}{
+		{
+			name:       "empty input returns error",
+			raw:        "   \n\t  ",
+			wantErr:    true,
+			wantErrSub: "empty raw facts payload",
+		},
+		{
+			name:       "pure prose rejected",
+			raw:        "Sorry, there are no durable facts in this conversation.",
+			wantErr:    true,
+			wantErrSub: "no json object found in raw output",
+		},
+		{
+			name:       "prose with only stray brace rejected",
+			raw:        "The {model} did not find any facts to store.",
+			wantErr:    true,
+			wantErrSub: "invalid character 'm'",
+		},
+		{
+			name:      "fenced json block parsed",
+			raw:       "Here is the output:\n```json\n{\"facts\":[{\"fact_text\":\"User prefers green tea.\"}]}\n```\nDone.",
+			wantFacts: []ExtractedFactItem{{FactText: "User prefers green tea."}},
+		},
+		{
+			name:      "fenced uppercase JSON block parsed",
+			raw:       "```JSON\n{\"facts\":[]}\n```",
+			wantFacts: []ExtractedFactItem{},
+		},
+		{
+			name:      "fenced block without language tag parsed",
+			raw:       "Result:\n```\n{\"facts\":[{\"fact_text\":\"User lives in Oakland.\"}]}\n```",
+			wantFacts: []ExtractedFactItem{{FactText: "User lives in Oakland."}},
+		},
+		{
+			name:      "invalid fenced block falls through to valid fenced block",
+			raw:       "Bad example:\n```\n{not json}\n```\nReal output:\n```json\n{\"facts\":[{\"fact_text\":\"User drives a hatchback.\"}]}\n```",
+			wantFacts: []ExtractedFactItem{{FactText: "User drives a hatchback."}},
+		},
+		{
+			name:      "stray brace before fenced json block ignored",
+			raw:       "Note from {model}: here you go.\n```json\n{\"facts\":[]}\n```",
+			wantFacts: []ExtractedFactItem{},
+		},
+		{
+			name:      "stray brace before raw json object ignored",
+			raw:       "Response from {model} had one fact: {\"facts\":[{\"fact_text\":\"User likes espresso.\"}]}",
+			wantFacts: []ExtractedFactItem{{FactText: "User likes espresso."}},
+		},
+		{
+			name:      "unrelated valid json before schema json skipped",
+			raw:       "Meta: {\"model\":\"test\"} Payload: {\"facts\":[{\"fact_text\":\"User bikes daily.\"}]}",
+			wantFacts: []ExtractedFactItem{{FactText: "User bikes daily."}},
+		},
+		{
+			name:      "unclosed fence falls back to raw scan",
+			raw:       "```json\n{\"facts\":[{\"fact_text\":\"User reads sci-fi.\"}]}",
+			wantFacts: []ExtractedFactItem{{FactText: "User reads sci-fi."}},
+		},
+		{
+			name:      "literal empty object decodes cleanly",
+			raw:       "{}",
+			wantFacts: nil,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			payload, err := parseFactsJSON(tc.raw)
+			if tc.wantErr {
+				require.Error(t, err)
+				require.ErrorContains(t, err, tc.wantErrSub)
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, payload)
+			assert.Equal(t, tc.wantFacts, payload.Facts)
+		})
+	}
+}
+
 func TestExtractedFactItem_UnmarshalJSON(t *testing.T) {
 	t.Parallel()
 

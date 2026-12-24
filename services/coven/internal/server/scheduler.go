@@ -346,7 +346,26 @@ const (
 	extractAttemptStateKey = "extract_attempt"
 	// maxExtractAttempts is the house agent-retry cap for one batch's LLM answer.
 	maxExtractAttempts = 3
+	// maxRejectedPreviewRunes bounds the raw LLM response snippet logged on rejection.
+	maxRejectedPreviewRunes = 160
+	// extractStrictJSONRetryReminder is appended on retries after a rejected non-JSON answer.
+	extractStrictJSONRetryReminder = "\n\nIMPORTANT: Your previous response could not be parsed as valid JSON. Respond with ONLY a single raw JSON object matching the schema above (for example, {\"facts\": []}). Do not include prose, apologies, explanations, or markdown fences."
 )
+
+func truncateLogPreview(raw string, maxRunes int) string {
+	collapsed := strings.Join(strings.Fields(raw), " ")
+	runes := []rune(collapsed)
+	if maxRunes <= 0 {
+		return ""
+	}
+	if len(runes) <= maxRunes {
+		return collapsed
+	}
+	if maxRunes <= 3 {
+		return string(runes[:maxRunes])
+	}
+	return string(runes[:maxRunes-3]) + "..."
+}
 
 // extractAttemptState counts rejected LLM answers and rate-limit deferrals for the batch
 // that starts after Watermark.
@@ -470,6 +489,9 @@ func (c *CovenThread) processBatch(ctx restate.ObjectContext, req ExtractJobRequ
 	}
 
 	llmKey := extractLLMKey(agent, threadID, batch.Watermark, attempt+rlAttempt)
+	if attempt > 0 {
+		batch.Prompt += extractStrictJSONRetryReminder
+	}
 	ans, err := restatekit.RunInSpan(ctx, "coven.extract.llm", func(stepCtx context.Context, rc restate.RunContext) (extractAnswer, error) {
 		return c.worker.callExtractStep(stepCtx, llmKey, agent, batch)
 	}, restate.WithName("extract-llm"))
@@ -522,7 +544,7 @@ func (w *Worker) callExtractStep(ctx context.Context, llmKey, agent string, batc
 	callCtx, cancel := context.WithTimeout(spanCtx, w.extractTimeout)
 	defer cancel()
 
-	ans, err := callExtractLLM(withLLMKey(callCtx, llmKey), w.llmClient, batch.Prompt)
+	ans, rawResp, err := callExtractLLM(withLLMKey(callCtx, llmKey), w.llmClient, batch.Prompt)
 	if errors.Is(err, eriwire.ErrRateLimited) {
 		slog.WarnContext(ctx, "[Memory] extraction LLM rate-limited (429), deferring batch", "llm_key", llmKey)
 		return extractAnswer{RateLimited: true}, nil
@@ -536,7 +558,7 @@ func (w *Worker) callExtractStep(ctx context.Context, llmKey, agent string, batc
 		return extractAnswer{}, err
 	}
 	if ans.Rejected != "" {
-		slog.WarnContext(ctx, "[Memory] extraction LLM answer rejected", "llm_key", llmKey, "reason", ans.Rejected)
+		slog.WarnContext(ctx, "[Memory] extraction LLM answer rejected", "llm_key", llmKey, "reason", ans.Rejected, "preview", truncateLogPreview(rawResp, maxRejectedPreviewRunes))
 	}
 	return ans, nil
 }
