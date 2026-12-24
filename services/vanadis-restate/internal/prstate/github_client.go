@@ -343,7 +343,7 @@ func (c *GitHubClient) UnstableHeadCheckStatus(ctx context.Context, repo, sha st
 	return commitStatusesStatus(statuses)
 }
 
-func (c *GitHubClient) headCheckStatus(ctx context.Context, repo, sha string, blockCancelled bool) HeadCheckStatus {
+func (c *GitHubClient) headCheckStatus(ctx context.Context, repo, sha string, strict bool) HeadCheckStatus {
 	repo = strings.TrimSpace(repo)
 	sha = strings.TrimSpace(sha)
 	if repo == "" || sha == "" || prwire.IsZeroSHA(sha) {
@@ -355,7 +355,7 @@ func (c *GitHubClient) headCheckStatus(ctx context.Context, repo, sha string, bl
 	path := fmt.Sprintf("/repos/%s/commits/%s/check-runs?per_page=100", repo, url.PathEscape(sha))
 	if gerr := c.getJSON(ctx, path, 2<<20, &resp); gerr != nil {
 		if gerr.NotFound() {
-			if blockCancelled {
+			if strict {
 				return HeadCheckBlocked
 			}
 			return HeadCheckClear
@@ -365,7 +365,7 @@ func (c *GitHubClient) headCheckStatus(ctx context.Context, repo, sha string, bl
 		}
 		return HeadCheckBlocked
 	}
-	return classifyCheckRuns(resp.CheckRuns, blockCancelled)
+	return classifyCheckRuns(resp.CheckRuns, strict)
 }
 
 func commitStatusesStatus(statuses []GitHubCommitStatus) HeadCheckStatus {
@@ -386,13 +386,14 @@ func commitStatusesStatus(statuses []GitHubCommitStatus) HeadCheckStatus {
 // non-ignored check runs exist yet (for example right after a push before
 // GitHub registers workflow runs, or on a conflicting PR where pull_request
 // workflows do not run), HeadCheckBlocked when any non-gate non-cancelled
-// failure (or cancelled run when blockCancelled is true), pending gate
-// aggregator, pending RoboRev review, or remaining pending non-gate check
-// blocks, and HeadCheckClear otherwise. A completed "success" gate aggregator
-// overrides remaining pending non-RoboRev, non-gate checks (such as stuck
-// third-party summary runs). When blockCancelled is false, cancelled runs alone
-// do not block branch updates so interrupted PRs can re-sync with main.
-func classifyCheckRuns(runs []gitHubCheckRun, blockCancelled bool) HeadCheckStatus {
+// failure (or cancelled run when strict is true), pending gate aggregator,
+// pending RoboRev review, or remaining pending non-gate check blocks, and
+// HeadCheckClear otherwise. When strict is true, any pending non-ignored check
+// blocks even if a gate aggregator succeeded. When strict is false, a completed
+// "success" gate aggregator overrides remaining pending non-RoboRev, non-gate
+// checks (such as stuck third-party summary runs), and cancelled runs alone do
+// not block branch updates so interrupted PRs can re-sync with main.
+func classifyCheckRuns(runs []gitHubCheckRun, strict bool) HeadCheckStatus {
 	deduped := dedupeLatestCheckRuns(runs)
 	if len(deduped) == 0 {
 		return HeadCheckEmpty
@@ -402,7 +403,7 @@ func classifyCheckRuns(runs []gitHubCheckRun, blockCancelled bool) HeadCheckStat
 		status := strings.TrimSpace(cr.Status)
 		conclusion := strings.TrimSpace(cr.Conclusion)
 		if strings.EqualFold(status, "completed") && strings.EqualFold(conclusion, "cancelled") {
-			if blockCancelled {
+			if strict {
 				return HeadCheckBlocked
 			}
 			continue
@@ -430,7 +431,7 @@ func classifyCheckRuns(runs []gitHubCheckRun, blockCancelled bool) HeadCheckStat
 	if pendingRoboRev || gatePending {
 		return HeadCheckBlocked
 	}
-	if pendingNonGate && !gatePassed {
+	if pendingNonGate && (strict || !gatePassed) {
 		return HeadCheckBlocked
 	}
 	return HeadCheckClear

@@ -490,7 +490,13 @@ func TestGitHubClientUnstableHeadCheckStatus(t *testing.T) {
 		{
 			name:   "cancelled non-ignored check run blocks",
 			sha:    "h1",
-			routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"test","status":"completed","conclusion":"cancelled"}]}`}}},
+			routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"test","status":"completed","conclusion":"cancelled"}]}`}}, statusRoute: {{Status: 200, Body: `{"state":"pending","statuses":[]}`}}},
+			want:   HeadCheckBlocked,
+		},
+		{
+			name:   "passing gate with pending non-gate check blocks",
+			sha:    "h1",
+			routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"CI Gate","status":"completed","conclusion":"success"},{"id":2,"name":"external-scan","status":"in_progress"}]}`}}, statusRoute: {{Status: 200, Body: `{"state":"pending","statuses":[]}`}}},
 			want:   HeadCheckBlocked,
 		},
 		{
@@ -506,9 +512,10 @@ func TestGitHubClientUnstableHeadCheckStatus(t *testing.T) {
 			want:   HeadCheckClear,
 		},
 		{
-			name: "missing commit check-runs fails closed",
-			sha:  "h1",
-			want: HeadCheckBlocked,
+			name:   "missing commit check-runs fails closed",
+			sha:    "h1",
+			routes: map[string][]apiResponse{statusRoute: {{Status: 200, Body: `{"state":"pending","statuses":[]}`}}},
+			want:   HeadCheckBlocked,
 		},
 		{
 			name:   "empty check runs returns empty without reading statuses",
