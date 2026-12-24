@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -607,4 +608,37 @@ func TestLimaDriver_RefreshRuntime_QuiesceFailureAbortsWithoutDelete(t *testing.
 	for _, call := range runner.calls {
 		assert.NotEqual(t, "delete", call.args[0], "must not delete old VM when quiesce fails")
 	}
+}
+
+func TestLimaDriver_QuiesceGuest_SignalsEriRestateBeforeKillall(t *testing.T) {
+	t.Parallel()
+
+	runner := &stubRunner{
+		results: []stubRunnerResult{
+			{},
+		},
+	}
+
+	d, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath: "/bin/limactl",
+		LimaHome:    t.TempDir(),
+		Runner:      runner,
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, d.quiesceGuest(t.Context()))
+	require.Len(t, runner.calls, 1)
+	require.Len(t, runner.calls[0].args, 7)
+	assert.Equal(t, []string{"shell", "aerial", "--", "sudo", "sh", "-c"}, runner.calls[0].args[:6])
+
+	script := runner.calls[0].args[6]
+	assert.True(t, strings.HasPrefix(script, "set -e;"))
+
+	sigIdx := strings.Index(script, "if pkill -TERM -x eri-restate 2>/dev/null; then sleep 2; fi;")
+	stopIdx := strings.Index(script, "systemctl stop aerial-first-boot.service k3s.service || true;")
+	killIdx := strings.Index(script, "/usr/local/bin/k3s-killall.sh;")
+	assert.Greater(t, sigIdx, 0, "quiesce script must signal eri-restate with SIGTERM")
+	assert.Greater(t, stopIdx, sigIdx, "quiesce script must signal eri-restate before stopping k3s.service")
+	assert.Greater(t, killIdx, stopIdx, "quiesce script must stop k3s.service before running k3s-killall.sh")
+	assert.Contains(t, script, "if systemctl is-active --quiet k3s.service; then exit 1; fi; sync")
 }
