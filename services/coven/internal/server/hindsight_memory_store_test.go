@@ -3,20 +3,37 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/restatetest"
 	"github.com/azylman/aerial/services/coven/internal/config"
 	"github.com/azylman/aerial/services/coven/internal/store"
 )
+
+type recordingRoundTripper struct {
+	calls atomic.Int64
+	err   error
+}
+
+func (r *recordingRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
+	r.calls.Add(1)
+	if r.err != nil {
+		return nil, r.err
+	}
+	return nil, errors.New("unexpected transport call")
+}
 
 func TestResolveHindsightAssistantName(t *testing.T) {
 	t.Parallel()
@@ -149,6 +166,7 @@ func TestDispatchHindsightMemoryStoreRetain(t *testing.T) {
 		sourceAgent    string
 		sourceThreadID string
 		statusCode     int
+		wantBankID     string
 		wantDocID      string
 		wantUpdateKey  bool
 		wantContext    string
@@ -162,6 +180,7 @@ func TestDispatchHindsightMemoryStoreRetain(t *testing.T) {
 			sourceAgent:    "bot-b",
 			sourceThreadID: "th-coffee",
 			statusCode:     http.StatusAccepted,
+			wantBankID:     "shared-personal",
 			wantDocID:      "memory_store:fact:42",
 			wantUpdateKey:  false,
 			wantContext:    "Explicit memory_store save in thread th-coffee — identities: Owner (the user), Bravo (the assistant)",
@@ -175,10 +194,25 @@ func TestDispatchHindsightMemoryStoreRetain(t *testing.T) {
 			sourceAgent:    "bot-c",
 			sourceThreadID: "   ",
 			statusCode:     http.StatusAccepted,
+			wantBankID:     "shared-personal",
 			wantDocID:      "memory_store:fact:42",
 			wantUpdateKey:  true,
 			wantContext:    "Explicit memory_store save — identities: Owner (the user), bot-c (the assistant)",
 			wantTags:       []string{"source:memory_store", "agent:bot-c", "domain:personal"},
+		},
+		{
+			name:           "engineering thread routes to engineering bank",
+			action:         "inserted",
+			factID:         55,
+			factText:       "Deployments in this channel require race tests",
+			sourceAgent:    "aerial",
+			sourceThreadID: "th-eng-1",
+			statusCode:     http.StatusAccepted,
+			wantBankID:     "shared-engineering",
+			wantDocID:      "memory_store:fact:55",
+			wantUpdateKey:  false,
+			wantContext:    "Explicit memory_store save in thread th-eng-1 — identities: Owner (the user), Atlas (the assistant)",
+			wantTags:       []string{"source:memory_store", "agent:aerial", "domain:engineering"},
 		},
 		{
 			name:           "restate error is swallowed without panic",
@@ -188,6 +222,7 @@ func TestDispatchHindsightMemoryStoreRetain(t *testing.T) {
 			sourceAgent:    "aerial",
 			sourceThreadID: "",
 			statusCode:     http.StatusInternalServerError,
+			wantBankID:     "shared-personal",
 			wantDocID:      "memory_store:fact:77",
 			wantUpdateKey:  false,
 			wantContext:    "Explicit memory_store save — identities: Owner (the user), Atlas (the assistant)",
@@ -222,11 +257,13 @@ func TestDispatchHindsightMemoryStoreRetain(t *testing.T) {
 				RestateIngressURL: mockRestate.URL,
 				HTTPClient:        mockRestate.Client(),
 				Hindsight: config.HindsightConfig{
-					Enabled:         true,
-					URL:             "http://hindsight.test:8888",
-					BankID:          "shared-personal",
-					DefaultUserName: "Owner",
-					AssistantName:   "Atlas",
+					Enabled:               true,
+					URL:                   "http://hindsight.test:8888",
+					BankID:                "shared-personal",
+					EngineeringBankID:     "shared-engineering",
+					EngineeringChannelIDs: []string{"th-eng-1"},
+					DefaultUserName:       "Owner",
+					AssistantName:         "Atlas",
 					SpeakerAliases: map[string]string{
 						"bot-b": "Bravo",
 					},
@@ -241,7 +278,7 @@ func TestDispatchHindsightMemoryStoreRetain(t *testing.T) {
 			got := calls[0]
 			assert.Equal(t, "/HindsightRetainService/Retain/send", got.path)
 			assert.Equal(t, "http://hindsight.test:8888", got.body.BaseURL)
-			assert.Equal(t, "shared-personal", got.body.BankID)
+			assert.Equal(t, tc.wantBankID, got.body.BankID)
 			assert.Equal(t, hindsightSourceMemoryStore, got.body.Source)
 			assert.Equal(t, tc.wantDocID, got.body.DocumentID)
 			if tc.wantUpdateKey {
@@ -297,7 +334,6 @@ func TestDispatchHindsightMemoryStoreRetain_NoOps(t *testing.T) {
 		{name: "disabled config", worker: NewWorker(WorkerConfig{RestateIngressURL: mockRestate.URL, HTTPClient: mockRestate.Client(), Hindsight: config.HindsightConfig{Enabled: false, URL: "http://hindsight.test:8888", BankID: "b"}}), factID: 1, action: "inserted", factText: "valid fact text"},
 		{name: "empty hindsight url", worker: NewWorker(WorkerConfig{RestateIngressURL: mockRestate.URL, HTTPClient: mockRestate.Client(), Hindsight: config.HindsightConfig{Enabled: true, BankID: "b"}}), factID: 1, action: "inserted", factText: "valid fact text"},
 		{name: "empty bank id", worker: NewWorker(WorkerConfig{RestateIngressURL: mockRestate.URL, HTTPClient: mockRestate.Client(), Hindsight: config.HindsightConfig{Enabled: true, URL: "http://hindsight.test:8888"}}), factID: 1, action: "inserted", factText: "valid fact text"},
-		{name: "empty restate ingress url", worker: NewWorker(WorkerConfig{HTTPClient: mockRestate.Client(), Hindsight: enabledCfg}), factID: 1, action: "inserted", factText: "valid fact text"},
 		{name: "reinforced action skipped", worker: NewWorker(WorkerConfig{RestateIngressURL: mockRestate.URL, HTTPClient: mockRestate.Client(), Hindsight: enabledCfg}), factID: 1, action: "reinforced", factText: "valid fact text"},
 		{name: "non-positive fact id skipped", worker: NewWorker(WorkerConfig{RestateIngressURL: mockRestate.URL, HTTPClient: mockRestate.Client(), Hindsight: enabledCfg}), factID: 0, action: "inserted", factText: "valid fact text"},
 		{name: "blank fact text skipped", worker: NewWorker(WorkerConfig{RestateIngressURL: mockRestate.URL, HTTPClient: mockRestate.Client(), Hindsight: enabledCfg}), factID: 1, action: "inserted", factText: "   "},
@@ -306,16 +342,39 @@ func TestDispatchHindsightMemoryStoreRetain_NoOps(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			dispatchHindsightMemoryStoreRetain(t.Context(), tc.worker, tc.factID, tc.action, tc.factText, "aerial", "")
-			hook := newHindsightMemoryStoreHook(tc.worker)
-			hook(t.Context(), tc.factID, tc.action, tc.factText, "aerial", "")
 		})
 	}
 }
 
+func TestDispatchHindsightMemoryStoreRetain_EmptyIngressSkipsTransport(t *testing.T) {
+	t.Parallel()
+	rt := &recordingRoundTripper{}
+	worker := NewWorker(WorkerConfig{
+		HTTPClient: &http.Client{Transport: rt},
+		Hindsight: config.HindsightConfig{
+			Enabled: true,
+			URL:     "http://hindsight.test:8888",
+			BankID:  "shared-personal",
+		},
+	})
+	dispatchHindsightMemoryStoreRetain(t.Context(), worker, 1, "inserted", "valid fact text", "aerial", "")
+	assert.Zero(t, rt.calls.Load())
+}
+
 func TestNewHindsightMemoryStoreHook_AsyncDispatch(t *testing.T) {
 	t.Parallel()
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
 	done := make(chan HindsightRetainRequest, 1)
+
 	mockRestate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case entered <- struct{}{}:
+		default:
+		}
+		<-release
 		raw, err := io.ReadAll(r.Body)
 		assert.NoError(t, err)
 		var req HindsightRetainRequest
@@ -324,7 +383,8 @@ func TestNewHindsightMemoryStoreHook_AsyncDispatch(t *testing.T) {
 		_, _ = w.Write([]byte(`{"invocationId":"inv-async"}`))
 		done <- req
 	}))
-	defer mockRestate.Close()
+	t.Cleanup(mockRestate.Close)
+	t.Cleanup(unblock)
 
 	worker := NewWorker(WorkerConfig{
 		Stack:             "aerial",
@@ -342,7 +402,25 @@ func TestNewHindsightMemoryStoreHook_AsyncDispatch(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	hook := newHindsightMemoryStoreHook(worker)
-	hook(ctx, 99, "inserted", "Survives caller context cancel", "aerial", "th-99")
+	hookReturned := make(chan struct{})
+	go func() {
+		hook(ctx, 99, "inserted", "Survives caller context cancel", "aerial", "th-99")
+		close(hookReturned)
+	}()
+
+	select {
+	case <-hookReturned:
+	case <-time.After(2 * time.Second):
+		require.Fail(t, "hook blocked while Restate ingress handler was still held open")
+	}
+
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		require.Fail(t, "timed out waiting for async dispatch to reach Restate ingress")
+	}
+
+	unblock()
 
 	select {
 	case req := <-done:
@@ -351,4 +429,139 @@ func TestNewHindsightMemoryStoreHook_AsyncDispatch(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		require.Fail(t, "timed out waiting for async memory_store retain dispatch")
 	}
+}
+
+func TestHindsightRetainService_MemoryStoreStaleGuard(t *testing.T) {
+	t.Parallel()
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	currentID, err := s.InsertFact(t.Context(), "Current fact text", testEmbedding(1.0), "aerial")
+	require.NoError(t, err)
+	supersededID, err := s.InsertFact(t.Context(), "Newer updated fact text", testEmbedding(0.5), "aerial")
+	require.NoError(t, err)
+
+	tests := []struct {
+		name      string
+		source    string
+		docID     string
+		itemDocID string
+		content   string
+		wantCalls int
+	}{
+		{
+			name:      "matching current fact is retained",
+			source:    hindsightSourceMemoryStore,
+			docID:     "memory_store:fact:1",
+			content:   "Current fact text",
+			wantCalls: 1,
+		},
+		{
+			name:      "superseded fact is dropped",
+			source:    hindsightSourceMemoryStore,
+			docID:     "memory_store:fact:2",
+			content:   "Old inserted fact text",
+			wantCalls: 0,
+		},
+		{
+			name:      "deleted fact is dropped via item document id fallback",
+			source:    hindsightSourceMemoryStore,
+			docID:     "",
+			itemDocID: "memory_store:fact:999",
+			content:   "Deleted fact text",
+			wantCalls: 0,
+		},
+		{
+			name:      "non-memory_store source bypasses guard",
+			source:    hindsightSourceDiscord,
+			docID:     "discord:aerial:th-1:1-1",
+			content:   "User: hi\nAtlas: hello",
+			wantCalls: 1,
+		},
+		{
+			name:      "non-numeric memory_store doc id bypasses guard",
+			source:    hindsightSourceMemoryStore,
+			docID:     "memory_store:fact:not-a-number",
+			content:   "Unparsed document id",
+			wantCalls: 1,
+		},
+	}
+	require.Equal(t, int64(1), currentID)
+	require.Equal(t, int64(2), supersededID)
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			client := &stubHindsightClient{results: []HindsightRetainResult{{Kind: HindsightRetainOK, StatusCode: http.StatusOK}}}
+			worker := NewWorker(WorkerConfig{
+				Store:           s,
+				HindsightClient: client,
+				Hindsight:       config.HindsightConfig{Enabled: true, URL: "http://hindsight.test:8888", BankID: "shared-personal"},
+			})
+			itemDocID := tc.itemDocID
+			if itemDocID == "" {
+				itemDocID = tc.docID
+			}
+			req := HindsightRetainRequest{
+				BaseURL:    "http://hindsight.test:8888",
+				BankID:     "shared-personal",
+				Source:     tc.source,
+				DocumentID: tc.docID,
+				Items:      []HindsightRetainItem{{Content: tc.content, DocumentID: itemDocID}},
+			}
+			h := restatetest.NewObjectHarness(t, "svc")
+			require.NoError(t, NewHindsightRetainService(worker).Retain(h.ObjCtx, req))
+			assert.Len(t, client.calls, tc.wantCalls)
+		})
+	}
+}
+
+func TestHindsightRetainService_MemoryStoreStaleGuard_DBErrorRetries(t *testing.T) {
+	t.Parallel()
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	require.NoError(t, db.Close())
+
+	client := &stubHindsightClient{}
+	worker := NewWorker(WorkerConfig{
+		Store:           s,
+		HindsightClient: client,
+		Hindsight:       config.HindsightConfig{Enabled: true, URL: "http://hindsight.test:8888", BankID: "shared-personal"},
+	})
+	req := HindsightRetainRequest{
+		BaseURL:    "http://hindsight.test:8888",
+		BankID:     "shared-personal",
+		Source:     hindsightSourceMemoryStore,
+		DocumentID: "memory_store:fact:1",
+		Items:      []HindsightRetainItem{{Content: "Fact text", DocumentID: "memory_store:fact:1"}},
+	}
+	h := restatetest.NewObjectHarness(t, "svc")
+	require.Error(t, NewHindsightRetainService(worker).Retain(h.ObjCtx, req))
+	assert.Empty(t, client.calls)
+}
+
+func TestMetrics_MemoryStoreSourcePreInitialized(t *testing.T) {
+	t.Parallel()
+	families, err := prometheus.DefaultGatherer.Gather()
+	require.NoError(t, err)
+	found := false
+	for _, mf := range families {
+		if mf.GetName() != "coven_hindsight_retain_total" {
+			continue
+		}
+		for _, m := range mf.GetMetric() {
+			var src, status string
+			for _, lp := range m.GetLabel() {
+				switch lp.GetName() {
+				case "source":
+					src = lp.GetValue()
+				case "status":
+					status = lp.GetValue()
+				}
+			}
+			if src == hindsightSourceMemoryStore && status == statusSuccess {
+				found = true
+			}
+		}
+	}
+	assert.True(t, found, "expected coven_hindsight_retain_total series for source=memory_store,status=success to be pre-initialized")
 }

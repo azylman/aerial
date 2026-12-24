@@ -2,11 +2,13 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -34,6 +36,7 @@ const (
 	hindsightDefaultTurnBatchLimit         = 50
 	hindsightDBTimeout                     = 5 * time.Second
 	hindsightMemoryStoreDispatchTimeout    = 3 * time.Second
+	hindsightMemoryStoreDocPrefix          = "memory_store:fact:"
 	hindsightInFlightHoldMaxAge            = 2 * time.Hour
 	hindsightDomainEngineering             = "engineering"
 	hindsightDomainPersonal                = "personal"
@@ -226,6 +229,19 @@ func (s *HindsightRetainService) Retain(ctx restate.Context, req HindsightRetain
 		callReq.BankID = bankID
 		if strings.TrimSpace(callReq.IdempotencyKey) == "" {
 			callReq.IdempotencyKey = keyBase
+		}
+
+		// Re-check current fact text before sending so delayed 429 retries, retryable errors,
+		// or out-of-order deliveries cannot overwrite a newer version or resurrect a deleted fact.
+		var st store.Store
+		if s.worker != nil {
+			st = s.worker.store
+		}
+		if drop, checkErr := shouldDropStaleMemoryStoreRetain(stepCtx, st, source, bankID, callReq); checkErr != nil {
+			RecordHindsightRetain(source, hindsightStatusRetryableError, 0)
+			return HindsightRetainResult{Kind: HindsightRetainRetryable, Message: checkErr.Error()}, checkErr
+		} else if drop {
+			return HindsightRetainResult{Kind: HindsightRetainOK}, nil
 		}
 
 		callCtx, cancel := context.WithTimeout(stepCtx, cfg.Timeout())
@@ -976,23 +992,66 @@ func dispatchHindsightExtract(ctx context.Context, worker *Worker, targetAgent, 
 // memory_store inserts and updates into HindsightRetainService via Restate ingress.
 func newHindsightMemoryStoreHook(worker *Worker) func(ctx context.Context, factID int64, action, factText, sourceAgent, sourceThreadID string) {
 	return func(ctx context.Context, factID int64, action, factText, sourceAgent, sourceThreadID string) {
-		if worker == nil || factID <= 0 || strings.TrimSpace(factText) == "" {
-			return
-		}
-		if action != factActionInserted && action != factActionUpdated {
-			return
-		}
-		cfg := worker.reloadHindsightConfig()
-		if !cfg.Enabled || cfg.URL == "" || cfg.BankID == "" || strings.TrimSpace(worker.RestateIngressURL()) == "" {
-			return
-		}
-		detachedCtx := context.WithoutCancel(ctx)
-		go dispatchHindsightMemoryStoreRetain(detachedCtx, worker, factID, action, factText, sourceAgent, sourceThreadID)
+		go dispatchHindsightMemoryStoreRetain(context.WithoutCancel(ctx), worker, factID, action, factText, sourceAgent, sourceThreadID)
 	}
+}
+
+func parseHindsightMemoryStoreFactID(docID string) (int64, bool) {
+	raw, ok := strings.CutPrefix(strings.TrimSpace(docID), hindsightMemoryStoreDocPrefix)
+	if !ok || raw == "" {
+		return 0, false
+	}
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, false
+	}
+	return id, true
+}
+
+func shouldDropStaleMemoryStoreRetain(ctx context.Context, st store.Store, source, bankID string, req HindsightRetainRequest) (bool, error) {
+	if source != hindsightSourceMemoryStore || st == nil || len(req.Items) == 0 {
+		return false, nil
+	}
+	docID := strings.TrimSpace(req.DocumentID)
+	if docID == "" {
+		docID = strings.TrimSpace(req.Items[0].DocumentID)
+	}
+	factID, ok := parseHindsightMemoryStoreFactID(docID)
+	if !ok {
+		return false, nil
+	}
+	dbCtx, cancel := context.WithTimeout(ctx, hindsightDBTimeout)
+	defer cancel()
+	prov, err := st.GetFactProvenance(dbCtx, factID)
+	if errors.Is(err, store.ErrFactNotFound) {
+		slog.InfoContext(ctx, "[hindsight] dropping stale memory_store retain; fact no longer exists",
+			"source", source,
+			"bank_id", bankID,
+			"document_id", docID,
+			"fact_id", factID,
+		)
+		return true, nil
+	}
+	if err != nil {
+		return false, oops.In(errDomain).With("fact_id", factID, "document_id", docID).Wrapf(err, "failed to verify current memory_store fact before hindsight retain")
+	}
+	if prov != nil && strings.TrimSpace(prov.Fact.FactText) != strings.TrimSpace(req.Items[0].Content) {
+		slog.InfoContext(ctx, "[hindsight] dropping stale memory_store retain; fact was superseded",
+			"source", source,
+			"bank_id", bankID,
+			"document_id", docID,
+			"fact_id", factID,
+		)
+		return true, nil
+	}
+	return false, nil
 }
 
 // dispatchHindsightMemoryStoreRetain sends a single explicit memory_store fact write to
 // HindsightRetainService under a short bounded timeout, logging warnings instead of failing.
+// Because FactInput/facts only record source_thread_id (not parent channel ID), routing matches
+// engineering_channel_ids against sourceThreadID; threads matched only by parent channel ID fall
+// back to cfg.BankID and domain:personal.
 func dispatchHindsightMemoryStoreRetain(ctx context.Context, worker *Worker, factID int64, action, factText, sourceAgent, sourceThreadID string) {
 	if worker == nil || factID <= 0 {
 		return
@@ -1014,11 +1073,12 @@ func dispatchHindsightMemoryStoreRetain(ctx context.Context, worker *Worker, fac
 	}
 
 	now := time.Now().UTC()
-	docID := fmt.Sprintf("memory_store:fact:%d", factID)
+	docID := fmt.Sprintf("%s%d", hindsightMemoryStoreDocPrefix, factID)
 	sendKeyBase := docID
 	if action == factActionUpdated {
 		sendKeyBase = fmt.Sprintf("%s:u:%d", docID, now.UnixNano())
 	}
+	bankID, domain := resolveHindsightBank(cfg, "", sourceThreadID)
 	baseContext := "Explicit memory_store save"
 	if th := strings.TrimSpace(sourceThreadID); th != "" {
 		baseContext = "Explicit memory_store save in thread " + th
@@ -1026,7 +1086,7 @@ func dispatchHindsightMemoryStoreRetain(ctx context.Context, worker *Worker, fac
 	normAgent := config.NormalizeStack(sourceAgent)
 	req := HindsightRetainRequest{
 		BaseURL:        cfg.URL,
-		BankID:         cfg.BankID,
+		BankID:         bankID,
 		Source:         hindsightSourceMemoryStore,
 		DocumentID:     docID,
 		SendKeyBase:    sendKeyBase,
@@ -1040,7 +1100,7 @@ func dispatchHindsightMemoryStoreRetain(ctx context.Context, worker *Worker, fac
 				Tags: []string{
 					"source:" + hindsightSourceMemoryStore,
 					"agent:" + normAgent,
-					"domain:" + hindsightDomainPersonal,
+					"domain:" + domain,
 				},
 			},
 		},

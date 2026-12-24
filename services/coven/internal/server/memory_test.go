@@ -698,8 +698,6 @@ func TestToolHandler_MemoryStoreWithInput_HindsightHook(t *testing.T) {
 		sourceAgent    string
 		sourceThreadID string
 	}
-	var nilHandler *ToolHandler
-	nilHandler.SetHindsightStoreHook(func(context.Context, int64, string, string, string, string) {})
 
 	tests := []struct {
 		name       string

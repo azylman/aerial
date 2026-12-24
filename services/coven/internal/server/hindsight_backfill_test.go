@@ -891,6 +891,47 @@ func TestBuildHindsightConversationBatch_SiblingAttribution(t *testing.T) {
 	}
 }
 
+func TestFormatConversationSpeaker_ReservedSiblingName(t *testing.T) {
+	t.Parallel()
+	cfg := config.HindsightConfig{
+		AssistantName: "Aria",
+		SpeakerAliases: map[string]string{
+			"bot-b": "Bravo",
+		},
+	}
+	tests := []struct {
+		name           string
+		assistantLabel string
+		msg            store.ConversationMessage
+		want           string
+	}{
+		{
+			name:           "colliding display name with unaliased sibling gets handle suffix",
+			assistantLabel: resolveHindsightAssistantName(cfg, "bot-c"),
+			msg:            store.ConversationMessage{AuthorID: "u-555", AuthorName: "imp_user", AuthorGlobalName: "BOT-C"},
+			want:           "BOT-C (@imp_user)",
+		},
+		{
+			name:           "colliding display name without distinct handle gets id suffix",
+			assistantLabel: resolveHindsightAssistantName(cfg, "bot-c"),
+			msg:            store.ConversationMessage{AuthorID: "u-556", AuthorName: "bot-c", AuthorGlobalName: "bot-c"},
+			want:           "bot-c (id:u-556)",
+		},
+		{
+			name:           "non-colliding display name stays unchanged",
+			assistantLabel: resolveHindsightAssistantName(cfg, "bot-c"),
+			msg:            store.ConversationMessage{AuthorID: "u-557", AuthorName: "pat", AuthorGlobalName: "Pat Doe"},
+			want:           "Pat Doe",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, formatConversationSpeaker(cfg, tc.assistantLabel, tc.msg))
+		})
+	}
+}
+
 func TestServer_AdminHindsightBackfill_RBAC(t *testing.T) {
 	assertAdminBackfillRBAC(t, "/admin/hindsight-backfill")
 }

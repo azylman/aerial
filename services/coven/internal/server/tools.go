@@ -126,9 +126,6 @@ type ToolHandler struct {
 // SetHindsightStoreHook configures an optional best-effort hook invoked strictly after
 // successful memory_store inserts and updates (never on reinforcement).
 func (h *ToolHandler) SetHindsightStoreHook(fn func(ctx context.Context, factID int64, action, factText, sourceAgent, sourceThreadID string)) {
-	if h == nil {
-		return
-	}
 	h.hindsightStoreHook = fn
 }
 
