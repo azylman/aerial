@@ -229,10 +229,7 @@ func hindsightRateLimitBackoff(retryAfter time.Duration, attempt int) time.Durat
 
 func hindsightRetryBaseDelay(res HindsightRetainResult, upstreamAttempt int) time.Duration {
 	if res.LocalSaturated {
-		if res.RetryAfter > 0 {
-			return res.RetryAfter
-		}
-		return defaultHindsightLocalSaturatedDelay
+		return res.RetryAfter
 	}
 	return hindsightRateLimitBackoff(res.RetryAfter, upstreamAttempt)
 }

@@ -156,9 +156,12 @@ func (c *HTTPHindsightClient) release() {
 }
 
 // Retain executes POST /v1/default/banks/{bank_id}/memories with async: false.
-// 429, 503, and local concurrency saturation are returned as HindsightRetainRateLimited with
-// parsed Retry-After (or defaultHindsightRateLimitDelay) and a nil error so Restate callers can
-// schedule a delayed ServiceSend outside restate.Run without holding locks.
+// Upstream 429 and 503 responses are returned as HindsightRetainRateLimited with parsed Retry-After
+// (or defaultHindsightRateLimitDelay) and a nil error so Restate callers can schedule a delayed
+// ServiceSend outside restate.Run without holding locks.
+// Local concurrency saturation returns HindsightRetainRateLimited with LocalSaturated set and
+// defaultHindsightLocalSaturatedDelay (no Retry-After header parsed) so callers retry with a short,
+// widely jittered delay without advancing the upstream backoff counter.
 // Other 4xx responses are returned as HindsightRetainTerminal, and other 5xx/network/timeout
 // failures are returned as HindsightRetainRetryable.
 func (c *HTTPHindsightClient) Retain(ctx context.Context, bankID string, req HindsightRetainRequest) (HindsightRetainResult, error) {
