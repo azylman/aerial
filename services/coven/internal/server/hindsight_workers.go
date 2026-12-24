@@ -2,11 +2,13 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,6 +35,8 @@ const (
 	hindsightIngestObjectName              = "HindsightIngest"
 	hindsightDefaultTurnBatchLimit         = 50
 	hindsightDBTimeout                     = 5 * time.Second
+	hindsightMemoryStoreDispatchTimeout    = 3 * time.Second
+	hindsightMemoryStoreDocPrefix          = "memory_store:fact:"
 	hindsightInFlightHoldMaxAge            = 2 * time.Hour
 	hindsightDomainEngineering             = "engineering"
 	hindsightDomainPersonal                = "personal"
@@ -227,6 +231,25 @@ func (s *HindsightRetainService) Retain(ctx restate.Context, req HindsightRetain
 			callReq.IdempotencyKey = keyBase
 		}
 
+		// Re-check current fact text before sending so delayed 429 retries, retryable errors,
+		// or out-of-order deliveries cannot overwrite a newer version or resurrect a deleted fact.
+		var st store.Store
+		if s.worker != nil {
+			st = s.worker.store
+		}
+		if drop, checkErr := shouldDropStaleMemoryStoreRetain(stepCtx, st, source, bankID, callReq); checkErr != nil {
+			kind := HindsightRetainRetryable
+			status := hindsightStatusRetryableError
+			if restate.IsTerminalError(checkErr) {
+				kind = HindsightRetainTerminal
+				status = hindsightStatusTerminalError
+			}
+			RecordHindsightRetain(source, status, 0)
+			return HindsightRetainResult{Kind: kind, Message: checkErr.Error()}, checkErr
+		} else if drop {
+			return HindsightRetainResult{Kind: HindsightRetainOK}, nil
+		}
+
 		callCtx, cancel := context.WithTimeout(stepCtx, cfg.Timeout())
 		defer cancel()
 		out, callErr := client.Retain(callCtx, bankID, callReq)
@@ -316,15 +339,32 @@ type hindsightThreadBatchResult struct {
 	RetainReq HindsightRetainRequest `json:"retain_req"`
 }
 
-func formatHindsightDiscordTurns(cfg config.HindsightConfig, turns []store.Message) string {
+func resolveConfiguredHindsightAssistantName(cfg config.HindsightConfig, agent string) string {
+	a := strings.TrimSpace(agent)
+	if a != "" {
+		if canonical := resolveHindsightSpeaker(cfg, "", a); canonical != "" {
+			return canonical
+		}
+		if !strings.EqualFold(a, config.DefaultStack) {
+			return a
+		}
+	}
+	return strings.TrimSpace(cfg.AssistantName)
+}
+
+func resolveHindsightAssistantName(cfg config.HindsightConfig, agent string) string {
+	if name := resolveConfiguredHindsightAssistantName(cfg, agent); name != "" {
+		return name
+	}
+	return "Assistant"
+}
+
+func formatHindsightDiscordTurns(cfg config.HindsightConfig, agent string, turns []store.Message) string {
 	userLabel := strings.TrimSpace(cfg.DefaultUserName)
 	if userLabel == "" {
 		userLabel = "User"
 	}
-	assistantLabel := strings.TrimSpace(cfg.AssistantName)
-	if assistantLabel == "" {
-		assistantLabel = "Assistant"
-	}
+	assistantLabel := resolveHindsightAssistantName(cfg, agent)
 	var b strings.Builder
 	for i, m := range turns {
 		if i > 0 {
@@ -355,12 +395,12 @@ func firstNonEmptyChannelID(turns []store.Message) string {
 	return ""
 }
 
-func withHindsightSpeakerContext(cfg config.HindsightConfig, base string) string {
+func withHindsightSpeakerContextForAgent(cfg config.HindsightConfig, agent, base string) string {
 	var parts []string
 	if user := strings.TrimSpace(cfg.DefaultUserName); user != "" {
 		parts = append(parts, user+" (the user)")
 	}
-	if assistant := strings.TrimSpace(cfg.AssistantName); assistant != "" {
+	if assistant := resolveConfiguredHindsightAssistantName(cfg, agent); assistant != "" {
 		parts = append(parts, assistant+" (the assistant)")
 	}
 	if len(parts) == 0 {
@@ -369,9 +409,13 @@ func withHindsightSpeakerContext(cfg config.HindsightConfig, base string) string
 	return base + " — identities: " + strings.Join(parts, ", ")
 }
 
+func withHindsightSpeakerContext(cfg config.HindsightConfig, base string) string {
+	return withHindsightSpeakerContextForAgent(cfg, "", base)
+}
+
 func buildHindsightDiscordRetainReq(
 	cfg config.HindsightConfig,
-	channelID, threadID, docID, itemContext, content string,
+	agent, channelID, threadID, docID, itemContext, content string,
 	lastCreatedAt time.Time,
 ) HindsightRetainRequest {
 	bankID, domain := resolveHindsightBank(cfg, channelID, threadID)
@@ -393,7 +437,7 @@ func buildHindsightDiscordRetainReq(
 		Items: []HindsightRetainItem{
 			{
 				Content:    content,
-				Context:    withHindsightSpeakerContext(cfg, itemContext),
+				Context:    withHindsightSpeakerContextForAgent(cfg, agent, itemContext),
 				Timestamp:  ts,
 				DocumentID: docID,
 				Tags: []string{
@@ -424,7 +468,7 @@ func buildHindsightDiscordBatch(cfg config.HindsightConfig, agent, threadID stri
 		Enabled:   true,
 		HasMore:   len(turns) >= batchLimit,
 		MaxRowID:  lastRow,
-		RetainReq: buildHindsightDiscordRetainReq(cfg, channelID, threadID, docID, itemContext, formatHindsightDiscordTurns(cfg, turns), lastTurn.CreatedAt),
+		RetainReq: buildHindsightDiscordRetainReq(cfg, agent, channelID, threadID, docID, itemContext, formatHindsightDiscordTurns(cfg, agent, turns), lastTurn.CreatedAt),
 	}
 }
 
@@ -948,4 +992,139 @@ func dispatchHindsightExtract(ctx context.Context, worker *Worker, targetAgent, 
 	}
 	_, err := ingress.ObjectSend[ExtractJobRequest](ic, hindsightThreadObjectName, url.PathEscape(scopedKey), "Extract").Send(ctx, req, opts...)
 	return err
+}
+
+// newHindsightMemoryStoreHook returns a non-blocking, best-effort hook that mirrors explicit
+// memory_store inserts and updates into HindsightRetainService via Restate ingress.
+func newHindsightMemoryStoreHook(worker *Worker) func(ctx context.Context, factID int64, action, factText, sourceAgent, sourceThreadID string) {
+	return func(ctx context.Context, factID int64, action, factText, sourceAgent, sourceThreadID string) {
+		go dispatchHindsightMemoryStoreRetain(context.WithoutCancel(ctx), worker, factID, action, factText, sourceAgent, sourceThreadID)
+	}
+}
+
+func parseHindsightMemoryStoreFactID(docID string) (int64, bool) {
+	raw, ok := strings.CutPrefix(strings.TrimSpace(docID), hindsightMemoryStoreDocPrefix)
+	if !ok || raw == "" {
+		return 0, false
+	}
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, false
+	}
+	return id, true
+}
+
+func shouldDropStaleMemoryStoreRetain(ctx context.Context, st store.Store, source, bankID string, req HindsightRetainRequest) (bool, error) {
+	if source != hindsightSourceMemoryStore || st == nil || len(req.Items) == 0 {
+		return false, nil
+	}
+	docID := strings.TrimSpace(req.DocumentID)
+	if docID == "" {
+		docID = strings.TrimSpace(req.Items[0].DocumentID)
+	}
+	factID, ok := parseHindsightMemoryStoreFactID(docID)
+	if !ok {
+		return false, nil
+	}
+	dbCtx, cancel := context.WithTimeout(ctx, hindsightDBTimeout)
+	defer cancel()
+	prov, err := st.GetFactProvenance(dbCtx, factID)
+	if errors.Is(err, store.ErrFactNotFound) {
+		slog.InfoContext(ctx, "[hindsight] dropping stale memory_store retain; fact no longer exists",
+			"source", source,
+			"bank_id", bankID,
+			"document_id", docID,
+			"fact_id", factID,
+		)
+		return true, nil
+	}
+	if err != nil {
+		return false, classifyExtractError(oops.In(errDomain).With("fact_id", factID, "document_id", docID).Wrapf(err, "failed to verify current memory_store fact before hindsight retain"))
+	}
+	if prov != nil && strings.TrimSpace(prov.Fact.FactText) != strings.TrimSpace(req.Items[0].Content) {
+		slog.InfoContext(ctx, "[hindsight] dropping stale memory_store retain; fact was superseded",
+			"source", source,
+			"bank_id", bankID,
+			"document_id", docID,
+			"fact_id", factID,
+		)
+		return true, nil
+	}
+	return false, nil
+}
+
+// dispatchHindsightMemoryStoreRetain sends a single explicit memory_store fact write to
+// HindsightRetainService under a short bounded timeout, logging warnings instead of failing.
+// Because FactInput/facts only record source_thread_id (not parent channel ID), routing matches
+// engineering_channel_ids against sourceThreadID; threads matched only by parent channel ID fall
+// back to cfg.BankID and domain:personal.
+func dispatchHindsightMemoryStoreRetain(ctx context.Context, worker *Worker, factID int64, action, factText, sourceAgent, sourceThreadID string) {
+	if worker == nil || factID <= 0 {
+		return
+	}
+	trimmedText := strings.TrimSpace(factText)
+	if trimmedText == "" {
+		return
+	}
+	if action != factActionInserted && action != factActionUpdated {
+		return
+	}
+	cfg := worker.reloadHindsightConfig()
+	if !cfg.Enabled || cfg.URL == "" || cfg.BankID == "" {
+		return
+	}
+	cleanIngress := strings.TrimRight(strings.TrimSpace(worker.RestateIngressURL()), "/")
+	if cleanIngress == "" {
+		return
+	}
+
+	now := time.Now().UTC()
+	docID := fmt.Sprintf("%s%d", hindsightMemoryStoreDocPrefix, factID)
+	sendKeyBase := docID
+	if action == factActionUpdated {
+		sendKeyBase = fmt.Sprintf("%s:u:%d", docID, now.UnixNano())
+	}
+	bankID, domain := resolveHindsightBank(cfg, "", sourceThreadID)
+	baseContext := "Explicit memory_store save"
+	if th := strings.TrimSpace(sourceThreadID); th != "" {
+		baseContext = "Explicit memory_store save in thread " + th
+	}
+	normAgent := config.NormalizeStack(sourceAgent)
+	req := HindsightRetainRequest{
+		BaseURL:        cfg.URL,
+		BankID:         bankID,
+		Source:         hindsightSourceMemoryStore,
+		DocumentID:     docID,
+		SendKeyBase:    sendKeyBase,
+		IdempotencyKey: sendKeyBase,
+		Items: []HindsightRetainItem{
+			{
+				Content:    trimmedText,
+				Context:    withHindsightSpeakerContextForAgent(cfg, sourceAgent, baseContext),
+				Timestamp:  now.Format(time.RFC3339),
+				DocumentID: docID,
+				Tags: []string{
+					"source:" + hindsightSourceMemoryStore,
+					"agent:" + normAgent,
+					"domain:" + domain,
+				},
+			},
+		},
+	}
+
+	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), hindsightMemoryStoreDispatchTimeout)
+	defer cancel()
+	ic := ingress.NewClient(cleanIngress, ingress.WithHttpClient(tracing.Client(worker.HTTPClient())))
+	if _, err := ingress.ServiceSend[HindsightRetainRequest](ic, hindsightRetainServiceName, "Retain").Send(
+		sendCtx,
+		req,
+		restate.WithIdempotencyKey(hindsightRetainSendKey(sendKeyBase, 0)),
+	); err != nil {
+		slog.WarnContext(sendCtx, "[hindsight] failed to dispatch memory_store retain; primary coven write succeeded",
+			"fact_id", factID,
+			"action", action,
+			"agent", normAgent,
+			"error", err,
+		)
+	}
 }

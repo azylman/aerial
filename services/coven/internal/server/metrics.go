@@ -141,8 +141,8 @@ func setGitHubCredentialConfigured(active string) {
 var (
 	knownOps               = []string{"search", "store", "forget", "context", "extract", "consolidate"}
 	knownStatuses          = []string{statusSuccess, "error"}
-	knownFactActions       = []string{"inserted", "updated", "reinforced", "deleted"}
-	knownHindsightSources  = []string{"discord", "email", "calendar"}
+	knownFactActions       = []string{factActionInserted, factActionUpdated, "reinforced", "deleted"}
+	knownHindsightSources  = []string{hindsightSourceDiscord, hindsightSourceEmail, hindsightSourceCalendar, hindsightSourceMemoryStore}
 	knownHindsightStatuses = []string{statusSuccess, "rate_limited", "terminal_error", "retryable_error"}
 )
 

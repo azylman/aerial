@@ -108,13 +108,25 @@ type FactInput struct {
 	SourceThreadID string `json:"source_thread_id,omitempty"`
 }
 
+const (
+	factActionInserted = "inserted"
+	factActionUpdated  = "updated"
+)
+
 // ToolHandler provides methods executing MCP tool invocations and HTTP endpoints.
 type ToolHandler struct {
-	cfg       *config.Config
-	store     store.Store
-	ollama    store.OllamaClient
-	llmClient LLMClientFunc
-	publisher SkillPublisher
+	cfg                *config.Config
+	store              store.Store
+	ollama             store.OllamaClient
+	llmClient          LLMClientFunc
+	publisher          SkillPublisher
+	hindsightStoreHook func(ctx context.Context, factID int64, action, factText, sourceAgent, sourceThreadID string)
+}
+
+// SetHindsightStoreHook configures an optional best-effort hook invoked strictly after
+// successful memory_store inserts and updates (never on reinforcement).
+func (h *ToolHandler) SetHindsightStoreHook(fn func(ctx context.Context, factID int64, action, factText, sourceAgent, sourceThreadID string)) {
+	h.hindsightStoreHook = fn
 }
 
 // NewToolHandler creates a new ToolHandler instance.
@@ -288,12 +300,15 @@ func (h *ToolHandler) MemoryStoreWithInput(ctx context.Context, input FactInput)
 			}
 			return MemoryStoreOutput{}, oops.In(errDomain).Wrapf(updateFactErr, "failed to supersede fact")
 		}
-		RecordFactStored("updated")
+		RecordFactStored(factActionUpdated)
 		RecordOperation("store", "success", time.Since(start).Seconds())
+		if h.hindsightStoreHook != nil {
+			h.hindsightStoreHook(ctx, input.SupersedesID, factActionUpdated, factText, sourceAgent, input.SourceThreadID)
+		}
 		return MemoryStoreOutput{
 			Status:  statusSuccess,
 			FactID:  input.SupersedesID,
-			Action:  "updated",
+			Action:  factActionUpdated,
 			Message: "Fact updated successfully.",
 		}, nil
 	}
@@ -332,12 +347,15 @@ func (h *ToolHandler) MemoryStoreWithInput(ctx context.Context, input FactInput)
 		return MemoryStoreOutput{}, oops.In(errDomain).Wrapf(err, "failed to insert fact")
 	}
 
-	RecordFactStored("inserted")
+	RecordFactStored(factActionInserted)
 	RecordOperation("store", "success", time.Since(start).Seconds())
+	if h.hindsightStoreHook != nil {
+		h.hindsightStoreHook(ctx, id, factActionInserted, factText, sourceAgent, input.SourceThreadID)
+	}
 	return MemoryStoreOutput{
 		Status:  statusSuccess,
 		FactID:  id,
-		Action:  "inserted",
+		Action:  factActionInserted,
 		Message: "Fact inserted successfully.",
 	}, nil
 }
