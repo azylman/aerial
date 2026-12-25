@@ -4,15 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"log"
 	"log/slog"
+	"net/http"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/strutil"
+	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/coven/internal/config"
 	"github.com/azylman/aerial/services/coven/internal/store"
 )
@@ -24,13 +29,17 @@ type MemorySearchArgs struct {
 }
 
 const (
-	queryEmbedTimeout    = 8 * time.Second
-	queryEmbedMaxRetries = 2
-	matchMemoryCandLimit = 15
-	matchMemoryLimit     = 5
-	matchMemoryMinScore  = 0.55
-	matchMemoryMinRunes  = 20
-	matchMemoryMinTokens = 3
+	queryEmbedTimeout         = 8 * time.Second
+	queryEmbedMaxRetries      = 2
+	matchMemoryCandLimit      = 15
+	matchMemoryLimit          = 5
+	matchMemoryMinScore       = 0.55
+	matchMemoryMinRunes       = 20
+	matchMemoryMinTokens      = 3
+	hindsightDirectDocPrefix  = "memory_store:direct:"
+	hindsightReadTimeout      = 15 * time.Second
+	hindsightDefaultListLimit = 100
+	hindsightMaxListLimit     = 1000
 )
 
 func shouldRetrievePreTurnMemory(text string) bool {
@@ -75,6 +84,13 @@ type MemoryExplainOutput struct {
 	Fact              store.Fact         `json:"fact"`
 	SupersessionChain []store.Fact       `json:"supersession_chain"`
 	LinkedEntities    []store.EntityFact `json:"linked_entities"`
+	HindsightID       string             `json:"hindsight_id,omitempty"`
+	ObservationType   string             `json:"observation_type,omitempty"`
+	Context           string             `json:"context,omitempty"`
+	DocumentID        string             `json:"document_id,omitempty"`
+	Tags              []string           `json:"tags,omitempty"`
+	Entities          []string           `json:"entities,omitempty"`
+	Message           string             `json:"message,omitempty"`
 }
 
 // MatchEntitiesOutput defines the response payload for POST /entities/match.
@@ -122,11 +138,20 @@ type ToolHandler struct {
 	ollama             store.OllamaClient
 	llmClient          LLMClientFunc
 	publisher          SkillPublisher
+	hindsight          HindsightClient
+	hindsightHTTPMu    sync.Mutex
+	hindsightHTTP      *HTTPHindsightClient
+	hindsightConfig    *reloadableHindsightConfig
 	hindsightStoreHook func(ctx context.Context, factID int64, action, factText, sourceAgent, sourceThreadID string)
 }
 
+// SetHindsightClient injects the HindsightClient used when hindsight.enabled is true.
+func (h *ToolHandler) SetHindsightClient(client HindsightClient) {
+	h.hindsight = client
+}
+
 // SetHindsightStoreHook configures an optional best-effort hook invoked strictly after
-// successful memory_store inserts and updates (never on reinforcement).
+// successful legacy memory_store inserts and updates (never on reinforcement).
 func (h *ToolHandler) SetHindsightStoreHook(fn func(ctx context.Context, factID int64, action, factText, sourceAgent, sourceThreadID string)) {
 	h.hindsightStoreHook = fn
 }
@@ -134,20 +159,102 @@ func (h *ToolHandler) SetHindsightStoreHook(fn func(ctx context.Context, factID 
 // NewToolHandler creates a new ToolHandler instance.
 func NewToolHandler(cfg *config.Config, s store.Store, ollama store.OllamaClient, publisher ...SkillPublisher) *ToolHandler {
 	var eriLLMURL string
+	var hsCfg config.HindsightConfig
+	var cfgPath string
 	if cfg != nil {
 		eriLLMURL = cfg.EriLLMURL
+		hsCfg = cfg.Hindsight
+		cfgPath = cfg.ConfigPath
 	}
 	var pub SkillPublisher
 	if len(publisher) > 0 {
 		pub = publisher[0]
 	}
 	return &ToolHandler{
-		cfg:       cfg,
-		store:     s,
-		ollama:    ollama,
-		llmClient: HTTPBrainLLMClient(eriLLMURL, nil),
-		publisher: pub,
+		cfg:             cfg,
+		store:           s,
+		ollama:          ollama,
+		llmClient:       HTTPBrainLLMClient(eriLLMURL, nil),
+		publisher:       pub,
+		hindsightConfig: newReloadableHindsightConfig(cfgPath, hsCfg, nil, nil),
 	}
+}
+
+func (h *ToolHandler) hindsightConfigSnapshot() config.HindsightConfig {
+	if h == nil {
+		return config.HindsightConfig{}
+	}
+	if h.hindsightConfig != nil {
+		return h.hindsightConfig.Reload()
+	}
+	if h.cfg != nil {
+		return normalizeHindsightConfig(h.cfg.Hindsight)
+	}
+	return config.HindsightConfig{}
+}
+
+func (h *ToolHandler) getHindsightClient(cfg config.HindsightConfig) HindsightClient {
+	if h == nil {
+		return nil
+	}
+	if h.hindsight != nil {
+		if httpClient, ok := h.hindsight.(*HTTPHindsightClient); ok {
+			httpClient.setBaseURLAndLimit(cfg.URL, cfg.MaxConcurrent())
+		}
+		return h.hindsight
+	}
+	if cfg.URL == "" {
+		return nil
+	}
+	h.hindsightHTTPMu.Lock()
+	defer h.hindsightHTTPMu.Unlock()
+	if h.hindsightHTTP == nil {
+		h.hindsightHTTP = NewHindsightClient(cfg.URL, tracing.Client(&http.Client{Transport: http.DefaultTransport}))
+	}
+	h.hindsightHTTP.setBaseURLAndLimit(cfg.URL, cfg.MaxConcurrent())
+	return h.hindsightHTTP
+}
+
+func stableHindsightFactID(rawID, fallback string) int64 {
+	key := strings.TrimSpace(rawID)
+	if key == "" {
+		key = strings.TrimSpace(fallback)
+	}
+	if key == "" {
+		return 0
+	}
+	hasher := fnv.New64a()
+	_, _ = hasher.Write([]byte(key))
+	id := int64(hasher.Sum64() & 0x7fffffffffffffff)
+	if id == 0 {
+		return 1
+	}
+	return id
+}
+
+func parseHindsightTime(candidates ...string) time.Time {
+	for _, raw := range candidates {
+		s := strings.TrimSpace(raw)
+		if s == "" {
+			continue
+		}
+		if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+			return t
+		}
+		if t, err := time.Parse(time.RFC3339, s); err == nil {
+			return t
+		}
+	}
+	return time.Time{}
+}
+
+func extractAgentFromHindsightTags(tags []string) string {
+	for _, tag := range tags {
+		if agent, ok := strings.CutPrefix(strings.TrimSpace(tag), "agent:"); ok && strings.TrimSpace(agent) != "" {
+			return strings.TrimSpace(agent)
+		}
+	}
+	return "hindsight"
 }
 
 // Role returns the configured role from cfg, or empty if nil.
@@ -202,6 +309,26 @@ func (h *ToolHandler) MemorySearch(ctx context.Context, args MemorySearchArgs) (
 	}
 
 	candidateLimit := max(limit*3, 30)
+	hsCfg := h.hindsightConfigSnapshot()
+	if hsCfg.Enabled {
+		facts, hsErr := h.searchHindsightObservations(ctx, hsCfg, query, limit)
+		if hsErr != nil {
+			RecordOperation("search", "error", time.Since(start).Seconds())
+			return MemorySearchOutput{Facts: []store.Fact{}}, hsErr
+		}
+		var entityFacts []store.EntityFact
+		if h.store != nil {
+			emb := h.embedQueryWithFallback(ctx, query, "memory_search")
+			entityFacts = h.searchEntityFactsBestEffort(ctx, emb, query, candidateLimit, limit)
+		}
+		RecordOperation("search", "success", time.Since(start).Seconds())
+		return MemorySearchOutput{
+			Facts:       facts,
+			EntityFacts: entityFacts,
+			Count:       len(facts),
+		}, nil
+	}
+
 	emb := h.embedQueryWithFallback(ctx, query, "memory_search")
 
 	candidates, err := h.store.SearchCandidateFacts(ctx, emb, query, candidateLimit, store.DefaultMinScore)
@@ -216,19 +343,7 @@ func (h *ToolHandler) MemorySearch(ctx context.Context, args MemorySearchArgs) (
 		facts[i] = s.Fact
 	}
 
-	var entityFacts []store.EntityFact
-	efCandidates, efErr := h.store.SearchCandidateEntityFacts(ctx, emb, query, candidateLimit, store.DefaultMinScore)
-	if efErr != nil {
-		slog.WarnContext(ctx, "[Memory] Entity fact search failed; returning facts only", "error", efErr)
-	} else {
-		efScored := MMRSelectEntityFacts(efCandidates, 0.85, limit)
-		if len(efScored) > 0 {
-			entityFacts = make([]store.EntityFact, len(efScored))
-			for i, s := range efScored {
-				entityFacts[i] = s.Fact
-			}
-		}
-	}
+	entityFacts := h.searchEntityFactsBestEffort(ctx, emb, query, candidateLimit, limit)
 
 	RecordOperation("search", "success", time.Since(start).Seconds())
 	return MemorySearchOutput{
@@ -236,6 +351,60 @@ func (h *ToolHandler) MemorySearch(ctx context.Context, args MemorySearchArgs) (
 		EntityFacts: entityFacts,
 		Count:       len(facts),
 	}, nil
+}
+
+func (h *ToolHandler) searchHindsightObservations(ctx context.Context, cfg config.HindsightConfig, query string, limit int) ([]store.Fact, error) {
+	client := h.getHindsightClient(cfg)
+	if client == nil || cfg.BankID == "" {
+		return nil, oops.In(errDomain).New("hindsight client or bank_id is not configured")
+	}
+	callCtx, cancel := context.WithTimeout(ctx, hindsightReadTimeout)
+	defer cancel()
+	res, err := client.Recall(callCtx, cfg.BankID, HindsightRecallRequest{
+		Query:     query,
+		Types:     []string{hindsightTypeObservation},
+		MaxTokens: defaultHindsightRecallMaxTokens,
+	})
+	if err != nil {
+		return nil, oops.In(errDomain).With("bank_id", cfg.BankID).Wrapf(err, "failed to recall hindsight observations")
+	}
+	facts := make([]store.Fact, 0, min(len(res.Results), limit))
+	for _, item := range res.Results {
+		text := strings.TrimSpace(item.Text)
+		if text == "" {
+			continue
+		}
+		facts = append(facts, store.Fact{
+			ID:               stableHindsightFactID(item.ID, text),
+			FactText:         text,
+			CreatedAt:        parseHindsightTime(item.OccurredAt, item.MentionedAt),
+			LastReinforcedAt: parseHindsightTime(item.MentionedAt, item.OccurredAt),
+			ReinforceCount:   1,
+			SourceAgent:      extractAgentFromHindsightTags(item.Tags),
+			SourceThreadID:   strings.TrimSpace(item.DocumentID),
+		})
+		if len(facts) >= limit {
+			break
+		}
+	}
+	return facts, nil
+}
+
+func (h *ToolHandler) searchEntityFactsBestEffort(ctx context.Context, emb []float32, query string, candidateLimit, limit int) []store.EntityFact {
+	efCandidates, efErr := h.store.SearchCandidateEntityFacts(ctx, emb, query, candidateLimit, store.DefaultMinScore)
+	if efErr != nil {
+		slog.WarnContext(ctx, "[Memory] Entity fact search failed; returning facts only", "error", efErr)
+		return nil
+	}
+	efScored := MMRSelectEntityFacts(efCandidates, 0.85, limit)
+	if len(efScored) == 0 {
+		return nil
+	}
+	entityFacts := make([]store.EntityFact, len(efScored))
+	for i, s := range efScored {
+		entityFacts[i] = s.Fact
+	}
+	return entityFacts
 }
 
 // MemoryStore persists, updates, or reinforces a fact.
@@ -275,6 +444,18 @@ func (h *ToolHandler) MemoryStoreWithInput(ctx context.Context, input FactInput)
 			RecordOperation("store", "error", time.Since(start).Seconds())
 			return MemoryStoreOutput{}, oops.In(errDomain).Errorf("fact rejected by admission gate (%s)", reason)
 		}
+	}
+
+	hsCfg := h.hindsightConfigSnapshot()
+	if hsCfg.Enabled {
+		out, hsErr := h.storeDirectHindsight(ctx, hsCfg, factText, sourceAgent, input)
+		if hsErr != nil {
+			RecordOperation("store", "error", time.Since(start).Seconds())
+			return MemoryStoreOutput{}, hsErr
+		}
+		RecordFactStored(factActionInserted)
+		RecordOperation("store", "success", time.Since(start).Seconds())
+		return out, nil
 	}
 
 	if h.ollama == nil {
@@ -362,9 +543,120 @@ func (h *ToolHandler) MemoryStoreWithInput(ctx context.Context, input FactInput)
 	}, nil
 }
 
-// GetFacts retrieves paginated facts matching the filter.
+func (h *ToolHandler) storeDirectHindsight(ctx context.Context, cfg config.HindsightConfig, factText, sourceAgent string, input FactInput) (MemoryStoreOutput, error) {
+	client := h.getHindsightClient(cfg)
+	if client == nil || cfg.BankID == "" {
+		return MemoryStoreOutput{}, oops.In(errDomain).New("hindsight client or bank_id is not configured")
+	}
+	now := time.Now().UTC()
+	// Use a non-"memory_store:fact:" document_id so HindsightRetainService's legacy Postgres
+	// provenance check (shouldDropStaleMemoryStoreRetain) never drops direct Hindsight retains.
+	docID := hindsightDirectDocPrefix + uuid.NewString()
+	bankID, domain := resolveHindsightBank(cfg, "", input.SourceThreadID)
+	baseContext := "Explicit memory_store save"
+	if th := strings.TrimSpace(input.SourceThreadID); th != "" {
+		baseContext = "Explicit memory_store save in thread " + th
+	}
+	normAgent := config.NormalizeStack(sourceAgent)
+	req := HindsightRetainRequest{
+		BaseURL:        cfg.URL,
+		BankID:         bankID,
+		Source:         hindsightSourceMemoryStore,
+		DocumentID:     docID,
+		SendKeyBase:    docID,
+		IdempotencyKey: docID,
+		Items: []HindsightRetainItem{
+			{
+				Content:    factText,
+				Context:    withHindsightSpeakerContextForAgent(cfg, sourceAgent, baseContext),
+				Timestamp:  now.Format(time.RFC3339),
+				DocumentID: docID,
+				Tags: []string{
+					"source:" + hindsightSourceMemoryStore,
+					"agent:" + normAgent,
+					"domain:" + domain,
+				},
+			},
+		},
+	}
+
+	retainCtx, cancel := context.WithTimeout(ctx, cfg.Timeout())
+	defer cancel()
+	res, err := client.Retain(retainCtx, bankID, req)
+	if err != nil {
+		return MemoryStoreOutput{}, oops.In(errDomain).With("bank_id", bankID, "document_id", docID).Wrapf(err, "failed to retain memory directly in hindsight")
+	}
+	if res.Kind != HindsightRetainOK {
+		return MemoryStoreOutput{}, oops.In(errDomain).With("bank_id", bankID, "document_id", docID, "kind", res.Kind, "status_code", res.StatusCode).Errorf("hindsight retain did not succeed (%s): %s", res.Kind, res.Message)
+	}
+	msg := "Memory retained directly in Hindsight (" + docID + ")."
+	if input.SupersedesID > 0 {
+		msg = "Memory update retained directly in Hindsight (" + docID + "); legacy supersedes_id is ignored when Hindsight is enabled."
+	}
+	return MemoryStoreOutput{
+		Status:  statusSuccess,
+		FactID:  0,
+		Action:  "retained",
+		Message: msg,
+	}, nil
+}
+
+// GetFacts retrieves paginated facts matching the filter from Hindsight when enabled, otherwise Postgres.
 func (h *ToolHandler) GetFacts(ctx context.Context, filter store.FactsFilter) (*store.FactsResult, error) {
+	hsCfg := h.hindsightConfigSnapshot()
+	if hsCfg.Enabled {
+		return h.listHindsightFacts(ctx, hsCfg, filter)
+	}
 	return h.store.GetFactsPaginated(ctx, filter)
+}
+
+func (h *ToolHandler) listHindsightFacts(ctx context.Context, cfg config.HindsightConfig, filter store.FactsFilter) (*store.FactsResult, error) {
+	client := h.getHindsightClient(cfg)
+	if client == nil || cfg.BankID == "" {
+		return nil, oops.In(errDomain).New("hindsight client or bank_id is not configured")
+	}
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = hindsightDefaultListLimit
+	}
+	if limit > hindsightMaxListLimit {
+		limit = hindsightMaxListLimit
+	}
+	offset := max(0, filter.Offset)
+
+	callCtx, cancel := context.WithTimeout(ctx, hindsightReadTimeout)
+	defer cancel()
+	res, err := client.ListMemories(callCtx, cfg.BankID, HindsightListMemoriesRequest{
+		Type:   hindsightTypeObservation,
+		Query:  strings.TrimSpace(filter.Query),
+		Limit:  limit,
+		Offset: offset,
+	})
+	if err != nil {
+		return nil, oops.In(errDomain).With("bank_id", cfg.BankID).Wrapf(err, "failed to list hindsight observations")
+	}
+	facts := make([]store.Fact, 0, len(res.Items))
+	for _, item := range res.Items {
+		text := strings.TrimSpace(item.Text)
+		createdAt := parseHindsightTime(item.CreatedAt, item.MentionedAt)
+		lastAt := parseHindsightTime(item.MentionedAt, item.CreatedAt)
+		facts = append(facts, store.Fact{
+			ID:               stableHindsightFactID(item.ID, text),
+			FactText:         text,
+			CreatedAt:        createdAt,
+			LastReinforcedAt: lastAt,
+			ReinforceCount:   1,
+			SourceAgent:      extractAgentFromHindsightTags(item.Tags),
+			SourceThreadID:   strings.TrimSpace(item.DocumentID),
+		})
+	}
+	return &store.FactsResult{
+		Facts:  facts,
+		Total:  res.Total,
+		Limit:  limit,
+		Offset: offset,
+		Status: "ok",
+	}, nil
 }
 
 // GetEntityGraph returns the full relational entity graph snapshot.
@@ -384,6 +676,17 @@ func (h *ToolHandler) MemoryExplain(ctx context.Context, args MemoryExplainArgs)
 	if factID <= 0 && query == "" {
 		RecordOperation("explain", "error", time.Since(start).Seconds())
 		return MemoryExplainOutput{}, oops.In(errDomain).Errorf("either 'fact_id' or 'query' is required")
+	}
+
+	hsCfg := h.hindsightConfigSnapshot()
+	if hsCfg.Enabled {
+		out, hsErr := h.explainHindsightObservation(ctx, hsCfg, factID, query)
+		if hsErr != nil {
+			RecordOperation("explain", "error", time.Since(start).Seconds())
+			return MemoryExplainOutput{}, hsErr
+		}
+		RecordOperation("explain", "success", time.Since(start).Seconds())
+		return out, nil
 	}
 
 	if factID <= 0 {
@@ -413,6 +716,53 @@ func (h *ToolHandler) MemoryExplain(ctx context.Context, args MemoryExplainArgs)
 		Fact:              prov.Fact,
 		SupersessionChain: prov.SupersessionChain,
 		LinkedEntities:    prov.LinkedEntities,
+	}, nil
+}
+
+func (h *ToolHandler) explainHindsightObservation(ctx context.Context, cfg config.HindsightConfig, factID int64, query string) (MemoryExplainOutput, error) {
+	if query == "" {
+		return MemoryExplainOutput{}, oops.In(errDomain).With("fact_id", factID).Errorf("legacy integer fact_id %d is not supported when Hindsight memory is enabled; pass 'query' instead", factID)
+	}
+	client := h.getHindsightClient(cfg)
+	if client == nil || cfg.BankID == "" {
+		return MemoryExplainOutput{}, oops.In(errDomain).New("hindsight client or bank_id is not configured")
+	}
+	callCtx, cancel := context.WithTimeout(ctx, hindsightReadTimeout)
+	defer cancel()
+	res, err := client.Recall(callCtx, cfg.BankID, HindsightRecallRequest{
+		Query:     query,
+		Types:     []string{hindsightTypeObservation},
+		MaxTokens: defaultHindsightRecallMaxTokens,
+	})
+	if err != nil {
+		return MemoryExplainOutput{}, oops.In(errDomain).With("bank_id", cfg.BankID).Wrapf(err, "failed to explain hindsight observation")
+	}
+	if len(res.Results) == 0 {
+		return MemoryExplainOutput{}, oops.In(errDomain).Wrapf(store.ErrFactNotFound, "no matching observation found for query")
+	}
+	top := res.Results[0]
+	text := strings.TrimSpace(top.Text)
+	createdAt := parseHindsightTime(top.OccurredAt, top.MentionedAt)
+	lastAt := parseHindsightTime(top.MentionedAt, top.OccurredAt)
+	return MemoryExplainOutput{
+		Fact: store.Fact{
+			ID:               stableHindsightFactID(top.ID, text),
+			FactText:         text,
+			CreatedAt:        createdAt,
+			LastReinforcedAt: lastAt,
+			ReinforceCount:   1,
+			SourceAgent:      extractAgentFromHindsightTags(top.Tags),
+			SourceThreadID:   strings.TrimSpace(top.DocumentID),
+		},
+		SupersessionChain: []store.Fact{},
+		LinkedEntities:    []store.EntityFact{},
+		HindsightID:       strings.TrimSpace(top.ID),
+		ObservationType:   strings.TrimSpace(top.Type),
+		Context:           strings.TrimSpace(top.Context),
+		DocumentID:        strings.TrimSpace(top.DocumentID),
+		Tags:              top.Tags,
+		Entities:          top.Entities,
+		Message:           "Provenance served from Hindsight observation memory.",
 	}, nil
 }
 

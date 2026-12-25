@@ -248,6 +248,8 @@ func (*Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	httpkit.WriteResponse(w, r, "coven", []byte(`{"status":"ok"}`))
 }
 
+// handleFacts serves paginated facts (from Hindsight observations when hindsight.enabled is true)
+// while preserving the store.FactsResult JSON shape expected by console /api/facts and eri /status.
 func (s *Server) handleFacts(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET")

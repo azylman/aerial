@@ -780,3 +780,278 @@ func TestToolHandler_MemoryStoreWithInput_HindsightHook(t *testing.T) {
 		})
 	}
 }
+
+func TestToolHandler_MemorySearch_HindsightCutover(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	queryEmb := testEmbedding(1.0)
+	require.NoError(t, s.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
+		Entities: []store.EntityUpsertInput{{CanonicalName: "Alice", Kind: "person"}},
+		Facts: []store.EntityFactUpsertInput{
+			{EntityName: "Alice", FactText: "Alice loves Metropolis espresso", Embedding: queryEmb},
+		},
+	}))
+	// Legacy fact should NOT be returned when hindsight.enabled is true.
+	_, err := s.InsertFact(ctx, "Legacy postgres fact should not appear", queryEmb, "aerial")
+	require.NoError(t, err)
+
+	stub := &stubHindsightClient{
+		recallResp: HindsightRecallResponse{
+			Results: []HindsightRecallItem{
+				{ID: "obs-1", Text: "Observation one about Metropolis", Type: "observation", DocumentID: "discord:aerial:th-1", OccurredAt: "2026-06-01T10:00:00Z", Tags: []string{"agent:aerial"}},
+				{ID: "obs-blank", Text: "   ", Type: "observation"},
+				{ID: "obs-2", Text: "Observation two about espresso", Type: "observation", DocumentID: "discord:aerial:th-2"},
+				{ID: "obs-3", Text: "Observation three beyond limit", Type: "observation"},
+			},
+		},
+	}
+	handler := NewToolHandler(&config.Config{
+		Stack: "aerial",
+		Hindsight: config.HindsightConfig{
+			Enabled: true,
+			URL:     "http://hindsight.test:8888",
+			BankID:  "aerial",
+		},
+	}, s, &MockOllamaClient{embedding: queryEmb})
+	handler.SetHindsightClient(stub)
+
+	out, err := handler.MemorySearch(ctx, MemorySearchArgs{Query: "Metropolis", Limit: 2})
+	require.NoError(t, err)
+	assert.Equal(t, "aerial", stub.lastBankID)
+	require.Len(t, stub.recallCalls, 1)
+	assert.Equal(t, []string{"observation"}, stub.recallCalls[0].Types)
+	assert.Equal(t, 512, stub.recallCalls[0].MaxTokens)
+	assert.Equal(t, []string{"Observation one about Metropolis", "Observation two about espresso"}, toolFactTexts(out.Facts))
+	assert.Equal(t, 2, out.Count)
+	assert.Equal(t, out.Facts[0].ID, stableHindsightFactID("obs-1", "Observation one about Metropolis"))
+	assert.Equal(t, "aerial", out.Facts[0].SourceAgent)
+	require.NotEmpty(t, out.EntityFacts)
+	assert.Equal(t, "Alice loves Metropolis espresso", out.EntityFacts[0].FactText)
+	assert.Empty(t, out.Context)
+
+	stub.recallErr = errors.New("hindsight unavailable")
+	_, err = handler.MemorySearch(ctx, MemorySearchArgs{Query: "Metropolis", Limit: 2})
+	require.ErrorContains(t, err, "failed to recall hindsight observations")
+}
+
+func TestToolHandler_MemoryStoreWithInput_HindsightDirect(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	stub := &stubHindsightClient{
+		results: []HindsightRetainResult{{Kind: HindsightRetainOK, StatusCode: 200}},
+	}
+	handler := NewToolHandler(&config.Config{
+		Stack: "aerial",
+		Hindsight: config.HindsightConfig{
+			Enabled: true,
+			URL:     "http://hindsight.test:8888",
+			BankID:  "aerial",
+		},
+	}, s, nil)
+	handler.SetHindsightClient(stub)
+
+	// Admission gate still rejects invalid text before hitting Hindsight.
+	_, err := handler.MemoryStoreWithInput(ctx, FactInput{FactText: "short", SourceAgent: "aerial"})
+	require.ErrorContains(t, err, "admission gate")
+	assert.Empty(t, stub.calls)
+
+	out, err := handler.MemoryStoreWithInput(ctx, FactInput{
+		FactText:       "Alex prefers pour-over coffee on weekends",
+		SourceAgent:    "aerial",
+		SourceThreadID: "th-coffee",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, statusSuccess, out.Status)
+	assert.Equal(t, "retained", out.Action)
+	assert.Zero(t, out.FactID)
+	require.Len(t, stub.calls, 1)
+	req := stub.calls[0]
+	assert.Equal(t, "aerial", req.BankID)
+	assert.Equal(t, hindsightSourceMemoryStore, req.Source)
+	assert.True(t, len(req.DocumentID) > len(hindsightDirectDocPrefix) && req.DocumentID[:len(hindsightDirectDocPrefix)] == hindsightDirectDocPrefix, "docID=%q", req.DocumentID)
+	assert.Equal(t, req.DocumentID, req.Items[0].DocumentID)
+	assert.NotContains(t, req.DocumentID, hindsightMemoryStoreDocPrefix)
+
+	// Verify HindsightRetainService staleness guard never drops direct retains.
+	drop, guardErr := shouldDropStaleMemoryStoreRetain(ctx, s, req.Source, req.BankID, req)
+	require.NoError(t, guardErr)
+	assert.False(t, drop)
+
+	// Verify zero legacy Postgres facts rows were written.
+	assert.Empty(t, toolFactRows(t, db))
+
+	// Rate-limited retain returns an explicit error instead of claiming success.
+	stubRate := &stubHindsightClient{
+		results: []HindsightRetainResult{{Kind: HindsightRetainRateLimited, StatusCode: 429, Message: "slow down"}},
+	}
+	handler.SetHindsightClient(stubRate)
+	_, err = handler.MemoryStoreWithInput(ctx, FactInput{FactText: "Alex likes cold brew in summer", SourceAgent: "aerial"})
+	require.ErrorContains(t, err, "rate_limited")
+
+	// SupersedesID is forwarded as a direct retain with explanatory message.
+	stubUpd := &stubHindsightClient{
+		results: []HindsightRetainResult{{Kind: HindsightRetainOK, StatusCode: 200}},
+	}
+	handler.SetHindsightClient(stubUpd)
+	updOut, err := handler.MemoryStoreWithInput(ctx, FactInput{FactText: "Alex switched to espresso", SupersedesID: 42, SourceAgent: "aerial"})
+	require.NoError(t, err)
+	assert.Contains(t, updOut.Message, "supersedes_id is ignored")
+}
+
+func TestToolHandler_MemoryExplain_HindsightCutover(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	stub := &stubHindsightClient{
+		recallResp: HindsightRecallResponse{
+			Results: []HindsightRecallItem{
+				{
+					ID:         "obs-9",
+					Text:       "User prefers dark mode",
+					Type:       "observation",
+					Context:    "Discord thread th-ui",
+					DocumentID: "discord:aerial:th-ui",
+					OccurredAt: "2026-06-03T15:00:00Z",
+					Tags:       []string{"source:discord", "agent:aerial"},
+					Entities:   []string{"User"},
+				},
+			},
+		},
+	}
+	handler := NewToolHandler(&config.Config{
+		Stack: "aerial",
+		Hindsight: config.HindsightConfig{
+			Enabled: true,
+			URL:     "http://hindsight.test:8888",
+			BankID:  "aerial",
+		},
+	}, nil, nil)
+	handler.SetHindsightClient(stub)
+
+	// Legacy integer fact_id returns clear unsupported notice.
+	_, err := handler.MemoryExplain(ctx, MemoryExplainArgs{FactID: 42})
+	require.ErrorContains(t, err, "not supported when Hindsight memory is enabled")
+
+	// Query-based explain returns observation provenance.
+	out, err := handler.MemoryExplain(ctx, MemoryExplainArgs{Query: "dark mode"})
+	require.NoError(t, err)
+	assert.Equal(t, "User prefers dark mode", out.Fact.FactText)
+	assert.Equal(t, "obs-9", out.HindsightID)
+	assert.Equal(t, "observation", out.ObservationType)
+	assert.Equal(t, "Discord thread th-ui", out.Context)
+	assert.Equal(t, "discord:aerial:th-ui", out.DocumentID)
+	assert.Equal(t, []string{"source:discord", "agent:aerial"}, out.Tags)
+	assert.Equal(t, []string{"User"}, out.Entities)
+
+	// Empty recall returns ErrFactNotFound.
+	stub.recallResp = HindsightRecallResponse{}
+	_, err = handler.MemoryExplain(ctx, MemoryExplainArgs{Query: "missing"})
+	require.ErrorIs(t, err, store.ErrFactNotFound)
+}
+
+func TestToolHandler_GetFacts_HindsightCutover(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	stub := &stubHindsightClient{
+		listResp: HindsightListMemoriesResponse{
+			Items: []HindsightMemoryItem{
+				{
+					ID:         "obs-10",
+					Text:       "Runs k3s cluster",
+					Type:       "observation",
+					CreatedAt:  "2026-06-04T12:00:00Z",
+					DocumentID: "discord:aerial:th-10",
+					Tags:       []string{"agent:aerial"},
+				},
+			},
+			Total: 17,
+		},
+	}
+	handler := NewToolHandler(&config.Config{
+		Stack: "aerial",
+		Hindsight: config.HindsightConfig{
+			Enabled: true,
+			URL:     "http://hindsight.test:8888",
+			BankID:  "aerial",
+		},
+	}, nil, nil)
+	handler.SetHindsightClient(stub)
+
+	res, err := handler.GetFacts(ctx, store.FactsFilter{Query: "k3s", Limit: 5, Offset: 10})
+	require.NoError(t, err)
+	assert.Equal(t, "aerial", stub.lastListBank)
+	require.Len(t, stub.listCalls, 1)
+	assert.Equal(t, HindsightListMemoriesRequest{Type: "observation", Query: "k3s", Limit: 5, Offset: 10}, stub.listCalls[0])
+	assert.Equal(t, 17, res.Total)
+	assert.Equal(t, 5, res.Limit)
+	assert.Equal(t, 10, res.Offset)
+	assert.Equal(t, "ok", res.Status)
+	require.Len(t, res.Facts, 1)
+	assert.Equal(t, stableHindsightFactID("obs-10", "Runs k3s cluster"), res.Facts[0].ID)
+	assert.Equal(t, "Runs k3s cluster", res.Facts[0].FactText)
+	assert.Equal(t, "aerial", res.Facts[0].SourceAgent)
+
+	// Default and max limit clamping + negative offset.
+	_, err = handler.GetFacts(ctx, store.FactsFilter{Limit: 0, Offset: -5})
+	require.NoError(t, err)
+	assert.Equal(t, HindsightListMemoriesRequest{Type: "observation", Limit: hindsightDefaultListLimit, Offset: 0}, stub.listCalls[1])
+	_, err = handler.GetFacts(ctx, store.FactsFilter{Limit: 5000})
+	require.NoError(t, err)
+	assert.Equal(t, HindsightListMemoriesRequest{Type: "observation", Limit: hindsightMaxListLimit, Offset: 0}, stub.listCalls[2])
+}
+
+func TestToolHandler_HindsightHelpersAndGuards(t *testing.T) {
+	t.Parallel()
+	var nilHandler *ToolHandler
+	assert.False(t, nilHandler.hindsightConfigSnapshot().Enabled)
+	assert.Nil(t, nilHandler.getHindsightClient(config.HindsightConfig{URL: "http://hindsight.test:8888"}))
+
+	noReloader := &ToolHandler{cfg: &config.Config{Hindsight: config.HindsightConfig{Enabled: true, BankID: "aerial"}}}
+	assert.True(t, noReloader.hindsightConfigSnapshot().Enabled)
+	assert.Nil(t, noReloader.getHindsightClient(config.HindsightConfig{}))
+	emptyHandler := &ToolHandler{}
+	assert.False(t, emptyHandler.hindsightConfigSnapshot().Enabled)
+
+	// Lazy HTTPHindsightClient creation and reuse.
+	lazy := NewToolHandler(&config.Config{Hindsight: config.HindsightConfig{Enabled: true, URL: "http://hindsight.test:8888", BankID: "aerial"}}, nil, nil)
+	c1 := lazy.getHindsightClient(config.HindsightConfig{URL: "http://hindsight.test:8888", MaxConcurrency: 4})
+	require.NotNil(t, c1)
+	c2 := lazy.getHindsightClient(config.HindsightConfig{URL: "http://hindsight2.test:8888", MaxConcurrency: 2})
+	assert.Same(t, c1, c2)
+	lazy.SetHindsightClient(c1)
+	assert.Same(t, c1, lazy.getHindsightClient(config.HindsightConfig{URL: "http://hindsight3.test:8888", MaxConcurrency: 3}))
+
+	// Unconfigured bank_id errors on all cutover paths.
+	unconfigured := NewToolHandler(&config.Config{Hindsight: config.HindsightConfig{Enabled: true}}, nil, nil)
+	_, err := unconfigured.MemorySearch(t.Context(), MemorySearchArgs{Query: "test"})
+	require.ErrorContains(t, err, "not configured")
+	_, err = unconfigured.MemoryStoreWithInput(t.Context(), FactInput{FactText: "Valid durable fact for guard test"})
+	require.ErrorContains(t, err, "not configured")
+	_, err = unconfigured.GetFacts(t.Context(), store.FactsFilter{Limit: 5})
+	require.ErrorContains(t, err, "not configured")
+	_, err = unconfigured.MemoryExplain(t.Context(), MemoryExplainArgs{Query: "test"})
+	require.ErrorContains(t, err, "not configured")
+
+	// Direct retain transport error and explain recall error.
+	stubErr := &stubHindsightClient{
+		errs:      []error{errors.New("network error")},
+		recallErr: errors.New("recall boom"),
+	}
+	errHandler := NewToolHandler(&config.Config{Hindsight: config.HindsightConfig{Enabled: true, URL: "http://hindsight.test:8888", BankID: "aerial"}}, nil, nil)
+	errHandler.SetHindsightClient(stubErr)
+	_, err = errHandler.MemoryStoreWithInput(t.Context(), FactInput{FactText: "Valid durable fact for error test"})
+	require.ErrorContains(t, err, "failed to retain memory directly")
+	_, err = errHandler.MemoryExplain(t.Context(), MemoryExplainArgs{Query: "test"})
+	require.ErrorContains(t, err, "failed to explain hindsight observation")
+
+	// Pure helper edge cases.
+	assert.Zero(t, stableHindsightFactID("", "   "))
+	assert.Equal(t, stableHindsightFactID("fallback-text", ""), stableHindsightFactID("", "fallback-text"))
+	assert.True(t, parseHindsightTime("", "not-a-time").IsZero())
+	assert.Equal(t, "2026-06-01T12:00:00Z", parseHindsightTime("2026-06-01T12:00:00Z").UTC().Format("2006-01-02T15:04:05Z"))
+	assert.Equal(t, "hindsight", extractAgentFromHindsightTags([]string{"source:discord"}))
+	assert.Equal(t, "miorine", extractAgentFromHindsightTags([]string{"agent:miorine"}))
+}

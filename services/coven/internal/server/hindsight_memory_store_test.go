@@ -594,3 +594,91 @@ func TestMetrics_MemoryStoreSourcePreInitialized(t *testing.T) {
 	}
 	assert.True(t, found, "expected coven_hindsight_retain_total series for source=memory_store,status=rate_limited to be pre-initialized")
 }
+
+func TestReconcileDreamFacts_SkippedWhenHindsightEnabled(t *testing.T) {
+	t.Parallel()
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	ollama := &MockOllamaClient{embedding: testEmbedding(1.0)}
+	worker := NewWorker(WorkerConfig{
+		Store:  s,
+		Ollama: ollama,
+		LLMClient: func(_ context.Context, _ string) (string, error) {
+			return `{"facts":[{"action":"ADD","fact_text":"Should not be called"}]}`, nil
+		},
+		Hindsight: config.HindsightConfig{
+			Enabled: true,
+			URL:     "http://hindsight.test:8888",
+			BankID:  "aerial",
+		},
+	})
+	dreamer := NewCovenDreamer(worker)
+	facts := []ExtractedFactItem{{FactText: "Alex likes pour-over coffee every morning"}}
+
+	hEmail := restatetest.NewObjectHarness(t, "aerial")
+	dreamer.reconcileEmailFacts(hEmail.ObjCtx, "aerial", "th-1", "email:th-1", facts)
+	hCal := restatetest.NewObjectHarness(t, "aerial")
+	dreamer.reconcileCalendarFacts(hCal.ObjCtx, "aerial", "ev-1", "calendar:ev-1", facts)
+
+	assert.Zero(t, ollama.calls)
+	assert.Empty(t, toolFactRows(t, db))
+}
+
+func TestServer_HandleFacts_HindsightCutover(t *testing.T) {
+	t.Parallel()
+	stub := &stubHindsightClient{
+		listResp: HindsightListMemoriesResponse{
+			Items: []HindsightMemoryItem{
+				{
+					ID:         "obs-http-1",
+					Text:       "Prefers oat milk lattes",
+					Type:       "observation",
+					CreatedAt:  "2026-06-05T08:00:00Z",
+					DocumentID: "discord:aerial:th-latte",
+					Tags:       []string{"agent:aerial"},
+				},
+			},
+			Total: 9,
+		},
+	}
+	h := NewToolHandler(&config.Config{
+		Stack: "aerial",
+		Hindsight: config.HindsightConfig{
+			Enabled: true,
+			URL:     "http://hindsight.test:8888",
+			BankID:  "aerial",
+		},
+	}, nil, nil)
+	h.SetHindsightClient(stub)
+	srv := NewServer(h, nil)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/facts?q=latte&limit=5&offset=2", http.NoBody)
+	srv.Routes().ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code, "body=%s", rec.Body.String())
+
+	var payload struct {
+		Total  int `json:"total"`
+		Limit  int `json:"limit"`
+		Offset int `json:"offset"`
+		Facts  []struct {
+			ID        int64  `json:"id"`
+			FactText  string `json:"fact_text"`
+			CreatedAt string `json:"created_at"`
+		} `json:"facts"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
+	assert.Equal(t, 9, payload.Total)
+	assert.Equal(t, 5, payload.Limit)
+	assert.Equal(t, 2, payload.Offset)
+	require.Len(t, payload.Facts, 1)
+	assert.Equal(t, stableHindsightFactID("obs-http-1", "Prefers oat milk lattes"), payload.Facts[0].ID)
+	assert.Equal(t, "Prefers oat milk lattes", payload.Facts[0].FactText)
+	assert.Equal(t, "2026-06-05T08:00:00Z", payload.Facts[0].CreatedAt)
+
+	stub.listErr = errors.New("hindsight down")
+	recErr := httptest.NewRecorder()
+	reqErr := httptest.NewRequest(http.MethodGet, "/facts?limit=5", http.NoBody)
+	srv.Routes().ServeHTTP(recErr, reqErr)
+	require.Equal(t, http.StatusInternalServerError, recErr.Code)
+}

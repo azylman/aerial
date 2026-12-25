@@ -155,18 +155,14 @@ func HTTPBrainLLMClient(brainLLMURL string, httpClient *http.Client) LLMClientFu
 	return eriwire.HTTPInternalLLMClient(brainLLMURL, httpClient)
 }
 
-// FactExtractionPrompt is the base prompt template instructing the LLM to extract durable facts.
-const FactExtractionPrompt = `Analyze the following conversation transcript and extract any key durable atomic facts, user preferences, long-term system configurations, or recurring household routines.
+// FactExtractionPrompt is the base prompt template instructing CovenThread to extract only
+// proactive_preferences and procedural_candidates (durable semantic facts and entities are
+// handled separately by Hindsight and CovenRelationships).
+const FactExtractionPrompt = `Analyze the following conversation transcript and extract any durable behavioral/proactive preferences and reusable procedural skills or friction guardrails.
 
 Requirements:
 1. Output ONLY a valid JSON object matching this exact schema:
 {
-  "facts": [
-    {
-      "fact_text": "A single concise sentence stating one atomic proposition clearly"
-    }
-  ],
-  "reinforced_ids": [42],
   "procedural_candidates": [
     {
       "domain": "discord",
@@ -174,16 +170,6 @@ Requirements:
       "trigger": "A clear description of when this procedural skill should activate",
       "steps": ["Step 1 description", "Step 2 description"],
       "avoid": ["Pitfall or failure mode to avoid"]
-    }
-  ],
-  "entity_updates": [
-    {
-      "canonical_name": "Person or place name",
-      "kind": "person|family|doctor|teacher|pet|place|org|agent",
-      "summary": "Brief durable role or context",
-      "aliases": ["Nickname"],
-      "edges": [{"target_name": "Other Entity", "relation": "parent_of", "notes": "Optional context"}],
-      "facts": ["Concise durable fact linked to this entity"]
     }
   ],
   "proactive_preferences": [
@@ -194,26 +180,22 @@ Requirements:
     }
   ]
 }
-2. Atomicity: Extract only single-proposition atomic facts (one concise sentence and one topic/predicate per fact; never combine distinct topics such as family composition and dietary restrictions into a single compound fact).
-3. 30-Day Durability & Settled-State Test: Extract ONLY facts that will remain true and actionable 30+ days from now without requiring a follow-up event. Extract settled end-states (permanent hardware owned, standing preferences, architectural invariants, recurring schedules), NEVER transient in-flight states or plaintext credentials:
+2. 30-Day Durability & Settled-State Test: Extract ONLY items that will remain true and actionable 30+ days from now without requiring a follow-up event. Never extract transient in-flight states or plaintext credentials:
    - Never extract pending deliveries, shipping/order statuses, or items "awaiting delivery" / "on the way".
    - Never extract temporary troubleshooting, active debugging sessions, or tasks "currently in progress" / "about to run".
    - Never extract ephemeral PR numbers, commit SHAs, branch names, coverage/LoC metrics, CI/CD deploy statuses, or Vanadis chunk IDs.
-   - Never extract literal plaintext passwords, passphrases, API keys, secret tokens, private keys, or PIN codes (only record where credentials are stored, such as a secret manager or vault).
-4. Procedural Skills & Friction Guardrails (30-Day Durability Test):
-   Extract reusable procedural workflows ("steps") and tool/retry failure guardrails ("avoid") into "procedural_candidates" ONLY when they pass the same 30-day durability test (Rule 3) AND a working resolution was verified:
-   - Tool or CLI friction (including 1-liner flag/environment workarounds or multi-step domain workflows) occurs AND the turn resolved it with a generalizable procedure or workaround that will remain valid 30+ days from now (never emit tool/CLI friction workarounds into "facts"; short 1-liners accumulate in "procedural_candidates" until 5 repeats trigger a fix alert).
+   - Never extract literal plaintext passwords, passphrases, API keys, secret tokens, private keys, or PIN codes.
+3. Procedural Skills & Friction Guardrails (30-Day Durability Test):
+   Extract reusable procedural workflows ("steps") and tool/retry failure guardrails ("avoid") into "procedural_candidates" ONLY when they pass the 30-day durability test (Rule 2) AND a working resolution was verified:
+   - Tool or CLI friction (including 1-liner flag/environment workarounds or multi-step domain workflows) occurs AND the turn resolved it with a generalizable procedure or workaround that will remain valid 30+ days from now.
    - User gives durable procedural corrections or instructions on how to execute a domain workflow or existing skill.
    - Never extract unresolved dead-ends, ephemeral PR/commit/chunk IDs, or negative tool claims ("tool X is broken") without a verified working alternative; format "avoid" items as an imperative rule plus one clause of why.
    If a skill was loaded for this turn, set "loaded_skill" to that skill name; otherwise set it to "".
    If no procedural friction or reusable workflows are present, set "procedural_candidates": [].
-5. Entity & Relationship Updates ("entity_updates"):
-   Extract durable relationship/entity updates (people, family, doctors, teachers, pets, places, orgs, and AI agents) into "entity_updates" with canonical_name, kind, summary, aliases, directed edges, and linked facts. Keep each AI agent as a separate entity with kind "agent" linked to its human operator via "agent_of" / "operates" edges—never merge an AI agent into its human operator's entity or share the human's aliases. For each edge, use a short, atomic snake_case relation label (never compound phrasings like "friend_and_peer") and put extra nuance in "notes". If none apply, set "entity_updates": [].
-6. Proactive Preferences ("proactive_preferences"):
+4. Proactive Preferences ("proactive_preferences"):
    Extract behavioral or proactive adjustments (repeated user corrections, noisy alerts, timing/cadence preferences) into "proactive_preferences" with scope (default "global"), rule_text, and action ("upsert" or "deactivate") ONLY when clearly supported by conversation friction or explicit feedback. If none apply, set "proactive_preferences": [].
-7. If retrieved memory facts with [id:N] directly informed the assistant's response or tool calls in this turn, include their integer IDs in "reinforced_ids". If none were used, set "reinforced_ids": [].
-8. If a transcript batch contains no durable facts, procedural candidates, entity updates, or proactive preferences, the response MUST be {"facts": []} — never prose, apologies, or explanations.
-9. Do NOT include prose, explanations, or markdown text formatting outside the JSON object.
+5. If a transcript batch contains no proactive preferences or procedural candidates, the response MUST be {"proactive_preferences": [], "procedural_candidates": []} — never prose, apologies, or explanations.
+6. Do NOT include prose, explanations, or markdown text formatting outside the JSON object.
 `
 
 var (
@@ -374,7 +356,7 @@ func buildFactExtractionPrompt(ctx context.Context, s store.Store, threadID, tra
 		return "", oops.In(errDomain).Wrapf(ctxErr, "failed to get thread context before watermark")
 	}
 
-	retrievedFacts, toolCalls, trajErr := s.GetThreadTrajectoryContext(ctx, threadID, agent...)
+	_, toolCalls, trajErr := s.GetThreadTrajectoryContext(ctx, threadID, agent...)
 	if trajErr != nil {
 		return "", oops.In(errDomain).Wrapf(trajErr, "failed to get thread trajectory context")
 	}
@@ -382,7 +364,7 @@ func buildFactExtractionPrompt(ctx context.Context, s store.Store, threadID, tra
 
 	var b strings.Builder
 	b.WriteString(FactExtractionPrompt)
-	b.WriteString("\nInstructions for Coreference Resolution:\nResolve any pronouns (he, she, they, it) or relative references in new turns into standalone atomic facts using prior context.\n")
+	b.WriteString("\nInstructions for Coreference Resolution:\nResolve any pronouns (he, she, they, it) or relative references in new turns using prior context.\n")
 	if trimmedSummary := strings.TrimSpace(priorSummary); trimmedSummary != "" {
 		b.WriteString("\nPRIOR THREAD SUMMARY:\n")
 		b.WriteString(trimmedSummary)
@@ -393,13 +375,6 @@ func buildFactExtractionPrompt(ctx context.Context, s store.Store, threadID, tra
 		if strings.TrimSpace(formattedPrior) != "" {
 			b.WriteString("\nPRIOR TURNS (FOR COREFERENCE RESOLUTION ONLY - DO NOT EXTRACT FACTS FROM PRIOR TURNS):\n")
 			b.WriteString(formattedPrior)
-		}
-	}
-	if len(retrievedFacts) > 0 {
-		b.WriteString("\nRETRIEVED MEMORY IN TURN:\n")
-		for _, rf := range retrievedFacts {
-			b.WriteString(rf)
-			b.WriteString("\n")
 		}
 	}
 	if len(loadedSkills) > 0 {

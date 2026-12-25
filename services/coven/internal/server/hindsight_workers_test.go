@@ -259,10 +259,20 @@ func TestReloadableHindsightConfig(t *testing.T) {
 }
 
 type stubHindsightClient struct {
-	mu      sync.Mutex
-	calls   []HindsightRetainRequest
-	results []HindsightRetainResult
-	errs    []error
+	mu           sync.Mutex
+	calls        []HindsightRetainRequest
+	results      []HindsightRetainResult
+	errs         []error
+	recallCalls  []HindsightRecallRequest
+	recallResp   HindsightRecallResponse
+	recallErr    error
+	listCalls    []HindsightListMemoriesRequest
+	listResp     HindsightListMemoriesResponse
+	listErr      error
+	statsResp    HindsightBankStats
+	statsErr     error
+	lastBankID   string
+	lastListBank string
 }
 
 func (s *stubHindsightClient) Retain(_ context.Context, bankID string, req HindsightRetainRequest) (HindsightRetainResult, error) {
@@ -280,6 +290,29 @@ func (s *stubHindsightClient) Retain(_ context.Context, bankID string, req Hinds
 		err = s.errs[idx]
 	}
 	return res, err
+}
+
+func (s *stubHindsightClient) Recall(_ context.Context, bankID string, req HindsightRecallRequest) (HindsightRecallResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lastBankID = bankID
+	s.recallCalls = append(s.recallCalls, req)
+	return s.recallResp, s.recallErr
+}
+
+func (s *stubHindsightClient) ListMemories(_ context.Context, bankID string, req HindsightListMemoriesRequest) (HindsightListMemoriesResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lastListBank = bankID
+	s.listCalls = append(s.listCalls, req)
+	return s.listResp, s.listErr
+}
+
+func (s *stubHindsightClient) Stats(_ context.Context, bankID string) (HindsightBankStats, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lastBankID = bankID
+	return s.statsResp, s.statsErr
 }
 
 func gatheredCounterValue(t *testing.T, name string, wantLabels map[string]string) float64 {

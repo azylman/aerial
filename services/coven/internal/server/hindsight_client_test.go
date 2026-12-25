@@ -228,3 +228,117 @@ func TestHTTPHindsightClient_ValidationGuards(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, HindsightRetainRetryable, res.Kind)
 }
+
+func TestHTTPHindsightClient_Recall(t *testing.T) {
+	t.Parallel()
+	var gotMethod, gotPath string
+	var gotPayload HindsightRecallRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod = r.Method
+		gotPath = r.URL.Path
+		raw, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		assert.NoError(t, json.Unmarshal(raw, &gotPayload))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"results":[{"id":"obs-1","text":"Alex prefers matcha","type":"observation","context":"Discord thread","document_id":"discord:aerial:th-1","occurred_start":"2026-06-01T12:00:00Z","tags":["source:discord"],"entities":["Alex"],"scores":{"final":0.91,"reranker":0.91}}]}`))
+	}))
+	defer srv.Close()
+
+	client := NewHindsightClient(srv.URL, srv.Client())
+	res, err := client.Recall(t.Context(), "aerial", HindsightRecallRequest{Query: "matcha", MaxTokens: 512})
+	require.NoError(t, err)
+	assert.Equal(t, http.MethodPost, gotMethod)
+	assert.Equal(t, "/v1/default/banks/aerial/memories/recall", gotPath)
+	assert.Equal(t, []string{"observation"}, gotPayload.Types)
+	assert.Equal(t, "matcha", gotPayload.Query)
+	assert.Equal(t, 512, gotPayload.MaxTokens)
+	require.Len(t, res.Results, 1)
+	assert.Equal(t, "obs-1", res.Results[0].ID)
+	assert.Equal(t, "Alex prefers matcha", res.Results[0].Text)
+	assert.Equal(t, []string{"Alex"}, res.Results[0].Entities)
+	require.NotNil(t, res.Results[0].Scores)
+	assert.InDelta(t, 0.91, res.Results[0].Scores.Final, 1e-6)
+}
+
+func TestHTTPHindsightClient_ListMemoriesAndStats(t *testing.T) {
+	t.Parallel()
+	var gotListQuery, gotListPath, gotStatsPath string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/default/banks/aerial/memories/list":
+			gotListPath = r.URL.Path
+			gotListQuery = r.URL.RawQuery
+			_, _ = w.Write([]byte(`{"items":[{"id":"obs-2","text":"Prefers k3s","type":"observation","created_at":"2026-06-02T00:00:00Z","document_id":"discord:aerial:th-2","tags":["agent:aerial"]}],"total":42}`))
+		case "/v1/default/banks/aerial/stats":
+			gotStatsPath = r.URL.Path
+			_, _ = w.Write([]byte(`{"bank_id":"aerial","total_nodes":150,"total_documents":12,"total_links":300,"nodes_by_fact_type":{"observation":42,"world":108}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	client := NewHindsightClient(srv.URL, srv.Client())
+	listRes, err := client.ListMemories(t.Context(), "aerial", HindsightListMemoriesRequest{
+		Type:   "observation",
+		Query:  "k3s",
+		Limit:  25,
+		Offset: 10,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "/v1/default/banks/aerial/memories/list", gotListPath)
+	assert.Equal(t, "limit=25&offset=10&q=k3s&type=observation", gotListQuery)
+	assert.Equal(t, 42, listRes.Total)
+	require.Len(t, listRes.Items, 1)
+	assert.Equal(t, "obs-2", listRes.Items[0].ID)
+	assert.Equal(t, "Prefers k3s", listRes.Items[0].Text)
+
+	statsRes, err := client.Stats(t.Context(), "aerial")
+	require.NoError(t, err)
+	assert.Equal(t, "/v1/default/banks/aerial/stats", gotStatsPath)
+	assert.Equal(t, "aerial", statsRes.BankID)
+	assert.Equal(t, 150, statsRes.TotalNodes)
+	assert.Equal(t, 42, statsRes.NodesByFactType["observation"])
+}
+
+func TestHTTPHindsightClient_ReadErrorsAndGuards(t *testing.T) {
+	t.Parallel()
+	client := NewHindsightClient("", &http.Client{Transport: errRoundTripper{err: errors.New("dial failed")}})
+	_, err := client.Recall(t.Context(), "aerial", HindsightRecallRequest{Query: "q"})
+	require.Error(t, err)
+	_, err = client.ListMemories(t.Context(), "aerial", HindsightListMemoriesRequest{})
+	require.Error(t, err)
+	_, err = client.Stats(t.Context(), "aerial")
+	require.Error(t, err)
+
+	client = NewHindsightClient("http://hindsight.invalid:8888", client.httpClient)
+	_, err = client.Recall(t.Context(), "   ", HindsightRecallRequest{Query: "q"})
+	require.Error(t, err)
+	_, err = client.Recall(t.Context(), "aerial", HindsightRecallRequest{Query: "   "})
+	require.Error(t, err)
+
+	errSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/default/banks/aerial/memories/recall":
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte("boom"))
+		case "/v1/default/banks/aerial/memories/list":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("{not-json"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte("missing bank"))
+		}
+	}))
+	defer errSrv.Close()
+
+	httpClient := NewHindsightClient(errSrv.URL, errSrv.Client())
+	_, err = httpClient.Recall(t.Context(), "aerial", HindsightRecallRequest{Query: "q"})
+	require.ErrorContains(t, err, "HTTP 500")
+	_, err = httpClient.ListMemories(t.Context(), "aerial", HindsightListMemoriesRequest{Type: "observation"})
+	require.Error(t, err)
+	_, err = httpClient.Stats(t.Context(), "aerial")
+	require.ErrorContains(t, err, "HTTP 404")
+}

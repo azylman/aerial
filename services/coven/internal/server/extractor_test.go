@@ -1075,12 +1075,14 @@ func TestPushExtractedProactivePreferences_EdgeAndTransportErrors(t *testing.T) 
 	assert.ErrorContains(t, err, "failed to post dream_inferred proactive preference to haro")
 }
 
-func TestFactExtractionPromptIncludesAgentKind(t *testing.T) {
+func TestFactExtractionPromptSlimmed(t *testing.T) {
 	t.Parallel()
-	assert.Contains(t, FactExtractionPrompt, "person|family|doctor|teacher|pet|place|org|agent")
-	assert.Contains(t, FactExtractionPrompt, `kind "agent"`)
-	assert.Contains(t, FactExtractionPrompt, "agent_of")
-	assert.Contains(t, FactExtractionPrompt, "operates")
+	assert.Contains(t, FactExtractionPrompt, `"procedural_candidates"`)
+	assert.Contains(t, FactExtractionPrompt, `"proactive_preferences"`)
+	assert.Contains(t, FactExtractionPrompt, `{"proactive_preferences": [], "procedural_candidates": []}`)
+	assert.NotContains(t, FactExtractionPrompt, `"facts"`)
+	assert.NotContains(t, FactExtractionPrompt, `"reinforced_ids"`)
+	assert.NotContains(t, FactExtractionPrompt, `"entity_updates"`)
 }
 
 func TestParseFactsJSON_Hardened(t *testing.T) {

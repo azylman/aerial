@@ -23,7 +23,6 @@ const (
 	maxDailyCuratedIdeas    = 3
 	curatedIdeaTTL          = 14 * 24 * time.Hour
 	ideasRecentTurnLimit    = 30
-	ideasRecentFactLimit    = 25
 	ideasEntityLimit        = 25
 	ideasActiveLimit        = 15
 	minIdeaFeasibilityScore = 0.5
@@ -64,10 +63,6 @@ func CurateDailyIdeas(ctx context.Context, s store.Store, llmFunc LLMClientFunc,
 	if err != nil {
 		return 0, oops.In(errDomain).Wrapf(err, "failed to list recent turns for ideas")
 	}
-	factsRes, err := s.GetFactsPaginated(ctx, store.FactsFilter{Limit: ideasRecentFactLimit})
-	if err != nil {
-		return 0, oops.In(errDomain).Wrapf(err, "failed to list facts for ideas")
-	}
 	entities, err := s.ListEntitiesForConsolidation(ctx)
 	if err != nil {
 		return 0, oops.In(errDomain).Wrapf(err, "failed to list entities for ideas")
@@ -76,11 +71,7 @@ func CurateDailyIdeas(ctx context.Context, s store.Store, llmFunc LLMClientFunc,
 		entities = entities[:ideasEntityLimit]
 	}
 
-	var facts []store.Fact
-	if factsRes != nil {
-		facts = factsRes.Facts
-	}
-	if len(turns) == 0 && len(facts) == 0 && len(entities) == 0 {
+	if len(turns) == 0 && len(entities) == 0 {
 		return 0, nil
 	}
 
@@ -89,7 +80,7 @@ func CurateDailyIdeas(ctx context.Context, s store.Store, llmFunc LLMClientFunc,
 		return 0, oops.In(errDomain).Wrapf(err, "failed to list active curated ideas")
 	}
 
-	prompt, sig := buildCurateIdeasPrompt(targetAgent, turns, facts, entities, activeIdeas)
+	prompt, sig := buildCurateIdeasPrompt(targetAgent, turns, entities, activeIdeas)
 	llmKey := dreamLLMKey("coven:ideas:"+targetAgent+":"+hash16(sig), dreamKeyAttemptFrom(ctx))
 	rawResp, err := llmFunc(withLLMKey(ctx, llmKey), prompt)
 	if err != nil {
@@ -162,7 +153,7 @@ func ideaDedupHash(title string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func buildCurateIdeasPrompt(agent string, turns []store.Message, facts []store.Fact, entities []store.EntityConsolidationItem, activeIdeas []store.CuratedIdea) (string, string) {
+func buildCurateIdeasPrompt(agent string, turns []store.Message, entities []store.EntityConsolidationItem, activeIdeas []store.CuratedIdea) (string, string) {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "You are curating 0 to %d ambitious, high-leverage projects, tools, workflows, or deep syntheses that assistant %q could build or pull together for the user to browse on demand via /ideas—things that would genuinely delight or surprise the user if built.\n", maxDailyCuratedIdeas, agent)
 	sb.WriteString("Quality over quota: if there is no genuinely high-ambition, high-signal opportunity today, return {\"ideas\":[]}.\n\n")
@@ -173,7 +164,7 @@ func buildCurateIdeasPrompt(agent string, turns []store.Message, facts []store.F
 	sb.WriteString("- A new reusable skill or MCP capability that unlocks a recurring workflow.\n")
 	sb.WriteString("- A creative personal or household project connecting multiple facts or relationships.\n\n")
 	sb.WriteString("Grounding & Strict Bans:\n")
-	sb.WriteString("- Ground every idea in specific evidence from the recent turns, stored facts, or entities below.\n")
+	sb.WriteString("- Ground every idea in specific evidence from the recent turns or entities below.\n")
 	sb.WriteString("- Ban one-off status checks, portal lookups, or \"check X status\" chores (assume scheduled watches and heartbeats already monitor routine state).\n")
 	sb.WriteString("- Ban simple reminders, calendar pings, or single-command tasks the user could ask for in one sentence.\n")
 	sb.WriteString("- Ban obvious immediate next steps already actively being worked on in the recent turns.\n")
@@ -203,13 +194,6 @@ func buildCurateIdeasPrompt(agent string, turns []store.Message, facts []store.F
 		for _, m := range turns {
 			sigParts = append(sigParts, "m:"+strconv.FormatInt(m.RowID, 10))
 			fmt.Fprintf(&sb, "- user=%q assistant=%q\n", truncateDreamText(m.Content, 200), truncateDreamText(m.ResponseText, 200))
-		}
-	}
-	if len(facts) > 0 {
-		sb.WriteString("\nStored Facts:\n")
-		for _, f := range facts {
-			sigParts = append(sigParts, "f:"+strconv.FormatInt(f.ID, 10))
-			fmt.Fprintf(&sb, "- %s\n", truncateDreamText(f.FactText, 200))
 		}
 	}
 	if len(entities) > 0 {

@@ -222,12 +222,12 @@ func extractContextCases() []extractContextCase {
 			wantWatermark: "10",
 		},
 		{
-			name:          "TrajectoryRetrievedFactsAndToolCallsInjected",
+			name:          "TrajectoryToolCallsInjectedWithoutRetrievedMemory",
 			turns:         newTurn,
 			indexerStatus: http.StatusOK,
 			retrieved:     []string{"- [id:42] User likes matcha"},
 			toolCalls:     []string{`memory_search("matcha")`},
-			wantPrompt:    []string{"RETRIEVED MEMORY IN TURN:\n- [id:42] User likes matcha\n", "TOOL CALLS IN TURN:\nmemory_search(\"matcha\")\n"},
+			wantPrompt:    []string{"TOOL CALLS IN TURN:\nmemory_search(\"matcha\")\n"},
 			wantFacts:     matchaFact,
 			wantWatermark: "10",
 		},
@@ -254,6 +254,7 @@ func assertExtractPrompt(t *testing.T, tc extractContextCase, capturedPrompt str
 	for _, want := range tc.wantPrompt {
 		assert.Contains(t, capturedPrompt, want, "captured prompt")
 	}
+	assert.NotContains(t, capturedPrompt, "RETRIEVED MEMORY IN TURN:", "captured prompt must omit retrieved memory")
 }
 
 func runExtractContextCase(t *testing.T, tc extractContextCase) {
