@@ -3,12 +3,14 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1151,7 +1153,111 @@ func TestToolHandler_HindsightMultiBankReadAndMatchEntities(t *testing.T) {
 
 	matchOut, err := handler.MatchEntities(ctx, "what are our deployment rules for services today", true, nil, nil)
 	require.NoError(t, err)
-	assert.Equal(t, 3, matchOut.MemoryCount)
+	assert.Equal(t, 2, matchOut.MemoryCount)
 	assert.Contains(t, matchOut.MemoryContext, "Engineering deploy rule")
+	assert.Contains(t, matchOut.MemoryContext, "Shared observation")
+	assert.NotContains(t, matchOut.MemoryContext, "Personal observation")
 	assert.NotContains(t, matchOut.MemoryContext, "Stale legacy fact")
+}
+
+func TestToolHandler_MatchEntities_HindsightTimeoutFailsOpen(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	require.NoError(t, s.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
+		Entities: []store.EntityUpsertInput{{CanonicalName: "Alice", Kind: "person", Summary: "Lead engineer"}},
+	}))
+	release := make(chan struct{})
+	hanging := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer hanging.Close()
+	defer close(release)
+
+	handler := NewToolHandler(&config.Config{
+		Stack: "aerial",
+		Hindsight: config.HindsightConfig{
+			Enabled: true,
+			URL:     hanging.URL,
+			BankID:  "aerial",
+		},
+	}, s, nil)
+	handler.SetHindsightClient(NewHindsightClient(hanging.URL, hanging.Client()))
+
+	start := time.Now()
+	out, err := handler.MatchEntities(ctx, "Alice asked about our deployment schedule next week", true, nil, nil)
+	elapsed := time.Since(start)
+	require.NoError(t, err)
+	assert.Less(t, elapsed, 5*time.Second, "pre-turn recall must time out well below eri's 10s deadline")
+	assert.Contains(t, out.Context, "Alice")
+	assert.Empty(t, out.MemoryContext)
+	assert.Zero(t, out.MemoryCount)
+}
+
+type pagedBankStub struct {
+	banks map[string][]HindsightMemoryItem
+}
+
+func (*pagedBankStub) Retain(context.Context, string, HindsightRetainRequest) (HindsightRetainResult, error) {
+	return HindsightRetainResult{Kind: HindsightRetainOK}, nil
+}
+
+func (*pagedBankStub) Recall(context.Context, string, HindsightRecallRequest) (HindsightRecallResponse, error) {
+	return HindsightRecallResponse{}, nil
+}
+
+func (p *pagedBankStub) ListMemories(_ context.Context, bankID string, req HindsightListMemoriesRequest) (HindsightListMemoriesResponse, error) {
+	all := p.banks[bankID]
+	if req.Offset >= len(all) {
+		return HindsightListMemoriesResponse{Total: len(all)}, nil
+	}
+	end := min(req.Offset+req.Limit, len(all))
+	return HindsightListMemoriesResponse{Items: all[req.Offset:end], Total: len(all)}, nil
+}
+
+func (*pagedBankStub) Stats(context.Context, string) (HindsightBankStats, error) {
+	return HindsightBankStats{}, nil
+}
+
+func TestToolHandler_MultiBankListMemories_DeepPagination(t *testing.T) {
+	t.Parallel()
+	const perBank = 1050
+	base := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	personal := make([]HindsightMemoryItem, perBank)
+	eng := make([]HindsightMemoryItem, perBank)
+	for i := range perBank {
+		personal[i] = HindsightMemoryItem{
+			ID:        fmt.Sprintf("p-%04d", i),
+			Text:      fmt.Sprintf("Personal %04d", i),
+			CreatedAt: base.Add(time.Duration(perBank*2-i*2) * time.Minute).Format(time.RFC3339),
+		}
+		eng[i] = HindsightMemoryItem{
+			ID:        fmt.Sprintf("e-%04d", i),
+			Text:      fmt.Sprintf("Eng %04d", i),
+			CreatedAt: base.Add(time.Duration(perBank*2-i*2-1) * time.Minute).Format(time.RFC3339),
+		}
+	}
+	handler := NewToolHandler(&config.Config{
+		Stack: "aerial",
+		Hindsight: config.HindsightConfig{
+			Enabled:           true,
+			URL:               "http://hindsight.test:8888",
+			BankID:            "aerial",
+			EngineeringBankID: "aerial-eng",
+		},
+	}, nil, nil)
+	handler.SetHindsightClient(&pagedBankStub{banks: map[string][]HindsightMemoryItem{
+		"aerial":     personal,
+		"aerial-eng": eng,
+	}})
+
+	// Deep page crossing 2000 items must still return exact merged items without dropping past 1000.
+	page, err := handler.GetFacts(t.Context(), store.FactsFilter{Offset: 2096, Limit: 4})
+	require.NoError(t, err)
+	assert.Equal(t, perBank*2, page.Total)
+	assert.Equal(t, []string{"Personal 1048", "Eng 1048", "Personal 1049", "Eng 1049"}, toolFactTexts(page.Facts))
 }

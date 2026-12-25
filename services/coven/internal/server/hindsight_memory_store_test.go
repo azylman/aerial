@@ -709,10 +709,15 @@ func TestServer_HandleMetrics_HindsightStatsBoundedAndCached(t *testing.T) {
 	assert.Contains(t, rec1.Body.String(), "coven_facts_total 37")
 	assert.Empty(t, stub.listCalls, "/metrics must not invoke memories/list")
 
-	// Second immediate scrape reuses cache and succeeds even if stats errors afterward.
-	stub.statsErr = errors.New("hindsight down")
+	// Second immediate scrape must reuse the cached gauge instead of re-querying Stats.
+	stub.statsResp = HindsightBankStats{
+		BankID:          "aerial",
+		TotalNodes:      200,
+		NodesByFactType: map[string]int{"observation": 99, "world": 101},
+	}
 	rec2 := httptest.NewRecorder()
 	srv.Routes().ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody))
 	require.Equal(t, http.StatusOK, rec2.Code)
 	assert.Contains(t, rec2.Body.String(), "coven_facts_total 37")
+	assert.Equal(t, 1, stub.statsCalls)
 }

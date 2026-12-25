@@ -271,6 +271,7 @@ type stubHindsightClient struct {
 	listErr      error
 	statsResp    HindsightBankStats
 	statsErr     error
+	statsCalls   int
 	lastBankID   string
 	lastListBank string
 }
@@ -311,6 +312,7 @@ func (s *stubHindsightClient) ListMemories(_ context.Context, bankID string, req
 func (s *stubHindsightClient) Stats(_ context.Context, bankID string) (HindsightBankStats, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.statsCalls++
 	s.lastBankID = bankID
 	return s.statsResp, s.statsErr
 }
