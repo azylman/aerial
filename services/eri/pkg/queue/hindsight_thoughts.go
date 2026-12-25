@@ -14,15 +14,17 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/services/eri/pkg/config"
+	"github.com/azylman/aerial/services/eri/pkg/guard"
 )
 
 // ThoughtEventURL is the default loopback URL where the thought-event handler is mounted.
-const ThoughtEventURL = "http://127.0.0.1:4028/internal/turn/thought-event"
+const ThoughtEventURL = guard.ThoughtEventURL
 
 // ThoughtEventPath is the route path where the thought-event handler is mounted.
 const ThoughtEventPath = "/internal/turn/thought-event"
@@ -31,9 +33,10 @@ const (
 	hindsightThoughtQueueCap       = 64
 	hindsightThoughtMaxArgsChars   = 600
 	hindsightThoughtMaxOutputBytes = 8 * 1024
+	hindsightThoughtSanitizeSlack  = 1024 // keeps tokens straddling the truncation boundary intact for SanitizeString
 	hindsightThoughtMaxToolNameLen = 256
 	hindsightThoughtMaxRespBytes   = 256 * 1024
-	hindsightThoughtMaxReqBytes    = 256 * 1024
+	hindsightThoughtMaxReqBytes    = 2 * 1024 * 1024
 	hindsightThoughtCloseTimeout   = 2 * time.Second
 )
 
@@ -43,20 +46,10 @@ const hindsightThoughtsDeclaration = "<HINDSIGHT_THOUGHTS_POLICY>\n" +
 	"</HINDSIGHT_THOUGHTS_POLICY>"
 
 // ThoughtEventRequest is the payload sent to POST /internal/turn/thought-event.
-type ThoughtEventRequest struct {
-	DaemonID       string `json:"daemon_id"`
-	ConversationID string `json:"conversation_id"`
-	SessionID      string `json:"session_id"`
-	ToolName       string `json:"tool_name"`
-	ToolInput      string `json:"tool_input"`
-	ToolOutput     string `json:"tool_output"`
-	IsError        bool   `json:"is_error"`
-}
+type ThoughtEventRequest = guard.ThoughtEventRequest
 
 // ThoughtEventResponse is the response returned by POST /internal/turn/thought-event.
-type ThoughtEventResponse struct {
-	Thoughts []string `json:"thoughts"`
-}
+type ThoughtEventResponse = guard.ThoughtEventResponse
 
 type hindsightSessionOptions struct {
 	Thoughts bool `json:"thoughts"`
@@ -148,9 +141,6 @@ type ThoughtSession struct {
 
 // NewThoughtSession starts a background worker goroutine streaming sanitized events to Hindsight.
 func NewThoughtSession(parentCtx context.Context, cfg ThoughtSessionConfig) *ThoughtSession {
-	if parentCtx == nil {
-		return nil
-	}
 	baseURL := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
 	bankID := strings.TrimSpace(cfg.BankID)
 	sessID := strings.TrimSpace(cfg.SessionID)
@@ -173,7 +163,8 @@ func NewThoughtSession(parentCtx context.Context, cfg ThoughtSessionConfig) *Tho
 	if turnID == "" {
 		turnID = sessID
 	}
-	idPrefix := fmt.Sprintf("turn:%s:a%d", turnID, cfg.Ordinal)
+	nonce := strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+	idPrefix := fmt.Sprintf("turn:%s:a%d:%s", turnID, cfg.Ordinal, nonce)
 
 	ctx, cancel := context.WithCancel(parentCtx)
 	s := &ThoughtSession{
@@ -198,7 +189,7 @@ func NewThoughtSession(parentCtx context.Context, cfg ThoughtSessionConfig) *Tho
 // Enqueue submits a tool event without blocking. Secret-bearing tools, Hindsight self-calls,
 // empty tool names, and events arriving when the queue is full or closed are dropped cleanly.
 func (s *ThoughtSession) Enqueue(ev ThoughtEventRequest) bool {
-	if s == nil || shouldSkipThoughtTool(ev.ToolName) {
+	if shouldSkipThoughtTool(ev.ToolName) {
 		return false
 	}
 	s.mu.Lock()
@@ -223,9 +214,6 @@ func (s *ThoughtSession) Enqueue(ev ThoughtEventRequest) bool {
 
 // DrainThoughts atomically returns and clears all buffered thoughts.
 func (s *ThoughtSession) DrainThoughts() []string {
-	if s == nil {
-		return []string{}
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.buffered) == 0 {
@@ -239,10 +227,7 @@ func (s *ThoughtSession) DrainThoughts() []string {
 // Close closes the event channel, sends turn_end (document: false) with a bounded 2s timeout on
 // normal completion or aborts immediately when ctx is canceled, and waits for the worker goroutine.
 func (s *ThoughtSession) Close(ctx context.Context) {
-	if s == nil {
-		return
-	}
-	sendTurnEnd := ctx == nil || ctx.Err() == nil
+	sendTurnEnd := ctx.Err() == nil
 
 	s.mu.Lock()
 	if s.closed {
@@ -261,10 +246,7 @@ func (s *ThoughtSession) Close(ctx context.Context) {
 		return
 	}
 
-	stopCancel := func() bool { return false }
-	if ctx != nil {
-		stopCancel = context.AfterFunc(ctx, s.cancel)
-	}
+	stopCancel := context.AfterFunc(ctx, s.cancel)
 	timer := time.AfterFunc(hindsightThoughtCloseTimeout, s.cancel)
 	defer func() {
 		timer.Stop()
@@ -469,22 +451,26 @@ func sanitizeAndTruncateRunes(raw string, maxRunes int) string {
 	if raw == "" || maxRunes <= 0 {
 		return ""
 	}
-	return truncateRunes(sanitizer.SanitizeString(raw), maxRunes)
+	return truncateRunes(sanitizer.SanitizeString(truncateRunes(raw, maxRunes+hindsightThoughtSanitizeSlack)), maxRunes)
+}
+
+func truncateBytesUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	end := maxBytes
+	for end > 0 && !utf8.RuneStart(s[end]) {
+		end--
+	}
+	return s[:end]
 }
 
 func sanitizeAndTruncateBytes(raw string, maxBytes int) string {
 	if raw == "" || maxBytes <= 0 {
 		return ""
 	}
-	clean := sanitizer.SanitizeString(raw)
-	if len(clean) <= maxBytes {
-		return clean
-	}
-	end := maxBytes
-	for end > 0 && !utf8.RuneStart(clean[end]) {
-		end--
-	}
-	return clean[:end]
+	bounded := truncateBytesUTF8(raw, maxBytes+hindsightThoughtSanitizeSlack)
+	return truncateBytesUTF8(sanitizer.SanitizeString(bounded), maxBytes)
 }
 
 func (te *turnExecution) resolveHindsightThoughtsConfig() (config.HindsightConfig, string, bool) {
@@ -506,30 +492,22 @@ func (te *turnExecution) resolveHindsightThoughtsConfig() (config.HindsightConfi
 }
 
 func (te *turnExecution) initialThoughtPrompt(fallback string) string {
-	if te != nil {
-		if _, contentText := extractBurstTexts(te.burst); strings.TrimSpace(contentText) != "" {
-			return contentText
-		}
-		if te.dispatch != nil && strings.TrimSpace(te.dispatch.Prompt) != "" {
-			return te.dispatch.Prompt
-		}
+	if _, contentText := extractBurstTexts(te.burst); strings.TrimSpace(contentText) != "" {
+		return contentText
+	}
+	if te.dispatch != nil && strings.TrimSpace(te.dispatch.Prompt) != "" {
+		return te.dispatch.Prompt
 	}
 	return fallback
 }
 
 func (te *turnExecution) setThoughts(ts *ThoughtSession) {
-	if te == nil {
-		return
-	}
 	te.activeSessionMu.Lock()
 	te.thoughts = ts
 	te.activeSessionMu.Unlock()
 }
 
 func (te *turnExecution) getThoughts() *ThoughtSession {
-	if te == nil {
-		return nil
-	}
 	te.activeSessionMu.Lock()
 	ts := te.thoughts
 	te.activeSessionMu.Unlock()
@@ -570,21 +548,19 @@ func (te *turnExecution) startThoughtSession(parentCtx context.Context, ordinal 
 
 // RegisterThoughtHandler mounts POST /internal/turn/thought-event wrapped in httpkit.LoopbackOnly.
 func RegisterThoughtHandler(mux *http.ServeMux, pool *WorkerPool) {
-	if mux == nil || pool == nil {
-		return
-	}
 	mux.Handle("POST "+ThoughtEventPath, httpkit.LoopbackOnly(http.HandlerFunc(pool.HandleThoughtEvent)))
 }
 
 // HandleThoughtEvent atomically drains any buffered Hindsight thoughts for the matching active
-// turn and enqueues the incoming tool event non-blockingly.
+// turn and enqueues the incoming tool event non-blockingly. Bounded large payloads (up to 2 MiB)
+// are accepted and truncated server-side before forwarding to Hindsight.
 func (p *WorkerPool) HandleThoughtEvent(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
 		writeDrainError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	if p == nil || p.turns == nil {
+	if p.turns == nil {
 		writeDrainError(w, http.StatusNotFound, "turn registry not available")
 		return
 	}

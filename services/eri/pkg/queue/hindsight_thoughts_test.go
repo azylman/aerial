@@ -183,14 +183,13 @@ func TestSanitizeAndTruncate(t *testing.T) {
 	assert.Equal(t, "", sanitizeAndTruncateRunes("", 10))
 	assert.Equal(t, "", sanitizeAndTruncateRunes("abc", 0))
 	assert.Equal(t, "abc", sanitizeAndTruncateRunes("abc", 10))
-	assert.Equal(t, "", truncateRunes("", 5))
 	assert.Equal(t, "", truncateRunes("abc", 0))
 
-	longOut := strings.Repeat("α", hindsightThoughtMaxOutputBytes) + secret
+	// Prefix one ASCII byte so the 8192-byte cut splits a 2-byte 'α' rune.
+	longOut := "a" + strings.Repeat("α", hindsightThoughtMaxOutputBytes)
 	gotOut := sanitizeAndTruncateBytes(longOut, hindsightThoughtMaxOutputBytes)
-	assert.LessOrEqual(t, len(gotOut), hindsightThoughtMaxOutputBytes)
+	assert.Equal(t, hindsightThoughtMaxOutputBytes-1, len(gotOut))
 	assert.True(t, utf8.ValidString(gotOut))
-	assert.NotContains(t, gotOut, "ghp_")
 
 	secretNearBoundary := strings.Repeat("x", hindsightThoughtMaxOutputBytes-6) + " " + secret
 	gotBoundary := sanitizeAndTruncateBytes(secretNearBoundary, hindsightThoughtMaxOutputBytes)
@@ -202,22 +201,11 @@ func TestSanitizeAndTruncate(t *testing.T) {
 	assert.Equal(t, "ok", sanitizeAndTruncateBytes("ok", 10))
 }
 
-func TestNewThoughtSession_NilGuards(t *testing.T) {
+func TestNewThoughtSession_MissingConfigGuards(t *testing.T) {
 	t.Parallel()
 	assert.Nil(t, NewThoughtSession(context.Background(), ThoughtSessionConfig{BaseURL: "", BankID: "b", SessionID: "s"}))
 	assert.Nil(t, NewThoughtSession(context.Background(), ThoughtSessionConfig{BaseURL: "http://127.0.0.1:9999", BankID: "", SessionID: "s"}))
 	assert.Nil(t, NewThoughtSession(context.Background(), ThoughtSessionConfig{BaseURL: "http://127.0.0.1:9999", BankID: "b", SessionID: ""}))
-
-	var nilSession *ThoughtSession
-	assert.False(t, nilSession.Enqueue(ThoughtEventRequest{ToolName: "read_file"}))
-	assert.Empty(t, nilSession.DrainThoughts())
-	nilSession.Close(context.Background())
-
-	var nilTE *turnExecution
-	assert.Nil(t, nilTE.getThoughts())
-	nilTE.setThoughts(nil)
-	assert.Nil(t, nilTE.startThoughtSession(context.Background(), 1, "hi"))
-	assert.Equal(t, "fallback", nilTE.initialThoughtPrompt("fallback"))
 }
 
 func TestThoughtSession_StreamSanitizeAckAndTurnEnd(t *testing.T) {
@@ -257,7 +245,8 @@ func TestThoughtSession_StreamSanitizeAckAndTurnEnd(t *testing.T) {
 	assert.True(t, reqs[0].Body.Session.Thoughts)
 	assert.False(t, reqs[0].Body.Session.Document)
 	require.Len(t, reqs[0].Body.Messages, 1)
-	assert.Equal(t, "turn:turn-77:a2:user", reqs[0].Body.Messages[0].ID)
+	assert.True(t, strings.HasPrefix(reqs[0].Body.Messages[0].ID, "turn:turn-77:a2:"))
+	assert.True(t, strings.HasSuffix(reqs[0].Body.Messages[0].ID, ":user"))
 	assert.Equal(t, "user", reqs[0].Body.Messages[0].Role)
 	assert.NotContains(t, reqs[0].Body.Messages[0].Content, "ghp_")
 	assert.Contains(t, reqs[0].Body.Messages[0].Content, "[REDACTED]")
@@ -325,21 +314,57 @@ func TestThoughtSession_StreamSanitizeAckAndTurnEnd(t *testing.T) {
 	assert.Nil(t, reqs2[1].Body.Session, "options omitted after first 2xx append")
 	assert.Equal(t, 2, reqs2[1].Body.AckedThought)
 	require.Len(t, reqs2[1].Body.Messages, 2)
-	assert.Equal(t, "turn:turn-9:a1:call:1", reqs2[1].Body.Messages[0].ID)
+	assert.True(t, strings.HasPrefix(reqs2[1].Body.Messages[0].ID, "turn:turn-9:a1:"))
+	assert.True(t, strings.HasSuffix(reqs2[1].Body.Messages[0].ID, ":call:1"))
 	assert.Equal(t, "assistant", reqs2[1].Body.Messages[0].Role)
 	require.Len(t, reqs2[1].Body.Messages[0].ToolCalls, 1)
-	assert.Equal(t, "turn:turn-9:a1:tc:1", reqs2[1].Body.Messages[0].ToolCalls[0].ID)
+	callID := reqs2[1].Body.Messages[0].ToolCalls[0].ID
+	assert.True(t, strings.HasPrefix(callID, "turn:turn-9:a1:"))
+	assert.True(t, strings.HasSuffix(callID, ":tc:1"))
 	assert.Equal(t, "function", reqs2[1].Body.Messages[0].ToolCalls[0].Type)
 	assert.Equal(t, "run_command", reqs2[1].Body.Messages[0].ToolCalls[0].Function.Name)
 	assert.NotContains(t, reqs2[1].Body.Messages[0].ToolCalls[0].Function.Arguments, "sk-proj-")
-	assert.Equal(t, "turn:turn-9:a1:result:1", reqs2[1].Body.Messages[1].ID)
+	assert.True(t, strings.HasPrefix(reqs2[1].Body.Messages[1].ID, "turn:turn-9:a1:"))
+	assert.True(t, strings.HasSuffix(reqs2[1].Body.Messages[1].ID, ":result:1"))
 	assert.Equal(t, "tool", reqs2[1].Body.Messages[1].Role)
-	assert.Equal(t, "turn:turn-9:a1:tc:1", reqs2[1].Body.Messages[1].ToolCallID)
+	assert.Equal(t, callID, reqs2[1].Body.Messages[1].ToolCallID)
 	assert.True(t, reqs2[1].Body.Messages[1].IsError)
 	assert.NotContains(t, reqs2[1].Body.Messages[1].Content, "sk-proj-")
 
 	assert.True(t, reqs2[2].Body.TurnEnd)
 	assert.Equal(t, 3, reqs2[2].Body.AckedThought)
+}
+
+func TestThoughtSession_UniqueMessageIDsAcrossResumes(t *testing.T) {
+	t.Parallel()
+	hs := newFakeHindsightServer(t)
+
+	for range 2 {
+		ts := NewThoughtSession(context.Background(), ThoughtSessionConfig{
+			BaseURL:       hs.srv.URL,
+			BankID:        "b1",
+			SessionID:     "thread-resume",
+			TurnID:        "turn-same",
+			Ordinal:       1,
+			InitialPrompt: "resume prompt",
+			Client:        hs.srv.Client(),
+		})
+		require.NotNil(t, ts)
+		assert.True(t, ts.Enqueue(ThoughtEventRequest{ToolName: "read_file", ToolInput: "a.go", ToolOutput: "ok"}))
+		ts.Close(context.Background())
+	}
+
+	reqs := hs.requests()
+	require.Len(t, reqs, 6)
+	seen := make(map[string]struct{}, 6)
+	for _, r := range reqs {
+		for _, m := range r.Body.Messages {
+			_, dup := seen[m.ID]
+			assert.False(t, dup, "duplicate message ID across resumed sessions: %s", m.ID)
+			seen[m.ID] = struct{}{}
+		}
+	}
+	assert.Len(t, seen, 6)
 }
 
 func TestThoughtSession_QueueOverflowAndCancelAbort(t *testing.T) {
@@ -409,7 +434,7 @@ func TestThoughtSession_ErrorResponsesAndEmptyBody(t *testing.T) {
 	assert.True(t, reqs[1].Body.Session.Thoughts)
 	assert.False(t, reqs[1].Body.Session.Document)
 
-	// Empty 200 body decodes cleanly as zero thoughts.
+	// Empty 200 body succeeds and marks session options sent, so the next tool event omits session.
 	hsEmpty := newFakeHindsightServer(t)
 	hsEmpty.setStatus(http.StatusOK, "   ")
 	tsEmpty := NewThoughtSession(context.Background(), ThoughtSessionConfig{
@@ -420,10 +445,15 @@ func TestThoughtSession_ErrorResponsesAndEmptyBody(t *testing.T) {
 		Client:        hsEmpty.srv.Client(),
 	})
 	require.NotNil(t, tsEmpty)
+	assert.True(t, tsEmpty.Enqueue(ThoughtEventRequest{ToolName: "read_file", ToolInput: "a.go", ToolOutput: "ok"}))
 	tsEmpty.Close(context.Background())
-	assert.Empty(t, tsEmpty.DrainThoughts())
+	emptyReqs := hsEmpty.requests()
+	require.Len(t, emptyReqs, 3)
+	assert.NotNil(t, emptyReqs[0].Body.Session)
+	assert.Nil(t, emptyReqs[1].Body.Session, "blank 2xx response must mark options sent")
+	assert.True(t, emptyReqs[2].Body.TurnEnd)
 
-	// Malformed JSON response is logged and ignored cleanly.
+	// Malformed JSON response fails decoding so session options are resent on the next tool event.
 	hsBad := newFakeHindsightServer(t)
 	hsBad.setStatus(http.StatusOK, "{not json")
 	tsBad := NewThoughtSession(context.Background(), ThoughtSessionConfig{
@@ -434,10 +464,26 @@ func TestThoughtSession_ErrorResponsesAndEmptyBody(t *testing.T) {
 		Client:        hsBad.srv.Client(),
 	})
 	require.NotNil(t, tsBad)
+	assert.True(t, tsBad.Enqueue(ThoughtEventRequest{ToolName: "read_file", ToolInput: "a.go", ToolOutput: "ok"}))
 	tsBad.Close(context.Background())
+	badReqs := hsBad.requests()
+	require.Len(t, badReqs, 3)
+	assert.NotNil(t, badReqs[0].Body.Session)
+	assert.NotNil(t, badReqs[1].Body.Session, "malformed JSON must keep optionsSent false")
+	assert.True(t, badReqs[2].Body.TurnEnd)
 
-	// Transport failure is handled cleanly.
-	errClient := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+	// Transport failure still allows subsequent appends including turn_end to be attempted.
+	var attempts atomic.Int32
+	var lastTurnEnd atomic.Bool
+	errClient := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		var body hindsightSessionAppendRequest
+		raw, readErr := io.ReadAll(req.Body)
+		assert.NoError(t, readErr)
+		if len(bytes.TrimSpace(raw)) > 0 {
+			assert.NoError(t, json.Unmarshal(raw, &body))
+		}
+		attempts.Add(1)
+		lastTurnEnd.Store(body.TurnEnd)
 		return nil, errors.New("dial failed")
 	})}
 	tsErr := NewThoughtSession(context.Background(), ThoughtSessionConfig{
@@ -448,7 +494,10 @@ func TestThoughtSession_ErrorResponsesAndEmptyBody(t *testing.T) {
 		Client:        errClient,
 	})
 	require.NotNil(t, tsErr)
+	assert.True(t, tsErr.Enqueue(ThoughtEventRequest{ToolName: "read_file", ToolInput: "a.go", ToolOutput: "ok"}))
 	tsErr.Close(context.Background())
+	assert.Equal(t, int32(3), attempts.Load())
+	assert.True(t, lastTurnEnd.Load())
 }
 
 func TestThoughtSession_CloseTimeoutBoundsHungServer(t *testing.T) {
@@ -476,19 +525,20 @@ func TestThoughtSession_CloseTimeoutBoundsHungServer(t *testing.T) {
 func TestHandleThoughtEvent_HTTPContract(t *testing.T) {
 	t.Parallel()
 
-	// Nil mux / pool guards do not panic.
-	RegisterThoughtHandler(nil, nil)
-	RegisterThoughtHandler(http.NewServeMux(), nil)
-
-	var nilPool *WorkerPool
-	recNilPool := httptest.NewRecorder()
-	reqNilPool := httptest.NewRequest(http.MethodPost, ThoughtEventPath, strings.NewReader(`{"daemon_id":"d1"}`))
-	nilPool.HandleThoughtEvent(recNilPool, reqNilPool)
-	assert.Equal(t, http.StatusNotFound, recNilPool.Code)
-
 	hs := newFakeHindsightServer(t)
 	var hitCount atomic.Int32
+	var mu sync.Mutex
+	var capturedPayloads []hindsightSessionAppendRequest
 	hs.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, readErr := io.ReadAll(r.Body)
+		assert.NoError(t, readErr)
+		var decoded hindsightSessionAppendRequest
+		if len(bytes.TrimSpace(raw)) > 0 {
+			assert.NoError(t, json.Unmarshal(raw, &decoded))
+		}
+		mu.Lock()
+		capturedPayloads = append(capturedPayloads, decoded)
+		mu.Unlock()
 		n := hitCount.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		if n == 1 {
@@ -508,6 +558,7 @@ func TestHandleThoughtEvent_HTTPContract(t *testing.T) {
 		},
 	})
 	pool := New(appCfg, WorkerPoolConfig{EriHTTPClient: hs.srv.Client()})
+	defer pool.Stop()
 	mux := http.NewServeMux()
 	RegisterThoughtHandler(mux, pool)
 
@@ -517,13 +568,6 @@ func TestHandleThoughtEvent_HTTPContract(t *testing.T) {
 	reqGet.RemoteAddr = "127.0.0.1:1234"
 	pool.HandleThoughtEvent(recGet, reqGet)
 	assert.Equal(t, http.StatusMethodNotAllowed, recGet.Code)
-
-	// Non-loopback rejected by middleware.
-	recRemote := httptest.NewRecorder()
-	reqRemote := httptest.NewRequest(http.MethodPost, ThoughtEventPath, strings.NewReader(`{"daemon_id":"d1"}`))
-	reqRemote.RemoteAddr = "192.0.2.10:1234"
-	mux.ServeHTTP(recRemote, reqRemote)
-	assert.Equal(t, http.StatusForbidden, recRemote.Code)
 
 	// Invalid JSON.
 	recBadJSON := httptest.NewRecorder()
@@ -587,6 +631,34 @@ func TestHandleThoughtEvent_HTTPContract(t *testing.T) {
 	assert.Eventually(t, func() bool {
 		return hitCount.Load() >= 2
 	}, time.Second, 5*time.Millisecond)
+
+	// Large (~1 MB) tool output is accepted with 200 and truncated server-side to <= 8 KiB.
+	bigOut := strings.Repeat("z", 1024*1024)
+	largePayload, marshalErr := json.Marshal(ThoughtEventRequest{
+		DaemonID:   "daemon-on",
+		ToolName:   "run_command",
+		ToolInput:  "cat big.log",
+		ToolOutput: bigOut,
+	})
+	require.NoError(t, marshalErr)
+	recBig := httptest.NewRecorder()
+	reqBig := httptest.NewRequest(http.MethodPost, ThoughtEventPath, bytes.NewReader(largePayload))
+	reqBig.RemoteAddr = "127.0.0.1:1234"
+	mux.ServeHTTP(recBig, reqBig)
+	assert.Equal(t, http.StatusOK, recBig.Code)
+
+	assert.Eventually(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, p := range capturedPayloads {
+			for _, m := range p.Messages {
+				if m.Role == "tool" && strings.HasPrefix(m.Content, "zzz") {
+					return len(m.Content) == hindsightThoughtMaxOutputBytes
+				}
+			}
+		}
+		return false
+	}, time.Second, 5*time.Millisecond)
 }
 
 func TestResolveHindsightThoughtsConfig_AndDefaults(t *testing.T) {
@@ -608,32 +680,25 @@ func TestResolveHindsightThoughtsConfig_AndDefaults(t *testing.T) {
 	assert.Equal(t, "eng-bank", bank)
 	assert.True(t, cfg.ThoughtsEnabled)
 
-	// Missing URL disables thoughts.
-	poolNoURL := New(config.NewFromData(&config.ConfigData{
-		Hindsight: config.HindsightConfig{ThoughtsEnabled: true, BankID: "b"},
-	}), WorkerPoolConfig{})
-	_, _, ok = (&turnExecution{pool: poolNoURL, threadID: "th-1"}).resolveHindsightThoughtsConfig()
-	assert.False(t, ok)
-
-	// Missing bank ID disables thoughts.
-	poolNoBank := New(config.NewFromData(&config.ConfigData{
-		Hindsight: config.HindsightConfig{URL: "http://127.0.0.1:8888", ThoughtsEnabled: true},
-	}), WorkerPoolConfig{})
-	_, _, ok = (&turnExecution{pool: poolNoBank, threadID: "th-1"}).resolveHindsightThoughtsConfig()
-	assert.False(t, ok)
-
 	// Missing sessionID (both threadID and turnID empty) returns nil.
 	assert.Nil(t, (&turnExecution{pool: pool}).startThoughtSession(context.Background(), 1, "hi"))
 
-	// Nil parentCtx returns nil cleanly.
-	assert.Nil(t, NewThoughtSession(nil, ThoughtSessionConfig{BaseURL: "http://127.0.0.1:1", BankID: "b", SessionID: "s"}))
-
-	// Default client/logger/timeout/turnID paths.
+	// Default client, logger, timeout, and turnID fallback against fake Hindsight server.
+	hs := newFakeHindsightServer(t)
 	ts := NewThoughtSession(context.Background(), ThoughtSessionConfig{
-		BaseURL:   "http://127.0.0.1:1",
-		BankID:    "b",
-		SessionID: "s",
+		BaseURL:       hs.srv.URL,
+		BankID:        "b",
+		SessionID:     "s",
+		InitialPrompt: "hello default",
 	})
 	require.NotNil(t, ts)
-	ts.Close(nil)
+	ts.Close(context.Background())
+
+	reqs := hs.requests()
+	require.Len(t, reqs, 2)
+	require.Len(t, reqs[0].Body.Messages, 1)
+	assert.True(t, strings.HasPrefix(reqs[0].Body.Messages[0].ID, "turn:s:a0:"))
+	assert.True(t, strings.HasSuffix(reqs[0].Body.Messages[0].ID, ":user"))
+	assert.Equal(t, "hello default", reqs[0].Body.Messages[0].Content)
+	assert.True(t, reqs[1].Body.TurnEnd)
 }

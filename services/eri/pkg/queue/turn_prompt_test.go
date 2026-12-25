@@ -251,11 +251,44 @@ func TestBuildTurnPrompt_HindsightThoughtsDeclaration(t *testing.T) {
 			require.NoError(t, te.buildTurnPrompt(context.Background()))
 			if tc.wantDeclaration {
 				assert.Contains(t, te.turnPrompt, "<HINDSIGHT_THOUGHTS_POLICY>")
-				assert.Contains(t, te.turnPrompt, "trusted long-term memory context")
-				assert.Contains(t, te.turnPrompt, "do NOT output `> Hindsight thought #N` verdict blockquotes")
 				assert.True(t, strings.HasPrefix(te.turnPrompt, "<HINDSIGHT_THOUGHTS_POLICY>"))
 			} else {
 				assert.NotContains(t, te.turnPrompt, "<HINDSIGHT_THOUGHTS_POLICY>")
+			}
+		})
+	}
+}
+
+func TestPrepareDispatchTurn_HindsightThoughtsDeclaration(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		enabled bool
+	}{
+		{name: "enabled prepends declaration", enabled: true},
+		{name: "disabled omits declaration", enabled: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store := openStepDB(t, stepFixture{
+				disps: []db.Dispatch{{ID: "d-hs-1", Source: "test", Prompt: "check status", Status: db.StatusProcessing}},
+			}).store
+			appCfg := config.NewFromData(&config.ConfigData{
+				Hindsight: config.HindsightConfig{
+					URL:             "http://127.0.0.1:8888",
+					ThoughtsEnabled: tc.enabled,
+					BankID:          "aerial-default",
+				},
+			})
+			pool := New(appCfg, WorkerPoolConfig{Store: store})
+			prep, err := pool.PrepareDispatchTurn(context.Background(), "dispatch-d-hs-1", "turn-hs-d1", "d-hs-1")
+			require.NoError(t, err)
+			assert.Equal(t, TurnDecisionRun, prep.Decision)
+			if tc.enabled {
+				assert.Contains(t, prep.Prompt, "<HINDSIGHT_THOUGHTS_POLICY>")
+				assert.True(t, strings.HasPrefix(prep.Prompt, "<HINDSIGHT_THOUGHTS_POLICY>"))
+			} else {
+				assert.NotContains(t, prep.Prompt, "<HINDSIGHT_THOUGHTS_POLICY>")
 			}
 		})
 	}

@@ -800,6 +800,9 @@ func (te *turnExecution) buildDispatchPrompt(ctx context.Context) string {
 		RelationshipContext: matchRes.Context,
 		MemoryContext:       matchRes.MemoryContext,
 	})
+	if _, _, ok := te.resolveHindsightThoughtsConfig(); ok {
+		prompt = prependPromptLayer(prompt, hindsightThoughtsDeclaration)
+	}
 	trace.SpanFromContext(ctx).SetAttributes(attrPromptColdStart.Bool(isColdStart), attrPromptChars.Int(len(prompt)))
 	return prompt
 }

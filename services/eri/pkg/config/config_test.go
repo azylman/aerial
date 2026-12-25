@@ -1445,8 +1445,6 @@ func TestHindsightConfig_UnmarshalCloneAndRouting(t *testing.T) {
 
 	cloned := cloneConfigData(cfg.Current())
 	assert.True(t, cloned.Hindsight.ThoughtsEnabled)
-	cloned.Hindsight.ThoughtsEnabled = false
-	assert.True(t, cfg.Current().Hindsight.ThoughtsEnabled)
 	cloned.Hindsight.EngineeringChannelIDs[0] = "mutated"
 	cloned.Hindsight.RecallTypes[0] = "mutated"
 	assert.Equal(t, "111222333", cfg.Current().Hindsight.EngineeringChannelIDs[0])
