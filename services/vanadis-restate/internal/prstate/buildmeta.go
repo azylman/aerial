@@ -48,6 +48,7 @@ var (
 
 	ErrStaleWorkflowEvent   = errors.New("stale workflow run attempt")
 	ErrNotImageWorkflow     = errors.New("workflow run is not the image producer")
+	ErrWorkflowRunPending   = errors.New("workflow run not yet completed")
 	ErrBuildMetadataMissing = errors.New("required build metadata missing")
 )
 
@@ -87,9 +88,11 @@ func (r *MetadataWorkflowRun) UnmarshalJSON(data []byte) error {
 
 // WorkflowRunEvent is the exact run identity a workflow_run webhook delivered.
 type WorkflowRunEvent struct {
-	ID      int64  `json:"id"`
-	Attempt int    `json:"attempt"`
-	HeadSHA string `json:"head_sha"`
+	ID           int64  `json:"id"`
+	Attempt      int    `json:"attempt"`
+	HeadSHA      string `json:"head_sha"`
+	WorkflowPath string `json:"workflow_path,omitempty"`
+	Event        string `json:"event,omitempty"`
 }
 
 // GitHubMetadataCheck is one check run returned by GitHub's commit check-runs API.
@@ -695,6 +698,11 @@ func ResolveWorkflowRunImages(ctx context.Context, gh GitHubEffector, repo strin
 	if MetadataWorkflowPath(repo) == "" {
 		return nil, prwire.BuildMetadata{}, nil, nil
 	}
+	wfPath := strings.TrimSpace(ev.WorkflowPath)
+	wfEvent := strings.TrimSpace(ev.Event)
+	if wfEvent == ghEventPullRequest || (wfPath != "" && !IsMetadataWorkflowPath(repo, wfPath, wfEvent)) {
+		return nil, prwire.BuildMetadata{}, nil, ErrNotImageWorkflow
+	}
 	if gh == nil {
 		return nil, prwire.BuildMetadata{}, nil, oops.In(errDomain).Errorf("github client not initialized")
 	}
@@ -715,9 +723,13 @@ func ResolveWorkflowRunImages(ctx context.Context, gh GitHubEffector, repo strin
 		return nil, prwire.BuildMetadata{}, nil, oops.In(errDomain).Errorf("workflow run webhook lacks its attempt")
 	case r.RunAttempt > ev.Attempt:
 		return nil, prwire.BuildMetadata{}, nil, ErrStaleWorkflowEvent
-	case r.RunAttempt != ev.Attempt || r.HeadSHA != ev.HeadSHA:
+	case r.RunAttempt < ev.Attempt:
+		return nil, prwire.BuildMetadata{}, nil, oops.In(errDomain).Wrapf(ErrWorkflowRunPending, "workflow run API lags behind webhook (attempt %d/%d)", r.RunAttempt, ev.Attempt)
+	case r.HeadSHA != ev.HeadSHA:
 		return nil, prwire.BuildMetadata{}, nil, oops.In(errDomain).Errorf("workflow run API disagrees with webhook (attempt %d/%d)", r.RunAttempt, ev.Attempt)
-	case r.Status != statusCompleted || r.Conclusion != conclusionSuccess:
+	case r.Status != statusCompleted:
+		return nil, prwire.BuildMetadata{}, nil, oops.In(errDomain).Wrapf(ErrWorkflowRunPending, "workflow run has not succeeded (%s/%s)", r.Status, r.Conclusion)
+	case r.Conclusion != conclusionSuccess:
 		return nil, prwire.BuildMetadata{}, nil, oops.In(errDomain).Errorf("workflow run has not succeeded (%s/%s)", r.Status, r.Conclusion)
 	}
 	m, _, gerr, err := ResolveRunBuildMetadata(ctx, gh, repo, r)
