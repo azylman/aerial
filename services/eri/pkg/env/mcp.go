@@ -119,12 +119,13 @@ func ResolveDiscordMCPServers(cfg *config.Config) map[string]ResolvedMCPServer {
 		if serverURL == "" {
 			continue
 		}
+		// FenceExternalContent is deliberately not populated here: approved actions call upstream
+		// directly (ApprovalExecutor) and are not fenced; only the eri MCP proxy path fences.
 		policy := ServerPolicy{
 			UpstreamURL:           serverURL,
 			EnabledTools:          extractToolSet(entry, "enabledTools", "enabled_tools"),
 			DisabledTools:         extractToolSet(entry, "disabledTools", "disabled_tools"),
 			ApprovalRequiredTools: extractToolSet(entry, "requireApprovalTools", "require_approval_tools"),
-			FenceExternalContent:  extractFenceExternalContent(entry),
 		}
 		applyDefaultServerToolPolicy(name, &policy)
 		resolved[name] = ResolvedMCPServer{

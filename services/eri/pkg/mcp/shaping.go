@@ -439,9 +439,15 @@ func shapeSingleJSONRPC(ctx context.Context, respBytes []byte, server, rpcMethod
 		cleanTool := strings.ToLower(strings.TrimSpace(tool))
 		if code, ok := policy.ResponseFilters[cleanTool]; ok && code != nil {
 			var err error
-			out, err = ApplyResponseFilter(ctx, out, reqBody, code)
-			if err != nil {
-				return out, err
+			filtered, err := ApplyResponseFilter(ctx, out, reqBody, code)
+			switch {
+			case err == nil:
+				out = filtered
+			case policy.FenceExternalContent:
+				// Fail closed: fence the unfiltered response rather than forwarding it raw.
+				return FenceExternalContent(respBytes)
+			default:
+				return filtered, err
 			}
 		}
 		if isGoogleCalendarGetEvents(server, rpcMethod, tool) {
@@ -507,7 +513,7 @@ func transformSSELine(ctx context.Context, line []byte, server, rpcMethod, tool 
 	payload := line[prefixLen+spaceLen:]
 	transformed, err := shapeSingleJSONRPC(ctx, payload, server, rpcMethod, tool, reqBody, policy, localTZ)
 	if err != nil {
-		if isGoogleCalendarGetEvents(server, rpcMethod, tool) {
+		if isGoogleCalendarGetEvents(server, rpcMethod, tool) || failsClosed(policy, rpcMethod) {
 			return nil, err
 		}
 		var out bytes.Buffer
@@ -516,6 +522,9 @@ func transformSSELine(ctx context.Context, line []byte, server, rpcMethod, tool 
 		return out.Bytes(), nil
 	}
 	if len(transformed) == 0 {
+		if failsClosed(policy, rpcMethod) {
+			return nil, oops.In(errDomain).New("fence external content: empty shaped SSE payload")
+		}
 		var out bytes.Buffer
 		out.Write(line)
 		out.WriteByte('\n')
@@ -756,15 +765,30 @@ const (
 	externalContentEnd   = "[END EXTERNAL CONTENT]"
 )
 
+// neutralizeFenceMarkers rewrites delimiter look-alikes so untrusted text cannot open or close a fence.
+func neutralizeFenceMarkers(text string) string {
+	text = strings.ReplaceAll(text, externalContentBegin, "[BEGIN-ESCAPED EXTERNAL CONTENT]")
+	return strings.ReplaceAll(text, externalContentEnd, "[END-ESCAPED EXTERNAL CONTENT]")
+}
+
 func fenceText(text string) string {
-	if strings.TrimSpace(text) == "" {
-		return text
-	}
 	trimmed := strings.TrimSpace(text)
-	if strings.HasPrefix(trimmed, externalContentBegin+"\n") && strings.HasSuffix(trimmed, "\n"+externalContentEnd) {
+	if trimmed == "" {
 		return text
 	}
-	return externalContentBegin + "\n" + text + "\n" + externalContentEnd
+	// Already fenced exactly once: the interior must contain no markers, otherwise it is a forgery.
+	if strings.HasPrefix(trimmed, externalContentBegin+"\n") && strings.HasSuffix(trimmed, "\n"+externalContentEnd) {
+		inner := trimmed[len(externalContentBegin)+1 : len(trimmed)-len(externalContentEnd)-1]
+		if !strings.Contains(inner, externalContentBegin) && !strings.Contains(inner, externalContentEnd) {
+			return text
+		}
+	}
+	return externalContentBegin + "\n" + neutralizeFenceMarkers(text) + "\n" + externalContentEnd
+}
+
+// failsClosed reports whether a shaping failure must not forward upstream bytes unchanged.
+func failsClosed(policy env.ServerPolicy, rpcMethod string) bool {
+	return policy.FenceExternalContent && rpcMethod == mcpMethodToolsCall
 }
 
 func fenceResultMap(root map[string]any) {

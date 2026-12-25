@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/samber/oops"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -361,6 +362,9 @@ func (p *TraceProxy) shapeResponse(ctx context.Context, resp *http.Response, ser
 	}
 	_ = resp.Body.Close()
 	if len(respBytes) > maxProxyRequestBytes {
+		if failsClosed(policy, rpcMethod) {
+			return oops.In(errDomain).Errorf("fenced MCP response exceeds %d bytes", maxProxyRequestBytes)
+		}
 		resp.Body = io.NopCloser(bytes.NewReader(respBytes))
 		return nil
 	}
@@ -376,13 +380,16 @@ func (p *TraceProxy) shapeResponse(ctx context.Context, resp *http.Response, ser
 	}
 	out, shapeErr := ShapeResponseBodyForServer(ctx, respBytes, resp.Header.Get("Content-Type"), server, rpcMethod, tool, reqBody, policy, p.localTZ)
 	if shapeErr != nil {
-		if isGoogleCalendarGetEvents(server, rpcMethod, tool) {
+		if isGoogleCalendarGetEvents(server, rpcMethod, tool) || failsClosed(policy, rpcMethod) {
 			return shapeErr
 		}
 		// Runtime filter errors (e.g. unexpected schema variation or iterator error)
 		// deliberately fail open to avoid hard-failing an agent turn over a cosmetic shaping issue.
 		out = respBytes
 	} else if len(out) == 0 {
+		if failsClosed(policy, rpcMethod) {
+			return oops.In(errDomain).Errorf("fenced MCP response shaped to empty body")
+		}
 		out = respBytes
 	}
 	resp.Body = io.NopCloser(bytes.NewReader(out))

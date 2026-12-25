@@ -705,12 +705,21 @@ func TestApplyDefaultServerToolPolicy_NilPolicy(t *testing.T) {
 	})
 }
 
-func TestExtractFenceExternalContent(t *testing.T) {
+func TestMCPProxyRoutes_FenceExternalContentPolicy(t *testing.T) {
 	t.Parallel()
-	assert.True(t, extractFenceExternalContent(map[string]any{"fenceExternalContent": true}))
-	assert.True(t, extractFenceExternalContent(map[string]any{"fence_external_content": true}))
-	assert.False(t, extractFenceExternalContent(map[string]any{"fenceExternalContent": "true"}))
-	assert.False(t, extractFenceExternalContent(map[string]any{}))
+	routes := NewMCPProxyRoutes("4000")
+	servers := map[string]any{
+		"camel": map[string]any{"serverUrl": "http://a.aerial/mcp", "fenceExternalContent": true},
+		"snake": map[string]any{"serverUrl": "http://b.aerial/mcp", "fence_external_content": true},
+		"off":   map[string]any{"serverUrl": "http://c.aerial/mcp", "fenceExternalContent": "true"},
+		"none":  map[string]any{"serverUrl": "http://d.aerial/mcp"},
+	}
+	routes.rewrite(TargetVoice, servers)
+	for name, want := range map[string]bool{"camel": true, "snake": true, "off": false, "none": false} {
+		pol, ok := routes.Policy(string(TargetVoice), name)
+		require.True(t, ok, name)
+		assert.Equal(t, want, pol.FenceExternalContent, name)
+	}
 
 	entry := map[string]any{"fenceExternalContent": true, "fence_external_content": true, "url": "x"}
 	StripProxyPolicyFields(map[string]any{"s": entry})
