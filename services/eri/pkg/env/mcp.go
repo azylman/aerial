@@ -119,6 +119,8 @@ func ResolveDiscordMCPServers(cfg *config.Config) map[string]ResolvedMCPServer {
 		if serverURL == "" {
 			continue
 		}
+		// FenceExternalContent is deliberately not populated here: approved actions call upstream
+		// directly (ApprovalExecutor) and are not fenced; only the eri MCP proxy path fences.
 		policy := ServerPolicy{
 			UpstreamURL:           serverURL,
 			EnabledTools:          extractToolSet(entry, "enabledTools", "enabled_tools"),
@@ -152,6 +154,8 @@ func StripProxyPolicyFields(servers map[string]any) {
 		delete(entry, "requireApprovalTools")
 		delete(entry, "require_approval_tools")
 		delete(entry, "responseFilters")
+		delete(entry, "fenceExternalContent")
+		delete(entry, "fence_external_content")
 		delete(entry, "response_filters")
 		servers[name] = entry
 	}
@@ -345,6 +349,8 @@ func ConvertMCPConfigForClaude(rawConfig json.RawMessage) json.RawMessage {
 		delete(newMap, "instructions")
 		delete(newMap, "responseFilters")
 		delete(newMap, "response_filters")
+		delete(newMap, "fenceExternalContent")
+		delete(newMap, "fence_external_content")
 		var serverURL string
 		if u, ok := newMap["serverUrl"].(string); ok && u != "" {
 			serverURL = u

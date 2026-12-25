@@ -42,6 +42,7 @@ type ServerPolicy struct {
 	DisabledTools         map[string]bool
 	ApprovalRequiredTools map[string]bool
 	ResponseFilters       map[string]*gojq.Code
+	FenceExternalContent  bool
 }
 
 // AllowsTool reports whether toolName is permitted by this server's EnabledTools/DisabledTools policy.
@@ -155,6 +156,7 @@ func (r *MCPProxyRoutes) rewrite(target RuleTarget, servers map[string]any) {
 			if policy.DisabledTools == nil {
 				policy.DisabledTools = make(map[string]bool)
 			}
+			policy.FenceExternalContent = extractFenceExternalContent(entry)
 			policy.ResponseFilters = extractResponseFilters(entry, policy.DisabledTools)
 			applyDefaultServerToolPolicy(name, &policy)
 			if len(policy.DisabledTools) == 0 {
@@ -314,4 +316,15 @@ func stringField(m map[string]any, key string) string {
 		return ""
 	}
 	return strings.TrimSpace(s)
+}
+
+// extractFenceExternalContent reports whether entry opts into external-content fencing via
+// "fenceExternalContent" or "fence_external_content".
+func extractFenceExternalContent(entry map[string]any) bool {
+	for _, key := range []string{"fenceExternalContent", "fence_external_content"} {
+		if b, ok := entry[key].(bool); ok && b {
+			return true
+		}
+	}
+	return false
 }
