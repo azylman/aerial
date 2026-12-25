@@ -160,7 +160,7 @@ def aerial_oci_image(
     image_name = name + "_image" if multiarch else name
     oci_image(
         name = image_name,
-        **kwargs
+        **kwargs,
     )
 
     if multiarch:
@@ -271,5 +271,5 @@ def aerial_go_image(
         workdir = workdir,
         image_prefix = image_prefix,
         multiarch = multiarch,
-        **kwargs
+        **kwargs,
     )

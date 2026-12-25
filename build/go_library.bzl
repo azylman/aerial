@@ -17,7 +17,7 @@ def go_library(name, **kwargs):
 
     _go_library(
         name = name,
-        **kwargs
+        **kwargs,
     )
 
     if not native.glob(["*_test.go"], allow_empty = True):
