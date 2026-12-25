@@ -31,6 +31,7 @@ const (
 	ModeSchedule    Mode = "schedule"
 	ModeBatch       Mode = "batch"
 	ModePost        Mode = "post-batch"
+	ModePostThought Mode = "post-thought"
 	ModeInv         Mode = "pre-invocation"
 	ModeSearch      Mode = "search"
 	ModeCommit      Mode = "commit"
@@ -49,7 +50,7 @@ type Config struct {
 
 // HelpMessage returns the CLI usage documentation.
 func HelpMessage() string {
-	return "Usage: hook-guard [share|live-state|schedule|batch|post-batch|pre-invocation|search|commit|tool-profile|trace|all]"
+	return "Usage: hook-guard [share|live-state|schedule|batch|post-batch|post-thought|pre-invocation|search|commit|tool-profile|trace|all]"
 }
 
 func detectModeFromBase(base string) (Mode, bool) {
@@ -60,6 +61,8 @@ func detectModeFromBase(base string) (Mode, bool) {
 		return ModeShare, true
 	case strings.Contains(base, "schedule"):
 		return ModeSchedule, true
+	case strings.Contains(base, "post-thought"):
+		return ModePostThought, true
 	case strings.Contains(base, "post-batch"), strings.Contains(base, "post-tool"):
 		return ModePost, true
 	case strings.Contains(base, "invocation"):
@@ -101,6 +104,8 @@ func ParseCLIConfig(args []string) Config {
 			cfg.Mode = ModeLiveState
 		case "schedule", "schedule-guard":
 			cfg.Mode = ModeSchedule
+		case "post-thought", "post-thought-guard":
+			cfg.Mode = ModePostThought
 		case "post-batch", "post-batch-guard", "post-tool":
 			cfg.Mode = ModePost
 		case "pre-invocation", "invocation", "invocation-guard":
