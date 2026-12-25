@@ -194,6 +194,106 @@ func TestWorker_RotateSessionID_EvictsDaemons(t *testing.T) {
 	teNull.rotateSessionID("thread-evict-3", "")
 }
 
+func TestBuildTurnPrompt_HindsightThoughtsDeclaration(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name            string
+		hs              config.HindsightConfig
+		wantDeclaration bool
+	}{
+		{
+			name: "enabled with url and bank",
+			hs: config.HindsightConfig{
+				URL:             "http://127.0.0.1:8888",
+				ThoughtsEnabled: true,
+				BankID:          "aerial-default",
+			},
+			wantDeclaration: true,
+		},
+		{
+			name: "disabled",
+			hs: config.HindsightConfig{
+				URL:             "http://127.0.0.1:8888",
+				ThoughtsEnabled: false,
+				BankID:          "aerial-default",
+			},
+			wantDeclaration: false,
+		},
+		{
+			name: "enabled missing url",
+			hs: config.HindsightConfig{
+				ThoughtsEnabled: true,
+				BankID:          "aerial-default",
+			},
+			wantDeclaration: false,
+		},
+		{
+			name: "enabled missing bank",
+			hs: config.HindsightConfig{
+				URL:             "http://127.0.0.1:8888",
+				ThoughtsEnabled: true,
+			},
+			wantDeclaration: false,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			appCfg := config.NewFromData(&config.ConfigData{Hindsight: tc.hs})
+			pool := New(appCfg, WorkerPoolConfig{Store: testStore(t)})
+			te := &turnExecution{
+				pool:             pool,
+				effectiveName:    "general",
+				threadID:         "t-hs-decl",
+				currentSessionID: "sess-hs-1",
+				burst:            []db.Message{{ID: "m1", ThreadID: "t-hs-decl", Content: "ping", CreatedAt: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}},
+			}
+			require.NoError(t, te.buildTurnPrompt(context.Background()))
+			if tc.wantDeclaration {
+				assert.Contains(t, te.turnPrompt, "<HINDSIGHT_THOUGHTS_POLICY>")
+				assert.True(t, strings.HasPrefix(te.turnPrompt, "<HINDSIGHT_THOUGHTS_POLICY>"))
+			} else {
+				assert.NotContains(t, te.turnPrompt, "<HINDSIGHT_THOUGHTS_POLICY>")
+			}
+		})
+	}
+}
+
+func TestPrepareDispatchTurn_HindsightThoughtsDeclaration(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		enabled bool
+	}{
+		{name: "enabled prepends declaration", enabled: true},
+		{name: "disabled omits declaration", enabled: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store := openStepDB(t, stepFixture{
+				disps: []db.Dispatch{{ID: "d-hs-1", Source: "test", Prompt: "check status", Status: db.StatusProcessing}},
+			}).store
+			appCfg := config.NewFromData(&config.ConfigData{
+				Hindsight: config.HindsightConfig{
+					URL:             "http://127.0.0.1:8888",
+					ThoughtsEnabled: tc.enabled,
+					BankID:          "aerial-default",
+				},
+			})
+			pool := New(appCfg, WorkerPoolConfig{Store: store})
+			prep, err := pool.PrepareDispatchTurn(context.Background(), "dispatch-d-hs-1", "turn-hs-d1", "d-hs-1")
+			require.NoError(t, err)
+			assert.Equal(t, TurnDecisionRun, prep.Decision)
+			if tc.enabled {
+				assert.Contains(t, prep.Prompt, "<HINDSIGHT_THOUGHTS_POLICY>")
+				assert.True(t, strings.HasPrefix(prep.Prompt, "<HINDSIGHT_THOUGHTS_POLICY>"))
+			} else {
+				assert.NotContains(t, prep.Prompt, "<HINDSIGHT_THOUGHTS_POLICY>")
+			}
+		})
+	}
+}
+
 type sessionDBRotationCase struct {
 	name, channelMode                 string
 	preWriteDBBytes, preWriteWALBytes int64

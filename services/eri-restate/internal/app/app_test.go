@@ -733,28 +733,21 @@ func TestSetupHealthMux_LoopbackReload(t *testing.T) {
 
 func TestSetupHealthMux_DrainPending(t *testing.T) {
 	t.Parallel()
-
 	pool := queue.New(nil, queue.WorkerPoolConfig{})
-	mux := SetupHealthMux(HealthMuxOptions{
-		AgentName: "aerial",
-		Pool:      pool,
-	})
-
-	// Forbidden from non-loopback
-	reqRemote := httptest.NewRequest(http.MethodPost, "/internal/turn/drain-pending", strings.NewReader("{}"))
-	reqRemote.Header.Set("Content-Type", "application/json")
-	reqRemote.RemoteAddr = "192.0.2.20:41000"
-	recRemote := httptest.NewRecorder()
-	mux.ServeHTTP(recRemote, reqRemote)
-	assert.Equal(t, http.StatusForbidden, recRemote.Code)
-
-	// Allowed from loopback, reaches HandleDrainPending
-	reqLoopback := httptest.NewRequest(http.MethodPost, "/internal/turn/drain-pending", strings.NewReader("{}"))
-	reqLoopback.Header.Set("Content-Type", "application/json")
-	reqLoopback.RemoteAddr = "127.0.0.1:41000"
-	recLoopback := httptest.NewRecorder()
-	mux.ServeHTTP(recLoopback, reqLoopback)
-	assert.Equal(t, http.StatusBadRequest, recLoopback.Code)
+	mux := SetupHealthMux(HealthMuxOptions{AgentName: "aerial", Pool: pool})
+	for _, path := range []string{"/internal/turn/drain-pending", "/internal/turn/thought-event"} {
+		for _, tc := range []struct {
+			addr string
+			want int
+		}{{"192.0.2.20:41000", http.StatusForbidden}, {"127.0.0.1:41000", http.StatusBadRequest}} {
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}"))
+			req.Header.Set("Content-Type", "application/json")
+			req.RemoteAddr = tc.addr
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			assert.Equal(t, tc.want, rec.Code)
+		}
+	}
 }
 
 func TestRunApp_ConfigLoadError(t *testing.T) {
