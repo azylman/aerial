@@ -11,6 +11,7 @@ import (
 func testHindsightHelmReleaseAndNetpols(t *testing.T) {
 	t.Parallel()
 	t.Run("helmrelease_values_from", testHindsightHelmReleaseValuesFrom)
+	t.Run("values_base_watch_label", testHindsightValuesBaseWatchLabel)
 	t.Run("hindsight_netpol_ingress", testHindsightNetpolIngress)
 }
 
@@ -51,6 +52,26 @@ func testHindsightHelmReleaseValuesFrom(t *testing.T) {
 		}, refs, "HelmRelease/hindsight valuesFrom order and optionality")
 	}
 	require.True(t, found, "HelmRelease/hindsight not found in k8s/hindsight.yaml")
+}
+
+func testHindsightValuesBaseWatchLabel(t *testing.T) {
+	t.Parallel()
+	type cmDoc struct {
+		Kind     string `yaml:"kind"`
+		Metadata struct {
+			Name   string            `yaml:"name"`
+			Labels map[string]string `yaml:"labels"`
+		} `yaml:"metadata"`
+	}
+	var found bool
+	for _, doc := range decodeYAMLDocs[cmDoc](t, "hindsight.yaml") {
+		if doc.Kind != "ConfigMap" || doc.Metadata.Name != "hindsight-values-base" {
+			continue
+		}
+		found = true
+		require.Equal(t, "Enabled", doc.Metadata.Labels["reconcile.fluxcd.io/watch"])
+	}
+	require.True(t, found, "ConfigMap/hindsight-values-base not found")
 }
 
 func testHindsightNetpolIngress(t *testing.T) {

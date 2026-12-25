@@ -2274,7 +2274,7 @@ subjects:
     name: vanadis-restate
     namespace: default
 ---
-apiVersion: notification.toolkit.fluxcd.io/v1beta3
+apiVersion: notification.toolkit.fluxcd.io/v1
 kind: Provider
 metadata:
   name: synapse-provider
@@ -2285,7 +2285,7 @@ spec:
   type: generic
   address: http://synapse.default.svc.cluster.local/webhooks/flux
 ---
-apiVersion: notification.toolkit.fluxcd.io/v1beta3
+apiVersion: notification.toolkit.fluxcd.io/v1
 kind: Alert
 metadata:
   name: synapse-alert

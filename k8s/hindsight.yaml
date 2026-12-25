@@ -13,6 +13,8 @@ kind: ConfigMap
 metadata:
   name: hindsight-values-base
   namespace: default
+  labels:
+    reconcile.fluxcd.io/watch: Enabled
   annotations:
     kustomize.toolkit.fluxcd.io/substitute: disabled
 data:
