@@ -878,3 +878,87 @@ func TestShapeResponseBodyForServer_GoogleCalendar(t *testing.T) {
 		})
 	}
 }
+
+func TestShapeResponseBody_FenceExternalContent(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name        string
+		contentType string
+		rpcMethod   string
+		tool        string
+		reqBody     string
+		respBody    string
+		policy      env.ServerPolicy
+		wantSub     string
+		dontWantSub string
+	}{
+		{
+			name:        "fence json text wrapped",
+			contentType: "application/json",
+			rpcMethod:   "tools/call",
+			tool:        "x",
+			respBody:    `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"hello"},{"type":"image","data":"abc"}]}}`,
+			policy:      env.ServerPolicy{FenceExternalContent: true},
+			wantSub:     `[BEGIN EXTERNAL CONTENT]\nhello\n[END EXTERNAL CONTENT]`,
+			dontWantSub: `"data":"[BEGIN`,
+		},
+		{
+			name:        "fence isError wrapped",
+			contentType: "application/json",
+			rpcMethod:   "tools/call",
+			tool:        "x",
+			respBody:    `{"jsonrpc":"2.0","id":1,"result":{"isError":true,"content":[{"type":"text","text":"boom"}]}}`,
+			policy:      env.ServerPolicy{FenceExternalContent: true},
+			wantSub:     `[BEGIN EXTERNAL CONTENT]\nboom\n[END EXTERNAL CONTENT]`,
+		},
+		{
+			name:        "fence idempotent",
+			contentType: "application/json",
+			rpcMethod:   "tools/call",
+			tool:        "x",
+			respBody:    `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"[BEGIN EXTERNAL CONTENT]\nhi\n[END EXTERNAL CONTENT]"}]}}`,
+			policy:      env.ServerPolicy{FenceExternalContent: true},
+			wantSub:     `"text":"[BEGIN EXTERNAL CONTENT]\nhi\n[END EXTERNAL CONTENT]"`,
+		},
+		{
+			name:        "fence batch",
+			contentType: "application/json",
+			rpcMethod:   "tools/call",
+			tool:        "x",
+			respBody:    `[{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"a"}]}}]`,
+			policy:      env.ServerPolicy{FenceExternalContent: true},
+			wantSub:     `[BEGIN EXTERNAL CONTENT]\na\n[END EXTERNAL CONTENT]`,
+		},
+		{
+			name:        "fence sse",
+			contentType: "text/event-stream",
+			rpcMethod:   "tools/call",
+			tool:        "x",
+			respBody:    "data: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"s\"}]}}\n\n",
+			policy:      env.ServerPolicy{FenceExternalContent: true},
+			wantSub:     `[BEGIN EXTERNAL CONTENT]\ns\n[END EXTERNAL CONTENT]`,
+		},
+		{
+			name:        "fence leaves rpc error",
+			contentType: "application/json",
+			rpcMethod:   "tools/call",
+			tool:        "x",
+			respBody:    `{"jsonrpc":"2.0","id":1,"error":{"code":-1,"message":"nope"}}`,
+			policy:      env.ServerPolicy{FenceExternalContent: true},
+			dontWantSub: `EXTERNAL CONTENT`,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := mcp.ShapeResponseBody(context.Background(), []byte(tc.respBody), tc.contentType, tc.rpcMethod, tc.tool, []byte(tc.reqBody), tc.policy)
+			require.NoError(t, err)
+			if tc.wantSub != "" {
+				assert.Contains(t, string(got), tc.wantSub)
+			}
+			if tc.dontWantSub != "" {
+				assert.NotContains(t, string(got), tc.dontWantSub)
+			}
+		})
+	}
+}

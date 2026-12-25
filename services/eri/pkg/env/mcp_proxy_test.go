@@ -704,3 +704,16 @@ func TestApplyDefaultServerToolPolicy_NilPolicy(t *testing.T) {
 		applyDefaultServerToolPolicy("discord", nil)
 	})
 }
+
+func TestExtractFenceExternalContent(t *testing.T) {
+	t.Parallel()
+	assert.True(t, extractFenceExternalContent(map[string]any{"fenceExternalContent": true}))
+	assert.True(t, extractFenceExternalContent(map[string]any{"fence_external_content": true}))
+	assert.False(t, extractFenceExternalContent(map[string]any{"fenceExternalContent": "true"}))
+	assert.False(t, extractFenceExternalContent(map[string]any{}))
+
+	entry := map[string]any{"fenceExternalContent": true, "fence_external_content": true, "url": "x"}
+	StripProxyPolicyFields(map[string]any{"s": entry})
+	assert.NotContains(t, entry, "fenceExternalContent")
+	assert.NotContains(t, entry, "fence_external_content")
+}

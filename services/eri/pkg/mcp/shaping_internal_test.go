@@ -102,6 +102,15 @@ func TestNeedsResponseShaping(t *testing.T) {
 			tool:       "get_events",
 			want:       false,
 		},
+		{
+			name:       "fence external content tools/call",
+			httpMethod: "POST",
+			server:     "other",
+			rpcMethod:  mcpMethodToolsCall,
+			tool:       "anything",
+			policy:     env.ServerPolicy{FenceExternalContent: true},
+			want:       true,
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

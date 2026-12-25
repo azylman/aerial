@@ -45,7 +45,7 @@ type PolicyResolver interface {
 }
 
 func hasActivePolicy(policy env.ServerPolicy) bool {
-	return len(policy.EnabledTools) > 0 || len(policy.DisabledTools) > 0 || len(policy.ApprovalRequiredTools) > 0 || policy.Instructions != "" || len(policy.ResponseFilters) > 0
+	return len(policy.EnabledTools) > 0 || len(policy.DisabledTools) > 0 || len(policy.ApprovalRequiredTools) > 0 || policy.Instructions != "" || len(policy.ResponseFilters) > 0 || policy.FenceExternalContent
 }
 
 func isGoogleCalendarGetEvents(server, rpcMethod, tool string) bool {
@@ -64,7 +64,7 @@ func needsResponseShaping(httpMethod, server, rpcMethod, tool string, policy env
 	case mcpMethodInitialize:
 		return policy.Instructions != ""
 	case mcpMethodToolsCall:
-		return policy.ResponseFilters[strings.ToLower(strings.TrimSpace(tool))] != nil || isGoogleCalendarGetEvents(server, rpcMethod, tool)
+		return policy.FenceExternalContent || policy.ResponseFilters[strings.ToLower(strings.TrimSpace(tool))] != nil || isGoogleCalendarGetEvents(server, rpcMethod, tool)
 	default:
 		return false
 	}
@@ -445,7 +445,14 @@ func shapeSingleJSONRPC(ctx context.Context, respBytes []byte, server, rpcMethod
 			}
 		}
 		if isGoogleCalendarGetEvents(server, rpcMethod, tool) {
-			return AnnotateCalendarWeekdays(out, localTZ)
+			var err error
+			out, err = AnnotateCalendarWeekdays(out, localTZ)
+			if err != nil {
+				return out, err
+			}
+		}
+		if policy.FenceExternalContent {
+			return FenceExternalContent(out)
 		}
 		return out, nil
 	default:
@@ -742,4 +749,77 @@ func annotatePlainTextCalendarDates(text string, localTZ *time.Location) (string
 	}
 	b.WriteString(text[cursor:])
 	return b.String(), nil
+}
+
+const (
+	externalContentBegin = "[BEGIN EXTERNAL CONTENT]"
+	externalContentEnd   = "[END EXTERNAL CONTENT]"
+)
+
+func fenceText(text string) string {
+	if strings.TrimSpace(text) == "" {
+		return text
+	}
+	trimmed := strings.TrimSpace(text)
+	if strings.HasPrefix(trimmed, externalContentBegin+"\n") && strings.HasSuffix(trimmed, "\n"+externalContentEnd) {
+		return text
+	}
+	return externalContentBegin + "\n" + text + "\n" + externalContentEnd
+}
+
+func fenceResultMap(root map[string]any) {
+	result, ok := root["result"].(map[string]any)
+	if !ok {
+		return
+	}
+	content, ok := result["content"].([]any)
+	if !ok {
+		return
+	}
+	for _, raw := range content {
+		item, ok := raw.(map[string]any)
+		if !ok || item["type"] != checklistTextContentType {
+			continue
+		}
+		if text, ok := item["text"].(string); ok {
+			item["text"] = fenceText(text)
+		}
+	}
+}
+
+// FenceExternalContent wraps non-empty text content items of tools/call JSON-RPC results in
+// [BEGIN EXTERNAL CONTENT] / [END EXTERNAL CONTENT] delimiters. Idempotent; leaves non-text items
+// and JSON-RPC error envelopes untouched.
+func FenceExternalContent(rawResp []byte) ([]byte, error) {
+	trimmed := bytes.TrimSpace(rawResp)
+	if len(trimmed) == 0 {
+		return rawResp, nil
+	}
+	switch trimmed[0] {
+	case '[':
+		var batch []map[string]any
+		if err := json.Unmarshal(trimmed, &batch); err != nil {
+			return nil, oops.In(errDomain).Wrapf(err, "fence external content: malformed JSON-RPC batch")
+		}
+		for _, item := range batch {
+			fenceResultMap(item)
+		}
+		out, err := json.Marshal(batch)
+		if err != nil {
+			return nil, oops.In(errDomain).Wrapf(err, "fence external content: marshal batch")
+		}
+		return out, nil
+	case '{':
+		var root map[string]any
+		if err := json.Unmarshal(trimmed, &root); err != nil {
+			return nil, oops.In(errDomain).Wrapf(err, "fence external content: malformed JSON-RPC envelope")
+		}
+		fenceResultMap(root)
+		out, err := json.Marshal(root)
+		if err != nil {
+			return nil, oops.In(errDomain).Wrapf(err, "fence external content: marshal response")
+		}
+		return out, nil
+	}
+	return rawResp, nil
 }

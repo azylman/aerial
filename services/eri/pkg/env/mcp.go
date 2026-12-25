@@ -124,6 +124,7 @@ func ResolveDiscordMCPServers(cfg *config.Config) map[string]ResolvedMCPServer {
 			EnabledTools:          extractToolSet(entry, "enabledTools", "enabled_tools"),
 			DisabledTools:         extractToolSet(entry, "disabledTools", "disabled_tools"),
 			ApprovalRequiredTools: extractToolSet(entry, "requireApprovalTools", "require_approval_tools"),
+			FenceExternalContent:  extractFenceExternalContent(entry),
 		}
 		applyDefaultServerToolPolicy(name, &policy)
 		resolved[name] = ResolvedMCPServer{
@@ -152,6 +153,8 @@ func StripProxyPolicyFields(servers map[string]any) {
 		delete(entry, "requireApprovalTools")
 		delete(entry, "require_approval_tools")
 		delete(entry, "responseFilters")
+		delete(entry, "fenceExternalContent")
+		delete(entry, "fence_external_content")
 		delete(entry, "response_filters")
 		servers[name] = entry
 	}
@@ -345,6 +348,8 @@ func ConvertMCPConfigForClaude(rawConfig json.RawMessage) json.RawMessage {
 		delete(newMap, "instructions")
 		delete(newMap, "responseFilters")
 		delete(newMap, "response_filters")
+		delete(newMap, "fenceExternalContent")
+		delete(newMap, "fence_external_content")
 		var serverURL string
 		if u, ok := newMap["serverUrl"].(string); ok && u != "" {
 			serverURL = u
