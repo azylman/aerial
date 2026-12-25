@@ -12,6 +12,7 @@ func testHindsightHelmReleaseAndNetpols(t *testing.T) {
 	t.Parallel()
 	t.Run("helmrelease_values_from", testHindsightHelmReleaseValuesFrom)
 	t.Run("hindsight_netpol_ingress", testHindsightNetpolIngress)
+	t.Run("values_base_worker", testHindsightValuesBaseWorker)
 }
 
 func testHindsightHelmReleaseValuesFrom(t *testing.T) {
@@ -56,34 +57,30 @@ func testHindsightHelmReleaseValuesFrom(t *testing.T) {
 	require.True(t, found, "HelmRelease/hindsight not found in k8s/hindsight.yaml")
 }
 
+type netpolIngressRule struct {
+	From []struct {
+		PodSelector struct {
+			MatchLabels map[string]string `yaml:"matchLabels"`
+		} `yaml:"podSelector"`
+	} `yaml:"from"`
+	Ports []struct {
+		Port     int    `yaml:"port"`
+		Protocol string `yaml:"protocol"`
+	} `yaml:"ports"`
+}
+
+type netpolDoc struct {
+	Kind     string `yaml:"kind"`
+	Metadata struct {
+		Name string `yaml:"name"`
+	} `yaml:"metadata"`
+	Spec struct {
+		Ingress []netpolIngressRule `yaml:"ingress"`
+	} `yaml:"spec"`
+}
+
 func testHindsightNetpolIngress(t *testing.T) {
 	t.Parallel()
-	type netpolIngressRule struct {
-		From []struct {
-			PodSelector struct {
-				MatchLabels map[string]string `yaml:"matchLabels"`
-			} `yaml:"podSelector"`
-		} `yaml:"from"`
-		Ports []struct {
-			Port     int    `yaml:"port"`
-			Protocol string `yaml:"protocol"`
-		} `yaml:"ports"`
-	}
-	type netpolDoc struct {
-		Kind     string `yaml:"kind"`
-		Metadata struct {
-			Name string `yaml:"name"`
-		} `yaml:"metadata"`
-		Spec struct {
-			Ingress []netpolIngressRule `yaml:"ingress"`
-		} `yaml:"spec"`
-	}
-
-	wantLabels := map[string]string{
-		"app.kubernetes.io/name":      "hindsight",
-		"app.kubernetes.io/instance":  "hindsight",
-		"app.kubernetes.io/component": "api",
-	}
 	found := map[string]bool{}
 	for _, doc := range decodeYAMLDocs[netpolDoc](t, "gateways-and-networkpolicies.yaml") {
 		if doc.Kind != "NetworkPolicy" {
@@ -93,30 +90,76 @@ func testHindsightNetpolIngress(t *testing.T) {
 			continue
 		}
 		found[doc.Metadata.Name] = true
-		allowed := false
-		for i, rule := range doc.Spec.Ingress {
-			if doc.Metadata.Name == "eri-ingress-netpol" && i == 0 {
-				continue
-			}
-			hasPort8080 := false
-			for _, p := range rule.Ports {
-				if p.Port == 8080 && p.Protocol == "TCP" {
-					hasPort8080 = true
-					break
-				}
-			}
-			if !hasPort8080 {
-				continue
-			}
-			for _, f := range rule.From {
-				if maps.Equal(f.PodSelector.MatchLabels, wantLabels) {
-					allowed = true
-					break
-				}
-			}
+		skipFirst := doc.Metadata.Name == "eri-ingress-netpol"
+		allowed := hindsightAllowedComponents(doc.Spec.Ingress, skipFirst)
+		for _, component := range []string{"api", "worker"} {
+			require.True(t, allowed[component], "NetworkPolicy/%s must allow hindsight (component: %s) on TCP port 8080", doc.Metadata.Name, component)
 		}
-		require.True(t, allowed, "NetworkPolicy/%s must allow hindsight (component: api) on TCP port 8080", doc.Metadata.Name)
 	}
 	require.True(t, found["eri-ingress-netpol"], "NetworkPolicy/eri-ingress-netpol not found")
 	require.True(t, found["embeddings-ingress-netpol"], "NetworkPolicy/embeddings-ingress-netpol not found")
+}
+
+func hindsightAllowedComponents(rules []netpolIngressRule, skipFirst bool) map[string]bool {
+	allowed := map[string]bool{}
+	for i, rule := range rules {
+		if skipFirst && i == 0 {
+			continue
+		}
+		hasPort8080 := false
+		for _, p := range rule.Ports {
+			if p.Port == 8080 && p.Protocol == "TCP" {
+				hasPort8080 = true
+				break
+			}
+		}
+		if !hasPort8080 {
+			continue
+		}
+		for _, f := range rule.From {
+			for _, component := range []string{"api", "worker"} {
+				want := map[string]string{
+					"app.kubernetes.io/name":      "hindsight",
+					"app.kubernetes.io/instance":  "hindsight",
+					"app.kubernetes.io/component": component,
+				}
+				if maps.Equal(f.PodSelector.MatchLabels, want) {
+					allowed[component] = true
+				}
+			}
+		}
+	}
+	return allowed
+}
+
+func testHindsightValuesBaseWorker(t *testing.T) {
+	t.Parallel()
+	type cmDoc struct {
+		Kind     string `yaml:"kind"`
+		Metadata struct {
+			Name string `yaml:"name"`
+		} `yaml:"metadata"`
+		Data map[string]string `yaml:"data"`
+	}
+	var found bool
+	for _, doc := range decodeYAMLDocs[cmDoc](t, "hindsight.yaml") {
+		if doc.Kind != "ConfigMap" || doc.Metadata.Name != "hindsight-values-base" {
+			continue
+		}
+		found = true
+		var values struct {
+			API struct {
+				Env map[string]any `yaml:"env"`
+			} `yaml:"api"`
+			Worker struct {
+				Enabled      bool `yaml:"enabled"`
+				ReplicaCount int  `yaml:"replicaCount"`
+			} `yaml:"worker"`
+		}
+		require.NoError(t, yaml.Unmarshal([]byte(doc.Data["values.yaml"]), &values))
+		require.True(t, values.Worker.Enabled, "worker.enabled must be true")
+		require.Equal(t, 1, values.Worker.ReplicaCount)
+		require.NotContains(t, values.API.Env, "HINDSIGHT_API_WORKER_ID", "chart injects worker ID via fieldRef; duplicate env breaks server-side apply")
+	}
+	require.True(t, found, "ConfigMap/hindsight-values-base not found")
 }
