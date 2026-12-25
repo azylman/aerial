@@ -217,13 +217,15 @@ func RenderCorePinConfigMap(tags map[string]string) string {
 	}
 	slices.Sort(keys)
 
-	lines := make([]string, 0, 9+len(keys))
+	lines := make([]string, 0, 11+len(keys))
 	lines = append(lines,
 		"apiVersion: v1",
 		"kind: ConfigMap",
 		"metadata:",
 		"  name: aerial-core-pin",
 		"  namespace: flux-system",
+		"  labels:",
+		"    reconcile.fluxcd.io/watch: Enabled",
 		"  annotations:",
 		"    kustomize.toolkit.fluxcd.io/substitute: disabled",
 		"data:",
