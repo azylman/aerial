@@ -37,7 +37,6 @@ const (
 	hindsightDirectDocPrefix  = "memory_store:direct:"
 	hindsightReadTimeout      = 15 * time.Second
 	hindsightPreTurnTimeout   = 2 * time.Second
-	hindsightPreTurnMinScore  = 0.85
 	hindsightMetricsTimeout   = 500 * time.Millisecond
 	hindsightMetricsCacheTTL  = 30 * time.Second
 	hindsightDefaultListLimit = 100
@@ -938,7 +937,7 @@ func (h *ToolHandler) retrievePreTurnMemory(ctx context.Context, emb []float32, 
 			slog.WarnContext(ctx, "[Memory] Hindsight recall failed during entity match; continuing without retrieved memory", "error", memErr)
 			return "", 0
 		}
-		facts := h.mapHindsightRecallItems(items, matchMemoryLimit, hindsightPreTurnMinScore)
+		facts := h.mapHindsightRecallItems(items, matchMemoryLimit, hsCfg.MinScore)
 		if len(facts) == 0 {
 			return "", 0
 		}

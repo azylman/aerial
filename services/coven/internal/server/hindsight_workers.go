@@ -92,6 +92,7 @@ func normalizeHindsightConfig(cfg config.HindsightConfig) config.HindsightConfig
 	if cfg.MaxConcurrency <= 0 {
 		cfg.MaxConcurrency = config.DefaultHindsightMaxConcurrency
 	}
+	cfg.MinScore = config.NormalizeHindsightMinScore(cfg.MinScore)
 	return cfg
 }
 

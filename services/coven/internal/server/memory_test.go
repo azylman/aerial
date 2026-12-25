@@ -1131,6 +1131,7 @@ func TestToolHandler_HindsightMultiBankReadAndMatchEntities(t *testing.T) {
 			URL:               "http://hindsight.test:8888",
 			BankID:            "aerial",
 			EngineeringBankID: "aerial-eng",
+			MinScore:          0.85,
 		},
 	}, s, &MockOllamaClient{embedding: emb})
 	handler.SetHindsightClient(stub)
@@ -1158,6 +1159,74 @@ func TestToolHandler_HindsightMultiBankReadAndMatchEntities(t *testing.T) {
 	assert.Contains(t, matchOut.MemoryContext, "Shared observation")
 	assert.NotContains(t, matchOut.MemoryContext, "Personal observation")
 	assert.NotContains(t, matchOut.MemoryContext, "Stale legacy fact")
+}
+
+func TestToolHandler_MatchEntities_HindsightMinScoreReload(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	cfgPath := filepath.Join(t.TempDir(), "coven.yaml")
+	writeCfg := func(minScore string) {
+		body := "hindsight:\n  enabled: true\n  url: http://hindsight.test:8888\n  bank_id: aerial\n"
+		if minScore != "" {
+			body += "  min_score: " + minScore + "\n"
+		}
+		require.NoError(t, os.WriteFile(cfgPath, []byte(body), 0o644))
+	}
+	stub := &stubHindsightClient{
+		recallResp: HindsightRecallResponse{
+			Results: []HindsightRecallItem{
+				{ID: "obs-high", Text: "High score observation", Type: "observation", Scores: &HindsightRecallScores{Final: 0.90}},
+				{ID: "obs-mid", Text: "Mid score observation", Type: "observation", Scores: &HindsightRecallScores{Final: 0.70}},
+				{ID: "obs-low", Text: "Low score observation", Type: "observation", Scores: &HindsightRecallScores{Final: 0.60}},
+				{ID: "obs-nil", Text: "Unscored observation", Type: "observation"},
+			},
+		},
+	}
+	writeCfg("0.85")
+	handler := NewToolHandler(&config.Config{
+		Stack:      "aerial",
+		ConfigPath: cfgPath,
+		Hindsight: config.HindsightConfig{
+			Enabled:  true,
+			URL:      "http://hindsight.test:8888",
+			BankID:   "aerial",
+			MinScore: 0.85,
+		},
+	}, s, nil)
+	handler.SetHindsightClient(stub)
+
+	query := "what are our deployment rules for services today"
+
+	// At 0.85 only the 0.90 item passes pre-turn recall, while explicit memory_search stays unfiltered.
+	matchHigh, err := handler.MatchEntities(ctx, query, true, nil, nil)
+	require.NoError(t, err)
+	assert.Equal(t, 1, matchHigh.MemoryCount)
+	assert.Contains(t, matchHigh.MemoryContext, "High score observation")
+	assert.NotContains(t, matchHigh.MemoryContext, "Mid score observation")
+	assert.NotContains(t, matchHigh.MemoryContext, "Unscored observation")
+
+	searchOut, err := handler.MemorySearch(ctx, MemorySearchArgs{Query: "deploy rule", Limit: 10})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"High score observation", "Mid score observation", "Low score observation", "Unscored observation"}, toolFactTexts(searchOut.Facts))
+
+	// Lowering min_score to 0.65 via hot reload admits 0.70 while excluding 0.60 and nil scores.
+	writeCfg("0.65")
+	matchMid, err := handler.MatchEntities(ctx, query, true, nil, nil)
+	require.NoError(t, err)
+	assert.Equal(t, 2, matchMid.MemoryCount)
+	assert.Contains(t, matchMid.MemoryContext, "High score observation")
+	assert.Contains(t, matchMid.MemoryContext, "Mid score observation")
+	assert.NotContains(t, matchMid.MemoryContext, "Low score observation")
+	assert.NotContains(t, matchMid.MemoryContext, "Unscored observation")
+
+	// Omitting min_score resets to 0 (unfiltered, matching eri's default).
+	writeCfg("")
+	matchAll, err := handler.MatchEntities(ctx, query, true, nil, nil)
+	require.NoError(t, err)
+	assert.Equal(t, 4, matchAll.MemoryCount)
+	assert.Contains(t, matchAll.MemoryContext, "Unscored observation")
 }
 
 func TestToolHandler_MatchEntities_HindsightTimeoutFailsOpen(t *testing.T) {
