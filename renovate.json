@@ -38,7 +38,9 @@
     "dockerfile",
     "mise",
     "github-actions",
-    "kubernetes"
+    "kubernetes",
+    "flux",
+    "custom.regex"
   ],
   "gomod": {
     "postUpdateOptions": [
@@ -73,6 +75,34 @@
       "/^k8s/.*\\.ya?ml$/"
     ]
   },
+  "flux": {
+    "managerFilePatterns": [
+      "/^k8s/.*\\.ya?ml$/"
+    ]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Track semver-tagged upstream images mirrored to GHCR in mirror-upstream-images.yml",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/mirror-upstream-images\\.yml$/"
+      ],
+      "matchStrings": [
+        "\"(?<depName>docker\\.io/[^|]+)\\|mirror-[^|]+\\|(?<currentValue>v?\\d+\\.\\d+\\.\\d+[^\"]*)\""
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Track mirrored ghcr.io/azylman/mirror-* image tags in k8s manifests alongside mirror-upstream-images.yml",
+      "managerFilePatterns": [
+        "/^k8s/.*\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n\\s+image:\\s+ghcr\\.io/[^/]+/mirror-[^:]+:(?<currentValue>\\S+)"
+      ]
+    }
+  ],
   "packageRules": [
     {
       "description": "cr.fluentbit.io publishes no OCI creation timestamps and would stall under timestamp-required; raise its updates but require manual merge since no soak can be verified. All other registries keep timestamp-required and automerge",
@@ -456,6 +486,77 @@
         "major"
       ],
       "groupName": "coupled kubernetes images (major)"
+    },
+    {
+      "description": "Group non-major Flux resource updates",
+      "matchManagers": [
+        "flux"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "flux helm releases"
+    },
+    {
+      "description": "Group major Flux resource updates",
+      "matchManagers": [
+        "flux"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "flux helm releases (major)"
+    },
+    {
+      "description": "Require manual review for victoria-metrics-operator chart updates so VM_CONFIG_RELOADER_IMAGE stays in sync",
+      "matchManagers": [
+        "flux"
+      ],
+      "matchPackageNames": [
+        "victoria-metrics-operator"
+      ],
+      "automerge": false,
+      "groupName": "victoria-metrics-operator"
+    },
+    {
+      "description": "Require manual review for gateway-api and nginx-gateway-fabric updates so CRD and controller compatibility is checked together",
+      "matchManagers": [
+        "flux"
+      ],
+      "matchPackageNames": [
+        "/^(https:\\/\\/github\\.com\\/)?kubernetes-sigs\\/gateway-api(\\.git)?$/",
+        "ghcr.io/nginx/charts/nginx-gateway-fabric"
+      ],
+      "automerge": false,
+      "groupName": "nginx-gateway-fabric"
+    },
+    {
+      "description": "Group non-major mirrored upstream image updates across mirror workflow and k8s manifests",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "mirrored upstream images"
+    },
+    {
+      "description": "Group major mirrored upstream image updates across mirror workflow and k8s manifests",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "mirrored upstream images (major)"
     }
   ]
 }

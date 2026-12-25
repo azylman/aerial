@@ -46,7 +46,6 @@ data:
         HINDSIGHT_API_RERANKER_PROVIDER: flashrank
         HINDSIGHT_API_RERANKER_FLASHRANK_MODEL: ms-marco-TinyBERT-L-2-v2
         HINDSIGHT_API_RERANKER_MAX_CANDIDATES: "64"
-        HINDSIGHT_API_WORKER_ID: hindsight-api-1
         HINDSIGHT_API_DEFAULT_OBSERVATION_SCOPES: "shared"
         HINDSIGHT_API_RETAIN_MISSION: "Focus on durable facts about people, relationships, household/family details, preferences, routines, hardware/system architecture decisions, bug root causes, non-obvious gotchas, verified fixes, and lessons learned. Ignore transient CI/PR/build status updates, ephemeral operational tweaks (temporary batch sizes, retry counts, pod restarts), and routine acknowledgment chatter."
         HINDSIGHT_API_OBSERVATIONS_MISSION: "Synthesize durable, high-level beliefs about people, relationships, household/family details, preferences, routines, ongoing projects, architectural decisions, design constraints, and incident root causes or lessons learned. Skip code-level file paths, symbol/function/column/flag names, and test assertions; point-in-time metrics, benchmarks, LoC counts, and measurements; PR/issue/ticket/thread IDs, IP/port coordinates, and temporary device or debug states; proposed or in-flight plans, rollout phases/chunks, approval/shipping/verification receipts, and superseded before/after diffs; peer-bot internal mechanics and third-party side-project trivia; and routine CI/build/standup chatter."
@@ -61,6 +60,14 @@ data:
           port: 8888
         periodSeconds: 10
         failureThreshold: 30
+    worker:
+      enabled: true
+      replicaCount: 1
+      resources:
+        limits:
+          memory: 2Gi
+        requests:
+          memory: 512Mi
     controlPlane:
       enabled: true
 ---
