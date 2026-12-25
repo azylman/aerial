@@ -511,6 +511,10 @@ func transformSSELine(ctx context.Context, line []byte, server, rpcMethod, tool 
 		spaceLen = 1
 	}
 	payload := line[prefixLen+spaceLen:]
+	if len(bytes.TrimSpace(payload)) == 0 {
+		// Empty data events (e.g. reconnect priming) carry nothing to shape or fence.
+		return append(bytes.Clone(line), '\n'), nil
+	}
 	transformed, err := shapeSingleJSONRPC(ctx, payload, server, rpcMethod, tool, reqBody, policy, localTZ)
 	if err != nil {
 		if isGoogleCalendarGetEvents(server, rpcMethod, tool) || failsClosed(policy, rpcMethod) {
@@ -777,9 +781,9 @@ func fenceText(text string) string {
 		return text
 	}
 	// Already fenced exactly once: the interior must contain no markers, otherwise it is a forgery.
-	if strings.HasPrefix(trimmed, externalContentBegin+"\n") && strings.HasSuffix(trimmed, "\n"+externalContentEnd) {
-		inner := trimmed[len(externalContentBegin)+1 : len(trimmed)-len(externalContentEnd)-1]
-		if !strings.Contains(inner, externalContentBegin) && !strings.Contains(inner, externalContentEnd) {
+	if rest, ok := strings.CutPrefix(trimmed, externalContentBegin+"\n"); ok {
+		if inner, ok := strings.CutSuffix(rest, "\n"+externalContentEnd); ok &&
+			!strings.Contains(inner, externalContentBegin) && !strings.Contains(inner, externalContentEnd) {
 			return text
 		}
 	}
