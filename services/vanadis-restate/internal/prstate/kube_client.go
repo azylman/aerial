@@ -403,7 +403,7 @@ func (c *KubeClient) upsertImageTag(ctx context.Context, tagKey, commitSHA strin
 	body, err := json.Marshal(map[string]any{
 		"apiVersion": "v1",
 		"kind":       "ConfigMap",
-		"metadata":   map[string]string{"name": imageTagsConfigMap, "namespace": fluxNamespace},
+		"metadata":   map[string]any{"name": imageTagsConfigMap, "namespace": fluxNamespace, "labels": map[string]string{"reconcile.fluxcd.io/watch": "Enabled"}},
 		"data":       map[string]string{tagKey: commitSHA},
 	})
 	if err != nil {

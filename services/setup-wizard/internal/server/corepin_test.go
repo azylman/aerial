@@ -187,6 +187,7 @@ func TestRenderCorePinConfigMap(t *testing.T) {
 			Name        string            `yaml:"name"`
 			Namespace   string            `yaml:"namespace"`
 			Annotations map[string]string `yaml:"annotations"`
+			Labels      map[string]string `yaml:"labels"`
 		} `yaml:"metadata"`
 		Data map[string]string `yaml:"data"`
 	}
@@ -196,6 +197,7 @@ func TestRenderCorePinConfigMap(t *testing.T) {
 	assert.Equal(t, "aerial-core-pin", cm.Metadata.Name)
 	assert.Equal(t, "flux-system", cm.Metadata.Namespace)
 	assert.Equal(t, "disabled", cm.Metadata.Annotations["kustomize.toolkit.fluxcd.io/substitute"])
+	assert.Equal(t, "Enabled", cm.Metadata.Labels["reconcile.fluxcd.io/watch"])
 	assert.Equal(t, map[string]string{
 		"TAG_AERIAL_ERI":     testCoreSHA1,
 		"TAG_AERIAL_VANADIS": testCoreSHA2,
