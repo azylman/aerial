@@ -547,6 +547,11 @@ spec:
               app.kubernetes.io/name: hindsight
               app.kubernetes.io/instance: hindsight
               app.kubernetes.io/component: api
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: hindsight
+              app.kubernetes.io/instance: hindsight
+              app.kubernetes.io/component: worker
       ports:
         - port: 8080
           protocol: TCP
@@ -1027,6 +1032,11 @@ spec:
               app.kubernetes.io/name: hindsight
               app.kubernetes.io/instance: hindsight
               app.kubernetes.io/component: api
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: hindsight
+              app.kubernetes.io/instance: hindsight
+              app.kubernetes.io/component: worker
       ports:
         - port: 8080
           protocol: TCP
