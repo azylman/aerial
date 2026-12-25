@@ -1685,6 +1685,7 @@ metadata:
   annotations:
     reloader.stakater.com/auto: "true"
   labels:
+    aerial.dev/git-sync-share: "true"
     app.kubernetes.io/name: perses
   name: perses
   namespace: default
@@ -1750,9 +1751,6 @@ spec:
               name: perses-config
               readOnly: true
               subPath: datasource-victoriametrics.yaml
-            - mountPath: /share
-              name: share
-              readOnly: true
       securityContext:
         fsGroup: 65533
       volumes:
@@ -1762,10 +1760,6 @@ spec:
           name: perses-config
         - emptyDir: {}
           name: perses-db
-        - hostPath:
-            path: /var/lib/aerial/repos
-            type: Directory
-          name: share
 ---
 apiVersion: v1
 kind: Service
@@ -2152,6 +2146,7 @@ metadata:
   annotations:
     reloader.stakater.com/auto: "true"
   labels:
+    aerial.dev/otel: "true"
     app.kubernetes.io/name: discord-mcp
   name: discord-mcp
   namespace: default
@@ -2172,18 +2167,6 @@ spec:
     spec:
       containers:
         - env:
-            - name: POD_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.name
-            - name: POD_NAMESPACE
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.namespace
-            - name: NODE_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: spec.nodeName
             - name: OTEL_RESOURCE_ATTRIBUTES
               value: k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),service.version=${TAG_AERIAL_DISCORD_MCP:=latest}
             - name: PORT
@@ -2212,9 +2195,6 @@ spec:
               cpu: 10m
               memory: 64Mi
           volumeMounts:
-            - mountPath: /config/tracing
-              name: tracing-config
-              readOnly: true
             - mountPath: /config/config.yaml
               name: config
               subPath: discord-mcp.yaml
@@ -2222,10 +2202,6 @@ spec:
               name: config
               subPath: discord-mcp.yaml
       volumes:
-        - configMap:
-            name: tracing-config
-            optional: true
-          name: tracing-config
         - configMap:
             defaultMode: 420
             name: mcp-configs
@@ -2629,6 +2605,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   labels:
+    aerial.dev/otel: "true"
     app.kubernetes.io/name: kernel-mcp
   name: kernel-mcp
   namespace: default
@@ -2649,18 +2626,6 @@ spec:
     spec:
       containers:
         - env:
-            - name: POD_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.name
-            - name: POD_NAMESPACE
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.namespace
-            - name: NODE_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: spec.nodeName
             - name: OTEL_RESOURCE_ATTRIBUTES
               value: k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),service.version=${TAG_AERIAL_KERNEL_MCP:=latest}
             - name: PORT
@@ -2680,9 +2645,6 @@ spec:
               cpu: 10m
               memory: 64Mi
           volumeMounts:
-            - mountPath: /config/tracing
-              name: tracing-config
-              readOnly: true
             - mountPath: /config/config.yaml
               name: config
               subPath: kernel-mcp.yaml
@@ -2690,10 +2652,6 @@ spec:
               name: config
               subPath: kernel-mcp.yaml
       volumes:
-        - configMap:
-            name: tracing-config
-            optional: true
-          name: tracing-config
         - configMap:
             defaultMode: 420
             name: mcp-configs
@@ -3036,6 +2994,7 @@ metadata:
   annotations:
     reloader.stakater.com/auto: "true"
   labels:
+    aerial.dev/otel: "true"
     app.kubernetes.io/name: docket-mcp
   name: docket-mcp
   namespace: default
@@ -3095,18 +3054,6 @@ spec:
               subPath: docket-schema.sql
       containers:
         - env:
-            - name: POD_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.name
-            - name: POD_NAMESPACE
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.namespace
-            - name: NODE_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: spec.nodeName
             - name: OTEL_RESOURCE_ATTRIBUTES
               value: k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),service.version=${TAG_AERIAL_DOCKET_MCP:=latest}
             - name: PORT
@@ -3137,9 +3084,6 @@ spec:
             - mountPath: /var/run/secrets/pg-tls
               name: pg-tls
               readOnly: true
-            - mountPath: /config/tracing
-              name: tracing-config
-              readOnly: true
             - mountPath: /config/config.yaml
               name: config
               subPath: docket-mcp.yaml
@@ -3166,10 +3110,6 @@ spec:
                     - key: ca.crt
                       path: ca.crt
                   name: postgres-19-ca
-        - configMap:
-            name: tracing-config
-            optional: true
-          name: tracing-config
         - configMap:
             defaultMode: 420
             name: mcp-configs
