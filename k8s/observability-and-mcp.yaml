@@ -175,8 +175,9 @@ data:
           compress: gzip
           retry_limit: no_limits
           storage.total_limit_size: 5G
-          # Second pass after the kubernetes filter merges/unescapes JSON logs
-          # and applies pod-annotation parsers (e.g. \/ or \uXXXX escapes).
+          # Defense-in-depth second pass: input processors already redacted
+          # before filesystem buffering; this catches any secret variant
+          # introduced downstream.
           processors:
             logs:
               - name: fts
@@ -198,6 +199,16 @@ data:
           compress: gzip
           retry_limit: no_limits
           storage.total_limit_size: 1G
+          # Defense-in-depth second pass, matching the kube output above.
+          processors:
+            logs:
+              - name: fts
+                script: /redact/redact.lua
+                call: process
+                error_mode: drop
+                jit: true
+                instruction_limit: 0
+                memory_limit: 32M
   parsers.conf: |
     [PARSER]
         Name        cri
