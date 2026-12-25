@@ -627,3 +627,31 @@ func TestIsZeroOID(t *testing.T) {
 		})
 	}
 }
+
+func TestScanObjectRawCommitSkipsObjectIDHeaders(t *testing.T) {
+	sanitizer.ResetSensitiveTokensForTest()
+	sanitizer.RegisterSensitiveTokens("0123456789abcdef")
+	t.Cleanup(sanitizer.ResetSensitiveTokensForTest)
+
+	const secret = "0123456789abcdef"
+	hexID := "ffff" + secret + strings.Repeat("e", 40-4-len(secret))
+	tests := []struct {
+		name    string
+		commit  string
+		wantHit bool
+	}{
+		{"tree header", "tree " + hexID + "\nauthor T <t@example.com> 0 +0000\ncommitter T <t@example.com> 0 +0000\n\nmsg\n", false},
+		{"parent header", "tree " + strings.Repeat("a", 40) + "\nparent " + hexID + "\nauthor T <t@example.com> 0 +0000\n\nmsg\n", false},
+		{"author header", "tree " + strings.Repeat("a", 40) + "\nauthor " + secret + " <t@example.com> 0 +0000\n\nmsg\n", true},
+		{"committer header", "tree " + strings.Repeat("a", 40) + "\ncommitter " + secret + " <t@example.com> 0 +0000\n\nmsg\n", true},
+		{"message body tree line", "tree " + strings.Repeat("a", 40) + "\nauthor T <t@example.com> 0 +0000\n\ntree " + hexID + "\n", true},
+		{"message body", "tree " + strings.Repeat("a", 40) + "\nauthor T <t@example.com> 0 +0000\n\nleaked " + secret + "\n", true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			hits, err := scanObjectRaw(0, packObject{kind: packCommit, data: []byte(tc.commit)}, nil)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantHit, len(hits) > 0)
+		})
+	}
+}
