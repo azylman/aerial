@@ -60,6 +60,7 @@ metadata:
     reloader.stakater.com/auto: "true"
   labels:
     aerial.dev/git-sync-share: "true"
+    aerial.dev/hardened: "true"
     aerial.dev/otel: "true"
     app.kubernetes.io/name: eri
   name: eri
@@ -146,6 +147,7 @@ spec:
             requests:
               cpu: 25m
               memory: 128Mi
+          securityContext: {}
           volumeMounts:
             - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               name: kube-api-access
@@ -248,6 +250,7 @@ kind: RestateDeployment
 metadata:
   labels:
     aerial.dev/git-sync-share: "true"
+    aerial.dev/hardened: "true"
     aerial.dev/otel: "true"
     app.kubernetes.io/name: eri-restate
   name: eri-restate
@@ -606,6 +609,7 @@ metadata:
     reloader.stakater.com/auto: "true"
   labels:
     aerial.dev/git-sync-share: "true"
+    aerial.dev/hardened: "true"
     aerial.dev/otel: "true"
     app.kubernetes.io/name: egress-proxy
   name: egress-proxy
@@ -768,7 +772,9 @@ metadata:
   annotations:
     reloader.stakater.com/auto: "true"
   labels:
+    aerial.dev/hardened: "true"
     aerial.dev/otel: "true"
+    aerial.dev/userns: "true"
     app.kubernetes.io/name: vanadis
   name: vanadis
   namespace: default
@@ -822,6 +828,7 @@ spec:
             requests:
               cpu: 10m
               memory: 64Mi
+          securityContext: {}
           volumeMounts:
             - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               name: kube-api-access
@@ -829,6 +836,7 @@ spec:
             - mountPath: /var/run/secrets/pg-tls
               name: pg-tls
               readOnly: true
+      securityContext: {}
       volumes:
         - name: kube-api-access
           projected:
@@ -871,7 +879,9 @@ metadata:
   annotations:
     reloader.stakater.com/auto: "true"
   labels:
+    aerial.dev/hardened: "true"
     aerial.dev/otel: "true"
+    aerial.dev/userns: "true"
     app.kubernetes.io/name: vanadis-nats
   name: vanadis-nats
   namespace: default
@@ -927,10 +937,12 @@ spec:
             requests:
               cpu: 10m
               memory: 64Mi
+          securityContext: {}
           volumeMounts:
             - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               name: kube-api-access
               readOnly: true
+      securityContext: {}
       volumes:
         - name: kube-api-access
           projected:
@@ -998,6 +1010,7 @@ metadata:
     reloader.stakater.com/auto: "true"
   labels:
     aerial.dev/git-sync-share: "true"
+    aerial.dev/hardened: "true"
     aerial.dev/otel: "true"
     app.kubernetes.io/name: coven
   name: coven
@@ -1066,6 +1079,7 @@ spec:
             requests:
               cpu: 10m
               memory: 64Mi
+          securityContext: {}
           volumeMounts:
             - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               name: kube-api-access
@@ -1145,6 +1159,7 @@ metadata:
     reloader.stakater.com/auto: "true"
   labels:
     aerial.dev/git-sync-share: "true"
+    aerial.dev/hardened: "true"
     aerial.dev/otel: "true"
     app.kubernetes.io/name: transcripts
   name: transcripts
@@ -1203,6 +1218,7 @@ spec:
             requests:
               cpu: 10m
               memory: 64Mi
+          securityContext: {}
           volumeMounts:
             - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               name: kube-api-access
@@ -1277,6 +1293,7 @@ metadata:
     reloader.stakater.com/auto: "true"
   labels:
     aerial.dev/git-sync-share: "true"
+    aerial.dev/hardened: "true"
     aerial.dev/otel: "true"
     app.kubernetes.io/name: haro
   name: haro
@@ -1342,6 +1359,7 @@ spec:
             requests:
               cpu: 10m
               memory: 64Mi
+          securityContext: {}
           volumeMounts:
             - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               name: kube-api-access
@@ -1433,6 +1451,7 @@ metadata:
     reloader.stakater.com/auto: "true"
   labels:
     aerial.dev/git-sync-share: "true"
+    aerial.dev/hardened: "true"
     aerial.dev/otel: "true"
     app.kubernetes.io/name: synapse
   name: synapse
@@ -1496,6 +1515,7 @@ spec:
             requests:
               cpu: 10m
               memory: 64Mi
+          securityContext: {}
           volumeMounts:
             - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               name: kube-api-access
@@ -1566,7 +1586,9 @@ metadata:
   annotations:
     reloader.stakater.com/auto: "true"
   labels:
+    aerial.dev/hardened: "true"
     aerial.dev/otel: "true"
+    aerial.dev/userns: "true"
     app.kubernetes.io/name: console
   name: console
   namespace: default
@@ -1612,6 +1634,7 @@ spec:
             requests:
               cpu: 10m
               memory: 64Mi
+          securityContext: {}
           volumeMounts:
             - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               name: kube-api-access
@@ -1619,6 +1642,7 @@ spec:
             - mountPath: /config/console.yaml
               name: config
               subPath: console.yaml
+      securityContext: {}
       serviceAccountName: console-sa
       volumes:
         - name: kube-api-access
@@ -1669,6 +1693,8 @@ metadata:
   annotations:
     reloader.stakater.com/auto: "true"
   labels:
+    aerial.dev/hardened: "true"
+    aerial.dev/userns: "true"
     app.kubernetes.io/name: homepage
   name: homepage
   namespace: default
@@ -1719,6 +1745,7 @@ spec:
             requests:
               cpu: 10m
               memory: 64Mi
+          securityContext: {}
           volumeMounts:
             - mountPath: /local/core-homepage
               name: homepage-core-scripts
@@ -1774,6 +1801,9 @@ kind: Deployment
 metadata:
   annotations:
     reloader.stakater.com/auto: "true"
+  # Omitted from aerial.dev/hardened until migrated to unprivileged nginx:
+  # official nginx master (UID 0) drops workers to --user=nginx (UID 101),
+  # which requires SETUID/SETGID and fails with capabilities.drop: [ALL].
   labels:
     aerial.dev/git-sync-share: "true"
     app.kubernetes.io/name: docs
@@ -1852,6 +1882,8 @@ metadata:
   annotations:
     reloader.stakater.com/auto: "true"
   labels:
+    aerial.dev/hardened: "true"
+    aerial.dev/userns: "true"
     app.kubernetes.io/name: nats
   name: nats
   namespace: default
@@ -1896,12 +1928,14 @@ spec:
             requests:
               cpu: 10m
               memory: 64Mi
+          securityContext: {}
           volumeMounts:
             - mountPath: /data/jetstream
               name: jetstream-data
             - mountPath: /etc/nats
               name: nats-config
               readOnly: true
+      securityContext: {}
       volumes:
         - name: jetstream-data
           persistentVolumeClaim:
@@ -1936,6 +1970,8 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   labels:
+    aerial.dev/hardened: "true"
+    aerial.dev/userns: "true"
     app.kubernetes.io/name: nats-exporter
   name: nats-exporter
   namespace: default
@@ -1977,6 +2013,8 @@ spec:
             requests:
               cpu: 5m
               memory: 16Mi
+          securityContext: {}
+      securityContext: {}
 ---
 apiVersion: v1
 kind: Service
@@ -2128,6 +2166,7 @@ kind: RestateDeployment
 metadata:
   labels:
     aerial.dev/git-sync-share: "true"
+    aerial.dev/hardened: "true"
     aerial.dev/otel: "true"
     app.kubernetes.io/name: vanadis-restate
   name: vanadis-restate
@@ -2218,6 +2257,7 @@ spec:
             requests:
               cpu: 10m
               memory: 128Mi
+          securityContext: {}
           volumeMounts:
             - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               name: kube-api-access
