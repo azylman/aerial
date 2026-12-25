@@ -3,7 +3,7 @@
 # Build with `--build-context repo=.` and `images/base` as the primary build context.
 
 # --- Go SDK & Go CLI tools builder stage ----------------------------------
-FROM golang:1.27.4-bookworm AS go-tools-builder
+FROM golang:1.27.5-bookworm AS go-tools-builder
 
 # Prune Go SDK test, doc, and api directories before copying to keep /usr/local/go layer static
 RUN rm -rf /usr/local/go/test /usr/local/go/doc /usr/local/go/api
@@ -22,7 +22,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     rm -rf /tmp/gazelle
 
 # --- RoboRev builder stage (github-runner only) ---------------------------
-FROM golang:1.27.4-bookworm AS roborev-builder
+FROM golang:1.27.5-bookworm AS roborev-builder
 
 ARG ROBOREV_COMMIT=dd816f9c3f87489334c45a165ac569842594f9ba
 

@@ -81,7 +81,7 @@ def go_test(name, data = [], **kwargs):
     _go_test(
         name = name,
         data = all_data,
-        **kwargs
+        **kwargs,
     )
 
     lint_targets = [":" + name]
