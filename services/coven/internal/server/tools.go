@@ -7,9 +7,8 @@ import (
 	"hash/fnv"
 	"log"
 	"log/slog"
-	"net/http"
+	"sort"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -17,7 +16,6 @@ import (
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/strutil"
-	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/coven/internal/config"
 	"github.com/azylman/aerial/services/coven/internal/store"
 )
@@ -38,6 +36,8 @@ const (
 	matchMemoryMinTokens      = 3
 	hindsightDirectDocPrefix  = "memory_store:direct:"
 	hindsightReadTimeout      = 15 * time.Second
+	hindsightMetricsTimeout   = 500 * time.Millisecond
+	hindsightMetricsCacheTTL  = 30 * time.Second
 	hindsightDefaultListLimit = 100
 	hindsightMaxListLimit     = 1000
 )
@@ -139,8 +139,6 @@ type ToolHandler struct {
 	llmClient          LLMClientFunc
 	publisher          SkillPublisher
 	hindsight          HindsightClient
-	hindsightHTTPMu    sync.Mutex
-	hindsightHTTP      *HTTPHindsightClient
 	hindsightConfig    *reloadableHindsightConfig
 	hindsightStoreHook func(ctx context.Context, factID int64, action, factText, sourceAgent, sourceThreadID string)
 }
@@ -181,38 +179,27 @@ func NewToolHandler(cfg *config.Config, s store.Store, ollama store.OllamaClient
 }
 
 func (h *ToolHandler) hindsightConfigSnapshot() config.HindsightConfig {
-	if h == nil {
-		return config.HindsightConfig{}
-	}
-	if h.hindsightConfig != nil {
-		return h.hindsightConfig.Reload()
-	}
-	if h.cfg != nil {
-		return normalizeHindsightConfig(h.cfg.Hindsight)
-	}
-	return config.HindsightConfig{}
+	return h.hindsightConfig.Reload()
 }
 
 func (h *ToolHandler) getHindsightClient(cfg config.HindsightConfig) HindsightClient {
-	if h == nil {
-		return nil
+	if httpClient, ok := h.hindsight.(*HTTPHindsightClient); ok {
+		httpClient.setBaseURLAndLimit(cfg.URL, cfg.MaxConcurrent())
 	}
-	if h.hindsight != nil {
-		if httpClient, ok := h.hindsight.(*HTTPHindsightClient); ok {
-			httpClient.setBaseURLAndLimit(cfg.URL, cfg.MaxConcurrent())
-		}
-		return h.hindsight
+	return h.hindsight
+}
+
+func (h *ToolHandler) defaultAgent() string {
+	return h.cfg.EffectiveStack()
+}
+
+func hindsightReadBanks(cfg config.HindsightConfig) []string {
+	primary := strings.TrimSpace(cfg.BankID)
+	eng := strings.TrimSpace(cfg.EngineeringBankID)
+	if eng != "" && eng != primary {
+		return []string{primary, eng}
 	}
-	if cfg.URL == "" {
-		return nil
-	}
-	h.hindsightHTTPMu.Lock()
-	defer h.hindsightHTTPMu.Unlock()
-	if h.hindsightHTTP == nil {
-		h.hindsightHTTP = NewHindsightClient(cfg.URL, tracing.Client(&http.Client{Transport: http.DefaultTransport}))
-	}
-	h.hindsightHTTP.setBaseURLAndLimit(cfg.URL, cfg.MaxConcurrent())
-	return h.hindsightHTTP
+	return []string{primary}
 }
 
 func stableHindsightFactID(rawID, fallback string) int64 {
@@ -248,13 +235,13 @@ func parseHindsightTime(candidates ...string) time.Time {
 	return time.Time{}
 }
 
-func extractAgentFromHindsightTags(tags []string) string {
+func extractAgentFromHindsightTags(tags []string, fallback string) string {
 	for _, tag := range tags {
 		if agent, ok := strings.CutPrefix(strings.TrimSpace(tag), "agent:"); ok && strings.TrimSpace(agent) != "" {
 			return strings.TrimSpace(agent)
 		}
 	}
-	return "hindsight"
+	return config.NormalizeStack(fallback)
 }
 
 // Role returns the configured role from cfg, or empty if nil.
@@ -353,23 +340,68 @@ func (h *ToolHandler) MemorySearch(ctx context.Context, args MemorySearchArgs) (
 	}, nil
 }
 
-func (h *ToolHandler) searchHindsightObservations(ctx context.Context, cfg config.HindsightConfig, query string, limit int) ([]store.Fact, error) {
-	client := h.getHindsightClient(cfg)
-	if client == nil || cfg.BankID == "" {
-		return nil, oops.In(errDomain).New("hindsight client or bank_id is not configured")
+func hindsightItemScore(item HindsightRecallItem) float64 {
+	if item.Scores == nil {
+		return 0
 	}
+	return item.Scores.Final
+}
+
+func (h *ToolHandler) recallHindsightObservationsRaw(ctx context.Context, cfg config.HindsightConfig, query string) ([]HindsightRecallItem, error) {
+	client := h.getHindsightClient(cfg)
+	banks := hindsightReadBanks(cfg)
 	callCtx, cancel := context.WithTimeout(ctx, hindsightReadTimeout)
 	defer cancel()
-	res, err := client.Recall(callCtx, cfg.BankID, HindsightRecallRequest{
+
+	req := HindsightRecallRequest{
 		Query:     query,
 		Types:     []string{hindsightTypeObservation},
 		MaxTokens: defaultHindsightRecallMaxTokens,
-	})
-	if err != nil {
-		return nil, oops.In(errDomain).With("bank_id", cfg.BankID).Wrapf(err, "failed to recall hindsight observations")
 	}
-	facts := make([]store.Fact, 0, min(len(res.Results), limit))
-	for _, item := range res.Results {
+	if len(banks) == 1 {
+		res, err := client.Recall(callCtx, banks[0], req)
+		if err != nil {
+			return nil, oops.In(errDomain).With("bank_id", banks[0]).Wrapf(err, "failed to recall hindsight observations")
+		}
+		return res.Results, nil
+	}
+
+	seen := make(map[string]int)
+	merged := make([]HindsightRecallItem, 0)
+	for _, bankID := range banks {
+		res, err := client.Recall(callCtx, bankID, req)
+		if err != nil {
+			return nil, oops.In(errDomain).With("bank_id", bankID).Wrapf(err, "failed to recall hindsight observations")
+		}
+		for _, item := range res.Results {
+			key := strings.TrimSpace(item.ID)
+			if key == "" {
+				key = strings.TrimSpace(item.Text)
+			}
+			if idx, ok := seen[key]; ok {
+				if hindsightItemScore(item) > hindsightItemScore(merged[idx]) {
+					merged[idx] = item
+				}
+				continue
+			}
+			seen[key] = len(merged)
+			merged = append(merged, item)
+		}
+	}
+	sort.SliceStable(merged, func(i, j int) bool {
+		return hindsightItemScore(merged[i]) > hindsightItemScore(merged[j])
+	})
+	return merged, nil
+}
+
+func (h *ToolHandler) searchHindsightObservations(ctx context.Context, cfg config.HindsightConfig, query string, limit int) ([]store.Fact, error) {
+	items, err := h.recallHindsightObservationsRaw(ctx, cfg, query)
+	if err != nil {
+		return nil, err
+	}
+	fallbackAgent := h.defaultAgent()
+	facts := make([]store.Fact, 0, min(len(items), limit))
+	for _, item := range items {
 		text := strings.TrimSpace(item.Text)
 		if text == "" {
 			continue
@@ -380,7 +412,7 @@ func (h *ToolHandler) searchHindsightObservations(ctx context.Context, cfg confi
 			CreatedAt:        parseHindsightTime(item.OccurredAt, item.MentionedAt),
 			LastReinforcedAt: parseHindsightTime(item.MentionedAt, item.OccurredAt),
 			ReinforceCount:   1,
-			SourceAgent:      extractAgentFromHindsightTags(item.Tags),
+			SourceAgent:      extractAgentFromHindsightTags(item.Tags, fallbackAgent),
 			SourceThreadID:   strings.TrimSpace(item.DocumentID),
 		})
 		if len(facts) >= limit {
@@ -545,9 +577,6 @@ func (h *ToolHandler) MemoryStoreWithInput(ctx context.Context, input FactInput)
 
 func (h *ToolHandler) storeDirectHindsight(ctx context.Context, cfg config.HindsightConfig, factText, sourceAgent string, input FactInput) (MemoryStoreOutput, error) {
 	client := h.getHindsightClient(cfg)
-	if client == nil || cfg.BankID == "" {
-		return MemoryStoreOutput{}, oops.In(errDomain).New("hindsight client or bank_id is not configured")
-	}
 	now := time.Now().UTC()
 	// Use a non-"memory_store:fact:" document_id so HindsightRetainService's legacy Postgres
 	// provenance check (shouldDropStaleMemoryStoreRetain) never drops direct Hindsight retains.
@@ -612,9 +641,6 @@ func (h *ToolHandler) GetFacts(ctx context.Context, filter store.FactsFilter) (*
 
 func (h *ToolHandler) listHindsightFacts(ctx context.Context, cfg config.HindsightConfig, filter store.FactsFilter) (*store.FactsResult, error) {
 	client := h.getHindsightClient(cfg)
-	if client == nil || cfg.BankID == "" {
-		return nil, oops.In(errDomain).New("hindsight client or bank_id is not configured")
-	}
 	limit := filter.Limit
 	if limit <= 0 {
 		limit = hindsightDefaultListLimit
@@ -623,20 +649,20 @@ func (h *ToolHandler) listHindsightFacts(ctx context.Context, cfg config.Hindsig
 		limit = hindsightMaxListLimit
 	}
 	offset := max(0, filter.Offset)
+	query := strings.TrimSpace(filter.Query)
+	banks := hindsightReadBanks(cfg)
+	fallbackAgent := h.defaultAgent()
 
 	callCtx, cancel := context.WithTimeout(ctx, hindsightReadTimeout)
 	defer cancel()
-	res, err := client.ListMemories(callCtx, cfg.BankID, HindsightListMemoriesRequest{
-		Type:   hindsightTypeObservation,
-		Query:  strings.TrimSpace(filter.Query),
-		Limit:  limit,
-		Offset: offset,
-	})
+
+	items, total, err := h.fetchHindsightMemoryItems(callCtx, client, banks, query, limit, offset)
 	if err != nil {
-		return nil, oops.In(errDomain).With("bank_id", cfg.BankID).Wrapf(err, "failed to list hindsight observations")
+		return nil, err
 	}
-	facts := make([]store.Fact, 0, len(res.Items))
-	for _, item := range res.Items {
+
+	facts := make([]store.Fact, 0, len(items))
+	for _, item := range items {
 		text := strings.TrimSpace(item.Text)
 		createdAt := parseHindsightTime(item.CreatedAt, item.MentionedAt)
 		lastAt := parseHindsightTime(item.MentionedAt, item.CreatedAt)
@@ -646,17 +672,90 @@ func (h *ToolHandler) listHindsightFacts(ctx context.Context, cfg config.Hindsig
 			CreatedAt:        createdAt,
 			LastReinforcedAt: lastAt,
 			ReinforceCount:   1,
-			SourceAgent:      extractAgentFromHindsightTags(item.Tags),
+			SourceAgent:      extractAgentFromHindsightTags(item.Tags, fallbackAgent),
 			SourceThreadID:   strings.TrimSpace(item.DocumentID),
 		})
 	}
 	return &store.FactsResult{
 		Facts:  facts,
-		Total:  res.Total,
+		Total:  total,
 		Limit:  limit,
 		Offset: offset,
 		Status: "ok",
 	}, nil
+}
+
+func (*ToolHandler) fetchHindsightMemoryItems(ctx context.Context, client HindsightClient, banks []string, query string, limit, offset int) ([]HindsightMemoryItem, int, error) {
+	if len(banks) == 1 {
+		res, err := client.ListMemories(ctx, banks[0], HindsightListMemoriesRequest{
+			Type:   hindsightTypeObservation,
+			Query:  query,
+			Limit:  limit,
+			Offset: offset,
+		})
+		if err != nil {
+			return nil, 0, oops.In(errDomain).With("bank_id", banks[0]).Wrapf(err, "failed to list hindsight observations")
+		}
+		return res.Items, res.Total, nil
+	}
+	fetchLimit := min(offset+limit, hindsightMaxListLimit)
+	seen := make(map[string]struct{})
+	merged := make([]HindsightMemoryItem, 0)
+	total := 0
+	for _, bankID := range banks {
+		res, err := client.ListMemories(ctx, bankID, HindsightListMemoriesRequest{
+			Type:   hindsightTypeObservation,
+			Query:  query,
+			Limit:  fetchLimit,
+			Offset: 0,
+		})
+		if err != nil {
+			return nil, 0, oops.In(errDomain).With("bank_id", bankID).Wrapf(err, "failed to list hindsight observations")
+		}
+		dupes := 0
+		for _, item := range res.Items {
+			key := strings.TrimSpace(item.ID)
+			if key == "" {
+				key = strings.TrimSpace(item.Text)
+			}
+			if _, exists := seen[key]; exists {
+				dupes++
+				continue
+			}
+			seen[key] = struct{}{}
+			merged = append(merged, item)
+		}
+		total += max(0, res.Total-dupes)
+	}
+	sort.SliceStable(merged, func(i, j int) bool {
+		ti := parseHindsightTime(merged[i].CreatedAt, merged[i].MentionedAt)
+		tj := parseHindsightTime(merged[j].CreatedAt, merged[j].MentionedAt)
+		return ti.After(tj)
+	})
+	if offset >= len(merged) {
+		return nil, total, nil
+	}
+	end := min(offset+limit, len(merged))
+	return merged[offset:end], total, nil
+}
+
+func (h *ToolHandler) fetchHindsightObservationTotal(ctx context.Context, cfg config.HindsightConfig) (int, error) {
+	client := h.getHindsightClient(cfg)
+	callCtx, cancel := context.WithTimeout(ctx, hindsightMetricsTimeout)
+	defer cancel()
+	total := 0
+	for _, bankID := range hindsightReadBanks(cfg) {
+		stats, err := client.Stats(callCtx, bankID)
+		if err != nil {
+			return 0, oops.In(errDomain).With("bank_id", bankID).Wrapf(err, "failed to load hindsight bank stats")
+		}
+		if stats.NodesByFactType != nil {
+			total += stats.NodesByFactType[hindsightTypeObservation]
+		} else {
+			total += stats.TotalNodes
+		}
+	}
+	return total, nil
 }
 
 // GetEntityGraph returns the full relational entity graph snapshot.
@@ -723,24 +822,14 @@ func (h *ToolHandler) explainHindsightObservation(ctx context.Context, cfg confi
 	if query == "" {
 		return MemoryExplainOutput{}, oops.In(errDomain).With("fact_id", factID).Errorf("legacy integer fact_id %d is not supported when Hindsight memory is enabled; pass 'query' instead", factID)
 	}
-	client := h.getHindsightClient(cfg)
-	if client == nil || cfg.BankID == "" {
-		return MemoryExplainOutput{}, oops.In(errDomain).New("hindsight client or bank_id is not configured")
-	}
-	callCtx, cancel := context.WithTimeout(ctx, hindsightReadTimeout)
-	defer cancel()
-	res, err := client.Recall(callCtx, cfg.BankID, HindsightRecallRequest{
-		Query:     query,
-		Types:     []string{hindsightTypeObservation},
-		MaxTokens: defaultHindsightRecallMaxTokens,
-	})
+	items, err := h.recallHindsightObservationsRaw(ctx, cfg, query)
 	if err != nil {
-		return MemoryExplainOutput{}, oops.In(errDomain).With("bank_id", cfg.BankID).Wrapf(err, "failed to explain hindsight observation")
+		return MemoryExplainOutput{}, err
 	}
-	if len(res.Results) == 0 {
+	if len(items) == 0 {
 		return MemoryExplainOutput{}, oops.In(errDomain).Wrapf(store.ErrFactNotFound, "no matching observation found for query")
 	}
-	top := res.Results[0]
+	top := items[0]
 	text := strings.TrimSpace(top.Text)
 	createdAt := parseHindsightTime(top.OccurredAt, top.MentionedAt)
 	lastAt := parseHindsightTime(top.MentionedAt, top.OccurredAt)
@@ -751,7 +840,7 @@ func (h *ToolHandler) explainHindsightObservation(ctx context.Context, cfg confi
 			CreatedAt:        createdAt,
 			LastReinforcedAt: lastAt,
 			ReinforceCount:   1,
-			SourceAgent:      extractAgentFromHindsightTags(top.Tags),
+			SourceAgent:      extractAgentFromHindsightTags(top.Tags, h.defaultAgent()),
 			SourceThreadID:   strings.TrimSpace(top.DocumentID),
 		},
 		SupersessionChain: []store.Fact{},
@@ -808,16 +897,35 @@ func (h *ToolHandler) MatchEntities(ctx context.Context, text string, includeMem
 		out.MatchedAliases = matchedAliases
 	}
 	if retrieveMemory {
-		candidates, memErr := h.store.SearchCandidateFacts(ctx, emb, memoryQuery, matchMemoryCandLimit, matchMemoryMinScore)
-		if memErr != nil {
-			slog.WarnContext(ctx, "[Memory] Fact retrieval failed during entity match; continuing without retrieved memory", "error", memErr)
-		} else {
-			scored := MMRSelect(candidates, 0.85, matchMemoryLimit)
-			out.MemoryContext = formatRetrievedMemoryLines(scored)
-			out.MemoryCount = len(scored)
-		}
+		out.MemoryContext, out.MemoryCount = h.retrievePreTurnMemory(ctx, emb, memoryQuery)
 	}
 	return out, nil
+}
+
+func (h *ToolHandler) retrievePreTurnMemory(ctx context.Context, emb []float32, memoryQuery string) (string, int) {
+	hsCfg := h.hindsightConfigSnapshot()
+	if hsCfg.Enabled {
+		facts, memErr := h.searchHindsightObservations(ctx, hsCfg, memoryQuery, matchMemoryLimit)
+		if memErr != nil {
+			slog.WarnContext(ctx, "[Memory] Hindsight recall failed during entity match; continuing without retrieved memory", "error", memErr)
+			return "", 0
+		}
+		if len(facts) == 0 {
+			return "", 0
+		}
+		lines := make([]string, 0, len(facts))
+		for _, f := range facts {
+			lines = append(lines, fmt.Sprintf("- [id:%d] %s", f.ID, f.FactText))
+		}
+		return strings.Join(lines, "\n"), len(facts)
+	}
+	candidates, memErr := h.store.SearchCandidateFacts(ctx, emb, memoryQuery, matchMemoryCandLimit, matchMemoryMinScore)
+	if memErr != nil {
+		slog.WarnContext(ctx, "[Memory] Fact retrieval failed during entity match; continuing without retrieved memory", "error", memErr)
+		return "", 0
+	}
+	scored := MMRSelect(candidates, 0.85, matchMemoryLimit)
+	return formatRetrievedMemoryLines(scored), len(scored)
 }
 
 // MemoryEntities queries the relational entity graph by optional name/alias/summary substring or kind.

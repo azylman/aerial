@@ -1,7 +1,9 @@
 package server
 
 import (
+	"context"
 	"net/http"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -196,11 +198,39 @@ func RecordFactStored(action string) {
 	FactsStoredTotal.WithLabelValues(action).Inc()
 }
 
-func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
-	if s.handler != nil && s.handler.store != nil {
-		if res, err := s.handler.GetFacts(r.Context(), store.FactsFilter{Limit: 1}); err == nil && res != nil {
+func (s *Server) refreshFactsTotal(ctx context.Context) {
+	if s.handler == nil || s.handler.hindsightConfig == nil {
+		return
+	}
+	hsCfg := s.handler.hindsightConfigSnapshot()
+	if !hsCfg.Enabled {
+		if s.handler.store == nil {
+			return
+		}
+		if res, err := s.handler.GetFacts(ctx, store.FactsFilter{Limit: 1}); err == nil && res != nil {
 			FactsTotal.Set(float64(res.Total))
 		}
+		return
 	}
+	if s.handler.hindsight == nil {
+		return
+	}
+	now := time.Now()
+	s.metricsMu.Lock()
+	due := s.factsTotalUpdatedAt.IsZero() || now.Sub(s.factsTotalUpdatedAt) >= hindsightMetricsCacheTTL
+	if due {
+		s.factsTotalUpdatedAt = now
+	}
+	s.metricsMu.Unlock()
+	if !due {
+		return
+	}
+	if total, err := s.handler.fetchHindsightObservationTotal(ctx, hsCfg); err == nil {
+		FactsTotal.Set(float64(total))
+	}
+}
+
+func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
+	s.refreshFactsTotal(r.Context())
 	promhttp.Handler().ServeHTTP(w, r)
 }

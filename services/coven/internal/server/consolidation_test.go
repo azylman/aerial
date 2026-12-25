@@ -222,12 +222,12 @@ func extractContextCases() []extractContextCase {
 			wantWatermark: "10",
 		},
 		{
-			name:          "TrajectoryToolCallsInjectedWithoutRetrievedMemory",
+			name:          "TrajectoryRetrievedFactsAndToolCallsInjected",
 			turns:         newTurn,
 			indexerStatus: http.StatusOK,
 			retrieved:     []string{"- [id:42] User likes matcha"},
 			toolCalls:     []string{`memory_search("matcha")`},
-			wantPrompt:    []string{"TOOL CALLS IN TURN:\nmemory_search(\"matcha\")\n"},
+			wantPrompt:    []string{"RETRIEVED MEMORY IN TURN:\n- [id:42] User likes matcha\n", "TOOL CALLS IN TURN:\nmemory_search(\"matcha\")\n"},
 			wantFacts:     matchaFact,
 			wantWatermark: "10",
 		},
@@ -254,7 +254,31 @@ func assertExtractPrompt(t *testing.T, tc extractContextCase, capturedPrompt str
 	for _, want := range tc.wantPrompt {
 		assert.Contains(t, capturedPrompt, want, "captured prompt")
 	}
-	assert.NotContains(t, capturedPrompt, "RETRIEVED MEMORY IN TURN:", "captured prompt must omit retrieved memory")
+}
+
+func TestLoadExtractBatch_HindsightEnabledUsesSlimPrompt(t *testing.T) {
+	t.Parallel()
+	db := newTestDB(t)
+	sqlStore := store.NewSQLStore(db)
+	seedTurns(t, db, adminTurn("th-slim", 10, "Remember to run tests with race", "Noted"))
+	sqlStore.SetIndexerClient(newIndexerServer(t, http.StatusOK, []string{"- [id:42] Legacy fact"}, []string{`memory_search("tests")`}))
+
+	batch, err := loadExtractBatch(t.Context(), sqlStore, "th-slim", config.DefaultStack, 10, true)
+	require.NoError(t, err)
+	require.True(t, batch.Ready)
+	assert.Contains(t, batch.Prompt, `"proactive_preferences"`)
+	assert.Contains(t, batch.Prompt, `"procedural_candidates"`)
+	assert.Contains(t, batch.Prompt, "TOOL CALLS IN TURN:\nmemory_search(\"tests\")\n")
+	assert.NotContains(t, batch.Prompt, "RETRIEVED MEMORY IN TURN:")
+	assert.NotContains(t, batch.Prompt, `"facts"`)
+	assert.NotContains(t, batch.Prompt, `"reinforced_ids"`)
+	assert.NotContains(t, batch.Prompt, `"entity_updates"`)
+
+	legacyBatch, err := loadExtractBatch(t.Context(), sqlStore, "th-slim", config.DefaultStack, 10, false)
+	require.NoError(t, err)
+	require.True(t, legacyBatch.Ready)
+	assert.Contains(t, legacyBatch.Prompt, "RETRIEVED MEMORY IN TURN:\n- [id:42] Legacy fact\n")
+	assert.Contains(t, legacyBatch.Prompt, `"facts"`)
 }
 
 func runExtractContextCase(t *testing.T, tc extractContextCase) {

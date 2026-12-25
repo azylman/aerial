@@ -303,21 +303,33 @@ func TestHTTPHindsightClient_ListMemoriesAndStats(t *testing.T) {
 	assert.Equal(t, 42, statsRes.NodesByFactType["observation"])
 }
 
+type countingErrRoundTripper struct {
+	calls atomic.Int64
+	err   error
+}
+
+func (rt *countingErrRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
+	rt.calls.Add(1)
+	return nil, rt.err
+}
+
 func TestHTTPHindsightClient_ReadErrorsAndGuards(t *testing.T) {
 	t.Parallel()
-	client := NewHindsightClient("", &http.Client{Transport: errRoundTripper{err: errors.New("dial failed")}})
+	countingRT := &countingErrRoundTripper{err: errors.New("dial failed")}
+	client := NewHindsightClient("", &http.Client{Transport: countingRT})
 	_, err := client.Recall(t.Context(), "aerial", HindsightRecallRequest{Query: "q"})
-	require.Error(t, err)
+	require.ErrorContains(t, err, "base url is empty")
 	_, err = client.ListMemories(t.Context(), "aerial", HindsightListMemoriesRequest{})
-	require.Error(t, err)
+	require.ErrorContains(t, err, "base url is empty")
 	_, err = client.Stats(t.Context(), "aerial")
-	require.Error(t, err)
+	require.ErrorContains(t, err, "base url is empty")
 
 	client = NewHindsightClient("http://hindsight.invalid:8888", client.httpClient)
 	_, err = client.Recall(t.Context(), "   ", HindsightRecallRequest{Query: "q"})
-	require.Error(t, err)
+	require.ErrorContains(t, err, "bank_id is empty")
 	_, err = client.Recall(t.Context(), "aerial", HindsightRecallRequest{Query: "   "})
-	require.Error(t, err)
+	require.ErrorContains(t, err, "query is empty")
+	assert.Zero(t, countingRT.calls.Load(), "validation guards must reject before invoking transport")
 
 	errSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

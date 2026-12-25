@@ -682,3 +682,37 @@ func TestServer_HandleFacts_HindsightCutover(t *testing.T) {
 	srv.Routes().ServeHTTP(recErr, reqErr)
 	require.Equal(t, http.StatusInternalServerError, recErr.Code)
 }
+
+func TestServer_HandleMetrics_HindsightStatsBoundedAndCached(t *testing.T) {
+	// Not t.Parallel(): asserts exact value of the process-global coven_facts_total gauge.
+	stub := &stubHindsightClient{
+		statsResp: HindsightBankStats{
+			BankID:          "aerial",
+			TotalNodes:      100,
+			NodesByFactType: map[string]int{"observation": 37, "world": 63},
+		},
+	}
+	h := NewToolHandler(&config.Config{
+		Stack: "aerial",
+		Hindsight: config.HindsightConfig{
+			Enabled: true,
+			URL:     "http://hindsight.test:8888",
+			BankID:  "aerial",
+		},
+	}, nil, nil)
+	h.SetHindsightClient(stub)
+	srv := NewServer(h, nil)
+
+	rec1 := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(rec1, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody))
+	require.Equal(t, http.StatusOK, rec1.Code)
+	assert.Contains(t, rec1.Body.String(), "coven_facts_total 37")
+	assert.Empty(t, stub.listCalls, "/metrics must not invoke memories/list")
+
+	// Second immediate scrape reuses cache and succeeds even if stats errors afterward.
+	stub.statsErr = errors.New("hindsight down")
+	rec2 := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody))
+	require.Equal(t, http.StatusOK, rec2.Code)
+	assert.Contains(t, rec2.Body.String(), "coven_facts_total 37")
+}

@@ -441,7 +441,7 @@ func (c *CovenThread) Extract(ctx restate.ObjectContext, req ExtractJobRequest) 
 			if c.worker == nil || c.worker.store == nil {
 				return extractBatch{}, restate.ToTerminalError(oops.In(errDomain).New("coven worker is nil"), restate.WithErrorCode(http.StatusBadRequest))
 			}
-			b, err := loadExtractBatch(rc, c.worker.store, threadID, agent, batchSize)
+			b, err := loadExtractBatch(rc, c.worker.store, threadID, agent, batchSize, c.worker.reloadHindsightConfig().Enabled)
 			return b, classifyExtractError(err)
 		}, restate.WithName("load-extract-batch"))
 		if err != nil {

@@ -1075,16 +1075,6 @@ func TestPushExtractedProactivePreferences_EdgeAndTransportErrors(t *testing.T) 
 	assert.ErrorContains(t, err, "failed to post dream_inferred proactive preference to haro")
 }
 
-func TestFactExtractionPromptSlimmed(t *testing.T) {
-	t.Parallel()
-	assert.Contains(t, FactExtractionPrompt, `"procedural_candidates"`)
-	assert.Contains(t, FactExtractionPrompt, `"proactive_preferences"`)
-	assert.Contains(t, FactExtractionPrompt, `{"proactive_preferences": [], "procedural_candidates": []}`)
-	assert.NotContains(t, FactExtractionPrompt, `"facts"`)
-	assert.NotContains(t, FactExtractionPrompt, `"reinforced_ids"`)
-	assert.NotContains(t, FactExtractionPrompt, `"entity_updates"`)
-}
-
 func TestParseFactsJSON_Hardened(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
