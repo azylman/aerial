@@ -75,13 +75,16 @@
   },
   "packageRules": [
     {
-      "description": "Registries without release timestamps (e.g. cr.fluentbit.io) would stall under timestamp-required; raise these but require manual merge since no soak can be verified",
+      "description": "cr.fluentbit.io publishes no OCI creation timestamps and would stall under timestamp-required; raise its updates but require manual merge since no soak can be verified. All other registries keep timestamp-required and automerge",
       "matchManagers": [
         "kubernetes",
         "dockerfile"
       ],
       "matchDatasources": [
         "docker"
+      ],
+      "matchPackageNames": [
+        "cr.fluentbit.io/**"
       ],
       "minimumReleaseAgeBehaviour": "timestamp-optional",
       "automerge": false
