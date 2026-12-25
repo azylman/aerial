@@ -1014,6 +1014,14 @@ func assertRuntimeHooksOutputs(t *testing.T, tc syncHooksCase, tmpHome, tmpData 
 		assert.FileExists(t, rtCodexHooks, "expected hooks.json in codex runtime %s", target)
 		rtMuseSettings := filepath.Join(tmpData, "runtimes", string(target), ".config", "muse", "settings.json")
 		assert.FileExists(t, rtMuseSettings, "expected settings.json in muse runtime %s", target)
+		if !tc.withCustomAssets {
+			// Check the three compiled-in engine configs; agy's hooks.json may come from /share/aerial before merge.
+			for _, f := range []string{rtClaudeSettings, rtCodexHooks, rtMuseSettings} {
+				data, err := os.ReadFile(f)
+				require.NoError(t, err, "read %s", f)
+				assert.Contains(t, string(data), "hook-guard post-thought", "expected post-thought hook in %s", f)
+			}
+		}
 	}
 	primaryClaudeSettings := filepath.Join(tmpHome, ".claude", "settings.json")
 	assert.FileExists(t, primaryClaudeSettings, "expected settings.json in primary claude home")

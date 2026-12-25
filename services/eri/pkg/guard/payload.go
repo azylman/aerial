@@ -60,7 +60,7 @@ type ClaudeHookResponse struct {
 
 type ClaudeHookSpecificOutput struct {
 	HookEventName            string         `json:"hookEventName"`
-	PermissionDecision       string         `json:"permissionDecision"`
+	PermissionDecision       string         `json:"permissionDecision,omitempty"`
 	PermissionDecisionReason string         `json:"permissionDecisionReason,omitempty"`
 	AdditionalContext        string         `json:"additionalContext,omitempty"`
 	UpdatedInput             map[string]any `json:"updatedInput,omitempty"`
@@ -68,17 +68,23 @@ type ClaudeHookSpecificOutput struct {
 
 // Payload is the root JSON structure received from Antigravity or Claude Code via stdin.
 type Payload struct {
-	ToolCall       ToolCall        `json:"toolCall"`
-	StepIdx        int             `json:"stepIdx"`
-	InvocationNum  int             `json:"invocationNum,omitempty"`
-	Error          string          `json:"error,omitempty"`
-	ConversationID string          `json:"conversationId"`
-	SessionID      string          `json:"session_id,omitempty"`
-	AgentID        string          `json:"agent_id,omitempty"`
-	HookEventName  string          `json:"hook_event_name,omitempty"`
-	ToolName       string          `json:"tool_name,omitempty"`
-	ToolInput      json.RawMessage `json:"tool_input,omitempty"`
-	Cwd            string          `json:"cwd,omitempty"`
+	ToolCall          ToolCall        `json:"toolCall"`
+	StepIdx           int             `json:"stepIdx"`
+	InvocationNum     int             `json:"invocationNum,omitempty"`
+	Error             string          `json:"error,omitempty"`
+	ConversationID    string          `json:"conversationId"`
+	SessionID         string          `json:"session_id,omitempty"`
+	AgentID           string          `json:"agent_id,omitempty"`
+	HookEventName     string          `json:"hook_event_name,omitempty"`
+	ToolName          string          `json:"tool_name,omitempty"`
+	ToolInput         json.RawMessage `json:"tool_input,omitempty"`
+	ToolResponseSnake json.RawMessage `json:"tool_response,omitempty"`
+	ToolResponseCamel json.RawMessage `json:"toolResponse,omitempty"`
+	ToolResultSnake   json.RawMessage `json:"tool_result,omitempty"`
+	ToolResultCamel   json.RawMessage `json:"toolResult,omitempty"`
+	Result            json.RawMessage `json:"result,omitempty"`
+	Output            json.RawMessage `json:"output,omitempty"`
+	Cwd               string          `json:"cwd,omitempty"`
 	// Namespace is the Codex function_call namespace (mcp__<server> for direct MCP calls).
 	Namespace string `json:"namespace,omitempty"`
 }

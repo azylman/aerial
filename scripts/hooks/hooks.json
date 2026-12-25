@@ -129,5 +129,19 @@
         ]
       }
     ]
+  },
+  "hindsight-thought": {
+    "PostToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "hook-guard post-thought",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
   }
 }
