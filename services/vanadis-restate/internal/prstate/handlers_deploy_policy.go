@@ -31,6 +31,10 @@ const (
 
 	shaKindDeployAlert     = "deploy_alert"
 	shaKindMainWorkflowRun = "main_workflow_run"
+
+	maxWorkflowResolveRetries = 5
+	workflowResolveBaseDelay  = 5 * time.Second
+	workflowResolveMaxDelay   = 60 * time.Second
 )
 
 var (
@@ -304,6 +308,7 @@ func (s *PRObjectService) HandleMainWorkflowRun(ctx restate.ObjectContext, ev Ma
 	ev.HeadSHA = strings.TrimSpace(ev.HeadSHA)
 	ev.WorkflowName = strings.TrimSpace(ev.WorkflowName)
 	ev.WorkflowPath = strings.TrimSpace(ev.WorkflowPath)
+	ev.Event = strings.TrimSpace(ev.Event)
 	ev.Status = strings.TrimSpace(ev.Status)
 	ev.Conclusion = strings.TrimSpace(ev.Conclusion)
 	if ev.Repo == "" || ev.PRNumber <= 0 || ev.HeadSHA == "" || prwire.IsZeroSHA(ev.HeadSHA) {
@@ -400,15 +405,45 @@ func (s *PRObjectService) completeReleaseWorkflow(ctx restate.ObjectContext, st 
 	})
 }
 
+func isRetryableWorkflowResolveError(gerr *GitHubError, err error) bool {
+	if gerr != nil {
+		return gerr.Retryable()
+	}
+	return errors.Is(err, ErrWorkflowRunPending)
+}
+
+func workflowResolveRetryDelay(attempt int) time.Duration {
+	if attempt <= 1 {
+		return workflowResolveBaseDelay
+	}
+	delay := workflowResolveBaseDelay
+	for range attempt - 1 {
+		delay *= 2
+		if delay >= workflowResolveMaxDelay {
+			return workflowResolveMaxDelay
+		}
+	}
+	return delay
+}
+
+func workflowResolveErrMsg(gerr *GitHubError, err error) string {
+	if gerr != nil {
+		return gerr.Error()
+	}
+	return err.Error()
+}
+
 func (s *PRObjectService) resolveAndPromoteWorkflowImages(ctx restate.ObjectContext, st *PRState, ev MainWorkflowRunEvent, now time.Time) {
 	if s.github == nil {
 		return
 	}
 	gh := journaled(ctx, s.github)
 	images, meta, gerr, err := ResolveWorkflowRunImages(ctx, gh, ev.Repo, WorkflowRunEvent{
-		ID:      ev.RunID,
-		Attempt: ev.RunAttempt,
-		HeadSHA: ev.HeadSHA,
+		ID:           ev.RunID,
+		Attempt:      ev.RunAttempt,
+		HeadSHA:      ev.HeadSHA,
+		WorkflowPath: ev.WorkflowPath,
+		Event:        ev.Event,
 	})
 	if errors.Is(err, ErrStaleWorkflowEvent) || errors.Is(err, ErrNotImageWorkflow) {
 		return
@@ -418,11 +453,18 @@ func (s *PRObjectService) resolveAndPromoteWorkflowImages(ctx restate.ObjectCont
 			slog.WarnContext(ctx, "[prstate] rate limited resolving workflow run images", "repo", ev.Repo, "pr", ev.PRNumber, "run_id", ev.RunID)
 			return
 		}
-		var errMsg string
-		if gerr != nil {
-			errMsg = gerr.Error()
-		} else {
-			errMsg = err.Error()
+		errMsg := workflowResolveErrMsg(gerr, err)
+		if isRetryableWorkflowResolveError(gerr, err) && ev.ResolveAttempt < maxWorkflowResolveRetries {
+			next := ev
+			next.ResolveAttempt++
+			delay := workflowResolveRetryDelay(next.ResolveAttempt)
+			slog.WarnContext(ctx, "[prstate] retrying workflow run image resolution",
+				"repo", ev.Repo, "pr", ev.PRNumber, "run_id", ev.RunID,
+				"attempt", next.ResolveAttempt, "max_attempts", maxWorkflowResolveRetries, "delay", delay,
+				"error", errMsg)
+			restate.ObjectSend(ctx, prwire.PRObjectServiceName, prwire.PRObjectKey(st.Repo, st.PRNumber), prwire.PRHandlerMainWorkflowRun).
+				Send(next, restate.WithDelay(delay))
+			return
 		}
 		fact := prwire.PRLifecycleEvent{
 			Event: deployEventFailed, Repo: ev.Repo, PRNumber: ev.PRNumber, Branch: st.Branch,
