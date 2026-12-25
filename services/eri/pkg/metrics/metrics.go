@@ -350,24 +350,6 @@ var (
 		[]string{"skill", labelSource},
 	)
 
-	// HindsightShadowRecallTotal counts shadow recall requests against Hindsight by outcome status.
-	HindsightShadowRecallTotal = prometheus.NewCounterVec(
-		prometheus.CounterOpts{
-			Name: "eri_hindsight_shadow_recall_total",
-			Help: "Total Hindsight shadow recall requests executed by eri, by outcome status.",
-		},
-		[]string{labelStatus},
-	)
-
-	// HindsightShadowRecallDurationSeconds tracks latency of Hindsight shadow recall requests in seconds.
-	HindsightShadowRecallDurationSeconds = prometheus.NewHistogram(
-		prometheus.HistogramOpts{
-			Name:    "eri_hindsight_shadow_recall_duration_seconds",
-			Help:    "Latency of Hindsight shadow recall requests in seconds.",
-			Buckets: []float64{0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0},
-		},
-	)
-
 	// HindsightLiveRecallTotal counts live recall requests against Hindsight by outcome status.
 	HindsightLiveRecallTotal = prometheus.NewCounterVec(
 		prometheus.CounterOpts{
@@ -397,8 +379,6 @@ func init() {
 		ToolCallsTotal,
 		ToolDurationSeconds,
 		SkillInvocationsTotal,
-		HindsightShadowRecallTotal,
-		HindsightShadowRecallDurationSeconds,
 		HindsightLiveRecallTotal,
 		HindsightLiveRecallDurationSeconds,
 		TurnsTotal,
@@ -449,9 +429,8 @@ func init() {
 		}
 	}
 
-	// Pre-initialize Hindsight shadow and live recall status series for zero-gap alerting.
+	// Pre-initialize Hindsight live recall status series for zero-gap alerting.
 	for _, status := range []string{"success", "client_error", "server_error", "timeout"} {
-		HindsightShadowRecallTotal.WithLabelValues(status)
 		HindsightLiveRecallTotal.WithLabelValues(status)
 	}
 }
@@ -798,11 +777,6 @@ func RecordSkillActivation(skill, source string) {
 		source = unknownLabelValue
 	}
 	SkillInvocationsTotal.WithLabelValues(skill, source).Inc()
-}
-
-// RecordHindsightShadowRecall records a Hindsight shadow recall attempt's status and duration.
-func RecordHindsightShadowRecall(status string, duration time.Duration) {
-	recordHindsightRecall(HindsightShadowRecallTotal, HindsightShadowRecallDurationSeconds, status, duration)
 }
 
 // RecordHindsightLiveRecall records a Hindsight live recall attempt's status and duration.
