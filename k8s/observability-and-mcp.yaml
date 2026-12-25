@@ -1590,6 +1590,9 @@ spec:
       namespace: default
     - kind: HelmRelease
       name: '*'
+      namespace: flux-system
+    - kind: HelmRelease
+      name: '*'
       namespace: cnpg-system
     - kind: HelmRelease
       name: '*'
