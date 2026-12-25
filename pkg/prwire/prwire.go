@@ -499,18 +499,19 @@ type DeployAlertEvent struct {
 // forwarded by synapse to PRObject.HandleMainWorkflowRun or
 // RepoObject.HandleMainWorkflowRunBySHA.
 type MainWorkflowRunEvent struct {
-	Repo         string `json:"repo"`
-	HeadSHA      string `json:"head_sha"`
-	Branch       string `json:"branch"`
-	WorkflowName string `json:"workflow_name"`
-	WorkflowPath string `json:"workflow_path"`
-	Event        string `json:"event"`
-	Status       string `json:"status"`
-	Conclusion   string `json:"conclusion"`
-	PRNumber     int    `json:"pr_number"`
-	RunID        int64  `json:"run_id"`
-	RunAttempt   int    `json:"run_attempt"`
-	DefaultOwner bool   `json:"default_owner"`
+	Repo           string `json:"repo"`
+	HeadSHA        string `json:"head_sha"`
+	Branch         string `json:"branch"`
+	WorkflowName   string `json:"workflow_name"`
+	WorkflowPath   string `json:"workflow_path"`
+	Event          string `json:"event"`
+	Status         string `json:"status"`
+	Conclusion     string `json:"conclusion"`
+	PRNumber       int    `json:"pr_number"`
+	RunID          int64  `json:"run_id"`
+	RunAttempt     int    `json:"run_attempt"`
+	ResolveAttempt int    `json:"resolve_attempt,omitempty"`
+	DefaultOwner   bool   `json:"default_owner"`
 }
 
 // BuildMetadataRefreshEvent is the normalized build-metadata refresh payload
