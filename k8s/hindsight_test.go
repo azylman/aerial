@@ -38,6 +38,9 @@ func testHindsightHelmReleaseValuesFrom(t *testing.T) {
 		}
 		found = true
 		require.Equal(t, "default", doc.Metadata.Namespace)
+		_, hasChart := doc.Spec["chart"]
+		require.False(t, hasChart, "HelmRelease/hindsight must use chartRef, not spec.chart")
+		require.Equal(t, map[string]any{"kind": "OCIRepository", "name": "hindsight", "namespace": "flux-system"}, doc.Spec["chartRef"])
 		_, hasInlineValues := doc.Spec["values"]
 		require.False(t, hasInlineValues, "HelmRelease/hindsight must omit inline spec.values so valuesFrom layering takes effect")
 
