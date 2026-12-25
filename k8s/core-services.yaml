@@ -1747,6 +1747,10 @@ spec:
               memory: 64Mi
           securityContext: {}
           volumeMounts:
+            - mountPath: /config
+              name: homepage-config
+            - mountPath: /app/config
+              name: homepage-app-config
             - mountPath: /local/core-homepage
               name: homepage-core-scripts
               readOnly: true
@@ -1760,8 +1764,15 @@ spec:
               name: homepage-service-config
               readOnly: true
       securityContext:
-        fsGroup: 65533
+        fsGroup: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
       volumes:
+        - emptyDir: {}
+          name: homepage-config
+        - emptyDir: {}
+          name: homepage-app-config
         - configMap:
             name: homepage-core-scripts
           name: homepage-core-scripts
