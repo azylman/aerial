@@ -473,7 +473,11 @@ func (p *UnifiedProcessPool) buildDaemonConfig(targetKey, trimmedSess string, in
 		resumeSession = trimmedSess != "" && cfg.SessionManager != nil && cfg.SessionManager.MuseSessionExistsOnDisk(trimmedSess)
 	}
 
-	daemonEnv := filterVanadisChunkEnv(cfg.Env)
+	baseEnv := cfg.Env
+	if cfg.ResolveBaseEnv != nil {
+		baseEnv = cfg.ResolveBaseEnv(baseEnv)
+	}
+	daemonEnv := filterVanadisChunkEnv(baseEnv)
 	if len(daemonEnv) > 0 {
 		// An empty env falls back to spawnOnce's minimal BuildAgyEnv, so only a real base
 		// env carries the spawn context here.
@@ -495,7 +499,7 @@ func (p *UnifiedProcessPool) buildDaemonConfig(targetKey, trimmedSess string, in
 			log.Printf("[UnifiedProcessPool] Warning: failed syncing SA token file %q: %v", saTokenDest, syncErr)
 		}
 		daemonEnv = BuildAgyEnv(AgyEnvInput{
-			BaseEnv:            cfg.Env,
+			BaseEnv:            baseEnv,
 			HomeDir:            home,
 			Engine:             cfg.Engine,
 			TargetID:           targetKey,

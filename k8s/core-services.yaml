@@ -574,6 +574,8 @@ spec:
                 path: codex-auth.json
               - key: MUSE_AUTH_JSON
                 path: muse-auth.json
+              - key: CLAUDE_CODE_OAUTH_TOKEN
+                path: CLAUDE_CODE_OAUTH_TOKEN
             optional: true
             secretName: eri-secret
         - name: ssh-key
