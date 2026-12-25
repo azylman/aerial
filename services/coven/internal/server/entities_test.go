@@ -373,8 +373,6 @@ func TestToolHandler_MatchEntities_EntityOnlyNoOllama(t *testing.T) {
 	s := store.NewSQLStore(db)
 
 	matchEmb := testEmbedding(1.0)
-	_, err := s.InsertFact(ctx, "Alice prefers matcha lattes", matchEmb)
-	require.NoError(t, err)
 	require.NoError(t, s.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
 		Entities: []store.EntityUpsertInput{{CanonicalName: "Alice", Kind: "person", Summary: "Lead engineer", Aliases: []string{"Ali"}}},
 		Facts: []store.EntityFactUpsertInput{
@@ -451,8 +449,6 @@ func TestServer_HandleEntitiesMatch_EntityOnlyIgnoresLegacyMemoryFlag(t *testing
 	db := newTestDB(t)
 	s := store.NewSQLStore(db)
 	emb := testEmbedding(1.0)
-	_, err := s.InsertFact(ctx, "Alice prefers matcha lattes", emb)
-	require.NoError(t, err)
 	require.NoError(t, s.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
 		Entities: []store.EntityUpsertInput{{CanonicalName: "Alice", Kind: "person", Summary: "Lead engineer", Aliases: []string{"Ali"}}},
 	}))
@@ -480,8 +476,6 @@ func TestServer_HandleEntitiesMatch_EntityOnlyIgnoresLegacyMemoryFlag(t *testing
 			assert.Zero(t, ollama.calls.Load())
 			assert.Contains(t, out.Context, "Alice (person): Lead engineer")
 			assert.Equal(t, "Alice", out.MatchedAliases["ali"])
-			assert.NotContains(t, rec.Body.String(), "memory_context")
-			assert.NotContains(t, rec.Body.String(), "memory_count")
 		})
 	}
 }

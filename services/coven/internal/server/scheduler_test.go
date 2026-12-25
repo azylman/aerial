@@ -630,15 +630,10 @@ func TestCovenDreamer_Dream_V5SkipsConsolidateFactsAndStampsWatermark(t *testing
 	t.Parallel()
 	ctx := t.Context()
 	sqlStore := store.NewSQLStore(newTestDB(t))
-	emb := testEmbeddingAt(1, 1)
-	_, err := sqlStore.InsertFact(ctx, "User drinks green tea daily", emb, "aerial")
-	require.NoError(t, err)
-	_, err = sqlStore.InsertFact(ctx, "User prefers green tea every morning", emb, "aerial")
-	require.NoError(t, err)
 
 	dreamer := NewCovenDreamer(NewWorker(WorkerConfig{
 		Store:  sqlStore,
-		Ollama: &MockOllamaClient{embedding: emb},
+		Ollama: &MockOllamaClient{embedding: testEmbeddingAt(1, 1)},
 		LLMClient: func(_ context.Context, _ string) (string, error) {
 			return `{"facts":[]}`, nil
 		},
@@ -647,19 +642,28 @@ func TestCovenDreamer_Dream_V5SkipsConsolidateFactsAndStampsWatermark(t *testing
 	// In-flight v4 replay runs the consolidate-facts no-op step and does NOT stamp DreamingWatermarkThreadID.
 	hV4 := restatetest.NewObjectHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
 	require.NoError(t, dreamer.Dream(hV4.ObjCtx, DreamRequest{Version: 4}))
+	assert.Contains(t, hV4.RunNames(), "consolidate-facts")
+	assert.NotContains(t, hV4.RunNames(), "stamp-dream-watermark")
 	_, lastRunV4, err := sqlStore.GetConversationFactWatermark(ctx, DreamingWatermarkThreadID)
 	require.NoError(t, err)
 	assert.Nil(t, lastRunV4)
-	assert.Len(t, factRows(t, sqlStore.DB()), 2)
 
 	// v5 skips consolidate-facts and explicitly stamps DreamingWatermarkThreadID so Arm never freezes lastRunAt.
 	hV5 := restatetest.NewObjectHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
 	require.NoError(t, dreamer.Dream(hV5.ObjCtx, DreamRequest{Version: currentDreamVersion}))
+	assert.NotContains(t, hV5.RunNames(), "consolidate-facts")
+	assert.Contains(t, hV5.RunNames(), "stamp-dream-watermark")
 	_, lastRunV5, err := sqlStore.GetConversationFactWatermark(ctx, DreamingWatermarkThreadID)
 	require.NoError(t, err)
 	require.NotNil(t, lastRunV5)
 	assert.False(t, lastRunV5.IsZero())
-	assert.Len(t, factRows(t, sqlStore.DB()), 2)
+
+	// In-flight v0-v4 ingestion replay emits no-op plan-<source>-fact steps with zero fact writes.
+	hReplay := restatetest.NewObjectHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
+	dreamer.replayLegacyFactPlanSteps(hReplay.ObjCtx, "email", []ExtractedFactItem{{FactText: "Legacy email fact"}})
+	dreamer.replayLegacyFactPlanSteps(hReplay.ObjCtx, "calendar", []ExtractedFactItem{{FactText: "Legacy calendar fact"}})
+	assert.Equal(t, []string{"plan-email-fact", "plan-calendar-fact"}, hReplay.RunNames())
+	assert.Empty(t, factRows(t, sqlStore.DB()))
 }
 
 func TestCovenDreamer_Dream_V3ConsolidatesEntityEdges(t *testing.T) {

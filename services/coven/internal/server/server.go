@@ -349,6 +349,10 @@ func (s *Server) handleEntitiesGraph(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleEntitiesMatch returns matched entities, relationship context, and matched_aliases only.
+// Pre-turn memory recall is owned exclusively by eri's Hindsight live recall; all deployments
+// must configure hindsight.live_recall: true alongside hindsight.url and hindsight.bank_id
+// (verified for aerial, miorine, and suletta configs).
 func (s *Server) handleEntitiesMatch(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")

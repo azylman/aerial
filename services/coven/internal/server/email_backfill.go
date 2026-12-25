@@ -449,6 +449,8 @@ func (b *CovenEmailBackfill) processBackfillBatch(
 			continue
 		}
 		if !extractRes.Skipped {
+			// EmailBackfillState carries no version field; manual backfills are drained before
+			// deploying so legacy fact plan/write steps are never replayed here.
 			sourceThreadID := "email:" + cand.ThreadID
 			dreamer.upsertEmailEntities(ctx, stack, cand, sourceThreadID, extractRes.EntityUpdates, extractRes.Matched)
 		}

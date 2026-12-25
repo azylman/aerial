@@ -418,7 +418,7 @@ func pruneCalendarWatermarks(seen map[string]int64, nowUnix int64) (map[string]i
 	return out, pruned
 }
 
-func (d *CovenDreamer) runCalendarIngestion(ctx restate.ObjectContext, stack string, attempt int) (bool, error) {
+func (d *CovenDreamer) runCalendarIngestion(ctx restate.ObjectContext, stack string, attempt, dreamVersion int) (bool, error) {
 	if d == nil || d.worker == nil {
 		return false, nil
 	}
@@ -483,6 +483,9 @@ func (d *CovenDreamer) runCalendarIngestion(ctx restate.ObjectContext, stack str
 		}
 
 		sourceThreadID := "calendar:" + cand.EventKey
+		if dreamVersion < 5 {
+			d.replayLegacyFactPlanSteps(ctx, "calendar", extractRes.Facts)
+		}
 		d.upsertCalendarEntities(ctx, stack, cand.EventKey, sourceThreadID, extractRes.EntityUpdates)
 
 		ingested[cand.EventKey] = searchRes.NowUnix

@@ -404,7 +404,7 @@ func extractLLMKey(agent, threadID string, watermark int64, attempt int) string 
 
 // prepareTurnBatchPrompt builds the extraction prompt for turns. A batch with no
 // extractable text advances the watermark to maxRowID and reports skipped.
-func prepareTurnBatchPrompt(ctx context.Context, s store.Store, threadID string, turns []store.Message, maxRowID int64, agent string, hindsightEnabled ...bool) (string, bool, error) {
+func prepareTurnBatchPrompt(ctx context.Context, s store.Store, threadID string, turns []store.Message, maxRowID int64, agent string) (string, bool, error) {
 	transcript := formatExtractableTurns(turns)
 	if strings.TrimSpace(transcript) == "" {
 		slog.InfoContext(ctx, "[Memory] empty extractable turns, marking watermark", "thread_id", threadID)
@@ -413,8 +413,7 @@ func prepareTurnBatchPrompt(ctx context.Context, s store.Store, threadID string,
 		}
 		return "", true, nil
 	}
-	slim := len(hindsightEnabled) > 0 && hindsightEnabled[0]
-	prompt, err := buildFactExtractionPromptForMode(ctx, s, threadID, transcript, slim, agent)
+	prompt, err := buildFactExtractionPrompt(ctx, s, threadID, transcript, agent)
 	if err != nil {
 		return "", false, err
 	}
@@ -422,7 +421,7 @@ func prepareTurnBatchPrompt(ctx context.Context, s store.Store, threadID string,
 }
 
 // loadExtractBatch reads the thread watermark and the next batch of unextracted turns.
-func loadExtractBatch(ctx context.Context, s store.Store, threadID, agent string, batchSize int, hindsightEnabled ...bool) (extractBatch, error) {
+func loadExtractBatch(ctx context.Context, s store.Store, threadID, agent string, batchSize int) (extractBatch, error) {
 	watermark, _, err := s.GetConversationFactWatermark(ctx, threadID, agent)
 	if err != nil {
 		return extractBatch{}, oops.In(errDomain).Wrapf(err, "failed to get conversation fact watermark")
@@ -444,7 +443,7 @@ func loadExtractBatch(ctx context.Context, s store.Store, threadID, agent string
 	if maxRowID <= watermark || maxRowID <= 0 {
 		return extractBatch{}, nil
 	}
-	prompt, skipped, err := prepareTurnBatchPrompt(ctx, s, threadID, turns, maxRowID, agent, hindsightEnabled...)
+	prompt, skipped, err := prepareTurnBatchPrompt(ctx, s, threadID, turns, maxRowID, agent)
 	if err != nil {
 		return extractBatch{}, err
 	}

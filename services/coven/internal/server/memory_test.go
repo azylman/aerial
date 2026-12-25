@@ -1092,13 +1092,13 @@ func (*multiBankHindsightStub) Stats(context.Context, string) (HindsightBankStat
 	return HindsightBankStats{}, nil
 }
 
-func TestToolHandler_HindsightMultiBankReadAndMatchEntities(t *testing.T) {
+func TestToolHandler_HindsightMultiBankRead(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	db := newTestDB(t)
 	s := store.NewSQLStore(db)
 	emb := testEmbedding(1.0)
-	// Legacy fact must NEVER leak into MatchEntities when Hindsight is enabled.
+	// Legacy fact must NEVER leak into Hindsight read tools when Hindsight is enabled.
 	_, err := s.InsertFact(ctx, "Stale legacy fact about deployments", emb, "aerial")
 	require.NoError(t, err)
 
@@ -1151,10 +1151,6 @@ func TestToolHandler_HindsightMultiBankReadAndMatchEntities(t *testing.T) {
 	explainOut, err := handler.MemoryExplain(ctx, MemoryExplainArgs{Query: "deploy rule"})
 	require.NoError(t, err)
 	assert.Equal(t, "Engineering deploy rule", explainOut.Fact.FactText)
-
-	matchOut, err := handler.MatchEntities(ctx, "what are our deployment rules for services today", nil)
-	require.NoError(t, err)
-	assert.Empty(t, matchOut.Entities)
 }
 
 type pagedBankStub struct {

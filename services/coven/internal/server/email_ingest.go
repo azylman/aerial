@@ -402,7 +402,7 @@ func fetchAndExtractEmailThread(
 	}, nil
 }
 
-func (d *CovenDreamer) runEmailIngestion(ctx restate.ObjectContext, stack string, attempt int) (bool, error) {
+func (d *CovenDreamer) runEmailIngestion(ctx restate.ObjectContext, stack string, attempt, dreamVersion int) (bool, error) {
 	if d == nil || d.worker == nil {
 		return false, nil
 	}
@@ -454,6 +454,9 @@ func (d *CovenDreamer) runEmailIngestion(ctx restate.ObjectContext, stack string
 		}
 
 		sourceThreadID := "email:" + cand.ThreadID
+		if dreamVersion < 5 {
+			d.replayLegacyFactPlanSteps(ctx, "email", extractRes.Facts)
+		}
 		d.upsertEmailEntities(ctx, stack, cand, sourceThreadID, extractRes.EntityUpdates, extractRes.Matched)
 
 		ingested[cand.ThreadID] = emailIngestedEntry{
@@ -464,6 +467,22 @@ func (d *CovenDreamer) runEmailIngestion(ctx restate.ObjectContext, stack string
 	}
 
 	return false, nil
+}
+
+// replayLegacyFactPlanSteps preserves journal compatibility for in-flight v0-v4 CovenDreamer
+// invocations that recorded plan-<source>-fact steps when Hindsight returned Admit=false.
+// It performs zero LLM, Ollama, or database work.
+func (d *CovenDreamer) replayLegacyFactPlanSteps(ctx restate.ObjectContext, sourceKind string, facts []ExtractedFactItem) {
+	if d.worker.store == nil || d.worker.ollama == nil {
+		return
+	}
+	planSpan := "coven.dreamer.plan_" + sourceKind + "_fact"
+	planStep := "plan-" + sourceKind + "-fact"
+	for range facts {
+		_, _ = restatekit.RunInSpan(ctx, planSpan, func(context.Context, restate.RunContext) (reconcilePlan, error) {
+			return reconcilePlan{Admit: false}, nil
+		}, restate.WithName(planStep))
+	}
 }
 
 func (d *CovenDreamer) upsertEmailEntities(ctx restate.ObjectContext, stack string, cand EmailCandidate, sourceThreadID string, updates []ExtractedEntityUpdate, matched []store.MatchedEntity) {

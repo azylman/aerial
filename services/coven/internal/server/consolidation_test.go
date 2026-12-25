@@ -93,8 +93,6 @@ type extractGuardErrorCase struct {
 	llmResp       string
 	llmErr        string
 	ollamaErr     string
-	facts         []string
-	wantFacts     []string
 }
 
 func extractGuardErrorCases() []extractGuardErrorCase {
@@ -113,7 +111,6 @@ func runExtractGuardErrorCase(t *testing.T, tc extractGuardErrorCase) {
 	db := newTestDB(t)
 	sqlStore := store.NewSQLStore(db)
 	seedTurns(t, db, adminTurn(thread, 10, "He likes matcha tea", "Understood"))
-	seedFacts(t, sqlStore, tc.facts, [][]float32{testEmbeddingAt(100, 1)})
 	if tc.indexerStatus != 0 {
 		sqlStore.SetIndexerClient(newIndexerServer(t, tc.indexerStatus, nil, nil))
 	}
@@ -135,7 +132,6 @@ func runExtractGuardErrorCase(t *testing.T, tc extractGuardErrorCase) {
 
 	err := runThreadExtract(t, sqlStore, client, llm, thread)
 	require.Error(t, err, "Extract()")
-	assert.Equal(t, tc.wantFacts, factRows(t, db), "facts")
 	assert.Equal(t, "0", watermarkRow(t, db, thread), "watermark")
 }
 
@@ -154,13 +150,9 @@ type extractContextCase struct {
 	turns         []testTurn
 	watermark     int64
 	summary       string
-	facts         []string
 	indexerStatus int
-	retrieved     []string
 	toolCalls     []string
-	llmResp       string
 	wantPrompt    []string
-	wantFacts     []string
 	wantWatermark string
 }
 
@@ -190,23 +182,6 @@ func extractContextCases() []extractContextCase {
 			},
 			wantWatermark: "10",
 		},
-		{
-			name:          "TrajectoryToolCallsInjectedWithoutLegacyRetrievedFacts",
-			turns:         newTurn,
-			indexerStatus: http.StatusOK,
-			retrieved:     []string{"- [id:42] User likes matcha"},
-			toolCalls:     []string{`memory_search("matcha")`},
-			wantPrompt:    []string{"TOOL CALLS IN TURN:\nmemory_search(\"matcha\")\n"},
-			wantWatermark: "10",
-		},
-		{
-			name:          "LegacyReinforcedIDsAndFactsIgnored",
-			turns:         newTurn,
-			facts:         []string{"User likes matcha"},
-			llmResp:       `{"facts":[{"fact_text":"Should be ignored"}],"reinforced_ids":[1,1,-1,0]}`,
-			wantFacts:     []string{"User likes matcha:1"},
-			wantWatermark: "10",
-		},
 	}
 }
 
@@ -231,7 +206,7 @@ func TestLoadExtractBatch_HindsightEnabledUsesSlimPrompt(t *testing.T) {
 	seedTurns(t, db, adminTurn("th-slim", 10, "Remember to run tests with race", "Noted"))
 	sqlStore.SetIndexerClient(newIndexerServer(t, http.StatusOK, []string{"- [id:42] Legacy fact"}, []string{`memory_search("tests")`}))
 
-	batch, err := loadExtractBatch(t.Context(), sqlStore, "th-slim", config.DefaultStack, 10, true)
+	batch, err := loadExtractBatch(t.Context(), sqlStore, "th-slim", config.DefaultStack, 10)
 	require.NoError(t, err)
 	require.True(t, batch.Ready)
 	assert.Contains(t, batch.Prompt, `"proactive_preferences"`)
@@ -241,13 +216,6 @@ func TestLoadExtractBatch_HindsightEnabledUsesSlimPrompt(t *testing.T) {
 	assert.NotContains(t, batch.Prompt, `"facts"`)
 	assert.NotContains(t, batch.Prompt, `"reinforced_ids"`)
 	assert.NotContains(t, batch.Prompt, `"entity_updates"`)
-
-	defaultBatch, err := loadExtractBatch(t.Context(), sqlStore, "th-slim", config.DefaultStack, 10, false)
-	require.NoError(t, err)
-	require.True(t, defaultBatch.Ready)
-	assert.Contains(t, defaultBatch.Prompt, `"proactive_preferences"`)
-	assert.NotContains(t, defaultBatch.Prompt, "RETRIEVED MEMORY IN TURN:")
-	assert.NotContains(t, defaultBatch.Prompt, `"facts"`)
 }
 
 func runExtractContextCase(t *testing.T, tc extractContextCase) {
@@ -262,9 +230,8 @@ func runExtractContextCase(t *testing.T, tc extractContextCase) {
 	if tc.summary != "" {
 		seedSession(t, db, config.DefaultStack, thread, tc.summary)
 	}
-	seedFacts(t, sqlStore, tc.facts, [][]float32{testEmbeddingAt(100, 1)})
 	if tc.indexerStatus != 0 {
-		sqlStore.SetIndexerClient(newIndexerServer(t, tc.indexerStatus, tc.retrieved, tc.toolCalls))
+		sqlStore.SetIndexerClient(newIndexerServer(t, tc.indexerStatus, nil, tc.toolCalls))
 	}
 
 	client := &sequenceOllamaClient{}
@@ -273,16 +240,12 @@ func runExtractContextCase(t *testing.T, tc extractContextCase) {
 	llm := func(c context.Context, prompt string) (string, error) {
 		capturedPrompt = prompt
 		llmSpanID = trace.SpanContextFromContext(c).SpanID()
-		if tc.llmResp != "" {
-			return tc.llmResp, nil
-		}
-		return `{"facts":[{"fact_text":"Bob likes matcha tea in the afternoon"}]}`, nil
+		return `{"proactive_preferences":[],"procedural_candidates":[]}`, nil
 	}
 
 	err := runThreadExtract(t, sqlStore, client, llm, thread)
 	require.NoError(t, err, "Extract()")
 	assertExtractPrompt(t, tc, capturedPrompt, llmSpanID)
-	assert.Equal(t, tc.wantFacts, factRows(t, db), "facts")
 	assert.Equal(t, tc.wantWatermark, watermarkRow(t, db, thread), "watermark")
 }
 

@@ -1176,8 +1176,7 @@ func dispatchHindsightMemoryStoreRetain(ctx context.Context, worker *Worker, fac
 }
 
 // SlimFactExtractionPrompt instructs CovenThread to extract only proactive_preferences and
-// procedural_candidates when hindsight.enabled is true (durable facts and entities are owned by
-// Hindsight and CovenRelationships).
+// procedural_candidates (durable facts and entities are owned by Hindsight and CovenRelationships).
 const SlimFactExtractionPrompt = `Analyze the following conversation transcript and extract any durable behavioral/proactive preferences and reusable procedural skills or friction guardrails.
 
 Requirements:
@@ -1218,7 +1217,7 @@ Requirements:
 6. Do NOT include prose, explanations, or markdown text formatting outside the JSON object.
 `
 
-func buildFactExtractionPromptForMode(ctx context.Context, s store.Store, threadID, transcript string, _ bool, agent ...string) (string, error) {
+func buildFactExtractionPrompt(ctx context.Context, s store.Store, threadID, transcript string, agent ...string) (string, error) {
 	priorSummary, priorTurns, ctxErr := s.GetThreadContextBeforeWatermark(ctx, threadID, 2, agent...)
 	if ctxErr != nil {
 		return "", oops.In(errDomain).Wrapf(ctxErr, "failed to get thread context before watermark")

@@ -442,7 +442,7 @@ func (c *CovenThread) Extract(ctx restate.ObjectContext, req ExtractJobRequest) 
 			if c.worker == nil || c.worker.store == nil {
 				return extractBatch{}, restate.ToTerminalError(oops.In(errDomain).New("coven worker is nil"), restate.WithErrorCode(http.StatusBadRequest))
 			}
-			b, err := loadExtractBatch(rc, c.worker.store, threadID, agent, batchSize, true)
+			b, err := loadExtractBatch(rc, c.worker.store, threadID, agent, batchSize)
 			return b, classifyExtractError(err)
 		}, restate.WithName("load-extract-batch"))
 		if err != nil {
@@ -574,6 +574,8 @@ func skipRejectedBatch(ctx context.Context, s store.Store, threadID, agent strin
 
 // applyBatch writes one validated slimmed extraction answer, one side effect per step:
 // each proactive preference push, each procedural candidate, and finally the watermark.
+// ExtractJobRequest carries no version field; pre-slim CovenThread invocations were drained
+// prior to removing the legacy steps, so no unconditional no-op shims are emitted here.
 func (c *CovenThread) applyBatch(ctx restate.ObjectContext, threadID, agent string, maxRowID int64, payload ExtractedFactsPayload) error {
 	s := c.worker.store
 	if c.worker.haroURL != "" {
@@ -806,7 +808,7 @@ func (d *CovenDreamer) runV2DreamPasses(ctx restate.ObjectContext, stack string,
 
 func (d *CovenDreamer) runDreamIngestion(ctx restate.ObjectContext, stack string, req DreamRequest, attemptState dreamAttemptState, nextAttemptState *dreamAttemptState) {
 	if req.IngestEmails {
-		emailRateLimited, emailErr := d.runEmailIngestion(ctx, stack, attemptState.EmailRLAttempt)
+		emailRateLimited, emailErr := d.runEmailIngestion(ctx, stack, attemptState.EmailRLAttempt, req.Version)
 		if emailErr != nil {
 			log.Printf("[coven-dreamer] ERROR: email ingestion failed for stack %s: %v", stack, emailErr)
 		}
@@ -815,7 +817,7 @@ func (d *CovenDreamer) runDreamIngestion(ctx restate.ObjectContext, stack string
 		}
 	}
 	if req.IngestCalendar {
-		calRateLimited, calErr := d.runCalendarIngestion(ctx, stack, attemptState.CalendarRLAttempt)
+		calRateLimited, calErr := d.runCalendarIngestion(ctx, stack, attemptState.CalendarRLAttempt, req.Version)
 		if calErr != nil {
 			log.Printf("[coven-dreamer] ERROR: calendar ingestion failed for stack %s: %v", stack, calErr)
 		}
