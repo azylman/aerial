@@ -1,0 +1,25 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+patches:
+  - target:
+      kind: Deployment
+      labelSelector: aerial.dev/userns=true
+    patch: |-
+      - op: add
+        path: /spec/template/spec/hostUsers
+        value: false
+  - target:
+      kind: RestateDeployment
+      labelSelector: aerial.dev/userns=true
+    patch: |-
+      - op: add
+        path: /spec/template/spec/hostUsers
+        value: false
+  - target:
+      kind: StatefulSet
+      labelSelector: aerial.dev/userns=true
+    patch: |-
+      - op: add
+        path: /spec/template/spec/hostUsers
+        value: false

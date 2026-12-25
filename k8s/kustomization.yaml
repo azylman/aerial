@@ -14,6 +14,8 @@ resources:
 components:
   - components/otel-tracing
   - components/git-sync-mounts
+  - components/hardened-pod
+  - components/userns-pod
 
 generatorOptions:
   disableNameSuffixHash: true
