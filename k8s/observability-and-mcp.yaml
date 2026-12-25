@@ -403,7 +403,7 @@ spec:
             - mountPath: /redact
               name: redact-values
       containers:
-        - image: cr.fluentbit.io/fluent/fluent-bit:3.2.10
+        - image: cr.fluentbit.io/fluent/fluent-bit:5.2.2
           name: fluent-bit
           resources:
             limits:
