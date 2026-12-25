@@ -229,6 +229,8 @@ func TestK8sManifests(t *testing.T) {
 	t.Run("bootstrap_manifest_hygiene", testBootstrapManifestHygiene)
 
 	t.Run("hindsight_helmrelease_and_netpols", testHindsightHelmReleaseAndNetpols)
+
+	t.Run("flux_operator_and_instance", testFluxOperatorAndInstance)
 }
 
 type k8sResourceKey struct {
