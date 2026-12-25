@@ -20,7 +20,6 @@ import (
 
 	"github.com/samber/oops"
 	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/services/eri/pkg/config"
@@ -36,10 +35,6 @@ const (
 	hindsightStatusClientError = "client_error"
 	hindsightStatusServerError = "server_error"
 	hindsightStatusTimeout     = "timeout"
-
-	covenShadowStatusOK      = "ok"
-	covenShadowStatusFailed  = "failed"
-	covenShadowStatusUnknown = "unknown"
 )
 
 type covenEntityMatchRequest struct {
@@ -63,12 +58,6 @@ type covenMatchResult struct {
 	MemoryCount    int
 	MemoryContext  string
 	MatchedAliases map[string]string
-}
-
-type covenShadowSummary struct {
-	status      string
-	entities    int
-	memoryCount int
 }
 
 type hindsightRecallRequest struct {
@@ -473,66 +462,6 @@ func (te *turnExecution) slogLogger() *slog.Logger {
 	return slog.Default()
 }
 
-func (te *turnExecution) shadowHindsightRecall(sc trace.SpanContext, cfg config.HindsightConfig, bankID, query string, covenSummary covenShadowSummary) {
-	if te == nil || te.pool == nil {
-		return
-	}
-	timeout := cfg.GetTimeout()
-	recallTypes := cfg.GetRecallTypes()
-	maxTokens := cfg.GetMaxTokens()
-	minScore := cfg.MinScore
-	shadowParent := te.poolCtx()
-	logCtx := shadowParent
-	if sc.IsValid() {
-		logCtx = trace.ContextWithSpanContext(shadowParent, sc)
-	} else if te.turnSpan != nil {
-		logCtx = trace.ContextWithSpanContext(shadowParent, te.turnSpan.SpanContext())
-	}
-	client := te.pool.hindsightHTTPClient(timeout)
-	channelID := te.effectiveID
-	threadID := te.threadID
-
-	te.pool.wg.Go(func() {
-		reqCtx, cancel := context.WithTimeout(shadowParent, timeout)
-		defer cancel()
-
-		start := time.Now()
-		res, status, recallErr := fetchHindsightRecall(reqCtx, client, cfg.URL, bankID, query, recallTypes, maxTokens)
-		latency := time.Since(start)
-		metrics.RecordHindsightShadowRecall(status, latency)
-
-		kept, topScore := filterHindsightRecallResults(res.Results, minScore)
-		formatted := formatHindsightRecallContext(kept)
-
-		if covenSummary.status == "" {
-			covenSummary.status = covenShadowStatusUnknown
-		}
-
-		attrs := []any{
-			"bank_id", bankID,
-			"channel_id", channelID,
-			"thread_id", threadID,
-			"coven_status", covenSummary.status,
-			"hindsight_raw_count", len(res.Results),
-			"hindsight_count", len(kept),
-			"hindsight_top_score", topScore,
-			"hindsight_chars", len(formatted),
-			"latency_ms", latency.Milliseconds(),
-			"status", status,
-		}
-		if covenSummary.status == covenShadowStatusOK {
-			attrs = append(attrs,
-				"coven_entities", covenSummary.entities,
-				"coven_memory_count", covenSummary.memoryCount,
-			)
-		}
-		if recallErr != nil {
-			attrs = append(attrs, "error", recallErr)
-		}
-		te.slogLogger().InfoContext(logCtx, "hindsight shadow recall completed", attrs...)
-	})
-}
-
 func fetchCovenRelationshipContext(ctx context.Context, client *http.Client, covenURL, text string, memoryQueryText *string, includeMemory bool, excludeEntities []string) (covenMatchResult, error) {
 	payload, err := json.Marshal(covenEntityMatchRequest{
 		Text:            text,
@@ -639,7 +568,6 @@ func (te *turnExecution) resolveRelationshipPromptContext(ctx context.Context) (
 	hindsightURL := strings.TrimSpace(cur.Hindsight.URL)
 	bankID := cur.Hindsight.ResolveBankID(te.effectiveID, te.threadID)
 	liveHindsight := cur.Hindsight.LiveRecall && hindsightURL != "" && bankID != ""
-	shadowHindsight := !cur.Hindsight.LiveRecall && cur.Hindsight.ShadowRecall && hindsightURL != "" && bankID != ""
 	sess := te.pool.getDiscordSession()
 	botUserID := ResolveBotUserID(sess)
 	botNames := ResolveBotAliases(sess, cur.BotID, te.pool.cfg.AgentName)
@@ -653,11 +581,6 @@ func (te *turnExecution) resolveRelationshipPromptContext(ctx context.Context) (
 		span.RecordError(err)
 		span.SetStatus(codes.Error, err.Error())
 		span.End()
-		if shadowHindsight {
-			if query := normalizeHindsightRecallQuery(te.burst, nil, botUserID, botNames); query != "" {
-				te.shadowHindsightRecall(trace.SpanContextFromContext(ctx), cur.Hindsight, bankID, query, covenShadowSummary{status: covenShadowStatusFailed}) //nolint:contextcheck,nolintlint // shadow recall derives from poolCtx so live turn cancellation never aborts it.
-			}
-		}
 		return covenMatchResult{}, err
 	}
 	span.SetAttributes(
@@ -668,10 +591,6 @@ func (te *turnExecution) resolveRelationshipPromptContext(ctx context.Context) (
 
 	if liveHindsight {
 		res.MemoryContext, res.MemoryCount = te.runLiveHindsightRecall(ctx, cur.Hindsight, bankID, normalizeHindsightRecallQuery(te.burst, res.MatchedAliases, botUserID, botNames))
-	} else if shadowHindsight {
-		if query := normalizeHindsightRecallQuery(te.burst, res.MatchedAliases, botUserID, botNames); query != "" {
-			te.shadowHindsightRecall(trace.SpanContextFromContext(ctx), cur.Hindsight, bankID, query, covenShadowSummary{status: covenShadowStatusOK, entities: res.Entities, memoryCount: res.MemoryCount}) //nolint:contextcheck,nolintlint // shadow recall derives from poolCtx so live turn cancellation never aborts it.
-		}
 	}
 
 	if res.Context != "" {
