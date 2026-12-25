@@ -658,3 +658,35 @@ func TestToolHandler_ArmScheduleTick(t *testing.T) {
 		})
 	}
 }
+
+func TestToolHandler_ScheduleRecurring_DeduplicatesActiveSchedule(t *testing.T) {
+	t.Parallel()
+	h, db := newMemoryToolHandler(t)
+	ctx := t.Context()
+
+	first, err := h.ScheduleRecurring(ctx, ScheduleRecurringArgs{
+		ChannelID:      "1580281139179032756",
+		CronExpression: "*/30 7-22 * * *",
+		TitlePrefix:    "Inbox Heartbeat",
+		Prompt:         "Check primary@example.com",
+		Silent:         true,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "Recurring schedule created successfully.", first.Message)
+
+	second, err := h.ScheduleRecurring(ctx, ScheduleRecurringArgs{
+		ChannelID:      "1580281139179032756",
+		CronExpression: "*/30 7-22 * * *",
+		TitlePrefix:    "Inbox Heartbeat",
+		Prompt:         "Check generic inbox",
+		Silent:         true,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, first.ScheduleID, second.ScheduleID)
+	assert.Equal(t, "Matching recurring schedule already exists.", second.Message)
+
+	rows, err := store.ListCronSchedules(ctx, db, "1580281139179032756")
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "Check primary@example.com", rows[0].Prompt)
+}

@@ -246,14 +246,19 @@ func handleScheduleRecurring(ctx context.Context, database *sql.DB, defaultTZ st
 		Prompt: args.Prompt, Timezone: args.Timezone, NextRunAt: nextRun, Enabled: true, Silent: args.Silent,
 		CreatedAt: now, Effort: args.Effort, Agent: model.NormalizeAgent(args.Agent),
 	}
-	if err := store.InsertCronSchedule(ctx, database, sched); err != nil {
+	row, created, err := store.InsertOrGetCronSchedule(ctx, database, sched)
+	if err != nil {
 		return ScheduleRecurringOutput{}, oops.In(errDomain).Wrapf(err, "failed to persist recurring schedule")
+	}
+	msg := "Recurring schedule created successfully."
+	if !created {
+		msg = "Matching recurring schedule already exists."
 	}
 
 	return ScheduleRecurringOutput{
-		Status: model.StatusSuccess, ScheduleID: id, CronExpression: args.CronExpression,
-		NextRunAt: nextRun.Format(time.RFC3339), ChannelID: args.ChannelID, Effort: args.Effort,
-		Silent: args.Silent, Message: "Recurring schedule created successfully.", dueAt: nextRun,
+		Status: model.StatusSuccess, ScheduleID: row.ID, CronExpression: row.CronExpr,
+		NextRunAt: row.NextRunAt.Format(time.RFC3339), ChannelID: row.TargetID, Effort: row.Effort,
+		Silent: row.Silent, Message: msg, dueAt: row.NextRunAt,
 	}, nil
 }
 

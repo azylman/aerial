@@ -118,6 +118,98 @@ func InsertCronSchedule(ctx context.Context, database *sql.DB, c model.CronSched
 	return err
 }
 
+func cronDedupLockKey(c model.CronSchedule) string {
+	var b strings.Builder
+	writePart := func(s string) {
+		fmt.Fprintf(&b, "%d:%s|", len(s), s)
+	}
+	writePart("cron_dedup")
+	writePart(c.Agent)
+	writePart(c.TargetID)
+	writePart(c.CronExpr)
+	if c.TitlePrefix != "" {
+		writePart("title")
+		writePart(c.TitlePrefix)
+	} else {
+		writePart("prompt")
+		writePart(c.Prompt)
+	}
+	return b.String()
+}
+
+// InsertOrGetCronSchedule atomically inserts a new enabled cron schedule row or
+// returns the oldest existing enabled schedule matching the same logical
+// identity. When title_prefix is non-empty, identity is
+// (agent, target_id, cron_expr, title_prefix); otherwise it is
+// (agent, target_id, cron_expr, prompt) with an empty title_prefix.
+//
+// It returns (row, created, err) where created is true when c was inserted and
+// false when an existing matching active schedule was returned unchanged.
+func InsertOrGetCronSchedule(ctx context.Context, database *sql.DB, c model.CronSchedule) (model.CronSchedule, bool, error) {
+	ctx, err := normCtxAndDB(ctx, database)
+	if err != nil {
+		return model.CronSchedule{}, false, err
+	}
+	if c.CreatedAt.IsZero() {
+		c.CreatedAt = time.Now().UTC()
+	}
+	if c.Timezone == "" {
+		c.Timezone = config.DefaultTimezone
+	}
+	c.Agent = model.NormalizeAgent(c.Agent)
+	c.TargetID = strings.TrimSpace(c.TargetID)
+	c.TitlePrefix = strings.TrimSpace(c.TitlePrefix)
+	c.CronExpr = strings.TrimSpace(c.CronExpr)
+	c.Prompt = strings.TrimSpace(c.Prompt)
+	c.Effort = NormalizeScheduleEffort(c.Effort)
+	c.MaxConsecutiveFailures = defaultMaxConsecutiveFailures(c.MaxConsecutiveFailures)
+	watchStateArg, err := normalizeWatchStateArg(c.WatchState)
+	if err != nil {
+		return model.CronSchedule{}, false, err
+	}
+
+	tx, err := database.BeginTx(ctx, nil)
+	if err != nil {
+		return model.CronSchedule{}, false, oops.In(errDomain).Wrapf(err, "failed to begin cron schedule transaction")
+	}
+	defer func() {
+		if rbErr := tx.Rollback(); rbErr != nil && !errors.Is(rbErr, sql.ErrTxDone) {
+			log.Printf("[Scheduler DB] Warning rolling back cron schedule tx: %v", rbErr)
+		}
+	}()
+
+	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", cronDedupLockKey(c)); err != nil {
+		return model.CronSchedule{}, false, oops.In(errDomain).Wrapf(err, "failed to acquire cron schedule dedup lock")
+	}
+
+	var existingQuery string
+	var matchArg string
+	if c.TitlePrefix != "" {
+		existingQuery = `SELECT id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, COALESCE(NULLIF(effort, ''), 'medium'), silent, last_completed_at, watch_state, consecutive_failures, max_consecutive_failures FROM cron_schedules WHERE enabled = TRUE AND agent = $1 AND target_id = $2 AND cron_expr = $3 AND title_prefix = $4 ORDER BY created_at ASC, id ASC LIMIT 1`
+		matchArg = c.TitlePrefix
+	} else {
+		existingQuery = `SELECT id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, COALESCE(NULLIF(effort, ''), 'medium'), silent, last_completed_at, watch_state, consecutive_failures, max_consecutive_failures FROM cron_schedules WHERE enabled = TRUE AND agent = $1 AND target_id = $2 AND cron_expr = $3 AND title_prefix = '' AND prompt = $4 ORDER BY created_at ASC, id ASC LIMIT 1`
+		matchArg = c.Prompt
+	}
+
+	existing, err := scanCronSchedule(tx.QueryRowContext(ctx, existingQuery, c.Agent, c.TargetID, c.CronExpr, matchArg))
+	if err == nil {
+		return existing, false, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return model.CronSchedule{}, false, oops.In(errDomain).Wrapf(err, "failed to check existing cron schedule")
+	}
+
+	insertQuery := `INSERT INTO cron_schedules (id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, effort, silent, last_completed_at, watch_state, consecutive_failures, max_consecutive_failures) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`
+	if _, err = tx.ExecContext(ctx, insertQuery, c.ID, c.Agent, c.TargetID, c.TitlePrefix, c.CronExpr, c.Prompt, c.Timezone, c.NextRunAt, c.Enabled, c.CreatedAt, c.Effort, c.Silent, c.LastCompletedAt, watchStateArg, c.ConsecutiveFailures, c.MaxConsecutiveFailures); err != nil {
+		return model.CronSchedule{}, false, oops.In(errDomain).Wrapf(err, "failed to insert cron schedule")
+	}
+	if err = tx.Commit(); err != nil {
+		return model.CronSchedule{}, false, oops.In(errDomain).Wrapf(err, "failed to commit cron schedule transaction")
+	}
+	return c, true, nil
+}
+
 // InsertOneShotSchedule persists a new one-shot schedule row.
 func InsertOneShotSchedule(ctx context.Context, database *sql.DB, s model.OneShotSchedule) error {
 	ctx, err := normCtxAndDB(ctx, database)

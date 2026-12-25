@@ -12,6 +12,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/samber/oops"
@@ -439,6 +440,7 @@ type Client struct {
 	baseURL     string
 	saTokenPath string
 	httpClient  *http.Client
+	provisionMu sync.Mutex
 }
 
 // NewClient constructs a Haro client with explicit dependencies.
@@ -613,6 +615,8 @@ func (c *Client) ProvisionInboxHeartbeat(ctx context.Context, opts GoogleHeartbe
 	if !opts.EnableGmail && !opts.EnableCalendar {
 		return oops.In(errDomain).New("at least one of enable_gmail or enable_calendar must be true")
 	}
+	c.provisionMu.Lock()
+	defer c.provisionMu.Unlock()
 	env, err := c.fetchSchedules(ctx)
 	if err != nil {
 		return err
@@ -635,6 +639,8 @@ func (c *Client) ProvisionProactiveRoutines(ctx context.Context, opts RoutineSch
 	if channelID == "" {
 		return oops.In(errDomain).New("channel_id is required for proactive routines")
 	}
+	c.provisionMu.Lock()
+	defer c.provisionMu.Unlock()
 	env, err := c.fetchSchedules(ctx)
 	if err != nil {
 		return err
@@ -688,6 +694,8 @@ func (c *Client) SeedNewProactiveRoutines(
 	if channelID == "" {
 		return nil, oops.In(errDomain).New("channel_id is required for proactive routines")
 	}
+	c.provisionMu.Lock()
+	defer c.provisionMu.Unlock()
 	env, err := c.fetchSchedules(ctx)
 	if err != nil {
 		return nil, err
@@ -732,6 +740,8 @@ func (c *Client) ProvisionMorningBrief(ctx context.Context, opts MorningBriefOpt
 		return oops.In(errDomain).New("channel_id is required for morning brief")
 	}
 	prompt := BuildMorningBriefPrompt(opts)
+	c.provisionMu.Lock()
+	defer c.provisionMu.Unlock()
 	env, err := c.fetchSchedules(ctx)
 	if err != nil {
 		return err
@@ -782,6 +792,8 @@ func (c *Client) ProvisionHouseholdProjects(ctx context.Context, opts RoutineSch
 }
 
 func (c *Client) upsertHeartbeat(ctx context.Context, titlePrefix, cronExpr, channelID, timezone, prompt string) error {
+	c.provisionMu.Lock()
+	defer c.provisionMu.Unlock()
 	env, err := c.fetchSchedules(ctx)
 	if err != nil {
 		return err

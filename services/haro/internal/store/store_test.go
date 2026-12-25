@@ -3,8 +3,10 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -918,4 +920,190 @@ func TestSilentMode_RoundTrip(t *testing.T) {
 	updatedEV, err := GetEventTrigger(ctx, db, "ev-silent-1")
 	require.NoError(t, err)
 	assert.False(t, updatedEV.Silent)
+}
+
+func TestInsertOrGetCronSchedule(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	mk := func(id, target, title, expr, prompt string, enabled bool) model.CronSchedule {
+		return model.CronSchedule{ID: id, Agent: "aerial", TargetID: target, TitlePrefix: title, CronExpr: expr, Prompt: prompt, NextRunAt: now, Enabled: enabled, Effort: "low", Silent: true}
+	}
+	seedTitled := mk("c-first", "1580281139179032756", "Inbox Heartbeat", "*/30 7-22 * * *", "first prompt with email", true)
+	seedDisabled := mk("c-disabled", "1580281139179032756", "Inbox Heartbeat", "*/30 7-22 * * *", "disabled prompt", false)
+	seedAnon := mk("c-anon-1", "123", "", "0 9 * * *", "same prompt", true)
+	tests := []struct {
+		name        string
+		seed        *model.CronSchedule
+		input       model.CronSchedule
+		wantCreated bool
+		wantID      string
+		wantPrompt  string
+		wantCount   int
+	}{
+		{"inserts new schedule when table empty", nil, mk("c-new", "1580281139179032756", "Inbox Heartbeat", "*/30 7-22 * * *", "primary prompt", true), true, "c-new", "primary prompt", 1},
+		{"deduplicates active titled schedule with different prompt", &seedTitled, mk("c-second", " 1580281139179032756 ", " Inbox Heartbeat ", " */30 7-22 * * * ", "generic prompt without email", true), false, "c-first", "first prompt with email", 1},
+		{"allows same title with different cron expression", &seedTitled, mk("c-second", "1580281139179032756", "Inbox Heartbeat", "0 9 * * *", "second prompt", true), true, "c-second", "second prompt", 2},
+		{"disabled row does not block new enabled row", &seedDisabled, mk("c-enabled", "1580281139179032756", "Inbox Heartbeat", "*/30 7-22 * * *", "new enabled prompt", true), true, "c-enabled", "new enabled prompt", 2},
+		{"empty title deduplicates identical prompt", &seedAnon, mk("c-anon-2", "123", "", "0 9 * * *", "same prompt", true), false, "c-anon-1", "same prompt", 1},
+		{"empty title allows distinct prompt", &seedAnon, mk("c-anon-2", "123", "", "0 9 * * *", "different prompt", true), true, "c-anon-2", "different prompt", 2},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db := openStoreTestDB(t)
+			ctx := t.Context()
+			if tc.seed != nil {
+				mustInsertCron(ctx, t, db, *tc.seed)
+			}
+			got, created, err := InsertOrGetCronSchedule(ctx, db, tc.input)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantCreated, created)
+			assert.Equal(t, tc.wantID, got.ID)
+			assert.Equal(t, tc.wantPrompt, got.Prompt)
+			var count int
+			require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM cron_schedules`).Scan(&count))
+			assert.Equal(t, tc.wantCount, count)
+		})
+	}
+}
+
+func TestInsertOrGetCronSchedule_Errors(t *testing.T) {
+	t.Parallel()
+	_, _, err := InsertOrGetCronSchedule(t.Context(), nil, model.CronSchedule{ID: "c-1"})
+	require.ErrorContains(t, err, "database is nil")
+
+	db := openStoreTestDB(t)
+	_, _, err = InsertOrGetCronSchedule(t.Context(), db, model.CronSchedule{
+		ID:         "c-bad-json",
+		WatchState: []byte("{invalid"),
+	})
+	require.ErrorContains(t, err, "watch_state must be valid JSON")
+
+	// Duplicate primary key hits the INSERT error path inside the transaction.
+	mustInsertCron(t.Context(), t, db, model.CronSchedule{
+		ID:          "c-dup-pk",
+		Agent:       "aerial",
+		TargetID:    "123",
+		TitlePrefix: "First Title",
+		CronExpr:    "0 9 * * *",
+		Prompt:      "p1",
+		NextRunAt:   time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC),
+		Enabled:     true,
+	})
+	_, _, err = InsertOrGetCronSchedule(t.Context(), db, model.CronSchedule{
+		ID:          "c-dup-pk",
+		Agent:       "aerial",
+		TargetID:    "123",
+		TitlePrefix: "Different Title",
+		CronExpr:    "0 9 * * *",
+		Prompt:      "p2",
+		NextRunAt:   time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC),
+		Enabled:     true,
+	})
+	require.ErrorContains(t, err, "failed to insert cron schedule")
+
+	// Dropping the table on this isolated clone hits the SELECT error path.
+	_, err = db.ExecContext(t.Context(), `DROP TABLE cron_schedules`)
+	require.NoError(t, err)
+	_, _, err = InsertOrGetCronSchedule(t.Context(), db, model.CronSchedule{
+		ID:          "c-no-table",
+		Agent:       "aerial",
+		TargetID:    "123",
+		TitlePrefix: "Any",
+		CronExpr:    "0 9 * * *",
+		Prompt:      "p",
+		NextRunAt:   time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC),
+		Enabled:     true,
+	})
+	require.ErrorContains(t, err, "failed to check existing cron schedule")
+
+	require.NoError(t, db.Close())
+	_, _, err = InsertOrGetCronSchedule(t.Context(), db, model.CronSchedule{ID: "c-closed"})
+	require.ErrorContains(t, err, "database is closed")
+}
+
+func TestInsertOrGetCronSchedule_Concurrent(t *testing.T) {
+	t.Parallel()
+	db := openStoreTestDB(t)
+	ctx := t.Context()
+	now := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+
+	const workers = 12
+	type result struct {
+		id      string
+		created bool
+		err     error
+	}
+	results := make([]result, workers)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range workers {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			<-start
+			row, created, err := InsertOrGetCronSchedule(ctx, db, model.CronSchedule{
+				ID:          fmt.Sprintf("c-race-%d", idx),
+				Agent:       "aerial",
+				TargetID:    "1580281139179032756",
+				TitlePrefix: "Inbox Heartbeat",
+				CronExpr:    "*/30 7-22 * * *",
+				Prompt:      fmt.Sprintf("prompt variant %d", idx),
+				Timezone:    "America/Los_Angeles",
+				NextRunAt:   now,
+				Enabled:     true,
+				Effort:      "low",
+				Silent:      true,
+			})
+			results[idx] = result{id: row.ID, created: created, err: err}
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+
+	var createdCount int
+	var firstID string
+	for _, res := range results {
+		require.NoError(t, res.err)
+		if res.created {
+			createdCount++
+		}
+		if firstID == "" {
+			firstID = res.id
+		} else {
+			assert.Equal(t, firstID, res.id)
+		}
+	}
+	assert.Equal(t, 1, createdCount)
+
+	var count int
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM cron_schedules`).Scan(&count))
+	assert.Equal(t, 1, count)
+}
+
+func TestUpdateEventTriggerAndWatchState_Errors(t *testing.T) {
+	t.Parallel()
+	db := openStoreTestDB(t)
+	ctx := t.Context()
+
+	require.ErrorContains(t, UpdateEventTrigger(ctx, nil, model.EventTrigger{ID: "ev-1"}), "database is nil")
+	require.ErrorContains(t, UpdateEventTrigger(ctx, db, model.EventTrigger{ID: "  "}), "id cannot be empty")
+	require.ErrorContains(t, UpdateEventTrigger(ctx, db, model.EventTrigger{
+		ID:         "ev-bad",
+		ChannelID:  "123",
+		Source:     "flux",
+		Target:     "t",
+		EventType:  "ev",
+		WatchState: []byte("{bad"),
+	}), "watch_state must be valid JSON")
+	require.ErrorIs(t, UpdateEventTrigger(ctx, db, model.EventTrigger{
+		ID:        "ev-missing",
+		ChannelID: "123",
+		Source:    "flux",
+		Target:    "t",
+		EventType: "ev",
+		Effort:    "invalid",
+	}), sql.ErrNoRows)
+	require.ErrorContains(t, UpdateEventWatchState(ctx, db, "ev-1", []byte("{bad")), "watch_state must be valid JSON")
 }

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -1219,4 +1220,132 @@ func TestSeedNewProactiveRoutines_UpsertError(t *testing.T) {
 	}, nil)
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "status 500")
+}
+
+func TestProvisionRoutines_ConcurrentSerialization(t *testing.T) {
+	t.Parallel()
+
+	var (
+		inFlight    atomic.Int32
+		maxInFlight atomic.Int32
+		mu          sync.Mutex
+		existing    []scheduleSummary
+		created     = make(map[string]int)
+		updated     = make(map[string]int)
+	)
+
+	trackEnter := func() func() {
+		cur := inFlight.Add(1)
+		for {
+			prev := maxInFlight.Load()
+			if cur <= prev || maxInFlight.CompareAndSwap(prev, cur) {
+				break
+			}
+		}
+		return func() {
+			inFlight.Add(-1)
+		}
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		done := trackEnter()
+		defer done()
+
+		mu.Lock()
+		defer mu.Unlock()
+
+		if r.Method == http.MethodGet && r.URL.Path == "/schedules" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"crons": existing})
+			return
+		}
+		var req struct {
+			Params struct {
+				Name      string         `json:"name"`
+				Arguments map[string]any `json:"arguments"`
+			} `json:"params"`
+		}
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+		title, _ := req.Params.Arguments["title_prefix"].(string)
+		switch req.Params.Name {
+		case "schedule_recurring":
+			created[title]++
+			existing = append(existing, scheduleSummary{
+				ID:          "id-" + title,
+				TitlePrefix: title,
+				Silent:      true,
+			})
+		case "update_cron_schedule":
+			updated[title]++
+		}
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"ok"}]}}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	client := NewClient(srv.URL, writeSAToken(t, "sa-tok"), srv.Client())
+	const channelID = "123456789012345678"
+	const tz = "America/Los_Angeles"
+
+	start := make(chan struct{})
+	errCh := make(chan error, 6)
+	var wg sync.WaitGroup
+
+	launch := func(fn func() error) {
+		wg.Go(func() {
+			<-start
+			errCh <- fn()
+		})
+	}
+
+	for range 2 {
+		launch(func() error {
+			return client.ProvisionInboxHeartbeat(t.Context(), GoogleHeartbeatOptions{
+				ChannelID:      channelID,
+				Timezone:       tz,
+				PrimaryEmail:   "user@example.com",
+				EnableGmail:    true,
+				EnableCalendar: true,
+			})
+		})
+		launch(func() error {
+			return client.ProvisionProactiveRoutines(t.Context(), RoutineScheduleOptions{
+				ChannelID: channelID,
+				Timezone:  tz,
+			})
+		})
+		launch(func() error {
+			_, err := client.SeedNewProactiveRoutines(t.Context(), RoutineScheduleOptions{
+				ChannelID: channelID,
+				Timezone:  tz,
+			}, nil)
+			return err
+		})
+	}
+
+	close(start)
+	wg.Wait()
+	close(errCh)
+
+	for err := range errCh {
+		require.NoError(t, err)
+	}
+
+	assert.Equal(t, int32(1), maxInFlight.Load(), "check-then-act provisioning requests must not overlap")
+
+	mu.Lock()
+	defer mu.Unlock()
+	expectedTitles := []string{
+		inboxHeartbeatTitlePrefix,
+		tripPrepTitlePrefix,
+		workFollowThroughTitlePrefix,
+		moneyRenewalsTitlePrefix,
+		deliveryTrackingTitlePrefix,
+		mixUpsTitlePrefix,
+		lovedOnesOccasionsTitlePrefix,
+		householdProjectsTitlePrefix,
+	}
+	assert.Len(t, existing, len(expectedTitles))
+	for _, title := range expectedTitles {
+		assert.Equal(t, 1, created[title], "expected exactly one schedule_recurring for %q", title)
+	}
+	assert.NotEmpty(t, updated)
 }
