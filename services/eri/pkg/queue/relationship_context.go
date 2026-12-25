@@ -64,6 +64,7 @@ type hindsightRecallRequest struct {
 	Query     string   `json:"query"`
 	Types     []string `json:"types,omitempty"`
 	MaxTokens int      `json:"max_tokens,omitempty"`
+	Budget    string   `json:"budget,omitempty"`
 }
 
 type hindsightRecallScores struct {
@@ -415,11 +416,12 @@ func classifyHindsightErrorStatus(ctx context.Context, err error) string {
 	return hindsightStatusServerError
 }
 
-func fetchHindsightRecall(ctx context.Context, client *http.Client, hindsightURL, bankID, query string, recallTypes []string, maxTokens int) (hindsightRecallResponse, string, error) {
+func fetchHindsightRecall(ctx context.Context, client *http.Client, hindsightURL, bankID, query string, recallTypes []string, maxTokens int, budget string) (hindsightRecallResponse, string, error) {
 	payload, err := json.Marshal(hindsightRecallRequest{
 		Query:     query,
 		Types:     recallTypes,
 		MaxTokens: maxTokens,
+		Budget:    budget,
 	})
 	if err != nil {
 		return hindsightRecallResponse{}, hindsightStatusClientError, oops.In(errDomain).Wrapf(err, "marshal hindsight recall request")
@@ -514,7 +516,7 @@ func (te *turnExecution) runLiveHindsightRecall(ctx context.Context, cfg config.
 	defer hsCancel()
 
 	start := time.Now()
-	hsRes, status, recallErr := fetchHindsightRecall(hsCtx, te.pool.hindsightHTTPClient(timeout), strings.TrimSpace(cfg.URL), bankID, query, cfg.GetRecallTypes(), cfg.GetMaxTokens())
+	hsRes, status, recallErr := fetchHindsightRecall(hsCtx, te.pool.hindsightHTTPClient(timeout), strings.TrimSpace(cfg.URL), bankID, query, cfg.GetRecallTypes(), cfg.GetMaxTokens(), cfg.GetBudget())
 	latency := time.Since(start)
 	metrics.RecordHindsightLiveRecall(status, latency)
 	if recallErr != nil {
