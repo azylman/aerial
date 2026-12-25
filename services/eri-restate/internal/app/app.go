@@ -525,6 +525,66 @@ func startUsagePoller(ctx context.Context, cur *config.ConfigData, ephemeralHome
 	startUsagePollerWithSync(ctx, cur, ephemeralHome, discordHome, envVars, nil)
 }
 
+const defaultClaudeOAuthTokenPath = "/local/auth/CLAUDE_CODE_OAUTH_TOKEN"
+
+var claudeOAuthTokenPath = defaultClaudeOAuthTokenPath
+
+// readClaudeOAuthToken returns the trimmed credential from tokenPath when the
+// file exists and is non-empty, falling back to getenv("CLAUDE_CODE_OAUTH_TOKEN").
+func readClaudeOAuthToken(tokenPath string, getenv func(string) string) string {
+	if p := strings.TrimSpace(tokenPath); p != "" {
+		if data, err := os.ReadFile(p); err == nil {
+			if tok := strings.TrimSpace(string(data)); tok != "" {
+				return tok
+			}
+		}
+	}
+	if getenv != nil {
+		return strings.TrimSpace(getenv("CLAUDE_CODE_OAUTH_TOKEN"))
+	}
+	return ""
+}
+
+func isClaudeUsageForbiddenErr(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "returned HTTP 403")
+}
+
+// newClaudeUsagePollRunner wraps the Claude usage runner so each poll runs the
+// pre-poll credential sync hook, re-reads CLAUDE_CODE_OAUTH_TOKEN from disk
+// (with env fallback), and suppresses repeated warning logs on HTTP 403 (which
+// is expected for user:inference-scoped `claude setup-token` credentials).
+func newClaudeUsagePollRunner(
+	claudeCredsPath string,
+	tokenPath string,
+	getenv func(string) string,
+	syncClaudeCreds func(),
+	runnerFactory func(credsFilePath, envToken string) metrics.UsageRunnerFunc,
+) metrics.UsageRunnerFunc {
+	var forbiddenLogged atomic.Bool
+	return func(pollCtx context.Context) ([]byte, error) {
+		if syncClaudeCreds != nil {
+			syncClaudeCreds()
+		}
+		envToken := readClaudeOAuthToken(tokenPath, getenv)
+		inner := runnerFactory(claudeCredsPath, envToken)
+		if inner == nil {
+			return nil, nil
+		}
+		out, err := inner(pollCtx)
+		if err != nil {
+			if isClaudeUsageForbiddenErr(err) {
+				if !forbiddenLogged.Swap(true) {
+					log.Printf("[UsagePoller] Claude usage endpoint returned HTTP 403 (expected for user:inference-scoped setup tokens); suppressing repeated warnings until next success")
+				}
+				return nil, nil
+			}
+			return nil, err
+		}
+		forbiddenLogged.Store(false)
+		return out, nil
+	}
+}
+
 func startUsagePollerWithSync(ctx context.Context, cur *config.ConfigData, ephemeralHome, discordHome string, envVars []string, syncClaudeCreds func()) {
 	if cur == nil {
 		return
@@ -537,15 +597,22 @@ func startUsagePollerWithSync(ctx context.Context, cur *config.ConfigData, ephem
 		if strings.TrimSpace(cur.DataDir) != "" {
 			claudeCredsPath = filepath.Join(cur.DataDir, "claude", ".credentials.json")
 		}
-		baseRunner := metrics.DefaultClaudeUsageRunner(claudeCredsPath, os.Getenv("CLAUDE_CODE_OAUTH_TOKEN"), false)
-		if baseRunner != nil && syncClaudeCreds != nil {
-			inner := baseRunner
-			baseRunner = func(pollCtx context.Context) ([]byte, error) {
-				syncClaudeCreds()
-				return inner(pollCtx)
+		baseRunner := newClaudeUsagePollRunner(
+			claudeCredsPath,
+			claudeOAuthTokenPath,
+			os.Getenv,
+			syncClaudeCreds,
+			func(credsFilePath, envToken string) metrics.UsageRunnerFunc {
+				return metrics.DefaultClaudeUsageRunner(credsFilePath, envToken, false)
+			},
+		)
+		recordFn := func(raw []byte) error {
+			if len(raw) == 0 {
+				return nil
 			}
+			return metrics.RecordClaudeUsageJSON(raw)
 		}
-		startUsagePollerFn(ctx, 10*time.Minute, baseRunner, metrics.RecordClaudeUsageJSON)
+		startUsagePollerFn(ctx, 10*time.Minute, baseRunner, recordFn)
 	case config.EngineCodex:
 		startUsagePollerFn(ctx, 10*time.Minute, metrics.DefaultCodexUsageRunner(filepath.Join(env.ResolveCodexAuthDir(cur.DataDir, discordHome), "auth.json"), false), metrics.RecordCodexUsageJSON)
 	case config.EngineMuse:
@@ -1200,7 +1267,7 @@ func newConfiguredProvisioner(appCfg *config.Config, mcpRoutes *env.MCPProxyRout
 	if err != nil || p == nil {
 		return nil, err
 	}
-	p.WithMCPProxy(mcpRoutes).WithApprovalsURL(eriURL).WithClaudeAuthJSON(os.Getenv("CLAUDE_CODE_OAUTH_TOKEN"))
+	p.WithMCPProxy(mcpRoutes).WithApprovalsURL(eriURL).WithClaudeAuthJSON(readClaudeOAuthToken(claudeOAuthTokenPath, os.Getenv))
 	return p, nil
 }
 
