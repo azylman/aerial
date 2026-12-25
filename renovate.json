@@ -9,7 +9,6 @@
     "at any time"
   ],
   "minimumReleaseAge": "5 days",
-  "minimumReleaseAgeBehaviour": "timestamp-optional",
   "prHourlyLimit": 0,
   "prConcurrentLimit": 10,
   "vulnerabilityAlerts": {
@@ -75,6 +74,18 @@
     ]
   },
   "packageRules": [
+    {
+      "description": "Registries without release timestamps (e.g. cr.fluentbit.io) would stall under timestamp-required; raise these but require manual merge since no soak can be verified",
+      "matchManagers": [
+        "kubernetes",
+        "dockerfile"
+      ],
+      "matchDatasources": [
+        "docker"
+      ],
+      "minimumReleaseAgeBehaviour": "timestamp-optional",
+      "automerge": false
+    },
     {
       "description": "Ignore internal Go module paths",
       "matchManagers": [
