@@ -2,14 +2,13 @@ package server
 
 import (
 	"context"
-	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 
 	"github.com/samber/oops"
 
-	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/services/coven/internal/store"
 )
 
@@ -21,20 +20,6 @@ type reconcileOps struct {
 	delete       func(ctx context.Context, id int64) error
 	allowDelete  bool
 	recordMetric bool
-}
-
-func factReconcileOps(s store.Store, agent, sourceThreadID string) reconcileOps {
-	return reconcileOps{
-		findNearest: s.FindNearestScoredFacts,
-		insert: func(ctx context.Context, factText string, emb []float32) error {
-			return insertCandidateFact(ctx, s, factText, emb, agent, sourceThreadID)
-		},
-		update:       s.UpdateFact,
-		reinforce:    s.ReinforceFact,
-		delete:       s.DeleteFact,
-		allowDelete:  true,
-		recordMetric: true,
-	}
 }
 
 func entityFactReconcileOps(s store.Store, ef store.EntityFactUpsertInput, untrusted bool) reconcileOps {
@@ -126,90 +111,12 @@ func applyReconcileDecisionWithOps(ctx context.Context, ops reconcileOps, item E
 	}
 }
 
-type factConnProvider interface {
-	Conn(ctx context.Context) (*sql.Conn, error)
-	DB() store.DBTX
-	WithPinnedConn(conn *sql.Conn) store.Store
-}
-
-func rollbackConn(ctx context.Context, conn *sql.Conn) {
-	if _, err := conn.ExecContext(context.WithoutCancel(ctx), "ROLLBACK"); err != nil && !errors.Is(err, sql.ErrTxDone) {
-		slog.DebugContext(ctx, "failed to rollback fact write transaction", "error", err)
-	}
-}
-
-func runFactWriteTx(ctx context.Context, conn *sql.Conn, shouldClose bool, txStore store.Store, fn func(context.Context, store.Store) error) error {
-	if shouldClose {
-		defer httpkit.CloseWarn(conn, "fact write transaction connection")
-	}
-	if _, err := conn.ExecContext(ctx, "BEGIN"); err != nil {
-		return oops.In(errDomain).Wrapf(err, "coven tx: begin fact write")
-	}
-	committed := false
-	defer func() {
-		if !committed {
-			rollbackConn(ctx, conn)
-		}
-	}()
-	if err := fn(ctx, txStore); err != nil {
-		return err
-	}
-	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
-		return oops.In(errDomain).Wrapf(err, "coven tx: commit fact write")
-	}
-	committed = true
-	return nil
-}
-
-// withFactWriteTx runs fn in one short transaction on a pinned connection so a multi-row fact
-// write (consolidation: insert merged facts, delete sources) commits or rolls back as a unit.
-// It takes no global lock: per-thread extraction is serialized by the CovenThread Virtual Object,
-// and cross-thread writes rely on Postgres row locks (UPDATE/DELETE lock only their rows).
-// Stores without a pinnable connection run fn directly.
-func withFactWriteTx(ctx context.Context, s store.Store, fn func(ctx context.Context, txStore store.Store) error) error {
-	cp, ok := s.(factConnProvider)
-	if !ok {
-		return fn(ctx, s)
-	}
-	conn, err := cp.Conn(ctx)
-	if errors.Is(err, store.ErrNoPinnedConn) {
-		return fn(ctx, s)
-	}
-	if err != nil {
-		return oops.In(errDomain).Wrapf(err, "coven tx: acquire fact write connection")
-	}
-	if conn == nil {
-		return oops.In(errDomain).Errorf("coven tx: acquire fact write connection: nil connection")
-	}
-	_, isPinnedConn := cp.DB().(*sql.Conn)
-	return runFactWriteTx(ctx, conn, !isPinnedConn, cp.WithPinnedConn(conn), fn)
-}
-
-// reconcilePlan is the read-and-LLM half of candidate reconciliation: the candidate's
+// reconcilePlan is the read-and-LLM half of entity-fact reconciliation: the candidate's
 // embedding and, when the nearest neighbor sat in the tier-3 band, the LLM's decision.
 type reconcilePlan struct {
 	Admit     bool               `json:"admit,omitempty"`
 	Embedding []float32          `json:"embedding,omitempty"`
 	Decision  *ExtractedFactItem `json:"decision,omitempty"`
-}
-
-func planFactReconcile(ctx context.Context, ops reconcileOps, client store.OllamaClient, llmFunc LLMClientFunc, item ExtractedFactItem, agent string) (reconcilePlan, error) {
-	if strings.EqualFold(strings.TrimSpace(item.Action), actionDelete) {
-		return reconcilePlan{}, nil
-	}
-	if admit, _ := EvaluateCandidateAdmission(item); !admit {
-		return reconcilePlan{}, nil
-	}
-
-	emb, err := client.GenerateEmbedding(ctx, item.FactText, false, 1)
-	if err != nil {
-		return reconcilePlan{}, oops.In(errDomain).Wrapf(err, "failed to generate embedding for candidate fact")
-	}
-	if len(emb) != store.ExpectedEmbeddingDim {
-		return reconcilePlan{}, oops.In(errDomain).Errorf("candidate fact embedding dimension mismatch: got %d, want %d", len(emb), store.ExpectedEmbeddingDim)
-	}
-
-	return planFactReconcileWithEmbedding(ctx, ops, llmFunc, item, emb, agent)
 }
 
 func planFactReconcileWithEmbedding(ctx context.Context, ops reconcileOps, llmFunc LLMClientFunc, item ExtractedFactItem, emb []float32, agent string) (reconcilePlan, error) {
@@ -223,15 +130,6 @@ func planFactReconcileWithEmbedding(ctx context.Context, ops reconcileOps, llmFu
 		plan.Decision = &dec
 	}
 	return plan, nil
-}
-
-// planCandidateReconcile admits the candidate, embeds it and, for tier-3 neighbors, asks the
-// LLM for a decision. It writes nothing, so the LLM call never holds a transaction or lock.
-func planCandidateReconcile(ctx context.Context, s store.Store, client store.OllamaClient, llmFunc LLMClientFunc, item ExtractedFactItem, agent string) (reconcilePlan, error) {
-	if s == nil || client == nil {
-		return reconcilePlan{}, oops.In(errDomain).Errorf("nil s or client")
-	}
-	return planFactReconcile(ctx, factReconcileOps(s, agent, ""), client, llmFunc, item, agent)
 }
 
 func writeFactReconcile(ctx context.Context, ops reconcileOps, item ExtractedFactItem, plan reconcilePlan) error {
@@ -263,24 +161,6 @@ func writeFactReconcile(ctx context.Context, ops reconcileOps, item ExtractedFac
 		return ops.insert(ctx, item.FactText, emb)
 	}
 	return err
-}
-
-// writeCandidateReconcile re-reads the neighbors and applies the plan with a single fact
-// mutation. A neighbor that a concurrent writer deleted after planning is not an error:
-// the candidate is inserted as a new fact instead (dropping it is worse than a near-duplicate,
-// which dreaming consolidation merges later).
-func writeCandidateReconcile(ctx context.Context, s store.Store, item ExtractedFactItem, plan reconcilePlan, agent string, sourceThreadID ...string) error {
-	if !plan.Admit {
-		return nil
-	}
-	if s == nil {
-		return oops.In(errDomain).Errorf("nil s")
-	}
-	threadID := ""
-	if len(sourceThreadID) > 0 {
-		threadID = strings.TrimSpace(sourceThreadID[0])
-	}
-	return writeFactReconcile(ctx, factReconcileOps(s, agent, threadID), item, plan)
 }
 
 func embedEntityFactBestEffort(ctx context.Context, ollama store.OllamaClient, ef store.EntityFactUpsertInput) []float32 {
@@ -346,18 +226,42 @@ func reconcileEntityFact(ctx context.Context, s store.Store, ollama store.Ollama
 	return writeFactReconcile(ctx, ops, item, plan)
 }
 
-func insertCandidateFact(ctx context.Context, s store.Store, factText string, emb []float32, agent, sourceThreadID string) error {
-	var err error
-	if strings.TrimSpace(sourceThreadID) != "" {
-		_, err = s.InsertFactWithProvenance(ctx, factText, emb, agent, sourceThreadID, nil)
-	} else {
-		_, err = s.InsertFact(ctx, factText, emb, agent)
+func buildEntityFactReconcilePrompt(item ExtractedFactItem, neighbors []store.ScoredFact) string {
+	var b strings.Builder
+	b.WriteString(`You are a memory reconciliation classifier.
+Decide how to reconcile a new candidate fact against existing related facts in memory.
+
+CANDIDATE FACT:
+Fact: `)
+	b.WriteString(item.FactText)
+	b.WriteString(`
+
+EXISTING CANDIDATE NEIGHBORS (id, similarity, text):
+`)
+	for _, n := range neighbors {
+		fmt.Fprintf(&b, "- ID %d (similarity %.2f): %s\n", n.Fact.ID, n.Score, n.Fact.FactText)
 	}
-	if err != nil {
-		return oops.In(errDomain).Wrapf(err, "error inserting fact")
-	}
-	RecordFactStored("inserted")
-	return nil
+	b.WriteString(`
+Requirements:
+1. Output ONLY a valid JSON object matching this schema:
+{
+  "facts": [
+    {
+      "action": "ADD|UPDATE|DELETE|NOOP",
+      "supersedes_id": 123,
+      "delete_id": 456,
+      "fact_text": "Fact text"
+    }
+  ]
+}
+2. Actions:
+- "ADD": Candidate is a distinct fact or covers a different topic/predicate from existing neighbors. Does not replace any neighbor.
+- "UPDATE": Candidate modifies or refines the exact same topic/predicate as a neighbor. Set "supersedes_id" to that neighbor's ID. Never merge distinct topics that merely share a subject into a multi-sentence compound fact; use "ADD" instead.
+- "DELETE": Candidate invalidates a neighbor that is no longer true. Set "delete_id" to that neighbor's ID.
+- "NOOP": Candidate is already accurately captured or corroborated by an existing neighbor. Set "supersedes_id" to that neighbor's ID.
+3. Only reference neighbor IDs explicitly listed above.
+4. Output nothing else outside the JSON object.`)
+	return b.String()
 }
 
 func evaluateTier3CandidateDecision(ctx context.Context, llmFunc LLMClientFunc, item ExtractedFactItem, neighbors []store.ScoredFact, agent ...string) ExtractedFactItem {
@@ -366,7 +270,7 @@ func evaluateTier3CandidateDecision(ctx context.Context, llmFunc LLMClientFunc, 
 		return fallback
 	}
 
-	reconcilePrompt := buildCandidateReconcilePrompt(item, neighbors)
+	reconcilePrompt := buildEntityFactReconcilePrompt(item, neighbors)
 	reconcileAgent := ""
 	if len(agent) > 0 {
 		reconcileAgent = strings.TrimSpace(agent[0])

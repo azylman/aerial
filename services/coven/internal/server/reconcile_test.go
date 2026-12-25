@@ -393,22 +393,3 @@ func TestUpsertAndReconcileEntityGraph_FactError(t *testing.T) {
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "error inserting entity fact")
 }
-
-func TestCandidateReconcileWrappers_Guards(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
-
-	_, err := planCandidateReconcile(ctx, nil, nil, nil, ExtractedFactItem{FactText: "Valid durable fact text"}, "aerial")
-	require.Error(t, err)
-	assert.ErrorContains(t, err, "nil s or client")
-
-	s := store.NewSQLStore(newTestDB(t))
-	plan, err := planCandidateReconcile(ctx, s, &MockOllamaClient{}, nil, ExtractedFactItem{Action: actionDelete, FactText: "Valid durable fact text"}, "aerial")
-	require.NoError(t, err)
-	assert.False(t, plan.Admit)
-
-	require.NoError(t, writeCandidateReconcile(ctx, nil, ExtractedFactItem{}, reconcilePlan{Admit: false}, "aerial"))
-	err = writeCandidateReconcile(ctx, nil, ExtractedFactItem{FactText: "Valid durable fact text"}, reconcilePlan{Admit: true}, "aerial")
-	require.Error(t, err)
-	assert.ErrorContains(t, err, "nil s")
-}

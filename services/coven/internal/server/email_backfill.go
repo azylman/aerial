@@ -450,7 +450,6 @@ func (b *CovenEmailBackfill) processBackfillBatch(
 		}
 		if !extractRes.Skipped {
 			sourceThreadID := "email:" + cand.ThreadID
-			dreamer.reconcileEmailFacts(ctx, stack, cand.ThreadID, sourceThreadID, extractRes.Facts)
 			dreamer.upsertEmailEntities(ctx, stack, cand, sourceThreadID, extractRes.EntityUpdates, extractRes.Matched)
 		}
 		recordBackfillSeenThread(seen, cand.ThreadID, cand.LatestMessageID, protected)

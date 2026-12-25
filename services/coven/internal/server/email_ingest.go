@@ -454,7 +454,6 @@ func (d *CovenDreamer) runEmailIngestion(ctx restate.ObjectContext, stack string
 		}
 
 		sourceThreadID := "email:" + cand.ThreadID
-		d.reconcileEmailFacts(ctx, stack, cand.ThreadID, sourceThreadID, extractRes.Facts)
 		d.upsertEmailEntities(ctx, stack, cand, sourceThreadID, extractRes.EntityUpdates, extractRes.Matched)
 
 		ingested[cand.ThreadID] = emailIngestedEntry{
@@ -465,41 +464,6 @@ func (d *CovenDreamer) runEmailIngestion(ctx restate.ObjectContext, stack string
 	}
 
 	return false, nil
-}
-
-func (d *CovenDreamer) reconcileDreamFacts(ctx restate.ObjectContext, stack, sourceKind, itemID, sourceThreadID string, facts []ExtractedFactItem) {
-	if d.worker.store == nil || d.worker.ollama == nil {
-		return
-	}
-	planSpan := "coven.dreamer.plan_" + sourceKind + "_fact"
-	planStep := "plan-" + sourceKind + "-fact"
-	writeSpan := "coven.dreamer.write_" + sourceKind + "_fact"
-	writeStep := "write-" + sourceKind + "-fact"
-	for _, fact := range facts {
-		plan, planErr := restatekit.RunInSpan(ctx, planSpan, func(stepCtx context.Context, _ restate.RunContext) (reconcilePlan, error) {
-			if d.worker.reloadHindsightConfig().Enabled {
-				return reconcilePlan{Admit: false}, nil
-			}
-			return planCandidateReconcile(stepCtx, d.worker.store, d.worker.ollama, d.worker.llmClient, fact, stack)
-		}, restate.WithName(planStep))
-		if planErr != nil {
-			slog.Warn("[coven-dreamer] "+planStep+" failed; continuing", "item_id", itemID, "error", planErr)
-			continue
-		}
-		if !plan.Admit {
-			continue
-		}
-		_, writeErr := restatekit.RunInSpan(ctx, writeSpan, func(stepCtx context.Context, _ restate.RunContext) (struct{}, error) {
-			return struct{}{}, writeCandidateReconcile(stepCtx, d.worker.store, fact, plan, stack, sourceThreadID)
-		}, restate.WithName(writeStep))
-		if writeErr != nil {
-			slog.Warn("[coven-dreamer] "+writeStep+" failed; continuing", "item_id", itemID, "error", writeErr)
-		}
-	}
-}
-
-func (d *CovenDreamer) reconcileEmailFacts(ctx restate.ObjectContext, stack, threadID, sourceThreadID string, facts []ExtractedFactItem) {
-	d.reconcileDreamFacts(ctx, stack, "email", threadID, sourceThreadID, facts)
 }
 
 func (d *CovenDreamer) upsertEmailEntities(ctx restate.ObjectContext, stack string, cand EmailCandidate, sourceThreadID string, updates []ExtractedEntityUpdate, matched []store.MatchedEntity) {

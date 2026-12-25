@@ -366,8 +366,6 @@ func (s *Server) handleEntitiesMatch(w http.ResponseWriter, r *http.Request) {
 
 	var req struct {
 		Text            string   `json:"text"`
-		MemoryQueryText *string  `json:"memory_query_text,omitempty"`
-		IncludeMemory   bool     `json:"include_memory"`
 		ExcludeEntities []string `json:"exclude_entities,omitempty"`
 	}
 	if r.Body == nil || json.NewDecoder(r.Body).Decode(&req) != nil {
@@ -379,7 +377,7 @@ func (s *Server) handleEntitiesMatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := s.handler.MatchEntities(r.Context(), req.Text, req.IncludeMemory, req.ExcludeEntities, req.MemoryQueryText)
+	res, err := s.handler.MatchEntities(r.Context(), req.Text, req.ExcludeEntities)
 	if err != nil {
 		log.Printf("[coven] error matching entities: %v", err)
 		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusInternalServerError)
