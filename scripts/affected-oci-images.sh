@@ -15,7 +15,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 ALL_QUERY='kind("oci_image", //images:all) - filter("_image$", //images:all)'
-[ "$SINGLE_ARCH" -eq 1 ] && ALL_QUERY='kind("^oci_image$", //images:all)'
+[ "$SINGLE_ARCH" -eq 1 ] && ALL_QUERY='kind("^oci_image rule$", //images:all)'
 
 filter_targets() {
   if [ "$SINGLE_ARCH" -eq 1 ]; then grep -E '^//images:' | sort -u || true
@@ -37,6 +37,9 @@ CHANGED=$(git diff --name-only --no-renames "${BASE_SHA}..${HEAD_SHA}" 2>/dev/nu
 [ -n "$CHANGED" ] || { emit_all; exit 0; }
 
 if printf '%s\n' "$CHANGED" | grep -Eq "$GLOBAL_WIRING_RE"; then
+  if printf '%s\n' "$CHANGED" | grep -qx '\.bazelversion'; then
+    emit_all; exit 0
+  fi
   if command -v target-determinator >/dev/null 2>&1; then
     if TD_OUT=$(target-determinator --targets="$ALL_QUERY" --nocache_results --delete-cached-worktree "$BASE_SHA"); then
       write_mode "target-determinator"
@@ -80,7 +83,7 @@ mapfile -t UNIQ_PATTERNS < <(printf '%s\n' "${PKG_PATTERNS[@]}" | sort -u)
 QUERY_EXPR="${UNIQ_PATTERNS[0]}"
 for pat in "${UNIQ_PATTERNS[@]:1}"; do QUERY_EXPR="${QUERY_EXPR} + ${pat}"; done
 RDEPS_QUERY="kind(\"oci_image\", rdeps(//images:all, ${QUERY_EXPR})) - filter(\"_image\$\", //images:all)"
-[ "$SINGLE_ARCH" -eq 1 ] && RDEPS_QUERY="kind(\"^oci_image\$\", rdeps(//images:all, ${QUERY_EXPR}))"
+[ "$SINGLE_ARCH" -eq 1 ] && RDEPS_QUERY="kind(\"^oci_image rule\$\", rdeps(//images:all, ${QUERY_EXPR}))"
 if QUERY_OUT=$(bazel query "$RDEPS_QUERY"); then
   printf '%s\n' "$QUERY_OUT" | filter_targets
 else
