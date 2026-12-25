@@ -653,6 +653,9 @@ func TestStartUsagePoller(t *testing.T) {
 			if cur != nil {
 				cur.DataDir = ephemeralHome
 				if cur.GetEngine() == config.EngineClaude {
+					oldTokenPath := claudeOAuthTokenPath
+					claudeOAuthTokenPath = filepath.Join(t.TempDir(), "missing-token")
+					t.Cleanup(func() { claudeOAuthTokenPath = oldTokenPath })
 					t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", `{"claudeAiOauth":{"accessToken":"mock-token"}}`)
 					claudeCredsDir := filepath.Join(ephemeralHome, "claude", ".credentials.json")
 					require.NoError(t, os.MkdirAll(claudeCredsDir, 0o755))
