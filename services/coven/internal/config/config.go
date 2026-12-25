@@ -1,6 +1,7 @@
 package config
 
 import (
+	"math"
 	"os"
 	"regexp"
 	"slices"
@@ -116,6 +117,7 @@ type HindsightConfig struct {
 	IntervalMinutes       int               `yaml:"interval_minutes"`
 	TimeoutSeconds        int               `yaml:"timeout_seconds"`
 	MaxConcurrency        int               `yaml:"max_concurrency"`
+	MinScore              float64           `yaml:"min_score"`
 }
 
 // Interval returns the configured ingest interval, defaulting to DefaultHindsightIntervalMinutes.
@@ -545,6 +547,15 @@ func validateCalendarIngestionConfig(cfg CalendarIngestionConfig, cleanPath stri
 	}, nil
 }
 
+// NormalizeHindsightMinScore clamps negative, NaN, and infinite Hindsight recall score floors to 0 (unfiltered),
+// matching eri's hindsight.min_score semantics.
+func NormalizeHindsightMinScore(v float64) float64 {
+	if v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0
+	}
+	return v
+}
+
 func validateHindsightConfig(cfg HindsightConfig, cleanPath string) (HindsightConfig, error) {
 	if !cfg.Enabled {
 		return cfg, nil
@@ -583,6 +594,7 @@ func validateHindsightConfig(cfg HindsightConfig, cleanPath string) (HindsightCo
 		IntervalMinutes:       interval,
 		TimeoutSeconds:        timeout,
 		MaxConcurrency:        maxConcurrency,
+		MinScore:              NormalizeHindsightMinScore(cfg.MinScore),
 	}, nil
 }
 

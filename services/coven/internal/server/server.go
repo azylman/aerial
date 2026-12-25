@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	restate "github.com/restatedev/sdk-go"
@@ -64,6 +66,8 @@ type Server struct {
 	startHindsightBackfillFn  func(ctx context.Context, req StartHindsightBackfillRequest, requestID string) (HindsightBackfillStatus, error)
 	statusHindsightBackfillFn func(ctx context.Context) (HindsightBackfillStatus, error)
 	cancelHindsightBackfillFn func(ctx context.Context, requestID string) (HindsightBackfillStatus, error)
+	metricsMu                 sync.Mutex
+	factsTotalUpdatedAt       time.Time
 }
 
 // serverInstructions is sent on initialize so clients that defer tool schemas
@@ -73,6 +77,12 @@ memory_store already dedupes: text at >= 0.85 cosine similarity to an existing f
 Use memory_explain with a fact_id or query to inspect a fact's provenance, reinforcement history, supersession chain, and linked entities.
 Use memory_entities to query the relational entity graph (people, places, devices, aliases, relationships, and linked facts with facts_limit) by name/text or kind.
 Never store secrets, tokens or credentials, including in supersedes_id updates (they skip the admission gate).`
+
+const hindsightServerInstructions = `Run memory_search before memory_store to recall synthesized observations and linked entity_facts dossiers.
+memory_store retains durable facts directly into Hindsight as a new observation source; it does not rewrite existing memories by ID (supersedes_id is ignored when Hindsight is enabled).
+Use memory_explain with a query (not a legacy integer fact_id) to inspect observation provenance, context, tags, and linked entities.
+Use memory_entities to query the relational entity graph (people, places, devices, aliases, relationships, and linked facts with facts_limit) by name/text or kind.
+Never store secrets, tokens, or credentials.`
 
 // NewServer creates and initializes the Server.
 // extractFn runs one thread's extraction for POST /admin/extract (CovenThread via Restate ingress).
@@ -86,10 +96,15 @@ func NewServer(handler *ToolHandler, extractFn func(ctx context.Context, threadI
 		JSONResponse: true,
 	}
 
+	instructions := serverInstructions
+	if handler.hindsightConfig != nil && handler.hindsightConfigSnapshot().Enabled {
+		instructions = hindsightServerInstructions
+	}
+
 	mcpServer := mcp.NewServer(&mcp.Implementation{
 		Name:    "coven",
 		Version: "1.0.0",
-	}, &mcp.ServerOptions{Instructions: serverInstructions})
+	}, &mcp.ServerOptions{Instructions: instructions})
 
 	var auth *k8sauth.Authenticator
 	stack := config.DefaultStack
@@ -149,9 +164,19 @@ func (s *Server) authEnabled() bool {
 }
 
 func (s *Server) registerTools() {
+	hsEnabled := s.handler.hindsightConfig != nil && s.handler.hindsightConfigSnapshot().Enabled
+	searchDesc := "Perform cosine similarity + IDF-BM25 hybrid search with MMR diversity re-ranking over persisted semantic facts and linked entity_facts dossiers (entity_facts IDs are separate from facts IDs)."
+	storeDesc := "Persist, update, or reinforce a semantic fact in long-term memory. Subject to admission gate constraints (15 to 300 characters, standalone third-person durable fact, no URLs, markdown code blocks, or ephemeral turn chatter). Facts with >=0.85 cosine similarity to an existing memory automatically reinforce it."
+	explainDesc := "Explain provenance for a stored fact by fact_id or top matching query: timestamps, reinforcement count, source agent/thread, supersession chain, and linked entities."
+	if hsEnabled {
+		searchDesc = "Recall synthesized Hindsight observations and linked entity_facts dossiers (returned fact IDs are synthetic hashes for display only)."
+		storeDesc = "Retain a durable fact directly in Hindsight. Subject to the admission gate. Corrections are retained as new observations and do not rewrite existing memories by ID (supersedes_id is ignored)."
+		explainDesc = "Explain provenance for the top matching Hindsight observation by query (legacy integer fact_id lookups are not supported when Hindsight is enabled)."
+	}
+
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "memory_search",
-		Description: "Perform cosine similarity + IDF-BM25 hybrid search with MMR diversity re-ranking over persisted semantic facts and linked entity_facts dossiers (entity_facts IDs are separate from facts IDs).",
+		Description: searchDesc,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args MemorySearchArgs) (*mcp.CallToolResult, MemorySearchOutput, error) {
 		if s.authEnabled() {
 			caller, _ := k8sauth.CallerFromContext(ctx)
@@ -165,7 +190,7 @@ func (s *Server) registerTools() {
 
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "memory_store",
-		Description: "Persist, update, or reinforce a semantic fact in long-term memory. Subject to admission gate constraints (15 to 300 characters, standalone third-person durable fact, no URLs, markdown code blocks, or ephemeral turn chatter). Facts with >=0.85 cosine similarity to an existing memory automatically reinforce it.",
+		Description: storeDesc,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args MemoryStoreArgs) (*mcp.CallToolResult, MemoryStoreOutput, error) {
 		if s.authEnabled() {
 			caller, _ := k8sauth.CallerFromContext(ctx)
@@ -181,7 +206,7 @@ func (s *Server) registerTools() {
 
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "memory_explain",
-		Description: "Explain provenance for a stored fact by fact_id or top matching query: timestamps, reinforcement count, source agent/thread, supersession chain, and linked entities.",
+		Description: explainDesc,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args MemoryExplainArgs) (*mcp.CallToolResult, MemoryExplainOutput, error) {
 		if s.authEnabled() {
 			caller, _ := k8sauth.CallerFromContext(ctx)
@@ -248,6 +273,8 @@ func (*Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	httpkit.WriteResponse(w, r, "coven", []byte(`{"status":"ok"}`))
 }
 
+// handleFacts serves paginated facts (from Hindsight observations when hindsight.enabled is true)
+// while preserving the store.FactsResult JSON shape expected by console /api/facts and eri /status.
 func (s *Server) handleFacts(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET")

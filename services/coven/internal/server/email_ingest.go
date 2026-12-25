@@ -477,6 +477,9 @@ func (d *CovenDreamer) reconcileDreamFacts(ctx restate.ObjectContext, stack, sou
 	writeStep := "write-" + sourceKind + "-fact"
 	for _, fact := range facts {
 		plan, planErr := restatekit.RunInSpan(ctx, planSpan, func(stepCtx context.Context, _ restate.RunContext) (reconcilePlan, error) {
+			if d.worker.reloadHindsightConfig().Enabled {
+				return reconcilePlan{Admit: false}, nil
+			}
 			return planCandidateReconcile(stepCtx, d.worker.store, d.worker.ollama, d.worker.llmClient, fact, stack)
 		}, restate.WithName(planStep))
 		if planErr != nil {

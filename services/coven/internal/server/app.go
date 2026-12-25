@@ -730,6 +730,7 @@ func setupCovenDependencies(cfg *config.Config, database *sql.DB) (*Worker, *Ser
 		ConfigPath:             cfg.ConfigPath,
 	})
 
+	toolHandler.SetHindsightClient(worker.getHindsightClient(cfg.Hindsight))
 	toolHandler.SetHindsightStoreHook(newHindsightMemoryStoreHook(worker))
 
 	extractFn := newExtractFn(cfg, worker)

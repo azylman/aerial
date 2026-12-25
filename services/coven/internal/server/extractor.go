@@ -155,7 +155,8 @@ func HTTPBrainLLMClient(brainLLMURL string, httpClient *http.Client) LLMClientFu
 	return eriwire.HTTPInternalLLMClient(brainLLMURL, httpClient)
 }
 
-// FactExtractionPrompt is the base prompt template instructing the LLM to extract durable facts.
+// FactExtractionPrompt is the legacy base prompt template instructing the LLM to extract durable facts,
+// reinforced IDs, entity updates, procedural candidates, and proactive preferences when Hindsight is disabled.
 const FactExtractionPrompt = `Analyze the following conversation transcript and extract any key durable atomic facts, user preferences, long-term system configurations, or recurring household routines.
 
 Requirements:
@@ -368,60 +369,6 @@ func resolveThreadTurnWatermark(ctx context.Context, s store.Store, threadID str
 	return maxRowID, nil
 }
 
-func buildFactExtractionPrompt(ctx context.Context, s store.Store, threadID, transcript string, agent ...string) (string, error) {
-	priorSummary, priorTurns, ctxErr := s.GetThreadContextBeforeWatermark(ctx, threadID, 2, agent...)
-	if ctxErr != nil {
-		return "", oops.In(errDomain).Wrapf(ctxErr, "failed to get thread context before watermark")
-	}
-
-	retrievedFacts, toolCalls, trajErr := s.GetThreadTrajectoryContext(ctx, threadID, agent...)
-	if trajErr != nil {
-		return "", oops.In(errDomain).Wrapf(trajErr, "failed to get thread trajectory context")
-	}
-	loadedSkills := store.ExtractLoadedSkillsFromCalls(toolCalls)
-
-	var b strings.Builder
-	b.WriteString(FactExtractionPrompt)
-	b.WriteString("\nInstructions for Coreference Resolution:\nResolve any pronouns (he, she, they, it) or relative references in new turns into standalone atomic facts using prior context.\n")
-	if trimmedSummary := strings.TrimSpace(priorSummary); trimmedSummary != "" {
-		b.WriteString("\nPRIOR THREAD SUMMARY:\n")
-		b.WriteString(trimmedSummary)
-		b.WriteString("\n")
-	}
-	if len(priorTurns) > 0 {
-		formattedPrior := formatExtractableTurns(priorTurns)
-		if strings.TrimSpace(formattedPrior) != "" {
-			b.WriteString("\nPRIOR TURNS (FOR COREFERENCE RESOLUTION ONLY - DO NOT EXTRACT FACTS FROM PRIOR TURNS):\n")
-			b.WriteString(formattedPrior)
-		}
-	}
-	if len(retrievedFacts) > 0 {
-		b.WriteString("\nRETRIEVED MEMORY IN TURN:\n")
-		for _, rf := range retrievedFacts {
-			b.WriteString(rf)
-			b.WriteString("\n")
-		}
-	}
-	if len(loadedSkills) > 0 {
-		b.WriteString("\nLOADED SKILLS IN TURN:\n")
-		for _, ls := range loadedSkills {
-			b.WriteString("- ")
-			b.WriteString(ls)
-			b.WriteString("\n")
-		}
-	}
-	if len(toolCalls) > 0 {
-		b.WriteString("\nTOOL CALLS IN TURN:\n")
-		for _, tc := range toolCalls {
-			b.WriteString(tc)
-			b.WriteString("\n")
-		}
-	}
-	b.WriteString("\nNEW UNEXTRACTED TURNS:\n")
-	b.WriteString(transcript)
-	return b.String(), nil
-}
-
 func reinforceExtractedFactIDs(ctx context.Context, s store.Store, ids []int64) error {
 	seenReinforced := make(map[int64]bool)
 	for _, rid := range ids {
@@ -581,7 +528,7 @@ func extractLLMKey(agent, threadID string, watermark int64, attempt int) string 
 
 // prepareTurnBatchPrompt builds the extraction prompt for turns. A batch with no
 // extractable text advances the watermark to maxRowID and reports skipped.
-func prepareTurnBatchPrompt(ctx context.Context, s store.Store, threadID string, turns []store.Message, maxRowID int64, agent string) (string, bool, error) {
+func prepareTurnBatchPrompt(ctx context.Context, s store.Store, threadID string, turns []store.Message, maxRowID int64, agent string, hindsightEnabled ...bool) (string, bool, error) {
 	transcript := formatExtractableTurns(turns)
 	if strings.TrimSpace(transcript) == "" {
 		slog.InfoContext(ctx, "[Memory] empty extractable turns, marking watermark", "thread_id", threadID)
@@ -590,7 +537,8 @@ func prepareTurnBatchPrompt(ctx context.Context, s store.Store, threadID string,
 		}
 		return "", true, nil
 	}
-	prompt, err := buildFactExtractionPrompt(ctx, s, threadID, transcript, agent)
+	slim := len(hindsightEnabled) > 0 && hindsightEnabled[0]
+	prompt, err := buildFactExtractionPromptForMode(ctx, s, threadID, transcript, slim, agent)
 	if err != nil {
 		return "", false, err
 	}
@@ -598,7 +546,7 @@ func prepareTurnBatchPrompt(ctx context.Context, s store.Store, threadID string,
 }
 
 // loadExtractBatch reads the thread watermark and the next batch of unextracted turns.
-func loadExtractBatch(ctx context.Context, s store.Store, threadID, agent string, batchSize int) (extractBatch, error) {
+func loadExtractBatch(ctx context.Context, s store.Store, threadID, agent string, batchSize int, hindsightEnabled ...bool) (extractBatch, error) {
 	watermark, _, err := s.GetConversationFactWatermark(ctx, threadID, agent)
 	if err != nil {
 		return extractBatch{}, oops.In(errDomain).Wrapf(err, "failed to get conversation fact watermark")
@@ -620,7 +568,7 @@ func loadExtractBatch(ctx context.Context, s store.Store, threadID, agent string
 	if maxRowID <= watermark || maxRowID <= 0 {
 		return extractBatch{}, nil
 	}
-	prompt, skipped, err := prepareTurnBatchPrompt(ctx, s, threadID, turns, maxRowID, agent)
+	prompt, skipped, err := prepareTurnBatchPrompt(ctx, s, threadID, turns, maxRowID, agent, hindsightEnabled...)
 	if err != nil {
 		return extractBatch{}, err
 	}

@@ -329,9 +329,10 @@ func TestCurateDailyIdeas_ExpiresDedupesAndCapsAtThree(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// Seed a recent fact so context is non-empty.
-	_, err = s.InsertFact(ctx, "User tracks homelab power usage", testEmbeddingAt(2, 1), "aerial")
-	require.NoError(t, err)
+	// Seed an entity so context is non-empty without legacy facts.
+	require.NoError(t, s.UpsertEntityGraph(ctx, store.EntityGraphUpdate{
+		Entities: []store.EntityUpsertInput{{CanonicalName: "Homelab", Kind: "device", Summary: "User tracks homelab power usage"}},
+	}))
 
 	llm := func(_ context.Context, _ string) (string, error) {
 		return `{"ideas":[
@@ -364,14 +365,13 @@ func TestCurateDailyIdeas_ExpiresDedupesAndCapsAtThree(t *testing.T) {
 func TestBuildCurateIdeasPrompt_IncludesRubricsAndActiveIdeas(t *testing.T) {
 	t.Parallel()
 	turns := []store.Message{{RowID: 11, Content: "Check UPS battery", ResponseText: "Battery at 92%"}}
-	facts := []store.Fact{{ID: 22, FactText: "Home lab runs on k3s"}}
 	entities := []store.EntityConsolidationItem{{ID: 33, CanonicalName: "UPS", Kind: "device", Summary: "Rack battery backup"}}
 	active := []store.CuratedIdea{{ID: 44, Title: "UPS Runtime Chart", Summary: "Plot weekly battery load and runtime."}}
 
-	promptWithoutActive, sigWithoutActive := buildCurateIdeasPrompt("aerial", turns, facts, entities, nil)
+	promptWithoutActive, sigWithoutActive := buildCurateIdeasPrompt("aerial", turns, entities, nil)
 	assert.NotContains(t, promptWithoutActive, "Already Active Ideas (do not repeat or lightly paraphrase):")
 
-	prompt, sig := buildCurateIdeasPrompt("aerial", turns, facts, entities, active)
+	prompt, sig := buildCurateIdeasPrompt("aerial", turns, entities, active)
 	assert.Contains(t, prompt, "0 to 3 ambitious, high-leverage projects, tools, workflows, or deep syntheses")
 	assert.Contains(t, prompt, "genuinely delight or surprise the user")
 	assert.Contains(t, prompt, "Target Ambition Level")

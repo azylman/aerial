@@ -1,6 +1,7 @@
 package config
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -707,6 +708,7 @@ hindsight:
   interval_minutes: 30
   timeout_seconds: 90
   max_concurrency: 12
+  min_score: 0.75
 `,
 			want: HindsightConfig{
 				Enabled:               true,
@@ -725,6 +727,26 @@ hindsight:
 				IntervalMinutes: 30,
 				TimeoutSeconds:  90,
 				MaxConcurrency:  12,
+				MinScore:        0.75,
+			},
+		},
+		{
+			name: "negative min_score clamps to zero",
+			yaml: covenDarkBaseConfig + `
+hindsight:
+  enabled: true
+  url: 'http://hindsight.aerial:8888'
+  bank_id: 'personal'
+  min_score: -0.5
+`,
+			want: HindsightConfig{
+				Enabled:         true,
+				URL:             "http://hindsight.aerial:8888",
+				BankID:          "personal",
+				IntervalMinutes: DefaultHindsightIntervalMinutes,
+				TimeoutSeconds:  DefaultHindsightTimeoutSeconds,
+				MaxConcurrency:  DefaultHindsightMaxConcurrency,
+				MinScore:        0,
 			},
 		},
 		{
@@ -771,6 +793,29 @@ func TestHindsightConfig_ZeroDefaults(t *testing.T) {
 	assert.Equal(t, 60, int(cfg.Interval().Minutes()))
 	assert.Equal(t, 300, int(cfg.Timeout().Seconds()))
 	assert.Equal(t, 8, cfg.MaxConcurrent())
+	assert.Zero(t, cfg.MinScore)
+}
+
+func TestNormalizeHindsightMinScore(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		in   float64
+		want float64
+	}{
+		{name: "zero stays zero", in: 0, want: 0},
+		{name: "positive preserved", in: 0.72, want: 0.72},
+		{name: "negative clamped to zero", in: -0.25, want: 0},
+		{name: "nan clamped to zero", in: math.NaN(), want: 0},
+		{name: "positive inf clamped to zero", in: math.Inf(1), want: 0},
+		{name: "negative inf clamped to zero", in: math.Inf(-1), want: 0},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, NormalizeHindsightMinScore(tc.in))
+		})
+	}
 }
 
 func TestLoadConfigFile_RelationshipExtraction(t *testing.T) {

@@ -238,7 +238,7 @@ func TestReloadableHindsightConfig(t *testing.T) {
 	assert.Equal(t, initial, r.Reload())
 
 	// Valid reload updates snapshot.
-	require.NoError(t, os.WriteFile(cfgPath, []byte("hindsight:\n  enabled: true\n  url: 'http://h2:8888/'\n  bank_id: 'b2'\n  default_user_name: '  Casey  '\n  assistant_name: '  Aria  '\n  speaker_aliases:\n    '  U-1  ': '  Casey  '\n    '': 'ignored'\n  interval_minutes: 15\n  timeout_seconds: 30\n  max_concurrency: 16\n"), 0o644))
+	require.NoError(t, os.WriteFile(cfgPath, []byte("hindsight:\n  enabled: true\n  url: 'http://h2:8888/'\n  bank_id: 'b2'\n  default_user_name: '  Casey  '\n  assistant_name: '  Aria  '\n  speaker_aliases:\n    '  U-1  ': '  Casey  '\n    '': 'ignored'\n  interval_minutes: 15\n  timeout_seconds: 30\n  max_concurrency: 16\n  min_score: 0.72\n"), 0o644))
 	got := r.Reload()
 	assert.Equal(t, "http://h2:8888", got.URL)
 	assert.Equal(t, "b2", got.BankID)
@@ -248,6 +248,12 @@ func TestReloadableHindsightConfig(t *testing.T) {
 	assert.Equal(t, 15, got.IntervalMinutes)
 	assert.Equal(t, 30, got.TimeoutSeconds)
 	assert.Equal(t, 16, got.MaxConcurrency)
+	assert.Equal(t, 0.72, got.MinScore)
+
+	// Negative min_score clamps to 0 on reload.
+	require.NoError(t, os.WriteFile(cfgPath, []byte("hindsight:\n  enabled: true\n  url: 'http://h2:8888'\n  bank_id: 'b2'\n  min_score: -0.5\n"), 0o644))
+	got = r.Reload()
+	assert.Zero(t, got.MinScore)
 
 	// Omitted section resets to disabled defaults.
 	require.NoError(t, os.WriteFile(cfgPath, []byte("port: '4008'\n"), 0o644))
@@ -256,13 +262,24 @@ func TestReloadableHindsightConfig(t *testing.T) {
 	assert.Equal(t, config.DefaultHindsightIntervalMinutes, got.IntervalMinutes)
 	assert.Equal(t, config.DefaultHindsightTimeoutSeconds, got.TimeoutSeconds)
 	assert.Equal(t, config.DefaultHindsightMaxConcurrency, got.MaxConcurrency)
+	assert.Zero(t, got.MinScore)
 }
 
 type stubHindsightClient struct {
-	mu      sync.Mutex
-	calls   []HindsightRetainRequest
-	results []HindsightRetainResult
-	errs    []error
+	mu           sync.Mutex
+	calls        []HindsightRetainRequest
+	results      []HindsightRetainResult
+	errs         []error
+	recallCalls  []HindsightRecallRequest
+	recallResp   HindsightRecallResponse
+	recallErr    error
+	listCalls    []HindsightListMemoriesRequest
+	listResp     HindsightListMemoriesResponse
+	listErr      error
+	statsResp    HindsightBankStats
+	statsCalls   int
+	lastBankID   string
+	lastListBank string
 }
 
 func (s *stubHindsightClient) Retain(_ context.Context, bankID string, req HindsightRetainRequest) (HindsightRetainResult, error) {
@@ -280,6 +297,30 @@ func (s *stubHindsightClient) Retain(_ context.Context, bankID string, req Hinds
 		err = s.errs[idx]
 	}
 	return res, err
+}
+
+func (s *stubHindsightClient) Recall(_ context.Context, bankID string, req HindsightRecallRequest) (HindsightRecallResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lastBankID = bankID
+	s.recallCalls = append(s.recallCalls, req)
+	return s.recallResp, s.recallErr
+}
+
+func (s *stubHindsightClient) ListMemories(_ context.Context, bankID string, req HindsightListMemoriesRequest) (HindsightListMemoriesResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lastListBank = bankID
+	s.listCalls = append(s.listCalls, req)
+	return s.listResp, s.listErr
+}
+
+func (s *stubHindsightClient) Stats(_ context.Context, bankID string) (HindsightBankStats, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.statsCalls++
+	s.lastBankID = bankID
+	return s.statsResp, nil
 }
 
 func gatheredCounterValue(t *testing.T, name string, wantLabels map[string]string) float64 {

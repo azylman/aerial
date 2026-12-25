@@ -483,6 +483,8 @@ func (d *CovenDreamer) runCalendarIngestion(ctx restate.ObjectContext, stack str
 		}
 
 		sourceThreadID := "calendar:" + cand.EventKey
+		// reconcileCalendarFacts skips legacy memory_facts writes when hindsight.enabled is true;
+		// entity-graph upserts below remain active.
 		d.reconcileCalendarFacts(ctx, stack, cand.EventKey, sourceThreadID, extractRes.Facts)
 		d.upsertCalendarEntities(ctx, stack, cand.EventKey, sourceThreadID, extractRes.EntityUpdates)
 

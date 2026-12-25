@@ -92,6 +92,7 @@ func normalizeHindsightConfig(cfg config.HindsightConfig) config.HindsightConfig
 	if cfg.MaxConcurrency <= 0 {
 		cfg.MaxConcurrency = config.DefaultHindsightMaxConcurrency
 	}
+	cfg.MinScore = config.NormalizeHindsightMinScore(cfg.MinScore)
 	return cfg
 }
 
@@ -1172,4 +1173,105 @@ func dispatchHindsightMemoryStoreRetain(ctx context.Context, worker *Worker, fac
 			"error", err,
 		)
 	}
+}
+
+// SlimFactExtractionPrompt instructs CovenThread to extract only proactive_preferences and
+// procedural_candidates when hindsight.enabled is true (durable facts and entities are owned by
+// Hindsight and CovenRelationships).
+const SlimFactExtractionPrompt = `Analyze the following conversation transcript and extract any durable behavioral/proactive preferences and reusable procedural skills or friction guardrails.
+
+Requirements:
+1. Output ONLY a valid JSON object matching this exact schema:
+{
+  "procedural_candidates": [
+    {
+      "domain": "discord",
+      "loaded_skill": "name-of-loaded-skill-or-empty",
+      "trigger": "A clear description of when this procedural skill should activate",
+      "steps": ["Step 1 description", "Step 2 description"],
+      "avoid": ["Pitfall or failure mode to avoid"]
+    }
+  ],
+  "proactive_preferences": [
+    {
+      "scope": "global",
+      "rule_text": "Concise behavioral or proactive cadence preference",
+      "action": "upsert|deactivate"
+    }
+  ]
+}
+2. 30-Day Durability & Settled-State Test: Extract ONLY items that will remain true and actionable 30+ days from now without requiring a follow-up event. Never extract transient in-flight states or plaintext credentials:
+   - Never extract pending deliveries, shipping/order statuses, or items "awaiting delivery" / "on the way".
+   - Never extract temporary troubleshooting, active debugging sessions, or tasks "currently in progress" / "about to run".
+   - Never extract ephemeral PR numbers, commit SHAs, branch names, coverage/LoC metrics, CI/CD deploy statuses, or Vanadis chunk IDs.
+   - Never extract literal plaintext passwords, passphrases, API keys, secret tokens, private keys, or PIN codes.
+3. Procedural Skills & Friction Guardrails (30-Day Durability Test):
+   Extract reusable procedural workflows ("steps") and tool/retry failure guardrails ("avoid") into "procedural_candidates" ONLY when they pass the 30-day durability test (Rule 2) AND a working resolution was verified:
+   - Tool or CLI friction (including 1-liner flag/environment workarounds or multi-step domain workflows) occurs AND the turn resolved it with a generalizable procedure or workaround that will remain valid 30+ days from now.
+   - User gives durable procedural corrections or instructions on how to execute a domain workflow or existing skill.
+   - Never extract unresolved dead-ends, ephemeral PR/commit/chunk IDs, or negative tool claims ("tool X is broken") without a verified working alternative; format "avoid" items as an imperative rule plus one clause of why.
+   If a skill was loaded for this turn, set "loaded_skill" to that skill name; otherwise set it to "".
+   If no procedural friction or reusable workflows are present, set "procedural_candidates": [].
+4. Proactive Preferences ("proactive_preferences"):
+   Extract behavioral or proactive adjustments (repeated user corrections, noisy alerts, timing/cadence preferences) into "proactive_preferences" with scope (default "global"), rule_text, and action ("upsert" or "deactivate") ONLY when clearly supported by conversation friction or explicit feedback. If none apply, set "proactive_preferences": [].
+5. If a transcript batch contains no proactive preferences or procedural candidates, the response MUST be {"proactive_preferences": [], "procedural_candidates": []} — never prose, apologies, or explanations.
+6. Do NOT include prose, explanations, or markdown text formatting outside the JSON object.
+`
+
+func buildFactExtractionPromptForMode(ctx context.Context, s store.Store, threadID, transcript string, hindsightEnabled bool, agent ...string) (string, error) {
+	priorSummary, priorTurns, ctxErr := s.GetThreadContextBeforeWatermark(ctx, threadID, 2, agent...)
+	if ctxErr != nil {
+		return "", oops.In(errDomain).Wrapf(ctxErr, "failed to get thread context before watermark")
+	}
+
+	retrievedFacts, toolCalls, trajErr := s.GetThreadTrajectoryContext(ctx, threadID, agent...)
+	if trajErr != nil {
+		return "", oops.In(errDomain).Wrapf(trajErr, "failed to get thread trajectory context")
+	}
+	loadedSkills := store.ExtractLoadedSkillsFromCalls(toolCalls)
+
+	var b strings.Builder
+	if hindsightEnabled {
+		b.WriteString(SlimFactExtractionPrompt)
+	} else {
+		b.WriteString(FactExtractionPrompt)
+	}
+	b.WriteString("\nInstructions for Coreference Resolution:\nResolve any pronouns (he, she, they, it) or relative references in new turns using prior context.\n")
+	if trimmedSummary := strings.TrimSpace(priorSummary); trimmedSummary != "" {
+		b.WriteString("\nPRIOR THREAD SUMMARY:\n")
+		b.WriteString(trimmedSummary)
+		b.WriteString("\n")
+	}
+	if len(priorTurns) > 0 {
+		formattedPrior := formatExtractableTurns(priorTurns)
+		if strings.TrimSpace(formattedPrior) != "" {
+			b.WriteString("\nPRIOR TURNS (FOR COREFERENCE RESOLUTION ONLY - DO NOT EXTRACT FACTS FROM PRIOR TURNS):\n")
+			b.WriteString(formattedPrior)
+		}
+	}
+	if !hindsightEnabled && len(retrievedFacts) > 0 {
+		b.WriteString("\nRETRIEVED MEMORY IN TURN:\n")
+		for _, rf := range retrievedFacts {
+			b.WriteString(rf)
+			b.WriteString("\n")
+		}
+	}
+	if len(loadedSkills) > 0 {
+		b.WriteString("\nLOADED SKILLS IN TURN:\n")
+		for _, ls := range loadedSkills {
+			b.WriteString("- ")
+			b.WriteString(ls)
+			b.WriteString("\n")
+		}
+	}
+	if len(toolCalls) > 0 {
+		b.WriteString("\nTOOL CALLS IN TURN:\n")
+		for _, tc := range toolCalls {
+			b.WriteString(tc)
+			b.WriteString("\n")
+		}
+	}
+	b.WriteString("\nNEW UNEXTRACTED TURNS:\n")
+	b.WriteString(transcript)
+	return b.String(), nil
 }
