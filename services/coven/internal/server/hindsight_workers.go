@@ -83,7 +83,6 @@ func normalizeHindsightConfig(cfg config.HindsightConfig) config.HindsightConfig
 	cfg.EngineeringChannelIDs = trimSlice(cfg.EngineeringChannelIDs)
 	cfg.DefaultUserName = strings.TrimSpace(cfg.DefaultUserName)
 	cfg.AssistantName = strings.TrimSpace(cfg.AssistantName)
-	cfg.SpeakerAliases = config.NormalizeSpeakerAliases(cfg.SpeakerAliases)
 	if cfg.IntervalMinutes <= 0 {
 		cfg.IntervalMinutes = config.DefaultHindsightIntervalMinutes
 	}
@@ -99,7 +98,7 @@ func normalizeHindsightConfig(cfg config.HindsightConfig) config.HindsightConfig
 
 // resolveHindsightSpeaker returns the first non-empty canonical alias matching any candidate
 // (case-insensitive, trimmed), or fallback when none match. Callers pass normalized maps.
-func resolveHindsightSpeaker(cfg config.HindsightConfig, fallback string, candidates ...string) string {
+func resolveHindsightSpeaker(cfg hindsightResolvedConfig, fallback string, candidates ...string) string {
 	if len(cfg.SpeakerAliases) == 0 {
 		return fallback
 	}
@@ -119,7 +118,7 @@ func resolveHindsightSpeaker(cfg config.HindsightConfig, fallback string, candid
 // when an address is present, so a sender-controlled display name can never impersonate a
 // configured person or hide an unmatched address. When no email address is present, it falls back
 // to matching the trimmed header text.
-func canonicalizeHindsightEmailFrom(cfg config.HindsightConfig, from string) string {
+func canonicalizeHindsightEmailFrom(cfg hindsightResolvedConfig, from string) string {
 	trimmed := strings.TrimSpace(from)
 	if trimmed == "" {
 		return ""
@@ -386,7 +385,7 @@ type hindsightThreadBatchResult struct {
 	RetainReq HindsightRetainRequest `json:"retain_req"`
 }
 
-func resolveConfiguredHindsightAssistantName(cfg config.HindsightConfig, agent string) string {
+func resolveConfiguredHindsightAssistantName(cfg hindsightResolvedConfig, agent string) string {
 	a := strings.TrimSpace(agent)
 	if a != "" {
 		if canonical := resolveHindsightSpeaker(cfg, "", a); canonical != "" {
@@ -399,14 +398,14 @@ func resolveConfiguredHindsightAssistantName(cfg config.HindsightConfig, agent s
 	return strings.TrimSpace(cfg.AssistantName)
 }
 
-func resolveHindsightAssistantName(cfg config.HindsightConfig, agent string) string {
+func resolveHindsightAssistantName(cfg hindsightResolvedConfig, agent string) string {
 	if name := resolveConfiguredHindsightAssistantName(cfg, agent); name != "" {
 		return name
 	}
 	return "Assistant"
 }
 
-func formatHindsightDiscordTurns(cfg config.HindsightConfig, agent string, turns []store.Message) string {
+func formatHindsightDiscordTurns(cfg hindsightResolvedConfig, agent string, turns []store.Message) string {
 	userLabel := strings.TrimSpace(cfg.DefaultUserName)
 	if userLabel == "" {
 		userLabel = "User"
@@ -442,7 +441,7 @@ func firstNonEmptyChannelID(turns []store.Message) string {
 	return ""
 }
 
-func withHindsightSpeakerContextForAgent(cfg config.HindsightConfig, agent, base string) string {
+func withHindsightSpeakerContextForAgent(cfg hindsightResolvedConfig, agent, base string) string {
 	var parts []string
 	if user := strings.TrimSpace(cfg.DefaultUserName); user != "" {
 		parts = append(parts, user+" (the user)")
@@ -456,16 +455,16 @@ func withHindsightSpeakerContextForAgent(cfg config.HindsightConfig, agent, base
 	return base + " — identities: " + strings.Join(parts, ", ")
 }
 
-func withHindsightSpeakerContext(cfg config.HindsightConfig, base string) string {
+func withHindsightSpeakerContext(cfg hindsightResolvedConfig, base string) string {
 	return withHindsightSpeakerContextForAgent(cfg, "", base)
 }
 
 func buildHindsightDiscordRetainReq(
-	cfg config.HindsightConfig,
+	cfg hindsightResolvedConfig,
 	agent, channelID, threadID, docID, itemContext, content string,
 	lastCreatedAt time.Time,
 ) HindsightRetainRequest {
-	bankID, domain := resolveHindsightBank(cfg, channelID, threadID)
+	bankID, domain := resolveHindsightBank(cfg.HindsightConfig, channelID, threadID)
 	tagChannel := strings.TrimSpace(channelID)
 	if tagChannel == "" {
 		tagChannel = threadID
@@ -497,7 +496,7 @@ func buildHindsightDiscordRetainReq(
 	}
 }
 
-func buildHindsightDiscordBatch(cfg config.HindsightConfig, agent, threadID string, turns []store.Message, batchLimit int) hindsightThreadBatchResult {
+func buildHindsightDiscordBatch(cfg hindsightResolvedConfig, agent, threadID string, turns []store.Message, batchLimit int) hindsightThreadBatchResult {
 	if len(turns) == 0 {
 		return hindsightThreadBatchResult{Enabled: true}
 	}
@@ -648,7 +647,7 @@ func fetchHindsightEmailRetainWithErr(
 	ctx context.Context,
 	client EmailClient,
 	emailCfg config.EmailIngestionConfig,
-	hCfg config.HindsightConfig,
+	hCfg hindsightResolvedConfig,
 	cand EmailCandidate,
 ) (hindsightEmailFetchResult, error) {
 	thread, err := client.GetThreadContent(ctx, emailCfg.UserEmail, cand.ThreadID)
@@ -717,7 +716,7 @@ func fetchHindsightEmailRetain(
 	ctx context.Context,
 	client EmailClient,
 	emailCfg config.EmailIngestionConfig,
-	hCfg config.HindsightConfig,
+	hCfg hindsightResolvedConfig,
 	cand EmailCandidate,
 ) hindsightEmailFetchResult {
 	res, err := fetchHindsightEmailRetainWithErr(ctx, client, emailCfg, hCfg, cand)
@@ -892,7 +891,7 @@ type hindsightConversationFetchResult struct {
 	Seeded        bool                     `json:"seeded,omitempty"`
 }
 
-func buildHindsightConversationBatches(cfg config.HindsightConfig, stack string, groups []relationshipThreadGroup) []HindsightRetainRequest {
+func buildHindsightConversationBatches(cfg hindsightResolvedConfig, stack string, groups []relationshipThreadGroup) []HindsightRetainRequest {
 	batches := make([]HindsightRetainRequest, 0, len(groups))
 	for _, g := range groups {
 		// Skip answered admin turns because HindsightThread already ingests them with replies;
@@ -1178,7 +1177,7 @@ func dispatchHindsightMemoryStoreRetainWithTimeouts(ctx context.Context, worker 
 	if action == factActionUpdated {
 		sendKeyBase = fmt.Sprintf("%s:u:%d", docID, now.UnixNano())
 	}
-	bankID, domain := resolveHindsightBank(cfg, "", sourceThreadID)
+	bankID, domain := resolveHindsightBank(cfg.HindsightConfig, "", sourceThreadID)
 	baseContext := "Explicit memory_store save"
 	if th := strings.TrimSpace(sourceThreadID); th != "" {
 		baseContext = "Explicit memory_store save in thread " + th

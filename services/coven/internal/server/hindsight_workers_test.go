@@ -139,11 +139,11 @@ func TestHindsightHelpers_Fallbacks(t *testing.T) {
 
 	assert.Equal(t, "", firstNonEmptyChannelID([]store.Message{{ChannelID: "  "}}))
 
-	emptyBatch := buildHindsightDiscordBatch(config.HindsightConfig{}, "aerial", "th-1", nil, 50)
+	emptyBatch := buildHindsightDiscordBatch(hindsightResolvedConfig{HindsightConfig: config.HindsightConfig{}}, "aerial", "th-1", nil, 50)
 	assert.True(t, emptyBatch.Enabled)
 	assert.Empty(t, emptyBatch.RetainReq.Items)
 
-	noChanBatch := buildHindsightDiscordBatch(config.HindsightConfig{BankID: "b1"}, "aerial", "th-9", []store.Message{{RowID: 1, Content: "hi", ResponseText: "ok"}}, 1)
+	noChanBatch := buildHindsightDiscordBatch(hindsightResolvedConfig{BankID: "b1"}, "aerial", "th-9", []store.Message{{RowID: 1, Content: "hi", ResponseText: "ok"}}, 1)
 	assert.True(t, noChanBatch.HasMore)
 	assert.Equal(t, []string{"source:discord", "channel:th-9", "domain:personal"}, noChanBatch.RetainReq.Items[0].Tags)
 }
@@ -174,7 +174,7 @@ func TestFetchHindsightEmailRetain_SkipCases(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := fetchHindsightEmailRetain(t.Context(), client, emCfg, config.HindsightConfig{}, tc.cand)
+			got := fetchHindsightEmailRetain(t.Context(), client, emCfg, hindsightResolvedConfig{HindsightConfig: config.HindsightConfig{}}, tc.cand)
 			assert.False(t, got.Failed)
 			assert.Equal(t, tc.wantSkipped, got.Skipped)
 		})
@@ -238,13 +238,13 @@ func TestReloadableHindsightConfig(t *testing.T) {
 	assert.Equal(t, initial, r.Reload())
 
 	// Valid reload updates snapshot.
-	require.NoError(t, os.WriteFile(cfgPath, []byte("hindsight:\n  enabled: true\n  url: 'http://h2:8888/'\n  bank_id: 'b2'\n  default_user_name: '  Casey  '\n  assistant_name: '  Aria  '\n  speaker_aliases:\n    '  U-1  ': '  Casey  '\n    '': 'ignored'\n  interval_minutes: 15\n  timeout_seconds: 30\n  max_concurrency: 16\n  min_score: 0.72\n"), 0o644))
+	require.NoError(t, os.WriteFile(cfgPath, []byte("hindsight:\n  enabled: true\n  url: 'http://h2:8888/'\n  bank_id: 'b2'\n  default_user_name: '  Casey  '\n  assistant_name: '  Aria  '\n  interval_minutes: 15\n  timeout_seconds: 30\n  max_concurrency: 16\n  min_score: 0.72\n"), 0o644))
 	got := r.Reload()
 	assert.Equal(t, "http://h2:8888", got.URL)
 	assert.Equal(t, "b2", got.BankID)
 	assert.Equal(t, "Casey", got.DefaultUserName)
 	assert.Equal(t, "Aria", got.AssistantName)
-	assert.Equal(t, map[string]string{"u-1": "Casey"}, got.SpeakerAliases)
+
 	assert.Equal(t, 15, got.IntervalMinutes)
 	assert.Equal(t, 30, got.TimeoutSeconds)
 	assert.Equal(t, 16, got.MaxConcurrency)
@@ -1113,8 +1113,8 @@ func TestHindsightIngest_DisabledSkipsMCPAndReschedules(t *testing.T) {
 
 func TestResolveHindsightSpeaker(t *testing.T) {
 	t.Parallel()
-	cfg := config.HindsightConfig{
-		SpeakerAliases: map[string]string{
+	cfg := hindsightResolvedConfig{
+		HindsightConfig: config.HindsightConfig{}, SpeakerAliases: map[string]string{
 			"u-123":             "Casey",
 			"casey_handle":      "Casey",
 			"casey display":     "Casey",
@@ -1123,12 +1123,12 @@ func TestResolveHindsightSpeaker(t *testing.T) {
 	}
 	tests := []struct {
 		name       string
-		cfg        config.HindsightConfig
+		cfg        hindsightResolvedConfig
 		fallback   string
 		candidates []string
 		want       string
 	}{
-		{name: "empty alias map returns fallback", cfg: config.HindsightConfig{}, fallback: "Fallback", candidates: []string{"u-123"}, want: "Fallback"},
+		{name: "empty alias map returns fallback", cfg: hindsightResolvedConfig{HindsightConfig: config.HindsightConfig{}}, fallback: "Fallback", candidates: []string{"u-123"}, want: "Fallback"},
 		{name: "matches discord id case-insensitively", cfg: cfg, fallback: "Other", candidates: []string{"  U-123  "}, want: "Casey"},
 		{name: "matches username after blank candidate", cfg: cfg, fallback: "Other", candidates: []string{"   ", "CASEY_HANDLE"}, want: "Casey"},
 		{name: "matches display name", cfg: cfg, fallback: "Other", candidates: []string{"unknown-id", "unknown-user", "Casey Display"}, want: "Casey"},
@@ -1145,8 +1145,8 @@ func TestResolveHindsightSpeaker(t *testing.T) {
 
 func TestCanonicalizeHindsightEmailFrom(t *testing.T) {
 	t.Parallel()
-	cfg := config.HindsightConfig{
-		SpeakerAliases: map[string]string{
+	cfg := hindsightResolvedConfig{
+		HindsightConfig: config.HindsightConfig{}, SpeakerAliases: map[string]string{
 			"casey@example.com": "Casey",
 			"jordan display":    "Jordan",
 			"malformed sender":  "Sam",
@@ -1203,7 +1203,7 @@ func TestFormatHindsightDiscordTurns_DefaultLabels(t *testing.T) {
 		{Content: "hi", ResponseText: "hello", CreatedAt: at},
 		{Content: "status?", ResponseText: "green"},
 	}
-	defaultOut := formatHindsightDiscordTurns(config.HindsightConfig{}, "", turns)
+	defaultOut := formatHindsightDiscordTurns(hindsightResolvedConfig{HindsightConfig: config.HindsightConfig{}}, "", turns)
 	assert.Equal(t, "[2026-02-03T04:05:06Z] User: hi\nAssistant: hello\n\nUser: status?\nAssistant: green", defaultOut)
 }
 
@@ -1220,11 +1220,10 @@ func TestFetchHindsightEmailRetain_CanonicalizesFromWithoutMutating(t *testing.T
 	client := &stubHindsightEmailClient{
 		threads: map[string]*EmailThread{"th-canon": origThread},
 	}
-	hCfg := config.HindsightConfig{
+	hCfg := hindsightResolvedConfig{
 		Enabled: true,
 		URL:     "http://hindsight.test:8888",
-		BankID:  "aerial-personal",
-		SpeakerAliases: map[string]string{
+		BankID:  "aerial-personal", SpeakerAliases: map[string]string{
 			"casey@example.com": "Casey",
 			"jordan display":    "Jordan",
 		},
@@ -1272,16 +1271,18 @@ func TestHindsightIngest_CalendarCanonicalizesAttendeesAndTimestamps(t *testing.
 			},
 		},
 	}
+	st := store.NewSQLStore(newTestDB(t))
+	require.NoError(t, st.UpsertEntityGraph(t.Context(), store.EntityGraphUpdate{
+		Entities: []store.EntityUpsertInput{{CanonicalName: "Jordan", Kind: "person", Aliases: []string{"jordan@example.com"}}},
+	}))
 	worker := NewWorker(WorkerConfig{
+		Store:          st,
 		CalendarClient: calClient,
 		Hindsight: config.HindsightConfig{
 			Enabled:         true,
 			URL:             "http://hindsight.test:8888",
 			BankID:          "aerial-personal",
 			CalendarEnabled: true,
-			SpeakerAliases: map[string]string{
-				"jordan@example.com": "Jordan",
-			},
 		},
 	})
 	snap := hindsightIngestConfigSnapshot{
@@ -1331,11 +1332,10 @@ func TestHindsightIngest_ConversationIngest_SkipsAnsweredAdminTurns(t *testing.T
 		testConvMsg{id: "sa-13", rowID: 13, threadID: "th-unanswered", channelID: "ch-gen", authorID: "u-admin", authorName: "casey", isAdmin: true, content: "no reply yet", responseText: "", age: 30 * time.Minute},
 		testConvMsg{id: "sa-14", rowID: 14, threadID: "th-silent", channelID: "ch-gen", authorID: "u-admin", authorName: "casey", isAdmin: true, content: "silent admin turn", responseText: "[SILENT_TURN]", age: 20 * time.Minute},
 	)
-	hCfg := config.HindsightConfig{
+	hCfg := hindsightResolvedConfig{
 		Enabled: true,
 		URL:     "http://hindsight.test:8888",
-		BankID:  "aerial-personal",
-		SpeakerAliases: map[string]string{
+		BankID:  "aerial-personal", SpeakerAliases: map[string]string{
 			"u-admin": "Casey",
 			"u-peer":  "Sam",
 		},
@@ -1343,10 +1343,10 @@ func TestHindsightIngest_ConversationIngest_SkipsAnsweredAdminTurns(t *testing.T
 	worker := NewWorker(WorkerConfig{
 		Store:     store.NewSQLStore(db),
 		Stack:     "aerial",
-		Hindsight: hCfg,
+		Hindsight: hCfg.HindsightConfig,
 	})
 	snap := hindsightIngestConfigSnapshot{
-		Hindsight:     hCfg,
+		Hindsight:     hCfg.HindsightConfig,
 		Relationships: normalizeRelationshipConfig(config.RelationshipExtractionConfig{MaxThreadsPerRun: 10}),
 	}
 	h := restatetest.NewObjectHarness(t, "aerial", restatetest.WithInitialState(hindsightConversationWatermarkStateKey, int64(5)))
@@ -1382,7 +1382,7 @@ func TestHindsightIngest_ConversationIngest_SkipsAnsweredAdminTurns(t *testing.T
 	seedConvMsgs(t, dbOnly,
 		testConvMsg{id: "only-20", rowID: 20, threadID: "th-only", channelID: "ch-gen", authorID: "u-admin", authorName: "casey", isAdmin: true, content: "handled", responseText: "done", age: time.Hour},
 	)
-	onlyWorker := NewWorker(WorkerConfig{Store: store.NewSQLStore(dbOnly), Stack: "aerial", Hindsight: hCfg})
+	onlyWorker := NewWorker(WorkerConfig{Store: store.NewSQLStore(dbOnly), Stack: "aerial", Hindsight: hCfg.HindsightConfig})
 	hOnly := restatetest.NewObjectHarness(t, "aerial", restatetest.WithInitialState(hindsightConversationWatermarkStateKey, int64(15)))
 	require.NoError(t, NewHindsightIngest(onlyWorker).runConversationIngest(hOnly.ObjCtx, "aerial", snap))
 	wmOnly, ok := hOnly.State(hindsightConversationWatermarkStateKey)
@@ -1398,9 +1398,9 @@ func TestHindsightIngest_ConversationIngest_SkipsAnsweredAdminTurns(t *testing.T
 		testConvMsg{id: "tr-11", rowID: 11, threadID: "th-2", channelID: "ch-gen", authorID: "u-peer", authorName: "sam", content: "second", age: 50 * time.Minute},
 		testConvMsg{id: "tr-12", rowID: 12, threadID: "th-3", channelID: "ch-gen", authorID: "u-admin", authorName: "casey", isAdmin: true, content: "after cutoff", responseText: "answered", age: 40 * time.Minute},
 	)
-	truncWorker := NewWorker(WorkerConfig{Store: store.NewSQLStore(dbTrunc), Stack: "aerial", Hindsight: hCfg})
+	truncWorker := NewWorker(WorkerConfig{Store: store.NewSQLStore(dbTrunc), Stack: "aerial", Hindsight: hCfg.HindsightConfig})
 	truncSnap := hindsightIngestConfigSnapshot{
-		Hindsight:     hCfg,
+		Hindsight:     hCfg.HindsightConfig,
 		Relationships: normalizeRelationshipConfig(config.RelationshipExtractionConfig{MaxThreadsPerRun: 1}),
 	}
 	hTrunc := restatetest.NewObjectHarness(t, "aerial", restatetest.WithInitialState(hindsightConversationWatermarkStateKey, int64(5)))
@@ -1422,7 +1422,7 @@ func TestWithHindsightSpeakerContext(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tc.want, withHindsightSpeakerContext(config.HindsightConfig{DefaultUserName: tc.user, AssistantName: tc.assistant}, tc.base))
+			assert.Equal(t, tc.want, withHindsightSpeakerContext(hindsightResolvedConfig{DefaultUserName: tc.user, AssistantName: tc.assistant}, tc.base))
 		})
 	}
 }
@@ -1431,13 +1431,13 @@ func TestHindsightRetain_SpeakerContextAnchorPropagation(t *testing.T) {
 	t.Parallel()
 	hCfg := config.HindsightConfig{Enabled: true, URL: "http://hindsight.test:8888", BankID: "aerial-personal", CalendarEnabled: true, DefaultUserName: "Jordan Taylor", AssistantName: "Atlas"}
 
-	dReq := buildHindsightDiscordRetainReq(hCfg, "aerial", "ch-general", "th-discord", "discord:aerial:th-discord:1-2", "Discord thread th-discord in channel ch-general", "Jordan Taylor: hello\nAtlas: hi", time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
+	dReq := buildHindsightDiscordRetainReq(hindsightResolvedConfig{HindsightConfig: hCfg}, "aerial", "ch-general", "th-discord", "discord:aerial:th-discord:1-2", "Discord thread th-discord in channel ch-general", "Jordan Taylor: hello\nAtlas: hi", time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
 	require.Len(t, dReq.Items, 1)
 	assert.Equal(t, "discord:aerial:th-discord:1-2", dReq.IdempotencyKey)
 	assert.Equal(t, "Discord thread th-discord in channel ch-general — identities: Jordan Taylor (the user), Atlas (the assistant)", dReq.Items[0].Context)
 
 	emailClient := &stubHindsightEmailClient{threads: map[string]*EmailThread{"th-email": {ThreadID: "th-email", Subject: "Trip Logistics", Messages: []EmailThreadMessage{{From: "Jordan Taylor <jordan@example.com>", Body: "Confirming flight times"}}}}}
-	emailRes, err := fetchHindsightEmailRetainWithErr(t.Context(), emailClient, config.EmailIngestionConfig{UserEmail: "jordan@example.com"}, hCfg, EmailCandidate{ThreadID: "th-email", LatestMessageID: "m-9", IsSent: true})
+	emailRes, err := fetchHindsightEmailRetainWithErr(t.Context(), emailClient, config.EmailIngestionConfig{UserEmail: "jordan@example.com"}, hindsightResolvedConfig{HindsightConfig: hCfg}, EmailCandidate{ThreadID: "th-email", LatestMessageID: "m-9", IsSent: true})
 	require.NoError(t, err)
 	require.Len(t, emailRes.RetainReq.Items, 1)
 	assert.Equal(t, "email:th-email:m-9", emailRes.RetainReq.IdempotencyKey)

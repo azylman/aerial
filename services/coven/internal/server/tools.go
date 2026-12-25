@@ -577,7 +577,7 @@ func (h *ToolHandler) storeDirectHindsight(ctx context.Context, cfg config.Hinds
 		Items: []HindsightRetainItem{
 			{
 				Content:    factText,
-				Context:    withHindsightSpeakerContextForAgent(cfg, sourceAgent, baseContext),
+				Context:    withHindsightSpeakerContextForAgent(loadDynamicHindsightConfig(ctx, h.store, cfg), sourceAgent, baseContext),
 				Timestamp:  now.Format(time.RFC3339),
 				DocumentID: docID,
 				Tags: []string{
