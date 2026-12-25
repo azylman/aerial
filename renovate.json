@@ -9,6 +9,9 @@
     "at any time"
   ],
   "minimumReleaseAge": "5 days",
+  "minimumReleaseAgeBehaviour": "timestamp-optional",
+  "prHourlyLimit": 0,
+  "prConcurrentLimit": 10,
   "vulnerabilityAlerts": {
     "enabled": true,
     "minimumReleaseAge": "0 days"
@@ -388,23 +391,6 @@
         "major"
       ],
       "groupName": "github-actions (major)"
-    },
-    {
-      "description": "Group non-major Kubernetes manifest updates",
-      "matchManagers": [
-        "kubernetes"
-      ],
-      "matchPackageNames": [
-        "!/^ghcr\\.io\\/azylman\\//"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch",
-        "digest",
-        "pin",
-        "pinDigest"
-      ],
-      "groupName": "kubernetes manifests"
     },
     {
       "description": "Group major Kubernetes manifest updates",
