@@ -4,3 +4,4 @@ kind: Kustomization
 resources:
   - postgres-and-secrets.yaml
   - infisical.yaml
+  - flux-instance.yaml
