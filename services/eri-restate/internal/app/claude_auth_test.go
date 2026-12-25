@@ -16,11 +16,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/services/eri/pkg/ambient"
 	"github.com/azylman/aerial/services/eri/pkg/bootstrap"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/env"
 	"github.com/azylman/aerial/services/eri/pkg/metrics"
+	"github.com/azylman/aerial/services/eri/pkg/queue"
 	"github.com/azylman/aerial/services/eri/pkg/runner"
+	"github.com/azylman/aerial/services/eri/pkg/session"
 )
 
 func TestClaudeCredentialsSyncAndPrePollHook(t *testing.T) {
@@ -339,21 +342,35 @@ func TestClaudeAuthRefresh_ReloadsProvisionerAndMarksDirty(t *testing.T) {
 }
 
 func TestClaudePool_SpawnsWithRotatedFileToken(t *testing.T) {
-	t.Parallel()
 	tmp := t.TempDir()
 	tokenFile := filepath.Join(tmp, "CLAUDE_CODE_OAUTH_TOKEN")
 	require.NoError(t, os.WriteFile(tokenFile, []byte("sk-ant-oat01-v1\n"), 0o600))
 
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-boot")
+	oldTokenPath := claudeOAuthTokenPath
+	claudeOAuthTokenPath = tokenFile
+	t.Cleanup(func() { claudeOAuthTokenPath = oldTokenPath })
+
+	cur := &config.ConfigData{
+		Engine:  config.EngineClaude,
+		DataDir: filepath.Join(tmp, "data"),
+		Model:   "claude-sonnet-4-6",
+	}
+	appCfg := config.NewFromData(cur)
+	sessionMgr := session.New(filepath.Join(tmp, "home"), cur.DataDir)
+	ambientResolver := ambient.NewResolver(appCfg)
 	spawner := &recordingSpawner{}
-	pool := runner.NewUnifiedProcessPool(runner.PoolConfig{
-		Engine:        config.EngineClaude,
-		GeminiHomeDir: filepath.Join(tmp, "home"),
-		Env:           []string{"PATH=/usr/bin", "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-boot"},
-		ResolveBaseEnv: func(baseEnv []string) []string {
-			return resolveClaudeBaseEnv(baseEnv, tokenFile, func(string) string { return "sk-ant-oat01-boot" })
-		},
-	}, spawner)
-	t.Cleanup(func() { _ = pool.Close() })
+
+	bundle := initializeAgentPools(appCfg, cur, Config{HealthPort: "4028", AgentName: "aerial"}, sessionMgr, spawner, ambientResolver)
+	t.Cleanup(func() {
+		for _, p := range bundle.allPools {
+			_ = p.Close()
+		}
+	})
+
+	pool, ok := bundle.discordPools[queue.PoolKey{Ephemeral: false, Effort: "high"}].(*runner.UnifiedProcessPool)
+	require.True(t, ok)
+	require.NotNil(t, pool)
 
 	_, err := pool.GetOrCreate(t.Context(), "t1", "")
 	require.Error(t, err)
@@ -368,6 +385,7 @@ func TestClaudePool_SpawnsWithRotatedFileToken(t *testing.T) {
 	assert.NotContains(t, spawner.calls[0].Env, "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-boot")
 	assert.Contains(t, spawner.calls[1].Env, "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-v2")
 	assert.NotContains(t, spawner.calls[1].Env, "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-v1")
+	assert.NotContains(t, spawner.calls[1].Env, "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-boot")
 }
 
 func TestNewConfiguredProvisioner_ReadsClaudeOAuthFile(t *testing.T) {
