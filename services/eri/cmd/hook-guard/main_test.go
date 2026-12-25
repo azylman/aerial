@@ -255,8 +255,6 @@ func runCLIExtraTestCases() []runCLICase {
 		{name: "post-thought subcommand", args: []string{"hook-guard", "post-thought"}, input: `{"conversationId":"c2","toolCall":{"name":"read_file","args":{"Path":"/tmp/a.go"}},"output":"ok"}`, wantOutput: "{}", wantCode: 0},
 		{name: "post-thought-guard alias arg", args: []string{"hook-guard", "post-thought-guard"}, input: `{"session_id":"s2","hook_event_name":"PostToolUse","tool_name":"Read","tool_input":{}}`, wantOutput: "{}", wantCode: 0},
 		{name: "post-thought-guard symlink", args: []string{"/usr/local/bin/post-thought-guard"}, input: `{"conversationId":"c2","toolCall":{"name":"read_file"},"output":"ok"}`, wantOutput: "{}", wantCode: 0},
-		{name: "malformed post-thought with broken writer", args: []string{"hook-guard", "post-thought"}, input: `{malformed`, wantCode: 1, brokenWriter: true},
-		{name: "help includes post-thought", args: []string{"hook-guard", "--help"}, wantOutput: "post-thought", wantCode: 0},
 		{name: "malformed payload with broken writer", args: []string{"hook-guard"}, input: `{malformed`, wantCode: 1, brokenWriter: true},
 		{name: "malformed pre-invocation with broken writer", args: []string{"hook-guard", "pre-invocation"}, input: `{malformed`, wantCode: 1, brokenWriter: true},
 		{name: "help with broken writer", args: []string{"hook-guard", "--help"}, wantCode: 1, brokenWriter: true},

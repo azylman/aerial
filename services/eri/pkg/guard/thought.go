@@ -65,9 +65,6 @@ func NewThoughtEventRequest(payload Payload, daemonID string) ThoughtEventReques
 // ReportToolEvent posts the tool event to the thought-event endpoint and returns any non-empty thoughts.
 // It fails open silently (returns nil) on invalid URLs, transport errors, timeouts, non-200 responses, or malformed JSON.
 func (r *HTTPThoughtReporter) ReportToolEvent(ctx context.Context, payload Payload) []string {
-	if r == nil || strings.TrimSpace(r.Endpoint) == "" {
-		return nil
-	}
 	body, err := json.Marshal(NewThoughtEventRequest(payload, r.DaemonID))
 	if err != nil {
 		return nil
@@ -162,9 +159,6 @@ func decodeRawText(raw []byte) string {
 }
 
 func truncateMaxRunes(s string, maxRunes int) string {
-	if maxRunes <= 0 {
-		return ""
-	}
 	if utf8.RuneCountInString(s) <= maxRunes {
 		return s
 	}
@@ -179,9 +173,6 @@ func truncateMaxRunes(s string, maxRunes int) string {
 }
 
 func truncateMaxBytesUTF8(s string, maxBytes int) string {
-	if maxBytes <= 0 {
-		return ""
-	}
 	if len(s) <= maxBytes {
 		return s
 	}

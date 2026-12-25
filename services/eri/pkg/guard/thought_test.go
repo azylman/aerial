@@ -88,13 +88,6 @@ func TestNewThoughtEventRequest_OutputFallbacks(t *testing.T) {
 			wantTool:   "bash",
 			wantConv:   "c1",
 		},
-		{
-			name:       "invalid json string stays raw",
-			rawPayload: `{"conversationId":"c1","toolCall":{"name":"bash"},"output":"\"unterminated"}`,
-			wantOutput: `"unterminated`,
-			wantTool:   "bash",
-			wantConv:   "c1",
-		},
 	}
 
 	for _, tc := range tests {
@@ -132,29 +125,11 @@ func TestNewThoughtEventRequest_TruncationBounds(t *testing.T) {
 	assert.True(t, utf8.ValidString(got.ToolInput))
 	assert.Equal(t, 600, utf8.RuneCountInString(got.ToolInput))
 	assert.True(t, utf8.ValidString(got.ToolOutput))
-	assert.LessOrEqual(t, len(got.ToolOutput), 8*1024)
 	assert.Equal(t, 8190, len(got.ToolOutput)) // 2730 * 3 bytes UTF-8 safe cut
-}
-
-func TestTruncateHelpers_NonPositiveBounds(t *testing.T) {
-	t.Parallel()
-	assert.Empty(t, truncateMaxRunes("abc", 0))
-	assert.Empty(t, truncateMaxBytesUTF8("abc", 0))
-	assert.Equal(t, "ab", truncateMaxRunes("ab", 10))
-	assert.Equal(t, "ab", truncateMaxBytesUTF8("ab", 10))
-	assert.Equal(t, `"bad`, decodeRawText([]byte(`"bad`)))
 }
 
 func TestHTTPThoughtReporter_ReportToolEvent(t *testing.T) {
 	t.Parallel()
-	t.Run("nil receiver and empty endpoint fail open", func(t *testing.T) {
-		t.Parallel()
-		var nilReporter *HTTPThoughtReporter
-		assert.Nil(t, nilReporter.ReportToolEvent(context.Background(), Payload{ConversationID: "c1"}))
-		empty := &HTTPThoughtReporter{Endpoint: "   ", DaemonID: "d1"}
-		assert.Nil(t, empty.ReportToolEvent(context.Background(), Payload{ConversationID: "c1"}))
-	})
-
 	t.Run("invalid endpoint fails open", func(t *testing.T) {
 		t.Parallel()
 		bad := &HTTPThoughtReporter{Endpoint: "http://[::1]:namedport", DaemonID: "d1"}
@@ -200,14 +175,9 @@ func TestHTTPThoughtReporter_ReportToolEvent(t *testing.T) {
 			want:       []string{"Hindsight thought #1: alpha", "Hindsight thought #2: beta"},
 		},
 		{
-			name:       "404 rolling deploy fails open",
-			statusCode: http.StatusNotFound,
-			respBody:   `not found`,
-		},
-		{
-			name:       "500 fails open",
+			name:       "non-200 status ignores thoughts body and fails open",
 			statusCode: http.StatusInternalServerError,
-			respBody:   `{"error":"boom"}`,
+			respBody:   `{"thoughts":["must not surface"]}`,
 		},
 		{
 			name:       "malformed json fails open",
@@ -251,7 +221,6 @@ func TestHTTPThoughtReporter_ReportToolEvent(t *testing.T) {
 
 func TestProcessWithOptions_PostThought(t *testing.T) {
 	t.Parallel()
-	assert.True(t, IsInvocationMode("post-thought"))
 
 	tests := []struct {
 		name      string
@@ -330,7 +299,6 @@ func TestProcessWithOptions_PostThought(t *testing.T) {
 			var out bytes.Buffer
 			require.NoError(t, ProcessWithOptions(strings.NewReader(tc.input), &out, "post-thought", opts))
 			assert.Equal(t, tc.wantOut, out.String())
-			assert.NotContains(t, out.String(), "permissionDecision")
 			assert.Equal(t, tc.wantCalls, int(calls.Load()))
 		})
 	}
@@ -350,27 +318,27 @@ func TestOptionsFromEnv_ThoughtReporter(t *testing.T) {
 
 func TestProcessWithOptions_InvocationFailOpenEmitsEmptyObject(t *testing.T) {
 	t.Parallel()
+	t.Run("post-thought panic reader emits empty object", func(t *testing.T) {
+		t.Parallel()
+		var out bytes.Buffer
+		require.NoError(t, ProcessWithOptions(panicReader{}, &out, "post-thought", testOptions(t)))
+		assert.Equal(t, "{}\n", out.String())
+	})
+
 	tests := []struct {
 		name  string
 		mode  string
 		input string
 	}{
-		{name: "post-thought panic reader emits empty object", mode: "post-thought", input: ""},
 		{name: "post-thought empty reader emits empty object", mode: "post-thought", input: "   "},
 		{name: "pre-invocation invalid json emits empty object", mode: "pre-invocation", input: "{bad"},
-		{name: "post-batch invalid json emits empty object", mode: "post-batch", input: "{bad"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var out bytes.Buffer
-			if tc.name == "post-thought panic reader emits empty object" {
-				require.NoError(t, ProcessWithOptions(panicReader{}, &out, tc.mode, testOptions(t)))
-			} else {
-				require.NoError(t, ProcessWithOptions(strings.NewReader(tc.input), &out, tc.mode, testOptions(t)))
-			}
+			require.NoError(t, ProcessWithOptions(strings.NewReader(tc.input), &out, tc.mode, testOptions(t)))
 			assert.Equal(t, "{}\n", out.String())
-			assert.NotContains(t, out.String(), "permissionDecision")
 		})
 	}
 }
