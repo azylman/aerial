@@ -781,6 +781,8 @@ type hindsightLiveRecallCase struct {
 	wantPromptContains []string
 	wantPromptExcludes []string
 	wantWarnLog        bool
+	budget             string
+	wantBudget         string
 }
 
 func runHindsightLiveRecallCase(t *testing.T, tc hindsightLiveRecallCase) {
@@ -827,6 +829,7 @@ func runHindsightLiveRecallCase(t *testing.T, tc hindsightLiveRecallCase) {
 			BankID:         "default-bank",
 			RecallTypes:    []string{"observation"},
 			MaxTokens:      512,
+			Budget:         tc.budget,
 			MinScore:       0.85,
 			TimeoutSeconds: 5,
 		},
@@ -864,6 +867,11 @@ func runHindsightLiveRecallCase(t *testing.T, tc hindsightLiveRecallCase) {
 		assert.Equal(t, tc.wantQuery, gotReq.Query)
 		assert.Equal(t, []string{"observation"}, gotReq.Types)
 		assert.Equal(t, 512, gotReq.MaxTokens)
+		wantBudget := tc.wantBudget
+		if wantBudget == "" {
+			wantBudget = "low"
+		}
+		assert.Equal(t, wantBudget, gotReq.Budget)
 		assert.Equal(t, before+1, testutil.ToFloat64(metrics.HindsightLiveRecallTotal.WithLabelValues(tc.wantStatus)))
 	}
 	if tc.wantWarnLog {
@@ -900,6 +908,8 @@ func TestResolveRelationshipPromptContext_HindsightLiveRecall(t *testing.T) {
 		},
 		{
 			name:               "all misses below min_score inject zero memory",
+			budget:             "high",
+			wantBudget:         "high",
 			covenResp:          `{"entities":[],"context":""}`,
 			burst:              []db.Message{{Content: "random greeting"}},
 			hindsightStatus:    http.StatusOK,

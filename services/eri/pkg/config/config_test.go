@@ -1442,6 +1442,13 @@ func TestHindsightConfig_UnmarshalCloneAndRouting(t *testing.T) {
 	assert.Equal(t, 0.85, got.MinScore)
 	assert.Equal(t, DefaultHindsightTimeoutSeconds, got.TimeoutSeconds)
 	assert.Equal(t, 5*time.Second, got.GetTimeout())
+	assert.Equal(t, "low", got.Budget)
+	for in, want := range map[string]string{"mid": "mid", "HIGH": "high", "bogus": "low", "": "low"} {
+		bp := writeTempYAML(t, "hindsight:\n  budget: \""+in+"\"\nchannels:\n  default:\n    mode: \"threads\"\n")
+		bc, bErr := LoadConfigFromLookup(mapLookup(nil), bp)
+		assert.Equal(t, want, bc.Current().Hindsight.Budget, bErr)
+	}
+	assert.Equal(t, "mid", cloneConfigData(&ConfigData{Hindsight: HindsightConfig{Budget: "mid"}}).Hindsight.Budget)
 
 	cloned := cloneConfigData(cfg.Current())
 	assert.True(t, cloned.Hindsight.ThoughtsEnabled)
@@ -1461,7 +1468,8 @@ func TestHindsightConfig_UnmarshalCloneAndRouting(t *testing.T) {
 	assert.Equal(t, DefaultHindsightTimeoutSeconds, def.TimeoutSeconds)
 	assert.Equal(t, DefaultHindsightMaxTokens, def.MaxTokens)
 	assert.Equal(t, []string{"observation"}, def.RecallTypes)
-	assert.Equal(t, 0.0, def.MinScore)
+	assert.Equal(t, DefaultHindsightBudget, def.Budget)
+	assert.Zero(t, def.MinScore)
 	assert.False(t, def.LiveRecall)
 	assert.False(t, def.ThoughtsEnabled)
 	assert.Empty(t, def.URL)

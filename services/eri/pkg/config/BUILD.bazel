@@ -6,6 +6,7 @@ go_library(
     srcs = [
         "config.go",
         "errdomain.go",
+        "hindsight.go",
         "policy.go",
     ],
     importpath = "github.com/azylman/aerial/services/eri/pkg/config",
