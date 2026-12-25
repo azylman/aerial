@@ -51,14 +51,15 @@ jobs:
           set -euo pipefail
           OWNER_LC="${OWNER,,}"
           MIRRORS=(
-            "docker.io/infisical/infisical:v0.167.4|ghcr.io/${OWNER_LC}/mirror-infisical:v0.167.4"
-            "docker.io/persesdev/perses:v0.55.1|ghcr.io/${OWNER_LC}/mirror-perses:v0.55.1"
-            "docker.io/onkernel/chromium-headful:18b59bc|ghcr.io/${OWNER_LC}/mirror-chromium-headful:18b59bc"
+            "docker.io/infisical/infisical|mirror-infisical|v0.167.4"
+            "docker.io/persesdev/perses|mirror-perses|v0.55.1"
+            "docker.io/onkernel/chromium-headful|mirror-chromium-headful|18b59bc"
           )
 
           for entry in "${MIRRORS[@]}"; do
-            SRC="${entry%%|*}"
-            DST="${entry#*|}"
+            IFS='|' read -r SRC_REPO DST_NAME TAG <<< "${entry}"
+            SRC="${SRC_REPO}:${TAG}"
+            DST="ghcr.io/${OWNER_LC}/${DST_NAME}:${TAG}"
             echo "::group::Mirroring ${SRC} -> ${DST}"
             SRC_DIGEST=$(crane digest "${SRC}")
             DST_DIGEST=""

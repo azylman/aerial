@@ -36,7 +36,9 @@
     "dockerfile",
     "mise",
     "github-actions",
-    "kubernetes"
+    "kubernetes",
+    "flux",
+    "custom.regex"
   ],
   "gomod": {
     "postUpdateOptions": [
@@ -71,6 +73,34 @@
       "/^k8s/.*\\.ya?ml$/"
     ]
   },
+  "flux": {
+    "managerFilePatterns": [
+      "/^k8s/.*\\.ya?ml$/"
+    ]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Track semver-tagged upstream images mirrored to GHCR in mirror-upstream-images.yml",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/mirror-upstream-images\\.yml$/"
+      ],
+      "matchStrings": [
+        "\"(?<depName>docker\\.io/[^|]+)\\|mirror-[^|]+\\|(?<currentValue>v?\\d+\\.\\d+\\.\\d+[^\"]*)\""
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Track mirrored ghcr.io/azylman/mirror-* image tags in k8s manifests alongside mirror-upstream-images.yml",
+      "managerFilePatterns": [
+        "/^k8s/.*\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n\\s+image:\\s+ghcr\\.io/[^/]+/mirror-[^:]+:(?<currentValue>\\S+)"
+      ]
+    }
+  ],
   "packageRules": [
     {
       "description": "Ignore internal Go module paths",
@@ -456,6 +486,54 @@
         "major"
       ],
       "groupName": "coupled kubernetes images (major)"
+    },
+    {
+      "description": "Group non-major Flux HelmRelease updates",
+      "matchManagers": [
+        "flux"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "flux helm releases"
+    },
+    {
+      "description": "Group major Flux HelmRelease updates",
+      "matchManagers": [
+        "flux"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "flux helm releases (major)"
+    },
+    {
+      "description": "Group non-major mirrored upstream image updates across mirror workflow and k8s manifests",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "mirrored upstream images"
+    },
+    {
+      "description": "Group major mirrored upstream image updates across mirror workflow and k8s manifests",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "mirrored upstream images (major)"
     }
   ]
 }
