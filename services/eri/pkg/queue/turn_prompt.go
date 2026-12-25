@@ -439,6 +439,9 @@ func (te *turnExecution) buildTurnPrompt(ctx context.Context) error {
 		Timezone:               tz,
 		NoProgressCards:        te.policy.NoProgressCards || isHTTPClientBurst(te.burst) || te.isDispatch(),
 	})
+	if _, _, ok := te.resolveHindsightThoughtsConfig(); ok {
+		te.turnPrompt = prependPromptLayer(te.turnPrompt, hindsightThoughtsDeclaration)
+	}
 	trace.SpanFromContext(ctx).SetAttributes(attrPromptColdStart.Bool(isColdStart), attrPromptChars.Int(len(te.turnPrompt)))
 	return nil
 }

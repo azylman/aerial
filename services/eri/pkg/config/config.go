@@ -265,6 +265,7 @@ const (
 type HindsightConfig struct {
 	URL                   string   `yaml:"url,omitempty"                     json:"url,omitempty"`
 	LiveRecall            bool     `yaml:"live_recall,omitempty"             json:"live_recall,omitempty"`
+	ThoughtsEnabled       bool     `yaml:"thoughts_enabled,omitempty"        json:"thoughts_enabled,omitempty"`
 	BankID                string   `yaml:"bank_id,omitempty"                 json:"bank_id,omitempty"`
 	EngineeringBankID     string   `yaml:"engineering_bank_id,omitempty"     json:"engineering_bank_id,omitempty"`
 	EngineeringChannelIDs []string `yaml:"engineering_channel_ids,omitempty" json:"engineering_channel_ids,omitempty"`
@@ -328,6 +329,7 @@ func normalizeHindsightConfig(raw HindsightConfig) HindsightConfig {
 	return HindsightConfig{
 		URL:                   strings.TrimRight(strings.TrimSpace(raw.URL), "/"),
 		LiveRecall:            raw.LiveRecall,
+		ThoughtsEnabled:       raw.ThoughtsEnabled,
 		BankID:                strings.TrimSpace(raw.BankID),
 		EngineeringBankID:     strings.TrimSpace(raw.EngineeringBankID),
 		EngineeringChannelIDs: normalizeRelationshipExcludeEntities(raw.EngineeringChannelIDs),
@@ -934,6 +936,7 @@ func cloneConfigData(src *ConfigData) *ConfigData {
 	dst.Hindsight = HindsightConfig{
 		URL:                   src.Hindsight.URL,
 		LiveRecall:            src.Hindsight.LiveRecall,
+		ThoughtsEnabled:       src.Hindsight.ThoughtsEnabled,
 		BankID:                src.Hindsight.BankID,
 		EngineeringBankID:     src.Hindsight.EngineeringBankID,
 		EngineeringChannelIDs: cloneStringSlice(src.Hindsight.EngineeringChannelIDs),
