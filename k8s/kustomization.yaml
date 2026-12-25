@@ -11,6 +11,10 @@ resources:
   - observability-and-mcp.yaml
   - hindsight.yaml
 
+components:
+  - components/otel-tracing
+  - components/git-sync-mounts
+
 generatorOptions:
   disableNameSuffixHash: true
   annotations:

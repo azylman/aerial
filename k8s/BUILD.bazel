@@ -23,6 +23,7 @@ go_test(
         "operators/*.yaml",
         "operators/core/*.yaml",
         "addons/**/*.yaml",
+        "components/**/*.yaml",
     ]) + [
         # keep
         "//services/homepage:configmap_sources",

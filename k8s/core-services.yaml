@@ -59,6 +59,8 @@ metadata:
   annotations:
     reloader.stakater.com/auto: "true"
   labels:
+    aerial.dev/git-sync-share: "true"
+    aerial.dev/otel: "true"
     app.kubernetes.io/name: eri
   name: eri
   namespace: default
@@ -81,18 +83,6 @@ spec:
       serviceAccountName: eri-aerial
       containers:
         - env:
-            - name: POD_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.name
-            - name: POD_NAMESPACE
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.namespace
-            - name: NODE_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: spec.nodeName
             - name: OTEL_RESOURCE_ATTRIBUTES
               value: k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),service.version=${TAG_AERIAL_ERI:=latest}
             - name: PORT
@@ -160,17 +150,11 @@ spec:
             - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               name: kube-api-access
               readOnly: true
-            - mountPath: /share
-              name: share
-              readOnly: true
             - mountPath: /secrets
               name: shared-secrets
               readOnly: true
             - mountPath: /var/run/secrets/pg-tls
               name: pg-tls
-              readOnly: true
-            - mountPath: /config/tracing
-              name: tracing-config
               readOnly: true
       securityContext:
         fsGroup: 65533
@@ -194,10 +178,6 @@ spec:
                         apiVersion: v1
                         fieldPath: metadata.namespace
                       path: namespace
-        - hostPath:
-            path: /var/lib/aerial/repos
-            type: Directory
-          name: share
         - name: shared-secrets
           secret:
             defaultMode: 256
@@ -219,10 +199,6 @@ spec:
                     - key: ca.crt
                       path: ca.crt
                   name: postgres-19-ca
-        - configMap:
-            name: tracing-config
-            optional: true
-          name: tracing-config
 ---
 apiVersion: v1
 kind: Service
@@ -271,6 +247,8 @@ apiVersion: restate.dev/v1beta1
 kind: RestateDeployment
 metadata:
   labels:
+    aerial.dev/git-sync-share: "true"
+    aerial.dev/otel: "true"
     app.kubernetes.io/name: eri-restate
   name: eri-restate
   namespace: default
@@ -291,18 +269,6 @@ spec:
       serviceAccountName: eri-aerial
       containers:
         - env:
-            - name: POD_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.name
-            - name: POD_NAMESPACE
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.namespace
-            - name: NODE_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: spec.nodeName
             - name: OTEL_RESOURCE_ATTRIBUTES
               value: k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),service.version=${TAG_AERIAL_ERI_RESTATE:=latest}
             - name: HEALTH_PORT
@@ -418,9 +384,6 @@ spec:
             - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               name: kube-api-access
               readOnly: true
-            - mountPath: /share
-              name: share
-              readOnly: true
             - mountPath: /tmp
               name: tmp
             - mountPath: /data
@@ -440,9 +403,6 @@ spec:
               readOnly: true
             - mountPath: /var/run/secrets/pg-tls
               name: pg-tls
-              readOnly: true
-            - mountPath: /config/tracing
-              name: tracing-config
               readOnly: true
             - mountPath: /opt/harness
               name: harness
@@ -537,10 +497,6 @@ spec:
                         fieldPath: metadata.namespace
                       path: namespace
         - hostPath:
-            path: /var/lib/aerial/repos
-            type: Directory
-          name: share
-        - hostPath:
             path: /var/lib/aerial/brain-data
             type: DirectoryOrCreate
           name: brain-data
@@ -606,10 +562,6 @@ spec:
                     - key: ca.crt
                       path: ca.crt
                   name: postgres-19-ca
-        - configMap:
-            name: tracing-config
-            optional: true
-          name: tracing-config
         - image:
             pullPolicy: Always
             reference: ${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-harness-agy:latest
@@ -653,6 +605,8 @@ metadata:
   annotations:
     reloader.stakater.com/auto: "true"
   labels:
+    aerial.dev/git-sync-share: "true"
+    aerial.dev/otel: "true"
     app.kubernetes.io/name: egress-proxy
   name: egress-proxy
   namespace: default
@@ -674,18 +628,6 @@ spec:
     spec:
       containers:
         - env:
-            - name: POD_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.name
-            - name: POD_NAMESPACE
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.namespace
-            - name: NODE_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: spec.nodeName
             - name: OTEL_RESOURCE_ATTRIBUTES
               value: k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),service.version=${TAG_AERIAL_EGRESS_PROXY:=latest}
             - name: PROXY_PORT
@@ -761,25 +703,15 @@ spec:
           securityContext:
             runAsNonRoot: true
           volumeMounts:
-            - mountPath: /share
-              name: share
-              readOnly: true
             - mountPath: /secrets
               name: shared-secrets
               readOnly: true
             - mountPath: /var/run/secrets/pg-tls
               name: pg-tls
               readOnly: true
-            - mountPath: /config/tracing
-              name: tracing-config
-              readOnly: true
       securityContext:
         fsGroup: 65533
       volumes:
-        - hostPath:
-            path: /var/lib/aerial/repos
-            type: Directory
-          name: share
         - name: shared-secrets
           secret:
             defaultMode: 288
@@ -801,10 +733,6 @@ spec:
                     - key: ca.crt
                       path: ca.crt
                   name: postgres-19-ca
-        - configMap:
-            name: tracing-config
-            optional: true
-          name: tracing-config
 ---
 apiVersion: v1
 kind: Service
@@ -840,6 +768,7 @@ metadata:
   annotations:
     reloader.stakater.com/auto: "true"
   labels:
+    aerial.dev/otel: "true"
     app.kubernetes.io/name: vanadis
   name: vanadis
   namespace: default
@@ -862,18 +791,6 @@ spec:
       serviceAccountName: vanadis
       containers:
         - env:
-            - name: POD_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.name
-            - name: POD_NAMESPACE
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.namespace
-            - name: NODE_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: spec.nodeName
             - name: OTEL_RESOURCE_ATTRIBUTES
               value: k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),service.version=${TAG_AERIAL_VANADIS:=latest}
             - name: PORT
@@ -912,9 +829,6 @@ spec:
             - mountPath: /var/run/secrets/pg-tls
               name: pg-tls
               readOnly: true
-            - mountPath: /config/tracing
-              name: tracing-config
-              readOnly: true
       volumes:
         - name: kube-api-access
           projected:
@@ -950,10 +864,6 @@ spec:
                     - key: ca.crt
                       path: ca.crt
                   name: postgres-19-ca
-        - configMap:
-            name: tracing-config
-            optional: true
-          name: tracing-config
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -961,6 +871,7 @@ metadata:
   annotations:
     reloader.stakater.com/auto: "true"
   labels:
+    aerial.dev/otel: "true"
     app.kubernetes.io/name: vanadis-nats
   name: vanadis-nats
   namespace: default
@@ -983,18 +894,6 @@ spec:
       serviceAccountName: vanadis-nats
       containers:
         - env:
-            - name: POD_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.name
-            - name: POD_NAMESPACE
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.namespace
-            - name: NODE_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: spec.nodeName
             - name: OTEL_RESOURCE_ATTRIBUTES
               value: k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),service.version=${TAG_AERIAL_VANADIS_NATS:=latest}
             - name: PORT
@@ -1032,9 +931,6 @@ spec:
             - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               name: kube-api-access
               readOnly: true
-            - mountPath: /config/tracing
-              name: tracing-config
-              readOnly: true
       volumes:
         - name: kube-api-access
           projected:
@@ -1054,10 +950,6 @@ spec:
                         apiVersion: v1
                         fieldPath: metadata.namespace
                       path: namespace
-        - configMap:
-            name: tracing-config
-            optional: true
-          name: tracing-config
 ---
 apiVersion: v1
 kind: Service
@@ -1105,6 +997,8 @@ metadata:
   annotations:
     reloader.stakater.com/auto: "true"
   labels:
+    aerial.dev/git-sync-share: "true"
+    aerial.dev/otel: "true"
     app.kubernetes.io/name: coven
   name: coven
   namespace: default
@@ -1124,18 +1018,6 @@ spec:
       serviceAccountName: coven
       containers:
         - env:
-            - name: POD_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.name
-            - name: POD_NAMESPACE
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.namespace
-            - name: NODE_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: spec.nodeName
             - name: OTEL_RESOURCE_ATTRIBUTES
               value: k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),service.version=${TAG_AERIAL_COVEN:=latest}
             - name: CONFIG_PATH
@@ -1191,12 +1073,6 @@ spec:
             - mountPath: /var/run/secrets/pg-tls
               name: pg-tls
               readOnly: true
-            - mountPath: /config/tracing
-              name: tracing-config
-              readOnly: true
-            - mountPath: /share
-              name: share
-              readOnly: true
       securityContext:
         fsGroup: 65533
       volumes:
@@ -1234,14 +1110,6 @@ spec:
                     - key: ca.crt
                       path: ca.crt
                   name: postgres-19-ca
-        - configMap:
-            name: tracing-config
-            optional: true
-          name: tracing-config
-        - hostPath:
-            path: /var/lib/aerial/repos
-            type: Directory
-          name: share
 ---
 apiVersion: v1
 kind: Service
@@ -1276,6 +1144,8 @@ metadata:
   annotations:
     reloader.stakater.com/auto: "true"
   labels:
+    aerial.dev/git-sync-share: "true"
+    aerial.dev/otel: "true"
     app.kubernetes.io/name: transcripts
   name: transcripts
   namespace: default
@@ -1298,18 +1168,6 @@ spec:
       serviceAccountName: transcripts
       containers:
         - env:
-            - name: POD_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.name
-            - name: POD_NAMESPACE
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.namespace
-            - name: NODE_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: spec.nodeName
             - name: OTEL_RESOURCE_ATTRIBUTES
               value: k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),service.version=${TAG_AERIAL_TRANSCRIPTS:=latest}
             - name: CONFIG_PATH
@@ -1352,12 +1210,6 @@ spec:
             - mountPath: /var/run/secrets/pg-tls
               name: pg-tls
               readOnly: true
-            - mountPath: /share
-              name: share
-              readOnly: true
-            - mountPath: /config/tracing
-              name: tracing-config
-              readOnly: true
       securityContext:
         fsGroup: 65533
       volumes:
@@ -1379,10 +1231,6 @@ spec:
                         apiVersion: v1
                         fieldPath: metadata.namespace
                       path: namespace
-        - hostPath:
-            path: /var/lib/aerial/repos
-            type: Directory
-          name: share
         - name: pg-tls
           projected:
             defaultMode: 292
@@ -1399,10 +1247,6 @@ spec:
                     - key: ca.crt
                       path: ca.crt
                   name: postgres-19-ca
-        - configMap:
-            name: tracing-config
-            optional: true
-          name: tracing-config
 ---
 apiVersion: v1
 kind: Service
@@ -1432,6 +1276,8 @@ metadata:
   annotations:
     reloader.stakater.com/auto: "true"
   labels:
+    aerial.dev/git-sync-share: "true"
+    aerial.dev/otel: "true"
     app.kubernetes.io/name: haro
   name: haro
   namespace: default
@@ -1454,18 +1300,6 @@ spec:
       serviceAccountName: haro
       containers:
         - env:
-            - name: POD_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.name
-            - name: POD_NAMESPACE
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.namespace
-            - name: NODE_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: spec.nodeName
             - name: OTEL_RESOURCE_ATTRIBUTES
               value: k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),service.version=${TAG_AERIAL_HARO:=latest}
             - name: CONFIG_PATH
@@ -1515,14 +1349,8 @@ spec:
             - mountPath: /var/run/secrets/pg-tls
               name: pg-tls
               readOnly: true
-            - mountPath: /share
-              name: share
-              readOnly: true
             - mountPath: /secrets
               name: shared-secrets
-              readOnly: true
-            - mountPath: /config/tracing
-              name: tracing-config
               readOnly: true
       securityContext:
         fsGroup: 65533
@@ -1545,10 +1373,6 @@ spec:
                         apiVersion: v1
                         fieldPath: metadata.namespace
                       path: namespace
-        - hostPath:
-            path: /var/lib/aerial/repos
-            type: Directory
-          name: share
         - name: shared-secrets
           secret:
             secretName: shared-secrets
@@ -1568,10 +1392,6 @@ spec:
                     - key: ca.crt
                       path: ca.crt
                   name: postgres-19-ca
-        - configMap:
-            name: tracing-config
-            optional: true
-          name: tracing-config
 ---
 apiVersion: v1
 kind: Service
@@ -1612,6 +1432,8 @@ metadata:
   annotations:
     reloader.stakater.com/auto: "true"
   labels:
+    aerial.dev/git-sync-share: "true"
+    aerial.dev/otel: "true"
     app.kubernetes.io/name: synapse
   name: synapse
   namespace: default
@@ -1634,18 +1456,6 @@ spec:
       serviceAccountName: synapse-sa
       containers:
         - env:
-            - name: POD_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.name
-            - name: POD_NAMESPACE
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.namespace
-            - name: NODE_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: spec.nodeName
             - name: OTEL_RESOURCE_ATTRIBUTES
               value: k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),service.version=${TAG_AERIAL_SYNAPSE:=latest}
             - name: PORT
@@ -1690,12 +1500,6 @@ spec:
             - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               name: kube-api-access
               readOnly: true
-            - mountPath: /share
-              name: share
-              readOnly: true
-            - mountPath: /config/tracing
-              name: tracing-config
-              readOnly: true
       securityContext:
         fsGroup: 65533
       volumes:
@@ -1717,14 +1521,6 @@ spec:
                         apiVersion: v1
                         fieldPath: metadata.namespace
                       path: namespace
-        - hostPath:
-            path: /var/lib/aerial/repos
-            type: Directory
-          name: share
-        - configMap:
-            name: tracing-config
-            optional: true
-          name: tracing-config
 ---
 apiVersion: v1
 kind: Service
@@ -1770,6 +1566,7 @@ metadata:
   annotations:
     reloader.stakater.com/auto: "true"
   labels:
+    aerial.dev/otel: "true"
     app.kubernetes.io/name: console
   name: console
   namespace: default
@@ -1791,18 +1588,6 @@ spec:
     spec:
       containers:
         - env:
-            - name: POD_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.name
-            - name: POD_NAMESPACE
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.namespace
-            - name: NODE_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: spec.nodeName
             - name: OTEL_RESOURCE_ATTRIBUTES
               value: k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),service.version=${TAG_AERIAL_CONSOLE:=latest}
             - name: CONFIG_PATH
@@ -1834,9 +1619,6 @@ spec:
             - mountPath: /config/console.yaml
               name: config
               subPath: console.yaml
-            - mountPath: /config/tracing
-              name: tracing-config
-              readOnly: true
       serviceAccountName: console-sa
       volumes:
         - name: kube-api-access
@@ -1861,10 +1643,6 @@ spec:
             defaultMode: 420
             name: console-config
           name: config
-        - configMap:
-            name: tracing-config
-            optional: true
-          name: tracing-config
 ---
 apiVersion: v1
 kind: Service
@@ -1997,6 +1775,7 @@ metadata:
   annotations:
     reloader.stakater.com/auto: "true"
   labels:
+    aerial.dev/git-sync-share: "true"
     app.kubernetes.io/name: docs
   name: docs
   namespace: default
@@ -2030,17 +1809,10 @@ spec:
             requests:
               cpu: 5m
               memory: 32Mi
-          volumeMounts:
-            - mountPath: /share
-              name: share
-              readOnly: true
+          volumeMounts: []
       securityContext:
         fsGroup: 65533
-      volumes:
-        - hostPath:
-            path: /var/lib/aerial/repos
-            type: Directory
-          name: share
+      volumes: []
 ---
 apiVersion: v1
 kind: Service
@@ -2355,6 +2127,8 @@ apiVersion: restate.dev/v1beta1
 kind: RestateDeployment
 metadata:
   labels:
+    aerial.dev/git-sync-share: "true"
+    aerial.dev/otel: "true"
     app.kubernetes.io/name: vanadis-restate
   name: vanadis-restate
   namespace: default
@@ -2374,18 +2148,6 @@ spec:
       serviceAccountName: vanadis-restate
       containers:
         - env:
-            - name: POD_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.name
-            - name: POD_NAMESPACE
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.namespace
-            - name: NODE_NAME
-              valueFrom:
-                fieldRef:
-                  fieldPath: spec.nodeName
             - name: OTEL_RESOURCE_ATTRIBUTES
               value: k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),service.version=${TAG_AERIAL_VANADIS_RESTATE:=latest}
             - name: RESTATE_PORT
@@ -2463,12 +2225,6 @@ spec:
             - mountPath: /var/run/secrets/pg-tls
               name: pg-tls
               readOnly: true
-            - mountPath: /share
-              name: share
-              readOnly: true
-            - mountPath: /config/tracing
-              name: tracing-config
-              readOnly: true
       securityContext:
         fsGroup: 65533
       volumes:
@@ -2490,10 +2246,6 @@ spec:
                         apiVersion: v1
                         fieldPath: metadata.namespace
                       path: namespace
-        - hostPath:
-            path: /var/lib/aerial/repos
-            type: Directory
-          name: share
         - name: pg-tls
           projected:
             defaultMode: 292
@@ -2510,10 +2262,6 @@ spec:
                     - key: ca.crt
                       path: ca.crt
                   name: postgres-19-ca
-        - configMap:
-            name: tracing-config
-            optional: true
-          name: tracing-config
 ---
 apiVersion: v1
 kind: ServiceAccount
