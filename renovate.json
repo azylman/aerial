@@ -101,6 +101,19 @@
       "matchStrings": [
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n\\s+image:\\s+ghcr\\.io/[^/]+/mirror-[^:]+:(?<currentValue>\\S+)"
       ]
+    },
+    {
+      "customType": "regex",
+      "description": "Track restate-operator Helm chart ref.tag and HelmRelease values.version in lockstep",
+      "managerFilePatterns": [
+        "/^k8s/operators/operators\\.yaml$/"
+      ],
+      "matchStrings": [
+        "ref:\\s+tag: (?<currentValue>\\d+\\.\\d+\\.\\d+)",
+        "^\\s+version: \"(?<currentValue>\\d+\\.\\d+\\.\\d+)\""
+      ],
+      "depNameTemplate": "ghcr.io/restatedev/restate-operator-helm",
+      "datasourceTemplate": "helm"
     }
   ],
   "packageRules": [
@@ -557,6 +570,20 @@
         "major"
       ],
       "groupName": "mirrored upstream images (major)"
+    },
+    {
+      "description": "Group restate-operator chart updates: keep OCIRepository tag and HelmRelease values.version in lockstep",
+      "matchManagers": [
+        "regex"
+      ],
+      "matchDatasources": [
+        "helm"
+      ],
+      "matchPackageNames": [
+        "ghcr.io/restatedev/restate-operator-helm"
+      ],
+      "groupName": "restate-operator chart",
+      "groupSlug": "restate-operator-chart"
     }
   ]
 }
