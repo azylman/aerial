@@ -247,6 +247,15 @@ func renderValues(secretsDir string) ([]byte, int, error) {
 	return buf.Bytes(), len(files), nil
 }
 
+var jsonSecretKeysOrder = []string{
+	"token",
+	"access_token",
+	"refresh_token",
+	"client_secret",
+	"password",
+	"private_key",
+}
+
 var jsonSecretKeys = map[string]bool{
 	"token":         true,
 	"access_token":  true,
@@ -288,6 +297,82 @@ func addSecretValue(raw string, add func(string)) {
 	}
 }
 
+func skipJSONSpace(s string, i int) int {
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
+		i++
+	}
+	return i
+}
+
+// scanJSONStringValues mirrors legacy redact.lua's json_string_values scanner so
+// truncated, trailing-comma, concatenated, and duplicate-key JSON files retain every
+// recognized "key": "string" occurrence and its raw escaped spelling.
+func scanJSONStringValues(text, key string) []string {
+	var out []string
+	quoted := `"` + key + `"`
+	pos := 0
+	for pos < len(text) {
+		idx := strings.Index(text[pos:], quoted)
+		if idx < 0 {
+			break
+		}
+		pos += idx + len(quoted)
+		i := skipJSONSpace(text, pos)
+		if i >= len(text) || text[i] != ':' {
+			continue
+		}
+		i = skipJSONSpace(text, i+1)
+		if i >= len(text) || text[i] != '"' {
+			continue
+		}
+		start := i + 1
+		i = start
+		closed := false
+	scan:
+		for i < len(text) {
+			switch text[i] {
+			case '\\':
+				i += 2
+			case '"':
+				out = append(out, text[start:i])
+				pos = i + 1
+				closed = true
+				break scan
+			default:
+				i++
+			}
+		}
+		if !closed {
+			break
+		}
+	}
+	return out
+}
+
+// legacyJSONUnescape mirrors legacy redact.lua's partial JSON unescape, decoding only
+// \\, \", \/, and \n so escapes like \t, \r, and \uXXXX remain matched verbatim.
+func legacyJSONUnescape(esc string) string {
+	var b strings.Builder
+	b.Grow(len(esc))
+	for i := 0; i < len(esc); i++ {
+		if esc[i] == '\\' && i+1 < len(esc) {
+			switch esc[i+1] {
+			case '\\', '"', '/':
+				b.WriteByte(esc[i+1])
+			case 'n':
+				b.WriteByte('\n')
+			default:
+				b.WriteByte('\\')
+				b.WriteByte(esc[i+1])
+			}
+			i++
+			continue
+		}
+		b.WriteByte(esc[i])
+	}
+	return b.String()
+}
+
 func collectJSONSecrets(node any, add func(string)) int {
 	found := 0
 	switch v := node.(type) {
@@ -306,6 +391,27 @@ func collectJSONSecrets(node any, add func(string)) int {
 		for _, child := range v {
 			found += collectJSONSecrets(child, add)
 		}
+	}
+	return found
+}
+
+func extractJSONFileSecrets(data []byte, raw string, add, addSecret func(string)) int {
+	found := 0
+	for _, key := range jsonSecretKeysOrder {
+		for _, esc := range scanJSONStringValues(raw, key) {
+			if esc == "" {
+				continue
+			}
+			found++
+			add(esc)
+			if v := legacyJSONUnescape(esc); v != "" {
+				addSecret(v)
+			}
+		}
+	}
+	var parsed any
+	if json.Unmarshal(data, &parsed) == nil {
+		found += collectJSONSecrets(parsed, addSecret)
 	}
 	return found
 }
@@ -338,12 +444,7 @@ func extractFTSTargets(secretsDir string) (ftsExtraction, error) {
 		out.values++
 		switch {
 		case strings.HasPrefix(raw, "{"):
-			var parsed any
-			found := 0
-			if json.Unmarshal(data, &parsed) == nil {
-				found = collectJSONSecrets(parsed, addSecret)
-			}
-			if found == 0 {
+			if extractJSONFileSecrets(data, raw, add, addSecret) == 0 {
 				out.jsonWithoutSecrets++
 			}
 		case strings.Contains(raw, "-----BEGIN"):

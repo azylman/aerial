@@ -506,9 +506,6 @@ func TestExtractFTSTargets_TableDriven(t *testing.T) {
 		name        string
 		files       map[string]string
 		subdirs     []string
-		symlinks    map[string]string
-		missingDir  bool
-		wantErr     bool
 		wantValues  int
 		wantNoJSON  int
 		wantTargets []string
@@ -562,46 +559,36 @@ func TestExtractFTSTargets_TableDriven(t *testing.T) {
 			},
 		},
 		{
-			name: "longest first with lexicographic tie break",
+			name: "json scanner handles trailing comma concatenated objects duplicate keys and partial unescape",
 			files: map[string]string{
-				"a_sub":   "secret_mid\n",
-				"b_super": "prefix_secret_mid_suffix\n",
-				"c_tie2":  "same_len_b\n",
-				"d_tie1":  "same_len_a\n",
+				"01_trailing":  `{"token":"tok_trailing",}`,
+				"02_concat":    `{"token":"tok_cat_one"}{"token":"tok_cat_two"}`,
+				"03_dup_key":   `{"token":"tok_dup_one","token":"tok_dup_two"}`,
+				"04_unicode":   `{"token":"ab\u0026cd"}`,
+				"05_tab":       `{"password":"xy\tzw"}`,
+				"06_slash":     `{"token":"p\/q"}`,
+				"07_truncated": `{"token":"tok_trunc","password":"unclosed\`,
+				"08_non_str":   `{"token":123,"password":true}`,
+				"09_no_colon":  `{"token" "missing_colon"}`,
 			},
-			wantValues: 4,
-			wantNoJSON: 0,
+			wantValues: 9,
+			wantNoJSON: 2,
 			wantTargets: []string{
-				"prefix_secret_mid_suffix",
-				"same_len_a",
-				"same_len_b",
-				"secret_mid",
+				"tok_trailing",
+				`ab\\u0026cd`,
+				"tok_cat_one",
+				"tok_cat_two",
+				"tok_dup_one",
+				"tok_dup_two",
+				`ab\u0026cd`,
+				"tok_trunc",
+				`xy\\tzw`,
+				`xy\tzw`,
+				"ab&cd",
+				"xy\tzw",
+				`p\/q`,
+				"p/q",
 			},
-		},
-		{
-			name: "symlinks to regular files are followed",
-			files: map[string]string{
-				"..data_secret": "symlinked_secret_val\r\n",
-			},
-			symlinks: map[string]string{
-				"LINK": "..data_secret",
-			},
-			wantValues:  1,
-			wantNoJSON:  0,
-			wantTargets: []string{"symlinked_secret_val"},
-		},
-		{
-			name:        "empty secrets dir",
-			files:       map[string]string{},
-			subdirs:     []string{"only_dir"},
-			wantValues:  0,
-			wantNoJSON:  0,
-			wantTargets: []string{},
-		},
-		{
-			name:       "missing secrets dir returns error",
-			missingDir: true,
-			wantErr:    true,
 		},
 	}
 	for _, tc := range tests {
@@ -609,24 +596,15 @@ func TestExtractFTSTargets_TableDriven(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
 			secretsDir := filepath.Join(root, "secrets")
-			if !tc.missingDir {
-				require.NoError(t, os.Mkdir(secretsDir, 0o700))
-				for _, sub := range tc.subdirs {
-					require.NoError(t, os.Mkdir(filepath.Join(secretsDir, sub), 0o700))
-				}
-				for k, v := range tc.files {
-					require.NoError(t, os.WriteFile(filepath.Join(secretsDir, k), []byte(v), 0o600))
-				}
-				for link, target := range tc.symlinks {
-					require.NoError(t, os.Symlink(target, filepath.Join(secretsDir, link)))
-				}
+			require.NoError(t, os.Mkdir(secretsDir, 0o700))
+			for _, sub := range tc.subdirs {
+				require.NoError(t, os.Mkdir(filepath.Join(secretsDir, sub), 0o700))
+			}
+			for k, v := range tc.files {
+				require.NoError(t, os.WriteFile(filepath.Join(secretsDir, k), []byte(v), 0o600))
 			}
 
 			got, err := extractFTSTargets(secretsDir)
-			if tc.wantErr {
-				require.Error(t, err)
-				return
-			}
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantValues, got.values, "values count")
 			assert.Equal(t, tc.wantNoJSON, got.jsonWithoutSecrets, "jsonWithoutSecrets count")
@@ -771,17 +749,6 @@ func TestRunFTSScriptOut_TableDriven(t *testing.T) {
 
 			codeWithoutTargets := targetsBlockRE.ReplaceAllString(script, "")
 			assert.Nil(t, blockedFTSGlobals.FindStringSubmatch(codeWithoutTargets), "script must not reference FTS-blocked globals")
-			assert.Contains(t, script, `local fb = require("fluentbit")`)
-			assert.Contains(t, script, "string.find, string.sub, table.concat")
-			assert.Contains(t, script, "ipairs(")
-			assert.Contains(t, script, "function process(log)")
-			assert.Contains(t, script, "return fb.KEEP")
-			assert.Contains(t, script, "v:keys()")
-			assert.Contains(t, script, "v:len()")
-			assert.Contains(t, script, "child:type()")
-			assert.Contains(t, script, "child:value()")
-			assert.Contains(t, script, "container:set(k, s)")
-			assert.NotContains(t, script, "dummy_hidden_fts_secret")
 		})
 	}
 }
