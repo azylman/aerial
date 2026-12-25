@@ -41,6 +41,15 @@ const defaultCanonicalClaudeSettingsJSON = `{
             "command": "hook-guard post-batch"
           }
         ]
+      },
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "hook-guard post-thought"
+          }
+        ]
       }
     ]
   }
@@ -73,12 +82,25 @@ const defaultCanonicalCodexHooksJSON = `{
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": ".*",
+        "type": "command",
+        "command": "/usr/local/bin/hook-guard post-thought",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/local/bin/hook-guard post-thought"
+          }
+        ]
+      }
     ]
   }
 }`
 
 // Default canonical hooks.json payload used when external file is absent.
-const defaultCanonicalHooksJSON = `{"share-guard":{"PreToolUse":[{"matcher":"replace_file_content|write_to_file|edit_file|write_file|run_command","hooks":[{"type":"command","command":"hook-guard share","timeout":5}]}]},"live-state-guard":{"PreToolUse":[{"matcher":"replace_file_content|write_to_file|edit_file|write_file|run_command","hooks":[{"type":"command","command":"hook-guard live-state","timeout":5}]}]},"schedule-guard":{"PreToolUse":[{"matcher":"schedule|run_command|manage_task|manage_subagents|view_file|read_file","hooks":[{"type":"command","command":"hook-guard schedule","timeout":5}]}]},"batch-guard":{"PreInvocation":[{"type":"command","command":"hook-guard pre-invocation","timeout":5}],"PreToolUse":[{"matcher":"view_file|read_file|replace_file_content|write_to_file|edit_file|write_file|run_command","hooks":[{"type":"command","command":"hook-guard batch","timeout":5}]}],"PostToolUse":[{"matcher":"replace_file_content|write_to_file|edit_file|write_file","hooks":[{"type":"command","command":"hook-guard post-batch","timeout":5}]}]},"search-guard":{"PreToolUse":[{"matcher":"run_command|call_mcp_tool","hooks":[{"type":"command","command":"hook-guard search","timeout":5}]}]},"commit-guard":{"PreToolUse":[{"matcher":"run_command|call_mcp_tool","hooks":[{"type":"command","command":"hook-guard commit","timeout":5}]}]},"tool-profile-guard":{"PreToolUse":[{"matcher":".*","hooks":[{"type":"command","command":"hook-guard tool-profile","timeout":5}]}]},"trace-announce":{"PreToolUse":[{"matcher":"call_mcp_tool","hooks":[{"type":"command","command":"hook-guard trace","timeout":5}]}]}}`
+const defaultCanonicalHooksJSON = `{"share-guard":{"PreToolUse":[{"matcher":"replace_file_content|write_to_file|edit_file|write_file|run_command","hooks":[{"type":"command","command":"hook-guard share","timeout":5}]}]},"live-state-guard":{"PreToolUse":[{"matcher":"replace_file_content|write_to_file|edit_file|write_file|run_command","hooks":[{"type":"command","command":"hook-guard live-state","timeout":5}]}]},"schedule-guard":{"PreToolUse":[{"matcher":"schedule|run_command|manage_task|manage_subagents|view_file|read_file","hooks":[{"type":"command","command":"hook-guard schedule","timeout":5}]}]},"batch-guard":{"PreInvocation":[{"type":"command","command":"hook-guard pre-invocation","timeout":5}],"PreToolUse":[{"matcher":"view_file|read_file|replace_file_content|write_to_file|edit_file|write_file|run_command","hooks":[{"type":"command","command":"hook-guard batch","timeout":5}]}],"PostToolUse":[{"matcher":"replace_file_content|write_to_file|edit_file|write_file","hooks":[{"type":"command","command":"hook-guard post-batch","timeout":5}]}]},"search-guard":{"PreToolUse":[{"matcher":"run_command|call_mcp_tool","hooks":[{"type":"command","command":"hook-guard search","timeout":5}]}]},"commit-guard":{"PreToolUse":[{"matcher":"run_command|call_mcp_tool","hooks":[{"type":"command","command":"hook-guard commit","timeout":5}]}]},"tool-profile-guard":{"PreToolUse":[{"matcher":".*","hooks":[{"type":"command","command":"hook-guard tool-profile","timeout":5}]}]},"trace-announce":{"PreToolUse":[{"matcher":"call_mcp_tool","hooks":[{"type":"command","command":"hook-guard trace","timeout":5}]}]},"hindsight-thought":{"PostToolUse":[{"matcher":".*","hooks":[{"type":"command","command":"hook-guard post-thought","timeout":5}]}]}}`
 
 // DefaultHooksSearchPaths defines priority search roots for hook assets.
 var DefaultHooksSearchPaths = []string{
@@ -157,6 +179,8 @@ func (p *Provisioner) provisionTargetCodexHooks(codexDir string) {
 	}
 }
 
+const hookKeyMatcher = "matcher"
+
 func defaultMuseHooks() map[string]any {
 	return map[string]any{
 		"UserPromptSubmit": []any{
@@ -173,9 +197,9 @@ func defaultMuseHooks() map[string]any {
 		},
 		"PreToolUse": []any{
 			map[string]any{
-				"matcher":     ".*",
-				mcpKeyType:    mcpKeyCommand,
-				mcpKeyCommand: "/usr/local/bin/hook-guard all",
+				hookKeyMatcher: ".*",
+				mcpKeyType:     mcpKeyCommand,
+				mcpKeyCommand:  "/usr/local/bin/hook-guard all",
 				mcpKeyHooks: []any{
 					map[string]any{
 						mcpKeyType:    mcpKeyCommand,
@@ -186,13 +210,24 @@ func defaultMuseHooks() map[string]any {
 		},
 		"PostToolUse": []any{
 			map[string]any{
-				"matcher":     "edit_file|write_file|Edit|MultiEdit|Write",
-				mcpKeyType:    mcpKeyCommand,
-				mcpKeyCommand: "/usr/local/bin/hook-guard post-batch",
+				hookKeyMatcher: "edit_file|write_file|Edit|MultiEdit|Write",
+				mcpKeyType:     mcpKeyCommand,
+				mcpKeyCommand:  "/usr/local/bin/hook-guard post-batch",
 				mcpKeyHooks: []any{
 					map[string]any{
 						mcpKeyType:    mcpKeyCommand,
 						mcpKeyCommand: "/usr/local/bin/hook-guard post-batch",
+					},
+				},
+			},
+			map[string]any{
+				hookKeyMatcher: ".*",
+				mcpKeyType:     mcpKeyCommand,
+				mcpKeyCommand:  "/usr/local/bin/hook-guard post-thought",
+				mcpKeyHooks: []any{
+					map[string]any{
+						mcpKeyType:    mcpKeyCommand,
+						mcpKeyCommand: "/usr/local/bin/hook-guard post-thought",
 					},
 				},
 			},
