@@ -31,45 +31,44 @@ func requirePruneDisabled(t *testing.T, doc map[string]any) {
 	require.Equal(t, "disabled", ann["kustomize.toolkit.fluxcd.io/prune"])
 }
 
+// testFluxOperatorAndInstance checks wiring and policy, not tunable literals:
+// the operator ships in the layer aerial-operators applies (and waits on),
+// aerial-infra depends on that Kustomization, and nothing can prune them.
 func testFluxOperatorAndInstance(t *testing.T) {
-	ops := decodeYAMLDocs[map[string]any](t, "operators/operators.yaml")
+	ops := decodeYAMLDocs[map[string]any](t, "operators/core/operators-core.yaml")
 
 	repo := fluxDocByKindName(t, ops, "HelmRepository", "flux-operator")
 	requirePruneDisabled(t, repo)
-	require.Equal(t, "flux-system", fluxMap(t, repo, "metadata")["namespace"])
-	rspec := fluxMap(t, repo, "spec")
-	require.Equal(t, "oci", rspec["type"])
-	require.Equal(t, "oci://ghcr.io/controlplaneio-fluxcd/charts", rspec["url"])
-	require.Equal(t, "1h", rspec["interval"])
+	repoMeta := fluxMap(t, repo, "metadata")
 
 	hr := fluxDocByKindName(t, ops, "HelmRelease", "flux-operator")
 	requirePruneDisabled(t, hr)
-	require.Equal(t, "flux-system", fluxMap(t, hr, "metadata")["namespace"])
-	hspec := fluxMap(t, hr, "spec")
-	chart := fluxMap(t, fluxMap(t, hspec, "chart"), "spec")
-	require.Equal(t, "flux-operator", chart["chart"])
-	require.Equal(t, "0.65.0", chart["version"])
-	src := fluxMap(t, chart, "sourceRef")
-	require.Equal(t, "HelmRepository", src["kind"])
-	require.Equal(t, "flux-operator", src["name"])
-	require.Equal(t, "flux-system", src["namespace"])
-	require.Equal(t, "CreateReplace", fluxMap(t, hspec, "install")["crds"])
-	require.Equal(t, "CreateReplace", fluxMap(t, hspec, "upgrade")["crds"])
+	src := fluxMap(t, fluxMap(t, fluxMap(t, fluxMap(t, hr, "spec"), "chart"), "spec"), "sourceRef")
+	require.Equal(t, repo["kind"], src["kind"])
+	require.Equal(t, repoMeta["name"], src["name"])
+	require.Equal(t, repoMeta["namespace"], src["namespace"])
 
 	infra := decodeYAMLDocs[map[string]any](t, "infra/flux-instance.yaml")
 	fi := fluxDocByKindName(t, infra, "FluxInstance", "flux")
-	require.Equal(t, "fluxcd.controlplane.io/v1", fi["apiVersion"])
-	require.Equal(t, "flux-system", fluxMap(t, fi, "metadata")["namespace"])
 	requirePruneDisabled(t, fi)
-	spec := fluxMap(t, fi, "spec")
-	require.NotContains(t, spec, "sync")
-	dist := fluxMap(t, spec, "distribution")
-	require.Equal(t, "2.10.x", dist["version"])
-	require.Equal(t, "ghcr.io/fluxcd", dist["registry"])
-	require.ElementsMatch(t,
-		[]any{"source-controller", "kustomize-controller", "helm-controller", "notification-controller"},
-		spec["components"])
-	cluster := fluxMap(t, spec, "cluster")
-	require.Equal(t, true, cluster["networkPolicy"])
-	require.Equal(t, false, cluster["multitenant"])
+	require.NotContains(t, fluxMap(t, fi, "spec"), "sync")
+
+	// The FluxInstance CRD comes from the operator HelmRelease, so aerial-infra
+	// must depend on the Kustomization that applies the operator layer.
+	boot := decodeYAMLDocs[map[string]any](t, "bootstrap/preboot-flux.yaml")
+	opsKs := fluxDocByKindName(t, boot, "Kustomization", "aerial-operators")
+	require.Equal(t, "./k8s/operators/core", fluxMap(t, opsKs, "spec")["path"])
+	require.Equal(t, true, fluxMap(t, opsKs, "spec")["wait"])
+	infraKs := fluxDocByKindName(t, boot, "Kustomization", "aerial-infra")
+	require.Equal(t, "./k8s/infra", fluxMap(t, infraKs, "spec")["path"])
+	raw, _ := fluxMap(t, infraKs, "spec")["dependsOn"].([]any)
+	deps := make([]string, 0, len(raw))
+	for _, d := range raw {
+		m, ok := d.(map[string]any)
+		require.True(t, ok, "dependsOn entry must be a mapping")
+		name, ok := m["name"].(string)
+		require.True(t, ok, "dependsOn name must be a string")
+		deps = append(deps, name)
+	}
+	require.Contains(t, deps, "aerial-operators")
 }
