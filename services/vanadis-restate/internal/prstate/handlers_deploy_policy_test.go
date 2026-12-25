@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
 
 	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/x/mocks"
@@ -17,12 +18,14 @@ import (
 type fakeMetaGitHub struct {
 	*fakeGitHub
 
-	run    MetadataWorkflowRun
-	runErr *GitHubError
-	checks []GitHubMetadataCheck
+	run        MetadataWorkflowRun
+	runErr     *GitHubError
+	fetchCalls int
+	checks     []GitHubMetadataCheck
 }
 
 func (f *fakeMetaGitHub) FetchWorkflowRun(context.Context, string, int64) (MetadataWorkflowRun, *GitHubError) {
+	f.fetchCalls++
 	return f.run, f.runErr
 }
 
@@ -507,7 +510,7 @@ func TestPRObjectService_HandleMainWorkflowRun_ImagePromotionAndRefresh(t *testi
 		assert.True(t, seed.isWaitingForImageBuild())
 	})
 
-	t.Run("HandleMainWorkflowRun failure to fetch run arms deploy failure deadline", func(t *testing.T) {
+	t.Run("HandleMainWorkflowRun failure to fetch run arms deploy failure deadline after retry exhaustion", func(t *testing.T) {
 		t.Parallel()
 		gh := &fakeMetaGitHub{fakeGitHub: &fakeGitHub{}, runErr: &GitHubError{Status: 500, Message: "github down"}}
 		seed := svcRow("h1", "m1", RegistryStatusMerged, TerminalMerged)
@@ -517,11 +520,14 @@ func TestPRObjectService_HandleMainWorkflowRun_ImagePromotionAndRefresh(t *testi
 		err := NewPRObjectService().WithGitHub(gh).HandleMainWorkflowRun(restate.WithMockContext(mc), MainWorkflowRunEvent{
 			Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "m1",
 			WorkflowPath: MetadataWorkflowPath("azylman/aerial"), Status: "completed", Conclusion: "success",
-			RunID: 77, RunAttempt: 1, DefaultOwner: true,
+			RunID: 77, RunAttempt: 1, ResolveAttempt: maxWorkflowResolveRetries, DefaultOwner: true,
 		})
 		require.NoError(t, err)
 		require.NotNil(t, rec.saved)
 		assert.NotNil(t, rec.saved.PendingDeployFailure)
+		sends := rec.sends.snapshot()
+		require.Len(t, sends, 1)
+		assert.Equal(t, prwire.PRHandlerDeployFailureDeadline, sends[0].method)
 	})
 
 	t.Run("HandleMainWorkflowRunBySHA forwards on hit and ReplayHeld replays held deploy alert and workflow run", func(t *testing.T) {
@@ -1088,4 +1094,242 @@ func TestPRObjectService_HandleMerged_SubsequentDeployAlertDeferred(t *testing.T
 	assert.Empty(t, rec2.sends.snapshot())
 	assert.Len(t, kube.Calls(), reconcilesAfterMerge)
 	assert.Len(t, pub.Calls(), factsAfterMerge)
+}
+
+func TestPRObjectService_HandleMainWorkflowRun_ShortCircuitNonImage(t *testing.T) {
+	t.Parallel()
+	const sha40 = "0123456789abcdef0123456789abcdef01234567"
+	gh := &fakeMetaGitHub{fakeGitHub: &fakeGitHub{}, runErr: &GitHubError{Status: 0, Message: "context deadline exceeded"}}
+	seed := svcRow("h1", sha40, RegistryStatusMerged, TerminalMerged)
+	seed.TargetID = "123456789012345678"
+	mc, rec := newStateMock(t, seed)
+	stubRun(mc, true)
+
+	err := NewPRObjectService().WithGitHub(gh).HandleMainWorkflowRun(restate.WithMockContext(mc), MainWorkflowRunEvent{
+		Repo:         "azylman/aerial",
+		PRNumber:     101,
+		HeadSHA:      sha40,
+		WorkflowPath: "dynamic/github-code-scanning/codeql",
+		Event:        "dynamic",
+		Status:       "completed",
+		Conclusion:   "success",
+		RunID:        51827868338,
+		RunAttempt:   1,
+		DefaultOwner: true,
+	})
+	require.NoError(t, err)
+	assert.Zero(t, gh.fetchCalls)
+	assert.Nil(t, rec.saved)
+	assert.Empty(t, rec.sends.snapshot())
+}
+
+func TestPRObjectService_HandleMainWorkflowRun_TransientRetryAndRecovery(t *testing.T) {
+	t.Parallel()
+	const sha40 = "0123456789abcdef0123456789abcdef01234567"
+	const digest64 = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+	completedMeta := prwire.BuildMetadata{
+		Version:      1,
+		Kind:         prwire.BuildMetadataFinal,
+		Repository:   "azylman/aerial",
+		WorkflowPath: MetadataWorkflowPath("azylman/aerial"),
+		RunID:        77,
+		RunNumber:    10,
+		RunAttempt:   1,
+		Event:        "push",
+		SourceSHA:    sha40,
+		ExecutionSHA: sha40,
+		Selected:     []prwire.BuildSelection{{Service: "eri", ImageName: "aerial-eri"}},
+		Results: []prwire.BuildResult{{
+			Service: "eri", ImageName: "aerial-eri", State: "success", Pushed: true, SourceAttempt: 1,
+			ImageRefs: []string{"ghcr.io/azylman/aerial-eri:" + sha40}, Digest: digest64,
+		}},
+	}
+	rawCompletedMeta, err := json.Marshal(completedMeta)
+	require.NoError(t, err)
+
+	completedRun := MetadataWorkflowRun{
+		ID: 77, RunNumber: 10, RunAttempt: 1, Event: "push", HeadSHA: sha40, HeadBranch: "main",
+		Path: MetadataWorkflowPath("azylman/aerial"), Status: "completed", Conclusion: "success",
+		RepoFullName: "azylman/aerial",
+	}
+	completedChecks := []GitHubMetadataCheck{{
+		ID: 100, AppID: BuildMetadataActionsAppID, ExternalID: MetadataExternalID(completedMeta),
+		HeadSHA: sha40, OutputText: string(rawCompletedMeta), Name: buildMetadataCheckName, Status: "completed", Conclusion: "neutral",
+	}}
+
+	tests := []struct {
+		name   string
+		run    MetadataWorkflowRun
+		runErr *GitHubError
+	}{
+		{
+			name: "in_progress lag",
+			run: MetadataWorkflowRun{
+				ID: 77, RunNumber: 10, RunAttempt: 1, Event: "push", HeadSHA: sha40, HeadBranch: "main",
+				Path: MetadataWorkflowPath("azylman/aerial"), Status: "in_progress", Conclusion: "",
+				RepoFullName: "azylman/aerial",
+			},
+		},
+		{
+			name:   "client timeout",
+			runErr: &GitHubError{Status: 0, Message: "context deadline exceeded (Client.Timeout exceeded while awaiting headers)"},
+		},
+		{
+			name:   "eof transport error",
+			runErr: &GitHubError{Status: 0, Message: "EOF"},
+		},
+		{
+			name:   "502 bad gateway",
+			runErr: &GitHubError{Status: http.StatusBadGateway, Message: "bad gateway"},
+		},
+		{
+			name:   "503 service unavailable",
+			runErr: &GitHubError{Status: http.StatusServiceUnavailable, Message: "unavailable"},
+		},
+		{
+			name:   "504 gateway timeout",
+			runErr: &GitHubError{Status: http.StatusGatewayTimeout, Message: "gateway timeout"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			seed := svcRow("h1", sha40, RegistryStatusMerged, TerminalMerged)
+			seed.TargetID = "123456789012345678"
+			mc1, rec1 := newStateMock(t, seed)
+			stubRun(mc1, true)
+			gh1 := &fakeMetaGitHub{fakeGitHub: &fakeGitHub{}, run: tc.run, runErr: tc.runErr}
+			ev := MainWorkflowRunEvent{
+				Repo:         "azylman/aerial",
+				PRNumber:     101,
+				HeadSHA:      sha40,
+				WorkflowPath: MetadataWorkflowPath("azylman/aerial"),
+				Event:        "push",
+				Status:       "completed",
+				Conclusion:   "success",
+				RunID:        77,
+				RunAttempt:   1,
+				DefaultOwner: true,
+			}
+			require.NoError(t, NewPRObjectService().WithGitHub(gh1).HandleMainWorkflowRun(restate.WithMockContext(mc1), ev))
+			assert.Nil(t, rec1.saved, "retryable error must not arm deploy failure")
+			sends1 := rec1.sends.snapshot()
+			require.Len(t, sends1, 1)
+			assert.Equal(t, prwire.PRHandlerMainWorkflowRun, sends1[0].method)
+			assert.True(t, sends1[0].delayed)
+			retryEv, ok := sends1[0].input.(MainWorkflowRunEvent)
+			require.True(t, ok)
+			assert.Equal(t, 1, retryEv.ResolveAttempt)
+
+			// Retry invocation succeeds once GitHub reports completed/success.
+			mc2, rec2 := newStateMock(t, seed)
+			stubRun(mc2, true)
+			gh2 := &fakeMetaGitHub{fakeGitHub: &fakeGitHub{}, run: completedRun, checks: completedChecks}
+			kube := &fakeKube{imageKusts: []FluxKustomizationRef{{Namespace: "flux-system", Name: "core"}}}
+			require.NoError(t, NewPRObjectService().WithGitHub(gh2).WithKube(kube).HandleMainWorkflowRun(restate.WithMockContext(mc2), retryEv))
+			require.NotNil(t, rec2.saved)
+			assert.NotNil(t, rec2.saved.BuildMetadata)
+			assert.Nil(t, rec2.saved.PendingDeployFailure)
+			sends2 := rec2.sends.snapshot()
+			require.Len(t, sends2, 1)
+			assert.Equal(t, prwire.RepoHandlerImagePromotion, sends2[0].method)
+		})
+	}
+}
+
+func TestPRObjectService_HandleMainWorkflowRun_RetryExhaustionAndTerminal(t *testing.T) {
+	t.Parallel()
+	const sha40 = "0123456789abcdef0123456789abcdef01234567"
+	tests := []struct {
+		name           string
+		run            MetadataWorkflowRun
+		runErr         *GitHubError
+		resolveAttempt int
+		wantArm        bool
+	}{
+		{
+			name: "in_progress lag exhausted",
+			run: MetadataWorkflowRun{
+				ID: 77, RunNumber: 10, RunAttempt: 1, Event: "push", HeadSHA: sha40, HeadBranch: "main",
+				Path: MetadataWorkflowPath("azylman/aerial"), Status: "in_progress",
+				RepoFullName: "azylman/aerial",
+			},
+			resolveAttempt: maxWorkflowResolveRetries,
+			wantArm:        true,
+		},
+		{
+			name:           "timeout exhausted",
+			runErr:         &GitHubError{Status: 0, Message: "context deadline exceeded"},
+			resolveAttempt: maxWorkflowResolveRetries,
+			wantArm:        true,
+		},
+		{
+			name: "completed failure is immediately terminal",
+			run: MetadataWorkflowRun{
+				ID: 77, RunNumber: 10, RunAttempt: 1, Event: "push", HeadSHA: sha40, HeadBranch: "main",
+				Path: MetadataWorkflowPath("azylman/aerial"), Status: "completed", Conclusion: "failure",
+				RepoFullName: "azylman/aerial",
+			},
+			resolveAttempt: 0,
+			wantArm:        true,
+		},
+		{
+			name:           "http 404 is immediately terminal",
+			runErr:         &GitHubError{Status: http.StatusNotFound, Message: "not found"},
+			resolveAttempt: 0,
+			wantArm:        true,
+		},
+		{
+			name:           "rate limit returns without retry or deadline",
+			runErr:         &GitHubError{Status: http.StatusTooManyRequests, RateLimited: true, Message: "rate limited"},
+			resolveAttempt: 0,
+			wantArm:        false,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			seed := svcRow("h1", sha40, RegistryStatusMerged, TerminalMerged)
+			seed.TargetID = "123456789012345678"
+			mc, rec := newStateMock(t, seed)
+			stubRun(mc, true)
+			gh := &fakeMetaGitHub{fakeGitHub: &fakeGitHub{}, run: tc.run, runErr: tc.runErr}
+			require.NoError(t, NewPRObjectService().WithGitHub(gh).HandleMainWorkflowRun(restate.WithMockContext(mc), MainWorkflowRunEvent{
+				Repo:           "azylman/aerial",
+				PRNumber:       101,
+				HeadSHA:        sha40,
+				WorkflowPath:   MetadataWorkflowPath("azylman/aerial"),
+				Event:          "push",
+				Status:         "completed",
+				Conclusion:     "success",
+				RunID:          77,
+				RunAttempt:     1,
+				ResolveAttempt: tc.resolveAttempt,
+				DefaultOwner:   true,
+			}))
+			if !tc.wantArm {
+				assert.Nil(t, rec.saved)
+				assert.Empty(t, rec.sends.snapshot())
+				return
+			}
+			require.NotNil(t, rec.saved)
+			assert.NotNil(t, rec.saved.PendingDeployFailure)
+			sends := rec.sends.snapshot()
+			require.Len(t, sends, 1)
+			assert.Equal(t, prwire.PRHandlerDeployFailureDeadline, sends[0].method)
+			assert.True(t, sends[0].delayed)
+		})
+	}
+}
+
+func TestWorkflowResolveRetryDelay(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, 5*time.Second, workflowResolveRetryDelay(0))
+	assert.Equal(t, 5*time.Second, workflowResolveRetryDelay(1))
+	assert.Equal(t, 10*time.Second, workflowResolveRetryDelay(2))
+	assert.Equal(t, 20*time.Second, workflowResolveRetryDelay(3))
+	assert.Equal(t, 40*time.Second, workflowResolveRetryDelay(4))
+	assert.Equal(t, 60*time.Second, workflowResolveRetryDelay(5))
+	assert.Equal(t, 60*time.Second, workflowResolveRetryDelay(9))
 }

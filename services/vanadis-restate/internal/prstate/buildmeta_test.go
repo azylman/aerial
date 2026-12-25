@@ -3,6 +3,7 @@ package prstate
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -151,13 +152,15 @@ func TestCollectAndResolveBuildMetadata(t *testing.T) {
 type metaFakeGitHub struct {
 	fakeGitHub
 
-	run       MetadataWorkflowRun
-	checks    []GitHubMetadataCheck
-	commitSHA string
-	parents   []string
+	run        MetadataWorkflowRun
+	fetchCalls int
+	checks     []GitHubMetadataCheck
+	commitSHA  string
+	parents    []string
 }
 
 func (m *metaFakeGitHub) FetchWorkflowRun(context.Context, string, int64) (MetadataWorkflowRun, *GitHubError) {
+	m.fetchCalls++
 	return m.run, nil
 }
 
@@ -447,4 +450,86 @@ func TestBuildMetadataTransportAndImageValidation(t *testing.T) {
 	conflict := validMeta
 	conflict.SourceSHA = "1111111111111111111111111111111111111111"
 	assert.Error(t, rs.Add(conflict))
+}
+
+func TestResolveWorkflowRunImages_ShortCircuitNonImageWorkflow(t *testing.T) {
+	t.Parallel()
+	const sha = "0123456789abcdef0123456789abcdef01234567"
+	tests := []struct {
+		name         string
+		workflowPath string
+		event        string
+	}{
+		{name: "dynamic codeql workflow", workflowPath: "dynamic/github-code-scanning/codeql", event: "dynamic"},
+		{name: "codeql yaml on push", workflowPath: ".github/workflows/codeql.yml", event: "push"},
+		{name: "ci yaml without event", workflowPath: ".github/workflows/ci.yml", event: ""},
+		{name: "pull_request ci yaml", workflowPath: ".github/workflows/ci.yml", event: "pull_request"},
+		{name: "pull_request without workflow path", workflowPath: "", event: "pull_request"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gh := &metaFakeGitHub{}
+			imgs, meta, gerr, err := ResolveWorkflowRunImages(context.Background(), gh, "azylman/aerial", WorkflowRunEvent{
+				ID:           51827868338,
+				Attempt:      1,
+				HeadSHA:      sha,
+				WorkflowPath: tc.workflowPath,
+				Event:        tc.event,
+			})
+			assert.Nil(t, imgs)
+			assert.Empty(t, meta.Kind)
+			assert.Nil(t, gerr)
+			assert.ErrorIs(t, err, ErrNotImageWorkflow)
+			assert.Zero(t, gh.fetchCalls, "FetchWorkflowRun must not be called for non-image workflows")
+		})
+	}
+}
+
+func TestResolveWorkflowRunImages_PendingVsTerminalConclusion(t *testing.T) {
+	t.Parallel()
+	const sha = "0123456789abcdef0123456789abcdef01234567"
+	baseRun := MetadataWorkflowRun{
+		ID:           42,
+		RunNumber:    7,
+		RunAttempt:   1,
+		Path:         ".github/workflows/docker-publish.yml",
+		Event:        "push",
+		HeadSHA:      sha,
+		HeadBranch:   "main",
+		RepoFullName: "azylman/aerial",
+	}
+	tests := []struct {
+		name        string
+		status      string
+		conclusion  string
+		wantPending bool
+		wantErrSub  string
+	}{
+		{name: "in_progress lag is pending", status: "in_progress", conclusion: "", wantPending: true, wantErrSub: "in_progress/"},
+		{name: "queued lag is pending", status: "queued", conclusion: "", wantPending: true, wantErrSub: "queued/"},
+		{name: "completed failure is terminal", status: "completed", conclusion: "failure", wantPending: false, wantErrSub: "completed/failure"},
+		{name: "completed cancelled is terminal", status: "completed", conclusion: "cancelled", wantPending: false, wantErrSub: "completed/cancelled"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			run := baseRun
+			run.Status = tc.status
+			run.Conclusion = tc.conclusion
+			gh := &metaFakeGitHub{run: run}
+			_, _, gerr, err := ResolveWorkflowRunImages(context.Background(), gh, "azylman/aerial", WorkflowRunEvent{
+				ID:           42,
+				Attempt:      1,
+				HeadSHA:      sha,
+				WorkflowPath: ".github/workflows/docker-publish.yml",
+				Event:        "push",
+			})
+			assert.Nil(t, gerr)
+			require.Error(t, err)
+			assert.ErrorContains(t, err, tc.wantErrSub)
+			assert.Equal(t, tc.wantPending, errors.Is(err, ErrWorkflowRunPending))
+			assert.Equal(t, 1, gh.fetchCalls)
+		})
+	}
 }
