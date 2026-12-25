@@ -179,6 +179,7 @@ type Store interface {
 	UpsertEntityGraph(ctx context.Context, update EntityGraphUpdate) error
 	MatchEntitiesInText(ctx context.Context, text string) ([]MatchedEntity, error)
 	MatchEntitiesWithAliases(ctx context.Context, text string, excludeEntities []string, embedFn func(context.Context) []float32) ([]MatchedEntity, map[string]string, error)
+	MatchEntityRefs(ctx context.Context, text string) ([]Entity, map[string]string, error)
 	MatchEntitiesInTextWithEmbedding(ctx context.Context, text string, excludeEntities []string, embedFn func(context.Context) []float32) ([]MatchedEntity, error)
 	QueryEntities(ctx context.Context, filter EntityQueryFilter) ([]MatchedEntity, error)
 	GetEntityGraphSnapshot(ctx context.Context) (*EntityGraphSnapshot, error)
@@ -195,6 +196,7 @@ type Store interface {
 	MergeDuplicateEntityFacts(ctx context.Context, keepID int64, dropIDs []int64, mergedText string, mergedEmbedding []float32) error
 	DeleteEntityEdges(ctx context.Context, edgeIDs []int64) error
 	DeleteEntityAlias(ctx context.Context, entityID int64, alias string) error
+	ListEntityAliases(ctx context.Context) (map[string]string, error)
 	ListOpenAlignmentRepairs(ctx context.Context, agent string) ([]AlignmentRepair, error)
 	UpsertAlignmentRepair(ctx context.Context, agent, summary, threadID string) (int64, error)
 	ResolveAlignmentRepair(ctx context.Context, agent string, id int64) error

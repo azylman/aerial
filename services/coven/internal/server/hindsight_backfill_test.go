@@ -1019,3 +1019,74 @@ func (c *transientOnceEmailClient) GetThreadContent(_ context.Context, _, thread
 }
 
 func (*transientOnceEmailClient) Close() error { return nil }
+
+func TestHindsightBackfill_DynamicAliasesAndEnrichment(t *testing.T) {
+	t.Parallel()
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	require.NoError(t, s.UpsertEntityGraph(t.Context(), store.EntityGraphUpdate{
+		Entities: []store.EntityUpsertInput{
+			{CanonicalName: "Jordan Taylor", Kind: "person", Aliases: []string{"100000000000000001", "jordan@example.com"}},
+			{CanonicalName: "Acme Corp", Kind: "org", Aliases: []string{"acme_hq"}},
+		},
+	}))
+	seedConvMsgs(t, db, testConvMsg{
+		id: "bf-dyn-1", rowID: 5, threadID: "th-bf-dyn", channelID: "ch-gen",
+		authorID: "100000000000000001", authorName: "j_alt", content: "Loop in acme_hq today", age: time.Hour,
+	})
+	emailClient := &stubHindsightEmailClient{
+		threads: map[string]*EmailThread{
+			"em-bf-dyn": {
+				ThreadID: "em-bf-dyn",
+				Subject:  "Invoice",
+				Messages: []EmailThreadMessage{{From: "Old Name <jordan@example.com>", To: "owner@example.com", Body: "Sent to acme_hq"}},
+			},
+		},
+	}
+	hCfg := testHindsightConfig()
+	bf := NewHindsightBackfill(NewWorker(WorkerConfig{
+		Store:       s,
+		Stack:       "aerial",
+		EmailClient: emailClient,
+		Hindsight:   hCfg,
+	}))
+
+	hDiscord := newHindsightBackfillHarness(t, "aerial")
+	st := HindsightBackfillState{
+		RunID:              "r-dyn",
+		Active:             true,
+		Phase:              hindsightBackfillPhaseDiscord,
+		IncludeDiscord:     true,
+		EndRowID:           5,
+		MaxThreadsPerBatch: 3,
+		MaxTurnsPerBatch:   10,
+		PaceSeconds:        10,
+	}
+	require.NoError(t, bf.stepDiscord(hDiscord.ObjCtx, "aerial", "aerial", st))
+	var discordReq HindsightRetainRequest
+	for _, send := range hDiscord.Sends() {
+		if send.Service == hindsightRetainServiceName {
+			req, ok := send.Input.(HindsightRetainRequest)
+			require.True(t, ok)
+			discordReq = req
+		}
+	}
+	require.Len(t, discordReq.Items, 1)
+	assert.Contains(t, discordReq.Items[0].Content, "Jordan Taylor: Loop in acme_hq today")
+	assert.Contains(t, discordReq.Items[0].Context, "aliases: acme_hq=Acme Corp")
+	assert.Equal(t, []HindsightEntityInput{{Text: "Acme Corp", Type: "ORG"}, {Text: "Jordan Taylor", Type: "PERSON"}}, discordReq.Items[0].Entities)
+
+	hEmail := newHindsightBackfillHarness(t, "aerial")
+	emState := HindsightBackfillState{RunID: "r-dyn-em", Active: true, Phase: hindsightBackfillPhaseEmailPrimary}
+	seen := map[string]string{}
+	protected := map[string]struct{}{}
+	require.NoError(t, bf.dispatchEmailBatch(hEmail.ObjCtx, &emState, seen, protected, config.EmailIngestionConfig{UserEmail: "owner@example.com"}, hCfg, []EmailCandidate{
+		{ThreadID: "em-bf-dyn", LatestMessageID: "m-1", IsSent: true},
+	}))
+	require.Len(t, hEmail.Sends(), 1)
+	emReq, ok := hEmail.Sends()[0].Input.(HindsightRetainRequest)
+	require.True(t, ok)
+	assert.Contains(t, emReq.Items[0].Content, "From: Jordan Taylor\n")
+	assert.Contains(t, emReq.Items[0].Context, "aliases: acme_hq=Acme Corp")
+	assert.Equal(t, []HindsightEntityInput{{Text: "Acme Corp", Type: "ORG"}, {Text: "Jordan Taylor", Type: "PERSON"}}, emReq.Items[0].Entities)
+}

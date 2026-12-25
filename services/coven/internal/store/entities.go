@@ -526,6 +526,12 @@ func (s *SQLStore) upsertEntityFacts(ctx context.Context, nameToID map[string]in
 	return nil
 }
 
+// ContainsWordBoundary returns true if termLower appears in textLower on Unicode word boundaries.
+// Terms shorter than minMatchTermRunes are ignored.
+func ContainsWordBoundary(textLower, termLower string) bool {
+	return containsWordBoundary(textLower, termLower)
+}
+
 // containsWordBoundary returns true if termLower appears in textLower on Unicode word boundaries.
 // Terms shorter than minMatchTermRunes are ignored.
 func containsWordBoundary(textLower, termLower string) bool {
@@ -618,7 +624,7 @@ func (s *SQLStore) MatchEntitiesWithAliases(ctx context.Context, text string, ex
 	if len(allNames) == 0 {
 		return []MatchedEntity{}, matchedAliases, nil
 	}
-	if err = s.matchEntityAliases(queryCtx, textLower, byID, allNames, matchedSet, excludeSet, matchedAliases); err != nil {
+	if err = s.matchEntityAliases(queryCtx, textLower, func(id int64) bool { _, ok := byID[id]; return ok }, allNames, matchedSet, excludeSet, matchedAliases); err != nil {
 		return nil, nil, err
 	}
 	if len(matchedSet) == 0 {
@@ -653,6 +659,65 @@ func (s *SQLStore) MatchEntitiesWithAliases(ctx context.Context, text string, ex
 	if len(results) > maxEntitiesPerRelationshipContext {
 		results = results[:maxEntitiesPerRelationshipContext]
 	}
+	return results, matchedAliases, nil
+}
+
+// MatchEntityRefs performs a fast, uncapped word-boundary match of text against all entities
+// (canonical name and alias) without loading edges or facts. It returns every matched Entity
+// (ID, CanonicalName, Kind) sorted deterministically by CanonicalName then ID, plus a map of
+// lowercase matched alias -> canonical_name (omitting aliases equal case-insensitively).
+func (s *SQLStore) MatchEntityRefs(ctx context.Context, text string) ([]Entity, map[string]string, error) {
+	matchedAliases := map[string]string{}
+	if err := s.checkDB(); err != nil {
+		return nil, nil, err
+	}
+	textLower := strings.ToLower(strings.TrimSpace(text))
+	if textLower == "" {
+		return []Entity{}, matchedAliases, nil
+	}
+
+	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	byID := make(map[int64]Entity)
+	allNames := make(map[int64]string)
+	matchedSet := make(map[int64]struct{})
+	err := s.queryEachRow(queryCtx, "entities", `SELECT id, canonical_name, kind FROM entities ORDER BY id ASC`, func(rows *sql.Rows) error {
+		var ent Entity
+		if scanErr := rows.Scan(&ent.ID, &ent.CanonicalName, &ent.Kind); scanErr != nil {
+			return scanErr
+		}
+		allNames[ent.ID] = ent.CanonicalName
+		byID[ent.ID] = ent
+		nameLower := strings.ToLower(strings.TrimSpace(ent.CanonicalName))
+		if containsWordBoundary(textLower, nameLower) {
+			matchedSet[ent.ID] = struct{}{}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(allNames) == 0 {
+		return []Entity{}, matchedAliases, nil
+	}
+	if err = s.matchEntityAliases(queryCtx, textLower, func(id int64) bool { _, ok := byID[id]; return ok }, allNames, matchedSet, nil, matchedAliases); err != nil {
+		return nil, nil, err
+	}
+	if len(matchedSet) == 0 {
+		return []Entity{}, matchedAliases, nil
+	}
+
+	results := make([]Entity, 0, len(matchedSet))
+	for id := range matchedSet {
+		results = append(results, byID[id])
+	}
+	slices.SortFunc(results, func(a, b Entity) int {
+		if c := cmp.Compare(a.CanonicalName, b.CanonicalName); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
 	return results, matchedAliases, nil
 }
 

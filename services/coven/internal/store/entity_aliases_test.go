@@ -138,3 +138,99 @@ func TestSQLStore_UpsertEntity_AliasLookupErrors(t *testing.T) {
 		assert.Error(t, s.upsertEntityAliases(ctx, nameToID, 1, []string{"", "go"}, false))
 	})
 }
+
+func TestSQLStore_ListEntityAliases_EmptyAndNormalized(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := NewSQLStore(db)
+
+	empty, err := s.ListEntityAliases(ctx)
+	require.NoError(t, err)
+	assert.NotNil(t, empty)
+	assert.Empty(t, empty)
+
+	var caseyID, ariaID, acmeID int64
+	require.NoError(t, db.QueryRowContext(ctx, `INSERT INTO entities (canonical_name, kind) VALUES ('  Casey Taylor  ', 'person') RETURNING id`).Scan(&caseyID))
+	require.NoError(t, db.QueryRowContext(ctx, `INSERT INTO entities (canonical_name, kind) VALUES ('Aria', 'agent') RETURNING id`).Scan(&ariaID))
+	require.NoError(t, db.QueryRowContext(ctx, `INSERT INTO entities (canonical_name, kind) VALUES ('Acme Corp', 'org') RETURNING id`).Scan(&acmeID))
+	_, err = db.ExecContext(ctx, `INSERT INTO entity_aliases (entity_id, alias) VALUES ($1, '  CASEY_HANDLE  '), ($1, '1234567890'), ($1, '   '), ($2, 'aria_bot'), ($3, 'acme@example.com')`, caseyID, ariaID, acmeID)
+	require.NoError(t, err)
+
+	got, err := s.ListEntityAliases(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{
+		"casey_handle": "Casey Taylor",
+		"1234567890":   "Casey Taylor",
+		"aria_bot":     "Aria",
+	}, got)
+}
+
+func TestSQLStore_ListEntityAliases_Errors(t *testing.T) {
+	t.Parallel()
+
+	t.Run("NilDB", func(t *testing.T) {
+		t.Parallel()
+		s := NewSQLStore(nil)
+		_, err := s.ListEntityAliases(t.Context())
+		assert.Error(t, err)
+	})
+
+	t.Run("MissingTable", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := newTestDB(t)
+		s := NewSQLStore(db)
+		_, err := db.ExecContext(ctx, `DROP TABLE entity_aliases`)
+		require.NoError(t, err)
+		_, err = s.ListEntityAliases(ctx)
+		assert.Error(t, err)
+	})
+}
+
+func TestSQLStore_MatchEntityRefs_UncappedAndErrors(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := NewSQLStore(db)
+
+	require.NoError(t, s.UpsertEntityGraph(ctx, EntityGraphUpdate{
+		Entities: []EntityUpsertInput{
+			{CanonicalName: "EntityOne", Kind: "person", Aliases: []string{"e1_alias"}},
+			{CanonicalName: "EntityTwo", Kind: "person"},
+			{CanonicalName: "EntityThree", Kind: "org", Aliases: []string{"e3_alias"}},
+			{CanonicalName: "EntityFour", Kind: "place"},
+			{CanonicalName: "EntityFive", Kind: "project"},
+			{CanonicalName: "EntitySix", Kind: "agent"},
+			{CanonicalName: "EntitySeven", Kind: "doctor"},
+			{CanonicalName: "Unmentioned", Kind: "person"},
+		},
+	}))
+
+	refs, aliases, err := s.MatchEntityRefs(ctx, "e1_alias met EntityTwo, e3_alias, EntityFour, EntityFive, EntitySix, and EntitySeven")
+	require.NoError(t, err)
+	gotNames := make([]string, len(refs))
+	for i, r := range refs {
+		gotNames[i] = r.CanonicalName
+	}
+	assert.Equal(t, []string{"EntityFive", "EntityFour", "EntityOne", "EntitySeven", "EntitySix", "EntityThree", "EntityTwo"}, gotNames)
+	assert.Equal(t, map[string]string{
+		"e1_alias": "EntityOne",
+		"e3_alias": "EntityThree",
+	}, aliases)
+
+	emptyRefs, emptyAliases, err := s.MatchEntityRefs(ctx, "   ")
+	require.NoError(t, err)
+	assert.Empty(t, emptyRefs)
+	assert.Empty(t, emptyAliases)
+
+	nilRefs, nilAliases, err := NewSQLStore(nil).MatchEntityRefs(ctx, "EntityOne")
+	assert.Error(t, err)
+	assert.Nil(t, nilRefs)
+	assert.Nil(t, nilAliases)
+
+	_, err = db.ExecContext(ctx, `DROP TABLE entity_aliases`)
+	require.NoError(t, err)
+	_, _, err = s.MatchEntityRefs(ctx, "EntityOne")
+	assert.Error(t, err)
+}
