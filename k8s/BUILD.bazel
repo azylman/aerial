@@ -8,6 +8,7 @@ load("//build:go_test.bzl", "go_test")
 go_test(
     name = "manifests_test",
     srcs = [
+        "flux_operator_test.go",
         "google_oauth_funnel_test.go",
         "hindsight_test.go",
         "manifests_test.go",
