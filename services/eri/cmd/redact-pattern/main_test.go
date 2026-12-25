@@ -474,3 +474,314 @@ func TestRunValuesOut_TableDriven(t *testing.T) {
 		})
 	}
 }
+
+func TestEscapeLuaString_TableDriven(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "empty string", in: "", want: `""`},
+		{name: "printable ascii", in: "abc-XYZ_019!#$%&'()*+,-./:;<=>?@[]^`{|}~ ", want: `"abc-XYZ_019!#$%&'()*+,-./:;<=>?@[]^` + "`" + `{|}~ "`},
+		{name: "quotes backslashes newlines cr", in: "a\\b\"c\nd\re", want: `"a\\b\"c\nd\re"`},
+		{name: "nul before digits uses 3-digit escape", in: "\x00123", want: `"\000123"`},
+		{name: "control chars and del", in: "\t\x01\x1f\x7f", want: `"\009\001\031\127"`},
+		{name: "non-ascii and invalid utf8 bytes", in: "\x80\xfe\xff", want: `"\128\254\255"`},
+		{name: "json escaped spelling roundtrip form", in: `\\\"\n`, want: `"\\\\\\\"\\n"`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, escapeLuaString(tc.in), "escapeLuaString()")
+		})
+	}
+}
+
+func TestExtractFTSTargets_TableDriven(t *testing.T) {
+	t.Parallel()
+	const pemHeader = "-----BEGIN " + "PRIVATE KEY-----"
+	const pemFooter = "-----END " + "PRIVATE KEY-----"
+	tests := []struct {
+		name        string
+		files       map[string]string
+		subdirs     []string
+		symlinks    map[string]string
+		missingDir  bool
+		wantErr     bool
+		wantValues  int
+		wantNoJSON  int
+		wantTargets []string
+	}{
+		{
+			name: "json nested keys pem plain escaping and dedup",
+			files: map[string]string{
+				"01_json": `{
+					"token": "tok_alpha_0001",
+					"access_token": "acc_token_0002",
+					"empty_password": "",
+					"password": "",
+					"other": "ignored_non_secret_value",
+					"nested": {
+						"refresh_token": "ref_token_0003",
+						"client_secret": "cli_secret_0004",
+						"items": [
+							{"password": "pw_with\"quote\\slash\nline"},
+							{"private_key": "` + pemHeader + `\npem_json_body_line\n` + pemFooter + `\n"}
+						]
+					}
+				}`,
+				"02_pem":     pemHeader + "\r\npem_line_one\r\n\r\npem_line_two\n" + pemFooter + "\n",
+				"03_plain":   "plain\"val\\x\ny\r\n",
+				"04_double":  "plain_double_nl\n\n",
+				"05_empty":   "",
+				"06_dup":     "tok_alpha_0001\n",
+				".hidden":    "hidden_should_skip",
+				"07_no_keys": `{"unrelated":"keep_me"}`,
+				"08_bad_j":   `{not-valid-json`,
+			},
+			subdirs:    []string{"ignored_dir"},
+			wantValues: 7,
+			wantNoJSON: 2,
+			wantTargets: []string{
+				pemHeader + `\npem_json_body_line\n` + pemFooter + `\n`,
+				pemHeader + "\npem_json_body_line\n" + pemFooter + "\n",
+				"pw_with\\\"quote\\\\slash\\nline",
+				"pw_with\"quote\\slash\nline",
+				"pem_json_body_line",
+				"plain_double_nl\\n",
+				"plain\\\"val\\\\x\\ny",
+				"plain_double_nl\n",
+				"cli_secret_0004",
+				"acc_token_0002",
+				"ref_token_0003",
+				"tok_alpha_0001",
+				"plain\"val\\x\ny",
+				"pem_line_one",
+				"pem_line_two",
+			},
+		},
+		{
+			name: "longest first with lexicographic tie break",
+			files: map[string]string{
+				"a_sub":   "secret_mid\n",
+				"b_super": "prefix_secret_mid_suffix\n",
+				"c_tie2":  "same_len_b\n",
+				"d_tie1":  "same_len_a\n",
+			},
+			wantValues: 4,
+			wantNoJSON: 0,
+			wantTargets: []string{
+				"prefix_secret_mid_suffix",
+				"same_len_a",
+				"same_len_b",
+				"secret_mid",
+			},
+		},
+		{
+			name: "symlinks to regular files are followed",
+			files: map[string]string{
+				"..data_secret": "symlinked_secret_val\r\n",
+			},
+			symlinks: map[string]string{
+				"LINK": "..data_secret",
+			},
+			wantValues:  1,
+			wantNoJSON:  0,
+			wantTargets: []string{"symlinked_secret_val"},
+		},
+		{
+			name:        "empty secrets dir",
+			files:       map[string]string{},
+			subdirs:     []string{"only_dir"},
+			wantValues:  0,
+			wantNoJSON:  0,
+			wantTargets: []string{},
+		},
+		{
+			name:       "missing secrets dir returns error",
+			missingDir: true,
+			wantErr:    true,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			secretsDir := filepath.Join(root, "secrets")
+			if !tc.missingDir {
+				require.NoError(t, os.Mkdir(secretsDir, 0o700))
+				for _, sub := range tc.subdirs {
+					require.NoError(t, os.Mkdir(filepath.Join(secretsDir, sub), 0o700))
+				}
+				for k, v := range tc.files {
+					require.NoError(t, os.WriteFile(filepath.Join(secretsDir, k), []byte(v), 0o600))
+				}
+				for link, target := range tc.symlinks {
+					require.NoError(t, os.Symlink(target, filepath.Join(secretsDir, link)))
+				}
+			}
+
+			got, err := extractFTSTargets(secretsDir)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantValues, got.values, "values count")
+			assert.Equal(t, tc.wantNoJSON, got.jsonWithoutSecrets, "jsonWithoutSecrets count")
+			assert.Equal(t, tc.wantTargets, got.targets, "targets")
+		})
+	}
+}
+
+var (
+	blockedFTSGlobals = regexp.MustCompile(`\b(io|os|debug|jit|ffi|package|coroutine|module|load|loadfile|loadstring|dofile|print|warn)\b`)
+	targetsBlockRE    = regexp.MustCompile(`(?s)local targets = \{.*?\n\}`)
+)
+
+func TestRunFTSScriptOut_TableDriven(t *testing.T) {
+	t.Parallel()
+	const pemHeader = "-----BEGIN " + "CERTIFICATE-----"
+	const pemFooter = "-----END " + "CERTIFICATE-----"
+	tests := []struct {
+		name           string
+		files          map[string]string
+		extraArgs      []string
+		missingDir     bool
+		withValuesOut  bool
+		wantCode       int
+		wantStdout     string
+		wantStderrSubs []string
+		wantTargets    []string
+	}{
+		{
+			name: "generates self-contained fts script with escaping and warnings",
+			files: map[string]string{
+				"A_JSON":   `{"access_token":"dummy_fts_json_token"}`,
+				"B_PEM":    pemHeader + "\ndummy_fts_pem_body\n" + pemFooter + "\n",
+				"C_TRICKY": "q\"b\\n\nr\r\x001\xfe\xff\n",
+				"D_NOKEYS": `{"host":"example.local"}`,
+				".hidden":  "dummy_hidden_fts_secret",
+			},
+			wantCode:   0,
+			wantStdout: "redact-pattern: wrote fts script with 4 targets from 4 secret values\n",
+			wantStderrSubs: []string{
+				"WARNING: 1 JSON secret values had no recognized secret fields",
+			},
+			wantTargets: []string{
+				"dummy_fts_json_token",
+				"dummy_fts_pem_body",
+				`q\\\"b\\\\n\\nr\r\0001\254\255`,
+				`q\"b\\n\nr\r\0001\254\255`,
+			},
+		},
+		{
+			name: "coexists with values-out in single invocation",
+			files: map[string]string{
+				"TOKEN": "dummy_coexist_token\n",
+			},
+			withValuesOut: true,
+			wantCode:      0,
+			wantStdout:    "redact-pattern: wrote 1 secret values\nredact-pattern: wrote fts script with 1 targets from 1 secret values\n",
+			wantTargets:   []string{"dummy_coexist_token"},
+		},
+		{
+			name:       "empty secrets dir writes inert script and warns",
+			files:      map[string]string{},
+			wantCode:   0,
+			wantStdout: "redact-pattern: wrote fts script with 0 targets from 0 secret values\n",
+			wantStderrSubs: []string{
+				"WARNING: 0 redaction targets loaded from 0 secret values; logs pass through unredacted",
+			},
+			wantTargets: []string{},
+		},
+		{
+			name:       "missing secrets dir fails",
+			missingDir: true,
+			wantCode:   1,
+		},
+		{
+			name:      "unwritable fts-script-out path fails",
+			files:     map[string]string{"TOKEN": "dummy_unwritable_fts_secret"},
+			extraArgs: []string{"-fts-script-out", "/nonexistent-redact-dir/redact.lua"},
+			wantCode:  1,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			secretsDir := filepath.Join(root, "secrets")
+			if !tc.missingDir {
+				require.NoError(t, os.Mkdir(secretsDir, 0o700))
+				for k, v := range tc.files {
+					require.NoError(t, os.WriteFile(filepath.Join(secretsDir, k), []byte(v), 0o600))
+				}
+			}
+
+			ftsPath := filepath.Join(root, "redact.lua")
+			valuesPath := filepath.Join(root, "values")
+			args := []string{"-secrets-dir", secretsDir}
+			if tc.withValuesOut {
+				args = append(args, "-values-out", valuesPath)
+			}
+			if len(tc.extraArgs) > 0 {
+				args = append(args, tc.extraArgs...)
+			} else {
+				args = append(args, "-fts-script-out", ftsPath)
+			}
+
+			var stdout, stderr bytes.Buffer
+			code := run(args, &stdout, &stderr)
+			require.Equal(t, tc.wantCode, code, "run() (stderr %q)", stderr.String())
+			assertNoLeak(t, stdout.String()+stderr.String(), tc.files, "")
+			if tc.wantStdout != "" {
+				assert.Equal(t, tc.wantStdout, stdout.String(), "stdout")
+			}
+			for _, sub := range tc.wantStderrSubs {
+				assert.Contains(t, stderr.String(), sub, "stderr warning")
+			}
+			if tc.wantCode != 0 {
+				return
+			}
+			if tc.withValuesOut {
+				vals, err := os.ReadFile(valuesPath)
+				require.NoError(t, err)
+				assert.Equal(t, []byte("dummy_coexist_token\n\x00"), vals)
+			}
+			info, err := os.Stat(ftsPath)
+			require.NoError(t, err)
+			assert.Equal(t, os.FileMode(0o644), info.Mode().Perm(), "fts script permissions")
+
+			data, err := os.ReadFile(ftsPath)
+			require.NoError(t, err)
+			script := string(data)
+
+			var wantBlock strings.Builder
+			wantBlock.WriteString("local targets = {\n")
+			for _, lit := range tc.wantTargets {
+				wantBlock.WriteString("  \"")
+				wantBlock.WriteString(lit)
+				wantBlock.WriteString("\",\n")
+			}
+			wantBlock.WriteString("}")
+			gotBlock := targetsBlockRE.FindString(script)
+			assert.Equal(t, wantBlock.String(), gotBlock, "targets table block")
+
+			codeWithoutTargets := targetsBlockRE.ReplaceAllString(script, "")
+			assert.Nil(t, blockedFTSGlobals.FindStringSubmatch(codeWithoutTargets), "script must not reference FTS-blocked globals")
+			assert.Contains(t, script, `local fb = require("fluentbit")`)
+			assert.Contains(t, script, "string.find, string.sub, table.concat")
+			assert.Contains(t, script, "ipairs(")
+			assert.Contains(t, script, "function process(log)")
+			assert.Contains(t, script, "return fb.KEEP")
+			assert.Contains(t, script, "v:keys()")
+			assert.Contains(t, script, "v:len()")
+			assert.Contains(t, script, "child:type()")
+			assert.Contains(t, script, "child:value()")
+			assert.Contains(t, script, "container:set(k, s)")
+			assert.NotContains(t, script, "dummy_hidden_fts_secret")
+		})
+	}
+}
