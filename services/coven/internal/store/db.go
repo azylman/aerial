@@ -195,6 +195,7 @@ type Store interface {
 	MergeDuplicateEntityFacts(ctx context.Context, keepID int64, dropIDs []int64, mergedText string, mergedEmbedding []float32) error
 	DeleteEntityEdges(ctx context.Context, edgeIDs []int64) error
 	DeleteEntityAlias(ctx context.Context, entityID int64, alias string) error
+	ListEntityAliases(ctx context.Context) (map[string]string, error)
 	ListOpenAlignmentRepairs(ctx context.Context, agent string) ([]AlignmentRepair, error)
 	UpsertAlignmentRepair(ctx context.Context, agent, summary, threadID string) (int64, error)
 	ResolveAlignmentRepair(ctx context.Context, agent string, id int64) error

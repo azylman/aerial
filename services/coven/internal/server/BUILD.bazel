@@ -87,6 +87,7 @@ go_test(
         "extractor_test.go",
         "github_test.go",
         "goleak_test.go",
+        "hindsight_aliases_test.go",
         "hindsight_backfill_test.go",
         "hindsight_client_test.go",
         "hindsight_integration_test.go",

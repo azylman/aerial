@@ -147,3 +147,33 @@ func (s *SQLStore) DeleteEntityAlias(ctx context.Context, entityID int64, alias 
 	}
 	return nil
 }
+
+// ListEntityAliases returns a map of lowercase trimmed alias -> trimmed canonical entity name
+// from entity_aliases joined with entities.
+func (s *SQLStore) ListEntityAliases(ctx context.Context) (map[string]string, error) {
+	if err := s.checkDB(); err != nil {
+		return nil, err
+	}
+	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	const query = `SELECT LOWER(TRIM(ea.alias)), TRIM(e.canonical_name)
+		FROM entity_aliases ea
+		JOIN entities e ON e.id = ea.entity_id
+		WHERE TRIM(ea.alias) != '' AND TRIM(e.canonical_name) != ''
+		ORDER BY ea.entity_id ASC, ea.id ASC`
+
+	aliases := make(map[string]string)
+	err := s.queryEachRow(queryCtx, "entity aliases", query, func(rows *sql.Rows) error {
+		var alias, canonical string
+		if scanErr := rows.Scan(&alias, &canonical); scanErr != nil {
+			return scanErr
+		}
+		aliases[alias] = canonical
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return aliases, nil
+}

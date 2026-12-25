@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
@@ -44,6 +45,7 @@ const (
 	maxHindsightRetryBackoff               = 5 * time.Minute
 	maxHindsightRetryJitter                = 15 * time.Second
 	maxHindsightLocalSaturatedJitter       = 60 * time.Second
+	maxHindsightAliasContextPairs          = 20
 )
 
 type covenHindsightYAML struct {
@@ -94,6 +96,164 @@ func normalizeHindsightConfig(cfg config.HindsightConfig) config.HindsightConfig
 	}
 	cfg.MinScore = config.NormalizeHindsightMinScore(cfg.MinScore)
 	return cfg
+}
+
+// loadDynamicHindsightConfig builds cfg.SpeakerAliases from Postgres entity_aliases (lowest),
+// implicit role defaults ("user" -> DefaultUserName, "assistant" -> AssistantName), and explicit
+// YAML cfg.SpeakerAliases overrides (highest). On nil store or DB error, it logs a warning (for
+// DB errors) and continues with the remaining fallback layers.
+func loadDynamicHindsightConfig(ctx context.Context, st store.Store, cfg config.HindsightConfig) config.HindsightConfig {
+	merged := make(map[string]string)
+	if st != nil {
+		dbCtx, cancel := context.WithTimeout(ctx, hindsightDBTimeout)
+		dbAliases, err := st.ListEntityAliases(dbCtx)
+		cancel()
+		if err != nil {
+			slog.WarnContext(ctx, "[hindsight] failed to load entity aliases from database; falling back to static config", "error", err)
+		} else {
+			keys := make([]string, 0, len(dbAliases))
+			for k := range dbAliases {
+				keys = append(keys, k)
+			}
+			slices.Sort(keys)
+			for _, rawKey := range keys {
+				k := strings.ToLower(strings.TrimSpace(rawKey))
+				v := strings.TrimSpace(dbAliases[rawKey])
+				if k == "" || v == "" {
+					continue
+				}
+				merged[k] = v
+			}
+		}
+	}
+	if user := strings.TrimSpace(cfg.DefaultUserName); user != "" {
+		merged["user"] = user
+	}
+	if assistant := strings.TrimSpace(cfg.AssistantName); assistant != "" {
+		merged["assistant"] = assistant
+	}
+	maps.Copy(merged, config.NormalizeSpeakerAliases(cfg.SpeakerAliases))
+	if len(merged) == 0 {
+		cfg.SpeakerAliases = nil
+	} else {
+		cfg.SpeakerAliases = merged
+	}
+	return cfg
+}
+
+func mapHindsightEntityType(kind string) string {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "person", "family", "doctor", "teacher":
+		return "PERSON"
+	case "org":
+		return "ORG"
+	case "place":
+		return "LOCATION"
+	case "agent", "project":
+		return "CONCEPT"
+	default:
+		return ""
+	}
+}
+
+func mergeHindsightEntities(existing []HindsightEntityInput, matched []store.MatchedEntity) []HindsightEntityInput {
+	seen := make(map[string]struct{}, len(existing)+len(matched))
+	entities := make([]HindsightEntityInput, 0, len(existing)+len(matched))
+	addEntity := func(text, entityType string) {
+		trimmed := strings.TrimSpace(text)
+		if trimmed == "" {
+			return
+		}
+		key := strings.ToLower(trimmed)
+		if _, dup := seen[key]; dup {
+			return
+		}
+		seen[key] = struct{}{}
+		entities = append(entities, HindsightEntityInput{
+			Text: trimmed,
+			Type: strings.TrimSpace(entityType),
+		})
+	}
+	for _, e := range existing {
+		addEntity(e.Text, e.Type)
+	}
+	for _, m := range matched {
+		addEntity(m.CanonicalName, mapHindsightEntityType(m.Kind))
+	}
+	if len(entities) == 0 {
+		return nil
+	}
+	slices.SortFunc(entities, func(a, b HindsightEntityInput) int {
+		if c := strings.Compare(a.Text, b.Text); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Type, b.Type)
+	})
+	return entities
+}
+
+func appendHindsightAliasContext(base string, matchedAliases map[string]string) string {
+	pairMap := make(map[string]string, len(matchedAliases))
+	for alias, canonical := range matchedAliases {
+		a := strings.ToLower(strings.TrimSpace(alias))
+		c := strings.TrimSpace(canonical)
+		if a == "" || c == "" || strings.EqualFold(a, c) {
+			continue
+		}
+		pairMap[a] = c
+	}
+	if len(pairMap) == 0 {
+		return base
+	}
+	keys := make([]string, 0, len(pairMap))
+	for k := range pairMap {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	if len(keys) > maxHindsightAliasContextPairs {
+		keys = keys[:maxHindsightAliasContextPairs]
+	}
+	pairs := make([]string, len(keys))
+	for j, k := range keys {
+		pairs[j] = k + "=" + pairMap[k]
+	}
+	aliasSuffix := "aliases: " + strings.Join(pairs, ", ")
+	if trimmed := strings.TrimSpace(base); trimmed != "" {
+		return trimmed + " — " + aliasSuffix
+	}
+	return aliasSuffix
+}
+
+// enrichHindsightRetainItems performs fast word-boundary entity/alias matching (zero embedding
+// calls) on each item's Content, populating deduplicated sorted item.Entities and appending up to
+// maxHindsightAliasContextPairs matched alias=Canonical hints to item.Context. It is best-effort
+// and returns items unchanged when st is nil or DB matching fails.
+func enrichHindsightRetainItems(ctx context.Context, st store.Store, items []HindsightRetainItem) []HindsightRetainItem {
+	if st == nil || len(items) == 0 {
+		return items
+	}
+	out := slices.Clone(items)
+	for i := range out {
+		content := strings.TrimSpace(out[i].Content)
+		if content == "" {
+			continue
+		}
+		dbCtx, cancel := context.WithTimeout(ctx, hindsightDBTimeout)
+		matched, matchedAliases, err := st.MatchEntitiesWithAliases(dbCtx, content, nil, nil)
+		cancel()
+		if err != nil {
+			slog.WarnContext(ctx, "[hindsight] failed to enrich retain item with entity aliases",
+				"document_id", out[i].DocumentID,
+				"error", err,
+			)
+			continue
+		}
+		if entities := mergeHindsightEntities(out[i].Entities, matched); len(entities) > 0 {
+			out[i].Entities = entities
+		}
+		out[i].Context = appendHindsightAliasContext(out[i].Context, matchedAliases)
+	}
+	return out
 }
 
 // resolveHindsightSpeaker returns the first non-empty canonical alias matching any candidate
@@ -547,13 +707,16 @@ func (t *HindsightThread) Extract(ctx restate.ObjectContext, req ExtractJobReque
 		if !cfg.Enabled || cfg.URL == "" || cfg.BankID == "" {
 			return hindsightThreadBatchResult{Enabled: false}, nil
 		}
+		cfg = loadDynamicHindsightConfig(stepCtx, t.worker.store, cfg)
 		dbCtx, cancel := context.WithTimeout(stepCtx, hindsightDBTimeout)
 		defer cancel()
 		turns, fetchErr := t.worker.store.GetAdminTurnsAfterRowID(dbCtx, threadID, afterRowID, hindsightDefaultTurnBatchLimit, agent)
 		if fetchErr != nil {
 			return hindsightThreadBatchResult{}, classifyExtractError(fetchErr)
 		}
-		return buildHindsightDiscordBatch(cfg, agent, threadID, turns, hindsightDefaultTurnBatchLimit), nil
+		res := buildHindsightDiscordBatch(cfg, agent, threadID, turns, hindsightDefaultTurnBatchLimit)
+		res.RetainReq.Items = enrichHindsightRetainItems(stepCtx, t.worker.store, res.RetainReq.Items)
+		return res, nil
 	}, restate.WithName("load-hindsight-turns"))
 	if err != nil {
 		return err
@@ -750,7 +913,16 @@ func (h *HindsightIngest) runEmailIngest(ctx restate.ObjectContext, snap hindsig
 
 	for _, cand := range searchRes.Candidates {
 		res, fetchErr := restatekit.RunInSpan(ctx, "coven.hindsight.fetch_email", func(stepCtx context.Context, _ restate.RunContext) (hindsightEmailFetchResult, error) {
-			return fetchHindsightEmailRetain(stepCtx, h.worker.emailClient, searchRes.Config, snap.Hindsight, cand), nil
+			var st store.Store
+			if h.worker != nil {
+				st = h.worker.store
+			}
+			hCfg := loadDynamicHindsightConfig(stepCtx, st, snap.Hindsight)
+			out := fetchHindsightEmailRetain(stepCtx, h.worker.emailClient, searchRes.Config, hCfg, cand)
+			if !out.Failed && !out.Skipped && len(out.RetainReq.Items) > 0 {
+				out.RetainReq.Items = enrichHindsightRetainItems(stepCtx, st, out.RetainReq.Items)
+			}
+			return out, nil
 		}, restate.WithName("hindsight-fetch-email"))
 		if fetchErr != nil {
 			return fetchErr
@@ -803,34 +975,35 @@ func (h *HindsightIngest) runCalendarIngest(ctx restate.ObjectContext, snap hind
 		restate.Set(ctx, hindsightCalendarSeenStateKey, seen)
 	}
 
-	filterCfg := EmailFilterConfig{}
-	for _, cand := range searchRes.Candidates {
-		keep, cleanAttendees := FilterCalendarEvent(cand.Event, searchRes.Config.UserEmail, searchRes.Config.MaxAttendees, filterCfg)
-		if keep {
-			ev := cand.Event
-			if len(cleanAttendees) > 0 {
-				canonicalAttendees := make([]CalendarAttendee, len(cleanAttendees))
-				for i, att := range cleanAttendees {
-					att.Email = resolveHindsightSpeaker(snap.Hindsight, att.Email, att.Email)
-					canonicalAttendees[i] = att
+	var prepared []HindsightRetainRequest
+	if len(searchRes.Candidates) > 0 {
+		var prepErr error
+		prepared, prepErr = restatekit.RunInSpan(ctx, "coven.hindsight.prepare_calendar", func(stepCtx context.Context, _ restate.RunContext) ([]HindsightRetainRequest, error) {
+			hCfg := loadDynamicHindsightConfig(stepCtx, h.worker.store, snap.Hindsight)
+			filterCfg := EmailFilterConfig{}
+			reqs := make([]HindsightRetainRequest, 0, len(searchRes.Candidates))
+			for _, cand := range searchRes.Candidates {
+				keep, cleanAttendees := FilterCalendarEvent(cand.Event, searchRes.Config.UserEmail, searchRes.Config.MaxAttendees, filterCfg)
+				if !keep {
+					continue
 				}
-				ev.Attendees = canonicalAttendees
-			} else {
-				ev.Attendees = cleanAttendees
-			}
-			fenced := SanitizeAndFenceCalendarEvents([]CalendarEvent{ev}, defaultCalendarMaxDescChars)
-			docID := fmt.Sprintf("calendar:%s:%s", cand.CalendarID, cand.EventKey)
-			retainReq := HindsightRetainRequest{
-				BaseURL:        snap.Hindsight.URL,
-				BankID:         snap.Hindsight.BankID,
-				Source:         hindsightSourceCalendar,
-				DocumentID:     docID,
-				SendKeyBase:    docID,
-				IdempotencyKey: docID,
-				Items: []HindsightRetainItem{
+				ev := cand.Event
+				if len(cleanAttendees) > 0 {
+					canonicalAttendees := make([]CalendarAttendee, len(cleanAttendees))
+					for i, att := range cleanAttendees {
+						att.Email = resolveHindsightSpeaker(hCfg, att.Email, att.Email)
+						canonicalAttendees[i] = att
+					}
+					ev.Attendees = canonicalAttendees
+				} else {
+					ev.Attendees = cleanAttendees
+				}
+				fenced := SanitizeAndFenceCalendarEvents([]CalendarEvent{ev}, defaultCalendarMaxDescChars)
+				docID := fmt.Sprintf("calendar:%s:%s", cand.CalendarID, cand.EventKey)
+				items := enrichHindsightRetainItems(stepCtx, h.worker.store, []HindsightRetainItem{
 					{
 						Content:    fenced,
-						Context:    withHindsightSpeakerContext(snap.Hindsight, fmt.Sprintf("Google Calendar %s event %s", cand.CalendarID, cand.EventKey)),
+						Context:    withHindsightSpeakerContext(hCfg, fmt.Sprintf("Google Calendar %s event %s", cand.CalendarID, cand.EventKey)),
 						Timestamp:  normalizeHindsightTimestamp(ev.Start),
 						DocumentID: docID,
 						Tags: []string{
@@ -839,13 +1012,30 @@ func (h *HindsightIngest) runCalendarIngest(ctx restate.ObjectContext, snap hind
 							"domain:" + hindsightDomainPersonal,
 						},
 					},
-				},
+				})
+				reqs = append(reqs, HindsightRetainRequest{
+					BaseURL:        hCfg.URL,
+					BankID:         hCfg.BankID,
+					Source:         hindsightSourceCalendar,
+					DocumentID:     docID,
+					SendKeyBase:    docID,
+					IdempotencyKey: docID,
+					Items:          items,
+				})
 			}
-			restate.ServiceSend(ctx, hindsightRetainServiceName, "Retain").Send(
-				retainReq,
-				restate.WithIdempotencyKey(hindsightRetainSendKey(docID, 0)),
-			)
+			return reqs, nil
+		}, restate.WithName("hindsight-prepare-calendar"))
+		if prepErr != nil {
+			return prepErr
 		}
+	}
+	for _, retainReq := range prepared {
+		restate.ServiceSend(ctx, hindsightRetainServiceName, "Retain").Send(
+			retainReq,
+			restate.WithIdempotencyKey(hindsightRetainSendKey(retainReq.SendKeyBase, 0)),
+		)
+	}
+	for _, cand := range searchRes.Candidates {
 		seen[cand.EventKey] = searchRes.NowUnix
 		restate.Set(ctx, hindsightCalendarSeenStateKey, seen)
 	}
@@ -949,7 +1139,11 @@ func (h *HindsightIngest) runConversationIngest(ctx restate.ObjectContext, stack
 
 		groups, emptyRowIDs, _ := groupRelationshipMessages(msgs, relCfg.MaxThreadsPerRun)
 		nextWatermark := computeContiguousWatermark(cursor, groups, emptyRowIDs, 0)
-		batches := buildHindsightConversationBatches(snap.Hindsight, stack, groups)
+		hCfg := loadDynamicHindsightConfig(stepCtx, h.worker.store, snap.Hindsight)
+		batches := buildHindsightConversationBatches(hCfg, stack, groups)
+		for i := range batches {
+			batches[i].Items = enrichHindsightRetainItems(stepCtx, h.worker.store, batches[i].Items)
+		}
 		return hindsightConversationFetchResult{
 			Batches:       batches,
 			NextWatermark: nextWatermark,
@@ -1124,6 +1318,10 @@ func dispatchHindsightMemoryStoreRetain(ctx context.Context, worker *Worker, fac
 		return
 	}
 
+	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), hindsightMemoryStoreDispatchTimeout)
+	defer cancel()
+	cfg = loadDynamicHindsightConfig(sendCtx, worker.store, cfg)
+
 	now := time.Now().UTC()
 	docID := fmt.Sprintf("%s%d", hindsightMemoryStoreDocPrefix, factID)
 	sendKeyBase := docID
@@ -1136,6 +1334,19 @@ func dispatchHindsightMemoryStoreRetain(ctx context.Context, worker *Worker, fac
 		baseContext = "Explicit memory_store save in thread " + th
 	}
 	normAgent := config.NormalizeStack(sourceAgent)
+	items := enrichHindsightRetainItems(sendCtx, worker.store, []HindsightRetainItem{
+		{
+			Content:    trimmedText,
+			Context:    withHindsightSpeakerContextForAgent(cfg, sourceAgent, baseContext),
+			Timestamp:  now.Format(time.RFC3339),
+			DocumentID: docID,
+			Tags: []string{
+				"source:" + hindsightSourceMemoryStore,
+				"agent:" + normAgent,
+				"domain:" + domain,
+			},
+		},
+	})
 	req := HindsightRetainRequest{
 		BaseURL:        cfg.URL,
 		BankID:         bankID,
@@ -1143,23 +1354,9 @@ func dispatchHindsightMemoryStoreRetain(ctx context.Context, worker *Worker, fac
 		DocumentID:     docID,
 		SendKeyBase:    sendKeyBase,
 		IdempotencyKey: sendKeyBase,
-		Items: []HindsightRetainItem{
-			{
-				Content:    trimmedText,
-				Context:    withHindsightSpeakerContextForAgent(cfg, sourceAgent, baseContext),
-				Timestamp:  now.Format(time.RFC3339),
-				DocumentID: docID,
-				Tags: []string{
-					"source:" + hindsightSourceMemoryStore,
-					"agent:" + normAgent,
-					"domain:" + domain,
-				},
-			},
-		},
+		Items:          items,
 	}
 
-	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), hindsightMemoryStoreDispatchTimeout)
-	defer cancel()
 	ic := ingress.NewClient(cleanIngress, ingress.WithHttpClient(tracing.Client(worker.HTTPClient())))
 	if _, err := ingress.ServiceSend[HindsightRetainRequest](ic, hindsightRetainServiceName, "Retain").Send(
 		sendCtx,

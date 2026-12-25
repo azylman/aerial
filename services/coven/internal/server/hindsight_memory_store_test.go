@@ -357,6 +357,46 @@ func TestDispatchHindsightMemoryStoreRetain_EmptyIngressSkipsTransport(t *testin
 	assert.Zero(t, rt.calls.Load())
 }
 
+func TestDispatchHindsightMemoryStoreRetain_DynamicAliasesAndEnrichment(t *testing.T) {
+	t.Parallel()
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	require.NoError(t, s.UpsertEntityGraph(t.Context(), store.EntityGraphUpdate{
+		Entities: []store.EntityUpsertInput{
+			{CanonicalName: "Bravo", Kind: "agent", Aliases: []string{"bot-b"}},
+			{CanonicalName: "Acme Corp", Kind: "org", Aliases: []string{"acme_hq"}},
+		},
+	}))
+
+	var got HindsightRetainRequest
+	mockRestate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
+		assert.NoError(t, json.Unmarshal(raw, &got))
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"invocationId":"inv-dyn"}`))
+	}))
+	defer mockRestate.Close()
+
+	worker := NewWorker(WorkerConfig{
+		Store:             s,
+		Stack:             "aerial",
+		RestateIngressURL: mockRestate.URL,
+		HTTPClient:        mockRestate.Client(),
+		Hindsight: config.HindsightConfig{
+			Enabled:         true,
+			URL:             "http://hindsight.test:8888",
+			BankID:          "shared-personal",
+			DefaultUserName: "Owner",
+			AssistantName:   "Atlas",
+		},
+	})
+	dispatchHindsightMemoryStoreRetain(t.Context(), worker, 88, "inserted", "Contact acme_hq for invoice questions", "bot-b", "th-inv")
+	require.Len(t, got.Items, 1)
+	assert.Equal(t, "Explicit memory_store save in thread th-inv — identities: Owner (the user), Bravo (the assistant) — aliases: acme_hq=Acme Corp", got.Items[0].Context)
+	assert.Equal(t, []HindsightEntityInput{{Text: "Acme Corp", Type: "ORG"}}, got.Items[0].Entities)
+}
+
 func TestNewHindsightMemoryStoreHook_AsyncDispatch(t *testing.T) {
 	t.Parallel()
 	entered := make(chan struct{}, 1)

@@ -34,13 +34,20 @@ const (
 	defaultHindsightRecallMaxTokens     = 512
 )
 
+// HindsightEntityInput represents an entity hint passed to Hindsight retain.
+type HindsightEntityInput struct {
+	Text string `json:"text"`
+	Type string `json:"type,omitempty"`
+}
+
 // HindsightRetainItem is one item sent to POST /v1/default/banks/{bank_id}/memories.
 type HindsightRetainItem struct {
-	Content    string   `json:"content"`
-	Context    string   `json:"context,omitempty"`
-	Timestamp  string   `json:"timestamp,omitempty"`
-	DocumentID string   `json:"document_id"`
-	Tags       []string `json:"tags,omitempty"`
+	Content    string                 `json:"content"`
+	Context    string                 `json:"context,omitempty"`
+	Timestamp  string                 `json:"timestamp,omitempty"`
+	DocumentID string                 `json:"document_id"`
+	Tags       []string               `json:"tags,omitempty"`
+	Entities   []HindsightEntityInput `json:"entities,omitempty"`
 }
 
 // HindsightRetainRequest is the payload for HindsightRetainService.Retain and HindsightClient.Retain.

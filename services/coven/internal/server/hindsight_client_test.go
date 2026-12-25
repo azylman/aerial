@@ -354,3 +354,39 @@ func TestHTTPHindsightClient_ReadErrorsAndGuards(t *testing.T) {
 	_, err = httpClient.Stats(t.Context(), "aerial")
 	require.ErrorContains(t, err, "HTTP 404")
 }
+
+func TestHindsightRetainItem_EntitiesSerialization(t *testing.T) {
+	t.Parallel()
+
+	t.Run("omitted when empty", func(t *testing.T) {
+		t.Parallel()
+		raw, err := json.Marshal(HindsightRetainItem{
+			Content:    "hello",
+			DocumentID: "d-1",
+		})
+		require.NoError(t, err)
+		assert.NotContains(t, string(raw), `"entities"`)
+
+		rawEmptySlice, err := json.Marshal(HindsightRetainItem{
+			Content:    "hello",
+			DocumentID: "d-2",
+			Entities:   []HindsightEntityInput{},
+		})
+		require.NoError(t, err)
+		assert.NotContains(t, string(rawEmptySlice), `"entities"`)
+	})
+
+	t.Run("serialized when non-empty", func(t *testing.T) {
+		t.Parallel()
+		raw, err := json.Marshal(HindsightRetainItem{
+			Content:    "hello",
+			DocumentID: "d-3",
+			Entities: []HindsightEntityInput{
+				{Text: "Acme", Type: "ORG"},
+				{Text: "Mystery"},
+			},
+		})
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"content":"hello","document_id":"d-3","entities":[{"text":"Acme","type":"ORG"},{"text":"Mystery"}]}`, string(raw))
+	})
+}

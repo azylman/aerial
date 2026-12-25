@@ -138,3 +138,60 @@ func TestSQLStore_UpsertEntity_AliasLookupErrors(t *testing.T) {
 		assert.Error(t, s.upsertEntityAliases(ctx, nameToID, 1, []string{"", "go"}, false))
 	})
 }
+
+func TestSQLStore_ListEntityAliases_EmptyAndNormalized(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db := newTestDB(t)
+	s := NewSQLStore(db)
+
+	empty, err := s.ListEntityAliases(ctx)
+	require.NoError(t, err)
+	assert.NotNil(t, empty)
+	assert.Empty(t, empty)
+
+	var caseyID, acmeID int64
+	require.NoError(t, db.QueryRowContext(ctx, `INSERT INTO entities (canonical_name, kind) VALUES ('  Casey Taylor  ', 'person') RETURNING id`).Scan(&caseyID))
+	require.NoError(t, db.QueryRowContext(ctx, `INSERT INTO entities (canonical_name, kind) VALUES ('Acme Corp', 'org') RETURNING id`).Scan(&acmeID))
+	_, err = db.ExecContext(ctx, `INSERT INTO entity_aliases (entity_id, alias) VALUES ($1, '  CASEY_HANDLE  '), ($1, '1234567890'), ($1, '   '), ($2, 'acme@example.com')`, caseyID, acmeID)
+	require.NoError(t, err)
+
+	got, err := s.ListEntityAliases(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{
+		"casey_handle":     "Casey Taylor",
+		"1234567890":       "Casey Taylor",
+		"acme@example.com": "Acme Corp",
+	}, got)
+}
+
+func TestSQLStore_ListEntityAliases_Errors(t *testing.T) {
+	t.Parallel()
+
+	t.Run("NilDB", func(t *testing.T) {
+		t.Parallel()
+		s := NewSQLStore(nil)
+		_, err := s.ListEntityAliases(t.Context())
+		assert.Error(t, err)
+	})
+
+	t.Run("MissingTable", func(t *testing.T) {
+		t.Parallel()
+		ctx := t.Context()
+		db := newTestDB(t)
+		s := NewSQLStore(db)
+		_, err := db.ExecContext(ctx, `DROP TABLE entity_aliases`)
+		require.NoError(t, err)
+		_, err = s.ListEntityAliases(ctx)
+		assert.Error(t, err)
+	})
+
+	t.Run("ClosedDB", func(t *testing.T) {
+		t.Parallel()
+		db := newTestDB(t)
+		s := NewSQLStore(db)
+		require.NoError(t, db.Close())
+		_, err := s.ListEntityAliases(t.Context())
+		assert.Error(t, err)
+	})
+}
