@@ -1,6 +1,6 @@
 module github.com/azylman/aerial/apps/desktop
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/samber/oops v1.23.2
