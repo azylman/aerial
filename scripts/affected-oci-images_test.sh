@@ -69,10 +69,11 @@ mk_stub "$B8/bazel" '[ "$2" = "kind(\"^oci_image rule\$\", //images:all)" ] && p
 OUT8=$(cd "$R2" && PATH="$B8:/usr/bin:/bin" "$SCRIPT" --single-arch --base "$BASE2" --mode-file "$TMP/m8")
 assert_eq "$(printf '//images:eri_image\n//images:haro_image\n//images:single_only')" "$OUT8" "single-arch full fallback output"; assert_eq "full" "$(cat "$TMP/m8")" "single-arch full fallback mode"
 # 9: .bazelversion change skips target-determinator and emits full mode directly
+# (stub succeeds with distinct output so removing the skip fails both assertions)
 R9="$TMP/r9" B9="$TMP/b9"; mkdir -p "$B9"; setup_repo "$R9"; BASE9=$(git -C "$R9" rev-parse HEAD)
 printf '9.4.0\n' > "$R9/.bazelversion"; git -C "$R9" add .bazelversion && git -C "$R9" commit -qm "bazel bump"
 mk_stub "$B9/bazel" '[ "$2" = "kind(\"^oci_image rule\$\", //images:all)" ] && printf "//images:eri_image\n//images:haro_image\n" || exit 1'
-mk_stub "$B9/target-determinator" 'echo "unexpected td on .bazelversion bump" >&2; exit 99'
+mk_stub "$B9/target-determinator" 'printf "//images:td_only\n"'
 OUT9=$(cd "$R9" && PATH="$B9:$PATH" "$SCRIPT" --single-arch --base "$BASE9" --mode-file "$TMP/m9")
 assert_eq "$(printf '//images:eri_image\n//images:haro_image')" "$OUT9" "bazelversion full output"; assert_eq "full" "$(cat "$TMP/m9")" "bazelversion full mode"
 
