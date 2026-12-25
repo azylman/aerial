@@ -488,7 +488,7 @@
       "groupName": "coupled kubernetes images (major)"
     },
     {
-      "description": "Group non-major Flux HelmRelease updates",
+      "description": "Group non-major Flux resource updates",
       "matchManagers": [
         "flux"
       ],
@@ -502,7 +502,7 @@
       "groupName": "flux helm releases"
     },
     {
-      "description": "Group major Flux HelmRelease updates",
+      "description": "Group major Flux resource updates",
       "matchManagers": [
         "flux"
       ],
@@ -510,6 +510,29 @@
         "major"
       ],
       "groupName": "flux helm releases (major)"
+    },
+    {
+      "description": "Require manual review for victoria-metrics-operator chart updates so VM_CONFIG_RELOADER_IMAGE stays in sync",
+      "matchManagers": [
+        "flux"
+      ],
+      "matchPackageNames": [
+        "victoria-metrics-operator"
+      ],
+      "automerge": false,
+      "groupName": "victoria-metrics-operator"
+    },
+    {
+      "description": "Require manual review for gateway-api and nginx-gateway-fabric updates so CRD and controller compatibility is checked together",
+      "matchManagers": [
+        "flux"
+      ],
+      "matchPackageNames": [
+        "/^(https:\\/\\/github\\.com\\/)?kubernetes-sigs\\/gateway-api(\\.git)?$/",
+        "ghcr.io/nginx/charts/nginx-gateway-fabric"
+      ],
+      "automerge": false,
+      "groupName": "nginx-gateway-fabric"
     },
     {
       "description": "Group non-major mirrored upstream image updates across mirror workflow and k8s manifests",
