@@ -118,30 +118,13 @@ func InsertCronSchedule(ctx context.Context, database *sql.DB, c model.CronSched
 	return err
 }
 
-func cronDedupLockKey(c model.CronSchedule) string {
-	var b strings.Builder
-	writePart := func(s string) {
-		fmt.Fprintf(&b, "%d:%s|", len(s), s)
-	}
-	writePart("cron_dedup")
-	writePart(c.Agent)
-	writePart(c.TargetID)
-	writePart(c.CronExpr)
-	if c.TitlePrefix != "" {
-		writePart("title")
-		writePart(c.TitlePrefix)
-	} else {
-		writePart("prompt")
-		writePart(c.Prompt)
-	}
-	return b.String()
-}
-
 // InsertOrGetCronSchedule atomically inserts a new enabled cron schedule row or
 // returns the oldest existing enabled schedule matching the same logical
-// identity. When title_prefix is non-empty, identity is
-// (agent, target_id, cron_expr, title_prefix); otherwise it is
-// (agent, target_id, cron_expr, prompt) with an empty title_prefix.
+// identity enforced by partial unique indexes uq_cron_schedules_active_titled
+// and uq_cron_schedules_active_untitled. When title_prefix is non-empty,
+// identity is (agent, target_id, cron_expr, timezone, title_prefix); otherwise
+// it is (agent, target_id, cron_expr, timezone, prompt) with an empty
+// title_prefix.
 //
 // It returns (row, created, err) where created is true when c was inserted and
 // false when an existing matching active schedule was returned unchanged.
@@ -153,8 +136,10 @@ func InsertOrGetCronSchedule(ctx context.Context, database *sql.DB, c model.Cron
 	if c.CreatedAt.IsZero() {
 		c.CreatedAt = time.Now().UTC()
 	}
-	if c.Timezone == "" {
+	if strings.TrimSpace(c.Timezone) == "" {
 		c.Timezone = config.DefaultTimezone
+	} else {
+		c.Timezone = strings.TrimSpace(c.Timezone)
 	}
 	c.Agent = model.NormalizeAgent(c.Agent)
 	c.TargetID = strings.TrimSpace(c.TargetID)
@@ -168,46 +153,39 @@ func InsertOrGetCronSchedule(ctx context.Context, database *sql.DB, c model.Cron
 		return model.CronSchedule{}, false, err
 	}
 
-	tx, err := database.BeginTx(ctx, nil)
-	if err != nil {
-		return model.CronSchedule{}, false, oops.In(errDomain).Wrapf(err, "failed to begin cron schedule transaction")
-	}
-	defer func() {
-		if rbErr := tx.Rollback(); rbErr != nil && !errors.Is(rbErr, sql.ErrTxDone) {
-			log.Printf("[Scheduler DB] Warning rolling back cron schedule tx: %v", rbErr)
-		}
-	}()
-
-	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", cronDedupLockKey(c)); err != nil {
-		return model.CronSchedule{}, false, oops.In(errDomain).Wrapf(err, "failed to acquire cron schedule dedup lock")
-	}
-
-	var existingQuery string
-	var matchArg string
+	var insertQuery, existingQuery, matchArg string
 	if c.TitlePrefix != "" {
-		existingQuery = `SELECT id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, COALESCE(NULLIF(effort, ''), 'medium'), silent, last_completed_at, watch_state, consecutive_failures, max_consecutive_failures FROM cron_schedules WHERE enabled = TRUE AND agent = $1 AND target_id = $2 AND cron_expr = $3 AND title_prefix = $4 ORDER BY created_at ASC, id ASC LIMIT 1`
+		insertQuery = `INSERT INTO cron_schedules (id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, effort, silent, last_completed_at, watch_state, consecutive_failures, max_consecutive_failures) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) ON CONFLICT (agent, target_id, cron_expr, timezone, title_prefix) WHERE enabled = TRUE AND title_prefix <> '' DO NOTHING`
+		existingQuery = `SELECT id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, COALESCE(NULLIF(effort, ''), 'medium'), silent, last_completed_at, watch_state, consecutive_failures, max_consecutive_failures FROM cron_schedules WHERE enabled = TRUE AND agent = $1 AND target_id = $2 AND cron_expr = $3 AND timezone = $4 AND title_prefix = $5 ORDER BY created_at ASC, id ASC LIMIT 1`
 		matchArg = c.TitlePrefix
 	} else {
-		existingQuery = `SELECT id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, COALESCE(NULLIF(effort, ''), 'medium'), silent, last_completed_at, watch_state, consecutive_failures, max_consecutive_failures FROM cron_schedules WHERE enabled = TRUE AND agent = $1 AND target_id = $2 AND cron_expr = $3 AND title_prefix = '' AND prompt = $4 ORDER BY created_at ASC, id ASC LIMIT 1`
+		insertQuery = `INSERT INTO cron_schedules (id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, effort, silent, last_completed_at, watch_state, consecutive_failures, max_consecutive_failures) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) ON CONFLICT (agent, target_id, cron_expr, timezone, prompt) WHERE enabled = TRUE AND title_prefix = '' DO NOTHING`
+		existingQuery = `SELECT id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, COALESCE(NULLIF(effort, ''), 'medium'), silent, last_completed_at, watch_state, consecutive_failures, max_consecutive_failures FROM cron_schedules WHERE enabled = TRUE AND agent = $1 AND target_id = $2 AND cron_expr = $3 AND timezone = $4 AND title_prefix = '' AND prompt = $5 ORDER BY created_at ASC, id ASC LIMIT 1`
 		matchArg = c.Prompt
 	}
 
-	existing, err := scanCronSchedule(tx.QueryRowContext(ctx, existingQuery, c.Agent, c.TargetID, c.CronExpr, matchArg))
-	if err == nil {
-		return existing, false, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return model.CronSchedule{}, false, oops.In(errDomain).Wrapf(err, "failed to check existing cron schedule")
-	}
+	for range 2 {
+		res, execErr := database.ExecContext(ctx, insertQuery, c.ID, c.Agent, c.TargetID, c.TitlePrefix, c.CronExpr, c.Prompt, c.Timezone, c.NextRunAt, c.Enabled, c.CreatedAt, c.Effort, c.Silent, c.LastCompletedAt, watchStateArg, c.ConsecutiveFailures, c.MaxConsecutiveFailures)
+		if execErr != nil {
+			return model.CronSchedule{}, false, oops.In(errDomain).Wrapf(execErr, "failed to insert cron schedule")
+		}
+		rowsAffected, raErr := res.RowsAffected()
+		if raErr != nil {
+			return model.CronSchedule{}, false, oops.In(errDomain).Wrapf(raErr, "failed to determine rows affected")
+		}
+		if rowsAffected > 0 {
+			return c, true, nil
+		}
 
-	insertQuery := `INSERT INTO cron_schedules (id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, effort, silent, last_completed_at, watch_state, consecutive_failures, max_consecutive_failures) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`
-	if _, err = tx.ExecContext(ctx, insertQuery, c.ID, c.Agent, c.TargetID, c.TitlePrefix, c.CronExpr, c.Prompt, c.Timezone, c.NextRunAt, c.Enabled, c.CreatedAt, c.Effort, c.Silent, c.LastCompletedAt, watchStateArg, c.ConsecutiveFailures, c.MaxConsecutiveFailures); err != nil {
-		return model.CronSchedule{}, false, oops.In(errDomain).Wrapf(err, "failed to insert cron schedule")
+		existing, qErr := scanCronSchedule(database.QueryRowContext(ctx, existingQuery, c.Agent, c.TargetID, c.CronExpr, c.Timezone, matchArg))
+		if qErr == nil {
+			return existing, false, nil
+		}
+		if !errors.Is(qErr, sql.ErrNoRows) {
+			return model.CronSchedule{}, false, oops.In(errDomain).Wrapf(qErr, "failed to check existing cron schedule")
+		}
 	}
-	if err = tx.Commit(); err != nil {
-		return model.CronSchedule{}, false, oops.In(errDomain).Wrapf(err, "failed to commit cron schedule transaction")
-	}
-	return c, true, nil
+	return model.CronSchedule{}, false, oops.In(errDomain).Errorf("conflicting active cron schedule vanished during lookup")
 }
 
 // InsertOneShotSchedule persists a new one-shot schedule row.

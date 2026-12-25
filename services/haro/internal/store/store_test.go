@@ -925,12 +925,12 @@ func TestSilentMode_RoundTrip(t *testing.T) {
 func TestInsertOrGetCronSchedule(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
-	mk := func(id, target, title, expr, prompt string, enabled bool) model.CronSchedule {
-		return model.CronSchedule{ID: id, Agent: "aerial", TargetID: target, TitlePrefix: title, CronExpr: expr, Prompt: prompt, NextRunAt: now, Enabled: enabled, Effort: "low", Silent: true}
+	mk := func(id, target, title, expr, tz, prompt string, enabled bool) model.CronSchedule {
+		return model.CronSchedule{ID: id, Agent: "aerial", TargetID: target, TitlePrefix: title, CronExpr: expr, Timezone: tz, Prompt: prompt, NextRunAt: now, Enabled: enabled, Effort: "low", Silent: true}
 	}
-	seedTitled := mk("c-first", "1580281139179032756", "Inbox Heartbeat", "*/30 7-22 * * *", "first prompt with email", true)
-	seedDisabled := mk("c-disabled", "1580281139179032756", "Inbox Heartbeat", "*/30 7-22 * * *", "disabled prompt", false)
-	seedAnon := mk("c-anon-1", "123", "", "0 9 * * *", "same prompt", true)
+	seedTitled := mk("c-first", "1580281139179032756", "Inbox Heartbeat", "*/30 7-22 * * *", "America/Los_Angeles", "first prompt with email", true)
+	seedDisabled := mk("c-disabled", "1580281139179032756", "Inbox Heartbeat", "*/30 7-22 * * *", "America/Los_Angeles", "disabled prompt", false)
+	seedAnon := mk("c-anon-1", "123", "", "0 9 * * *", "America/Los_Angeles", "same prompt", true)
 	tests := []struct {
 		name        string
 		seed        *model.CronSchedule
@@ -940,12 +940,14 @@ func TestInsertOrGetCronSchedule(t *testing.T) {
 		wantPrompt  string
 		wantCount   int
 	}{
-		{"inserts new schedule when table empty", nil, mk("c-new", "1580281139179032756", "Inbox Heartbeat", "*/30 7-22 * * *", "primary prompt", true), true, "c-new", "primary prompt", 1},
-		{"deduplicates active titled schedule with different prompt", &seedTitled, mk("c-second", " 1580281139179032756 ", " Inbox Heartbeat ", " */30 7-22 * * * ", "generic prompt without email", true), false, "c-first", "first prompt with email", 1},
-		{"allows same title with different cron expression", &seedTitled, mk("c-second", "1580281139179032756", "Inbox Heartbeat", "0 9 * * *", "second prompt", true), true, "c-second", "second prompt", 2},
-		{"disabled row does not block new enabled row", &seedDisabled, mk("c-enabled", "1580281139179032756", "Inbox Heartbeat", "*/30 7-22 * * *", "new enabled prompt", true), true, "c-enabled", "new enabled prompt", 2},
-		{"empty title deduplicates identical prompt", &seedAnon, mk("c-anon-2", "123", "", "0 9 * * *", "same prompt", true), false, "c-anon-1", "same prompt", 1},
-		{"empty title allows distinct prompt", &seedAnon, mk("c-anon-2", "123", "", "0 9 * * *", "different prompt", true), true, "c-anon-2", "different prompt", 2},
+		{"inserts new schedule when table empty", nil, mk("c-new", "1580281139179032756", "Inbox Heartbeat", "*/30 7-22 * * *", "America/Los_Angeles", "primary prompt", true), true, "c-new", "primary prompt", 1},
+		{"deduplicates active titled schedule with different prompt", &seedTitled, mk("c-second", " 1580281139179032756 ", " Inbox Heartbeat ", " */30 7-22 * * * ", " America/Los_Angeles ", "generic prompt without email", true), false, "c-first", "first prompt with email", 1},
+		{"allows same title with different timezone", &seedTitled, mk("c-tokyo", "1580281139179032756", "Inbox Heartbeat", "*/30 7-22 * * *", "Asia/Tokyo", "tokyo prompt", true), true, "c-tokyo", "tokyo prompt", 2},
+		{"allows same title with different cron expression", &seedTitled, mk("c-second", "1580281139179032756", "Inbox Heartbeat", "0 9 * * *", "America/Los_Angeles", "second prompt", true), true, "c-second", "second prompt", 2},
+		{"disabled row does not block new enabled row", &seedDisabled, mk("c-enabled", "1580281139179032756", "Inbox Heartbeat", "*/30 7-22 * * *", "America/Los_Angeles", "new enabled prompt", true), true, "c-enabled", "new enabled prompt", 2},
+		{"empty title deduplicates identical prompt", &seedAnon, mk("c-anon-2", "123", "", "0 9 * * *", "America/Los_Angeles", "same prompt", true), false, "c-anon-1", "same prompt", 1},
+		{"empty title allows distinct timezone", &seedAnon, mk("c-anon-tz", "123", "", "0 9 * * *", "Asia/Tokyo", "same prompt", true), true, "c-anon-tz", "same prompt", 2},
+		{"empty title allows distinct prompt", &seedAnon, mk("c-anon-2", "123", "", "0 9 * * *", "America/Los_Angeles", "different prompt", true), true, "c-anon-2", "different prompt", 2},
 	}
 
 	for _, tc := range tests {
@@ -1003,7 +1005,7 @@ func TestInsertOrGetCronSchedule_Errors(t *testing.T) {
 	})
 	require.ErrorContains(t, err, "failed to insert cron schedule")
 
-	// Dropping the table on this isolated clone hits the SELECT error path.
+	// Dropping the table on this isolated clone hits the INSERT error path.
 	_, err = db.ExecContext(t.Context(), `DROP TABLE cron_schedules`)
 	require.NoError(t, err)
 	_, _, err = InsertOrGetCronSchedule(t.Context(), db, model.CronSchedule{
@@ -1016,7 +1018,7 @@ func TestInsertOrGetCronSchedule_Errors(t *testing.T) {
 		NextRunAt:   time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC),
 		Enabled:     true,
 	})
-	require.ErrorContains(t, err, "failed to check existing cron schedule")
+	require.ErrorContains(t, err, "failed to insert cron schedule")
 
 	require.NoError(t, db.Close())
 	_, _, err = InsertOrGetCronSchedule(t.Context(), db, model.CronSchedule{ID: "c-closed"})
@@ -1089,21 +1091,27 @@ func TestUpdateEventTriggerAndWatchState_Errors(t *testing.T) {
 
 	require.ErrorContains(t, UpdateEventTrigger(ctx, nil, model.EventTrigger{ID: "ev-1"}), "database is nil")
 	require.ErrorContains(t, UpdateEventTrigger(ctx, db, model.EventTrigger{ID: "  "}), "id cannot be empty")
-	require.ErrorContains(t, UpdateEventTrigger(ctx, db, model.EventTrigger{
-		ID:         "ev-bad",
-		ChannelID:  "123",
-		Source:     "flux",
-		Target:     "t",
-		EventType:  "ev",
-		WatchState: []byte("{bad"),
-	}), "watch_state must be valid JSON")
-	require.ErrorIs(t, UpdateEventTrigger(ctx, db, model.EventTrigger{
-		ID:        "ev-missing",
+	require.ErrorContains(t, UpdateEventWatchState(ctx, db, "ev-1", []byte("{bad")), "watch_state must be valid JSON")
+
+	require.NoError(t, InsertEventTrigger(ctx, db, model.EventTrigger{
+		ID:        "ev-eff",
 		ChannelID: "123",
 		Source:    "flux",
 		Target:    "t",
 		EventType: "ev",
+		Prompt:    "p",
+		Effort:    "high",
+	}))
+	require.NoError(t, UpdateEventTrigger(ctx, db, model.EventTrigger{
+		ID:        "ev-eff",
+		ChannelID: "123",
+		Source:    "flux",
+		Target:    "t",
+		EventType: "ev",
+		Prompt:    "p",
 		Effort:    "invalid",
-	}), sql.ErrNoRows)
-	require.ErrorContains(t, UpdateEventWatchState(ctx, db, "ev-1", []byte("{bad")), "watch_state must be valid JSON")
+	}))
+	got, err := GetEventTrigger(ctx, db, "ev-eff")
+	require.NoError(t, err)
+	assert.Equal(t, "medium", got.Effort)
 }

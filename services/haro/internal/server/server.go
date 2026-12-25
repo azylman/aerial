@@ -307,7 +307,7 @@ func (s *Server) registerTools() {
 func (s *Server) registerScheduleCreationTools() {
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "schedule_recurring",
-		Description: "Register a persistent recurring cron schedule. By default, delivers unconditional user-facing messages in fresh Discord threads on every tick. Set silent=true for silent periodic polling and edge-triggered state tracking that escalates only when state materially changes.",
+		Description: "Register a persistent recurring cron schedule. By default, delivers unconditional user-facing messages in fresh Discord threads on every tick. Set silent=true for silent periodic polling and edge-triggered state tracking that escalates only when state materially changes. If an enabled schedule already exists for the same (agent, channel_id, cron_expression, timezone, title_prefix) — or matching prompt when title_prefix is empty — the existing schedule is returned unchanged; use update_cron_schedule to modify it.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args tools.ScheduleRecurringArgs) (*mcp.CallToolResult, tools.ScheduleRecurringOutput, error) {
 		resolved, err := s.authorizeScheduleTarget(ctx, args.Agent)
 		if err != nil {

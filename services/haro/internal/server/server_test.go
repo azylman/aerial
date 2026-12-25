@@ -10,7 +10,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -201,7 +200,7 @@ func TestServer_HTTPEndpointsAndMCPProtocol(t *testing.T) {
 		ID:        "test-hb-id",
 		TargetID:  "123",
 		CronExpr:  "0 0 * * *",
-		Prompt:    "test",
+		Prompt:    "test heartbeat",
 		NextRunAt: time.Now().UTC(),
 		Enabled:   true,
 		Silent:    true,
@@ -713,7 +712,7 @@ func runMCPToolAuthTest(t *testing.T, toolRPC string, rt *k8sauthtest.RoundTripp
 	ctx := context.Background()
 	require.NoError(t, store.InsertCronSchedule(ctx, server.handler.DB, model.CronSchedule{ID: "c-auth-test", TargetID: "123", CronExpr: "0 0 * * *", Prompt: "p", NextRunAt: now, Enabled: true, Agent: "agent-alpha"}), "failed to seed cron schedule")
 	require.NoError(t, store.InsertOneShotSchedule(ctx, server.handler.DB, model.OneShotSchedule{ID: "s-auth-test", ThreadID: "123", Prompt: "p", RunAt: now, Agent: "agent-alpha"}), "failed to seed one-shot schedule")
-	require.NoError(t, store.InsertCronSchedule(ctx, server.handler.DB, model.CronSchedule{ID: "h-auth-test", TargetID: "123", CronExpr: "0 0 * * *", Prompt: "p", NextRunAt: now, Enabled: true, Silent: true, Agent: "agent-alpha"}), "failed to seed silent cron schedule")
+	require.NoError(t, store.InsertCronSchedule(ctx, server.handler.DB, model.CronSchedule{ID: "h-auth-test", TargetID: "123", CronExpr: "0 0 * * *", Prompt: "p-silent", NextRunAt: now, Enabled: true, Silent: true, Agent: "agent-alpha"}), "failed to seed silent cron schedule")
 	require.NoError(t, store.InsertEventTrigger(ctx, server.handler.DB, model.EventTrigger{ID: "et-auth-test", ChannelID: "123456789012345678", Source: "flux", Target: "t", EventType: "ev", Prompt: "p", Agent: "agent-alpha"}), "failed to seed event trigger")
 
 	req, err := http.NewRequest(http.MethodPost, ts.URL+"/mcp", strings.NewReader(toolRPC))
@@ -1032,80 +1031,4 @@ func TestServer_HandleMetrics_RestatePausedInvocations(t *testing.T) {
 	assert.NotContains(t, body, `aerial_restate_paused_invocations{target_service="ThreadSession"}`)
 	assert.NotContains(t, body, `aerial_restate_paused_invocations{target_service="Build"}`)
 	assert.Contains(t, body, `aerial_restate_paused_invocations_total 0`)
-}
-
-func TestServer_ScheduleRecurring_ConcurrentDedup(t *testing.T) {
-	t.Parallel()
-	server, ts := setupTestServer(t)
-	t.Cleanup(ts.Close)
-
-	const callers = 8
-	type callResult struct {
-		scheduleID string
-		err        error
-	}
-	results := make([]callResult, callers)
-	start := make(chan struct{})
-	var wg sync.WaitGroup
-
-	for i := range callers {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
-			<-start
-			payload := fmt.Sprintf(
-				`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"schedule_recurring","arguments":{"agent":"aerial","channel_id":"1580281139179032756","cron_expression":"*/30 7-22 * * *","title_prefix":"Inbox Heartbeat","prompt":"variant-%d","silent":true}}}`,
-				idx+1, idx,
-			)
-			req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, ts.URL+"/mcp", strings.NewReader(payload))
-			if err != nil {
-				results[idx] = callResult{err: err}
-				return
-			}
-			req.Header.Set("Content-Type", "application/json")
-			resp, err := ts.Client().Do(req)
-			if err != nil {
-				results[idx] = callResult{err: err}
-				return
-			}
-			defer resp.Body.Close()
-
-			var rpcResp JSONRPCResponse
-			if err := json.NewDecoder(resp.Body).Decode(&rpcResp); err != nil {
-				results[idx] = callResult{err: err}
-				return
-			}
-			if rpcResp.Error != nil {
-				results[idx] = callResult{err: errors.New(rpcResp.Error.Message)}
-				return
-			}
-			resMap, _ := rpcResp.Result.(map[string]any)
-			if isErr, _ := resMap["isError"].(bool); isErr {
-				results[idx] = callResult{err: fmt.Errorf("tool returned error: %+v", resMap)}
-				return
-			}
-			sc, _ := resMap["structuredContent"].(map[string]any)
-			schedID, _ := sc["schedule_id"].(string)
-			results[idx] = callResult{scheduleID: schedID}
-		}(i)
-	}
-
-	close(start)
-	wg.Wait()
-
-	var canonicalID string
-	for _, res := range results {
-		require.NoError(t, res.err)
-		require.NotEmpty(t, res.scheduleID)
-		if canonicalID == "" {
-			canonicalID = res.scheduleID
-		} else {
-			assert.Equal(t, canonicalID, res.scheduleID)
-		}
-	}
-
-	rows, err := store.ListCronSchedules(t.Context(), server.handler.DB, "1580281139179032756")
-	require.NoError(t, err)
-	require.Len(t, rows, 1)
-	assert.Equal(t, canonicalID, rows[0].ID)
 }

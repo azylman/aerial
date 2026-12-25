@@ -206,10 +206,12 @@ type ScheduleRecurringOutput struct {
 	Status         string `json:"status"`
 	ScheduleID     string `json:"schedule_id"`
 	CronExpression string `json:"cron_expression"`
+	Timezone       string `json:"timezone,omitempty"`
 	NextRunAt      string `json:"next_run_at"`
 	ChannelID      string `json:"channel_id"`
 	Effort         string `json:"effort"`
 	Silent         bool   `json:"silent,omitempty"`
+	Prompt         string `json:"prompt,omitempty"`
 	Message        string `json:"message"`
 
 	dueAt time.Time
@@ -251,14 +253,16 @@ func handleScheduleRecurring(ctx context.Context, database *sql.DB, defaultTZ st
 		return ScheduleRecurringOutput{}, oops.In(errDomain).Wrapf(err, "failed to persist recurring schedule")
 	}
 	msg := "Recurring schedule created successfully."
+	retainedPrompt := ""
 	if !created {
-		msg = "Matching recurring schedule already exists."
+		msg = "Matching active recurring schedule already exists; returning existing schedule unchanged. Use update_cron_schedule to modify it."
+		retainedPrompt = row.Prompt
 	}
 
 	return ScheduleRecurringOutput{
 		Status: model.StatusSuccess, ScheduleID: row.ID, CronExpression: row.CronExpr,
-		NextRunAt: row.NextRunAt.Format(time.RFC3339), ChannelID: row.TargetID, Effort: row.Effort,
-		Silent: row.Silent, Message: msg, dueAt: row.NextRunAt,
+		Timezone: row.Timezone, NextRunAt: row.NextRunAt.Format(time.RFC3339), ChannelID: row.TargetID,
+		Effort: row.Effort, Silent: row.Silent, Prompt: retainedPrompt, Message: msg, dueAt: row.NextRunAt,
 	}, nil
 }
 
