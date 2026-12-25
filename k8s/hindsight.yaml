@@ -1,12 +1,13 @@
 apiVersion: source.toolkit.fluxcd.io/v1
-kind: HelmRepository
+kind: OCIRepository
 metadata:
   name: hindsight
   namespace: flux-system
 spec:
   interval: 1h
-  type: oci
-  url: oci://images.hindsight.ai/charts
+  url: oci://images.hindsight.ai/charts/hindsight
+  ref:
+    tag: "1.4.1"
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -72,14 +73,10 @@ spec:
   releaseName: hindsight
   interval: 30m
   targetNamespace: default
-  chart:
-    spec:
-      chart: hindsight
-      version: "1.4.1"
-      sourceRef:
-        kind: HelmRepository
-        name: hindsight
-        namespace: flux-system
+  chartRef:
+    kind: OCIRepository
+    name: hindsight
+    namespace: flux-system
   valuesFrom:
     - kind: ConfigMap
       name: hindsight-values-base
