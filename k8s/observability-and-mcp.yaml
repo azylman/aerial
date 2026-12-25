@@ -649,6 +649,25 @@ spec:
             severity: warning
           annotations:
             summary: VictoriaTraces has ingested no spans for 15 minutes
+    - name: node_disk_health
+      interval: 1m
+      rules:
+        - alert: NodeRootDiskUsageWarning
+          expr: |
+            100 * (1 - node_filesystem_avail_bytes{mountpoint="/", fstype!~"tmpfs|overlay|squashfs"} / node_filesystem_size_bytes{mountpoint="/", fstype!~"tmpfs|overlay|squashfs"}) > 75
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: 'Root disk on {{ $labels.instance }} is {{ printf "%.1f" $value }}% full'
+        - alert: NodeRootDiskUsageCritical
+          expr: |
+            100 * (1 - node_filesystem_avail_bytes{mountpoint="/", fstype!~"tmpfs|overlay|squashfs"} / node_filesystem_size_bytes{mountpoint="/", fstype!~"tmpfs|overlay|squashfs"}) > 85
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: 'Root disk on {{ $labels.instance }} is {{ printf "%.1f" $value }}% full (kubelet DiskPressure eviction imminent)'
     - name: pr_lifecycle_restate
       interval: 1m
       rules:
