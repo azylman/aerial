@@ -1587,6 +1587,16 @@ spec:
       name: '*'
     - kind: HelmRelease
       name: '*'
+      namespace: default
+    - kind: HelmRelease
+      name: '*'
+      namespace: cnpg-system
+    - kind: HelmRelease
+      name: '*'
+      namespace: external-secrets
+    - kind: HelmRelease
+      name: '*'
+      namespace: nginx-gateway
 ---
 # Default OpenTelemetry client config mounted at /config/tracing by traced Go services.
 # pkg/tracing.LoadConfig reads /config/tracing/tracing.yaml from this ConfigMap;
