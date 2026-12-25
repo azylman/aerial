@@ -1554,6 +1554,53 @@ spec:
     app.kubernetes.io/name: otel-collector
   type: ClusterIP
 ---
+# Flux native OTel tracing: notification-controller exports reconcile events as
+# spans through the redacting otel-collector (OTLP HTTP 4318) into VictoriaTraces.
+apiVersion: notification.toolkit.fluxcd.io/v1
+kind: Provider
+metadata:
+  name: otel-collector
+  namespace: flux-system
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  type: otel
+  address: http://otel-collector.default.svc.cluster.local:4318/v1/traces
+---
+apiVersion: notification.toolkit.fluxcd.io/v1
+kind: Alert
+metadata:
+  name: flux-otel-tracing
+  namespace: flux-system
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  eventSeverity: info
+  providerRef:
+    name: otel-collector
+  eventSources:
+    - kind: GitRepository
+      name: '*'
+    - kind: OCIRepository
+      name: '*'
+    - kind: Kustomization
+      name: '*'
+    - kind: HelmRelease
+      name: '*'
+      namespace: default
+    - kind: HelmRelease
+      name: '*'
+      namespace: flux-system
+    - kind: HelmRelease
+      name: '*'
+      namespace: cnpg-system
+    - kind: HelmRelease
+      name: '*'
+      namespace: external-secrets
+    - kind: HelmRelease
+      name: '*'
+      namespace: nginx-gateway
+---
 # Default OpenTelemetry client config mounted at /config/tracing by traced Go services.
 # pkg/tracing.LoadConfig reads /config/tracing/tracing.yaml from this ConfigMap;
 # capture_content defaults to false for stock installs (patched in cluster overrides if needed).
