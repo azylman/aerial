@@ -572,7 +572,7 @@ func (h *ToolHandler) UpdateCronSchedule(ctx context.Context, args UpdateCronSch
 	}
 
 	if err := store.UpdateCronSchedule(ctx, h.DB, id, args.ChannelID, args.Effort, args.CronExpression, args.Prompt, args.TitlePrefix, args.Timezone, nextRun, args.Enabled, args.Silent); err != nil {
-		return UpdateCronScheduleOutput{}, oops.In(errDomain).Wrapf(err, "failed to update recurring schedule")
+		return UpdateCronScheduleOutput{}, wrapUpdateCronError(err)
 	}
 	if args.WatchState != nil {
 		rawState, mErr := json.Marshal(args.WatchState)
@@ -622,6 +622,13 @@ func (h *ToolHandler) recomputeCronNextRun(ctx context.Context, id, newExpr, new
 	}
 	tz := resolveTimezone(newTZ, resolveTimezone(sched.Timezone, h.Timezone))
 	return model.CalculateNextCronRun(expr, tz, time.Now().UTC())
+}
+
+func wrapUpdateCronError(err error) error {
+	if errors.Is(err, store.ErrActiveCronScheduleConflict) {
+		return err
+	}
+	return oops.In(errDomain).Wrapf(err, "failed to update recurring schedule")
 }
 
 func trimmedOrEmpty(s *string) string {

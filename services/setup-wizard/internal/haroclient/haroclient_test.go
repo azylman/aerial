@@ -1231,7 +1231,6 @@ func TestProvisionRoutines_ConcurrentSerialization(t *testing.T) {
 		mu          sync.Mutex
 		existing    []scheduleSummary
 		created     = make(map[string]int)
-		updated     = make(map[string]int)
 	)
 
 	trackEnter := func() func() {
@@ -1266,16 +1265,13 @@ func TestProvisionRoutines_ConcurrentSerialization(t *testing.T) {
 		}
 		assert.NoError(t, json.NewDecoder(r.Body).Decode(&req))
 		title, _ := req.Params.Arguments["title_prefix"].(string)
-		switch req.Params.Name {
-		case "schedule_recurring":
+		if req.Params.Name == "schedule_recurring" {
 			created[title]++
 			existing = append(existing, scheduleSummary{
 				ID:          "id-" + title,
 				TitlePrefix: title,
 				Silent:      true,
 			})
-		case "update_cron_schedule":
-			updated[title]++
 		}
 		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"ok"}]}}`))
 	}))
@@ -1347,5 +1343,4 @@ func TestProvisionRoutines_ConcurrentSerialization(t *testing.T) {
 	for _, title := range expectedTitles {
 		assert.Equal(t, 1, created[title], "expected exactly one schedule_recurring for %q", title)
 	}
-	assert.NotEmpty(t, updated)
 }

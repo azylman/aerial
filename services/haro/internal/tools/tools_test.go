@@ -471,6 +471,25 @@ func TestToolHandler_UpdateCronSchedule(t *testing.T) {
 	}
 }
 
+func TestToolHandler_UpdateCronSchedule_ActiveConflict(t *testing.T) {
+	t.Parallel()
+	h, db := newMemoryToolHandler(t)
+	ctx := t.Context()
+	now := time.Now().UTC()
+
+	require.NoError(t, store.InsertCronSchedule(ctx, db, model.CronSchedule{
+		ID: "c-active", TargetID: "123", TitlePrefix: "Digest", CronExpr: "0 9 * * *", Timezone: "America/Los_Angeles", Prompt: "p1", NextRunAt: now, Enabled: true, Effort: "medium",
+	}))
+	require.NoError(t, store.InsertCronSchedule(ctx, db, model.CronSchedule{
+		ID: "c-dup-disabled", TargetID: "123", TitlePrefix: "Digest", CronExpr: "0 9 * * *", Timezone: "America/Los_Angeles", Prompt: "p2", NextRunAt: now, Enabled: false, Effort: "medium",
+	}))
+
+	enabled := true
+	_, err := h.UpdateCronSchedule(ctx, UpdateCronScheduleArgs{ScheduleID: "c-dup-disabled", Enabled: &enabled})
+	require.ErrorIs(t, err, store.ErrActiveCronScheduleConflict)
+	assert.ErrorContains(t, err, "c-active")
+}
+
 // assertNextRunClock checks nextRunAt falls within the next day at wantClock in wantTZ; an empty wantClock means
 // next_run_at must be omitted.
 func assertNextRunClock(t *testing.T, nextRunAt, wantTZ, wantClock string) {

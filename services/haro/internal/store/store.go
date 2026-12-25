@@ -22,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/pgutil"
@@ -30,6 +31,62 @@ import (
 )
 
 const errDomain = "haro.store"
+
+// ErrActiveCronScheduleConflict is returned when updating a recurring cron schedule
+// would duplicate another enabled schedule's active uniqueness key.
+var ErrActiveCronScheduleConflict = errors.New("active cron schedule already exists")
+
+const (
+	uqCronSchedulesActiveTitled   = "uq_cron_schedules_active_titled"
+	uqCronSchedulesActiveUntitled = "uq_cron_schedules_active_untitled"
+)
+
+func trimmedPtrValue(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return strings.TrimSpace(*p)
+}
+
+func wrapCronScheduleConflict(ctx context.Context, database *sql.DB, id string, channelID, cronExpr, timezone, titlePrefix, prompt *string, err error) error {
+	pgErr, ok := errors.AsType[*pgconn.PgError](err)
+	if !ok || pgErr.Code != "23505" || (pgErr.ConstraintName != uqCronSchedulesActiveTitled && pgErr.ConstraintName != uqCronSchedulesActiveUntitled) {
+		return err
+	}
+	hasTitle := titlePrefix != nil
+	var titleVal string
+	if hasTitle {
+		titleVal = strings.TrimSpace(*titlePrefix)
+	}
+	const lookupQuery = `
+		WITH curr AS (
+			SELECT id, agent,
+			       COALESCE(NULLIF($2, ''), target_id) AS target_id,
+			       COALESCE(NULLIF($3, ''), cron_expr) AS cron_expr,
+			       COALESCE(NULLIF($4, ''), timezone) AS timezone,
+			       CASE WHEN $5 THEN $6 ELSE title_prefix END AS title_prefix,
+			       COALESCE(NULLIF($7, ''), prompt) AS prompt
+			FROM cron_schedules
+			WHERE id = $1
+		)
+		SELECT cs.id
+		FROM cron_schedules cs
+		JOIN curr ON cs.id <> curr.id
+		         AND cs.enabled = TRUE
+		         AND cs.agent = curr.agent
+		         AND cs.target_id = curr.target_id
+		         AND cs.cron_expr = curr.cron_expr
+		         AND cs.timezone = curr.timezone
+		         AND cs.title_prefix = curr.title_prefix
+		         AND (curr.title_prefix <> '' OR (md5(cs.prompt) = md5(curr.prompt) AND cs.prompt = curr.prompt))
+		ORDER BY cs.created_at ASC, cs.id ASC
+		LIMIT 1`
+	var conflictID string
+	if qErr := database.QueryRowContext(ctx, lookupQuery, id, trimmedPtrValue(channelID), trimmedPtrValue(cronExpr), trimmedPtrValue(timezone), hasTitle, titleVal, trimmedPtrValue(prompt)).Scan(&conflictID); qErr == nil && conflictID != "" {
+		return oops.In(errDomain).With("schedule_id", id, "conflicting_schedule_id", conflictID).Wrapf(ErrActiveCronScheduleConflict, "an enabled recurring schedule with the same identity already exists (id: %s); disable or update that schedule first", conflictID)
+	}
+	return oops.In(errDomain).With("schedule_id", id).Wrapf(ErrActiveCronScheduleConflict, "an enabled recurring schedule with the same identity already exists; disable or update that schedule first")
+}
 
 // OpenDB opens the scheduler database from cfg.
 func OpenDB(ctx context.Context, cfg *config.Config) (*sql.DB, error) {
@@ -159,8 +216,8 @@ func InsertOrGetCronSchedule(ctx context.Context, database *sql.DB, c model.Cron
 		existingQuery = `SELECT id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, COALESCE(NULLIF(effort, ''), 'medium'), silent, last_completed_at, watch_state, consecutive_failures, max_consecutive_failures FROM cron_schedules WHERE enabled = TRUE AND agent = $1 AND target_id = $2 AND cron_expr = $3 AND timezone = $4 AND title_prefix = $5 ORDER BY created_at ASC, id ASC LIMIT 1`
 		matchArg = c.TitlePrefix
 	} else {
-		insertQuery = `INSERT INTO cron_schedules (id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, effort, silent, last_completed_at, watch_state, consecutive_failures, max_consecutive_failures) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) ON CONFLICT (agent, target_id, cron_expr, timezone, prompt) WHERE enabled = TRUE AND title_prefix = '' DO NOTHING`
-		existingQuery = `SELECT id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, COALESCE(NULLIF(effort, ''), 'medium'), silent, last_completed_at, watch_state, consecutive_failures, max_consecutive_failures FROM cron_schedules WHERE enabled = TRUE AND agent = $1 AND target_id = $2 AND cron_expr = $3 AND timezone = $4 AND title_prefix = '' AND prompt = $5 ORDER BY created_at ASC, id ASC LIMIT 1`
+		insertQuery = `INSERT INTO cron_schedules (id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, effort, silent, last_completed_at, watch_state, consecutive_failures, max_consecutive_failures) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) ON CONFLICT (agent, target_id, cron_expr, timezone, md5(prompt)) WHERE enabled = TRUE AND title_prefix = '' DO NOTHING`
+		existingQuery = `SELECT id, agent, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, COALESCE(NULLIF(effort, ''), 'medium'), silent, last_completed_at, watch_state, consecutive_failures, max_consecutive_failures FROM cron_schedules WHERE enabled = TRUE AND agent = $1 AND target_id = $2 AND cron_expr = $3 AND timezone = $4 AND title_prefix = '' AND md5(prompt) = md5($5) AND prompt = $5 ORDER BY created_at ASC, id ASC LIMIT 1`
 		matchArg = c.Prompt
 	}
 
@@ -398,7 +455,7 @@ func UpdateCronSchedule(ctx context.Context, database *sql.DB, id string, channe
 	query := fmt.Sprintf("UPDATE cron_schedules SET %s WHERE id = $%d", strings.Join(sets, ", "), len(args))
 	res, err := database.ExecContext(ctx, query, args...)
 	if err != nil {
-		return err
+		return wrapCronScheduleConflict(ctx, database, id, channelID, cronExpr, timezone, titlePrefix, prompt, err)
 	}
 	rowsAffected, err := res.RowsAffected()
 	if err != nil {

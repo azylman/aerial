@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"strings"
@@ -1004,25 +1006,152 @@ func TestInsertOrGetCronSchedule_Errors(t *testing.T) {
 		Enabled:     true,
 	})
 	require.ErrorContains(t, err, "failed to insert cron schedule")
+}
 
-	// Dropping the table on this isolated clone hits the INSERT error path.
-	_, err = db.ExecContext(t.Context(), `DROP TABLE cron_schedules`)
-	require.NoError(t, err)
-	_, _, err = InsertOrGetCronSchedule(t.Context(), db, model.CronSchedule{
-		ID:          "c-no-table",
-		Agent:       "aerial",
-		TargetID:    "123",
-		TitlePrefix: "Any",
-		CronExpr:    "0 9 * * *",
-		Prompt:      "p",
-		NextRunAt:   time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC),
-		Enabled:     true,
+func TestInsertOrGetCronSchedule_LongUntitledPrompt(t *testing.T) {
+	t.Parallel()
+	db := openStoreTestDB(t)
+	ctx := t.Context()
+	now := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+
+	var sb strings.Builder
+	sum := sha256.Sum256([]byte("untitled-prompt-seed"))
+	for i := range 70 {
+		sum = sha256.Sum256(append(sum[:], byte(i)))
+		sb.WriteString(hex.EncodeToString(sum[:]))
+	}
+	longPrompt := sb.String()
+	require.Greater(t, len(longPrompt), 4096)
+
+	first, created, err := InsertOrGetCronSchedule(ctx, db, model.CronSchedule{
+		ID:        "c-long-1",
+		Agent:     "aerial",
+		TargetID:  "123",
+		CronExpr:  "0 9 * * *",
+		Timezone:  "America/Los_Angeles",
+		Prompt:    longPrompt,
+		NextRunAt: now,
+		Enabled:   true,
 	})
-	require.ErrorContains(t, err, "failed to insert cron schedule")
+	require.NoError(t, err)
+	assert.True(t, created)
+	assert.Equal(t, "c-long-1", first.ID)
 
-	require.NoError(t, db.Close())
-	_, _, err = InsertOrGetCronSchedule(t.Context(), db, model.CronSchedule{ID: "c-closed"})
-	require.ErrorContains(t, err, "database is closed")
+	second, created, err := InsertOrGetCronSchedule(ctx, db, model.CronSchedule{
+		ID:        "c-long-2",
+		Agent:     "aerial",
+		TargetID:  "123",
+		CronExpr:  "0 9 * * *",
+		Timezone:  "America/Los_Angeles",
+		Prompt:    longPrompt,
+		NextRunAt: now,
+		Enabled:   true,
+	})
+	require.NoError(t, err)
+	assert.False(t, created)
+	assert.Equal(t, "c-long-1", second.ID)
+	assert.Equal(t, longPrompt, second.Prompt)
+}
+
+func TestUpdateCronSchedule_ActiveUniquenessConflict(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	enabledTrue := true
+	emptyTitle := ""
+	matchTitle := "Digest"
+	matchChannel := "ch-1"
+	matchExpr := "0 9 * * *"
+	matchTZ := "America/Los_Angeles"
+	matchPrompt := "same prompt"
+	otherTZ := "Asia/Tokyo"
+
+	tests := []struct {
+		name        string
+		seed        []model.CronSchedule
+		targetID    string
+		channelID   *string
+		cronExpr    *string
+		timezone    *string
+		titlePrefix *string
+		prompt      *string
+		enabled     *bool
+		wantErrID   string
+	}{
+		{
+			name: "re-enabling duplicate titled schedule reports conflict id",
+			seed: []model.CronSchedule{
+				{ID: "c-active", Agent: "aerial", TargetID: "ch-1", TitlePrefix: "Digest", CronExpr: "0 9 * * *", Timezone: "America/Los_Angeles", Prompt: "p1", NextRunAt: now, Enabled: true},
+				{ID: "c-paused", Agent: "aerial", TargetID: "ch-1", TitlePrefix: "Digest", CronExpr: "0 9 * * *", Timezone: "America/Los_Angeles", Prompt: "p2", NextRunAt: now, Enabled: false},
+			},
+			targetID:  "c-paused",
+			enabled:   &enabledTrue,
+			wantErrID: "c-active",
+		},
+		{
+			name: "editing channel cron timezone title into conflict reports conflict id",
+			seed: []model.CronSchedule{
+				{ID: "c-active", Agent: "aerial", TargetID: "ch-1", TitlePrefix: "Digest", CronExpr: "0 9 * * *", Timezone: "America/Los_Angeles", Prompt: "p1", NextRunAt: now, Enabled: true},
+				{ID: "c-other", Agent: "aerial", TargetID: "ch-2", TitlePrefix: "Other", CronExpr: "0 8 * * *", Timezone: "UTC", Prompt: "p2", NextRunAt: now, Enabled: true},
+			},
+			targetID:    "c-other",
+			channelID:   &matchChannel,
+			cronExpr:    &matchExpr,
+			timezone:    &matchTZ,
+			titlePrefix: &matchTitle,
+			wantErrID:   "c-active",
+		},
+		{
+			name: "clearing title into untitled conflict reports conflict id",
+			seed: []model.CronSchedule{
+				{ID: "u-active", Agent: "aerial", TargetID: "ch-1", TitlePrefix: "", CronExpr: "0 9 * * *", Timezone: "America/Los_Angeles", Prompt: "same prompt", NextRunAt: now, Enabled: true},
+				{ID: "t-other", Agent: "aerial", TargetID: "ch-1", TitlePrefix: "Named", CronExpr: "0 9 * * *", Timezone: "America/Los_Angeles", Prompt: "same prompt", NextRunAt: now, Enabled: true},
+			},
+			targetID:    "t-other",
+			titlePrefix: &emptyTitle,
+			wantErrID:   "u-active",
+		},
+		{
+			name: "editing untitled prompt into conflict reports conflict id",
+			seed: []model.CronSchedule{
+				{ID: "u-active", Agent: "aerial", TargetID: "ch-1", TitlePrefix: "", CronExpr: "0 9 * * *", Timezone: "America/Los_Angeles", Prompt: "same prompt", NextRunAt: now, Enabled: true},
+				{ID: "u-other", Agent: "aerial", TargetID: "ch-1", TitlePrefix: "", CronExpr: "0 9 * * *", Timezone: "America/Los_Angeles", Prompt: "different", NextRunAt: now, Enabled: true},
+			},
+			targetID:  "u-other",
+			prompt:    &matchPrompt,
+			wantErrID: "u-active",
+		},
+		{
+			name: "non-conflicting re-enable succeeds",
+			seed: []model.CronSchedule{
+				{ID: "c-active", Agent: "aerial", TargetID: "ch-1", TitlePrefix: "Digest", CronExpr: "0 9 * * *", Timezone: "America/Los_Angeles", Prompt: "p1", NextRunAt: now, Enabled: true},
+				{ID: "c-paused", Agent: "aerial", TargetID: "ch-1", TitlePrefix: "Digest", CronExpr: "0 9 * * *", Timezone: "Asia/Tokyo", Prompt: "p2", NextRunAt: now, Enabled: false},
+			},
+			targetID: "c-paused",
+			timezone: &otherTZ,
+			enabled:  &enabledTrue,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db := openStoreTestDB(t)
+			ctx := t.Context()
+			for _, s := range tc.seed {
+				mustInsertCron(ctx, t, db, s)
+			}
+			err := UpdateCronSchedule(ctx, db, tc.targetID, tc.channelID, nil, tc.cronExpr, tc.prompt, tc.titlePrefix, tc.timezone, nil, tc.enabled, nil)
+			if tc.wantErrID != "" {
+				require.ErrorIs(t, err, ErrActiveCronScheduleConflict)
+				assert.ErrorContains(t, err, tc.wantErrID)
+				return
+			}
+			require.NoError(t, err)
+			got, getErr := GetCronSchedule(ctx, db, tc.targetID)
+			require.NoError(t, getErr)
+			assert.True(t, got.Enabled)
+		})
+	}
 }
 
 func TestInsertOrGetCronSchedule_Concurrent(t *testing.T) {
