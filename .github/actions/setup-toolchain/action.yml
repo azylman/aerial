@@ -31,10 +31,9 @@ runs:
               fi
             fi
             if [ "$HAS_CACHED" = "false" ]; then
-              FALLBACK_HOME="${RUNNER_TEMP:-/tmp}/bazelisk-cache"
-              mkdir -p "$FALLBACK_HOME"
-              echo "Bazel ${BAZEL_VERSION} is not pre-cached in read-only ${CACHE_HOME}; redirecting BAZELISK_HOME to ${FALLBACK_HOME}"
-              echo "BAZELISK_HOME=${FALLBACK_HOME}" >> "$GITHUB_ENV"
+              mkdir -p /tmp/bazelisk-cache
+              echo "Bazel ${BAZEL_VERSION} is not pre-cached in read-only ${CACHE_HOME}; redirecting BAZELISK_HOME to /tmp/bazelisk-cache"
+              echo "BAZELISK_HOME=/tmp/bazelisk-cache" >> "$GITHUB_ENV"
             fi
           fi
           exit 0
