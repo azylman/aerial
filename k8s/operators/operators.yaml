@@ -167,18 +167,22 @@ spec:
       watchGlobally: true
       reloadOnCreate: true
 ---
+# Stay on HelmRepository (type: oci) rather than OCIRepository chartRef:
+# restate-operator-helm puts Chart.Version verbatim in metadata.labels
+# app.kubernetes.io/version, and Flux appends +<digest> on OCIRepository charts
+# unless helm-controller runs with --feature-gates=DisableChartDigestTracking=true,
+# which violates Kubernetes label validation.
 apiVersion: source.toolkit.fluxcd.io/v1
-kind: OCIRepository
+kind: HelmRepository
 metadata:
   annotations:
     kustomize.toolkit.fluxcd.io/prune: disabled
-  name: restate-operator-helm
+  name: restate-operator
   namespace: flux-system
 spec:
   interval: 1h
-  url: oci://ghcr.io/restatedev/restate-operator-helm
-  ref:
-    tag: "3.2.2"
+  type: oci
+  url: oci://ghcr.io/restatedev
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -188,10 +192,14 @@ metadata:
   name: restate-operator
   namespace: default
 spec:
-  chartRef:
-    kind: OCIRepository
-    name: restate-operator-helm
-    namespace: flux-system
+  chart:
+    spec:
+      chart: restate-operator-helm
+      sourceRef:
+        kind: HelmRepository
+        name: restate-operator
+        namespace: flux-system
+      version: 3.2.2
   install:
     crds: CreateReplace
     remediation:
