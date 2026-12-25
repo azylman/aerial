@@ -471,6 +471,25 @@ func TestToolHandler_UpdateCronSchedule(t *testing.T) {
 	}
 }
 
+func TestToolHandler_UpdateCronSchedule_ActiveConflict(t *testing.T) {
+	t.Parallel()
+	h, db := newMemoryToolHandler(t)
+	ctx := t.Context()
+	now := time.Now().UTC()
+
+	require.NoError(t, store.InsertCronSchedule(ctx, db, model.CronSchedule{
+		ID: "c-active", TargetID: "123", TitlePrefix: "Digest", CronExpr: "0 9 * * *", Timezone: "America/Los_Angeles", Prompt: "p1", NextRunAt: now, Enabled: true, Effort: "medium",
+	}))
+	require.NoError(t, store.InsertCronSchedule(ctx, db, model.CronSchedule{
+		ID: "c-dup-disabled", TargetID: "123", TitlePrefix: "Digest", CronExpr: "0 9 * * *", Timezone: "America/Los_Angeles", Prompt: "p2", NextRunAt: now, Enabled: false, Effort: "medium",
+	}))
+
+	enabled := true
+	_, err := h.UpdateCronSchedule(ctx, UpdateCronScheduleArgs{ScheduleID: "c-dup-disabled", Enabled: &enabled})
+	require.ErrorIs(t, err, store.ErrActiveCronScheduleConflict)
+	assert.ErrorContains(t, err, "c-active")
+}
+
 // assertNextRunClock checks nextRunAt falls within the next day at wantClock in wantTZ; an empty wantClock means
 // next_run_at must be omitted.
 func assertNextRunClock(t *testing.T, nextRunAt, wantTZ, wantClock string) {
@@ -657,4 +676,52 @@ func TestToolHandler_ArmScheduleTick(t *testing.T) {
 			assert.Equal(t, strings.Join(want, "|"), strings.Join(got, "|"), "requests")
 		})
 	}
+}
+
+func TestToolHandler_ScheduleRecurring_DeduplicatesActiveSchedule(t *testing.T) {
+	t.Parallel()
+	h, db := newMemoryToolHandler(t)
+	ctx := t.Context()
+
+	first, err := h.ScheduleRecurring(ctx, ScheduleRecurringArgs{
+		ChannelID:      "1580281139179032756",
+		CronExpression: "*/30 7-22 * * *",
+		TitlePrefix:    "Inbox Heartbeat",
+		Timezone:       "America/Los_Angeles",
+		Prompt:         "Check primary@example.com",
+		Silent:         true,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "Recurring schedule created successfully.", first.Message)
+	assert.Equal(t, "America/Los_Angeles", first.Timezone)
+
+	second, err := h.ScheduleRecurring(ctx, ScheduleRecurringArgs{
+		ChannelID:      "1580281139179032756",
+		CronExpression: "*/30 7-22 * * *",
+		TitlePrefix:    "Inbox Heartbeat",
+		Timezone:       "America/Los_Angeles",
+		Prompt:         "Check generic inbox",
+		Silent:         true,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, first.ScheduleID, second.ScheduleID)
+	assert.Equal(t, "America/Los_Angeles", second.Timezone)
+	assert.Equal(t, "Check primary@example.com", second.Prompt)
+	assert.Equal(t, "Matching active recurring schedule already exists; returning existing schedule unchanged. Use update_cron_schedule to modify it.", second.Message)
+
+	differentTZ, err := h.ScheduleRecurring(ctx, ScheduleRecurringArgs{
+		ChannelID:      "1580281139179032756",
+		CronExpression: "*/30 7-22 * * *",
+		TitlePrefix:    "Inbox Heartbeat",
+		Timezone:       "Asia/Tokyo",
+		Prompt:         "Check Tokyo inbox",
+		Silent:         true,
+	})
+	require.NoError(t, err)
+	assert.NotEqual(t, first.ScheduleID, differentTZ.ScheduleID)
+	assert.Equal(t, "Asia/Tokyo", differentTZ.Timezone)
+
+	rows, err := store.ListCronSchedules(ctx, db, "1580281139179032756")
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
 }

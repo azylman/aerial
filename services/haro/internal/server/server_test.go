@@ -200,7 +200,7 @@ func TestServer_HTTPEndpointsAndMCPProtocol(t *testing.T) {
 		ID:        "test-hb-id",
 		TargetID:  "123",
 		CronExpr:  "0 0 * * *",
-		Prompt:    "test",
+		Prompt:    "test heartbeat",
 		NextRunAt: time.Now().UTC(),
 		Enabled:   true,
 		Silent:    true,
@@ -712,7 +712,7 @@ func runMCPToolAuthTest(t *testing.T, toolRPC string, rt *k8sauthtest.RoundTripp
 	ctx := context.Background()
 	require.NoError(t, store.InsertCronSchedule(ctx, server.handler.DB, model.CronSchedule{ID: "c-auth-test", TargetID: "123", CronExpr: "0 0 * * *", Prompt: "p", NextRunAt: now, Enabled: true, Agent: "agent-alpha"}), "failed to seed cron schedule")
 	require.NoError(t, store.InsertOneShotSchedule(ctx, server.handler.DB, model.OneShotSchedule{ID: "s-auth-test", ThreadID: "123", Prompt: "p", RunAt: now, Agent: "agent-alpha"}), "failed to seed one-shot schedule")
-	require.NoError(t, store.InsertCronSchedule(ctx, server.handler.DB, model.CronSchedule{ID: "h-auth-test", TargetID: "123", CronExpr: "0 0 * * *", Prompt: "p", NextRunAt: now, Enabled: true, Silent: true, Agent: "agent-alpha"}), "failed to seed silent cron schedule")
+	require.NoError(t, store.InsertCronSchedule(ctx, server.handler.DB, model.CronSchedule{ID: "h-auth-test", TargetID: "123", CronExpr: "0 0 * * *", Prompt: "p-silent", NextRunAt: now, Enabled: true, Silent: true, Agent: "agent-alpha"}), "failed to seed silent cron schedule")
 	require.NoError(t, store.InsertEventTrigger(ctx, server.handler.DB, model.EventTrigger{ID: "et-auth-test", ChannelID: "123456789012345678", Source: "flux", Target: "t", EventType: "ev", Prompt: "p", Agent: "agent-alpha"}), "failed to seed event trigger")
 
 	req, err := http.NewRequest(http.MethodPost, ts.URL+"/mcp", strings.NewReader(toolRPC))

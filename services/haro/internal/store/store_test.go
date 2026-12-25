@@ -2,9 +2,13 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
+	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -918,4 +922,325 @@ func TestSilentMode_RoundTrip(t *testing.T) {
 	updatedEV, err := GetEventTrigger(ctx, db, "ev-silent-1")
 	require.NoError(t, err)
 	assert.False(t, updatedEV.Silent)
+}
+
+func TestInsertOrGetCronSchedule(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	mk := func(id, target, title, expr, tz, prompt string, enabled bool) model.CronSchedule {
+		return model.CronSchedule{ID: id, Agent: "aerial", TargetID: target, TitlePrefix: title, CronExpr: expr, Timezone: tz, Prompt: prompt, NextRunAt: now, Enabled: enabled, Effort: "low", Silent: true}
+	}
+	seedTitled := mk("c-first", "1580281139179032756", "Inbox Heartbeat", "*/30 7-22 * * *", "America/Los_Angeles", "first prompt with email", true)
+	seedDisabled := mk("c-disabled", "1580281139179032756", "Inbox Heartbeat", "*/30 7-22 * * *", "America/Los_Angeles", "disabled prompt", false)
+	seedAnon := mk("c-anon-1", "123", "", "0 9 * * *", "America/Los_Angeles", "same prompt", true)
+	tests := []struct {
+		name        string
+		seed        *model.CronSchedule
+		input       model.CronSchedule
+		wantCreated bool
+		wantID      string
+		wantPrompt  string
+		wantCount   int
+	}{
+		{"inserts new schedule when table empty", nil, mk("c-new", "1580281139179032756", "Inbox Heartbeat", "*/30 7-22 * * *", "America/Los_Angeles", "primary prompt", true), true, "c-new", "primary prompt", 1},
+		{"deduplicates active titled schedule with different prompt", &seedTitled, mk("c-second", " 1580281139179032756 ", " Inbox Heartbeat ", " */30 7-22 * * * ", " America/Los_Angeles ", "generic prompt without email", true), false, "c-first", "first prompt with email", 1},
+		{"allows same title with different timezone", &seedTitled, mk("c-tokyo", "1580281139179032756", "Inbox Heartbeat", "*/30 7-22 * * *", "Asia/Tokyo", "tokyo prompt", true), true, "c-tokyo", "tokyo prompt", 2},
+		{"allows same title with different cron expression", &seedTitled, mk("c-second", "1580281139179032756", "Inbox Heartbeat", "0 9 * * *", "America/Los_Angeles", "second prompt", true), true, "c-second", "second prompt", 2},
+		{"disabled row does not block new enabled row", &seedDisabled, mk("c-enabled", "1580281139179032756", "Inbox Heartbeat", "*/30 7-22 * * *", "America/Los_Angeles", "new enabled prompt", true), true, "c-enabled", "new enabled prompt", 2},
+		{"empty title deduplicates identical prompt", &seedAnon, mk("c-anon-2", "123", "", "0 9 * * *", "America/Los_Angeles", "same prompt", true), false, "c-anon-1", "same prompt", 1},
+		{"empty title allows distinct timezone", &seedAnon, mk("c-anon-tz", "123", "", "0 9 * * *", "Asia/Tokyo", "same prompt", true), true, "c-anon-tz", "same prompt", 2},
+		{"empty title allows distinct prompt", &seedAnon, mk("c-anon-2", "123", "", "0 9 * * *", "America/Los_Angeles", "different prompt", true), true, "c-anon-2", "different prompt", 2},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db := openStoreTestDB(t)
+			ctx := t.Context()
+			if tc.seed != nil {
+				mustInsertCron(ctx, t, db, *tc.seed)
+			}
+			got, created, err := InsertOrGetCronSchedule(ctx, db, tc.input)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantCreated, created)
+			assert.Equal(t, tc.wantID, got.ID)
+			assert.Equal(t, tc.wantPrompt, got.Prompt)
+			var count int
+			require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM cron_schedules`).Scan(&count))
+			assert.Equal(t, tc.wantCount, count)
+		})
+	}
+}
+
+func TestInsertOrGetCronSchedule_Errors(t *testing.T) {
+	t.Parallel()
+	_, _, err := InsertOrGetCronSchedule(t.Context(), nil, model.CronSchedule{ID: "c-1"})
+	require.ErrorContains(t, err, "database is nil")
+
+	db := openStoreTestDB(t)
+	_, _, err = InsertOrGetCronSchedule(t.Context(), db, model.CronSchedule{
+		ID:         "c-bad-json",
+		WatchState: []byte("{invalid"),
+	})
+	require.ErrorContains(t, err, "watch_state must be valid JSON")
+
+	// Duplicate primary key hits the INSERT error path inside the transaction.
+	mustInsertCron(t.Context(), t, db, model.CronSchedule{
+		ID:          "c-dup-pk",
+		Agent:       "aerial",
+		TargetID:    "123",
+		TitlePrefix: "First Title",
+		CronExpr:    "0 9 * * *",
+		Prompt:      "p1",
+		NextRunAt:   time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC),
+		Enabled:     true,
+	})
+	_, _, err = InsertOrGetCronSchedule(t.Context(), db, model.CronSchedule{
+		ID:          "c-dup-pk",
+		Agent:       "aerial",
+		TargetID:    "123",
+		TitlePrefix: "Different Title",
+		CronExpr:    "0 9 * * *",
+		Prompt:      "p2",
+		NextRunAt:   time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC),
+		Enabled:     true,
+	})
+	require.ErrorContains(t, err, "failed to insert cron schedule")
+}
+
+func TestInsertOrGetCronSchedule_LongUntitledPrompt(t *testing.T) {
+	t.Parallel()
+	db := openStoreTestDB(t)
+	ctx := t.Context()
+	now := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+
+	var sb strings.Builder
+	sum := sha256.Sum256([]byte("untitled-prompt-seed"))
+	for i := range 70 {
+		sum = sha256.Sum256(append(sum[:], byte(i)))
+		sb.WriteString(hex.EncodeToString(sum[:]))
+	}
+	longPrompt := sb.String()
+	require.Greater(t, len(longPrompt), 4096)
+
+	first, created, err := InsertOrGetCronSchedule(ctx, db, model.CronSchedule{
+		ID:        "c-long-1",
+		Agent:     "aerial",
+		TargetID:  "123",
+		CronExpr:  "0 9 * * *",
+		Timezone:  "America/Los_Angeles",
+		Prompt:    longPrompt,
+		NextRunAt: now,
+		Enabled:   true,
+	})
+	require.NoError(t, err)
+	assert.True(t, created)
+	assert.Equal(t, "c-long-1", first.ID)
+
+	second, created, err := InsertOrGetCronSchedule(ctx, db, model.CronSchedule{
+		ID:        "c-long-2",
+		Agent:     "aerial",
+		TargetID:  "123",
+		CronExpr:  "0 9 * * *",
+		Timezone:  "America/Los_Angeles",
+		Prompt:    longPrompt,
+		NextRunAt: now,
+		Enabled:   true,
+	})
+	require.NoError(t, err)
+	assert.False(t, created)
+	assert.Equal(t, "c-long-1", second.ID)
+	assert.Equal(t, longPrompt, second.Prompt)
+}
+
+func TestUpdateCronSchedule_ActiveUniquenessConflict(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	enabledTrue := true
+	emptyTitle := ""
+	matchTitle := "Digest"
+	matchChannel := "ch-1"
+	matchExpr := "0 9 * * *"
+	matchTZ := "America/Los_Angeles"
+	matchPrompt := "same prompt"
+	otherTZ := "Asia/Tokyo"
+
+	tests := []struct {
+		name        string
+		seed        []model.CronSchedule
+		targetID    string
+		channelID   *string
+		cronExpr    *string
+		timezone    *string
+		titlePrefix *string
+		prompt      *string
+		enabled     *bool
+		wantErrID   string
+	}{
+		{
+			name: "re-enabling duplicate titled schedule reports conflict id",
+			seed: []model.CronSchedule{
+				{ID: "c-active", Agent: "aerial", TargetID: "ch-1", TitlePrefix: "Digest", CronExpr: "0 9 * * *", Timezone: "America/Los_Angeles", Prompt: "p1", NextRunAt: now, Enabled: true},
+				{ID: "c-paused", Agent: "aerial", TargetID: "ch-1", TitlePrefix: "Digest", CronExpr: "0 9 * * *", Timezone: "America/Los_Angeles", Prompt: "p2", NextRunAt: now, Enabled: false},
+			},
+			targetID:  "c-paused",
+			enabled:   &enabledTrue,
+			wantErrID: "c-active",
+		},
+		{
+			name: "editing channel cron timezone title into conflict reports conflict id",
+			seed: []model.CronSchedule{
+				{ID: "c-active", Agent: "aerial", TargetID: "ch-1", TitlePrefix: "Digest", CronExpr: "0 9 * * *", Timezone: "America/Los_Angeles", Prompt: "p1", NextRunAt: now, Enabled: true},
+				{ID: "c-other", Agent: "aerial", TargetID: "ch-2", TitlePrefix: "Other", CronExpr: "0 8 * * *", Timezone: "UTC", Prompt: "p2", NextRunAt: now, Enabled: true},
+			},
+			targetID:    "c-other",
+			channelID:   &matchChannel,
+			cronExpr:    &matchExpr,
+			timezone:    &matchTZ,
+			titlePrefix: &matchTitle,
+			wantErrID:   "c-active",
+		},
+		{
+			name: "clearing title into untitled conflict reports conflict id",
+			seed: []model.CronSchedule{
+				{ID: "u-active", Agent: "aerial", TargetID: "ch-1", TitlePrefix: "", CronExpr: "0 9 * * *", Timezone: "America/Los_Angeles", Prompt: "same prompt", NextRunAt: now, Enabled: true},
+				{ID: "t-other", Agent: "aerial", TargetID: "ch-1", TitlePrefix: "Named", CronExpr: "0 9 * * *", Timezone: "America/Los_Angeles", Prompt: "same prompt", NextRunAt: now, Enabled: true},
+			},
+			targetID:    "t-other",
+			titlePrefix: &emptyTitle,
+			wantErrID:   "u-active",
+		},
+		{
+			name: "editing untitled prompt into conflict reports conflict id",
+			seed: []model.CronSchedule{
+				{ID: "u-active", Agent: "aerial", TargetID: "ch-1", TitlePrefix: "", CronExpr: "0 9 * * *", Timezone: "America/Los_Angeles", Prompt: "same prompt", NextRunAt: now, Enabled: true},
+				{ID: "u-other", Agent: "aerial", TargetID: "ch-1", TitlePrefix: "", CronExpr: "0 9 * * *", Timezone: "America/Los_Angeles", Prompt: "different", NextRunAt: now, Enabled: true},
+			},
+			targetID:  "u-other",
+			prompt:    &matchPrompt,
+			wantErrID: "u-active",
+		},
+		{
+			name: "non-conflicting re-enable succeeds",
+			seed: []model.CronSchedule{
+				{ID: "c-active", Agent: "aerial", TargetID: "ch-1", TitlePrefix: "Digest", CronExpr: "0 9 * * *", Timezone: "America/Los_Angeles", Prompt: "p1", NextRunAt: now, Enabled: true},
+				{ID: "c-paused", Agent: "aerial", TargetID: "ch-1", TitlePrefix: "Digest", CronExpr: "0 9 * * *", Timezone: "Asia/Tokyo", Prompt: "p2", NextRunAt: now, Enabled: false},
+			},
+			targetID: "c-paused",
+			timezone: &otherTZ,
+			enabled:  &enabledTrue,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			db := openStoreTestDB(t)
+			ctx := t.Context()
+			for _, s := range tc.seed {
+				mustInsertCron(ctx, t, db, s)
+			}
+			err := UpdateCronSchedule(ctx, db, tc.targetID, tc.channelID, nil, tc.cronExpr, tc.prompt, tc.titlePrefix, tc.timezone, nil, tc.enabled, nil)
+			if tc.wantErrID != "" {
+				require.ErrorIs(t, err, ErrActiveCronScheduleConflict)
+				assert.ErrorContains(t, err, tc.wantErrID)
+				return
+			}
+			require.NoError(t, err)
+			got, getErr := GetCronSchedule(ctx, db, tc.targetID)
+			require.NoError(t, getErr)
+			assert.True(t, got.Enabled)
+		})
+	}
+}
+
+func TestInsertOrGetCronSchedule_Concurrent(t *testing.T) {
+	t.Parallel()
+	db := openStoreTestDB(t)
+	ctx := t.Context()
+	now := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+
+	const workers = 12
+	type result struct {
+		id      string
+		created bool
+		err     error
+	}
+	results := make([]result, workers)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range workers {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			<-start
+			row, created, err := InsertOrGetCronSchedule(ctx, db, model.CronSchedule{
+				ID:          fmt.Sprintf("c-race-%d", idx),
+				Agent:       "aerial",
+				TargetID:    "1580281139179032756",
+				TitlePrefix: "Inbox Heartbeat",
+				CronExpr:    "*/30 7-22 * * *",
+				Prompt:      fmt.Sprintf("prompt variant %d", idx),
+				Timezone:    "America/Los_Angeles",
+				NextRunAt:   now,
+				Enabled:     true,
+				Effort:      "low",
+				Silent:      true,
+			})
+			results[idx] = result{id: row.ID, created: created, err: err}
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+
+	var createdCount int
+	var firstID string
+	for _, res := range results {
+		require.NoError(t, res.err)
+		if res.created {
+			createdCount++
+		}
+		if firstID == "" {
+			firstID = res.id
+		} else {
+			assert.Equal(t, firstID, res.id)
+		}
+	}
+	assert.Equal(t, 1, createdCount)
+
+	var count int
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT COUNT(*) FROM cron_schedules`).Scan(&count))
+	assert.Equal(t, 1, count)
+}
+
+func TestUpdateEventTriggerAndWatchState_Errors(t *testing.T) {
+	t.Parallel()
+	db := openStoreTestDB(t)
+	ctx := t.Context()
+
+	require.ErrorContains(t, UpdateEventTrigger(ctx, nil, model.EventTrigger{ID: "ev-1"}), "database is nil")
+	require.ErrorContains(t, UpdateEventTrigger(ctx, db, model.EventTrigger{ID: "  "}), "id cannot be empty")
+	require.ErrorContains(t, UpdateEventWatchState(ctx, db, "ev-1", []byte("{bad")), "watch_state must be valid JSON")
+
+	require.NoError(t, InsertEventTrigger(ctx, db, model.EventTrigger{
+		ID:        "ev-eff",
+		ChannelID: "123",
+		Source:    "flux",
+		Target:    "t",
+		EventType: "ev",
+		Prompt:    "p",
+		Effort:    "high",
+	}))
+	require.NoError(t, UpdateEventTrigger(ctx, db, model.EventTrigger{
+		ID:        "ev-eff",
+		ChannelID: "123",
+		Source:    "flux",
+		Target:    "t",
+		EventType: "ev",
+		Prompt:    "p",
+		Effort:    "invalid",
+	}))
+	got, err := GetEventTrigger(ctx, db, "ev-eff")
+	require.NoError(t, err)
+	assert.Equal(t, "medium", got.Effort)
 }

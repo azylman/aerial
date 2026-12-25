@@ -206,10 +206,12 @@ type ScheduleRecurringOutput struct {
 	Status         string `json:"status"`
 	ScheduleID     string `json:"schedule_id"`
 	CronExpression string `json:"cron_expression"`
+	Timezone       string `json:"timezone,omitempty"`
 	NextRunAt      string `json:"next_run_at"`
 	ChannelID      string `json:"channel_id"`
 	Effort         string `json:"effort"`
 	Silent         bool   `json:"silent,omitempty"`
+	Prompt         string `json:"prompt,omitempty"`
 	Message        string `json:"message"`
 
 	dueAt time.Time
@@ -246,14 +248,21 @@ func handleScheduleRecurring(ctx context.Context, database *sql.DB, defaultTZ st
 		Prompt: args.Prompt, Timezone: args.Timezone, NextRunAt: nextRun, Enabled: true, Silent: args.Silent,
 		CreatedAt: now, Effort: args.Effort, Agent: model.NormalizeAgent(args.Agent),
 	}
-	if err := store.InsertCronSchedule(ctx, database, sched); err != nil {
+	row, created, err := store.InsertOrGetCronSchedule(ctx, database, sched)
+	if err != nil {
 		return ScheduleRecurringOutput{}, oops.In(errDomain).Wrapf(err, "failed to persist recurring schedule")
+	}
+	msg := "Recurring schedule created successfully."
+	retainedPrompt := ""
+	if !created {
+		msg = "Matching active recurring schedule already exists; returning existing schedule unchanged. Use update_cron_schedule to modify it."
+		retainedPrompt = row.Prompt
 	}
 
 	return ScheduleRecurringOutput{
-		Status: model.StatusSuccess, ScheduleID: id, CronExpression: args.CronExpression,
-		NextRunAt: nextRun.Format(time.RFC3339), ChannelID: args.ChannelID, Effort: args.Effort,
-		Silent: args.Silent, Message: "Recurring schedule created successfully.", dueAt: nextRun,
+		Status: model.StatusSuccess, ScheduleID: row.ID, CronExpression: row.CronExpr,
+		Timezone: row.Timezone, NextRunAt: row.NextRunAt.Format(time.RFC3339), ChannelID: row.TargetID,
+		Effort: row.Effort, Silent: row.Silent, Prompt: retainedPrompt, Message: msg, dueAt: row.NextRunAt,
 	}, nil
 }
 
@@ -563,7 +572,7 @@ func (h *ToolHandler) UpdateCronSchedule(ctx context.Context, args UpdateCronSch
 	}
 
 	if err := store.UpdateCronSchedule(ctx, h.DB, id, args.ChannelID, args.Effort, args.CronExpression, args.Prompt, args.TitlePrefix, args.Timezone, nextRun, args.Enabled, args.Silent); err != nil {
-		return UpdateCronScheduleOutput{}, oops.In(errDomain).Wrapf(err, "failed to update recurring schedule")
+		return UpdateCronScheduleOutput{}, wrapUpdateCronError(err)
 	}
 	if args.WatchState != nil {
 		rawState, mErr := json.Marshal(args.WatchState)
@@ -613,6 +622,13 @@ func (h *ToolHandler) recomputeCronNextRun(ctx context.Context, id, newExpr, new
 	}
 	tz := resolveTimezone(newTZ, resolveTimezone(sched.Timezone, h.Timezone))
 	return model.CalculateNextCronRun(expr, tz, time.Now().UTC())
+}
+
+func wrapUpdateCronError(err error) error {
+	if errors.Is(err, store.ErrActiveCronScheduleConflict) {
+		return err
+	}
+	return oops.In(errDomain).Wrapf(err, "failed to update recurring schedule")
 }
 
 func trimmedOrEmpty(s *string) string {

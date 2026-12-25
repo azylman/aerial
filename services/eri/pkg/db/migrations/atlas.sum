@@ -1,4 +1,4 @@
-h1:kCScC9ezhBgDc13LvfPrUOBmxZUmNlMx7FlKGzu6iQo=
+h1:uCqXknMtvNIlgRTrwsVaS/gkgzcfw4+0K3wgs/tUPgQ=
 20261001221347_baseline.sql h1:uwrTrII8CWvC/4E6FLZx5vGvYuO48AxqjCh+Wi/43kg=
 20261002155428_add_pr_registry.sql h1:tfYt/SDhTn/o/uTIcpHMD+XnpPELqiYySBkrwS+imJQ=
 20261002164500_add_river_queue.sql h1:TOtzV6uJrR9mibPzmVN8RRQ7fVAS95WmFLTvMQ9vETk=
@@ -75,3 +75,4 @@ h1:kCScC9ezhBgDc13LvfPrUOBmxZUmNlMx7FlKGzu6iQo=
 20261219193719_add_tool_profile.sql h1:WNLRG0zM9u2KVHgFr0EhXLUNn7XuD+F+9F20UTrfdus=
 20261221170034_add_prompt_context.sql h1:9WppsmnivG8Q0OiM5SLDesY/CYTMEywIUnqgARxe6w0=
 20261221234622_add_approvals_scheduled_for.sql h1:i3r7wkghKfS0sA9WrmOKWdHJMQsh86extRL512Pfb24=
+20261225191645_cron_schedules_active_unique.sql h1:e2zZVzHpu9lRQ1s3l7cqynQvljhbr7uTqKxnPlVNs6E=

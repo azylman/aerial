@@ -154,6 +154,8 @@ CREATE TABLE IF NOT EXISTS cron_schedules (
 );
 
 CREATE INDEX IF NOT EXISTS idx_cron_schedules_agent_next_run ON cron_schedules(agent, enabled, next_run_at);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_cron_schedules_active_titled ON cron_schedules(agent, target_id, cron_expr, timezone, title_prefix) WHERE enabled = TRUE AND title_prefix <> '';
+CREATE UNIQUE INDEX IF NOT EXISTS uq_cron_schedules_active_untitled ON cron_schedules(agent, target_id, cron_expr, timezone, md5(prompt)) WHERE enabled = TRUE AND title_prefix = '';
 
 -- Schedule Runs Table
 CREATE TABLE IF NOT EXISTS schedule_runs (
