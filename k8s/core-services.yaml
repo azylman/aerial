@@ -61,6 +61,7 @@ metadata:
   labels:
     aerial.dev/git-sync-share: "true"
     aerial.dev/hardened: "true"
+    aerial.dev/userns: "true"
     aerial.dev/otel: "true"
     app.kubernetes.io/name: eri
   name: eri
@@ -610,6 +611,7 @@ metadata:
   labels:
     aerial.dev/git-sync-share: "true"
     aerial.dev/hardened: "true"
+    aerial.dev/userns: "true"
     aerial.dev/otel: "true"
     app.kubernetes.io/name: egress-proxy
   name: egress-proxy
@@ -1011,6 +1013,7 @@ metadata:
   labels:
     aerial.dev/git-sync-share: "true"
     aerial.dev/hardened: "true"
+    aerial.dev/userns: "true"
     aerial.dev/otel: "true"
     app.kubernetes.io/name: coven
   name: coven
@@ -1160,6 +1163,7 @@ metadata:
   labels:
     aerial.dev/git-sync-share: "true"
     aerial.dev/hardened: "true"
+    aerial.dev/userns: "true"
     aerial.dev/otel: "true"
     app.kubernetes.io/name: transcripts
   name: transcripts
@@ -1294,6 +1298,7 @@ metadata:
   labels:
     aerial.dev/git-sync-share: "true"
     aerial.dev/hardened: "true"
+    aerial.dev/userns: "true"
     aerial.dev/otel: "true"
     app.kubernetes.io/name: haro
   name: haro
@@ -1452,6 +1457,7 @@ metadata:
   labels:
     aerial.dev/git-sync-share: "true"
     aerial.dev/hardened: "true"
+    aerial.dev/userns: "true"
     aerial.dev/otel: "true"
     app.kubernetes.io/name: synapse
   name: synapse
@@ -2178,6 +2184,7 @@ metadata:
   labels:
     aerial.dev/git-sync-share: "true"
     aerial.dev/hardened: "true"
+    aerial.dev/userns: "true"
     aerial.dev/otel: "true"
     app.kubernetes.io/name: vanadis-restate
   name: vanadis-restate

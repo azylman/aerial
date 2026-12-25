@@ -1560,6 +1560,7 @@ metadata:
   labels:
     aerial.dev/git-sync-share: "true"
     aerial.dev/hardened: "true"
+    aerial.dev/userns: "true"
     app.kubernetes.io/name: perses
   name: perses
   namespace: default
