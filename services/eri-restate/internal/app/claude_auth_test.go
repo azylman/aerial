@@ -277,7 +277,17 @@ type claudeDirtyPool struct {
 
 func (p *claudeDirtyPool) MarkDirty() { p.dirty.Store(true) }
 
+func useFixtureRulesDir(t *testing.T) {
+	t.Helper()
+	rulesRoot := t.TempDir()
+	commonDir := filepath.Join(rulesRoot, "rules", "common")
+	require.NoError(t, os.MkdirAll(commonDir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(commonDir, "00_test.md"), []byte("# test rule\n"), 0o600))
+	t.Chdir(rulesRoot)
+}
+
 func TestClaudeAuthRefresh_ReloadsProvisionerAndMarksDirty(t *testing.T) {
+	useFixtureRulesDir(t)
 	tmp := t.TempDir()
 	tokenFile := filepath.Join(tmp, "CLAUDE_CODE_OAUTH_TOKEN")
 	firstJSON := `{"claudeAiOauth":{"accessToken":"sk-ant-oat01-first","expiresAt":1893456000000}}`
@@ -389,6 +399,7 @@ func TestClaudePool_SpawnsWithRotatedFileToken(t *testing.T) {
 }
 
 func TestNewConfiguredProvisioner_ReadsClaudeOAuthFile(t *testing.T) {
+	useFixtureRulesDir(t)
 	tmp := t.TempDir()
 	tokenFile := filepath.Join(tmp, "CLAUDE_CODE_OAUTH_TOKEN")
 	credsJSON := `{"claudeAiOauth":{"accessToken":"sk-ant-oat01-live-json","expiresAt":1893456000000}}`
