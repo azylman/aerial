@@ -667,7 +667,7 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: 'Root disk on {{ $labels.instance }} is {{ printf "%.1f" $value }}% full (kubelet DiskPressure eviction imminent)'
+            summary: 'Root disk on {{ $labels.instance }} is {{ printf "%.1f" $value }}% full (critically full; kubelet image GC and DiskPressure eviction risk)'
     - name: pr_lifecycle_restate
       interval: 1m
       rules:
