@@ -16,7 +16,7 @@ import (
 func TestLoadDynamicHindsightConfig(t *testing.T) {
 	t.Parallel()
 
-	t.Run("merges postgres aliases, role defaults, and yaml overrides", func(t *testing.T) {
+	t.Run("merges postgres aliases and role defaults", func(t *testing.T) {
 		t.Parallel()
 		db := newTestDB(t)
 		s := store.NewSQLStore(db)
@@ -26,8 +26,7 @@ func TestLoadDynamicHindsightConfig(t *testing.T) {
 				{CanonicalName: "Aria", Kind: "agent", Aliases: []string{"aria_bot"}},
 			},
 		}))
-		// DB contains "user" -> "DBUser" to confirm implicit role default wins over DB,
-		// and YAML contains "override_me" -> "YAMLWinner" to confirm YAML wins over DB and defaults.
+		// DB contains "user" -> "Casey Taylor" to confirm the implicit role default wins over DB.
 		var caseyID int64
 		require.NoError(t, db.QueryRowContext(t.Context(), `SELECT id FROM entities WHERE canonical_name = 'Casey Taylor'`).Scan(&caseyID))
 		execSQL(t, db, `INSERT INTO entity_aliases (entity_id, alias) VALUES ($1, 'user')`, caseyID)
@@ -35,7 +34,6 @@ func TestLoadDynamicHindsightConfig(t *testing.T) {
 		base := config.HindsightConfig{
 			DefaultUserName: "Default Owner",
 			AssistantName:   "Default Assistant",
-			SpeakerAliases:  map[string]string{"  OVERRIDE_ME  ": "  YAMLWinner  "},
 		}
 		got := loadDynamicHindsightConfig(t.Context(), s, base)
 		assert.Equal(t, map[string]string{
@@ -44,7 +42,7 @@ func TestLoadDynamicHindsightConfig(t *testing.T) {
 			"aria_bot":           "Aria",
 			"user":               "Default Owner",
 			"assistant":          "Default Assistant",
-			"override_me":        "YAMLWinner",
+			"override_me":        "Casey Taylor",
 		}, got.SpeakerAliases)
 	})
 
@@ -54,7 +52,7 @@ func TestLoadDynamicHindsightConfig(t *testing.T) {
 		assert.Nil(t, got.SpeakerAliases)
 	})
 
-	t.Run("db error falls back to role defaults and yaml overrides", func(t *testing.T) {
+	t.Run("db error falls back to role defaults", func(t *testing.T) {
 		t.Parallel()
 		db := newTestDB(t)
 		s := store.NewSQLStore(db)
@@ -62,12 +60,10 @@ func TestLoadDynamicHindsightConfig(t *testing.T) {
 		got := loadDynamicHindsightConfig(t.Context(), s, config.HindsightConfig{
 			DefaultUserName: "Owner",
 			AssistantName:   "Atlas",
-			SpeakerAliases:  map[string]string{"u-1": "Pat"},
 		})
 		assert.Equal(t, map[string]string{
 			"user":      "Owner",
 			"assistant": "Atlas",
-			"u-1":       "Pat",
 		}, got.SpeakerAliases)
 	})
 }

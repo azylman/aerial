@@ -11,9 +11,16 @@ import (
 	"github.com/azylman/aerial/services/coven/internal/store"
 )
 
+// hindsightResolvedConfig pairs the static Hindsight config with the in-memory speaker alias map
+// resolved from Postgres entity_aliases plus implicit role defaults. The map is never read from YAML.
+type hindsightResolvedConfig struct {
+	config.HindsightConfig
+
+	SpeakerAliases map[string]string
+}
+
 // hindsightAliasOverrides returns the high-precedence alias overrides from implicit role defaults
-// ("user" -> DefaultUserName, "assistant" -> AssistantName) overlaid with explicit YAML
-// cfg.SpeakerAliases. Returns nil when none are configured.
+// ("user" -> DefaultUserName, "assistant" -> AssistantName). Returns nil when none are configured.
 func hindsightAliasOverrides(cfg config.HindsightConfig) map[string]string {
 	overrides := make(map[string]string)
 	if user := strings.TrimSpace(cfg.DefaultUserName); user != "" {
@@ -22,25 +29,23 @@ func hindsightAliasOverrides(cfg config.HindsightConfig) map[string]string {
 	if assistant := strings.TrimSpace(cfg.AssistantName); assistant != "" {
 		overrides["assistant"] = assistant
 	}
-	maps.Copy(overrides, config.NormalizeSpeakerAliases(cfg.SpeakerAliases))
 	if len(overrides) == 0 {
 		return nil
 	}
 	return overrides
 }
 
-// loadDynamicHindsightConfig builds cfg.SpeakerAliases from Postgres entity_aliases (lowest),
-// implicit role defaults ("user" -> DefaultUserName, "assistant" -> AssistantName), and explicit
-// YAML cfg.SpeakerAliases overrides (highest). On nil store or DB error, it logs a warning (for
-// DB errors) and continues with the remaining fallback layers.
-func loadDynamicHindsightConfig(ctx context.Context, st store.Store, cfg config.HindsightConfig) config.HindsightConfig {
+// loadDynamicHindsightConfig builds the speaker alias map from Postgres entity_aliases (lowest) and
+// implicit role defaults ("user" -> DefaultUserName, "assistant" -> AssistantName, highest). On nil
+// store or DB error, it logs a warning (for DB errors) and continues with the role defaults.
+func loadDynamicHindsightConfig(ctx context.Context, st store.Store, cfg config.HindsightConfig) hindsightResolvedConfig {
 	merged := make(map[string]string)
 	if st != nil {
 		dbCtx, cancel := context.WithTimeout(ctx, hindsightDBTimeout)
 		dbAliases, err := st.ListEntityAliases(dbCtx)
 		cancel()
 		if err != nil {
-			slog.WarnContext(ctx, "[hindsight] failed to load entity aliases from database; falling back to static config", "error", err)
+			slog.WarnContext(ctx, "[hindsight] failed to load entity aliases from database; falling back to role defaults", "error", err)
 		} else {
 			keys := make([]string, 0, len(dbAliases))
 			for k := range dbAliases {
@@ -58,12 +63,11 @@ func loadDynamicHindsightConfig(ctx context.Context, st store.Store, cfg config.
 		}
 	}
 	maps.Copy(merged, hindsightAliasOverrides(cfg))
-	if len(merged) == 0 {
-		cfg.SpeakerAliases = nil
-	} else {
-		cfg.SpeakerAliases = merged
+	resolved := hindsightResolvedConfig{HindsightConfig: cfg}
+	if len(merged) > 0 {
+		resolved.SpeakerAliases = merged
 	}
-	return cfg
+	return resolved
 }
 
 func mapHindsightEntityType(kind string) string {
@@ -217,7 +221,7 @@ func appendHindsightAliasContext(base string, matchedAliases map[string]string) 
 
 // enrichHindsightRetainItems performs fast, uncapped word-boundary entity/alias matching (zero
 // embedding calls or edge/fact loads) on each item's Content, applying high-precedence alias
-// overrides (role defaults + explicit YAML speaker_aliases) so conflicting DB rows never disagree
+// overrides (role defaults) so conflicting DB rows never disagree
 // with rendered speaker names. Populates deduplicated sorted item.Entities and appends up to
 // maxHindsightAliasContextPairs matched alias=Canonical hints to item.Context. Best-effort:
 // returns items unchanged when st is nil or DB matching fails.

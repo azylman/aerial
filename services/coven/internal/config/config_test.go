@@ -698,11 +698,6 @@ hindsight:
   engineering_channel_ids: ['  111 ', '   ', '222']
   default_user_name: '  Casey  '
   assistant_name: '  Aria  '
-  speaker_aliases:
-    '  U-123  ': '  Casey  '
-    'CASEY@EXAMPLE.COM': 'Casey'
-    '   ': 'drop-empty-key'
-    'drop-empty-val': '   '
   email_enabled: true
   calendar_enabled: true
   interval_minutes: 30
@@ -718,16 +713,12 @@ hindsight:
 				EngineeringChannelIDs: []string{"111", "222"},
 				DefaultUserName:       "Casey",
 				AssistantName:         "Aria",
-				SpeakerAliases: map[string]string{
-					"u-123":             "Casey",
-					"casey@example.com": "Casey",
-				},
-				EmailEnabled:    true,
-				CalendarEnabled: true,
-				IntervalMinutes: 30,
-				TimeoutSeconds:  90,
-				MaxConcurrency:  12,
-				MinScore:        0.75,
+				EmailEnabled:          true,
+				CalendarEnabled:       true,
+				IntervalMinutes:       30,
+				TimeoutSeconds:        90,
+				MaxConcurrency:        12,
+				MinScore:              0.75,
 			},
 		},
 		{

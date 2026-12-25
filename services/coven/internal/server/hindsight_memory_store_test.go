@@ -33,26 +33,25 @@ func (r *recordingRoundTripper) RoundTrip(*http.Request) (*http.Response, error)
 
 func TestResolveHindsightAssistantName(t *testing.T) {
 	t.Parallel()
-	cfg := config.HindsightConfig{
-		AssistantName: "Atlas",
-		SpeakerAliases: map[string]string{
+	cfg := hindsightResolvedConfig{
+		AssistantName: "Atlas", SpeakerAliases: map[string]string{
 			"bot-b": "Bravo",
 			"bot-c": "Charlie",
 		},
 	}
 	tests := []struct {
 		name  string
-		cfg   config.HindsightConfig
+		cfg   hindsightResolvedConfig
 		agent string
 		want  string
 	}{
 		{name: "empty agent uses AssistantName", cfg: cfg, agent: "", want: "Atlas"},
 		{name: "whitespace agent uses AssistantName", cfg: cfg, agent: "   ", want: "Atlas"},
 		{name: "default stack uses AssistantName when unaliased", cfg: cfg, agent: "aerial", want: "Atlas"},
-		{name: "default stack uses alias when configured", cfg: config.HindsightConfig{AssistantName: "Atlas", SpeakerAliases: map[string]string{"aerial": "PrimaryBot"}}, agent: "AERIAL", want: "PrimaryBot"},
+		{name: "default stack uses alias when configured", cfg: hindsightResolvedConfig{HindsightConfig: config.HindsightConfig{AssistantName: "Atlas"}, SpeakerAliases: map[string]string{"aerial": "PrimaryBot"}}, agent: "AERIAL", want: "PrimaryBot"},
 		{name: "aliased sibling resolves canonical name", cfg: cfg, agent: "  BOT-B  ", want: "Bravo"},
 		{name: "unaliased sibling returns trimmed agent instead of AssistantName", cfg: cfg, agent: "  bot-d  ", want: "bot-d"},
-		{name: "empty agent and AssistantName falls back to Assistant", cfg: config.HindsightConfig{}, agent: "", want: "Assistant"},
+		{name: "empty agent and AssistantName falls back to Assistant", cfg: hindsightResolvedConfig{HindsightConfig: config.HindsightConfig{}}, agent: "", want: "Assistant"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -64,16 +63,15 @@ func TestResolveHindsightAssistantName(t *testing.T) {
 
 func TestWithHindsightSpeakerContextForAgent(t *testing.T) {
 	t.Parallel()
-	cfg := config.HindsightConfig{
+	cfg := hindsightResolvedConfig{
 		DefaultUserName: "Jordan Taylor",
-		AssistantName:   "Atlas",
-		SpeakerAliases: map[string]string{
+		AssistantName:   "Atlas", SpeakerAliases: map[string]string{
 			"bot-b": "Bravo",
 		},
 	}
 	tests := []struct {
 		name  string
-		cfg   config.HindsightConfig
+		cfg   hindsightResolvedConfig
 		agent string
 		base  string
 		want  string
@@ -81,8 +79,8 @@ func TestWithHindsightSpeakerContextForAgent(t *testing.T) {
 		{name: "default stack anchors AssistantName", cfg: cfg, agent: "aerial", base: "Discord thread th-1", want: "Discord thread th-1 — identities: Jordan Taylor (the user), Atlas (the assistant)"},
 		{name: "aliased sibling anchors canonical name", cfg: cfg, agent: "bot-b", base: "Discord thread th-2", want: "Discord thread th-2 — identities: Jordan Taylor (the user), Bravo (the assistant)"},
 		{name: "unaliased sibling anchors agent name", cfg: cfg, agent: "bot-c", base: "Discord thread th-3", want: "Discord thread th-3 — identities: Jordan Taylor (the user), bot-c (the assistant)"},
-		{name: "unaliased sibling without user or AssistantName still anchors agent", cfg: config.HindsightConfig{}, agent: "bot-c", base: "Discord thread th-4", want: "Discord thread th-4 — identities: bot-c (the assistant)"},
-		{name: "default stack with empty user and AssistantName preserves base", cfg: config.HindsightConfig{}, agent: "aerial", base: "Discord thread th-5", want: "Discord thread th-5"},
+		{name: "unaliased sibling without user or AssistantName still anchors agent", cfg: hindsightResolvedConfig{HindsightConfig: config.HindsightConfig{}}, agent: "bot-c", base: "Discord thread th-4", want: "Discord thread th-4 — identities: bot-c (the assistant)"},
+		{name: "default stack with empty user and AssistantName preserves base", cfg: hindsightResolvedConfig{HindsightConfig: config.HindsightConfig{}}, agent: "aerial", base: "Discord thread th-5", want: "Discord thread th-5"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -94,12 +92,11 @@ func TestWithHindsightSpeakerContextForAgent(t *testing.T) {
 
 func TestBuildHindsightDiscordBatch_SiblingAttribution(t *testing.T) {
 	t.Parallel()
-	cfg := config.HindsightConfig{
+	cfg := hindsightResolvedConfig{
 		URL:             "http://hindsight.test:8888",
 		BankID:          "shared-personal",
 		DefaultUserName: "Owner",
-		AssistantName:   "Atlas",
-		SpeakerAliases: map[string]string{
+		AssistantName:   "Atlas", SpeakerAliases: map[string]string{
 			"bot-b": "Bravo",
 		},
 	}
@@ -248,7 +245,12 @@ func TestDispatchHindsightMemoryStoreRetain(t *testing.T) {
 			}))
 			defer mockRestate.Close()
 
+			aliasStore := store.NewSQLStore(newTestDB(t))
+			require.NoError(t, aliasStore.UpsertEntityGraph(t.Context(), store.EntityGraphUpdate{
+				Entities: []store.EntityUpsertInput{{CanonicalName: "Bravo", Kind: "agent", Aliases: []string{"bot-b"}}},
+			}))
 			worker := NewWorker(WorkerConfig{
+				Store:             aliasStore,
 				Stack:             "aerial",
 				RestateIngressURL: mockRestate.URL,
 				HTTPClient:        mockRestate.Client(),
@@ -260,9 +262,6 @@ func TestDispatchHindsightMemoryStoreRetain(t *testing.T) {
 					EngineeringChannelIDs: []string{"th-eng-1"},
 					DefaultUserName:       "Owner",
 					AssistantName:         "Atlas",
-					SpeakerAliases: map[string]string{
-						"bot-b": "Bravo",
-					},
 				},
 			})
 

@@ -376,7 +376,7 @@ func conversationAuthorLabel(m store.ConversationMessage) string {
 
 // isReservedSpeakerName reports whether name matches any configured alias key, canonical alias
 // value, DefaultUserName, AssistantName, or resolved sibling assistant label (case-insensitive, trimmed).
-func isReservedSpeakerName(cfg config.HindsightConfig, assistantLabel, name string) bool {
+func isReservedSpeakerName(cfg hindsightResolvedConfig, assistantLabel, name string) bool {
 	norm := strings.ToLower(strings.TrimSpace(name))
 	if norm == "" {
 		return false
@@ -405,7 +405,7 @@ func isReservedSpeakerName(cfg config.HindsightConfig, assistantLabel, name stri
 // SpeakerAliases. If neither matches and the sender-controlled display name collides with a
 // configured alias key or canonical/configured speaker name (including the batch's resolved
 // assistant label), the author's real handle or ID is appended so messages stay distinguishable.
-func formatConversationSpeaker(cfg config.HindsightConfig, assistantLabel string, m store.ConversationMessage) string {
+func formatConversationSpeaker(cfg hindsightResolvedConfig, assistantLabel string, m store.ConversationMessage) string {
 	if canonical := resolveHindsightSpeaker(cfg, "", m.AuthorID, m.AuthorName); canonical != "" {
 		return canonical
 	}
@@ -421,7 +421,7 @@ func formatConversationSpeaker(cfg config.HindsightConfig, assistantLabel string
 	return label
 }
 
-func formatHindsightConversationMessages(cfg config.HindsightConfig, agent string, msgs []store.ConversationMessage) string {
+func formatHindsightConversationMessages(cfg hindsightResolvedConfig, agent string, msgs []store.ConversationMessage) string {
 	assistantLabel := resolveHindsightAssistantName(cfg, agent)
 	var b strings.Builder
 	for i, m := range msgs {
@@ -505,7 +505,7 @@ func filterNonEmptyConversationMessages(msgs []store.ConversationMessage) []stor
 	return msgs
 }
 
-func buildHindsightConversationBatch(cfg config.HindsightConfig, agent, threadID string, msgs []store.ConversationMessage) HindsightRetainRequest {
+func buildHindsightConversationBatch(cfg hindsightResolvedConfig, agent, threadID string, msgs []store.ConversationMessage) HindsightRetainRequest {
 	msgs = filterNonEmptyConversationMessages(msgs)
 	if len(msgs) == 0 {
 		return HindsightRetainRequest{}
@@ -527,7 +527,7 @@ func buildHindsightConversationBatch(cfg config.HindsightConfig, agent, threadID
 // maxThreadsPerBatch distinct threads so skipped threads are never jumped over, then groups by
 // thread_id in sorted key order for deterministic Restate ServiceSend emission.
 func buildHindsightDiscordBatches(
-	hCfg config.HindsightConfig,
+	hCfg hindsightResolvedConfig,
 	stack string,
 	msgs []store.ConversationMessage,
 	maxThreadsPerBatch int,
@@ -601,8 +601,8 @@ func (b *HindsightBackfill) stepDiscord(ctx restate.ObjectContext, objKey, stack
 			return hindsightBackfillDiscordResult{}, classifyExtractError(oops.In(errDomain).Wrapf(fetchErr, "failed to load hindsight backfill discord messages"))
 		}
 		overrides := hindsightAliasOverrides(hCfg)
-		hCfg = loadDynamicHindsightConfig(stepCtx, b.worker.store, hCfg)
-		batches, lastRowID, turnsCount, truncated := buildHindsightDiscordBatches(hCfg, stack, msgs, state.MaxThreadsPerBatch)
+		dynCfg := loadDynamicHindsightConfig(stepCtx, b.worker.store, hCfg)
+		batches, lastRowID, turnsCount, truncated := buildHindsightDiscordBatches(dynCfg, stack, msgs, state.MaxThreadsPerBatch)
 		for i := range batches {
 			batches[i].Items = enrichHindsightRetainItems(stepCtx, b.worker.store, overrides, batches[i].Items)
 		}

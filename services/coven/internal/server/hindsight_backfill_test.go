@@ -749,7 +749,7 @@ func TestHindsightBackfill_EmailErrorsAndFormatting(t *testing.T) {
 
 	t.Run("blank_thread_ids_advance_cursor", func(t *testing.T) {
 		t.Parallel()
-		batches, lastRowID, count, truncated := buildHindsightDiscordBatches(testHindsightConfig(), "aerial", []store.ConversationMessage{
+		batches, lastRowID, count, truncated := buildHindsightDiscordBatches(hindsightResolvedConfig{HindsightConfig: testHindsightConfig()}, "aerial", []store.ConversationMessage{
 			{RowID: 7, ThreadID: "   ", Content: "orphan"},
 			{RowID: 9, ThreadID: "th-empty", Content: "   "},
 		}, 3)
@@ -761,8 +761,8 @@ func TestHindsightBackfill_EmailErrorsAndFormatting(t *testing.T) {
 
 	t.Run("conversation_formatting_fallbacks", func(t *testing.T) {
 		t.Parallel()
-		assert.Empty(t, buildHindsightConversationBatch(testHindsightConfig(), "aerial", "th-1", nil).Items)
-		req := buildHindsightConversationBatch(testHindsightConfig(), "aerial", "th-1", []store.ConversationMessage{
+		assert.Empty(t, buildHindsightConversationBatch(hindsightResolvedConfig{HindsightConfig: testHindsightConfig()}, "aerial", "th-1", nil).Items)
+		req := buildHindsightConversationBatch(hindsightResolvedConfig{HindsightConfig: testHindsightConfig()}, "aerial", "th-1", []store.ConversationMessage{
 			{RowID: 3, ThreadID: "th-1", Content: "anonymous note"},
 		})
 		require.Len(t, req.Items, 1)
@@ -770,7 +770,7 @@ func TestHindsightBackfill_EmailErrorsAndFormatting(t *testing.T) {
 		assert.Equal(t, "unknown-author: anonymous note", req.Items[0].Content)
 		assert.Equal(t, []string{"source:discord", "channel:th-1", "domain:personal"}, req.Items[0].Tags)
 
-		aliasCfg := testHindsightConfig()
+		aliasCfg := hindsightResolvedConfig{HindsightConfig: testHindsightConfig()}
 		aliasCfg.DefaultUserName = "Owner"
 		aliasCfg.AssistantName = "Aria"
 		aliasCfg.SpeakerAliases = map[string]string{
@@ -812,25 +812,24 @@ func TestFormatHindsightConversationMessages_AssistantReplies(t *testing.T) {
 	customCfg.AssistantName = "Aria"
 	assert.Equal(t,
 		"casey: first\nAria: helpful reply\ncasey: empty\ncasey: bracketed",
-		formatHindsightConversationMessages(customCfg, "", msgs),
+		formatHindsightConversationMessages(hindsightResolvedConfig{HindsightConfig: customCfg}, "", msgs),
 	)
 
 	defaultCfg := testHindsightConfig()
 	defaultCfg.AssistantName = "   "
 	assert.Equal(t,
 		"casey: first\nAssistant: helpful reply\ncasey: empty\ncasey: bracketed",
-		formatHindsightConversationMessages(defaultCfg, "", msgs),
+		formatHindsightConversationMessages(hindsightResolvedConfig{HindsightConfig: defaultCfg}, "", msgs),
 	)
 }
 
 func TestBuildHindsightConversationBatch_SiblingAttribution(t *testing.T) {
 	t.Parallel()
-	cfg := config.HindsightConfig{
+	cfg := hindsightResolvedConfig{
 		URL:             "http://hindsight.test:8888",
 		BankID:          "shared-personal",
 		DefaultUserName: "Owner",
-		AssistantName:   "Aria",
-		SpeakerAliases: map[string]string{
+		AssistantName:   "Aria", SpeakerAliases: map[string]string{
 			"bot-b": "Bravo",
 			"u-1":   "Casey",
 		},
@@ -840,7 +839,7 @@ func TestBuildHindsightConversationBatch_SiblingAttribution(t *testing.T) {
 	}
 	tests := []struct {
 		name        string
-		cfg         config.HindsightConfig
+		cfg         hindsightResolvedConfig
 		agent       string
 		wantDocID   string
 		wantContent string
@@ -872,7 +871,7 @@ func TestBuildHindsightConversationBatch_SiblingAttribution(t *testing.T) {
 		},
 		{
 			name:        "default stack with empty AssistantName falls back to Assistant",
-			cfg:         config.HindsightConfig{URL: "http://hindsight.test:8888", BankID: "shared-personal"},
+			cfg:         hindsightResolvedConfig{HindsightConfig: config.HindsightConfig{URL: "http://hindsight.test:8888", BankID: "shared-personal"}},
 			agent:       "aerial",
 			wantDocID:   "discord:conv:aerial:th-sib:5-5",
 			wantContent: "casey: ping\nAssistant: pong",
@@ -893,9 +892,8 @@ func TestBuildHindsightConversationBatch_SiblingAttribution(t *testing.T) {
 
 func TestFormatConversationSpeaker_ReservedSiblingName(t *testing.T) {
 	t.Parallel()
-	cfg := config.HindsightConfig{
-		AssistantName: "Aria",
-		SpeakerAliases: map[string]string{
+	cfg := hindsightResolvedConfig{
+		AssistantName: "Aria", SpeakerAliases: map[string]string{
 			"bot-b": "Bravo",
 		},
 	}
