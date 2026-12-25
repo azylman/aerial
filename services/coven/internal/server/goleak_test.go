@@ -173,8 +173,6 @@ const (
 	sabotageUpdateFact = sabotageFailFn + `CREATE TRIGGER sabotage BEFORE UPDATE OF fact_text ON facts FOR EACH ROW EXECUTE FUNCTION sabotage_fail();`
 	// sabotageReinforceFact fails ReinforceFact (fact_text unchanged); UpdateFact with new text still works.
 	sabotageReinforceFact = sabotageFailFn + `CREATE TRIGGER sabotage BEFORE UPDATE ON facts FOR EACH ROW WHEN (OLD.fact_text = NEW.fact_text) EXECUTE FUNCTION sabotage_fail();`
-	// sabotageDeleteFact fails DeleteFact.
-	sabotageDeleteFact = sabotageFailFn + `CREATE TRIGGER sabotage BEFORE DELETE ON facts FOR EACH ROW EXECUTE FUNCTION sabotage_fail();`
 	// sabotageFacts fails every facts query.
 	sabotageFacts = `DROP TABLE facts CASCADE`
 	// sabotageFactSearch fails only SearchCandidateFacts (the FTS column).

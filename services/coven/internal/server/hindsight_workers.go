@@ -1176,8 +1176,7 @@ func dispatchHindsightMemoryStoreRetain(ctx context.Context, worker *Worker, fac
 }
 
 // SlimFactExtractionPrompt instructs CovenThread to extract only proactive_preferences and
-// procedural_candidates when hindsight.enabled is true (durable facts and entities are owned by
-// Hindsight and CovenRelationships).
+// procedural_candidates (durable facts and entities are owned by Hindsight and CovenRelationships).
 const SlimFactExtractionPrompt = `Analyze the following conversation transcript and extract any durable behavioral/proactive preferences and reusable procedural skills or friction guardrails.
 
 Requirements:
@@ -1218,24 +1217,20 @@ Requirements:
 6. Do NOT include prose, explanations, or markdown text formatting outside the JSON object.
 `
 
-func buildFactExtractionPromptForMode(ctx context.Context, s store.Store, threadID, transcript string, hindsightEnabled bool, agent ...string) (string, error) {
+func buildFactExtractionPrompt(ctx context.Context, s store.Store, threadID, transcript string, agent ...string) (string, error) {
 	priorSummary, priorTurns, ctxErr := s.GetThreadContextBeforeWatermark(ctx, threadID, 2, agent...)
 	if ctxErr != nil {
 		return "", oops.In(errDomain).Wrapf(ctxErr, "failed to get thread context before watermark")
 	}
 
-	retrievedFacts, toolCalls, trajErr := s.GetThreadTrajectoryContext(ctx, threadID, agent...)
+	_, toolCalls, trajErr := s.GetThreadTrajectoryContext(ctx, threadID, agent...)
 	if trajErr != nil {
 		return "", oops.In(errDomain).Wrapf(trajErr, "failed to get thread trajectory context")
 	}
 	loadedSkills := store.ExtractLoadedSkillsFromCalls(toolCalls)
 
 	var b strings.Builder
-	if hindsightEnabled {
-		b.WriteString(SlimFactExtractionPrompt)
-	} else {
-		b.WriteString(FactExtractionPrompt)
-	}
+	b.WriteString(SlimFactExtractionPrompt)
 	b.WriteString("\nInstructions for Coreference Resolution:\nResolve any pronouns (he, she, they, it) or relative references in new turns using prior context.\n")
 	if trimmedSummary := strings.TrimSpace(priorSummary); trimmedSummary != "" {
 		b.WriteString("\nPRIOR THREAD SUMMARY:\n")
@@ -1247,13 +1242,6 @@ func buildFactExtractionPromptForMode(ctx context.Context, s store.Store, thread
 		if strings.TrimSpace(formattedPrior) != "" {
 			b.WriteString("\nPRIOR TURNS (FOR COREFERENCE RESOLUTION ONLY - DO NOT EXTRACT FACTS FROM PRIOR TURNS):\n")
 			b.WriteString(formattedPrior)
-		}
-	}
-	if !hindsightEnabled && len(retrievedFacts) > 0 {
-		b.WriteString("\nRETRIEVED MEMORY IN TURN:\n")
-		for _, rf := range retrievedFacts {
-			b.WriteString(rf)
-			b.WriteString("\n")
 		}
 	}
 	if len(loadedSkills) > 0 {

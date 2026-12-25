@@ -328,10 +328,11 @@ type ExtractJobRequest struct {
 	IsRateLimitRetry bool   `json:"is_rate_limit_retry,omitempty"`
 }
 
-// CovenThread is a Restate Virtual Object executing fact extraction serially per thread.
-// Restate's per-key lock is the only serialization extraction needs; each batch runs as
-// journaled steps (load, LLM, one step per fact write, watermark) so a retry resumes at the
-// failed step instead of re-running the batch.
+// CovenThread is a Restate Virtual Object executing slim real-time extraction serially per thread
+// (proactive preferences and procedural candidates only; durable facts and entities are owned by
+// Hindsight and CovenRelationships). Each batch runs as journaled steps (load, LLM, proactive
+// preference pushes, procedural candidate staging, watermark) so a retry resumes at the failed
+// step instead of re-running the batch.
 type CovenThread struct {
 	worker *Worker
 }
@@ -349,7 +350,7 @@ const (
 	// maxRejectedPreviewRunes bounds the raw LLM response snippet logged on rejection.
 	maxRejectedPreviewRunes = 160
 	// extractStrictJSONRetryReminder is appended on retries after a rejected non-JSON answer.
-	extractStrictJSONRetryReminder = "\n\nIMPORTANT: Your previous response could not be parsed as valid JSON. Respond with ONLY a single raw JSON object matching the schema above (for example, {\"facts\": []}). Do not include prose, apologies, explanations, or markdown fences."
+	extractStrictJSONRetryReminder = "\n\nIMPORTANT: Your previous response could not be parsed as valid JSON. Respond with ONLY a single raw JSON object matching the schema above (for example, {\"proactive_preferences\": [], \"procedural_candidates\": []}). Do not include prose, apologies, explanations, or markdown fences."
 )
 
 func truncateLogPreview(raw string, maxRunes int) string {
@@ -441,7 +442,7 @@ func (c *CovenThread) Extract(ctx restate.ObjectContext, req ExtractJobRequest) 
 			if c.worker == nil || c.worker.store == nil {
 				return extractBatch{}, restate.ToTerminalError(oops.In(errDomain).New("coven worker is nil"), restate.WithErrorCode(http.StatusBadRequest))
 			}
-			b, err := loadExtractBatch(rc, c.worker.store, threadID, agent, batchSize, c.worker.reloadHindsightConfig().Enabled)
+			b, err := loadExtractBatch(rc, c.worker.store, threadID, agent, batchSize)
 			return b, classifyExtractError(err)
 		}, restate.WithName("load-extract-batch"))
 		if err != nil {
@@ -571,42 +572,12 @@ func skipRejectedBatch(ctx context.Context, s store.Store, threadID, agent strin
 	return nil
 }
 
-// applyBatch writes one validated answer, one side effect per step: each reinforcement, each
-// candidate's plan (embedding + tier-3 LLM) then its write, each procedural candidate, and
-// finally the watermark.
+// applyBatch writes one validated slimmed extraction answer, one side effect per step:
+// each proactive preference push, each procedural candidate, and finally the watermark.
+// ExtractJobRequest carries no version field; pre-slim CovenThread invocations were drained
+// prior to removing the legacy steps, so no unconditional no-op shims are emitted here.
 func (c *CovenThread) applyBatch(ctx restate.ObjectContext, threadID, agent string, maxRowID int64, payload ExtractedFactsPayload) error {
 	s := c.worker.store
-	for _, id := range uniquePositiveIDs(payload.ReinforcedIDs) {
-		if _, err := restatekit.RunInSpan(ctx, "coven.extract.apply", func(stepCtx context.Context, rc restate.RunContext) (struct{}, error) {
-			return struct{}{}, classifyExtractError(reinforceExtractedFactIDs(stepCtx, s, []int64{id}))
-		}, restate.WithName("reinforce-fact")); err != nil {
-			return err
-		}
-	}
-	for _, item := range firstFactCandidates(payload.Facts) {
-		plan, err := restatekit.RunInSpan(ctx, "coven.extract.apply", func(stepCtx context.Context, rc restate.RunContext) (reconcilePlan, error) {
-			p, err := planCandidateReconcile(stepCtx, s, c.worker.ollama, c.worker.llmClient, item, agent)
-			return p, classifyExtractError(err)
-		}, restate.WithName("plan-fact"))
-		if err != nil {
-			return err
-		}
-		if !plan.Admit {
-			continue
-		}
-		if _, err := restatekit.RunInSpan(ctx, "coven.extract.apply", func(stepCtx context.Context, rc restate.RunContext) (struct{}, error) {
-			return struct{}{}, classifyExtractError(writeCandidateReconcile(stepCtx, s, item, plan, agent, threadID))
-		}, restate.WithName("write-fact")); err != nil {
-			return err
-		}
-	}
-	if len(payload.EntityUpdates) > 0 {
-		if _, err := restatekit.RunInSpan(ctx, "coven.extract.apply", func(stepCtx context.Context, rc restate.RunContext) (struct{}, error) {
-			return struct{}{}, classifyExtractError(applyExtractedEntityUpdates(stepCtx, s, c.worker.ollama, c.worker.llmClient, threadID, agent, payload.EntityUpdates))
-		}, restate.WithName("upsert-entity-graph")); err != nil {
-			return err
-		}
-	}
 	if c.worker.haroURL != "" {
 		for _, pref := range payload.ProactivePreferences {
 			if _, err := restatekit.RunInSpan(ctx, "coven.extract.apply", func(stepCtx context.Context, rc restate.RunContext) (struct{}, error) {
@@ -640,19 +611,6 @@ func (c *CovenThread) applyBatch(ctx restate.ObjectContext, threadID, agent stri
 		return struct{}{}, nil
 	}, restate.WithName("advance-watermark"))
 	return err
-}
-
-// uniquePositiveIDs returns ids without duplicates or non-positive values, in input order.
-func uniquePositiveIDs(ids []int64) []int64 {
-	seen := make(map[int64]bool, len(ids))
-	var out []int64
-	for _, id := range ids {
-		if id > 0 && !seen[id] {
-			seen[id] = true
-			out = append(out, id)
-		}
-	}
-	return out
 }
 
 // CovenDreamer is a Restate Virtual Object executing daily fact & skill consolidation, one
@@ -691,7 +649,7 @@ type dreamAttemptState struct {
 	EntityFactsRLAttempt int `json:"entity_facts_rl_attempt,omitempty"`
 }
 
-const currentDreamVersion = 4
+const currentDreamVersion = 5
 
 func isRateLimitTerminalError(err error) bool {
 	if err == nil {
@@ -708,7 +666,7 @@ func isRateLimitTerminalError(err error) bool {
 
 // DreamRequest is the Dream payload. Due is the token the scheduling handler stored; a legacy
 // empty payload decodes to Due 0, which matches an object that never stored a token.
-// Version gates replay-safe rollout of new journaled steps (Version >= 2 enables the 4 daily passes; Version >= 3 enables deterministic entity edge consolidation; Version >= 4 enables entity fact embedding backfill and semantic deduplication).
+// Version gates replay-safe rollout of journaled steps (Version >= 2 enables the 4 daily passes; Version >= 3 enables deterministic entity edge consolidation; Version >= 4 enables entity fact embedding backfill and semantic deduplication; Version >= 5 skips legacy consolidate-facts and explicitly stamps DreamingWatermarkThreadID).
 type DreamRequest struct {
 	Due            int64 `json:"due,omitempty"`
 	IngestEmails   bool  `json:"ingest_emails,omitempty"`
@@ -776,26 +734,6 @@ func (d *CovenDreamer) Arm(ctx restate.ObjectContext, _ struct{}) error {
 	}
 	scheduleDream(ctx, stack, sched)
 	return nil
-}
-
-func (d *CovenDreamer) runConsolidateFacts(ctx context.Context) (int, error) {
-	if d.worker == nil || d.worker.store == nil || d.worker.ollama == nil || d.worker.llmClient == nil {
-		return 0, nil
-	}
-	var startOpts []trace.SpanStartOption
-	if !trace.SpanContextFromContext(ctx).IsValid() {
-		startOpts = append(startOpts, trace.WithNewRoot())
-	}
-	spanCtx, span := tracing.Tracer().Start(ctx, "coven.consolidate", startOpts...)
-	defer span.End()
-	consolidated, err := ConsolidateFactClusters(spanCtx, d.worker.store, d.worker.ollama, d.worker.llmClient)
-	if err != nil {
-		span.SetStatus(codes.Error, "scheduled run failed")
-		log.Printf("[Memory Worker] Fact consolidation dreaming failed: %v", err)
-		return 0, classifyExtractError(err)
-	}
-	log.Printf("[Memory Worker] Fact consolidation dreaming completed: %d clusters consolidated", consolidated)
-	return consolidated, nil
 }
 
 func (d *CovenDreamer) runConsolidateSkills(ctx context.Context) (int, error) {
@@ -870,7 +808,7 @@ func (d *CovenDreamer) runV2DreamPasses(ctx restate.ObjectContext, stack string,
 
 func (d *CovenDreamer) runDreamIngestion(ctx restate.ObjectContext, stack string, req DreamRequest, attemptState dreamAttemptState, nextAttemptState *dreamAttemptState) {
 	if req.IngestEmails {
-		emailRateLimited, emailErr := d.runEmailIngestion(ctx, stack, attemptState.EmailRLAttempt)
+		emailRateLimited, emailErr := d.runEmailIngestion(ctx, stack, attemptState.EmailRLAttempt, req.Version)
 		if emailErr != nil {
 			log.Printf("[coven-dreamer] ERROR: email ingestion failed for stack %s: %v", stack, emailErr)
 		}
@@ -879,7 +817,7 @@ func (d *CovenDreamer) runDreamIngestion(ctx restate.ObjectContext, stack string
 		}
 	}
 	if req.IngestCalendar {
-		calRateLimited, calErr := d.runCalendarIngestion(ctx, stack, attemptState.CalendarRLAttempt)
+		calRateLimited, calErr := d.runCalendarIngestion(ctx, stack, attemptState.CalendarRLAttempt, req.Version)
 		if calErr != nil {
 			log.Printf("[coven-dreamer] ERROR: calendar ingestion failed for stack %s: %v", stack, calErr)
 		}
@@ -919,14 +857,19 @@ func (d *CovenDreamer) Dream(ctx restate.ObjectContext, req DreamRequest) error 
 	nextAttemptState := attemptState
 	d.runDreamIngestion(ctx, stack, req, attemptState, &nextAttemptState)
 
-	_, factsErr := restatekit.RunInSpan(ctx, "coven.dreamer.consolidate_facts", func(stepCtx context.Context, _ restate.RunContext) (int, error) {
-		return d.runConsolidateFacts(withDreamKeyAttempt(stepCtx, attemptState.FactsRLAttempt))
-	}, restate.WithName("consolidate-facts"))
+	// Legacy consolidate-facts step is skipped on v5+ dreams; in-flight v0-v4 dreams still
+	// replay the step returning 0, nil so journals stay deterministic without running purged code.
+	var factsErr error
+	if req.Version < 5 {
+		_, factsErr = restatekit.RunInSpan(ctx, "coven.dreamer.consolidate_facts", func(context.Context, restate.RunContext) (int, error) {
+			return 0, nil
+		}, restate.WithName("consolidate-facts"))
+	}
 	_, skillsErr := restatekit.RunInSpan(ctx, "coven.dreamer.consolidate_skills", func(stepCtx context.Context, _ restate.RunContext) (int, error) {
 		return d.runConsolidateSkills(withDreamKeyAttempt(stepCtx, attemptState.SkillsRLAttempt))
 	}, restate.WithName("consolidate-skills"))
 
-	var entitiesErr, alignmentErr, auditErr, ideasErr, edgesErr, entityFactsErr error
+	var entitiesErr, alignmentErr, auditErr, ideasErr, edgesErr, entityFactsErr, watermarkErr error
 	if req.Version >= 2 {
 		entitiesErr, alignmentErr, auditErr, ideasErr = d.runV2DreamPasses(ctx, stack, attemptState)
 	}
@@ -936,11 +879,24 @@ func (d *CovenDreamer) Dream(ctx restate.ObjectContext, req DreamRequest) error 
 	if req.Version >= 4 {
 		entityFactsErr = d.runV4EntityFactPass(ctx, attemptState.EntityFactsRLAttempt)
 	}
+	if req.Version >= 5 {
+		_, watermarkErr = restatekit.RunInSpan(ctx, "coven.dreamer.stamp_watermark", func(stepCtx context.Context, _ restate.RunContext) (struct{}, error) {
+			if d.worker == nil || d.worker.store == nil {
+				return struct{}{}, nil
+			}
+			dbCtx, cancel := context.WithTimeout(stepCtx, dreamDBTimeout)
+			defer cancel()
+			if err := d.worker.store.UpdateConversationFactWatermark(dbCtx, DreamingWatermarkThreadID, 0); err != nil {
+				return struct{}{}, classifyExtractError(oops.In(errDomain).Wrapf(err, "failed to update dreaming watermark"))
+			}
+			return struct{}{}, nil
+		}, restate.WithName("stamp-dream-watermark"))
+	}
 	d.bumpDreamAttemptState(attemptState, &nextAttemptState, factsErr, skillsErr, entitiesErr, alignmentErr, ideasErr, entityFactsErr)
 	if nextAttemptState != attemptState {
 		restate.Set(ctx, dreamAttemptStateKey, nextAttemptState)
 	}
-	runErr := errors.Join(factsErr, skillsErr, entitiesErr, alignmentErr, auditErr, ideasErr, edgesErr, entityFactsErr)
+	runErr := errors.Join(factsErr, skillsErr, entitiesErr, alignmentErr, auditErr, ideasErr, edgesErr, entityFactsErr, watermarkErr)
 	if runErr != nil {
 		RecordOperation("consolidate", "error", 0)
 		log.Printf("[coven-dreamer] ERROR: consolidation failed terminally for stack %s: %v", stack, runErr)

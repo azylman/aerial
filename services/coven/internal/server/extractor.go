@@ -9,13 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"log/slog"
 	"net/http"
 	"regexp"
-	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -155,68 +152,6 @@ func HTTPBrainLLMClient(brainLLMURL string, httpClient *http.Client) LLMClientFu
 	return eriwire.HTTPInternalLLMClient(brainLLMURL, httpClient)
 }
 
-// FactExtractionPrompt is the legacy base prompt template instructing the LLM to extract durable facts,
-// reinforced IDs, entity updates, procedural candidates, and proactive preferences when Hindsight is disabled.
-const FactExtractionPrompt = `Analyze the following conversation transcript and extract any key durable atomic facts, user preferences, long-term system configurations, or recurring household routines.
-
-Requirements:
-1. Output ONLY a valid JSON object matching this exact schema:
-{
-  "facts": [
-    {
-      "fact_text": "A single concise sentence stating one atomic proposition clearly"
-    }
-  ],
-  "reinforced_ids": [42],
-  "procedural_candidates": [
-    {
-      "domain": "discord",
-      "loaded_skill": "name-of-loaded-skill-or-empty",
-      "trigger": "A clear description of when this procedural skill should activate",
-      "steps": ["Step 1 description", "Step 2 description"],
-      "avoid": ["Pitfall or failure mode to avoid"]
-    }
-  ],
-  "entity_updates": [
-    {
-      "canonical_name": "Person or place name",
-      "kind": "person|family|doctor|teacher|pet|place|org|agent",
-      "summary": "Brief durable role or context",
-      "aliases": ["Nickname"],
-      "edges": [{"target_name": "Other Entity", "relation": "parent_of", "notes": "Optional context"}],
-      "facts": ["Concise durable fact linked to this entity"]
-    }
-  ],
-  "proactive_preferences": [
-    {
-      "scope": "global",
-      "rule_text": "Concise behavioral or proactive cadence preference",
-      "action": "upsert|deactivate"
-    }
-  ]
-}
-2. Atomicity: Extract only single-proposition atomic facts (one concise sentence and one topic/predicate per fact; never combine distinct topics such as family composition and dietary restrictions into a single compound fact).
-3. 30-Day Durability & Settled-State Test: Extract ONLY facts that will remain true and actionable 30+ days from now without requiring a follow-up event. Extract settled end-states (permanent hardware owned, standing preferences, architectural invariants, recurring schedules), NEVER transient in-flight states or plaintext credentials:
-   - Never extract pending deliveries, shipping/order statuses, or items "awaiting delivery" / "on the way".
-   - Never extract temporary troubleshooting, active debugging sessions, or tasks "currently in progress" / "about to run".
-   - Never extract ephemeral PR numbers, commit SHAs, branch names, coverage/LoC metrics, CI/CD deploy statuses, or Vanadis chunk IDs.
-   - Never extract literal plaintext passwords, passphrases, API keys, secret tokens, private keys, or PIN codes (only record where credentials are stored, such as a secret manager or vault).
-4. Procedural Skills & Friction Guardrails (30-Day Durability Test):
-   Extract reusable procedural workflows ("steps") and tool/retry failure guardrails ("avoid") into "procedural_candidates" ONLY when they pass the same 30-day durability test (Rule 3) AND a working resolution was verified:
-   - Tool or CLI friction (including 1-liner flag/environment workarounds or multi-step domain workflows) occurs AND the turn resolved it with a generalizable procedure or workaround that will remain valid 30+ days from now (never emit tool/CLI friction workarounds into "facts"; short 1-liners accumulate in "procedural_candidates" until 5 repeats trigger a fix alert).
-   - User gives durable procedural corrections or instructions on how to execute a domain workflow or existing skill.
-   - Never extract unresolved dead-ends, ephemeral PR/commit/chunk IDs, or negative tool claims ("tool X is broken") without a verified working alternative; format "avoid" items as an imperative rule plus one clause of why.
-   If a skill was loaded for this turn, set "loaded_skill" to that skill name; otherwise set it to "".
-   If no procedural friction or reusable workflows are present, set "procedural_candidates": [].
-5. Entity & Relationship Updates ("entity_updates"):
-   Extract durable relationship/entity updates (people, family, doctors, teachers, pets, places, orgs, and AI agents) into "entity_updates" with canonical_name, kind, summary, aliases, directed edges, and linked facts. Keep each AI agent as a separate entity with kind "agent" linked to its human operator via "agent_of" / "operates" edges—never merge an AI agent into its human operator's entity or share the human's aliases. For each edge, use a short, atomic snake_case relation label (never compound phrasings like "friend_and_peer") and put extra nuance in "notes". If none apply, set "entity_updates": [].
-6. Proactive Preferences ("proactive_preferences"):
-   Extract behavioral or proactive adjustments (repeated user corrections, noisy alerts, timing/cadence preferences) into "proactive_preferences" with scope (default "global"), rule_text, and action ("upsert" or "deactivate") ONLY when clearly supported by conversation friction or explicit feedback. If none apply, set "proactive_preferences": [].
-7. If retrieved memory facts with [id:N] directly informed the assistant's response or tool calls in this turn, include their integer IDs in "reinforced_ids". If none were used, set "reinforced_ids": [].
-8. If a transcript batch contains no durable facts, procedural candidates, entity updates, or proactive preferences, the response MUST be {"facts": []} — never prose, apologies, or explanations.
-9. Do NOT include prose, explanations, or markdown text formatting outside the JSON object.
-`
-
 var (
 	durableDirectiveRegex    = regexp.MustCompile(`(?i)\b(always|never|strictly|must|invariant|prefers|allergic)\b`)
 	ephemeralTelemetryRegex  = regexp.MustCompile(`(?i)\b(PR\s*#\d+|pull request #\d+|chunk-\d+|build-\d+-[0-9a-f]+|vanadis_chunk|commit\s+[0-9a-f]{7,40}|auto-merge armed|awaiting delivery|currently in progress)\b`)
@@ -314,44 +249,6 @@ func FormatProceduralCandidateEmbeddingText(item ExtractedProceduralItem) string
 	return strings.Join(parts, "\n")
 }
 
-func buildCandidateReconcilePrompt(item ExtractedFactItem, neighbors []store.ScoredFact) string {
-	var b strings.Builder
-	b.WriteString(`You are a memory reconciliation classifier.
-Decide how to reconcile a new candidate fact against existing related facts in memory.
-
-CANDIDATE FACT:
-Fact: `)
-	b.WriteString(item.FactText)
-	b.WriteString(`
-
-EXISTING CANDIDATE NEIGHBORS (id, similarity, text):
-`)
-	for _, n := range neighbors {
-		fmt.Fprintf(&b, "- ID %d (similarity %.2f): %s\n", n.Fact.ID, n.Score, n.Fact.FactText)
-	}
-	b.WriteString(`
-Requirements:
-1. Output ONLY a valid JSON object matching this schema:
-{
-  "facts": [
-    {
-      "action": "ADD|UPDATE|DELETE|NOOP",
-      "supersedes_id": 123,
-      "delete_id": 456,
-      "fact_text": "Fact text"
-    }
-  ]
-}
-2. Actions:
-- "ADD": Candidate is a distinct fact or covers a different topic/predicate from existing neighbors. Does not replace any neighbor.
-- "UPDATE": Candidate modifies or refines the exact same topic/predicate as a neighbor. Set "supersedes_id" to that neighbor's ID. Never merge distinct topics that merely share a subject into a multi-sentence compound fact; use "ADD" instead.
-- "DELETE": Candidate invalidates a neighbor that is no longer true. Set "delete_id" to that neighbor's ID.
-- "NOOP": Candidate is already accurately captured or corroborated by an existing neighbor. Set "supersedes_id" to that neighbor's ID.
-3. Only reference neighbor IDs explicitly listed above.
-4. Output nothing else outside the JSON object.`)
-	return b.String()
-}
-
 func resolveThreadTurnWatermark(ctx context.Context, s store.Store, threadID string, turns []store.Message, agent ...string) (int64, error) {
 	var maxRowID int64
 	for _, t := range turns {
@@ -367,27 +264,6 @@ func resolveThreadTurnWatermark(ctx context.Context, s store.Store, threadID str
 		}
 	}
 	return maxRowID, nil
-}
-
-func reinforceExtractedFactIDs(ctx context.Context, s store.Store, ids []int64) error {
-	seenReinforced := make(map[int64]bool)
-	for _, rid := range ids {
-		if rid <= 0 || seenReinforced[rid] {
-			continue
-		}
-		seenReinforced[rid] = true
-		err := s.ReinforceFact(ctx, rid)
-		if errors.Is(err, store.ErrFactNotFound) {
-			// The LLM named an ID that does not exist (or was merged away): skip it, never stall.
-			slog.InfoContext(ctx, "[Memory] skipping reinforcement of unknown fact", "fact_id", rid)
-			continue
-		}
-		if err != nil {
-			return oops.In(errDomain).With("fact_id", rid).Wrapf(err, "failed to reinforce trajectory fact %d", rid)
-		}
-		RecordFactStored("reinforced")
-	}
-	return nil
 }
 
 func stageSingleProceduralCandidate(ctx context.Context, s store.Store, client store.OllamaClient, threadID string, item ExtractedProceduralItem, pendingExisting []store.ProceduralCandidate, agent ...string) ([]store.ProceduralCandidate, error) {
@@ -528,7 +404,7 @@ func extractLLMKey(agent, threadID string, watermark int64, attempt int) string 
 
 // prepareTurnBatchPrompt builds the extraction prompt for turns. A batch with no
 // extractable text advances the watermark to maxRowID and reports skipped.
-func prepareTurnBatchPrompt(ctx context.Context, s store.Store, threadID string, turns []store.Message, maxRowID int64, agent string, hindsightEnabled ...bool) (string, bool, error) {
+func prepareTurnBatchPrompt(ctx context.Context, s store.Store, threadID string, turns []store.Message, maxRowID int64, agent string) (string, bool, error) {
 	transcript := formatExtractableTurns(turns)
 	if strings.TrimSpace(transcript) == "" {
 		slog.InfoContext(ctx, "[Memory] empty extractable turns, marking watermark", "thread_id", threadID)
@@ -537,8 +413,7 @@ func prepareTurnBatchPrompt(ctx context.Context, s store.Store, threadID string,
 		}
 		return "", true, nil
 	}
-	slim := len(hindsightEnabled) > 0 && hindsightEnabled[0]
-	prompt, err := buildFactExtractionPromptForMode(ctx, s, threadID, transcript, slim, agent)
+	prompt, err := buildFactExtractionPrompt(ctx, s, threadID, transcript, agent)
 	if err != nil {
 		return "", false, err
 	}
@@ -546,7 +421,7 @@ func prepareTurnBatchPrompt(ctx context.Context, s store.Store, threadID string,
 }
 
 // loadExtractBatch reads the thread watermark and the next batch of unextracted turns.
-func loadExtractBatch(ctx context.Context, s store.Store, threadID, agent string, batchSize int, hindsightEnabled ...bool) (extractBatch, error) {
+func loadExtractBatch(ctx context.Context, s store.Store, threadID, agent string, batchSize int) (extractBatch, error) {
 	watermark, _, err := s.GetConversationFactWatermark(ctx, threadID, agent)
 	if err != nil {
 		return extractBatch{}, oops.In(errDomain).Wrapf(err, "failed to get conversation fact watermark")
@@ -568,7 +443,7 @@ func loadExtractBatch(ctx context.Context, s store.Store, threadID, agent string
 	if maxRowID <= watermark || maxRowID <= 0 {
 		return extractBatch{}, nil
 	}
-	prompt, skipped, err := prepareTurnBatchPrompt(ctx, s, threadID, turns, maxRowID, agent, hindsightEnabled...)
+	prompt, skipped, err := prepareTurnBatchPrompt(ctx, s, threadID, turns, maxRowID, agent)
 	if err != nil {
 		return extractBatch{}, err
 	}
@@ -596,14 +471,6 @@ func validateExtractAnswer(resp string) extractAnswer {
 		return extractAnswer{Rejected: err.Error()}
 	}
 	return extractAnswer{Payload: *payload}
-}
-
-// firstFactCandidates caps one answer's fact candidates at five.
-func firstFactCandidates(items []ExtractedFactItem) []ExtractedFactItem {
-	if len(items) > 5 {
-		return items[:5]
-	}
-	return items
 }
 
 func fetchUnextractedTurnsWithRetry(ctx context.Context, s store.Store, threadID, targetAgent string, batchSize int, span trace.Span) ([]store.Message, int, error) {
@@ -801,13 +668,12 @@ func parseFactsJSON(raw string) (*ExtractedFactsPayload, error) {
 	return nil, oops.In(errDomain).Errorf("no json object found in raw output")
 }
 
-// DefaultConsolidationMinSim is the minimum pairwise cosine similarity for fact consolidation cliques.
+// DefaultDreamingMinInterval is the minimum interval between CovenDreamer runs.
 const (
 	DreamingWatermarkThreadID   = "__coven_dreaming__"
 	DefaultDreamingMinInterval  = 20 * time.Hour
 	DefaultConsolidationMinSim  = 0.75
 	DefaultConsolidationMaxSize = 2
-	MaxConsolidationPasses      = 3
 )
 
 type cliqueEdge struct {
@@ -958,337 +824,6 @@ func findCompleteLinkageCliques[T any](items []T, minSim, maxSim float64, minSiz
 	return cliques
 }
 
-// FindConsolidationCliques finds complete-linkage cliques of size [minSize, maxSize]
-// where every pair of facts (u, v) in the clique satisfies minSim <= CosineSimilarity(u.Embedding, v.Embedding) <= maxSim.
-func FindConsolidationCliques(facts []store.ScoredFactWithEmbedding, minSim, maxSim float64, minSize, maxSize int, watermarkFactID ...int64) [][]store.ScoredFactWithEmbedding {
-	return findCompleteLinkageCliques(
-		facts, minSim, maxSim, minSize, maxSize,
-		func(f store.ScoredFactWithEmbedding) int64 { return f.Fact.ID },
-		func(f store.ScoredFactWithEmbedding) []float32 { return f.Embedding },
-		watermarkFactID...,
-	)
-}
-
-func maxFactIDFromSlice(facts []store.ScoredFactWithEmbedding, prevMax int64) int64 {
-	maxID := prevMax
-	for _, f := range facts {
-		if f.Fact.ID > maxID {
-			maxID = f.Fact.ID
-		}
-	}
-	return maxID
-}
-
-func cliqueSignature(clique []store.ScoredFactWithEmbedding) string {
-	ids := make([]int64, len(clique))
-	for i, item := range clique {
-		ids[i] = item.Fact.ID
-	}
-	slices.Sort(ids)
-	var b strings.Builder
-	for i, id := range ids {
-		if i > 0 {
-			b.WriteByte(',')
-		}
-		b.WriteString(strconv.FormatInt(id, 10))
-	}
-	return b.String()
-}
-
-// FactConsolidationPrompt defines the system prompt instructing the LLM to consolidate related facts.
-const FactConsolidationPrompt = `You are a memory consolidation engine.
-Synthesize the provided pair of semantically related facts into 1 concise, canonical, single-topic fact that preserves all specific information, preferences, constraints, and context without redundancy.
-
-Output strictly a JSON object matching this schema:
-{
-  "facts": [
-    {
-      "fact_text": "Consolidated canonical fact text."
-    }
-  ]
-}
-Rules:
-1. If the facts express the same topic/predicate or one updates/refines the other, produce 1 consolidated fact. If the facts already cover distinct, non-redundant sub-topics that should remain separate, return {"facts": []}.
-2. Keep the consolidated fact strictly atomic and concise (one single topic/predicate, one sentence under 280 characters). Never cram multiple distinct topics into a long semicolon or participial run-on sentence; if the facts span distinct sub-topics (e.g. household composition vs. dietary restrictions), return {"facts": []}.
-3. Facts are ordered by ascending ID (higher ID = newer state). When facts contain conflicting numbers, thresholds, versions, ports, or status values, preserve the newer (higher-ID) state and discard the outdated value.
-4. Output nothing else outside the JSON object.`
-
-func buildConsolidationPrompt(clique []store.ScoredFactWithEmbedding) string {
-	var b strings.Builder
-	b.WriteString(FactConsolidationPrompt)
-	b.WriteString("\n\nCLUSTER FACTS TO CONSOLIDATE:\n")
-	for _, item := range clique {
-		fmt.Fprintf(&b, "- (ID: %d) %s\n", item.Fact.ID, item.Fact.FactText)
-	}
-	return b.String()
-}
-
-// ConsolidateFactClusters discovers semantically tight complete-linkage cliques of facts and synthesizes them into canonical facts.
-// Runs up to MaxConsolidationPasses passes until convergence.
-func ConsolidateFactClusters(ctx context.Context, s store.Store, client store.OllamaClient, llmFunc LLMClientFunc) (int, error) {
-	if s == nil || client == nil || llmFunc == nil {
-		return 0, oops.In(errDomain).Errorf("nil s, ollama client, or llmFunc")
-	}
-
-	watermarkFactID, _, err := s.GetConversationFactWatermark(ctx, DreamingWatermarkThreadID)
-	if err != nil {
-		log.Printf("[Memory] Warning: Failed to read dreaming watermark, evaluating all cliques: %v", err)
-		watermarkFactID = 0
-	}
-
-	var totalConsolidated int
-	var anyFailed bool
-	maxFactID := watermarkFactID
-	triedCliques := make(map[string]bool)
-
-	for range MaxConsolidationPasses {
-		allFacts, err := s.GetAllFactsWithEmbeddings(ctx)
-		if err != nil {
-			return totalConsolidated, oops.In(errDomain).Wrapf(err, "failed to get facts with embeddings")
-		}
-		maxFactID = maxFactIDFromSlice(allFacts, maxFactID)
-		if len(allFacts) == 0 {
-			break
-		}
-
-		var cliques [][]store.ScoredFactWithEmbedding
-		for _, c := range FindConsolidationCliques(allFacts, DefaultConsolidationMinSim, 1.0, 2, DefaultConsolidationMaxSize, watermarkFactID) {
-			if sig := cliqueSignature(c); !triedCliques[sig] {
-				triedCliques[sig] = true
-				cliques = append(cliques, c)
-			}
-		}
-		if len(cliques) == 0 {
-			break
-		}
-
-		passCount, batchFailed, err := consolidateCliqueBatch(ctx, s, client, llmFunc, cliques)
-		totalConsolidated += passCount
-		if batchFailed {
-			anyFailed = true
-		}
-		if err != nil {
-			return totalConsolidated, err
-		}
-		if passCount == 0 || batchFailed {
-			break
-		}
-	}
-
-	if !anyFailed {
-		if err := s.UpdateConversationFactWatermark(ctx, DreamingWatermarkThreadID, maxFactID); err != nil {
-			log.Printf("[Memory] Warning: Failed to update dreaming watermark: %v", err)
-		}
-	}
-
-	return totalConsolidated, nil
-}
-
-func extractConsolidatedTexts(items []ExtractedFactItem) []string {
-	var candidates []string
-	for _, c := range items {
-		if text := strings.TrimSpace(c.FactText); text != "" {
-			candidates = append(candidates, text)
-			if len(candidates) == 2 {
-				break
-			}
-		}
-	}
-	return candidates
-}
-
-func storeDB(s store.Store) store.DBTX {
-	if cp, ok := s.(factConnProvider); ok {
-		return cp.DB()
-	}
-	return nil
-}
-
-func savepointBegin(ctx context.Context, db store.DBTX, sp string) bool {
-	if db == nil {
-		return false
-	}
-	_, err := db.ExecContext(ctx, "SAVEPOINT "+sp)
-	return err == nil
-}
-
-func savepointRollback(ctx context.Context, db store.DBTX, sp string) {
-	if db != nil {
-		if _, err := db.ExecContext(context.WithoutCancel(ctx), "ROLLBACK TO SAVEPOINT "+sp); err != nil {
-			slog.DebugContext(ctx, "failed to rollback savepoint", "savepoint", sp, "error", err)
-		}
-	}
-}
-
-func savepointRelease(ctx context.Context, db store.DBTX, sp string) {
-	if db != nil {
-		if _, err := db.ExecContext(context.WithoutCancel(ctx), "RELEASE SAVEPOINT "+sp); err != nil {
-			slog.DebugContext(ctx, "failed to release savepoint", "savepoint", sp, "error", err)
-		}
-	}
-}
-
-type preparedConsolidatedFact struct {
-	text string
-	emb  []float32
-}
-
-// prepareConsolidatedFacts pre-generates embeddings for candidate facts outside withFactWriteTx
-// so network latency to Ollama does not hold the write transaction open.
-func prepareConsolidatedFacts(ctx context.Context, client store.OllamaClient, candidates []string) []preparedConsolidatedFact {
-	var prepared []preparedConsolidatedFact
-	for _, text := range candidates {
-		emb, err := client.GenerateEmbedding(ctx, text, false, 1)
-		if err != nil {
-			log.Printf("[Memory] Warning: Failed to generate embedding for consolidated fact %q: %v", text, err)
-			continue
-		}
-		if len(emb) != store.ExpectedEmbeddingDim {
-			continue
-		}
-		prepared = append(prepared, preparedConsolidatedFact{text: text, emb: emb})
-	}
-	return prepared
-}
-
-// insertAndReinforceConsolidatedFact inserts a prepared consolidated fact under a savepoint and reinforces
-// it up to maxReinforce times. Any insertion or reinforcement failure rolls back to its savepoint to prevent
-// transaction aborts under withFactWriteTx.
-func insertAndReinforceConsolidatedFact(ctx context.Context, s store.Store, item preparedConsolidatedFact, maxReinforce int) (int64, bool) {
-	db := storeDB(s)
-	hasSavepoint := savepointBegin(ctx, db, "coven_ins_fact")
-	newID, err := s.InsertFact(ctx, item.text, item.emb)
-	if err != nil {
-		if hasSavepoint {
-			savepointRollback(ctx, db, "coven_ins_fact")
-		}
-		log.Printf("[Memory] Warning: Failed to insert consolidated fact: %v", err)
-		return 0, false
-	}
-	if hasSavepoint {
-		savepointRelease(ctx, db, "coven_ins_fact")
-	}
-
-	reinforceTimes := min(maxReinforce, 10) - 1
-	for range reinforceTimes {
-		hasSavepoint := savepointBegin(ctx, db, "coven_reinforce_fact")
-		if err := s.ReinforceFact(ctx, newID); err != nil {
-			if hasSavepoint {
-				savepointRollback(ctx, db, "coven_reinforce_fact")
-			}
-			log.Printf("[Memory] Warning: Failed to reinforce consolidated fact %d: %v", newID, err)
-		} else if hasSavepoint {
-			savepointRelease(ctx, db, "coven_reinforce_fact")
-		}
-	}
-	return newID, true
-}
-
-func deleteConsolidatedSources(ctx context.Context, txStore store.Store, clique []store.ScoredFactWithEmbedding) bool {
-	var failed bool
-	db := storeDB(txStore)
-	for _, src := range clique {
-		hasSavepoint := savepointBegin(ctx, db, "coven_del_fact")
-		if err := txStore.DeleteFact(ctx, src.Fact.ID); err != nil {
-			if hasSavepoint {
-				savepointRollback(ctx, db, "coven_del_fact")
-			}
-			log.Printf("[Memory] Warning: Failed to delete consolidated source fact ID %d: %v", src.Fact.ID, err)
-			failed = true
-		} else if hasSavepoint {
-			savepointRelease(ctx, db, "coven_del_fact")
-		}
-	}
-	return failed
-}
-
-func consolidateSingleFactClique(ctx context.Context, s store.Store, client store.OllamaClient, llmFunc LLMClientFunc, clique []store.ScoredFactWithEmbedding) (consolidated bool, cliqueFailed bool, err error) {
-	prompt := buildConsolidationPrompt(clique)
-	// Consolidation runs across all agents, so the agent segment is "all".
-	llmKey := dreamLLMKey("coven:consolidate:all:"+hash16(cliqueSignature(clique)), dreamKeyAttemptFrom(ctx))
-	resp, err := llmFunc(withLLMKey(ctx, llmKey), prompt)
-	if err != nil {
-		if errors.Is(err, eriwire.ErrRateLimited) {
-			return false, true, err
-		}
-		log.Printf("[Memory] Warning: Fact consolidation LLM synthesis failed for cluster: %v", err)
-		return false, true, nil
-	}
-
-	payload, err := parseFactsJSON(resp)
-	if err != nil {
-		log.Printf("[Memory] Warning: Fact consolidation payload parse failed: %v", err)
-		return false, true, nil
-	}
-
-	candidates := extractConsolidatedTexts(payload.Facts)
-	if len(candidates) == 0 || len(candidates) >= len(clique) {
-		return false, false, nil
-	}
-
-	maxReinforce := 1
-	for _, src := range clique {
-		if src.Fact.ReinforceCount > maxReinforce {
-			maxReinforce = src.Fact.ReinforceCount
-		}
-	}
-
-	prepared := prepareConsolidatedFacts(ctx, client, candidates)
-	if len(prepared) == 0 {
-		return false, true, nil
-	}
-
-	txErr := withFactWriteTx(ctx, s, func(wCtx context.Context, txStore store.Store) error {
-		var insertedIDs []int64
-		for _, item := range prepared {
-			if newID, ok := insertAndReinforceConsolidatedFact(wCtx, txStore, item, maxReinforce); ok {
-				insertedIDs = append(insertedIDs, newID)
-			}
-		}
-
-		if len(insertedIDs) == 0 {
-			return oops.In(errDomain).New("no consolidated facts inserted")
-		}
-
-		if failed := deleteConsolidatedSources(wCtx, txStore, clique); failed {
-			cliqueFailed = true
-		}
-		consolidated = true
-		return nil
-	})
-	if txErr != nil {
-		consolidated, cliqueFailed = false, true
-	}
-	return consolidated, cliqueFailed, nil
-}
-
-func consolidateCliqueBatch(ctx context.Context, s store.Store, client store.OllamaClient, llmFunc LLMClientFunc, cliques [][]store.ScoredFactWithEmbedding) (int, bool, error) {
-	log.Printf("[Memory] Consolidating %d candidate fact cluster(s)...", len(cliques))
-	var consolidatedCount int
-	var batchFailed bool
-
-	for _, clique := range cliques {
-		select {
-		case <-ctx.Done():
-			return consolidatedCount, batchFailed, ctx.Err()
-		default:
-		}
-
-		consolidated, cliqueFailed, err := consolidateSingleFactClique(ctx, s, client, llmFunc, clique)
-		if cliqueFailed {
-			batchFailed = true
-		}
-		if consolidated {
-			consolidatedCount++
-		}
-		if err != nil {
-			return consolidatedCount, batchFailed, err
-		}
-	}
-
-	return consolidatedCount, batchFailed, nil
-}
-
 type haroPreferenceRequest struct {
 	Agent    string `json:"agent"`
 	Scope    string `json:"scope"`
@@ -1361,17 +896,6 @@ func upsertAndReconcileEntityGraph(ctx context.Context, s store.Store, ollama st
 		}
 	}
 	return nil
-}
-
-func applyExtractedEntityUpdates(ctx context.Context, s store.Store, ollama store.OllamaClient, llmFunc LLMClientFunc, threadID, agent string, updates []ExtractedEntityUpdate) error {
-	if s == nil || len(updates) == 0 {
-		return nil
-	}
-	graphUpdate := buildEntityGraphUpdate(threadID, agent, updates)
-	if len(graphUpdate.Entities) == 0 {
-		return nil
-	}
-	return upsertAndReconcileEntityGraph(ctx, s, ollama, llmFunc, graphUpdate, agent)
 }
 
 func pushExtractedProactivePreferences(ctx context.Context, httpClient *http.Client, haroURL, agent string, prefs []ExtractedProactivePref) error {

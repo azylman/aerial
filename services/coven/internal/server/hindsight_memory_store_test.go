@@ -595,35 +595,6 @@ func TestMetrics_MemoryStoreSourcePreInitialized(t *testing.T) {
 	assert.True(t, found, "expected coven_hindsight_retain_total series for source=memory_store,status=rate_limited to be pre-initialized")
 }
 
-func TestReconcileDreamFacts_SkippedWhenHindsightEnabled(t *testing.T) {
-	t.Parallel()
-	db := newTestDB(t)
-	s := store.NewSQLStore(db)
-	ollama := &MockOllamaClient{embedding: testEmbedding(1.0)}
-	worker := NewWorker(WorkerConfig{
-		Store:  s,
-		Ollama: ollama,
-		LLMClient: func(_ context.Context, _ string) (string, error) {
-			return `{"facts":[{"action":"ADD","fact_text":"Should not be called"}]}`, nil
-		},
-		Hindsight: config.HindsightConfig{
-			Enabled: true,
-			URL:     "http://hindsight.test:8888",
-			BankID:  "aerial",
-		},
-	})
-	dreamer := NewCovenDreamer(worker)
-	facts := []ExtractedFactItem{{FactText: "Alex likes pour-over coffee every morning"}}
-
-	hEmail := restatetest.NewObjectHarness(t, "aerial")
-	dreamer.reconcileEmailFacts(hEmail.ObjCtx, "aerial", "th-1", "email:th-1", facts)
-	hCal := restatetest.NewObjectHarness(t, "aerial")
-	dreamer.reconcileCalendarFacts(hCal.ObjCtx, "aerial", "ev-1", "calendar:ev-1", facts)
-
-	assert.Zero(t, ollama.calls)
-	assert.Empty(t, toolFactRows(t, db))
-}
-
 func TestServer_HandleFacts_HindsightCutover(t *testing.T) {
 	t.Parallel()
 	stub := &stubHindsightClient{

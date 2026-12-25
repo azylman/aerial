@@ -1090,7 +1090,8 @@ func TestCovenDreamer_ConsolidatePass_ProceduralSkills(t *testing.T) {
 		CustomSkillsDir: customSkills,
 	})
 
-	require.NoError(t, dreamOnce(w), "dreamOnce()")
+	_, err := NewCovenDreamer(w).runConsolidateSkills(t.Context())
+	require.NoError(t, err, "runConsolidateSkills()")
 
 	assert.Len(t, pub.changes, 1, "publisher changes")
 	assert.Equal(t, []string{"1:consolidated:55"}, procStatusRows(t, s.DB()), "candidate rows")

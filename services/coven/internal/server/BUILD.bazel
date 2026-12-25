@@ -125,7 +125,6 @@ go_test(
         "@com_github_jackc_pgx_v5//pgconn:go_default_library",
         "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",
         "@com_github_nats_io_nats_go//:go_default_library",
-        "@com_github_pgvector_pgvector_go//:go_default_library",
         "@com_github_prometheus_client_golang//prometheus:go_default_library",
         "@com_github_restatedev_sdk_go//:go_default_library",
         "@com_github_stretchr_testify//assert:go_default_library",

@@ -3,14 +3,12 @@ package server
 import (
 	"context"
 	"errors"
-	"fmt"
 	"hash/fnv"
 	"log"
 	"log/slog"
 	"sort"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/samber/oops"
@@ -29,26 +27,13 @@ type MemorySearchArgs struct {
 const (
 	queryEmbedTimeout         = 8 * time.Second
 	queryEmbedMaxRetries      = 2
-	matchMemoryCandLimit      = 15
-	matchMemoryLimit          = 5
-	matchMemoryMinScore       = 0.55
-	matchMemoryMinRunes       = 20
-	matchMemoryMinTokens      = 3
 	hindsightDirectDocPrefix  = "memory_store:direct:"
 	hindsightReadTimeout      = 15 * time.Second
-	hindsightPreTurnTimeout   = 2 * time.Second
 	hindsightMetricsTimeout   = 500 * time.Millisecond
 	hindsightMetricsCacheTTL  = 30 * time.Second
 	hindsightDefaultListLimit = 100
 	hindsightMaxListLimit     = 1000
 )
-
-func shouldRetrievePreTurnMemory(text string) bool {
-	if utf8.RuneCountInString(text) < matchMemoryMinRunes {
-		return false
-	}
-	return len(store.ExtractQueryLexemes(text)) >= matchMemoryMinTokens
-}
 
 // MemorySearchOutput defines the output structure for memory_search.
 type MemorySearchOutput struct {
@@ -96,10 +81,8 @@ type MemoryExplainOutput struct {
 
 // MatchEntitiesOutput defines the response payload for POST /entities/match.
 type MatchEntitiesOutput struct {
-	Entities      []store.MatchedEntity `json:"entities"`
-	Context       string                `json:"context"`
-	MemoryContext string                `json:"memory_context,omitempty"`
-	MemoryCount   int                   `json:"memory_count,omitempty"`
+	Entities []store.MatchedEntity `json:"entities"`
+	Context  string                `json:"context"`
 	// MatchedAliases maps lowercase matched alias -> entity canonical_name (omitted when empty).
 	MatchedAliases map[string]string `json:"matched_aliases,omitempty"`
 }
@@ -266,17 +249,6 @@ func (h *ToolHandler) embedQueryWithFallback(ctx context.Context, text, caller s
 		return nil
 	}
 	return vec
-}
-
-func formatRetrievedMemoryLines(scored []store.ScoredFact) string {
-	if len(scored) == 0 {
-		return ""
-	}
-	lines := make([]string, 0, len(scored))
-	for _, s := range scored {
-		lines = append(lines, fmt.Sprintf("- [id:%d] %s", s.Fact.ID, s.Fact.FactText))
-	}
-	return strings.Join(lines, "\n")
 }
 
 // MemorySearch executes semantic search with cosine similarity, saturating IDF-BM25 sparse boost, and MMR diversity re-ranking.
@@ -882,34 +854,10 @@ func (h *ToolHandler) explainHindsightObservation(ctx context.Context, cfg confi
 	}, nil
 }
 
-// MatchEntities matches entities in inbound text and formats a compact relationship context block.
-// When memoryQueryText is non-nil, pre-turn memory gating, eager query embedding, and durable fact
-// retrieval use its trimmed value instead of text (so callers can keep author names out of the
-// memory gate while still matching entities against them); nil falls back to text.
-// When includeMemory is true and the memory query passes shouldRetrievePreTurnMemory, it eagerly
-// generates one query embedding to rank matched entity facts and retrieve durable facts clearing
-// matchMemoryMinScore for pre-turn memory injection; shorter/low-signal turns skip durable fact
-// retrieval and embed trimmed text lazily only if an entity matches and the memory query is
-// non-empty (preserving author-signal fact ranking). When includeMemory is false, it stays
-// entity-only with zero Ollama calls.
-func (h *ToolHandler) MatchEntities(ctx context.Context, text string, includeMemory bool, excludeEntities []string, memoryQueryText *string) (MatchEntitiesOutput, error) {
-	trimmed := strings.TrimSpace(text)
-	memoryQuery := trimmed
-	if memoryQueryText != nil {
-		memoryQuery = strings.TrimSpace(*memoryQueryText)
-	}
-	retrieveMemory := includeMemory && shouldRetrievePreTurnMemory(memoryQuery)
-	var emb []float32
-	var embedFn func(context.Context) []float32
-	if retrieveMemory {
-		emb = h.embedQueryWithFallback(ctx, memoryQuery, "entities_match")
-		embedFn = func(context.Context) []float32 { return emb }
-	} else if includeMemory && memoryQuery != "" {
-		embedFn = func(embedCtx context.Context) []float32 {
-			return h.embedQueryWithFallback(embedCtx, trimmed, "entities_match")
-		}
-	}
-	entities, matchedAliases, err := h.store.MatchEntitiesWithAliases(ctx, text, excludeEntities, embedFn)
+// MatchEntities matches entities in inbound text and formats a compact relationship context block
+// with matched_aliases. It performs entity-only matching with zero embedding or fact-search calls.
+func (h *ToolHandler) MatchEntities(ctx context.Context, text string, excludeEntities []string) (MatchEntitiesOutput, error) {
+	entities, matchedAliases, err := h.store.MatchEntitiesWithAliases(ctx, text, excludeEntities, nil)
 	if err != nil {
 		return MatchEntitiesOutput{Entities: []store.MatchedEntity{}}, oops.In(errDomain).Wrapf(err, "failed to match entities")
 	}
@@ -923,37 +871,7 @@ func (h *ToolHandler) MatchEntities(ctx context.Context, text string, includeMem
 	if len(matchedAliases) > 0 {
 		out.MatchedAliases = matchedAliases
 	}
-	if retrieveMemory {
-		out.MemoryContext, out.MemoryCount = h.retrievePreTurnMemory(ctx, emb, memoryQuery)
-	}
 	return out, nil
-}
-
-func (h *ToolHandler) retrievePreTurnMemory(ctx context.Context, emb []float32, memoryQuery string) (string, int) {
-	hsCfg := h.hindsightConfigSnapshot()
-	if hsCfg.Enabled {
-		items, memErr := h.recallHindsightObservationsRaw(ctx, hsCfg, memoryQuery, hindsightPreTurnTimeout)
-		if memErr != nil {
-			slog.WarnContext(ctx, "[Memory] Hindsight recall failed during entity match; continuing without retrieved memory", "error", memErr)
-			return "", 0
-		}
-		facts := h.mapHindsightRecallItems(items, matchMemoryLimit, hsCfg.MinScore)
-		if len(facts) == 0 {
-			return "", 0
-		}
-		lines := make([]string, 0, len(facts))
-		for _, f := range facts {
-			lines = append(lines, fmt.Sprintf("- [id:%d] %s", f.ID, f.FactText))
-		}
-		return strings.Join(lines, "\n"), len(facts)
-	}
-	candidates, memErr := h.store.SearchCandidateFacts(ctx, emb, memoryQuery, matchMemoryCandLimit, matchMemoryMinScore)
-	if memErr != nil {
-		slog.WarnContext(ctx, "[Memory] Fact retrieval failed during entity match; continuing without retrieved memory", "error", memErr)
-		return "", 0
-	}
-	scored := MMRSelect(candidates, 0.85, matchMemoryLimit)
-	return formatRetrievedMemoryLines(scored), len(scored)
 }
 
 // MemoryEntities queries the relational entity graph by optional name/alias/summary substring or kind.

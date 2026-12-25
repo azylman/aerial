@@ -71,6 +71,7 @@ type ObjectHarness struct {
 	clearedAll       bool
 	sends            []SentCall
 	ran              bool
+	runNames         []string
 	lastRunErr       error
 	isTerminal       bool
 	hasRetryCap      bool
@@ -180,15 +181,24 @@ func bindStateMocks(mc *mocks.MockContext, h *ObjectHarness) {
 	}).Return().Maybe()
 }
 
+func (h *ObjectHarness) recordRunOpts(runOpts []restate.RunOption) {
+	for _, opt := range runOpts {
+		optType := fmt.Sprintf("%T", opt)
+		if strings.Contains(optType, "withMaxRetryAttempts") {
+			h.hasRetryCap = true
+		}
+		if optType == "restate.withName" {
+			name := strings.TrimSuffix(strings.TrimPrefix(fmt.Sprint(opt), "{"), "}")
+			h.runNames = append(h.runNames, name)
+		}
+	}
+}
+
 func bindRunMocks(mc *mocks.MockContext, h *ObjectHarness) {
 	runHandler := func(fn func(restate.RunContext) (any, error), output any, runOpts ...restate.RunOption) restate.TerminalError {
 		h.mu.Lock()
 		h.ran = true
-		for _, opt := range runOpts {
-			if strings.Contains(fmt.Sprintf("%T", opt), "withMaxRetryAttempts") {
-				h.hasRetryCap = true
-			}
-		}
+		h.recordRunOpts(runOpts)
 		override := h.runErrOverride
 		h.mu.Unlock()
 
@@ -324,6 +334,15 @@ func (h *ObjectHarness) Ran() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.ran
+}
+
+// RunNames returns a copy of all named Run step names recorded via restate.WithName.
+func (h *ObjectHarness) RunNames() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]string, len(h.runNames))
+	copy(out, h.runNames)
+	return out
 }
 
 // IsTerminal reports whether the most recent Run error was classified terminal.

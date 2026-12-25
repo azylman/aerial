@@ -204,25 +204,19 @@ type extractGuardsCase struct {
 
 func extractGuardsCases() []extractGuardsCase {
 	const bad = `not json at all`
-	const fresh = "User keeps the espresso grinder on setting twelve"
-	const factsOnly = `{"facts":[{"fact_text":"` + fresh + `"}]}`
-	const reinforceOnly = `{"facts":[],"reinforced_ids":[1]}`
-	const procOnly = `{"facts":[],"procedural_candidates":[{"trigger":"When the espresso machine shows a descale warning","steps":["Run the descale cycle"]}]}`
+	const procOnly = `{"proactive_preferences":[],"procedural_candidates":[{"trigger":"When the espresso machine shows a descale warning","steps":["Run the descale cycle"]}]}`
 	return []extractGuardsCase{
 		{name: "empty thread id returns nil without running step", key: ""},
 		{name: "nil worker returns error inside run step", key: "aerial/th-err", nilWorker: true, wantErrSub: "coven worker is nil", wantTerminal: true, wantStepErr: true},
 		{name: "closed database is retryable, not terminal", key: "aerial/th-fail", closeDB: true, wantStepErr: true},
 		{name: "missing table SQLSTATE 42P01 is retryable", key: "aerial/th-fail", sabotage: sabotageWatermarks, wantTerminal: false, wantStepErr: true},
-		{name: "missing facts table makes reinforce step retryable", key: "aerial/th-apply", sabotage: sabotageFacts, llmResp: reinforceOnly, wantTerminal: false, wantStepErr: false},
-		{name: "missing facts table makes plan step retryable", key: "aerial/th-apply", sabotage: sabotageFacts, llmResp: factsOnly, wantTerminal: false, wantStepErr: false},
-		{name: "check violation on insert fails the write step terminally", key: "aerial/th-apply", sabotage: `ALTER TABLE facts ADD CONSTRAINT sabotage CHECK (false) NOT VALID`, llmResp: factsOnly, wantErrSub: "error inserting fact", wantTerminal: true, wantStepErr: true},
 		{name: "check violation on procedural insert fails the stage step terminally", key: "aerial/th-apply", sabotage: `ALTER TABLE procedural_candidates ADD CONSTRAINT sabotage CHECK (false) NOT VALID`, llmResp: procOnly, wantErrSub: "failed to insert procedural candidate", wantTerminal: true, wantStepErr: true},
 		{name: "check violation on watermark write fails the advance step terminally", key: "aerial/th-apply", sabotage: `ALTER TABLE extraction_watermarks ADD CONSTRAINT sabotage CHECK (false) NOT VALID`, wantErrSub: "failed to update conversation fact watermark", wantTerminal: true, wantStepErr: true},
 		{name: "check violation on skip write fails the skip step terminally", key: "aerial/th-apply", sabotage: `ALTER TABLE extraction_watermarks ADD CONSTRAINT sabotage CHECK (false) NOT VALID`, llmResp: bad, initialState: extractAttemptState{Watermark: 0, Attempt: 2}, wantErrSub: "failed to skip rejected extraction batch", wantTerminal: true, wantStepErr: true},
 	}
 }
 
-// extractBatchCase tests batch extraction, ordinals, and reinforcement in CovenThread.Extract.
+// extractBatchCase tests batch extraction, ordinals, and slimmed applyBatch in CovenThread.Extract.
 type extractBatchCase struct {
 	name          string
 	key           string
@@ -235,15 +229,12 @@ type extractBatchCase struct {
 	wantAgent     string
 	wantThread    string
 	wantWatermark int64
-	wantFacts     []extractFactRow
 	wantProcRows  int
 }
 
 func extractBatchCases() []extractBatchCase {
 	const bad = `not json at all`
-	const seeded = "User prefers oat milk in every latte"
-	const fresh = "User keeps the espresso grinder on setting twelve"
-	const full = `{"facts":[{"fact_text":"` + fresh + `"},{"action":"DELETE","fact_text":"User dropped an old latte habit"},{"fact_text":"short"}],` +
+	const full = `{"facts":[{"fact_text":"Legacy fact must be ignored by slimmed applyBatch"}],` +
 		`"reinforced_ids":[1,1,0,99],"procedural_candidates":[{"trigger":"When the espresso machine shows a descale warning","steps":["Run the descale cycle"]}]}`
 	turn := []testTurn{adminTurn("th-apply", 1, "hi", "hello")}
 	return []extractBatchCase{
@@ -253,7 +244,7 @@ func extractBatchCases() []extractBatchCase {
 		{name: "persisted attempt ordinal resumes at the last attempt", key: "aerial/th-bad", seedTurns: []testTurn{adminTurn("th-bad", 1, "hi", "hello")}, llmResp: bad, initialState: extractAttemptState{Watermark: 0, Attempt: 2}, wantLLMKeys: []string{"coven:extract:aerial:th-bad:0:a2"}, wantAgent: "aerial", wantThread: "th-bad", wantWatermark: 1},
 		{name: "valid answer on a retry key applies and clears the ordinal", key: "aerial/th-retry", seedTurns: []testTurn{adminTurn("th-retry", 1, "hi", "hello")}, initialState: extractAttemptState{Watermark: 0, Attempt: 1}, wantLLMKeys: []string{"coven:extract:aerial:th-retry:0:a1"}, wantAgent: "aerial", wantThread: "th-retry", wantWatermark: 1},
 		{name: "ordinal for an older batch is ignored", key: "aerial/th-stale", seedTurns: []testTurn{adminTurn("th-stale", 1, "hi", "hello")}, initialState: extractAttemptState{Watermark: 99, Attempt: 2}, wantLLMKeys: []string{"coven:extract:aerial:th-stale:0"}, wantAgent: "aerial", wantThread: "th-stale", wantWatermark: 1},
-		{name: "valid answer applies each reinforcement, fact and procedural candidate as its own step", key: "aerial/th-apply", seedTurns: turn, seedFact: true, llmResp: full, wantLLMKeys: []string{"coven:extract:aerial:th-apply:0"}, wantFacts: []extractFactRow{{1, seeded, 2}, {2, fresh, 1}}, wantProcRows: 1, wantAgent: "aerial", wantThread: "th-apply", wantWatermark: 1},
+		{name: "valid answer stages procedural candidate and ignores legacy facts and reinforcements", key: "aerial/th-apply", seedTurns: turn, seedFact: true, llmResp: full, wantLLMKeys: []string{"coven:extract:aerial:th-apply:0"}, wantProcRows: 1, wantAgent: "aerial", wantThread: "th-apply", wantWatermark: 1},
 	}
 }
 
@@ -366,8 +357,8 @@ func TestCovenThread_Extract_BatchAndRetryOrdinals(t *testing.T) {
 			if tc.wantWatermark > 0 {
 				require.Equal(t, tc.wantWatermark, readExtractWatermark(t, db, tc.wantAgent, tc.wantThread))
 			}
-			if len(tc.wantFacts) > 0 || tc.wantProcRows > 0 {
-				require.Equal(t, tc.wantFacts, readExtractFacts(t, db))
+			if tc.wantProcRows > 0 {
+				require.Equal(t, []string{"User prefers oat milk in every latte:1"}, factRows(t, db))
 				require.Equal(t, []string{strconv.Itoa(tc.wantProcRows)}, queryStrings(t, db, `SELECT count(*)::text FROM procedural_candidates`))
 			}
 		})
@@ -612,30 +603,67 @@ func TestCovenDreamer_Dream_RateLimitAdvancesKeys(t *testing.T) {
 	})
 	dreamer := NewCovenDreamer(worker)
 
-	// Cycle 1: 429 on both phases advances per-phase rate-limit ordinals without failing Dream.
+	// Cycle 1: 429 on skills phase advances SkillsRLAttempt without failing Dream.
 	h1 := restatetest.NewObjectHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
-	require.NoError(t, dreamer.Dream(h1.ObjCtx, DreamRequest{}))
-	require.Len(t, llmKeys, 2)
-	require.True(t, strings.HasPrefix(llmKeys[0], "coven:consolidate:all:"))
+	require.NoError(t, dreamer.Dream(h1.ObjCtx, DreamRequest{Version: currentDreamVersion}))
+	require.Len(t, llmKeys, 1)
+	require.True(t, strings.HasPrefix(llmKeys[0], "coven:skill:all:"))
 	require.False(t, strings.HasSuffix(llmKeys[0], ":a2"))
-	require.True(t, strings.HasPrefix(llmKeys[1], "coven:skill:all:"))
-	require.False(t, strings.HasSuffix(llmKeys[1], ":a2"))
 
-	wantState := dreamAttemptState{FactsRLAttempt: 1, SkillsRLAttempt: 1}
+	wantState := dreamAttemptState{SkillsRLAttempt: 1}
 	gotStateVal, ok := h1.State(dreamAttemptStateKey)
 	require.True(t, ok)
 	require.Equal(t, wantState, gotStateVal)
 
-	// Cycle 2 (20h later): both phases use :a2 keys so Restate's 24h cache never replays the 429.
+	// Cycle 2 (20h later): skills phase uses :a2 key so Restate's 24h cache never replays the 429.
 	failRL.Store(false)
 	h2 := restatetest.NewObjectHarness(t, "aerial",
 		restatetest.WithKeepTerminalOnly(),
 		restatetest.WithInitialState(dreamAttemptStateKey, wantState),
 	)
-	require.NoError(t, dreamer.Dream(h2.ObjCtx, DreamRequest{}))
-	require.Len(t, llmKeys, 4)
-	require.Equal(t, llmKeys[0]+":a2", llmKeys[2])
-	require.Equal(t, llmKeys[1]+":a2", llmKeys[3])
+	require.NoError(t, dreamer.Dream(h2.ObjCtx, DreamRequest{Version: currentDreamVersion}))
+	require.Len(t, llmKeys, 2)
+	require.Equal(t, llmKeys[0]+":a2", llmKeys[1])
+}
+
+func TestCovenDreamer_Dream_V5SkipsConsolidateFactsAndStampsWatermark(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	sqlStore := store.NewSQLStore(newTestDB(t))
+
+	dreamer := NewCovenDreamer(NewWorker(WorkerConfig{
+		Store:  sqlStore,
+		Ollama: &MockOllamaClient{embedding: testEmbeddingAt(1, 1)},
+		LLMClient: func(_ context.Context, _ string) (string, error) {
+			return `{"facts":[]}`, nil
+		},
+	}))
+
+	// In-flight v4 replay runs the consolidate-facts no-op step and does NOT stamp DreamingWatermarkThreadID.
+	hV4 := restatetest.NewObjectHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
+	require.NoError(t, dreamer.Dream(hV4.ObjCtx, DreamRequest{Version: 4}))
+	assert.Contains(t, hV4.RunNames(), "consolidate-facts")
+	assert.NotContains(t, hV4.RunNames(), "stamp-dream-watermark")
+	_, lastRunV4, err := sqlStore.GetConversationFactWatermark(ctx, DreamingWatermarkThreadID)
+	require.NoError(t, err)
+	assert.Nil(t, lastRunV4)
+
+	// v5 skips consolidate-facts and explicitly stamps DreamingWatermarkThreadID so Arm never freezes lastRunAt.
+	hV5 := restatetest.NewObjectHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
+	require.NoError(t, dreamer.Dream(hV5.ObjCtx, DreamRequest{Version: currentDreamVersion}))
+	assert.NotContains(t, hV5.RunNames(), "consolidate-facts")
+	assert.Contains(t, hV5.RunNames(), "stamp-dream-watermark")
+	_, lastRunV5, err := sqlStore.GetConversationFactWatermark(ctx, DreamingWatermarkThreadID)
+	require.NoError(t, err)
+	require.NotNil(t, lastRunV5)
+	assert.False(t, lastRunV5.IsZero())
+
+	// In-flight v0-v4 ingestion replay emits no-op plan-<source>-fact steps with zero fact writes.
+	hReplay := restatetest.NewObjectHarness(t, "aerial", restatetest.WithKeepTerminalOnly())
+	dreamer.replayLegacyFactPlanSteps(hReplay.ObjCtx, "email", []ExtractedFactItem{{FactText: "Legacy email fact"}})
+	dreamer.replayLegacyFactPlanSteps(hReplay.ObjCtx, "calendar", []ExtractedFactItem{{FactText: "Legacy calendar fact"}})
+	assert.Equal(t, []string{"plan-email-fact", "plan-calendar-fact"}, hReplay.RunNames())
+	assert.Empty(t, factRows(t, sqlStore.DB()))
 }
 
 func TestCovenDreamer_Dream_V3ConsolidatesEntityEdges(t *testing.T) {

@@ -349,6 +349,10 @@ func (s *Server) handleEntitiesGraph(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleEntitiesMatch returns matched entities, relationship context, and matched_aliases only.
+// Pre-turn memory recall is owned exclusively by eri's Hindsight live recall; all deployments
+// must configure hindsight.live_recall: true alongside hindsight.url and hindsight.bank_id
+// (verified for aerial, miorine, and suletta configs).
 func (s *Server) handleEntitiesMatch(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
@@ -366,8 +370,6 @@ func (s *Server) handleEntitiesMatch(w http.ResponseWriter, r *http.Request) {
 
 	var req struct {
 		Text            string   `json:"text"`
-		MemoryQueryText *string  `json:"memory_query_text,omitempty"`
-		IncludeMemory   bool     `json:"include_memory"`
 		ExcludeEntities []string `json:"exclude_entities,omitempty"`
 	}
 	if r.Body == nil || json.NewDecoder(r.Body).Decode(&req) != nil {
@@ -379,7 +381,7 @@ func (s *Server) handleEntitiesMatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, err := s.handler.MatchEntities(r.Context(), req.Text, req.IncludeMemory, req.ExcludeEntities, req.MemoryQueryText)
+	res, err := s.handler.MatchEntities(r.Context(), req.Text, req.ExcludeEntities)
 	if err != nil {
 		log.Printf("[coven] error matching entities: %v", err)
 		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusInternalServerError)

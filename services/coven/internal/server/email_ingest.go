@@ -402,7 +402,7 @@ func fetchAndExtractEmailThread(
 	}, nil
 }
 
-func (d *CovenDreamer) runEmailIngestion(ctx restate.ObjectContext, stack string, attempt int) (bool, error) {
+func (d *CovenDreamer) runEmailIngestion(ctx restate.ObjectContext, stack string, attempt, dreamVersion int) (bool, error) {
 	if d == nil || d.worker == nil {
 		return false, nil
 	}
@@ -454,7 +454,9 @@ func (d *CovenDreamer) runEmailIngestion(ctx restate.ObjectContext, stack string
 		}
 
 		sourceThreadID := "email:" + cand.ThreadID
-		d.reconcileEmailFacts(ctx, stack, cand.ThreadID, sourceThreadID, extractRes.Facts)
+		if dreamVersion < 5 {
+			d.replayLegacyFactPlanSteps(ctx, "email", extractRes.Facts)
+		}
 		d.upsertEmailEntities(ctx, stack, cand, sourceThreadID, extractRes.EntityUpdates, extractRes.Matched)
 
 		ingested[cand.ThreadID] = emailIngestedEntry{
@@ -467,39 +469,20 @@ func (d *CovenDreamer) runEmailIngestion(ctx restate.ObjectContext, stack string
 	return false, nil
 }
 
-func (d *CovenDreamer) reconcileDreamFacts(ctx restate.ObjectContext, stack, sourceKind, itemID, sourceThreadID string, facts []ExtractedFactItem) {
+// replayLegacyFactPlanSteps preserves journal compatibility for in-flight v0-v4 CovenDreamer
+// invocations that recorded plan-<source>-fact steps when Hindsight returned Admit=false.
+// It performs zero LLM, Ollama, or database work.
+func (d *CovenDreamer) replayLegacyFactPlanSteps(ctx restate.ObjectContext, sourceKind string, facts []ExtractedFactItem) {
 	if d.worker.store == nil || d.worker.ollama == nil {
 		return
 	}
 	planSpan := "coven.dreamer.plan_" + sourceKind + "_fact"
 	planStep := "plan-" + sourceKind + "-fact"
-	writeSpan := "coven.dreamer.write_" + sourceKind + "_fact"
-	writeStep := "write-" + sourceKind + "-fact"
-	for _, fact := range facts {
-		plan, planErr := restatekit.RunInSpan(ctx, planSpan, func(stepCtx context.Context, _ restate.RunContext) (reconcilePlan, error) {
-			if d.worker.reloadHindsightConfig().Enabled {
-				return reconcilePlan{Admit: false}, nil
-			}
-			return planCandidateReconcile(stepCtx, d.worker.store, d.worker.ollama, d.worker.llmClient, fact, stack)
+	for range facts {
+		_, _ = restatekit.RunInSpan(ctx, planSpan, func(context.Context, restate.RunContext) (reconcilePlan, error) {
+			return reconcilePlan{Admit: false}, nil
 		}, restate.WithName(planStep))
-		if planErr != nil {
-			slog.Warn("[coven-dreamer] "+planStep+" failed; continuing", "item_id", itemID, "error", planErr)
-			continue
-		}
-		if !plan.Admit {
-			continue
-		}
-		_, writeErr := restatekit.RunInSpan(ctx, writeSpan, func(stepCtx context.Context, _ restate.RunContext) (struct{}, error) {
-			return struct{}{}, writeCandidateReconcile(stepCtx, d.worker.store, fact, plan, stack, sourceThreadID)
-		}, restate.WithName(writeStep))
-		if writeErr != nil {
-			slog.Warn("[coven-dreamer] "+writeStep+" failed; continuing", "item_id", itemID, "error", writeErr)
-		}
 	}
-}
-
-func (d *CovenDreamer) reconcileEmailFacts(ctx restate.ObjectContext, stack, threadID, sourceThreadID string, facts []ExtractedFactItem) {
-	d.reconcileDreamFacts(ctx, stack, "email", threadID, sourceThreadID, facts)
 }
 
 func (d *CovenDreamer) upsertEmailEntities(ctx restate.ObjectContext, stack string, cand EmailCandidate, sourceThreadID string, updates []ExtractedEntityUpdate, matched []store.MatchedEntity) {
