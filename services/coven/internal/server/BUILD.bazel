@@ -20,6 +20,7 @@ go_library(
         "extract_job.go",
         "extractor.go",
         "github.go",
+        "hindsight_aliases.go",
         "hindsight_backfill.go",
         "hindsight_client.go",
         "hindsight_workers.go",

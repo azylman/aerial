@@ -397,6 +397,47 @@ func TestDispatchHindsightMemoryStoreRetain_DynamicAliasesAndEnrichment(t *testi
 	assert.Equal(t, []HindsightEntityInput{{Text: "Acme Corp", Type: "ORG"}}, got.Items[0].Entities)
 }
 
+type blockingAliasStore struct {
+	store.Store
+}
+
+func (blockingAliasStore) ListEntityAliases(ctx context.Context) (map[string]string, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+func (blockingAliasStore) MatchEntityRefs(ctx context.Context, _ string) ([]store.Entity, map[string]string, error) {
+	<-ctx.Done()
+	return nil, nil, ctx.Err()
+}
+
+func TestDispatchHindsightMemoryStoreRetain_SlowEnrichmentDoesNotExhaustSendTimeout(t *testing.T) {
+	t.Parallel()
+	var received atomic.Bool
+	mockRestate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		received.Store(true)
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"invocationId":"inv-ok"}`))
+	}))
+	defer mockRestate.Close()
+
+	worker := NewWorker(WorkerConfig{
+		Store:             blockingAliasStore{},
+		Stack:             "aerial",
+		RestateIngressURL: mockRestate.URL,
+		HTTPClient:        mockRestate.Client(),
+		Hindsight: config.HindsightConfig{
+			Enabled:         true,
+			URL:             "http://hindsight.test:8888",
+			BankID:          "shared-personal",
+			DefaultUserName: "Owner",
+			AssistantName:   "Atlas",
+		},
+	})
+	dispatchHindsightMemoryStoreRetainWithTimeouts(t.Context(), worker, 99, "inserted", "Still delivered", "aerial", "", 25*time.Millisecond, 2*time.Second)
+	assert.True(t, received.Load())
+}
+
 func TestNewHindsightMemoryStoreHook_AsyncDispatch(t *testing.T) {
 	t.Parallel()
 	entered := make(chan struct{}, 1)

@@ -600,10 +600,11 @@ func (b *HindsightBackfill) stepDiscord(ctx restate.ObjectContext, objKey, stack
 		if fetchErr != nil {
 			return hindsightBackfillDiscordResult{}, classifyExtractError(oops.In(errDomain).Wrapf(fetchErr, "failed to load hindsight backfill discord messages"))
 		}
+		overrides := hindsightAliasOverrides(hCfg)
 		hCfg = loadDynamicHindsightConfig(stepCtx, b.worker.store, hCfg)
 		batches, lastRowID, turnsCount, truncated := buildHindsightDiscordBatches(hCfg, stack, msgs, state.MaxThreadsPerBatch)
 		for i := range batches {
-			batches[i].Items = enrichHindsightRetainItems(stepCtx, b.worker.store, batches[i].Items)
+			batches[i].Items = enrichHindsightRetainItems(stepCtx, b.worker.store, overrides, batches[i].Items)
 		}
 		return hindsightBackfillDiscordResult{
 			Batches:         batches,
@@ -705,6 +706,7 @@ func (b *HindsightBackfill) dispatchEmailBatch(
 			if b.worker != nil {
 				st = b.worker.store
 			}
+			overrides := hindsightAliasOverrides(hCfg)
 			dynCfg := loadDynamicHindsightConfig(stepCtx, st, hCfg)
 			out, err := fetchHindsightEmailRetainWithErr(stepCtx, b.worker.emailClient, emailCfg, dynCfg, cand)
 			if err != nil {
@@ -715,7 +717,7 @@ func (b *HindsightBackfill) dispatchEmailBatch(
 				return out, nil
 			}
 			if !out.Skipped && len(out.RetainReq.Items) > 0 {
-				out.RetainReq.Items = enrichHindsightRetainItems(stepCtx, st, out.RetainReq.Items)
+				out.RetainReq.Items = enrichHindsightRetainItems(stepCtx, st, overrides, out.RetainReq.Items)
 			}
 			return out, nil
 		}, restate.WithName("hindsight-backfill-fetch-email"))

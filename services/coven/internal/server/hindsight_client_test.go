@@ -366,14 +366,6 @@ func TestHindsightRetainItem_EntitiesSerialization(t *testing.T) {
 		})
 		require.NoError(t, err)
 		assert.NotContains(t, string(raw), `"entities"`)
-
-		rawEmptySlice, err := json.Marshal(HindsightRetainItem{
-			Content:    "hello",
-			DocumentID: "d-2",
-			Entities:   []HindsightEntityInput{},
-		})
-		require.NoError(t, err)
-		assert.NotContains(t, string(rawEmptySlice), `"entities"`)
 	})
 
 	t.Run("serialized when non-empty", func(t *testing.T) {

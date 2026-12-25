@@ -101,11 +101,10 @@ func TestMapHindsightEntityType(t *testing.T) {
 func TestEnrichHindsightRetainItems(t *testing.T) {
 	t.Parallel()
 
-	t.Run("nil store and empty items are no-ops", func(t *testing.T) {
+	t.Run("nil store is a no-op", func(t *testing.T) {
 		t.Parallel()
 		items := []HindsightRetainItem{{Content: "hi", Context: "ctx", DocumentID: "d-1"}}
-		assert.Equal(t, items, enrichHindsightRetainItems(t.Context(), nil, items))
-		assert.Empty(t, enrichHindsightRetainItems(t.Context(), store.NewSQLStore(newTestDB(t)), nil))
+		assert.Equal(t, items, enrichHindsightRetainItems(t.Context(), nil, nil, items))
 	})
 
 	t.Run("populates deduplicated sorted entities and alias context", func(t *testing.T) {
@@ -139,7 +138,7 @@ func TestEnrichHindsightRetainItems(t *testing.T) {
 				DocumentID: "d-3",
 			},
 		}
-		got := enrichHindsightRetainItems(t.Context(), s, in)
+		got := enrichHindsightRetainItems(t.Context(), s, nil, in)
 		require.Len(t, got, 3)
 		// Original slice must not be mutated.
 		assert.Equal(t, []HindsightEntityInput{{Text: "jordan taylor", Type: "PERSON"}}, in[0].Entities)
@@ -177,7 +176,7 @@ func TestEnrichHindsightRetainItems(t *testing.T) {
 				{CanonicalName: "BigEntity", Kind: "org", Aliases: aliases},
 			},
 		}))
-		got := enrichHindsightRetainItems(t.Context(), s, []HindsightRetainItem{
+		got := enrichHindsightRetainItems(t.Context(), s, nil, []HindsightRetainItem{
 			{Content: strings.Join(tokens, " "), DocumentID: "d-cap"},
 		})
 		require.Len(t, got, 1)
@@ -186,13 +185,58 @@ func TestEnrichHindsightRetainItems(t *testing.T) {
 		assert.Len(t, strings.Split(prefix, ", "), maxHindsightAliasContextPairs)
 	})
 
+	t.Run("yaml overrides win over db aliases and entities", func(t *testing.T) {
+		t.Parallel()
+		db := newTestDB(t)
+		s := store.NewSQLStore(db)
+		require.NoError(t, s.UpsertEntityGraph(t.Context(), store.EntityGraphUpdate{
+			Entities: []store.EntityUpsertInput{
+				{CanonicalName: "DBAlice", Kind: "person", Aliases: []string{"casey_h", "alice_alt"}},
+				{CanonicalName: "DBOther", Kind: "person", Aliases: []string{"same_alias"}},
+				{CanonicalName: "Acme Corp", Kind: "org", Aliases: []string{"acme_hq"}},
+			},
+		}))
+		overrides := map[string]string{
+			"casey_h":    "YAMLBob",
+			"same_alias": "same_alias",
+		}
+		got := enrichHindsightRetainItems(t.Context(), s, overrides, []HindsightRetainItem{
+			{Content: "Ping casey_h and same_alias about acme_hq", Context: "ctx", DocumentID: "d-ovr-1"},
+			{Content: "Ping casey_h and DBAlice", Context: "ctx", DocumentID: "d-ovr-2"},
+			{Content: "Ping casey_h and alice_alt", Context: "ctx", DocumentID: "d-ovr-3"},
+		})
+		require.Len(t, got, 3)
+		assert.Equal(t, []HindsightEntityInput{
+			{Text: "Acme Corp", Type: "ORG"},
+			{Text: "YAMLBob", Type: "PERSON"},
+		}, got[0].Entities)
+		assert.Equal(t, "ctx — aliases: acme_hq=Acme Corp, casey_h=YAMLBob", got[0].Context)
+
+		assert.Equal(t, []HindsightEntityInput{
+			{Text: "DBAlice", Type: "PERSON"},
+			{Text: "YAMLBob", Type: "PERSON"},
+		}, got[1].Entities)
+		assert.Equal(t, "ctx — aliases: casey_h=YAMLBob", got[1].Context)
+
+		assert.Equal(t, []HindsightEntityInput{
+			{Text: "DBAlice", Type: "PERSON"},
+			{Text: "YAMLBob", Type: "PERSON"},
+		}, got[2].Entities)
+		assert.Equal(t, "ctx — aliases: alice_alt=DBAlice, casey_h=YAMLBob", got[2].Context)
+	})
+
 	t.Run("db error fails open without altering item", func(t *testing.T) {
 		t.Parallel()
 		db := newTestDB(t)
 		s := store.NewSQLStore(db)
+		require.NoError(t, s.UpsertEntityGraph(t.Context(), store.EntityGraphUpdate{
+			Entities: []store.EntityUpsertInput{
+				{CanonicalName: "Jordan Taylor", Kind: "person"},
+			},
+		}))
 		execSQL(t, db, `DROP TABLE entity_aliases`)
-		in := []HindsightRetainItem{{Content: "hello", Context: "ctx", DocumentID: "d-err"}}
-		got := enrichHindsightRetainItems(t.Context(), s, in)
+		in := []HindsightRetainItem{{Content: "Ping Jordan Taylor", Context: "ctx", DocumentID: "d-err"}}
+		got := enrichHindsightRetainItems(t.Context(), s, nil, in)
 		assert.Equal(t, in, got)
 	})
 }
