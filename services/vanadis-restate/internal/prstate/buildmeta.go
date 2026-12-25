@@ -723,7 +723,9 @@ func ResolveWorkflowRunImages(ctx context.Context, gh GitHubEffector, repo strin
 		return nil, prwire.BuildMetadata{}, nil, oops.In(errDomain).Errorf("workflow run webhook lacks its attempt")
 	case r.RunAttempt > ev.Attempt:
 		return nil, prwire.BuildMetadata{}, nil, ErrStaleWorkflowEvent
-	case r.RunAttempt != ev.Attempt || r.HeadSHA != ev.HeadSHA:
+	case r.RunAttempt < ev.Attempt:
+		return nil, prwire.BuildMetadata{}, nil, oops.In(errDomain).Wrapf(ErrWorkflowRunPending, "workflow run API lags behind webhook (attempt %d/%d)", r.RunAttempt, ev.Attempt)
+	case r.HeadSHA != ev.HeadSHA:
 		return nil, prwire.BuildMetadata{}, nil, oops.In(errDomain).Errorf("workflow run API disagrees with webhook (attempt %d/%d)", r.RunAttempt, ev.Attempt)
 	case r.Status != statusCompleted:
 		return nil, prwire.BuildMetadata{}, nil, oops.In(errDomain).Wrapf(ErrWorkflowRunPending, "workflow run has not succeeded (%s/%s)", r.Status, r.Conclusion)

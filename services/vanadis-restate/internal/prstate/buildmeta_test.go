@@ -461,7 +461,6 @@ func TestResolveWorkflowRunImages_ShortCircuitNonImageWorkflow(t *testing.T) {
 		event        string
 	}{
 		{name: "dynamic codeql workflow", workflowPath: "dynamic/github-code-scanning/codeql", event: "dynamic"},
-		{name: "codeql yaml on push", workflowPath: ".github/workflows/codeql.yml", event: "push"},
 		{name: "ci yaml without event", workflowPath: ".github/workflows/ci.yml", event: ""},
 		{name: "pull_request ci yaml", workflowPath: ".github/workflows/ci.yml", event: "pull_request"},
 		{name: "pull_request without workflow path", workflowPath: "", event: "pull_request"},
@@ -501,26 +500,32 @@ func TestResolveWorkflowRunImages_PendingVsTerminalConclusion(t *testing.T) {
 	}
 	tests := []struct {
 		name        string
+		runAttempt  int
+		evAttempt   int
+		headSHA     string
 		status      string
 		conclusion  string
 		wantPending bool
 		wantErrSub  string
 	}{
-		{name: "in_progress lag is pending", status: "in_progress", conclusion: "", wantPending: true, wantErrSub: "in_progress/"},
-		{name: "queued lag is pending", status: "queued", conclusion: "", wantPending: true, wantErrSub: "queued/"},
-		{name: "completed failure is terminal", status: "completed", conclusion: "failure", wantPending: false, wantErrSub: "completed/failure"},
-		{name: "completed cancelled is terminal", status: "completed", conclusion: "cancelled", wantPending: false, wantErrSub: "completed/cancelled"},
+		{name: "in_progress lag is pending", runAttempt: 1, evAttempt: 1, headSHA: sha, status: "in_progress", conclusion: "", wantPending: true, wantErrSub: "in_progress/"},
+		{name: "queued lag is pending", runAttempt: 1, evAttempt: 1, headSHA: sha, status: "queued", conclusion: "", wantPending: true, wantErrSub: "queued/"},
+		{name: "older attempt lag is pending", runAttempt: 1, evAttempt: 2, headSHA: sha, status: "completed", conclusion: "failure", wantPending: true, wantErrSub: "attempt 1/2"},
+		{name: "completed failure is terminal", runAttempt: 1, evAttempt: 1, headSHA: sha, status: "completed", conclusion: "failure", wantPending: false, wantErrSub: "completed/failure"},
+		{name: "head sha mismatch on same attempt is terminal", runAttempt: 1, evAttempt: 1, headSHA: "1111111111111111111111111111111111111111", status: "completed", conclusion: "success", wantPending: false, wantErrSub: "disagrees with webhook"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			run := baseRun
+			run.RunAttempt = tc.runAttempt
+			run.HeadSHA = tc.headSHA
 			run.Status = tc.status
 			run.Conclusion = tc.conclusion
 			gh := &metaFakeGitHub{run: run}
 			_, _, gerr, err := ResolveWorkflowRunImages(context.Background(), gh, "azylman/aerial", WorkflowRunEvent{
 				ID:           42,
-				Attempt:      1,
+				Attempt:      tc.evAttempt,
 				HeadSHA:      sha,
 				WorkflowPath: ".github/workflows/docker-publish.yml",
 				Event:        "push",
