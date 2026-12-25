@@ -228,7 +228,8 @@ ENV BAZELISK_HOME=/opt/bazel-cache
 RUN --mount=type=bind,from=repo,source=.bazelversion,target=/tmp/.bazelversion \
     BAZEL_VERSION="$(tr -d '[:space:]' < /tmp/.bazelversion)" && \
     BAZELISK_HOME=/opt/bazel-cache USE_BAZEL_VERSION="${BAZEL_VERSION}" /usr/local/bin/bazelisk version && \
-    chmod -R a+rX /opt/bazel-cache
+    chown -R 1000:1000 /opt/bazel-cache && \
+    chmod -R go+rX /opt/bazel-cache
 
 # Pre-extract Bazel's embedded JDK and A-server.jar as UID/GID 1000:1000 and symlink bazel-real
 # so both eri-restate-* and github-runner can use startup --output_user_root=/opt/bazel-install.
