@@ -11,7 +11,7 @@ spec:
     !/config/crd/
   interval: 24h
   ref:
-    tag: v1.7.0
+    tag: v1.7.1
   url: https://github.com/kubernetes-sigs/gateway-api.git
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
@@ -154,7 +154,7 @@ spec:
         kind: HelmRepository
         name: stakater
         namespace: flux-system
-      version: 2.2.19
+      version: 2.2.21
   install:
     remediation:
       retries: 3
