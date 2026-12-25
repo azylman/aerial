@@ -1,5 +1,5 @@
 name: Set up Hermetic Monorepo Toolchain
-description: Hydrates hermetic Go, Bazel, Postgres 19, and CI CLI binaries from the pre-baked runner image on ubuntu-latest runners; 0ms no-op on self-hosted ARC runners.
+description: Hydrates hermetic Go, Bazel, Postgres 19, and CI CLI binaries from the pre-baked runner image on ubuntu-latest runners; redirects BAZELISK_HOME if a self-hosted runner lacks the requested Bazel version.
 runs:
   using: composite
   steps:
@@ -11,6 +11,32 @@ runs:
         set -euo pipefail
 
         if [ "$RUNNER_ENV" = "self-hosted" ]; then
+          CACHE_HOME="${BAZELISK_HOME:-/opt/bazel-cache}"
+          BAZEL_VERSION="${USE_BAZEL_VERSION:-}"
+          if [ -z "$BAZEL_VERSION" ] && [ -f .bazelversion ]; then
+            BAZEL_VERSION="$(tr -d '[:space:]' < .bazelversion)"
+          fi
+          if [ -n "$BAZEL_VERSION" ] && { [ ! -w "$CACHE_HOME" ] || { [ -d "$CACHE_HOME/downloads" ] && [ ! -w "$CACHE_HOME/downloads" ]; }; }; then
+            case "$(uname -m)" in
+              x86_64) BAZEL_ARCH="x86_64" ;;
+              aarch64|arm64) BAZEL_ARCH="arm64" ;;
+              *) BAZEL_ARCH="" ;;
+            esac
+            META="${CACHE_HOME}/downloads/metadata/bazelbuild/bazel-${BAZEL_VERSION}-linux-${BAZEL_ARCH}"
+            HAS_CACHED=false
+            if [ -n "$BAZEL_ARCH" ] && [ -r "$META" ]; then
+              SHA="$(tr -d '[:space:]' < "$META")"
+              if [ -n "$SHA" ] && [ -x "${CACHE_HOME}/downloads/sha256/${SHA}/bin/bazel" ]; then
+                HAS_CACHED=true
+              fi
+            fi
+            if [ "$HAS_CACHED" = "false" ]; then
+              FALLBACK_HOME="${RUNNER_TEMP:-/tmp}/bazelisk-cache"
+              mkdir -p "$FALLBACK_HOME"
+              echo "Bazel ${BAZEL_VERSION} is not pre-cached in read-only ${CACHE_HOME}; redirecting BAZELISK_HOME to ${FALLBACK_HOME}"
+              echo "BAZELISK_HOME=${FALLBACK_HOME}" >> "$GITHUB_ENV"
+            fi
+          fi
           exit 0
         fi
 
