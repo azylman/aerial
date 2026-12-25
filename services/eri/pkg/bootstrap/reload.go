@@ -100,6 +100,7 @@ type ReloadOption func(*reloadConfigOptions)
 type reloadConfigOptions struct {
 	dgSession             *discordgo.Session
 	reloadSupplier        func(candidate *config.Config) error
+	beforeSync            func() bool
 	syncAssets            func(cfg *config.Config) error
 	dirtyPools            []DirtyMarker
 	onReload              func(source string)
@@ -166,6 +167,16 @@ func WithProvisionerFactory(ctx context.Context, initial *env.Provisioner, facto
 			}
 			return nil
 		}
+	}
+}
+
+// WithBeforeSync runs fn before syncing assets on each reload. Returning
+// changed=true forces dirtyPools to be marked dirty once even when the daemon
+// configuration fingerprint did not change (e.g. rotated secret files outside
+// credential_sources).
+func WithBeforeSync(fn func() (changed bool)) ReloadOption {
+	return func(o *reloadConfigOptions) {
+		o.beforeSync = fn
 	}
 }
 
@@ -328,6 +339,9 @@ func executeConfigReload(source string, cfg *config.Config, options *reloadConfi
 	metrics.ConfigReloadsTotal.WithLabelValues(source, "success").Inc()
 	config.RegisterConfigTokens(cfg)
 
+	if options.beforeSync != nil && options.beforeSync() {
+		options.forceDirtyOnce = true
+	}
 	if options.syncAssets != nil {
 		if err := options.syncAssets(cfg); err != nil {
 			log.Printf("[%s] Warning: env sync error on reload: %v", source, err)

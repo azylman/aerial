@@ -475,3 +475,51 @@ func TestComputeDaemonReloadFingerprint_CredentialFileTransitions(t *testing.T) 
 	fpV2 := computeDaemonReloadFingerprint(cfg)
 	assert.NotEqual(t, fpV1, fpV2, "token rotation must change fingerprint")
 }
+
+func TestWithBeforeSync_ForcesDirtyOnlyWhenChanged(t *testing.T) {
+	t.Parallel()
+
+	tmp := t.TempDir()
+	cfg := config.NewFromData(&config.ConfigData{
+		Model:         "claude-sonnet-4-6",
+		Engine:        "claude",
+		GeminiHomeDir: filepath.Join(tmp, "home"),
+		DataDir:       filepath.Join(tmp, "data"),
+		CredentialSources: config.CredentialSources{
+			OAuth: config.CredentialSource{Disabled: true},
+			Codex: config.CredentialSource{Disabled: true},
+			Muse:  config.CredentialSource{Disabled: true},
+		},
+	})
+	pool := &fakeDirtyPool{}
+	var calls []string
+	var shouldChange bool
+
+	reload := CreateReloadConfigFunc(cfg,
+		WithBeforeSync(func() bool {
+			calls = append(calls, "before")
+			return shouldChange
+		}),
+		WithDirtyPools(pool),
+		withSupplier(func(candidate *config.Config) error {
+			next := *cfg.Current()
+			candidate.Update(&next)
+			return nil
+		}),
+	)
+
+	reload("unchanged")
+	assert.Equal(t, []string{"before"}, calls)
+	assert.False(t, pool.dirty.Load())
+
+	shouldChange = true
+	reload("rotated")
+	assert.Equal(t, []string{"before", "before"}, calls)
+	assert.True(t, pool.dirty.Load())
+
+	pool.dirty.Store(false)
+	shouldChange = false
+	reload("steady")
+	assert.Equal(t, []string{"before", "before", "before"}, calls)
+	assert.False(t, pool.dirty.Load())
+}
