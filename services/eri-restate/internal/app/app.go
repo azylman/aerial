@@ -532,17 +532,52 @@ var claudeOAuthTokenPath = defaultClaudeOAuthTokenPath
 // readClaudeOAuthToken returns the trimmed credential from tokenPath when the
 // file exists and is non-empty, falling back to getenv("CLAUDE_CODE_OAUTH_TOKEN").
 func readClaudeOAuthToken(tokenPath string, getenv func(string) string) string {
-	if p := strings.TrimSpace(tokenPath); p != "" {
-		if data, err := os.ReadFile(p); err == nil {
-			if tok := strings.TrimSpace(string(data)); tok != "" {
-				return tok
-			}
+	if data, err := os.ReadFile(tokenPath); err == nil {
+		if tok := strings.TrimSpace(string(data)); tok != "" {
+			return tok
 		}
 	}
 	if getenv != nil {
 		return strings.TrimSpace(getenv("CLAUDE_CODE_OAUTH_TOKEN"))
 	}
 	return ""
+}
+
+// resolveClaudeBaseEnv replaces any inherited CLAUDE_CODE_OAUTH_TOKEN in baseEnv
+// with the live credential read from tokenPath (falling back to getenv). Full
+// credentials JSON is never passed through the env var because claude CLI sends
+// it literally as a Bearer header instead of reading .credentials.json.
+func resolveClaudeBaseEnv(baseEnv []string, tokenPath string, getenv func(string) string) []string {
+	tok := readClaudeOAuthToken(tokenPath, getenv)
+	out := make([]string, 0, len(baseEnv)+1)
+	for _, entry := range baseEnv {
+		if k, _, ok := strings.Cut(entry, "="); ok && strings.EqualFold(strings.TrimSpace(k), "CLAUDE_CODE_OAUTH_TOKEN") {
+			continue
+		}
+		out = append(out, entry)
+	}
+	if tok != "" && !runner.IsClaudeCredentialsJSON(tok) {
+		out = append(out, "CLAUDE_CODE_OAUTH_TOKEN="+tok)
+	}
+	return out
+}
+
+// newClaudeAuthRefresh returns a reload pre-sync hook that re-reads the live
+// Claude OAuth credential, pushes it into the active cached provisioner before
+// Sync runs, and reports whether the credential value changed since initialization
+// or the prior reload.
+func newClaudeAuthRefresh(activeProv *atomic.Pointer[env.Provisioner], tokenPath string, getenv func(string) string, initialToken string) func() bool {
+	var tracker credentialRevisionTracker
+	var lastRev atomic.Uint64
+	lastRev.Store(tracker.revision(initialToken))
+	return func() bool {
+		tok := readClaudeOAuthToken(tokenPath, getenv)
+		if p := activeProv.Load(); p != nil {
+			p.WithClaudeAuthJSON(tok)
+		}
+		rev := tracker.revision(tok)
+		return lastRev.Swap(rev) != rev
+	}
 }
 
 func isClaudeUsageForbiddenErr(err error) bool {
@@ -649,9 +684,10 @@ func newTrackedProvisionerFactory(activeProv *atomic.Pointer[env.Provisioner], m
 	}
 }
 
-func initProvisionerAndClaudeSync(ctx context.Context, appCfg *config.Config, mcpRoutes *env.MCPProxyRoutes, eriURL string) (*env.Provisioner, *atomic.Pointer[env.Provisioner], func(), func()) {
+func initProvisionerAndClaudeSync(ctx context.Context, appCfg *config.Config, mcpRoutes *env.MCPProxyRoutes, eriURL string) (*env.Provisioner, *atomic.Pointer[env.Provisioner], string, func(), func()) {
 	var activeProv atomic.Pointer[env.Provisioner]
-	provisioner, pErr := newConfiguredProvisioner(appCfg, mcpRoutes, eriURL)
+	initialClaudeToken := readClaudeOAuthToken(claudeOAuthTokenPath, os.Getenv)
+	provisioner, pErr := newConfiguredProvisionerWithToken(appCfg, mcpRoutes, eriURL, initialClaudeToken)
 	if pErr != nil {
 		log.Printf("[eri-restate] Warning: initial env provisioner setup failed (will retry on reload): %v", pErr)
 	} else if provisioner != nil {
@@ -662,7 +698,7 @@ func initProvisionerAndClaudeSync(ctx context.Context, appCfg *config.Config, mc
 	}
 	syncClaudeCreds := newClaudeCredentialsSyncFunc(&activeProv)
 	stopClaudeCredsSync := startClaudeCredentialsSync(ctx, syncClaudeCreds, claudeCredentialsSyncInterval)
-	return provisioner, &activeProv, syncClaudeCreds, stopClaudeCredsSync
+	return provisioner, &activeProv, initialClaudeToken, syncClaudeCreds, stopClaudeCredsSync
 }
 
 func startClaudeCredentialsSync(ctx context.Context, syncFn func(), interval time.Duration) func() {
@@ -896,6 +932,7 @@ func initializeAgentPools(appCfg *config.Config, cur *config.ConfigData, cfg Con
 			AgyBin:              src.AgyBin,
 			Cwd:                 src.DataDir,
 			Env:                 poolEnv,
+			ResolveBaseEnv:      func(baseEnv []string) []string { return resolveClaudeBaseEnv(baseEnv, claudeOAuthTokenPath, os.Getenv) },
 			Timezone:            src.Timezone,
 			TranscriptRescuer:   sessionMgr.ExtractResponseSinceContext,
 			TerminalTurnRescuer: sessionMgr.ExtractDefaultTerminalTurnResponse,
@@ -1153,7 +1190,7 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 		eriURL = "http://eri.aerial"
 	}
 
-	provisioner, activeProv, syncClaudeCreds, stopClaudeCredsSync := initProvisionerAndClaudeSync(ctx, appCfg, mcpRoutes, eriURL)
+	provisioner, activeProv, initialClaudeToken, syncClaudeCreds, stopClaudeCredsSync := initProvisionerAndClaudeSync(ctx, appCfg, mcpRoutes, eriURL)
 	defer stopClaudeCredsSync()
 
 	sessionMgr := session.New(appCfg.GeminiHomeDir(), appCfg.DataDir())
@@ -1233,6 +1270,7 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 	reloadTrigger := bootstrap.NewReloadTrigger(ctx, bootstrap.CreateReloadConfigFunc(appCfg,
 		bootstrap.WithDiscordSession(dgSession),
 		bootstrap.WithProvisionerFactory(ctx, provisioner, newTrackedProvisionerFactory(activeProv, mcpRoutes, eriURL)),
+		bootstrap.WithBeforeSync(newClaudeAuthRefresh(activeProv, claudeOAuthTokenPath, os.Getenv, initialClaudeToken)),
 		bootstrap.WithDirtyPools(poolReloadAdapter{appCfg: appCfg, ephemeral: pools.ephemeralPool, syncUsageFn: syncUsage}, workerPool)))
 	stopGitSyncWatch := startGitSyncWatch(ctx, reloadTrigger, cur.CredentialSources)
 	defer stopGitSyncWatch()
@@ -1263,11 +1301,15 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 }
 
 func newConfiguredProvisioner(appCfg *config.Config, mcpRoutes *env.MCPProxyRoutes, eriURL string) (*env.Provisioner, error) {
+	return newConfiguredProvisionerWithToken(appCfg, mcpRoutes, eriURL, readClaudeOAuthToken(claudeOAuthTokenPath, os.Getenv))
+}
+
+func newConfiguredProvisionerWithToken(appCfg *config.Config, mcpRoutes *env.MCPProxyRoutes, eriURL, claudeToken string) (*env.Provisioner, error) {
 	p, err := env.NewFromConfig(appCfg)
 	if err != nil || p == nil {
 		return nil, err
 	}
-	p.WithMCPProxy(mcpRoutes).WithApprovalsURL(eriURL).WithClaudeAuthJSON(readClaudeOAuthToken(claudeOAuthTokenPath, os.Getenv))
+	p.WithMCPProxy(mcpRoutes).WithApprovalsURL(eriURL).WithClaudeAuthJSON(claudeToken)
 	return p, nil
 }
 

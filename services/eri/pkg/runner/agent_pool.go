@@ -72,6 +72,10 @@ type PoolConfig struct {
 	// on daemons spawned by this pool.
 	ToolProfile        string
 	ToolProfileAllowed string
+	// ResolveBaseEnv optionally derives the base environment slice immediately
+	// before spawning a daemon so live-rotated secrets (such as
+	// CLAUDE_CODE_OAUTH_TOKEN) take effect without restarting the process.
+	ResolveBaseEnv func(baseEnv []string) []string
 }
 
 // CloneConfig returns a copy of this pool's configuration with cloned slice fields so derived

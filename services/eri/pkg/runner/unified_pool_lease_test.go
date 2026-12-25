@@ -740,6 +740,28 @@ func TestUnifiedProcessPool_BuildDaemonConfig(t *testing.T) {
 	}
 }
 
+func TestUnifiedProcessPool_ResolveBaseEnv(t *testing.T) {
+	t.Parallel()
+	homeDir := t.TempDir()
+	token := "first-token"
+	got := verifyDaemonSpawnForSession(t, PoolConfig{
+		Engine:        "claude",
+		GeminiHomeDir: homeDir,
+		Env:           []string{"PATH=/usr/bin", "CLAUDE_CODE_OAUTH_TOKEN=stale-token"},
+		ResolveBaseEnv: func(baseEnv []string) []string {
+			out := make([]string, 0, len(baseEnv)+1)
+			for _, e := range baseEnv {
+				if !strings.HasPrefix(e, "CLAUDE_CODE_OAUTH_TOKEN=") {
+					out = append(out, e)
+				}
+			}
+			return append(out, "CLAUDE_CODE_OAUTH_TOKEN="+token)
+		},
+	}, "target-resolve-env", "")
+	assert.Contains(t, got.Env, "CLAUDE_CODE_OAUTH_TOKEN=first-token")
+	assert.NotContains(t, got.Env, "CLAUDE_CODE_OAUTH_TOKEN=stale-token")
+}
+
 func TestUnifiedProcessPool_UpdateEngine(t *testing.T) {
 	t.Parallel()
 	var nilPool *UnifiedProcessPool

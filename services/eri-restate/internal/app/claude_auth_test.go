@@ -3,7 +3,6 @@ package app
 import (
 	"bytes"
 	"context"
-	"errors"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -17,9 +16,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/services/eri/pkg/bootstrap"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/env"
 	"github.com/azylman/aerial/services/eri/pkg/metrics"
+	"github.com/azylman/aerial/services/eri/pkg/runner"
 )
 
 func TestClaudeCredentialsSyncAndPrePollHook(t *testing.T) {
@@ -83,7 +84,6 @@ func TestReadClaudeOAuthToken(t *testing.T) {
 		{name: "whitespace file falls back to env", tokenPath: emptyFile, envVal: "  env-token  ", want: "env-token"},
 		{name: "missing file falls back to env", tokenPath: missingFile, envVal: "env-token", want: "env-token"},
 		{name: "missing file and empty env returns empty", tokenPath: missingFile, envVal: "", want: ""},
-		{name: "blank path falls back to env", tokenPath: "  ", envVal: "env-token", want: "env-token"},
 	}
 
 	for _, tc := range tests {
@@ -114,7 +114,7 @@ func TestClaudeUsagePollRunner_LiveFileReload(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	runner := newClaudeUsagePollRunner(
+	pollRunner := newClaudeUsagePollRunner(
 		credsPath,
 		tokenFile,
 		func(string) string { return "" },
@@ -125,19 +125,19 @@ func TestClaudeUsagePollRunner_LiveFileReload(t *testing.T) {
 	)
 
 	// No token yet (neither file nor env).
-	_, err := runner(t.Context())
+	_, err := pollRunner(t.Context())
 	require.ErrorContains(t, err, "claude oauth token is unavailable")
 
 	// Mount first token on disk without recreating the runner.
 	require.NoError(t, os.WriteFile(tokenFile, []byte("sk-ant-oat01-first\n"), 0o600))
-	out, err := runner(t.Context())
+	out, err := pollRunner(t.Context())
 	require.NoError(t, err)
 	assert.Contains(t, string(out), "five_hour")
 	assert.Equal(t, "Bearer sk-ant-oat01-first", <-seenAuth)
 
 	// Rotate token on disk (simulating kubelet /local/auth/..data update).
 	require.NoError(t, os.WriteFile(tokenFile, []byte("sk-ant-oat01-rotated\n"), 0o600))
-	_, err = runner(t.Context())
+	_, err = pollRunner(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, "Bearer sk-ant-oat01-rotated", <-seenAuth)
 }
@@ -148,52 +148,226 @@ func TestClaudeUsagePollRunner_GracefulHTTP403(t *testing.T) {
 	log.SetOutput(&logBuf)
 	t.Cleanup(func() { log.SetOutput(origOut) })
 
-	var mode atomic.Int32 // 0=403, 1=200, 2=500
-	runner := newClaudeUsagePollRunner(
+	var status atomic.Int32
+	status.Store(http.StatusForbidden)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		code := int(status.Load())
+		w.WriteHeader(code)
+		if code == http.StatusOK {
+			_, _ = w.Write([]byte(`{"five_hour":{"utilization":5.0}}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	pollRunner := newClaudeUsagePollRunner(
 		filepath.Join(t.TempDir(), ".credentials.json"),
 		filepath.Join(t.TempDir(), "missing"),
 		func(string) string { return "sk-ant-oat01-setup" },
 		nil,
-		func(_, _ string) metrics.UsageRunnerFunc {
-			return func(context.Context) ([]byte, error) {
-				switch mode.Load() {
-				case 0:
-					return nil, errors.New("claude usage endpoint returned HTTP 403")
-				case 1:
-					return []byte(`{"five_hour":{"utilization":5.0}}`), nil
-				default:
-					return nil, errors.New("claude usage endpoint returned HTTP 500")
-				}
-			}
+		func(credsFilePath, envToken string) metrics.UsageRunnerFunc {
+			return metrics.NewClaudeUsageRunner(srv.Client(), srv.URL, credsFilePath, envToken)
 		},
 	)
 
 	// Repeated 403s return (nil, nil) and emit only one log line.
-	out, err := runner(t.Context())
+	out, err := pollRunner(t.Context())
 	require.NoError(t, err)
 	assert.Nil(t, out)
-	out, err = runner(t.Context())
+	out, err = pollRunner(t.Context())
 	require.NoError(t, err)
 	assert.Nil(t, out)
 	assert.Equal(t, 1, strings.Count(logBuf.String(), "HTTP 403"))
 
 	// A subsequent 200 succeeds and resets 403 suppression.
-	mode.Store(1)
-	out, err = runner(t.Context())
+	status.Store(http.StatusOK)
+	out, err = pollRunner(t.Context())
 	require.NoError(t, err)
 	assert.Contains(t, string(out), "five_hour")
 
 	// Next 403 after a success logs once again.
-	mode.Store(0)
-	out, err = runner(t.Context())
+	status.Store(http.StatusForbidden)
+	out, err = pollRunner(t.Context())
 	require.NoError(t, err)
 	assert.Nil(t, out)
 	assert.Equal(t, 2, strings.Count(logBuf.String(), "HTTP 403"))
 
 	// Non-403 errors still propagate normally.
-	mode.Store(2)
-	_, err = runner(t.Context())
+	status.Store(http.StatusInternalServerError)
+	_, err = pollRunner(t.Context())
 	require.ErrorContains(t, err, "HTTP 500")
+}
+
+func TestResolveClaudeBaseEnv(t *testing.T) {
+	t.Parallel()
+	tmp := t.TempDir()
+	rawFile := filepath.Join(tmp, "raw-token")
+	require.NoError(t, os.WriteFile(rawFile, []byte("sk-ant-oat01-file-raw\n"), 0o600))
+	jsonFile := filepath.Join(tmp, "json-token")
+	require.NoError(t, os.WriteFile(jsonFile, []byte(`{"claudeAiOauth":{"accessToken":"sk-ant-oat01-json"}}`), 0o600))
+	missingFile := filepath.Join(tmp, "missing-token")
+
+	tests := []struct {
+		name      string
+		baseEnv   []string
+		tokenPath string
+		envVal    string
+		wantHas   []string
+		wantLack  []string
+	}{
+		{
+			name:      "file raw token replaces stale inherited env token",
+			baseEnv:   []string{"PATH=/usr/bin", "CLAUDE_CODE_OAUTH_TOKEN=stale-raw"},
+			tokenPath: rawFile,
+			envVal:    "stale-raw",
+			wantHas:   []string{"PATH=/usr/bin", "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-file-raw"},
+			wantLack:  []string{"CLAUDE_CODE_OAUTH_TOKEN=stale-raw"},
+		},
+		{
+			name:      "missing file falls back to raw env token",
+			baseEnv:   []string{"PATH=/usr/bin", "CLAUDE_CODE_OAUTH_TOKEN=env-raw"},
+			tokenPath: missingFile,
+			envVal:    "env-raw",
+			wantHas:   []string{"PATH=/usr/bin", "CLAUDE_CODE_OAUTH_TOKEN=env-raw"},
+		},
+		{
+			name:      "file credentials json strips stale inherited raw token",
+			baseEnv:   []string{"PATH=/usr/bin", "CLAUDE_CODE_OAUTH_TOKEN=stale-raw"},
+			tokenPath: jsonFile,
+			envVal:    "stale-raw",
+			wantHas:   []string{"PATH=/usr/bin"},
+			wantLack:  []string{"CLAUDE_CODE_OAUTH_TOKEN="},
+		},
+		{
+			name:      "missing file and empty env leaves token unset",
+			baseEnv:   []string{"PATH=/usr/bin"},
+			tokenPath: missingFile,
+			envVal:    "",
+			wantHas:   []string{"PATH=/usr/bin"},
+			wantLack:  []string{"CLAUDE_CODE_OAUTH_TOKEN="},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := resolveClaudeBaseEnv(tc.baseEnv, tc.tokenPath, func(k string) string {
+				if k == "CLAUDE_CODE_OAUTH_TOKEN" {
+					return tc.envVal
+				}
+				return ""
+			})
+			for _, want := range tc.wantHas {
+				assert.Contains(t, got, want)
+			}
+			for _, lack := range tc.wantLack {
+				for _, entry := range got {
+					assert.False(t, strings.HasPrefix(entry, lack), "unexpected env entry %q", entry)
+				}
+			}
+		})
+	}
+}
+
+type claudeDirtyPool struct {
+	dirty atomic.Bool
+}
+
+func (p *claudeDirtyPool) MarkDirty() { p.dirty.Store(true) }
+
+func TestClaudeAuthRefresh_ReloadsProvisionerAndMarksDirty(t *testing.T) {
+	tmp := t.TempDir()
+	tokenFile := filepath.Join(tmp, "CLAUDE_CODE_OAUTH_TOKEN")
+	firstJSON := `{"claudeAiOauth":{"accessToken":"sk-ant-oat01-first","expiresAt":1893456000000}}`
+	rotatedJSON := `{"claudeAiOauth":{"accessToken":"sk-ant-oat01-rotated","expiresAt":1893456001000}}`
+	require.NoError(t, os.WriteFile(tokenFile, []byte(firstJSON), 0o600))
+
+	cfgPath := filepath.Join(tmp, "config.yaml")
+	cfgYAML := "engine: claude\nmodel: claude-sonnet-4-6\ntimezone: America/Los_Angeles\nsystem_channel: test\nchannels:\n  default:\n    mode: ignore\ncredential_sources:\n  oauth:\n    disabled: true\n  codex:\n    disabled: true\n  muse:\n    disabled: true\n"
+	require.NoError(t, os.WriteFile(cfgPath, []byte(cfgYAML), 0o600))
+	t.Setenv("CONFIG_PATH", cfgPath)
+	t.Setenv("GEMINI_HOME_DIR", tmp)
+	t.Setenv("DATA_DIR", tmp)
+
+	cfg, err := config.LoadConfigFromPaths(cfgPath)
+	require.NoError(t, err)
+	cur := cfg.Current()
+	cur.GeminiHomeDir = tmp
+	cur.DataDir = tmp
+	cfg.Update(cur)
+
+	p, err := env.NewFromConfig(cfg)
+	require.NoError(t, err)
+	p.WithClaudeAuthJSON(firstJSON)
+	require.NoError(t, p.Sync(t.Context(), cfg))
+
+	var activeProv atomic.Pointer[env.Provisioner]
+	activeProv.Store(p)
+	dirtyPool := &claudeDirtyPool{}
+	reload := bootstrap.CreateReloadConfigFunc(cfg,
+		bootstrap.WithProvisionerFactory(t.Context(), p, func(*config.Config) (*env.Provisioner, error) {
+			return p, nil
+		}),
+		bootstrap.WithBeforeSync(newClaudeAuthRefresh(&activeProv, tokenFile, func(string) string { return "" }, firstJSON)),
+		bootstrap.WithDirtyPools(dirtyPool),
+	)
+
+	// Unchanged secret preserves daemon warmth.
+	reload("unchanged")
+	assert.False(t, dirtyPool.dirty.Load())
+
+	// Rotate credentials JSON on disk and trigger reload: cached provisioner must
+	// re-read, re-seed .credentials.json, and mark pools dirty.
+	require.NoError(t, os.WriteFile(tokenFile, []byte(rotatedJSON), 0o600))
+	reload("rotated")
+	assert.True(t, dirtyPool.dirty.Load())
+
+	credsPath := filepath.Join(tmp, "claude", ".credentials.json")
+	seeded, err := os.ReadFile(credsPath)
+	require.NoError(t, err)
+	assert.JSONEq(t, rotatedJSON, string(seeded))
+
+	// Unchanged secret after a CLI refresh must preserve the fresher file and keep pools clean.
+	refreshedJSON := `{"claudeAiOauth":{"accessToken":"sk-ant-oat01-cli-refresh","expiresAt":1893456009000}}`
+	require.NoError(t, os.WriteFile(credsPath, []byte(refreshedJSON), 0o600))
+	dirtyPool.dirty.Store(false)
+	reload("after-cli-refresh")
+	assert.False(t, dirtyPool.dirty.Load())
+
+	after, err := os.ReadFile(credsPath)
+	require.NoError(t, err)
+	assert.JSONEq(t, refreshedJSON, string(after))
+}
+
+func TestClaudePool_SpawnsWithRotatedFileToken(t *testing.T) {
+	t.Parallel()
+	tmp := t.TempDir()
+	tokenFile := filepath.Join(tmp, "CLAUDE_CODE_OAUTH_TOKEN")
+	require.NoError(t, os.WriteFile(tokenFile, []byte("sk-ant-oat01-v1\n"), 0o600))
+
+	spawner := &recordingSpawner{}
+	pool := runner.NewUnifiedProcessPool(runner.PoolConfig{
+		Engine:        config.EngineClaude,
+		GeminiHomeDir: filepath.Join(tmp, "home"),
+		Env:           []string{"PATH=/usr/bin", "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-boot"},
+		ResolveBaseEnv: func(baseEnv []string) []string {
+			return resolveClaudeBaseEnv(baseEnv, tokenFile, func(string) string { return "sk-ant-oat01-boot" })
+		},
+	}, spawner)
+	t.Cleanup(func() { _ = pool.Close() })
+
+	_, err := pool.GetOrCreate(t.Context(), "t1", "")
+	require.Error(t, err)
+	require.NoError(t, os.WriteFile(tokenFile, []byte("sk-ant-oat01-v2\n"), 0o600))
+	_, err = pool.GetOrCreate(t.Context(), "t2", "")
+	require.Error(t, err)
+
+	spawner.mu.Lock()
+	defer spawner.mu.Unlock()
+	require.Len(t, spawner.calls, 2)
+	assert.Contains(t, spawner.calls[0].Env, "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-v1")
+	assert.NotContains(t, spawner.calls[0].Env, "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-boot")
+	assert.Contains(t, spawner.calls[1].Env, "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-v2")
+	assert.NotContains(t, spawner.calls[1].Env, "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-v1")
 }
 
 func TestNewConfiguredProvisioner_ReadsClaudeOAuthFile(t *testing.T) {
