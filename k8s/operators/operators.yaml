@@ -167,11 +167,8 @@ spec:
       watchGlobally: true
       reloadOnCreate: true
 ---
-# Keep HelmRepository (type: oci) instead of OCIRepository: Flux appends
-# "+<digest>" to chart versions from OCIRepository, and restate-operator-helm
-# 3.2.2 puts the raw chart version into metadata.labels where "+" is invalid.
 apiVersion: source.toolkit.fluxcd.io/v1
-kind: HelmRepository
+kind: OCIRepository
 metadata:
   annotations:
     kustomize.toolkit.fluxcd.io/prune: disabled
@@ -179,8 +176,9 @@ metadata:
   namespace: flux-system
 spec:
   interval: 1h
-  type: oci
-  url: oci://ghcr.io/restatedev
+  ref:
+    tag: "3.2.2"
+  url: oci://ghcr.io/restatedev/restate-operator-helm
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
@@ -190,14 +188,10 @@ metadata:
   name: restate-operator
   namespace: default
 spec:
-  chart:
-    spec:
-      chart: restate-operator-helm
-      sourceRef:
-        kind: HelmRepository
-        name: restate-operator
-        namespace: flux-system
-      version: 3.2.2
+  chartRef:
+    kind: OCIRepository
+    name: restate-operator
+    namespace: flux-system
   install:
     crds: CreateReplace
     remediation:
@@ -208,4 +202,9 @@ spec:
     remediation:
       retries: 3
   values:
+    # Flux appends "+<digest>" to .Chart.Version for OCIRepository charts, and
+    # restate-operator-helm uses .Values.version | default .Chart.Version for both
+    # app.kubernetes.io/version labels and the container image tag; pin it.
+    # renovate: datasource=docker depName=ghcr.io/restatedev/restate-operator-helm
+    version: "3.2.2"
     installCrds: true

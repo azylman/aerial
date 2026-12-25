@@ -101,6 +101,16 @@
       "matchStrings": [
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n\\s+image:\\s+ghcr\\.io/[^/]+/mirror-[^:]+:(?<currentValue>\\S+)"
       ]
+    },
+    {
+      "customType": "regex",
+      "description": "Track chart versions pinned in HelmRelease values.version alongside Flux OCIRepository tags",
+      "managerFilePatterns": [
+        "/^k8s/.*\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n\\s+version:\\s+\"?(?<currentValue>[^\"\\s]+)\"?"
+      ]
     }
   ],
   "packageRules": [
@@ -557,6 +567,38 @@
         "major"
       ],
       "groupName": "mirrored upstream images (major)"
+    },
+    {
+      "description": "Group restate-operator OCIRepository ref.tag and HelmRelease values.version non-major updates in one PR",
+      "matchManagers": [
+        "flux",
+        "custom.regex"
+      ],
+      "matchPackageNames": [
+        "ghcr.io/restatedev/restate-operator-helm"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "restate-operator"
+    },
+    {
+      "description": "Group restate-operator OCIRepository ref.tag and HelmRelease values.version major updates in one PR",
+      "matchManagers": [
+        "flux",
+        "custom.regex"
+      ],
+      "matchPackageNames": [
+        "ghcr.io/restatedev/restate-operator-helm"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "restate-operator (major)"
     }
   ]
 }
