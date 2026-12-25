@@ -106,6 +106,16 @@ data:
           skip_long_lines: true
           refresh_interval: 10
           storage.type: filesystem
+          # Redact before chunks are written to /var/log/flb-storage/.
+          processors:
+            logs:
+              - name: fts
+                script: /redact/redact.lua
+                call: process
+                error_mode: drop
+                jit: true
+                instruction_limit: 0
+                memory_limit: 32M
 
         - name: systemd
           tag: node.journal
@@ -115,6 +125,15 @@ data:
           strip_underscores: true
           mem_buf_limit: 50MB
           storage.type: filesystem
+          processors:
+            logs:
+              - name: fts
+                script: /redact/redact.lua
+                call: process
+                error_mode: drop
+                jit: true
+                instruction_limit: 0
+                memory_limit: 32M
 
         - name: systemd
           tag: node.journal
@@ -124,6 +143,15 @@ data:
           strip_underscores: true
           mem_buf_limit: 50MB
           storage.type: filesystem
+          processors:
+            logs:
+              - name: fts
+                script: /redact/redact.lua
+                call: process
+                error_mode: drop
+                jit: true
+                instruction_limit: 0
+                memory_limit: 32M
 
       filters:
         - name: kubernetes
@@ -149,6 +177,8 @@ data:
           compress: gzip
           retry_limit: no_limits
           storage.total_limit_size: 5G
+          # Second pass after the kubernetes filter merges/unescapes JSON logs
+          # and applies pod-annotation parsers (e.g. \/ or \uXXXX escapes).
           processors:
             logs:
               - name: fts
@@ -170,15 +200,6 @@ data:
           compress: gzip
           retry_limit: no_limits
           storage.total_limit_size: 1G
-          processors:
-            logs:
-              - name: fts
-                script: /redact/redact.lua
-                call: process
-                error_mode: drop
-                jit: true
-                instruction_limit: 0
-                memory_limit: 32M
   parsers.conf: |
     [PARSER]
         Name        cri
