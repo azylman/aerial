@@ -22,7 +22,7 @@ func TestLoadDynamicHindsightConfig(t *testing.T) {
 		s := store.NewSQLStore(db)
 		require.NoError(t, s.UpsertEntityGraph(t.Context(), store.EntityGraphUpdate{
 			Entities: []store.EntityUpsertInput{
-				{CanonicalName: "Casey Taylor", Kind: "person", Aliases: []string{"169260920550195200", "casey_h", "override_me"}},
+				{CanonicalName: "Casey Taylor", Kind: "person", Aliases: []string{"100000000000000001", "casey_h", "override_me"}},
 				{CanonicalName: "Aria", Kind: "agent", Aliases: []string{"aria_bot"}},
 			},
 		}))
@@ -39,7 +39,7 @@ func TestLoadDynamicHindsightConfig(t *testing.T) {
 		}
 		got := loadDynamicHindsightConfig(t.Context(), s, base)
 		assert.Equal(t, map[string]string{
-			"169260920550195200": "Casey Taylor",
+			"100000000000000001": "Casey Taylor",
 			"casey_h":            "Casey Taylor",
 			"aria_bot":           "Aria",
 			"user":               "Default Owner",

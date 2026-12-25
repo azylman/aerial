@@ -1026,13 +1026,13 @@ func TestHindsightBackfill_DynamicAliasesAndEnrichment(t *testing.T) {
 	s := store.NewSQLStore(db)
 	require.NoError(t, s.UpsertEntityGraph(t.Context(), store.EntityGraphUpdate{
 		Entities: []store.EntityUpsertInput{
-			{CanonicalName: "Jordan Taylor", Kind: "person", Aliases: []string{"169260920550195200", "jordan@example.com"}},
+			{CanonicalName: "Jordan Taylor", Kind: "person", Aliases: []string{"100000000000000001", "jordan@example.com"}},
 			{CanonicalName: "Acme Corp", Kind: "org", Aliases: []string{"acme_hq"}},
 		},
 	}))
 	seedConvMsgs(t, db, testConvMsg{
 		id: "bf-dyn-1", rowID: 5, threadID: "th-bf-dyn", channelID: "ch-gen",
-		authorID: "169260920550195200", authorName: "j_alt", content: "Loop in acme_hq today", age: time.Hour,
+		authorID: "100000000000000001", authorName: "j_alt", content: "Loop in acme_hq today", age: time.Hour,
 	})
 	emailClient := &stubHindsightEmailClient{
 		threads: map[string]*EmailThread{
