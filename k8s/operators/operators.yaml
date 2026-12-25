@@ -177,7 +177,7 @@ metadata:
 spec:
   interval: 1h
   ref:
-    tag: "3.2.2"
+    tag: "3.4.2"
   url: oci://ghcr.io/restatedev/restate-operator-helm
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
@@ -206,5 +206,5 @@ spec:
     # restate-operator-helm uses .Values.version | default .Chart.Version for both
     # app.kubernetes.io/version labels and the container image tag; pin it.
     # renovate: datasource=docker depName=ghcr.io/restatedev/restate-operator-helm
-    version: "3.2.2"
+    version: "3.4.2"
     installCrds: true
