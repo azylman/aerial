@@ -261,10 +261,9 @@ const (
 	defaultHindsightRecallType     = "observation"
 )
 
-// HindsightConfig configures shadow and live recall against a Hindsight memory server.
+// HindsightConfig configures live recall against a Hindsight memory server.
 type HindsightConfig struct {
 	URL                   string   `yaml:"url,omitempty"                     json:"url,omitempty"`
-	ShadowRecall          bool     `yaml:"shadow_recall,omitempty"           json:"shadow_recall,omitempty"`
 	LiveRecall            bool     `yaml:"live_recall,omitempty"             json:"live_recall,omitempty"`
 	BankID                string   `yaml:"bank_id,omitempty"                 json:"bank_id,omitempty"`
 	EngineeringBankID     string   `yaml:"engineering_bank_id,omitempty"     json:"engineering_bank_id,omitempty"`
@@ -328,7 +327,6 @@ func normalizeHindsightConfig(raw HindsightConfig) HindsightConfig {
 	}
 	return HindsightConfig{
 		URL:                   strings.TrimRight(strings.TrimSpace(raw.URL), "/"),
-		ShadowRecall:          raw.ShadowRecall,
 		LiveRecall:            raw.LiveRecall,
 		BankID:                strings.TrimSpace(raw.BankID),
 		EngineeringBankID:     strings.TrimSpace(raw.EngineeringBankID),
@@ -935,7 +933,6 @@ func cloneConfigData(src *ConfigData) *ConfigData {
 	dst.AdminUsers = cloneStringSlice(src.AdminUsers)
 	dst.Hindsight = HindsightConfig{
 		URL:                   src.Hindsight.URL,
-		ShadowRecall:          src.Hindsight.ShadowRecall,
 		LiveRecall:            src.Hindsight.LiveRecall,
 		BankID:                src.Hindsight.BankID,
 		EngineeringBankID:     src.Hindsight.EngineeringBankID,

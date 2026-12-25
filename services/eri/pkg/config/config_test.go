@@ -1427,12 +1427,11 @@ func TestGitHubAppConfigFields(t *testing.T) {
 
 func TestHindsightConfig_UnmarshalCloneAndRouting(t *testing.T) {
 	t.Parallel()
-	p := writeTempYAML(t, "hindsight:\n  url: \"  http://hindsight.memory.svc:8888///  \"\n  shadow_recall: true\n  live_recall: true\n  bank_id: \"  aerial-default  \"\n  engineering_bank_id: \"  aerial-eng  \"\n  engineering_channel_ids: [\"  111222333  \", \"\", \"   \", \"444555666\", \"111222333\"]\n  recall_types: [\"  Observation  \", \"\", \"world\", \"OBSERVATION\"]\n  max_tokens: 0\n  min_score: 0.85\n  timeout_seconds: 0\nchannels:\n  default:\n    mode: \"threads\"\n")
+	p := writeTempYAML(t, "hindsight:\n  url: \"  http://hindsight.memory.svc:8888///  \"\n  live_recall: true\n  bank_id: \"  aerial-default  \"\n  engineering_bank_id: \"  aerial-eng  \"\n  engineering_channel_ids: [\"  111222333  \", \"\", \"   \", \"444555666\", \"111222333\"]\n  recall_types: [\"  Observation  \", \"\", \"world\", \"OBSERVATION\"]\n  max_tokens: 0\n  min_score: 0.85\n  timeout_seconds: 0\nchannels:\n  default:\n    mode: \"threads\"\n")
 	cfg, err := LoadConfigFromLookup(mapLookup(nil), p)
 	require.NoError(t, err)
 	got := cfg.Current().Hindsight
 	assert.Equal(t, "http://hindsight.memory.svc:8888", got.URL)
-	assert.True(t, got.ShadowRecall)
 	assert.True(t, got.LiveRecall)
 	assert.Equal(t, "aerial-default", got.BankID)
 	assert.Equal(t, "aerial-eng", got.EngineeringBankID)
@@ -1461,7 +1460,6 @@ func TestHindsightConfig_UnmarshalCloneAndRouting(t *testing.T) {
 	assert.Equal(t, DefaultHindsightMaxTokens, def.MaxTokens)
 	assert.Equal(t, []string{"observation"}, def.RecallTypes)
 	assert.Equal(t, 0.0, def.MinScore)
-	assert.False(t, def.ShadowRecall)
 	assert.False(t, def.LiveRecall)
 	assert.Empty(t, def.URL)
 
