@@ -57,7 +57,7 @@ spec:
             - secretRef:
                 name: google-mcp-secret
                 optional: true
-          image: ghcr.io/taylorwilsdon/google_workspace_mcp:${TAG_GOOGLE_MCP:=2.2.1}
+          image: ghcr.io/taylorwilsdon/google_workspace_mcp:${TAG_GOOGLE_MCP:=2.11.0}
           name: google-mcp
           ports:
             - containerPort: 8000

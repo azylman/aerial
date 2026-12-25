@@ -14,6 +14,7 @@ Operational guardrails for Gmail, Google Calendar, and Google Tasks via the `goo
 
 - **Mailbox Disambiguation**: Always identify and pass the exact `user_google_email` for the mailbox being queried or used. Never assume a single default account when multiple mailboxes exist.
 - **Reply Account & Thread Integrity**: Always reply from the same account that received the message and preserve the original `thread_id` so conversations stay intact.
+- **Whole-Thread Triage Search**: Default to `search_gmail_messages(group_by_thread=True, include_headers=True)` during inbox triage so each conversation returns a single entry with message count, subject, last sender, date, snippet, and labels—cutting per-message metadata round-trips before drilling in.
 - **Full-Thread Read Before Action**: Call `get_gmail_thread_content` and read the entire thread—including `Sent` messages—before alerting the user, summarizing status, or drafting a reply. An unanswered message or quiet thread does not establish a commitment.
 - **No-Reply Ban**: Never draft or send messages to `no-reply@`, `noreply@`, `do-not-reply@`, or automated bounce addresses.
 - **Preserve Read/Unread State**: Do not modify `UNREAD` labels unless the user explicitly asks to mark messages read or unread.
@@ -28,7 +29,8 @@ Operational guardrails for Gmail, Google Calendar, and Google Tasks via the `goo
 - **Timezones & DST**: Track the destination timezone per travel leg and watch for Daylight Saving Time transitions when scheduling across dates or regions. Always present times in the user's configured local timezone (or explicitly pair local + destination timezones for travel).
 - **Tentative Holds**: Treat tentative holds, unaccepted invites, and "maybe" responses as potential conflicts—flag them rather than scheduling over them silently.
 - **Unreadable Calendars Are Never Free**: If a calendar query fails or a calendar is inaccessible, never treat that window as open. Explicitly name the failed calendar and report the gap.
-- **Recurring Event Scope**: Before editing or deleting a recurring event, clarify whether the change applies to this single occurrence, this and following occurrences, or the entire series.
+- **Event Filtering & Change Scans**: Use `get_events(event_types=[...])` when scoping specifically to `outOfOffice`, `focusTime`, `workingLocation`, `birthday`, or `default` events, and `order_by="updated"` when scanning for recently modified events.
+- **Recurring Event Scope & Safe Deletes**: Before editing or deleting a recurring event, clarify whether the change applies to this single occurrence, this and following occurrences (`manage_event(action="update", this_and_following=True)`), or the entire series. When deleting a solo event, pass `only_if_no_attendees=True` as a fail-closed guard so events with guests or recurring series are never deleted accidentally.
 - **Read Back After Writes**: After creating or updating an event (`manage_event`), call `get_events` on the affected window to confirm persisted start/end times, timezone, and attendees.
 
 ## 3. Google Tasks Operations
