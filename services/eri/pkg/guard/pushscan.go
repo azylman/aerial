@@ -591,16 +591,46 @@ func scanObjectRaw(i int, obj packObject, rules []PatternRule) ([]pushHit, error
 		}
 		return hits, nil
 	}
-	hits := valueHits(i, obj.data)
+	scanData := obj.data
+	if obj.kind == packCommit {
+		scanData = stripCommitObjectIDHeaders(obj.data)
+	}
+	hits := valueHits(i, scanData)
 	switch {
 	case len(rules) == 0:
 	case obj.kind == packTree:
 		hits = append(hits, regexHits(i, treeNames(obj.data), rules)...)
 	case obj.kind == packBlob && isBinary(obj.data):
 	default:
-		hits = append(hits, regexHits(i, string(obj.data), rules)...)
+		hits = append(hits, regexHits(i, string(scanData), rules)...)
 	}
 	return hits, nil
+}
+
+// stripCommitObjectIDHeaders drops the "tree <hex>" and "parent <hex>" header
+// lines of a raw commit (before the first blank line) so that object IDs, which
+// are random hex, cannot coincidentally match a registered secret substring.
+// All other headers and the full message body are preserved.
+func stripCommitObjectIDHeaders(data []byte) []byte {
+	out := make([]byte, 0, len(data))
+	inHeaders := true
+	for len(data) > 0 {
+		line := data
+		rest := []byte(nil)
+		if idx := bytes.IndexByte(data, '\n'); idx >= 0 {
+			line, rest = data[:idx+1], data[idx+1:]
+		}
+		data = rest
+		if inHeaders {
+			if len(bytes.TrimRight(line, "\n")) == 0 {
+				inHeaders = false
+			} else if bytes.HasPrefix(line, []byte("tree ")) || bytes.HasPrefix(line, []byte("parent ")) {
+				continue
+			}
+		}
+		out = append(out, line...)
+	}
+	return out
 }
 
 func checkCommandHygiene(commands []RefCommand, policy PushScanPolicy) []Violation {
