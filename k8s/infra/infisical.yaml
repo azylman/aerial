@@ -98,6 +98,7 @@ spec:
           envFrom:
             - secretRef:
                 name: infisical-secret
+          # renovate: datasource=docker depName=docker.io/infisical/infisical
           image: ghcr.io/azylman/mirror-infisical:v0.167.4
           name: infisical
           ports:
