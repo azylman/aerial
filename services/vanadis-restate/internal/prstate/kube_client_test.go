@@ -176,7 +176,7 @@ func TestKubeClientPromoteImageTag(t *testing.T) {
 		{
 			name: "patch writes the tag", routes: map[string][]int{patch: {200}}, image: "ghcr.io/azylman/aerial-eri:s1", commit: "s1",
 			wantWorkload: "aerial-eri", wantRoutes: []string{patch}, wantAuth: "Bearer tok",
-			wantBody: `{"apiVersion":"v1","data":{"TAG_AERIAL_ERI":"s1"},"kind":"ConfigMap","metadata":{"name":"aerial-image-tags","namespace":"flux-system"}}`,
+			wantBody: `{"apiVersion":"v1","data":{"TAG_AERIAL_ERI":"s1"},"kind":"ConfigMap","metadata":{"labels":{"reconcile.fluxcd.io/watch":"Enabled"},"name":"aerial-image-tags","namespace":"flux-system"}}`,
 		},
 		{name: "missing configmap is created", routes: map[string][]int{patch: {404}, post: {201}}, image: "eri", commit: "s1", wantWorkload: "eri", wantRoutes: []string{patch, post}, wantAuth: "Bearer tok"},
 		{name: "create race falls back to patch", routes: map[string][]int{patch: {404, 200}, post: {409}}, image: "eri", commit: "s1", wantWorkload: "eri", wantRoutes: []string{patch, post, patch}, wantAuth: "Bearer tok"},
