@@ -361,7 +361,7 @@ func rewriteAliases(text string, aliases []aliasReplacement) string {
 	return sb.String()
 }
 
-func normalizeHindsightRecallQuery(burst []db.Message, matchedAliases map[string]string, botUserID string, botNames []string) string {
+func normalizeHindsightRecallQuery(burst []db.Message, matchedAliases map[string]string, botUserID string, botNames []string, anchorTitle string) string {
 	sortedBotNames := normalizeBotNamesForStrip(botNames)
 	aliases := buildAliasReplacements(matchedAliases)
 
@@ -384,7 +384,9 @@ func normalizeHindsightRecallQuery(burst []db.Message, matchedAliases map[string
 			continue
 		}
 		line := content
-		if hasFirstPersonPronoun(content) && author != "" {
+		if anchorTitle != "" {
+			line = anchorTitle + ": " + content
+		} else if hasFirstPersonPronoun(content) && author != "" {
 			line = author + ": " + content
 		}
 		if _, exists := seen[line]; exists {
@@ -394,6 +396,45 @@ func normalizeHindsightRecallQuery(burst []db.Message, matchedAliases map[string
 		lines = append(lines, line)
 	}
 	return strings.Join(lines, "\n")
+}
+
+func (te *turnExecution) isWarmHindsightAnchorThread(ctx context.Context) bool {
+	if te.isEphemeral {
+		return false
+	}
+	if !te.isCold || strings.TrimSpace(te.previousSessionID) != "" {
+		return true
+	}
+	s := te.store()
+	if s == nil {
+		return false
+	}
+	// After turn 1 persists a session ID and turn count 1, isLeaseCold still treats
+	// recTurnCount <= 1 as cold when no rotation has occurred and zeroes lease.TurnCount().
+	sessID, err := s.GetSessionID(ctx, te.threadID)
+	if err != nil || strings.TrimSpace(sessID) == "" {
+		return false
+	}
+	turns, err := s.GetSessionTurnCount(ctx, te.threadID)
+	return err == nil && turns >= 1
+}
+
+func (te *turnExecution) hindsightRecallAnchorTitle(ctx context.Context, cfg config.HindsightConfig) string {
+	if !te.isThread || !cfg.IsEngineeringChannel(te.effectiveID, te.threadID) {
+		return ""
+	}
+	if !te.isWarmHindsightAnchorThread(ctx) {
+		return ""
+	}
+	if title := strings.TrimSpace(te.threadName); title != "" {
+		return title
+	}
+	for _, m := range te.burst {
+		if title := strings.TrimSpace(m.ThreadName); title != "" {
+			return title
+		}
+	}
+	return ""
 }
 
 func filterHindsightRecallResults(results []hindsightRecallResult, minScore float64) (kept []hindsightRecallResult, topScore float64) {
@@ -662,7 +703,8 @@ func (te *turnExecution) resolveRelationshipPromptContext(ctx context.Context) (
 	span.End()
 
 	if liveHindsight {
-		res.MemoryContext, res.MemoryCount = te.runLiveHindsightRecall(ctx, cur.Hindsight, bankID, normalizeHindsightRecallQuery(te.burst, res.MatchedAliases, botUserID, botNames))
+		anchorTitle := te.hindsightRecallAnchorTitle(promptStepCtx(te.poolCtx(), ctx), cur.Hindsight)
+		res.MemoryContext, res.MemoryCount = te.runLiveHindsightRecall(ctx, cur.Hindsight, bankID, normalizeHindsightRecallQuery(te.burst, res.MatchedAliases, botUserID, botNames, anchorTitle))
 	}
 
 	if res.Context != "" {

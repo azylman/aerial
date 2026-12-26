@@ -1464,34 +1464,34 @@ func TestHindsightConfig_UnmarshalCloneAndRouting(t *testing.T) {
 	assert.Equal(t, []string{"observation"}, negCfg.Current().Hindsight.RecallTypes)
 	assert.Equal(t, DefaultHindsightMaxTokens, negCfg.Current().Hindsight.MaxTokens)
 
-	def := DefaultConfigData().Hindsight
-	assert.Equal(t, DefaultHindsightTimeoutSeconds, def.TimeoutSeconds)
-	assert.Equal(t, DefaultHindsightMaxTokens, def.MaxTokens)
-	assert.Equal(t, []string{"observation"}, def.RecallTypes)
-	assert.Equal(t, DefaultHindsightBudget, def.Budget)
-	assert.Zero(t, def.MinScore)
-	assert.False(t, def.LiveRecall)
-	assert.False(t, def.ThoughtsEnabled)
-	assert.Empty(t, def.URL)
+	assert.Equal(t, HindsightConfig{
+		MentalModelsMaxTokens: DefaultHindsightMentalModelsMaxTokens,
+		TimeoutSeconds:        DefaultHindsightTimeoutSeconds,
+		MaxTokens:             DefaultHindsightMaxTokens,
+		RecallTypes:           []string{"observation"},
+		Budget:                DefaultHindsightBudget,
+	}, DefaultConfigData().Hindsight)
 
 	base := HindsightConfig{BankID: "default-bank", EngineeringBankID: "eng-bank", EngineeringChannelIDs: []string{"100", "200"}}
 	tests := []struct {
 		name, parentID, threadID, wantBank string
 		cfg                                HindsightConfig
+		wantEng                            bool
 		wantTimeout                        time.Duration
 		wantTypes                          []string
 		wantMaxTokens                      int
 	}{
-		{name: "matches parent channel ID", cfg: base, parentID: "100", threadID: "999", wantBank: "eng-bank", wantTimeout: 5 * time.Second, wantTypes: []string{"observation"}, wantMaxTokens: 512},
-		{name: "matches thread ID", cfg: base, parentID: "555", threadID: "200", wantBank: "eng-bank", wantTimeout: 5 * time.Second, wantTypes: []string{"observation"}, wantMaxTokens: 512},
-		{name: "falls back to default bank", cfg: base, parentID: "555", threadID: "666", wantBank: "default-bank", wantTimeout: 5 * time.Second, wantTypes: []string{"observation"}, wantMaxTokens: 512},
-		{name: "empty eng bank falls back and negative timeout defaults", cfg: HindsightConfig{BankID: "default-bank", EngineeringChannelIDs: []string{"100"}, TimeoutSeconds: -3, MaxTokens: -5}, parentID: "100", wantBank: "default-bank", wantTimeout: 5 * time.Second, wantTypes: []string{"observation"}, wantMaxTokens: 512},
-		{name: "explicit positive values and trimmed IDs", cfg: HindsightConfig{BankID: "  default-bank  ", EngineeringBankID: "  eng-bank  ", EngineeringChannelIDs: []string{"  100  ", ""}, TimeoutSeconds: 12, RecallTypes: []string{"  Observation ", "WORLD"}, MaxTokens: 256}, parentID: " 100 ", wantBank: "eng-bank", wantTimeout: 12 * time.Second, wantTypes: []string{"observation", "world"}, wantMaxTokens: 256},
+		{name: "matches parent channel ID", cfg: base, parentID: "100", threadID: "999", wantBank: "eng-bank", wantEng: true, wantTimeout: 5 * time.Second, wantTypes: []string{"observation"}, wantMaxTokens: 512},
+		{name: "matches thread ID", cfg: base, parentID: "555", threadID: "200", wantBank: "eng-bank", wantEng: true, wantTimeout: 5 * time.Second, wantTypes: []string{"observation"}, wantMaxTokens: 512},
+		{name: "falls back to default bank", cfg: base, parentID: "555", threadID: "666", wantBank: "default-bank", wantEng: false, wantTimeout: 5 * time.Second, wantTypes: []string{"observation"}, wantMaxTokens: 512},
+		{name: "empty eng bank falls back and negative timeout defaults", cfg: HindsightConfig{BankID: "default-bank", EngineeringChannelIDs: []string{"100"}, TimeoutSeconds: -3, MaxTokens: -5}, parentID: "100", wantBank: "default-bank", wantEng: true, wantTimeout: 5 * time.Second, wantTypes: []string{"observation"}, wantMaxTokens: 512},
+		{name: "explicit positive values and trimmed IDs", cfg: HindsightConfig{BankID: "  default-bank  ", EngineeringBankID: "  eng-bank  ", EngineeringChannelIDs: []string{"  100  ", ""}, TimeoutSeconds: 12, RecallTypes: []string{"  Observation ", "WORLD"}, MaxTokens: 256}, parentID: " 100 ", wantBank: "eng-bank", wantEng: true, wantTimeout: 12 * time.Second, wantTypes: []string{"observation", "world"}, wantMaxTokens: 256},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			assert.Equal(t, tc.wantBank, tc.cfg.ResolveBankID(tc.parentID, tc.threadID))
+			assert.Equal(t, tc.wantEng, tc.cfg.IsEngineeringChannel(tc.parentID, tc.threadID))
 			assert.Equal(t, tc.wantTimeout, tc.cfg.GetTimeout())
 			assert.Equal(t, tc.wantTypes, tc.cfg.GetRecallTypes())
 			assert.Equal(t, tc.wantMaxTokens, tc.cfg.GetMaxTokens())
