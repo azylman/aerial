@@ -4,12 +4,14 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const {
+  MAX_UPLOAD_TOTAL_BYTES,
   parseSimpleYaml,
   parseConfig,
   buildArgs,
   sanitizeCardNumbers,
   sanitizeSensitiveSnapshotLines,
   resetSensitiveState,
+  decodeUploadFiles,
   hardenTools,
   run,
 } = require("./entrypoint.js");
@@ -246,6 +248,7 @@ test("hardenTools uses target schema, shares secrets across sessions, scans DOM 
       "browser_fill_form",
       "browser_tabs",
       "browser_take_screenshot",
+      "browser_file_upload",
     ]
   );
 
@@ -455,6 +458,311 @@ test("hardenTools bounds hung DOM scans with a hard timeout", async () => {
   const elapsed = Date.now() - started;
   assert.equal(res, "snapshot-ok");
   assert.ok(elapsed < 500, `expected timeout < 500ms, got ${elapsed}ms`);
+});
+
+test("decodeUploadFiles decodes valid payloads, sanitizes filenames, and infers MIME types", () => {
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+  const txtBytes = Buffer.from("hello world", "utf8");
+  const payloads = decodeUploadFiles([
+    {
+      name: "../../tmp/photo.PNG",
+      contentBase64: pngBytes.toString("base64"),
+    },
+    {
+      name: "C:\\Users\\alice\\notes.unknownext",
+      contentBase64: txtBytes.toString("base64"),
+    },
+    {
+      name: "data.csv",
+      mimeType: "text/csv; charset=utf-8",
+      contentBase64: Buffer.from("a,b\n1,2\n").toString("base64"),
+    },
+  ]);
+
+  assert.equal(payloads.length, 3);
+  assert.equal(payloads[0].name, "photo.PNG");
+  assert.equal(payloads[0].mimeType, "image/png");
+  assert.deepEqual(payloads[0].buffer, pngBytes);
+  assert.equal(payloads[1].name, "notes.unknownext");
+  assert.equal(payloads[1].mimeType, "application/octet-stream");
+  assert.deepEqual(payloads[1].buffer, txtBytes);
+  assert.equal(payloads[2].name, "data.csv");
+  assert.equal(payloads[2].mimeType, "text/csv; charset=utf-8");
+});
+
+test("decodeUploadFiles rejects invalid arrays, filenames, base64, and oversized totals", () => {
+  assert.throws(() => decodeUploadFiles("nope"), /files must be an array/);
+  assert.throws(() => decodeUploadFiles([null]), /expected object/);
+  assert.throws(() => decodeUploadFiles([{ name: 42, contentBase64: "" }]), /name must be a string/);
+  for (const badName of ["", "   ", ".", "..", "/", "dir/.", "dir/..", "a\0b.png"]) {
+    assert.throws(
+      () => decodeUploadFiles([{ name: badName, contentBase64: "YQ==" }]),
+      /invalid filename/
+    );
+  }
+  assert.throws(
+    () => decodeUploadFiles([{ name: "a.txt", contentBase64: 123 }]),
+    /contentBase64 must be a string/
+  );
+  for (const badB64 of ["!!!", "YQ=", "YQ==\n", "YQ ==", "AB=="]) {
+    assert.throws(
+      () => decodeUploadFiles([{ name: "a.txt", contentBase64: badB64 }]),
+      /not valid base64/
+    );
+  }
+  const over = Buffer.alloc(MAX_UPLOAD_TOTAL_BYTES + 1, 0x41).toString("base64");
+  assert.throws(
+    () => decodeUploadFiles([{ name: "big.bin", contentBase64: over }]),
+    /exceeds maximum of 2621440 bytes/
+  );
+  const half = Buffer.alloc(Math.floor(MAX_UPLOAD_TOTAL_BYTES / 2) + 1, 0x42).toString("base64");
+  assert.throws(
+    () =>
+      decodeUploadFiles([
+        { name: "part1.bin", contentBase64: half },
+        { name: "part2.bin", contentBase64: half },
+      ]),
+    /exceeds maximum of 2621440 bytes/
+  );
+  assert.throws(
+    () => decodeUploadFiles([{ name: "a.txt", mimeType: 99, contentBase64: "YQ==" }]),
+    /mimeType must be a string/
+  );
+});
+
+function makeFakeZod() {
+  const mk = (kind, extra = {}) => ({
+    kind,
+    ...extra,
+    min(n) {
+      return { ...this, minLength: n };
+    },
+    optional() {
+      return { ...this, isOptional: true };
+    },
+    describe(d) {
+      return { ...this, description: d };
+    },
+  });
+  return {
+    string: () => mk("string"),
+    array: (item) => mk("array", { item }),
+    object: (shape) => ({
+      kind: "object",
+      shape,
+      extend(more) {
+        return { kind: "object", shape: { ...shape, ...more } };
+      },
+    }),
+  };
+}
+
+function makeUploadHarness({ initialModalStates = [], onSetFiles } = {}) {
+  const modalStates = [...initialModalStates];
+  const calls = {
+    errors: [],
+    includeSnapshot: 0,
+    cleared: [],
+    restored: [],
+    setFilesArgs: [],
+  };
+  const tab = {
+    modalStates: () => modalStates,
+    clearModalState: (state) => {
+      calls.cleared.push(state);
+      const idx = modalStates.indexOf(state);
+      if (idx !== -1) modalStates.splice(idx, 1);
+    },
+    setModalState: (state) => {
+      calls.restored.push(state);
+      modalStates.push(state);
+    },
+    waitForCompletion: async (fn) => fn(),
+  };
+  const context = {
+    redactSecrets: (s) => s,
+    currentTab: () => tab,
+    ensureTab: async () => tab,
+  };
+  const response = {
+    addError: (msg) => calls.errors.push(msg),
+    setIncludeSnapshot: () => {
+      calls.includeSnapshot += 1;
+    },
+  };
+  const zod = makeFakeZod();
+  const browserTools = [
+    {
+      schema: {
+        name: "browser_file_upload",
+        inputSchema: zod.object({
+          paths: zod.array(zod.string()).optional(),
+        }),
+      },
+      async handle() {
+        throw new Error("upstream handler must not be called");
+      },
+    },
+  ];
+  hardenTools({ browserTools }, { zod });
+  const uploadTool = browserTools[0];
+  const fileChooser = {
+    async setFiles(payloads) {
+      calls.setFilesArgs.push(payloads);
+      if (onSetFiles) {
+        await onSetFiles(payloads);
+      }
+    },
+  };
+  return { uploadTool, context, response, modalStates, calls, fileChooser };
+}
+
+test("browser_file_upload delivers single and multiple in-band files over CDP and extends inputSchema", async () => {
+  const h = makeUploadHarness();
+  const modalState = { type: "fileChooser", fileChooser: h.fileChooser };
+  h.modalStates.push(modalState);
+
+  assert.ok(h.uploadTool.schema.inputSchema.shape.paths);
+  assert.ok(h.uploadTool.schema.inputSchema.shape.files);
+
+  const img = Buffer.from([1, 2, 3, 4]);
+  const doc = Buffer.from("%PDF-1.4");
+  await h.uploadTool.handle(
+    h.context,
+    {
+      files: [
+        { name: "/secret/dir/avatar.png", contentBase64: img.toString("base64") },
+        {
+          name: "../docs/report.pdf",
+          mimeType: "application/pdf",
+          contentBase64: doc.toString("base64"),
+        },
+      ],
+    },
+    h.response,
+    null
+  );
+
+  assert.deepEqual(h.calls.errors, []);
+  assert.equal(h.calls.includeSnapshot, 1);
+  assert.deepEqual(h.calls.cleared, [modalState]);
+  assert.equal(h.modalStates.length, 0);
+  assert.equal(h.calls.setFilesArgs.length, 1);
+  assert.deepEqual(h.calls.setFilesArgs[0], [
+    { name: "avatar.png", mimeType: "image/png", buffer: img },
+    { name: "report.pdf", mimeType: "application/pdf", buffer: doc },
+  ]);
+});
+
+test("browser_file_upload rejects raw paths without files and preserves modalState", async () => {
+  const h = makeUploadHarness();
+  const modalState = { type: "fileChooser", fileChooser: h.fileChooser };
+  h.modalStates.push(modalState);
+
+  await h.uploadTool.handle(
+    h.context,
+    { paths: ["/etc/passwd"] },
+    h.response,
+    null
+  );
+
+  assert.equal(h.calls.errors.length, 1);
+  assert.match(h.calls.errors[0], /in-band "files" payloads/);
+  assert.equal(h.calls.setFilesArgs.length, 0);
+  assert.equal(h.calls.cleared.length, 0);
+  assert.equal(h.modalStates.length, 1);
+});
+
+test("browser_file_upload rejects invalid or oversized files without clearing modalState", async () => {
+  const h = makeUploadHarness();
+  const modalState = { type: "fileChooser", fileChooser: h.fileChooser };
+  h.modalStates.push(modalState);
+
+  await h.uploadTool.handle(
+    h.context,
+    { files: [{ name: "bad.png", contentBase64: "not*base64" }] },
+    h.response,
+    null
+  );
+  assert.equal(h.calls.errors.length, 1);
+  assert.match(h.calls.errors[0], /not valid base64/);
+  assert.equal(h.calls.cleared.length, 0);
+  assert.equal(h.modalStates.length, 1);
+
+  const over = Buffer.alloc(MAX_UPLOAD_TOTAL_BYTES + 1, 0x78).toString("base64");
+  await h.uploadTool.handle(
+    h.context,
+    { files: [{ name: "huge.bin", contentBase64: over }] },
+    h.response,
+    null
+  );
+  assert.equal(h.calls.errors.length, 2);
+  assert.match(h.calls.errors[1], /exceeds maximum of 2621440 bytes/);
+  assert.equal(h.calls.cleared.length, 0);
+  assert.equal(h.modalStates.length, 1);
+});
+
+test("browser_file_upload cancels file chooser when files and paths are omitted or empty", async () => {
+  for (const params of [{}, { paths: [] }, { files: [] }]) {
+    const h = makeUploadHarness();
+    const modalState = { type: "fileChooser", fileChooser: h.fileChooser };
+    h.modalStates.push(modalState);
+
+    await h.uploadTool.handle(h.context, params, h.response, null);
+
+    assert.deepEqual(h.calls.errors, []);
+    assert.equal(h.calls.includeSnapshot, 1);
+    assert.deepEqual(h.calls.cleared, [modalState]);
+    assert.equal(h.calls.setFilesArgs.length, 0);
+    assert.equal(h.modalStates.length, 0);
+  }
+});
+
+test("browser_file_upload errors when no fileChooser modal state is active or dialog blocks it", async () => {
+  const missing = makeUploadHarness();
+  await missing.uploadTool.handle(missing.context, {}, missing.response, null);
+  assert.equal(missing.calls.errors.length, 1);
+  assert.match(missing.calls.errors[0], /related modal state present/);
+
+  const blocked = makeUploadHarness({
+    initialModalStates: [{ type: "dialog", description: '"alert" dialog' }],
+  });
+  await blocked.uploadTool.handle(blocked.context, {}, blocked.response, null);
+  assert.equal(blocked.calls.errors.length, 1);
+  assert.match(blocked.calls.errors[0], /related modal state present/);
+
+  const mixed = makeUploadHarness();
+  mixed.modalStates.push(
+    { type: "fileChooser", fileChooser: mixed.fileChooser },
+    { type: "dialog", description: '"confirm" dialog' }
+  );
+  await mixed.uploadTool.handle(mixed.context, {}, mixed.response, null);
+  assert.equal(mixed.calls.errors.length, 1);
+  assert.match(mixed.calls.errors[0], /does not handle the modal state/);
+  assert.equal(mixed.calls.cleared.length, 0);
+});
+
+test("browser_file_upload restores modalState when setFiles throws", async () => {
+  const h = makeUploadHarness({
+    onSetFiles: async () => {
+      throw new Error("CDP file chooser detached");
+    },
+  });
+  const modalState = { type: "fileChooser", fileChooser: h.fileChooser };
+  h.modalStates.push(modalState);
+
+  await h.uploadTool.handle(
+    h.context,
+    { files: [{ name: "a.txt", contentBase64: Buffer.from("hi").toString("base64") }] },
+    h.response,
+    null
+  );
+
+  assert.equal(h.calls.errors.length, 1);
+  assert.match(h.calls.errors[0], /CDP file chooser detached/);
+  assert.deepEqual(h.calls.cleared, [modalState]);
+  assert.deepEqual(h.calls.restored, [modalState]);
+  assert.deepEqual(h.modalStates, [modalState]);
 });
 
 test("run hardens tools, decorates the MCP command, and invokes parseAsync with built argv", async () => {

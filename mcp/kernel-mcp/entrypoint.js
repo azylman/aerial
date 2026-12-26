@@ -2,18 +2,38 @@
 "use strict";
 
 const fs = require("fs");
+const path = require("path");
 
 const DEFAULT_CONFIG_PATHS = ["/config/config.yaml", "/local/config.yaml"];
 
 // Default tools removed before MCP registration to prevent arbitrary JS
-// execution, local file reads, and network-buffer auth/body disclosure.
+// execution and network-buffer auth/body disclosure. browser_file_upload is
+// enabled strictly for in-band CDP payloads and rejects server-local paths.
 const DISABLED_TOOLS = new Set([
   "browser_run_code_unsafe",
   "browser_evaluate",
-  "browser_file_upload",
   "browser_network_request",
   "browser_network_requests",
 ]);
+
+// Keep decoded payloads safely under patchright-core's 4 MB HTTP message cap
+// after base64 expansion (~33%) and JSON-RPC framing overhead.
+const MAX_UPLOAD_TOTAL_BYTES = 2621440;
+const STRICT_BASE64_RE =
+  /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+const EXTENSION_MIME_TYPES = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".svg": "image/svg+xml",
+  ".pdf": "application/pdf",
+  ".txt": "text/plain",
+  ".csv": "text/csv",
+  ".json": "application/json",
+  ".md": "text/markdown",
+};
 
 const CARD_PATTERN = /\b(?:\d[ -]*?){13,16}\b/g;
 const SENSITIVE_FIELD_RE =
@@ -616,6 +636,236 @@ function resetSensitiveState() {
   sharedSecrets.clear();
 }
 
+function inferMimeType(fileName) {
+  const ext = path.extname(fileName).toLowerCase();
+  return EXTENSION_MIME_TYPES[ext] || "application/octet-stream";
+}
+
+function decodeUploadFiles(files, maxTotalBytes = MAX_UPLOAD_TOTAL_BYTES) {
+  if (!Array.isArray(files)) {
+    throw new Error("files must be an array");
+  }
+  const payloads = [];
+  let totalBytes = 0;
+
+  for (let i = 0; i < files.length; i += 1) {
+    const entry = files[i];
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new Error(`Invalid file entry at index ${i}: expected object`);
+    }
+    if (typeof entry.name !== "string") {
+      throw new Error(
+        `Invalid file entry at index ${i}: name must be a string`
+      );
+    }
+    const baseName = path.basename(entry.name.replace(/\\/g, "/"));
+    if (
+      !baseName ||
+      !baseName.trim() ||
+      baseName === "." ||
+      baseName === ".." ||
+      baseName.includes("\0")
+    ) {
+      throw new Error(`Invalid file entry at index ${i}: invalid filename`);
+    }
+    if (typeof entry.contentBase64 !== "string") {
+      throw new Error(
+        `Invalid file entry at index ${i}: contentBase64 must be a string`
+      );
+    }
+    const contentBase64 = entry.contentBase64;
+    if (!STRICT_BASE64_RE.test(contentBase64)) {
+      throw new Error(
+        `Invalid file entry at index ${i}: contentBase64 is not valid base64`
+      );
+    }
+    const padding = contentBase64.endsWith("==")
+      ? 2
+      : contentBase64.endsWith("=")
+        ? 1
+        : 0;
+    const decodedLength = (contentBase64.length / 4) * 3 - padding;
+    if (totalBytes + decodedLength > maxTotalBytes) {
+      throw new Error(
+        `Total uploaded file size exceeds maximum of ${maxTotalBytes} bytes`
+      );
+    }
+    const buffer = Buffer.from(contentBase64, "base64");
+    if (
+      buffer.length !== decodedLength ||
+      buffer.toString("base64") !== contentBase64
+    ) {
+      throw new Error(
+        `Invalid file entry at index ${i}: contentBase64 is not valid base64`
+      );
+    }
+    totalBytes += buffer.length;
+
+    let mimeType;
+    if (
+      entry.mimeType === undefined ||
+      entry.mimeType === null ||
+      entry.mimeType === ""
+    ) {
+      mimeType = inferMimeType(baseName);
+    } else if (typeof entry.mimeType === "string") {
+      mimeType = entry.mimeType.trim() || inferMimeType(baseName);
+    } else {
+      throw new Error(
+        `Invalid file entry at index ${i}: mimeType must be a string`
+      );
+    }
+
+    payloads.push({
+      name: baseName,
+      mimeType,
+      buffer,
+    });
+  }
+
+  return payloads;
+}
+
+function loadZod(options = {}) {
+  if (options.zod) {
+    return options.zod;
+  }
+  try {
+    return require("patchright-core/lib/utilsBundle").z || null;
+  } catch (_) {
+    return null;
+  }
+}
+
+// Keep `paths` in the schema for standard Playwright MCP ergonomics: eri's
+// loopback TraceProxy (Vanadis build build-1798270994-72d35b5f, chunk 2)
+// intercepts tools/call for browser_file_upload and rewrites agent-local
+// `paths` into in-band `files` payloads before forwarding to kernel-mcp.
+// kernel-mcp itself never reads server-local disk paths.
+function extendFileUploadSchema(schema, z) {
+  if (!schema || !z || typeof z.object !== "function") {
+    return schema;
+  }
+  const fileItemSchema = z.object({
+    name: z.string().min(1).describe("Filename for the uploaded file."),
+    mimeType: z
+      .string()
+      .optional()
+      .describe(
+        "Optional MIME type; inferred from filename extension when omitted."
+      ),
+    contentBase64: z.string().describe("Standard base64-encoded file contents."),
+  });
+  const filesField = z
+    .array(fileItemSchema)
+    .optional()
+    .describe(
+      "In-band file payloads transferred over CDP (max 2.5 MiB total decoded)."
+    );
+  if (schema.inputSchema && typeof schema.inputSchema.extend === "function") {
+    return {
+      ...schema,
+      inputSchema: schema.inputSchema.extend({ files: filesField }),
+    };
+  }
+  return {
+    ...schema,
+    inputSchema: z.object({
+      paths: z
+        .array(z.string())
+        .optional()
+        .describe(
+          "The absolute paths to the files to upload. Can be single file or multiple files. If omitted, file chooser is cancelled."
+        ),
+      files: filesField,
+    }),
+  };
+}
+
+async function handleFileUpload(context, params, response) {
+  const tab = await context.ensureTab();
+  const modalStates =
+    tab && typeof tab.modalStates === "function" ? tab.modalStates() : [];
+  const modalState = Array.isArray(modalStates)
+    ? modalStates.find((state) => state && state.type === "fileChooser")
+    : null;
+  const blockingStates = Array.isArray(modalStates)
+    ? modalStates.filter((state) => state && state.type !== "fileChooser")
+    : [];
+  const skillMode = Boolean(
+    context && context.config && context.config.skillMode
+  );
+
+  if (!modalState) {
+    const msg = skillMode
+      ? `${(response && response.commandName) || "This command"} requires an open file chooser.`
+      : 'Error: The tool "browser_file_upload" can only be used when there is related modal state present.';
+    response.addError(msg);
+    return;
+  }
+  if (blockingStates.length > 0) {
+    const msg = skillMode
+      ? blockingStates
+          .map(
+            (state) =>
+              `${(response && response.commandName) || "This command"} is blocked by an open ${state.description}; run ${state.clearedBy && state.clearedBy.skill} first.`
+          )
+          .join("\n")
+      : 'Error: Tool "browser_file_upload" does not handle the modal state.';
+    response.addError(msg);
+    return;
+  }
+
+  const hasPaths =
+    Array.isArray(params && params.paths) && params.paths.length > 0;
+  const hasFiles =
+    Array.isArray(params && params.files) && params.files.length > 0;
+
+  // Never read server-local disk paths on kernel-mcp.
+  if (hasPaths && !hasFiles) {
+    response.addError(
+      'Error: "browser_file_upload" requires in-band "files" payloads rather than server-local "paths".'
+    );
+    return;
+  }
+
+  // Omitting both files and paths (or passing empty files) cancels the chooser.
+  if (!hasFiles) {
+    response.setIncludeSnapshot();
+    tab.clearModalState(modalState);
+    return;
+  }
+
+  let payloads;
+  try {
+    payloads = decodeUploadFiles(params.files, MAX_UPLOAD_TOTAL_BYTES);
+  } catch (err) {
+    response.addError(err instanceof Error ? err.message : String(err));
+    return;
+  }
+
+  const runUpload = async () => {
+    response.setIncludeSnapshot();
+    tab.clearModalState(modalState);
+    try {
+      await tab.waitForCompletion(async () => {
+        await modalState.fileChooser.setFiles(payloads);
+      });
+    } catch (err) {
+      if (typeof tab.setModalState === "function") {
+        tab.setModalState(modalState);
+      }
+      response.addError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  if (typeof tab.raceAgainstNewModalState === "function") {
+    await tab.raceAgainstNewModalState(runUpload);
+    return;
+  }
+  await runUpload();
+}
+
 function hardenTools(tools, options = {}) {
   const list = tools && tools.browserTools;
   if (!Array.isArray(list)) {
@@ -629,6 +879,7 @@ function hardenTools(tools, options = {}) {
     typeof options.probeTimeoutMs === "number"
       ? options.probeTimeoutMs
       : SENSITIVE_PROBE_TIMEOUT_MS;
+  const z = loadZod(options);
   const kept = list.filter(
     (tool) => !tool || !tool.schema || !DISABLED_TOOLS.has(tool.schema.name)
   );
@@ -639,7 +890,11 @@ function hardenTools(tools, options = {}) {
       continue;
     }
     const name = tool.schema && tool.schema.name;
-    const origHandle = tool.handle;
+    let baseHandle = tool.handle;
+    if (name === "browser_file_upload") {
+      tool.schema = extendFileUploadSchema(tool.schema, z);
+      baseHandle = handleFileUpload;
+    }
     tool.handle = async (context, params, response, signal) => {
       ensureContextRedactor(context);
       const tabBefore =
@@ -648,7 +903,7 @@ function hardenTools(tools, options = {}) {
         getSensitiveTargets(context).clear();
       }
       await captureDynamicSecrets(name, context, params, probeTimeoutMs);
-      const result = await origHandle.call(
+      const result = await baseHandle.call(
         tool,
         context,
         params,
@@ -698,12 +953,14 @@ if (require.main === module) {
 module.exports = {
   DEFAULT_CONFIG_PATHS,
   DISABLED_TOOLS,
+  MAX_UPLOAD_TOTAL_BYTES,
   parseSimpleYaml,
   parseConfig,
   buildArgs,
   sanitizeCardNumbers,
   sanitizeSensitiveSnapshotLines,
   resetSensitiveState,
+  decodeUploadFiles,
   hardenTools,
   run,
 };
