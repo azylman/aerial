@@ -46,8 +46,9 @@ data:
         HINDSIGHT_API_WEBHOOK_ALLOWED_HOSTS: "synapse.default.svc.cluster.local"
         HINDSIGHT_API_WEBHOOK_URL: "http://synapse.default.svc.cluster.local:4020/webhooks/hindsight"
         HINDSIGHT_API_WEBHOOK_EVENT_TYPES: "retain.completed,consolidation.completed,mental_model.refreshed,memory_defense.triggered"
-        HINDSIGHT_API_RERANKER_PROVIDER: flashrank
-        HINDSIGHT_API_RERANKER_FLASHRANK_MODEL: ms-marco-TinyBERT-L-2-v2
+        HINDSIGHT_API_RERANKER_PROVIDER: onnx
+        HINDSIGHT_API_RERANKER_ONNX_MODEL_ID: Xenova/ms-marco-MiniLM-L-6-v2
+        HINDSIGHT_API_RERANKER_ONNX_FILE: onnx/model_quantized.onnx
         HINDSIGHT_API_RERANKER_MAX_CANDIDATES: "64"
         HINDSIGHT_API_DEFAULT_OBSERVATION_SCOPES: "shared"
         HINDSIGHT_API_RETAIN_MISSION: "Focus on durable facts about people, relationships, household/family details, preferences, routines, hardware/system architecture decisions, bug root causes, non-obvious gotchas, verified fixes, and lessons learned. Ignore transient CI/PR/build status updates, ephemeral operational tweaks (temporary batch sizes, retry counts, pod restarts), and routine acknowledgment chatter."
