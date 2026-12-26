@@ -21,13 +21,14 @@ const SENSITIVE_FIELD_RE =
 const SENSITIVE_AUTOCOMPLETE_RE = /password|one-time-code|^cc-(?:number|csc)$/i;
 const SENSITIVE_INPUT_SELECTOR =
   'input[type="password"], input[autocomplete*="password" i], input[autocomplete="one-time-code" i], input[autocomplete="cc-number" i], input[autocomplete="cc-csc" i]';
-const SNAPSHOT_INPUT_ROLE_RE =
-  /^\s*-\s+(?:textbox|spinbutton|searchbox|combobox)\b/;
 const REF_TOKEN_RE = /\[ref=([^\]]+)\]/;
 const NAVIGATION_TOOLS = new Set(["browser_navigate", "browser_navigate_back"]);
 const MAX_TRACKED_SECRETS = 128;
 const MAX_TRACKED_TARGETS = 64;
 const MAX_DOM_SENSITIVE_INPUTS = 16;
+const DEFAULT_DOM_SCAN_TIMEOUT_MS = 2000;
+const SENSITIVE_PROBE_TIMEOUT_MS = 1500;
+const TIMED_OUT = Symbol("timed_out");
 
 // Shared across all MCP sessions in the process because kernel-mcp connects
 // to one shared browser context (--shared-browser-context).
@@ -220,36 +221,146 @@ function recordSensitiveTarget(context, target) {
   addBounded(getSensitiveTargets(context), target.trim(), MAX_TRACKED_TARGETS);
 }
 
-function splitSnapshotFieldLine(line) {
-  if (!SNAPSHOT_INPUT_ROLE_RE.test(line)) {
+function scanDoubleQuoted(str, start) {
+  let i = start + 1;
+  while (i < str.length) {
+    const ch = str[i];
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === '"') {
+      return i + 1;
+    }
+    i += 1;
+  }
+  return -1;
+}
+
+function scanSingleQuotedYaml(str, start) {
+  let i = start + 1;
+  while (i < str.length) {
+    if (str[i] === "'") {
+      if (str[i + 1] === "'") {
+        i += 2;
+        continue;
+      }
+      return i + 1;
+    }
+    i += 1;
+  }
+  return -1;
+}
+
+function scanFieldKey(str, start) {
+  const roleMatch = str
+    .slice(start)
+    .match(/^(?:textbox|spinbutton|searchbox|combobox)\b/);
+  if (!roleMatch) {
     return null;
   }
-  const bracketIdx = line.lastIndexOf("]");
-  if (bracketIdx !== -1) {
-    const tail = line.slice(bracketIdx + 1);
-    const sepMatch = tail.match(/^(\s*:\s*)(.+)$/);
-    if (!sepMatch) {
+  let i = start + roleMatch[0].length;
+  while (i < str.length && (str[i] === " " || str[i] === "\t")) {
+    i += 1;
+  }
+  if (str[i] === '"') {
+    const end = scanDoubleQuoted(str, i);
+    if (end === -1) {
+      return null;
+    }
+    i = end;
+  }
+  const attrsStart = i;
+  while (i < str.length) {
+    const wsStart = i;
+    while (i < str.length && (str[i] === " " || str[i] === "\t")) {
+      i += 1;
+    }
+    if (str[i] !== "[") {
+      i = wsStart;
+      break;
+    }
+    const close = str.indexOf("]", i + 1);
+    if (close === -1) {
+      return null;
+    }
+    i = close + 1;
+  }
+  return {
+    key: str.slice(start, i),
+    attrs: str.slice(attrsStart, i),
+    end: i,
+  };
+}
+
+function splitSnapshotFieldLine(line) {
+  const listMatch = line.match(/^(\s*)-\s+/);
+  if (!listMatch) {
+    return null;
+  }
+  const indent = listMatch[1].length;
+  const keyStart = listMatch[0].length;
+  let headerEnd;
+  let attrs;
+
+  // patchright-core's yamlEscapeKeyIfNeeded single-quotes keys containing ": ".
+  if (line[keyStart] === "'") {
+    const quoteEnd = scanSingleQuotedYaml(line, keyStart);
+    if (quoteEnd === -1) {
+      return null;
+    }
+    const unescaped = line
+      .slice(keyStart + 1, quoteEnd - 1)
+      .replaceAll("''", "'");
+    const parsed = scanFieldKey(unescaped, 0);
+    if (!parsed || parsed.end !== unescaped.length) {
+      return null;
+    }
+    headerEnd = quoteEnd;
+    attrs = parsed.attrs;
+  } else {
+    const parsed = scanFieldKey(line, keyStart);
+    if (!parsed) {
+      return null;
+    }
+    headerEnd = parsed.end;
+    attrs = parsed.attrs;
+  }
+
+  const header = line.slice(0, headerEnd);
+  const rest = line.slice(headerEnd);
+  const sepMatch = rest.match(/^([ \t]*:[ \t]*)(.*)$/);
+  if (!sepMatch) {
+    if (rest.trim() !== "") {
       return null;
     }
     return {
-      header: line.slice(0, bracketIdx + 1),
-      prefix: line.slice(0, bracketIdx + 1) + sepMatch[1],
-      value: sepMatch[2],
+      indent,
+      header,
+      attrs,
+      isContainer: false,
+      prefix: null,
+      value: null,
     };
   }
-  const colonIdx = line.lastIndexOf(":");
-  if (colonIdx === -1) {
-    return null;
+  const value = sepMatch[2];
+  if (!value.trim()) {
+    return {
+      indent,
+      header,
+      attrs,
+      isContainer: true,
+      prefix: null,
+      value: null,
+    };
   }
-  const tail = line.slice(colonIdx + 1);
-  if (!tail.trim()) {
-    return null;
-  }
-  const sepLen = tail.length - tail.trimStart().length;
   return {
-    header: line.slice(0, colonIdx),
-    prefix: line.slice(0, colonIdx + 1 + sepLen),
-    value: tail.trimStart(),
+    indent,
+    header,
+    attrs,
+    isContainer: false,
+    prefix: header + sepMatch[1],
+    value,
   };
 }
 
@@ -257,20 +368,47 @@ function sanitizeSensitiveSnapshotLines(text, sensitiveTargets) {
   if (!text) {
     return "";
   }
+  let activeSensitiveIndent = null;
   return String(text)
     .split("\n")
     .map((line) => {
-      const parts = splitSnapshotFieldLine(line);
-      if (!parts) {
+      if (!line.trim()) {
         return line;
       }
-      const refMatch = parts.header.match(REF_TOKEN_RE);
-      const isTrackedTarget =
-        Boolean(refMatch) &&
-        Boolean(sensitiveTargets) &&
-        sensitiveTargets.has(refMatch[1]);
-      if (isTrackedTarget || SENSITIVE_FIELD_RE.test(parts.header)) {
-        return `${parts.prefix}[REDACTED_SECRET]`;
+      const lineIndent = line.match(/^(\s*)/)[1].length;
+      if (
+        activeSensitiveIndent !== null &&
+        lineIndent <= activeSensitiveIndent
+      ) {
+        activeSensitiveIndent = null;
+      }
+
+      const parts = splitSnapshotFieldLine(line);
+      if (parts) {
+        const refMatch = parts.attrs.match(REF_TOKEN_RE);
+        const isTrackedTarget =
+          Boolean(refMatch) &&
+          Boolean(sensitiveTargets) &&
+          sensitiveTargets.has(refMatch[1]);
+        if (isTrackedTarget || SENSITIVE_FIELD_RE.test(parts.header)) {
+          if (parts.value !== null) {
+            return `${parts.prefix}[REDACTED_SECRET]`;
+          }
+          if (parts.isContainer && activeSensitiveIndent === null) {
+            activeSensitiveIndent = parts.indent;
+          }
+          return line;
+        }
+      }
+
+      if (activeSensitiveIndent !== null) {
+        const textMatch = line.match(/^(\s*-\s+text:\s*)(.+)$/);
+        if (textMatch) {
+          const val = textMatch[2].trim();
+          if (val && val !== '""' && val !== "''") {
+            return `${textMatch[1]}[REDACTED_SECRET]`;
+          }
+        }
       }
       return line;
     })
@@ -308,24 +446,63 @@ function ensureContextRedactor(context) {
   };
 }
 
-async function isSensitiveTarget(tab, target, label) {
-  if (tab && typeof tab.targetLocator === "function" && target) {
+function hasPendingModalState(tab) {
+  if (!tab || typeof tab.modalStates !== "function") {
+    return false;
+  }
+  const states = tab.modalStates();
+  return Array.isArray(states) && states.length > 0;
+}
+
+function withTimeout(promise, timeoutMs) {
+  let timer;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(TIMED_OUT), timeoutMs);
+    if (typeof timer.unref === "function") {
+      timer.unref();
+    }
+  });
+  return Promise.race([
+    Promise.resolve(promise).catch(() => TIMED_OUT),
+    timeout,
+  ]).finally(() => {
+    if (timer) {
+      clearTimeout(timer);
+    }
+  });
+}
+
+async function isSensitiveTarget(tab, target, label, timeoutMs = SENSITIVE_PROBE_TIMEOUT_MS) {
+  if (
+    tab &&
+    !hasPendingModalState(tab) &&
+    typeof tab.targetLocator === "function" &&
+    target
+  ) {
     try {
-      const resolved = await tab.targetLocator({ target, element: label });
-      const locator = resolved && resolved.locator;
-      if (locator && typeof locator.getAttribute === "function") {
-        const typeAttr = String(
-          (await locator.getAttribute("type", { timeout: 1000 })) || ""
-        ).toLowerCase();
-        if (typeAttr === "password") {
-          return { sensitive: true, minLength: 4 };
+      const probe = async () => {
+        const resolved = await tab.targetLocator({ target, element: label });
+        const locator = resolved && resolved.locator;
+        if (locator && typeof locator.getAttribute === "function") {
+          const typeAttr = String(
+            (await locator.getAttribute("type", { timeout: 1000 })) || ""
+          ).toLowerCase();
+          if (typeAttr === "password") {
+            return { sensitive: true, minLength: 4 };
+          }
+          const autoAttr = String(
+            (await locator.getAttribute("autocomplete", { timeout: 1000 })) ||
+              ""
+          ).toLowerCase();
+          if (SENSITIVE_AUTOCOMPLETE_RE.test(autoAttr)) {
+            return { sensitive: true, minLength: 4 };
+          }
         }
-        const autoAttr = String(
-          (await locator.getAttribute("autocomplete", { timeout: 1000 })) || ""
-        ).toLowerCase();
-        if (SENSITIVE_AUTOCOMPLETE_RE.test(autoAttr)) {
-          return { sensitive: true, minLength: 4 };
-        }
+        return null;
+      };
+      const result = await withTimeout(probe(), timeoutMs);
+      if (result && result !== TIMED_OUT) {
+        return result;
       }
     } catch (_) {
       // Fall back to label heuristic; upstream handler reports locator errors.
@@ -337,7 +514,7 @@ async function isSensitiveTarget(tab, target, label) {
   return { sensitive: false, minLength: 0 };
 }
 
-async function captureDynamicSecrets(toolName, context, params) {
+async function captureDynamicSecrets(toolName, context, params, timeoutMs) {
   if (
     !params ||
     (toolName !== "browser_type" && toolName !== "browser_fill_form")
@@ -346,8 +523,16 @@ async function captureDynamicSecrets(toolName, context, params) {
   }
   const tab =
     typeof context.currentTab === "function" ? context.currentTab() : null;
+  if (hasPendingModalState(tab)) {
+    return;
+  }
   if (toolName === "browser_type") {
-    const check = await isSensitiveTarget(tab, params.target, params.element);
+    const check = await isSensitiveTarget(
+      tab,
+      params.target,
+      params.element,
+      timeoutMs
+    );
     if (check.sensitive) {
       recordSensitiveTarget(context, params.target);
       recordSecret(params.text, check.minLength);
@@ -356,7 +541,15 @@ async function captureDynamicSecrets(toolName, context, params) {
   }
   const fields = Array.isArray(params.fields) ? params.fields : [];
   for (const field of fields) {
-    const check = await isSensitiveTarget(tab, field.target, field.name);
+    if (hasPendingModalState(tab)) {
+      return;
+    }
+    const check = await isSensitiveTarget(
+      tab,
+      field.target,
+      field.name,
+      timeoutMs
+    );
     if (check.sensitive) {
       recordSensitiveTarget(context, field.target);
       recordSecret(field.value, check.minLength);
@@ -364,44 +557,78 @@ async function captureDynamicSecrets(toolName, context, params) {
   }
 }
 
-async function collectPageSensitiveValues(context) {
+async function collectPageSensitiveValues(
+  context,
+  timeoutMs = DEFAULT_DOM_SCAN_TIMEOUT_MS
+) {
   const tab =
     typeof context.currentTab === "function" ? context.currentTab() : null;
-  const page = tab && tab.page;
+  if (!tab || hasPendingModalState(tab)) {
+    return;
+  }
+  const page = tab.page;
   if (!page || typeof page.locator !== "function") {
     return;
   }
-  try {
-    const loc = page.locator(SENSITIVE_INPUT_SELECTOR);
-    const count = Math.min(await loc.count(), MAX_DOM_SENSITIVE_INPUTS);
-    for (let i = 0; i < count; i += 1) {
-      const item = loc.nth(i);
-      const val = await item.inputValue({ timeout: 500 });
-      if (!val) {
-        continue;
+  let stopped = false;
+  const deadline = Date.now() + timeoutMs;
+  const scan = async () => {
+    try {
+      const loc = page.locator(SENSITIVE_INPUT_SELECTOR);
+      const rawCount = await loc.count();
+      if (stopped || Date.now() >= deadline || hasPendingModalState(tab)) {
+        return;
       }
-      const typeAttr = String(
-        (await item.getAttribute("type", { timeout: 500 })) || ""
-      ).toLowerCase();
-      // Keep short non-password values (e.g. 3-digit CVVs) out of global
-      // replacement; snapshot lines blank those at the field level instead.
-      const minLength = typeAttr === "password" ? 4 : 6;
-      recordSecret(val, minLength);
+      const count = Math.min(rawCount, MAX_DOM_SENSITIVE_INPUTS);
+      for (let i = 0; i < count; i += 1) {
+        const remaining = deadline - Date.now();
+        if (stopped || remaining <= 0 || hasPendingModalState(tab)) {
+          return;
+        }
+        const item = loc.nth(i);
+        const val = await item.inputValue({ timeout: Math.min(500, remaining) });
+        if (!val) {
+          continue;
+        }
+        const attrRemaining = deadline - Date.now();
+        if (stopped || attrRemaining <= 0 || hasPendingModalState(tab)) {
+          return;
+        }
+        const typeAttr = String(
+          (await item.getAttribute("type", {
+            timeout: Math.min(500, attrRemaining),
+          })) || ""
+        ).toLowerCase();
+        // Keep short non-password values (e.g. 3-digit CVVs) out of global
+        // replacement; snapshot lines blank those at the field level instead.
+        const minLength = typeAttr === "password" ? 4 : 6;
+        recordSecret(val, minLength);
+      }
+    } catch (_) {
+      // Best-effort DOM scan; never fail a browser action if page is navigating.
     }
-  } catch (_) {
-    // Best-effort DOM scan; never fail a browser action if page is navigating.
-  }
+  };
+  await withTimeout(scan(), timeoutMs);
+  stopped = true;
 }
 
 function resetSensitiveState() {
   sharedSecrets.clear();
 }
 
-function hardenTools(tools) {
+function hardenTools(tools, options = {}) {
   const list = tools && tools.browserTools;
   if (!Array.isArray(list)) {
     throw new Error("patchright-core tools.browserTools array is unavailable");
   }
+  const domScanTimeoutMs =
+    typeof options.domScanTimeoutMs === "number"
+      ? options.domScanTimeoutMs
+      : DEFAULT_DOM_SCAN_TIMEOUT_MS;
+  const probeTimeoutMs =
+    typeof options.probeTimeoutMs === "number"
+      ? options.probeTimeoutMs
+      : SENSITIVE_PROBE_TIMEOUT_MS;
   const kept = list.filter(
     (tool) => !tool || !tool.schema || !DISABLED_TOOLS.has(tool.schema.name)
   );
@@ -415,10 +642,12 @@ function hardenTools(tools) {
     const origHandle = tool.handle;
     tool.handle = async (context, params, response, signal) => {
       ensureContextRedactor(context);
-      if (NAVIGATION_TOOLS.has(name)) {
+      const tabBefore =
+        typeof context.currentTab === "function" ? context.currentTab() : null;
+      if (NAVIGATION_TOOLS.has(name) && !hasPendingModalState(tabBefore)) {
         getSensitiveTargets(context).clear();
       }
-      await captureDynamicSecrets(name, context, params);
+      await captureDynamicSecrets(name, context, params, probeTimeoutMs);
       const result = await origHandle.call(
         tool,
         context,
@@ -426,7 +655,7 @@ function hardenTools(tools) {
         response,
         signal
       );
-      await collectPageSensitiveValues(context);
+      await collectPageSensitiveValues(context, domScanTimeoutMs);
       return result;
     };
   }
