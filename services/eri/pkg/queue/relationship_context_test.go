@@ -607,9 +607,10 @@ func TestNormalizeHindsightRecallQuery(t *testing.T) {
 			want:     "<@999999> check status",
 		},
 		{
-			name: "rewrites aliases longest-first in author and content including @alias",
+			name: "rewrites aliases longest-first and prepends author only for first-person turns",
 			burst: []db.Message{
 				{AuthorName: "user123", Content: "<@123456> ask @sam lee and sam about sam leex"},
+				{AuthorName: "user123", Content: "<@123456> tell @sam lee about my order"},
 			},
 			matchedAliases: map[string]string{
 				"user123": "Taylor Example",
@@ -618,17 +619,17 @@ func TestNormalizeHindsightRecallQuery(t *testing.T) {
 			},
 			botUserID: "123456",
 			botNames:  []string{"aerial"},
-			want:      "Taylor Example: ask Samuel Lee and Sam about Sam leex",
+			want:      "ask Samuel Lee and Sam about Sam leex\nTaylor Example: tell Samuel Lee about my order",
 		},
 		{
 			name: "protects already-canonical names from partial alias rewriting",
 			burst: []db.Message{
-				{AuthorName: "Sam Lee", Content: "ask Sam Lee and sam about it"},
+				{AuthorName: "Sam Lee", Content: "ask Sam Lee and sam about our plan"},
 			},
 			matchedAliases: map[string]string{
 				"sam": "Sam Lee",
 			},
-			want: "Sam Lee: ask Sam Lee and Sam Lee about it",
+			want: "Sam Lee: ask Sam Lee and Sam Lee about our plan",
 		},
 		{
 			name: "prevents double replacement and preserves emails and partial words",
@@ -645,21 +646,22 @@ func TestNormalizeHindsightRecallQuery(t *testing.T) {
 		{
 			name: "handles @-prefixed alias keys and empty alias map",
 			burst: []db.Message{
-				{AuthorName: "jdoe", Content: "hey @jdoe and @bob"},
+				{AuthorName: "jdoe", Content: "hey @jdoe and @bob, check my status"},
 			},
 			matchedAliases: map[string]string{
 				"@jdoe": "Jane Doe",
 				"":      "Ignored",
 			},
-			want: "Jane Doe: hey Jane Doe and @bob",
+			want: "Jane Doe: hey Jane Doe and @bob, check my status",
 		},
 		{
-			name: "nil matched aliases leaves author and content intact",
+			name: "nil matched aliases leaves author intact on first-person turns and omits it otherwise",
 			burst: []db.Message{
 				{AuthorName: "user123", Content: "@aerial status please"},
+				{AuthorName: "user123", Content: "@aerial what is my status"},
 			},
 			botNames: []string{"aerial"},
-			want:     "user123: status please",
+			want:     "status please\nuser123: what is my status",
 		},
 		{
 			name: "deduplicates identical normalized lines preserving order",
@@ -671,7 +673,28 @@ func TestNormalizeHindsightRecallQuery(t *testing.T) {
 			matchedAliases: map[string]string{"user123": "Taylor Example"},
 			botUserID:      "123",
 			botNames:       []string{"aerial"},
-			want:           "Taylor Example: check deploy\nTaylor Example: check logs",
+			want:           "check deploy\ncheck logs",
+		},
+		{
+			name: "skips low-signal acknowledgments and synthetic vanadis wake prompts",
+			burst: []db.Message{
+				{AuthorName: "user123", Content: "yeah do it"},
+				{AuthorName: "user123", Content: "okay let's do this!"},
+				{AuthorName: "user123", Content: "I think won’t do"},
+				{AuthorName: "user123", Content: "   ...   "},
+				{AuthorName: "vanadis", Content: "[VANADIS BUILD COMPLETED]\nAll chunks completed successfully."},
+				{AuthorName: "vanadis", Content: "[vanadis chunk failed]\nChunk 1 failed"},
+			},
+			matchedAliases: map[string]string{"user123": "Taylor Example"},
+			want:           "",
+		},
+		{
+			name: "keeps substantive first-person contractions with curly apostrophe",
+			burst: []db.Message{
+				{AuthorName: "user123", Content: "I’ve got a question about our grill"},
+			},
+			matchedAliases: map[string]string{"user123": "Taylor Example"},
+			want:           "Taylor Example: I’ve got a question about our grill",
 		},
 	}
 
@@ -895,12 +918,12 @@ func TestResolveRelationshipPromptContext_HindsightLiveRecall(t *testing.T) {
 		{
 			name:               "populates MemoryContext from filtered hindsight observations with coven include_memory=false",
 			covenResp:          `{"entities":[{"id":1,"canonical_name":"Sam","kind":"person","summary":"Lead"}],"context":"Sam (person): Lead","matched_aliases":{"user123":"Taylor Example"}}`,
-			burst:              []db.Message{{AuthorName: "user123", Content: "<@12345> @aerial: matcha order?"}},
+			burst:              []db.Message{{AuthorName: "user123", Content: "<@12345> @aerial: what is my matcha order?"}},
 			hindsightStatus:    http.StatusOK,
 			hindsightBody:      `{"results":[{"id":"obs-1","text":"Prefers iced oat matcha","type":"observation","scores":{"final":1.10,"reranker":0.99}},{"id":"obs-2","text":"Unrelated tail","type":"observation","scores":{"final":0.42,"reranker":0.25}}]}`,
 			wantHindsightCalls: 1,
 			wantStatus:         hindsightStatusSuccess,
-			wantQuery:          "Taylor Example: matcha order?",
+			wantQuery:          "Taylor Example: what is my matcha order?",
 			wantMemoryContext:  "- [id:obs-1] Prefers iced oat matcha",
 			wantMemoryCount:    1,
 			wantPromptContains: []string{"<retrieved_memory>", "- [id:obs-1] Prefers iced oat matcha", "<RELATIONSHIP_CONTEXT>", "Sam (person): Lead"},
@@ -940,6 +963,24 @@ func TestResolveRelationshipPromptContext_HindsightLiveRecall(t *testing.T) {
 			name:               "bare bot mention skips hindsight live recall",
 			covenResp:          `{"entities":[],"context":""}`,
 			burst:              []db.Message{{AuthorName: "user123", Content: "<@12345> @aerial"}},
+			wantHindsightCalls: 0,
+			wantMemoryContext:  "",
+			wantMemoryCount:    0,
+			wantPromptExcludes: []string{"<retrieved_memory>"},
+		},
+		{
+			name:               "low-signal acknowledgment skips hindsight live recall",
+			covenResp:          `{"entities":[],"context":"","matched_aliases":{"user123":"Taylor Example"}}`,
+			burst:              []db.Message{{AuthorName: "user123", Content: "yeah do it"}},
+			wantHindsightCalls: 0,
+			wantMemoryContext:  "",
+			wantMemoryCount:    0,
+			wantPromptExcludes: []string{"<retrieved_memory>"},
+		},
+		{
+			name:               "synthetic vanadis wake skips hindsight live recall",
+			covenResp:          `{"entities":[],"context":""}`,
+			burst:              []db.Message{{AuthorName: "vanadis", Content: "[VANADIS BUILD COMPLETED]\nAll chunks completed successfully."}},
 			wantHindsightCalls: 0,
 			wantMemoryContext:  "",
 			wantMemoryCount:    0,
