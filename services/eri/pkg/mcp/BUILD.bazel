@@ -51,6 +51,7 @@ go_test(
         "dispatcher_test.go",
         "escalate_test.go",
         "goleak_test.go",
+        "kernel_upload_internal_test.go",
         "kernel_upload_test.go",
         "otellogs_internal_test.go",
         "otellogs_test.go",

@@ -23,7 +23,6 @@ type uploadRequestEnvelope struct {
 		Name      string         `json:"name"`
 		Meta      map[string]any `json:"_meta"`
 		Arguments struct {
-			Paths []string `json:"paths"`
 			Files []struct {
 				Name          string `json:"name"`
 				MIMEType      string `json:"mimeType"`
@@ -92,7 +91,6 @@ func TestRewriteKernelFileUploadRequest_SingleAndMultiFile(t *testing.T) {
 	assert.Equal(t, "tools/call", env.Method)
 	assert.Equal(t, "browser_file_upload", env.Params.Name)
 	assert.Equal(t, "toolu_upload_1", env.Params.Meta["claudecode/toolUseId"])
-	assert.Empty(t, env.Params.Arguments.Paths)
 
 	// Confirm the "paths" key itself was removed from params.arguments.
 	var rawRoot map[string]json.RawMessage
@@ -245,6 +243,32 @@ func TestRewriteKernelFileUploadRequest_ValidationErrors(t *testing.T) {
 	escapeLink := filepath.Join(dir, "escape.txt")
 	require.NoError(t, os.Symlink("/etc/passwd", escapeLink))
 
+	dotConfigFile := filepath.Join(dir, ".config", "link-cli-nodejs", "config.json")
+	require.NoError(t, os.MkdirAll(filepath.Dir(dotConfigFile), 0o700))
+	require.NoError(t, os.WriteFile(dotConfigFile, []byte(`{"token":"secret"}`), 0o600))
+
+	dotClaudeCreds := filepath.Join(dir, ".claude", ".credentials.json")
+	require.NoError(t, os.MkdirAll(filepath.Dir(dotClaudeCreds), 0o700))
+	require.NoError(t, os.WriteFile(dotClaudeCreds, []byte(`{"token":"secret"}`), 0o600))
+
+	dotCodexAuth := filepath.Join(dir, ".codex", "auth.json")
+	require.NoError(t, os.MkdirAll(filepath.Dir(dotCodexAuth), 0o700))
+	require.NoError(t, os.WriteFile(dotCodexAuth, []byte(`{"token":"secret"}`), 0o600))
+
+	dotGeminiToken := filepath.Join(dir, ".gemini", "antigravity-cli", "antigravity-oauth-token")
+	require.NoError(t, os.MkdirAll(filepath.Dir(dotGeminiToken), 0o700))
+	require.NoError(t, os.WriteFile(dotGeminiToken, []byte("secret"), 0o600))
+
+	dotMuseAuth := filepath.Join(dir, ".muse", "auth.json")
+	require.NoError(t, os.MkdirAll(filepath.Dir(dotMuseAuth), 0o700))
+	require.NoError(t, os.WriteFile(dotMuseAuth, []byte(`{"token":"secret"}`), 0o600))
+
+	dotEnvFile := filepath.Join(dir, ".env.local")
+	require.NoError(t, os.WriteFile(dotEnvFile, []byte("SECRET=1"), 0o600))
+
+	deniedTargetLink := filepath.Join(dir, "innocent.png")
+	require.NoError(t, os.Symlink(dotConfigFile, deniedTargetLink))
+
 	tests := []struct {
 		name    string
 		id      any
@@ -259,9 +283,25 @@ func TestRewriteKernelFileUploadRequest_ValidationErrors(t *testing.T) {
 		{name: "relative path rejected", id: 6, paths: []any{"relative/file.png"}, wantSub: "must be an absolute path"},
 		{name: "path outside allowed roots rejected", id: 7, paths: []any{"/etc/passwd"}, wantSub: "outside allowed upload directories"},
 		{name: "traversal escaping allowed root rejected", id: 8, paths: []any{"/tmp/../etc/passwd"}, wantSub: "outside allowed upload directories"},
-		{name: "symlink escaping allowed root rejected", id: 9, paths: []any{escapeLink}, wantSub: "cannot access"},
+		{name: "symlink escaping allowed root rejected", id: 9, paths: []any{escapeLink}, wantSub: "outside allowed upload directories"},
 		{name: "single file exceeds 2.5 MiB cap", id: "big-1", paths: []any{oversizePath}, wantSub: "2621440"},
 		{name: "cumulative files exceed 2.5 MiB cap", id: "big-2", paths: []any{partOnePath, partTwoPath}, wantSub: "2621440"},
+		{name: "regular file under .config rejected", id: 10, paths: []any{dotConfigFile}, wantSub: "restricted credential or configuration location"},
+		{name: "regular file under .claude rejected", id: 11, paths: []any{dotClaudeCreds}, wantSub: "restricted credential or configuration location"},
+		{name: "regular file under .codex rejected", id: 12, paths: []any{dotCodexAuth}, wantSub: "restricted credential or configuration location"},
+		{name: "regular file under .gemini rejected", id: 13, paths: []any{dotGeminiToken}, wantSub: "restricted credential or configuration location"},
+		{name: "regular file under .muse rejected", id: 14, paths: []any{dotMuseAuth}, wantSub: "restricted credential or configuration location"},
+		{name: "dotenv file rejected", id: 15, paths: []any{dotEnvFile}, wantSub: "restricted credential or configuration location"},
+		{name: "symlink targeting .config file rejected", id: 16, paths: []any{deniedTargetLink}, wantSub: "restricted credential or configuration location"},
+		{name: "real brain .config path rejected", id: 17, paths: []any{"/data/brain/discord/.config/link-cli-nodejs/config.json"}, wantSub: "restricted credential or configuration location"},
+		{name: "real runtime .codex auth path rejected", id: 18, paths: []any{"/data/runtimes/discord/.codex/auth.json"}, wantSub: "restricted credential or configuration location"},
+		{name: "real runtime .gemini oauth token rejected", id: 19, paths: []any{"/data/runtimes/discord/.gemini/antigravity-cli/antigravity-oauth-token"}, wantSub: "restricted credential or configuration location"},
+		{name: "real runtime .gemini mcp oauth tokens rejected", id: 20, paths: []any{"/data/runtimes/discord/.gemini/antigravity-cli/mcp_oauth_tokens.json"}, wantSub: "restricted credential or configuration location"},
+		{name: "real runtime turn_env sa-token rejected", id: 21, paths: []any{"/data/runtimes/discord/.gemini/turn_env/sa-token"}, wantSub: "restricted credential or configuration location"},
+		{name: "real runtime .local muse path rejected", id: 22, paths: []any{"/data/runtimes/discord/.local/share/muse/sessions.json"}, wantSub: "restricted credential or configuration location"},
+		{name: "real brain .system_generated transcript rejected", id: 23, paths: []any{"/data/brain/conv-1/.system_generated/logs/transcript.jsonl"}, wantSub: "restricted credential or configuration location"},
+		{name: "real runtime brain .config traversal rejected", id: 24, paths: []any{"/data/runtimes/discord/.gemini/antigravity-cli/brain/discord/.config/link-cli-nodejs/config.json"}, wantSub: "restricted credential or configuration location"},
+		{name: "real runtime brain dir without file rejected", id: 25, paths: []any{"/data/runtimes/discord/.gemini/antigravity-cli/brain/conv-1"}, wantSub: "restricted credential or configuration location"},
 	}
 
 	for _, tc := range tests {

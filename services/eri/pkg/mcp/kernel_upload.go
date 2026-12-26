@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/samber/oops"
 )
@@ -25,6 +26,42 @@ const (
 	mcpToolBrowserFileUpload = "browser_file_upload"
 	jsonRPCInvalidParamsCode = -32602
 )
+
+type kernelUploadRoots struct {
+	brain    string
+	runtimes string
+	allowed  []string
+}
+
+var deniedKernelUploadSegments = []string{
+	".aws",
+	".claude",
+	".codex",
+	".config",
+	".docker",
+	".gemini",
+	".gnupg",
+	".kube",
+	".local",
+	".muse",
+	".ssh",
+	".system_generated",
+	"turn_env",
+}
+
+var deniedKernelUploadFiles = []string{
+	".antigravity-oauth-token.seed-sha256",
+	".auth.json.lock",
+	".auth.seed-sha256",
+	".credentials.json",
+	".netrc",
+	"antigravity-oauth-token",
+	"auth.json",
+	"jetski_state.pbtxt",
+	"mcp_config.json",
+	"mcp_oauth_tokens.json",
+	"sa-token",
+}
 
 type kernelUploadFilePayload struct {
 	Name          string `json:"name"`
@@ -149,8 +186,8 @@ func encodeKernelUploadFiles(rawPaths []json.RawMessage) ([]kernelUploadFilePayl
 	return files, nil
 }
 
-func allowedKernelUploadRoots() []string {
-	roots := []string{
+func defaultKernelUploadRoots() kernelUploadRoots {
+	allowed := []string{
 		"/data/brain",
 		"/data/runtimes",
 		"/tmp",
@@ -158,34 +195,116 @@ func allowedKernelUploadRoots() []string {
 	}
 	if tmp := strings.TrimSpace(os.TempDir()); tmp != "" {
 		cleanTmp := filepath.Clean(tmp)
-		if !slices.Contains(roots, cleanTmp) {
-			roots = append(roots, cleanTmp)
+		if !slices.Contains(allowed, cleanTmp) {
+			allowed = append(allowed, cleanTmp)
 		}
 	}
-	return roots
+	return kernelUploadRoots{
+		brain:    "/data/brain",
+		runtimes: "/data/runtimes",
+		allowed:  allowed,
+	}
 }
 
-func resolveKernelUploadRoot(path string) (string, string, error) {
-	if !filepath.IsAbs(path) {
-		return "", "", oops.In(errDomain).Errorf("browser_file_upload path %q must be an absolute path", path)
+func matchKernelUploadRoot(cleanPath, candidate string) (string, bool) {
+	root := filepath.Clean(candidate)
+	rel, err := filepath.Rel(root, cleanPath)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
 	}
-	clean := filepath.Clean(path)
-	for _, candidate := range allowedKernelUploadRoots() {
-		root := filepath.Clean(candidate)
-		rel, err := filepath.Rel(root, clean)
-		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	return rel, true
+}
+
+// extractRuntimeBrainArtifactRel restricts /data/runtimes reads strictly to
+// <runtime>/.gemini/{antigravity-cli,antigravity}/brain/<conversation>/<artifact...>,
+// blocking .config, .claude, .codex, .local, .gemini tokens/settings, and bare brain dirs.
+func extractRuntimeBrainArtifactRel(rel string) (string, bool) {
+	parts := strings.Split(rel, string(filepath.Separator))
+	if len(parts) < 6 {
+		return "", false
+	}
+	if parts[0] == "" || parts[1] != ".gemini" || parts[3] != "brain" || parts[4] == "" {
+		return "", false
+	}
+	if parts[2] != "antigravity-cli" && parts[2] != "antigravity" {
+		return "", false
+	}
+	return strings.Join(parts[5:], string(filepath.Separator)), true
+}
+
+func isDotEnvName(lower string) bool {
+	return lower == ".env" || strings.HasPrefix(lower, ".env.")
+}
+
+func hasDeniedKernelUploadRel(rel string) bool {
+	parts := strings.Split(rel, string(filepath.Separator))
+	for i, seg := range parts {
+		lower := strings.ToLower(seg)
+		if slices.Contains(deniedKernelUploadSegments, lower) || isDotEnvName(lower) {
+			return true
+		}
+		if i == len(parts)-1 && slices.Contains(deniedKernelUploadFiles, lower) {
+			return true
+		}
+	}
+	return false
+}
+
+func checkKernelUploadPolicy(displayPath, rootDir, rel string, roots kernelUploadRoots) error {
+	targetRel := rel
+	if rootDir == filepath.Clean(roots.runtimes) {
+		artifactRel, ok := extractRuntimeBrainArtifactRel(rel)
+		if !ok {
+			return oops.In(errDomain).Errorf("browser_file_upload path %q is in a restricted credential or configuration location", displayPath)
+		}
+		targetRel = artifactRel
+	}
+	if hasDeniedKernelUploadRel(targetRel) {
+		return oops.In(errDomain).Errorf("browser_file_upload path %q is in a restricted credential or configuration location", displayPath)
+	}
+	return nil
+}
+
+func validateKernelUploadPath(displayPath, candidate string, roots kernelUploadRoots) (string, string, error) {
+	if !filepath.IsAbs(candidate) {
+		return "", "", oops.In(errDomain).Errorf("browser_file_upload path %q must be an absolute path", displayPath)
+	}
+	clean := filepath.Clean(candidate)
+	for _, rootCandidate := range roots.allowed {
+		rootDir := filepath.Clean(rootCandidate)
+		rel, ok := matchKernelUploadRoot(clean, rootDir)
+		if !ok {
 			continue
 		}
-		return root, rel, nil
+		if err := checkKernelUploadPolicy(displayPath, rootDir, rel, roots); err != nil {
+			return "", "", err
+		}
+		return rootDir, rel, nil
 	}
-	return "", "", oops.In(errDomain).Errorf("browser_file_upload path %q is outside allowed upload directories", path)
+	return "", "", oops.In(errDomain).Errorf("browser_file_upload path %q is outside allowed upload directories", displayPath)
 }
 
 func loadKernelUploadFile(path string, remaining int64) (kernelUploadFilePayload, int64, error) {
-	rootDir, relPath, err := resolveKernelUploadRoot(path)
+	return loadKernelUploadFileWithRoots(path, remaining, defaultKernelUploadRoots())
+}
+
+func loadKernelUploadFileWithRoots(path string, remaining int64, roots kernelUploadRoots) (kernelUploadFilePayload, int64, error) {
+	// Validate the requested path before touching the filesystem so denied paths fail closed.
+	if _, _, err := validateKernelUploadPath(path, path, roots); err != nil {
+		return kernelUploadFilePayload{}, 0, err
+	}
+
+	resolved, err := filepath.EvalSymlinks(filepath.Clean(path))
+	if err != nil {
+		return kernelUploadFilePayload{}, 0, oops.In(errDomain).Wrapf(err, "browser_file_upload cannot access %q", path)
+	}
+
+	// Re-validate the resolved symlink target against allowed roots and credential/config denials.
+	rootDir, relPath, err := validateKernelUploadPath(path, resolved, roots)
 	if err != nil {
 		return kernelUploadFilePayload{}, 0, err
 	}
+
 	root, err := os.OpenRoot(rootDir)
 	if err != nil {
 		return kernelUploadFilePayload{}, 0, oops.In(errDomain).Wrapf(err, "browser_file_upload cannot open upload root %q", rootDir)
@@ -220,7 +339,7 @@ func readRootFileBounded(root *os.Root, relPath, displayPath string, maxBytes in
 		return nil, oops.In(errDomain).Errorf("browser_file_upload total payload exceeds maximum of %d bytes (2.5 MiB)", MaxKernelUploadTotalBytes)
 	}
 
-	f, err := root.Open(relPath)
+	f, err := root.OpenFile(relPath, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return nil, oops.In(errDomain).Wrapf(err, "browser_file_upload cannot open %q", displayPath)
 	}
