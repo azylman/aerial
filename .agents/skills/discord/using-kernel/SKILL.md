@@ -52,6 +52,12 @@ Guidelines and procedures for driving headless or containerized Chromium session
 3. Scroll pages via `browser_scroll` for native CDP wheel scrolling rather than injecting JS scroll scripts.
 4. Type text into input fields using CDP `Input.insertText` or `kernel-mcp` (`browser_type`) rather than assigning DOM node `value` directly.
 5. Handle intermediate UI overlays (e.g., warranty add-ons or side-sheets) by inspecting them via `browser_snapshot` and dismissing them explicitly before continuing.
+6. **Hybrid Visual Loop Mode (Opt-In)**: Keep DOM-first (`browser_get_content` / `browser_snapshot`) as the fast default. When visual layout, `<canvas>`, WebGL, custom SVG maps, or shadow-DOM overlays matter, opt into single-round-trip captures by passing `screenshot: true` on `browser_click`, `browser_type`, `browser_press_key`, or `browser_scroll` (or calling PNG `browser_screenshot`) with an optional server-side `overlay` (zero DOM mutation):
+   - Use `overlay: "grid"` for `<canvas>`, WebGL, and custom SVG maps to read CSS-pixel `x`/`y` coordinates directly.
+   - Use `overlay: "boxes"` for complex interactive DOM or overlay UIs to receive numbered bounding boxes plus compact CSS-pixel `{index, tag, text, x, y}` metadata matching `Input.dispatchMouseEvent`.
+   - When `browser_click` opens a popup (`opened_tab_id`), the returned screenshot still captures the opener tab—switch subsequent calls to `opened_tab_id` (and capture it separately if needed).
+   - If a screenshot or overlay fails after an action succeeded, `kernel-mcp` still returns `isError: false` with `screenshot_error` or `overlay_error`—do not blindly retry non-idempotent mutations.
+7. **Subagent Offloading for Long Visual Flows**: Offload long (15+ step) visual browsing flows to a short-lived subagent so accumulated PNG screenshots do not bloat the main Discord thread context window. Return only the structured outcome or final URL/confirmation to the parent thread.
 
 ### 4. Autonomous Credential Fill via 1Password CLI (`op`)
 1. When a site requires authentication, handle login autonomously via `/usr/local/bin/op` rather than prompting the user for credentials or handoff.
@@ -83,6 +89,7 @@ Guidelines and procedures for driving headless or containerized Chromium session
 - **Never subscribe to CDP `Runtime.enable` on anti-bot targets**, because modern anti-bot scripts install getter traps on console/stack trace methods that detect active Runtime domain listeners.
 - **Never use synthetic `element.click()` or programmatic value assignment**, because anti-bot event handlers inspect `event.isTrusted` and reject synthetic DOM events.
 - **Never stamp temporary `data-*` attributes or mutate third-party DOM nodes to tag click targets**, because DOM mutations can be detected by anti-bot `MutationObserver` hooks; use `browser_snapshot` for read-only discovery and `browser_click` with `selector`+`text`/`index` or direct `x`/`y` coordinates instead.
+- **Never pass `screenshot: true` on `browser_type` when entering passwords, 2FA/OTP codes, or payment card/CVV numbers**, because screenshots bypass text PII redaction and would capture sensitive field pixels.
 - **Never issue parallel page navigations or bulk fetch requests on a single CDP tab**, because concurrent requests abort in-flight requests and trigger WAF rate-limiting signatures.
 - **Never guess or construct Amazon product, search, or cart deep-links from scratch**, because fabricated or cold-session search/cart URLs are more likely to trigger bot challenges and missing session state; use URLs explicitly provided by the user or discovered via `search_web` (falling back to `https://www.amazon.com` if a cold session is challenged).
 - **Never navigate to legacy or undocumented integration endpoints (e.g., `/gp/aws/cart/add.html`)**, because bot-detection heuristics flag legacy endpoints as crawler honeypots.
