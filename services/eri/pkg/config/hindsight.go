@@ -31,6 +31,36 @@ type HindsightConfig struct {
 	MinScore              float64  `yaml:"min_score,omitempty"                json:"min_score,omitempty"`
 	TimeoutSeconds        int      `yaml:"timeout_seconds,omitempty"          json:"timeout_seconds,omitempty"`
 	Budget                string   `yaml:"budget,omitempty"                   json:"budget,omitempty"`
+
+	ThoughtsExcludeDispatchSources []string `yaml:"thoughts_exclude_dispatch_sources,omitempty" json:"thoughts_exclude_dispatch_sources,omitempty"`
+}
+
+// IsThoughtDispatchSourceExcluded reports whether Hindsight Thoughts are disabled for a dispatch source.
+func (h HindsightConfig) IsThoughtDispatchSourceExcluded(source string) bool {
+	source = strings.ToLower(strings.TrimSpace(source))
+	if source == "" {
+		return false
+	}
+	for _, e := range h.ThoughtsExcludeDispatchSources {
+		if strings.ToLower(strings.TrimSpace(e)) == source {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeThoughtExcludeSources(in []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, e := range in {
+		e = strings.ToLower(strings.TrimSpace(e))
+		if e == "" || seen[e] {
+			continue
+		}
+		seen[e] = true
+		out = append(out, e)
+	}
+	return out
 }
 
 // GetBudget returns the Hindsight recall budget (low, mid, high), defaulting to DefaultHindsightBudget.
@@ -127,5 +157,7 @@ func normalizeHindsightConfig(raw HindsightConfig) HindsightConfig {
 		MinScore:              minScore,
 		TimeoutSeconds:        timeout,
 		Budget:                raw.GetBudget(),
+
+		ThoughtsExcludeDispatchSources: normalizeThoughtExcludeSources(raw.ThoughtsExcludeDispatchSources),
 	}
 }

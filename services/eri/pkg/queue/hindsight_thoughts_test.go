@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/eri/pkg/config"
+	"github.com/azylman/aerial/services/eri/pkg/db"
 )
 
 type capturedHindsightReq struct {
@@ -670,9 +671,16 @@ func TestResolveHindsightThoughtsConfig_AndDefaults(t *testing.T) {
 			BankID:                "default-bank",
 			EngineeringBankID:     "eng-bank",
 			EngineeringChannelIDs: []string{"chan-eng"},
+
+			ThoughtsExcludeDispatchSources: []string{"heartbeat"},
 		},
 	})
 	pool := New(appCfg, WorkerPoolConfig{})
+
+	_, _, okEx := (&turnExecution{pool: pool, effectiveID: "c", threadID: "t", dispatch: &db.Dispatch{Source: " Heartbeat "}}).resolveHindsightThoughtsConfig()
+	assert.False(t, okEx)
+	_, _, okV := (&turnExecution{pool: pool, effectiveID: "c", threadID: "t", dispatch: &db.Dispatch{Source: "vanadis"}}).resolveHindsightThoughtsConfig()
+	assert.True(t, okV)
 
 	teEng := &turnExecution{pool: pool, effectiveID: "chan-eng", threadID: "th-1", turnID: "turn-1"}
 	cfg, bank, ok := teEng.resolveHindsightThoughtsConfig()
