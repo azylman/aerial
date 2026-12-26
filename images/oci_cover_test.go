@@ -105,6 +105,13 @@ func TestTarLayers(t *testing.T) {
 				"usr/local/bin/standby.js",
 			},
 		},
+		{
+			name:       "kernel mcp entrypoint layer",
+			tarRelPath: "images/kernel_mcp_entrypoint_layer.tar",
+			requiredEntries: []string{
+				"usr/local/bin/entrypoint.js",
+			},
+		},
 	}
 
 	for _, tc := range tests {
