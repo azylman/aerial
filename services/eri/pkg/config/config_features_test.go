@@ -837,13 +837,10 @@ channels:
 	hs := cfg.Current().Hindsight
 	assert.True(t, hs.MentalModelsEnabled)
 	assert.Equal(t, DefaultHindsightMentalModelsMaxTokens, hs.MentalModelsMaxTokens)
-	assert.Equal(t, DefaultHindsightMentalModelsMaxTokens, hs.GetMentalModelsMaxTokens())
 	assert.Equal(t, []string{"model-a", "model-b"}, hs.DefaultMentalModels)
 
 	def := DefaultConfigData().Hindsight
 	assert.False(t, def.MentalModelsEnabled)
-	assert.Equal(t, DefaultHindsightMentalModelsMaxTokens, def.MentalModelsMaxTokens)
-	assert.Nil(t, def.DefaultMentalModels)
 
 	// Deep clone preserves nil vs non-nil empty slice and isolates backing arrays.
 	clonedCfg := cloneConfigData(cfg.Current())

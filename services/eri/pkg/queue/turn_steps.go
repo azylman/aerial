@@ -400,9 +400,10 @@ func (p *WorkerPool) PrepareBurstTurn(ctx context.Context, threadID, turnID stri
 	}
 	te.applyPreTurnContext(decision)
 
-	// The lease tells whether the session starts cold, which shapes the prompt; the run step
-	// takes its own lease, so this one is released as soon as the prompt is built.
-	if !te.acquirePoolAndLease() {
+	// The lease tells whether the session starts cold, which shapes the prompt; defer persisting
+	// a cold lease's new session ID until buildTurnPrompt succeeds so a failed cold-start fetch
+	// (e.g. mental models) stays cold on retry.
+	if !te.acquirePoolAndLease(false) {
 		return finishPrep(ctx, s, ids, "lease unavailable")
 	}
 	defer func() {
@@ -413,6 +414,7 @@ func (p *WorkerPool) PrepareBurstTurn(ctx context.Context, threadID, turnID stri
 	if err := te.buildTurnPrompt(te.turnCtxValue()); err != nil {
 		return TurnPrep{}, err
 	}
+	te.persistColdLeaseSessionID()
 	effort, model := te.turnEffortAndModel()
 	log.Printf("[TurnRunner] Prepared turn %s for thread %s (%d message(s))", turnID, threadID, len(burst))
 	return TurnPrep{
@@ -491,7 +493,7 @@ func (p *WorkerPool) PrepareDispatchTurn(ctx context.Context, sessionKey, turnID
 	te.triggerType = "dispatch:" + d.Source
 	if !isEphem {
 		// Only session dispatches use cold-start context, and only the lease knows if the session is cold.
-		if !te.acquirePoolAndLease() {
+		if !te.acquirePoolAndLease(true) {
 			return finishDispatchPrep(ctx, s, d.ID, "lease unavailable")
 		}
 		defer func() {

@@ -331,8 +331,8 @@ func (te *turnExecution) runPostTurnHook() {
 	}
 }
 
-func (te *turnExecution) acquirePoolAndLease() bool {
-	poolErr, leaseErr := te.acquireTurnLease()
+func (te *turnExecution) acquirePoolAndLease(persistColdSession bool) bool {
+	poolErr, leaseErr := te.acquireTurnLease(persistColdSession)
 	if poolErr != nil {
 		te.failBurst(poolErr)
 		return false
@@ -354,12 +354,22 @@ func (te *turnExecution) acquirePoolAndLease() bool {
 // errTurnLeaseInterrupted reports a lease taken after the turn was interrupted (and released again).
 var errTurnLeaseInterrupted = errors.New("queue: turn interrupted while acquiring the session lease")
 
-// acquireTurnLease resolves the execution pool and takes the session lease onto te without writing
-// any row: poolErr reports pool resolution failures, leaseErr lease failures (a lease obtained after
-// the turn was interrupted is released and reported as errTurnLeaseInterrupted).
+func (te *turnExecution) persistColdLeaseSessionID() {
+	te.activeSessionMu.Lock()
+	hasLease, currSess, isCold, isEphem := te.lease != nil, te.currentSessionID, te.isCold, te.isEphemeral
+	te.activeSessionMu.Unlock()
+	if hasLease && currSess != "" && isCold && !isEphem {
+		te.saveSessionID(te.turnCtxValue(), te.threadID, currSess)
+	}
+}
+
+// acquireTurnLease resolves the execution pool and takes the session lease onto te.
+// When persistColdSession is true it also persists a cold lease's session ID immediately;
+// burst prompt preparation passes false and calls persistColdLeaseSessionID only after
+// buildTurnPrompt succeeds so a failed cold-start fetch stays cold on retry.
 //
 //nolint:contextcheck,nolintlint // pool resolution logs on the turn context, as acquirePoolAndLease always did.
-func (te *turnExecution) acquireTurnLease() (poolErr, leaseErr error) {
+func (te *turnExecution) acquireTurnLease(persistColdSession bool) (poolErr, leaseErr error) {
 	// 1. Resolve active execution pool (primary vs medium vs low effort)
 	activePool, poolKey, err := te.resolveExecutionPool()
 	if err != nil {
@@ -404,11 +414,10 @@ func (te *turnExecution) acquireTurnLease() (poolErr, leaseErr error) {
 	te.isEphemeral = poolKey.Ephemeral || lease.IsEphemeral()
 	te.turnCount = lease.TurnCount()
 	te.touchSessionIDLocked(te.leaseSessionID)
-	currSess, isCold, isEphem := te.currentSessionID, te.isCold, te.isEphemeral
 	te.activeSessionMu.Unlock()
 
-	if currSess != "" && isCold && !isEphem {
-		te.saveSessionID(te.turnCtxValue(), te.threadID, currSess)
+	if persistColdSession {
+		te.persistColdLeaseSessionID()
 	}
 	return nil, nil
 }
