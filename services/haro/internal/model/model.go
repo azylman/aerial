@@ -667,6 +667,11 @@ func FormatEventTriggerPrompt(contextHeader, prompt string) string {
 
 // validateHindsight validates hindsight webhook event types. Targets are a
 // bank ID, '*', or '<bank_id>:<mental_model_id>'.
+//
+// Sender contract: synapse's /webhooks/hindsight receiver publishes Hindsight
+// webhook events to NATS with source "hindsight", event_type set to the
+// Hindsight event name, and targets [bank_id, "*"] plus
+// "<bank_id>:<mental_model_id>" for mental_model.refreshed.
 func validateHindsight(target, eventType, normEventType string) (string, error) {
 	switch normEventType {
 	case "retain.completed", "consolidation.completed", "mental_model.refreshed", "memory_defense.triggered":
