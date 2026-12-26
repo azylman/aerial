@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/samber/oops"
@@ -148,44 +149,88 @@ func encodeKernelUploadFiles(rawPaths []json.RawMessage) ([]kernelUploadFilePayl
 	return files, nil
 }
 
-func loadKernelUploadFile(path string, remaining int64) (kernelUploadFilePayload, int64, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return kernelUploadFilePayload{}, 0, oops.In(errDomain).Wrapf(err, "browser_file_upload cannot access %q", path)
+func allowedKernelUploadRoots() []string {
+	roots := []string{
+		"/data/brain",
+		"/data/runtimes",
+		"/tmp",
+		"/dev/shm",
 	}
-	if info.IsDir() {
-		return kernelUploadFilePayload{}, 0, oops.In(errDomain).Errorf("browser_file_upload path %q is a directory, not a regular file", path)
+	if tmp := strings.TrimSpace(os.TempDir()); tmp != "" {
+		cleanTmp := filepath.Clean(tmp)
+		if !slices.Contains(roots, cleanTmp) {
+			roots = append(roots, cleanTmp)
+		}
 	}
-	if !info.Mode().IsRegular() {
-		return kernelUploadFilePayload{}, 0, oops.In(errDomain).Errorf("browser_file_upload path %q is not a regular file", path)
-	}
-	if info.Size() > remaining {
-		return kernelUploadFilePayload{}, 0, oops.In(errDomain).Errorf("browser_file_upload total payload exceeds maximum of %d bytes (2.5 MiB)", MaxKernelUploadTotalBytes)
-	}
+	return roots
+}
 
-	data, err := readFileBounded(path, remaining)
+func resolveKernelUploadRoot(path string) (string, string, error) {
+	if !filepath.IsAbs(path) {
+		return "", "", oops.In(errDomain).Errorf("browser_file_upload path %q must be an absolute path", path)
+	}
+	clean := filepath.Clean(path)
+	for _, candidate := range allowedKernelUploadRoots() {
+		root := filepath.Clean(candidate)
+		rel, err := filepath.Rel(root, clean)
+		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			continue
+		}
+		return root, rel, nil
+	}
+	return "", "", oops.In(errDomain).Errorf("browser_file_upload path %q is outside allowed upload directories", path)
+}
+
+func loadKernelUploadFile(path string, remaining int64) (kernelUploadFilePayload, int64, error) {
+	rootDir, relPath, err := resolveKernelUploadRoot(path)
 	if err != nil {
 		return kernelUploadFilePayload{}, 0, err
 	}
+	root, err := os.OpenRoot(rootDir)
+	if err != nil {
+		return kernelUploadFilePayload{}, 0, oops.In(errDomain).Wrapf(err, "browser_file_upload cannot open upload root %q", rootDir)
+	}
+	data, readErr := readRootFileBounded(root, relPath, path, remaining)
+	closeErr := root.Close()
+	if readErr != nil {
+		return kernelUploadFilePayload{}, 0, readErr
+	}
+	if closeErr != nil {
+		return kernelUploadFilePayload{}, 0, oops.In(errDomain).Wrapf(closeErr, "browser_file_upload cannot close upload root %q", rootDir)
+	}
 	return kernelUploadFilePayload{
-		Name:          filepath.Base(path),
-		MIMEType:      detectKernelUploadMIME(path, data),
+		Name:          filepath.Base(relPath),
+		MIMEType:      detectKernelUploadMIME(relPath, data),
 		ContentBase64: base64.StdEncoding.EncodeToString(data),
 	}, int64(len(data)), nil
 }
 
-func readFileBounded(path string, maxBytes int64) ([]byte, error) {
-	f, err := os.Open(path)
+func readRootFileBounded(root *os.Root, relPath, displayPath string, maxBytes int64) ([]byte, error) {
+	info, err := root.Stat(relPath)
 	if err != nil {
-		return nil, oops.In(errDomain).Wrapf(err, "browser_file_upload cannot open %q", path)
+		return nil, oops.In(errDomain).Wrapf(err, "browser_file_upload cannot access %q", displayPath)
+	}
+	if info.IsDir() {
+		return nil, oops.In(errDomain).Errorf("browser_file_upload path %q is a directory, not a regular file", displayPath)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, oops.In(errDomain).Errorf("browser_file_upload path %q is not a regular file", displayPath)
+	}
+	if info.Size() > maxBytes {
+		return nil, oops.In(errDomain).Errorf("browser_file_upload total payload exceeds maximum of %d bytes (2.5 MiB)", MaxKernelUploadTotalBytes)
+	}
+
+	f, err := root.Open(relPath)
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "browser_file_upload cannot open %q", displayPath)
 	}
 	data, readErr := io.ReadAll(io.LimitReader(f, maxBytes+1))
 	closeErr := f.Close()
 	if readErr != nil {
-		return nil, oops.In(errDomain).Wrapf(readErr, "browser_file_upload cannot read %q", path)
+		return nil, oops.In(errDomain).Wrapf(readErr, "browser_file_upload cannot read %q", displayPath)
 	}
 	if closeErr != nil {
-		return nil, oops.In(errDomain).Wrapf(closeErr, "browser_file_upload cannot close %q", path)
+		return nil, oops.In(errDomain).Wrapf(closeErr, "browser_file_upload cannot close %q", displayPath)
 	}
 	if int64(len(data)) > maxBytes {
 		return nil, oops.In(errDomain).Errorf("browser_file_upload total payload exceeds maximum of %d bytes (2.5 MiB)", MaxKernelUploadTotalBytes)
@@ -197,33 +242,29 @@ func detectKernelUploadMIME(path string, data []byte) string {
 	if mimeType := mime.TypeByExtension(filepath.Ext(path)); mimeType != "" {
 		return mimeType
 	}
-	if mimeType := http.DetectContentType(data); mimeType != "" {
-		return mimeType
+	return http.DetectContentType(data)
+}
+
+func copyRawMap(src map[string]json.RawMessage) map[string]any {
+	dst := make(map[string]any, len(src))
+	for k, v := range src {
+		dst[k] = v
 	}
-	return "application/octet-stream"
+	return dst
 }
 
 func marshalKernelUploadRequest(req *kernelUploadRequest, files []kernelUploadFilePayload) ([]byte, error) {
-	filesJSON, err := json.Marshal(files)
-	if err != nil {
-		return nil, oops.In(errDomain).Wrapf(err, "browser_file_upload failed to marshal files payload")
-	}
-	req.args["files"] = filesJSON
-	delete(req.args, "paths")
+	argsOut := copyRawMap(req.args)
+	delete(argsOut, "paths")
+	argsOut["files"] = files
 
-	argsJSON, err := json.Marshal(req.args)
-	if err != nil {
-		return nil, oops.In(errDomain).Wrapf(err, "browser_file_upload failed to marshal arguments")
-	}
-	req.params["arguments"] = argsJSON
+	paramsOut := copyRawMap(req.params)
+	paramsOut["arguments"] = argsOut
 
-	paramsJSON, err := json.Marshal(req.params)
-	if err != nil {
-		return nil, oops.In(errDomain).Wrapf(err, "browser_file_upload failed to marshal params")
-	}
-	req.root["params"] = paramsJSON
+	rootOut := copyRawMap(req.root)
+	rootOut["params"] = paramsOut
 
-	out, err := json.Marshal(req.root)
+	out, err := json.Marshal(rootOut)
 	if err != nil {
 		return nil, oops.In(errDomain).Wrapf(err, "browser_file_upload failed to marshal request")
 	}

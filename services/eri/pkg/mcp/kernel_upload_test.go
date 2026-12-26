@@ -242,6 +242,9 @@ func TestRewriteKernelFileUploadRequest_ValidationErrors(t *testing.T) {
 	partTwoPath := filepath.Join(dir, "part2.bin")
 	require.NoError(t, os.WriteFile(partTwoPath, make([]byte, 1200000), 0o600))
 
+	escapeLink := filepath.Join(dir, "escape.txt")
+	require.NoError(t, os.Symlink("/etc/passwd", escapeLink))
+
 	tests := []struct {
 		name    string
 		id      any
@@ -253,6 +256,10 @@ func TestRewriteKernelFileUploadRequest_ValidationErrors(t *testing.T) {
 		{name: "non-regular file fifo", id: 3, paths: []any{fifoPath}, wantSub: "not a regular file"},
 		{name: "non-string path entry", id: 4, paths: []any{123}, wantSub: "must be a string"},
 		{name: "empty path entry", id: 5, paths: []any{"   "}, wantSub: "must not be empty"},
+		{name: "relative path rejected", id: 6, paths: []any{"relative/file.png"}, wantSub: "must be an absolute path"},
+		{name: "path outside allowed roots rejected", id: 7, paths: []any{"/etc/passwd"}, wantSub: "outside allowed upload directories"},
+		{name: "traversal escaping allowed root rejected", id: 8, paths: []any{"/tmp/../etc/passwd"}, wantSub: "outside allowed upload directories"},
+		{name: "symlink escaping allowed root rejected", id: 9, paths: []any{escapeLink}, wantSub: "cannot access"},
 		{name: "single file exceeds 2.5 MiB cap", id: "big-1", paths: []any{oversizePath}, wantSub: "2621440"},
 		{name: "cumulative files exceed 2.5 MiB cap", id: "big-2", paths: []any{partOnePath, partTwoPath}, wantSub: "2621440"},
 	}
