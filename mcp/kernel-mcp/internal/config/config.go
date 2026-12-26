@@ -232,8 +232,20 @@ func BuildViewportBoxesScript(maxResults int) string {
   const elements = [];
   for (let i = 0; i < nodes.length && elements.length < %d; i++) {
     const el = nodes[i];
+    if (typeof el.checkVisibility === "function" && !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) {
+      continue;
+    }
     const rect = el.getBoundingClientRect();
-    if (!rect || !(rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight && rect.right > 0 && rect.left < window.innerWidth)) {
+    if (!rect || !(rect.width > 0 && rect.height > 0)) {
+      continue;
+    }
+    const left = Math.max(0, rect.left);
+    const top = Math.max(0, rect.top);
+    const right = Math.min(window.innerWidth, rect.right);
+    const bottom = Math.min(window.innerHeight, rect.bottom);
+    const width = right - left;
+    const height = bottom - top;
+    if (!(width > 0 && height > 0)) {
       continue;
     }
     const isPassword = ((el.getAttribute("type") || el.type || "") + "").toLowerCase() === "password";
@@ -242,10 +254,10 @@ func BuildViewportBoxesScript(maxResults int) string {
       index: elements.length,
       tag: el.tagName ? el.tagName.toLowerCase() : "",
       text: clip((el.innerText || safeValue || el.getAttribute("aria-label") || "").trim(), 200),
-      x: Math.round(rect.left + rect.width / 2),
-      y: Math.round(rect.top + rect.height / 2),
-      width: Math.round(rect.width),
-      height: Math.round(rect.height)
+      x: Math.round(left + width / 2),
+      y: Math.round(top + height / 2),
+      width: Math.round(width),
+      height: Math.round(height)
     });
   }
   return { elements: elements };

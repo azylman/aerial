@@ -1362,16 +1362,22 @@ func TestCDPClient_IdleTimerCleanupOnEvictAndClose(t *testing.T) {
 	require.Len(t, tabs, 1)
 	require.Equal(t, t3.TabID, tabs[0].TabID)
 
-	// CloseTab stops timer; reapIdleTab on missing/closed is a no-op (no extra Target.closeTarget).
+	// CloseTab stops timer; reapIdleTab on missing is a no-op (no extra Target.closeTarget).
 	require.NoError(t, client.CloseTab(t.Context(), t3.TabID))
 	closedBefore := len(fake.getClosedTargets())
 	client.reapIdleTab(t.Context(), "missing", "missing")
 	require.Len(t, fake.getClosedTargets(), closedBefore)
-	// Open another tab with an active idle timer and close client to exercise clearAllTabsLocked.
-	_, err = client.OpenTab(t.Context(), "https://example.com/4")
+	t4, err := client.OpenTab(t.Context(), "https://example.com/4")
 	require.NoError(t, err)
+	client.stateMu.Lock()
+	t4Tab := client.tabs[t4.TabID]
+	client.stateMu.Unlock()
+	require.NotNil(t, t4Tab.idleTimer)
 	require.NoError(t, client.Close())
-	client.reapIdleTab(t.Context(), t3.TabID, "sess")
+	client.stateMu.Lock()
+	assert.Empty(t, client.tabs)
+	assert.Nil(t, t4Tab.idleTimer)
+	client.stateMu.Unlock()
 }
 
 func TestCDPClient_PopupAndConnectionErrors(t *testing.T) {

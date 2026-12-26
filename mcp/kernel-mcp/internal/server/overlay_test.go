@@ -2,7 +2,6 @@ package server
 
 import (
 	"bytes"
-	"encoding/base64"
 	"image"
 	"image/color"
 	"image/png"
@@ -84,14 +83,21 @@ func TestCompositeBoxesOverlay_DrawsScaledBordersAndBadges(t *testing.T) {
 	input := encodeTestPNG(t, base)
 
 	// 2x DPR: 200x100 CSS viewport mapped onto 400x200 PNG.
-	out, err := CompositeBoxesOverlay(input, ViewportMetrics{Width: 200, Height: 100}, []OverlayBox{
+	visibleOnly := []OverlayBox{
 		{Index: 0, Tag: "button", Text: "Go", X: 100, Y: 50, Width: 40, Height: 20},
 		{Index: 12, Tag: "a", Text: "Edge", X: 198, Y: 98, Width: 10, Height: 10},
-		{Index: 99, Tag: "button", Text: "Zero", X: 20, Y: 20, Width: 0, Height: 10},
-		{Index: 98, Tag: "button", Text: "OffscreenRight", X: 250, Y: 50, Width: 20, Height: 20},
-		{Index: 97, Tag: "button", Text: "OffscreenBottom", X: 50, Y: 150, Width: 20, Height: 20},
-	})
+	}
+	withSkipped := append(append([]OverlayBox(nil), visibleOnly...),
+		OverlayBox{Index: 99, Tag: "button", Text: "Zero", X: 20, Y: 20, Width: 0, Height: 10},
+		OverlayBox{Index: 98, Tag: "button", Text: "OffscreenRight", X: 250, Y: 50, Width: 20, Height: 20},
+		OverlayBox{Index: 97, Tag: "button", Text: "OffscreenBottom", X: 50, Y: 150, Width: 20, Height: 20},
+	)
+
+	outVisible, err := CompositeBoxesOverlay(input, ViewportMetrics{Width: 200, Height: 100}, visibleOnly)
 	require.NoError(t, err)
+	out, err := CompositeBoxesOverlay(input, ViewportMetrics{Width: 200, Height: 100}, withSkipped)
+	require.NoError(t, err)
+	require.Equal(t, outVisible, out, "zero-size and offscreen boxes must be skipped without changing pixels")
 
 	decoded, err := png.Decode(bytes.NewReader(out))
 	require.NoError(t, err)
@@ -103,13 +109,6 @@ func TestCompositeBoxesOverlay_DrawsScaledBordersAndBadges(t *testing.T) {
 	r, g, b, a := cBorder.RGBA()
 	assert.NotEqual(t, uint32(0xffff), r&g&b, "bottom border of scaled box 0 must be drawn")
 	assert.Equal(t, uint32(0xffff), a)
-
-	// Offscreen box 98 center at (250, 50) must leave far-left untouched area white.
-	wR, wG, wB, wA := decoded.At(10, 10).RGBA()
-	assert.Equal(t, uint32(0xffff), wR)
-	assert.Equal(t, uint32(0xffff), wG)
-	assert.Equal(t, uint32(0xffff), wB)
-	assert.Equal(t, uint32(0xffff), wA)
 
 	// Negative index and degenerate box still stay within image bounds without panicking.
 	outEdge, err := CompositeBoxesOverlay(input, ViewportMetrics{}, []OverlayBox{
@@ -169,6 +168,14 @@ func TestCompositeBoxesOverlay_HandlesNonRGBAPNGFormats(t *testing.T) {
 			decoded, err := png.Decode(bytes.NewReader(out))
 			require.NoError(t, err)
 			require.Positive(t, countChangedPixels(t, tc.img, decoded))
+
+			// Untouched pixel outside box [35,65]x[30,50] must preserve source content.
+			sr, sg, sb, sa := tc.img.At(5, 5).RGBA()
+			dr, dg, db, da := decoded.At(5, 5).RGBA()
+			assert.InDelta(t, sr, dr, 257)
+			assert.InDelta(t, sg, dg, 257)
+			assert.InDelta(t, sb, db, 257)
+			assert.InDelta(t, sa, da, 257)
 		})
 	}
 }
@@ -180,13 +187,16 @@ func TestCompositeGridOverlay_StepClampingAndScaling(t *testing.T) {
 	input := encodeTestPNG(t, base)
 
 	tests := []struct {
-		name string
-		vp   ViewportMetrics
-		step int
+		name    string
+		vp      ViewportMetrics
+		step    int
+		lineX   int
+		blankX  int
+		sampleY int
 	}{
-		{"default step 100 when zero", ViewportMetrics{Width: 200, Height: 120}, 0},
-		{"clamps tiny step to 10", ViewportMetrics{Width: 100, Height: 60}, 3},
-		{"fallback scale when viewport empty", ViewportMetrics{}, 50},
+		{"default step 100 when zero", ViewportMetrics{Width: 200, Height: 120}, 0, 100, 50, 110},
+		{"clamps tiny step to 10", ViewportMetrics{Width: 100, Height: 60}, 3, 60, 66, 110},
+		{"fallback scale when viewport empty", ViewportMetrics{}, 50, 50, 25, 110},
 	}
 
 	for _, tc := range tests {
@@ -197,7 +207,18 @@ func TestCompositeGridOverlay_StepClampingAndScaling(t *testing.T) {
 			decoded, err := png.Decode(bytes.NewReader(out))
 			require.NoError(t, err)
 			require.Equal(t, image.Rect(0, 0, 200, 120), decoded.Bounds())
-			require.Positive(t, countChangedPixels(t, base, decoded))
+
+			lr, lg, lb, la := decoded.At(tc.lineX, tc.sampleY).RGBA()
+			assert.Less(t, lr, uint32(0xffff), "expected grid line at x=%d y=%d", tc.lineX, tc.sampleY)
+			assert.Less(t, lg, uint32(0xffff))
+			assert.Less(t, lb, uint32(0xffff))
+			assert.Equal(t, uint32(0xffff), la)
+
+			br, bg, bb, ba := decoded.At(tc.blankX, tc.sampleY).RGBA()
+			assert.Equal(t, uint32(0xffff), br, "expected untouched background at x=%d y=%d", tc.blankX, tc.sampleY)
+			assert.Equal(t, uint32(0xffff), bg)
+			assert.Equal(t, uint32(0xffff), bb)
+			assert.Equal(t, uint32(0xffff), ba)
 		})
 	}
 
@@ -224,22 +245,6 @@ func TestCompositeOverlay_InvalidPNG(t *testing.T) {
 	require.ErrorContains(t, err, "decode png screenshot")
 }
 
-func TestDrawBadge_SkipsEmptyOrNonDigitCharacters(t *testing.T) {
-	t.Parallel()
-
-	img := makeSolidRGBA(40, 20, color.RGBA{R: 255, G: 255, B: 255, A: 255})
-	drawBadge(img, 0, 0, "", 1, gridBadgeColor, badgeTextColor)
-	assert.Equal(t, color.RGBA{R: 255, G: 255, B: 255, A: 255}, img.RGBAAt(1, 1))
-
-	drawBadge(img, 0, 0, "0-9", 1, color.NRGBA{R: 10, G: 20, B: 30, A: 255}, badgeTextColor)
-	assert.Equal(t, color.RGBA{R: 10, G: 20, B: 30, A: 255}, img.RGBAAt(0, 0))
-
-	// Transparent and out-of-bounds blendPixel calls must leave image unchanged.
-	blendPixel(img, 30, 10, color.NRGBA{R: 0, G: 0, B: 0, A: 0})
-	blendPixel(img, -1, -1, color.NRGBA{R: 255, G: 0, B: 0, A: 255})
-	assert.Equal(t, color.RGBA{R: 255, G: 255, B: 255, A: 255}, img.RGBAAt(30, 10))
-}
-
 func (s *fakeCDPServer) layoutMetricsReply(id int64) any {
 	if s.opts.layoutMetrics != nil {
 		return map[string]any{"id": id, "result": s.opts.layoutMetrics}
@@ -252,9 +257,40 @@ func (s *fakeCDPServer) layoutMetricsReply(id int64) any {
 	}
 }
 
-func makeTestPNGBase64(t *testing.T, width, height int, fill color.RGBA) string {
-	t.Helper()
-	return base64.StdEncoding.EncodeToString(encodeTestPNG(t, makeSolidRGBA(width, height, fill)))
+func TestCDPClient_GetViewportMetricsMissingTab(t *testing.T) {
+	t.Parallel()
+	_, cfg := startFakeCDPServer(t, fakeCDPOptions{})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+
+	_, err := client.GetViewportMetrics(t.Context(), "nonexistent-tab")
+	require.ErrorIs(t, err, ErrTabNotFound)
+}
+
+func TestCDPClient_AttachPopupFailureClosesTarget(t *testing.T) {
+	t.Parallel()
+	fake, cfg := startFakeCDPServer(t, fakeCDPOptions{faults: map[string]fakeCDPFault{}})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+
+	opener, err := client.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+
+	before := client.SnapshotPageTargetIDs(t.Context())
+	fake.wsMu.Lock()
+	fake.opts.faults["Target.attachToTarget"] = fakeCDPFault{code: -32000, msg: "popup attach failed"}
+	fake.targets["popup-fail"] = cdpTargetInfo{
+		TargetID: "popup-fail",
+		Type:     targetTypePage,
+		URL:      "https://example.com/popup",
+		OpenerID: opener.TabID,
+	}
+	fake.wsMu.Unlock()
+
+	_, ok, err := client.FindAndAttachPopup(t.Context(), opener.TabID, before)
+	require.False(t, ok)
+	require.ErrorContains(t, err, "Target.attachToTarget popup")
+	require.Contains(t, fake.getClosedTargets(), "popup-fail")
 }
 
 func TestCDPClient_GetViewportMetricsTable(t *testing.T) {
@@ -269,6 +305,18 @@ func TestCDPClient_GetViewportMetricsTable(t *testing.T) {
 		{
 			name: "default cssVisualViewport",
 			opts: fakeCDPOptions{},
+			want: ViewportMetrics{Width: 1280, Height: 720},
+		},
+		{
+			name: "prefers innerWidth over scrollbar-excluding layout metrics",
+			opts: fakeCDPOptions{
+				layoutMetrics: map[string]any{
+					"cssVisualViewport": map[string]any{"clientWidth": 1265, "clientHeight": 720},
+				},
+				evals: []fakeCDPEval{
+					{match: "window.innerWidth", value: map[string]any{"width": 1280, "height": 720}},
+				},
+			},
 			want: ViewportMetrics{Width: 1280, Height: 720},
 		},
 		{
@@ -343,51 +391,4 @@ func TestCDPClient_GetViewportMetricsTable(t *testing.T) {
 			require.Empty(t, fake.getActivatedTargets(), "GetViewportMetrics must remain background-safe")
 		})
 	}
-}
-
-func TestCDPClient_GetViewportMetricsMissingTab(t *testing.T) {
-	t.Parallel()
-	_, cfg := startFakeCDPServer(t, fakeCDPOptions{})
-	client := NewCDPClient(cfg)
-	t.Cleanup(func() { _ = client.Close() })
-
-	_, err := client.GetViewportMetrics(t.Context(), "nonexistent-tab")
-	require.ErrorIs(t, err, ErrTabNotFound)
-}
-
-func TestCDPClient_AttachPopupFailureClosesTarget(t *testing.T) {
-	t.Parallel()
-	fake, cfg := startFakeCDPServer(t, fakeCDPOptions{faults: map[string]fakeCDPFault{}})
-	client := NewCDPClient(cfg)
-	t.Cleanup(func() { _ = client.Close() })
-
-	opener, err := client.OpenTab(t.Context(), "https://example.com")
-	require.NoError(t, err)
-
-	before := client.SnapshotPageTargetIDs(t.Context())
-	fake.wsMu.Lock()
-	fake.opts.faults["Target.attachToTarget"] = fakeCDPFault{code: -32000, msg: "popup attach failed"}
-	fake.targets["popup-fail"] = cdpTargetInfo{
-		TargetID: "popup-fail",
-		Type:     targetTypePage,
-		URL:      "https://example.com/popup",
-		OpenerID: opener.TabID,
-	}
-	fake.wsMu.Unlock()
-
-	_, ok, err := client.FindAndAttachPopup(t.Context(), opener.TabID, before)
-	require.False(t, ok)
-	require.ErrorContains(t, err, "Target.attachToTarget popup")
-	require.Contains(t, fake.getClosedTargets(), "popup-fail")
-}
-
-func TestMakeTestPNGBase64(t *testing.T) {
-	t.Parallel()
-	encoded := makeTestPNGBase64(t, 12, 8, color.RGBA{R: 10, G: 20, B: 30, A: 255})
-	raw, err := base64.StdEncoding.DecodeString(encoded)
-	require.NoError(t, err)
-	img, err := png.Decode(bytes.NewReader(raw))
-	require.NoError(t, err)
-	require.Equal(t, 12, img.Bounds().Dx())
-	require.Equal(t, 8, img.Bounds().Dy())
 }

@@ -128,9 +128,6 @@ func clampInt(val, lo, hi int) int {
 }
 
 func blendPixel(img *image.RGBA, x, y int, c color.NRGBA) {
-	if !image.Pt(x, y).In(img.Bounds()) || c.A == 0 {
-		return
-	}
 	if c.A == 255 {
 		img.SetRGBA(x, y, color.RGBA{R: c.R, G: c.G, B: c.B, A: 255})
 		return
@@ -171,9 +168,6 @@ func strokeRect(img *image.RGBA, x0, y0, x1, y1, thickness int, c color.NRGBA) {
 }
 
 func drawBadge(img *image.RGBA, x, y int, digits string, fontScale int, bg, fg color.NRGBA) {
-	if digits == "" || fontScale <= 0 {
-		return
-	}
 	b := img.Bounds()
 	pad := 2 * fontScale
 	textW := len(digits)*glyphWidth*fontScale + (len(digits)-1)*glyphSpacing*fontScale

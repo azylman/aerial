@@ -1349,8 +1349,10 @@ func (c *CDPClient) CaptureScreenshot(ctx context.Context, tabID, format string)
 	return data, err
 }
 
-// GetViewportMetrics retrieves CSS viewport dimensions using Page.getLayoutMetrics
-// without evaluating JavaScript or mutating the DOM.
+// GetViewportMetrics retrieves CSS viewport dimensions matching Page.captureScreenshot
+// coverage (including classic scrollbar gutters) without mutating the DOM. It calls
+// Page.getLayoutMetrics for validation and zero-JS fallback, then prefers read-only
+// window.innerWidth/window.innerHeight evaluated inside an isolated world.
 func (c *CDPClient) GetViewportMetrics(ctx context.Context, tabID string) (ViewportMetrics, error) {
 	raw, err := c.sendTabCDP(ctx, tabID, "Page.getLayoutMetrics", nil)
 	if err != nil {
@@ -1372,6 +1374,22 @@ func (c *CDPClient) GetViewportMetrics(ctx context.Context, tabID string) (Viewp
 	}
 	if err := json.Unmarshal(raw, &metrics); err != nil {
 		return ViewportMetrics{}, oops.In(errDomain).With("tab_id", tabID).Wrapf(err, "unmarshal Page.getLayoutMetrics")
+	}
+
+	// Page.getLayoutMetrics excludes classic scrollbars, whereas Page.captureScreenshot
+	// includes them. Prefer isolated-world innerWidth/innerHeight when available.
+	if jsRaw, evalErr := c.EvaluateJS(ctx, tabID, `({width: window.innerWidth, height: window.innerHeight})`, false, true); evalErr == nil {
+		var innerVP struct {
+			Width  float64 `json:"width"`
+			Height float64 `json:"height"`
+		}
+		if json.Unmarshal(jsRaw, &innerVP) == nil {
+			w := int(math.Round(innerVP.Width))
+			h := int(math.Round(innerVP.Height))
+			if w > 0 && h > 0 {
+				return ViewportMetrics{Width: w, Height: h}, nil
+			}
+		}
 	}
 
 	candidates := []viewportSize{
