@@ -417,6 +417,26 @@ func (p *TraceProxy) clientSpanParent(ctx context.Context, server, daemonID stri
 	return parent, attrs, true
 }
 
+func writeJSONRPCError(w http.ResponseWriter, payload []byte) {
+	var envelope struct {
+		JSONRPC string          `json:"jsonrpc"`
+		ID      json.RawMessage `json:"id"`
+		Error   struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	if err := json.Unmarshal(payload, &envelope); err != nil {
+		return
+	}
+	if err := json.NewEncoder(w).Encode(envelope); err != nil {
+		return
+	}
+}
+
 func handleBlockedTool(w http.ResponseWriter, target, server string, body []byte, policy env.ServerPolicy) bool {
 	reason, reqID, toolName := BlockedToolCallReason(body, policy)
 	if reason == ToolBlockNone {
@@ -432,11 +452,7 @@ func handleBlockedTool(w http.ResponseWriter, target, server string, body []byte
 			msg = fmt.Sprintf("Tool %q on server %q requires user approval and is unavailable in this session.", toolName, server)
 		}
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	if _, err := w.Write(BuildJSONRPCErrorResponse(reqID, code, msg)); err != nil {
-		return true
-	}
+	writeJSONRPCError(w, BuildJSONRPCErrorResponse(reqID, code, msg))
 	return true
 }
 
@@ -509,6 +525,14 @@ func (p *TraceProxy) serveProxy(w http.ResponseWriter, r *http.Request) {
 		if handleBlockedTool(w, target, server, body, policy) {
 			return
 		}
+	}
+	if r.Method == http.MethodPost {
+		rewritten, errResp := RewriteKernelFileUploadRequest(server, body)
+		if errResp != nil {
+			writeJSONRPCError(w, errResp)
+			return
+		}
+		body = rewritten
 	}
 
 	attrs := tracing.MCPRequestAttrs(body)
