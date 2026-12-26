@@ -26,6 +26,7 @@ on:
           - github-runner
           - discord-mcp
           - infisical-mcp
+          - kernel-mcp
 
 permissions: {}
 
@@ -68,7 +69,7 @@ jobs:
             "harness-muse"
             "toolchain-rust"
           )
-          OTHER_SERVICES=("github-runner" "discord-mcp" "infisical-mcp")
+          OTHER_SERVICES=("github-runner" "discord-mcp" "infisical-mcp" "kernel-mcp")
           ALL_SERVICES=("${ERI_RESTATE_SERVICES[@]}" "${OCI_VOLUME_SERVICES[@]}" "${OTHER_SERVICES[@]}")
           SELECTED=()
 
@@ -299,6 +300,7 @@ jobs:
             "github-runner"
             "discord-mcp"
             "infisical-mcp"
+            "kernel-mcp"
           )
           BUILT_SERVICES=$(printf '%s' "$MATRIX_JSON" | jq -r '.[]')
 
