@@ -2510,7 +2510,6 @@ kind: Deployment
 metadata:
   labels:
     aerial.dev/hardened: "true"
-    aerial.dev/otel: "true"
     aerial.dev/userns: "true"
     app.kubernetes.io/name: kernel-mcp
   name: kernel-mcp
@@ -2532,8 +2531,8 @@ spec:
     spec:
       containers:
         - env:
-            - name: OTEL_RESOURCE_ATTRIBUTES
-              value: k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),service.version=${TAG_AERIAL_KERNEL_MCP:=latest}
+            - name: HOME
+              value: /tmp
             - name: PORT
               value: "8080"
           image: ${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-kernel-mcp:${TAG_AERIAL_KERNEL_MCP:=latest}
@@ -2546,7 +2545,7 @@ spec:
           resources:
             limits:
               cpu: 200m
-              memory: 256Mi
+              memory: 512Mi
             requests:
               cpu: 10m
               memory: 64Mi
@@ -2558,7 +2557,10 @@ spec:
             - mountPath: /local/config.yaml
               name: config
               subPath: kernel-mcp.yaml
-      securityContext: {}
+      securityContext:
+        runAsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
       volumes:
         - configMap:
             defaultMode: 420

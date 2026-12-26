@@ -64,14 +64,6 @@ aerial_go_image(
 )
 
 aerial_go_image(
-    name = "kernel-mcp",
-    bin_path = "/app/kernel-mcp",
-    binary = "//mcp/kernel-mcp:kernel-mcp",
-    env = {"PORT": "4018"},
-    exposed_ports = ["4018/tcp"],
-)
-
-aerial_go_image(
     name = "synapse",
     bin_path = "/bin/synapse",
     exposed_ports = ["4020/tcp"],
@@ -489,6 +481,36 @@ aerial_oci_image(
     workdir = "/app",
 )
 
+# kernel-mcp
+pkg_tar(
+    name = "kernel_mcp_entrypoint_layer",
+    files = {
+        "//mcp/kernel-mcp:entrypoint.js": "usr/local/bin/entrypoint.js",
+    },
+    mode = "0755",
+)
+
+aerial_oci_image(
+    name = "kernel-mcp",
+    base = "@kernel_mcp_base",
+    cmd = [
+        "node",
+        "/usr/local/bin/entrypoint.js",
+    ],
+    entrypoint = [
+        "/sbin/tini",
+        "--",
+    ],
+    env = {
+        "NODE_PATH": "/usr/local/lib/node_modules",
+        "PORT": "8080",
+    },
+    exposed_ports = ["8080/tcp"],
+    tars = [":kernel_mcp_entrypoint_layer"],
+    user = "1000:1000",
+    workdir = "/app",
+)
+
 # discord-mcp
 aerial_oci_image(
     name = "discord-mcp",
@@ -526,6 +548,7 @@ go_test(
         ":go_wrapper_named",
         ":infisical_mcp_entrypoint_layer",
         ":infisical_mcp_standby_layer",
+        ":kernel_mcp_entrypoint_layer",
     ],  # keep
     deps = [
         "@com_github_samber_oops//:go_default_library",

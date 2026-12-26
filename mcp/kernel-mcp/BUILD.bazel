@@ -1,36 +1,18 @@
-load("@rules_go//go:def.bzl", "go_binary")
-load("//build:go_library.bzl", "go_library")
-load("//build:go_test.bzl", "go_test")
+load("//build:node_test.bzl", "node_test")
 
-go_library(
-    name = "kernel-mcp_lib",
-    srcs = ["main.go"],
-    importpath = "github.com/azylman/aerial/mcp/kernel-mcp",
-    visibility = ["//visibility:private"],
-    deps = [
-        "//mcp/kernel-mcp/internal/config",
-        "//mcp/kernel-mcp/internal/server",
-        "//pkg/httpkit",
-        "//pkg/tracing",
-    ],
-)
+exports_files([
+    "entrypoint.js",
+])
 
-go_binary(
-    name = "kernel-mcp",
-    embed = [":kernel-mcp_lib"],
-    visibility = ["//visibility:public"],
-)
-
-go_test(
-    name = "kernel-mcp_test",
-    srcs = [
-        "goleak_test.go",
-        "main_test.go",
+node_test(
+    name = "entrypoint_test",
+    chdir = "mcp/kernel-mcp",
+    checks = [
+        "entrypoint.js",
     ],
-    embed = [":kernel-mcp_lib"],
-    deps = [
-        "//mcp/kernel-mcp/internal/config",
-        "//pkg/hermetictest",
-        "@com_github_stretchr_testify//require:go_default_library",
+    data = [
+        "entrypoint.js",
+        "entrypoint.test.js",
     ],
+    tests = ["entrypoint.test.js"],
 )

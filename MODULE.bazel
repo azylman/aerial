@@ -137,6 +137,15 @@ oci.pull(
     ],
 )
 oci.pull(
+    name = "kernel_mcp_base",
+    digest = "sha256:408467a9c302ee7ff1c85992e5453b0b02f24c87f5942e7c6e7e75e00eda0c37",
+    image = "ghcr.io/azylman/aerial-kernel-mcp-base",
+    platforms = [
+        "linux/amd64",
+        "linux/arm64",
+    ],
+)
+oci.pull(
     name = "node_slim_base",
     digest = "sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c",
     image = "index.docker.io/library/node",
@@ -165,6 +174,9 @@ use_repo(
     "infisical_mcp_base",
     "infisical_mcp_base_linux_amd64",
     "infisical_mcp_base_linux_arm64",
+    "kernel_mcp_base",
+    "kernel_mcp_base_linux_amd64",
+    "kernel_mcp_base_linux_arm64",
     "kubectl_base",
     "kubectl_base_linux_amd64",
     "kubectl_base_linux_arm64",
