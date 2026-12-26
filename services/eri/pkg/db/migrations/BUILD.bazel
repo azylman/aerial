@@ -1,5 +1,17 @@
 # gazelle:ignore
 load("//build:go_test.bzl", "go_test")
+load("//build:oci.bzl", "oci_extract_file")
+
+oci_extract_file(
+    name = "atlas_bin",
+    out = "atlas",
+    executable = True,
+    image = select({
+        "@rules_go//go/platform:linux_arm64": ["@atlas_base_linux_arm64"],
+        "//conditions:default": ["@atlas_base_linux_amd64"],
+    }),
+    path = "atlas",
+)
 
 filegroup(
     name = "migrations",
@@ -20,9 +32,9 @@ go_test(
         # keep
         ":migrations",
         "//services/eri/pkg/db:schema.sql",
-        "@atlas_linux_amd64//file",
+        ":atlas_bin",
     ],
-    env = {"ATLAS_BIN": "$(rootpath @atlas_linux_amd64//file)"},  # keep
+    env = {"ATLAS_BIN": "$(rootpath :atlas_bin)"},  # keep
     deps = [
         "@com_github_jackc_pgx_v5//:go_default_library",
         "@com_github_stretchr_testify//require:go_default_library",
