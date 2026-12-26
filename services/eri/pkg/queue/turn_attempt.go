@@ -619,12 +619,6 @@ func (te *turnExecution) runOneLease(cfg attemptConfig, in AttemptInput) attempt
 	if te.turnSpan != nil {
 		baseCtx = trace.ContextWithSpan(baseCtx, te.turnSpan)
 	}
-	if ts := te.startThoughtSession(baseCtx, in.Ordinal, te.turnPrompt); ts != nil {
-		defer func() {
-			te.setThoughts(nil)
-			ts.Close(baseCtx)
-		}()
-	}
 	runCtx, runCancel := context.WithTimeout(baseCtx, attemptRunTimeout(cfg.timeoutMinutes))
 	defer runCancel()
 	outcome, turnRes, stderr, execErr := te.executeLeaseAttemptCtx(runCtx, cfg.model, prompt)

@@ -623,51 +623,6 @@ func runBehindOrphan(ctx context.Context, t *testing.T, pool *WorkerPool, store 
 	return o.res, o.err
 }
 
-func TestRunBurstAttempt_HindsightThoughtsLifecycle(t *testing.T) {
-	t.Parallel()
-	hs := newFakeHindsightServer(t)
-	hs.setResponseQueue(
-		`{"thoughts":[{"seq":1,"number":11,"text":"Remember dark mode preference"}],"checking":false}`,
-		`{"thoughts":[],"checking":false}`,
-	)
-
-	store := openStepDB(t, stepFixture{msgs: []db.Message{{ID: "a", ThreadID: "t-hs-life", Content: "hi there", Status: db.StatusProcessing}}}).store
-	notices := &noticeRecorder{}
-	sr := &scriptedAttemptRunner{scripts: []attemptScript{replyScript("hello back")}}
-	pool := newAttemptPool(t, store, sr, notices, false)
-	pool.appCfg = config.NewFromData(&config.ConfigData{
-		Hindsight: config.HindsightConfig{
-			URL:             hs.srv.URL,
-			ThoughtsEnabled: true,
-			BankID:          "aerial-default",
-		},
-	})
-	pool.cfg.EriHTTPClient = hs.srv.Client()
-
-	got, err := pool.RunBurstAttempt(context.Background(), AttemptInput{
-		ThreadID: "t-hs-life",
-		TurnID:   "turn-hs-life",
-		IDs:      []string{"a"},
-		Prep:     TurnPrep{Decision: TurnDecisionRun, Prompt: "hi there"},
-		Ordinal:  1,
-	})
-	require.NoError(t, err)
-	assert.Equal(t, AttemptKindSuccess, got.Kind)
-
-	reqs := hs.requests()
-	require.Len(t, reqs, 2)
-	assert.Equal(t, "/v1/default/banks/aerial-default/sessions/t-hs-life", reqs[0].Path)
-	require.NotNil(t, reqs[0].Body.Session)
-	assert.True(t, reqs[0].Body.Session.Thoughts)
-	assert.False(t, reqs[0].Body.Session.Document)
-	require.Len(t, reqs[0].Body.Messages, 1)
-	assert.Equal(t, "hi there", reqs[0].Body.Messages[0].Content)
-
-	assert.True(t, reqs[1].Body.TurnEnd)
-	require.NotNil(t, reqs[1].Body.Session)
-	assert.False(t, reqs[1].Body.Session.Document)
-}
-
 func TestRunDispatchAttempt_GuardsAndFaults(t *testing.T) {
 	t.Parallel()
 	tests := []dispatchGuardCase{

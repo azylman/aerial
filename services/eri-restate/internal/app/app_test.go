@@ -738,7 +738,7 @@ func TestSetupHealthMux_DrainPending(t *testing.T) {
 	t.Parallel()
 	pool := queue.New(nil, queue.WorkerPoolConfig{})
 	mux := SetupHealthMux(HealthMuxOptions{AgentName: "aerial", Pool: pool})
-	for _, path := range []string{"/internal/turn/drain-pending", "/internal/turn/thought-event"} {
+	for _, path := range []string{"/internal/turn/drain-pending"} {
 		for _, tc := range []struct {
 			addr string
 			want int
