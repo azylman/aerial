@@ -5,6 +5,7 @@ go_library(
     name = "guard",
     srcs = [
         "batch.go",
+        "browser.go",
         "commit.go",
         "egress.go",
         "guard.go",
@@ -36,6 +37,7 @@ go_test(
     name = "guard_test",
     srcs = [
         "batch_test.go",
+        "browser_test.go",
         "commit_test.go",
         "egress_test.go",
         "goleak_test.go",

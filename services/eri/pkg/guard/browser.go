@@ -1,0 +1,74 @@
+package guard
+
+import (
+	"encoding/json"
+	"net/url"
+	"path"
+	"strings"
+)
+
+const amazonDeepLinkDenyReason = "Cold Amazon deep-link navigation (product, search, or cart URL) trips AWS WAF human-verification checkpoints. " +
+	"If already on Amazon, click the in-page link with browser_click. Otherwise navigate to https://www.amazon.com and search for the product or ASIN via the on-page search box."
+
+var amazonRetailTLDs = map[string]bool{
+	"com": true, "ca": true, "co.uk": true, "de": true, "fr": true, "es": true, "it": true,
+	"co.jp": true, "com.au": true, "in": true, "com.mx": true, "com.br": true, "nl": true,
+	"se": true, "pl": true, "sg": true, "ae": true,
+}
+
+var amazonRetailPrefixes = []string{"", "www.", "m.", "smile."}
+
+func isKernelServer(args ToolArgs) bool {
+	server := args.ServerName
+	if server == "" {
+		server = args.ServerNameLower
+	}
+	server = strings.ToLower(strings.Trim(strings.TrimSpace(server), `"`))
+	return server == "kernel" || server == "kernel-mcp"
+}
+
+func inspectKernelBrowserNavigate(tool string, raw json.RawMessage) *Decision {
+	if tool != "browser_navigate" {
+		return nil
+	}
+	rawURL := strings.TrimSpace(stringField(parseRawJSONMap(raw), "url"))
+	if rawURL == "" {
+		return nil
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return nil
+	}
+	if isAmazonRetailHost(u.Hostname()) && isBlockedAmazonDeepLinkPath(u.Path) {
+		return &Decision{Decision: DecisionDeny, Reason: amazonDeepLinkDenyReason}
+	}
+	return nil
+}
+
+func isAmazonRetailHost(host string) bool {
+	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	for _, p := range amazonRetailPrefixes {
+		rest, ok := strings.CutPrefix(host, p+"amazon.")
+		if ok && amazonRetailTLDs[rest] {
+			return true
+		}
+	}
+	return false
+}
+
+func isBlockedAmazonDeepLinkPath(p string) bool {
+	p = strings.ToLower(strings.TrimSpace(p))
+	if p == "" || p == "/" {
+		return false
+	}
+	p = path.Clean("/" + p)
+	if p == "/s" || p == "/cart" || strings.HasPrefix(p, "/s/") || strings.HasPrefix(p, "/cart/") {
+		return true
+	}
+	for _, pre := range []string{"/gp/product/", "/gp/aw/d/", "/product-reviews/", "/gp/cart/", "/gp/aws/cart/"} {
+		if strings.HasPrefix(p, pre) {
+			return true
+		}
+	}
+	return strings.HasPrefix(p, "/dp/") || strings.Contains(p, "/dp/")
+}
