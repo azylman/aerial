@@ -26,7 +26,6 @@ go_test(
         "config_test.go",
         "config_turn_timeout_test.go",
         "goleak_test.go",
-        "hindsight_test.go",
         "restate_admin_url_test.go",
     ],
     embed = [":config"],

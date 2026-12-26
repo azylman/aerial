@@ -336,7 +336,6 @@ func SetupHealthMux(opts HealthMuxOptions) *http.ServeMux {
 
 	if opts.Pool != nil {
 		queue.RegisterSteerHandler(mux, opts.Pool)
-		queue.RegisterThoughtHandler(mux, opts.Pool)
 	}
 
 	return mux

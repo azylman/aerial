@@ -35,9 +35,3 @@ Synthesize and reason across accumulated memories rather than retrieving raw ind
 
 - Call when answering *why* a decision evolved, summarizing recurring patterns or preferences, or reconciling conflicting history over time.
 - Pass a focused question or analytical prompt in `query`.
-
-## Live Mid-Turn Thoughts
-
-- During a turn, hooks may inject notes formatted as `Hindsight thought #N: <text>`.
-- Treat `Hindsight thought #N:` notes as live context and requirements surfaced from memory based on your recent tool activity — incorporate them into your work right away rather than ignoring them.
-- If a surfaced thought is outdated or contradicted by what you just verified, update memory via `retain` with the corrected fact.

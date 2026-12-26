@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/samber/oops"
 	"go.opentelemetry.io/otel/codes"
@@ -111,6 +112,17 @@ func formatMentalModels(results []mentalModelFetchResult, maxBytes int) string {
 		formatted = truncateBytesUTF8(formatted, limit) + mentalModelsTruncatedSuffix
 	}
 	return formatted
+}
+
+func truncateBytesUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	end := maxBytes
+	for end > 0 && !utf8.RuneStart(s[end]) {
+		end--
+	}
+	return s[:end]
 }
 
 func (te *turnExecution) resolveMentalModelsPromptContext(ctx context.Context, isColdStart bool) (string, error) {

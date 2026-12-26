@@ -80,7 +80,6 @@ type turnExecution struct {
 	drainedIDs                                                                                  []string
 	drainedPrompts                                                                              []string
 	steeredDispatches                                                                           []db.Dispatch
-	thoughts                                                                                    *ThoughtSession
 }
 
 func (te *turnExecution) touchSessionIDLocked(id string) {
