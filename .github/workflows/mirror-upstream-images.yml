@@ -51,8 +51,8 @@ jobs:
           set -euo pipefail
           OWNER_LC="${OWNER,,}"
           MIRRORS=(
-            "docker.io/infisical/infisical|mirror-infisical|v0.167.4"
-            "docker.io/persesdev/perses|mirror-perses|v0.55.1"
+            "docker.io/infisical/infisical|mirror-infisical|v0.167.29"
+            "docker.io/persesdev/perses|mirror-perses|v0.55.2"
             "docker.io/onkernel/chromium-headful|mirror-chromium-headful|18b59bc"
           )
 
