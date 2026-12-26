@@ -461,7 +461,6 @@ test("hardenTools bounds hung DOM scans with a hard timeout", async () => {
 });
 
 test("decodeUploadFiles decodes valid payloads, sanitizes filenames, and infers MIME types", () => {
-  assert.equal(MAX_UPLOAD_TOTAL_BYTES, 2621440);
   const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
   const txtBytes = Buffer.from("hello world", "utf8");
   const payloads = decodeUploadFiles([

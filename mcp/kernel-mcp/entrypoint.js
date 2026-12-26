@@ -737,6 +737,11 @@ function loadZod(options = {}) {
   }
 }
 
+// Keep `paths` in the schema for standard Playwright MCP ergonomics: eri's
+// loopback TraceProxy (Vanadis build build-1798270994-72d35b5f, chunk 2)
+// intercepts tools/call for browser_file_upload and rewrites agent-local
+// `paths` into in-band `files` payloads before forwarding to kernel-mcp.
+// kernel-mcp itself never reads server-local disk paths.
 function extendFileUploadSchema(schema, z) {
   if (!schema || !z || typeof z.object !== "function") {
     return schema;
@@ -777,7 +782,7 @@ function extendFileUploadSchema(schema, z) {
   };
 }
 
-async function handleFileUpload(context, params, response, signal) {
+async function handleFileUpload(context, params, response) {
   const tab = await context.ensureTab();
   const modalStates =
     tab && typeof tab.modalStates === "function" ? tab.modalStates() : [];
@@ -855,15 +860,7 @@ async function handleFileUpload(context, params, response, signal) {
   };
 
   if (typeof tab.raceAgainstNewModalState === "function") {
-    const controller = new AbortController();
-    const handlerSignal =
-      signal && typeof AbortSignal.any === "function"
-        ? AbortSignal.any([signal, controller.signal])
-        : signal || controller.signal;
-    await tab.raceAgainstNewModalState(() => runUpload(handlerSignal));
-    if (tab.modalStates().length) {
-      controller.abort();
-    }
+    await tab.raceAgainstNewModalState(runUpload);
     return;
   }
   await runUpload();
