@@ -255,23 +255,21 @@ func handlePostThoughtMode(w io.Writer, payload Payload, opts Options) error {
 	if opts.ThoughtReporter == nil || strings.TrimSpace(payload.AgentID) != "" {
 		return json.NewEncoder(w).Encode(InvocationResponse{})
 	}
+	if !payload.IsClaude() {
+		// agy PostToolUse hooks do not accept injectSteps; enqueue only and drain on PreInvocation.
+		opts.ThoughtReporter.EnqueueToolEvent(context.Background(), payload)
+		return json.NewEncoder(w).Encode(InvocationResponse{})
+	}
 	thoughts := filterNonEmptyThoughts(opts.ThoughtReporter.ReportToolEvent(context.Background(), payload))
 	if len(thoughts) == 0 {
 		return json.NewEncoder(w).Encode(InvocationResponse{})
 	}
-	if payload.IsClaude() {
-		return json.NewEncoder(w).Encode(ClaudeHookResponse{
-			HookSpecificOutput: ClaudeHookSpecificOutput{
-				HookEventName:     "PostToolUse",
-				AdditionalContext: strings.Join(thoughts, "\n\n"),
-			},
-		})
-	}
-	steps := make([]InvocationStep, 0, len(thoughts))
-	for _, t := range thoughts {
-		steps = append(steps, InvocationStep{UserMessage: t})
-	}
-	return json.NewEncoder(w).Encode(InvocationResponse{InjectSteps: steps})
+	return json.NewEncoder(w).Encode(ClaudeHookResponse{
+		HookSpecificOutput: ClaudeHookSpecificOutput{
+			HookEventName:     "PostToolUse",
+			AdditionalContext: strings.Join(thoughts, "\n\n"),
+		},
+	})
 }
 
 func handleInvocationPreMode(w io.Writer, payload Payload, opts Options) error {
@@ -282,6 +280,12 @@ func handleInvocationPreMode(w io.Writer, payload Payload, opts Options) error {
 			if trimmed := strings.TrimSpace(p); trimmed != "" {
 				resp.InjectSteps = append(resp.InjectSteps, InvocationStep{UserMessage: trimmed})
 			}
+		}
+	}
+	if !payload.IsClaude() && payload.InvocationNum > 1 && opts.ThoughtReporter != nil && strings.TrimSpace(payload.AgentID) == "" {
+		thoughts := filterNonEmptyThoughts(opts.ThoughtReporter.DrainThoughts(context.Background(), payload))
+		for _, t := range thoughts {
+			resp.InjectSteps = append(resp.InjectSteps, InvocationStep{UserMessage: t})
 		}
 	}
 	return json.NewEncoder(w).Encode(resp)
