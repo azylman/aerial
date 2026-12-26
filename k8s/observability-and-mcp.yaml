@@ -2632,7 +2632,7 @@ spec:
                 fieldRef:
                   apiVersion: v1
                   fieldPath: status.hostIP
-          image: ghcr.io/azylman/mirror-chromium-headful:18b59bc
+          image: ghcr.io/azylman/mirror-chromium-headful:97a35fa
           name: kernel-browser
           ports:
             - containerPort: 8080
