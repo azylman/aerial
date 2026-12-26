@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -60,11 +61,22 @@ func TestTranslateHindsightWebhook(t *testing.T) {
 	}
 }
 
-func TestTranslateHindsightWebhookGeneratesID(t *testing.T) {
-	ev, err := TranslateHindsightWebhook(HindsightWebhookEvent{Event: "retain.completed", BankID: "b", Timestamp: "2026-01-02T03:04:05Z"}, "")
+func TestTranslateHindsightWebhookDerivedID(t *testing.T) {
+	base := HindsightWebhookEvent{Event: "retain.completed", BankID: "b", OperationID: "op", Timestamp: "2026-01-02T03:04:05Z", Data: json.RawMessage(`{"a":1}`)}
+	first, err := TranslateHindsightWebhook(base, "")
 	require.NoError(t, err)
-	require.NotEmpty(t, ev.EventID)
-	require.Equal(t, 2026, ev.OccurredAt.Year())
+	require.NotEmpty(t, first.EventID)
+	require.Equal(t, time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), first.OccurredAt)
+
+	again, err := TranslateHindsightWebhook(base, "")
+	require.NoError(t, err)
+	require.Equal(t, first.EventID, again.EventID)
+
+	other := base
+	other.Data = json.RawMessage(`{"a":2}`)
+	diff, err := TranslateHindsightWebhook(other, "")
+	require.NoError(t, err)
+	require.NotEqual(t, first.EventID, diff.EventID)
 }
 
 func TestPublishHindsightEvent(t *testing.T) {

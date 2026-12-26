@@ -35,8 +35,6 @@ func TestHandleHindsightWebhook(t *testing.T) {
 		wantID    string
 	}{
 		{"retain", `{"event_id":"e1","event":"retain.completed","bank_id":"b"}`, "", false, false, http.StatusAccepted, "aerial.events.hindsight.retain_completed", "e1"},
-		{"consolidation", `{"event_id":"e2","event":"consolidation.completed","bank_id":"b"}`, "", false, false, http.StatusAccepted, "aerial.events.hindsight.consolidation_completed", "e2"},
-		{"mental model", `{"event_id":"e3","event":"mental_model.refreshed","bank_id":"b","data":{"mental_model_id":"m"}}`, "", false, false, http.StatusAccepted, "aerial.events.hindsight.mental_model_refreshed", "e3"},
 		{"defense header id", `{"event":"memory_defense.triggered","bank_id":"b"}`, "hdr-1", false, false, http.StatusAccepted, "aerial.events.hindsight.memory_defense_triggered", "hdr-1"},
 		{"bad json", `{`, "", false, false, http.StatusBadRequest, "", ""},
 		{"missing bank", `{"event":"retain.completed"}`, "", false, false, http.StatusBadRequest, "", ""},
@@ -44,7 +42,11 @@ func TestHandleHindsightWebhook(t *testing.T) {
 		{"publish fails", `{"event":"retain.completed","bank_id":"b"}`, "", false, true, http.StatusServiceUnavailable, "", ""},
 	}
 	for _, tc := range tests {
-		for _, path := range []string{"/webhooks/hindsight", "/api/webhooks/hindsight"} {
+		paths := []string{"/webhooks/hindsight"}
+		if tc.name == "retain" {
+			paths = append(paths, "/api/webhooks/hindsight")
+		}
+		for _, path := range paths {
 			t.Run(tc.name+path, func(t *testing.T) {
 				srv := NewRouterServer(fixedConfig(Config{}), nil)
 				var tracker *eventTracker

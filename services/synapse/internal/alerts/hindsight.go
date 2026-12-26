@@ -2,12 +2,13 @@ package alerts
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/pubsub"
@@ -51,7 +52,11 @@ func TranslateHindsightWebhook(req HindsightWebhookEvent, headerEventID string) 
 		eventID = strings.TrimSpace(headerEventID)
 	}
 	if eventID == "" {
-		eventID = uuid.NewString()
+		// Deterministic so redeliveries of the same ID-less payload deduplicate.
+		sum := sha256.Sum256([]byte(strings.Join([]string{
+			event, bank, req.OperationID, req.Status, req.Timestamp, string(req.Data),
+		}, "\x00")))
+		eventID = "derived-" + hex.EncodeToString(sum[:16])
 	}
 
 	data := map[string]any{}
