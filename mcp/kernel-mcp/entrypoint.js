@@ -17,12 +17,23 @@ const DISABLED_TOOLS = new Set([
 
 const CARD_PATTERN = /\b(?:\d[ -]*?){13,16}\b/g;
 const SENSITIVE_FIELD_RE =
-  /password|passcode|passphrase|secret|otp|2fa|mfa|totp|cvv|cvc|security.?code|pin\b|card.?num|ssn|routing.?num|account.?num/i;
-const SENSITIVE_AUTOCOMPLETE_RE = /password|one-time-code|^cc-/i;
-const MAX_TRACKED_SECRETS = 64;
+  /password|passcode|passphrase|secret|otp|2fa|mfa|totp|cvv|cvc|csc|security.?code|pin\b|card.?num|ssn|routing.?num|account.?num/i;
+const SENSITIVE_AUTOCOMPLETE_RE = /password|one-time-code|^cc-(?:number|csc)$/i;
+const SENSITIVE_INPUT_SELECTOR =
+  'input[type="password"], input[autocomplete*="password" i], input[autocomplete="one-time-code" i], input[autocomplete="cc-number" i], input[autocomplete="cc-csc" i]';
+const SNAPSHOT_INPUT_ROLE_RE =
+  /^\s*-\s+(?:textbox|spinbutton|searchbox|combobox)\b/;
+const REF_TOKEN_RE = /\[ref=([^\]]+)\]/;
+const NAVIGATION_TOOLS = new Set(["browser_navigate", "browser_navigate_back"]);
+const MAX_TRACKED_SECRETS = 128;
+const MAX_TRACKED_TARGETS = 64;
+const MAX_DOM_SENSITIVE_INPUTS = 16;
 
+// Shared across all MCP sessions in the process because kernel-mcp connects
+// to one shared browser context (--shared-browser-context).
+const sharedSecrets = new Set();
 const wrappedContexts = new WeakSet();
-const contextSecrets = new WeakMap();
+const contextSensitiveTargets = new WeakMap();
 
 function stripInlineComment(raw) {
   let quote = null;
@@ -176,27 +187,94 @@ function sanitizeCardNumbers(text) {
   });
 }
 
-function getSecretsSet(context) {
-  let set = contextSecrets.get(context);
-  if (!set) {
-    set = new Set();
-    contextSecrets.set(context, set);
-  }
-  return set;
-}
-
-function recordSecret(context, value, minLength) {
-  if (typeof value !== "string" || value.length < minLength) {
-    return;
-  }
-  const set = getSecretsSet(context);
+function addBounded(set, value, maxSize) {
   if (set.has(value)) {
     set.delete(value);
-  } else if (set.size >= MAX_TRACKED_SECRETS) {
+  } else if (set.size >= maxSize) {
     const oldest = set.values().next().value;
     set.delete(oldest);
   }
   set.add(value);
+}
+
+function recordSecret(value, minLength) {
+  if (typeof value !== "string" || value.length < minLength) {
+    return;
+  }
+  addBounded(sharedSecrets, value, MAX_TRACKED_SECRETS);
+}
+
+function getSensitiveTargets(context) {
+  let set = contextSensitiveTargets.get(context);
+  if (!set) {
+    set = new Set();
+    contextSensitiveTargets.set(context, set);
+  }
+  return set;
+}
+
+function recordSensitiveTarget(context, target) {
+  if (!context || typeof target !== "string" || !target.trim()) {
+    return;
+  }
+  addBounded(getSensitiveTargets(context), target.trim(), MAX_TRACKED_TARGETS);
+}
+
+function splitSnapshotFieldLine(line) {
+  if (!SNAPSHOT_INPUT_ROLE_RE.test(line)) {
+    return null;
+  }
+  const bracketIdx = line.lastIndexOf("]");
+  if (bracketIdx !== -1) {
+    const tail = line.slice(bracketIdx + 1);
+    const sepMatch = tail.match(/^(\s*:\s*)(.+)$/);
+    if (!sepMatch) {
+      return null;
+    }
+    return {
+      header: line.slice(0, bracketIdx + 1),
+      prefix: line.slice(0, bracketIdx + 1) + sepMatch[1],
+      value: sepMatch[2],
+    };
+  }
+  const colonIdx = line.lastIndexOf(":");
+  if (colonIdx === -1) {
+    return null;
+  }
+  const tail = line.slice(colonIdx + 1);
+  if (!tail.trim()) {
+    return null;
+  }
+  const sepLen = tail.length - tail.trimStart().length;
+  return {
+    header: line.slice(0, colonIdx),
+    prefix: line.slice(0, colonIdx + 1 + sepLen),
+    value: tail.trimStart(),
+  };
+}
+
+function sanitizeSensitiveSnapshotLines(text, sensitiveTargets) {
+  if (!text) {
+    return "";
+  }
+  return String(text)
+    .split("\n")
+    .map((line) => {
+      const parts = splitSnapshotFieldLine(line);
+      if (!parts) {
+        return line;
+      }
+      const refMatch = parts.header.match(REF_TOKEN_RE);
+      const isTrackedTarget =
+        Boolean(refMatch) &&
+        Boolean(sensitiveTargets) &&
+        sensitiveTargets.has(refMatch[1]);
+      if (isTrackedTarget || SENSITIVE_FIELD_RE.test(parts.header)) {
+        return `${parts.prefix}[REDACTED_SECRET]`;
+      }
+      return line;
+    })
+    .join("\n");
 }
 
 function ensureContextRedactor(context) {
@@ -214,9 +292,14 @@ function ensureContextRedactor(context) {
     if (typeof out !== "string" || !out) {
       return out;
     }
-    const secrets = contextSecrets.get(context);
-    if (secrets && secrets.size > 0) {
-      const ordered = Array.from(secrets).sort((a, b) => b.length - a.length);
+    out = sanitizeSensitiveSnapshotLines(
+      out,
+      contextSensitiveTargets.get(context)
+    );
+    if (sharedSecrets.size > 0) {
+      const ordered = Array.from(sharedSecrets).sort(
+        (a, b) => b.length - a.length
+      );
       for (const secret of ordered) {
         out = out.replaceAll(secret, "[REDACTED_SECRET]");
       }
@@ -225,11 +308,11 @@ function ensureContextRedactor(context) {
   };
 }
 
-async function isSensitiveTarget(tab, ref, label) {
-  if (tab && typeof tab.targetLocator === "function" && ref) {
+async function isSensitiveTarget(tab, target, label) {
+  if (tab && typeof tab.targetLocator === "function" && target) {
     try {
-      const target = await tab.targetLocator({ ref, element: label });
-      const locator = target && target.locator;
+      const resolved = await tab.targetLocator({ target, element: label });
+      const locator = resolved && resolved.locator;
       if (locator && typeof locator.getAttribute === "function") {
         const typeAttr = String(
           (await locator.getAttribute("type", { timeout: 1000 })) || ""
@@ -255,25 +338,63 @@ async function isSensitiveTarget(tab, ref, label) {
 }
 
 async function captureDynamicSecrets(toolName, context, params) {
-  if (!params || (toolName !== "browser_type" && toolName !== "browser_fill_form")) {
+  if (
+    !params ||
+    (toolName !== "browser_type" && toolName !== "browser_fill_form")
+  ) {
     return;
   }
   const tab =
     typeof context.currentTab === "function" ? context.currentTab() : null;
   if (toolName === "browser_type") {
-    const check = await isSensitiveTarget(tab, params.ref, params.element);
+    const check = await isSensitiveTarget(tab, params.target, params.element);
     if (check.sensitive) {
-      recordSecret(context, params.text, check.minLength);
+      recordSensitiveTarget(context, params.target);
+      recordSecret(params.text, check.minLength);
     }
     return;
   }
   const fields = Array.isArray(params.fields) ? params.fields : [];
   for (const field of fields) {
-    const check = await isSensitiveTarget(tab, field.ref, field.name);
+    const check = await isSensitiveTarget(tab, field.target, field.name);
     if (check.sensitive) {
-      recordSecret(context, field.value, check.minLength);
+      recordSensitiveTarget(context, field.target);
+      recordSecret(field.value, check.minLength);
     }
   }
+}
+
+async function collectPageSensitiveValues(context) {
+  const tab =
+    typeof context.currentTab === "function" ? context.currentTab() : null;
+  const page = tab && tab.page;
+  if (!page || typeof page.locator !== "function") {
+    return;
+  }
+  try {
+    const loc = page.locator(SENSITIVE_INPUT_SELECTOR);
+    const count = Math.min(await loc.count(), MAX_DOM_SENSITIVE_INPUTS);
+    for (let i = 0; i < count; i += 1) {
+      const item = loc.nth(i);
+      const val = await item.inputValue({ timeout: 500 });
+      if (!val) {
+        continue;
+      }
+      const typeAttr = String(
+        (await item.getAttribute("type", { timeout: 500 })) || ""
+      ).toLowerCase();
+      // Keep short non-password values (e.g. 3-digit CVVs) out of global
+      // replacement; snapshot lines blank those at the field level instead.
+      const minLength = typeAttr === "password" ? 4 : 6;
+      recordSecret(val, minLength);
+    }
+  } catch (_) {
+    // Best-effort DOM scan; never fail a browser action if page is navigating.
+  }
+}
+
+function resetSensitiveState() {
+  sharedSecrets.clear();
 }
 
 function hardenTools(tools) {
@@ -294,8 +415,19 @@ function hardenTools(tools) {
     const origHandle = tool.handle;
     tool.handle = async (context, params, response, signal) => {
       ensureContextRedactor(context);
+      if (NAVIGATION_TOOLS.has(name)) {
+        getSensitiveTargets(context).clear();
+      }
       await captureDynamicSecrets(name, context, params);
-      return origHandle.call(tool, context, params, response, signal);
+      const result = await origHandle.call(
+        tool,
+        context,
+        params,
+        response,
+        signal
+      );
+      await collectPageSensitiveValues(context);
+      return result;
     };
   }
   return list;
@@ -341,6 +473,8 @@ module.exports = {
   parseConfig,
   buildArgs,
   sanitizeCardNumbers,
+  sanitizeSensitiveSnapshotLines,
+  resetSensitiveState,
   hardenTools,
   run,
 };

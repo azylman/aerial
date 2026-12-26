@@ -8,6 +8,8 @@ const {
   parseConfig,
   buildArgs,
   sanitizeCardNumbers,
+  sanitizeSensitiveSnapshotLines,
+  resetSensitiveState,
   hardenTools,
   run,
 } = require("./entrypoint.js");
@@ -52,7 +54,12 @@ test("parseConfig reads /config/config.yaml before /local/config.yaml", () => {
 });
 
 test("parseConfig falls back to /local/config.yaml when primary is missing or empty", () => {
-  for (const primary of [() => { throw new Error("ENOENT"); }, () => "   \n\t\n"]) {
+  for (const primary of [
+    () => {
+      throw new Error("ENOENT");
+    },
+    () => "   \n\t\n",
+  ]) {
     const readFileSync = (p) => {
       if (p === "/config/config.yaml") {
         return primary();
@@ -149,7 +156,29 @@ test("sanitizeCardNumbers redacts 13-16 digit card numbers and preserves shorter
   );
 });
 
-test("hardenTools removes code-exec/file/network tools and redacts dynamic secrets and cards", async () => {
+test("sanitizeSensitiveSnapshotLines blanks short CVV/PIN and tracked targets without touching other numbers", () => {
+  const snapshot = [
+    '- textbox "CVV" [ref=e5]: "123"',
+    '- textbox "Enter PIN: " [ref=e6]: 4321',
+    '- textbox "input field" [ref=e7]: "987"',
+    '- textbox "Quantity" [ref=e8]: "123"',
+    '- text: "Order #123 total $123.00"',
+  ].join("\n");
+
+  assert.equal(
+    sanitizeSensitiveSnapshotLines(snapshot, new Set(["e7"])),
+    [
+      '- textbox "CVV" [ref=e5]: [REDACTED_SECRET]',
+      '- textbox "Enter PIN: " [ref=e6]: [REDACTED_SECRET]',
+      '- textbox "input field" [ref=e7]: [REDACTED_SECRET]',
+      '- textbox "Quantity" [ref=e8]: "123"',
+      '- text: "Order #123 total $123.00"',
+    ].join("\n")
+  );
+});
+
+test("hardenTools uses target schema, shares secrets across sessions, scans DOM autofill, and removes unsafe tools", async () => {
+  resetSensitiveState();
   const makeTool = (name) => ({
     schema: { name },
     async handle() {
@@ -186,43 +215,96 @@ test("hardenTools removes code-exec/file/network tools and redacts dynamic secre
     ]
   );
 
-  const context = {
+  const locatorCalls = [];
+  const sessionA = {
     redactSecrets: (s) => s.replaceAll("STATIC_TOK", "<secret>TOK</secret>"),
     currentTab: () => ({
-      targetLocator: async ({ ref }) => ({
-        locator: {
-          getAttribute: async (attr) =>
-            attr === "type" && ref === "e1" ? "password" : "",
-        },
-      }),
+      targetLocator: async (params) => {
+        locatorCalls.push(params);
+        return {
+          locator: {
+            getAttribute: async (attr) => {
+              if (params.target === "e1" && attr === "type") return "password";
+              if (params.target === "e4" && attr === "autocomplete")
+                return "cc-csc";
+              return "";
+            },
+          },
+        };
+      },
+      page: {
+        locator: () => ({
+          count: async () => 1,
+          nth: () => ({
+            inputValue: async () => "AutofillPass#99",
+            getAttribute: async (attr) => (attr === "type" ? "password" : ""),
+          }),
+        }),
+      },
     }),
   };
 
+  // Unlabeled browser_type targeting password input (patchright-core elementSchema uses `target`, not `ref`).
   const typeTool = browserTools.find((t) => t.schema.name === "browser_type");
   await typeTool.handle(
-    context,
-    { element: "input field", ref: "e1", text: "SuperSecret!42" },
+    sessionA,
+    { target: "e1", text: "SuperSecret!42" },
     {},
     null
   );
+  // Short 3-digit CVV identified strictly by autocomplete="cc-csc".
+  await typeTool.handle(
+    sessionA,
+    { element: "input field", target: "e4", text: "456" },
+    {},
+    null
+  );
+
+  assert.deepEqual(locatorCalls, [
+    { target: "e1", element: undefined },
+    { target: "e4", element: "input field" },
+  ]);
+
   const fillTool = browserTools.find((t) => t.schema.name === "browser_fill_form");
   await fillTool.handle(
-    context,
+    sessionA,
     {
       fields: [
-        { name: "Verification OTP", ref: "e2", value: "987654" },
-        { name: "First name", ref: "e3", value: "Jordan" },
+        { name: "Verification OTP", target: "e2", type: "textbox", value: "987654" },
+        { name: "First name", target: "e3", type: "textbox", value: "Jordan" },
       ],
     },
     {},
     null
   );
 
+  // Separate session sees secrets typed in sessionA and autofilled DOM values.
+  const sessionB = {
+    redactSecrets: (s) => s,
+    currentTab: () => ({ page: null }),
+  };
+  const snapshotTool = browserTools.find(
+    (t) => t.schema.name === "browser_snapshot"
+  );
+  await snapshotTool.handle(sessionB, {}, {}, null);
+
   assert.equal(
-    context.redactSecrets(
-      "pw=SuperSecret!42 otp=987654 name=Jordan tok=STATIC_TOK card=4111 1111 1111 1111"
+    sessionA.redactSecrets(
+      [
+        '- textbox "input field" [ref=e4]: "456"',
+        '- textbox "Quantity" [ref=e9]: "456"',
+        "pw=SuperSecret!42 otp=987654 auto=AutofillPass#99 name=Jordan tok=STATIC_TOK card=4111 1111 1111 1111 qty=456",
+      ].join("\n")
     ),
-    "pw=[REDACTED_SECRET] otp=[REDACTED_SECRET] name=Jordan tok=<secret>TOK</secret> card=[REDACTED_CARD]"
+    [
+      '- textbox "input field" [ref=e4]: [REDACTED_SECRET]',
+      '- textbox "Quantity" [ref=e9]: "456"',
+      "pw=[REDACTED_SECRET] otp=[REDACTED_SECRET] auto=[REDACTED_SECRET] name=Jordan tok=<secret>TOK</secret> card=[REDACTED_CARD] qty=456",
+    ].join("\n")
+  );
+  assert.equal(
+    sessionB.redactSecrets("pw=SuperSecret!42 auto=AutofillPass#99"),
+    "pw=[REDACTED_SECRET] auto=[REDACTED_SECRET]"
   );
 });
 
