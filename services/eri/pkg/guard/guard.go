@@ -63,7 +63,6 @@ const (
 	ModeSchedule    Mode = "schedule"
 	ModeBatch       Mode = "batch"
 	ModePost        Mode = "post-batch"
-	ModePostThought Mode = "post-thought"
 	ModeInv         Mode = "pre-invocation"
 	ModeSearch      Mode = "search"
 	ModeCommit      Mode = "commit"
@@ -72,7 +71,7 @@ const (
 
 // IsInvocationMode reports whether mode uses the InvocationResponse ({}) stdout contract.
 func IsInvocationMode(mode string) bool {
-	return mode == string(ModeInv) || mode == "invocation" || mode == string(ModePost) || mode == "post-tool" || mode == string(ModePostThought)
+	return mode == string(ModeInv) || mode == "invocation" || mode == string(ModePost) || mode == "post-tool"
 }
 
 // FormatClaudeResponse formats a Decision into Claude Code's hook output schema.
@@ -149,15 +148,13 @@ func mergeClaudeOverwrite(toolInput json.RawMessage, overwrite map[string]any) m
 // settings (SCRATCH_DIR, AERIAL_COMMIT_GUARD_PATTERNS, HOME, ...) and SQL describes psql
 // queries (nil skips plan validation). EgressScanner scans MCP call arguments bound for
 // blocklisted destinations; nil counts as unavailable, so MCP calls are denied. Steerer drains
-// pending mid-turn user steering prompts on active session turns. ThoughtReporter posts completed
-// tool calls to eri's loopback thought-event endpoint for mid-turn Hindsight Thoughts.
+// pending mid-turn user steering prompts on active session turns.
 type Options struct {
-	BatchDir        string
-	Getenv          func(string) string
-	SQL             SQLDescriber
-	EgressScanner   EgressScanner
-	Steerer         TurnSteerer
-	ThoughtReporter ThoughtReporter
+	BatchDir      string
+	Getenv        func(string) string
+	SQL           SQLDescriber
+	EgressScanner EgressScanner
+	Steerer       TurnSteerer
 }
 
 // OptionsFromEnv builds the production Options from getenv (os.Getenv in hook-guard's main): the batch directory from
@@ -176,10 +173,6 @@ func OptionsFromEnv(getenv func(string) string) Options {
 	if daemonID := strings.TrimSpace(getenv("ERI_DAEMON_ID")); daemonID != "" {
 		opts.Steerer = &HTTPTurnSteerer{
 			Endpoint: SteerDrainURL,
-			DaemonID: daemonID,
-		}
-		opts.ThoughtReporter = &HTTPThoughtReporter{
-			Endpoint: ThoughtEventURL,
 			DaemonID: daemonID,
 		}
 	}
@@ -240,8 +233,6 @@ func ProcessWithOptions(r io.Reader, w io.Writer, mode string, opts Options) (er
 		return handleInvocationPreMode(w, payload, opts)
 	case string(ModePost), "post-tool":
 		return json.NewEncoder(w).Encode(RecordPostBatchWithDir(payload, args, opts.BatchDir, time.Now(), opts.Getenv))
-	case string(ModePostThought):
-		return handlePostThoughtMode(w, payload, opts)
 	default:
 		decision := evaluateGuardMode(payload, args, mode, opts)
 		if isClaude {
@@ -249,27 +240,6 @@ func ProcessWithOptions(r io.Reader, w io.Writer, mode string, opts Options) (er
 		}
 		return json.NewEncoder(w).Encode(decision)
 	}
-}
-
-func handlePostThoughtMode(w io.Writer, payload Payload, opts Options) error {
-	if opts.ThoughtReporter == nil || strings.TrimSpace(payload.AgentID) != "" {
-		return json.NewEncoder(w).Encode(InvocationResponse{})
-	}
-	if !payload.IsClaude() {
-		// agy PostToolUse hooks do not accept injectSteps; enqueue only and drain on PreInvocation.
-		opts.ThoughtReporter.EnqueueToolEvent(context.Background(), payload)
-		return json.NewEncoder(w).Encode(InvocationResponse{})
-	}
-	thoughts := filterNonEmptyThoughts(opts.ThoughtReporter.ReportToolEvent(context.Background(), payload))
-	if len(thoughts) == 0 {
-		return json.NewEncoder(w).Encode(InvocationResponse{})
-	}
-	return json.NewEncoder(w).Encode(ClaudeHookResponse{
-		HookSpecificOutput: ClaudeHookSpecificOutput{
-			HookEventName:     "PostToolUse",
-			AdditionalContext: strings.Join(thoughts, "\n\n"),
-		},
-	})
 }
 
 func handleInvocationPreMode(w io.Writer, payload Payload, opts Options) error {
@@ -280,12 +250,6 @@ func handleInvocationPreMode(w io.Writer, payload Payload, opts Options) error {
 			if trimmed := strings.TrimSpace(p); trimmed != "" {
 				resp.InjectSteps = append(resp.InjectSteps, InvocationStep{UserMessage: trimmed})
 			}
-		}
-	}
-	if !payload.IsClaude() && payload.InvocationNum > 1 && opts.ThoughtReporter != nil && strings.TrimSpace(payload.AgentID) == "" {
-		thoughts := filterNonEmptyThoughts(opts.ThoughtReporter.DrainThoughts(context.Background(), payload))
-		for _, t := range thoughts {
-			resp.InjectSteps = append(resp.InjectSteps, InvocationStep{UserMessage: t})
 		}
 	}
 	return json.NewEncoder(w).Encode(resp)

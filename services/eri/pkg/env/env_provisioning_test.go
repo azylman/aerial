@@ -1019,7 +1019,8 @@ func assertRuntimeHooksOutputs(t *testing.T, tc syncHooksCase, tmpHome, tmpData 
 			for _, f := range []string{rtClaudeSettings, rtCodexHooks, rtMuseSettings} {
 				data, err := os.ReadFile(f)
 				require.NoError(t, err, "read %s", f)
-				assert.Contains(t, string(data), "hook-guard post-thought", "expected post-thought hook in %s", f)
+				assert.NotContains(t, string(data), "hook-guard post-thought", "unexpected post-thought hook in %s", f)
+				assert.Contains(t, string(data), "hook-guard pre-invocation", "expected pre-invocation hook in %s", f)
 			}
 		}
 	}
