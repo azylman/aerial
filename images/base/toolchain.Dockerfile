@@ -404,8 +404,8 @@ COPY --link --from=rust-builder /usr/local/rustup /usr/local/rustup
 COPY --link --chown=1000:1000 --from=rust-builder /usr/local/cargo /usr/local/cargo
 COPY --link --chown=1000:1000 --from=cli-tools /out-rust/usr/local/bin/cargo-llvm-cov /usr/local/cargo/bin/cargo-llvm-cov
 COPY --link --from=roborev-builder /out/bin/ /usr/local/bin/
-COPY --link --from=docker:27-cli /usr/local/bin/docker /usr/local/bin/docker
-COPY --link --from=docker:27-cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
+COPY --link --from=docker:29-cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --link --from=docker:29-cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
 COPY --link --from=npm-claude /opt/npm-global /opt/npm-global
 COPY --link --from=cli-tools /out-muse/usr/local/bin/ /usr/local/bin/
 COPY --link --from=cli-tools /out-runner/usr/local/bin/ /usr/local/bin/
