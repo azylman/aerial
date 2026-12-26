@@ -13,6 +13,8 @@ const {
   resetSensitiveState,
   decodeUploadFiles,
   hardenTools,
+  isTransientCdpError,
+  installCdpRetry,
   run,
 } = require("./entrypoint.js");
 
@@ -765,7 +767,201 @@ test("browser_file_upload restores modalState when setFiles throws", async () =>
   assert.deepEqual(h.modalStates, [modalState]);
 });
 
-test("run hardens tools, decorates the MCP command, and invokes parseAsync with built argv", async () => {
+test("isTransientCdpError classifies transient CDP restart errors and rejects non-transient errors", () => {
+  const transientCases = [
+    new Error(
+      "browserType.connectOverCDP: Unexpected status 502 when connecting to http://browser.aerial:9222/json/version/"
+    ),
+    new Error("HTTP 503 Service Unavailable"),
+    new Error("Unexpected server response: 502"),
+    new Error("502 Bad Gateway"),
+    new Error("503"),
+    Object.assign(new Error("connect failed"), { status: 502 }),
+    Object.assign(new Error("connect failed"), { statusCode: 503 }),
+    Object.assign(new Error("connect failed"), { code: "ECONNREFUSED" }),
+    new TypeError("fetch failed", { cause: { code: "ECONNRESET" } }),
+    new Error("connect ETIMEDOUT browser.aerial:9222"),
+    new Error("socket hang up"),
+    new Error("Error during WebSocket handshake: Unexpected response code: 502"),
+    new Error("WebSocket was closed before the connection was established"),
+    new Error(
+      "browserType.connectOverCDP: Target page, context or browser has been closed"
+    ),
+    new Error("Browser has been closed"),
+  ];
+  for (const err of transientCases) {
+    assert.equal(isTransientCdpError(err), true, `expected transient: ${err}`);
+  }
+
+  const nonTransientCases = [
+    null,
+    undefined,
+    new Error("Unexpected status 401"),
+    new Error("HTTP 403 Forbidden"),
+    new Error("404 Not Found"),
+    new Error("WebSocket error: Unexpected server response: 401"),
+    new Error("Error during WebSocket handshake: Unexpected response code: 403"),
+    Object.assign(new Error("socket hang up"), { status: 401 }),
+    Object.assign(new Error("socket hang up"), { statusCode: 403 }),
+    Object.assign(new Error("socket hang up"), { status: 404 }),
+    Object.assign(new Error("socket hang up"), { code: "ERR_INVALID_URL" }),
+    new Error("WebSocket error: Invalid URL: http://[::1"),
+    Object.assign(new Error("socket hang up"), {
+      name: "AbortError",
+    }),
+    Object.assign(new Error("socket hang up"), { code: "ABORT_ERR" }),
+    new TypeError("socket hang up", { cause: { code: "ABORT_ERR" } }),
+    new Error("WebSocket error: request cancelled"),
+    new Error("connectOverCDP failed for http://host:5020/json/version"),
+    new Error("some 502 unrelated text"),
+  ];
+  for (const err of nonTransientCases) {
+    assert.equal(
+      isTransientCdpError(err),
+      false,
+      `expected non-transient: ${err}`
+    );
+  }
+});
+
+test("installCdpRetry recovers after transient 502, ECONNREFUSED, and closed-browser errors with capped exponential backoff", async () => {
+  const failures = [
+    new Error("Unexpected status 502 when connecting to browser"),
+    Object.assign(new Error("connect ECONNREFUSED browser.aerial:9222"), {
+      code: "ECONNREFUSED",
+    }),
+    new Error("Target page, context or browser has been closed"),
+  ];
+  let attempts = 0;
+  const delays = [];
+  const warnings = [];
+  const receivedArgs = [];
+  let receivedThis = null;
+  const fakeBrowser = { kind: "browser" };
+  const proto = {
+    async connectOverCDP(...args) {
+      receivedThis = this;
+      receivedArgs.push(args);
+      attempts += 1;
+      if (attempts <= failures.length) {
+        throw failures[attempts - 1];
+      }
+      return fakeBrowser;
+    },
+  };
+
+  const returned = installCdpRetry(proto, {
+    maxAttempts: 4,
+    baseDelayMs: 500,
+    maxDelayMs: 1200,
+    sleep: async (ms) => delays.push(ms),
+    warn: (msg) => warnings.push(msg),
+  });
+  assert.equal(returned, proto);
+
+  const instance = Object.create(proto);
+  const browser = await instance.connectOverCDP("http://browser.aerial:9222", {
+    timeout: 5000,
+  });
+
+  assert.equal(browser, fakeBrowser);
+  assert.equal(receivedThis, instance);
+  assert.equal(attempts, 4);
+  assert.deepEqual(receivedArgs[0], [
+    "http://browser.aerial:9222",
+    { timeout: 5000 },
+  ]);
+  assert.deepEqual(delays, [500, 1000, 1200]);
+  assert.equal(warnings.length, 3);
+  assert.match(warnings[0], /attempt 1\/4.*500ms.*502/);
+  assert.match(warnings[1], /attempt 2\/4.*1000ms.*ECONNREFUSED/);
+  assert.match(warnings[2], /attempt 3\/4.*1200ms.*browser has been closed/);
+});
+
+test("installCdpRetry rethrows the final error after exhausting maxAttempts", async () => {
+  const errors = [
+    new Error("HTTP 502 Bad Gateway"),
+    new Error("HTTP 503 Service Unavailable"),
+    new Error("socket hang up"),
+  ];
+  let idx = 0;
+  const delays = [];
+  const warnings = [];
+  const proto = {
+    async connectOverCDP() {
+      const err = errors[idx];
+      idx += 1;
+      throw err;
+    },
+  };
+
+  installCdpRetry(proto, {
+    maxAttempts: 3,
+    baseDelayMs: 250,
+    maxDelayMs: 4000,
+    sleep: async (ms) => delays.push(ms),
+    warn: (msg) => warnings.push(msg),
+  });
+
+  await assert.rejects(
+    () => proto.connectOverCDP("http://browser.aerial:9222"),
+    (err) => err === errors[2]
+  );
+  assert.equal(idx, 3);
+  assert.deepEqual(delays, [250, 500]);
+  assert.equal(warnings.length, 2);
+});
+
+test("installCdpRetry fails immediately on non-transient errors without sleeping or warning", async () => {
+  const err = new Error("Unexpected status 401");
+  let attempts = 0;
+  const delays = [];
+  const warnings = [];
+  const proto = {
+    async connectOverCDP() {
+      attempts += 1;
+      throw err;
+    },
+  };
+  installCdpRetry(proto, {
+    sleep: async (ms) => delays.push(ms),
+    warn: (msg) => warnings.push(msg),
+  });
+
+  await assert.rejects(
+    () => proto.connectOverCDP("http://browser.aerial:9222"),
+    (thrown) => thrown === err
+  );
+  assert.equal(attempts, 1);
+  assert.deepEqual(delays, []);
+  assert.deepEqual(warnings, []);
+});
+
+test("installCdpRetry is idempotent and does not double-wrap the same prototype", () => {
+  const proto = {
+    async connectOverCDP() {
+      return "ok";
+    },
+  };
+
+  installCdpRetry(proto);
+  const wrappedFn = proto.connectOverCDP;
+  installCdpRetry(proto);
+  assert.equal(proto.connectOverCDP, wrappedFn);
+});
+
+test("installCdpRetry rejects invalid browserTypeProto without connectOverCDP", () => {
+  assert.throws(
+    () => installCdpRetry(null),
+    /browserTypeProto\.connectOverCDP function is required/
+  );
+  assert.throws(
+    () => installCdpRetry({}),
+    /browserTypeProto\.connectOverCDP function is required/
+  );
+});
+
+test("run installs CDP retry wrapper, hardens tools, decorates the MCP command, and invokes parseAsync with built argv", async () => {
   const calls = [];
   const command = { kind: "decorated-command" };
   const program = {
@@ -791,15 +987,27 @@ test("run hardens tools, decorates the MCP command, and invokes parseAsync with 
       calls.push(["decorateMCPCommand", cmd, ver]);
     },
   };
+  const origConnect = async () => "connected";
+  const browserTypeProto = { connectOverCDP: origConnect };
 
   await run(
     { PATCHRIGHT_CAPS: "vision" },
     {
       readFileSync: () => 'cdp_host: "browser.aerial"\ncdp_port: "9222"\n',
-      loadDeps: () => ({ program, tools, version: "1.66.1" }),
+      loadDeps: () => ({
+        program,
+        tools,
+        version: "1.66.1",
+        browserTypeProto,
+      }),
     }
   );
 
+  assert.notEqual(browserTypeProto.connectOverCDP, origConnect);
+  assert.equal(
+    browserTypeProto.connectOverCDP.name,
+    "connectOverCDPWithRetry"
+  );
   assert.deepEqual(
     browserTools.map((t) => t.schema.name),
     ["browser_navigate"]
