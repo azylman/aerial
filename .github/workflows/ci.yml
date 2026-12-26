@@ -171,7 +171,7 @@ jobs:
             "harness-muse"
             "toolchain-rust"
           )
-          OTHER_SERVICES=("discord-mcp" "infisical-mcp")
+          OTHER_SERVICES=("discord-mcp" "infisical-mcp" "kernel-mcp")
           ALL_SERVICES=("${ERI_RESTATE_SERVICES[@]}" "${OCI_VOLUME_SERVICES[@]}" "github-runner" "${OTHER_SERVICES[@]}")
           SELECTED=()
 
