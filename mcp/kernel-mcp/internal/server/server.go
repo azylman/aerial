@@ -1,11 +1,13 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image/png"
 	"log"
 	"net"
 	"net/http"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/mcp/kernel-mcp/internal/config"
 	"github.com/azylman/aerial/pkg/httpkit"
@@ -22,16 +25,18 @@ import (
 
 const (
 	resultKeyTrusted = "trusted"
+	imageFormatPNG   = "png"
+	jsonKeyFormat    = "format"
 	errTabIDRequired = "Argument 'tab_id' is required; call browser_open_tab first"
 )
 
 // serverInstructions is sent on initialize so clients that defer tool schemas
 // still learn how the browser tools fit together.
 const serverInstructions = `Isolated per-tab browser automation over 13 generic tools; every tab-scoped tool requires a tab_id handle.
-- Lifecycle: call browser_open_tab(url?) -> {tab_id, url, title}, pass tab_id to all operations, and call browser_close_tab(tab_id) when done (idle tabs auto-close). Use browser_list_tabs to inspect managed tabs.
-- Parallel safety: multiple callers can open, navigate, and read separate tabs concurrently without collisions. Interactive input (click, type, press_key, scroll) and screenshots acquire a foreground lock automatically.
-- Flow: browser_open_tab / browser_navigate, then browser_get_content or browser_snapshot, then browser_click / browser_type / browser_press_key / browser_scroll / browser_back. Use browser_screenshot only when layout matters.
-- Popups: browser_click reports opened_tab_id and opened_url when a click spawns a new tab.
+- Lifecycle: call browser_open_tab(url?) -> {tab_id, url, title}, pass tab_id to all calls, and close with browser_close_tab(tab_id) (idle tabs auto-close). Use browser_list_tabs to inspect tabs.
+- Parallel safety: open/navigate/read separate tabs concurrently. Interactive input (click, type, press_key, scroll) and screenshots acquire a foreground lock automatically.
+- Flow: DOM-first (browser_get_content, browser_snapshot), then interact (browser_click, browser_type, browser_press_key, browser_scroll, browser_back). For visual/canvas UIs, pass screenshot: true with optional overlay: "boxes"|"grid" (or on PNG browser_screenshot) for CSS-pixel coordinates; omit screenshot on sensitive inputs.
+- Popups: browser_click reports opened_tab_id and opened_url when a click opens a new tab.
 - Human handoff: call browser_focus_tab(tab_id) to bring a tab to the front in Neko.`
 
 // Server holds server dependencies and the MCP tool handler.
@@ -101,47 +106,56 @@ type GetContentArgs struct {
 
 // ClickArgs are the browser_click arguments.
 type ClickArgs struct {
-	TabID    string `json:"tab_id"             jsonschema:"Tab handle returned by browser_open_tab."`
-	Selector string `json:"selector,omitempty" jsonschema:"CSS selector of the element to click (optional when both x and y are provided)."`
-	Text     string `json:"text,omitempty"     jsonschema:"Optional case-insensitive substring to match against element text, value, or aria-label."`
-	Index    *int   `json:"index,omitempty"    jsonschema:"Zero-based index among all matching elements (including hidden ones); when omitted, prefers the first visible match and falls back to the first match."`
-	X        *int   `json:"x,omitempty"        jsonschema:"Direct viewport X coordinate to click when selector is omitted."`
-	Y        *int   `json:"y,omitempty"        jsonschema:"Direct viewport Y coordinate to click when selector is omitted."`
+	TabID      string `json:"tab_id"               jsonschema:"Tab handle returned by browser_open_tab."`
+	Selector   string `json:"selector,omitempty"   jsonschema:"CSS selector of the element to click (optional when both x and y are provided)."`
+	Text       string `json:"text,omitempty"       jsonschema:"Optional case-insensitive substring to match against element text, value, or aria-label."`
+	Index      *int   `json:"index,omitempty"      jsonschema:"Zero-based index among all matching elements (including hidden ones); when omitted, prefers the first visible match and falls back to the first match."`
+	X          *int   `json:"x,omitempty"          jsonschema:"Direct viewport X coordinate to click when selector is omitted."`
+	Y          *int   `json:"y,omitempty"          jsonschema:"Direct viewport Y coordinate to click when selector is omitted."`
+	Screenshot bool   `json:"screenshot,omitempty" jsonschema:"Capture and return a viewport PNG screenshot after the action completes (default false)."`
+	Overlay    string `json:"overlay,omitempty"    jsonschema:"Optional server-side overlay for the screenshot: none (default), boxes, or grid. Requires screenshot: true."`
 }
 
 // ScrollArgs are the browser_scroll arguments.
 type ScrollArgs struct {
-	TabID  string `json:"tab_id"           jsonschema:"Tab handle returned by browser_open_tab."`
-	DeltaX int    `json:"deltaX,omitempty" jsonschema:"Horizontal scroll delta in pixels (default 0)."`
-	DeltaY int    `json:"deltaY,omitempty" jsonschema:"Vertical scroll delta in pixels (default 400 when both deltaX and deltaY are 0)."`
-	X      *int   `json:"x,omitempty"      jsonschema:"Viewport X coordinate for the wheel event (default 640)."`
-	Y      *int   `json:"y,omitempty"      jsonschema:"Viewport Y coordinate for the wheel event (default 400)."`
+	TabID      string `json:"tab_id"               jsonschema:"Tab handle returned by browser_open_tab."`
+	DeltaX     int    `json:"deltaX,omitempty"     jsonschema:"Horizontal scroll delta in pixels (default 0)."`
+	DeltaY     int    `json:"deltaY,omitempty"     jsonschema:"Vertical scroll delta in pixels (default 400 when both deltaX and deltaY are 0)."`
+	X          *int   `json:"x,omitempty"          jsonschema:"Viewport X coordinate for the wheel event (default 640)."`
+	Y          *int   `json:"y,omitempty"          jsonschema:"Viewport Y coordinate for the wheel event (default 400)."`
+	Screenshot bool   `json:"screenshot,omitempty" jsonschema:"Capture and return a viewport PNG screenshot after the action completes (default false)."`
+	Overlay    string `json:"overlay,omitempty"    jsonschema:"Optional server-side overlay for the screenshot: none (default), boxes, or grid. Requires screenshot: true."`
 }
 
 // TypeArgs are the browser_type arguments.
 type TypeArgs struct {
-	TabID    string `json:"tab_id"             jsonschema:"Tab handle returned by browser_open_tab."`
-	Selector string `json:"selector,omitempty" jsonschema:"CSS selector of the input field (optional; omit to type at x/y coordinates or into the currently focused element, e.g. inside cross-origin iframes)."`
-	Text     string `json:"text"               jsonschema:"Text to input."`
-	Clear    *bool  `json:"clear,omitempty"    jsonschema:"Clear existing text before typing (default true)."`
-	X        *int   `json:"x,omitempty"        jsonschema:"Direct viewport X coordinate to click before typing when selector is omitted."`
-	Y        *int   `json:"y,omitempty"        jsonschema:"Direct viewport Y coordinate to click before typing when selector is omitted."`
+	TabID      string `json:"tab_id"               jsonschema:"Tab handle returned by browser_open_tab."`
+	Selector   string `json:"selector,omitempty"   jsonschema:"CSS selector of the input field (optional; omit to type at x/y coordinates or into the currently focused element, e.g. inside cross-origin iframes)."`
+	Text       string `json:"text"                 jsonschema:"Text to input."`
+	Clear      *bool  `json:"clear,omitempty"      jsonschema:"Clear existing text before typing (default true)."`
+	X          *int   `json:"x,omitempty"          jsonschema:"Direct viewport X coordinate to click before typing when selector is omitted."`
+	Y          *int   `json:"y,omitempty"          jsonschema:"Direct viewport Y coordinate to click before typing when selector is omitted."`
+	Screenshot bool   `json:"screenshot,omitempty" jsonschema:"Capture and return a viewport PNG screenshot after the action completes (default false). Avoid on sensitive inputs like passwords, OTPs, or payment cards."`
+	Overlay    string `json:"overlay,omitempty"    jsonschema:"Optional server-side overlay for the screenshot: none (default), boxes, or grid. Requires screenshot: true."`
 }
 
 // PressKeyArgs are the browser_press_key arguments.
 type PressKeyArgs struct {
-	TabID     string   `json:"tab_id"              jsonschema:"Tab handle returned by browser_open_tab."`
-	Key       string   `json:"key"                 jsonschema:"Key to press (e.g. ArrowDown, Enter, Tab, Escape, Space, or a single printable ASCII character; pass shifted symbols like '!' directly)."`
-	Modifiers []string `json:"modifiers,omitempty" jsonschema:"Optional modifier keys: Alt, Control/Ctrl, Meta/Command/Cmd, Shift."`
-	Repeat    int      `json:"repeat,omitempty"    jsonschema:"Number of times to press the key (default 1, max 50)."`
-	X         *int     `json:"x,omitempty"         jsonschema:"Direct viewport X coordinate to click before pressing the key."`
-	Y         *int     `json:"y,omitempty"         jsonschema:"Direct viewport Y coordinate to click before pressing the key."`
+	TabID      string   `json:"tab_id"               jsonschema:"Tab handle returned by browser_open_tab."`
+	Key        string   `json:"key"                  jsonschema:"Key to press (e.g. ArrowDown, Enter, Tab, Escape, Space, or a single printable ASCII character; pass shifted symbols like '!' directly)."`
+	Modifiers  []string `json:"modifiers,omitempty"  jsonschema:"Optional modifier keys: Alt, Control/Ctrl, Meta/Command/Cmd, Shift."`
+	Repeat     int      `json:"repeat,omitempty"     jsonschema:"Number of times to press the key (default 1, max 50)."`
+	X          *int     `json:"x,omitempty"          jsonschema:"Direct viewport X coordinate to click before pressing the key."`
+	Y          *int     `json:"y,omitempty"          jsonschema:"Direct viewport Y coordinate to click before pressing the key."`
+	Screenshot bool     `json:"screenshot,omitempty" jsonschema:"Capture and return a viewport PNG screenshot after the action completes (default false)."`
+	Overlay    string   `json:"overlay,omitempty"    jsonschema:"Optional server-side overlay for the screenshot: none (default), boxes, or grid. Requires screenshot: true."`
 }
 
 // ScreenshotArgs are the browser_screenshot arguments.
 type ScreenshotArgs struct {
-	TabID  string `json:"tab_id"           jsonschema:"Tab handle returned by browser_open_tab."`
-	Format string `json:"format,omitempty" jsonschema:"Image format: png (default), jpeg or webp."`
+	TabID   string `json:"tab_id"            jsonschema:"Tab handle returned by browser_open_tab."`
+	Format  string `json:"format,omitempty"  jsonschema:"Image format: png (default), jpeg or webp."`
+	Overlay string `json:"overlay,omitempty" jsonschema:"Optional server-side overlay: none (default), boxes, or grid. Supported only with format 'png'."`
 }
 
 func (s *Server) registerTools(srv *mcp.Server) {
@@ -185,26 +199,34 @@ func (s *Server) registerTools(srv *mcp.Server) {
 		Description: `Return the tab's visible text (innerText without scripts/styles) as JSON {title,url,text}, with card-like numbers redacted. Text over the limit is cut and ends with "...[truncated]".`,
 		InputSchema: mcpserver.InputSchema[GetContentArgs](),
 	}, s.toolBrowserGetContent)
-	mcpserver.AddTextTool(srv, &mcp.Tool{
+	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "browser_click",
 		Description: "Click an element in the specified tab by CSS selector (with optional text substring and index) or at direct viewport x/y coordinates using a trusted mouse event.",
 		InputSchema: mcpserver.InputSchema[ClickArgs](),
-	}, s.toolBrowserClick)
-	mcpserver.AddTextTool(srv, &mcp.Tool{
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args ClickArgs) (*mcp.CallToolResult, any, error) {
+		return s.toolBrowserClick(ctx, args), nil, nil
+	})
+	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "browser_scroll",
 		Description: "Scroll the specified browser tab viewport using a native mouseWheel event.",
 		InputSchema: mcpserver.InputSchema[ScrollArgs](),
-	}, s.toolBrowserScroll)
-	mcpserver.AddTextTool(srv, &mcp.Tool{
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args ScrollArgs) (*mcp.CallToolResult, any, error) {
+		return s.toolBrowserScroll(ctx, args), nil, nil
+	})
+	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "browser_type",
 		Description: "Type text into the input matching a CSS selector (with input/change events) in the specified tab, or omit selector to click optional x/y viewport coordinates and type into the currently focused element (works inside cross-origin iframes).",
 		InputSchema: mcpserver.InputSchema[TypeArgs](),
-	}, s.toolBrowserType)
-	mcpserver.AddTextTool(srv, &mcp.Tool{
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args TypeArgs) (*mcp.CallToolResult, any, error) {
+		return s.toolBrowserType(ctx, args), nil, nil
+	})
+	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "browser_press_key",
 		Description: "Press a keyboard key (e.g. ArrowDown, Enter, Tab, Escape, or a printable character) with optional modifiers and repeat count in the specified tab.",
 		InputSchema: mcpserver.InputSchema[PressKeyArgs](),
-	}, s.toolBrowserPressKey)
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args PressKeyArgs) (*mcp.CallToolResult, any, error) {
+		return s.toolBrowserPressKey(ctx, args), nil, nil
+	})
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "browser_screenshot",
 		Description: "Capture the specified tab's current viewport (not the full page) as an image.",
@@ -357,28 +379,159 @@ func (s *Server) toolBrowserGetContent(ctx context.Context, args GetContentArgs)
 	return config.SanitizePII(string(outBytes)), false
 }
 
-func (s *Server) toolBrowserClick(ctx context.Context, args ClickArgs) (string, bool) {
+type compactOverlayBox struct {
+	Index int    `json:"index"`
+	Tag   string `json:"tag"`
+	Text  string `json:"text"`
+	X     int    `json:"x"`
+	Y     int    `json:"y"`
+}
+
+func parseOverlayArg(raw string) (OverlayMode, string) {
+	trimmed := strings.ToLower(strings.TrimSpace(raw))
+	if trimmed == "none" {
+		return OverlayNone, ""
+	}
+	mode, err := ParseOverlayMode(trimmed)
+	if err != nil {
+		return OverlayNone, "Argument 'overlay' must be one of: none, boxes, grid"
+	}
+	return mode, ""
+}
+
+func parseActionOverlay(raw string, wantScreenshot bool) (OverlayMode, string) {
+	mode, errMsg := parseOverlayArg(raw)
+	if errMsg != "" {
+		return OverlayNone, errMsg
+	}
+	if mode != OverlayNone && !wantScreenshot {
+		return OverlayNone, "Argument 'overlay' requires 'screenshot: true'"
+	}
+	return mode, ""
+}
+
+func marshalActionResult(resp map[string]any) *mcp.CallToolResult {
+	out, err := json.Marshal(resp)
+	if err != nil {
+		return textResult(fmt.Sprintf("Failed to encode action result: %v", err), true)
+	}
+	return textResult(config.SanitizePII(string(out)), false)
+}
+
+func (s *Server) applyVisualOverlay(ctx context.Context, tabID string, imgBytes []byte, overlay OverlayMode, resp map[string]any) []byte {
+	vp, vpErr := s.client.GetViewportMetrics(ctx, tabID)
+	if vpErr != nil {
+		if cfg, cfgErr := png.DecodeConfig(bytes.NewReader(imgBytes)); cfgErr == nil && cfg.Width > 0 && cfg.Height > 0 {
+			vp = ViewportMetrics{Width: cfg.Width, Height: cfg.Height}
+		}
+	}
+	resp["viewport"] = map[string]int{"width": vp.Width, "height": vp.Height}
+
+	switch overlay {
+	case OverlayBoxes:
+		raw, err := s.client.EvaluateJS(ctx, tabID, config.BuildViewportBoxesScript(100), false, true)
+		if err != nil {
+			resp["overlay_error"] = err.Error()
+			return imgBytes
+		}
+		var boxRes struct {
+			Elements []OverlayBox `json:"elements"`
+		}
+		if unmarshalErr := json.Unmarshal(raw, &boxRes); unmarshalErr != nil {
+			resp["overlay_error"] = oops.In(errDomain).Wrapf(unmarshalErr, "unmarshal viewport boxes").Error()
+			return imgBytes
+		}
+		annotated, compErr := CompositeBoxesOverlay(imgBytes, vp, boxRes.Elements)
+		if compErr != nil {
+			resp["overlay_error"] = compErr.Error()
+			return imgBytes
+		}
+		boxes := make([]compactOverlayBox, 0, len(boxRes.Elements))
+		for _, el := range boxRes.Elements {
+			boxes = append(boxes, compactOverlayBox{
+				Index: el.Index,
+				Tag:   el.Tag,
+				Text:  el.Text,
+				X:     el.X,
+				Y:     el.Y,
+			})
+		}
+		resp["boxes"] = boxes
+		return annotated
+	case OverlayGrid:
+		annotated, err := CompositeGridOverlay(imgBytes, vp, 100)
+		if err != nil {
+			resp["overlay_error"] = err.Error()
+			return imgBytes
+		}
+		return annotated
+	default:
+		return imgBytes
+	}
+}
+
+func (s *Server) finishVisualAction(ctx context.Context, tabID string, resp map[string]any, wantScreenshot bool, overlay OverlayMode, needsSettle bool) *mcp.CallToolResult {
+	if !wantScreenshot {
+		return marshalActionResult(resp)
+	}
+	if needsSettle {
+		s.client.waitSettleBestEffort(ctx)
+	}
+	data, err := s.client.CaptureScreenshot(ctx, tabID, imageFormatPNG)
+	if err != nil {
+		resp["screenshot_error"] = err.Error()
+		return marshalActionResult(resp)
+	}
+	imgBytes, err := base64.StdEncoding.DecodeString(data)
+	if err != nil {
+		resp["screenshot_error"] = err.Error()
+		return marshalActionResult(resp)
+	}
+	if len(imgBytes) == 0 {
+		resp["screenshot_error"] = oops.In(errDomain).New("screenshot returned empty image data").Error()
+		return marshalActionResult(resp)
+	}
+
+	imgBytes = s.applyVisualOverlay(ctx, tabID, imgBytes, overlay, resp)
+
+	out, err := json.Marshal(resp)
+	if err != nil {
+		return textResult(fmt.Sprintf("Failed to encode action result: %v", err), true)
+	}
+	return &mcp.CallToolResult{
+		Content: []mcp.Content{
+			&mcp.ImageContent{MIMEType: "image/png", Data: imgBytes},
+			&mcp.TextContent{Text: config.SanitizePII(string(out))},
+		},
+	}
+}
+
+func (s *Server) toolBrowserClick(ctx context.Context, args ClickArgs) *mcp.CallToolResult {
 	tabID := strings.TrimSpace(args.TabID)
 	if tabID == "" {
-		return errTabIDRequired, true
+		return textResult(errTabIDRequired, true)
+	}
+	overlay, overlayErrMsg := parseActionOverlay(args.Overlay, args.Screenshot)
+	if overlayErrMsg != "" {
+		return textResult(overlayErrMsg, true)
 	}
 	selector := strings.TrimSpace(args.Selector)
 	hasCoords := args.X != nil && args.Y != nil
 	if selector == "" && !hasCoords {
-		return "Argument 'selector' or both 'x' and 'y' coordinates are required", true
+		return textResult("Argument 'selector' or both 'x' and 'y' coordinates are required", true)
 	}
 
 	if selector == "" {
 		beforeIDs := s.client.SnapshotPageTargetIDs(ctx)
 		if err := s.client.DispatchTrustedClick(ctx, tabID, *args.X, *args.Y); err != nil {
-			return fmt.Sprintf("Dispatch trusted click failed: %v", err), true
+			return textResult(fmt.Sprintf("Dispatch trusted click failed: %v", err), true)
 		}
 		return s.finishClick(ctx, tabID, beforeIDs, map[string]any{
 			"clicked":        true,
 			resultKeyTrusted: true,
 			"x":              *args.X,
 			"y":              *args.Y,
-		})
+		}, args.Screenshot, overlay)
 	}
 
 	idx := -1
@@ -388,12 +541,12 @@ func (s *Server) toolBrowserClick(ctx context.Context, args ClickArgs) (string, 
 	script := config.BuildClickTargetScript(selector, args.Text, idx)
 	raw, err := s.client.EvaluateJS(ctx, tabID, script, true, true)
 	if err != nil {
-		return fmt.Sprintf("Click script evaluation failed: %v", err), true
+		return textResult(fmt.Sprintf("Click script evaluation failed: %v", err), true)
 	}
 
 	var cr config.ClickResult
 	if err = json.Unmarshal(raw, &cr); err != nil || !cr.Found {
-		return "Element not found for selector: " + selector, true
+		return textResult("Element not found for selector: "+selector, true)
 	}
 
 	beforeIDs := s.client.SnapshotPageTargetIDs(ctx)
@@ -401,7 +554,7 @@ func (s *Server) toolBrowserClick(ctx context.Context, args ClickArgs) (string, 
 	if cr.HasRect {
 		jx, jy := config.JitterCoord(cr.X, cr.Y, cr.Width, cr.Height)
 		if err = s.client.DispatchTrustedClick(ctx, tabID, jx, jy); err != nil {
-			return fmt.Sprintf("Dispatch trusted click failed: %v", err), true
+			return textResult(fmt.Sprintf("Dispatch trusted click failed: %v", err), true)
 		}
 	}
 
@@ -410,27 +563,27 @@ func (s *Server) toolBrowserClick(ctx context.Context, args ClickArgs) (string, 
 		resultKeyTrusted: cr.HasRect,
 		"tag":            cr.Tag,
 		cdpParamText:     cr.Text,
-	})
+	}, args.Screenshot, overlay)
 }
 
-func (s *Server) finishClick(ctx context.Context, openerTabID string, beforeIDs map[string]struct{}, resp map[string]any) (string, bool) {
+func (s *Server) finishClick(ctx context.Context, openerTabID string, beforeIDs map[string]struct{}, resp map[string]any, wantScreenshot bool, overlay OverlayMode) *mcp.CallToolResult {
 	if popup, ok, err := s.client.FindAndAttachPopup(ctx, openerTabID, beforeIDs); err != nil {
 		resp["popup_error"] = err.Error()
 	} else if ok {
 		resp["opened_tab_id"] = popup.TabID
 		resp["opened_url"] = config.SanitizePII(popup.URL)
 	}
-	out, err := json.Marshal(resp)
-	if err != nil {
-		return fmt.Sprintf("Failed to encode click result: %v", err), true
-	}
-	return config.SanitizePII(string(out)), false
+	return s.finishVisualAction(ctx, openerTabID, resp, wantScreenshot, overlay, false)
 }
 
-func (s *Server) toolBrowserScroll(ctx context.Context, args ScrollArgs) (string, bool) {
+func (s *Server) toolBrowserScroll(ctx context.Context, args ScrollArgs) *mcp.CallToolResult {
 	tabID := strings.TrimSpace(args.TabID)
 	if tabID == "" {
-		return errTabIDRequired, true
+		return textResult(errTabIDRequired, true)
+	}
+	overlay, overlayErrMsg := parseActionOverlay(args.Overlay, args.Screenshot)
+	if overlayErrMsg != "" {
+		return textResult(overlayErrMsg, true)
 	}
 	deltaX, deltaY := args.DeltaX, args.DeltaY
 	if deltaX == 0 && deltaY == 0 {
@@ -444,28 +597,28 @@ func (s *Server) toolBrowserScroll(ctx context.Context, args ScrollArgs) (string
 		y = *args.Y
 	}
 	if err := s.client.Scroll(ctx, tabID, x, y, deltaX, deltaY); err != nil {
-		return fmt.Sprintf("Scroll failed: %v", err), true
+		return textResult(fmt.Sprintf("Scroll failed: %v", err), true)
 	}
-	out, err := json.Marshal(map[string]any{
+	return s.finishVisualAction(ctx, tabID, map[string]any{
 		"scrolled": true,
 		"x":        x,
 		"y":        y,
 		"deltaX":   deltaX,
 		"deltaY":   deltaY,
-	})
-	if err != nil {
-		return fmt.Sprintf("Failed to encode scroll result: %v", err), true
-	}
-	return string(out), false
+	}, args.Screenshot, overlay, false)
 }
 
-func (s *Server) toolBrowserType(ctx context.Context, args TypeArgs) (string, bool) {
+func (s *Server) toolBrowserType(ctx context.Context, args TypeArgs) *mcp.CallToolResult {
 	tabID := strings.TrimSpace(args.TabID)
 	if tabID == "" {
-		return errTabIDRequired, true
+		return textResult(errTabIDRequired, true)
+	}
+	overlay, overlayErrMsg := parseActionOverlay(args.Overlay, args.Screenshot)
+	if overlayErrMsg != "" {
+		return textResult(overlayErrMsg, true)
 	}
 	if (args.X != nil) != (args.Y != nil) {
-		return "Both 'x' and 'y' coordinates are required when using coordinate typing", true
+		return textResult("Both 'x' and 'y' coordinates are required when using coordinate typing", true)
 	}
 	shouldClear := true
 	if args.Clear != nil {
@@ -473,18 +626,18 @@ func (s *Server) toolBrowserType(ctx context.Context, args TypeArgs) (string, bo
 	}
 
 	if strings.TrimSpace(args.Selector) == "" {
-		return s.typeFocusedOrCoords(ctx, tabID, args, shouldClear)
+		return s.typeFocusedOrCoords(ctx, tabID, args, shouldClear, overlay)
 	}
 
 	focusScript := config.BuildFocusScript(args.Selector)
 	raw, err := s.client.EvaluateJS(ctx, tabID, focusScript, true, true)
 	if err != nil {
-		return fmt.Sprintf("Focus evaluation failed: %v", err), true
+		return textResult(fmt.Sprintf("Focus evaluation failed: %v", err), true)
 	}
 
 	var fr config.FocusResult
 	if err = json.Unmarshal(raw, &fr); err != nil || !fr.Found {
-		return "Element not found for selector: " + args.Selector, true
+		return textResult("Element not found for selector: "+args.Selector, true)
 	}
 
 	if fr.HasRect {
@@ -496,71 +649,67 @@ func (s *Server) toolBrowserType(ctx context.Context, args TypeArgs) (string, bo
 
 	if shouldClear {
 		if err = s.client.ClearFocusedInput(ctx, tabID); err != nil {
-			return fmt.Sprintf("Clear focused input failed: %v", err), true
+			return textResult(fmt.Sprintf("Clear focused input failed: %v", err), true)
 		}
 	}
 
 	if err = s.client.TypeText(ctx, tabID, args.Text); err != nil {
-		return fmt.Sprintf("Type text failed: %v", err), true
+		return textResult(fmt.Sprintf("Type text failed: %v", err), true)
 	}
 
-	out, err := json.Marshal(map[string]any{
+	return s.finishVisualAction(ctx, tabID, map[string]any{
 		"typed":          true,
 		resultKeyTrusted: true,
-	})
-	if err != nil {
-		return fmt.Sprintf("Failed to encode type result: %v", err), true
-	}
-	return string(out), false
+	}, args.Screenshot, overlay, true)
 }
 
-func (s *Server) typeFocusedOrCoords(ctx context.Context, tabID string, args TypeArgs, shouldClear bool) (string, bool) {
+func (s *Server) typeFocusedOrCoords(ctx context.Context, tabID string, args TypeArgs, shouldClear bool, overlay OverlayMode) *mcp.CallToolResult {
 	resp := map[string]any{
 		"typed":          true,
 		resultKeyTrusted: true,
 	}
 	if args.X != nil && args.Y != nil {
 		if err := s.client.DispatchTrustedClick(ctx, tabID, *args.X, *args.Y); err != nil {
-			return fmt.Sprintf("Dispatch trusted click failed: %v", err), true
+			return textResult(fmt.Sprintf("Dispatch trusted click failed: %v", err), true)
 		}
 		resp["x"] = *args.X
 		resp["y"] = *args.Y
 	}
 	if shouldClear {
 		if err := s.client.ClearFocusedInput(ctx, tabID); err != nil {
-			return fmt.Sprintf("Clear focused input failed: %v", err), true
+			return textResult(fmt.Sprintf("Clear focused input failed: %v", err), true)
 		}
 	}
 	if err := s.client.TypeText(ctx, tabID, args.Text); err != nil {
-		return fmt.Sprintf("Type text failed: %v", err), true
+		return textResult(fmt.Sprintf("Type text failed: %v", err), true)
 	}
-	out, err := json.Marshal(resp)
-	if err != nil {
-		return fmt.Sprintf("Failed to encode type result: %v", err), true
-	}
-	return string(out), false
+	return s.finishVisualAction(ctx, tabID, resp, args.Screenshot, overlay, true)
 }
 
-func (s *Server) toolBrowserPressKey(ctx context.Context, args PressKeyArgs) (string, bool) {
+func (s *Server) toolBrowserPressKey(ctx context.Context, args PressKeyArgs) *mcp.CallToolResult {
 	tabID := strings.TrimSpace(args.TabID)
 	if tabID == "" {
-		return errTabIDRequired, true
+		return textResult(errTabIDRequired, true)
+	}
+	overlay, overlayErrMsg := parseActionOverlay(args.Overlay, args.Screenshot)
+	if overlayErrMsg != "" {
+		return textResult(overlayErrMsg, true)
 	}
 	if strings.TrimSpace(args.Key) == "" {
-		return "Argument 'key' is required", true
+		return textResult("Argument 'key' is required", true)
 	}
 	if (args.X != nil) != (args.Y != nil) {
-		return "Both 'x' and 'y' coordinates are required when using coordinate key press", true
+		return textResult("Both 'x' and 'y' coordinates are required when using coordinate key press", true)
 	}
 	repeat := args.Repeat
 	if repeat < 0 || repeat > 50 {
-		return "Argument 'repeat' must be between 1 and 50", true
+		return textResult("Argument 'repeat' must be between 1 and 50", true)
 	}
 	if repeat == 0 {
 		repeat = 1
 	}
 	if _, err := resolveKeySpec(args.Key, args.Modifiers); err != nil {
-		return fmt.Sprintf("Key press failed: %v", err), true
+		return textResult(fmt.Sprintf("Key press failed: %v", err), true)
 	}
 
 	resp := map[string]any{
@@ -571,19 +720,21 @@ func (s *Server) toolBrowserPressKey(ctx context.Context, args PressKeyArgs) (st
 	beforeIDs := s.client.SnapshotPageTargetIDs(ctx)
 	if args.X != nil && args.Y != nil {
 		if err := s.client.DispatchTrustedClick(ctx, tabID, *args.X, *args.Y); err != nil {
-			return fmt.Sprintf("Dispatch trusted click failed: %v", err), true
+			return textResult(fmt.Sprintf("Dispatch trusted click failed: %v", err), true)
 		}
 		resp["x"] = *args.X
 		resp["y"] = *args.Y
 	}
 	if err := s.client.PressKey(ctx, tabID, args.Key, args.Modifiers, repeat); err != nil {
-		return fmt.Sprintf("Key press failed: %v", err), true
+		return textResult(fmt.Sprintf("Key press failed: %v", err), true)
 	}
-	return s.finishClick(ctx, tabID, beforeIDs, resp)
+	return s.finishClick(ctx, tabID, beforeIDs, resp, args.Screenshot, overlay)
 }
 
 // toolBrowserScreenshot returns the capture as an image item plus a caption,
-// falling back to the raw {data,format} JSON text when the data is not decodable.
+// falling back to the raw {data,format} JSON text when the data is not decodable
+// without an overlay. When overlay is boxes or grid, it returns PII-sanitized
+// JSON metadata alongside the annotated PNG image.
 func (s *Server) toolBrowserScreenshot(ctx context.Context, args ScreenshotArgs) *mcp.CallToolResult {
 	tabID := strings.TrimSpace(args.TabID)
 	if tabID == "" {
@@ -591,26 +742,56 @@ func (s *Server) toolBrowserScreenshot(ctx context.Context, args ScreenshotArgs)
 	}
 	format := strings.ToLower(strings.TrimSpace(args.Format))
 	if format == "" {
-		format = "png"
+		format = imageFormatPNG
+	}
+	overlay, overlayErrMsg := parseOverlayArg(args.Overlay)
+	if overlayErrMsg != "" {
+		return textResult(overlayErrMsg, true)
+	}
+	if overlay != OverlayNone && format != imageFormatPNG {
+		return textResult("Argument 'overlay' is only supported with format 'png'", true)
 	}
 	data, err := s.client.CaptureScreenshot(ctx, tabID, format)
 	if err != nil {
 		return textResult(fmt.Sprintf("Screenshot capture failed: %v", err), true)
 	}
-	if img, decodeStringErr := base64.StdEncoding.DecodeString(data); decodeStringErr == nil && len(img) > 0 {
-		return &mcp.CallToolResult{Content: []mcp.Content{
-			&mcp.ImageContent{MIMEType: "image/" + format, Data: img},
-			&mcp.TextContent{Text: fmt.Sprintf("Screenshot captured (%s)", format)},
-		}}
+	img, decodeErr := base64.StdEncoding.DecodeString(data)
+	if overlay == OverlayNone {
+		if decodeErr == nil && len(img) > 0 {
+			return &mcp.CallToolResult{Content: []mcp.Content{
+				&mcp.ImageContent{MIMEType: "image/" + format, Data: img},
+				&mcp.TextContent{Text: fmt.Sprintf("Screenshot captured (%s)", format)},
+			}}
+		}
+		out, marshalErr := json.Marshal(map[string]string{
+			"data":        data,
+			jsonKeyFormat: format,
+		})
+		if marshalErr != nil {
+			return textResult(fmt.Sprintf("Failed to encode screenshot result: %v", marshalErr), true)
+		}
+		return textResult(string(out), false)
 	}
-	out, err := json.Marshal(map[string]string{
-		"data":   data,
-		"format": format,
-	})
+	if decodeErr != nil || len(img) == 0 {
+		msg := "screenshot returned empty image data"
+		if decodeErr != nil {
+			msg = decodeErr.Error()
+		}
+		return textResult("Screenshot overlay failed: "+msg, true)
+	}
+	resp := map[string]any{
+		jsonKeyFormat: format,
+		"overlay":     string(overlay),
+	}
+	img = s.applyVisualOverlay(ctx, tabID, img, overlay, resp)
+	out, err := json.Marshal(resp)
 	if err != nil {
 		return textResult(fmt.Sprintf("Failed to encode screenshot result: %v", err), true)
 	}
-	return textResult(string(out), false)
+	return &mcp.CallToolResult{Content: []mcp.Content{
+		&mcp.ImageContent{MIMEType: "image/png", Data: img},
+		&mcp.TextContent{Text: config.SanitizePII(string(out))},
+	}}
 }
 
 // NewHTTPMux builds and registers HTTP routes for kernel-mcp.

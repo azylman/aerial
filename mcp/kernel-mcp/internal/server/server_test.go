@@ -3,12 +3,16 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"image/color"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
@@ -363,4 +367,366 @@ func TestRunServer_Execution(t *testing.T) {
 			checkCDPErr(t, "RunServer", RunServer(ctx, &config.Config{Port: tc.port}), tc.wantErr)
 		})
 	}
+}
+
+func makeTestPNGBase64(t *testing.T, w, h int) (string, []byte) {
+	t.Helper()
+	raw := encodeTestPNG(t, makeSolidRGBA(w, h, color.RGBA{R: 255, G: 255, B: 255, A: 255}))
+	return base64.StdEncoding.EncodeToString(raw), raw
+}
+
+func decodeToolCallFull(t *testing.T, body []byte) (string, []byte, string, bool) {
+	t.Helper()
+	var resp struct {
+		Result struct {
+			Content []struct {
+				Type     string `json:"type"`
+				Text     string `json:"text"`
+				Data     string `json:"data"`
+				MIMEType string `json:"mimeType"`
+			} `json:"content"`
+			IsError bool `json:"isError"`
+		} `json:"result"`
+		Error *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	require.NoError(t, json.Unmarshal(body, &resp), "decode %q", body)
+	require.Nil(t, resp.Error, "unexpected rpc error")
+	var mimeType string
+	var imgBytes []byte
+	var texts []string
+	for _, c := range resp.Result.Content {
+		if c.Type == "image" {
+			b, err := base64.StdEncoding.DecodeString(c.Data)
+			require.NoError(t, err)
+			imgBytes = b
+			mimeType = c.MIMEType
+			continue
+		}
+		texts = append(texts, c.Text)
+	}
+	return mimeType, imgBytes, strings.Join(texts, "\n"), resp.Result.IsError
+}
+
+func callKernelToolFull(t *testing.T, fake fakeCDPOptions, tool, args string) (*fakeCDPServer, string, []byte, string, bool) {
+	t.Helper()
+	fakeSrv, cfg := startFakeCDPServer(t, fake)
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+	tab, err := client.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+	mux := NewHTTPMux(NewServer(cfg, client))
+	resolvedArgs := strings.ReplaceAll(args, "{{TAB}}", tab.TabID)
+	body := postKernelMCP(t, mux, "tools/call", map[string]any{"name": tool, "arguments": json.RawMessage(resolvedArgs)})
+	mimeType, imgBytes, text, isErr := decodeToolCallFull(t, body)
+	return fakeSrv, mimeType, imgBytes, text, isErr
+}
+
+func TestServer_OverlayValidationTable(t *testing.T) {
+	t.Parallel()
+	const (
+		errInvalidOverlay = "Argument 'overlay' must be one of: none, boxes, grid"
+		errNeedsShot      = "Argument 'overlay' requires 'screenshot: true'"
+		errPNGOnly        = "Argument 'overlay' is only supported with format 'png'"
+	)
+	none := fakeCDPOptions{}
+
+	tests := []struct {
+		name      string
+		tool      string
+		args      string
+		wantText  string
+		wantError bool
+	}{
+		{"click invalid overlay", "browser_click", `{"tab_id":"{{TAB}}","x":10,"y":10,"screenshot":true,"overlay":"heatmap"}`, errInvalidOverlay, true},
+		{"click overlay without screenshot", "browser_click", `{"tab_id":"{{TAB}}","x":10,"y":10,"overlay":"boxes"}`, errNeedsShot, true},
+		{"click overlay none without screenshot", "browser_click", `{"tab_id":"{{TAB}}","x":10,"y":10,"overlay":"none"}`, `"clicked":true`, false},
+		{"scroll invalid overlay", "browser_scroll", `{"tab_id":"{{TAB}}","overlay":"dots"}`, errInvalidOverlay, true},
+		{"scroll overlay without screenshot", "browser_scroll", `{"tab_id":"{{TAB}}","overlay":"grid"}`, errNeedsShot, true},
+		{"type invalid overlay", "browser_type", `{"tab_id":"{{TAB}}","text":"hi","overlay":"dots"}`, errInvalidOverlay, true},
+		{"type overlay without screenshot", "browser_type", `{"tab_id":"{{TAB}}","text":"hi","overlay":"boxes"}`, errNeedsShot, true},
+		{"press_key invalid overlay", "browser_press_key", `{"tab_id":"{{TAB}}","key":"Enter","overlay":"dots"}`, errInvalidOverlay, true},
+		{"press_key overlay without screenshot", "browser_press_key", `{"tab_id":"{{TAB}}","key":"Enter","overlay":"grid"}`, errNeedsShot, true},
+		{"screenshot invalid overlay", "browser_screenshot", `{"tab_id":"{{TAB}}","overlay":"dots"}`, errInvalidOverlay, true},
+		{"screenshot overlay with jpeg rejected", "browser_screenshot", `{"tab_id":"{{TAB}}","format":"jpeg","overlay":"boxes"}`, errPNGOnly, true},
+		{"screenshot overlay with webp rejected", "browser_screenshot", `{"tab_id":"{{TAB}}","format":"webp","overlay":"grid"}`, errPNGOnly, true},
+		{"screenshot overlay none with jpeg allowed", "browser_screenshot", `{"tab_id":"{{TAB}}","format":"jpeg","overlay":"none"}`, "Screenshot captured (jpeg)", false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fakeSrv, mimeType, _, got, gotErr := callKernelToolFull(t, none, tc.tool, tc.args)
+			require.Equal(t, tc.wantError, gotErr, "isError (text %q)", got)
+			require.Contains(t, got, tc.wantText)
+			if tc.name == "screenshot overlay none with jpeg allowed" {
+				assert.Equal(t, "image/jpeg", mimeType)
+			}
+			if tc.wantError {
+				assert.Empty(t, fakeSrv.getMouseEvents(), "invalid overlay must reject before mutating page")
+				assert.Empty(t, fakeSrv.getKeyEvents(), "invalid overlay must reject before pressing keys")
+			}
+		})
+	}
+}
+
+func TestServer_HybridVisualActionsAndOverlaysTable(t *testing.T) {
+	t.Parallel()
+	// 2x DPR: 150x120 CSS viewport mapped onto a 300x240 PNG so tests fail if
+	// applyVisualOverlay ignores GetViewportMetrics and uses png.DecodeConfig.
+	// Both CSS x=100 and y=100 fall inside 150x120 so grid lines are rendered.
+	pngB64, rawPNG := makeTestPNGBase64(t, 300, 240)
+	boxesEval := []fakeCDPEval{
+		{
+			match: "checkVisibility",
+			value: map[string]any{
+				"elements": []map[string]any{
+					{"index": 0, "tag": "button", "text": "Pay 4111-2222-3333-4444", "x": 75, "y": 60, "width": 40, "height": 20},
+				},
+			},
+		},
+	}
+	layout150 := map[string]any{
+		"cssVisualViewport": map[string]any{"clientWidth": 150, "clientHeight": 120},
+	}
+	baseOpts := fakeCDPOptions{screenshotData: pngB64, layoutMetrics: layout150, evals: boxesEval}
+
+	tests := []struct {
+		name         string
+		tool         string
+		args         string
+		wantSubstr   []string
+		wantNoSubstr []string
+		wantModified bool
+	}{
+		{
+			name:         "click screenshot without overlay",
+			tool:         "browser_click",
+			args:         `{"tab_id":"{{TAB}}","x":50,"y":60,"screenshot":true}`,
+			wantSubstr:   []string{`"clicked":true`, `"viewport":{"height":120,"width":150}`},
+			wantNoSubstr: []string{`"boxes"`, `"overlay_error"`, `"screenshot_error"`},
+			wantModified: false,
+		},
+		{
+			name:         "click screenshot with boxes overlay and pii redaction",
+			tool:         "browser_click",
+			args:         `{"tab_id":"{{TAB}}","x":50,"y":60,"screenshot":true,"overlay":"boxes"}`,
+			wantSubstr:   []string{`"clicked":true`, `"viewport":{"height":120,"width":150}`, `"boxes":[{"index":0,"tag":"button","text":"Pay [REDACTED_CARD]","x":75,"y":60}]`},
+			wantNoSubstr: []string{`"width":40`, `"height":20`, `"overlay_error"`, `"screenshot_error"`},
+			wantModified: true,
+		},
+		{
+			name:         "scroll screenshot with grid overlay",
+			tool:         "browser_scroll",
+			args:         `{"tab_id":"{{TAB}}","deltaY":200,"screenshot":true,"overlay":"grid"}`,
+			wantSubstr:   []string{`"scrolled":true`, `"viewport":{"height":120,"width":150}`},
+			wantNoSubstr: []string{`"overlay_error"`, `"screenshot_error"`},
+			wantModified: true,
+		},
+		{
+			name:         "type screenshot with viewport",
+			tool:         "browser_type",
+			args:         `{"tab_id":"{{TAB}}","text":"ok","screenshot":true}`,
+			wantSubstr:   []string{`"typed":true`, `"viewport":{"height":120,"width":150}`},
+			wantNoSubstr: []string{`"overlay_error"`, `"screenshot_error"`},
+			wantModified: false,
+		},
+		{
+			name:         "press_key screenshot with boxes overlay",
+			tool:         "browser_press_key",
+			args:         `{"tab_id":"{{TAB}}","key":"Enter","screenshot":true,"overlay":"boxes"}`,
+			wantSubstr:   []string{`"pressed":true`, `"key":"Enter"`, `"boxes":[{"index":0`},
+			wantNoSubstr: []string{`"overlay_error"`, `"screenshot_error"`},
+			wantModified: true,
+		},
+		{
+			name:         "screenshot tool with boxes overlay",
+			tool:         "browser_screenshot",
+			args:         `{"tab_id":"{{TAB}}","overlay":"boxes"}`,
+			wantSubstr:   []string{`"format":"png"`, `"overlay":"boxes"`, `"viewport":{"height":120,"width":150}`, `"boxes":[{"index":0,"tag":"button","text":"Pay [REDACTED_CARD]","x":75,"y":60}]`},
+			wantNoSubstr: []string{"Screenshot captured", `"overlay_error"`},
+			wantModified: true,
+		},
+		{
+			name:         "screenshot tool with grid overlay",
+			tool:         "browser_screenshot",
+			args:         `{"tab_id":"{{TAB}}","overlay":"grid"}`,
+			wantSubstr:   []string{`"format":"png"`, `"overlay":"grid"`, `"viewport":{"height":120,"width":150}`},
+			wantNoSubstr: []string{"Screenshot captured", `"overlay_error"`},
+			wantModified: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, mimeType, imgBytes, got, gotErr := callKernelToolFull(t, baseOpts, tc.tool, tc.args)
+			require.False(t, gotErr, "unexpected error: %s", got)
+			assert.Equal(t, "image/png", mimeType)
+			require.NotEmpty(t, imgBytes, "expected image/png content")
+			for _, sub := range tc.wantSubstr {
+				assert.Contains(t, got, sub)
+			}
+			for _, sub := range tc.wantNoSubstr {
+				assert.NotContains(t, got, sub)
+			}
+			if tc.wantModified {
+				assert.NotEqual(t, rawPNG, imgBytes, "expected overlay to modify PNG pixels")
+				_, err := png.Decode(bytes.NewReader(imgBytes))
+				require.NoError(t, err)
+			} else {
+				assert.Equal(t, rawPNG, imgBytes)
+			}
+		})
+	}
+}
+
+func TestServer_VisualActionGracefulDegradationTable(t *testing.T) {
+	t.Parallel()
+	pngB64, rawPNG := makeTestPNGBase64(t, 160, 100)
+	nonPNGB64 := base64.StdEncoding.EncodeToString([]byte("not-a-valid-png"))
+	layout160 := map[string]any{
+		"cssVisualViewport": map[string]any{"clientWidth": 160, "clientHeight": 100},
+	}
+
+	tests := []struct {
+		name       string
+		tool       string
+		args       string
+		fake       fakeCDPOptions
+		wantSubstr []string
+		wantImg    []byte
+		wantError  bool
+	}{
+		{
+			name:       "click screenshot capture error keeps isError false",
+			tool:       "browser_click",
+			args:       `{"tab_id":"{{TAB}}","x":50,"y":60,"screenshot":true}`,
+			fake:       fakeCDPFailOn("Page.captureScreenshot"),
+			wantSubstr: []string{`"clicked":true`, `"screenshot_error"`},
+			wantError:  false,
+		},
+		{
+			name:       "scroll undecodable screenshot keeps isError false",
+			tool:       "browser_scroll",
+			args:       `{"tab_id":"{{TAB}}","screenshot":true}`,
+			fake:       fakeCDPOptions{screenshotData: "not-base64!"},
+			wantSubstr: []string{`"scrolled":true`, `"screenshot_error"`},
+			wantError:  false,
+		},
+		{
+			name: "boxes eval failure returns raw image and overlay_error",
+			tool: "browser_click",
+			args: `{"tab_id":"{{TAB}}","x":50,"y":60,"screenshot":true,"overlay":"boxes"}`,
+			fake: fakeCDPOptions{
+				screenshotData: pngB64,
+				layoutMetrics:  layout160,
+				evals:          []fakeCDPEval{{match: "checkVisibility", err: "eval boom"}},
+			},
+			wantSubstr: []string{`"clicked":true`, `"overlay_error"`, "eval boom", `"viewport":{"height":100,"width":160}`},
+			wantImg:    rawPNG,
+			wantError:  false,
+		},
+		{
+			name: "boxes invalid json returns raw image and overlay_error",
+			tool: "browser_screenshot",
+			args: `{"tab_id":"{{TAB}}","overlay":"boxes"}`,
+			fake: fakeCDPOptions{
+				screenshotData: pngB64,
+				layoutMetrics:  layout160,
+				evals:          []fakeCDPEval{{match: "checkVisibility", value: "not-an-object"}},
+			},
+			wantSubstr: []string{`"overlay":"boxes"`, `"overlay_error"`, "unmarshal viewport boxes"},
+			wantImg:    rawPNG,
+			wantError:  false,
+		},
+		{
+			name: "boxes composite failure returns raw image and overlay_error",
+			tool: "browser_screenshot",
+			args: `{"tab_id":"{{TAB}}","overlay":"boxes"}`,
+			fake: fakeCDPOptions{
+				screenshotData: nonPNGB64,
+				layoutMetrics:  layout160,
+				evals:          []fakeCDPEval{{match: "checkVisibility", value: map[string]any{"elements": []any{}}}},
+			},
+			wantSubstr: []string{`"overlay":"boxes"`, `"overlay_error"`, "decode png screenshot"},
+			wantImg:    []byte("not-a-valid-png"),
+			wantError:  false,
+		},
+		{
+			name: "grid composite failure returns raw image and overlay_error",
+			tool: "browser_screenshot",
+			args: `{"tab_id":"{{TAB}}","overlay":"grid"}`,
+			fake: fakeCDPOptions{
+				screenshotData: nonPNGB64,
+				layoutMetrics:  layout160,
+			},
+			wantSubstr: []string{`"overlay":"grid"`, `"overlay_error"`, "decode png screenshot"},
+			wantImg:    []byte("not-a-valid-png"),
+			wantError:  false,
+		},
+		{
+			name: "viewport metrics failure falls back to png header dimensions",
+			tool: "browser_click",
+			args: `{"tab_id":"{{TAB}}","x":50,"y":60,"screenshot":true}`,
+			fake: fakeCDPOptions{
+				screenshotData: pngB64,
+				faults:         map[string]fakeCDPFault{"Page.getLayoutMetrics": {-32000, "metrics failed"}},
+			},
+			wantSubstr: []string{`"clicked":true`, `"viewport":{"height":100,"width":160}`},
+			wantImg:    rawPNG,
+			wantError:  false,
+		},
+		{
+			name:       "screenshot overlay with invalid base64 returns error",
+			tool:       "browser_screenshot",
+			args:       `{"tab_id":"{{TAB}}","overlay":"grid"}`,
+			fake:       fakeCDPOptions{screenshotData: "not-base64!"},
+			wantSubstr: []string{"Screenshot overlay failed:"},
+			wantError:  true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, mimeType, imgBytes, got, gotErr := callKernelToolFull(t, tc.fake, tc.tool, tc.args)
+			require.Equal(t, tc.wantError, gotErr, "isError (text %q)", got)
+			for _, sub := range tc.wantSubstr {
+				assert.Contains(t, got, sub)
+			}
+			if tc.wantImg != nil {
+				assert.Equal(t, "image/png", mimeType)
+				assert.Equal(t, tc.wantImg, imgBytes)
+			}
+		})
+	}
+}
+
+func TestServer_TypeScreenshotWaitsSettleOnce(t *testing.T) {
+	t.Parallel()
+	const settleDelay = 200 * time.Millisecond
+	pngB64, rawPNG := makeTestPNGBase64(t, 100, 80)
+	_, cfg := startFakeCDPServer(t, fakeCDPOptions{screenshotData: pngB64, settleDelay: settleDelay})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+	tab, err := client.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+	mux := NewHTTPMux(NewServer(cfg, client))
+
+	start := time.Now()
+	body := postKernelMCP(t, mux, "tools/call", map[string]any{
+		"name":      "browser_type",
+		"arguments": json.RawMessage(`{"tab_id":"` + tab.TabID + `","text":"a","clear":false,"screenshot":true}`),
+	})
+	elapsed := time.Since(start)
+
+	mimeType, imgBytes, got, gotErr := decodeToolCallFull(t, body)
+	require.False(t, gotErr, got)
+	require.Contains(t, got, `"typed":true`)
+	assert.Equal(t, "image/png", mimeType)
+	assert.Equal(t, rawPNG, imgBytes)
+	assert.GreaterOrEqual(t, elapsed, settleDelay, "browser_type with screenshot must settle before capturing")
+	assert.Less(t, elapsed, 2*settleDelay, "browser_type with screenshot must settle only once")
 }
