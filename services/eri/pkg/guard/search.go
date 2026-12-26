@@ -135,6 +135,11 @@ func inspectMCPToolCall(args ToolArgs, now time.Time) *Decision {
 			return d
 		}
 	}
+	if isKernelServer(args) {
+		if d := inspectKernelBrowserNavigate(mcpTool, args.Arguments); d != nil {
+			return d
+		}
+	}
 	switch mcpTool {
 	case "discord_search_messages":
 		return inspectDiscordSearchMessages(args.Arguments)
