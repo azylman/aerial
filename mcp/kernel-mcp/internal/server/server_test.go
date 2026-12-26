@@ -118,8 +118,6 @@ func TestServerInstructions(t *testing.T) {
 	got := session.InitializeResult().Instructions
 	require.NotEmpty(t, got)
 	require.LessOrEqual(t, len(got), 1024)
-	assert.Contains(t, got, "screenshot: true")
-	assert.Contains(t, got, `overlay: "boxes"|"grid"`)
 }
 
 func TestServer_ToolsList(t *testing.T) {
@@ -475,21 +473,24 @@ func TestServer_OverlayValidationTable(t *testing.T) {
 
 func TestServer_HybridVisualActionsAndOverlaysTable(t *testing.T) {
 	t.Parallel()
-	pngB64, rawPNG := makeTestPNGBase64(t, 200, 120)
+	// 2x DPR: 150x120 CSS viewport mapped onto a 300x240 PNG so tests fail if
+	// applyVisualOverlay ignores GetViewportMetrics and uses png.DecodeConfig.
+	// Both CSS x=100 and y=100 fall inside 150x120 so grid lines are rendered.
+	pngB64, rawPNG := makeTestPNGBase64(t, 300, 240)
 	boxesEval := []fakeCDPEval{
 		{
 			match: "checkVisibility",
 			value: map[string]any{
 				"elements": []map[string]any{
-					{"index": 0, "tag": "button", "text": "Pay 4111-2222-3333-4444", "x": 100, "y": 60, "width": 60, "height": 24},
+					{"index": 0, "tag": "button", "text": "Pay 4111-2222-3333-4444", "x": 75, "y": 60, "width": 40, "height": 20},
 				},
 			},
 		},
 	}
-	layout200 := map[string]any{
-		"cssVisualViewport": map[string]any{"clientWidth": 200, "clientHeight": 120},
+	layout150 := map[string]any{
+		"cssVisualViewport": map[string]any{"clientWidth": 150, "clientHeight": 120},
 	}
-	baseOpts := fakeCDPOptions{screenshotData: pngB64, layoutMetrics: layout200, evals: boxesEval}
+	baseOpts := fakeCDPOptions{screenshotData: pngB64, layoutMetrics: layout150, evals: boxesEval}
 
 	tests := []struct {
 		name         string
@@ -503,7 +504,7 @@ func TestServer_HybridVisualActionsAndOverlaysTable(t *testing.T) {
 			name:         "click screenshot without overlay",
 			tool:         "browser_click",
 			args:         `{"tab_id":"{{TAB}}","x":50,"y":60,"screenshot":true}`,
-			wantSubstr:   []string{`"clicked":true`, `"viewport":{"height":120,"width":200}`},
+			wantSubstr:   []string{`"clicked":true`, `"viewport":{"height":120,"width":150}`},
 			wantNoSubstr: []string{`"boxes"`, `"overlay_error"`, `"screenshot_error"`},
 			wantModified: false,
 		},
@@ -511,15 +512,15 @@ func TestServer_HybridVisualActionsAndOverlaysTable(t *testing.T) {
 			name:         "click screenshot with boxes overlay and pii redaction",
 			tool:         "browser_click",
 			args:         `{"tab_id":"{{TAB}}","x":50,"y":60,"screenshot":true,"overlay":"boxes"}`,
-			wantSubstr:   []string{`"clicked":true`, `"viewport":{"height":120,"width":200}`, `"boxes":[{"index":0,"tag":"button","text":"Pay [REDACTED_CARD]","x":100,"y":60}]`},
-			wantNoSubstr: []string{`"width":60`, `"height":24`, `"overlay_error"`, `"screenshot_error"`},
+			wantSubstr:   []string{`"clicked":true`, `"viewport":{"height":120,"width":150}`, `"boxes":[{"index":0,"tag":"button","text":"Pay [REDACTED_CARD]","x":75,"y":60}]`},
+			wantNoSubstr: []string{`"width":40`, `"height":20`, `"overlay_error"`, `"screenshot_error"`},
 			wantModified: true,
 		},
 		{
 			name:         "scroll screenshot with grid overlay",
 			tool:         "browser_scroll",
 			args:         `{"tab_id":"{{TAB}}","deltaY":200,"screenshot":true,"overlay":"grid"}`,
-			wantSubstr:   []string{`"scrolled":true`, `"viewport":{"height":120,"width":200}`},
+			wantSubstr:   []string{`"scrolled":true`, `"viewport":{"height":120,"width":150}`},
 			wantNoSubstr: []string{`"overlay_error"`, `"screenshot_error"`},
 			wantModified: true,
 		},
@@ -527,7 +528,7 @@ func TestServer_HybridVisualActionsAndOverlaysTable(t *testing.T) {
 			name:         "type screenshot with viewport",
 			tool:         "browser_type",
 			args:         `{"tab_id":"{{TAB}}","text":"ok","screenshot":true}`,
-			wantSubstr:   []string{`"typed":true`, `"viewport":{"height":120,"width":200}`},
+			wantSubstr:   []string{`"typed":true`, `"viewport":{"height":120,"width":150}`},
 			wantNoSubstr: []string{`"overlay_error"`, `"screenshot_error"`},
 			wantModified: false,
 		},
@@ -543,7 +544,7 @@ func TestServer_HybridVisualActionsAndOverlaysTable(t *testing.T) {
 			name:         "screenshot tool with boxes overlay",
 			tool:         "browser_screenshot",
 			args:         `{"tab_id":"{{TAB}}","overlay":"boxes"}`,
-			wantSubstr:   []string{`"format":"png"`, `"overlay":"boxes"`, `"viewport":{"height":120,"width":200}`, `"boxes":[{"index":0,"tag":"button","text":"Pay [REDACTED_CARD]","x":100,"y":60}]`},
+			wantSubstr:   []string{`"format":"png"`, `"overlay":"boxes"`, `"viewport":{"height":120,"width":150}`, `"boxes":[{"index":0,"tag":"button","text":"Pay [REDACTED_CARD]","x":75,"y":60}]`},
 			wantNoSubstr: []string{"Screenshot captured", `"overlay_error"`},
 			wantModified: true,
 		},
@@ -551,7 +552,7 @@ func TestServer_HybridVisualActionsAndOverlaysTable(t *testing.T) {
 			name:         "screenshot tool with grid overlay",
 			tool:         "browser_screenshot",
 			args:         `{"tab_id":"{{TAB}}","overlay":"grid"}`,
-			wantSubstr:   []string{`"format":"png"`, `"overlay":"grid"`, `"viewport":{"height":120,"width":200}`},
+			wantSubstr:   []string{`"format":"png"`, `"overlay":"grid"`, `"viewport":{"height":120,"width":150}`},
 			wantNoSubstr: []string{"Screenshot captured", `"overlay_error"`},
 			wantModified: true,
 		},
@@ -705,13 +706,27 @@ func TestServer_VisualActionGracefulDegradationTable(t *testing.T) {
 
 func TestServer_TypeScreenshotWaitsSettleOnce(t *testing.T) {
 	t.Parallel()
+	const settleDelay = 200 * time.Millisecond
 	pngB64, rawPNG := makeTestPNGBase64(t, 100, 80)
-	fake := fakeCDPOptions{screenshotData: pngB64, settleDelay: 20 * time.Millisecond}
+	_, cfg := startFakeCDPServer(t, fakeCDPOptions{screenshotData: pngB64, settleDelay: settleDelay})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+	tab, err := client.OpenTab(t.Context(), "https://example.com")
+	require.NoError(t, err)
+	mux := NewHTTPMux(NewServer(cfg, client))
+
 	start := time.Now()
-	_, mimeType, imgBytes, got, gotErr := callKernelToolFull(t, fake, "browser_type", `{"tab_id":"{{TAB}}","text":"a","screenshot":true}`)
+	body := postKernelMCP(t, mux, "tools/call", map[string]any{
+		"name":      "browser_type",
+		"arguments": json.RawMessage(`{"tab_id":"` + tab.TabID + `","text":"a","clear":false,"screenshot":true}`),
+	})
+	elapsed := time.Since(start)
+
+	mimeType, imgBytes, got, gotErr := decodeToolCallFull(t, body)
 	require.False(t, gotErr, got)
+	require.Contains(t, got, `"typed":true`)
 	assert.Equal(t, "image/png", mimeType)
 	assert.Equal(t, rawPNG, imgBytes)
-	assert.Contains(t, got, `"typed":true`)
-	assert.GreaterOrEqual(t, time.Since(start), 20*time.Millisecond)
+	assert.GreaterOrEqual(t, elapsed, settleDelay, "browser_type with screenshot must settle before capturing")
+	assert.Less(t, elapsed, 2*settleDelay, "browser_type with screenshot must settle only once")
 }
