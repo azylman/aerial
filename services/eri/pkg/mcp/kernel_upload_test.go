@@ -1,0 +1,318 @@
+package mcp_test
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"syscall"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/azylman/aerial/services/eri/pkg/mcp"
+)
+
+type uploadRequestEnvelope struct {
+	JSONRPC string `json:"jsonrpc"`
+	ID      any    `json:"id"`
+	Method  string `json:"method"`
+	Params  struct {
+		Name      string         `json:"name"`
+		Meta      map[string]any `json:"_meta"`
+		Arguments struct {
+			Paths []string `json:"paths"`
+			Files []struct {
+				Name          string `json:"name"`
+				MIMEType      string `json:"mimeType"`
+				ContentBase64 string `json:"contentBase64"`
+			} `json:"files"`
+		} `json:"arguments"`
+	} `json:"params"`
+}
+
+type jsonRPCErrorEnvelope struct {
+	JSONRPC string `json:"jsonrpc"`
+	ID      any    `json:"id"`
+	Error   struct {
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+func makeUploadCallJSON(t *testing.T, id any, name string, args map[string]any, meta map[string]any) []byte {
+	t.Helper()
+	params := map[string]any{"name": name}
+	if args != nil {
+		params["arguments"] = args
+	}
+	if meta != nil {
+		params["_meta"] = meta
+	}
+	payload := map[string]any{
+		"jsonrpc": "2.0",
+		"id":      id,
+		"method":  "tools/call",
+		"params":  params,
+	}
+	b, err := json.Marshal(payload)
+	require.NoError(t, err)
+	return b
+}
+
+func TestRewriteKernelFileUploadRequest_SingleAndMultiFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	pngBytes := []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d}
+	pngPath := filepath.Join(dir, "photo.png")
+	require.NoError(t, os.WriteFile(pngPath, pngBytes, 0o600))
+
+	// Extensionless file containing a PNG signature tests http.DetectContentType fallback.
+	sniffPath := filepath.Join(dir, "blobdata")
+	require.NoError(t, os.WriteFile(sniffPath, pngBytes, 0o600))
+
+	reqBody := makeUploadCallJSON(
+		t,
+		42,
+		"browser_file_upload",
+		map[string]any{"paths": []string{pngPath, sniffPath}},
+		map[string]any{"claudecode/toolUseId": "toolu_upload_1"},
+	)
+
+	rewritten, errResp := mcp.RewriteKernelFileUploadRequest("  KERNEL  ", reqBody)
+	require.Nil(t, errResp)
+	require.NotNil(t, rewritten)
+
+	var env uploadRequestEnvelope
+	require.NoError(t, json.Unmarshal(rewritten, &env))
+	assert.Equal(t, "2.0", env.JSONRPC)
+	assert.Equal(t, float64(42), env.ID)
+	assert.Equal(t, "tools/call", env.Method)
+	assert.Equal(t, "browser_file_upload", env.Params.Name)
+	assert.Equal(t, "toolu_upload_1", env.Params.Meta["claudecode/toolUseId"])
+	assert.Empty(t, env.Params.Arguments.Paths)
+
+	// Confirm the "paths" key itself was removed from params.arguments.
+	var rawRoot map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(rewritten, &rawRoot))
+	var rawParams map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(rawRoot["params"], &rawParams))
+	var rawArgs map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(rawParams["arguments"], &rawArgs))
+	_, hasPaths := rawArgs["paths"]
+	assert.False(t, hasPaths, "rewritten arguments must not contain paths key")
+
+	require.Len(t, env.Params.Arguments.Files, 2)
+	assert.Equal(t, "photo.png", env.Params.Arguments.Files[0].Name)
+	assert.Equal(t, "image/png", env.Params.Arguments.Files[0].MIMEType)
+	assert.Equal(t, base64.StdEncoding.EncodeToString(pngBytes), env.Params.Arguments.Files[0].ContentBase64)
+
+	assert.Equal(t, "blobdata", env.Params.Arguments.Files[1].Name)
+	assert.Equal(t, "image/png", env.Params.Arguments.Files[1].MIMEType)
+	assert.Equal(t, base64.StdEncoding.EncodeToString(pngBytes), env.Params.Arguments.Files[1].ContentBase64)
+}
+
+func TestRewriteKernelFileUploadRequest_ExactSizeLimitAllowed(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	exactPath := filepath.Join(dir, "exact.bin")
+	exactBytes := bytes.Repeat([]byte{0x41}, 2621440)
+	require.NoError(t, os.WriteFile(exactPath, exactBytes, 0o600))
+
+	reqBody := makeUploadCallJSON(t, "exact-id", "browser_file_upload", map[string]any{"paths": []string{exactPath}}, nil)
+	rewritten, errResp := mcp.RewriteKernelFileUploadRequest("kernel", reqBody)
+	require.Nil(t, errResp)
+
+	var env uploadRequestEnvelope
+	require.NoError(t, json.Unmarshal(rewritten, &env))
+	assert.Equal(t, "exact-id", env.ID)
+	require.Len(t, env.Params.Arguments.Files, 1)
+	assert.Equal(t, "exact.bin", env.Params.Arguments.Files[0].Name)
+	decoded, err := base64.StdEncoding.DecodeString(env.Params.Arguments.Files[0].ContentBase64)
+	require.NoError(t, err)
+	assert.Len(t, decoded, 2621440)
+}
+
+func TestRewriteKernelFileUploadRequest_Passthrough(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		server string
+		body   string
+	}{
+		{
+			name:   "non-kernel server",
+			server: "google",
+			body:   `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"browser_file_upload","arguments":{"paths":["/tmp/a.png"]}}}`,
+		},
+		{
+			name:   "other tool on kernel server",
+			server: "kernel",
+			body:   `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"browser_click","arguments":{"paths":["/tmp/a.png"]}}}`,
+		},
+		{
+			name:   "non tools/call method",
+			server: "kernel",
+			body:   `{"jsonrpc":"2.0","id":3,"method":"tools/list"}`,
+		},
+		{
+			name:   "empty paths array cancels file chooser",
+			server: "kernel",
+			body:   `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"browser_file_upload","arguments":{"paths":[]}}}`,
+		},
+		{
+			name:   "omitted paths cancels file chooser",
+			server: "kernel",
+			body:   `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"browser_file_upload","arguments":{}}}`,
+		},
+		{
+			name:   "null paths passes through",
+			server: "kernel",
+			body:   `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"browser_file_upload","arguments":{"paths":null}}}`,
+		},
+		{
+			name:   "omitted arguments passes through",
+			server: "kernel",
+			body:   `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"browser_file_upload"}}`,
+		},
+		{
+			name:   "null arguments passes through",
+			server: "kernel",
+			body:   `{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"browser_file_upload","arguments":null}}`,
+		},
+		{
+			name:   "non-array paths passes through",
+			server: "kernel",
+			body:   `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"browser_file_upload","arguments":{"paths":"/tmp/a.png"}}}`,
+		},
+		{
+			name:   "malformed json passes through",
+			server: "kernel",
+			body:   `{bad json`,
+		},
+		{
+			name:   "empty body passes through",
+			server: "kernel",
+			body:   ``,
+		},
+		{
+			name:   "batch array passes through",
+			server: "kernel",
+			body:   `[{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"browser_file_upload","arguments":{"paths":["/tmp/a.png"]}}}]`,
+		},
+		{
+			name:   "malformed params passes through",
+			server: "kernel",
+			body:   `{"jsonrpc":"2.0","id":11,"method":"tools/call","params":"oops"}`,
+		},
+		{
+			name:   "malformed arguments passes through",
+			server: "kernel",
+			body:   `{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"browser_file_upload","arguments":"oops"}}`,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, errResp := mcp.RewriteKernelFileUploadRequest(tc.server, []byte(tc.body))
+			assert.Nil(t, errResp)
+			assert.Equal(t, tc.body, string(got))
+		})
+	}
+}
+
+func TestRewriteKernelFileUploadRequest_ValidationErrors(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	missingPath := filepath.Join(dir, "does-not-exist.png")
+	subDir := filepath.Join(dir, "subdir")
+	require.NoError(t, os.Mkdir(subDir, 0o700))
+
+	fifoPath := filepath.Join(dir, "pipe.fifo")
+	require.NoError(t, syscall.Mkfifo(fifoPath, 0o600))
+
+	oversizePath := filepath.Join(dir, "too-big.bin")
+	require.NoError(t, os.WriteFile(oversizePath, make([]byte, 2621441), 0o600))
+
+	partOnePath := filepath.Join(dir, "part1.bin")
+	require.NoError(t, os.WriteFile(partOnePath, make([]byte, 1500000), 0o600))
+	partTwoPath := filepath.Join(dir, "part2.bin")
+	require.NoError(t, os.WriteFile(partTwoPath, make([]byte, 1200000), 0o600))
+
+	tests := []struct {
+		name    string
+		id      any
+		paths   []any
+		wantSub string
+	}{
+		{name: "missing file", id: 1, paths: []any{missingPath}, wantSub: "cannot access"},
+		{name: "directory path", id: 2, paths: []any{subDir}, wantSub: "directory"},
+		{name: "non-regular file fifo", id: 3, paths: []any{fifoPath}, wantSub: "not a regular file"},
+		{name: "non-string path entry", id: 4, paths: []any{123}, wantSub: "must be a string"},
+		{name: "empty path entry", id: 5, paths: []any{"   "}, wantSub: "must not be empty"},
+		{name: "single file exceeds 2.5 MiB cap", id: "big-1", paths: []any{oversizePath}, wantSub: "2621440"},
+		{name: "cumulative files exceed 2.5 MiB cap", id: "big-2", paths: []any{partOnePath, partTwoPath}, wantSub: "2621440"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			reqBody := makeUploadCallJSON(t, tc.id, "browser_file_upload", map[string]any{"paths": tc.paths}, nil)
+			rewritten, errResp := mcp.RewriteKernelFileUploadRequest("kernel", reqBody)
+			assert.Nil(t, rewritten)
+			require.NotNil(t, errResp)
+
+			var errEnv jsonRPCErrorEnvelope
+			require.NoError(t, json.Unmarshal(errResp, &errEnv))
+			assert.Equal(t, "2.0", errEnv.JSONRPC)
+			assert.Equal(t, -32602, errEnv.Error.Code)
+			assert.Contains(t, errEnv.Error.Message, tc.wantSub)
+			switch want := tc.id.(type) {
+			case int:
+				assert.Equal(t, float64(want), errEnv.ID)
+			default:
+				assert.Equal(t, want, errEnv.ID)
+			}
+		})
+	}
+}
+
+func TestRewriteKernelFileUploadRequest_MissingIDOnError(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	reqBody := []byte(`{"jsonrpc":"2.0","method":"tools/call","params":{"name":"browser_file_upload","arguments":{"paths":["` + filepath.Join(dir, "missing.txt") + `"]}}}`)
+	rewritten, errResp := mcp.RewriteKernelFileUploadRequest("kernel", reqBody)
+	assert.Nil(t, rewritten)
+	require.NotNil(t, errResp)
+
+	var errEnv jsonRPCErrorEnvelope
+	require.NoError(t, json.Unmarshal(errResp, &errEnv))
+	assert.Nil(t, errEnv.ID)
+	assert.Equal(t, -32602, errEnv.Error.Code)
+}
+
+func TestRewriteKernelFileUploadRequest_UnreadableFile(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores chmod 000 read restrictions")
+	}
+	dir := t.TempDir()
+	unreadablePath := filepath.Join(dir, "secret.txt")
+	require.NoError(t, os.WriteFile(unreadablePath, []byte("nope"), 0o600))
+	require.NoError(t, os.Chmod(unreadablePath, 0o000))
+	t.Cleanup(func() { _ = os.Chmod(unreadablePath, 0o600) })
+
+	reqBody := makeUploadCallJSON(t, 99, "browser_file_upload", map[string]any{"paths": []string{unreadablePath}}, nil)
+	rewritten, errResp := mcp.RewriteKernelFileUploadRequest("kernel", reqBody)
+	assert.Nil(t, rewritten)
+	require.NotNil(t, errResp)
+
+	var errEnv jsonRPCErrorEnvelope
+	require.NoError(t, json.Unmarshal(errResp, &errEnv))
+	assert.Equal(t, float64(99), errEnv.ID)
+	assert.Equal(t, -32602, errEnv.Error.Code)
+	assert.Contains(t, errEnv.Error.Message, "cannot open")
+}

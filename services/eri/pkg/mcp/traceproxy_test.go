@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -1264,4 +1265,99 @@ func doBearerProxyCall(t *testing.T, client *http.Client, srvURL, authHeader str
 	require.NoError(t, err, "post")
 	_ = resp.Body.Close()
 	return <-seen
+}
+
+func TestTraceProxy_KernelFileUpload(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	sampleBytes := []byte("hello kernel upload")
+	samplePath := filepath.Join(dir, "note.txt")
+	require.NoError(t, os.WriteFile(samplePath, sampleBytes, 0o600))
+	missingPath := filepath.Join(dir, "missing.txt")
+
+	t.Run("rewrites paths to in-band files before forwarding to upstream", func(t *testing.T) {
+		t.Parallel()
+		upstream, seen := newUpstream(t)
+		mux := http.NewServeMux()
+		mcp.NewTraceProxy(mcp.TraceProxyConfig{
+			Upstreams: upstreamMap{"discord/kernel": upstream.URL + "/mcp"},
+			Turns:     runner.NewActiveTurnRegistry(),
+		}).Register(mux)
+		srv := httptest.NewServer(mux)
+		defer srv.Close()
+
+		reqBody := fmt.Sprintf(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"browser_file_upload","arguments":{"paths":[%q]},"_meta":{"claudecode/toolUseId":"toolu_k1"}}}`, samplePath)
+		resp, err := srv.Client().Post(srv.URL+"/internal/mcp-proxy/discord/kernel", "application/json", strings.NewReader(reqBody))
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		assert.Equal(t, http.StatusAccepted, resp.StatusCode)
+
+		got := <-seen
+		assert.NotContains(t, got.body, `"paths"`)
+		assert.Contains(t, got.body, `"toolu_k1"`)
+		assert.Contains(t, got.body, `"name":"note.txt"`)
+		assert.Contains(t, got.body, `"contentBase64":"`+base64.StdEncoding.EncodeToString(sampleBytes)+`"`)
+	})
+
+	t.Run("returns 200 JSON-RPC -32602 without calling upstream on invalid path", func(t *testing.T) {
+		t.Parallel()
+		var upstreamCalled atomic.Bool
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			upstreamCalled.Store(true)
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer upstream.Close()
+
+		mux := http.NewServeMux()
+		mcp.NewTraceProxy(mcp.TraceProxyConfig{
+			Upstreams: upstreamMap{"discord/kernel": upstream.URL + "/mcp"},
+			Turns:     runner.NewActiveTurnRegistry(),
+		}).Register(mux)
+		srv := httptest.NewServer(mux)
+		defer srv.Close()
+
+		reqBody := fmt.Sprintf(`{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"browser_file_upload","arguments":{"paths":[%q]}}}`, missingPath)
+		resp, err := srv.Client().Post(srv.URL+"/internal/mcp-proxy/discord/kernel", "application/json", strings.NewReader(reqBody))
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		assert.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.Contains(t, resp.Header.Get("Content-Type"), "application/json")
+		bodyBytes, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		assert.Contains(t, string(bodyBytes), `"code":-32602`)
+		assert.False(t, upstreamCalled.Load(), "upstream must not be called on upload validation error")
+	})
+
+	t.Run("blocked policy rejects browser_file_upload before file rewrite", func(t *testing.T) {
+		t.Parallel()
+		var upstreamCalled atomic.Bool
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			upstreamCalled.Store(true)
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer upstream.Close()
+
+		mux := http.NewServeMux()
+		mcp.NewTraceProxy(mcp.TraceProxyConfig{
+			Upstreams: upstreamPolicyMap{
+				upstreams: map[string]string{"discord/kernel": upstream.URL + "/mcp"},
+				policies: map[string]env.ServerPolicy{
+					"discord/kernel": {DisabledTools: map[string]bool{"browser_file_upload": true}},
+				},
+			},
+			Turns: runner.NewActiveTurnRegistry(),
+		}).Register(mux)
+		srv := httptest.NewServer(mux)
+		defer srv.Close()
+
+		reqBody := fmt.Sprintf(`{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"browser_file_upload","arguments":{"paths":[%q]}}}`, missingPath)
+		resp, err := srv.Client().Post(srv.URL+"/internal/mcp-proxy/discord/kernel", "application/json", strings.NewReader(reqBody))
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		assert.Equal(t, http.StatusOK, resp.StatusCode)
+		bodyBytes, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		assert.Contains(t, string(bodyBytes), `"code":-32601`)
+		assert.False(t, upstreamCalled.Load())
+	})
 }
