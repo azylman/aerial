@@ -281,7 +281,7 @@ func validateKernelUploadPath(displayPath, candidate string, roots kernelUploadR
 		}
 		return rootDir, rel, nil
 	}
-	return "", "", oops.In(errDomain).Errorf("browser_file_upload path %q is outside allowed upload directories", displayPath)
+	return "", "", oops.In(errDomain).Errorf("browser_file_upload path %q is outside allowed upload directories (allowed: /data/brain, /data/runtimes/<runtime>/.gemini/{antigravity-cli,antigravity}/brain/<conversation>, /tmp, /dev/shm)", displayPath)
 }
 
 func loadKernelUploadFile(path string, remaining int64) (kernelUploadFilePayload, int64, error) {

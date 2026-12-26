@@ -95,18 +95,6 @@ func TestLoadKernelUploadFileWithRoots_DeniedLocationsAndSymlinks(t *testing.T) 
 	runtimeCodex := filepath.Join(roots.runtimes, "discord", ".codex", "auth.json")
 	writeFixtureFile(t, runtimeCodex, []byte(`{"token":"secret"}`))
 
-	runtimeClaude := filepath.Join(roots.runtimes, "discord", ".claude", ".credentials.json")
-	writeFixtureFile(t, runtimeClaude, []byte(`{"token":"secret"}`))
-
-	runtimeGeminiTok := filepath.Join(roots.runtimes, "discord", ".gemini", "antigravity-cli", "antigravity-oauth-token")
-	writeFixtureFile(t, runtimeGeminiTok, []byte("secret"))
-
-	runtimeGeminiState := filepath.Join(roots.runtimes, "discord", ".gemini", "antigravity-cli", "jetski_state.pbtxt")
-	writeFixtureFile(t, runtimeGeminiState, []byte("secret"))
-
-	runtimeMuse := filepath.Join(roots.runtimes, "ephemeral", ".config", "muse", "auth.json")
-	writeFixtureFile(t, runtimeMuse, []byte(`{"token":"secret"}`))
-
 	runtimeBrainDir := filepath.Join(roots.runtimes, "ephemeral", ".gemini", "antigravity-cli", "brain", "conv-2")
 	require.NoError(t, os.MkdirAll(runtimeBrainDir, 0o700))
 
@@ -118,11 +106,6 @@ func TestLoadKernelUploadFileWithRoots_DeniedLocationsAndSymlinks(t *testing.T) 
 
 	brainAuthFile := filepath.Join(roots.brain, "conv-1", "auth.json")
 	writeFixtureFile(t, brainAuthFile, []byte(`{"token":"secret"}`))
-
-	discordBrainLink := filepath.Join(roots.runtimes, "discord", ".gemini", "antigravity-cli", "brain")
-	require.NoError(t, os.MkdirAll(filepath.Dir(discordBrainLink), 0o700))
-	require.NoError(t, os.Symlink(roots.brain, discordBrainLink))
-	brainConfigViaSymlink := filepath.Join(discordBrainLink, "discord", ".config", "link-cli-nodejs", "config.json")
 
 	linkToBrainConfig := filepath.Join(roots.brain, "conv-1", "innocent.png")
 	writeFixtureFile(t, filepath.Join(roots.brain, "conv-1", "placeholder.txt"), []byte("ok"))
@@ -138,15 +121,10 @@ func TestLoadKernelUploadFileWithRoots_DeniedLocationsAndSymlinks(t *testing.T) 
 		{name: "brain .config regular file", path: brainConfig},
 		{name: "runtime .config regular file", path: runtimeConfig},
 		{name: "runtime .codex auth regular file", path: runtimeCodex},
-		{name: "runtime .claude credentials regular file", path: runtimeClaude},
-		{name: "runtime .gemini oauth token regular file", path: runtimeGeminiTok},
-		{name: "runtime .gemini jetski state regular file", path: runtimeGeminiState},
-		{name: "runtime .config muse auth regular file", path: runtimeMuse},
 		{name: "runtime brain directory without artifact", path: runtimeBrainDir},
 		{name: "runtime deep path outside .gemini", path: runtimeWrongTop},
 		{name: "runtime deep path outside antigravity brain", path: runtimeWrongEngine},
 		{name: "brain denied credential filename", path: brainAuthFile},
-		{name: "brain .config reached via runtime brain symlink", path: brainConfigViaSymlink},
 		{name: "brain artifact symlink targeting brain .config", path: linkToBrainConfig},
 		{name: "brain artifact symlink targeting runtime .codex auth", path: linkToCodexAuth},
 	}

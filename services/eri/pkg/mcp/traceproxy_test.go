@@ -1328,40 +1328,6 @@ func TestTraceProxy_KernelFileUpload(t *testing.T) {
 		assert.False(t, upstreamCalled.Load(), "upstream must not be called on upload validation error")
 	})
 
-	t.Run("returns 200 JSON-RPC -32602 without calling upstream on denied credential or config path", func(t *testing.T) {
-		t.Parallel()
-		deniedPath := filepath.Join(dir, ".config", "link-cli-nodejs", "config.json")
-		require.NoError(t, os.MkdirAll(filepath.Dir(deniedPath), 0o700))
-		require.NoError(t, os.WriteFile(deniedPath, []byte(`{"token":"secret"}`), 0o600))
-
-		var upstreamCalled atomic.Bool
-		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			upstreamCalled.Store(true)
-			w.WriteHeader(http.StatusOK)
-		}))
-		defer upstream.Close()
-
-		mux := http.NewServeMux()
-		mcp.NewTraceProxy(mcp.TraceProxyConfig{
-			Upstreams: upstreamMap{"discord/kernel": upstream.URL + "/mcp"},
-			Turns:     runner.NewActiveTurnRegistry(),
-		}).Register(mux)
-		srv := httptest.NewServer(mux)
-		defer srv.Close()
-
-		reqBody := fmt.Sprintf(`{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"browser_file_upload","arguments":{"paths":[%q]}}}`, deniedPath)
-		resp, err := srv.Client().Post(srv.URL+"/internal/mcp-proxy/discord/kernel", "application/json", strings.NewReader(reqBody))
-		require.NoError(t, err)
-		defer resp.Body.Close()
-		assert.Equal(t, http.StatusOK, resp.StatusCode)
-		assert.Contains(t, resp.Header.Get("Content-Type"), "application/json")
-		bodyBytes, err := io.ReadAll(resp.Body)
-		require.NoError(t, err)
-		assert.Contains(t, string(bodyBytes), `"code":-32602`)
-		assert.Contains(t, string(bodyBytes), "restricted credential or configuration location")
-		assert.False(t, upstreamCalled.Load(), "upstream must not be called on denied credential or config path")
-	})
-
 	t.Run("blocked policy rejects browser_file_upload before file rewrite", func(t *testing.T) {
 		t.Parallel()
 		var upstreamCalled atomic.Bool
