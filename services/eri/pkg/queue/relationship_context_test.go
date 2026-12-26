@@ -693,7 +693,7 @@ func TestNormalizeHindsightRecallQuery(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tc.want, normalizeHindsightRecallQuery(tc.burst, tc.matchedAliases, tc.botUserID, tc.botNames))
+			assert.Equal(t, tc.want, normalizeHindsightRecallQuery(tc.burst, tc.matchedAliases, tc.botUserID, tc.botNames, ""))
 		})
 	}
 }
@@ -748,7 +748,193 @@ func TestNormalizeHindsightRecallQuery_ContractionsAndFillerAliases(t *testing.T
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tc.want, normalizeHindsightRecallQuery(tc.burst, tc.matchedAliases, "", nil))
+			assert.Equal(t, tc.want, normalizeHindsightRecallQuery(tc.burst, tc.matchedAliases, "", nil, ""))
+		})
+	}
+}
+
+func TestNormalizeHindsightRecallQuery_WarmThreadAnchor(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		burst          []db.Message
+		matchedAliases map[string]string
+		anchorTitle    string
+		want           string
+	}{
+		{
+			name:           "anchors with thread title and omits author prefix on first-person turn",
+			burst:          []db.Message{{AuthorName: "user123", Content: "how do we disable it for scheduled crons"}},
+			matchedAliases: map[string]string{"user123": "Taylor Example"},
+			anchorTitle:    "Hindsight thoughts config",
+			want:           "Hindsight thoughts config: how do we disable it for scheduled crons",
+		},
+		{
+			name: "still skips low-signal filler and synthetic wakes when anchored",
+			burst: []db.Message{
+				{AuthorName: "user123", Content: "sounds good"},
+				{AuthorName: "user123", Content: "[VANADIS BUILD] chunk done"},
+			},
+			matchedAliases: map[string]string{"user123": "Taylor Example"},
+			anchorTitle:    "Hindsight thoughts config",
+			want:           "",
+		},
+		{
+			name:           "whitespace-only anchor falls back to author prefix on first-person turn",
+			burst:          []db.Message{{AuthorName: "user123", Content: "what grill do I have"}},
+			matchedAliases: map[string]string{"user123": "Taylor Example"},
+			anchorTitle:    "   ",
+			want:           "Taylor Example: what grill do I have",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, normalizeHindsightRecallQuery(tc.burst, tc.matchedAliases, "", nil, tc.anchorTitle))
+		})
+	}
+}
+
+func TestResolveRelationshipPromptContext_WarmThreadAnchor(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name              string
+		effectiveID       string
+		threadID          string
+		isThread          bool
+		isCold            bool
+		previousSessionID string
+		threadName        string
+		burst             []db.Message
+		wantQuery         string
+	}{
+		{
+			name:        "warm engineering thread anchors with thread title and omits author prefix",
+			effectiveID: "eng-chan",
+			threadID:    "thread-1",
+			isThread:    true,
+			isCold:      false,
+			threadName:  "Hindsight memory injection quality review",
+			burst:       []db.Message{{AuthorName: "user123", Content: "Anything else in this thread we discussed?"}},
+			wantQuery:   "Hindsight memory injection quality review: Anything else in this thread we discussed?",
+		},
+		{
+			name:              "rotated engineering thread anchors with thread title",
+			effectiveID:       "eng-chan",
+			threadID:          "thread-2",
+			isThread:          true,
+			isCold:            true,
+			previousSessionID: "prev-sess-1",
+			threadName:        "Hindsight thoughts config",
+			burst:             []db.Message{{AuthorName: "user123", Content: "How do we disable it for scheduled crons?"}},
+			wantQuery:         "Hindsight thoughts config: How do we disable it for scheduled crons?",
+		},
+		{
+			name:        "warm engineering thread falls back to burst ThreadName",
+			effectiveID: "eng-chan",
+			threadID:    "thread-3",
+			isThread:    true,
+			isCold:      false,
+			burst:       []db.Message{{AuthorName: "user123", ThreadName: "Burst Topic", Content: "Can we retry the deploy?"}},
+			wantQuery:   "Burst Topic: Can we retry the deploy?",
+		},
+		{
+			name:        "cold engineering thread turn 1 keeps author prefix",
+			effectiveID: "eng-chan",
+			threadID:    "thread-4",
+			isThread:    true,
+			isCold:      true,
+			threadName:  "New engineering thread",
+			burst:       []db.Message{{AuthorName: "user123", Content: "Can we check our deploy status?"}},
+			wantQuery:   "Taylor Example: Can we check our deploy status?",
+		},
+		{
+			name:        "warm personal thread keeps author prefix",
+			effectiveID: "home-chan",
+			threadID:    "thread-5",
+			isThread:    true,
+			isCold:      false,
+			threadName:  "Dinner ideas",
+			burst:       []db.Message{{AuthorName: "user123", Content: "do we have any food allergies?"}},
+			wantQuery:   "Taylor Example: do we have any food allergies?",
+		},
+		{
+			name:        "non-thread engineering channel keeps author prefix",
+			effectiveID: "eng-chan",
+			threadID:    "eng-chan",
+			isThread:    false,
+			isCold:      false,
+			threadName:  "Ignored title",
+			burst:       []db.Message{{AuthorName: "user123", Content: "Can we check our deploy status?"}},
+			wantQuery:   "Taylor Example: Can we check our deploy status?",
+		},
+		{
+			name:        "warm engineering thread without title keeps author prefix",
+			effectiveID: "eng-chan",
+			threadID:    "thread-6",
+			isThread:    true,
+			isCold:      false,
+			burst:       []db.Message{{AuthorName: "user123", Content: "Can we check our deploy status?"}},
+			wantQuery:   "Taylor Example: Can we check our deploy status?",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var gotQuery string
+			hindsightSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req hindsightRecallRequest
+				assert.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+				gotQuery = req.Query
+				w.WriteHeader(http.StatusOK)
+				_, err := io.WriteString(w, `{"results":[]}`)
+				assert.NoError(t, err)
+			}))
+			t.Cleanup(hindsightSrv.Close)
+
+			covenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusOK)
+				_, err := io.WriteString(w, `{"entities":[],"context":"","matched_aliases":{"user123":"Taylor Example"}}`)
+				assert.NoError(t, err)
+			}))
+			t.Cleanup(covenSrv.Close)
+
+			appCfg := config.NewFromData(&config.ConfigData{
+				BotID:    "aerial",
+				CovenURL: covenSrv.URL,
+				Hindsight: config.HindsightConfig{
+					URL:                   hindsightSrv.URL,
+					LiveRecall:            true,
+					BankID:                "default-bank",
+					EngineeringChannelIDs: []string{"eng-chan"},
+					TimeoutSeconds:        5,
+				},
+			})
+			pool := &WorkerPool{
+				appCfg: appCfg,
+				cfg: WorkerPoolConfig{
+					EriHTTPClient: covenSrv.Client(),
+				},
+			}
+			te := &turnExecution{
+				pool:              pool,
+				effectiveID:       tc.effectiveID,
+				threadID:          tc.threadID,
+				effectiveName:     "dev",
+				isThread:          tc.isThread,
+				isCold:            tc.isCold,
+				previousSessionID: tc.previousSessionID,
+				threadName:        tc.threadName,
+				burst:             tc.burst,
+			}
+
+			_, err := te.resolveRelationshipPromptContext(context.Background())
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantQuery, gotQuery)
 		})
 	}
 }

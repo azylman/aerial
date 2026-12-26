@@ -89,17 +89,23 @@ func (h HindsightConfig) ResolveMentalModels(policy ChannelPolicy) []string {
 	return normalizeRelationshipExcludeEntities(h.DefaultMentalModels)
 }
 
+// IsEngineeringChannel reports whether parentChannelID or threadID matches EngineeringChannelIDs.
+func (h HindsightConfig) IsEngineeringChannel(parentChannelID, threadID string) bool {
+	parent, thread := strings.TrimSpace(parentChannelID), strings.TrimSpace(threadID)
+	for _, id := range h.EngineeringChannelIDs {
+		trimmed := strings.TrimSpace(id)
+		if trimmed != "" && ((parent != "" && trimmed == parent) || (thread != "" && trimmed == thread)) {
+			return true
+		}
+	}
+	return false
+}
+
 // ResolveBankID returns EngineeringBankID when either parentChannelID or threadID matches
 // EngineeringChannelIDs (and EngineeringBankID is non-empty); otherwise BankID.
 func (h HindsightConfig) ResolveBankID(parentChannelID, threadID string) string {
-	if engBank := strings.TrimSpace(h.EngineeringBankID); engBank != "" {
-		parent, thread := strings.TrimSpace(parentChannelID), strings.TrimSpace(threadID)
-		for _, id := range h.EngineeringChannelIDs {
-			trimmed := strings.TrimSpace(id)
-			if trimmed != "" && ((parent != "" && trimmed == parent) || (thread != "" && trimmed == thread)) {
-				return engBank
-			}
-		}
+	if engBank := strings.TrimSpace(h.EngineeringBankID); engBank != "" && h.IsEngineeringChannel(parentChannelID, threadID) {
+		return engBank
 	}
 	return strings.TrimSpace(h.BankID)
 }
