@@ -592,7 +592,12 @@ func (p *WorkerPool) HandleThoughtEvent(w http.ResponseWriter, r *http.Request) 
 		httpkit.WriteJSON(w, http.StatusOK, ThoughtEventResponse{Thoughts: []string{}})
 		return
 	}
-	thoughts := ts.DrainThoughts()
-	ts.Enqueue(req)
+	thoughts := []string{}
+	if !req.SkipDrain {
+		thoughts = ts.DrainThoughts()
+	}
+	if !req.DrainOnly {
+		ts.Enqueue(req)
+	}
 	httpkit.WriteJSON(w, http.StatusOK, ThoughtEventResponse{Thoughts: thoughts})
 }

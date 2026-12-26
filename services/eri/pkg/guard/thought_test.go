@@ -223,26 +223,29 @@ func TestProcessWithOptions_PostThought(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name      string
-		input     string
-		respBody  string
-		nilRep    bool
-		wantOut   string
-		wantCalls int
+		name          string
+		input         string
+		respBody      string
+		nilRep        bool
+		wantOut       string
+		wantCalls     int
+		wantSkipDrain bool
 	}{
 		{
-			name:      "agy injects steps",
-			input:     `{"conversationId":"c1","toolCall":{"name":"read_file","args":{"Path":"/a.go"}},"output":"hello"}`,
-			respBody:  `{"thoughts":["Hindsight thought #1: mind tests","Hindsight thought #2: check config"]}`,
-			wantOut:   `{"injectSteps":[{"userMessage":"Hindsight thought #1: mind tests"},{"userMessage":"Hindsight thought #2: check config"}]}` + "\n",
-			wantCalls: 1,
+			name:          "agy enqueues without draining or emitting injectSteps",
+			input:         `{"conversationId":"c1","toolCall":{"name":"read_file","args":{"Path":"/a.go"}},"output":"hello"}`,
+			respBody:      `{"thoughts":["Hindsight thought #1: mind tests"]}`,
+			wantOut:       "{}\n",
+			wantCalls:     1,
+			wantSkipDrain: true,
 		},
 		{
-			name:      "claude emits PostToolUse additionalContext without permissionDecision",
-			input:     `{"session_id":"s1","hook_event_name":"PostToolUse","tool_name":"Read","tool_input":{"file_path":"/a.go"},"tool_response":{"content":"hello"}}`,
-			respBody:  `{"thoughts":["Hindsight thought #1: note A","Hindsight thought #2: note B"]}`,
-			wantOut:   `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"Hindsight thought #1: note A\n\nHindsight thought #2: note B"}}` + "\n",
-			wantCalls: 1,
+			name:          "claude emits PostToolUse additionalContext without permissionDecision",
+			input:         `{"session_id":"s1","hook_event_name":"PostToolUse","tool_name":"Read","tool_input":{"file_path":"/a.go"},"tool_response":{"content":"hello"}}`,
+			respBody:      `{"thoughts":["Hindsight thought #1: note A","Hindsight thought #2: note B"]}`,
+			wantOut:       `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"Hindsight thought #1: note A\n\nHindsight thought #2: note B"}}` + "\n",
+			wantCalls:     1,
+			wantSkipDrain: false,
 		},
 		{
 			name:      "subagent claude payload short-circuits to empty object",
@@ -285,10 +288,12 @@ func TestProcessWithOptions_PostThought(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var calls atomic.Int32
+			var gotReq ThoughtEventRequest
 			opts := testOptions(t)
 			if !tc.nilRep {
 				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					calls.Add(1)
+					assert.NoError(t, json.NewDecoder(r.Body).Decode(&gotReq))
 					w.WriteHeader(http.StatusOK)
 					_, _ = w.Write([]byte(tc.respBody))
 				}))
@@ -300,6 +305,79 @@ func TestProcessWithOptions_PostThought(t *testing.T) {
 			require.NoError(t, ProcessWithOptions(strings.NewReader(tc.input), &out, "post-thought", opts))
 			assert.Equal(t, tc.wantOut, out.String())
 			assert.Equal(t, tc.wantCalls, int(calls.Load()))
+			if tc.wantCalls > 0 {
+				assert.Equal(t, tc.wantSkipDrain, gotReq.SkipDrain)
+				assert.False(t, gotReq.DrainOnly)
+			}
+		})
+	}
+}
+
+func TestProcessWithOptions_PreInvocationDrainsAgyThoughts(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		input     string
+		respBody  string
+		wantOut   string
+		wantCalls int
+	}{
+		{
+			name:      "agy invocation > 1 drains thoughts into injectSteps",
+			input:     `{"conversationId":"c1","invocationNum":2}`,
+			respBody:  `{"thoughts":["Hindsight thought #1: mind tests","Hindsight thought #2: check config"]}`,
+			wantOut:   `{"injectSteps":[{"userMessage":"Hindsight thought #1: mind tests"},{"userMessage":"Hindsight thought #2: check config"}]}` + "\n",
+			wantCalls: 1,
+		},
+		{
+			name:      "agy invocation 1 skips thought drain",
+			input:     `{"conversationId":"c1","invocationNum":1}`,
+			respBody:  `{"thoughts":["Hindsight thought #1: too early"]}`,
+			wantOut:   "{}\n",
+			wantCalls: 0,
+		},
+		{
+			name:      "agy subagent skips thought drain",
+			input:     `{"conversationId":"c1","invocationNum":2,"agent_id":"sub-1"}`,
+			respBody:  `{"thoughts":["should not leak"]}`,
+			wantOut:   "{}\n",
+			wantCalls: 0,
+		},
+		{
+			name:      "claude UserPromptSubmit skips thought drain",
+			input:     `{"session_id":"s1","hook_event_name":"UserPromptSubmit","invocationNum":2}`,
+			respBody:  `{"thoughts":["claude drains on PostToolUse"]}`,
+			wantOut:   "{}\n",
+			wantCalls: 0,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int32
+			var gotReq ThoughtEventRequest
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				assert.NoError(t, json.NewDecoder(r.Body).Decode(&gotReq))
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(tc.respBody))
+			}))
+			t.Cleanup(srv.Close)
+
+			opts := testOptions(t)
+			opts.ThoughtReporter = &HTTPThoughtReporter{Endpoint: srv.URL, DaemonID: "d1", Client: srv.Client()}
+
+			var out bytes.Buffer
+			require.NoError(t, ProcessWithOptions(strings.NewReader(tc.input), &out, "pre-invocation", opts))
+			assert.Equal(t, tc.wantOut, out.String())
+			assert.Equal(t, tc.wantCalls, int(calls.Load()))
+			if tc.wantCalls > 0 {
+				assert.True(t, gotReq.DrainOnly)
+				assert.False(t, gotReq.SkipDrain)
+				assert.Equal(t, "c1", gotReq.ConversationID)
+			}
 		})
 	}
 }

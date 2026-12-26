@@ -29,6 +29,8 @@ type ThoughtEventRequest struct {
 	ToolInput      string `json:"tool_input"`
 	ToolOutput     string `json:"tool_output"`
 	IsError        bool   `json:"is_error"`
+	SkipDrain      bool   `json:"skip_drain,omitempty"`
+	DrainOnly      bool   `json:"drain_only,omitempty"`
 }
 
 // ThoughtEventResponse is the JSON response returned by eri's loopback thought-event endpoint.
@@ -36,9 +38,11 @@ type ThoughtEventResponse struct {
 	Thoughts []string `json:"thoughts"`
 }
 
-// ThoughtReporter forwards completed tool calls for mid-turn Hindsight Thoughts and returns any ready notes.
+// ThoughtReporter forwards completed tool calls for mid-turn Hindsight Thoughts and drains ready notes.
 type ThoughtReporter interface {
 	ReportToolEvent(ctx context.Context, payload Payload) []string
+	EnqueueToolEvent(ctx context.Context, payload Payload)
+	DrainThoughts(ctx context.Context, payload Payload) []string
 }
 
 // HTTPThoughtReporter reports post-tool events to eri's loopback HTTP endpoint.
@@ -65,7 +69,31 @@ func NewThoughtEventRequest(payload Payload, daemonID string) ThoughtEventReques
 // ReportToolEvent posts the tool event to the thought-event endpoint and returns any non-empty thoughts.
 // It fails open silently (returns nil) on invalid URLs, transport errors, timeouts, non-200 responses, or malformed JSON.
 func (r *HTTPThoughtReporter) ReportToolEvent(ctx context.Context, payload Payload) []string {
-	body, err := json.Marshal(NewThoughtEventRequest(payload, r.DaemonID))
+	return r.postThoughtEvent(ctx, NewThoughtEventRequest(payload, r.DaemonID))
+}
+
+// EnqueueToolEvent posts the tool event without draining buffered thoughts.
+// Used by agy PostToolUse hooks where injectSteps is unsupported and thoughts are drained on PreInvocation.
+func (r *HTTPThoughtReporter) EnqueueToolEvent(ctx context.Context, payload Payload) {
+	req := NewThoughtEventRequest(payload, r.DaemonID)
+	req.SkipDrain = true
+	_ = r.postThoughtEvent(ctx, req)
+}
+
+// DrainThoughts drains buffered thoughts without enqueuing a tool event.
+// Used by agy PreInvocation hooks where injectSteps is supported.
+func (r *HTTPThoughtReporter) DrainThoughts(ctx context.Context, payload Payload) []string {
+	payload.Normalize()
+	return r.postThoughtEvent(ctx, ThoughtEventRequest{
+		DaemonID:       strings.TrimSpace(r.DaemonID),
+		ConversationID: strings.TrimSpace(payload.ConversationID),
+		SessionID:      strings.TrimSpace(payload.SessionID),
+		DrainOnly:      true,
+	})
+}
+
+func (r *HTTPThoughtReporter) postThoughtEvent(ctx context.Context, eventReq ThoughtEventRequest) []string {
+	body, err := json.Marshal(eventReq)
 	if err != nil {
 		return nil
 	}
