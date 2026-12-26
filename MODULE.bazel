@@ -179,8 +179,8 @@ http_file(
     name = "kubectl_linux_amd64",
     downloaded_file_path = "kubectl",
     executable = True,
-    sha256 = "4f6a959dcc5b702135f8354cc7109b542a2933c46b808b248a214c1f69f817ea",
-    urls = ["https://dl.k8s.io/release/v1.32.2/bin/linux/amd64/kubectl"],
+    sha256 = "dbb78632a3ce9f64c5dbe98bf4200d3063ef67f806745cdf95caf0e1497f4ca8",
+    urls = ["https://dl.k8s.io/release/v1.37.4/bin/linux/amd64/kubectl"],
 )
 
 http_archive(
