@@ -144,6 +144,56 @@ exec_files = rule(
     },
 )
 
+def oci_extract_file(
+        name,
+        image,
+        path,
+        out = None,
+        executable = False,
+        visibility = None):
+    """Extracts a single file from an oci.pull image layout's layer blobs.
+
+    Args:
+        name: Target name for the genrule.
+        image: Label or select() resolving to a single-platform oci.pull repo target.
+        path: File path inside the container image (leading slash optional).
+        out: Output filename (defaults to name).
+        executable: Whether to mark the extracted file executable.
+        visibility: Optional Bazel visibility list.
+    """
+    out_file = out or name
+    rel_path = path.lstrip("/")
+    escaped_path = rel_path.replace(".", r"\.")
+    chmod_cmd = 'chmod 0755 "$@" && ' if executable else ""
+
+    native.genrule(
+        name = name,
+        srcs = [image] if type(image) == "string" else image,
+        outs = [out_file],
+        executable = executable,
+        visibility = visibility,
+        cmd = r"""
+            set -euo pipefail
+            found=0
+            for blob in $(SRCS)/blobs/sha256/*; do
+                entry=$$(tar -tf "$$blob" 2>/dev/null | grep -E '^(\./)?{escaped_path}$$' | head -n1 || true)
+                if [ -n "$$entry" ]; then
+                    tar -xOf "$$blob" "$$entry" > "$@"
+                    {chmod_cmd}found=1
+                    break
+                fi
+            done
+            if [ "$$found" -ne 1 ] || [ ! -s "$@" ]; then
+                echo "{rel_path} not found in $(SRCS)" >&2
+                exit 1
+            fi
+        """.format(
+            escaped_path = escaped_path,
+            chmod_cmd = chmod_cmd,
+            rel_path = rel_path,
+        ),
+    )
+
 def aerial_oci_image(
         name,
         image_prefix = "aerial",

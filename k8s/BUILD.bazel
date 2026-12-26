@@ -1,5 +1,17 @@
 # gazelle:ignore
 load("//build:go_test.bzl", "go_test")
+load("//build:oci.bzl", "oci_extract_file")
+
+oci_extract_file(
+    name = "kubectl_bin",
+    out = "kubectl",
+    executable = True,
+    image = select({
+        "@rules_go//go/platform:linux_arm64": ["@kubectl_base_linux_arm64"],
+        "//conditions:default": ["@kubectl_base_linux_amd64"],
+    }),
+    path = "bin/kubectl",
+)
 
 # Validates k8s manifests, Flux substitutions, and kustomize rendering.
 # Declares all configMapGenerator sources referenced by k8s/kustomization.yaml:
@@ -28,9 +40,9 @@ go_test(
         # keep
         "//services/homepage:configmap_sources",
         "//web/theme",
-        "@kubectl_linux_amd64//file",
+        ":kubectl_bin",
     ],
-    env = {"KUBECTL_BIN": "$(rootpath @kubectl_linux_amd64//file)"},  # keep
+    env = {"KUBECTL_BIN": "$(rootpath :kubectl_bin)"},  # keep
     deps = [
         "@com_github_stretchr_testify//require",
         "@in_gopkg_yaml_v3//:yaml_v3",

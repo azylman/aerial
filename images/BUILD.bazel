@@ -2,7 +2,7 @@ load("@rules_multirun//:defs.bzl", "multirun")
 load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load", "oci_push")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("//build:go_test.bzl", "go_test")
-load("//build:oci.bzl", "aerial_go_image", "aerial_oci_image", "build_covdata", "exec_files", "go_cover_binary")
+load("//build:oci.bzl", "aerial_go_image", "aerial_oci_image", "build_covdata", "exec_files", "go_cover_binary", "oci_extract_file")
 
 # Helper tools for coverage-ingest
 build_covdata(
@@ -138,26 +138,11 @@ aerial_go_image(
 
 # Root CA bundle extracted from @distroless_static so Debian-slim images (which
 # omit ca-certificates) can verify outbound TLS without a custom base Dockerfile.
-genrule(
+oci_extract_file(
     name = "distroless_ca_certificates",
-    srcs = ["@distroless_static_linux_amd64"],
-    outs = ["ca-certificates.crt"],
-    cmd = r"""
-        set -euo pipefail
-        found=0
-        for blob in $(execpath @distroless_static_linux_amd64//:distroless_static_linux_amd64)/blobs/sha256/*; do
-            entry=$$(tar -tf "$$blob" 2>/dev/null | grep -E '^(\./)?etc/ssl/certs/ca-certificates\.crt$$' | head -n1 || true)
-            if [ -n "$$entry" ]; then
-                tar -xOf "$$blob" "$$entry" > "$@"
-                found=1
-                break
-            fi
-        done
-        if [ "$$found" -ne 1 ] || [ ! -s "$@" ]; then
-            echo "ca-certificates.crt not found in @distroless_static_linux_amd64" >&2
-            exit 1
-        fi
-    """,
+    out = "ca-certificates.crt",
+    image = "@distroless_static_linux_amd64",
+    path = "etc/ssl/certs/ca-certificates.crt",
 )
 
 pkg_tar(
