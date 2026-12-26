@@ -575,6 +575,51 @@ func TestAssembleTurnPrompt(t *testing.T) {
 	}
 }
 
+func TestAssembleTurnPrompt_MentalModels(t *testing.T) {
+	t.Parallel()
+	tests := []assembleTurnPromptCase{
+		{
+			name: "MentalModelsContext orders between ALIGNMENT_CONTEXT and retrieved_memory",
+			input: TurnPromptInput{
+				Burst:               []db.Message{{Content: "check status"}},
+				AmbientContext:      "ambient note",
+				AlignmentContext:    "alignment note",
+				MentalModelsContext: "### Household (`household`)\nSummary",
+				MemoryContext:       "- [id:42] Fact",
+				RelationshipContext: "Sam (colleague)",
+			},
+			wantOrderedSubstrings: []string{
+				"<ambient_context>",
+				"<ALIGNMENT_CONTEXT>",
+				"<MENTAL_MODELS>",
+				"### Household (`household`)",
+				"</MENTAL_MODELS>",
+				"<retrieved_memory>",
+				"<RELATIONSHIP_CONTEXT>",
+				"check status",
+			},
+			wantTagCounts: map[string]int{"<MENTAL_MODELS>": 1},
+		},
+		{
+			name:         "Whitespace MentalModelsContext emits zero MENTAL_MODELS tags",
+			input:        TurnPromptInput{Burst: []db.Message{{Content: "plain message"}}, MentalModelsContext: "   \n\t  "},
+			wantExact:    "plain message",
+			wantExcludes: []string{"<MENTAL_MODELS>"},
+		},
+		{
+			name:          "MentalModelsContext tag idempotency avoids double-wrapping",
+			input:         TurnPromptInput{Burst: []db.Message{{Content: "hi"}}, MentalModelsContext: "<MENTAL_MODELS>\nalready tagged\n</MENTAL_MODELS>"},
+			wantTagCounts: map[string]int{"<MENTAL_MODELS>": 1},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			runAssembleTurnPromptCase(t, tc)
+		})
+	}
+}
+
 func TestResolvePoolKey_TableDriven(t *testing.T) {
 	t.Parallel()
 	keys := AllValidPoolKeys()

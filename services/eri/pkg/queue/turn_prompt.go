@@ -359,6 +359,16 @@ func (te *turnExecution) backfillBurstChannelAndThreadNames() {
 	}
 }
 
+func (te *turnExecution) configuredTimezone() string {
+	if te == nil || te.pool == nil || te.pool.appCfg == nil {
+		return ""
+	}
+	if cur := te.pool.appCfg.Current(); cur != nil {
+		return cur.Timezone
+	}
+	return ""
+}
+
 // buildTurnPrompt assembles te.turnPrompt. ctx carries the prompt.build span and is used only
 // to parent step spans; each step keeps its own cancellation and timeout source.
 func (te *turnExecution) buildTurnPrompt(ctx context.Context) error {
@@ -410,16 +420,14 @@ func (te *turnExecution) buildTurnPrompt(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	mentalModelsCtx, err := te.resolveMentalModelsPromptContext(ctx, isColdStart)
+	if err != nil {
+		return err
+	}
 	alignmentCtx := te.resolveAlignmentPromptContext(ctx)
 	te.backfillBurstChannelAndThreadNames()
 
-	var tz string
-	if te.pool != nil && te.pool.appCfg != nil {
-		if cur := te.pool.appCfg.Current(); cur != nil {
-			tz = cur.Timezone
-		}
-	}
-
+	tz := te.configuredTimezone()
 	isThread := te.isThread || (snap.IsThread && snap.ParentID != "" && snap.ParentID != snap.ID)
 
 	te.turnPrompt = AssembleTurnPrompt(TurnPromptInput{
@@ -435,6 +443,7 @@ func (te *turnExecution) buildTurnPrompt(ctx context.Context) error {
 		InjectedHookContext:    te.injectedHookContext,
 		RelationshipContext:    matchRes.Context,
 		MemoryContext:          matchRes.MemoryContext,
+		MentalModelsContext:    mentalModelsCtx,
 		AlignmentContext:       alignmentCtx,
 		Timezone:               tz,
 		NoProgressCards:        te.policy.NoProgressCards || isHTTPClientBurst(te.burst) || te.isDispatch(),

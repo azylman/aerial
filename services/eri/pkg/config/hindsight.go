@@ -8,25 +8,29 @@ import (
 
 // Default Hindsight recall limits and memory type.
 const (
-	DefaultHindsightTimeoutSeconds = 5
-	DefaultHindsightMaxTokens      = 512
-	defaultHindsightRecallType     = "observation"
-	DefaultHindsightBudget         = "low"
+	DefaultHindsightTimeoutSeconds        = 5
+	DefaultHindsightMaxTokens             = 512
+	DefaultHindsightMentalModelsMaxTokens = 3000
+	defaultHindsightRecallType            = "observation"
+	DefaultHindsightBudget                = "low"
 )
 
 // HindsightConfig configures live recall against a Hindsight memory server.
 type HindsightConfig struct {
-	URL                   string   `yaml:"url,omitempty"                     json:"url,omitempty"`
-	LiveRecall            bool     `yaml:"live_recall,omitempty"             json:"live_recall,omitempty"`
-	ThoughtsEnabled       bool     `yaml:"thoughts_enabled,omitempty"        json:"thoughts_enabled,omitempty"`
-	BankID                string   `yaml:"bank_id,omitempty"                 json:"bank_id,omitempty"`
-	EngineeringBankID     string   `yaml:"engineering_bank_id,omitempty"     json:"engineering_bank_id,omitempty"`
-	EngineeringChannelIDs []string `yaml:"engineering_channel_ids,omitempty" json:"engineering_channel_ids,omitempty"`
-	RecallTypes           []string `yaml:"recall_types,omitempty"            json:"recall_types,omitempty"`
-	MaxTokens             int      `yaml:"max_tokens,omitempty"              json:"max_tokens,omitempty"`
-	MinScore              float64  `yaml:"min_score,omitempty"               json:"min_score,omitempty"`
-	TimeoutSeconds        int      `yaml:"timeout_seconds,omitempty"         json:"timeout_seconds,omitempty"`
-	Budget                string   `yaml:"budget,omitempty"                  json:"budget,omitempty"`
+	URL                   string   `yaml:"url,omitempty"                      json:"url,omitempty"`
+	LiveRecall            bool     `yaml:"live_recall,omitempty"              json:"live_recall,omitempty"`
+	ThoughtsEnabled       bool     `yaml:"thoughts_enabled,omitempty"         json:"thoughts_enabled,omitempty"`
+	MentalModelsEnabled   bool     `yaml:"mental_models_enabled,omitempty"    json:"mental_models_enabled,omitempty"`
+	MentalModelsMaxTokens int      `yaml:"mental_models_max_tokens,omitempty" json:"mental_models_max_tokens,omitempty"`
+	DefaultMentalModels   []string `yaml:"default_mental_models,omitempty"    json:"default_mental_models,omitempty"`
+	BankID                string   `yaml:"bank_id,omitempty"                  json:"bank_id,omitempty"`
+	EngineeringBankID     string   `yaml:"engineering_bank_id,omitempty"      json:"engineering_bank_id,omitempty"`
+	EngineeringChannelIDs []string `yaml:"engineering_channel_ids,omitempty"  json:"engineering_channel_ids,omitempty"`
+	RecallTypes           []string `yaml:"recall_types,omitempty"             json:"recall_types,omitempty"`
+	MaxTokens             int      `yaml:"max_tokens,omitempty"               json:"max_tokens,omitempty"`
+	MinScore              float64  `yaml:"min_score,omitempty"                json:"min_score,omitempty"`
+	TimeoutSeconds        int      `yaml:"timeout_seconds,omitempty"          json:"timeout_seconds,omitempty"`
+	Budget                string   `yaml:"budget,omitempty"                   json:"budget,omitempty"`
 }
 
 // GetBudget returns the Hindsight recall budget (low, mid, high), defaulting to DefaultHindsightBudget.
@@ -66,6 +70,25 @@ func (h HindsightConfig) GetMaxTokens() int {
 	return h.MaxTokens
 }
 
+// GetMentalModelsMaxTokens returns the configured Hindsight mental models token budget,
+// defaulting to DefaultHindsightMentalModelsMaxTokens.
+func (h HindsightConfig) GetMentalModelsMaxTokens() int {
+	if h.MentalModelsMaxTokens <= 0 {
+		return DefaultHindsightMentalModelsMaxTokens
+	}
+	return h.MentalModelsMaxTokens
+}
+
+// ResolveMentalModels returns the ordered, deduplicated mental model IDs for policy.
+// A non-nil policy.MentalModels overrides DefaultMentalModels, allowing an explicit empty
+// slice to disable mental models for that channel.
+func (h HindsightConfig) ResolveMentalModels(policy ChannelPolicy) []string {
+	if policy.MentalModels != nil {
+		return normalizeRelationshipExcludeEntities(*policy.MentalModels)
+	}
+	return normalizeRelationshipExcludeEntities(h.DefaultMentalModels)
+}
+
 // ResolveBankID returns EngineeringBankID when either parentChannelID or threadID matches
 // EngineeringChannelIDs (and EngineeringBankID is non-empty); otherwise BankID.
 func (h HindsightConfig) ResolveBankID(parentChannelID, threadID string) string {
@@ -93,6 +116,9 @@ func normalizeHindsightConfig(raw HindsightConfig) HindsightConfig {
 		URL:                   strings.TrimRight(strings.TrimSpace(raw.URL), "/"),
 		LiveRecall:            raw.LiveRecall,
 		ThoughtsEnabled:       raw.ThoughtsEnabled,
+		MentalModelsEnabled:   raw.MentalModelsEnabled,
+		MentalModelsMaxTokens: raw.GetMentalModelsMaxTokens(),
+		DefaultMentalModels:   normalizeRelationshipExcludeEntities(raw.DefaultMentalModels),
 		BankID:                strings.TrimSpace(raw.BankID),
 		EngineeringBankID:     strings.TrimSpace(raw.EngineeringBankID),
 		EngineeringChannelIDs: normalizeRelationshipExcludeEntities(raw.EngineeringChannelIDs),

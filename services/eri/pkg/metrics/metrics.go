@@ -367,6 +367,24 @@ var (
 			Buckets: []float64{0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0},
 		},
 	)
+
+	// HindsightMentalModelsTotal counts mental model fetch requests against Hindsight by outcome status.
+	HindsightMentalModelsTotal = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "eri_hindsight_mental_models_total",
+			Help: "Total Hindsight mental model fetch requests executed by eri, by outcome status.",
+		},
+		[]string{labelStatus},
+	)
+
+	// HindsightMentalModelsDurationSeconds tracks latency of Hindsight mental model fetch requests in seconds.
+	HindsightMentalModelsDurationSeconds = prometheus.NewHistogram(
+		prometheus.HistogramOpts{
+			Name:    "eri_hindsight_mental_models_duration_seconds",
+			Help:    "Latency of Hindsight mental model fetch requests in seconds.",
+			Buckets: []float64{0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0},
+		},
+	)
 )
 
 func init() {
@@ -381,6 +399,8 @@ func init() {
 		SkillInvocationsTotal,
 		HindsightLiveRecallTotal,
 		HindsightLiveRecallDurationSeconds,
+		HindsightMentalModelsTotal,
+		HindsightMentalModelsDurationSeconds,
 		TurnsTotal,
 		MCPTraceAnnouncementsTotal,
 		TurnDurationSeconds,
@@ -429,9 +449,10 @@ func init() {
 		}
 	}
 
-	// Pre-initialize Hindsight live recall status series for zero-gap alerting.
+	// Pre-initialize Hindsight live recall and mental model status series for zero-gap alerting.
 	for _, status := range []string{"success", "client_error", "server_error", "timeout"} {
 		HindsightLiveRecallTotal.WithLabelValues(status)
+		HindsightMentalModelsTotal.WithLabelValues(status)
 	}
 }
 
@@ -782,6 +803,11 @@ func RecordSkillActivation(skill, source string) {
 // RecordHindsightLiveRecall records a Hindsight live recall attempt's status and duration.
 func RecordHindsightLiveRecall(status string, duration time.Duration) {
 	recordHindsightRecall(HindsightLiveRecallTotal, HindsightLiveRecallDurationSeconds, status, duration)
+}
+
+// RecordHindsightMentalModels records a Hindsight mental model fetch attempt's status and duration.
+func RecordHindsightMentalModels(status string, duration time.Duration) {
+	recordHindsightRecall(HindsightMentalModelsTotal, HindsightMentalModelsDurationSeconds, status, duration)
 }
 
 func recordHindsightRecall(counter *prometheus.CounterVec, hist prometheus.Histogram, status string, duration time.Duration) {
