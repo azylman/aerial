@@ -75,23 +75,23 @@ oci.pull(
 )
 oci.pull(
     name = "nginx_base",
-    digest = "sha256:8c950211a641ec5b23f265450517001f6bcca533666120ebe36cb4cff3d00a55",
+    digest = "sha256:16e1ee2677b0d3bd86f318c5d92e53e77fd84ee60a51313f712b805367059865",
     image = "index.docker.io/library/nginx",
     platforms = [
         "linux/amd64",
         "linux/arm64/v8",
     ],
-    tag = "1.30.7-alpine-slim",
+    tag = "1.31.11-alpine-slim",
 )
 oci.pull(
     name = "atlas_base",
-    digest = "sha256:3cd6883d5ec2703741f750fd5f9efed3a61f8e164b9dcea93ab7a7be429a1b5b",
+    digest = "sha256:73d9bb7734bc6b7b48244f6e45cb409e9de5e84858fd480df311f48896550b04",
     image = "index.docker.io/arigaio/atlas",
     platforms = [
         "linux/amd64",
         "linux/arm64",
     ],
-    tag = "1.3.4",
+    tag = "1.4.7",
 )
 oci.pull(
     name = "kubectl_base",
@@ -147,13 +147,13 @@ oci.pull(
 )
 oci.pull(
     name = "node_slim_base",
-    digest = "sha256:c54438ba7af5c051f986abcbd084d07111a0c442343f3c27941806a4dddcb57c",
+    digest = "sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214",
     image = "index.docker.io/library/node",
     platforms = [
         "linux/amd64",
         "linux/arm64/v8",
     ],
-    tag = "26.14.0-bookworm-slim",
+    tag = "26.15.1-bookworm-slim",
 )
 use_repo(
     oci,

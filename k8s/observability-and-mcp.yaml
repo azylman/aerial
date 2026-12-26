@@ -1584,7 +1584,7 @@ spec:
             - --config=/etc/perses/config.yaml
             - --web.listen-address=:8080
           # renovate: datasource=docker depName=docker.io/persesdev/perses
-          image: ghcr.io/azylman/mirror-perses:v0.55.1
+          image: ghcr.io/azylman/mirror-perses:v0.55.2
           livenessProbe:
             httpGet:
               path: /perses/api/config

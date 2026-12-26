@@ -99,7 +99,7 @@ spec:
             - secretRef:
                 name: infisical-secret
           # renovate: datasource=docker depName=docker.io/infisical/infisical
-          image: ghcr.io/azylman/mirror-infisical:v0.167.4
+          image: ghcr.io/azylman/mirror-infisical:v0.167.29
           name: infisical
           ports:
             - containerPort: 8080
