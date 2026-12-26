@@ -218,7 +218,7 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
     npm --version
 COPY --link --chmod=0755 --from=arigaio/atlas:1.4.6 /atlas /usr/local/bin/atlas
 COPY --link --from=go-tools-builder /out/shared/bin/ /usr/local/bin/
-COPY --link --from=registry.k8s.io/kubectl:v1.35.8 /bin/kubectl /usr/local/bin/kubectl
+COPY --link --from=registry.k8s.io/kubectl:v1.37.4 /bin/kubectl /usr/local/bin/kubectl
 COPY --link --from=gcr.io/go-containerregistry/crane:v0.22.1 /ko-app/crane /usr/local/bin/crane
 COPY --link --from=cli-tools /out-shared/usr/local/bin/ /usr/local/bin/
 
