@@ -2,6 +2,7 @@ package queue
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -399,20 +400,25 @@ func TestPrepareDispatchTurn_HindsightThoughtsDeclaration(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		enabled bool
+		source  string
 	}{
 		{name: "enabled prepends declaration", enabled: true},
 		{name: "disabled omits declaration", enabled: false},
+		{name: "excluded source omits declaration", enabled: false, source: "heartbeat"},
+		{name: "non-excluded source keeps declaration", enabled: true, source: "vanadis"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			store := openStepDB(t, stepFixture{
-				disps: []db.Dispatch{{ID: "d-hs-1", Source: "test", Prompt: "check status", Status: db.StatusProcessing}},
+				disps: []db.Dispatch{{ID: "d-hs-1", Source: cmp.Or(tc.source, "test"), Prompt: "check status", Status: db.StatusProcessing}},
 			}).store
 			appCfg := config.NewFromData(&config.ConfigData{
 				Hindsight: config.HindsightConfig{
 					URL:             "http://127.0.0.1:8888",
-					ThoughtsEnabled: tc.enabled,
+					ThoughtsEnabled: tc.enabled || tc.source == "heartbeat",
 					BankID:          "aerial-default",
+
+					ThoughtsExcludeDispatchSources: []string{"heartbeat"},
 				},
 			})
 			pool := New(appCfg, WorkerPoolConfig{Store: store})

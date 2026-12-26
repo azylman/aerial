@@ -488,6 +488,9 @@ func (te *turnExecution) resolveHindsightThoughtsConfig() (config.HindsightConfi
 	if bankID == "" {
 		return config.HindsightConfig{}, "", false
 	}
+	if te.dispatch != nil && cur.Hindsight.IsThoughtDispatchSourceExcluded(te.dispatch.Source) {
+		return config.HindsightConfig{}, "", false
+	}
 	return cur.Hindsight, bankID, true
 }
 
