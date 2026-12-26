@@ -35,6 +35,11 @@ func inspectKernelBrowserNavigate(tool string, raw json.RawMessage) *Decision {
 	if rawURL == "" {
 		return nil
 	}
+	if strings.HasPrefix(rawURL, "//") {
+		rawURL = "https:" + rawURL
+	} else if !strings.Contains(rawURL, "://") {
+		rawURL = "https://" + rawURL
+	}
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return nil
