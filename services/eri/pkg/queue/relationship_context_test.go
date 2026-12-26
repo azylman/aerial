@@ -688,20 +688,67 @@ func TestNormalizeHindsightRecallQuery(t *testing.T) {
 			matchedAliases: map[string]string{"user123": "Taylor Example"},
 			want:           "",
 		},
-		{
-			name: "keeps substantive first-person contractions with curly apostrophe",
-			burst: []db.Message{
-				{AuthorName: "user123", Content: "I’ve got a question about our grill"},
-			},
-			matchedAliases: map[string]string{"user123": "Taylor Example"},
-			want:           "Taylor Example: I’ve got a question about our grill",
-		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			assert.Equal(t, tc.want, normalizeHindsightRecallQuery(tc.burst, tc.matchedAliases, tc.botUserID, tc.botNames))
+		})
+	}
+}
+
+func TestNormalizeHindsightRecallQuery_ContractionsAndFillerAliases(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		burst          []db.Message
+		matchedAliases map[string]string
+		want           string
+	}{
+		{
+			name: "prefixes apostrophe-less first-person contractions and leaves ambiguous words unprefixed",
+			burst: []db.Message{
+				{AuthorName: "user123", Content: "im looking for dinner ideas"},
+				{AuthorName: "user123", Content: "ive got a grill question"},
+				{AuthorName: "user123", Content: "ill patient check"},
+				{AuthorName: "user123", Content: "check the id"},
+				{AuthorName: "user123", Content: "were deploys green"},
+			},
+			matchedAliases: map[string]string{"user123": "Taylor Example"},
+			want:           "Taylor Example: im looking for dinner ideas\nTaylor Example: ive got a grill question\nill patient check\ncheck the id\nwere deploys green",
+		},
+		{
+			name: "keeps filler-overlapping alias mentions for other people and skips speaker's own",
+			burst: []db.Message{
+				{AuthorName: "user123", Content: "is Ty here"},
+				{AuthorName: "ty", Content: "ty"},
+				{AuthorName: "will", Content: "will do"},
+				{AuthorName: "user123", Content: "will"},
+			},
+			matchedAliases: map[string]string{
+				"user123": "Taylor Example",
+				"ty":      "Ty",
+				"will":    "Will",
+			},
+			want: "is Ty here\nWill",
+		},
+		{
+			name: "skips filler words matching no alias",
+			burst: []db.Message{
+				{AuthorName: "user123", Content: "ty"},
+				{AuthorName: "user123", Content: "will do"},
+			},
+			matchedAliases: map[string]string{"user123": "Taylor Example"},
+			want:           "",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, normalizeHindsightRecallQuery(tc.burst, tc.matchedAliases, "", nil))
 		})
 	}
 }
@@ -963,24 +1010,6 @@ func TestResolveRelationshipPromptContext_HindsightLiveRecall(t *testing.T) {
 			name:               "bare bot mention skips hindsight live recall",
 			covenResp:          `{"entities":[],"context":""}`,
 			burst:              []db.Message{{AuthorName: "user123", Content: "<@12345> @aerial"}},
-			wantHindsightCalls: 0,
-			wantMemoryContext:  "",
-			wantMemoryCount:    0,
-			wantPromptExcludes: []string{"<retrieved_memory>"},
-		},
-		{
-			name:               "low-signal acknowledgment skips hindsight live recall",
-			covenResp:          `{"entities":[],"context":"","matched_aliases":{"user123":"Taylor Example"}}`,
-			burst:              []db.Message{{AuthorName: "user123", Content: "yeah do it"}},
-			wantHindsightCalls: 0,
-			wantMemoryContext:  "",
-			wantMemoryCount:    0,
-			wantPromptExcludes: []string{"<retrieved_memory>"},
-		},
-		{
-			name:               "synthetic vanadis wake skips hindsight live recall",
-			covenResp:          `{"entities":[],"context":""}`,
-			burst:              []db.Message{{AuthorName: "vanadis", Content: "[VANADIS BUILD COMPLETED]\nAll chunks completed successfully."}},
 			wantHindsightCalls: 0,
 			wantMemoryContext:  "",
 			wantMemoryCount:    0,

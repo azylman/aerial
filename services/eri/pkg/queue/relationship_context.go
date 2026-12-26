@@ -92,7 +92,7 @@ type aliasReplacement struct {
 
 var (
 	leadingDiscordMentionRe = regexp.MustCompile(`^<@!?(\d+)>[,:]?\s*`)
-	firstPersonPronounRe    = regexp.MustCompile(`(?i)\b(i|i['’](?:m|ve|d|ll)|me|my|mine|myself|we|we['’](?:re|ve|d|ll)|us|our|ours|ourselves)\b`)
+	firstPersonPronounRe    = regexp.MustCompile(`(?i)\b(i|im|ive|me|my|mine|myself|we|us|our|ours|ourselves)\b`)
 )
 
 const hindsightRecallFillerWordList = "a actually again agreed ahead all also an and are awesome " +
@@ -125,22 +125,36 @@ func isSyntheticHindsightWake(content string) bool {
 	return strings.HasPrefix(strings.ToUpper(strings.TrimSpace(content)), "[VANADIS ")
 }
 
-func isLowSignalRecallContent(content string) bool {
-	fields := strings.Fields(content)
-	if len(fields) == 0 {
-		return true
-	}
-	for _, raw := range fields {
-		cleaned := strings.TrimFunc(raw, func(r rune) bool {
-			return unicode.IsPunct(r) || unicode.IsSymbol(r)
-		})
-		if cleaned == "" {
+func isLowSignalRecallContent(content string, aliases []aliasReplacement, authorCanonical string) bool {
+	for i := 0; i < len(content); {
+		if canonical, end, ok := matchAliasAt(content, i, aliases); ok {
+			// Skip the speaker's own alias so self-named filler (e.g. "ty" or "will do") stays low-signal.
+			if authorCanonical == "" || !strings.EqualFold(canonical, authorCanonical) {
+				return false
+			}
+			i = end
 			continue
 		}
-		norm := strings.ToLower(strings.ReplaceAll(cleaned, "’", "'"))
+		r, size := utf8.DecodeRuneInString(content[i:])
+		if !isAliasWordRune(r) {
+			i += size
+			continue
+		}
+		j := i + size
+		for j < len(content) {
+			nr, nsize := utf8.DecodeRuneInString(content[j:])
+			if isAliasWordRune(nr) || nr == '\'' || nr == '’' {
+				j += nsize
+				continue
+			}
+			break
+		}
+		word := strings.TrimRight(content[i:j], "'’")
+		norm := strings.ToLower(strings.ReplaceAll(word, "’", "'"))
 		if _, isFiller := hindsightRecallFillerWords[norm]; !isFiller {
 			return false
 		}
+		i = j
 	}
 	return true
 }
@@ -355,7 +369,14 @@ func normalizeHindsightRecallQuery(burst []db.Message, matchedAliases map[string
 	lines := make([]string, 0, len(burst))
 	for _, m := range burst {
 		content := stripLeadingBotMentions(m.Content, botUserID, sortedBotNames)
-		if content == "" || isSyntheticHindsightWake(content) || isLowSignalRecallContent(content) {
+		if content == "" || isSyntheticHindsightWake(content) {
+			continue
+		}
+		author := strings.TrimSpace(m.AuthorName)
+		if author != "" {
+			author = strings.TrimSpace(rewriteAliases(author, aliases))
+		}
+		if isLowSignalRecallContent(content, aliases, author) {
 			continue
 		}
 		content = strings.TrimSpace(rewriteAliases(content, aliases))
@@ -363,14 +384,8 @@ func normalizeHindsightRecallQuery(burst []db.Message, matchedAliases map[string
 			continue
 		}
 		line := content
-		if hasFirstPersonPronoun(content) {
-			author := strings.TrimSpace(m.AuthorName)
-			if author != "" {
-				author = strings.TrimSpace(rewriteAliases(author, aliases))
-			}
-			if author != "" {
-				line = author + ": " + content
-			}
+		if hasFirstPersonPronoun(content) && author != "" {
+			line = author + ": " + content
 		}
 		if _, exists := seen[line]; exists {
 			continue
