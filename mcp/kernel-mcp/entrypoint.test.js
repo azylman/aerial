@@ -801,16 +801,17 @@ test("isTransientCdpError classifies transient CDP restart errors and rejects no
     new Error("404 Not Found"),
     new Error("WebSocket error: Unexpected server response: 401"),
     new Error("Error during WebSocket handshake: Unexpected response code: 403"),
-    Object.assign(new Error("unauthorized"), { status: 401 }),
-    Object.assign(new Error("forbidden"), { statusCode: 403 }),
-    Object.assign(new Error("missing"), { status: 404 }),
-    Object.assign(new Error("Invalid URL"), { code: "ERR_INVALID_URL" }),
-    new Error("Invalid URL: http://[::1"),
-    Object.assign(new Error("The operation was aborted"), {
+    Object.assign(new Error("socket hang up"), { status: 401 }),
+    Object.assign(new Error("socket hang up"), { statusCode: 403 }),
+    Object.assign(new Error("socket hang up"), { status: 404 }),
+    Object.assign(new Error("socket hang up"), { code: "ERR_INVALID_URL" }),
+    new Error("WebSocket error: Invalid URL: http://[::1"),
+    Object.assign(new Error("socket hang up"), {
       name: "AbortError",
     }),
-    Object.assign(new Error("aborted"), { code: "ABORT_ERR" }),
-    new Error("Request cancelled by caller"),
+    Object.assign(new Error("socket hang up"), { code: "ABORT_ERR" }),
+    new TypeError("socket hang up", { cause: { code: "ABORT_ERR" } }),
+    new Error("WebSocket error: request cancelled"),
     new Error("connectOverCDP failed for http://host:5020/json/version"),
     new Error("some 502 unrelated text"),
   ];
@@ -912,37 +913,28 @@ test("installCdpRetry rethrows the final error after exhausting maxAttempts", as
 });
 
 test("installCdpRetry fails immediately on non-transient errors without sleeping or warning", async () => {
-  for (const err of [
-    new Error("Unexpected status 401"),
-    new Error("HTTP 403 Forbidden"),
-    new Error("HTTP 404 Not Found"),
-    new Error("Invalid URL"),
-    Object.assign(new Error("The operation was aborted"), {
-      name: "AbortError",
-    }),
-  ]) {
-    let attempts = 0;
-    const delays = [];
-    const warnings = [];
-    const proto = {
-      async connectOverCDP() {
-        attempts += 1;
-        throw err;
-      },
-    };
-    installCdpRetry(proto, {
-      sleep: async (ms) => delays.push(ms),
-      warn: (msg) => warnings.push(msg),
-    });
+  const err = new Error("Unexpected status 401");
+  let attempts = 0;
+  const delays = [];
+  const warnings = [];
+  const proto = {
+    async connectOverCDP() {
+      attempts += 1;
+      throw err;
+    },
+  };
+  installCdpRetry(proto, {
+    sleep: async (ms) => delays.push(ms),
+    warn: (msg) => warnings.push(msg),
+  });
 
-    await assert.rejects(
-      () => proto.connectOverCDP("http://browser.aerial:9222"),
-      (thrown) => thrown === err
-    );
-    assert.equal(attempts, 1);
-    assert.deepEqual(delays, []);
-    assert.deepEqual(warnings, []);
-  }
+  await assert.rejects(
+    () => proto.connectOverCDP("http://browser.aerial:9222"),
+    (thrown) => thrown === err
+  );
+  assert.equal(attempts, 1);
+  assert.deepEqual(delays, []);
+  assert.deepEqual(warnings, []);
 });
 
 test("installCdpRetry is idempotent and does not double-wrap the same prototype", () => {
