@@ -53,7 +53,7 @@ jobs:
           MIRRORS=(
             "docker.io/infisical/infisical|mirror-infisical|v0.167.29"
             "docker.io/persesdev/perses|mirror-perses|v0.55.2"
-            "docker.io/onkernel/chromium-headful|mirror-chromium-headful|18b59bc"
+            "docker.io/onkernel/chromium-headful|mirror-chromium-headful|97a35fa"
           )
 
           for entry in "${MIRRORS[@]}"; do
