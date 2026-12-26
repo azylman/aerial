@@ -5,6 +5,7 @@ go_library(
     name = "alerts",
     srcs = [
         "alerts.go",
+        "hindsight.go",
         "triggers.go",
     ],
     importpath = "github.com/azylman/aerial/services/synapse/internal/alerts",
@@ -19,7 +20,10 @@ go_library(
 
 go_test(
     name = "alerts_test",
-    srcs = ["alerts_test.go"],
+    srcs = [
+        "alerts_test.go",
+        "hindsight_test.go",
+    ],
     embed = [":alerts"],
     deps = [
         "//pkg/pubsub",

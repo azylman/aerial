@@ -314,6 +314,8 @@ func (s *RouterServer) Routes() http.Handler {
 	mux.Handle("POST /webhooks/flux", tracedIngress(s.handleFluxWebhook))
 	mux.Handle("POST /api/webhooks/events", tracedIngress(s.handleEventsWebhook))
 	mux.Handle("POST /webhooks/events", tracedIngress(s.handleEventsWebhook))
+	mux.Handle("POST /api/webhooks/hindsight", tracedIngress(s.handleHindsightWebhook))
+	mux.Handle("POST /webhooks/hindsight", tracedIngress(s.handleHindsightWebhook))
 	mux.Handle("POST /api/v2/alerts", tracedIngress(s.handleAlertsWebhook))
 	coverageFlush := httpkit.HandleCoverageFlush("synapse")
 	mux.HandleFunc("POST /debug/coverage/flush", coverageFlush)
