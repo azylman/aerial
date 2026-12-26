@@ -507,6 +507,7 @@ aerial_oci_image(
     },
     exposed_ports = ["8080/tcp"],
     tars = [":kernel_mcp_entrypoint_layer"],
+    user = "1000:1000",
     workdir = "/app",
 )
 

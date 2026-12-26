@@ -2557,7 +2557,10 @@ spec:
             - mountPath: /local/config.yaml
               name: config
               subPath: kernel-mcp.yaml
-      securityContext: {}
+      securityContext:
+        runAsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
       volumes:
         - configMap:
             defaultMode: 420
