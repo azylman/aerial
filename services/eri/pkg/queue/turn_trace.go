@@ -40,6 +40,7 @@ const (
 	spanPromptScopeInstr          = "prompt.scope_instructions"
 	spanPromptAmbientContext      = "prompt.ambient_context"
 	spanPromptRelationshipContext = "prompt.relationship_context"
+	spanPromptMentalModels        = "prompt.mental_models"
 	spanPromptAlignmentContext    = "prompt.alignment_context"
 	spanPromptRecentDispatches    = "prompt.recent_dispatches"
 
@@ -68,6 +69,8 @@ const (
 	attrPromptDispatchCount        = attribute.Key("aerial.prompt.dispatch_count")
 	attrPromptRelationshipEntities = attribute.Key("aerial.prompt.relationship_entities")
 	attrPromptRelationshipChars    = attribute.Key("aerial.prompt.relationship_chars")
+	attrPromptMentalModelsCount    = attribute.Key("aerial.prompt.mental_models_count")
+	attrPromptMentalModelsChars    = attribute.Key("aerial.prompt.mental_models_chars")
 	attrPromptAlignmentRepairs     = attribute.Key("aerial.prompt.alignment_repairs")
 	attrPromptAlignmentChars       = attribute.Key("aerial.prompt.alignment_chars")
 )

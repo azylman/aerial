@@ -103,6 +103,7 @@ type ChannelPolicy struct {
 	NoProgressCards      bool                  `yaml:"no_progress_cards,omitempty"      json:"no_progress_cards,omitempty"`
 	Hooks                ChannelHooksConfig    `yaml:"hooks,omitempty"                  json:"hooks,omitempty"`
 	AmbientContext       *AmbientContextConfig `yaml:"ambient_context,omitempty"        json:"ambient_context,omitempty"`
+	MentalModels         *[]string             `yaml:"mental_models,omitempty"          json:"mental_models,omitempty"`
 }
 
 // GetEffort returns the normalized effort tier for this channel policy ("low", "medium", or "high"), defaulting to "high".
@@ -816,6 +817,15 @@ func cloneStringSlice(src []string) []string {
 	return dst
 }
 
+func cloneStringSlicePtr(src *[]string) *[]string {
+	if src == nil {
+		return nil
+	}
+	dst := make([]string, len(*src))
+	copy(dst, *src)
+	return &dst
+}
+
 func cloneRawMessageMap(src map[string]json.RawMessage) map[string]json.RawMessage {
 	if src == nil {
 		return nil
@@ -837,6 +847,7 @@ func cloneChannelPolicy(p ChannelPolicy) ChannelPolicy {
 	if p.AmbientContext != nil {
 		cp.AmbientContext = cloneAmbientContextConfig(p.AmbientContext)
 	}
+	cp.MentalModels = cloneStringSlicePtr(p.MentalModels)
 	return cp
 }
 
@@ -850,6 +861,9 @@ func cloneConfigData(src *ConfigData) *ConfigData {
 		URL:                   src.Hindsight.URL,
 		LiveRecall:            src.Hindsight.LiveRecall,
 		ThoughtsEnabled:       src.Hindsight.ThoughtsEnabled,
+		MentalModelsEnabled:   src.Hindsight.MentalModelsEnabled,
+		MentalModelsMaxTokens: src.Hindsight.MentalModelsMaxTokens,
+		DefaultMentalModels:   cloneStringSlice(src.Hindsight.DefaultMentalModels),
 		BankID:                src.Hindsight.BankID,
 		EngineeringBankID:     src.Hindsight.EngineeringBankID,
 		EngineeringChannelIDs: cloneStringSlice(src.Hindsight.EngineeringChannelIDs),
@@ -931,10 +945,11 @@ func DefaultConfigData() *ConfigData {
 		MuseBin:            "muse",
 		NATSURL:            "",
 		Hindsight: HindsightConfig{
-			TimeoutSeconds: DefaultHindsightTimeoutSeconds,
-			RecallTypes:    []string{defaultHindsightRecallType},
-			MaxTokens:      DefaultHindsightMaxTokens,
-			Budget:         DefaultHindsightBudget,
+			TimeoutSeconds:        DefaultHindsightTimeoutSeconds,
+			RecallTypes:           []string{defaultHindsightRecallType},
+			MaxTokens:             DefaultHindsightMaxTokens,
+			MentalModelsMaxTokens: DefaultHindsightMentalModelsMaxTokens,
+			Budget:                DefaultHindsightBudget,
 		},
 	}
 }

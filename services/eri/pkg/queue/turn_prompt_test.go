@@ -259,6 +259,141 @@ func TestBuildTurnPrompt_HindsightThoughtsDeclaration(t *testing.T) {
 	}
 }
 
+func TestBuildTurnPrompt_MentalModelsColdWarmAndFailClosed(t *testing.T) {
+	t.Parallel()
+
+	t.Run("cold start injects mental models in order", func(t *testing.T) {
+		t.Parallel()
+		var hsCalls atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/entities/match":
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(`{"entities":[{"id":"1"}],"context":"Sam (friend)","memory_context":"- fact","memory_count":1}`))
+			case "/alignment/active":
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(`{"agent":"aerial","synthesis":"Stay sharp","open_repairs":[]}`))
+			case "/v1/default/banks/bank-1/mental-models/m1":
+				hsCalls.Add(1)
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(`{"id":"m1","name":"Core","content":"durable state"}`))
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		t.Cleanup(srv.Close)
+
+		models := []string{"m1"}
+		appCfg := config.NewFromData(&config.ConfigData{
+			CovenURL: srv.URL,
+			Hindsight: config.HindsightConfig{
+				URL:                 srv.URL,
+				BankID:              "bank-1",
+				MentalModelsEnabled: true,
+			},
+		})
+		pool := New(appCfg, WorkerPoolConfig{
+			Store:         testStore(t),
+			EriHTTPClient: srv.Client(),
+			AmbientResolver: func(ctx context.Context, cfg *config.AmbientContextConfig) (string, error) {
+				return "ambient line", nil
+			},
+		})
+		te := &turnExecution{
+			pool:             pool,
+			effectiveName:    "general",
+			threadID:         "t-mm-order",
+			currentSessionID: "sess-mm-1",
+			isCold:           true,
+			policy: config.ChannelPolicy{
+				MentalModels:   &models,
+				AmbientContext: &config.AmbientContextConfig{},
+			},
+			burst: []db.Message{{ID: "m1", ThreadID: "t-mm-order", Content: "ping", CreatedAt: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}},
+		}
+		require.NoError(t, te.buildTurnPrompt(context.Background()))
+		assert.Equal(t, int32(1), hsCalls.Load())
+		ordered := []string{"<ambient_context>", "<ALIGNMENT_CONTEXT>", "<MENTAL_MODELS>", "### Core (`m1`)\ndurable state", "</MENTAL_MODELS>", "<retrieved_memory>", "<RELATIONSHIP_CONTEXT>"}
+		last := -1
+		for _, sub := range ordered {
+			idx := strings.Index(te.turnPrompt, sub)
+			require.NotEqual(t, -1, idx, "missing %q in prompt:\n%s", sub, te.turnPrompt)
+			assert.Greater(t, idx, last, "%q out of order in prompt:\n%s", sub, te.turnPrompt)
+			last = idx
+		}
+	})
+
+	t.Run("warm turn skips mental model fetch", func(t *testing.T) {
+		t.Parallel()
+		var hsCalls atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hsCalls.Add(1)
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		t.Cleanup(srv.Close)
+
+		models := []string{"m1"}
+		appCfg := config.NewFromData(&config.ConfigData{
+			Hindsight: config.HindsightConfig{
+				URL:                 srv.URL,
+				BankID:              "bank-1",
+				MentalModelsEnabled: true,
+			},
+		})
+		pool := New(appCfg, WorkerPoolConfig{
+			Store:         testStore(t),
+			EriHTTPClient: srv.Client(),
+		})
+		te := &turnExecution{
+			pool:             pool,
+			effectiveName:    "general",
+			threadID:         "t-mm-warm",
+			currentSessionID: "sess-mm-2",
+			isCold:           false,
+			policy:           config.ChannelPolicy{MentalModels: &models},
+			burst:            []db.Message{{ID: "m1", ThreadID: "t-mm-warm", Content: "ping", CreatedAt: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}},
+		}
+		require.NoError(t, te.buildTurnPrompt(context.Background()))
+		assert.Zero(t, hsCalls.Load())
+		assert.NotContains(t, te.turnPrompt, "<MENTAL_MODELS>")
+	})
+
+	t.Run("cold start fails closed when mental model fetch errors", func(t *testing.T) {
+		t.Parallel()
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte("boom"))
+		}))
+		t.Cleanup(srv.Close)
+
+		models := []string{"m1"}
+		appCfg := config.NewFromData(&config.ConfigData{
+			Hindsight: config.HindsightConfig{
+				URL:                 srv.URL,
+				BankID:              "bank-1",
+				MentalModelsEnabled: true,
+			},
+		})
+		pool := New(appCfg, WorkerPoolConfig{
+			Store:         testStore(t),
+			EriHTTPClient: srv.Client(),
+		})
+		te := &turnExecution{
+			pool:             pool,
+			effectiveName:    "general",
+			threadID:         "t-mm-fail",
+			currentSessionID: "sess-mm-3",
+			isCold:           true,
+			policy:           config.ChannelPolicy{MentalModels: &models},
+			burst:            []db.Message{{ID: "m1", ThreadID: "t-mm-fail", Content: "ping", CreatedAt: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}},
+		}
+		err := te.buildTurnPrompt(context.Background())
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "status 500")
+		assert.Empty(t, te.turnPrompt)
+	})
+}
+
 func TestPrepareDispatchTurn_HindsightThoughtsDeclaration(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

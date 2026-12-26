@@ -290,6 +290,11 @@ func ResolveChannelPolicy(channels map[string]ChannelPolicy, channelID, channelN
 	} else if def.AmbientContext != nil {
 		res.AmbientContext = cloneAmbientContextConfig(def.AmbientContext)
 	}
+	if res.MentalModels == nil {
+		res.MentalModels = cloneStringSlicePtr(def.MentalModels)
+	} else {
+		res.MentalModels = cloneStringSlicePtr(res.MentalModels)
+	}
 	return res
 }
 

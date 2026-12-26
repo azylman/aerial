@@ -808,3 +808,110 @@ func TestCredentialSourcesValidate(t *testing.T) {
 		})
 	}
 }
+
+func TestHindsightMentalModelsConfig(t *testing.T) {
+	t.Parallel()
+
+	rawYAML := `
+hindsight:
+  mental_models_enabled: true
+  mental_models_max_tokens: 0
+  default_mental_models: ["  model-a  ", "", "model-b", "MODEL-A"]
+channels:
+  default:
+    mode: "threads"
+    mental_models: ["default-m1", "default-m2"]
+  omitted:
+    mode: "threads"
+  empty_override:
+    mode: "threads"
+    mental_models: []
+  custom_override:
+    mode: "threads"
+    mental_models: [" custom-1 ", "custom-2", "CUSTOM-1", ""]
+`
+	p := writeTempYAML(t, rawYAML)
+	cfg, err := LoadConfigFromLookup(mapLookup(nil), p)
+	require.NoError(t, err)
+
+	hs := cfg.Current().Hindsight
+	assert.True(t, hs.MentalModelsEnabled)
+	assert.Equal(t, DefaultHindsightMentalModelsMaxTokens, hs.MentalModelsMaxTokens)
+	assert.Equal(t, []string{"model-a", "model-b"}, hs.DefaultMentalModels)
+
+	def := DefaultConfigData().Hindsight
+	assert.False(t, def.MentalModelsEnabled)
+
+	// Deep clone preserves nil vs non-nil empty slice and isolates backing arrays.
+	clonedCfg := cloneConfigData(cfg.Current())
+	clonedCfg.Hindsight.DefaultMentalModels[0] = "mutated"
+	assert.Equal(t, "model-a", cfg.Current().Hindsight.DefaultMentalModels[0])
+
+	emptySlice := []string{}
+	assert.Nil(t, cloneChannelPolicy(ChannelPolicy{MentalModels: nil}).MentalModels)
+	clonedEmpty := cloneChannelPolicy(ChannelPolicy{MentalModels: &emptySlice})
+	require.NotNil(t, clonedEmpty.MentalModels)
+	assert.Empty(t, *clonedEmpty.MentalModels)
+
+	srcList := []string{"orig"}
+	clonedPolicy := cloneChannelPolicy(ChannelPolicy{MentalModels: &srcList})
+	(*clonedPolicy.MentalModels)[0] = "mutated"
+	assert.Equal(t, "orig", srcList[0])
+
+	// ResolveChannelPolicy inherits default when nil, preserves explicit empty [], and deep-clones.
+	channels := cfg.Current().Channels
+	omitted := ResolveChannelPolicy(channels, "", "omitted")
+	require.NotNil(t, omitted.MentalModels)
+	assert.Equal(t, []string{"default-m1", "default-m2"}, *omitted.MentalModels)
+	(*omitted.MentalModels)[0] = "mutated-default"
+	assert.Equal(t, "default-m1", (*channels["default"].MentalModels)[0])
+
+	emptyPol := ResolveChannelPolicy(channels, "", "empty_override")
+	require.NotNil(t, emptyPol.MentalModels)
+	assert.Empty(t, *emptyPol.MentalModels)
+
+	customPol := ResolveChannelPolicy(channels, "", "custom_override")
+	require.NotNil(t, customPol.MentalModels)
+	(*customPol.MentalModels)[0] = "mutated-custom"
+	assert.Equal(t, " custom-1 ", (*channels["custom_override"].MentalModels)[0])
+
+	// ResolveMentalModels table-driven check.
+	overrideList := []string{"  one  ", "", "two", "ONE"}
+	emptyOverride := []string{}
+	tests := []struct {
+		name      string
+		hsCfg     HindsightConfig
+		policy    ChannelPolicy
+		want      []string
+		wantMaxTk int
+	}{
+		{
+			name:      "nil policy inherits normalized default",
+			hsCfg:     HindsightConfig{DefaultMentalModels: []string{" a ", "b", "A"}, MentalModelsMaxTokens: -1},
+			policy:    ChannelPolicy{MentalModels: nil},
+			want:      []string{"a", "b"},
+			wantMaxTk: DefaultHindsightMentalModelsMaxTokens,
+		},
+		{
+			name:      "explicit empty overrides default with zero models",
+			hsCfg:     HindsightConfig{DefaultMentalModels: []string{"a", "b"}, MentalModelsMaxTokens: 1500},
+			policy:    ChannelPolicy{MentalModels: &emptyOverride},
+			want:      nil,
+			wantMaxTk: 1500,
+		},
+		{
+			name:      "explicit list overrides default preserving order and deduplicating",
+			hsCfg:     HindsightConfig{DefaultMentalModels: []string{"a", "b"}, MentalModelsMaxTokens: 2048},
+			policy:    ChannelPolicy{MentalModels: &overrideList},
+			want:      []string{"one", "two"},
+			wantMaxTk: 2048,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, tc.hsCfg.ResolveMentalModels(tc.policy))
+			assert.Equal(t, tc.wantMaxTk, tc.hsCfg.GetMentalModelsMaxTokens())
+		})
+	}
+}

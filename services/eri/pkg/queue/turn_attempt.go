@@ -602,7 +602,7 @@ func (te *turnExecution) runOneLease(cfg attemptConfig, in AttemptInput) attempt
 	te.steeringClosed = false
 	te.steerMu.Unlock()
 
-	poolErr, leaseErr := te.acquireTurnLease()
+	poolErr, leaseErr := te.acquireTurnLease(true)
 	if poolErr != nil {
 		return attemptRun{leaseErr: poolErr, poolMissing: true}
 	}

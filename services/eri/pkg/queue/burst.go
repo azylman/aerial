@@ -359,6 +359,7 @@ type TurnPromptInput struct {
 	InjectedHookContext    string
 	RelationshipContext    string
 	MemoryContext          string
+	MentalModelsContext    string
 	AlignmentContext       string
 	AmbientContext         string
 	Timezone               string
@@ -424,22 +425,20 @@ func AssembleTurnPrompt(input TurnPromptInput) string {
 		}
 		basePrompt = prependPromptLayer(basePrompt, inst)
 	}
-	if strings.TrimSpace(input.InjectedHookContext) != "" {
-		basePrompt = prependPromptLayer(basePrompt, wrapPromptTag(input.InjectedHookContext, "<COORDINATION_CONTEXT>", "</COORDINATION_CONTEXT>"))
-	}
-	if strings.TrimSpace(input.RelationshipContext) != "" {
-		basePrompt = prependPromptLayer(basePrompt, wrapPromptTag(input.RelationshipContext, "<RELATIONSHIP_CONTEXT>", "</RELATIONSHIP_CONTEXT>"))
-	}
-	if strings.TrimSpace(input.MemoryContext) != "" {
-		basePrompt = prependPromptLayer(basePrompt, wrapPromptTag(input.MemoryContext, "<retrieved_memory>", "</retrieved_memory>"))
-	}
-	if strings.TrimSpace(input.AlignmentContext) != "" {
-		basePrompt = prependPromptLayer(basePrompt, wrapPromptTag(input.AlignmentContext, "<ALIGNMENT_CONTEXT>", "</ALIGNMENT_CONTEXT>"))
-	}
-	if strings.TrimSpace(input.AmbientContext) != "" {
-		basePrompt = prependPromptLayer(basePrompt, wrapPromptTag(input.AmbientContext, "<ambient_context>", "</ambient_context>"))
-	}
+	basePrompt = prependTaggedLayer(basePrompt, input.InjectedHookContext, "<COORDINATION_CONTEXT>", "</COORDINATION_CONTEXT>")
+	basePrompt = prependTaggedLayer(basePrompt, input.RelationshipContext, "<RELATIONSHIP_CONTEXT>", "</RELATIONSHIP_CONTEXT>")
+	basePrompt = prependTaggedLayer(basePrompt, input.MemoryContext, "<retrieved_memory>", "</retrieved_memory>")
+	basePrompt = prependTaggedLayer(basePrompt, input.MentalModelsContext, "<MENTAL_MODELS>", "</MENTAL_MODELS>")
+	basePrompt = prependTaggedLayer(basePrompt, input.AlignmentContext, "<ALIGNMENT_CONTEXT>", "</ALIGNMENT_CONTEXT>")
+	basePrompt = prependTaggedLayer(basePrompt, input.AmbientContext, "<ambient_context>", "</ambient_context>")
 	return strings.TrimSpace(basePrompt)
+}
+
+func prependTaggedLayer(base, content, openTag, closeTag string) string {
+	if strings.TrimSpace(content) == "" {
+		return base
+	}
+	return prependPromptLayer(base, wrapPromptTag(content, openTag, closeTag))
 }
 
 // isDiscordMessage returns true if the message originated from Discord rather than HTTP (/prompt).
