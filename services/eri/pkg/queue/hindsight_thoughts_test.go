@@ -702,3 +702,65 @@ func TestResolveHindsightThoughtsConfig_AndDefaults(t *testing.T) {
 	assert.Equal(t, "hello default", reqs[0].Body.Messages[0].Content)
 	assert.True(t, reqs[1].Body.TurnEnd)
 }
+
+func TestHandleThoughtEvent_SkipDrainAndDrainOnly(t *testing.T) {
+	t.Parallel()
+	hs := newFakeHindsightServer(t)
+	hs.setResponseQueue(
+		`{"thoughts":[{"seq":1,"number":11,"text":"Buffered until PreInvocation"}],"checking":false}`,
+		`{"thoughts":[],"checking":false}`,
+	)
+
+	appCfg := config.NewFromData(&config.ConfigData{
+		Hindsight: config.HindsightConfig{
+			URL:             hs.srv.URL,
+			ThoughtsEnabled: true,
+			BankID:          "aerial-default",
+		},
+	})
+	pool := New(appCfg, WorkerPoolConfig{EriHTTPClient: hs.srv.Client()})
+	defer pool.Stop()
+	mux := http.NewServeMux()
+	RegisterThoughtHandler(mux, pool)
+
+	te := &turnExecution{pool: pool, activeTurnDaemon: "daemon-agy", threadID: "th-agy", turnID: "t-agy"}
+	release, ok := pool.turns.Begin(context.Background(), "t-agy", te)
+	require.True(t, ok)
+	defer release()
+
+	ts := te.startThoughtSession(context.Background(), 1, "initial prompt")
+	require.NotNil(t, ts)
+	defer ts.Close(context.Background())
+
+	// Wait until the initial prompt response has buffered thought #11.
+	require.Eventually(t, func() bool {
+		ts.mu.Lock()
+		defer ts.mu.Unlock()
+		return len(ts.buffered) == 1
+	}, time.Second, 5*time.Millisecond)
+
+	// 1. skip_drain=true enqueues the tool event without draining the buffered thought.
+	recSkip := httptest.NewRecorder()
+	reqSkip := httptest.NewRequest(http.MethodPost, ThoughtEventPath, strings.NewReader(`{"daemon_id":"daemon-agy","tool_name":"read_file","tool_input":"a.go","tool_output":"ok","skip_drain":true}`))
+	reqSkip.RemoteAddr = "127.0.0.1:1234"
+	mux.ServeHTTP(recSkip, reqSkip)
+	assert.Equal(t, http.StatusOK, recSkip.Code)
+	assert.JSONEq(t, `{"thoughts":[]}`, recSkip.Body.String())
+
+	// Confirm the tool event was forwarded to Hindsight while thought #11 stayed buffered.
+	require.Eventually(t, func() bool {
+		return len(hs.requests()) >= 2
+	}, time.Second, 5*time.Millisecond)
+
+	// 2. drain_only=true drains the buffered thought without enqueuing another tool event.
+	beforeReqs := len(hs.requests())
+	recDrain := httptest.NewRecorder()
+	reqDrain := httptest.NewRequest(http.MethodPost, ThoughtEventPath, strings.NewReader(`{"daemon_id":"daemon-agy","tool_name":"ignored_tool","drain_only":true}`))
+	reqDrain.RemoteAddr = "127.0.0.1:1234"
+	mux.ServeHTTP(recDrain, reqDrain)
+	assert.Equal(t, http.StatusOK, recDrain.Code)
+	var got ThoughtEventResponse
+	require.NoError(t, json.Unmarshal(recDrain.Body.Bytes(), &got))
+	assert.Equal(t, []string{"Hindsight thought #11: Buffered until PreInvocation"}, got.Thoughts)
+	assert.Len(t, hs.requests(), beforeReqs)
+}
