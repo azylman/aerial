@@ -753,7 +753,6 @@ func TestHandleThoughtEvent_SkipDrainAndDrainOnly(t *testing.T) {
 	}, time.Second, 5*time.Millisecond)
 
 	// 2. drain_only=true drains the buffered thought without enqueuing another tool event.
-	beforeReqs := len(hs.requests())
 	recDrain := httptest.NewRecorder()
 	reqDrain := httptest.NewRequest(http.MethodPost, ThoughtEventPath, strings.NewReader(`{"daemon_id":"daemon-agy","tool_name":"ignored_tool","drain_only":true}`))
 	reqDrain.RemoteAddr = "127.0.0.1:1234"
@@ -762,5 +761,18 @@ func TestHandleThoughtEvent_SkipDrainAndDrainOnly(t *testing.T) {
 	var got ThoughtEventResponse
 	require.NoError(t, json.Unmarshal(recDrain.Body.Bytes(), &got))
 	assert.Equal(t, []string{"Hindsight thought #11: Buffered until PreInvocation"}, got.Thoughts)
-	assert.Len(t, hs.requests(), beforeReqs)
+
+	// Flush the async worker queue before checking captured requests so a dropped
+	// drain_only guard cannot race past the assertion; the deferred Close is idempotent.
+	ts.Close(context.Background())
+
+	var toolNames []string
+	for _, r := range hs.requests() {
+		for _, m := range r.Body.Messages {
+			for _, tc := range m.ToolCalls {
+				toolNames = append(toolNames, tc.Function.Name)
+			}
+		}
+	}
+	assert.Equal(t, []string{"read_file"}, toolNames)
 }
