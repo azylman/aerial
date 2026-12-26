@@ -90,6 +90,15 @@ func TestWatchEvent(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "hindsight valid",
+			args: WatchEventArgs{ChannelID: ch, Source: "hindsight", Target: "aerial:active-projects", EventType: "mental_model.refreshed", Prompt: "ok"},
+		},
+		{
+			name:    "hindsight invalid event type",
+			args:    WatchEventArgs{ChannelID: ch, Source: "hindsight", Target: "aerial", EventType: "bogus", Prompt: "ok"},
+			wantErr: true,
+		},
+		{
 			name:    "invalid spec",
 			args:    WatchEventArgs{ChannelID: ch, Source: "unknown", Target: "aerial", EventType: "sync_success", Prompt: "ok"},
 			wantErr: true,
