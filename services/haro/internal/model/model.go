@@ -54,6 +54,7 @@ const (
 	SourceSMS          = "sms"
 	SourceBsky         = "bsky"
 	SourceX            = "x"
+	SourceHindsight    = "hindsight"
 )
 
 // Shared field keys for tool responses and HTTP error bodies.
@@ -664,6 +665,22 @@ func FormatEventTriggerPrompt(contextHeader, prompt string) string {
 	return header + "\n\n" + body
 }
 
+// validateHindsight validates hindsight webhook event types. Targets are a
+// bank ID, '*', or '<bank_id>:<mental_model_id>'.
+//
+// Sender requirements: no Hindsight sender is wired by this change; it is
+// delivered by a separate synapse receiver in the same build series. Any
+// sender must publish with source "hindsight", event_type set to the Hindsight
+// event name, and targets [bank_id, "*"] plus "<bank_id>:<mental_model_id>"
+// for mental_model.refreshed, since watches match targets exactly.
+func validateHindsight(target, eventType, normEventType string) (string, error) {
+	switch normEventType {
+	case "retain.completed", "consolidation.completed", "mental_model.refreshed", "memory_defense.triggered":
+		return target, nil
+	}
+	return "", oops.In(errDomain).Errorf("invalid event_type %q for hindsight: expected 'retain.completed', 'consolidation.completed', 'mental_model.refreshed', or 'memory_defense.triggered'", eventType)
+}
+
 // ValidateEventWatchSpec validates and normalizes event trigger parameters.
 func ValidateEventWatchSpec(source, target, eventType string, extraSources ...string) (normSource, normTarget, normEventType string, err error) {
 	normSource = strings.ToLower(strings.TrimSpace(source))
@@ -685,6 +702,8 @@ func ValidateEventWatchSpec(source, target, eventType string, extraSources ...st
 		normTarget, err = validateGithub(normTarget, eventType, normEventType)
 	case SourceSMS:
 		normTarget, err = validateSMS(normTarget, eventType, normEventType)
+	case SourceHindsight:
+		normTarget, err = validateHindsight(normTarget, eventType, normEventType)
 	case SourceBsky, SourceX:
 		if normEventType == "" {
 			return "", "", "", oops.In(errDomain).Errorf("event_type cannot be empty for source %q", normSource)
@@ -698,7 +717,7 @@ func ValidateEventWatchSpec(source, target, eventType string, extraSources ...st
 			}
 		}
 		if !allowedExtra {
-			return "", "", "", oops.In(errDomain).Errorf("invalid source %q: expected 'vanadis_build', 'vanadis_chunk', 'flux', 'github', 'sms', 'bsky', or 'x'", source)
+			return "", "", "", oops.In(errDomain).Errorf("invalid source %q: expected 'vanadis_build', 'vanadis_chunk', 'flux', 'github', 'sms', 'bsky', 'x', or 'hindsight'", source)
 		}
 		if normEventType == "" {
 			return "", "", "", oops.In(errDomain).Errorf("event_type cannot be empty for source %q", normSource)

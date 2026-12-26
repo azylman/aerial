@@ -191,6 +191,11 @@ func TestPureHelpers_ValidateEventWatchSpec(t *testing.T) {
 	}{
 		// empty target
 		{"empty target", "vanadis_build", "", "completed", nil, "", "", "", true},
+		{"hindsight retain bank", "hindsight", "aerial", "retain.completed", nil, "hindsight", "aerial", "retain.completed", false},
+		{"hindsight wildcard", "HINDSIGHT", "*", "Memory_Defense.Triggered", nil, "hindsight", "*", "memory_defense.triggered", false},
+		{"hindsight mental model", "hindsight", "aerial:active-projects", "mental_model.refreshed", nil, "hindsight", "aerial:active-projects", "mental_model.refreshed", false},
+		{"hindsight consolidation", "hindsight", "aerial", "consolidation.completed", nil, "hindsight", "aerial", "consolidation.completed", false},
+		{"hindsight invalid event", "hindsight", "aerial", "retain_completed", nil, "", "", "", true},
 		// vanadis_build
 		{"vanadis_build completed", "vanadis_build", "build-123-abc", "completed", nil, "vanadis_build", "build-123-abc", "completed", false},
 		{"vanadis_build failed", "VANADIS_BUILD", "build-456", "FAILED", nil, "vanadis_build", "build-456", "failed", false},
