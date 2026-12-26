@@ -49,12 +49,28 @@ const MAX_DOM_SENSITIVE_INPUTS = 16;
 const DEFAULT_DOM_SCAN_TIMEOUT_MS = 2000;
 const SENSITIVE_PROBE_TIMEOUT_MS = 1500;
 const TIMED_OUT = Symbol("timed_out");
+const CDP_RETRY_MAX_ATTEMPTS = 4;
+const CDP_RETRY_BASE_DELAY_MS = 500;
+const CDP_RETRY_MAX_DELAY_MS = 4000;
+const TRANSIENT_CDP_ERROR_CODES = new Set([
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ETIMEDOUT",
+]);
+const NON_TRANSIENT_CDP_ERROR_CODES = new Set(["ERR_INVALID_URL", "ABORT_ERR"]);
+const NON_TRANSIENT_CDP_STATUSES = new Set([400, 401, 403, 404]);
+const TRANSIENT_CDP_STATUSES = new Set([502, 503]);
+const NON_TRANSIENT_CDP_HTTP_RE =
+  /\b(?:http|status(?:\s+code)?|response(?:\s+code)?|unexpected\s+(?:status|server\s+response))[:\s]*(?:400|401|403|404)\b|\b(?:400\s+bad\s+request|401\s+unauthorized|403\s+forbidden|404\s+not\s+found)\b/i;
+const TRANSIENT_CDP_MESSAGE_RE =
+  /(?:^\s*(?:502|503)\s*$|\b(?:http|status(?:\s+code)?|response(?:\s+code)?|unexpected\s+(?:status|server\s+response))[:\s]*(?:502|503)\b|\b(?:bad\s+gateway|service\s+unavailable)\b|\b(?:ECONNREFUSED|ECONNRESET|ETIMEDOUT)\b|socket hang up|\bwebsocket\b.*(?:handshake|error|was closed before the connection was established|is not open|connection (?:failed|closed))|\btarget page,\s*context or browser has been closed\b|\bbrowser has been closed\b)/i;
 
 // Shared across all MCP sessions in the process because kernel-mcp connects
 // to one shared browser context (--shared-browser-context).
 const sharedSecrets = new Set();
 const wrappedContexts = new WeakSet();
 const contextSensitiveTargets = new WeakMap();
+const wrappedBrowserTypes = new WeakSet();
 
 function stripInlineComment(raw) {
   let quote = null;
@@ -917,6 +933,120 @@ function hardenTools(tools, options = {}) {
   return list;
 }
 
+function isTransientCdpError(err) {
+  if (!err) {
+    return false;
+  }
+  const message =
+    typeof err === "string"
+      ? err
+      : typeof err.message === "string"
+        ? err.message
+        : "";
+  const cause = err && typeof err === "object" ? err.cause : null;
+  const code =
+    err && typeof err === "object" && typeof err.code === "string"
+      ? err.code.toUpperCase()
+      : "";
+  const causeCode =
+    cause && typeof cause === "object" && typeof cause.code === "string"
+      ? cause.code.toUpperCase()
+      : "";
+  const status =
+    err && typeof err === "object"
+      ? Number.isInteger(err.status)
+        ? err.status
+        : Number.isInteger(err.statusCode)
+          ? err.statusCode
+          : null
+      : null;
+
+  if (
+    (err && typeof err === "object" && err.name === "AbortError") ||
+    NON_TRANSIENT_CDP_ERROR_CODES.has(code) ||
+    NON_TRANSIENT_CDP_ERROR_CODES.has(causeCode) ||
+    NON_TRANSIENT_CDP_STATUSES.has(status) ||
+    NON_TRANSIENT_CDP_HTTP_RE.test(message) ||
+    /\binvalid url\b/i.test(message) ||
+    /\b(?:aborted|cancelled|canceled)\b/i.test(message)
+  ) {
+    return false;
+  }
+
+  if (
+    TRANSIENT_CDP_STATUSES.has(status) ||
+    TRANSIENT_CDP_ERROR_CODES.has(code) ||
+    TRANSIENT_CDP_ERROR_CODES.has(causeCode)
+  ) {
+    return true;
+  }
+
+  return TRANSIENT_CDP_MESSAGE_RE.test(message);
+}
+
+function defaultSleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function installCdpRetry(browserTypeProto, options = {}) {
+  if (
+    !browserTypeProto ||
+    typeof browserTypeProto.connectOverCDP !== "function"
+  ) {
+    throw new TypeError("browserTypeProto.connectOverCDP function is required");
+  }
+  if (wrappedBrowserTypes.has(browserTypeProto)) {
+    return browserTypeProto;
+  }
+
+  const maxAttempts =
+    typeof options.maxAttempts === "number" && options.maxAttempts >= 1
+      ? Math.floor(options.maxAttempts)
+      : CDP_RETRY_MAX_ATTEMPTS;
+  const baseDelayMs =
+    typeof options.baseDelayMs === "number" && options.baseDelayMs >= 0
+      ? options.baseDelayMs
+      : CDP_RETRY_BASE_DELAY_MS;
+  const maxDelayMs =
+    typeof options.maxDelayMs === "number" && options.maxDelayMs >= 0
+      ? options.maxDelayMs
+      : CDP_RETRY_MAX_DELAY_MS;
+  const sleep =
+    typeof options.sleep === "function" ? options.sleep : defaultSleep;
+  const warn =
+    typeof options.warn === "function"
+      ? options.warn
+      : (message) => console.warn(message);
+
+  const originalConnectOverCDP = browserTypeProto.connectOverCDP;
+
+  browserTypeProto.connectOverCDP = async function connectOverCDPWithRetry(
+    ...args
+  ) {
+    let lastError;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        return await originalConnectOverCDP.apply(this, args);
+      } catch (err) {
+        lastError = err;
+        if (attempt >= maxAttempts || !isTransientCdpError(err)) {
+          throw err;
+        }
+        const delayMs = Math.min(baseDelayMs * 2 ** (attempt - 1), maxDelayMs);
+        const msg = err && err.message ? err.message : String(err);
+        warn(
+          `[kernel-mcp] Transient CDP connect error (attempt ${attempt}/${maxAttempts}), retrying in ${delayMs}ms: ${msg}`
+        );
+        await sleep(delayMs);
+      }
+    }
+    throw lastError;
+  };
+
+  wrappedBrowserTypes.add(browserTypeProto);
+  return browserTypeProto;
+}
+
 async function run(env = process.env, deps = {}) {
   const config = parseConfig(env, {
     configPaths: deps.configPaths,
@@ -933,7 +1063,12 @@ async function run(env = process.env, deps = {}) {
       return { program, tools, version };
     });
 
-  const { program, tools, version } = loadDeps();
+  const { program, tools, version, browserTypeProto } = loadDeps();
+  const resolvedBrowserTypeProto =
+    browserTypeProto !== undefined
+      ? browserTypeProto
+      : Object.getPrototypeOf(require("patchright-core").chromium);
+  installCdpRetry(resolvedBrowserTypeProto);
   hardenTools(tools);
   const command = program.version(`Version ${version}`).name("Patchright MCP");
   tools.decorateMCPCommand(command, version);
@@ -962,5 +1097,7 @@ module.exports = {
   resetSensitiveState,
   decodeUploadFiles,
   hardenTools,
+  isTransientCdpError,
+  installCdpRetry,
   run,
 };
