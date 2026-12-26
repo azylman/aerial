@@ -159,6 +159,9 @@ func testHindsightValuesBaseWorker(t *testing.T) {
 		require.NoError(t, yaml.Unmarshal([]byte(doc.Data["values.yaml"]), &values))
 		require.True(t, values.Worker.Enabled, "worker.enabled must be true")
 		require.Equal(t, 1, values.Worker.ReplicaCount)
+		require.Equal(t, "synapse.default.svc.cluster.local", values.API.Env["HINDSIGHT_API_WEBHOOK_ALLOWED_HOSTS"])
+		require.Equal(t, "http://synapse.default.svc.cluster.local:4020/webhooks/hindsight", values.API.Env["HINDSIGHT_API_WEBHOOK_URL"])
+		require.Equal(t, "retain.completed,consolidation.completed,mental_model.refreshed,memory_defense.triggered", values.API.Env["HINDSIGHT_API_WEBHOOK_EVENT_TYPES"])
 		require.NotContains(t, values.API.Env, "HINDSIGHT_API_WORKER_ID", "chart injects worker ID via fieldRef; duplicate env breaks server-side apply")
 	}
 	require.True(t, found, "ConfigMap/hindsight-values-base not found")
