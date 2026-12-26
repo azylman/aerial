@@ -780,13 +780,6 @@ func TestNormalizeHindsightRecallQuery_WarmThreadAnchor(t *testing.T) {
 			anchorTitle:    "Hindsight thoughts config",
 			want:           "",
 		},
-		{
-			name:           "whitespace-only anchor falls back to author prefix on first-person turn",
-			burst:          []db.Message{{AuthorName: "user123", Content: "what grill do I have"}},
-			matchedAliases: map[string]string{"user123": "Taylor Example"},
-			anchorTitle:    "   ",
-			want:           "Taylor Example: what grill do I have",
-		},
 	}
 
 	for _, tc := range tests {
@@ -795,6 +788,49 @@ func TestNormalizeHindsightRecallQuery_WarmThreadAnchor(t *testing.T) {
 			assert.Equal(t, tc.want, normalizeHindsightRecallQuery(tc.burst, tc.matchedAliases, "", nil, tc.anchorTitle))
 		})
 	}
+}
+
+func captureWarmThreadAnchorQuery(ctx context.Context, t *testing.T, store db.Store, te *turnExecution) string {
+	t.Helper()
+	var gotQuery string
+	hindsightSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req hindsightRecallRequest
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+		gotQuery = req.Query
+		w.WriteHeader(http.StatusOK)
+		_, writeErr := io.WriteString(w, `{"results":[]}`)
+		assert.NoError(t, writeErr)
+	}))
+	t.Cleanup(hindsightSrv.Close)
+
+	covenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, writeErr := io.WriteString(w, `{"entities":[],"context":"","matched_aliases":{"user123":"Taylor Example"}}`)
+		assert.NoError(t, writeErr)
+	}))
+	t.Cleanup(covenSrv.Close)
+
+	appCfg := config.NewFromData(&config.ConfigData{
+		BotID:    "aerial",
+		CovenURL: covenSrv.URL,
+		Hindsight: config.HindsightConfig{
+			URL:                   hindsightSrv.URL,
+			LiveRecall:            true,
+			BankID:                "default-bank",
+			EngineeringChannelIDs: []string{"eng-chan"},
+			TimeoutSeconds:        5,
+		},
+	})
+	te.pool = &WorkerPool{
+		appCfg: appCfg,
+		cfg: WorkerPoolConfig{
+			Store:         store,
+			EriHTTPClient: covenSrv.Client(),
+		},
+	}
+	_, err := te.resolveRelationshipPromptContext(ctx)
+	require.NoError(t, err)
+	return gotQuery
 }
 
 func TestResolveRelationshipPromptContext_WarmThreadAnchor(t *testing.T) {
@@ -806,6 +842,7 @@ func TestResolveRelationshipPromptContext_WarmThreadAnchor(t *testing.T) {
 		threadID          string
 		isThread          bool
 		isCold            bool
+		isEphemeral       bool
 		previousSessionID string
 		threadName        string
 		burst             []db.Message
@@ -852,6 +889,17 @@ func TestResolveRelationshipPromptContext_WarmThreadAnchor(t *testing.T) {
 			wantQuery:   "Taylor Example: Can we check our deploy status?",
 		},
 		{
+			name:        "ephemeral engineering thread keeps author prefix even when isCold is false",
+			effectiveID: "eng-chan",
+			threadID:    "thread-eph",
+			isThread:    true,
+			isCold:      false,
+			isEphemeral: true,
+			threadName:  "New ephemeral thread",
+			burst:       []db.Message{{AuthorName: "user123", Content: "Can we check our deploy status?"}},
+			wantQuery:   "Taylor Example: Can we check our deploy status?",
+		},
+		{
 			name:        "warm personal thread keeps author prefix",
 			effectiveID: "home-chan",
 			threadID:    "thread-5",
@@ -885,56 +933,100 @@ func TestResolveRelationshipPromptContext_WarmThreadAnchor(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			var gotQuery string
-			hindsightSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				var req hindsightRecallRequest
-				assert.NoError(t, json.NewDecoder(r.Body).Decode(&req))
-				gotQuery = req.Query
-				w.WriteHeader(http.StatusOK)
-				_, err := io.WriteString(w, `{"results":[]}`)
-				assert.NoError(t, err)
-			}))
-			t.Cleanup(hindsightSrv.Close)
-
-			covenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.WriteHeader(http.StatusOK)
-				_, err := io.WriteString(w, `{"entities":[],"context":"","matched_aliases":{"user123":"Taylor Example"}}`)
-				assert.NoError(t, err)
-			}))
-			t.Cleanup(covenSrv.Close)
-
-			appCfg := config.NewFromData(&config.ConfigData{
-				BotID:    "aerial",
-				CovenURL: covenSrv.URL,
-				Hindsight: config.HindsightConfig{
-					URL:                   hindsightSrv.URL,
-					LiveRecall:            true,
-					BankID:                "default-bank",
-					EngineeringChannelIDs: []string{"eng-chan"},
-					TimeoutSeconds:        5,
-				},
-			})
-			pool := &WorkerPool{
-				appCfg: appCfg,
-				cfg: WorkerPoolConfig{
-					EriHTTPClient: covenSrv.Client(),
-				},
-			}
 			te := &turnExecution{
-				pool:              pool,
 				effectiveID:       tc.effectiveID,
 				threadID:          tc.threadID,
 				effectiveName:     "dev",
 				isThread:          tc.isThread,
 				isCold:            tc.isCold,
+				isEphemeral:       tc.isEphemeral,
 				previousSessionID: tc.previousSessionID,
 				threadName:        tc.threadName,
 				burst:             tc.burst,
 			}
+			assert.Equal(t, tc.wantQuery, captureWarmThreadAnchorQuery(context.Background(), t, nil, te))
+		})
+	}
+}
 
-			_, err := te.resolveRelationshipPromptContext(context.Background())
+func TestResolveRelationshipPromptContext_WarmThreadAnchorFromLease(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		threadID  string
+		sessionID string
+		turnCount int
+		wantQuery string
+	}{
+		{
+			name:      "second turn with stored turn count 1 and session ID anchors despite cold lease",
+			threadID:  "thread-lease-turn-2",
+			sessionID: "sess-1",
+			turnCount: 1,
+			wantQuery: "Hindsight thoughts config: Can we retry it?",
+		},
+		{
+			name:      "turn 1 with stored turn count 1 and no persisted session ID keeps author prefix",
+			threadID:  "thread-lease-turn-1",
+			sessionID: "",
+			turnCount: 1,
+			wantQuery: "Taylor Example: Can we retry it?",
+		},
+		{
+			name:      "turn 1 retry with stored turn count 2 and no persisted session ID keeps author prefix",
+			threadID:  "thread-lease-turn-1-retry",
+			sessionID: "",
+			turnCount: 2,
+			wantQuery: "Taylor Example: Can we retry it?",
+		},
+		{
+			name:      "persisted session ID with turn count 0 keeps author prefix",
+			threadID:  "thread-lease-turn-0",
+			sessionID: "sess-0",
+			turnCount: 0,
+			wantQuery: "Taylor Example: Can we retry it?",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			store, sqlDB := newTestStore(t)
+			require.NoError(t, sqlDB.PingContext(ctx))
+			if tc.sessionID != "" {
+				require.NoError(t, store.SaveSessionID(ctx, tc.threadID, tc.sessionID))
+			}
+			for range tc.turnCount {
+				_, err := store.IncrementSessionTurnCount(ctx, tc.threadID)
+				require.NoError(t, err)
+			}
+
+			leasePool := newTestRunnerAgentPool(WorkerPoolConfig{Store: store}, nil)
+			lease, err := leasePool.AcquireLease(ctx, tc.threadID)
 			require.NoError(t, err)
-			assert.Equal(t, tc.wantQuery, gotQuery)
+			t.Cleanup(func() {
+				assert.NoError(t, lease.Release())
+			})
+			require.True(t, lease.IsCold())
+			require.Equal(t, 0, lease.TurnCount())
+			require.Empty(t, lease.PreviousSessionID())
+
+			te := &turnExecution{
+				lease:             lease,
+				effectiveID:       "eng-chan",
+				threadID:          tc.threadID,
+				effectiveName:     "dev",
+				isThread:          true,
+				isCold:            lease.IsCold(),
+				isEphemeral:       lease.IsEphemeral(),
+				previousSessionID: lease.PreviousSessionID(),
+				turnCount:         lease.TurnCount(),
+				threadName:        "Hindsight thoughts config",
+				burst:             []db.Message{{AuthorName: "user123", Content: "Can we retry it?"}},
+			}
+			assert.Equal(t, tc.wantQuery, captureWarmThreadAnchorQuery(ctx, t, store, te))
 		})
 	}
 }

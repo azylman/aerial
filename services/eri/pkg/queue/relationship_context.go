@@ -364,7 +364,6 @@ func rewriteAliases(text string, aliases []aliasReplacement) string {
 func normalizeHindsightRecallQuery(burst []db.Message, matchedAliases map[string]string, botUserID string, botNames []string, anchorTitle string) string {
 	sortedBotNames := normalizeBotNamesForStrip(botNames)
 	aliases := buildAliasReplacements(matchedAliases)
-	anchorTitle = strings.TrimSpace(anchorTitle)
 
 	seen := make(map[string]struct{}, len(burst))
 	lines := make([]string, 0, len(burst))
@@ -399,11 +398,32 @@ func normalizeHindsightRecallQuery(burst []db.Message, matchedAliases map[string
 	return strings.Join(lines, "\n")
 }
 
-func (te *turnExecution) hindsightRecallAnchorTitle(cfg config.HindsightConfig) string {
+func (te *turnExecution) isWarmHindsightAnchorThread(ctx context.Context) bool {
+	if te.isEphemeral {
+		return false
+	}
+	if !te.isCold || strings.TrimSpace(te.previousSessionID) != "" {
+		return true
+	}
+	s := te.store()
+	if s == nil {
+		return false
+	}
+	// After turn 1 persists a session ID and turn count 1, isLeaseCold still treats
+	// recTurnCount <= 1 as cold when no rotation has occurred and zeroes lease.TurnCount().
+	sessID, err := s.GetSessionID(ctx, te.threadID)
+	if err != nil || strings.TrimSpace(sessID) == "" {
+		return false
+	}
+	turns, err := s.GetSessionTurnCount(ctx, te.threadID)
+	return err == nil && turns >= 1
+}
+
+func (te *turnExecution) hindsightRecallAnchorTitle(ctx context.Context, cfg config.HindsightConfig) string {
 	if !te.isThread || !cfg.IsEngineeringChannel(te.effectiveID, te.threadID) {
 		return ""
 	}
-	if te.isCold && strings.TrimSpace(te.previousSessionID) == "" {
+	if !te.isWarmHindsightAnchorThread(ctx) {
 		return ""
 	}
 	if title := strings.TrimSpace(te.threadName); title != "" {
@@ -683,7 +703,7 @@ func (te *turnExecution) resolveRelationshipPromptContext(ctx context.Context) (
 	span.End()
 
 	if liveHindsight {
-		anchorTitle := te.hindsightRecallAnchorTitle(cur.Hindsight)
+		anchorTitle := te.hindsightRecallAnchorTitle(promptStepCtx(te.poolCtx(), ctx), cur.Hindsight)
 		res.MemoryContext, res.MemoryCount = te.runLiveHindsightRecall(ctx, cur.Hindsight, bankID, normalizeHindsightRecallQuery(te.burst, res.MatchedAliases, botUserID, botNames, anchorTitle))
 	}
 
