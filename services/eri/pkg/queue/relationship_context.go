@@ -90,7 +90,74 @@ type aliasReplacement struct {
 	canonical string
 }
 
-var leadingDiscordMentionRe = regexp.MustCompile(`^<@!?(\d+)>[,:]?\s*`)
+var (
+	leadingDiscordMentionRe = regexp.MustCompile(`^<@!?(\d+)>[,:]?\s*`)
+	firstPersonPronounRe    = regexp.MustCompile(`(?i)\b(i|im|ive|me|my|mine|myself|we|us|our|ours|ourselves)\b`)
+)
+
+const hindsightRecallFillerWordList = "a actually again agreed ahead all also an and are awesome " +
+	"be bet both but can cool could deadass did do done don't dont either exact exactly " +
+	"fine for fr get go good got great haha hahaha heard here " +
+	"i i'd i'll i'm i've im in is it it's its just k kk " +
+	"let's lets lgtm lmao lol looks make me nah neither nice no nope not now " +
+	"of ok okay omg on or please pls really right run " +
+	"same send set sgtm ship should so sounds sure " +
+	"thank thanks that the them there these think this those thx to too true try ty " +
+	"very valid was we we'd we'll we're we've were will with won't wont works would wtf " +
+	"ya yeah yep yes yup"
+
+var hindsightRecallFillerWords = buildWordSet(hindsightRecallFillerWordList)
+
+func buildWordSet(words string) map[string]struct{} {
+	fields := strings.Fields(words)
+	set := make(map[string]struct{}, len(fields))
+	for _, w := range fields {
+		set[w] = struct{}{}
+	}
+	return set
+}
+
+func hasFirstPersonPronoun(text string) bool {
+	return firstPersonPronounRe.MatchString(text)
+}
+
+func isSyntheticHindsightWake(content string) bool {
+	return strings.HasPrefix(strings.ToUpper(strings.TrimSpace(content)), "[VANADIS ")
+}
+
+func isLowSignalRecallContent(content string, aliases []aliasReplacement, authorCanonical string) bool {
+	for i := 0; i < len(content); {
+		if canonical, end, ok := matchAliasAt(content, i, aliases); ok {
+			// Skip the speaker's own alias so self-named filler (e.g. "ty" or "will do") stays low-signal.
+			if authorCanonical == "" || !strings.EqualFold(canonical, authorCanonical) {
+				return false
+			}
+			i = end
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(content[i:])
+		if !isAliasWordRune(r) {
+			i += size
+			continue
+		}
+		j := i + size
+		for j < len(content) {
+			nr, nsize := utf8.DecodeRuneInString(content[j:])
+			if isAliasWordRune(nr) || nr == '\'' || nr == '’' {
+				j += nsize
+				continue
+			}
+			break
+		}
+		word := strings.TrimRight(content[i:j], "'’")
+		norm := strings.ToLower(strings.ReplaceAll(word, "’", "'"))
+		if _, isFiller := hindsightRecallFillerWords[norm]; !isFiller {
+			return false
+		}
+		i = j
+	}
+	return true
+}
 
 func isAliasWordRune(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_'
@@ -302,19 +369,22 @@ func normalizeHindsightRecallQuery(burst []db.Message, matchedAliases map[string
 	lines := make([]string, 0, len(burst))
 	for _, m := range burst {
 		content := stripLeadingBotMentions(m.Content, botUserID, sortedBotNames)
-		if content == "" {
-			continue
-		}
-		content = strings.TrimSpace(rewriteAliases(content, aliases))
-		if content == "" {
+		if content == "" || isSyntheticHindsightWake(content) {
 			continue
 		}
 		author := strings.TrimSpace(m.AuthorName)
 		if author != "" {
 			author = strings.TrimSpace(rewriteAliases(author, aliases))
 		}
+		if isLowSignalRecallContent(content, aliases, author) {
+			continue
+		}
+		content = strings.TrimSpace(rewriteAliases(content, aliases))
+		if content == "" {
+			continue
+		}
 		line := content
-		if author != "" {
+		if hasFirstPersonPronoun(content) && author != "" {
 			line = author + ": " + content
 		}
 		if _, exists := seen[line]; exists {
