@@ -211,6 +211,46 @@ func TestScriptBuilders(t *testing.T) {
 	require.NotContains(t, BuildFocusScript("input#search"), `el.value = ""`)
 }
 
+func TestBuildViewportBoxesScript(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		maxResults int
+		contains   string
+	}{
+		{"default limit when zero", 0, "elements.length < 100"},
+		{"default limit when negative", -5, "elements.length < 100"},
+		{"custom limit preserved", 25, "elements.length < 25"},
+		{"capped limit at 200", 999, "elements.length < 200"},
+		{"viewport intersection filter", 0, "rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight && rect.right > 0 && rect.left < window.innerWidth"},
+		{"sequential dense index", 0, "index: elements.length"},
+		{"rounded box center x", 0, "Math.round(rect.left + rect.width / 2)"},
+		{"rounded box center y", 0, "Math.round(rect.top + rect.height / 2)"},
+		{"password suppression guard", 0, `const isPassword = ((el.getAttribute("type") || el.type || "") + "").toLowerCase() === "password";`},
+		{"password safe value", 0, `const safeValue = isPassword ? "" : (typeof el.value === "string" ? el.value : "");`},
+		{"aria role button", 0, `[role=\"button\"]`},
+		{"aria role link", 0, `[role=\"link\"]`},
+		{"aria role option", 0, `[role=\"option\"]`},
+		{"aria role tab", 0, `[role=\"tab\"]`},
+		{"aria role menuitem", 0, `[role=\"menuitem\"]`},
+		{"aria role checkbox", 0, `[role=\"checkbox\"]`},
+		{"aria role radio", 0, `[role=\"radio\"]`},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Contains(t, BuildViewportBoxesScript(tc.maxResults), tc.contains)
+		})
+	}
+
+	script := BuildViewportBoxesScript(0)
+	for _, forbidden := range []string{"img", "setAttribute", "appendChild", "scrollIntoView", ".style."} {
+		require.NotContains(t, script, forbidden)
+	}
+}
+
 func TestJitterCoord(t *testing.T) {
 	t.Parallel()
 	// JitterCoord is deterministic: dx = 1+((x*31+y*17+w)%(w/6)),

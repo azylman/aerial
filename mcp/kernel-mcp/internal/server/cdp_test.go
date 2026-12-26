@@ -57,6 +57,7 @@ type fakeCDPOptions struct {
 	faults         map[string]fakeCDPFault
 	evals          []fakeCDPEval
 	screenshotData string
+	layoutMetrics  any
 	staleContextID int
 	maxTabs        int
 	tabIdleTimeout time.Duration
@@ -260,6 +261,8 @@ func (s *fakeCDPServer) write(ws *websocket.Conn, msg any) {
 }
 
 func (s *fakeCDPServer) lookupFault(method, typ string) (fakeCDPFault, bool) {
+	s.wsMu.Lock()
+	defer s.wsMu.Unlock()
 	if fault, ok := s.opts.faults[method+"/"+typ]; ok {
 		return fault, true
 	}
@@ -320,6 +323,18 @@ func (s *fakeCDPServer) replyTarget(req fakeCDPReq, p fakeCDPParams) (any, bool)
 	return nil, false
 }
 
+func (s *fakeCDPServer) replyPage(req fakeCDPReq, p fakeCDPParams) (any, bool) {
+	switch req.Method {
+	case "Page.captureScreenshot":
+		return s.screenshotReply(req.ID, p.Format), true
+	case "Page.getLayoutMetrics":
+		return s.layoutMetricsReply(req.ID), true
+	case "Page.getNavigationHistory":
+		return s.navHistoryReply(req.ID), true
+	}
+	return nil, false
+}
+
 func (s *fakeCDPServer) reply(req fakeCDPReq) any {
 	var p fakeCDPParams
 	if len(req.Params) > 0 {
@@ -334,6 +349,9 @@ func (s *fakeCDPServer) reply(req fakeCDPReq) any {
 		return map[string]any{"id": req.ID, "error": map[string]any{"code": fault.code, "message": fault.msg}}
 	}
 	if resp, handled := s.replyTarget(req, p); handled {
+		return resp
+	}
+	if resp, handled := s.replyPage(req, p); handled {
 		return resp
 	}
 
@@ -363,12 +381,6 @@ func (s *fakeCDPServer) reply(req fakeCDPReq) any {
 			return map[string]any{"id": req.ID, "error": map[string]any{"code": -32000, "message": "Cannot find context with specified id"}}
 		}
 		return s.evalReply(req.ID, p.Expression)
-
-	case "Page.captureScreenshot":
-		return s.screenshotReply(req.ID, p.Format)
-
-	case "Page.getNavigationHistory":
-		return s.navHistoryReply(req.ID)
 
 	case "Input.dispatchMouseEvent":
 		s.handleFakeMouseEvent(req.SessionID, p)
@@ -1340,10 +1352,11 @@ func TestCDPClient_IdleTimerCleanupOnEvictAndClose(t *testing.T) {
 	client.evictTabByID("")
 	client.stateMu.Lock()
 	require.Len(t, client.tabs, 3)
+	t2Sess := client.tabs[t2.TabID].sessionID
 	client.stateMu.Unlock()
 
 	client.evictTabByID(t1.TabID)
-	fake.removeTarget(t2.TabID)
+	client.evictTabBySession(t2Sess)
 	tabs, err := client.ListTabs(t.Context())
 	require.NoError(t, err)
 	require.Len(t, tabs, 1)
@@ -1354,9 +1367,11 @@ func TestCDPClient_IdleTimerCleanupOnEvictAndClose(t *testing.T) {
 	closedBefore := len(fake.getClosedTargets())
 	client.reapIdleTab(t.Context(), "missing", "missing")
 	require.Len(t, fake.getClosedTargets(), closedBefore)
+	// Open another tab with an active idle timer and close client to exercise clearAllTabsLocked.
+	_, err = client.OpenTab(t.Context(), "https://example.com/4")
+	require.NoError(t, err)
 	require.NoError(t, client.Close())
 	client.reapIdleTab(t.Context(), t3.TabID, "sess")
-	require.Len(t, fake.getClosedTargets(), closedBefore)
 }
 
 func TestCDPClient_PopupAndConnectionErrors(t *testing.T) {

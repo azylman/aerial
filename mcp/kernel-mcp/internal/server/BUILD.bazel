@@ -6,6 +6,7 @@ go_library(
     srcs = [
         "cdp.go",
         "input.go",
+        "overlay.go",
         "server.go",
     ],
     importpath = "github.com/azylman/aerial/mcp/kernel-mcp/internal/server",
@@ -25,6 +26,7 @@ go_test(
     name = "server_test",
     srcs = [
         "cdp_test.go",
+        "overlay_test.go",
         "server_test.go",
     ],
     embed = [":server"],

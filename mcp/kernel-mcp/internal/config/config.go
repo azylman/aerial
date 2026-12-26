@@ -211,6 +211,47 @@ func BuildSnapshotScript(selector string, maxResults int) string {
 })()`, selJSON, maxResults)
 }
 
+const defaultViewportBoxesSelector = `a, button, input, select, textarea, [role="button"], [role="link"], [role="option"], [role="tab"], [role="menuitem"], [role="checkbox"], [role="radio"]`
+
+// BuildViewportBoxesScript builds a read-only JS expression returning visible,
+// viewport-intersecting interactive elements with CSS pixel bounding boxes.
+// Elements are filtered to the current viewport before applying maxResults
+// (default 100, capped at 200) so sequential indices stay dense and zero DOM
+// mutations are performed.
+func BuildViewportBoxesScript(maxResults int) string {
+	if maxResults <= 0 {
+		maxResults = 100
+	}
+	if maxResults > 200 {
+		maxResults = 200
+	}
+	selJSON := strconv.Quote(defaultViewportBoxesSelector)
+	return fmt.Sprintf(`(() => {
+  const clip = (s, n) => (s && s.length > n ? s.slice(0, n) + "...[truncated]" : (s || ""));
+  const nodes = document.querySelectorAll(%s);
+  const elements = [];
+  for (let i = 0; i < nodes.length && elements.length < %d; i++) {
+    const el = nodes[i];
+    const rect = el.getBoundingClientRect();
+    if (!rect || !(rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight && rect.right > 0 && rect.left < window.innerWidth)) {
+      continue;
+    }
+    const isPassword = ((el.getAttribute("type") || el.type || "") + "").toLowerCase() === "password";
+    const safeValue = isPassword ? "" : (typeof el.value === "string" ? el.value : "");
+    elements.push({
+      index: elements.length,
+      tag: el.tagName ? el.tagName.toLowerCase() : "",
+      text: clip((el.innerText || safeValue || el.getAttribute("aria-label") || "").trim(), 200),
+      x: Math.round(rect.left + rect.width / 2),
+      y: Math.round(rect.top + rect.height / 2),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height)
+    });
+  }
+  return { elements: elements };
+})()`, selJSON, maxResults)
+}
+
 // ClickResult is the evaluated structure returned by BuildClickTargetScript.
 type ClickResult struct {
 	Found   bool   `json:"found"`
