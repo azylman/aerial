@@ -305,6 +305,20 @@ func (s *DesktopService) resumeCoreReconciliation(ctx context.Context) {
 	s.appendActivityLog("updates", fmt.Sprintf("Warning: failed to resume Flux aerial-core/aerial-config reconciliation: %v (run inside VM: %s)", lastErr, vm.ManualResumeCoreCmd))
 }
 
+func (s *DesktopService) pruneDiskBeforeUpdate(ctx context.Context) {
+	pruner, ok := s.driver.(vm.DiskPruner)
+	if !ok {
+		return
+	}
+	s.appendActivityLog("updates", "Clearing stale VM caches before update...")
+	pruneCtx, cancel := context.WithTimeout(ctx, preRolloutPruneTimeout)
+	defer cancel()
+	if err := pruner.PruneDisk(pruneCtx); err != nil {
+		slog.Warn("pre-rollout VM disk cleanup failed; continuing update", "error", err)
+		s.appendActivityLog("updates", fmt.Sprintf("Warning: VM cache cleanup failed (continuing update): %v", err))
+	}
+}
+
 // ApplyClusterUpdates sequentially applies available VM Runtime and Aerial Core updates.
 // It checks only VM Runtime and Aerial Core status so a transient desktop release feed error
 // never blocks cluster updates.
@@ -331,8 +345,11 @@ func (s *DesktopService) ApplyClusterUpdates(ctx context.Context) (ClusterUpdate
 		slog.Warn("VM runtime update check failed before apply; skipping runtime step", "error", runtimeErr)
 	}
 
+	pruned := false
 	var result ClusterUpdateResult
 	if runtimeInfo.UpdateAvailable {
+		s.pruneDiskBeforeUpdate(ctx)
+		pruned = true
 		s.appendActivityLog("updates", "Updating Aerial VM runtime...")
 		if err := s.RepullVMImage(ctx); err != nil {
 			s.appendActivityLog("updates", fmt.Sprintf("VM runtime update failed: %v", err))
@@ -354,6 +371,10 @@ func (s *DesktopService) ApplyClusterUpdates(ctx context.Context) (ClusterUpdate
 
 	if coreInfo.LegacyWizard {
 		if bootstrapper, ok := s.driver.(vm.LegacyWizardBootstrapper); ok {
+			if !pruned {
+				s.pruneDiskBeforeUpdate(ctx)
+				pruned = true
+			}
 			s.appendActivityLog("updates", "Upgrading legacy setup-wizard...")
 			if err := bootstrapper.BootstrapLegacySetupWizard(ctx); err != nil {
 				s.appendActivityLog("updates", fmt.Sprintf("Legacy setup-wizard bootstrap failed: %v", err))
@@ -365,6 +386,9 @@ func (s *DesktopService) ApplyClusterUpdates(ctx context.Context) (ClusterUpdate
 	}
 
 	if coreInfo.HasUpdate {
+		if !pruned {
+			s.pruneDiskBeforeUpdate(ctx)
+		}
 		s.appendActivityLog("updates", "Updating Aerial Core pin...")
 		coreRes, err := s.applyCorePinUpdate(ctx)
 		if err != nil {
