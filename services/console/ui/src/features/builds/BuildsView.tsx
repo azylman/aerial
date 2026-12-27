@@ -8,8 +8,6 @@ import { useTabActive } from '../../hooks/useTabActive';
 import { buildsPanelState } from '../../lib/builds';
 import { filterByAgent } from '../../store/selectors';
 import { type ConsoleState, useConsoleStore } from '../../store/store';
-import '../../styles/controls.css';
-import '../../styles/sections.css';
 import { BuildCard } from './BuildCard';
 import { syncBuilds } from './data';
 import {
