@@ -95,13 +95,13 @@ python3 scripts/preview_server.py selftest
 
 ### 2.1 Publish Clickable Mockups
 
-Build with Vite `base: './'` so assets resolve under `/preview/<slug>/app/`, then publish the bundle (idempotent: republishing the same slug atomically swaps the version and live-reloads open viewers):
+Mockups render in an opaque-origin sandboxed iframe, so subresource requests carry no cookies and fail behind Cloudflare Access. Build a single self-contained file (e.g. `vite-plugin-singlefile`, JS and CSS inlined, `base: './'`), then publish it (idempotent: republishing the same slug atomically swaps the version and live-reloads open viewers):
 
 ```bash
 npm run build && tar -czf - -C dist . | curl -fsS -X PUT --data-binary @- "http://preview.aerial/api/v1/previews/<slug>?title=<url-encoded-title>"
 ```
 
-Share the live `https://lab.zylman.com/preview/<slug>/` link (LAN or Cloudflare Access) alongside the Discord screenshots. Mockups run in a sandboxed iframe with no `allow-same-origin`, so they cannot reach cookies or `/console/` APIs.
+Share the deployment's own live `https://<public-host>/preview/<slug>/` link (host supplied by the deployment config) alongside the Discord screenshots. Multi-file bundles are only reliable on the LAN. The iframe has no `allow-same-origin`, so mockups cannot reach cookies or `/console/` APIs.
 
 ## 3. Chart & Dashboard Design Method
 
