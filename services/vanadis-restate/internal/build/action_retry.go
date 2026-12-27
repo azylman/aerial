@@ -22,17 +22,12 @@ func (b *BuildObject) RetryActionChunk(ctx restate.ObjectContext, req store.Retr
 	if !retryActionRequestMatches(req, rt.Key()) {
 		return store.RetryActionChunkResult{}, ToTerminalErr(oops.In(errDomain).Errorf("%w: build key, chunk, expected dispatch and reason are required", store.ErrInvalidBuildInput))
 	}
-	reset, err := rt.RunReconcileStep("retry-action-reset", func(runCtx context.Context) (reconcileStepOutput, error) {
-		priorRepo, priorPRNumber := b.priorRetryPRTarget(runCtx, req.BuildID, req.ChunkID)
-		result, err := b.store.RetryActionChunk(runCtx, req)
+	priorPR, err := rt.RunReconcileStep("retry-action-prior-pr", func(runCtx context.Context) (reconcileStepOutput, error) {
+		priorRepo, priorPRNumber, err := b.priorRetryPRTarget(runCtx, req.BuildID, req.ChunkID)
 		if err != nil {
 			return reconcileStepOutput{}, ToTerminalErr(err)
 		}
-		if result == nil || !result.Accepted || result.BuildID != req.BuildID || result.ChunkID != req.ChunkID || result.DispatchID == "" {
-			return reconcileStepOutput{}, oops.In(errDomain).New("invalid retry reset acknowledgement")
-		}
 		return reconcileStepOutput{
-			RetryResult:   result,
 			RetryPRRepo:   priorRepo,
 			RetryPRNumber: priorPRNumber,
 		}, nil
@@ -40,10 +35,23 @@ func (b *BuildObject) RetryActionChunk(ctx restate.ObjectContext, req store.Retr
 	if err != nil {
 		return store.RetryActionChunkResult{}, err
 	}
+	reset, err := rt.RunReconcileStep("retry-action-reset", func(runCtx context.Context) (reconcileStepOutput, error) {
+		result, rErr := b.store.RetryActionChunk(runCtx, req)
+		if rErr != nil {
+			return reconcileStepOutput{}, ToTerminalErr(rErr)
+		}
+		if result == nil || !result.Accepted || result.BuildID != req.BuildID || result.ChunkID != req.ChunkID || result.DispatchID == "" {
+			return reconcileStepOutput{}, oops.In(errDomain).New("invalid retry reset acknowledgement")
+		}
+		return reconcileStepOutput{RetryResult: result}, nil
+	})
+	if err != nil {
+		return store.RetryActionChunkResult{}, err
+	}
 	if reset.RetryResult == nil {
 		return store.RetryActionChunkResult{}, oops.In(errDomain).New("retry journal missing accepted generation")
 	}
-	b.notifyRetryPRCheckRerun(rt, reset)
+	b.notifyRetryPRCheckRerun(rt, priorPR)
 	// The reopened build may notify its next terminal outcome independently of
 	// the failed generation. Preserve every sibling launch acknowledgement.
 	state, err := rt.GetState()
@@ -78,24 +86,24 @@ func retryActionRequestMatches(req store.RetryActionChunkRequest, key string) bo
 	return store.ValidRetryInstructionPair(req) && strings.TrimSpace(req.BuildID) != "" && req.BuildID == key && strings.TrimSpace(req.ChunkID) != "" && strings.TrimSpace(req.ExpectedDispatchID) != "" && strings.TrimSpace(req.Reason) != ""
 }
 
-func (b *BuildObject) priorRetryPRTarget(ctx context.Context, buildID, chunkID string) (string, int) {
+func (b *BuildObject) priorRetryPRTarget(ctx context.Context, buildID, chunkID string) (string, int, error) {
 	_, chunks, err := b.store.GetBuild(ctx, buildID)
 	if err != nil {
-		return "", 0
+		return "", 0, err
 	}
 	for _, c := range chunks {
 		if c.ID == chunkID && strings.EqualFold(strings.TrimSpace(c.Mode), "pr") && c.PRNumber > 0 {
-			return strings.TrimSpace(c.Repo), c.PRNumber
+			return strings.TrimSpace(c.Repo), c.PRNumber, nil
 		}
 	}
-	return "", 0
+	return "", 0, nil
 }
 
-func (b *BuildObject) notifyRetryPRCheckRerun(rt objectRuntime, reset reconcileStepOutput) {
-	if reset.RetryPRNumber <= 0 {
+func (b *BuildObject) notifyRetryPRCheckRerun(rt objectRuntime, priorPR reconcileStepOutput) {
+	if priorPR.RetryPRNumber <= 0 {
 		return
 	}
-	if qualified := githubapi.QualifyRepo(b.executor.GitHubOwner(), reset.RetryPRRepo); strings.Contains(qualified, "/") {
-		rt.SendPRCheckRerun(qualified, reset.RetryPRNumber)
+	if qualified := githubapi.QualifyRepo(b.executor.GitHubOwner(), priorPR.RetryPRRepo); strings.Contains(qualified, "/") {
+		rt.SendPRCheckRerun(qualified, priorPR.RetryPRNumber)
 	}
 }

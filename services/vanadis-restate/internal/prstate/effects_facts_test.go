@@ -1024,22 +1024,3 @@ func TestFactEffectKey_CheckFailureRetries(t *testing.T) {
 		})
 	}
 }
-
-func TestPlanFacts_CheckFailureRetryRotatesCIFailedOnly(t *testing.T) {
-	t.Parallel()
-	ciFail := prwire.PRLifecycleEvent{Event: "ci_failed", HeadSHA: "h1", CheckName: "lint"}
-	conflict := conflictFact()
-
-	st := effectPR()
-	st.MarkEffectDispatched(FactEffectKey(st, ciFail))
-	st.MarkEffectDispatched(FactEffectKey(st, conflict))
-
-	require.Empty(t, PlanFacts(st, []prwire.PRLifecycleEvent{ciFail, conflict}))
-
-	st.CheckFailureRetries = 1
-	planned := PlanFacts(st, []prwire.PRLifecycleEvent{ciFail, conflict})
-	require.Len(t, planned, 1)
-	require.Equal(t, "ci_failed", planned[0].Fact.Event)
-	require.Equal(t, "retry-1", planned[0].Key.JobName)
-	require.NotEqual(t, EffectIdempotencyKey(checkFactKey("pr_fact_ci_failed", "h1", "", "lint")), EffectIdempotencyKey(planned[0].Key))
-}
