@@ -399,7 +399,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list && \
     apt-get update && apt-get install -y --no-install-recommends gh
 
-# Runner-specific toolchain & CLIs: Rust stable, roborev, Docker CLI + plugins, claude, muse, actions-runner
+# Runner-specific toolchain & CLIs: Rust stable, roborev, Docker CLI + plugins, claude, agy, muse, actions-runner
 COPY --link --from=rust-builder /usr/local/rustup /usr/local/rustup
 COPY --link --chown=1000:1000 --from=rust-builder /usr/local/cargo /usr/local/cargo
 COPY --link --chown=1000:1000 --from=cli-tools /out-rust/usr/local/bin/cargo-llvm-cov /usr/local/cargo/bin/cargo-llvm-cov
@@ -407,6 +407,7 @@ COPY --link --from=roborev-builder /out/bin/ /usr/local/bin/
 COPY --link --from=docker:29-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --link --from=docker:29-cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
 COPY --link --from=npm-claude /opt/npm-global /opt/npm-global
+COPY --link --from=cli-tools /out-agy/usr/local/bin/ /usr/local/bin/
 COPY --link --from=cli-tools /out-muse/usr/local/bin/ /usr/local/bin/
 COPY --link --from=cli-tools /out-runner/usr/local/bin/ /usr/local/bin/
 COPY --link --chown=1000:1000 --from=ghcr.io/actions/actions-runner:2.338.2 /home/runner /actions-runner
@@ -420,8 +421,8 @@ ENV RUSTUP_HOME="/usr/local/rustup" \
     PATH="/opt/npm-global/bin:/usr/local/cargo/bin:/usr/local/go/bin:/data/cache/go/bin:/home/ubuntu/go/bin:/root/go/bin:${PATH}"
 
 RUN (useradd -m -u 1000 runner 2>/dev/null || true) && \
-    mkdir -p /data /home/ubuntu/.roborev /home/ubuntu/.claude/projects /home/ubuntu/.config/muse/sessions /home/ubuntu/.local/share /home/ubuntu/.docker/buildx/instances && \
-    chmod 0700 /home/ubuntu/.roborev /home/ubuntu/.claude /home/ubuntu/.config/muse && \
+    mkdir -p /data /home/ubuntu/.roborev /home/ubuntu/.claude/projects /home/ubuntu/.gemini/antigravity-cli /home/ubuntu/.config/muse/sessions /home/ubuntu/.local/share /home/ubuntu/.docker/buildx/instances && \
+    chmod 0700 /home/ubuntu/.roborev /home/ubuntu/.claude /home/ubuntu/.gemini /home/ubuntu/.gemini/antigravity-cli /home/ubuntu/.config/muse && \
     printf '{"hasCompletedOnboarding":true}\n' > /home/ubuntu/.claude.json && \
     chmod 0600 /home/ubuntu/.claude.json && \
     printf '{"schema_version":1}\n' > /home/ubuntu/.config/muse/settings.json && \
