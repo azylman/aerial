@@ -469,9 +469,13 @@ describe('Aerial Desktop Settings View', () => {
       { desktop_version: 'v0.3.0', vm_version: 'v0.2.0' },
       { launch_at_login: false, auto_start_vm: true, keep_awake_on_power: false },
     );
+    vi.mocked(bridge.getVersionInfo)
+      .mockResolvedValueOnce({ desktop_version: 'v0.3.0', vm_version: 'v0.2.0' })
+      .mockResolvedValue({ desktop_version: 'v0.3.0', vm_version: 'v0.2.1' });
     render(<App bridge={bridge} />);
 
     expect(await screen.findByRole('heading', { name: 'Aerial Settings' }, { timeout: 3000 })).toBeTruthy();
+    expect(await screen.findByText('App v0.3.0 · Runtime v0.2.0 · Core abc1234')).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Resource presets' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Casual' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Light dev' })).toBeTruthy();
@@ -503,6 +507,10 @@ describe('Aerial Desktop Settings View', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Re-download' }));
     await waitFor(() => {
       expect(bridge.repullVMImage).toHaveBeenCalledTimes(1);
+    });
+    await waitFor(() => {
+      expect(screen.getByText('App v0.3.0 · Runtime v0.2.1 · Core abc1234')).toBeTruthy();
+      expect(bridge.checkAllUpdates).toHaveBeenCalledTimes(2);
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'View Logs' }));
@@ -1046,6 +1054,9 @@ describe('Unified Updates UI', () => {
       { state: 'running' },
       { desktop_version: 'v0.3.0', vm_version: 'vm/v0.2.0' },
     );
+    vi.mocked(bridge.getVersionInfo)
+      .mockResolvedValueOnce({ desktop_version: 'v0.3.0', vm_version: 'vm/v0.2.0' })
+      .mockResolvedValue({ desktop_version: 'v0.3.0', vm_version: 'vm/v0.2.1' });
 
     render(<App bridge={bridge} view="settings" />);
 
@@ -1058,6 +1069,7 @@ describe('Unified Updates UI', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
     await waitFor(() => {
       expect(bridge.checkAllUpdates).toHaveBeenCalledTimes(2);
+      expect(screen.getByText('App v0.3.0 · Runtime vm/v0.2.1 · Core abc1234')).toBeTruthy();
     });
   });
 

@@ -1169,3 +1169,134 @@ func TestDesktopService_UpdateDesktopApp_SpawnFailureSkipsQuitAndCleansDirs(t *t
 	assert.NoDirExists(t, updater.stageDir)
 	assert.NoDirExists(t, updater.spawnedArgs.BackupDir)
 }
+
+func TestDesktopService_CheckVMUpdate_LegacyMissingInstalledVersion(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name               string
+		driverRefresher    bool
+		vmState            vm.VMState
+		statusErr          error
+		releaseVersion     string
+		installedVMVersion string
+		vmInfo             installer.VMUpdateInfo
+		vmErr              error
+		wantAvailable      bool
+		wantErr            bool
+	}{
+		{
+			name:            "installed_running_vm_missing_version_surfaces_update",
+			driverRefresher: true,
+			vmState:         vm.VMStateRunning,
+			releaseVersion:  "latest",
+			vmInfo:          installer.VMUpdateInfo{LatestVersion: "vm/v0.1.29", UpdateAvailable: false},
+			wantAvailable:   true,
+		},
+		{
+			name:            "installed_stopped_vm_missing_version_surfaces_update",
+			driverRefresher: true,
+			vmState:         vm.VMStateStopped,
+			releaseVersion:  "latest",
+			vmInfo:          installer.VMUpdateInfo{LatestVersion: "vm/v0.1.29", UpdateAvailable: false},
+			wantAvailable:   true,
+		},
+		{
+			name:            "not_installed_vm_stays_suppressed",
+			driverRefresher: true,
+			vmState:         vm.VMStateNotInstalled,
+			releaseVersion:  "latest",
+			vmInfo:          installer.VMUpdateInfo{LatestVersion: "vm/v0.1.29", UpdateAvailable: false},
+			wantAvailable:   false,
+		},
+		{
+			name:            "error_vm_state_stays_suppressed",
+			driverRefresher: true,
+			vmState:         vm.VMStateError,
+			releaseVersion:  "latest",
+			vmInfo:          installer.VMUpdateInfo{LatestVersion: "vm/v0.1.29", UpdateAvailable: false},
+			wantAvailable:   false,
+		},
+		{
+			name:            "status_error_stays_suppressed",
+			driverRefresher: true,
+			vmState:         vm.VMStateRunning,
+			statusErr:       errors.New("limactl failed"),
+			releaseVersion:  "latest",
+			vmInfo:          installer.VMUpdateInfo{LatestVersion: "vm/v0.1.29", UpdateAvailable: false},
+			wantAvailable:   false,
+		},
+		{
+			name:            "non_refresher_driver_stays_suppressed",
+			driverRefresher: false,
+			vmState:         vm.VMStateRunning,
+			releaseVersion:  "latest",
+			vmInfo:          installer.VMUpdateInfo{LatestVersion: "vm/v0.1.29", UpdateAvailable: false},
+			wantAvailable:   false,
+		},
+		{
+			name:            "dev_release_stays_suppressed",
+			driverRefresher: true,
+			vmState:         vm.VMStateRunning,
+			releaseVersion:  "dev",
+			vmInfo:          installer.VMUpdateInfo{LatestVersion: "vm/v0.1.29", UpdateAvailable: false},
+			wantAvailable:   false,
+		},
+		{
+			name:               "recorded_installed_version_uses_semver_result",
+			driverRefresher:    true,
+			vmState:            vm.VMStateRunning,
+			releaseVersion:     "latest",
+			installedVMVersion: "vm/v0.1.29",
+			vmInfo:             installer.VMUpdateInfo{CurrentVersion: "vm/v0.1.29", LatestVersion: "vm/v0.1.29", UpdateAvailable: false},
+			wantAvailable:      false,
+		},
+		{
+			name:            "empty_latest_version_stays_suppressed",
+			driverRefresher: true,
+			vmState:         vm.VMStateRunning,
+			releaseVersion:  "latest",
+			vmInfo:          installer.VMUpdateInfo{LatestVersion: "", UpdateAvailable: false},
+			wantAvailable:   false,
+		},
+		{
+			name:            "checker_error_propagates",
+			driverRefresher: true,
+			vmState:         vm.VMStateRunning,
+			releaseVersion:  "latest",
+			vmErr:           errors.New("feed unavailable"),
+			wantErr:         true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			baseDriver := fakeVMDriver{
+				status:    vm.VMStatus{State: tc.vmState},
+				statusErr: tc.statusErr,
+			}
+			var driver vm.VMDriver = &baseDriver
+			if tc.driverRefresher {
+				driver = &fakeLegacyBootstrapDriver{fakeVMDriver: &baseDriver}
+			}
+			store := &fakePrefsStore{prefs: DesktopPrefs{InstalledVMVersion: tc.installedVMVersion}}
+			svc, err := NewDesktopService(DesktopServiceConfig{
+				Driver:         driver,
+				Fetcher:        &fakeUnifiedUpdateFetcher{vmInfo: tc.vmInfo, vmErr: tc.vmErr},
+				PrefsStore:     store,
+				ReleaseVersion: tc.releaseVersion,
+			})
+			require.NoError(t, err)
+
+			got, err := svc.checkVMUpdate(t.Context())
+			if tc.wantErr {
+				require.ErrorContains(t, err, "feed unavailable")
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantAvailable, got.UpdateAvailable)
+		})
+	}
+}
