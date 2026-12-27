@@ -30,6 +30,8 @@ GO_DEADCODE_TARGETS = [
     "//pkg/buildplan:buildplan_test",
     "//pkg/cardwire:cardwire",
     "//pkg/cardwire:cardwire_test",
+    "//pkg/configrepo:configrepo",
+    "//pkg/configrepo:configrepo_test",
     "//pkg/discordutil:discordutil",
     "//pkg/discordutil:discordutil_test",
     "//pkg/docketwire:docketwire",
