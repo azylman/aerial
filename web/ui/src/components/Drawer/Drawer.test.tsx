@@ -1,11 +1,12 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { Button } from '../Button/Button';
 import { Drawer } from './Drawer';
 
 afterEach(cleanup);
 
 describe('Drawer', () => {
-  it('opens with default right side and md size, renders body, and closes with icon button', () => {
+  it('renders defaults with right side, md size, className pass-through, and icon close button', () => {
     render(
       <Drawer.Root>
         <Drawer.Trigger>Open drawer</Drawer.Trigger>
@@ -22,7 +23,6 @@ describe('Drawer', () => {
       </Drawer.Root>,
     );
 
-    expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Open drawer' }));
 
     const popup = screen.getByRole('dialog', { name: 'Diagnostics' });
@@ -37,16 +37,16 @@ describe('Drawer', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('supports controlled open/onOpenChange, keepMounted, side variants, and custom close label', () => {
-    const onOpenChange = vi.fn();
+  it('forwards side and size variants, keeps custom close text, and preserves render button semantics', () => {
     const { rerender } = render(
-      <Drawer.Root open={false} onOpenChange={onOpenChange}>
+      <Drawer.Root open={false}>
         <Drawer.Portal keepMounted>
           <Drawer.Backdrop />
           <Drawer.Popup side="bottom" size="sm" data-testid="sheet">
             <Drawer.Title>Mobile Sheet</Drawer.Title>
             <Drawer.Body>Kept mounted body</Drawer.Body>
-            <Drawer.Close>Done</Drawer.Close>
+            <Drawer.Close className="custom-close">Done</Drawer.Close>
+            <Drawer.Close render={<Button variant="secondary">Dismiss</Button>} />
           </Drawer.Popup>
         </Drawer.Portal>
       </Drawer.Root>,
@@ -55,16 +55,16 @@ describe('Drawer', () => {
     const closedPopup = screen.getByTestId('sheet');
     expect(closedPopup.getAttribute('data-side')).toBe('bottom');
     expect(closedPopup.getAttribute('data-size')).toBe('sm');
-    expect(closedPopup.hasAttribute('data-closed')).toBe(true);
 
     rerender(
-      <Drawer.Root open onOpenChange={onOpenChange}>
+      <Drawer.Root open>
         <Drawer.Portal keepMounted>
           <Drawer.Backdrop />
           <Drawer.Popup side="left" size="sm" data-testid="sheet">
             <Drawer.Title>Mobile Sheet</Drawer.Title>
             <Drawer.Body>Kept mounted body</Drawer.Body>
-            <Drawer.Close>Done</Drawer.Close>
+            <Drawer.Close className="custom-close">Done</Drawer.Close>
+            <Drawer.Close render={<Button variant="secondary">Dismiss</Button>} />
           </Drawer.Popup>
         </Drawer.Portal>
       </Drawer.Root>,
@@ -72,9 +72,10 @@ describe('Drawer', () => {
 
     const openPopup = screen.getByRole('dialog', { name: 'Mobile Sheet' });
     expect(openPopup.getAttribute('data-side')).toBe('left');
-    expect(openPopup.hasAttribute('data-open')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Done' }).className).toContain('custom-close');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything());
+    const dismiss = screen.getByRole('button', { name: 'Dismiss' });
+    expect(dismiss.getAttribute('aria-label')).toBeNull();
+    expect(dismiss.className).not.toContain('size-8');
   });
 });

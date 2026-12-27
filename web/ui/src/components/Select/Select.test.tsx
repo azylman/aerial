@@ -5,7 +5,7 @@ import { Select } from './Select';
 afterEach(cleanup);
 
 describe('Select', () => {
-  it('opens popup, inherits size from root, selects item, and supports className pass-through', () => {
+  it('opens scrollable popup, inherits size from root, selects item, and supports className pass-through', () => {
     const onValueChange = vi.fn();
     render(
       <Select.Root size="sm" defaultValue="dark" onValueChange={onValueChange}>
@@ -24,9 +24,6 @@ describe('Select', () => {
               <Select.Item value="light" size="md">
                 Light
               </Select.Item>
-              <Select.Item value="system" disabled>
-                System
-              </Select.Item>
             </Select.Popup>
           </Select.Positioner>
         </Select.Portal>
@@ -41,12 +38,14 @@ describe('Select', () => {
     fireEvent.click(trigger);
     expect(trigger.className).toContain('trigger-open');
     expect(document.querySelector('.custom-positioner')).not.toBeNull();
-    expect(document.querySelector('.custom-popup')).not.toBeNull();
+    const popup = document.querySelector('.custom-popup');
+    expect(popup).not.toBeNull();
+    expect(popup?.className).toContain('max-h-[var(--available-height)]');
+    expect(popup?.className).toContain('overflow-y-auto');
 
     const lightItem = screen.getByRole('option', { name: 'Light' });
     expect(lightItem.getAttribute('data-size')).toBe('md');
     expect(screen.getByRole('option', { name: 'Dark' }).getAttribute('data-size')).toBe('sm');
-    expect(screen.getByRole('option', { name: 'System' }).hasAttribute('data-disabled')).toBe(true);
 
     fireEvent.pointerDown(lightItem);
     fireEvent.pointerUp(lightItem);

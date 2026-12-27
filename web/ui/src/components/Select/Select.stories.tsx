@@ -8,10 +8,21 @@ const meta: Meta = {
 export default meta;
 type Story = StoryObj;
 
+const THEME_ITEMS: Record<string, string> = {
+  dark: 'Dark (Mocha)',
+  light: 'Light (Polar Slate)',
+  system: 'System (Unavailable)',
+};
+
+const DENSITY_ITEMS: Record<string, string> = {
+  sm: 'Compact',
+  md: 'Comfortable',
+};
+
 export const Default: Story = {
   render: () => (
     <div className="flex flex-wrap items-center gap-4">
-      <Select.Root defaultValue="dark" size="md">
+      <Select.Root defaultValue="dark" items={THEME_ITEMS} size="md">
         <Select.Trigger aria-label="Theme" className="w-48">
           <Select.Value />
         </Select.Trigger>
@@ -28,7 +39,7 @@ export const Default: Story = {
         </Select.Portal>
       </Select.Root>
 
-      <Select.Root defaultValue="sm" size="sm">
+      <Select.Root defaultValue="sm" items={DENSITY_ITEMS} size="sm">
         <Select.Trigger aria-label="Density" className="w-40">
           <Select.Value />
         </Select.Trigger>

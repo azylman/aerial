@@ -25,15 +25,15 @@ export const Default: Story = {
             </div>
             <Dialog.Close />
           </Dialog.Header>
-          <div className="flex flex-col gap-4 px-5 py-4 text-sm text-ink-muted">
-            <p>Review the target revision before proceeding with the rollout.</p>
+          <Dialog.Body className="space-y-4">
+            <p className="text-ink-muted">
+              Review the target revision before proceeding with the rollout.
+            </p>
             <div className="flex justify-end gap-2">
-              <Dialog.Close>Cancel</Dialog.Close>
-              <Dialog.Close className="border-transparent bg-accent text-canvas hover:opacity-90">
-                Confirm deploy
-              </Dialog.Close>
+              <Dialog.Close render={<Button variant="secondary">Cancel</Button>} />
+              <Dialog.Close render={<Button variant="primary">Confirm deploy</Button>} />
             </div>
-          </div>
+          </Dialog.Body>
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>

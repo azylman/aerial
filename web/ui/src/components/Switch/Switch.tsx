@@ -60,10 +60,12 @@ export function Switch({
   return (
     <label
       data-disabled={disabled ? '' : undefined}
-      className="inline-flex cursor-pointer items-center gap-2.5 select-none text-ink data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50"
+      className="inline-flex cursor-pointer items-center gap-2.5 select-none text-ink data-[disabled]:cursor-not-allowed"
     >
       {switchControl}
-      <span className={cn('font-medium', LABEL_SIZE_CLASSES[size])}>{label}</span>
+      <span className={cn('font-medium', LABEL_SIZE_CLASSES[size], disabled ? 'opacity-50' : undefined)}>
+        {label}
+      </span>
     </label>
   );
 }

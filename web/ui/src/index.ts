@@ -46,6 +46,7 @@ export {
 export {
   Dialog,
   type DialogBackdropProps,
+  type DialogBodyProps,
   type DialogCloseProps,
   type DialogDescriptionProps,
   type DialogHeaderProps,

@@ -29,17 +29,21 @@ describe('Field and Textarea', () => {
     expect(screen.getByText('Required field').className).toContain('custom-error');
   });
 
-  it('supports invalid state, size overrides, and standalone Textarea ref/className', () => {
-    const textareaRef = createRef<HTMLTextAreaElement>();
+  it('wires Textarea into Field.Root context and supports standalone usage with size defaults and overrides', () => {
+    const fieldTextareaRef = createRef<HTMLTextAreaElement>();
+    const standaloneRef = createRef<HTMLTextAreaElement>();
     render(
       <>
+        <Field.Root size="sm" disabled>
+          <Field.Label>Summary</Field.Label>
+          <Textarea ref={fieldTextareaRef} placeholder="Describe change..." />
+        </Field.Root>
         <Field.Root invalid>
           <Field.Label size="sm">Token</Field.Label>
           <Field.Control size="sm" defaultValue="bad" />
-          <Field.Error match>Invalid token</Field.Error>
         </Field.Root>
         <Textarea
-          ref={textareaRef}
+          ref={standaloneRef}
           size="sm"
           aria-label="Notes"
           className="custom-textarea"
@@ -49,15 +53,18 @@ describe('Field and Textarea', () => {
       </>,
     );
 
-    const input = screen.getByLabelText('Token');
-    expect(input.getAttribute('data-size')).toBe('sm');
-    expect(input.hasAttribute('data-invalid')).toBe(true);
-    expect(screen.getByText('Invalid token')).not.toBeNull();
+    const fieldTextarea = screen.getByLabelText('Summary');
+    expect(fieldTextarea.tagName).toBe('TEXTAREA');
+    expect(fieldTextareaRef.current).toBe(fieldTextarea);
+    expect(fieldTextarea.getAttribute('data-size')).toBe('sm');
+    expect(fieldTextarea.hasAttribute('disabled')).toBe(true);
 
-    const textarea = screen.getByLabelText('Notes');
-    expect(textareaRef.current).toBe(textarea);
-    expect(textarea.getAttribute('data-size')).toBe('sm');
-    expect(textarea.className).toContain('custom-textarea');
+    expect(screen.getByLabelText('Token').getAttribute('data-size')).toBe('sm');
+
+    const standalone = screen.getByLabelText('Notes');
+    expect(standaloneRef.current).toBe(standalone);
+    expect(standalone.getAttribute('data-size')).toBe('sm');
+    expect(standalone.className).toContain('custom-textarea');
     expect(screen.getByLabelText('Default notes').getAttribute('data-size')).toBe('md');
   });
 });

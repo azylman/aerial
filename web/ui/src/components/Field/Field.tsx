@@ -4,7 +4,12 @@ import { cn } from '../../lib/cn';
 
 export type FieldSize = 'sm' | 'md';
 
-const FieldSizeContext = createContext<FieldSize>('md');
+interface FieldContextValue {
+  inField: boolean;
+  size: FieldSize;
+}
+
+const FieldContext = createContext<FieldContextValue>({ inField: false, size: 'md' });
 
 export interface FieldRootProps extends BaseField.Root.Props {
   size?: FieldSize;
@@ -58,18 +63,18 @@ function mergeClassName<S>(
 
 function FieldRoot({ size = 'md', className, ...props }: FieldRootProps) {
   return (
-    <FieldSizeContext.Provider value={size}>
+    <FieldContext.Provider value={{ inField: true, size }}>
       <BaseField.Root
         data-size={size}
         className={mergeClassName(ROOT_CLASSES, className)}
         {...props}
       />
-    </FieldSizeContext.Provider>
+    </FieldContext.Provider>
   );
 }
 
 function FieldLabel({ size, className, ...props }: FieldLabelProps) {
-  const inheritedSize = useContext(FieldSizeContext);
+  const { size: inheritedSize } = useContext(FieldContext);
   const resolvedSize = size ?? inheritedSize;
   const baseClasses = cn(LABEL_BASE_CLASSES, LABEL_SIZE_CLASSES[resolvedSize]);
   return (
@@ -82,7 +87,7 @@ function FieldLabel({ size, className, ...props }: FieldLabelProps) {
 }
 
 function FieldControl({ size, className, ...props }: FieldControlProps) {
-  const inheritedSize = useContext(FieldSizeContext);
+  const { size: inheritedSize } = useContext(FieldContext);
   const resolvedSize = size ?? inheritedSize;
   const baseClasses = cn(CONTROL_BASE_CLASSES, CONTROL_SIZE_CLASSES[resolvedSize]);
   return (
@@ -104,16 +109,27 @@ function FieldError({ className, ...props }: FieldErrorProps) {
   return <BaseField.Error className={mergeClassName(ERROR_CLASSES, className)} {...props} />;
 }
 
-export function Textarea({ size, className, ...props }: TextareaProps) {
-  const inheritedSize = useContext(FieldSizeContext);
+export function Textarea({ size, className, ref, ...props }: TextareaProps) {
+  const { inField, size: inheritedSize } = useContext(FieldContext);
   const resolvedSize = size ?? inheritedSize;
-  return (
-    <textarea
-      data-size={resolvedSize}
-      className={cn(CONTROL_BASE_CLASSES, TEXTAREA_SIZE_CLASSES[resolvedSize], 'resize-y', className)}
-      {...props}
-    />
+  const classes = cn(
+    CONTROL_BASE_CLASSES,
+    TEXTAREA_SIZE_CLASSES[resolvedSize],
+    'resize-y',
+    className,
   );
+
+  if (inField) {
+    return (
+      <BaseField.Control
+        data-size={resolvedSize}
+        className={classes}
+        render={<textarea ref={ref} {...props} />}
+      />
+    );
+  }
+
+  return <textarea ref={ref} data-size={resolvedSize} className={classes} {...props} />;
 }
 
 export const Field = {

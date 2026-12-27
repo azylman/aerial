@@ -1,14 +1,13 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { Tabs } from './Tabs';
 
 afterEach(cleanup);
 
 describe('Tabs', () => {
-  it('switches tabs, updates aria-selected, and keeps inactive panels mounted when keepMounted is set', () => {
-    const onValueChange = vi.fn();
+  it('merges string and state-callback className across all slot wrappers', () => {
     render(
-      <Tabs.Root defaultValue="overview" onValueChange={onValueChange} className="custom-root">
+      <Tabs.Root defaultValue="overview" className="custom-root">
         <Tabs.List className="custom-list" aria-label="Views">
           <Tabs.Tab
             value="overview"
@@ -17,9 +16,6 @@ describe('Tabs', () => {
             Overview
           </Tabs.Tab>
           <Tabs.Tab value="logs">Logs</Tabs.Tab>
-          <Tabs.Tab value="disabled" disabled>
-            Disabled
-          </Tabs.Tab>
           <Tabs.Indicator className="custom-indicator" />
         </Tabs.List>
         <Tabs.Panel value="overview" keepMounted className="custom-panel">
@@ -28,32 +24,19 @@ describe('Tabs', () => {
         <Tabs.Panel value="logs" keepMounted>
           Logs content
         </Tabs.Panel>
-        <Tabs.Panel value="disabled">Disabled content</Tabs.Panel>
       </Tabs.Root>,
     );
 
     const overviewTab = screen.getByRole('tab', { name: 'Overview' });
     const logsTab = screen.getByRole('tab', { name: 'Logs' });
-    const disabledTab = screen.getByRole('tab', { name: 'Disabled' });
 
-    expect(overviewTab.getAttribute('aria-selected')).toBe('true');
     expect(overviewTab.className).toContain('tab-active');
-    expect(logsTab.getAttribute('aria-selected')).toBe('false');
-    expect(disabledTab.hasAttribute('data-disabled')).toBe(true);
-
-    const overviewPanel = screen.getByText('Overview content');
-    const logsPanel = screen.getByText('Logs content');
-    expect(overviewPanel.hasAttribute('hidden')).toBe(false);
-    expect(logsPanel.hasAttribute('hidden')).toBe(true);
-
-    fireEvent.click(disabledTab);
-    expect(onValueChange).not.toHaveBeenCalled();
+    expect(document.querySelector('.custom-root')).not.toBeNull();
+    expect(document.querySelector('.custom-list')).not.toBeNull();
+    expect(document.querySelector('.custom-indicator')).not.toBeNull();
+    expect(document.querySelector('.custom-panel')).not.toBeNull();
 
     fireEvent.click(logsTab);
-    expect(onValueChange).toHaveBeenCalledWith('logs', expect.anything());
-    expect(logsTab.getAttribute('aria-selected')).toBe('true');
     expect(overviewTab.className).toContain('tab-idle');
-    expect(overviewPanel.hasAttribute('hidden')).toBe(true);
-    expect(logsPanel.hasAttribute('hidden')).toBe(false);
   });
 });

@@ -19,17 +19,17 @@ export type DrawerBodyProps = ComponentPropsWithRef<'div'>;
 export type DrawerCloseProps = BaseDialog.Close.Props;
 
 const BACKDROP_CLASSES =
-  'fixed inset-0 z-40 bg-[rgb(var(--ae-canvas-rgb)/0.6)] backdrop-blur-sm transition-opacity duration-200 ease-out data-[open]:opacity-100 data-[closed]:pointer-events-none data-[closed]:opacity-0 motion-reduce:transition-none';
+  'fixed inset-0 z-40 bg-[rgb(var(--ae-canvas-rgb)/0.6)] backdrop-blur-sm transition-opacity duration-200 ease-out data-[open]:opacity-100 data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 data-[closed]:pointer-events-none data-[closed]:opacity-0 motion-reduce:transition-none';
 
 const POPUP_BASE_CLASSES =
-  'fixed z-50 flex flex-col border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink backdrop-blur-md shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] outline-none overscroll-contain transition-[transform,opacity,visibility] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] data-[open]:opacity-100 data-[open]:visible data-[open]:translate-x-0 data-[open]:translate-y-0 data-[closed]:pointer-events-none data-[closed]:opacity-0 data-[closed]:invisible motion-reduce:transition-none';
+  'fixed z-50 flex flex-col border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink backdrop-blur-md shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] outline-none overscroll-contain transition-[translate,opacity,visibility] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] data-[open]:opacity-100 data-[open]:visible data-[open]:translate-x-0 data-[open]:translate-y-0 data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 data-[closed]:pointer-events-none data-[closed]:opacity-0 data-[closed]:invisible motion-reduce:transition-none';
 
 const POPUP_SIDE_CLASSES: Record<DrawerSide, string> = {
   right:
-    'inset-y-0 right-0 left-auto h-full rounded-l-xl border-r-0 data-[closed]:translate-x-full',
-  left: 'inset-y-0 left-0 right-auto h-full rounded-r-xl border-l-0 data-[closed]:-translate-x-full',
+    'inset-y-0 right-0 left-auto h-full rounded-l-xl border-r-0 data-[starting-style]:translate-x-full data-[ending-style]:translate-x-full data-[closed]:translate-x-full',
+  left: 'inset-y-0 left-0 right-auto h-full rounded-r-xl border-l-0 data-[starting-style]:-translate-x-full data-[ending-style]:-translate-x-full data-[closed]:-translate-x-full',
   bottom:
-    'inset-x-0 bottom-0 top-auto w-full rounded-t-2xl border-b-0 data-[closed]:translate-y-full',
+    'inset-x-0 bottom-0 top-auto w-full rounded-t-2xl border-b-0 data-[starting-style]:translate-y-full data-[ending-style]:translate-y-full data-[closed]:translate-y-full',
 };
 
 const POPUP_SIZE_CLASSES: Record<DrawerSide, Record<DrawerSize, string>> = {
@@ -137,11 +137,22 @@ function DrawerBody({ className, children, ...props }: DrawerBodyProps) {
   );
 }
 
-function DrawerClose({ className, children, 'aria-label': ariaLabel, ...props }: DrawerCloseProps) {
-  const isIconOnly = children === undefined;
-  const baseClasses = isIconOnly ? CLOSE_ICON_CLASSES : CLOSE_TEXT_CLASSES;
+function DrawerClose({
+  className,
+  children,
+  render,
+  'aria-label': ariaLabel,
+  ...props
+}: DrawerCloseProps) {
+  const isIconOnly = children === undefined && render === undefined;
+  const baseClasses = isIconOnly
+    ? CLOSE_ICON_CLASSES
+    : render !== undefined
+      ? ''
+      : CLOSE_TEXT_CLASSES;
   return (
     <BaseDialog.Close
+      render={render}
       aria-label={ariaLabel ?? (isIconOnly ? 'Close drawer' : undefined)}
       className={mergeClassName(baseClasses, className)}
       {...props}
