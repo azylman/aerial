@@ -143,7 +143,7 @@ func (s *Server) openBootstrapConfigPR(ctx context.Context, prParams configPRPar
 	if err != nil {
 		return githubapp.PRResult{}, err
 	}
-	if err = s.patchBootstrapServiceConfigs(prParams, systemChannelID, prefetched, files); err != nil {
+	if err = s.patchBootstrapServiceConfigs(systemChannelID, prefetched, files); err != nil {
 		return githubapp.PRResult{}, err
 	}
 	mergedCfg, cfgChanged, err := harness.MergeBootstrapConfigYAML(prefetched.existingCfg, cfgPatch)

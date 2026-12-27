@@ -177,4 +177,32 @@ describe('CopyButton', () => {
     });
     expect(button.getAttribute('aria-label')).toBe('Token copy failed');
   });
+
+  it('uses failedAriaLabel when provided to preserve descriptive names on failure', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'));
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+      writable: true,
+    });
+
+    render(
+      <CopyButton
+        value="prompt"
+        label="COPY"
+        aria-label="Copy prompt text"
+        failedLabel="COPY"
+        failedAriaLabel="Copy prompt text"
+      />,
+    );
+
+    const button = screen.getByRole('button', { name: 'Copy prompt text' });
+    await act(async () => {
+      fireEvent.click(button);
+      await Promise.resolve();
+    });
+    expect(button.textContent).toBe('COPY');
+    expect(button.getAttribute('aria-label')).toBe('Copy prompt text');
+    expect(button.getAttribute('data-failed')).toBe('true');
+  });
 });

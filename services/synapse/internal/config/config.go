@@ -12,6 +12,7 @@ import (
 	"github.com/samber/oops"
 	"gopkg.in/yaml.v3"
 
+	"github.com/azylman/aerial/pkg/configrepo"
 	"github.com/azylman/aerial/pkg/discordutil"
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/k8sauth"
@@ -42,9 +43,10 @@ type Config struct {
 	// before they address a Restate PRObject/RepoObject. Bound at startup.
 	GitHubOwner string
 	// GitHubAppID and GitHubAppInstallationID identify the GitHub App
-	// (non-secret): github_app_id / github_app_installation_id from the
-	// service YAML, with no env fallback. The token
-	// source is built once at startup, so both require a restart.
+	// (non-secret), resolved via pkg/configrepo: config.yaml config_repo
+	// first, then the legacy service YAML keys, then the GITHUB_APP_ID /
+	// GITHUB_APP_INSTALLATION_ID env vars. The token source is built once
+	// at startup, so both require a restart.
 	GitHubAppID             string
 	GitHubAppInstallationID string
 	RestateURL              string
@@ -144,7 +146,11 @@ func LoadConfig(configPath string) Config {
 	if err != nil {
 		log.Printf("[Synapse] Warning: %v", err)
 	}
-	cfg := buildConfig(fileCfg)
+	repo, err := resolveConfigRepo(configPath, fileCfg)
+	if err != nil {
+		log.Printf("[Synapse] Warning: %v", err)
+	}
+	cfg := buildConfig(fileCfg, repo)
 	cfg.ChannelModes = channelModes
 	return cfg
 }
@@ -164,7 +170,11 @@ func LoadConfigStrict(configPath string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	cfg := buildConfig(fileCfg)
+	repo, err := resolveConfigRepo(configPath, fileCfg)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg := buildConfig(fileCfg, repo)
 	cfg.ChannelModes = channelModes
 	if err := ValidateRequired(&cfg); err != nil {
 		return Config{}, err
@@ -532,9 +542,32 @@ func resolveK8sAuthConfig(fileCfg RouterYAMLConfig, kubeServer string) (bool, k8
 	return k8sCfg.Enabled, k8sCfg
 }
 
-func buildConfig(fileCfg RouterYAMLConfig) Config {
+// resolveConfigRepo resolves the GitHub owner and App IDs through
+// pkg/configrepo: config.yaml's config_repo block, then legacy service YAML
+// values, then env. On error it still returns the legacy-only resolution.
+func resolveConfigRepo(configPath string, fileCfg RouterYAMLConfig) (configrepo.ConfigRepo, error) {
+	rootPath := strings.TrimSpace(fileCfg.ChannelsConfigPath)
+	if rootPath == "" {
+		rootPath = configrepo.RootConfigPathFromServicePath(strings.TrimSpace(configPath))
+	}
+	legacy := configrepo.LegacyValues{
+		Owner:                   fileCfg.GitHubOwner,
+		GitHubAppID:             fileCfg.GitHubAppID,
+		GitHubAppInstallationID: fileCfg.GitHubAppInstallationID,
+	}
+	repo, err := configrepo.Load(rootPath, os.ReadFile, legacy, os.Getenv)
+	if err != nil {
+		// Resolve cannot fail on empty YAML; the error is intentionally dropped.
+		fallback, resolveErr := configrepo.Resolve(nil, legacy, os.Getenv)
+		_ = resolveErr
+		return fallback, oops.In(errDomain).Wrapf(err, "resolve config_repo")
+	}
+	return repo, nil
+}
+
+func buildConfig(fileCfg RouterYAMLConfig, repo configrepo.ConfigRepo) Config {
 	autoUpdateAuthors := model.DedupeTrimmedStrings(fileCfg.AutoUpdatePRAuthors)
-	owner := strings.TrimSpace(fileCfg.GitHubOwner)
+	owner := repo.Owner
 	collaboratorAlerts := NormalizeCollaboratorCIAlerts(owner, fileCfg.CollaboratorCIAlerts)
 
 	var kubeServer string
@@ -560,8 +593,8 @@ func buildConfig(fileCfg RouterYAMLConfig) Config {
 		GitHubCredential:        ghCredential,
 		GitHubWebhookSecret:     strings.TrimSpace(os.Getenv("GITHUB_WEBHOOK_SECRET")),
 		GitHubOwner:             owner,
-		GitHubAppID:             strings.TrimSpace(fileCfg.GitHubAppID),
-		GitHubAppInstallationID: strings.TrimSpace(fileCfg.GitHubAppInstallationID),
+		GitHubAppID:             repo.GitHubAppID,
+		GitHubAppInstallationID: repo.GitHubAppInstallationID,
 		BrainURL:                eriURL,
 		EriURL:                  eriURL,
 		NATSURL:                 strutil.FirstNonEmpty(os.Getenv("NATS_URL"), fileCfg.NATSURL, "nats://nats.aerial:4222"),

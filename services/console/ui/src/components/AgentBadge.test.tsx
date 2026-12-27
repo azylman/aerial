@@ -9,19 +9,23 @@ describe('AgentBadge', () => {
   it('renders default aerial badge when agent is empty or undefined', () => {
     const { rerender } = render(<AgentBadge />);
     let el = screen.getByText('aerial');
-    expect(el.className).toBe('agent-badge agent-aerial');
+    expect(el.classList.contains('agent-badge')).toBe(true);
+    expect(el.classList.contains('agent-aerial')).toBe(true);
     expect(el.getAttribute('data-agent')).toBe('aerial');
     expect(el.getAttribute('data-agent-palette')).toBeNull();
+    expect(el.getAttribute('data-tone')).toBe('accent');
 
     rerender(<AgentBadge agent="" />);
     el = screen.getByText('aerial');
-    expect(el.className).toBe('agent-badge agent-aerial');
+    expect(el.classList.contains('agent-badge')).toBe(true);
+    expect(el.classList.contains('agent-aerial')).toBe(true);
     expect(el.getAttribute('data-agent')).toBe('aerial');
     expect(el.getAttribute('data-agent-palette')).toBeNull();
 
     rerender(<AgentBadge agent={null} />);
     el = screen.getByText('aerial');
-    expect(el.className).toBe('agent-badge agent-aerial');
+    expect(el.classList.contains('agent-badge')).toBe(true);
+    expect(el.classList.contains('agent-aerial')).toBe(true);
     expect(el.getAttribute('data-agent')).toBe('aerial');
     expect(el.getAttribute('data-agent-palette')).toBeNull();
   });
@@ -29,7 +33,8 @@ describe('AgentBadge', () => {
   it('renders explicit aerial badge without palette attributes', () => {
     render(<AgentBadge agent="aerial" />);
     const el = screen.getByText('aerial');
-    expect(el.className).toBe('agent-badge agent-aerial');
+    expect(el.classList.contains('agent-badge')).toBe(true);
+    expect(el.classList.contains('agent-aerial')).toBe(true);
     expect(el.getAttribute('data-agent')).toBe('aerial');
     expect(el.getAttribute('data-agent-palette')).toBeNull();
   });
@@ -39,7 +44,9 @@ describe('AgentBadge', () => {
     const palette = getAgentPaletteIndex(agent);
     render(<AgentBadge agent={agent} />);
     const el = screen.getByText(agent);
-    expect(el.className).toBe(`agent-badge agent-${agent} agent-palette-${palette}`);
+    expect(el.classList.contains('agent-badge')).toBe(true);
+    expect(el.classList.contains(`agent-${agent}`)).toBe(true);
+    expect(el.classList.contains(`agent-palette-${palette}`)).toBe(true);
     expect(el.getAttribute('data-agent')).toBe(agent);
     expect(el.getAttribute('data-agent-palette')).toBe(String(palette));
   });
@@ -47,6 +54,8 @@ describe('AgentBadge', () => {
   it('appends extra className when provided', () => {
     render(<AgentBadge agent="aerial" className="custom-extra" />);
     const el = screen.getByText('aerial');
-    expect(el.className).toBe('agent-badge agent-aerial custom-extra');
+    expect(el.classList.contains('agent-badge')).toBe(true);
+    expect(el.classList.contains('agent-aerial')).toBe(true);
+    expect(el.classList.contains('custom-extra')).toBe(true);
   });
 });

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -25,6 +27,7 @@ const (
 	defaultWorkDir      = "/actions-runner"
 	defaultBazelBin     = "/usr/local/bin/bazel-real"
 	defaultRoborevBin   = "/usr/local/bin/roborev.real"
+	defaultAgyAuthSrc   = "/local/auth/antigravity-oauth-token"
 	bazelShutdownTTL    = 10 * time.Second
 )
 
@@ -40,6 +43,7 @@ type config struct {
 	workDir      string
 	bazelBin     string
 	roborevBin   string
+	agyAuthSrc   string
 	baseEnv      []string
 	stdout       io.Writer
 	stderr       io.Writer
@@ -71,6 +75,7 @@ func loadConfig() config {
 		workDir:      defaultWorkDir,
 		bazelBin:     defaultBazelBin,
 		roborevBin:   defaultRoborevBin,
+		agyAuthSrc:   defaultAgyAuthSrc,
 		baseEnv:      os.Environ(),
 		stdout:       os.Stdout,
 		stderr:       os.Stderr,
@@ -249,6 +254,79 @@ func stopRoborevDaemon(cfg config) {
 	ignoreErr(cmd.Run())
 }
 
+func newUUIDv4() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+func formatJetskiState(installID string) string {
+	return fmt.Sprintf(`post_onboarding:  {
+  completed_steps:  POST_ONBOARDING_STEP_TYPE_MANAGER_WELCOME
+  completed_steps:  POST_ONBOARDING_STEP_TYPE_USAGE_MODE
+  completed_steps:  POST_ONBOARDING_STEP_TYPE_AGENT_CONFIGURATION
+  completed_steps:  POST_ONBOARDING_STEP_TYPE_ADD_WORKSPACE
+}
+installation_uuid:  %q
+migrations:  {
+  key:  3
+  value:  MIGRATION_STATUS_COMPLETED
+}
+migrations:  {
+  key:  4
+  value:  MIGRATION_STATUS_COMPLETED
+}
+migrations:  {
+  key:  5
+  value:  MIGRATION_STATUS_COMPLETED
+}
+`, installID)
+}
+
+func fileMissingOrEmpty(path string) bool {
+	data, err := os.ReadFile(path)
+	return err != nil || len(bytes.TrimSpace(data)) == 0
+}
+
+func seedAntigravityAuth(cfg config) {
+	if !hasLabel(cfg.runnerLabels, "roborev") || cfg.agyAuthSrc == "" {
+		return
+	}
+	srcData, err := os.ReadFile(cfg.agyAuthSrc)
+	if err != nil || len(bytes.TrimSpace(srcData)) == 0 {
+		return
+	}
+	configDir := filepath.Join(cfg.ubuntuHome, ".gemini", "antigravity-cli")
+	if err := os.MkdirAll(configDir, 0o700); err != nil {
+		logf(cfg.stderr, "Warning: failed to create antigravity config dir %s: %v\n", configDir, err)
+		return
+	}
+	tokenPath := filepath.Join(configDir, "antigravity-oauth-token")
+	if err := os.WriteFile(tokenPath, srcData, 0o600); err != nil {
+		logf(cfg.stderr, "Warning: failed to seed %s: %v\n", tokenPath, err)
+		return
+	}
+	installIDPath := filepath.Join(configDir, "installation_id")
+	var installID string
+	if existing, err := os.ReadFile(installIDPath); err == nil && len(bytes.TrimSpace(existing)) > 0 {
+		installID = string(bytes.TrimSpace(existing))
+	} else {
+		installID = newUUIDv4()
+		if err := os.WriteFile(installIDPath, []byte(installID+"\n"), 0o600); err != nil {
+			logf(cfg.stderr, "Warning: failed to write %s: %v\n", installIDPath, err)
+			return
+		}
+	}
+	jetskiPath := filepath.Join(configDir, "jetski_state.pbtxt")
+	if fileMissingOrEmpty(jetskiPath) {
+		if err := os.WriteFile(jetskiPath, []byte(formatJetskiState(installID)), 0o600); err != nil {
+			logf(cfg.stderr, "Warning: failed to write %s: %v\n", jetskiPath, err)
+		}
+	}
+}
+
 func launchRunner(cfg config) (*exec.Cmd, error) {
 	env := buildRunnerEnv(cfg.baseEnv, cfg.runnerLabels)
 	cmd := buildCommand(context.Background(), env, cfg.runnerCmd)
@@ -271,6 +349,7 @@ func run(cfg config) int {
 
 func runWithSignals(cfg config, sigCh <-chan os.Signal) int {
 	slot := acquireBazelSlot(cfg)
+	seedAntigravityAuth(cfg)
 
 	var cleanupOnce sync.Once
 	cleanup := func() {

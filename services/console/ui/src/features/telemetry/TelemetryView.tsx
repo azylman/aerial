@@ -10,7 +10,6 @@ import {
 import { formatTimestamp } from '../../lib/formatters';
 import { buildsBadgeCount, filterByAgent } from '../../store/selectors';
 import { useConsoleStore } from '../../store/store';
-import '../../styles/sections.css';
 import { QueueBadge, TaskQueue } from '../tasks/TaskQueue';
 import { BuildDagGraph } from '../builds/BuildDetail';
 import { resolveBuildDetail } from '../builds/model';

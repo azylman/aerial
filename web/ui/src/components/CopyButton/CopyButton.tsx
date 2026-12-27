@@ -15,6 +15,7 @@ export interface CopyButtonProps
   label?: string;
   copiedLabel?: string;
   failedLabel?: string;
+  failedAriaLabel?: string;
   resetDelay?: number;
   onCopy?: (success: boolean) => void;
 }
@@ -72,6 +73,7 @@ export function CopyButton({
   label,
   copiedLabel = 'Copied',
   failedLabel = 'Copy failed',
+  failedAriaLabel,
   resetDelay = 2500,
   onCopy,
   onClick,
@@ -95,6 +97,7 @@ export function CopyButton({
 
   const icon = copied ? CHECK_ICON : failed ? ERROR_ICON : COPY_ICON;
   const statusText = copied ? copiedLabel : failed ? failedLabel : null;
+  const statusAriaLabel = copied ? copiedLabel : failed ? (failedAriaLabel ?? failedLabel) : null;
   const stateClasses = cn(
     copied && 'text-ok hover:text-ok',
     failed && 'text-danger hover:text-danger',
@@ -107,7 +110,7 @@ export function CopyButton({
         variant={variant}
         size={size}
         onClick={handleClick}
-        aria-label={statusText ?? ariaLabel}
+        aria-label={statusAriaLabel ?? ariaLabel}
         data-copied={copied ? 'true' : undefined}
         data-failed={failed ? 'true' : undefined}
         className={stateClasses}
@@ -119,7 +122,7 @@ export function CopyButton({
     );
   }
 
-  const computedAriaLabel = statusText ?? ariaLabel ?? 'Copy to clipboard';
+  const computedAriaLabel = statusAriaLabel ?? ariaLabel ?? 'Copy to clipboard';
 
   return (
     <IconButton

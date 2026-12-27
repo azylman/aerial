@@ -586,7 +586,7 @@ describe('SchedulesView render isolation', () => {
       name: 'one changed cron re-renders only its card',
       advanceMs: 0,
       next: schedules(CRONS.map((c) => (c.id === 'cron-b' ? { ...c, prompt: 'changed' } : c))),
-      wantIcons: ['alarm', 'calendar', 'clipboard'],
+      wantIcons: ['alarm', 'calendar'],
     },
   ])('$name', ({ advanceMs, next, wantIcons }) => {
     render(<SchedulesView />);

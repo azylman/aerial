@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Unified multi-target OS + toolchain base image for aerial-eri-restate-* and aerial-github-runner.
+# Unified multi-target OS + toolchain base image for aerial-eri-restate and OCI ImageVolume targets.
 # Build with `--build-context repo=.` and `images/base` as the primary build context.
 
 # --- Go SDK & Go CLI tools builder stage ----------------------------------
@@ -20,18 +20,6 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     git clone --depth 1 --branch "${GAZELLE_VERSION}" https://github.com/bazelbuild/bazel-gazelle.git /tmp/gazelle && \
     (cd /tmp/gazelle && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/shared/bin/gazelle ./cmd/gazelle) && \
     rm -rf /tmp/gazelle
-
-# --- RoboRev builder stage (github-runner only) ---------------------------
-FROM golang:1.27.5-bookworm AS roborev-builder
-
-ARG ROBOREV_COMMIT=dd816f9c3f87489334c45a165ac569842594f9ba
-
-RUN --mount=type=cache,target=/go/pkg/mod \
-    --mount=type=cache,target=/root/.cache/go-build \
-    mkdir -p /out/bin && \
-    git clone https://github.com/azylman/roborev.git /tmp/roborev && \
-    (cd /tmp/roborev && git checkout "${ROBOREV_COMMIT}" && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/bin/roborev.real ./cmd/roborev) && \
-    rm -rf /tmp/roborev
 
 # --- Superpowers stage (eri-restate only) ---------------------------------
 FROM alpine:3.25 AS superpowers
@@ -113,7 +101,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     curl \
     tar \
     gzip && \
-    mkdir -p /out-shared/usr/local/bin /out-eri/usr/local/bin /out-agy/usr/local/bin /out-muse/usr/local/bin /out-runner/usr/local/bin /out-rust/usr/local/bin
+    mkdir -p /out-shared/usr/local/bin /out-eri/usr/local/bin /out-agy/usr/local/bin /out-muse/usr/local/bin /out-rust/usr/local/bin
 
 COPY --link --from=jdxcode/mise:2026.12.15 /usr/local/bin/mise /usr/local/bin/mise
 COPY mise.toml /tmp/mise/mise.toml
@@ -133,7 +121,6 @@ RUN MISE_DATA_DIR=/opt/mise \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which helm)" /out-eri/usr/local/bin/helm && \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which link-cli)" /out-eri/usr/local/bin/link-cli && \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which antigravity)" /out-agy/usr/local/bin/agy && \
-    install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which target-determinator)" /out-runner/usr/local/bin/target-determinator && \
     install -m 0755 "$(MISE_DATA_DIR=/opt/mise MISE_CONFIG_FILE=/tmp/mise/mise.toml mise which cargo-llvm-cov)" /out-rust/usr/local/bin/cargo-llvm-cov && \
     /out-rust/usr/local/bin/cargo-llvm-cov llvm-cov --version && \
     rm -rf /opt/mise /tmp/mise-cache /tmp/mise
@@ -374,78 +361,3 @@ FROM scratch AS toolchain-rust
 COPY --link --from=rust-builder /usr/local/rustup /rustup
 COPY --link --from=rust-builder /usr/local/cargo /cargo
 COPY --link --from=cli-tools /out-rust/usr/local/bin/cargo-llvm-cov /cargo/bin/cargo-llvm-cov
-
-# --- GitHub Actions runner target ----------------------------------------
-FROM base-toolchain AS github-runner
-
-# Runner-only apt packages
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    apt-get update && apt-get install -y --no-install-recommends \
-    libicu78 \
-    libkrb5-3 \
-    zlib1g \
-    libssl3t64 \
-    procps \
-    python3-venv \
-    python3-pip
-
-# Install GitHub CLI (gh)
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    mkdir -p -m 755 /etc/apt/keyrings && \
-    curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/githubcli-archive-keyring.gpg && \
-    chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg && \
-    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list && \
-    apt-get update && apt-get install -y --no-install-recommends gh
-
-# Runner-specific toolchain & CLIs: Rust stable, roborev, Docker CLI + plugins, claude, muse, actions-runner
-COPY --link --from=rust-builder /usr/local/rustup /usr/local/rustup
-COPY --link --chown=1000:1000 --from=rust-builder /usr/local/cargo /usr/local/cargo
-COPY --link --chown=1000:1000 --from=cli-tools /out-rust/usr/local/bin/cargo-llvm-cov /usr/local/cargo/bin/cargo-llvm-cov
-COPY --link --from=roborev-builder /out/bin/ /usr/local/bin/
-COPY --link --from=docker:29-cli /usr/local/bin/docker /usr/local/bin/docker
-COPY --link --from=docker:29-cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
-COPY --link --from=npm-claude /opt/npm-global /opt/npm-global
-COPY --link --from=cli-tools /out-muse/usr/local/bin/ /usr/local/bin/
-COPY --link --from=cli-tools /out-runner/usr/local/bin/ /usr/local/bin/
-COPY --link --chown=1000:1000 --from=ghcr.io/actions/actions-runner:2.338.2 /home/runner /actions-runner
-RUN /usr/local/bin/target-determinator --version
-
-ENV RUSTUP_HOME="/usr/local/rustup" \
-    CARGO_HOME="/usr/local/cargo" \
-    PIP_CACHE_DIR=/cache/pip \
-    CARGO_TARGET_DIR=/cache/cargo-target \
-    NPM_CONFIG_CACHE=/cache/npm \
-    PATH="/opt/npm-global/bin:/usr/local/cargo/bin:/usr/local/go/bin:/data/cache/go/bin:/home/ubuntu/go/bin:/root/go/bin:${PATH}"
-
-RUN (useradd -m -u 1000 runner 2>/dev/null || true) && \
-    mkdir -p /data /home/ubuntu/.roborev /home/ubuntu/.claude/projects /home/ubuntu/.config/muse/sessions /home/ubuntu/.local/share /home/ubuntu/.docker/buildx/instances && \
-    chmod 0700 /home/ubuntu/.roborev /home/ubuntu/.claude /home/ubuntu/.config/muse && \
-    printf '{"hasCompletedOnboarding":true}\n' > /home/ubuntu/.claude.json && \
-    chmod 0600 /home/ubuntu/.claude.json && \
-    printf '{"schema_version":1}\n' > /home/ubuntu/.config/muse/settings.json && \
-    chmod 0600 /home/ubuntu/.config/muse/settings.json && \
-    ln -sfn /cache /data/cache && \
-    ln -sfn /home/ubuntu/.config/muse /home/ubuntu/.local/share/muse && \
-    chown -R 1000:1000 /home/ubuntu /data && \
-    printf '%s\n' "${PATH}" > /actions-runner/.path && \
-    printf '%s\n' \
-        "GOCACHE=${GOCACHE}" \
-        "GOPATH=${GOPATH}" \
-        "GOMODCACHE=${GOMODCACHE}" \
-        "GOLANGCI_LINT_CACHE=${GOLANGCI_LINT_CACHE}" \
-        "GOFLAGS=${GOFLAGS}" \
-        "PIP_CACHE_DIR=${PIP_CACHE_DIR}" \
-        "RUSTUP_HOME=${RUSTUP_HOME}" \
-        "CARGO_HOME=${CARGO_HOME}" \
-        "CARGO_TARGET_DIR=${CARGO_TARGET_DIR}" \
-        "NPM_CONFIG_CACHE=${NPM_CONFIG_CACHE}" \
-        "BAZELISK_HOME=${BAZELISK_HOME}" \
-        > /actions-runner/.env && \
-    chown 1000:1000 /actions-runner/.path /actions-runner/.env && \
-    chmod 0600 /actions-runner/.path /actions-runner/.env
-
-WORKDIR /actions-runner
-
-ENTRYPOINT ["/entrypoint.sh"]
