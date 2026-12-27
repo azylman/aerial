@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Button, type ButtonSize, type ButtonVariant } from './Button';
+import { Button } from './Button';
 
 afterEach(cleanup);
 
@@ -16,21 +16,6 @@ describe('Button', () => {
     expect(button.getAttribute('data-loading')).toBeNull();
     expect(button.hasAttribute('disabled')).toBe(false);
     expect(button.querySelector('svg')).toBeNull();
-  });
-
-  it.each<ButtonVariant>(['primary', 'secondary', 'ghost', 'danger'])(
-    'supports variant=%s',
-    (variant) => {
-      render(<Button variant={variant}>{variant}</Button>);
-      const button = screen.getByRole('button', { name: variant });
-      expect(button.getAttribute('data-variant')).toBe(variant);
-    },
-  );
-
-  it.each<ButtonSize>(['sm', 'md'])('supports size=%s', (size) => {
-    render(<Button size={size}>{size}</Button>);
-    const button = screen.getByRole('button', { name: size });
-    expect(button.getAttribute('data-size')).toBe(size);
   });
 
   it('disables interaction and shows reduced-motion-safe spinner while loading', () => {

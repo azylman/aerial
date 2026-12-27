@@ -95,7 +95,11 @@ export function CopyButton({
 
   const icon = copied ? CHECK_ICON : failed ? ERROR_ICON : COPY_ICON;
   const statusText = copied ? copiedLabel : failed ? failedLabel : null;
-  const stateClasses = cn(copied && 'text-ok', failed && 'text-danger', className);
+  const stateClasses = cn(
+    copied && 'text-ok hover:text-ok',
+    failed && 'text-danger hover:text-danger',
+    className,
+  );
 
   if (label !== undefined) {
     return (
@@ -103,7 +107,7 @@ export function CopyButton({
         variant={variant}
         size={size}
         onClick={handleClick}
-        aria-label={ariaLabel}
+        aria-label={statusText ?? ariaLabel}
         data-copied={copied ? 'true' : undefined}
         data-failed={failed ? 'true' : undefined}
         className={stateClasses}

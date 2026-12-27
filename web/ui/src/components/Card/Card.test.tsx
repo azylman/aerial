@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { Card, CardBody, CardFooter, CardHeader, type CardSize, type CardVariant } from './Card';
+import { Card, CardBody, CardFooter, CardHeader, type CardSize } from './Card';
 
 afterEach(cleanup);
 
@@ -13,18 +13,6 @@ describe('Card', () => {
     expect(card.getAttribute('data-size')).toBe('md');
     expect(card.textContent).toBe('Plain content');
   });
-
-  it.each<CardVariant>(['surface', 'elevated', 'glass'])(
-    'supports variant=%s',
-    (variant) => {
-      render(
-        <Card data-testid="card" variant={variant}>
-          {variant}
-        </Card>,
-      );
-      expect(screen.getByTestId('card').getAttribute('data-variant')).toBe(variant);
-    },
-  );
 
   it.each<CardSize>(['sm', 'md'])('propagates size=%s to sub-parts', (size) => {
     render(

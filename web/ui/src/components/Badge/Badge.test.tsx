@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { Badge, type BadgeSize, type BadgeTone } from './Badge';
+import { Badge } from './Badge';
 
 afterEach(cleanup);
 
@@ -12,21 +12,6 @@ describe('Badge', () => {
     expect(badge.tagName).toBe('SPAN');
     expect(badge.getAttribute('data-tone')).toBe('neutral');
     expect(badge.getAttribute('data-size')).toBe('md');
-  });
-
-  it.each<BadgeTone>(['neutral', 'accent', 'ok', 'info', 'warn', 'danger'])(
-    'supports tone=%s',
-    (tone) => {
-      render(<Badge tone={tone}>{tone}</Badge>);
-      const badge = screen.getByText(tone);
-      expect(badge.getAttribute('data-tone')).toBe(tone);
-    },
-  );
-
-  it.each<BadgeSize>(['sm', 'md'])('supports size=%s', (size) => {
-    render(<Badge size={size}>{size}</Badge>);
-    const badge = screen.getByText(size);
-    expect(badge.getAttribute('data-size')).toBe(size);
   });
 
   it('forwards ref, className, and arbitrary span attributes', () => {

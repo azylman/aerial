@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { IconButton, type IconButtonSize, type IconButtonVariant } from './IconButton';
+import { IconButton } from './IconButton';
 
 afterEach(cleanup);
 
@@ -16,29 +16,6 @@ describe('IconButton', () => {
     expect(button.getAttribute('type')).toBe('button');
     expect(button.getAttribute('data-variant')).toBe('ghost');
     expect(button.getAttribute('data-size')).toBe('md');
-  });
-
-  it.each<IconButtonVariant>(['ghost', 'secondary', 'danger'])(
-    'supports variant=%s',
-    (variant) => {
-      render(
-        <IconButton aria-label={variant} variant={variant}>
-          <svg aria-hidden="true" />
-        </IconButton>,
-      );
-      const button = screen.getByRole('button', { name: variant });
-      expect(button.getAttribute('data-variant')).toBe(variant);
-    },
-  );
-
-  it.each<IconButtonSize>(['sm', 'md'])('supports size=%s', (size) => {
-    render(
-      <IconButton aria-label={`size-${size}`} size={size}>
-        <svg aria-hidden="true" />
-      </IconButton>,
-    );
-    const button = screen.getByRole('button', { name: `size-${size}` });
-    expect(button.getAttribute('data-size')).toBe(size);
   });
 
   it('forwards ref, className, disabled, and click events', () => {

@@ -36,12 +36,16 @@ describe('CopyButton', () => {
     expect(onCopy).toHaveBeenCalledWith(true);
     expect(button.getAttribute('aria-label')).toBe('Copied');
     expect(button.getAttribute('data-copied')).toBe('true');
+    expect(button.className).toContain('text-ok');
+    expect(button.className).toContain('hover:text-ok');
+    expect(button.className).not.toContain('hover:text-ink');
 
     act(() => {
       vi.advanceTimersByTime(1500);
     });
     expect(button.getAttribute('aria-label')).toBe('Copy to clipboard');
     expect(button.getAttribute('data-copied')).toBeNull();
+    expect(button.className).toContain('hover:text-ink');
   });
 
   it('renders labeled button variant and shows copiedLabel / failedLabel', async () => {
@@ -127,5 +131,50 @@ describe('CopyButton', () => {
     expect(writeText).toHaveBeenCalledWith('secret');
     expect(button.getAttribute('aria-label')).toBe('Copy failed');
     expect(button.getAttribute('data-failed')).toBe('true');
+    expect(button.className).toContain('text-danger');
+    expect(button.className).toContain('hover:text-danger');
+    expect(button.className).not.toContain('hover:text-ink');
+  });
+
+  it('updates and restores caller aria-label in labeled mode', async () => {
+    const writeText = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('denied'));
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+      writable: true,
+    });
+
+    render(
+      <CopyButton
+        value="tok_123"
+        label="Copy"
+        aria-label="Copy token"
+        copiedLabel="Copied token"
+        failedLabel="Token copy failed"
+        resetDelay={1000}
+      />,
+    );
+
+    const button = screen.getByRole('button', { name: 'Copy token' });
+
+    await act(async () => {
+      fireEvent.click(button);
+      await Promise.resolve();
+    });
+    expect(button.getAttribute('aria-label')).toBe('Copied token');
+
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(button.getAttribute('aria-label')).toBe('Copy token');
+
+    await act(async () => {
+      fireEvent.click(button);
+      await Promise.resolve();
+    });
+    expect(button.getAttribute('aria-label')).toBe('Token copy failed');
   });
 });

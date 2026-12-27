@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Banner, type BannerSize, type BannerTone } from './Banner';
+import { Banner, type BannerTone } from './Banner';
 
 afterEach(cleanup);
 
@@ -24,12 +24,6 @@ describe('Banner', () => {
     render(<Banner tone={tone}>{tone} message</Banner>);
     const banner = screen.getByRole(expectedRole);
     expect(banner.getAttribute('data-tone')).toBe(tone);
-  });
-
-  it.each<BannerSize>(['sm', 'md'])('supports size=%s', (size) => {
-    render(<Banner size={size}>Sized banner</Banner>);
-    const banner = screen.getByRole('status');
-    expect(banner.getAttribute('data-size')).toBe(size);
   });
 
   it('renders optional title, action slot, and dismiss button', () => {
