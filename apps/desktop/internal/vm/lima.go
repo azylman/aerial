@@ -1048,9 +1048,175 @@ func (d *LimaDriver) migrateLegacyStateToDataDisk(ctx context.Context) error {
 	return nil
 }
 
+func readExistingLimaYAML(limaYAMLPath string) ([]byte, error) {
+	raw, err := os.ReadFile(limaYAMLPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, oops.In(errDomain).With("yaml_path", limaYAMLPath).Wrapf(err, "read instance lima.yaml")
+	}
+	return raw, nil
+}
+
+func yamlMappingValue(node *yaml.Node, key string) *yaml.Node {
+	if node == nil || node.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if node.Content[i].Value == key {
+			return node.Content[i+1]
+		}
+	}
+	return nil
+}
+
+func setYAMLMappingValue(node *yaml.Node, key string, keyNode, valNode *yaml.Node) {
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if node.Content[i].Value == key {
+			node.Content[i+1] = valNode
+			return
+		}
+	}
+	if keyNode == nil {
+		keyNode = &yaml.Node{Kind: yaml.ScalarNode, Value: key}
+	}
+	node.Content = append(node.Content, keyNode, valNode)
+}
+
+func yamlIntField(node *yaml.Node, key string) (int, bool) {
+	v := yamlMappingValue(node, key)
+	if v == nil || v.Kind != yaml.ScalarNode {
+		return 0, false
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(v.Value))
+	if err != nil || n <= 0 {
+		return 0, false
+	}
+	return n, true
+}
+
+func mergeAdditionalDisksNode(renderedRoot, existingDisks *yaml.Node) {
+	if existingDisks == nil || existingDisks.Kind != yaml.SequenceNode {
+		return
+	}
+	renderedDisks := yamlMappingValue(renderedRoot, "additionalDisks")
+	if renderedDisks == nil || renderedDisks.Kind != yaml.SequenceNode {
+		setYAMLMappingValue(renderedRoot, "additionalDisks", nil, existingDisks)
+		return
+	}
+	knownNames := make(map[string]struct{}, len(renderedDisks.Content))
+	for _, entry := range renderedDisks.Content {
+		if nameNode := yamlMappingValue(entry, "name"); nameNode != nil && nameNode.Value != "" {
+			knownNames[nameNode.Value] = struct{}{}
+		}
+	}
+	for _, entry := range existingDisks.Content {
+		if entry.Kind == yaml.MappingNode {
+			if nameNode := yamlMappingValue(entry, "name"); nameNode != nil && nameNode.Value != "" {
+				if _, dup := knownNames[nameNode.Value]; dup {
+					continue
+				}
+				knownNames[nameNode.Value] = struct{}{}
+			}
+		}
+		renderedDisks.Content = append(renderedDisks.Content, entry)
+	}
+}
+
+func mergePortForwardsNode(renderedRoot, existingForwards *yaml.Node) {
+	if existingForwards == nil || existingForwards.Kind != yaml.SequenceNode {
+		return
+	}
+	renderedForwards := yamlMappingValue(renderedRoot, "portForwards")
+	if renderedForwards == nil || renderedForwards.Kind != yaml.SequenceNode {
+		setYAMLMappingValue(renderedRoot, "portForwards", nil, existingForwards)
+		return
+	}
+	managedGuestPorts := make(map[int]struct{}, len(renderedForwards.Content))
+	managedHostPorts := make(map[int]struct{}, len(renderedForwards.Content))
+	for _, entry := range renderedForwards.Content {
+		if gp, ok := yamlIntField(entry, "guestPort"); ok {
+			managedGuestPorts[gp] = struct{}{}
+		}
+		if hp, ok := yamlIntField(entry, "hostPort"); ok {
+			managedHostPorts[hp] = struct{}{}
+		}
+	}
+	for _, entry := range existingForwards.Content {
+		if gp, ok := yamlIntField(entry, "guestPort"); ok {
+			if _, dup := managedGuestPorts[gp]; dup {
+				continue
+			}
+		}
+		if hp, ok := yamlIntField(entry, "hostPort"); ok {
+			if _, dup := managedHostPorts[hp]; dup {
+				continue
+			}
+		}
+		renderedForwards.Content = append(renderedForwards.Content, entry)
+	}
+}
+
+// mergeLimaYAML preserves user customizations from an existing instance lima.yaml while keeping
+// Aerial-managed fields (OS image, VM sizing/runtime, canonical aerial-data disk, and managed
+// wizard/gateway port forwards) authoritative from the freshly rendered template.
+func mergeLimaYAML(rendered, existing []byte) ([]byte, error) {
+	if len(bytes.TrimSpace(existing)) == 0 {
+		return rendered, nil
+	}
+	var existingDoc yaml.Node
+	if err := yaml.Unmarshal(existing, &existingDoc); err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "parse existing instance lima.yaml")
+	}
+	if len(existingDoc.Content) == 0 || (existingDoc.Content[0].Kind == yaml.ScalarNode && existingDoc.Content[0].Tag == "!!null") {
+		return rendered, nil
+	}
+	if existingDoc.Content[0].Kind != yaml.MappingNode {
+		return nil, oops.In(errDomain).New("existing instance lima.yaml must be a YAML mapping")
+	}
+
+	var renderedDoc yaml.Node
+	if err := yaml.Unmarshal(rendered, &renderedDoc); err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "parse rendered aerial.yaml")
+	}
+	if len(renderedDoc.Content) == 0 || renderedDoc.Content[0].Kind != yaml.MappingNode {
+		return nil, oops.In(errDomain).New("rendered aerial.yaml must be a YAML mapping")
+	}
+
+	renderedRoot := renderedDoc.Content[0]
+	existingRoot := existingDoc.Content[0]
+	for i := 0; i+1 < len(existingRoot.Content); i += 2 {
+		keyNode := existingRoot.Content[i]
+		valNode := existingRoot.Content[i+1]
+		switch keyNode.Value {
+		case "vmType", "arch", "rosetta", "containerd", "cpus", "memory", "disk", "images":
+			continue
+		case "additionalDisks":
+			mergeAdditionalDisksNode(renderedRoot, valNode)
+		case "portForwards":
+			mergePortForwardsNode(renderedRoot, valNode)
+		case "mounts":
+			if valNode.Kind == yaml.SequenceNode {
+				setYAMLMappingValue(renderedRoot, "mounts", keyNode, valNode)
+			}
+		default:
+			setYAMLMappingValue(renderedRoot, keyNode.Value, keyNode, valNode)
+		}
+	}
+
+	out, err := yaml.Marshal(&renderedDoc)
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "marshal merged aerial.yaml")
+	}
+	return out, nil
+}
+
 // RefreshRuntime performs a non-destructive OS/VM root-disk upgrade while preserving Aerial and
 // k3s state on the standalone Lima data disk. Existing VMs without a migrated data disk undergo
-// a crash-consistent one-time migration before the root disk is replaced.
+// a crash-consistent one-time migration before the root disk is replaced. User customizations in
+// lima.yaml (such as networks, mounts, extra portForwards, extra additionalDisks, env, and
+// provision entries) are carried forward into the refreshed template.
 func (d *LimaDriver) RefreshRuntime(ctx context.Context, cfg VMConfig) error {
 	cfg = cfg.WithDefaults()
 	if cfg.Name == DefaultInstanceName && d.instanceName != "" {
@@ -1153,6 +1319,19 @@ func (d *LimaDriver) RefreshRuntime(ctx context.Context, cfg VMConfig) error {
 		}
 	}
 
+	renderedYAML, err := RenderLimaYAML(cfg)
+	if err != nil {
+		return err
+	}
+	existingYAML, err := readExistingLimaYAML(instanceYAML)
+	if err != nil {
+		return err
+	}
+	yamlBytes, err := mergeLimaYAML(renderedYAML, existingYAML)
+	if err != nil {
+		return err
+	}
+
 	d.emitProgress("refreshing", "Refreshing Aerial runtime...", "Replacing VM OS disk...")
 	if _, _, err := d.runLima(ctx, "delete", "--force", d.instanceName); err != nil {
 		return err
@@ -1165,10 +1344,6 @@ func (d *LimaDriver) RefreshRuntime(ctx context.Context, cfg VMConfig) error {
 		return oops.In(errDomain).With("marker_path", d.rootReplacedMarkerPath()).Wrapf(err, "write root-replaced marker")
 	}
 
-	yamlBytes, err := RenderLimaYAML(cfg)
-	if err != nil {
-		return err
-	}
 	if err := os.MkdirAll(d.limaHome, 0o700); err != nil {
 		return oops.In(errDomain).With("lima_home", d.limaHome).Wrapf(err, "create LIMA_HOME directory")
 	}
