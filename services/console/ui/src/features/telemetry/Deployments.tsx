@@ -20,23 +20,23 @@ const EMPTY_DEPLOYS: readonly DeploymentStatus[] = Object.freeze([]);
 const selectDeploys = (s: ConsoleState): readonly DeploymentStatus[] => s.status.cluster.data?.deployments ?? EMPTY_DEPLOYS;
 
 const DEPLOY_CARD_STAGE_CLASS: Readonly<Record<string, string>> = {
-  'stage-live': 'border-[rgb(var(--ae-ok-rgb)/0.4)]',
-  'stage-swapping': 'border-[rgb(var(--ae-info-rgb)/0.4)]',
-  'stage-awaiting_pull': 'border-[rgb(var(--ae-accent-rgb)/0.4)]',
-  'stage-pulling': 'border-[rgb(var(--ae-accent-rgb)/0.4)]',
-  'stage-active': 'border-[rgb(var(--ae-accent-rgb)/0.4)]',
-  'stage-building': 'border-[rgb(var(--ae-accent-rgb)/0.4)]',
-  'stage-failed': 'border-[var(--accent-crimson)]',
-  'stage-degraded': 'border-[var(--accent-crimson)]',
+  'stage-live': 'border-[rgb(var(--ae-ok-rgb)/0.4)] hover:border-[rgb(var(--ae-ok-rgb)/0.4)]',
+  'stage-swapping': 'border-[rgb(var(--ae-info-rgb)/0.4)] hover:border-[rgb(var(--ae-info-rgb)/0.4)]',
+  'stage-awaiting_pull': 'border-[rgb(var(--ae-accent-rgb)/0.4)] hover:border-[rgb(var(--ae-accent-rgb)/0.4)]',
+  'stage-pulling': 'border-[rgb(var(--ae-accent-rgb)/0.4)] hover:border-[rgb(var(--ae-accent-rgb)/0.4)]',
+  'stage-active': 'border-[rgb(var(--ae-accent-rgb)/0.4)] hover:border-[rgb(var(--ae-accent-rgb)/0.4)]',
+  'stage-building': 'border-[rgb(var(--ae-accent-rgb)/0.4)] hover:border-[rgb(var(--ae-accent-rgb)/0.4)]',
+  'stage-failed': 'border-[var(--accent-crimson)] hover:border-[var(--accent-crimson)]',
+  'stage-degraded': 'border-[var(--accent-crimson)] hover:border-[var(--accent-crimson)]',
 };
 
 const COMPACT_STAGE_CLASS: Readonly<Record<string, string>> = {
-  'stage-live': 'border-[rgb(var(--ae-ok-rgb)/0.3)]',
-  'stage-swapping': 'border-[rgb(var(--ae-info-rgb)/0.3)]',
-  'stage-pulling': 'border-[rgb(var(--ae-accent-rgb)/0.3)]',
-  'stage-awaiting_pull': 'border-[rgb(var(--ae-accent-rgb)/0.3)]',
-  'stage-failed': 'border-[rgb(var(--ae-danger-rgb)/0.4)]',
-  'stage-degraded': 'border-[rgb(var(--ae-danger-rgb)/0.4)]',
+  'stage-live': 'border-[rgb(var(--ae-ok-rgb)/0.3)] hover:border-[rgb(var(--ae-ok-rgb)/0.3)]',
+  'stage-swapping': 'border-[rgb(var(--ae-info-rgb)/0.3)] hover:border-[rgb(var(--ae-info-rgb)/0.3)]',
+  'stage-pulling': 'border-[rgb(var(--ae-accent-rgb)/0.3)] hover:border-[rgb(var(--ae-accent-rgb)/0.3)]',
+  'stage-awaiting_pull': 'border-[rgb(var(--ae-accent-rgb)/0.3)] hover:border-[rgb(var(--ae-accent-rgb)/0.3)]',
+  'stage-failed': 'border-[rgb(var(--ae-danger-rgb)/0.4)] hover:border-[rgb(var(--ae-danger-rgb)/0.4)]',
+  'stage-degraded': 'border-[rgb(var(--ae-danger-rgb)/0.4)] hover:border-[rgb(var(--ae-danger-rgb)/0.4)]',
 };
 
 const COMPACT_BADGE_CLASS: Readonly<Record<string, string>> = {
@@ -56,9 +56,9 @@ const STAGE_BADGE_CLASS: Readonly<Record<string, string>> = {
 };
 
 const STEP_PANEL_CLASS: Readonly<Record<string, string>> = {
-  'step-completed': 'border-[rgb(var(--ae-ok-rgb)/0.35)] bg-[rgb(var(--ae-ok-rgb)/0.08)]',
-  'step-active': 'border-[var(--accent-primary)] bg-[rgb(var(--ae-accent-rgb)/0.08)] shadow-[0_0_0_2px_rgb(var(--ae-accent-rgb)/0.12)]',
-  'step-failed': 'border-[var(--accent-crimson)] bg-[rgb(var(--ae-danger-rgb)/0.08)]',
+  'step-completed': 'border-[rgb(var(--ae-ok-rgb)/0.35)] bg-[rgb(var(--ae-ok-rgb)/0.08)] hover:border-[rgb(var(--ae-ok-rgb)/0.35)]',
+  'step-active': 'border-[var(--accent-primary)] bg-[rgb(var(--ae-accent-rgb)/0.08)] shadow-[0_0_0_2px_rgb(var(--ae-accent-rgb)/0.12)] hover:border-[var(--accent-primary)]',
+  'step-failed': 'border-[var(--accent-crimson)] bg-[rgb(var(--ae-danger-rgb)/0.08)] hover:border-[var(--accent-crimson)]',
   'step-pending': 'border-dashed opacity-45',
 };
 

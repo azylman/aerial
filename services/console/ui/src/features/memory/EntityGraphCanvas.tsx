@@ -487,7 +487,6 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                         fill: 'none',
                         stroke: isHighlighted ? 'var(--ae-accent)' : 'var(--ae-border)',
                         strokeWidth: isHighlighted ? '2.5px' : '1.75px',
-                        opacity: isDimmed ? 0.22 : 1,
                       }}
                       markerStart={edge.bidirectional ? markerUrl : undefined}
                       markerEnd={markerUrl}
@@ -526,6 +525,11 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                       : '';
                 const kindCls = kindClassName(entity.kind);
                 const accentColor = KIND_ACCENT_COLOR[normalizeEntityKind(entity.kind)] ?? 'var(--ae-ink-muted)';
+                const rectClass = isSelected
+                  ? 'entity-node-rect fill-[var(--ae-surface-elevated)] stroke-[var(--ae-accent)] stroke-[2.5px]'
+                  : isNeighbor
+                    ? 'entity-node-rect fill-[var(--ae-surface)] stroke-[var(--ae-info)] stroke-[2px] group-hover:stroke-[var(--ae-accent)] group-focus-visible:stroke-[var(--ae-accent)]'
+                    : 'entity-node-rect fill-[var(--ae-surface)] stroke-[var(--ae-border)] stroke-[1.5px] group-hover:stroke-[var(--ae-accent)] group-hover:stroke-[2px] group-focus-visible:stroke-[var(--ae-accent)] group-focus-visible:stroke-[2px]';
                 return (
                   <g
                     key={entity.id}
@@ -550,16 +554,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                       height={height}
                       rx={10}
                       ry={10}
-                      className="entity-node-rect"
-                      style={{
-                        fill: isSelected ? 'var(--ae-surface-elevated)' : 'var(--ae-surface)',
-                        stroke: isSelected
-                          ? 'var(--ae-accent)'
-                          : isNeighbor
-                            ? 'var(--ae-info)'
-                            : 'var(--ae-border)',
-                        strokeWidth: isSelected ? '2.5px' : isNeighbor ? '2px' : '1.5px',
-                      }}
+                      className={rectClass}
                     />
                     <rect
                       width={5}

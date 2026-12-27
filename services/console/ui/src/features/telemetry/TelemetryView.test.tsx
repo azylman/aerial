@@ -256,7 +256,6 @@ describe('Deployments', () => {
     const { container } = render(<Deployments />);
     seed(cluster());
     const card = container.querySelector('.deploy-card') as HTMLElement;
-    expect(card.classList.contains('deploy-card')).toBe(true);
     expect(card.classList.contains('stage-swapping')).toBe(true);
     expect(card.querySelector('.deploy-card-laser')).toBeNull();
     expect(card.querySelector('.deploy-repo-badge')?.textContent?.trim()).toBe('acme/aerial');
