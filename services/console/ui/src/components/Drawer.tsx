@@ -150,9 +150,10 @@ function DrawerPanel({
     <UiDrawer.Root
       open={open}
       modal={false}
+      // Also disables Base UI's closeOnFocusOut handler for non-modal dialogs.
       disablePointerDismissal
-      onOpenChange={(nextOpen, eventDetails) => {
-        if (!nextOpen && eventDetails.reason !== 'focus-out') closeDrawer();
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) closeDrawer();
       }}
     >
       <UiDrawer.Portal keepMounted>

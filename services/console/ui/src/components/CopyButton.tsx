@@ -51,7 +51,7 @@ export const CopyButton = memo(function CopyButton({ text, ariaLabel, className 
       failedAriaLabel={ariaLabel}
       resetDelay={COPIED_MS}
       aria-label={ariaLabel}
-      className={cn(className, copied && 'copied')}
+      className={cn('h-auto [&>svg]:size-[1em]', className, copied && 'copied')}
       onClick={(event) => {
         if (!text) event.preventDefault();
       }}

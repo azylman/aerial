@@ -203,5 +203,6 @@ describe('CopyButton', () => {
     });
     expect(button.textContent).toBe('COPY');
     expect(button.getAttribute('aria-label')).toBe('Copy prompt text');
+    expect(button.getAttribute('data-failed')).toBe('true');
   });
 });

@@ -235,14 +235,16 @@ describe('Drawer', () => {
     expect(document.activeElement).toBe(focus);
   });
 
-  it('stays open when focus moves outside the non-modal drawer', () => {
+  it('stays open on outside pointer interaction when disablePointerDismissal is enabled', () => {
     render(
       <StrictMode>
         <Trigger />
+        <button type="button">outside</button>
         <Drawer panels={PANELS} />
       </StrictMode>,
     );
     const trigger = screen.getByRole('button', { name: 'trigger' });
+    const outside = screen.getByRole('button', { name: 'outside' });
     act(() => {
       trigger.focus();
       useConsoleStore.getState().openDrawer(SERVICE);
@@ -250,8 +252,9 @@ describe('Drawer', () => {
     const panel = document.querySelector('.diagnostic-drawer') as HTMLElement;
     expect(panel.classList.contains('active')).toBe(true);
     act(() => {
-      fireEvent.focusOut(panel, { relatedTarget: trigger });
-      trigger.focus();
+      fireEvent.pointerDown(outside);
+      fireEvent.click(outside);
+      outside.focus();
     });
     expect(useConsoleStore.getState().drawer).toEqual(SERVICE);
     expect(panel.classList.contains('active')).toBe(true);
