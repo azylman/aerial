@@ -98,7 +98,11 @@ func recordQuotaGroups(groups []QuotaGroup) {
 	latestQuotaMu.Lock()
 	latestQuotaGroups = groups
 	latestQuotaUpdatedAt = time.Now().UTC()
+	setQuotaGaugesLocked(groups)
 	latestQuotaMu.Unlock()
+}
+
+func setQuotaGaugesLocked(groups []QuotaGroup) {
 	UsageQuotaRemainingFraction.Reset()
 	UsageQuotaResetTimestampSeconds.Reset()
 	for _, g := range groups {
@@ -112,6 +116,25 @@ func recordQuotaGroups(groups []QuotaGroup) {
 			}
 		}
 	}
+}
+
+// retainUnexpiredQuotaGroups keeps only buckets whose reset_time is still in the future.
+func retainUnexpiredQuotaGroups(groups []QuotaGroup, now time.Time) []QuotaGroup {
+	var out []QuotaGroup
+	for _, g := range groups {
+		var buckets []QuotaBucket
+		for _, b := range g.Buckets {
+			ts, err := time.Parse(time.RFC3339, strings.TrimSpace(b.ResetTime))
+			if err != nil || !now.Before(ts) {
+				continue
+			}
+			buckets = append(buckets, b)
+		}
+		if len(buckets) > 0 {
+			out = append(out, QuotaGroup{Name: g.Name, Buckets: buckets})
+		}
+	}
+	return out
 }
 
 // ClaudeUsageBaseURL is the Anthropic API origin serving the OAuth usage endpoint.
@@ -470,11 +493,11 @@ func MuseUsageToGroups(raw []byte) ([]QuotaGroup, error) {
 	}
 	if resp.Allowance == nil {
 		if resp.Reason != nil && strings.EqualFold(strings.TrimSpace(*resp.Reason), "server_sent_no_usage") {
-			// New window with no prior usage: the CLI sends no allowance, so report full quota.
-			return []QuotaGroup{{Name: "Muse", Buckets: []QuotaBucket{
-				{ID: "muse-seven-day", Window: windowWeekly, ResetTime: "", RemainingFraction: 1},
-				{ID: "muse-five-hour", Window: "5h", ResetTime: "", RemainingFraction: 1},
-			}}}, nil
+			// Meta omits the entire allowance object whenever the rolling 5h window has no
+			// completed turns, even while the weekly bucket is nearly or fully exhausted.
+			// Return nil, nil so callers retain unexpired prior buckets (or emit no data on
+			// cold start) rather than fabricating 100% remaining and wiping reset times.
+			return nil, nil
 		}
 		return nil, museAllowanceMissingError(resp)
 	}
@@ -509,9 +532,24 @@ func MuseUsageToGroups(raw []byte) ([]QuotaGroup, error) {
 
 // RecordMuseUsageJSON parses a `muse usage --json` payload and publishes it as quota telemetry.
 func RecordMuseUsageJSON(raw []byte) error {
+	return recordMuseUsageJSONAt(raw, time.Now().UTC())
+}
+
+func recordMuseUsageJSONAt(raw []byte, now time.Time) error {
 	groups, err := MuseUsageToGroups(raw)
 	if err != nil {
 		return err
+	}
+	if len(groups) == 0 {
+		latestQuotaMu.Lock()
+		retained := retainUnexpiredQuotaGroups(latestQuotaGroups, now)
+		latestQuotaGroups = retained
+		if len(retained) == 0 {
+			latestQuotaUpdatedAt = time.Time{}
+		}
+		setQuotaGaugesLocked(retained)
+		latestQuotaMu.Unlock()
+		return nil
 	}
 	recordQuotaGroups(groups)
 	return nil

@@ -471,10 +471,7 @@ func TestMuseUsageToGroups(t *testing.T) {
 			{ID: "muse-seven-day", Window: "weekly", ResetTime: "", RemainingFraction: 0},
 			{ID: "muse-five-hour", Window: "5h", ResetTime: "", RemainingFraction: 1},
 		}}}},
-		{name: "server sent no usage", payload: `{"allowance":null,"reason":"server_sent_no_usage","hint":"the server sent no usage data for this subscription; this can happen before your first use in a new window"}`, want: []QuotaGroup{{Name: "Muse", Buckets: []QuotaBucket{
-			{ID: "muse-seven-day", Window: "weekly", ResetTime: "", RemainingFraction: 1},
-			{ID: "muse-five-hour", Window: "5h", ResetTime: "", RemainingFraction: 1},
-		}}}},
+		{name: "server sent no usage", payload: `{"allowance":null,"reason":"server_sent_no_usage","hint":"the server sent no usage data for this subscription; this can happen before your first use in a new window"}`, want: nil},
 		{name: "missing allowance", payload: `{"hint":null}`, wantErr: true},
 		{name: "missing allowance surfaces reason and hint", payload: `{"reason":"credential_rejected","hint":"run muse auth login"}`, wantErr: true, wantErrContains: []string{"contains no allowance object", "credential_rejected", "run muse auth login"}},
 		{name: "all null windows", payload: `{"allowance":{"weekly":null,"window":null}}`, wantErr: true},
@@ -504,7 +501,6 @@ func TestRecordMuseUsageJSON(t *testing.T) {
 	}{
 		{"fixture", museUsageFixture, `aerial_brain_usage_quota_remaining_fraction{bucket_id="muse-five-hour",disabled="false",group="Muse",window="5h"} 0.92`, false},
 		{"reset gauge", museUsageFixture, `aerial_brain_usage_quota_reset_timestamp_seconds{bucket_id="muse-seven-day",group="Muse",window="weekly"} 1.795392e+09`, false},
-		{"no usage yet", `{"allowance":null,"reason":"server_sent_no_usage","hint":"x"}`, `aerial_brain_usage_quota_remaining_fraction{bucket_id="muse-seven-day",disabled="false",group="Muse",window="weekly"} 1`, false},
 		{"all null", `{"allowance":{"weekly":null}}`, "", true},
 	}
 	for _, tc := range tests {
@@ -512,6 +508,57 @@ func TestRecordMuseUsageJSON(t *testing.T) {
 			testRecordUsageMetricEndpoint(t, RecordMuseUsageJSON, tc.payload, tc.wantCheck, tc.wantErr)
 		})
 	}
+}
+
+func TestRetainUnexpiredQuotaGroups(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 19, 0, 0, 0, 0, time.UTC)
+	groups := []QuotaGroup{{Name: "Muse", Buckets: []QuotaBucket{
+		{ID: "muse-seven-day", Window: "weekly", ResetTime: "2026-11-23T00:00:00Z", RemainingFraction: 0.01},
+		{ID: "muse-five-hour", Window: "5h", ResetTime: "2026-11-18T21:24:43Z", RemainingFraction: 0.7},
+		{ID: "muse-missing-reset", Window: "5h", ResetTime: "", RemainingFraction: 0.5},
+	}}}
+	got := retainUnexpiredQuotaGroups(groups, now)
+	assert.Equal(t, []QuotaGroup{{Name: "Muse", Buckets: []QuotaBucket{
+		{ID: "muse-seven-day", Window: "weekly", ResetTime: "2026-11-23T00:00:00Z", RemainingFraction: 0.01},
+	}}}, got)
+	assert.Nil(t, retainUnexpiredQuotaGroups(groups, time.Date(2026, 11, 24, 0, 0, 0, 0, time.UTC)))
+}
+
+func TestRecordMuseUsageJSON_ServerSentNoUsage(t *testing.T) {
+	const noUsagePayload = `{"allowance":null,"reason":"server_sent_no_usage","hint":"the server sent no usage data for this subscription; this can happen before your first use in a new window"}`
+
+	// Seed a real snapshot where 5h resets 2026-11-18T21:24:43Z and weekly resets 2026-11-23T00:00:00Z.
+	require.NoError(t, RecordMuseUsageJSON([]byte(museUsageFixture)))
+	seededUpdatedAt := LatestQuotaSnapshot().UpdatedAt
+	require.False(t, seededUpdatedAt.IsZero())
+
+	// After 5h rolls over but before weekly resets, server_sent_no_usage preserves weekly and drops expired 5h.
+	midWindow := time.Date(2026, 11, 19, 0, 0, 0, 0, time.UTC)
+	require.NoError(t, recordMuseUsageJSONAt([]byte(noUsagePayload), midWindow))
+	snap := LatestQuotaSnapshot()
+	assert.Equal(t, seededUpdatedAt, snap.UpdatedAt, "should preserve prior refresh timestamp when retaining unexpired buckets")
+	assert.Equal(t, []QuotaGroup{{Name: "Muse", Buckets: []QuotaBucket{
+		{ID: "muse-seven-day", Window: "weekly", ResetTime: "2026-11-23T00:00:00Z", RemainingFraction: 0.8},
+	}}}, snap.Groups)
+
+	rec := httptest.NewRecorder()
+	Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody))
+	assert.Contains(t, rec.Body.String(), `aerial_brain_usage_quota_remaining_fraction{bucket_id="muse-seven-day",disabled="false",group="Muse",window="weekly"} 0.8`)
+	assert.Contains(t, rec.Body.String(), `aerial_brain_usage_quota_reset_timestamp_seconds{bucket_id="muse-seven-day",group="Muse",window="weekly"} 1.795392e+09`)
+	assert.NotContains(t, rec.Body.String(), `bucket_id="muse-five-hour"`)
+
+	// Once weekly has also expired (or on cold start), server_sent_no_usage clears stale data instead of faking 100%.
+	afterWeekly := time.Date(2026, 11, 24, 0, 0, 0, 0, time.UTC)
+	require.NoError(t, recordMuseUsageJSONAt([]byte(noUsagePayload), afterWeekly))
+	snap = LatestQuotaSnapshot()
+	assert.Empty(t, snap.Groups)
+	assert.True(t, snap.UpdatedAt.IsZero())
+
+	rec = httptest.NewRecorder()
+	Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody))
+	assert.NotContains(t, rec.Body.String(), `bucket_id="muse-seven-day"`)
+	assert.NotContains(t, rec.Body.String(), `bucket_id="muse-five-hour"`)
 }
 
 func mockMuseScriptBody(failStderr string) string {
