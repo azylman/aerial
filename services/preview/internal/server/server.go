@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -38,7 +39,8 @@ const (
 	subscriberBufSize        = 4
 	nonceBytes               = 16
 
-	sandboxCSP = "sandbox allow-scripts allow-forms; default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; connect-src 'none'; frame-ancestors 'self'"
+	sandboxCSP   = "sandbox allow-scripts allow-forms; default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; connect-src 'none'; frame-ancestors 'self'"
+	storybookCSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'"
 )
 
 // PreviewStore persists and serves preview bundles and pick events.
@@ -177,7 +179,12 @@ func NewServer(store PreviewStore, cfg config.Config, broker *Broker, logger *sl
 	mux.HandleFunc("GET /api/v1/previews/{slug}/picks", s.handleListPicks)
 	mux.HandleFunc("DELETE /api/v1/previews/{slug}", s.handleDelete)
 
-	s.handler = tracing.Middleware("preview", mux)
+	topMux := http.NewServeMux()
+	topMux.HandleFunc("GET /preview/storybook", handleStorybookRedirect)
+	topMux.HandleFunc("GET /preview/storybook/{path...}", s.handleStorybook)
+	topMux.Handle("/", mux)
+
+	s.handler = tracing.Middleware("preview", topMux)
 	return s, nil
 }
 
@@ -206,6 +213,41 @@ func handleAppRedirect(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusMovedPermanently)
 }
 
+func handleStorybookRedirect(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, "/preview/storybook/", http.StatusMovedPermanently)
+}
+
+func (s *Server) hasStorybook() bool {
+	if s.cfg.StorybookDir == "" {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(s.cfg.StorybookDir, "index.html"))
+	return err == nil && !info.IsDir()
+}
+
+func (s *Server) handleStorybook(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.StorybookDir == "" {
+		http.NotFound(w, r)
+		return
+	}
+	root, err := os.OpenRoot(s.cfg.StorybookDir)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer httpkit.CloseWarn(root, "preview storybook root")
+
+	w.Header().Set("Content-Security-Policy", storybookCSP)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	if strings.HasPrefix(r.URL.Path, "/preview/storybook/assets/") {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		w.Header().Set("Cache-Control", "no-cache")
+	}
+	http.StripPrefix("/preview/storybook/", http.FileServerFS(root.FS())).ServeHTTP(w, r)
+}
+
 type indexItem struct {
 	Slug      string
 	Title     string
@@ -215,9 +257,10 @@ type indexItem struct {
 }
 
 type indexView struct {
-	Theme string
-	Nonce string
-	Items []indexItem
+	Theme        string
+	Nonce        string
+	HasStorybook bool
+	Items        []indexItem
 }
 
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
@@ -241,9 +284,10 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	nonce := makeNonce()
 	setHostSecurityHeaders(w, "default-src 'none'; style-src 'nonce-"+nonce+"'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
 	renderHTML(w, indexTemplate, indexView{
-		Theme: readThemeCookie(r),
-		Nonce: nonce,
-		Items: items,
+		Theme:        readThemeCookie(r),
+		Nonce:        nonce,
+		HasStorybook: s.hasStorybook(),
+		Items:        items,
 	}, s.logger, r)
 }
 
@@ -674,6 +718,8 @@ h1 { margin: 0 0 6px; font-size: 1.5rem; letter-spacing: -0.02em; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .card { display: block; text-decoration: none; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; transition: border-color 120ms ease; }
 .card:hover { border-color: var(--accent); }
+.card.featured { margin-bottom: 16px; border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.badge { display: inline-block; font-size: 0.72rem; font-weight: 600; color: var(--accent); margin-left: 8px; }
 .title { font-weight: 600; font-size: 1rem; margin: 0 0 6px; word-break: break-word; }
 .slug { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; color: var(--info); margin-bottom: 10px; }
 .meta { display: flex; justify-content: space-between; font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -683,7 +729,14 @@ h1 { margin: 0 0 6px; font-size: 1.5rem; letter-spacing: -0.02em; }
 <body>
 <main>
   <h1>Previews</h1>
-  <p class="sub">Sandboxed live mockups</p>
+  <p class="sub">Sandboxed live mockups and UI catalog</p>
+  {{if .HasStorybook}}
+  <a class="card featured" href="/preview/storybook/">
+    <div class="title">Component Library<span class="badge">Storybook</span></div>
+    <div class="slug">/preview/storybook/</div>
+    <div class="meta"><span>@aerial/ui primitives &amp; stories</span><span>Built-in</span></div>
+  </a>
+  {{end}}
   {{if .Items}}
   <div class="grid">
     {{range .Items}}

@@ -656,3 +656,84 @@ func TestServer_StoreErrorMapping(t *testing.T) {
 		})
 	}
 }
+
+func TestServer_StorybookRoutes(t *testing.T) {
+	t.Parallel()
+
+	sbDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(sbDir, "index.html"), []byte("<!doctype html><title>Storybook</title>"), 0o644))
+	require.NoError(t, os.MkdirAll(filepath.Join(sbDir, "assets"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(sbDir, "assets", "bundle.js"), []byte("export const ok = true;"), 0o644))
+
+	cfg := testConfig()
+	cfg.StorybookDir = sbDir
+	srv, err := NewServer(newFakeStore(t), cfg, nil, nil)
+	require.NoError(t, err)
+
+	// Redirect without trailing slash.
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/storybook", http.NoBody))
+	assert.Equal(t, http.StatusMovedPermanently, rec.Code)
+	assert.Equal(t, "/preview/storybook/", rec.Header().Get("Location"))
+
+	// Index shows pinned Component Library card.
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/", http.NoBody))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `/preview/storybook/`)
+	assert.Contains(t, rec.Body.String(), `Component Library`)
+
+	// Storybook index.html served with Storybook CSP and no-cache.
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/storybook/", http.NoBody))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "<title>Storybook</title>")
+	assert.Equal(t, storybookCSP, rec.Header().Get("Content-Security-Policy"))
+	assert.Equal(t, "no-cache", rec.Header().Get("Cache-Control"))
+
+	// Hashed assets get immutable cache header.
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/storybook/assets/bundle.js", http.NoBody))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "export const ok = true;")
+	assert.Equal(t, "public, max-age=31536000, immutable", rec.Header().Get("Cache-Control"))
+
+	// Missing asset returns 404.
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/storybook/nope.js", http.NoBody))
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+
+	// Publishing to the reserved storybook slug is rejected.
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/v1/previews/storybook", strings.NewReader("x")))
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestServer_StorybookDisabledOrMissing(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name string
+		dir  string
+	}{
+		{name: "empty dir", dir: ""},
+		{name: "missing dir", dir: filepath.Join(t.TempDir(), "does-not-exist")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := testConfig()
+			cfg.StorybookDir = tc.dir
+			srv, err := NewServer(newFakeStore(t), cfg, nil, nil)
+			require.NoError(t, err)
+
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/storybook/", http.NoBody))
+			assert.Equal(t, http.StatusNotFound, rec.Code)
+
+			rec = httptest.NewRecorder()
+			srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/", http.NoBody))
+			require.Equal(t, http.StatusOK, rec.Code)
+			assert.NotContains(t, rec.Body.String(), `/preview/storybook/`)
+		})
+	}
+}

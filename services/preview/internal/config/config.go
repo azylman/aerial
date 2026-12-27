@@ -20,6 +20,8 @@ const (
 	DefaultPort = 4033
 	// DefaultDataDir is the default directory for persisted preview bundles and metadata.
 	DefaultDataDir = "/data/previews"
+	// DefaultStorybookDir is the default directory containing the bundled @aerial/ui Storybook static build.
+	DefaultStorybookDir = "/app/storybook"
 	// DefaultTTL is the default retention window for a published preview.
 	DefaultTTL = 72 * time.Hour
 	// DefaultMaxBundleBytes caps incoming raw or gzip-compressed archive size (50 MiB).
@@ -40,6 +42,7 @@ const (
 type Config struct {
 	Port              int           `yaml:"port"`
 	DataDir           string        `yaml:"data_dir"`
+	StorybookDir      string        `yaml:"storybook_dir"`
 	DefaultTTL        time.Duration `yaml:"default_ttl"`
 	MaxBundleBytes    int64         `yaml:"max_bundle_bytes"`
 	MaxExtractedBytes int64         `yaml:"max_extracted_bytes"`
@@ -52,6 +55,7 @@ func defaultConfig() Config {
 	return Config{
 		Port:              DefaultPort,
 		DataDir:           DefaultDataDir,
+		StorybookDir:      DefaultStorybookDir,
 		DefaultTTL:        DefaultTTL,
 		MaxBundleBytes:    DefaultMaxBundleBytes,
 		MaxExtractedBytes: DefaultMaxExtractedBytes,
@@ -88,6 +92,7 @@ func Parse(data []byte) (Config, error) {
 		return Config{}, oops.In(errDomain).Wrapf(err, "parse config yaml")
 	}
 	cfg.DataDir = strings.TrimSpace(cfg.DataDir)
+	cfg.StorybookDir = strings.TrimSpace(cfg.StorybookDir)
 	if err := validate(cfg); err != nil {
 		return Config{}, err
 	}

@@ -18,6 +18,7 @@ func TestLoadFile_EmptyPathReturnsDefaults(t *testing.T) {
 	assert.Equal(t, Config{
 		Port:              4033,
 		DataDir:           "/data/previews",
+		StorybookDir:      "/app/storybook",
 		DefaultTTL:        72 * time.Hour,
 		MaxBundleBytes:    50 << 20,
 		MaxExtractedBytes: 100 << 20,
@@ -34,6 +35,7 @@ func TestLoadFile_ReadsAndOverrides(t *testing.T) {
 	err := os.WriteFile(path, []byte(`
 port: 8080
 data_dir: " /tmp/previews "
+storybook_dir: " /tmp/storybook "
 default_ttl: 24h
 max_bundle_bytes: 1024
 max_extracted_bytes: 4096
@@ -48,6 +50,7 @@ sweep_interval: 30s
 	assert.Equal(t, Config{
 		Port:              8080,
 		DataDir:           "/tmp/previews",
+		StorybookDir:      "/tmp/storybook",
 		DefaultTTL:        24 * time.Hour,
 		MaxBundleBytes:    1024,
 		MaxExtractedBytes: 4096,
