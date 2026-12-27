@@ -184,7 +184,9 @@ func NewServer(store PreviewStore, cfg config.Config, broker *Broker, logger *sl
 	topMux.HandleFunc("GET /preview/storybook/{path...}", s.handleStorybook)
 	topMux.Handle("/", mux)
 
-	s.handler = tracing.Middleware("preview", topMux)
+	// Wrap topMux as a HandlerFunc so tracing.Middleware reads req.Pattern after
+	// routing rather than pre-resolving topMux's catch-all "/" before mux runs.
+	s.handler = tracing.Middleware("preview", http.HandlerFunc(topMux.ServeHTTP))
 	return s, nil
 }
 
