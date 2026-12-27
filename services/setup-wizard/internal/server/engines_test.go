@@ -166,63 +166,32 @@ func TestMergeVanadisBootstrapYAML(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name           string
-		existing       string
-		owner          string
-		appID          int64
-		installationID int64
-		wantChanged    bool
-		wantErr        bool
-		wantContains   []string
+		name         string
+		existing     string
+		wantChanged  bool
+		wantErr      bool
+		wantContains []string
 	}{
 		{
-			name: "fresh template replaces pat and owner token while preserving top-level keys",
-			existing: "port: 4025\neri_url: http://eri.aerial\nnats_url: nats://nats.aerial:4222\n" +
-				"restate_ingress_url: http://restate.aerial:8080\n" +
-				"vanadis_restate:\n  github_credential: pat\n  github_owner: YOUR_GITHUB_USERNAME\n",
-			owner:          "myorg",
-			appID:          42,
-			installationID: 77,
-			wantChanged:    true,
-			wantContains: []string{
-				"port: 4025",
-				"eri_url: http://eri.aerial",
-				"nats_url: nats://nats.aerial:4222",
-				"restate_ingress_url: http://restate.aerial:8080",
-				"github_credential: app",
-				"github_owner: myorg",
-				`github_app_id: "42"`,
-				`github_app_installation_id: "77"`,
-			},
+			name: "fresh template switches to app credential and preserves top-level keys",
+			existing: "port: 4025\neri_url: http://eri.aerial\n" +
+				"vanadis_restate:\n  github_credential: pat\n",
+			wantChanged:  true,
+			wantContains: []string{"port: 4025", "eri_url: http://eri.aerial", "github_credential: app", "max_active_chunks: 1"},
 		},
 		{
-			name:           "empty document creates vanadis_restate section",
-			existing:       "",
-			owner:          "myorg",
-			appID:          42,
-			installationID: 77,
-			wantChanged:    true,
-			wantContains: []string{
-				"vanadis_restate:",
-				"github_credential: app",
-				"github_owner: myorg",
-				`github_app_id: "42"`,
-				`github_app_installation_id: "77"`,
-			},
+			name:         "empty document creates vanadis_restate section",
+			wantChanged:  true,
+			wantContains: []string{"vanadis_restate:", "github_credential: app"},
 		},
 		{
-			name: "already up to date returns changed false",
-			existing: "port: 4025\nvanadis_restate:\n  github_credential: app\n  max_active_chunks: 1\n" +
-				"  github_owner: myorg\n  github_app_id: \"42\"\n  github_app_installation_id: \"77\"\n",
-			owner:          "myorg",
-			appID:          42,
-			installationID: 77,
-			wantChanged:    false,
+			name:        "already up to date returns changed false",
+			existing:    "vanadis_restate:\n  github_credential: app\n  max_active_chunks: 1\n",
+			wantChanged: false,
 		},
 		{
 			name:     "invalid yaml returns error",
 			existing: ":\tinvalid",
-			owner:    "myorg",
 			wantErr:  true,
 		},
 	}
@@ -230,7 +199,7 @@ func TestMergeVanadisBootstrapYAML(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, changed, err := mergeVanadisBootstrapYAML(tc.existing, tc.owner, tc.appID, tc.installationID)
+			got, changed, err := mergeVanadisBootstrapYAML(tc.existing)
 			if tc.wantErr {
 				require.Error(t, err)
 				return
@@ -240,6 +209,7 @@ func TestMergeVanadisBootstrapYAML(t *testing.T) {
 			for _, sub := range tc.wantContains {
 				assert.Contains(t, got, sub)
 			}
+			assert.NotContains(t, got, "github_app_id")
 		})
 	}
 }
@@ -250,42 +220,31 @@ func TestMergeSynapseBootstrapYAML(t *testing.T) {
 	tests := []struct {
 		name            string
 		existing        string
-		owner           string
-		appID           int64
-		installationID  int64
 		systemChannelID string
 		wantChanged     bool
 		wantErr         bool
 		wantContains    []string
 	}{
 		{
-			name:            "empty document populates all fields",
-			existing:        "",
-			owner:           "myorg",
-			appID:           42,
-			installationID:  77,
+			name:            "empty document sets system channel only",
 			systemChannelID: "123456789012345678",
 			wantChanged:     true,
-			wantContains: []string{
-				"github_owner: myorg",
-				`github_app_id: "42"`,
-				`github_app_installation_id: "77"`,
-				`system_channel_id: "123456789012345678"`,
-			},
+			wantContains:    []string{`system_channel_id: "123456789012345678"`},
 		},
 		{
 			name:            "already up to date returns changed false",
-			existing:        "github_owner: myorg\ngithub_app_id: \"42\"\ngithub_app_installation_id: \"77\"\nsystem_channel_id: \"123\"\n",
-			owner:           "myorg",
-			appID:           42,
-			installationID:  77,
+			existing:        "system_channel_id: \"123\"\n",
 			systemChannelID: "123",
 			wantChanged:     false,
 		},
 		{
+			name:        "blank channel leaves document unchanged",
+			existing:    "other: keep\n",
+			wantChanged: false,
+		},
+		{
 			name:     "invalid yaml returns error",
 			existing: ":\tinvalid",
-			owner:    "myorg",
 			wantErr:  true,
 		},
 	}
@@ -293,7 +252,7 @@ func TestMergeSynapseBootstrapYAML(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, changed, err := mergeSynapseBootstrapYAML(tc.existing, tc.owner, tc.appID, tc.installationID, tc.systemChannelID)
+			got, changed, err := mergeSynapseBootstrapYAML(tc.existing, tc.systemChannelID)
 			if tc.wantErr {
 				require.Error(t, err)
 				return
@@ -303,6 +262,7 @@ func TestMergeSynapseBootstrapYAML(t *testing.T) {
 			for _, sub := range tc.wantContains {
 				assert.Contains(t, got, sub)
 			}
+			assert.NotContains(t, got, "github_app_id")
 		})
 	}
 }
