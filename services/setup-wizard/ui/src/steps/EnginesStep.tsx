@@ -1,3 +1,4 @@
+import { Badge, Button, Card, CopyButton, Field } from '@aerial/ui';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { ApiError } from '../api/client';
@@ -11,7 +12,6 @@ import {
   useWizardStore,
   type BannerState,
 } from '../store/wizardStore';
-import './core-steps.css';
 
 const ACTIVE_CLI_LOGIN_KEY = 'aerial-setup-active-cli-login';
 const SELECTED_ENGINE_KEY = 'aerial-setup-selected-engine';
@@ -55,7 +55,7 @@ const BRAIN_HERO_ICON = (
 
 const CHECK_CIRCLE_ICON = (
   <svg
-    className="cli-login-ok-icon"
+    className="shrink-0 text-ok"
     width="18"
     height="18"
     viewBox="0 0 24 24"
@@ -70,6 +70,24 @@ const CHECK_CIRCLE_ICON = (
     <polyline points="22 4 12 14.01 9 11.01" />
   </svg>
 );
+
+const CARD_SHELL_CLASS =
+  'w-full gap-[1.125rem] rounded-[20px] px-[18px] pt-6 pb-5 sm:rounded-[26px] sm:px-9 sm:pt-[38px] sm:pb-[30px]';
+const HERO_TITLE_CLASS =
+  "m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
+const STEP_INPUT_CLASS =
+  'h-auto flex-1 min-w-0 rounded-[10px] border-[var(--ae-hairline)] bg-surface-elevated px-[13px] py-[11px] text-[0.93rem] text-ink';
+const NATIVE_SELECT_CLASS =
+  'h-10 w-full min-w-0 rounded-[10px] border border-[var(--ae-hairline)] bg-surface-elevated px-3 text-[0.93rem] text-ink transition-[border-color] duration-150 ease-out hover:border-accent/50 focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/45 disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none';
+const STEP_BADGE_BASE =
+  'mt-px inline-flex size-6 shrink-0 items-center justify-center rounded-full border text-[0.78rem] font-bold tabular-nums';
+const STEP_BADGE_IDLE = `${STEP_BADGE_BASE} border-border bg-surface text-ink-muted`;
+const STEP_BADGE_ACTIVE = `${STEP_BADGE_BASE} border-accent/65 bg-accent/18 text-accent`;
+const STEP_BADGE_DONE = `${STEP_BADGE_BASE} border-ok/55 bg-ok/16 text-ok`;
+const LIVE_WAIT_CLASS =
+  'inline-flex items-center gap-2 text-[0.82rem] leading-[1.4] text-[var(--ae-subtle-ink)]';
+const SPINNER_CLASS =
+  'size-3.5 shrink-0 animate-spin rounded-full border-2 border-accent/25 border-t-accent motion-reduce:animate-none';
 
 const TERMINAL_LOGIN_STATUSES = new Set(['completed', 'failed', 'cancelled', 'error']);
 const AGY_LOGIN_WINDOW_SECONDS = 60;
@@ -131,22 +149,12 @@ export default function EnginesStep() {
   const [loginCode, setLoginCode] = useState('');
   const [submittingCode, setSubmittingCode] = useState(false);
   const [cancellingLogin, setCancellingLogin] = useState(false);
-  const [copiedCode, setCopiedCode] = useState(false);
   const [copiedDeviceStep, setCopiedDeviceStep] = useState(false);
   const [openedAuthPage, setOpenedAuthPage] = useState(false);
   const [agySecondsLeft, setAgySecondsLeft] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<BannerState | null>(null);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const codeInputRef = useRef<HTMLInputElement | null>(null);
   const agyStartRef = useRef<{ sessionId: string; startedAt: number } | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        clearTimeout(copyTimerRef.current);
-      }
-    };
-  }, []);
 
   useEffect(() => {
     async function load() {
@@ -291,23 +299,6 @@ export default function EnginesStep() {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [activeLoginId, apiClient]);
-
-  async function handleCopyDeviceCode(code: string) {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopiedCode(true);
-      setCopiedDeviceStep(true);
-      if (copyTimerRef.current !== null) {
-        clearTimeout(copyTimerRef.current);
-      }
-      copyTimerRef.current = setTimeout(() => {
-        copyTimerRef.current = null;
-        setCopiedCode(false);
-      }, 1500);
-    } catch {
-      // Clipboard write may be rejected in restricted or non-HTTPS contexts.
-    }
-  }
 
   async function handleStartCLILogin(engine: EngineInfo) {
     setStartingLoginId(engine.id);
@@ -565,457 +556,533 @@ export default function EnginesStep() {
   }
 
   return (
-    <section className="screen-card" aria-labelledby="step-engines-heading">
-      <div className="screen-hero">
-        <div className="hero-badge hero-badge-accent" aria-hidden="true">
-          {BRAIN_HERO_ICON}
+    <section aria-labelledby="step-engines-heading">
+      <Card variant="glass" className={CARD_SHELL_CLASS}>
+        <div className="my-2 mb-[22px] text-center">
+          <div
+            className="mx-auto mb-[18px] grid size-16 place-items-center rounded-[20px] bg-accent/14 text-accent"
+            aria-hidden="true"
+          >
+            {BRAIN_HERO_ICON}
+          </div>
+          <h1 id="step-engines-heading" className={HERO_TITLE_CLASS}>
+            Choose Your AI Brain
+          </h1>
+          <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-[var(--ae-subtle-ink)]">
+            Pick your default AI engine and sign in with your browser, or paste a credential manually.
+            Your credentials are saved securely and never shown again.
+          </p>
         </div>
-        <h1 id="step-engines-heading" className="screen-title">
-          Choose Your AI Brain
-        </h1>
-        <p className="screen-subtitle">
-          Pick your default AI engine and sign in with your browser, or paste a credential manually.
-          Your credentials are saved securely and never shown again.
-        </p>
-      </div>
 
-      {feedback ? (
-        <StatusBanner
-          variant={feedback.variant}
-          message={feedback.message}
-          onDismiss={() => setFeedback(null)}
-        />
-      ) : null}
+        {feedback ? (
+          <StatusBanner
+            variant={feedback.variant}
+            message={feedback.message}
+            onDismiss={() => setFeedback(null)}
+          />
+        ) : null}
 
-      {loading ? (
-        <div className="loading-state" role="status">
-          Loading available engines…
-        </div>
-      ) : (
-        <>
-          <div className="engine-grid" role="radiogroup" aria-label="AI Engine">
-            {engines.map((engine) => {
-              const configured =
-                Boolean(signedInEngines[engine.id]) ||
-                engine.secret_keys.some((k) => Boolean(status?.configured_keys?.[k]));
-              const isSelected = selectedEngine?.id === engine.id;
-              const hasOAuth =
-                engine.supports_cli_login ||
-                engine.auth_modes.includes('oauth') ||
-                engine.auth_modes.includes('device_code');
+        {loading ? (
+          <div
+            className="flex items-center justify-center px-4 py-12 text-[0.9375rem] text-ink-muted"
+            role="status"
+          >
+            Loading available engines…
+          </div>
+        ) : (
+          <>
+            <div
+              className="mb-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+              role="radiogroup"
+              aria-label="AI Engine"
+            >
+              {engines.map((engine) => {
+                const configured =
+                  Boolean(signedInEngines[engine.id]) ||
+                  engine.secret_keys.some((k) => Boolean(status?.configured_keys?.[k]));
+                const isSelected = selectedEngine?.id === engine.id;
+                const hasOAuth =
+                  engine.supports_cli_login ||
+                  engine.auth_modes.includes('oauth') ||
+                  engine.auth_modes.includes('device_code');
 
-              return (
-                <button
-                  key={engine.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={isSelected}
-                  className={`engine-radio-card${isSelected ? ' selected' : ''}`}
-                  onClick={() => {
-                    safeLocalStorageSet(SELECTED_ENGINE_KEY, engine.id);
-                    setSelectedEngineId(engine.id);
-                  }}
-                >
-                  <div className="engine-card-main">
-                    <span className="engine-icon" aria-hidden="true">
-                      {ENGINE_LOGOS[engine.id] ?? engine.display_name.slice(0, 1).toUpperCase()}
-                    </span>
-                    <div>
-                      <div className="engine-name">
-                        <span>{engine.display_name}</span>
-                        {configured ? <span className="badge badge-ok">Configured</span> : null}
-                      </div>
-                      <div className="engine-sub">
-                        {hasOAuth ? 'Browser sign-in or key' : 'Manual credential'}
+                return (
+                  <button
+                    key={engine.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    className={`flex w-full cursor-pointer appearance-none items-start justify-between gap-2.5 rounded-2xl border-[0.5px] px-4 py-3.5 text-left text-ink shadow-[var(--ae-card-highlight)] transition-[border-color,background-color,transform] duration-180 ease-out hover:border-accent/55 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none motion-reduce:active:scale-100 ${
+                      isSelected
+                        ? 'border-accent bg-accent/10'
+                        : 'border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)]'
+                    }`}
+                    onClick={() => {
+                      safeLocalStorageSet(SELECTED_ENGINE_KEY, engine.id);
+                      setSelectedEngineId(engine.id);
+                    }}
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span
+                        className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-transparent text-[0.9rem] font-semibold text-accent"
+                        aria-hidden="true"
+                      >
+                        {ENGINE_LOGOS[engine.id] ?? engine.display_name.slice(0, 1).toUpperCase()}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[0.94rem] font-semibold tracking-[-0.015em]">
+                          <span>{engine.display_name}</span>
+                          {configured ? (
+                            <Badge tone="ok" size="sm">
+                              Configured
+                            </Badge>
+                          ) : null}
+                        </div>
+                        <div className="text-[0.78rem] text-[var(--ae-subtle-ink)]">
+                          {hasOAuth ? 'Browser sign-in or key' : 'Manual credential'}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                  <span className="radio-dot" aria-hidden="true" />
-                </button>
-              );
-            })}
-          </div>
-
-          {selectedEngine ? (
-            <div className="form-surface">
-              {supportsBrowserLogin ? (
-                <div
-                  className={`cli-login-panel${isSelectedSignedIn ? ' cli-login-panel-ok' : ''}`}
-                >
-                  <div className="cli-login-header">
-                    <span className="cli-login-title">
-                      {isSelectedSignedIn ? CHECK_CIRCLE_ICON : null}
-                      {isSelectedSignedIn
-                        ? isSelectedBrowserSignedIn
-                          ? `Signed in with ${selectedEngine.display_name}`
-                          : `Configured for ${selectedEngine.display_name}`
-                        : `Sign in with ${selectedEngine.display_name}`}
+                    <span
+                      className={`mt-0.5 grid size-[18px] shrink-0 place-items-center rounded-full border-2 ${
+                        isSelected ? 'border-accent' : 'border-border'
+                      }`}
+                      aria-hidden="true"
+                    >
+                      {isSelected ? <span className="size-2 rounded-full bg-accent" /> : null}
                     </span>
-                    {isSelectedSignedIn ? (
-                      <span className="badge badge-ok">
-                        {isSelectedBrowserSignedIn ? 'Signed in' : 'Configured'}
-                      </span>
-                    ) : isLoginInProgress && activeLogin ? (
-                      <div className="cli-login-header-actions">
-                        {isAgyCountdownActive && agySecondsLeft !== null ? (
-                          <span
-                            className={`cli-login-timer${agySecondsLeft <= 15 ? ' is-urgent' : ''}`}
-                          >
-                            Expires in {formatCountdown(agySecondsLeft)}
-                          </span>
-                        ) : null}
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          disabled={cancellingLogin}
-                          onClick={() => void handleCancelLogin(activeLogin.id)}
-                        >
-                          {cancellingLogin ? 'Cancelling…' : 'Cancel'}
-                        </button>
-                      </div>
-                    ) : null}
-                  </div>
+                  </button>
+                );
+              })}
+            </div>
 
-                  {isSelectedSignedIn ? (
-                    <>
-                      <p className="cli-login-desc">
-                        {isSelectedBrowserSignedIn
-                          ? `Browser sign-in completed for ${selectedEngine.display_name}. Your credentials are saved securely.`
-                          : `Credentials are saved securely for ${selectedEngine.display_name}.`}
-                      </p>
-                      <div className="cli-login-actions">
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          disabled={startingLoginId === selectedEngine.id}
-                          onClick={() => void handleStartCLILogin(selectedEngine)}
-                        >
-                          {startingLoginId === selectedEngine.id
-                            ? 'Starting Sign-In…'
-                            : 'Sign in again'}
-                        </button>
-                      </div>
-                    </>
-                  ) : isLoginFailed && activeLogin ? (
-                    (() => {
-                      const expired = isExpiredLoginFailure(
-                        activeLogin,
-                        agySecondsLeft !== null && agySecondsLeft <= 0,
-                      );
-                      return (
-                        <div className="cli-login-expired-box" role="alert">
-                          <p className="cli-login-expired-title">
-                            {expired ? 'Sign-in link expired' : 'Sign-in could not be completed'}
-                          </p>
-                          <p className="cli-login-expired-desc">
-                            {expired
-                              ? selectedEngine.id === 'agy'
-                                ? 'Antigravity sign-in links expire after 60 seconds. Start a fresh sign-in link to continue.'
-                                : 'This sign-in session expired before it was completed. Start a fresh sign-in link to continue.'
-                              : activeLogin.error ||
-                                'The sign-in process ended unexpectedly. Please try again.'}
-                          </p>
-                          <div className="cli-login-actions">
-                            <button
-                              type="button"
-                              className="btn btn-primary btn-sm"
-                              disabled={startingLoginId === selectedEngine.id}
-                              onClick={() => void handleStartCLILogin(selectedEngine)}
-                            >
-                              {startingLoginId === selectedEngine.id
-                                ? 'Starting Sign-In…'
-                                : 'Try Again'}
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })()
-                  ) : isLoginInProgress && activeLogin ? (
-                    activeLoginStatus === 'starting' ||
-                    (activeLoginStatus === 'pending' &&
-                      !activeLogin.auth_url &&
-                      !deviceCode &&
-                      !activeLogin.needs_code) ? (
-                      <div className="cli-login-live-wait" role="status">
-                        <span className="cli-login-spinner" aria-hidden="true" />
-                        <span>Preparing sign-in link…</span>
-                      </div>
-                    ) : activeLoginStatus === 'completing' ||
-                      activeLoginStatus === 'verifying' ||
-                      (!activeLogin.needs_code && !activeLogin.auth_url && !deviceCode) ? (
-                      <div className="cli-login-live-wait" role="status">
-                        <span className="cli-login-spinner" aria-hidden="true" />
-                        <span>Verifying and saving credentials…</span>
-                      </div>
-                    ) : activeLogin.needs_code ? (
-                      <ol className="cli-login-steps">
-                        {activeLogin.auth_url ? (
-                          <li className="cli-login-step">
+            {selectedEngine ? (
+              <div className="flex flex-col gap-3.5">
+                {supportsBrowserLogin ? (
+                  <div
+                    className={`flex flex-col gap-3 rounded-xl border-0 border-l-[3.5px] p-4 ${
+                      isSelectedSignedIn
+                        ? 'border-l-ok bg-ok/10'
+                        : 'border-l-accent bg-accent/8'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2.5">
+                      <span className="flex items-center gap-2 text-[0.92rem] font-semibold tracking-[-0.015em] text-ink">
+                        {isSelectedSignedIn ? CHECK_CIRCLE_ICON : null}
+                        {isSelectedSignedIn
+                          ? isSelectedBrowserSignedIn
+                            ? `Signed in with ${selectedEngine.display_name}`
+                            : `Configured for ${selectedEngine.display_name}`
+                          : `Sign in with ${selectedEngine.display_name}`}
+                      </span>
+                      {isSelectedSignedIn ? (
+                        <Badge tone="ok" size="sm">
+                          {isSelectedBrowserSignedIn ? 'Signed in' : 'Configured'}
+                        </Badge>
+                      ) : isLoginInProgress && activeLogin ? (
+                        <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
+                          {isAgyCountdownActive && agySecondsLeft !== null ? (
                             <span
-                              className={`cli-step-badge${openedAuthPage ? ' is-done' : ' is-active'}`}
+                              className={`inline-flex items-center whitespace-nowrap text-[0.78rem] font-semibold tabular-nums ${
+                                agySecondsLeft <= 15 ? 'text-warn' : 'text-info'
+                              }`}
+                            >
+                              Expires in {formatCountdown(agySecondsLeft)}
+                            </span>
+                          ) : null}
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            className="rounded-full"
+                            disabled={cancellingLogin}
+                            onClick={() => void handleCancelLogin(activeLogin.id)}
+                          >
+                            {cancellingLogin ? 'Cancelling…' : 'Cancel'}
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
+
+                    {isSelectedSignedIn ? (
+                      <>
+                        <p className="m-0 text-[0.84rem] leading-[1.45] text-[var(--ae-subtle-ink)]">
+                          {isSelectedBrowserSignedIn
+                            ? `Browser sign-in completed for ${selectedEngine.display_name}. Your credentials are saved securely.`
+                            : `Credentials are saved securely for ${selectedEngine.display_name}.`}
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            className="rounded-full"
+                            disabled={startingLoginId === selectedEngine.id}
+                            onClick={() => void handleStartCLILogin(selectedEngine)}
+                          >
+                            {startingLoginId === selectedEngine.id
+                              ? 'Starting Sign-In…'
+                              : 'Sign in again'}
+                          </Button>
+                        </div>
+                      </>
+                    ) : isLoginFailed && activeLogin ? (
+                      (() => {
+                        const expired = isExpiredLoginFailure(
+                          activeLogin,
+                          agySecondsLeft !== null && agySecondsLeft <= 0,
+                        );
+                        return (
+                          <div
+                            className="flex flex-col gap-2 rounded-xl border-0 border-l-[3.5px] border-l-warn bg-warn/10 px-3.5 py-3"
+                            role="alert"
+                          >
+                            <p className="m-0 text-[0.88rem] leading-[1.35] font-bold text-ink">
+                              {expired ? 'Sign-in link expired' : 'Sign-in could not be completed'}
+                            </p>
+                            <p className="m-0 text-[0.82rem] leading-[1.45] text-[var(--ae-subtle-ink)]">
+                              {expired
+                                ? selectedEngine.id === 'agy'
+                                  ? 'Antigravity sign-in links expire after 60 seconds. Start a fresh sign-in link to continue.'
+                                  : 'This sign-in session expired before it was completed. Start a fresh sign-in link to continue.'
+                                : activeLogin.error ||
+                                  'The sign-in process ended unexpectedly. Please try again.'}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                className="rounded-full"
+                                disabled={startingLoginId === selectedEngine.id}
+                                onClick={() => void handleStartCLILogin(selectedEngine)}
+                              >
+                                {startingLoginId === selectedEngine.id
+                                  ? 'Starting Sign-In…'
+                                  : 'Try Again'}
+                              </Button>
+                            </div>
+                          </div>
+                        );
+                      })()
+                    ) : isLoginInProgress && activeLogin ? (
+                      activeLoginStatus === 'starting' ||
+                      (activeLoginStatus === 'pending' &&
+                        !activeLogin.auth_url &&
+                        !deviceCode &&
+                        !activeLogin.needs_code) ? (
+                        <div className={LIVE_WAIT_CLASS} role="status">
+                          <span className={SPINNER_CLASS} aria-hidden="true" />
+                          <span>Preparing sign-in link…</span>
+                        </div>
+                      ) : activeLoginStatus === 'completing' ||
+                        activeLoginStatus === 'verifying' ||
+                        (!activeLogin.needs_code && !activeLogin.auth_url && !deviceCode) ? (
+                        <div className={LIVE_WAIT_CLASS} role="status">
+                          <span className={SPINNER_CLASS} aria-hidden="true" />
+                          <span>Verifying and saving credentials…</span>
+                        </div>
+                      ) : activeLogin.needs_code ? (
+                        <ol className="m-0 flex list-none flex-col gap-3.5 p-0">
+                          {activeLogin.auth_url ? (
+                            <li className="flex min-w-0 items-start gap-2.5 sm:gap-3">
+                              <span
+                                className={openedAuthPage ? STEP_BADGE_DONE : STEP_BADGE_ACTIVE}
+                                aria-hidden="true"
+                              >
+                                {openedAuthPage ? '✓' : '1'}
+                              </span>
+                              <div className="flex min-w-0 flex-1 flex-col gap-2">
+                                <p className="m-0 text-[0.84rem] leading-[1.45] text-[var(--ae-subtle-ink)]">
+                                  Open the sign-in page and approve access in the new tab.
+                                </p>
+                                <div className="flex flex-wrap items-center gap-2.5">
+                                  <a
+                                    href={activeLogin.auth_url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className={
+                                      openedAuthPage
+                                        ? 'btn btn-secondary btn-sm'
+                                        : 'btn btn-primary btn-sm'
+                                    }
+                                    onClick={() => setOpenedAuthPage(true)}
+                                  >
+                                    Open Sign-In Page ↗
+                                  </a>
+                                </div>
+                              </div>
+                            </li>
+                          ) : null}
+                          <li className="flex min-w-0 items-start gap-2.5 sm:gap-3">
+                            <span
+                              className={
+                                openedAuthPage || !activeLogin.auth_url
+                                  ? STEP_BADGE_ACTIVE
+                                  : STEP_BADGE_IDLE
+                              }
                               aria-hidden="true"
                             >
-                              {openedAuthPage ? '✓' : '1'}
+                              {activeLogin.auth_url ? '2' : '1'}
                             </span>
-                            <div className="cli-login-step-body">
-                              <p className="cli-login-desc">
-                                Open the sign-in page and approve access in the new tab.
+                            <div className="flex min-w-0 flex-1 flex-col gap-2">
+                              <p className="m-0 text-[0.84rem] leading-[1.45] text-[var(--ae-subtle-ink)]">
+                                Copy the authorization code shown after signing in and paste it here:
                               </p>
-                              <div className="cli-login-actions">
-                                <a
-                                  href={activeLogin.auth_url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className={
-                                    openedAuthPage
-                                      ? 'btn btn-secondary btn-sm'
-                                      : 'btn btn-primary btn-sm'
-                                  }
-                                  onClick={() => setOpenedAuthPage(true)}
-                                >
-                                  Open Sign-In Page ↗
-                                </a>
+                              <form
+                                className="flex flex-col gap-3"
+                                onSubmit={(e) => void handleSubmitLoginCode(e, activeLogin.id)}
+                              >
+                                <Field.Root className="gap-1.5">
+                                  <Field.Label
+                                    htmlFor={`code-${selectedEngine.id}`}
+                                    className="text-[0.85rem] font-semibold text-ink"
+                                  >
+                                    Authorization Code
+                                  </Field.Label>
+                                  <div className="flex items-stretch gap-2">
+                                    <Field.Control
+                                      ref={codeInputRef}
+                                      id={`code-${selectedEngine.id}`}
+                                      type="text"
+                                      className={STEP_INPUT_CLASS}
+                                      value={loginCode}
+                                      onChange={(e) => setLoginCode(e.target.value)}
+                                      placeholder="Paste the authorization code from the sign-in tab"
+                                      autoComplete="off"
+                                    />
+                                    <button
+                                      type="submit"
+                                      className={
+                                        openedAuthPage || !activeLogin.auth_url
+                                          ? 'btn btn-primary'
+                                          : 'btn btn-secondary'
+                                      }
+                                      disabled={submittingCode || !loginCode.trim()}
+                                    >
+                                      {submittingCode ? 'Submitting…' : 'Submit Code'}
+                                    </button>
+                                  </div>
+                                </Field.Root>
+                              </form>
+                            </div>
+                          </li>
+                        </ol>
+                      ) : deviceCode ? (
+                        <ol className="m-0 flex list-none flex-col gap-3.5 p-0">
+                          <li className="flex min-w-0 items-start gap-2.5 sm:gap-3">
+                            <span
+                              className={copiedDeviceStep ? STEP_BADGE_DONE : STEP_BADGE_ACTIVE}
+                              aria-hidden="true"
+                            >
+                              {copiedDeviceStep ? '✓' : '1'}
+                            </span>
+                            <div className="flex min-w-0 flex-1 flex-col gap-2">
+                              <p className="m-0 text-[0.84rem] leading-[1.45] text-[var(--ae-subtle-ink)]">
+                                Copy this one-time code:
+                              </p>
+                              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-device-code-bg)] px-3.5 py-3">
+                                <span className="font-mono text-[1.25rem] font-bold tracking-[0.14em] text-ink">
+                                  {deviceCode}
+                                </span>
+                                <CopyButton
+                                  value={deviceCode}
+                                  variant="secondary"
+                                  size="sm"
+                                  className="rounded-full"
+                                  label="Copy Code"
+                                  copiedLabel="Copied"
+                                  failedLabel="Copy Code"
+                                  resetDelay={1500}
+                                  onCopy={(ok) => {
+                                    if (ok) {
+                                      setCopiedDeviceStep(true);
+                                    }
+                                  }}
+                                />
                               </div>
                             </div>
                           </li>
-                        ) : null}
-                        <li className="cli-login-step">
-                          <span
-                            className={`cli-step-badge${openedAuthPage || !activeLogin.auth_url ? ' is-active' : ''}`}
-                            aria-hidden="true"
-                          >
-                            {activeLogin.auth_url ? '2' : '1'}
-                          </span>
-                          <div className="cli-login-step-body">
-                            <p className="cli-login-desc">
-                              Copy the authorization code shown after signing in and paste it here:
-                            </p>
-                            <form
-                              className="manual-form-stack"
-                              onSubmit={(e) => void handleSubmitLoginCode(e, activeLogin.id)}
+                          <li className="flex min-w-0 items-start gap-2.5 sm:gap-3">
+                            <span
+                              className={copiedDeviceStep ? STEP_BADGE_ACTIVE : STEP_BADGE_IDLE}
+                              aria-hidden="true"
                             >
-                              <div className="field">
-                                <label htmlFor={`code-${selectedEngine.id}`}>
-                                  Authorization Code
-                                </label>
-                                <div className="input-action-row">
-                                  <input
-                                    ref={codeInputRef}
-                                    id={`code-${selectedEngine.id}`}
-                                    type="text"
-                                    value={loginCode}
-                                    onChange={(e) => setLoginCode(e.target.value)}
-                                    placeholder="Paste the authorization code from the sign-in tab"
-                                    autoComplete="off"
-                                  />
-                                  <button
-                                    type="submit"
-                                    className={
-                                      openedAuthPage || !activeLogin.auth_url
-                                        ? 'btn btn-primary'
-                                        : 'btn btn-secondary'
-                                    }
-                                    disabled={submittingCode || !loginCode.trim()}
+                              2
+                            </span>
+                            <div className="flex min-w-0 flex-1 flex-col gap-2">
+                              <p className="m-0 text-[0.84rem] leading-[1.45] text-[var(--ae-subtle-ink)]">
+                                Open the sign-in page and enter the code above.
+                              </p>
+                              {activeLogin.auth_url ? (
+                                <div className="flex flex-wrap items-center gap-2.5">
+                                  <a
+                                    href={activeLogin.auth_url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-accent/85 bg-accent px-3.5 text-xs font-semibold text-canvas! no-underline! shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] hover:opacity-95 hover:no-underline!"
                                   >
-                                    {submittingCode ? 'Submitting…' : 'Submit Code'}
-                                  </button>
+                                    Open Sign-In Page ↗
+                                  </a>
                                 </div>
+                              ) : null}
+                              <div className={LIVE_WAIT_CLASS} role="status">
+                                <span className={SPINNER_CLASS} aria-hidden="true" />
+                                <span>Waiting for browser approval — updates automatically</span>
                               </div>
-                            </form>
-                          </div>
-                        </li>
-                      </ol>
-                    ) : deviceCode ? (
-                      <ol className="cli-login-steps">
-                        <li className="cli-login-step">
-                          <span
-                            className={`cli-step-badge${copiedDeviceStep ? ' is-done' : ' is-active'}`}
-                            aria-hidden="true"
-                          >
-                            {copiedDeviceStep ? '✓' : '1'}
-                          </span>
-                          <div className="cli-login-step-body">
-                            <p className="cli-login-desc">Copy this one-time code:</p>
-                            <div className="device-code-box">
-                              <span className="device-code-value">{deviceCode}</span>
-                              <button
-                                type="button"
-                                className="btn btn-secondary btn-sm"
-                                onClick={() => void handleCopyDeviceCode(deviceCode)}
-                              >
-                                {copiedCode ? 'Copied' : 'Copy Code'}
-                              </button>
                             </div>
-                          </div>
-                        </li>
-                        <li className="cli-login-step">
-                          <span
-                            className={`cli-step-badge${copiedDeviceStep ? ' is-active' : ''}`}
-                            aria-hidden="true"
-                          >
-                            2
-                          </span>
-                          <div className="cli-login-step-body">
-                            <p className="cli-login-desc">
-                              Open the sign-in page and enter the code above.
-                            </p>
-                            {activeLogin.auth_url ? (
-                              <div className="cli-login-actions">
-                                <a
-                                  href={activeLogin.auth_url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="btn btn-primary btn-sm"
-                                >
-                                  Open Sign-In Page ↗
-                                </a>
+                          </li>
+                        </ol>
+                      ) : (
+                        <ol className="m-0 flex list-none flex-col gap-3.5 p-0">
+                          <li className="flex min-w-0 items-start gap-2.5 sm:gap-3">
+                            <span className={STEP_BADGE_ACTIVE} aria-hidden="true">
+                              1
+                            </span>
+                            <div className="flex min-w-0 flex-1 flex-col gap-2">
+                              <p className="m-0 text-[0.84rem] leading-[1.45] text-[var(--ae-subtle-ink)]">
+                                Open the sign-in page and approve access in the new tab.
+                              </p>
+                              {activeLogin.auth_url ? (
+                                <div className="flex flex-wrap items-center gap-2.5">
+                                  <a
+                                    href={activeLogin.auth_url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-accent/85 bg-accent px-3.5 text-xs font-semibold text-canvas! no-underline! shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] hover:opacity-95 hover:no-underline!"
+                                  >
+                                    Open Sign-In Page ↗
+                                  </a>
+                                </div>
+                              ) : null}
+                              <div className={LIVE_WAIT_CLASS} role="status">
+                                <span className={SPINNER_CLASS} aria-hidden="true" />
+                                <span>Waiting for browser approval — updates automatically</span>
                               </div>
-                            ) : null}
-                            <div className="cli-login-live-wait" role="status">
-                              <span className="cli-login-spinner" aria-hidden="true" />
-                              <span>Waiting for browser approval — updates automatically</span>
                             </div>
-                          </div>
-                        </li>
-                      </ol>
+                          </li>
+                        </ol>
+                      )
                     ) : (
-                      <ol className="cli-login-steps">
-                        <li className="cli-login-step">
-                          <span className="cli-step-badge is-active" aria-hidden="true">
-                            1
-                          </span>
-                          <div className="cli-login-step-body">
-                            <p className="cli-login-desc">
-                              Open the sign-in page and approve access in the new tab.
-                            </p>
-                            {activeLogin.auth_url ? (
-                              <div className="cli-login-actions">
-                                <a
-                                  href={activeLogin.auth_url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="btn btn-primary btn-sm"
-                                >
-                                  Open Sign-In Page ↗
-                                </a>
-                              </div>
-                            ) : null}
-                            <div className="cli-login-live-wait" role="status">
-                              <span className="cli-login-spinner" aria-hidden="true" />
-                              <span>Waiting for browser approval — updates automatically</span>
-                            </div>
-                          </div>
-                        </li>
-                      </ol>
-                    )
-                  ) : (
-                    <>
-                      <p className="cli-login-desc">
-                        Sign in directly in your browser. Your credentials are saved securely and
-                        never shown again.
-                      </p>
-                      <div className="cli-login-actions">
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          disabled={startingLoginId === selectedEngine.id}
-                          onClick={() => void handleStartCLILogin(selectedEngine)}
-                        >
-                          {startingLoginId === selectedEngine.id
-                            ? 'Starting Sign-In…'
-                            : 'Sign in with Browser'}
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </div>
-              ) : null}
-
-              {selectedEngine.secret_keys.length > 0 ? (
-                <details
-                  key={selectedEngine.id}
-                  className="manual-paste-disclosure"
-                  open={!supportsBrowserLogin}
-                >
-                  <summary>Or paste credential manually</summary>
-                  <form className="manual-paste-body" onSubmit={handleManualFormSubmit}>
-                    {selectedEngine.secret_keys.map((key) => {
-                      const label = formatSecretKeyLabel(key);
-                      return (
-                        <div key={key} className="field">
-                          <div className="field-label-row">
-                            <label htmlFor={`secret-${selectedEngine.id}-${key}`}>{label}</label>
-                            <span className="hint-chip">Saved securely</span>
-                          </div>
-                          <input
-                            id={`secret-${selectedEngine.id}-${key}`}
-                            type="password"
-                            value={secretInputs[key] ?? ''}
-                            onChange={(e) =>
-                              setSecretInputs((prev) => ({ ...prev, [key]: e.target.value }))
-                            }
-                            placeholder={`Enter ${label}`}
-                            autoComplete="off"
-                          />
+                      <>
+                        <p className="m-0 text-[0.84rem] leading-[1.45] text-[var(--ae-subtle-ink)]">
+                          Sign in directly in your browser. Your credentials are saved securely and
+                          never shown again.
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <Button
+                            variant="primary"
+                            className="rounded-full"
+                            disabled={startingLoginId === selectedEngine.id}
+                            onClick={() => void handleStartCLILogin(selectedEngine)}
+                          >
+                            {startingLoginId === selectedEngine.id
+                              ? 'Starting Sign-In…'
+                              : 'Sign in with Browser'}
+                          </Button>
                         </div>
-                      );
-                    })}
-                  </form>
-                </details>
-              ) : null}
+                      </>
+                    )}
+                  </div>
+                ) : null}
 
-              {selectedEngine.models.length > 0 ? (
-                <div className="field">
-                  <label htmlFor={`model-${selectedEngine.id}`}>Default Model</label>
-                  <select
-                    id={`model-${selectedEngine.id}`}
-                    value={selectedModels[selectedEngine.id] ?? ''}
-                    onChange={(e) => {
-                      const nextModel = e.target.value;
-                      setSelectedModels((prev) => {
-                        const next = {
-                          ...prev,
-                          [selectedEngine.id]: nextModel,
-                        };
-                        safeLocalStorageSet(SELECTED_MODELS_KEY, JSON.stringify(next));
-                        return next;
-                      });
-                      setDirtyModels((prev) => ({ ...prev, [selectedEngine.id]: true }));
-                    }}
+                {selectedEngine.secret_keys.length > 0 ? (
+                  <details
+                    key={selectedEngine.id}
+                    className="manual-paste-disclosure"
+                    open={!supportsBrowserLogin}
                   >
-                    {selectedEngine.models.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.display_name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-        </>
-      )}
+                    <summary>Or paste credential manually</summary>
+                    <form className="mt-3 flex flex-col gap-3" onSubmit={handleManualFormSubmit}>
+                      {selectedEngine.secret_keys.map((key) => {
+                        const label = formatSecretKeyLabel(key);
+                        return (
+                          <Field.Root key={key} className="gap-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <Field.Label
+                                htmlFor={`secret-${selectedEngine.id}-${key}`}
+                                className="text-[0.85rem] font-semibold text-ink"
+                              >
+                                {label}
+                              </Field.Label>
+                              <span className="text-[0.74rem] text-[var(--ae-subtle-ink)]">
+                                Saved securely
+                              </span>
+                            </div>
+                            <Field.Control
+                              id={`secret-${selectedEngine.id}-${key}`}
+                              type="password"
+                              className="h-auto rounded-[10px] border-[var(--ae-hairline)] bg-surface-elevated px-[13px] py-[11px] text-[0.93rem] text-ink"
+                              value={secretInputs[key] ?? ''}
+                              onChange={(e) =>
+                                setSecretInputs((prev) => ({ ...prev, [key]: e.target.value }))
+                              }
+                              placeholder={`Enter ${label}`}
+                              autoComplete="off"
+                            />
+                          </Field.Root>
+                        );
+                      })}
+                    </form>
+                  </details>
+                ) : null}
 
-      <div className="screen-footer">
-        <button type="button" className="btn btn-ghost" onClick={() => setStep(3)}>
-          ← Back
-        </button>
-        <div className="footer-right">
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={savingEngineId !== null || (!hasConfiguredEngine && !hasPendingManualSecret)}
-            title={
-              !hasConfiguredEngine && !hasPendingManualSecret
-                ? 'Configure at least one AI engine to continue'
-                : undefined
-            }
-            onClick={() => void handleContinue()}
-          >
-            {savingEngineId !== null ? 'Saving…' : 'Continue →'}
-          </button>
+                {selectedEngine.models.length > 0 ? (
+                  <div className="flex flex-col gap-1.5">
+                    <label
+                      htmlFor={`model-${selectedEngine.id}`}
+                      className="text-[0.85rem] font-semibold text-ink"
+                    >
+                      Default Model
+                    </label>
+                    <select
+                      id={`model-${selectedEngine.id}`}
+                      className={NATIVE_SELECT_CLASS}
+                      value={selectedModels[selectedEngine.id] ?? ''}
+                      onChange={(e) => {
+                        const nextModel = e.target.value;
+                        setSelectedModels((prev) => {
+                          const next = {
+                            ...prev,
+                            [selectedEngine.id]: nextModel,
+                          };
+                          safeLocalStorageSet(SELECTED_MODELS_KEY, JSON.stringify(next));
+                          return next;
+                        });
+                        setDirtyModels((prev) => ({ ...prev, [selectedEngine.id]: true }));
+                      }}
+                    >
+                      {selectedEngine.models.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.display_name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </>
+        )}
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
+          <Button variant="ghost" className="rounded-full" onClick={() => setStep(3)}>
+            ← Back
+          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="primary"
+              className="rounded-full"
+              disabled={savingEngineId !== null || (!hasConfiguredEngine && !hasPendingManualSecret)}
+              title={
+                !hasConfiguredEngine && !hasPendingManualSecret
+                  ? 'Configure at least one AI engine to continue'
+                  : undefined
+              }
+              onClick={() => void handleContinue()}
+            >
+              {savingEngineId !== null ? 'Saving…' : 'Continue →'}
+            </Button>
+          </div>
         </div>
-      </div>
+      </Card>
     </section>
   );
 }
