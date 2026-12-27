@@ -25,23 +25,23 @@ provision_k3s_image() {
     echo "[aerial-packer] ERROR: k3s ${k3s_ver} < 1.35 (ImageVolume requires >= 1.35)" >&2
     return 1
   fi
-  install -d -m 0755 /var/lib/rancher/k3s/agent/etc/kubelet.conf.d /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d /etc/rancher/k3s /etc/sysctl.d /opt/aerial/bootstrap
-  # Prevent Ubuntu AppArmor from stacking cri-containerd.apparmor.d//&unconfined and blocking intra-container signals (e.g. Postgres latches, Go SIGURG).
-  printf 'kernel.apparmor_restrict_unprivileged_unconfined = 0\n' > /etc/sysctl.d/99-apparmor-unconfined.conf
-  chmod 0644 /etc/sysctl.d/99-apparmor-unconfined.conf
-  # Raise inotify limits so Fluent Bit in_tail and kubelet watches do not exhaust Ubuntu's default instance limit (errno=24).
-  printf 'fs.inotify.max_user_instances = 8192\nfs.inotify.max_user_watches = 524288\n' > /etc/sysctl.d/99-aerial-inotify.conf
-  chmod 0644 /etc/sysctl.d/99-aerial-inotify.conf
-  printf 'apiVersion: kubelet.config.k8s.io/v1beta1\nkind: KubeletConfiguration\nserializeImagePulls: false\nmaxParallelImagePulls: 5\n' > /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/10-parallel-pulls.conf
-  chmod 0644 /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/10-parallel-pulls.conf
-  printf 'apiVersion: kubelet.config.k8s.io/v1beta1\nkind: KubeletConfiguration\nfailSwapOn: false\nmemorySwap:\n  swapBehavior: LimitedSwap\n' > /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/20-swap.conf && chmod 0644 /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/20-swap.conf
+  install -d -m 0755 /var/lib/rancher/k3s/agent/etc/kubelet.conf.d /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d /etc/rancher/k3s /etc/sysctl.d /etc/systemd/journald.conf.d /opt/aerial/bootstrap
+  # Prevent Ubuntu AppArmor from stacking cri-containerd.apparmor.d//&unconfined and blocking intra-container signals (e.g. Postgres latches, Go SIGURG). Also raise inotify limits (Fluent Bit in_tail, kubelet watches) past the default instance limit (errno=24).
+  printf 'kernel.apparmor_restrict_unprivileged_unconfined = 0\n' > /etc/sysctl.d/99-apparmor-unconfined.conf && printf 'fs.inotify.max_user_instances = 8192\nfs.inotify.max_user_watches = 524288\n' > /etc/sysctl.d/99-aerial-inotify.conf
+  chmod 0644 /etc/sysctl.d/99-apparmor-unconfined.conf /etc/sysctl.d/99-aerial-inotify.conf
+  printf 'apiVersion: kubelet.config.k8s.io/v1beta1\nkind: KubeletConfiguration\nserializeImagePulls: false\nmaxParallelImagePulls: 2\n' > /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/10-parallel-pulls.conf
+  printf 'apiVersion: kubelet.config.k8s.io/v1beta1\nkind: KubeletConfiguration\nimageGCHighThresholdPercent: 70\nimageGCLowThresholdPercent: 55\nimageMinimumGCAge: 1h\n' > /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/15-image-gc.conf
+  printf '[Journal]\nSystemMaxUse=500M\nRuntimeMaxUse=100M\n' > /etc/systemd/journald.conf.d/10-aerial-size.conf
+  printf 'apiVersion: kubelet.config.k8s.io/v1beta1\nkind: KubeletConfiguration\nfailSwapOn: false\nmemorySwap:\n  swapBehavior: LimitedSwap\n' > /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/20-swap.conf
+  chmod 0644 /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/[0-9][0-9]-*.conf /etc/systemd/journald.conf.d/10-aerial-size.conf
   cat <<'EOF' > /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/10-discard-unpacked.toml
 [plugins.'io.containerd.cri.v1.images']
   discard_unpacked_layers = true
 EOF
   chmod 0644 /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/10-discard-unpacked.toml
   retry_cmd "Flux CLI installer" install_flux
-  flux install --export > /opt/aerial/bootstrap/flux-install.yaml && chmod 0644 /opt/aerial/bootstrap/flux-install.yaml
+  flux install --export > /opt/aerial/bootstrap/flux-install.yaml
+  chmod 0644 /opt/aerial/bootstrap/flux-install.yaml
   systemctl enable k3s.service
   install -D -m 0644 /tmp/setup-wizard.yaml /opt/aerial/bootstrap/setup-wizard.yaml && rm -f /tmp/setup-wizard.yaml
   if [[ -f /tmp/preboot-flux.yaml ]]; then

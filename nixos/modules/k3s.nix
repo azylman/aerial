@@ -1,6 +1,17 @@
 { config, lib, pkgs, ... }:
 let
   cfg = config.aerial.k3s;
+  imageGCConf = ''
+    apiVersion: kubelet.config.k8s.io/v1beta1
+    kind: KubeletConfiguration
+    imageGCHighThresholdPercent: ${toString cfg.imageGCHighThresholdPercent}
+    imageGCLowThresholdPercent: ${toString cfg.imageGCLowThresholdPercent}
+    imageMinimumGCAge: ${cfg.imageMinimumGCAge}
+  '' + lib.optionalString (cfg.maxParallelImagePulls > 0) ''
+    serializeImagePulls: false
+    maxParallelImagePulls: ${toString cfg.maxParallelImagePulls}
+  '';
+  imageGCFile = pkgs.writeText "50-image-gc.conf" imageGCConf;
 in
 {
   options.aerial.k3s = {
@@ -50,6 +61,26 @@ in
       default = 1000;
       description = "systemd CPUWeight for k3s.slice (1-10000)";
     };
+    imageGCHighThresholdPercent = lib.mkOption {
+      type = lib.types.ints.between 1 100;
+      default = 70;
+      description = "Kubelet imageGCHighThresholdPercent";
+    };
+    imageGCLowThresholdPercent = lib.mkOption {
+      type = lib.types.ints.between 0 99;
+      default = 55;
+      description = "Kubelet imageGCLowThresholdPercent (must be below the high threshold)";
+    };
+    imageMinimumGCAge = lib.mkOption {
+      type = lib.types.str;
+      default = "1h";
+      description = "Kubelet imageMinimumGCAge";
+    };
+    maxParallelImagePulls = lib.mkOption {
+      type = lib.types.ints.unsigned;
+      default = 0;
+      description = "Kubelet maxParallelImagePulls; 0 leaves the kubelet default unset";
+    };
     ioWeight = lib.mkOption {
       type = lib.types.ints.between 1 10000;
       default = 1000;
@@ -58,6 +89,11 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    assertions = [{
+      assertion = cfg.imageGCLowThresholdPercent < cfg.imageGCHighThresholdPercent;
+      message = "aerial.k3s.imageGCLowThresholdPercent must be less than imageGCHighThresholdPercent";
+    }];
+
     boot.kernelModules = [ "bfq" ];
     services.udev.extraRules = ''
       ACTION=="add|change", SUBSYSTEM=="block", ENV{DEVTYPE}=="disk", KERNEL=="sd[a-z]*|nvme[0-9]*n[0-9]*", ATTR{queue/scheduler}="bfq"
@@ -69,6 +105,8 @@ in
       "d /var/lib/aerial/brain-data 0755 1000 1000 -"
       "d /var/lib/aerial/ci-cache 0755 1000 1000 -"
       "d /var/lib/aerial/codex-auth 0755 1000 1000 -"
+      "d /var/lib/rancher/k3s/agent/etc/kubelet.conf.d 0755 root root -"
+      "L+ /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/50-image-gc.conf - - - - ${imageGCFile}"
     ];
 
     systemd.slices.k3s.sliceConfig = {
@@ -77,6 +115,7 @@ in
     };
 
     systemd.services.k3s.serviceConfig.Slice = "k3s.slice";
+    systemd.services.k3s.restartTriggers = [ imageGCFile ];
     environment.etc."rancher/k3s/registries.yaml" = lib.mkIf (cfg.dockerHubMirrors != [ ] || cfg.embeddedRegistry) {
       text =
         if cfg.dockerHubMirrors == [ ] then ''
