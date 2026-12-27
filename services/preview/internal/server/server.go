@@ -14,6 +14,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"mime"
 	"net/http"
 	"os"
 	"path"
@@ -53,15 +54,34 @@ type PreviewStore interface {
 
 // Broker distributes live reload notifications to SSE subscribers keyed by slug.
 type Broker struct {
-	mu   sync.RWMutex
-	subs map[string]map[chan string]struct{}
+	mu     sync.RWMutex
+	subs   map[string]map[chan string]struct{}
+	closed bool
+	done   chan struct{}
 }
 
 // NewBroker constructs an empty SSE pub/sub broker.
 func NewBroker() *Broker {
 	return &Broker{
 		subs: make(map[string]map[chan string]struct{}),
+		done: make(chan struct{}),
 	}
+}
+
+// Done returns a channel that is closed when Close is called during shutdown.
+func (b *Broker) Done() <-chan struct{} {
+	return b.done
+}
+
+// Close signals active SSE handlers to exit so graceful HTTP shutdown completes promptly.
+// Close is safe to call multiple times.
+func (b *Broker) Close() {
+	b.mu.Lock()
+	if !b.closed {
+		b.closed = true
+		close(b.done)
+	}
+	b.mu.Unlock()
 }
 
 // Subscribe registers a buffered event channel for slug and returns an
@@ -272,9 +292,25 @@ func (s *Server) handleApp(w http.ResponseWriter, r *http.Request) {
 
 	fsys := root.FS()
 	rel := strings.TrimPrefix(path.Clean("/"+r.PathValue("path")), "/")
-	if rel != "" {
-		if _, statErr := fs.Stat(fsys, rel); errors.Is(statErr, fs.ErrNotExist) {
-			if path.Ext(rel) != "" {
+	if rel == "" {
+		rel = "."
+	}
+	info, statErr := fs.Stat(fsys, rel)
+	if errors.Is(statErr, fs.ErrNotExist) {
+		if path.Ext(rel) != "" {
+			http.NotFound(w, r)
+			return
+		}
+		serveIndexFallback(w, r, root)
+		return
+	}
+	if statErr == nil && info.IsDir() {
+		indexPath := "index.html"
+		if rel != "." {
+			indexPath = path.Join(rel, "index.html")
+		}
+		if _, idxErr := fs.Stat(fsys, indexPath); idxErr != nil {
+			if rel == "." {
 				http.NotFound(w, r)
 				return
 			}
@@ -310,6 +346,10 @@ func (s *Server) handlePick(w http.ResponseWriter, r *http.Request) {
 	slug := r.PathValue("slug")
 	if err := model.ValidateSlug(slug); err != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid preview slug")
+		return
+	}
+	if !isJSONContentType(r.Header.Get("Content-Type")) {
+		writeJSONError(w, http.StatusUnsupportedMediaType, "content-type must be application/json")
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxPickBodyBytes)
@@ -354,6 +394,16 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		s.writeStoreError(w, r, err)
 		return
 	}
+	ch, unsub := s.broker.Subscribe(slug)
+	defer unsub()
+
+	select {
+	case <-s.broker.Done():
+		writeJSONError(w, http.StatusServiceUnavailable, "server shutting down")
+		return
+	default:
+	}
+
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -364,15 +414,14 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ch, unsub := s.broker.Subscribe(slug)
-	defer unsub()
-
 	keepalive := time.NewTicker(s.keepaliveInterval)
 	defer keepalive.Stop()
 
 	for {
 		select {
 		case <-r.Context().Done():
+			return
+		case <-s.broker.Done():
 			return
 		case <-keepalive.C:
 			if _, err := io.WriteString(w, ": keepalive\n\n"); err != nil {
@@ -489,6 +538,11 @@ func (s *Server) writeStoreError(w http.ResponseWriter, r *http.Request, err err
 
 func writeJSONError(w http.ResponseWriter, status int, msg string) {
 	httpkit.WriteJSON(w, status, map[string]string{"error": msg})
+}
+
+func isJSONContentType(header string) bool {
+	mediaType, _, err := mime.ParseMediaType(header)
+	return err == nil && strings.EqualFold(mediaType, "application/json")
 }
 
 func setHostSecurityHeaders(w http.ResponseWriter, csp string) {

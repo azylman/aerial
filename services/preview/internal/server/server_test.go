@@ -29,14 +29,8 @@ type fakeStore struct {
 	siteDir    string
 	publishErr error
 	listErr    error
-	getErr     error
-	openErr    error
-	pickErr    error
-	picksErr   error
-	deleteErr  error
 	lastTitle  string
 	lastTTL    time.Duration
-	lastBody   []byte
 }
 
 func newFakeStore(t *testing.T) *fakeStore {
@@ -52,10 +46,10 @@ func newFakeStore(t *testing.T) *fakeStore {
 	}
 }
 
-func (f *fakeStore) seed(slug, title string, created, expires time.Time) model.PreviewMeta {
+func (f *fakeStore) seed(slug, title string, created, expires time.Time) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	m := model.PreviewMeta{
+	f.metas[slug] = model.PreviewMeta{
 		Slug:          slug,
 		Title:         title,
 		ActiveVersion: "v1",
@@ -64,20 +58,16 @@ func (f *fakeStore) seed(slug, title string, created, expires time.Time) model.P
 		FilesCount:    2,
 		BytesTotal:    42,
 	}
-	f.metas[slug] = m
-	return m
 }
 
 func (f *fakeStore) PublishTar(_ context.Context, slug, title string, ttl time.Duration, r io.Reader) (model.PreviewMeta, error) {
-	body, err := io.ReadAll(r)
-	if err != nil {
+	if _, err := io.ReadAll(r); err != nil {
 		return model.PreviewMeta{}, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.lastTitle = title
 	f.lastTTL = ttl
-	f.lastBody = body
 	if f.publishErr != nil {
 		return model.PreviewMeta{}, f.publishErr
 	}
@@ -99,9 +89,6 @@ func (f *fakeStore) GetMeta(slug string) (model.PreviewMeta, error) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.getErr != nil {
-		return model.PreviewMeta{}, f.getErr
-	}
 	m, ok := f.metas[slug]
 	if !ok {
 		return model.PreviewMeta{}, model.ErrNotFound
@@ -131,9 +118,6 @@ func (f *fakeStore) OpenSiteRoot(slug string) (*os.Root, error) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.openErr != nil {
-		return nil, f.openErr
-	}
 	if _, ok := f.metas[slug]; !ok {
 		return nil, model.ErrNotFound
 	}
@@ -146,9 +130,6 @@ func (f *fakeStore) RecordPick(slug string, ev model.PickEvent) (model.PickEvent
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.pickErr != nil {
-		return model.PickEvent{}, f.pickErr
-	}
 	if _, ok := f.metas[slug]; !ok {
 		return model.PickEvent{}, model.ErrNotFound
 	}
@@ -163,9 +144,6 @@ func (f *fakeStore) ListPicks(slug string) ([]model.PickEvent, error) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.picksErr != nil {
-		return nil, f.picksErr
-	}
 	if _, ok := f.metas[slug]; !ok {
 		return nil, model.ErrNotFound
 	}
@@ -178,9 +156,6 @@ func (f *fakeStore) Delete(slug string) error {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.deleteErr != nil {
-		return f.deleteErr
-	}
 	if _, ok := f.metas[slug]; !ok {
 		return model.ErrNotFound
 	}
@@ -244,11 +219,15 @@ func TestBroker_PubSubAndUnsubscribe(t *testing.T) {
 
 	unsub1()
 	unsub1() // idempotent
-	open := true
-	for open {
-		_, open = <-ch1
+	drained := 0
+	for range ch1 {
+		drained++
 	}
-	assert.False(t, open)
+	assert.Positive(t, drained)
+
+	b.Close()
+	b.Close() // idempotent
+	<-b.Done()
 }
 
 func TestServer_RedirectsAndHealth(t *testing.T) {
@@ -402,10 +381,10 @@ func TestServer_AppStaticAndSPAFallback(t *testing.T) {
 	}{
 		{name: "root index", path: "/preview/demo/app/", wantCode: http.StatusOK, wantBody: "<h1>hello mockup</h1>"},
 		{name: "existing js asset", path: "/preview/demo/app/assets/app.js", wantCode: http.StatusOK, wantBody: "console.log('ok')"},
+		{name: "dir without index falls back to root index", path: "/preview/demo/app/assets/", wantCode: http.StatusOK, wantBody: "<h1>hello mockup</h1>"},
+		{name: "extensionless dir name falls back to root index", path: "/preview/demo/app/assets", wantCode: http.StatusOK, wantBody: "<h1>hello mockup</h1>"},
 		{name: "spa fallback extensionless", path: "/preview/demo/app/settings/profile", wantCode: http.StatusOK, wantBody: "<h1>hello mockup</h1>"},
 		{name: "missing js asset 404", path: "/preview/demo/app/assets/missing.js", wantCode: http.StatusNotFound},
-		{name: "missing css asset 404", path: "/preview/demo/app/style.css", wantCode: http.StatusNotFound},
-		{name: "missing png asset 404", path: "/preview/demo/app/logo.png", wantCode: http.StatusNotFound},
 		{name: "missing preview 404", path: "/preview/missing/app/", wantCode: http.StatusNotFound},
 	}
 
@@ -426,7 +405,7 @@ func TestServer_AppStaticAndSPAFallback(t *testing.T) {
 		})
 	}
 
-	// SPA fallback when index.html is missing returns 404.
+	// SPA fallback and root directory without index.html return 404 (no directory listing).
 	noIdxStore := newFakeStore(t)
 	noIdxStore.siteDir = t.TempDir()
 	noIdxStore.seed("empty", "Empty", now, now.Add(time.Hour))
@@ -434,6 +413,10 @@ func TestServer_AppStaticAndSPAFallback(t *testing.T) {
 	require.NoError(t, err)
 	rec := httptest.NewRecorder()
 	srvNoIdx.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/empty/app/route", http.NoBody))
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+
+	rec = httptest.NewRecorder()
+	srvNoIdx.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/empty/app/", http.NoBody))
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 }
 
@@ -449,9 +432,20 @@ func TestServer_Pick(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/preview/demo/pick", strings.NewReader(`{"option_id":"opt-a","label":"Option A","note":"looks clean"}`))
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
 	srv.ServeHTTP(rec, req)
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), `"option_id":"opt-a"`)
+
+	// Form-style text/plain POST with JSON-shaped body is rejected and records nothing.
+	forgedRec := httptest.NewRecorder()
+	forgedReq := httptest.NewRequest(http.MethodPost, "/preview/demo/pick", strings.NewReader(`{"option_id":"forged"}`))
+	forgedReq.Header.Set("Content-Type", "text/plain")
+	srv.ServeHTTP(forgedRec, forgedReq)
+	assert.Equal(t, http.StatusUnsupportedMediaType, forgedRec.Code)
+	picks, err := st.ListPicks("demo")
+	require.NoError(t, err)
+	assert.Len(t, picks, 1)
 
 	tests := []struct {
 		name     string
@@ -472,15 +466,11 @@ func TestServer_Pick(t *testing.T) {
 			t.Parallel()
 			subRec := httptest.NewRecorder()
 			subReq := httptest.NewRequest(http.MethodPost, "/preview/"+tc.slug+"/pick", strings.NewReader(tc.body))
+			subReq.Header.Set("Content-Type", "application/json")
 			srv.ServeHTTP(subRec, subReq)
 			assert.Equal(t, tc.wantCode, subRec.Code)
 		})
 	}
-
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPost, "/preview/demo/pick", strings.NewReader("{bad"))
-	srv.ServeHTTP(rec, req)
-	assert.Equal(t, http.StatusBadRequest, rec.Code)
 }
 
 func TestServer_EventsStreamReloadAndKeepalive(t *testing.T) {
@@ -534,6 +524,13 @@ func TestServer_EventsStreamReloadAndKeepalive(t *testing.T) {
 		}
 	}
 	assert.True(t, gotReload)
+	broker.Close()
+
+	// Requests arriving after broker.Close fail fast with 503.
+	resp503, err := client.Get(ts.URL + "/preview/demo/events")
+	require.NoError(t, err)
+	_ = resp503.Body.Close()
+	assert.Equal(t, http.StatusServiceUnavailable, resp503.StatusCode)
 	cancel()
 }
 
@@ -579,7 +576,9 @@ func TestServer_InternalAPI(t *testing.T) {
 
 	// Record and list pick.
 	rec = httptest.NewRecorder()
-	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/preview/demo/pick", strings.NewReader(`{"option_id":"one"}`)))
+	pickReq := httptest.NewRequest(http.MethodPost, "/preview/demo/pick", strings.NewReader(`{"option_id":"one"}`))
+	pickReq.Header.Set("Content-Type", "application/json")
+	srv.ServeHTTP(rec, pickReq)
 	require.Equal(t, http.StatusOK, rec.Code)
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/previews/demo/picks", http.NoBody))

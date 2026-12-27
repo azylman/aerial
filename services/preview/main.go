@@ -97,6 +97,7 @@ func serve(ctx context.Context, cfg config.Config, ln net.Listener, onListen fun
 		ReadHeaderTimeout: readHeaderTimeout,
 		IdleTimeout:       idleTimeout,
 	}
+	httpSrv.RegisterOnShutdown(broker.Close)
 
 	reaperCtx, cancelReaper := context.WithCancel(ctx)
 	reaperDone := make(chan struct{})

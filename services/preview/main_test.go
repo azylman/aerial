@@ -198,6 +198,15 @@ func TestRun_ServesAndShutsDownCleanly(t *testing.T) {
 	require.NoError(t, shellResp.Body.Close())
 	assert.Equal(t, http.StatusOK, shellResp.StatusCode)
 
+	// Hold an SSE stream open across shutdown and confirm run returns nil promptly.
+	sseReq, err := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+"/preview/smoke/events", http.NoBody)
+	require.NoError(t, err)
+	sseResp, err := client.Do(sseReq)
+	require.NoError(t, err)
+	defer sseResp.Body.Close()
+	assert.Equal(t, http.StatusOK, sseResp.StatusCode)
+	assert.Equal(t, "text/event-stream", sseResp.Header.Get("Content-Type"))
+
 	cancel()
 	require.NoError(t, <-errCh)
 }
