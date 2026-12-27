@@ -960,3 +960,86 @@ func TestPRObjectServiceHandleCheckStatus(t *testing.T) {
 		})
 	}
 }
+
+func TestFactEffectKey_CheckFailureRetries(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name        string
+		retries     uint64
+		fact        prwire.PRLifecycleEvent
+		wantJob     string
+		wantMatch   string
+		wantFullKey string
+	}{
+		{
+			name:        "zero retries preserves existing ci_failed key",
+			retries:     0,
+			fact:        prwire.PRLifecycleEvent{Event: "ci_failed", HeadSHA: "h1", CheckName: "lint"},
+			wantJob:     "",
+			wantMatch:   "azylman/aerial#101@h1:pr_fact_ci_failed:check=lint",
+			wantFullKey: "azylman/aerial#101@h1:gen0:pr_fact_ci_failed:check=lint",
+		},
+		{
+			name:        "first retry scopes ci_failed job to retry-1",
+			retries:     1,
+			fact:        prwire.PRLifecycleEvent{Event: "ci_failed", HeadSHA: "h1", CheckName: "lint"},
+			wantJob:     "retry-1",
+			wantMatch:   "azylman/aerial#101@h1:pr_fact_ci_failed:job=retry-1:check=lint",
+			wantFullKey: "azylman/aerial#101@h1:gen0:pr_fact_ci_failed:job=retry-1:check=lint",
+		},
+		{
+			name:        "second retry scopes ci_failed job to retry-2",
+			retries:     2,
+			fact:        prwire.PRLifecycleEvent{Event: "ci_failed", HeadSHA: "h1", CheckName: "lint"},
+			wantJob:     "retry-2",
+			wantMatch:   "azylman/aerial#101@h1:pr_fact_ci_failed:job=retry-2:check=lint",
+			wantFullKey: "azylman/aerial#101@h1:gen0:pr_fact_ci_failed:job=retry-2:check=lint",
+		},
+		{
+			name:        "explicit job name on ci_failed is not overwritten",
+			retries:     1,
+			fact:        prwire.PRLifecycleEvent{Event: "ci_failed", HeadSHA: "h1", JobName: "ci", CheckName: "lint"},
+			wantJob:     "ci",
+			wantMatch:   "azylman/aerial#101@h1:pr_fact_ci_failed:job=ci:check=lint",
+			wantFullKey: "azylman/aerial#101@h1:gen0:pr_fact_ci_failed:job=ci:check=lint",
+		},
+		{
+			name:        "non ci_failed event ignores check failure retries",
+			retries:     3,
+			fact:        prwire.PRLifecycleEvent{Event: "conflict", HeadSHA: "h1"},
+			wantJob:     "",
+			wantMatch:   "azylman/aerial#101@h1:pr_fact_conflict",
+			wantFullKey: "azylman/aerial#101@h1:gen0:pr_fact_conflict",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			st := effectPR()
+			st.CheckFailureRetries = tc.retries
+			got := FactEffectKey(st, tc.fact)
+			require.Equal(t, tc.wantJob, got.JobName)
+			require.Equal(t, tc.wantMatch, got.MatchKey())
+			require.Equal(t, tc.wantFullKey, got.String())
+		})
+	}
+}
+
+func TestPlanFacts_CheckFailureRetryRotatesCIFailedOnly(t *testing.T) {
+	t.Parallel()
+	ciFail := prwire.PRLifecycleEvent{Event: "ci_failed", HeadSHA: "h1", CheckName: "lint"}
+	conflict := conflictFact()
+
+	st := effectPR()
+	st.MarkEffectDispatched(FactEffectKey(st, ciFail))
+	st.MarkEffectDispatched(FactEffectKey(st, conflict))
+
+	require.Empty(t, PlanFacts(st, []prwire.PRLifecycleEvent{ciFail, conflict}))
+
+	st.CheckFailureRetries = 1
+	planned := PlanFacts(st, []prwire.PRLifecycleEvent{ciFail, conflict})
+	require.Len(t, planned, 1)
+	require.Equal(t, "ci_failed", planned[0].Fact.Event)
+	require.Equal(t, "retry-1", planned[0].Key.JobName)
+	require.NotEqual(t, EffectIdempotencyKey(checkFactKey("pr_fact_ci_failed", "h1", "", "lint")), EffectIdempotencyKey(planned[0].Key))
+}

@@ -73,6 +73,11 @@ type PRState struct {
 	// without minting a generation.
 	ReadinessRetries uint64
 
+	// CheckFailureRetries numbers accepted check-rerun requests, so
+	// subsequent ci_failed facts on the same head SHA rotate their effect
+	// key without minting a gate generation or clearing unrelated effects.
+	CheckFailureRetries uint64 `json:"check_failure_retries,omitempty"`
+
 	// AutoMergeArmed records that auto-merge has already been enabled (or
 	// observed enabled) on this PR so a deliberate disable or draft hold is
 	// not re-armed on later synchronize or ready_for_review events.
