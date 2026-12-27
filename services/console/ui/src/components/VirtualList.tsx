@@ -1,6 +1,6 @@
+import { cn } from '@aerial/ui';
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTabActive } from '../hooks/useTabActive';
-import './VirtualList.css';
 
 // Windowed list for long collections (the memory archive). Only the rows intersecting the
 // viewport plus `overscan` rows on each side are mounted. Mounted rows sit in normal flow between
@@ -237,7 +237,7 @@ export function VirtualList<T>({
         key={key}
         ref={observeRow}
         role="presentation"
-        className={detached ? 'virtual-list-row detached' : 'virtual-list-row'}
+        className={detached ? 'virtual-list-row detached absolute inset-x-0 grid' : 'virtual-list-row grid'}
         data-row-key={key}
         style={{ gridTemplateColumns: template, columnGap: gap, top: detached ? layout.starts[r] : undefined }}
       >
@@ -245,7 +245,7 @@ export function VirtualList<T>({
           <div
             key={keys[first + i]}
             role="listitem"
-            className="virtual-list-cell"
+            className="virtual-list-cell grid min-w-0"
             aria-setsize={items.length}
             aria-posinset={first + i + 1}
           >
@@ -269,7 +269,7 @@ export function VirtualList<T>({
       ref={listRef}
       role="list"
       aria-label={ariaLabel}
-      className={className === undefined ? 'virtual-list' : `virtual-list ${className}`}
+      className={cn('virtual-list relative flex min-w-0 flex-col', className)}
       style={{ paddingTop: pad.top, paddingBottom: pad.bottom, rowGap: gap }}
       onFocus={(e) => {
         const row = (e.target as HTMLElement).closest<HTMLElement>('[data-row-key]');

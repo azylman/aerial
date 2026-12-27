@@ -86,15 +86,15 @@ function dispatchTransition(target: Element, type: string, propertyName: string)
   target.dispatchEvent(event);
 }
 
-function runStep(step: Step, container: HTMLElement): void {
-  const panel = container.querySelector('.diagnostic-drawer') as Element;
+function runStep(step: Step): void {
+  const panel = document.querySelector('.diagnostic-drawer') as Element;
   if ('open' in step) {
     if (panel.getAttribute('aria-hidden') === 'true') screen.getByRole('button', { name: 'trigger' }).focus();
     useConsoleStore.getState().openDrawer(step.open);
   } else if ('close' in step) {
     if (step.close === 'escape') fireEvent.keyDown(window, { key: 'Escape' });
-    else if (step.close === 'button') fireEvent.click(container.querySelector('.drawer-close') as Element);
-    else if (step.close === 'overlay') fireEvent.click(container.querySelector('.drawer-overlay') as Element);
+    else if (step.close === 'button') fireEvent.click(document.querySelector('.drawer-close') as Element);
+    else if (step.close === 'overlay') fireEvent.click(document.querySelector('.drawer-overlay') as Element);
     else useConsoleStore.getState().closeDrawer();
   } else if ('key' in step) {
     fireEvent.keyDown(window, { key: step.key });
@@ -212,21 +212,26 @@ describe('Drawer', () => {
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: reducedMotion === true && query === '(prefers-reduced-motion: reduce)' }));
     if (preopen) useConsoleStore.getState().openDrawer(preopen);
     // StrictMode, like main.tsx: mount effects run twice.
-    const { container } = render(
+    render(
       <StrictMode>
         <Trigger />
         <Drawer panels={PANELS} />
       </StrictMode>,
     );
-    for (const step of steps) act(() => runStep(step, container));
+    for (const step of steps) act(() => runStep(step));
 
-    const panel = container.querySelector('.diagnostic-drawer') as HTMLElement;
+    const panel = document.querySelector('.diagnostic-drawer') as HTMLElement;
     expect(panel.querySelector('.sheet-handle')).toBeTruthy();
-    expect(container.querySelectorAll('.active').length).toBe(wantActive ? 2 : 0);
+    expect(document.querySelectorAll('.diagnostic-drawer.active, .drawer-overlay.active').length).toBe(wantActive ? 2 : 0);
     expect(screen.queryByRole('dialog')?.getAttribute('aria-modal') ?? null).toBe(wantTitle === null ? null : 'true');
     expect(wantTitle === null ? screen.queryByRole('dialog') : screen.getByRole('dialog', { name: wantTitle })).toBe(wantTitle === null ? null : panel);
-    expect(container.querySelector('.drawer-body')?.textContent).toBe(wantBody ?? '');
-    const focus = { trigger: screen.getByRole('button', { name: 'trigger' }), dialog: panel, page: document.body }[wantFocus];
+    expect(document.querySelector('.drawer-body')?.textContent).toBe(wantBody ?? '');
+    const focus =
+      wantFocus === 'trigger'
+        ? screen.getByRole('button', { name: 'trigger' })
+        : wantFocus === 'dialog'
+          ? panel
+          : document.body;
     expect(document.activeElement).toBe(focus);
   });
 });

@@ -9,8 +9,6 @@ import { useTabActive } from '../../hooks/useTabActive';
 import { HighlightQuery } from '../../lib/search';
 import { filterByAgent } from '../../store/selectors';
 import { type ConsoleState, useConsoleStore } from '../../store/store';
-import '../../styles/controls.css';
-import '../../styles/sections.css';
 import { NextTriggerValue } from './Countdown';
 import { syncScheduleRuns, syncSchedules } from './data';
 import {

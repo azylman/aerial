@@ -5,7 +5,6 @@ import { useSearchShortcutTarget } from '../../hooks/useKeyboardShortcuts';
 import { usePollingSync } from '../../hooks/usePollingSync';
 import { useTabActive } from '../../hooks/useTabActive';
 import { type ConsoleState, useConsoleStore } from '../../store/store';
-import '../../styles/controls.css';
 import { syncDocketSearch, syncDocketTasks } from './data';
 import { DEFAULT_STATUS, matchesStatus, normalizeQuery, resultsLabel, STATUS_PILLS, visibleTasks } from './model';
 import { type CardTask, TaskCard } from './TaskCard';

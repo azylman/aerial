@@ -154,7 +154,9 @@ describe('VirtualList window', () => {
       window.dispatchEvent(new Event('scroll'));
     });
     expect(screen.getByRole('button', { name: 'copy item-2' })).toBe(document.activeElement);
-    expect(button.closest('.virtual-list-row')?.className).toBe('virtual-list-row detached');
+    const row = button.closest('.virtual-list-row');
+    expect(row?.classList.contains('virtual-list-row')).toBe(true);
+    expect(row?.classList.contains('detached')).toBe(true);
     act(() => {
       fireEvent.blur(button, { relatedTarget: null });
     });
