@@ -32,6 +32,7 @@ const (
 	updateQueueHTTPTimeout              = 15 * time.Second
 	updateQueueReportTimeout            = 15 * time.Second
 	corePinUpdateTimeout                = 60 * time.Second
+	preRolloutPruneTimeout              = 60 * time.Second
 
 	updateQueuePendingPath = "/api/updates/requests/pending"
 	updateQueueClaimPath   = "/api/updates/requests/claim"
@@ -499,7 +500,7 @@ func (s *DesktopService) executeSystemUpdateRequest(ctx context.Context, origin 
 
 	switch req.Action {
 	case systemUpdateActionVM:
-		_, summary, err := s.runVMRuntimeUpdateStep(ctx)
+		_, summary, err := s.runVMRuntimeUpdateStep(ctx, true)
 		stopHeartbeat()
 		if err != nil {
 			s.reportSystemUpdateTerminal(ctx, origin, SystemUpdateReportRequest{
@@ -517,7 +518,7 @@ func (s *DesktopService) executeSystemUpdateRequest(ctx context.Context, origin 
 		})
 
 	case systemUpdateActionCore:
-		coreRes, _, summary, err := s.runCorePinUpdateStep(ctx)
+		coreRes, _, summary, err := s.runCorePinUpdateStep(ctx, true)
 		stopHeartbeat()
 		if err != nil {
 			s.reportSystemUpdateTerminal(ctx, origin, SystemUpdateReportRequest{
@@ -568,8 +569,10 @@ func (s *DesktopService) executeSystemUpdateRequest(ctx context.Context, origin 
 }
 
 func (s *DesktopService) executeUpdateAll(ctx context.Context, origin *url.URL, req *SystemUpdateRequest, stopHeartbeat func()) {
+	s.pruneDiskBeforeUpdate(ctx)
+
 	// Step 1/3: VM Runtime.
-	_, vmSummary, err := s.runVMRuntimeUpdateStep(ctx)
+	_, vmSummary, err := s.runVMRuntimeUpdateStep(ctx, false)
 	if err != nil {
 		stopHeartbeat()
 		s.reportSystemUpdateTerminal(ctx, origin, SystemUpdateReportRequest{
@@ -587,7 +590,7 @@ func (s *DesktopService) executeUpdateAll(ctx context.Context, origin *url.URL, 
 	})
 
 	// Step 2/3: Aerial Core (strictly 1 checkpoint).
-	coreRes, _, coreSummary, err := s.runCorePinUpdateStep(ctx)
+	coreRes, _, coreSummary, err := s.runCorePinUpdateStep(ctx, false)
 	if err != nil {
 		stopHeartbeat()
 		s.reportSystemUpdateTerminal(ctx, origin, SystemUpdateReportRequest{
@@ -651,13 +654,16 @@ func (s *DesktopService) executeUpdateAll(ctx context.Context, origin *url.URL, 
 	})
 }
 
-func (s *DesktopService) runVMRuntimeUpdateStep(ctx context.Context) (bool, string, error) {
+func (s *DesktopService) runVMRuntimeUpdateStep(ctx context.Context, pruneBeforeUpdate bool) (bool, string, error) {
 	info, err := s.checkVMUpdate(ctx)
 	if err != nil {
 		return false, "", oops.In(errDomain).Wrapf(err, "check VM runtime update")
 	}
 	if !info.UpdateAvailable {
 		return false, formatVMUpdateSummary(false, info.LatestVersion), nil
+	}
+	if pruneBeforeUpdate {
+		s.pruneDiskBeforeUpdate(ctx)
 	}
 	s.appendActivityLog("updates", "Updating Aerial VM runtime...")
 	if err := s.RepullVMImage(ctx); err != nil {
@@ -666,7 +672,7 @@ func (s *DesktopService) runVMRuntimeUpdateStep(ctx context.Context) (bool, stri
 	return true, formatVMUpdateSummary(true, info.LatestVersion), nil
 }
 
-func (s *DesktopService) runCorePinUpdateStep(ctx context.Context) (CorePinUpdateResult, bool, string, error) {
+func (s *DesktopService) runCorePinUpdateStep(ctx context.Context, pruneBeforeUpdate bool) (CorePinUpdateResult, bool, string, error) {
 	coreInfo := s.getCorePinUpdateStatus(ctx)
 	if !coreInfo.Available {
 		return CorePinUpdateResult{}, false, "", oops.In(errDomain).New("Aerial Core update status is unavailable")
@@ -679,6 +685,9 @@ func (s *DesktopService) runCorePinUpdateStep(ctx context.Context) (CorePinUpdat
 			PendingCheckpoints: coreInfo.PendingCheckpoints,
 		}
 		return res, false, formatCoreUpToDateSummary(coreInfo.CurrentCommit), nil
+	}
+	if pruneBeforeUpdate {
+		s.pruneDiskBeforeUpdate(ctx)
 	}
 	s.appendActivityLog("updates", "Updating Aerial Core pin...")
 	res, err := s.applyCorePinUpdate(ctx)

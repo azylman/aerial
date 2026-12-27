@@ -1386,3 +1386,93 @@ func TestReconcileWizardHostIP_InvalidAndMissingYAML(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, changed)
 }
+
+func TestLimaDriver_PruneDisk_RunningRunsPreRolloutWithFallback(t *testing.T) {
+	t.Parallel()
+
+	runner := &stubRunner{
+		results: []stubRunnerResult{
+			{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Running\"}\n")},
+			{stdout: []byte("")},
+		},
+	}
+	d, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath: "/bin/limactl",
+		LimaHome:    t.TempDir(),
+		Runner:      runner,
+	})
+	require.NoError(t, err)
+
+	var pruner DiskPruner = d
+	require.NoError(t, pruner.PruneDisk(t.Context()))
+	require.Len(t, runner.calls, 2)
+	assert.Equal(t, []string{"list", "--json"}, runner.calls[0].args)
+	assert.Equal(t, []string{"shell", "aerial", "--", "sudo", "sh", "-c", preRolloutPruneScript}, runner.calls[1].args)
+	script := runner.calls[1].args[len(runner.calls[1].args)-1]
+	assert.Contains(t, script, "-x /usr/local/bin/aerial-prune-cache.sh")
+	assert.Contains(t, script, "/usr/local/bin/aerial-prune-cache.sh --pre-rollout || true")
+	assert.Contains(t, script, "else /usr/local/bin/k3s crictl rmi --prune || true")
+}
+
+func TestLimaDriver_PruneDisk_NonRunningNoOp(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		statusJSON string
+	}{
+		{name: "stopped", statusJSON: "{\"name\":\"aerial\",\"status\":\"Stopped\"}\n"},
+		{name: "starting", statusJSON: "{\"name\":\"aerial\",\"status\":\"Starting\"}\n"},
+		{name: "not installed", statusJSON: ""},
+		{name: "error state", statusJSON: "{\"name\":\"aerial\",\"status\":\"Broken\"}\n"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			runner := &stubRunner{
+				results: []stubRunnerResult{{stdout: []byte(tc.statusJSON)}},
+			}
+			d, err := NewLimaDriver(LimaDriverConfig{
+				LimaCtlPath: "/bin/limactl",
+				LimaHome:    t.TempDir(),
+				Runner:      runner,
+			})
+			require.NoError(t, err)
+
+			require.NoError(t, d.PruneDisk(t.Context()))
+			require.Len(t, runner.calls, 1)
+			assert.Equal(t, []string{"list", "--json"}, runner.calls[0].args)
+		})
+	}
+}
+
+func TestLimaDriver_PruneDisk_Errors(t *testing.T) {
+	t.Parallel()
+
+	statusErrRunner := &stubRunner{
+		results: []stubRunnerResult{{err: errors.New("status boom")}},
+	}
+	d1, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath: "/bin/limactl",
+		LimaHome:    t.TempDir(),
+		Runner:      statusErrRunner,
+	})
+	require.NoError(t, err)
+	require.ErrorContains(t, d1.PruneDisk(t.Context()), "limactl list --json failed")
+
+	shellErrRunner := &stubRunner{
+		results: []stubRunnerResult{
+			{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Running\"}\n")},
+			{stderr: []byte("ssh dropped"), err: errors.New("exit 255")},
+		},
+	}
+	d2, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath: "/bin/limactl",
+		LimaHome:    t.TempDir(),
+		Runner:      shellErrRunner,
+	})
+	require.NoError(t, err)
+	require.ErrorContains(t, d2.PruneDisk(t.Context()), "prune VM disk")
+}

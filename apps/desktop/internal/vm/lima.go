@@ -1196,7 +1196,26 @@ func (d *LimaDriver) RefreshRuntime(ctx context.Context, cfg VMConfig) error {
 var (
 	_ RuntimeRefresher         = (*LimaDriver)(nil)
 	_ LegacyWizardBootstrapper = (*LimaDriver)(nil)
+	_ DiskPruner               = (*LimaDriver)(nil)
 )
+
+const preRolloutPruneScript = "if [ -x /usr/local/bin/aerial-prune-cache.sh ]; then /usr/local/bin/aerial-prune-cache.sh --pre-rollout || true; else /usr/local/bin/k3s crictl rmi --prune || true; fi"
+
+// PruneDisk runs the VM's pre-rollout cache and container-image cleanup script when the VM is
+// running, falling back to best-effort k3s image pruning on older VM images.
+func (d *LimaDriver) PruneDisk(ctx context.Context) error {
+	status, err := d.Status(ctx)
+	if err != nil {
+		return err
+	}
+	if status.State != VMStateRunning {
+		return nil
+	}
+	if _, _, err := d.runLima(ctx, "shell", d.instanceName, "--", "sudo", "sh", "-c", preRolloutPruneScript); err != nil {
+		return oops.In(errDomain).Wrapf(err, "prune VM disk")
+	}
+	return nil
+}
 
 // ReadWizardURL reads the setup-wizard URL from inside the VM, redacting any token in error paths.
 func (d *LimaDriver) ReadWizardURL(ctx context.Context) (string, error) {
