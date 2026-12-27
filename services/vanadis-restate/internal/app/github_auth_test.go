@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -369,4 +370,72 @@ func TestBuildConcurrencyHandler(t *testing.T) {
 		Max:             6,
 		Default:         6,
 	}, got)
+}
+
+type pathFiles map[string]string
+
+func (f pathFiles) read(p string) ([]byte, error) {
+	if d, ok := f[p]; ok {
+		return []byte(d), nil
+	}
+	return nil, fs.ErrNotExist
+}
+
+func TestReadServiceSettingsWithFallback(t *testing.T) {
+	t.Parallel()
+	errRead := errors.New("boom")
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	tests := []struct {
+		name    string
+		files   pathFiles
+		env     map[string]string
+		want    ServiceSettings
+		wantErr string
+	}{
+		{
+			name: "config_repo wins over vanadis.yaml",
+			files: pathFiles{
+				"/svc":  "vanadis_restate:\n  github_owner: legacy\n  github_app_id: 1\n",
+				"/root": "config_repo:\n  owner: canon\n  github_app_id: 7\n  github_app_installation_id: 8\n",
+			},
+			want: ServiceSettings{GitHubOwner: "canon", GitHubAppID: "7", GitHubAppInstallationID: "8"},
+		},
+		{
+			name: "legacy vanadis.yaml fallback",
+			files: pathFiles{
+				"/svc": "vanadis_restate:\n  github_owner: legacy\n  github_app_id: 1\n  github_app_installation_id: 2\n",
+			},
+			want: ServiceSettings{GitHubOwner: "legacy", GitHubAppID: "1", GitHubAppInstallationID: "2"},
+		},
+		{
+			name:  "env fallback with missing yaml",
+			files: pathFiles{},
+			env:   map[string]string{"AERIAL_CONFIG_REPO_URL": "https://github.com/envown/cfg", "GITHUB_APP_ID": "3", "GITHUB_APP_INSTALLATION_ID": "4"},
+			want:  ServiceSettings{GitHubOwner: "envown", GitHubAppID: "3", GitHubAppInstallationID: "4"},
+		},
+		{
+			name:  "env fallback with placeholder owner",
+			files: pathFiles{"/svc": "vanadis_restate:\n  github_owner: example-user\n"},
+			env:   map[string]string{"AERIAL_CONFIG_REPO_URL": "https://github.com/envown/cfg"},
+			want:  ServiceSettings{GitHubOwner: "envown"},
+		},
+		{name: "owner unresolved", files: pathFiles{}, wantErr: "github owner is not set"},
+		{name: "bad vanadis yaml", files: pathFiles{"/svc": "vanadis_restate: [\n"}, wantErr: "parse service config /svc"},
+		{name: "bad root yaml", files: pathFiles{"/root": "config_repo: [\n"}, wantErr: "resolve config_repo"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := ReadServiceSettingsWithFallback("/svc", "/root", tc.files.read, env(tc.env))
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+		})
+	}
+
+	_, err := ReadServiceSettingsWithFallback("/svc", "/root", func(string) ([]byte, error) { return nil, errRead }, env(nil))
+	require.ErrorContains(t, err, "read service config /svc")
 }
