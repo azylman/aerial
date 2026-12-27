@@ -1,9 +1,9 @@
+import { Badge, Button, Card } from '@aerial/ui';
 import { useEffect, useState } from 'react';
 import { isRecord, type AddonCatalogEntry, type StatusResponse } from '../api/schemas';
 import { ADDON_LOGOS, DEFAULT_ADDON_LOGO } from '../components/AddonIcons';
 import { StatusBanner } from '../components/StatusBanner';
 import { useWizardStore } from '../store/wizardStore';
-import './addon-ready-steps.css';
 
 type AddonsLoadView =
   | { kind: 'loading' }
@@ -18,6 +18,17 @@ const ADDON_SUBTITLES: Readonly<Record<string, string>> = {
   x: 'Posts & mentions',
   twilio: 'Phone calls & SMS',
 };
+
+const CARD_SHELL_CLASS =
+  'w-full gap-[1.125rem] rounded-[20px] px-[18px] pt-6 pb-5 sm:rounded-[26px] sm:px-9 sm:pt-[38px] sm:pb-[30px]';
+
+const HERO_TITLE_CLASS =
+  "m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
+
+const TILE_BASE_CLASS =
+  'group relative flex cursor-pointer appearance-none flex-col items-center gap-1.5 rounded-2xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] px-3 py-4 text-center text-ink shadow-[var(--ae-card-highlight)] transition-[border-color,background-color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent/55 active:not-disabled:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
+
+const TILE_SELECTED_CLASS = 'border-accent bg-accent/12';
 
 const APPS_HERO_ICON = (
   <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -151,102 +162,146 @@ export default function AddonsPickerStep() {
     setStep(selectedCount === 0 ? 8 : 7);
   }
 
+  const customSelected = selectedAddons.includes('custom');
+
   return (
-    <section className="screen-card" aria-labelledby="step-addons-picker-heading">
-      <div className="screen-hero">
-        <div className="hero-badge hero-badge-info" aria-hidden="true">
-          {APPS_HERO_ICON}
-        </div>
-        <h1 id="step-addons-picker-heading" className="screen-title">
-          Connect Your Apps
-        </h1>
-        <p className="screen-subtitle">
-          Select any apps you want to set up now — you can change this at any time, or ask{' '}
-          {assistantName.trim() || 'Aerial'} to set it up for you when we finish. We&apos;ll walk
-          through them one by one.
-        </p>
-      </div>
-
-      {loadView.kind === 'loading' ? (
-        <div className="loading-state" role="status">
-          Loading available integrations...
-        </div>
-      ) : null}
-
-      {loadView.kind === 'error' ? (
-        <StatusBanner variant="error" message={loadView.message} />
-      ) : null}
-
-      {loadView.kind === 'ready' ? (
-        <div className="connector-picker-stack" role="group" aria-label="Available integrations">
-          <div className="connector-grid">
-            {loadView.addons.map((addon) => {
-              const selected = selectedAddons.includes(addon.name);
-              const configured = isAddonConfigured(addon.name, status, savedAddons);
-              const sub = ADDON_SUBTITLES[addon.name] ?? 'Integration';
-              const icon = ADDON_LOGOS[addon.name] ?? DEFAULT_ADDON_LOGO;
-
-              return (
-                <button
-                  key={addon.name}
-                  type="button"
-                  className={selected ? 'connector-tile selected' : 'connector-tile'}
-                  aria-pressed={selected}
-                  onClick={() => handleToggle(addon.name)}
-                >
-                  <span className="tile-check" aria-hidden="true">
-                    {CHECK_ICON}
-                  </span>
-                  <span className="connector-tile-icon" aria-hidden="true">
-                    {icon}
-                  </span>
-                  <span className="connector-tile-name">{addon.display_name}</span>
-                  <span className="connector-tile-sub">{sub}</span>
-                  {configured ? (
-                    <span className="badge badge-ok">Configured</span>
-                  ) : null}
-                </button>
-              );
-            })}
+    <section aria-labelledby="step-addons-picker-heading">
+      <Card variant="glass" className={CARD_SHELL_CLASS}>
+        <div className="my-2 mb-[22px] text-center">
+          <div
+            className="mx-auto mb-[18px] grid size-16 place-items-center rounded-[20px] bg-info/14 text-info"
+            aria-hidden="true"
+          >
+            {APPS_HERO_ICON}
           </div>
-          <button
-            type="button"
-            className={
-              selectedAddons.includes('custom')
-                ? 'connector-tile connector-custom-row selected'
-                : 'connector-tile connector-custom-row'
-            }
-            aria-pressed={selectedAddons.includes('custom')}
-            onClick={() => handleToggle('custom')}
-          >
-            <span className="tile-check" aria-hidden="true">
-              {CHECK_ICON}
-            </span>
-            <span className="connector-tile-icon" aria-hidden="true">
-              {ADDON_LOGOS['custom']}
-            </span>
-            <span className="connector-custom-copy">
-              <span className="connector-tile-name">Add your own</span>
-              <span className="connector-tile-sub">Custom app or integration</span>
-            </span>
-          </button>
+          <h1 id="step-addons-picker-heading" className={HERO_TITLE_CLASS}>
+            Connect Your Apps
+          </h1>
+          <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-[var(--ae-subtle-ink)]">
+            Select any apps you want to set up now — you can change this at any time, or ask{' '}
+            {assistantName.trim() || 'Aerial'} to set it up for you when we finish. We&apos;ll walk
+            through them one by one.
+          </p>
         </div>
-      ) : null}
 
-      <div className="screen-footer">
-        <button type="button" className="btn btn-ghost" onClick={() => setStep(5)}>
-          ← Back
-        </button>
-        <div className="footer-right">
-          <button
-            type="button"
-            className={selectedCount === 0 ? 'btn btn-secondary' : 'btn btn-primary'}
-            onClick={handlePrimaryAction}
+        {loadView.kind === 'loading' ? (
+          <div
+            className="flex items-center justify-center px-4 py-12 text-[0.9375rem] text-ink-muted"
+            role="status"
           >
-            {primaryActionLabel}
-          </button>
+            Loading available integrations...
+          </div>
+        ) : null}
+
+        {loadView.kind === 'error' ? (
+          <StatusBanner variant="error" message={loadView.message} />
+        ) : null}
+
+        {loadView.kind === 'ready' ? (
+          <div className="flex flex-col gap-2.5" role="group" aria-label="Available integrations">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+              {loadView.addons.map((addon) => {
+                const selected = selectedAddons.includes(addon.name);
+                const configured = isAddonConfigured(addon.name, status, savedAddons);
+                const sub = ADDON_SUBTITLES[addon.name] ?? 'Integration';
+                const icon = ADDON_LOGOS[addon.name] ?? DEFAULT_ADDON_LOGO;
+
+                return (
+                  <button
+                    key={addon.name}
+                    type="button"
+                    className={selected ? `${TILE_BASE_CLASS} ${TILE_SELECTED_CLASS}` : TILE_BASE_CLASS}
+                    aria-pressed={selected}
+                    onClick={() => handleToggle(addon.name)}
+                  >
+                    <span
+                      className={`absolute top-2 right-2 grid size-5 place-items-center rounded-full bg-accent text-canvas transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none ${
+                        selected ? 'scale-100 opacity-100' : 'scale-80 opacity-0'
+                      }`}
+                      aria-hidden="true"
+                    >
+                      {CHECK_ICON}
+                    </span>
+                    <span
+                      className="mb-0.5 grid size-[42px] shrink-0 place-items-center rounded-xl bg-transparent text-accent"
+                      aria-hidden="true"
+                    >
+                      {icon}
+                    </span>
+                    <span className="text-[0.9rem] font-semibold tracking-[-0.015em]">
+                      {addon.display_name}
+                    </span>
+                    <span className="text-[0.75rem] text-[var(--ae-subtle-ink)]">{sub}</span>
+                    {configured ? (
+                      <Badge
+                        tone="ok"
+                        size="sm"
+                        className="gap-[5px] border-0 bg-transparent p-0 text-[0.74rem] font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']"
+                      >
+                        Configured
+                      </Badge>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              className={`${TILE_BASE_CLASS} flex-row justify-start gap-3 px-4 py-3 text-left ${
+                customSelected ? TILE_SELECTED_CLASS : ''
+              }`}
+              aria-pressed={customSelected}
+              onClick={() => handleToggle('custom')}
+            >
+              <span
+                className={`absolute top-2 right-2 grid size-5 place-items-center rounded-full bg-accent text-canvas transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none ${
+                  customSelected ? 'scale-100 opacity-100' : 'scale-80 opacity-0'
+                }`}
+                aria-hidden="true"
+              >
+                {CHECK_ICON}
+              </span>
+              <span
+                className="grid size-[42px] shrink-0 place-items-center rounded-xl bg-transparent text-accent"
+                aria-hidden="true"
+              >
+                {ADDON_LOGOS['custom']}
+              </span>
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-[0.9rem] font-semibold tracking-[-0.015em]">
+                  Add your own
+                </span>
+                <span className="text-[0.75rem] text-[var(--ae-subtle-ink)]">
+                  Custom app or integration
+                </span>
+              </span>
+            </button>
+          </div>
+        ) : null}
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
+          <Button
+            variant="ghost"
+            className="h-auto rounded-full px-5 py-2.5 text-[0.9rem] font-semibold text-ink-muted hover:border-[var(--ae-hairline)] hover:bg-transparent hover:text-ink"
+            onClick={() => setStep(5)}
+          >
+            ← Back
+          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant={selectedCount === 0 ? 'secondary' : 'primary'}
+              className={
+                selectedCount === 0
+                  ? 'h-auto rounded-full border-[0.5px] border-[var(--ae-hairline)] bg-surface-elevated px-5 py-2.5 text-[0.9rem] font-semibold text-ink hover:border-accent/60'
+                  : 'h-auto rounded-full border-[0.5px] border-accent/85 bg-accent px-5 py-2.5 text-[0.9rem] font-semibold text-canvas shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] hover:opacity-94 hover:shadow-[0_8px_22px_rgb(var(--ae-accent-rgb)/0.34),0_2px_4px_rgb(0_0_0/0.16)]'
+              }
+              onClick={handlePrimaryAction}
+            >
+              {primaryActionLabel}
+            </Button>
+          </div>
         </div>
-      </div>
+      </Card>
     </section>
   );
 }

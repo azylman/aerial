@@ -1,3 +1,4 @@
+import { Badge, Button, Card } from '@aerial/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { StatusBanner } from '../components/StatusBanner';
 import {
@@ -5,7 +6,6 @@ import {
   safeLocalStorageSet,
   useWizardStore,
 } from '../store/wizardStore';
-import './addon-ready-steps.css';
 
 const READY_ACTIVATED_CHANNEL_KEY = 'aerial-setup-ready-activated-channel';
 const SELECTED_ENGINE_KEY = 'aerial-setup-selected-engine';
@@ -35,6 +35,24 @@ const ADDON_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   x: 'X',
   twilio: 'Twilio',
 };
+
+const CARD_SHELL_CLASS =
+  'w-full gap-[1.125rem] rounded-[20px] px-[18px] pt-6 pb-5 text-center sm:rounded-[26px] sm:px-[38px] sm:pt-[50px] sm:pb-[38px]';
+
+const HERO_TITLE_CLASS =
+  "m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
+
+const PRIMARY_LINK_CLASS =
+  'inline-flex w-full items-center justify-center gap-1.5 rounded-full border-[0.5px] border-accent/85 bg-accent px-5 py-2.5 text-[0.9rem] font-semibold text-canvas! no-underline! shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] transition-[opacity,box-shadow,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-94 hover:no-underline! hover:shadow-[0_8px_22px_rgb(var(--ae-accent-rgb)/0.34),0_2px_4px_rgb(0_0_0/0.16)] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto motion-reduce:transition-none motion-reduce:active:scale-100';
+
+const SECONDARY_LINK_CLASS =
+  'inline-flex w-full items-center justify-center gap-1.5 rounded-full border-[0.5px] border-[var(--ae-hairline)] bg-surface-elevated px-5 py-2.5 text-[0.9rem] font-semibold text-ink! no-underline! transition-[border-color,opacity,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent/60 hover:no-underline! active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent sm:w-auto motion-reduce:transition-none motion-reduce:active:scale-100';
+
+const ITEM_ICON_BASE =
+  'mt-px inline-flex size-[22px] shrink-0 items-center justify-center rounded-full';
+
+const TEXT_LINK_BTN_CLASS =
+  'cursor-pointer appearance-none border-0 bg-transparent px-2.5 py-1.5 text-[0.88rem] font-semibold text-ink-muted hover:text-accent disabled:cursor-not-allowed disabled:opacity-55';
 
 type IntroState =
   | { kind: 'idle' }
@@ -326,11 +344,12 @@ export default function ReadyStep() {
   }
   const combinedError = errorParts.join(' · ');
   const hasActivationError = introState.kind === 'error' || routinesState.kind === 'error';
+  const summaryBadgeTone = isServicesStarting ? 'info' : hasActivationError ? 'warn' : 'ok';
   const summaryBadgeClass = isServicesStarting
-    ? 'badge badge-info'
+    ? 'badge-info border-0 bg-transparent p-0 text-[0.74rem] font-semibold text-info'
     : hasActivationError
-      ? 'badge badge-warn'
-      : 'badge badge-ok';
+      ? 'badge-warn border-0 bg-transparent p-0 text-[0.74rem] font-semibold text-warn'
+      : "badge-ok gap-[5px] border-0 bg-transparent p-0 text-[0.74rem] font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']";
   const summaryBadgeLabel = isServicesStarting
     ? 'Services starting'
     : hasActivationError
@@ -368,199 +387,248 @@ export default function ReadyStep() {
           : `Sending an intro message to ${targetChannelLabel}… Head over to Discord to start chatting, or close this window anytime.`;
 
   return (
-    <section className="screen-card screen-card-centered" aria-labelledby="step-ready-heading">
-      <div className="screen-hero">
-        <div className="hero-badge hero-badge-ok" aria-hidden="true">
-          {READY_HERO_ICON}
+    <section aria-labelledby="step-ready-heading">
+      <Card variant="glass" className={CARD_SHELL_CLASS}>
+        <div className="my-2 mb-[22px] text-center">
+          <div
+            className="mx-auto mb-[18px] grid size-16 place-items-center rounded-[20px] bg-ok/14 text-ok"
+            aria-hidden="true"
+          >
+            {READY_HERO_ICON}
+          </div>
+          <h1 id="step-ready-heading" className={HERO_TITLE_CLASS}>
+            {assistantName} is live!
+          </h1>
+          <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-[var(--ae-subtle-ink)]">
+            {subtitleCopy}
+          </p>
         </div>
-        <h1 id="step-ready-heading" className="screen-title">
-          {assistantName} is live!
-        </h1>
-        <p className="screen-subtitle">{subtitleCopy}</p>
-      </div>
 
-      <div className="ready-prompts" role="group" aria-label="Try saying">
-        <span className="ready-prompts-label">Try saying in Discord</span>
-        <div className="ready-prompt-chips">
-          {starterPrompts.map((prompt) => (
-            <button
-              key={prompt}
-              type="button"
-              className={copiedPrompt === prompt ? 'ready-prompt-chip is-copied' : 'ready-prompt-chip'}
-              onClick={() => void handleCopyPrompt(prompt)}
+        <div className="flex w-full flex-col items-center gap-2" role="group" aria-label="Try saying">
+          <span className="text-[0.78rem] font-semibold text-[var(--ae-subtle-ink)]">
+            Try saying in Discord
+          </span>
+          <div className="flex w-full flex-wrap justify-center gap-2">
+            {starterPrompts.map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                className={`cursor-pointer appearance-none rounded-full border-[0.5px] px-3 py-1.5 text-[0.8rem] leading-[1.3] transition-[border-color,background-color,color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] active:not-disabled:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 ${
+                  copiedPrompt === prompt
+                    ? 'border-ok/50 bg-ok/14 text-ok'
+                    : 'border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] text-ink hover:border-accent/55'
+                }`}
+                onClick={() => void handleCopyPrompt(prompt)}
+              >
+                <span>{copiedPrompt === prompt ? 'Copied!' : prompt}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex w-full flex-col items-center gap-2">
+          <div className="flex w-full flex-col flex-wrap items-center justify-center gap-3 sm:flex-row">
+            {discordAppHref ? (
+              <a href={discordAppHref} className={PRIMARY_LINK_CLASS}>
+                Open in Discord
+              </a>
+            ) : (
+              <a
+                href={discordWebHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={PRIMARY_LINK_CLASS}
+              >
+                Open Discord
+              </a>
+            )}
+            <a
+              href={resolveConsoleHref(window.location, status?.gateway_port)}
+              className={SECONDARY_LINK_CLASS}
             >
-              <span>{copiedPrompt === prompt ? 'Copied!' : prompt}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="ready-cta-group">
-        <div className="ready-cta-row">
-          {discordAppHref ? (
-            <a href={discordAppHref} className="btn btn-primary">
-              Open in Discord
+              Open Console
             </a>
-          ) : (
+          </div>
+          {discordAppHref ? (
             <a
               href={discordWebHref}
               target="_blank"
               rel="noopener noreferrer"
-              className="btn btn-primary"
+              className="text-[0.8rem] font-medium text-[var(--ae-subtle-ink)]! underline! underline-offset-2 transition-[opacity] duration-150 ease-out hover:text-ink! hover:opacity-90 motion-reduce:transition-none"
             >
-              Open Discord
+              Open in browser
             </a>
-          )}
-          <a href={resolveConsoleHref(window.location, status?.gateway_port)} className="btn btn-secondary">
-            Open Console
-          </a>
+          ) : null}
         </div>
-        {discordAppHref ? (
-          <a
-            href={discordWebHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="ready-browser-fallback"
-          >
-            Open in browser
-          </a>
-        ) : null}
-      </div>
 
-      {combinedError ? (
-        <div className="ready-error-row">
-          <StatusBanner variant="error" message={combinedError} />
+        {combinedError ? (
+          <div className="flex w-full flex-col items-center gap-2.5 text-left">
+            <StatusBanner variant="error" message={combinedError} />
+            <Button
+              variant="secondary"
+              size="sm"
+              className="rounded-full border-[0.5px] border-[var(--ae-hairline)] bg-surface-elevated px-3.5 text-[0.8rem] font-semibold text-ink hover:border-accent/60"
+              onClick={handleRetry}
+              disabled={introState.kind === 'pending' || routinesState.kind === 'pending'}
+            >
+              Retry
+            </Button>
+          </div>
+        ) : null}
+
+        <div className="flex w-full flex-col gap-3.5 rounded-2xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] px-[18px] py-4 text-left">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <span className="text-[0.875rem] font-semibold tracking-[-0.015em] text-ink">
+              What&apos;s Active
+            </span>
+            <Badge tone={summaryBadgeTone} size="sm" className={summaryBadgeClass}>
+              {summaryBadgeLabel}
+            </Badge>
+          </div>
+
+          <ul className="m-0 grid list-none grid-cols-1 gap-x-4 gap-y-3 p-0 sm:grid-cols-2">
+            <li className="flex min-w-0 items-start gap-2.5">
+              <span
+                className={
+                  introState.kind === 'error'
+                    ? `ready-item-check-error ${ITEM_ICON_BASE} bg-danger/16 text-danger`
+                    : `${ITEM_ICON_BASE} bg-ok/16 text-ok`
+                }
+                aria-hidden="true"
+              >
+                {introState.kind === 'error' ? ITEM_ERROR_ICON : ITEM_CHECK_ICON}
+              </span>
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-[0.84rem] leading-[1.3] font-semibold text-ink">Discord Bot</span>
+                <span className="break-words text-[0.78rem] leading-[1.35] text-[var(--ae-subtle-ink)]">
+                  {discordStatusCopy}
+                </span>
+              </div>
+            </li>
+
+            <li className="flex min-w-0 items-start gap-2.5">
+              <span className={`${ITEM_ICON_BASE} bg-ok/16 text-ok`} aria-hidden="true">
+                {ITEM_CHECK_ICON}
+              </span>
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-[0.84rem] leading-[1.3] font-semibold text-ink">AI Engine</span>
+                <span className="break-words text-[0.78rem] leading-[1.35] text-[var(--ae-subtle-ink)]">
+                  {activeEngineName}
+                </span>
+              </div>
+            </li>
+
+            <li className="flex min-w-0 items-start gap-2.5">
+              <span className={`${ITEM_ICON_BASE} bg-ok/16 text-ok`} aria-hidden="true">
+                {ITEM_CHECK_ICON}
+              </span>
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-[0.84rem] leading-[1.3] font-semibold text-ink">
+                  Settings Repository
+                </span>
+                <span className="break-words text-[0.78rem] leading-[1.35] text-[var(--ae-subtle-ink)]">
+                  Synced with GitHub
+                </span>
+              </div>
+            </li>
+
+            <li className="flex min-w-0 items-start gap-2.5">
+              <span
+                className={
+                  connectedApps.length > 0
+                    ? `${ITEM_ICON_BASE} bg-ok/16 text-ok`
+                    : `${ITEM_ICON_BASE} bg-ink-muted/14 text-ink-muted`
+                }
+                aria-hidden="true"
+              >
+                {connectedApps.length > 0 ? ITEM_CHECK_ICON : ITEM_OPTIONAL_ICON}
+              </span>
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-[0.84rem] leading-[1.3] font-semibold text-ink">
+                  Connected Apps
+                </span>
+                <span className="break-words text-[0.78rem] leading-[1.35] text-[var(--ae-subtle-ink)]">
+                  {connectedApps.length > 0 ? connectedApps.join(', ') : 'Optional · Add anytime'}
+                </span>
+              </div>
+            </li>
+
+            <li className="flex min-w-0 items-start gap-2.5">
+              <span
+                className={
+                  isFunnelActive
+                    ? `${ITEM_ICON_BASE} bg-ok/16 text-ok`
+                    : `${ITEM_ICON_BASE} bg-ink-muted/14 text-ink-muted`
+                }
+                aria-hidden="true"
+              >
+                {isFunnelActive ? ITEM_CHECK_ICON : ITEM_OPTIONAL_ICON}
+              </span>
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-[0.84rem] leading-[1.3] font-semibold text-ink">
+                  Tailscale Funnel
+                </span>
+                <span className="break-words text-[0.78rem] leading-[1.35] text-[var(--ae-subtle-ink)]">
+                  {isFunnelActive ? 'HTTPS webhooks active' : 'Optional · Not configured'}
+                </span>
+              </div>
+            </li>
+
+            <li className="flex min-w-0 items-start gap-2.5">
+              <span
+                className={
+                  routinesState.kind === 'error'
+                    ? `ready-item-check-error ${ITEM_ICON_BASE} bg-danger/16 text-danger`
+                    : `${ITEM_ICON_BASE} bg-ok/16 text-ok`
+                }
+                aria-hidden="true"
+              >
+                {routinesState.kind === 'error' ? ITEM_ERROR_ICON : ITEM_CHECK_ICON}
+              </span>
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-[0.84rem] leading-[1.3] font-semibold text-ink">
+                  Starter Routines
+                </span>
+                <span className="break-words text-[0.78rem] leading-[1.35] text-[var(--ae-subtle-ink)]">
+                  {routinesStatusCopy}
+                </span>
+              </div>
+            </li>
+          </ul>
+        </div>
+
+        <div className="ready-tip-bar flex w-full items-center gap-2.5 rounded-xl border-0 border-l-[3.5px] border-l-accent bg-accent/8 px-3.5 py-2.5 text-left text-[0.8125rem] leading-[1.4] text-[var(--ae-subtle-ink)]">
+          <span className="inline-flex shrink-0 items-center justify-center text-accent" aria-hidden="true">
+            {TIP_INFO_ICON}
+          </span>
+          <span>
+            You can customize {assistantName}&apos;s personality and routines anytime—just ask directly in Discord.
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-2 text-[0.82rem] text-[var(--ae-subtle-ink)]">
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={handleRetry}
-            disabled={introState.kind === 'pending' || routinesState.kind === 'pending'}
+            className={TEXT_LINK_BTN_CLASS}
+            onClick={() => void handleResendIntro()}
+            disabled={!targetChannel || introState.kind === 'pending'}
           >
-            Retry
+            Resend intro
+          </button>
+          <span className="opacity-50" aria-hidden="true">
+            ·
+          </span>
+          <button type="button" className={TEXT_LINK_BTN_CLASS} onClick={() => setStep(6)}>
+            Connect more apps
+          </button>
+          <span className="opacity-50" aria-hidden="true">
+            ·
+          </span>
+          <button type="button" className={TEXT_LINK_BTN_CLASS} onClick={() => setStep(1)}>
+            Re-run setup
           </button>
         </div>
-      ) : null}
-
-      <div className="ready-summary-panel">
-        <div className="ready-summary-header">
-          <span className="ready-summary-title">What&apos;s Active</span>
-          <span className={summaryBadgeClass}>{summaryBadgeLabel}</span>
-        </div>
-
-        <ul className="ready-summary-grid">
-          <li className="ready-summary-item">
-            <span
-              className={
-                introState.kind === 'error' ? 'ready-item-check ready-item-check-error' : 'ready-item-check'
-              }
-              aria-hidden="true"
-            >
-              {introState.kind === 'error' ? ITEM_ERROR_ICON : ITEM_CHECK_ICON}
-            </span>
-            <div className="ready-item-copy">
-              <span className="ready-item-title">Discord Bot</span>
-              <span className="ready-item-desc">{discordStatusCopy}</span>
-            </div>
-          </li>
-
-          <li className="ready-summary-item">
-            <span className="ready-item-check" aria-hidden="true">
-              {ITEM_CHECK_ICON}
-            </span>
-            <div className="ready-item-copy">
-              <span className="ready-item-title">AI Engine</span>
-              <span className="ready-item-desc">{activeEngineName}</span>
-            </div>
-          </li>
-
-          <li className="ready-summary-item">
-            <span className="ready-item-check" aria-hidden="true">
-              {ITEM_CHECK_ICON}
-            </span>
-            <div className="ready-item-copy">
-              <span className="ready-item-title">Settings Repository</span>
-              <span className="ready-item-desc">Synced with GitHub</span>
-            </div>
-          </li>
-
-          <li className="ready-summary-item">
-            <span
-              className={connectedApps.length > 0 ? 'ready-item-check' : 'ready-item-check ready-item-check-muted'}
-              aria-hidden="true"
-            >
-              {connectedApps.length > 0 ? ITEM_CHECK_ICON : ITEM_OPTIONAL_ICON}
-            </span>
-            <div className="ready-item-copy">
-              <span className="ready-item-title">Connected Apps</span>
-              <span className="ready-item-desc">
-                {connectedApps.length > 0 ? connectedApps.join(', ') : 'Optional · Add anytime'}
-              </span>
-            </div>
-          </li>
-
-          <li className="ready-summary-item">
-            <span
-              className={isFunnelActive ? 'ready-item-check' : 'ready-item-check ready-item-check-muted'}
-              aria-hidden="true"
-            >
-              {isFunnelActive ? ITEM_CHECK_ICON : ITEM_OPTIONAL_ICON}
-            </span>
-            <div className="ready-item-copy">
-              <span className="ready-item-title">Tailscale Funnel</span>
-              <span className="ready-item-desc">
-                {isFunnelActive ? 'HTTPS webhooks active' : 'Optional · Not configured'}
-              </span>
-            </div>
-          </li>
-
-          <li className="ready-summary-item">
-            <span
-              className={
-                routinesState.kind === 'error' ? 'ready-item-check ready-item-check-error' : 'ready-item-check'
-              }
-              aria-hidden="true"
-            >
-              {routinesState.kind === 'error' ? ITEM_ERROR_ICON : ITEM_CHECK_ICON}
-            </span>
-            <div className="ready-item-copy">
-              <span className="ready-item-title">Starter Routines</span>
-              <span className="ready-item-desc">{routinesStatusCopy}</span>
-            </div>
-          </li>
-        </ul>
-      </div>
-
-      <div className="ready-tip-bar">
-        <span className="ready-tip-icon" aria-hidden="true">
-          {TIP_INFO_ICON}
-        </span>
-        <span>
-          You can customize {assistantName}&apos;s personality and routines anytime—just ask directly in Discord.
-        </span>
-      </div>
-
-      <div className="ready-footer-links">
-        <button
-          type="button"
-          className="text-link-btn"
-          onClick={() => void handleResendIntro()}
-          disabled={!targetChannel || introState.kind === 'pending'}
-        >
-          Resend intro
-        </button>
-        <span className="ready-footer-sep" aria-hidden="true">
-          ·
-        </span>
-        <button type="button" className="text-link-btn" onClick={() => setStep(6)}>
-          Connect more apps
-        </button>
-        <span className="ready-footer-sep" aria-hidden="true">
-          ·
-        </span>
-        <button type="button" className="text-link-btn" onClick={() => setStep(1)}>
-          Re-run setup
-        </button>
-      </div>
+      </Card>
     </section>
   );
 }

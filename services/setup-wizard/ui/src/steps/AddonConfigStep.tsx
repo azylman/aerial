@@ -1,3 +1,4 @@
+import { Badge, Button, Card, Field, Switch } from '@aerial/ui';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../api/client';
 import {
@@ -10,7 +11,63 @@ import { ADDON_LOGOS, DEFAULT_ADDON_LOGO } from '../components/AddonIcons';
 import { StatusBanner } from '../components/StatusBanner';
 import { useWizardStore } from '../store/wizardStore';
 import { isAddonConfigured } from './AddonsPickerStep';
-import './addon-ready-steps.css';
+
+const CARD_SHELL_CLASS =
+  'w-full gap-[1.125rem] rounded-[20px] px-[18px] pt-6 pb-5 sm:rounded-[26px] sm:px-9 sm:pt-[38px] sm:pb-[30px]';
+
+const CARD_SHELL_CENTERED_CLASS =
+  'w-full gap-[1.125rem] rounded-[20px] px-[18px] pt-6 pb-5 text-center sm:rounded-[26px] sm:px-[38px] sm:pt-[50px] sm:pb-[38px]';
+
+const HERO_TITLE_CLASS =
+  "m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
+
+const STEP_INPUT_CLASS =
+  'h-auto rounded-[10px] border-[0.5px] border-[var(--ae-hairline)] bg-surface-elevated px-[13px] py-[11px] text-[0.93rem] text-ink';
+
+const DISCLOSURE_CLASS =
+  "rounded-xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] px-3.5 py-[11px] shadow-[var(--ae-card-highlight)] [&>summary]:flex [&>summary]:cursor-pointer [&>summary]:list-none [&>summary]:items-center [&>summary]:justify-between [&>summary]:text-[0.85rem] [&>summary]:font-semibold [&>summary]:text-[var(--ae-subtle-ink)] [&>summary::-webkit-details-marker]:hidden [&>summary::after]:inline-block [&>summary::after]:origin-center [&>summary::after]:text-[1.15rem] [&>summary::after]:leading-none [&>summary::after]:font-medium [&>summary::after]:text-[var(--ae-subtle-ink)] [&>summary::after]:content-['›'] [&>summary::after]:transition-[transform,color] [&>summary::after]:duration-[180ms] [&>summary::after]:ease-[cubic-bezier(0.22,1,0.36,1)] [&[open]>summary::after]:rotate-90 motion-reduce:[&>summary::after]:transition-none";
+
+const HELP_STEPS_CLASS =
+  'mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5 text-[0.85rem] text-[var(--ae-subtle-ink)]';
+
+const CONFIGURED_BADGE_CLASS =
+  "gap-[5px] border-0 bg-transparent p-0 text-[0.74rem] font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']";
+
+const BTN_PRIMARY_CLASS =
+  'h-auto rounded-full border-[0.5px] border-accent/85 bg-accent px-5 py-2.5 text-[0.9rem] font-semibold text-canvas shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] hover:opacity-94 hover:shadow-[0_8px_22px_rgb(var(--ae-accent-rgb)/0.34),0_2px_4px_rgb(0_0_0/0.16)]';
+
+const BTN_SECONDARY_CLASS =
+  'h-auto rounded-full border-[0.5px] border-[var(--ae-hairline)] bg-surface-elevated px-5 py-2.5 text-[0.9rem] font-semibold text-ink hover:border-accent/60';
+
+const BTN_SECONDARY_SM_CLASS =
+  'h-auto rounded-full border-[0.5px] border-[var(--ae-hairline)] bg-surface-elevated px-3.5 py-1.5 text-[0.8rem] font-semibold text-ink hover:border-accent/60';
+
+const LINK_PRIMARY_SM_CLASS =
+  'btn-primary inline-flex items-center justify-center gap-1.5 rounded-full border-[0.5px] border-accent/85 bg-accent px-3.5 py-1.5 text-[0.8rem] font-semibold text-canvas! no-underline! shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] transition-[opacity,box-shadow,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:opacity-94 hover:no-underline! active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
+
+const LINK_SECONDARY_SM_CLASS =
+  'inline-flex items-center justify-center gap-1.5 rounded-full border-[0.5px] border-[var(--ae-hairline)] bg-surface-elevated px-3.5 py-1.5 text-[0.8rem] font-semibold text-ink! no-underline! transition-[border-color,opacity,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent/60 hover:no-underline! active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
+
+const BTN_GHOST_CLASS =
+  'h-auto rounded-full px-5 py-2.5 text-[0.9rem] font-semibold text-ink-muted hover:border-[var(--ae-hairline)] hover:bg-transparent hover:text-ink';
+
+const SUBSTEP_BASE_CLASS =
+  'inline-flex min-w-0 cursor-pointer appearance-none items-center gap-1.5 rounded-full border-[0.5px] px-2.5 py-[5px] text-[0.78rem] leading-[1.2] font-semibold transition-[background-color,border-color,color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent/55 hover:text-ink active:not-disabled:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
+
+const OAUTH_PANEL_CLASS =
+  'flex flex-col gap-3 rounded-xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] px-4 py-3 text-[0.8125rem] text-[var(--ae-subtle-ink)]';
+
+const SWITCH_GROUP_CLASS =
+  'flex flex-col overflow-hidden rounded-xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] shadow-[var(--ae-card-highlight)]';
+
+const SWITCH_ROW_CLASS =
+  'flex items-center justify-between gap-3 px-3.5 py-[11px] font-normal';
+
+const CALLBACK_PREVIEW_CLASS =
+  'mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] px-2.5 py-2';
+
+const ACCOUNT_CARD_CLASS =
+  'flex flex-col gap-3 rounded-xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] p-4';
 
 interface BlueskyAccountDraft {
   id: number;
@@ -668,24 +725,31 @@ export default function AddonConfigStep() {
 
   if (selectedAddons.length === 0) {
     return (
-      <section className="screen-card screen-card-centered" aria-labelledby="step-addon-config-heading">
-        <div className="screen-hero">
-          <div className="hero-badge hero-badge-accent" aria-hidden="true">
-            {DEFAULT_ADDON_LOGO}
+      <section aria-labelledby="step-addon-config-heading">
+        <Card variant="glass" className={CARD_SHELL_CENTERED_CLASS}>
+          <div className="my-2 mb-[22px] text-center">
+            <div
+              className="mx-auto mb-[18px] grid size-16 place-items-center rounded-[20px] bg-accent/14 text-accent"
+              aria-hidden="true"
+            >
+              {DEFAULT_ADDON_LOGO}
+            </div>
+            <h1 id="step-addon-config-heading" className={HERO_TITLE_CLASS}>
+              Connect Apps
+            </h1>
+            <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-[var(--ae-subtle-ink)]">
+              No add-ons are currently queued for configuration.
+            </p>
           </div>
-          <h1 id="step-addon-config-heading" className="screen-title">
-            Connect Apps
-          </h1>
-          <p className="screen-subtitle">No add-ons are currently queued for configuration.</p>
-        </div>
-        <div className="screen-footer screen-footer-centered">
-          <button type="button" className="btn btn-secondary" onClick={() => setStep(6)}>
-            Choose Add-ons
-          </button>
-          <button type="button" className="btn btn-primary" onClick={() => setStep(8)}>
-            Continue to Finish →
-          </button>
-        </div>
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-2.5 pt-1.5">
+            <Button variant="secondary" className={BTN_SECONDARY_CLASS} onClick={() => setStep(6)}>
+              Choose Add-ons
+            </Button>
+            <Button variant="primary" className={BTN_PRIMARY_CLASS} onClick={() => setStep(8)}>
+              Continue to Finish →
+            </Button>
+          </div>
+        </Card>
       </section>
     );
   }
@@ -1015,647 +1079,438 @@ export default function AddonConfigStep() {
   }
 
   return (
-    <section className="screen-card" aria-labelledby="step-addon-config-heading">
-      <div className="screen-hero">
-        <nav className="addon-subprogress" aria-label="Selected apps progress">
-          {selectedAddons.map((addon, idx) => {
-            const isActive = idx === safeIndex;
-            const isDone = isAddonConfigured(addon, status, savedAddons);
-            const shortTitle = ADDON_SHORT_TITLES[addon] ?? ADDON_TITLES[addon] ?? addon;
-            const icon = ADDON_LOGOS[addon] ?? DEFAULT_ADDON_LOGO;
-            return (
-              <button
-                key={addon}
-                type="button"
-                className="addon-substep"
-                aria-current={isActive ? 'step' : undefined}
-                aria-label={`${shortTitle}${isDone ? ' (configured)' : ''}`}
-                data-active={isActive ? 'true' : 'false'}
-                data-completed={isDone ? 'true' : 'false'}
-                onClick={() => {
-                  setQueueIndex(idx);
-                  setSubmitState({ kind: 'idle' });
-                  setCopyState('idle');
-                  setGoogleCopyState('idle');
-                  setXCopyState('idle');
-                  setGoogleAuthState({ kind: 'idle' });
-                  setGoogleFormDirty(false);
-                }}
-              >
-                <span className="addon-substep-icon" aria-hidden="true">
-                  {icon}
-                </span>
-                <span className="addon-substep-label">{shortTitle}</span>
-                {isDone ? (
-                  <span className="addon-substep-check" aria-hidden="true">
-                    {SUBSTEP_CHECK_ICON}
+    <section aria-labelledby="step-addon-config-heading">
+      <Card variant="glass" className={CARD_SHELL_CLASS}>
+        <div className="my-2 mb-[22px] text-center">
+          <nav
+            className="mb-1 flex max-w-full flex-wrap items-center justify-center gap-1.5"
+            aria-label="Selected apps progress"
+          >
+            {selectedAddons.map((addon, idx) => {
+              const isActive = idx === safeIndex;
+              const isDone = isAddonConfigured(addon, status, savedAddons);
+              const shortTitle = ADDON_SHORT_TITLES[addon] ?? ADDON_TITLES[addon] ?? addon;
+              const icon = ADDON_LOGOS[addon] ?? DEFAULT_ADDON_LOGO;
+              const stateClass = isActive
+                ? 'border-accent/65 bg-accent/16 text-ink'
+                : isDone
+                  ? 'border-ok/45 bg-ok/10 text-ink'
+                  : 'border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] text-[var(--ae-subtle-ink)]';
+              return (
+                <button
+                  key={addon}
+                  type="button"
+                  className={`${SUBSTEP_BASE_CLASS} ${stateClass}`}
+                  aria-current={isActive ? 'step' : undefined}
+                  aria-label={`${shortTitle}${isDone ? ' (configured)' : ''}`}
+                  data-active={isActive ? 'true' : 'false'}
+                  data-completed={isDone ? 'true' : 'false'}
+                  onClick={() => {
+                    setQueueIndex(idx);
+                    setSubmitState({ kind: 'idle' });
+                    setCopyState('idle');
+                    setGoogleCopyState('idle');
+                    setXCopyState('idle');
+                    setGoogleAuthState({ kind: 'idle' });
+                    setGoogleFormDirty(false);
+                  }}
+                >
+                  <span
+                    className="inline-flex size-[15px] shrink-0 items-center justify-center [&>svg]:block [&>svg]:size-[15px]"
+                    aria-hidden="true"
+                  >
+                    {icon}
                   </span>
-                ) : null}
-              </button>
-            );
-          })}
-        </nav>
-        <div className="hero-badge hero-badge-accent" aria-hidden="true">
-          {heroIcon}
-        </div>
-        <h1 id="step-addon-config-heading" className="screen-title">
-          {currentAddon === 'custom' ? displayName : `Connect ${displayName}`}
-        </h1>
-        <p className="screen-subtitle">{addonSubtitle}</p>
-      </div>
-
-      {status?.oauth_status_error &&
-      currentAddon === 'x' &&
-      (submitState.kind === 'success' || Boolean(configuredKeys['X_OAUTH_CLIENT_SECRET'])) ? (
-        <div className="oauth-panel">
-          OAuth status check note: {status.oauth_status_error}
-        </div>
-      ) : null}
-
-      <form className="form-surface" onSubmit={(e) => void handleSubmit(e)}>
-        {currentAddon === 'google' ? (
-          <>
-            <div className="grid-2">
-              <div className="field">
-                <div className="field-label-row">
-                  <label className="form-label" htmlFor="google-client-id">
-                    Google OAuth Client ID
-                  </label>
-                </div>
-                <input
-                  id="google-client-id"
-                  type="text"
-                  className="form-input"
-                  value={googleClientId}
-                  onChange={(e) => {
-                    setGoogleClientId(e.target.value);
-                    setGoogleFormDirty(true);
-                  }}
-                  placeholder="123456.apps.googleusercontent.com"
-                  autoComplete="off"
-                  required
-                />
-              </div>
-              <div className="field">
-                <div className="field-label-row">
-                  <label className="form-label" htmlFor="google-client-secret">
-                    Google OAuth Client Secret
-                  </label>
-                  {configuredKeys['GOOGLE_OAUTH_CLIENT_SECRET'] ? (
-                    <span className="badge badge-ok">Configured</span>
-                  ) : null}
-                </div>
-                <input
-                  id="google-client-secret"
-                  type="password"
-                  className="form-input"
-                  value={googleClientSecret}
-                  onChange={(e) => {
-                    setGoogleClientSecret(e.target.value);
-                    setGoogleFormDirty(true);
-                  }}
-                  placeholder="Paste secret"
-                  autoComplete="off"
-                  required={!configuredKeys['GOOGLE_OAUTH_CLIENT_SECRET']}
-                />
-              </div>
-            </div>
-            <details className="help-disclosure">
-              <summary>Need help getting a Google OAuth Client ID and Secret?</summary>
-              <ol className="help-steps">
-                <li>
-                  <a
-                    href="https://console.cloud.google.com/projectcreate"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Create a Google Cloud project
-                  </a>{' '}
-                  (or pick an existing one from the project selector in the top bar).
-                </li>
-                <li>
-                  Enable the{' '}
-                  <a
-                    href="https://console.cloud.google.com/apis/library/gmail.googleapis.com"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Gmail API
-                  </a>{' '}
-                  and{' '}
-                  <a
-                    href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Google Calendar API
-                  </a>{' '}
-                  for that project.
-                </li>
-                <li>
-                  Open{' '}
-                  <a
-                    href="https://console.cloud.google.com/auth/overview"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Google Auth Platform
-                  </a>
-                  , click <strong>Get Started</strong> (if prompted), choose <strong>External</strong>{' '}
-                  under <strong>Audience</strong>, and add your email under{' '}
-                  <strong>Audience → Test users</strong> while the app is in testing mode.
-                </li>
-                <li>
-                  Open{' '}
-                  <a
-                    href="https://console.cloud.google.com/auth/clients"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Google Auth Platform Clients
-                  </a>
-                  , click <strong>Create client</strong>, choose <strong>Web application</strong>, add
-                  the redirect URI below under <strong>Authorized redirect URIs</strong>, and copy the{' '}
-                  <strong>Client ID</strong> and <strong>Client Secret</strong> above.
-                  <div className="field-inline-action field-callback-preview">
-                    <code className="inline-callback-url">{googleRedirectUri}</code>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => void copyToClipboard(googleRedirectUri, setGoogleCopyState)}
+                  <span className="whitespace-nowrap">{shortTitle}</span>
+                  {isDone ? (
+                    <span
+                      className="inline-flex size-[15px] shrink-0 items-center justify-center rounded-full bg-ok text-canvas"
+                      aria-hidden="true"
                     >
-                      {googleCopyState === 'copied'
-                        ? 'Copied!'
-                        : googleCopyState === 'error'
-                          ? 'Copy failed'
-                          : 'Copy Redirect URI'}
-                    </button>
-                  </div>
-                </li>
-              </ol>
-            </details>
-            <div className="grid-2">
-              <div className="field">
-                <label className="form-label" htmlFor="google-primary-email">
-                  Primary Email (optional)
-                </label>
-                <input
-                  id="google-primary-email"
-                  type="email"
-                  className="form-input"
-                  value={primaryEmail}
-                  onChange={(e) => {
-                    setPrimaryEmail(e.target.value);
-                    setGoogleFormDirty(true);
-                    if (googleAuthState.kind === 'ready') setGoogleAuthState({ kind: 'idle' });
-                  }}
-                  placeholder="you@example.com"
-                />
-              </div>
-              <div className="field">
-                <label className="form-label" htmlFor="google-assistant-email">
-                  Assistant Email (optional)
-                </label>
-                <input
-                  id="google-assistant-email"
-                  type="email"
-                  className="form-input"
-                  value={assistantEmail}
-                  onChange={(e) => {
-                    setAssistantEmail(e.target.value);
-                    setGoogleFormDirty(true);
-                    if (googleAuthState.kind === 'ready') setGoogleAuthState({ kind: 'idle' });
-                  }}
-                  placeholder="assistant@example.com"
-                />
-              </div>
-            </div>
-            <div className="switch-group">
-              <label className="switch-row">
-                <span className="switch-label">Enable Gmail</span>
-                <span className="switch">
-                  <input
-                    type="checkbox"
-                    checked={enableGmail}
-                    onChange={(e) => {
-                      setEnableGmail(e.target.checked);
-                      setGoogleFormDirty(true);
-                    }}
-                  />
-                  <span className="switch-track" aria-hidden="true" />
-                </span>
-              </label>
-              <label className="switch-row">
-                <span className="switch-label">Enable Calendar</span>
-                <span className="switch">
-                  <input
-                    type="checkbox"
-                    checked={enableCalendar}
-                    onChange={(e) => {
-                      setEnableCalendar(e.target.checked);
-                      setGoogleFormDirty(true);
-                    }}
-                  />
-                  <span className="switch-track" aria-hidden="true" />
-                </span>
-              </label>
-            </div>
-            {showGoogleAuthPanel ? (
-              <div className="oauth-panel">
-                <div className="panel-subhead">
-                  <strong>Authorize Google Account</strong>
-                  {submitState.kind === 'success' || googleOAuthConnected ? (
-                    <div className="panel-subhead-badges">
-                      {submitState.kind === 'success' ? (
-                        <span className="badge badge-ok">Config saved</span>
-                      ) : null}
-                      {googleOAuthConnected ? (
-                        <span className="badge badge-ok">Connected</span>
-                      ) : null}
-                    </div>
+                      {SUBSTEP_CHECK_ICON}
+                    </span>
                   ) : null}
-                </div>
-                {googleOAuthConnected && googleAuthState.kind === 'idle' ? (
-                  <StatusBanner variant="success" message="Google account connected." />
-                ) : null}
-                {showGoogleEmailFallback ? (
-                  <div className="field">
-                    <label className="form-label" htmlFor="google-auth-email">
-                      Google Account Email
-                    </label>
-                    <input
-                      id="google-auth-email"
-                      type="email"
-                      className="form-input"
-                      value={googleAuthEmail}
-                      onChange={(e) => {
-                        setGoogleAuthEmail(e.target.value);
-                        if (googleAuthState.kind === 'ready') setGoogleAuthState({ kind: 'idle' });
-                      }}
-                      placeholder="you@example.com"
-                    />
-                  </div>
-                ) : null}
-                {googleAuthState.kind === 'loading' || googleAuthState.kind === 'waiting' ? (
-                  <div className="connector-loading" role="status" aria-live="polite">
-                    <div className="connector-loading-row">
-                      <span className="connector-spinner" aria-hidden="true" />
-                      <div className="connector-loading-copy">
-                        <span className="connector-loading-title">
-                          {googleAuthState.kind === 'waiting'
-                            ? googleAuthState.message
-                            : GOOGLE_AUTH_WAITING_MESSAGE}
-                        </span>
-                        <span className="connector-loading-subtext">
-                          Your sign-in button will unlock automatically in a few seconds.
-                        </span>
-                      </div>
-                    </div>
-                    <div className="connector-progress-track" aria-hidden="true">
-                      <span className="connector-progress-bar" />
-                    </div>
-                  </div>
-                ) : (
-                  <div className="btn-row">
-                    {googleAuthState.kind === 'ready' ? (
-                      <a
-                        href={googleAuthState.authUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="btn btn-primary btn-sm"
-                      >
-                        Continue to Google Sign-In ↗
-                      </a>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        disabled={!resolvedGoogleEmail || submitState.kind === 'submitting'}
-                        onClick={() => void handleStartGoogleAuth()}
-                      >
-                        {googleOAuthConnected ? 'Reconnect Google' : 'Sign in with Google'}
-                      </button>
-                    )}
-                  </div>
-                )}
-                {googleAuthState.kind === 'ready' ? (
-                  <p className="input-hint-left">
-                    Opens Google sign-in in a new tab. Come back here once authorized.
-                  </p>
-                ) : null}
-                {googleAuthState.kind === 'error' ? (
-                  <StatusBanner variant="error" message={googleAuthState.message} />
-                ) : null}
-              </div>
-            ) : null}
-          </>
-        ) : null}
+                </button>
+              );
+            })}
+          </nav>
+          <div
+            className="mx-auto mb-[18px] grid size-16 place-items-center rounded-[20px] bg-accent/14 text-accent"
+            aria-hidden="true"
+          >
+            {heroIcon}
+          </div>
+          <h1 id="step-addon-config-heading" className={HERO_TITLE_CLASS}>
+            {currentAddon === 'custom' ? displayName : `Connect ${displayName}`}
+          </h1>
+          <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-[var(--ae-subtle-ink)]">
+            {addonSubtitle}
+          </p>
+        </div>
 
-        {currentAddon === 'bluesky' ? (
-          <div className="account-list">
-            <div className="panel-subhead">
-              <strong>Bluesky Accounts</strong>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={addBskyAccount}>
-                + Add Bluesky Account
-              </button>
-            </div>
-            {bskyAccounts.map((acct, idx) => (
-              <div key={acct.id} className="account-card">
-                <div className="account-card-header">
-                  <span className="account-card-title">Bluesky Account {idx + 1}</span>
-                  {bskyAccounts.length > 1 ? (
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => setBskyAccounts((prev) => prev.filter((item) => item.id !== acct.id))}
-                    >
-                      Remove
-                    </button>
-                  ) : null}
-                </div>
-                <div className="grid-2">
-                  <div className="field">
-                    <label className="form-label" htmlFor={`bsky-alias-${acct.id}`}>
-                      Account nickname
-                    </label>
-                    <input
-                      id={`bsky-alias-${acct.id}`}
-                      type="text"
-                      className="form-input"
-                      value={acct.alias}
-                      onChange={(e) =>
-                        setBskyAccounts((prev) =>
-                          prev.map((item) =>
-                            item.id === acct.id ? { ...item, alias: e.target.value.toLowerCase() } : item,
-                          ),
-                        )
-                      }
-                      placeholder="e.g. personal, bot"
-                      required
-                    />
-                    <span className="input-hint-left">
-                      Short internal name {assistantName} uses to tell accounts apart (lowercase letters, numbers, -, _).
-                    </span>
-                  </div>
-                  <div className="field">
-                    <label className="form-label" htmlFor={`bsky-handle-${acct.id}`}>
-                      Handle
-                    </label>
-                    <input
-                      id={`bsky-handle-${acct.id}`}
-                      type="text"
-                      className="form-input"
-                      value={acct.handle}
-                      onChange={(e) =>
-                        setBskyAccounts((prev) =>
-                          prev.map((item) => (item.id === acct.id ? { ...item, handle: e.target.value } : item)),
-                        )
-                      }
-                      placeholder="name.bsky.social"
-                      required
-                    />
-                  </div>
-                  <div className="field">
-                    <div className="field-label-row">
-                      <label className="form-label" htmlFor={`bsky-pw-${acct.id}`}>
-                        App Password
-                      </label>
-                      {toEnvSegment(acct.alias) &&
-                      configuredKeys[`BSKY_${toEnvSegment(acct.alias)}_APP_PASSWORD`] ? (
-                        <span className="badge badge-ok">Configured</span>
-                      ) : null}
-                    </div>
-                    <input
-                      id={`bsky-pw-${acct.id}`}
-                      type="password"
-                      className="form-input"
-                      value={acct.appPassword}
-                      onChange={(e) =>
-                        setBskyAccounts((prev) =>
-                          prev.map((item) => (item.id === acct.id ? { ...item, appPassword: e.target.value } : item)),
-                        )
-                      }
-                      placeholder="xxxx-xxxx-xxxx-xxxx"
-                      autoComplete="off"
-                    />
-                  </div>
-                </div>
-                <details className="help-disclosure">
-                  <summary>Need help getting a Bluesky App Password?</summary>
-                  <ol className="help-steps">
-                    <li>
-                      Open{' '}
-                      <a
-                        href="https://bsky.app/settings/app-passwords"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        Bluesky App Passwords
-                      </a>{' '}
-                      and click <strong>Add App Password</strong>.
-                    </li>
-                    <li>
-                      Give it a name (for example, <strong>{assistantName}</strong>), enable direct
-                      messages if desired, and paste the generated password above.
-                    </li>
-                  </ol>
-                </details>
-                <div className="switch-group">
-                  <label className="switch-row">
-                    <span className="switch-label">Require approval before posting</span>
-                    <span className="switch">
-                      <input
-                        type="checkbox"
-                        checked={acct.requireApproval}
-                        onChange={(e) =>
-                          setBskyAccounts((prev) =>
-                            prev.map((item) => (item.id === acct.id ? { ...item, requireApproval: e.target.checked } : item)),
-                          )
-                        }
-                      />
-                      <span className="switch-track" aria-hidden="true" />
-                    </span>
-                  </label>
-                  <label className="switch-row">
-                    <span className="switch-label">Watch mentions</span>
-                    <span className="switch">
-                      <input
-                        type="checkbox"
-                        checked={acct.watchEvents}
-                        onChange={(e) =>
-                          setBskyAccounts((prev) =>
-                            prev.map((item) => (item.id === acct.id ? { ...item, watchEvents: e.target.checked } : item)),
-                          )
-                        }
-                      />
-                      <span className="switch-track" aria-hidden="true" />
-                    </span>
-                  </label>
-                </div>
-              </div>
-            ))}
+        {status?.oauth_status_error &&
+        currentAddon === 'x' &&
+        (submitState.kind === 'success' || Boolean(configuredKeys['X_OAUTH_CLIENT_SECRET'])) ? (
+          <div className={OAUTH_PANEL_CLASS}>
+            OAuth status check note: {status.oauth_status_error}
           </div>
         ) : null}
 
-        {currentAddon === 'x' ? (
-          <>
-            <div className="grid-2">
-              <div className="field">
-                <label className="form-label" htmlFor="x-client-id">
-                  X OAuth Client ID
-                </label>
-                <input
-                  id="x-client-id"
-                  type="text"
-                  className="form-input"
-                  value={xClientId}
-                  onChange={(e) => setXClientId(e.target.value)}
-                  placeholder="Client ID"
-                  required
-                />
-              </div>
-              <div className="field">
-                <div className="field-label-row">
-                  <label className="form-label" htmlFor="x-client-secret">
-                    X OAuth Client Secret
-                  </label>
-                  {configuredKeys['X_OAUTH_CLIENT_SECRET'] ? (
-                    <span className="badge badge-ok">Configured</span>
-                  ) : null}
-                </div>
-                <input
-                  id="x-client-secret"
-                  type="password"
-                  className="form-input"
-                  value={xClientSecret}
-                  onChange={(e) => setXClientSecret(e.target.value)}
-                  placeholder="Paste secret"
-                  autoComplete="off"
-                  required={!configuredKeys['X_OAUTH_CLIENT_SECRET']}
-                />
-              </div>
-            </div>
-            <details className="help-disclosure">
-              <summary>Need help getting an X OAuth Client ID and Secret?</summary>
-              <ol className="help-steps">
-                <li>
-                  Open the{' '}
-                  <a
-                    href="https://developer.x.com/en/portal/dashboard"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    X Developer Portal
-                  </a>{' '}
-                  and select your project app.
-                </li>
-                <li>
-                  Enable <strong>User authentication settings</strong> with <strong>OAuth 2.0</strong>{' '}
-                  (Web App), add your HTTPS callback URL, and paste the <strong>Client ID</strong> and{' '}
-                  <strong>Client Secret</strong> above.
-                </li>
-              </ol>
-            </details>
-            <div className="field">
-              {funnelBaseUrl ? (
-                <span className="form-label">X OAuth Callback URL</span>
-              ) : (
-                <>
-                  <label className="form-label" htmlFor="x-callback-base">
-                    HTTPS Callback Base URL
-                  </label>
-                  <input
-                    id="x-callback-base"
-                    type="url"
-                    className="form-input"
-                    value={xCallbackBaseUrl}
+        <form className="flex flex-col gap-3.5" onSubmit={(e) => void handleSubmit(e)}>
+          {currentAddon === 'google' ? (
+            <>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field.Root className="gap-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Field.Label
+                      className="text-[0.85rem] font-semibold text-ink"
+                      htmlFor="google-client-id"
+                    >
+                      Google OAuth Client ID
+                    </Field.Label>
+                  </div>
+                  <Field.Control
+                    id="google-client-id"
+                    type="text"
+                    className={STEP_INPUT_CLASS}
+                    value={googleClientId}
                     onChange={(e) => {
-                      setXCallbackTouched(true);
-                      setXCopyState('idle');
-                      setXCallbackBaseUrl(e.target.value);
+                      setGoogleClientId(e.target.value);
+                      setGoogleFormDirty(true);
                     }}
-                    placeholder="https://oauth.example.com"
+                    placeholder="123456.apps.googleusercontent.com"
+                    autoComplete="off"
                     required
                   />
-                </>
-              )}
-              {xCallbackFullUrl ? (
-                <>
-                  <div className="field-inline-action field-callback-preview">
-                    <code className="inline-callback-url">{xCallbackFullUrl}</code>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => void copyToClipboard(xCallbackFullUrl, setXCopyState)}
+                </Field.Root>
+                <Field.Root className="gap-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Field.Label
+                      className="text-[0.85rem] font-semibold text-ink"
+                      htmlFor="google-client-secret"
                     >
-                      {xCopyState === 'copied'
-                        ? 'Copied!'
-                        : xCopyState === 'error'
-                          ? 'Copy failed'
-                          : 'Copy Callback URL'}
-                    </button>
-                  </div>
-                  <span className="input-hint-left">
-                    Must be registered under Callback URI / Redirect URL in the X Developer Portal before authorizing.
-                  </span>
-                </>
-              ) : null}
-            </div>
-            <details className="help-disclosure">
-              <summary>Need help adding the X redirect URI?</summary>
-              <ol className="help-steps">
-                <li>
-                  Open the{' '}
-                  <a
-                    href="https://developer.x.com/en/portal/dashboard"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    X Developer Portal
-                  </a>
-                  , select your app, and open <strong>User authentication settings</strong> (click{' '}
-                  <strong>Edit</strong> if already enabled).
-                </li>
-                <li>
-                  Under <strong>Callback URI / Redirect URL</strong>, paste your exact callback URL from the
-                  box above (or enter your HTTPS Callback Base URL first if not using Tailscale Funnel),
-                  then click <strong>Save</strong> before authorizing accounts below.
-                </li>
-              </ol>
-            </details>
-            <div className="account-list">
-              <div className="panel-subhead">
-                <strong>X Accounts</strong>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={addXAccount}>
-                  + Add X Account
-                </button>
-              </div>
-              {xAccounts.map((acct, idx) => (
-                <div key={acct.id} className="account-card">
-                  <div className="account-card-header">
-                    <span className="account-card-title">X Account {idx + 1}</span>
-                    {xAccounts.length > 1 ? (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => setXAccounts((prev) => prev.filter((item) => item.id !== acct.id))}
-                      >
-                        Remove
-                      </button>
+                      Google OAuth Client Secret
+                    </Field.Label>
+                    {configuredKeys['GOOGLE_OAUTH_CLIENT_SECRET'] ? (
+                      <Badge tone="ok" size="sm" className={CONFIGURED_BADGE_CLASS}>
+                        Configured
+                      </Badge>
                     ) : null}
                   </div>
-                  <div className="grid-2">
-                    <div className="field">
-                      <label className="form-label" htmlFor={`x-alias-${acct.id}`}>
+                  <Field.Control
+                    id="google-client-secret"
+                    type="password"
+                    className={STEP_INPUT_CLASS}
+                    value={googleClientSecret}
+                    onChange={(e) => {
+                      setGoogleClientSecret(e.target.value);
+                      setGoogleFormDirty(true);
+                    }}
+                    placeholder="Paste secret"
+                    autoComplete="off"
+                    required={!configuredKeys['GOOGLE_OAUTH_CLIENT_SECRET']}
+                  />
+                </Field.Root>
+              </div>
+              <details className={DISCLOSURE_CLASS}>
+                <summary>Need help getting a Google OAuth Client ID and Secret?</summary>
+                <ol className={HELP_STEPS_CLASS}>
+                  <li>
+                    <a
+                      href="https://console.cloud.google.com/projectcreate"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Create a Google Cloud project
+                    </a>{' '}
+                    (or pick an existing one from the project selector in the top bar).
+                  </li>
+                  <li>
+                    Enable the{' '}
+                    <a
+                      href="https://console.cloud.google.com/apis/library/gmail.googleapis.com"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Gmail API
+                    </a>{' '}
+                    and{' '}
+                    <a
+                      href="https://console.cloud.google.com/apis/library/calendar-json.googleapis.com"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Google Calendar API
+                    </a>{' '}
+                    for that project.
+                  </li>
+                  <li>
+                    Open{' '}
+                    <a
+                      href="https://console.cloud.google.com/auth/overview"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Google Auth Platform
+                    </a>
+                    , click <strong>Get Started</strong> (if prompted), choose <strong>External</strong>{' '}
+                    under <strong>Audience</strong>, and add your email under{' '}
+                    <strong>Audience → Test users</strong> while the app is in testing mode.
+                  </li>
+                  <li>
+                    Open{' '}
+                    <a
+                      href="https://console.cloud.google.com/auth/clients"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Google Auth Platform Clients
+                    </a>
+                    , click <strong>Create client</strong>, choose <strong>Web application</strong>, add
+                    the redirect URI below under <strong>Authorized redirect URIs</strong>, and copy the{' '}
+                    <strong>Client ID</strong> and <strong>Client Secret</strong> above.
+                    <div className={CALLBACK_PREVIEW_CLASS}>
+                      <code className="min-w-0 break-all font-mono text-[0.78rem] text-ink">
+                        {googleRedirectUri}
+                      </code>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className={BTN_SECONDARY_SM_CLASS}
+                        onClick={() => void copyToClipboard(googleRedirectUri, setGoogleCopyState)}
+                      >
+                        {googleCopyState === 'copied'
+                          ? 'Copied!'
+                          : googleCopyState === 'error'
+                            ? 'Copy failed'
+                            : 'Copy Redirect URI'}
+                      </Button>
+                    </div>
+                  </li>
+                </ol>
+              </details>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field.Root className="gap-1.5">
+                  <Field.Label
+                    className="text-[0.85rem] font-semibold text-ink"
+                    htmlFor="google-primary-email"
+                  >
+                    Primary Email (optional)
+                  </Field.Label>
+                  <Field.Control
+                    id="google-primary-email"
+                    type="email"
+                    className={STEP_INPUT_CLASS}
+                    value={primaryEmail}
+                    onChange={(e) => {
+                      setPrimaryEmail(e.target.value);
+                      setGoogleFormDirty(true);
+                      if (googleAuthState.kind === 'ready') setGoogleAuthState({ kind: 'idle' });
+                    }}
+                    placeholder="you@example.com"
+                  />
+                </Field.Root>
+                <Field.Root className="gap-1.5">
+                  <Field.Label
+                    className="text-[0.85rem] font-semibold text-ink"
+                    htmlFor="google-assistant-email"
+                  >
+                    Assistant Email (optional)
+                  </Field.Label>
+                  <Field.Control
+                    id="google-assistant-email"
+                    type="email"
+                    className={STEP_INPUT_CLASS}
+                    value={assistantEmail}
+                    onChange={(e) => {
+                      setAssistantEmail(e.target.value);
+                      setGoogleFormDirty(true);
+                      if (googleAuthState.kind === 'ready') setGoogleAuthState({ kind: 'idle' });
+                    }}
+                    placeholder="assistant@example.com"
+                  />
+                </Field.Root>
+              </div>
+              <div className={SWITCH_GROUP_CLASS}>
+                <div className={SWITCH_ROW_CLASS}>
+                  <span id="google-enable-gmail-label" className="text-[0.88rem] text-ink">
+                    Enable Gmail
+                  </span>
+                  <Switch
+                    aria-labelledby="google-enable-gmail-label"
+                    checked={enableGmail}
+                    onCheckedChange={(checked) => {
+                      setEnableGmail(checked);
+                      setGoogleFormDirty(true);
+                    }}
+                  />
+                </div>
+                <div
+                  className={`${SWITCH_ROW_CLASS} border-t-[0.5px] border-[var(--ae-hairline)]`}
+                >
+                  <span id="google-enable-calendar-label" className="text-[0.88rem] text-ink">
+                    Enable Calendar
+                  </span>
+                  <Switch
+                    aria-labelledby="google-enable-calendar-label"
+                    checked={enableCalendar}
+                    onCheckedChange={(checked) => {
+                      setEnableCalendar(checked);
+                      setGoogleFormDirty(true);
+                    }}
+                  />
+                </div>
+              </div>
+              {showGoogleAuthPanel ? (
+                <div className={OAUTH_PANEL_CLASS}>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <strong>Authorize Google Account</strong>
+                    {submitState.kind === 'success' || googleOAuthConnected ? (
+                      <div className="inline-flex flex-wrap items-center gap-1.5">
+                        {submitState.kind === 'success' ? (
+                          <Badge tone="ok" size="sm" className={CONFIGURED_BADGE_CLASS}>
+                            Config saved
+                          </Badge>
+                        ) : null}
+                        {googleOAuthConnected ? (
+                          <Badge tone="ok" size="sm" className={CONFIGURED_BADGE_CLASS}>
+                            Connected
+                          </Badge>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                  {googleOAuthConnected && googleAuthState.kind === 'idle' ? (
+                    <StatusBanner variant="success" message="Google account connected." />
+                  ) : null}
+                  {showGoogleEmailFallback ? (
+                    <Field.Root className="gap-1.5">
+                      <Field.Label
+                        className="text-[0.85rem] font-semibold text-ink"
+                        htmlFor="google-auth-email"
+                      >
+                        Google Account Email
+                      </Field.Label>
+                      <Field.Control
+                        id="google-auth-email"
+                        type="email"
+                        className={STEP_INPUT_CLASS}
+                        value={googleAuthEmail}
+                        onChange={(e) => {
+                          setGoogleAuthEmail(e.target.value);
+                          if (googleAuthState.kind === 'ready') setGoogleAuthState({ kind: 'idle' });
+                        }}
+                        placeholder="you@example.com"
+                      />
+                    </Field.Root>
+                  ) : null}
+                  {googleAuthState.kind === 'loading' || googleAuthState.kind === 'waiting' ? (
+                    <div className="flex flex-col gap-2.5 pt-2" role="status" aria-live="polite">
+                      <div className="flex items-start gap-2.5">
+                        <span
+                          className="mt-0.5 size-4 shrink-0 animate-spin rounded-full border-2 border-accent/25 border-t-accent motion-reduce:animate-none"
+                          aria-hidden="true"
+                        />
+                        <div className="flex min-w-0 flex-col gap-0.5">
+                          <span className="text-[0.84rem] leading-[1.35] font-semibold text-ink">
+                            {googleAuthState.kind === 'waiting'
+                              ? googleAuthState.message
+                              : GOOGLE_AUTH_WAITING_MESSAGE}
+                          </span>
+                          <span className="text-[0.78rem] leading-[1.35] text-[var(--ae-subtle-ink)]">
+                            Your sign-in button will unlock automatically in a few seconds.
+                          </span>
+                        </div>
+                      </div>
+                      <div
+                        className="relative h-[3px] w-full overflow-hidden rounded-full bg-accent/16"
+                        aria-hidden="true"
+                      >
+                        <span className="absolute inset-y-0 left-0 w-[40%] animate-[connector-indeterminate_1.4s_ease-in-out_infinite] rounded-full bg-accent motion-reduce:w-full motion-reduce:animate-none motion-reduce:opacity-55" />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      {googleAuthState.kind === 'ready' ? (
+                        <a
+                          href={googleAuthState.authUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={LINK_PRIMARY_SM_CLASS}
+                        >
+                          Continue to Google Sign-In ↗
+                        </a>
+                      ) : (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className={BTN_SECONDARY_SM_CLASS}
+                          disabled={!resolvedGoogleEmail || submitState.kind === 'submitting'}
+                          onClick={() => void handleStartGoogleAuth()}
+                        >
+                          {googleOAuthConnected ? 'Reconnect Google' : 'Sign in with Google'}
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                  {googleAuthState.kind === 'ready' ? (
+                    <p className="mt-1 mb-0 text-[0.8rem] text-[var(--ae-subtle-ink)]">
+                      Opens Google sign-in in a new tab. Come back here once authorized.
+                    </p>
+                  ) : null}
+                  {googleAuthState.kind === 'error' ? (
+                    <StatusBanner variant="error" message={googleAuthState.message} />
+                  ) : null}
+                </div>
+              ) : null}
+            </>
+          ) : null}
+
+          {currentAddon === 'bluesky' ? (
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <strong>Bluesky Accounts</strong>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className={BTN_SECONDARY_SM_CLASS}
+                  onClick={addBskyAccount}
+                >
+                  + Add Bluesky Account
+                </Button>
+              </div>
+              {bskyAccounts.map((acct, idx) => (
+                <div key={acct.id} className={ACCOUNT_CARD_CLASS}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[0.875rem] font-semibold tracking-[-0.015em] text-ink tabular-nums">
+                      Bluesky Account {idx + 1}
+                    </span>
+                    {bskyAccounts.length > 1 ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className={BTN_SECONDARY_SM_CLASS}
+                        onClick={() => setBskyAccounts((prev) => prev.filter((item) => item.id !== acct.id))}
+                      >
+                        Remove
+                      </Button>
+                    ) : null}
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <Field.Root className="gap-1.5">
+                      <Field.Label
+                        className="text-[0.85rem] font-semibold text-ink"
+                        htmlFor={`bsky-alias-${acct.id}`}
+                      >
                         Account nickname
-                      </label>
-                      <input
-                        id={`x-alias-${acct.id}`}
+                      </Field.Label>
+                      <Field.Control
+                        id={`bsky-alias-${acct.id}`}
                         type="text"
-                        className="form-input"
+                        className={STEP_INPUT_CLASS}
                         value={acct.alias}
                         onChange={(e) =>
-                          setXAccounts((prev) =>
+                          setBskyAccounts((prev) =>
                             prev.map((item) =>
                               item.id === acct.id ? { ...item, alias: e.target.value.toLowerCase() } : item,
                             ),
@@ -1664,470 +1519,842 @@ export default function AddonConfigStep() {
                         placeholder="e.g. personal, bot"
                         required
                       />
-                      <span className="input-hint-left">
+                      <span className="mt-1 text-[0.8rem] text-[var(--ae-subtle-ink)]">
                         Short internal name {assistantName} uses to tell accounts apart (lowercase letters, numbers, -, _).
                       </span>
-                    </div>
-                    <div className="field">
-                      <span className="form-label">Permissions</span>
-                      <div className="x-scopes-grid" role="group" aria-label={`X permissions for account ${idx + 1}`}>
-                        {X_SCOPE_OPTIONS.map((opt) => {
-                          const scopeSet = parseScopeSet(acct.scopes);
-                          const checked = opt.scopes.every((sc) => scopeSet.has(sc));
-                          return (
-                            <label key={opt.id} className="x-scope-checkbox">
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={(e) =>
-                                  setXAccounts((prev) =>
-                                    prev.map((item) =>
-                                      item.id === acct.id
-                                        ? {
-                                            ...item,
-                                            scopes: toggleScopeOption(item.scopes, opt.scopes, e.target.checked),
-                                          }
-                                        : item,
-                                    ),
-                                  )
-                                }
-                              />
-                              <span>{opt.label}</span>
-                            </label>
-                          );
-                        })}
+                    </Field.Root>
+                    <Field.Root className="gap-1.5">
+                      <Field.Label
+                        className="text-[0.85rem] font-semibold text-ink"
+                        htmlFor={`bsky-handle-${acct.id}`}
+                      >
+                        Handle
+                      </Field.Label>
+                      <Field.Control
+                        id={`bsky-handle-${acct.id}`}
+                        type="text"
+                        className={STEP_INPUT_CLASS}
+                        value={acct.handle}
+                        onChange={(e) =>
+                          setBskyAccounts((prev) =>
+                            prev.map((item) => (item.id === acct.id ? { ...item, handle: e.target.value } : item)),
+                          )
+                        }
+                        placeholder="name.bsky.social"
+                        required
+                      />
+                    </Field.Root>
+                    <Field.Root className="field gap-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <Field.Label
+                          className="text-[0.85rem] font-semibold text-ink"
+                          htmlFor={`bsky-pw-${acct.id}`}
+                        >
+                          App Password
+                        </Field.Label>
+                        {toEnvSegment(acct.alias) &&
+                        configuredKeys[`BSKY_${toEnvSegment(acct.alias)}_APP_PASSWORD`] ? (
+                          <Badge tone="ok" size="sm" className={CONFIGURED_BADGE_CLASS}>
+                            Configured
+                          </Badge>
+                        ) : null}
                       </div>
+                      <Field.Control
+                        id={`bsky-pw-${acct.id}`}
+                        type="password"
+                        className={STEP_INPUT_CLASS}
+                        value={acct.appPassword}
+                        onChange={(e) =>
+                          setBskyAccounts((prev) =>
+                            prev.map((item) => (item.id === acct.id ? { ...item, appPassword: e.target.value } : item)),
+                          )
+                        }
+                        placeholder="xxxx-xxxx-xxxx-xxxx"
+                        autoComplete="off"
+                      />
+                    </Field.Root>
+                  </div>
+                  <details className={DISCLOSURE_CLASS}>
+                    <summary>Need help getting a Bluesky App Password?</summary>
+                    <ol className={HELP_STEPS_CLASS}>
+                      <li>
+                        Open{' '}
+                        <a
+                          href="https://bsky.app/settings/app-passwords"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Bluesky App Passwords
+                        </a>{' '}
+                        and click <strong>Add App Password</strong>.
+                      </li>
+                      <li>
+                        Give it a name (for example, <strong>{assistantName}</strong>), enable direct
+                        messages if desired, and paste the generated password above.
+                      </li>
+                    </ol>
+                  </details>
+                  <div className={SWITCH_GROUP_CLASS}>
+                    <div className={SWITCH_ROW_CLASS}>
+                      <span id={`bsky-approval-label-${acct.id}`} className="text-[0.88rem] text-ink">
+                        Require approval before posting
+                      </span>
+                      <Switch
+                        aria-labelledby={`bsky-approval-label-${acct.id}`}
+                        checked={acct.requireApproval}
+                        onCheckedChange={(checked) =>
+                          setBskyAccounts((prev) =>
+                            prev.map((item) => (item.id === acct.id ? { ...item, requireApproval: checked } : item)),
+                          )
+                        }
+                      />
+                    </div>
+                    <div
+                      className={`${SWITCH_ROW_CLASS} border-t-[0.5px] border-[var(--ae-hairline)]`}
+                    >
+                      <span id={`bsky-watch-label-${acct.id}`} className="text-[0.88rem] text-ink">
+                        Watch mentions
+                      </span>
+                      <Switch
+                        aria-labelledby={`bsky-watch-label-${acct.id}`}
+                        checked={acct.watchEvents}
+                        onCheckedChange={(checked) =>
+                          setBskyAccounts((prev) =>
+                            prev.map((item) => (item.id === acct.id ? { ...item, watchEvents: checked } : item)),
+                          )
+                        }
+                      />
                     </div>
                   </div>
                 </div>
               ))}
             </div>
-          </>
-        ) : null}
+          ) : null}
 
-        {currentAddon === 'homeassistant' ? (
-          <>
-            <div className="field">
-              <div className="field-label-row">
-                <label className="form-label" htmlFor="ha-token">
-                  Home Assistant Connection URL
-                </label>
-                {configuredKeys['HA_TOKEN'] ? (
-                  <span className="badge badge-ok">Configured</span>
-                ) : null}
-              </div>
-              <input
-                id="ha-token"
-                type="password"
-                className="form-input"
-                value={haToken}
-                onChange={(e) => setHaToken(e.target.value)}
-                placeholder="http://homeassistant.local:8086/..."
-                autoComplete="off"
-                required
-              />
-            </div>
-            <details className="help-disclosure">
-              <summary>Need help getting your Home Assistant Connection URL?</summary>
-              <ol className="help-steps">
-                <li>
-                  Install the open-source{' '}
-                  <a
-                    href="https://github.com/homeassistant-ai/ha-mcp"
-                    target="_blank"
-                    rel="noopener noreferrer"
+          {currentAddon === 'x' ? (
+            <>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field.Root className="gap-1.5">
+                  <Field.Label
+                    className="text-[0.85rem] font-semibold text-ink"
+                    htmlFor="x-client-id"
                   >
-                    Home Assistant Bridge Add-on
-                  </a>{' '}
-                  or HACS component inside your Home Assistant instance.
-                </li>
-                <li>
-                  Open the add-on&apos;s configuration or info page in Home Assistant, copy its
-                  connection URL, and paste it above.
-                </li>
-              </ol>
-            </details>
-          </>
-        ) : null}
-
-        {currentAddon === 'cloudflare' ? (
-          <>
-            <div className="field">
-              <div className="field-label-row">
-                <label className="form-label" htmlFor="cf-token">
-                  Cloudflare API Token
-                </label>
-                {configuredKeys['CLOUDFLARE_MCP_TOKEN'] ? (
-                  <span className="badge badge-ok">Configured</span>
+                    X OAuth Client ID
+                  </Field.Label>
+                  <Field.Control
+                    id="x-client-id"
+                    type="text"
+                    className={STEP_INPUT_CLASS}
+                    value={xClientId}
+                    onChange={(e) => setXClientId(e.target.value)}
+                    placeholder="Client ID"
+                    required
+                  />
+                </Field.Root>
+                <Field.Root className="gap-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Field.Label
+                      className="text-[0.85rem] font-semibold text-ink"
+                      htmlFor="x-client-secret"
+                    >
+                      X OAuth Client Secret
+                    </Field.Label>
+                    {configuredKeys['X_OAUTH_CLIENT_SECRET'] ? (
+                      <Badge tone="ok" size="sm" className={CONFIGURED_BADGE_CLASS}>
+                        Configured
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <Field.Control
+                    id="x-client-secret"
+                    type="password"
+                    className={STEP_INPUT_CLASS}
+                    value={xClientSecret}
+                    onChange={(e) => setXClientSecret(e.target.value)}
+                    placeholder="Paste secret"
+                    autoComplete="off"
+                    required={!configuredKeys['X_OAUTH_CLIENT_SECRET']}
+                  />
+                </Field.Root>
+              </div>
+              <details className={DISCLOSURE_CLASS}>
+                <summary>Need help getting an X OAuth Client ID and Secret?</summary>
+                <ol className={HELP_STEPS_CLASS}>
+                  <li>
+                    Open the{' '}
+                    <a
+                      href="https://developer.x.com/en/portal/dashboard"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      X Developer Portal
+                    </a>{' '}
+                    and select your project app.
+                  </li>
+                  <li>
+                    Enable <strong>User authentication settings</strong> with <strong>OAuth 2.0</strong>{' '}
+                    (Web App), add your HTTPS callback URL, and paste the <strong>Client ID</strong> and{' '}
+                    <strong>Client Secret</strong> above.
+                  </li>
+                </ol>
+              </details>
+              <div className="flex flex-col gap-1.5">
+                {funnelBaseUrl ? (
+                  <span className="text-[0.85rem] font-semibold text-ink">X OAuth Callback URL</span>
+                ) : (
+                  <Field.Root className="gap-1.5">
+                    <Field.Label
+                      className="text-[0.85rem] font-semibold text-ink"
+                      htmlFor="x-callback-base"
+                    >
+                      HTTPS Callback Base URL
+                    </Field.Label>
+                    <Field.Control
+                      id="x-callback-base"
+                      type="url"
+                      className={STEP_INPUT_CLASS}
+                      value={xCallbackBaseUrl}
+                      onChange={(e) => {
+                        setXCallbackTouched(true);
+                        setXCopyState('idle');
+                        setXCallbackBaseUrl(e.target.value);
+                      }}
+                      placeholder="https://oauth.example.com"
+                      required
+                    />
+                  </Field.Root>
+                )}
+                {xCallbackFullUrl ? (
+                  <>
+                    <div className={CALLBACK_PREVIEW_CLASS}>
+                      <code className="min-w-0 break-all font-mono text-[0.78rem] text-ink">
+                        {xCallbackFullUrl}
+                      </code>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className={BTN_SECONDARY_SM_CLASS}
+                        onClick={() => void copyToClipboard(xCallbackFullUrl, setXCopyState)}
+                      >
+                        {xCopyState === 'copied'
+                          ? 'Copied!'
+                          : xCopyState === 'error'
+                            ? 'Copy failed'
+                            : 'Copy Callback URL'}
+                      </Button>
+                    </div>
+                    <span className="mt-1 text-[0.8rem] text-[var(--ae-subtle-ink)]">
+                      Must be registered under Callback URI / Redirect URL in the X Developer Portal before authorizing.
+                    </span>
+                  </>
                 ) : null}
               </div>
-              <input
-                id="cf-token"
-                type="password"
-                className="form-input"
-                value={cfToken}
-                onChange={(e) => setCfToken(e.target.value)}
-                placeholder="Paste token"
-                autoComplete="off"
-                required
-              />
-              <div className="field-inline-action">
-                <a
-                  href={cloudflareTokenUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn btn-secondary btn-sm"
-                >
-                  Create pre-filled Cloudflare Token ↗
-                </a>
+              <details className={DISCLOSURE_CLASS}>
+                <summary>Need help adding the X redirect URI?</summary>
+                <ol className={HELP_STEPS_CLASS}>
+                  <li>
+                    Open the{' '}
+                    <a
+                      href="https://developer.x.com/en/portal/dashboard"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      X Developer Portal
+                    </a>
+                    , select your app, and open <strong>User authentication settings</strong> (click{' '}
+                    <strong>Edit</strong> if already enabled).
+                  </li>
+                  <li>
+                    Under <strong>Callback URI / Redirect URL</strong>, paste your exact callback URL from the
+                    box above (or enter your HTTPS Callback Base URL first if not using Tailscale Funnel),
+                    then click <strong>Save</strong> before authorizing accounts below.
+                  </li>
+                </ol>
+              </details>
+              <div className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <strong>X Accounts</strong>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className={BTN_SECONDARY_SM_CLASS}
+                    onClick={addXAccount}
+                  >
+                    + Add X Account
+                  </Button>
+                </div>
+                {xAccounts.map((acct, idx) => (
+                  <div key={acct.id} className={ACCOUNT_CARD_CLASS}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[0.875rem] font-semibold tracking-[-0.015em] text-ink tabular-nums">
+                        X Account {idx + 1}
+                      </span>
+                      {xAccounts.length > 1 ? (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className={BTN_SECONDARY_SM_CLASS}
+                          onClick={() => setXAccounts((prev) => prev.filter((item) => item.id !== acct.id))}
+                        >
+                          Remove
+                        </Button>
+                      ) : null}
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <Field.Root className="gap-1.5">
+                        <Field.Label
+                          className="text-[0.85rem] font-semibold text-ink"
+                          htmlFor={`x-alias-${acct.id}`}
+                        >
+                          Account nickname
+                        </Field.Label>
+                        <Field.Control
+                          id={`x-alias-${acct.id}`}
+                          type="text"
+                          className={STEP_INPUT_CLASS}
+                          value={acct.alias}
+                          onChange={(e) =>
+                            setXAccounts((prev) =>
+                              prev.map((item) =>
+                                item.id === acct.id ? { ...item, alias: e.target.value.toLowerCase() } : item,
+                              ),
+                            )
+                          }
+                          placeholder="e.g. personal, bot"
+                          required
+                        />
+                        <span className="mt-1 text-[0.8rem] text-[var(--ae-subtle-ink)]">
+                          Short internal name {assistantName} uses to tell accounts apart (lowercase letters, numbers, -, _).
+                        </span>
+                      </Field.Root>
+                      <div className="flex flex-col gap-1.5">
+                        <span className="text-[0.85rem] font-semibold text-ink">Permissions</span>
+                        <div
+                          className="grid grid-cols-2 gap-x-3 gap-y-2 pt-1"
+                          role="group"
+                          aria-label={`X permissions for account ${idx + 1}`}
+                        >
+                          {X_SCOPE_OPTIONS.map((opt) => {
+                            const scopeSet = parseScopeSet(acct.scopes);
+                            const checked = opt.scopes.every((sc) => scopeSet.has(sc));
+                            return (
+                              <label
+                                key={opt.id}
+                                className="inline-flex cursor-pointer items-center gap-2 text-[0.82rem] text-ink"
+                              >
+                                <input
+                                  type="checkbox"
+                                  className="size-4 accent-accent"
+                                  checked={checked}
+                                  onChange={(e) =>
+                                    setXAccounts((prev) =>
+                                      prev.map((item) =>
+                                        item.id === acct.id
+                                          ? {
+                                              ...item,
+                                              scopes: toggleScopeOption(item.scopes, opt.scopes, e.target.checked),
+                                            }
+                                          : item,
+                                      ),
+                                    )
+                                  }
+                                />
+                                <span>{opt.label}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
               </div>
-            </div>
-            <details className="help-disclosure">
-              <summary>Need help getting a Cloudflare API Token?</summary>
-              <ol className="help-steps">
-                <li>
-                  Open{' '}
+            </>
+          ) : null}
+
+          {currentAddon === 'homeassistant' ? (
+            <>
+              <Field.Root className="gap-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Field.Label
+                    className="text-[0.85rem] font-semibold text-ink"
+                    htmlFor="ha-token"
+                  >
+                    Home Assistant Connection URL
+                  </Field.Label>
+                  {configuredKeys['HA_TOKEN'] ? (
+                    <Badge tone="ok" size="sm" className={CONFIGURED_BADGE_CLASS}>
+                      Configured
+                    </Badge>
+                  ) : null}
+                </div>
+                <Field.Control
+                  id="ha-token"
+                  type="password"
+                  className={STEP_INPUT_CLASS}
+                  value={haToken}
+                  onChange={(e) => setHaToken(e.target.value)}
+                  placeholder="http://homeassistant.local:8086/..."
+                  autoComplete="off"
+                  required
+                />
+              </Field.Root>
+              <details className={DISCLOSURE_CLASS}>
+                <summary>Need help getting your Home Assistant Connection URL?</summary>
+                <ol className={HELP_STEPS_CLASS}>
+                  <li>
+                    Install the open-source{' '}
+                    <a
+                      href="https://github.com/homeassistant-ai/ha-mcp"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Home Assistant Bridge Add-on
+                    </a>{' '}
+                    or HACS component inside your Home Assistant instance.
+                  </li>
+                  <li>
+                    Open the add-on&apos;s configuration or info page in Home Assistant, copy its
+                    connection URL, and paste it above.
+                  </li>
+                </ol>
+              </details>
+            </>
+          ) : null}
+
+          {currentAddon === 'cloudflare' ? (
+            <>
+              <Field.Root className="gap-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Field.Label
+                    className="text-[0.85rem] font-semibold text-ink"
+                    htmlFor="cf-token"
+                  >
+                    Cloudflare API Token
+                  </Field.Label>
+                  {configuredKeys['CLOUDFLARE_MCP_TOKEN'] ? (
+                    <Badge tone="ok" size="sm" className={CONFIGURED_BADGE_CLASS}>
+                      Configured
+                    </Badge>
+                  ) : null}
+                </div>
+                <Field.Control
+                  id="cf-token"
+                  type="password"
+                  className={STEP_INPUT_CLASS}
+                  value={cfToken}
+                  onChange={(e) => setCfToken(e.target.value)}
+                  placeholder="Paste token"
+                  autoComplete="off"
+                  required
+                />
+                <div className="mt-2 flex flex-wrap items-center gap-2">
                   <a
                     href={cloudflareTokenUrl}
                     target="_blank"
                     rel="noopener noreferrer"
+                    className={LINK_SECONDARY_SM_CLASS}
                   >
-                    Cloudflare API Tokens
-                  </a>{' '}
-                  and click <strong>Create Token</strong>.
-                </li>
-                <li>
-                  Grant the permissions you want (such as <strong>Zone → DNS → Edit</strong> or{' '}
-                  <strong>Workers</strong>), create the token, and paste it above.
-                </li>
-              </ol>
-            </details>
-          </>
-        ) : null}
-
-        {currentAddon === 'twilio' ? (
-          <>
-            <div className="grid-2">
-              <div className="field">
-                <label className="form-label" htmlFor="twilio-account-sid">
-                  Twilio Account SID
-                </label>
-                <input
-                  id="twilio-account-sid"
-                  type="text"
-                  className="form-input"
-                  value={twilioAccountSid}
-                  onChange={(e) => setTwilioAccountSid(e.target.value)}
-                  placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-                  required
-                />
-              </div>
-              <div className="field">
-                <div className="field-label-row">
-                  <label className="form-label" htmlFor="twilio-auth-token">
-                    Twilio Auth Token
-                  </label>
-                  {configuredKeys['TWILIO_AUTH_TOKEN'] ? (
-                    <span className="badge badge-ok">Configured</span>
-                  ) : null}
-                </div>
-                <input
-                  id="twilio-auth-token"
-                  type="password"
-                  className="form-input"
-                  value={twilioAuthToken}
-                  onChange={(e) => setTwilioAuthToken(e.target.value)}
-                  placeholder="Paste auth token"
-                  autoComplete="off"
-                  required={!configuredKeys['TWILIO_AUTH_TOKEN']}
-                />
-              </div>
-            </div>
-            <div className={funnelBaseUrl ? undefined : 'grid-2'}>
-              <div className="field">
-                <label className="form-label" htmlFor="twilio-from-number">
-                  Twilio Phone Number
-                </label>
-                <input
-                  id="twilio-from-number"
-                  type="tel"
-                  className="form-input"
-                  value={twilioFromNumber}
-                  onChange={(e) => setTwilioFromNumber(e.target.value)}
-                  placeholder="+15551234567"
-                  required
-                />
-              </div>
-              {!funnelBaseUrl ? (
-                <div className="field">
-                  <label className="form-label" htmlFor="twilio-webhook-url">
-                    Public Webhook Base URL
-                  </label>
-                  <input
-                    id="twilio-webhook-url"
-                    type="url"
-                    className="form-input"
-                    value={twilioWebhookBaseUrl}
-                    onChange={(e) => {
-                      setTwilioWebhookTouched(true);
-                      setTwilioWebhookBaseUrl(e.target.value);
-                    }}
-                    placeholder="https://voice.example.com"
-                    required
-                  />
-                </div>
-              ) : null}
-            </div>
-            <div className="grid-2">
-              <div className="field">
-                <div className="field-label-row">
-                  <label className="form-label" htmlFor="twilio-gemini-key">
-                    Gemini API Key
-                  </label>
-                  {configuredKeys['GEMINI_HARNESS_API_KEY'] ? (
-                    <span className="badge badge-ok">Configured</span>
-                  ) : null}
-                </div>
-                <input
-                  id="twilio-gemini-key"
-                  type="password"
-                  className="form-input"
-                  value={twilioGeminiApiKey}
-                  onChange={(e) => setTwilioGeminiApiKey(e.target.value)}
-                  placeholder="Paste Gemini API key"
-                  autoComplete="off"
-                  required={!configuredKeys['GEMINI_HARNESS_API_KEY']}
-                />
-              </div>
-              <div className="field">
-                <label className="form-label" htmlFor="twilio-sms-allowlist">
-                  SMS Reply Allowlist (optional)
-                </label>
-                <input
-                  id="twilio-sms-allowlist"
-                  type="text"
-                  className="form-input"
-                  value={twilioSmsAllowlist}
-                  onChange={(e) => setTwilioSmsAllowlist(e.target.value)}
-                  placeholder="+15559876543, +15551112222"
-                />
-              </div>
-            </div>
-            <details className="help-disclosure">
-              <summary>Need help getting your Twilio credentials and webhook URL?</summary>
-              <ol className="help-steps">
-                <li>
-                  Open the{' '}
-                  <a
-                    href="https://console.twilio.com"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Twilio Console
-                  </a>{' '}
-                  and copy your <strong>Account SID</strong>, <strong>Auth Token</strong>, and{' '}
-                  <strong>Phone Number</strong> with country code (e.g. +15551234567).
-                </li>
-                <li>
-                  Enter the HTTPS base URL where Twilio can deliver incoming call and SMS webhooks
-                  (for example, your Tailscale Funnel or reverse proxy URL).
-                </li>
-              </ol>
-            </details>
-            <details className="help-disclosure">
-              <summary>Need help getting a Gemini API key?</summary>
-              <ol className="help-steps">
-                <li>
-                  Open{' '}
-                  <a
-                    href="https://aistudio.google.com/apikey"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Google AI Studio
-                  </a>{' '}
-                  and click <strong>Create API key</strong>.
-                </li>
-                <li>
-                  Paste the key above to power live voice call audio (leave blank if already saved
-                  during engine setup).
-                </li>
-              </ol>
-            </details>
-          </>
-        ) : null}
-
-        {currentAddon === 'custom' ? (
-          <div className="ready-card">
-            <div className="ready-card-header">
-              <strong>Ask {assistantName} to add it</strong>
-              <span className="badge badge-info">Self-configuring</span>
-            </div>
-            <p className="ready-card-desc">
-              Once setup finishes, send a message like this in Discord and {assistantName} will
-              walk you through the process.
-            </p>
-            <pre className="prompt-box">{customPrompt}</pre>
-            <div className="btn-row">
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => void copyToClipboard(customPrompt, setCopyState)}
-              >
-                {copyState === 'copied'
-                  ? 'Copied!'
-                  : copyState === 'error'
-                    ? 'Copy failed'
-                    : 'Copy Prompt'}
-              </button>
-            </div>
-          </div>
-        ) : null}
-
-        {submitState.kind === 'error' ? (
-          <StatusBanner variant="error" message={submitState.message} />
-        ) : null}
-
-        {submitState.kind === 'success' ? (
-          <>
-            {currentAddon !== 'google' &&
-            !(currentAddon === 'x' && validXCallbackBase && activeXAccounts.length > 0) ? (
-              <StatusBanner variant="success" message={submitState.message} />
-            ) : null}
-            {submitState.response.twilio_webhooks_status === 'wired' ? (
-              <StatusBanner
-                variant="success"
-                message="Twilio voice & SMS webhooks wired automatically."
-              />
-            ) : null}
-            {submitState.response.twilio_webhooks_status === 'error' ? (
-              <StatusBanner
-                variant="error"
-                message={
-                  submitState.response.twilio_webhooks_error
-                    ? `Twilio webhooks could not be wired automatically: ${submitState.response.twilio_webhooks_error}`
-                    : 'Twilio webhooks could not be wired automatically.'
-                }
-              />
-            ) : null}
-            {currentAddon === 'x' && validXCallbackBase && activeXAccounts.length > 0 ? (
-              <div className="oauth-panel">
-                <div className="panel-subhead">
-                  <strong>Authorize X Accounts</strong>
-                  <span className="badge badge-ok">Config saved</span>
-                </div>
-                {hasUnregisteredXAccount ? (
-                  <div className="connector-loading" role="status" aria-live="polite">
-                    <div className="connector-loading-row">
-                      <span className="connector-spinner" aria-hidden="true" />
-                      <div className="connector-loading-copy">
-                        <span className="connector-loading-title">Syncing the X connector…</span>
-                        <span className="connector-loading-subtext">
-                          Your authorize button will unlock automatically in a few seconds.
-                        </span>
-                      </div>
-                    </div>
-                    <div className="connector-progress-track" aria-hidden="true">
-                      <span className="connector-progress-bar" />
-                    </div>
-                  </div>
-                ) : null}
-                {activeXAccounts.some((alias) => isXOAuthAccountRegistered(status?.oauth_status, alias)) ? (
-                  <div className="btn-row">
-                    {activeXAccounts.map((alias) => {
-                      const registered = isXOAuthAccountRegistered(status?.oauth_status, alias);
-                      if (!registered) return null;
-                      const connected = isXOAuthAccountConnected(status?.oauth_status, alias);
-                      return (
-                        <div key={alias} className="field-inline-action">
-                          <a
-                            href={buildXAuthorizeUrl(validXCallbackBase, alias)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="btn btn-primary btn-sm"
-                          >
-                            Authorize @{alias} on X ↗
-                          </a>
-                          {connected ? <span className="badge badge-ok">Connected</span> : null}
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-            {submitState.response.pr?.url ? (
-              <div className="result-meta">
-                <div>
-                  <strong>Config Pull Request:</strong>{' '}
-                  <a href={submitState.response.pr.url} target="_blank" rel="noreferrer">
-                    {submitState.response.pr.url}
+                    Create pre-filled Cloudflare Token ↗
                   </a>
                 </div>
+              </Field.Root>
+              <details className={DISCLOSURE_CLASS}>
+                <summary>Need help getting a Cloudflare API Token?</summary>
+                <ol className={HELP_STEPS_CLASS}>
+                  <li>
+                    Open{' '}
+                    <a
+                      href={cloudflareTokenUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Cloudflare API Tokens
+                    </a>{' '}
+                    and click <strong>Create Token</strong>.
+                  </li>
+                  <li>
+                    Grant the permissions you want (such as <strong>Zone → DNS → Edit</strong> or{' '}
+                    <strong>Workers</strong>), create the token, and paste it above.
+                  </li>
+                </ol>
+              </details>
+            </>
+          ) : null}
+
+          {currentAddon === 'twilio' ? (
+            <>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field.Root className="gap-1.5">
+                  <Field.Label
+                    className="text-[0.85rem] font-semibold text-ink"
+                    htmlFor="twilio-account-sid"
+                  >
+                    Twilio Account SID
+                  </Field.Label>
+                  <Field.Control
+                    id="twilio-account-sid"
+                    type="text"
+                    className={STEP_INPUT_CLASS}
+                    value={twilioAccountSid}
+                    onChange={(e) => setTwilioAccountSid(e.target.value)}
+                    placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                    required
+                  />
+                </Field.Root>
+                <Field.Root className="gap-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Field.Label
+                      className="text-[0.85rem] font-semibold text-ink"
+                      htmlFor="twilio-auth-token"
+                    >
+                      Twilio Auth Token
+                    </Field.Label>
+                    {configuredKeys['TWILIO_AUTH_TOKEN'] ? (
+                      <Badge tone="ok" size="sm" className={CONFIGURED_BADGE_CLASS}>
+                        Configured
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <Field.Control
+                    id="twilio-auth-token"
+                    type="password"
+                    className={STEP_INPUT_CLASS}
+                    value={twilioAuthToken}
+                    onChange={(e) => setTwilioAuthToken(e.target.value)}
+                    placeholder="Paste auth token"
+                    autoComplete="off"
+                    required={!configuredKeys['TWILIO_AUTH_TOKEN']}
+                  />
+                </Field.Root>
               </div>
-            ) : null}
-          </>
-        ) : null}
-
-        {progressionBlocker !== null ? (
-          <p className="footer-requirement-hint" role="status">
-            {progressionBlocker}
-          </p>
-        ) : null}
-
-        <div className="screen-footer">
-          <div className="footer-left">
-            <button type="button" className="btn btn-ghost" onClick={handleBack}>
-              ← Back
-            </button>
-          </div>
-          <div className="footer-right">
-            {currentAddon === 'custom' ? (
-              <button type="button" className="btn btn-primary" onClick={moveNext}>
-                {isLastInQueue ? 'Finish Setup →' : 'Continue →'}
-              </button>
-            ) : submitState.kind === 'success' ? (
-              <>
-                {submitState.response.twilio_webhooks_status === 'error' ? (
-                  <button type="submit" className="btn btn-secondary">
-                    Retry Save
-                  </button>
+              <div className={funnelBaseUrl ? undefined : 'grid grid-cols-1 gap-3 sm:grid-cols-2'}>
+                <Field.Root className="gap-1.5">
+                  <Field.Label
+                    className="text-[0.85rem] font-semibold text-ink"
+                    htmlFor="twilio-from-number"
+                  >
+                    Twilio Phone Number
+                  </Field.Label>
+                  <Field.Control
+                    id="twilio-from-number"
+                    type="tel"
+                    className={STEP_INPUT_CLASS}
+                    value={twilioFromNumber}
+                    onChange={(e) => setTwilioFromNumber(e.target.value)}
+                    placeholder="+15551234567"
+                    required
+                  />
+                </Field.Root>
+                {!funnelBaseUrl ? (
+                  <Field.Root className="gap-1.5">
+                    <Field.Label
+                      className="text-[0.85rem] font-semibold text-ink"
+                      htmlFor="twilio-webhook-url"
+                    >
+                      Public Webhook Base URL
+                    </Field.Label>
+                    <Field.Control
+                      id="twilio-webhook-url"
+                      type="url"
+                      className={STEP_INPUT_CLASS}
+                      value={twilioWebhookBaseUrl}
+                      onChange={(e) => {
+                        setTwilioWebhookTouched(true);
+                        setTwilioWebhookBaseUrl(e.target.value);
+                      }}
+                      placeholder="https://voice.example.com"
+                      required
+                    />
+                  </Field.Root>
                 ) : null}
-                {progressionBlocker !== null ? (
-                  <button type="button" className="btn btn-ghost" onClick={moveNext}>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field.Root className="gap-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Field.Label
+                      className="text-[0.85rem] font-semibold text-ink"
+                      htmlFor="twilio-gemini-key"
+                    >
+                      Gemini API Key
+                    </Field.Label>
+                    {configuredKeys['GEMINI_HARNESS_API_KEY'] ? (
+                      <Badge tone="ok" size="sm" className={CONFIGURED_BADGE_CLASS}>
+                        Configured
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <Field.Control
+                    id="twilio-gemini-key"
+                    type="password"
+                    className={STEP_INPUT_CLASS}
+                    value={twilioGeminiApiKey}
+                    onChange={(e) => setTwilioGeminiApiKey(e.target.value)}
+                    placeholder="Paste Gemini API key"
+                    autoComplete="off"
+                    required={!configuredKeys['GEMINI_HARNESS_API_KEY']}
+                  />
+                </Field.Root>
+                <Field.Root className="gap-1.5">
+                  <Field.Label
+                    className="text-[0.85rem] font-semibold text-ink"
+                    htmlFor="twilio-sms-allowlist"
+                  >
+                    SMS Reply Allowlist (optional)
+                  </Field.Label>
+                  <Field.Control
+                    id="twilio-sms-allowlist"
+                    type="text"
+                    className={STEP_INPUT_CLASS}
+                    value={twilioSmsAllowlist}
+                    onChange={(e) => setTwilioSmsAllowlist(e.target.value)}
+                    placeholder="+15559876543, +15551112222"
+                  />
+                </Field.Root>
+              </div>
+              <details className={DISCLOSURE_CLASS}>
+                <summary>Need help getting your Twilio credentials and webhook URL?</summary>
+                <ol className={HELP_STEPS_CLASS}>
+                  <li>
+                    Open the{' '}
+                    <a
+                      href="https://console.twilio.com"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Twilio Console
+                    </a>{' '}
+                    and copy your <strong>Account SID</strong>, <strong>Auth Token</strong>, and{' '}
+                    <strong>Phone Number</strong> with country code (e.g. +15551234567).
+                  </li>
+                  <li>
+                    Enter the HTTPS base URL where Twilio can deliver incoming call and SMS webhooks
+                    (for example, your Tailscale Funnel or reverse proxy URL).
+                  </li>
+                </ol>
+              </details>
+              <details className={DISCLOSURE_CLASS}>
+                <summary>Need help getting a Gemini API key?</summary>
+                <ol className={HELP_STEPS_CLASS}>
+                  <li>
+                    Open{' '}
+                    <a
+                      href="https://aistudio.google.com/apikey"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Google AI Studio
+                    </a>{' '}
+                    and click <strong>Create API key</strong>.
+                  </li>
+                  <li>
+                    Paste the key above to power live voice call audio (leave blank if already saved
+                    during engine setup).
+                  </li>
+                </ol>
+              </details>
+            </>
+          ) : null}
+
+          {currentAddon === 'custom' ? (
+            <div className="flex flex-col gap-2.5 rounded-[14px] border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] px-4 py-3.5 text-left shadow-[var(--ae-card-highlight)]">
+              <div className="flex items-center justify-between gap-2 text-[0.92rem]">
+                <strong>Ask {assistantName} to add it</strong>
+                <Badge
+                  tone="info"
+                  size="sm"
+                  className="border-0 bg-transparent p-0 text-[0.74rem] font-semibold text-info"
+                >
+                  Self-configuring
+                </Badge>
+              </div>
+              <p className="m-0 text-[0.86rem] leading-[1.45] text-[var(--ae-subtle-ink)]">
+                Once setup finishes, send a message like this in Discord and {assistantName} will
+                walk you through the process.
+              </p>
+              <pre className="my-3 rounded-[14px] border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] p-[18px] text-left text-[0.94rem] leading-[1.55] whitespace-pre-wrap shadow-[var(--ae-card-highlight)] [overflow-wrap:anywhere]">
+                {customPrompt}
+              </pre>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className={BTN_SECONDARY_SM_CLASS}
+                  onClick={() => void copyToClipboard(customPrompt, setCopyState)}
+                >
+                  {copyState === 'copied'
+                    ? 'Copied!'
+                    : copyState === 'error'
+                      ? 'Copy failed'
+                      : 'Copy Prompt'}
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
+          {submitState.kind === 'error' ? (
+            <StatusBanner variant="error" message={submitState.message} />
+          ) : null}
+
+          {submitState.kind === 'success' ? (
+            <>
+              {currentAddon !== 'google' &&
+              !(currentAddon === 'x' && validXCallbackBase && activeXAccounts.length > 0) ? (
+                <StatusBanner variant="success" message={submitState.message} />
+              ) : null}
+              {submitState.response.twilio_webhooks_status === 'wired' ? (
+                <StatusBanner
+                  variant="success"
+                  message="Twilio voice & SMS webhooks wired automatically."
+                />
+              ) : null}
+              {submitState.response.twilio_webhooks_status === 'error' ? (
+                <StatusBanner
+                  variant="error"
+                  message={
+                    submitState.response.twilio_webhooks_error
+                      ? `Twilio webhooks could not be wired automatically: ${submitState.response.twilio_webhooks_error}`
+                      : 'Twilio webhooks could not be wired automatically.'
+                  }
+                />
+              ) : null}
+              {currentAddon === 'x' && validXCallbackBase && activeXAccounts.length > 0 ? (
+                <div className={OAUTH_PANEL_CLASS}>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <strong>Authorize X Accounts</strong>
+                    <Badge tone="ok" size="sm" className={CONFIGURED_BADGE_CLASS}>
+                      Config saved
+                    </Badge>
+                  </div>
+                  {hasUnregisteredXAccount ? (
+                    <div className="flex flex-col gap-2.5 pt-2" role="status" aria-live="polite">
+                      <div className="flex items-start gap-2.5">
+                        <span
+                          className="mt-0.5 size-4 shrink-0 animate-spin rounded-full border-2 border-accent/25 border-t-accent motion-reduce:animate-none"
+                          aria-hidden="true"
+                        />
+                        <div className="flex min-w-0 flex-col gap-0.5">
+                          <span className="text-[0.84rem] leading-[1.35] font-semibold text-ink">
+                            Syncing the X connector…
+                          </span>
+                          <span className="text-[0.78rem] leading-[1.35] text-[var(--ae-subtle-ink)]">
+                            Your authorize button will unlock automatically in a few seconds.
+                          </span>
+                        </div>
+                      </div>
+                      <div
+                        className="relative h-[3px] w-full overflow-hidden rounded-full bg-accent/16"
+                        aria-hidden="true"
+                      >
+                        <span className="absolute inset-y-0 left-0 w-[40%] animate-[connector-indeterminate_1.4s_ease-in-out_infinite] rounded-full bg-accent motion-reduce:w-full motion-reduce:animate-none motion-reduce:opacity-55" />
+                      </div>
+                    </div>
+                  ) : null}
+                  {activeXAccounts.some((alias) => isXOAuthAccountRegistered(status?.oauth_status, alias)) ? (
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      {activeXAccounts.map((alias) => {
+                        const registered = isXOAuthAccountRegistered(status?.oauth_status, alias);
+                        if (!registered) return null;
+                        const connected = isXOAuthAccountConnected(status?.oauth_status, alias);
+                        return (
+                          <div key={alias} className="mt-2 flex flex-wrap items-center gap-2">
+                            <a
+                              href={buildXAuthorizeUrl(validXCallbackBase, alias)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={LINK_PRIMARY_SM_CLASS}
+                            >
+                              Authorize @{alias} on X ↗
+                            </a>
+                            {connected ? (
+                              <Badge tone="ok" size="sm" className={CONFIGURED_BADGE_CLASS}>
+                                Connected
+                              </Badge>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+              {submitState.response.pr?.url ? (
+                <div className="flex flex-col gap-1.5 rounded-xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] px-4 py-3.5 text-[0.8125rem] break-words text-ink">
+                  <div>
+                    <strong>Config Pull Request:</strong>{' '}
+                    <a href={submitState.response.pr.url} target="_blank" rel="noreferrer">
+                      {submitState.response.pr.url}
+                    </a>
+                  </div>
+                </div>
+              ) : null}
+            </>
+          ) : null}
+
+          {progressionBlocker !== null ? (
+            <p
+              className="m-0 pt-1 text-right text-[0.8125rem] leading-[1.4] text-[var(--ae-subtle-ink)]"
+              role="status"
+            >
+              {progressionBlocker}
+            </p>
+          ) : null}
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
+            <div>
+              <Button variant="ghost" className={BTN_GHOST_CLASS} onClick={handleBack}>
+                ← Back
+              </Button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {currentAddon === 'custom' ? (
+                <Button variant="primary" className={BTN_PRIMARY_CLASS} onClick={moveNext}>
+                  {isLastInQueue ? 'Finish Setup →' : 'Continue →'}
+                </Button>
+              ) : submitState.kind === 'success' ? (
+                <>
+                  {submitState.response.twilio_webhooks_status === 'error' ? (
+                    <Button type="submit" variant="secondary" className={BTN_SECONDARY_CLASS}>
+                      Retry Save
+                    </Button>
+                  ) : null}
+                  {progressionBlocker !== null ? (
+                    <Button variant="ghost" className={BTN_GHOST_CLASS} onClick={moveNext}>
+                      {isLastInQueue ? 'Skip to Finish' : 'Skip App'}
+                    </Button>
+                  ) : null}
+                  <Button
+                    variant="primary"
+                    className={BTN_PRIMARY_CLASS}
+                    disabled={progressionBlocker !== null}
+                    onClick={moveNext}
+                  >
+                    {isLastInQueue ? 'Finish Setup →' : 'Next App →'}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button variant="ghost" className={BTN_GHOST_CLASS} onClick={moveNext}>
                     {isLastInQueue ? 'Skip to Finish' : 'Skip App'}
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={progressionBlocker !== null}
-                  onClick={moveNext}
-                >
-                  {isLastInQueue ? 'Finish Setup →' : 'Next App →'}
-                </button>
-              </>
-            ) : (
-              <>
-                <button type="button" className="btn btn-ghost" onClick={moveNext}>
-                  {isLastInQueue ? 'Skip to Finish' : 'Skip App'}
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={submitState.kind === 'submitting' || progressionBlocker !== null}
-                >
-                  {submitState.kind === 'submitting'
-                    ? 'Saving...'
-                    : isLastInQueue
-                      ? 'Save & Finish →'
-                      : 'Save & Continue →'}
-                </button>
-              </>
-            )}
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    className={BTN_PRIMARY_CLASS}
+                    disabled={submitState.kind === 'submitting' || progressionBlocker !== null}
+                  >
+                    {submitState.kind === 'submitting'
+                      ? 'Saving...'
+                      : isLastInQueue
+                        ? 'Save & Finish →'
+                        : 'Save & Continue →'}
+                  </Button>
+                </>
+              )}
+            </div>
           </div>
-        </div>
-      </form>
+        </form>
+      </Card>
     </section>
   );
 }
