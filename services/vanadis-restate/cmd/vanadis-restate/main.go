@@ -29,7 +29,7 @@ func main() {
 		return
 	}
 	cfg.Environ = os.Environ()
-	settings, err := app.ReadServiceSettings(cfg.ServiceConfigPath, readFileFn)
+	settings, err := app.ReadServiceSettingsWithFallback(cfg.ServiceConfigPath, cfg.ConfigPath, readFileFn, os.Getenv)
 	if err != nil {
 		exitFn("[vanadis-restate] Error: %v", err)
 		return

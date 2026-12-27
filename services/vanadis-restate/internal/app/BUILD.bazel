@@ -11,6 +11,7 @@ go_library(
     visibility = ["//services/vanadis-restate:__subpackages__"],
     deps = [
         "//pkg/agent",
+        "//pkg/configrepo",
         "//pkg/githubauth",
         "//pkg/httpkit",
         "//pkg/pgutil",
