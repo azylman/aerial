@@ -798,6 +798,39 @@ function extendFileUploadSchema(schema, z) {
   };
 }
 
+const SLOW_TYPE_MAX_CHARS = 500;
+const VALUE_INPUT_TYPES = new Set([
+  "date",
+  "time",
+  "datetime-local",
+  "month",
+  "week",
+  "color",
+  "range",
+]);
+
+function extendBrowserTypeSchema(schema, z) {
+  if (
+    !schema ||
+    !z ||
+    !schema.inputSchema ||
+    typeof schema.inputSchema.extend !== "function"
+  ) {
+    return schema;
+  }
+  return {
+    ...schema,
+    inputSchema: schema.inputSchema.extend({
+      slowly: z
+        .boolean()
+        .optional()
+        .describe(
+          "Type one character at a time (default: true for single-line text up to 500 characters; the field is cleared first so it ends up containing exactly text). Multi-line or longer text defaults to false. Date, time, datetime-local, month, week, color and range inputs also default to false. Clearing happens only when slowly is omitted; an explicit true types into the field without clearing existing content. Pass false to fill the entire text at once."
+        ),
+    }),
+  };
+}
+
 async function handleFileUpload(context, params, response) {
   const tab = await context.ensureTab();
   const modalStates =
@@ -911,7 +944,26 @@ function hardenTools(tools, options = {}) {
       tool.schema = extendFileUploadSchema(tool.schema, z);
       baseHandle = handleFileUpload;
     }
-    tool.handle = async (context, params, response, signal) => {
+    const isBrowserType = name === "browser_type";
+    if (isBrowserType) {
+      tool.schema = extendBrowserTypeSchema(tool.schema, z);
+    }
+    tool.handle = async (context, rawParams, response, signal) => {
+      let params = rawParams;
+      let defaulted = false;
+      if (
+        isBrowserType &&
+        rawParams &&
+        typeof rawParams === "object" &&
+        rawParams.slowly === undefined
+      ) {
+        const text = typeof rawParams.text === "string" ? rawParams.text : "";
+        // Newlines would press Enter and long text could exceed the action
+        // timeout, so only short single-line text defaults to slow typing.
+        const slow = text.length <= SLOW_TYPE_MAX_CHARS && !/[\r\n]/.test(text);
+        params = { ...rawParams, slowly: slow };
+        defaulted = slow;
+      }
       ensureContextRedactor(context);
       const tabBefore =
         typeof context.currentTab === "function" ? context.currentTab() : null;
@@ -919,6 +971,36 @@ function hardenTools(tools, options = {}) {
         getSensitiveTargets(context).clear();
       }
       await captureDynamicSecrets(name, context, params, probeTimeoutMs);
+      if (defaulted) {
+        // pressSequentially appends, so clear first; value-typed inputs
+        // (date, color, ...) keep fill semantics instead.
+        try {
+          const tab =
+            typeof context.currentTab === "function"
+              ? context.currentTab()
+              : null;
+          const target =
+            tab &&
+            !hasPendingModalState(tab) &&
+            typeof tab.targetLocator === "function"
+              ? await tab.targetLocator(params)
+              : null;
+          const locator = target && target.locator;
+          if (locator) {
+            const inputType =
+              typeof locator.getAttribute === "function"
+                ? String((await locator.getAttribute("type")) || "").toLowerCase()
+                : "";
+            if (VALUE_INPUT_TYPES.has(inputType)) {
+              params = { ...params, slowly: false };
+            } else {
+              await locator.fill("");
+            }
+          }
+        } catch {
+          // Best effort: fall back to upstream behavior.
+        }
+      }
       const result = await baseHandle.call(
         tool,
         context,
