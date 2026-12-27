@@ -1,0 +1,40 @@
+load("@rules_go//go:def.bzl", "go_binary")
+load("//build:go_library.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "preview_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/azylman/aerial/services/preview",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//pkg/httpkit",
+        "//pkg/tracing",
+        "//services/preview/internal/config",
+        "//services/preview/internal/server",
+        "//services/preview/internal/store",
+        "//services/preview/internal/ticker",
+        "@com_github_samber_oops//:go_default_library",
+    ],
+)
+
+go_binary(
+    name = "preview",
+    embed = [":preview_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "preview_test",
+    srcs = [
+        "goleak_test.go",
+        "main_test.go",
+    ],
+    embed = [":preview_lib"],
+    deps = [
+        "//pkg/hermetictest",
+        "//services/preview/internal/config",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)

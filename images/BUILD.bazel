@@ -99,6 +99,13 @@ aerial_go_image(
 )
 
 aerial_go_image(
+    name = "preview",
+    bin_path = "/app/preview",
+    env = {"PORT": "4033"},
+    exposed_ports = ["4033/tcp"],
+)
+
+aerial_go_image(
     name = "prospera",
     bin_path = "/app/prospera",
     env = {"PORT": "4019"},
@@ -582,6 +589,7 @@ multirun(
         ":push_kernel-mcp",
         ":push_migrator",
         ":push_otel-collector",
+        ":push_preview",
         ":push_prospera",
         ":push_redact-pattern",
         ":push_rrsi-evaluator",
@@ -616,6 +624,7 @@ multirun(
         ":load_kernel-mcp",
         ":load_migrator",
         ":load_otel-collector",
+        ":load_preview",
         ":load_prospera",
         ":load_redact-pattern",
         ":load_rrsi-evaluator",

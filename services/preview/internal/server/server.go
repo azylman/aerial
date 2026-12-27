@@ -1,0 +1,732 @@
+// Package server implements the HTTP server, sandboxed iframe host shell,
+// preview index UI, SSE reload broker, and cluster-internal publishing API.
+package server
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html/template"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"os"
+	"path"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/samber/oops"
+
+	"github.com/azylman/aerial/pkg/httpkit"
+	"github.com/azylman/aerial/pkg/tracing"
+	"github.com/azylman/aerial/services/preview/internal/config"
+	"github.com/azylman/aerial/services/preview/internal/model"
+)
+
+const (
+	errDomain = "preview.server"
+
+	defaultKeepaliveInterval = 25 * time.Second
+	maxPickBodyBytes         = 64 << 10
+	subscriberBufSize        = 4
+	nonceBytes               = 16
+
+	sandboxCSP = "sandbox allow-scripts allow-forms; default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; connect-src 'none'; frame-ancestors 'self'"
+)
+
+// PreviewStore persists and serves preview bundles and pick events.
+type PreviewStore interface {
+	PublishTar(ctx context.Context, slug, title string, ttl time.Duration, r io.Reader) (model.PreviewMeta, error)
+	GetMeta(slug string) (model.PreviewMeta, error)
+	List() ([]model.PreviewMeta, error)
+	OpenSiteRoot(slug string) (*os.Root, error)
+	RecordPick(slug string, ev model.PickEvent) (model.PickEvent, error)
+	ListPicks(slug string) ([]model.PickEvent, error)
+	Delete(slug string) error
+}
+
+// Broker distributes live reload notifications to SSE subscribers keyed by slug.
+type Broker struct {
+	mu   sync.RWMutex
+	subs map[string]map[chan string]struct{}
+}
+
+// NewBroker constructs an empty SSE pub/sub broker.
+func NewBroker() *Broker {
+	return &Broker{
+		subs: make(map[string]map[chan string]struct{}),
+	}
+}
+
+// Subscribe registers a buffered event channel for slug and returns an
+// idempotent unsubscribe function that removes and closes the channel.
+func (b *Broker) Subscribe(slug string) (<-chan string, func()) {
+	ch := make(chan string, subscriberBufSize)
+	b.mu.Lock()
+	if b.subs[slug] == nil {
+		b.subs[slug] = make(map[chan string]struct{})
+	}
+	b.subs[slug][ch] = struct{}{}
+	b.mu.Unlock()
+
+	var once sync.Once
+	unsub := func() {
+		once.Do(func() {
+			b.mu.Lock()
+			if set := b.subs[slug]; set != nil {
+				delete(set, ch)
+				if len(set) == 0 {
+					delete(b.subs, slug)
+				}
+			}
+			close(ch)
+			b.mu.Unlock()
+		})
+	}
+	return ch, unsub
+}
+
+// Publish broadcasts event to all current subscribers for slug without blocking.
+func (b *Broker) Publish(slug, event string) {
+	b.mu.RLock()
+	for ch := range b.subs[slug] {
+		select {
+		case ch <- event:
+		default:
+		}
+	}
+	b.mu.RUnlock()
+}
+
+// Server serves browser preview routes and cluster-internal publishing APIs.
+type Server struct {
+	store             PreviewStore
+	broker            *Broker
+	cfg               config.Config
+	logger            *slog.Logger
+	keepaliveInterval time.Duration
+	now               func() time.Time
+	handler           http.Handler
+}
+
+// NewServer constructs a Server wired to store, cfg, broker, and logger.
+// A nil broker creates a fresh Broker; a nil logger defaults to slog.Default().
+func NewServer(store PreviewStore, cfg config.Config, broker *Broker, logger *slog.Logger) (*Server, error) {
+	if store == nil {
+		return nil, oops.In(errDomain).New("preview store must not be nil")
+	}
+	if cfg.MaxBundleBytes <= 0 {
+		return nil, oops.In(errDomain).With("max_bundle_bytes", cfg.MaxBundleBytes).New("max_bundle_bytes must be positive")
+	}
+	if broker == nil {
+		broker = NewBroker()
+	}
+	if logger == nil {
+		logger = slog.Default()
+	}
+
+	s := &Server{
+		store:             store,
+		broker:            broker,
+		cfg:               cfg,
+		logger:            logger,
+		keepaliveInterval: defaultKeepaliveInterval,
+		now:               func() time.Time { return time.Now().UTC() },
+	}
+
+	mux := httpkit.SetupHealthMux("preview", nil)
+	mux.HandleFunc("GET /preview", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/preview/", http.StatusMovedPermanently)
+	})
+	mux.HandleFunc("GET /preview/{$}", s.handleIndex)
+	mux.HandleFunc("GET /preview/{slug}", handleSlugRedirect)
+	mux.HandleFunc("GET /preview/{slug}/{$}", s.handleShell)
+	mux.HandleFunc("GET /preview/{slug}/app", handleAppRedirect)
+	mux.HandleFunc("GET /preview/{slug}/app/{path...}", s.handleApp)
+	mux.HandleFunc("POST /preview/{slug}/pick", s.handlePick)
+	mux.HandleFunc("GET /preview/{slug}/events", s.handleEvents)
+
+	mux.HandleFunc("PUT /api/v1/previews/{slug}", s.handlePublish)
+	mux.HandleFunc("GET /api/v1/previews", s.handleList)
+	mux.HandleFunc("GET /api/v1/previews/{slug}/picks", s.handleListPicks)
+	mux.HandleFunc("DELETE /api/v1/previews/{slug}", s.handleDelete)
+
+	s.handler = tracing.Middleware("preview", mux)
+	return s, nil
+}
+
+// ServeHTTP dispatches HTTP requests to the preview server mux.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.handler.ServeHTTP(w, r)
+}
+
+func handleSlugRedirect(w http.ResponseWriter, r *http.Request) {
+	slug := r.PathValue("slug")
+	if err := model.ValidateSlug(slug); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid preview slug")
+		return
+	}
+	w.Header().Set("Location", "/preview/"+slug+"/")
+	w.WriteHeader(http.StatusMovedPermanently)
+}
+
+func handleAppRedirect(w http.ResponseWriter, r *http.Request) {
+	slug := r.PathValue("slug")
+	if err := model.ValidateSlug(slug); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid preview slug")
+		return
+	}
+	w.Header().Set("Location", "/preview/"+slug+"/app/")
+	w.WriteHeader(http.StatusMovedPermanently)
+}
+
+type indexItem struct {
+	Slug      string
+	Title     string
+	URL       string
+	Age       string
+	Remaining string
+}
+
+type indexView struct {
+	Theme string
+	Nonce string
+	Items []indexItem
+}
+
+func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
+	previews, err := s.store.List()
+	if err != nil {
+		s.logger.ErrorContext(r.Context(), "list previews failed", "error", err)
+		writeJSONError(w, http.StatusInternalServerError, "failed to list previews")
+		return
+	}
+	now := s.now()
+	items := make([]indexItem, 0, len(previews))
+	for _, p := range previews {
+		items = append(items, indexItem{
+			Slug:      p.Slug,
+			Title:     p.Title,
+			URL:       "/preview/" + p.Slug + "/",
+			Age:       formatAge(now.Sub(p.CreatedAt)),
+			Remaining: formatRemaining(p.ExpiresAt.Sub(now)),
+		})
+	}
+	nonce := makeNonce()
+	setHostSecurityHeaders(w, "default-src 'none'; style-src 'nonce-"+nonce+"'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
+	renderHTML(w, indexTemplate, indexView{
+		Theme: readThemeCookie(r),
+		Nonce: nonce,
+		Items: items,
+	}, s.logger, r)
+}
+
+type shellView struct {
+	Theme     string
+	Nonce     string
+	Slug      string
+	Title     string
+	AppURL    string
+	PickURL   string
+	EventsURL string
+	Remaining string
+}
+
+func (s *Server) handleShell(w http.ResponseWriter, r *http.Request) {
+	slug := r.PathValue("slug")
+	meta, err := s.store.GetMeta(slug)
+	if err != nil {
+		s.writeStoreError(w, r, err)
+		return
+	}
+	nonce := makeNonce()
+	csp := fmt.Sprintf("default-src 'none'; script-src 'nonce-%s'; style-src 'nonce-%s'; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'", nonce, nonce)
+	setHostSecurityHeaders(w, csp)
+	renderHTML(w, shellTemplate, shellView{
+		Theme:     readThemeCookie(r),
+		Nonce:     nonce,
+		Slug:      meta.Slug,
+		Title:     meta.Title,
+		AppURL:    "/preview/" + meta.Slug + "/app/",
+		PickURL:   "/preview/" + meta.Slug + "/pick",
+		EventsURL: "/preview/" + meta.Slug + "/events",
+		Remaining: formatRemaining(meta.ExpiresAt.Sub(s.now())),
+	}, s.logger, r)
+}
+
+func (s *Server) handleApp(w http.ResponseWriter, r *http.Request) {
+	setSandboxHeaders(w)
+	slug := r.PathValue("slug")
+	root, err := s.store.OpenSiteRoot(slug)
+	if err != nil {
+		s.writeStoreError(w, r, err)
+		return
+	}
+	defer httpkit.CloseWarn(root, "preview site root")
+
+	fsys := root.FS()
+	rel := strings.TrimPrefix(path.Clean("/"+r.PathValue("path")), "/")
+	if rel != "" {
+		if _, statErr := fs.Stat(fsys, rel); errors.Is(statErr, fs.ErrNotExist) {
+			if path.Ext(rel) != "" {
+				http.NotFound(w, r)
+				return
+			}
+			serveIndexFallback(w, r, root)
+			return
+		}
+	}
+	http.StripPrefix("/preview/"+slug+"/app/", http.FileServerFS(fsys)).ServeHTTP(w, r)
+}
+
+func serveIndexFallback(w http.ResponseWriter, r *http.Request, root *os.Root) {
+	f, err := root.Open("index.html")
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer httpkit.CloseWarn(f, "preview index fallback")
+	info, err := f.Stat()
+	if err != nil || info.IsDir() {
+		http.NotFound(w, r)
+		return
+	}
+	http.ServeContent(w, r, "index.html", info.ModTime(), f)
+}
+
+type pickRequest struct {
+	OptionID string `json:"option_id"`
+	Label    string `json:"label"`
+	Note     string `json:"note"`
+}
+
+func (s *Server) handlePick(w http.ResponseWriter, r *http.Request) {
+	slug := r.PathValue("slug")
+	if err := model.ValidateSlug(slug); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid preview slug")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxPickBodyBytes)
+	var req pickRequest
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			writeJSONError(w, http.StatusRequestEntityTooLarge, "pick payload too large")
+			return
+		}
+		writeJSONError(w, http.StatusBadRequest, "invalid pick json")
+		return
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		writeJSONError(w, http.StatusBadRequest, "unexpected trailing json")
+		return
+	}
+	req.OptionID = strings.TrimSpace(req.OptionID)
+	req.Label = strings.TrimSpace(req.Label)
+	req.Note = strings.TrimSpace(req.Note)
+	if req.OptionID == "" {
+		writeJSONError(w, http.StatusBadRequest, "option_id is required")
+		return
+	}
+
+	recorded, err := s.store.RecordPick(slug, model.PickEvent{
+		OptionID: req.OptionID,
+		Label:    req.Label,
+		Note:     req.Note,
+	})
+	if err != nil {
+		s.writeStoreError(w, r, err)
+		return
+	}
+	httpkit.WriteJSON(w, http.StatusOK, recorded)
+}
+
+func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	slug := r.PathValue("slug")
+	if _, err := s.store.GetMeta(slug); err != nil {
+		s.writeStoreError(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+
+	rc := http.NewResponseController(w)
+	if err := rc.Flush(); err != nil {
+		return
+	}
+
+	ch, unsub := s.broker.Subscribe(slug)
+	defer unsub()
+
+	keepalive := time.NewTicker(s.keepaliveInterval)
+	defer keepalive.Stop()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-keepalive.C:
+			if _, err := io.WriteString(w, ": keepalive\n\n"); err != nil {
+				return
+			}
+			if err := rc.Flush(); err != nil {
+				return
+			}
+		case ev := <-ch:
+			if _, err := fmt.Fprintf(w, "event: %s\ndata: {}\n\n", ev); err != nil {
+				return
+			}
+			if err := rc.Flush(); err != nil {
+				return
+			}
+		}
+	}
+}
+
+type publishResponse struct {
+	Slug      string    `json:"slug"`
+	URL       string    `json:"url"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) {
+	slug := r.PathValue("slug")
+	if err := model.ValidateSlug(slug); err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid preview slug")
+		return
+	}
+	var ttl time.Duration
+	if rawTTL := strings.TrimSpace(r.URL.Query().Get("ttl")); rawTTL != "" {
+		parsed, err := time.ParseDuration(rawTTL)
+		if err != nil || parsed <= 0 {
+			writeJSONError(w, http.StatusBadRequest, "invalid ttl duration")
+			return
+		}
+		ttl = parsed
+	}
+	title := r.URL.Query().Get("title")
+	r.Body = http.MaxBytesReader(w, r.Body, s.cfg.MaxBundleBytes)
+
+	meta, err := s.store.PublishTar(r.Context(), slug, title, ttl, r.Body)
+	if err != nil {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+			writeJSONError(w, http.StatusRequestEntityTooLarge, "preview bundle too large")
+			return
+		}
+		s.writeStoreError(w, r, err)
+		return
+	}
+
+	s.broker.Publish(meta.Slug, "reload")
+	httpkit.WriteJSON(w, http.StatusCreated, publishResponse{
+		Slug:      meta.Slug,
+		URL:       "/preview/" + meta.Slug + "/",
+		ExpiresAt: meta.ExpiresAt,
+	})
+}
+
+func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
+	previews, err := s.store.List()
+	if err != nil {
+		s.logger.ErrorContext(r.Context(), "list previews failed", "error", err)
+		writeJSONError(w, http.StatusInternalServerError, "failed to list previews")
+		return
+	}
+	if previews == nil {
+		previews = []model.PreviewMeta{}
+	}
+	httpkit.WriteJSON(w, http.StatusOK, previews)
+}
+
+func (s *Server) handleListPicks(w http.ResponseWriter, r *http.Request) {
+	slug := r.PathValue("slug")
+	picks, err := s.store.ListPicks(slug)
+	if err != nil {
+		s.writeStoreError(w, r, err)
+		return
+	}
+	if picks == nil {
+		picks = []model.PickEvent{}
+	}
+	httpkit.WriteJSON(w, http.StatusOK, picks)
+}
+
+func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
+	slug := r.PathValue("slug")
+	if err := s.store.Delete(slug); err != nil {
+		s.writeStoreError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) writeStoreError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, model.ErrInvalidSlug):
+		writeJSONError(w, http.StatusBadRequest, "invalid preview slug")
+	case errors.Is(err, model.ErrInvalidArchive):
+		writeJSONError(w, http.StatusBadRequest, "invalid preview archive")
+	case errors.Is(err, model.ErrNotFound):
+		writeJSONError(w, http.StatusNotFound, "preview not found")
+	case errors.Is(err, model.ErrExpired):
+		writeJSONError(w, http.StatusGone, "preview expired")
+	case errors.Is(err, model.ErrBundleTooLarge), errors.Is(err, model.ErrPickTooLarge):
+		writeJSONError(w, http.StatusRequestEntityTooLarge, "payload too large")
+	default:
+		s.logger.ErrorContext(r.Context(), "preview store operation failed", "error", err)
+		writeJSONError(w, http.StatusInternalServerError, "internal error")
+	}
+}
+
+func writeJSONError(w http.ResponseWriter, status int, msg string) {
+	httpkit.WriteJSON(w, status, map[string]string{"error": msg})
+}
+
+func setHostSecurityHeaders(w http.ResponseWriter, csp string) {
+	w.Header().Set("Content-Security-Policy", csp)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Cache-Control", "no-store")
+}
+
+func setSandboxHeaders(w http.ResponseWriter) {
+	w.Header().Set("Content-Security-Policy", sandboxCSP)
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Cache-Control", "no-store")
+}
+
+func readThemeCookie(r *http.Request) string {
+	for _, name := range []string{"aerial-theme", "theme"} {
+		if c, err := r.Cookie(name); err == nil {
+			switch strings.ToLower(strings.TrimSpace(c.Value)) {
+			case "dark", "light":
+				return strings.ToLower(strings.TrimSpace(c.Value))
+			}
+		}
+	}
+	return ""
+}
+
+func makeNonce() string {
+	buf := make([]byte, nonceBytes)
+	_, _ = rand.Read(buf)
+	return base64.RawStdEncoding.EncodeToString(buf)
+}
+
+func renderHTML(w http.ResponseWriter, tmpl *template.Template, data any, logger *slog.Logger, r *http.Request) {
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, data); err != nil {
+		logger.ErrorContext(r.Context(), "render html failed", "error", err)
+		writeJSONError(w, http.StatusInternalServerError, "failed to render page")
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	httpkit.WriteResponse(w, r, "preview", buf.Bytes())
+}
+
+func formatAge(d time.Duration) string {
+	if d < time.Minute {
+		return "just now"
+	}
+	if d < time.Hour {
+		return fmt.Sprintf("%dm ago", int(d/time.Minute))
+	}
+	if d < 24*time.Hour {
+		return fmt.Sprintf("%dh ago", int(d/time.Hour))
+	}
+	return fmt.Sprintf("%dd ago", int(d/(24*time.Hour)))
+}
+
+func formatRemaining(d time.Duration) string {
+	if d <= 0 {
+		return "expired"
+	}
+	if d < time.Minute {
+		return "<1m left"
+	}
+	if d < time.Hour {
+		return fmt.Sprintf("%dm left", int(d/time.Minute))
+	}
+	if d < 24*time.Hour {
+		return fmt.Sprintf("%dh %dm left", int(d/time.Hour), int((d%time.Hour)/time.Minute))
+	}
+	return fmt.Sprintf("%dd %dh left", int(d/(24*time.Hour)), int((d%(24*time.Hour))/time.Hour))
+}
+
+const themeCSS = `
+:root {
+  --bg: #181825;
+  --surface: #1e1e2e;
+  --border: #313244;
+  --ink: #cdd6f4;
+  --muted: #a6adc8;
+  --accent: #cba6f7;
+  --ok: #a6e3a1;
+  --info: #89b4fa;
+  --danger: #f38ba8;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --border: #e2e8f0;
+    --ink: #0f172a;
+    --muted: #475569;
+    --accent: #2563eb;
+    --ok: #047857;
+    --info: #2563eb;
+    --danger: #b91c1c;
+  }
+}
+:root[data-theme="light"] {
+  --bg: #f8fafc;
+  --surface: #ffffff;
+  --border: #e2e8f0;
+  --ink: #0f172a;
+  --muted: #475569;
+  --accent: #2563eb;
+  --ok: #047857;
+  --info: #2563eb;
+  --danger: #b91c1c;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; }
+`
+
+var indexTemplate = template.Must(template.New("index").Parse(`<!doctype html>
+<html lang="en"{{if .Theme}} data-theme="{{.Theme}}"{{end}}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#181825" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)">
+<title>Previews</title>
+<style nonce="{{.Nonce}}">` + themeCSS + `
+main { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { margin: 0 0 6px; font-size: 1.5rem; letter-spacing: -0.02em; }
+.sub { margin: 0 0 20px; color: var(--muted); font-size: 0.92rem; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.card { display: block; text-decoration: none; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; transition: border-color 120ms ease; }
+.card:hover { border-color: var(--accent); }
+.title { font-weight: 600; font-size: 1rem; margin: 0 0 6px; word-break: break-word; }
+.slug { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; color: var(--info); margin-bottom: 10px; }
+.meta { display: flex; justify-content: space-between; font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.empty { background: var(--surface); border: 1px dashed var(--border); border-radius: 12px; padding: 28px; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Previews</h1>
+  <p class="sub">Sandboxed live mockups</p>
+  {{if .Items}}
+  <div class="grid">
+    {{range .Items}}
+    <a class="card" href="{{.URL}}">
+      <div class="title">{{.Title}}</div>
+      <div class="slug">{{.Slug}}</div>
+      <div class="meta"><span>{{.Age}}</span><span>{{.Remaining}}</span></div>
+    </a>
+    {{end}}
+  </div>
+  {{else}}
+  <div class="empty">No active previews.</div>
+  {{end}}
+</main>
+</body>
+</html>
+`))
+
+var shellTemplate = template.Must(template.New("shell").Parse(`<!doctype html>
+<html lang="en"{{if .Theme}} data-theme="{{.Theme}}"{{end}}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#181825" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)">
+<title>{{.Title}} · Preview</title>
+<style nonce="{{.Nonce}}">` + themeCSS + `
+html, body { height: 100%; overflow: hidden; }
+body { display: flex; flex-direction: column; }
+header { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--border); min-height: 44px; flex-shrink: 0; }
+.back { color: var(--info); text-decoration: none; font-size: 0.85rem; white-space: nowrap; }
+.title { font-weight: 600; font-size: 0.92rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slug { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.78rem; color: var(--muted); white-space: nowrap; }
+.spacer { flex: 1; }
+.status { font-size: 0.78rem; color: var(--ok); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }
+.status.err { color: var(--danger); }
+.ttl { font-size: 0.78rem; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+iframe { flex: 1; width: 100%; border: 0; background: #fff; }
+</style>
+</head>
+<body>
+<header id="preview-shell" data-app-url="{{.AppURL}}" data-pick-url="{{.PickURL}}" data-events-url="{{.EventsURL}}">
+  <a class="back" href="/preview/">← Previews</a>
+  <span class="title">{{.Title}}</span>
+  <span class="slug">{{.Slug}}</span>
+  <span class="spacer"></span>
+  <span id="pick-status" class="status" role="status" aria-live="polite"></span>
+  <span class="ttl">{{.Remaining}}</span>
+</header>
+<iframe id="preview-frame" title="{{.Title}}" sandbox="allow-scripts allow-forms" src="{{.AppURL}}"></iframe>
+<script nonce="{{.Nonce}}">
+(function () {
+  var shell = document.getElementById("preview-shell");
+  var frame = document.getElementById("preview-frame");
+  var statusEl = document.getElementById("pick-status");
+  if (!shell || !frame) return;
+  var appURL = shell.getAttribute("data-app-url");
+  var pickURL = shell.getAttribute("data-pick-url");
+  var eventsURL = shell.getAttribute("data-events-url");
+
+  function setStatus(text, isErr) {
+    if (!statusEl) return;
+    statusEl.textContent = text;
+    statusEl.className = isErr ? "status err" : "status";
+  }
+
+  var source = new EventSource(eventsURL);
+  source.addEventListener("reload", function () {
+    frame.src = appURL + "?v=" + Date.now();
+  });
+
+  window.addEventListener("message", function (ev) {
+    if (ev.source !== frame.contentWindow || ev.origin !== "null") return;
+    var data = ev.data;
+    if (!data || typeof data !== "object" || data.type !== "preview:pick") return;
+    if (typeof data.option_id !== "string" || !data.option_id.trim()) return;
+    var payload = {
+      option_id: data.option_id.trim(),
+      label: typeof data.label === "string" ? data.label : "",
+      note: typeof data.note === "string" ? data.note : ""
+    };
+    fetch(pickURL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    }).then(function (resp) {
+      if (!resp.ok) {
+        setStatus("Pick failed (" + resp.status + ")", true);
+        return;
+      }
+      setStatus("Saved: " + (payload.label || payload.option_id), false);
+    }).catch(function () {
+      setStatus("Pick failed", true);
+    });
+  });
+})();
+</script>
+</body>
+</html>
+`))

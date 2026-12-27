@@ -1,0 +1,658 @@
+package server
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/azylman/aerial/services/preview/internal/config"
+	"github.com/azylman/aerial/services/preview/internal/model"
+)
+
+type fakeStore struct {
+	mu         sync.Mutex
+	metas      map[string]model.PreviewMeta
+	picks      map[string][]model.PickEvent
+	siteDir    string
+	publishErr error
+	listErr    error
+	getErr     error
+	openErr    error
+	pickErr    error
+	picksErr   error
+	deleteErr  error
+	lastTitle  string
+	lastTTL    time.Duration
+	lastBody   []byte
+}
+
+func newFakeStore(t *testing.T) *fakeStore {
+	t.Helper()
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "index.html"), []byte("<h1>hello mockup</h1>"), 0o644))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "assets"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "assets", "app.js"), []byte("console.log('ok')"), 0o644))
+	return &fakeStore{
+		metas:   make(map[string]model.PreviewMeta),
+		picks:   make(map[string][]model.PickEvent),
+		siteDir: dir,
+	}
+}
+
+func (f *fakeStore) seed(slug, title string, created, expires time.Time) model.PreviewMeta {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	m := model.PreviewMeta{
+		Slug:          slug,
+		Title:         title,
+		ActiveVersion: "v1",
+		CreatedAt:     created,
+		ExpiresAt:     expires,
+		FilesCount:    2,
+		BytesTotal:    42,
+	}
+	f.metas[slug] = m
+	return m
+}
+
+func (f *fakeStore) PublishTar(_ context.Context, slug, title string, ttl time.Duration, r io.Reader) (model.PreviewMeta, error) {
+	body, err := io.ReadAll(r)
+	if err != nil {
+		return model.PreviewMeta{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastTitle = title
+	f.lastTTL = ttl
+	f.lastBody = body
+	if f.publishErr != nil {
+		return model.PreviewMeta{}, f.publishErr
+	}
+	if title == "" {
+		title = slug
+	}
+	if ttl <= 0 {
+		ttl = 72 * time.Hour
+	}
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	m := model.PreviewMeta{Slug: slug, Title: title, ActiveVersion: "v2", CreatedAt: now, ExpiresAt: now.Add(ttl)}
+	f.metas[slug] = m
+	return m, nil
+}
+
+func (f *fakeStore) GetMeta(slug string) (model.PreviewMeta, error) {
+	if err := model.ValidateSlug(slug); err != nil {
+		return model.PreviewMeta{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.getErr != nil {
+		return model.PreviewMeta{}, f.getErr
+	}
+	m, ok := f.metas[slug]
+	if !ok {
+		return model.PreviewMeta{}, model.ErrNotFound
+	}
+	return m, nil
+}
+
+func (f *fakeStore) List() ([]model.PreviewMeta, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
+	if len(f.metas) == 0 {
+		return nil, nil
+	}
+	out := make([]model.PreviewMeta, 0, len(f.metas))
+	for _, m := range f.metas {
+		out = append(out, m)
+	}
+	return out, nil
+}
+
+func (f *fakeStore) OpenSiteRoot(slug string) (*os.Root, error) {
+	if err := model.ValidateSlug(slug); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.openErr != nil {
+		return nil, f.openErr
+	}
+	if _, ok := f.metas[slug]; !ok {
+		return nil, model.ErrNotFound
+	}
+	return os.OpenRoot(f.siteDir)
+}
+
+func (f *fakeStore) RecordPick(slug string, ev model.PickEvent) (model.PickEvent, error) {
+	if err := model.ValidateSlug(slug); err != nil {
+		return model.PickEvent{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.pickErr != nil {
+		return model.PickEvent{}, f.pickErr
+	}
+	if _, ok := f.metas[slug]; !ok {
+		return model.PickEvent{}, model.ErrNotFound
+	}
+	ev.PickedAt = time.Date(2026, 12, 27, 12, 5, 0, 0, time.UTC)
+	f.picks[slug] = append(f.picks[slug], ev)
+	return ev, nil
+}
+
+func (f *fakeStore) ListPicks(slug string) ([]model.PickEvent, error) {
+	if err := model.ValidateSlug(slug); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.picksErr != nil {
+		return nil, f.picksErr
+	}
+	if _, ok := f.metas[slug]; !ok {
+		return nil, model.ErrNotFound
+	}
+	return f.picks[slug], nil
+}
+
+func (f *fakeStore) Delete(slug string) error {
+	if err := model.ValidateSlug(slug); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.deleteErr != nil {
+		return f.deleteErr
+	}
+	if _, ok := f.metas[slug]; !ok {
+		return model.ErrNotFound
+	}
+	delete(f.metas, slug)
+	return nil
+}
+
+func testConfig() config.Config {
+	return config.Config{
+		Port:              4033,
+		DataDir:           "/tmp/preview",
+		DefaultTTL:        72 * time.Hour,
+		MaxBundleBytes:    1024,
+		MaxExtractedBytes: 2048,
+		MaxFiles:          50,
+		MaxPreviews:       10,
+		SweepInterval:     time.Minute,
+	}
+}
+
+func TestNewServer_Validation(t *testing.T) {
+	t.Parallel()
+
+	_, err := NewServer(nil, testConfig(), nil, nil)
+	assert.ErrorContains(t, err, "store must not be nil")
+
+	cfg := testConfig()
+	cfg.MaxBundleBytes = 0
+	_, err = NewServer(newFakeStore(t), cfg, nil, nil)
+	assert.ErrorContains(t, err, "max_bundle_bytes")
+
+	srv, err := NewServer(newFakeStore(t), testConfig(), nil, nil)
+	require.NoError(t, err)
+	assert.NotNil(t, srv.broker)
+	assert.NotNil(t, srv.logger)
+}
+
+func TestBroker_PubSubAndUnsubscribe(t *testing.T) {
+	t.Parallel()
+
+	b := NewBroker()
+	ch1, unsub1 := b.Subscribe("demo")
+	ch2, unsub2 := b.Subscribe("demo")
+	other, unsubOther := b.Subscribe("other")
+	defer unsub2()
+	defer unsubOther()
+
+	b.Publish("demo", "reload")
+	assert.Equal(t, "reload", <-ch1)
+	assert.Equal(t, "reload", <-ch2)
+	select {
+	case msg := <-other:
+		assert.Failf(t, "unexpected event", "got %q", msg)
+	default:
+	}
+
+	// Overflow should drop rather than block.
+	for range subscriberBufSize + 2 {
+		b.Publish("demo", "reload")
+	}
+
+	unsub1()
+	unsub1() // idempotent
+	open := true
+	for open {
+		_, open = <-ch1
+	}
+	assert.False(t, open)
+}
+
+func TestServer_RedirectsAndHealth(t *testing.T) {
+	t.Parallel()
+
+	st := newFakeStore(t)
+	srv, err := NewServer(st, testConfig(), nil, nil)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name     string
+		path     string
+		wantCode int
+		wantLoc  string
+	}{
+		{name: "healthz", path: "/healthz", wantCode: http.StatusOK},
+		{name: "preview root redirect", path: "/preview", wantCode: http.StatusMovedPermanently, wantLoc: "/preview/"},
+		{name: "slug redirect", path: "/preview/demo", wantCode: http.StatusMovedPermanently, wantLoc: "/preview/demo/"},
+		{name: "invalid slug redirect", path: "/preview/BAD_SLUG", wantCode: http.StatusBadRequest},
+		{name: "app redirect", path: "/preview/demo/app", wantCode: http.StatusMovedPermanently, wantLoc: "/preview/demo/app/"},
+		{name: "invalid app redirect", path: "/preview/BAD_SLUG/app", wantCode: http.StatusBadRequest},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			req := httptest.NewRequest(http.MethodGet, tc.path, http.NoBody)
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, req)
+			assert.Equal(t, tc.wantCode, rec.Code)
+			if tc.wantLoc != "" {
+				assert.Equal(t, tc.wantLoc, rec.Header().Get("Location"))
+			}
+		})
+	}
+}
+
+func TestServer_Index(t *testing.T) {
+	t.Parallel()
+
+	st := newFakeStore(t)
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	st.seed("fresh", "Fresh <Mockup>", now.Add(-20*time.Second), now.Add(30*time.Second))
+	st.seed("mins", "Mins", now.Add(-15*time.Minute), now.Add(45*time.Minute))
+	st.seed("hours", "Hours", now.Add(-5*time.Hour), now.Add(6*time.Hour+10*time.Minute))
+	st.seed("days", "Days", now.Add(-48*time.Hour), now.Add(50*time.Hour))
+	st.seed("past", "Past", now.Add(-72*time.Hour), now.Add(-time.Minute))
+
+	srv, err := NewServer(st, testConfig(), nil, nil)
+	require.NoError(t, err)
+	srv.now = func() time.Time { return now }
+
+	req := httptest.NewRequest(http.MethodGet, "/preview/", http.NoBody)
+	req.AddCookie(&http.Cookie{Name: "aerial-theme", Value: "light"})
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Header().Get("Content-Type"), "text/html")
+	assert.Contains(t, rec.Header().Get("Content-Security-Policy"), "default-src 'none'")
+	assert.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+	assert.Equal(t, "no-referrer", rec.Header().Get("Referrer-Policy"))
+	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+
+	body := rec.Body.String()
+	assert.Contains(t, body, `data-theme="light"`)
+	assert.Contains(t, body, "Fresh &lt;Mockup&gt;")
+	assert.Contains(t, body, "just now")
+	assert.Contains(t, body, "&lt;1m left")
+	assert.Contains(t, body, "15m ago")
+	assert.Contains(t, body, "45m left")
+	assert.Contains(t, body, "5h ago")
+	assert.Contains(t, body, "6h 10m left")
+	assert.Contains(t, body, "2d ago")
+	assert.Contains(t, body, "2d 2h left")
+	assert.Contains(t, body, "expired")
+
+	// Empty state + theme cookie fallback + list error.
+	emptyStore := newFakeStore(t)
+	srvEmpty, err := NewServer(emptyStore, testConfig(), nil, nil)
+	require.NoError(t, err)
+	req = httptest.NewRequest(http.MethodGet, "/preview/", http.NoBody)
+	req.AddCookie(&http.Cookie{Name: "theme", Value: "dark"})
+	rec = httptest.NewRecorder()
+	srvEmpty.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `data-theme="dark"`)
+	assert.Contains(t, rec.Body.String(), "No active previews.")
+
+	emptyStore.listErr = errors.New("disk offline")
+	rec = httptest.NewRecorder()
+	srvEmpty.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/", http.NoBody))
+	assert.Equal(t, http.StatusInternalServerError, rec.Code)
+}
+
+func TestServer_ShellAndSandbox(t *testing.T) {
+	t.Parallel()
+
+	st := newFakeStore(t)
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	st.seed("demo", "My <Demo>", now, now.Add(2*time.Hour))
+
+	srv, err := NewServer(st, testConfig(), nil, nil)
+	require.NoError(t, err)
+	srv.now = func() time.Time { return now }
+
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/demo/", http.NoBody))
+	require.Equal(t, http.StatusOK, rec.Code)
+	csp := rec.Header().Get("Content-Security-Policy")
+	assert.Contains(t, csp, "default-src 'none'")
+	assert.Contains(t, csp, "script-src 'nonce-")
+	assert.Contains(t, csp, "frame-src 'self'")
+	body := rec.Body.String()
+	assert.Contains(t, body, `sandbox="allow-scripts allow-forms"`)
+	assert.NotContains(t, body, "allow-same-origin")
+	assert.Contains(t, body, `src="/preview/demo/app/"`)
+	assert.Contains(t, body, `data-pick-url="/preview/demo/pick"`)
+	assert.Contains(t, body, `data-events-url="/preview/demo/events"`)
+	assert.Contains(t, body, "My &lt;Demo&gt;")
+
+	// Not found shell.
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/missing/", http.NoBody))
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+
+	// Invalid cookie falls back to empty theme attribute.
+	req := httptest.NewRequest(http.MethodGet, "/preview/demo/", http.NoBody)
+	req.AddCookie(&http.Cookie{Name: "aerial-theme", Value: "neon"})
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.NotContains(t, rec.Body.String(), `<html lang="en" data-theme=`)
+}
+
+func TestServer_AppStaticAndSPAFallback(t *testing.T) {
+	t.Parallel()
+
+	st := newFakeStore(t)
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	st.seed("demo", "Demo", now, now.Add(time.Hour))
+
+	srv, err := NewServer(st, testConfig(), nil, nil)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name     string
+		path     string
+		wantCode int
+		wantBody string
+	}{
+		{name: "root index", path: "/preview/demo/app/", wantCode: http.StatusOK, wantBody: "<h1>hello mockup</h1>"},
+		{name: "existing js asset", path: "/preview/demo/app/assets/app.js", wantCode: http.StatusOK, wantBody: "console.log('ok')"},
+		{name: "spa fallback extensionless", path: "/preview/demo/app/settings/profile", wantCode: http.StatusOK, wantBody: "<h1>hello mockup</h1>"},
+		{name: "missing js asset 404", path: "/preview/demo/app/assets/missing.js", wantCode: http.StatusNotFound},
+		{name: "missing css asset 404", path: "/preview/demo/app/style.css", wantCode: http.StatusNotFound},
+		{name: "missing png asset 404", path: "/preview/demo/app/logo.png", wantCode: http.StatusNotFound},
+		{name: "missing preview 404", path: "/preview/missing/app/", wantCode: http.StatusNotFound},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, http.NoBody))
+			assert.Equal(t, tc.wantCode, rec.Code)
+			assert.Equal(t, sandboxCSP, rec.Header().Get("Content-Security-Policy"))
+			assert.Equal(t, "*", rec.Header().Get("Access-Control-Allow-Origin"))
+			assert.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+			assert.Equal(t, "no-referrer", rec.Header().Get("Referrer-Policy"))
+			assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+			if tc.wantBody != "" {
+				assert.Contains(t, rec.Body.String(), tc.wantBody)
+			}
+		})
+	}
+
+	// SPA fallback when index.html is missing returns 404.
+	noIdxStore := newFakeStore(t)
+	noIdxStore.siteDir = t.TempDir()
+	noIdxStore.seed("empty", "Empty", now, now.Add(time.Hour))
+	srvNoIdx, err := NewServer(noIdxStore, testConfig(), nil, nil)
+	require.NoError(t, err)
+	rec := httptest.NewRecorder()
+	srvNoIdx.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/empty/app/route", http.NoBody))
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+}
+
+func TestServer_Pick(t *testing.T) {
+	t.Parallel()
+
+	st := newFakeStore(t)
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	st.seed("demo", "Demo", now, now.Add(time.Hour))
+
+	srv, err := NewServer(st, testConfig(), nil, nil)
+	require.NoError(t, err)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/preview/demo/pick", strings.NewReader(`{"option_id":"opt-a","label":"Option A","note":"looks clean"}`))
+	srv.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"option_id":"opt-a"`)
+
+	tests := []struct {
+		name     string
+		slug     string
+		body     string
+		wantCode int
+	}{
+		{name: "invalid slug", slug: "BAD", body: `{"option_id":"a"}`, wantCode: http.StatusBadRequest},
+		{name: "unknown field", slug: "demo", body: `{"option_id":"a","extra":1}`, wantCode: http.StatusBadRequest},
+		{name: "trailing json", slug: "demo", body: `{"option_id":"a"}{}`, wantCode: http.StatusBadRequest},
+		{name: "empty option_id", slug: "demo", body: `{"option_id":"   "}`, wantCode: http.StatusBadRequest},
+		{name: "body too large", slug: "demo", body: `{"option_id":"a","note":"` + strings.Repeat("x", maxPickBodyBytes) + `"}`, wantCode: http.StatusRequestEntityTooLarge},
+		{name: "missing preview", slug: "missing", body: `{"option_id":"a"}`, wantCode: http.StatusNotFound},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			subRec := httptest.NewRecorder()
+			subReq := httptest.NewRequest(http.MethodPost, "/preview/"+tc.slug+"/pick", strings.NewReader(tc.body))
+			srv.ServeHTTP(subRec, subReq)
+			assert.Equal(t, tc.wantCode, subRec.Code)
+		})
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/preview/demo/pick", strings.NewReader("{bad"))
+	srv.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestServer_EventsStreamReloadAndKeepalive(t *testing.T) {
+	t.Parallel()
+
+	st := newFakeStore(t)
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	st.seed("demo", "Demo", now, now.Add(time.Hour))
+
+	broker := NewBroker()
+	srv, err := NewServer(st, testConfig(), broker, nil)
+	require.NoError(t, err)
+	srv.keepaliveInterval = 15 * time.Millisecond
+
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+
+	// Missing slug returns 404 before streaming.
+	client := ts.Client()
+	resp404, err := client.Get(ts.URL + "/preview/missing/events")
+	require.NoError(t, err)
+	_ = resp404.Body.Close()
+	assert.Equal(t, http.StatusNotFound, resp404.StatusCode)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/preview/demo/events", http.NoBody)
+	require.NoError(t, err)
+	resp, err := client.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, "text/event-stream", resp.Header.Get("Content-Type"))
+	assert.Equal(t, "no-cache", resp.Header.Get("Cache-Control"))
+	assert.Equal(t, "no", resp.Header.Get("X-Accel-Buffering"))
+
+	reader := bufio.NewReader(resp.Body)
+	line, err := reader.ReadString('\n')
+	require.NoError(t, err)
+	assert.Equal(t, ": keepalive\n", line)
+
+	broker.Publish("demo", "reload")
+	var gotReload bool
+	for range 10 {
+		l, rErr := reader.ReadString('\n')
+		require.NoError(t, rErr)
+		if l == "event: reload\n" {
+			gotReload = true
+			break
+		}
+	}
+	assert.True(t, gotReload)
+	cancel()
+}
+
+func TestServer_InternalAPI(t *testing.T) {
+	t.Parallel()
+
+	st := newFakeStore(t)
+	broker := NewBroker()
+	ch, unsub := broker.Subscribe("demo")
+	defer unsub()
+
+	srv, err := NewServer(st, testConfig(), broker, nil)
+	require.NoError(t, err)
+
+	// Empty list returns [].
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/previews", http.NoBody))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.JSONEq(t, `[]`, rec.Body.String())
+
+	// Publish succeeds, broadcasts reload, returns 201.
+	rec = httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/previews/demo?title=Demo+Title&ttl=2h", bytes.NewReader([]byte("tarbytes")))
+	srv.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusCreated, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"slug":"demo"`)
+	assert.Contains(t, rec.Body.String(), `"url":"/preview/demo/"`)
+	assert.Equal(t, "Demo Title", st.lastTitle)
+	assert.Equal(t, 2*time.Hour, st.lastTTL)
+	assert.Equal(t, "reload", <-ch)
+
+	// List returns published item.
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/previews", http.NoBody))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"slug":"demo"`)
+
+	// ListPicks empty returns [].
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/previews/demo/picks", http.NoBody))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.JSONEq(t, `[]`, rec.Body.String())
+
+	// Record and list pick.
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/preview/demo/pick", strings.NewReader(`{"option_id":"one"}`)))
+	require.Equal(t, http.StatusOK, rec.Code)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/previews/demo/picks", http.NoBody))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `"option_id":"one"`)
+
+	// Delete succeeds, second delete 404.
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/v1/previews/demo", http.NoBody))
+	assert.Equal(t, http.StatusNoContent, rec.Code)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/v1/previews/demo", http.NoBody))
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+
+	// List error.
+	st.listErr = errors.New("boom")
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/previews", http.NoBody))
+	assert.Equal(t, http.StatusInternalServerError, rec.Code)
+	st.listErr = nil
+
+	// Publish validation errors.
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/v1/previews/BAD", http.NoBody))
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/v1/previews/demo?ttl=notaduration", http.NoBody))
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/v1/previews/demo?ttl=-5m", http.NoBody))
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+
+	// Body exceeding MaxBundleBytes returns 413.
+	rec = httptest.NewRecorder()
+	oversized := bytes.Repeat([]byte("z"), int(testConfig().MaxBundleBytes)+1)
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/v1/previews/demo", bytes.NewReader(oversized)))
+	assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
+
+	// ListPicks error.
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/previews/missing/picks", http.NoBody))
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+}
+
+func TestServer_StoreErrorMapping(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		err      error
+		wantCode int
+	}{
+		{name: "invalid slug", err: model.ErrInvalidSlug, wantCode: http.StatusBadRequest},
+		{name: "invalid archive", err: model.ErrInvalidArchive, wantCode: http.StatusBadRequest},
+		{name: "not found", err: model.ErrNotFound, wantCode: http.StatusNotFound},
+		{name: "expired", err: model.ErrExpired, wantCode: http.StatusGone},
+		{name: "bundle too large", err: model.ErrBundleTooLarge, wantCode: http.StatusRequestEntityTooLarge},
+		{name: "pick too large", err: model.ErrPickTooLarge, wantCode: http.StatusRequestEntityTooLarge},
+		{name: "unexpected", err: errors.New("boom"), wantCode: http.StatusInternalServerError},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			st := newFakeStore(t)
+			st.publishErr = tc.err
+			srv, err := NewServer(st, testConfig(), nil, nil)
+			require.NoError(t, err)
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/v1/previews/demo", strings.NewReader("x")))
+			assert.Equal(t, tc.wantCode, rec.Code)
+		})
+	}
+}
