@@ -11,9 +11,12 @@ import (
 	"testing"
 
 	restate "github.com/restatedev/sdk-go"
+	"github.com/restatedev/sdk-go/x/mocks"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/store"
@@ -272,4 +275,157 @@ func TestRetryPRChunkDispatch(t *testing.T) {
 	require.True(t, ok)
 	require.Contains(t, dispatch.Prompt, "Instructions:\nnew pr inst\n")
 	require.True(t, rt.launched["dispatch:vanadis-c1-turn-1"])
+	require.Equal(t, []sentPRCheckRerun{{Repo: "example-owner/aerial", PRNumber: 77}}, rt.prCheckRerunsSent)
+}
+
+func TestRetryActionChunk_PRCheckRerunNotification(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		mode       string
+		repo       string
+		prNumber   int
+		wantReruns []sentPRCheckRerun
+	}{
+		{
+			name:       "pr chunk with owner-qualified repo notifies PRObject",
+			mode:       "pr",
+			repo:       "other-org/repo",
+			prNumber:   88,
+			wantReruns: []sentPRCheckRerun{{Repo: "other-org/repo", PRNumber: 88}},
+		},
+		{
+			name:       "pr chunk without attached PR skips PRObject notification",
+			mode:       "pr",
+			repo:       "aerial",
+			prNumber:   0,
+			wantReruns: nil,
+		},
+		{
+			name:       "action chunk skips PRObject notification",
+			mode:       "action",
+			repo:       "aerial",
+			prNumber:   77,
+			wantReruns: nil,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			st, pool := seededStore(t,
+				[]model.VanadisBuild{{ID: "b1", ThreadID: "th-1", Status: "failed"}},
+				[]model.VanadisChunk{
+					{ID: "c1", BuildID: "b1", ChunkIndex: 0, Mode: tc.mode, Repo: tc.repo, PRNumber: tc.prNumber, Status: "failed", Instructions: "run"},
+				})
+			defer pool.Close()
+			f := &retryDispatchFixture{accepted: map[string]eriwire.BrainDispatchRequest{}}
+			ts := httptest.NewServer(f)
+			defer ts.Close()
+			rt := &fakeObjectRuntime{key: "b1", journal: map[string]reconcileStepOutput{}}
+			bo := NewBuildObject("", nil, func(restate.ObjectContext) objectRuntime { return rt }).WithAuthority(st, executor.NewExecutor(t.TempDir(), executor.NewRestateEriClient(ts.URL, "", "aerial", ts.Client(), nil), nil, "", "example-owner", nil))
+			_, err := bo.RetryActionChunk(nil, store.RetryActionChunkRequest{
+				BuildID:            "b1",
+				ChunkID:            "c1",
+				ExpectedDispatchID: "vanadis-c1-turn-0",
+				Reason:             "retry",
+			})
+			require.NoError(t, err)
+			require.Equal(t, tc.wantReruns, rt.prCheckRerunsSent)
+		})
+	}
+}
+
+func TestRetryActionChunk_FailingGetBuildRetriesBeforeReset(t *testing.T) {
+	t.Parallel()
+	st, pool := seededStore(t,
+		[]model.VanadisBuild{{ID: "b1", ThreadID: "th-1", Status: "failed"}},
+		[]model.VanadisChunk{
+			{ID: "c1", BuildID: "b1", ChunkIndex: 0, Mode: "pr", Repo: "aerial", PRNumber: 77, Status: "failed", Instructions: "run"},
+		})
+	defer pool.Close()
+	authority := &faultStore{
+		VanadisStore: st,
+		errs:         map[string]error{"GetBuild": errors.New("transient read failure")},
+	}
+	f := &retryDispatchFixture{accepted: map[string]eriwire.BrainDispatchRequest{}}
+	ts := httptest.NewServer(f)
+	defer ts.Close()
+	rt := &fakeObjectRuntime{key: "b1", journal: map[string]reconcileStepOutput{}}
+	bo := NewBuildObject("", nil, func(restate.ObjectContext) objectRuntime { return rt }).
+		WithAuthority(authority, executor.NewExecutor(t.TempDir(), executor.NewRestateEriClient(ts.URL, "", "aerial", ts.Client(), nil), nil, "", "example-owner", nil))
+	req := store.RetryActionChunkRequest{
+		BuildID:            "b1",
+		ChunkID:            "c1",
+		ExpectedDispatchID: "vanadis-c1-turn-0",
+		Reason:             "retry",
+	}
+
+	_, err := bo.RetryActionChunk(nil, req)
+	require.ErrorContains(t, err, "transient read failure")
+	require.False(t, restate.IsTerminalError(err))
+	require.Empty(t, rt.prCheckRerunsSent)
+	require.Empty(t, callArgs(authority.snapshotCalls(), "RetryActionChunk"))
+	_, chunks := loadBuild(t, st, "b1")
+	require.Equal(t, "failed", chunks[0].Status)
+	require.Equal(t, 77, chunks[0].PRNumber)
+
+	delete(authority.errs, "GetBuild")
+	got, err := bo.RetryActionChunk(nil, req)
+	require.NoError(t, err)
+	require.Equal(t, store.RetryActionChunkResult{BuildID: "b1", ChunkID: "c1", DispatchID: "vanadis-c1-turn-1", Accepted: true}, got)
+	require.Equal(t, []sentPRCheckRerun{{Repo: "example-owner/aerial", PRNumber: 77}}, rt.prCheckRerunsSent)
+}
+
+func TestRetryActionChunk_CommittedResetReplayNotifiesPR(t *testing.T) {
+	t.Parallel()
+	st, pool := seededStore(t,
+		[]model.VanadisBuild{{ID: "b1", ThreadID: "th-1", Status: "failed"}},
+		[]model.VanadisChunk{
+			{ID: "c1", BuildID: "b1", ChunkIndex: 0, Mode: "pr", Repo: "aerial", PRNumber: 77, Status: "failed", Instructions: "run"},
+		})
+	defer pool.Close()
+	f := &retryDispatchFixture{accepted: map[string]eriwire.BrainDispatchRequest{}}
+	ts := httptest.NewServer(f)
+	defer ts.Close()
+	rt := &fakeObjectRuntime{
+		key:      "b1",
+		journal:  map[string]reconcileStepOutput{},
+		lostAcks: map[string]error{"retry-action-reset": errors.New("journal acknowledgement lost")},
+	}
+	bo := NewBuildObject("", nil, func(restate.ObjectContext) objectRuntime { return rt }).
+		WithAuthority(st, executor.NewExecutor(t.TempDir(), executor.NewRestateEriClient(ts.URL, "", "aerial", ts.Client(), nil), nil, "", "example-owner", nil))
+	req := store.RetryActionChunkRequest{
+		BuildID:            "b1",
+		ChunkID:            "c1",
+		ExpectedDispatchID: "vanadis-c1-turn-0",
+		Reason:             "retry",
+	}
+
+	_, err := bo.RetryActionChunk(nil, req)
+	require.ErrorContains(t, err, "journal acknowledgement lost")
+	require.False(t, restate.IsTerminalError(err))
+	require.Empty(t, rt.prCheckRerunsSent)
+	_, chunks := loadBuild(t, st, "b1")
+	require.Equal(t, "pending", chunks[0].Status)
+	require.Equal(t, 0, chunks[0].PRNumber)
+
+	got, err := bo.RetryActionChunk(nil, req)
+	require.NoError(t, err)
+	require.Equal(t, store.RetryActionChunkResult{BuildID: "b1", ChunkID: "c1", DispatchID: "vanadis-c1-turn-1", Accepted: true}, got)
+	require.Equal(t, []sentPRCheckRerun{{Repo: "example-owner/aerial", PRNumber: 77}}, rt.prCheckRerunsSent)
+}
+
+func TestRestateObjectRuntime_SendPRCheckRerun(t *testing.T) {
+	t.Parallel()
+	mc := mocks.NewMockContext(t)
+	mClient := mocks.NewMockClient(t)
+	var gotPayload any
+	mc.EXPECT().Object(prwire.PRObjectServiceName, "example-owner/aerial#77", prwire.PRHandlerCheckRerunRequested).Return(mClient).Once()
+	mClient.EXPECT().Send(mock.Anything).RunAndReturn(func(input any, _ ...restate.SendOption) restate.Invocation {
+		gotPayload = input
+		return mocks.NewMockInvocation(t)
+	}).Once()
+	rt := restateObjectRuntime{ctx: restate.WithMockContext(mc)}
+	rt.SendPRCheckRerun("example-owner/aerial", 77)
+	require.Equal(t, prwire.PREvent{Repo: "example-owner/aerial", PRNumber: 77}, gotPayload)
 }

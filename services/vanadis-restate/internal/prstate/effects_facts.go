@@ -24,6 +24,7 @@ package prstate
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -129,6 +130,9 @@ func FactEffectKey(st *PRState, f prwire.PRLifecycleEvent) EffectKey {
 	job := f.JobName
 	if strings.TrimSpace(job) == "" && strings.EqualFold(strings.TrimSpace(f.Event), "check_updated") {
 		job = strings.ToLower(strings.TrimSpace(f.CheckState))
+	}
+	if st != nil && st.CheckFailureRetries > 0 && strings.TrimSpace(job) == "" && strings.EqualFold(strings.TrimSpace(f.Event), "ci_failed") {
+		job = fmt.Sprintf("retry-%d", st.CheckFailureRetries)
 	}
 	return st.EffectKeyFor(FactEffectKind(f.Event), head, job, f.CheckName)
 }

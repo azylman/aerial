@@ -591,6 +591,17 @@ func (s *faultStore) after(method string, err error) error {
 	return err
 }
 
+func (s *faultStore) GetBuild(ctx context.Context, buildID string) (*model.VanadisBuild, []model.VanadisChunk, error) {
+	if err := s.before("GetBuild", buildID); err != nil {
+		return nil, nil, err
+	}
+	b, chunks, err := s.VanadisStore.GetBuild(ctx, buildID)
+	if err = s.after("GetBuild", err); err != nil {
+		return nil, nil, err
+	}
+	return b, chunks, nil
+}
+
 func (s *faultStore) RetryActionChunk(ctx context.Context, req store.RetryActionChunkRequest) (*store.RetryActionChunkResult, error) {
 	if err := s.before("RetryActionChunk", req.BuildID, req.ChunkID); err != nil {
 		return nil, err

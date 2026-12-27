@@ -1140,3 +1140,112 @@ func TestPRObjectService_CheckHeadRecoveryEmitsSynchronizedFact(t *testing.T) {
 		}
 	})
 }
+
+func TestHandleCheckRerunRequested_CheckFailureRetries(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name        string
+		terminal    TerminalState
+		evHeadSHA   string
+		wantSet     bool
+		wantRetries uint64
+	}{
+		{
+			name:        "open pr with empty head increments retries",
+			evHeadSHA:   "",
+			wantSet:     true,
+			wantRetries: 1,
+		},
+		{
+			name:        "open pr with matching head increments retries",
+			evHeadSHA:   "h1",
+			wantSet:     true,
+			wantRetries: 1,
+		},
+		{
+			name:        "stale head drops without incrementing retries",
+			evHeadSHA:   "h-stale",
+			wantSet:     false,
+			wantRetries: 0,
+		},
+		{
+			name:        "merged pr absorbs without incrementing retries",
+			terminal:    TerminalMerged,
+			evHeadSHA:   "",
+			wantSet:     false,
+			wantRetries: 0,
+		},
+		{
+			name:        "closed pr absorbs without incrementing retries",
+			terminal:    TerminalClosed,
+			evHeadSHA:   "",
+			wantSet:     false,
+			wantRetries: 0,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			st := effectPR()
+			st.GateGeneration = 2
+			st.Terminal = tc.terminal
+			conflictKey := st.EffectKeyFor("pr_fact_conflict", "h1", "", "")
+			ciFailKey := st.EffectKeyFor("pr_fact_ci_failed", "h1", "", "lint")
+			st.MarkEffectDispatched(conflictKey)
+			st.MarkEffectDispatched(ciFailKey)
+
+			mc, rec := prKV(t, st, false, false)
+			svc := NewPRObjectService()
+			err := svc.HandleCheckRerunRequested(restate.WithMockContext(mc), PREvent{
+				Repo:     "azylman/aerial",
+				PRNumber: 101,
+				HeadSHA:  tc.evHeadSHA,
+			})
+			require.NoError(t, err)
+			require.Equal(t, tc.wantSet, rec.setCalled)
+			if !tc.wantSet {
+				return
+			}
+			require.Equal(t, tc.wantRetries, rec.saved.CheckFailureRetries)
+			require.Equal(t, uint64(2), rec.saved.GateGeneration)
+			require.True(t, rec.saved.WasEffectDispatched(conflictKey))
+			require.True(t, rec.saved.WasEffectDispatched(ciFailKey))
+		})
+	}
+}
+
+func TestHandleCheckRerunRequested_ReemitsSameSHACIFailed(t *testing.T) {
+	t.Parallel()
+	pub := &fakeFactPublisher{}
+	svc := NewPRObjectService().WithFactPublisher(pub)
+	ciFact := prwire.PRLifecycleEvent{Event: "ci_failed", Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", CheckName: "lint"}
+	failEv := PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", CheckName: "lint", Facts: []prwire.PRLifecycleEvent{ciFact}}
+
+	st := effectPR()
+	mc1, rec1 := prKV(t, st, false, false)
+	stubRun(mc1, false)
+	require.NoError(t, svc.HandleCheckFailed(restate.WithMockContext(mc1), failEv))
+	require.Len(t, pub.Calls(), 1)
+	firstMsgID := pub.Calls()[0].msgID
+
+	// Duplicate failure on same SHA before rerun is deduped.
+	mcDup, recDup := prKV(t, rec1.saved, false, false)
+	stubRun(mcDup, false)
+	require.NoError(t, svc.HandleCheckFailed(restate.WithMockContext(mcDup), failEv))
+	require.True(t, recDup.setCalled)
+	require.Len(t, pub.Calls(), 1)
+
+	// Manual retry notifies PRObject via HandleCheckRerunRequested.
+	mcRerun, recRerun := prKV(t, rec1.saved, false, false)
+	require.NoError(t, svc.HandleCheckRerunRequested(restate.WithMockContext(mcRerun), PREvent{Repo: "azylman/aerial", PRNumber: 101}))
+	require.True(t, recRerun.setCalled)
+	require.Equal(t, uint64(1), recRerun.saved.CheckFailureRetries)
+
+	// Subsequent same-SHA failure publishes under a fresh Nats-Msg-Id.
+	mc2, rec2 := prKV(t, recRerun.saved, false, false)
+	stubRun(mc2, false)
+	require.NoError(t, svc.HandleCheckFailed(restate.WithMockContext(mc2), failEv))
+	require.Len(t, pub.Calls(), 2)
+	require.NotEqual(t, firstMsgID, pub.Calls()[1].msgID)
+	require.Equal(t, uint64(0), rec2.saved.GateGeneration)
+}

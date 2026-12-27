@@ -214,6 +214,7 @@ type objectRuntime interface {
 	ClearState()
 	ScheduleReconcile()
 	SendCrossBuildDeploySuccess(service, buildID, chunkID string)
+	SendPRCheckRerun(repo string, prNumber int)
 	RunReconcileStep(name string, fn func(ctx context.Context) (reconcileStepOutput, error)) (reconcileStepOutput, error)
 }
 
@@ -274,6 +275,14 @@ func (r restateObjectRuntime) ScheduleReconcile() {
 // SendCrossBuildDeploySuccess sends a one-way Mutate(chunk_deploy_success) to another build's Build object.
 func (r restateObjectRuntime) SendCrossBuildDeploySuccess(service, buildID, chunkID string) {
 	_ = restate.ObjectSend(r.ctx, service, buildID, "Mutate").Send(BuildMutationRequest{Action: mutationChunkDeploySuccess, ChunkID: chunkID})
+}
+
+// SendPRCheckRerun sends a one-way HandleCheckRerunRequested to PRObject so
+// subsequent same-SHA ci_failed facts rotate their effect key after a manual
+// PR chunk retry.
+func (r restateObjectRuntime) SendPRCheckRerun(repo string, prNumber int) {
+	_ = restate.ObjectSend(r.ctx, prwire.PRObjectServiceName, prwire.PRObjectKey(repo, prNumber), prwire.PRHandlerCheckRerunRequested).
+		Send(prwire.PREvent{Repo: repo, PRNumber: prNumber})
 }
 
 // BuildObject implements the Restate-authoritative Virtual Object for multi-chunk builds.
