@@ -1,0 +1,131 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CopyButton } from './CopyButton';
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  cleanup();
+});
+
+describe('CopyButton', () => {
+  it('renders icon-only by default, copies text, shows copied state, and resets', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const onCopy = vi.fn();
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+      writable: true,
+    });
+
+    render(<CopyButton value="npm test" resetDelay={1500} onCopy={onCopy} className="copy-el" />);
+    const button = screen.getByRole('button', { name: 'Copy to clipboard' });
+    expect(button.getAttribute('data-variant')).toBe('ghost');
+    expect(button.getAttribute('data-size')).toBe('md');
+    expect(button.className).toContain('copy-el');
+
+    await act(async () => {
+      fireEvent.click(button);
+      await Promise.resolve();
+    });
+
+    expect(writeText).toHaveBeenCalledWith('npm test');
+    expect(onCopy).toHaveBeenCalledWith(true);
+    expect(button.getAttribute('aria-label')).toBe('Copied');
+    expect(button.getAttribute('data-copied')).toBe('true');
+
+    act(() => {
+      vi.advanceTimersByTime(1500);
+    });
+    expect(button.getAttribute('aria-label')).toBe('Copy to clipboard');
+    expect(button.getAttribute('data-copied')).toBeNull();
+  });
+
+  it('renders labeled button variant and shows copiedLabel / failedLabel', async () => {
+    const writeText = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('denied'));
+    const onCopy = vi.fn();
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+      writable: true,
+    });
+
+    render(
+      <CopyButton
+        value="kubectl get pods"
+        variant="secondary"
+        size="sm"
+        label="Copy command"
+        copiedLabel="Done!"
+        failedLabel="Oops"
+        resetDelay={1000}
+        onCopy={onCopy}
+      />,
+    );
+
+    const button = screen.getByRole('button', { name: 'Copy command' });
+    expect(button.getAttribute('data-variant')).toBe('secondary');
+    expect(button.getAttribute('data-size')).toBe('sm');
+
+    await act(async () => {
+      fireEvent.click(button);
+      await Promise.resolve();
+    });
+    expect(button.textContent).toBe('Done!');
+    expect(onCopy).toHaveBeenLastCalledWith(true);
+
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(button.textContent).toBe('Copy command');
+
+    await act(async () => {
+      fireEvent.click(button);
+      await Promise.resolve();
+    });
+    expect(button.textContent).toBe('Oops');
+    expect(button.getAttribute('data-failed')).toBe('true');
+    expect(onCopy).toHaveBeenLastCalledWith(false);
+  });
+
+  it('shows failed state for icon-only button and respects defaultPrevented', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error('blocked'));
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+      writable: true,
+    });
+
+    const { rerender } = render(
+      <CopyButton
+        value="secret"
+        aria-label="Copy token"
+        onClick={(event) => {
+          event.preventDefault();
+        }}
+      />,
+    );
+
+    const button = screen.getByRole('button', { name: 'Copy token' });
+    await act(async () => {
+      fireEvent.click(button);
+      await Promise.resolve();
+    });
+    expect(writeText).not.toHaveBeenCalled();
+
+    rerender(<CopyButton value="secret" aria-label="Copy token" />);
+    await act(async () => {
+      fireEvent.click(button);
+      await Promise.resolve();
+    });
+    expect(writeText).toHaveBeenCalledWith('secret');
+    expect(button.getAttribute('aria-label')).toBe('Copy failed');
+    expect(button.getAttribute('data-failed')).toBe('true');
+  });
+});
