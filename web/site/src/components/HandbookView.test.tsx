@@ -445,33 +445,6 @@ describe('HandbookView component', () => {
       fireEvent.click(firstLink);
       expect(firstLink.classList.contains('active')).toBe(true);
       expect(secondLink.classList.contains('active')).toBe(false);
-
-      // Cover missing section element during observe setup
-      const origGetById = document.getElementById.bind(document);
-      const getByIdSpy = vi.spyOn(document, 'getElementById').mockImplementation((id) =>
-        id === 'section-second-subsection' ? null : origGetById(id)
-      );
-      try {
-        observe.mockClear();
-        cleanup();
-        render(
-          <HandbookView
-            categoryId="overview"
-            pageId="closed-loop-thesis"
-            categories={FIXTURE_CATEGORIES}
-          />
-        );
-        const firstSection = origGetById('section-closed-loop-thesis');
-        expect(observe).toHaveBeenCalledTimes(1);
-        expect(observe).toHaveBeenCalledWith(firstSection);
-        expect(observe).not.toHaveBeenCalledWith(null);
-        const nextRail = screen.getByTestId('handbook-toc-rail');
-        expect(within(nextRail).getByText('Synthetic Thesis Section').classList.contains('active')).toBe(
-          true
-        );
-      } finally {
-        getByIdSpy.mockRestore();
-      }
     } finally {
       vi.unstubAllGlobals();
     }

@@ -219,8 +219,7 @@ export function HandbookView({
       { rootMargin: '-80px 0px -65% 0px', threshold: 0 }
     );
     for (const sec of displayPage.sections) {
-      const el = document.getElementById(`section-${sec.id}`);
-      if (el) observer.observe(el);
+      observer.observe(document.getElementById(`section-${sec.id}`)!);
     }
     return () => observer.disconnect();
   }, [displayCategory.id, displayPage.id, sectionIdsKey, showToc]);
