@@ -817,7 +817,7 @@ export function App({
             <Card
               variant="glass"
               size="sm"
-              className="gap-2.5 rounded-[10px] border-[0.5px] border-[rgb(var(--ae-accent-rgb)/0.34)] bg-[linear-gradient(180deg,rgb(var(--ae-accent-rgb)/0.14)_0%,rgb(var(--ae-accent-rgb)/0.05)_100%),var(--ae-glass-card)] p-3"
+              className="gap-2.5 rounded-[10px] border-[0.5px] border-[rgb(var(--ae-accent-rgb)/0.34)] [background:linear-gradient(180deg,rgb(var(--ae-accent-rgb)/0.14)_0%,rgb(var(--ae-accent-rgb)/0.05)_100%),var(--ae-glass-card)] p-3"
             >
               <ol className="m-0 flex list-none items-center gap-2.5 p-0" aria-label="Setup steps">
                 <li
@@ -872,7 +872,7 @@ export function App({
                   >
                     <button
                       type="button"
-                      className="flex min-w-0 cursor-pointer flex-col gap-2.5 rounded-[10px] border-[0.5px] border-[rgb(var(--ae-accent-rgb)/0.34)] bg-[linear-gradient(180deg,rgb(var(--ae-accent-rgb)/0.14)_0%,rgb(var(--ae-accent-rgb)/0.05)_100%),var(--ae-glass-card)] p-2.5 text-left text-ink shadow-[var(--ae-glass-highlight)] transition-[background-color,border-color,transform,opacity] duration-130 ease-out hover:not-disabled:border-accent hover:not-disabled:bg-[linear-gradient(180deg,rgb(var(--ae-accent-rgb)/0.2)_0%,rgb(var(--ae-accent-rgb)/0.08)_100%),rgb(var(--ae-surface-elevated-rgb)/0.72)] active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none motion-reduce:active:scale-100"
+                      className="flex min-w-0 cursor-pointer flex-col gap-2.5 rounded-[10px] border-[0.5px] border-[rgb(var(--ae-accent-rgb)/0.34)] [background:linear-gradient(180deg,rgb(var(--ae-accent-rgb)/0.14)_0%,rgb(var(--ae-accent-rgb)/0.05)_100%),var(--ae-glass-card)] p-2.5 text-left text-ink shadow-[var(--ae-glass-highlight)] transition-[background-color,border-color,transform,opacity] duration-130 ease-out hover:not-disabled:border-accent hover:not-disabled:[background:linear-gradient(180deg,rgb(var(--ae-accent-rgb)/0.2)_0%,rgb(var(--ae-accent-rgb)/0.08)_100%),rgb(var(--ae-surface-elevated-rgb)/0.72)] motion-safe:active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
                       disabled={isBusy}
                       onClick={() => void openLink('open console', () => bridge.openConsole(), true)}
                     >
@@ -900,7 +900,7 @@ export function App({
                     {hasDiscordLink ? (
                       <button
                         type="button"
-                        className="flex min-w-0 cursor-pointer flex-col gap-2.5 rounded-[10px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-2.5 text-left text-ink shadow-[var(--ae-glass-highlight)] transition-[background-color,border-color,transform,opacity] duration-130 ease-out hover:not-disabled:border-accent hover:not-disabled:bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)] active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none motion-reduce:active:scale-100"
+                        className="flex min-w-0 cursor-pointer flex-col gap-2.5 rounded-[10px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-2.5 text-left text-ink shadow-[var(--ae-glass-highlight)] transition-[background-color,border-color,transform,opacity] duration-130 ease-out hover:not-disabled:border-accent hover:not-disabled:bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)] motion-safe:active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
                         disabled={isBusy}
                         onClick={() =>
                           void openLink('open Discord', () => bridge.openDiscord(), true)
@@ -938,7 +938,7 @@ export function App({
                   >
                     <button
                       type="button"
-                      className="flex w-full min-w-0 cursor-pointer items-center justify-between gap-2.5 border-0 bg-transparent px-2.5 py-2 text-left text-[13px] font-medium text-ink transition-[background-color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)] active:not-disabled:scale-[0.99] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none motion-reduce:active:scale-100"
+                      className="flex w-full min-w-0 cursor-pointer items-center justify-between gap-2.5 border-0 bg-transparent px-2.5 py-2 text-left text-[13px] font-medium text-ink transition-[background-color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)] motion-safe:active:not-disabled:scale-[0.99] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
                       disabled={isBusy}
                       onClick={() =>
                         void openLink('manage connections', () => bridge.openConnections(), true)
@@ -965,7 +965,7 @@ export function App({
                 <Card
                   variant="glass"
                   size="sm"
-                  className="gap-2.5 rounded-[10px] border-[0.5px] border-[rgb(var(--ae-accent-rgb)/0.34)] bg-[linear-gradient(180deg,rgb(var(--ae-accent-rgb)/0.14)_0%,rgb(var(--ae-accent-rgb)/0.05)_100%),var(--ae-glass-card)] p-3"
+                  className="gap-2.5 rounded-[10px] border-[0.5px] border-[rgb(var(--ae-accent-rgb)/0.34)] [background:linear-gradient(180deg,rgb(var(--ae-accent-rgb)/0.14)_0%,rgb(var(--ae-accent-rgb)/0.05)_100%),var(--ae-glass-card)] p-3"
                 >
                   <ol className="m-0 flex list-none items-center gap-2.5 p-0" aria-label="Setup steps">
                     <li
@@ -1021,7 +1021,7 @@ export function App({
                       key="confirm-stop"
                       variant="danger"
                       size="sm"
-                      className="h-auto rounded-md border-0 px-2.5 py-1.5 text-xs font-semibold transition-[background-color,color,transform,opacity] duration-120 ease-out active:not-disabled:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100"
+                      className="h-auto rounded-md border-0 px-2.5 py-1.5 text-xs font-semibold transition-[background-color,color,transform,opacity] duration-120 ease-out motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
                       onClick={() => void runAction('stop', () => bridge.stop())}
                     >
                       Confirm Stop
@@ -1031,7 +1031,7 @@ export function App({
                       variant="ghost"
                       size="sm"
                       autoFocus
-                      className="h-auto rounded-md border-0 px-2.5 py-1.5 text-xs font-medium text-ink transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[var(--ae-segmented-active-bg)] hover:not-disabled:shadow-[var(--ae-segmented-active-shadow)] active:not-disabled:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100"
+                      className="h-auto rounded-md border-0 px-2.5 py-1.5 text-xs font-medium text-ink transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[var(--ae-segmented-active-bg)] hover:not-disabled:shadow-[var(--ae-segmented-active-shadow)] motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
                       onClick={() => setConfirmingStop(false)}
                     >
                       Cancel
@@ -1043,7 +1043,7 @@ export function App({
                       key="restart"
                       variant="ghost"
                       size="sm"
-                      className="h-auto rounded-md border-0 px-2.5 py-1.5 text-xs font-medium text-ink transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[var(--ae-segmented-active-bg)] hover:not-disabled:shadow-[var(--ae-segmented-active-shadow)] active:not-disabled:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100"
+                      className="h-auto rounded-md border-0 px-2.5 py-1.5 text-xs font-medium text-ink transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[var(--ae-segmented-active-bg)] hover:not-disabled:shadow-[var(--ae-segmented-active-shadow)] motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
                       disabled={isBusy}
                       onClick={() => void runAction('restart', () => bridge.restart())}
                     >
@@ -1053,7 +1053,7 @@ export function App({
                       key="stop"
                       variant="ghost"
                       size="sm"
-                      className="h-auto rounded-md border-0 px-2.5 py-1.5 text-xs font-medium text-danger transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[rgb(var(--ae-danger-rgb)/0.16)] hover:not-disabled:text-danger active:not-disabled:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100"
+                      className="h-auto rounded-md border-0 px-2.5 py-1.5 text-xs font-medium text-danger transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[rgb(var(--ae-danger-rgb)/0.16)] hover:not-disabled:text-danger motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
                       disabled={isBusy}
                       onClick={() => setConfirmingStop(true)}
                     >
@@ -1083,7 +1083,7 @@ export function App({
       >
         <button
           type="button"
-          className="group flex w-full cursor-pointer items-center justify-between rounded-md border-0 bg-transparent px-2 py-1.5 text-left text-[13px] font-medium text-ink transition-[background-color,color,transform] duration-120 ease-out hover:not-disabled:bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)] active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100"
+          className="group flex w-full cursor-pointer items-center justify-between rounded-md border-0 bg-transparent px-2 py-1.5 text-left text-[13px] font-medium text-ink transition-[background-color,color,transform] duration-120 ease-out hover:not-disabled:bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)] motion-safe:active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
           onClick={() => void openLink('open settings', () => bridge.showSettings(), true)}
         >
           <span className="inline-flex min-w-0 items-center gap-2">
@@ -1101,7 +1101,7 @@ export function App({
         </button>
         <button
           type="button"
-          className="group flex w-full cursor-pointer items-center justify-between rounded-md border-0 bg-transparent px-2 py-1.5 text-left text-[13px] font-medium text-ink transition-[background-color,color,transform] duration-120 ease-out hover:not-disabled:bg-[rgb(var(--ae-danger-rgb)/0.14)] hover:not-disabled:text-danger active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100"
+          className="group flex w-full cursor-pointer items-center justify-between rounded-md border-0 bg-transparent px-2 py-1.5 text-left text-[13px] font-medium text-ink transition-[background-color,color,transform] duration-120 ease-out hover:not-disabled:bg-[rgb(var(--ae-danger-rgb)/0.14)] hover:not-disabled:text-danger motion-safe:active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
           onClick={() => void openLink('quit Aerial', () => bridge.quit())}
         >
           <span className="inline-flex min-w-0 items-center gap-2">

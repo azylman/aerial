@@ -333,7 +333,7 @@ export function ResourceSettingsSection({
                       disabled={disabled}
                       onClick={() => handleSelectTier(tier)}
                       className={cn(
-                        'h-auto rounded-[5px] border-0 px-2 py-1 text-[11px] leading-[1.2] transition-[background-color,color,box-shadow,opacity,transform] duration-120 ease-out active:not-disabled:scale-[0.97] disabled:opacity-42 motion-reduce:transition-none motion-reduce:active:scale-100',
+                        'h-auto rounded-[5px] border-0 px-2 py-1 text-[11px] leading-[1.2] transition-[background-color,color,box-shadow,opacity,transform] duration-120 ease-out motion-safe:active:not-disabled:scale-[0.97] disabled:opacity-42 motion-reduce:transition-none',
                         pressed
                           ? 'bg-[var(--ae-segmented-active-bg)] font-semibold text-ink shadow-[var(--ae-segmented-active-shadow)] hover:bg-[var(--ae-segmented-active-bg)]'
                           : 'font-medium text-ink-muted hover:bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)] hover:text-ink',

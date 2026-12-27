@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Banner, Button, cn } from '@aerial/ui';
+import { Button, Card, cn } from '@aerial/ui';
 import { useDesktopStore } from '../store/desktopStore';
 
 const STARTUP_STEPS = ['Download', 'Prepare', 'Start'] as const;
@@ -157,102 +157,100 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
   const labelText = progress.message ?? 'Preparing Aerial...';
 
   return (
-    <Banner
-      tone="info"
+    <Card
+      variant="glass"
       size="sm"
       role="region"
       aria-label="Aerial setup progress"
-      className="rounded-[10px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-3 shadow-[var(--ae-glass-highlight)]"
+      className="w-full gap-2.5 rounded-[10px] border-[0.5px] p-3 text-left"
     >
-      <div className="flex w-full min-w-0 flex-col gap-2.5 text-left">
-        {stepIndex !== null ? (
-          <ol className="m-0 grid list-none grid-cols-3 gap-1.5 p-0" aria-label="Startup steps">
-            {STARTUP_STEPS.map((label, idx) => {
-              const state = idx < stepIndex ? 'done' : idx === stepIndex ? 'active' : 'pending';
-              return (
-                <li
-                  key={label}
-                  className={cn(
-                    'inline-flex min-w-0 items-center gap-1.5 text-[11px] font-medium',
-                    state === 'active'
-                      ? 'font-semibold text-ink'
-                      : state === 'done'
-                        ? 'text-ink'
-                        : 'text-ink-muted',
-                  )}
-                  data-step-state={state}
-                  aria-current={state === 'active' ? 'step' : undefined}
-                >
-                  <span
-                    className={cn(
-                      'inline-flex size-4 shrink-0 items-center justify-center rounded-full border',
-                      state === 'active'
-                        ? 'border-accent bg-[rgb(var(--ae-accent-rgb)/0.16)] text-accent'
-                        : state === 'done'
-                          ? 'border-ok bg-ok text-canvas'
-                          : 'border-border bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)] text-ink-muted',
-                    )}
-                    aria-hidden="true"
-                  >
-                    {state === 'done' ? CHECK_ICON : <span className="size-[5px] rounded-full bg-current" />}
-                  </span>
-                  <span className="min-w-0 truncate">{label}</span>
-                </li>
-              );
-            })}
-          </ol>
-        ) : null}
-
-        <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="min-w-0 truncate">{labelText}</span>
-          <span className="inline-flex shrink-0 items-center gap-2">
-            {isDeterminate ? <span className="font-semibold tabular-nums">{pct}%</span> : null}
-            {typeof progress.started_at === 'number' && progress.started_at > 0 ? (
-              <ElapsedTimer startedAt={progress.started_at} visible={documentVisible} />
-            ) : null}
-            {onCancel ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-6 px-2"
-                disabled={cancelling === true}
-                onClick={onCancel}
+      {stepIndex !== null ? (
+        <ol className="m-0 grid list-none grid-cols-3 gap-1.5 p-0" aria-label="Startup steps">
+          {STARTUP_STEPS.map((label, idx) => {
+            const state = idx < stepIndex ? 'done' : idx === stepIndex ? 'active' : 'pending';
+            return (
+              <li
+                key={label}
+                className={cn(
+                  'inline-flex min-w-0 items-center gap-1.5 text-[11px] font-medium',
+                  state === 'active'
+                    ? 'font-semibold text-ink'
+                    : state === 'done'
+                      ? 'text-ink'
+                      : 'text-ink-muted',
+                )}
+                data-step-state={state}
+                aria-current={state === 'active' ? 'step' : undefined}
               >
-                {cancelling === true ? 'Cancelling...' : 'Cancel'}
-              </Button>
-            ) : null}
-          </span>
-        </div>
+                <span
+                  className={cn(
+                    'inline-flex size-4 shrink-0 items-center justify-center rounded-full border',
+                    state === 'active'
+                      ? 'border-accent bg-[rgb(var(--ae-accent-rgb)/0.16)] text-accent'
+                      : state === 'done'
+                        ? 'border-ok bg-ok text-canvas'
+                        : 'border-border bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)] text-ink-muted',
+                  )}
+                  aria-hidden="true"
+                >
+                  {state === 'done' ? CHECK_ICON : <span className="size-[5px] rounded-full bg-current" />}
+                </span>
+                <span className="min-w-0 truncate">{label}</span>
+              </li>
+            );
+          })}
+        </ol>
+      ) : null}
 
-        <div
-          className="relative h-1.5 w-full overflow-hidden rounded-full bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)]"
-          role="progressbar"
-          aria-label={labelText}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={isDeterminate ? pct : undefined}
-          aria-valuetext={isDeterminate ? `${pct}%` : labelText}
-        >
-          {isDeterminate ? (
-            <div
-              className="h-full bg-accent transition-[width] duration-150 motion-reduce:transition-none"
-              style={{ width: `${pct}%` }}
-            />
-          ) : (
-            <div
-              className="h-full w-2/5 origin-left rounded-full bg-accent animate-[ae-indeterminate-slide_1.35s_cubic-bezier(0.4,0,0.2,1)_infinite] will-change-transform data-[paused=true]:[animation-play-state:paused] motion-reduce:w-full motion-reduce:animate-none motion-reduce:opacity-55"
-              data-paused={documentVisible ? 'false' : 'true'}
-            />
-          )}
-        </div>
-
-        {metaText ? <div className="min-w-0 truncate text-[11px] text-ink-muted tabular-nums">{metaText}</div> : null}
-        {detailText ? (
-          <div className="min-w-0 truncate text-[11px] text-ink-muted" title={detailText}>
-            {detailText}
-          </div>
-        ) : null}
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="min-w-0 truncate">{labelText}</span>
+        <span className="inline-flex shrink-0 items-center gap-2">
+          {isDeterminate ? <span className="font-semibold tabular-nums">{pct}%</span> : null}
+          {typeof progress.started_at === 'number' && progress.started_at > 0 ? (
+            <ElapsedTimer startedAt={progress.started_at} visible={documentVisible} />
+          ) : null}
+          {onCancel ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 px-2"
+              disabled={cancelling === true}
+              onClick={onCancel}
+            >
+              {cancelling === true ? 'Cancelling...' : 'Cancel'}
+            </Button>
+          ) : null}
+        </span>
       </div>
-    </Banner>
+
+      <div
+        className="relative h-1.5 w-full overflow-hidden rounded-full bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)]"
+        role="progressbar"
+        aria-label={labelText}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={isDeterminate ? pct : undefined}
+        aria-valuetext={isDeterminate ? `${pct}%` : labelText}
+      >
+        {isDeterminate ? (
+          <div
+            className="h-full bg-accent transition-[width] duration-150 motion-reduce:transition-none"
+            style={{ width: `${pct}%` }}
+          />
+        ) : (
+          <div
+            className="h-full w-2/5 origin-left rounded-full bg-accent animate-[ae-indeterminate-slide_1.35s_cubic-bezier(0.4,0,0.2,1)_infinite] will-change-transform data-[paused=true]:[animation-play-state:paused] motion-reduce:w-full motion-reduce:animate-none motion-reduce:opacity-55"
+            data-paused={documentVisible ? 'false' : 'true'}
+          />
+        )}
+      </div>
+
+      {metaText ? <div className="min-w-0 truncate text-[11px] text-ink-muted tabular-nums">{metaText}</div> : null}
+      {detailText ? (
+        <div className="min-w-0 truncate text-[11px] text-ink-muted" title={detailText}>
+          {detailText}
+        </div>
+      ) : null}
+    </Card>
   );
 }

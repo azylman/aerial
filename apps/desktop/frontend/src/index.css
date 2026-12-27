@@ -6,8 +6,6 @@
   color-scheme: light dark;
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif;
   font-optical-sizing: auto;
-  font-size: 13px;
-  line-height: 1.4;
   --ae-segmented-track: rgb(0 0 0 / 0.28);
   --ae-segmented-active-bg: rgb(var(--ae-ink-muted-rgb) / 0.3);
   --ae-segmented-active-shadow: 0 1px 2px rgb(0 0 0 / 0.32), inset 0 1px 0 rgb(255 255 255 / 0.14);
@@ -27,6 +25,11 @@ html.light {
     min-height: 100%;
     color: var(--ae-ink);
     -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    font-size: 13px;
+    line-height: 1.4;
   }
 
   html,

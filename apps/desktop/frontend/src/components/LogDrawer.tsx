@@ -83,6 +83,7 @@ export default function LogDrawer({
     <Drawer.Root
       open
       modal={false}
+      disablePointerDismissal
       onOpenChange={(open) => {
         if (!open) {
           onClose();
@@ -90,7 +91,6 @@ export default function LogDrawer({
       }}
     >
       <Drawer.Portal>
-        <Drawer.Backdrop className="pointer-events-none" />
         <Drawer.Popup side="bottom" size="sm" className="max-h-[65vh]">
           <Drawer.Header className="px-4 py-2.5">
             <Drawer.Title className="text-[13px] font-semibold leading-snug">

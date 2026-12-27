@@ -37,7 +37,6 @@ describe('LogDrawer', () => {
     });
 
     const pre = screen.getByRole('log', { name: 'Log output' });
-    expect(pre).not.toBeNull();
     expect(pre.scrollTop).toBe(420);
 
     fakeScrollHeight = 860;
@@ -196,7 +195,6 @@ describe('LogDrawer', () => {
     });
 
     const pre = screen.getByRole('log', { name: 'Log output' }) as HTMLPreElement;
-    expect(pre).not.toBeNull();
     expect(pre.scrollTop).toBe(500);
 
     // User scrolls up away from the bottom (500 - 200 - 100 = 200 > 24).
@@ -218,5 +216,28 @@ describe('LogDrawer', () => {
       useDesktopStore.getState().appendLogLine('[12:00:02] [install] third');
     });
     expect(pre.scrollTop).toBe(620);
+  });
+
+  it('stays open when interacting with outside controls and closes on Done or Escape', () => {
+    const onClose = vi.fn();
+    useDesktopStore.getState().setLogsState({ kind: 'ready', lines: ['line 1'] });
+
+    render(
+      <>
+        <button type="button">Outside Control</button>
+        <LogDrawer onRefresh={vi.fn()} onClose={onClose} />
+      </>,
+    );
+
+    const outsideButton = screen.getByRole('button', { name: 'Outside Control' });
+    fireEvent.pointerDown(outsideButton);
+    fireEvent.click(outsideButton);
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Activity Logs' }), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close logs' }));
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });
