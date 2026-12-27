@@ -37,6 +37,12 @@ func (p *Provisioner) SetHooksDir(dir string) {
 	p.hooksDir = dir
 }
 
+func (p *Provisioner) SetCustomHooksDir(dir string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.customHooksDir = dir
+}
+
 func (p *Provisioner) SetOAuthTokenSourcePath(path string) {
 	if p == nil {
 		return

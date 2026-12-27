@@ -67,6 +67,7 @@ const (
 	ModeSearch      Mode = "search"
 	ModeCommit      Mode = "commit"
 	ModeToolProfile Mode = "tool-profile"
+	ModeCustom      Mode = "custom"
 )
 
 // IsInvocationMode reports whether mode uses the InvocationResponse ({}) stdout contract.
@@ -150,25 +151,30 @@ func mergeClaudeOverwrite(toolInput json.RawMessage, overwrite map[string]any) m
 // blocklisted destinations; nil counts as unavailable, so MCP calls are denied. Steerer drains
 // pending mid-turn user steering prompts on active session turns.
 type Options struct {
-	BatchDir      string
-	Getenv        func(string) string
-	SQL           SQLDescriber
-	EgressScanner EgressScanner
-	Steerer       TurnSteerer
+	BatchDir          string
+	CustomHooksDir    string
+	CustomHookRunner  CustomHookRunner
+	CustomHookTimeout time.Duration
+	Getenv            func(string) string
+	SQL               SQLDescriber
+	EgressScanner     EgressScanner
+	Steerer           TurnSteerer
 }
 
 // OptionsFromEnv builds the production Options from getenv (os.Getenv in hook-guard's main): the batch directory from
-// AERIAL_BATCH_GUARD_DIR (default DefaultBatchDir), a describer from the PG* env and the HTTP
+// AERIAL_BATCH_GUARD_DIR (default DefaultBatchDir), the custom hooks directory from AERIAL_CUSTOM_HOOKS_DIR
+// (default <HOME>/.gemini/config/hooks/custom), a describer from the PG* env and the HTTP
 // egress scanner targeting eri-restate's loopback egress scan endpoint.
 func OptionsFromEnv(getenv func(string) string) Options {
 	if getenv == nil {
 		getenv = noEnv
 	}
 	opts := Options{
-		BatchDir:      GetBatchDir(getenv),
-		Getenv:        getenv,
-		SQL:           DefaultSQLDescriber(getenv),
-		EgressScanner: NewHTTPEgressScanner(),
+		BatchDir:       GetBatchDir(getenv),
+		CustomHooksDir: GetCustomHooksDir(getenv),
+		Getenv:         getenv,
+		SQL:            DefaultSQLDescriber(getenv),
+		EgressScanner:  NewHTTPEgressScanner(),
 	}
 	if daemonID := strings.TrimSpace(getenv("ERI_DAEMON_ID")); daemonID != "" {
 		opts.Steerer = &HTTPTurnSteerer{
@@ -292,6 +298,8 @@ func evaluateGuardMode(payload Payload, args ToolArgs, mode string, opts Options
 		return CheckOutboundSecrets(payload.ToolCall.Name, payload.ToolCall.Args, args, opts.EgressScanner)
 	case string(ModeToolProfile):
 		return CheckToolProfile(payload.ToolCall.Name, args, opts.Getenv)
+	case string(ModeCustom):
+		return CheckCustomHooks(payload, args, opts)
 	default:
 		return evaluateAllGuards(payload, args, opts)
 	}
@@ -328,8 +336,18 @@ func evaluateAllGuards(payload Payload, args ToolArgs, opts Options) *Decision {
 			}
 		}
 	}
-	if lastDecision == nil {
-		return &Decision{Decision: DecisionAllow}
+	customPayload := payload
+	customArgs := args
+	applyOverwriteToCustomInput(&customPayload, &customArgs, mergedOverwrite)
+	lastDecision = CheckCustomHooks(customPayload, customArgs, opts)
+	if lastDecision.Decision == DecisionDeny {
+		return lastDecision
+	}
+	for k, v := range lastDecision.Overwrite {
+		if mergedOverwrite == nil {
+			mergedOverwrite = make(map[string]any)
+		}
+		mergedOverwrite[k] = v
 	}
 	lastDecision.Overwrite = mergedOverwrite
 	return lastDecision
