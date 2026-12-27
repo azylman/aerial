@@ -57,7 +57,7 @@ prune_repo_caches() {
 try: fcntl.lockf(f,fcntl.LOCK_EX|fcntl.LOCK_NB); fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
 except BlockingIOError: sys.exit(75)
 sys.exit(subprocess.call([sys.argv[2],"--internal-repo-prune",sys.argv[3],sys.argv[4]]))' "$rc/gc_lock" "$SELF" "$days" "$emerg" || lrc=$?
-      if [[ "$lrc" -eq 75 ]]; then log "skip locked bazel-repo-contents and bazel-repo-cache"; fi
+      if [[ "$lrc" -eq 75 ]]; then log "skip locked bazel-repo-contents and bazel-repo-cache"; elif [[ "$lrc" -ne 0 ]]; then log "repo cache prune failed (exit=${lrc})"; fi
     else ( file_has_proc_lock "$rc/gc_lock" && { log "skip locked bazel-repo-contents and bazel-repo-cache"; exit 0; }; exec 9>>"$rc/gc_lock" 2>/dev/null || exit 0; flock -n 9 || { log "skip locked bazel-repo-contents and bazel-repo-cache"; exit 0; }; do_repo_prune "$days" "$emerg" ); fi
   elif [[ -d "$rx" ]]; then if [[ "$emerg" -eq 1 ]]; then purge_dir "$rx"; else prune_files "$rx" "$days" "$REPO_CACHE_MAX_KB"; fi; fi
 }
@@ -68,16 +68,15 @@ read -r cache_pct cache_total_kb < <(fs_stats "$CACHE_DIR"); before_kb="$(dir_kb
 if [[ "$cache_pct" -gt "$EMERGENCY_THRESHOLD" ]]; then
   if [[ "$cache_total_kb" -gt 0 && $(( before_kb * 100 )) -ge $(( cache_total_kb * CACHE_MIN_SHARE_PCT )) ]]; then cache_emerg=1; else log "cache fs above ${EMERGENCY_THRESHOLD}% but cache share below ${CACHE_MIN_SHARE_PCT}%; skipping emergency purge"; prune_images; fi
 elif [[ "$root_pct" -gt "$EMERGENCY_THRESHOLD" ]]; then log "root fs at ${root_pct}% (separate from cache fs ${cache_pct}%); pruning images only"; prune_images; fi
-bz_busy=0; bazel_busy && bz_busy=1; g_busy=0; go_busy && g_busy=1
 if [[ "$cache_emerg" -eq 1 ]]; then
   log "emergency mode (cache_fs=${cache_pct}%, threshold=${EMERGENCY_THRESHOLD}%)"; prune_slots 0 1; prune_images
-  if [[ "$bz_busy" -eq 0 ]]; then prune_repo_caches 0 1; else log "deferring bazel shared cache emergency purge (active bazel build)"; fi
-  if [[ "$g_busy" -eq 0 ]]; then safe_rm "$CACHE_DIR/go/pkg/mod"; purge_dir "$CACHE_DIR/go-build"; else log "deferring go cache emergency purge (active go process)"; fi
-  if [[ "$bz_busy" -eq 0 && "$g_busy" -eq 0 ]]; then while IFS= read -r -d '' e; do case "${e##*/}" in bazel-slots|bazel-repo-contents|bazel-repo-cache|go|go-build) continue;; esac; if [[ -d "$e" && ! -L "$e" ]]; then purge_dir "$e"; else safe_rm "$e"; fi; done < <(find "$CACHE_DIR" -mindepth 1 -maxdepth 1 -print0 2>/dev/null); fi
+  if ! bazel_busy; then prune_repo_caches 0 1; else log "deferring bazel shared cache emergency purge (active bazel build)"; fi
+  if ! go_busy; then safe_rm "$CACHE_DIR/go/pkg/mod"; purge_dir "$CACHE_DIR/go-build"; else log "deferring go cache emergency purge (active go process)"; fi
+  if ! bazel_busy && ! go_busy; then while IFS= read -r -d '' e; do case "${e##*/}" in bazel-slots|bazel-repo-contents|bazel-repo-cache|go|go-build) continue;; esac; if [[ -d "$e" && ! -L "$e" ]]; then purge_dir "$e"; else safe_rm "$e"; fi; done < <(find "$CACHE_DIR" -mindepth 1 -maxdepth 1 -print0 2>/dev/null); fi
 else
   s_days=3; c_days=7; [[ "$MODE" == "pre-rollout" ]] && { s_days=1; c_days=1; }; prune_slots "$s_days" 0
-  if [[ "$bz_busy" -eq 0 ]]; then prune_repo_caches "$c_days" 0; else log "skipping bazel repo cache prune (active bazel build)"; fi
-  if [[ "$g_busy" -eq 0 ]]; then prune_files "$CACHE_DIR/go-build" "$c_days" "$GO_BUILD_MAX_KB"; prune_gomodcache; else log "skipping go cache prune (active go process)"; fi
+  if ! bazel_busy; then prune_repo_caches "$c_days" 0; else log "skipping bazel repo cache prune (active bazel build)"; fi
+  if ! go_busy; then prune_files "$CACHE_DIR/go-build" "$c_days" "$GO_BUILD_MAX_KB"; prune_gomodcache; else log "skipping go cache prune (active go process)"; fi
   [[ "$MODE" == "pre-rollout" ]] && prune_images
 fi
 after_kb="$(dir_kb "$CACHE_DIR")"; reclaimed_kb=$(( before_kb > after_kb ? before_kb - after_kb : 0 ))
