@@ -548,6 +548,7 @@ function makeFakeZod() {
   });
   return {
     string: () => mk("string"),
+    boolean: () => mk("boolean"),
     array: (item) => mk("array", { item }),
     object: (shape) => ({
       kind: "object",
@@ -1038,4 +1039,65 @@ test("run installs CDP retry wrapper, hardens tools, decorates the MCP command, 
       ],
     ],
   ]);
+});
+
+function makeTypeHarness(zod) {
+  const seen = [];
+  const browserTools = [
+    {
+      schema: { name: "browser_type", inputSchema: zod ? zod.object({}) : undefined },
+      async handle(_c, params) {
+        seen.push(params);
+        return "ok";
+      },
+    },
+    {
+      schema: { name: "browser_click", inputSchema: zod ? zod.object({}) : undefined },
+      async handle(_c, params) {
+        seen.push(params);
+        return "ok";
+      },
+    },
+  ];
+  hardenTools({ browserTools }, zod ? { zod } : {});
+  const context = {
+    redactSecrets: (s) => s,
+    currentTab: () => ({ modalStates: () => [{ type: "dialog" }] }),
+  };
+  return { browserTools, seen, context };
+}
+
+test("browser_type defaults slowly to true without mutating params and honors explicit values", async () => {
+  resetSensitiveState();
+  const { browserTools, seen, context } = makeTypeHarness(makeFakeZod());
+  const tool = browserTools[0];
+  const input = { target: "e1", text: "hi" };
+  await tool.handle(context, input, {}, null);
+  assert.equal(seen[0].slowly, true);
+  assert.equal("slowly" in input, false);
+  await tool.handle(context, { target: "e1", text: "x", slowly: false }, {}, null);
+  assert.equal(seen[1].slowly, false);
+  await tool.handle(context, { target: "e1", text: "x", slowly: true }, {}, null);
+  assert.equal(seen[2].slowly, true);
+});
+
+test("browser_type schema gains slowly description; other tools do not", async () => {
+  resetSensitiveState();
+  const { browserTools, seen, context } = makeTypeHarness(makeFakeZod());
+  const slowly = browserTools[0].schema.inputSchema.shape.slowly;
+  assert.equal(slowly.kind, "boolean");
+  assert.match(slowly.description, /default: true/);
+  assert.equal(browserTools[1].schema.inputSchema.shape.slowly, undefined);
+  await browserTools[1].handle(context, { target: "e1" }, {}, null);
+  assert.equal("slowly" in seen[0], false);
+});
+
+test("browser_type schema extension is skipped when zod boolean is unavailable", async () => {
+  resetSensitiveState();
+  const zod = makeFakeZod();
+  delete zod.boolean;
+  const { browserTools, seen, context } = makeTypeHarness(zod);
+  assert.equal(browserTools[0].schema.inputSchema.shape.slowly, undefined);
+  await browserTools[0].handle(context, { text: "a" }, {}, null);
+  assert.equal(seen[0].slowly, true);
 });

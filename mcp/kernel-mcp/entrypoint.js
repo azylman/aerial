@@ -798,6 +798,29 @@ function extendFileUploadSchema(schema, z) {
   };
 }
 
+function extendBrowserTypeSchema(schema, z) {
+  if (
+    !schema ||
+    !z ||
+    typeof z.boolean !== "function" ||
+    !schema.inputSchema ||
+    typeof schema.inputSchema.extend !== "function"
+  ) {
+    return schema;
+  }
+  return {
+    ...schema,
+    inputSchema: schema.inputSchema.extend({
+      slowly: z
+        .boolean()
+        .optional()
+        .describe(
+          "Type one character at a time (default: true). Pass false to fill the entire text at once, replacing existing text."
+        ),
+    }),
+  };
+}
+
 async function handleFileUpload(context, params, response) {
   const tab = await context.ensureTab();
   const modalStates =
@@ -911,7 +934,18 @@ function hardenTools(tools, options = {}) {
       tool.schema = extendFileUploadSchema(tool.schema, z);
       baseHandle = handleFileUpload;
     }
-    tool.handle = async (context, params, response, signal) => {
+    const isBrowserType = name === "browser_type";
+    if (isBrowserType) {
+      tool.schema = extendBrowserTypeSchema(tool.schema, z);
+    }
+    tool.handle = async (context, rawParams, response, signal) => {
+      const params =
+        isBrowserType &&
+        rawParams &&
+        typeof rawParams === "object" &&
+        rawParams.slowly === undefined
+          ? { ...rawParams, slowly: true }
+          : rawParams;
       ensureContextRedactor(context);
       const tabBefore =
         typeof context.currentTab === "function" ? context.currentTab() : null;
