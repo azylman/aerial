@@ -1092,24 +1092,63 @@ test("browser_type schema gains slowly description; other tools do not", async (
   assert.equal("slowly" in seen[0], false);
 });
 
-test("browser_type defaults to fill for multi-line or long text and clears before slow typing", async () => {
+test("browser_type defaults to fill for multi-line, long or value-typed input and clears before slow typing", async () => {
   resetSensitiveState();
   const { browserTools, seen, context } = makeTypeHarness(makeFakeZod());
-  const fills = [];
+  const events = [];
+  let inputType = "text";
+  const tool = browserTools[0];
+  const orig = tool.handle;
   context.currentTab = () => ({
     modalStates: () => [],
-    targetLocator: async () => ({ locator: { fill: async (v) => fills.push(v) } }),
+    targetLocator: async () => ({
+      locator: {
+        getAttribute: async () => inputType,
+        fill: async (v) => events.push("fill:" + v),
+      },
+    }),
     page: { locator: () => ({ count: async () => 0 }) },
   });
-  const tool = browserTools[0];
   await tool.handle(context, { target: "e1", text: "a\nb" }, {}, null);
   assert.equal(seen[0].slowly, false);
   await tool.handle(context, { target: "e1", text: "x".repeat(501) }, {}, null);
   assert.equal(seen[1].slowly, false);
-  assert.deepEqual(fills, []);
+  assert.deepEqual(events, []);
   await tool.handle(context, { target: "e1", text: "short" }, {}, null);
   assert.equal(seen[2].slowly, true);
-  assert.deepEqual(fills, [""]);
+  assert.deepEqual(events, ["fill:"]);
   await tool.handle(context, { target: "e1", text: "short", slowly: true }, {}, null);
-  assert.deepEqual(fills, [""]);
+  assert.deepEqual(events, ["fill:"]);
+  inputType = "date";
+  await tool.handle(context, { target: "e1", text: "2027-01-05" }, {}, null);
+  assert.equal(seen[4].slowly, false);
+  assert.deepEqual(events, ["fill:"]);
+  void orig;
+});
+
+test("browser_type clears the field before the upstream handler runs", async () => {
+  resetSensitiveState();
+  const events = [];
+  const browserTools = [
+    {
+      schema: { name: "browser_type" },
+      async handle() {
+        events.push("handler");
+        return "ok";
+      },
+    },
+  ];
+  hardenTools({ browserTools }, {});
+  const context = {
+    redactSecrets: (s) => s,
+    currentTab: () => ({
+      modalStates: () => [],
+      targetLocator: async () => ({
+        locator: { fill: async (v) => events.push("fill:" + v) },
+      }),
+      page: { locator: () => ({ count: async () => 0 }) },
+    }),
+  };
+  await browserTools[0].handle(context, { target: "e1", text: "hi" }, {}, null);
+  assert.deepEqual(events, ["fill:", "handler"]);
 });
