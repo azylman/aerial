@@ -143,6 +143,12 @@ type RuntimeRefresher interface {
 	RefreshRuntime(ctx context.Context, cfg VMConfig) error
 }
 
+// DiskPruner is an optional interface implemented by VMDriver backends that support
+// reclaiming stale VM caches and unused container images prior to rolling out updates.
+type DiskPruner interface {
+	PruneDisk(ctx context.Context) error
+}
+
 // LegacyWizardBootstrapper is an optional interface implemented by VMDriver backends that can
 // upgrade a legacy setup-wizard deployment predating /api/updates/core-pin.
 type LegacyWizardBootstrapper interface {
