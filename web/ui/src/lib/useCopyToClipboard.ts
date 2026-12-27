@@ -16,27 +16,41 @@ export function useCopyToClipboard<T extends string | number = string>(
   const [copiedId, setCopiedId] = useState<T | null>(null);
   const [copyFailedId, setCopyFailedId] = useState<T | null>(null);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const requestIdRef = useRef(0);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       if (timeoutRef.current !== null) {
         clearTimeout(timeoutRef.current);
+        timeoutRef.current = null;
       }
     };
+  }, []);
+
+  const clearPendingTimeout = useCallback(() => {
+    if (timeoutRef.current !== null) {
+      clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
+    }
   }, []);
 
   const copy = useCallback(
     async (text: string, id?: T): Promise<boolean> => {
       const targetId = (id ?? DEFAULT_ID) as T;
-      if (timeoutRef.current !== null) {
-        clearTimeout(timeoutRef.current);
-        timeoutRef.current = null;
-      }
+      const requestId = ++requestIdRef.current;
+      clearPendingTimeout();
       try {
         if (!navigator.clipboard?.writeText) {
           throw new Error('Clipboard API not available');
         }
         await navigator.clipboard.writeText(text);
+        if (!mountedRef.current || requestId !== requestIdRef.current) {
+          return true;
+        }
+        clearPendingTimeout();
         setCopyFailedId(null);
         setCopiedId(targetId);
         timeoutRef.current = setTimeout(() => {
@@ -45,6 +59,10 @@ export function useCopyToClipboard<T extends string | number = string>(
         }, resetDelay);
         return true;
       } catch {
+        if (!mountedRef.current || requestId !== requestIdRef.current) {
+          return false;
+        }
+        clearPendingTimeout();
         setCopiedId(null);
         setCopyFailedId(targetId);
         timeoutRef.current = setTimeout(() => {
@@ -54,7 +72,7 @@ export function useCopyToClipboard<T extends string | number = string>(
         return false;
       }
     },
-    [resetDelay],
+    [clearPendingTimeout, resetDelay],
   );
 
   const isCopied = useCallback(

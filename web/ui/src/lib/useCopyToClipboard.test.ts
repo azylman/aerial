@@ -3,6 +3,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cn } from './cn';
 import { useCopyToClipboard } from './useCopyToClipboard';
 
+interface Deferred<T> {
+  readonly promise: Promise<T>;
+  readonly resolve: (value: T) => void;
+  readonly reject: (reason?: unknown) => void;
+}
+
+function createDeferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 describe('cn', () => {
   it('merges conditional classes and resolves Tailwind conflicts', () => {
     const showBorder = false;
@@ -95,14 +111,14 @@ describe('useCopyToClipboard', () => {
     expect(result.current.isFailed('item-a')).toBe(false);
   });
 
-  it('handles missing navigator.clipboard and clears pending timer on unmount', async () => {
+  it('handles missing navigator.clipboard gracefully', async () => {
     Object.defineProperty(navigator, 'clipboard', {
       value: undefined,
       configurable: true,
       writable: true,
     });
 
-    const { result, unmount } = renderHook(() => useCopyToClipboard());
+    const { result } = renderHook(() => useCopyToClipboard());
 
     let ok = true;
     await act(async () => {
@@ -111,11 +127,6 @@ describe('useCopyToClipboard', () => {
 
     expect(ok).toBe(false);
     expect(result.current.isFailed()).toBe(true);
-
-    unmount();
-    expect(() => {
-      vi.advanceTimersByTime(3000);
-    }).not.toThrow();
   });
 
   it('resets cleanly when unmounting during an active success timer', async () => {
@@ -133,6 +144,90 @@ describe('useCopyToClipboard', () => {
     });
     expect(result.current.isCopied()).toBe(true);
     unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('ignores stale overlapping copy completions (success and failure)', async () => {
+    const first = createDeferred<void>();
+    const second = createDeferred<void>();
+    const writeTextMock = vi
+      .fn()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+      writable: true,
+    });
+
+    const { result } = renderHook(() => useCopyToClipboard<string>(2000));
+
+    let p1!: Promise<boolean>;
+    let p2!: Promise<boolean>;
+    act(() => {
+      p1 = result.current.copy('first', 'a');
+      p2 = result.current.copy('second', 'b');
+    });
+
+    await act(async () => {
+      second.resolve();
+      expect(await p2).toBe(true);
+    });
+    expect(result.current.copiedId).toBe('b');
+
+    await act(async () => {
+      first.resolve();
+      expect(await p1).toBe(true);
+    });
+    // Stale first resolution must not overwrite 'b' or leave a second timer.
+    expect(result.current.copiedId).toBe('b');
+    expect(vi.getTimerCount()).toBe(1);
+
+    const third = createDeferred<void>();
+    const fourth = createDeferred<void>();
+    writeTextMock.mockReturnValueOnce(third.promise).mockReturnValueOnce(fourth.promise);
+
+    let p3!: Promise<boolean>;
+    let p4!: Promise<boolean>;
+    act(() => {
+      p3 = result.current.copy('third', 'c');
+      p4 = result.current.copy('fourth', 'd');
+    });
+
+    await act(async () => {
+      fourth.resolve();
+      expect(await p4).toBe(true);
+    });
+    await act(async () => {
+      third.reject(new Error('late failure'));
+      expect(await p3).toBe(false);
+    });
+    expect(result.current.copiedId).toBe('d');
+    expect(result.current.copyFailedId).toBeNull();
+    expect(vi.getTimerCount()).toBe(1);
+  });
+
+  it('does not schedule a timer if unmounted while writeText is pending', async () => {
+    const pending = createDeferred<void>();
+    const writeTextMock = vi.fn().mockReturnValue(pending.promise);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+      writable: true,
+    });
+
+    const { result, unmount } = renderHook(() => useCopyToClipboard(2000));
+
+    let p!: Promise<boolean>;
+    act(() => {
+      p = result.current.copy('cmd');
+    });
+    unmount();
+
+    await act(async () => {
+      pending.resolve();
+      expect(await p).toBe(true);
+    });
     expect(vi.getTimerCount()).toBe(0);
   });
 });

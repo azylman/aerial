@@ -90,7 +90,7 @@ lcov_report="$(run_bazel info output_path)/_coverage/_coverage_report.dat"
 [ -f "$lcov_report" ] || { echo "🚨 [Aerial Verify] No combined LCOV report produced." >&2; exit 1; }
 awk -f "$REPO_ROOT/scripts/lib/coverage-gate.awk" "$lcov_report"
 [ "$cov_rc" -eq 0 ] || { echo "🚨 [Aerial Verify] One or more test targets failed." >&2; exit 1; }
-if [ "$MODE" = "full" ] || printf '%s\n' "${CHANGED:-}" | grep -Eq '^(web/site/|web/theme/)'; then
+if [ "$MODE" = "full" ] || printf '%s\n' "${CHANGED:-}" | grep -Eq '^(web/(site|theme|ui)/|pnpm-(lock\.yaml|workspace\.yaml)$)'; then
     run_bazel build //web/site:dist
 fi
 if [ "$MODE" = "staged" ] && git diff --quiet 2>/dev/null; then
