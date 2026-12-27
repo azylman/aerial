@@ -40,7 +40,7 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
         isProcessing
           ? 'border-[var(--accent-primary)] border-l-[var(--accent-primary)] shadow-[0_0_0_1px_var(--accent-primary),0_4px_12px_rgb(var(--ae-accent-rgb)/0.08)]'
           : isPending
-            ? 'border-[var(--accent-amber)] border-l-[var(--accent-primary)] shadow-[0_0_0_1px_rgb(var(--ae-warn-rgb)/0.25)]'
+            ? 'border-[var(--accent-amber)] border-l-[var(--accent-amber)] shadow-[0_0_0_1px_rgb(var(--ae-warn-rgb)/0.25)]'
             : 'border-[var(--card-border)] border-l-[var(--accent-primary)]',
       )}
     >

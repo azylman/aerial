@@ -25,7 +25,7 @@ function PromptBox({ text }: { readonly text: string }) {
         <CopyButton
           text={text}
           ariaLabel="Copy prompt text"
-          className="prompt-copy-btn rounded-[4px] border border-[var(--card-border)] bg-surface px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[0.62rem] font-bold text-ink-muted hover:border-[var(--card-border-hover)] hover:bg-surface-elevated hover:text-ink"
+          className="prompt-copy-btn rounded-[4px] border border-[var(--card-border)] bg-surface px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[0.62rem] font-bold text-ink-muted hover:border-[var(--card-border-hover)] hover:bg-surface-elevated hover:text-ink data-[copied=true]:border-[rgb(var(--ae-ok-rgb)/0.45)] data-[copied=true]:bg-[rgb(var(--ae-ok-rgb)/0.14)] data-[copied=true]:text-ok data-[copied=true]:hover:text-ok data-[failed=true]:border-[rgb(var(--ae-danger-rgb)/0.45)] data-[failed=true]:text-danger data-[failed=true]:hover:text-danger"
         />
       </div>
       <div className="schedule-prompt-body max-h-[110px] overflow-y-auto text-[0.8rem] leading-[1.45] whitespace-pre-wrap break-words text-ink">

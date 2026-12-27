@@ -364,15 +364,19 @@ describe('SchedulesView content', () => {
   });
 
   it.each([
-    { name: 'healthy', rate: 94, want: 'value text-success' },
-    { name: 'amber', rate: 80, want: 'value schedules-rate-amber' },
-    { name: 'failing', rate: 50, want: 'value text-danger' },
-  ])('success rate tone: $name', ({ rate, want }) => {
+    { name: 'healthy', rate: 94, want: 'value text-success text-ok', forbid: ['text-warn', 'text-danger'] },
+    { name: 'amber', rate: 80, want: 'value schedules-rate-amber text-warn', forbid: ['text-ok', 'text-danger'] },
+    { name: 'failing', rate: 50, want: 'value text-danger', forbid: ['text-ok', 'text-warn'] },
+  ])('success rate tone: $name', ({ rate, want, forbid }) => {
     const { container } = render(<SchedulesView />);
     const base = schedules();
     seed({ ...base, summary: { ...base.summary, success_rate_24h: rate } }, null);
+    const el = container.querySelector('#schedules-success-rate');
     for (const token of want.split(' ')) {
-      expect(container.querySelector('#schedules-success-rate')?.classList.contains(token)).toBe(true);
+      expect(el?.classList.contains(token)).toBe(true);
+    }
+    for (const token of forbid) {
+      expect(el?.classList.contains(token)).toBe(false);
     }
   });
 
