@@ -588,6 +588,130 @@ func TestResolveDiscordMCPServers(t *testing.T) {
 	assert.True(t, ha.Policy.RequiresApproval(" TURN_ON "))
 	assert.False(t, ha.Policy.RequiresApproval("turn_off"))
 	assert.False(t, ha.Policy.RequiresApproval(""))
+
+	updates, ok := servers["updates"]
+	require.True(t, ok, "default core updates server should be present")
+	assert.Equal(t, "http://setup-wizard.default.svc.cluster.local:8090/mcp", updates.ServerURL)
+	assert.True(t, updates.Policy.AllowsTool("updates_get_status"))
+	assert.True(t, updates.Policy.RequiresApproval("updates_request_update"))
+	assert.True(t, updates.Policy.RequiresApproval("updates_cancel_request"))
+	assert.False(t, updates.Policy.RequiresApproval("updates_get_status"))
+}
+
+func TestCoreMCPRegistry_DefaultsOverridesAndTombstones(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name               string
+		target             RuleTarget
+		common             map[string]json.RawMessage
+		discord            map[string]json.RawMessage
+		wantUpdates        bool
+		wantUpstream       string
+		wantReqApprove     bool
+		wantCancelApprove  bool
+		wantDisabledStrips bool
+	}{
+		{
+			name:              "discord receives default updates server with approval policy",
+			target:            TargetDiscord,
+			wantUpdates:       true,
+			wantUpstream:      "http://setup-wizard.default.svc.cluster.local:8090/mcp",
+			wantReqApprove:    true,
+			wantCancelApprove: true,
+		},
+		{
+			name:   "explicit config override wins over default",
+			target: TargetDiscord,
+			common: map[string]json.RawMessage{
+				"updates": json.RawMessage(`{"serverUrl":"http://custom-wizard.aerial:8090/mcp","requireApprovalTools":["updates_request_update"],"disabled":false}`),
+			},
+			wantUpdates:        true,
+			wantUpstream:       "http://custom-wizard.aerial:8090/mcp",
+			wantReqApprove:     true,
+			wantCancelApprove:  false,
+			wantDisabledStrips: true,
+		},
+		{
+			name:   "disabled tombstone opts out of default core server",
+			target: TargetDiscord,
+			common: map[string]json.RawMessage{
+				"updates": json.RawMessage(`{"disabled":true}`),
+			},
+			wantUpdates: false,
+		},
+		{
+			name:   "case-insensitive disabled tombstone opts out of default core server",
+			target: TargetDiscord,
+			discord: map[string]json.RawMessage{
+				"Updates": json.RawMessage(`{"disabled":true}`),
+			},
+			wantUpdates: false,
+		},
+		{
+			name:        "voice target does not receive discord-only core updates server",
+			target:      TargetVoice,
+			wantUpdates: false,
+		},
+		{
+			name:        "ephemeral target does not receive discord-only core updates server",
+			target:      TargetEphemeral,
+			wantUpdates: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := config.NewFromData(&config.ConfigData{
+				McpServers: config.TargetMcpConfig{
+					Common:  tc.common,
+					Discord: tc.discord,
+				},
+			})
+			routes := NewMCPProxyRoutes("4028")
+			p := newDisabledProvisioner(t, t.TempDir(), "").WithMCPProxy(routes)
+			raw := p.LoadTargetMCPConfig(cfg, tc.target)
+
+			var parsed struct {
+				MCPServers map[string]map[string]any `json:"mcpServers"`
+			}
+			require.NoError(t, json.Unmarshal(raw, &parsed))
+
+			entry, exists := parsed.MCPServers["updates"]
+			if !tc.wantUpdates {
+				assert.False(t, exists, "unexpected updates server in %s", raw)
+				assert.NotContains(t, parsed.MCPServers, "Updates")
+				if tc.target == TargetDiscord {
+					assert.NotContains(t, ResolveDiscordMCPServers(cfg), "updates")
+					assert.NotContains(t, ResolveDiscordMCPServers(cfg), "Updates")
+				}
+				return
+			}
+
+			require.True(t, exists, "missing updates server in %s", raw)
+			if tc.wantDisabledStrips {
+				assert.NotContains(t, entry, "disabled")
+			}
+			assert.NotContains(t, entry, "requireApprovalTools")
+
+			upstream, ok := routes.Upstream(string(tc.target), "updates")
+			require.True(t, ok)
+			assert.Equal(t, tc.wantUpstream, upstream)
+
+			pol, ok := routes.Policy(string(tc.target), "updates")
+			require.True(t, ok)
+			assert.Equal(t, tc.wantReqApprove, pol.RequiresApproval("updates_request_update"))
+			assert.Equal(t, tc.wantCancelApprove, pol.RequiresApproval("updates_cancel_request"))
+			assert.False(t, pol.RequiresApproval("updates_get_status"))
+
+			resolved := ResolveDiscordMCPServers(cfg)
+			resSrv, ok := resolved["updates"]
+			require.True(t, ok)
+			assert.Equal(t, tc.wantUpstream, resSrv.ServerURL)
+			assert.Equal(t, tc.wantReqApprove, resSrv.Policy.RequiresApproval("updates_request_update"))
+			assert.Equal(t, tc.wantCancelApprove, resSrv.Policy.RequiresApproval("updates_cancel_request"))
+		})
+	}
 }
 
 func TestDefaultDenyDiscordSend(t *testing.T) {

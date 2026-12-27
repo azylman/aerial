@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -89,13 +90,87 @@ type ResolvedMCPServer struct {
 	Policy    ServerPolicy
 }
 
+// coreMCPServer describes a secret-free built-in MCP server that ships with Aerial Core.
+type coreMCPServer struct {
+	Name                 string
+	ServerURL            string
+	Targets              []RuleTarget
+	RequireApprovalTools []string
+}
+
+// coreMCPRegistry declares secret-free built-in MCP servers registered automatically at runtime
+// so existing adopters receive new core servers on upgrade without editing config.yaml.
+// Explicit config.yaml entries override these defaults, and {"disabled": true} opts out.
+var coreMCPRegistry = []coreMCPServer{
+	{
+		Name:      "updates",
+		ServerURL: "http://setup-wizard.default.svc.cluster.local:8090/mcp",
+		Targets:   []RuleTarget{TargetDiscord},
+		RequireApprovalTools: []string{
+			"updates_request_update",
+			"updates_cancel_request",
+		},
+	},
+}
+
+func hasMCPServerKey(servers map[string]any, name string) bool {
+	if _, exists := servers[name]; exists {
+		return true
+	}
+	for k := range servers {
+		if strings.EqualFold(k, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func isDisabledMCPEntry(v any) bool {
+	entry, ok := v.(map[string]any)
+	if !ok {
+		return false
+	}
+	disabled, ok := entry["disabled"].(bool)
+	return ok && disabled
+}
+
+func applyCoreMCPDefaults(target RuleTarget, mergedServers map[string]any) {
+	for _, srv := range coreMCPRegistry {
+		if !slices.Contains(srv.Targets, target) {
+			continue
+		}
+		if hasMCPServerKey(mergedServers, srv.Name) {
+			continue
+		}
+		entry := map[string]any{
+			mcpKeyType: mcpTypeHTTP,
+			mcpKeyURL:  srv.ServerURL,
+		}
+		if len(srv.RequireApprovalTools) > 0 {
+			entry["requireApprovalTools"] = append([]string(nil), srv.RequireApprovalTools...)
+		}
+		mergedServers[srv.Name] = entry
+	}
+}
+
+func stripDisabledMCPServers(mergedServers map[string]any) {
+	for name, v := range mergedServers {
+		if isDisabledMCPEntry(v) {
+			delete(mergedServers, name)
+		}
+	}
+}
+
 // ResolveDiscordMCPServers returns the merged Discord Streamable-HTTP MCP servers
-// (from config.yaml McpServers.Common and McpServers.Discord)
-// with each server's ServerURL, Headers, and ServerPolicy (EnabledTools/DisabledTools),
-// excluding stdio/SSE entries and internal approvals/checklist servers.
+// (from config.yaml McpServers.Common and McpServers.Discord overlaid on coreMCPRegistry defaults,
+// honoring {"disabled": true} tombstones) with each server's ServerURL, Headers, and ServerPolicy
+// (EnabledTools/DisabledTools/ApprovalRequiredTools), excluding stdio/SSE entries and internal
+// approvals/checklist servers.
 func ResolveDiscordMCPServers(cfg *config.Config) map[string]ResolvedMCPServer {
 	mergedServers := make(map[string]any)
 	overlayConfigMCPServers(cfg, TargetDiscord, mergedServers)
+	applyCoreMCPDefaults(TargetDiscord, mergedServers)
+	stripDisabledMCPServers(mergedServers)
 
 	resolved := make(map[string]ResolvedMCPServer, len(mergedServers))
 	for name, v := range mergedServers {
@@ -147,6 +222,7 @@ func StripProxyPolicyFields(servers map[string]any) {
 			continue
 		}
 		delete(entry, "instructions")
+		delete(entry, "disabled")
 		delete(entry, "enabledTools")
 		delete(entry, "enabled_tools")
 		delete(entry, "disabledTools")
@@ -232,8 +308,9 @@ func applyAllowedTools(mergedServers map[string]any, allowedTools []string) {
 func (p *Provisioner) LoadTargetMCPConfig(cfg *config.Config, target RuleTarget) json.RawMessage {
 	mergedServers := make(map[string]any)
 
-	// Overlay custom MCP servers from config.yaml
+	// Overlay custom MCP servers from config.yaml, then fill in secret-free core defaults.
 	overlayConfigMCPServers(cfg, target, mergedServers)
+	applyCoreMCPDefaults(target, mergedServers)
 	if target == TargetVoice && cfg != nil && cfg.Current() != nil {
 		applyAllowedTools(mergedServers, cfg.Current().VoiceAllowedTools())
 	}
@@ -253,6 +330,7 @@ func (p *Provisioner) LoadTargetMCPConfig(cfg *config.Config, target RuleTarget)
 			}
 		}
 	}
+	stripDisabledMCPServers(mergedServers)
 	if p != nil {
 		p.mcpProxy.rewrite(target, mergedServers)
 	}
