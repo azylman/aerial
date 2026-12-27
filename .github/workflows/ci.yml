@@ -68,7 +68,7 @@ jobs:
             "//scripts/..."
             "//rrsi/..."
           )
-          if printf '%s\n' "$CHANGED" | grep -Eq '^web/'; then
+          if printf '%s\n' "$CHANGED" | grep -Eq '^(web/|pnpm-(lock\.yaml|workspace\.yaml)$)'; then
             TARGETS+=("//web/site:dist")
           fi
 

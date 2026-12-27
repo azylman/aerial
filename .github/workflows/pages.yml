@@ -11,7 +11,10 @@ on:
       - 'scripts/install-linux.sh'
       - 'scripts/install-windows.ps1'
       - 'web/site/**'
+      - 'web/ui/**'
       - 'web/theme/**'
+      - 'pnpm-workspace.yaml'
+      - 'pnpm-lock.yaml'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
