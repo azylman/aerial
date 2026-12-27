@@ -44,6 +44,7 @@ const (
 	clusterOverridesPath       = "k8s/cluster-overrides.yaml"
 	vanadisConfigPath          = "services/vanadis/vanadis.yaml"
 	synapseConfigPath          = "services/synapse/synapse.yaml"
+	covenConfigPath            = "services/coven/coven.yaml"
 	configYAMLPath             = "config.yaml"
 	templateOwnerToken         = "your-github-username"
 	statusDeferred             = "deferred"
