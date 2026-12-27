@@ -90,7 +90,7 @@ func buildCustomHookInput(payload Payload, args ToolArgs) ([]byte, error) {
 		Cwd:            args.Cwd,
 		Namespace:      args.Namespace,
 	}
-	if normalizeToolName(payload.ToolCall.Name) == toolExec && args.Namespace == "" {
+	if strings.EqualFold(strings.TrimSpace(payload.ToolCall.Name), toolExec) && args.Namespace == "" {
 		for _, call := range codexExecMCPCalls(payload.ToolCall.Args, args) {
 			in.MCPCalls = append(in.MCPCalls, customHookMCP(call))
 		}
@@ -153,9 +153,6 @@ func parseCustomHookResult(name string, stdout, stderr []byte, err error) *Decis
 }
 
 func killCustomHookProcessGroupWith(cmd *exec.Cmd, signalFunc func(int, syscall.Signal) error, killFunc func(*os.Process) error) error {
-	if cmd == nil || cmd.Process == nil || cmd.Process.Pid <= 0 {
-		return nil
-	}
 	sigErr := signalFunc(-cmd.Process.Pid, syscall.SIGKILL)
 	if errors.Is(sigErr, os.ErrProcessDone) || errors.Is(sigErr, syscall.ESRCH) {
 		sigErr = nil
@@ -167,7 +164,14 @@ func killCustomHookProcessGroupWith(cmd *exec.Cmd, signalFunc func(int, syscall.
 	return errors.Join(sigErr, killErr)
 }
 
-func newCustomHookCmd(ctx context.Context, scriptPath string, input []byte, stdout, stderr *bytes.Buffer) *exec.Cmd {
+func newCustomHookCmd(
+	ctx context.Context,
+	scriptPath string,
+	input []byte,
+	stdout, stderr *bytes.Buffer,
+	signalFunc func(int, syscall.Signal) error,
+	killFunc func(*os.Process) error,
+) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, scriptPath)
 	cmd.Stdin = bytes.NewReader(input)
 	cmd.Stdout = stdout
@@ -175,19 +179,23 @@ func newCustomHookCmd(ctx context.Context, scriptPath string, input []byte, stdo
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.WaitDelay = customHookWaitDelay
 	cmd.Cancel = func() error {
-		return killCustomHookProcessGroupWith(cmd, syscall.Kill, (*os.Process).Kill)
+		return killCustomHookProcessGroupWith(cmd, signalFunc, killFunc)
 	}
 	return cmd
 }
 
-func execCustomHook(ctx context.Context, scriptPath string, input []byte) ([]byte, []byte, error) {
+func execCustomHookWith(ctx context.Context, scriptPath string, input []byte, run func(*exec.Cmd) error) ([]byte, []byte, error) {
 	var stdout, stderr bytes.Buffer
-	cmd := newCustomHookCmd(ctx, scriptPath, input, &stdout, &stderr)
-	err := cmd.Run()
+	cmd := newCustomHookCmd(ctx, scriptPath, input, &stdout, &stderr, syscall.Kill, (*os.Process).Kill)
+	err := run(cmd)
 	if ctx.Err() != nil {
 		return stdout.Bytes(), stderr.Bytes(), ctx.Err()
 	}
 	return stdout.Bytes(), stderr.Bytes(), err
+}
+
+func execCustomHook(ctx context.Context, scriptPath string, input []byte) ([]byte, []byte, error) {
+	return execCustomHookWith(ctx, scriptPath, input, (*exec.Cmd).Run)
 }
 
 func applyOverwriteToCustomInput(payload *Payload, args *ToolArgs, overwrite map[string]any) {

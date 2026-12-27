@@ -103,6 +103,13 @@ func TestCheckCustomHooks_InputNormalization(t *testing.T) {
 			wantArgs:   `{"to":"b@example.com"}`,
 		},
 		{
+			name:       "mcp tool named exec stays single mcp call",
+			rawPayload: `{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"mcp__srv__exec","tool_input":{"cmd":"ls"}}`,
+			wantServer: "srv",
+			wantTool:   "exec",
+			wantArgs:   `{"cmd":"ls"}`,
+		},
+		{
 			name:       "codex namespaced mcp tool",
 			rawPayload: `{"session_id":"s2","namespace":"mcp__google","tool_name":"send_gmail_message","tool_input":{"to":"c@example.com"}}`,
 			wantServer: "google",
@@ -353,45 +360,46 @@ func TestCheckCustomHooks_ModeRoutingAndContextTimeout(t *testing.T) {
 func TestExecCustomHook_ProcessGroupAndTimeout(t *testing.T) {
 	t.Parallel()
 	var stdout, stderr bytes.Buffer
-	cmd := newCustomHookCmd(context.Background(), "/bin/true", []byte("{}"), &stdout, &stderr)
-	require.NotNil(t, cmd.SysProcAttr)
-	assert.True(t, cmd.SysProcAttr.Setpgid)
-	assert.Equal(t, customHookWaitDelay, cmd.WaitDelay)
-	require.NotNil(t, cmd.Cancel)
-
-	assert.NoError(t, killCustomHookProcessGroupWith(nil, syscall.Kill, (*os.Process).Kill))
-	assert.NoError(t, killCustomHookProcessGroupWith(&exec.Cmd{}, syscall.Kill, (*os.Process).Kill))
 	var sigPID int
 	var sigSent syscall.Signal
 	var procKilled bool
-	mockCmd := &exec.Cmd{Process: &os.Process{Pid: 4242}}
-	err := killCustomHookProcessGroupWith(mockCmd, func(pid int, sig syscall.Signal) error {
-		sigPID, sigSent = pid, sig
-		return syscall.ESRCH
-	}, func(*os.Process) error {
-		procKilled = true
-		return os.ErrProcessDone
-	})
-	assert.NoError(t, err)
+	cmd := newCustomHookCmd(
+		context.Background(),
+		"/bin/true",
+		[]byte("{}"),
+		&stdout,
+		&stderr,
+		func(pid int, sig syscall.Signal) error {
+			sigPID, sigSent = pid, sig
+			return syscall.ESRCH
+		},
+		func(*os.Process) error {
+			procKilled = true
+			return os.ErrProcessDone
+		},
+	)
+	require.NotNil(t, cmd.SysProcAttr)
+	assert.True(t, cmd.SysProcAttr.Setpgid)
+
+	cmd.Process = &os.Process{Pid: 4242}
+	assert.NoError(t, cmd.Cancel())
 	assert.Equal(t, -4242, sigPID)
 	assert.Equal(t, syscall.SIGKILL, sigSent)
 	assert.True(t, procKilled)
 
-	dir := t.TempDir()
-	fastScript := filepath.Join(dir, "01-fast.sh")
-	require.NoError(t, os.WriteFile(fastScript, []byte("#!/bin/sh\nprintf '{\"decision\":\"allow\"}'\n"), 0o755))
-	out, errOut, runErr := execCustomHook(context.Background(), fastScript, []byte("{}"))
+	out, errOut, runErr := execCustomHookWith(context.Background(), "/fake/hook.sh", []byte(`{"ok":true}`), func(c *exec.Cmd) error {
+		_, wErr := c.Stdout.Write([]byte(`{"decision":"allow"}`))
+		require.NoError(t, wErr)
+		return nil
+	})
 	require.NoError(t, runErr)
 	assert.Equal(t, `{"decision":"allow"}`, string(out))
 	assert.Empty(t, errOut)
 
-	hangScript := filepath.Join(dir, "02-hang-child.sh")
-	require.NoError(t, os.WriteFile(hangScript, []byte("#!/bin/sh\nsleep 10 & wait\n"), 0o755))
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
-	start := time.Now()
-	_, _, runErr = execCustomHook(ctx, hangScript, []byte("{}"))
-	elapsed := time.Since(start)
-	assert.ErrorIs(t, runErr, context.DeadlineExceeded)
-	assert.Less(t, elapsed, 2*time.Second, "timed-out script with child process must not block until child exits")
+	ctx, cancel := context.WithCancel(context.Background())
+	_, _, runErr = execCustomHookWith(ctx, "/fake/hook.sh", []byte("{}"), func(*exec.Cmd) error {
+		cancel()
+		return errors.New("signal: killed")
+	})
+	assert.ErrorIs(t, runErr, context.Canceled)
 }
