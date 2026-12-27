@@ -1,12 +1,16 @@
-// Package config loads and validates runtime configuration for the preview service.
+// Package config loads and validates declarative YAML configuration for the preview service.
 package config
 
 import (
-	"strconv"
+	"bytes"
+	"errors"
+	"io"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/samber/oops"
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -34,26 +38,18 @@ const (
 
 // Config holds runtime settings for the preview service.
 type Config struct {
-	Port              int
-	DataDir           string
-	DefaultTTL        time.Duration
-	MaxBundleBytes    int64
-	MaxExtractedBytes int64
-	MaxFiles          int
-	MaxPreviews       int
-	SweepInterval     time.Duration
+	Port              int           `yaml:"port"`
+	DataDir           string        `yaml:"data_dir"`
+	DefaultTTL        time.Duration `yaml:"default_ttl"`
+	MaxBundleBytes    int64         `yaml:"max_bundle_bytes"`
+	MaxExtractedBytes int64         `yaml:"max_extracted_bytes"`
+	MaxFiles          int           `yaml:"max_files"`
+	MaxPreviews       int           `yaml:"max_previews"`
+	SweepInterval     time.Duration `yaml:"sweep_interval"`
 }
 
-// Load parses preview configuration from getenv, applying defaults and validating limits.
-func Load(getenv func(string) string) (Config, error) {
-	lookup := func(key string) string {
-		if getenv == nil {
-			return ""
-		}
-		return strings.TrimSpace(getenv(key))
-	}
-
-	cfg := Config{
+func defaultConfig() Config {
+	return Config{
 		Port:              DefaultPort,
 		DataDir:           DefaultDataDir,
 		DefaultTTL:        DefaultTTL,
@@ -63,80 +59,65 @@ func Load(getenv func(string) string) (Config, error) {
 		MaxPreviews:       DefaultMaxPreviews,
 		SweepInterval:     DefaultSweepInterval,
 	}
+}
 
-	var err error
-	if cfg.Port, err = parsePositiveInt(lookup, "PREVIEW_PORT", cfg.Port); err != nil {
-		return Config{}, err
+// LoadFile reads preview configuration from a YAML file at path.
+// An empty path returns default configuration.
+func LoadFile(path string) (Config, error) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return defaultConfig(), nil
 	}
-	if cfg.Port > maxPort {
-		return Config{}, oops.In(errDomain).With("key", "PREVIEW_PORT").With("value", cfg.Port).Errorf("PREVIEW_PORT must be <= %d", maxPort)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Config{}, oops.In(errDomain).With("path", path).Wrapf(err, "read config file")
 	}
-	if v := lookup("PREVIEW_DATA_DIR"); v != "" {
-		cfg.DataDir = v
-	}
-	if cfg.DefaultTTL, err = parsePositiveDuration(lookup, "PREVIEW_DEFAULT_TTL", cfg.DefaultTTL); err != nil {
-		return Config{}, err
-	}
-	if cfg.MaxBundleBytes, err = parsePositiveInt64(lookup, "PREVIEW_MAX_BUNDLE_BYTES", cfg.MaxBundleBytes); err != nil {
-		return Config{}, err
-	}
-	if cfg.MaxExtractedBytes, err = parsePositiveInt64(lookup, "PREVIEW_MAX_EXTRACTED_BYTES", cfg.MaxExtractedBytes); err != nil {
-		return Config{}, err
-	}
-	if cfg.MaxFiles, err = parsePositiveInt(lookup, "PREVIEW_MAX_FILES", cfg.MaxFiles); err != nil {
-		return Config{}, err
-	}
-	if cfg.MaxPreviews, err = parsePositiveInt(lookup, "PREVIEW_MAX_PREVIEWS", cfg.MaxPreviews); err != nil {
-		return Config{}, err
-	}
-	if cfg.SweepInterval, err = parsePositiveDuration(lookup, "PREVIEW_SWEEP_INTERVAL", cfg.SweepInterval); err != nil {
-		return Config{}, err
-	}
+	return Parse(data)
+}
 
+// Parse decodes strict YAML preview configuration, applying defaults for omitted
+// fields and validating port bounds and positive limits.
+func Parse(data []byte) (Config, error) {
+	cfg := defaultConfig()
+	if len(bytes.TrimSpace(data)) == 0 {
+		return cfg, nil
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
+		return Config{}, oops.In(errDomain).Wrapf(err, "parse config yaml")
+	}
+	cfg.DataDir = strings.TrimSpace(cfg.DataDir)
+	if err := validate(cfg); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
 }
 
-func parsePositiveInt(lookup func(string) string, key string, def int) (int, error) {
-	raw := lookup(key)
-	if raw == "" {
-		return def, nil
+func validate(cfg Config) error {
+	if cfg.Port <= 0 || cfg.Port > maxPort {
+		return oops.In(errDomain).With("field", "port").With("value", cfg.Port).Errorf("port must be between 1 and %d", maxPort)
 	}
-	n, err := strconv.Atoi(raw)
-	if err != nil {
-		return 0, oops.In(errDomain).With("key", key).With("value", raw).Wrapf(err, "parse %s", key)
+	if cfg.DataDir == "" {
+		return oops.In(errDomain).With("field", "data_dir").New("data_dir must not be empty")
 	}
-	if n <= 0 {
-		return 0, oops.In(errDomain).With("key", key).With("value", n).Errorf("%s must be positive", key)
+	if cfg.DefaultTTL <= 0 {
+		return oops.In(errDomain).With("field", "default_ttl").With("value", cfg.DefaultTTL).New("default_ttl must be positive")
 	}
-	return n, nil
-}
-
-func parsePositiveInt64(lookup func(string) string, key string, def int64) (int64, error) {
-	raw := lookup(key)
-	if raw == "" {
-		return def, nil
+	if cfg.MaxBundleBytes <= 0 {
+		return oops.In(errDomain).With("field", "max_bundle_bytes").With("value", cfg.MaxBundleBytes).New("max_bundle_bytes must be positive")
 	}
-	n, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil {
-		return 0, oops.In(errDomain).With("key", key).With("value", raw).Wrapf(err, "parse %s", key)
+	if cfg.MaxExtractedBytes <= 0 {
+		return oops.In(errDomain).With("field", "max_extracted_bytes").With("value", cfg.MaxExtractedBytes).New("max_extracted_bytes must be positive")
 	}
-	if n <= 0 {
-		return 0, oops.In(errDomain).With("key", key).With("value", n).Errorf("%s must be positive", key)
+	if cfg.MaxFiles <= 0 {
+		return oops.In(errDomain).With("field", "max_files").With("value", cfg.MaxFiles).New("max_files must be positive")
 	}
-	return n, nil
-}
-
-func parsePositiveDuration(lookup func(string) string, key string, def time.Duration) (time.Duration, error) {
-	raw := lookup(key)
-	if raw == "" {
-		return def, nil
+	if cfg.MaxPreviews <= 0 {
+		return oops.In(errDomain).With("field", "max_previews").With("value", cfg.MaxPreviews).New("max_previews must be positive")
 	}
-	d, err := time.ParseDuration(raw)
-	if err != nil {
-		return 0, oops.In(errDomain).With("key", key).With("value", raw).Wrapf(err, "parse %s", key)
+	if cfg.SweepInterval <= 0 {
+		return oops.In(errDomain).With("field", "sweep_interval").With("value", cfg.SweepInterval).New("sweep_interval must be positive")
 	}
-	if d <= 0 {
-		return 0, oops.In(errDomain).With("key", key).With("value", raw).Errorf("%s must be positive", key)
-	}
-	return d, nil
+	return nil
 }

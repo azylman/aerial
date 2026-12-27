@@ -23,6 +23,8 @@ var (
 	ErrBundleTooLarge = errors.New("preview bundle too large")
 	// ErrInvalidArchive indicates a preview archive is malformed or contains disallowed entries.
 	ErrInvalidArchive = errors.New("invalid preview archive")
+	// ErrPickTooLarge indicates a serialized pick event exceeded the maximum event line size.
+	ErrPickTooLarge = errors.New("pick event too large")
 
 	slugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 )

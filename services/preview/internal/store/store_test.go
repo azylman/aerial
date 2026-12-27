@@ -6,10 +6,13 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -26,6 +29,43 @@ type tarEntry struct {
 	body     string
 	typeflag byte
 	linkname string
+}
+
+type failingReader struct {
+	err error
+}
+
+func (f *failingReader) Read([]byte) (int, error) {
+	return 0, f.err
+}
+
+type cancelOnReadReader struct {
+	data   []byte
+	off    int
+	cancel context.CancelFunc
+}
+
+func (c *cancelOnReadReader) Read(p []byte) (int, error) {
+	if c.off >= len(c.data) {
+		return 0, io.EOF
+	}
+	n := copy(p, c.data[c.off:])
+	c.off += n
+	c.cancel()
+	return n, nil
+}
+
+type blockingReader struct {
+	started chan struct{}
+	release chan struct{}
+	once    sync.Once
+	r       io.Reader
+}
+
+func (b *blockingReader) Read(p []byte) (int, error) {
+	b.once.Do(func() { close(b.started) })
+	<-b.release
+	return b.r.Read(p)
 }
 
 func defaultTestConfig(dir string) config.Config {
@@ -107,7 +147,7 @@ func TestNew_ValidationAndLayout(t *testing.T) {
 	st, err := New(defaultTestConfig(dir))
 	require.NoError(t, err)
 	assert.NotNil(t, st)
-	for _, sub := range []string{"versions", "_meta", "_events"} {
+	for _, sub := range []string{"versions", "_staging", "_meta", "_events"} {
 		info, statErr := os.Stat(filepath.Join(dir, sub))
 		require.NoError(t, statErr)
 		assert.True(t, info.IsDir())
@@ -135,6 +175,9 @@ func TestStore_PublishRawAndGzipAndRepublishPrunesOld(t *testing.T) {
 	assert.Equal(t, int64(len("<h1>v1</h1>")+len("console.log(1);")), meta1.BytesTotal)
 	assert.True(t, meta1.ExpiresAt.After(meta1.CreatedAt))
 
+	_, err = st.RecordPick("demo", model.PickEvent{OptionID: "keep-on-live-republish", Label: "Keep"})
+	require.NoError(t, err)
+
 	root1, err := st.OpenSiteRoot("demo")
 	require.NoError(t, err)
 	data, err := root1.ReadFile("index.html")
@@ -156,9 +199,10 @@ func TestStore_PublishRawAndGzipAndRepublishPrunesOld(t *testing.T) {
 	require.Len(t, entries, 1)
 	assert.Equal(t, meta2.ActiveVersion, entries[0].Name())
 
-	got, err := st.GetMeta("demo")
+	picks, err := st.ListPicks("demo")
 	require.NoError(t, err)
-	assert.Equal(t, meta2.ActiveVersion, got.ActiveVersion)
+	require.Len(t, picks, 1)
+	assert.Equal(t, "keep-on-live-republish", picks[0].OptionID)
 
 	root2, err := st.OpenSiteRoot("demo")
 	require.NoError(t, err)
@@ -166,6 +210,67 @@ func TestStore_PublishRawAndGzipAndRepublishPrunesOld(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "body{}", string(data))
 	require.NoError(t, root2.Close())
+}
+
+func TestStore_PublishDoesNotBlockReadsWhileReadingUpload(t *testing.T) {
+	t.Parallel()
+
+	cfg := defaultTestConfig(t.TempDir())
+	st, err := New(cfg)
+	require.NoError(t, err)
+
+	raw := buildTar(t, []tarEntry{{name: "index.html", body: "live"}})
+	_, err = st.PublishTar(t.Context(), "existing", "Existing", time.Hour, bytes.NewReader(raw))
+	require.NoError(t, err)
+
+	br := &blockingReader{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+		r:       bytes.NewReader(raw),
+	}
+	errCh := make(chan error, 1)
+	go func() {
+		_, pubErr := st.PublishTar(t.Context(), "slow", "Slow", time.Hour, br)
+		errCh <- pubErr
+	}()
+
+	<-br.started
+	got, err := st.GetMeta("existing")
+	require.NoError(t, err)
+	assert.Equal(t, "existing", got.Slug)
+	list, err := st.List()
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+
+	root, err := st.OpenSiteRoot("existing")
+	require.NoError(t, err)
+	require.NoError(t, root.Close())
+
+	close(br.release)
+	require.NoError(t, <-errCh)
+}
+
+func TestStore_RepublishOverExpiredClearsOldPicks(t *testing.T) {
+	t.Parallel()
+
+	cfg := defaultTestConfig(t.TempDir())
+	st, err := New(cfg)
+	require.NoError(t, err)
+
+	raw := buildTar(t, []tarEntry{{name: "index.html", body: "v1"}})
+	meta, err := st.PublishTar(t.Context(), "reuse", "v1", time.Hour, bytes.NewReader(raw))
+	require.NoError(t, err)
+	_, err = st.RecordPick("reuse", model.PickEvent{OptionID: "stale"})
+	require.NoError(t, err)
+
+	meta.ExpiresAt = time.Now().UTC().Add(-time.Minute)
+	overwriteMeta(t, cfg, meta)
+
+	_, err = st.PublishTar(t.Context(), "reuse", "v2", time.Hour, bytes.NewReader(raw))
+	require.NoError(t, err)
+	picks, err := st.ListPicks("reuse")
+	require.NoError(t, err)
+	assert.Empty(t, picks)
 }
 
 func TestStore_PublishInvalidArchives(t *testing.T) {
@@ -268,9 +373,25 @@ func TestStore_PublishSizeAndFileCaps(t *testing.T) {
 		_, err = st.PublishTar(t.Context(), "too-many", "Many", time.Hour, bytes.NewReader(raw))
 		require.ErrorIs(t, err, model.ErrBundleTooLarge)
 	})
+
+	t.Run("repeated root dot entries hit cap", func(t *testing.T) {
+		t.Parallel()
+		cfg := defaultTestConfig(t.TempDir())
+		cfg.MaxFiles = 3
+		st, err := New(cfg)
+		require.NoError(t, err)
+		entries := []tarEntry{
+			{name: "./", typeflag: tar.TypeDir},
+			{name: "./", typeflag: tar.TypeDir},
+			{name: "./", typeflag: tar.TypeDir},
+			{name: "index.html", body: "ok"},
+		}
+		_, err = st.PublishTar(t.Context(), "dot-flood", "Flood", time.Hour, bytes.NewReader(buildTarGz(t, entries)))
+		require.ErrorIs(t, err, model.ErrBundleTooLarge)
+	})
 }
 
-func TestStore_EvictsOldestWhenMaxPreviewsExceeded(t *testing.T) {
+func TestStore_EvictsExpiredBeforeOldestAndKeepsCurrent(t *testing.T) {
 	t.Parallel()
 
 	cfg := defaultTestConfig(t.TempDir())
@@ -280,26 +401,30 @@ func TestStore_EvictsOldestWhenMaxPreviewsExceeded(t *testing.T) {
 
 	base := time.Now().UTC().Add(-10 * time.Minute)
 	raw := buildTar(t, []tarEntry{{name: "index.html", body: "ok"}})
-	for i, slug := range []string{"first", "second", "third"} {
-		meta, pubErr := st.PublishTar(t.Context(), slug, slug, time.Hour, bytes.NewReader(raw))
-		require.NoError(t, pubErr)
-		if i < 2 {
-			meta.CreatedAt = base.Add(time.Duration(i) * time.Minute)
-			overwriteMeta(t, cfg, meta)
-		}
-	}
 
-	list, err := st.List()
+	oldestLive, err := st.PublishTar(t.Context(), "oldest-live", "live", 2*time.Hour, bytes.NewReader(raw))
 	require.NoError(t, err)
-	require.Len(t, list, 2)
-	assert.Equal(t, "third", list[0].Slug)
-	assert.Equal(t, "second", list[1].Slug)
+	oldestLive.CreatedAt = base
+	overwriteMeta(t, cfg, oldestLive)
 
-	_, err = st.GetMeta("first")
+	newerExpired, err := st.PublishTar(t.Context(), "newer-expired", "exp", time.Hour, bytes.NewReader(raw))
+	require.NoError(t, err)
+	newerExpired.CreatedAt = base.Add(5 * time.Minute)
+	newerExpired.ExpiresAt = time.Now().UTC().Add(-time.Minute)
+	overwriteMeta(t, cfg, newerExpired)
+
+	_, err = st.PublishTar(t.Context(), "third", "third", time.Hour, bytes.NewReader(raw))
+	require.NoError(t, err)
+
+	_, err = st.GetMeta("newer-expired")
 	require.ErrorIs(t, err, model.ErrNotFound)
+	_, err = st.GetMeta("oldest-live")
+	require.NoError(t, err)
+	_, err = st.GetMeta("third")
+	require.NoError(t, err)
 }
 
-func TestStore_PicksLifecycleAndDelete(t *testing.T) {
+func TestStore_PicksLifecycleValidationAndDelete(t *testing.T) {
 	t.Parallel()
 
 	st, err := New(defaultTestConfig(t.TempDir()))
@@ -334,6 +459,13 @@ func TestStore_PicksLifecycleAndDelete(t *testing.T) {
 	ev1, err := st.RecordPick("picks", model.PickEvent{OptionID: "opt-a", Label: "Option A", Note: "clean"})
 	require.NoError(t, err)
 	assert.False(t, ev1.PickedAt.IsZero())
+
+	// Oversized escaped pick is rejected without corrupting subsequent ListPicks calls.
+	_, err = st.RecordPick("picks", model.PickEvent{
+		OptionID: "too-big",
+		Note:     strings.Repeat("<", 200000),
+	})
+	require.ErrorIs(t, err, model.ErrPickTooLarge)
 
 	customTime := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
 	ev2, err := st.RecordPick("picks", model.PickEvent{OptionID: "opt-b", Label: "Option B", PickedAt: customTime})
@@ -397,7 +529,7 @@ func TestStore_ExpiredAndSweep(t *testing.T) {
 	require.ErrorIs(t, err, context.Canceled)
 }
 
-func TestStore_CorruptMetadataAndPickLog(t *testing.T) {
+func TestStore_CorruptMetadataSkippedOnListAndSweep(t *testing.T) {
 	t.Parallel()
 
 	cfg := defaultTestConfig(t.TempDir())
@@ -406,25 +538,28 @@ func TestStore_CorruptMetadataAndPickLog(t *testing.T) {
 
 	err = os.WriteFile(filepath.Join(cfg.DataDir, "_meta", ".tmp-partial.json"), []byte("{"), 0o644)
 	require.NoError(t, err)
-	list, err := st.List()
-	require.NoError(t, err)
-	assert.Empty(t, list)
-
-	raw := buildTar(t, []tarEntry{{name: "index.html", body: "ok"}})
-	_, err = st.PublishTar(t.Context(), "picks-corrupt", "Picks", time.Hour, bytes.NewReader(raw))
-	require.NoError(t, err)
-	err = os.WriteFile(filepath.Join(cfg.DataDir, "_events", "picks-corrupt.jsonl"), []byte("\n{bad-json\n"), 0o644)
-	require.NoError(t, err)
-	_, err = st.ListPicks("picks-corrupt")
-	require.Error(t, err)
-
 	err = os.WriteFile(filepath.Join(cfg.DataDir, "_meta", "broken.json"), []byte("{bad"), 0o644)
 	require.NoError(t, err)
+
+	raw := buildTar(t, []tarEntry{{name: "index.html", body: "ok"}})
+	_, err = st.PublishTar(t.Context(), "healthy", "Healthy", time.Hour, bytes.NewReader(raw))
+	require.NoError(t, err)
+
 	_, err = st.GetMeta("broken")
 	require.Error(t, err)
-	_, err = st.List()
-	require.Error(t, err)
-	_, err = st.SweepExpired(t.Context(), time.Now().UTC())
+
+	list, err := st.List()
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	assert.Equal(t, "healthy", list[0].Slug)
+
+	swept, err := st.SweepExpired(t.Context(), time.Now().UTC())
+	require.NoError(t, err)
+	assert.Zero(t, swept)
+
+	err = os.WriteFile(filepath.Join(cfg.DataDir, "_events", "healthy.jsonl"), []byte("\n{bad-json\n"), 0o644)
+	require.NoError(t, err)
+	_, err = st.ListPicks("healthy")
 	require.Error(t, err)
 }
 
@@ -480,20 +615,63 @@ func TestStore_TrailingOversizeAndCorruptBody(t *testing.T) {
 
 	_, err = st.PublishTar(t.Context(), "err-reader", "Err", time.Hour, &failingReader{err: io.ErrUnexpectedEOF})
 	require.ErrorIs(t, err, model.ErrInvalidArchive)
+
+	// Truncated tar body mid-file classifies as ErrInvalidArchive.
+	longRaw := buildTar(t, []tarEntry{{name: "big.txt", body: strings.Repeat("x", 1000)}})
+	_, err = st.PublishTar(t.Context(), "truncated-body", "Trunc", time.Hour, bytes.NewReader(longRaw[:600]))
+	require.ErrorIs(t, err, model.ErrInvalidArchive)
+
+	// Overflow guard in maxDecompressedLimit and direct copyArchiveEntry error paths.
+	assert.Equal(t, int64(math.MaxInt64-1), maxDecompressedLimit(config.Config{
+		MaxExtractedBytes: math.MaxInt64 - 10,
+		MaxFiles:          10,
+	}))
+	_, err = copyArchiveEntry("s", "f", &failingWriter{err: errors.New("disk full")}, bytes.NewReader([]byte("abc")))
+	require.ErrorContains(t, err, "disk full")
+	assert.NotErrorIs(t, err, model.ErrInvalidArchive)
+	_, err = copyArchiveEntry("s", "f", io.Discard, &failingReader{err: context.Canceled})
+	require.ErrorIs(t, err, context.Canceled)
+	assert.NotErrorIs(t, err, model.ErrInvalidArchive)
+
+	// Decompressed stream cap rejects a gzip bomb (oversized PAX header) during tar.Next.
+	decompCfg := defaultTestConfig(t.TempDir())
+	decompCfg.MaxBundleBytes = 1 << 20
+	decompCfg.MaxExtractedBytes = 10
+	decompCfg.MaxFiles = 1
+	decompSt, err := New(decompCfg)
+	require.NoError(t, err)
+	var paxTar bytes.Buffer
+	tw := tar.NewWriter(&paxTar)
+	require.NoError(t, tw.WriteHeader(&tar.Header{
+		Name:       "index.html",
+		Typeflag:   tar.TypeReg,
+		Size:       2,
+		Mode:       0o644,
+		PAXRecords: map[string]string{"comment": strings.Repeat("x", 4000)},
+	}))
+	_, err = tw.Write([]byte("ok"))
+	require.NoError(t, err)
+	require.NoError(t, tw.Close())
+	var gzBomb bytes.Buffer
+	gw := gzip.NewWriter(&gzBomb)
+	_, err = gw.Write(paxTar.Bytes())
+	require.NoError(t, err)
+	require.NoError(t, gw.Close())
+	_, err = decompSt.PublishTar(t.Context(), "decomp-bomb", "bomb", time.Hour, bytes.NewReader(gzBomb.Bytes()))
+	require.ErrorIs(t, err, model.ErrBundleTooLarge)
 }
 
-type failingReader struct {
+type failingWriter struct {
 	err error
 }
 
-func (f *failingReader) Read([]byte) (int, error) {
+func (f *failingWriter) Write([]byte) (int, error) {
 	return 0, f.err
 }
 
 func TestStore_TieBreaksAndKeepSlugEviction(t *testing.T) {
 	t.Parallel()
 
-	// Tie-break sorting in List and evictExcessPreviews when CreatedAt matches.
 	cfg := defaultTestConfig(t.TempDir())
 	cfg.MaxPreviews = 2
 	st, err := New(cfg)
@@ -512,13 +690,11 @@ func TestStore_TieBreaksAndKeepSlugEviction(t *testing.T) {
 	assert.Equal(t, "alpha", list[0].Slug)
 	assert.Equal(t, "beta", list[1].Slug)
 
-	// Publishing a third with the same timestamp evicts "alpha" (lexicographically first).
 	_, err = st.PublishTar(t.Context(), "gamma", "gamma", time.Hour, bytes.NewReader(raw))
 	require.NoError(t, err)
 	_, err = st.GetMeta("alpha")
 	require.ErrorIs(t, err, model.ErrNotFound)
 
-	// Keep-slug is skipped during eviction even when it has the oldest CreatedAt.
 	evictCfg := defaultTestConfig(t.TempDir())
 	evictCfg.MaxPreviews = 1
 	evictSt, err := New(evictCfg)
@@ -548,28 +724,35 @@ func TestStore_ArchiveStreamFaults(t *testing.T) {
 	_, err = st.PublishTar(t.Context(), "bad-crc", "bad-crc", time.Hour, bytes.NewReader(gz))
 	require.ErrorIs(t, err, model.ErrInvalidArchive)
 
-	// File blocking parent directory inside archive fails MkdirAll.
+	// Non-gzip data trailing a valid gzip member is rejected with ErrInvalidArchive.
+	validGz := buildTarGz(t, []tarEntry{{name: "index.html", body: "ok"}})
+	_, err = st.PublishTar(t.Context(), "post-gz-junk", "junk", time.Hour, io.MultiReader(
+		bytes.NewReader(validGz),
+		bytes.NewReader(make([]byte, 1024)),
+	))
+	require.ErrorIs(t, err, model.ErrInvalidArchive)
+
+	// File blocking parent directory or directory entry classifies as ErrInvalidArchive.
 	conflicting := buildTar(t, []tarEntry{
 		{name: "dir", body: "file"},
 		{name: "dir/sub.html", body: "blocked"},
 	})
 	_, err = st.PublishTar(t.Context(), "dir-conflict", "conflict", time.Hour, bytes.NewReader(conflicting))
-	require.Error(t, err)
+	require.ErrorIs(t, err, model.ErrInvalidArchive)
 
-	// File blocking directory entry inside archive fails MkdirAll on TypeDir.
 	conflictingDir := buildTar(t, []tarEntry{
 		{name: "node", body: "file"},
 		{name: "node/sub", typeflag: tar.TypeDir},
 	})
 	_, err = st.PublishTar(t.Context(), "dir-entry-conflict", "conflict", time.Hour, bytes.NewReader(conflictingDir))
-	require.Error(t, err)
+	require.ErrorIs(t, err, model.ErrInvalidArchive)
 
 	// Oversized bundle detected while reading header/body of single large file.
 	smallCfg := defaultTestConfig(t.TempDir())
 	smallCfg.MaxBundleBytes = 600
 	smallSt, err := New(smallCfg)
 	require.NoError(t, err)
-	bigFile := buildTar(t, []tarEntry{{name: "big.bin", body: string(bytes.Repeat([]byte("a"), 2000))}})
+	bigFile := buildTar(t, []tarEntry{{name: "big.bin", body: strings.Repeat("a", 2000)}})
 	_, err = smallSt.PublishTar(t.Context(), "mid-stream-big", "big", time.Hour, bytes.NewReader(bigFile))
 	require.ErrorIs(t, err, model.ErrBundleTooLarge)
 
@@ -590,15 +773,6 @@ func TestStore_ArchiveStreamFaults(t *testing.T) {
 		cancel: cancel,
 	})
 	require.ErrorIs(t, err, context.Canceled)
-
-	// Read error after a valid gzip stream triggers rawDrainErr.
-	validGz := buildTarGz(t, []tarEntry{{name: "index.html", body: "ok"}})
-	_, err = st.PublishTar(t.Context(), "post-gz-err", "err", time.Hour, io.MultiReader(
-		bytes.NewReader(validGz),
-		bytes.NewReader(make([]byte, 1024)),
-		&failingReader{err: io.ErrUnexpectedEOF},
-	))
-	require.ErrorIs(t, err, model.ErrInvalidArchive)
 }
 
 func TestStore_FilesystemFaults(t *testing.T) {
@@ -638,12 +812,12 @@ func TestStore_FilesystemFaults(t *testing.T) {
 	_, err = st.SweepExpired(t.Context(), time.Now().UTC())
 	require.Error(t, err)
 
-	// Missing _meta file replaced by a regular file at _meta fails Delete stat.
+	// Missing _meta path replaced by a regular file fails Delete stat.
 	require.NoError(t, os.WriteFile(filepath.Join(cfg.DataDir, "_meta"), []byte("x"), 0o644))
 	err = st.Delete("beta")
 	require.Error(t, err)
 
-	// Replacing versions/<slug> with a file fails stage directory creation.
+	// Replacing versions/<slug> with a file fails commitVersion directory creation.
 	verCfg := defaultTestConfig(t.TempDir())
 	verSt, err := New(verCfg)
 	require.NoError(t, err)
@@ -651,7 +825,7 @@ func TestStore_FilesystemFaults(t *testing.T) {
 	_, err = verSt.PublishTar(t.Context(), "file-block", "x", time.Hour, bytes.NewReader(raw))
 	require.Error(t, err)
 
-	// Oversized JSONL line triggers scanner error and stale version dir gets pruned.
+	// Oversized JSONL line triggers scanner error in ListPicks.
 	evCfg := defaultTestConfig(t.TempDir())
 	evSt, err := New(evCfg)
 	require.NoError(t, err)
@@ -661,14 +835,6 @@ func TestStore_FilesystemFaults(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(evCfg.DataDir, "_events", "huge-ev.jsonl"), hugeLine, 0o644))
 	_, err = evSt.ListPicks("huge-ev")
 	require.Error(t, err)
-	oldDir := filepath.Join(evCfg.DataDir, "versions", "huge-ev", "stale-old")
-	require.NoError(t, os.MkdirAll(oldDir, 0o755))
-	meta2, err := evSt.PublishTar(t.Context(), "huge-ev", "x2", time.Hour, bytes.NewReader(raw))
-	require.NoError(t, err)
-	_, statErr := os.Stat(oldDir)
-	assert.ErrorIs(t, statErr, os.ErrNotExist)
-	_, err = evSt.GetMeta(meta2.Slug)
-	require.NoError(t, err)
 
 	// Non-directory metadata file read error & atomic rename cleanup when target is a directory.
 	renameCfg := defaultTestConfig(t.TempDir())
@@ -685,7 +851,7 @@ func TestStore_FilesystemFaults(t *testing.T) {
 	require.Len(t, tmpLeftovers, 1)
 	assert.Equal(t, "rename-fail.json", tmpLeftovers[0].Name())
 
-	// Non-empty directory at _events/<slug>.jsonl fails SweepExpired cleanup.
+	// Non-empty directory at _events/<slug>.jsonl fails SweepExpired, and best-effort eviction still commits.
 	swCfg := defaultTestConfig(t.TempDir())
 	swSt, err := New(swCfg)
 	require.NoError(t, err)
@@ -697,27 +863,15 @@ func TestStore_FilesystemFaults(t *testing.T) {
 	_, err = swSt.SweepExpired(t.Context(), time.Now().UTC())
 	require.Error(t, err)
 
-	// Non-empty directory at oldest preview events path surfaces error during eviction.
+	overwriteMeta(t, swCfg, expMeta)
+	_, err = swSt.PublishTar(t.Context(), "stuck", "repub-fail", time.Hour, bytes.NewReader(raw))
+	require.Error(t, err)
+
 	overwriteMeta(t, swCfg, expMeta)
 	swCfg.MaxPreviews = 1
 	swSt2, err := New(swCfg)
 	require.NoError(t, err)
-	_, err = swSt2.PublishTar(t.Context(), "newer-evict", "new", time.Hour, bytes.NewReader(raw))
-	require.Error(t, err)
-}
-
-type cancelOnReadReader struct {
-	data   []byte
-	off    int
-	cancel context.CancelFunc
-}
-
-func (c *cancelOnReadReader) Read(p []byte) (int, error) {
-	if c.off >= len(c.data) {
-		return 0, io.EOF
-	}
-	n := copy(p, c.data[c.off:])
-	c.off += n
-	c.cancel()
-	return n, nil
+	committed, err := swSt2.PublishTar(t.Context(), "post-commit-ok", "ok", time.Hour, bytes.NewReader(raw))
+	require.NoError(t, err)
+	assert.Equal(t, "post-commit-ok", committed.Slug)
 }

@@ -26,14 +26,14 @@ func (f *fakeSweeper) SweepExpired(ctx context.Context, now time.Time) (int, err
 	f.calls = append(f.calls, now)
 	count, err := f.count, f.err
 	f.mu.Unlock()
+	if ctx.Err() != nil {
+		return 0, ctx.Err()
+	}
 	if f.hitCh != nil {
 		select {
 		case f.hitCh <- struct{}{}:
 		default:
 		}
-	}
-	if ctx.Err() != nil {
-		return 0, ctx.Err()
 	}
 	return count, err
 }
@@ -47,9 +47,12 @@ func TestNewReaper_Validation(t *testing.T) {
 	_, err = NewReaper(&fakeSweeper{}, 0, nil)
 	require.Error(t, err)
 
-	r, err := NewReaper(&fakeSweeper{}, time.Second, nil)
+	r, err := NewReaper(&fakeSweeper{err: errors.New("boom")}, time.Second, nil)
 	require.NoError(t, err)
 	assert.NotNil(t, r)
+	require.NotPanics(t, func() {
+		r.sweepOnce(t.Context(), time.Now().UTC())
+	})
 }
 
 func TestReaper_RunSweepsAndStopsOnCancel(t *testing.T) {

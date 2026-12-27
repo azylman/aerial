@@ -13,12 +13,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/samber/oops"
@@ -30,16 +33,20 @@ import (
 const (
 	errDomain = "preview.store"
 
-	dirMode        = 0o755
-	fileMode       = 0o644
-	peekHeaderSize = 512
-	maxPickLineLen = 1 << 20
-	metaSuffix     = ".json"
-	eventsSuffix   = ".jsonl"
-	tempMetaPrefix = ".tmp-"
-	versionsSubdir = "versions"
-	metaSubdir     = "_meta"
-	eventsSubdir   = "_events"
+	dirMode           = 0o755
+	fileMode          = 0o644
+	peekHeaderSize    = 512
+	copyBufSize       = 32 << 10
+	maxPickLineLen    = 1 << 20
+	tarEntryOverhead  = 1024
+	tarTrailerReserve = 2048
+	metaSuffix        = ".json"
+	eventsSuffix      = ".jsonl"
+	tempMetaPrefix    = ".tmp-"
+	versionsSubdir    = "versions"
+	stagingSubdir     = "_staging"
+	metaSubdir        = "_meta"
+	eventsSubdir      = "_events"
 )
 
 // Store persists versioned preview bundles under cfg.DataDir.
@@ -68,7 +75,7 @@ func New(cfg config.Config) (*Store, error) {
 		return nil, oops.In(errDomain).New("store limits and default TTL must be positive")
 	}
 	s := &Store{cfg: cfg}
-	for _, dir := range []string{s.versionsDir(), s.metaDir(), s.eventsDir()} {
+	for _, dir := range []string{s.versionsDir(), s.stagingDir(), s.metaDir(), s.eventsDir()} {
 		if err := os.MkdirAll(dir, dirMode); err != nil {
 			return nil, oops.In(errDomain).With("dir", dir).Wrapf(err, "create store directory")
 		}
@@ -76,9 +83,10 @@ func New(cfg config.Config) (*Store, error) {
 	return s, nil
 }
 
-// PublishTar extracts a raw or gzip-compressed tar archive into a new version
-// directory for slug, atomically swaps its metadata file, prunes superseded
-// version directories, and evicts oldest slugs when MaxPreviews is exceeded.
+// PublishTar extracts a raw or gzip-compressed tar archive into an isolated
+// staging directory without holding the store lock, then briefly locks to move
+// the staged directory into place and atomically swap metadata. Post-commit
+// version pruning and eviction are best effort.
 func (s *Store) PublishTar(ctx context.Context, slug, title string, ttl time.Duration, r io.Reader) (meta model.PreviewMeta, err error) {
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return model.PreviewMeta{}, oops.In(errDomain).With("slug", slug).Wrapf(ctxErr, "publish canceled")
@@ -97,29 +105,25 @@ func (s *Store) PublishTar(ctx context.Context, slug, title string, ttl time.Dur
 		title = slug
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	now := time.Now().UTC()
 	versionID := newVersionID(now)
-	slugDir := s.slugVersionsDir(slug)
-	stageDir := filepath.Join(slugDir, versionID)
+	stageDir := filepath.Join(s.stagingDir(), versionID)
 	if mkErr := os.MkdirAll(stageDir, dirMode); mkErr != nil {
 		return model.PreviewMeta{}, oops.In(errDomain).With("slug", slug).Wrapf(mkErr, "create stage directory")
 	}
-
-	committed := false
+	moved := false
 	defer func() {
-		if !committed {
-			err = errors.Join(err, s.cleanupFailedStage(slug, stageDir))
+		if !moved {
+			err = errors.Join(err, os.RemoveAll(stageDir))
 		}
 	}()
 
-	tr, innerReader, cr, closeStream, err := openTarStream(r, slug, s.cfg.MaxBundleBytes)
+	maxDecompressed := maxDecompressedLimit(s.cfg)
+	tr, decompressed, cr, closeStream, err := openTarStream(r, slug, s.cfg.MaxBundleBytes, maxDecompressed)
 	if err != nil {
 		return model.PreviewMeta{}, err
 	}
-	filesCount, bytesTotal, extractErr := s.extractTar(ctx, slug, stageDir, tr, innerReader, cr)
+	filesCount, bytesTotal, extractErr := s.extractTar(ctx, slug, stageDir, tr, decompressed, cr, maxDecompressed)
 	if closeErr := closeStream(); extractErr == nil && closeErr != nil {
 		extractErr = oops.In(errDomain).With("slug", slug).Wrapf(errors.Join(model.ErrInvalidArchive, closeErr), "close archive stream")
 	}
@@ -136,16 +140,44 @@ func (s *Store) PublishTar(ctx context.Context, slug, title string, ttl time.Dur
 		FilesCount:    filesCount,
 		BytesTotal:    bytesTotal,
 	}
-	if err := s.writeMetaAtomic(meta); err != nil {
-		return model.PreviewMeta{}, err
+	return s.commitVersion(slug, versionID, stageDir, meta, now, &moved)
+}
+
+func (s *Store) commitVersion(slug, versionID, stageDir string, meta model.PreviewMeta, now time.Time, moved *bool) (out model.PreviewMeta, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if mkErr := os.MkdirAll(s.slugVersionsDir(slug), dirMode); mkErr != nil {
+		return model.PreviewMeta{}, oops.In(errDomain).With("slug", slug).Wrapf(mkErr, "create slug versions directory")
+	}
+	targetDir := filepath.Join(s.slugVersionsDir(slug), versionID)
+	if renErr := os.Rename(stageDir, targetDir); renErr != nil {
+		return model.PreviewMeta{}, oops.In(errDomain).With("slug", slug).Wrapf(renErr, "move staged preview")
+	}
+	*moved = true
+
+	committed := false
+	defer func() {
+		if !committed {
+			err = errors.Join(err, os.RemoveAll(targetDir))
+		}
+	}()
+
+	if prev, prevErr := s.readMetaLocked(slug); prevErr == nil && isExpired(prev, now) {
+		if rmErr := os.Remove(s.eventsPath(slug)); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			return model.PreviewMeta{}, oops.In(errDomain).With("slug", slug).Wrapf(rmErr, "clear expired events file")
+		}
+	}
+	if writeErr := s.writeMetaAtomic(meta); writeErr != nil {
+		return model.PreviewMeta{}, writeErr
 	}
 	committed = true
 
-	if err := s.pruneOldVersions(slug, versionID); err != nil {
-		return model.PreviewMeta{}, err
+	if pruneErr := s.pruneOldVersions(slug, versionID); pruneErr != nil {
+		slog.Warn("preview old version prune failed", "slug", slug, "error", pruneErr)
 	}
-	if err := s.evictExcessPreviews(slug); err != nil {
-		return model.PreviewMeta{}, err
+	if evictErr := s.evictExcessPreviews(slug, now); evictErr != nil {
+		slog.Warn("preview eviction failed", "slug", slug, "error", evictErr)
 	}
 	return meta, nil
 }
@@ -207,6 +239,7 @@ func (s *Store) OpenSiteRoot(slug string) (*os.Root, error) {
 }
 
 // RecordPick appends a pick event to slug's JSONL event log.
+// Events whose serialized JSON line exceeds maxPickLineLen are rejected with ErrPickTooLarge.
 func (s *Store) RecordPick(slug string, ev model.PickEvent) (model.PickEvent, error) {
 	if err := model.ValidateSlug(slug); err != nil {
 		return model.PickEvent{}, err
@@ -223,6 +256,9 @@ func (s *Store) RecordPick(slug string, ev model.PickEvent) (model.PickEvent, er
 	line, err := json.Marshal(ev)
 	if err != nil {
 		return model.PickEvent{}, oops.In(errDomain).With("slug", slug).Wrapf(err, "marshal pick event")
+	}
+	if len(line) > maxPickLineLen {
+		return model.PickEvent{}, oops.In(errDomain).With("slug", slug).Wrapf(model.ErrPickTooLarge, "pick event exceeds %d bytes", maxPickLineLen)
 	}
 	line = append(line, '\n')
 
@@ -307,6 +343,10 @@ func (s *Store) versionsDir() string {
 	return filepath.Join(s.cfg.DataDir, versionsSubdir)
 }
 
+func (s *Store) stagingDir() string {
+	return filepath.Join(s.cfg.DataDir, stagingSubdir)
+}
+
 func (s *Store) metaDir() string {
 	return filepath.Join(s.cfg.DataDir, metaSubdir)
 }
@@ -325,14 +365,6 @@ func (s *Store) metaPath(slug string) string {
 
 func (s *Store) eventsPath(slug string) string {
 	return filepath.Join(s.eventsDir(), slug+eventsSuffix)
-}
-
-func (s *Store) cleanupFailedStage(slug, stageDir string) error {
-	rmErr := os.RemoveAll(stageDir)
-	if _, err := os.Stat(s.metaPath(slug)); errors.Is(err, os.ErrNotExist) {
-		rmErr = errors.Join(rmErr, os.RemoveAll(s.slugVersionsDir(slug)))
-	}
-	return rmErr
 }
 
 func (s *Store) getActiveMetaLocked(slug string, now time.Time) (model.PreviewMeta, error) {
@@ -379,7 +411,8 @@ func (s *Store) readAllMetasLocked() ([]model.PreviewMeta, error) {
 		slug := strings.TrimSuffix(name, metaSuffix)
 		meta, err := readMetaFile(filepath.Join(s.metaDir(), name), slug)
 		if err != nil {
-			return nil, err
+			slog.Warn("skipping unreadable preview metadata", "slug", slug, "error", err)
+			continue
 		}
 		metas = append(metas, meta)
 	}
@@ -436,7 +469,7 @@ func (s *Store) pruneOldVersions(slug, activeVersion string) error {
 	return nil
 }
 
-func (s *Store) evictExcessPreviews(keepSlug string) error {
+func (s *Store) evictExcessPreviews(keepSlug string, now time.Time) error {
 	all, err := s.readAllMetasLocked()
 	if err != nil {
 		return err
@@ -446,6 +479,13 @@ func (s *Store) evictExcessPreviews(keepSlug string) error {
 		return nil
 	}
 	slices.SortFunc(all, func(a, b model.PreviewMeta) int {
+		aExp, bExp := isExpired(a, now), isExpired(b, now)
+		if aExp != bExp {
+			if aExp {
+				return -1
+			}
+			return 1
+		}
 		if cmp := a.CreatedAt.Compare(b.CreatedAt); cmp != 0 {
 			return cmp
 		}
@@ -482,7 +522,7 @@ func (s *Store) removeSlugFilesLocked(slug string) error {
 	return nil
 }
 
-func (s *Store) extractTar(ctx context.Context, slug, stageDir string, tr *tar.Reader, innerReader io.Reader, cr *countingReader) (filesCount int, bytesTotal int64, err error) {
+func (s *Store) extractTar(ctx context.Context, slug, stageDir string, tr *tar.Reader, decompressed, cr *countingReader, maxDecompressed int64) (filesCount int, bytesTotal int64, err error) {
 	root, err := os.OpenRoot(stageDir)
 	if err != nil {
 		return 0, 0, oops.In(errDomain).With("slug", slug).Wrapf(err, "open stage root")
@@ -497,14 +537,18 @@ func (s *Store) extractTar(ctx context.Context, slug, stageDir string, tr *tar.R
 			return 0, 0, oops.In(errDomain).With("slug", slug).Wrapf(ctxErr, "extract canceled")
 		}
 		hdr, nextErr := tr.Next()
-		if cr.n > s.cfg.MaxBundleBytes {
-			return 0, 0, bundleTooLargeErr(slug, "compressed bundle exceeds %d bytes", s.cfg.MaxBundleBytes)
+		if sizeErr := s.checkStreamLimits(slug, cr, decompressed, maxDecompressed); sizeErr != nil {
+			return 0, 0, sizeErr
 		}
 		if errors.Is(nextErr, io.EOF) {
 			break
 		}
 		if nextErr != nil {
 			return 0, 0, oops.In(errDomain).With("slug", slug).Wrapf(errors.Join(model.ErrInvalidArchive, nextErr), "read tar header")
+		}
+		entries++
+		if entries > s.cfg.MaxFiles {
+			return 0, 0, bundleTooLargeErr(slug, "archive exceeds %d entries", s.cfg.MaxFiles)
 		}
 		cleaned, skip, pathErr := cleanArchivePath(slug, hdr.Name, hdr.Typeflag)
 		if pathErr != nil {
@@ -513,50 +557,64 @@ func (s *Store) extractTar(ctx context.Context, slug, stageDir string, tr *tar.R
 		if skip {
 			continue
 		}
-		entries++
-		if entries > s.cfg.MaxFiles {
-			return 0, 0, bundleTooLargeErr(slug, "archive exceeds %d entries", s.cfg.MaxFiles)
+		written, isFile, entryErr := s.applyTarEntry(root, slug, cleaned, hdr, tr, bytesTotal, cr, decompressed, maxDecompressed)
+		if entryErr != nil {
+			return 0, 0, entryErr
 		}
-		switch hdr.Typeflag {
-		case tar.TypeDir:
-			if mkErr := root.MkdirAll(cleaned, dirMode); mkErr != nil {
-				return 0, 0, oops.In(errDomain).With("slug", slug).With("entry", cleaned).Wrapf(mkErr, "create archive directory")
-			}
-		case tar.TypeReg:
-			written, wErr := writeArchiveFile(root, slug, cleaned, hdr.Size, tr, s.cfg.MaxExtractedBytes-bytesTotal)
-			if wErr != nil {
-				if cr.n > s.cfg.MaxBundleBytes {
-					return 0, 0, bundleTooLargeErr(slug, "compressed bundle exceeds %d bytes", s.cfg.MaxBundleBytes)
-				}
-				return 0, 0, wErr
-			}
+		if isFile {
 			filesCount++
 			bytesTotal += written
-		default:
-			return 0, 0, oops.In(errDomain).With("slug", slug).With("entry", hdr.Name).Wrapf(model.ErrInvalidArchive, "unsupported tar entry type %d", hdr.Typeflag)
 		}
 	}
 
-	if drainErr := s.drainAndValidateStream(slug, innerReader, cr, filesCount, bytesTotal); drainErr != nil {
+	if drainErr := s.drainAndValidateStream(slug, decompressed, cr, maxDecompressed, filesCount, bytesTotal); drainErr != nil {
 		return 0, 0, drainErr
 	}
 	return filesCount, bytesTotal, nil
 }
 
-func (s *Store) drainAndValidateStream(slug string, innerReader io.Reader, cr *countingReader, filesCount int, bytesTotal int64) error {
+func (s *Store) applyTarEntry(root *os.Root, slug, cleaned string, hdr *tar.Header, tr *tar.Reader, bytesTotal int64, cr, decompressed *countingReader, maxDecompressed int64) (int64, bool, error) {
+	switch hdr.Typeflag {
+	case tar.TypeDir:
+		if mkErr := root.MkdirAll(cleaned, dirMode); mkErr != nil {
+			return 0, false, wrapMkdirErr(slug, cleaned, mkErr)
+		}
+		return 0, false, nil
+	case tar.TypeReg:
+		written, wErr := writeArchiveFile(root, slug, cleaned, hdr.Size, tr, s.cfg.MaxExtractedBytes-bytesTotal)
+		if wErr != nil {
+			if sizeErr := s.checkStreamLimits(slug, cr, decompressed, maxDecompressed); sizeErr != nil {
+				return 0, false, sizeErr
+			}
+			return 0, false, wErr
+		}
+		return written, true, nil
+	default:
+		return 0, false, oops.In(errDomain).With("slug", slug).With("entry", hdr.Name).Wrapf(model.ErrInvalidArchive, "unsupported tar entry type %d", hdr.Typeflag)
+	}
+}
+
+func (s *Store) checkStreamLimits(slug string, cr, decompressed *countingReader, maxDecompressed int64) error {
+	if cr.n > s.cfg.MaxBundleBytes {
+		return bundleTooLargeErr(slug, "compressed bundle exceeds %d bytes", s.cfg.MaxBundleBytes)
+	}
+	if decompressed.n > maxDecompressed {
+		return bundleTooLargeErr(slug, "decompressed bundle exceeds %d bytes", maxDecompressed)
+	}
+	return nil
+}
+
+func (s *Store) drainAndValidateStream(slug string, decompressed, cr *countingReader, maxDecompressed int64, filesCount int, bytesTotal int64) error {
 	remaining := s.cfg.MaxExtractedBytes - bytesTotal
-	drained, drainErr := io.Copy(io.Discard, io.LimitReader(innerReader, remaining+1))
+	drained, drainErr := io.Copy(io.Discard, io.LimitReader(decompressed, remaining+1))
 	if drainErr != nil {
 		return oops.In(errDomain).With("slug", slug).Wrapf(errors.Join(model.ErrInvalidArchive, drainErr), "drain archive stream")
 	}
 	if drained > remaining {
 		return bundleTooLargeErr(slug, "extracted bundle exceeds max bytes")
 	}
-	if _, rawDrainErr := io.Copy(io.Discard, cr); rawDrainErr != nil {
-		return oops.In(errDomain).With("slug", slug).Wrapf(errors.Join(model.ErrInvalidArchive, rawDrainErr), "drain compressed stream")
-	}
-	if cr.n > s.cfg.MaxBundleBytes {
-		return bundleTooLargeErr(slug, "compressed bundle exceeds %d bytes", s.cfg.MaxBundleBytes)
+	if sizeErr := s.checkStreamLimits(slug, cr, decompressed, maxDecompressed); sizeErr != nil {
+		return sizeErr
 	}
 	if filesCount == 0 {
 		return oops.In(errDomain).With("slug", slug).Wrapf(model.ErrInvalidArchive, "archive contains no files")
@@ -564,7 +622,7 @@ func (s *Store) drainAndValidateStream(slug string, innerReader io.Reader, cr *c
 	return nil
 }
 
-func openTarStream(r io.Reader, slug string, maxBundleBytes int64) (*tar.Reader, io.Reader, *countingReader, func() error, error) {
+func openTarStream(r io.Reader, slug string, maxBundleBytes, maxDecompressed int64) (*tar.Reader, *countingReader, *countingReader, func() error, error) {
 	cr := &countingReader{r: io.LimitReader(r, maxBundleBytes+1)}
 	br := bufio.NewReaderSize(cr, peekHeaderSize)
 	magic, err := br.Peek(2)
@@ -579,9 +637,19 @@ func openTarStream(r io.Reader, slug string, maxBundleBytes int64) (*tar.Reader,
 		if gzErr != nil {
 			return nil, nil, nil, nil, oops.In(errDomain).With("slug", slug).Wrapf(errors.Join(model.ErrInvalidArchive, gzErr), "open gzip stream")
 		}
-		return tar.NewReader(gz), gz, cr, gz.Close, nil
+		decompressed := &countingReader{r: io.LimitReader(gz, maxDecompressed+1)}
+		return tar.NewReader(decompressed), decompressed, cr, gz.Close, nil
 	}
-	return tar.NewReader(br), br, cr, func() error { return nil }, nil
+	decompressed := &countingReader{r: io.LimitReader(br, maxDecompressed+1)}
+	return tar.NewReader(decompressed), decompressed, cr, func() error { return nil }, nil
+}
+
+func maxDecompressedLimit(cfg config.Config) int64 {
+	overhead := int64(cfg.MaxFiles)*tarEntryOverhead + tarTrailerReserve
+	if cfg.MaxExtractedBytes > math.MaxInt64-overhead-1 {
+		return math.MaxInt64 - 1
+	}
+	return cfg.MaxExtractedBytes + overhead
 }
 
 func cleanArchivePath(slug, raw string, typeflag byte) (string, bool, error) {
@@ -607,7 +675,7 @@ func writeArchiveFile(root *os.Root, slug, name string, hdrSize int64, r io.Read
 	}
 	if dir := path.Dir(name); dir != "." {
 		if err := root.MkdirAll(dir, dirMode); err != nil {
-			return 0, oops.In(errDomain).With("slug", slug).With("entry", name).Wrapf(err, "create parent directory")
+			return 0, wrapMkdirErr(slug, name, err)
 		}
 	}
 	f, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, fileMode)
@@ -617,12 +685,46 @@ func writeArchiveFile(root *os.Root, slug, name string, hdrSize int64, r io.Read
 		}
 		return 0, oops.In(errDomain).With("slug", slug).With("entry", name).Wrapf(err, "create archive file")
 	}
-	written, copyErr := io.Copy(f, io.LimitReader(r, remaining))
+	written, copyErr := copyArchiveEntry(slug, name, f, io.LimitReader(r, remaining))
 	closeErr := f.Close()
-	if joinErr := errors.Join(copyErr, closeErr); joinErr != nil {
-		return 0, oops.In(errDomain).With("slug", slug).With("entry", name).Wrapf(joinErr, "write archive file")
+	if copyErr != nil {
+		return 0, errors.Join(copyErr, closeErr)
+	}
+	if closeErr != nil {
+		return 0, oops.In(errDomain).With("slug", slug).With("entry", name).Wrapf(closeErr, "close archive file")
 	}
 	return written, nil
+}
+
+func copyArchiveEntry(slug, name string, dst io.Writer, src io.Reader) (int64, error) {
+	buf := make([]byte, copyBufSize)
+	var written int64
+	for {
+		n, rErr := src.Read(buf)
+		if n > 0 {
+			nw, wErr := dst.Write(buf[:n])
+			written += int64(nw)
+			if wErr != nil {
+				return written, oops.In(errDomain).With("slug", slug).With("entry", name).Wrapf(wErr, "write archive file")
+			}
+		}
+		if errors.Is(rErr, io.EOF) {
+			return written, nil
+		}
+		if rErr != nil {
+			if errors.Is(rErr, context.Canceled) || errors.Is(rErr, context.DeadlineExceeded) {
+				return written, oops.In(errDomain).With("slug", slug).With("entry", name).Wrapf(rErr, "read archive file canceled")
+			}
+			return written, oops.In(errDomain).With("slug", slug).With("entry", name).Wrapf(errors.Join(model.ErrInvalidArchive, rErr), "read archive file")
+		}
+	}
+}
+
+func wrapMkdirErr(slug, entry string, err error) error {
+	if errors.Is(err, syscall.ENOTDIR) || errors.Is(err, syscall.EEXIST) || errors.Is(err, os.ErrExist) {
+		return oops.In(errDomain).With("slug", slug).With("entry", entry).Wrapf(errors.Join(model.ErrInvalidArchive, err), "archive directory conflict")
+	}
+	return oops.In(errDomain).With("slug", slug).With("entry", entry).Wrapf(err, "create archive directory")
 }
 
 func parsePickEvents(slug string, data []byte) ([]model.PickEvent, error) {

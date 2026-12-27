@@ -1,6 +1,8 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -8,16 +10,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func envFromMap(values map[string]string) func(string) string {
-	return func(key string) string {
-		return values[key]
-	}
-}
-
-func TestLoad_Defaults(t *testing.T) {
+func TestLoadFile_EmptyPathReturnsDefaults(t *testing.T) {
 	t.Parallel()
 
-	cfg, err := Load(nil)
+	cfg, err := LoadFile("   ")
 	require.NoError(t, err)
 	assert.Equal(t, Config{
 		Port:              4033,
@@ -31,19 +27,23 @@ func TestLoad_Defaults(t *testing.T) {
 	}, cfg)
 }
 
-func TestLoad_Overrides(t *testing.T) {
+func TestLoadFile_ReadsAndOverrides(t *testing.T) {
 	t.Parallel()
 
-	cfg, err := Load(envFromMap(map[string]string{
-		"PREVIEW_PORT":                "8080",
-		"PREVIEW_DATA_DIR":            " /tmp/previews ",
-		"PREVIEW_DEFAULT_TTL":         "24h",
-		"PREVIEW_MAX_BUNDLE_BYTES":    "1024",
-		"PREVIEW_MAX_EXTRACTED_BYTES": "4096",
-		"PREVIEW_MAX_FILES":           "50",
-		"PREVIEW_MAX_PREVIEWS":        "10",
-		"PREVIEW_SWEEP_INTERVAL":      "30s",
-	}))
+	path := filepath.Join(t.TempDir(), "preview.yaml")
+	err := os.WriteFile(path, []byte(`
+port: 8080
+data_dir: " /tmp/previews "
+default_ttl: 24h
+max_bundle_bytes: 1024
+max_extracted_bytes: 4096
+max_files: 50
+max_previews: 10
+sweep_interval: 30s
+`), 0o600)
+	require.NoError(t, err)
+
+	cfg, err := LoadFile(path)
 	require.NoError(t, err)
 	assert.Equal(t, Config{
 		Port:              8080,
@@ -55,41 +55,55 @@ func TestLoad_Overrides(t *testing.T) {
 		MaxPreviews:       10,
 		SweepInterval:     30 * time.Second,
 	}, cfg)
+
+	_, err = LoadFile(filepath.Join(t.TempDir(), "missing.yaml"))
+	require.Error(t, err)
 }
 
-func TestLoad_InvalidValues(t *testing.T) {
+func TestParse_EmptyAndPartialYAML(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := Parse([]byte("  \n"))
+	require.NoError(t, err)
+	assert.Equal(t, 4033, cfg.Port)
+
+	cfg, err = Parse([]byte("port: 9090\n"))
+	require.NoError(t, err)
+	assert.Equal(t, 9090, cfg.Port)
+	assert.Equal(t, "/data/previews", cfg.DataDir)
+	assert.Equal(t, 72*time.Hour, cfg.DefaultTTL)
+}
+
+func TestParse_InvalidValues(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		key  string
-		val  string
+		yaml string
+		want string
 	}{
-		{name: "port non-numeric", key: "PREVIEW_PORT", val: "abc"},
-		{name: "port zero", key: "PREVIEW_PORT", val: "0"},
-		{name: "port negative", key: "PREVIEW_PORT", val: "-1"},
-		{name: "port too high", key: "PREVIEW_PORT", val: "65536"},
-		{name: "ttl invalid", key: "PREVIEW_DEFAULT_TTL", val: "notaduration"},
-		{name: "ttl zero", key: "PREVIEW_DEFAULT_TTL", val: "0s"},
-		{name: "ttl negative", key: "PREVIEW_DEFAULT_TTL", val: "-1m"},
-		{name: "max bundle non-numeric", key: "PREVIEW_MAX_BUNDLE_BYTES", val: "big"},
-		{name: "max bundle zero", key: "PREVIEW_MAX_BUNDLE_BYTES", val: "0"},
-		{name: "max extracted non-numeric", key: "PREVIEW_MAX_EXTRACTED_BYTES", val: "big"},
-		{name: "max extracted negative", key: "PREVIEW_MAX_EXTRACTED_BYTES", val: "-5"},
-		{name: "max files invalid", key: "PREVIEW_MAX_FILES", val: "x"},
-		{name: "max files zero", key: "PREVIEW_MAX_FILES", val: "0"},
-		{name: "max previews invalid", key: "PREVIEW_MAX_PREVIEWS", val: "x"},
-		{name: "max previews negative", key: "PREVIEW_MAX_PREVIEWS", val: "-2"},
-		{name: "sweep interval invalid", key: "PREVIEW_SWEEP_INTERVAL", val: "soon"},
-		{name: "sweep interval zero", key: "PREVIEW_SWEEP_INTERVAL", val: "0s"},
+		{name: "unknown field", yaml: "bogus: 1\n", want: "bogus"},
+		{name: "bad syntax", yaml: "port: [1, 2\n", want: "parse config yaml"},
+		{name: "port zero", yaml: "port: 0\n", want: "port"},
+		{name: "port negative", yaml: "port: -1\n", want: "port"},
+		{name: "port too high", yaml: "port: 65536\n", want: "port"},
+		{name: "empty data dir", yaml: "data_dir: \"  \"\n", want: "data_dir"},
+		{name: "ttl invalid", yaml: "default_ttl: notaduration\n", want: "parse config yaml"},
+		{name: "ttl zero", yaml: "default_ttl: 0s\n", want: "default_ttl"},
+		{name: "ttl negative", yaml: "default_ttl: -1m\n", want: "default_ttl"},
+		{name: "max bundle zero", yaml: "max_bundle_bytes: 0\n", want: "max_bundle_bytes"},
+		{name: "max extracted negative", yaml: "max_extracted_bytes: -5\n", want: "max_extracted_bytes"},
+		{name: "max files zero", yaml: "max_files: 0\n", want: "max_files"},
+		{name: "max previews negative", yaml: "max_previews: -2\n", want: "max_previews"},
+		{name: "sweep interval zero", yaml: "sweep_interval: 0s\n", want: "sweep_interval"},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := Load(envFromMap(map[string]string{tc.key: tc.val}))
+			_, err := Parse([]byte(tc.yaml))
 			require.Error(t, err)
-			assert.ErrorContains(t, err, tc.key)
+			assert.ErrorContains(t, err, tc.want)
 		})
 	}
 }
