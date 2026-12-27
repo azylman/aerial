@@ -93,6 +93,16 @@ python3 scripts/preview_server.py selftest
 3. **Runtime Audit**: Confirm zero console errors/404s (incl. `/favicon.ico`), zero eager secondary-route data fetches on cold boot, instant adjacent-pane paint with zero `<Suspense>`/loading flash after idle warming, and Tier 2 deferred `.js` chunk(s) fetched only when opened. Exercise `loading`, domain `empty`, `error` + Retry, `ready`/live updates, `overflow`, button + Pointer/Touch swipe, modals, keyboard nav, `prefers-reduced-motion: reduce`, hidden-tab pause, and `before`/`mid`/`after` frames under CDP `Emulation.setCPUThrottlingRate({ rate: 4 })` + `PerformanceObserver({ type: 'longtask' })` (`< 50ms` Long Tasks, no forced reflows). Assert large-table DOM rows stay bounded to the visible window + overscan; on fitted dense SVG graphs, assert compound background `<path>` batching (`O(N)` shapes) with zero zoomed-out `<text>` labels, and on node click assert the modeless inspector opens (canvas non-`inert`) with distinct computed `stroke`, `stroke-width`, and `opacity` on `path[data-highlighted="true"]` vs. dimmed background `path[data-dimmed="true"]` elements—even when a generic `svg path` rule is present. Before claiming a UI is live, verify interactive flows, mobile viewport, `401`, and reload.
 4. **Vision Self-Read**: Inspect every screenshot via `read_file` / `view_file`; clipping, overflow, wrapping, or broken states block completion.
 
+### 2.1 Publish Clickable Mockups
+
+Mockups render in an opaque-origin sandboxed iframe, so subresource requests carry no cookies and fail behind Cloudflare Access. Build a single self-contained file (e.g. `vite-plugin-singlefile`, JS and CSS inlined, `base: './'`), then publish it (idempotent: republishing the same slug atomically swaps the version and live-reloads open viewers):
+
+```bash
+npm run build && tar -czf - -C dist . | curl -fsS -X PUT --data-binary @- "http://preview.aerial/api/v1/previews/<slug>?title=<url-encoded-title>"
+```
+
+Share the deployment's own live `https://<public-host>/preview/<slug>/` link (host supplied by the deployment config) alongside the Discord screenshots. Multi-file bundles are only reliable on the LAN. The iframe has no `allow-same-origin`, so mockups cannot reach cookies or `/console/` APIs.
+
 ## 3. Chart & Dashboard Design Method
 
 - **Question-First Form**: *change over time* (line/area), *category comparison* (bar), *part of a whole* (stacked bar), *headline metric* (stat card).
