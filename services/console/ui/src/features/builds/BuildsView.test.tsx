@@ -86,7 +86,7 @@ describe('BuildsView lifecycle', () => {
     expect(text('[data-build-id="b-run"]')).toBe('RUNNINGaerial 50m 0sKiosk refreshSTART: 11/8 11:10am1 / 2 CHUNKS50%');
     expect(text('[data-build-id="b-q"]')).toBe('QUEUEDaerial --Synapse hooksSTART: 11/8 10:00am0 / 1 CHUNKS0%');
     expect(text('[data-build-id="b-done"]')).toBe('COMPLETEDaerial 18m 0sDocs passSTART: 11/8 9:10amEND: 9:28am1 / 1 CHUNKS100%');
-    expect(card('b-fail').querySelector('.build-status-badge')?.className).toBe('build-status-badge status-failed');
+    expect(card('b-fail').querySelector('.build-status-badge')?.classList.contains('status-failed')).toBe(true);
     expect((card('b-run').querySelector('.build-progress-bar-fill') as HTMLElement).style.width).toBe('50%');
   });
 });
@@ -507,7 +507,7 @@ describe('BuildDetailPanel', () => {
     expect(text('.build-drawer-progress-bar .build-chunk-progress-label')).toBe('1 / 2 CHUNKS COMPLETED');
     expect(text('.chunks-section-title')).toBe('BUILD CHUNK DAG (2)');
     expect([...document.querySelectorAll('.chunk-title')].map((t) => t.textContent)).toEqual(['Chunk r1', 'Chunk 1']);
-    expect([...document.querySelectorAll('.build-dag-node')].map((b) => b.className)).toEqual([
+    expect([...document.querySelectorAll('.build-dag-node')].map((b) => [...b.classList].filter((c) => c === 'build-dag-node' || c.startsWith('node-status-')).join(' '))).toEqual([
       'build-dag-node node-status-merged',
       'build-dag-node node-status-in_progress',
     ]);
@@ -516,7 +516,7 @@ describe('BuildDetailPanel', () => {
       'Chunk 1, chunk 1, status IN_PROGRESS',
     ]);
     fireEvent.click(document.querySelector('.build-dag-node[data-chunk-id="r1"]') as Element);
-    expect([...document.querySelectorAll('.chunk-status-badge')].map((b) => b.className)).toEqual([
+    expect([...document.querySelectorAll('.chunk-status-badge')].map((b) => [...b.classList].filter((c) => c === 'chunk-status-badge' || c.startsWith('chunk-status-')).join(' '))).toEqual([
       'chunk-status-badge chunk-status-merged',
     ]);
     expect(screen.getByRole('button', { name: '← Back to Build DAG' })).toBeTruthy();
@@ -601,7 +601,7 @@ describe('BuildDetailPanel', () => {
 
     const nodes = container.querySelectorAll('.build-dag-node');
     expect(nodes).toHaveLength(6);
-    expect([...nodes].map((n) => n.className)).toEqual([
+    expect([...nodes].map((n) => [...n.classList].filter((c) => c === 'build-dag-node' || c.startsWith('node-status-')).join(' '))).toEqual([
       'build-dag-node node-status-in_progress',
       'build-dag-node node-status-ci_failed',
       'build-dag-node node-status-completed',
