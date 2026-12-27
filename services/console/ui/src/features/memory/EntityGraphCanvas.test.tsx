@@ -87,7 +87,7 @@ describe('EntityGraphCanvas', () => {
     document.body.appendChild(container);
     const root = createRoot(container);
 
-    const liveMounts: Array<{ parentClass: string; transform: string }> = [];
+    const liveMounts: Array<{ transform: string }> = [];
     const origAppendChild = Node.prototype.appendChild;
     const appendSpy = vi.spyOn(Node.prototype, 'appendChild').mockImplementation(function <T extends Node>(
       this: Node,
@@ -101,7 +101,6 @@ describe('EntityGraphCanvas', () => {
         this.classList.contains('entity-graph-svg')
       ) {
         liveMounts.push({
-          parentClass: this.getAttribute('class') ?? '',
           transform: child.getAttribute('transform') ?? '',
         });
       }
@@ -130,7 +129,6 @@ describe('EntityGraphCanvas', () => {
       expect(container.querySelector('.entity-graph-nodes')).not.toBeNull();
       // The edges and nodes groups attach to the live SVG exactly once, already at the framed 0.650 transform.
       expect(liveMounts).toHaveLength(1);
-      expect(liveMounts[0]?.parentClass).toBe('entity-graph-svg');
       expect(liveMounts[0]?.transform).toContain('scale(0.650)');
     } finally {
       appendSpy.mockRestore();

@@ -346,7 +346,7 @@ export const ChunkCard = memo(function ChunkCard({
             <span className="chunk-section-label font-[family-name:var(--font-mono)] text-[0.65rem] font-bold tracking-[0.5px] text-[var(--text-dim)]">
               ACCEPTANCE CRITERIA
             </span>
-            <ul className="chunk-criteria-list markdown-body ml-[1.2rem] font-[family-name:var(--font-main)] text-[0.78rem] text-ink-muted">
+            <ul className="chunk-criteria-list markdown-body ml-[1.2rem] list-disc font-[family-name:var(--font-main)] text-[0.78rem] text-ink-muted">
               {criteria.map((c, i) => (
                 <li key={i}>
                   <InlineMarkdown source={c} />
