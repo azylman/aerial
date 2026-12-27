@@ -394,6 +394,40 @@ func TestMergeBootstrapConfigYAML_EnabledCredentialEngines(t *testing.T) {
 	assert.False(t, parsed.CredentialSources["muse"].Disabled)
 }
 
+func TestMergeBootstrapConfigYAML_ConfigRepoBlock(t *testing.T) {
+	t.Parallel()
+
+	got, changed, err := MergeBootstrapConfigYAML("config_repo:\n  extra: keep\ngithub_app_id: \"1\"\n", BootstrapConfigPatch{
+		ConfigRepoOwner:      " myorg ",
+		ConfigRepoName:       "my-config",
+		GitHubAppID:          42,
+		GitHubInstallationID: 77,
+	})
+	require.NoError(t, err)
+	require.True(t, changed)
+	var parsed struct {
+		ConfigRepo map[string]string `yaml:"config_repo"`
+		TopAppID   string            `yaml:"github_app_id"`
+		Credential string            `yaml:"github_credential"`
+	}
+	require.NoError(t, yaml.Unmarshal([]byte(got), &parsed))
+	assert.Equal(t, map[string]string{
+		"extra": "keep", "owner": "myorg", "name": "my-config",
+		"github_app_id": "42", "github_app_installation_id": "77",
+	}, parsed.ConfigRepo)
+	assert.Equal(t, "1", parsed.TopAppID)
+	assert.Equal(t, "app", parsed.Credential)
+
+	_, changed, err = MergeBootstrapConfigYAML(got, BootstrapConfigPatch{ConfigRepoOwner: "myorg", ConfigRepoName: "my-config"})
+	require.NoError(t, err)
+	assert.False(t, changed)
+
+	fresh, changed, err := MergeBootstrapConfigYAML("config_repo: nope\n", BootstrapConfigPatch{ConfigRepoOwner: "o"})
+	require.NoError(t, err)
+	assert.True(t, changed)
+	assert.Contains(t, fresh, "owner: o")
+}
+
 func TestMergeBootstrapConfigYAML(t *testing.T) {
 	t.Parallel()
 
@@ -422,6 +456,7 @@ func TestMergeBootstrapConfigYAML(t *testing.T) {
 			},
 			wantChanged: true,
 			wantContains: []string{
+				"config_repo:",
 				`github_app_id: "12345"`,
 				`github_app_installation_id: "67890"`,
 				"github_credential: app",
@@ -452,7 +487,7 @@ func TestMergeBootstrapConfigYAML(t *testing.T) {
 		},
 		{
 			name:     "duplicate unquoted numeric admin user and matching fields report unchanged",
-			existing: "github_app_id: \"42\"\ngithub_app_installation_id: \"99\"\ngithub_credential: app\ntimezone: UTC\nadmin_users:\n  - 111\n",
+			existing: "config_repo:\n  github_app_id: \"42\"\n  github_app_installation_id: \"99\"\ngithub_credential: app\ntimezone: UTC\nadmin_users:\n  - 111\n",
 			patch: BootstrapConfigPatch{
 				GitHubAppID:          42,
 				GitHubInstallationID: 99,

@@ -1422,14 +1422,15 @@ func TestServer_BootstrapRequiresGitHubAppAndPatchesOverrides(t *testing.T) {
 	assert.Contains(t, ghWithPlaceholders.lastPROpts.Files[clusterOverridesPath], `GITHUB_APP_INSTALLATION_ID: "77"`)
 	vanadisPatched := ghWithPlaceholders.lastPROpts.Files[vanadisConfigPath]
 	assert.Contains(t, vanadisPatched, "port: 4025")
-	assert.Contains(t, vanadisPatched, "github_owner: myorg")
 	assert.Contains(t, vanadisPatched, "github_credential: app")
-	assert.Contains(t, vanadisPatched, `github_app_id: "42"`)
-	assert.Contains(t, vanadisPatched, `github_app_installation_id: "77"`)
+	assert.NotContains(t, vanadisPatched, "github_app_id")
 	synapsePatched := ghWithPlaceholders.lastPROpts.Files[synapseConfigPath]
-	assert.Contains(t, synapsePatched, "github_owner: myorg")
-	assert.Contains(t, synapsePatched, `github_app_id: "42"`)
-	assert.Contains(t, synapsePatched, `github_app_installation_id: "77"`)
+	assert.NotContains(t, synapsePatched, "github_app_id")
+	cfgPatched := ghWithPlaceholders.lastPROpts.Files[configYAMLPath]
+	assert.Contains(t, cfgPatched, "config_repo:")
+	assert.Contains(t, cfgPatched, "owner: myorg")
+	assert.Contains(t, cfgPatched, "name: my-config")
+	assert.Contains(t, cfgPatched, `github_app_id: "42"`)
 	assert.Contains(t, synapsePatched, `system_channel_id: "123456789012345678"`)
 	assert.Contains(t, rec.Body.String(), `"overrides_pr_included":true`)
 	assert.Contains(t, rec.Body.String(), `"overrides_patched":true`)
