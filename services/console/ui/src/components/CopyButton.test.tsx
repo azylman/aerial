@@ -57,6 +57,9 @@ describe('CopyButton', () => {
     await click();
     expect(writeText.mock.calls.map(([t]) => t)).toEqual(wantWrites);
     expect(button().textContent?.trim()).toBe(wantText);
+    if (write === 'reject' || text === '') {
+      expect(screen.getByRole('button', { name: 'Copy prompt text' })).toBeTruthy();
+    }
     expect(button().classList.contains('prompt-copy-btn')).toBe(true);
     expect(button().classList.contains('copied')).toBe(wantCopied);
     expect(warn).toHaveBeenCalledTimes(write === 'reject' ? 1 : 0);

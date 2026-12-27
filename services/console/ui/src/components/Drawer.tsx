@@ -92,7 +92,7 @@ const BACKDROP_CLASS =
   'drawer-overlay fixed inset-0 z-[200] bg-[rgba(20,20,19,0.4)] backdrop-blur-[4px] transition-opacity duration-300 ease-out motion-reduce:transition-none';
 
 const POPUP_CLASS =
-  'diagnostic-drawer fixed inset-y-0 right-0 left-auto z-[201] flex w-[min(640px,92vw)] flex-col rounded-l-[var(--card-radius)] border-[0.5px] border-r-0 border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] backdrop-blur-[16px] overscroll-contain outline-none transition-[transform,opacity,visibility] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:h-auto max-md:max-h-[82vh] max-md:w-full max-md:max-w-full max-md:rounded-t-[18px] max-md:rounded-b-none max-md:border-r-[0.5px] motion-reduce:transition-none';
+  'diagnostic-drawer fixed inset-y-0 right-0 left-auto z-[201] flex w-[min(640px,92vw)] flex-col rounded-l-[var(--card-radius)] border-[0.5px] border-r-0 border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] backdrop-blur-[16px] overscroll-contain outline-none transition-[translate,opacity,visibility] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:h-auto max-md:max-h-[82vh] max-md:w-full max-md:max-w-full max-md:rounded-t-[18px] max-md:rounded-b-none max-md:border-r-[0.5px] max-md:data-[starting-style]:translate-x-0 max-md:data-[ending-style]:translate-x-0 max-md:data-[closed]:translate-x-0 max-md:data-[starting-style]:translate-y-6 max-md:data-[ending-style]:translate-y-6 max-md:data-[closed]:translate-y-6 max-md:data-[open]:translate-y-0 motion-reduce:transition-none';
 
 function DrawerPanel({
   drawer,
@@ -150,8 +150,9 @@ function DrawerPanel({
     <UiDrawer.Root
       open={open}
       modal={false}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) closeDrawer();
+      disablePointerDismissal
+      onOpenChange={(nextOpen, eventDetails) => {
+        if (!nextOpen && eventDetails.reason !== 'focus-out') closeDrawer();
       }}
     >
       <UiDrawer.Portal keepMounted>

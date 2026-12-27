@@ -155,7 +155,6 @@ describe('VirtualList window', () => {
     });
     expect(screen.getByRole('button', { name: 'copy item-2' })).toBe(document.activeElement);
     const row = button.closest('.virtual-list-row');
-    expect(row?.classList.contains('virtual-list-row')).toBe(true);
     expect(row?.classList.contains('detached')).toBe(true);
     act(() => {
       fireEvent.blur(button, { relatedTarget: null });

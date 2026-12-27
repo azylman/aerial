@@ -86,7 +86,7 @@ export const TabBar = memo(function TabBar() {
   return (
     <Tabs.Root value={activeTab} onValueChange={handleValueChange} className="gap-0 max-md:contents">
       <Tabs.List
-        className="hud-view-tabs inline-flex items-center gap-0.5 rounded-[7px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--tab-track-bg)] p-[3px] max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-[150] max-md:grid max-md:min-h-16 max-md:w-full max-md:grid-cols-6 max-md:rounded-none max-md:border-none max-md:border-t-[0.5px] max-md:border-t-[var(--ae-glass-hairline)] max-md:bg-[var(--ae-glass-card)] max-md:px-1.5 max-md:pt-1 max-md:pb-[calc(4px+env(safe-area-inset-bottom,0px))] max-md:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] max-md:backdrop-blur-[16px]"
+        className="hud-view-tabs inline-flex items-center gap-0.5 rounded-[7px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--tab-track-bg)] p-[3px] max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-[150] max-md:grid max-md:min-h-16 max-md:w-full max-md:grid-cols-6 max-md:rounded-none max-md:border-0 max-md:border-t-[0.5px] max-md:border-solid max-md:border-t-[var(--ae-glass-hairline)] max-md:bg-[var(--ae-glass-card)] max-md:px-1.5 max-md:pt-1 max-md:pb-[calc(4px+env(safe-area-inset-bottom,0px))] max-md:shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] max-md:backdrop-blur-[16px]"
         aria-label="Command Center Views"
       >
         {TABS.map((tab) => (

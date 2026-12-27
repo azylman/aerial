@@ -234,4 +234,26 @@ describe('Drawer', () => {
           : document.body;
     expect(document.activeElement).toBe(focus);
   });
+
+  it('stays open when focus moves outside the non-modal drawer', () => {
+    render(
+      <StrictMode>
+        <Trigger />
+        <Drawer panels={PANELS} />
+      </StrictMode>,
+    );
+    const trigger = screen.getByRole('button', { name: 'trigger' });
+    act(() => {
+      trigger.focus();
+      useConsoleStore.getState().openDrawer(SERVICE);
+    });
+    const panel = document.querySelector('.diagnostic-drawer') as HTMLElement;
+    expect(panel.classList.contains('active')).toBe(true);
+    act(() => {
+      fireEvent.focusOut(panel, { relatedTarget: trigger });
+      trigger.focus();
+    });
+    expect(useConsoleStore.getState().drawer).toEqual(SERVICE);
+    expect(panel.classList.contains('active')).toBe(true);
+  });
 });

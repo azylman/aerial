@@ -48,6 +48,7 @@ export const CopyButton = memo(function CopyButton({ text, ariaLabel, className 
       label="COPY"
       copiedLabel="COPIED"
       failedLabel="COPY"
+      failedAriaLabel={ariaLabel}
       resetDelay={COPIED_MS}
       aria-label={ariaLabel}
       className={cn(className, copied && 'copied')}

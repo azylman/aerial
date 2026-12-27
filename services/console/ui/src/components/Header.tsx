@@ -117,7 +117,7 @@ export const AgentSelector = memo(function AgentSelector() {
  */
 export const Header = memo(function Header() {
   return (
-    <header className="hud-header sticky top-0 z-[100] mb-0 min-h-[54px] w-full rounded-none border-none border-b-[0.5px] border-b-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-5 py-2 shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-[16px] [contain:layout_style] max-md:min-h-0 max-md:px-3 max-md:py-2">
+    <header className="hud-header sticky top-0 z-[100] mb-0 min-h-[54px] w-full rounded-none border-0 border-b-[0.5px] border-solid border-b-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-5 py-2 shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-[16px] [contain:layout_style] max-md:min-h-0 max-md:px-3 max-md:py-2">
       <div className="hud-header-inner mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-[14px] max-md:gap-2">
         <div className="cmd-left flex flex-wrap items-center gap-4 max-md:order-1 max-md:w-auto">
           <div className="brand-block flex items-center gap-2.5">
