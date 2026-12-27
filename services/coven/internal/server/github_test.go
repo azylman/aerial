@@ -680,7 +680,21 @@ func TestReloadableGitHubTokenSource_RootConfigAppIDsSurviveReload(t *testing.T)
 func TestReloadableGitHubTokenSource_MalformedRootConfigKeepsLastGood(t *testing.T) {
 	t.Parallel()
 
+	pemKey := generateTestRSAPEM(t)
 	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+
+	var gotPath atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath.Store(r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"token":      "ghs_last_good",
+			"expires_at": now.Add(time.Hour).Format(time.RFC3339),
+		})
+	}))
+	t.Cleanup(srv.Close)
+
 	root := t.TempDir()
 	svcDir := filepath.Join(root, "services", "coven")
 	require.NoError(t, os.MkdirAll(svcDir, 0o755))
@@ -690,17 +704,24 @@ func TestReloadableGitHubTokenSource_MalformedRootConfigKeepsLastGood(t *testing
 
 	var logBuf bytes.Buffer
 	src := newReloadableGitHubTokenSource(&config.Config{
-		ConfigPath:       cfgPath,
-		GitHubCredential: "app",
-		GitHubPAT:        "pat",
+		ConfigPath:              cfgPath,
+		GitHubAppID:             "101",
+		GitHubAppInstallationID: "202",
+		GitHubAppPrivateKey:     pemKey,
+		GitHubCredential:        "app",
+		GitHubPAT:               "pat",
 	}, reloadableGitHubTokenSourceOptions{
-		Getenv: func(string) string { return "" },
-		Now:    func() time.Time { return now },
-		Logger: slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelError})),
+		APIURL:     srv.URL,
+		MintClient: srv.Client(),
+		Getenv:     func(string) string { return "" },
+		Now:        func() time.Time { return now },
+		Logger:     slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelError})),
 	})
-	appSrc, patSrc, cred := src.refresh()
-	assert.NotNil(t, appSrc)
-	assert.NotNil(t, patSrc)
-	assert.Equal(t, githubauth.SourceApp, cred)
+
+	tok, source, err := src.Token(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "ghs_last_good", tok)
+	assert.Equal(t, githubauth.SourceApp, source)
+	assert.Equal(t, "/app/installations/202/access_tokens", gotPath.Load())
 	assert.Contains(t, logBuf.String(), "keeping last good App IDs")
 }
