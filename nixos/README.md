@@ -94,6 +94,10 @@ Each host configuration under `./hosts/<hostname>/default.nix` composes the modu
 - `extraFlags` (`listOf str`, default `[ ]`): Additional command-line flags for K3s.
 - `cpuWeight` (`ints.between 1 10000`, default `1000`): systemd `CPUWeight` for `k3s.slice`.
 - `ioWeight` (`ints.between 1 10000`, default `1000`): systemd `IOWeight` for `k3s.slice`.
+- `imageGCHighThresholdPercent` (`ints.between 1 100`, default `70`): Kubelet image GC high threshold, written to `/var/lib/rancher/k3s/agent/etc/kubelet.conf.d/50-image-gc.conf`.
+- `imageGCLowThresholdPercent` (`ints.between 0 99`, default `55`): Kubelet image GC low threshold; must be less than `imageGCHighThresholdPercent` (enforced by an assertion).
+- `imageMinimumGCAge` (`str`, default `"1h"`): Minimum age before an unused image is eligible for GC.
+- `maxParallelImagePulls` (`ints.unsigned`, default `0`): Sets `serializeImagePulls: false` and `maxParallelImagePulls`; `0` leaves the kubelet default unset so larger fleets are not throttled.
 
 ---
 
