@@ -68,7 +68,7 @@ const LINK_BTN_SM_OK =
 const NATIVE_SELECT_CLASS =
   'h-10 w-full min-w-0 rounded-[10px] border border-[var(--ae-hairline)] bg-surface-elevated px-3 text-[0.93rem] text-ink transition-[border-color] duration-150 ease-out hover:border-accent/50 focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/45 disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none';
 const STEP_SECTION_CLASS =
-  'flex flex-col gap-2.5 border-t-[0.5px] border-[var(--ae-hairline)] py-4 first:border-t-0 first:pt-0';
+  'flex flex-col gap-2.5 border-t-[0.5px] border-[var(--ae-hairline)] first:border-t-0 first:pt-0';
 const STEP_DONE_ROW_CLASS =
   'flex items-center justify-between gap-2.5 rounded-xl border-0 border-l-[3.5px] border-l-ok bg-ok/10 px-3.5 py-2.5';
 
@@ -411,7 +411,7 @@ export default function RepoStep() {
               </div>
             </div>
           ) : (
-            <div className={STEP_SECTION_CLASS}>
+            <div className={`${STEP_SECTION_CLASS} py-4`}>
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                   <span
@@ -466,7 +466,7 @@ export default function RepoStep() {
             </div>
           ) : (
             <div
-              className={`${STEP_SECTION_CLASS}${appConfigured ? ' border-t-ok/25' : ''}`}
+              className={`${STEP_SECTION_CLASS} py-4${appConfigured ? ' border-t-ok/25' : ''}`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex min-w-0 flex-wrap items-center gap-2.5">
@@ -526,7 +526,7 @@ export default function RepoStep() {
 
           {step3Expanded ? (
             <div
-              className={`${STEP_SECTION_CLASS}${bootstrapState.kind === 'done' ? ' border-t-ok/25' : ''}`}
+              className={`${STEP_SECTION_CLASS} py-4${bootstrapState.kind === 'done' ? ' border-t-ok/25' : ''}`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex min-w-0 flex-wrap items-center gap-2.5">

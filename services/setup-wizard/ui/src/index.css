@@ -1,7 +1,18 @@
+@layer theme, base, components, utilities;
+
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "@aerial/ui/styles/theme.css";
 @source "../../../../web/ui/src";
+
+@layer base {
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+}
 
 #root {
   isolation: isolate;

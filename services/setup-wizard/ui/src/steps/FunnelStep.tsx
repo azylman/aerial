@@ -312,7 +312,7 @@ export default function FunnelStep() {
               </div>
               <button
                 type="button"
-                className="text-link-btn text-[0.78rem] text-ink-muted"
+                className="text-link-btn text-[0.78rem]! text-ink-muted!"
                 onClick={() => {
                   webhookSync.cancel();
                   setAuthKey('');

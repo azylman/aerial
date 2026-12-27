@@ -110,7 +110,7 @@ const CARD_SHELL_CLASS =
 const HERO_TITLE_CLASS =
   "m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
 const STEP_SECTION_CLASS =
-  'flex flex-col gap-2.5 border-t-[0.5px] border-[var(--ae-hairline)] py-4 first:border-t-0 first:pt-0';
+  'flex flex-col gap-2.5 border-t-[0.5px] border-[var(--ae-hairline)] first:border-t-0 first:pt-0';
 const STEP_DONE_ROW_CLASS =
   'flex items-center justify-between gap-2.5 rounded-xl border-0 border-l-[3.5px] border-l-ok bg-ok/10 px-3.5 py-2.5';
 const STEP_DONE_BADGE_CLASS =
@@ -928,7 +928,7 @@ export default function DiscordStep() {
                     </Button>
                   </div>
                 ) : (
-                  <div className={STEP_SECTION_CLASS}>
+                  <div className={`${STEP_SECTION_CLASS} py-4`}>
                     <div className="flex flex-wrap items-center justify-between gap-2.5">
                       <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                         <span className={STEP_NUM_CLASS} aria-hidden="true">
@@ -986,7 +986,7 @@ export default function DiscordStep() {
                       <div className="mt-3 flex flex-col gap-3">{channelField}</div>
                     </details>
                   ) : (
-                    <div className={STEP_SECTION_CLASS}>
+                    <div className={`${STEP_SECTION_CLASS} py-4`}>
                       <div className="flex flex-wrap items-center justify-between gap-2.5">
                         <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                           <span className={STEP_NUM_CLASS} aria-hidden="true">
@@ -1018,7 +1018,7 @@ export default function DiscordStep() {
             </>
           ) : (
             <>
-              <div className={STEP_SECTION_CLASS}>
+              <div className={`${STEP_SECTION_CLASS} py-4`}>
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                     <span className={STEP_NUM_CLASS} aria-hidden="true">
