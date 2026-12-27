@@ -28,6 +28,7 @@ func TestValidateSlug(t *testing.T) {
 		{name: "slash traversal", slug: "../etc", wantErr: true},
 		{name: "dot", slug: "a.b", wantErr: true},
 		{name: "whitespace", slug: "my preview", wantErr: true},
+		{name: "reserved storybook", slug: "storybook", wantErr: true},
 	}
 
 	for _, tc := range tests {

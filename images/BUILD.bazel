@@ -98,11 +98,24 @@ aerial_go_image(
     exposed_ports = ["4027/tcp"],
 )
 
+exec_files(
+    name = "preview_storybook_dist_files",
+    srcs = ["//web/ui:storybook_dist"],
+)
+
+pkg_tar(
+    name = "preview_storybook_dist",
+    srcs = [":preview_storybook_dist_files"],
+    package_dir = "/app/storybook",
+    strip_prefix = "/web/ui/storybook-static",
+)
+
 aerial_go_image(
     name = "preview",
     bin_path = "/app/preview",
     env = {"PORT": "4033"},
     exposed_ports = ["4033/tcp"],
+    extra_tars = [":preview_storybook_dist"],
 )
 
 aerial_go_image(

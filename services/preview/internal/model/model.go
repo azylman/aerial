@@ -10,7 +10,12 @@ import (
 	"github.com/samber/oops"
 )
 
-const errDomain = "preview.model"
+const (
+	errDomain = "preview.model"
+
+	// ReservedSlugStorybook is reserved for the built-in component library route (/preview/storybook/).
+	ReservedSlugStorybook = "storybook"
+)
 
 var (
 	// ErrInvalidSlug indicates a preview slug failed format validation.
@@ -48,10 +53,13 @@ type PickEvent struct {
 	PickedAt time.Time `json:"picked_at"`
 }
 
-// ValidateSlug verifies that slug matches ^[a-z0-9][a-z0-9-]{0,63}$.
+// ValidateSlug verifies that slug matches ^[a-z0-9][a-z0-9-]{0,63}$ and is not reserved.
 func ValidateSlug(slug string) error {
 	if !slugPattern.MatchString(slug) {
 		return oops.In(errDomain).With("slug", slug).Wrapf(ErrInvalidSlug, "slug %q must match ^[a-z0-9][a-z0-9-]{0,63}$", slug)
+	}
+	if slug == ReservedSlugStorybook {
+		return oops.In(errDomain).With("slug", slug).Wrapf(ErrInvalidSlug, "slug %q is reserved", slug)
 	}
 	return nil
 }
