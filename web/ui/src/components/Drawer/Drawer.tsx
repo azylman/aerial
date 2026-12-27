@@ -1,0 +1,164 @@
+import type { ComponentPropsWithRef } from 'react';
+import { Dialog as BaseDialog } from '@base-ui/react/dialog';
+import { cn } from '../../lib/cn';
+
+export type DrawerSide = 'right' | 'left' | 'bottom';
+export type DrawerSize = 'sm' | 'md';
+
+export type DrawerRootProps = BaseDialog.Root.Props;
+export type DrawerTriggerProps = BaseDialog.Trigger.Props;
+export type DrawerPortalProps = BaseDialog.Portal.Props;
+export type DrawerBackdropProps = BaseDialog.Backdrop.Props;
+export interface DrawerPopupProps extends BaseDialog.Popup.Props {
+  side?: DrawerSide;
+  size?: DrawerSize;
+}
+export type DrawerHeaderProps = ComponentPropsWithRef<'div'>;
+export type DrawerTitleProps = BaseDialog.Title.Props;
+export type DrawerBodyProps = ComponentPropsWithRef<'div'>;
+export type DrawerCloseProps = BaseDialog.Close.Props;
+
+const BACKDROP_CLASSES =
+  'fixed inset-0 z-40 bg-[rgb(var(--ae-canvas-rgb)/0.6)] backdrop-blur-sm transition-opacity duration-200 ease-out data-[open]:opacity-100 data-[closed]:pointer-events-none data-[closed]:opacity-0 motion-reduce:transition-none';
+
+const POPUP_BASE_CLASSES =
+  'fixed z-50 flex flex-col border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink backdrop-blur-md shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] outline-none overscroll-contain transition-[transform,opacity,visibility] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] data-[open]:opacity-100 data-[open]:visible data-[open]:translate-x-0 data-[open]:translate-y-0 data-[closed]:pointer-events-none data-[closed]:opacity-0 data-[closed]:invisible motion-reduce:transition-none';
+
+const POPUP_SIDE_CLASSES: Record<DrawerSide, string> = {
+  right:
+    'inset-y-0 right-0 left-auto h-full rounded-l-xl border-r-0 data-[closed]:translate-x-full',
+  left: 'inset-y-0 left-0 right-auto h-full rounded-r-xl border-l-0 data-[closed]:-translate-x-full',
+  bottom:
+    'inset-x-0 bottom-0 top-auto w-full rounded-t-2xl border-b-0 data-[closed]:translate-y-full',
+};
+
+const POPUP_SIZE_CLASSES: Record<DrawerSide, Record<DrawerSize, string>> = {
+  right: {
+    sm: 'w-[min(420px,92vw)]',
+    md: 'w-[min(640px,92vw)]',
+  },
+  left: {
+    sm: 'w-[min(420px,92vw)]',
+    md: 'w-[min(640px,92vw)]',
+  },
+  bottom: {
+    sm: 'max-h-[50vh]',
+    md: 'max-h-[82vh]',
+  },
+};
+
+const HEADER_CLASSES =
+  'flex shrink-0 items-center justify-between gap-4 border-b border-[var(--ae-glass-hairline)] px-5 py-4';
+
+const TITLE_CLASSES = 'min-w-0 truncate text-base font-semibold leading-6 text-ink';
+
+const BODY_CLASSES =
+  'min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 text-sm leading-6 text-ink';
+
+const CLOSE_ICON_CLASSES =
+  'inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-transparent bg-transparent text-ink-muted transition-[background-color,color] duration-150 ease-out hover:bg-surface-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+
+const CLOSE_TEXT_CLASSES =
+  'inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border border-border bg-surface-elevated px-4 text-sm font-medium text-ink transition-[background-color,border-color,opacity] duration-150 ease-out hover:border-accent/50 hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+
+const CLOSE_ICON = (
+  <svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none">
+    <path
+      d="m18 6-12 12M6 6l12 12"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+function mergeClassName<S>(
+  base: string,
+  className: string | ((state: S) => string | undefined) | undefined,
+): string | ((state: S) => string) {
+  return typeof className === 'function' ? (state) => cn(base, className(state)) : cn(base, className);
+}
+
+function DrawerRoot(props: DrawerRootProps) {
+  return <BaseDialog.Root {...props} />;
+}
+
+function DrawerTrigger(props: DrawerTriggerProps) {
+  return <BaseDialog.Trigger {...props} />;
+}
+
+function DrawerPortal(props: DrawerPortalProps) {
+  return <BaseDialog.Portal {...props} />;
+}
+
+function DrawerBackdrop({ className, ...props }: DrawerBackdropProps) {
+  return <BaseDialog.Backdrop className={mergeClassName(BACKDROP_CLASSES, className)} {...props} />;
+}
+
+function DrawerPopup({
+  side = 'right',
+  size = 'md',
+  className,
+  ...props
+}: DrawerPopupProps) {
+  const baseClasses = cn(
+    POPUP_BASE_CLASSES,
+    POPUP_SIDE_CLASSES[side],
+    POPUP_SIZE_CLASSES[side][size],
+  );
+  return (
+    <BaseDialog.Popup
+      data-side={side}
+      data-size={size}
+      className={mergeClassName(baseClasses, className)}
+      {...props}
+    />
+  );
+}
+
+function DrawerHeader({ className, children, ...props }: DrawerHeaderProps) {
+  return (
+    <div className={cn(HEADER_CLASSES, className)} {...props}>
+      {children}
+    </div>
+  );
+}
+
+function DrawerTitle({ className, ...props }: DrawerTitleProps) {
+  return <BaseDialog.Title className={mergeClassName(TITLE_CLASSES, className)} {...props} />;
+}
+
+function DrawerBody({ className, children, ...props }: DrawerBodyProps) {
+  return (
+    <div className={cn(BODY_CLASSES, className)} {...props}>
+      {children}
+    </div>
+  );
+}
+
+function DrawerClose({ className, children, 'aria-label': ariaLabel, ...props }: DrawerCloseProps) {
+  const isIconOnly = children === undefined;
+  const baseClasses = isIconOnly ? CLOSE_ICON_CLASSES : CLOSE_TEXT_CLASSES;
+  return (
+    <BaseDialog.Close
+      aria-label={ariaLabel ?? (isIconOnly ? 'Close drawer' : undefined)}
+      className={mergeClassName(baseClasses, className)}
+      {...props}
+    >
+      {isIconOnly ? CLOSE_ICON : children}
+    </BaseDialog.Close>
+  );
+}
+
+export const Drawer = {
+  Root: DrawerRoot,
+  Trigger: DrawerTrigger,
+  Portal: DrawerPortal,
+  Backdrop: DrawerBackdrop,
+  Popup: DrawerPopup,
+  Header: DrawerHeader,
+  Title: DrawerTitle,
+  Body: DrawerBody,
+  Close: DrawerClose,
+};
