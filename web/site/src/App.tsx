@@ -1,5 +1,6 @@
 import { type MouseEvent, useEffect, useRef, useState } from 'react';
 import aerialTileSvg from '@aerial-theme/aerial-tile.svg';
+import { Badge, Button, cn } from '@aerial/ui';
 import { useAerialTheme } from './theme';
 import { LandingView } from './components/LandingView';
 import { HandbookView } from './components/HandbookView';
@@ -344,17 +345,30 @@ export function App() {
   }, [route.view, activeSection, activeCategoryId]);
 
   return (
-    <div className="site-shell" data-testid="site-shell">
-      <a href="#main-content" className="skip-link" onClick={handleSkipToMain}>
+    <div className="flex min-h-screen flex-col" data-testid="site-shell">
+      <a
+        href="#main-content"
+        className="fixed -top-full left-3 z-[1000] rounded-md border-2 border-accent bg-surface px-4 py-2 text-sm font-bold text-ink no-underline shadow-[0_4px_14px_rgba(0,0,0,0.25)] focus-visible:top-3 focus-visible:no-underline"
+        onClick={handleSkipToMain}
+      >
         Skip to main content
       </a>
       {/* Top Navigation Bar */}
-      <header ref={headerRef} className="site-navbar" role="banner">
-        <div className="navbar-container">
-          <a href="#/" className="navbar-brand" aria-label="Aerial Home" onClick={() => handleLandingNavClick()}>
-            <span className="brand-badge" aria-hidden="true">
+      <header
+        ref={headerRef}
+        className="sticky top-0 z-[100] border-b-[0.5px] border-[var(--ae-glass-hairline)] bg-canvas shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] sm:bg-[var(--ae-glass-card)] sm:backdrop-blur-md"
+        role="banner"
+      >
+        <div className="mx-auto flex w-full max-w-[1600px] flex-nowrap items-center justify-between gap-1.5 px-2 py-2 sm:gap-4 sm:px-5 sm:py-[0.65rem] max-[380px]:gap-[0.3rem]">
+          <a
+            href="#/"
+            className="flex shrink-0 items-center gap-1.5 text-[0.9375rem] font-bold tracking-[0.04em] text-ink no-underline visited:text-ink hover:text-ink hover:no-underline focus-visible:text-ink focus-visible:no-underline sm:gap-2 sm:text-[1.05rem]"
+            aria-label="Aerial Home"
+            onClick={() => handleLandingNavClick()}
+          >
+            <span className="inline-flex size-[1.625rem] shrink-0 items-center justify-center rounded-lg sm:size-8" aria-hidden="true">
               <img
-                className="brand-mark-svg"
+                className="block size-[1.625rem] sm:size-8"
                 src={aerialTileSvg}
                 alt=""
                 width={32}
@@ -362,14 +376,21 @@ export function App() {
                 aria-hidden="true"
               />
             </span>
-            <span className="brand-name">AERIAL</span>
-            <span className="brand-pill">v2.0</span>
+            <span className="hidden font-mono font-bold min-[440px]:inline">AERIAL</span>
+            <Badge tone="neutral" size="sm" className="hidden font-medium tracking-normal sm:inline-flex">
+              v2.0
+            </Badge>
           </a>
 
-          <nav className="navbar-nav" aria-label="Main Navigation">
+          <nav className="flex min-w-0 items-center gap-1" aria-label="Main Navigation">
             <a
               href="#/"
-              className={`nav-tab ${route.view === 'landing' ? 'active' : ''}`}
+              className={cn(
+                'inline-flex items-center whitespace-nowrap rounded-md px-1.5 py-[0.3rem] text-[0.8125rem] font-semibold no-underline transition-[color,background-color,box-shadow] duration-150 ease-out hover:bg-surface-elevated hover:text-ink hover:no-underline max-[380px]:px-1.5 sm:px-[0.55rem] sm:py-[0.35rem] sm:text-sm',
+                route.view === 'landing'
+                  ? 'active bg-surface-elevated text-accent shadow-[inset_0_-2px_0_var(--ae-accent)]'
+                  : 'text-ink-muted',
+              )}
               aria-current={route.view === 'landing' ? 'page' : undefined}
               onClick={() => handleLandingNavClick()}
             >
@@ -377,7 +398,12 @@ export function App() {
             </a>
             <a
               href="#/docs"
-              className={`nav-tab ${route.view === 'docs' ? 'active' : ''}`}
+              className={cn(
+                'inline-flex items-center whitespace-nowrap rounded-md px-1.5 py-[0.3rem] text-[0.8125rem] font-semibold no-underline transition-[color,background-color,box-shadow] duration-150 ease-out hover:bg-surface-elevated hover:text-ink hover:no-underline max-[380px]:px-1.5 sm:px-[0.55rem] sm:py-[0.35rem] sm:text-sm',
+                route.view === 'docs'
+                  ? 'active bg-surface-elevated text-accent shadow-[inset_0_-2px_0_var(--ae-accent)]'
+                  : 'text-ink-muted',
+              )}
               aria-current={route.view === 'docs' ? 'page' : undefined}
               data-testid="nav-link-handbook"
             >
@@ -385,7 +411,12 @@ export function App() {
             </a>
             <a
               href="#/changelog"
-              className={`nav-tab ${route.view === 'changelog' ? 'active' : ''}`}
+              className={cn(
+                'inline-flex items-center whitespace-nowrap rounded-md px-1.5 py-[0.3rem] text-[0.8125rem] font-semibold no-underline transition-[color,background-color,box-shadow] duration-150 ease-out hover:bg-surface-elevated hover:text-ink hover:no-underline max-[380px]:px-1.5 sm:px-[0.55rem] sm:py-[0.35rem] sm:text-sm',
+                route.view === 'changelog'
+                  ? 'active bg-surface-elevated text-accent shadow-[inset_0_-2px_0_var(--ae-accent)]'
+                  : 'text-ink-muted',
+              )}
               aria-current={route.view === 'changelog' ? 'page' : undefined}
               data-testid="nav-link-changelog"
             >
@@ -393,10 +424,12 @@ export function App() {
             </a>
           </nav>
 
-          <div className="navbar-actions">
-            <button
+          <div className="flex shrink-0 items-center gap-1.5 max-[380px]:gap-1 sm:gap-2">
+            <Button
               type="button"
-              className="action-btn navbar-search-btn"
+              variant="secondary"
+              size="sm"
+              className="h-8 w-8 justify-center rounded-lg border-border bg-canvas p-0 text-[0.8125rem] font-semibold text-ink-muted hover:border-accent hover:bg-surface-elevated hover:text-ink sm:w-auto sm:min-w-[12rem] sm:justify-start sm:gap-2 sm:px-3 sm:py-[0.4rem] lg:min-w-[18rem]"
               onClick={() => setIsSearchOpen(true)}
               aria-label="Search docs"
               data-testid="navbar-search-btn"
@@ -415,14 +448,17 @@ export function App() {
                 <circle cx="11" cy="11" r="8" />
                 <line x1="21" y1="21" x2="16.65" y2="16.65" />
               </svg>
-              <span className="navbar-search-label">Search docs...</span>
-              <kbd className="search-shortcut-badge" aria-hidden="true">
+              <span className="hidden sm:inline">Search docs...</span>
+              <kbd
+                className="ml-auto hidden items-center rounded border border-border bg-surface-elevated px-1.5 py-0.5 text-[0.7rem] leading-[1.2] text-ink-muted sm:inline-flex"
+                aria-hidden="true"
+              >
                 {isMac ? '⌘K' : 'Ctrl K'}
               </kbd>
-            </button>
+            </Button>
             <a
               href="https://github.com/azylman/aerial"
-              className="action-btn navbar-github-btn"
+              className="inline-flex size-8 items-center justify-center gap-1.5 rounded-md border border-border bg-surface text-[0.8125rem] font-semibold text-ink no-underline transition-[background-color,border-color,color] duration-150 ease-out hover:border-accent hover:bg-surface-elevated hover:text-accent hover:no-underline sm:h-8 sm:w-auto sm:px-[0.65rem] sm:py-[0.35rem]"
               target="_blank"
               rel="noopener noreferrer"
               aria-label="GitHub Repository"
@@ -436,25 +472,30 @@ export function App() {
               >
                 <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z" />
               </svg>
-              <span className="navbar-github-label">GitHub</span>
+              <span className="hidden sm:inline">GitHub</span>
             </a>
-            <button
+            <Button
               type="button"
-              className="action-btn theme-toggle-btn"
+              variant="secondary"
+              size="sm"
+              className="size-8 min-w-8 rounded-md border-border bg-surface p-0 text-[0.8125rem] font-semibold text-ink hover:border-accent hover:bg-surface-elevated hover:text-accent"
               onClick={toggleTheme}
               aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
               title={`Theme: ${theme === 'dark' ? 'Catppuccin Mocha' : 'Polar Slate'}`}
             >
               {theme === 'dark' ? '☀️' : '🌙'}
-            </button>
+            </Button>
           </div>
         </div>
 
         {/* Contextual Sub-Bar */}
-        <div className="navbar-subbar">
-          <div ref={subbarRef} className="navbar-subbar-inner">
+        <div className="border-t border-border">
+          <div
+            ref={subbarRef}
+            className="mx-auto w-full max-w-[1600px] overflow-x-auto px-3 py-1 [scrollbar-width:none] sm:px-5 sm:py-[0.35rem] [&::-webkit-scrollbar]:hidden"
+          >
             {route.view === 'landing' ? (
-              <nav className="subbar-nav" aria-label="Overview sections">
+              <nav className="flex min-w-max items-center gap-1" aria-label="Overview sections">
                 {LANDING_SUBBAR_LINKS.map((item) => {
                   const isIntro = item.id === 'intro';
                   const isActive = isIntro
@@ -464,7 +505,12 @@ export function App() {
                     <a
                       key={item.id}
                       href={isIntro ? '#/' : `#${item.id}`}
-                      className={`subbar-tab ${isActive ? 'active' : ''}`}
+                      className={cn(
+                        'subbar-tab inline-flex items-center whitespace-nowrap rounded-md px-[0.6rem] py-[0.3rem] text-[0.8125rem] font-semibold no-underline transition-[color,background-color,box-shadow] duration-150 ease-out hover:bg-surface-elevated hover:text-ink hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
+                        isActive
+                          ? 'active bg-surface-elevated text-accent shadow-[inset_0_-2px_0_var(--ae-accent)]'
+                          : 'text-ink-muted',
+                      )}
                       data-testid={item.testId}
                       onClick={() => handleLandingNavClick(isIntro ? undefined : item.id)}
                     >
@@ -474,7 +520,7 @@ export function App() {
                 })}
               </nav>
             ) : route.view === 'changelog' ? (
-              <nav className="subbar-nav" aria-label="Changelog sections">
+              <nav className="flex min-w-max items-center gap-1" aria-label="Changelog sections">
                 {(
                   [
                     { id: 'all', label: 'All Updates' },
@@ -487,7 +533,12 @@ export function App() {
                     <button
                       key={item.id}
                       type="button"
-                      className={`subbar-tab subbar-tab-btn ${isActive ? 'active' : ''}`}
+                      className={cn(
+                        'subbar-tab inline-flex cursor-pointer items-center whitespace-nowrap rounded-md border-none bg-transparent px-[0.6rem] py-[0.3rem] font-[inherit] text-[0.8125rem] font-semibold transition-[color,background-color,box-shadow] duration-150 ease-out hover:bg-surface-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
+                        isActive
+                          ? 'active bg-surface-elevated text-accent shadow-[inset_0_-2px_0_var(--ae-accent)]'
+                          : 'text-ink-muted',
+                      )}
                       aria-pressed={isActive}
                       data-testid={`subbar-changelog-${item.id}`}
                       onClick={() => setChangelogFilter(item.id)}
@@ -498,14 +549,19 @@ export function App() {
                 })}
               </nav>
             ) : (
-              <nav className="subbar-nav" aria-label="Docs sections">
+              <nav className="flex min-w-max items-center gap-1" aria-label="Docs sections">
                 {HANDBOOK_CATEGORIES.map((cat) => {
                   const isActive = cat.id === activeCategoryId;
                   return (
                     <a
                       key={cat.id}
                       href={`#/docs/${cat.id}/${cat.pages[0]!.id}`}
-                      className={`subbar-tab ${isActive ? 'active' : ''}`}
+                      className={cn(
+                        'subbar-tab inline-flex items-center whitespace-nowrap rounded-md px-[0.6rem] py-[0.3rem] text-[0.8125rem] font-semibold no-underline transition-[color,background-color,box-shadow] duration-150 ease-out hover:bg-surface-elevated hover:text-ink hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
+                        isActive
+                          ? 'active bg-surface-elevated text-accent shadow-[inset_0_-2px_0_var(--ae-accent)]'
+                          : 'text-ink-muted',
+                      )}
                       aria-current={isActive ? 'page' : undefined}
                       data-testid={`subbar-cat-${cat.id}`}
                     >
@@ -521,7 +577,10 @@ export function App() {
 
       {/* Main Content Area */}
       <main
-        className={`site-main ${route.view === 'docs' ? 'site-main-docs' : ''}`}
+        className={cn(
+          'site-main mx-auto w-full max-w-[1280px] flex-1 px-4 pt-5 pb-8 sm:px-6 sm:py-10',
+          route.view === 'docs' && 'site-main-docs max-w-[1600px]',
+        )}
         id="main-content"
         tabIndex={-1}
       >
@@ -539,10 +598,13 @@ export function App() {
       </main>
 
       {/* Site Footer */}
-      <footer className="site-footer" role="contentinfo">
-        <div className="footer-content">
+      <footer
+        className="border-t-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-6 py-10 text-center shadow-[var(--ae-glass-highlight)] backdrop-blur-md"
+        role="contentinfo"
+      >
+        <div className="mx-auto flex max-w-[1280px] flex-col items-center gap-3 text-sm text-ink-muted">
           <p>AERIAL // Self-Hosted Personal AI Agent in Discord — Apache-2.0</p>
-          <div className="footer-links">
+          <div className="flex gap-6">
             <a href="#/" onClick={() => handleLandingNavClick()}>Overview</a>
             <a href="#/docs">Docs</a>
             <a href="#/changelog">Changelog</a>

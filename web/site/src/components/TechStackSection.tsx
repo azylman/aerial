@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Badge, Card, cn } from '@aerial/ui';
 
 export interface TechStackLayer {
   id: string;
@@ -105,38 +106,57 @@ const TECH_STACK_ICONS: Readonly<Record<string, ReactNode>> = {
 
 export function TechStackSection() {
   return (
-    <div className="tech-stack-container" data-testid="tech-stack-section">
-      <div className="tech-stack-header">
-        <div className="section-eyebrow">Under the Hood · Tech Stack</div>
-        <h2 className="section-title">Built on Proven Open-Source Infrastructure</h2>
-        <p className="section-subtitle">
+    <div className="flex flex-col gap-7" data-testid="tech-stack-section">
+      <div>
+        <div className="mb-2 text-[0.8125rem] font-bold uppercase tracking-[0.1em] text-accent">
+          Under the Hood · Tech Stack
+        </div>
+        <h2 className="mb-3 text-[clamp(1.75rem,3.5vw,2.5rem)] font-extrabold leading-[1.2] text-ink">
+          Built on Proven Open-Source Infrastructure
+        </h2>
+        <p className="mb-8 max-w-[760px] text-[1.0625rem] leading-[1.6] text-ink-muted">
           Rather than reinventing databases, queues, or deployment scripts inside a fragile wrapper, Aerial glues
           together battle-tested self-hosted components—and exposes the same stack to the apps it builds for you.
         </p>
       </div>
 
-      <div className="tech-stack-grid">
+      <div className="grid grid-cols-1 gap-[1.15rem] min-[641px]:grid-cols-2 min-[1025px]:grid-cols-3">
         {TECH_STACK_LAYERS.map((layer) => (
-          <article
+          <Card
             key={layer.id}
-            className={layer.featured ? 'tech-stack-card tech-stack-card--featured' : 'tech-stack-card'}
+            variant="glass"
+            size="md"
+            role="article"
+            className={cn(
+              'gap-3 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md transition-[border-color,background-color] duration-150 ease-out hover:border-accent/55',
+              layer.featured && 'col-span-full',
+            )}
             data-testid={`tech-stack-card-${layer.id}`}
           >
-            <div className="tech-stack-card-header">
-              <span className="tech-stack-icon-box" aria-hidden="true">
+            <div className="flex items-center gap-[0.7rem]">
+              <span
+                className="inline-flex size-[34px] shrink-0 items-center justify-center rounded-lg border border-accent/35 bg-accent/12 text-accent"
+                aria-hidden="true"
+              >
                 {TECH_STACK_ICONS[layer.id]}
               </span>
-              <h3 className="tech-stack-card-title">{layer.title}</h3>
+              <h3 className="text-base font-extrabold leading-[1.25] text-ink">{layer.title}</h3>
             </div>
-            <p className="tech-stack-card-summary">{layer.summary}</p>
-            <ul className="tech-stack-chips" aria-label={`${layer.title} technologies`}>
+            <p className="m-0 text-[0.84rem] leading-[1.45] text-ink-muted">{layer.summary}</p>
+            <ul className="m-0 flex list-none flex-wrap gap-[0.4rem] p-0" aria-label={`${layer.title} technologies`}>
               {layer.items.map((item) => (
-                <li key={item} className="tech-stack-chip">
-                  {item}
+                <li key={item}>
+                  <Badge
+                    tone="accent"
+                    size="sm"
+                    className="rounded-[0.4rem] border-accent/28 bg-accent/10 px-[0.52rem] py-[0.22rem] font-mono text-xs font-semibold leading-[1.3] text-ink dark:bg-accent/10"
+                  >
+                    {item}
+                  </Badge>
                 </li>
               ))}
             </ul>
-          </article>
+          </Card>
         ))}
       </div>
     </div>
