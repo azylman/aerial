@@ -109,7 +109,21 @@ function FieldError({ className, ...props }: FieldErrorProps) {
   return <BaseField.Error className={mergeClassName(ERROR_CLASSES, className)} {...props} />;
 }
 
-export function Textarea({ size, className, ref, ...props }: TextareaProps) {
+export function Textarea({
+  size,
+  className,
+  id,
+  name,
+  disabled,
+  value,
+  defaultValue,
+  required,
+  readOnly,
+  autoFocus,
+  placeholder,
+  ref,
+  ...rest
+}: TextareaProps) {
   const { inField, size: inheritedSize } = useContext(FieldContext);
   const resolvedSize = size ?? inheritedSize;
   const classes = cn(
@@ -122,14 +136,40 @@ export function Textarea({ size, className, ref, ...props }: TextareaProps) {
   if (inField) {
     return (
       <BaseField.Control
+        id={id}
+        name={name}
+        disabled={disabled}
+        value={value}
+        defaultValue={defaultValue}
+        required={required}
+        readOnly={readOnly}
+        autoFocus={autoFocus}
+        placeholder={placeholder}
         data-size={resolvedSize}
         className={classes}
-        render={<textarea ref={ref} {...props} />}
+        render={<textarea {...rest} />}
+        ref={ref}
       />
     );
   }
 
-  return <textarea ref={ref} data-size={resolvedSize} className={classes} {...props} />;
+  return (
+    <textarea
+      ref={ref}
+      id={id}
+      name={name}
+      disabled={disabled}
+      value={value}
+      defaultValue={defaultValue}
+      required={required}
+      readOnly={readOnly}
+      autoFocus={autoFocus}
+      placeholder={placeholder}
+      data-size={resolvedSize}
+      className={classes}
+      {...rest}
+    />
+  );
 }
 
 export const Field = {

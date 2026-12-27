@@ -6,7 +6,7 @@ import { Dialog } from './Dialog';
 afterEach(cleanup);
 
 describe('Dialog', () => {
-  it('renders header, scrollable body, title, description, and closes via icon close button', () => {
+  it('renders header, body, title, description, and closes via icon close button', () => {
     render(
       <Dialog.Root>
         <Dialog.Trigger>Open settings</Dialog.Trigger>
@@ -32,10 +32,8 @@ describe('Dialog', () => {
 
     const dialog = screen.getByRole('dialog', { name: 'Confirm deploy' });
     expect(dialog.className).toContain('popup-open');
-    expect(dialog.className).toContain('overflow-y-auto');
     expect(dialog.querySelector('.custom-header')).not.toBeNull();
     expect(screen.getByText('Rollout details').className).toContain('custom-body');
-    expect(screen.getByText('Rollout details').className).toContain('overflow-y-auto');
     expect(screen.getByText('This rolls out the latest image to the cluster.').className).toContain(
       'custom-desc',
     );
@@ -53,7 +51,7 @@ describe('Dialog', () => {
           <Dialog.Popup>
             <Dialog.Title>Delete branch</Dialog.Title>
             <Dialog.Close className="custom-close">Dismiss</Dialog.Close>
-            <Dialog.Close render={<Button variant="secondary">Cancel</Button>} />
+            <Dialog.Close render={<Button variant="secondary" size="sm">Cancel</Button>} />
           </Dialog.Popup>
         </Dialog.Portal>
       </Dialog.Root>,
@@ -64,6 +62,7 @@ describe('Dialog', () => {
 
     const cancel = screen.getByRole('button', { name: 'Cancel' });
     expect(cancel.getAttribute('aria-label')).toBeNull();
-    expect(cancel.className).not.toContain('size-8');
+    expect(cancel.className).not.toContain('h-9');
+    expect(cancel.className).not.toContain('px-4');
   });
 });

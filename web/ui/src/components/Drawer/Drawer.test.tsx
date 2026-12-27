@@ -64,7 +64,7 @@ describe('Drawer', () => {
             <Drawer.Title>Mobile Sheet</Drawer.Title>
             <Drawer.Body>Kept mounted body</Drawer.Body>
             <Drawer.Close className="custom-close">Done</Drawer.Close>
-            <Drawer.Close render={<Button variant="secondary">Dismiss</Button>} />
+            <Drawer.Close render={<Button variant="secondary" size="sm">Dismiss</Button>} />
           </Drawer.Popup>
         </Drawer.Portal>
       </Drawer.Root>,
@@ -76,6 +76,7 @@ describe('Drawer', () => {
 
     const dismiss = screen.getByRole('button', { name: 'Dismiss' });
     expect(dismiss.getAttribute('aria-label')).toBeNull();
-    expect(dismiss.className).not.toContain('size-8');
+    expect(dismiss.className).not.toContain('h-9');
+    expect(dismiss.className).not.toContain('px-4');
   });
 });

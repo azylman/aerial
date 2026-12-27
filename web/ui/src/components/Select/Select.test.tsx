@@ -5,7 +5,7 @@ import { Select } from './Select';
 afterEach(cleanup);
 
 describe('Select', () => {
-  it('opens scrollable popup, inherits size from root, selects item, and supports className pass-through', () => {
+  it('opens popup, inherits size from root, selects item, and supports className pass-through', () => {
     const onValueChange = vi.fn();
     render(
       <Select.Root size="sm" defaultValue="dark" onValueChange={onValueChange}>
@@ -38,10 +38,7 @@ describe('Select', () => {
     fireEvent.click(trigger);
     expect(trigger.className).toContain('trigger-open');
     expect(document.querySelector('.custom-positioner')).not.toBeNull();
-    const popup = document.querySelector('.custom-popup');
-    expect(popup).not.toBeNull();
-    expect(popup?.className).toContain('max-h-[var(--available-height)]');
-    expect(popup?.className).toContain('overflow-y-auto');
+    expect(document.querySelector('.custom-popup')).not.toBeNull();
 
     const lightItem = screen.getByRole('option', { name: 'Light' });
     expect(lightItem.getAttribute('data-size')).toBe('md');

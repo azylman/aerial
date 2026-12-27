@@ -36,7 +36,12 @@ describe('Field and Textarea', () => {
       <>
         <Field.Root size="sm" disabled>
           <Field.Label>Summary</Field.Label>
-          <Textarea ref={fieldTextareaRef} placeholder="Describe change..." />
+          <Textarea
+            id="summary-notes"
+            disabled={false}
+            ref={fieldTextareaRef}
+            placeholder="Describe change..."
+          />
         </Field.Root>
         <Field.Root invalid>
           <Field.Label size="sm">Token</Field.Label>
@@ -55,6 +60,7 @@ describe('Field and Textarea', () => {
 
     const fieldTextarea = screen.getByLabelText('Summary');
     expect(fieldTextarea.tagName).toBe('TEXTAREA');
+    expect(fieldTextarea.id).toBe('summary-notes');
     expect(fieldTextareaRef.current).toBe(fieldTextarea);
     expect(fieldTextarea.getAttribute('data-size')).toBe('sm');
     expect(fieldTextarea.hasAttribute('disabled')).toBe(true);
