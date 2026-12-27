@@ -36,6 +36,7 @@ type Provisioner struct {
 	aerialRulesDir       string
 	configRulesDir       string
 	hooksDir             string
+	customHooksDir       string
 	oauthTokenSourcePath string
 	codexAuthSourcePath  string
 	museAuthSourcePath   string
@@ -117,6 +118,7 @@ func New(homeDir, dataDir string, sources config.CredentialSources) (*Provisione
 		aerialRulesDir:       "/share/aerial/rules",
 		configRulesDir:       "/share/aerial-config/rules",
 		hooksDir:             "/share/aerial/scripts/hooks",
+		customHooksDir:       "/share/aerial-config/custom-hooks",
 		oauthTokenSourcePath: strings.TrimSpace(sources.OAuth.Path),
 		codexAuthSourcePath:  strings.TrimSpace(sources.Codex.Path),
 		museAuthSourcePath:   strings.TrimSpace(sources.Muse.Path),

@@ -284,6 +284,32 @@ func runCLIExtraTestCases() []runCLICase {
 	}
 }
 
+func TestRunCLI_CustomMode(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{name: "custom subcommand", args: []string{"hook-guard", "custom"}},
+		{name: "custom-hooks alias", args: []string{"hook-guard", "custom-hooks"}},
+		{name: "custom-guard alias", args: []string{"hook-guard", "custom-guard"}},
+		{name: "symlink custom-guard", args: []string{"/usr/local/bin/custom-guard"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assertRunCLICase(t, runCLICase{
+				name:     tc.name,
+				args:     tc.args,
+				input:    `{"toolCall":{"name":"write_to_file","args":{"TargetFile":"/share/aerial/test.go"}}}`,
+				env:      map[string]string{"AERIAL_CUSTOM_HOOKS_DIR": t.TempDir()},
+				wantDeny: false,
+				wantCode: 0,
+			})
+		})
+	}
+}
+
 // hermeticEnv stands in for os.Getenv so RunCLI never reads the real environment: batch-guard
 // state lands in a per-test temp dir instead of the live /tmp/aerial-batch-guard, and
 // DATABASE_URL and ERI_HOOK_ENDPOINT stay unset so no Postgres or eri endpoint is reached.

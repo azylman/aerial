@@ -78,7 +78,7 @@ const defaultCanonicalCodexHooksJSON = `{
 }`
 
 // Default canonical hooks.json payload used when external file is absent.
-const defaultCanonicalHooksJSON = `{"share-guard":{"PreToolUse":[{"matcher":"replace_file_content|write_to_file|edit_file|write_file|run_command","hooks":[{"type":"command","command":"hook-guard share","timeout":5}]}]},"live-state-guard":{"PreToolUse":[{"matcher":"replace_file_content|write_to_file|edit_file|write_file|run_command","hooks":[{"type":"command","command":"hook-guard live-state","timeout":5}]}]},"schedule-guard":{"PreToolUse":[{"matcher":"schedule|run_command|manage_task|manage_subagents|view_file|read_file","hooks":[{"type":"command","command":"hook-guard schedule","timeout":5}]}]},"batch-guard":{"PreInvocation":[{"type":"command","command":"hook-guard pre-invocation","timeout":5}],"PreToolUse":[{"matcher":"view_file|read_file|replace_file_content|write_to_file|edit_file|write_file|run_command","hooks":[{"type":"command","command":"hook-guard batch","timeout":5}]}],"PostToolUse":[{"matcher":"replace_file_content|write_to_file|edit_file|write_file","hooks":[{"type":"command","command":"hook-guard post-batch","timeout":5}]}]},"search-guard":{"PreToolUse":[{"matcher":"run_command|call_mcp_tool","hooks":[{"type":"command","command":"hook-guard search","timeout":5}]}]},"commit-guard":{"PreToolUse":[{"matcher":"run_command|call_mcp_tool","hooks":[{"type":"command","command":"hook-guard commit","timeout":5}]}]},"tool-profile-guard":{"PreToolUse":[{"matcher":".*","hooks":[{"type":"command","command":"hook-guard tool-profile","timeout":5}]}]},"trace-announce":{"PreToolUse":[{"matcher":"call_mcp_tool","hooks":[{"type":"command","command":"hook-guard trace","timeout":5}]}]}}`
+const defaultCanonicalHooksJSON = `{"share-guard":{"PreToolUse":[{"matcher":"replace_file_content|write_to_file|edit_file|write_file|run_command","hooks":[{"type":"command","command":"hook-guard share","timeout":5}]}]},"live-state-guard":{"PreToolUse":[{"matcher":"replace_file_content|write_to_file|edit_file|write_file|run_command","hooks":[{"type":"command","command":"hook-guard live-state","timeout":5}]}]},"schedule-guard":{"PreToolUse":[{"matcher":"schedule|run_command|manage_task|manage_subagents|view_file|read_file","hooks":[{"type":"command","command":"hook-guard schedule","timeout":5}]}]},"batch-guard":{"PreInvocation":[{"type":"command","command":"hook-guard pre-invocation","timeout":5}],"PreToolUse":[{"matcher":"view_file|read_file|replace_file_content|write_to_file|edit_file|write_file|run_command","hooks":[{"type":"command","command":"hook-guard batch","timeout":5}]}],"PostToolUse":[{"matcher":"replace_file_content|write_to_file|edit_file|write_file","hooks":[{"type":"command","command":"hook-guard post-batch","timeout":5}]}]},"search-guard":{"PreToolUse":[{"matcher":"run_command|call_mcp_tool","hooks":[{"type":"command","command":"hook-guard search","timeout":5}]}]},"commit-guard":{"PreToolUse":[{"matcher":"run_command|call_mcp_tool","hooks":[{"type":"command","command":"hook-guard commit","timeout":5}]}]},"tool-profile-guard":{"PreToolUse":[{"matcher":".*","hooks":[{"type":"command","command":"hook-guard tool-profile","timeout":5}]}]},"trace-announce":{"PreToolUse":[{"matcher":"call_mcp_tool","hooks":[{"type":"command","command":"hook-guard trace","timeout":5}]}]},"custom-hooks":{"PreToolUse":[{"matcher":".*","hooks":[{"type":"command","command":"hook-guard custom","timeout":5}]}]}}`
 
 // DefaultHooksSearchPaths defines priority search roots for hook assets.
 var DefaultHooksSearchPaths = []string{
@@ -250,8 +250,71 @@ func (p *Provisioner) resolveHooksSource() (string, string) {
 	return hooksJSONContent, hooksDir
 }
 
+func collectCustomHooks(srcDir string) map[string]os.FileMode {
+	allowed := make(map[string]os.FileMode)
+	if srcDir == "" {
+		return allowed
+	}
+	entries, err := os.ReadDir(srcDir)
+	if err != nil {
+		return allowed
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || strings.HasPrefix(name, ".") || name == "hooks.json" {
+			continue
+		}
+		fi, sErr := os.Stat(filepath.Join(srcDir, name))
+		if sErr != nil || fi.IsDir() {
+			continue
+		}
+		allowed[name] = fi.Mode().Perm()
+	}
+	return allowed
+}
+
+func pruneDirExcept(dir string, keep map[string]os.FileMode) {
+	existing, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range existing {
+		if _, ok := keep[entry.Name()]; !ok {
+			ignore(os.Remove(filepath.Join(dir, entry.Name())))
+		}
+	}
+}
+
+func (p *Provisioner) reconcileCustomHooks(srcDir, dstDir string) {
+	allowed := collectCustomHooks(srcDir)
+	if len(allowed) == 0 {
+		pruneDirExcept(dstDir, allowed)
+		return
+	}
+	if err := os.MkdirAll(dstDir, 0o755); err != nil {
+		log.Printf("[Env] Warning: failed to mkdir %s for custom hooks: %v", dstDir, err)
+		return
+	}
+	pruneDirExcept(dstDir, allowed)
+
+	for name, mode := range allowed {
+		srcPath := filepath.Join(srcDir, name)
+		dstPath := filepath.Join(dstDir, name)
+		data, rErr := os.ReadFile(srcPath)
+		if rErr != nil {
+			continue
+		}
+		if wErr := p.writeAtomic(dstPath, string(data)); wErr != nil {
+			log.Printf("[Env] Warning: failed to write custom hook script %s: %v", dstPath, wErr)
+		} else {
+			ignore(os.Chmod(dstPath, mode))
+		}
+	}
+}
+
 func (p *Provisioner) syncHooksForHome(home, hooksJSONContent, hooksDir string) {
 	p.provisionTargetHooks(filepath.Join(home, ".gemini"), hooksJSONContent, hooksDir)
+	p.reconcileCustomHooks(p.customHooksDir, filepath.Join(home, ".gemini", "config", "hooks", "custom"))
 	p.provisionTargetClaudeSettings(filepath.Join(home, ".claude"))
 	p.provisionTargetCodexHooks(filepath.Join(home, ".codex"))
 	p.provisionTargetMuseHooks(filepath.Join(home, ".config", "muse"))

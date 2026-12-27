@@ -607,23 +607,25 @@ func TestPayloadAndToolArgsAccessors(t *testing.T) {
 func TestOptionsFromEnv(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name         string
-		env          map[string]string
-		wantBatchDir string
-		wantSQL      bool
-		wantScratch  string
-		wantSteerer  bool
-		wantDaemonID string
+		name          string
+		env           map[string]string
+		wantBatchDir  string
+		wantCustomDir string
+		wantSQL       bool
+		wantScratch   string
+		wantSteerer   bool
+		wantDaemonID  string
 	}{
-		{"empty env uses defaults", nil, "/tmp/aerial-batch-guard", false, "", false, ""},
-		{"overrides carried through", map[string]string{"AERIAL_BATCH_GUARD_DIR": "/tmp/guard-test", "PGHOST": "127.0.0.1", "PGPORT": "1", "SCRATCH_DIR": "/tmp/s"}, "/tmp/guard-test", true, "/tmp/s", false, ""},
-		{"daemon id sets steerer", map[string]string{"ERI_DAEMON_ID": "daemon-alpha"}, "/tmp/aerial-batch-guard", false, "", true, "daemon-alpha"},
+		{"empty env uses defaults", nil, "/tmp/aerial-batch-guard", "", false, "", false, ""},
+		{"overrides carried through", map[string]string{"AERIAL_BATCH_GUARD_DIR": "/tmp/guard-test", EnvCustomHooksDir: "/tmp/custom-hooks", "PGHOST": "127.0.0.1", "PGPORT": "1", "SCRATCH_DIR": "/tmp/s"}, "/tmp/guard-test", "/tmp/custom-hooks", true, "/tmp/s", false, ""},
+		{"daemon id sets steerer", map[string]string{"ERI_DAEMON_ID": "daemon-alpha", "HOME": "/tmp/rt"}, "/tmp/aerial-batch-guard", "/tmp/rt/.gemini/config/hooks/custom", false, "", true, "daemon-alpha"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			opts := OptionsFromEnv(mapEnv(tc.env))
 			require.Equal(t, tc.wantBatchDir, opts.BatchDir, "OptionsFromEnv BatchDir")
+			require.Equal(t, tc.wantCustomDir, opts.CustomHooksDir, "OptionsFromEnv CustomHooksDir")
 			require.Equal(t, tc.wantSQL, opts.SQL != nil, "OptionsFromEnv SQL configured")
 			require.Equal(t, tc.wantScratch, opts.Getenv("SCRATCH_DIR"), "OptionsFromEnv SCRATCH_DIR")
 			scanner, ok := opts.EgressScanner.(*HTTPEgressScanner)
