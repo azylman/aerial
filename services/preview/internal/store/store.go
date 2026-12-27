@@ -39,7 +39,7 @@ const (
 	copyBufSize       = 32 << 10
 	maxPickLineLen    = 1 << 20
 	tarEntryOverhead  = 1024
-	tarTrailerReserve = 2048
+	tarTrailerReserve = 10 << 10
 	metaSuffix        = ".json"
 	eventsSuffix      = ".jsonl"
 	tempMetaPrefix    = ".tmp-"
@@ -75,6 +75,9 @@ func New(cfg config.Config) (*Store, error) {
 		return nil, oops.In(errDomain).New("store limits and default TTL must be positive")
 	}
 	s := &Store{cfg: cfg}
+	if err := os.RemoveAll(s.stagingDir()); err != nil {
+		return nil, oops.In(errDomain).With("dir", s.stagingDir()).Wrapf(err, "clear staging directory")
+	}
 	for _, dir := range []string{s.versionsDir(), s.stagingDir(), s.metaDir(), s.eventsDir()} {
 		if err := os.MkdirAll(dir, dirMode); err != nil {
 			return nil, oops.In(errDomain).With("dir", dir).Wrapf(err, "create store directory")
@@ -105,8 +108,7 @@ func (s *Store) PublishTar(ctx context.Context, slug, title string, ttl time.Dur
 		title = slug
 	}
 
-	now := time.Now().UTC()
-	versionID := newVersionID(now)
+	versionID := newVersionID(time.Now().UTC())
 	stageDir := filepath.Join(s.stagingDir(), versionID)
 	if mkErr := os.MkdirAll(stageDir, dirMode); mkErr != nil {
 		return model.PreviewMeta{}, oops.In(errDomain).With("slug", slug).Wrapf(mkErr, "create stage directory")
@@ -135,17 +137,19 @@ func (s *Store) PublishTar(ctx context.Context, slug, title string, ttl time.Dur
 		Slug:          slug,
 		Title:         title,
 		ActiveVersion: versionID,
-		CreatedAt:     now,
-		ExpiresAt:     now.Add(ttl),
 		FilesCount:    filesCount,
 		BytesTotal:    bytesTotal,
 	}
-	return s.commitVersion(slug, versionID, stageDir, meta, now, &moved)
+	return s.commitVersion(slug, versionID, stageDir, meta, ttl, &moved)
 }
 
-func (s *Store) commitVersion(slug, versionID, stageDir string, meta model.PreviewMeta, now time.Time, moved *bool) (out model.PreviewMeta, err error) {
+func (s *Store) commitVersion(slug, versionID, stageDir string, meta model.PreviewMeta, ttl time.Duration, moved *bool) (out model.PreviewMeta, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	now := time.Now().UTC()
+	meta.CreatedAt = now
+	meta.ExpiresAt = now.Add(ttl)
 
 	if mkErr := os.MkdirAll(s.slugVersionsDir(slug), dirMode); mkErr != nil {
 		return model.PreviewMeta{}, oops.In(errDomain).With("slug", slug).Wrapf(mkErr, "create slug versions directory")
@@ -257,8 +261,8 @@ func (s *Store) RecordPick(slug string, ev model.PickEvent) (model.PickEvent, er
 	if err != nil {
 		return model.PickEvent{}, oops.In(errDomain).With("slug", slug).Wrapf(err, "marshal pick event")
 	}
-	if len(line) > maxPickLineLen {
-		return model.PickEvent{}, oops.In(errDomain).With("slug", slug).Wrapf(model.ErrPickTooLarge, "pick event exceeds %d bytes", maxPickLineLen)
+	if len(line) >= maxPickLineLen {
+		return model.PickEvent{}, oops.In(errDomain).With("slug", slug).Wrapf(model.ErrPickTooLarge, "pick event exceeds %d bytes", maxPickLineLen-1)
 	}
 	line = append(line, '\n')
 
@@ -567,7 +571,7 @@ func (s *Store) extractTar(ctx context.Context, slug, stageDir string, tr *tar.R
 		}
 	}
 
-	if drainErr := s.drainAndValidateStream(slug, decompressed, cr, maxDecompressed, filesCount, bytesTotal); drainErr != nil {
+	if drainErr := s.drainAndValidateStream(slug, decompressed, cr, maxDecompressed, filesCount); drainErr != nil {
 		return 0, 0, drainErr
 	}
 	return filesCount, bytesTotal, nil
@@ -604,14 +608,9 @@ func (s *Store) checkStreamLimits(slug string, cr, decompressed *countingReader,
 	return nil
 }
 
-func (s *Store) drainAndValidateStream(slug string, decompressed, cr *countingReader, maxDecompressed int64, filesCount int, bytesTotal int64) error {
-	remaining := s.cfg.MaxExtractedBytes - bytesTotal
-	drained, drainErr := io.Copy(io.Discard, io.LimitReader(decompressed, remaining+1))
-	if drainErr != nil {
+func (s *Store) drainAndValidateStream(slug string, decompressed, cr *countingReader, maxDecompressed int64, filesCount int) error {
+	if _, drainErr := io.Copy(io.Discard, decompressed); drainErr != nil {
 		return oops.In(errDomain).With("slug", slug).Wrapf(errors.Join(model.ErrInvalidArchive, drainErr), "drain archive stream")
-	}
-	if drained > remaining {
-		return bundleTooLargeErr(slug, "extracted bundle exceeds max bytes")
 	}
 	if sizeErr := s.checkStreamLimits(slug, cr, decompressed, maxDecompressed); sizeErr != nil {
 		return sizeErr

@@ -152,6 +152,22 @@ func TestNew_ValidationAndLayout(t *testing.T) {
 		require.NoError(t, statErr)
 		assert.True(t, info.IsDir())
 	}
+
+	// Restarting Store clears leftover _staging entries while preserving published previews.
+	raw := buildTar(t, []tarEntry{{name: "index.html", body: "keep"}})
+	_, err = st.PublishTar(t.Context(), "kept", "Kept", time.Hour, bytes.NewReader(raw))
+	require.NoError(t, err)
+	staleStage := filepath.Join(dir, "_staging", "crashed-upload")
+	require.NoError(t, os.MkdirAll(staleStage, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(staleStage, "partial.html"), []byte("x"), 0o644))
+
+	st2, err := New(defaultTestConfig(dir))
+	require.NoError(t, err)
+	_, statErr := os.Stat(staleStage)
+	assert.ErrorIs(t, statErr, os.ErrNotExist)
+	got, err := st2.GetMeta("kept")
+	require.NoError(t, err)
+	assert.Equal(t, "kept", got.Slug)
 }
 
 func TestStore_PublishRawAndGzipAndRepublishPrunesOld(t *testing.T) {
@@ -269,6 +285,47 @@ func TestStore_RepublishOverExpiredClearsOldPicks(t *testing.T) {
 	_, err = st.PublishTar(t.Context(), "reuse", "v2", time.Hour, bytes.NewReader(raw))
 	require.NoError(t, err)
 	picks, err := st.ListPicks("reuse")
+	require.NoError(t, err)
+	assert.Empty(t, picks)
+}
+
+func TestStore_RepublishExpiringMidUploadUsesCommitTime(t *testing.T) {
+	t.Parallel()
+
+	cfg := defaultTestConfig(t.TempDir())
+	st, err := New(cfg)
+	require.NoError(t, err)
+
+	raw := buildTar(t, []tarEntry{{name: "index.html", body: "v1"}})
+	meta, err := st.PublishTar(t.Context(), "mid-expire", "v1", time.Hour, bytes.NewReader(raw))
+	require.NoError(t, err)
+	_, err = st.RecordPick("mid-expire", model.PickEvent{OptionID: "old-pick"})
+	require.NoError(t, err)
+
+	br := &blockingReader{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+		r:       bytes.NewReader(raw),
+	}
+	resCh := make(chan model.PreviewMeta, 1)
+	errCh := make(chan error, 1)
+	go func() {
+		published, pubErr := st.PublishTar(t.Context(), "mid-expire", "v2", time.Hour, br)
+		resCh <- published
+		errCh <- pubErr
+	}()
+
+	<-br.started
+	// Expire the previous preview while the replacement upload is still in flight.
+	meta.ExpiresAt = time.Now().UTC().Add(-time.Minute)
+	overwriteMeta(t, cfg, meta)
+	releaseTime := time.Now().UTC()
+	close(br.release)
+
+	require.NoError(t, <-errCh)
+	published := <-resCh
+	assert.False(t, published.CreatedAt.Before(releaseTime))
+	picks, err := st.ListPicks("mid-expire")
 	require.NoError(t, err)
 	assert.Empty(t, picks)
 }
@@ -467,6 +524,26 @@ func TestStore_PicksLifecycleValidationAndDelete(t *testing.T) {
 	})
 	require.ErrorIs(t, err, model.ErrPickTooLarge)
 
+	// Exact boundary: maxPickLineLen-1 round-trips; maxPickLineLen is rejected.
+	fixedTS := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	base := model.PickEvent{OptionID: "edge", Label: "Edge", PickedAt: fixedTS}
+	baseJSON, err := json.Marshal(base)
+	require.NoError(t, err)
+	exactNoteLen := (maxPickLineLen - 1) - len(baseJSON) - len(`,"note":""`)
+	boundaryOK := model.PickEvent{OptionID: "edge", Label: "Edge", Note: strings.Repeat("n", exactNoteLen), PickedAt: fixedTS}
+	boundaryOKJSON, err := json.Marshal(boundaryOK)
+	require.NoError(t, err)
+	require.Len(t, boundaryOKJSON, maxPickLineLen-1)
+	_, err = st.RecordPick("picks", boundaryOK)
+	require.NoError(t, err)
+
+	boundaryTooBig := model.PickEvent{OptionID: "edge", Label: "Edge", Note: strings.Repeat("n", exactNoteLen+1), PickedAt: fixedTS}
+	boundaryTooBigJSON, err := json.Marshal(boundaryTooBig)
+	require.NoError(t, err)
+	require.Len(t, boundaryTooBigJSON, maxPickLineLen)
+	_, err = st.RecordPick("picks", boundaryTooBig)
+	require.ErrorIs(t, err, model.ErrPickTooLarge)
+
 	customTime := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
 	ev2, err := st.RecordPick("picks", model.PickEvent{OptionID: "opt-b", Label: "Option B", PickedAt: customTime})
 	require.NoError(t, err)
@@ -474,10 +551,12 @@ func TestStore_PicksLifecycleValidationAndDelete(t *testing.T) {
 
 	got, err := st.ListPicks("picks")
 	require.NoError(t, err)
-	require.Len(t, got, 2)
+	require.Len(t, got, 3)
 	assert.Equal(t, "opt-a", got[0].OptionID)
 	assert.Equal(t, "clean", got[0].Note)
-	assert.Equal(t, "opt-b", got[1].OptionID)
+	assert.Equal(t, "edge", got[1].OptionID)
+	assert.Len(t, got[1].Note, exactNoteLen)
+	assert.Equal(t, "opt-b", got[2].OptionID)
 
 	require.NoError(t, st.Delete("picks"))
 	_, err = st.GetMeta("picks")
@@ -536,7 +615,18 @@ func TestStore_CorruptMetadataSkippedOnListAndSweep(t *testing.T) {
 	st, err := New(cfg)
 	require.NoError(t, err)
 
-	err = os.WriteFile(filepath.Join(cfg.DataDir, "_meta", ".tmp-partial.json"), []byte("{"), 0o644)
+	// Valid, unexpired temp metadata file must be ignored via tempMetaPrefix filter.
+	tempMeta, err := json.Marshal(model.PreviewMeta{
+		Slug:          "temp-ghost",
+		Title:         "Ghost",
+		ActiveVersion: "v1",
+		CreatedAt:     time.Now().UTC(),
+		ExpiresAt:     time.Now().UTC().Add(time.Hour),
+		FilesCount:    1,
+		BytesTotal:    2,
+	})
+	require.NoError(t, err)
+	err = os.WriteFile(filepath.Join(cfg.DataDir, "_meta", ".tmp-partial.json"), tempMeta, 0o644)
 	require.NoError(t, err)
 	err = os.WriteFile(filepath.Join(cfg.DataDir, "_meta", "broken.json"), []byte("{bad"), 0o644)
 	require.NoError(t, err)
@@ -647,7 +737,7 @@ func TestStore_TrailingOversizeAndCorruptBody(t *testing.T) {
 		Typeflag:   tar.TypeReg,
 		Size:       2,
 		Mode:       0o644,
-		PAXRecords: map[string]string{"comment": strings.Repeat("x", 4000)},
+		PAXRecords: map[string]string{"comment": strings.Repeat("x", 12000)},
 	}))
 	_, err = tw.Write([]byte("ok"))
 	require.NoError(t, err)
@@ -756,13 +846,18 @@ func TestStore_ArchiveStreamFaults(t *testing.T) {
 	_, err = smallSt.PublishTar(t.Context(), "mid-stream-big", "big", time.Hour, bytes.NewReader(bigFile))
 	require.ErrorIs(t, err, model.ErrBundleTooLarge)
 
-	// Trailing uncompressed bytes exceeding MaxExtractedBytes fail with ErrBundleTooLarge.
+	// GNU-tar record padding (10 KiB) succeeds when file bytes are within MaxExtractedBytes,
+	// while trailing data exceeding maxDecompressed fails with ErrBundleTooLarge.
 	bombCfg := defaultTestConfig(t.TempDir())
-	bombCfg.MaxBundleBytes = 10000
+	bombCfg.MaxBundleBytes = 1 << 20
 	bombCfg.MaxExtractedBytes = 64
+	bombCfg.MaxFiles = 1
 	bombSt, err := New(bombCfg)
 	require.NoError(t, err)
-	trailingBomb := slices.Concat(raw, make([]byte, 200))
+	paddedValid := slices.Concat(raw, make([]byte, 8192))
+	_, err = bombSt.PublishTar(t.Context(), "gnu-padded", "padded", time.Hour, bytes.NewReader(paddedValid))
+	require.NoError(t, err)
+	trailingBomb := slices.Concat(raw, make([]byte, 20000))
 	_, err = bombSt.PublishTar(t.Context(), "trailing-bomb", "x", time.Hour, bytes.NewReader(trailingBomb))
 	require.ErrorIs(t, err, model.ErrBundleTooLarge)
 
