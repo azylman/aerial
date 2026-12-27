@@ -2,9 +2,12 @@ package env
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -250,27 +253,39 @@ func (p *Provisioner) resolveHooksSource() (string, string) {
 	return hooksJSONContent, hooksDir
 }
 
-func collectCustomHooks(srcDir string) map[string]os.FileMode {
+func collectCustomHooks(srcDir string) (map[string]os.FileMode, bool) {
 	allowed := make(map[string]os.FileMode)
 	if srcDir == "" {
-		return allowed
+		return allowed, true
 	}
 	entries, err := os.ReadDir(srcDir)
 	if err != nil {
-		return allowed
+		if errors.Is(err, os.ErrNotExist) {
+			return allowed, true
+		}
+		log.Printf("[Env] Warning: failed to read custom hooks dir %s: %v", srcDir, err)
+		return nil, false
 	}
 	for _, entry := range entries {
 		name := entry.Name()
 		if entry.IsDir() || strings.HasPrefix(name, ".") || name == "hooks.json" {
 			continue
 		}
-		fi, sErr := os.Stat(filepath.Join(srcDir, name))
-		if sErr != nil || fi.IsDir() {
+		srcPath := filepath.Join(srcDir, name)
+		fi, sErr := os.Stat(srcPath)
+		if sErr != nil {
+			if !errors.Is(sErr, os.ErrNotExist) {
+				log.Printf("[Env] Warning: failed to stat custom hook %s: %v", srcPath, sErr)
+				return nil, false
+			}
+			continue
+		}
+		if fi.IsDir() {
 			continue
 		}
 		allowed[name] = fi.Mode().Perm()
 	}
-	return allowed
+	return allowed, true
 }
 
 func pruneDirExcept(dir string, keep map[string]os.FileMode) {
@@ -285,8 +300,11 @@ func pruneDirExcept(dir string, keep map[string]os.FileMode) {
 	}
 }
 
-func (p *Provisioner) reconcileCustomHooks(srcDir, dstDir string) {
-	allowed := collectCustomHooks(srcDir)
+func (*Provisioner) reconcileCustomHooks(srcDir, dstDir string) {
+	allowed, ok := collectCustomHooks(srcDir)
+	if !ok {
+		return
+	}
 	if len(allowed) == 0 {
 		pruneDirExcept(dstDir, allowed)
 		return
@@ -297,17 +315,17 @@ func (p *Provisioner) reconcileCustomHooks(srcDir, dstDir string) {
 	}
 	pruneDirExcept(dstDir, allowed)
 
-	for name, mode := range allowed {
+	for _, name := range slices.Sorted(maps.Keys(allowed)) {
+		mode := allowed[name]
 		srcPath := filepath.Join(srcDir, name)
 		dstPath := filepath.Join(dstDir, name)
 		data, rErr := os.ReadFile(srcPath)
 		if rErr != nil {
+			log.Printf("[Env] Warning: failed to read custom hook script %s: %v", srcPath, rErr)
 			continue
 		}
-		if wErr := p.writeAtomic(dstPath, string(data)); wErr != nil {
+		if wErr := writeAtomicWithMode(dstPath, string(data), mode); wErr != nil {
 			log.Printf("[Env] Warning: failed to write custom hook script %s: %v", dstPath, wErr)
-		} else {
-			ignore(os.Chmod(dstPath, mode))
 		}
 	}
 }

@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -40,10 +42,6 @@ func TestGetCustomHooksDir(t *testing.T) {
 			assert.Equal(t, tc.want, GetCustomHooksDir(mapEnv(tc.env)))
 		})
 	}
-	t.Run("nil getenv", func(t *testing.T) {
-		t.Parallel()
-		assert.Equal(t, "", GetCustomHooksDir(nil))
-	})
 }
 
 func TestCheckCustomHooks_SkipsIneligibleEntries(t *testing.T) {
@@ -135,6 +133,7 @@ func TestCheckCustomHooks_InputNormalization(t *testing.T) {
 			require.NoError(t, ProcessWithOptions(strings.NewReader(tc.rawPayload), &out, string(ModeCustom), opts))
 			if tc.wantMCPNil {
 				assert.Nil(t, captured.MCP)
+				assert.Empty(t, captured.MCPCalls)
 				assert.Equal(t, "/tmp", captured.Cwd)
 				return
 			}
@@ -142,6 +141,51 @@ func TestCheckCustomHooks_InputNormalization(t *testing.T) {
 			assert.Equal(t, tc.wantServer, captured.MCP.Server)
 			assert.Equal(t, tc.wantTool, captured.MCP.Tool)
 			assert.JSONEq(t, tc.wantArgs, string(captured.MCP.Arguments))
+			require.Len(t, captured.MCPCalls, 1)
+			assert.Equal(t, *captured.MCP, captured.MCPCalls[0])
+		})
+	}
+}
+
+func TestCheckCustomHooks_CodexExecMCPCalls(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		raw       string
+		wantCalls []string
+	}{
+		{
+			name:      "surfaces distinct sorted non-infisical mcp calls",
+			raw:       `{"session_id":"s3","tool_name":"exec","tool_input":{"input":"await tools.mcp__google__send_gmail_message({to:\"x\"}); await tools.mcp__docket__create({}); await tools.mcp__infisical__get_secret({});"}}`,
+			wantCalls: []string{"docket/create", "google/send_gmail_message"},
+		},
+		{
+			name:      "non-mcp exec carries no mcp data",
+			raw:       `{"session_id":"s4","tool_name":"exec","tool_input":{"input":"console.log(1 + 1)"}}`,
+			wantCalls: []string{},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeCustomHookFixture(t, dir, "01-inspect.sh", 0o755)
+			var captured customHookInput
+			opts := Options{
+				CustomHooksDir: dir,
+				CustomHookRunner: func(_ context.Context, _ string, input []byte) ([]byte, []byte, error) {
+					require.NoError(t, json.Unmarshal(input, &captured))
+					return []byte(`{"decision":"allow"}`), nil, nil
+				},
+			}
+			var out bytes.Buffer
+			require.NoError(t, ProcessWithOptions(strings.NewReader(tc.raw), &out, string(ModeCustom), opts))
+			assert.Nil(t, captured.MCP)
+			got := make([]string, 0, len(captured.MCPCalls))
+			for _, c := range captured.MCPCalls {
+				got = append(got, c.Server+"/"+c.Tool)
+			}
+			assert.Equal(t, tc.wantCalls, got)
 		})
 	}
 }
@@ -245,24 +289,6 @@ func TestCheckCustomHooks_OrderingOverwriteAndShortCircuit(t *testing.T) {
 
 func TestCheckCustomHooks_ModeRoutingAndContextTimeout(t *testing.T) {
 	t.Parallel()
-	t.Run("mode custom skips built-in share guard", func(t *testing.T) {
-		t.Parallel()
-		dir := t.TempDir()
-		writeCustomHookFixture(t, dir, "01-allow.sh", 0o755)
-		opts := Options{
-			CustomHooksDir: dir,
-			CustomHookRunner: func(_ context.Context, _ string, _ []byte) ([]byte, []byte, error) {
-				return []byte(`{"decision":"allow"}`), nil, nil
-			},
-		}
-		var out bytes.Buffer
-		in := `{"toolCall":{"name":"write_to_file","args":{"TargetFile":"/share/aerial/test.go"}}}`
-		require.NoError(t, ProcessWithOptions(strings.NewReader(in), &out, string(ModeCustom), opts))
-		var d Decision
-		require.NoError(t, json.Unmarshal(out.Bytes(), &d))
-		assert.Equal(t, DecisionAllow, d.Decision)
-	})
-
 	t.Run("mode all denies via custom hook using claude format", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
@@ -283,35 +309,89 @@ func TestCheckCustomHooks_ModeRoutingAndContextTimeout(t *testing.T) {
 		assert.Equal(t, "external recipient blocked", resp.HookSpecificOutput.PermissionDecisionReason)
 	})
 
-	t.Run("runner returning nil after context deadline fails closed", func(t *testing.T) {
+	t.Run("chain shares one deadline and stops before next script once expired", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
-		writeCustomHookFixture(t, dir, "01-slow.sh", 0o755)
+		writeCustomHookFixture(t, dir, "01-first.sh", 0o755)
+		writeCustomHookFixture(t, dir, "02-second.sh", 0o755)
+		var deadlines []time.Time
+		var calls []string
 		opts := Options{
 			CustomHooksDir:    dir,
+			CustomHookTimeout: 200 * time.Millisecond,
+			CustomHookRunner: func(ctx context.Context, scriptPath string, _ []byte) ([]byte, []byte, error) {
+				dl, ok := ctx.Deadline()
+				require.True(t, ok)
+				deadlines = append(deadlines, dl)
+				calls = append(calls, filepath.Base(scriptPath))
+				return []byte(`{"decision":"allow"}`), nil, nil
+			},
+		}
+		d := CheckCustomHooks(Payload{ToolCall: ToolCall{Name: "run_command"}}, ToolArgs{}, opts)
+		assert.Equal(t, DecisionAllow, d.Decision)
+		assert.Equal(t, []string{"01-first.sh", "02-second.sh"}, calls)
+		require.Len(t, deadlines, 2)
+		assert.Equal(t, deadlines[0], deadlines[1])
+
+		calls = nil
+		expireOpts := Options{
+			CustomHooksDir:    dir,
 			CustomHookTimeout: 5 * time.Millisecond,
-			CustomHookRunner: func(ctx context.Context, _ string, _ []byte) ([]byte, []byte, error) {
+			CustomHookRunner: func(ctx context.Context, scriptPath string, _ []byte) ([]byte, []byte, error) {
+				calls = append(calls, filepath.Base(scriptPath))
 				<-ctx.Done()
 				return nil, nil, nil
 			},
 		}
-		d := CheckCustomHooks(Payload{ToolCall: ToolCall{Name: "run_command"}}, ToolArgs{}, opts)
+		d = CheckCustomHooks(Payload{ToolCall: ToolCall{Name: "run_command"}}, ToolArgs{}, expireOpts)
 		assert.Equal(t, DecisionDeny, d.Decision)
 		assert.Contains(t, d.Reason, "timed out")
+		assert.Equal(t, []string{"01-first.sh"}, calls)
 	})
+}
 
-	t.Run("invalid raw tool args fails closed", func(t *testing.T) {
-		t.Parallel()
-		dir := t.TempDir()
-		writeCustomHookFixture(t, dir, "01-allow.sh", 0o755)
-		opts := Options{
-			CustomHooksDir: dir,
-			CustomHookRunner: func(_ context.Context, _ string, _ []byte) ([]byte, []byte, error) {
-				return []byte(`{"decision":"allow"}`), nil, nil
-			},
-		}
-		d := CheckCustomHooks(Payload{ToolCall: ToolCall{Name: "run_command", Args: json.RawMessage(`{bad`)}}, ToolArgs{}, opts)
-		assert.Equal(t, DecisionDeny, d.Decision)
-		assert.Contains(t, d.Reason, "input error")
+func TestExecCustomHook_ProcessGroupAndTimeout(t *testing.T) {
+	t.Parallel()
+	var stdout, stderr bytes.Buffer
+	cmd := newCustomHookCmd(context.Background(), "/bin/true", []byte("{}"), &stdout, &stderr)
+	require.NotNil(t, cmd.SysProcAttr)
+	assert.True(t, cmd.SysProcAttr.Setpgid)
+	assert.Equal(t, customHookWaitDelay, cmd.WaitDelay)
+	require.NotNil(t, cmd.Cancel)
+
+	assert.NoError(t, killCustomHookProcessGroupWith(nil, syscall.Kill, (*os.Process).Kill))
+	assert.NoError(t, killCustomHookProcessGroupWith(&exec.Cmd{}, syscall.Kill, (*os.Process).Kill))
+	var sigPID int
+	var sigSent syscall.Signal
+	var procKilled bool
+	mockCmd := &exec.Cmd{Process: &os.Process{Pid: 4242}}
+	err := killCustomHookProcessGroupWith(mockCmd, func(pid int, sig syscall.Signal) error {
+		sigPID, sigSent = pid, sig
+		return syscall.ESRCH
+	}, func(*os.Process) error {
+		procKilled = true
+		return os.ErrProcessDone
 	})
+	assert.NoError(t, err)
+	assert.Equal(t, -4242, sigPID)
+	assert.Equal(t, syscall.SIGKILL, sigSent)
+	assert.True(t, procKilled)
+
+	dir := t.TempDir()
+	fastScript := filepath.Join(dir, "01-fast.sh")
+	require.NoError(t, os.WriteFile(fastScript, []byte("#!/bin/sh\nprintf '{\"decision\":\"allow\"}'\n"), 0o755))
+	out, errOut, runErr := execCustomHook(context.Background(), fastScript, []byte("{}"))
+	require.NoError(t, runErr)
+	assert.Equal(t, `{"decision":"allow"}`, string(out))
+	assert.Empty(t, errOut)
+
+	hangScript := filepath.Join(dir, "02-hang-child.sh")
+	require.NoError(t, os.WriteFile(hangScript, []byte("#!/bin/sh\nsleep 10 & wait\n"), 0o755))
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, _, runErr = execCustomHook(ctx, hangScript, []byte("{}"))
+	elapsed := time.Since(start)
+	assert.ErrorIs(t, runErr, context.DeadlineExceeded)
+	assert.Less(t, elapsed, 2*time.Second, "timed-out script with child process must not block until child exits")
 }

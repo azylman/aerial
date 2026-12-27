@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/samber/oops"
@@ -19,9 +20,13 @@ import (
 // EnvCustomHooksDir overrides the directory scanned for executable user PreToolUse hook scripts.
 const EnvCustomHooksDir = "AERIAL_CUSTOM_HOOKS_DIR"
 
-// DefaultCustomHookTimeout bounds each user hook script so a hung script fails closed before
-// the harness kills hook-guard (scripts/hooks/hooks.json uses a 5s command timeout).
+// DefaultCustomHookTimeout bounds the entire custom hook chain so hung or cumulatively slow
+// scripts fail closed before the harness kills hook-guard (scripts/hooks/hooks.json uses a 5s
+// command timeout).
 const DefaultCustomHookTimeout = 3 * time.Second
+
+// customHookWaitDelay bounds pipe draining after a timed-out script's process group is killed.
+const customHookWaitDelay = 200 * time.Millisecond
 
 // CustomHookRunner executes one custom hook script with canonical JSON on stdin.
 type CustomHookRunner func(ctx context.Context, scriptPath string, input []byte) (stdout, stderr []byte, err error)
@@ -33,19 +38,17 @@ type customHookMCP struct {
 }
 
 type customHookInput struct {
-	ToolCall       ToolCall       `json:"toolCall"`
-	ConversationID string         `json:"conversationId,omitempty"`
-	Cwd            string         `json:"cwd,omitempty"`
-	Namespace      string         `json:"namespace,omitempty"`
-	MCP            *customHookMCP `json:"mcp,omitempty"`
+	ToolCall       ToolCall        `json:"toolCall"`
+	ConversationID string          `json:"conversationId,omitempty"`
+	Cwd            string          `json:"cwd,omitempty"`
+	Namespace      string          `json:"namespace,omitempty"`
+	MCP            *customHookMCP  `json:"mcp,omitempty"`
+	MCPCalls       []customHookMCP `json:"mcpCalls,omitempty"`
 }
 
 // GetCustomHooksDir returns the directory containing synced user PreToolUse hook scripts:
 // AERIAL_CUSTOM_HOOKS_DIR when set, otherwise <HOME>/.gemini/config/hooks/custom.
 func GetCustomHooksDir(getenv func(string) string) string {
-	if getenv == nil {
-		return ""
-	}
 	if dir := strings.TrimSpace(getenv(EnvCustomHooksDir)); dir != "" {
 		return dir
 	}
@@ -87,12 +90,14 @@ func buildCustomHookInput(payload Payload, args ToolArgs) ([]byte, error) {
 		Cwd:            args.Cwd,
 		Namespace:      args.Namespace,
 	}
-	if call, isMCP := resolveMCPCall(payload.ToolCall.Name, payload.ToolCall.Args, args); isMCP {
-		in.MCP = &customHookMCP{
-			Server:    call.Server,
-			Tool:      call.Tool,
-			Arguments: call.Arguments,
+	if normalizeToolName(payload.ToolCall.Name) == toolExec && args.Namespace == "" {
+		for _, call := range codexExecMCPCalls(payload.ToolCall.Args, args) {
+			in.MCPCalls = append(in.MCPCalls, customHookMCP(call))
 		}
+	} else if call, isMCP := resolveMCPCall(payload.ToolCall.Name, payload.ToolCall.Args, args); isMCP {
+		mc := customHookMCP(call)
+		in.MCP = &mc
+		in.MCPCalls = []customHookMCP{mc}
 	}
 	data, err := json.Marshal(in)
 	if err != nil {
@@ -147,12 +152,37 @@ func parseCustomHookResult(name string, stdout, stderr []byte, err error) *Decis
 	}
 }
 
-func execCustomHook(ctx context.Context, scriptPath string, input []byte) ([]byte, []byte, error) {
+func killCustomHookProcessGroupWith(cmd *exec.Cmd, signalFunc func(int, syscall.Signal) error, killFunc func(*os.Process) error) error {
+	if cmd == nil || cmd.Process == nil || cmd.Process.Pid <= 0 {
+		return nil
+	}
+	sigErr := signalFunc(-cmd.Process.Pid, syscall.SIGKILL)
+	if errors.Is(sigErr, os.ErrProcessDone) || errors.Is(sigErr, syscall.ESRCH) {
+		sigErr = nil
+	}
+	killErr := killFunc(cmd.Process)
+	if errors.Is(killErr, os.ErrProcessDone) || errors.Is(killErr, syscall.ESRCH) {
+		killErr = nil
+	}
+	return errors.Join(sigErr, killErr)
+}
+
+func newCustomHookCmd(ctx context.Context, scriptPath string, input []byte, stdout, stderr *bytes.Buffer) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, scriptPath)
 	cmd.Stdin = bytes.NewReader(input)
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.WaitDelay = customHookWaitDelay
+	cmd.Cancel = func() error {
+		return killCustomHookProcessGroupWith(cmd, syscall.Kill, (*os.Process).Kill)
+	}
+	return cmd
+}
+
+func execCustomHook(ctx context.Context, scriptPath string, input []byte) ([]byte, []byte, error) {
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	cmd := newCustomHookCmd(ctx, scriptPath, input, &stdout, &stderr)
 	err := cmd.Run()
 	if ctx.Err() != nil {
 		return stdout.Bytes(), stderr.Bytes(), ctx.Err()
@@ -198,10 +228,15 @@ func CheckCustomHooks(payload Payload, args ToolArgs, opts Options) *Decision {
 	if timeout <= 0 {
 		timeout = DefaultCustomHookTimeout
 	}
+	chainCtx, chainCancel := context.WithTimeout(context.Background(), timeout)
+	defer chainCancel()
 
 	var mergedOverwrite map[string]any
 	for _, script := range scripts {
 		name := filepath.Base(script)
+		if chainCtx.Err() != nil {
+			return parseCustomHookResult(name, nil, nil, chainCtx.Err())
+		}
 		input, err := buildCustomHookInput(payload, args)
 		if err != nil {
 			return &Decision{
@@ -209,12 +244,10 @@ func CheckCustomHooks(payload Payload, args ToolArgs, opts Options) *Decision {
 				Reason:   fmt.Sprintf("custom hook %q input error: %v", name, err),
 			}
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		stdout, stderr, runErr := runner(ctx, script, input)
-		if runErr == nil && ctx.Err() != nil {
-			runErr = ctx.Err()
+		stdout, stderr, runErr := runner(chainCtx, script, input)
+		if runErr == nil && chainCtx.Err() != nil {
+			runErr = chainCtx.Err()
 		}
-		cancel()
 
 		d := parseCustomHookResult(name, stdout, stderr, runErr)
 		if d.Decision == DecisionDeny {

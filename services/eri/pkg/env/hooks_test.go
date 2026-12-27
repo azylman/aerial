@@ -138,7 +138,31 @@ func TestSyncHooks_CustomHooksOverlay(t *testing.T) {
 		}
 	}
 
+	// Source dir ReadDir error (not ENOENT) preserves previously installed hooks instead of pruning.
+	errSrcFile := filepath.Join(t.TempDir(), "not-a-dir")
+	require.NoError(t, os.WriteFile(errSrcFile, []byte("x"), 0o644))
+	p.SetCustomHooksDir(errSrcFile)
+	require.NoError(t, p.SyncHooks())
+	for _, home := range checkHomes {
+		kept, kErr := os.Stat(filepath.Join(home, ".gemini", "config", "hooks", "custom", "01-email-allowlist.sh"))
+		require.NoError(t, kErr, "expected existing custom hook preserved on ReadDir error")
+		assert.NotZero(t, kept.Mode().Perm()&0o111)
+	}
+
+	// Source dir entry stat error (ELOOP, not ENOENT) preserves previously installed hooks instead of pruning.
+	loopDir := t.TempDir()
+	require.NoError(t, os.Symlink(filepath.Join(loopDir, "b.sh"), filepath.Join(loopDir, "a.sh")))
+	require.NoError(t, os.Symlink(filepath.Join(loopDir, "a.sh"), filepath.Join(loopDir, "b.sh")))
+	p.SetCustomHooksDir(loopDir)
+	require.NoError(t, p.SyncHooks())
+	for _, home := range checkHomes {
+		kept, kErr := os.Stat(filepath.Join(home, ".gemini", "config", "hooks", "custom", "01-email-allowlist.sh"))
+		require.NoError(t, kErr, "expected existing custom hook preserved on stat error")
+		assert.NotZero(t, kept.Mode().Perm()&0o111)
+	}
+
 	// Deleting a custom hook removes it from every runtime on next sync.
+	p.SetCustomHooksDir(customSrc)
 	require.NoError(t, os.Remove(execHook))
 	require.NoError(t, p.SyncHooks())
 	for _, home := range checkHomes {
@@ -146,7 +170,18 @@ func TestSyncHooks_CustomHooksOverlay(t *testing.T) {
 		assert.ErrorIs(t, rErr, os.ErrNotExist)
 	}
 
-	// Clearing source dir prunes remaining stale files.
+	// Missing source directory prunes remaining stale files.
+	p.SetCustomHooksDir(filepath.Join(t.TempDir(), "missing-custom-hooks"))
+	require.NoError(t, p.SyncHooks())
+	for _, home := range checkHomes {
+		_, rErr := os.Stat(filepath.Join(home, ".gemini", "config", "hooks", "custom", "helper.py"))
+		assert.ErrorIs(t, rErr, os.ErrNotExist)
+	}
+
+	// Clearing source dir is treated as unconfigured (prunes stale files).
+	require.NoError(t, os.WriteFile(helperFile, []byte("# helper module\n"), 0o644))
+	p.SetCustomHooksDir(customSrc)
+	require.NoError(t, p.SyncHooks())
 	p.SetCustomHooksDir("")
 	require.NoError(t, p.SyncHooks())
 	for _, home := range checkHomes {
@@ -154,26 +189,61 @@ func TestSyncHooks_CustomHooksOverlay(t *testing.T) {
 		assert.ErrorIs(t, rErr, os.ErrNotExist)
 	}
 
-	t.Run("blocked destination and unreadable source are handled gracefully", func(t *testing.T) {
+	t.Run("blocked destination and write failure are handled gracefully", func(t *testing.T) {
 		t.Parallel()
 		blockedHome := t.TempDir()
 		srcDir := t.TempDir()
-		writeTestFile(t, filepath.Join(srcDir, "01-hook.sh"), "#!/bin/sh\n")
+		require.NoError(t, os.WriteFile(filepath.Join(srcDir, "00-before.sh"), []byte("#!/bin/sh\n# before\n"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(srcDir, "01-hook.sh"), []byte("#!/bin/sh\n# blocked\n"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(srcDir, "02-after.sh"), []byte("#!/bin/sh\n# after\n"), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(srcDir, "03-helper.py"), []byte("# helper\n"), 0o644))
+
 		// Block destination directory creation with a plain file.
-		writeTestFile(t, filepath.Join(blockedHome, ".gemini", "config", "hooks", "custom"), "file blocker")
+		blockerPath := filepath.Join(blockedHome, ".gemini", "config", "hooks", "custom")
+		writeTestFile(t, blockerPath, "file blocker")
 		bp := newDisabledProvisioner(t, blockedHome, "")
 		bp.SetHooksDir(t.TempDir())
 		bp.SetCustomHooksDir(srcDir)
-		assert.NoError(t, bp.SyncHooks())
+		require.NoError(t, bp.SyncHooks())
+		blockerContent, bErr := os.ReadFile(blockerPath)
+		require.NoError(t, bErr)
+		assert.Equal(t, "file blocker", string(blockerContent))
+		assert.FileExists(t, filepath.Join(blockedHome, ".gemini", "config", "hooks.json"))
+		assert.FileExists(t, filepath.Join(blockedHome, ".claude", "settings.json"))
+		assert.FileExists(t, filepath.Join(blockedHome, ".codex", "hooks.json"))
+		assert.FileExists(t, filepath.Join(blockedHome, ".config", "muse", "settings.json"))
 
-		// Unreadable source file or write error into existing dir is skipped gracefully.
+		// Write error on one file leaves the blocking entry intact and still writes sibling scripts with proper modes.
 		dstHome := t.TempDir()
 		dstFileDir := filepath.Join(dstHome, ".gemini", "config", "hooks", "custom")
-		// Put a non-empty directory where the destination file would be written so writeAtomic fails.
-		require.NoError(t, os.MkdirAll(filepath.Join(dstFileDir, "01-hook.sh", "sub"), 0o755))
+		blockedFile := filepath.Join(dstFileDir, "01-hook.sh")
+		require.NoError(t, os.MkdirAll(filepath.Join(blockedFile, "sub"), 0o755))
 		wp := newDisabledProvisioner(t, dstHome, "")
 		wp.SetHooksDir(t.TempDir())
 		wp.SetCustomHooksDir(srcDir)
-		assert.NoError(t, wp.SyncHooks())
+		require.NoError(t, wp.SyncHooks())
+
+		fiBlocked, sErr := os.Stat(blockedFile)
+		require.NoError(t, sErr)
+		assert.True(t, fiBlocked.IsDir(), "blocked entry should remain a directory")
+		assert.DirExists(t, filepath.Join(blockedFile, "sub"))
+
+		for _, tc := range []struct {
+			name    string
+			content string
+			mode    os.FileMode
+		}{
+			{name: "00-before.sh", content: "#!/bin/sh\n# before\n", mode: 0o755},
+			{name: "02-after.sh", content: "#!/bin/sh\n# after\n", mode: 0o755},
+			{name: "03-helper.py", content: "# helper\n", mode: 0o644},
+		} {
+			dst := filepath.Join(dstFileDir, tc.name)
+			got, rErr := os.ReadFile(dst)
+			require.NoError(t, rErr)
+			assert.Equal(t, tc.content, string(got))
+			fi, mErr := os.Stat(dst)
+			require.NoError(t, mErr)
+			assert.Equal(t, tc.mode, fi.Mode().Perm())
+		}
 	})
 }

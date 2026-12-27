@@ -814,6 +814,10 @@ func (p *Provisioner) pruneAgyLogDirs() {
 }
 
 func (*Provisioner) writeAtomic(targetPath, content string) error {
+	return writeAtomicWithMode(targetPath, content, 0o600)
+}
+
+func writeAtomicWithMode(targetPath, content string, mode os.FileMode) error {
 	dir := filepath.Dir(targetPath)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -829,6 +833,10 @@ func (*Provisioner) writeAtomic(targetPath, content string) error {
 	}()
 
 	if _, err := f.WriteString(content); err != nil {
+		ignore(f.Close())
+		return err
+	}
+	if err := f.Chmod(mode); err != nil {
 		ignore(f.Close())
 		return err
 	}
