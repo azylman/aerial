@@ -36,6 +36,7 @@ const (
 	ModeCommit      Mode = "commit"
 	ModeTrace       Mode = "trace"
 	ModeToolProfile Mode = "tool-profile"
+	ModeCustom      Mode = "custom"
 )
 
 // traceAnnounceTimeout bounds the announcement POST so a stalled eri never delays a tool call.
@@ -49,7 +50,7 @@ type Config struct {
 
 // HelpMessage returns the CLI usage documentation.
 func HelpMessage() string {
-	return "Usage: hook-guard [share|live-state|schedule|batch|post-batch|pre-invocation|search|commit|tool-profile|trace|all]"
+	return "Usage: hook-guard [share|live-state|schedule|batch|post-batch|pre-invocation|search|commit|tool-profile|custom|trace|all]"
 }
 
 func detectModeFromBase(base string) (Mode, bool) {
@@ -72,6 +73,8 @@ func detectModeFromBase(base string) (Mode, bool) {
 		return ModeCommit, true
 	case strings.Contains(base, "tool-profile"):
 		return ModeToolProfile, true
+	case strings.Contains(base, "custom"):
+		return ModeCustom, true
 	default:
 		return ModeAll, false
 	}
@@ -113,6 +116,8 @@ func ParseCLIConfig(args []string) Config {
 			cfg.Mode = ModeCommit
 		case "tool-profile", "tool-profile-guard":
 			cfg.Mode = ModeToolProfile
+		case "custom", "custom-hooks", "custom-guard":
+			cfg.Mode = ModeCustom
 		case "trace", "trace-announce":
 			cfg.Mode = ModeTrace
 		case "all":
