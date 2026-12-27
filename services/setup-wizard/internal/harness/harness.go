@@ -376,6 +376,8 @@ func ensureCredentialSources(doc map[string]any, selectedEngine string, extraEna
 
 // BootstrapConfigPatch describes First-Boot fields to merge into config.yaml.
 type BootstrapConfigPatch struct {
+	ConfigRepoOwner          string
+	ConfigRepoName           string
 	GitHubAppID              int64
 	GitHubInstallationID     int64
 	Timezone                 string
@@ -399,22 +401,10 @@ func MergeBootstrapConfigYAML(existingYAML string, opts BootstrapConfigPatch) (s
 		doc = map[string]any{}
 	}
 
-	changed := false
-	if opts.GitHubAppID > 0 && opts.GitHubInstallationID > 0 {
-		appID := strconv.FormatInt(opts.GitHubAppID, 10)
-		installID := strconv.FormatInt(opts.GitHubInstallationID, 10)
-		if doc["github_app_id"] != appID {
-			doc["github_app_id"] = appID
-			changed = true
-		}
-		if doc["github_app_installation_id"] != installID {
-			doc["github_app_installation_id"] = installID
-			changed = true
-		}
-		if doc["github_credential"] != "app" {
-			doc["github_credential"] = "app"
-			changed = true
-		}
+	changed := mergeConfigRepoBlock(doc, opts)
+	if opts.GitHubAppID > 0 && opts.GitHubInstallationID > 0 && doc["github_credential"] != "app" {
+		doc["github_credential"] = "app"
+		changed = true
 	}
 
 	if tz := strings.TrimSpace(opts.Timezone); tz != "" {
@@ -457,6 +447,36 @@ func MergeBootstrapConfigYAML(existingYAML string, opts BootstrapConfigPatch) (s
 		return "", false, oops.In(errDomain).Wrapf(err, "marshal merged config.yaml")
 	}
 	return string(raw), true, nil
+}
+
+// mergeConfigRepoBlock writes the canonical config_repo block (owner, name,
+// github_app_id, github_app_installation_id), preserving unrelated keys.
+func mergeConfigRepoBlock(doc map[string]any, opts BootstrapConfigPatch) bool {
+	values := map[string]string{
+		"owner": strings.TrimSpace(opts.ConfigRepoOwner),
+		"name":  strings.TrimSpace(opts.ConfigRepoName),
+	}
+	if opts.GitHubAppID > 0 {
+		values["github_app_id"] = strconv.FormatInt(opts.GitHubAppID, 10)
+	}
+	if opts.GitHubInstallationID > 0 {
+		values["github_app_installation_id"] = strconv.FormatInt(opts.GitHubInstallationID, 10)
+	}
+	block, ok := doc["config_repo"].(map[string]any)
+	if !ok || block == nil {
+		block = map[string]any{}
+	}
+	changed := false
+	for k, v := range values {
+		if v != "" && block[k] != v {
+			block[k] = v
+			changed = true
+		}
+	}
+	if changed {
+		doc["config_repo"] = block
+	}
+	return changed
 }
 
 func extractStringSlice(v any) ([]string, error) {
