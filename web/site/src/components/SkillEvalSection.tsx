@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { Badge, Card, cn } from '@aerial/ui';
 
 export interface SkillEvalStage {
   id: string;
@@ -202,16 +203,20 @@ export function SkillEvalSection() {
       : ENGINEERING_SKILLS.filter((skill) => skill.category === activeCategory);
 
   return (
-    <div className="skill-eval-section-container" data-testid="skill-eval-section">
-      <div className="skill-eval-section-header">
-        <div className="section-eyebrow">Engineering Skills &amp; RRSI</div>
-        <h2 className="section-title">Engineering Skills, Refined via RRSI</h2>
-        <p className="section-subtitle">
+    <div className="flex flex-col gap-7" data-testid="skill-eval-section">
+      <div>
+        <div className="mb-2 text-[0.8125rem] font-bold uppercase tracking-[0.1em] text-accent">
+          Engineering Skills &amp; RRSI
+        </div>
+        <h2 className="mb-3 text-[clamp(1.75rem,3.5vw,2.5rem)] font-extrabold leading-[1.2] text-ink">
+          Engineering Skills, Refined via RRSI
+        </h2>
+        <p className="mb-8 max-w-[760px] text-[1.0625rem] leading-[1.6] text-ink-muted">
           Aerial ships eight engineering skills for coding, system design, frontend UI, MCP servers, docs, and
           operations. Built on{' '}
           <a
             href="https://github.com/google-research/rrsi"
-            className="skill-eval-rrsi-link"
+            className="font-medium text-accent underline underline-offset-[3px] hover:opacity-85"
             target="_blank"
             rel="noopener noreferrer"
             data-testid="skill-eval-rrsi-link"
@@ -223,14 +228,19 @@ export function SkillEvalSection() {
       </div>
 
       {/* Featured Engineering Skills Catalog */}
-      <div className="skill-eval-catalog" data-testid="skill-eval-catalog">
-        <div className="skill-eval-catalog-header">
-          <div className="skill-eval-catalog-headings">
-            <span className="skill-eval-suites-eyebrow">
+      <Card
+        variant="glass"
+        size="md"
+        className="gap-5 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-6 backdrop-blur-md"
+        data-testid="skill-eval-catalog"
+      >
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="flex min-w-0 max-w-[38rem] flex-col gap-[0.35rem]">
+            <span className="font-mono text-[0.72rem] font-bold uppercase tracking-[0.06em] text-accent">
               Built-in Skills · 31 Active Benchmark Suites in{' '}
               <a
                 href="https://github.com/azylman/aerial-rrsi-domains"
-                className="skill-eval-rrsi-link"
+                className="font-medium text-accent underline underline-offset-[3px] hover:opacity-85"
                 target="_blank"
                 rel="noopener noreferrer"
                 data-testid="skill-eval-domains-link"
@@ -238,13 +248,13 @@ export function SkillEvalSection() {
                 aerial-rrsi-domains ↗
               </a>
             </span>
-            <p className="skill-eval-catalog-lead">
+            <p className="text-sm leading-[1.5] text-ink-muted">
               Every worker loads these skills on demand via progressive disclosure — inspect any{' '}
-              <code>SKILL.md</code> or its benchmark suites directly on GitHub.
+              <code className="font-mono text-[0.8125rem] text-ink">SKILL.md</code> or its benchmark suites directly on GitHub.
             </p>
           </div>
 
-          <div className="skill-eval-filter-bar" role="tablist" aria-label="Filter engineering skills by discipline">
+          <div className="flex flex-wrap gap-[0.45rem]" role="tablist" aria-label="Filter engineering skills by discipline">
             {SKILL_CATEGORIES.map((category) => {
               const isActive = activeCategory === category.id;
               const count =
@@ -258,36 +268,56 @@ export function SkillEvalSection() {
                   type="button"
                   role="tab"
                   aria-selected={isActive}
-                  className={`skill-eval-filter-btn ${isActive ? 'active' : ''}`}
+                  className={cn(
+                    'inline-flex cursor-pointer items-center gap-[0.4rem] rounded-full border px-3 py-[0.4rem] text-[0.8125rem] font-semibold transition-[border-color,background-color,color] duration-150 ease-out',
+                    isActive
+                      ? 'active border-accent/55 bg-accent/14 text-ink'
+                      : 'border-border bg-canvas text-ink-muted hover:border-accent/55 hover:text-ink',
+                  )}
                   onClick={() => setActiveCategory(category.id)}
                   data-testid={`skill-filter-${category.id}`}
                 >
                   <span>{category.label}</span>
-                  <span className="skill-eval-filter-count">{count}</span>
+                  <span className="font-mono text-[0.72rem] font-bold tabular-nums text-accent">{count}</span>
                 </button>
               );
             })}
           </div>
         </div>
 
-        <div className="skill-eval-catalog-grid" data-testid="skill-eval-catalog-grid">
+        <div className="grid grid-cols-1 gap-4 min-[769px]:grid-cols-2" data-testid="skill-eval-catalog-grid">
           {visibleSkills.map((skill) => (
-            <article key={skill.id} className="skill-eval-skill-card" data-testid={`skill-card-${skill.id}`}>
-              <div className="skill-eval-skill-top">
-                <div className="skill-eval-skill-titles">
-                  <span className="skill-eval-skill-category">{skill.categoryLabel}</span>
-                  <h3 className="skill-eval-skill-name">{skill.name}</h3>
-                  <code className="skill-eval-skill-slug">{skill.id}</code>
+            <Card
+              key={skill.id}
+              variant="surface"
+              size="sm"
+              role="article"
+              className="gap-[0.65rem] rounded-[0.65rem] border border-border bg-canvas px-5 py-[1.15rem] transition-[border-color] duration-150 ease-out hover:border-accent/55"
+              data-testid={`skill-card-${skill.id}`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 flex-col gap-[0.15rem]">
+                  <span className="font-mono text-[0.7rem] font-bold uppercase tracking-[0.05em] text-accent">
+                    {skill.categoryLabel}
+                  </span>
+                  <h3 className="text-[0.975rem] font-extrabold leading-[1.3] text-ink">{skill.name}</h3>
+                  <code className="break-words font-mono text-xs text-ink-muted">{skill.id}</code>
                 </div>
-                <span className="skill-eval-suite-scenarios">{skill.suites}</span>
+                <Badge
+                  tone="accent"
+                  size="sm"
+                  className="shrink-0 border-accent/30 bg-accent/12 px-[0.55rem] py-[0.15rem] font-mono text-[0.72rem] font-bold text-accent dark:bg-accent/12"
+                >
+                  {skill.suites}
+                </Badge>
               </div>
 
-              <p className="skill-eval-suite-desc">{skill.summary}</p>
+              <p className="text-[0.84rem] leading-[1.5] text-ink-muted">{skill.summary}</p>
 
-              <div className="skill-eval-skill-links">
+              <div className="mt-auto flex flex-wrap items-center gap-4 border-t border-border pt-[0.35rem]">
                 <a
                   href={skill.skillUrl}
-                  className="skill-eval-action-link"
+                  className="font-mono text-[0.78rem] font-semibold text-accent no-underline hover:underline hover:underline-offset-[3px]"
                   target="_blank"
                   rel="noopener noreferrer"
                   data-testid={`skill-doc-link-${skill.id}`}
@@ -296,7 +326,7 @@ export function SkillEvalSection() {
                 </a>
                 <a
                   href={skill.benchmarksUrl}
-                  className="skill-eval-action-link"
+                  className="font-mono text-[0.78rem] font-semibold text-accent no-underline hover:underline hover:underline-offset-[3px]"
                   target="_blank"
                   rel="noopener noreferrer"
                   data-testid={`skill-bench-link-${skill.id}`}
@@ -304,20 +334,22 @@ export function SkillEvalSection() {
                   Benchmark suites ↗
                 </a>
               </div>
-            </article>
+            </Card>
           ))}
         </div>
-      </div>
+      </Card>
 
       {/* How the RRSI Refinement Loop Works */}
-      <div className="skill-eval-loop-block">
-        <div className="skill-eval-loop-header">
-          <span className="skill-eval-suites-eyebrow">How RRSI Hardens Every Skill</span>
-          <p className="skill-eval-catalog-lead">
+      <div className="flex flex-col gap-[0.85rem]">
+        <div className="flex max-w-[46rem] flex-col gap-[0.35rem]">
+          <span className="font-mono text-[0.72rem] font-bold uppercase tracking-[0.06em] text-accent">
+            How RRSI Hardens Every Skill
+          </span>
+          <p className="text-sm leading-[1.5] text-ink-muted">
             Aerial also ships a built-in{' '}
             <a
               href="https://github.com/azylman/aerial/tree/main/rrsi"
-              className="skill-eval-rrsi-link"
+              className="font-medium text-accent underline underline-offset-[3px] hover:opacity-85"
               target="_blank"
               rel="noopener noreferrer"
               data-testid="skill-eval-harness-link"
@@ -329,27 +361,37 @@ export function SkillEvalSection() {
           </p>
         </div>
 
-        <div className="skill-eval-stages-grid">
+        <div className="grid grid-cols-1 gap-5 min-[769px]:grid-cols-2">
           {SKILL_EVAL_STAGES.map((stage) => (
-            <article key={stage.id} className="skill-eval-stage-card" data-testid={`skill-eval-stage-${stage.id}`}>
-              <div className="skill-eval-card-top">
-                <span className="skill-eval-icon-box" aria-hidden="true">
+            <Card
+              key={stage.id}
+              variant="glass"
+              size="md"
+              role="article"
+              className="gap-[0.9rem] rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-6 backdrop-blur-md transition-[border-color,background-color] duration-150 ease-out hover:border-accent/55"
+              data-testid={`skill-eval-stage-${stage.id}`}
+            >
+              <div className="flex items-center gap-[0.85rem]">
+                <span
+                  className="inline-flex size-10 shrink-0 items-center justify-center rounded-[0.55rem] border border-accent/35 bg-accent/12 text-accent"
+                  aria-hidden="true"
+                >
                   {SKILL_EVAL_ICONS[stage.id]}
                 </span>
-                <div className="skill-eval-card-headings">
-                  <span className="skill-eval-card-badge">{stage.badge}</span>
-                  <h3 className="skill-eval-card-title">{stage.title}</h3>
+                <div className="flex min-w-0 flex-col gap-[0.15rem]">
+                  <span className="font-mono text-[0.72rem] font-bold text-accent">{stage.badge}</span>
+                  <h3 className="text-[1.0625rem] font-extrabold leading-[1.25] text-ink">{stage.title}</h3>
                 </div>
               </div>
 
-              <p className="skill-eval-card-summary">{stage.summary}</p>
+              <p className="text-sm font-semibold leading-[1.45] text-ink">{stage.summary}</p>
 
-              <ul className="stage-item-list">
+              <ul className="flex list-none flex-col gap-2 text-sm leading-[1.45] text-ink [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
                 {stage.bullets.map((bullet) => (
                   <li key={bullet}>{bullet}</li>
                 ))}
               </ul>
-            </article>
+            </Card>
           ))}
         </div>
       </div>

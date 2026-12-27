@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { useCopyToClipboard } from '../useCopyToClipboard';
+import { Badge, Card, CopyButton, cn } from '@aerial/ui';
 
 export type QuickstartPlatformId = 'macos' | 'windows' | 'linux' | 'gcp';
 export type CliQuickstartPlatformId = Exclude<QuickstartPlatformId, 'gcp'>;
@@ -234,7 +234,6 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
   const [internalPlatform, setInternalPlatform] = useState<QuickstartPlatformId>(() => detectDefaultPlatform());
   const activePlatformId = selectedPlatform ?? internalPlatform;
   const selectPlatform = onSelectPlatform ?? setInternalPlatform;
-  const { copy, isCopied, isFailed } = useCopyToClipboard<QuickstartPlatformId>();
   const idPrefix = useId();
   const tabRefs = useRef<Partial<Record<QuickstartPlatformId, HTMLButtonElement | null>>>({});
 
@@ -262,186 +261,212 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
   };
 
   return (
-    <div className="quickstart-container" data-testid="quickstart-steps">
-      <div className="quickstart-header">
-        <div className="section-eyebrow">Local & Cloud Deployment</div>
-        <h2 className="section-title">Setup Guide</h2>
-        <p className="section-subtitle">
+    <div className="flex flex-col gap-6" data-testid="quickstart-steps">
+      <div>
+        <div className="mb-2 text-[0.8125rem] font-bold uppercase tracking-[0.1em] text-accent">
+          Local & Cloud Deployment
+        </div>
+        <h2 className="mb-3 text-[clamp(1.75rem,3.5vw,2.5rem)] font-extrabold leading-[1.2] text-ink">
+          Setup Guide
+        </h2>
+        <p className="mb-8 max-w-[760px] text-[1.0625rem] leading-[1.6] text-ink-muted">
           Install Aerial on macOS, Windows, Linux, or Google Cloud to launch the browser-based Setup Wizard.
         </p>
       </div>
 
       {/* Setup Wizard Launch Guide */}
-      <div className="terminal-steps-list">
-        {QUICKSTART_STEPS.map((step) => {
-          const isCopiedPlatform = isCopied(activePlatform.id);
-          const isFailedPlatform = isFailed(activePlatform.id);
-
-          return (
-            <div key={step.id} className="terminal-step-card" data-testid={`step-card-${step.id}`}>
-              <div className="terminal-card-header">
-                <div className="terminal-title-group">
-                  <h3 className="terminal-step-title">{step.title}</h3>
-                  <span className="badge badge-accent">{step.badge}</span>
-                </div>
+      <div className="flex flex-col gap-5">
+        {QUICKSTART_STEPS.map((step) => (
+          <Card
+            key={step.id}
+            variant="glass"
+            size="md"
+            className="gap-5 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md sm:p-8"
+            data-testid={`step-card-${step.id}`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-3">
+                <h3 className="text-xl font-extrabold text-ink">{step.title}</h3>
+                <Badge
+                  tone="accent"
+                  size="sm"
+                  className="rounded border-accent/30 bg-accent/15 px-2 py-[0.2rem] font-mono text-xs font-bold text-accent dark:bg-accent/15"
+                >
+                  {step.badge}
+                </Badge>
               </div>
+            </div>
 
-              <p className="terminal-summary">{step.summary}</p>
+            <p className="text-[0.9375rem] leading-[1.55] text-ink">{step.summary}</p>
 
-              {step.hasPlatformSelector && (
-                <div className="quickstart-platform-selector" data-testid="quickstart-deploy-options">
-                  <div
-                    className="quickstart-platform-tabs"
-                    role="tablist"
-                    aria-label="Deployment platforms"
-                    data-testid="quickstart-platform-tablist"
-                  >
-                    {QUICKSTART_PLATFORMS.map((platform, idx) => {
-                      const isActive = platform.id === activePlatform.id;
-                      return (
-                        <button
-                          key={platform.id}
-                          ref={(el) => {
-                            tabRefs.current[platform.id] = el;
-                          }}
-                          type="button"
-                          role="tab"
-                          id={`${idPrefix}-tab-${platform.id}`}
-                          aria-selected={isActive}
-                          aria-controls={`${idPrefix}-panel-${platform.id}`}
-                          tabIndex={isActive ? 0 : -1}
-                          className={`quickstart-platform-tab ${isActive ? 'active' : ''}`}
-                          onClick={() => selectPlatform(platform.id)}
-                          onKeyDown={(event) => handleTabKeyDown(event, idx)}
-                          data-testid={`quickstart-tab-${platform.id}`}
-                        >
-                          {platform.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div
-                    role="tabpanel"
-                    id={`${idPrefix}-panel-${activePlatform.id}`}
-                    aria-labelledby={`${idPrefix}-tab-${activePlatform.id}`}
-                    className={`deploy-option-card ${activePlatform.id === 'gcp' ? 'deploy-option-gcp' : ''}`}
-                    data-testid={`quickstart-panel-${activePlatform.id}`}
-                  >
-                    <div className="deploy-option-header">
-                      <div className="deploy-option-title-group">
-                        <h4 className="deploy-option-title">{activePlatform.title}</h4>
-                        <span className="badge badge-accent">{activePlatform.badge}</span>
-                      </div>
-                      {activePlatform.id !== 'gcp' && (
-                        <button
-                          type="button"
-                          className={`copy-code-btn ${isCopiedPlatform ? 'copied' : ''} ${isFailedPlatform ? 'failed' : ''}`}
-                          onClick={() => copy(activePlatform.command, activePlatform.id)}
-                          aria-label={`Copy command for ${activePlatform.label}`}
-                          data-testid={`copy-btn-${step.id}`}
-                        >
-                          <span className="copy-btn-icon" aria-hidden="true">
-                            {isCopiedPlatform ? CHECK_ICON : isFailedPlatform ? ALERT_ICON : COPY_ICON}
-                          </span>
-                          <span>
-                            {isCopiedPlatform
-                              ? 'Copied to Clipboard!'
-                              : isFailedPlatform
-                                ? 'Copy failed, select manually'
-                                : 'Copy Command'}
-                          </span>
-                        </button>
-                      )}
-                    </div>
-
-                    <p className="deploy-option-desc">{activePlatform.summary}</p>
-                    <p className="deploy-option-reqs">
-                      <strong>Requirements:</strong> {activePlatform.requirements}
-                    </p>
-
-                    {activePlatform.ctaUrl && activePlatform.ctaLabel && (
-                      <div className="deploy-option-actions">
-                        <a
-                          href={activePlatform.ctaUrl}
-                          className="btn-primary deploy-option-cta"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          data-testid="quickstart-gcp-cta"
-                        >
-                          {activePlatform.ctaLabel}
-                        </a>
-                      </div>
-                    )}
-
-                    {activePlatform.id !== 'gcp' && (
-                      <div className="terminal-code-block">
-                        <div className="terminal-shell-bar">
-                          <span className="shell-lang">{activePlatform.shell}</span>
-                          <span className="shell-tag">terminal</span>
-                        </div>
-                        <pre>
-                          <code>{activePlatform.command}</code>
-                        </pre>
-                      </div>
-                    )}
-
-                    <div className="terminal-notes">
-                      <span className="notes-label">What It Automates:</span>
-                      <ul className="notes-list">
-                        {activePlatform.automates.map((item, idx) => (
-                          <li key={idx}>{item}</li>
-                        ))}
-                      </ul>
-                    </div>
-
-                    <div className="terminal-notes">
-                      <span className="notes-label">Next Steps:</span>
-                      <ul className="notes-list">
-                        {activePlatform.nextSteps.map((item, idx) => (
-                          <li key={idx}>{item}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  </div>
+            {step.hasPlatformSelector && (
+              <div className="flex flex-col gap-[0.85rem]" data-testid="quickstart-deploy-options">
+                <div
+                  className="flex flex-wrap items-center gap-[0.4rem]"
+                  role="tablist"
+                  aria-label="Deployment platforms"
+                  data-testid="quickstart-platform-tablist"
+                >
+                  {QUICKSTART_PLATFORMS.map((platform, idx) => {
+                    const isActive = platform.id === activePlatform.id;
+                    return (
+                      <button
+                        key={platform.id}
+                        ref={(el) => {
+                          tabRefs.current[platform.id] = el;
+                        }}
+                        type="button"
+                        role="tab"
+                        id={`${idPrefix}-tab-${platform.id}`}
+                        aria-selected={isActive}
+                        aria-controls={`${idPrefix}-panel-${platform.id}`}
+                        tabIndex={isActive ? 0 : -1}
+                        className={cn(
+                          'cursor-pointer whitespace-nowrap rounded-lg border px-[0.9rem] py-[0.45rem] text-sm font-semibold transition-[background-color,border-color,color] duration-150 ease-out',
+                          isActive
+                            ? 'active border-accent bg-accent text-canvas'
+                            : 'border-border bg-surface-elevated text-ink-muted hover:border-accent hover:text-ink',
+                        )}
+                        onClick={() => selectPlatform(platform.id)}
+                        onKeyDown={(event) => handleTabKeyDown(event, idx)}
+                        data-testid={`quickstart-tab-${platform.id}`}
+                      >
+                        {platform.label}
+                      </button>
+                    );
+                  })}
                 </div>
-              )}
 
-              <div className="terminal-notes">
-                <span className="notes-label">
-                  {step.hasPlatformSelector ? 'After the Setup Wizard Opens:' : 'Notes:'}
-                </span>
-                <ul className="notes-list">
-                  {step.notes.map((note, idx) => (
-                    <li key={idx}>{note}</li>
-                  ))}
+                <Card
+                  variant="surface"
+                  size="md"
+                  role="tabpanel"
+                  id={`${idPrefix}-panel-${activePlatform.id}`}
+                  aria-labelledby={`${idPrefix}-tab-${activePlatform.id}`}
+                  className={cn(
+                    'gap-[0.85rem] rounded-[0.625rem] border bg-canvas p-5',
+                    activePlatform.id === 'gcp' ? 'border-accent/45' : 'border-border',
+                  )}
+                  data-testid={`quickstart-panel-${activePlatform.id}`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-[0.6rem]">
+                      <h4 className="m-0 text-base font-bold text-ink">{activePlatform.title}</h4>
+                      <Badge
+                        tone="accent"
+                        size="sm"
+                        className="rounded border-accent/30 bg-accent/15 px-2 py-[0.2rem] font-mono text-xs font-bold text-accent dark:bg-accent/15"
+                      >
+                        {activePlatform.badge}
+                      </Badge>
+                    </div>
+                    {activePlatform.id !== 'gcp' && (
+                      <CopyButton
+                        key={activePlatform.id}
+                        value={activePlatform.command}
+                        variant="secondary"
+                        size="sm"
+                        label="Copy Command"
+                        copiedLabel="Copied to Clipboard!"
+                        failedLabel="Copy failed, select manually"
+                        aria-label={`Copy command for ${activePlatform.label}`}
+                        data-testid={`copy-btn-${step.id}`}
+                        className="h-auto rounded-md border-border bg-surface-elevated px-[0.85rem] py-2 text-[0.8125rem] font-semibold text-ink hover:border-accent hover:text-accent data-[copied=true]:border-ok data-[copied=true]:bg-ok data-[copied=true]:text-canvas data-[copied=true]:hover:text-canvas data-[failed=true]:border-danger data-[failed=true]:text-danger"
+                      />
+                    )}
+                  </div>
+
+                  <p className="m-0 text-sm leading-[1.55] text-ink-muted">{activePlatform.summary}</p>
+                  <p className="m-0 rounded-lg border border-border bg-surface px-[0.85rem] py-[0.6rem] text-[0.8125rem] leading-[1.5] text-ink">
+                    <strong>Requirements:</strong> {activePlatform.requirements}
+                  </p>
+
+                  {activePlatform.ctaUrl && activePlatform.ctaLabel && (
+                    <div className="mt-auto pt-1">
+                      <a
+                        href={activePlatform.ctaUrl}
+                        className="inline-flex items-center gap-[0.4rem] rounded-lg bg-accent px-6 py-3 font-bold text-canvas no-underline shadow-[0_4px_14px_rgba(0,0,0,0.15)] transition-[transform,opacity] duration-150 ease-out hover:-translate-y-px hover:text-canvas hover:no-underline hover:opacity-[0.92]"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-testid="quickstart-gcp-cta"
+                      >
+                        {activePlatform.ctaLabel}
+                      </a>
+                    </div>
+                  )}
+
+                  {activePlatform.id !== 'gcp' && (
+                    <div className="terminal-code-block">
+                      <div className="terminal-shell-bar">
+                        <span className="shell-lang">{activePlatform.shell}</span>
+                        <span className="shell-tag">terminal</span>
+                      </div>
+                      <pre>
+                        <code>{activePlatform.command}</code>
+                      </pre>
+                    </div>
+                  )}
+
+                  <div className="flex flex-col gap-[0.35rem] border-t border-border pt-4">
+                    <span className="text-xs font-bold uppercase text-ink-muted">What It Automates:</span>
+                    <ul className="list-none text-[0.8125rem] text-ink [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-85 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
+                      {activePlatform.automates.map((item, idx) => (
+                        <li key={idx}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="flex flex-col gap-[0.35rem] border-t border-border pt-4">
+                    <span className="text-xs font-bold uppercase text-ink-muted">Next Steps:</span>
+                    <ul className="list-none text-[0.8125rem] text-ink [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-85 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
+                      {activePlatform.nextSteps.map((item, idx) => (
+                        <li key={idx}>{item}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </Card>
+              </div>
+            )}
+
+            <div className="flex flex-col gap-[0.35rem] border-t border-border pt-4">
+              <span className="text-xs font-bold uppercase text-ink-muted">
+                {step.hasPlatformSelector ? 'After the Setup Wizard Opens:' : 'Notes:'}
+              </span>
+              <ul className="list-none text-[0.8125rem] text-ink [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-85 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
+                {step.notes.map((note, idx) => (
+                  <li key={idx}>{note}</li>
+                ))}
+              </ul>
+            </div>
+
+            {step.verify && (
+              <div className="flex flex-col gap-[0.35rem] border-t border-border pt-4">
+                <span className="text-xs font-bold uppercase text-ink-muted">Verify:</span>
+                <ul className="list-none text-[0.8125rem] text-ink [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-85 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
+                  <li>{step.verify}</li>
                 </ul>
               </div>
-
-              {step.verify && (
-                <div className="terminal-notes">
-                  <span className="notes-label">Verify:</span>
-                  <ul className="notes-list">
-                    <li>{step.verify}</li>
-                  </ul>
-                </div>
-              )}
-            </div>
-          );
-        })}
+            )}
+          </Card>
+        ))}
       </div>
 
       {/* Scaling Callout */}
-      <div className="scaling-callout" data-testid="scaling-callout">
-        <div className="callout-icon" aria-hidden="true">
+      <Card
+        variant="glass"
+        size="md"
+        className="flex-row items-center gap-4 rounded-xl border-[0.5px] border-info bg-info/10 p-4 text-[0.9375rem] text-ink backdrop-blur-md sm:px-6 sm:py-5"
+        data-testid="scaling-callout"
+      >
+        <div className="shrink-0 text-2xl" aria-hidden="true">
           {LIGHTBULB_ICON}
         </div>
-        <div className="callout-text">
+        <div>
           <strong>Need a bare-host Linux server or multi-node cluster?</strong> See the{' '}
           <strong>Prerequisites &amp; Cluster Bootstrap</strong> guide in the Docs for direct Linux server installs,
           high-availability PostgreSQL, and dedicated GPU nodes.
         </div>
-      </div>
+      </Card>
     </div>
   );
 }

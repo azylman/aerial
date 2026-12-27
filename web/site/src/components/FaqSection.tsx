@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Card, cn } from '@aerial/ui';
 
 export interface FaqItem {
   id: string;
@@ -59,48 +60,60 @@ export function FaqSection() {
   };
 
   return (
-    <div className="faq-section" data-testid="faq-section">
-      <div className="section-header">
-        <span className="section-eyebrow">Technical FAQ</span>
-        <h2 className="section-title">Frequently Asked Questions</h2>
-        <p className="section-subtitle">
+    <div className="flex flex-col gap-8" data-testid="faq-section">
+      <div>
+        <span className="mb-2 block text-[0.8125rem] font-bold uppercase tracking-[0.1em] text-accent">
+          Technical FAQ
+        </span>
+        <h2 className="mb-3 text-[clamp(1.75rem,3.5vw,2.5rem)] font-extrabold leading-[1.2] text-ink">
+          Frequently Asked Questions
+        </h2>
+        <p className="mb-8 max-w-[760px] text-[1.0625rem] leading-[1.6] text-ink-muted">
           Answers to common technical questions about architecture, self-hosting, and autonomous safety.
         </p>
       </div>
 
-      <div className="faq-list" role="region" aria-label="Frequently Asked Questions">
+      <div className="flex flex-col gap-4" role="region" aria-label="Frequently Asked Questions">
         {FAQ_ITEMS.map((item) => {
           const isExpanded = expandedId === item.id;
           return (
-            <div
+            <Card
               key={item.id}
-              className={`faq-item ${isExpanded ? 'expanded' : ''}`}
+              variant="glass"
+              size="md"
+              className={cn(
+                'gap-0 overflow-hidden rounded-xl border-[0.5px] bg-[var(--ae-glass-card)] p-0 backdrop-blur-md transition-[border-color] duration-150 ease-out hover:border-accent',
+                isExpanded ? 'expanded border-accent' : 'border-[var(--ae-glass-hairline)]',
+              )}
               data-testid={`faq-item-${item.id}`}
             >
               <button
                 type="button"
-                className="faq-question-btn"
+                className="flex w-full cursor-pointer items-center gap-4 border-none bg-transparent px-[1.15rem] py-4 text-left text-ink transition-[background-color] duration-150 ease-out hover:bg-surface-elevated sm:px-6 sm:py-5"
                 onClick={() => toggleItem(item.id)}
                 aria-expanded={isExpanded}
                 aria-controls={`faq-answer-${item.id}`}
                 data-testid={`faq-btn-${item.id}`}
               >
-                <span className="faq-question-text">{item.question}</span>
-                <span className="faq-chevron" aria-hidden="true">
+                <span className="flex-1 text-[1.05rem] font-bold leading-[1.4] text-ink">{item.question}</span>
+                <span
+                  className="shrink-0 text-xs text-ink-muted transition-[transform] duration-150 ease-out"
+                  aria-hidden="true"
+                >
                   {isExpanded ? '▲' : '▼'}
                 </span>
               </button>
               {isExpanded && (
                 <div
                   id={`faq-answer-${item.id}`}
-                  className="faq-answer-panel"
+                  className="border-t border-border bg-surface-elevated/30 px-[1.15rem] pb-[1.15rem] sm:px-6 sm:pb-6"
                   data-testid={`faq-answer-${item.id}`}
                   role="region"
                 >
-                  <p>{item.answer}</p>
+                  <p className="pt-4 text-[0.9375rem] leading-[1.65] text-ink-muted">{item.answer}</p>
                 </div>
               )}
-            </div>
+            </Card>
           );
         })}
       </div>
