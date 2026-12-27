@@ -46,11 +46,19 @@ const DefaultOllamaNumCtx = 512
 // DefaultCustomSkillsDir is the default path to scanned custom skills.
 const DefaultCustomSkillsDir = "/config/custom-skills"
 
-// DefaultConfigRepoOwner is the default owner of the configuration repository.
-const DefaultConfigRepoOwner = "azylman"
-
 // DefaultConfigRepoName is the default repository name of the configuration repository.
 const DefaultConfigRepoName = "aerial-config"
+
+// IsPlaceholderConfigRepoOwner reports whether owner is empty, whitespace-only,
+// or a known template placeholder that must not be used for GitHub API calls.
+func IsPlaceholderConfigRepoOwner(owner string) bool {
+	switch strings.ToLower(strings.TrimSpace(owner)) {
+	case "", "example-user", "your-github-username":
+		return true
+	default:
+		return false
+	}
+}
 
 // DefaultHaroURL is the default base URL for the Haro scheduler service.
 const DefaultHaroURL = "http://haro.aerial"
@@ -341,7 +349,7 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 	configRepoOwner := strings.TrimSpace(ycfg.ConfigRepoOwner)
 	configRepoName := strings.TrimSpace(ycfg.ConfigRepoName)
 
-	if err = validateSkillSynthesisConfig(role, prRegisterURL, customSkillsDir, configRepoOwner, configRepoName, cleanPath); err != nil {
+	if err = validateSkillSynthesisConfig(role, prRegisterURL, customSkillsDir, cleanPath); err != nil {
 		return nil, err
 	}
 	ollamaCfg, err := validateOllamaConfig(ycfg.Ollama, cleanPath)
@@ -659,7 +667,7 @@ func normalizeLowerSlice(in []string) []string {
 	return out
 }
 
-func validateSkillSynthesisConfig(role, prRegisterURL, customSkillsDir, configRepoOwner, configRepoName, cleanPath string) error {
+func validateSkillSynthesisConfig(role, prRegisterURL, customSkillsDir, cleanPath string) error {
 	if strings.EqualFold(role, "extractor") {
 		return nil
 	}
@@ -668,12 +676,6 @@ func validateSkillSynthesisConfig(role, prRegisterURL, customSkillsDir, configRe
 	}
 	if customSkillsDir == "" {
 		return oops.In(errDomain).Errorf("config: custom_skills_dir is required in %s", cleanPath)
-	}
-	if configRepoOwner == "" {
-		return oops.In(errDomain).Errorf("config: config_repo_owner is required in %s", cleanPath)
-	}
-	if configRepoName == "" {
-		return oops.In(errDomain).Errorf("config: config_repo_name is required in %s", cleanPath)
 	}
 	return nil
 }
