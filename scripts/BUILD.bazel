@@ -18,6 +18,12 @@ exports_files(
 )
 
 sh_test(
+    name = "check_legacy_css_test",
+    srcs = ["check-legacy-css_test.sh"],
+    data = ["check-legacy-css.sh"],
+)
+
+sh_test(
     name = "affected_oci_images_test",
     srcs = ["affected-oci-images_test.sh"],
     data = ["affected-oci-images.sh"],

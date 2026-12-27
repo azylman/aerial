@@ -15,8 +15,8 @@ if [ "$MODE" = "staged" ]; then
     [ -z "$CHANGED" ] && { echo "✅ [Aerial Verify] Nothing staged."; exit 0; }
     for f in $CHANGED; do case "$f" in *.go) [ -f "$f" ] && gofmt -w "$f" && git add "$f" ;; esac; done
 fi
-unf=$(gofmt -l . 2>/dev/null || true)
-[ -z "$unf" ] || { echo "🚨 [Aerial Verify] Unformatted Go files: $unf" >&2; exit 1; }
+unf=$(gofmt -l . 2>/dev/null || true); [ -z "$unf" ] || { echo "🚨 [Aerial Verify] Unformatted Go files: $unf" >&2; exit 1; }
+"$REPO_ROOT/scripts/check-legacy-css.sh"
 if command -v buildifier >/dev/null 2>&1; then
     bzl=$(git ls-files '*.bazel' '*.bzl' 2>/dev/null || true)
     # shellcheck disable=SC2086
