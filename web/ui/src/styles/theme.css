@@ -1,0 +1,17 @@
+@import "@aerial-theme/aerial-tokens.css";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, .dark, .dark *));
+
+@theme inline {
+  --color-canvas: var(--ae-canvas);
+  --color-surface: var(--ae-surface);
+  --color-surface-elevated: var(--ae-surface-elevated);
+  --color-border: var(--ae-border);
+  --color-ink: var(--ae-ink);
+  --color-ink-muted: var(--ae-ink-muted);
+  --color-accent: var(--ae-accent);
+  --color-ok: var(--ae-ok);
+  --color-info: var(--ae-info);
+  --color-warn: var(--ae-warn);
+  --color-danger: var(--ae-danger);
+}

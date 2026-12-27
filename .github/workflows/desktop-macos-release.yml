@@ -5,6 +5,10 @@ on:
     branches: [ main ]
     paths:
       - 'apps/desktop/**'
+      - 'web/ui/**'
+      - 'web/theme/**'
+      - 'pnpm-workspace.yaml'
+      - 'pnpm-lock.yaml'
       - 'scripts/install-macos.sh'
       - 'scripts/install-macos_test.sh'
       - 'scripts/install-linux.sh'
@@ -20,6 +24,10 @@ on:
     branches: [ main ]
     paths:
       - 'apps/desktop/**'
+      - 'web/ui/**'
+      - 'web/theme/**'
+      - 'pnpm-workspace.yaml'
+      - 'pnpm-lock.yaml'
       - 'scripts/install-macos.sh'
       - 'scripts/install-macos_test.sh'
       - 'scripts/install-linux.sh'

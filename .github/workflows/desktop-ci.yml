@@ -5,6 +5,10 @@ on:
     branches: [ main ]
     paths:
       - 'apps/desktop/**'
+      - 'web/ui/**'
+      - 'web/theme/**'
+      - 'pnpm-workspace.yaml'
+      - 'pnpm-lock.yaml'
       - 'scripts/install-linux.sh'
       - 'scripts/install-linux_test.sh'
       - 'scripts/install-windows.ps1'
@@ -34,11 +38,10 @@ jobs:
       - name: Build and Test Desktop Frontend
         run: |
           set -euo pipefail
-          cd apps/desktop/frontend
-          npx --yes pnpm@10 install --frozen-lockfile
-          npx --yes pnpm@10 typecheck
-          npx --yes pnpm@10 test:coverage
-          npx --yes pnpm@10 build
+          npx --yes pnpm@10 install --frozen-lockfile --filter aerial-desktop-ui...
+          npx --yes pnpm@10 --filter aerial-desktop-ui typecheck
+          npx --yes pnpm@10 --filter aerial-desktop-ui test:coverage
+          npx --yes pnpm@10 --filter aerial-desktop-ui build
 
       - name: Run Desktop Go Tests
         run: |

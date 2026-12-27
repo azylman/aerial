@@ -1,5 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@gazelle//:def.bzl", "gazelle")
+load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//build:go_deadcode_targets.bzl", "GO_DEADCODE_TARGETS")
 load("//build:go_lint.bzl", "go_deadcode_test")
@@ -60,12 +61,17 @@ sh_test(
     data = ["//scripts:lib/coverage-gate.awk"],
 )
 
+npm_link_all_packages(name = "node_modules")
+
 exports_files(
     [
+        ".bazelignore",
         ".golangci.yml",
         "CHANGELOG.md",
         "go.mod",
         "go.sum",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
     ],
     visibility = ["//visibility:public"],
 )

@@ -1,12 +1,17 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@bazel_lib//lib:copy_file.bzl", "copy_file")
 load("@bazel_lib//lib:copy_to_directory.bzl", "copy_to_directory")
-load("@site_npm//:defs.bzl", "npm_link_all_packages")
-load("@site_npm//web/site:typescript/package_json.bzl", tsc_bin = "bin")
-load("@site_npm//web/site:vite/package_json.bzl", vite_bin = "bin")
-load("@site_npm//web/site:vitest/package_json.bzl", vitest_bin = "bin")
+load("@npm//:defs.bzl", "npm_link_all_packages")
+load("@npm//web/site:typescript/package_json.bzl", tsc_bin = "bin")
+load("@npm//web/site:vite/package_json.bzl", vite_bin = "bin")
+load("@npm//web/site:vitest/package_json.bzl", vitest_bin = "bin")
 
 npm_link_all_packages(name = "node_modules")
+
+exports_files(
+    ["package.json"],
+    visibility = ["//visibility:public"],
+)
 
 filegroup(
     name = "site_srcs",
@@ -38,6 +43,7 @@ tsc_bin.tsc_test(
         ":site_srcs_js",
         "//:changelog_js",
         "//web/theme:theme_js",
+        "//web/ui:ui_js",
     ],
 )
 
@@ -53,6 +59,7 @@ vitest_bin.vitest_test(
         ":site_srcs_js",
         "//:changelog_js",
         "//web/theme:theme_js",
+        "//web/ui:ui_js",
     ],
 )
 
@@ -63,6 +70,7 @@ vite_bin.vite(
         ":site_srcs_js",
         "//:changelog_js",
         "//web/theme:theme_js",
+        "//web/ui:ui_js",
     ],
     args = [
         "build",
