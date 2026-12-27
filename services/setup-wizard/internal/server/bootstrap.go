@@ -26,8 +26,6 @@ type bootstrapPrefetch struct {
 	vanadisExists     bool
 	existingSynapse   string
 	synapseExists     bool
-	existingCoven     string
-	covenExists       bool
 	existingCfg       string
 	heartbeatStatus   string
 }
@@ -90,11 +88,6 @@ func (s *Server) prefetchBootstrapInputs(ctx context.Context, p bootstrapPrefetc
 		})
 		g.Go(func() error {
 			var err error
-			prefetched.existingCoven, prefetched.covenExists, err = s.ghApp.ReadFile(gctx, p.prOpts, covenConfigPath)
-			return err
-		})
-		g.Go(func() error {
-			var err error
 			prefetched.existingCfg, _, err = s.ghApp.ReadFile(gctx, p.prOpts, configYAMLPath)
 			return err
 		})
@@ -150,7 +143,7 @@ func (s *Server) openBootstrapConfigPR(ctx context.Context, prParams configPRPar
 	if err != nil {
 		return githubapp.PRResult{}, err
 	}
-	if err = s.patchBootstrapServiceConfigs(prParams, systemChannelID, prefetched, files); err != nil {
+	if err = s.patchBootstrapServiceConfigs(systemChannelID, prefetched, files); err != nil {
 		return githubapp.PRResult{}, err
 	}
 	mergedCfg, cfgChanged, err := harness.MergeBootstrapConfigYAML(prefetched.existingCfg, cfgPatch)
