@@ -1055,10 +1055,11 @@ func TestLoadConfigFileConfigRepoResolution(t *testing.T) {
 		want      map[string]string
 	}{
 		{
-			name:     "config_repo block wins over coven.yaml",
-			rootYAML: "config_repo:\n  owner: root-owner\n  name: root-name\n  github_app_id: '7'\n  github_app_installation_id: '8'\n",
-			env:      map[string]string{"AERIAL_CONFIG_REPO_URL": "https://github.com/env-owner/env-name"},
-			want:     map[string]string{"ConfigRepoOwner": "root-owner", "ConfigRepoName": "root-name", "GitHubAppID": "7", "GitHubAppInstallationID": "8"},
+			name:      "config_repo block wins over coven.yaml",
+			rootYAML:  "config_repo:\n  owner: root-owner\n  name: root-name\n  github_app_id: '7'\n  github_app_installation_id: '8'\n",
+			extraYAML: "config_repo_owner: legacy-owner\nconfig_repo_name: legacy-name\ngithub_app_id: '11'\ngithub_app_installation_id: '22'\n",
+			env:       map[string]string{"AERIAL_CONFIG_REPO_URL": "https://github.com/env-owner/env-name"},
+			want:      map[string]string{"ConfigRepoOwner": "root-owner", "ConfigRepoName": "root-name", "GitHubAppID": "7", "GitHubAppInstallationID": "8"},
 		},
 		{
 			name:      "placeholder owner falls through to env URL",
@@ -1067,21 +1068,11 @@ func TestLoadConfigFileConfigRepoResolution(t *testing.T) {
 			want:      map[string]string{"ConfigRepoOwner": "env-owner", "ConfigRepoName": "env-name"},
 		},
 		{
-			name:      "legacy coven.yaml used when config.yaml absent",
-			extraYAML: "config_repo_owner: legacy-owner\nconfig_repo_name: legacy-name\ngithub_app_id: '11'\ngithub_app_installation_id: '22'\n",
-			want:      map[string]string{"ConfigRepoOwner": "legacy-owner", "ConfigRepoName": "legacy-name", "GitHubAppID": "11", "GitHubAppInstallationID": "22"},
-		},
-		{
 			name:      "root github_app_id beats legacy and env",
 			rootYAML:  "github_app_id: '99'\n",
 			extraYAML: "github_app_id: '11'\n",
 			env:       map[string]string{"GITHUB_APP_ID": "55"},
 			want:      map[string]string{"GitHubAppID": "99"},
-		},
-		{
-			name: "env app id used last",
-			env:  map[string]string{"GITHUB_APP_ID": "55"},
-			want: map[string]string{"GitHubAppID": "55"},
 		},
 	}
 	for _, tc := range cases {

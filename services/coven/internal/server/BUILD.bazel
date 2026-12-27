@@ -39,6 +39,7 @@ go_library(
     importpath = "github.com/azylman/aerial/services/coven/internal/server",
     visibility = ["//services/coven:__subpackages__"],
     deps = [
+        "//pkg/configrepo",
         "//pkg/eriwire",
         "//pkg/githubapi",
         "//pkg/githubauth",
