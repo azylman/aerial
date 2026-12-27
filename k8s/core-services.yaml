@@ -2770,3 +2770,126 @@ spec:
   selector:
     app.kubernetes.io/name: embeddings
   type: ClusterIP
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: preview-config
+  namespace: default
+data:
+  preview.yaml: |
+    port: 4033
+    data_dir: /data/previews
+    max_previews: 20
+    max_extracted_bytes: 26214400
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    reloader.stakater.com/auto: "true"
+  labels:
+    aerial.dev/hardened: "true"
+    aerial.dev/otel: "true"
+    aerial.dev/userns: "true"
+    app.kubernetes.io/name: preview
+  name: preview
+  namespace: default
+spec:
+  minReadySeconds: 10
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: preview
+  strategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: preview
+    spec:
+      containers:
+        - env:
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),service.version=${TAG_AERIAL_PREVIEW:=latest}
+            - name: CONFIG_PATH
+              value: /config/preview.yaml
+          image: ${IMAGE_REGISTRY:=ghcr.io/azylman}/aerial-preview:${TAG_AERIAL_PREVIEW:=latest}
+          imagePullPolicy: Always
+          livenessProbe:
+            failureThreshold: 5
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          name: preview
+          ports:
+            - containerPort: 4033
+              name: http
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources:
+            limits:
+              cpu: 200m
+              memory: 256Mi
+            requests:
+              cpu: 10m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+          volumeMounts:
+            - mountPath: /config/preview.yaml
+              name: config
+              subPath: preview.yaml
+            - mountPath: /data/previews
+              name: previews
+            - mountPath: /tmp
+              name: tmp
+      securityContext:
+        fsGroup: 65532
+        runAsGroup: 65532
+        runAsNonRoot: true
+        runAsUser: 65532
+      volumes:
+        - configMap:
+            defaultMode: 420
+            name: preview-config
+          name: config
+        - emptyDir:
+            sizeLimit: 1Gi
+          name: previews
+        - emptyDir:
+            sizeLimit: 1Gi
+          name: tmp
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: preview
+  namespace: default
+spec:
+  ports:
+    - name: http
+      port: 4033
+      protocol: TCP
+      targetPort: 4033
+    - name: http-80
+      port: 80
+      protocol: TCP
+      targetPort: 4033
+  selector:
+    app.kubernetes.io/name: preview
+  type: ClusterIP

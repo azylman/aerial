@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Button, CopyButton, Drawer } from '@aerial/ui';
 import { useDesktopStore } from '../store/desktopStore';
 
 const STICK_TO_BOTTOM_THRESHOLD_PX = 24;
@@ -19,19 +20,14 @@ export default function LogDrawer({
   const logsState = useDesktopStore((s) => s.logsState);
   const logOutputRef = useRef<HTMLPreElement>(null);
   const isPinnedToBottomRef = useRef(true);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const diagTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
-  const [copied, setCopied] = useState(false);
   const [diagCopied, setDiagCopied] = useState(false);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      if (copyTimerRef.current !== null) {
-        clearTimeout(copyTimerRef.current);
-      }
       if (diagTimerRef.current !== null) {
         clearTimeout(diagTimerRef.current);
       }
@@ -60,29 +56,7 @@ export default function LogDrawer({
   };
 
   const canCopy = logsState.kind === 'ready' && logsState.lines.length > 0;
-
-  const handleCopy = async () => {
-    if (logsState.kind !== 'ready' || logsState.lines.length === 0) {
-      return;
-    }
-    if (!navigator.clipboard?.writeText) {
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(logsState.lines.join('\n'));
-      if (!mountedRef.current) return;
-      setCopied(true);
-      if (copyTimerRef.current !== null) {
-        clearTimeout(copyTimerRef.current);
-      }
-      copyTimerRef.current = setTimeout(() => {
-        copyTimerRef.current = null;
-        setCopied(false);
-      }, 1500);
-    } catch {
-      // Clipboard write may be denied in restricted contexts.
-    }
-  };
+  const logText = logsState.kind === 'ready' ? logsState.lines.join('\n') : '';
 
   const handleCopyDiagnostics = async () => {
     if (!onCopyDiagnostics || !navigator.clipboard?.writeText) {
@@ -106,68 +80,93 @@ export default function LogDrawer({
   };
 
   return (
-    <section className="card log-drawer" aria-label="Activity Logs">
-      <div className="log-drawer-header">
-        <h3 className="group-heading">Activity Logs</h3>
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
-          aria-label="Close logs"
-          onClick={onClose}
-        >
-          Done
-        </button>
-      </div>
+    <Drawer.Root
+      open
+      modal={false}
+      disablePointerDismissal
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
+    >
+      <Drawer.Portal>
+        <Drawer.Popup side="bottom" size="sm" className="max-h-[65vh]">
+          <Drawer.Header className="px-4 py-2.5">
+            <Drawer.Title className="text-[13px] font-semibold leading-snug">
+              Activity Logs
+            </Drawer.Title>
+            <Drawer.Close
+              render={
+                <Button variant="ghost" size="sm" aria-label="Close logs">
+                  Done
+                </Button>
+              }
+            />
+          </Drawer.Header>
 
-      <div className="log-toolbar" role="toolbar" aria-label="Log actions">
-        <button
-          type="button"
-          className="btn btn-sm"
-          disabled={!canCopy}
-          onClick={() => {
-            void handleCopy();
-          }}
-        >
-          {copied ? 'Copied' : 'Copy Logs'}
-        </button>
-        {onCopyDiagnostics ? (
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => {
-              void handleCopyDiagnostics();
-            }}
-          >
-            {diagCopied ? 'Copied' : 'Copy Diagnostics'}
-          </button>
-        ) : null}
-        {onOpenLogFolder ? (
-          <button type="button" className="btn btn-sm" onClick={onOpenLogFolder}>
-            Show in Finder
-          </button>
-        ) : null}
-        <button type="button" className="btn btn-sm" onClick={onRefresh}>
-          Refresh
-        </button>
-      </div>
+          <Drawer.Body className="flex flex-col gap-2.5 px-4 py-3 text-xs leading-normal">
+            <div className="flex flex-wrap gap-1.5" role="toolbar" aria-label="Log actions">
+              <CopyButton
+                value={logText}
+                variant="secondary"
+                size="sm"
+                label="Copy Logs"
+                copiedLabel="Copied"
+                failedLabel="Copy Logs"
+                resetDelay={1500}
+                disabled={!canCopy}
+                className="h-7 px-2.5"
+              />
+              {onCopyDiagnostics ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="h-7 px-2.5"
+                  onClick={() => {
+                    void handleCopyDiagnostics();
+                  }}
+                >
+                  {diagCopied ? 'Copied' : 'Copy Diagnostics'}
+                </Button>
+              ) : null}
+              {onOpenLogFolder ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="h-7 px-2.5"
+                  onClick={onOpenLogFolder}
+                >
+                  Show in Finder
+                </Button>
+              ) : null}
+              <Button variant="secondary" size="sm" className="h-7 px-2.5" onClick={onRefresh}>
+                Refresh
+              </Button>
+            </div>
 
-      {logsState.kind === 'loading' ? (
-        <p className="muted-text">Loading logs...</p>
-      ) : logsState.kind === 'error' ? (
-        <p className="error-text" role="alert">
-          {logsState.message}
-        </p>
-      ) : logsState.kind === 'ready' && logsState.lines.length > 0 ? (
-        <pre
-          ref={logOutputRef}
-          className="log-output tabular-nums"
-          onScroll={handleLogScroll}
-        >
-          {logsState.lines.join('\n')}
-        </pre>
-      ) : (
-        <p className="muted-text">No log entries yet.</p>
-      )}
-    </section>
+            {logsState.kind === 'loading' ? (
+              <p className="m-0 text-xs text-ink-muted">Loading logs...</p>
+            ) : logsState.kind === 'error' ? (
+              <p className="m-0 text-xs text-danger" role="alert">
+                {logsState.message}
+              </p>
+            ) : logsState.kind === 'ready' && logsState.lines.length > 0 ? (
+              <pre
+                ref={logOutputRef}
+                role="log"
+                aria-label="Log output"
+                className="m-0 max-h-[200px] overflow-auto overscroll-contain rounded-md border-[0.5px] border-[var(--ae-glass-hairline)] bg-[rgb(var(--ae-canvas-rgb)/0.84)] p-2 font-mono text-[11px] leading-[1.4] break-words whitespace-pre-wrap tabular-nums"
+                onScroll={handleLogScroll}
+              >
+                {logText}
+              </pre>
+            ) : (
+              <p className="m-0 text-xs text-ink-muted">No log entries yet.</p>
+            )}
+          </Drawer.Body>
+        </Drawer.Popup>
+      </Drawer.Portal>
+    </Drawer.Root>
   );
 }

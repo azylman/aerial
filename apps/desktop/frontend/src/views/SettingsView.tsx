@@ -1,4 +1,5 @@
 import { Suspense, lazy, useState } from 'react';
+import { Banner, Button, Card, Switch } from '@aerial/ui';
 import { ProgressBanner } from '../components/ProgressBanner';
 import { ResourceSettingsSection } from '../components/ResourceSettingsSection';
 import { useDesktopStore } from '../store/desktopStore';
@@ -11,17 +12,6 @@ import type {
 const LogDrawer = lazy(() => import('../components/LogDrawer'));
 
 const SETTINGS_ICONS = {
-  performance: (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M12 14L16 10M4.93 19.07A10 10 0 1 1 19.07 19.07"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  ),
   launch: (
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path
@@ -120,6 +110,10 @@ const SETTINGS_ICONS = {
     </svg>
   ),
 } as const;
+
+const ROW_CLASSES = 'flex min-w-0 items-center justify-between gap-3 px-3.5 py-2.5';
+const DIVIDED_ROW_CLASSES = `${ROW_CLASSES} border-t-[0.5px] border-[var(--ae-glass-hairline)]`;
+const COMPACT_BTN_CLASSES = 'h-7 px-2.5';
 
 function formatRepoLabel(rawURL: string): string {
   try {
@@ -258,64 +252,61 @@ export default function SettingsView({
   }
 
   return (
-    <main className="settings-shell">
-      <header className="settings-header">
-        <h1 className="settings-title">Aerial Settings</h1>
+    <main className="mx-auto flex max-w-[560px] flex-col gap-4 overscroll-contain px-5 pb-6">
+      <header className="sticky top-0 z-10 -mx-5 flex min-h-[52px] select-none items-center justify-center border-b-[0.5px] border-[var(--ae-glass-hairline)] bg-[rgb(var(--ae-canvas-rgb)/0.84)] px-[88px] [-webkit-app-region:drag] [--wails-draggable:drag]">
+        <h1 className="m-0 truncate text-sm font-semibold leading-[1.2] tracking-[-0.015em]">
+          Aerial Settings
+        </h1>
       </header>
 
       {activeSelfUpdateError ? (
-        <div className="error-banner error-banner--actionable" role="alert">
-          <div className="error-banner-top">
-            <span className="error-banner-text">{activeSelfUpdateError}</span>
-            <button
-              type="button"
-              className="error-dismiss-btn"
-              aria-label="Dismiss update error"
-              onClick={() => {
-                if (onDismissSelfUpdateError) {
-                  onDismissSelfUpdateError();
-                } else {
-                  useDesktopStore.getState().setLastSelfUpdateError(null);
-                }
-              }}
-            >
-              ×
-            </button>
-          </div>
-          <div className="error-banner-actions">
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              disabled={isBusy}
-              onClick={onUpdateDesktopApp}
-            >
-              {busyAction === 'self_update' ? 'Updating...' : 'Retry Update'}
-            </button>
-            {desktopReleaseURL ? (
-              <button
-                type="button"
-                className="btn-link-subtle"
-                onClick={() => onOpenURL(desktopReleaseURL)}
+        <Banner
+          tone="danger"
+          size="sm"
+          dismissLabel="Dismiss update error"
+          onDismiss={() => {
+            if (onDismissSelfUpdateError) {
+              onDismissSelfUpdateError();
+            } else {
+              useDesktopStore.getState().setLastSelfUpdateError(null);
+            }
+          }}
+        >
+          <div className="flex flex-col gap-2">
+            <span className="break-words">{activeSelfUpdateError}</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="primary"
+                size="sm"
+                className={COMPACT_BTN_CLASSES}
+                disabled={isBusy}
+                onClick={onUpdateDesktopApp}
               >
-                Download manually
-              </button>
-            ) : null}
+                {busyAction === 'self_update' ? 'Updating...' : 'Retry Update'}
+              </Button>
+              {desktopReleaseURL ? (
+                <button
+                  type="button"
+                  className="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-medium text-ink-muted underline underline-offset-2 transition-[color,opacity] duration-120 ease-out hover:not-disabled:text-ink focus-visible:rounded-[3px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
+                  onClick={() => onOpenURL(desktopReleaseURL)}
+                >
+                  Download manually
+                </button>
+              ) : null}
+            </div>
           </div>
-        </div>
+        </Banner>
       ) : null}
 
       {errorMessage ? (
-        <div className="error-banner" role="alert">
-          <span className="error-banner-text">{errorMessage}</span>
-          <button
-            type="button"
-            className="error-dismiss-btn"
-            aria-label="Dismiss error"
-            onClick={() => useDesktopStore.getState().setErrorMessage(null)}
-          >
-            ×
-          </button>
-        </div>
+        <Banner
+          tone="danger"
+          size="sm"
+          dismissLabel="Dismiss error"
+          onDismiss={() => useDesktopStore.getState().setErrorMessage(null)}
+        >
+          <span className="break-words">{errorMessage}</span>
+        </Banner>
       ) : null}
 
       <ProgressBanner
@@ -329,182 +320,207 @@ export default function SettingsView({
         onSetBuildConcurrency={onSetBuildConcurrency}
       />
 
-      <section className="settings-section" aria-label="Preferences">
-        <h2 className="settings-section-label">General</h2>
-        <div className="settings-group">
-          <div className="settings-row">
-            <div className="settings-row-lead">
-              <span className="settings-icon-badge settings-icon-badge--accent" aria-hidden="true">
+      <section className="flex flex-col gap-1.5" aria-label="Preferences">
+        <h2 className="m-0 px-1 text-xs font-semibold text-ink-muted">General</h2>
+        <Card
+          variant="glass"
+          size="sm"
+          className="gap-0 overflow-hidden rounded-[10px] border-[0.5px] p-0"
+        >
+          <div className={ROW_CLASSES}>
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <span
+                className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-[rgb(var(--ae-accent-rgb)/0.18)] text-accent"
+                aria-hidden="true"
+              >
                 {SETTINGS_ICONS.launch}
               </span>
-              <div className="settings-row-info">
-                <span className="settings-row-title" id="pref-launch-label">
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="text-[13px] font-medium text-ink" id="pref-launch-label">
                   Launch at Login
                 </span>
-                <span className="settings-row-subtitle">
+                <span className="text-[11px] leading-[1.4] text-ink-muted">
                   Open Aerial in the menu bar when you sign in.
                 </span>
               </div>
             </div>
-            <button
-              type="button"
-              role="switch"
-              className="switch-btn"
+            <Switch
+              size="sm"
               aria-labelledby="pref-launch-label"
-              aria-checked={prefs.launch_at_login}
+              checked={prefs.launch_at_login}
               disabled={isBusy}
-              onClick={() =>
+              onCheckedChange={(checked) =>
                 onUpdatePrefs({
                   ...prefs,
-                  launch_at_login: !prefs.launch_at_login,
+                  launch_at_login: checked,
                 })
               }
-            >
-              <span className="switch-thumb" aria-hidden="true" />
-            </button>
+            />
           </div>
-          <div className="settings-row">
-            <div className="settings-row-lead">
-              <span className="settings-icon-badge settings-icon-badge--ok" aria-hidden="true">
+
+          <div className={DIVIDED_ROW_CLASSES}>
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <span
+                className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-[rgb(var(--ae-ok-rgb)/0.18)] text-ok"
+                aria-hidden="true"
+              >
                 {SETTINGS_ICONS.autostart}
               </span>
-              <div className="settings-row-info">
-                <span className="settings-row-title" id="pref-autostart-label">
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="text-[13px] font-medium text-ink" id="pref-autostart-label">
                   Start automatically
                 </span>
-                <span className="settings-row-subtitle">
+                <span className="text-[11px] leading-[1.4] text-ink-muted">
                   Start Aerial services automatically when the app opens.
                 </span>
               </div>
             </div>
-            <button
-              type="button"
-              role="switch"
-              className="switch-btn"
+            <Switch
+              size="sm"
               aria-labelledby="pref-autostart-label"
-              aria-checked={prefs.auto_start_vm}
+              checked={prefs.auto_start_vm}
               disabled={isBusy}
-              onClick={() =>
+              onCheckedChange={(checked) =>
                 onUpdatePrefs({
                   ...prefs,
-                  auto_start_vm: !prefs.auto_start_vm,
+                  auto_start_vm: checked,
                 })
               }
-            >
-              <span className="switch-thumb" aria-hidden="true" />
-            </button>
+            />
           </div>
+
           {supportsKeepAwake ? (
-            <div className="settings-row">
-              <div className="settings-row-lead">
-                <span className="settings-icon-badge settings-icon-badge--warn" aria-hidden="true">
+            <div className={DIVIDED_ROW_CLASSES}>
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                <span
+                  className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-[rgb(var(--ae-warn-rgb)/0.18)] text-warn"
+                  aria-hidden="true"
+                >
                   {SETTINGS_ICONS.keepAwake}
                 </span>
-                <div className="settings-row-info">
-                  <span className="settings-row-title" id="pref-keep-awake-label">
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="text-[13px] font-medium text-ink" id="pref-keep-awake-label">
                     Keep Aerial awake on power
                   </span>
-                  <span className="settings-row-subtitle">
+                  <span className="text-[11px] leading-[1.4] text-ink-muted">
                     Prevents your Mac from sleeping on AC power while Aerial is running. Your display still sleeps normally.
                   </span>
                 </div>
               </div>
-              <button
-                type="button"
-                role="switch"
-                className="switch-btn"
+              <Switch
+                size="sm"
                 aria-labelledby="pref-keep-awake-label"
-                aria-checked={prefs.keep_awake_on_power}
+                checked={prefs.keep_awake_on_power}
                 disabled={isBusy}
-                onClick={() =>
+                onCheckedChange={(checked) =>
                   onUpdatePrefs({
                     ...prefs,
-                    keep_awake_on_power: !prefs.keep_awake_on_power,
+                    keep_awake_on_power: checked,
                   })
                 }
-              >
-                <span className="switch-thumb" aria-hidden="true" />
-              </button>
+              />
             </div>
           ) : null}
+
           {configRepoURL ? (
-            <div className="settings-row">
-              <div className="settings-row-lead">
-                <span className="settings-icon-badge settings-icon-badge--info" aria-hidden="true">
+            <div className={DIVIDED_ROW_CLASSES}>
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                <span
+                  className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-[rgb(var(--ae-info-rgb)/0.18)] text-info"
+                  aria-hidden="true"
+                >
                   {SETTINGS_ICONS.repo}
                 </span>
-                <div className="settings-row-info">
-                  <span className="settings-row-title">Configuration Repository</span>
-                  <span className="settings-row-subtitle">{formatRepoLabel(configRepoURL)}</span>
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="text-[13px] font-medium text-ink">Configuration Repository</span>
+                  <span className="text-[11px] leading-[1.4] text-ink-muted">
+                    {formatRepoLabel(configRepoURL)}
+                  </span>
                 </div>
               </div>
-              <button
-                type="button"
-                className="btn btn-sm"
+              <Button
+                variant="secondary"
+                size="sm"
+                className={COMPACT_BTN_CLASSES}
                 onClick={() => onOpenURL(configRepoURL)}
               >
                 Open
-              </button>
+              </Button>
             </div>
           ) : null}
-        </div>
+        </Card>
       </section>
 
-      <section className="settings-section" aria-label="Updates and maintenance">
-        <h2 className="settings-section-label">Updates &amp; Maintenance</h2>
-        <div className="settings-group">
-          <div className="settings-row settings-row--updates">
-            <div className="settings-row-lead">
-              <span className="settings-icon-badge settings-icon-badge--info" aria-hidden="true">
+      <section className="flex flex-col gap-1.5" aria-label="Updates and maintenance">
+        <h2 className="m-0 px-1 text-xs font-semibold text-ink-muted">Updates &amp; Maintenance</h2>
+        <Card
+          variant="glass"
+          size="sm"
+          className="gap-0 overflow-hidden rounded-[10px] border-[0.5px] p-0"
+        >
+          <div className="flex min-w-0 items-start justify-between gap-3 px-3.5 py-2.5">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <span
+                className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-[rgb(var(--ae-info-rgb)/0.18)] text-info"
+                aria-hidden="true"
+              >
                 {SETTINGS_ICONS.version}
               </span>
-              <div className="settings-row-info">
-                <span className="settings-row-title">Updates</span>
-                <span className="settings-row-subtitle tabular-nums">{versionSummary}</span>
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="text-[13px] font-medium text-ink">Updates</span>
+                <span className="text-[11px] leading-[1.4] text-ink-muted tabular-nums">
+                  {versionSummary}
+                </span>
                 {allUpdates?.any_update ? (
                   <>
-                    <ul className="update-checklist" aria-label="Available updates">
+                    <ul
+                      className="mt-1 mb-0 list-disc pl-4 text-[11px] leading-[1.45] text-ink"
+                      aria-label="Available updates"
+                    >
                       {availableUpdates.map((item) => (
                         <li key={item}>{item}</li>
                       ))}
                     </ul>
                     {hasCoreCheckpoint ? (
-                      <span className="settings-status-note">
+                      <span className="shrink-0 text-[11px] font-medium text-ink-muted">
                         Run Update again once this rollout finishes to continue to the next step.
                       </span>
                     ) : null}
                   </>
                 ) : (
-                  <span className="settings-status-note">
+                  <span className="shrink-0 text-[11px] font-medium text-ink-muted">
                     {checkingUpdates ? 'Checking for updates...' : 'Up to date'}
                   </span>
                 )}
               </div>
             </div>
-            <div className="settings-update-actions">
-              <button
-                type="button"
-                className="btn btn-sm"
+            <div className="inline-flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+              <Button
+                variant="secondary"
+                size="sm"
+                className={COMPACT_BTN_CLASSES}
                 disabled={isBusy || checkingUpdates}
                 onClick={onCheckUpdates}
               >
                 {checkingUpdates ? 'Checking...' : 'Check'}
-              </button>
+              </Button>
               {allUpdates?.any_cluster ? (
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
+                <Button
+                  variant="primary"
+                  size="sm"
+                  className={COMPACT_BTN_CLASSES}
                   disabled={isBusy}
                   onClick={onApplyClusterUpdates}
                 >
                   {busyAction === 'update' ? 'Updating...' : 'Update'}
-                </button>
+                </Button>
               ) : null}
               {allUpdates?.desktop.update_available ? (
                 supportsSelfUpdate ? (
-                  <button
-                    type="button"
-                    className={allUpdates.any_cluster ? 'btn btn-sm' : 'btn btn-primary btn-sm'}
+                  <Button
+                    variant={allUpdates.any_cluster ? 'secondary' : 'primary'}
+                    size="sm"
+                    className={COMPACT_BTN_CLASSES}
                     disabled={isBusy}
                     onClick={onUpdateDesktopApp}
                   >
@@ -513,63 +529,76 @@ export default function SettingsView({
                       : activeSelfUpdateError
                         ? 'Retry Update'
                         : 'Update & Relaunch'}
-                  </button>
+                  </Button>
                 ) : desktopReleaseURL ? (
-                  <button
-                    type="button"
-                    className={allUpdates.any_cluster ? 'btn btn-sm' : 'btn btn-primary btn-sm'}
+                  <Button
+                    variant={allUpdates.any_cluster ? 'secondary' : 'primary'}
+                    size="sm"
+                    className={COMPACT_BTN_CLASSES}
                     onClick={() => onOpenURL(desktopReleaseURL)}
                   >
                     Download App
-                  </button>
+                  </Button>
                 ) : null
               ) : null}
             </div>
           </div>
 
-          <div className="settings-row">
-            <div className="settings-row-lead">
-              <span className="settings-icon-badge settings-icon-badge--neutral" aria-hidden="true">
+          <div className={DIVIDED_ROW_CLASSES}>
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <span
+                className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-[rgb(var(--ae-ink-muted-rgb)/0.16)] text-ink-muted"
+                aria-hidden="true"
+              >
                 {SETTINGS_ICONS.refresh}
               </span>
-              <div className="settings-row-info">
-                <span className="settings-row-title">Re-download VM Runtime</span>
-                <span className="settings-row-subtitle">
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="text-[13px] font-medium text-ink">Re-download VM Runtime</span>
+                <span className="text-[11px] leading-[1.4] text-ink-muted">
                   Troubleshooting: re-download the local runtime image without erasing your data.
                 </span>
               </div>
             </div>
-            <button
-              type="button"
-              className="btn btn-sm"
+            <Button
+              variant="secondary"
+              size="sm"
+              className={COMPACT_BTN_CLASSES}
               disabled={isBusy}
               onClick={onRefreshRuntime}
             >
               {busyAction === 'repull' ? 'Re-downloading...' : 'Re-download'}
-            </button>
+            </Button>
           </div>
 
-          <div className="settings-row">
-            <div className="settings-row-lead">
-              <span className="settings-icon-badge settings-icon-badge--neutral" aria-hidden="true">
+          <div className={DIVIDED_ROW_CLASSES}>
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <span
+                className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-[rgb(var(--ae-ink-muted-rgb)/0.16)] text-ink-muted"
+                aria-hidden="true"
+              >
                 {SETTINGS_ICONS.logs}
               </span>
-              <div className="settings-row-info">
-                <span className="settings-row-title">Activity Logs</span>
-                <span className="settings-row-subtitle">
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="text-[13px] font-medium text-ink">Activity Logs</span>
+                <span className="text-[11px] leading-[1.4] text-ink-muted">
                   Inspect recent logs or copy diagnostics for troubleshooting.
                 </span>
               </div>
             </div>
-            <button type="button" className="btn btn-sm" onClick={onToggleLogs}>
+            <Button
+              variant="secondary"
+              size="sm"
+              className={COMPACT_BTN_CLASSES}
+              onClick={onToggleLogs}
+            >
               {logsOpen ? 'Hide Logs' : 'View Logs'}
-            </button>
+            </Button>
           </div>
-        </div>
+        </Card>
       </section>
 
       {logsOpen ? (
-        <Suspense fallback={<p className="muted-text">Loading log viewer...</p>}>
+        <Suspense fallback={<p className="m-0 text-xs text-ink-muted">Loading log viewer...</p>}>
           <LogDrawer
             onRefresh={onRefreshLogs}
             onClose={() => useDesktopStore.getState().setLogsOpen(false)}
@@ -579,33 +608,42 @@ export default function SettingsView({
         </Suspense>
       ) : null}
 
-      <section className="settings-section" aria-label="Reset">
-        <h2 className="settings-section-label">Reset</h2>
-        <div className="settings-group">
-          <div className="settings-row">
-            <div className="settings-row-lead">
-              <span className="settings-icon-badge settings-icon-badge--danger" aria-hidden="true">
+      <section className="flex flex-col gap-1.5" aria-label="Reset">
+        <h2 className="m-0 px-1 text-xs font-semibold text-ink-muted">Reset</h2>
+        <Card
+          variant="glass"
+          size="sm"
+          className="gap-0 overflow-hidden rounded-[10px] border-[0.5px] p-0"
+        >
+          <div className={ROW_CLASSES}>
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <span
+                className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-[rgb(var(--ae-danger-rgb)/0.18)] text-danger"
+                aria-hidden="true"
+              >
                 {SETTINGS_ICONS.reset}
               </span>
-              <div className="settings-row-info">
-                <span className="settings-row-title">Reset Aerial</span>
-                <span className="settings-row-subtitle">
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="text-[13px] font-medium text-ink">Reset Aerial</span>
+                <span className="text-[11px] leading-[1.4] text-ink-muted">
                   Erase local runtime state and start fresh from onboarding.
                 </span>
               </div>
             </div>
             {confirmReset ? (
-              <div className="inline-confirm-actions">
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
+              <div className="inline-flex shrink-0 items-center gap-1.5">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className={COMPACT_BTN_CLASSES}
                   onClick={() => setConfirmReset(false)}
                 >
                   Cancel
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-danger btn-sm"
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="h-7 border-danger bg-transparent px-2.5 text-danger hover:border-danger hover:bg-[rgb(var(--ae-danger-rgb)/0.14)]"
                   disabled={isBusy}
                   onClick={() => {
                     setConfirmReset(false);
@@ -613,20 +651,21 @@ export default function SettingsView({
                   }}
                 >
                   Confirm Reset
-                </button>
+                </Button>
               </div>
             ) : (
-              <button
-                type="button"
-                className="btn btn-danger btn-sm"
+              <Button
+                variant="secondary"
+                size="sm"
+                className="h-7 border-danger bg-transparent px-2.5 text-danger hover:border-danger hover:bg-[rgb(var(--ae-danger-rgb)/0.14)]"
                 disabled={isBusy}
                 onClick={() => setConfirmReset(true)}
               >
                 Reset…
-              </button>
+              </Button>
             )}
           </div>
-        </div>
+        </Card>
       </section>
     </main>
   );

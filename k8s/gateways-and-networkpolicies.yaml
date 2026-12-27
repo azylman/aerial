@@ -199,6 +199,17 @@ spec:
         - path:
             type: Exact
             value: /setup
+    - filters:
+        - requestRedirect:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /preview/
+            statusCode: 301
+          type: RequestRedirect
+      matches:
+        - path:
+            type: Exact
+            value: /preview
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -256,6 +267,16 @@ spec:
         - path:
             type: PathPrefix
             value: /console/
+    - backendRefs:
+        - group: ""
+          kind: Service
+          name: preview
+          port: 4033
+          weight: 1
+      matches:
+        - path:
+            type: PathPrefix
+            value: /preview/
     - backendRefs:
         - group: ""
           kind: Service
@@ -360,6 +381,7 @@ spec:
                   - gatus
                   - prospera
                   - egress-proxy
+                  - preview
     - ports:
         - port: 8090
           protocol: TCP
@@ -1088,3 +1110,37 @@ spec:
       app.kubernetes.io/name: embeddings
   policyTypes:
     - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: preview-ingress-netpol
+  namespace: default
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: preview
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - port: 4033
+          protocol: TCP
+      from:
+        - podSelector:
+            matchLabels:
+              gateway.networking.k8s.io/gateway-name: lan-gateway
+        - podSelector:
+            matchLabels:
+              gateway.networking.k8s.io/gateway-name: edge-gateway
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - eri
+                  - eri-restate
+                  - vmsingle
+                  - gatus
+                  - homepage
+                  - coverage-ingest

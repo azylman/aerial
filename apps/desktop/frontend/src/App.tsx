@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { Banner, Button, Card, cn } from '@aerial/ui';
 import { defaultDesktopBridge } from './bridge';
 import { ProgressBanner } from './components/ProgressBanner';
 import { useDesktopStore } from './store/desktopStore';
@@ -9,7 +10,6 @@ import type {
   DesktopView,
   VMState,
 } from './types';
-import './styles.css';
 
 const SettingsView = lazy(() => import('./views/SettingsView'));
 const OnboardingView = lazy(() => import('./views/OnboardingView'));
@@ -184,13 +184,29 @@ export function PopoverStatusHeader({ onRender }: PopoverStatusHeaderProps) {
       : STATE_LABELS[statusState];
 
   return (
-    <header className="header-row">
-      <div className="brand-group">
+    <header className="flex items-center justify-between gap-2">
+      <div className="flex min-w-0 items-center gap-2">
         {LOGO_ICON}
-        <h1 className="app-title">Aerial</h1>
+        <h1 className="m-0 text-sm font-semibold tracking-[-0.01em]">Aerial</h1>
       </div>
-      <span className="status-badge" data-state={badgeState} role="status">
-        <span className="status-dot" aria-hidden="true" />
+      <span
+        className="inline-flex shrink-0 items-center gap-1.5 py-0.5 text-[11px] font-medium text-ink-muted"
+        data-state={badgeState}
+        role="status"
+      >
+        <span
+          className={cn(
+            'size-[7px] rounded-full',
+            badgeState === 'running'
+              ? 'bg-ok'
+              : badgeState === 'starting'
+                ? 'bg-warn'
+                : badgeState === 'error'
+                  ? 'bg-danger'
+                  : 'bg-ink-muted',
+          )}
+          aria-hidden="true"
+        />
         <span>{badgeLabel}</span>
       </span>
     </header>
@@ -588,7 +604,13 @@ export function App({
 
   if (activeView === 'settings') {
     return (
-      <Suspense fallback={<main className="settings-shell"><p className="muted-text">Loading settings...</p></main>}>
+      <Suspense
+        fallback={
+          <main className="mx-auto flex max-w-[560px] flex-col gap-4 overscroll-contain px-5 pb-6">
+            <p className="m-0 text-xs text-ink-muted">Loading settings...</p>
+          </main>
+        }
+      >
         <SettingsView
           allUpdates={allUpdates}
           checkingUpdates={checkingUpdates}
@@ -618,7 +640,13 @@ export function App({
 
   if (activeView === 'onboarding') {
     return (
-      <Suspense fallback={<main className="onboarding-shell"><p className="muted-text">Loading...</p></main>}>
+      <Suspense
+        fallback={
+          <main className="relative flex min-h-screen items-center justify-center overscroll-contain px-6 pt-14 pb-6">
+            <p className="m-0 text-xs text-ink-muted">Loading...</p>
+          </main>
+        }
+      >
         <OnboardingView
           cancelling={cancelling}
           onInstall={() => void runAction('install', () => bridge.start())}
@@ -667,113 +695,115 @@ export function App({
   const showStopConfirm = confirmingStop && isRunning && !isBusy;
 
   return (
-    <main className="popover-shell" ref={popoverRef}>
+    <main className="mx-auto flex max-w-[340px] flex-col gap-2.5 overscroll-contain p-3" ref={popoverRef}>
       <PopoverStatusHeader onRender={onHeaderRender} />
 
       {showUpdateBanner && allUpdates ? (
-        <div className="update-banner" role="status" aria-label="Updates available">
-          <div className="update-banner-copy">
-            <span className="update-banner-title">Updates available</span>
-            <span className="update-banner-text">{updateBannerItems.join(' · ')}</span>
-          </div>
-          <div className="update-banner-actions">
-            {allUpdates.any_cluster ? (
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                disabled={isBusy}
-                onClick={() => void handleApplyClusterUpdates()}
-              >
-                {busyAction === 'update' ? 'Updating...' : 'Update'}
-              </button>
-            ) : null}
-            {allUpdates.desktop.update_available ? (
-              supportsSelfUpdate ? (
-                <button
-                  type="button"
-                  className={allUpdates.any_cluster ? 'btn btn-sm' : 'btn btn-primary btn-sm'}
+        <Banner
+          tone="info"
+          size="sm"
+          role="status"
+          aria-label="Updates available"
+          title="Updates available"
+          dismissLabel="Dismiss update"
+          onDismiss={() => setUpdateDismissed(true)}
+          className="border-accent bg-[var(--ae-glass-card)] px-2.5 py-2"
+        >
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[11px] leading-[1.35] text-ink-muted">
+              {updateBannerItems.join(' · ')}
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {allUpdates.any_cluster ? (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  className="h-7 px-2.5"
                   disabled={isBusy}
-                  onClick={() => void handleUpdateDesktopApp()}
+                  onClick={() => void handleApplyClusterUpdates()}
                 >
-                  {busyAction === 'self_update'
-                    ? 'Updating...'
-                    : activeSelfUpdateError
-                      ? 'Retry Update'
-                      : 'Update & Relaunch'}
-                </button>
-              ) : desktopReleaseURL ? (
+                  {busyAction === 'update' ? 'Updating...' : 'Update'}
+                </Button>
+              ) : null}
+              {allUpdates.desktop.update_available ? (
+                supportsSelfUpdate ? (
+                  <Button
+                    variant={allUpdates.any_cluster ? 'secondary' : 'primary'}
+                    size="sm"
+                    className="h-7 px-2.5"
+                    disabled={isBusy}
+                    onClick={() => void handleUpdateDesktopApp()}
+                  >
+                    {busyAction === 'self_update'
+                      ? 'Updating...'
+                      : activeSelfUpdateError
+                        ? 'Retry Update'
+                        : 'Update & Relaunch'}
+                  </Button>
+                ) : desktopReleaseURL ? (
+                  <Button
+                    variant={allUpdates.any_cluster ? 'secondary' : 'primary'}
+                    size="sm"
+                    className="h-7 px-2.5"
+                    onClick={() =>
+                      void openLink('open release notes', () => bridge.openURL(desktopReleaseURL))
+                    }
+                  >
+                    Download App
+                  </Button>
+                ) : null
+              ) : null}
+            </div>
+          </div>
+        </Banner>
+      ) : null}
+
+      {activeSelfUpdateError ? (
+        <Banner
+          tone="danger"
+          size="sm"
+          dismissLabel="Dismiss update error"
+          onDismiss={handleDismissSelfUpdateError}
+          className="px-2.5 py-2"
+        >
+          <div className="flex flex-col gap-2">
+            <span className="break-words">{activeSelfUpdateError}</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="primary"
+                size="sm"
+                className="h-7 px-2.5"
+                disabled={isBusy}
+                onClick={() => void handleUpdateDesktopApp()}
+              >
+                {busyAction === 'self_update' ? 'Updating...' : 'Retry Update'}
+              </Button>
+              {desktopReleaseURL ? (
                 <button
                   type="button"
-                  className={allUpdates.any_cluster ? 'btn btn-sm' : 'btn btn-primary btn-sm'}
+                  className="cursor-pointer border-0 bg-transparent p-0 text-[11px] font-medium text-ink-muted underline underline-offset-2 transition-[color,opacity] duration-120 ease-out hover:not-disabled:text-ink focus-visible:rounded-[3px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
                   onClick={() =>
                     void openLink('open release notes', () => bridge.openURL(desktopReleaseURL))
                   }
                 >
-                  Download App
+                  Download manually
                 </button>
-              ) : null
-            ) : null}
-            <button
-              type="button"
-              className="error-dismiss-btn"
-              aria-label="Dismiss update"
-              onClick={() => setUpdateDismissed(true)}
-            >
-              ×
-            </button>
+              ) : null}
+            </div>
           </div>
-        </div>
-      ) : null}
-
-      {activeSelfUpdateError ? (
-        <div className="error-banner error-banner--actionable" role="alert">
-          <div className="error-banner-top">
-            <span className="error-banner-text">{activeSelfUpdateError}</span>
-            <button
-              type="button"
-              className="error-dismiss-btn"
-              aria-label="Dismiss update error"
-              onClick={handleDismissSelfUpdateError}
-            >
-              ×
-            </button>
-          </div>
-          <div className="error-banner-actions">
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              disabled={isBusy}
-              onClick={() => void handleUpdateDesktopApp()}
-            >
-              {busyAction === 'self_update' ? 'Updating...' : 'Retry Update'}
-            </button>
-            {desktopReleaseURL ? (
-              <button
-                type="button"
-                className="btn-link-subtle"
-                onClick={() =>
-                  void openLink('open release notes', () => bridge.openURL(desktopReleaseURL))
-                }
-              >
-                Download manually
-              </button>
-            ) : null}
-          </div>
-        </div>
+        </Banner>
       ) : null}
 
       {errorMessage ? (
-        <div className="error-banner" role="alert">
-          <span className="error-banner-text">{errorMessage}</span>
-          <button
-            type="button"
-            className="error-dismiss-btn"
-            aria-label="Dismiss error"
-            onClick={() => useDesktopStore.getState().setErrorMessage(null)}
-          >
-            ×
-          </button>
-        </div>
+        <Banner
+          tone="danger"
+          size="sm"
+          dismissLabel="Dismiss error"
+          onDismiss={() => useDesktopStore.getState().setErrorMessage(null)}
+          className="px-2.5 py-2"
+        >
+          <span className="break-words">{errorMessage}</span>
+        </Banner>
       ) : null}
 
       <ProgressBanner
@@ -782,130 +812,194 @@ export function App({
       />
 
       {statusLoaded ? (
-        <section className="popover-primary" aria-label="Primary actions">
+        <section className="flex flex-col gap-2" aria-label="Primary actions">
           {isFreshInstall ? (
-            <div className="setup-hero-card">
-              <ol className="setup-hero-steps" aria-label="Setup steps">
-                <li className="setup-hero-step" data-step-state="active">
-                  <span className="setup-step-badge" aria-hidden="true">
+            <Card
+              variant="glass"
+              size="sm"
+              className="gap-2.5 rounded-[10px] border-[0.5px] border-[rgb(var(--ae-accent-rgb)/0.34)] [background:linear-gradient(180deg,rgb(var(--ae-accent-rgb)/0.14)_0%,rgb(var(--ae-accent-rgb)/0.05)_100%),var(--ae-glass-card)] p-3"
+            >
+              <ol className="m-0 flex list-none items-center gap-2.5 p-0" aria-label="Setup steps">
+                <li
+                  className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-semibold text-ink"
+                  data-step-state="active"
+                >
+                  <span
+                    className="inline-flex size-[18px] shrink-0 items-center justify-center rounded-full bg-[rgb(var(--ae-accent-rgb)/0.22)] text-[10px] font-semibold text-accent tabular-nums"
+                    aria-hidden="true"
+                  >
                     1
                   </span>
-                  <span className="setup-step-label">Install Runtime</span>
+                  <span className="truncate">Install Runtime</span>
                 </li>
-                <li className="setup-hero-step" data-step-state="pending">
-                  <span className="setup-step-badge" aria-hidden="true">
+                <li
+                  className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-ink-muted"
+                  data-step-state="pending"
+                >
+                  <span
+                    className="inline-flex size-[18px] shrink-0 items-center justify-center rounded-full bg-[rgb(var(--ae-ink-muted-rgb)/0.16)] text-[10px] font-semibold text-ink-muted tabular-nums"
+                    aria-hidden="true"
+                  >
                     2
                   </span>
-                  <span className="setup-step-label">Finish Setup</span>
+                  <span className="truncate">Finish Setup</span>
                 </li>
               </ol>
-              <p className="setup-hero-copy">
+              <p className="m-0 text-xs leading-[1.45] text-ink-muted">
                 Downloads the local runtime once (~2–5 min)
               </p>
-              <button
-                type="button"
-                className="btn btn-primary btn-full"
+              <Button
+                variant="primary"
+                size="sm"
+                className="w-full font-semibold"
                 disabled={isBusy}
                 onClick={() => void runAction('install', () => bridge.start())}
               >
                 {busyAction === 'install' ? 'Setting Up...' : 'Set Up Aerial'}
-              </button>
-            </div>
+              </Button>
+            </Card>
           ) : isRunning ? (
             <>
               {setupComplete ? (
                 <>
                   <div
-                    className={hasDiscordLink ? 'bento-grid' : 'bento-grid bento-grid--single'}
+                    className={cn(
+                      'grid gap-2',
+                      hasDiscordLink ? 'grid-cols-2' : 'grid-cols-1',
+                    )}
                     role="toolbar"
                     aria-label="Quick actions"
                   >
                     <button
                       type="button"
-                      className="bento-tile bento-tile--accent"
+                      className="flex min-w-0 cursor-pointer flex-col gap-2.5 rounded-[10px] border-[0.5px] border-[rgb(var(--ae-accent-rgb)/0.34)] [background:linear-gradient(180deg,rgb(var(--ae-accent-rgb)/0.14)_0%,rgb(var(--ae-accent-rgb)/0.05)_100%),var(--ae-glass-card)] p-2.5 text-left text-ink shadow-[var(--ae-glass-highlight)] transition-[background-color,border-color,transform,opacity] duration-130 ease-out hover:not-disabled:border-accent hover:not-disabled:[background:linear-gradient(180deg,rgb(var(--ae-accent-rgb)/0.2)_0%,rgb(var(--ae-accent-rgb)/0.08)_100%),rgb(var(--ae-surface-elevated-rgb)/0.72)] motion-safe:active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
                       disabled={isBusy}
                       onClick={() => void openLink('open console', () => bridge.openConsole(), true)}
                     >
-                      <div className="bento-tile-top">
-                        <span className="icon-badge icon-badge--accent" aria-hidden="true">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span
+                          className="inline-flex size-6 shrink-0 items-center justify-center rounded-[7px] bg-[rgb(var(--ae-accent-rgb)/0.18)] text-accent"
+                          aria-hidden="true"
+                        >
                           {CONSOLE_GRID_ICON}
                         </span>
-                        <span className="bento-tile-arrow" aria-hidden="true">
+                        <span
+                          className="inline-flex shrink-0 items-center justify-center text-ink-muted"
+                          aria-hidden="true"
+                        >
                           {EXTERNAL_ARROW_ICON}
                         </span>
                       </div>
-                      <div className="bento-tile-copy">
-                        <span className="bento-tile-title">Console</span>
-                        <span className="bento-tile-sub">Open dashboard</span>
+                      <div className="flex min-w-0 flex-col gap-px">
+                        <span className="truncate text-[13px] font-semibold text-ink">Console</span>
+                        <span className="truncate text-[11px] font-normal text-ink-muted">
+                          Open dashboard
+                        </span>
                       </div>
                     </button>
                     {hasDiscordLink ? (
                       <button
                         type="button"
-                        className="bento-tile"
+                        className="flex min-w-0 cursor-pointer flex-col gap-2.5 rounded-[10px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-2.5 text-left text-ink shadow-[var(--ae-glass-highlight)] transition-[background-color,border-color,transform,opacity] duration-130 ease-out hover:not-disabled:border-accent hover:not-disabled:bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)] motion-safe:active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
                         disabled={isBusy}
                         onClick={() =>
                           void openLink('open Discord', () => bridge.openDiscord(), true)
                         }
                       >
-                        <div className="bento-tile-top">
-                          <span className="icon-badge icon-badge--info" aria-hidden="true">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span
+                            className="inline-flex size-6 shrink-0 items-center justify-center rounded-[7px] bg-[rgb(var(--ae-info-rgb)/0.18)] text-info"
+                            aria-hidden="true"
+                          >
                             {DISCORD_CHAT_ICON}
                           </span>
-                          <span className="bento-tile-arrow" aria-hidden="true">
+                          <span
+                            className="inline-flex shrink-0 items-center justify-center text-ink-muted"
+                            aria-hidden="true"
+                          >
                             {EXTERNAL_ARROW_ICON}
                           </span>
                         </div>
-                        <div className="bento-tile-copy">
-                          <span className="bento-tile-title">Discord</span>
-                          <span className="bento-tile-sub">{discordSubtitle}</span>
+                        <div className="flex min-w-0 flex-col gap-px">
+                          <span className="truncate text-[13px] font-semibold text-ink">
+                            Discord
+                          </span>
+                          <span className="truncate text-[11px] font-normal text-ink-muted">
+                            {discordSubtitle}
+                          </span>
                         </div>
                       </button>
                     ) : null}
                   </div>
-                  <div className="tray-group">
+                  <Card
+                    variant="glass"
+                    size="sm"
+                    className="gap-0 overflow-hidden rounded-[10px] border-[0.5px] p-0"
+                  >
                     <button
                       type="button"
-                      className="tray-row"
+                      className="flex w-full min-w-0 cursor-pointer items-center justify-between gap-2.5 border-0 bg-transparent px-2.5 py-2 text-left text-[13px] font-medium text-ink transition-[background-color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)] motion-safe:active:not-disabled:scale-[0.99] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
                       disabled={isBusy}
                       onClick={() =>
                         void openLink('manage connections', () => bridge.openConnections(), true)
                       }
                     >
-                      <span className="tray-row-lead">
-                        <span className="icon-badge icon-badge--ok" aria-hidden="true">
+                      <span className="inline-flex min-w-0 items-center gap-2">
+                        <span
+                          className="inline-flex size-6 shrink-0 items-center justify-center rounded-[7px] bg-[rgb(var(--ae-ok-rgb)/0.18)] text-ok"
+                          aria-hidden="true"
+                        >
                           {PLUG_ICON}
                         </span>
-                        <span className="tray-row-title">Connections</span>
+                        <span className="truncate text-[13px] font-medium text-ink">
+                          Connections
+                        </span>
                       </span>
-                      <span className="tray-row-tail" aria-hidden="true">
+                      <span className="shrink-0 text-xs font-medium text-ink-muted" aria-hidden="true">
                         Manage ›
                       </span>
                     </button>
-                  </div>
+                  </Card>
                 </>
               ) : (
-                <div className="setup-hero-card">
-                  <ol className="setup-hero-steps" aria-label="Setup steps">
-                    <li className="setup-hero-step" data-step-state="done">
-                      <span className="setup-step-badge" aria-hidden="true">
+                <Card
+                  variant="glass"
+                  size="sm"
+                  className="gap-2.5 rounded-[10px] border-[0.5px] border-[rgb(var(--ae-accent-rgb)/0.34)] [background:linear-gradient(180deg,rgb(var(--ae-accent-rgb)/0.14)_0%,rgb(var(--ae-accent-rgb)/0.05)_100%),var(--ae-glass-card)] p-3"
+                >
+                  <ol className="m-0 flex list-none items-center gap-2.5 p-0" aria-label="Setup steps">
+                    <li
+                      className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-ok"
+                      data-step-state="done"
+                    >
+                      <span
+                        className="inline-flex size-[18px] shrink-0 items-center justify-center rounded-full bg-[rgb(var(--ae-ok-rgb)/0.2)] text-[10px] font-semibold text-ok tabular-nums"
+                        aria-hidden="true"
+                      >
                         {CHECK_ICON}
                       </span>
-                      <span className="setup-step-label">Install Runtime</span>
+                      <span className="truncate">Install Runtime</span>
                     </li>
-                    <li className="setup-hero-step" data-step-state="active">
-                      <span className="setup-step-badge" aria-hidden="true">
+                    <li
+                      className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-semibold text-ink"
+                      data-step-state="active"
+                    >
+                      <span
+                        className="inline-flex size-[18px] shrink-0 items-center justify-center rounded-full bg-[rgb(var(--ae-accent-rgb)/0.22)] text-[10px] font-semibold text-accent tabular-nums"
+                        aria-hidden="true"
+                      >
                         2
                       </span>
-                      <span className="setup-step-label">Finish Setup</span>
+                      <span className="truncate">Finish Setup</span>
                     </li>
                   </ol>
-                  <p className="setup-hero-copy">
+                  <p className="m-0 text-xs leading-[1.45] text-ink-muted">
                     Connect Discord, AI keys &amp; persona in your browser
                   </p>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-full"
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    className="w-full font-semibold"
                     disabled={isBusy}
                     onClick={() =>
                       void openLink('open setup', () => bridge.openSetupWizard(), true)
@@ -913,95 +1007,116 @@ export function App({
                   >
                     <span>Open Setup Wizard</span>
                     {EXTERNAL_ARROW_ICON}
-                  </button>
-                </div>
+                  </Button>
+                </Card>
               )}
-              <div className="runtime-seg-bar" role="toolbar" aria-label="Service controls">
+              <div
+                className="grid grid-cols-2 gap-[3px] rounded-lg border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-segmented-track)] p-[3px]"
+                role="toolbar"
+                aria-label="Service controls"
+              >
                 {showStopConfirm ? (
                   <>
-                    <button
+                    <Button
                       key="confirm-stop"
-                      type="button"
-                      className="runtime-seg-btn runtime-seg-btn--danger-solid"
+                      variant="danger"
+                      size="sm"
+                      className="h-auto rounded-md border-0 px-2.5 py-1.5 text-xs font-semibold transition-[background-color,color,transform,opacity] duration-120 ease-out motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
                       onClick={() => void runAction('stop', () => bridge.stop())}
                     >
                       Confirm Stop
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       key="cancel-stop"
-                      type="button"
-                      className="runtime-seg-btn"
+                      variant="ghost"
+                      size="sm"
                       autoFocus
+                      className="h-auto rounded-md border-0 px-2.5 py-1.5 text-xs font-medium text-ink transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[var(--ae-segmented-active-bg)] hover:not-disabled:shadow-[var(--ae-segmented-active-shadow)] motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
                       onClick={() => setConfirmingStop(false)}
                     >
                       Cancel
-                    </button>
+                    </Button>
                   </>
                 ) : (
                   <>
-                    <button
+                    <Button
                       key="restart"
-                      type="button"
-                      className="runtime-seg-btn"
+                      variant="ghost"
+                      size="sm"
+                      className="h-auto rounded-md border-0 px-2.5 py-1.5 text-xs font-medium text-ink transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[var(--ae-segmented-active-bg)] hover:not-disabled:shadow-[var(--ae-segmented-active-shadow)] motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
                       disabled={isBusy}
                       onClick={() => void runAction('restart', () => bridge.restart())}
                     >
                       {busyAction === 'restart' ? 'Restarting...' : 'Restart'}
-                    </button>
-                    <button
+                    </Button>
+                    <Button
                       key="stop"
-                      type="button"
-                      className="runtime-seg-btn runtime-seg-btn--danger"
+                      variant="ghost"
+                      size="sm"
+                      className="h-auto rounded-md border-0 px-2.5 py-1.5 text-xs font-medium text-danger transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[rgb(var(--ae-danger-rgb)/0.16)] hover:not-disabled:text-danger motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
                       disabled={isBusy}
                       onClick={() => setConfirmingStop(true)}
                     >
                       {busyAction === 'stop' ? 'Stopping...' : 'Stop'}
-                    </button>
+                    </Button>
                   </>
                 )}
               </div>
             </>
           ) : (
-            <button
-              type="button"
-              className="btn btn-primary btn-full"
+            <Button
+              variant="primary"
+              size="sm"
+              className="w-full font-semibold"
               disabled={isBusy || status.state === 'starting'}
               onClick={() => void runAction('start', () => bridge.start())}
             >
               {busyAction === 'start' || status.state === 'starting' ? 'Starting...' : 'Start Aerial'}
-            </button>
+            </Button>
           )}
         </section>
       ) : null}
 
-      <nav className="popover-menu" aria-label="Application menu">
+      <nav
+        className="flex flex-col gap-0.5 border-t-[0.5px] border-[var(--ae-glass-hairline)] pt-2"
+        aria-label="Application menu"
+      >
         <button
           type="button"
-          className="popover-menu-item"
+          className="group flex w-full cursor-pointer items-center justify-between rounded-md border-0 bg-transparent px-2 py-1.5 text-left text-[13px] font-medium text-ink transition-[background-color,color,transform] duration-120 ease-out hover:not-disabled:bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)] motion-safe:active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
           onClick={() => void openLink('open settings', () => bridge.showSettings(), true)}
         >
-          <span className="popover-menu-item-lead">
-            <span className="popover-menu-icon" aria-hidden="true">
+          <span className="inline-flex min-w-0 items-center gap-2">
+            <span
+              className="inline-flex shrink-0 items-center justify-center text-ink-muted"
+              aria-hidden="true"
+            >
               {SETTINGS_GEAR_ICON}
             </span>
             <span>Settings</span>
           </span>
-          <span className="menu-shortcut tabular-nums" aria-hidden="true">
+          <span className="text-[11px] text-ink-muted tabular-nums" aria-hidden="true">
             ⌘,
           </span>
         </button>
         <button
           type="button"
-          className="popover-menu-item popover-menu-item--danger"
+          className="group flex w-full cursor-pointer items-center justify-between rounded-md border-0 bg-transparent px-2 py-1.5 text-left text-[13px] font-medium text-ink transition-[background-color,color,transform] duration-120 ease-out hover:not-disabled:bg-[rgb(var(--ae-danger-rgb)/0.14)] hover:not-disabled:text-danger motion-safe:active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none"
           onClick={() => void openLink('quit Aerial', () => bridge.quit())}
         >
-          <span className="popover-menu-item-lead">
-            <span className="popover-menu-icon" aria-hidden="true">
+          <span className="inline-flex min-w-0 items-center gap-2">
+            <span
+              className="inline-flex shrink-0 items-center justify-center text-ink-muted group-hover:text-danger"
+              aria-hidden="true"
+            >
               {POWER_ICON}
             </span>
             <span>Quit Aerial</span>
           </span>
-          <span className="menu-shortcut tabular-nums" aria-hidden="true">
+          <span
+            className="text-[11px] text-ink-muted tabular-nums group-hover:text-danger"
+            aria-hidden="true"
+          >
             ⌘Q
           </span>
         </button>
