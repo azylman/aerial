@@ -1,0 +1,42 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { Tabs } from './Tabs';
+
+afterEach(cleanup);
+
+describe('Tabs', () => {
+  it('merges string and state-callback className across all slot wrappers', () => {
+    render(
+      <Tabs.Root defaultValue="overview" className="custom-root">
+        <Tabs.List className="custom-list" aria-label="Views">
+          <Tabs.Tab
+            value="overview"
+            className={(state) => (state.active ? 'tab-active' : 'tab-idle')}
+          >
+            Overview
+          </Tabs.Tab>
+          <Tabs.Tab value="logs">Logs</Tabs.Tab>
+          <Tabs.Indicator className="custom-indicator" />
+        </Tabs.List>
+        <Tabs.Panel value="overview" keepMounted className="custom-panel">
+          Overview content
+        </Tabs.Panel>
+        <Tabs.Panel value="logs" keepMounted>
+          Logs content
+        </Tabs.Panel>
+      </Tabs.Root>,
+    );
+
+    const overviewTab = screen.getByRole('tab', { name: 'Overview' });
+    const logsTab = screen.getByRole('tab', { name: 'Logs' });
+
+    expect(overviewTab.className).toContain('tab-active');
+    expect(document.querySelector('.custom-root')).not.toBeNull();
+    expect(document.querySelector('.custom-list')).not.toBeNull();
+    expect(document.querySelector('.custom-indicator')).not.toBeNull();
+    expect(document.querySelector('.custom-panel')).not.toBeNull();
+
+    fireEvent.click(logsTab);
+    expect(overviewTab.className).toContain('tab-idle');
+  });
+});

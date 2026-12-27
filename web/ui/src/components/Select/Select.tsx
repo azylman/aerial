@@ -1,0 +1,154 @@
+import { createContext, useContext } from 'react';
+import { Select as BaseSelect } from '@base-ui/react/select';
+import { cn } from '../../lib/cn';
+
+export type SelectSize = 'sm' | 'md';
+
+const SelectSizeContext = createContext<SelectSize>('md');
+
+export interface SelectRootProps<
+  Value = unknown,
+  Multiple extends boolean | undefined = false,
+> extends BaseSelect.Root.Props<Value, Multiple> {
+  size?: SelectSize;
+}
+export interface SelectTriggerProps extends BaseSelect.Trigger.Props {
+  size?: SelectSize;
+}
+export type SelectValueProps = BaseSelect.Value.Props;
+export type SelectPortalProps = BaseSelect.Portal.Props;
+export type SelectPositionerProps = BaseSelect.Positioner.Props;
+export type SelectPopupProps = BaseSelect.Popup.Props;
+export interface SelectItemProps extends BaseSelect.Item.Props {
+  size?: SelectSize;
+}
+
+const TRIGGER_BASE_CLASSES =
+  'inline-flex w-full min-w-[8rem] cursor-pointer items-center justify-between gap-2 rounded-lg border border-border bg-surface text-ink select-none transition-[background-color,border-color,color,opacity] duration-150 ease-out hover:border-accent/50 hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[open]:border-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+
+const TRIGGER_SIZE_CLASSES: Record<SelectSize, string> = {
+  sm: 'h-8 px-2.5 text-xs',
+  md: 'h-9 px-3 text-sm',
+};
+
+const POPUP_CLASSES =
+  'max-h-[var(--available-height)] min-w-[var(--anchor-width)] overflow-y-auto rounded-xl border border-border bg-surface-elevated p-1 text-ink shadow-[var(--ae-glass-shadow)] outline-none overscroll-contain transition-[opacity,scale] duration-150 ease-out data-[open]:scale-100 data-[open]:opacity-100 data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[closed]:pointer-events-none data-[closed]:scale-95 data-[closed]:opacity-0 motion-reduce:transition-none';
+
+const ITEM_BASE_CLASSES =
+  'relative flex cursor-pointer items-center justify-between gap-2 rounded-lg text-ink select-none outline-none transition-colors duration-100 data-[highlighted]:bg-accent/15 data-[highlighted]:text-ink data-[selected]:font-medium data-[selected]:text-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+
+const ITEM_SIZE_CLASSES: Record<SelectSize, string> = {
+  sm: 'px-2.5 py-1.5 text-xs',
+  md: 'px-3 py-2 text-sm',
+};
+
+const CHEVRON_ICON = (
+  <svg aria-hidden="true" className="size-4 shrink-0 text-ink-muted" viewBox="0 0 24 24" fill="none">
+    <path
+      d="m6 9 6 6 6-6"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+const CHECK_ICON = (
+  <svg aria-hidden="true" className="size-3.5 shrink-0 text-accent" viewBox="0 0 24 24" fill="none">
+    <path
+      d="m5 12 4.5 4.5L19 7"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+function mergeClassName<S>(
+  base: string,
+  className: string | ((state: S) => string | undefined) | undefined,
+): string | ((state: S) => string) {
+  return typeof className === 'function' ? (state) => cn(base, className(state)) : cn(base, className);
+}
+
+function SelectRoot<Value = unknown, Multiple extends boolean | undefined = false>({
+  size = 'md',
+  ...props
+}: SelectRootProps<Value, Multiple>) {
+  return (
+    <SelectSizeContext.Provider value={size}>
+      <BaseSelect.Root {...props} />
+    </SelectSizeContext.Provider>
+  );
+}
+
+function SelectTrigger({ size, className, children, ...props }: SelectTriggerProps) {
+  const inheritedSize = useContext(SelectSizeContext);
+  const resolvedSize = size ?? inheritedSize;
+  const baseClasses = cn(TRIGGER_BASE_CLASSES, TRIGGER_SIZE_CLASSES[resolvedSize]);
+  return (
+    <BaseSelect.Trigger
+      data-size={resolvedSize}
+      className={mergeClassName(baseClasses, className)}
+      {...props}
+    >
+      <span className="min-w-0 truncate">{children}</span>
+      <BaseSelect.Icon>{CHEVRON_ICON}</BaseSelect.Icon>
+    </BaseSelect.Trigger>
+  );
+}
+
+function SelectValue({ className, ...props }: SelectValueProps) {
+  return (
+    <BaseSelect.Value
+      className={mergeClassName('data-[placeholder]:text-ink-muted', className)}
+      {...props}
+    />
+  );
+}
+
+function SelectPortal(props: SelectPortalProps) {
+  return <BaseSelect.Portal {...props} />;
+}
+
+function SelectPositioner({ sideOffset = 6, className, ...props }: SelectPositionerProps) {
+  return (
+    <BaseSelect.Positioner
+      sideOffset={sideOffset}
+      className={mergeClassName('z-50 outline-none', className)}
+      {...props}
+    />
+  );
+}
+
+function SelectPopup({ className, ...props }: SelectPopupProps) {
+  return <BaseSelect.Popup className={mergeClassName(POPUP_CLASSES, className)} {...props} />;
+}
+
+function SelectItem({ size, className, children, ...props }: SelectItemProps) {
+  const inheritedSize = useContext(SelectSizeContext);
+  const resolvedSize = size ?? inheritedSize;
+  const baseClasses = cn(ITEM_BASE_CLASSES, ITEM_SIZE_CLASSES[resolvedSize]);
+  return (
+    <BaseSelect.Item
+      data-size={resolvedSize}
+      className={mergeClassName(baseClasses, className)}
+      {...props}
+    >
+      <BaseSelect.ItemText className="min-w-0 truncate">{children}</BaseSelect.ItemText>
+      <BaseSelect.ItemIndicator>{CHECK_ICON}</BaseSelect.ItemIndicator>
+    </BaseSelect.Item>
+  );
+}
+
+export const Select = {
+  Root: SelectRoot,
+  Trigger: SelectTrigger,
+  Value: SelectValue,
+  Portal: SelectPortal,
+  Positioner: SelectPositioner,
+  Popup: SelectPopup,
+  Item: SelectItem,
+};
