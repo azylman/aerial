@@ -60,6 +60,7 @@ go_test(
         "clilogin_test.go",
         "corepin_test.go",
         "corepin_update_test.go",
+        "coven_bootstrap_test.go",
         "direct_commit_test.go",
         "discord_test.go",
         "engines_test.go",

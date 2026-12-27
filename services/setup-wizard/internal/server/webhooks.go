@@ -675,6 +675,15 @@ func (*Server) patchBootstrapServiceConfigs(prParams configPRParams, systemChann
 			files[synapseConfigPath] = mergedSynapse
 		}
 	}
+	if prefetched.covenExists {
+		mergedCoven, covenChanged, mergeErr := mergeCovenBootstrapYAML(prefetched.existingCoven, prParams.Owner, prParams.Repo)
+		if mergeErr != nil {
+			return mergeErr
+		}
+		if covenChanged {
+			files[covenConfigPath] = mergedCoven
+		}
+	}
 	return nil
 }
 
@@ -749,6 +758,21 @@ func mergeSynapseBootstrapYAML(existingYAML, owner string, appID, installationID
 		changed := setGitHubAppYAMLFields(doc, owner, appID, installationID)
 		if chID := strings.TrimSpace(systemChannelID); chID != "" && doc["system_channel_id"] != chID {
 			doc["system_channel_id"] = chID
+			changed = true
+		}
+		return changed
+	})
+}
+
+func mergeCovenBootstrapYAML(existingYAML, owner, repo string) (string, bool, error) {
+	return mergeBootstrapYAMLDoc(existingYAML, "coven.yaml", func(doc map[string]any) bool {
+		changed := false
+		if o := strings.TrimSpace(owner); o != "" && doc["config_repo_owner"] != o {
+			doc["config_repo_owner"] = o
+			changed = true
+		}
+		if r := strings.TrimSpace(repo); r != "" && doc["config_repo_name"] != r {
+			doc["config_repo_name"] = r
 			changed = true
 		}
 		return changed
