@@ -7,6 +7,7 @@ go_library(
     importpath = "github.com/azylman/aerial/services/coven/internal/config",
     visibility = ["//services/coven:__subpackages__"],
     deps = [
+        "//pkg/configrepo",
         "//pkg/httpkit",
         "//pkg/k8sauth",
         "//pkg/ollama",

@@ -10,6 +10,7 @@ import (
 	"github.com/samber/oops"
 	"gopkg.in/yaml.v3"
 
+	"github.com/azylman/aerial/pkg/configrepo"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/ollama"
@@ -346,8 +347,17 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 
 	prRegisterURL := strings.TrimSpace(ycfg.PRRegisterURL)
 	customSkillsDir := strings.TrimSpace(ycfg.CustomSkillsDir)
-	configRepoOwner := strings.TrimSpace(ycfg.ConfigRepoOwner)
-	configRepoName := strings.TrimSpace(ycfg.ConfigRepoName)
+	repo, err := configrepo.Load(configrepo.RootConfigPathFromServicePath(cleanPath), os.ReadFile, configrepo.LegacyValues{
+		Owner:                   ycfg.ConfigRepoOwner,
+		Name:                    ycfg.ConfigRepoName,
+		GitHubAppID:             ycfg.GitHubAppID,
+		GitHubAppInstallationID: ycfg.GitHubAppInstallationID,
+	}, getenv)
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "config: resolve config repo")
+	}
+	configRepoOwner := strings.TrimSpace(repo.Owner)
+	configRepoName := strings.TrimSpace(repo.Name)
 
 	if err = validateSkillSynthesisConfig(role, prRegisterURL, customSkillsDir, cleanPath); err != nil {
 		return nil, err
@@ -380,8 +390,8 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 	}
 
 	gitHubPAT := strutil.FirstNonEmpty(getenv("GITHUB_PAT"), ycfg.GitHubPAT)
-	gitHubAppID := strutil.FirstNonEmpty(ycfg.GitHubAppID, getenv("GITHUB_APP_ID"))
-	gitHubAppInstallationID := strutil.FirstNonEmpty(ycfg.GitHubAppInstallationID, getenv("GITHUB_APP_INSTALLATION_ID"))
+	gitHubAppID := repo.GitHubAppID
+	gitHubAppInstallationID := repo.GitHubAppInstallationID
 	gitHubAppPrivateKey := strings.TrimSpace(getenv("GITHUB_APP_PRIVATE_KEY"))
 	gitHubCredential := strings.ToLower(strings.TrimSpace(ycfg.GitHubCredential))
 	if gitHubCredential == "" {

@@ -23,6 +23,7 @@ import (
 	"github.com/samber/oops"
 	"gopkg.in/yaml.v3"
 
+	"github.com/azylman/aerial/pkg/configrepo"
 	"github.com/azylman/aerial/pkg/githubauth"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
@@ -620,7 +621,7 @@ func (r *reloadableGitHubTokenSource) refresh() (githubauth.TokenSource, githuba
 		return r.appSrc, r.patSrc, r.credential
 	}
 	var ycfg covenGitHubYAML
-	if err := yaml.Unmarshal(data, &ycfg); err != nil {
+	if err = yaml.Unmarshal(data, &ycfg); err != nil {
 		r.logger.Error("[coven] github config reload parse failed; keeping last good config", "path", r.configPath, "error", err)
 		return r.appSrc, r.patSrc, r.credential
 	}
@@ -640,8 +641,16 @@ func (r *reloadableGitHubTokenSource) refresh() (githubauth.TokenSource, githuba
 	r.credential = nextCred
 	setGitHubCredentialConfigured(nextCred)
 
-	nextAppID := strutil.FirstNonEmpty(ycfg.GitHubAppID, r.getenv("GITHUB_APP_ID"))
-	nextInstID := strutil.FirstNonEmpty(ycfg.GitHubAppInstallationID, r.getenv("GITHUB_APP_INSTALLATION_ID"))
+	repo, err := configrepo.Load(configrepo.RootConfigPathFromServicePath(r.configPath), r.readFile, configrepo.LegacyValues{
+		GitHubAppID:             ycfg.GitHubAppID,
+		GitHubAppInstallationID: ycfg.GitHubAppInstallationID,
+	}, r.getenv)
+	if err != nil {
+		r.logger.Error("[coven] github config reload of root config.yaml failed; keeping last good App IDs", "path", r.configPath, "error", err)
+		return r.appSrc, r.patSrc, r.credential
+	}
+	nextAppID := repo.GitHubAppID
+	nextInstID := repo.GitHubAppInstallationID
 	if nextAppID != r.appID || nextInstID != r.installationID {
 		r.appID = nextAppID
 		r.installationID = nextInstID
