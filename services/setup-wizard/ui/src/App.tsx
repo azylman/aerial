@@ -1,3 +1,4 @@
+import { Button, Card } from '@aerial/ui';
 import { type ComponentType, lazy, startTransition, Suspense, useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { StatusBanner } from './components/StatusBanner';
@@ -177,9 +178,9 @@ export function App() {
   }, []);
 
   return (
-    <div className="wizard-shell">
+    <div className="flex min-h-dvh flex-col px-[max(16px,env(safe-area-inset-right))] pt-[max(12px,env(safe-area-inset-top))] pb-[max(24px,env(safe-area-inset-bottom))] pl-[max(16px,env(safe-area-inset-left))]">
       <TopChrome />
-      <main className="wizard-main">
+      <main className="mx-auto flex w-full max-w-[680px] min-w-0 flex-1 flex-col items-center justify-center gap-4 [&>*]:w-full">
         {banner ? (
           <StatusBanner
             variant={banner.variant}
@@ -189,23 +190,28 @@ export function App() {
         ) : null}
 
         {view.kind === 'loading' ? (
-          <div className="loading-state" role="status">
+          <div className="flex items-center justify-center px-4 py-12 text-[0.9375rem] text-ink-muted" role="status">
             Loading setup status…
           </div>
         ) : view.kind === 'error' ? (
-          <section className="screen-card">
-            <h1 className="wizard-heading">Connection Error</h1>
+          <Card
+            variant="glass"
+            className="w-full gap-[1.125rem] rounded-[20px] px-[18px] pt-6 pb-5 sm:rounded-[26px] sm:px-9 sm:pt-[38px] sm:pb-[30px]"
+          >
+            <h1 className="m-0 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]">
+              Connection Error
+            </h1>
             <StatusBanner variant="error" message={view.message} />
-            <div className="btn-row">
-              <button
-                type="button"
-                className="btn-primary"
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Button
+                variant="primary"
+                className="rounded-full"
                 onClick={() => void hydrate({ respectQueryStep: true })}
               >
                 Retry
-              </button>
+              </Button>
             </div>
-          </section>
+          </Card>
         ) : (
           <Suspense fallback={null}>
             <div

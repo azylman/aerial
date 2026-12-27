@@ -1,3 +1,4 @@
+import { Badge, Button, Card, Field } from '@aerial/ui';
 import {
   useCallback,
   useEffect,
@@ -11,7 +12,6 @@ import { useShallow } from 'zustand/react/shallow';
 import type { DiscordBotIdentity, DiscordChannelInfo } from '../api/schemas';
 import { StatusBanner } from '../components/StatusBanner';
 import { useWizardStore, type BannerState } from '../store/wizardStore';
-import './core-steps.css';
 
 const DISCORD_SNOWFLAKE_RE = /^\d{17,20}$/;
 const DISCORD_BOT_TOKEN_RE = /^[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{20,}$/;
@@ -65,6 +65,7 @@ const STRIP_CHECK_ICON = (
     strokeLinecap="round"
     strokeLinejoin="round"
     aria-hidden="true"
+    className="shrink-0"
   >
     <path d="M20 6L9 17l-5-5" />
   </svg>
@@ -103,6 +104,29 @@ const CHECKLIST_PENDING_ICON = (
     <circle cx="12" cy="12" r="9" />
   </svg>
 );
+
+const CARD_SHELL_CLASS =
+  'w-full gap-[1.125rem] rounded-[20px] px-[18px] pt-6 pb-5 sm:rounded-[26px] sm:px-9 sm:pt-[38px] sm:pb-[30px]';
+const HERO_TITLE_CLASS =
+  "m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
+const STEP_SECTION_CLASS =
+  'flex flex-col gap-2.5 border-t-[0.5px] border-[var(--ae-hairline)] py-4 first:border-t-0 first:pt-0';
+const STEP_DONE_ROW_CLASS =
+  'flex items-center justify-between gap-2.5 rounded-xl border-0 border-l-[3.5px] border-l-ok bg-ok/10 px-3.5 py-2.5';
+const STEP_DONE_BADGE_CLASS =
+  'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok/45 bg-ok/16 text-[0.85rem] font-bold text-ok tabular-nums';
+const STEP_NUM_CLASS =
+  'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent/40 bg-accent/16 text-[0.78rem] font-bold text-accent tabular-nums';
+const STEP_INPUT_CLASS =
+  'h-auto flex-1 min-w-0 rounded-[10px] border-[var(--ae-hairline)] bg-surface-elevated px-[13px] py-[11px] text-[0.93rem] text-ink';
+const NATIVE_SELECT_CLASS =
+  'h-10 flex-1 min-w-0 rounded-[10px] border border-[var(--ae-hairline)] bg-surface-elevated px-3 text-[0.93rem] text-ink transition-[border-color] duration-150 ease-out hover:border-accent/50 focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/45 disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none';
+const LINK_BTN_SM_OK =
+  'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-ok/45 bg-ok/15 px-3.5 text-xs font-semibold text-ok! no-underline! transition-[background-color] duration-150 ease-out hover:bg-ok/25 hover:no-underline! focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
+const INVITE_CALLOUT_CLASS =
+  'mt-2 flex flex-col gap-2.5 rounded-xl border-[0.5px] border-warn/35 bg-[var(--ae-inset-fill)] px-3.5 py-3 shadow-[var(--ae-card-highlight)]';
+const READINESS_ITEM_CLASS =
+  'flex min-w-0 flex-wrap items-center gap-2 px-3.5 py-2.5 text-[0.84rem] leading-[1.35] text-ink';
 
 export default function DiscordStep() {
   const {
@@ -492,19 +516,32 @@ export default function DiscordStep() {
   }
 
   const tokenForm = (
-    <form className={isConfigured ? 'manual-paste-body' : undefined} onSubmit={(e) => void handleVerify(e)}>
-      <div className="field">
-        <div className="field-label-row">
-          <label htmlFor="discord-token-input">Discord Bot Token</label>
-          <div className="label-badges">
-            <span className="hint-chip">Saved securely</span>
-            {isConfigured ? <span className="badge badge-ok">Configured</span> : null}
+    <form
+      className={isConfigured ? 'mt-3 flex flex-col gap-3' : undefined}
+      onSubmit={(e) => void handleVerify(e)}
+    >
+      <Field.Root className="gap-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Field.Label
+            htmlFor="discord-token-input"
+            className="text-[0.85rem] font-semibold text-ink"
+          >
+            Discord Bot Token
+          </Field.Label>
+          <div className="flex items-center gap-1.5">
+            <span className="text-[0.74rem] text-[var(--ae-subtle-ink)]">Saved securely</span>
+            {isConfigured ? (
+              <Badge tone="ok" size="sm">
+                Configured
+              </Badge>
+            ) : null}
           </div>
         </div>
-        <div className="input-action-row">
-          <input
+        <div className="flex items-stretch gap-2">
+          <Field.Control
             id="discord-token-input"
             type="password"
+            className={STEP_INPUT_CLASS}
             value={tokenInput}
             onChange={(e) => {
               lastAttemptedTokenRef.current = '';
@@ -514,39 +551,49 @@ export default function DiscordStep() {
             placeholder={isConfigured ? 'Paste a new Discord bot token' : 'Paste your Discord bot token'}
             autoComplete="off"
           />
-          <button type="submit" className="btn btn-secondary" disabled={verifying}>
+          <Button
+            type="submit"
+            variant="secondary"
+            className="h-auto rounded-full px-5"
+            disabled={verifying}
+          >
             {verifying ? 'Verifying…' : 'Verify'}
-          </button>
+          </Button>
         </div>
-      </div>
+      </Field.Root>
     </form>
   );
 
   const manualChannelInput = (
     <>
-      <div className="field-label-row">
-        <label htmlFor="discord-channel-id">Default Discord Channel ID</label>
-        <span className="hint-chip">Required</span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label htmlFor="discord-channel-id" className="text-[0.85rem] font-semibold text-ink">
+          Default Discord Channel ID
+        </label>
+        <span className="text-[0.74rem] text-[var(--ae-subtle-ink)]">Required</span>
       </div>
-      <div className="input-action-row">
-        <input
-          id="discord-channel-id"
-          type="text"
-          inputMode="numeric"
-          required
-          value={discordChannelId}
-          onChange={(e) => setDiscordChannelId(e.target.value)}
-          placeholder="123456789012345678"
-          autoComplete="off"
-        />
-        <button
-          type="button"
-          className="btn btn-secondary"
+      <div className="flex items-stretch gap-2">
+        <Field.Root className="flex-1 min-w-0 gap-0">
+          <Field.Control
+            id="discord-channel-id"
+            type="text"
+            inputMode="numeric"
+            required
+            className={STEP_INPUT_CLASS}
+            value={discordChannelId}
+            onChange={(e) => setDiscordChannelId(e.target.value)}
+            placeholder="123456789012345678"
+            autoComplete="off"
+          />
+        </Field.Root>
+        <Button
+          variant="secondary"
+          className="h-auto rounded-full px-5"
           disabled={!hasValidChannelId || savingChannel}
           onClick={() => void persistChannel(trimmedChannelId, isFirstBoot)}
         >
           {savingChannel ? 'Saving…' : 'Save'}
-        </button>
+        </Button>
       </div>
     </>
   );
@@ -573,51 +620,69 @@ export default function DiscordStep() {
       : 'Paste your Discord bot token so your assistant can join your server and reply to messages.';
 
   const readinessChecklist = (
-    <ul className="discord-readiness-list" aria-label="Discord setup readiness">
-      <li className="discord-readiness-item" data-state="done">
-        <span className="discord-readiness-icon" aria-hidden="true">
+    <ul
+      className="m-0 flex list-none flex-col overflow-hidden rounded-xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] p-0 shadow-[var(--ae-card-highlight)]"
+      aria-label="Discord setup readiness"
+    >
+      <li className={READINESS_ITEM_CLASS} data-state="done">
+        <span className="inline-flex shrink-0 items-center justify-center text-ok" aria-hidden="true">
           {STRIP_CHECK_ICON}
         </span>
-        <span className="discord-readiness-label">Bot connected</span>
+        <span className="font-medium">Bot connected</span>
       </li>
-      <li className="discord-readiness-item" data-state={isIntentDisabled ? 'warn' : 'done'}>
-        <span className="discord-readiness-icon" aria-hidden="true">
+      <li
+        className={`${READINESS_ITEM_CLASS} border-t-[0.5px] border-[var(--ae-hairline)]`}
+        data-state={isIntentDisabled ? 'warn' : 'done'}
+      >
+        <span
+          className={`inline-flex shrink-0 items-center justify-center ${isIntentDisabled ? 'text-warn' : 'text-ok'}`}
+          aria-hidden="true"
+        >
           {isIntentDisabled ? CHECKLIST_WARN_ICON : STRIP_CHECK_ICON}
         </span>
-        <span className="discord-readiness-label">
+        <span className="font-medium">
           {isIntentDisabled ? 'Message Content Intent disabled' : 'Message Content Intent enabled'}
         </span>
         {isIntentDisabled ? (
           <>
-            <div className="discord-readiness-actions">
+            <div className="ml-auto inline-flex flex-wrap items-center gap-2">
               <a
                 href={intentPortalUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="discord-readiness-action"
+                className="whitespace-nowrap text-[0.8rem] font-semibold text-warn! underline!"
               >
                 Enable in Developer Portal ↗
               </a>
-              <button
-                type="button"
-                className="btn btn-sm btn-secondary"
+              <Button
+                variant="secondary"
+                size="sm"
+                className="rounded-full"
                 disabled={intentChecking || verifying}
                 onClick={() => void recheckIntent()}
               >
                 {intentChecking ? 'Checking…' : 'Recheck'}
-              </button>
+              </Button>
             </div>
-            <p className="discord-readiness-hint">
+            <p className="mt-0.5 mr-0 mb-0 ml-[23px] basis-full text-[0.78rem] leading-[1.4] text-[var(--ae-subtle-ink)]">
               Toggle Message Content Intent on, click <strong>Save Changes</strong>, then return here.
             </p>
           </>
         ) : null}
       </li>
-      <li className="discord-readiness-item" data-state={resolvedChannel !== null ? 'done' : 'pending'}>
-        <span className="discord-readiness-icon" aria-hidden="true">
+      <li
+        className={`${READINESS_ITEM_CLASS} border-t-[0.5px] border-[var(--ae-hairline)]`}
+        data-state={resolvedChannel !== null ? 'done' : 'pending'}
+      >
+        <span
+          className={`inline-flex shrink-0 items-center justify-center ${resolvedChannel !== null ? 'text-ok' : 'text-ink-muted'}`}
+          aria-hidden="true"
+        >
           {resolvedChannel !== null ? STRIP_CHECK_ICON : CHECKLIST_PENDING_ICON}
         </span>
-        <span className="discord-readiness-label">
+        <span
+          className={`font-medium${resolvedChannel === null ? ' text-ink-muted' : ''}`}
+        >
           {resolvedChannel !== null
             ? `Default channel selected (#${resolvedChannel.name})`
             : 'Default channel selected'}
@@ -627,16 +692,19 @@ export default function DiscordStep() {
   );
 
   const channelField = (
-    <div className="field">
+    <div className="flex flex-col gap-1.5">
       {hasChannelOptions ? (
         <>
-          <div className="field-label-row">
-            <label htmlFor="discord-channel-select">Default Discord Channel</label>
-            <span className="hint-chip">Required</span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="discord-channel-select" className="text-[0.85rem] font-semibold text-ink">
+              Default Discord Channel
+            </label>
+            <span className="text-[0.74rem] text-[var(--ae-subtle-ink)]">Required</span>
           </div>
-          <div className="input-action-row">
+          <div className="flex items-stretch gap-2">
             <select
               id="discord-channel-select"
+              className={NATIVE_SELECT_CLASS}
               value={selectedPickerValue}
               onChange={(e) => {
                 if (e.target.value) {
@@ -661,56 +729,66 @@ export default function DiscordStep() {
                 </optgroup>
               ))}
             </select>
-            <button
-              type="button"
-              className="btn btn-secondary"
+            <Button
+              variant="secondary"
+              className="h-auto rounded-full px-5"
               disabled={channelsLoading}
               onClick={() => setChannelsNonce((n) => n + 1)}
             >
               {channelsLoading ? 'Refreshing…' : 'Refresh'}
-            </button>
+            </Button>
           </div>
         </>
       ) : channelsLoading && !channelsLoaded ? (
-        <div className="channel-resolve-row channel-resolve-loading" role="status">
+        <div
+          className="mt-1.5 flex flex-wrap items-center gap-2 text-[0.82rem] text-[var(--ae-subtle-ink)]"
+          role="status"
+        >
           Loading Discord servers and channels…
         </div>
       ) : isConfigured && channelsLoaded && !hasChannelId && activeBot?.invite_url ? (
-        <div className="channel-invite-callout" role="status">
-          <div className="channel-invite-body">
-            <p className="channel-invite-title">
+        <div className={INVITE_CALLOUT_CLASS} role="status">
+          <div className="flex min-w-0 flex-col gap-1">
+            <p className="m-0 text-[0.86rem] leading-[1.35] font-semibold text-ink">
               {botName} isn&apos;t in any Discord server yet.
             </p>
-            <p className="channel-invite-copy">
+            <p className="m-0 text-[0.82rem] leading-[1.4] text-[var(--ae-subtle-ink)]">
               Invite the bot to your server and return here—channels will appear automatically.
             </p>
           </div>
-          <div className="channel-invite-actions">
+          <div className="flex flex-wrap items-center gap-2">
             <a
               href={activeBot.invite_url}
               target="_blank"
               rel="noopener noreferrer"
-              className="btn btn-sm btn-ok"
+              className={LINK_BTN_SM_OK}
             >
               Invite to Server ↗
             </a>
-            <button
-              type="button"
-              className="btn btn-sm btn-secondary"
+            <Button
+              variant="secondary"
+              size="sm"
+              className="rounded-full"
               disabled={channelsLoading}
               onClick={() => setChannelsNonce((n) => n + 1)}
             >
               {channelsLoading ? 'Refreshing…' : 'Refresh'}
-            </button>
+            </Button>
           </div>
         </div>
       ) : null}
       {channelLookup.kind === 'loading' ? (
-        <div className="channel-resolve-row channel-resolve-loading" role="status">
+        <div
+          className="mt-1.5 flex flex-wrap items-center gap-2 text-[0.82rem] text-[var(--ae-subtle-ink)]"
+          role="status"
+        >
           Checking channel…
         </div>
       ) : channelLookup.kind === 'resolved' && isFirstBoot && !hasChannelOptions ? (
-        <div className="channel-verify-ok" role="status">
+        <div
+          className="mt-2 flex items-center gap-2 rounded-xl border-0 border-l-[3.5px] border-l-ok bg-ok/10 px-3.5 py-2.5 text-[0.84rem] leading-[1.4] font-semibold text-ok"
+          role="status"
+        >
           {STRIP_CHECK_ICON}
           <span>
             #{channelLookup.name}
@@ -718,279 +796,309 @@ export default function DiscordStep() {
           </span>
         </div>
       ) : channelLookup.kind === 'error' ? (
-        <div className="channel-invite-callout" role="status">
-          <div className="channel-invite-body">
-            <p className="channel-invite-title">
+        <div className={INVITE_CALLOUT_CLASS} role="status">
+          <div className="flex min-w-0 flex-col gap-1">
+            <p className="m-0 text-[0.86rem] leading-[1.35] font-semibold text-ink">
               {botName} isn&apos;t in that server or can&apos;t access this channel yet.
             </p>
-            <p className="channel-invite-copy">
+            <p className="m-0 text-[0.82rem] leading-[1.4] text-[var(--ae-subtle-ink)]">
               {activeBot?.invite_url
                 ? 'Open the invite link to add the bot to your server (and grant channel access if it is a private channel), then check again.'
                 : 'Add the bot to your server (and grant channel access if it is a private channel), then check again.'}
             </p>
           </div>
-          <div className="channel-invite-actions">
+          <div className="flex flex-wrap items-center gap-2">
             {activeBot?.invite_url ? (
               <a
                 href={activeBot.invite_url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="btn btn-sm btn-ok"
+                className={LINK_BTN_SM_OK}
               >
                 Invite to Server ↗
               </a>
             ) : null}
-            <button
-              type="button"
-              className="btn btn-sm btn-secondary"
+            <Button
+              variant="secondary"
+              size="sm"
+              className="rounded-full"
               onClick={() => setLookupNonce((n) => n + 1)}
             >
               Check again
-            </button>
+            </Button>
           </div>
         </div>
       ) : null}
-      <p className="step-help">
+      <p className="m-0 text-[0.82rem] text-[var(--ae-subtle-ink)]">
         Used for system alerts, test messages, starter routines, and app notifications.
       </p>
       <details className="help-disclosure">
         <summary>Enter channel ID manually</summary>
-        <div className="manual-paste-body">{manualChannelInput}</div>
+        <div className="mt-3 flex flex-col gap-3">{manualChannelInput}</div>
       </details>
     </div>
   );
 
   return (
-    <section className="screen-card" aria-labelledby="step-discord-heading">
-      <div className="screen-hero">
-        <div
-          className={`hero-badge ${isDiscordReady ? 'hero-badge-ok' : 'hero-badge-info'}`}
-          aria-hidden="true"
-        >
-          {isDiscordReady ? CHECK_HERO_ICON : CHAT_HERO_ICON}
+    <section aria-labelledby="step-discord-heading">
+      <Card variant="glass" className={CARD_SHELL_CLASS}>
+        <div className="my-2 mb-[22px] text-center">
+          <div
+            className={`mx-auto mb-[18px] grid size-16 place-items-center rounded-[20px] ${
+              isDiscordReady ? 'bg-ok/14 text-ok' : 'bg-info/14 text-info'
+            }`}
+            aria-hidden="true"
+          >
+            {isDiscordReady ? CHECK_HERO_ICON : CHAT_HERO_ICON}
+          </div>
+          <h1 id="step-discord-heading" className={HERO_TITLE_CLASS}>
+            {heroHeading}
+          </h1>
+          <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-[var(--ae-subtle-ink)]">
+            {heroSubtitle}
+          </p>
         </div>
-        <h1 id="step-discord-heading" className="screen-title">
-          {heroHeading}
-        </h1>
-        <p className="screen-subtitle">{heroSubtitle}</p>
-      </div>
 
-      <div className="form-surface">
-        {isConfigured ? (
-          <>
-            {activeBot ? (
-              <div className="gh-step-row-done">
-                <div className="gh-step-row-done-main">
-                  {activeBot.avatar_url ? (
-                    <img
-                      src={activeBot.avatar_url}
-                      alt={`${activeBot.username} avatar`}
-                      className="bot-avatar-sm"
-                      width={28}
-                      height={28}
-                    />
-                  ) : (
-                    <span className="gh-step-num done" aria-hidden="true">
-                      {STRIP_CHECK_ICON}
-                    </span>
-                  )}
-                  <div className="verified-bot-meta">
-                    <span className="gh-step-done-label">
-                      {activeBot.global_name || activeBot.username}
-                    </span>
-                    <span className="verified-bot-handle">@{activeBot.username}</span>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="gh-step-row-done">
-                <div className="gh-step-row-done-main">
-                  <span className="gh-step-num done" aria-hidden="true">
-                    {STRIP_CHECK_ICON}
-                  </span>
-                  <span className="gh-step-done-label">Discord bot token configured</span>
-                </div>
-                <span className="badge badge-ok">Configured</span>
-              </div>
-            )}
-
-            {readinessChecklist}
-
-            {isFirstBoot ? (
-              resolvedChannel !== null && !channelEditorOpen ? (
-                <div className="gh-step-row-done" role="status">
-                  <div className="gh-step-row-done-main">
-                    <span className="gh-step-num done" aria-hidden="true">
-                      {STRIP_CHECK_ICON}
-                    </span>
-                    <span className="gh-step-done-label">
-                      #{resolvedChannel.name}
-                      {resolvedChannel.guildName ? ` in ${resolvedChannel.guildName}` : ''}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    className="text-link-btn gh-manual-link"
-                    onClick={() => setChannelEditorOpen(true)}
-                  >
-                    Change
-                  </button>
-                </div>
-              ) : (
-                <div className="gh-step-card">
-                  <div className="gh-step-header">
-                    <div className="gh-step-title-group">
-                      <span className="gh-step-num" aria-hidden="true">
-                        2
-                      </span>
-                      <h2 className="gh-step-title">Choose your default channel</h2>
-                    </div>
-                    {resolvedChannel !== null && channelEditorOpen ? (
-                      <button
-                        type="button"
-                        className="text-link-btn gh-manual-link"
-                        onClick={() => setChannelEditorOpen(false)}
-                      >
-                        Done
-                      </button>
-                    ) : null}
-                  </div>
-                  {channelField}
-                </div>
-              )
-            ) : (
-              <>
-                {resolvedChannel !== null ? (
-                  <div className="gh-step-row-done" role="status">
-                    <div className="gh-step-row-done-main">
-                      <span className="gh-step-num done" aria-hidden="true">
+        <div className="flex flex-col gap-3.5">
+          {isConfigured ? (
+            <>
+              {activeBot ? (
+                <div className={STEP_DONE_ROW_CLASS}>
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    {activeBot.avatar_url ? (
+                      <img
+                        src={activeBot.avatar_url}
+                        alt={`${activeBot.username} avatar`}
+                        className="size-7 shrink-0 rounded-full border border-ok/45 bg-surface object-cover"
+                        width={28}
+                        height={28}
+                      />
+                    ) : (
+                      <span className={STEP_DONE_BADGE_CLASS} aria-hidden="true">
                         {STRIP_CHECK_ICON}
                       </span>
-                      <div className="verified-bot-meta">
-                        <span className="gh-step-done-label">
-                          #{resolvedChannel.name}
-                          {resolvedChannel.guildName ? ` in ${resolvedChannel.guildName}` : ''}
-                        </span>
-                        <span className="verified-bot-handle">{trimmedChannelId}</span>
-                      </div>
+                    )}
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <span className="text-[0.88rem] font-semibold text-ok">
+                        {activeBot.global_name || activeBot.username}
+                      </span>
+                      <span className="font-mono text-[0.8rem] font-medium text-[var(--ae-subtle-ink)]">
+                        @{activeBot.username}
+                      </span>
                     </div>
-                    <span className="badge badge-ok">Default channel</span>
                   </div>
-                ) : null}
+                </div>
+              ) : (
+                <div className={STEP_DONE_ROW_CLASS}>
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span className={STEP_DONE_BADGE_CLASS} aria-hidden="true">
+                      {STRIP_CHECK_ICON}
+                    </span>
+                    <span className="text-[0.88rem] font-semibold text-ok">
+                      Discord bot token configured
+                    </span>
+                  </div>
+                  <Badge tone="ok" size="sm">
+                    Configured
+                  </Badge>
+                </div>
+              )}
 
-                {resolvedChannel !== null || channelEditorOpen ? (
-                  <details
-                    className="manual-paste-disclosure"
-                    open={channelEditorOpen || resolvedChannel === null}
-                    onToggle={(e) => setChannelEditorOpen(e.currentTarget.open)}
-                  >
-                    <summary>Change default Discord channel</summary>
-                    <div className="manual-paste-body">{channelField}</div>
-                  </details>
+              {readinessChecklist}
+
+              {isFirstBoot ? (
+                resolvedChannel !== null && !channelEditorOpen ? (
+                  <div className={STEP_DONE_ROW_CLASS} role="status">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className={STEP_DONE_BADGE_CLASS} aria-hidden="true">
+                        {STRIP_CHECK_ICON}
+                      </span>
+                      <span className="text-[0.88rem] font-semibold text-ok">
+                        #{resolvedChannel.name}
+                        {resolvedChannel.guildName ? ` in ${resolvedChannel.guildName}` : ''}
+                      </span>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="rounded-full text-[0.78rem] text-[var(--ae-subtle-ink)]"
+                      onClick={() => setChannelEditorOpen(true)}
+                    >
+                      Change
+                    </Button>
+                  </div>
                 ) : (
-                  <div className="gh-step-card">
-                    <div className="gh-step-header">
-                      <div className="gh-step-title-group">
-                        <span className="gh-step-num" aria-hidden="true">
+                  <div className={STEP_SECTION_CLASS}>
+                    <div className="flex flex-wrap items-center justify-between gap-2.5">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+                        <span className={STEP_NUM_CLASS} aria-hidden="true">
                           2
                         </span>
-                        <h2 className="gh-step-title">Choose your default channel</h2>
+                        <h2 className="m-0 text-[0.94rem] font-semibold tracking-[-0.015em] text-ink">
+                          Choose your default channel
+                        </h2>
                       </div>
+                      {resolvedChannel !== null && channelEditorOpen ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="rounded-full text-[0.78rem] text-[var(--ae-subtle-ink)]"
+                          onClick={() => setChannelEditorOpen(false)}
+                        >
+                          Done
+                        </Button>
+                      ) : null}
                     </div>
                     {channelField}
                   </div>
-                )}
-              </>
-            )}
+                )
+              ) : (
+                <>
+                  {resolvedChannel !== null ? (
+                    <div className={STEP_DONE_ROW_CLASS} role="status">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className={STEP_DONE_BADGE_CLASS} aria-hidden="true">
+                          {STRIP_CHECK_ICON}
+                        </span>
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                          <span className="text-[0.88rem] font-semibold text-ok">
+                            #{resolvedChannel.name}
+                            {resolvedChannel.guildName ? ` in ${resolvedChannel.guildName}` : ''}
+                          </span>
+                          <span className="font-mono text-[0.8rem] font-medium text-[var(--ae-subtle-ink)]">
+                            {trimmedChannelId}
+                          </span>
+                        </div>
+                      </div>
+                      <Badge tone="ok" size="sm">
+                        Default channel
+                      </Badge>
+                    </div>
+                  ) : null}
 
-            {feedback ? (
-              <StatusBanner
-                variant={feedback.variant}
-                message={feedback.message}
-                onDismiss={() => setFeedback(null)}
-              />
-            ) : null}
-
-            <details className="manual-paste-disclosure">
-              <summary>Replace Discord bot token</summary>
-              {tokenForm}
-            </details>
-          </>
-        ) : (
-          <>
-            <div className="gh-step-card">
-              <div className="gh-step-header">
-                <div className="gh-step-title-group">
-                  <span className="gh-step-num" aria-hidden="true">
-                    1
-                  </span>
-                  <h2 className="gh-step-title">Connect your Discord bot</h2>
-                </div>
-              </div>
-              {tokenForm}
-
-              <details className="help-disclosure">
-                <summary>Need help getting a Discord bot token?</summary>
-                <ol className="help-steps">
-                  <li>
-                    Open the{' '}
-                    <a
-                      href="https://discord.com/developers/applications"
-                      target="_blank"
-                      rel="noopener noreferrer"
+                  {resolvedChannel !== null || channelEditorOpen ? (
+                    <details
+                      className="manual-paste-disclosure"
+                      open={channelEditorOpen || resolvedChannel === null}
+                      onToggle={(e) => setChannelEditorOpen(e.currentTarget.open)}
                     >
-                      Discord Developer Portal
-                    </a>{' '}
-                    and create a New Application.
-                  </li>
-                  <li>
-                    Go to <strong>Bot</strong>, enable <strong>Message Content Intent</strong>, and
-                    click <strong>Reset Token</strong>.
-                  </li>
-                  <li>
-                    Copy the token and paste it above—we&apos;ll verify it automatically and
-                    generate your invite link.
-                  </li>
-                </ol>
-              </details>
-            </div>
+                      <summary>Change default Discord channel</summary>
+                      <div className="mt-3 flex flex-col gap-3">{channelField}</div>
+                    </details>
+                  ) : (
+                    <div className={STEP_SECTION_CLASS}>
+                      <div className="flex flex-wrap items-center justify-between gap-2.5">
+                        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+                          <span className={STEP_NUM_CLASS} aria-hidden="true">
+                            2
+                          </span>
+                          <h2 className="m-0 text-[0.94rem] font-semibold tracking-[-0.015em] text-ink">
+                            Choose your default channel
+                          </h2>
+                        </div>
+                      </div>
+                      {channelField}
+                    </div>
+                  )}
+                </>
+              )}
 
-            <div className="gh-step-card gh-step-collapsed">
-              <div className="gh-step-header">
-                <div className="gh-step-title-group">
-                  <span className="gh-step-num gh-step-num-muted" aria-hidden="true">
-                    2
-                  </span>
-                  <h2 className="gh-step-title">Choose your default channel</h2>
+              {feedback ? (
+                <StatusBanner
+                  variant={feedback.variant}
+                  message={feedback.message}
+                  onDismiss={() => setFeedback(null)}
+                />
+              ) : null}
+
+              <details className="manual-paste-disclosure">
+                <summary>Replace Discord bot token</summary>
+                {tokenForm}
+              </details>
+            </>
+          ) : (
+            <>
+              <div className={STEP_SECTION_CLASS}>
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+                    <span className={STEP_NUM_CLASS} aria-hidden="true">
+                      1
+                    </span>
+                    <h2 className="m-0 text-[0.94rem] font-semibold tracking-[-0.015em] text-ink">
+                      Connect your Discord bot
+                    </h2>
+                  </div>
+                </div>
+                {tokenForm}
+
+                <details className="help-disclosure">
+                  <summary>Need help getting a Discord bot token?</summary>
+                  <ol className="mt-2.5 mb-0.5 flex flex-col gap-1.5 pl-5 text-[0.85rem] text-[var(--ae-subtle-ink)]">
+                    <li>
+                      Open the{' '}
+                      <a
+                        href="https://discord.com/developers/applications"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Discord Developer Portal
+                      </a>{' '}
+                      and create a New Application.
+                    </li>
+                    <li>
+                      Go to <strong>Bot</strong>, enable <strong>Message Content Intent</strong>, and
+                      click <strong>Reset Token</strong>.
+                    </li>
+                    <li>
+                      Copy the token and paste it above—we&apos;ll verify it automatically and
+                      generate your invite link.
+                    </li>
+                  </ol>
+                </details>
+              </div>
+
+              <div className={`${STEP_SECTION_CLASS} px-4 py-3 opacity-72`}>
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+                    <span
+                      className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-border bg-surface text-[0.78rem] font-bold text-ink-muted tabular-nums"
+                      aria-hidden="true"
+                    >
+                      2
+                    </span>
+                    <h2 className="m-0 text-[0.94rem] font-semibold tracking-[-0.015em] text-ink">
+                      Choose your default channel
+                    </h2>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            {feedback ? (
-              <StatusBanner
-                variant={feedback.variant}
-                message={feedback.message}
-                onDismiss={() => setFeedback(null)}
-              />
-            ) : null}
-          </>
-        )}
+              {feedback ? (
+                <StatusBanner
+                  variant={feedback.variant}
+                  message={feedback.message}
+                  onDismiss={() => setFeedback(null)}
+                />
+              ) : null}
+            </>
+          )}
 
-        <div className="screen-footer">
-          <button type="button" className="btn btn-ghost" onClick={() => setStep(1)}>
-            ← Back
-          </button>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={!canContinue}
-            title={continueTitle}
-            onClick={() => setStep(3)}
-          >
-            Continue →
-          </button>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
+            <Button variant="ghost" className="rounded-full" onClick={() => setStep(1)}>
+              ← Back
+            </Button>
+            <Button
+              variant="primary"
+              className="rounded-full"
+              disabled={!canContinue}
+              title={continueTitle}
+              onClick={() => setStep(3)}
+            >
+              Continue →
+            </Button>
+          </div>
         </div>
-      </div>
+      </Card>
     </section>
   );
 }

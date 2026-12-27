@@ -1,9 +1,9 @@
+import { Badge, Button, Card, Field } from '@aerial/ui';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { BootstrapRequest, GitHubInstallationsResponse } from '../api/schemas';
 import { StatusBanner } from '../components/StatusBanner';
 import { useWizardStore, type BannerState } from '../store/wizardStore';
-import './core-steps.css';
 
 const GITHUB_HERO_ICON = (
   <svg
@@ -33,12 +33,44 @@ const CONNECTED_CHECK_ICON = (
     strokeLinecap="round"
     strokeLinejoin="round"
     aria-hidden="true"
-    className="repo-connected-icon"
+    className="mt-0.5 shrink-0 text-ok"
   >
     <circle cx="12" cy="12" r="9.5" />
     <path d="M8 12.3L10.8 15.1L16.5 9" />
   </svg>
 );
+
+const MINI_CHECK_ICON = (
+  <svg
+    width="15"
+    height="15"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.75"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+    className="shrink-0"
+  >
+    <path d="M20 6L9 17l-5-5" />
+  </svg>
+);
+
+const CARD_SHELL_CLASS =
+  'w-full gap-[1.125rem] rounded-[20px] px-[18px] pt-6 pb-5 sm:rounded-[26px] sm:px-9 sm:pt-[38px] sm:pb-[30px]';
+const HERO_TITLE_CLASS =
+  "m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
+const LINK_BTN_SM_SECONDARY =
+  'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-border bg-surface-elevated px-3.5 text-xs font-semibold text-ink! no-underline! transition-[border-color,background-color] duration-150 ease-out hover:border-accent/60 hover:no-underline! focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
+const LINK_BTN_SM_OK =
+  'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-ok/45 bg-ok/15 px-3.5 text-xs font-semibold text-ok! no-underline! transition-[background-color] duration-150 ease-out hover:bg-ok/25 hover:no-underline! focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
+const NATIVE_SELECT_CLASS =
+  'h-10 w-full min-w-0 rounded-[10px] border border-[var(--ae-hairline)] bg-surface-elevated px-3 text-[0.93rem] text-ink transition-[border-color] duration-150 ease-out hover:border-accent/50 focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/45 disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none';
+const STEP_SECTION_CLASS =
+  'flex flex-col gap-2.5 border-t-[0.5px] border-[var(--ae-hairline)] py-4 first:border-t-0 first:pt-0';
+const STEP_DONE_ROW_CLASS =
+  'flex items-center justify-between gap-2.5 rounded-xl border-0 border-l-[3.5px] border-l-ok bg-ok/10 px-3.5 py-2.5';
 
 interface PendingManifestForm {
   actionUrl: string;
@@ -49,12 +81,6 @@ type BootstrapState =
   | { kind: 'idle' }
   | { kind: 'running' }
   | { kind: 'done'; actions: string[] };
-
-const MINI_CHECK_ICON = (
-  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M20 6L9 17l-5-5" />
-  </svg>
-);
 
 function formatErr(err: unknown): string {
   return (err as Error).message;
@@ -181,39 +207,48 @@ export default function RepoStep() {
 
   if (isAlreadyConnected && bootstrapState.kind === 'idle') {
     return (
-      <section className="screen-card" aria-labelledby="step-repo-heading">
-        <div className="screen-hero">
-          <div className="hero-badge hero-badge-ok" aria-hidden="true">
-            {GITHUB_HERO_ICON}
+      <section aria-labelledby="step-repo-heading">
+        <Card variant="glass" className={CARD_SHELL_CLASS}>
+          <div className="my-2 mb-[22px] text-center">
+            <div
+              className="mx-auto mb-[18px] grid size-16 place-items-center rounded-[20px] bg-ok/14 text-ok"
+              aria-hidden="true"
+            >
+              {GITHUB_HERO_ICON}
+            </div>
+            <h1 id="step-repo-heading" className={HERO_TITLE_CLASS}>
+              Connect GitHub
+            </h1>
+            <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-[var(--ae-subtle-ink)]">
+              Your private GitHub repository is already connected and syncing automatically.
+            </p>
           </div>
-          <h1 id="step-repo-heading" className="screen-title">
-            Connect GitHub
-          </h1>
-          <p className="screen-subtitle">
-            Your private GitHub repository is already connected and syncing automatically.
-          </p>
-        </div>
 
-        <div className="repo-connected-card">
-          {CONNECTED_CHECK_ICON}
-          <div className="repo-connected-body">
-            <strong>GitHub Repository Connected</strong>
-            {status?.mode_info?.config_repo_url ? (
-              <span className="repo-url-code">{status.mode_info.config_repo_url}</span>
-            ) : (
-              <span className="step-help">Automatic sync is active.</span>
-            )}
+          <div className="flex items-start gap-3 rounded-xl border-0 border-l-[3.5px] border-l-ok bg-ok/10 px-4 py-3.5">
+            {CONNECTED_CHECK_ICON}
+            <div className="flex min-w-0 flex-col gap-1">
+              <strong className="text-ink">GitHub Repository Connected</strong>
+              {status?.mode_info?.config_repo_url ? (
+                <span className="break-all font-mono text-[0.82rem] text-ink">
+                  {status.mode_info.config_repo_url}
+                </span>
+              ) : (
+                <span className="m-0 text-[0.82rem] text-[var(--ae-subtle-ink)]">
+                  Automatic sync is active.
+                </span>
+              )}
+            </div>
           </div>
-        </div>
 
-        <div className="screen-footer">
-          <button type="button" className="btn btn-ghost" onClick={() => setStep(2)}>
-            ← Back
-          </button>
-          <button type="button" className="btn btn-primary" onClick={() => setStep(4)}>
-            Continue →
-          </button>
-        </div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
+            <Button variant="ghost" className="rounded-full" onClick={() => setStep(2)}>
+              ← Back
+            </Button>
+            <Button variant="primary" className="rounded-full" onClick={() => setStep(4)}>
+              Continue →
+            </Button>
+          </div>
+        </Card>
       </section>
     );
   }
@@ -324,286 +359,347 @@ export default function RepoStep() {
   const step3Expanded = reposReady || manualUrlOpen;
 
   return (
-    <section className="screen-card" aria-labelledby="step-repo-heading">
-      <div className="screen-hero">
-        <div className="hero-badge hero-badge-accent" aria-hidden="true">
-          {GITHUB_HERO_ICON}
-        </div>
-        <h1 id="step-repo-heading" className="screen-title">
-          Connect GitHub
-        </h1>
-        <p className="screen-subtitle">
-          Create a private repository from{' '}
-          <a
-            href="https://github.com/azylman/aerial-config-example"
-            target="_blank"
-            rel="noopener noreferrer"
+    <section aria-labelledby="step-repo-heading">
+      <Card variant="glass" className={CARD_SHELL_CLASS}>
+        <div className="my-2 mb-[22px] text-center">
+          <div
+            className="mx-auto mb-[18px] grid size-16 place-items-center rounded-[20px] bg-accent/14 text-accent"
+            aria-hidden="true"
           >
-            azylman/aerial-config-example
-          </a>
-          , connect a GitHub App, and select your repository.
-        </p>
-      </div>
-
-      {pendingManifest ? (
-        <form
-          ref={manifestFormRef}
-          method="post"
-          action={pendingManifest.actionUrl}
-          aria-label="GitHub App manifest submission"
-        >
-          <input type="hidden" name="manifest" value={pendingManifest.manifestJson} />
-        </form>
-      ) : null}
-
-      <form className="form-surface" onSubmit={(e) => void handleBootstrap(e)}>
-        {reposReady ? (
-          <div className="gh-step-row-done">
-            <div className="gh-step-row-done-main">
-              <span className="gh-step-num done" aria-hidden="true">
-                {MINI_CHECK_ICON}
-              </span>
-              <span className="gh-step-done-label">Private repository ready</span>
-            </div>
+            {GITHUB_HERO_ICON}
           </div>
-        ) : (
-          <div className="gh-step-card">
-            <div className="gh-step-header">
-              <div className="gh-step-title-group">
-                <span className="gh-step-num" aria-hidden="true">
-                  1
+          <h1 id="step-repo-heading" className={HERO_TITLE_CLASS}>
+            Connect GitHub
+          </h1>
+          <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-[var(--ae-subtle-ink)]">
+            Create a private repository from{' '}
+            <a
+              href="https://github.com/azylman/aerial-config-example"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              azylman/aerial-config-example
+            </a>
+            , connect a GitHub App, and select your repository.
+          </p>
+        </div>
+
+        {pendingManifest ? (
+          <form
+            ref={manifestFormRef}
+            method="post"
+            action={pendingManifest.actionUrl}
+            aria-label="GitHub App manifest submission"
+          >
+            <input type="hidden" name="manifest" value={pendingManifest.manifestJson} />
+          </form>
+        ) : null}
+
+        <form className="flex flex-col gap-3.5" onSubmit={(e) => void handleBootstrap(e)}>
+          {reposReady ? (
+            <div className={STEP_DONE_ROW_CLASS}>
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span
+                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok/45 bg-ok/16 text-[0.85rem] font-bold text-ok tabular-nums"
+                  aria-hidden="true"
+                >
+                  {MINI_CHECK_ICON}
                 </span>
-                <h2 className="gh-step-title">Create your private repository</h2>
+                <span className="text-[0.88rem] font-semibold text-ok">
+                  Private repository ready
+                </span>
               </div>
             </div>
-            <p className="gh-step-sub">
-              Your assistant&apos;s settings, persona, and schedules live here. Already have one?
-              Skip to step 2.
-            </p>
-            <div className="gh-step-actions">
-              <a
-                href={templateUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn btn-secondary btn-sm"
-              >
-                Create Repo from Template ↗
-              </a>
-            </div>
-          </div>
-        )}
-
-        {reposReady ? (
-          <div className="gh-step-row-done">
-            <div className="gh-step-row-done-main">
-              <span className="gh-step-num done" aria-hidden="true">
-                {MINI_CHECK_ICON}
-              </span>
-              <span className="gh-step-done-label">GitHub App connected</span>
-            </div>
-            {installationsData?.install_url ? (
-              <a
-                href={installationsData.install_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="gh-manage-link"
-              >
-                Manage ↗
-              </a>
-            ) : null}
-          </div>
-        ) : (
-          <div className={`gh-step-card${appConfigured ? ' done' : ''}`}>
-            <div className="gh-step-header">
-              <div className="gh-step-title-group">
-                <span className={`gh-step-num${appConfigured ? ' done' : ''}`} aria-hidden="true">
-                  2
-                </span>
-                <h2 className="gh-step-title">
-                  {appConfigured ? 'Install GitHub App on your repo' : 'Connect GitHub App'}
-                </h2>
+          ) : (
+            <div className={STEP_SECTION_CLASS}>
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+                  <span
+                    className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent/40 bg-accent/16 text-[0.78rem] font-bold text-accent tabular-nums"
+                    aria-hidden="true"
+                  >
+                    1
+                  </span>
+                  <h2 className="m-0 text-[0.94rem] font-semibold tracking-[-0.015em] text-ink">
+                    Create your private repository
+                  </h2>
+                </div>
+              </div>
+              <p className="m-0 text-[0.82rem] leading-[1.45] text-[var(--ae-subtle-ink)]">
+                Your assistant&apos;s settings, persona, and schedules live here. Already have one?
+                Skip to step 2.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={templateUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={LINK_BTN_SM_SECONDARY}
+                >
+                  Create Repo from Template ↗
+                </a>
               </div>
             </div>
-            <p className="gh-step-sub">
-              {appConfigured
-                ? 'Choose "Only select repositories" and pick your private repository.'
-                : 'Grants scoped access only to your private repository.'}
-            </p>
-            <div className="gh-step-actions">
-              {appConfigured && installationsData?.install_url ? (
+          )}
+
+          {reposReady ? (
+            <div className={STEP_DONE_ROW_CLASS}>
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span
+                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok/45 bg-ok/16 text-[0.85rem] font-bold text-ok tabular-nums"
+                  aria-hidden="true"
+                >
+                  {MINI_CHECK_ICON}
+                </span>
+                <span className="text-[0.88rem] font-semibold text-ok">GitHub App connected</span>
+              </div>
+              {installationsData?.install_url ? (
                 <a
                   href={installationsData.install_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="btn btn-ok btn-sm"
+                  className="whitespace-nowrap text-[0.8rem] font-semibold text-[var(--ae-subtle-ink)]! no-underline! hover:text-ink! hover:underline!"
                 >
-                  Install App on Repo ↗
+                  Manage ↗
                 </a>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  disabled={creatingManifest}
-                  onClick={() => void handleCreateGitHubApp()}
-                >
-                  {creatingManifest ? 'Preparing…' : 'Create GitHub App'}
-                </button>
-              )}
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                disabled={loadingInstallations}
-                onClick={handleManualRefresh}
-              >
-                Refresh
-              </button>
+              ) : null}
             </div>
-          </div>
-        )}
-
-        {step3Expanded ? (
-          <div className={`gh-step-card${bootstrapState.kind === 'done' ? ' done' : ''}`}>
-            <div className="gh-step-header">
-              <div className="gh-step-title-group">
-                <span
-                  className={`gh-step-num${bootstrapState.kind === 'done' ? ' done' : ''}`}
-                  aria-hidden="true"
-                >
-                  {bootstrapState.kind === 'done' ? MINI_CHECK_ICON : '3'}
-                </span>
-                <h2 className="gh-step-title">Select your repository</h2>
-                {bootstrapState.kind === 'done' ? (
-                  <span className="badge badge-ok">Connected</span>
-                ) : null}
+          ) : (
+            <div
+              className={`${STEP_SECTION_CLASS}${appConfigured ? ' border-t-ok/25' : ''}`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+                  <span
+                    className={
+                      appConfigured
+                        ? 'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok/45 bg-ok/16 text-[0.85rem] font-bold text-ok tabular-nums'
+                        : 'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent/40 bg-accent/16 text-[0.78rem] font-bold text-accent tabular-nums'
+                    }
+                    aria-hidden="true"
+                  >
+                    2
+                  </span>
+                  <h2 className="m-0 text-[0.94rem] font-semibold tracking-[-0.015em] text-ink">
+                    {appConfigured ? 'Install GitHub App on your repo' : 'Connect GitHub App'}
+                  </h2>
+                </div>
               </div>
-              {reposReady && bootstrapState.kind === 'idle' ? (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
+              <p className="m-0 text-[0.82rem] leading-[1.45] text-[var(--ae-subtle-ink)]">
+                {appConfigured
+                  ? 'Choose "Only select repositories" and pick your private repository.'
+                  : 'Grants scoped access only to your private repository.'}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                {appConfigured && installationsData?.install_url ? (
+                  <a
+                    href={installationsData.install_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={LINK_BTN_SM_OK}
+                  >
+                    Install App on Repo ↗
+                  </a>
+                ) : (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="rounded-full"
+                    disabled={creatingManifest}
+                    onClick={() => void handleCreateGitHubApp()}
+                  >
+                    {creatingManifest ? 'Preparing…' : 'Create GitHub App'}
+                  </Button>
+                )}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="rounded-full"
                   disabled={loadingInstallations}
                   onClick={handleManualRefresh}
                 >
                   Refresh
-                </button>
-              ) : null}
-            </div>
-
-            {loadingInstallations ? (
-              <p className="step-help" role="status">
-                Loading GitHub repositories…
-              </p>
-            ) : null}
-
-            {reposReady && installationsData ? (
-              <div className="field">
-                <label htmlFor="repo-select">Select Repository</label>
-                <select
-                  id="repo-select"
-                  value={repoUrl}
-                  disabled={bootstrapState.kind !== 'idle'}
-                  onChange={(e) => setRepoUrl(e.target.value)}
-                >
-                  {installationsData.repos.map((repo) => {
-                    const value = repo.clone_url ?? `https://github.com/${repo.full_name}.git`;
-                    return (
-                      <option key={repo.full_name} value={value}>
-                        {repo.full_name}
-                      </option>
-                    );
-                  })}
-                </select>
+                </Button>
               </div>
-            ) : (
-              <div className="field">
-                <label htmlFor="repo-url-input">Repository URL</label>
-                <input
-                  id="repo-url-input"
-                  type="url"
-                  value={repoUrl}
-                  disabled={bootstrapState.kind !== 'idle'}
-                  onChange={(e) => setRepoUrl(e.target.value)}
-                  placeholder="https://github.com/you/aerial-config.git"
-                  autoComplete="off"
-                />
-                {manualUrlOpen && !appConfigured ? (
-                  <p className="step-help">
-                    Requires connecting a GitHub App in Step 2 to authenticate.
-                  </p>
+            </div>
+          )}
+
+          {step3Expanded ? (
+            <div
+              className={`${STEP_SECTION_CLASS}${bootstrapState.kind === 'done' ? ' border-t-ok/25' : ''}`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+                  <span
+                    className={
+                      bootstrapState.kind === 'done'
+                        ? 'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-ok/45 bg-ok/16 text-[0.85rem] font-bold text-ok tabular-nums'
+                        : 'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent/40 bg-accent/16 text-[0.78rem] font-bold text-accent tabular-nums'
+                    }
+                    aria-hidden="true"
+                  >
+                    {bootstrapState.kind === 'done' ? MINI_CHECK_ICON : '3'}
+                  </span>
+                  <h2 className="m-0 text-[0.94rem] font-semibold tracking-[-0.015em] text-ink">
+                    Select your repository
+                  </h2>
+                  {bootstrapState.kind === 'done' ? (
+                    <Badge tone="ok" size="sm">
+                      Connected
+                    </Badge>
+                  ) : null}
+                </div>
+                {reposReady && bootstrapState.kind === 'idle' ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="rounded-full"
+                    disabled={loadingInstallations}
+                    onClick={handleManualRefresh}
+                  >
+                    Refresh
+                  </Button>
                 ) : null}
               </div>
-            )}
 
-            {bootstrapState.kind === 'running' ? (
-              <div className="repo-bootstrap-status" role="status">
-                Connecting your repository and saving initial settings…
-              </div>
-            ) : bootstrapState.kind === 'done' ? (
-              <div className="repo-bootstrap-done" role="status">
-                <ul className="repo-actions-list">
-                  {bootstrapState.actions.map((action) => (
-                    <li key={action} className="repo-action-item">
-                      {MINI_CHECK_ICON}
-                      <span>{action}</span>
-                    </li>
-                  ))}
-                </ul>
-                <p className="step-help">Moving to AI Engines…</p>
-              </div>
-            ) : null}
-          </div>
-        ) : (
-          <div className="gh-step-card gh-step-collapsed">
-            <div className="gh-step-header">
-              <div className="gh-step-title-group">
-                <span className="gh-step-num gh-step-num-muted" aria-hidden="true">
-                  3
-                </span>
-                <h2 className="gh-step-title">Select your repository</h2>
-              </div>
               {loadingInstallations ? (
-                <span className="step-help" role="status">
-                  Loading…
-                </span>
+                <p className="m-0 text-[0.82rem] text-[var(--ae-subtle-ink)]" role="status">
+                  Loading GitHub repositories…
+                </p>
+              ) : null}
+
+              {reposReady && installationsData ? (
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="repo-select" className="text-[0.85rem] font-semibold text-ink">
+                    Select Repository
+                  </label>
+                  <select
+                    id="repo-select"
+                    className={NATIVE_SELECT_CLASS}
+                    value={repoUrl}
+                    disabled={bootstrapState.kind !== 'idle'}
+                    onChange={(e) => setRepoUrl(e.target.value)}
+                  >
+                    {installationsData.repos.map((repo) => {
+                      const value = repo.clone_url ?? `https://github.com/${repo.full_name}.git`;
+                      return (
+                        <option key={repo.full_name} value={value}>
+                          {repo.full_name}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
               ) : (
-                <button
-                  type="button"
-                  className="text-link-btn gh-manual-link"
-                  onClick={() => setManualUrlOpen(true)}
-                >
-                  Enter URL manually
-                </button>
+                <Field.Root className="gap-1.5">
+                  <Field.Label
+                    htmlFor="repo-url-input"
+                    className="text-[0.85rem] font-semibold text-ink"
+                  >
+                    Repository URL
+                  </Field.Label>
+                  <Field.Control
+                    id="repo-url-input"
+                    type="url"
+                    className="h-auto rounded-[10px] border-[var(--ae-hairline)] bg-surface-elevated px-[13px] py-[11px] text-[0.93rem] text-ink"
+                    value={repoUrl}
+                    disabled={bootstrapState.kind !== 'idle'}
+                    onChange={(e) => setRepoUrl(e.target.value)}
+                    placeholder="https://github.com/you/aerial-config.git"
+                    autoComplete="off"
+                  />
+                  {manualUrlOpen && !appConfigured ? (
+                    <p className="m-0 text-[0.82rem] text-[var(--ae-subtle-ink)]">
+                      Requires connecting a GitHub App in Step 2 to authenticate.
+                    </p>
+                  ) : null}
+                </Field.Root>
               )}
+
+              {bootstrapState.kind === 'running' ? (
+                <div className="mt-2 text-[0.84rem] text-[var(--ae-subtle-ink)]" role="status">
+                  Connecting your repository and saving initial settings…
+                </div>
+              ) : bootstrapState.kind === 'done' ? (
+                <div className="mt-2 flex flex-col gap-2" role="status">
+                  <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+                    {bootstrapState.actions.map((action) => (
+                      <li
+                        key={action}
+                        className="flex items-center gap-2 text-[0.84rem] font-semibold text-ok"
+                      >
+                        {MINI_CHECK_ICON}
+                        <span>{action}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="m-0 text-[0.82rem] text-[var(--ae-subtle-ink)]">
+                    Moving to AI Engines…
+                  </p>
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <div className={`${STEP_SECTION_CLASS} px-4 py-3 opacity-72`}>
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+                  <span
+                    className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-border bg-surface text-[0.78rem] font-bold text-ink-muted tabular-nums"
+                    aria-hidden="true"
+                  >
+                    3
+                  </span>
+                  <h2 className="m-0 text-[0.94rem] font-semibold tracking-[-0.015em] text-ink">
+                    Select your repository
+                  </h2>
+                </div>
+                {loadingInstallations ? (
+                  <span className="m-0 text-[0.82rem] text-[var(--ae-subtle-ink)]" role="status">
+                    Loading…
+                  </span>
+                ) : (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="rounded-full text-[0.78rem] text-[var(--ae-subtle-ink)]"
+                    onClick={() => setManualUrlOpen(true)}
+                  >
+                    Enter URL manually
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {feedback ? (
+            <StatusBanner
+              variant={feedback.variant}
+              message={feedback.message}
+              onDismiss={() => setFeedback(null)}
+            />
+          ) : null}
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 pt-2">
+            <Button variant="ghost" className="rounded-full" onClick={() => setStep(2)}>
+              ← Back
+            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="submit"
+                variant="primary"
+                className="rounded-full"
+                disabled={bootstrapState.kind !== 'idle'}
+              >
+                {bootstrapState.kind === 'running'
+                  ? 'Connecting…'
+                  : bootstrapState.kind === 'done'
+                    ? 'Connected ✓'
+                    : 'Connect & Continue →'}
+              </Button>
             </div>
           </div>
-        )}
-
-        {feedback ? (
-          <StatusBanner
-            variant={feedback.variant}
-            message={feedback.message}
-            onDismiss={() => setFeedback(null)}
-          />
-        ) : null}
-
-        <div className="screen-footer">
-          <button type="button" className="btn btn-ghost" onClick={() => setStep(2)}>
-            ← Back
-          </button>
-          <div className="footer-right">
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={bootstrapState.kind !== 'idle'}
-            >
-              {bootstrapState.kind === 'running'
-                ? 'Connecting…'
-                : bootstrapState.kind === 'done'
-                  ? 'Connected ✓'
-                  : 'Connect & Continue →'}
-            </button>
-          </div>
-        </div>
-      </form>
+        </form>
+      </Card>
     </section>
   );
 }

@@ -1,8 +1,8 @@
+import { Button, Card, Field } from '@aerial/ui';
 import { useState, type FormEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { StatusBanner } from '../components/StatusBanner';
 import { useWizardStore, type BannerState } from '../store/wizardStore';
-import './core-steps.css';
 
 const AERIAL_HERO_MARK = (
   <svg width="36" height="27" viewBox="0 0 128 96" fill="currentColor" aria-hidden="true">
@@ -62,84 +62,110 @@ export default function WelcomeStep() {
   }
 
   return (
-    <section className="screen-card screen-card-centered" aria-labelledby="step-welcome-heading">
-      <div className="hero-badge hero-badge-accent" aria-hidden="true">
-        {AERIAL_HERO_MARK}
-      </div>
-
-      <h1 id="step-welcome-heading" className="screen-title">
-        Hello. Let&apos;s set up your assistant.
-      </h1>
-      <p className="screen-subtitle">
-        Give your assistant a name to personalize its identity across Discord and your apps.
-      </p>
-
-      <form onSubmit={(e) => void handleSaveIdentity(e)}>
-        <div className="hero-input-wrap">
-          <label htmlFor="assistant-name-input" className="sr-only">
-            Assistant Name
-          </label>
-          <input
-            id="assistant-name-input"
-            type="text"
-            className="hero-input"
-            value={nameInput}
-            onChange={(e) => setNameInput(e.target.value)}
-            placeholder="Aerial"
-            autoComplete="off"
-          />
-          <p className="input-hint">You can rename it anytime later.</p>
+    <section aria-labelledby="step-welcome-heading">
+      <Card
+        variant="glass"
+        className="w-full gap-[1.125rem] rounded-[20px] px-[18px] py-6 text-center sm:rounded-[26px] sm:px-[38px] sm:pt-[50px] sm:pb-[38px]"
+      >
+        <div
+          className="mx-auto mb-[18px] grid size-16 place-items-center rounded-[20px] bg-accent/14 text-accent"
+          aria-hidden="true"
+        >
+          {AERIAL_HERO_MARK}
         </div>
 
-        <div className="welcome-tz-wrap">
-          {editingTimezone ? (
-            <div className="welcome-tz-editor">
-              <label htmlFor="welcome-timezone-input" className="sr-only">
-                Timezone
-              </label>
-              <input
-                id="welcome-timezone-input"
+        <h1
+          id="step-welcome-heading"
+          className="m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]"
+        >
+          Hello. Let&apos;s set up your assistant.
+        </h1>
+        <p className="mx-auto my-0 max-w-[480px] text-[0.94rem] text-[var(--ae-subtle-ink)]">
+          Give your assistant a name to personalize its identity across Discord and your apps.
+        </p>
+
+        <form onSubmit={(e) => void handleSaveIdentity(e)}>
+          <div className="mx-auto mt-6 mb-3.5 w-full max-w-[340px]">
+            <Field.Root className="gap-0">
+              <Field.Label htmlFor="assistant-name-input" className="sr-only">
+                Assistant Name
+              </Field.Label>
+              <Field.Control
+                id="assistant-name-input"
                 type="text"
-                value={timezone}
-                onChange={(e) => setTimezone(e.target.value)}
-                placeholder="America/Los_Angeles"
+                className="h-auto rounded-[14px] border-[var(--ae-hairline)] bg-surface-elevated px-[18px] py-3.5 text-center text-[1.4rem] font-semibold text-ink focus-visible:border-accent focus-visible:ring-accent/45"
+                value={nameInput}
+                onChange={(e) => setNameInput(e.target.value)}
+                placeholder="Aerial"
                 autoComplete="off"
               />
+            </Field.Root>
+            <p className="mt-2 mb-0 text-[0.82rem] text-[var(--ae-subtle-ink)]">
+              You can rename it anytime later.
+            </p>
+          </div>
+
+          <div className="mt-3 flex justify-center">
+            {editingTimezone ? (
+              <div className="inline-flex max-w-full items-center gap-2">
+                <Field.Root className="min-w-0 gap-0">
+                  <Field.Label htmlFor="welcome-timezone-input" className="sr-only">
+                    Timezone
+                  </Field.Label>
+                  <Field.Control
+                    id="welcome-timezone-input"
+                    type="text"
+                    className="w-[220px] max-w-full border-[var(--ae-hairline)] bg-surface-elevated text-ink"
+                    value={timezone}
+                    onChange={(e) => setTimezone(e.target.value)}
+                    placeholder="America/Los_Angeles"
+                    autoComplete="off"
+                  />
+                </Field.Root>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="rounded-full"
+                  onClick={() => setEditingTimezone(false)}
+                >
+                  Done
+                </Button>
+              </div>
+            ) : (
               <button
                 type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => setEditingTimezone(false)}
+                className="inline-flex cursor-pointer appearance-none items-center gap-2 rounded-full border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] px-3 py-1.5 [font-family:inherit] text-[0.8rem] text-ink shadow-[var(--ae-card-highlight)] transition-[border-color,background-color] duration-150 ease-out hover:border-accent/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none"
+                onClick={() => setEditingTimezone(true)}
               >
-                Done
+                <span className="font-medium text-[var(--ae-subtle-ink)]">Timezone</span>
+                <span className="font-semibold">{timezone}</span>
+                <span className="font-semibold text-accent">Edit</span>
               </button>
+            )}
+          </div>
+
+          {feedback ? (
+            <div className="mt-4">
+              <StatusBanner
+                variant={feedback.variant}
+                message={feedback.message}
+                onDismiss={() => setFeedback(null)}
+              />
             </div>
-          ) : (
-            <button
-              type="button"
-              className="welcome-tz-pill"
-              onClick={() => setEditingTimezone(true)}
+          ) : null}
+
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-2.5 pt-1.5">
+            <Button
+              type="submit"
+              variant="primary"
+              className="h-auto rounded-full px-7 py-[13px] text-[0.96rem] font-semibold shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] hover:shadow-[0_8px_22px_rgb(var(--ae-accent-rgb)/0.34),0_2px_4px_rgb(0_0_0/0.16)]"
+              disabled={saving}
             >
-              <span className="welcome-tz-label">Timezone</span>
-              <span className="welcome-tz-value">{timezone}</span>
-              <span className="welcome-tz-edit">Edit</span>
-            </button>
-          )}
-        </div>
-
-        {feedback ? (
-          <StatusBanner
-            variant={feedback.variant}
-            message={feedback.message}
-            onDismiss={() => setFeedback(null)}
-          />
-        ) : null}
-
-        <div className="screen-footer screen-footer-centered">
-          <button type="submit" className="btn btn-primary btn-lg" disabled={saving}>
-            {saving ? 'Saving…' : 'Get Started →'}
-          </button>
-        </div>
-      </form>
+              {saving ? 'Saving…' : 'Get Started →'}
+            </Button>
+          </div>
+        </form>
+      </Card>
     </section>
   );
 }
