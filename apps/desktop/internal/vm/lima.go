@@ -686,6 +686,17 @@ func (d *LimaDriver) Start(ctx context.Context, cfg VMConfig) error {
 		if err != nil {
 			return err
 		}
+		pendingRefreshPath := d.pendingRefreshYAMLPath()
+		pendingYAML, err := readExistingLimaYAML(pendingRefreshPath)
+		if err != nil {
+			return err
+		}
+		if len(bytes.TrimSpace(pendingYAML)) > 0 {
+			yamlBytes, err = mergeLimaYAML(yamlBytes, pendingYAML)
+			if err != nil {
+				return err
+			}
+		}
 
 		if err := os.MkdirAll(d.limaHome, 0o700); err != nil {
 			return oops.In(errDomain).With("lima_home", d.limaHome).Wrapf(err, "create LIMA_HOME directory")
@@ -700,6 +711,7 @@ func (d *LimaDriver) Start(ctx context.Context, cfg VMConfig) error {
 		if _, _, err := d.runLimaStreaming(ctx, onLimaLine, "start", "--name="+d.instanceName, "--tty=false", yamlPath); err != nil {
 			return err
 		}
+		_ = os.Remove(pendingRefreshPath)
 		d.emitLog(fmt.Sprintf("limactl start completed for instance %q", d.instanceName))
 	default:
 		if (status.CPUs > 0 && status.CPUs != cfg.CPUs) || (status.MemoryGiB > 0 && status.MemoryGiB != cfg.MemoryGiB) {
@@ -844,11 +856,16 @@ func (d *LimaDriver) Reset(ctx context.Context) error {
 		}
 	}
 	_ = os.Remove(d.rootReplacedMarkerPath())
+	_ = os.Remove(d.pendingRefreshYAMLPath())
 	return nil
 }
 
 func (d *LimaDriver) rootReplacedMarkerPath() string {
 	return filepath.Join(d.limaHome, ".data-disk-root-replaced")
+}
+
+func (d *LimaDriver) pendingRefreshYAMLPath() string {
+	return filepath.Join(d.limaHome, ".pending-refresh-lima.yaml")
 }
 
 func (d *LimaDriver) hasRootReplacedMarker() bool {
@@ -1096,6 +1113,21 @@ func yamlIntField(node *yaml.Node, key string) (int, bool) {
 	return n, true
 }
 
+func additionalDiskName(entry *yaml.Node) string {
+	if entry == nil {
+		return ""
+	}
+	if entry.Kind == yaml.ScalarNode && entry.Tag == "!!str" {
+		return strings.TrimSpace(entry.Value)
+	}
+	if entry.Kind == yaml.MappingNode {
+		if nameNode := yamlMappingValue(entry, "name"); nameNode != nil && nameNode.Kind == yaml.ScalarNode && nameNode.Tag == "!!str" {
+			return strings.TrimSpace(nameNode.Value)
+		}
+	}
+	return ""
+}
+
 func mergeAdditionalDisksNode(renderedRoot, existingDisks *yaml.Node) {
 	if existingDisks == nil || existingDisks.Kind != yaml.SequenceNode {
 		return
@@ -1107,18 +1139,16 @@ func mergeAdditionalDisksNode(renderedRoot, existingDisks *yaml.Node) {
 	}
 	knownNames := make(map[string]struct{}, len(renderedDisks.Content))
 	for _, entry := range renderedDisks.Content {
-		if nameNode := yamlMappingValue(entry, "name"); nameNode != nil && nameNode.Value != "" {
-			knownNames[nameNode.Value] = struct{}{}
+		if name := additionalDiskName(entry); name != "" {
+			knownNames[name] = struct{}{}
 		}
 	}
 	for _, entry := range existingDisks.Content {
-		if entry.Kind == yaml.MappingNode {
-			if nameNode := yamlMappingValue(entry, "name"); nameNode != nil && nameNode.Value != "" {
-				if _, dup := knownNames[nameNode.Value]; dup {
-					continue
-				}
-				knownNames[nameNode.Value] = struct{}{}
+		if name := additionalDiskName(entry); name != "" {
+			if _, dup := knownNames[name]; dup {
+				continue
 			}
+			knownNames[name] = struct{}{}
 		}
 		renderedDisks.Content = append(renderedDisks.Content, entry)
 	}
@@ -1332,21 +1362,31 @@ func (d *LimaDriver) RefreshRuntime(ctx context.Context, cfg VMConfig) error {
 		return err
 	}
 
-	d.emitProgress("refreshing", "Refreshing Aerial runtime...", "Replacing VM OS disk...")
-	if _, _, err := d.runLima(ctx, "delete", "--force", d.instanceName); err != nil {
-		return err
-	}
-
 	if err := os.MkdirAll(d.limaHome, 0o700); err != nil {
 		return oops.In(errDomain).With("lima_home", d.limaHome).Wrapf(err, "create LIMA_HOME directory")
 	}
+	pendingRefreshPath := d.pendingRefreshYAMLPath()
+	wrotePending := len(bytes.TrimSpace(existingYAML)) > 0
+	if wrotePending {
+		if err := os.WriteFile(pendingRefreshPath, existingYAML, 0o600); err != nil {
+			return oops.In(errDomain).With("pending_refresh_path", pendingRefreshPath).Wrapf(err, "write pending refresh lima.yaml")
+		}
+	} else {
+		_ = os.Remove(pendingRefreshPath)
+	}
+
+	d.emitProgress("refreshing", "Refreshing Aerial runtime...", "Replacing VM OS disk...")
+	if _, _, err := d.runLima(ctx, "delete", "--force", d.instanceName); err != nil {
+		if wrotePending {
+			_ = os.Remove(pendingRefreshPath)
+		}
+		return err
+	}
+
 	if err := os.WriteFile(d.rootReplacedMarkerPath(), []byte("v1\n"), 0o600); err != nil {
 		return oops.In(errDomain).With("marker_path", d.rootReplacedMarkerPath()).Wrapf(err, "write root-replaced marker")
 	}
 
-	if err := os.MkdirAll(d.limaHome, 0o700); err != nil {
-		return oops.In(errDomain).With("lima_home", d.limaHome).Wrapf(err, "create LIMA_HOME directory")
-	}
 	yamlPath := filepath.Join(d.limaHome, "aerial.yaml")
 	if err := os.WriteFile(yamlPath, yamlBytes, 0o600); err != nil {
 		return oops.In(errDomain).With("yaml_path", yamlPath).Wrapf(err, "write aerial.yaml")
@@ -1356,6 +1396,7 @@ func (d *LimaDriver) RefreshRuntime(ctx context.Context, cfg VMConfig) error {
 	if _, _, err := d.runLimaStreaming(ctx, onLimaLine, "start", "--name="+d.instanceName, "--tty=false", yamlPath); err != nil {
 		return err
 	}
+	_ = os.Remove(pendingRefreshPath)
 
 	d.emitProgress("waiting_cluster", "Starting Aerial services...", "Waiting for Aerial to become ready...")
 	if err := waitForHealth(ctx, d.httpClient, d.healthURL, d.healthPollInterval, d.healthTimeout, d.emitProgress, d.emitLog); err != nil {

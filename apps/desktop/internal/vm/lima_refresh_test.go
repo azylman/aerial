@@ -109,9 +109,12 @@ func TestLimaDriver_ResetIgnoresNotFoundDataDisk(t *testing.T) {
 		Runner:      runner,
 	})
 	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(d.pendingRefreshYAMLPath(), []byte("networks: []\n"), 0o600))
 	require.NoError(t, d.Reset(t.Context()))
 	require.Len(t, runner.calls, 2)
 	assert.Equal(t, []string{"disk", "delete", "--force", DefaultDataDiskName}, runner.calls[1].args)
+	_, err = os.Stat(d.pendingRefreshYAMLPath())
+	assert.ErrorIs(t, err, os.ErrNotExist)
 }
 
 func TestLimaDriver_RefreshRuntime_NotInstalled(t *testing.T) {
@@ -570,6 +573,8 @@ func TestLimaDriver_RefreshRuntime_DeleteFailureDoesNotWriteRootReplacedMarker(t
 	err = d.RefreshRuntime(t.Context(), cfg)
 	require.ErrorContains(t, err, "delete --force aerial")
 	assert.False(t, d.hasRootReplacedMarker(), "must not write root-replaced marker when delete fails")
+	_, statErr := os.Stat(d.pendingRefreshYAMLPath())
+	assert.ErrorIs(t, statErr, os.ErrNotExist, "must remove pending refresh file when delete fails")
 }
 
 func TestLimaDriver_RefreshRuntime_QuiesceFailureAbortsWithoutDelete(t *testing.T) {
@@ -804,12 +809,15 @@ customFlag: true
 	require.NoError(t, yaml.Unmarshal(out, &doc))
 	assert.Len(t, doc["additionalDisks"], 1)
 	assert.Len(t, doc["portForwards"], 1)
-	assert.Empty(t, doc["mounts"])
+	mounts, exists := doc["mounts"]
+	require.True(t, exists)
+	assert.NotNil(t, mounts)
+	assert.Empty(t, mounts)
 	assert.Equal(t, true, doc["customFlag"])
 
-	// Non-sequence overrides are ignored cleanly.
+	// Non-sequence overrides leave rendered sequences (including empty mounts: []) intact.
 	nonSeqOut, err := mergeLimaYAML(
-		[]byte("vmType: vz\nadditionalDisks:\n  - name: aerial-data\nportForwards:\n  - guestPort: 80\n    hostPort: 30080\n"),
+		[]byte("vmType: vz\nmounts: []\nadditionalDisks:\n  - name: aerial-data\nportForwards:\n  - guestPort: 80\n    hostPort: 30080\n"),
 		[]byte("additionalDisks: null\nportForwards: invalid\nmounts: null\n"),
 	)
 	require.NoError(t, err)
@@ -817,7 +825,22 @@ customFlag: true
 	require.NoError(t, yaml.Unmarshal(nonSeqOut, &nonSeqDoc))
 	assert.Len(t, nonSeqDoc["additionalDisks"], 1)
 	assert.Len(t, nonSeqDoc["portForwards"], 1)
-	assert.Nil(t, nonSeqDoc["mounts"])
+	nonSeqMounts, exists := nonSeqDoc["mounts"]
+	require.True(t, exists)
+	assert.NotNil(t, nonSeqMounts)
+	assert.Empty(t, nonSeqMounts)
+
+	scalarMountsOut, err := mergeLimaYAML(
+		[]byte("vmType: vz\nmounts: []\n"),
+		[]byte("mounts: invalid\n"),
+	)
+	require.NoError(t, err)
+	var scalarMountsDoc map[string]any
+	require.NoError(t, yaml.Unmarshal(scalarMountsOut, &scalarMountsDoc))
+	scalarMounts, exists := scalarMountsDoc["mounts"]
+	require.True(t, exists)
+	assert.NotNil(t, scalarMounts)
+	assert.Empty(t, scalarMounts)
 
 	// String-typed/zero/negative port numbers and non-mapping disk entries are handled safely.
 	edgeOut, err := mergeLimaYAML(
@@ -829,6 +852,43 @@ customFlag: true
 	require.NoError(t, yaml.Unmarshal(edgeOut, &edgeDoc))
 	assert.Len(t, edgeDoc["additionalDisks"], 2)
 	assert.Len(t, edgeDoc["portForwards"], 2)
+}
+
+func TestMergeLimaYAML_DeduplicatesScalarAndMappingDisks(t *testing.T) {
+	t.Parallel()
+
+	rendered := []byte("vmType: vz\nadditionalDisks:\n  - name: aerial-data\n    mountPoint: /mnt/lima-aerial-data\n")
+	existing := []byte("additionalDisks:\n  - aerial-data\n  - scratch\n")
+
+	out, err := mergeLimaYAML(rendered, existing)
+	require.NoError(t, err)
+
+	var doc map[string]any
+	require.NoError(t, yaml.Unmarshal(out, &doc))
+	disks, ok := doc["additionalDisks"].([]any)
+	require.True(t, ok)
+	require.Len(t, disks, 2)
+	assert.Equal(t, "aerial-data", disks[0].(map[string]any)["name"])
+	assert.Equal(t, "/mnt/lima-aerial-data", disks[0].(map[string]any)["mountPoint"])
+	assert.Equal(t, "scratch", disks[1])
+
+	dupOut, err := mergeLimaYAML(
+		rendered,
+		[]byte("additionalDisks:\n  - aerial-data\n  - scratch\n  - name: scratch\n  - name: null\n  - name: extra\n"),
+	)
+	require.NoError(t, err)
+	var dupDoc map[string]any
+	require.NoError(t, yaml.Unmarshal(dupOut, &dupDoc))
+	dupDisks, ok := dupDoc["additionalDisks"].([]any)
+	require.True(t, ok)
+	require.Len(t, dupDisks, 4)
+	assert.Equal(t, "aerial-data", dupDisks[0].(map[string]any)["name"])
+	assert.Equal(t, "scratch", dupDisks[1])
+	assert.Nil(t, dupDisks[2].(map[string]any)["name"])
+	assert.Equal(t, "extra", dupDisks[3].(map[string]any)["name"])
+
+	assert.Equal(t, "", additionalDiskName(nil))
+	assert.Equal(t, "", additionalDiskName(&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: "123"}))
 }
 
 func TestMergeLimaYAML_Errors(t *testing.T) {
@@ -962,6 +1022,164 @@ env:
 	assert.Equal(t, 8123, forwards[2].(map[string]any)["guestPort"])
 
 	assert.Equal(t, "1", doc["env"].(map[string]any)["CUSTOM_VAR"])
+	_, statErr := os.Stat(d.pendingRefreshYAMLPath())
+	assert.ErrorIs(t, statErr, os.ErrNotExist)
+}
+
+func TestLimaDriver_RefreshRuntime_PreservesPendingConfigAcrossFailedStart(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	tmpDir := t.TempDir()
+	limaHome := filepath.Join(tmpDir, "lima")
+	instanceDir := filepath.Join(limaHome, "aerial")
+	require.NoError(t, os.MkdirAll(instanceDir, 0o700))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(instanceDir, "lima.yaml"),
+		[]byte(`vmType: vz
+additionalDisks:
+  - aerial-data
+  - scratch
+mounts:
+  - location: "~/shared"
+    writable: true
+networks:
+  - lima: bridged
+    interface: en0
+portForwards:
+  - guestPort: 8123
+    hostPort: 8123
+    hostIP: 0.0.0.0
+env:
+  CUSTOM_VAR: "1"
+provision:
+  - mode: system
+    script: echo custom
+`),
+		0o600,
+	))
+	imgV2 := filepath.Join(tmpDir, "aerial-v2.qcow2")
+	imgV3 := filepath.Join(tmpDir, "aerial-v3.qcow2")
+	require.NoError(t, os.WriteFile(imgV2, []byte("qcow2-v2"), 0o600))
+	require.NoError(t, os.WriteFile(imgV3, []byte("qcow2-v3"), 0o600))
+
+	runner := &stubRunner{
+		results: []stubRunnerResult{
+			// RefreshRuntime (Stopped, already migrated via marker) fails on post-delete start.
+			{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Stopped\"}\n")},
+			{stdout: []byte("{\"name\":\"aerial-data\"}\n")},
+			{},
+			{stderr: []byte("start failed"), err: errors.New("exit 1")},
+			// Follow-up Start sees NotInstalled and must merge pending refresh customizations.
+			{stdout: []byte("")},
+			{stdout: []byte("{\"name\":\"aerial-data\"}\n")},
+			{},
+		},
+	}
+
+	d, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath:        "/bin/limactl",
+		LimaHome:           limaHome,
+		HealthURL:          srv.URL + "/healthz",
+		HealthPollInterval: 5 * time.Millisecond,
+		HealthTimeout:      time.Second,
+		Runner:             runner,
+		HTTPClient:         srv.Client(),
+		PortChecker:        func(int) error { return nil },
+	})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(d.rootReplacedMarkerPath(), []byte("v1\n"), 0o600))
+
+	cfg := DefaultVMConfig()
+	cfg.Arch = "arm64"
+	cfg.ImagePath = imgV2
+	err = d.RefreshRuntime(t.Context(), cfg)
+	require.ErrorContains(t, err, "start --name=aerial")
+	_, statErr := os.Stat(d.pendingRefreshYAMLPath())
+	require.NoError(t, statErr, "pending refresh YAML must remain durable after post-delete start failure")
+
+	// Simulate the deleted instance directory being gone when Start runs later with a newer image.
+	require.NoError(t, os.RemoveAll(instanceDir))
+	cfg.ImagePath = imgV3
+	require.NoError(t, d.Start(t.Context(), cfg))
+
+	aerialYAMLBytes, err := os.ReadFile(filepath.Join(limaHome, "aerial.yaml"))
+	require.NoError(t, err)
+
+	var doc map[string]any
+	require.NoError(t, yaml.Unmarshal(aerialYAMLBytes, &doc))
+
+	images := doc["images"].([]any)
+	assert.Equal(t, imgV3, images[0].(map[string]any)["location"])
+
+	disks := doc["additionalDisks"].([]any)
+	require.Len(t, disks, 2)
+	assert.Equal(t, "aerial-data", disks[0].(map[string]any)["name"])
+	assert.Equal(t, "scratch", disks[1])
+
+	mounts := doc["mounts"].([]any)
+	require.Len(t, mounts, 1)
+	assert.Equal(t, "~/shared", mounts[0].(map[string]any)["location"])
+
+	networks := doc["networks"].([]any)
+	require.Len(t, networks, 1)
+	assert.Equal(t, "bridged", networks[0].(map[string]any)["lima"])
+
+	forwards := doc["portForwards"].([]any)
+	require.Len(t, forwards, 3)
+	assert.Equal(t, 8123, forwards[2].(map[string]any)["guestPort"])
+
+	assert.Equal(t, "1", doc["env"].(map[string]any)["CUSTOM_VAR"])
+	provision := doc["provision"].([]any)
+	require.Len(t, provision, 1)
+
+	_, statErr = os.Stat(d.pendingRefreshYAMLPath())
+	assert.ErrorIs(t, statErr, os.ErrNotExist, "pending refresh YAML must be removed once Start succeeds")
+}
+
+func TestLimaDriver_StartNotInstalled_PendingRefreshError(t *testing.T) {
+	t.Parallel()
+
+	tmpDir := t.TempDir()
+	limaHome := filepath.Join(tmpDir, "lima")
+	imgFile := filepath.Join(tmpDir, "aerial.qcow2")
+	require.NoError(t, os.WriteFile(imgFile, []byte("qcow2"), 0o600))
+
+	runner := &stubRunner{
+		results: []stubRunnerResult{
+			{stdout: []byte("")},
+			{stdout: []byte("{\"name\":\"aerial-data\"}\n")},
+		},
+	}
+
+	d, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath: "/bin/limactl",
+		LimaHome:    limaHome,
+		Runner:      runner,
+		PortChecker: func(int) error { return nil },
+	})
+	require.NoError(t, err)
+	require.NoError(t, os.MkdirAll(d.pendingRefreshYAMLPath(), 0o700))
+
+	cfg := DefaultVMConfig()
+	cfg.Arch = "arm64"
+	cfg.ImagePath = imgFile
+	err = d.Start(t.Context(), cfg)
+	require.ErrorContains(t, err, "read instance lima.yaml")
+
+	// Also verify invalid pending YAML aborts rather than overwriting customizations.
+	require.NoError(t, os.RemoveAll(d.pendingRefreshYAMLPath()))
+	require.NoError(t, os.WriteFile(d.pendingRefreshYAMLPath(), []byte("- bad\n"), 0o600))
+	runner.results = []stubRunnerResult{
+		{stdout: []byte("")},
+		{stdout: []byte("{\"name\":\"aerial-data\"}\n")},
+	}
+	err = d.Start(t.Context(), cfg)
+	require.ErrorContains(t, err, "must be a YAML mapping")
 }
 
 func TestLimaDriver_RefreshRuntime_AbortsWithoutDeleteOnInvalidExistingYAML(t *testing.T) {
