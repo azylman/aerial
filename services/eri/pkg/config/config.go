@@ -16,6 +16,7 @@ import (
 	"github.com/samber/oops"
 	"gopkg.in/yaml.v3"
 
+	"github.com/azylman/aerial/pkg/configrepo"
 	"github.com/azylman/aerial/pkg/pgutil"
 	"github.com/azylman/aerial/pkg/sanitizer"
 )
@@ -345,6 +346,9 @@ type ConfigData struct {
 	GitHubCredential        string `yaml:"github_credential,omitempty"          json:"github_credential,omitempty"`
 	GitAuthorEmail          string `yaml:"git_author_email,omitempty"           json:"git_author_email,omitempty"`
 	GitHubAppPrivateKey     string `yaml:"-"                                    json:"-"`
+
+	// ConfigRepo is the canonical config_repo block.
+	ConfigRepo configrepo.ConfigRepo `yaml:"config_repo,omitempty" json:"config_repo,omitempty"`
 }
 
 // Turn attempt cap bounds for ConfigData.TurnTimeoutMinutes. Restate service timeouts that can
@@ -645,6 +649,7 @@ func (c *ConfigData) UnmarshalYAML(value *yaml.Node) error {
 		HarnessAPIKey               string                       `yaml:"harness_api_key"`
 		DiscordToken                string                       `yaml:"discord_token"`
 		GitHubPAT                   string                       `yaml:"github_pat"`
+		ConfigRepo                  configrepo.ConfigRepo        `yaml:"config_repo"`
 		GitHubAppID                 string                       `yaml:"github_app_id"`
 		GitHubAppInstallationID     string                       `yaml:"github_app_installation_id"`
 		GitHubCredential            string                       `yaml:"github_credential"`
@@ -726,8 +731,9 @@ func (c *ConfigData) UnmarshalYAML(value *yaml.Node) error {
 	c.HarnessAPIKey = raw.HarnessAPIKey
 	c.DiscordToken = raw.DiscordToken
 	c.GitHubPAT = raw.GitHubPAT
-	c.GitHubAppID = strings.TrimSpace(raw.GitHubAppID)
-	c.GitHubAppInstallationID = strings.TrimSpace(raw.GitHubAppInstallationID)
+	c.ConfigRepo = raw.ConfigRepo
+	c.GitHubAppID = firstConfigured(raw.ConfigRepo.GitHubAppID, raw.GitHubAppID)
+	c.GitHubAppInstallationID = firstConfigured(raw.ConfigRepo.GitHubAppInstallationID, raw.GitHubAppInstallationID)
 	c.GitHubCredential = strings.ToLower(strings.TrimSpace(raw.GitHubCredential))
 	c.GitAuthorEmail = strings.TrimSpace(raw.GitAuthorEmail)
 	c.LowEffortModel = strings.TrimSpace(raw.LowEffortModel)
@@ -1209,6 +1215,32 @@ func overrideEnvStr(dst *string, lookup func(string) string, keys ...string) {
 	}
 }
 
+func firstConfigured(vals ...string) string {
+	for _, v := range vals {
+		if !configrepo.IsPlaceholder(v) {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+// applyConfigRepoEnvFallback fills unset or placeholder config repo fields
+// from env vars without overriding explicit YAML values.
+func applyConfigRepoEnvFallback(data *ConfigData, lookup func(string) string) {
+	envOwner, envName := configrepo.ParseRepoURL(lookup("AERIAL_CONFIG_REPO_URL"))
+	fill := func(dst *string, candidates ...string) {
+		if configrepo.IsPlaceholder(*dst) {
+			*dst = firstConfigured(candidates...)
+		}
+	}
+	fill(&data.ConfigRepo.Owner, envOwner)
+	fill(&data.ConfigRepo.Name, envName)
+	fill(&data.ConfigRepo.GitHubAppID, data.GitHubAppID, lookup("GITHUB_APP_ID"))
+	fill(&data.ConfigRepo.GitHubAppInstallationID, data.GitHubAppInstallationID, lookup("GITHUB_APP_INSTALLATION_ID"))
+	fill(&data.GitHubAppID, data.ConfigRepo.GitHubAppID)
+	fill(&data.GitHubAppInstallationID, data.ConfigRepo.GitHubAppInstallationID)
+}
+
 func applyEnvironmentOverrides(data *ConfigData, lookup func(string) string) error {
 	if data == nil {
 		return nil
@@ -1221,6 +1253,7 @@ func applyEnvironmentOverrides(data *ConfigData, lookup func(string) string) err
 	overrideEnvStr(&data.DiscordToken, lookup, "DISCORD_TOKEN", "DISCORD_BOT_TOKEN")
 	overrideEnvStr(&data.GitHubPAT, lookup, "GITHUB_PAT")
 	overrideEnvStr(&data.GitHubAppPrivateKey, lookup, "GITHUB_APP_PRIVATE_KEY")
+	applyConfigRepoEnvFallback(data, lookup)
 	dsn, err := buildPostgresDSN(lookup)
 	if err != nil {
 		return err

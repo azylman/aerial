@@ -135,8 +135,11 @@ describe('AddonConfigStep', () => {
     fireEvent.change(screen.getByLabelText('Google OAuth Client Secret'), { target: { value: 'csec-456' } });
     fireEvent.change(screen.getByLabelText('Primary Email (optional)'), { target: { value: 'alex@example.com' } });
     fireEvent.change(screen.getByLabelText('Assistant Email (optional)'), { target: { value: 'aerial@example.com' } });
-    fireEvent.click(screen.getByLabelText('Enable Gmail'));
-    fireEvent.click(screen.getByLabelText('Enable Calendar'));
+    const gmailSwitch = screen.getByRole('switch', { name: 'Enable Gmail' });
+    expect(gmailSwitch.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByText('Enable Gmail'));
+    expect(gmailSwitch.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(screen.getByRole('switch', { name: 'Enable Calendar' }));
     expect(screen.queryByLabelText('Proactively monitor email & calendar')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Save & Continue →' }));
 
@@ -201,8 +204,8 @@ describe('AddonConfigStep', () => {
     fireEvent.change(screen.getByLabelText('Account nickname'), { target: { value: 'bot' } });
     fireEvent.change(screen.getByLabelText('Handle'), { target: { value: 'aerial.bsky.social' } });
     fireEvent.change(screen.getByLabelText('App Password'), { target: { value: 'app-pass-1' } });
-    fireEvent.click(screen.getByLabelText('Require approval before posting'));
-    fireEvent.click(screen.getByLabelText('Watch mentions'));
+    fireEvent.click(screen.getByRole('switch', { name: 'Require approval before posting' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Watch mentions' }));
     fireEvent.click(screen.getByRole('button', { name: '+ Add Bluesky Account' }));
     expect(screen.getByText('Bluesky Account 2')).toBeTruthy();
     const aliasInputs = screen.getAllByLabelText('Account nickname');
@@ -211,9 +214,9 @@ describe('AddonConfigStep', () => {
     fireEvent.change(handleInputs[1]!, { target: { value: 'alt.bsky.social' } });
     const pwInputs = screen.getAllByLabelText('App Password');
     fireEvent.change(pwInputs[1]!, { target: { value: 'pw2' } });
-    const approvalBoxes = screen.getAllByLabelText('Require approval before posting');
+    const approvalBoxes = screen.getAllByRole('switch', { name: 'Require approval before posting' });
     fireEvent.click(approvalBoxes[1]!);
-    const watchBoxes = screen.getAllByLabelText('Watch mentions');
+    const watchBoxes = screen.getAllByRole('switch', { name: 'Watch mentions' });
     fireEvent.click(watchBoxes[1]!);
 
     const removeButtons = screen.getAllByRole('button', { name: 'Remove' });

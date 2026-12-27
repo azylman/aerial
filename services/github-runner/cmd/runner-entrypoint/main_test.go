@@ -526,3 +526,171 @@ func TestRunWithSignalsForwardsSIGTERM(t *testing.T) {
 	require.Equal(t, 0, code, "runWithSignals() exit code (out: %s)", out.String())
 	require.Contains(t, out.String(), "Caught signal, stopping runner...", "expected signal log")
 }
+
+func TestSeedAntigravityAuth_Skips(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		labels    string
+		srcBody   string
+		createSrc bool
+	}{
+		{name: "non-roborev runner", labels: "self-hosted,ci", srcBody: "tok-123\n", createSrc: true},
+		{name: "missing source file", labels: "self-hosted,roborev", createSrc: false},
+		{name: "whitespace-only source", labels: "self-hosted,roborev", srcBody: "  \n\t ", createSrc: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tmp := t.TempDir()
+			srcPath := filepath.Join(tmp, "antigravity-oauth-token")
+			if tc.createSrc {
+				require.NoError(t, os.WriteFile(srcPath, []byte(tc.srcBody), 0o600))
+			}
+			homeDir := filepath.Join(tmp, "home")
+			var stderr bytes.Buffer
+			seedAntigravityAuth(config{
+				runnerLabels: tc.labels,
+				ubuntuHome:   homeDir,
+				agyAuthSrc:   srcPath,
+				stderr:       &stderr,
+			})
+			_, err := os.Stat(filepath.Join(homeDir, ".gemini", "antigravity-cli", "antigravity-oauth-token"))
+			assert.ErrorIs(t, err, os.ErrNotExist)
+			assert.Empty(t, stderr.String())
+		})
+	}
+}
+
+func TestSeedAntigravityAuth_SeedsFreshConfigDir(t *testing.T) {
+	t.Parallel()
+
+	tmp := t.TempDir()
+	srcPath := filepath.Join(tmp, "src-token")
+	require.NoError(t, os.WriteFile(srcPath, []byte(`{"access_token":"secret"}`+"\n"), 0o600))
+
+	homeDir := filepath.Join(tmp, "home")
+	var stderr bytes.Buffer
+	seedAntigravityAuth(config{
+		runnerLabels: "self-hosted,roborev",
+		ubuntuHome:   homeDir,
+		agyAuthSrc:   srcPath,
+		stderr:       &stderr,
+	})
+	require.Empty(t, stderr.String())
+
+	cfgDir := filepath.Join(homeDir, ".gemini", "antigravity-cli")
+	gotToken, err := os.ReadFile(filepath.Join(cfgDir, "antigravity-oauth-token"))
+	require.NoError(t, err)
+	assert.Equal(t, `{"access_token":"secret"}`+"\n", string(gotToken))
+
+	gotIDRaw, err := os.ReadFile(filepath.Join(cfgDir, "installation_id"))
+	require.NoError(t, err)
+	gotID := strings.TrimSpace(string(gotIDRaw))
+	assert.Len(t, gotID, 36)
+	assert.Equal(t, byte('-'), gotID[8])
+	assert.Equal(t, byte('4'), gotID[14])
+
+	gotJetski, err := os.ReadFile(filepath.Join(cfgDir, "jetski_state.pbtxt"))
+	require.NoError(t, err)
+	assert.Contains(t, string(gotJetski), `installation_uuid:  "`+gotID+`"`)
+	assert.Contains(t, string(gotJetski), "POST_ONBOARDING_STEP_TYPE_ADD_WORKSPACE")
+
+	info, err := os.Stat(filepath.Join(cfgDir, "antigravity-oauth-token"))
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+}
+
+func TestSeedAntigravityAuth_PreservesExistingState(t *testing.T) {
+	t.Parallel()
+
+	tmp := t.TempDir()
+	srcPath := filepath.Join(tmp, "src-token")
+	require.NoError(t, os.WriteFile(srcPath, []byte("new-token\n"), 0o600))
+
+	homeDir := filepath.Join(tmp, "home")
+	cfgDir := filepath.Join(homeDir, ".gemini", "antigravity-cli")
+	require.NoError(t, os.MkdirAll(cfgDir, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(cfgDir, "installation_id"), []byte("existing-id\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(cfgDir, "jetski_state.pbtxt"), []byte("custom-state\n"), 0o600))
+
+	var stderr bytes.Buffer
+	seedAntigravityAuth(config{
+		runnerLabels: "self-hosted,roborev",
+		ubuntuHome:   homeDir,
+		agyAuthSrc:   srcPath,
+		stderr:       &stderr,
+	})
+	require.Empty(t, stderr.String())
+
+	gotToken, err := os.ReadFile(filepath.Join(cfgDir, "antigravity-oauth-token"))
+	require.NoError(t, err)
+	assert.Equal(t, "new-token\n", string(gotToken))
+
+	gotID, err := os.ReadFile(filepath.Join(cfgDir, "installation_id"))
+	require.NoError(t, err)
+	assert.Equal(t, "existing-id\n", string(gotID))
+
+	gotJetski, err := os.ReadFile(filepath.Join(cfgDir, "jetski_state.pbtxt"))
+	require.NoError(t, err)
+	assert.Equal(t, "custom-state\n", string(gotJetski))
+}
+
+func TestSeedAntigravityAuth_LogsWarningOnCreateDirError(t *testing.T) {
+	t.Parallel()
+
+	tmp := t.TempDir()
+	srcPath := filepath.Join(tmp, "src-token")
+	require.NoError(t, os.WriteFile(srcPath, []byte("tok\n"), 0o600))
+
+	// Blocking file where ubuntuHome directory should be forces MkdirAll to fail.
+	blockingHome := filepath.Join(tmp, "not-a-dir")
+	require.NoError(t, os.WriteFile(blockingHome, []byte("x"), 0o600))
+
+	var stderr bytes.Buffer
+	seedAntigravityAuth(config{
+		runnerLabels: "self-hosted,roborev",
+		ubuntuHome:   blockingHome,
+		agyAuthSrc:   srcPath,
+		stderr:       &stderr,
+	})
+	assert.Contains(t, stderr.String(), "failed to create antigravity config dir")
+}
+
+func TestSeedAntigravityAuth_LogsWarningOnWriteErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		blockingDir string
+		wantLog     string
+	}{
+		{name: "token write failure", blockingDir: "antigravity-oauth-token", wantLog: "failed to seed"},
+		{name: "installation_id write failure", blockingDir: "installation_id", wantLog: "failed to write"},
+		{name: "jetski_state write failure", blockingDir: "jetski_state.pbtxt", wantLog: "failed to write"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			tmp := t.TempDir()
+			srcPath := filepath.Join(tmp, "src-token")
+			require.NoError(t, os.WriteFile(srcPath, []byte("tok\n"), 0o600))
+
+			homeDir := filepath.Join(tmp, "home")
+			cfgDir := filepath.Join(homeDir, ".gemini", "antigravity-cli")
+			require.NoError(t, os.MkdirAll(filepath.Join(cfgDir, tc.blockingDir), 0o700))
+
+			var stderr bytes.Buffer
+			seedAntigravityAuth(config{
+				runnerLabels: "self-hosted,roborev",
+				ubuntuHome:   homeDir,
+				agyAuthSrc:   srcPath,
+				stderr:       &stderr,
+			})
+			assert.Contains(t, stderr.String(), tc.wantLog)
+		})
+	}
+}

@@ -821,6 +821,8 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		adminUser = prefetched.botOwnerID
 	}
 	cfgPatch := harness.BootstrapConfigPatch{
+		ConfigRepoOwner:          prParams.Owner,
+		ConfigRepoName:           prParams.Repo,
 		GitHubAppID:              prParams.AppID,
 		GitHubInstallationID:     prParams.InstallationID,
 		Timezone:                 req.Timezone,

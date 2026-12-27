@@ -800,8 +800,8 @@ export default function EnginesStep() {
                                     rel="noopener noreferrer"
                                     className={
                                       openedAuthPage
-                                        ? 'btn btn-secondary btn-sm'
-                                        : 'btn btn-primary btn-sm'
+                                        ? 'btn-secondary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[var(--ae-hairline)] bg-surface-elevated px-3.5 text-xs font-semibold text-ink! no-underline! transition-[border-color,opacity,transform] duration-150 ease-out hover:border-accent/60 hover:no-underline! active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100'
+                                        : 'btn-primary inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-accent/85 bg-accent px-3.5 text-xs font-semibold text-canvas! no-underline! shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] transition-[opacity,box-shadow,transform] duration-150 ease-out hover:opacity-95 hover:no-underline! active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100'
                                     }
                                     onClick={() => setOpenedAuthPage(true)}
                                   >
@@ -852,8 +852,8 @@ export default function EnginesStep() {
                                       type="submit"
                                       className={
                                         openedAuthPage || !activeLogin.auth_url
-                                          ? 'btn btn-primary'
-                                          : 'btn btn-secondary'
+                                          ? 'btn-primary inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-accent/85 bg-accent px-5 py-2.5 text-[0.9rem] font-semibold text-canvas shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] transition-[opacity,box-shadow,transform] duration-150 ease-out hover:opacity-95 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-55 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100'
+                                          : 'btn-secondary inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-[var(--ae-hairline)] bg-surface-elevated px-5 py-2.5 text-[0.9rem] font-semibold text-ink transition-[border-color,opacity,transform] duration-150 ease-out hover:border-accent/60 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-55 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100'
                                       }
                                       disabled={submittingCode || !loginCode.trim()}
                                     >
@@ -986,7 +986,7 @@ export default function EnginesStep() {
                 {selectedEngine.secret_keys.length > 0 ? (
                   <details
                     key={selectedEngine.id}
-                    className="manual-paste-disclosure"
+                    className="rounded-xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] px-3.5 py-[11px] shadow-[var(--ae-card-highlight)] [&>summary]:flex [&>summary]:cursor-pointer [&>summary]:list-none [&>summary]:items-center [&>summary]:justify-between [&>summary]:text-[0.85rem] [&>summary]:font-semibold [&>summary]:text-[var(--ae-subtle-ink)] [&>summary::-webkit-details-marker]:hidden [&>summary::after]:inline-block [&>summary::after]:origin-center [&>summary::after]:text-[1.15rem] [&>summary::after]:leading-none [&>summary::after]:font-medium [&>summary::after]:text-[var(--ae-subtle-ink)] [&>summary::after]:content-['›'] [&>summary::after]:transition-[transform,color] [&>summary::after]:duration-[180ms] [&>summary::after]:ease-[cubic-bezier(0.22,1,0.36,1)] [&[open]>summary::after]:rotate-90 motion-reduce:[&>summary::after]:transition-none"
                     open={!supportsBrowserLogin}
                   >
                     <summary>Or paste credential manually</summary>

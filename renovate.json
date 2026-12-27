@@ -143,7 +143,8 @@
       "description": "Exclude internal ghcr.io/azylman images managed by base-images.yml and Flux",
       "matchManagers": [
         "kubernetes",
-        "bazel-module"
+        "bazel-module",
+        "dockerfile"
       ],
       "matchPackageNames": [
         "/^ghcr\\.io\\/azylman\\//"

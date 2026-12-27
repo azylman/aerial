@@ -1061,6 +1061,8 @@ spec:
               value: ${quote:="}${GITHUB_APP_ID:=}${quote:="}
             - name: GITHUB_APP_INSTALLATION_ID
               value: ${quote:="}${GITHUB_APP_INSTALLATION_ID:=}${quote:="}
+            - name: AERIAL_CONFIG_REPO_URL
+              value: ${quote:="}${AERIAL_CONFIG_REPO_URL:=}${quote:="}
           envFrom:
             - secretRef:
                 name: coven-secret
@@ -1489,6 +1491,12 @@ spec:
               value: /share/aerial-config/services/synapse/synapse.yaml
             - name: K8S_AUTH_ENABLED
               value: "true"
+            - name: AERIAL_CONFIG_REPO_URL
+              value: ${quote:="}${AERIAL_CONFIG_REPO_URL:=}${quote:="}
+            - name: GITHUB_APP_ID
+              value: ${quote:="}${GITHUB_APP_ID:=}${quote:="}
+            - name: GITHUB_APP_INSTALLATION_ID
+              value: ${quote:="}${GITHUB_APP_INSTALLATION_ID:=}${quote:="}
             - name: ERI_URL
               value: http://eri.aerial
             - name: NATS_AERIAL_PASSWORD
@@ -2213,6 +2221,12 @@ spec:
               value: "4026"
             - name: VANADIS_URL
               value: http://vanadis.aerial:4025
+            - name: AERIAL_CONFIG_REPO_URL
+              value: ${quote:="}${AERIAL_CONFIG_REPO_URL:=}${quote:="}
+            - name: GITHUB_APP_ID
+              value: ${quote:="}${GITHUB_APP_ID:=}${quote:="}
+            - name: GITHUB_APP_INSTALLATION_ID
+              value: ${quote:="}${GITHUB_APP_INSTALLATION_ID:=}${quote:="}
             - name: ERI_URL
               value: http://eri.aerial
             - name: AGENT_NAME

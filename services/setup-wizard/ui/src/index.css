@@ -1,19 +1,114 @@
-@layer theme, base, components, utilities;
-
-@import "tailwindcss/theme.css" layer(theme);
-@import "tailwindcss/utilities.css" layer(utilities);
+@import "tailwindcss";
 @import "@aerial/ui/styles/theme.css";
 @source "../../../../web/ui/src";
 
+:root {
+  --ae-card-bg: rgb(var(--ae-surface-rgb) / 0.72);
+  --ae-hairline: var(--ae-glass-hairline);
+  --ae-inset-fill: rgb(255 255 255 / 0.032);
+  --ae-device-code-bg: rgb(255 255 255 / 0.032);
+  --ae-card-highlight: var(--ae-glass-highlight);
+  --ae-subtle-ink: #b4bcd0;
+  --ae-squircle-specular: inset 0 1px 0 rgb(255 255 255 / 0.14);
+  --wizard-backdrop:
+    radial-gradient(760px 520px at 18% 8%, rgb(var(--ae-dark-mauve-rgb) / 0.22), transparent 68%),
+    radial-gradient(680px 480px at 84% 22%, rgb(var(--ae-dark-sapphire-rgb) / 0.16), transparent 68%),
+    radial-gradient(620px 420px at 50% 94%, rgb(var(--ae-dark-mauve-rgb) / 0.08), transparent 72%);
+}
+
+:root[data-theme='light'],
+html.light {
+  --ae-card-bg: rgb(var(--ae-surface-rgb) / 0.78);
+  --ae-inset-fill: var(--ae-glass-inset);
+  --ae-device-code-bg: rgb(255 255 255 / 0.78);
+  --ae-subtle-ink: #475569;
+  --wizard-backdrop:
+    radial-gradient(780px 520px at 16% 6%, rgb(var(--ae-light-cobalt-rgb) / 0.15), transparent 68%),
+    radial-gradient(700px 480px at 86% 20%, rgb(129 140 248 / 0.15), transparent 68%),
+    radial-gradient(640px 440px at 52% 94%, rgb(56 189 248 / 0.12), transparent 72%);
+}
+
 @layer base {
-  button,
-  input,
-  select,
-  textarea {
-    font-family: inherit;
+  html {
+    color-scheme: dark light;
+    background-color: var(--ae-canvas);
+    color: var(--ae-ink);
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Segoe UI', Roboto, Inter, sans-serif;
+    font-optical-sizing: auto;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: var(--ae-canvas);
+    background-image: var(--wizard-backdrop);
+    background-attachment: fixed;
+    color: var(--ae-ink);
+    overscroll-behavior: contain;
+  }
+
+  a {
+    color: var(--ae-accent);
+    text-decoration: none;
+  }
+
+  a:hover {
+    text-decoration: underline;
+  }
+
+  code {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.86em;
   }
 }
 
 #root {
   isolation: isolate;
+}
+
+.step-transition-stage {
+  width: 100%;
+  animation: step-enter-forward 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.step-transition-stage[data-direction='backward'] {
+  animation-name: step-enter-backward;
+}
+
+@keyframes step-enter-forward {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes step-enter-backward {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes connector-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step-transition-stage {
+    animation: none !important;
+  }
 }

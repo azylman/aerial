@@ -141,13 +141,13 @@ func TestHandlePutBuildConcurrency_MissingCSRF(t *testing.T) {
 func TestMergeVanadisBootstrapYAML_DefaultMaxActiveChunks(t *testing.T) {
 	t.Parallel()
 
-	merged, changed, err := mergeVanadisBootstrapYAML("vanadis_restate:\n  github_credential: app\n", "acme", 10, 20)
+	merged, changed, err := mergeVanadisBootstrapYAML("vanadis_restate:\n  github_credential: app\n")
 	require.NoError(t, err)
 	require.True(t, changed)
 	assert.Contains(t, merged, "max_active_chunks: 1")
-	assert.Contains(t, merged, "github_owner: acme")
+	assert.NotContains(t, merged, "github_owner")
 
-	preserved, _, err := mergeVanadisBootstrapYAML("vanadis_restate:\n  github_credential: app\n  max_active_chunks: 4\n", "acme", 10, 20)
+	preserved, _, err := mergeVanadisBootstrapYAML("vanadis_restate:\n  github_credential: app\n  max_active_chunks: 4\n")
 	require.NoError(t, err)
 	assert.Contains(t, preserved, "max_active_chunks: 4")
 	assert.NotContains(t, preserved, "max_active_chunks: 1")
