@@ -396,12 +396,12 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
                   )}
 
                   {activePlatform.id !== 'gcp' && (
-                    <div className="terminal-code-block">
-                      <div className="terminal-shell-bar">
-                        <span className="shell-lang">{activePlatform.shell}</span>
-                        <span className="shell-tag">terminal</span>
+                    <div className="terminal-code-block overflow-hidden rounded-lg border border-border bg-canvas">
+                      <div className="terminal-shell-bar flex items-center justify-between border-b border-border bg-[rgb(var(--ae-surface-elevated-rgb)/0.5)] px-[0.85rem] py-[0.4rem] font-mono text-xs text-ink-muted">
+                        <span>{activePlatform.shell}</span>
+                        <span>terminal</span>
                       </div>
-                      <pre>
+                      <pre className="overflow-x-auto p-5 font-mono text-sm leading-[1.6] text-ink">
                         <code>{activePlatform.command}</code>
                       </pre>
                     </div>

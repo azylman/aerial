@@ -645,13 +645,10 @@ func (s *Server) hydrateWizardStatePRCreds(ctx context.Context, p *configPRParam
 	}
 }
 
-func (*Server) patchBootstrapServiceConfigs(prParams configPRParams, systemChannelID string, prefetched bootstrapPrefetch, files map[string]string) error {
+func (*Server) patchBootstrapServiceConfigs(systemChannelID string, prefetched bootstrapPrefetch, files map[string]string) error {
 	if prefetched.vanadisExists {
 		mergedVanadis, vanadisChanged, mergeErr := mergeVanadisBootstrapYAML(
 			prefetched.existingVanadis,
-			prParams.Owner,
-			prParams.AppID,
-			prParams.InstallationID,
 		)
 		if mergeErr != nil {
 			return mergeErr
@@ -663,9 +660,6 @@ func (*Server) patchBootstrapServiceConfigs(prParams configPRParams, systemChann
 	if prefetched.synapseExists {
 		mergedSynapse, synapseChanged, mergeErr := mergeSynapseBootstrapYAML(
 			prefetched.existingSynapse,
-			prParams.Owner,
-			prParams.AppID,
-			prParams.InstallationID,
 			systemChannelID,
 		)
 		if mergeErr != nil {
@@ -698,30 +692,7 @@ func mergeBootstrapYAMLDoc(existingYAML, fileLabel string, mutate func(doc map[s
 	return string(raw), true, nil
 }
 
-func setGitHubAppYAMLFields(target map[string]any, owner string, appID, installationID int64) bool {
-	changed := false
-	if o := strings.TrimSpace(owner); o != "" && target["github_owner"] != o {
-		target["github_owner"] = o
-		changed = true
-	}
-	if appID > 0 {
-		appIDStr := strconv.FormatInt(appID, 10)
-		if target["github_app_id"] != appIDStr {
-			target["github_app_id"] = appIDStr
-			changed = true
-		}
-	}
-	if installationID > 0 {
-		installIDStr := strconv.FormatInt(installationID, 10)
-		if target["github_app_installation_id"] != installIDStr {
-			target["github_app_installation_id"] = installIDStr
-			changed = true
-		}
-	}
-	return changed
-}
-
-func mergeVanadisBootstrapYAML(existingYAML, owner string, appID, installationID int64) (string, bool, error) {
+func mergeVanadisBootstrapYAML(existingYAML string) (string, bool, error) {
 	return mergeBootstrapYAMLDoc(existingYAML, "vanadis.yaml", func(doc map[string]any) bool {
 		vr, ok := doc["vanadis_restate"].(map[string]any)
 		if !ok || vr == nil {
@@ -737,16 +708,13 @@ func mergeVanadisBootstrapYAML(existingYAML, owner string, appID, installationID
 			vr["max_active_chunks"] = defaultBootstrapMaxActiveChunks
 			changed = true
 		}
-		if setGitHubAppYAMLFields(vr, owner, appID, installationID) {
-			changed = true
-		}
 		return changed
 	})
 }
 
-func mergeSynapseBootstrapYAML(existingYAML, owner string, appID, installationID int64, systemChannelID string) (string, bool, error) {
+func mergeSynapseBootstrapYAML(existingYAML, systemChannelID string) (string, bool, error) {
 	return mergeBootstrapYAMLDoc(existingYAML, "synapse.yaml", func(doc map[string]any) bool {
-		changed := setGitHubAppYAMLFields(doc, owner, appID, installationID)
+		changed := false
 		if chID := strings.TrimSpace(systemChannelID); chID != "" && doc["system_channel_id"] != chID {
 			doc["system_channel_id"] = chID
 			changed = true

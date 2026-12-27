@@ -1,3 +1,4 @@
+import { Button, cn } from '@aerial/ui';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { getAgentPaletteIndex } from '../lib/formatters';
 import { applyTheme, initTheme, nextTheme, subscribeTheme, type ThemeMode } from '../lib/theme';
@@ -13,21 +14,30 @@ const TONE_COLOR: Readonly<Record<PermetTone, string | undefined>> = {
   warning: 'var(--accent-crimson)',
 };
 
+const TONE_TEXT_CLASS: Readonly<Record<PermetTone, string>> = {
+  idle: 'text-ink-muted',
+  optimal: 'text-ok',
+  stable: 'text-warn',
+  warning: 'text-danger',
+};
+
 const PermetGauge = memo(function PermetGauge() {
   const services = useConsoleStore((s) => s.status.cluster.data?.services ?? null);
   const score = useMemo(() => permetScore(services), [services]);
   const color = TONE_COLOR[score.tone];
   return (
-    <div className="permet-gauge status-pill">
+    <div className="permet-gauge status-pill inline-flex items-center gap-1.5 rounded-full border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-2.5 py-1 font-[family-name:var(--font-mono)] text-[11px] font-semibold leading-none whitespace-nowrap text-ink max-md:order-2">
       <span className="pulse-dot healthy" />
-      <span id="permet-score-val" className={`permet-val ${score.tone}`} style={color === undefined ? undefined : { color }}>
+      <span
+        id="permet-score-val"
+        className={cn('permet-val tabular-nums', score.tone, TONE_TEXT_CLASS[score.tone])}
+        style={color === undefined ? undefined : { color }}
+      >
         {score.label}
       </span>
     </div>
   );
 });
-
-
 
 const ThemeToggle = memo(function ThemeToggle() {
   const [theme, setTheme] = useState<ThemeMode>(() => initTheme());
@@ -35,9 +45,10 @@ const ThemeToggle = memo(function ThemeToggle() {
   useEffect(() => subscribeTheme(setTheme), []);
 
   return (
-    <button
-      type="button"
-      className="theme-toggle-btn"
+    <Button
+      variant="secondary"
+      size="sm"
+      className="theme-toggle-btn h-auto min-h-7 gap-1.5 rounded-full border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-2.5 py-1 font-[family-name:var(--font-mono)] text-[11px] font-semibold leading-none text-ink transition-[background-color,border-color,color] duration-150 ease-out hover:border-[var(--card-border-hover)] hover:bg-surface hover:text-ink max-md:order-2 motion-reduce:transition-none"
       aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
       title={theme === 'dark' ? 'Switch to light theme (Polar Slate)' : 'Switch to dark theme (Catppuccin Mocha)'}
       onClick={() => {
@@ -47,8 +58,8 @@ const ThemeToggle = memo(function ThemeToggle() {
       }}
     >
       <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={14} />
-      <span className="theme-toggle-label">{theme === 'dark' ? 'Light' : 'Dark'}</span>
-    </button>
+      <span className="theme-toggle-label tabular-nums">{theme === 'dark' ? 'Light' : 'Dark'}</span>
+    </Button>
   );
 });
 
@@ -68,7 +79,11 @@ export const AgentSelector = memo(function AgentSelector() {
   }, [configured]);
 
   return (
-    <nav className="agent-selector-bar" role="toolbar" aria-label="Agent Selector">
+    <nav
+      className="agent-selector-bar inline-flex items-center gap-0.5 rounded-full border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] p-0.5 max-md:order-2"
+      role="toolbar"
+      aria-label="Agent Selector"
+    >
       {agents.map((agent) => {
         const isSelected = selectedAgent === agent;
         const label = agent === 'all' ? 'All' : agent.charAt(0).toUpperCase() + agent.slice(1);
@@ -77,7 +92,12 @@ export const AgentSelector = memo(function AgentSelector() {
           <button
             key={agent}
             type="button"
-            className={isSelected ? 'agent-pill active' : 'agent-pill'}
+            className={cn(
+              'agent-pill min-h-6 cursor-pointer rounded-full border-none px-[9px] py-[3px] font-[family-name:var(--font-mono)] text-[11px] font-semibold leading-none whitespace-nowrap transition-[background-color,color,box-shadow] duration-150 ease-out motion-reduce:transition-none',
+              isSelected
+                ? 'active bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
+                : 'bg-transparent text-ink-muted hover:bg-[var(--tab-hover-bg)] hover:text-ink',
+            )}
             data-agent={agent}
             {...(palette >= 0 ? { 'data-agent-palette': String(palette) } : {})}
             aria-pressed={isSelected}
@@ -97,16 +117,17 @@ export const AgentSelector = memo(function AgentSelector() {
  */
 export const Header = memo(function Header() {
   return (
-    <header className="hud-header">
-      <div className="hud-header-inner">
-        <div className="cmd-left">
-          <div className="brand-block">
-            <div className="brand-badge">
+    <header className="hud-header sticky top-0 z-[100] mb-0 min-h-[54px] w-full rounded-none border-0 border-b-[0.5px] border-solid border-b-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-5 py-2 shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-[16px] [contain:layout_style] max-md:min-h-0 max-md:px-3 max-md:py-2">
+      <div className="hud-header-inner mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-[14px] max-md:gap-2">
+        <div className="cmd-left flex flex-wrap items-center gap-4 max-md:order-1 max-md:w-auto">
+          <div className="brand-block flex items-center gap-2.5">
+            <div className="brand-badge inline-flex size-6 shrink-0 items-center justify-center leading-none">
               <svg
                 xmlns="http://www.w3.org/2000/svg"
                 viewBox="0 0 128 128"
                 fill="none"
                 aria-hidden="true"
+                className="block size-full"
               >
                 <defs>
                   <linearGradient id="aerial-tile-bg" x1="0" y1="0" x2="0" y2="128" gradientUnits="userSpaceOnUse">
@@ -137,13 +158,15 @@ export const Header = memo(function Header() {
                 </g>
               </svg>
             </div>
-            <div className="brand-text">
-              <h1>Aerial Console</h1>
+            <div className="brand-text min-w-0">
+              <h1 className="m-0 whitespace-nowrap font-[family-name:var(--font-heading)] text-[14px] font-bold tracking-[-0.01em] text-ink">
+                Aerial Console
+              </h1>
             </div>
           </div>
           <TabBar />
         </div>
-        <div className="cmd-right">
+        <div className="cmd-right flex flex-wrap items-center gap-3 max-md:contents">
           <AgentSelector />
           <PermetGauge />
           <ThemeToggle />

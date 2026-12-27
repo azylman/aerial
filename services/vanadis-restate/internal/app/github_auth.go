@@ -22,6 +22,7 @@ import (
 	"github.com/samber/oops"
 	"gopkg.in/yaml.v3"
 
+	"github.com/azylman/aerial/pkg/configrepo"
 	"github.com/azylman/aerial/pkg/githubauth"
 	"github.com/azylman/aerial/pkg/tracing"
 )
@@ -133,8 +134,44 @@ func ReadServiceSettings(path string, readFile func(string) ([]byte, error)) (Se
 	}, nil
 }
 
-// WithServiceSettings returns c with the service config's owner and App IDs
-// applied; the YAML is their only source.
+// ReadServiceSettingsWithFallback resolves the owner and App IDs through
+// pkg/configrepo: config.yaml's config_repo block wins, then the legacy
+// vanadis.yaml values, then AERIAL_CONFIG_REPO_URL / GITHUB_APP_ID /
+// GITHUB_APP_INSTALLATION_ID. A missing vanadis.yaml is allowed; any other
+// read or parse failure, or an owner unresolved from every source, is an error.
+func ReadServiceSettingsWithFallback(servicePath, rootConfigPath string, readFile func(string) ([]byte, error), getenv func(string) string) (ServiceSettings, error) {
+	var cfg serviceYAML
+	data, err := readFile(servicePath)
+	switch {
+	case err == nil:
+		if uErr := yaml.Unmarshal(data, &cfg); uErr != nil {
+			return ServiceSettings{}, oops.In(errDomain).Wrapf(uErr, "parse service config %s", servicePath)
+		}
+	case errors.Is(err, os.ErrNotExist):
+	default:
+		return ServiceSettings{}, oops.In(errDomain).Wrapf(err, "read service config %s", servicePath)
+	}
+	vr := cfg.VanadisRestate
+	resolved, err := configrepo.Load(rootConfigPath, readFile, configrepo.LegacyValues{
+		Owner:                   vr.GitHubOwner,
+		GitHubAppID:             vr.GitHubAppID,
+		GitHubAppInstallationID: vr.GitHubAppInstallationID,
+	}, getenv)
+	if err != nil {
+		return ServiceSettings{}, oops.In(errDomain).Wrapf(err, "resolve config_repo")
+	}
+	owner := strings.Trim(strings.TrimSpace(resolved.Owner), "/")
+	if owner == "" {
+		return ServiceSettings{}, oops.In(errDomain).Errorf("github owner is not set in config_repo (%s), vanadis_restate.github_owner (%s), or AERIAL_CONFIG_REPO_URL", rootConfigPath, servicePath)
+	}
+	return ServiceSettings{
+		GitHubOwner:             owner,
+		GitHubAppID:             strings.TrimSpace(resolved.GitHubAppID),
+		GitHubAppInstallationID: strings.TrimSpace(resolved.GitHubAppInstallationID),
+	}, nil
+}
+
+// WithServiceSettings returns c with the resolved owner and App IDs applied.
 func (c Config) WithServiceSettings(s ServiceSettings) Config {
 	c.GitHubOwner = s.GitHubOwner
 	c.GitHubAppID = s.GitHubAppID

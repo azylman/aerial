@@ -7,8 +7,6 @@ import { useSearchShortcutTarget } from '../../hooks/useKeyboardShortcuts';
 import { useTabActive } from '../../hooks/useTabActive';
 import { filterByAgent } from '../../store/selectors';
 import { type ConsoleState, useConsoleStore } from '../../store/store';
-import '../../styles/controls.css';
-import '../../styles/sections.css';
 import { syncFacts } from './data';
 import { FactCard } from './FactCard';
 import {
