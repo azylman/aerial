@@ -427,12 +427,24 @@ describe('HandbookView component', () => {
       const secondSection = document.getElementById('section-second-subsection')!;
       act(() => {
         observerCallback?.([
+          { isIntersecting: false, target: secondSection } as unknown as IntersectionObserverEntry,
+        ]);
+      });
+      expect(secondLink.classList.contains('active')).toBe(false);
+
+      act(() => {
+        observerCallback?.([
           { isIntersecting: true, target: secondSection } as unknown as IntersectionObserverEntry,
         ]);
       });
 
       expect(secondLink.classList.contains('active')).toBe(true);
       expect(secondLink.getAttribute('aria-current')).toBe('location');
+
+      const firstLink = within(rail).getByText('Synthetic Thesis Section');
+      fireEvent.click(firstLink);
+      expect(firstLink.classList.contains('active')).toBe(true);
+      expect(secondLink.classList.contains('active')).toBe(false);
     } finally {
       vi.unstubAllGlobals();
     }

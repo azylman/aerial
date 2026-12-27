@@ -1,5 +1,6 @@
 import { type ReactNode, useMemo, useState } from 'react';
 import changelogRaw from '@changelog?raw';
+import { Badge, Button, cn } from '@aerial/ui';
 import { type ChangelogEntry, parseChangelog } from '../data/changelogParser';
 
 export type ChangelogFilter = 'all' | 'day' | 'week';
@@ -30,7 +31,10 @@ export function renderInlineMarkdown(text: string): ReactNode[] {
       nodes.push(<strong key={key}>{token.slice(2, -2)}</strong>);
     } else if (token.startsWith('`') && token.endsWith('`')) {
       nodes.push(
-        <code key={key} className="changelog-inline-code">
+        <code
+          key={key}
+          className="rounded border border-border bg-surface-elevated px-[0.35rem] py-[0.05rem] text-[0.85em]"
+        >
           {token.slice(1, -1)}
         </code>
       );
@@ -41,7 +45,7 @@ export function renderInlineMarkdown(text: string): ReactNode[] {
           <a
             key={key}
             href={linkMatch[2]}
-            className="changelog-pr-link"
+            className="whitespace-nowrap font-semibold text-accent"
             target="_blank"
             rel="noopener noreferrer"
           >
@@ -95,83 +99,127 @@ export function ChangelogView({
   };
 
   return (
-    <div className="changelog-view" data-testid="changelog-view">
-      <header className="changelog-header">
-        <div className="changelog-header-text">
-          <span className="changelog-eyebrow">RELEASE FEED</span>
-          <h1 className="changelog-title">Changelog</h1>
-          <p className="changelog-subtitle">
+    <div className="mx-auto flex max-w-[880px] flex-col gap-8" data-testid="changelog-view">
+      <header className="flex flex-wrap items-start justify-between gap-5 border-b border-border pb-6 sm:items-end">
+        <div className="max-w-[600px]">
+          <span className="mb-[0.4rem] inline-block font-mono text-xs font-bold tracking-[0.08em] text-accent">
+            RELEASE FEED
+          </span>
+          <h1 className="mb-2 text-[2rem] font-extrabold leading-[1.2] text-ink">Changelog</h1>
+          <p className="text-[0.95rem] text-ink-muted">
             The last 7 days are tracked day-by-day and older changes are rolled up week-by-week to
             help you decide when to upgrade.
           </p>
         </div>
 
-        <div className="changelog-filters" role="group" aria-label="Filter changelog entries">
+        <div
+          className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface p-1"
+          role="group"
+          aria-label="Filter changelog entries"
+        >
           {FILTER_OPTIONS.map((option) => {
             const isSelected = activeFilter === option.id;
             return (
-              <button
+              <Button
                 key={option.id}
                 type="button"
-                className={`changelog-filter-btn ${isSelected ? 'active' : ''}`}
+                variant="ghost"
+                size="sm"
+                className={cn(
+                  'h-auto rounded-md border-0 px-3 py-[0.35rem] text-[0.8125rem] font-semibold',
+                  isSelected
+                    ? 'active bg-surface-elevated text-accent shadow-[inset_0_0_0_1px_var(--ae-border)] hover:bg-surface-elevated hover:text-accent'
+                    : 'bg-transparent text-ink-muted hover:bg-surface-elevated hover:text-ink'
+                )}
                 aria-pressed={isSelected}
                 data-testid={`changelog-filter-${option.id}`}
                 onClick={() => handleFilterSelect(option.id)}
               >
                 {option.label}
-              </button>
+              </Button>
             );
           })}
         </div>
       </header>
 
       {filteredEntries.length === 0 ? (
-        <div className="changelog-empty" data-testid="changelog-empty">
-          <h2 className="changelog-empty-title">
+        <div
+          className="rounded-xl border border-dashed border-border bg-surface px-6 py-12 text-center"
+          data-testid="changelog-empty"
+        >
+          <h2 className="mb-[0.4rem] text-[1.15rem] font-bold text-ink">
             {entries.length === 0 ? 'No changelog entries yet' : 'No matching entries'}
           </h2>
-          <p className="changelog-empty-copy">
+          <p className="mx-auto max-w-[480px] text-[0.95rem] text-ink-muted">
             {entries.length === 0
               ? 'Nightly summaries will appear here automatically as changes land on main.'
               : `No ${activeFilter === 'day' ? 'daily' : 'weekly'} entries are available yet. Switch back to All to see the full history.`}
           </p>
         </div>
       ) : (
-        <div className="changelog-timeline" data-testid="changelog-timeline">
+        <div className="flex flex-col gap-6" data-testid="changelog-timeline">
           {filteredEntries.map((entry) => {
             const isHighlighted = activeEntryId === entry.id;
             return (
               <article
                 key={entry.id}
                 id={entry.id}
-                className={`changelog-entry ${isHighlighted ? 'changelog-entry-active' : ''}`}
+                className={cn(
+                  'scroll-mt-[7.5rem] rounded-xl border bg-surface p-[1.15rem] transition-[border-color] duration-150 ease-out sm:p-6',
+                  isHighlighted ? 'changelog-entry-active border-accent' : 'border-border'
+                )}
                 data-testid={`changelog-entry-${entry.id}`}
               >
-                <div className="changelog-entry-header">
-                  <h2 className="changelog-entry-title">
-                    <a href={`#/changelog/${entry.id}`} className="changelog-entry-anchor">
+                <div className="mb-4 flex flex-col items-start justify-between gap-3 border-b border-border pb-3 sm:flex-row sm:items-center">
+                  <h2 className="text-xl font-bold text-ink">
+                    <a
+                      href={`#/changelog/${entry.id}`}
+                      className="text-inherit no-underline hover:text-accent hover:no-underline"
+                    >
                       {entry.title}
                     </a>
                   </h2>
-                  <span className={`changelog-kind-badge changelog-kind-${entry.kind}`}>
+                  <Badge
+                    tone={entry.kind === 'day' ? 'accent' : 'neutral'}
+                    size="sm"
+                    className={cn(
+                      'shrink-0 bg-surface-elevated px-[0.55rem] py-[0.15rem] font-mono text-xs font-semibold',
+                      entry.kind === 'day'
+                        ? 'border-accent text-accent dark:bg-surface-elevated'
+                        : 'border-border text-ink-muted'
+                    )}
+                  >
                     {entry.kind === 'day' ? 'Daily' : 'Weekly'}
-                  </span>
+                  </Badge>
                 </div>
 
-                <div className="changelog-entry-body">
+                <div className="flex flex-col gap-[1.15rem]">
                   {entry.sections.map((section, idx) => {
                     const breaking = isBreakingHeading(section.heading);
                     return (
                       <section
                         key={`${entry.id}-${section.heading || idx}`}
-                        className={`changelog-section ${breaking ? 'changelog-section-breaking' : ''}`}
+                        className={cn(
+                          breaking &&
+                            'changelog-section-breaking rounded-lg border border-warn border-l-4 bg-surface-elevated px-4 py-[0.9rem]'
+                        )}
                       >
                         {section.heading ? (
-                          <h3 className="changelog-section-heading">{section.heading}</h3>
+                          <h3
+                            className={cn(
+                              'mb-2 text-[0.9rem] font-bold uppercase tracking-[0.04em]',
+                              breaking ? 'text-warn' : 'text-ink-muted'
+                            )}
+                          >
+                            {section.heading}
+                          </h3>
                         ) : null}
-                        <ul className="changelog-list">
+                        <ul className="flex list-disc flex-col gap-[0.45rem] pl-5">
                           {section.items.map((item, itemIdx) => (
-                            <li key={`${entry.id}-${idx}-${itemIdx}`} className="changelog-list-item">
+                            <li
+                              key={`${entry.id}-${idx}-${itemIdx}`}
+                              className="text-[0.95rem] leading-[1.55] text-ink"
+                            >
                               {renderInlineMarkdown(item)}
                             </li>
                           ))}
