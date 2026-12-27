@@ -1,14 +1,17 @@
 import { fileURLToPath } from 'node:url';
 import babel from '@rolldown/plugin-babel';
+import tailwindcss from '@tailwindcss/vite';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import { searchForWorkspaceRoot } from 'vite';
 import { defineConfig } from 'vitest/config';
 
 const THEME_DIR = fileURLToPath(new URL('../../../web/theme', import.meta.url));
+const UI_DIR = fileURLToPath(new URL('../../../web/ui', import.meta.url));
 
 export default defineConfig({
   base: './',
   plugins: [
+    tailwindcss(),
     react(),
     babel({
       presets: [reactCompilerPreset()],
@@ -21,7 +24,7 @@ export default defineConfig({
   },
   server: {
     fs: {
-      allow: [searchForWorkspaceRoot(process.cwd()), THEME_DIR],
+      allow: [searchForWorkspaceRoot(process.cwd()), THEME_DIR, UI_DIR],
     },
   },
   build: {

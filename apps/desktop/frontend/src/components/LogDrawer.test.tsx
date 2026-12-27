@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useDesktopStore } from '../store/desktopStore';
 import LogDrawer from './LogDrawer';
@@ -25,9 +25,9 @@ describe('LogDrawer', () => {
     );
 
     useDesktopStore.getState().setLogsState({ kind: 'loading' });
-    const { container } = render(<LogDrawer onRefresh={vi.fn()} onClose={vi.fn()} />);
+    render(<LogDrawer onRefresh={vi.fn()} onClose={vi.fn()} />);
 
-    expect(container.querySelector('pre.log-output')).toBeNull();
+    expect(screen.queryByRole('log', { name: 'Log output' })).toBeNull();
 
     act(() => {
       useDesktopStore.getState().setLogsState({
@@ -36,9 +36,8 @@ describe('LogDrawer', () => {
       });
     });
 
-    const pre = container.querySelector('pre.log-output');
-    expect(pre).not.toBeNull();
-    expect(pre?.scrollTop).toBe(420);
+    const pre = screen.getByRole('log', { name: 'Log output' });
+    expect(pre.scrollTop).toBe(420);
 
     fakeScrollHeight = 860;
     act(() => {
@@ -48,7 +47,7 @@ describe('LogDrawer', () => {
       });
     });
 
-    expect(pre?.scrollTop).toBe(860);
+    expect(pre.scrollTop).toBe(860);
   });
 
   it('disables Copy when logs are loading, empty, or errored', () => {
@@ -80,8 +79,8 @@ describe('LogDrawer', () => {
       lines: ['k3s ready', 'aerial-eri healthy'],
     });
 
-    const { container, unmount } = render(<LogDrawer onRefresh={vi.fn()} onClose={vi.fn()} />);
-    const actions = container.querySelectorAll('.log-toolbar button');
+    const { unmount } = render(<LogDrawer onRefresh={vi.fn()} onClose={vi.fn()} />);
+    const actions = within(screen.getByRole('toolbar', { name: 'Log actions' })).getAllByRole('button');
     expect(actions[0]?.textContent).toBe('Copy Logs');
     expect(actions[1]?.textContent).toBe('Refresh');
 
@@ -189,14 +188,13 @@ describe('LogDrawer', () => {
     );
 
     useDesktopStore.getState().setLogsOpen(true);
-    const { container } = render(<LogDrawer onRefresh={vi.fn()} onClose={vi.fn()} />);
+    render(<LogDrawer onRefresh={vi.fn()} onClose={vi.fn()} />);
 
     act(() => {
       useDesktopStore.getState().appendLogLine('[12:00:00] [install] first');
     });
 
-    const pre = container.querySelector('pre.log-output') as HTMLPreElement;
-    expect(pre).not.toBeNull();
+    const pre = screen.getByRole('log', { name: 'Log output' }) as HTMLPreElement;
     expect(pre.scrollTop).toBe(500);
 
     // User scrolls up away from the bottom (500 - 200 - 100 = 200 > 24).
@@ -218,5 +216,28 @@ describe('LogDrawer', () => {
       useDesktopStore.getState().appendLogLine('[12:00:02] [install] third');
     });
     expect(pre.scrollTop).toBe(620);
+  });
+
+  it('stays open when interacting with outside controls and closes on Done or Escape', () => {
+    const onClose = vi.fn();
+    useDesktopStore.getState().setLogsState({ kind: 'ready', lines: ['line 1'] });
+
+    render(
+      <>
+        <button type="button">Outside Control</button>
+        <LogDrawer onRefresh={vi.fn()} onClose={onClose} />
+      </>,
+    );
+
+    const outsideButton = screen.getByRole('button', { name: 'Outside Control' });
+    fireEvent.pointerDown(outsideButton);
+    fireEvent.click(outsideButton);
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Activity Logs' }), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close logs' }));
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });
