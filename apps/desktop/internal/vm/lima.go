@@ -1199,10 +1199,14 @@ var (
 	_ DiskPruner               = (*LimaDriver)(nil)
 )
 
-const preRolloutPruneScript = "if [ -x /usr/local/bin/aerial-prune-cache.sh ]; then /usr/local/bin/aerial-prune-cache.sh --pre-rollout || true; else /usr/local/bin/k3s crictl rmi --prune || true; fi"
+// /usr/local/bin/aerial-prune-cache.sh is provisioned by the companion VM cache-pruning change
+// (outside this chunk's parallel boundary) and exits 0 on benign lock skips; older VM images
+// without the script fall back to unused-image pruning.
+const preRolloutPruneScript = "if [ -x /usr/local/bin/aerial-prune-cache.sh ]; then /usr/local/bin/aerial-prune-cache.sh --pre-rollout; else /usr/local/bin/k3s crictl rmi --prune; fi"
 
 // PruneDisk runs the VM's pre-rollout cache and container-image cleanup script when the VM is
-// running, falling back to best-effort k3s image pruning on older VM images.
+// running, falling back to k3s image pruning on older VM images. Non-zero guest exit statuses
+// are returned so callers can log a warning without aborting the update.
 func (d *LimaDriver) PruneDisk(ctx context.Context) error {
 	status, err := d.Status(ctx)
 	if err != nil {

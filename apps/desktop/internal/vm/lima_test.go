@@ -1410,8 +1410,9 @@ func TestLimaDriver_PruneDisk_RunningRunsPreRolloutWithFallback(t *testing.T) {
 	assert.Equal(t, []string{"shell", "aerial", "--", "sudo", "sh", "-c", preRolloutPruneScript}, runner.calls[1].args)
 	script := runner.calls[1].args[len(runner.calls[1].args)-1]
 	assert.Contains(t, script, "-x /usr/local/bin/aerial-prune-cache.sh")
-	assert.Contains(t, script, "/usr/local/bin/aerial-prune-cache.sh --pre-rollout || true")
-	assert.Contains(t, script, "else /usr/local/bin/k3s crictl rmi --prune || true")
+	assert.Contains(t, script, "/usr/local/bin/aerial-prune-cache.sh --pre-rollout;")
+	assert.Contains(t, script, "else /usr/local/bin/k3s crictl rmi --prune;")
+	assert.NotContains(t, script, "|| true")
 }
 
 func TestLimaDriver_PruneDisk_NonRunningNoOp(t *testing.T) {
