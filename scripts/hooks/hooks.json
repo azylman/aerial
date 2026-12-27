@@ -129,5 +129,19 @@
         ]
       }
     ]
+  },
+  "custom-hooks": {
+    "PreToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "hook-guard custom",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
   }
 }
