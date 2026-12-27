@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { Badge, Card, cn } from '@aerial/ui';
 
 export interface UseCaseStep {
   text: string;
@@ -386,17 +387,21 @@ export function UseCaseGallery() {
     USE_CASE_SCENARIOS.find((s) => s.id === activeScenarioId) ?? DEFAULT_SCENARIO;
 
   return (
-    <div className="usecase-gallery" data-testid="use-case-gallery">
-      <div className="usecase-header">
-        <div className="section-eyebrow">Day-in-the-Life Workflows</div>
-        <h2 className="section-title">What Aerial Does in Practice</h2>
-        <p className="section-subtitle">
+    <div className="flex flex-col gap-6" data-testid="use-case-gallery">
+      <div>
+        <div className="mb-2 text-[0.8125rem] font-bold uppercase tracking-[0.1em] text-accent">
+          Day-in-the-Life Workflows
+        </div>
+        <h2 className="mb-3 text-[clamp(1.75rem,3.5vw,2.5rem)] font-extrabold leading-[1.2] text-ink">
+          What Aerial Does in Practice
+        </h2>
+        <p className="mb-8 max-w-[760px] text-[1.0625rem] leading-[1.6] text-ink-muted">
           Explore how Aerial handles everyday browser, phone, and scheduling errands alongside
           autonomous code delivery, cross-repository releases, and incident triage.
         </p>
 
         {/* Compact scenario selector */}
-        <div className="usecase-tabs" role="tablist" aria-label="Use cases navigation">
+        <div className="mt-5 flex flex-wrap gap-2" role="tablist" aria-label="Use cases navigation">
           {USE_CASE_SCENARIOS.map((scenario) => {
             const isSelected = activeScenario.id === scenario.id;
             return (
@@ -406,17 +411,23 @@ export function UseCaseGallery() {
                 role="tab"
                 aria-selected={isSelected}
                 aria-controls="usecase-active-panel"
-                className={`usecase-pill-btn ${isSelected ? 'active' : ''}`}
+                className={cn(
+                  'inline-flex cursor-pointer items-center gap-2 rounded-full border px-[0.95rem] py-[0.55rem] text-sm font-semibold text-ink transition-[border-color,background-color,box-shadow] duration-150 ease-out hover:border-accent hover:bg-surface-elevated',
+                  isSelected
+                    ? 'active border-accent bg-surface-elevated shadow-[0_0_0_1px_var(--ae-accent)]'
+                    : 'border-border bg-surface',
+                )}
                 onClick={() => setActiveScenarioId(scenario.id)}
                 data-testid={`usecase-tab-${scenario.id}`}
               >
                 <span
-                  className={`usecase-pill-dot ${
-                    scenario.kind === 'errand' ? 'dot-errand' : 'dot-platform'
-                  }`}
+                  className={cn(
+                    'size-2 shrink-0 rounded-full',
+                    scenario.kind === 'errand' ? 'bg-ok' : 'bg-accent',
+                  )}
                   aria-hidden="true"
                 />
-                <span className="usecase-pill-label">{scenario.pill}</span>
+                <span className="whitespace-nowrap">{scenario.pill}</span>
               </button>
             );
           })}
@@ -424,57 +435,84 @@ export function UseCaseGallery() {
       </div>
 
       {/* Chat-native Discord thread card */}
-      <div
-        className="usecase-thread-card"
+      <Card
+        variant="glass"
+        size="md"
+        className="gap-0 overflow-hidden rounded-[0.875rem] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-0 backdrop-blur-md"
         id="usecase-active-panel"
         role="tabpanel"
         data-testid="usecase-active-panel"
       >
         {/* (a) Thread header */}
-        <div className="usecase-thread-header">
-          <span className="usecase-thread-channel">{activeScenario.channel}</span>
-          <span
-            className={`usecase-category-pill ${
-              activeScenario.kind === 'errand' ? 'cat-errand' : 'cat-platform'
-            }`}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-elevated px-4 py-3 sm:px-[1.35rem] sm:py-[0.85rem]">
+          <span className="font-mono text-[0.8125rem] font-semibold text-ink">{activeScenario.channel}</span>
+          <Badge
+            tone={activeScenario.kind === 'errand' ? 'ok' : 'accent'}
+            size="sm"
+            className={cn(
+              'px-[0.6rem] py-[0.2rem] font-mono text-[0.6875rem] font-bold uppercase tracking-[0.04em]',
+              activeScenario.kind === 'errand'
+                ? 'border-ok/32 bg-ok/14 text-ok dark:bg-ok/14'
+                : 'border-accent/32 bg-accent/14 text-accent dark:bg-accent/14',
+            )}
           >
             {activeScenario.category}
-          </span>
+          </Badge>
         </div>
 
-        <div className="usecase-thread-body">
+        <div className="flex flex-col gap-4 px-4 py-[1.15rem] sm:gap-5 sm:px-[1.35rem] sm:py-6">
           {/* (b) Opening message: Aerial proactive alert with options OR user prompt */}
           {activeScenario.proactive ? (
             <>
-              <div className="usecase-msg-row">
-                <div className="usecase-avatar usecase-avatar-agent" aria-hidden="true">
+              <div className="flex items-start gap-[0.85rem]">
+                <div
+                  className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-accent/35 bg-accent/18 font-mono text-xs font-extrabold text-accent sm:size-[2.125rem] sm:text-[0.8125rem]"
+                  aria-hidden="true"
+                >
                   A
                 </div>
-                <div className="usecase-msg-content">
-                  <div className="usecase-msg-author">
-                    <span className="usecase-author-name">Aerial</span>
-                    <span className="usecase-agent-badge">AGENT</span>
-                    <span className="usecase-trigger-badge">{activeScenario.proactive.badge}</span>
-                    <span className="usecase-author-meta">{activeScenario.proactive.meta}</span>
+                <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
+                  <div className="flex items-center gap-[0.45rem]">
+                    <span className="text-sm font-bold text-ink">Aerial</span>
+                    <Badge
+                      tone="accent"
+                      size="sm"
+                      className="rounded border-accent/32 bg-accent/16 px-[0.4rem] py-[0.1rem] font-mono text-[0.625rem] font-bold tracking-[0.05em] text-accent dark:bg-accent/16"
+                    >
+                      AGENT
+                    </Badge>
+                    <Badge
+                      tone="ok"
+                      size="sm"
+                      className="rounded border-ok/32 bg-ok/14 px-[0.4rem] py-[0.1rem] font-mono text-[0.625rem] font-bold tracking-[0.05em] text-ok dark:bg-ok/14"
+                    >
+                      {activeScenario.proactive.badge}
+                    </Badge>
+                    <span className="text-xs text-ink-muted">{activeScenario.proactive.meta}</span>
                   </div>
                   <div
-                    className="usecase-prompt-bubble usecase-proactive-bubble"
+                    className="flex flex-col gap-3 rounded-[0.625rem] border border-l-[3px] border-border border-l-accent bg-canvas px-[1.1rem] py-[0.85rem] text-[0.9375rem] leading-[1.55] text-ink"
                     data-testid="usecase-prompt"
                   >
-                    <p className="usecase-proactive-text">{activeScenario.prompt}</p>
+                    <p className="m-0">{activeScenario.prompt}</p>
                     <div
-                      className="usecase-approval-options"
+                      className="flex flex-wrap gap-2"
                       data-testid="usecase-approval-options"
                       aria-label="Remediation options"
                     >
                       {activeScenario.proactive.options.map((opt) => (
                         <span
                           key={opt.id}
-                          className={`usecase-approval-pill ${opt.selected ? 'selected' : ''}`}
+                          className={cn(
+                            'inline-flex items-center gap-[0.35rem] rounded-[0.45rem] border px-[0.7rem] py-[0.35rem] text-[0.78rem] font-semibold',
+                            opt.selected
+                              ? 'border-accent/55 bg-accent/16 text-ink'
+                              : 'border-border bg-surface-elevated text-ink-muted',
+                          )}
                           data-testid={`usecase-option-${opt.id}`}
                         >
                           {opt.selected ? (
-                            <span className="usecase-approval-check" aria-hidden="true">
+                            <span className="font-extrabold text-ok" aria-hidden="true">
                               ✓
                             </span>
                           ) : null}
@@ -486,32 +524,44 @@ export function UseCaseGallery() {
                 </div>
               </div>
 
-              <div className="usecase-msg-row">
-                <div className="usecase-avatar usecase-avatar-user" aria-hidden="true">
+              <div className="flex items-start gap-[0.85rem]">
+                <div
+                  className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-surface-elevated font-mono text-xs font-extrabold text-ink sm:size-[2.125rem] sm:text-[0.8125rem]"
+                  aria-hidden="true"
+                >
                   Y
                 </div>
-                <div className="usecase-msg-content">
-                  <div className="usecase-msg-author">
-                    <span className="usecase-author-name">You</span>
-                    <span className="usecase-author-meta">Selected Option</span>
+                <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
+                  <div className="flex items-center gap-[0.45rem]">
+                    <span className="text-sm font-bold text-ink">You</span>
+                    <span className="text-xs text-ink-muted">Selected Option</span>
                   </div>
-                  <div className="usecase-prompt-bubble" data-testid="usecase-user-choice">
+                  <div
+                    className="rounded-[0.625rem] border border-border bg-canvas px-[1.1rem] py-[0.85rem] text-[0.9375rem] leading-[1.55] text-ink"
+                    data-testid="usecase-user-choice"
+                  >
                     {activeScenario.proactive.userChoice}
                   </div>
                 </div>
               </div>
             </>
           ) : (
-            <div className="usecase-msg-row">
-              <div className="usecase-avatar usecase-avatar-user" aria-hidden="true">
+            <div className="flex items-start gap-[0.85rem]">
+              <div
+                className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-surface-elevated font-mono text-xs font-extrabold text-ink sm:size-[2.125rem] sm:text-[0.8125rem]"
+                aria-hidden="true"
+              >
                 Y
               </div>
-              <div className="usecase-msg-content">
-                <div className="usecase-msg-author">
-                  <span className="usecase-author-name">You</span>
-                  <span className="usecase-author-meta">Discord</span>
+              <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
+                <div className="flex items-center gap-[0.45rem]">
+                  <span className="text-sm font-bold text-ink">You</span>
+                  <span className="text-xs text-ink-muted">Discord</span>
                 </div>
-                <div className="usecase-prompt-bubble" data-testid="usecase-prompt">
+                <div
+                  className="rounded-[0.625rem] border border-border bg-canvas px-[1.1rem] py-[0.85rem] text-[0.9375rem] leading-[1.55] text-ink"
+                  data-testid="usecase-prompt"
+                >
                   {activeScenario.prompt}
                 </div>
               </div>
@@ -519,67 +569,88 @@ export function UseCaseGallery() {
           )}
 
           {/* (c) Aerial progress-checklist embed row */}
-          <div className="usecase-msg-row">
-            <div className="usecase-avatar usecase-avatar-agent" aria-hidden="true">
+          <div className="flex items-start gap-[0.85rem]">
+            <div
+              className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-accent/35 bg-accent/18 font-mono text-xs font-extrabold text-accent sm:size-[2.125rem] sm:text-[0.8125rem]"
+              aria-hidden="true"
+            >
               A
             </div>
-            <div className="usecase-msg-content">
-              <div className="usecase-msg-author">
-                <span className="usecase-author-name">Aerial</span>
-                <span className="usecase-agent-badge">AGENT</span>
+            <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
+              <div className="flex items-center gap-[0.45rem]">
+                <span className="text-sm font-bold text-ink">Aerial</span>
+                <Badge
+                  tone="accent"
+                  size="sm"
+                  className="rounded border-accent/32 bg-accent/16 px-[0.4rem] py-[0.1rem] font-mono text-[0.625rem] font-bold tracking-[0.05em] text-accent dark:bg-accent/16"
+                >
+                  AGENT
+                </Badge>
               </div>
-              <div className="usecase-embed-card">
-                <div className="usecase-embed-header">
-                  <div className="usecase-embed-title-row">
-                    <CircleCheckIcon className="usecase-embed-header-icon" />
-                    <span className="usecase-embed-title">{activeScenario.cardTitle}</span>
+              <div className="flex w-full flex-col gap-[0.9rem] rounded-[0.625rem] border border-l-4 border-border border-l-[#2D8A5A] bg-canvas px-4 py-[0.9rem] sm:px-5 sm:py-[1.1rem]">
+                <div className="flex flex-col gap-1 border-b border-border pb-[0.65rem]">
+                  <div className="flex items-center gap-2">
+                    <CircleCheckIcon className="size-4 shrink-0 text-ok" />
+                    <span className="text-sm font-extrabold text-ink">{activeScenario.cardTitle}</span>
                   </div>
-                  <div className="usecase-embed-status">
+                  <div className="font-mono text-xs text-ink-muted">
                     Done · {activeScenario.steps.length} of {activeScenario.steps.length} completed
                   </div>
                 </div>
 
-                <ul className="usecase-checklist">
+                <ul className="m-0 flex list-none flex-col gap-0 p-0">
                   {activeScenario.steps.map((step, idx) => (
                     <li
                       key={idx}
-                      className="usecase-checklist-item"
+                      className="flex flex-col gap-[0.2rem] py-[0.55rem] text-sm leading-[1.45] text-ink first:pt-0 last:pb-0 [&+&]:border-t [&+&]:border-border/45"
                       data-testid={`usecase-step-${idx}`}
                     >
-                      <div className="usecase-step-line1">
+                      <div className="flex items-start gap-[0.55rem]">
                         <CircleCheckIcon
-                          className={`usecase-step-check ${
-                            step.tag ? 'check-warn' : 'check-ok'
-                          }`}
+                          className={cn(
+                            'usecase-step-check mt-[0.175rem] size-4 shrink-0',
+                            step.tag ? 'check-warn' : 'check-ok',
+                          )}
                           tone={step.tag ? 'warn' : 'ok'}
                         />
-                        <span className="usecase-step-text">
+                        <span className="min-w-0 flex-1 text-ink">
                           {step.text}
                           {step.repo ? (
-                            <span className="usecase-step-repo">{step.repo}</span>
+                            <span className="ml-[0.45rem] inline-block rounded border border-border bg-surface-elevated px-[0.4rem] py-[0.05rem] align-baseline font-mono text-[0.6875rem] font-semibold text-ink-muted">
+                              {step.repo}
+                            </span>
                           ) : null}
                           {step.tag ? (
-                            <span className="usecase-step-tag">{step.tag}</span>
+                            <span className="ml-2 inline-block rounded-full border border-warn/35 bg-warn/16 px-[0.45rem] py-[0.05rem] align-baseline font-mono text-[0.6875rem] font-bold text-warn">
+                              {step.tag}
+                            </span>
                           ) : null}
                           {step.duration ? (
-                            <span className="usecase-step-duration"> · {step.duration}</span>
+                            <span className="whitespace-nowrap italic text-ink-muted"> · {step.duration}</span>
                           ) : null}
                         </span>
                         {step.prLabel ? (
-                          <span className="usecase-step-pr">{step.prLabel}</span>
+                          <span className="ml-auto inline-flex shrink-0 items-center whitespace-nowrap rounded-md border border-border bg-surface-elevated px-2 py-0.5 font-mono text-[0.6875rem] font-bold text-ink">
+                            {step.prLabel}
+                          </span>
                         ) : null}
                       </div>
                     </li>
                   ))}
                 </ul>
 
-                <div className="usecase-embed-footer">
-                  <span className="usecase-embed-count">Duration {activeScenario.duration}</span>
-                  <div className="usecase-embed-badges">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-[0.7rem]">
+                  <span className="font-mono text-xs font-bold text-ok">Duration {activeScenario.duration}</span>
+                  <div className="flex flex-wrap gap-[0.4rem]">
                     {activeScenario.stackBadges.map((badge, idx) => (
-                      <span key={idx} className="usecase-stack-badge">
+                      <Badge
+                        key={idx}
+                        tone="neutral"
+                        size="sm"
+                        className="rounded-md border-border bg-surface-elevated px-2 py-[0.15rem] font-mono text-[0.6875rem] font-semibold text-ink-muted"
+                      >
                         {badge}
-                      </span>
+                      </Badge>
                     ))}
                   </div>
                 </div>
@@ -588,22 +659,34 @@ export function UseCaseGallery() {
           </div>
 
           {/* (d) Aerial separate final reply row */}
-          <div className="usecase-msg-row">
-            <div className="usecase-avatar usecase-avatar-agent" aria-hidden="true">
+          <div className="flex items-start gap-[0.85rem]">
+            <div
+              className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-accent/35 bg-accent/18 font-mono text-xs font-extrabold text-accent sm:size-[2.125rem] sm:text-[0.8125rem]"
+              aria-hidden="true"
+            >
               A
             </div>
-            <div className="usecase-msg-content">
-              <div className="usecase-msg-author">
-                <span className="usecase-author-name">Aerial</span>
-                <span className="usecase-agent-badge">AGENT</span>
+            <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
+              <div className="flex items-center gap-[0.45rem]">
+                <span className="text-sm font-bold text-ink">Aerial</span>
+                <Badge
+                  tone="accent"
+                  size="sm"
+                  className="rounded border-accent/32 bg-accent/16 px-[0.4rem] py-[0.1rem] font-mono text-[0.625rem] font-bold tracking-[0.05em] text-accent dark:bg-accent/16"
+                >
+                  AGENT
+                </Badge>
               </div>
-              <div className="usecase-reply-bubble" data-testid="usecase-outcome">
+              <div
+                className="rounded-[0.625rem] border border-ok/30 bg-ok/[0.09] px-[1.1rem] py-[0.85rem] text-[0.9375rem] leading-[1.55] text-ink"
+                data-testid="usecase-outcome"
+              >
                 {activeScenario.reply}
               </div>
             </div>
           </div>
         </div>
-      </div>
+      </Card>
     </div>
   );
 }

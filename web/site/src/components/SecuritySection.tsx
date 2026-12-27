@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Card } from '@aerial/ui';
 
 export interface SecurityPillar {
   id: string;
@@ -84,37 +85,51 @@ const SECURITY_ICONS: Readonly<Record<string, ReactNode>> = {
 
 export function SecuritySection() {
   return (
-    <div className="security-section-container" data-testid="security-section">
-      <div className="security-section-header">
-        <div className="section-eyebrow">Defense-in-Depth Guardrails</div>
-        <h2 className="section-title">Security Enforced at the Boundary</h2>
-        <p className="section-subtitle">
+    <div className="flex flex-col gap-7" data-testid="security-section">
+      <div>
+        <div className="mb-2 text-[0.8125rem] font-bold uppercase tracking-[0.1em] text-accent">
+          Defense-in-Depth Guardrails
+        </div>
+        <h2 className="mb-3 text-[clamp(1.75rem,3.5vw,2.5rem)] font-extrabold leading-[1.2] text-ink">
+          Security Enforced at the Boundary
+        </h2>
+        <p className="mb-8 max-w-[760px] text-[1.0625rem] leading-[1.6] text-ink-muted">
           Giving an autonomous agent shell, GitHub, and browser access requires deterministic controls outside the
           prompt. Every layer below runs out-of-band from the model.
         </p>
       </div>
 
-      <div className="security-pillars-grid">
+      <div className="grid grid-cols-1 gap-5 min-[769px]:grid-cols-2">
         {SECURITY_PILLARS.map((pillar) => (
-          <article key={pillar.id} className="security-pillar-card" data-testid={`security-card-${pillar.id}`}>
-            <div className="security-card-top">
-              <span className="security-icon-box" aria-hidden="true">
+          <Card
+            key={pillar.id}
+            variant="glass"
+            size="md"
+            role="article"
+            className="gap-[0.9rem] rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-6 backdrop-blur-md transition-[border-color,background-color] duration-150 ease-out hover:border-accent/55"
+            data-testid={`security-card-${pillar.id}`}
+          >
+            <div className="flex items-center gap-[0.85rem]">
+              <span
+                className="inline-flex size-10 shrink-0 items-center justify-center rounded-[0.55rem] border border-accent/35 bg-accent/12 text-accent"
+                aria-hidden="true"
+              >
                 {SECURITY_ICONS[pillar.id]}
               </span>
-              <div className="security-card-headings">
-                <span className="security-card-badge">{pillar.badge}</span>
-                <h3 className="security-card-title">{pillar.title}</h3>
+              <div className="flex min-w-0 flex-col gap-[0.15rem]">
+                <span className="font-mono text-[0.72rem] font-bold text-accent">{pillar.badge}</span>
+                <h3 className="text-[1.0625rem] font-extrabold leading-[1.25] text-ink">{pillar.title}</h3>
               </div>
             </div>
 
-            <p className="security-card-summary">{pillar.summary}</p>
+            <p className="text-sm font-semibold leading-[1.45] text-ink">{pillar.summary}</p>
 
-            <ul className="stage-item-list">
+            <ul className="flex list-none flex-col gap-2 text-sm leading-[1.45] text-ink [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
               {pillar.bullets.map((bullet) => (
                 <li key={bullet}>{bullet}</li>
               ))}
             </ul>
-          </article>
+          </Card>
         ))}
       </div>
     </div>

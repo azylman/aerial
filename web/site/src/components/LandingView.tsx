@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { Badge, Card, CopyButton, cn } from '@aerial/ui';
 import { FactoryStepper } from './FactoryStepper';
 import {
   ENGINEERING_SKILLS,
@@ -10,12 +11,9 @@ import { SecuritySection, SECURITY_PILLARS } from './SecuritySection';
 import { TechStackSection } from './TechStackSection';
 import { ComparisonMatrix } from './ComparisonMatrix';
 import {
-  ALERT_ICON,
-  CHECK_ICON,
   CLI_PLATFORM_BY_ID,
   CLI_QUICKSTART_PLATFORMS,
   CLOUD_SHELL_URL,
-  COPY_ICON,
   detectDefaultPlatform,
   QuickstartSteps,
   type CliQuickstartPlatformId,
@@ -23,7 +21,6 @@ import {
 } from './QuickstartSteps';
 import { UseCaseGallery, USE_CASE_SCENARIOS } from './UseCaseGallery';
 import { FaqSection, FAQ_ITEMS, type FaqItem } from './FaqSection';
-import { useCopyToClipboard } from '../useCopyToClipboard';
 
 export interface PillarSpecRow { id: string; capability: string; tech: string; detail: string }
 export interface PillarCard { id: string; title: string; description: string; specs: readonly PillarSpecRow[] }
@@ -90,6 +87,12 @@ interface InstallPillProps {
   jumpTestId?: string;
 }
 
+const CTA_PRIMARY_CLASS =
+  'inline-flex w-full items-center justify-center gap-2 rounded-lg bg-accent px-6 py-3 font-bold text-canvas no-underline shadow-[0_4px_14px_rgba(0,0,0,0.15)] transition-[transform,opacity] duration-150 ease-out hover:-translate-y-px hover:text-canvas hover:no-underline hover:opacity-[0.92] sm:w-auto';
+
+const CTA_SECONDARY_CLASS =
+  'inline-flex w-full items-center justify-center gap-2 rounded-lg border border-border bg-surface px-6 py-3 font-bold text-ink no-underline transition-[background-color,border-color,color] duration-150 ease-out hover:border-accent hover:bg-surface-elevated hover:text-accent hover:no-underline sm:w-auto';
+
 function InstallPill({
   pillTestId,
   copyBtnTestId,
@@ -100,17 +103,30 @@ function InstallPill({
   jumpHref,
   jumpTestId,
 }: InstallPillProps) {
-  const { copy, isCopied, isFailed } = useCopyToClipboard<CliQuickstartPlatformId>();
   const activePlatform = CLI_PLATFORM_BY_ID[selectedPlatform];
-  const copied = isCopied(activePlatform.id);
-  const failed = isFailed(activePlatform.id);
 
   return (
-    <div className={`hero-install-pill ${className}`.trim()} data-testid={pillTestId}>
-      <div className="install-pill-top">
-        {badge && <span className="install-pill-badge">{badge}</span>}
+    <Card
+      variant="glass"
+      size="sm"
+      className={cn(
+        'mx-auto mb-8 max-w-[760px] gap-[0.65rem] rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-[0.85rem] backdrop-blur-md transition-[border-color] duration-150 ease-out hover:border-accent sm:gap-[0.55rem] sm:rounded-[0.875rem] sm:px-[0.9rem] sm:py-[0.65rem]',
+        className,
+      )}
+      data-testid={pillTestId}
+    >
+      <div className="flex flex-wrap items-center justify-start gap-[0.65rem] sm:justify-between">
+        {badge && (
+          <Badge
+            tone="accent"
+            size="sm"
+            className="self-start whitespace-nowrap border-border bg-surface-elevated px-[0.45rem] py-[0.15rem] font-mono text-[0.6875rem] font-bold uppercase text-accent dark:bg-surface-elevated"
+          >
+            {badge}
+          </Badge>
+        )}
         <div
-          className="install-pill-platforms"
+          className="inline-flex w-full flex-wrap items-center justify-between gap-[0.2rem] rounded-lg border border-border bg-canvas p-[0.15rem] sm:w-auto sm:justify-start sm:rounded-full"
           role="group"
           aria-label="Select install platform"
           data-testid={`${pillTestId}-platforms`}
@@ -124,7 +140,12 @@ function InstallPill({
                 aria-pressed={isActive}
                 aria-label={platform.pillTitle}
                 title={platform.pillTitle}
-                className={`install-pill-platform-btn ${isActive ? 'active' : ''}`}
+                className={cn(
+                  'flex-1 cursor-pointer whitespace-nowrap rounded-md border px-1.5 py-[0.3rem] text-center text-xs font-semibold transition-[background-color,color,border-color] duration-150 ease-out sm:flex-none sm:rounded-full sm:px-[0.6rem] sm:py-[0.2rem]',
+                  isActive
+                    ? 'active border-accent bg-accent text-canvas'
+                    : 'border-transparent bg-transparent text-ink-muted hover:text-ink',
+                )}
                 onClick={() => onSelectPlatform(platform.id)}
                 data-testid={`${pillTestId}-platform-${platform.id}`}
               >
@@ -135,36 +156,43 @@ function InstallPill({
         </div>
       </div>
 
-      <div className="install-pill-row">
-        <div className="install-pill-command">
-          <span className="install-pill-prompt" aria-hidden="true">
+      <div className="flex min-w-0 flex-col items-stretch justify-between gap-[0.65rem] sm:flex-row sm:items-center sm:gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg border border-border bg-canvas px-3 py-[0.55rem] sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
+          <span className="install-pill-prompt shrink-0 select-none font-mono text-sm font-bold text-accent" aria-hidden="true">
             {activePlatform.prompt}
           </span>
-          <code className="install-pill-code" title={activePlatform.command}>
+          <code
+            className="install-pill-code min-w-0 flex-1 whitespace-normal break-words text-left font-mono text-[0.8125rem] text-ink sm:truncate sm:whitespace-nowrap"
+            title={activePlatform.command}
+          >
             {activePlatform.shortLabel}
           </code>
         </div>
-        <div className="install-pill-actions">
-          <button
-            type="button"
-            className={`install-copy-btn ${copied ? 'copied' : ''} ${failed ? 'failed' : ''}`}
-            onClick={() => copy(activePlatform.command, activePlatform.id)}
+        <div className="flex shrink-0 items-center justify-between gap-2 sm:justify-start">
+          <CopyButton
+            key={activePlatform.id}
+            value={activePlatform.command}
+            variant="secondary"
+            size="sm"
+            label="Copy"
+            copiedLabel="Copied!"
+            failedLabel="Copy failed"
             aria-label={`Copy ${activePlatform.label} install command`}
             data-testid={copyBtnTestId}
-          >
-            <span className="copy-btn-icon" aria-hidden="true">
-              {copied ? CHECK_ICON : failed ? ALERT_ICON : COPY_ICON}
-            </span>
-            <span>{copied ? 'Copied!' : failed ? 'Copy failed' : 'Copy'}</span>
-          </button>
+            className="h-auto rounded-full border-border bg-surface-elevated px-3 py-[0.35rem] text-xs font-semibold text-ink hover:border-accent hover:text-accent data-[copied=true]:border-ok data-[copied=true]:bg-ok data-[copied=true]:text-canvas data-[copied=true]:hover:text-canvas data-[failed=true]:border-danger data-[failed=true]:text-danger"
+          />
           {jumpHref && (
-            <a href={jumpHref} className="install-guide-link" data-testid={jumpTestId}>
+            <a
+              href={jumpHref}
+              className="whitespace-nowrap rounded-full px-[0.6rem] py-[0.35rem] text-xs font-semibold text-ink-muted no-underline transition-[color] duration-150 ease-out hover:text-accent hover:underline"
+              data-testid={jumpTestId}
+            >
               Setup Guide ↓
             </a>
           )}
         </div>
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -180,16 +208,22 @@ export function LandingView() {
   };
 
   return (
-    <section className="landing-view" data-testid="landing-view">
+    <section data-testid="landing-view">
       {/* Hero Section */}
-      <div className="hero-section" id="intro" data-testid="landing-hero">
-        <div className="hero-tag">
+      <div className="mx-auto max-w-[860px] px-0 pt-5 pb-9 text-center sm:px-4 sm:pt-12 sm:pb-16" id="intro" data-testid="landing-hero">
+        <Badge
+          tone="accent"
+          size="md"
+          className="mb-[1.1rem] flex-wrap justify-center gap-2 border-border bg-surface-elevated px-[0.7rem] py-[0.3rem] text-xs font-semibold text-accent dark:bg-surface-elevated sm:mb-6 sm:px-[0.85rem] sm:py-[0.35rem] sm:text-[0.8125rem]"
+        >
           <span>Apache-2.0 Open Source</span>
           <span>•</span>
           <span>Self-Hosted</span>
-        </div>
-        <h1 className="hero-title">A Personal AI Agent for Builders</h1>
-        <p className="hero-subtitle">
+        </Badge>
+        <h1 className="mb-5 text-[1.75rem] font-extrabold leading-[1.15] tracking-[-0.02em] text-ink sm:text-[clamp(2rem,5vw,3.25rem)]">
+          A Personal AI Agent for Builders
+        </h1>
+        <p className="mb-8 text-[clamp(1.0625rem,2.5vw,1.25rem)] leading-[1.6] text-ink-muted">
           A self-hosted personal AI agent in Discord (plus voice and phone calls) paired with its own Kubernetes app stack and closed-loop CI/CD software factory on your hardware.
           Powered under the hood by your existing Claude Code, Codex, Antigravity, or Muse subscription to handle everyday errands and build, review, test, and deploy your own services straight onto your cluster.
         </p>
@@ -205,10 +239,10 @@ export function LandingView() {
           jumpTestId="hero-install-jump"
         />
 
-        <div className="hero-actions">
+        <div className="flex flex-col flex-wrap items-stretch justify-center gap-3 sm:flex-row sm:items-center sm:gap-4">
           <a
             href="https://github.com/azylman/aerial"
-            className="btn-primary"
+            className={CTA_PRIMARY_CLASS}
             target="_blank"
             rel="noopener noreferrer"
             data-testid="hero-cta-github"
@@ -217,108 +251,148 @@ export function LandingView() {
           </a>
           <a
             href={CLOUD_SHELL_URL}
-            className="btn-secondary"
+            className={CTA_SECONDARY_CLASS}
             target="_blank"
             rel="noopener noreferrer"
             data-testid="hero-cta-gcp"
           >
             Deploy on Google Cloud ↗
           </a>
-          <a href="#/docs" className="btn-secondary" data-testid="hero-cta-handbook">
+          <a href="#/docs" className={CTA_SECONDARY_CLASS} data-testid="hero-cta-handbook">
             Read the Docs →
           </a>
         </div>
       </div>
 
       {/* 3 Spec-Sheet Pillar Cards */}
-      <div className="features-grid" data-testid="pillar-cards">
+      <div className="mt-8 grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-5" data-testid="pillar-cards">
         {PILLAR_CARDS.map((pillar) => (
-          <div key={pillar.id} className="feature-card" data-testid={`pillar-card-${pillar.id}`}>
-            <div className="feature-card-header">
-              <span className="feature-icon-box" aria-hidden="true">{PILLAR_ICONS[pillar.id]}</span>
-              <h2 className="feature-title">{pillar.title}</h2>
+          <Card
+            key={pillar.id}
+            variant="glass"
+            size="md"
+            className="gap-0 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-[1.375rem] backdrop-blur-md transition-[border-color,transform] duration-200 ease-out hover:-translate-y-0.5 hover:border-accent"
+            data-testid={`pillar-card-${pillar.id}`}
+          >
+            <div className="mb-3 flex items-center gap-3">
+              <span
+                className="inline-flex size-9 shrink-0 items-center justify-center rounded-[0.5625rem] border border-accent/28 bg-accent/12 text-accent"
+                aria-hidden="true"
+              >
+                {PILLAR_ICONS[pillar.id]}
+              </span>
+              <h2 className="text-lg font-bold text-ink">{pillar.title}</h2>
             </div>
-            <p className="feature-desc">{pillar.description}</p>
-            <div className="pillar-spec-list">
+            <p className="flex-1 text-[0.9375rem] leading-[1.55] text-ink-muted">{pillar.description}</p>
+            <div className="mt-[1.125rem] flex flex-col gap-2">
               {pillar.specs.map((spec) => (
-                <div key={spec.id} className="pillar-spec-row" data-testid={`pillar-spec-${spec.id}`}>
-                  <div className="pillar-spec-top">
-                    <span className="pillar-spec-capability"><span className="pillar-spec-check" aria-hidden="true">✓</span><span>{spec.capability}</span></span>
-                    <span className="pillar-spec-tech">{spec.tech}</span>
+                <div
+                  key={spec.id}
+                  className="flex flex-col gap-1 rounded-[0.5625rem] border border-border bg-canvas px-[0.65rem] py-[0.55rem]"
+                  data-testid={`pillar-spec-${spec.id}`}
+                >
+                  <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5">
+                    <span className="inline-flex items-center gap-[0.35rem] whitespace-nowrap text-[0.78125rem] font-bold text-ink">
+                      <span className="text-xs font-extrabold text-ok" aria-hidden="true">✓</span>
+                      <span>{spec.capability}</span>
+                    </span>
+                    <span className="whitespace-nowrap rounded-[0.3125rem] border border-accent/28 bg-accent/12 px-[0.4rem] py-[0.125rem] font-mono text-[0.65625rem] font-semibold text-accent">
+                      {spec.tech}
+                    </span>
                   </div>
-                  <div className="pillar-spec-detail">{spec.detail}</div>
+                  <div className="pl-[1.05rem] text-xs text-ink-muted">{spec.detail}</div>
                 </div>
               ))}
             </div>
-          </div>
+          </Card>
         ))}
       </div>
 
       {/* Works With Compatibility Strip */}
-      <div
-        className="works-with-strip"
+      <Card
+        variant="glass"
+        size="sm"
+        className="mt-6 flex-col flex-wrap items-start justify-between gap-4 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-4 backdrop-blur-md sm:flex-row sm:items-center sm:gap-x-6 sm:gap-y-4 sm:px-5 sm:py-4"
         data-testid="works-with-strip"
         role="group"
         aria-label="Supported harnesses, models, and runtime"
       >
         {WORKS_WITH_GROUPS.map((group) => (
-          <div key={group.id} className="works-with-group" data-testid={`works-with-group-${group.id}`}>
-            <span className="works-with-label">{group.label}</span>
-            <div className="works-with-items">
+          <div
+            key={group.id}
+            className="flex flex-col flex-wrap items-start gap-2 sm:flex-row sm:items-center"
+            data-testid={`works-with-group-${group.id}`}
+          >
+            <span className="mr-1 text-xs font-bold uppercase tracking-[0.08em] text-ink-muted">
+              {group.label}
+            </span>
+            <div className="flex flex-wrap items-center gap-[0.4rem]">
               {group.items.map((item) => (
-                <span key={item} className="works-with-item">
+                <Badge
+                  key={item}
+                  tone="neutral"
+                  size="md"
+                  className="border-border bg-canvas px-[0.65rem] py-[0.2rem] text-[0.8125rem] font-semibold text-ink"
+                >
                   {item}
-                </span>
+                </Badge>
               ))}
             </div>
           </div>
         ))}
-      </div>
+      </Card>
 
       {/* Filterable Competitor Comparison Matrix */}
-      <section className="landing-section" id="comparison" data-testid="section-comparison">
+      <section className="landing-section mt-[3.25rem] scroll-mt-24 sm:mt-20 sm:scroll-mt-[7.5rem]" id="comparison" data-testid="section-comparison">
         <ComparisonMatrix />
       </section>
 
       {/* Interactive Use-Case Gallery */}
-      <section className="landing-section" id="use-cases" data-testid="section-use-cases">
+      <section className="landing-section mt-[3.25rem] scroll-mt-24 sm:mt-20 sm:scroll-mt-[7.5rem]" id="use-cases" data-testid="section-use-cases">
         <UseCaseGallery />
       </section>
 
       {/* Interactive Factory Stepper */}
-      <section className="landing-section" id="software-factory" data-testid="section-factory">
+      <section className="landing-section mt-[3.25rem] scroll-mt-24 sm:mt-20 sm:scroll-mt-[7.5rem]" id="software-factory" data-testid="section-factory">
         <FactoryStepper />
       </section>
 
       {/* Chaos-Benchmarked Skill Refinement */}
-      <section className="landing-section" id="skill-refinement" data-testid="section-skill-refinement">
+      <section className="landing-section mt-[3.25rem] scroll-mt-24 sm:mt-20 sm:scroll-mt-[7.5rem]" id="skill-refinement" data-testid="section-skill-refinement">
         <SkillEvalSection />
       </section>
 
       {/* Security & Defense-in-Depth */}
-      <section className="landing-section" id="security" data-testid="section-security">
+      <section className="landing-section mt-[3.25rem] scroll-mt-24 sm:mt-20 sm:scroll-mt-[7.5rem]" id="security" data-testid="section-security">
         <SecuritySection />
       </section>
 
       {/* Under the Hood · Tech Stack */}
-      <section className="landing-section" id="tech-stack" data-testid="section-tech-stack">
+      <section className="landing-section mt-[3.25rem] scroll-mt-24 sm:mt-20 sm:scroll-mt-[7.5rem]" id="tech-stack" data-testid="section-tech-stack">
         <TechStackSection />
       </section>
 
       {/* Platform Quickstart */}
-      <section className="landing-section" id="quickstart" data-testid="section-quickstart">
+      <section className="landing-section mt-[3.25rem] scroll-mt-24 sm:mt-20 sm:scroll-mt-[7.5rem]" id="quickstart" data-testid="section-quickstart">
         <QuickstartSteps selectedPlatform={selectedPlatform} onSelectPlatform={handleSelectPlatform} />
       </section>
 
       {/* Frequently Asked Questions */}
-      <section className="landing-section" id="faq" data-testid="section-faq">
+      <section className="landing-section mt-[3.25rem] scroll-mt-24 sm:mt-20 sm:scroll-mt-[7.5rem]" id="faq" data-testid="section-faq">
         <FaqSection />
       </section>
 
       {/* Closing Bottom CTA Band */}
-      <div className="bottom-cta" data-testid="bottom-cta">
-        <h2 className="bottom-cta-title">Ready to run it on your own cluster?</h2>
-        <p className="bottom-cta-subtitle">
+      <Card
+        variant="glass"
+        size="md"
+        className="mt-14 items-center gap-5 rounded-2xl border-[0.5px] border-accent/35 bg-[var(--ae-glass-card)] px-5 py-8 text-center shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] backdrop-blur-md sm:mt-20 sm:px-8 sm:py-11"
+        data-testid="bottom-cta"
+      >
+        <h2 className="text-[clamp(1.5rem,3vw,2rem)] font-extrabold leading-[1.2] text-ink">
+          Ready to run it on your own cluster?
+        </h2>
+        <p className="max-w-[620px] text-base leading-[1.6] text-ink-muted">
           Install locally on macOS, Windows, or Linux, deploy on Google Cloud, or explore the architecture docs first.
         </p>
 
@@ -327,24 +401,24 @@ export function LandingView() {
           copyBtnTestId="bottom-install-copy-btn"
           selectedPlatform={lastCliPlatform}
           onSelectPlatform={handleSelectPlatform}
-          className="bottom-cta-pill"
+          className="m-0 w-full max-w-[520px]"
         />
 
-        <div className="bottom-cta-actions">
+        <div className="flex w-full flex-col flex-wrap items-center justify-center gap-4 sm:w-auto sm:flex-row">
           <a
             href="https://github.com/azylman/aerial"
-            className="btn-primary"
+            className={CTA_PRIMARY_CLASS}
             target="_blank"
             rel="noopener noreferrer"
             data-testid="bottom-cta-github"
           >
             View on GitHub ↗
           </a>
-          <a href="#/docs" className="btn-secondary" data-testid="bottom-cta-handbook">
+          <a href="#/docs" className={CTA_SECONDARY_CLASS} data-testid="bottom-cta-handbook">
             Read the Docs →
           </a>
         </div>
-      </div>
+      </Card>
     </section>
   );
 }

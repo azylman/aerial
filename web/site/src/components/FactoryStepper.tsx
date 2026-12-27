@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { Badge, Button, Card, cn } from '@aerial/ui';
 
 export interface FactoryStage {
   id: number;
@@ -147,29 +148,38 @@ export function FactoryStepper() {
   };
 
   return (
-    <div className="factory-stepper-container" data-testid="factory-stepper">
-      <div className="factory-stepper-header">
-        <div className="section-eyebrow">Software Factory · Continuous CI/CD Pipeline</div>
-        <h2 className="section-title">Autonomous Software Factory</h2>
-        <p className="section-subtitle">
+    <div className="flex flex-col gap-6" data-testid="factory-stepper">
+      <div>
+        <div className="mb-2 text-[0.8125rem] font-bold uppercase tracking-[0.1em] text-accent">
+          Software Factory · Continuous CI/CD Pipeline
+        </div>
+        <h2 className="mb-3 text-[clamp(1.75rem,3.5vw,2.5rem)] font-extrabold leading-[1.2] text-ink">
+          Autonomous Software Factory
+        </h2>
+        <p className="mb-8 max-w-[760px] text-[1.0625rem] leading-[1.6] text-ink-muted">
           Every change Aerial authors—from a new homelab service or sidecar to a config update—moves through the same
           five-stage CI/CD pipeline from shared task list to live Flux rollout on your cluster, with automatic branch repair when CI or review fails.
         </p>
 
-        <div className="stepper-mode-controls">
-          <button
+        <div className="mt-2 flex flex-wrap gap-4">
+          <Button
             type="button"
-            className={`btn-secondary mode-toggle-btn ${remediationMode ? 'active-remediation' : ''}`}
+            variant="secondary"
+            size="md"
+            className={cn(
+              'h-auto rounded-lg border border-border bg-surface px-6 py-3 text-base font-bold text-ink hover:border-accent hover:bg-surface-elevated hover:text-accent',
+              remediationMode && 'border-accent bg-accent/15 text-accent hover:bg-accent/15',
+            )}
             onClick={() => setRemediationMode(!remediationMode)}
             data-testid="toggle-remediation"
             aria-pressed={remediationMode}
           >
             {LOOP_ICON}
             <span>{remediationMode ? 'Hide Self-Healing Loop' : 'Show Self-Healing Loop'}</span>
-          </button>
+          </Button>
           <a
             href="#skill-refinement"
-            className="btn-secondary mode-toggle-btn"
+            className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-6 py-3 font-bold text-ink no-underline transition-[background-color,border-color,color] duration-150 ease-out hover:border-accent hover:bg-surface-elevated hover:text-accent hover:no-underline"
             data-testid="factory-skills-link"
           >
             <span>Explore 8 Engineering Skills ↓</span>
@@ -179,33 +189,51 @@ export function FactoryStepper() {
 
       {/* Remediation Flow Callout Banner */}
       {remediationMode ? (
-        <div className="remediation-banner" data-testid="remediation-banner">
-          <div className="banner-icon" aria-hidden="true">
+        <Card
+          variant="glass"
+          size="md"
+          className="flex-row gap-4 rounded-xl border-[0.5px] border-accent bg-[linear-gradient(135deg,rgb(var(--ae-accent-rgb)/0.1),rgb(var(--ae-info-rgb)/0.1))] p-4 backdrop-blur-md sm:px-6 sm:py-5"
+          data-testid="remediation-banner"
+        >
+          <div
+            className="inline-flex size-[38px] shrink-0 items-center justify-center rounded-lg border border-accent/35 bg-accent/14 text-accent"
+            aria-hidden="true"
+          >
             {STAGE_ICONS[5]}
           </div>
-          <div className="banner-content">
-            <h3 className="banner-title">Autonomous Self-Healing Loop</h3>
-            <p className="banner-text">
+          <div className="min-w-0 flex-1">
+            <h3 className="mb-[0.35rem] text-[1.0625rem] font-bold text-ink">Autonomous Self-Healing Loop</h3>
+            <p className="text-sm leading-[1.55] text-ink">
               When CI or the code review panel flags an issue, a webhook wakes a worker with the failure logs to patch
               the branch, re-run checks, and roll out via Flux automatically.
             </p>
-            <div className="remediation-diagram-pills">
-              <span className="diagram-pill pill-fail">CI / Review Fails</span>
-              <span className="diagram-arrow" aria-hidden="true">➔</span>
-              <span className="diagram-pill pill-wake">Webhook Wake</span>
-              <span className="diagram-arrow" aria-hidden="true">➔</span>
-              <span className="diagram-pill pill-scratch">Isolated Fix</span>
-              <span className="diagram-arrow" aria-hidden="true">➔</span>
-              <span className="diagram-pill pill-retry">Auto Re-Verify</span>
-              <span className="diagram-arrow" aria-hidden="true">➔</span>
-              <span className="diagram-pill pill-success">Flux Rollout</span>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <Badge tone="danger" size="sm" className="rounded border-danger bg-danger/15 px-[0.6rem] py-1 font-mono text-xs font-bold text-danger dark:bg-danger/15">
+                CI / Review Fails
+              </Badge>
+              <span className="text-ink-muted" aria-hidden="true">➔</span>
+              <Badge tone="info" size="sm" className="rounded border-info bg-info/15 px-[0.6rem] py-1 font-mono text-xs font-bold text-info dark:bg-info/15">
+                Webhook Wake
+              </Badge>
+              <span className="text-ink-muted" aria-hidden="true">➔</span>
+              <Badge tone="warn" size="sm" className="rounded border-warn bg-warn/15 px-[0.6rem] py-1 font-mono text-xs font-bold text-warn dark:bg-warn/15">
+                Isolated Fix
+              </Badge>
+              <span className="text-ink-muted" aria-hidden="true">➔</span>
+              <Badge tone="accent" size="sm" className="rounded border-accent bg-accent/15 px-[0.6rem] py-1 font-mono text-xs font-bold text-accent dark:bg-accent/15">
+                Auto Re-Verify
+              </Badge>
+              <span className="text-ink-muted" aria-hidden="true">➔</span>
+              <Badge tone="ok" size="sm" className="rounded border-ok bg-ok/15 px-[0.6rem] py-1 font-mono text-xs font-bold text-ok dark:bg-ok/15">
+                Flux Rollout
+              </Badge>
             </div>
           </div>
-        </div>
+        </Card>
       ) : null}
 
       {/* Stepper Progress Bar */}
-      <div className="stepper-progress-bar" role="tablist" aria-label="Software Factory Stages">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3" role="tablist" aria-label="Software Factory Stages">
         {FACTORY_STAGES.map((stage) => {
           const isActive = stage.id === activeStageId;
           const isDone = stage.id < activeStageId;
@@ -217,16 +245,31 @@ export function FactoryStepper() {
               role="tab"
               aria-selected={isActive}
               aria-controls="stage-detail-content"
-              className={`stage-step-btn ${isActive ? 'active' : ''} ${isDone ? 'completed' : ''}`}
+              className={cn(
+                'flex cursor-pointer items-center gap-3 rounded-lg border-[0.5px] px-4 py-3 text-left shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md transition-[border-color,background-color,box-shadow] duration-150 ease-out hover:border-accent hover:bg-surface-elevated',
+                isActive
+                  ? 'active border-accent bg-surface-elevated shadow-[inset_0_-2px_0_var(--ae-accent)]'
+                  : 'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)]',
+              )}
               onClick={() => setActiveStageId(stage.id)}
               data-testid={`stage-btn-${stage.id}`}
             >
-              <div className="step-circle" aria-hidden="true">
+              <div
+                className={cn(
+                  'flex size-7 shrink-0 items-center justify-center rounded-full border font-mono text-[0.8125rem] font-extrabold',
+                  isActive
+                    ? 'border-accent bg-accent text-canvas'
+                    : isDone
+                      ? 'border-ok bg-ok text-canvas'
+                      : 'border-border bg-canvas text-ink',
+                )}
+                aria-hidden="true"
+              >
                 {isDone ? '✓' : stage.id}
               </div>
-              <div className="step-info">
-                <span className="step-number">STAGE {stage.id}</span>
-                <span className="step-label">{stage.title}</span>
+              <div className="flex min-w-0 flex-col gap-[0.15rem]">
+                <span className="font-mono text-[0.6875rem] font-bold text-ink-muted">STAGE {stage.id}</span>
+                <span className="text-[0.8125rem] font-semibold leading-[1.25] text-ink">{stage.title}</span>
               </div>
             </button>
           );
@@ -234,70 +277,86 @@ export function FactoryStepper() {
       </div>
 
       {/* Stage Inspection Details Card */}
-      <div
-        className="stage-detail-card"
+      <Card
+        variant="glass"
+        size="md"
+        className="gap-7 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md sm:p-8"
         id="stage-detail-content"
         role="tabpanel"
         data-testid="stage-detail-content"
       >
-        <div className="stage-detail-header">
-          <div className="stage-header-title-group">
-            <span className="stage-big-icon" aria-hidden="true">
+        <div className="flex flex-wrap items-start justify-between gap-6">
+          <div className="flex items-center gap-4">
+            <span
+              className="inline-flex size-11 shrink-0 items-center justify-center rounded-[0.625rem] border border-accent/35 bg-accent/12 text-accent"
+              aria-hidden="true"
+            >
               {STAGE_ICONS[currentStage.id]}
             </span>
             <div>
-              <span className="stage-component-tag">{currentStage.component}</span>
-              <h3 className="stage-card-title">
+              <span className="font-mono text-xs font-bold text-accent">{currentStage.component}</span>
+              <h3 className="mt-[0.2rem] text-[1.35rem] font-extrabold text-ink">
                 Stage {currentStage.id}: {currentStage.title}
               </h3>
-              <p className="stage-card-subtitle">{currentStage.subtitle}</p>
+              <p className="text-sm text-ink-muted">{currentStage.subtitle}</p>
             </div>
           </div>
 
-          <div className="stage-nav-actions">
-            <button
+          <div className="flex gap-2">
+            <Button
               type="button"
-              className="btn-secondary nav-btn"
+              variant="secondary"
+              size="md"
+              className="h-auto rounded-lg border-border bg-surface px-6 py-3 font-bold text-ink hover:border-accent hover:bg-surface-elevated hover:text-accent"
               onClick={handlePrev}
               disabled={activeStageId === 1}
               aria-label="Previous Stage"
               data-testid="prev-stage-btn"
             >
               ← Previous
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className="btn-primary nav-btn"
+              variant="primary"
+              size="md"
+              className="h-auto rounded-lg bg-accent px-6 py-3 font-bold text-canvas shadow-[0_4px_14px_rgba(0,0,0,0.15)] hover:opacity-[0.92]"
               onClick={handleNext}
               disabled={activeStageId === FACTORY_STAGES.length}
               aria-label="Next Stage"
               data-testid="next-stage-btn"
             >
               Next →
-            </button>
+            </Button>
           </div>
         </div>
 
-        <div className="stage-grid-sections">
-          <div className="stage-grid-col" data-testid="stage-what-happens">
-            <h4 className="col-heading">What Happens</h4>
-            <ul className="stage-item-list">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(260px,100%),1fr))] gap-6 border-t border-border pt-6">
+          <div className="flex min-w-0 flex-col gap-3" data-testid="stage-what-happens">
+            <h4 className="text-[0.8125rem] font-bold uppercase tracking-[0.05em] text-ink-muted">
+              What Happens
+            </h4>
+            <ul className="flex list-none flex-col gap-2 text-sm leading-[1.45] text-ink [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
               {currentStage.whatHappens.map((item) => (
                 <li key={item}>{item}</li>
               ))}
             </ul>
           </div>
 
-          <div className="stage-grid-col highlight-col" data-testid="stage-guardrails">
-            <h4 className="col-heading">Guardrails</h4>
-            <ul className="stage-item-list">
+          <div
+            className="flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-surface-elevated p-4"
+            data-testid="stage-guardrails"
+          >
+            <h4 className="text-[0.8125rem] font-bold uppercase tracking-[0.05em] text-ink-muted">
+              Guardrails
+            </h4>
+            <ul className="flex list-none flex-col gap-2 text-sm leading-[1.45] text-ink [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
               {currentStage.guardrails.map((item) => (
                 <li key={item}>{item}</li>
               ))}
             </ul>
           </div>
         </div>
-      </div>
+      </Card>
     </div>
   );
 }
