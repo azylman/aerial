@@ -1,3 +1,4 @@
+import { Card } from '@aerial/ui';
 import type { ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { StatusResponse } from '../api/schemas';
@@ -57,6 +58,16 @@ const ENGINE_PROVIDERS: ReadonlyArray<{ key: string; label: string }> = [
   { key: 'CODEX_AUTH_JSON', label: 'Codex' },
   { key: 'MUSE_AUTH_JSON', label: 'Muse' },
 ];
+
+const CARD_SHELL_CLASS =
+  'w-full gap-5 rounded-[20px] px-[18px] pt-6 pb-5 sm:rounded-[26px] sm:px-9 sm:pt-[38px] sm:pb-[30px]';
+
+const TONE_ICON_CLASSES: Record<HubCardItem['tone'], string> = {
+  accent: 'border-accent/30 bg-accent/14 text-accent',
+  info: 'border-info/30 bg-info/14 text-info',
+  ok: 'border-ok/30 bg-ok/14 text-ok',
+  warn: 'border-warn/30 bg-warn/14 text-warn',
+};
 
 function formatRepoLabel(url: string | undefined): string | null {
   if (!url) return null;
@@ -213,41 +224,58 @@ export function Day2HubView() {
   ];
 
   return (
-    <section className="screen-card hub-screen">
-      <div className="hub-header">
-        <h1 className="wizard-heading">Settings &amp; Connections</h1>
-        <p className="wizard-subtitle">
-          Jump directly to any area to update credentials, switch AI engines, or connect new apps.
-        </p>
-      </div>
+    <section>
+      <Card variant="glass" className={CARD_SHELL_CLASS}>
+        <div className="flex flex-col gap-1.5">
+          <h1 className="m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]">
+            Settings &amp; Connections
+          </h1>
+          <p className="m-0 max-w-none text-[0.94rem] text-[var(--ae-subtle-ink)]">
+            Jump directly to any area to update credentials, switch AI engines, or connect new apps.
+          </p>
+        </div>
 
-      <div className="hub-card-list">
-        {cards.map((card) => (
-          <button
-            key={card.id}
-            type="button"
-            className="hub-card"
-            data-configured={card.configured ? 'true' : 'false'}
-            onClick={() => openStepFromHub(card.targetStep)}
-          >
-            <span className="hub-card-icon" data-tone={card.tone}>
-              {card.icon}
-            </span>
-            <span className="hub-card-body">
-              <span className="hub-card-title">{card.title}</span>
-              <span className="hub-card-summary">{card.summary}</span>
-            </span>
-            <span className="hub-card-trailing">
+        <div className="flex flex-col overflow-hidden rounded-2xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] shadow-[var(--ae-card-highlight)]">
+          {cards.map((card, index) => (
+            <button
+              key={card.id}
+              type="button"
+              className={`group flex w-full cursor-pointer appearance-none items-center gap-3.5 rounded-none border-0 bg-transparent px-4 py-3.5 text-left text-ink transition-[background-color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-accent/8 active:not-disabled:scale-[0.97] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100 ${
+                index > 0 ? 'border-t-[0.5px] border-[var(--ae-hairline)]' : ''
+              }`}
+              data-configured={card.configured ? 'true' : 'false'}
+              onClick={() => openStepFromHub(card.targetStep)}
+            >
               <span
-                className="hub-card-dot"
-                data-configured={card.configured ? 'true' : 'false'}
-                aria-hidden="true"
-              />
-              <span className="hub-card-chevron">{CHEVRON_ICON}</span>
-            </span>
-          </button>
-        ))}
-      </div>
+                className={`grid size-10 shrink-0 place-items-center rounded-[11px] border-[0.5px] shadow-[var(--ae-squircle-specular)] ${TONE_ICON_CLASSES[card.tone]}`}
+                data-tone={card.tone}
+              >
+                {card.icon}
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="text-[0.96rem] leading-[1.3] font-semibold tracking-[-0.015em] text-ink">
+                  {card.title}
+                </span>
+                <span className="overflow-hidden text-[0.82rem] text-ellipsis whitespace-nowrap text-[var(--ae-subtle-ink)]">
+                  {card.summary}
+                </span>
+              </span>
+              <span className="inline-flex shrink-0 items-center gap-2.5">
+                <span
+                  className={`size-2 rounded-full ${
+                    card.configured ? 'bg-ok' : 'bg-ink-muted/35'
+                  }`}
+                  data-configured={card.configured ? 'true' : 'false'}
+                  aria-hidden="true"
+                />
+                <span className="inline-flex items-center text-ink-muted transition-[transform,color] duration-150 ease-out group-hover:translate-x-0.5 group-hover:text-accent motion-reduce:transition-none">
+                  {CHEVRON_ICON}
+                </span>
+              </span>
+            </button>
+          ))}
+        </div>
+      </Card>
     </section>
   );
 }
