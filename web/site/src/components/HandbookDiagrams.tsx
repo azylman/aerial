@@ -328,9 +328,12 @@ export function HandbookDiagramView({ diagram }: HandbookDiagramViewProps) {
   const markerId = `arrow-${diagram.id}`;
 
   return (
-    <figure className="handbook-diagram" data-testid={`diagram-${diagram.id}`}>
+    <figure
+      className="my-6 rounded-[0.625rem] border border-border bg-canvas p-4"
+      data-testid={`diagram-${diagram.id}`}
+    >
       <svg
-        className="handbook-diagram-svg"
+        className="block h-auto w-full"
         viewBox={`0 0 760 ${spec.height}`}
         role="img"
         aria-label={spec.ariaLabel}
@@ -411,7 +414,7 @@ export function HandbookDiagramView({ diagram }: HandbookDiagramViewProps) {
         ))}
       </svg>
       {diagram.caption && (
-        <figcaption className="handbook-diagram-caption">
+        <figcaption className="mt-3 text-center text-[0.8125rem] text-ink-muted">
           <RichInlineText text={diagram.caption} />
         </figcaption>
       )}

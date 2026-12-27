@@ -427,12 +427,39 @@ describe('HandbookView component', () => {
       const secondSection = document.getElementById('section-second-subsection')!;
       act(() => {
         observerCallback?.([
+          { isIntersecting: false, target: secondSection } as unknown as IntersectionObserverEntry,
+        ]);
+      });
+      expect(secondLink.classList.contains('active')).toBe(false);
+
+      act(() => {
+        observerCallback?.([
           { isIntersecting: true, target: secondSection } as unknown as IntersectionObserverEntry,
         ]);
       });
 
       expect(secondLink.classList.contains('active')).toBe(true);
       expect(secondLink.getAttribute('aria-current')).toBe('location');
+
+      const firstLink = within(rail).getByText('Synthetic Thesis Section');
+      fireEvent.click(firstLink);
+      expect(firstLink.classList.contains('active')).toBe(true);
+      expect(secondLink.classList.contains('active')).toBe(false);
+
+      // Also cover missing section element during observe setup
+      const origGetById = document.getElementById.bind(document);
+      const getByIdSpy = vi.spyOn(document, 'getElementById').mockImplementation((id) =>
+        id === 'section-second-subsection' ? null : origGetById(id)
+      );
+      cleanup();
+      render(
+        <HandbookView
+          categoryId="overview"
+          pageId="closed-loop-thesis"
+          categories={FIXTURE_CATEGORIES}
+        />
+      );
+      getByIdSpy.mockRestore();
     } finally {
       vi.unstubAllGlobals();
     }

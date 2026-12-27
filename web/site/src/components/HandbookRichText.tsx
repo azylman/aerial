@@ -27,7 +27,10 @@ function parseInlineNodes(text: string, keyPrefix: string): ReactNode[] {
 
     if (codeText !== undefined) {
       nodes.push(
-        <code key={key} className="handbook-inline-code">
+        <code
+          key={key}
+          className="handbook-inline-code rounded-[0.3rem] border border-border bg-surface-elevated px-[0.4rem] py-[0.12rem] text-[0.85em] text-accent"
+        >
           {codeText}
         </code>
       );
@@ -39,7 +42,7 @@ function parseInlineNodes(text: string, keyPrefix: string): ReactNode[] {
         nodes.push(
           <a
             key={key}
-            className="handbook-inline-link"
+            className="handbook-inline-link text-accent underline underline-offset-2"
             href={linkHref}
             target={external ? '_blank' : undefined}
             rel={external ? 'noopener noreferrer' : undefined}
@@ -80,7 +83,7 @@ export function RichInlineText({ text, boldLeadIn = false }: RichInlineTextProps
         const remainder = text.slice(colonIdx + 2);
         return (
           <>
-            <strong className="handbook-lead-label">{leadLabel}:</strong>{' '}
+            <strong className="handbook-lead-label font-bold text-ink">{leadLabel}:</strong>{' '}
             {parseInlineNodes(remainder, 'lead')}
           </>
         );
@@ -99,6 +102,16 @@ type TokenClass =
   | 'tok-number'
   | 'tok-flag'
   | 'tok-var';
+
+const TOKEN_STYLE_CLASSES: Record<TokenClass, string> = {
+  'tok-comment': 'tok-comment italic text-ink-muted',
+  'tok-key': 'tok-key font-semibold text-info',
+  'tok-string': 'tok-string text-ok',
+  'tok-keyword': 'tok-keyword font-semibold text-accent',
+  'tok-number': 'tok-number text-warn',
+  'tok-flag': 'tok-flag text-warn',
+  'tok-var': 'tok-var text-danger',
+};
 
 interface TokenRule {
   readonly pattern: RegExp;
@@ -119,7 +132,7 @@ function tokenizeLine(line: string, rule: TokenRule, lineIdx: number): ReactNode
     const resolved = rule.resolve(match);
     for (const seg of resolved) {
       nodes.push(
-        <span key={`${lineIdx}-${partIdx++}`} className={seg.cls}>
+        <span key={`${lineIdx}-${partIdx++}`} className={TOKEN_STYLE_CLASSES[seg.cls]}>
           {seg.text}
         </span>
       );
