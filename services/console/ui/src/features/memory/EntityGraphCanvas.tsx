@@ -1,3 +1,4 @@
+import { cn } from '@aerial/ui';
 import {
   type KeyboardEvent,
   memo,
@@ -22,6 +23,21 @@ const DEFAULT_CONTAINER_WIDTH = 800;
 const DEFAULT_CONTAINER_HEIGHT = 520;
 const VIEWPORT_OVERSCAN_PX = 240;
 const EDGE_LABEL_MIN_SCALE = 0.85;
+
+const KIND_ACCENT_COLOR: Readonly<Record<string, string>> = {
+  person: 'var(--ae-info)',
+  family: 'var(--ae-accent)',
+  doctor: 'var(--ae-danger)',
+  teacher: 'var(--ae-warn)',
+  pet: 'var(--ae-ok)',
+  place: 'var(--ae-ok)',
+  org: 'var(--ae-info)',
+  agent: 'var(--ae-accent)',
+  other: 'var(--ae-ink-muted)',
+};
+
+const ZOOM_BTN_CLASS =
+  'entity-graph-zoom-btn inline-flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-[6px] border border-border bg-surface-elevated text-ink transition-[opacity,transform,border-color,color] duration-150 ease-out hover:not-disabled:border-accent hover:not-disabled:text-accent disabled:cursor-not-allowed disabled:opacity-[0.42] motion-reduce:transition-none';
 
 function clampZoom(z: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
@@ -349,16 +365,23 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
   return (
     <div
       ref={containerRef}
-      className={dragging ? 'entity-graph-canvas-wrap dragging' : 'entity-graph-canvas-wrap'}
+      className={cn(
+        'entity-graph-canvas-wrap relative min-h-[540px] min-w-0 max-w-full select-none overflow-hidden rounded-xl border border-border bg-canvas touch-none overscroll-contain max-[900px]:min-h-[400px]',
+        dragging ? 'dragging cursor-grabbing' : 'cursor-grab',
+      )}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
     >
-      <div className="entity-graph-zoom-toolbar" role="toolbar" aria-label="Graph zoom controls">
+      <div
+        className="entity-graph-zoom-toolbar absolute top-3 right-3 z-[2] inline-flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-1 rounded-[8px] border border-border bg-surface px-[0.4rem] py-1"
+        role="toolbar"
+        aria-label="Graph zoom controls"
+      >
         <button
           type="button"
-          className="entity-graph-zoom-btn"
+          className={ZOOM_BTN_CLASS}
           aria-label="Zoom in"
           onClick={handleZoomIn}
         >
@@ -368,7 +391,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
         </button>
         <button
           type="button"
-          className="entity-graph-zoom-btn"
+          className={ZOOM_BTN_CLASS}
           aria-label="Zoom out"
           onClick={handleZoomOut}
         >
@@ -378,7 +401,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
         </button>
         <button
           type="button"
-          className="entity-graph-zoom-btn"
+          className={ZOOM_BTN_CLASS}
           aria-label="Reset fit"
           onClick={handleResetFit}
         >
@@ -388,7 +411,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
         </button>
         <button
           type="button"
-          className="entity-graph-zoom-btn"
+          className={ZOOM_BTN_CLASS}
           aria-label="Focus selected entity"
           disabled={selectedId === null}
           onClick={handleFocusSelected}
@@ -398,13 +421,13 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
             <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
           </svg>
         </button>
-        <span className="entity-graph-zoom-readout" aria-live="polite">
+        <span className="entity-graph-zoom-readout min-w-[3.1rem] px-[0.35rem] text-right text-[0.74rem] font-bold text-ink-muted tabular-nums" aria-live="polite">
           {zoomPercent}%
         </span>
       </div>
 
       <svg
-        className="entity-graph-svg"
+        className="entity-graph-svg block h-full min-h-[540px] w-full max-[900px]:min-h-[400px]"
         role="img"
         aria-label={`Entity relationship graph with ${layout.nodes.length} entities and ${layout.edges.length} relationships`}
       >
@@ -419,7 +442,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
             markerHeight="6"
             orient="auto-start-reverse"
           >
-            <path d="M 0 1 L 10 5 L 0 9 z" className="entity-edge-arrow" />
+            <path d="M 0 1 L 10 5 L 0 9 z" className="entity-edge-arrow" style={{ fill: 'var(--ae-ink-muted)' }} />
           </marker>
           <marker
             id="entity-arrow-active"
@@ -430,7 +453,7 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
             markerHeight="6"
             orient="auto-start-reverse"
           >
-            <path d="M 0 1 L 10 5 L 0 9 z" className="entity-edge-arrow active" />
+            <path d="M 0 1 L 10 5 L 0 9 z" className="entity-edge-arrow active" style={{ fill: 'var(--ae-accent)' }} />
           </marker>
         </defs>
 
@@ -441,20 +464,31 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                 const isHighlighted = hasSelection && edge.edgeIds.some((id) => neighborhood.edgeIds.has(id));
                 const isDimmed = hasSelection && !isHighlighted;
                 const edgeClass = isHighlighted
-                  ? 'entity-edge highlighted'
+                  ? 'entity-edge highlighted transition-opacity duration-[160ms] ease-out motion-reduce:transition-none'
                   : isDimmed
-                    ? 'entity-edge dimmed'
-                    : 'entity-edge';
+                    ? 'entity-edge dimmed transition-opacity duration-[160ms] ease-out motion-reduce:transition-none'
+                    : 'entity-edge transition-opacity duration-[160ms] ease-out motion-reduce:transition-none';
                 const markerUrl = isHighlighted ? 'url(#entity-arrow-active)' : 'url(#entity-arrow)';
                 return (
                   <g
                     key={edge.id}
                     className={edgeClass}
                     data-bidirectional={edge.bidirectional ? 'true' : undefined}
+                    data-highlighted={isHighlighted ? 'true' : undefined}
+                    data-dimmed={isDimmed ? 'true' : undefined}
+                    style={{ opacity: isDimmed ? 0.22 : 1 }}
                   >
                     <path
                       d={edge.path}
                       className="entity-edge-path"
+                      data-highlighted={isHighlighted ? 'true' : undefined}
+                      data-dimmed={isDimmed ? 'true' : undefined}
+                      style={{
+                        fill: 'none',
+                        stroke: isHighlighted ? 'var(--ae-accent)' : 'var(--ae-border)',
+                        strokeWidth: isHighlighted ? '2.5px' : '1.75px',
+                        opacity: isDimmed ? 0.22 : 1,
+                      }}
                       markerStart={edge.bidirectional ? markerUrl : undefined}
                       markerEnd={markerUrl}
                     />
@@ -463,7 +497,12 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                         x={edge.labelX}
                         y={edge.labelY - 6}
                         textAnchor="middle"
-                        className="entity-edge-label"
+                        className="entity-edge-label pointer-events-none"
+                        style={{
+                          fill: isHighlighted ? 'var(--ae-ink)' : 'var(--ae-ink-muted)',
+                          fontSize: '11px',
+                          fontWeight: isHighlighted ? 700 : 600,
+                        }}
                       >
                         {truncateLabel(edge.label, 24)}
                       </text>
@@ -485,12 +524,19 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                     : isDimmed
                       ? 'dimmed'
                       : '';
+                const kindCls = kindClassName(entity.kind);
+                const accentColor = KIND_ACCENT_COLOR[normalizeEntityKind(entity.kind)] ?? 'var(--ae-ink-muted)';
                 return (
                   <g
                     key={entity.id}
                     data-entity-node="true"
                     data-entity-id={entity.id}
-                    className={`entity-node ${kindClassName(entity.kind)} ${stateClass}`.trim()}
+                    className={cn(
+                      'entity-node group cursor-pointer outline-none transition-opacity duration-[160ms] ease-out motion-reduce:transition-none',
+                      kindCls,
+                      stateClass,
+                    )}
+                    style={{ opacity: isDimmed ? 0.28 : 1 }}
                     transform={`translate(${x.toFixed(1)}, ${y.toFixed(1)})`}
                     role="button"
                     tabIndex={0}
@@ -499,12 +545,54 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
                     onClick={() => onSelectEntity(entity.id)}
                     onKeyDown={(e) => handleNodeKeyDown(entity.id, e)}
                   >
-                    <rect width={width} height={height} rx={10} ry={10} className="entity-node-rect" />
-                    <rect width={5} height={height - 16} x={8} y={8} rx={2.5} className="entity-node-accent" />
-                    <text x={22} y={27} className="entity-node-title">
+                    <rect
+                      width={width}
+                      height={height}
+                      rx={10}
+                      ry={10}
+                      className="entity-node-rect"
+                      style={{
+                        fill: isSelected ? 'var(--ae-surface-elevated)' : 'var(--ae-surface)',
+                        stroke: isSelected
+                          ? 'var(--ae-accent)'
+                          : isNeighbor
+                            ? 'var(--ae-info)'
+                            : 'var(--ae-border)',
+                        strokeWidth: isSelected ? '2.5px' : isNeighbor ? '2px' : '1.5px',
+                      }}
+                    />
+                    <rect
+                      width={5}
+                      height={height - 16}
+                      x={8}
+                      y={8}
+                      rx={2.5}
+                      className="entity-node-accent"
+                      style={{ fill: accentColor }}
+                    />
+                    <text
+                      x={22}
+                      y={27}
+                      className="entity-node-title pointer-events-none"
+                      style={{
+                        fill: 'var(--ae-ink)',
+                        fontSize: '13px',
+                        fontWeight: 700,
+                      }}
+                    >
                       {truncateLabel(entity.canonical_name, 20)}
                     </text>
-                    <text x={22} y={46} className="entity-node-meta">
+                    <text
+                      x={22}
+                      y={46}
+                      className="entity-node-meta pointer-events-none tabular-nums"
+                      style={{
+                        fill: 'var(--ae-ink-muted)',
+                        fontSize: '10px',
+                        fontWeight: 700,
+                        letterSpacing: '0.04em',
+                      }}
+                    >
                       {entity.kind.toUpperCase()} · {entity.facts.length} {entity.facts.length === 1 ? 'FACT' : 'FACTS'}
                     </text>
                   </g>

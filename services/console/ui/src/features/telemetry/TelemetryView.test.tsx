@@ -81,7 +81,10 @@ describe('ServiceCard states', () => {
     expect(card.querySelector('.title')?.textContent).toBe(name);
     expect(card.querySelector('.pulse-dot')?.className).toBe(wantDot);
     const badge = card.querySelector('.badge');
-    expect([badge?.className, badge?.textContent]).toEqual([wantBadge, wantText]);
+    const badgeMarker = badge
+      ? [...badge.classList].filter((cls) => cls === 'badge' || cls === 'degraded' || cls === 'down').join(' ')
+      : undefined;
+    expect([badgeMarker, badge?.textContent]).toEqual([wantBadge, wantText]);
     expect(within(card).getByText(wantUptime)).toBeTruthy();
   });
 });
@@ -205,7 +208,8 @@ describe('ServiceDiagnostics', () => {
       'DISCOVERY NODE',
     ]);
     expect([...container.querySelectorAll('.diag-item .val')].map((e) => e.textContent)).toEqual(want);
-    expect(container.querySelectorAll('.diag-item .val')[1]?.className).toBe(wantHealthClass);
+    const healthVal = container.querySelectorAll('.diag-item .val')[1];
+    expect(wantHealthClass.split(' ').every((cls) => healthVal?.classList.contains(cls))).toBe(true);
     expect([...container.querySelectorAll('.console-box > div')].map((e) => e.textContent)).toEqual([
       '[TELEMETRY LOG STREAM]',
       wantLog,
@@ -252,7 +256,8 @@ describe('Deployments', () => {
     const { container } = render(<Deployments />);
     seed(cluster());
     const card = container.querySelector('.deploy-card') as HTMLElement;
-    expect(card.className).toBe('deploy-card stage-swapping');
+    expect(card.classList.contains('deploy-card')).toBe(true);
+    expect(card.classList.contains('stage-swapping')).toBe(true);
     expect(card.querySelector('.deploy-card-laser')).toBeNull();
     expect(card.querySelector('.deploy-repo-badge')?.textContent?.trim()).toBe('acme/aerial');
     expect(within(card).getByRole('link', { name: 'a1b2c3d ↗' }).getAttribute('href')).toBe('https://github.com/acme/aerial/commit/a1b2c3d');

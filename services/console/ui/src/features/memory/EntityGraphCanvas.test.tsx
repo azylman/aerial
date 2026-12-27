@@ -130,7 +130,7 @@ describe('EntityGraphCanvas', () => {
       expect(container.querySelector('.entity-graph-nodes')).not.toBeNull();
       // The edges and nodes groups attach to the live SVG exactly once, already at the framed 0.650 transform.
       expect(liveMounts).toHaveLength(1);
-      expect(liveMounts[0]?.parentClass).toBe('entity-graph-svg');
+      expect(liveMounts[0]?.parentClass.split(/\s+/)).toContain('entity-graph-svg');
       expect(liveMounts[0]?.transform).toContain('scale(0.650)');
     } finally {
       appendSpy.mockRestore();

@@ -1,3 +1,4 @@
+import { Button, Card, cn } from '@aerial/ui';
 import { lazy, memo, type RefObject, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { FactItem, FactsAPIResponse } from '../../api/types';
 import { Glyph } from '../../components/Glyph';
@@ -21,8 +22,6 @@ import {
   normalizeQuery,
   resultsLabel,
 } from './model';
-import './memory.css';
-import './entityGraph.css';
 
 const EntityGraphView = lazy(() => import('./EntityGraphView'));
 type MemorySubView = 'facts' | 'graph';
@@ -33,7 +32,7 @@ const selectData = (s: ConsoleState): FactsAPIResponse | null => s.memory.facts.
 const selectFacts = (s: ConsoleState): readonly FactItem[] => s.memory.facts.data?.facts ?? EMPTY_FACTS;
 const selectError = (s: ConsoleState): string | null => s.memory.facts.error;
 
-/** Grid geometry from .memory-grid: repeat(auto-fill, minmax(340px, 1fr)) with a 1.25rem gap. */
+/** Grid geometry from the memory card grid: repeat(auto-fill, minmax(340px, 1fr)) with a 1.25rem gap. */
 const CARD_MIN_WIDTH = 340;
 const CARD_GAP = 20;
 /** A one-line fact card; the list switches to measured heights once any row has mounted. */
@@ -42,6 +41,24 @@ const OVERSCAN_ROWS = 2;
 
 /** Before the first payload the bar holds only the static ALL pill. */
 const IDLE_CATEGORIES: readonly FactCategory[] = ['ALL'];
+
+const SUMMARY_CARD_CLASS =
+  'summary-card gap-0 border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-4 py-[0.85rem] shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 hover:border-[var(--card-border-hover)] motion-reduce:transition-none motion-reduce:hover:translate-y-0';
+
+const SUMMARY_LABEL_CLASS = 'label mb-2 block text-[0.7rem] font-bold tracking-[1px] text-ink-muted';
+const SUMMARY_VALUE_CLASS =
+  'value font-[family-name:var(--font-heading)] text-[1.6rem] font-extrabold tracking-[0.5px] text-ink tabular-nums';
+const SUMMARY_SUB_CLASS = 'sub-label mt-[0.4rem] block text-[0.7rem] text-[var(--text-dim)]';
+
+const SECONDARY_BTN_CLASS =
+  'cyber-btn-secondary min-h-[36px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-4 py-[0.55rem] font-[family-name:var(--font-mono)] text-[0.8rem] font-bold text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md hover:border-[var(--card-border-hover)] hover:bg-surface-elevated';
+
+const GRAPH_LOADING_FALLBACK = (
+  <div className="entity-graph-loading mb-8 grid grid-cols-[minmax(0,1fr)_340px] gap-4 max-[900px]:grid-cols-1" aria-busy="true">
+    <div className="skeleton-box entity-graph-skeleton-canvas min-h-[540px] rounded-xl bg-[var(--ae-glass-inset)] max-[900px]:min-h-[400px]" />
+    <div className="skeleton-box entity-graph-skeleton-panel min-h-[540px] rounded-xl bg-[var(--ae-glass-inset)] max-[900px]:min-h-[400px]" />
+  </div>
+);
 
 /**
  * When the archive was last synced, for the SYNCED label and card ages (every card
@@ -80,34 +97,39 @@ const MemoryMetrics = memo(function MemoryMetrics({ index, syncedAt }: MetricsPr
   const failed = useConsoleStore((s) => selectError(s) !== null);
   const metrics = memoryMetrics(data, index);
   return (
-    <section className="summary-bar">
-      <div className="summary-card">
+    <section className="summary-bar mb-4 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3 max-lg:grid-cols-2 max-md:grid-cols-2">
+      <Card variant="glass" size="sm" className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
-        <span className="label">TOTAL MEMORY NODES</span>{' '}
-        <span className="value" id="memory-total-count">
+        <span className={SUMMARY_LABEL_CLASS}>TOTAL MEMORY NODES</span>{' '}
+        <span className={SUMMARY_VALUE_CLASS} id="memory-total-count">
           {metrics.total}
         </span>{' '}
-        <span className="sub-label">{metrics.reinforced}</span>
-      </div>
-      <div className="summary-card">
+        <span className={SUMMARY_SUB_CLASS}>{metrics.reinforced}</span>
+      </Card>
+      <Card variant="glass" size="sm" className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
-        <span className="label">PERMET SYNAPSE STORE</span>{' '}
-        <span className={failed ? 'value text-danger' : 'value text-success'}>{failed ? 'DEGRADED' : 'OPTIMAL'}</span>{' '}
-        <span className="sub-label">{data === null ? 'SYNCED' : `SYNCED ${new Date(syncedAt).toLocaleTimeString()}`}</span>
-      </div>
-      <div className="summary-card">
+        <span className={SUMMARY_LABEL_CLASS}>PERMET SYNAPSE STORE</span>{' '}
+        <span className={failed ? `text-danger ${SUMMARY_VALUE_CLASS}` : `text-success ${SUMMARY_VALUE_CLASS}`}>
+          {failed ? 'DEGRADED' : 'OPTIMAL'}
+        </span>{' '}
+        <span className={SUMMARY_SUB_CLASS}>
+          {data === null ? 'SYNCED' : `SYNCED ${new Date(syncedAt).toLocaleTimeString()}`}
+        </span>
+      </Card>
+      <Card variant="glass" size="sm" className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
-        <span className="label">AVG REINFORCEMENTS</span>{' '}
-        <span className="value" id="memory-avg-importance">
+        <span className={SUMMARY_LABEL_CLASS}>AVG REINFORCEMENTS</span>{' '}
+        <span className={SUMMARY_VALUE_CLASS} id="memory-avg-importance">
           {metrics.average}
         </span>{' '}
-        <span className="sub-label">EMPIRICAL ACTIVATION</span>
-      </div>
-      <div className="summary-card">
+        <span className={SUMMARY_SUB_CLASS}>EMPIRICAL ACTIVATION</span>
+      </Card>
+      <Card variant="glass" size="sm" className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
-        <span className="label">VECTOR EMBEDDING MODEL</span> <span className="value">SENSES</span>{' '}
-        <span className="sub-label">bge-small-en-v1.5 (384d)</span>
-      </div>
+        <span className={SUMMARY_LABEL_CLASS}>VECTOR EMBEDDING MODEL</span>{' '}
+        <span className={SUMMARY_VALUE_CLASS}>SENSES</span>{' '}
+        <span className={SUMMARY_SUB_CLASS}>bge-small-en-v1.5 (384d)</span>
+      </Card>
     </section>
   );
 });
@@ -122,9 +144,13 @@ interface ToolbarProps {
 /** Search box, clear and sync buttons; memoized so list updates never re-render it. */
 const MemoryToolbar = memo(function MemoryToolbar({ search, onSearch, onRefresh, inputRef }: ToolbarProps) {
   return (
-    <section className="memory-toolbar-card">
-      <div className="toolbar-search-wrap">
-        <span className="search-icon">
+    <Card
+      variant="surface"
+      size="sm"
+      className="memory-toolbar-card mb-3 flex-row flex-wrap items-center gap-3 border-[var(--card-border)] bg-[var(--card-bg)] px-[0.85rem] py-[0.6rem] shadow-none"
+    >
+      <div className="toolbar-search-wrap relative flex min-w-[min(280px,100%)] flex-1 items-center">
+        <span className="search-icon pointer-events-none absolute left-4 inline-flex items-center text-[0.95rem] text-accent opacity-80">
           <Icon name="search" />
         </span>
         <input
@@ -142,7 +168,7 @@ const MemoryToolbar = memo(function MemoryToolbar({ search, onSearch, onRefresh,
         {search ? (
           <button
             type="button"
-            className="search-clear-btn"
+            className="search-clear-btn absolute right-3 inline-flex cursor-pointer items-center border-none bg-transparent text-[1.3rem] leading-none text-ink-muted hover:text-accent"
             aria-label="Clear search"
             onClick={() => {
               onSearch('');
@@ -153,15 +179,15 @@ const MemoryToolbar = memo(function MemoryToolbar({ search, onSearch, onRefresh,
           </button>
         ) : null}
       </div>
-      <div className="toolbar-actions">
-        <button type="button" className="cyber-btn-secondary" title="Sync memory archive" onClick={onRefresh}>
-          <span className="refresh-icon">
+      <div className="toolbar-actions flex items-center gap-2">
+        <Button variant="secondary" size="sm" className={SECONDARY_BTN_CLASS} title="Sync memory archive" onClick={onRefresh}>
+          <span className="refresh-icon inline-flex items-center">
             <Icon name="refresh" />
           </span>{' '}
           Sync
-        </button>
+        </Button>
       </div>
-    </section>
+    </Card>
   );
 });
 
@@ -176,16 +202,21 @@ interface PillsProps {
 const CategoryPills = memo(function CategoryPills({ index, loaded, category, onSelect }: PillsProps) {
   const counts = useMemo(() => categoryCounts(index), [index]);
   return (
-    <div className="category-pills-bar" role="toolbar" aria-label="Category Filters">
+    <div className="category-pills-bar mb-[0.65rem] flex flex-wrap gap-[0.45rem]" role="toolbar" aria-label="Category Filters">
       {(loaded ? FACT_CATEGORIES : IDLE_CATEGORIES).map((cat) => (
         <button
           key={cat}
           type="button"
-          className={cat === category ? 'cat-pill active' : 'cat-pill'}
+          className={cn(
+            'cat-pill inline-flex cursor-pointer items-center gap-[0.4rem] rounded-full border-[0.5px] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold backdrop-blur-md transition-[background-color,border-color,color,box-shadow] duration-200 motion-reduce:transition-none',
+            cat === category
+              ? 'active border-[var(--pill-active-bg)] bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-[0_1px_3px_rgba(20,20,19,0.12)]'
+              : 'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink-muted hover:border-[var(--card-border-hover)] hover:text-ink',
+          )}
           aria-pressed={cat === category}
           onClick={() => onSelect(cat)}
         >
-          {cat} <span className="pill-count">{counts[cat]}</span>
+          {cat} <span className="pill-count tabular-nums">{counts[cat]}</span>
         </button>
       ))}
     </div>
@@ -194,12 +225,15 @@ const CategoryPills = memo(function CategoryPills({ index, loaded, category, onS
 
 function FactsSkeleton() {
   return (
-    <div className="memory-grid">
+    <div className="memory-grid mb-8 grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-5">
       {[0, 1, 2, 3, 4, 5].map((i) => (
-        <div key={i} className="fact-card-skeleton">
-          <div className="skeleton-box skeleton-node-title" />
-          <div className="skeleton-box skeleton-node-body" />
-          <div className="skeleton-box skeleton-node-meta" />
+        <div
+          key={i}
+          className="fact-card-skeleton relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-[var(--card-border)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md"
+        >
+          <div className="skeleton-box skeleton-node-title h-[18px] w-[32%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
+          <div className="skeleton-box skeleton-node-body my-3 h-[50px] w-full rounded-[4px] bg-[var(--ae-glass-inset)]" />
+          <div className="skeleton-box skeleton-node-meta h-[14px] w-[48%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
         </div>
       ))}
     </div>
@@ -208,18 +242,18 @@ function FactsSkeleton() {
 
 function MemoryError({ message, onRetry }: { readonly message: string; readonly onRetry: () => void }) {
   return (
-    <div className="memory-grid">
-      <div className="permet-alert-box">
-        <h3>
+    <div className="memory-grid mb-8 grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-5">
+      <div className="permet-alert-box col-span-full rounded-xl border border-[var(--accent-crimson)] bg-[rgb(var(--ae-danger-rgb)/0.06)] px-6 py-10 text-center">
+        <h3 className="mb-2 font-[family-name:var(--font-heading)] text-[1.25rem] font-bold tracking-[0.5px] text-[var(--accent-crimson)]">
           <Glyph name="bolt" /> Unable to reach memory store
         </h3>
-        <p>{message}</p>
-        <button type="button" className="cyber-btn-secondary" onClick={onRetry}>
-          <span className="refresh-icon">
+        <p className="mb-6 text-[0.85rem] text-ink-muted">{message}</p>
+        <Button variant="secondary" size="sm" className={cn(SECONDARY_BTN_CLASS, 'mx-auto')} onClick={onRetry}>
+          <span className="refresh-icon inline-flex items-center">
             <Icon name="bolt" />
           </span>{' '}
           Retry
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -227,13 +261,15 @@ function MemoryError({ message, onRetry }: { readonly message: string; readonly 
 
 function NoMatches() {
   return (
-    <div className="memory-grid">
-      <div className="empty-state-box">
-        <div className="empty-state-glyph">
+    <div className="memory-grid mb-8 grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-5">
+      <div className="empty-state-box col-span-full rounded-xl border border-dashed border-[var(--card-border)] bg-[var(--ae-glass-card)] px-6 py-12 text-center text-ink-muted backdrop-blur-md">
+        <div className="empty-state-glyph mb-[0.6rem] text-[1.6rem]">
           <Glyph name="sparkle" />
         </div>
-        <div className="empty-state-title">No memory facts match your filters</div>
-        <div className="empty-state-hint">Try adjusting your keyword filter or switching category pills.</div>
+        <div className="empty-state-title font-bold text-ink">No memory facts match your filters</div>
+        <div className="empty-state-hint mt-1.5 text-[0.75rem] text-[var(--text-dim)]">
+          Try adjusting your keyword filter or switching category pills.
+        </div>
       </div>
     </div>
   );
@@ -262,7 +298,7 @@ const FactList = memo(function FactList({ facts, query, now }: ListProps) {
       renderItem={renderItem}
       minItemWidth={CARD_MIN_WIDTH}
       gap={CARD_GAP}
-      className="memory-list"
+      className="memory-list mb-8"
       ariaLabel="Memory facts"
     />
   );
@@ -307,10 +343,19 @@ export default function MemoryView() {
 
   return (
     <>
-      <div className="memory-subview-bar" role="group" aria-label="Memory view mode">
+      <div
+        className="memory-subview-bar mb-4 inline-flex items-center gap-1 self-start rounded-[10px] border border-border bg-surface p-1"
+        role="group"
+        aria-label="Memory view mode"
+      >
         <button
           type="button"
-          className={subView === 'facts' ? 'memory-subview-btn active' : 'memory-subview-btn'}
+          className={cn(
+            'memory-subview-btn cursor-pointer appearance-none rounded-[7px] border px-[0.9rem] py-[0.42rem] text-[0.82rem] font-bold transition-[opacity,transform,color] duration-150 ease-out motion-reduce:transition-none',
+            subView === 'facts'
+              ? 'active border-[rgb(var(--ae-accent-rgb)/0.4)] bg-[rgb(var(--ae-accent-rgb)/0.16)] text-ink'
+              : 'border-transparent bg-transparent text-ink-muted hover:text-ink',
+          )}
           aria-pressed={subView === 'facts'}
           onClick={() => setSubView('facts')}
         >
@@ -318,7 +363,12 @@ export default function MemoryView() {
         </button>
         <button
           type="button"
-          className={subView === 'graph' ? 'memory-subview-btn active' : 'memory-subview-btn'}
+          className={cn(
+            'memory-subview-btn cursor-pointer appearance-none rounded-[7px] border px-[0.9rem] py-[0.42rem] text-[0.82rem] font-bold transition-[opacity,transform,color] duration-150 ease-out motion-reduce:transition-none',
+            subView === 'graph'
+              ? 'active border-[rgb(var(--ae-accent-rgb)/0.4)] bg-[rgb(var(--ae-accent-rgb)/0.16)] text-ink'
+              : 'border-transparent bg-transparent text-ink-muted hover:text-ink',
+          )}
           aria-pressed={subView === 'graph'}
           onClick={() => setSubView('graph')}
         >
@@ -327,14 +377,7 @@ export default function MemoryView() {
       </div>
 
       {subView === 'graph' ? (
-        <Suspense
-          fallback={
-            <div className="entity-graph-loading" aria-busy="true">
-              <div className="skeleton-box entity-graph-skeleton-canvas" />
-              <div className="skeleton-box entity-graph-skeleton-panel" />
-            </div>
-          }
-        >
+        <Suspense fallback={GRAPH_LOADING_FALLBACK}>
           <EntityGraphView />
         </Suspense>
       ) : (
@@ -345,9 +388,9 @@ export default function MemoryView() {
 
           <CategoryPills index={index} loaded={data !== null} category={category} onSelect={setCategory} />
 
-          <div className="results-telemetry-bar">
+          <div className="results-telemetry-bar mb-3 flex items-center justify-between px-1 font-[family-name:var(--font-mono)] text-[0.72rem] text-[var(--text-dim)] tabular-nums">
             <span aria-live="polite">{resultsLabel(visible.length, index.length)}</span>
-            <span className="telemetry-hint">Press Esc to clear search</span>
+            <span className="telemetry-hint opacity-70">Press Esc to clear search</span>
           </div>
 
           {phase === 'loading' ? <FactsSkeleton /> : null}
