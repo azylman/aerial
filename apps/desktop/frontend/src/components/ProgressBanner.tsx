@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Button, Card, cn } from '@aerial/ui';
 import { useDesktopStore } from '../store/desktopStore';
 
 const STARTUP_STEPS = ['Download', 'Prepare', 'Start'] as const;
@@ -102,7 +103,7 @@ function ElapsedTimer({ startedAt, visible }: ElapsedTimerProps) {
   }, [startedAt, visible]);
 
   const elapsedSeconds = Math.max(0, Math.floor((now - startedAt) / 1000));
-  return <span className="progress-elapsed tabular-nums">{formatDuration(elapsedSeconds)}</span>;
+  return <span className="text-[11px] text-ink-muted tabular-nums">{formatDuration(elapsedSeconds)}</span>;
 }
 
 export interface ProgressBannerProps {
@@ -156,50 +157,74 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
   const labelText = progress.message ?? 'Preparing Aerial...';
 
   return (
-    <section className="card progress-card" aria-label="Aerial setup progress">
+    <Card
+      variant="glass"
+      size="sm"
+      role="region"
+      aria-label="Aerial setup progress"
+      className="w-full gap-2.5 rounded-[10px] border-[0.5px] p-3 text-left"
+    >
       {stepIndex !== null ? (
-        <ol className="progress-stepper" aria-label="Startup steps">
+        <ol className="m-0 grid list-none grid-cols-3 gap-1.5 p-0" aria-label="Startup steps">
           {STARTUP_STEPS.map((label, idx) => {
             const state = idx < stepIndex ? 'done' : idx === stepIndex ? 'active' : 'pending';
             return (
               <li
                 key={label}
-                className="progress-step"
+                className={cn(
+                  'inline-flex min-w-0 items-center gap-1.5 text-[11px] font-medium',
+                  state === 'active'
+                    ? 'font-semibold text-ink'
+                    : state === 'done'
+                      ? 'text-ink'
+                      : 'text-ink-muted',
+                )}
                 data-step-state={state}
                 aria-current={state === 'active' ? 'step' : undefined}
               >
-                <span className="progress-step-badge" aria-hidden="true">
-                  {state === 'done' ? CHECK_ICON : <span className="progress-step-dot" />}
+                <span
+                  className={cn(
+                    'inline-flex size-4 shrink-0 items-center justify-center rounded-full border',
+                    state === 'active'
+                      ? 'border-accent bg-[rgb(var(--ae-accent-rgb)/0.16)] text-accent'
+                      : state === 'done'
+                        ? 'border-ok bg-ok text-canvas'
+                        : 'border-border bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)] text-ink-muted',
+                  )}
+                  aria-hidden="true"
+                >
+                  {state === 'done' ? CHECK_ICON : <span className="size-[5px] rounded-full bg-current" />}
                 </span>
-                <span className="progress-step-label">{label}</span>
+                <span className="min-w-0 truncate">{label}</span>
               </li>
             );
           })}
         </ol>
       ) : null}
 
-      <div className="progress-header">
-        <span className="progress-label">{labelText}</span>
-        <span className="progress-header-right">
-          {isDeterminate ? <span className="tabular-nums progress-pct">{pct}%</span> : null}
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="min-w-0 truncate">{labelText}</span>
+        <span className="inline-flex shrink-0 items-center gap-2">
+          {isDeterminate ? <span className="font-semibold tabular-nums">{pct}%</span> : null}
           {typeof progress.started_at === 'number' && progress.started_at > 0 ? (
             <ElapsedTimer startedAt={progress.started_at} visible={documentVisible} />
           ) : null}
           {onCancel ? (
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 px-2"
               disabled={cancelling === true}
               onClick={onCancel}
             >
               {cancelling === true ? 'Cancelling...' : 'Cancel'}
-            </button>
+            </Button>
           ) : null}
         </span>
       </div>
 
       <div
-        className="progress-track"
+        className="relative h-1.5 w-full overflow-hidden rounded-full bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)]"
         role="progressbar"
         aria-label={labelText}
         aria-valuemin={0}
@@ -208,21 +233,24 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
         aria-valuetext={isDeterminate ? `${pct}%` : labelText}
       >
         {isDeterminate ? (
-          <div className="progress-fill" style={{ width: `${pct}%` }} />
+          <div
+            className="h-full bg-accent transition-[width] duration-150 motion-reduce:transition-none"
+            style={{ width: `${pct}%` }}
+          />
         ) : (
           <div
-            className="progress-fill progress-fill-indeterminate"
+            className="h-full w-2/5 origin-left rounded-full bg-accent animate-[ae-indeterminate-slide_1.35s_cubic-bezier(0.4,0,0.2,1)_infinite] will-change-transform data-[paused=true]:[animation-play-state:paused] motion-reduce:w-full motion-reduce:animate-none motion-reduce:opacity-55"
             data-paused={documentVisible ? 'false' : 'true'}
           />
         )}
       </div>
 
-      {metaText ? <div className="progress-meta tabular-nums">{metaText}</div> : null}
+      {metaText ? <div className="min-w-0 truncate text-[11px] text-ink-muted tabular-nums">{metaText}</div> : null}
       {detailText ? (
-        <div className="progress-detail" title={detailText}>
+        <div className="min-w-0 truncate text-[11px] text-ink-muted" title={detailText}>
           {detailText}
         </div>
       ) : null}
-    </section>
+    </Card>
   );
 }

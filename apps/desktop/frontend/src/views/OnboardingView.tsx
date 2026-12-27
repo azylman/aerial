@@ -1,3 +1,4 @@
+import { Banner, Button, Card, cn } from '@aerial/ui';
 import { ProgressBanner } from '../components/ProgressBanner';
 import { useDesktopStore } from '../store/desktopStore';
 
@@ -79,14 +80,17 @@ export default function OnboardingView({
   const step2State = isRunning ? 'active' : 'pending';
 
   return (
-    <main className="onboarding-shell">
-      <div className="window-drag-region" aria-hidden="true" />
-      <div className="onboarding-content">
-        <div className="onboarding-brand">{ONBOARDING_LOGO}</div>
-        <h1 className="onboarding-title">
+    <main className="relative flex min-h-screen items-center justify-center overscroll-contain px-6 pt-14 pb-6">
+      <div
+        className="fixed inset-x-0 top-0 z-10 h-[52px] [-webkit-app-region:drag] [--wails-draggable:drag]"
+        aria-hidden="true"
+      />
+      <div className="flex w-full max-w-[400px] flex-col items-center gap-3 text-center">
+        <div className="flex items-center justify-center">{ONBOARDING_LOGO}</div>
+        <h1 className="m-0 text-xl font-semibold tracking-[-0.025em]">
           {isRunning ? 'Aerial is Ready' : 'Welcome to Aerial'}
         </h1>
-        <p className="onboarding-subtitle">
+        <p className="m-0 max-w-[340px] text-[13px] leading-[1.5] text-ink-muted">
           {isRunning
             ? 'Finish setting up your personal assistant in your browser.'
             : isBusy
@@ -94,37 +98,65 @@ export default function OnboardingView({
               : 'Aerial runs privately on your Mac. Initial setup downloads the runtime once (~2–5 minutes).'}
         </p>
 
-        <ol className="onboarding-checklist" aria-label="Setup checklist">
-          <li className="onboarding-checklist-item" data-step-state={step1State}>
-            <span className="setup-step-badge" aria-hidden="true">
-              {step1State === 'done' ? CHECK_ICON : '1'}
-            </span>
-            <span className="onboarding-checklist-label">
-              Download &amp; start local runtime
-            </span>
-          </li>
-          <li className="onboarding-checklist-item" data-step-state={step2State}>
-            <span className="setup-step-badge" aria-hidden="true">
-              2
-            </span>
-            <span className="onboarding-checklist-label">
-              Configure Aerial in browser
-            </span>
-          </li>
-        </ol>
+        <Card
+          variant="glass"
+          size="sm"
+          className="w-full gap-0 overflow-hidden rounded-[10px] border-[0.5px] p-0 text-left"
+        >
+          <ol className="m-0 list-none p-0" aria-label="Setup checklist">
+            <li
+              className={cn(
+                'flex items-center gap-2.5 px-3 py-2.5 text-xs font-medium',
+                step1State === 'done' ? 'text-ok' : 'font-semibold text-ink',
+              )}
+              data-step-state={step1State}
+            >
+              <span
+                className={cn(
+                  'inline-flex size-[18px] shrink-0 items-center justify-center rounded-full text-[10px] font-semibold tabular-nums',
+                  step1State === 'done'
+                    ? 'bg-[rgb(var(--ae-ok-rgb)/0.2)] text-ok'
+                    : 'bg-[rgb(var(--ae-accent-rgb)/0.22)] text-accent',
+                )}
+                aria-hidden="true"
+              >
+                {step1State === 'done' ? CHECK_ICON : '1'}
+              </span>
+              <span className="min-w-0">Download &amp; start local runtime</span>
+            </li>
+            <li
+              className={cn(
+                'flex items-center gap-2.5 border-t-[0.5px] border-[var(--ae-glass-hairline)] px-3 py-2.5 text-xs font-medium',
+                step2State === 'active' ? 'font-semibold text-ink' : 'text-ink-muted',
+              )}
+              data-step-state={step2State}
+            >
+              <span
+                className={cn(
+                  'inline-flex size-[18px] shrink-0 items-center justify-center rounded-full text-[10px] font-semibold tabular-nums',
+                  step2State === 'active'
+                    ? 'bg-[rgb(var(--ae-accent-rgb)/0.22)] text-accent'
+                    : 'bg-[rgb(var(--ae-ink-muted-rgb)/0.16)] text-ink-muted',
+                )}
+                aria-hidden="true"
+              >
+                2
+              </span>
+              <span className="min-w-0">Configure Aerial in browser</span>
+            </li>
+          </ol>
+        </Card>
 
         {errorMessage ? (
-          <div className="error-banner" role="alert">
-            <span className="error-banner-text">{errorMessage}</span>
-            <button
-              type="button"
-              className="error-dismiss-btn"
-              aria-label="Dismiss error"
-              onClick={() => useDesktopStore.getState().setErrorMessage(null)}
-            >
-              ×
-            </button>
-          </div>
+          <Banner
+            tone="danger"
+            size="sm"
+            dismissLabel="Dismiss error"
+            onDismiss={() => useDesktopStore.getState().setErrorMessage(null)}
+            className="text-left"
+          >
+            <span className="break-words">{errorMessage}</span>
+          </Banner>
         ) : null}
 
         {progress ? (
@@ -134,29 +166,31 @@ export default function OnboardingView({
           />
         ) : null}
 
-        <div className="onboarding-actions">
+        <div className="flex w-full flex-col items-center gap-2 pt-1">
           {isRunning ? (
             <>
-              <button
-                type="button"
-                className="btn btn-primary btn-lg"
+              <Button
+                variant="primary"
+                size="md"
+                className="min-w-[200px] px-5 font-semibold"
                 onClick={onOpenSetupWizard}
               >
                 Open Setup in Browser
-              </button>
-              <p className="onboarding-hint">
+              </Button>
+              <p className="m-0 text-[11px] text-ink-muted">
                 Aerial stays accessible anytime from your menu bar.
               </p>
             </>
           ) : (
-            <button
-              type="button"
-              className="btn btn-primary btn-lg"
+            <Button
+              variant="primary"
+              size="md"
+              className="min-w-[200px] px-5 font-semibold"
               disabled={isBusy}
               onClick={onInstall}
             >
               {isBusy ? 'Setting Up Aerial...' : 'Get Started'}
-            </button>
+            </Button>
           )}
         </div>
       </div>
