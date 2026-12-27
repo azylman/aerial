@@ -171,14 +171,17 @@ jobs:
             "harness-muse"
             "toolchain-rust"
           )
-          OTHER_SERVICES=("discord-mcp" "infisical-mcp" "kernel-mcp")
-          ALL_SERVICES=("${ERI_RESTATE_SERVICES[@]}" "${OCI_VOLUME_SERVICES[@]}" "github-runner" "${OTHER_SERVICES[@]}")
+          OTHER_SERVICES=("github-runner" "discord-mcp" "infisical-mcp" "kernel-mcp")
+          ALL_SERVICES=("${ERI_RESTATE_SERVICES[@]}" "${OCI_VOLUME_SERVICES[@]}" "${OTHER_SERVICES[@]}")
           SELECTED=()
 
           if printf '%s\n' "$CHANGED" | grep -qx '.github/workflows/base-images.yml'; then
             SELECTED=("${ALL_SERVICES[@]}")
           else
-            if printf '%s\n' "$CHANGED" | grep -Eq '^(images/base/toolchain\.Dockerfile(\.dockerignore)?|images/base/mise\.toml|images/base/tools/go\.(mod|sum)|\.bazelversion)$'; then
+            if printf '%s\n' "$CHANGED" | grep -Eq '^(images/base/toolchain\.Dockerfile(\.dockerignore)?|images/base/tools/go\.(mod|sum)|\.bazelversion)$'; then
+              SELECTED+=("${ERI_RESTATE_SERVICES[@]}" "${OCI_VOLUME_SERVICES[@]}")
+            fi
+            if printf '%s\n' "$CHANGED" | grep -qx 'images/base/mise.toml'; then
               SELECTED+=("${ERI_RESTATE_SERVICES[@]}" "${OCI_VOLUME_SERVICES[@]}" "github-runner")
             fi
             for svc in "${OTHER_SERVICES[@]}"; do
@@ -192,7 +195,7 @@ jobs:
             echo "has_base_images=false" >> "$GITHUB_OUTPUT"
             echo "base_images_matrix=[]" >> "$GITHUB_OUTPUT"
           else
-            MATRIX=$(printf '%s\n' "${SELECTED[@]}" | jq -R . | jq -sc .)
+            MATRIX=$(printf '%s\n' "${SELECTED[@]}" | jq -R . | jq -sc 'unique')
             echo "has_base_images=true" >> "$GITHUB_OUTPUT"
             echo "base_images_matrix=${MATRIX}" >> "$GITHUB_OUTPUT"
           fi
@@ -266,10 +269,6 @@ jobs:
               DOCKERFILE="images/base/toolchain.Dockerfile"
               TARGET="${SERVICE}"
               ;;
-            github-runner)
-              DOCKERFILE="images/base/toolchain.Dockerfile"
-              TARGET="github-runner"
-              ;;
             *)
               DOCKERFILE="images/base/${SERVICE}.Dockerfile"
               TARGET=""
@@ -281,8 +280,11 @@ jobs:
             --file "${DOCKERFILE}"
             --build-context "repo=."
             --tag "${IMAGE}:${SHA}"
-            --cache-from "type=gha,scope=base-${SERVICE}"
+            --cache-from "type=gha,scope=base-${SERVICE}-amd64"
           )
+          if [ "$SERVICE" = "github-runner" ]; then
+            ARGS+=(--build-arg "IMAGE_OWNER=${OWNER_LC}")
+          fi
           if [ -n "$TARGET" ]; then
             ARGS+=(--target "${TARGET}")
           fi
