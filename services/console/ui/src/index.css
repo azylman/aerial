@@ -1,7 +1,4 @@
-/* Incremental Tailwind v4 shim (no Preflight until Chunk 9 deletes all remaining feature CSS). */
-@layer theme, base, components, utilities;
-@import "tailwindcss/theme.css" layer(theme);
-@import "tailwindcss/utilities.css" layer(utilities);
+@import "tailwindcss";
 @import "@aerial/ui/styles/theme.css";
 @source "../../../../web/ui/src";
 
@@ -210,6 +207,15 @@
   }
 }
 
+@keyframes pulse-panel {
+  0% {
+    opacity: 0.68;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
 html.motion-ready .fact-card-skeleton::after {
   animation: skeleton-shimmer 1.8s infinite;
 }
@@ -231,15 +237,21 @@ html.motion-ready .schedule-countdown-badge.countdown-triggering {
 }
 
 html.motion-ready .schedule-countdown-badge.countdown-urgent,
-html.motion-ready .run-status-chip.chip-running {
+html.motion-ready .run-status-chip.chip-running,
+html.motion-ready .matrix-chip.chip-running {
   animation: pulse-border 1.2s infinite alternate;
 }
 
-html.motion-ready .run-card.run-running {
+html.motion-ready .run-card.run-running,
+html.motion-ready .deploy-stage-badge:not(.live):not(.failed) {
   animation: pulse-border 1.5s infinite alternate;
 }
 
-/* Temporary legacy component classes used by unmigrated feature views (removed in Chunks 8-9).
+html.motion-ready .step-panel.step-active {
+  animation: pulse-panel 1.5s infinite alternate;
+}
+
+/* Shared legacy component classes still used across Console views.
    Scoped in @layer components so Tailwind utilities always take precedence. */
 @layer components {
   .glyph {
@@ -299,6 +311,11 @@ html.motion-ready .run-card.run-running {
     display: flex;
     flex-direction: column;
     gap: 0.2rem;
+    list-style-type: disc;
+  }
+
+  .markdown-body .md-list.md-ol {
+    list-style-type: decimal;
   }
 
   .markdown-body strong {
@@ -826,6 +843,11 @@ html.motion-ready .run-card.run-running {
     background-color: var(--accent-emerald);
   }
 
+  .pulse-dot.degraded {
+    background-color: var(--accent-amber);
+  }
+
+  .pulse-dot.down,
   .pulse-dot.unhealthy {
     background-color: var(--accent-crimson);
   }
@@ -870,7 +892,10 @@ html.motion-ready .run-card.run-running {
   html.motion-ready .schedule-countdown-badge.countdown-triggering,
   html.motion-ready .schedule-countdown-badge.countdown-urgent,
   html.motion-ready .run-status-chip.chip-running,
-  html.motion-ready .run-card.run-running {
+  html.motion-ready .matrix-chip.chip-running,
+  html.motion-ready .run-card.run-running,
+  html.motion-ready .deploy-stage-badge:not(.live):not(.failed),
+  html.motion-ready .step-panel.step-active {
     animation: none !important;
   }
   .cyber-input,

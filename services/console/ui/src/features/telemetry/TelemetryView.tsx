@@ -1,3 +1,4 @@
+import { Badge, type BadgeTone, Button, Card, cn } from '@aerial/ui';
 import { memo, useEffect, useMemo, useState } from 'react';
 import type { CronSchedule, OneShotSchedule, VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import { Icon } from '../../components/Icon';
@@ -16,7 +17,6 @@ import { resolveBuildDetail } from '../builds/model';
 import { syncBuildDetail } from '../builds/data';
 import { DeployBadge, Deployments } from './Deployments';
 import { HealthyCount, ServicesGrid } from './ServicesGrid';
-import './telemetry.css';
 
 const expandTasks = (): void => useConsoleStore.getState().setActiveTab('tasks');
 const viewAllBuilds = (): void => useConsoleStore.getState().setActiveTab('builds');
@@ -26,6 +26,47 @@ const EMPTY_BUILDS: readonly VanadisBuildDTO[] = Object.freeze([]);
 const EMPTY_CHUNKS: readonly VanadisChunkDTO[] = Object.freeze([]);
 const EMPTY_CRONS: readonly CronSchedule[] = Object.freeze([]);
 const EMPTY_ONE_SHOTS: readonly OneShotSchedule[] = Object.freeze([]);
+
+const BENTO_CELL_CLASS =
+  'mb-0 box-border flex min-w-0 flex-col gap-0 rounded-[8px] border border-[var(--card-border)] bg-[var(--card-bg)] p-5 shadow-none transition-[border-color] duration-200 ease-out hover:border-[var(--card-border-hover)] motion-reduce:transition-none';
+
+const SECTION_HEADER_CLASS =
+  'section-title-bar section-header mb-4 flex items-center justify-between border-b-[0.5px] border-[var(--ae-glass-hairline)] pb-2';
+
+const SECTION_TITLE_CLASS = 'section-title flex items-center gap-[0.6rem]';
+const SECTION_HEADING_CLASS = 'font-[family-name:var(--font-heading)] text-[1.1rem] font-bold tracking-[0.5px] text-ink';
+const SECTION_ACTIONS_CLASS = 'section-actions section-header-actions flex items-center gap-2';
+
+const EXPAND_BTN_CLASS =
+  'task-inspect-btn expand-tasks-btn h-auto min-h-0 cursor-pointer gap-[0.35rem] rounded-[6px] border border-[var(--border-glow)] bg-surface-elevated px-[10px] py-1 font-[family-name:var(--font-mono)] text-[0.72rem] font-bold text-ink hover:border-[var(--card-border-hover)] hover:bg-surface';
+
+const OVERVIEW_STATUS_TONE: Readonly<Record<string, BadgeTone>> = {
+  running: 'warn',
+  queued: 'neutral',
+  completed: 'ok',
+  failed: 'danger',
+  cancelled: 'neutral',
+};
+
+const OVERVIEW_STATUS_CLASS: Readonly<Record<string, string>> = {
+  running: 'border-[rgb(var(--ae-warn-rgb)/0.3)] bg-[rgb(var(--ae-warn-rgb)/0.12)] text-[var(--accent-amber)]',
+  queued: 'border-[var(--card-border)] bg-surface-elevated text-[var(--text-dim)]',
+  completed: 'border-[rgb(var(--ae-ok-rgb)/0.3)] bg-[rgb(var(--ae-ok-rgb)/0.12)] text-[var(--accent-emerald)]',
+  failed: 'border-[rgb(var(--ae-danger-rgb)/0.3)] bg-[rgb(var(--ae-danger-rgb)/0.12)] text-[var(--accent-crimson)]',
+  cancelled: 'border-[var(--card-border)] bg-surface-elevated text-ink-muted',
+};
+
+const OVERVIEW_LOADING_CLASS =
+  'overview-build-loading box-border flex items-center justify-center gap-2 rounded-[6px] border border-dashed border-[var(--card-border)] bg-surface-elevated px-4 py-[0.85rem] text-center font-[family-name:var(--font-mono)] text-[0.8rem] text-[var(--text-dim)]';
+
+const OVERVIEW_EMPTY_CLASS =
+  'overview-build-empty box-border rounded-[6px] border border-dashed border-[var(--card-border)] bg-surface-elevated px-4 py-[0.85rem] text-center font-[family-name:var(--font-mono)] text-[0.8rem] text-ink-muted';
+
+const OVERVIEW_ERROR_CLASS =
+  'overview-build-error box-border rounded-[6px] border border-dashed border-[rgb(var(--ae-danger-rgb)/0.3)] bg-[rgb(var(--ae-danger-rgb)/0.05)] px-4 py-[0.85rem] text-center font-[family-name:var(--font-mono)] text-[0.8rem] text-[var(--accent-crimson)]';
+
+const OVERVIEW_IDLE_CLASS =
+  'overview-idle-row rounded-[8px] border border-dashed border-[var(--card-border)] bg-[var(--card-bg)] p-4 text-center text-[0.85rem] text-ink-muted';
 
 interface UpcomingScheduleItem {
   readonly id: string;
@@ -85,35 +126,47 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
   }, [expandedId, hasInlineChunks, hasDetailMatch]);
 
   return (
-    <section className="hud-section bento-cell bento-span-2 overview-bento-section" aria-label="Vanadis Build Pipeline Overview">
-      <div className="section-title-bar section-header">
-        <div className="section-title">
-          <span className="title-icon">
+    <Card
+      variant="surface"
+      className={cn(
+        'hud-section bento-cell bento-span-2 overview-bento-section col-span-2 max-lg:col-span-1 max-md:col-span-1',
+        BENTO_CELL_CLASS,
+      )}
+      role="region"
+      aria-label="Vanadis Build Pipeline Overview"
+    >
+      <div className={SECTION_HEADER_CLASS}>
+        <div className={SECTION_TITLE_CLASS}>
+          <span className="title-icon text-[1.1rem]">
             <Icon name="wrench" />
           </span>
-          <h2>Vanadis Build Pipeline</h2>
+          <h2 className={SECTION_HEADING_CLASS}>Vanadis Build Pipeline</h2>
         </div>
-        <div className="section-actions section-header-actions">
-          <span id="overview-builds-badge" className="section-badge badge">{activeCount} ACTIVE</span>
-          <button type="button" className="task-inspect-btn expand-tasks-btn" onClick={viewAllBuilds}>
+        <div className={SECTION_ACTIONS_CLASS}>
+          <span id="overview-builds-badge" className="section-badge badge">
+            {activeCount} ACTIVE
+          </span>
+          <Button variant="secondary" size="sm" className={EXPAND_BTN_CLASS} onClick={viewAllBuilds}>
             <span>Builds ↗</span>
-          </button>
+          </Button>
         </div>
       </div>
-      <div className="overview-bento-body">
+      <div className="overview-bento-body flex flex-col gap-[0.6rem]">
         {panel === 'builds' && listError !== null ? (
-          <div className="overview-build-error overview-builds-stale" role="alert">
+          <div className={cn(OVERVIEW_ERROR_CLASS, 'overview-builds-stale')} role="alert">
             Unable to reach Vanadis — showing last snapshot: {listError}
           </div>
         ) : null}
         {panel === 'error' ? (
-          <div className="overview-build-error" role="alert">Unable to reach Vanadis: {listError}</div>
+          <div className={OVERVIEW_ERROR_CLASS} role="alert">
+            Unable to reach Vanadis: {listError}
+          </div>
         ) : panel === 'loading' ? (
-          <div className="overview-build-loading">
+          <div className={OVERVIEW_LOADING_CLASS}>
             <span className="pulse-dot healthy" /> Loading builds...
           </div>
         ) : panel === 'idle' ? (
-          <div className="overview-idle-row">No active or queued builds</div>
+          <div className={OVERVIEW_IDLE_CLASS}>No active or queued builds</div>
         ) : (
           topBuilds.map((build, i) => {
             const stats = computeBuildChunkStats(build);
@@ -126,48 +179,60 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
             const hasFailed = !isLoaded && failed?.id === build.id;
             const isPending = !isLoaded && !hasFailed;
 
-            const rowClass = [
-              'overview-build-row',
-              i === 0 ? 'dag-box' : null,
-              expanded ? 'expanded' : null,
-            ].filter(Boolean).join(' ');
-
             return (
-              <div key={build.id} className={rowClass}>
+              <div
+                key={build.id}
+                className={cn(
+                  'overview-build-row box-border flex w-full cursor-default flex-col items-stretch gap-[0.6rem] rounded-[8px] border border-[var(--card-border)] bg-[var(--card-bg)] px-4 py-3 text-left font-[inherit] text-[0.85rem] text-ink transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:border-[var(--card-border-hover)] hover:bg-surface-elevated hover:shadow-[0_2px_8px_rgba(20,20,19,0.06)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+                  i === 0 && 'dag-box border-l-[3px] border-l-[var(--accent-primary)]',
+                  expanded && 'expanded border-[var(--accent-primary)] hover:border-[var(--accent-primary)]',
+                )}
+              >
                 <button
                   type="button"
-                  className="overview-build-header"
+                  className="overview-build-header flex w-full min-w-0 cursor-pointer flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-0 bg-transparent p-0 text-left font-[inherit] text-inherit"
                   aria-expanded={expanded}
                   onClick={() => {
                     setExpandedId(expanded ? null : build.id);
                     setFailed(null);
                   }}
                 >
-                  <div className="overview-row-left">
-                    <span className="overview-row-title">{build.title || `Build #${build.id}`}</span>
+                  <div className="overview-row-left flex min-w-[140px] flex-1 items-center gap-2">
+                    <span className="overview-row-title truncate font-[family-name:var(--font-heading)] text-[0.85rem] font-bold text-ink">
+                      {build.title || `Build #${build.id}`}
+                    </span>
                   </div>
-                  <div className="overview-row-right">
-                    <span className={`overview-status-pill status-${badge.tone}`}>{badge.label}</span>
-                    <span className="overview-chunk-progress">
+                  <div className="overview-row-right flex min-w-0 shrink-0 flex-wrap items-center gap-2">
+                    <Badge
+                      tone={OVERVIEW_STATUS_TONE[badge.tone] ?? 'neutral'}
+                      size="sm"
+                      className={`overview-status-pill status-${badge.tone} ${cn(
+                        'rounded-[4px] border px-[7px] py-0.5 font-[family-name:var(--font-mono)] text-[0.68rem] font-bold uppercase leading-normal tracking-[0.5px]',
+                        OVERVIEW_STATUS_CLASS[badge.tone],
+                      )}`}
+                    >
+                      {badge.label}
+                    </Badge>
+                    <span className="overview-chunk-progress whitespace-nowrap font-[family-name:var(--font-mono)] text-[0.72rem] text-[var(--text-dim)] tabular-nums">
                       {stats.completed}/{stats.total} chunks
                     </span>
-                    <span className="overview-schedule-chevron" aria-hidden="true">
+                    <span className="overview-schedule-chevron text-[0.8rem] leading-none text-[var(--text-dim)]" aria-hidden="true">
                       {expanded ? '▴' : '▾'}
                     </span>
                   </div>
                 </button>
                 {expanded ? (
-                  <div className="overview-build-dag">
+                  <div className="overview-build-dag mt-1 w-full border-t border-dashed border-[var(--card-border)] pt-3">
                     {resolvedChunks.length > 0 ? (
                       <BuildDagGraph buildId={build.id} chunks={resolvedChunks} />
                     ) : isPending ? (
-                      <div className="overview-build-loading">
+                      <div className={OVERVIEW_LOADING_CLASS}>
                         <span className="pulse-dot healthy" /> Loading build chunks...
                       </div>
                     ) : hasFailed ? (
-                      <div className="overview-build-error">Failed to load build chunks: {failed.error}</div>
+                      <div className={OVERVIEW_ERROR_CLASS}>Failed to load build chunks: {failed.error}</div>
                     ) : (
-                      <div className="overview-build-empty">No chunks registered</div>
+                      <div className={OVERVIEW_EMPTY_CLASS}>No chunks registered</div>
                     )}
                   </div>
                 ) : null}
@@ -176,7 +241,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
           })
         )}
       </div>
-    </section>
+    </Card>
   );
 });
 
@@ -224,24 +289,34 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   return (
-    <section className="hud-section bento-cell bento-span-2 overview-bento-section" aria-label="Upcoming Scheduled Routines Overview">
-      <div className="section-title-bar section-header">
-        <div className="section-title">
-          <span className="title-icon">
+    <Card
+      variant="surface"
+      className={cn(
+        'hud-section bento-cell bento-span-2 overview-bento-section col-span-2 max-lg:col-span-full max-md:col-span-1',
+        BENTO_CELL_CLASS,
+      )}
+      role="region"
+      aria-label="Upcoming Scheduled Routines Overview"
+    >
+      <div className={SECTION_HEADER_CLASS}>
+        <div className={SECTION_TITLE_CLASS}>
+          <span className="title-icon text-[1.1rem]">
             <Icon name="alarm" />
           </span>
-          <h2>Upcoming Schedules</h2>
+          <h2 className={SECTION_HEADING_CLASS}>Upcoming Schedules</h2>
         </div>
-        <div className="section-actions section-header-actions">
-          <span id="overview-schedules-badge" className="section-badge badge">{activeCount} ACTIVE</span>
-          <button type="button" className="task-inspect-btn expand-tasks-btn" onClick={viewSchedules}>
+        <div className={SECTION_ACTIONS_CLASS}>
+          <span id="overview-schedules-badge" className="section-badge badge">
+            {activeCount} ACTIVE
+          </span>
+          <Button variant="secondary" size="sm" className={EXPAND_BTN_CLASS} onClick={viewSchedules}>
             <span>Schedules ↗</span>
-          </button>
+          </Button>
         </div>
       </div>
-      <div className="overview-bento-body">
+      <div className="overview-bento-body flex flex-col gap-[0.6rem]">
         {upcoming.length === 0 ? (
-          <div className="overview-idle-row">No upcoming schedules</div>
+          <div className={OVERVIEW_IDLE_CLASS}>No upcoming schedules</div>
         ) : (
           upcoming.map((item) => {
             const expanded = expandedId === item.id;
@@ -249,26 +324,41 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
               <button
                 key={item.id}
                 type="button"
-                className={expanded ? 'overview-schedule-row expanded' : 'overview-schedule-row'}
+                className={cn(
+                  'overview-schedule-row box-border flex w-full cursor-pointer flex-col items-stretch gap-[0.6rem] rounded-[8px] border border-[var(--card-border)] bg-[var(--card-bg)] px-4 py-3 text-left font-[inherit] text-[0.85rem] text-ink transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:border-[var(--card-border-hover)] hover:bg-surface-elevated hover:shadow-[0_2px_8px_rgba(20,20,19,0.06)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+                  expanded && 'expanded border-[var(--accent-primary)] hover:border-[var(--accent-primary)]',
+                )}
                 aria-expanded={expanded}
                 onClick={() => setExpandedId(expanded ? null : item.id)}
               >
-                <div className="overview-schedule-header">
-                  <div className="overview-row-left">
-                    <span className="overview-row-title">{item.title}</span>
+                <div className="overview-schedule-header flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+                  <div className="overview-row-left flex min-w-[140px] flex-1 items-center gap-2">
+                    <span className="overview-row-title truncate font-[family-name:var(--font-heading)] text-[0.85rem] font-bold text-ink">
+                      {item.title}
+                    </span>
                   </div>
-                  <div className="overview-row-right">
-                    <span className="overview-cron-expr">{item.expr}</span>
-                    {item.desc ? <span className="overview-cron-desc">{item.desc}</span> : null}
-                    <span className="overview-schedule-chevron" aria-hidden="true">
+                  <div className="overview-row-right flex min-w-0 shrink-0 flex-wrap items-center gap-2">
+                    <span className="overview-cron-expr whitespace-nowrap rounded-[4px] border border-[rgb(var(--ae-info-rgb)/0.2)] bg-[rgb(var(--ae-info-rgb)/0.08)] px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[0.75rem] text-[var(--accent-indigo)]">
+                      {item.expr}
+                    </span>
+                    {item.desc ? (
+                      <span className="overview-cron-desc max-w-[180px] truncate text-[0.75rem] text-[var(--text-dim)] max-md:hidden">
+                        {item.desc}
+                      </span>
+                    ) : null}
+                    <span className="overview-schedule-chevron text-[0.8rem] leading-none text-[var(--text-dim)]" aria-hidden="true">
                       {expanded ? '▴' : '▾'}
                     </span>
                   </div>
                 </div>
                 {expanded ? (
-                  <div className="overview-schedule-prompt">
-                    <span className="overview-schedule-prompt-label">PROMPT DIRECTIVE</span>
-                    <div className="overview-schedule-prompt-body">{item.prompt}</div>
+                  <div className="overview-schedule-prompt flex flex-col gap-[0.35rem] rounded-[6px] border border-[var(--card-border)] border-l-[3px] border-l-[var(--accent-primary)] bg-surface-elevated px-[0.85rem] py-[0.65rem]">
+                    <span className="overview-schedule-prompt-label font-[family-name:var(--font-mono)] text-[0.65rem] font-bold tracking-[0.5px] text-[var(--text-dim)]">
+                      PROMPT DIRECTIVE
+                    </span>
+                    <div className="overview-schedule-prompt-body break-words whitespace-pre-wrap font-[family-name:var(--font-mono)] text-[0.8rem] leading-[1.45] text-ink">
+                      {item.prompt}
+                    </div>
                   </div>
                 ) : null}
               </button>
@@ -276,7 +366,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
           })
         )}
       </div>
-    </section>
+    </Card>
   );
 });
 
@@ -286,57 +376,76 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
  */
 export default function TelemetryView() {
   return (
-    <div className="overview-bento-grid">
-      <section className="hud-section bento-cell bento-span-2 active-tasks-section" aria-live="polite">
-        <div className="section-title-bar section-header">
-          <div className="section-title">
-            <span className="title-icon">
+    <div className="overview-bento-grid mb-8 grid grid-cols-6 items-stretch gap-3.5 max-lg:grid-cols-2 max-md:grid-cols-1">
+      <Card
+        variant="surface"
+        className={cn(
+          'hud-section bento-cell bento-span-2 active-tasks-section col-span-2 max-lg:col-span-1 max-md:col-span-1',
+          BENTO_CELL_CLASS,
+        )}
+        aria-live="polite"
+      >
+        <div className={SECTION_HEADER_CLASS}>
+          <div className={SECTION_TITLE_CLASS}>
+            <span className="title-icon text-[1.1rem]">
               <Icon name="bolt" />
             </span>
-            <h2>Active Agent Turns</h2>
+            <h2 className={SECTION_HEADING_CLASS}>Active Agent Turns</h2>
           </div>
-          <div className="section-actions section-header-actions">
+          <div className={SECTION_ACTIONS_CLASS}>
             <QueueBadge id="tasks-count-badge" />
-            <button type="button" className="task-inspect-btn expand-tasks-btn" onClick={expandTasks}>
+            <Button variant="secondary" size="sm" className={EXPAND_BTN_CLASS} onClick={expandTasks}>
               <span>Tasks ↗</span>
-            </button>
+            </Button>
           </div>
         </div>
-        <div className="active-tasks-container">
+        <div className="active-tasks-container flex flex-col gap-4">
           <TaskQueue />
         </div>
-      </section>
+      </Card>
 
       <OverviewBuildsSection />
       <OverviewSchedulesSection />
 
-      <section className="hud-section bento-cell bento-span-3 services-grid-section">
-        <div className="section-title-bar section-header">
-          <div className="section-title">
-            <span className="title-icon">
+      <Card
+        variant="surface"
+        className={cn(
+          'hud-section bento-cell bento-span-3 services-grid-section col-span-3 max-lg:col-span-2 max-md:col-span-1',
+          BENTO_CELL_CLASS,
+        )}
+      >
+        <div className={SECTION_HEADER_CLASS}>
+          <div className={SECTION_TITLE_CLASS}>
+            <span className="title-icon text-[1.1rem]">
               <Icon name="bolt" />
             </span>
-            <h2>Cluster Service Matrix</h2>
+            <h2 className={SECTION_HEADING_CLASS}>Cluster Service Matrix</h2>
           </div>
           <HealthyCount />
         </div>
         <ServicesGrid />
-      </section>
+      </Card>
 
-      <section className="hud-section bento-cell bento-span-3 deployment-pipeline-section">
-        <div className="section-title-bar section-header">
-          <div className="section-title">
-            <span className="title-icon">
+      <Card
+        variant="surface"
+        className={cn(
+          'hud-section bento-cell bento-span-3 deployment-pipeline-section col-span-3 max-lg:col-span-2 max-md:col-span-1',
+          BENTO_CELL_CLASS,
+        )}
+      >
+        <div className={SECTION_HEADER_CLASS}>
+          <div className={SECTION_TITLE_CLASS}>
+            <span className="title-icon text-[1.1rem]">
               <Icon name="rocket" />
             </span>
-            <h2>Deployment Pipeline</h2>
+            <h2 className={SECTION_HEADING_CLASS}>Deployment Pipeline</h2>
           </div>
-          <div className="section-actions section-header-badges">
+          <div className="section-actions section-header-badges flex items-center gap-2">
             <DeployBadge />
           </div>
         </div>
         <Deployments />
-      </section>
+      </Card>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { cn } from '@aerial/ui';
 import { type KeyboardEvent, memo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { formatUptime } from '../../lib/formatters';
@@ -8,6 +9,13 @@ import { selectService, selectServices } from './selectors';
 
 
 const openDrawerFor = (name: string): void => useConsoleStore.getState().openDrawer({ kind: 'service', name });
+
+const SERVICE_BADGE_CLASS: Readonly<Record<string, string>> = {
+  healthy: 'border border-[rgb(var(--ae-ok-rgb)/0.3)] bg-[rgb(var(--ae-ok-rgb)/0.12)] text-[var(--accent-emerald)]',
+  degraded: 'border border-[rgb(var(--ae-warn-rgb)/0.3)] bg-[rgb(var(--ae-warn-rgb)/0.12)] text-[var(--accent-amber)]',
+  down: 'border border-[rgb(var(--ae-danger-rgb)/0.3)] bg-[rgb(var(--ae-danger-rgb)/0.12)] text-[var(--accent-crimson)]',
+  unhealthy: 'border border-[rgb(var(--ae-danger-rgb)/0.3)] bg-[rgb(var(--ae-danger-rgb)/0.12)] text-[var(--accent-crimson)]',
+};
 
 /** Enter/Space activate a `role="button"` element, matching native button semantics. */
 export function onActivateKey(event: KeyboardEvent, activate: () => void): void {
@@ -26,18 +34,31 @@ export const ServiceCard = memo(function ServiceCard({ name }: { readonly name: 
   const open = (): void => openDrawerFor(svc.name);
   return (
     <div
-      className="service-card"
+      className="service-card relative box-border flex cursor-pointer flex-row items-center justify-between gap-2 rounded-[6px] border border-[var(--card-border)] bg-[var(--card-elevated)] px-[11px] py-[9px] shadow-[var(--accent-glow)] transition-[background-color,border-color,box-shadow] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:border-[var(--card-border-hover)] hover:bg-surface hover:shadow-[0_4px_12px_rgba(20,20,19,0.08)] motion-reduce:transition-none"
       role="button"
       tabIndex={0}
       aria-label={`${svc.name} diagnostics`}
       onClick={open}
       onKeyDown={(e) => onActivateKey(e, open)}
     >
-      <span className="title">{svc.name}</span>
-      <div className="status-badge-container">
-        <span className="service-uptime">{formatUptime(svc.uptime_seconds)}</span>
+      <span className="title min-w-0 truncate font-[family-name:var(--font-heading)] text-[0.85rem] font-bold tracking-[0.3px] text-ink">
+        {svc.name}
+      </span>
+      <div className="status-badge-container flex shrink-0 items-center gap-1.5">
+        <span className="service-uptime mr-1.5 whitespace-nowrap font-[family-name:var(--font-mono)] text-[0.72rem] text-[var(--text-dim)] tabular-nums">
+          {formatUptime(svc.uptime_seconds)}
+        </span>
         <span className={`pulse-dot ${svc.status}`} />
-        {svc.status !== 'healthy' && <span className={`badge ${svc.status}`}>{svc.status.toUpperCase()}</span>}
+        {svc.status !== 'healthy' && (
+          <span
+            className={`badge ${svc.status} ${cn(
+              'rounded-[4px] px-[0.6rem] py-1 text-[0.7rem] font-extrabold tracking-[0.5px]',
+              SERVICE_BADGE_CLASS[svc.status],
+            )}`}
+          >
+            {svc.status.toUpperCase()}
+          </span>
+        )}
       </div>
     </div>
   );
@@ -51,7 +72,7 @@ export const ServicesGrid = memo(function ServicesGrid() {
   const names = useConsoleStore(useShallow((s) => selectServices(s).map((svc) => svc.name)));
   const shown = useFirstPassLimit(names.length, FIRST_PASS_SERVICES);
   return (
-    <div className="services-grid">
+    <div className="services-grid grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-[7px] max-[480px]:grid-cols-1">
       {names.slice(0, shown).map((name) => (
         <ServiceCard key={name} name={name} />
       ))}

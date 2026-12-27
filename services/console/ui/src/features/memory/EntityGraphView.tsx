@@ -1,3 +1,4 @@
+import { Banner, Button, Card, cn } from '@aerial/ui';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { EntityGraphAPIResponse, EntityGraphEdge, EntityGraphNode } from '../../api/types';
 import { Icon } from '../../components/Icon';
@@ -14,13 +15,15 @@ import {
   filterEntityGraph,
   selectDefaultHubEntity,
 } from './graphLayout';
-import './entityGraph.css';
 
 const EMPTY_NODES: readonly EntityGraphNode[] = Object.freeze([]);
 const EMPTY_EDGES: readonly EntityGraphEdge[] = Object.freeze([]);
 
 const selectGraphData = (s: ConsoleState): EntityGraphAPIResponse | null => s.memory.graph.data;
 const selectGraphError = (s: ConsoleState): string | null => s.memory.graph.error;
+
+const SECONDARY_BTN_CLASS =
+  'cyber-btn-secondary min-h-[36px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-4 py-[0.55rem] font-[family-name:var(--font-mono)] text-[0.8rem] font-bold text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md hover:border-[var(--card-border-hover)] hover:bg-surface-elevated';
 
 export default function EntityGraphView() {
   const data = useConsoleStore(selectGraphData);
@@ -118,10 +121,14 @@ export default function EntityGraphView() {
           : 'ready';
 
   return (
-    <div className="entity-graph-view">
-      <section className="memory-toolbar-card">
-        <div className="toolbar-search-wrap">
-          <span className="search-icon">
+    <div className="entity-graph-view flex min-w-0 max-w-full flex-col gap-2">
+      <Card
+        variant="surface"
+        size="sm"
+        className="memory-toolbar-card mb-3 flex-row flex-wrap items-center gap-3 border-[var(--card-border)] bg-[var(--card-bg)] px-[0.85rem] py-[0.6rem] shadow-none"
+      >
+        <div className="toolbar-search-wrap relative flex min-w-[min(280px,100%)] flex-1 items-center">
+          <span className="search-icon pointer-events-none absolute left-4 inline-flex items-center text-[0.95rem] text-accent opacity-80">
             <Icon name="search" />
           </span>
           <input
@@ -137,7 +144,7 @@ export default function EntityGraphView() {
           {search !== '' ? (
             <button
               type="button"
-              className="search-clear-btn"
+              className="search-clear-btn absolute right-3 inline-flex cursor-pointer items-center border-none bg-transparent text-[1.3rem] leading-none text-ink-muted hover:text-accent"
               aria-label="Clear entity search"
               onClick={() => setSearch('')}
             >
@@ -145,69 +152,85 @@ export default function EntityGraphView() {
             </button>
           ) : null}
         </div>
-        <div className="toolbar-actions">
-          <button type="button" className="cyber-btn-secondary" title="Sync entity graph" onClick={refresh}>
-            <span className="refresh-icon">
+        <div className="toolbar-actions flex items-center gap-2">
+          <Button variant="secondary" size="sm" className={SECONDARY_BTN_CLASS} title="Sync entity graph" onClick={refresh}>
+            <span className="refresh-icon inline-flex items-center">
               <Icon name="refresh" />
             </span>{' '}
             Sync
-          </button>
+          </Button>
         </div>
-      </section>
+      </Card>
 
-      <div className="category-pills-bar" role="toolbar" aria-label="Entity kind filters">
+      <div className="category-pills-bar mb-[0.65rem] flex flex-wrap gap-[0.45rem]" role="toolbar" aria-label="Entity kind filters">
         {ENTITY_KINDS.map((kind) => (
           <button
             key={kind}
             type="button"
-            className={kind === kindFilter ? 'cat-pill active' : 'cat-pill'}
+            className={cn(
+              'cat-pill inline-flex cursor-pointer items-center gap-[0.4rem] rounded-full border-[0.5px] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold backdrop-blur-md transition-[background-color,border-color,color,box-shadow] duration-200 motion-reduce:transition-none',
+              kind === kindFilter
+                ? 'active border-[var(--pill-active-bg)] bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-[0_1px_3px_rgba(20,20,19,0.12)]'
+                : 'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink-muted hover:border-[var(--card-border-hover)] hover:text-ink',
+            )}
             aria-pressed={kind === kindFilter}
             onClick={() => setKindFilter(kind)}
           >
-            {kind.toUpperCase()} <span className="pill-count">{counts[kind]}</span>
+            {kind.toUpperCase()} <span className="pill-count tabular-nums">{counts[kind]}</span>
           </button>
         ))}
       </div>
 
-      <div className="results-telemetry-bar">
+      <div className="results-telemetry-bar mb-3 flex items-center justify-between px-1 font-[family-name:var(--font-mono)] text-[0.72rem] text-[var(--text-dim)] tabular-nums max-[900px]:flex-wrap max-[900px]:gap-x-3 max-[900px]:gap-y-[0.35rem]">
         <span aria-live="polite">
           SHOWING {filtered.entities.length} / {allEntities.length} ENTITIES · {filtered.edges.length} EDGES
         </span>
-        <span className="telemetry-hint">Drag canvas to pan · Scroll to zoom</span>
+        <span className="telemetry-hint opacity-70">Drag canvas to pan · Scroll to zoom</span>
       </div>
 
       {error !== null && data !== null ? (
-        <div className="entity-graph-inline-alert" role="alert">
-          <span>Unable to refresh entity graph: {error}</span>
-          <button type="button" className="cyber-btn-secondary" onClick={refresh}>
-            Retry
-          </button>
-        </div>
+        <Banner
+          tone="danger"
+          size="sm"
+          className="entity-graph-inline-alert items-center rounded-[8px] border-[rgb(var(--ae-danger-rgb)/0.4)] bg-[rgb(var(--ae-danger-rgb)/0.14)] text-[0.82rem] text-ink"
+          action={
+            <Button variant="secondary" size="sm" className={SECONDARY_BTN_CLASS} onClick={refresh}>
+              Retry
+            </Button>
+          }
+        >
+          Unable to refresh entity graph: {error}
+        </Banner>
       ) : null}
 
       {phase === 'loading' ? (
-        <div className="entity-graph-loading" aria-busy="true">
-          <div className="skeleton-box entity-graph-skeleton-canvas" />
-          <div className="skeleton-box entity-graph-skeleton-panel" />
+        <div className="entity-graph-loading mb-8 grid grid-cols-[minmax(0,1fr)_340px] gap-4 max-[900px]:grid-cols-1" aria-busy="true">
+          <div className="skeleton-box entity-graph-skeleton-canvas min-h-[540px] rounded-xl bg-[var(--ae-glass-inset)] max-[900px]:min-h-[400px]" />
+          <div className="skeleton-box entity-graph-skeleton-panel min-h-[540px] rounded-xl bg-[var(--ae-glass-inset)] max-[900px]:min-h-[400px]" />
         </div>
       ) : null}
 
       {phase === 'error' ? (
-        <div className="permet-alert-box" role="alert">
-          <h3>Unable to reach entity graph</h3>
-          <p>{error ?? 'Unknown error'}</p>
-          <button type="button" className="cyber-btn-secondary" onClick={refresh}>
+        <div
+          className="permet-alert-box col-span-full rounded-xl border border-[var(--accent-crimson)] bg-[rgb(var(--ae-danger-rgb)/0.06)] px-6 py-10 text-center"
+          role="alert"
+        >
+          <h3 className="mb-2 font-[family-name:var(--font-heading)] text-[1.25rem] font-bold tracking-[0.5px] text-[var(--accent-crimson)]">
+            Unable to reach entity graph
+          </h3>
+          <p className="mb-6 text-[0.85rem] text-ink-muted">{error ?? 'Unknown error'}</p>
+          <Button variant="secondary" size="sm" className={cn(SECONDARY_BTN_CLASS, 'mx-auto')} onClick={refresh}>
             Retry
-          </button>
+          </Button>
         </div>
       ) : null}
 
       {phase === 'empty' ? (
-        <div className="empty-state-box">
-          <div className="empty-state-title">
+        <div className="empty-state-box col-span-full rounded-xl border border-dashed border-[var(--card-border)] bg-[var(--ae-glass-card)] px-6 py-12 text-center text-ink-muted backdrop-blur-md">
+          <div className="empty-state-title font-bold text-ink">
             {allEntities.length === 0 ? 'No entities in memory graph yet' : 'No entities match your filters'}
           </div>
-          <div className="empty-state-hint">
+          <div className="empty-state-hint mt-1.5 text-[0.75rem] text-[var(--text-dim)]">
             {allEntities.length === 0
               ? 'Entities and relationships will appear here as memory extracts them.'
               : 'Try clearing your search query or selecting ALL entity kinds.'}
@@ -216,7 +239,7 @@ export default function EntityGraphView() {
       ) : null}
 
       {phase === 'ready' ? (
-        <div className="entity-graph-workspace">
+        <div className="entity-graph-workspace mb-8 grid min-h-[540px] grid-cols-[minmax(0,1fr)_340px] items-stretch gap-4 max-[900px]:grid-cols-1">
           <EntityGraphCanvas
             layout={layout}
             selectedId={activeSelectedId}
