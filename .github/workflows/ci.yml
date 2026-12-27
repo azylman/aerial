@@ -26,6 +26,9 @@ jobs:
 
       - uses: $/.github/actions/setup-toolchain
 
+      - name: Block Legacy CSS
+        run: ./scripts/check-legacy-css.sh
+
       - name: Lint & Verify Monorepo Code Health
         run: |
           set -euo pipefail
