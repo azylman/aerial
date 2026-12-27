@@ -346,10 +346,10 @@ export default function ReadyStep() {
   const hasActivationError = introState.kind === 'error' || routinesState.kind === 'error';
   const summaryBadgeTone = isServicesStarting ? 'info' : hasActivationError ? 'warn' : 'ok';
   const summaryBadgeClass = isServicesStarting
-    ? 'badge-info border-0 bg-transparent p-0 text-[0.74rem] font-semibold text-info'
+    ? 'badge-info border-0 bg-transparent dark:bg-transparent p-0 text-[0.74rem] font-semibold text-info'
     : hasActivationError
-      ? 'badge-warn border-0 bg-transparent p-0 text-[0.74rem] font-semibold text-warn'
-      : "badge-ok gap-[5px] border-0 bg-transparent p-0 text-[0.74rem] font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']";
+      ? 'badge-warn border-0 bg-transparent dark:bg-transparent p-0 text-[0.74rem] font-semibold text-warn'
+      : "badge-ok gap-[5px] border-0 bg-transparent dark:bg-transparent p-0 text-[0.74rem] font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']";
   const summaryBadgeLabel = isServicesStarting
     ? 'Services starting'
     : hasActivationError

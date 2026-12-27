@@ -123,11 +123,16 @@ export function TopChrome() {
                       : 'Complete Config Repository setup first'
                   : null;
                 const label = `Step ${step.displayIndex}: ${step.shortLabel}${done ? ' (completed)' : ''}`;
+                const dotStateClass = active
+                  ? 'w-[26px] before:w-[26px] before:bg-accent sm:w-[34px] sm:before:w-[34px]'
+                  : done
+                    ? 'w-[18px] before:w-[18px] before:bg-accent/50 sm:w-6 sm:before:w-6'
+                    : 'w-[18px] before:w-[18px] before:bg-ink-muted/28 sm:w-6 sm:before:w-6';
                 return (
                   <button
                     key={step.targetStep}
                     type="button"
-                    className="step-dot relative inline-flex h-[18px] w-[18px] shrink-0 cursor-pointer appearance-none items-center justify-center rounded-full border-0 bg-transparent p-0 transition-[width,opacity,transform] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] before:block before:h-[3.5px] before:w-[18px] before:rounded-full before:bg-ink-muted/28 before:content-[''] before:transition-[width,background-color,transform,opacity] before:duration-[220ms] before:ease-[cubic-bezier(0.22,1,0.36,1)] hover:not-disabled:before:bg-accent/65 disabled:cursor-not-allowed disabled:opacity-55 data-[completed=true]:before:bg-accent/50 data-[active=true]:w-[26px] data-[active=true]:before:w-[26px] data-[active=true]:before:bg-accent focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-accent sm:w-6 sm:before:w-6 sm:data-[active=true]:w-[34px] sm:data-[active=true]:before:w-[34px] motion-reduce:transition-none motion-reduce:before:transition-none"
+                    className={`step-dot relative inline-flex h-[18px] shrink-0 cursor-pointer appearance-none items-center justify-center rounded-full border-0 bg-transparent p-0 transition-[width,opacity,transform] duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] before:block before:h-[3.5px] before:rounded-full before:content-[''] before:transition-[width,background-color,transform,opacity] before:duration-[220ms] before:ease-[cubic-bezier(0.22,1,0.36,1)] hover:not-disabled:before:bg-accent/65 disabled:cursor-not-allowed disabled:opacity-55 focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-accent motion-reduce:transition-none motion-reduce:before:transition-none ${dotStateClass}`}
                     aria-label={label}
                     title={blockedReason ?? `Step ${step.displayIndex}: ${step.label}`}
                     aria-current={active ? 'step' : undefined}

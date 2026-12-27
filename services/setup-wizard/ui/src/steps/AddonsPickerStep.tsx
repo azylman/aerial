@@ -1,4 +1,4 @@
-import { Badge, Button, Card } from '@aerial/ui';
+import { Badge, Button, Card, cn } from '@aerial/ui';
 import { useEffect, useState } from 'react';
 import { isRecord, type AddonCatalogEntry, type StatusResponse } from '../api/schemas';
 import { ADDON_LOGOS, DEFAULT_ADDON_LOGO } from '../components/AddonIcons';
@@ -26,7 +26,7 @@ const HERO_TITLE_CLASS =
   "m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
 
 const TILE_BASE_CLASS =
-  'group relative flex cursor-pointer appearance-none flex-col items-center gap-1.5 rounded-2xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] px-3 py-4 text-center text-ink shadow-[var(--ae-card-highlight)] transition-[border-color,background-color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent/55 active:not-disabled:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
+  'group relative flex cursor-pointer appearance-none rounded-2xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] text-ink shadow-[var(--ae-card-highlight)] transition-[border-color,background-color,transform] duration-[180ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-accent/55 active:not-disabled:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent motion-reduce:transition-none motion-reduce:active:scale-100';
 
 const TILE_SELECTED_CLASS = 'border-accent bg-accent/12';
 
@@ -210,7 +210,11 @@ export default function AddonsPickerStep() {
                   <button
                     key={addon.name}
                     type="button"
-                    className={selected ? `${TILE_BASE_CLASS} ${TILE_SELECTED_CLASS}` : TILE_BASE_CLASS}
+                    className={cn(
+                      TILE_BASE_CLASS,
+                      'flex-col items-center gap-1.5 px-3 py-4 text-center',
+                      selected && TILE_SELECTED_CLASS,
+                    )}
                     aria-pressed={selected}
                     onClick={() => handleToggle(addon.name)}
                   >
@@ -236,7 +240,7 @@ export default function AddonsPickerStep() {
                       <Badge
                         tone="ok"
                         size="sm"
-                        className="gap-[5px] border-0 bg-transparent p-0 text-[0.74rem] font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']"
+                        className="gap-[5px] border-0 bg-transparent dark:bg-transparent p-0 text-[0.74rem] font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']"
                       >
                         Configured
                       </Badge>
@@ -247,9 +251,11 @@ export default function AddonsPickerStep() {
             </div>
             <button
               type="button"
-              className={`${TILE_BASE_CLASS} flex-row justify-start gap-3 px-4 py-3 text-left ${
-                customSelected ? TILE_SELECTED_CLASS : ''
-              }`}
+              className={cn(
+                TILE_BASE_CLASS,
+                'flex-row justify-start gap-3 px-4 py-3 text-left',
+                customSelected && TILE_SELECTED_CLASS,
+              )}
               aria-pressed={customSelected}
               onClick={() => handleToggle('custom')}
             >

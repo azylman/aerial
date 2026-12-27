@@ -31,7 +31,7 @@ const HELP_STEPS_CLASS =
   'mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5 text-[0.85rem] text-[var(--ae-subtle-ink)]';
 
 const CONFIGURED_BADGE_CLASS =
-  "gap-[5px] border-0 bg-transparent p-0 text-[0.74rem] font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']";
+  "gap-[5px] border-0 bg-transparent dark:bg-transparent p-0 text-[0.74rem] font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']";
 
 const BTN_PRIMARY_CLASS =
   'h-auto rounded-full border-[0.5px] border-accent/85 bg-accent px-5 py-2.5 text-[0.9rem] font-semibold text-canvas shadow-[0_6px_18px_rgb(var(--ae-accent-rgb)/0.28),0_1px_3px_rgb(0_0_0/0.14)] hover:opacity-94 hover:shadow-[0_8px_22px_rgb(var(--ae-accent-rgb)/0.34),0_2px_4px_rgb(0_0_0/0.16)]';
@@ -61,7 +61,7 @@ const SWITCH_GROUP_CLASS =
   'flex flex-col overflow-hidden rounded-xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] shadow-[var(--ae-card-highlight)]';
 
 const SWITCH_ROW_CLASS =
-  'flex items-center justify-between gap-3 px-3.5 py-[11px] font-normal';
+  'flex cursor-pointer select-none items-center justify-between gap-3 px-3.5 py-[11px] font-normal';
 
 const CALLBACK_PREVIEW_CLASS =
   'mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] px-2.5 py-2';
@@ -1332,34 +1332,28 @@ export default function AddonConfigStep() {
                 </Field.Root>
               </div>
               <div className={SWITCH_GROUP_CLASS}>
-                <div className={SWITCH_ROW_CLASS}>
-                  <span id="google-enable-gmail-label" className="text-[0.88rem] text-ink">
-                    Enable Gmail
-                  </span>
+                <label className={SWITCH_ROW_CLASS}>
+                  <span className="text-[0.88rem] text-ink">Enable Gmail</span>
                   <Switch
-                    aria-labelledby="google-enable-gmail-label"
                     checked={enableGmail}
                     onCheckedChange={(checked) => {
                       setEnableGmail(checked);
                       setGoogleFormDirty(true);
                     }}
                   />
-                </div>
-                <div
+                </label>
+                <label
                   className={`${SWITCH_ROW_CLASS} border-t-[0.5px] border-[var(--ae-hairline)]`}
                 >
-                  <span id="google-enable-calendar-label" className="text-[0.88rem] text-ink">
-                    Enable Calendar
-                  </span>
+                  <span className="text-[0.88rem] text-ink">Enable Calendar</span>
                   <Switch
-                    aria-labelledby="google-enable-calendar-label"
                     checked={enableCalendar}
                     onCheckedChange={(checked) => {
                       setEnableCalendar(checked);
                       setGoogleFormDirty(true);
                     }}
                   />
-                </div>
+                </label>
               </div>
               {showGoogleAuthPanel ? (
                 <div className={OAUTH_PANEL_CLASS}>
@@ -1595,12 +1589,11 @@ export default function AddonConfigStep() {
                     </ol>
                   </details>
                   <div className={SWITCH_GROUP_CLASS}>
-                    <div className={SWITCH_ROW_CLASS}>
-                      <span id={`bsky-approval-label-${acct.id}`} className="text-[0.88rem] text-ink">
+                    <label className={SWITCH_ROW_CLASS}>
+                      <span className="text-[0.88rem] text-ink">
                         Require approval before posting
                       </span>
                       <Switch
-                        aria-labelledby={`bsky-approval-label-${acct.id}`}
                         checked={acct.requireApproval}
                         onCheckedChange={(checked) =>
                           setBskyAccounts((prev) =>
@@ -1608,15 +1601,12 @@ export default function AddonConfigStep() {
                           )
                         }
                       />
-                    </div>
-                    <div
+                    </label>
+                    <label
                       className={`${SWITCH_ROW_CLASS} border-t-[0.5px] border-[var(--ae-hairline)]`}
                     >
-                      <span id={`bsky-watch-label-${acct.id}`} className="text-[0.88rem] text-ink">
-                        Watch mentions
-                      </span>
+                      <span className="text-[0.88rem] text-ink">Watch mentions</span>
                       <Switch
-                        aria-labelledby={`bsky-watch-label-${acct.id}`}
                         checked={acct.watchEvents}
                         onCheckedChange={(checked) =>
                           setBskyAccounts((prev) =>
@@ -1624,7 +1614,7 @@ export default function AddonConfigStep() {
                           )
                         }
                       />
-                    </div>
+                    </label>
                   </div>
                 </div>
               ))}
@@ -2163,7 +2153,7 @@ export default function AddonConfigStep() {
                 <Badge
                   tone="info"
                   size="sm"
-                  className="border-0 bg-transparent p-0 text-[0.74rem] font-semibold text-info"
+                  className="border-0 bg-transparent dark:bg-transparent p-0 text-[0.74rem] font-semibold text-info"
                 >
                   Self-configuring
                 </Badge>

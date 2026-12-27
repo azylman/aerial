@@ -265,7 +265,7 @@ export default function FunnelStep() {
             <Badge
               tone="info"
               size="sm"
-              className="border-0 bg-transparent p-0 text-[0.74rem] font-semibold text-info"
+              className="border-0 bg-transparent dark:bg-transparent p-0 text-[0.74rem] font-semibold text-info"
             >
               Optional · Recommended
             </Badge>
@@ -418,7 +418,7 @@ export default function FunnelStep() {
                     <Badge
                       tone="ok"
                       size="sm"
-                      className="gap-[5px] border-0 bg-transparent p-0 text-[0.74rem] font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']"
+                      className="gap-[5px] border-0 bg-transparent dark:bg-transparent p-0 text-[0.74rem] font-semibold text-ok before:size-1.5 before:shrink-0 before:rounded-full before:bg-ok before:content-['']"
                     >
                       {CHECK_ICON}
                       Valid format
