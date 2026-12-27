@@ -588,14 +588,6 @@ func TestResolveDiscordMCPServers(t *testing.T) {
 	assert.True(t, ha.Policy.RequiresApproval(" TURN_ON "))
 	assert.False(t, ha.Policy.RequiresApproval("turn_off"))
 	assert.False(t, ha.Policy.RequiresApproval(""))
-
-	updates, ok := servers["updates"]
-	require.True(t, ok, "default core updates server should be present")
-	assert.Equal(t, "http://setup-wizard.default.svc.cluster.local:8090/mcp", updates.ServerURL)
-	assert.True(t, updates.Policy.AllowsTool("updates_get_status"))
-	assert.True(t, updates.Policy.RequiresApproval("updates_request_update"))
-	assert.True(t, updates.Policy.RequiresApproval("updates_cancel_request"))
-	assert.False(t, updates.Policy.RequiresApproval("updates_get_status"))
 }
 
 func TestCoreMCPRegistry_DefaultsOverridesAndTombstones(t *testing.T) {
@@ -643,7 +635,7 @@ func TestCoreMCPRegistry_DefaultsOverridesAndTombstones(t *testing.T) {
 			name:   "case-insensitive disabled tombstone opts out of default core server",
 			target: TargetDiscord,
 			discord: map[string]json.RawMessage{
-				"Updates": json.RawMessage(`{"disabled":true}`),
+				"Updates": json.RawMessage(`{"serverUrl":"http://custom-wizard.aerial:8090/mcp","disabled":true}`),
 			},
 			wantUpdates: false,
 		},

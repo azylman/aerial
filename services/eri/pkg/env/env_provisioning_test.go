@@ -459,17 +459,17 @@ func TestLoadProfileMCPConfig(t *testing.T) {
 			profileName: "missing",
 			profiles:    map[string]config.ToolProfileConfig{"readonly_social": {AllowedTools: []string{"get_users_mentions"}}},
 			withProxy:   true,
-			wantAbsent:  []string{"x-aerial", "escalate", "stdio", "sse"},
+			wantAbsent:  []string{"x-aerial", "escalate", "stdio", "sse", "disabled_srv", "updates"},
 		},
 		{
 			name:        "omitted allowed_tools fails closed with no servers",
 			profileName: "empty_profile",
 			profiles:    map[string]config.ToolProfileConfig{"empty_profile": {}},
 			withProxy:   true,
-			wantAbsent:  []string{"x-aerial", "escalate", "stdio", "sse"},
+			wantAbsent:  []string{"x-aerial", "escalate", "stdio", "sse", "disabled_srv", "updates"},
 		},
 		{
-			name:        "overlays common and discord, injects escalate, intersects tools, drops non-http and disjoint, strips policy",
+			name:        "overlays common and discord, injects escalate, intersects tools, drops disabled/non-http/disjoint, strips policy",
 			profileName: "readonly_social",
 			profiles: map[string]config.ToolProfileConfig{
 				"readonly_social": {
@@ -478,7 +478,7 @@ func TestLoadProfileMCPConfig(t *testing.T) {
 			},
 			withProxy:   true,
 			wantPresent: []string{"x-aerial", "escalate"},
-			wantAbsent:  []string{"github", "stdio", "sse"},
+			wantAbsent:  []string{"github", "stdio", "sse", "disabled_srv", "updates"},
 			wantTools: map[string][]string{
 				"x-aerial": {"get_users_mentions"},
 				"escalate": {"escalate_to_discord", "get_users_mentions"},
@@ -498,8 +498,9 @@ func TestLoadProfileMCPConfig(t *testing.T) {
 			data := config.DefaultConfigData()
 			data.McpServers = config.TargetMcpConfig{
 				Common: map[string]json.RawMessage{
-					"stdio": json.RawMessage(`{"command":"npx","args":["foo"]}`),
-					"sse":   json.RawMessage(`{"type":"sse","url":"http://sse.local/events"}`),
+					"stdio":        json.RawMessage(`{"command":"npx","args":["foo"]}`),
+					"sse":          json.RawMessage(`{"type":"sse","url":"http://sse.local/events"}`),
+					"disabled_srv": json.RawMessage(`{"serverUrl":"http://disabled.aerial/mcp","disabled":true}`),
 				},
 				Discord: map[string]json.RawMessage{
 					"x-aerial": json.RawMessage(`{"serverUrl":"http://x-aerial.aerial/mcp","enabledTools":["get_users_mentions","create_posts"],"disabledTools":["delete_post"]}`),
@@ -532,6 +533,10 @@ func TestLoadProfileMCPConfig(t *testing.T) {
 			}
 			for _, name := range tc.wantAbsent {
 				assert.NotContains(t, servers, name)
+				if tc.withProxy {
+					_, hasRoute := routes.Upstream(string(ProfileRuntimeTarget(tc.profileName)), name)
+					assert.False(t, hasRoute, "unexpected proxy route for absent server %q", name)
+				}
 			}
 			if tc.profileName == "readonly_social" && tc.withProxy {
 				escUpstream, ok := routes.Upstream(string(ProfileRuntimeTarget(tc.profileName)), "escalate")

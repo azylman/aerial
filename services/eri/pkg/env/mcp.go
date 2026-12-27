@@ -350,10 +350,11 @@ func (p *Provisioner) LoadTargetMCPConfig(cfg *config.Config, target RuleTarget)
 }
 
 // LoadProfileMCPConfig constructs the filtered MCP configuration for a named tool profile.
-// It overlays common and discord MCP servers, injects the loopback escalate server when the
-// proxy port is configured, enforces profile.AllowedTools (failing closed on unknown profiles
-// or nil/empty allowlists), rewrites through mcpProxy under profile-<name>, and strips proxy
-// policy fields.
+// It overlays common and discord MCP servers (without auto-injecting coreMCPRegistry defaults,
+// keeping isolated profiles least-privilege unless a server is declared in config.yaml), injects
+// the loopback escalate server when the proxy port is configured, enforces profile.AllowedTools
+// (failing closed on unknown profiles or nil/empty allowlists), strips disabled servers, rewrites
+// through mcpProxy under profile-<name>, and strips proxy policy fields.
 func (p *Provisioner) LoadProfileMCPConfig(cfg *config.Config, profileName string) json.RawMessage {
 	if cfg == nil || cfg.Current() == nil {
 		return json.RawMessage(`{"mcpServers":{}}`)
@@ -379,6 +380,7 @@ func (p *Provisioner) LoadProfileMCPConfig(cfg *config.Config, profileName strin
 		allowed = []string{}
 	}
 	applyAllowedTools(mergedServers, allowed)
+	stripDisabledMCPServers(mergedServers)
 	if p != nil {
 		p.mcpProxy.rewrite(ProfileRuntimeTarget(profileName), mergedServers)
 	}

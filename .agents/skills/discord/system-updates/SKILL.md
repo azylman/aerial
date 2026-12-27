@@ -114,7 +114,9 @@ Stage `updates_cancel_request` with the exact `id` returned by `updates_get_stat
 
 ## 5. Configuration & Opt-Out (`mcp_servers.common.updates`)
 
-`eri` registers `updates` automatically for Discord via its built-in core MCP registry (`http://setup-wizard.default.svc.cluster.local:8090/mcp`, with `updates_request_update` and `updates_cancel_request` approval-gated). No `config.yaml` entry is required.
+`eri` registers `updates` automatically for the main Discord runtime via its built-in core MCP registry (`http://setup-wizard.default.svc.cluster.local:8090/mcp`, with `updates_request_update` and `updates_cancel_request` approval-gated). No `config.yaml` entry is required for Discord.
+
+Isolated tool-profile runtimes (`tool_profiles`) do **not** receive core MCP registry defaults automatically. To expose `updates` to a named tool profile, declare `mcp_servers.common.updates` explicitly in `config.yaml` alongside the profile's `allowed_tools`.
 
 To override the URL or approval policy, declare `mcp_servers.common.updates` explicitly in `config.yaml`. To opt out permanently, set `disabled: true`:
 
