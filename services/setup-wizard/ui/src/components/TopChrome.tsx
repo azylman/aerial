@@ -1,3 +1,4 @@
+import { Badge, Button, IconButton } from '@aerial/ui';
 import { useShallow } from 'zustand/react/shallow';
 import { canNavigateToStep, TOP_NAV_STEPS, useWizardStore } from '../store/wizardStore';
 
@@ -11,14 +12,34 @@ const BRAND_LOGO = (
 );
 
 const SUN_ICON = (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+  <svg
+    width="18"
+    height="18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.75"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
     <circle cx="12" cy="12" r="4" />
     <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
   </svg>
 );
 
 const MOON_ICON = (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+  <svg
+    width="18"
+    height="18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.75"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
     <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
   </svg>
 );
@@ -54,32 +75,39 @@ export function TopChrome() {
   const showOverviewReturn = isConnected && activeView === 'step';
 
   return (
-    <header className="top-chrome">
-      <div className="chrome-brand">
-        <div className="brand-mark">
+    <header className="top-chrome mx-auto mb-[18px] grid w-full max-w-[760px] grid-cols-[1fr_auto] items-center gap-x-2 gap-y-2.5 bg-transparent px-0 py-1 sm:mb-6 sm:grid-cols-[1fr_auto_1fr] sm:gap-3 sm:px-0.5 sm:py-1.5">
+      <div className="chrome-brand flex min-w-0 items-center gap-2.5">
+        <div className="grid size-[30px] shrink-0 place-items-center overflow-hidden rounded-[9px] bg-transparent text-accent">
           {avatarUrl ? (
-            <img src={avatarUrl} alt={`${assistantName} avatar`} className="brand-avatar" />
+            <img
+              src={avatarUrl}
+              alt={`${assistantName} avatar`}
+              className="block size-full rounded-[inherit] object-cover"
+            />
           ) : (
             BRAND_LOGO
           )}
         </div>
         {showOverviewReturn ? (
-          <button
-            type="button"
-            className="chrome-back-btn"
+          <Button
+            variant="secondary"
+            size="sm"
+            className="rounded-full border-[var(--ae-hairline)] bg-[var(--ae-card-bg)] px-3.5 text-[0.84rem] font-semibold text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-xl hover:border-accent/60 hover:bg-accent/12"
             onClick={openHub}
           >
             ← Overview
-          </button>
+          </Button>
         ) : (
-          <span className="brand-name">{assistantName}</span>
+          <span className="hidden min-w-0 truncate text-[0.95rem] font-bold tracking-[-0.01em] text-ink sm:inline">
+            {assistantName}
+          </span>
         )}
       </div>
 
-      <div className="chrome-progress">
+      <div className="chrome-progress col-span-full flex w-full min-w-0 flex-col items-center justify-center gap-[5px] empty:hidden sm:col-span-1 sm:w-auto">
         {activeView === 'step' ? (
           <>
-            <nav className="step-dots" aria-label="Setup progress">
+            <nav className="step-dots flex items-center justify-center gap-1 sm:gap-[5px]" aria-label="Setup progress">
               {TOP_NAV_STEPS.map((step) => {
                 const done = step.matchSteps.every((id) => completedSteps[id]);
                 const active = step.matchSteps.includes(currentStep);
@@ -113,7 +141,10 @@ export function TopChrome() {
               })}
             </nav>
             {TOP_NAV_STEPS.filter((s) => s.matchSteps.includes(currentStep)).map((activeNav) => (
-              <span key={activeNav.targetStep} className="step-current-label tabular-nums">
+              <span
+                key={activeNav.targetStep}
+                className="whitespace-nowrap text-[0.72rem] font-semibold text-ink-muted tabular-nums sm:text-[0.76rem]"
+              >
                 {activeNav.displayIndex} / {TOP_NAV_STEPS.length} · {activeNav.shortLabel}
               </span>
             ))}
@@ -121,22 +152,33 @@ export function TopChrome() {
         ) : null}
       </div>
 
-      <div className="chrome-right" role="toolbar" aria-label="Setup controls">
+      <div
+        className="chrome-right flex shrink-0 items-center justify-end gap-2"
+        role="toolbar"
+        aria-label="Setup controls"
+      >
         {isConnected ? (
-          <span className="status-pill" data-state="connected" aria-live="polite">
-            <span className="status-dot" aria-hidden="true" />
+          <Badge
+            tone="ok"
+            size="sm"
+            className="status-pill gap-1.5 border-ok/35 bg-ok/10 px-2.5 py-1 text-[0.76rem] font-semibold text-ok"
+            data-state="connected"
+            aria-live="polite"
+          >
+            <span className="size-[7px] shrink-0 rounded-full bg-ok" aria-hidden="true" />
             <span>Connected</span>
-          </span>
+          </Badge>
         ) : null}
-        <button
-          type="button"
-          className="icon-btn"
+        <IconButton
+          variant="secondary"
+          size="sm"
+          className="size-[34px] rounded-full border-[var(--ae-hairline)] bg-[var(--ae-card-bg)] text-ink-muted shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-xl hover:border-accent/55 hover:text-ink"
           aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
           title="Toggle color theme"
           onClick={toggleTheme}
         >
           {theme === 'dark' ? SUN_ICON : MOON_ICON}
-        </button>
+        </IconButton>
       </div>
     </header>
   );
