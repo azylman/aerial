@@ -1,3 +1,4 @@
+import { Button, Card, cn } from '@aerial/ui';
 import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DocketScoredTaskDTO, DocketStatusFilter } from '../../api/types';
 import { Icon } from '../../components/Icon';
@@ -8,7 +9,6 @@ import { type ConsoleState, useConsoleStore } from '../../store/store';
 import { syncDocketSearch, syncDocketTasks } from './data';
 import { DEFAULT_STATUS, matchesStatus, normalizeQuery, resultsLabel, STATUS_PILLS, visibleTasks } from './model';
 import { type CardTask, TaskCard } from './TaskCard';
-import './docket.css';
 
 // The drawer body ships in this chunk; App lazy-loads it from here.
 export { TaskDetailPanel } from './TaskDetail';
@@ -43,16 +43,20 @@ interface ToolbarProps {
 
 const DocketToolbar = memo(function DocketToolbar({ search, onSearch, onRefresh, inputRef }: ToolbarProps) {
   return (
-    <section className="docket-toolbar">
-      <div className="toolbar-search-wrap">
-        <span className="search-icon">
+    <Card
+      variant="surface"
+      size="sm"
+      className="docket-toolbar mb-3 flex-row flex-wrap items-center justify-between gap-3 border-[var(--card-border)] px-[0.85rem] py-[0.6rem]"
+    >
+      <div className="toolbar-search-wrap relative flex min-w-[min(280px,100%)] flex-1 items-center">
+        <span className="search-icon pointer-events-none absolute left-4 inline-flex items-center text-[0.95rem] text-accent opacity-80">
           <Icon name="search" />
         </span>
         <input
           ref={inputRef}
           type="search"
           id="docket-search-input"
-          className="cyber-input"
+          className="cyber-input min-h-[44px]"
           placeholder="Search tasks (press '/' to focus)..."
           aria-label="Search tasks"
           autoComplete="off"
@@ -63,7 +67,7 @@ const DocketToolbar = memo(function DocketToolbar({ search, onSearch, onRefresh,
         {search ? (
           <button
             type="button"
-            className="search-clear-btn"
+            className="search-clear-btn absolute right-3 inline-flex cursor-pointer items-center border-none bg-transparent text-[1.3rem] leading-none text-ink-muted hover:text-accent"
             aria-label="Clear search"
             onClick={() => {
               onSearch('');
@@ -74,15 +78,21 @@ const DocketToolbar = memo(function DocketToolbar({ search, onSearch, onRefresh,
           </button>
         ) : null}
       </div>
-      <div className="toolbar-actions">
-        <button type="button" className="cyber-btn-secondary" title="Sync Docket tasks" onClick={onRefresh}>
-          <span className="refresh-icon">
+      <div className="toolbar-actions flex items-center gap-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          className="cyber-btn-secondary min-h-[36px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-4 py-[0.55rem] font-[family-name:var(--font-mono)] text-[0.8rem] font-bold text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md hover:border-[var(--card-border-hover)] hover:bg-surface-elevated"
+          title="Sync Docket tasks"
+          onClick={onRefresh}
+        >
+          <span className="refresh-icon inline-flex items-center">
             <Icon name="refresh" />
           </span>{' '}
           Sync
-        </button>
+        </Button>
       </div>
-    </section>
+    </Card>
   );
 });
 
@@ -94,12 +104,21 @@ const StatusPills = memo(function StatusPills({
   readonly onSelect: (filter: DocketStatusFilter) => void;
 }) {
   return (
-    <div className="category-pills-bar docket-pills" role="toolbar" aria-label="Task status filter">
+    <div
+      className="category-pills-bar docket-pills mb-[0.65rem] flex flex-wrap gap-[0.45rem]"
+      role="toolbar"
+      aria-label="Task status filter"
+    >
       {STATUS_PILLS.map((pill) => (
         <button
           key={pill.filter}
           type="button"
-          className={pill.filter === filter ? 'cat-pill active' : 'cat-pill'}
+          className={cn(
+            'cat-pill min-h-[44px] inline-flex cursor-pointer items-center gap-[0.4rem] rounded-full border-[0.5px] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold backdrop-blur-md transition-[background-color,border-color,color,box-shadow] duration-200 motion-reduce:transition-none',
+            pill.filter === filter
+              ? 'active border-[var(--pill-active-bg)] bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-[0_1px_3px_rgba(20,20,19,0.12)]'
+              : 'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink-muted hover:border-[var(--card-border-hover)] hover:text-ink',
+          )}
           aria-pressed={pill.filter === filter}
           onClick={() => onSelect(pill.filter)}
         >
@@ -123,17 +142,36 @@ function TaskCards({
   readonly searching: boolean;
 }) {
   let body;
-  if (!loaded && error === null) body = <div className="docket-empty">Loading tasks...</div>;
-  else if (!loaded) body = <div className="docket-empty docket-error">Unable to reach Docket: {error}</div>;
-  else if (tasks.length === 0) body = <div className="docket-empty">{searching ? 'No matching tasks' : 'No tasks'}</div>;
-  else body = tasks.map((t) => <TaskCard key={t.id} task={t} />);
+  if (!loaded && error === null) {
+    body = (
+      <div className="docket-empty rounded-xl border border-dashed border-[var(--card-border)] p-4 text-center font-[family-name:var(--font-mono)] text-[0.78rem] text-[var(--text-dim)]">
+        Loading tasks...
+      </div>
+    );
+  } else if (!loaded) {
+    body = (
+      <div className="docket-empty docket-error rounded-xl border border-dashed border-[var(--card-border)] p-4 text-center font-[family-name:var(--font-mono)] text-[0.78rem] text-danger [overflow-wrap:anywhere]">
+        Unable to reach Docket: {error}
+      </div>
+    );
+  } else if (tasks.length === 0) {
+    body = (
+      <div className="docket-empty rounded-xl border border-dashed border-[var(--card-border)] p-4 text-center font-[family-name:var(--font-mono)] text-[0.78rem] text-[var(--text-dim)]">
+        {searching ? 'No matching tasks' : 'No tasks'}
+      </div>
+    );
+  } else {
+    body = tasks.map((t) => <TaskCard key={t.id} task={t} />);
+  }
   return (
     <>
-      <div className="results-telemetry-bar">
+      <div className="results-telemetry-bar mb-3 flex items-center justify-between px-1 font-[family-name:var(--font-mono)] text-[0.72rem] text-[var(--text-dim)]">
         <span id="docket-results-count">{resultsLabel(tasks.length, searching)}</span>
-        {loaded && error !== null ? <span className="docket-error">Showing cached data — {error}</span> : null}
+        {loaded && error !== null ? (
+          <span className="docket-error text-danger [overflow-wrap:anywhere]">Showing cached data — {error}</span>
+        ) : null}
       </div>
-      <div className="docket-list" aria-live="polite">
+      <div className="docket-list flex flex-col gap-[0.6rem]" aria-live="polite">
         {body}
       </div>
     </>
@@ -191,7 +229,7 @@ export default function DocketView() {
     <>
       <DocketToolbar search={search} onSearch={setSearch} onRefresh={refresh} inputRef={inputRef} />
       <StatusPills filter={filter} onSelect={setFilter} />
-      <section className="docket-section">
+      <section className="docket-section mb-10">
         {query === '' ? (
           <TaskList key={filter} filter={filter} />
         ) : (
