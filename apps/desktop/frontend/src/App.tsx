@@ -497,11 +497,30 @@ export function App({
     }
   }
 
+  async function refreshUpdateState() {
+    try {
+      const [nextUpdates, nextVersion] = await Promise.all([
+        bridge.checkAllUpdates(),
+        bridge.getVersionInfo(),
+      ]);
+      setAllUpdates(nextUpdates);
+      useDesktopStore.getState().setVersionInfo(nextVersion);
+    } catch {
+      // Non-fatal: update status and version will refresh on next check.
+    }
+  }
+
   async function handleCheckUpdates() {
     setCheckingUpdates(true);
     try {
-      const info = await bridge.checkAllUpdates();
+      const [info, nextVersion] = await Promise.all([
+        bridge.checkAllUpdates(),
+        bridge.getVersionInfo().catch(() => null),
+      ]);
       setAllUpdates(info);
+      if (nextVersion) {
+        useDesktopStore.getState().setVersionInfo(nextVersion);
+      }
       if (info.any_update) {
         setUpdateDismissed(false);
       }
@@ -517,16 +536,14 @@ export function App({
   async function handleApplyClusterUpdates() {
     await runAction('update', async () => {
       await bridge.applyClusterUpdates();
-      try {
-        const [nextUpdates, nextVersion] = await Promise.all([
-          bridge.checkAllUpdates(),
-          bridge.getVersionInfo(),
-        ]);
-        setAllUpdates(nextUpdates);
-        useDesktopStore.getState().setVersionInfo(nextVersion);
-      } catch {
-        // Non-fatal: update status will refresh on next check.
-      }
+      await refreshUpdateState();
+    });
+  }
+
+  async function handleRefreshRuntime() {
+    await runAction('repull', async () => {
+      await bridge.repullVMImage();
+      await refreshUpdateState();
     });
   }
 
@@ -585,7 +602,7 @@ export function App({
           onApplyClusterUpdates={() => void handleApplyClusterUpdates()}
           onUpdateDesktopApp={() => void handleUpdateDesktopApp()}
           onDismissSelfUpdateError={handleDismissSelfUpdateError}
-          onRefreshRuntime={() => void runAction('repull', () => bridge.repullVMImage())}
+          onRefreshRuntime={() => void handleRefreshRuntime()}
           onReset={() => void runAction('reset', () => bridge.reset())}
           onCancelOperation={() => void handleCancelOperation()}
           onToggleLogs={handleToggleLogs}

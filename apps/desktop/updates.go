@@ -132,6 +132,16 @@ func (s *DesktopService) persistInstalledVMVersion(ctx context.Context) {
 	}
 }
 
+func (s *DesktopService) supportsLegacyVMVersionUpdate(ctx context.Context) bool {
+	if _, ok := s.driver.(vm.RuntimeRefresher); !ok {
+		return false
+	}
+	statusCtx, cancel := context.WithTimeout(ctx, buildConcurrencyTimeout)
+	defer cancel()
+	st, err := s.driver.Status(statusCtx)
+	return err == nil && st.State != vm.VMStateNotInstalled && st.State != vm.VMStateError
+}
+
 func (s *DesktopService) checkVMUpdate(ctx context.Context) (installer.VMUpdateInfo, error) {
 	currentVersion := s.installedVMVersion()
 	checker, ok := s.fetcher.(vmUpdateChecker)
@@ -140,7 +150,18 @@ func (s *DesktopService) checkVMUpdate(ctx context.Context) (installer.VMUpdateI
 			CurrentVersion: currentVersion,
 		}, nil
 	}
-	return checker.CheckVMUpdate(ctx, currentVersion)
+	info, err := checker.CheckVMUpdate(ctx, currentVersion)
+	if err != nil {
+		return installer.VMUpdateInfo{}, err
+	}
+	if !info.UpdateAvailable &&
+		strings.TrimSpace(info.LatestVersion) != "" &&
+		strings.EqualFold(strings.TrimSpace(currentVersion), "latest") &&
+		strings.EqualFold(strings.TrimSpace(info.CurrentVersion), "latest") &&
+		s.supportsLegacyVMVersionUpdate(ctx) {
+		info.UpdateAvailable = true
+	}
+	return info, nil
 }
 
 func (s *DesktopService) getCorePinUpdateStatus(ctx context.Context) CorePinUpdateInfo {

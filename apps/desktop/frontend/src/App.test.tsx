@@ -504,6 +504,10 @@ describe('Aerial Desktop Settings View', () => {
     await waitFor(() => {
       expect(bridge.repullVMImage).toHaveBeenCalledTimes(1);
     });
+    await waitFor(() => {
+      expect(bridge.getVersionInfo).toHaveBeenCalledTimes(2);
+      expect(bridge.checkAllUpdates).toHaveBeenCalledTimes(2);
+    });
 
     fireEvent.click(screen.getByRole('button', { name: 'View Logs' }));
     await waitFor(() => {
@@ -1058,6 +1062,7 @@ describe('Unified Updates UI', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
     await waitFor(() => {
       expect(bridge.checkAllUpdates).toHaveBeenCalledTimes(2);
+      expect(bridge.getVersionInfo).toHaveBeenCalledTimes(2);
     });
   });
 
