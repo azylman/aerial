@@ -85,6 +85,11 @@ build {
     destination = "/tmp/preboot-flux.yaml"
   }
 
+  provisioner "file" {
+    source      = "${path.root}/scripts/aerial-prune-cache.sh"
+    destination = "/tmp/aerial-prune-cache.sh"
+  }
+
   provisioner "shell" {
     scripts         = ["${path.root}/../../packer/scripts/provision-base.sh", "${path.root}/scripts/provision-local.sh"]
     execute_command = "sudo -E bash '{{.Path}}'"

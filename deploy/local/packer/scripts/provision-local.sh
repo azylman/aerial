@@ -62,20 +62,11 @@ bind_dir "$DATA_MNT/k3s-server" /var/lib/rancher/k3s/server
 bind_dir "$DATA_MNT/k3s-storage" /var/lib/rancher/k3s/storage
 bind_dir "$DATA_MNT/k3s-node" /etc/rancher/node
 EOF
-  install -m 0644 /dev/stdin /etc/systemd/system/aerial-data-mount.service <<'EOF'
-[Unit]
-Description=Aerial persistent data disk bind mount
-ConditionVirtualization=!wsl
-After=cloud-final.service
-Wants=cloud-final.service
-Before=k3s.service
-[Service]
-Type=oneshot
-RemainAfterExit=yes
-ExecStart=/usr/local/bin/aerial-mount-data.sh
-[Install]
-RequiredBy=k3s.service
-EOF
+  printf '[Unit]\nDescription=Aerial persistent data disk bind mount\nConditionVirtualization=!wsl\nAfter=cloud-final.service\nWants=cloud-final.service\nBefore=k3s.service\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/usr/local/bin/aerial-mount-data.sh\n[Install]\nRequiredBy=k3s.service\n' > /etc/systemd/system/aerial-data-mount.service
+  install -m 0755 /tmp/aerial-prune-cache.sh /usr/local/bin/aerial-prune-cache.sh
+  rm -f /tmp/aerial-prune-cache.sh
+  printf '[Unit]\nDescription=Aerial local VM cache pruner\nConditionPathExists=/var/lib/aerial/ci-cache\n[Service]\nType=oneshot\nExecStart=/usr/local/bin/aerial-prune-cache.sh\n' > /etc/systemd/system/aerial-prune-cache.service
+  printf '[Unit]\nDescription=Hourly Aerial local VM cache pruning\n[Timer]\nOnBootSec=10m\nOnUnitActiveSec=1h\nPersistent=true\n[Install]\nWantedBy=timers.target\n' > /etc/systemd/system/aerial-prune-cache.timer
   printf '[boot]\nsystemd=true\n' > /etc/wsl.conf
   chmod 0644 /etc/wsl.conf
   for svc in cloud-init-local.service cloud-init.service cloud-config.service cloud-final.service systemd-remount-fs.service; do
@@ -89,9 +80,9 @@ EOF
   printf '[Unit]\nDescription=Aerial setup wizard dummy socket handler for WSL2\nConditionVirtualization=wsl\nStartLimitIntervalSec=0\n[Service]\nExecStart=/bin/true\n' > /etc/systemd/system/aerial-setup-wizard-proxy@.service
   printf '[Unit]\nDescription=Start k3s after multi-user.target\nAfter=multi-user.target\nWants=k3s.service\n[Service]\nType=oneshot\nExecStart=/bin/true\n' > /etc/systemd/system/aerial-k3s-start.service
   printf '[Unit]\nDescription=Trigger k3s startup after multi-user.target\n[Timer]\nOnActiveSec=0\nAccuracySec=1s\n[Install]\nWantedBy=timers.target\n' > /etc/systemd/system/aerial-k3s-start.timer
-  chmod 0644 /etc/systemd/system/aerial-gateway-proxy.socket /etc/systemd/system/aerial-gateway-proxy.service /etc/systemd/system/aerial-setup-wizard-proxy.socket /etc/systemd/system/aerial-setup-wizard-proxy@.service /etc/systemd/system/aerial-k3s-start.service /etc/systemd/system/aerial-k3s-start.timer
+  chmod 0644 /etc/systemd/system/aerial-data-mount.service /etc/systemd/system/aerial-prune-cache.service /etc/systemd/system/aerial-prune-cache.timer /etc/systemd/system/aerial-gateway-proxy.socket /etc/systemd/system/aerial-gateway-proxy.service /etc/systemd/system/aerial-setup-wizard-proxy.socket /etc/systemd/system/aerial-setup-wizard-proxy@.service /etc/systemd/system/aerial-k3s-start.service /etc/systemd/system/aerial-k3s-start.timer
   systemctl disable k3s.service
-  systemctl enable aerial-first-boot.service aerial-data-mount.service aerial-k3s-start.timer aerial-gateway-proxy.socket aerial-setup-wizard-proxy.socket
+  systemctl enable aerial-first-boot.service aerial-data-mount.service aerial-k3s-start.timer aerial-prune-cache.timer aerial-gateway-proxy.socket aerial-setup-wizard-proxy.socket
   passwd -l ubuntu >/dev/null 2>&1 || true
   truncate -s 0 /etc/machine-id
   rm -f /var/lib/dbus/machine-id
