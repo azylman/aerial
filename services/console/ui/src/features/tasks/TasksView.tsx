@@ -3,7 +3,6 @@ import type { ActiveTaskStatus, ServiceStatus } from '../../api/types';
 import { Icon } from '../../components/Icon';
 import { filterByAgent, permetScore } from '../../store/selectors';
 import { type ConsoleState, useConsoleStore } from '../../store/store';
-import '../../styles/sections.css';
 import { queueKpis } from './model';
 import { QueueBadge, TaskQueue, useQueueCounts } from './TaskQueue';
 import './tasks.css';

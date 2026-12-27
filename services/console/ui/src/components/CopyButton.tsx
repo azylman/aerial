@@ -1,5 +1,5 @@
-import { memo, useEffect, useRef, useState } from 'react';
-import { Glyph } from './Glyph';
+import { cn, CopyButton as UiCopyButton } from '@aerial/ui';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 
 /** How long the button shows its copied state (copyCronPrompt's revert delay). */
 export const COPIED_MS = 1800;
@@ -12,9 +12,9 @@ export interface CopyButtonProps {
 }
 
 /**
- * Copy button: writes `text` to the clipboard and flips to a
- * transient COPIED state (`<className> copied`). The text arrives as a prop, so there is no
- * index lookup into a filtered list and no DOM write from outside React.
+ * Console wrapper around @aerial/ui CopyButton preserving legacy COPY/COPIED labels, the
+ * 1800ms revert delay, empty-text no-op guard, warning log on failure, and the `.copied` class
+ * used by unmigrated feature stylesheets.
  */
 export const CopyButton = memo(function CopyButton({ text, ariaLabel, className }: CopyButtonProps) {
   const [copied, setCopied] = useState(false);
@@ -27,12 +27,9 @@ export const CopyButton = memo(function CopyButton({ text, ariaLabel, className 
     [],
   );
 
-  const copy = async (): Promise<void> => {
-    if (!text) return;
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch (err) {
-      console.warn('Clipboard write failed:', err);
+  const handleCopy = useCallback((success: boolean): void => {
+    if (!success) {
+      console.warn('Clipboard write failed');
       return;
     }
     setCopied(true);
@@ -41,24 +38,24 @@ export const CopyButton = memo(function CopyButton({ text, ariaLabel, className 
       timer.current = null;
       setCopied(false);
     }, COPIED_MS);
-  };
+  }, []);
 
   return (
-    <button
-      type="button"
-      className={copied ? `${className} copied` : className}
+    <UiCopyButton
+      value={text}
+      variant="ghost"
+      size="sm"
+      label="COPY"
+      copiedLabel="COPIED"
+      failedLabel="COPY"
+      failedAriaLabel={ariaLabel}
+      resetDelay={COPIED_MS}
       aria-label={ariaLabel}
-      onClick={() => void copy()}
-    >
-      {copied ? (
-        <>
-          <Glyph name="check" /> COPIED
-        </>
-      ) : (
-        <>
-          <Glyph name="clipboard" /> COPY
-        </>
-      )}
-    </button>
+      className={cn('h-auto [&>svg]:size-[1em]', className, copied && 'copied')}
+      onClick={(event) => {
+        if (!text) event.preventDefault();
+      }}
+      onCopy={handleCopy}
+    />
   );
 });

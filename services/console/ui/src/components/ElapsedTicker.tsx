@@ -17,7 +17,7 @@ export function elapsedSeconds(startedAt: string, now: number): number {
 export const ElapsedTicker = memo(function ElapsedTicker({ startedAt }: { readonly startedAt: string }) {
   const now = useLiveNow();
   return (
-    <span className="timer-text">
+    <span className="timer-text tabular-nums">
       <Glyph name="timer" /> {formatElapsedTicker(elapsedSeconds(startedAt, now))}
     </span>
   );
@@ -26,8 +26,8 @@ export const ElapsedTicker = memo(function ElapsedTicker({ startedAt }: { readon
 /** The pulsing timer pill shared by running tasks and in-flight deploys. */
 export const TimerBadge = memo(function TimerBadge({ startedAt }: { readonly startedAt: string }) {
   return (
-    <div className="deploy-timer-badge">
-      <span className="pulse-indicator" />
+    <div className="deploy-timer-badge inline-flex items-center gap-1.5 rounded-[6px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-2 py-[3px] text-[0.75rem] text-ink">
+      <span className="pulse-indicator size-1.5 rounded-full bg-accent" />
       <ElapsedTicker startedAt={startedAt} />
     </div>
   );

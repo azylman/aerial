@@ -18,7 +18,6 @@ import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { usePollingSync } from './hooks/usePollingSync';
 import { TabActiveContext } from './hooks/useTabActive';
 import type { TabId } from './store/store';
-import './styles/base.css';
 
 // The fallback path for views whose module has not resolved yet (see ViewPanel).
 const VIEWS: Readonly<Record<TabId, ComponentType>> = {
@@ -84,7 +83,11 @@ function ViewPanel({ tab, visible }: { readonly tab: TabId; readonly visible: bo
   return (
     <div
       id={tabPanelId(tab)}
-      className={visible ? 'view-panel active' : 'view-panel'}
+      className={
+        visible
+          ? 'view-panel active mx-auto flex w-full max-w-[1440px] flex-col gap-5 px-5 py-4 max-md:px-3.5 max-md:py-3 [animation:panelFadeIn_0.2s_ease-out] motion-reduce:animate-none'
+          : 'view-panel pointer-events-none absolute inset-x-0 top-0 mx-auto flex w-full max-w-[1440px] flex-col gap-5 px-5 py-4 [content-visibility:hidden] animate-none max-md:px-3.5 max-md:py-3'
+      }
       role="tabpanel"
       aria-labelledby={tabButtonId(tab)}
       aria-hidden={visible ? undefined : true}
@@ -153,8 +156,7 @@ export function App() {
   // clocks through TabActiveContext (see ViewPanel).
   return (
     <>
-      <div className="scanline" />
-      <div className="hud-container">
+      <div className="hud-container relative z-[1] m-0 flex w-full max-w-none flex-col gap-0">
         <Header />
         <Suspense fallback={null}>
           {visited.map((tab) => (

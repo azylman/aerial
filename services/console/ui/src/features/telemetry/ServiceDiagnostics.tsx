@@ -2,7 +2,6 @@ import { memo } from 'react';
 import { formatUptime } from '../../lib/formatters';
 import { useConsoleStore } from '../../store/store';
 import { selectService } from './selectors';
-import '../../styles/sections.css';
 import './ServiceDiagnostics.css';
 
 /**
