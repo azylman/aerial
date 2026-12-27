@@ -389,9 +389,9 @@ func isTerminalPgCode(code string) bool {
 
 // classifyExtractError marks deterministic failures terminal (runbook 3.4): Postgres SQLSTATE
 // classes 22/23/42/0A/2B/2D/25 -> 400 (exempting 42703 undefined_column and 42P01 undefined_table
-// so rolling migrations retry cleanly), missing fact -> 404, and 429 rate-limit -> 429 so
-// CovenDreamer never burns 70 retries and pauses on quota exhaustion. Connection, timeout,
-// serialization and deadlock errors stay retryable.
+// so rolling migrations retry cleanly), GitHub 400/404 -> matching status code, missing fact -> 404,
+// and 429 rate-limit -> 429 so CovenDreamer never burns 70 retries and pauses on permanent errors or
+// quota exhaustion. Connection, timeout, serialization, deadlock, GitHub 401/403/429/5xx errors stay retryable.
 func classifyExtractError(err error) error {
 	if err == nil || restate.IsTerminalError(err) {
 		return err
@@ -401,6 +401,11 @@ func classifyExtractError(err error) error {
 	}
 	if errors.Is(err, store.ErrFactNotFound) {
 		return restate.ToTerminalError(err, restate.WithErrorCode(http.StatusNotFound))
+	}
+	if ghErr, ok := errors.AsType[*gitHubStatusError](err); ok {
+		if ghErr.StatusCode == http.StatusNotFound || ghErr.StatusCode == http.StatusBadRequest {
+			return restate.ToTerminalError(err, restate.WithErrorCode(restate.Code(ghErr.StatusCode)))
+		}
 	}
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && isTerminalPgCode(pgErr.Code) {
 		return restate.ToTerminalError(err, restate.WithErrorCode(http.StatusBadRequest))

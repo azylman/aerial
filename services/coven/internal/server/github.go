@@ -78,9 +78,6 @@ func NewGitHubSkillPublisher(cfg GitHubSkillPublisherConfig) *GitHubSkillPublish
 		now = time.Now
 	}
 	owner := strings.TrimSpace(cfg.Owner)
-	if owner == "" {
-		owner = config.DefaultConfigRepoOwner
-	}
 	repo := strings.TrimSpace(cfg.Repo)
 	if repo == "" {
 		repo = config.DefaultConfigRepoName
@@ -182,6 +179,17 @@ type ghCreatePRResponse struct {
 	NodeID string `json:"node_id"`
 }
 
+// gitHubStatusError preserves the HTTP status code from failed GitHub API responses
+// so callers can distinguish permanent client errors from retryable failures.
+type gitHubStatusError struct {
+	StatusCode int
+	Message    string
+}
+
+func (e *gitHubStatusError) Error() string {
+	return e.Message
+}
+
 func (p *GitHubSkillPublisher) resolveToken(ctx context.Context) (string, string, error) {
 	if p.tokenSource == nil {
 		return "", "", oops.In(errDomain).Errorf("github: missing GitHub credentials (no App config or GITHUB_PAT)")
@@ -249,7 +257,11 @@ func (p *GitHubSkillPublisher) doRequest(ctx context.Context, method, endpoint s
 	}
 
 	if resp.StatusCode >= 400 {
-		return respBytes, oops.In(errDomain).Errorf("github api %s %s returned %d: %s", method, url, resp.StatusCode, strings.TrimSpace(string(respBytes)))
+		msg := fmt.Sprintf("github api %s %s returned %d: %s", method, url, resp.StatusCode, strings.TrimSpace(string(respBytes)))
+		return respBytes, oops.In(errDomain).With("status_code", resp.StatusCode).Wrap(&gitHubStatusError{
+			StatusCode: resp.StatusCode,
+			Message:    msg,
+		})
 	}
 
 	return respBytes, nil
@@ -401,6 +413,10 @@ func (p *GitHubSkillPublisher) createSkillCommitAndBranch(ctx context.Context, m
 
 // PublishSkillChanges publishes compiled skill changes to the configuration repository as an auto-merging PR.
 func (p *GitHubSkillPublisher) PublishSkillChanges(ctx context.Context, changes []SkillFileChange) (int, error) {
+	if config.IsPlaceholderConfigRepoOwner(p.owner) || strings.TrimSpace(p.repo) == "" {
+		log.Printf("[coven-github] warning: skipping skill PR publishing because config repository is unconfigured (owner=%q, repo=%q)", p.owner, p.repo)
+		return 0, nil
+	}
 	if _, _, err := p.resolveToken(ctx); err != nil {
 		return 0, err
 	}

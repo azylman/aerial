@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -117,6 +118,7 @@ func TestGitHubSkillPublisher_MissingCredentials(t *testing.T) {
 			t.Parallel()
 			pub := NewGitHubSkillPublisher(GitHubSkillPublisherConfig{
 				TokenSource: tc.src,
+				Owner:       "example-owner",
 				Repo:        "aerial-config",
 			})
 			_, err := pub.PublishSkillChanges(t.Context(), []SkillFileChange{{RelPath: "custom-skills/discord/ha/SKILL.md", Content: "x"}})
@@ -124,6 +126,128 @@ func TestGitHubSkillPublisher_MissingCredentials(t *testing.T) {
 			assert.ErrorContains(t, err, tc.errSubstr)
 		})
 	}
+}
+
+func TestGitHubSkillPublisher_UnconfiguredRepoSkipsPublishing(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		owner string
+		repo  string
+	}{
+		{name: "empty owner", owner: "", repo: "aerial-config"},
+		{name: "whitespace owner", owner: "   ", repo: "aerial-config"},
+		{name: "example-user placeholder", owner: "example-user", repo: "aerial-config"},
+		{name: "example-user uppercase placeholder", owner: "EXAMPLE-USER", repo: "aerial-config"},
+		{name: "your-github-username placeholder", owner: "Your-GitHub-Username", repo: "aerial-config"},
+		{name: "empty repo on struct", owner: "example-owner", repo: ""},
+	}
+
+	changes := []SkillFileChange{{RelPath: "custom-skills/discord/ha/SKILL.md", Content: "x"}}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var hits atomic.Int64
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				hits.Add(1)
+				http.Error(w, "unexpected request", http.StatusInternalServerError)
+			}))
+			defer srv.Close()
+
+			src := &stubTokenSource{err: errors.New("resolveToken must not be called")}
+			var pub *GitHubSkillPublisher
+			if tc.repo == "" {
+				pub = &GitHubSkillPublisher{
+					tokenSource: src,
+					owner:       tc.owner,
+					repo:        "",
+					baseURL:     srv.URL,
+					httpClient:  srv.Client(),
+				}
+			} else {
+				pub = NewGitHubSkillPublisher(GitHubSkillPublisherConfig{
+					TokenSource: src,
+					Owner:       tc.owner,
+					Repo:        tc.repo,
+					BaseURL:     srv.URL,
+					HTTPClient:  srv.Client(),
+				})
+			}
+
+			prNum, err := pub.PublishSkillChanges(t.Context(), changes)
+			require.NoError(t, err)
+			assert.Zero(t, prNum)
+			assert.Zero(t, hits.Load(), "must not hit GitHub when config repo is unconfigured")
+		})
+	}
+}
+
+func TestGitHubSkillPublisher_DoRequestStatusError(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	pub := NewGitHubSkillPublisher(GitHubSkillPublisherConfig{
+		Token:      "tok-404",
+		Owner:      "example-owner",
+		Repo:       "aerial-config",
+		BaseURL:    srv.URL,
+		HTTPClient: srv.Client(),
+	})
+
+	_, err := pub.PublishSkillChanges(t.Context(), []SkillFileChange{{RelPath: "custom-skills/discord/ha/SKILL.md", Content: "x"}})
+	require.Error(t, err)
+	ghErr, ok := errors.AsType[*gitHubStatusError](err)
+	require.True(t, ok, "expected wrapped *gitHubStatusError, got %T: %v", err, err)
+	assert.Equal(t, http.StatusNotFound, ghErr.StatusCode)
+	assert.Contains(t, ghErr.Message, "returned 404")
+	assert.ErrorContains(t, err, "returned 404")
+}
+
+func TestGitHubSkillPublisher_RequestAndTitleFormatting(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("X-Ratelimit-Remaining", "42")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+
+	var nilPub GitHubSkillPublisher
+	_, _, err := nilPub.resolveToken(t.Context())
+	require.ErrorContains(t, err, "missing GitHub credentials")
+
+	pub := NewGitHubSkillPublisher(GitHubSkillPublisherConfig{
+		Token:      "tok-ok",
+		Owner:      "example-owner",
+		Repo:       "aerial-config",
+		BaseURL:    srv.URL,
+		HTTPClient: srv.Client(),
+	})
+
+	body, err := pub.doRequest(t.Context(), http.MethodGet, srv.URL+"/full-url", nil)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"ok":true}`, string(body))
+
+	_, err = pub.doRequest(t.Context(), http.MethodPost, "/repos/o/r/git/trees", make(chan int))
+	require.ErrorContains(t, err, "failed to marshal")
+
+	err = pub.postJSON(t.Context(), srv.URL+"/p", "test op", make(chan int))
+	require.ErrorContains(t, err, "failed to marshal test op payload")
+
+	err = pub.postJSON(t.Context(), "://bad-url", "test op", map[string]string{"a": "b"})
+	require.ErrorContains(t, err, "failed to create test op request")
+
+	assert.Equal(t, "chore(skills): retire 2 procedural skills", formatSkillPRTitle([]SkillFileChange{
+		{Action: actionDelete, CommitSummary: "retire a"},
+		{Action: actionDelete, CommitSummary: "retire b"},
+	}))
 }
 
 func TestReloadableGitHubTokenSource_AppMintAndFallback(t *testing.T) {

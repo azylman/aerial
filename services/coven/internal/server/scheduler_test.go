@@ -386,6 +386,13 @@ func TestClassifyExtractError(t *testing.T) {
 		{name: "DeadlockRetries", err: &pgconn.PgError{Code: "40P01"}},
 		{name: "ConnectionFailureRetries", err: &pgconn.PgError{Code: "08006"}},
 		{name: "ContextTimeoutRetries", err: context.DeadlineExceeded},
+		{name: "GitHub404IsTerminal", err: fmt.Errorf("publish: %w", &gitHubStatusError{StatusCode: http.StatusNotFound, Message: "github returned 404"}), wantTerminal: true, wantCode: http.StatusNotFound},
+		{name: "GitHub400IsTerminal", err: fmt.Errorf("publish: %w", &gitHubStatusError{StatusCode: http.StatusBadRequest, Message: "github returned 400"}), wantTerminal: true, wantCode: http.StatusBadRequest},
+		{name: "GitHub401Retries", err: fmt.Errorf("publish: %w", &gitHubStatusError{StatusCode: http.StatusUnauthorized, Message: "github returned 401"})},
+		{name: "GitHub403Retries", err: fmt.Errorf("publish: %w", &gitHubStatusError{StatusCode: http.StatusForbidden, Message: "github returned 403"})},
+		{name: "GitHub429Retries", err: fmt.Errorf("publish: %w", &gitHubStatusError{StatusCode: http.StatusTooManyRequests, Message: "github returned 429"})},
+		{name: "GitHub500Retries", err: fmt.Errorf("publish: %w", &gitHubStatusError{StatusCode: http.StatusInternalServerError, Message: "github returned 500"})},
+		{name: "GitHub502Retries", err: fmt.Errorf("publish: %w", &gitHubStatusError{StatusCode: http.StatusBadGateway, Message: "github returned 502"})},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -402,6 +409,21 @@ func TestClassifyExtractError(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestWorkerNilReceiversAndShortPgCode(t *testing.T) {
+	t.Parallel()
+
+	var nilWorker *Worker
+	assert.Equal(t, config.DefaultStack, nilWorker.Stack())
+	assert.Empty(t, nilWorker.Role())
+	assert.Empty(t, nilWorker.RestateIngressURL())
+	assert.NotNil(t, nilWorker.HTTPClient())
+	assert.False(t, nilWorker.reloadEmailConfig().Enabled)
+	assert.False(t, nilWorker.reloadCalendarConfig().Enabled)
+	assert.False(t, nilWorker.reloadHindsightConfig().Enabled)
+	assert.NotNil(t, nilWorker.getHindsightClient(config.HindsightConfig{URL: "http://example.invalid"}))
+	assert.False(t, isTerminalPgCode("2"))
 }
 
 func TestWorkerCallExtractStep(t *testing.T) {

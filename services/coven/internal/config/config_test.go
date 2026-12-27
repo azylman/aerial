@@ -383,14 +383,14 @@ var covenLoadConfigCases = []struct {
 		wantErr: "config: custom_skills_dir is required in ",
 	},
 	{
-		name:    "missing config_repo_owner returns error",
-		yaml:    covenConfigSwap(covenDarkBaseConfig, "config_repo_owner: 'example-owner'", "config_repo_owner: ''"),
-		wantErr: "config: config_repo_owner is required in ",
+		name: "empty config_repo_owner is allowed",
+		yaml: covenConfigSwap(covenDarkBaseConfig, "config_repo_owner: 'example-owner'", "config_repo_owner: ''"),
+		want: map[string]string{"ConfigRepoOwner": ""},
 	},
 	{
-		name:    "missing config_repo_name returns error",
-		yaml:    covenConfigSwap(covenDarkBaseConfig, "config_repo_name: 'example-config'", "config_repo_name: ''"),
-		wantErr: "config: config_repo_name is required in ",
+		name: "empty config_repo_name is allowed",
+		yaml: covenConfigSwap(covenDarkBaseConfig, "config_repo_name: 'example-config'", "config_repo_name: ''"),
+		want: map[string]string{"ConfigRepoName": ""},
 	},
 	{
 		name:    "missing ollama base_url returns error",
@@ -994,6 +994,30 @@ func TestScopedThreadKey(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, tc.want, ScopedThreadKey(tc.stack, tc.threadID), "ScopedThreadKey(%q, %q)", tc.stack, tc.threadID)
+		})
+	}
+}
+
+func TestIsPlaceholderConfigRepoOwner(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		owner string
+		want  bool
+	}{
+		{name: "empty", owner: "", want: true},
+		{name: "whitespace", owner: "   \t ", want: true},
+		{name: "example-user lowercase", owner: "example-user", want: true},
+		{name: "example-user mixed case padded", owner: "  Example-User ", want: true},
+		{name: "your-github-username lowercase", owner: "your-github-username", want: true},
+		{name: "your-github-username uppercase", owner: "YOUR-GITHUB-USERNAME", want: true},
+		{name: "valid owner", owner: "example-owner", want: false},
+		{name: "valid octocat", owner: "octocat", want: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, IsPlaceholderConfigRepoOwner(tc.owner))
 		})
 	}
 }
