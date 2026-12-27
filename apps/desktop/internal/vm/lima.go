@@ -1114,9 +1114,6 @@ func yamlIntField(node *yaml.Node, key string) (int, bool) {
 }
 
 func additionalDiskName(entry *yaml.Node) string {
-	if entry == nil {
-		return ""
-	}
 	if entry.Kind == yaml.ScalarNode && entry.Tag == "!!str" {
 		return strings.TrimSpace(entry.Value)
 	}

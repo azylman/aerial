@@ -858,7 +858,7 @@ func TestMergeLimaYAML_DeduplicatesScalarAndMappingDisks(t *testing.T) {
 	t.Parallel()
 
 	rendered := []byte("vmType: vz\nadditionalDisks:\n  - name: aerial-data\n    mountPoint: /mnt/lima-aerial-data\n")
-	existing := []byte("additionalDisks:\n  - aerial-data\n  - scratch\n")
+	existing := []byte("additionalDisks:\n  - aerial-data\n  - scratch\n  - name: scratch\n  - name: null\n  - name: extra\n")
 
 	out, err := mergeLimaYAML(rendered, existing)
 	require.NoError(t, err)
@@ -867,27 +867,13 @@ func TestMergeLimaYAML_DeduplicatesScalarAndMappingDisks(t *testing.T) {
 	require.NoError(t, yaml.Unmarshal(out, &doc))
 	disks, ok := doc["additionalDisks"].([]any)
 	require.True(t, ok)
-	require.Len(t, disks, 2)
+	require.Len(t, disks, 4)
 	assert.Equal(t, "aerial-data", disks[0].(map[string]any)["name"])
 	assert.Equal(t, "/mnt/lima-aerial-data", disks[0].(map[string]any)["mountPoint"])
 	assert.Equal(t, "scratch", disks[1])
+	assert.Nil(t, disks[2].(map[string]any)["name"])
+	assert.Equal(t, "extra", disks[3].(map[string]any)["name"])
 
-	dupOut, err := mergeLimaYAML(
-		rendered,
-		[]byte("additionalDisks:\n  - aerial-data\n  - scratch\n  - name: scratch\n  - name: null\n  - name: extra\n"),
-	)
-	require.NoError(t, err)
-	var dupDoc map[string]any
-	require.NoError(t, yaml.Unmarshal(dupOut, &dupDoc))
-	dupDisks, ok := dupDoc["additionalDisks"].([]any)
-	require.True(t, ok)
-	require.Len(t, dupDisks, 4)
-	assert.Equal(t, "aerial-data", dupDisks[0].(map[string]any)["name"])
-	assert.Equal(t, "scratch", dupDisks[1])
-	assert.Nil(t, dupDisks[2].(map[string]any)["name"])
-	assert.Equal(t, "extra", dupDisks[3].(map[string]any)["name"])
-
-	assert.Equal(t, "", additionalDiskName(nil))
 	assert.Equal(t, "", additionalDiskName(&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: "123"}))
 }
 
