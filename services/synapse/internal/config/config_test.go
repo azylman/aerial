@@ -24,6 +24,7 @@ func TestMain(m *testing.M) {
 var synapseConfigKeysToClear = []string{
 	"PORT", "KUBERNETES_SERVICE_HOST", "KUBERNETES_SERVICE_PORT", "GITHUB_PAT", "GITHUB_WEBHOOK_SECRET",
 	"DISCORD_TOKEN", "ERI_URL", "NATS_URL", "K8S_AUTH_ENABLED", "AUTH_ENABLED",
+	"GITHUB_APP_ID", "GITHUB_APP_INSTALLATION_ID", "AERIAL_CONFIG_REPO_URL",
 }
 
 const loadDefaultEriURL = "http://127.0.0.1:8088"
@@ -630,4 +631,55 @@ func TestLoadConfig_ChannelModes(t *testing.T) {
 		_, err := LoadConfigStrict(synapsePath)
 		require.Error(t, err)
 	})
+}
+
+// writeRootConfig writes <root>/config.yaml and a service yaml at
+// <root>/services/synapse/synapse.yaml and returns the service path.
+func writeRootConfig(t *testing.T, rootYAML, svcYAML string) string {
+	t.Helper()
+	root := t.TempDir()
+	svcDir := filepath.Join(root, "services", "synapse")
+	require.NoError(t, os.MkdirAll(svcDir, 0o755))
+	if rootYAML != "" {
+		require.NoError(t, os.WriteFile(filepath.Join(root, "config.yaml"), []byte(rootYAML), 0o644))
+	}
+	svc := filepath.Join(svcDir, "synapse.yaml")
+	require.NoError(t, os.WriteFile(svc, []byte(svcYAML), 0o644))
+	for _, k := range synapseConfigKeysToClear {
+		t.Setenv(k, "")
+	}
+	return svc
+}
+
+func TestLoadConfigRepoResolution(t *testing.T) {
+	cases := []struct {
+		name, root, svc string
+		env             map[string]string
+		owner, app, ins string
+	}{
+		{name: "config_repo wins over legacy", root: "config_repo:\n  owner: canon\n  github_app_id: \"1\"\n  github_app_installation_id: \"2\"\n", svc: "github_owner: legacy\ngithub_app_id: 9\n", owner: "canon", app: "1", ins: "2"},
+		{name: "legacy fallback", root: "", svc: "github_owner: legacy\ngithub_app_id: 9\ngithub_app_installation_id: 8\n", owner: "legacy", app: "9", ins: "8"},
+		{name: "env fallback with placeholder owner", root: "", svc: "github_owner: example-user\n", env: map[string]string{"GITHUB_APP_ID": "5", "GITHUB_APP_INSTALLATION_ID": "6", "AERIAL_CONFIG_REPO_URL": "https://github.com/envowner/cfg"}, owner: "envowner", app: "5", ins: "6"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := writeRootConfig(t, tc.root, tc.svc)
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+			cfg := LoadConfig(svc)
+			assert.Equal(t, tc.owner, cfg.GitHubOwner)
+			assert.Equal(t, tc.app, cfg.GitHubAppID)
+			assert.Equal(t, tc.ins, cfg.GitHubAppInstallationID)
+		})
+	}
+}
+
+func TestLoadConfigStrictMalformedRootConfig(t *testing.T) {
+	svc := writeRootConfig(t, "config_repo: [\n", "github_owner: legacy\n")
+	_, err := LoadConfigStrict(svc)
+	require.Error(t, err)
+
+	cfg := LoadConfig(svc)
+	assert.Equal(t, "legacy", cfg.GitHubOwner)
 }
