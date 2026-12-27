@@ -798,11 +798,12 @@ function extendFileUploadSchema(schema, z) {
   };
 }
 
+const SLOW_TYPE_MAX_CHARS = 500;
+
 function extendBrowserTypeSchema(schema, z) {
   if (
     !schema ||
     !z ||
-    typeof z.boolean !== "function" ||
     !schema.inputSchema ||
     typeof schema.inputSchema.extend !== "function"
   ) {
@@ -815,7 +816,7 @@ function extendBrowserTypeSchema(schema, z) {
         .boolean()
         .optional()
         .describe(
-          "Type one character at a time (default: true). Pass false to fill the entire text at once, replacing existing text."
+          "Type one character at a time (default: true for single-line text up to 500 characters; the field is cleared first so it ends up containing exactly text). Multi-line or longer text defaults to false. Pass false to fill the entire text at once."
         ),
     }),
   };
@@ -939,13 +940,21 @@ function hardenTools(tools, options = {}) {
       tool.schema = extendBrowserTypeSchema(tool.schema, z);
     }
     tool.handle = async (context, rawParams, response, signal) => {
-      const params =
+      let params = rawParams;
+      let clearFirst = false;
+      if (
         isBrowserType &&
         rawParams &&
         typeof rawParams === "object" &&
         rawParams.slowly === undefined
-          ? { ...rawParams, slowly: true }
-          : rawParams;
+      ) {
+        const text = typeof rawParams.text === "string" ? rawParams.text : "";
+        // Newlines would press Enter and long text could exceed the action
+        // timeout, so only short single-line text defaults to slow typing.
+        const slow = text.length <= SLOW_TYPE_MAX_CHARS && !/[\r\n]/.test(text);
+        params = { ...rawParams, slowly: slow };
+        clearFirst = slow;
+      }
       ensureContextRedactor(context);
       const tabBefore =
         typeof context.currentTab === "function" ? context.currentTab() : null;
@@ -953,6 +962,26 @@ function hardenTools(tools, options = {}) {
         getSensitiveTargets(context).clear();
       }
       await captureDynamicSecrets(name, context, params, probeTimeoutMs);
+      if (clearFirst) {
+        // pressSequentially appends; clear so the field ends up as exactly text.
+        try {
+          const tab =
+            typeof context.currentTab === "function"
+              ? context.currentTab()
+              : null;
+          const target =
+            tab &&
+            !hasPendingModalState(tab) &&
+            typeof tab.targetLocator === "function"
+              ? await tab.targetLocator(params)
+              : null;
+          if (!hasPendingModalState(tab) && target && target.locator) {
+            await target.locator.fill("");
+          }
+        } catch {
+          // Best effort: fall back to upstream behavior.
+        }
+      }
       const result = await baseHandle.call(
         tool,
         context,

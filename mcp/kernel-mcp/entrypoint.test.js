@@ -1092,12 +1092,24 @@ test("browser_type schema gains slowly description; other tools do not", async (
   assert.equal("slowly" in seen[0], false);
 });
 
-test("browser_type schema extension is skipped when zod boolean is unavailable", async () => {
+test("browser_type defaults to fill for multi-line or long text and clears before slow typing", async () => {
   resetSensitiveState();
-  const zod = makeFakeZod();
-  delete zod.boolean;
-  const { browserTools, seen, context } = makeTypeHarness(zod);
-  assert.equal(browserTools[0].schema.inputSchema.shape.slowly, undefined);
-  await browserTools[0].handle(context, { text: "a" }, {}, null);
-  assert.equal(seen[0].slowly, true);
+  const { browserTools, seen, context } = makeTypeHarness(makeFakeZod());
+  const fills = [];
+  context.currentTab = () => ({
+    modalStates: () => [],
+    targetLocator: async () => ({ locator: { fill: async (v) => fills.push(v) } }),
+    page: { locator: () => ({ count: async () => 0 }) },
+  });
+  const tool = browserTools[0];
+  await tool.handle(context, { target: "e1", text: "a\nb" }, {}, null);
+  assert.equal(seen[0].slowly, false);
+  await tool.handle(context, { target: "e1", text: "x".repeat(501) }, {}, null);
+  assert.equal(seen[1].slowly, false);
+  assert.deepEqual(fills, []);
+  await tool.handle(context, { target: "e1", text: "short" }, {}, null);
+  assert.equal(seen[2].slowly, true);
+  assert.deepEqual(fills, [""]);
+  await tool.handle(context, { target: "e1", text: "short", slowly: true }, {}, null);
+  assert.deepEqual(fills, [""]);
 });
