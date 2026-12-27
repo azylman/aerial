@@ -26,6 +26,8 @@ type bootstrapPrefetch struct {
 	vanadisExists     bool
 	existingSynapse   string
 	synapseExists     bool
+	existingCoven     string
+	covenExists       bool
 	existingCfg       string
 	heartbeatStatus   string
 }
@@ -84,6 +86,11 @@ func (s *Server) prefetchBootstrapInputs(ctx context.Context, p bootstrapPrefetc
 		g.Go(func() error {
 			var err error
 			prefetched.existingSynapse, prefetched.synapseExists, err = s.ghApp.ReadFile(gctx, p.prOpts, synapseConfigPath)
+			return err
+		})
+		g.Go(func() error {
+			var err error
+			prefetched.existingCoven, prefetched.covenExists, err = s.ghApp.ReadFile(gctx, p.prOpts, covenConfigPath)
 			return err
 		})
 		g.Go(func() error {
