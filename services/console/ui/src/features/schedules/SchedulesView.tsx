@@ -1,3 +1,4 @@
+import { Badge, Banner, Button, Card, cn } from '@aerial/ui';
 import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CronSchedule, OneShotSchedule, ScheduleRun, ScheduleSummaryMetrics } from '../../api/types';
 import { Glyph } from '../../components/Glyph';
@@ -27,7 +28,6 @@ import {
 } from './model';
 import { RunCard } from './RunsFeed';
 import { CronCard, OneShotCard } from './ScheduleCards';
-import './schedules.css';
 
 /** Poll cadence for the schedules tab. */
 export const SCHEDULES_POLL_MS = 10_000;
@@ -44,6 +44,13 @@ const selectRuns = (s: ConsoleState): readonly ScheduleRun[] => s.schedules.runs
 const selectRunsLoaded = (s: ConsoleState): boolean => s.schedules.runs.data !== null;
 const selectListError = (s: ConsoleState): string | null => s.schedules.list.error;
 const selectScheduleCount = (s: ConsoleState): number => selectCrons(s).length + selectOneShots(s).length;
+
+const SUMMARY_CARD_CLASS =
+  'summary-card relative gap-0 overflow-hidden border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-4 py-[0.85rem] shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 hover:border-[var(--card-border-hover)] motion-reduce:transition-none motion-reduce:hover:translate-y-0';
+const SUMMARY_LABEL_CLASS = 'label mb-2 block text-[0.7rem] font-bold tracking-[1px] text-ink-muted';
+const SUMMARY_VALUE_CLASS =
+  'value font-[family-name:var(--font-heading)] text-[1.6rem] font-extrabold tracking-[0.5px] text-ink tabular-nums';
+const SUMMARY_SUB_CLASS = 'sub-label mt-[0.4rem] block text-[0.7rem] text-[var(--text-dim)]';
 
 /**
  * Lifecycle of the schedules list (fetchSchedules): skeleton until the first answer, the error
@@ -78,45 +85,56 @@ const ScheduleMetrics = memo(function ScheduleMetrics() {
   const oneShots = useConsoleStore(selectOneShots);
   const next = useMemo(() => earliestTrigger(crons, oneShots), [crons, oneShots]);
   const rate = successRate(summary);
+  const rateTone = rate.className.includes('schedules-rate-amber')
+    ? 'text-warn'
+    : rate.className.includes('text-danger')
+      ? 'text-danger'
+      : 'text-ok';
   return (
-    <section className="summary-bar">
-      <div className="summary-card">
+    <section className="summary-bar mb-4 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3 max-lg:grid-cols-2 max-md:grid-cols-2">
+      <Card variant="glass" size="sm" className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
-        <span className="label">ACTIVE CRONS</span>{' '}
-        <span className="value" id="schedules-crons-count">
+        <span className={SUMMARY_LABEL_CLASS}>ACTIVE CRONS</span>{' '}
+        <span className={SUMMARY_VALUE_CLASS} id="schedules-crons-count">
           {summary === null
             ? '--'
             : selectedAgent === 'all'
               ? (summary.cron_count ?? crons.length)
               : filterByAgent(crons, selectedAgent).length}
         </span>{' '}
-        <span className="sub-label">RECURRING ROUTINES</span>
-      </div>
-      <div className="summary-card">
+        <span className={SUMMARY_SUB_CLASS}>RECURRING ROUTINES</span>
+      </Card>
+      <Card variant="glass" size="sm" className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
-        <span className="label">PENDING ONCE</span>{' '}
-        <span className="value" id="schedules-oneshot-count">
+        <span className={SUMMARY_LABEL_CLASS}>PENDING ONCE</span>{' '}
+        <span className={SUMMARY_VALUE_CLASS} id="schedules-oneshot-count">
           {summary === null
             ? '--'
             : selectedAgent === 'all'
               ? (summary.one_shot_count ?? oneShots.length)
               : filterByAgent(oneShots, selectedAgent).length}
         </span>{' '}
-        <span className="sub-label">ONE-SHOT REMINDERS</span>
-      </div>
-      <div className="summary-card">
+        <span className={SUMMARY_SUB_CLASS}>ONE-SHOT REMINDERS</span>
+      </Card>
+      <Card variant="glass" size="sm" className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
-        <span className="label">NEXT TRIGGER</span> <NextTriggerValue target={next} />{' '}
-        <span className="sub-label">UPCOMING RUN</span>
-      </div>
-      <div className="summary-card">
+        <span className={SUMMARY_LABEL_CLASS}>NEXT TRIGGER</span> <NextTriggerValue target={next} />{' '}
+        <span className={SUMMARY_SUB_CLASS}>UPCOMING RUN</span>
+      </Card>
+      <Card variant="glass" size="sm" className={SUMMARY_CARD_CLASS}>
         <div className="card-glow" />
-        <span className="label">24H SUCCESS RATE</span>{' '}
-        <span className={rate.className} id="schedules-success-rate">
+        <span className={SUMMARY_LABEL_CLASS}>24H SUCCESS RATE</span>{' '}
+        <span
+          className={`${rate.className} ${cn(
+            'font-[family-name:var(--font-heading)] text-[1.6rem] font-extrabold tracking-[0.5px] tabular-nums',
+            rateTone,
+          )}`}
+          id="schedules-success-rate"
+        >
           {rate.text}
         </span>{' '}
-        <span className="sub-label">{runsLoggedLabel(summary)}</span>
-      </div>
+        <span className={SUMMARY_SUB_CLASS}>{runsLoggedLabel(summary)}</span>
+      </Card>
     </section>
   );
 });
@@ -147,16 +165,29 @@ const SchedulePills = memo(function SchedulePills({ filter, onSelect }: PillsPro
   }, [rawCrons, rawOneShots, rawRuns, totalRuns, selectedAgent]);
 
   return (
-    <div className="category-pills-bar" role="toolbar" aria-label="Schedule Category Filters">
+    <div className="category-pills-bar mb-[0.65rem] flex flex-wrap gap-[0.45rem]" role="toolbar" aria-label="Schedule Category Filters">
       {SCHEDULE_FILTERS.map((pill) => (
         <button
           key={pill.id}
           type="button"
-          className={pill.id === filter ? 'cat-pill active' : 'cat-pill'}
+          className={cn(
+            'cat-pill inline-flex cursor-pointer items-center gap-[0.4rem] rounded-full border-[0.5px] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold backdrop-blur-md transition-[background-color,border-color,color,box-shadow] duration-200 motion-reduce:transition-none',
+            pill.id === filter
+              ? 'active border-[var(--pill-active-bg)] bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-[0_1px_3px_rgba(20,20,19,0.12)]'
+              : 'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink-muted hover:border-[var(--card-border-hover)] hover:text-ink',
+          )}
           aria-pressed={pill.id === filter}
           onClick={() => onSelect(pill.id)}
         >
-          {pill.label} <span className="pill-count">{counts[pill.id]}</span>
+          {pill.label}{' '}
+          <span
+            className={cn(
+              'pill-count rounded-[10px] px-1.5 py-px text-[0.65rem] tabular-nums',
+              pill.id === filter ? 'bg-white/20 text-[var(--pill-active-fg)]' : 'bg-[var(--ae-glass-inset)] text-inherit',
+            )}
+          >
+            {counts[pill.id]}
+          </span>
         </button>
       ))}
     </div>
@@ -175,32 +206,48 @@ const ActiveBadge = memo(function ActiveBadge() {
       filterByAgent(rawOneShots, selectedAgent).length
     );
   }, [summary, rawCrons, rawOneShots, selectedAgent]);
-  return <span className="section-badge">{total} ACTIVE</span>;
+  return (
+    <Badge
+      tone="neutral"
+      size="sm"
+      className="section-badge rounded-[4px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-2.5 py-1 text-[0.75rem] font-bold leading-normal text-ink tabular-nums"
+    >
+      {total} ACTIVE
+    </Badge>
+  );
 });
 
 function SchedulesSkeleton() {
   return [0, 1, 2, 3].map((i) => (
-    <div key={i} className="fact-card-skeleton">
-      <div className="skeleton-box skeleton-title" />
-      <div className="skeleton-box skeleton-body" />
-      <div className="skeleton-box skeleton-meta" />
+    <div
+      key={i}
+      className="fact-card-skeleton relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-[var(--card-border)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md"
+    >
+      <div className="skeleton-box skeleton-title h-[18px] w-[40%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
+      <div className="skeleton-box skeleton-body my-3 h-[60px] w-full rounded-[4px] bg-[var(--ae-glass-inset)]" />
+      <div className="skeleton-box skeleton-meta h-[14px] w-[50%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
     </div>
   ));
 }
 
 function SchedulesError({ message, onRetry }: { readonly message: string; readonly onRetry: () => void }) {
   return (
-    <div className="permet-alert-box">
-      <h3>
+    <div className="permet-alert-box col-span-full rounded-xl border border-[var(--accent-crimson)] bg-[rgb(var(--ae-danger-rgb)/0.06)] px-6 py-10 text-center shadow-[0_1px_4px_rgb(var(--ae-danger-rgb)/0.08)]">
+      <h3 className="mb-2 font-[family-name:var(--font-heading)] text-[1.25rem] tracking-[0.5px] text-danger">
         <Glyph name="bolt" /> Unable to reach scheduler
       </h3>
-      <p>{message}</p>
-      <button type="button" className="cyber-btn-secondary" onClick={onRetry}>
-        <span className="refresh-icon">
+      <p className="mb-6 text-[0.85rem] text-ink-muted">{message}</p>
+      <Button
+        variant="secondary"
+        size="sm"
+        className="cyber-btn-secondary mx-auto min-h-[36px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-4 py-[0.55rem] font-[family-name:var(--font-mono)] text-[0.8rem] font-bold text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md hover:border-[var(--card-border-hover)] hover:bg-surface-elevated"
+        onClick={onRetry}
+      >
+        <span className="refresh-icon inline-flex items-center">
           <Icon name="bolt" />
         </span>{' '}
         Retry
-      </button>
+      </Button>
     </div>
   );
 }
@@ -215,13 +262,17 @@ function EmptyState({
   readonly hint: string;
 }) {
   return (
-    <div className="empty-state-box">
-      <div className="empty-state-glyph">
+    <Card
+      variant="glass"
+      size="md"
+      className="empty-state-box col-span-full items-center border-dashed border-[var(--card-border)] px-6 py-12 text-center text-ink-muted"
+    >
+      <div className="empty-state-glyph mb-[0.6rem] text-[1.6rem]">
         <Glyph name={icon} />
       </div>
-      <div className="empty-state-title">{title}</div>
-      <div className="empty-state-hint">{hint}</div>
-    </div>
+      <div className="empty-state-title font-bold text-ink">{title}</div>
+      <div className="empty-state-hint mt-1.5 text-[0.75rem] text-[var(--text-dim)]">{hint}</div>
+    </Card>
   );
 }
 
@@ -266,7 +317,11 @@ const ScheduleGrid = memo(function ScheduleGrid({ phase, crons, oneShots, onRetr
     );
   }
   return (
-    <div className="schedules-grid" id="schedules-grid" aria-live="polite">
+    <div
+      className="schedules-grid grid grid-cols-[repeat(auto-fill,minmax(350px,1fr))] gap-5 max-lg:grid-cols-[repeat(auto-fill,minmax(280px,1fr))] max-md:grid-cols-1"
+      id="schedules-grid"
+      aria-live="polite"
+    >
       {body}
     </div>
   );
@@ -276,7 +331,7 @@ const RunsList = memo(function RunsList({ runs }: { readonly runs: readonly Sche
   const loaded = useConsoleStore(selectRunsLoaded);
   const shown = useFirstPassLimit(loaded ? runs.length : 0, FIRST_PASS_RUNS);
   return (
-    <div className="runs-feed-container" id="runs-feed-container" aria-live="polite">
+    <div className="runs-feed-container flex flex-col gap-[0.85rem]" id="runs-feed-container" aria-live="polite">
       {!loaded ? null : runs.length === 0 ? (
         <EmptyState
           icon="clipboard"
@@ -300,9 +355,13 @@ interface ToolbarProps {
 /** Search box, clear and sync buttons; memoized so polls never re-render it. */
 const SearchToolbar = memo(function SearchToolbar({ search, onSearch, onRefresh, inputRef }: ToolbarProps) {
   return (
-    <section className="schedules-toolbar-card">
-      <div className="toolbar-search-wrap">
-        <span className="search-icon">
+    <Card
+      variant="glass"
+      size="sm"
+      className="schedules-toolbar-card mb-3 flex-row flex-wrap items-center gap-3 border-[var(--card-border)] px-[0.85rem] py-[0.6rem]"
+    >
+      <div className="toolbar-search-wrap relative flex min-w-[min(280px,100%)] flex-1 items-center">
+        <span className="search-icon pointer-events-none absolute left-4 inline-flex items-center text-[0.95rem] text-accent opacity-80">
           <Icon name="search" />
         </span>
         <input
@@ -320,7 +379,7 @@ const SearchToolbar = memo(function SearchToolbar({ search, onSearch, onRefresh,
         {search ? (
           <button
             type="button"
-            className="search-clear-btn"
+            className="search-clear-btn absolute right-3 inline-flex cursor-pointer items-center border-none bg-transparent text-[1.3rem] leading-none text-ink-muted hover:text-accent"
             aria-label="Clear search"
             onClick={() => {
               onSearch('');
@@ -331,15 +390,21 @@ const SearchToolbar = memo(function SearchToolbar({ search, onSearch, onRefresh,
           </button>
         ) : null}
       </div>
-      <div className="toolbar-actions">
-        <button type="button" className="cyber-btn-secondary" title="Sync schedules" onClick={onRefresh}>
-          <span className="refresh-icon">
+      <div className="toolbar-actions flex items-center gap-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          className="cyber-btn-secondary min-h-[36px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-4 py-[0.55rem] font-[family-name:var(--font-mono)] text-[0.8rem] font-bold text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md hover:border-[var(--card-border-hover)] hover:bg-surface-elevated"
+          title="Sync schedules"
+          onClick={onRefresh}
+        >
+          <span className="refresh-icon inline-flex items-center">
             <Icon name="refresh" />
           </span>{' '}
           Sync
-        </button>
+        </Button>
       </div>
-    </section>
+    </Card>
   );
 });
 
@@ -352,11 +417,13 @@ const SectionTitle = memo(function SectionTitle({
   readonly title: string;
 }) {
   return (
-    <div className="section-title">
-      <span className="title-icon">
+    <div className="section-title flex items-center gap-2.5">
+      <span className="title-icon text-[1.1rem]">
         <Icon name={icon} />
       </span>
-      <h2>{title}</h2>
+      <h2 className="font-[family-name:var(--font-heading)] text-[1.1rem] font-bold tracking-[0.5px] text-ink">
+        {title}
+      </h2>
     </div>
   );
 });
@@ -397,12 +464,13 @@ export default function SchedulesView() {
   return (
     <HighlightQuery value={query}>
       {phase === 'stale' ? (
-        <div className="reconnect-banner">
-          <span className="reconnect-icon">
-            <Icon name="bolt" />
-          </span>{' '}
+        <Banner
+          tone="warn"
+          size="sm"
+          className="reconnect-banner mb-6 items-center gap-3 rounded-lg border-[var(--accent-amber)] bg-[rgb(var(--ae-warn-rgb)/0.08)] px-5 py-[0.65rem] text-[0.78rem] font-bold tracking-[0.5px] text-warn shadow-[0_1px_3px_rgb(var(--ae-warn-rgb)/0.1)]"
+        >
           <span className="reconnect-text">Reconnecting — showing cached data</span>
-        </div>
+        </Banner>
       ) : null}
 
       <ScheduleMetrics />
@@ -411,7 +479,7 @@ export default function SchedulesView() {
 
       <SchedulePills filter={filter} onSelect={setFilter} />
 
-      <div className="results-telemetry-bar">
+      <div className="results-telemetry-bar mb-3 flex items-center justify-between px-1 font-[family-name:var(--font-mono)] text-[0.72rem] text-[var(--text-dim)]">
         <span>
           {resultsLabel(
             phase === 'ready' || phase === 'stale',
@@ -419,12 +487,12 @@ export default function SchedulesView() {
             crons.length + oneShots.length,
           )}
         </span>
-        <span className="telemetry-hint">Press Esc to clear search</span>
+        <span className="telemetry-hint opacity-70">Press Esc to clear search</span>
       </div>
 
       {showsGrid(filter) ? (
-        <section className="schedules-grid-section">
-          <div className="section-title-bar">
+        <section className="schedules-grid-section mb-10">
+          <div className="section-title-bar mb-4 flex items-center justify-between border-b-[0.5px] border-[var(--ae-glass-hairline)] pb-2">
             <SectionTitle icon="alarm" title="Active Scheduled Routines" />
             <ActiveBadge />
           </div>
@@ -433,10 +501,16 @@ export default function SchedulesView() {
       ) : null}
 
       {showsRuns(filter) ? (
-        <section className="runs-feed-section">
-          <div className="section-title-bar">
+        <section className="runs-feed-section mb-10">
+          <div className="section-title-bar mb-4 flex items-center justify-between border-b-[0.5px] border-[var(--ae-glass-hairline)] pb-2">
             <SectionTitle icon="clipboard" title="Execution Run Audit Log" />
-            <span className="section-badge">{visibleRuns.length} RUNS</span>
+            <Badge
+              tone="neutral"
+              size="sm"
+              className="section-badge rounded-[4px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] px-2.5 py-1 text-[0.75rem] font-bold leading-normal text-ink tabular-nums"
+            >
+              {visibleRuns.length} RUNS
+            </Badge>
           </div>
           <RunsList runs={visibleRuns} />
         </section>

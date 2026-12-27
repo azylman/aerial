@@ -1,3 +1,4 @@
+import { Banner, Button, Card, cn } from '@aerial/ui';
 import { memo, type RefObject, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { BuildsAPIResponse, VanadisBuildDTO } from '../../api/types';
 import { Icon } from '../../components/Icon';
@@ -22,7 +23,6 @@ import {
   resultsLabel,
   showsReconnect,
 } from './model';
-import './builds.css';
 
 // The drawer body ships in this chunk; App lazy-loads it from here.
 export { BuildDetailPanel } from './BuildDetail';
@@ -54,12 +54,13 @@ const ReconnectBanner = memo(function ReconnectBanner() {
   const show = useConsoleStore(selectReconnect);
   if (!show) return null;
   return (
-    <div className="reconnect-banner">
-      <span className="reconnect-icon">
-        <Icon name="bolt" />
-      </span>{' '}
+    <Banner
+      tone="warn"
+      size="sm"
+      className="reconnect-banner mb-6 items-center gap-3 rounded-lg border-[var(--accent-amber)] bg-[rgb(var(--ae-warn-rgb)/0.08)] px-5 py-[0.65rem] text-[0.78rem] font-bold tracking-[0.5px] text-warn shadow-[0_1px_3px_rgb(var(--ae-warn-rgb)/0.1)]"
+    >
       <span className="reconnect-text">Reconnecting — showing cached data</span>
-    </div>
+    </Banner>
   );
 });
 
@@ -71,14 +72,24 @@ function MetricCard({ label, value, sub, id, className = 'value' }: {
   readonly className?: string;
 }) {
   return (
-    <div className="summary-card">
+    <Card
+      variant="glass"
+      size="sm"
+      className="summary-card relative gap-0 overflow-hidden border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-4 py-[0.85rem] shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] transition-[border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 hover:border-[var(--card-border-hover)] motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+    >
       <div className="card-glow" />
-      <span className="label">{label}</span>{' '}
-      <span className={className} id={id}>
+      <span className="label mb-2 block text-[0.7rem] font-bold tracking-[1px] text-ink-muted">{label}</span>{' '}
+      <span
+        className={`${className} ${cn(
+          'font-[family-name:var(--font-heading)] text-[1.6rem] font-extrabold tracking-[0.5px] tabular-nums',
+          className.includes('text-success') ? 'text-ok' : 'text-ink',
+        )}`}
+        id={id}
+      >
         {value}
       </span>{' '}
-      <span className="sub-label">{sub}</span>
-    </div>
+      <span className="sub-label mt-[0.4rem] block text-[0.7rem] text-[var(--text-dim)]">{sub}</span>
+    </Card>
   );
 }
 
@@ -99,7 +110,7 @@ const BuildsMetrics = memo(function BuildsMetrics({ index }: { readonly index: r
     return index.filter((b) => b.state === 'completed').length;
   }, [data, index, selectedAgent]);
   return (
-    <section className="summary-bar">
+    <section className="summary-bar mb-4 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3 max-lg:grid-cols-2 max-md:grid-cols-2">
       <MetricCard label="RUNNING BUILDS" value={running} sub="ACTIVE PIPELINES" id="builds-running-count" />
       <MetricCard label="QUEUED BUILDS" value={queued} sub="PENDING DISPATCH" id="builds-queued-count" />
       <MetricCard label="COMPLETED BUILDS" value={completed} sub="FINISHED RUNS" id="builds-completed-count" />
@@ -124,9 +135,13 @@ interface ToolbarProps {
 /** Search box, clear and sync buttons; memoized so polls never re-render it. */
 const BuildsToolbar = memo(function BuildsToolbar({ search, onSearch, onRefresh, inputRef }: ToolbarProps) {
   return (
-    <section className="builds-toolbar-card">
-      <div className="toolbar-search-wrap">
-        <span className="search-icon">
+    <Card
+      variant="surface"
+      size="sm"
+      className="builds-toolbar-card mb-3 flex-row flex-wrap items-center justify-between gap-3 border-[var(--card-border)] px-[0.85rem] py-[0.6rem]"
+    >
+      <div className="toolbar-search-wrap relative flex min-w-[min(280px,100%)] flex-1 items-center">
+        <span className="search-icon pointer-events-none absolute left-4 inline-flex items-center text-[0.95rem] text-accent opacity-80">
           <Icon name="search" />
         </span>
         <input
@@ -144,7 +159,7 @@ const BuildsToolbar = memo(function BuildsToolbar({ search, onSearch, onRefresh,
         {search ? (
           <button
             type="button"
-            className="search-clear-btn"
+            className="search-clear-btn absolute right-3 inline-flex cursor-pointer items-center border-none bg-transparent text-[1.3rem] leading-none text-ink-muted hover:text-accent"
             aria-label="Clear search"
             onClick={() => {
               onSearch('');
@@ -155,15 +170,21 @@ const BuildsToolbar = memo(function BuildsToolbar({ search, onSearch, onRefresh,
           </button>
         ) : null}
       </div>
-      <div className="toolbar-actions">
-        <button type="button" className="cyber-btn-secondary" title="Sync builds from Vanadis" onClick={onRefresh}>
-          <span className="refresh-icon">
+      <div className="toolbar-actions flex items-center gap-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          className="cyber-btn-secondary min-h-[36px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-4 py-[0.55rem] font-[family-name:var(--font-mono)] text-[0.8rem] font-bold text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md hover:border-[var(--card-border-hover)] hover:bg-surface-elevated"
+          title="Sync builds from Vanadis"
+          onClick={onRefresh}
+        >
+          <span className="refresh-icon inline-flex items-center">
             <Icon name="refresh" />
           </span>{' '}
           Sync
-        </button>
+        </Button>
       </div>
-    </section>
+    </Card>
   );
 });
 
@@ -188,16 +209,29 @@ const BuildsPills = memo(function BuildsPills({ index, filter, onSelect }: Pills
     return c;
   }, [data, index, selectedAgent]);
   return (
-    <div className="category-pills-bar" role="toolbar" aria-label="Build Queue Filter Pills">
+    <div className="category-pills-bar mb-[0.65rem] flex flex-wrap gap-[0.45rem]" role="toolbar" aria-label="Build Queue Filter Pills">
       {BUILD_FILTERS.map((pill) => (
         <button
           key={pill}
           type="button"
-          className={pill === filter ? 'cat-pill active' : 'cat-pill'}
+          className={cn(
+            'cat-pill inline-flex cursor-pointer items-center gap-[0.4rem] rounded-full border-[0.5px] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold backdrop-blur-md transition-[background-color,border-color,color,box-shadow] duration-200 motion-reduce:transition-none',
+            pill === filter
+              ? 'active border-[var(--pill-active-bg)] bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-[0_1px_3px_rgba(20,20,19,0.12)]'
+              : 'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink-muted hover:border-[var(--card-border-hover)] hover:text-ink',
+          )}
           aria-pressed={pill === filter}
           onClick={() => onSelect(pill)}
         >
-          {pill} <span className="pill-count">{counts[pill]}</span>
+          {pill}{' '}
+          <span
+            className={cn(
+              'pill-count rounded-[10px] px-1.5 py-px text-[0.65rem] tabular-nums',
+              pill === filter ? 'bg-white/20 text-[var(--pill-active-fg)]' : 'bg-[var(--ae-glass-inset)] text-inherit',
+            )}
+          >
+            {counts[pill]}
+          </span>
         </button>
       ))}
     </div>
@@ -206,33 +240,45 @@ const BuildsPills = memo(function BuildsPills({ index, filter, onSelect }: Pills
 
 function BuildsSkeleton() {
   return [0, 1, 2, 3].map((i) => (
-    <div key={i} className="fact-card-skeleton">
-      <div className="skeleton-box skeleton-build-title" />
-      <div className="skeleton-box skeleton-build-body" />
-      <div className="skeleton-box skeleton-build-meta" />
+    <div
+      key={i}
+      className="fact-card-skeleton relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-[var(--card-border)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md"
+    >
+      <div className="skeleton-box skeleton-build-title h-[18px] w-[40%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
+      <div className="skeleton-box skeleton-build-body my-3 h-[60px] w-full rounded-[4px] bg-[var(--ae-glass-inset)]" />
+      <div className="skeleton-box skeleton-build-meta h-[14px] w-[50%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
     </div>
   ));
 }
 
 function BuildsUnavailable({ error }: { readonly error: string }) {
   return (
-    <div className="task-idle-card builds-error-card" role="alert">
-      <div className="idle-indicator">
+    <Card
+      variant="glass"
+      size="sm"
+      className="task-idle-card builds-error-card flex-row items-center justify-between border-dashed border-[var(--card-border)] p-6 text-[0.85rem] tracking-[0.5px] text-ink-muted max-md:flex-col max-md:items-start max-md:gap-2"
+      role="alert"
+    >
+      <div className="idle-indicator flex items-center gap-2.5 text-ok">
         <span className="pulse-dot unhealthy" /> <span>Unable to reach Vanadis</span>
       </div>
       <div>Error: {error}</div>
-    </div>
+    </Card>
   );
 }
 
 function NoBuilds() {
   return (
-    <div className="task-idle-card builds-empty-card">
-      <div className="idle-indicator">
+    <Card
+      variant="glass"
+      size="sm"
+      className="task-idle-card builds-empty-card col-span-full flex-row items-center justify-between border-dashed border-[var(--card-border)] p-6 text-[0.85rem] tracking-[0.5px] text-ink-muted max-md:flex-col max-md:items-start max-md:gap-2"
+    >
+      <div className="idle-indicator flex items-center gap-2.5 text-ok">
         <span className="pulse-dot healthy" /> <span>No builds match your filters</span>
       </div>
       <div>No active or queued builds</div>
-    </div>
+    </Card>
   );
 }
 
@@ -261,7 +307,7 @@ const BuildGrid = memo(function BuildGrid({ builds }: { readonly builds: readonl
       .slice(0, shown)
       .map((b) => <BuildCard key={b.build.id} build={b.build} expanded={expandedId === b.build.id} onToggle={onToggle} />);
   return (
-    <div className="builds-grid" id="builds-grid" aria-live="polite">
+    <div className="builds-grid grid grid-cols-1 gap-5" id="builds-grid" aria-live="polite">
       {body}
     </div>
   );
@@ -300,12 +346,12 @@ export default function BuildsView() {
 
       <BuildsPills index={index} filter={filter} onSelect={setFilter} />
 
-      <div className="results-telemetry-bar">
+      <div className="results-telemetry-bar mb-3 flex items-center justify-between px-1 font-[family-name:var(--font-mono)] text-[0.72rem] text-[var(--text-dim)]">
         <span id="builds-results-count">{resultsLabel(visible.length, index.length)}</span>
-        <span className="telemetry-hint">Press Esc to clear search</span>
+        <span className="telemetry-hint opacity-70">Press Esc to clear search</span>
       </div>
 
-      <section className="builds-grid-section">
+      <section className="builds-grid-section mb-10">
         <BuildGrid builds={visible} />
       </section>
     </>

@@ -46,7 +46,7 @@ describe('TaskQueue', () => {
     seed(TASKS);
     const cards = [...container.querySelectorAll('.task-card')];
     const row = (c: Element) => ({
-      className: c.className,
+      className: [...c.classList].filter((cls) => cls === 'task-card' || cls === 'status-processing' || cls === 'processing' || cls === 'status-pending' || cls === 'pending' || cls === 'status-unknown').join(' '),
       laser: c.querySelector('.task-card-laser') !== null,
       trigger: [c.querySelector('.task-trigger-badge')?.getAttribute('data-trigger'), c.querySelector('.task-trigger-badge')?.textContent?.trim()],
       author: c.querySelector('.task-author')?.textContent,
@@ -161,7 +161,8 @@ describe('QueueBadge', () => {
     const { container } = render(<QueueBadge id="tasks-view-badge" />);
     if (tasks !== null) seed(tasks);
     const badge = container.querySelector('#tasks-view-badge');
-    expect([badge?.className, badge?.textContent?.trim()]).toEqual(want);
+    const badgeClasses = [...(badge?.classList ?? [])].filter((cls) => cls === 'section-badge' || cls === 'active' || cls === 'building').join(' ');
+    expect([badgeClasses, badge?.textContent?.trim()]).toEqual(want);
   });
 });
 

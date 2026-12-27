@@ -1,3 +1,4 @@
+import { Badge, type BadgeTone, Card, cn } from '@aerial/ui';
 import { type KeyboardEvent, type MouseEvent, memo, useCallback, useMemo, useState } from 'react';
 import type { VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import { AgentBadge } from '../../components/AgentBadge';
@@ -16,6 +17,13 @@ import { BUILD_DETAIL_POLL_MS, BuildDagGraph } from './BuildDetail';
 import { syncBuildDetail } from './data';
 
 const EMPTY_CHUNKS: readonly VanadisChunkDTO[] = Object.freeze([]);
+
+const BUILD_TONE: Readonly<Record<string, BadgeTone>> = {
+  running: 'ok',
+  queued: 'warn',
+  completed: 'accent',
+  failed: 'danger',
+};
 
 function BuildCardInlineDag({ build }: { readonly build: VanadisBuildDTO }) {
   const detailData = useConsoleStore((s) => s.builds.detail.data);
@@ -52,17 +60,21 @@ function BuildCardInlineDag({ build }: { readonly build: VanadisBuildDTO }) {
   const isPending = !isLoaded && !hasFailed;
 
   return (
-    <div className="build-card-dag">
+    <div className="build-card-dag mt-[0.15rem] border-t border-[var(--card-border)] pt-[0.85rem]">
       {resolvedChunks.length > 0 ? (
         <BuildDagGraph buildId={build.id} chunks={resolvedChunks} />
       ) : isPending ? (
-        <div className="overview-build-loading">
+        <div className="overview-build-loading flex items-center gap-2 py-2 font-[family-name:var(--font-mono)] text-xs text-ink-muted">
           <span className="pulse-dot healthy" /> LOADING BUILD CHUNKS...
         </div>
       ) : hasFailed ? (
-        <div className="overview-build-error">FAILED TO LOAD BUILD CHUNKS // {failed}</div>
+        <div className="overview-build-error py-2 font-[family-name:var(--font-mono)] text-xs text-danger">
+          FAILED TO LOAD BUILD CHUNKS // {failed}
+        </div>
       ) : (
-        <div className="overview-build-empty">NO CHUNKS REGISTERED</div>
+        <div className="overview-build-empty py-2 font-[family-name:var(--font-mono)] text-xs text-[var(--text-dim)]">
+          NO CHUNKS REGISTERED
+        </div>
       )}
     </div>
   );
@@ -72,9 +84,17 @@ function BuildCardInlineDag({ build }: { readonly build: VanadisBuildDTO }) {
 export function BuildStatusBadge({ build }: { readonly build: VanadisBuildDTO }) {
   const badge = getBuildStatusBadgeInfo(build);
   return (
-    <span className={`build-status-badge status-${badge.tone}`}>
+    <Badge
+      tone={BUILD_TONE[badge.tone] ?? 'neutral'}
+      size="sm"
+      className={cn(
+        'build-status-badge',
+        `status-${badge.tone}`,
+        'rounded-[4px] px-2 py-0.5 font-[family-name:var(--font-mono)] text-[0.68rem] font-extrabold leading-normal tracking-[0.6px]',
+      )}
+    >
       <GlyphText icon={badge.icon} text={badge.label} />
-    </span>
+    </Badge>
   );
 }
 
@@ -82,14 +102,17 @@ export function BuildStatusBadge({ build }: { readonly build: VanadisBuildDTO })
 export function ChunkProgress({ stats, suffix }: { readonly stats: BuildChunkStats; readonly suffix: string }) {
   return (
     <>
-      <div className="build-chunk-progress-header">
+      <div className="build-chunk-progress-header flex justify-between font-[family-name:var(--font-mono)] text-[0.72rem] text-[var(--text-dim)] tabular-nums">
         <span className="build-chunk-progress-label">
           {stats.completed} / {stats.total} {suffix}
         </span>
         <span className="build-chunk-progress-pct">{stats.percent}%</span>
       </div>
-      <div className="build-progress-bar-bg">
-        <div className="build-progress-bar-fill" style={{ width: `${stats.percent}%` }} />
+      <div className="build-progress-bar-bg h-[6px] overflow-hidden rounded-[3px] border border-[var(--card-border)] bg-surface-elevated">
+        <div
+          className="build-progress-bar-fill h-full rounded-[3px] bg-accent transition-[width] duration-300 ease-out motion-reduce:transition-none"
+          style={{ width: `${stats.percent}%` }}
+        />
       </div>
     </>
   );
@@ -97,9 +120,13 @@ export function ChunkProgress({ stats, suffix }: { readonly stats: BuildChunkSta
 
 function DurationBadge({ text }: { readonly text: string }) {
   return (
-    <span className="build-duration-badge">
+    <Badge
+      tone="accent"
+      size="sm"
+      className="build-duration-badge rounded-[4px] border-[rgb(var(--ae-accent-rgb)/0.25)] bg-[rgb(var(--ae-accent-rgb)/0.08)] px-2 py-0.5 font-[family-name:var(--font-mono)] text-[0.72rem] font-bold leading-normal tabular-nums"
+    >
       <GlyphText icon="timer" text={text} />
-    </span>
+    </Badge>
   );
 }
 
@@ -142,44 +169,53 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
   };
 
   return (
-    <div
-      className={expanded ? 'build-card expanded' : 'build-card'}
+    <Card
+      variant="glass"
+      size="md"
+      className={cn(
+        'build-card relative min-w-0 cursor-pointer justify-between gap-[0.9rem] overflow-hidden border-[var(--card-border)] p-5 shadow-[var(--accent-glow)] transition-[border-color,box-shadow,transform] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none',
+        expanded
+          ? 'expanded border-[var(--accent-primary)] shadow-[0_6px_18px_rgba(20,20,19,0.08)] hover:translate-y-0 hover:border-[var(--accent-primary)]'
+          : 'hover:-translate-y-0.5 hover:border-[var(--card-border-hover)] hover:shadow-[0_6px_16px_rgba(20,20,19,0.08)] motion-reduce:hover:translate-y-0',
+      )}
       data-build-id={build.id || ''}
       onClick={onCardClick}
     >
       <div
-        className="build-card-summary"
+        className="build-card-summary flex min-w-0 cursor-pointer flex-col justify-between gap-[0.9rem]"
         role="button"
         tabIndex={0}
         aria-expanded={expanded}
         onClick={toggle}
         onKeyDown={onSummaryKeyDown}
       >
-        <div className="build-card-header">
-          <div className="build-badge-group">
+        <div className="build-card-header flex items-center justify-between gap-2 max-md:flex-col max-md:items-start max-md:gap-1.5">
+          <div className="build-badge-group flex flex-wrap items-center gap-1.5">
             <BuildStatusBadge build={build} />
             <AgentBadge agent={build.agent} />
           </div>
           {running ? <LiveDuration build={build} /> : <DurationBadge text={timing.durationText} />}
         </div>
-        <div className="build-card-body">
-          <h3 className="build-title">{build.title || build.id || 'Untitled Build'}</h3>
-          <div className="build-timing-meta">
+        <div className="build-card-body flex min-w-0 flex-col gap-[0.45rem]">
+          <h3 className="build-title min-w-0 text-[0.95rem] font-bold leading-[1.3] text-ink">
+            {build.title || build.id || 'Untitled Build'}
+          </h3>
+          <div className="build-timing-meta flex flex-wrap gap-x-3.5 gap-y-1.5 font-[family-name:var(--font-mono)] text-[0.74rem] text-ink-muted tabular-nums">
             <span className="build-time-item">
-              <strong>START:</strong> {timing.startText}
+              <strong className="font-bold tracking-[0.4px] text-[var(--text-dim)]">START:</strong> {timing.startText}
             </span>
             {timing.endText ? (
               <span className="build-time-item">
-                <strong>END:</strong> {timing.endText}
+                <strong className="font-bold tracking-[0.4px] text-[var(--text-dim)]">END:</strong> {timing.endText}
               </span>
             ) : null}
           </div>
         </div>
-        <div className="build-chunk-progress-wrap">
+        <div className="build-chunk-progress-wrap mt-1 flex flex-col gap-[5px]">
           <ChunkProgress stats={stats} suffix="CHUNKS" />
         </div>
       </div>
       {expanded ? <BuildCardInlineDag build={build} /> : null}
-    </div>
+    </Card>
   );
 });

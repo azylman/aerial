@@ -248,7 +248,7 @@ describe('SchedulesView content', () => {
     expect(texts(container, '.section-badge')).toEqual(['5 ACTIVE', '3 RUNS']);
 
     const card = (el: Element) => ({
-      className: el.className,
+      className: [...el.classList].filter((c) => c === 'schedule-card' || c === 'cron-card' || c === 'oneshot-card').join(' '),
       badges: texts(el as HTMLElement, '.schedule-badge-group > span'),
       dot: el.querySelector('.pulse-dot')?.className,
       countdown: texts(el as HTMLElement, '.schedule-countdown-badge'),
@@ -323,11 +323,11 @@ describe('SchedulesView content', () => {
     ]);
 
     const runCard = (el: Element) => ({
-      className: el.className,
+      className: [...el.classList].filter((c) => c === 'run-card' || c.startsWith('run-')).filter((c) => c === 'run-card' || c === 'run-running' || c === 'run-failed' || c === 'run-completed' || c === 'run-enqueued').join(' '),
       header: texts(el as HTMLElement, '.run-header-left > span, .run-header-right > span'),
-      chip: el.querySelector('.run-status-chip')?.className,
+      chip: [...(el.querySelector('.run-status-chip')?.classList ?? [])].filter((c) => c === 'run-status-chip' || c.startsWith('chip-')).join(' '),
       error: texts(el as HTMLElement, '.run-error-box'),
-      footer: el.querySelector('.run-card-footer')?.innerHTML ?? null,
+      footer: el.querySelector('.run-card-footer .run-thread-link')?.textContent ?? null,
     });
     expect([...container.querySelectorAll('.run-card')].map(runCard)).toEqual([
       {
@@ -335,14 +335,14 @@ describe('SchedulesView content', () => {
         header: ['RUNNING', 'Run run-1', 'CRON', '1h AGO'],
         chip: 'run-status-chip chip-running',
         error: [],
-        footer: '<span class="run-thread-link">THREAD #60000000</span>',
+        footer: 'THREAD #60000000',
       },
       {
         className: 'run-card run-failed',
         header: ['FAILED', 'Run run-2', 'CRON', '25.6s', '1h AGO'],
         chip: 'run-status-chip chip-failed',
         error: ['ERROR: timeout talking to brain'],
-        footer: '<span class="run-thread-link">THREAD #60000000</span>',
+        footer: 'THREAD #60000000',
       },
       {
         className: 'run-card run-completed',
@@ -364,14 +364,20 @@ describe('SchedulesView content', () => {
   });
 
   it.each([
-    { name: 'healthy', rate: 94, want: 'value text-success' },
-    { name: 'amber', rate: 80, want: 'value schedules-rate-amber' },
-    { name: 'failing', rate: 50, want: 'value text-danger' },
-  ])('success rate tone: $name', ({ rate, want }) => {
+    { name: 'healthy', rate: 94, want: 'value text-success text-ok', forbid: ['text-warn', 'text-danger'] },
+    { name: 'amber', rate: 80, want: 'value schedules-rate-amber text-warn', forbid: ['text-ok', 'text-danger'] },
+    { name: 'failing', rate: 50, want: 'value text-danger', forbid: ['text-ok', 'text-warn'] },
+  ])('success rate tone: $name', ({ rate, want, forbid }) => {
     const { container } = render(<SchedulesView />);
     const base = schedules();
     seed({ ...base, summary: { ...base.summary, success_rate_24h: rate } }, null);
-    expect(container.querySelector('#schedules-success-rate')?.className).toBe(want);
+    const el = container.querySelector('#schedules-success-rate');
+    for (const token of want.split(' ')) {
+      expect(el?.classList.contains(token)).toBe(true);
+    }
+    for (const token of forbid) {
+      expect(el?.classList.contains(token)).toBe(false);
+    }
   });
 
   it('shows NO UPCOMING when nothing is scheduled', () => {
