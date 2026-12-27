@@ -14,7 +14,6 @@ $version = if ([string]::IsNullOrWhiteSpace($env:AERIAL_VERSION)) { '0.1.0' } el
 
 $rootDir = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
 $desktopDir = Join-Path $rootDir 'apps/desktop'
-$frontendDir = Join-Path $desktopDir 'frontend'
 
 $absOut = if ([System.IO.Path]::IsPathRooted($OutDir)) { $OutDir } else { Join-Path $rootDir $OutDir }
 New-Item -ItemType Directory -Path $absOut -Force | Out-Null
@@ -24,17 +23,17 @@ New-Item -ItemType Directory -Path $workDir -Force | Out-Null
 
 try {
     $pnpmExe = Get-Command pnpm -ErrorAction SilentlyContinue
-    Push-Location $frontendDir
+    Push-Location $rootDir
     try {
         if ($null -ne $pnpmExe) {
-            & pnpm install --frozen-lockfile
+            & pnpm install --frozen-lockfile --filter aerial-desktop-ui...
             if ($LASTEXITCODE -ne 0) { throw "pnpm install failed with exit code $LASTEXITCODE" }
-            & pnpm build
+            & pnpm --filter aerial-desktop-ui build
             if ($LASTEXITCODE -ne 0) { throw "pnpm build failed with exit code $LASTEXITCODE" }
         } else {
-            & npx --yes pnpm@10 install --frozen-lockfile
+            & npx --yes pnpm@10 install --frozen-lockfile --filter aerial-desktop-ui...
             if ($LASTEXITCODE -ne 0) { throw "npx pnpm install failed with exit code $LASTEXITCODE" }
-            & npx --yes pnpm@10 build
+            & npx --yes pnpm@10 --filter aerial-desktop-ui build
             if ($LASTEXITCODE -ne 0) { throw "npx pnpm build failed with exit code $LASTEXITCODE" }
         }
     } finally {

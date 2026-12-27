@@ -1,1 +1,7 @@
 apps/desktop
+node_modules
+apps/desktop/frontend/node_modules
+services/console/ui/node_modules
+services/setup-wizard/ui/node_modules
+web/site/node_modules
+web/ui/node_modules

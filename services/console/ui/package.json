@@ -15,6 +15,7 @@
     "e2e:fixtures": "node e2e/fixtures/generate.ts"
   },
   "dependencies": {
+    "@aerial/ui": "workspace:*",
     "@dagrejs/dagre": "3.1.5",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -22,6 +23,7 @@
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",
+    "@tailwindcss/vite": "4.3.5",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
     "@types/node": "26.6.12",
@@ -30,6 +32,7 @@
     "@vitejs/plugin-react": "6.4.0",
     "@vitest/coverage-v8": "5.1.2",
     "jsdom": "31.3.0",
+    "tailwindcss": "4.3.5",
     "typescript": "7.1.2",
     "vite": "8.4.5",
     "vitest": "5.1.2"

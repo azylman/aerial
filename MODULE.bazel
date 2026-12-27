@@ -15,39 +15,26 @@ use_repo(node, "nodejs_linux_amd64", "nodejs_toolchains")
 
 npm = use_extension("@aspect_rules_js//npm:extensions.bzl", "npm")
 npm.npm_translate_lock(
-    name = "console_ui_npm",
+    name = "npm",
     data = [
+        "//:pnpm-workspace.yaml",
         "//services/console/ui:package.json",
-        "//services/console/ui:pnpm-workspace.yaml",
-    ],
-    pnpm_lock = "//services/console/ui:pnpm-lock.yaml",
-    public_hoist_packages = {
-        "scheduler": ["services/console/ui"],
-    },
-)
-npm.npm_translate_lock(
-    name = "site_npm",
-    data = [
-        "//web/site:package.json",
-        "//web/site:pnpm-workspace.yaml",
-    ],
-    pnpm_lock = "//web/site:pnpm-lock.yaml",
-    public_hoist_packages = {
-        "scheduler": ["web/site"],
-    },
-)
-npm.npm_translate_lock(
-    name = "setup_wizard_ui_npm",
-    data = [
         "//services/setup-wizard/ui:package.json",
-        "//services/setup-wizard/ui:pnpm-workspace.yaml",
+        "//web/site:package.json",
+        "//web/ui:package.json",
     ],
-    pnpm_lock = "//services/setup-wizard/ui:pnpm-lock.yaml",
+    pnpm_lock = "//:pnpm-lock.yaml",
     public_hoist_packages = {
-        "scheduler": ["services/setup-wizard/ui"],
+        "scheduler": [
+            "services/console/ui",
+            "services/setup-wizard/ui",
+            "web/site",
+            "web/ui",
+        ],
     },
+    verify_node_modules_ignored = "//:.bazelignore",
 )
-use_repo(npm, "console_ui_npm", "setup_wizard_ui_npm", "site_npm")
+use_repo(npm, "npm")
 
 go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
 go_sdk.from_file(go_mod = "//:go.mod")
