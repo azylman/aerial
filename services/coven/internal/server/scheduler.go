@@ -155,14 +155,14 @@ func (w *Worker) Close() error {
 }
 
 func (w *Worker) reloadEmailConfig() config.EmailIngestionConfig {
-	if w == nil || w.emailConfig == nil {
+	if w.emailConfig == nil {
 		return config.EmailIngestionConfig{}
 	}
 	return w.emailConfig.Reload()
 }
 
 func (w *Worker) reloadCalendarConfig() config.CalendarIngestionConfig {
-	if w == nil || w.calendarConfig == nil {
+	if w.calendarConfig == nil {
 		return config.CalendarIngestionConfig{}
 	}
 	return w.calendarConfig.Reload()
@@ -176,18 +176,13 @@ func (w *Worker) reloadRelationshipConfig() config.RelationshipExtractionConfig 
 }
 
 func (w *Worker) reloadHindsightConfig() config.HindsightConfig {
-	if w == nil || w.hindsightConfig == nil {
+	if w.hindsightConfig == nil {
 		return normalizeHindsightConfig(config.HindsightConfig{})
 	}
 	return w.hindsightConfig.Reload()
 }
 
 func (w *Worker) getHindsightClient(cfg config.HindsightConfig) HindsightClient {
-	if w == nil {
-		client := NewHindsightClient(cfg.URL, &http.Client{Transport: http.DefaultTransport})
-		client.SetMaxConcurrency(cfg.MaxConcurrent())
-		return client
-	}
 	if w.hindsightClient != nil {
 		return w.hindsightClient
 	}
@@ -208,7 +203,7 @@ func (w *Worker) getHindsightClient(cfg config.HindsightConfig) HindsightClient 
 
 // Stack returns the configured stack namespace, defaulting to config.DefaultStack ("aerial").
 func (w *Worker) Stack() string {
-	if w != nil && w.stack != "" {
+	if w.stack != "" {
 		return w.stack
 	}
 	return config.DefaultStack
@@ -216,23 +211,17 @@ func (w *Worker) Stack() string {
 
 // Role returns the configured role for this worker.
 func (w *Worker) Role() string {
-	if w != nil {
-		return w.role
-	}
-	return ""
+	return w.role
 }
 
 // RestateIngressURL returns the configured Restate Ingress URL.
 func (w *Worker) RestateIngressURL() string {
-	if w != nil {
-		return w.restateIngressURL
-	}
-	return ""
+	return w.restateIngressURL
 }
 
 // HTTPClient returns the configured HTTP client or http.DefaultClient.
 func (w *Worker) HTTPClient() *http.Client {
-	if w != nil && w.httpClient != nil {
+	if w.httpClient != nil {
 		return w.httpClient
 	}
 	return http.DefaultClient

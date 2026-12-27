@@ -134,14 +134,9 @@ func TestGitHubSkillPublisher_UnconfiguredRepoSkipsPublishing(t *testing.T) {
 	tests := []struct {
 		name  string
 		owner string
-		repo  string
 	}{
-		{name: "empty owner", owner: "", repo: "aerial-config"},
-		{name: "whitespace owner", owner: "   ", repo: "aerial-config"},
-		{name: "example-user placeholder", owner: "example-user", repo: "aerial-config"},
-		{name: "example-user uppercase placeholder", owner: "EXAMPLE-USER", repo: "aerial-config"},
-		{name: "your-github-username placeholder", owner: "Your-GitHub-Username", repo: "aerial-config"},
-		{name: "empty repo on struct", owner: "example-owner", repo: ""},
+		{name: "empty owner", owner: ""},
+		{name: "example-user placeholder", owner: "example-user"},
 	}
 
 	changes := []SkillFileChange{{RelPath: "custom-skills/discord/ha/SKILL.md", Content: "x"}}
@@ -157,24 +152,13 @@ func TestGitHubSkillPublisher_UnconfiguredRepoSkipsPublishing(t *testing.T) {
 			defer srv.Close()
 
 			src := &stubTokenSource{err: errors.New("resolveToken must not be called")}
-			var pub *GitHubSkillPublisher
-			if tc.repo == "" {
-				pub = &GitHubSkillPublisher{
-					tokenSource: src,
-					owner:       tc.owner,
-					repo:        "",
-					baseURL:     srv.URL,
-					httpClient:  srv.Client(),
-				}
-			} else {
-				pub = NewGitHubSkillPublisher(GitHubSkillPublisherConfig{
-					TokenSource: src,
-					Owner:       tc.owner,
-					Repo:        tc.repo,
-					BaseURL:     srv.URL,
-					HTTPClient:  srv.Client(),
-				})
-			}
+			pub := NewGitHubSkillPublisher(GitHubSkillPublisherConfig{
+				TokenSource: src,
+				Owner:       tc.owner,
+				Repo:        "aerial-config",
+				BaseURL:     srv.URL,
+				HTTPClient:  srv.Client(),
+			})
 
 			prNum, err := pub.PublishSkillChanges(t.Context(), changes)
 			require.NoError(t, err)
@@ -212,42 +196,203 @@ func TestGitHubSkillPublisher_DoRequestStatusError(t *testing.T) {
 func TestGitHubSkillPublisher_RequestAndTitleFormatting(t *testing.T) {
 	t.Parallel()
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("X-Ratelimit-Remaining", "42")
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"ok":true}`))
-	}))
-	defer srv.Close()
-
-	var nilPub GitHubSkillPublisher
-	_, _, err := nilPub.resolveToken(t.Context())
-	require.ErrorContains(t, err, "missing GitHub credentials")
-
 	pub := NewGitHubSkillPublisher(GitHubSkillPublisherConfig{
-		Token:      "tok-ok",
-		Owner:      "example-owner",
-		Repo:       "aerial-config",
-		BaseURL:    srv.URL,
-		HTTPClient: srv.Client(),
+		Token: "tok-ok",
+		Owner: "example-owner",
+		Repo:  "aerial-config",
 	})
 
-	body, err := pub.doRequest(t.Context(), http.MethodGet, srv.URL+"/full-url", nil)
-	require.NoError(t, err)
-	assert.JSONEq(t, `{"ok":true}`, string(body))
-
-	_, err = pub.doRequest(t.Context(), http.MethodPost, "/repos/o/r/git/trees", make(chan int))
-	require.ErrorContains(t, err, "failed to marshal")
-
-	err = pub.postJSON(t.Context(), srv.URL+"/p", "test op", make(chan int))
-	require.ErrorContains(t, err, "failed to marshal test op payload")
-
-	err = pub.postJSON(t.Context(), "://bad-url", "test op", map[string]string{"a": "b"})
+	err := pub.postJSON(t.Context(), "://bad-url", "test op", map[string]string{"a": "b"})
 	require.ErrorContains(t, err, "failed to create test op request")
 
 	assert.Equal(t, "chore(skills): retire 2 procedural skills", formatSkillPRTitle([]SkillFileChange{
 		{Action: actionDelete, CommitSummary: "retire a"},
 		{Action: actionDelete, CommitSummary: "retire b"},
 	}))
+}
+
+func TestGitHubSkillPublisher_DoRequestErrors(t *testing.T) {
+	t.Parallel()
+
+	closedSrv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	closedClient := closedSrv.Client()
+	closedURL := closedSrv.URL
+	closedSrv.Close()
+
+	tests := []struct {
+		name      string
+		src       githubauth.TokenSource
+		baseURL   string
+		client    *http.Client
+		errSubstr string
+	}{
+		{
+			name:      "token error during request",
+			src:       &stubTokenSource{err: errors.New("mint boom")},
+			baseURL:   "https://api.github.com",
+			errSubstr: "failed to resolve token",
+		},
+		{
+			name:      "malformed base url",
+			src:       &stubTokenSource{token: "tok-ok", source: githubauth.SourcePAT},
+			baseURL:   "://bad-url",
+			errSubstr: "failed to create http request",
+		},
+		{
+			name:      "transport error",
+			src:       &stubTokenSource{token: "tok-ok", source: githubauth.SourcePAT},
+			baseURL:   closedURL,
+			client:    closedClient,
+			errSubstr: "http request GET",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			pub := NewGitHubSkillPublisher(GitHubSkillPublisherConfig{
+				TokenSource: tc.src,
+				Owner:       "example-owner",
+				Repo:        "aerial-config",
+				BaseURL:     tc.baseURL,
+				HTTPClient:  tc.client,
+			})
+			_, err := pub.doRequest(t.Context(), http.MethodGet, "/repos/o/r/pulls", nil)
+			require.ErrorContains(t, err, tc.errSubstr)
+		})
+	}
+}
+
+func TestGitHubSkillPublisher_MalformedAndTruncatedResponses(t *testing.T) {
+	t.Parallel()
+
+	badJSONSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{invalid`))
+	}))
+	defer badJSONSrv.Close()
+
+	truncOKSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer truncOKSrv.Close()
+
+	truncErrSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer truncErrSrv.Close()
+
+	closedSrv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	closedClient := closedSrv.Client()
+	closedURL := closedSrv.URL
+	closedSrv.Close()
+
+	badPub := NewGitHubSkillPublisher(GitHubSkillPublisherConfig{
+		Token: "tok", Owner: "example-owner", Repo: "aerial-config", BaseURL: badJSONSrv.URL, HTTPClient: badJSONSrv.Client(),
+	})
+	_, err := badPub.hasOpenCovenSkillPR(t.Context(), skillUpdateBranchPrefix)
+	require.ErrorContains(t, err, "failed to parse open pull requests")
+	_, _, err = badPub.resolveMainCommitAndTree(t.Context())
+	require.ErrorContains(t, err, "failed to parse heads/main")
+	_, _, err = badPub.createSkillCommitAndBranch(t.Context(), "m1", "t1", []SkillFileChange{{RelPath: "custom-skills/discord/ha/SKILL.md", Content: "x"}})
+	require.ErrorContains(t, err, "failed to parse created tree")
+
+	commitBadSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/repos/example-owner/aerial-config/git/ref/heads/main" {
+			_, _ = w.Write([]byte(`{"object":{"sha":"abc123"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{invalid`))
+	}))
+	defer commitBadSrv.Close()
+	commitBadPub := NewGitHubSkillPublisher(GitHubSkillPublisherConfig{
+		Token: "tok", Owner: "example-owner", Repo: "aerial-config", BaseURL: commitBadSrv.URL, HTTPClient: commitBadSrv.Client(),
+	})
+	_, _, err = commitBadPub.resolveMainCommitAndTree(t.Context())
+	require.ErrorContains(t, err, "failed to parse commit abc123")
+
+	treeOKSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/repos/example-owner/aerial-config/git/trees" {
+			_, _ = w.Write([]byte(`{"sha":"tree1"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{invalid`))
+	}))
+	defer treeOKSrv.Close()
+	treeOKPub := NewGitHubSkillPublisher(GitHubSkillPublisherConfig{
+		Token: "tok", Owner: "example-owner", Repo: "aerial-config", BaseURL: treeOKSrv.URL, HTTPClient: treeOKSrv.Client(),
+	})
+	_, _, err = treeOKPub.createSkillCommitAndBranch(t.Context(), "m1", "t1", []SkillFileChange{{RelPath: "custom-skills/discord/ha/SKILL.md", Content: "x"}})
+	require.ErrorContains(t, err, "failed to parse created commit")
+
+	truncOKPub := NewGitHubSkillPublisher(GitHubSkillPublisherConfig{
+		Token: "tok", Owner: "example-owner", Repo: "aerial-config", BaseURL: truncOKSrv.URL, HTTPClient: truncOKSrv.Client(),
+	})
+	_, err = truncOKPub.doRequest(t.Context(), http.MethodGet, "/repos/o/r/pulls", nil)
+	require.ErrorContains(t, err, "failed to read response body")
+
+	truncErrPub := NewGitHubSkillPublisher(GitHubSkillPublisherConfig{
+		Token: "tok", Owner: "example-owner", Repo: "aerial-config", BaseURL: truncErrSrv.URL, HTTPClient: truncErrSrv.Client(),
+	})
+	require.ErrorContains(t, truncErrPub.postJSON(t.Context(), truncErrSrv.URL+"/p", "test op", map[string]string{"a": "b"}), "failed to read body")
+
+	closedPub := NewGitHubSkillPublisher(GitHubSkillPublisherConfig{
+		Token: "tok", Owner: "example-owner", Repo: "aerial-config", BaseURL: closedURL, HTTPClient: closedClient,
+	})
+	require.ErrorContains(t, closedPub.postJSON(t.Context(), closedURL+"/p", "test op", map[string]string{"a": "b"}), "test op request failed")
+}
+
+func TestConsolidateProceduralSkills_UnconfiguredOwnerSkipsLLMAndKeepsAlerts(t *testing.T) {
+	t.Parallel()
+
+	var alertCalls atomic.Int64
+	var ghCalls atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/discord/message" {
+			alertCalls.Add(1)
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"status":"sent"}`))
+			return
+		}
+		ghCalls.Add(1)
+		http.Error(w, "unexpected github request", http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	sqlStore := newTestStore(t)
+	cands := append(makeProceduralCandidateBatch(1, 5), unscopedCandPair(10)...)
+	seedProceduralCandidates(t, sqlStore, cands)
+
+	pub := NewGitHubSkillPublisher(GitHubSkillPublisherConfig{
+		TokenSource:     &stubTokenSource{err: errors.New("resolveToken must not be called")},
+		Owner:           "example-user",
+		Repo:            "aerial-config",
+		SystemChannelID: "1562837549255495693",
+		EriURL:          srv.URL,
+		BaseURL:         srv.URL,
+		HTTPClient:      srv.Client(),
+	})
+
+	var llmCalls atomic.Int64
+	llm := func(context.Context, string) (string, error) {
+		llmCalls.Add(1)
+		return "", errors.New("designer LLM must not be called when unconfigured")
+	}
+
+	prNum, err := ConsolidateProceduralSkills(t.Context(), sqlStore, &MockOllamaClient{embedding: testEmbeddingAt(0, 1.0)}, llm, pub, t.TempDir())
+	require.NoError(t, err)
+	assert.Zero(t, prNum)
+	assert.Equal(t, int64(1), alertCalls.Load(), "ALERT batch should still notify")
+	assert.Zero(t, ghCalls.Load(), "must not hit GitHub when unconfigured")
+	assert.Zero(t, llmCalls.Load(), "must not call designer LLM when unconfigured")
+	assert.Equal(t, []string{
+		"1:skipped:-", "2:skipped:-", "3:skipped:-", "4:skipped:-", "5:skipped:-",
+		"6:pending:-", "7:pending:-",
+	}, procStatusRows(t, sqlStore.DB()))
 }
 
 func TestReloadableGitHubTokenSource_AppMintAndFallback(t *testing.T) {

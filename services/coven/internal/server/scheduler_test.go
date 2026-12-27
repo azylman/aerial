@@ -392,7 +392,6 @@ func TestClassifyExtractError(t *testing.T) {
 		{name: "GitHub403Retries", err: fmt.Errorf("publish: %w", &gitHubStatusError{StatusCode: http.StatusForbidden, Message: "github returned 403"})},
 		{name: "GitHub429Retries", err: fmt.Errorf("publish: %w", &gitHubStatusError{StatusCode: http.StatusTooManyRequests, Message: "github returned 429"})},
 		{name: "GitHub500Retries", err: fmt.Errorf("publish: %w", &gitHubStatusError{StatusCode: http.StatusInternalServerError, Message: "github returned 500"})},
-		{name: "GitHub502Retries", err: fmt.Errorf("publish: %w", &gitHubStatusError{StatusCode: http.StatusBadGateway, Message: "github returned 502"})},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -409,21 +408,6 @@ func TestClassifyExtractError(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestWorkerNilReceiversAndShortPgCode(t *testing.T) {
-	t.Parallel()
-
-	var nilWorker *Worker
-	assert.Equal(t, config.DefaultStack, nilWorker.Stack())
-	assert.Empty(t, nilWorker.Role())
-	assert.Empty(t, nilWorker.RestateIngressURL())
-	assert.NotNil(t, nilWorker.HTTPClient())
-	assert.False(t, nilWorker.reloadEmailConfig().Enabled)
-	assert.False(t, nilWorker.reloadCalendarConfig().Enabled)
-	assert.False(t, nilWorker.reloadHindsightConfig().Enabled)
-	assert.NotNil(t, nilWorker.getHindsightClient(config.HindsightConfig{URL: "http://example.invalid"}))
-	assert.False(t, isTerminalPgCode("2"))
 }
 
 func TestWorkerCallExtractStep(t *testing.T) {

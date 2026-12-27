@@ -36,6 +36,12 @@ type FrictionAlertNotifier interface {
 	NotifyShortFriction(ctx context.Context, content string) error
 }
 
+// SkillPublishConfigChecker is an optional capability on SkillPublisher for
+// reporting whether remote PR publishing is configured.
+type SkillPublishConfigChecker interface {
+	IsPublishingConfigured() bool
+}
+
 // GitHubSkillPublisherConfig configures GitHubSkillPublisher.
 type GitHubSkillPublisherConfig struct {
 	Token           string
@@ -191,9 +197,6 @@ func (e *gitHubStatusError) Error() string {
 }
 
 func (p *GitHubSkillPublisher) resolveToken(ctx context.Context) (string, string, error) {
-	if p.tokenSource == nil {
-		return "", "", oops.In(errDomain).Errorf("github: missing GitHub credentials (no App config or GITHUB_PAT)")
-	}
 	token, source, err := p.tokenSource.Token(ctx)
 	if err != nil {
 		return "", "", oops.In(errDomain).Wrapf(err, "github: failed to resolve token")
@@ -219,12 +222,7 @@ func (p *GitHubSkillPublisher) doRequest(ctx context.Context, method, endpoint s
 		return nil, err
 	}
 
-	apiURL, path := p.baseURL, endpoint
-	if strings.HasPrefix(endpoint, "http://") || strings.HasPrefix(endpoint, "https://") {
-		apiURL, path = endpoint, ""
-	}
-
-	req, err := githubapi.NewRequest(ctx, apiURL, token, method, path, bodyReader)
+	req, err := githubapi.NewRequest(ctx, p.baseURL, token, method, endpoint, bodyReader)
 	if err != nil {
 		return nil, oops.In(errDomain).Wrapf(err, "failed to create http request")
 	}
@@ -411,9 +409,14 @@ func (p *GitHubSkillPublisher) createSkillCommitAndBranch(ctx context.Context, m
 	return branchName, newCommitSHA, nil
 }
 
+// IsPublishingConfigured reports whether the publisher has a non-placeholder owner configured.
+func (p *GitHubSkillPublisher) IsPublishingConfigured() bool {
+	return !config.IsPlaceholderConfigRepoOwner(p.owner)
+}
+
 // PublishSkillChanges publishes compiled skill changes to the configuration repository as an auto-merging PR.
 func (p *GitHubSkillPublisher) PublishSkillChanges(ctx context.Context, changes []SkillFileChange) (int, error) {
-	if config.IsPlaceholderConfigRepoOwner(p.owner) || strings.TrimSpace(p.repo) == "" {
+	if !p.IsPublishingConfigured() {
 		log.Printf("[coven-github] warning: skipping skill PR publishing because config repository is unconfigured (owner=%q, repo=%q)", p.owner, p.repo)
 		return 0, nil
 	}
@@ -788,6 +791,9 @@ func compileSkillBatch(ctx context.Context, s store.Store, llmFunc LLMClientFunc
 	}
 
 	if handleAlertBatch(ctx, s, publisher, batch, batchIDs) {
+		return nil
+	}
+	if checker, ok := publisher.(SkillPublishConfigChecker); ok && !checker.IsPublishingConfigured() {
 		return nil
 	}
 
