@@ -61,7 +61,8 @@ type Config struct {
 	// GitHub App inputs; all empty keeps every GitHub REST call on
 	// GitHubToken exactly as before. The private key is env; the IDs are
 	// read from ServiceConfigPath (vanadis_restate.github_app_id /
-	// github_app_installation_id) at startup; there is no env fallback.
+	// github_app_installation_id) at startup, with config.yaml's config_repo block
+	// and env vars as fallbacks (see ReadServiceSettingsWithFallback).
 	GitHubAppID             string
 	GitHubAppInstallationID string
 	GitHubAppPrivateKey     string
@@ -71,7 +72,7 @@ type Config struct {
 	ServiceConfigPath string
 	// GitHubOwner qualifies bare repo names for every GitHub and PR lookup;
 	// main reads it once at startup from ServiceConfigPath
-	// (vanadis_restate.github_owner, via ReadServiceSettings). Empty fails RunApp.
+	// (vanadis_restate.github_owner, via ReadServiceSettingsWithFallback). Empty fails RunApp.
 	GitHubOwner  string
 	DiscordToken string
 	ShareRoot    string
