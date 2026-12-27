@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import './index.css';
 
 export function bindSystemTheme(): () => void {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
