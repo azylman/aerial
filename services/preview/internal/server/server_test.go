@@ -189,8 +189,9 @@ func TestNewServer_Validation(t *testing.T) {
 
 	srv, err := NewServer(newFakeStore(t), testConfig(), nil, nil)
 	require.NoError(t, err)
-	assert.NotNil(t, srv.broker)
-	assert.NotNil(t, srv.logger)
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/v1/previews/default-broker", strings.NewReader("tar")))
+	assert.Equal(t, http.StatusCreated, rec.Code)
 }
 
 func TestBroker_PubSubAndUnsubscribe(t *testing.T) {

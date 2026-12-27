@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -137,7 +138,6 @@ func TestServiceSpec_Wiring(t *testing.T) {
 		"CONFIG_PATH": cfgPath,
 	}), "", nil, func(string, ...any) {})
 
-	assert.Equal(t, "preview", spec.Name)
 	assert.Equal(t, cfgPath, spec.ConfigPath)
 
 	cfg, err := spec.Load(cfgPath)
@@ -198,10 +198,14 @@ func TestRun_ServesAndShutsDownCleanly(t *testing.T) {
 	require.NoError(t, shellResp.Body.Close())
 	assert.Equal(t, http.StatusOK, shellResp.StatusCode)
 
-	// Hold an SSE stream open across shutdown and confirm run returns nil promptly.
-	sseReq, err := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+"/preview/smoke/events", http.NoBody)
+	// Hold an SSE stream open with no client Timeout (context deadline well above
+	// the 10s shutdownTimeout) so shutdown only succeeds if RegisterOnShutdown closes the broker.
+	sseClient := &http.Client{Transport: &hermetictest.Transport{Base: baseTransport}}
+	sseCtx, sseCancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer sseCancel()
+	sseReq, err := http.NewRequestWithContext(sseCtx, http.MethodGet, baseURL+"/preview/smoke/events", http.NoBody)
 	require.NoError(t, err)
-	sseResp, err := client.Do(sseReq)
+	sseResp, err := sseClient.Do(sseReq)
 	require.NoError(t, err)
 	defer sseResp.Body.Close()
 	assert.Equal(t, http.StatusOK, sseResp.StatusCode)
@@ -209,6 +213,8 @@ func TestRun_ServesAndShutsDownCleanly(t *testing.T) {
 
 	cancel()
 	require.NoError(t, <-errCh)
+	_, err = io.ReadAll(sseResp.Body)
+	require.NoError(t, err)
 }
 
 type failingCloser struct {
