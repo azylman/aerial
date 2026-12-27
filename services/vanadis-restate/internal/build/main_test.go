@@ -42,6 +42,7 @@ type fakeObjectRuntime struct {
 	cleared            bool
 	reconcileScheduled bool
 	reconcilesSent     []sentCrossBuildDeploySuccess
+	prCheckRerunsSent  []sentPRCheckRerun
 
 	// stepErrs fails the named steps on every call without running them.
 	stepErrs map[string]error
@@ -69,6 +70,12 @@ type sentCrossBuildDeploySuccess struct {
 	Service string
 	BuildID string
 	ChunkID string
+}
+
+// sentPRCheckRerun records one PRObject.HandleCheckRerunRequested send.
+type sentPRCheckRerun struct {
+	Repo     string
+	PRNumber int
 }
 
 func newFakeObjectRuntime(key string) *fakeObjectRuntime {
@@ -497,6 +504,10 @@ func (f *fakeObjectRuntime) ScheduleReconcile() { f.reconcileScheduled = true }
 
 func (f *fakeObjectRuntime) SendCrossBuildDeploySuccess(service, buildID, chunkID string) {
 	f.reconcilesSent = append(f.reconcilesSent, sentCrossBuildDeploySuccess{Service: service, BuildID: buildID, ChunkID: chunkID})
+}
+
+func (f *fakeObjectRuntime) SendPRCheckRerun(repo string, prNumber int) {
+	f.prCheckRerunsSent = append(f.prCheckRerunsSent, sentPRCheckRerun{Repo: repo, PRNumber: prNumber})
 }
 
 func TestBuildObject_NilStoreFaults(t *testing.T) {

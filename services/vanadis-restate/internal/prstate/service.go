@@ -589,9 +589,14 @@ func (s *PRObjectService) HandleCheckPassed(ctx restate.ObjectContext, ev PREven
 	return nil
 }
 
-// HandleCheckRerunRequested applies one check-rerun request dark.
+// HandleCheckRerunRequested records a check-rerun request by incrementing
+// CheckFailureRetries on apply so subsequent ci_failed facts on the same head
+// SHA rotate their effect key without minting a gate generation or clearing
+// unrelated dispatched effects.
 func (s *PRObjectService) HandleCheckRerunRequested(ctx restate.ObjectContext, ev PREvent) error {
-	return s.applyPREvent(ctx, ev)
+	return s.mutatePREvent(ctx, ev, func(st *PRState) {
+		st.CheckFailureRetries++
+	})
 }
 
 // HandleCollaboratorAlert applies one collaborator alert. The collaborator

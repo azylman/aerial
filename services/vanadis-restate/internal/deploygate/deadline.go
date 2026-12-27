@@ -80,6 +80,8 @@ type RetryRequest struct {
 // types, and JSON tags must stay identical so both packages convert directly.
 type StepOutput struct {
 	RetryResult    *store.RetryActionChunkResult `json:"retry_result,omitempty"`
+	RetryPRRepo    string                        `json:"retry_pr_repo,omitempty"`
+	RetryPRNumber  int                           `json:"retry_pr_number,omitempty"`
 	BuildStatus    string                        `json:"build_status"`
 	LaunchedChunks []string                      `json:"launched_chunks,omitempty"`
 	LaunchedMap    map[string]bool               `json:"launched_map,omitempty"`
