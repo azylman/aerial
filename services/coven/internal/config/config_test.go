@@ -1043,3 +1043,74 @@ func TestParseScopedThreadKey(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadConfigFileConfigRepoResolution(t *testing.T) {
+	t.Parallel()
+	const placeholder = "config_repo_owner: 'example-user'\nconfig_repo_name: ''\n"
+	cases := []struct {
+		name      string
+		rootYAML  string
+		extraYAML string
+		env       map[string]string
+		want      map[string]string
+	}{
+		{
+			name:     "config_repo block wins over coven.yaml",
+			rootYAML: "config_repo:\n  owner: root-owner\n  name: root-name\n  github_app_id: '7'\n  github_app_installation_id: '8'\n",
+			env:      map[string]string{"AERIAL_CONFIG_REPO_URL": "https://github.com/env-owner/env-name"},
+			want:     map[string]string{"ConfigRepoOwner": "root-owner", "ConfigRepoName": "root-name", "GitHubAppID": "7", "GitHubAppInstallationID": "8"},
+		},
+		{
+			name:      "placeholder owner falls through to env URL",
+			extraYAML: placeholder,
+			env:       map[string]string{"AERIAL_CONFIG_REPO_URL": "https://github.com/env-owner/env-name"},
+			want:      map[string]string{"ConfigRepoOwner": "env-owner", "ConfigRepoName": "env-name"},
+		},
+		{
+			name:      "legacy coven.yaml used when config.yaml absent",
+			extraYAML: "config_repo_owner: legacy-owner\nconfig_repo_name: legacy-name\ngithub_app_id: '11'\ngithub_app_installation_id: '22'\n",
+			want:      map[string]string{"ConfigRepoOwner": "legacy-owner", "ConfigRepoName": "legacy-name", "GitHubAppID": "11", "GitHubAppInstallationID": "22"},
+		},
+		{
+			name:      "root github_app_id beats legacy and env",
+			rootYAML:  "github_app_id: '99'\n",
+			extraYAML: "github_app_id: '11'\n",
+			env:       map[string]string{"GITHUB_APP_ID": "55"},
+			want:      map[string]string{"GitHubAppID": "99"},
+		},
+		{
+			name: "env app id used last",
+			env:  map[string]string{"GITHUB_APP_ID": "55"},
+			want: map[string]string{"GitHubAppID": "55"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			svcDir := filepath.Join(root, "services", "coven")
+			require.NoError(t, os.MkdirAll(svcDir, 0o755))
+			if tc.rootYAML != "" {
+				require.NoError(t, os.WriteFile(filepath.Join(root, "config.yaml"), []byte(tc.rootYAML), 0o644))
+			}
+			base := strings.ReplaceAll(covenDarkBaseConfig, "config_repo_owner: 'example-owner'\nconfig_repo_name: 'example-config'\n", "")
+			path := filepath.Join(svcDir, "coven.yaml")
+			require.NoError(t, os.WriteFile(path, []byte(base+tc.extraYAML), 0o644))
+			cfg, err := LoadConfigFile(path, covenTestDSN, mapEnv(tc.env))
+			require.NoError(t, err)
+			covenAssertFields(t, cfg, tc.want)
+		})
+	}
+}
+
+func TestLoadConfigFileConfigRepoMalformedRoot(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	svcDir := filepath.Join(root, "services", "coven")
+	require.NoError(t, os.MkdirAll(svcDir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "config.yaml"), []byte("config_repo: [\n"), 0o644))
+	path := filepath.Join(svcDir, "coven.yaml")
+	require.NoError(t, os.WriteFile(path, []byte(covenDarkBaseConfig), 0o644))
+	_, err := LoadConfigFile(path, covenTestDSN, mapEnv(nil))
+	require.ErrorContains(t, err, "resolve config repo")
+}
