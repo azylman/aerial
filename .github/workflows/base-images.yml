@@ -87,12 +87,12 @@ jobs:
               SELECTED=("$INPUT_SERVICE")
             fi
           elif [ "$EVENT_NAME" = "push" ]; then
-            # Diff HEAD against the last successful base-images run on main so superseded
-            # pending runs never drop an intermediate base-image update while still rebuilding
-            # only the targets whose inputs actually changed.
+            # Diff HEAD against the last successful push/schedule base-images run on main
+            # so superseded pending runs never drop an intermediate base-image update while
+            # partial single-service workflow_dispatch runs cannot advance BASE_SHA.
             BASE_SHA=$(gh api \
-              "repos/${REPO}/actions/workflows/base-images.yml/runs?branch=main&status=success&per_page=1" \
-              --jq '.workflow_runs[0].head_sha // empty' 2>/dev/null || true)
+              "repos/${REPO}/actions/workflows/base-images.yml/runs?branch=main&status=success&per_page=100" \
+              --jq '[.workflow_runs[] | select(.event == "push" or .event == "schedule")][0].head_sha // empty' 2>/dev/null || true)
 
             if [ -n "$BASE_SHA" ] && git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null && git merge-base --is-ancestor "$BASE_SHA" HEAD 2>/dev/null; then
               echo "Diffing against last successful base-images run: ${BASE_SHA}"
