@@ -233,7 +233,7 @@ export function HandbookView({
         className={cn(
           'grid grid-cols-1 items-start gap-8 min-[901px]:grid-cols-[320px_1fr]',
           showToc &&
-            'xl:grid-cols-[280px_minmax(0,1fr)_200px] xl:gap-6 min-[1440px]:grid-cols-[320px_minmax(0,1fr)_220px] min-[1440px]:gap-8'
+            'xl:grid-cols-[280px_minmax(0,1fr)_200px] xl:gap-6 min-[90rem]:grid-cols-[320px_minmax(0,1fr)_220px] min-[90rem]:gap-8'
         )}
       >
         {/* Sticky 2-Level Sidebar Navigation */}
