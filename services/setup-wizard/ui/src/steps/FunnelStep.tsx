@@ -10,7 +10,6 @@ import {
   safeLocalStorageSet,
   useWizardStore,
 } from '../store/wizardStore';
-import './core-steps.css';
 
 type SubmitState =
   | { kind: 'idle' }
@@ -296,21 +295,24 @@ export default function FunnelStep() {
       <form className="form-surface" onSubmit={(e) => void handleSubmit(e)}>
         {isCollapsedSaved ? (
           <>
-            <div className="gh-step-row-done" role="status">
-              <div className="gh-step-row-done-main">
+            <div
+              className="flex items-center justify-between gap-2.5 rounded-xl border-0 border-l-[3.5px] border-l-ok bg-ok/10 px-3.5 py-2.5"
+              role="status"
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
                 <span className="gh-step-num done" aria-hidden="true">
                   {CHECK_ICON}
                 </span>
-                <div className="verified-bot-meta">
-                  <span className="gh-step-done-label">Tailscale Funnel enabled</span>
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="text-[0.88rem] font-semibold text-ok">Tailscale Funnel enabled</span>
                   {savedHostname !== DEFAULT_HOSTNAME ? (
-                    <span className="verified-bot-handle">{savedHostname}</span>
+                    <span className="font-mono text-[0.8rem] font-medium text-ink-muted">{savedHostname}</span>
                   ) : null}
                 </div>
               </div>
               <button
                 type="button"
-                className="text-link-btn gh-manual-link"
+                className="text-link-btn text-[0.78rem]! text-ink-muted!"
                 onClick={() => {
                   webhookSync.cancel();
                   setAuthKey('');
