@@ -76,5 +76,21 @@ mk_stub "$B9/bazel" '[ "$2" = "kind(\"^oci_image rule\$\", //images:all)" ] && p
 mk_stub "$B9/target-determinator" 'printf "//images:td_only\n"'
 OUT9=$(cd "$R9" && PATH="$B9:$PATH" "$SCRIPT" --single-arch --base "$BASE9" --mode-file "$TMP/m9")
 assert_eq "$(printf '//images:eri_image\n//images:haro_image')" "$OUT9" "bazelversion full output"; assert_eq "full" "$(cat "$TMP/m9")" "bazelversion full mode"
+# 10: root pnpm-lock.yaml and pnpm-workspace.yaml changes route through global wiring (target-determinator)
+R10="$TMP/r10" B10="$TMP/b10"; mkdir -p "$B10"; setup_repo "$R10"
+printf 'lockfileVersion: 9.0\n' > "$R10/pnpm-lock.yaml"
+printf 'packages:\n  - web/ui\n' > "$R10/pnpm-workspace.yaml"
+git -C "$R10" add pnpm-lock.yaml pnpm-workspace.yaml && git -C "$R10" commit -qm "add workspace"
+BASE10=$(git -C "$R10" rev-parse HEAD)
+printf '# dep bump\n' >> "$R10/pnpm-lock.yaml"; git -C "$R10" commit -qam "pnpm-lock bump"
+mk_stub "$B10/bazel" 'echo "unexpected bazel" >&2; exit 99'
+mk_stub "$B10/target-determinator" "[ \"\$4\" = \"$BASE10\" ] && printf '//images:console\n//images:setup-wizard\n' || exit 1"
+OUT10=$(cd "$R10" && PATH="$B10:$PATH" "$SCRIPT" --base "$BASE10" --mode-file "$TMP/m10")
+assert_eq "$(printf '//images:console\n//images:setup-wizard')" "$OUT10" "pnpm-lock td output"; assert_eq "target-determinator" "$(cat "$TMP/m10")" "pnpm-lock td mode"
+BASE10B=$(git -C "$R10" rev-parse HEAD)
+printf '  - web/site\n' >> "$R10/pnpm-workspace.yaml"; git -C "$R10" commit -qam "pnpm-workspace bump"
+mk_stub "$B10/target-determinator" "[ \"\$4\" = \"$BASE10B\" ] && printf '//images:console\n//images:setup-wizard\n' || exit 1"
+OUT10B=$(cd "$R10" && PATH="$B10:$PATH" "$SCRIPT" --base "$BASE10B" --mode-file "$TMP/m10b")
+assert_eq "$(printf '//images:console\n//images:setup-wizard')" "$OUT10B" "pnpm-workspace td output"; assert_eq "target-determinator" "$(cat "$TMP/m10b")" "pnpm-workspace td mode"
 
 echo "PASS"

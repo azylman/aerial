@@ -33,7 +33,7 @@ bundle_macos() {
   if command -v pnpm >/dev/null 2>&1; then
     pnpm_cmd=(pnpm)
   fi
-  (cd "${desktop_dir}/frontend" && "${pnpm_cmd[@]}" install --frozen-lockfile && "${pnpm_cmd[@]}" build)
+  (cd "${root_dir}" && "${pnpm_cmd[@]}" install --frozen-lockfile --filter aerial-desktop-ui... && "${pnpm_cmd[@]}" --filter aerial-desktop-ui build)
 
   local app_dir="${work_dir}/Aerial.app"
   local lima_dir="${app_dir}/Contents/Resources/lima"

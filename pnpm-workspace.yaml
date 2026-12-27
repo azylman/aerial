@@ -1,0 +1,8 @@
+packages:
+  - web/ui
+  - services/console/ui
+  - services/setup-wizard/ui
+  - web/site
+  - apps/desktop/frontend
+
+allowBuilds: {}

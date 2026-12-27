@@ -26,7 +26,7 @@ write_mode() { [ -z "$MODE_FILE" ] || printf '%s\n' "$1" > "$MODE_FILE"; }
 emit_all() { local all_out; all_out=$(bazel query "$ALL_QUERY"); write_mode "full"; printf '%s\n' "$all_out" | filter_targets; }
 
 ZERO_SHA="0000000000000000000000000000000000000000"
-GLOBAL_WIRING_RE='^(images/BUILD\.bazel|build/.*\.bzl|MODULE\.bazel(\.lock)?|go\.(mod|sum)|\.bazel(rc|version))$'
+GLOBAL_WIRING_RE='^(images/BUILD\.bazel|build/.*\.bzl|MODULE\.bazel(\.lock)?|go\.(mod|sum)|pnpm-(lock\.yaml|workspace\.yaml)|\.bazel(rc|version))$'
 
 if [ "$FORCE_ALL" -eq 1 ] || [ -z "$BASE_REV" ] || [ "$BASE_REV" = "$ZERO_SHA" ]; then
   emit_all; exit 0
