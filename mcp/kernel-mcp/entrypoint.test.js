@@ -397,6 +397,7 @@ test("hardenTools skips page probes while a dialog or file chooser is open and r
   const clickResult = await clickTool.handle(context, { target: "e1" }, {}, null);
   assert.equal(clickResult, "dialog-opened");
   assert.equal(locatorCalls, 0);
+  targetLocatorCalls = 0;
 
   // While dialog is pending, pre-action target probing is skipped too.
   const typeTool = browserTools.find((t) => t.schema.name === "browser_type");
@@ -1151,4 +1152,463 @@ test("browser_type clears the field before the upstream handler runs", async () 
   };
   await browserTools[0].handle(context, { target: "e1", text: "hi" }, {}, null);
   assert.deepEqual(events, ["fill:", "handler"]);
+});
+
+function makeRandomSeq(values) {
+  let idx = 0;
+  return () => {
+    const val = values[idx % values.length];
+    idx += 1;
+    return val;
+  };
+}
+
+test("browser_click dwells within bounds and moves mouse to a jittered point inside boundingBox before baseHandle", async () => {
+  resetSensitiveState();
+  const events = [];
+  const sleeps = [];
+  const moves = [];
+  const boxCalls = [];
+  const box = { x: 100, y: 200, width: 200, height: 50 };
+  const browserTools = [
+    {
+      schema: { name: "browser_click" },
+      async handle() {
+        events.push("handle");
+        return "clicked";
+      },
+    },
+  ];
+  hardenTools(
+    { browserTools },
+    {
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        events.push(`sleep:${ms}`);
+      },
+      random: makeRandomSeq([0.25, 0, 0.75, 0.5]),
+    }
+  );
+  const context = {
+    redactSecrets: (s) => s,
+    currentTab: () => ({
+      modalStates: () => [],
+      targetLocator: async (params) => {
+        assert.deepEqual(params, { target: "e7" });
+        return {
+          locator: {
+            boundingBox: async (opts) => {
+              boxCalls.push(opts);
+              return box;
+            },
+          },
+        };
+      },
+      page: {
+        locator: () => ({ count: async () => 0 }),
+        mouse: {
+          move: async (x, y, opts) => {
+            moves.push({ x, y, opts });
+            events.push("move");
+          },
+        },
+      },
+    }),
+  };
+
+  const result = await browserTools[0].handle(context, { target: "e7" }, {}, null);
+  assert.equal(result, "clicked");
+  assert.deepEqual(sleeps, [350]);
+  assert.deepEqual(boxCalls, [{ timeout: 1000 }]);
+  assert.deepEqual(moves, [{ x: 160, y: 230, opts: { steps: 10 } }]);
+  assert.deepEqual(events, ["sleep:350", "move", "handle"]);
+
+  // Verify custom bounds with in-range Math.random() values.
+  const customSleeps = [];
+  const customMoves = [];
+  const customTools = [
+    {
+      schema: { name: "browser_click" },
+      async handle() {
+        return "clicked-custom";
+      },
+    },
+  ];
+  hardenTools(
+    { browserTools: customTools },
+    {
+      clickDwellMinMs: 100,
+      clickDwellMaxMs: 200,
+      clickMoveStepsMin: 4,
+      clickMoveStepsMax: 8,
+      clickProbeTimeoutMs: 500,
+      sleep: async (ms) => customSleeps.push(ms),
+      random: makeRandomSeq([0.75, 0.75, 0.25, 0.75]),
+    }
+  );
+  const customRes = await customTools[0].handle(
+    {
+      redactSecrets: (s) => s,
+      currentTab: () => ({
+        modalStates: () => [],
+        targetLocator: async () => ({
+          locator: { boundingBox: async () => ({ x: 50, y: 80, width: 100, height: 40 }) },
+        }),
+        page: {
+          locator: () => ({ count: async () => 0 }),
+          mouse: {
+            move: async (x, y, opts) => customMoves.push({ x, y, opts }),
+          },
+        },
+      }),
+    },
+    { target: "e8" },
+    {},
+    null
+  );
+  assert.equal(customRes, "clicked-custom");
+  assert.deepEqual(customSleeps, [175]);
+  assert.equal(customMoves.length, 1);
+  assert.equal(customMoves[0].x, 110);
+  assert.equal(customMoves[0].y, 96);
+  assert.equal(customMoves[0].opts.steps, 7);
+});
+
+test("browser_click scrolls target into view before reading boundingBox and moves to post-scroll coordinates", async () => {
+  resetSensitiveState();
+  const events = [];
+  const scrollCalls = [];
+  const moves = [];
+  let scrolled = false;
+  const browserTools = [
+    {
+      schema: { name: "browser_click" },
+      async handle() {
+        events.push("handle");
+        return "clicked";
+      },
+    },
+  ];
+  hardenTools(
+    { browserTools },
+    {
+      sleep: async (ms) => events.push(`sleep:${ms}`),
+      random: () => 0.5,
+    }
+  );
+  const context = {
+    redactSecrets: (s) => s,
+    currentTab: () => ({
+      modalStates: () => [],
+      targetLocator: async () => ({
+        locator: {
+          scrollIntoViewIfNeeded: async (opts) => {
+            scrollCalls.push(opts);
+            events.push("scroll");
+            scrolled = true;
+          },
+          boundingBox: async () => {
+            events.push("bbox");
+            return scrolled
+              ? { x: 100, y: 300, width: 200, height: 40 }
+              : { x: 100, y: 1200, width: 200, height: 40 };
+          },
+        },
+      }),
+      page: {
+        locator: () => ({ count: async () => 0 }),
+        mouse: {
+          move: async (x, y, opts) => {
+            events.push("move");
+            moves.push({ x, y, opts });
+          },
+        },
+      },
+    }),
+  };
+
+  assert.equal(await browserTools[0].handle(context, { target: "e9" }, {}, null), "clicked");
+  assert.deepEqual(scrollCalls, [{ timeout: 1000 }]);
+  assert.deepEqual(moves, [{ x: 200, y: 320, opts: { steps: 10 } }]);
+  assert.deepEqual(events, ["sleep:450", "scroll", "bbox", "move", "handle"]);
+});
+
+test("browser_click skips dwell and pointer move when a modal state is pending or tab is absent", async () => {
+  resetSensitiveState();
+  const calls = { sleep: 0, targetLocator: 0, move: 0, handle: 0 };
+  const browserTools = [
+    {
+      schema: { name: "browser_click" },
+      async handle() {
+        calls.handle += 1;
+        return "ok";
+      },
+    },
+  ];
+  hardenTools(
+    { browserTools },
+    {
+      sleep: async () => {
+        calls.sleep += 1;
+      },
+      random: () => 0.5,
+    }
+  );
+
+  const modalContext = {
+    redactSecrets: (s) => s,
+    currentTab: () => ({
+      modalStates: () => [{ type: "dialog" }],
+      targetLocator: async () => {
+        calls.targetLocator += 1;
+        return { locator: { boundingBox: async () => ({ x: 0, y: 0, width: 20, height: 20 }) } };
+      },
+      page: {
+        mouse: {
+          move: async () => {
+            calls.move += 1;
+          },
+        },
+      },
+    }),
+  };
+  assert.equal(await browserTools[0].handle(modalContext, { target: "e1" }, {}, null), "ok");
+  assert.equal(
+    await browserTools[0].handle(
+      { redactSecrets: (s) => s, currentTab: () => null },
+      { target: "e1" },
+      {},
+      null
+    ),
+    "ok"
+  );
+  assert.deepEqual(calls, { sleep: 0, targetLocator: 0, move: 0, handle: 2 });
+});
+
+test("browser_click fails open to baseHandle on null/invalid/throwing/timed-out probe or failed move", async () => {
+  resetSensitiveState();
+  const validBox = { x: 10, y: 20, width: 40, height: 20 };
+  const cases = [
+    {
+      name: "null boundingBox",
+      tab: (record) => ({
+        modalStates: () => [],
+        targetLocator: async () => ({ locator: { boundingBox: async () => null } }),
+        page: {
+          mouse: { move: async () => record("move") },
+        },
+      }),
+      expectMove: false,
+    },
+    {
+      name: "zero-width boundingBox",
+      tab: (record) => ({
+        modalStates: () => [],
+        targetLocator: async () => ({
+          locator: { boundingBox: async () => ({ x: 10, y: 20, width: 0, height: 20 }) },
+        }),
+        page: {
+          mouse: { move: async () => record("move") },
+        },
+      }),
+      expectMove: false,
+    },
+    {
+      name: "throwing boundingBox",
+      tab: (record) => ({
+        modalStates: () => [],
+        targetLocator: async () => ({
+          locator: {
+            boundingBox: () => {
+              throw new Error("detached");
+            },
+          },
+        }),
+        page: {
+          mouse: { move: async () => record("move") },
+        },
+      }),
+      expectMove: false,
+    },
+    {
+      name: "timed-out boundingBox",
+      tab: (record) => ({
+        modalStates: () => [],
+        targetLocator: async () => ({
+          locator: { boundingBox: () => new Promise(() => {}) },
+        }),
+        page: {
+          mouse: { move: async () => record("move") },
+        },
+      }),
+      expectMove: false,
+      checkFast: true,
+    },
+    {
+      name: "throwing scrollIntoViewIfNeeded",
+      tab: (record) => ({
+        modalStates: () => [],
+        targetLocator: async () => ({
+          locator: {
+            scrollIntoViewIfNeeded: async () => {
+              throw new Error("scroll failed");
+            },
+            boundingBox: async () => {
+              record("bbox");
+              return validBox;
+            },
+          },
+        }),
+        page: {
+          mouse: { move: async () => record("move") },
+        },
+      }),
+      expectMove: false,
+    },
+    {
+      name: "timed-out scrollIntoViewIfNeeded",
+      tab: (record) => ({
+        modalStates: () => [],
+        targetLocator: async () => ({
+          locator: {
+            scrollIntoViewIfNeeded: () => new Promise(() => {}),
+            boundingBox: async () => validBox,
+          },
+        }),
+        page: {
+          mouse: { move: async () => record("move") },
+        },
+      }),
+      expectMove: false,
+      checkFast: true,
+    },
+    {
+      name: "throwing targetLocator",
+      tab: (record) => ({
+        modalStates: () => [],
+        targetLocator: async () => {
+          throw new Error("ref not found");
+        },
+        page: {
+          mouse: { move: async () => record("move") },
+        },
+      }),
+      expectMove: false,
+    },
+    {
+      name: "sync-throwing mouse.move",
+      tab: (record) => ({
+        modalStates: () => [],
+        targetLocator: async () => ({ locator: { boundingBox: async () => validBox } }),
+        page: {
+          mouse: {
+            move: () => {
+              record("move");
+              throw new Error("mouse boom");
+            },
+          },
+        },
+      }),
+      expectMove: true,
+    },
+    {
+      name: "timed-out mouse.move",
+      tab: (record) => ({
+        modalStates: () => [],
+        targetLocator: async () => ({ locator: { boundingBox: async () => validBox } }),
+        page: {
+          mouse: {
+            move: () => {
+              record("move");
+              return new Promise(() => {});
+            },
+          },
+        },
+      }),
+      expectMove: true,
+      checkFast: true,
+    },
+  ];
+
+  for (const tc of cases) {
+    const events = [];
+    const browserTools = [
+      {
+        schema: { name: "browser_click" },
+        async handle() {
+          events.push("handle");
+          return "ok";
+        },
+      },
+    ];
+    hardenTools(
+      { browserTools },
+      {
+        clickProbeTimeoutMs: 25,
+        sleep: async () => events.push("sleep"),
+        random: () => 0.5,
+      }
+    );
+    const context = {
+      redactSecrets: (s) => s,
+      currentTab: () => tc.tab((ev) => events.push(ev)),
+    };
+    const started = Date.now();
+    const res = await browserTools[0].handle(context, { target: "e1" }, {}, null);
+    const elapsed = Date.now() - started;
+
+    assert.equal(res, "ok", tc.name);
+    assert.ok(events.includes("handle"), tc.name);
+    assert.equal(events.includes("move"), tc.expectMove, tc.name);
+    if (tc.checkFast) {
+      assert.ok(elapsed < 400, `${tc.name}: expected < 400ms, got ${elapsed}ms`);
+    }
+  }
+});
+
+test("non-click tools do not trigger click humanization", async () => {
+  resetSensitiveState();
+  let sleepCalls = 0;
+  let moveCalls = 0;
+  const browserTools = [
+    { schema: { name: "browser_navigate" }, async handle() { return "nav"; } },
+    { schema: { name: "browser_snapshot" }, async handle() { return "snap"; } },
+    { schema: { name: "browser_type" }, async handle() { return "type"; } },
+  ];
+  hardenTools(
+    { browserTools },
+    {
+      sleep: async () => {
+        sleepCalls += 1;
+      },
+      random: () => 0.5,
+    }
+  );
+  const context = {
+    redactSecrets: (s) => s,
+    currentTab: () => ({
+      modalStates: () => [],
+      targetLocator: async () => ({
+        locator: {
+          boundingBox: async () => ({ x: 0, y: 0, width: 50, height: 20 }),
+          getAttribute: async () => "text",
+          fill: async () => {},
+        },
+      }),
+      page: {
+        locator: () => ({ count: async () => 0 }),
+        mouse: {
+          move: async () => {
+            moveCalls += 1;
+          },
+        },
+      },
+    }),
+  };
+
+  assert.equal(await browserTools[0].handle(context, { url: "https://example.com" }, {}, null), "nav");
+  assert.equal(await browserTools[1].handle(context, {}, {}, null), "snap");
+  assert.equal(await browserTools[2].handle(context, { target: "e1", text: "hi" }, {}, null), "type");
+  assert.equal(sleepCalls, 0);
+  assert.equal(moveCalls, 0);
 });
