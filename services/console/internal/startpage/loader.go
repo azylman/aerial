@@ -94,6 +94,7 @@ func cloneWidget(w *WidgetConfig) *WidgetConfig {
 				Name:       s.Name,
 				URL:        s.URL,
 				Method:     s.Method,
+				SecretRef:  s.SecretRef,
 				Headers:    maps.Clone(s.Headers),
 				Parameters: maps.Clone(s.Parameters),
 			}

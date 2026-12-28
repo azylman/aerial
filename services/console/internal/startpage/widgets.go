@@ -276,7 +276,7 @@ func (e *WidgetEngine) dispatchWidget(ctx context.Context, cardID string, wcfg W
 	case WidgetTypeQNAP:
 		res, err = fetchQNAP(ctx, client, wcfg, secret)
 	case WidgetTypeGlanceCustomAPI:
-		res, err = executeGlanceCustomAPI(ctx, client, wcfg, secret, e.now)
+		res, err = executeGlanceCustomAPI(ctx, client, wcfg, secret, e.lookupEnv, e.now)
 	case WidgetTypeWeather:
 		if e.cfg.Weather == nil {
 			return WidgetResult{Type: WidgetTypeWeather, Status: statusError, Error: "weather not configured"}

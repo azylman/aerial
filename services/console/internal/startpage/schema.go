@@ -115,6 +115,7 @@ type SubrequestConfig struct {
 	Name       string            `yaml:"name"`
 	URL        string            `yaml:"url"`
 	Method     string            `yaml:"method"`
+	SecretRef  string            `yaml:"secret_ref"`
 	Headers    map[string]string `yaml:"headers"`
 	Parameters map[string]string `yaml:"parameters"`
 }

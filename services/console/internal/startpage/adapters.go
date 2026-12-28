@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -101,10 +102,24 @@ func readLimitedBody(body io.ReadCloser, limit int64) ([]byte, error) {
 	return data, nil
 }
 
+func redactURLError(err error, msg string) error {
+	if urlErr, ok := errors.AsType[*url.Error](err); ok {
+		safeURL := "<invalid-url>"
+		if parsed, parseErr := url.Parse(urlErr.URL); parseErr == nil {
+			parsed.RawQuery = ""
+			parsed.Fragment = ""
+			parsed.User = nil
+			safeURL = parsed.String()
+		}
+		return oops.In(errDomain).Wrapf(&url.Error{Op: urlErr.Op, URL: safeURL, Err: urlErr.Err}, "%s", msg)
+	}
+	return oops.In(errDomain).Wrapf(err, "%s", msg)
+}
+
 func appendQueryParams(rawURL string, params map[string]string) (string, error) {
 	parsed, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
-		return "", oops.In(errDomain).Errorf("startpage: invalid widget URL %q", rawURL)
+		return "", oops.In(errDomain).Errorf("startpage: invalid widget URL")
 	}
 	if len(params) == 0 {
 		return parsed.String(), nil
@@ -146,7 +161,7 @@ func doLimitedRequest(ctx context.Context, client *http.Client, method, rawURL s
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0, nil, oops.In(errDomain).Wrapf(err, "startpage: upstream request failed")
+		return 0, nil, redactURLError(err, "startpage: upstream request failed")
 	}
 	defer resp.Body.Close()
 	data, readErr := readLimitedBody(resp.Body, maxResponseBodyBytes)
@@ -355,7 +370,7 @@ func probeHealth(ctx context.Context, client *http.Client, healthURL string) (He
 	resp, err := client.Do(req)
 	latency := time.Since(start).Milliseconds()
 	if err != nil {
-		return HealthResult{Status: statusDown, LatencyMs: latency, Error: "unreachable"}, oops.In(errDomain).Wrapf(err, "startpage: health probe failed")
+		return HealthResult{Status: statusDown, LatencyMs: latency, Error: "unreachable"}, redactURLError(err, "startpage: health probe failed")
 	}
 	defer resp.Body.Close()
 	if _, copyErr := io.Copy(io.Discard, io.LimitReader(resp.Body, 32*1024)); copyErr != nil {

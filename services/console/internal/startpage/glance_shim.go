@@ -281,7 +281,7 @@ func fetchGlanceEndpoint(ctx context.Context, client *http.Client, rawURL, metho
 	}, nil
 }
 
-func executeGlanceCustomAPI(ctx context.Context, client *http.Client, w WidgetConfig, secret string, now func() time.Time) (WidgetResult, error) {
+func executeGlanceCustomAPI(ctx context.Context, client *http.Client, w WidgetConfig, secret string, lookupEnv func(string) string, now func() time.Time) (WidgetResult, error) {
 	if len(w.Subrequests) > maxSubrequests {
 		return WidgetResult{
 			Type:   WidgetTypeGlanceCustomAPI,
@@ -313,7 +313,10 @@ func executeGlanceCustomAPI(ctx context.Context, client *http.Client, w WidgetCo
 			return WidgetResult{Type: WidgetTypeGlanceCustomAPI, Status: statusError, Error: "unnamed subrequest"}, oops.In(errDomain).Errorf("startpage: glance subrequest name cannot be empty")
 		}
 		subSecret := ""
-		if strings.TrimSpace(w.URL) != "" && sameOrigin(w.URL, sub.URL) {
+		switch {
+		case strings.TrimSpace(sub.SecretRef) != "":
+			subSecret = ResolveSecret(lookupEnv, sub.SecretRef)
+		case strings.TrimSpace(w.URL) != "" && sameOrigin(w.URL, sub.URL):
 			subSecret = secret
 		}
 		subCtx, err := fetchGlanceEndpoint(ctx, client, sub.URL, sub.Method, sub.Headers, sub.Parameters, subSecret)

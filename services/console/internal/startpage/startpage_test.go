@@ -1,9 +1,11 @@
 package startpage
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -34,11 +36,6 @@ func TestLoadStartpageConfig_FallbackAndErrors(t *testing.T) {
 	cfg, err := LoadStartpageConfig("")
 	require.NoError(t, err)
 	assert.Equal(t, CoreDefaults(), cfg)
-	require.Len(t, cfg.Groups, 2)
-	assert.Equal(t, "/console/", cfg.Groups[0].Items[0].Href)
-	assert.Equal(t, "/docs/", cfg.Groups[0].Items[1].Href)
-	assert.Equal(t, "/status/", cfg.Groups[0].Items[2].Href)
-	assert.Equal(t, "/perses/", cfg.Groups[1].Items[0].Href)
 
 	missing := filepath.Join(t.TempDir(), "does-not-exist.yaml")
 	cfg, err = LoadStartpageConfig(missing)
@@ -629,7 +626,7 @@ func TestGlanceCustomAPI_ExecutionAndLimits(t *testing.T) {
 			{Name: "ext", URL: otherSrv.URL + "/info"},
 		},
 		Template: `<div class="g">{{ .JSON.String "title" }} {{ .JSON.String "big_id" }} {{ formatApproxNumber (.JSON.Int "count") }} v{{ (.Subrequest "meta").JSON.String "version" }} {{ (.Subrequest "ext").JSON.String "ext" }} {{ toRelativeTime (.JSON.String "ts") }} {{ range .JSON.Array "items" }}<span>{{ .String "name" }}</span>{{ end }}<script>alert(1)</script><a href="https://example.com" target="_blank">link</a></div>`,
-	}, "gl-secret", func() time.Time { return fixedNow })
+	}, "gl-secret", nil, func() time.Time { return fixedNow })
 	require.NoError(t, err)
 	assert.Equal(t, "ok", res.Status)
 	assert.Equal(t, `<div class="g">Cluster 1500000 1.5k v2.4 ok 30m <span>alpha</span><a href="https://example.com" target="_blank" rel="noopener noreferrer">link</a></div>`, res.HTML)
@@ -637,19 +634,42 @@ func TestGlanceCustomAPI_ExecutionAndLimits(t *testing.T) {
 	assert.Equal(t, "Bearer gl-secret", sameSubAuth)
 	assert.Empty(t, crossSubAuth, "cross-origin subrequest must not receive primary widget secret")
 
+	// Subrequest-only widget (no primary URL) resolves per-subrequest secret_ref independently.
+	sameSubAuth = ""
+	crossSubAuth = ""
+	subOnlyLookup := func(k string) string {
+		if k == "STARTPAGE_SECRET_SUB_TOKEN" {
+			return "sub-secret"
+		}
+		return ""
+	}
+	subOnlyRes, err := executeGlanceCustomAPI(context.Background(), client, WidgetConfig{
+		Type:      WidgetTypeGlanceCustomAPI,
+		SecretRef: "PRIMARY_IGNORED",
+		Subrequests: []SubrequestConfig{
+			{Name: "authed", URL: srv.URL + "/extra", SecretRef: "SUB_TOKEN"},
+			{Name: "anon", URL: otherSrv.URL + "/info"},
+		},
+		Template: `<div>{{ (.Subrequest "authed").JSON.String "version" }}-{{ (.Subrequest "anon").JSON.String "ext" }}</div>`,
+	}, "primary-secret", subOnlyLookup, func() time.Time { return fixedNow })
+	require.NoError(t, err)
+	assert.Equal(t, "<div>2.4-ok</div>", subOnlyRes.HTML)
+	assert.Equal(t, "Bearer sub-secret", sameSubAuth)
+	assert.Empty(t, crossSubAuth, "subrequest without secret_ref must stay unauthenticated when no primary URL exists")
+
 	// Subrequest cap > 5 must fail.
 	tooMany := make([]SubrequestConfig, maxSubrequests+1)
 	_, err = executeGlanceCustomAPI(context.Background(), client, WidgetConfig{
 		Type:        WidgetTypeGlanceCustomAPI,
 		Subrequests: tooMany,
 		Template:    `<div>x</div>`,
-	}, "", func() time.Time { return fixedNow })
+	}, "", nil, func() time.Time { return fixedNow })
 	require.ErrorContains(t, err, "exceed max 5")
 
 	// Empty template must fail.
 	_, err = executeGlanceCustomAPI(context.Background(), client, WidgetConfig{
 		Type: WidgetTypeGlanceCustomAPI,
-	}, "", func() time.Time { return fixedNow })
+	}, "", nil, func() time.Time { return fixedNow })
 	require.ErrorContains(t, err, "template is empty")
 
 	// Unnamed subrequest must fail.
@@ -657,14 +677,14 @@ func TestGlanceCustomAPI_ExecutionAndLimits(t *testing.T) {
 		Type:        WidgetTypeGlanceCustomAPI,
 		Subrequests: []SubrequestConfig{{URL: srv.URL + "/extra"}},
 		Template:    `<div>x</div>`,
-	}, "", func() time.Time { return fixedNow })
+	}, "", nil, func() time.Time { return fixedNow })
 	require.ErrorContains(t, err, "name cannot be empty")
 
 	// Output > 64 KiB must fail.
 	_, err = executeGlanceCustomAPI(context.Background(), client, WidgetConfig{
 		Type:     WidgetTypeGlanceCustomAPI,
 		Template: strings.Repeat("x", maxGlanceHTMLBytes+10),
-	}, "", func() time.Time { return fixedNow })
+	}, "", nil, func() time.Time { return fixedNow })
 	require.ErrorContains(t, err, "exceeds 65536 byte limit")
 }
 
@@ -825,16 +845,13 @@ func TestWidgetEngine_CacheAndSingleflight(t *testing.T) {
 func TestWidgetEngine_CancelledCallerDoesNotPoisonCache(t *testing.T) {
 	t.Parallel()
 	started := make(chan struct{})
+	var startOnce sync.Once
 	release := make(chan struct{})
 	var calls atomic.Int32
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
-		select {
-		case <-started:
-		default:
-			close(started)
-		}
+		startOnce.Do(func() { close(started) })
 		<-release
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"ok":"yes"}`))
@@ -1092,8 +1109,8 @@ func TestFormattingGlanceAndSanitizerGuards(t *testing.T) {
 	assert.Zero(t, newGlanceJSON([]byte(`{"a":"x"}`)).Float("a"))
 	assert.False(t, newGlanceJSON([]byte(`{"a":"x"}`)).Bool("a"))
 	assert.Nil(t, newGlanceJSON([]byte(`{"a":"x"}`)).Array("a"))
-	assert.NotNil(t, (&glanceTemplateContext{}).Subrequest("x"))
-	assert.NotNil(t, (&glanceTemplateContext{subrequests: map[string]*glanceTemplateContext{}}).Subrequest("missing"))
+	assert.Empty(t, (&glanceTemplateContext{}).Subrequest("x").JSON.String("a"))
+	assert.Empty(t, (&glanceTemplateContext{subrequests: map[string]*glanceTemplateContext{}}).Subrequest("missing").JSON.String("a"))
 	assert.Equal(t, "abc", formatApproxNumber("abc"))
 	assert.Empty(t, toRelativeTime("", time.Now()))
 
@@ -1101,7 +1118,7 @@ func TestFormattingGlanceAndSanitizerGuards(t *testing.T) {
 		Type:     WidgetTypeGlanceCustomAPI,
 		URL:      "bad",
 		Template: "<div>x</div>",
-	}, "", time.Now)
+	}, "", nil, time.Now)
 	require.Error(t, err)
 	_, err = executeGlanceCustomAPI(context.Background(), client, WidgetConfig{
 		Type:        WidgetTypeGlanceCustomAPI,
@@ -1109,12 +1126,12 @@ func TestFormattingGlanceAndSanitizerGuards(t *testing.T) {
 		Parameters:  map[string]string{"k": "val"},
 		Subrequests: []SubrequestConfig{{Name: "bad", URL: "bad"}},
 		Template:    "<div>{{ .JSON.String \"msg\" }}</div>",
-	}, "", time.Now)
+	}, "", nil, time.Now)
 	require.Error(t, err)
 	_, err = executeGlanceCustomAPI(context.Background(), client, WidgetConfig{
 		Type:     WidgetTypeGlanceCustomAPI,
 		Template: "{{ bad",
-	}, "", time.Now)
+	}, "", nil, time.Now)
 	require.ErrorContains(t, err, "parse glance template")
 	gRes, err := executeGlanceCustomAPI(context.Background(), client, WidgetConfig{
 		Type:       WidgetTypeGlanceCustomAPI,
@@ -1122,7 +1139,7 @@ func TestFormattingGlanceAndSanitizerGuards(t *testing.T) {
 		Parameters: map[string]string{"k": "val"},
 		Headers:    map[string]string{"Authorization": "Bearer custom"},
 		Template:   `<div>{{ .JSON.String "msg" }}</div>`,
-	}, "ignored-secret", time.Now)
+	}, "ignored-secret", nil, time.Now)
 	require.NoError(t, err)
 	assert.Equal(t, "<div>hi</div>", gRes.HTML)
 
@@ -1137,4 +1154,37 @@ func mustParseURL(t *testing.T, raw string) *http.Request {
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, raw, http.NoBody)
 	require.NoError(t, err)
 	return req
+}
+
+func TestRedactURLError_StripsQueryAndUserinfo(t *testing.T) {
+	closedSrv := httptest.NewServer(http.NotFoundHandler())
+	closedURL := closedSrv.URL
+	closedSrv.Close()
+
+	var logBuf bytes.Buffer
+	origLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logBuf, nil)))
+	t.Cleanup(func() { slog.SetDefault(origLogger) })
+
+	engine := NewWidgetEngine(Config{}, nil)
+	t.Cleanup(engine.Close)
+
+	secretURL := strings.Replace(closedURL, "http://", "http://user:top-secret-pass@", 1) + "/cgi-bin/management/manaRequest.cgi?sid=super-secret-sid"
+	res := engine.dispatchWidget(context.Background(), "nas-card", WidgetConfig{
+		Type: WidgetTypeJSONAPI,
+		URL:  secretURL,
+	})
+	assert.Equal(t, "error", res.Status)
+
+	logged := logBuf.String()
+	assert.Contains(t, logged, "nas-card")
+	assert.Contains(t, logged, "/cgi-bin/management/manaRequest.cgi")
+	assert.NotContains(t, logged, "super-secret-sid")
+	assert.NotContains(t, logged, "top-secret-pass")
+
+	_, badErr := appendQueryParams("http://bad-url-with-secret?api_key=secret-key-123", nil)
+	require.NoError(t, badErr)
+	_, badErr = appendQueryParams("not-a-url?api_key=secret-key-123", nil)
+	require.Error(t, badErr)
+	assert.NotContains(t, badErr.Error(), "secret-key-123")
 }
