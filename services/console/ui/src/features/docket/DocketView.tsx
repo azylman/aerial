@@ -158,7 +158,7 @@ function TaskCards({
         size="sm"
         role="alert"
         description={
-          <span className="text-danger [overflow-wrap:anywhere]">Unable to reach Docket: {error}</span>
+          <span className="text-[0.78rem] text-danger [overflow-wrap:anywhere]">Unable to reach Docket: {error}</span>
         }
         className="docket-empty docket-error border-[var(--card-border)] p-4 font-[family-name:var(--font-mono)] text-[0.78rem] text-danger [overflow-wrap:anywhere]"
       />
@@ -168,7 +168,9 @@ function TaskCards({
       <EmptyState
         variant="dashed"
         size="sm"
-        description={searching ? 'No matching tasks' : 'No tasks'}
+        description={
+          <span className="text-[0.78rem] text-[var(--text-dim)]">{searching ? 'No matching tasks' : 'No tasks'}</span>
+        }
         className="docket-empty border-[var(--card-border)] p-4 font-[family-name:var(--font-mono)] text-[0.78rem] text-[var(--text-dim)]"
       />
     );

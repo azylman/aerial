@@ -285,7 +285,7 @@ function NoBuilds() {
       variant="dashed"
       layout="horizontal"
       size="md"
-      pulse
+      icon={<span className="pulse-dot healthy" />}
       title={<span className="font-normal text-ok">No builds match your filters</span>}
       action={<div className="text-ink-muted">No active or queued builds</div>}
       className="task-idle-card builds-empty-card col-span-full border-[var(--card-border)] p-6 text-[0.85rem] tracking-[0.5px] text-ink-muted max-md:flex-col max-md:items-start max-md:gap-2"

@@ -169,7 +169,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
           <EmptyState
             variant="dashed"
             size="sm"
-            description="No active or queued builds"
+            description={<span className="text-[0.85rem] text-ink-muted">No active or queued builds</span>}
             className={OVERVIEW_IDLE_CLASS}
           />
         ) : (
@@ -242,7 +242,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                         <EmptyState
                           variant="dashed"
                           size="sm"
-                          description="No chunks registered"
+                          description={<span className="text-[0.8rem] text-ink-muted">No chunks registered</span>}
                           className={OVERVIEW_EMPTY_CLASS}
                         />
                       )}
@@ -332,7 +332,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
           <EmptyState
             variant="dashed"
             size="sm"
-            description="No upcoming schedules"
+            description={<span className="text-[0.85rem] text-ink-muted">No upcoming schedules</span>}
             className={OVERVIEW_IDLE_CLASS}
           />
         ) : (

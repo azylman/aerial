@@ -185,7 +185,7 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
         onOpenChange={(open) => {
           if (build.id && open !== expanded) onToggle(build.id);
         }}
-        className="gap-0"
+        className="gap-[0.9rem]"
       >
         <Collapsible.Trigger
           nativeButton={false}

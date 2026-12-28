@@ -623,7 +623,6 @@ describe('OverviewSchedulesSection', () => {
     act(() => trigger.click());
     expect(within(rows[0] as HTMLElement).getByText('PROMPT DIRECTIVE')).toBeTruthy();
     const promptBody = within(rows[0] as HTMLElement).getByText('Standup');
-    expect(promptBody).toBeTruthy();
     // Clicking inside the expanded prompt panel must not collapse the row.
     act(() => promptBody.click());
     expect(within(rows[0] as HTMLElement).getByText('Standup')).toBeTruthy();

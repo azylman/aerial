@@ -543,7 +543,7 @@ describe('BuildDetailPanel', () => {
     expect(text('.chunk-effort-badge')).toBe('low');
   });
 
-  it('polls while open, keeps an expanded chunk open across polls and stops on close', async () => {
+  it('polls while open, preserves collapsed chunk state across polls and stops on close', async () => {
     seed(payload());
     fetchMock.mockImplementation(() => json(200, detailPayload()));
     const { unmount } = renderDetail('b-run', 'r1');
@@ -554,10 +554,14 @@ describe('BuildDetailPanel', () => {
     const trigger = details.querySelector('.chunk-instructions-toggle') as HTMLElement;
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
     expect(details.hasAttribute('data-open')).toBe(true);
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(details.hasAttribute('data-open')).toBe(false);
     await act(async () => vi.advanceTimersByTime(5000));
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(document.querySelector('.chunk-instructions-details')).toBe(details);
-    expect(details.hasAttribute('data-open')).toBe(true);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(details.hasAttribute('data-open')).toBe(false);
     unmount();
     await act(async () => vi.advanceTimersByTime(20_000));
     expect(fetchMock).toHaveBeenCalledTimes(2);

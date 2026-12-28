@@ -275,7 +275,7 @@ export const Deployments = memo(function Deployments() {
           variant="dashed"
           layout="horizontal"
           size="md"
-          pulse
+          icon={<span className="pulse-dot healthy" />}
           title={<span className="font-normal text-[var(--accent-emerald)]">ALL SERVICES IN SYNC // NO PENDING DEPLOYS</span>}
           action={<div className="text-ink-muted">FLUX RECONCILING</div>}
           className="deploy-idle-card border-[var(--card-border)] px-6 py-5 text-[0.85rem] text-ink-muted"

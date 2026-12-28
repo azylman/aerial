@@ -102,7 +102,7 @@ function TaskIdleCard() {
       variant="dashed"
       layout="horizontal"
       size="md"
-      pulse
+      icon={<span className="pulse-dot healthy" />}
       title={<span className="font-normal text-ok">ALL WORKERS IDLE // NO PENDING TURNS</span>}
       action={<div className="text-ink-muted">DISPATCH POLLING QUEUE (1s)</div>}
       className="task-idle-card border-[var(--card-border)] p-6 text-[0.85rem] tracking-[0.5px] text-ink-muted max-md:flex-col max-md:items-start max-md:gap-2"
