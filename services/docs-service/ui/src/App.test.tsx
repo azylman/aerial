@@ -106,25 +106,30 @@ describe('App', () => {
     await waitFor(() => {
       expect(screen.getByRole('dialog', { name: 'Search documentation' })).toBeTruthy();
     });
-    // Pressing '/' inside search input should not prevent default or re-trigger.
+    // Pressing '/' inside search input should not prevent default.
     const searchInput = screen.getByRole('searchbox', { name: 'Search docs' });
-    fireEvent.keyDown(searchInput, { key: '/' });
-    fireEvent.keyDown(document, { key: 'k', ctrlKey: true, altKey: true });
+    expect(fireEvent.keyDown(searchInput, { key: '/' })).toBe(true);
     fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Search documentation' })).toBeNull();
+    });
 
+    // Ignored shortcuts must not prevent default or open the search dialog.
+    expect(fireEvent.keyDown(document, { key: 'k', ctrlKey: true, altKey: true })).toBe(true);
     const area = document.createElement('textarea');
     document.body.appendChild(area);
-    fireEvent.keyDown(area, { key: '/' });
+    expect(fireEvent.keyDown(area, { key: '/' })).toBe(true);
     area.remove();
     const sel = document.createElement('select');
     document.body.appendChild(sel);
-    fireEvent.keyDown(sel, { key: '/' });
+    expect(fireEvent.keyDown(sel, { key: '/' })).toBe(true);
     sel.remove();
     const editable = document.createElement('div');
     Object.defineProperty(editable, 'isContentEditable', { value: true });
     document.body.appendChild(editable);
-    fireEvent.keyDown(editable, { key: '/' });
+    expect(fireEvent.keyDown(editable, { key: '/' })).toBe(true);
     editable.remove();
+    expect(screen.queryByRole('dialog', { name: 'Search documentation' })).toBeNull();
 
     // Navigating to an anchor route does not reset scroll to top.
     const scrollSpy = vi.spyOn(window, 'scrollTo');
@@ -239,8 +244,11 @@ describe('App', () => {
       expect(primaryDeferred.resolve).toBeDefined();
     });
     first.unmount();
+    document.title = 'SENTINEL_PRIMARY';
     primaryDeferred.resolve?.(new Response('# Late', { status: 200 }));
     await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.title).toBe('SENTINEL_PRIMARY');
 
     // Sidebar fetch rejecting with AbortError is ignored.
     vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
@@ -274,7 +282,10 @@ describe('App', () => {
       expect(fallbackDeferred.resolve).toBeDefined();
     });
     second.unmount();
+    document.title = 'SENTINEL_FALLBACK';
     fallbackDeferred.resolve?.(new Response('# Late 404', { status: 200 }));
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.title).toBe('SENTINEL_FALLBACK');
   });
 });

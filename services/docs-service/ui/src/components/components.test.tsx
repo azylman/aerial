@@ -58,7 +58,7 @@ afterEach(() => {
 });
 
 describe('theme helpers & ThemeToggle', () => {
-  it('reads, paints, updates meta tag, subscribes, and toggles themes', () => {
+  it('reads, paints, updates meta tag, subscribes, and toggles themes', async () => {
     const meta = document.createElement('meta');
     meta.name = 'theme-color';
     meta.content = '#211c30';
@@ -75,22 +75,35 @@ describe('theme helpers & ThemeToggle', () => {
 
     applyTheme('dark');
     expect(readStoredTheme()).toBe('dark');
+    expect(listener).toHaveBeenCalledWith('dark');
 
+    // Storage failures must not prevent applyTheme or ThemeToggle from switching themes.
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('quota exceeded', 'QuotaExceededError');
+    });
     const onThemeChange = vi.fn();
     const { rerender } = render(<ThemeToggle theme="dark" onThemeChange={onThemeChange} />);
     rerender(<ThemeToggle theme="dark" onThemeChange={onThemeChange} />);
     fireEvent.click(screen.getByRole('button', { name: 'Switch to light theme' }));
     expect(onThemeChange).toHaveBeenCalledWith('light');
     expect(document.documentElement.dataset.theme).toBe('light');
-    expect(localStorage.getItem('aerial-theme')).toBe('light');
-    expect(document.cookie).toContain('theme=light');
+    setItemSpy.mockRestore();
 
     rerender(<ThemeToggle theme="light" onThemeChange={onThemeChange} />);
     fireEvent.click(screen.getByRole('button', { name: 'Switch to dark theme' }));
     expect(onThemeChange).toHaveBeenCalledWith('dark');
     expect(readDomTheme()).toBe('dark');
+    expect(localStorage.getItem('aerial-theme')).toBe('dark');
+    expect(document.cookie).toContain('theme=dark');
 
     unsub();
+    listener.mockClear();
+    act(() => {
+      document.documentElement.dataset.theme = 'light';
+    });
+    await Promise.resolve();
+    expect(listener).not.toHaveBeenCalled();
+
     meta.remove();
     // Covers paintTheme when no meta[name="theme-color"] tag exists.
     paintTheme('light');
@@ -99,11 +112,17 @@ describe('theme helpers & ThemeToggle', () => {
 });
 
 describe('MermaidBlock', () => {
-  it('renders SVG lazily, re-renders on theme change, and opens expand dialog', async () => {
+  it('renders SVG lazily, preserves foreignObject HTML labels, strips handlers, re-renders on theme change, and opens expand dialog', async () => {
+    mermaidRenderMock.mockResolvedValueOnce({
+      svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40"><g><foreignObject width="100" height="40"><div><span onerror="alert(1)">Node Label</span><script>alert(1)</script></div></foreignObject></g></svg>',
+    });
     const { rerender } = render(<MermaidBlock code="flowchart LR\nA-->B" theme="dark" />);
 
     await waitFor(() => {
-      expect(screen.getByRole('img', { name: 'Mermaid diagram' })).toBeTruthy();
+      const diagram = screen.getByRole('img', { name: 'Mermaid diagram' });
+      expect(diagram.textContent).toContain('Node Label');
+      expect(diagram.innerHTML).not.toContain('onerror');
+      expect(diagram.innerHTML).not.toContain('<script');
     });
     expect(mermaidInitMock).toHaveBeenCalledWith(
       expect.objectContaining({ securityLevel: 'strict', theme: 'dark' }),
@@ -141,40 +160,72 @@ describe('MermaidBlock', () => {
     await waitFor(() => {
       expect(screen.getByText('Invalid Mermaid syntax')).toBeTruthy();
     });
-
-    // Reject after unmount is ignored cleanly.
-    const deferredReject: { reject?: (reason: unknown) => void } = {};
-    mermaidRenderMock.mockImplementationOnce(
-      () =>
-        new Promise<{ svg: string }>((_resolve, reject) => {
-          deferredReject.reject = reject;
-        }),
-    );
-    const { unmount } = render(<MermaidBlock code="later-fail" theme="dark" />);
-    await waitFor(() => {
-      expect(deferredReject.reject).toBeDefined();
-    });
-    unmount();
-    deferredReject.reject?.(new Error('late'));
-    await Promise.resolve();
   });
 
-  it('ignores stale render result after unmount', async () => {
-    const deferred: { resolve?: (value: { svg: string }) => void } = {};
-    mermaidRenderMock.mockImplementationOnce(
-      () =>
-        new Promise<{ svg: string }>((resolve) => {
-          deferred.resolve = resolve;
-        }),
-    );
+  it('ignores stale render resolution and rejection after code changes while mounted', async () => {
+    const staleResolve: { resolve?: (value: { svg: string }) => void } = {};
+    mermaidRenderMock
+      .mockImplementationOnce(
+        () =>
+          new Promise<{ svg: string }>((resolve) => {
+            staleResolve.resolve = resolve;
+          }),
+      )
+      .mockResolvedValueOnce({
+        svg: '<svg xmlns="http://www.w3.org/2000/svg"><text>NEW_RESOLVE</text></svg>',
+      });
 
-    const { unmount } = render(<MermaidBlock code="flowchart LR\nA-->B" theme="dark" />);
+    const { rerender } = render(<MermaidBlock code="old-1" theme="dark" />);
     await waitFor(() => {
-      expect(deferred.resolve).toBeDefined();
+      expect(staleResolve.resolve).toBeDefined();
     });
-    unmount();
-    deferred.resolve?.({ svg: '<svg></svg>' });
-    await Promise.resolve();
+
+    rerender(<MermaidBlock code="new-1" theme="dark" />);
+    await waitFor(() => {
+      expect(screen.getByRole('img', { name: 'Mermaid diagram' }).textContent).toContain('NEW_RESOLVE');
+    });
+
+    await act(async () => {
+      staleResolve.resolve?.({
+        svg: '<svg xmlns="http://www.w3.org/2000/svg"><text>STALE_OLD</text></svg>',
+      });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(screen.getByRole('img', { name: 'Mermaid diagram' }).textContent).toContain('NEW_RESOLVE');
+    expect(screen.getByRole('img', { name: 'Mermaid diagram' }).textContent).not.toContain('STALE_OLD');
+
+    const staleReject: { reject?: (reason: unknown) => void } = {};
+    mermaidRenderMock
+      .mockImplementationOnce(
+        () =>
+          new Promise<{ svg: string }>((_resolve, reject) => {
+            staleReject.reject = reject;
+          }),
+      )
+      .mockResolvedValueOnce({
+        svg: '<svg xmlns="http://www.w3.org/2000/svg"><text>NEW_AFTER_REJECT</text></svg>',
+      });
+
+    rerender(<MermaidBlock code="old-2" theme="dark" />);
+    await waitFor(() => {
+      expect(staleReject.reject).toBeDefined();
+    });
+
+    rerender(<MermaidBlock code="new-2" theme="dark" />);
+    await waitFor(() => {
+      expect(screen.getByRole('img', { name: 'Mermaid diagram' }).textContent).toContain(
+        'NEW_AFTER_REJECT',
+      );
+    });
+
+    await act(async () => {
+      staleReject.reject?.(new Error('stale failure'));
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('img', { name: 'Mermaid diagram' }).textContent).toContain(
+      'NEW_AFTER_REJECT',
+    );
   });
 });
 
@@ -289,9 +340,11 @@ describe('Sidebar', () => {
     fireEvent.click(searchBtns[searchBtns.length - 1]!);
     expect(onOpenSearch).toHaveBeenCalled();
 
+    onNavigate.mockClear();
     const extLink = screen.getAllByRole('link', { name: 'Status' })[0]!;
     fireEvent.click(extLink);
     expect(extLink.getAttribute('target')).toBe('_blank');
+    expect(onNavigate).not.toHaveBeenCalled();
 
     const brandLink = screen.getAllByRole('link', { name: 'Aerial Docs' })[0]!;
     fireEvent.click(brandLink);
@@ -335,7 +388,7 @@ describe('SearchDialog', () => {
         });
       }
       if (url === './ops.md') {
-        return new Response('# Operations\nShared cluster maintenance guide.', {
+        return new Response('# Operations\nShared architecture maintenance guide.', {
           status: 200,
           headers: { 'content-type': 'text/markdown' },
         });
@@ -375,21 +428,26 @@ describe('SearchDialog', () => {
     });
 
     const input = screen.getByRole('searchbox', { name: 'Search docs' });
-    fireEvent.change(input, { target: { value: 'cluster' } });
-    await waitFor(() => {
-      expect(screen.getAllByRole('option')).toHaveLength(2);
-    });
+    // Title match ("Architecture") must outrank body-only match ("Operations").
     fireEvent.change(input, { target: { value: 'architecture' } });
     await waitFor(() => {
-      expect(screen.getAllByRole('option')).toHaveLength(1);
+      const options = screen.getAllByRole('option');
+      expect(options).toHaveLength(2);
+      expect(options[0]?.textContent).toContain('Architecture');
+      expect(options[1]?.textContent).toContain('Operations');
     });
 
-    fireEvent.mouseEnter(screen.getByRole('button', { name: /Architecture/ }));
+    const options = screen.getAllByRole('option');
+    expect(options[0]?.getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(options[1]?.getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(input, { key: 'ArrowUp' });
+    expect(options[0]?.getAttribute('aria-selected')).toBe('true');
+    fireEvent.mouseEnter(screen.getByRole('button', { name: /Operations/ }));
+    expect(options[1]?.getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(input, { key: 'Enter' });
 
-    expect(onSelect).toHaveBeenCalledWith('#/architecture');
+    expect(onSelect).toHaveBeenCalledWith('#/ops');
     expect(onOpenChange).toHaveBeenCalledWith(false);
 
     // Click selection path.
@@ -409,7 +467,7 @@ describe('SearchDialog', () => {
     fireEvent.keyDown(input, { key: 'ArrowUp' });
     fireEvent.keyDown(input, { key: 'Enter' });
 
-    // Re-opening reuses cached entries.
+    // Re-opening reuses cached entries and refetches only uncached 404 docs.
     const callsAfterFirstIndex = fetchMock.mock.calls.length;
     rerender(
       <SearchDialog open={false} onOpenChange={onOpenChange} docs={docs} onSelect={onSelect} />,
@@ -417,17 +475,27 @@ describe('SearchDialog', () => {
     rerender(
       <SearchDialog open={true} onOpenChange={onOpenChange} docs={docs} onSelect={onSelect} />,
     );
-    expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(callsAfterFirstIndex);
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.slice(callsAfterFirstIndex).map((c) => String(c[0]))).toEqual([
+        './missing.md',
+      ]);
+    });
   });
 
-  it('ignores aborted index completion when dialog closes mid-fetch', async () => {
-    const deferred: { resolve?: (res: Response) => void } = {};
-    vi.spyOn(globalThis, 'fetch').mockImplementation(
-      () =>
-        new Promise<Response>((resolve) => {
-          deferred.resolve = resolve;
-        }),
-    );
+  it('ignores stale index completion when docs list changes mid-fetch', async () => {
+    const staleDeferred: { resolve?: (res: Response) => void } = {};
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      const url = String(input);
+      if (url === './slow.md') {
+        return new Promise<Response>((resolve) => {
+          staleDeferred.resolve = resolve;
+        });
+      }
+      if (url === './README.md') {
+        return Promise.resolve(new Response('# Overview\nHome page.', { status: 200 }));
+      }
+      return Promise.resolve(new Response('# Fresh Doc\nUpdated content.', { status: 200 }));
+    });
 
     const { rerender } = render(
       <SearchDialog
@@ -439,21 +507,28 @@ describe('SearchDialog', () => {
     );
     expect(screen.getByText('Indexing documentation...')).toBeTruthy();
     await waitFor(() => {
-      expect(deferred.resolve).toBeDefined();
+      expect(staleDeferred.resolve).toBeDefined();
     });
 
     rerender(
       <SearchDialog
-        open={false}
+        open={true}
         onOpenChange={vi.fn()}
-        docs={[{ title: 'Slow', filePath: 'slow.md', section: null }]}
+        docs={[{ title: 'Fresh Doc', filePath: 'fresh.md', section: null }]}
         onSelect={vi.fn()}
       />,
     );
+    await waitFor(() => {
+      expect(screen.getByRole('option', { name: /Fresh Doc/ })).toBeTruthy();
+    });
+
     await act(async () => {
-      deferred.resolve?.(new Response('# Slow', { status: 200 }));
+      staleDeferred.resolve?.(new Response('# Slow', { status: 200 }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
+    expect(screen.getByRole('option', { name: /Fresh Doc/ })).toBeTruthy();
+    expect(screen.queryByRole('option', { name: /Slow/ })).toBeNull();
   });
 });
 

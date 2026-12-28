@@ -30,8 +30,9 @@ const EXPAND_ICON = (
 
 function sanitizeSvg(svg: string): string {
   return DOMPurify.sanitize(svg, {
-    USE_PROFILES: { svg: true, svgFilters: true },
-    ADD_TAGS: ['foreignObject'],
+    USE_PROFILES: { svg: true, svgFilters: true, html: true },
+    ADD_TAGS: ['foreignObject', 'foreignobject'],
+    HTML_INTEGRATION_POINTS: { foreignobject: true },
     FORBID_TAGS: ['script', 'iframe', 'object', 'embed'],
   });
 }

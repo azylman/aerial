@@ -98,8 +98,11 @@ const PURIFY_CONFIG = {
   FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'form'],
   FORBID_ATTR: ['style'],
   ADD_TAGS: ['aside'],
-  ADD_ATTR: ['data-callout', 'target', 'rel', 'aria-label', 'aria-hidden'],
+  ADD_ATTR: ['data-callout', 'data-heading-id', 'target', 'rel', 'aria-label', 'aria-hidden'],
 };
+
+// Matches vendored Docsify 4.13.1 slugify character stripping (preserves `_` and Unicode/emoji).
+const DOCSIFY_SLUG_STRIP_RE = /[\u2000-\u206F\u2E00-\u2E7F\\'!"#$%&()*+,./:;<=>?@[\]^`{|}~]/g;
 
 function escapeHtml(text: string): string {
   return text
@@ -121,15 +124,16 @@ function stripTagsToText(html: string): string {
 }
 
 /**
- * Generates a Docsify-compatible anchor slug from heading text.
+ * Generates a Docsify 4.13.1-compatible anchor slug from heading text.
  */
 export function slugifyHeading(text: string): string {
   const cleaned = stripTagsToText(text)
+    .trim()
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s-]/gu, '')
-    .replace(/\s+/g, '-')
+    .replace(DOCSIFY_SLUG_STRIP_RE, '')
+    .replace(/\s/g, '-')
     .replace(/-+/g, '-')
-    .replace(/^-+|-+$/g, '');
+    .replace(/^(\d)/, '_$1');
   return cleaned || 'section';
 }
 
@@ -153,6 +157,34 @@ export function highlightCode(code: string, lang: string): string {
 
 export function sanitizeHtml(html: string): string {
   return DOMPurify.sanitize(html, PURIFY_CONFIG);
+}
+
+function resolveRelativeAssetPath(currentFilePath: string, rawPath: string): string | null {
+  const trimmed = rawPath.trim();
+  if (!trimmed || UNSAFE_URL_RE.test(trimmed)) {
+    return null;
+  }
+  if (EXTERNAL_URL_RE.test(trimmed) || trimmed.startsWith('/')) {
+    return trimmed;
+  }
+
+  const normalizedDoc = currentFilePath.replace(/^\.?\//, '').replace(/^\/+/, '');
+  const baseSegments = normalizedDoc.split('/').slice(0, -1);
+  const combined = [...baseSegments];
+  for (const segment of trimmed.split('/')) {
+    if (!segment || segment === '.') {
+      continue;
+    }
+    if (segment === '..') {
+      if (combined.length === 0) {
+        return null;
+      }
+      combined.pop();
+      continue;
+    }
+    combined.push(segment);
+  }
+  return combined.length > 0 ? `./${combined.join('/')}` : null;
 }
 
 function rewriteLinkHref(rawHref: string, currentFilePath: string): {
@@ -186,10 +218,11 @@ function rewriteLinkHref(rawHref: string, currentFilePath: string): {
   const anchorFromQuery =
     queryIdx !== -1 ? new URLSearchParams(trimmed.slice(queryIdx + 1).split('#')[0] ?? '').get('id') : null;
 
-  // Preserve non-markdown relative asset links (images, PDFs, etc.).
+  // Preserve non-markdown relative asset links resolved against the current file's directory.
   const isAsset = /\.(?:png|jpe?g|gif|svg|webp|pdf|json|yaml|yml|css|js|txt)$/i.test(pathPart);
   if (isAsset) {
-    return { href: trimmed.startsWith('/') ? trimmed : `./${pathPart.replace(/^\.\//, '')}`, external: false };
+    const assetHref = resolveRelativeAssetPath(currentFilePath, pathPart);
+    return assetHref ? { href: assetHref, external: false } : null;
   }
 
   const resolved = resolveRelativeDocPath(currentFilePath, pathPart);
@@ -199,15 +232,8 @@ function rewriteLinkHref(rawHref: string, currentFilePath: string): {
   return { href: toDocHash(resolved, anchorFromQuery ?? anchorFromHash), external: false };
 }
 
-function rewriteImageSrc(rawSrc: string): string | null {
-  const trimmed = rawSrc.trim();
-  if (!trimmed || UNSAFE_URL_RE.test(trimmed)) {
-    return null;
-  }
-  if (EXTERNAL_URL_RE.test(trimmed) || trimmed.startsWith('./') || trimmed.startsWith('/')) {
-    return trimmed;
-  }
-  return `./${trimmed}`;
+function rewriteImageSrc(rawSrc: string, currentFilePath: string): string | null {
+  return resolveRelativeAssetPath(currentFilePath, rawSrc);
 }
 
 function parseCalloutFromBlockquote(token: Tokens.Blockquote): {
@@ -237,9 +263,25 @@ function parseCalloutFromBlockquote(token: Tokens.Blockquote): {
   return { type, bodyTokens: restTokens };
 }
 
+function restoreHeadingIds(cleanHtml: string, allowedIds: ReadonlySet<string>): string {
+  if (!cleanHtml.includes('data-heading-id=')) {
+    return cleanHtml;
+  }
+  const doc = new DOMParser().parseFromString(cleanHtml, 'text/html');
+  for (const heading of doc.querySelectorAll('h1,h2,h3,h4,h5,h6')) {
+    const id = heading.getAttribute('data-heading-id');
+    heading.removeAttribute('data-heading-id');
+    if (id && allowedIds.has(id)) {
+      heading.setAttribute('id', id);
+    }
+  }
+  return doc.body.innerHTML;
+}
+
 function createDocMarked(
   currentFilePath: string,
   headings: DocHeading[],
+  headingIds: Set<string>,
   slugCounts: Map<string, number>,
 ): Marked {
   const instance = new Marked({ gfm: true, breaks: false });
@@ -251,8 +293,9 @@ function createDocMarked(
         const plainText = stripTagsToText(innerHtml);
         const id = uniqueSlug(slugifyHeading(plainText), slugCounts);
         headings.push({ id, text: plainText, level: token.depth });
+        headingIds.add(id);
         const anchorHref = toDocHash(currentFilePath, id);
-        return `<h${token.depth} id="${escapeAttr(id)}">${innerHtml}<a class="docs-heading-anchor" href="${escapeAttr(anchorHref)}" aria-label="Link to section ${escapeAttr(plainText)}">#</a></h${token.depth}>\n`;
+        return `<h${token.depth} data-heading-id="${escapeAttr(id)}">${innerHtml}<a class="docs-heading-anchor" href="${escapeAttr(anchorHref)}" aria-label="Link to section ${escapeAttr(plainText)}">#</a></h${token.depth}>\n`;
       },
 
       table(token: Tokens.Table): string {
@@ -292,7 +335,7 @@ function createDocMarked(
       },
 
       image(token: Tokens.Image): string {
-        const safeSrc = rewriteImageSrc(token.href);
+        const safeSrc = rewriteImageSrc(token.href, currentFilePath);
         if (!safeSrc) {
           return escapeHtml(token.text);
         }
@@ -322,8 +365,9 @@ function createDocMarked(
  */
 export function parseMarkdownDocument(source: string, currentFilePath: string): ParsedDocument {
   const headings: DocHeading[] = [];
+  const headingIds = new Set<string>();
   const slugCounts = new Map<string, number>();
-  const markedInstance = createDocMarked(currentFilePath, headings, slugCounts);
+  const markedInstance = createDocMarked(currentFilePath, headings, headingIds, slugCounts);
   const tokens = markedInstance.lexer(source.replace(/\r\n/g, '\n'));
 
   const blocks: DocBlock[] = [];
@@ -337,7 +381,7 @@ export function parseMarkdownDocument(source: string, currentFilePath: string): 
     }
     const tokenList = Object.assign(htmlBuffer, { links: tokens.links });
     const rawHtml = markedInstance.parser(tokenList);
-    const cleanHtml = sanitizeHtml(rawHtml);
+    const cleanHtml = restoreHeadingIds(sanitizeHtml(rawHtml), headingIds);
     if (cleanHtml.trim().length > 0) {
       blocks.push({ kind: 'html', id: `html-${blockIndex++}`, html: cleanHtml });
     }

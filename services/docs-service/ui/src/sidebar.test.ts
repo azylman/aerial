@@ -173,11 +173,6 @@ describe('fetch helpers', () => {
     expect(await fetchMarkdownFile('README.md')).toEqual({ status: 'ok', content: '# Hello' });
     expect(fetchMock).toHaveBeenCalledWith('./README.md', undefined);
 
-    fetchMock.mockResolvedValueOnce(
-      new Response('# Query', { status: 200, headers: { 'content-type': 'text/markdown' } }),
-    );
-    expect(await fetchMarkdownFile('query.md')).toEqual({ status: 'ok', content: '# Query' });
-
     fetchMock.mockResolvedValueOnce(new Response('Not found', { status: 404 }));
     expect(await fetchMarkdownFile('missing.md')).toEqual({ status: 'not_found' });
 

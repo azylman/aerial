@@ -9,11 +9,15 @@ import {
 } from './markdown';
 
 describe('markdown helpers', () => {
-  it('slugifies headings consistently', () => {
+  it('slugifies headings consistently with Docsify 4.13.1', () => {
     expect(slugifyHeading('System Architecture Topology')).toBe('system-architecture-topology');
     expect(slugifyHeading('  Hello, World! (v2)  ')).toBe('hello-world-v2');
     expect(slugifyHeading('<b>Hello</b> <script>alert(1)</script> &amp; World')).toBe('hello-world');
     expect(slugifyHeading('<scr<script>ipt>alert(1)</script>Safe')).not.toContain('script');
+    expect(slugifyHeading('1. Setup')).toBe('_1-setup');
+    expect(slugifyHeading('GITHUB_PAT')).toBe('github_pat');
+    expect(slugifyHeading('🛸 Aerial Docs')).toBe('🛸-aerial-docs');
+    expect(slugifyHeading('Build & Deploy')).toBe('build-deploy');
     expect(slugifyHeading('!!!')).toBe('section');
   });
 
@@ -87,11 +91,11 @@ describe('markdown helpers', () => {
     expect(joinedHtml).toContain('href="#/guide/runbooks/deploy?id=step-1"');
     expect(joinedHtml).toContain('href="#/guide/index?id=topology"');
     expect(joinedHtml).toContain('href="#/gitops"');
-    expect(joinedHtml).toContain('href="./files/spec.yaml"');
+    expect(joinedHtml).toContain('href="./guide/files/spec.yaml"');
     expect(joinedHtml).toContain('target="_blank"');
     expect(joinedHtml).toContain('rel="noopener noreferrer"');
     expect(joinedHtml).not.toContain('javascript:');
-    expect(joinedHtml).toContain('src="./img/map.png"');
+    expect(joinedHtml).toContain('src="./guide/img/map.png"');
     expect(joinedHtml).toContain('src="https://example.com/a.png"');
     expect(joinedHtml).toContain('id="topology-1"');
 
@@ -136,7 +140,33 @@ describe('markdown helpers', () => {
     expect(html).toContain('href="#/guide?id=intro"');
     expect(html).toContain('href="#/top"');
     expect(html).toContain('Empty');
+    expect(html).not.toContain('<img alt="Empty"');
+    expect(html).not.toContain('alt="Empty"');
     expect(html).toContain('BadRel');
+    expect(html).not.toContain('outside');
+
+    // Relative asset traversal above root is rejected, and parent-dir resolution works.
+    const nested = parseMarkdownDocument(
+      '![Shared](../shared/logo.svg) ![Escape](../../../bad.png) [Spec](../spec.yaml) [BadAsset](../../../escape.yaml)\n\n## Build & Deploy\n\n## Links\n\n## Title\n\n<h2 id="location">Raw</h2>',
+      'guide/sub/doc.md',
+    );
+    const nestedHtml = nested.blocks
+      .filter((b) => b.kind === 'html')
+      .map((b) => b.html)
+      .join('\n');
+    expect(nestedHtml).toContain('src="./guide/shared/logo.svg"');
+    expect(nestedHtml).toContain('href="./guide/spec.yaml"');
+    expect(nestedHtml).toContain('BadAsset');
+    expect(nestedHtml).not.toContain('escape.yaml');
+    expect(nestedHtml).not.toContain('bad.png');
+    expect(nested.headings.map((h) => ({ text: h.text, id: h.id }))).toEqual([
+      { text: 'Build & Deploy', id: 'build-deploy' },
+      { text: 'Links', id: 'links' },
+      { text: 'Title', id: 'title' },
+    ]);
+    expect(nestedHtml).toContain('id="links"');
+    expect(nestedHtml).toContain('id="title"');
+    expect(nestedHtml).not.toContain('id="location"');
 
     const code = parsed.blocks.find((b) => b.kind === 'code');
     expect(code?.lang).toBe('');

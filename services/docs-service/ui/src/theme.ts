@@ -26,7 +26,11 @@ export function paintTheme(theme: ThemeMode): void {
     meta.content = THEME_COLOR[theme];
   }
 
-  window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+  try {
+    window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch {
+    // Storage access can fail in private or quota-exceeded contexts.
+  }
 }
 
 export function applyTheme(theme: ThemeMode): void {
