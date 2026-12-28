@@ -374,7 +374,6 @@ spec:
                   - synapse
                   - docs
                   - kernel-browser
-                  - homepage
                   - console
                   - perses
                   - vision
@@ -442,7 +441,7 @@ spec:
 # collector-only. The HTTP port (10428) serves both OTLP HTTP ingest and the
 # query API, so it is limited to the collector plus read-only consumers:
 # Perses, victoriatraces-mcp, the lan-gateway data plane (vtraces.lan), the
-# vmsingle scraper, and the gatus/homepage/console health probes.
+# vmsingle scraper, and the gatus/console health probes.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -468,7 +467,6 @@ spec:
                   - victoriatraces-mcp
                   - vmsingle
                   - gatus
-                  - homepage
                   - console
         - podSelector:
             matchLabels:
@@ -1143,6 +1141,5 @@ spec:
                   - eri-restate
                   - vmsingle
                   - gatus
-                  - homepage
                   - console
                   - coverage-ingest

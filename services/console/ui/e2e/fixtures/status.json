@@ -113,12 +113,6 @@
       "last_check_time": "2026-11-08T11:59:55.000Z"
     },
     {
-      "name": "aerial-homepage",
-      "status": "healthy",
-      "uptime_seconds": 29227,
-      "last_check_time": "2026-11-08T11:59:55.000Z"
-    },
-    {
       "name": "aerial-postgres",
       "status": "healthy",
       "uptime_seconds": 32888,

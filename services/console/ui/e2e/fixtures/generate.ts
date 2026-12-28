@@ -49,7 +49,7 @@ const hex = (n: number): string => Array.from({ length: n }, () => int(0, 15).to
 // ---- /api/status ----
 
 const SERVICE_NAMES = [
-  'eri', 'haro', 'coven', 'vanadis', 'synapse', 'console', 'docs', 'homepage', 'postgres',
+  'eri', 'haro', 'coven', 'vanadis', 'synapse', 'console', 'docs', 'postgres',
   'senses', 'pjev', 'vision', 'prospera', 'discord-mcp', 'docket-mcp', 'github-mcp',
   'kubernetes-mcp', 'kernel-mcp',
 ] as const;

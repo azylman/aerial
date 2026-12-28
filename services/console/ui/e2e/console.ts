@@ -65,8 +65,8 @@ export interface ConsoleRow {
 
 // ---- Fixture-derived literals ----
 
-/** 15 of 18 services healthy (status.json) -> 83% -> stable. */
-const PERMET_STABLE = '15 / 18 Healthy';
+/** 14 of 17 services healthy (status.json) -> 82% -> stable. */
+const PERMET_STABLE = '14 / 17 Healthy';
 /** Static header value: status is not polled on schedules/memory/builds deep links. */
 const PERMET_STATIC = 'Ready';
 
@@ -82,8 +82,8 @@ const SHELL_COUNTS: readonly CountExpectation[] = [
   { selector: '.tab-badge', count: 4 },
 ];
 
-/** status.json services: 15 healthy, aerial-vision and aerial-prospera degraded, aerial-kernel-mcp down. */
-const SERVICES_HEALTHY = '15 / 18';
+/** status.json services: 14 healthy, aerial-vision and aerial-prospera degraded, aerial-kernel-mcp down. */
+const SERVICES_HEALTHY = '14 / 17';
 /** dep-console-1 (building) is the only full card; its steps are CI, BUILD, PULL, SWAP. */
 const PIPELINE_STEPS = ['CI', 'BUILD', 'PULL', 'SWAP'];
 
@@ -125,7 +125,7 @@ const DEPLOY_TIMERS_TICKED: CountExpectation = { selector: '#telemetry-view .dep
 
 const TELEMETRY_COUNTS: readonly CountExpectation[] = [
   DEPLOY_TIMERS_TICKED,
-  { selector: '#telemetry-view .service-card', count: 18 },
+  { selector: '#telemetry-view .service-card', count: 17 },
   // Healthy services show only the green dot; the text badge is reserved for degraded/down.
   { selector: '#telemetry-view .badge.healthy', count: 0 },
   { selector: '#telemetry-view .badge.degraded', count: 2 },
@@ -162,7 +162,7 @@ const TASK_COUNTS: readonly CountExpectation[] = [
   { selector: '#tasks-view .task-trigger-badge[data-trigger="cron"]', count: 1 },
   { selector: '#tasks-view .task-trigger-badge[data-trigger="discord"]', count: 2 },
 ];
-const TASK_TEXTS = ['Live Dispatch Stream', '3 / 4 WORKERS', '3 PROCESSING TURNS', '2 TURNS', '15 / 18 Healthy', '1 RETRYING'];
+const TASK_TEXTS = ['Live Dispatch Stream', '3 / 4 WORKERS', '3 PROCESSING TURNS', '2 TURNS', '14 / 17 Healthy', '1 RETRYING'];
 
 /** aerial-vision: degraded, 43871s uptime -> 12h 11m. */
 const DRAWER_TEXTS = [

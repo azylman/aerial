@@ -2741,7 +2741,7 @@ spec:
 ---
 # kernel-browser loads arbitrary web pages and runs Neko with noauth for
 # zero-secret out-of-the-box live view. Ingress is fenced: kernel-mcp drives
-# CDP (9222); lan-gateway, gatus, homepage, console, and edge-gateway (only reachable
+# CDP (9222); lan-gateway, gatus, console, and edge-gateway (only reachable
 # when an operator attaches an authenticated HTTPRoute, e.g. Cloudflare Access)
 # reach 8080/TCP; WebRTC media on 59000/UDP and 59000/TCP is restricted to
 # RFC1918 private LAN CIDRs. Egress is restricted to the public internet only.
@@ -2775,7 +2775,6 @@ spec:
                 operator: In
                 values:
                   - gatus
-                  - homepage
                   - console
       ports:
         - port: 8080
