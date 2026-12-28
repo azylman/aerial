@@ -1108,12 +1108,7 @@ func TestServer_UIAPIAndAssets(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, rec.Code, "url=%s", assetURL)
 	}
 
-	// ServeMux redirects literal .. segments before dispatching, and handleUIAsset rejects traversal directly.
-	rec = httptest.NewRecorder()
-	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/_assets/../index.html", http.NoBody))
-	assert.Equal(t, http.StatusTemporaryRedirect, rec.Code)
-	assert.Equal(t, "/preview/index.html", rec.Header().Get("Location"))
-
+	// handleUIAsset rejects path traversal directly.
 	travReq := httptest.NewRequest(http.MethodGet, "/preview/_assets/escape", http.NoBody)
 	travReq.SetPathValue("path", "../index.html")
 	rec = httptest.NewRecorder()

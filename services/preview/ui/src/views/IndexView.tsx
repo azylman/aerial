@@ -58,15 +58,34 @@ function useMinuteNow(): number {
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
-    if (!isVisible) return;
-    const msUntilNextMinute = 60_000 - (Date.now() % 60_000);
-    const timer = window.setTimeout(() => {
-      setNowMs(Date.now());
-    }, msUntilNextMinute);
-    return () => {
-      window.clearTimeout(timer);
+    const onVisibilityChange = () => {
+      if (!document.hidden) {
+        setNowMs(Date.now());
+      }
     };
-  }, [isVisible, nowMs]);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isVisible) return;
+    let timer: number | undefined;
+    const scheduleNext = () => {
+      const msUntilNextMinute = 60_000 - (Date.now() % 60_000);
+      timer = window.setTimeout(() => {
+        setNowMs(Date.now());
+        scheduleNext();
+      }, msUntilNextMinute);
+    };
+    scheduleNext();
+    return () => {
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+      }
+    };
+  }, [isVisible]);
 
   return nowMs;
 }

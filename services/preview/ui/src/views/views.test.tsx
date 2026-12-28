@@ -104,15 +104,23 @@ describe('IndexView', () => {
     });
     expect(screen.getByText('6m ago')).toBeTruthy();
 
-    // Visibility hidden pauses the minute timer.
+    // Visibility hidden pauses the minute timer; advancing past minute boundaries does not update badges.
     Object.defineProperty(document, 'hidden', { configurable: true, value: true });
     act(() => {
       document.dispatchEvent(new Event('visibilitychange'));
     });
+    act(() => {
+      vi.advanceTimersByTime(125_000);
+    });
+    expect(screen.getByText('6m ago')).toBeTruthy();
+
+    // Restoring visibility refreshes badges immediately without waiting for the next minute boundary.
     Object.defineProperty(document, 'hidden', { configurable: true, value: false });
     act(() => {
       document.dispatchEvent(new Event('visibilitychange'));
     });
+    expect(screen.getByText('8m ago')).toBeTruthy();
+    expect(screen.getByText('1h 56m left')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Switch to light theme' }));
     expect(onToggleTheme).toHaveBeenCalledTimes(1);
