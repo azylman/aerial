@@ -11,7 +11,6 @@
 package store
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -125,25 +124,15 @@ func NormalizeScheduleEffort(effort string) string {
 	}
 }
 
-func normalizeWatchStateArg(raw json.RawMessage) (sql.NullString, error) {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+func normalizeWatchStateArg(state map[string]any) (sql.NullString, error) {
+	if state == nil {
 		return sql.NullString{}, nil
 	}
-	if !json.Valid(trimmed) {
-		return sql.NullString{}, oops.In(errDomain).Errorf("watch_state must be valid JSON")
+	encoded, err := json.Marshal(state)
+	if err != nil {
+		return sql.NullString{}, oops.In(errDomain).Wrapf(err, "watch_state must be valid JSON")
 	}
-	return sql.NullString{String: string(trimmed), Valid: true}, nil
-}
-
-func cloneWatchState(raw []byte) json.RawMessage {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return nil
-	}
-	out := make(json.RawMessage, len(trimmed))
-	copy(out, trimmed)
-	return out
+	return sql.NullString{String: string(encoded), Valid: true}, nil
 }
 
 func defaultMaxConsecutiveFailures(n int) int {
@@ -277,7 +266,11 @@ func scanCronSchedule(r rowScanner) (model.CronSchedule, error) {
 		t := lastCompletedAt.Time
 		c.LastCompletedAt = &t
 	}
-	c.WatchState = cloneWatchState(rawWatchState)
+	watchState, err := model.DecodeWatchState(rawWatchState)
+	if err != nil {
+		return c, err
+	}
+	c.WatchState = watchState
 	return c, nil
 }
 
@@ -513,7 +506,7 @@ func AdvanceCronLastCompletedAt(ctx context.Context, database *sql.DB, id string
 }
 
 // UpdateCronWatchState updates the JSONB watch_state column for a cron schedule.
-func UpdateCronWatchState(ctx context.Context, database *sql.DB, id string, watchState json.RawMessage) error {
+func UpdateCronWatchState(ctx context.Context, database *sql.DB, id string, watchState map[string]any) error {
 	watchStateArg, err := normalizeWatchStateArg(watchState)
 	if err != nil {
 		return err
