@@ -1,5 +1,5 @@
 import { type ChangeEvent, useEffect, useRef, useState } from 'react';
-import { cn, useCopyToClipboard } from '@aerial/ui';
+import { Banner, type BannerTone, cn, CopyButton, EmptyState } from '@aerial/ui';
 import {
   type ChapterCallout,
   type CodeSnippet,
@@ -39,91 +39,36 @@ function isPreActionCallout(callout: ChapterCallout): boolean {
   return callout.type === 'warning' || callout.type === 'important';
 }
 
+const CALLOUT_TONE_MAP: Record<ChapterCallout['type'], BannerTone> = {
+  note: 'info',
+  tip: 'ok',
+  warning: 'warn',
+  important: 'info',
+};
+
 const CALLOUT_VARIANT_CLASSES: Record<ChapterCallout['type'], string> = {
   note: 'border-l-info bg-[rgb(var(--ae-info-rgb)/0.08)]',
   tip: 'border-l-ok bg-[rgb(var(--ae-ok-rgb)/0.08)]',
   warning: 'border-l-warn bg-[rgb(var(--ae-warn-rgb)/0.08)]',
-  important: 'border-l-accent bg-[rgb(var(--ae-accent-rgb)/0.08)]',
+  important: 'border-l-accent bg-[rgb(var(--ae-accent-rgb)/0.08)] [&_svg]:text-accent',
 };
-
-const CALLOUT_ICON_CLASSES: Record<ChapterCallout['type'], string> = {
-  note: 'text-info',
-  tip: 'text-ok',
-  warning: 'text-warn',
-  important: 'text-accent',
-};
-
-function CalloutIcon({ type }: { readonly type: ChapterCallout['type'] }) {
-  const iconClass = cn('size-4 shrink-0', CALLOUT_ICON_CLASSES[type]);
-  if (type === 'tip') {
-    return (
-      <svg className={iconClass} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <path
-          d="M8 1.75a4.25 4.25 0 0 0-2.25 7.85V11a1 1 0 0 0 1 1h2.5a1 1 0 0 0 1-1V9.6A4.25 4.25 0 0 0 8 1.75ZM6.5 13.75h3"
-          stroke="currentColor"
-          strokeWidth="1.4"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    );
-  }
-  if (type === 'warning') {
-    return (
-      <svg className={iconClass} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <path
-          d="M8 2.25 14 13.25H2L8 2.25ZM8 6.5v3.25M8 11.5h.01"
-          stroke="currentColor"
-          strokeWidth="1.4"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    );
-  }
-  if (type === 'important') {
-    return (
-      <svg className={iconClass} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.4" />
-        <path
-          d="M8 5v3.5M8 11h.01"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-        />
-      </svg>
-    );
-  }
-  return (
-    <svg className={iconClass} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.4" />
-      <path
-        d="M8 7.25v3.5M8 5h.01"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
 
 function renderCallout(sectionId: string, callout: ChapterCallout) {
   return (
-    <div
+    <Banner
+      tone={CALLOUT_TONE_MAP[callout.type]}
+      role="note"
+      title={callout.title}
       className={cn(
         'my-6 rounded-lg border-[0.5px] border-l-4 border-[var(--ae-glass-hairline)] px-5 py-4 shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md',
         CALLOUT_VARIANT_CLASSES[callout.type]
       )}
       data-testid={`callout-${sectionId}`}
     >
-      <div className="mb-[0.35rem] flex items-center gap-[0.45rem] text-sm font-bold text-ink">
-        <CalloutIcon type={callout.type} />
-        <span>{callout.title}</span>
-      </div>
       <div className="text-sm leading-[1.55] text-ink-muted">
         <RichInlineText text={callout.text} />
       </div>
-    </div>
+    </Banner>
   );
 }
 
@@ -140,7 +85,6 @@ export function HandbookView({
 }: HandbookViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeSectionId, setActiveSectionId] = useState<string | null>(null);
-  const { copy, isCopied: isSnippetCopied, isFailed: isSnippetFailed } = useCopyToClipboard<string>(2500);
   const prevRouteKeyRef = useRef<string>(`${categoryId ?? ''}/${pageId ?? ''}`);
 
   useEffect(() => {
@@ -150,10 +94,6 @@ export function HandbookView({
       setSearchQuery('');
     }
   }, [categoryId, pageId]);
-
-  const handleCopy = async (key: string, code: string) => {
-    await copy(code, key);
-  };
 
   const handleSearchChange = (event: ChangeEvent<HTMLInputElement>) => {
     setSearchQuery(event.target.value);
@@ -270,6 +210,8 @@ export function HandbookView({
           {searchQuery && (
             <div
               className="mb-3 text-xs font-semibold text-accent"
+              role="status"
+              aria-live="polite"
               data-testid="search-results-count"
             >
               {filteredFlatPages.length === 1
@@ -279,13 +221,14 @@ export function HandbookView({
           )}
 
           {filteredCategories.length === 0 ? (
-            <div
-              className="px-2 py-6 text-center text-sm text-ink-muted"
-              role="status"
+            <EmptyState
+              variant="inline"
+              size="sm"
+              live
+              description={`No topics match "${searchQuery}".`}
+              className="justify-center px-2 py-6 text-center"
               data-testid="empty-search-state"
-            >
-              No topics match &quot;{searchQuery}&quot;.
-            </div>
+            />
           ) : (
             <div className="flex flex-col gap-4" data-testid="handbook-nav-list">
               {filteredCategories.map((cat) => (
@@ -474,8 +417,6 @@ export function HandbookView({
                     <div className="my-5">
                       {sec.codeSnippets.map((snippet, idx) => {
                         const snippetKey = `${sec.id}-${idx}`;
-                        const isCopied = isSnippetCopied(snippetKey);
-                        const isFailed = isSnippetFailed(snippetKey);
 
                         return (
                           <div
@@ -485,31 +426,18 @@ export function HandbookView({
                           >
                             <div className="flex items-center justify-between border-b border-border bg-[rgb(var(--ae-surface-elevated-rgb)/0.5)] px-[0.85rem] py-[0.4rem] font-mono text-xs text-ink-muted">
                               <span>{snippet.caption || snippet.language || 'bash'}</span>
-                              <button
-                                type="button"
-                                className={cn(
-                                  'inline-flex cursor-pointer items-center gap-2 rounded-md border px-[0.85rem] py-2 text-[0.8125rem] font-semibold transition-[background-color,border-color,color] duration-150 ease-out',
-                                  isCopied
-                                    ? 'copied border-ok bg-ok text-canvas'
-                                    : isFailed
-                                      ? 'failed border-danger bg-surface-elevated text-danger'
-                                      : 'border-border bg-surface-elevated text-ink hover:border-accent hover:text-accent'
-                                )}
-                                onClick={() => handleCopy(snippetKey, snippet.code)}
+                              <CopyButton
+                                key={`${displayCategory.id}-${displayPage.id}-${snippetKey}`}
+                                value={snippet.code}
+                                variant="secondary"
+                                size="sm"
+                                label="Copy Code"
+                                copiedLabel="Copied to Clipboard!"
+                                failedLabel="Copy failed, select manually"
                                 aria-label={`Copy code for ${sec.title}`}
                                 data-testid={`copy-btn-${snippetKey}`}
-                              >
-                                <span aria-hidden="true">
-                                  {isCopied ? '✓' : isFailed ? '⚠️' : '📋'}
-                                </span>
-                                <span>
-                                  {isCopied
-                                    ? 'Copied to Clipboard!'
-                                    : isFailed
-                                      ? 'Copy failed, select manually'
-                                      : 'Copy Code'}
-                                </span>
-                              </button>
+                                className="h-auto rounded-md border-border bg-surface-elevated px-[0.85rem] py-2 text-[0.8125rem] font-semibold text-ink hover:border-accent hover:text-accent data-[copied=true]:border-ok data-[copied=true]:bg-ok data-[copied=true]:text-canvas data-[copied=true]:hover:text-canvas data-[failed=true]:border-danger data-[failed=true]:text-danger"
+                              />
                             </div>
                             <pre className="overflow-x-auto p-5 font-mono text-sm leading-[1.6] text-ink">
                               <HighlightedCode code={snippet.code} language={snippet.language} />
@@ -521,32 +449,21 @@ export function HandbookView({
                   )}
 
                   {sec.checkpoint && (
-                    <div
+                    <Banner
+                      tone="ok"
+                      role="note"
+                      title={
+                        <span className="text-[0.8125rem] font-bold uppercase tracking-[0.05em] text-ok">
+                          Expected Result
+                        </span>
+                      }
                       className="my-5 mb-6 rounded-lg border-[0.5px] border-l-4 border-[rgb(var(--ae-ok-rgb)/0.35)] border-l-ok bg-[rgb(var(--ae-ok-rgb)/0.08)] px-[1.15rem] py-[0.9rem] shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md"
                       data-testid={`checkpoint-${sec.id}`}
                     >
-                      <div className="mb-[0.35rem] flex items-center gap-[0.45rem] text-[0.8125rem] font-bold uppercase tracking-[0.05em] text-ok">
-                        <svg
-                          className="size-4 shrink-0"
-                          viewBox="0 0 16 16"
-                          fill="none"
-                          aria-hidden="true"
-                        >
-                          <circle cx="8" cy="8" r="6.5" stroke="currentColor" strokeWidth="1.4" />
-                          <path
-                            d="M5.25 8.25 7.1 10.1 10.9 6.1"
-                            stroke="currentColor"
-                            strokeWidth="1.5"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          />
-                        </svg>
-                        <span>Expected Result</span>
-                      </div>
                       <div className="text-sm leading-[1.55] text-ink">
                         <RichInlineText text={sec.checkpoint} />
                       </div>
-                    </div>
+                    </Banner>
                   )}
 
                   {sec.callout &&

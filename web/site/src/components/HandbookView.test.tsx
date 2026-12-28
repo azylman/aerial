@@ -343,7 +343,10 @@ describe('HandbookView component', () => {
     const searchInput = screen.getByTestId('handbook-search-input');
     fireEvent.change(searchInput, { target: { value: 'CoreDNS' } });
 
-    expect(screen.getByTestId('search-results-count').textContent).toContain('1 page matches');
+    const resultsCount = screen.getByTestId('search-results-count');
+    expect(resultsCount.textContent).toContain('1 page matches');
+    expect(resultsCount.getAttribute('role')).toBe('status');
+    expect(resultsCount.getAttribute('aria-live')).toBe('polite');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Infisical Machine Identity');
 
     fireEvent.change(searchInput, { target: { value: 'summary' } });
@@ -559,7 +562,7 @@ describe('HandbookView component', () => {
       expect.stringContaining('./scripts/verify.sh --staged')
     );
     expect(copyBtn.textContent).toContain('Copied to Clipboard!');
-    expect(copyBtn.classList.contains('copied')).toBe(true);
+    expect(copyBtn.getAttribute('data-copied')).toBe('true');
 
     act(() => {
       vi.advanceTimersByTime(1500);
@@ -575,14 +578,14 @@ describe('HandbookView component', () => {
       vi.advanceTimersByTime(1500);
     });
     expect(copyBtn.textContent).toContain('Copied to Clipboard!');
-    expect(copyBtn.classList.contains('copied')).toBe(true);
+    expect(copyBtn.getAttribute('data-copied')).toBe('true');
 
     act(() => {
       vi.advanceTimersByTime(1100);
     });
 
     expect(copyBtn.textContent).toContain('Copy Code');
-    expect(copyBtn.classList.contains('copied')).toBe(false);
+    expect(copyBtn.getAttribute('data-copied')).toBeNull();
   });
 
   it('handles clipboard failure gracefully', async () => {
@@ -608,14 +611,14 @@ describe('HandbookView component', () => {
     });
 
     expect(copyBtn.textContent).toContain('Copy failed, select manually');
-    expect(copyBtn.classList.contains('failed')).toBe(true);
+    expect(copyBtn.getAttribute('data-failed')).toBe('true');
 
     act(() => {
       vi.advanceTimersByTime(2600);
     });
 
     expect(copyBtn.textContent).toContain('Copy Code');
-    expect(copyBtn.classList.contains('failed')).toBe(false);
+    expect(copyBtn.getAttribute('data-failed')).toBeNull();
   });
 
   it('handles missing navigator.clipboard gracefully', async () => {
@@ -640,7 +643,7 @@ describe('HandbookView component', () => {
     });
 
     expect(copyBtn.textContent).toContain('Copy failed, select manually');
-    expect(copyBtn.classList.contains('failed')).toBe(true);
+    expect(copyBtn.getAttribute('data-failed')).toBe('true');
   });
 
   it('smooth scrolls on plain left-click in TOC, but preserves default navigation on modified clicks', () => {

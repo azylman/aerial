@@ -1,5 +1,5 @@
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { Dialog, cn } from '@aerial/ui';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Combobox, Dialog, EmptyState, cn } from '@aerial/ui';
 import {
   type HandbookSearchDocument,
   type HandbookSearchHit,
@@ -13,22 +13,27 @@ export interface HandbookSearchModalProps {
   readonly searchIndex?: readonly HandbookSearchDocument[];
 }
 
-const FOCUSABLE_SELECTOR = 'input, button, a[href], [tabindex]:not([tabindex="-1"])';
-
 export function HandbookSearchModal({
   isOpen,
   onClose,
   searchIndex,
 }: HandbookSearchModalProps) {
   const [query, setQuery] = useState('');
-  const [activeIndex, setActiveIndex] = useState(0);
-  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const [wasOpen, setWasOpen] = useState(false);
+  const [returnFocusEl, setReturnFocusEl] = useState<HTMLElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const itemRefs = useRef<(HTMLLIElement | null)[]>([]);
-  const scrollPendingRef = useRef(false);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
+    if (isOpen) {
+      setReturnFocusEl(
+        document.activeElement instanceof HTMLElement ? document.activeElement : null,
+      );
+      setQuery('');
+    }
+  }
 
   const tokens = useMemo(() => tokenizeSearchQuery(query), [query]);
   const results = useMemo<readonly HandbookSearchHit[]>(
@@ -37,56 +42,11 @@ export function HandbookSearchModal({
   );
 
   useEffect(() => {
-    if (!isOpen) {
-      return;
+    if (!isOpen && returnFocusEl) {
+      returnFocusEl.focus();
+      setReturnFocusEl(null);
     }
-
-    previousFocusRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setQuery('');
-    setActiveIndex(0);
-
-    const handleWindowKeyDown = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onCloseRef.current();
-        return;
-      }
-
-      if (e.key === 'Tab' && dialogRef.current) {
-        const focusables = Array.from(
-          dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-        );
-        const first = focusables[0]!;
-        const last = focusables[focusables.length - 1]!;
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault();
-          first.focus();
-        }
-      }
-    };
-
-    window.addEventListener('keydown', handleWindowKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleWindowKeyDown);
-      previousFocusRef.current?.focus();
-    };
-  }, [isOpen]);
-
-  useEffect(() => {
-    setActiveIndex(0);
-  }, [query]);
-
-  useEffect(() => {
-    if (!scrollPendingRef.current) {
-      return;
-    }
-    scrollPendingRef.current = false;
-    itemRefs.current[activeIndex]?.scrollIntoView?.({ block: 'nearest' });
-  }, [activeIndex]);
+  }, [isOpen, returnFocusEl]);
 
   const navigateToHit = (hit: HandbookSearchHit) => {
     if (window.location.hash === hit.href) {
@@ -94,26 +54,7 @@ export function HandbookSearchModal({
     } else {
       window.location.hash = hit.href;
     }
-    onClose();
-  };
-
-  const handleInputKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (results.length === 0) {
-      return;
-    }
-
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      scrollPendingRef.current = true;
-      setActiveIndex((prev) => (prev + 1) % results.length);
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      scrollPendingRef.current = true;
-      setActiveIndex((prev) => (prev - 1 + results.length) % results.length);
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      navigateToHit(results[activeIndex]!);
-    }
+    onCloseRef.current();
   };
 
   const hasQuery = tokens.length > 0;
@@ -140,117 +81,110 @@ export function HandbookSearchModal({
           className="z-[1200] bg-[rgb(var(--ae-canvas-rgb)/0.72)] backdrop-blur-[6px]"
         />
         <Dialog.Popup
-          ref={dialogRef}
           initialFocus={inputRef}
+          finalFocus={() => returnFocusEl}
           aria-label="Search docs"
           data-testid="handbook-search-dialog"
           className="top-[1rem] z-[1201] max-h-[85vh] w-[min(680px,calc(100vw-1.3rem))] translate-y-0 overflow-hidden bg-[var(--ae-glass-card)] p-0 backdrop-blur-md sm:top-[4.5rem] sm:max-h-[min(76vh,640px)] sm:w-[min(680px,calc(100vw-2rem))]"
         >
-          <div className="flex items-center gap-[0.65rem] border-b border-border bg-surface px-4 py-[0.85rem]">
-            <svg
-              className="shrink-0 text-ink-muted"
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="11" cy="11" r="8" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
-            <input
-              ref={inputRef}
-              autoFocus
-              type="search"
-              className="min-w-0 flex-1 border-none bg-transparent text-base leading-[1.4] text-ink outline-none placeholder:text-ink-muted"
-              placeholder="Search Docs pages, commands, or concepts..."
-              aria-label="Search docs query"
-              data-testid="handbook-search-palette-input"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={handleInputKeyDown}
-            />
-            <Dialog.Close
-              aria-label="Close search"
-              data-testid="handbook-search-close"
-              className="h-auto shrink-0 rounded-[0.3rem] border border-border bg-surface-elevated px-2 py-[0.2rem] font-mono text-xs font-normal text-ink-muted hover:border-accent hover:bg-surface-elevated hover:text-ink"
-            >
-              Esc
-            </Dialog.Close>
-          </div>
-
-          <div
-            className="border-b border-border bg-surface-elevated px-4 py-[0.4rem] text-xs text-ink-muted"
-            role="status"
-            aria-live="polite"
-            data-testid="handbook-search-status"
+          <Combobox.Root<HandbookSearchHit, false>
+            inline
+            open
+            autoHighlight
+            filter={() => true}
+            items={results}
+            value={null}
+            inputValue={query}
+            onInputValueChange={(nextQuery) => setQuery(nextQuery)}
+            onValueChange={(hit) => {
+              if (hit) {
+                navigateToHit(hit);
+              }
+            }}
           >
-            {statusText}
-          </div>
+            <div className="flex items-center gap-[0.65rem] border-b border-border bg-surface px-4 py-[0.85rem]">
+              <svg
+                className="shrink-0 text-ink-muted"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              <Combobox.Input
+                ref={inputRef}
+                autoFocus
+                placeholder="Search Docs pages, commands, or concepts..."
+                aria-label="Search docs query"
+                data-testid="handbook-search-palette-input"
+                className="h-auto min-w-0 flex-1 rounded-none border-none bg-transparent px-0 text-base leading-[1.4] text-ink shadow-none outline-none placeholder:text-ink-muted hover:border-none focus-visible:border-none focus-visible:ring-0"
+              />
+              <Dialog.Close
+                aria-label="Close search"
+                data-testid="handbook-search-close"
+                className="h-auto shrink-0 rounded-[0.3rem] border border-border bg-surface-elevated px-2 py-[0.2rem] font-mono text-xs font-normal text-ink-muted hover:border-accent hover:bg-surface-elevated hover:text-ink"
+              >
+                Esc
+              </Dialog.Close>
+            </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
-            {!hasQuery ? (
-              <div
-                className="px-5 py-8 text-center text-[0.9rem] text-ink-muted"
-                data-testid="handbook-search-initial"
-              >
-                <p>
-                  Search across all 30 Docs pages by topic, command, config key, or service
-                  concept.
-                </p>
-                <p className="mt-[0.45rem] text-[0.8125rem] text-ink-muted">
-                  Multi-word queries match sections containing every term.
-                </p>
-              </div>
-            ) : results.length === 0 ? (
-              <div
-                className="px-5 py-8 text-center text-[0.9rem] text-ink-muted"
-                data-testid="handbook-search-empty"
-              >
-                <p>No matching Docs sections found.</p>
-                <p className="mt-[0.45rem] text-[0.8125rem] text-ink-muted">
-                  Try fewer keywords or a broader technical term.
-                </p>
-              </div>
-            ) : (
-              <ul
-                className="flex list-none flex-col gap-1"
-                role="listbox"
+            <div
+              className="border-b border-border bg-surface-elevated px-4 py-[0.4rem] text-xs text-ink-muted"
+              role="status"
+              aria-live="polite"
+              data-testid="handbook-search-status"
+            >
+              {statusText}
+            </div>
+
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
+              {!hasQuery ? (
+                <EmptyState
+                  variant="inline"
+                  size="md"
+                  layout="vertical"
+                  data-testid="handbook-search-initial"
+                  description="Search across all 30 Docs pages by topic, command, config key, or service concept. Multi-word queries match sections containing every term."
+                  className="px-5 py-8 text-center"
+                />
+              ) : (
+                <Combobox.Empty className="p-0">
+                  <EmptyState
+                    variant="inline"
+                    size="md"
+                    layout="vertical"
+                    data-testid="handbook-search-empty"
+                    title="No matching Docs sections found."
+                    description="Try fewer keywords or a broader technical term."
+                    className="px-5 py-8 text-center"
+                  />
+                </Combobox.Empty>
+              )}
+              <Combobox.List
                 aria-label="Docs search results"
-                data-testid="handbook-search-results"
+                data-testid={hasQuery && results.length > 0 ? 'handbook-search-results' : undefined}
+                className={cn(
+                  'flex max-h-none flex-col gap-1 overflow-visible p-0',
+                  (!hasQuery || results.length === 0) && 'hidden',
+                )}
               >
-                {results.map((hit, idx) => {
-                  const isActive = idx === activeIndex;
+                {(hit: HandbookSearchHit) => {
+                  const idx = results.indexOf(hit);
                   return (
-                    <li
+                    <Combobox.Item
                       key={`${hit.categoryId}/${hit.pageId}#${hit.sectionId}`}
-                      ref={(el) => {
-                        itemRefs.current[idx] = el;
-                      }}
-                      role="option"
-                      aria-selected={isActive}
-                      className={cn(
-                        'rounded-lg border transition-[background-color,border-color] duration-120 ease-out',
-                        isActive
-                          ? 'active border-[rgb(var(--ae-accent-rgb)/0.55)] bg-surface-elevated'
-                          : 'border-transparent'
-                      )}
+                      value={hit}
                       data-testid={`handbook-search-item-${idx}`}
-                      onMouseEnter={() => setActiveIndex(idx)}
+                      className="rounded-lg border border-transparent px-3 py-[0.65rem] text-ink transition-[background-color,border-color] duration-120 ease-out data-[highlighted]:border-[rgb(var(--ae-accent-rgb)/0.55)] data-[highlighted]:bg-surface-elevated data-[highlighted]:text-ink"
                     >
-                      <a
-                        href={hit.href}
-                        className="flex flex-col gap-[0.2rem] px-3 py-[0.65rem] text-ink no-underline hover:no-underline"
-                        onFocus={() => setActiveIndex(idx)}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          navigateToHit(hit);
-                        }}
-                      >
+                      <div className="flex flex-col gap-[0.2rem] whitespace-normal">
                         <span className="text-xs font-semibold text-accent">
                           {hit.categoryNumber}. {hit.categoryTitle} &rsaquo; {hit.pageTitle}
                         </span>
@@ -266,13 +200,14 @@ export function HandbookSearchModal({
                             ),
                           )}
                         </span>
-                      </a>
-                    </li>
+                      </div>
+                      <Combobox.ItemIndicator className="hidden" />
+                    </Combobox.Item>
                   );
-                })}
-              </ul>
-            )}
-          </div>
+                }}
+              </Combobox.List>
+            </div>
+          </Combobox.Root>
 
           <div
             className="flex flex-wrap items-center gap-[0.65rem] border-t border-border bg-surface-elevated px-4 py-2 text-xs text-ink-muted sm:gap-4 [&_kbd]:mr-[0.2rem] [&_kbd]:inline-block [&_kbd]:rounded-[0.2rem] [&_kbd]:border [&_kbd]:border-border [&_kbd]:bg-surface [&_kbd]:px-[0.3rem] [&_kbd]:py-[0.05rem] [&_kbd]:text-[0.7rem] [&_kbd]:text-ink"

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Badge, Card, cn } from '@aerial/ui';
+import { Badge, Card, Tabs, cn } from '@aerial/ui';
 
 export interface SkillEvalStage {
   id: string;
@@ -197,11 +197,6 @@ const SKILL_EVAL_ICONS: Readonly<Record<string, ReactNode>> = {
 export function SkillEvalSection() {
   const [activeCategory, setActiveCategory] = useState<SkillCategoryId>('all');
 
-  const visibleSkills =
-    activeCategory === 'all'
-      ? ENGINEERING_SKILLS
-      : ENGINEERING_SKILLS.filter((skill) => skill.category === activeCategory);
-
   return (
     <div className="flex flex-col gap-7" data-testid="skill-eval-section">
       <div>
@@ -234,109 +229,129 @@ export function SkillEvalSection() {
         className="gap-5 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-6 backdrop-blur-md"
         data-testid="skill-eval-catalog"
       >
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="flex min-w-0 max-w-[38rem] flex-col gap-[0.35rem]">
-            <span className="font-mono text-[0.72rem] font-bold uppercase tracking-[0.06em] text-accent">
-              Built-in Skills · 31 Active Benchmark Suites in{' '}
-              <a
-                href="https://github.com/azylman/aerial-rrsi-domains"
-                className="font-medium text-accent underline underline-offset-[3px] hover:opacity-85"
-                target="_blank"
-                rel="noopener noreferrer"
-                data-testid="skill-eval-domains-link"
-              >
-                aerial-rrsi-domains ↗
-              </a>
-            </span>
-            <p className="text-sm leading-[1.5] text-ink-muted">
-              Every worker loads these skills on demand via progressive disclosure — inspect any{' '}
-              <code className="font-mono text-[0.8125rem] text-ink">SKILL.md</code> or its benchmark suites directly on GitHub.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap gap-[0.45rem]" role="tablist" aria-label="Filter engineering skills by discipline">
-            {SKILL_CATEGORIES.map((category) => {
-              const isActive = activeCategory === category.id;
-              const count =
-                category.id === 'all'
-                  ? ENGINEERING_SKILLS.length
-                  : ENGINEERING_SKILLS.filter((s) => s.category === category.id).length;
-
-              return (
-                <button
-                  key={category.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  className={cn(
-                    'inline-flex cursor-pointer items-center gap-[0.4rem] rounded-full border px-3 py-[0.4rem] text-[0.8125rem] font-semibold transition-[border-color,background-color,color] duration-150 ease-out',
-                    isActive
-                      ? 'active border-accent/55 bg-accent/14 text-ink'
-                      : 'border-border bg-canvas text-ink-muted hover:border-accent/55 hover:text-ink',
-                  )}
-                  onClick={() => setActiveCategory(category.id)}
-                  data-testid={`skill-filter-${category.id}`}
+        <Tabs.Root
+          value={activeCategory}
+          onValueChange={(value) => setActiveCategory(value as SkillCategoryId)}
+          className="gap-5"
+        >
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div className="flex min-w-0 max-w-[38rem] flex-col gap-[0.35rem]">
+              <span className="font-mono text-[0.72rem] font-bold uppercase tracking-[0.06em] text-accent">
+                Built-in Skills · 31 Active Benchmark Suites in{' '}
+                <a
+                  href="https://github.com/azylman/aerial-rrsi-domains"
+                  className="font-medium text-accent underline underline-offset-[3px] hover:opacity-85"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="skill-eval-domains-link"
                 >
-                  <span>{category.label}</span>
-                  <span className="font-mono text-[0.72rem] font-bold tabular-nums text-accent">{count}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+                  aerial-rrsi-domains ↗
+                </a>
+              </span>
+              <p className="text-sm leading-[1.5] text-ink-muted">
+                Every worker loads these skills on demand via progressive disclosure — inspect any{' '}
+                <code className="font-mono text-[0.8125rem] text-ink">SKILL.md</code> or its benchmark suites directly on GitHub.
+              </p>
+            </div>
 
-        <div className="grid grid-cols-1 gap-4 min-[769px]:grid-cols-2" data-testid="skill-eval-catalog-grid">
-          {visibleSkills.map((skill) => (
-            <Card
-              key={skill.id}
-              variant="surface"
-              size="sm"
-              role="article"
-              className="gap-[0.65rem] rounded-[0.65rem] border border-border bg-canvas px-5 py-[1.15rem] transition-[border-color] duration-150 ease-out hover:border-accent/55"
-              data-testid={`skill-card-${skill.id}`}
+            <Tabs.List
+              activateOnFocus
+              aria-label="Filter engineering skills by discipline"
+              className="flex flex-wrap gap-[0.45rem] border-b-0"
             >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex min-w-0 flex-col gap-[0.15rem]">
-                  <span className="font-mono text-[0.7rem] font-bold uppercase tracking-[0.05em] text-accent">
-                    {skill.categoryLabel}
-                  </span>
-                  <h3 className="text-[0.975rem] font-extrabold leading-[1.3] text-ink">{skill.name}</h3>
-                  <code className="break-words font-mono text-xs text-ink-muted">{skill.id}</code>
-                </div>
-                <Badge
-                  tone="accent"
-                  size="sm"
-                  className="shrink-0 border-accent/30 bg-accent/12 px-[0.55rem] py-[0.15rem] font-mono text-[0.72rem] font-bold text-accent dark:bg-accent/12"
-                >
-                  {skill.suites}
-                </Badge>
-              </div>
+              {SKILL_CATEGORIES.map((category) => {
+                const isActive = activeCategory === category.id;
+                const count =
+                  category.id === 'all'
+                    ? ENGINEERING_SKILLS.length
+                    : ENGINEERING_SKILLS.filter((s) => s.category === category.id).length;
 
-              <p className="text-[0.84rem] leading-[1.5] text-ink-muted">{skill.summary}</p>
+                return (
+                  <Tabs.Tab
+                    key={category.id}
+                    value={category.id}
+                    className={cn(
+                      'inline-flex h-auto items-center gap-[0.4rem] rounded-full border px-3 py-[0.4rem] text-[0.8125rem] font-semibold transition-[border-color,background-color,color] duration-150 ease-out',
+                      isActive
+                        ? 'active border-accent/55 bg-accent/14 text-ink'
+                        : 'border-border bg-canvas text-ink-muted hover:border-accent/55 hover:text-ink',
+                    )}
+                    data-testid={`skill-filter-${category.id}`}
+                  >
+                    <span>{category.label}</span>
+                    <span className="font-mono text-[0.72rem] font-bold tabular-nums text-accent">{count}</span>
+                  </Tabs.Tab>
+                );
+              })}
+            </Tabs.List>
+          </div>
 
-              <div className="mt-auto flex flex-wrap items-center gap-4 border-t border-border pt-[0.35rem]">
-                <a
-                  href={skill.skillUrl}
-                  className="font-mono text-[0.78rem] font-semibold text-accent no-underline hover:underline hover:underline-offset-[3px]"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  data-testid={`skill-doc-link-${skill.id}`}
-                >
-                  Read SKILL.md ↗
-                </a>
-                <a
-                  href={skill.benchmarksUrl}
-                  className="font-mono text-[0.78rem] font-semibold text-accent no-underline hover:underline hover:underline-offset-[3px]"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  data-testid={`skill-bench-link-${skill.id}`}
-                >
-                  Benchmark suites ↗
-                </a>
-              </div>
-            </Card>
-          ))}
-        </div>
+          {SKILL_CATEGORIES.map((category) => {
+            const categorySkills =
+              category.id === 'all'
+                ? ENGINEERING_SKILLS
+                : ENGINEERING_SKILLS.filter((skill) => skill.category === category.id);
+            return (
+              <Tabs.Panel
+                key={category.id}
+                value={category.id}
+                className="grid grid-cols-1 gap-4 min-[769px]:grid-cols-2"
+                data-testid="skill-eval-catalog-grid"
+              >
+                {categorySkills.map((skill) => (
+                  <Card
+                    key={skill.id}
+                    variant="surface"
+                    size="sm"
+                    role="article"
+                    className="gap-[0.65rem] rounded-[0.65rem] border border-border bg-canvas px-5 py-[1.15rem] transition-[border-color] duration-150 ease-out hover:border-accent/55"
+                    data-testid={`skill-card-${skill.id}`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 flex-col gap-[0.15rem]">
+                        <span className="font-mono text-[0.7rem] font-bold uppercase tracking-[0.05em] text-accent">
+                          {skill.categoryLabel}
+                        </span>
+                        <h3 className="text-[0.975rem] font-extrabold leading-[1.3] text-ink">{skill.name}</h3>
+                        <code className="break-words font-mono text-xs text-ink-muted">{skill.id}</code>
+                      </div>
+                      <Badge
+                        tone="accent"
+                        size="sm"
+                        className="shrink-0 border-accent/30 bg-accent/12 px-[0.55rem] py-[0.15rem] font-mono text-[0.72rem] font-bold text-accent dark:bg-accent/12"
+                      >
+                        {skill.suites}
+                      </Badge>
+                    </div>
+
+                    <p className="text-[0.84rem] leading-[1.5] text-ink-muted">{skill.summary}</p>
+
+                    <div className="mt-auto flex flex-wrap items-center gap-4 border-t border-border pt-[0.35rem]">
+                      <a
+                        href={skill.skillUrl}
+                        className="font-mono text-[0.78rem] font-semibold text-accent no-underline hover:underline hover:underline-offset-[3px]"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-testid={`skill-doc-link-${skill.id}`}
+                      >
+                        Read SKILL.md ↗
+                      </a>
+                      <a
+                        href={skill.benchmarksUrl}
+                        className="font-mono text-[0.78rem] font-semibold text-accent no-underline hover:underline hover:underline-offset-[3px]"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-testid={`skill-bench-link-${skill.id}`}
+                      >
+                        Benchmark suites ↗
+                      </a>
+                    </div>
+                  </Card>
+                ))}
+              </Tabs.Panel>
+            );
+          })}
+        </Tabs.Root>
       </Card>
 
       {/* How the RRSI Refinement Loop Works */}

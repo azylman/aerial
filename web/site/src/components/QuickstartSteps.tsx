@@ -1,5 +1,5 @@
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Badge, Card, CopyButton, cn } from '@aerial/ui';
+import { useState, type ReactNode } from 'react';
+import { Badge, Card, CopyButton, Tabs, cn } from '@aerial/ui';
 
 export type QuickstartPlatformId = 'macos' | 'windows' | 'linux' | 'gcp';
 export type CliQuickstartPlatformId = Exclude<QuickstartPlatformId, 'gcp'>;
@@ -234,31 +234,7 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
   const [internalPlatform, setInternalPlatform] = useState<QuickstartPlatformId>(() => detectDefaultPlatform());
   const activePlatformId = selectedPlatform ?? internalPlatform;
   const selectPlatform = onSelectPlatform ?? setInternalPlatform;
-  const idPrefix = useId();
-  const tabRefs = useRef<Partial<Record<QuickstartPlatformId, HTMLButtonElement | null>>>({});
-
   const activePlatform = PLATFORM_BY_ID[activePlatformId];
-
-  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
-    const count = QUICKSTART_PLATFORMS.length;
-    let nextIndex: number | null = null;
-    if (event.key === 'ArrowRight') {
-      nextIndex = (currentIndex + 1) % count;
-    } else if (event.key === 'ArrowLeft') {
-      nextIndex = (currentIndex - 1 + count) % count;
-    } else if (event.key === 'Home') {
-      nextIndex = 0;
-    } else if (event.key === 'End') {
-      nextIndex = count - 1;
-    }
-    if (nextIndex === null) {
-      return;
-    }
-    event.preventDefault();
-    const nextPlatform = QUICKSTART_PLATFORMS[nextIndex]!;
-    selectPlatform(nextPlatform.id);
-    tabRefs.current[nextPlatform.id]?.focus();
-  };
 
   return (
     <div className="flex flex-col gap-6" data-testid="quickstart-steps">
@@ -300,132 +276,132 @@ export function QuickstartSteps({ selectedPlatform, onSelectPlatform }: Quicksta
             <p className="text-[0.9375rem] leading-[1.55] text-ink">{step.summary}</p>
 
             {step.hasPlatformSelector && (
-              <div className="flex flex-col gap-[0.85rem]" data-testid="quickstart-deploy-options">
-                <div
-                  className="flex flex-wrap items-center gap-[0.4rem]"
-                  role="tablist"
+              <Tabs.Root
+                value={activePlatform.id}
+                onValueChange={(value) => selectPlatform(value as QuickstartPlatformId)}
+                className="gap-[0.85rem]"
+                data-testid="quickstart-deploy-options"
+              >
+                <Tabs.List
+                  activateOnFocus
+                  loopFocus
                   aria-label="Deployment platforms"
                   data-testid="quickstart-platform-tablist"
+                  className="flex flex-wrap items-center gap-[0.4rem] border-b-0"
                 >
-                  {QUICKSTART_PLATFORMS.map((platform, idx) => {
+                  {QUICKSTART_PLATFORMS.map((platform) => {
                     const isActive = platform.id === activePlatform.id;
                     return (
-                      <button
+                      <Tabs.Tab
                         key={platform.id}
-                        ref={(el) => {
-                          tabRefs.current[platform.id] = el;
-                        }}
-                        type="button"
-                        role="tab"
-                        id={`${idPrefix}-tab-${platform.id}`}
-                        aria-selected={isActive}
-                        aria-controls={`${idPrefix}-panel-${platform.id}`}
-                        tabIndex={isActive ? 0 : -1}
+                        value={platform.id}
                         className={cn(
-                          'cursor-pointer whitespace-nowrap rounded-lg border px-[0.9rem] py-[0.45rem] text-sm font-semibold transition-[background-color,border-color,color] duration-150 ease-out',
+                          'h-auto whitespace-nowrap rounded-lg border px-[0.9rem] py-[0.45rem] text-sm font-semibold transition-[background-color,border-color,color] duration-150 ease-out',
                           isActive
-                            ? 'active border-accent bg-accent text-canvas'
+                            ? 'active border-accent bg-accent text-canvas data-[active]:text-canvas data-[selected]:text-canvas hover:text-canvas'
                             : 'border-border bg-surface-elevated text-ink-muted hover:border-accent hover:text-ink',
                         )}
-                        onClick={() => selectPlatform(platform.id)}
-                        onKeyDown={(event) => handleTabKeyDown(event, idx)}
                         data-testid={`quickstart-tab-${platform.id}`}
                       >
                         {platform.label}
-                      </button>
+                      </Tabs.Tab>
                     );
                   })}
-                </div>
+                </Tabs.List>
 
-                <Card
-                  variant="surface"
-                  size="md"
-                  role="tabpanel"
-                  id={`${idPrefix}-panel-${activePlatform.id}`}
-                  aria-labelledby={`${idPrefix}-tab-${activePlatform.id}`}
-                  className={cn(
-                    'gap-[0.85rem] rounded-[0.625rem] border bg-canvas p-5',
-                    activePlatform.id === 'gcp' ? 'border-accent/45' : 'border-border',
-                  )}
-                  data-testid={`quickstart-panel-${activePlatform.id}`}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-[0.6rem]">
-                      <h4 className="m-0 text-base font-bold text-ink">{activePlatform.title}</h4>
-                      <Badge
-                        tone="accent"
-                        size="sm"
-                        className="rounded border-accent/30 bg-accent/15 px-2 py-[0.2rem] font-mono text-xs font-bold text-accent dark:bg-accent/15"
-                      >
-                        {activePlatform.badge}
-                      </Badge>
-                    </div>
-                    {activePlatform.id !== 'gcp' && (
-                      <CopyButton
-                        key={activePlatform.id}
-                        value={activePlatform.command}
-                        variant="secondary"
-                        size="sm"
-                        label="Copy Command"
-                        copiedLabel="Copied to Clipboard!"
-                        failedLabel="Copy failed, select manually"
-                        aria-label={`Copy command for ${activePlatform.label}`}
-                        data-testid={`copy-btn-${step.id}`}
-                        className="h-auto rounded-md border-border bg-surface-elevated px-[0.85rem] py-2 text-[0.8125rem] font-semibold text-ink hover:border-accent hover:text-accent data-[copied=true]:border-ok data-[copied=true]:bg-ok data-[copied=true]:text-canvas data-[copied=true]:hover:text-canvas data-[failed=true]:border-danger data-[failed=true]:text-danger"
-                      />
-                    )}
-                  </div>
-
-                  <p className="m-0 text-sm leading-[1.55] text-ink-muted">{activePlatform.summary}</p>
-                  <p className="m-0 rounded-lg border border-border bg-surface px-[0.85rem] py-[0.6rem] text-[0.8125rem] leading-[1.5] text-ink">
-                    <strong>Requirements:</strong> {activePlatform.requirements}
-                  </p>
-
-                  {activePlatform.ctaUrl && activePlatform.ctaLabel && (
-                    <div className="mt-auto pt-1">
-                      <a
-                        href={activePlatform.ctaUrl}
-                        className="inline-flex items-center gap-[0.4rem] rounded-lg bg-accent px-6 py-3 font-bold text-canvas no-underline shadow-[0_4px_14px_rgba(0,0,0,0.15)] transition-[transform,opacity] duration-150 ease-out hover:-translate-y-px hover:text-canvas hover:no-underline hover:opacity-[0.92]"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        data-testid="quickstart-gcp-cta"
-                      >
-                        {activePlatform.ctaLabel}
-                      </a>
-                    </div>
-                  )}
-
-                  {activePlatform.id !== 'gcp' && (
-                    <div className="terminal-code-block overflow-hidden rounded-lg border border-border bg-canvas">
-                      <div className="terminal-shell-bar flex items-center justify-between border-b border-border bg-[rgb(var(--ae-surface-elevated-rgb)/0.5)] px-[0.85rem] py-[0.4rem] font-mono text-xs text-ink-muted">
-                        <span>{activePlatform.shell}</span>
-                        <span>terminal</span>
+                {QUICKSTART_PLATFORMS.map((platform) => (
+                  <Tabs.Panel
+                    key={platform.id}
+                    value={platform.id}
+                    data-testid={`quickstart-panel-${platform.id}`}
+                  >
+                    <Card
+                      variant="surface"
+                      size="md"
+                      className={cn(
+                        'gap-[0.85rem] rounded-[0.625rem] border bg-canvas p-5',
+                        platform.id === 'gcp' ? 'border-accent/45' : 'border-border',
+                      )}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-[0.6rem]">
+                          <h4 className="m-0 text-base font-bold text-ink">{platform.title}</h4>
+                          <Badge
+                            tone="accent"
+                            size="sm"
+                            className="rounded border-accent/30 bg-accent/15 px-2 py-[0.2rem] font-mono text-xs font-bold text-accent dark:bg-accent/15"
+                          >
+                            {platform.badge}
+                          </Badge>
+                        </div>
+                        {platform.id !== 'gcp' && (
+                          <CopyButton
+                            key={platform.id}
+                            value={platform.command}
+                            variant="secondary"
+                            size="sm"
+                            label="Copy Command"
+                            copiedLabel="Copied to Clipboard!"
+                            failedLabel="Copy failed, select manually"
+                            aria-label={`Copy command for ${platform.label}`}
+                            data-testid={`copy-btn-${step.id}`}
+                            className="h-auto rounded-md border-border bg-surface-elevated px-[0.85rem] py-2 text-[0.8125rem] font-semibold text-ink hover:border-accent hover:text-accent data-[copied=true]:border-ok data-[copied=true]:bg-ok data-[copied=true]:text-canvas data-[copied=true]:hover:text-canvas data-[failed=true]:border-danger data-[failed=true]:text-danger"
+                          />
+                        )}
                       </div>
-                      <pre className="overflow-x-auto p-5 font-mono text-sm leading-[1.6] text-ink">
-                        <code>{activePlatform.command}</code>
-                      </pre>
-                    </div>
-                  )}
 
-                  <div className="flex flex-col gap-[0.35rem] border-t border-border pt-4">
-                    <span className="text-xs font-bold uppercase text-ink-muted">What It Automates:</span>
-                    <ul className="list-none text-[0.8125rem] text-ink [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-85 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
-                      {activePlatform.automates.map((item, idx) => (
-                        <li key={idx}>{item}</li>
-                      ))}
-                    </ul>
-                  </div>
+                      <p className="m-0 text-sm leading-[1.55] text-ink-muted">{platform.summary}</p>
+                      <p className="m-0 rounded-lg border border-border bg-surface px-[0.85rem] py-[0.6rem] text-[0.8125rem] leading-[1.5] text-ink">
+                        <strong>Requirements:</strong> {platform.requirements}
+                      </p>
 
-                  <div className="flex flex-col gap-[0.35rem] border-t border-border pt-4">
-                    <span className="text-xs font-bold uppercase text-ink-muted">Next Steps:</span>
-                    <ul className="list-none text-[0.8125rem] text-ink [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-85 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
-                      {activePlatform.nextSteps.map((item, idx) => (
-                        <li key={idx}>{item}</li>
-                      ))}
-                    </ul>
-                  </div>
-                </Card>
-              </div>
+                      {platform.ctaUrl && platform.ctaLabel && (
+                        <div className="mt-auto pt-1">
+                          <a
+                            href={platform.ctaUrl}
+                            className="inline-flex items-center gap-[0.4rem] rounded-lg bg-accent px-6 py-3 font-bold text-canvas no-underline shadow-[0_4px_14px_rgba(0,0,0,0.15)] transition-[transform,opacity] duration-150 ease-out hover:-translate-y-px hover:text-canvas hover:no-underline hover:opacity-[0.92]"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            data-testid="quickstart-gcp-cta"
+                          >
+                            {platform.ctaLabel}
+                          </a>
+                        </div>
+                      )}
+
+                      {platform.id !== 'gcp' && (
+                        <div className="terminal-code-block overflow-hidden rounded-lg border border-border bg-canvas">
+                          <div className="terminal-shell-bar flex items-center justify-between border-b border-border bg-[rgb(var(--ae-surface-elevated-rgb)/0.5)] px-[0.85rem] py-[0.4rem] font-mono text-xs text-ink-muted">
+                            <span>{platform.shell}</span>
+                            <span>terminal</span>
+                          </div>
+                          <pre className="overflow-x-auto p-5 font-mono text-sm leading-[1.6] text-ink">
+                            <code>{platform.command}</code>
+                          </pre>
+                        </div>
+                      )}
+
+                      <div className="flex flex-col gap-[0.35rem] border-t border-border pt-4">
+                        <span className="text-xs font-bold uppercase text-ink-muted">What It Automates:</span>
+                        <ul className="list-none text-[0.8125rem] text-ink [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-85 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
+                          {platform.automates.map((item, idx) => (
+                            <li key={idx}>{item}</li>
+                          ))}
+                        </ul>
+                      </div>
+
+                      <div className="flex flex-col gap-[0.35rem] border-t border-border pt-4">
+                        <span className="text-xs font-bold uppercase text-ink-muted">Next Steps:</span>
+                        <ul className="list-none text-[0.8125rem] text-ink [&_a]:text-accent [&_a]:underline [&_a]:underline-offset-2 [&_a:hover]:opacity-85 [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
+                          {platform.nextSteps.map((item, idx) => (
+                            <li key={idx}>{item}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    </Card>
+                  </Tabs.Panel>
+                ))}
+              </Tabs.Root>
             )}
 
             <div className="flex flex-col gap-[0.35rem] border-t border-border pt-4">

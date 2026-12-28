@@ -1,6 +1,6 @@
 import { type MouseEvent, useEffect, useRef, useState } from 'react';
 import aerialTileSvg from '@aerial-theme/aerial-tile.svg';
-import { Badge, Button, cn } from '@aerial/ui';
+import { Badge, Button, cn, Toggle, ToggleGroup } from '@aerial/ui';
 import { useAerialTheme } from './theme';
 import { LandingView } from './components/LandingView';
 import { HandbookView } from './components/HandbookView';
@@ -331,7 +331,7 @@ export function App() {
   useEffect(() => {
     const container = subbarRef.current;
     if (!container) return;
-    const activeTab = container.querySelector<HTMLElement>('.subbar-tab.active');
+    const activeTab = container.querySelector<HTMLElement>('.subbar-tab.active, .subbar-tab[data-pressed]');
     if (!activeTab) return;
     const tabLeft = activeTab.offsetLeft;
     const tabRight = tabLeft + activeTab.offsetWidth;
@@ -511,6 +511,7 @@ export function App() {
                           ? 'active bg-surface-elevated text-accent shadow-[inset_0_-2px_0_var(--ae-accent)]'
                           : 'text-ink-muted',
                       )}
+                      aria-current={isActive ? 'location' : undefined}
                       data-testid={item.testId}
                       onClick={() => handleLandingNavClick(isIntro ? undefined : item.id)}
                     >
@@ -520,34 +521,36 @@ export function App() {
                 })}
               </nav>
             ) : route.view === 'changelog' ? (
-              <nav className="flex min-w-max items-center gap-1" aria-label="Changelog sections">
+              <ToggleGroup
+                variant="segmented"
+                size="sm"
+                value={[changelogFilter]}
+                onValueChange={(values) => {
+                  const next = values[0] as ChangelogFilter | undefined;
+                  if (next) {
+                    setChangelogFilter(next);
+                  }
+                }}
+                aria-label="Changelog filters"
+                className="flex min-w-max items-center gap-1 border-0 bg-transparent p-0"
+              >
                 {(
                   [
                     { id: 'all', label: 'All Updates' },
                     { id: 'day', label: 'Daily (Last 7d)' },
                     { id: 'week', label: 'Weekly Rollups' },
                   ] as const
-                ).map((item) => {
-                  const isActive = changelogFilter === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={cn(
-                        'subbar-tab inline-flex cursor-pointer items-center whitespace-nowrap rounded-md border-none bg-transparent px-[0.6rem] py-[0.3rem] font-[inherit] text-[0.8125rem] font-semibold transition-[color,background-color,box-shadow] duration-150 ease-out hover:bg-surface-elevated hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
-                        isActive
-                          ? 'active bg-surface-elevated text-accent shadow-[inset_0_-2px_0_var(--ae-accent)]'
-                          : 'text-ink-muted',
-                      )}
-                      aria-pressed={isActive}
-                      data-testid={`subbar-changelog-${item.id}`}
-                      onClick={() => setChangelogFilter(item.id)}
-                    >
-                      {item.label}
-                    </button>
-                  );
-                })}
-              </nav>
+                ).map((item) => (
+                  <Toggle
+                    key={item.id}
+                    value={item.id}
+                    data-testid={`subbar-changelog-${item.id}`}
+                    className="subbar-tab h-auto rounded-md border-0 bg-transparent px-[0.6rem] py-[0.3rem] text-[0.8125rem] font-semibold text-ink-muted hover:bg-surface-elevated hover:text-ink data-[pressed]:border-transparent data-[pressed]:bg-surface-elevated data-[pressed]:text-accent data-[pressed]:shadow-[inset_0_-2px_0_var(--ae-accent)]"
+                  >
+                    {item.label}
+                  </Toggle>
+                ))}
+              </ToggleGroup>
             ) : (
               <nav className="flex min-w-max items-center gap-1" aria-label="Docs sections">
                 {HANDBOOK_CATEGORIES.map((cat) => {
