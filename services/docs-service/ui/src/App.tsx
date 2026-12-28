@@ -102,8 +102,16 @@ export function App() {
 
         document.title = 'Aerial Docs';
         setDocState({ status: 'error', filePath, message: primary.message });
-      } catch {
-        // Ignored: fetchMarkdownFile only rejects on AbortError.
+      } catch (err) {
+        if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+          return;
+        }
+        document.title = 'Aerial Docs';
+        setDocState({
+          status: 'error',
+          filePath,
+          message: err instanceof Error ? err.message : `Failed to load ${filePath}`,
+        });
       }
     })();
 

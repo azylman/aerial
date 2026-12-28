@@ -393,11 +393,19 @@ function createDocMarked(
  * Parses Markdown into declarative React blocks so code blocks use real `@aerial/ui` CopyButton
  * instances and Mermaid fenced blocks mount lazily via dynamic `import('mermaid')`.
  */
+function generateEmbedPrefix(): string {
+  // crypto.randomUUID() requires a secure context and throws on plain-HTTP LAN gateways;
+  // getRandomValues() is available in both HTTP and HTTPS browser contexts.
+  const bytes = new Uint8Array(12);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 export function parseMarkdownDocument(source: string, currentFilePath: string): ParsedDocument {
   const headings: DocHeading[] = [];
   const headingIds = new Set<string>();
   const slugCounts = new Map<string, number>();
-  const embedPrefix = crypto.randomUUID();
+  const embedPrefix = generateEmbedPrefix();
   let currentEmbeds: Record<string, DocEmbed> = {};
   let hasMermaid = false;
   const markedInstance = createDocMarked(

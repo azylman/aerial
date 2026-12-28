@@ -157,7 +157,18 @@ describe('sidebar parsing', () => {
       'deep.md',
       'top.md',
     ]);
-    expect(links.find((l) => l.filePath === 'order.md')?.title).toBe('Order');
+    const collectLinks = (
+      items: ReturnType<typeof parseSidebar>,
+    ): Array<{ title: string; href: string }> =>
+      items.flatMap((item) =>
+        item.kind === 'link'
+          ? [{ title: item.title, href: item.href }, ...collectLinks([...item.children])]
+          : collectLinks([...item.children]),
+      );
+    const allLinks = collectLinks(nodes);
+    expect(allLinks.map((l) => l.title)).not.toContain('Unsafe Data');
+    expect(allLinks.map((l) => l.title)).not.toContain('Bad Link');
+    expect(allLinks.find((l) => l.title === 'Order')?.href).toBe('#/order?id=second');
   });
 
   it('formats fallback titles cleanly', () => {

@@ -227,6 +227,55 @@ describe('App', () => {
     });
   });
 
+  it('surfaces unexpected parse errors instead of hanging on the loading skeleton', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input) === './_sidebar.md') {
+        return new Response('', { status: 404 });
+      }
+      return new Response('# Boom', {
+        status: 200,
+        headers: { 'content-type': 'text/markdown' },
+      });
+    });
+    vi.spyOn(globalThis.crypto, 'getRandomValues').mockImplementationOnce(() => {
+      throw new Error('crypto unavailable');
+    });
+
+    const firstRender = render(<App />);
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toBeTruthy();
+    });
+    expect(screen.getByText('crypto unavailable')).toBeTruthy();
+    firstRender.unmount();
+
+    // Non-Error rejection falls back to a friendly load error message.
+    vi.spyOn(globalThis.crypto, 'getRandomValues').mockImplementationOnce(() => {
+      throw 'non-error failure';
+    });
+    const secondRender = render(<App />);
+    await waitFor(() => {
+      expect(screen.getByText('Failed to load README.md')).toBeTruthy();
+    });
+    secondRender.unmount();
+
+    // AbortError thrown during doc load is ignored silently.
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      if (String(input) === './_sidebar.md') {
+        return Promise.resolve(new Response('', { status: 404 }));
+      }
+      return Promise.reject(new DOMException('aborted', 'AbortError'));
+    });
+    document.title = 'SENTINEL_ABORT';
+    const thirdRender = render(<App />);
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toBeTruthy();
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.title).toBe('SENTINEL_ABORT');
+    expect(screen.queryByRole('alert')).toBeNull();
+    thirdRender.unmount();
+  });
+
   it('ignores aborted fetches on unmount during primary and 404 fallback loads', async () => {
     const primaryDeferred: { resolve?: (res: Response) => void } = {};
     const sidebarDeferred: { resolve?: (res: Response) => void } = {};

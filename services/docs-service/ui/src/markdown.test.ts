@@ -241,4 +241,23 @@ describe('markdown helpers', () => {
     expect(htmlBlock?.html).toContain(`data-doc-embed="${tsCode!.id}"`);
     expect(htmlBlock?.html).toContain(`data-doc-embed="${plainCode!.id}"`);
   });
+
+  it('parses documents with nested fences when crypto.randomUUID is unavailable (plain HTTP)', () => {
+    const originalRandomUUID = globalThis.crypto.randomUUID;
+    Object.defineProperty(globalThis.crypto, 'randomUUID', {
+      configurable: true,
+      value: undefined,
+    });
+    try {
+      const parsed = parseMarkdownDocument('- Item\n\n  ```ts\n  const ok = true;\n  ```', 'README.md');
+      const htmlBlock = parsed.blocks.find((b) => b.kind === 'html');
+      expect(htmlBlock?.embeds).toBeDefined();
+      expect(Object.keys(htmlBlock!.embeds!)).toHaveLength(1);
+    } finally {
+      Object.defineProperty(globalThis.crypto, 'randomUUID', {
+        configurable: true,
+        value: originalRandomUUID,
+      });
+    }
+  });
 });

@@ -382,6 +382,18 @@ describe('SearchDialog', () => {
           headers: { 'content-type': 'text/markdown' },
         });
       }
+      if (url === './zeta.md') {
+        return new Response('# Zeta\nEqual score entry listed first.', {
+          status: 200,
+          headers: { 'content-type': 'text/markdown' },
+        });
+      }
+      if (url === './alpha.md') {
+        return new Response('# Alpha\nEqual score entry listed second.', {
+          status: 200,
+          headers: { 'content-type': 'text/markdown' },
+        });
+      }
       if (url === './plain.md') {
         return new Response('', {
           status: 200,
@@ -395,9 +407,13 @@ describe('SearchDialog', () => {
     const onOpenChange = vi.fn();
     // Place the body-only match ("Admin") first both alphabetically and in docs so
     // ranking is what promotes the title match ("Architecture") to index 0.
+    // Place "Zeta" before "Alpha" in the shared "Tiebreak" section so alphabetical
+    // tiebreaking is what promotes "Alpha" above "Zeta".
     const docs = [
       { title: 'Admin', filePath: 'admin.md', section: 'Core' },
       { title: 'Architecture', filePath: 'architecture.md', section: 'Core' },
+      { title: 'Zeta', filePath: 'zeta.md', section: 'Tiebreak' },
+      { title: 'Alpha', filePath: 'alpha.md', section: 'Tiebreak' },
       { title: '', filePath: 'plain.md', section: null },
       { title: 'Missing Doc', filePath: 'missing.md', section: 'Core' },
     ];
@@ -438,13 +454,13 @@ describe('SearchDialog', () => {
     expect(onSelect).toHaveBeenCalledWith('#/admin');
     expect(onOpenChange).toHaveBeenCalledWith(false);
 
-    // Equal-score section matches break ties alphabetically by title.
-    fireEvent.change(input, { target: { value: 'core' } });
+    // Equal-score section matches break ties alphabetically even when docs order is reversed.
+    fireEvent.change(input, { target: { value: 'tiebreak' } });
     await waitFor(() => {
       const options = screen.getAllByRole('option');
       expect(options).toHaveLength(2);
-      expect(options[0]?.textContent).toContain('Admin');
-      expect(options[1]?.textContent).toContain('Architecture');
+      expect(options[0]?.textContent).toContain('Alpha');
+      expect(options[1]?.textContent).toContain('Zeta');
     });
 
     // Click selection path.
@@ -659,10 +675,10 @@ describe('DocView', () => {
     expect(scrollIntoViewMock).toHaveBeenCalledTimes(2);
   });
 
-  it('renders nested code and mermaid fences inside lists and ignores spoofed embed placeholders', async () => {
+  it('renders nested code and mermaid fences inside lists, preserves boolean attrs, and ignores spoofed placeholders', async () => {
     const doc = parseMarkdownDocument(
       [
-        '- Nested diagram:',
+        '- [x] Checked task with nested diagram:',
         '',
         '  ```mermaid',
         '  flowchart LR',
@@ -674,6 +690,8 @@ describe('DocView', () => {
         '  ```ts',
         '  const nested = 1;',
         '  ```',
+        '',
+        '<details open><summary>More</summary><p>Expanded body</p></details>',
         '',
         '<div data-doc-embed="spoofed">plain fallback</div>',
         '',
@@ -700,6 +718,11 @@ describe('DocView', () => {
       const diagram = screen.getByRole('img', { name: 'Mermaid diagram' });
       expect(diagram.closest('li')).toBeTruthy();
     });
+    const checkbox = screen.getByRole('checkbox') as HTMLInputElement;
+    expect(checkbox.checked).toBe(true);
+    expect(checkbox.disabled).toBe(true);
+    const details = screen.getByText('More').closest('details') as HTMLDetailsElement;
+    expect(details.open).toBe(true);
     const copyBtn = screen.getByRole('button', { name: 'Copy ts snippet' });
     expect(copyBtn.closest('li')).toBeTruthy();
     const fallback = screen.getByText('plain fallback');

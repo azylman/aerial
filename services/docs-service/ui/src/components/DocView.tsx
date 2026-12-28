@@ -1,5 +1,6 @@
 import { Badge, Banner, Button, CopyButton, IconButton, Skeleton, cn } from '@aerial/ui';
-import { createElement, useEffect, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { createPortal } from 'react-dom';
 import type { DocEmbed, ParsedDocument } from '../markdown';
 import { formatDocTitle } from '../sidebar';
 import type { ThemeMode } from '../theme';
@@ -40,14 +41,6 @@ const SEARCH_ICON = (
   </svg>
 );
 
-const REACT_ATTR_MAP: Readonly<Record<string, string>> = {
-  class: 'className',
-  for: 'htmlFor',
-  tabindex: 'tabIndex',
-  colspan: 'colSpan',
-  rowspan: 'rowSpan',
-};
-
 function CodeBlock({
   code,
   lang,
@@ -80,71 +73,71 @@ function CodeBlock({
   );
 }
 
-function domNodeToReact(
-  node: ChildNode,
-  embeds: Readonly<Record<string, DocEmbed>>,
-  usedEmbeds: Set<string>,
-  theme: ThemeMode,
-  key: string,
-): ReactNode {
-  if (node.nodeType === Node.TEXT_NODE) {
-    return node.textContent;
-  }
-  const el = node as Element;
-  const embedId = el.getAttribute('data-doc-embed');
-  if (embedId && Object.hasOwn(embeds, embedId) && !usedEmbeds.has(embedId)) {
-    usedEmbeds.add(embedId);
-    const embed = embeds[embedId]!;
-    if (embed.kind === 'mermaid') {
-      return <MermaidBlock key={key} code={embed.code} theme={theme} />;
-    }
-    return (
-      <CodeBlock
-        key={key}
-        code={embed.code}
-        lang={embed.lang}
-        highlightedHtml={embed.highlightedHtml}
-      />
-    );
-  }
-  const props: Record<string, unknown> = { key };
-  for (const attr of el.attributes) {
-    if (attr.name === 'data-doc-embed') {
-      continue;
-    }
-    props[REACT_ATTR_MAP[attr.name] ?? attr.name] = attr.value;
-  }
-  const children = Array.from(el.childNodes, (child, idx) =>
-    domNodeToReact(child, embeds, usedEmbeds, theme, `${key}-${idx}`),
-  );
-  return children.length > 0
-    ? createElement(el.tagName.toLowerCase(), props, ...children)
-    : createElement(el.tagName.toLowerCase(), props);
+interface PortalTarget {
+  readonly el: Element;
+  readonly embed: DocEmbed;
 }
 
-function HtmlBlock({
+/**
+ * Keeps DOMPurify-sanitized HTML as real browser DOM (preserving boolean attributes such as
+ * checked/disabled/open and inline SVG case/namespaces) and portals interactive code/Mermaid
+ * blocks into validated placeholder elements.
+ */
+function EmbeddedHtmlBlock({
   html,
   embeds,
   theme,
 }: {
   readonly html: string;
-  readonly embeds?: Readonly<Record<string, DocEmbed>> | undefined;
+  readonly embeds: Readonly<Record<string, DocEmbed>>;
   readonly theme: ThemeMode;
 }) {
-  if (!embeds) {
-    return (
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [targets, setTargets] = useState<readonly PortalTarget[]>([]);
+
+  useLayoutEffect(() => {
+    const root = containerRef.current;
+    if (!root) {
+      return;
+    }
+    const used = new Set<string>();
+    const found: PortalTarget[] = [];
+    for (const el of root.querySelectorAll('[data-doc-embed]')) {
+      const id = el.getAttribute('data-doc-embed');
+      if (id && Object.hasOwn(embeds, id) && !used.has(id)) {
+        used.add(id);
+        found.push({ el, embed: embeds[id]! });
+      } else {
+        el.removeAttribute('data-doc-embed');
+      }
+    }
+    setTargets(found);
+  }, [html, embeds]);
+
+  return (
+    <>
       <div
+        ref={containerRef}
         className="docs-prose my-4 first:mt-0 last:mb-0"
         dangerouslySetInnerHTML={{ __html: html }}
       />
-    );
-  }
-  const doc = new DOMParser().parseFromString(html, 'text/html');
-  const usedEmbeds = new Set<string>();
-  const children = Array.from(doc.body.childNodes, (child, idx) =>
-    domNodeToReact(child, embeds, usedEmbeds, theme, `n-${idx}`),
+      {targets.map(({ el, embed }) =>
+        createPortal(
+          embed.kind === 'mermaid' ? (
+            <MermaidBlock code={embed.code} theme={theme} />
+          ) : (
+            <CodeBlock
+              code={embed.code}
+              lang={embed.lang}
+              highlightedHtml={embed.highlightedHtml}
+            />
+          ),
+          el,
+          embed.id,
+        ),
+      )}
+    </>
   );
-  return <div className="docs-prose my-4 first:mt-0 last:mb-0">{children}</div>;
 }
 
 function scrollToHeading(id: string): void {
@@ -355,12 +348,18 @@ export function DocView({
 
             {state.doc.blocks.map((block) => {
               if (block.kind === 'html') {
-                return (
-                  <HtmlBlock
-                    key={block.id}
+                return block.embeds ? (
+                  <EmbeddedHtmlBlock
+                    key={`${state.filePath}:${block.id}`}
                     html={block.html}
                     embeds={block.embeds}
                     theme={theme}
+                  />
+                ) : (
+                  <div
+                    key={block.id}
+                    className="docs-prose my-4 first:mt-0 last:mb-0"
+                    dangerouslySetInnerHTML={{ __html: block.html }}
                   />
                 );
               }
