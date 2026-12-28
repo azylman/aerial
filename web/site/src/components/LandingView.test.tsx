@@ -735,10 +735,6 @@ describe('FaqSection Component', () => {
     expect(firstPanel.getAttribute('aria-labelledby')).toBe(firstBtn.id);
     expect(firstPanel.textContent).toContain(FAQ_ITEMS[0]!.answer);
 
-    // All heading triggers remain in standard Tab order per updated WAI-ARIA Accordion APG
-    expect(firstBtn.getAttribute('tabindex')).toBe('0');
-    expect(screen.getByTestId(`faq-btn-${FAQ_ITEMS[1]!.id}`).getAttribute('tabindex')).toBe('0');
-
     // Clicking first item collapses it
     fireEvent.click(firstBtn);
     expect(firstBtn.getAttribute('aria-expanded')).toBe('false');

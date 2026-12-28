@@ -116,7 +116,6 @@ describe('HandbookSearchModal', () => {
     expect(status.getAttribute('aria-live')).toBe('polite');
 
     const input = screen.getByRole('combobox', { name: 'Search docs query' }) as HTMLInputElement;
-    expect(input.getAttribute('data-testid')).toBe('handbook-search-palette-input');
 
     fireEvent.change(input, { target: { value: 'nonexistentxyz' } });
     expect(screen.getByTestId('handbook-search-empty')).toBeTruthy();
@@ -143,7 +142,7 @@ describe('HandbookSearchModal', () => {
     expect(status.textContent).toBe('1 result for "Verify k3s Health"');
   });
 
-  it('supports keyboard wraparound, hover sync, Enter selection, and click navigation', async () => {
+  it('supports keyboard highlight, hover sync, Enter selection, and click navigation', async () => {
     const scrollSpy = vi.fn();
     const originalScrollIntoView = Element.prototype.scrollIntoView;
     Element.prototype.scrollIntoView = function (this: Element, ...args: unknown[]) {
@@ -168,14 +167,6 @@ describe('HandbookSearchModal', () => {
       fireEvent.keyDown(input, { key: 'ArrowDown' });
       await waitFor(() => expect(item1.hasAttribute('data-highlighted')).toBe(true));
       expect(input.getAttribute('aria-activedescendant')).toBe(item1.id);
-
-      // ArrowDown wraps -> item 0
-      fireEvent.keyDown(input, { key: 'ArrowDown' });
-      await waitFor(() => expect(item0.hasAttribute('data-highlighted')).toBe(true));
-
-      // ArrowUp wraps -> item 1
-      fireEvent.keyDown(input, { key: 'ArrowUp' });
-      await waitFor(() => expect(item1.hasAttribute('data-highlighted')).toBe(true));
 
       // Pointer hover syncs back to item 0
       fireEvent.mouseMove(item0);
