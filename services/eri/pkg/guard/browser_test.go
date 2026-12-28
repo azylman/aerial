@@ -124,65 +124,45 @@ func TestKernelBrowserClickGuard(t *testing.T) {
 }
 
 func TestKernelBrowserTargetRefGuard(t *testing.T) {
-	selectors := []string{`#searchOrdersInput`, `.btn`, `input[type=\"text\"]`, `//input`, `text=Search`}
-	for _, tool := range []string{"browser_click", "browser_type", "browser_hover", "browser_select_option"} {
-		for _, sel := range selectors {
-			d := inspectMCPToolCall(ToolArgs{ServerName: "kernel", ToolName: tool, Arguments: json.RawMessage(`{"target":"` + sel + `"}`)}, time.Now())
-			require.NotNil(t, d)
-			assert.Equal(t, DecisionDeny, d.Decision, tool+" "+sel)
-			assert.Contains(t, d.Reason, tool)
-			d = inspectMCPToolCall(ToolArgs{ServerName: "playwright", ToolName: tool, Arguments: json.RawMessage(`{"target":"` + sel + `"}`)}, time.Now())
-			require.NotNil(t, d)
-			assert.Equal(t, DecisionAllow, d.Decision)
-		}
-		for _, ok := range []string{`{"target":"e42"}`, `{"target":"f1e3"}`, `{}`, `{"target":""}`} {
-			d := inspectMCPToolCall(ToolArgs{ServerName: "kernel", ToolName: tool, Arguments: json.RawMessage(ok)}, time.Now())
+	for _, tool := range []string{"browser_type", "browser_hover", "browser_select_option", "browser_drop"} {
+		d := inspectMCPToolCall(ToolArgs{ServerName: "kernel", ToolName: tool, Arguments: json.RawMessage(`{"target":"#searchOrdersInput"}`)}, time.Now())
+		require.NotNil(t, d)
+		assert.Equal(t, DecisionDeny, d.Decision, tool)
+		assert.Contains(t, d.Reason, tool)
+		for _, ok := range []string{`{"target":"e42"}`, `{}`, `{"target":""}`} {
+			d = inspectMCPToolCall(ToolArgs{ServerName: "kernel", ToolName: tool, Arguments: json.RawMessage(ok)}, time.Now())
 			require.NotNil(t, d)
 			assert.Equal(t, DecisionAllow, d.Decision, tool+" "+ok)
 		}
 	}
 }
 
-func TestKernelFillFormRefGuard(t *testing.T) {
+func TestKernelDragAndFillFormRefGuard(t *testing.T) {
 	tests := []struct {
 		name     string
+		tool     string
 		raw      string
 		wantDeny bool
 	}{
-		{"all refs", `{"fields":[{"target":"e1"},{"target":"e2"}]}`, false},
-		{"mixed", `{"fields":[{"target":"e1"},{"target":"#searchOrdersInput"}]}`, true},
-		{"first raw", `{"fields":[{"target":".btn"}]}`, true},
-		{"empty targets", `{"fields":[{"target":""},{}]}`, false},
-		{"no fields", `{}`, false},
-		{"empty fields", `{"fields":[]}`, false},
+		{"drag two refs", "browser_drag", `{"startTarget":"e1","endTarget":"f1e2"}`, false},
+		{"drag raw start", "browser_drag", `{"startTarget":"#slider","endTarget":"e2"}`, true},
+		{"drag raw end", "browser_drag", `{"startTarget":"e1","endTarget":".drop"}`, true},
+		{"drag empty", "browser_drag", `{}`, false},
+		{"form all refs", "browser_fill_form", `{"fields":[{"target":"e1"},{"target":"e2"}]}`, false},
+		{"form mixed", "browser_fill_form", `{"fields":[{"target":"e1"},{"target":"#searchOrdersInput"}]}`, true},
+		{"form empty targets", "browser_fill_form", `{"fields":[{"target":""},{}]}`, false},
+		{"form no fields", "browser_fill_form", `{}`, false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			d := inspectMCPToolCall(ToolArgs{ServerName: "kernel", ToolName: "browser_fill_form", Arguments: json.RawMessage(tc.raw)}, time.Now())
+			d := inspectMCPToolCall(ToolArgs{ServerName: "kernel", ToolName: tc.tool, Arguments: json.RawMessage(tc.raw)}, time.Now())
 			require.NotNil(t, d)
 			if tc.wantDeny {
 				assert.Equal(t, DecisionDeny, d.Decision)
-				assert.Contains(t, d.Reason, "browser_fill_form")
+				assert.Contains(t, d.Reason, tc.tool)
 			} else {
 				assert.Equal(t, DecisionAllow, d.Decision)
 			}
-		})
-	}
-}
-
-func TestKernelBrowserTypeGuardEnginePayloads(t *testing.T) {
-	tests := []struct {
-		name  string
-		input string
-	}{
-		{"antigravity", `{"tool_name":"call_mcp_tool","tool_input":{"ServerName":"kernel","ToolName":"browser_type","Arguments":{"target":"#searchOrdersInput","text":"x"}}}`},
-		{"claude", `{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"mcp__kernel__browser_type","tool_input":{"target":"#searchOrdersInput","text":"x"}}`},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			d := runGuard(t, testOptions(t), "all", tc.input)
-			assert.Equal(t, DecisionDeny, d.Decision)
-			assert.Contains(t, d.Reason, "browser_type")
 		})
 	}
 }

@@ -37,6 +37,7 @@ func browserSelectorDenyReason(tool string) string {
 
 var kernelTargetTools = map[string]bool{
 	"browser_click": true, "browser_type": true, "browser_hover": true, "browser_select_option": true,
+	"browser_drop": true,
 }
 
 func isSnapshotElementRef(target string) bool {
@@ -50,6 +51,14 @@ func inspectKernelBrowserTarget(tool string, raw json.RawMessage) *Decision {
 		target := strings.TrimSpace(stringField(parseRawJSONMap(raw), "target"))
 		if target != "" && !isSnapshotElementRef(target) {
 			return deny
+		}
+	case tool == "browser_drag":
+		m := parseRawJSONMap(raw)
+		for _, key := range []string{"startTarget", "endTarget"} {
+			target := strings.TrimSpace(stringField(m, key))
+			if target != "" && !isSnapshotElementRef(target) {
+				return deny
+			}
 		}
 	case tool == "browser_fill_form":
 		fields, ok := parseRawJSONMap(raw)["fields"].([]any)
