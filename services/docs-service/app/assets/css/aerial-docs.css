@@ -1454,6 +1454,14 @@ body .sidebar .search .search-keyword {
         padding: 22px 18px 40px;
     }
 
+    .markdown-section h1,
+    .markdown-section h2,
+    .markdown-section h3,
+    .markdown-section h4 {
+        /* .aerial-sheet-bar is static on narrow viewports; clear only the fixed menu button. */
+        scroll-margin-top: max(76px, calc(env(safe-area-inset-top) + 64px));
+    }
+
     .markdown-section h1 {
         font-size: 1.65rem;
     }
