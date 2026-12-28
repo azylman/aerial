@@ -440,8 +440,9 @@ describe('OverviewBuildsSection', () => {
     expect(rows).toHaveLength(3);
     expect(within(rows[0] as HTMLElement).getByText('Console Bento View')).toBeTruthy();
     expect(within(rows[0] as HTMLElement).getByText('RUNNING')).toBeTruthy();
-    expect(within(rows[0] as HTMLElement).getByText('1/3 chunks')).toBeTruthy();
+    expect(within(rows[0] as HTMLElement).getByText('1/3 done · 1 active')).toBeTruthy();
     expect(within(rows[2] as HTMLElement).getByText('Recent Completed Build')).toBeTruthy();
+    expect(within(rows[2] as HTMLElement).getByText('2/2 done')).toBeTruthy();
 
     const header = rows[0]?.querySelector('.overview-build-header') as HTMLElement;
     expect(header.getAttribute('aria-expanded')).toBe('false');
