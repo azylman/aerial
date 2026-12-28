@@ -1,29 +1,21 @@
 import { Button } from '@aerial/ui';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { BrandMark } from '../../components/BrandMark';
 import { ThemeToggle } from '../../components/ThemeToggle';
 import { TabActiveContext } from '../../hooks/useTabActive';
 import { useConsoleStore } from '../../store/store';
-import { syncStartpageConfig, syncStartpageWidgets } from './data';
+import { useStartpageRefresh } from './data';
 import { StartpageView, WeatherStrip } from './StartpageView';
 
 /** Standalone Startpage shell served at `/` without Console tabs, header chrome, or boot fetches. */
 export function StartpageApp() {
   const title = useConsoleStore((s) => s.startpage.config.data?.title ?? 'Aerial');
   const weatherEnabled = useConsoleStore((s) => s.startpage.config.data?.weather_enabled ?? false);
-  const [refreshing, setRefreshing] = useState(false);
+  const { refreshing, refresh } = useStartpageRefresh();
 
   useEffect(() => {
     document.title = title;
   }, [title]);
-
-  const handleRefresh = useCallback(() => {
-    setRefreshing(true);
-    const signal = new AbortController().signal;
-    void Promise.allSettled([syncStartpageConfig(signal), syncStartpageWidgets(signal)]).finally(() => {
-      setRefreshing(false);
-    });
-  }, []);
 
   return (
     <div className="startpage-shell relative z-[1] flex min-h-screen w-full flex-col">
@@ -42,7 +34,7 @@ export function StartpageApp() {
               </div>
             ) : null}
             <div className="flex shrink-0 items-center gap-2 max-md:order-2">
-              <Button variant="secondary" size="sm" loading={refreshing} onClick={handleRefresh}>
+              <Button variant="secondary" size="sm" loading={refreshing} onClick={refresh}>
                 Refresh
               </Button>
               <ThemeToggle />

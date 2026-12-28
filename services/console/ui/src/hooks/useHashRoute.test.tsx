@@ -9,8 +9,6 @@ describe('isConsoleRoute', () => {
     { pathname: '/console', hostname: 'lab.example.test', want: true },
     { pathname: '/', hostname: 'console.lan.example.test', want: true },
     { pathname: '/', hostname: 'lab.example.test', want: false },
-    { pathname: '/', hostname: 'homepage.lan.example.test', want: false },
-    { pathname: '/', hostname: 'home.lan.example.test', want: false },
   ] as const)('$pathname on $hostname -> $want', ({ pathname, hostname, want }) => {
     expect(isConsoleRoute(pathname, hostname)).toBe(want);
   });

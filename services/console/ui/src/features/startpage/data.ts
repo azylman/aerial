@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react';
 import { fetchStartpageConfig, fetchStartpageWidgets } from '../../api/startpage';
 import { syncResource } from '../../hooks/usePollingSync';
 import { useConsoleStore } from '../../store/store';
@@ -17,3 +18,37 @@ export const syncStartpageWidgets = syncResource(
   (error) => useConsoleStore.getState().failStartpageWidgets(error),
   2000,
 );
+
+let inFlightRefreshes = 0;
+const refreshListeners = new Set<() => void>();
+
+function notifyRefresh(): void {
+  for (const listener of refreshListeners) listener();
+}
+
+function subscribeRefresh(listener: () => void): () => void {
+  refreshListeners.add(listener);
+  return () => {
+    refreshListeners.delete(listener);
+  };
+}
+
+function isRefreshing(): boolean {
+  return inFlightRefreshes > 0;
+}
+
+function refreshStartpage(): void {
+  inFlightRefreshes += 1;
+  notifyRefresh();
+  const signal = new AbortController().signal;
+  void Promise.allSettled([syncStartpageConfig(signal), syncStartpageWidgets(signal)]).finally(() => {
+    inFlightRefreshes = Math.max(0, inFlightRefreshes - 1);
+    notifyRefresh();
+  });
+}
+
+/** Shared refresh trigger and in-flight state across StartpageApp header Refresh and view Retry. */
+export function useStartpageRefresh(): { readonly refreshing: boolean; readonly refresh: () => void } {
+  const refreshing = useSyncExternalStore(subscribeRefresh, isRefreshing);
+  return { refreshing, refresh: refreshStartpage };
+}

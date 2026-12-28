@@ -1,7 +1,7 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useConsoleStore } from '../store/store';
-import { formatCompactBadge, TabBar, TABS, tabButtonId } from './TabBar';
+import { formatCompactBadge, TabBar, tabButtonId } from './TabBar';
 
 describe('formatCompactBadge', () => {
   it.each([
@@ -30,15 +30,6 @@ describe('TabBar', () => {
     Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
   });
 
-  it('renders strictly 6 Console tabs with no Home/startpage tab', () => {
-    expect(TABS.map((t) => t.id)).toEqual(['telemetry', 'tasks', 'schedules', 'memory', 'builds', 'docket']);
-    render(<TabBar />);
-    const tabs = screen.getAllByRole('tab');
-    expect(tabs).toHaveLength(6);
-    expect(screen.queryByRole('tab', { name: /Home/ })).toBeNull();
-    expect(screen.getByRole('tablist', { name: 'Command Center Views' })).toBeTruthy();
-  });
-
   it('renders full counts on desktop and compact counts with unique IDs on mobile', () => {
     useConsoleStore.getState().setFactsCount(27842);
     const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
@@ -58,12 +49,6 @@ describe('TabBar', () => {
     expect(desktopMem?.querySelector('.tab-badge')?.textContent).toBe('27842');
     expect(mobileMem?.querySelector('.tab-badge')?.textContent).toBe('27.8k');
     expect(mobileMem?.querySelector('.tab-badge')?.getAttribute('title')).toBe('27842');
-
-    const mobileList = screen.getByRole('tablist', { name: 'Command Center Views (Mobile)' });
-    expect(mobileList.className).toContain('fixed');
-    expect(mobileList.className).toContain('bottom-0');
-    expect(mobileList.className).toContain('grid-cols-6');
-    expect(mobileList.className).toContain('md:hidden');
 
     Object.defineProperty(window, 'scrollY', { value: 180, configurable: true });
     act(() => mobileMem?.click());

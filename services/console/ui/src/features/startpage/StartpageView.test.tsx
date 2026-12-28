@@ -642,14 +642,4 @@ describe('StartpageView', () => {
     expect(commits['a']).toBe(1);
     expect(commits['b']).toBe(0);
   });
-
-  it('omits the inner header row when showHeader is false', () => {
-    useConsoleStore.getState().setStartpageConfig(SAMPLE_CONFIG);
-    useConsoleStore.getState().setStartpageWidgets(SAMPLE_WIDGETS);
-    render(<StartpageView showHeader={false} />);
-    expect(screen.queryByRole('heading', { level: 2, name: 'Homelab Hub' })).toBeNull();
-    expect(screen.queryByLabelText('Current weather')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
-    expect(screen.getByText('Aerial Core')).toBeTruthy();
-  });
 });

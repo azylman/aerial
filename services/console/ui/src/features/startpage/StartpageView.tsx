@@ -1,5 +1,5 @@
 import { Badge, Banner, Button, Card, CardBody, EmptyState, Skeleton, Spinner } from '@aerial/ui';
-import { memo, useCallback, useState } from 'react';
+import { memo } from 'react';
 import {
   isExternalHref,
   type StartpageBookmarkGroup,
@@ -8,7 +8,7 @@ import {
 import { usePollingSync } from '../../hooks/usePollingSync';
 import { useTabActive } from '../../hooks/useTabActive';
 import { useConsoleStore } from '../../store/store';
-import { syncStartpageConfig, syncStartpageWidgets } from './data';
+import { syncStartpageConfig, syncStartpageWidgets, useStartpageRefresh } from './data';
 import { StartpageIcon } from './icons';
 import { ServiceCard } from './ServiceCard';
 
@@ -174,18 +174,10 @@ export function StartpageView({ showHeader = true }: StartpageViewProps = {}) {
   const config = useConsoleStore((s) => s.startpage.config.data);
   const configError = useConsoleStore((s) => s.startpage.config.error);
   const widgetsError = useConsoleStore((s) => s.startpage.widgets.error);
-  const [refreshing, setRefreshing] = useState(false);
+  const { refreshing, refresh: handleRetry } = useStartpageRefresh();
 
   usePollingSync(syncStartpageConfig, STARTPAGE_CONFIG_POLL_MS, tabActive);
   usePollingSync(syncStartpageWidgets, STARTPAGE_WIDGETS_POLL_MS, tabActive);
-
-  const handleRetry = useCallback(() => {
-    setRefreshing(true);
-    const signal = new AbortController().signal;
-    void Promise.allSettled([syncStartpageConfig(signal), syncStartpageWidgets(signal)]).finally(() => {
-      setRefreshing(false);
-    });
-  }, []);
 
   if (config === null && configError !== null) {
     return (

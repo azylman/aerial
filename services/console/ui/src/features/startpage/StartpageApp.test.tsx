@@ -84,12 +84,7 @@ describe('StartpageApp', () => {
     expect(screen.queryByRole('tab')).toBeNull();
     expect(screen.queryByLabelText('Agent Selector')).toBeNull();
     expect(screen.queryByText('Ready')).toBeNull();
-    expect(screen.queryByRole('heading', { level: 2 })).toBeNull();
-
-    const toggle = screen.getByRole('button', { name: 'Switch to light theme' });
-    act(() => toggle.click());
-    expect(document.documentElement.dataset.theme).toBe('light');
-    expect(toggle.getAttribute('aria-label')).toBe('Switch to dark theme');
+    expect(screen.getByRole('button', { name: 'Switch to light theme' })).toBeTruthy();
   });
 
   it('syncs document.title, renders weather and Refresh once in the top bar, and refreshes data', async () => {

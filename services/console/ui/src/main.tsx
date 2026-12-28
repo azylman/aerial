@@ -29,14 +29,17 @@ function bootStartpage(mount: HTMLElement): void {
 }
 
 function bootConsole(mount: HTMLElement): void {
-  // The active view's chunk and data start downloading now, all in parallel.
+  // Read the route synchronously and start boot as soon as ./boot resolves (without waiting
+  // for ./App or ./lib/motionGate), so the view chunk and initial API fetches run in parallel.
   const initialTab = initRouteFromLocation();
+  const bootPromise = import('./boot');
+  void bootPromise.then(({ startBoot }) => startBoot(initialTab));
+
   void Promise.all([
     import('./App'),
-    import('./boot'),
+    bootPromise,
     import('./lib/motionGate'),
-  ]).then(([{ App }, { startBoot, VIEW_LOADERS }, { createMotionGate, MotionGateContext }]) => {
-    void startBoot(initialTab);
+  ]).then(([{ App }, { VIEW_LOADERS }, { createMotionGate, MotionGateContext }]) => {
 
     // Every infinite CSS animation is scoped under html.motion-ready: any loop running while the first
     // screen renders cost about 30-40ms at 4x CPU throttle. Adding the class two paints in used to land

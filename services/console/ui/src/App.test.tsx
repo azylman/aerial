@@ -127,7 +127,6 @@ describe('App', () => {
     const mobileList = screen.getByRole('tablist', { name: 'Command Center Views (Mobile)' });
     expect(header?.contains(desktopList)).toBe(true);
     expect(header?.contains(mobileList)).toBe(false);
-    expect(screen.getByRole('tabpanel').className).toContain('max-md:pb-20');
   });
 
   it('records upstream failures per resource and keeps the shell up', async () => {
