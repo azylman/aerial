@@ -1,17 +1,17 @@
-import type { ComponentPropsWithRef } from 'react';
+import { Button as BaseButton } from '@base-ui/react/button';
 import { cn } from '../../lib/cn';
 
 export type IconButtonVariant = 'ghost' | 'secondary' | 'danger';
 export type IconButtonSize = 'sm' | 'md';
 
-export interface IconButtonProps extends Omit<ComponentPropsWithRef<'button'>, 'aria-label'> {
+export interface IconButtonProps extends Omit<BaseButton.Props, 'aria-label'> {
   'aria-label': string;
   variant?: IconButtonVariant;
   size?: IconButtonSize;
 }
 
 const BASE_CLASSES =
-  'inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg border select-none transition-[background-color,border-color,color,opacity] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none';
+  'inline-flex shrink-0 cursor-pointer items-center justify-center rounded-lg border select-none transition-[background-color,border-color,color,opacity] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 
 const VARIANT_CLASSES: Record<IconButtonVariant, string> = {
   ghost:
@@ -29,20 +29,24 @@ const SIZE_CLASSES: Record<IconButtonSize, string> = {
 export function IconButton({
   variant = 'ghost',
   size = 'md',
-  type = 'button',
   className,
   children,
   ...props
 }: IconButtonProps) {
+  const composedClasses = cn(BASE_CLASSES, VARIANT_CLASSES[variant], SIZE_CLASSES[size]);
+
   return (
-    <button
-      type={type}
+    <BaseButton
       data-variant={variant}
       data-size={size}
-      className={cn(BASE_CLASSES, VARIANT_CLASSES[variant], SIZE_CLASSES[size], className)}
+      className={
+        typeof className === 'function'
+          ? (state) => cn(composedClasses, className(state))
+          : cn(composedClasses, className)
+      }
       {...props}
     >
       {children}
-    </button>
+    </BaseButton>
   );
 }

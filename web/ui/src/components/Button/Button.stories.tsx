@@ -55,3 +55,11 @@ export const Sizes: Story = {
     </div>
   ),
 };
+
+export const AsLink: Story = {
+  render: () => (
+    <Button variant="secondary" nativeButton={false} render={<a href="#button-link" />}>
+      Link styled as button
+    </Button>
+  ),
+};

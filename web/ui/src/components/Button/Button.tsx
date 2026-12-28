@@ -1,17 +1,17 @@
-import type { ComponentPropsWithRef } from 'react';
+import { Button as BaseButton } from '@base-ui/react/button';
 import { cn } from '../../lib/cn';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
 export type ButtonSize = 'sm' | 'md';
 
-export interface ButtonProps extends ComponentPropsWithRef<'button'> {
+export interface ButtonProps extends BaseButton.Props {
   variant?: ButtonVariant;
   size?: ButtonSize;
   loading?: boolean;
 }
 
 const BASE_CLASSES =
-  'inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border font-medium whitespace-nowrap select-none transition-[background-color,border-color,color,opacity] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none';
+  'inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border font-medium whitespace-nowrap select-none transition-[background-color,border-color,color,opacity] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary: 'border-transparent bg-accent text-canvas hover:opacity-90 active:opacity-85',
@@ -62,26 +62,32 @@ export function Button({
   size = 'md',
   loading = false,
   disabled = false,
-  type = 'button',
+  focusableWhenDisabled,
   className,
   children,
   ...props
 }: ButtonProps) {
   const isDisabled = disabled || loading;
+  const isFocusableWhenDisabled = focusableWhenDisabled ?? loading;
+  const composedClasses = cn(BASE_CLASSES, VARIANT_CLASSES[variant], SIZE_CLASSES[size]);
 
   return (
-    <button
-      type={type}
+    <BaseButton
       disabled={isDisabled}
+      focusableWhenDisabled={isFocusableWhenDisabled}
       aria-busy={loading ? true : undefined}
       data-variant={variant}
       data-size={size}
       data-loading={loading ? 'true' : undefined}
-      className={cn(BASE_CLASSES, VARIANT_CLASSES[variant], SIZE_CLASSES[size], className)}
+      className={
+        typeof className === 'function'
+          ? (state) => cn(composedClasses, className(state))
+          : cn(composedClasses, className)
+      }
       {...props}
     >
       {loading ? <LoadingSpinner size={size} /> : null}
       {children}
-    </button>
+    </BaseButton>
   );
 }

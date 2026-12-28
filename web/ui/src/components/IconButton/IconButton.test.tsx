@@ -41,4 +41,37 @@ describe('IconButton', () => {
     fireEvent.click(button);
     expect(onClick).toHaveBeenCalledTimes(1);
   });
+
+  it('supports Base UI focusableWhenDisabled, render prop, and function className', () => {
+    const onClick = vi.fn();
+    render(
+      <>
+        <IconButton
+          aria-label="Disabled action"
+          disabled
+          focusableWhenDisabled
+          className={(state) => (state.disabled ? 'fn-disabled' : 'fn-enabled')}
+          onClick={onClick}
+        >
+          <svg aria-hidden="true" />
+        </IconButton>
+        <IconButton aria-label="External link" nativeButton={false} render={<a href="/help" />}>
+          <svg aria-hidden="true" />
+        </IconButton>
+      </>,
+    );
+
+    const disabledBtn = screen.getByRole('button', { name: 'Disabled action' });
+    expect(disabledBtn.hasAttribute('disabled')).toBe(false);
+    expect(disabledBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(disabledBtn.hasAttribute('data-disabled')).toBe(true);
+    expect(disabledBtn.className).toContain('fn-disabled');
+    fireEvent.click(disabledBtn);
+    expect(onClick).not.toHaveBeenCalled();
+
+    const linkBtn = screen.getByRole('button', { name: 'External link' });
+    expect(linkBtn.tagName).toBe('A');
+    expect(linkBtn.getAttribute('href')).toBe('/help');
+    expect(linkBtn.getAttribute('type')).toBeNull();
+  });
 });
