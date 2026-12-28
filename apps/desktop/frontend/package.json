@@ -11,7 +11,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "build": "vite build"
+    "build": "vite build",
+    "storybook": "storybook dev -p 6010",
+    "build-storybook": "storybook build -o storybook-static"
   },
   "dependencies": {
     "@aerial/ui": "workspace:*",
@@ -22,6 +24,8 @@
   },
   "devDependencies": {
     "@rolldown/plugin-babel": "0.3.2",
+    "@storybook/addon-docs": "11.1.0",
+    "@storybook/react-vite": "11.1.0",
     "@tailwindcss/vite": "4.3.5",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
@@ -32,6 +36,7 @@
     "@vitest/coverage-v8": "5.1.2",
     "babel-plugin-react-compiler": "1.0.0",
     "jsdom": "31.3.0",
+    "storybook": "11.1.0",
     "tailwindcss": "4.3.5",
     "typescript": "7.1.2",
     "vite": "8.4.5",
