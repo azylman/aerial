@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { Banner, Button, Card, cn } from '@aerial/ui';
+import { Banner, Button, Card, Spinner, Toolbar, cn } from '@aerial/ui';
 import { defaultDesktopBridge } from './bridge';
 import { ProgressBanner } from './components/ProgressBanner';
 import { useDesktopStore } from './store/desktopStore';
@@ -606,8 +606,8 @@ export function App({
     return (
       <Suspense
         fallback={
-          <main className="mx-auto flex max-w-[560px] flex-col gap-4 overscroll-contain px-5 pb-6">
-            <p className="m-0 text-xs text-ink-muted">Loading settings...</p>
+          <main className="mx-auto flex max-w-[560px] flex-col gap-4 overscroll-contain px-5 py-6">
+            <Spinner size="sm" label="Loading settings..." srOnly={false} />
           </main>
         }
       >
@@ -643,7 +643,7 @@ export function App({
       <Suspense
         fallback={
           <main className="relative flex min-h-screen items-center justify-center overscroll-contain px-6 pt-14 pb-6">
-            <p className="m-0 text-xs text-ink-muted">Loading...</p>
+            <Spinner size="sm" label="Loading..." srOnly={false} />
           </main>
         }
       >
@@ -823,6 +823,7 @@ export function App({
                 <li
                   className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-semibold text-ink"
                   data-step-state="active"
+                  aria-current="step"
                 >
                   <span
                     className="inline-flex size-[18px] shrink-0 items-center justify-center rounded-full bg-[rgb(var(--ae-accent-rgb)/0.22)] text-[10px] font-semibold text-accent tabular-nums"
@@ -862,17 +863,16 @@ export function App({
             <>
               {setupComplete ? (
                 <>
-                  <div
+                  <Toolbar.Root
+                    aria-label="Quick actions"
                     className={cn(
-                      'grid gap-2',
+                      'grid gap-2 rounded-none border-0 bg-transparent p-0',
                       hasDiscordLink ? 'grid-cols-2' : 'grid-cols-1',
                     )}
-                    role="toolbar"
-                    aria-label="Quick actions"
                   >
-                    <button
-                      type="button"
-                      className="flex min-w-0 cursor-pointer flex-col gap-2.5 rounded-[10px] border-[0.5px] border-[rgb(var(--ae-accent-rgb)/0.34)] [background:linear-gradient(180deg,rgb(var(--ae-accent-rgb)/0.14)_0%,rgb(var(--ae-accent-rgb)/0.05)_100%),var(--ae-glass-card)] p-2.5 text-left text-ink shadow-[var(--ae-glass-highlight)] transition-[background-color,border-color,transform,opacity] duration-130 ease-out hover:not-disabled:border-accent hover:not-disabled:[background:linear-gradient(180deg,rgb(var(--ae-accent-rgb)/0.2)_0%,rgb(var(--ae-accent-rgb)/0.08)_100%),rgb(var(--ae-surface-elevated-rgb)/0.72)] motion-safe:active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
+                    <Toolbar.Button
+                      focusableWhenDisabled={false}
+                      className="flex h-auto min-w-0 flex-col items-stretch justify-start gap-2.5 rounded-[10px] border-[0.5px] border-[rgb(var(--ae-accent-rgb)/0.34)] [background:linear-gradient(180deg,rgb(var(--ae-accent-rgb)/0.14)_0%,rgb(var(--ae-accent-rgb)/0.05)_100%),var(--ae-glass-card)] p-2.5 text-left whitespace-normal text-ink shadow-[var(--ae-glass-highlight)] transition-[background-color,border-color,transform,opacity] duration-130 ease-out hover:not-disabled:border-accent hover:not-disabled:[background:linear-gradient(180deg,rgb(var(--ae-accent-rgb)/0.2)_0%,rgb(var(--ae-accent-rgb)/0.08)_100%),rgb(var(--ae-surface-elevated-rgb)/0.72)] motion-safe:active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent focus-visible:ring-0 focus-visible:ring-offset-0 data-[disabled]:opacity-55 motion-reduce:transition-none"
                       disabled={isBusy}
                       onClick={() => void openLink('open console', () => bridge.openConsole(), true)}
                     >
@@ -896,11 +896,11 @@ export function App({
                           Open dashboard
                         </span>
                       </div>
-                    </button>
+                    </Toolbar.Button>
                     {hasDiscordLink ? (
-                      <button
-                        type="button"
-                        className="flex min-w-0 cursor-pointer flex-col gap-2.5 rounded-[10px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-2.5 text-left text-ink shadow-[var(--ae-glass-highlight)] transition-[background-color,border-color,transform,opacity] duration-130 ease-out hover:not-disabled:border-accent hover:not-disabled:bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)] motion-safe:active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
+                      <Toolbar.Button
+                        focusableWhenDisabled={false}
+                        className="flex h-auto min-w-0 flex-col items-stretch justify-start gap-2.5 rounded-[10px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-2.5 text-left whitespace-normal text-ink shadow-[var(--ae-glass-highlight)] transition-[background-color,border-color,transform,opacity] duration-130 ease-out hover:not-disabled:border-accent hover:not-disabled:bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)] motion-safe:active:not-disabled:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent focus-visible:ring-0 focus-visible:ring-offset-0 data-[disabled]:opacity-55 motion-reduce:transition-none"
                         disabled={isBusy}
                         onClick={() =>
                           void openLink('open Discord', () => bridge.openDiscord(), true)
@@ -928,9 +928,9 @@ export function App({
                             {discordSubtitle}
                           </span>
                         </div>
-                      </button>
+                      </Toolbar.Button>
                     ) : null}
-                  </div>
+                  </Toolbar.Root>
                   <Card
                     variant="glass"
                     size="sm"
@@ -983,6 +983,7 @@ export function App({
                     <li
                       className="inline-flex min-w-0 items-center gap-1.5 text-[11px] font-semibold text-ink"
                       data-step-state="active"
+                      aria-current="step"
                     >
                       <span
                         className="inline-flex size-[18px] shrink-0 items-center justify-center rounded-full bg-[rgb(var(--ae-accent-rgb)/0.22)] text-[10px] font-semibold text-accent tabular-nums"
@@ -1010,58 +1011,53 @@ export function App({
                   </Button>
                 </Card>
               )}
-              <div
-                className="grid grid-cols-2 gap-[3px] rounded-lg border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-segmented-track)] p-[3px]"
-                role="toolbar"
+              <Toolbar.Root
                 aria-label="Service controls"
+                className="grid grid-cols-2 gap-[3px] rounded-lg border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-segmented-track)] p-[3px]"
               >
                 {showStopConfirm ? (
                   <>
-                    <Button
+                    <Toolbar.Button
                       key="confirm-stop"
-                      variant="danger"
-                      size="sm"
-                      className="h-auto rounded-md border-0 px-2.5 py-1.5 text-xs font-semibold transition-[background-color,color,transform,opacity] duration-120 ease-out motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
+                      focusableWhenDisabled={false}
+                      className="h-auto rounded-md border-0 bg-danger px-2.5 py-1.5 text-xs font-semibold text-canvas transition-[background-color,color,transform,opacity] duration-120 ease-out hover:bg-danger/90 hover:text-canvas motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
                       onClick={() => void runAction('stop', () => bridge.stop())}
                     >
                       Confirm Stop
-                    </Button>
-                    <Button
+                    </Toolbar.Button>
+                    <Toolbar.Button
                       key="cancel-stop"
-                      variant="ghost"
-                      size="sm"
+                      focusableWhenDisabled={false}
                       autoFocus
-                      className="h-auto rounded-md border-0 px-2.5 py-1.5 text-xs font-medium text-ink transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[var(--ae-segmented-active-bg)] hover:not-disabled:shadow-[var(--ae-segmented-active-shadow)] motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
+                      className="h-auto rounded-md border-0 px-2.5 py-1.5 text-xs font-medium text-ink transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[var(--ae-segmented-active-bg)] hover:not-disabled:text-ink hover:not-disabled:shadow-[var(--ae-segmented-active-shadow)] motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
                       onClick={() => setConfirmingStop(false)}
                     >
                       Cancel
-                    </Button>
+                    </Toolbar.Button>
                   </>
                 ) : (
                   <>
-                    <Button
+                    <Toolbar.Button
                       key="restart"
-                      variant="ghost"
-                      size="sm"
-                      className="h-auto rounded-md border-0 px-2.5 py-1.5 text-xs font-medium text-ink transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[var(--ae-segmented-active-bg)] hover:not-disabled:shadow-[var(--ae-segmented-active-shadow)] motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
+                      focusableWhenDisabled={false}
+                      className="h-auto rounded-md border-0 px-2.5 py-1.5 text-xs font-medium text-ink transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[var(--ae-segmented-active-bg)] hover:not-disabled:text-ink hover:not-disabled:shadow-[var(--ae-segmented-active-shadow)] motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
                       disabled={isBusy}
                       onClick={() => void runAction('restart', () => bridge.restart())}
                     >
                       {busyAction === 'restart' ? 'Restarting...' : 'Restart'}
-                    </Button>
-                    <Button
+                    </Toolbar.Button>
+                    <Toolbar.Button
                       key="stop"
-                      variant="ghost"
-                      size="sm"
+                      focusableWhenDisabled={false}
                       className="h-auto rounded-md border-0 px-2.5 py-1.5 text-xs font-medium text-danger transition-[background-color,color,transform,opacity] duration-120 ease-out hover:not-disabled:bg-[rgb(var(--ae-danger-rgb)/0.16)] hover:not-disabled:text-danger motion-safe:active:not-disabled:scale-[0.98] motion-reduce:transition-none"
                       disabled={isBusy}
                       onClick={() => setConfirmingStop(true)}
                     >
                       {busyAction === 'stop' ? 'Stopping...' : 'Stop'}
-                    </Button>
+                    </Toolbar.Button>
                   </>
                 )}
-              </div>
+              </Toolbar.Root>
             </>
           ) : (
             <Button
