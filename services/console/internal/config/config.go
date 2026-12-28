@@ -19,6 +19,9 @@ const errDomain = "console.config"
 // DefaultConfigPath is the canonical in-container configuration path.
 const DefaultConfigPath = "/config/console.yaml"
 
+// DefaultStartpageConfigPath is the default path for the optional user startpage YAML overlay.
+const DefaultStartpageConfigPath = "/config/startpage/startpage.yaml"
+
 var localConfigPath = "/local/config.yaml"
 
 // ResolveConfigPath returns the config file path, checking CONFIG_PATH env,
@@ -67,17 +70,18 @@ func LoadConsoleRepos(configPath string) []string {
 
 // ConsoleConfig holds configuration settings for the console web server.
 type ConsoleConfig struct {
-	Port          string
-	BrainURL      string
-	MemoryURL     string
-	GHRepos       []string
-	GHToken       string
-	GitCommit     string
-	ConfigPath    string
-	KubeAPIServer string
-	VanadisURL    string
-	HaroURL       string
-	DocketURL     string
+	Port                string
+	BrainURL            string
+	MemoryURL           string
+	GHRepos             []string
+	GHToken             string
+	GitCommit           string
+	ConfigPath          string
+	KubeAPIServer       string
+	VanadisURL          string
+	HaroURL             string
+	DocketURL           string
+	StartpageConfigPath string
 	// TokenPath is the ServiceAccount token file for brain/haro/vanadis requests; empty means
 	// k8sauth.DefaultTokenPath.
 	TokenPath string
@@ -85,15 +89,16 @@ type ConsoleConfig struct {
 
 // ConsoleYAMLConfig defines the declarative file schema for console.yaml.
 type ConsoleYAMLConfig struct {
-	Port          string   `yaml:"port"`
-	EriURL        string   `yaml:"eri_url"`
-	MemoryURL     string   `yaml:"memory_url"`
-	GHRepos       []string `yaml:"github_repos"`
-	ConfigPath    string   `yaml:"config_path"`
-	KubeAPIServer string   `yaml:"kube_api_server"`
-	VanadisURL    string   `yaml:"vanadis_url"`
-	HaroURL       string   `yaml:"haro_url"`
-	DocketURL     string   `yaml:"docket_url"`
+	Port                string   `yaml:"port"`
+	EriURL              string   `yaml:"eri_url"`
+	MemoryURL           string   `yaml:"memory_url"`
+	GHRepos             []string `yaml:"github_repos"`
+	ConfigPath          string   `yaml:"config_path"`
+	KubeAPIServer       string   `yaml:"kube_api_server"`
+	VanadisURL          string   `yaml:"vanadis_url"`
+	HaroURL             string   `yaml:"haro_url"`
+	DocketURL           string   `yaml:"docket_url"`
+	StartpageConfigPath string   `yaml:"startpage_config_path"`
 }
 
 // LoadConfig loads configuration from path using os.Getenv.
@@ -185,16 +190,22 @@ func LoadConfigFile(path string, lookup func(string) string) (ConsoleConfig, err
 		}
 	}
 
+	startpageConfigPath := strings.TrimSpace(ycfg.StartpageConfigPath)
+	if startpageConfigPath == "" {
+		startpageConfigPath = DefaultStartpageConfigPath
+	}
+
 	return ConsoleConfig{
-		Port:          port,
-		BrainURL:      eriURL,
-		MemoryURL:     memoryURL,
-		GHRepos:       repos,
-		GHToken:       ghToken,
-		ConfigPath:    cfgPath,
-		KubeAPIServer: kubeAPIServer,
-		VanadisURL:    vanadisURL,
-		HaroURL:       haroURL,
-		DocketURL:     strings.TrimSpace(ycfg.DocketURL),
+		Port:                port,
+		BrainURL:            eriURL,
+		MemoryURL:           memoryURL,
+		GHRepos:             repos,
+		GHToken:             ghToken,
+		ConfigPath:          cfgPath,
+		KubeAPIServer:       kubeAPIServer,
+		VanadisURL:          vanadisURL,
+		HaroURL:             haroURL,
+		DocketURL:           strings.TrimSpace(ycfg.DocketURL),
+		StartpageConfigPath: startpageConfigPath,
 	}, nil
 }

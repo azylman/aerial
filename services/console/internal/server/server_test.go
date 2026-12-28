@@ -1177,3 +1177,60 @@ func TestRunConsoleServer_StartsAndStopsK8sWarmer(t *testing.T) {
 		require.FailNow(t, "runConsoleServer did not shut down cleanly")
 	}
 }
+
+func TestSetupConsoleMux_StartpageRoutes(t *testing.T) {
+	t.Parallel()
+
+	widgetSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/w":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"status":"healthy"}`))
+		case "/h":
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(widgetSrv.Close)
+
+	spFile := filepath.Join(t.TempDir(), "startpage.yaml")
+	yamlCfg := "title: \"Test Startpage\"\ngroups:\n  - name: \"Services\"\n    items:\n      - name: \"Demo\"\n        href: \"/demo/\"\n        health_url: \"" + widgetSrv.URL + "/h\"\n        widget:\n          type: json_api\n          url: \"" + widgetSrv.URL + "/w\"\n          secret_ref: \"DEMO_SECRET\"\n          mappings:\n            - field: \"status\"\n              label: \"State\"\n"
+	require.NoError(t, os.WriteFile(spFile, []byte(yamlCfg), 0o644))
+
+	h := SetupConsoleMux(ConsoleConfig{TokenPath: testSATokenPath, StartpageConfigPath: spFile}, nil)
+
+	for _, path := range []string{"/api/startpage", "/console/api/startpage"} {
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, path, http.NoBody))
+		require.Equal(t, http.StatusOK, rr.Code, path)
+		assert.NotContains(t, rr.Body.String(), "DEMO_SECRET")
+		assert.NotContains(t, rr.Body.String(), widgetSrv.URL)
+		assert.Contains(t, rr.Body.String(), "Test Startpage")
+
+		rrPost := httptest.NewRecorder()
+		h.ServeHTTP(rrPost, httptest.NewRequest(http.MethodPost, path, http.NoBody))
+		assert.Equal(t, http.StatusMethodNotAllowed, rrPost.Code, path)
+	}
+
+	for _, path := range []string{"/api/startpage/widgets", "/console/api/startpage/widgets"} {
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, path, http.NoBody))
+		require.Equal(t, http.StatusOK, rr.Code, path)
+		assert.Contains(t, rr.Body.String(), `"fetched_at"`)
+		assert.Contains(t, rr.Body.String(), `"healthy"`)
+		assert.Contains(t, rr.Body.String(), `"status":"up"`)
+
+		rrPost := httptest.NewRecorder()
+		h.ServeHTTP(rrPost, httptest.NewRequest(http.MethodPost, path, http.NoBody))
+		assert.Equal(t, http.StatusMethodNotAllowed, rrPost.Code, path)
+	}
+
+	badFile := filepath.Join(t.TempDir(), "bad.yaml")
+	require.NoError(t, os.WriteFile(badFile, []byte("groups: [broken"), 0o644))
+	fallbackMux := SetupConsoleMux(ConsoleConfig{TokenPath: testSATokenPath, StartpageConfigPath: badFile}, nil)
+	rrFallback := httptest.NewRecorder()
+	fallbackMux.ServeHTTP(rrFallback, httptest.NewRequest(http.MethodGet, "/api/startpage", http.NoBody))
+	require.Equal(t, http.StatusOK, rrFallback.Code)
+	assert.Contains(t, rrFallback.Body.String(), `"Aerial Core"`)
+}
