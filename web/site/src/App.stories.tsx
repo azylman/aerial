@@ -14,7 +14,7 @@ function setRouteHash(hash: string): void {
 function SearchModalOpener() {
   useEffect(() => {
     // Use '/' rather than Cmd/Ctrl+K so opening stays idempotent under StrictMode double-effects.
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true }));
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true }));
   }, []);
 
   return <App />;

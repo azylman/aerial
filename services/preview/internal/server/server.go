@@ -247,7 +247,33 @@ func (s *Server) handleStorybook(w http.ResponseWriter, r *http.Request) {
 	} else {
 		w.Header().Set("Cache-Control", "no-cache")
 	}
+	if serveComposedRefProbe(w, r, root) {
+		return
+	}
 	http.StripPrefix("/preview/storybook/", http.FileServerFS(root.FS())).ServeHTTP(w, r)
+}
+
+// serveComposedRefProbe answers the legacy stories.json and metadata.json probes
+// the Storybook manager sends for each composed ref (Console, Setup Wizard, Site).
+// Those builds only emit index.json, so a missing probe file under a ref
+// subdirectory gets an empty JSON object instead of a noisy 404.
+func serveComposedRefProbe(w http.ResponseWriter, r *http.Request, root *os.Root) bool {
+	rel := strings.TrimPrefix(r.URL.Path, "/preview/storybook/")
+	dir, name := path.Split(rel)
+	if dir == "" || (name != "stories.json" && name != "metadata.json") {
+		return false
+	}
+	if _, err := root.Stat(path.Clean(rel)); err == nil {
+		return false
+	}
+	if _, err := root.Stat(path.Join(path.Clean(dir), "index.json")); err != nil {
+		return false
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if _, err := w.Write([]byte("{}")); err != nil {
+		return true
+	}
+	return true
 }
 
 type indexItem struct {
