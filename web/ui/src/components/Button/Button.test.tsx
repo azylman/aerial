@@ -18,7 +18,7 @@ describe('Button', () => {
     expect(button.querySelector('svg')).toBeNull();
   });
 
-  it('disables interaction and shows reduced-motion-safe spinner while loading', () => {
+  it('keeps focus while disabling interaction and showing spinner while loading', () => {
     const onClick = vi.fn();
     render(
       <Button loading size="sm" onClick={onClick}>
@@ -26,7 +26,9 @@ describe('Button', () => {
       </Button>,
     );
     const button = screen.getByRole('button', { name: 'Deploying' });
-    expect(button.hasAttribute('disabled')).toBe(true);
+    expect(button.hasAttribute('disabled')).toBe(false);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button.hasAttribute('data-disabled')).toBe(true);
     expect(button.getAttribute('aria-busy')).toBe('true');
     expect(button.getAttribute('data-loading')).toBe('true');
 
@@ -62,7 +64,34 @@ describe('Button', () => {
       </Button>,
     );
     expect(button.hasAttribute('disabled')).toBe(true);
+    expect(button.hasAttribute('data-disabled')).toBe(true);
     fireEvent.click(button);
     expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('supports Base UI render prop, focusableWhenDisabled override, and function className', () => {
+    render(
+      <>
+        <Button
+          nativeButton={false}
+          render={<a href="/docs" />}
+          className={(state) => (state.disabled ? 'is-disabled' : 'is-enabled')}
+        >
+          Read docs
+        </Button>
+        <Button loading focusableWhenDisabled={false}>
+          Saving
+        </Button>
+      </>,
+    );
+
+    const linkButton = screen.getByRole('button', { name: 'Read docs' });
+    expect(linkButton.tagName).toBe('A');
+    expect(linkButton.getAttribute('href')).toBe('/docs');
+    expect(linkButton.getAttribute('type')).toBeNull();
+    expect(linkButton.className).toContain('is-enabled');
+
+    const nonFocusableLoading = screen.getByRole('button', { name: 'Saving' });
+    expect(nonFocusableLoading.hasAttribute('disabled')).toBe(true);
   });
 });
