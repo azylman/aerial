@@ -156,15 +156,14 @@ export function App() {
   // clocks through TabActiveContext (see ViewPanel).
   return (
     <>
-      <div className="hud-container relative z-[1] m-0 flex w-full max-w-none flex-col gap-0">
-        <Header />
-        <TabBar mobile />
+      <Header>
         <Suspense fallback={null}>
           {visited.map((tab) => (
             <ViewPanel key={tab} tab={tab} visible={tab === viewTab} />
           ))}
         </Suspense>
-      </div>
+      </Header>
+      <TabBar mobile />
       <Drawer panels={DRAWER_PANELS} />
     </>
   );

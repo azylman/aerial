@@ -117,16 +117,20 @@ describe('App', () => {
     expect(desktopTabs().getByRole('tab', { name: /Builds/ }).textContent).toContain('2');
   });
 
-  it('mounts the mobile bottom tab bar outside <header> to avoid fixed-position overlap', async () => {
+  it('mounts desktop tabs in the command rail and keeps the mobile bottom tab bar outside header/rail', async () => {
     boot('/console/next/');
     render(<App />);
     await flush();
 
+    const rail = document.getElementById('command-rail');
     const header = document.querySelector('header');
+    const main = document.querySelector('main');
     const desktopList = screen.getByRole('tablist', { name: 'Command Center Views' });
     const mobileList = screen.getByRole('tablist', { name: 'Command Center Views (Mobile)' });
-    expect(header?.contains(desktopList)).toBe(true);
+    expect(rail?.contains(desktopList)).toBe(true);
     expect(header?.contains(mobileList)).toBe(false);
+    expect(rail?.contains(mobileList)).toBe(false);
+    expect(main?.querySelector('[role="tabpanel"]')?.id).toBe('telemetry-view');
   });
 
   it('records upstream failures per resource and keeps the shell up', async () => {

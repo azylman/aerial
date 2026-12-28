@@ -49,24 +49,36 @@ const selectActiveTab = (s: ConsoleState): TabId => s.ui.activeTab;
  * One button per tab, each subscribed to just its own `active` flag and badge count (both
  * primitives), so a tab switch re-renders two buttons and a poll re-renders at most one.
  */
-const TabButton = memo(function TabButton({ tab, mobile }: { readonly tab: TabMeta; readonly mobile: boolean }) {
+const TabButton = memo(function TabButton({
+  tab,
+  mobile,
+  collapsed,
+}: {
+  readonly tab: TabMeta;
+  readonly mobile: boolean;
+  readonly collapsed: boolean;
+}) {
   const active = useConsoleStore((s) => s.ui.activeTab === tab.id);
   const count = useConsoleStore(tab.badge ?? noBadge);
   const setActiveTab = useConsoleStore((s) => s.setActiveTab);
+  const collapsedTitle = count === null ? tab.label : `${tab.label} (${count})`;
   return (
     <Tabs.Tab
       value={tab.id}
       id={tabButtonId(tab.id, mobile)}
       aria-controls={tabPanelId(tab.id)}
+      {...(!mobile && collapsed ? { title: collapsedTitle } : {})}
       className={cn(
-        'view-tab-btn relative inline-flex cursor-pointer items-center justify-center border-none font-[family-name:var(--font-main)] font-medium no-underline transition-[background-color,border-color,color,box-shadow] duration-150 ease-out motion-reduce:transition-none',
+        'view-tab-btn relative inline-flex cursor-pointer items-center border-none font-[family-name:var(--font-main)] font-medium no-underline transition-[background-color,border-color,color,box-shadow] duration-150 ease-out motion-reduce:transition-none',
         mobile
-          ? 'min-h-12 min-w-0 flex-col gap-[3px] rounded-[6px] px-0.5 py-1 text-[0.65rem]'
-          : 'h-auto min-h-7 gap-1.5 rounded-[5px] px-2.5 py-1 text-[0.8rem]',
+          ? 'min-h-12 min-w-0 flex-col justify-center gap-[3px] rounded-[6px] px-0.5 py-1 text-[0.65rem]'
+          : collapsed
+            ? 'h-10 w-full justify-center gap-0 rounded-[8px] px-0 py-0 text-[0.8125rem]'
+            : 'h-auto min-h-9 w-full justify-start gap-2.5 rounded-[8px] px-2.5 py-2 text-[0.8125rem]',
         active
           ? mobile
             ? 'active bg-[var(--tab-active-bg)] text-[var(--tab-active-fg)] shadow-none'
-            : 'active bg-[var(--tab-active-bg)] text-[var(--tab-active-fg)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
+            : 'active bg-[var(--tab-active-bg)] text-[var(--tab-active-fg)] shadow-[inset_2px_0_0_var(--ae-accent),0_1px_2px_rgba(0,0,0,0.08)]'
           : 'bg-transparent text-ink-muted hover:bg-[var(--tab-hover-bg)] hover:text-ink',
       )}
       onClick={() => {
@@ -98,22 +110,32 @@ const TabButton = memo(function TabButton({ tab, mobile }: { readonly tab: TabMe
         </>
       ) : (
         <>
-          <span className="tab-icon inline-flex leading-none">
+          <span className="tab-icon inline-flex shrink-0 leading-none">
             <Icon name={tab.icon} />
           </span>
-          <span>{tab.label}</span>
+          <span className={collapsed ? 'sr-only' : 'min-w-0 flex-1 truncate text-left'}>{tab.label}</span>
           {count === null ? null : (
             <span
               className={cn(
-                'tab-badge rounded-[4px] px-[5px] py-[1px] font-[family-name:var(--font-mono)] text-[0.7rem] font-semibold tabular-nums',
-                active
-                  ? 'bg-[var(--tab-track-bg)] text-[var(--tab-active-fg)]'
-                  : 'bg-[var(--ae-glass-inset)] text-ink-muted',
+                'tab-badge',
+                collapsed
+                  ? 'sr-only'
+                  : 'ml-auto shrink-0 rounded-[4px] px-[5px] py-[1px] font-[family-name:var(--font-mono)] text-[0.7rem] font-semibold tabular-nums',
+                !collapsed &&
+                  (active
+                    ? 'bg-[var(--tab-track-bg)] text-[var(--tab-active-fg)]'
+                    : 'bg-[var(--ae-glass-inset)] text-ink-muted'),
               )}
             >
               {count}
             </span>
           )}
+          {collapsed && count !== null && count > 0 ? (
+            <span
+              aria-hidden="true"
+              className="tab-badge-dot absolute top-1.5 right-1.5 size-1.5 rounded-full bg-accent"
+            />
+          ) : null}
         </>
       )}
     </Tabs.Tab>
@@ -123,9 +145,11 @@ const TabButton = memo(function TabButton({ tab, mobile }: { readonly tab: TabMe
 export interface TabBarProps {
   /** Renders the fixed mobile bottom nav (must mount outside header backdrop-blur/contain). */
   readonly mobile?: boolean;
+  /** Collapses the vertical desktop rail nav to centered icons with title tooltips. */
+  readonly collapsed?: boolean;
 }
 
-export const TabBar = memo(function TabBar({ mobile = false }: TabBarProps) {
+export const TabBar = memo(function TabBar({ mobile = false, collapsed = false }: TabBarProps) {
   const activeTab = useConsoleStore(selectActiveTab);
   const handleValueChange = useCallback((value: unknown) => {
     if (isTabId(value)) {
@@ -134,17 +158,23 @@ export const TabBar = memo(function TabBar({ mobile = false }: TabBarProps) {
     }
   }, []);
   return (
-    <Tabs.Root value={activeTab} onValueChange={handleValueChange} className={mobile ? 'gap-0 md:hidden' : 'gap-0 max-md:hidden'}>
+    <Tabs.Root
+      value={activeTab}
+      onValueChange={handleValueChange}
+      orientation={mobile ? 'horizontal' : 'vertical'}
+      className={mobile ? 'gap-0 md:hidden' : 'w-full gap-0 max-md:hidden data-[orientation=vertical]:flex-col'}
+    >
       <Tabs.List
+        id={mobile ? undefined : 'command-rail-nav'}
         className={
           mobile
             ? 'hud-view-tabs hud-view-tabs-mobile fixed inset-x-0 bottom-0 z-[150] grid min-h-16 w-full grid-cols-6 rounded-none border-0 border-t-[0.5px] border-solid border-t-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-1.5 pt-1 pb-[calc(4px+env(safe-area-inset-bottom,0px))] shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-[16px] md:hidden'
-            : 'hud-view-tabs inline-flex items-center gap-0.5 rounded-[7px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--tab-track-bg)] p-[3px]'
+            : 'hud-view-tabs flex w-full flex-col items-stretch gap-1 border-0 bg-transparent p-0 data-[orientation=vertical]:border-r-0 data-[orientation=vertical]:border-b-0'
         }
         aria-label={mobile ? 'Command Center Views (Mobile)' : 'Command Center Views'}
       >
         {TABS.map((tab) => (
-          <TabButton key={tab.id} tab={tab} mobile={mobile} />
+          <TabButton key={tab.id} tab={tab} mobile={mobile} collapsed={mobile ? false : collapsed} />
         ))}
       </Tabs.List>
     </Tabs.Root>
