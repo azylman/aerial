@@ -40,4 +40,28 @@ describe('Switch', () => {
     fireEvent.click(toggle);
     expect(onCheckedChange).not.toHaveBeenCalled();
   });
+
+  it('supports touch size tier with 48px target on both standalone and labeled switches', () => {
+    render(
+      <>
+        <Switch aria-label="Kiosk lock" size="touch" />
+        <Switch label="Touch alerts" size="touch" />
+      </>,
+    );
+
+    const standalone = screen.getByRole('switch', { name: 'Kiosk lock' });
+    expect(standalone.getAttribute('data-size')).toBe('touch');
+    expect(standalone.className).toContain('h-8');
+    expect(standalone.className).toContain('w-14');
+    expect(standalone.className).toContain('touch-manipulation');
+    expect(standalone.className).toContain('[-webkit-tap-highlight-color:transparent]');
+    expect(standalone.querySelector('span')?.className).toContain('size-6.5');
+    expect(standalone.querySelector('span')?.className).toContain('data-[checked]:translate-x-6');
+
+    const labeled = screen.getByRole('switch', { name: 'Touch alerts' });
+    const label = labeled.closest('label');
+    expect(label?.className).toContain('min-h-12');
+    expect(label?.className).toContain('touch-manipulation');
+    expect(label?.className).toContain('[-webkit-tap-highlight-color:transparent]');
+  });
 });

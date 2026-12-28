@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Switch as BaseSwitch } from '@base-ui/react/switch';
 import { cn } from '../../lib/cn';
 
-export type SwitchSize = 'sm' | 'md';
+export type SwitchSize = 'sm' | 'md' | 'touch';
 
 export interface SwitchProps extends Omit<BaseSwitch.Root.Props, 'children'> {
   size?: SwitchSize;
@@ -15,6 +15,8 @@ const ROOT_BASE_CLASSES =
 const ROOT_SIZE_CLASSES: Record<SwitchSize, string> = {
   sm: 'h-5 w-9',
   md: 'h-6 w-11',
+  touch:
+    "relative h-8 w-14 touch-manipulation [-webkit-tap-highlight-color:transparent] before:absolute before:inset-x-0 before:-inset-y-2 before:content-['']",
 };
 
 const THUMB_BASE_CLASSES =
@@ -23,11 +25,13 @@ const THUMB_BASE_CLASSES =
 const THUMB_SIZE_CLASSES: Record<SwitchSize, string> = {
   sm: 'size-3.5 data-[checked]:translate-x-4',
   md: 'size-4.5 data-[checked]:translate-x-5',
+  touch: 'size-6.5 data-[checked]:translate-x-6',
 };
 
 const LABEL_SIZE_CLASSES: Record<SwitchSize, string> = {
   sm: 'text-xs',
   md: 'text-sm',
+  touch: 'text-base',
 };
 
 export function Switch({
@@ -60,7 +64,12 @@ export function Switch({
   return (
     <label
       data-disabled={disabled ? '' : undefined}
-      className="inline-flex cursor-pointer items-center gap-2.5 select-none text-ink data-[disabled]:cursor-not-allowed"
+      className={cn(
+        'inline-flex cursor-pointer items-center gap-2.5 select-none text-ink data-[disabled]:cursor-not-allowed',
+        size === 'touch'
+          ? 'min-h-12 touch-manipulation [-webkit-tap-highlight-color:transparent]'
+          : undefined,
+      )}
     >
       {switchControl}
       <span className={cn('font-medium', LABEL_SIZE_CLASSES[size], disabled ? 'opacity-50' : undefined)}>

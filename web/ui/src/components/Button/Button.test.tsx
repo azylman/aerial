@@ -94,4 +94,20 @@ describe('Button', () => {
     const nonFocusableLoading = screen.getByRole('button', { name: 'Saving' });
     expect(nonFocusableLoading.hasAttribute('disabled')).toBe(true);
   });
+
+  it('supports touch size tier with 48px target, touch-manipulation, and tap highlight suppression', () => {
+    render(
+      <Button size="touch" loading>
+        Confirm
+      </Button>,
+    );
+    const button = screen.getByRole('button', { name: 'Confirm' });
+    expect(button.getAttribute('data-size')).toBe('touch');
+    expect(button.className).toContain('h-12');
+    expect(button.className).toContain('px-5');
+    expect(button.className).toContain('text-base');
+    expect(button.className).toContain('touch-manipulation');
+    expect(button.className).toContain('[-webkit-tap-highlight-color:transparent]');
+    expect(button.querySelector('svg')?.getAttribute('class')).toContain('size-4.5');
+  });
 });
