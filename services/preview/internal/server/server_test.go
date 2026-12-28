@@ -687,23 +687,87 @@ func TestServer_StorybookRoutes(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), `/preview/storybook/`)
 	assert.Contains(t, rec.Body.String(), `Component Library`)
 
-	// Storybook index.html served with Storybook CSP and no-cache.
+	// Storybook index.html served with Storybook CSP, no-cache, content ETag, and no Last-Modified.
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/storybook/", http.NoBody))
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), "<title>Storybook</title>")
 	assert.Equal(t, storybookCSP, rec.Header().Get("Content-Security-Policy"))
 	assert.Equal(t, "no-cache", rec.Header().Get("Cache-Control"))
+	assert.Empty(t, rec.Header().Get("Last-Modified"))
+	initialETag := rec.Header().Get("ETag")
+	require.NotEmpty(t, initialETag)
 
-	// Hashed assets get immutable cache header.
+	// Matching If-None-Match returns 304 Not Modified.
+	req304 := httptest.NewRequest(http.MethodGet, "/preview/storybook/", http.NoBody)
+	req304.Header.Set("If-None-Match", initialETag)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req304)
+	assert.Equal(t, http.StatusNotModified, rec.Code)
+	assert.Equal(t, initialETag, rec.Header().Get("ETag"))
+	assert.Empty(t, rec.Body.Bytes())
+
+	// Rewriting the file with the same fixed Bazel epoch mtime produces a new ETag
+	// and never returns a stale 304 for either If-None-Match or If-Modified-Since.
+	bazelEpoch := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	indexPath := filepath.Join(sbDir, "index.html")
+	require.NoError(t, os.WriteFile(indexPath, []byte("<!doctype html><title>Storybook v2</title>"), 0o644))
+	require.NoError(t, os.Chtimes(indexPath, bazelEpoch, bazelEpoch))
+
+	reqStale := httptest.NewRequest(http.MethodGet, "/preview/storybook/", http.NoBody)
+	reqStale.Header.Set("If-None-Match", initialETag)
+	reqStale.Header.Set("If-Modified-Since", bazelEpoch.Format(http.TimeFormat))
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, reqStale)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "<title>Storybook v2</title>")
+	updatedETag := rec.Header().Get("ETag")
+	assert.NotEmpty(t, updatedETag)
+	assert.NotEqual(t, initialETag, updatedETag)
+
+	// Stale If-Modified-Since alone (e.g. first reload after upgrade) also returns 200.
+	reqIMS := httptest.NewRequest(http.MethodGet, "/preview/storybook/", http.NoBody)
+	reqIMS.Header.Set("If-Modified-Since", bazelEpoch.Format(http.TimeFormat))
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, reqIMS)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "<title>Storybook v2</title>")
+
+	// Subdirectory without trailing slash redirects; with trailing slash serves its index.html.
+	require.NoError(t, os.MkdirAll(filepath.Join(sbDir, "console", "assets"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(sbDir, "console", "index.html"), []byte("<!doctype html><title>Console</title>"), 0o644))
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/storybook/console", http.NoBody))
+	assert.Equal(t, http.StatusMovedPermanently, rec.Code)
+	assert.Equal(t, "/preview/storybook/console/", rec.Header().Get("Location"))
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/storybook/console?path=/story/x", http.NoBody))
+	assert.Equal(t, http.StatusMovedPermanently, rec.Code)
+	assert.Equal(t, "/preview/storybook/console/?path=/story/x", rec.Header().Get("Location"))
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/storybook/console/", http.NoBody))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "<title>Console</title>")
+
+	// Hashed assets get immutable cache header and content ETag on both 200 and 304.
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/storybook/assets/bundle.js", http.NoBody))
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), "export const ok = true;")
 	assert.Equal(t, "public, max-age=31536000, immutable", rec.Header().Get("Cache-Control"))
+	assetETag := rec.Header().Get("ETag")
+	require.NotEmpty(t, assetETag)
+
+	reqAsset304 := httptest.NewRequest(http.MethodGet, "/preview/storybook/assets/bundle.js", http.NoBody)
+	reqAsset304.Header.Set("If-None-Match", assetETag)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, reqAsset304)
+	assert.Equal(t, http.StatusNotModified, rec.Code)
+	assert.Equal(t, "public, max-age=31536000, immutable", rec.Header().Get("Cache-Control"))
+	assert.Equal(t, assetETag, rec.Header().Get("ETag"))
+	assert.Empty(t, rec.Body.Bytes())
 
 	// Composed app Storybooks: index.json no-cache, nested assets immutable.
-	require.NoError(t, os.MkdirAll(filepath.Join(sbDir, "console", "assets"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(sbDir, "console", "index.json"), []byte("{}"), 0o644))
 	require.NoError(t, os.WriteFile(filepath.Join(sbDir, "console", "assets", "app.js"), []byte("x"), 0o644))
 	rec = httptest.NewRecorder()
@@ -723,6 +787,7 @@ func TestServer_StorybookRoutes(t *testing.T) {
 		rec = httptest.NewRecorder()
 		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/storybook/console/"+probe, http.NoBody))
 		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, "no-cache", rec.Header().Get("Cache-Control"))
 		assert.JSONEq(t, "{}", rec.Body.String())
 		rec = httptest.NewRecorder()
 		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/storybook/"+probe, http.NoBody))
@@ -732,15 +797,62 @@ func TestServer_StorybookRoutes(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, rec.Code)
 	}
 
+	// Directory without index.html returns 404.
+	require.NoError(t, os.MkdirAll(filepath.Join(sbDir, "empty"), 0o755))
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/storybook/empty/", http.NoBody))
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+
 	// Missing asset returns 404.
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/storybook/nope.js", http.NoBody))
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/storybook/assets/nope.js", http.NoBody))
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+	assert.Empty(t, rec.Header().Get("Cache-Control"))
+
+	// Directory redirect under /assets/ does not set immutable Cache-Control.
+	require.NoError(t, os.MkdirAll(filepath.Join(sbDir, "assets", "sub"), 0o755))
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/storybook/assets/sub?v=1", http.NoBody))
+	assert.Equal(t, http.StatusMovedPermanently, rec.Code)
+	assert.Empty(t, rec.Header().Get("Cache-Control"))
+
 	// Publishing to the reserved storybook slug is rejected.
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/v1/previews/storybook", strings.NewReader("x")))
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+type errReadSeeker struct {
+	readErr error
+	seekErr error
+}
+
+func (e errReadSeeker) Read([]byte) (int, error) {
+	if e.readErr != nil {
+		return 0, e.readErr
+	}
+	return 0, io.EOF
+}
+
+func (e errReadSeeker) Seek(int64, int) (int64, error) {
+	if e.seekErr != nil {
+		return 0, e.seekErr
+	}
+	return 0, nil
+}
+
+func TestContentETag_Errors(t *testing.T) {
+	t.Parallel()
+
+	_, err := contentETag(errReadSeeker{readErr: errors.New("boom")})
+	require.ErrorContains(t, err, "hash storybook asset")
+
+	_, err = contentETag(errReadSeeker{seekErr: errors.New("rewind fail")})
+	require.ErrorContains(t, err, "rewind storybook asset")
 }
 
 func TestServer_StorybookDisabledOrMissing(t *testing.T) {
