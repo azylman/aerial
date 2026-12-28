@@ -85,3 +85,40 @@ func TestKernelAmazonNavigateGuardEnginePayloads(t *testing.T) {
 		})
 	}
 }
+
+func TestKernelBrowserClickGuard(t *testing.T) {
+	tests := []struct {
+		name     string
+		server   string
+		raw      string
+		wantDeny bool
+	}{
+		{"e1", "kernel", `{"target":"e1"}`, false},
+		{"e123", "kernel", `{"target":"e123"}`, false},
+		{"f1e2", "kernel", `{"target":"f1e2"}`, false},
+		{"f9e250", "kernel-mcp", `{"target":"f9e250"}`, false},
+		{"f1f2e3", "kernel", `{"target":"f1f2e3"}`, false},
+		{"trimmed", "kernel", `{"target":"  e7 "}`, false},
+		{"id selector", "kernel", `{"target":"#nav-orders"}`, true},
+		{"class selector", "kernel", `{"target":".btn"}`, true},
+		{"attr selector", "kernel", `{"target":"button[type=\"submit\"]"}`, true},
+		{"xpath", "kernel", `{"target":"//a[@id=\"x\"]"}`, true},
+		{"text", "kernel", `{"target":"text=Orders"}`, true},
+		{"role", "kernel", `{"target":"role=link[name=\"Orders\"]"}`, true},
+		{"empty target", "kernel", `{"target":""}`, false},
+		{"missing target", "kernel", `{}`, false},
+		{"non-kernel", "playwright", `{"target":"#nav-orders"}`, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			d := inspectMCPToolCall(ToolArgs{ServerName: tc.server, ToolName: "browser_click", Arguments: json.RawMessage(tc.raw)}, time.Now())
+			require.NotNil(t, d)
+			if tc.wantDeny {
+				assert.Equal(t, DecisionDeny, d.Decision)
+				assert.Contains(t, d.Reason, "browser_snapshot")
+			} else {
+				assert.Equal(t, DecisionAllow, d.Decision)
+			}
+		})
+	}
+}
