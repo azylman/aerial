@@ -496,6 +496,9 @@ func testCSPReportRoute(t *testing.T) {
 		require.GreaterOrEqual(t, cspIdx, 0, "aerial-lan-http-route must define /_csp-report rule")
 		require.GreaterOrEqual(t, catchAllIdx, 0, "aerial-lan-http-route must define / catch-all rule")
 		require.Less(t, cspIdx, catchAllIdx, "/_csp-report rule must precede / catch-all rule")
+		require.Len(t, doc.Spec.Rules[catchAllIdx].BackendRefs, 1, "/ backendRefs")
+		require.Equal(t, "console", doc.Spec.Rules[catchAllIdx].BackendRefs[0].Name, "/ backend name")
+		require.Equal(t, 8080, doc.Spec.Rules[catchAllIdx].BackendRefs[0].Port, "/ backend port")
 	}
 	require.True(t, foundRoute, "HTTPRoute/aerial-lan-http-route not found in %s", gwPath)
 }

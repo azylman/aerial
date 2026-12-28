@@ -332,7 +332,7 @@ spec:
     - backendRefs:
         - group: ""
           kind: Service
-          name: homepage
+          name: console
           port: 8080
           weight: 1
       matches:
