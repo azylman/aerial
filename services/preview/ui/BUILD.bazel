@@ -1,0 +1,73 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@npm//:defs.bzl", "npm_link_all_packages")
+load("@npm//services/preview/ui:typescript/package_json.bzl", tsc_bin = "bin")
+load("@npm//services/preview/ui:vite/package_json.bzl", vite_bin = "bin")
+load("@npm//services/preview/ui:vitest/package_json.bzl", vitest_bin = "bin")
+
+npm_link_all_packages(name = "node_modules")
+
+exports_files(
+    ["package.json"],
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "ui_srcs",
+    srcs = glob(
+        ["**"],
+        exclude = [
+            "BUILD.bazel",
+            "node_modules/**",
+            "dist/**",
+            "storybook-static/**",
+        ],
+    ),
+    visibility = ["//visibility:public"],
+)
+
+js_library(
+    name = "ui_srcs_js",
+    srcs = [":ui_srcs"],
+    data = [":ui_srcs"],
+)
+
+tsc_bin.tsc_test(
+    name = "typecheck_test",
+    args = ["--noEmit"],
+    chdir = package_name(),
+    data = [
+        ":node_modules",
+        ":ui_srcs_js",
+        "//web/theme:theme_js",
+        "//web/ui:ui_js",
+    ],
+)
+
+vitest_bin.vitest_test(
+    name = "ui_test",
+    args = [
+        "run",
+        "--coverage",
+    ],
+    chdir = package_name(),
+    data = [
+        ":node_modules",
+        ":ui_srcs_js",
+        "//web/theme:theme_js",
+        "//web/ui:ui_js",
+    ],
+)
+
+vite_bin.vite(
+    name = "dist",
+    srcs = [
+        ":node_modules",
+        ":ui_srcs_js",
+        "//web/theme:theme_js",
+        "//web/ui:ui_js",
+    ],
+    args = ["build"],
+    chdir = package_name(),
+    out_dirs = ["dist"],
+    visibility = ["//visibility:public"],
+)
