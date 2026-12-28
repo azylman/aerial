@@ -180,7 +180,7 @@ export function HandbookView({
                           className={cn(
                             'handbook-nav-link flex items-center gap-2 rounded-md px-2.5 py-1.5 text-[0.8125rem] no-underline transition-[color,background-color] duration-150 ease-out hover:no-underline',
                             isActive
-                              ? 'active bg-[rgb(var(--ae-accent-rgb)/0.14)] font-semibold text-accent hover:bg-[rgb(var(--ae-accent-rgb)/0.18)] hover:text-accent'
+                              ? 'active bg-[rgb(var(--ae-accent-rgb)/0.14)] font-semibold text-ink hover:bg-[rgb(var(--ae-accent-rgb)/0.18)] hover:text-ink dark:text-accent dark:hover:text-accent'
                               : 'font-medium text-ink-muted hover:bg-surface/60 hover:text-ink'
                           )}
                           aria-current={isActive ? 'page' : undefined}
@@ -203,7 +203,7 @@ export function HandbookView({
           data-testid="handbook-article"
         >
           <div
-            className="mb-4 inline-block rounded-full border border-[rgb(var(--ae-accent-rgb)/0.28)] bg-[rgb(var(--ae-accent-rgb)/0.14)] px-3 py-1 font-mono text-xs font-semibold text-accent"
+            className="mb-4 inline-block rounded-full border border-[rgb(var(--ae-accent-rgb)/0.28)] bg-[rgb(var(--ae-accent-rgb)/0.14)] px-3 py-1 font-mono text-xs font-semibold text-ink dark:text-accent"
             data-testid="handbook-category-badge"
           >
             {displayCategory.number}. {displayCategory.title.toUpperCase()}

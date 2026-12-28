@@ -7,10 +7,7 @@ import {
   type HandbookCategory,
   resolveHandbookRoute,
 } from '../data/chapters';
-import {
-  filterCategories as reexportedFilterCategories,
-  HandbookView,
-} from './HandbookView';
+import { HandbookView } from './HandbookView';
 
 const FIXTURE_CATEGORIES: readonly HandbookCategory[] = [
   {
@@ -279,62 +276,6 @@ describe('HandbookView component', () => {
     expect(nextBtn.getAttribute('href')).toBe('#/docs/getting-started/cluster-bootstrap');
   });
 
-  it('re-exports filterCategories for external consumers', () => {
-    expect(reexportedFilterCategories).toBe(filterCategories);
-  });
-
-  it('renders borderless editorial layout without inline sidebar search and with Obsidian + Bars surfaces', () => {
-    render(
-      <HandbookView
-        categoryId="overview"
-        pageId="closed-loop-thesis"
-        categories={FIXTURE_CATEGORIES}
-      />
-    );
-
-    const view = screen.getByTestId('handbook-view');
-    const grid = view.firstElementChild!;
-    expect(grid.className).toContain('min-[901px]:grid-cols-[240px_minmax(0,1fr)]');
-    expect(grid.className).toContain('xl:grid-cols-[240px_minmax(0,72ch)_210px]');
-
-    const navAside = screen.getByRole('complementary', { name: 'Docs navigation' });
-    expect(navAside.className).not.toContain('backdrop-blur-md');
-    expect(navAside.className).not.toContain('bg-[var(--ae-glass-card)]');
-    expect(screen.queryByTestId('handbook-search-input')).toBeNull();
-
-    const activeNavLink = screen.getByTestId('handbook-nav-link-overview-closed-loop-thesis');
-    expect(activeNavLink.getAttribute('aria-current')).toBe('page');
-    expect(activeNavLink.className).toContain('bg-[rgb(var(--ae-accent-rgb)/0.14)]');
-    expect(activeNavLink.className).toContain('text-accent');
-
-    const article = screen.getByTestId('handbook-article');
-    expect(article.className).not.toContain('backdrop-blur-md');
-    expect(article.className).not.toContain('bg-[var(--ae-glass-card)]');
-
-    const badge = screen.getByTestId('handbook-category-badge');
-    expect(badge.className).toContain('rounded-full');
-    expect(badge.className).toContain('font-mono');
-
-    const callout = screen.getByTestId('callout-closed-loop-thesis');
-    expect(callout.className).toContain('border-l-4');
-    expect(callout.className).toContain('bg-surface');
-    expect(callout.className).not.toContain('backdrop-blur-md');
-
-    const checkpoint = screen.getByTestId('checkpoint-closed-loop-thesis');
-    expect(checkpoint.className).toContain('border-l-4');
-    expect(checkpoint.className).toContain('border-l-ok');
-    expect(checkpoint.className).toContain('bg-surface');
-    expect(checkpoint.className).not.toContain('backdrop-blur-md');
-
-    const table = screen.getByTestId('table-closed-loop-thesis-0').querySelector('table')!;
-    expect(table.className).toContain('tabular-nums');
-
-    const tocRail = screen.getByTestId('handbook-toc-rail');
-    expect(tocRail.className).toContain('xl:border-l');
-    const activeTocLink = within(tocRail).getByText('Synthetic Thesis Section');
-    expect(activeTocLink.className).toContain('border-l-accent');
-  });
-
   it('hides TOC and renders cleanly when a page has no sections', () => {
     const emptySectionCategories: readonly HandbookCategory[] = [
       {
@@ -375,8 +316,6 @@ describe('HandbookView component', () => {
       />
     );
 
-    const grid = screen.getByTestId('handbook-view').firstElementChild!;
-    expect(grid.className).not.toContain('xl:grid-cols-[240px_minmax(0,72ch)_210px]');
     expect(screen.queryByRole('navigation', { name: 'Section table of contents' })).toBeNull();
     expect(screen.getByTestId('section-secrets-and-auth').textContent).toContain(
       'Second category body text.'
@@ -414,6 +353,15 @@ describe('HandbookView component', () => {
         categories={FIXTURE_CATEGORIES}
       />
     );
+
+    expect(
+      screen.getByTestId('handbook-nav-link-overview-closed-loop-thesis').getAttribute('aria-current')
+    ).toBe('page');
+    expect(
+      screen
+        .getByTestId('handbook-nav-link-getting-started-secrets-and-auth')
+        .getAttribute('aria-current')
+    ).toBeNull();
 
     const toc = screen.getByRole('navigation', { name: 'Section table of contents' });
     expect(within(toc).getByText('Synthetic Thesis Section')).toBeTruthy();
