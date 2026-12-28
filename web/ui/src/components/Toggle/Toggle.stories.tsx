@@ -18,7 +18,7 @@ const meta: Meta<typeof Toggle> = {
     },
     size: {
       control: 'select',
-      options: ['sm', 'md'],
+      options: ['sm', 'md', 'touch'],
     },
   },
 };
@@ -54,6 +54,14 @@ export const Groups: Story = {
           <Toggle value="debug" disabled>
             Debug
           </Toggle>
+        </ToggleGroup>
+      </div>
+      <div className="space-y-2">
+        <p className="text-xs font-medium text-ink-muted">Segmented (touch)</p>
+        <ToggleGroup aria-label="Touch mode" variant="segmented" size="touch" defaultValue={['auto']}>
+          <Toggle value="auto">Auto</Toggle>
+          <Toggle value="manual">Manual</Toggle>
+          <Toggle value="sleep">Sleep</Toggle>
         </ToggleGroup>
       </div>
     </div>

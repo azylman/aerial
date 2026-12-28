@@ -7,9 +7,16 @@ import { Deployments, DeployBadge } from './Deployments';
 import { openServiceDrawer } from './openService';
 import { ServiceDiagnostics } from './ServiceDiagnostics';
 import { HealthyCount, ServiceCard, ServicesGrid } from './ServicesGrid';
-import TelemetryView, { OverviewBuildsSection, OverviewSchedulesSection } from './TelemetryView';
+import TelemetryView, {
+  ActiveBuildsKpiCard,
+  ActiveSchedulesKpiCard,
+  ActiveTurnsKpiCard,
+  OverviewBuildsSection,
+  OverviewSchedulesSection,
+  PermetKpiCard,
+} from './TelemetryView';
 import { type FetchMock, json, pending, stubFetch } from '../../test/fetch';
-import { build, chunk, svc } from '../../test/fixtures';
+import { build, chunk, svc, task } from '../../test/fixtures';
 
 const SERVICES: readonly ServiceStatus[] = [
   svc('aerial-eri', 'healthy', 3600),
@@ -433,8 +440,9 @@ describe('OverviewBuildsSection', () => {
     expect(rows).toHaveLength(3);
     expect(within(rows[0] as HTMLElement).getByText('Console Bento View')).toBeTruthy();
     expect(within(rows[0] as HTMLElement).getByText('RUNNING')).toBeTruthy();
-    expect(within(rows[0] as HTMLElement).getByText('1/3 chunks')).toBeTruthy();
+    expect(within(rows[0] as HTMLElement).getByText('1/3 done · 1 active')).toBeTruthy();
     expect(within(rows[2] as HTMLElement).getByText('Recent Completed Build')).toBeTruthy();
+    expect(within(rows[2] as HTMLElement).getByText('2/2 done')).toBeTruthy();
 
     const header = rows[0]?.querySelector('.overview-build-header') as HTMLElement;
     expect(header.getAttribute('aria-expanded')).toBe('false');
@@ -683,19 +691,166 @@ describe('OverviewSchedulesSection', () => {
 });
 
 describe('TelemetryView', () => {
-  it('renders the five sections and expands to the tasks tab', () => {
-    render(<TelemetryView />);
-    seed(cluster());
-    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
-      'Active Agent Turns',
+  it('renders the 4-card semantic KPI strip and asymmetric 2:1 workspace', () => {
+    const { container } = render(<TelemetryView />);
+    const kpiStrip = container.querySelector('.overview-kpi-strip') as HTMLElement;
+    expect(kpiStrip).toBeTruthy();
+
+    // Before first poll: idle / loading fallbacks
+    const cardsBefore = [...kpiStrip.querySelectorAll('.overview-kpi-card')];
+    expect(cardsBefore.map((el) => el.getAttribute('data-kpi'))).toEqual([
+      'permet-score',
+      'active-turns',
+      'active-builds',
+      'active-schedules',
+    ]);
+    expect(cardsBefore.map((el) => el.querySelector('.overview-kpi-value')?.textContent)).toEqual([
+      '—',
+      '0',
+      '0',
+      '0',
+    ]);
+    expect(cardsBefore.map((el) => el.querySelector('.overview-kpi-sub')?.textContent)).toEqual([
+      'Awaiting status',
+      'Loading...',
+      'Loading...',
+      'Loading...',
+    ]);
+
+    // Seed all slices and verify live KPI derivations
+    seed(cluster({
+      active_tasks_count: 1,
+      active_tasks: [task('1', { summary: 'Inspect overview', agent: 'aerial' })],
+    }));
+    seedBuilds(sampleBuilds());
+    seedSchedules(sampleSchedules());
+
+    expect(cardsBefore.map((el) => el.querySelector('.overview-kpi-value')?.textContent)).toEqual([
+      '50%',
+      '1',
+      '3',
+      '4',
+    ]);
+    expect(cardsBefore.map((el) => el.querySelector('.overview-kpi-sub')?.textContent)).toEqual([
+      '2 / 4 Healthy',
+      'In flight / queued',
+      'Running & queued',
+      'Crons & one-shots',
+    ]);
+
+    // Asymmetric 2:1 workspace columns and heading order
+    const primaryCol = container.querySelector('.overview-primary-col') as HTMLElement;
+    const secondaryCol = container.querySelector('.overview-secondary-col') as HTMLElement;
+    expect([...primaryCol.querySelectorAll('h2')].map((h) => h.textContent)).toEqual([
       'Vanadis Build Pipeline',
-      'Upcoming Schedules',
       'Cluster Service Matrix',
       'Deployment Pipeline',
     ]);
+    expect([...secondaryCol.querySelectorAll('h2')].map((h) => h.textContent)).toEqual([
+      'Active Agent Turns',
+      'Upcoming Schedules',
+    ]);
+
     expect(screen.queryByText(/GIT SYNC/)).toBeNull();
-    expect(screen.getByText('ALL WORKERS IDLE // NO PENDING TURNS')).toBeTruthy();
     act(() => screen.getByRole('button', { name: 'Tasks ↗' }).click());
     expect(useConsoleStore.getState().ui.activeTab).toBe('tasks');
+  });
+
+  it('shows unavailable sublabels when status, builds, or schedules fail before first load', () => {
+    act(() => {
+      useConsoleStore.getState().failCluster('HTTP 503');
+      useConsoleStore.getState().failBuilds('HTTP 503');
+      useConsoleStore.getState().failSchedules('HTTP 503');
+    });
+    const { container } = render(
+      <>
+        <PermetKpiCard />
+        <ActiveTurnsKpiCard />
+        <ActiveBuildsKpiCard />
+        <ActiveSchedulesKpiCard />
+      </>,
+    );
+    expect([...container.querySelectorAll('.overview-kpi-value')].map((el) => el.textContent)).toEqual([
+      '—',
+      '0',
+      '0',
+      '0',
+    ]);
+    expect([...container.querySelectorAll('.overview-kpi-sub')].map((el) => el.textContent)).toEqual([
+      'Unavailable',
+      'Unavailable',
+      'Unavailable',
+      'Unavailable',
+    ]);
+  });
+
+  it('retains the last Permet Score percentage when a subsequent status poll fails', () => {
+    seed(cluster());
+    const { container } = render(<PermetKpiCard />);
+    expect(container.querySelector('.overview-kpi-value')?.textContent).toBe('50%');
+    expect(container.querySelector('.overview-kpi-sub')?.textContent).toBe('2 / 4 Healthy');
+
+    act(() => useConsoleStore.getState().failCluster('HTTP 503'));
+    expect(container.querySelector('.overview-kpi-value')?.textContent).toBe('50%');
+    expect(container.querySelector('.overview-kpi-sub')?.textContent).toBe('2 / 4 Healthy');
+  });
+
+  it('isolates KPI card renders to their own Zustand slices', () => {
+    seed(cluster());
+    seedBuilds(sampleBuilds());
+    seedSchedules(sampleSchedules());
+    const renders: Record<string, number> = {};
+    const onRender: ProfilerOnRenderCallback = (id, phase) => {
+      if (phase !== 'mount') renders[id] = (renders[id] ?? 0) + 1;
+    };
+    render(
+      <>
+        <Profiler id="permet" onRender={onRender}>
+          <PermetKpiCard />
+        </Profiler>
+        <Profiler id="turns" onRender={onRender}>
+          <ActiveTurnsKpiCard />
+        </Profiler>
+        <Profiler id="builds" onRender={onRender}>
+          <ActiveBuildsKpiCard />
+        </Profiler>
+        <Profiler id="schedules" onRender={onRender}>
+          <ActiveSchedulesKpiCard />
+        </Profiler>
+      </>,
+    );
+
+    // Uptime-only service poll commits zero KPI cards
+    seed(cluster({ services: SERVICES.map((s) => ({ ...s, uptime_seconds: s.uptime_seconds + 5 })) }));
+    expect(renders).toEqual({});
+
+    // Task count change commits only Active Turns
+    seed(cluster({
+      active_tasks_count: 1,
+      active_tasks: [task('1', { summary: 'Inspect KPI', agent: 'aerial' })],
+    }));
+    expect(renders).toEqual({ turns: 1 });
+
+    // Build count change commits only Active Builds
+    seedBuilds(sampleBuilds({ running_count: 1, queued_count: 0 }));
+    expect(renders).toEqual({ turns: 1, builds: 1 });
+
+    // Schedule count change commits only Active Schedules
+    seedSchedules(sampleSchedules({ summary: { ...sampleSchedules().summary, total_active: 9 } }));
+    expect(renders).toEqual({ turns: 1, builds: 1, schedules: 1 });
+
+    // Service health transition commits only Permet Score
+    seed(cluster({
+      active_tasks_count: 1,
+      active_tasks: [task('1', { summary: 'Inspect KPI', agent: 'aerial' })],
+      services: SERVICES.map((s) => (s.name === 'aerial-vision' ? { ...s, status: 'healthy' } : s)),
+    }));
+    expect(renders).toEqual({ turns: 1, builds: 1, schedules: 1, permet: 1 });
+  });
+
+  it('renders idle empty state for active agent turns inside the secondary column', () => {
+    render(<TelemetryView />);
+    seed(cluster());
+    expect(screen.getByText('ALL WORKERS IDLE // NO PENDING TURNS')).toBeTruthy();
   });
 });

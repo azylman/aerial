@@ -78,7 +78,13 @@ function DialogBackdrop({ className, ...props }: DialogBackdropProps) {
 }
 
 function DialogPopup({ className, ...props }: DialogPopupProps) {
-  return <BaseDialog.Popup className={mergeClassName(POPUP_CLASSES, className)} {...props} />;
+  return (
+    <BaseDialog.Popup
+      data-prevent-screen-swipe="true"
+      className={mergeClassName(POPUP_CLASSES, className)}
+      {...props}
+    />
+  );
 }
 
 function DialogHeader({ className, children, ...props }: DialogHeaderProps) {

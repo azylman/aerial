@@ -217,7 +217,13 @@ function ComboboxPositioner({ sideOffset = 6, className, ...props }: ComboboxPos
 }
 
 function ComboboxPopup({ className, ...props }: ComboboxPopupProps) {
-  return <BaseCombobox.Popup className={mergeClassName(POPUP_CLASSES, className)} {...props} />;
+  return (
+    <BaseCombobox.Popup
+      data-prevent-screen-swipe="true"
+      className={mergeClassName(POPUP_CLASSES, className)}
+      {...props}
+    />
+  );
 }
 
 function ComboboxList({ className, ...props }: ComboboxListProps) {

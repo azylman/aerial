@@ -49,4 +49,57 @@ describe('Select', () => {
     fireEvent.click(lightItem);
     expect(onValueChange).toHaveBeenCalledWith('light', expect.anything());
   });
+
+  it('supports touch size tier and sets data-prevent-screen-swipe="true" by default with override support', () => {
+    const { unmount } = render(
+      <Select.Root size="touch" defaultValue="one" open>
+        <Select.Trigger aria-label="Room">
+          <Select.Value />
+        </Select.Trigger>
+        <Select.Portal>
+          <Select.Positioner>
+            <Select.Popup className="default-swipe-popup">
+              <Select.Item value="one">Living room</Select.Item>
+            </Select.Popup>
+          </Select.Positioner>
+        </Select.Portal>
+      </Select.Root>,
+    );
+
+    const trigger = screen.getByRole('combobox', { name: 'Room' });
+    expect(trigger.getAttribute('data-size')).toBe('touch');
+    expect(trigger.className).toContain('h-12');
+    expect(trigger.className).toContain('touch-manipulation');
+    expect(trigger.className).toContain('[-webkit-tap-highlight-color:transparent]');
+
+    const popup = document.querySelector('.default-swipe-popup');
+    expect(popup?.getAttribute('data-prevent-screen-swipe')).toBe('true');
+
+    const item = screen.getByRole('option', { name: 'Living room' });
+    expect(item.getAttribute('data-size')).toBe('touch');
+    expect(item.className).toContain('min-h-12');
+    expect(item.className).toContain('touch-manipulation');
+    expect(item.className).toContain('[-webkit-tap-highlight-color:transparent]');
+
+    unmount();
+
+    render(
+      <Select.Root defaultValue="one" open>
+        <Select.Trigger aria-label="Room override">
+          <Select.Value />
+        </Select.Trigger>
+        <Select.Portal>
+          <Select.Positioner>
+            <Select.Popup className="override-swipe-popup" data-prevent-screen-swipe="false">
+              <Select.Item value="one">Kitchen</Select.Item>
+            </Select.Popup>
+          </Select.Positioner>
+        </Select.Portal>
+      </Select.Root>,
+    );
+
+    expect(
+      document.querySelector('.override-swipe-popup')?.getAttribute('data-prevent-screen-swipe'),
+    ).toBe('false');
+  });
 });

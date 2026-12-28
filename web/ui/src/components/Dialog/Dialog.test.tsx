@@ -31,6 +31,7 @@ describe('Dialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
 
     const dialog = screen.getByRole('dialog', { name: 'Confirm deploy' });
+    expect(dialog.getAttribute('data-prevent-screen-swipe')).toBe('true');
     expect(dialog.className).toContain('popup-open');
     expect(dialog.querySelector('.custom-header')).not.toBeNull();
     expect(screen.getByText('Rollout details').className).toContain('custom-body');
@@ -64,5 +65,22 @@ describe('Dialog', () => {
     expect(cancel.getAttribute('aria-label')).toBeNull();
     expect(cancel.className).not.toContain('h-9');
     expect(cancel.className).not.toContain('px-4');
+  });
+
+  it('allows overriding data-prevent-screen-swipe on Dialog.Popup', () => {
+    render(
+      <Dialog.Root open>
+        <Dialog.Portal>
+          <Dialog.Backdrop />
+          <Dialog.Popup data-prevent-screen-swipe="false">
+            <Dialog.Title>Swipeable dialog</Dialog.Title>
+          </Dialog.Popup>
+        </Dialog.Portal>
+      </Dialog.Root>,
+    );
+
+    expect(
+      screen.getByRole('dialog', { name: 'Swipeable dialog' }).getAttribute('data-prevent-screen-swipe'),
+    ).toBe('false');
   });
 });

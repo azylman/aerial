@@ -118,6 +118,7 @@ function DrawerPopup({
     <BaseDialog.Popup
       data-side={side}
       data-size={size}
+      data-prevent-screen-swipe="true"
       className={mergeClassName(baseClasses, className)}
       {...props}
     />

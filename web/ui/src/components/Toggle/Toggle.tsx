@@ -4,7 +4,7 @@ import { ToggleGroup as BaseToggleGroup } from '@base-ui/react/toggle-group';
 import { cn } from '../../lib/cn';
 
 export type ToggleVariant = 'pill' | 'segmented';
-export type ToggleSize = 'sm' | 'md';
+export type ToggleSize = 'sm' | 'md' | 'touch';
 
 interface ToggleGroupContextValue {
   variant: ToggleVariant;
@@ -43,6 +43,7 @@ const TOGGLE_VARIANT_CLASSES: Record<ToggleVariant, string> = {
 const TOGGLE_SIZE_CLASSES: Record<ToggleSize, string> = {
   sm: 'h-7 px-2.5 text-xs',
   md: 'h-8 px-3 text-sm',
+  touch: 'h-12 px-4 text-base touch-manipulation [-webkit-tap-highlight-color:transparent]',
 };
 
 function mergeClassName<S>(

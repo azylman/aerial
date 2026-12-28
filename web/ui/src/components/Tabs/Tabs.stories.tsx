@@ -54,3 +54,25 @@ export const Vertical: Story = {
     </Tabs.Root>
   ),
 };
+
+export const Touch: Story = {
+  render: () => (
+    <Tabs.Root defaultValue="rooms" size="touch" className="max-w-lg">
+      <Tabs.List aria-label="Kiosk views">
+        <Tabs.Tab value="rooms">Rooms</Tabs.Tab>
+        <Tabs.Tab value="scenes">Scenes</Tabs.Tab>
+        <Tabs.Tab value="climate">Climate</Tabs.Tab>
+        <Tabs.Indicator />
+      </Tabs.List>
+      <Tabs.Panel value="rooms" className="rounded-lg border border-border bg-surface p-4 text-base text-ink-muted">
+        Room lighting and presence controls.
+      </Tabs.Panel>
+      <Tabs.Panel value="scenes" className="rounded-lg border border-border bg-surface p-4 text-base text-ink-muted">
+        Quick scene triggers sized for touch kiosks.
+      </Tabs.Panel>
+      <Tabs.Panel value="climate" className="rounded-lg border border-border bg-surface p-4 text-base text-ink-muted">
+        HVAC and fan schedules.
+      </Tabs.Panel>
+    </Tabs.Root>
+  ),
+};
