@@ -115,6 +115,26 @@ func TestParseK8sClusterState(t *testing.T) {
 			now:      refTime, wantCount: 1, wantStatuses: map[string]string{"hangar": "unhealthy"},
 		},
 		{
+			name: "healthy deployment ignores stale failed pod", deploymentsJSON: deps(dep("eri", 1, 1, 1)),
+			podsJSON: pods(pod("eri-new", "app=eri", "Running", "", tenSecAgo), pod("eri-old", "app=eri", "Failed", "", twentySecAgo)),
+			now:      refTime, wantCount: 1, wantStatuses: map[string]string{"eri": "healthy"}, wantUptimes: map[string]int64{"eri": 10},
+		},
+		{
+			name: "healthy deployment ignores older succeeded pod", deploymentsJSON: deps(dep("eri", 1, 1, 1)),
+			podsJSON: pods(pod("eri-job", "app=eri", "Succeeded", "", twentySecAgo), pod("eri-new", "app=eri", "Running", "", tenSecAgo)),
+			now:      refTime, wantCount: 1, wantStatuses: map[string]string{"eri": "healthy"}, wantUptimes: map[string]int64{"eri": 10},
+		},
+		{
+			name: "rolling deployment with pending pod and stale failed pod is starting", deploymentsJSON: deps(dep("eri", 1, 0, 0)),
+			podsJSON: pods(pod("eri-new", "app=eri", "Pending", "", noTime), pod("eri-old", "app=eri", "Failed", "", twentySecAgo)),
+			now:      refTime, wantCount: 1, wantStatuses: map[string]string{"eri": "starting"},
+		},
+		{
+			name: "rolling deployment with running not-ready pod and stale failed pod is starting", deploymentsJSON: deps(dep("eri", 1, 0, 0)),
+			podsJSON: pods(pod("eri-new", "app=eri", "Running", "", tenSecAgo), pod("eri-old", "app=eri", "Failed", "", twentySecAgo)),
+			now:      refTime, wantCount: 1, wantStatuses: map[string]string{"eri": "starting"},
+		},
+		{
 			name: "unhealthy pod phase failed", deploymentsJSON: deps(dep("coredns", 1, 0, 0)),
 			podsJSON: pods(pod("coredns-fail", "app.kubernetes.io/name=coredns", "Failed", "", noTime)), now: refTime, wantCount: 1, wantStatuses: map[string]string{"coredns": "unhealthy"},
 		},

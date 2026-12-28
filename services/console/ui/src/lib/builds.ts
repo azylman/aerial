@@ -91,7 +91,7 @@ export function computeBuildChunkStats(build: BuildLike | null | undefined): Bui
   for (const c of chunks) {
     const st = norm(c.status);
     if (st === 'completed' || st === 'merged') completed++;
-    else if (st === 'running' || st === 'in_progress') running++;
+    else if (st === 'running' || st === 'in_progress' || st === 'pr_opened' || st === 'ci_failed' || st === 'deploying') running++;
     else if (st === 'failed') failed++;
   }
   return withPercent({ total: chunks.length, completed, running, failed, pending: chunks.length - completed - running - failed });

@@ -132,19 +132,30 @@ func checkContainerCrashloop(statuses []k8sContainerStatus) bool {
 	return false
 }
 
-func inspectPodHealth(pod k8sPod) (bool, bool, time.Time) {
-	if pod.Status.Phase == "Failed" {
-		return true, false, time.Time{}
+// podHealth classifies a single pod's contribution to its Deployment's health.
+type podHealth struct {
+	crashloop bool
+	failed    bool
+	pending   bool
+	active    bool
+	startTime time.Time
+}
+
+// inspectPodHealth ignores Succeeded pods, tracks Failed pods separately from active
+// crashloops, and only lets non-terminated pods contribute a start time.
+func inspectPodHealth(pod k8sPod) podHealth {
+	switch pod.Status.Phase {
+	case "Succeeded":
+		return podHealth{}
+	case "Failed":
+		return podHealth{failed: true}
 	}
-	if checkContainerCrashloop(pod.Status.ContainerStatuses) || checkContainerCrashloop(pod.Status.InitContainerStatuses) {
-		return true, false, time.Time{}
-	}
-	var st time.Time
+	h := podHealth{pending: pod.Status.Phase == "Pending", active: true}
+	h.crashloop = checkContainerCrashloop(pod.Status.ContainerStatuses) || checkContainerCrashloop(pod.Status.InitContainerStatuses)
 	if pod.Status.StartTime != nil && !pod.Status.StartTime.IsZero() {
-		st = *pod.Status.StartTime
+		h.startTime = *pod.Status.StartTime
 	}
-	isPending := pod.Status.Phase == "Pending"
-	return false, isPending, st
+	return h
 }
 
 func matchPodToDeployment(pod k8sPod, depNames map[string]struct{}) string {
@@ -207,16 +218,17 @@ func deploymentImage(dep k8sDeployment) string {
 func evaluateDeploymentStatus(dep k8sDeployment, pods []k8sPod, now time.Time) (string, int64) {
 	hasCrashloop := false
 	hasPending := false
+	hasFailed := false
+	hasActive := false
 	var earliestStartTime time.Time
 
 	for _, pod := range pods {
-		crash, pending, st := inspectPodHealth(pod)
-		if crash {
-			hasCrashloop = true
-		}
-		if pending {
-			hasPending = true
-		}
+		h := inspectPodHealth(pod)
+		hasCrashloop = hasCrashloop || h.crashloop
+		hasPending = hasPending || h.pending
+		hasFailed = hasFailed || h.failed
+		hasActive = hasActive || h.active
+		st := h.startTime
 		if !st.IsZero() && (earliestStartTime.IsZero() || st.Before(earliestStartTime)) {
 			earliestStartTime = st
 		}
@@ -236,15 +248,21 @@ func evaluateDeploymentStatus(dep k8sDeployment, pods []k8sPod, now time.Time) (
 		uptimeSec = max(int64(now.Sub(dep.Metadata.CreationTimestamp).Seconds()), 0)
 	}
 
+	return classifyDeployment(hasCrashloop, hasPending, hasFailed && !hasActive, readyReplicas, replicas, rolloutUnfinished), uptimeSec
+}
+
+func classifyDeployment(crashloop, pending, failed bool, ready, replicas int32, rolloutUnfinished bool) string {
 	switch {
-	case hasCrashloop:
-		return healthUnhealthy, uptimeSec
-	case hasPending || (readyReplicas < replicas) || rolloutUnfinished:
-		return healthStarting, uptimeSec
-	case readyReplicas >= replicas && replicas > 0:
-		return healthHealthy, uptimeSec
+	case crashloop:
+		return healthUnhealthy
+	case ready >= replicas && replicas > 0 && !rolloutUnfinished:
+		return healthHealthy
+	case ready == 0 && !pending && failed:
+		return healthUnhealthy
+	case pending || ready < replicas || rolloutUnfinished:
+		return healthStarting
 	default:
-		return healthUnhealthy, uptimeSec
+		return healthUnhealthy
 	}
 }
 
