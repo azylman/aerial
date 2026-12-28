@@ -625,11 +625,13 @@ describe('StartpageView', () => {
     expect(screen.getByText('—')).toBeTruthy();
     expect(screen.getByText('auth failed')).toBeTruthy();
     expect(screen.getByText('Node A')).toBeTruthy();
-    expect(screen.getByText('No services in this group')).toBeTruthy();
-    expect(screen.getByText('No bookmarks')).toBeTruthy();
-    const statusLink = screen.getByRole('link', { name: /Status/ });
+    expect(screen.queryByText('No services in this group')).toBeNull();
+    expect(screen.queryByText('No bookmarks')).toBeNull();
+    const bookmarksRegion = screen.getByRole('region', { name: 'Bookmarks' });
+    const statusLink = within(bookmarksRegion).getByRole('link', { name: /Status/ });
     expect(within(statusLink).getByText('ST')).toBeTruthy();
     expect(statusLink.getAttribute('target')).toBe('_blank');
+    expect(statusLink.getAttribute('rel')).toBe('noopener noreferrer');
 
     act(() =>
       useConsoleStore.getState().setStartpageWidgets({
@@ -766,5 +768,148 @@ describe('StartpageView', () => {
 
     expect(commits['a']).toBe(1);
     expect(commits['b']).toBe(0);
+  });
+
+  it('partitions widget cards into 12-column bento and non-widget cards into recessed dock sorted by group order', () => {
+    const config: StartpageConfigResponse = {
+      title: 'Bento Test',
+      weather_enabled: false,
+      groups: [
+        {
+          name: 'Secondary',
+          order: 2,
+          columns: 3,
+          items: [
+            { id: 'tile-b', name: 'Tile B', href: '/tile-b/', has_health: false },
+            {
+              id: 'widget-compact',
+              name: 'Compact Widget',
+              href: '/compact/',
+              has_health: false,
+              widget_type: 'json_api',
+            },
+          ],
+        },
+        {
+          name: 'Primary',
+          order: 1,
+          columns: 3,
+          items: [
+            { id: 'tile-a', name: 'Tile A', href: '/tile-a/', description: 'First launcher', has_health: true },
+            {
+              id: 'widget-ha',
+              name: 'Home Assistant',
+              href: 'https://ha.example.test',
+              has_health: true,
+              widget_type: 'homeassistant',
+            },
+            {
+              id: 'widget-dense',
+              name: 'Dense Metrics',
+              href: '/dense/',
+              has_health: false,
+              widget_type: 'json_api',
+            },
+          ],
+        },
+      ],
+      bookmarks: [
+        {
+          name: 'Ops',
+          order: 2,
+          items: [{ name: 'Logs', href: '/logs/', description: 'Central logs' }],
+        },
+        {
+          name: 'Ref',
+          order: 1,
+          items: [{ name: 'Docs', href: 'https://docs.example.test', icon: 'docs' }],
+        },
+      ],
+    };
+
+    useConsoleStore.getState().setStartpageConfig(config);
+    useConsoleStore.getState().setStartpageWidgets({
+      fetched_at: 't1',
+      health: {
+        'tile-a': { status: 'up', latency_ms: 8 },
+        'widget-ha': { status: 'up', latency_ms: 15 },
+      },
+      widgets: {
+        'widget-dense': {
+          type: 'json_api',
+          status: 'ok',
+          rows: [
+            { label: 'R1', value: '1' },
+            { label: 'R2', value: '2' },
+            { label: 'R3', value: '3' },
+            { label: 'R4', value: '4' },
+          ],
+        },
+        'widget-compact': {
+          type: 'json_api',
+          status: 'ok',
+          rows: [{ label: 'R1', value: '1' }],
+        },
+      },
+    });
+
+    render(<StartpageView showHeader={false} />);
+
+    // Live telemetry bento: ordered by group.order, auto-spanned wide vs compact with semantic accents.
+    const liveSection = screen.getByRole('region', { name: 'Live telemetry' });
+    const liveCards = Array.from(liveSection.querySelectorAll('[data-card-id]')).map((el) => el.getAttribute('data-card-id'));
+    expect(liveCards).toEqual(['widget-ha', 'widget-dense', 'widget-compact']);
+
+    const haSlot = liveSection.querySelector('[data-card-id="widget-ha"]')?.parentElement;
+    const denseSlot = liveSection.querySelector('[data-card-id="widget-dense"]')?.parentElement;
+    const compactSlot = liveSection.querySelector('[data-card-id="widget-compact"]')?.parentElement;
+    expect(haSlot?.getAttribute('data-bento-span')).toBe('wide');
+    expect(haSlot?.className).toContain('lg:col-span-6');
+    expect(denseSlot?.getAttribute('data-bento-span')).toBe('wide');
+    expect(denseSlot?.className).toContain('lg:col-span-6');
+    expect(denseSlot?.querySelector('dl')?.className).toContain('sm:grid-cols-3');
+    expect(compactSlot?.getAttribute('data-bento-span')).toBe('compact');
+    expect(compactSlot?.className).toContain('lg:col-span-3');
+    expect(compactSlot?.querySelector('dl')?.className).not.toContain('sm:grid-cols-3');
+
+    // Quick launch dock: non-widget cards sorted by group.order with tile layout.
+    const dockSection = screen.getByRole('region', { name: 'Quick launch' });
+    const dockCards = Array.from(dockSection.querySelectorAll('[data-card-id]'));
+    expect(dockCards.map((el) => el.getAttribute('data-card-id'))).toEqual(['tile-a', 'tile-b']);
+    expect(dockCards.every((el) => el.getAttribute('data-layout') === 'tile')).toBe(true);
+
+    // Bookmarks ribbon: ordered by group.order with external rel protection.
+    const bookmarksSection = screen.getByRole('region', { name: 'Bookmarks' });
+    const bookmarkLinks = within(bookmarksSection).getAllByRole('link');
+    expect(bookmarkLinks.map((a) => a.textContent)).toEqual(['Docs', 'Logs']);
+    expect(bookmarkLinks[0]?.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(bookmarkLinks[1]?.getAttribute('rel')).toBeNull();
+  });
+
+  it('filters across group names, descriptions, hrefs, ids, and bookmark metadata and shows empty-search fallback', () => {
+    useConsoleStore.getState().setStartpageConfig(SAMPLE_CONFIG);
+    useConsoleStore.getState().setStartpageWidgets(SAMPLE_WIDGETS);
+
+    const { rerender } = render(<StartpageView showHeader={false} searchQuery="plain" />);
+    expect(screen.getByRole('region', { name: 'Bookmarks' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Plain Link/ })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Live telemetry' })).toBeNull();
+
+    // Matches card by description.
+    rerender(<StartpageView showHeader={false} searchQuery="smart home" />);
+    expect(screen.getByText('Home Assistant')).toBeTruthy();
+    expect(screen.queryByText('Aerial Console')).toBeNull();
+
+    // Matches bookmark by group name.
+    rerender(<StartpageView showHeader={false} searchQuery="docs" />);
+    expect(screen.getByRole('link', { name: /Architecture/ })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Status/ })).toBeTruthy();
+
+    // Matches nothing -> shows domain empty-search fallback.
+    rerender(<StartpageView showHeader={false} searchQuery="zzznomatch" />);
+    expect(screen.getByText('No matches for "zzznomatch"')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Live telemetry' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Quick launch' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Bookmarks' })).toBeNull();
   });
 });
