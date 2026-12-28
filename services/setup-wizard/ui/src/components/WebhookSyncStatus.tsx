@@ -1,4 +1,4 @@
-import { Banner, Button } from '@aerial/ui';
+import { Banner, Button, Spinner } from '@aerial/ui';
 import type { WebhookSyncViewState } from '../hooks/useWebhookSync';
 
 export interface WebhookSyncStatusProps {
@@ -20,10 +20,7 @@ export function WebhookSyncStatus({ state, onRetry }: WebhookSyncStatusProps) {
         role="status"
         aria-live="polite"
       >
-        <span
-          className="mt-0.5 size-3.5 shrink-0 animate-spin rounded-full border-2 border-accent/25 border-t-accent motion-reduce:animate-none"
-          aria-hidden="true"
-        />
+        <Spinner size="sm" className="mt-0.5 size-3.5 text-accent" />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <p className="m-0 min-w-0">
             {state.funnelReady

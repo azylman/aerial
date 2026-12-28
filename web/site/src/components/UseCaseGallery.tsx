@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Badge, Card, cn } from '@aerial/ui';
+import { Badge, Card, Tabs, cn } from '@aerial/ui';
 
 export interface UseCaseStep {
   text: string;
@@ -395,29 +395,35 @@ export function UseCaseGallery() {
         <h2 className="mb-3 text-[clamp(1.75rem,3.5vw,2.5rem)] font-extrabold leading-[1.2] text-ink">
           What Aerial Does in Practice
         </h2>
-        <p className="mb-8 max-w-[760px] text-[1.0625rem] leading-[1.6] text-ink-muted">
+        <p className="mb-2 max-w-[760px] text-[1.0625rem] leading-[1.6] text-ink-muted">
           Explore how Aerial handles everyday browser, phone, and scheduling errands alongside
           autonomous code delivery, cross-repository releases, and incident triage.
         </p>
+      </div>
 
+      <Tabs.Root
+        value={activeScenario.id}
+        onValueChange={(value) => setActiveScenarioId(String(value))}
+        className="gap-6"
+      >
         {/* Compact scenario selector */}
-        <div className="mt-5 flex flex-wrap gap-2" role="tablist" aria-label="Use cases navigation">
+        <Tabs.List
+          activateOnFocus
+          aria-label="Use cases navigation"
+          className="flex flex-wrap gap-2 border-b-0"
+        >
           {USE_CASE_SCENARIOS.map((scenario) => {
             const isSelected = activeScenario.id === scenario.id;
             return (
-              <button
+              <Tabs.Tab
                 key={scenario.id}
-                type="button"
-                role="tab"
-                aria-selected={isSelected}
-                aria-controls="usecase-active-panel"
+                value={scenario.id}
                 className={cn(
-                  'inline-flex cursor-pointer items-center gap-2 rounded-full border px-[0.95rem] py-[0.55rem] text-sm font-semibold text-ink transition-[border-color,background-color,box-shadow] duration-150 ease-out hover:border-accent hover:bg-surface-elevated',
+                  'inline-flex h-auto items-center gap-2 rounded-full border px-[0.95rem] py-[0.55rem] text-sm font-semibold text-ink transition-[border-color,background-color,box-shadow] duration-150 ease-out hover:border-accent hover:bg-surface-elevated',
                   isSelected
                     ? 'active border-accent bg-surface-elevated shadow-[0_0_0_1px_var(--ae-accent)]'
                     : 'border-border bg-surface',
                 )}
-                onClick={() => setActiveScenarioId(scenario.id)}
                 data-testid={`usecase-tab-${scenario.id}`}
               >
                 <span
@@ -428,265 +434,270 @@ export function UseCaseGallery() {
                   aria-hidden="true"
                 />
                 <span className="whitespace-nowrap">{scenario.pill}</span>
-              </button>
+              </Tabs.Tab>
             );
           })}
-        </div>
-      </div>
+        </Tabs.List>
 
-      {/* Chat-native Discord thread card */}
-      <Card
-        variant="glass"
-        size="md"
-        className="gap-0 overflow-hidden rounded-[0.875rem] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-0 backdrop-blur-md"
-        id="usecase-active-panel"
-        role="tabpanel"
-        data-testid="usecase-active-panel"
-      >
-        {/* (a) Thread header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-elevated px-4 py-3 sm:px-[1.35rem] sm:py-[0.85rem]">
-          <span className="font-mono text-[0.8125rem] font-semibold text-ink">{activeScenario.channel}</span>
-          <Badge
-            tone={activeScenario.kind === 'errand' ? 'ok' : 'accent'}
-            size="sm"
-            className={cn(
-              'px-[0.6rem] py-[0.2rem] font-mono text-[0.6875rem] font-bold uppercase tracking-[0.04em]',
-              activeScenario.kind === 'errand'
-                ? 'border-ok/32 bg-ok/14 text-ok dark:bg-ok/14'
-                : 'border-accent/32 bg-accent/14 text-accent dark:bg-accent/14',
-            )}
+        {/* Chat-native Discord thread card */}
+        {USE_CASE_SCENARIOS.map((scenario) => (
+          <Tabs.Panel
+            key={scenario.id}
+            value={scenario.id}
+            data-testid="usecase-active-panel"
           >
-            {activeScenario.category}
-          </Badge>
-        </div>
-
-        <div className="flex flex-col gap-4 px-4 py-[1.15rem] sm:gap-5 sm:px-[1.35rem] sm:py-6">
-          {/* (b) Opening message: Aerial proactive alert with options OR user prompt */}
-          {activeScenario.proactive ? (
-            <>
-              <div className="flex items-start gap-[0.85rem]">
-                <div
-                  className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-accent/35 bg-accent/18 font-mono text-xs font-extrabold text-accent sm:size-[2.125rem] sm:text-[0.8125rem]"
-                  aria-hidden="true"
+            <Card
+              variant="glass"
+              size="md"
+              className="gap-0 overflow-hidden rounded-[0.875rem] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-0 backdrop-blur-md"
+            >
+              {/* (a) Thread header */}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-surface-elevated px-4 py-3 sm:px-[1.35rem] sm:py-[0.85rem]">
+                <span className="font-mono text-[0.8125rem] font-semibold text-ink">{scenario.channel}</span>
+                <Badge
+                  tone={scenario.kind === 'errand' ? 'ok' : 'accent'}
+                  size="sm"
+                  className={cn(
+                    'px-[0.6rem] py-[0.2rem] font-mono text-[0.6875rem] font-bold uppercase tracking-[0.04em]',
+                    scenario.kind === 'errand'
+                      ? 'border-ok/32 bg-ok/14 text-ok dark:bg-ok/14'
+                      : 'border-accent/32 bg-accent/14 text-accent dark:bg-accent/14',
+                  )}
                 >
-                  A
-                </div>
-                <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
-                  <div className="flex items-center gap-[0.45rem]">
-                    <span className="text-sm font-bold text-ink">Aerial</span>
-                    <Badge
-                      tone="accent"
-                      size="sm"
-                      className="rounded border-accent/32 bg-accent/16 px-[0.4rem] py-[0.1rem] font-mono text-[0.625rem] font-bold tracking-[0.05em] text-accent dark:bg-accent/16"
-                    >
-                      AGENT
-                    </Badge>
-                    <Badge
-                      tone="ok"
-                      size="sm"
-                      className="rounded border-ok/32 bg-ok/14 px-[0.4rem] py-[0.1rem] font-mono text-[0.625rem] font-bold tracking-[0.05em] text-ok dark:bg-ok/14"
-                    >
-                      {activeScenario.proactive.badge}
-                    </Badge>
-                    <span className="text-xs text-ink-muted">{activeScenario.proactive.meta}</span>
-                  </div>
-                  <div
-                    className="flex flex-col gap-3 rounded-[0.625rem] border border-l-[3px] border-border border-l-accent bg-canvas px-[1.1rem] py-[0.85rem] text-[0.9375rem] leading-[1.55] text-ink"
-                    data-testid="usecase-prompt"
-                  >
-                    <p className="m-0">{activeScenario.prompt}</p>
-                    <div
-                      className="flex flex-wrap gap-2"
-                      data-testid="usecase-approval-options"
-                      aria-label="Remediation options"
-                    >
-                      {activeScenario.proactive.options.map((opt) => (
-                        <span
-                          key={opt.id}
-                          className={cn(
-                            'inline-flex items-center gap-[0.35rem] rounded-[0.45rem] border px-[0.7rem] py-[0.35rem] text-[0.78rem] font-semibold',
-                            opt.selected
-                              ? 'border-accent/55 bg-accent/16 text-ink'
-                              : 'border-border bg-surface-elevated text-ink-muted',
-                          )}
-                          data-testid={`usecase-option-${opt.id}`}
+                  {scenario.category}
+                </Badge>
+              </div>
+
+              <div className="flex flex-col gap-4 px-4 py-[1.15rem] sm:gap-5 sm:px-[1.35rem] sm:py-6">
+                {/* (b) Opening message: Aerial proactive alert with options OR user prompt */}
+                {scenario.proactive ? (
+                  <>
+                    <div className="flex items-start gap-[0.85rem]">
+                      <div
+                        className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-accent/35 bg-accent/18 font-mono text-xs font-extrabold text-accent sm:size-[2.125rem] sm:text-[0.8125rem]"
+                        aria-hidden="true"
+                      >
+                        A
+                      </div>
+                      <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
+                        <div className="flex items-center gap-[0.45rem]">
+                          <span className="text-sm font-bold text-ink">Aerial</span>
+                          <Badge
+                            tone="accent"
+                            size="sm"
+                            className="rounded border-accent/32 bg-accent/16 px-[0.4rem] py-[0.1rem] font-mono text-[0.625rem] font-bold tracking-[0.05em] text-accent dark:bg-accent/16"
+                          >
+                            AGENT
+                          </Badge>
+                          <Badge
+                            tone="ok"
+                            size="sm"
+                            className="rounded border-ok/32 bg-ok/14 px-[0.4rem] py-[0.1rem] font-mono text-[0.625rem] font-bold tracking-[0.05em] text-ok dark:bg-ok/14"
+                          >
+                            {scenario.proactive.badge}
+                          </Badge>
+                          <span className="text-xs text-ink-muted">{scenario.proactive.meta}</span>
+                        </div>
+                        <div
+                          className="flex flex-col gap-3 rounded-[0.625rem] border border-l-[3px] border-border border-l-accent bg-canvas px-[1.1rem] py-[0.85rem] text-[0.9375rem] leading-[1.55] text-ink"
+                          data-testid="usecase-prompt"
                         >
-                          {opt.selected ? (
-                            <span className="font-extrabold text-ok" aria-hidden="true">
-                              ✓
-                            </span>
-                          ) : null}
-                          <span>{opt.label}</span>
-                        </span>
-                      ))}
+                          <p className="m-0">{scenario.prompt}</p>
+                          <div
+                            className="flex flex-wrap gap-2"
+                            data-testid="usecase-approval-options"
+                            aria-label="Remediation options"
+                          >
+                            {scenario.proactive.options.map((opt) => (
+                              <span
+                                key={opt.id}
+                                className={cn(
+                                  'inline-flex items-center gap-[0.35rem] rounded-[0.45rem] border px-[0.7rem] py-[0.35rem] text-[0.78rem] font-semibold',
+                                  opt.selected
+                                    ? 'border-accent/55 bg-accent/16 text-ink'
+                                    : 'border-border bg-surface-elevated text-ink-muted',
+                                )}
+                                data-testid={`usecase-option-${opt.id}`}
+                              >
+                                {opt.selected ? (
+                                  <span className="font-extrabold text-ok" aria-hidden="true">
+                                    ✓
+                                  </span>
+                                ) : null}
+                                <span>{opt.label}</span>
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-start gap-[0.85rem]">
+                      <div
+                        className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-surface-elevated font-mono text-xs font-extrabold text-ink sm:size-[2.125rem] sm:text-[0.8125rem]"
+                        aria-hidden="true"
+                      >
+                        Y
+                      </div>
+                      <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
+                        <div className="flex items-center gap-[0.45rem]">
+                          <span className="text-sm font-bold text-ink">You</span>
+                          <span className="text-xs text-ink-muted">Selected Option</span>
+                        </div>
+                        <div
+                          className="rounded-[0.625rem] border border-border bg-canvas px-[1.1rem] py-[0.85rem] text-[0.9375rem] leading-[1.55] text-ink"
+                          data-testid="usecase-user-choice"
+                        >
+                          {scenario.proactive.userChoice}
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex items-start gap-[0.85rem]">
+                    <div
+                      className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-surface-elevated font-mono text-xs font-extrabold text-ink sm:size-[2.125rem] sm:text-[0.8125rem]"
+                      aria-hidden="true"
+                    >
+                      Y
+                    </div>
+                    <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
+                      <div className="flex items-center gap-[0.45rem]">
+                        <span className="text-sm font-bold text-ink">You</span>
+                        <span className="text-xs text-ink-muted">Discord</span>
+                      </div>
+                      <div
+                        className="rounded-[0.625rem] border border-border bg-canvas px-[1.1rem] py-[0.85rem] text-[0.9375rem] leading-[1.55] text-ink"
+                        data-testid="usecase-prompt"
+                      >
+                        {scenario.prompt}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* (c) Aerial progress-checklist embed row */}
+                <div className="flex items-start gap-[0.85rem]">
+                  <div
+                    className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-accent/35 bg-accent/18 font-mono text-xs font-extrabold text-accent sm:size-[2.125rem] sm:text-[0.8125rem]"
+                    aria-hidden="true"
+                  >
+                    A
+                  </div>
+                  <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
+                    <div className="flex items-center gap-[0.45rem]">
+                      <span className="text-sm font-bold text-ink">Aerial</span>
+                      <Badge
+                        tone="accent"
+                        size="sm"
+                        className="rounded border-accent/32 bg-accent/16 px-[0.4rem] py-[0.1rem] font-mono text-[0.625rem] font-bold tracking-[0.05em] text-accent dark:bg-accent/16"
+                      >
+                        AGENT
+                      </Badge>
+                    </div>
+                    <div className="flex w-full flex-col gap-[0.9rem] rounded-[0.625rem] border border-l-4 border-border border-l-[#2D8A5A] bg-canvas px-4 py-[0.9rem] sm:px-5 sm:py-[1.1rem]">
+                      <div className="flex flex-col gap-1 border-b border-border pb-[0.65rem]">
+                        <div className="flex items-center gap-2">
+                          <CircleCheckIcon className="size-4 shrink-0 text-ok" />
+                          <span className="text-sm font-extrabold text-ink">{scenario.cardTitle}</span>
+                        </div>
+                        <div className="font-mono text-xs text-ink-muted">
+                          Done · {scenario.steps.length} of {scenario.steps.length} completed
+                        </div>
+                      </div>
+
+                      <ul className="m-0 flex list-none flex-col gap-0 p-0">
+                        {scenario.steps.map((step, idx) => (
+                          <li
+                            key={idx}
+                            className="flex flex-col gap-[0.2rem] py-[0.55rem] text-sm leading-[1.45] text-ink first:pt-0 last:pb-0 [&+&]:border-t [&+&]:border-border/45"
+                            data-testid={`usecase-step-${idx}`}
+                          >
+                            <div className="flex items-start gap-[0.55rem]">
+                              <CircleCheckIcon
+                                className={cn(
+                                  'usecase-step-check mt-[0.175rem] size-4 shrink-0',
+                                  step.tag ? 'check-warn' : 'check-ok',
+                                )}
+                                tone={step.tag ? 'warn' : 'ok'}
+                              />
+                              <span className="min-w-0 flex-1 text-ink">
+                                {step.text}
+                                {step.repo ? (
+                                  <span className="ml-[0.45rem] inline-block rounded border border-border bg-surface-elevated px-[0.4rem] py-[0.05rem] align-baseline font-mono text-[0.6875rem] font-semibold text-ink-muted">
+                                    {step.repo}
+                                  </span>
+                                ) : null}
+                                {step.tag ? (
+                                  <span className="ml-2 inline-block rounded-full border border-warn/35 bg-warn/16 px-[0.45rem] py-[0.05rem] align-baseline font-mono text-[0.6875rem] font-bold text-warn">
+                                    {step.tag}
+                                  </span>
+                                ) : null}
+                                {step.duration ? (
+                                  <span className="whitespace-nowrap italic text-ink-muted"> · {step.duration}</span>
+                                ) : null}
+                              </span>
+                              {step.prLabel ? (
+                                <span className="ml-auto inline-flex shrink-0 items-center whitespace-nowrap rounded-md border border-border bg-surface-elevated px-2 py-0.5 font-mono text-[0.6875rem] font-bold text-ink">
+                                  {step.prLabel}
+                                </span>
+                              ) : null}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-[0.7rem]">
+                        <span className="font-mono text-xs font-bold text-ok">Duration {scenario.duration}</span>
+                        <div className="flex flex-wrap gap-[0.4rem]">
+                          {scenario.stackBadges.map((badge, idx) => (
+                            <Badge
+                              key={idx}
+                              tone="neutral"
+                              size="sm"
+                              className="rounded-md border-border bg-surface-elevated px-2 py-[0.15rem] font-mono text-[0.6875rem] font-semibold text-ink-muted"
+                            >
+                              {badge}
+                            </Badge>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* (d) Aerial separate final reply row */}
+                <div className="flex items-start gap-[0.85rem]">
+                  <div
+                    className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-accent/35 bg-accent/18 font-mono text-xs font-extrabold text-accent sm:size-[2.125rem] sm:text-[0.8125rem]"
+                    aria-hidden="true"
+                  >
+                    A
+                  </div>
+                  <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
+                    <div className="flex items-center gap-[0.45rem]">
+                      <span className="text-sm font-bold text-ink">Aerial</span>
+                      <Badge
+                        tone="accent"
+                        size="sm"
+                        className="rounded border-accent/32 bg-accent/16 px-[0.4rem] py-[0.1rem] font-mono text-[0.625rem] font-bold tracking-[0.05em] text-accent dark:bg-accent/16"
+                      >
+                        AGENT
+                      </Badge>
+                    </div>
+                    <div
+                      className="rounded-[0.625rem] border border-ok/30 bg-ok/[0.09] px-[1.1rem] py-[0.85rem] text-[0.9375rem] leading-[1.55] text-ink"
+                      data-testid="usecase-outcome"
+                    >
+                      {scenario.reply}
                     </div>
                   </div>
                 </div>
               </div>
-
-              <div className="flex items-start gap-[0.85rem]">
-                <div
-                  className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-surface-elevated font-mono text-xs font-extrabold text-ink sm:size-[2.125rem] sm:text-[0.8125rem]"
-                  aria-hidden="true"
-                >
-                  Y
-                </div>
-                <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
-                  <div className="flex items-center gap-[0.45rem]">
-                    <span className="text-sm font-bold text-ink">You</span>
-                    <span className="text-xs text-ink-muted">Selected Option</span>
-                  </div>
-                  <div
-                    className="rounded-[0.625rem] border border-border bg-canvas px-[1.1rem] py-[0.85rem] text-[0.9375rem] leading-[1.55] text-ink"
-                    data-testid="usecase-user-choice"
-                  >
-                    {activeScenario.proactive.userChoice}
-                  </div>
-                </div>
-              </div>
-            </>
-          ) : (
-            <div className="flex items-start gap-[0.85rem]">
-              <div
-                className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-border bg-surface-elevated font-mono text-xs font-extrabold text-ink sm:size-[2.125rem] sm:text-[0.8125rem]"
-                aria-hidden="true"
-              >
-                Y
-              </div>
-              <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
-                <div className="flex items-center gap-[0.45rem]">
-                  <span className="text-sm font-bold text-ink">You</span>
-                  <span className="text-xs text-ink-muted">Discord</span>
-                </div>
-                <div
-                  className="rounded-[0.625rem] border border-border bg-canvas px-[1.1rem] py-[0.85rem] text-[0.9375rem] leading-[1.55] text-ink"
-                  data-testid="usecase-prompt"
-                >
-                  {activeScenario.prompt}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* (c) Aerial progress-checklist embed row */}
-          <div className="flex items-start gap-[0.85rem]">
-            <div
-              className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-accent/35 bg-accent/18 font-mono text-xs font-extrabold text-accent sm:size-[2.125rem] sm:text-[0.8125rem]"
-              aria-hidden="true"
-            >
-              A
-            </div>
-            <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
-              <div className="flex items-center gap-[0.45rem]">
-                <span className="text-sm font-bold text-ink">Aerial</span>
-                <Badge
-                  tone="accent"
-                  size="sm"
-                  className="rounded border-accent/32 bg-accent/16 px-[0.4rem] py-[0.1rem] font-mono text-[0.625rem] font-bold tracking-[0.05em] text-accent dark:bg-accent/16"
-                >
-                  AGENT
-                </Badge>
-              </div>
-              <div className="flex w-full flex-col gap-[0.9rem] rounded-[0.625rem] border border-l-4 border-border border-l-[#2D8A5A] bg-canvas px-4 py-[0.9rem] sm:px-5 sm:py-[1.1rem]">
-                <div className="flex flex-col gap-1 border-b border-border pb-[0.65rem]">
-                  <div className="flex items-center gap-2">
-                    <CircleCheckIcon className="size-4 shrink-0 text-ok" />
-                    <span className="text-sm font-extrabold text-ink">{activeScenario.cardTitle}</span>
-                  </div>
-                  <div className="font-mono text-xs text-ink-muted">
-                    Done · {activeScenario.steps.length} of {activeScenario.steps.length} completed
-                  </div>
-                </div>
-
-                <ul className="m-0 flex list-none flex-col gap-0 p-0">
-                  {activeScenario.steps.map((step, idx) => (
-                    <li
-                      key={idx}
-                      className="flex flex-col gap-[0.2rem] py-[0.55rem] text-sm leading-[1.45] text-ink first:pt-0 last:pb-0 [&+&]:border-t [&+&]:border-border/45"
-                      data-testid={`usecase-step-${idx}`}
-                    >
-                      <div className="flex items-start gap-[0.55rem]">
-                        <CircleCheckIcon
-                          className={cn(
-                            'usecase-step-check mt-[0.175rem] size-4 shrink-0',
-                            step.tag ? 'check-warn' : 'check-ok',
-                          )}
-                          tone={step.tag ? 'warn' : 'ok'}
-                        />
-                        <span className="min-w-0 flex-1 text-ink">
-                          {step.text}
-                          {step.repo ? (
-                            <span className="ml-[0.45rem] inline-block rounded border border-border bg-surface-elevated px-[0.4rem] py-[0.05rem] align-baseline font-mono text-[0.6875rem] font-semibold text-ink-muted">
-                              {step.repo}
-                            </span>
-                          ) : null}
-                          {step.tag ? (
-                            <span className="ml-2 inline-block rounded-full border border-warn/35 bg-warn/16 px-[0.45rem] py-[0.05rem] align-baseline font-mono text-[0.6875rem] font-bold text-warn">
-                              {step.tag}
-                            </span>
-                          ) : null}
-                          {step.duration ? (
-                            <span className="whitespace-nowrap italic text-ink-muted"> · {step.duration}</span>
-                          ) : null}
-                        </span>
-                        {step.prLabel ? (
-                          <span className="ml-auto inline-flex shrink-0 items-center whitespace-nowrap rounded-md border border-border bg-surface-elevated px-2 py-0.5 font-mono text-[0.6875rem] font-bold text-ink">
-                            {step.prLabel}
-                          </span>
-                        ) : null}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-[0.7rem]">
-                  <span className="font-mono text-xs font-bold text-ok">Duration {activeScenario.duration}</span>
-                  <div className="flex flex-wrap gap-[0.4rem]">
-                    {activeScenario.stackBadges.map((badge, idx) => (
-                      <Badge
-                        key={idx}
-                        tone="neutral"
-                        size="sm"
-                        className="rounded-md border-border bg-surface-elevated px-2 py-[0.15rem] font-mono text-[0.6875rem] font-semibold text-ink-muted"
-                      >
-                        {badge}
-                      </Badge>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* (d) Aerial separate final reply row */}
-          <div className="flex items-start gap-[0.85rem]">
-            <div
-              className="mt-[0.1rem] inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-accent/35 bg-accent/18 font-mono text-xs font-extrabold text-accent sm:size-[2.125rem] sm:text-[0.8125rem]"
-              aria-hidden="true"
-            >
-              A
-            </div>
-            <div className="flex min-w-0 flex-1 flex-col gap-[0.4rem]">
-              <div className="flex items-center gap-[0.45rem]">
-                <span className="text-sm font-bold text-ink">Aerial</span>
-                <Badge
-                  tone="accent"
-                  size="sm"
-                  className="rounded border-accent/32 bg-accent/16 px-[0.4rem] py-[0.1rem] font-mono text-[0.625rem] font-bold tracking-[0.05em] text-accent dark:bg-accent/16"
-                >
-                  AGENT
-                </Badge>
-              </div>
-              <div
-                className="rounded-[0.625rem] border border-ok/30 bg-ok/[0.09] px-[1.1rem] py-[0.85rem] text-[0.9375rem] leading-[1.55] text-ink"
-                data-testid="usecase-outcome"
-              >
-                {activeScenario.reply}
-              </div>
-            </div>
-          </div>
-        </div>
-      </Card>
+            </Card>
+          </Tabs.Panel>
+        ))}
+      </Tabs.Root>
     </div>
   );
 }

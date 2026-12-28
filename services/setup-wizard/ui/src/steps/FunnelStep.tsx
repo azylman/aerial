@@ -1,7 +1,8 @@
-import { Badge, Button, Card, Field } from '@aerial/ui';
+import { Badge, Button, Card, Field, PasswordField } from '@aerial/ui';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError } from '../api/client';
 import type { ConfigureAddonRequest, ConfigureAddonResponse } from '../api/schemas';
+import { Disclosure } from '../components/Disclosure';
 import { StatusBanner } from '../components/StatusBanner';
 import { WebhookSyncStatus } from '../components/WebhookSyncStatus';
 import { useWebhookSync } from '../hooks/useWebhookSync';
@@ -31,11 +32,11 @@ const CARD_SHELL_CLASS =
 const HERO_TITLE_CLASS =
   "m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
 
-const DISCLOSURE_CLASS =
-  "rounded-xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] px-3.5 py-[11px] shadow-[var(--ae-card-highlight)] [&>summary]:flex [&>summary]:cursor-pointer [&>summary]:list-none [&>summary]:items-center [&>summary]:justify-between [&>summary]:text-[0.85rem] [&>summary]:font-semibold [&>summary]:text-[var(--ae-subtle-ink)] [&>summary::-webkit-details-marker]:hidden [&>summary::after]:inline-block [&>summary::after]:origin-center [&>summary::after]:text-[1.15rem] [&>summary::after]:leading-none [&>summary::after]:font-medium [&>summary::after]:text-[var(--ae-subtle-ink)] [&>summary::after]:content-['›'] [&>summary::after]:transition-[transform,color] [&>summary::after]:duration-[180ms] [&>summary::after]:ease-[cubic-bezier(0.22,1,0.36,1)] [&[open]>summary::after]:rotate-90 motion-reduce:[&>summary::after]:transition-none";
-
 const STEP_INPUT_BASE =
   'h-auto rounded-[10px] border-[0.5px] border-[var(--ae-hairline)] bg-surface-elevated px-[13px] py-[11px] text-[0.93rem] text-ink';
+
+const SECRET_GROUP_BASE =
+  'h-auto rounded-[10px] border-[0.5px] border-[var(--ae-hairline)] bg-surface-elevated text-ink focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/40';
 
 const COMPARE_CARD_CLASS =
   'flex min-w-0 flex-col gap-2 rounded-[14px] border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] px-4 py-3.5 shadow-[var(--ae-card-highlight)]';
@@ -172,12 +173,19 @@ export default function FunnelStep() {
     };
   }, [refreshStatus, shouldPollInfisical]);
 
+  const groupClassName =
+    keyValidation.kind === 'invalid'
+      ? `${SECRET_GROUP_BASE} border-danger/55 bg-danger/8 focus-within:border-danger focus-within:ring-danger/40`
+      : keyValidation.kind === 'valid'
+        ? `${SECRET_GROUP_BASE} border-ok/55 bg-ok/10 focus-within:border-ok focus-within:ring-ok/40`
+        : SECRET_GROUP_BASE;
+
   const inputClassName =
     keyValidation.kind === 'invalid'
-      ? `form-input-danger ${STEP_INPUT_BASE} border-danger/55 bg-danger/8 focus-visible:border-danger focus-visible:ring-danger/40`
+      ? 'form-input-danger px-[13px] py-[11px] text-[0.93rem] text-ink'
       : keyValidation.kind === 'valid'
-        ? `form-input-ok ${STEP_INPUT_BASE} border-ok/55 bg-ok/10 focus-visible:border-ok focus-visible:ring-ok/40`
-        : STEP_INPUT_BASE;
+        ? 'form-input-ok px-[13px] py-[11px] text-[0.93rem] text-ink'
+        : 'px-[13px] py-[11px] text-[0.93rem] text-ink';
 
   function handleSkip(): void {
     markFunnelSkipped();
@@ -425,21 +433,25 @@ export default function FunnelStep() {
                     </Badge>
                   ) : null}
                 </div>
-                <Field.Control
-                  id="tailscale-authkey"
-                  type="password"
-                  className={inputClassName}
-                  value={authKey}
-                  onChange={(e) => {
-                    setAuthKey(e.target.value);
-                    if (submitState.kind === 'error' || submitState.kind === 'success') {
-                      setSubmitState({ kind: 'idle' });
-                    }
-                  }}
-                  placeholder="tskey-auth-..."
-                  autoComplete="off"
-                  aria-invalid={keyValidation.kind === 'invalid'}
-                />
+                <PasswordField.Root>
+                  <PasswordField.Group className={groupClassName}>
+                    <PasswordField.Input
+                      id="tailscale-authkey"
+                      className={inputClassName}
+                      value={authKey}
+                      onChange={(e) => {
+                        setAuthKey(e.target.value);
+                        if (submitState.kind === 'error' || submitState.kind === 'success') {
+                          setSubmitState({ kind: 'idle' });
+                        }
+                      }}
+                      placeholder="tskey-auth-..."
+                      autoComplete="off"
+                      aria-invalid={keyValidation.kind === 'invalid'}
+                    />
+                    <PasswordField.Toggle />
+                  </PasswordField.Group>
+                </PasswordField.Root>
                 {keyValidation.kind === 'invalid' ? (
                   <p className="mt-1 mb-0 text-[0.82rem] leading-[1.4] font-medium text-danger" role="alert">
                     {keyValidation.message}
@@ -455,8 +467,7 @@ export default function FunnelStep() {
                 ) : null}
               </Field.Root>
 
-              <details className={DISCLOSURE_CLASS}>
-                <summary>Need help getting a Tailscale auth key?</summary>
+              <Disclosure summary="Need help getting a Tailscale auth key?">
                 <p className="mt-2.5 mb-0 text-[0.82rem] leading-[1.45] text-[var(--ae-subtle-ink)]">
                   New to Tailscale? A free account works out of the box.
                 </p>
@@ -504,10 +515,9 @@ export default function FunnelStep() {
                     )
                   </li>
                 </ol>
-              </details>
+              </Disclosure>
 
-              <details className={DISCLOSURE_CLASS}>
-                <summary>Advanced · {effectiveHostname}</summary>
+              <Disclosure summary={`Advanced · ${effectiveHostname}`}>
                 <div className="mt-3 flex flex-col gap-3">
                   <Field.Root className="gap-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -541,7 +551,7 @@ export default function FunnelStep() {
                     />
                   </Field.Root>
                 </div>
-              </details>
+              </Disclosure>
             </>
           )}
 

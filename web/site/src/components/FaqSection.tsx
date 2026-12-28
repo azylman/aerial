@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { Card, cn } from '@aerial/ui';
+import { Accordion } from '@aerial/ui';
 
 export interface FaqItem {
   id: string;
@@ -53,12 +52,6 @@ export const FAQ_ITEMS: readonly FaqItem[] = [
 ] as const;
 
 export function FaqSection() {
-  const [expandedId, setExpandedId] = useState<string | null>(FAQ_ITEMS[0]!.id);
-
-  const toggleItem = (id: string) => {
-    setExpandedId((prev) => (prev === id ? null : id));
-  };
-
   return (
     <div className="flex flex-col gap-8" data-testid="faq-section">
       <div>
@@ -73,50 +66,38 @@ export function FaqSection() {
         </p>
       </div>
 
-      <div className="flex flex-col gap-4" role="region" aria-label="Frequently Asked Questions">
-        {FAQ_ITEMS.map((item) => {
-          const isExpanded = expandedId === item.id;
-          return (
-            <Card
-              key={item.id}
-              variant="glass"
-              size="md"
-              className={cn(
-                'gap-0 overflow-hidden rounded-xl border-[0.5px] bg-[var(--ae-glass-card)] p-0 backdrop-blur-md transition-[border-color] duration-150 ease-out hover:border-accent',
-                isExpanded ? 'expanded border-accent' : 'border-[var(--ae-glass-hairline)]',
-              )}
-              data-testid={`faq-item-${item.id}`}
-            >
-              <button
-                type="button"
-                className="flex w-full cursor-pointer items-center gap-4 border-none bg-transparent px-[1.15rem] py-4 text-left text-ink transition-[background-color] duration-150 ease-out hover:bg-surface-elevated sm:px-6 sm:py-5"
-                onClick={() => toggleItem(item.id)}
-                aria-expanded={isExpanded}
-                aria-controls={`faq-answer-${item.id}`}
+      <Accordion.Root
+        defaultValue={[FAQ_ITEMS[0]!.id]}
+        aria-label="Frequently Asked Questions"
+        className="flex flex-col gap-4 divide-y-0 rounded-none border-0 bg-transparent"
+      >
+        {FAQ_ITEMS.map((item) => (
+          <Accordion.Item
+            key={item.id}
+            value={item.id}
+            className="overflow-hidden rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md transition-[border-color] duration-150 ease-out hover:border-accent data-[open]:border-accent"
+            data-testid={`faq-item-${item.id}`}
+          >
+            <Accordion.Header>
+              <Accordion.Trigger
+                className="px-[1.15rem] py-4 text-[1.05rem] font-bold leading-[1.4] text-ink hover:bg-surface-elevated sm:px-6 sm:py-5"
                 data-testid={`faq-btn-${item.id}`}
               >
-                <span className="flex-1 text-[1.05rem] font-bold leading-[1.4] text-ink">{item.question}</span>
-                <span
-                  className="shrink-0 text-xs text-ink-muted transition-[transform] duration-150 ease-out"
-                  aria-hidden="true"
-                >
-                  {isExpanded ? '▲' : '▼'}
-                </span>
-              </button>
-              {isExpanded && (
-                <div
-                  id={`faq-answer-${item.id}`}
-                  className="border-t border-border bg-surface-elevated/30 px-[1.15rem] pb-[1.15rem] sm:px-6 sm:pb-6"
-                  data-testid={`faq-answer-${item.id}`}
-                  role="region"
-                >
-                  <p className="pt-4 text-[0.9375rem] leading-[1.65] text-ink-muted">{item.answer}</p>
-                </div>
-              )}
-            </Card>
-          );
-        })}
-      </div>
+                {item.question}
+              </Accordion.Trigger>
+            </Accordion.Header>
+            <Accordion.Panel
+              id={`faq-answer-${item.id}`}
+              className="border-t border-border bg-surface-elevated/30"
+              data-testid={`faq-answer-${item.id}`}
+            >
+              <p className="px-[0.15rem] pt-3.5 pb-1.5 text-[0.9375rem] leading-[1.65] text-ink-muted sm:px-2 sm:pb-2.5">
+                {item.answer}
+              </p>
+            </Accordion.Panel>
+          </Accordion.Item>
+        ))}
+      </Accordion.Root>
     </div>
   );
 }

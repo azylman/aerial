@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Badge, Card, CopyButton, cn } from '@aerial/ui';
+import { Badge, Card, CopyButton, Toggle, ToggleGroup, cn } from '@aerial/ui';
 import { FactoryStepper } from './FactoryStepper';
 import {
   ENGINEERING_SKILLS,
@@ -125,35 +125,33 @@ function InstallPill({
             {badge}
           </Badge>
         )}
-        <div
-          className="inline-flex w-full flex-wrap items-center justify-between gap-[0.2rem] rounded-lg border border-border bg-canvas p-[0.15rem] sm:w-auto sm:justify-start sm:rounded-full"
-          role="group"
+        <ToggleGroup
+          variant="pill"
+          size="sm"
+          value={[activePlatform.id]}
+          onValueChange={(values) => {
+            const next = values[0] as CliQuickstartPlatformId | undefined;
+            if (next) {
+              onSelectPlatform(next);
+            }
+          }}
           aria-label="Select install platform"
           data-testid={`${pillTestId}-platforms`}
+          className="w-full flex-wrap justify-between gap-[0.2rem] rounded-lg border border-border bg-canvas p-[0.15rem] sm:w-auto sm:justify-start sm:rounded-full"
         >
-          {CLI_QUICKSTART_PLATFORMS.map((platform) => {
-            const isActive = platform.id === activePlatform.id;
-            return (
-              <button
-                key={platform.id}
-                type="button"
-                aria-pressed={isActive}
-                aria-label={platform.pillTitle}
-                title={platform.pillTitle}
-                className={cn(
-                  'flex-1 cursor-pointer whitespace-nowrap rounded-md border px-1.5 py-[0.3rem] text-center text-xs font-semibold transition-[background-color,color,border-color] duration-150 ease-out sm:flex-none sm:rounded-full sm:px-[0.6rem] sm:py-[0.2rem]',
-                  isActive
-                    ? 'active border-accent bg-accent text-canvas'
-                    : 'border-transparent bg-transparent text-ink-muted hover:text-ink',
-                )}
-                onClick={() => onSelectPlatform(platform.id)}
-                data-testid={`${pillTestId}-platform-${platform.id}`}
-              >
-                {platform.pillLabel}
-              </button>
-            );
-          })}
-        </div>
+          {CLI_QUICKSTART_PLATFORMS.map((platform) => (
+            <Toggle
+              key={platform.id}
+              value={platform.id}
+              aria-label={platform.pillTitle}
+              title={platform.pillTitle}
+              data-testid={`${pillTestId}-platform-${platform.id}`}
+              className="h-auto flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-[0.3rem] text-xs font-semibold text-ink-muted hover:border-transparent hover:text-ink data-[pressed]:border-accent data-[pressed]:bg-accent data-[pressed]:text-canvas sm:flex-none sm:rounded-full sm:px-[0.6rem] sm:py-[0.2rem]"
+            >
+              {platform.pillLabel}
+            </Toggle>
+          ))}
+        </ToggleGroup>
       </div>
 
       <div className="flex min-w-0 flex-col items-stretch justify-between gap-[0.65rem] sm:flex-row sm:items-center sm:gap-3">

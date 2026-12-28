@@ -91,12 +91,11 @@ describe('EnginesStep', () => {
     expect(screen.getByText('Configured')).toBeTruthy();
     // Configured engine (Claude Code) is selected by default; switch to Antigravity to test model list and manual save.
     fireEvent.click(screen.getByRole('radio', { name: /Antigravity/i }));
+    fireEvent.click(screen.getByLabelText('Default Model'));
     expect(screen.getByRole('option', { name: 'Gemini 4 Neon (Medium)' })).toBeTruthy();
     expect(screen.getByRole('option', { name: 'Gemini 4 Neon (High)' })).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText('Default Model'), {
-      target: { value: 'gemini-4-neon-high' },
-    });
+    fireEvent.click(screen.getByRole('option', { name: 'Gemini 4 Neon (High)' }));
 
     expect(screen.queryByRole('button', { name: 'Save Credentials' })).toBeNull();
 
@@ -835,9 +834,11 @@ describe('EnginesStep', () => {
 
     // Switch to Antigravity and pick a non-default model.
     fireEvent.click(screen.getByRole('radio', { name: /Antigravity/i }));
-    fireEvent.change(screen.getByLabelText('Default Model'), {
-      target: { value: 'gemini-4-neon-high' },
-    });
+    fireEvent.click(screen.getByLabelText('Default Model'));
+    const highOpt = screen.getByRole('option', { name: 'Gemini 4 Neon (High)' });
+    fireEvent.pointerDown(highOpt);
+    fireEvent.pointerUp(highOpt);
+    fireEvent.click(highOpt);
     expect(window.localStorage.getItem('aerial-setup-selected-engine')).toBe('agy');
     expect(JSON.parse(window.localStorage.getItem('aerial-setup-selected-models') ?? '{}')).toMatchObject({
       agy: 'gemini-4-neon-high',
@@ -849,17 +850,15 @@ describe('EnginesStep', () => {
     await waitFor(() => {
       expect(screen.getByRole('radio', { name: /Antigravity/i }).getAttribute('aria-checked')).toBe('true');
     });
-    expect((screen.getByLabelText('Default Model') as HTMLSelectElement).value).toBe(
-      'gemini-4-neon-high',
-    );
+    expect(screen.getByLabelText('Default Model').textContent).toContain('Gemini 4 Neon (High)');
 
     // Corrupt or non-object stored models fall back cleanly to defaults.
     unmount2();
     window.localStorage.setItem('aerial-setup-selected-models', 'not-json');
     const { unmount: unmount3 } = render(<EnginesStep />);
     await waitFor(() => {
-      expect((screen.getByLabelText('Default Model') as HTMLSelectElement).value).toBe(
-        'gemini-4-neon-medium',
+      expect(screen.getByLabelText('Default Model').textContent).toContain(
+        'Gemini 4 Neon (Medium)',
       );
     });
 
@@ -867,8 +866,8 @@ describe('EnginesStep', () => {
     window.localStorage.setItem('aerial-setup-selected-models', JSON.stringify(['invalid']));
     render(<EnginesStep />);
     await waitFor(() => {
-      expect((screen.getByLabelText('Default Model') as HTMLSelectElement).value).toBe(
-        'gemini-4-neon-medium',
+      expect(screen.getByLabelText('Default Model').textContent).toContain(
+        'Gemini 4 Neon (Medium)',
       );
     });
   });
@@ -1284,9 +1283,11 @@ describe('EnginesStep', () => {
       expect(screen.getByLabelText('Default Model')).toBeTruthy();
     });
 
-    fireEvent.change(screen.getByLabelText('Default Model'), {
-      target: { value: 'gemini-4-neon-high' },
-    });
+    fireEvent.click(screen.getByLabelText('Default Model'));
+    const highOpt = screen.getByRole('option', { name: 'Gemini 4 Neon (High)' });
+    fireEvent.pointerDown(highOpt);
+    fireEvent.pointerUp(highOpt);
+    fireEvent.click(highOpt);
     fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
 
     await waitFor(() => {
@@ -1319,9 +1320,11 @@ describe('EnginesStep', () => {
       expect(screen.getByLabelText('Default Model')).toBeTruthy();
     });
 
-    fireEvent.change(screen.getByLabelText('Default Model'), {
-      target: { value: 'gemini-4-neon-high' },
-    });
+    fireEvent.click(screen.getByLabelText('Default Model'));
+    const highOpt2 = screen.getByRole('option', { name: 'Gemini 4 Neon (High)' });
+    fireEvent.pointerDown(highOpt2);
+    fireEvent.pointerUp(highOpt2);
+    fireEvent.click(highOpt2);
     fireEvent.click(screen.getByRole('button', { name: 'Continue →' }));
 
     await waitFor(() => {

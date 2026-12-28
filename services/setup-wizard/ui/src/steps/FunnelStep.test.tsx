@@ -108,17 +108,24 @@ describe('FunnelStep', () => {
     expect(screen.getByText('Unlocks with Funnel')).toBeTruthy();
 
     // Walkthrough and Advanced hostname disclosure are default-closed and positioned after the Tailscale Auth Key input
-    const summary = screen.getByText('Need help getting a Tailscale auth key?');
-    const details = summary.closest('details');
-    expect(details).toBeTruthy();
-    expect(details?.open).toBe(false);
-    const advancedSummary = screen.getByText('Advanced · aerial-edge');
-    const advancedDetails = advancedSummary.closest('details');
-    expect(advancedDetails).toBeTruthy();
-    expect(advancedDetails?.open).toBe(false);
+    const helpTrigger = screen.getByRole('button', {
+      name: 'Need help getting a Tailscale auth key?',
+    });
+    expect(helpTrigger.getAttribute('aria-expanded')).toBe('false');
+    const advancedTrigger = screen.getByRole('button', { name: 'Advanced · aerial-edge' });
+    expect(advancedTrigger.getAttribute('aria-expanded')).toBe('false');
     const keyInputEl = screen.getByLabelText('Tailscale Auth Key');
-    expect(keyInputEl.compareDocumentPosition(details!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(details!.compareDocumentPosition(advancedDetails!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      keyInputEl.compareDocumentPosition(helpTrigger) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      helpTrigger.compareDocumentPosition(advancedTrigger) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    fireEvent.click(helpTrigger);
+    expect(helpTrigger.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(advancedTrigger);
+    expect(advancedTrigger.getAttribute('aria-expanded')).toBe('true');
 
     const dnsLink = screen.getByRole('link', { name: 'Tailscale DNS' });
     expect(dnsLink.getAttribute('href')).toBe('https://login.tailscale.com/admin/dns');

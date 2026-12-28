@@ -54,8 +54,10 @@ describe('ChangelogView', () => {
     expect(screen.getByTestId('changelog-entry-2026-12-17')).toBeTruthy();
     expect(screen.queryByTestId('changelog-entry-week-of-2026-12-07')).toBeNull();
 
-    // Filter back to All
+    // Filter back to All and verify clicking the active toggle keeps it selected
     fireEvent.click(screen.getByTestId('changelog-filter-all'));
+    fireEvent.click(screen.getByTestId('changelog-filter-all'));
+    expect(screen.getByTestId('changelog-filter-all').getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByTestId('changelog-entry-2026-12-17')).toBeTruthy();
     expect(screen.getByTestId('changelog-entry-week-of-2026-12-07')).toBeTruthy();
   });
