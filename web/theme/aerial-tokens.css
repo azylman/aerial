@@ -12,6 +12,7 @@
  *     "no dark class" remap the semantic vars to --ae-light-* in their own stylesheet.
  */
 :root {
+    --ae-tracking: 0.04em;
     /* Obsidian Glass (dark) */
     --ae-dark-canvas: #0e1018;
     --ae-dark-surface: #161926;
