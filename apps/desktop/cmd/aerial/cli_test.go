@@ -1154,6 +1154,27 @@ func TestCLI_Update_CoreOnlyWithCheckpointApply(t *testing.T) {
 	assert.Contains(t, out, "Run 'aerial update' again once this rollout finishes.")
 }
 
+func TestCLI_Update_CorePin404ReturnsError(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, err := w.Write([]byte("not found"))
+		assert.NoError(t, err)
+	}))
+	t.Cleanup(srv.Close)
+
+	drv := &fakeRefreshDriver{fakeDriver: &fakeDriver{status: vm.VMStatus{State: vm.VMStateRunning}, wizardURL: srv.URL + "/"}}
+	h := newTestCLIWithRefreshDriver(t, drv, &fakeImageFetcher{})
+	h.cli.httpClient = srv.Client()
+
+	err := h.cli.Run(t.Context(), []string{"update", "--core", "--check"})
+	require.ErrorContains(t, err, "HTTP 404")
+
+	err = h.cli.Run(t.Context(), []string{"update", "--core"})
+	require.ErrorContains(t, err, "HTTP 404")
+}
+
 func TestCLI_Update_RuntimeOnlyAndForce(t *testing.T) {
 	t.Parallel()
 

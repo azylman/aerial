@@ -23,7 +23,6 @@ import (
 // CorePinUpdateInfo describes the Aerial Core pin update status from setup-wizard.
 type CorePinUpdateInfo struct {
 	Available          bool     `json:"available"`
-	LegacyWizard       bool     `json:"legacy_wizard,omitempty"`
 	Pinned             bool     `json:"pinned"`
 	CurrentCommit      string   `json:"current_commit,omitempty"`
 	LatestCommit       string   `json:"latest_commit,omitempty"`
@@ -101,20 +100,28 @@ func (s *DesktopService) installedVMVersion() string {
 	return s.releaseVersion
 }
 
-func (s *DesktopService) persistInstalledVMVersion(ctx context.Context) {
+func (s *DesktopService) resolveFetchVMVersion(ctx context.Context) (string, error) {
 	resolved := strings.TrimSpace(s.releaseVersion)
-	if strings.EqualFold(resolved, "latest") {
-		if resolver, ok := s.fetcher.(vmVersionResolver); ok {
-			tag, err := resolver.ResolveLatestVMVersion(ctx)
-			if err != nil {
-				slog.Warn("failed to resolve concrete installed VM version", "error", err)
-				return
-			}
-			resolved = strings.TrimSpace(tag)
-		} else {
-			return
-		}
+	if !strings.EqualFold(resolved, "latest") {
+		return resolved, nil
 	}
+	resolver, ok := s.fetcher.(vmVersionResolver)
+	if !ok {
+		return resolved, nil
+	}
+	tag, err := resolver.ResolveLatestVMVersion(ctx)
+	if err != nil {
+		return "", oops.In(errDomain).Wrapf(err, "resolve latest VM version")
+	}
+	tag = strings.TrimSpace(tag)
+	if tag == "" {
+		return resolved, nil
+	}
+	return tag, nil
+}
+
+func (s *DesktopService) persistInstalledVMVersion(resolved string) {
+	resolved = strings.TrimSpace(resolved)
 	if resolved == "" || strings.EqualFold(resolved, "latest") {
 		return
 	}
@@ -132,16 +139,6 @@ func (s *DesktopService) persistInstalledVMVersion(ctx context.Context) {
 	}
 }
 
-func (s *DesktopService) supportsLegacyVMVersionUpdate(ctx context.Context) bool {
-	if _, ok := s.driver.(vm.RuntimeRefresher); !ok {
-		return false
-	}
-	statusCtx, cancel := context.WithTimeout(ctx, buildConcurrencyTimeout)
-	defer cancel()
-	st, err := s.driver.Status(statusCtx)
-	return err == nil && st.State != vm.VMStateNotInstalled && st.State != vm.VMStateError
-}
-
 func (s *DesktopService) checkVMUpdate(ctx context.Context) (installer.VMUpdateInfo, error) {
 	currentVersion := s.installedVMVersion()
 	checker, ok := s.fetcher.(vmUpdateChecker)
@@ -150,18 +147,7 @@ func (s *DesktopService) checkVMUpdate(ctx context.Context) (installer.VMUpdateI
 			CurrentVersion: currentVersion,
 		}, nil
 	}
-	info, err := checker.CheckVMUpdate(ctx, currentVersion)
-	if err != nil {
-		return installer.VMUpdateInfo{}, err
-	}
-	if !info.UpdateAvailable &&
-		strings.TrimSpace(info.LatestVersion) != "" &&
-		strings.EqualFold(strings.TrimSpace(currentVersion), "latest") &&
-		strings.EqualFold(strings.TrimSpace(info.CurrentVersion), "latest") &&
-		s.supportsLegacyVMVersionUpdate(ctx) {
-		info.UpdateAvailable = true
-	}
-	return info, nil
+	return checker.CheckVMUpdate(ctx, currentVersion)
 }
 
 func (s *DesktopService) getCorePinUpdateStatus(ctx context.Context) CorePinUpdateInfo {
@@ -195,22 +181,18 @@ func (s *DesktopService) getCorePinUpdateStatus(ctx context.Context) CorePinUpda
 		_ = resp.Body.Close()
 	}()
 
-	switch resp.StatusCode {
-	case http.StatusNotFound:
-		return CorePinUpdateInfo{Available: false, LegacyWizard: true}
-	case http.StatusOK:
-		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		if readErr != nil {
-			return CorePinUpdateInfo{Available: false}
-		}
-		var payload CorePinUpdateInfo
-		if unmarshalErr := json.Unmarshal(body, &payload); unmarshalErr != nil {
-			return CorePinUpdateInfo{Available: false}
-		}
-		return payload
-	default:
+	if resp.StatusCode != http.StatusOK {
 		return CorePinUpdateInfo{Available: false}
 	}
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if readErr != nil {
+		return CorePinUpdateInfo{Available: false}
+	}
+	var payload CorePinUpdateInfo
+	if unmarshalErr := json.Unmarshal(body, &payload); unmarshalErr != nil {
+		return CorePinUpdateInfo{Available: false}
+	}
+	return payload
 }
 
 func (s *DesktopService) applyCorePinUpdate(ctx context.Context) (CorePinUpdateResult, error) {
@@ -286,46 +268,6 @@ func (s *DesktopService) CheckAllUpdates(ctx context.Context) (AllUpdatesStatus,
 	}, nil
 }
 
-func (s *DesktopService) resumeCoreReconciliation(ctx context.Context) {
-	resumer, ok := s.driver.(vm.CoreReconcileResumer)
-	if !ok {
-		return
-	}
-	resumeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), vm.CoreReconcileResumeTimeout)
-	defer cancel()
-	const maxAttempts = 3
-	backoff := 100 * time.Millisecond
-	var lastErr error
-	for attempt := 1; attempt <= maxAttempts; attempt++ {
-		if err := resumer.ResumeCoreReconciliation(resumeCtx); err == nil {
-			return
-		} else {
-			lastErr = err
-		}
-		if attempt == maxAttempts {
-			break
-		}
-		timer := time.NewTimer(backoff)
-		select {
-		case <-resumeCtx.Done():
-			timer.Stop()
-			lastErr = resumeCtx.Err()
-		case <-timer.C:
-		}
-		if resumeCtx.Err() != nil {
-			break
-		}
-		backoff *= 2
-	}
-	if errors.Is(lastErr, vm.ErrCoreSuspendStateRead) {
-		slog.Warn("could not check Flux aerial-core/aerial-config suspension state", "error", lastErr)
-		s.appendActivityLog("updates", fmt.Sprintf("Warning: could not check Flux aerial-core/aerial-config suspension state: %v", lastErr))
-		return
-	}
-	slog.Warn("failed to resume Flux aerial-core/aerial-config reconciliation", "error", lastErr, "recovery_command", vm.ManualResumeCoreCmd)
-	s.appendActivityLog("updates", fmt.Sprintf("Warning: failed to resume Flux aerial-core/aerial-config reconciliation: %v (run inside VM: %s)", lastErr, vm.ManualResumeCoreCmd))
-}
-
 func (s *DesktopService) pruneDiskBeforeUpdate(ctx context.Context) {
 	pruner, ok := s.driver.(vm.DiskPruner)
 	if !ok {
@@ -380,30 +322,8 @@ func (s *DesktopService) ApplyClusterUpdates(ctx context.Context) (ClusterUpdate
 		s.appendActivityLog("updates", "Aerial VM runtime updated")
 	}
 
-	if result.RuntimeUpdated && !coreInfo.Available && !coreInfo.LegacyWizard {
+	if result.RuntimeUpdated && !coreInfo.Available {
 		coreInfo = s.getCorePinUpdateStatus(ctx)
-	}
-	// Always attempt recovery of any aerial-core suspension left behind by an earlier
-	// interrupted or failed legacy bootstrap once the VM is reachable, including on runs
-	// that skip the legacy-bootstrap branch or fail during the core-pin POST.
-	if coreInfo.Available || coreInfo.LegacyWizard {
-		defer s.resumeCoreReconciliation(ctx)
-	}
-
-	if coreInfo.LegacyWizard {
-		if bootstrapper, ok := s.driver.(vm.LegacyWizardBootstrapper); ok {
-			if !pruned {
-				s.pruneDiskBeforeUpdate(ctx)
-				pruned = true
-			}
-			s.appendActivityLog("updates", "Upgrading legacy setup-wizard...")
-			if err := bootstrapper.BootstrapLegacySetupWizard(ctx); err != nil {
-				s.appendActivityLog("updates", fmt.Sprintf("Legacy setup-wizard bootstrap failed: %v", err))
-				return result, oops.In(errDomain).Wrapf(err, "bootstrap legacy setup-wizard")
-			}
-			s.appendActivityLog("updates", "Legacy setup-wizard upgraded")
-			coreInfo = s.getCorePinUpdateStatus(ctx)
-		}
 	}
 
 	if coreInfo.HasUpdate {

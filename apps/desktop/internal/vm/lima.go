@@ -28,19 +28,14 @@ const (
 	defaultHealthURL          = "http://127.0.0.1:30090/healthz"
 	defaultHealthPollInterval = 2 * time.Second
 	// Cold root-disk refreshes re-pull containerd layers before setup-wizard /healthz responds.
-	defaultHealthTimeout    = 15 * time.Minute
-	defaultCoreImagesURL    = "https://raw.githubusercontent.com/azylman/aerial/image-tags/core-images.json"
-	setupWizardImagePrefix  = "ghcr.io/azylman/aerial-setup-wizard:"
-	maxCoreImagesBodyBytes  = 1 << 20
-	defaultBootstrapTimeout = 30 * time.Second
-	setupWizardURLPath      = "/var/lib/aerial/setup-wizard-url.txt"
-	defaultTailLines        = 100
+	defaultHealthTimeout = 15 * time.Minute
+	setupWizardURLPath   = "/var/lib/aerial/setup-wizard-url.txt"
+	defaultTailLines     = 100
 )
 
 var (
 	tokenParamPattern = regexp.MustCompile(`(?i)([?&]token=)[^&\s"']+`)
 	limaMsgPattern    = regexp.MustCompile(`\bmsg="((?:[^"\\]|\\.)*)"`)
-	corePinSHAPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
 // ImageEnsurer resolves or downloads the VM disk image for the given config.
@@ -58,7 +53,6 @@ type LimaDriverConfig struct {
 	HealthURL          string
 	HealthPollInterval time.Duration
 	HealthTimeout      time.Duration
-	CoreImagesURL      string
 	Runner             ExecRunner
 	HTTPClient         *http.Client
 	ImageEnsurer       ImageEnsurer
@@ -76,7 +70,6 @@ type LimaDriver struct {
 	healthURL          string
 	healthPollInterval time.Duration
 	healthTimeout      time.Duration
-	coreImagesURL      string
 	runner             ExecRunner
 	httpClient         *http.Client
 	imageEnsurer       ImageEnsurer
@@ -256,10 +249,6 @@ func NewLimaDriver(cfg LimaDriverConfig) (*LimaDriver, error) {
 	if healthTimeout <= 0 {
 		healthTimeout = defaultHealthTimeout
 	}
-	coreImagesURL := strings.TrimSpace(cfg.CoreImagesURL)
-	if coreImagesURL == "" {
-		coreImagesURL = defaultCoreImagesURL
-	}
 	runner := cfg.Runner
 	if runner == nil {
 		runner = OSExecRunner{}
@@ -279,7 +268,6 @@ func NewLimaDriver(cfg LimaDriverConfig) (*LimaDriver, error) {
 		healthURL:          healthURL,
 		healthPollInterval: pollInterval,
 		healthTimeout:      healthTimeout,
-		coreImagesURL:      coreImagesURL,
 		runner:             runner,
 		httpClient:         client,
 		imageEnsurer:       cfg.ImageEnsurer,
@@ -1312,9 +1300,8 @@ func (d *LimaDriver) RefreshRuntime(ctx context.Context, cfg VMConfig) error {
 }
 
 var (
-	_ RuntimeRefresher         = (*LimaDriver)(nil)
-	_ LegacyWizardBootstrapper = (*LimaDriver)(nil)
-	_ DiskPruner               = (*LimaDriver)(nil)
+	_ RuntimeRefresher = (*LimaDriver)(nil)
+	_ DiskPruner       = (*LimaDriver)(nil)
 )
 
 // /usr/local/bin/aerial-prune-cache.sh is provisioned by the companion VM cache-pruning change

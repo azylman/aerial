@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 
 	"github.com/azylman/aerial/apps/desktop/internal/installer"
@@ -23,13 +22,11 @@ const (
 
 type pruningVMDriver struct {
 	fakeVMDriver
-	mu           sync.Mutex
-	pruneCalls   int
-	pruneErr     error
-	pruneHasDL   bool
-	bootstrapped int
-	onPrune      func()
-	onBootstrap  func()
+	mu         sync.Mutex
+	pruneCalls int
+	pruneErr   error
+	pruneHasDL bool
+	onPrune    func()
 }
 
 func (p *pruningVMDriver) PruneDisk(ctx context.Context) error {
@@ -44,21 +41,10 @@ func (p *pruningVMDriver) PruneDisk(ctx context.Context) error {
 	return err
 }
 
-func (p *pruningVMDriver) BootstrapLegacySetupWizard(_ context.Context) error {
-	p.mu.Lock()
-	p.bootstrapped++
-	cb := p.onBootstrap
-	p.mu.Unlock()
-	if cb != nil {
-		cb()
-	}
-	return nil
-}
-
-func (p *pruningVMDriver) pruneState() (int, bool, int) {
+func (p *pruningVMDriver) pruneState() (int, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.pruneCalls, p.pruneHasDL, p.bootstrapped
+	return p.pruneCalls, p.pruneHasDL
 }
 
 func TestUpdateQueue_PruneDiskBeforeUpdateAllRunsOnce(t *testing.T) {
@@ -131,10 +117,9 @@ func TestUpdateQueue_PruneDiskBeforeUpdateAllRunsOnce(t *testing.T) {
 
 			svc.pollUpdateQueueOnce(t.Context())
 
-			calls, hasDL, bootstraps := drv.pruneState()
+			calls, hasDL := drv.pruneState()
 			assert.Equal(t, tc.wantPrunes, calls)
 			assert.Equal(t, tc.wantPrunes > 0, hasDL)
-			assert.Equal(t, 0, bootstraps)
 			mu.Lock()
 			assert.Equal(t, tc.wantOrder, order)
 			mu.Unlock()
@@ -221,9 +206,9 @@ func TestUpdateQueue_PruneDiskStandaloneAndErrorResilience(t *testing.T) {
 
 			svc.pollUpdateQueueOnce(t.Context())
 
-			calls, _, bootstraps := drv.pruneState()
+			calls, hasDL := drv.pruneState()
 			assert.Equal(t, tc.wantPrunes, calls)
-			assert.Equal(t, 0, bootstraps)
+			assert.Equal(t, tc.wantPrunes > 0, hasDL)
 			qs.mu.Lock()
 			assert.Equal(t, tc.wantPosts, qs.corePostHits)
 			qs.mu.Unlock()
@@ -241,14 +226,12 @@ func TestApplyClusterUpdates_PruneDiskBehavior(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name          string
-		coreInfo      string
-		vmUpd         bool
-		legacyFirst   bool
-		pruneErr      error
-		wantPrunes    int
-		wantBootstrap int
-		wantOrder     []string
+		name       string
+		coreInfo   string
+		vmUpd      bool
+		pruneErr   error
+		wantPrunes int
+		wantOrder  []string
 	}{
 		{
 			name:     "skips when up to date",
@@ -268,21 +251,12 @@ func TestApplyClusterUpdates_PruneDiskBehavior(t *testing.T) {
 			wantPrunes: 1,
 			wantOrder:  []string{"prune", "core"},
 		},
-		{
-			name:          "prunes once before legacy bootstrap and core",
-			coreInfo:      testCoreUpd,
-			legacyFirst:   true,
-			wantPrunes:    1,
-			wantBootstrap: 1,
-			wantOrder:     []string{"prune", "bootstrap", "core"},
-		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			var getHits atomic.Int32
 			var mu sync.Mutex
 			var order []string
 			record := func(step string) {
@@ -297,10 +271,6 @@ func TestApplyClusterUpdates_PruneDiskBehavior(t *testing.T) {
 					return
 				}
 				if r.Method == http.MethodGet {
-					if tc.legacyFirst && getHits.Add(1) == 1 {
-						w.WriteHeader(http.StatusNotFound)
-						return
-					}
 					w.Header().Set("Content-Type", "application/json")
 					_, err := w.Write([]byte(tc.coreInfo))
 					assert.NoError(t, err)
@@ -317,7 +287,6 @@ func TestApplyClusterUpdates_PruneDiskBehavior(t *testing.T) {
 				fakeVMDriver: fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}, wizardURL: srv.URL},
 				pruneErr:     tc.pruneErr,
 				onPrune:      func() { record("prune") },
-				onBootstrap:  func() { record("bootstrap") },
 			}
 			fetcher := &fakeUnifiedUpdateFetcher{
 				vmInfo:      installer.VMUpdateInfo{CurrentVersion: "vm/v0.1.0", LatestVersion: "vm/v0.2.0", UpdateAvailable: tc.vmUpd},
@@ -336,9 +305,9 @@ func TestApplyClusterUpdates_PruneDiskBehavior(t *testing.T) {
 			_, err = svc.ApplyClusterUpdates(t.Context())
 			require.NoError(t, err)
 
-			calls, _, bootstraps := drv.pruneState()
+			calls, hasDL := drv.pruneState()
 			assert.Equal(t, tc.wantPrunes, calls)
-			assert.Equal(t, tc.wantBootstrap, bootstraps)
+			assert.Equal(t, tc.wantPrunes > 0, hasDL)
 			mu.Lock()
 			assert.Equal(t, tc.wantOrder, order)
 			mu.Unlock()
