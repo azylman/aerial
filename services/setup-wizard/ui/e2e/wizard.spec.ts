@@ -216,7 +216,8 @@ test('connects cleanly, has zero native prompts, and navigates all 8 steps', asy
   await expect(page.getByRole('heading', { name: 'Finish Discord Setup' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Invite to Server ↗' })).toBeHidden();
   await expect(page.getByRole('button', { name: 'Continue →' })).toBeDisabled();
-  await page.getByLabel('Default Discord Channel', { exact: true }).selectOption('123456789012345678');
+  await page.getByLabel('Default Discord Channel', { exact: true }).click();
+  await page.getByRole('option', { name: '#aerial-dev' }).click();
   await expect(page.getByRole('heading', { name: 'Discord Connected' })).toBeVisible();
   await expect(page.getByText('#aerial-dev in Aerial Guild', { exact: true })).toBeVisible();
   await expect(page.getByText('Change default Discord channel')).toBeVisible();

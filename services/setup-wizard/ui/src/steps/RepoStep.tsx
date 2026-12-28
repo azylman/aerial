@@ -1,4 +1,4 @@
-import { Badge, Button, Card, Field } from '@aerial/ui';
+import { Badge, Button, Card, Combobox, Field } from '@aerial/ui';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { BootstrapRequest, GitHubInstallationsResponse } from '../api/schemas';
@@ -65,8 +65,8 @@ const LINK_BTN_SM_SECONDARY =
   'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-border bg-surface-elevated px-3.5 text-xs font-semibold text-ink! no-underline! transition-[border-color,background-color] duration-150 ease-out hover:border-accent/60 hover:no-underline! focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
 const LINK_BTN_SM_OK =
   'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-ok/45 bg-ok/15 px-3.5 text-xs font-semibold text-ok! no-underline! transition-[background-color] duration-150 ease-out hover:bg-ok/25 hover:no-underline! focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
-const NATIVE_SELECT_CLASS =
-  'h-10 w-full min-w-0 rounded-[10px] border border-[var(--ae-hairline)] bg-surface-elevated px-3 text-[0.93rem] text-ink transition-[border-color] duration-150 ease-out hover:border-accent/50 focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/45 disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none';
+const COMBOBOX_INPUT_CLASS =
+  'h-10 w-full min-w-0 rounded-[10px] border border-[var(--ae-hairline)] bg-surface-elevated pr-9 pl-3 text-[0.93rem] text-ink transition-[border-color] duration-150 ease-out hover:border-accent/50 focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/45 data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 const STEP_SECTION_CLASS =
   'flex flex-col gap-2.5 border-t-[0.5px] border-[var(--ae-hairline)] first:border-t-0 first:pt-0';
 const STEP_DONE_ROW_CLASS =
@@ -573,22 +573,58 @@ export default function RepoStep() {
                   <label htmlFor="repo-select" className="text-[0.85rem] font-semibold text-ink">
                     Select Repository
                   </label>
-                  <select
-                    id="repo-select"
-                    className={NATIVE_SELECT_CLASS}
-                    value={repoUrl}
-                    disabled={bootstrapState.kind !== 'idle'}
-                    onChange={(e) => setRepoUrl(e.target.value)}
-                  >
-                    {installationsData.repos.map((repo) => {
-                      const value = repo.clone_url ?? `https://github.com/${repo.full_name}.git`;
-                      return (
-                        <option key={repo.full_name} value={value}>
-                          {repo.full_name}
-                        </option>
+                  <Combobox.Root
+                    items={installationsData.repos.map((repo) => ({
+                      value: repo.clone_url ?? `https://github.com/${repo.full_name}.git`,
+                      label: repo.full_name,
+                    }))}
+                    value={(() => {
+                      const matched = installationsData.repos.find(
+                        (repo) =>
+                          (repo.clone_url ?? `https://github.com/${repo.full_name}.git`) ===
+                          repoUrl,
                       );
-                    })}
-                  </select>
+                      return matched
+                        ? {
+                            value:
+                              matched.clone_url ?? `https://github.com/${matched.full_name}.git`,
+                            label: matched.full_name,
+                          }
+                        : null;
+                    })()}
+                    isItemEqualToValue={(a, b) => a.value === b.value}
+                    itemToStringLabel={(item) => item.label}
+                    itemToStringValue={(item) => item.value}
+                    disabled={bootstrapState.kind !== 'idle'}
+                    onValueChange={(next) => {
+                      if (next) {
+                        setRepoUrl(next.value);
+                      }
+                    }}
+                  >
+                    <div className="relative flex w-full min-w-0 items-center">
+                      <Combobox.Input
+                        id="repo-select"
+                        className={COMBOBOX_INPUT_CLASS}
+                        placeholder="Search repositories…"
+                      />
+                      <Combobox.Trigger className="absolute right-1" />
+                    </div>
+                    <Combobox.Portal>
+                      <Combobox.Positioner>
+                        <Combobox.Popup>
+                          <Combobox.Empty>No matching repositories</Combobox.Empty>
+                          <Combobox.List>
+                            {(item: { value: string; label: string }) => (
+                              <Combobox.Item key={item.value} value={item}>
+                                {item.label}
+                              </Combobox.Item>
+                            )}
+                          </Combobox.List>
+                        </Combobox.Popup>
+                      </Combobox.Positioner>
+                    </Combobox.Portal>
+                  </Combobox.Root>
                 </div>
               ) : (
                 <Field.Root className="gap-1.5">

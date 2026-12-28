@@ -1,8 +1,10 @@
-import { Button, Card, Field } from '@aerial/ui';
+import { Button, Card, Combobox, Field } from '@aerial/ui';
 import { useState, type FormEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { StatusBanner } from '../components/StatusBanner';
 import { useWizardStore, type BannerState } from '../store/wizardStore';
+
+const TIMEZONE_OPTIONS: readonly string[] = Intl.supportedValuesOf('timeZone');
 
 const AERIAL_HERO_MARK = (
   <svg width="36" height="27" viewBox="0 0 128 96" fill="currentColor" aria-hidden="true">
@@ -108,20 +110,53 @@ export default function WelcomeStep() {
           <div className="mt-3 flex justify-center">
             {editingTimezone ? (
               <div className="inline-flex max-w-full items-center gap-2">
-                <Field.Root className="min-w-0 gap-0">
-                  <Field.Label htmlFor="welcome-timezone-input" className="sr-only">
+                <div className="relative flex w-[220px] max-w-full min-w-0 items-center">
+                  <label htmlFor="welcome-timezone-input" className="sr-only">
                     Timezone
-                  </Field.Label>
-                  <Field.Control
-                    id="welcome-timezone-input"
-                    type="text"
-                    className="w-[220px] max-w-full border-[var(--ae-hairline)] bg-surface-elevated text-ink"
-                    value={timezone}
-                    onChange={(e) => setTimezone(e.target.value)}
-                    placeholder="America/Los_Angeles"
-                    autoComplete="off"
-                  />
-                </Field.Root>
+                  </label>
+                  <Combobox.Root
+                    items={TIMEZONE_OPTIONS}
+                    inputValue={timezone}
+                    value={TIMEZONE_OPTIONS.includes(timezone) ? timezone : null}
+                    onInputValueChange={(next, details) => {
+                      if (
+                        details.reason === 'input-change' ||
+                        details.reason === 'item-press' ||
+                        details.reason === 'input-clear' ||
+                        details.reason === 'clear-press'
+                      ) {
+                        setTimezone(next);
+                      }
+                    }}
+                    onValueChange={(next) => {
+                      if (typeof next === 'string') {
+                        setTimezone(next);
+                      }
+                    }}
+                  >
+                    <Combobox.Input
+                      id="welcome-timezone-input"
+                      className="h-9 w-full border-[var(--ae-hairline)] bg-surface-elevated pr-8 text-ink"
+                      placeholder="America/Los_Angeles"
+                      autoComplete="off"
+                    />
+                    <Combobox.Trigger className="absolute right-0.5" />
+                    <Combobox.Portal>
+                      <Combobox.Positioner>
+                        <Combobox.Popup>
+                          <Combobox.Empty>No matching timezones</Combobox.Empty>
+                          <Combobox.List>
+                            {(tz: string) => (
+                              <Combobox.Item key={tz} value={tz}>
+                                {tz}
+                              </Combobox.Item>
+                            )}
+                          </Combobox.List>
+                        </Combobox.Popup>
+                      </Combobox.Positioner>
+                    </Combobox.Portal>
+                  </Combobox.Root>
+                </div>
                 <Button
                   variant="secondary"
                   size="sm"

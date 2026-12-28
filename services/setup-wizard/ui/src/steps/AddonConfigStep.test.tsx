@@ -109,10 +109,14 @@ describe('AddonConfigStep', () => {
 
     // Walkthrough disclosure sits directly after Client Secret and before Primary Email.
     const clientSecretInput = screen.getByLabelText('Google OAuth Client Secret');
-    const googleHelp = screen.getByText('Need help getting a Google OAuth Client ID and Secret?');
+    const googleHelp = screen.getByRole('button', {
+      name: 'Need help getting a Google OAuth Client ID and Secret?',
+    });
     const primaryEmailInput = screen.getByLabelText('Primary Email (optional)');
     expect(clientSecretInput.compareDocumentPosition(googleHelp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(googleHelp.compareDocumentPosition(primaryEmailInput) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(googleHelp);
 
     // Direct links point to project creation, Gmail/Calendar APIs, and Google Auth Platform.
     expect(screen.getByRole('link', { name: 'Create a Google Cloud project' }).getAttribute('href')).toBe(
@@ -802,6 +806,9 @@ describe('AddonConfigStep', () => {
 
     render(<AddonConfigStep />);
 
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Need help getting a Cloudflare API Token?' }),
+    );
     const inlineLink = screen.getByRole('link', { name: 'Create pre-filled Cloudflare Token ↗' });
     const walkthroughLink = screen.getByRole('link', { name: 'Cloudflare API Tokens' });
     const href = inlineLink.getAttribute('href') ?? '';
@@ -838,6 +845,9 @@ describe('AddonConfigStep', () => {
 
     expect(screen.queryByLabelText('Home Assistant URL')).toBeNull();
     expect(screen.getByLabelText('Home Assistant Connection URL')).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Need help getting your Home Assistant Connection URL?' }),
+    );
     const haMcpLink = screen.getByRole('link', { name: 'Home Assistant Bridge Add-on' });
     expect(haMcpLink.getAttribute('href')).toBe('https://github.com/homeassistant-ai/ha-mcp');
     expect(haMcpLink.getAttribute('target')).toBe('_blank');
@@ -885,7 +895,12 @@ describe('AddonConfigStep', () => {
         'Must be registered under Callback URI / Redirect URL in the X Developer Portal before authorizing.',
       ),
     ).toBeTruthy();
-    expect(screen.getByText('Need help adding the X redirect URI?')).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Need help getting an X OAuth Client ID and Secret?' }),
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Need help adding the X redirect URI?' }),
+    );
     const portalLinks = screen.getAllByRole('link', { name: 'X Developer Portal' });
     expect(
       portalLinks.some(
@@ -1021,6 +1036,9 @@ describe('AddonConfigStep', () => {
 
     render(<AddonConfigStep />);
 
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Need help getting a Google OAuth Client ID and Secret?' }),
+    );
     const expectedRedirectUri = `${window.location.origin}/oauth2callback`;
     expect(screen.getByText(expectedRedirectUri)).toBeTruthy();
 
@@ -1067,6 +1085,9 @@ describe('AddonConfigStep', () => {
 
     render(<AddonConfigStep />);
 
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Need help getting a Google OAuth Client ID and Secret?' }),
+    );
     const expectedRedirectUri = 'https://aerial.tailnet.ts.net/oauth2callback';
     expect(screen.getByText(expectedRedirectUri)).toBeTruthy();
 
