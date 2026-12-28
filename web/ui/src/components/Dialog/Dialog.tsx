@@ -1,6 +1,7 @@
 import type { ComponentPropsWithRef } from 'react';
 import { Dialog as BaseDialog } from '@base-ui/react/dialog';
 import { cn } from '../../lib/cn';
+import { usePortalContainer } from '../../lib/PortalContainer';
 
 export type DialogRootProps = BaseDialog.Root.Props;
 export type DialogTriggerProps = BaseDialog.Trigger.Props;
@@ -62,8 +63,14 @@ function DialogTrigger(props: DialogTriggerProps) {
   return <BaseDialog.Trigger {...props} />;
 }
 
-function DialogPortal(props: DialogPortalProps) {
-  return <BaseDialog.Portal {...props} />;
+function DialogPortal({ container, ...props }: DialogPortalProps) {
+  const resolvedContainer = usePortalContainer(container);
+  return (
+    <BaseDialog.Portal
+      {...props}
+      {...(resolvedContainer !== undefined ? { container: resolvedContainer } : {})}
+    />
+  );
 }
 
 function DialogBackdrop({ className, ...props }: DialogBackdropProps) {

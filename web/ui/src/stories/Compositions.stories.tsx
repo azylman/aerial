@@ -1,0 +1,461 @@
+import { useState } from 'react';
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import {
+  Accordion,
+  AlertDialog,
+  Badge,
+  Banner,
+  Button,
+  Card,
+  CardBody,
+  CardFooter,
+  CardHeader,
+  Collapsible,
+  Dialog,
+  Drawer,
+  EmptyState,
+  Field,
+  PasswordField,
+  Progress,
+  Radio,
+  RadioGroup,
+  Select,
+  Skeleton,
+  Slider,
+  Switch,
+  Tabs,
+  Toggle,
+  ToggleGroup,
+  Toolbar,
+} from '../index';
+
+const meta: Meta = {
+  title: 'Compositions/Pages',
+  tags: ['!autodocs'],
+  parameters: {
+    layout: 'fullscreen',
+    options: {
+      showPanel: false,
+    },
+  },
+};
+
+export default meta;
+type Story = StoryObj;
+
+const REGION_ITEMS: Record<string, string> = {
+  'us-west': 'US West (Primary)',
+  'us-east': 'US East (Standby)',
+  'eu-central': 'EU Central',
+};
+
+const EMPTY_ALERTS_ICON = (
+  <svg aria-hidden="true" className="size-7" viewBox="0 0 24 24" fill="none">
+    <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.5" />
+    <path
+      d="m8.5 12.5 2.25 2.25L15.5 9.5"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+function SettingsPanelPreview() {
+  const [autoSync, setAutoSync] = useState(true);
+  const [digestEnabled, setDigestEnabled] = useState(true);
+
+  return (
+    <div className="min-h-screen bg-canvas text-ink">
+      <header className="border-b border-border bg-surface px-6 py-4">
+        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <h1 className="text-lg font-semibold text-ink">Workspace Settings</h1>
+            <p className="text-xs text-ink-muted">
+              Manage runtime reconciliation, alert thresholds, and access credentials.
+            </p>
+          </div>
+          <Badge tone="ok" size="sm">
+            Synced
+          </Badge>
+        </div>
+      </header>
+
+      <main className="mx-auto flex max-w-4xl flex-col gap-6 px-6 py-6">
+        <Banner tone="info" size="sm" title="Declarative configuration">
+          Saved changes generate a reviewable pull request before rolling out to nodes.
+        </Banner>
+
+        <Tabs.Root defaultValue="general">
+          <Tabs.List aria-label="Settings categories">
+            <Tabs.Tab value="general">General</Tabs.Tab>
+            <Tabs.Tab value="alerts">Alerting</Tabs.Tab>
+            <Tabs.Tab value="security">Credentials</Tabs.Tab>
+            <Tabs.Indicator />
+          </Tabs.List>
+
+          <Tabs.Panel value="general" className="mt-4 flex flex-col gap-5">
+            <Card variant="surface">
+              <CardHeader>
+                <span>Runtime Defaults</span>
+                <Badge tone="neutral" size="sm">
+                  Core
+                </Badge>
+              </CardHeader>
+              <CardBody className="flex flex-col gap-5">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Field.Root>
+                    <Field.Label>Cluster display name</Field.Label>
+                    <Field.Control defaultValue="Primary Homelab" />
+                    <Field.Description>Shown in the top navigation bar.</Field.Description>
+                  </Field.Root>
+
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-sm font-medium text-ink">Preferred region</span>
+                    <Select.Root defaultValue="us-west" items={REGION_ITEMS}>
+                      <Select.Trigger aria-label="Preferred region" className="w-full">
+                        <Select.Value />
+                      </Select.Trigger>
+                      <Select.Portal>
+                        <Select.Positioner>
+                          <Select.Popup>
+                            <Select.Item value="us-west">US West (Primary)</Select.Item>
+                            <Select.Item value="us-east">US East (Standby)</Select.Item>
+                            <Select.Item value="eu-central">EU Central</Select.Item>
+                          </Select.Popup>
+                        </Select.Positioner>
+                      </Select.Portal>
+                    </Select.Root>
+                  </div>
+                </div>
+
+                <Slider.Root defaultValue={75} min={10} max={100}>
+                  <div className="flex items-center justify-between">
+                    <Slider.Label>Memory alert threshold</Slider.Label>
+                    <Slider.Value className="tabular-nums" />
+                  </div>
+                  <Slider.Control>
+                    <Slider.Track>
+                      <Slider.Indicator />
+                      <Slider.Thumb />
+                    </Slider.Track>
+                  </Slider.Control>
+                </Slider.Root>
+
+                <div className="flex flex-col gap-3 border-t border-border pt-4">
+                  <label className="flex items-center justify-between gap-4">
+                    <div>
+                      <div className="text-sm font-medium text-ink">Automatic GitOps sync</div>
+                      <div className="text-xs text-ink-muted">
+                        Reconcile manifests automatically when upstream branches update.
+                      </div>
+                    </div>
+                    <Switch checked={autoSync} onCheckedChange={setAutoSync} aria-label="Automatic GitOps sync" />
+                  </label>
+                  <label className="flex items-center justify-between gap-4">
+                    <div>
+                      <div className="text-sm font-medium text-ink">Daily status digest</div>
+                      <div className="text-xs text-ink-muted">
+                        Post a concise summary of rollouts and health checks each morning.
+                      </div>
+                    </div>
+                    <Switch
+                      checked={digestEnabled}
+                      onCheckedChange={setDigestEnabled}
+                      aria-label="Daily status digest"
+                    />
+                  </label>
+                </div>
+
+                <Collapsible.Root>
+                  <Collapsible.Trigger className="text-xs font-medium text-accent">
+                    Advanced rollout policy
+                  </Collapsible.Trigger>
+                  <Collapsible.Panel className="mt-3">
+                    <RadioGroup aria-label="Rollout policy" variant="card" defaultValue="canary">
+                      <Radio.Root value="canary">
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-medium text-ink">Canary verification</div>
+                          <div className="text-xs text-ink-muted">Validate health probes before shifting traffic.</div>
+                        </div>
+                        <Radio.Indicator className="text-xs font-medium">Active</Radio.Indicator>
+                      </Radio.Root>
+                      <Radio.Root value="immediate">
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-medium text-ink">Immediate rollout</div>
+                          <div className="text-xs text-ink-muted">Apply changes to all replicas at once.</div>
+                        </div>
+                        <Radio.Indicator className="text-xs font-medium">Active</Radio.Indicator>
+                      </Radio.Root>
+                    </RadioGroup>
+                  </Collapsible.Panel>
+                </Collapsible.Root>
+              </CardBody>
+              <CardFooter className="justify-between">
+                <AlertDialog.Root>
+                  <AlertDialog.Trigger render={<Button variant="danger" size="sm">Reset defaults</Button>} />
+                  <AlertDialog.Portal>
+                    <AlertDialog.Backdrop />
+                    <AlertDialog.Popup>
+                      <AlertDialog.Header>
+                        <div>
+                          <AlertDialog.Title>Reset workspace settings?</AlertDialog.Title>
+                          <AlertDialog.Description>
+                            All modified thresholds will revert to default values.
+                          </AlertDialog.Description>
+                        </div>
+                        <AlertDialog.Close />
+                      </AlertDialog.Header>
+                      <AlertDialog.Footer>
+                        <AlertDialog.Close render={<Button size="sm" variant="secondary">Cancel</Button>} />
+                        <AlertDialog.Close render={<Button size="sm" variant="danger">Reset</Button>} />
+                      </AlertDialog.Footer>
+                    </AlertDialog.Popup>
+                  </AlertDialog.Portal>
+                </AlertDialog.Root>
+
+                <div className="flex items-center gap-2">
+                  <Button variant="ghost" size="sm">
+                    Discard
+                  </Button>
+                  <Button variant="primary" size="sm">
+                    Save changes
+                  </Button>
+                </div>
+              </CardFooter>
+            </Card>
+          </Tabs.Panel>
+
+          <Tabs.Panel value="alerts" className="mt-4">
+            <Card variant="surface">
+              <CardBody>
+                <EmptyState
+                  variant="inline"
+                  size="sm"
+                  icon={EMPTY_ALERTS_ICON}
+                  title="No custom alert rules"
+                  description="Default cluster health alerts remain active."
+                />
+              </CardBody>
+            </Card>
+          </Tabs.Panel>
+
+          <Tabs.Panel value="security" className="mt-4">
+            <Card variant="surface">
+              <CardHeader>Webhook Signing Secret</CardHeader>
+              <CardBody className="max-w-md space-y-3">
+                <PasswordField.Root>
+                  <PasswordField.Group>
+                    <PasswordField.Input aria-label="Webhook secret" defaultValue="whsec_example_9f2a1b" />
+                    <PasswordField.Toggle />
+                  </PasswordField.Group>
+                </PasswordField.Root>
+                <p className="text-xs text-ink-muted">
+                  Stored encrypted at rest and never exposed in client bundles.
+                </p>
+              </CardBody>
+            </Card>
+          </Tabs.Panel>
+        </Tabs.Root>
+      </main>
+    </div>
+  );
+}
+
+export const SettingsPanel: Story = {
+  render: () => <SettingsPanelPreview />,
+};
+
+export const OperationsDashboard: Story = {
+  render: () => (
+    <div className="min-h-screen bg-canvas text-ink">
+      <header className="border-b border-border bg-surface px-6 py-4">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <h1 className="text-lg font-semibold text-ink">Cluster Operations</h1>
+            <Badge tone="ok" size="sm">
+              3 / 3 Nodes Ready
+            </Badge>
+          </div>
+
+          <Toolbar.Root aria-label="Operations controls">
+            <Toolbar.Input aria-label="Filter workloads" placeholder="Filter services..." className="w-44" />
+            <Toolbar.Separator />
+            <ToggleGroup aria-label="Time window" variant="segmented" size="sm" defaultValue={['1h']}>
+              <Toggle value="1h">1h</Toggle>
+              <Toggle value="6h">6h</Toggle>
+              <Toggle value="24h">24h</Toggle>
+            </ToggleGroup>
+            <Toolbar.Separator />
+            <Drawer.Root>
+              <Drawer.Trigger render={<Button size="sm" variant="secondary">Inspector</Button>} />
+              <Drawer.Portal>
+                <Drawer.Backdrop />
+                <Drawer.Popup side="right" size="md">
+                  <Drawer.Header>
+                    <Drawer.Title>Node Diagnostics</Drawer.Title>
+                    <Drawer.Close />
+                  </Drawer.Header>
+                  <Drawer.Body className="space-y-4">
+                    <Banner tone="ok" size="sm" title="All probes healthy">
+                      Zero container restarts across the last 24 hours.
+                    </Banner>
+                    <Progress.Root value={41} tone="accent">
+                      <div className="flex items-center justify-between text-xs">
+                        <Progress.Label>NVMe volume utilization</Progress.Label>
+                        <Progress.Value className="tabular-nums" />
+                      </div>
+                      <Progress.Track>
+                        <Progress.Indicator />
+                      </Progress.Track>
+                    </Progress.Root>
+                  </Drawer.Body>
+                </Drawer.Popup>
+              </Drawer.Portal>
+            </Drawer.Root>
+
+            <Dialog.Root>
+              <Dialog.Trigger render={<Button size="sm" variant="primary">Reconcile</Button>} />
+              <Dialog.Portal>
+                <Dialog.Backdrop />
+                <Dialog.Popup>
+                  <Dialog.Header>
+                    <div className="space-y-1">
+                      <Dialog.Title>Trigger cluster reconcile</Dialog.Title>
+                      <Dialog.Description>
+                        Syncs all kustomizations against the latest main branch revision.
+                      </Dialog.Description>
+                    </div>
+                    <Dialog.Close />
+                  </Dialog.Header>
+                  <Dialog.Body className="flex justify-end gap-2">
+                    <Dialog.Close render={<Button size="sm" variant="secondary">Cancel</Button>} />
+                    <Dialog.Close render={<Button size="sm" variant="primary">Run sync</Button>} />
+                  </Dialog.Body>
+                </Dialog.Popup>
+              </Dialog.Portal>
+            </Dialog.Root>
+          </Toolbar.Root>
+        </div>
+      </header>
+
+      <main className="mx-auto flex max-w-6xl flex-col gap-6 px-6 py-6">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <Card variant="surface">
+            <CardHeader>
+              <span>CPU Utilization</span>
+              <Badge tone="ok" size="sm">
+                Nominal
+              </Badge>
+            </CardHeader>
+            <CardBody className="space-y-3">
+              <div className="text-2xl font-semibold tabular-nums text-ink">24.6%</div>
+              <Progress.Root value={25} size="sm" tone="ok" aria-label="CPU utilization">
+                <Progress.Track>
+                  <Progress.Indicator />
+                </Progress.Track>
+              </Progress.Root>
+            </CardBody>
+          </Card>
+
+          <Card variant="surface">
+            <CardHeader>
+              <span>Memory Allocation</span>
+              <Badge tone="warn" size="sm">
+                Warm
+              </Badge>
+            </CardHeader>
+            <CardBody className="space-y-3">
+              <div className="text-2xl font-semibold tabular-nums text-ink">71.2%</div>
+              <Progress.Root value={71} size="sm" tone="warn" aria-label="Memory allocation">
+                <Progress.Track>
+                  <Progress.Indicator />
+                </Progress.Track>
+              </Progress.Root>
+            </CardBody>
+          </Card>
+
+          <Card variant="elevated">
+            <CardHeader>
+              <span>Pending Rollouts</span>
+              <Badge tone="info" size="sm">
+                Active
+              </Badge>
+            </CardHeader>
+            <CardBody className="space-y-3">
+              <div className="text-2xl font-semibold tabular-nums text-ink">2 / 3</div>
+              <Progress.Root value={67} size="sm" tone="accent" aria-label="Pending rollouts">
+                <Progress.Track>
+                  <Progress.Indicator />
+                </Progress.Track>
+              </Progress.Root>
+            </CardBody>
+          </Card>
+        </div>
+
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+          <Card variant="surface" className="lg:col-span-2">
+            <CardHeader>
+              <span>Workload Health</span>
+              <Badge tone="neutral" size="sm">
+                Core Services
+              </Badge>
+            </CardHeader>
+            <CardBody>
+              <Accordion.Root defaultValue={['ingress']}>
+                <Accordion.Item value="ingress">
+                  <Accordion.Header>
+                    <Accordion.Trigger>Gateway &amp; Ingress — 100% healthy</Accordion.Trigger>
+                  </Accordion.Header>
+                  <Accordion.Panel>
+                    TLS certificates valid for 74 days. Median upstream response time 11 ms.
+                  </Accordion.Panel>
+                </Accordion.Item>
+                <Accordion.Item value="storage">
+                  <Accordion.Header>
+                    <Accordion.Trigger>Database &amp; Storage — 100% healthy</Accordion.Trigger>
+                  </Accordion.Header>
+                  <Accordion.Panel>
+                    Primary instance streaming cleanly with WAL archiving verified 12 minutes ago.
+                  </Accordion.Panel>
+                </Accordion.Item>
+                <Accordion.Item value="workers">
+                  <Accordion.Header>
+                    <Accordion.Trigger>Background Workers — 2 active jobs</Accordion.Trigger>
+                  </Accordion.Header>
+                  <Accordion.Panel>
+                    Queue depth 0. Average job completion time 4.2 seconds.
+                  </Accordion.Panel>
+                </Accordion.Item>
+              </Accordion.Root>
+            </CardBody>
+          </Card>
+
+          <div className="flex flex-col gap-4">
+            <EmptyState
+              variant="card"
+              size="sm"
+              icon={EMPTY_ALERTS_ICON}
+              title="Zero active incidents"
+              description="All alert monitors are green across the fleet."
+            />
+            <Card variant="surface">
+              <CardHeader>
+                <span>Live Log Stream</span>
+                <Badge tone="accent" size="sm">
+                  Loading
+                </Badge>
+              </CardHeader>
+              <CardBody className="space-y-2.5">
+                <Skeleton variant="line" className="w-3/4" />
+                <Skeleton variant="line" className="w-full" />
+                <Skeleton variant="line" className="w-2/3" />
+              </CardBody>
+            </Card>
+          </div>
+        </div>
+      </main>
+    </div>
+  ),
+};

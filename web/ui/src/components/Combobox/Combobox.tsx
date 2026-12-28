@@ -1,6 +1,7 @@
 import { Children, createContext, isValidElement, useContext, type ReactNode } from 'react';
 import { Combobox as BaseCombobox } from '@base-ui/react/combobox';
 import { cn } from '../../lib/cn';
+import { usePortalContainer } from '../../lib/PortalContainer';
 
 export type ComboboxSize = 'sm' | 'md';
 
@@ -195,8 +196,14 @@ function ComboboxClear({
   );
 }
 
-function ComboboxPortal(props: ComboboxPortalProps) {
-  return <BaseCombobox.Portal {...props} />;
+function ComboboxPortal({ container, ...props }: ComboboxPortalProps) {
+  const resolvedContainer = usePortalContainer(container);
+  return (
+    <BaseCombobox.Portal
+      {...props}
+      {...(resolvedContainer !== undefined ? { container: resolvedContainer } : {})}
+    />
+  );
 }
 
 function ComboboxPositioner({ sideOffset = 6, className, ...props }: ComboboxPositionerProps) {

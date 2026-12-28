@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react';
 import { Select as BaseSelect } from '@base-ui/react/select';
 import { cn } from '../../lib/cn';
+import { usePortalContainer } from '../../lib/PortalContainer';
 
 export type SelectSize = 'sm' | 'md';
 
@@ -109,8 +110,14 @@ function SelectValue({ className, ...props }: SelectValueProps) {
   );
 }
 
-function SelectPortal(props: SelectPortalProps) {
-  return <BaseSelect.Portal {...props} />;
+function SelectPortal({ container, ...props }: SelectPortalProps) {
+  const resolvedContainer = usePortalContainer(container);
+  return (
+    <BaseSelect.Portal
+      {...props}
+      {...(resolvedContainer !== undefined ? { container: resolvedContainer } : {})}
+    />
+  );
 }
 
 function SelectPositioner({ sideOffset = 6, className, ...props }: SelectPositionerProps) {
