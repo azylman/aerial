@@ -1,4 +1,4 @@
-import { Badge, type BadgeTone, Button, Card, cn } from '@aerial/ui';
+import { Accordion, Badge, type BadgeTone, Button, Card, cn, EmptyState } from '@aerial/ui';
 import { memo, useEffect, useMemo, useState } from 'react';
 import type { CronSchedule, OneShotSchedule, VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import { Icon } from '../../components/Icon';
@@ -166,79 +166,92 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
             <span className="pulse-dot healthy" /> Loading builds...
           </div>
         ) : panel === 'idle' ? (
-          <div className={OVERVIEW_IDLE_CLASS}>No active or queued builds</div>
+          <EmptyState
+            variant="dashed"
+            size="sm"
+            description="No active or queued builds"
+            className={OVERVIEW_IDLE_CLASS}
+          />
         ) : (
-          topBuilds.map((build, i) => {
-            const stats = computeBuildChunkStats(build);
-            const badge = getBuildStatusBadgeInfo(build);
-            const expanded = expandedId === build.id;
-            const model = resolveBuildDetail(build.id, detailData, build);
-            const resolvedChunks = model?.chunks ?? EMPTY_CHUNKS;
-            const isBuildDetailMatch = (detailData?.build?.id ?? detailData?.entry?.id) === build.id;
-            const isLoaded = (build.chunks?.length ?? 0) > 0 || isBuildDetailMatch;
-            const hasFailed = !isLoaded && failed?.id === build.id;
-            const isPending = !isLoaded && !hasFailed;
+          <Accordion.Root
+            value={expandedId === null ? [] : [expandedId]}
+            onValueChange={(next) => {
+              setExpandedId(next[0] ?? null);
+              setFailed(null);
+            }}
+            className="flex flex-col gap-[0.6rem] divide-y-0 rounded-none border-0 bg-transparent"
+          >
+            {topBuilds.map((build, i) => {
+              const stats = computeBuildChunkStats(build);
+              const badge = getBuildStatusBadgeInfo(build);
+              const expanded = expandedId === build.id;
+              const model = resolveBuildDetail(build.id, detailData, build);
+              const resolvedChunks = model?.chunks ?? EMPTY_CHUNKS;
+              const isBuildDetailMatch = (detailData?.build?.id ?? detailData?.entry?.id) === build.id;
+              const isLoaded = (build.chunks?.length ?? 0) > 0 || isBuildDetailMatch;
+              const hasFailed = !isLoaded && failed?.id === build.id;
+              const isPending = !isLoaded && !hasFailed;
 
-            return (
-              <div
-                key={build.id}
-                className={cn(
-                  'overview-build-row box-border flex w-full cursor-default flex-col items-stretch gap-[0.6rem] rounded-[8px] border border-[var(--card-border)] bg-[var(--card-bg)] px-4 py-3 text-left font-[inherit] text-[0.85rem] text-ink transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:border-[var(--card-border-hover)] hover:bg-surface-elevated hover:shadow-[0_2px_8px_rgba(20,20,19,0.06)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
-                  i === 0 && 'dag-box border-l-[3px] border-l-[var(--accent-primary)]',
-                  expanded && 'expanded border-[var(--accent-primary)] hover:border-[var(--accent-primary)]',
-                )}
-              >
-                <button
-                  type="button"
-                  className="overview-build-header flex w-full min-w-0 cursor-pointer flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-0 bg-transparent p-0 text-left font-[inherit] text-inherit"
-                  aria-expanded={expanded}
-                  onClick={() => {
-                    setExpandedId(expanded ? null : build.id);
-                    setFailed(null);
-                  }}
+              return (
+                <Accordion.Item
+                  key={build.id}
+                  value={build.id}
+                  className={cn(
+                    'overview-build-row box-border flex w-full cursor-default flex-col items-stretch rounded-[8px] border border-[var(--card-border)] bg-[var(--card-bg)] text-left font-[inherit] text-[0.85rem] text-ink transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:border-[var(--card-border-hover)] hover:bg-surface-elevated hover:shadow-[0_2px_8px_rgba(20,20,19,0.06)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+                    i === 0 && 'dag-box border-l-[3px] border-l-[var(--accent-primary)]',
+                    expanded && 'expanded border-[var(--accent-primary)] hover:border-[var(--accent-primary)]',
+                  )}
                 >
-                  <div className="overview-row-left flex min-w-[140px] flex-1 items-center gap-2">
-                    <span className="overview-row-title truncate font-[family-name:var(--font-heading)] text-[0.85rem] font-bold text-ink">
-                      {build.title || `Build #${build.id}`}
-                    </span>
-                  </div>
-                  <div className="overview-row-right flex min-w-0 shrink-0 flex-wrap items-center gap-2">
-                    <Badge
-                      tone={OVERVIEW_STATUS_TONE[badge.tone] ?? 'neutral'}
-                      size="sm"
-                      className={`overview-status-pill status-${badge.tone} ${cn(
-                        'rounded-[4px] border px-[7px] py-0.5 font-[family-name:var(--font-mono)] text-[0.68rem] font-bold uppercase leading-normal tracking-[0.5px]',
-                        OVERVIEW_STATUS_CLASS[badge.tone],
-                      )}`}
-                    >
-                      {badge.label}
-                    </Badge>
-                    <span className="overview-chunk-progress whitespace-nowrap font-[family-name:var(--font-mono)] text-[0.72rem] text-[var(--text-dim)] tabular-nums">
-                      {stats.completed}/{stats.total} chunks
-                    </span>
-                    <span className="overview-schedule-chevron text-[0.8rem] leading-none text-[var(--text-dim)]" aria-hidden="true">
-                      {expanded ? '▴' : '▾'}
-                    </span>
-                  </div>
-                </button>
-                {expanded ? (
-                  <div className="overview-build-dag mt-1 w-full border-t border-dashed border-[var(--card-border)] pt-3">
-                    {resolvedChunks.length > 0 ? (
-                      <BuildDagGraph buildId={build.id} chunks={resolvedChunks} />
-                    ) : isPending ? (
-                      <div className={OVERVIEW_LOADING_CLASS}>
-                        <span className="pulse-dot healthy" /> Loading build chunks...
+                  <Accordion.Header>
+                    <Accordion.Trigger className="overview-build-header gap-2 rounded-[8px] px-4 py-3 font-[inherit] text-inherit hover:bg-transparent">
+                      <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+                        <div className="overview-row-left flex min-w-[140px] flex-1 items-center gap-2">
+                          <span className="overview-row-title truncate font-[family-name:var(--font-heading)] text-[0.85rem] font-bold text-ink">
+                            {build.title || `Build #${build.id}`}
+                          </span>
+                        </div>
+                        <div className="overview-row-right flex min-w-0 shrink-0 flex-wrap items-center gap-2">
+                          <Badge
+                            tone={OVERVIEW_STATUS_TONE[badge.tone] ?? 'neutral'}
+                            size="sm"
+                            className={`overview-status-pill status-${badge.tone} ${cn(
+                              'rounded-[4px] border px-[7px] py-0.5 font-[family-name:var(--font-mono)] text-[0.68rem] font-bold uppercase leading-normal tracking-[0.5px]',
+                              OVERVIEW_STATUS_CLASS[badge.tone],
+                            )}`}
+                          >
+                            {badge.label}
+                          </Badge>
+                          <span className="overview-chunk-progress whitespace-nowrap font-[family-name:var(--font-mono)] text-[0.72rem] text-[var(--text-dim)] tabular-nums">
+                            {stats.completed}/{stats.total} chunks
+                          </span>
+                        </div>
                       </div>
-                    ) : hasFailed ? (
-                      <div className={OVERVIEW_ERROR_CLASS}>Failed to load build chunks: {failed.error}</div>
-                    ) : (
-                      <div className={OVERVIEW_EMPTY_CLASS}>No chunks registered</div>
-                    )}
-                  </div>
-                ) : null}
-              </div>
-            );
-          })
+                    </Accordion.Trigger>
+                  </Accordion.Header>
+                  <Accordion.Panel className="h-auto overflow-visible text-inherit transition-none">
+                    <div className="overview-build-dag mt-1 w-full border-t border-dashed border-[var(--card-border)] pt-3">
+                      {resolvedChunks.length > 0 ? (
+                        <BuildDagGraph buildId={build.id} chunks={resolvedChunks} />
+                      ) : isPending ? (
+                        <div className={OVERVIEW_LOADING_CLASS}>
+                          <span className="pulse-dot healthy" /> Loading build chunks...
+                        </div>
+                      ) : hasFailed ? (
+                        <div className={OVERVIEW_ERROR_CLASS}>Failed to load build chunks: {failed.error}</div>
+                      ) : (
+                        <EmptyState
+                          variant="dashed"
+                          size="sm"
+                          description="No chunks registered"
+                          className={OVERVIEW_EMPTY_CLASS}
+                        />
+                      )}
+                    </div>
+                  </Accordion.Panel>
+                </Accordion.Item>
+              );
+            })}
+          </Accordion.Root>
         )}
       </div>
     </Card>
@@ -316,54 +329,64 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
       </div>
       <div className="overview-bento-body flex flex-col gap-[0.6rem]">
         {upcoming.length === 0 ? (
-          <div className={OVERVIEW_IDLE_CLASS}>No upcoming schedules</div>
+          <EmptyState
+            variant="dashed"
+            size="sm"
+            description="No upcoming schedules"
+            className={OVERVIEW_IDLE_CLASS}
+          />
         ) : (
-          upcoming.map((item) => {
-            const expanded = expandedId === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className={cn(
-                  'overview-schedule-row box-border flex w-full cursor-pointer flex-col items-stretch gap-[0.6rem] rounded-[8px] border border-[var(--card-border)] bg-[var(--card-bg)] px-4 py-3 text-left font-[inherit] text-[0.85rem] text-ink transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:border-[var(--card-border-hover)] hover:bg-surface-elevated hover:shadow-[0_2px_8px_rgba(20,20,19,0.06)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
-                  expanded && 'expanded border-[var(--accent-primary)] hover:border-[var(--accent-primary)]',
-                )}
-                aria-expanded={expanded}
-                onClick={() => setExpandedId(expanded ? null : item.id)}
-              >
-                <div className="overview-schedule-header flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-                  <div className="overview-row-left flex min-w-[140px] flex-1 items-center gap-2">
-                    <span className="overview-row-title truncate font-[family-name:var(--font-heading)] text-[0.85rem] font-bold text-ink">
-                      {item.title}
-                    </span>
-                  </div>
-                  <div className="overview-row-right flex min-w-0 shrink-0 flex-wrap items-center gap-2">
-                    <span className="overview-cron-expr whitespace-nowrap rounded-[4px] border border-[rgb(var(--ae-info-rgb)/0.2)] bg-[rgb(var(--ae-info-rgb)/0.08)] px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[0.75rem] text-[var(--accent-indigo)]">
-                      {item.expr}
-                    </span>
-                    {item.desc ? (
-                      <span className="overview-cron-desc max-w-[180px] truncate text-[0.75rem] text-[var(--text-dim)] max-md:hidden">
-                        {item.desc}
+          <Accordion.Root
+            value={expandedId === null ? [] : [expandedId]}
+            onValueChange={(next) => setExpandedId(next[0] ?? null)}
+            className="flex flex-col gap-[0.6rem] divide-y-0 rounded-none border-0 bg-transparent"
+          >
+            {upcoming.map((item) => {
+              const expanded = expandedId === item.id;
+              return (
+                <Accordion.Item
+                  key={item.id}
+                  value={item.id}
+                  className={cn(
+                    'overview-schedule-row box-border flex w-full flex-col items-stretch rounded-[8px] border border-[var(--card-border)] bg-[var(--card-bg)] text-left font-[inherit] text-[0.85rem] text-ink transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:border-[var(--card-border-hover)] hover:bg-surface-elevated hover:shadow-[0_2px_8px_rgba(20,20,19,0.06)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+                    expanded && 'expanded border-[var(--accent-primary)] hover:border-[var(--accent-primary)]',
+                  )}
+                >
+                  <Accordion.Header>
+                    <Accordion.Trigger className="overview-schedule-header gap-2 rounded-[8px] px-4 py-3 font-[inherit] text-inherit hover:bg-transparent">
+                      <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+                        <div className="overview-row-left flex min-w-[140px] flex-1 items-center gap-2">
+                          <span className="overview-row-title truncate font-[family-name:var(--font-heading)] text-[0.85rem] font-bold text-ink">
+                            {item.title}
+                          </span>
+                        </div>
+                        <div className="overview-row-right flex min-w-0 shrink-0 flex-wrap items-center gap-2">
+                          <span className="overview-cron-expr whitespace-nowrap rounded-[4px] border border-[rgb(var(--ae-info-rgb)/0.2)] bg-[rgb(var(--ae-info-rgb)/0.08)] px-1.5 py-0.5 font-[family-name:var(--font-mono)] text-[0.75rem] text-[var(--accent-indigo)]">
+                            {item.expr}
+                          </span>
+                          {item.desc ? (
+                            <span className="overview-cron-desc max-w-[180px] truncate text-[0.75rem] text-[var(--text-dim)] max-md:hidden">
+                              {item.desc}
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+                    </Accordion.Trigger>
+                  </Accordion.Header>
+                  <Accordion.Panel className="h-auto overflow-visible text-inherit transition-none">
+                    <div className="overview-schedule-prompt flex flex-col gap-[0.35rem] rounded-[6px] border border-[var(--card-border)] border-l-[3px] border-l-[var(--accent-primary)] bg-surface-elevated px-[0.85rem] py-[0.65rem]">
+                      <span className="overview-schedule-prompt-label font-[family-name:var(--font-mono)] text-[0.65rem] font-bold tracking-[0.5px] text-[var(--text-dim)]">
+                        PROMPT DIRECTIVE
                       </span>
-                    ) : null}
-                    <span className="overview-schedule-chevron text-[0.8rem] leading-none text-[var(--text-dim)]" aria-hidden="true">
-                      {expanded ? '▴' : '▾'}
-                    </span>
-                  </div>
-                </div>
-                {expanded ? (
-                  <div className="overview-schedule-prompt flex flex-col gap-[0.35rem] rounded-[6px] border border-[var(--card-border)] border-l-[3px] border-l-[var(--accent-primary)] bg-surface-elevated px-[0.85rem] py-[0.65rem]">
-                    <span className="overview-schedule-prompt-label font-[family-name:var(--font-mono)] text-[0.65rem] font-bold tracking-[0.5px] text-[var(--text-dim)]">
-                      PROMPT DIRECTIVE
-                    </span>
-                    <div className="overview-schedule-prompt-body break-words whitespace-pre-wrap font-[family-name:var(--font-mono)] text-[0.8rem] leading-[1.45] text-ink">
-                      {item.prompt}
+                      <div className="overview-schedule-prompt-body break-words whitespace-pre-wrap font-[family-name:var(--font-mono)] text-[0.8rem] leading-[1.45] text-ink">
+                        {item.prompt}
+                      </div>
                     </div>
-                  </div>
-                ) : null}
-              </button>
-            );
-          })
+                  </Accordion.Panel>
+                </Accordion.Item>
+              );
+            })}
+          </Accordion.Root>
         )}
       </div>
     </Card>

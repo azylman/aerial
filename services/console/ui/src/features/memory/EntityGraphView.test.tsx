@@ -341,6 +341,8 @@ describe('EntityGraphView', () => {
     render(<EntityGraphView />);
 
     fireEvent.click(screen.getByRole('button', { name: /^FAMILY / }));
+    // Re-clicking the active entity kind pill keeps it selected.
+    fireEvent.click(screen.getByRole('button', { name: /^FAMILY / }));
     expect(screen.queryByRole('button', { name: 'Alex (person)' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Ayda (family)' })).toBeTruthy();
 

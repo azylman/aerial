@@ -1,4 +1,4 @@
-import { Button, cn } from '@aerial/ui';
+import { Button, cn, Toggle, ToggleGroup } from '@aerial/ui';
 import { memo, useEffect, useMemo, useState } from 'react';
 import { getAgentPaletteIndex } from '../lib/formatters';
 import { applyTheme, initTheme, nextTheme, subscribeTheme, type ThemeMode } from '../lib/theme';
@@ -78,10 +78,18 @@ export const AgentSelector = memo(function AgentSelector() {
     return DEFAULT_AGENTS;
   }, [configured]);
 
+  const groupValue = useMemo(() => [selectedAgent], [selectedAgent]);
+
   return (
-    <nav
+    <ToggleGroup
+      variant="segmented"
+      size="sm"
+      value={groupValue}
+      onValueChange={(next) => {
+        const value = next[0];
+        if (value !== undefined) setSelectedAgent(value);
+      }}
       className="agent-selector-bar inline-flex items-center gap-0.5 rounded-full border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-inset)] p-0.5 max-md:order-2"
-      role="toolbar"
       aria-label="Agent Selector"
     >
       {agents.map((agent) => {
@@ -89,25 +97,25 @@ export const AgentSelector = memo(function AgentSelector() {
         const label = agent === 'all' ? 'All' : agent.charAt(0).toUpperCase() + agent.slice(1);
         const palette = getAgentPaletteIndex(agent);
         return (
-          <button
+          <Toggle
             key={agent}
-            type="button"
+            value={agent}
+            variant="segmented"
+            size="sm"
             className={cn(
-              'agent-pill min-h-6 cursor-pointer rounded-full border-none px-[9px] py-[3px] font-[family-name:var(--font-mono)] text-[11px] font-semibold leading-none whitespace-nowrap transition-[background-color,color,box-shadow] duration-150 ease-out motion-reduce:transition-none',
+              'agent-pill h-auto min-h-6 cursor-pointer rounded-full border-none px-[9px] py-[3px] font-[family-name:var(--font-mono)] text-[11px] font-semibold leading-none whitespace-nowrap shadow-none transition-[background-color,color,box-shadow] duration-150 ease-out motion-reduce:transition-none',
               isSelected
-                ? 'active bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
+                ? 'active bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-[0_1px_2px_rgba(0,0,0,0.08)] data-[pressed]:border-transparent data-[pressed]:bg-[var(--pill-active-bg)] data-[pressed]:text-[var(--pill-active-fg)]'
                 : 'bg-transparent text-ink-muted hover:bg-[var(--tab-hover-bg)] hover:text-ink',
             )}
             data-agent={agent}
             {...(palette >= 0 ? { 'data-agent-palette': String(palette) } : {})}
-            aria-pressed={isSelected}
-            onClick={() => setSelectedAgent(agent)}
           >
             {label}
-          </button>
+          </Toggle>
         );
       })}
-    </nav>
+    </ToggleGroup>
   );
 });
 

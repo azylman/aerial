@@ -1,4 +1,4 @@
-import { Banner, Button, Card, cn } from '@aerial/ui';
+import { Banner, Button, Card, cn, EmptyState, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { EntityGraphAPIResponse, EntityGraphEdge, EntityGraphNode } from '../../api/types';
 import { Icon } from '../../components/Icon';
@@ -111,6 +111,8 @@ export default function EntityGraphView() {
     [filtered.entities],
   );
 
+  const kindGroupValue = useMemo(() => [kindFilter], [kindFilter]);
+
   const phase: 'loading' | 'error' | 'empty' | 'ready' =
     error !== null && data === null
       ? 'error'
@@ -162,24 +164,34 @@ export default function EntityGraphView() {
         </div>
       </Card>
 
-      <div className="category-pills-bar mb-[0.65rem] flex flex-wrap gap-[0.45rem]" role="toolbar" aria-label="Entity kind filters">
+      <ToggleGroup
+        variant="pill"
+        size="sm"
+        value={kindGroupValue}
+        onValueChange={(next) => {
+          const value = next[0] as EntityKindFilter | undefined;
+          if (value !== undefined) setKindFilter(value);
+        }}
+        className="category-pills-bar mb-[0.65rem] flex flex-wrap gap-[0.45rem]"
+        aria-label="Entity kind filters"
+      >
         {ENTITY_KINDS.map((kind) => (
-          <button
+          <Toggle
             key={kind}
-            type="button"
+            value={kind}
+            variant="pill"
+            size="sm"
             className={cn(
-              'cat-pill inline-flex cursor-pointer items-center gap-[0.4rem] rounded-full border-[0.5px] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold backdrop-blur-md transition-[background-color,border-color,color,box-shadow] duration-200 motion-reduce:transition-none',
+              'cat-pill h-auto min-h-0 cursor-pointer gap-[0.4rem] rounded-full border-[0.5px] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold backdrop-blur-md transition-[background-color,border-color,color,box-shadow] duration-200 motion-reduce:transition-none',
               kind === kindFilter
-                ? 'active border-[var(--pill-active-bg)] bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-[0_1px_3px_rgba(20,20,19,0.12)]'
+                ? 'active border-[var(--pill-active-bg)] bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-[0_1px_3px_rgba(20,20,19,0.12)] data-[pressed]:border-[var(--pill-active-bg)] data-[pressed]:bg-[var(--pill-active-bg)] data-[pressed]:text-[var(--pill-active-fg)]'
                 : 'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink-muted hover:border-[var(--card-border-hover)] hover:text-ink',
             )}
-            aria-pressed={kind === kindFilter}
-            onClick={() => setKindFilter(kind)}
           >
             {kind.toUpperCase()} <span className="pill-count tabular-nums">{counts[kind]}</span>
-          </button>
+          </Toggle>
         ))}
-      </div>
+      </ToggleGroup>
 
       <div className="results-telemetry-bar mb-3 flex items-center justify-between px-1 font-[family-name:var(--font-mono)] text-[0.72rem] text-[var(--text-dim)] tabular-nums max-[900px]:flex-wrap max-[900px]:gap-x-3 max-[900px]:gap-y-[0.35rem]">
         <span aria-live="polite">
@@ -204,9 +216,9 @@ export default function EntityGraphView() {
       ) : null}
 
       {phase === 'loading' ? (
-        <div className="entity-graph-loading mb-8 grid grid-cols-[minmax(0,1fr)_340px] gap-4 max-[900px]:grid-cols-1" aria-busy="true">
-          <div className="skeleton-box entity-graph-skeleton-canvas min-h-[540px] rounded-xl bg-[var(--ae-glass-inset)] max-[900px]:min-h-[400px]" />
-          <div className="skeleton-box entity-graph-skeleton-panel min-h-[540px] rounded-xl bg-[var(--ae-glass-inset)] max-[900px]:min-h-[400px]" />
+        <div className="entity-graph-loading mb-8 grid grid-cols-[minmax(0,1fr)_340px] gap-4 max-[900px]:grid-cols-1" role="status" aria-busy="true">
+          <Skeleton variant="block" className="skeleton-box entity-graph-skeleton-canvas min-h-[540px] rounded-xl bg-[var(--ae-glass-inset)] max-[900px]:min-h-[400px]" />
+          <Skeleton variant="block" className="skeleton-box entity-graph-skeleton-panel min-h-[540px] rounded-xl bg-[var(--ae-glass-inset)] max-[900px]:min-h-[400px]" />
         </div>
       ) : null}
 
@@ -226,16 +238,23 @@ export default function EntityGraphView() {
       ) : null}
 
       {phase === 'empty' ? (
-        <div className="empty-state-box col-span-full rounded-xl border border-dashed border-[var(--card-border)] bg-[var(--ae-glass-card)] px-6 py-12 text-center text-ink-muted backdrop-blur-md">
-          <div className="empty-state-title font-bold text-ink">
-            {allEntities.length === 0 ? 'No entities in memory graph yet' : 'No entities match your filters'}
-          </div>
-          <div className="empty-state-hint mt-1.5 text-[0.75rem] text-[var(--text-dim)]">
-            {allEntities.length === 0
-              ? 'Entities and relationships will appear here as memory extracts them.'
-              : 'Try clearing your search query or selecting ALL entity kinds.'}
-          </div>
-        </div>
+        <EmptyState
+          variant="dashed"
+          size="md"
+          title={
+            <span className="empty-state-title font-bold text-ink">
+              {allEntities.length === 0 ? 'No entities in memory graph yet' : 'No entities match your filters'}
+            </span>
+          }
+          description={
+            <span className="empty-state-hint mt-1.5 block text-[0.75rem] text-[var(--text-dim)]">
+              {allEntities.length === 0
+                ? 'Entities and relationships will appear here as memory extracts them.'
+                : 'Try clearing your search query or selecting ALL entity kinds.'}
+            </span>
+          }
+          className="empty-state-box col-span-full border-[var(--card-border)] px-6 py-12 text-ink-muted"
+        />
       ) : null}
 
       {phase === 'ready' ? (

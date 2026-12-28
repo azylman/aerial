@@ -1,4 +1,4 @@
-import { Button, Card, cn } from '@aerial/ui';
+import { Button, Card, cn, EmptyState, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
 import { lazy, memo, type RefObject, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { FactItem, FactsAPIResponse } from '../../api/types';
 import { Glyph } from '../../components/Glyph';
@@ -54,9 +54,9 @@ const SECONDARY_BTN_CLASS =
   'cyber-btn-secondary min-h-[36px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-4 py-[0.55rem] font-[family-name:var(--font-mono)] text-[0.8rem] font-bold text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md hover:border-[var(--card-border-hover)] hover:bg-surface-elevated';
 
 const GRAPH_LOADING_FALLBACK = (
-  <div className="entity-graph-loading mb-8 grid grid-cols-[minmax(0,1fr)_340px] gap-4 max-[900px]:grid-cols-1" aria-busy="true">
-    <div className="skeleton-box entity-graph-skeleton-canvas min-h-[540px] rounded-xl bg-[var(--ae-glass-inset)] max-[900px]:min-h-[400px]" />
-    <div className="skeleton-box entity-graph-skeleton-panel min-h-[540px] rounded-xl bg-[var(--ae-glass-inset)] max-[900px]:min-h-[400px]" />
+  <div className="entity-graph-loading mb-8 grid grid-cols-[minmax(0,1fr)_340px] gap-4 max-[900px]:grid-cols-1" role="status" aria-busy="true">
+    <Skeleton variant="block" className="skeleton-box entity-graph-skeleton-canvas min-h-[540px] rounded-xl bg-[var(--ae-glass-inset)] max-[900px]:min-h-[400px]" />
+    <Skeleton variant="block" className="skeleton-box entity-graph-skeleton-panel min-h-[540px] rounded-xl bg-[var(--ae-glass-inset)] max-[900px]:min-h-[400px]" />
   </div>
 );
 
@@ -201,25 +201,36 @@ interface PillsProps {
 /** Category pills with their counts. */
 const CategoryPills = memo(function CategoryPills({ index, loaded, category, onSelect }: PillsProps) {
   const counts = useMemo(() => categoryCounts(index), [index]);
+  const groupValue = useMemo(() => [category], [category]);
   return (
-    <div className="category-pills-bar mb-[0.65rem] flex flex-wrap gap-[0.45rem]" role="toolbar" aria-label="Category Filters">
+    <ToggleGroup
+      variant="pill"
+      size="sm"
+      value={groupValue}
+      onValueChange={(next) => {
+        const value = next[0] as FactCategory | undefined;
+        if (value !== undefined) onSelect(value);
+      }}
+      className="category-pills-bar mb-[0.65rem] flex flex-wrap gap-[0.45rem]"
+      aria-label="Category Filters"
+    >
       {(loaded ? FACT_CATEGORIES : IDLE_CATEGORIES).map((cat) => (
-        <button
+        <Toggle
           key={cat}
-          type="button"
+          value={cat}
+          variant="pill"
+          size="sm"
           className={cn(
-            'cat-pill inline-flex cursor-pointer items-center gap-[0.4rem] rounded-full border-[0.5px] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold backdrop-blur-md transition-[background-color,border-color,color,box-shadow] duration-200 motion-reduce:transition-none',
+            'cat-pill h-auto min-h-0 cursor-pointer gap-[0.4rem] rounded-full border-[0.5px] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold backdrop-blur-md transition-[background-color,border-color,color,box-shadow] duration-200 motion-reduce:transition-none',
             cat === category
-              ? 'active border-[var(--pill-active-bg)] bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-[0_1px_3px_rgba(20,20,19,0.12)]'
+              ? 'active border-[var(--pill-active-bg)] bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-[0_1px_3px_rgba(20,20,19,0.12)] data-[pressed]:border-[var(--pill-active-bg)] data-[pressed]:bg-[var(--pill-active-bg)] data-[pressed]:text-[var(--pill-active-fg)]'
               : 'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink-muted hover:border-[var(--card-border-hover)] hover:text-ink',
           )}
-          aria-pressed={cat === category}
-          onClick={() => onSelect(cat)}
         >
           {cat} <span className="pill-count tabular-nums">{counts[cat]}</span>
-        </button>
+        </Toggle>
       ))}
-    </div>
+    </ToggleGroup>
   );
 });
 
@@ -229,11 +240,12 @@ function FactsSkeleton() {
       {[0, 1, 2, 3, 4, 5].map((i) => (
         <div
           key={i}
+          aria-busy="true"
           className="fact-card-skeleton relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-[var(--card-border)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md"
         >
-          <div className="skeleton-box skeleton-node-title h-[18px] w-[32%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
-          <div className="skeleton-box skeleton-node-body my-3 h-[50px] w-full rounded-[4px] bg-[var(--ae-glass-inset)]" />
-          <div className="skeleton-box skeleton-node-meta h-[14px] w-[48%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
+          <Skeleton variant="line" className="skeleton-box skeleton-node-title h-[18px] w-[32%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
+          <Skeleton variant="block" className="skeleton-box skeleton-node-body my-3 h-[50px] w-full rounded-[4px] bg-[var(--ae-glass-inset)]" />
+          <Skeleton variant="line" className="skeleton-box skeleton-node-meta h-[14px] w-[48%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
         </div>
       ))}
     </div>
@@ -262,15 +274,18 @@ function MemoryError({ message, onRetry }: { readonly message: string; readonly 
 function NoMatches() {
   return (
     <div className="memory-grid mb-8 grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-5">
-      <div className="empty-state-box col-span-full rounded-xl border border-dashed border-[var(--card-border)] bg-[var(--ae-glass-card)] px-6 py-12 text-center text-ink-muted backdrop-blur-md">
-        <div className="empty-state-glyph mb-[0.6rem] text-[1.6rem]">
-          <Glyph name="sparkle" />
-        </div>
-        <div className="empty-state-title font-bold text-ink">No memory facts match your filters</div>
-        <div className="empty-state-hint mt-1.5 text-[0.75rem] text-[var(--text-dim)]">
-          Try adjusting your keyword filter or switching category pills.
-        </div>
-      </div>
+      <EmptyState
+        variant="dashed"
+        size="md"
+        icon={<span className="empty-state-glyph mb-[0.6rem] inline-flex text-[1.6rem]"><Glyph name="sparkle" /></span>}
+        title={<span className="empty-state-title font-bold text-ink">No memory facts match your filters</span>}
+        description={
+          <span className="empty-state-hint mt-1.5 block text-[0.75rem] text-[var(--text-dim)]">
+            Try adjusting your keyword filter or switching category pills.
+          </span>
+        }
+        className="empty-state-box col-span-full border-[var(--card-border)] px-6 py-12 text-ink-muted"
+      />
     </div>
   );
 }
@@ -341,40 +356,48 @@ export default function MemoryView() {
   const visible = useMemo(() => filterFacts(index, category, query), [index, category, query]);
   const phase = memoryPhase(data !== null, error, visible.length);
 
+  const subViewValue = useMemo(() => [subView], [subView]);
+
   return (
     <>
-      <div
+      <ToggleGroup
+        variant="segmented"
+        size="sm"
+        value={subViewValue}
+        onValueChange={(next) => {
+          const value = next[0] as MemorySubView | undefined;
+          if (value !== undefined) setSubView(value);
+        }}
         className="memory-subview-bar mb-4 inline-flex items-center gap-1 self-start rounded-[10px] border border-border bg-surface p-1"
-        role="group"
         aria-label="Memory view mode"
       >
-        <button
-          type="button"
+        <Toggle
+          value="facts"
+          variant="segmented"
+          size="sm"
           className={cn(
-            'memory-subview-btn cursor-pointer appearance-none rounded-[7px] border px-[0.9rem] py-[0.42rem] text-[0.82rem] font-bold transition-[opacity,transform,color] duration-150 ease-out motion-reduce:transition-none',
+            'memory-subview-btn h-auto min-h-0 cursor-pointer rounded-[7px] border px-[0.9rem] py-[0.42rem] text-[0.82rem] font-bold shadow-none transition-[opacity,transform,color] duration-150 ease-out motion-reduce:transition-none',
             subView === 'facts'
-              ? 'active border-[rgb(var(--ae-accent-rgb)/0.4)] bg-[rgb(var(--ae-accent-rgb)/0.16)] text-ink'
+              ? 'active border-[rgb(var(--ae-accent-rgb)/0.4)] bg-[rgb(var(--ae-accent-rgb)/0.16)] text-ink data-[pressed]:border-[rgb(var(--ae-accent-rgb)/0.4)] data-[pressed]:bg-[rgb(var(--ae-accent-rgb)/0.16)] data-[pressed]:text-ink data-[pressed]:shadow-none'
               : 'border-transparent bg-transparent text-ink-muted hover:text-ink',
           )}
-          aria-pressed={subView === 'facts'}
-          onClick={() => setSubView('facts')}
         >
           Facts
-        </button>
-        <button
-          type="button"
+        </Toggle>
+        <Toggle
+          value="graph"
+          variant="segmented"
+          size="sm"
           className={cn(
-            'memory-subview-btn cursor-pointer appearance-none rounded-[7px] border px-[0.9rem] py-[0.42rem] text-[0.82rem] font-bold transition-[opacity,transform,color] duration-150 ease-out motion-reduce:transition-none',
+            'memory-subview-btn h-auto min-h-0 cursor-pointer rounded-[7px] border px-[0.9rem] py-[0.42rem] text-[0.82rem] font-bold shadow-none transition-[opacity,transform,color] duration-150 ease-out motion-reduce:transition-none',
             subView === 'graph'
-              ? 'active border-[rgb(var(--ae-accent-rgb)/0.4)] bg-[rgb(var(--ae-accent-rgb)/0.16)] text-ink'
+              ? 'active border-[rgb(var(--ae-accent-rgb)/0.4)] bg-[rgb(var(--ae-accent-rgb)/0.16)] text-ink data-[pressed]:border-[rgb(var(--ae-accent-rgb)/0.4)] data-[pressed]:bg-[rgb(var(--ae-accent-rgb)/0.16)] data-[pressed]:text-ink data-[pressed]:shadow-none'
               : 'border-transparent bg-transparent text-ink-muted hover:text-ink',
           )}
-          aria-pressed={subView === 'graph'}
-          onClick={() => setSubView('graph')}
         >
           Entity Graph
-        </button>
-      </div>
+        </Toggle>
+      </ToggleGroup>
 
       {subView === 'graph' ? (
         <Suspense fallback={GRAPH_LOADING_FALLBACK}>

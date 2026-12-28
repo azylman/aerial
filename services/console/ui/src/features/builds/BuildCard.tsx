@@ -1,5 +1,5 @@
-import { Badge, type BadgeTone, Card, cn } from '@aerial/ui';
-import { type KeyboardEvent, type MouseEvent, memo, useCallback, useMemo, useState } from 'react';
+import { Badge, type BadgeTone, Card, cn, Collapsible, Progress } from '@aerial/ui';
+import { type MouseEvent, memo, useCallback, useMemo, useState } from 'react';
 import type { VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import { AgentBadge } from '../../components/AgentBadge';
 import { GlyphText } from '../../components/Glyph';
@@ -101,20 +101,25 @@ export function BuildStatusBadge({ build }: { readonly build: VanadisBuildDTO })
 /** Completed-chunk header and gradient bar shared by the cards and the drawer. */
 export function ChunkProgress({ stats, suffix }: { readonly stats: BuildChunkStats; readonly suffix: string }) {
   return (
-    <>
+    <Progress.Root value={stats.percent} size="sm" tone="accent" className="gap-[5px]">
       <div className="build-chunk-progress-header flex justify-between font-[family-name:var(--font-mono)] text-[0.72rem] text-[var(--text-dim)] tabular-nums">
-        <span className="build-chunk-progress-label">
+        <Progress.Label className="build-chunk-progress-label text-[0.72rem] font-normal text-[var(--text-dim)]">
           {stats.completed} / {stats.total} {suffix}
-        </span>
-        <span className="build-chunk-progress-pct">{stats.percent}%</span>
+        </Progress.Label>
+        <Progress.Value className="build-chunk-progress-pct text-[0.72rem] text-[var(--text-dim)] tabular-nums">
+          {() => `${stats.percent}%`}
+        </Progress.Value>
       </div>
-      <div className="build-progress-bar-bg h-[6px] overflow-hidden rounded-[3px] border border-[var(--card-border)] bg-surface-elevated">
-        <div
-          className="build-progress-bar-fill h-full rounded-[3px] bg-accent transition-[width] duration-300 ease-out motion-reduce:transition-none"
-          style={{ width: `${stats.percent}%` }}
+      <Progress.Track
+        size="sm"
+        className="build-progress-bar-bg h-[6px] rounded-[3px] border border-[var(--card-border)] bg-surface-elevated"
+      >
+        <Progress.Indicator
+          tone="accent"
+          className="build-progress-bar-fill rounded-[3px] bg-accent transition-[width] duration-300 ease-out motion-reduce:transition-none"
         />
-      </div>
-    </>
+      </Progress.Track>
+    </Progress.Root>
   );
 }
 
@@ -158,12 +163,6 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
     if (build.id) onToggle(build.id);
   };
 
-  const onSummaryKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    event.preventDefault();
-    toggle();
-  };
-
   const onCardClick = (event: MouseEvent<HTMLDivElement>): void => {
     if (event.target === event.currentTarget) toggle();
   };
@@ -181,41 +180,48 @@ export const BuildCard = memo(function BuildCard({ build, expanded, onToggle }: 
       data-build-id={build.id || ''}
       onClick={onCardClick}
     >
-      <div
-        className="build-card-summary flex min-w-0 cursor-pointer flex-col justify-between gap-[0.9rem]"
-        role="button"
-        tabIndex={0}
-        aria-expanded={expanded}
-        onClick={toggle}
-        onKeyDown={onSummaryKeyDown}
+      <Collapsible.Root
+        open={expanded}
+        onOpenChange={(open) => {
+          if (build.id && open !== expanded) onToggle(build.id);
+        }}
+        className="gap-0"
       >
-        <div className="build-card-header flex items-center justify-between gap-2 max-md:flex-col max-md:items-start max-md:gap-1.5">
-          <div className="build-badge-group flex flex-wrap items-center gap-1.5">
-            <BuildStatusBadge build={build} />
-            <AgentBadge agent={build.agent} />
+        <Collapsible.Trigger
+          nativeButton={false}
+          render={<div />}
+          className="build-card-summary flex w-full min-w-0 cursor-pointer flex-col items-stretch justify-between gap-[0.9rem] rounded-none p-0 text-left font-normal hover:bg-transparent focus-visible:ring-offset-0"
+        >
+          <div className="build-card-header flex items-center justify-between gap-2 max-md:flex-col max-md:items-start max-md:gap-1.5">
+            <div className="build-badge-group flex flex-wrap items-center gap-1.5">
+              <BuildStatusBadge build={build} />
+              <AgentBadge agent={build.agent} />
+            </div>
+            {running ? <LiveDuration build={build} /> : <DurationBadge text={timing.durationText} />}
           </div>
-          {running ? <LiveDuration build={build} /> : <DurationBadge text={timing.durationText} />}
-        </div>
-        <div className="build-card-body flex min-w-0 flex-col gap-[0.45rem]">
-          <h3 className="build-title min-w-0 text-[0.95rem] font-bold leading-[1.3] text-ink">
-            {build.title || build.id || 'Untitled Build'}
-          </h3>
-          <div className="build-timing-meta flex flex-wrap gap-x-3.5 gap-y-1.5 font-[family-name:var(--font-mono)] text-[0.74rem] text-ink-muted tabular-nums">
-            <span className="build-time-item">
-              <strong className="font-bold tracking-[0.4px] text-[var(--text-dim)]">START:</strong> {timing.startText}
-            </span>
-            {timing.endText ? (
+          <div className="build-card-body flex min-w-0 flex-col gap-[0.45rem]">
+            <h3 className="build-title min-w-0 text-[0.95rem] font-bold leading-[1.3] text-ink">
+              {build.title || build.id || 'Untitled Build'}
+            </h3>
+            <div className="build-timing-meta flex flex-wrap gap-x-3.5 gap-y-1.5 font-[family-name:var(--font-mono)] text-[0.74rem] text-ink-muted tabular-nums">
               <span className="build-time-item">
-                <strong className="font-bold tracking-[0.4px] text-[var(--text-dim)]">END:</strong> {timing.endText}
+                <strong className="font-bold tracking-[0.4px] text-[var(--text-dim)]">START:</strong> {timing.startText}
               </span>
-            ) : null}
+              {timing.endText ? (
+                <span className="build-time-item">
+                  <strong className="font-bold tracking-[0.4px] text-[var(--text-dim)]">END:</strong> {timing.endText}
+                </span>
+              ) : null}
+            </div>
           </div>
-        </div>
-        <div className="build-chunk-progress-wrap mt-1 flex flex-col gap-[5px]">
-          <ChunkProgress stats={stats} suffix="CHUNKS" />
-        </div>
-      </div>
-      {expanded ? <BuildCardInlineDag build={build} /> : null}
+          <div className="build-chunk-progress-wrap mt-1 flex flex-col gap-[5px]">
+            <ChunkProgress stats={stats} suffix="CHUNKS" />
+          </div>
+        </Collapsible.Trigger>
+        <Collapsible.Panel className="h-auto overflow-visible text-inherit transition-none">
+          {expanded ? <BuildCardInlineDag build={build} /> : null}
+        </Collapsible.Panel>
+      </Collapsible.Root>
     </Card>
   );
 });

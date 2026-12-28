@@ -402,10 +402,10 @@ const BUILD_DRAWER_COUNTS: readonly CountExpectation[] = [
   { selector: '.diagnostic-drawer.active .chunk-pr-link', count: 1 },
   { selector: '.diagnostic-drawer.active .chunk-pr-link[href="https://github.com/azylman/aerial/pull/1500"]', count: 1 },
   { selector: '.diagnostic-drawer.active .chunk-instructions-details', count: 1 },
-  { selector: '.diagnostic-drawer.active .chunk-instructions-details[open]', count: 1 },
-  { selector: '.diagnostic-drawer.active .chunk-instructions-details[open] h2.md-heading', count: 1 },
-  { selector: '.diagnostic-drawer.active .chunk-instructions-details[open] ul.md-list > li', count: 2 },
-  { selector: '.diagnostic-drawer.active .chunk-instructions-details[open] pre.md-code-block', count: 1 },
+  { selector: '.diagnostic-drawer.active .chunk-instructions-details[data-open]', count: 1 },
+  { selector: '.diagnostic-drawer.active .chunk-instructions-details[data-open] h2.md-heading', count: 1 },
+  { selector: '.diagnostic-drawer.active .chunk-instructions-details[data-open] ul.md-list > li', count: 2 },
+  { selector: '.diagnostic-drawer.active .chunk-instructions-details[data-open] pre.md-code-block', count: 1 },
   { selector: '.diagnostic-drawer.active .chunk-tag.file-tag', count: 2 },
   { selector: '.diagnostic-drawer.active .chunk-tag.symbol-tag', count: 1 },
 ];
@@ -570,7 +570,9 @@ export const CONSOLE_ROWS: readonly ConsoleRow[] = [
   {
     name: 'memory: reinforced pill',
     start: '#memory',
-    steps: [{ kind: 'pill', label: 'REINFORCED' }, ...settleMemory(LAST_ROW_REINFORCED)],
+    // Clicking the results count moves focus out of the ToggleGroup so End scrolls the page rather
+    // than moving roving focus to the last pill.
+    steps: [{ kind: 'pill', label: 'REINFORCED' }, { kind: 'openDrawer', text: 'SHOWING 50 / 150 NODES' }, ...settleMemory(LAST_ROW_REINFORCED)],
     expect: memoryExpect(['SHOWING 50 / 150 NODES', 'NODE #1099', FIRST_FACT], 'REINFORCED'),
   },
   {
