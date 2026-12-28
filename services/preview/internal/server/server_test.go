@@ -33,6 +33,7 @@ type fakeStore struct {
 	siteDir    string
 	publishErr error
 	listErr    error
+	metaErr    error
 	lastTitle  string
 	lastTTL    time.Duration
 }
@@ -93,6 +94,9 @@ func (f *fakeStore) GetMeta(slug string) (model.PreviewMeta, error) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.metaErr != nil {
+		return model.PreviewMeta{}, f.metaErr
+	}
 	m, ok := f.metas[slug]
 	if !ok {
 		return model.PreviewMeta{}, model.ErrNotFound
@@ -948,6 +952,22 @@ func TestServer_TracingRouteNames(t *testing.T) {
 			wantRoute: "/preview/storybook/{path...}",
 		},
 		{
+			name:      "ui previews api route",
+			method:    http.MethodGet,
+			path:      "/preview/_api/previews",
+			wantCode:  http.StatusOK,
+			wantName:  "GET /preview/_api/previews",
+			wantRoute: "/preview/_api/previews",
+		},
+		{
+			name:      "ui preview detail api route",
+			method:    http.MethodGet,
+			path:      "/preview/_api/previews/demo",
+			wantCode:  http.StatusOK,
+			wantName:  "GET /preview/_api/previews/{slug}",
+			wantRoute: "/preview/_api/previews/{slug}",
+		},
+		{
 			name:      "unmatched route",
 			method:    http.MethodGet,
 			path:      "/does-not-exist",
@@ -977,5 +997,215 @@ func TestServer_TracingRouteNames(t *testing.T) {
 			}
 			assert.Equal(t, tc.wantRoute, gotRoute)
 		})
+	}
+}
+
+func TestServer_UIAPIAndAssets(t *testing.T) {
+	t.Parallel()
+
+	st := newFakeStore(t)
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	expires := now.Add(2 * time.Hour)
+	sbDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(sbDir, "index.html"), []byte("<!doctype html>"), 0o644))
+
+	uiDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(uiDir, "index.html"), []byte(`<!doctype html><html lang="en"><head><title>Aerial Preview</title></head><body><div id="root"></div></body></html>`), 0o644))
+	assetsDir := filepath.Join(uiDir, "_assets")
+	require.NoError(t, os.MkdirAll(filepath.Join(assetsDir, "sub"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(assetsDir, "app.js"), []byte("export const v = 1;"), 0o644))
+
+	cfg := testConfig()
+	cfg.StorybookDir = sbDir
+	cfg.UIDir = uiDir
+	srv, err := NewServer(st, cfg, nil, nil)
+	require.NoError(t, err)
+
+	// Empty list returns items: [] and has_storybook: true.
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/_api/previews", http.NoBody))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+	assert.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+	assert.JSONEq(t, `{"has_storybook":true,"items":[]}`, rec.Body.String())
+
+	// Seeded preview appears in list and detail APIs.
+	st.seed("demo", "Demo App", now, expires)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/_api/previews", http.NoBody))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.JSONEq(t, `{"has_storybook":true,"items":[{"slug":"demo","title":"Demo App","url":"/preview/demo/","created_at":"2026-12-27T12:00:00Z","expires_at":"2026-12-27T14:00:00Z"}]}`, rec.Body.String())
+
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/_api/previews/demo", http.NoBody))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+	assert.JSONEq(t, `{"slug":"demo","title":"Demo App","app_url":"/preview/demo/app/","pick_url":"/preview/demo/pick","events_url":"/preview/demo/events","created_at":"2026-12-27T12:00:00Z","expires_at":"2026-12-27T14:00:00Z"}`, rec.Body.String())
+
+	// Detail API preserves 400/404/410 store errors.
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/_api/previews/BAD_SLUG", http.NoBody))
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/_api/previews/missing", http.NoBody))
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+
+	st.metaErr = model.ErrExpired
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/_api/previews/demo", http.NoBody))
+	assert.Equal(t, http.StatusGone, rec.Code)
+	st.metaErr = nil
+
+	// List API returns 500 on store failure.
+	st.listErr = errors.New("disk offline")
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/_api/previews", http.NoBody))
+	assert.Equal(t, http.StatusInternalServerError, rec.Code)
+	st.listErr = nil
+
+	// _assets serves with immutable cache, content ETag, no Last-Modified, and 304 revalidation.
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/_assets/app.js", http.NoBody))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "export const v = 1;", rec.Body.String())
+	assert.Equal(t, "public, max-age=31536000, immutable", rec.Header().Get("Cache-Control"))
+	assert.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+	assert.Equal(t, "no-referrer", rec.Header().Get("Referrer-Policy"))
+	assert.Empty(t, rec.Header().Get("Last-Modified"))
+	initialETag := rec.Header().Get("ETag")
+	require.NotEmpty(t, initialETag)
+
+	req304 := httptest.NewRequest(http.MethodGet, "/preview/_assets/app.js", http.NoBody)
+	req304.Header.Set("If-None-Match", initialETag)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req304)
+	assert.Equal(t, http.StatusNotModified, rec.Code)
+	assert.Empty(t, rec.Body.Bytes())
+
+	// Same Bazel epoch mtime still produces a new ETag and 200 on changed content.
+	bazelEpoch := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	assetPath := filepath.Join(assetsDir, "app.js")
+	require.NoError(t, os.WriteFile(assetPath, []byte("export const v = 2;"), 0o644))
+	require.NoError(t, os.Chtimes(assetPath, bazelEpoch, bazelEpoch))
+	reqStale := httptest.NewRequest(http.MethodGet, "/preview/_assets/app.js", http.NoBody)
+	reqStale.Header.Set("If-None-Match", initialETag)
+	reqStale.Header.Set("If-Modified-Since", bazelEpoch.Format(http.TimeFormat))
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, reqStale)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "export const v = 2;", rec.Body.String())
+	assert.NotEqual(t, initialETag, rec.Header().Get("ETag"))
+
+	// Directory, missing, and empty paths return 404.
+	for _, assetURL := range []string{
+		"/preview/_assets/",
+		"/preview/_assets/sub",
+		"/preview/_assets/missing.js",
+	} {
+		rec = httptest.NewRecorder()
+		srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, assetURL, http.NoBody))
+		assert.Equal(t, http.StatusNotFound, rec.Code, "url=%s", assetURL)
+	}
+
+	// handleUIAsset rejects path traversal directly.
+	travReq := httptest.NewRequest(http.MethodGet, "/preview/_assets/escape", http.NoBody)
+	travReq.SetPathValue("path", "../index.html")
+	rec = httptest.NewRecorder()
+	srv.handleUIAsset(rec, travReq)
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+
+	// Empty UIDir and missing _assets directory return 404.
+	emptyCfg := testConfig()
+	srvEmpty, err := NewServer(st, emptyCfg, nil, nil)
+	require.NoError(t, err)
+	rec = httptest.NewRecorder()
+	srvEmpty.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/_assets/app.js", http.NoBody))
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+
+	noAssetsCfg := testConfig()
+	noAssetsCfg.UIDir = t.TempDir()
+	srvNoAssets, err := NewServer(st, noAssetsCfg, nil, nil)
+	require.NoError(t, err)
+	rec = httptest.NewRecorder()
+	srvNoAssets.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/_assets/app.js", http.NoBody))
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+}
+
+func TestServer_UISPAServingAndThemePrecedence(t *testing.T) {
+	t.Parallel()
+
+	st := newFakeStore(t)
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	st.seed("demo", "Demo App", now, now.Add(time.Hour))
+
+	uiDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(uiDir, "index.html"), []byte(`<!doctype html><html lang="en"><head><title>Aerial Preview</title></head><body><div id="root"></div></body></html>`), 0o644))
+
+	cfg := testConfig()
+	cfg.UIDir = uiDir
+	srv, err := NewServer(st, cfg, nil, nil)
+	require.NoError(t, err)
+
+	// Cookie `theme` takes precedence over `aerial-theme`.
+	req := httptest.NewRequest(http.MethodGet, "/preview/", http.NoBody)
+	req.AddCookie(&http.Cookie{Name: "aerial-theme", Value: "light"})
+	req.AddCookie(&http.Cookie{Name: "theme", Value: "dark"})
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, uiCSP, rec.Header().Get("Content-Security-Policy"))
+	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+	assert.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
+	assert.Equal(t, "no-referrer", rec.Header().Get("Referrer-Policy"))
+	assert.Contains(t, rec.Body.String(), `<html lang="en" data-theme="dark">`)
+	assert.Contains(t, rec.Body.String(), `<div id="root"></div>`)
+
+	// Falls back to `aerial-theme` when `theme` cookie is absent.
+	req = httptest.NewRequest(http.MethodGet, "/preview/demo/", http.NoBody)
+	req.AddCookie(&http.Cookie{Name: "aerial-theme", Value: "light"})
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, uiCSP, rec.Header().Get("Content-Security-Policy"))
+	assert.Contains(t, rec.Body.String(), `<html lang="en" data-theme="light">`)
+
+	// Leaves <html> unchanged when no valid cookie is present.
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/", http.NoBody))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), `<html lang="en">`)
+	assert.NotContains(t, rec.Body.String(), `data-theme=`)
+
+	// Shell route still validates store metadata (400/404/410) before serving SPA index.
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/BAD_SLUG/", http.NoBody))
+	assert.Equal(t, http.StatusBadRequest, rec.Code)
+
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/missing/", http.NoBody))
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+
+	st.metaErr = model.ErrExpired
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/demo/", http.NoBody))
+	assert.Equal(t, http.StatusGone, rec.Code)
+	st.metaErr = nil
+
+	// Unreadable index.html returns 500.
+	unreadableDir := t.TempDir()
+	idxPath := filepath.Join(unreadableDir, "index.html")
+	require.NoError(t, os.WriteFile(idxPath, []byte(`<html lang="en">`), 0o600))
+	require.NoError(t, os.Chmod(idxPath, 0o000))
+	t.Cleanup(func() { _ = os.Chmod(idxPath, 0o600) })
+	unreadableCfg := testConfig()
+	unreadableCfg.UIDir = unreadableDir
+	srvUnreadable, err := NewServer(st, unreadableCfg, nil, nil)
+	require.NoError(t, err)
+	rec = httptest.NewRecorder()
+	srvUnreadable.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/", http.NoBody))
+	// Skip assertion only when running as root (chmod 000 still readable).
+	if os.Geteuid() != 0 {
+		assert.Equal(t, http.StatusInternalServerError, rec.Code)
 	}
 }

@@ -1,8 +1,14 @@
+import { parseRoute } from './api';
+import { useTheme } from './theme';
+import { IndexView } from './views/IndexView';
+import { ShellView } from './views/ShellView';
+
 export function App() {
-  'use no memo';
-  return (
-    <main className="min-h-screen p-6">
-      <h1 className="text-xl font-semibold">Aerial Preview</h1>
-    </main>
-  );
+  const { theme, toggleTheme } = useTheme();
+  const route = parseRoute(window.location.pathname);
+
+  if (route.kind === 'shell') {
+    return <ShellView slug={route.slug} theme={theme} onToggleTheme={toggleTheme} />;
+  }
+  return <IndexView theme={theme} onToggleTheme={toggleTheme} />;
 }
