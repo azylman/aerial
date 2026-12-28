@@ -1,4 +1,4 @@
-import { createContext, useContext } from 'react';
+import { Children, createContext, isValidElement, useContext, type ReactNode } from 'react';
 import { Combobox as BaseCombobox } from '@base-ui/react/combobox';
 import { cn } from '../../lib/cn';
 
@@ -56,9 +56,9 @@ const CLEAR_CLASSES =
   'inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-transparent bg-transparent text-ink-muted transition-[background-color,color,opacity] duration-150 ease-out hover:bg-surface-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-1 focus-visible:ring-offset-canvas data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 
 const POPUP_CLASSES =
-  'max-h-[var(--available-height)] min-w-[var(--anchor-width)] overflow-hidden rounded-xl border border-[var(--ae-glass-hairline)] bg-surface-elevated text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] outline-none transition-[opacity,scale] duration-150 ease-out data-[open]:scale-100 data-[open]:opacity-100 data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[closed]:pointer-events-none data-[closed]:scale-95 data-[closed]:opacity-0 motion-reduce:transition-none';
+  'flex max-h-[var(--available-height)] min-w-[var(--anchor-width)] flex-col overflow-hidden rounded-xl border border-[var(--ae-glass-hairline)] bg-surface-elevated text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] outline-none transition-[opacity,scale] duration-150 ease-out data-[open]:scale-100 data-[open]:opacity-100 data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[closed]:pointer-events-none data-[closed]:scale-95 data-[closed]:opacity-0 motion-reduce:transition-none';
 
-const LIST_CLASSES = 'max-h-72 overflow-y-auto overscroll-contain p-1 outline-none';
+const LIST_CLASSES = 'min-h-0 max-h-72 flex-1 overflow-y-auto overscroll-contain p-1 outline-none';
 
 const ITEM_BASE_CLASSES =
   'relative flex cursor-pointer items-center justify-between gap-2 rounded-lg text-ink select-none outline-none transition-colors duration-100 data-[highlighted]:bg-accent/15 data-[highlighted]:text-ink data-[selected]:font-medium data-[selected]:text-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
@@ -70,14 +70,14 @@ const ITEM_SIZE_CLASSES: Record<ComboboxSize, string> = {
 
 const ITEM_INDICATOR_CLASSES = 'inline-flex shrink-0 items-center text-accent';
 
-const EMPTY_CLASSES = 'px-3 py-2.5 text-center text-xs text-ink-muted empty:p-0';
+const EMPTY_CLASSES = 'shrink-0 px-3 py-2.5 text-center text-xs text-ink-muted empty:p-0';
 
 const GROUP_CLASSES = 'py-1';
 
 const GROUP_LABEL_CLASSES =
   'px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-ink-muted';
 
-const STATUS_CLASSES = 'px-3 py-1.5 text-xs text-ink-muted';
+const STATUS_CLASSES = 'shrink-0 px-3 py-1.5 text-xs text-ink-muted';
 
 const ICON_CLASSES = 'inline-flex shrink-0 items-center justify-center text-ink-muted';
 
@@ -217,20 +217,41 @@ function ComboboxList({ className, ...props }: ComboboxListProps) {
   return <BaseCombobox.List className={mergeClassName(LIST_CLASSES, className)} {...props} />;
 }
 
+function splitItemChildren(children: ReactNode): {
+  content: ReactNode[];
+  indicators: ReactNode[];
+} {
+  const content: ReactNode[] = [];
+  const indicators: ReactNode[] = [];
+  for (const child of Children.toArray(children)) {
+    if (isValidElement(child) && child.type === ComboboxItemIndicator) {
+      indicators.push(child);
+    } else {
+      content.push(child);
+    }
+  }
+  return { content, indicators };
+}
+
 function ComboboxItem({ size, className, children, ...props }: ComboboxItemProps) {
   const inheritedSize = useContext(ComboboxSizeContext);
   const resolvedSize = size ?? inheritedSize;
   const baseClasses = cn(ITEM_BASE_CLASSES, ITEM_SIZE_CLASSES[resolvedSize]);
+  const { content, indicators } = splitItemChildren(children);
   return (
     <BaseCombobox.Item
       data-size={resolvedSize}
       className={mergeClassName(baseClasses, className)}
       {...props}
     >
-      <span className="min-w-0 truncate">{children}</span>
-      <BaseCombobox.ItemIndicator className={ITEM_INDICATOR_CLASSES}>
-        {CHECK_ICON}
-      </BaseCombobox.ItemIndicator>
+      <span className="min-w-0 truncate">{content}</span>
+      {indicators.length > 0 ? (
+        indicators
+      ) : (
+        <BaseCombobox.ItemIndicator className={ITEM_INDICATOR_CLASSES}>
+          {CHECK_ICON}
+        </BaseCombobox.ItemIndicator>
+      )}
     </BaseCombobox.Item>
   );
 }

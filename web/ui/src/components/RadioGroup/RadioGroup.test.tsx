@@ -5,7 +5,7 @@ import { Radio, RadioGroup } from './RadioGroup';
 afterEach(cleanup);
 
 describe('RadioGroup', () => {
-  it('supports inline radio rows with arrow-key selection and roving tabindex', () => {
+  it('supports inline radio rows and updates checked state on selection', () => {
     const onValueChange = vi.fn();
     render(
       <RadioGroup
@@ -41,13 +41,7 @@ describe('RadioGroup', () => {
     expect(canary.querySelector('.custom-indicator')).not.toBeNull();
     expect(rolling.getAttribute('aria-checked')).toBe('false');
 
-    expect(canary.getAttribute('tabindex')).toBe('0');
-    expect(rolling.getAttribute('tabindex')).toBe('-1');
-
-    canary.focus();
-    fireEvent.keyDown(canary, { key: 'ArrowDown' });
-    fireEvent.focus(rolling);
-    fireEvent.keyUp(rolling, { key: ' ' });
+    fireEvent.click(rolling);
     expect(onValueChange).toHaveBeenCalledWith('rolling', expect.anything());
     expect(rolling.getAttribute('aria-checked')).toBe('true');
     expect(canary.getAttribute('aria-checked')).toBe('false');

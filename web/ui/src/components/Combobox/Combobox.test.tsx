@@ -63,8 +63,10 @@ describe('Combobox', () => {
     expect(trigger.className).toContain('trigger-open');
     expect(document.querySelector('.custom-positioner')).not.toBeNull();
     expect(document.querySelector('.custom-popup')).not.toBeNull();
+    expect(document.querySelector('.custom-popup')?.className).toContain('flex-col');
     expect(document.querySelector('.custom-status')?.textContent).toContain('3 services');
-    expect(document.querySelector('.custom-list')).not.toBeNull();
+    expect(document.querySelector('.custom-list')?.className).toContain('min-h-0');
+    expect(document.querySelector('.custom-list')?.className).toContain('flex-1');
     expect(document.querySelector('.custom-empty')).not.toBeNull();
 
     const betaOption = screen.getByRole('option', { name: 'Beta' });
@@ -99,10 +101,13 @@ describe('Combobox', () => {
                     {(item: string) => (
                       <Combobox.Item key={item} value={item} size="sm">
                         {item}
-                        <Combobox.ItemIndicator className="custom-indicator" />
-                        <Combobox.ItemIndicator className="custom-indicator-child">
-                          <span>ok</span>
-                        </Combobox.ItemIndicator>
+                        {item === 'Alpha' ? (
+                          <Combobox.ItemIndicator className="custom-indicator" />
+                        ) : (
+                          <Combobox.ItemIndicator className="custom-indicator-child" keepMounted>
+                            <span>ok</span>
+                          </Combobox.ItemIndicator>
+                        )}
                       </Combobox.Item>
                     )}
                   </Combobox.Collection>
@@ -116,15 +121,23 @@ describe('Combobox', () => {
 
     expect(screen.getByTestId('val').textContent).toBe('Alpha');
     expect(screen.getByRole('combobox', { name: 'Grouped' }).className).toContain('custom-input');
-    expect(document.querySelector('.trigger-render')?.textContent).toBe('Open');
-    expect(document.querySelector('.clear-render')?.textContent).toBe('Reset');
+    const triggerRender = document.querySelector('.trigger-render');
+    expect(triggerRender?.textContent).toBe('Open');
+    expect(triggerRender?.className).not.toContain('size-8');
+    const clearRender = document.querySelector('.clear-render');
+    expect(clearRender?.textContent).toBe('Reset');
+    expect(clearRender?.className).not.toContain('size-7');
     expect(document.querySelector('.custom-icon')).not.toBeNull();
     expect(document.querySelector('.icon-custom-child')?.textContent).toBe('*');
     expect(document.querySelector('.custom-group')).not.toBeNull();
     expect(document.querySelector('.custom-group-label')?.textContent).toBe('Core');
-    expect(screen.getByRole('option', { name: /Alpha/ }).getAttribute('data-size')).toBe('sm');
-    expect(document.querySelector('.custom-indicator')).not.toBeNull();
-    expect(document.querySelector('.custom-indicator-child')?.textContent).toBe('ok');
+    const alphaOption = screen.getByRole('option', { name: /Alpha/ });
+    expect(alphaOption.getAttribute('data-size')).toBe('sm');
+    expect(alphaOption.querySelectorAll('.custom-indicator').length).toBe(1);
+    expect(alphaOption.querySelectorAll('svg').length).toBe(1);
+    expect(alphaOption.querySelector('span.truncate')?.querySelector('.custom-indicator')).toBeNull();
+    const betaOption = screen.getByRole('option', { name: /Beta/ });
+    expect(betaOption.querySelector('.custom-indicator-child')?.textContent).toBe('ok');
   });
 
   it('supports keyboard empty filtering and custom trigger/clear children', () => {

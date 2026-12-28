@@ -70,6 +70,9 @@ describe('PasswordField', () => {
     );
     expect(document.querySelector('.ind-on')).not.toBeNull();
     expect(document.querySelector('.ind-child')?.textContent).toBe('Visible');
-    expect(screen.getByRole('button', { name: 'Custom render toggle' })).not.toBeNull();
+    const renderToggle = screen.getByRole('button', { name: 'Custom render toggle' });
+    expect(renderToggle.textContent).toBe('Flip');
+    expect(renderToggle.className).not.toContain('rounded-r-lg');
+    expect(renderToggle.className).not.toContain('w-9');
   });
 });
