@@ -1,4 +1,4 @@
-import { Badge, Button, Card, Field, Switch } from '@aerial/ui';
+import { Badge, Button, Card, Field, PasswordField, Progress, Spinner, Switch } from '@aerial/ui';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../api/client';
 import {
@@ -8,6 +8,7 @@ import {
   type SocialAccountInput,
 } from '../api/schemas';
 import { ADDON_LOGOS, DEFAULT_ADDON_LOGO } from '../components/AddonIcons';
+import { Disclosure } from '../components/Disclosure';
 import { StatusBanner } from '../components/StatusBanner';
 import { useWizardStore } from '../store/wizardStore';
 import { isAddonConfigured } from './AddonsPickerStep';
@@ -24,8 +25,10 @@ const HERO_TITLE_CLASS =
 const STEP_INPUT_CLASS =
   'h-auto rounded-[10px] border-[0.5px] border-[var(--ae-hairline)] bg-surface-elevated px-[13px] py-[11px] text-[0.93rem] text-ink';
 
-const DISCLOSURE_CLASS =
-  "rounded-xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] px-3.5 py-[11px] shadow-[var(--ae-card-highlight)] [&>summary]:flex [&>summary]:cursor-pointer [&>summary]:list-none [&>summary]:items-center [&>summary]:justify-between [&>summary]:text-[0.85rem] [&>summary]:font-semibold [&>summary]:text-[var(--ae-subtle-ink)] [&>summary::-webkit-details-marker]:hidden [&>summary::after]:inline-block [&>summary::after]:origin-center [&>summary::after]:text-[1.15rem] [&>summary::after]:leading-none [&>summary::after]:font-medium [&>summary::after]:text-[var(--ae-subtle-ink)] [&>summary::after]:content-['›'] [&>summary::after]:transition-[transform,color] [&>summary::after]:duration-[180ms] [&>summary::after]:ease-[cubic-bezier(0.22,1,0.36,1)] [&[open]>summary::after]:rotate-90 motion-reduce:[&>summary::after]:transition-none";
+const SECRET_GROUP_CLASS =
+  'h-auto rounded-[10px] border-[0.5px] border-[var(--ae-hairline)] bg-surface-elevated text-ink focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/40';
+
+const SECRET_INPUT_CLASS = 'px-[13px] py-[11px] text-[0.93rem] text-ink';
 
 const HELP_STEPS_CLASS =
   'mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5 text-[0.85rem] text-[var(--ae-subtle-ink)]';
@@ -1197,23 +1200,26 @@ export default function AddonConfigStep() {
                       </Badge>
                     ) : null}
                   </div>
-                  <Field.Control
-                    id="google-client-secret"
-                    type="password"
-                    className={STEP_INPUT_CLASS}
-                    value={googleClientSecret}
-                    onChange={(e) => {
-                      setGoogleClientSecret(e.target.value);
-                      setGoogleFormDirty(true);
-                    }}
-                    placeholder="Paste secret"
-                    autoComplete="off"
-                    required={!configuredKeys['GOOGLE_OAUTH_CLIENT_SECRET']}
-                  />
+                  <PasswordField.Root>
+                    <PasswordField.Group className={SECRET_GROUP_CLASS}>
+                      <PasswordField.Input
+                        id="google-client-secret"
+                        className={SECRET_INPUT_CLASS}
+                        value={googleClientSecret}
+                        onChange={(e) => {
+                          setGoogleClientSecret(e.target.value);
+                          setGoogleFormDirty(true);
+                        }}
+                        placeholder="Paste secret"
+                        autoComplete="off"
+                        required={!configuredKeys['GOOGLE_OAUTH_CLIENT_SECRET']}
+                      />
+                      <PasswordField.Toggle />
+                    </PasswordField.Group>
+                  </PasswordField.Root>
                 </Field.Root>
               </div>
-              <details className={DISCLOSURE_CLASS}>
-                <summary>Need help getting a Google OAuth Client ID and Secret?</summary>
+              <Disclosure summary="Need help getting a Google OAuth Client ID and Secret?">
                 <ol className={HELP_STEPS_CLASS}>
                   <li>
                     <a
@@ -1288,7 +1294,7 @@ export default function AddonConfigStep() {
                     </div>
                   </li>
                 </ol>
-              </details>
+              </Disclosure>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Field.Root className="gap-1.5">
                   <Field.Label
@@ -1401,10 +1407,7 @@ export default function AddonConfigStep() {
                   {googleAuthState.kind === 'loading' || googleAuthState.kind === 'waiting' ? (
                     <div className="flex flex-col gap-2.5 pt-2" role="status" aria-live="polite">
                       <div className="flex items-start gap-2.5">
-                        <span
-                          className="mt-0.5 size-4 shrink-0 animate-spin rounded-full border-2 border-accent/25 border-t-accent motion-reduce:animate-none"
-                          aria-hidden="true"
-                        />
+                        <Spinner size="sm" className="mt-0.5 text-accent" />
                         <div className="flex min-w-0 flex-col gap-0.5">
                           <span className="text-[0.84rem] leading-[1.35] font-semibold text-ink">
                             {googleAuthState.kind === 'waiting'
@@ -1416,12 +1419,19 @@ export default function AddonConfigStep() {
                           </span>
                         </div>
                       </div>
-                      <div
-                        className="relative h-[3px] w-full overflow-hidden rounded-full bg-accent/16"
-                        aria-hidden="true"
+                      <Progress.Root
+                        value={null}
+                        size="sm"
+                        aria-label={
+                          googleAuthState.kind === 'waiting'
+                            ? googleAuthState.message
+                            : GOOGLE_AUTH_WAITING_MESSAGE
+                        }
                       >
-                        <span className="absolute inset-y-0 left-0 w-[40%] animate-[connector-indeterminate_1.4s_ease-in-out_infinite] rounded-full bg-accent motion-reduce:w-full motion-reduce:animate-none motion-reduce:opacity-55" />
-                      </div>
+                        <Progress.Track>
+                          <Progress.Indicator />
+                        </Progress.Track>
+                      </Progress.Root>
                     </div>
                   ) : (
                     <div className="flex flex-wrap items-center gap-2.5">
@@ -1553,23 +1563,28 @@ export default function AddonConfigStep() {
                           </Badge>
                         ) : null}
                       </div>
-                      <Field.Control
-                        id={`bsky-pw-${acct.id}`}
-                        type="password"
-                        className={STEP_INPUT_CLASS}
-                        value={acct.appPassword}
-                        onChange={(e) =>
-                          setBskyAccounts((prev) =>
-                            prev.map((item) => (item.id === acct.id ? { ...item, appPassword: e.target.value } : item)),
-                          )
-                        }
-                        placeholder="xxxx-xxxx-xxxx-xxxx"
-                        autoComplete="off"
-                      />
+                      <PasswordField.Root>
+                        <PasswordField.Group className={SECRET_GROUP_CLASS}>
+                          <PasswordField.Input
+                            id={`bsky-pw-${acct.id}`}
+                            className={SECRET_INPUT_CLASS}
+                            value={acct.appPassword}
+                            onChange={(e) =>
+                              setBskyAccounts((prev) =>
+                                prev.map((item) =>
+                                  item.id === acct.id ? { ...item, appPassword: e.target.value } : item,
+                                ),
+                              )
+                            }
+                            placeholder="xxxx-xxxx-xxxx-xxxx"
+                            autoComplete="off"
+                          />
+                          <PasswordField.Toggle />
+                        </PasswordField.Group>
+                      </PasswordField.Root>
                     </Field.Root>
                   </div>
-                  <details className={DISCLOSURE_CLASS}>
-                    <summary>Need help getting a Bluesky App Password?</summary>
+                  <Disclosure summary="Need help getting a Bluesky App Password?">
                     <ol className={HELP_STEPS_CLASS}>
                       <li>
                         Open{' '}
@@ -1587,7 +1602,7 @@ export default function AddonConfigStep() {
                         messages if desired, and paste the generated password above.
                       </li>
                     </ol>
-                  </details>
+                  </Disclosure>
                   <div className={SWITCH_GROUP_CLASS}>
                     <label className={SWITCH_ROW_CLASS}>
                       <span className="text-[0.88rem] text-ink">
@@ -1655,20 +1670,23 @@ export default function AddonConfigStep() {
                       </Badge>
                     ) : null}
                   </div>
-                  <Field.Control
-                    id="x-client-secret"
-                    type="password"
-                    className={STEP_INPUT_CLASS}
-                    value={xClientSecret}
-                    onChange={(e) => setXClientSecret(e.target.value)}
-                    placeholder="Paste secret"
-                    autoComplete="off"
-                    required={!configuredKeys['X_OAUTH_CLIENT_SECRET']}
-                  />
+                  <PasswordField.Root>
+                    <PasswordField.Group className={SECRET_GROUP_CLASS}>
+                      <PasswordField.Input
+                        id="x-client-secret"
+                        className={SECRET_INPUT_CLASS}
+                        value={xClientSecret}
+                        onChange={(e) => setXClientSecret(e.target.value)}
+                        placeholder="Paste secret"
+                        autoComplete="off"
+                        required={!configuredKeys['X_OAUTH_CLIENT_SECRET']}
+                      />
+                      <PasswordField.Toggle />
+                    </PasswordField.Group>
+                  </PasswordField.Root>
                 </Field.Root>
               </div>
-              <details className={DISCLOSURE_CLASS}>
-                <summary>Need help getting an X OAuth Client ID and Secret?</summary>
+              <Disclosure summary="Need help getting an X OAuth Client ID and Secret?">
                 <ol className={HELP_STEPS_CLASS}>
                   <li>
                     Open the{' '}
@@ -1687,7 +1705,7 @@ export default function AddonConfigStep() {
                     <strong>Client Secret</strong> above.
                   </li>
                 </ol>
-              </details>
+              </Disclosure>
               <div className="flex flex-col gap-1.5">
                 {funnelBaseUrl ? (
                   <span className="text-[0.85rem] font-semibold text-ink">X OAuth Callback URL</span>
@@ -1739,8 +1757,7 @@ export default function AddonConfigStep() {
                   </>
                 ) : null}
               </div>
-              <details className={DISCLOSURE_CLASS}>
-                <summary>Need help adding the X redirect URI?</summary>
+              <Disclosure summary="Need help adding the X redirect URI?">
                 <ol className={HELP_STEPS_CLASS}>
                   <li>
                     Open the{' '}
@@ -1760,7 +1777,7 @@ export default function AddonConfigStep() {
                     then click <strong>Save</strong> before authorizing accounts below.
                   </li>
                 </ol>
-              </details>
+              </Disclosure>
               <div className="flex flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <strong>X Accounts</strong>
@@ -1878,19 +1895,22 @@ export default function AddonConfigStep() {
                     </Badge>
                   ) : null}
                 </div>
-                <Field.Control
-                  id="ha-token"
-                  type="password"
-                  className={STEP_INPUT_CLASS}
-                  value={haToken}
-                  onChange={(e) => setHaToken(e.target.value)}
-                  placeholder="http://homeassistant.local:8086/..."
-                  autoComplete="off"
-                  required
-                />
+                <PasswordField.Root>
+                  <PasswordField.Group className={SECRET_GROUP_CLASS}>
+                    <PasswordField.Input
+                      id="ha-token"
+                      className={SECRET_INPUT_CLASS}
+                      value={haToken}
+                      onChange={(e) => setHaToken(e.target.value)}
+                      placeholder="http://homeassistant.local:8086/..."
+                      autoComplete="off"
+                      required
+                    />
+                    <PasswordField.Toggle />
+                  </PasswordField.Group>
+                </PasswordField.Root>
               </Field.Root>
-              <details className={DISCLOSURE_CLASS}>
-                <summary>Need help getting your Home Assistant Connection URL?</summary>
+              <Disclosure summary="Need help getting your Home Assistant Connection URL?">
                 <ol className={HELP_STEPS_CLASS}>
                   <li>
                     Install the open-source{' '}
@@ -1908,7 +1928,7 @@ export default function AddonConfigStep() {
                     connection URL, and paste it above.
                   </li>
                 </ol>
-              </details>
+              </Disclosure>
             </>
           ) : null}
 
@@ -1928,16 +1948,20 @@ export default function AddonConfigStep() {
                     </Badge>
                   ) : null}
                 </div>
-                <Field.Control
-                  id="cf-token"
-                  type="password"
-                  className={STEP_INPUT_CLASS}
-                  value={cfToken}
-                  onChange={(e) => setCfToken(e.target.value)}
-                  placeholder="Paste token"
-                  autoComplete="off"
-                  required
-                />
+                <PasswordField.Root>
+                  <PasswordField.Group className={SECRET_GROUP_CLASS}>
+                    <PasswordField.Input
+                      id="cf-token"
+                      className={SECRET_INPUT_CLASS}
+                      value={cfToken}
+                      onChange={(e) => setCfToken(e.target.value)}
+                      placeholder="Paste token"
+                      autoComplete="off"
+                      required
+                    />
+                    <PasswordField.Toggle />
+                  </PasswordField.Group>
+                </PasswordField.Root>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <a
                     href={cloudflareTokenUrl}
@@ -1949,8 +1973,7 @@ export default function AddonConfigStep() {
                   </a>
                 </div>
               </Field.Root>
-              <details className={DISCLOSURE_CLASS}>
-                <summary>Need help getting a Cloudflare API Token?</summary>
+              <Disclosure summary="Need help getting a Cloudflare API Token?">
                 <ol className={HELP_STEPS_CLASS}>
                   <li>
                     Open{' '}
@@ -1968,7 +1991,7 @@ export default function AddonConfigStep() {
                     <strong>Workers</strong>), create the token, and paste it above.
                   </li>
                 </ol>
-              </details>
+              </Disclosure>
             </>
           ) : null}
 
@@ -2006,16 +2029,20 @@ export default function AddonConfigStep() {
                       </Badge>
                     ) : null}
                   </div>
-                  <Field.Control
-                    id="twilio-auth-token"
-                    type="password"
-                    className={STEP_INPUT_CLASS}
-                    value={twilioAuthToken}
-                    onChange={(e) => setTwilioAuthToken(e.target.value)}
-                    placeholder="Paste auth token"
-                    autoComplete="off"
-                    required={!configuredKeys['TWILIO_AUTH_TOKEN']}
-                  />
+                  <PasswordField.Root>
+                    <PasswordField.Group className={SECRET_GROUP_CLASS}>
+                      <PasswordField.Input
+                        id="twilio-auth-token"
+                        className={SECRET_INPUT_CLASS}
+                        value={twilioAuthToken}
+                        onChange={(e) => setTwilioAuthToken(e.target.value)}
+                        placeholder="Paste auth token"
+                        autoComplete="off"
+                        required={!configuredKeys['TWILIO_AUTH_TOKEN']}
+                      />
+                      <PasswordField.Toggle />
+                    </PasswordField.Group>
+                  </PasswordField.Root>
                 </Field.Root>
               </div>
               <div className={funnelBaseUrl ? undefined : 'grid grid-cols-1 gap-3 sm:grid-cols-2'}>
@@ -2074,16 +2101,20 @@ export default function AddonConfigStep() {
                       </Badge>
                     ) : null}
                   </div>
-                  <Field.Control
-                    id="twilio-gemini-key"
-                    type="password"
-                    className={STEP_INPUT_CLASS}
-                    value={twilioGeminiApiKey}
-                    onChange={(e) => setTwilioGeminiApiKey(e.target.value)}
-                    placeholder="Paste Gemini API key"
-                    autoComplete="off"
-                    required={!configuredKeys['GEMINI_HARNESS_API_KEY']}
-                  />
+                  <PasswordField.Root>
+                    <PasswordField.Group className={SECRET_GROUP_CLASS}>
+                      <PasswordField.Input
+                        id="twilio-gemini-key"
+                        className={SECRET_INPUT_CLASS}
+                        value={twilioGeminiApiKey}
+                        onChange={(e) => setTwilioGeminiApiKey(e.target.value)}
+                        placeholder="Paste Gemini API key"
+                        autoComplete="off"
+                        required={!configuredKeys['GEMINI_HARNESS_API_KEY']}
+                      />
+                      <PasswordField.Toggle />
+                    </PasswordField.Group>
+                  </PasswordField.Root>
                 </Field.Root>
                 <Field.Root className="gap-1.5">
                   <Field.Label
@@ -2102,8 +2133,7 @@ export default function AddonConfigStep() {
                   />
                 </Field.Root>
               </div>
-              <details className={DISCLOSURE_CLASS}>
-                <summary>Need help getting your Twilio credentials and webhook URL?</summary>
+              <Disclosure summary="Need help getting your Twilio credentials and webhook URL?">
                 <ol className={HELP_STEPS_CLASS}>
                   <li>
                     Open the{' '}
@@ -2122,9 +2152,8 @@ export default function AddonConfigStep() {
                     (for example, your Tailscale Funnel or reverse proxy URL).
                   </li>
                 </ol>
-              </details>
-              <details className={DISCLOSURE_CLASS}>
-                <summary>Need help getting a Gemini API key?</summary>
+              </Disclosure>
+              <Disclosure summary="Need help getting a Gemini API key?">
                 <ol className={HELP_STEPS_CLASS}>
                   <li>
                     Open{' '}
@@ -2142,7 +2171,7 @@ export default function AddonConfigStep() {
                     during engine setup).
                   </li>
                 </ol>
-              </details>
+              </Disclosure>
             </>
           ) : null}
 
@@ -2219,10 +2248,7 @@ export default function AddonConfigStep() {
                   {hasUnregisteredXAccount ? (
                     <div className="flex flex-col gap-2.5 pt-2" role="status" aria-live="polite">
                       <div className="flex items-start gap-2.5">
-                        <span
-                          className="mt-0.5 size-4 shrink-0 animate-spin rounded-full border-2 border-accent/25 border-t-accent motion-reduce:animate-none"
-                          aria-hidden="true"
-                        />
+                        <Spinner size="sm" className="mt-0.5 text-accent" />
                         <div className="flex min-w-0 flex-col gap-0.5">
                           <span className="text-[0.84rem] leading-[1.35] font-semibold text-ink">
                             Syncing the X connector…
@@ -2232,12 +2258,11 @@ export default function AddonConfigStep() {
                           </span>
                         </div>
                       </div>
-                      <div
-                        className="relative h-[3px] w-full overflow-hidden rounded-full bg-accent/16"
-                        aria-hidden="true"
-                      >
-                        <span className="absolute inset-y-0 left-0 w-[40%] animate-[connector-indeterminate_1.4s_ease-in-out_infinite] rounded-full bg-accent motion-reduce:w-full motion-reduce:animate-none motion-reduce:opacity-55" />
-                      </div>
+                      <Progress.Root value={null} size="sm" aria-label="Syncing the X connector…">
+                        <Progress.Track>
+                          <Progress.Indicator />
+                        </Progress.Track>
+                      </Progress.Root>
                     </div>
                   ) : null}
                   {activeXAccounts.some((alias) => isXOAuthAccountRegistered(status?.oauth_status, alias)) ? (

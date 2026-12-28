@@ -152,6 +152,7 @@ describe('DiscordStep', () => {
     expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByText('Need help getting a Discord bot token?')).toBeNull();
 
+    fireEvent.click(screen.getByRole('button', { name: 'Replace Discord bot token' }));
     fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
     expect(screen.getByText('Please paste your Discord bot token.')).toBeTruthy();
 
@@ -441,11 +442,9 @@ describe('DiscordStep', () => {
     expect(screen.getByText('123456789012345678')).toBeTruthy();
     expect(screen.getByText('Default channel')).toBeTruthy();
 
-    const changeSummary = screen.getByText('Change default Discord channel');
-    const disclosure = changeSummary.closest('details') as HTMLDetailsElement;
-    expect(disclosure).toBeTruthy();
-    expect(disclosure.open).toBe(false);
-    expect(disclosure.contains(screen.getByLabelText('Default Discord Channel ID'))).toBe(true);
+    const changeTrigger = screen.getByRole('button', { name: 'Change default Discord channel' });
+    expect(changeTrigger.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByLabelText('Default Discord Channel ID')).toBeTruthy();
     expect(screen.getByText('Enter channel ID manually')).toBeTruthy();
 
     expect((screen.getByRole('button', { name: 'Continue →' }) as HTMLButtonElement).disabled).toBe(false);
@@ -525,9 +524,10 @@ describe('DiscordStep', () => {
 
     render(<DiscordStep />);
 
-    const disclosure = screen.getByText('Change default Discord channel').closest('details') as HTMLDetailsElement;
-    disclosure.open = true;
-    fireEvent(disclosure, new Event('toggle'));
+    const changeTrigger = screen.getByRole('button', { name: 'Change default Discord channel' });
+    fireEvent.click(changeTrigger);
+    expect(changeTrigger.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Enter channel ID manually' }));
 
     const input = screen.getByLabelText('Default Discord Channel ID') as HTMLInputElement;
     input.focus();
@@ -546,7 +546,7 @@ describe('DiscordStep', () => {
       expect(screen.getByText('#ops-alerts')).toBeTruthy();
     });
     expect(document.activeElement).toBe(input);
-    expect(disclosure.open).toBe(true);
+    expect(changeTrigger.getAttribute('aria-expanded')).toBe('true');
   });
 
   it('lists accessible channels in a grouped dropdown, selects in 1 click, and tucks manual input', async () => {
@@ -593,21 +593,22 @@ describe('DiscordStep', () => {
 
     render(<DiscordStep />);
 
-    const select = (await screen.findByLabelText('Default Discord Channel')) as HTMLSelectElement;
-    expect(select.querySelector('optgroup[label="Asticassia"]')).toBeTruthy();
-    expect(select.querySelector('optgroup[label="Earth House"]')).toBeTruthy();
+    await screen.findByLabelText('Default Discord Channel');
+    fireEvent.click(await screen.findByRole('button', { name: 'Toggle options' }));
+    expect(screen.getByText('Asticassia')).toBeTruthy();
+    expect(screen.getByText('Earth House')).toBeTruthy();
+    fireEvent.keyDown(screen.getByLabelText('Default Discord Channel'), { key: 'Escape' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 
-    const manualSummary = screen.getByText('Enter channel ID manually');
-    const manualDetails = manualSummary.closest('details') as HTMLDetailsElement;
-    expect(manualDetails.open).toBe(false);
+    const manualTrigger = screen.getByRole('button', { name: 'Enter channel ID manually' });
+    expect(manualTrigger.getAttribute('aria-expanded')).toBe('false');
 
-    fireEvent.change(select, { target: { value: '' } });
-    fireEvent.change(select, { target: { value: '100000000000000002' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Toggle options' }));
+    fireEvent.click(await screen.findByRole('option', { name: '#alerts' }));
     expect(useWizardStore.getState().discordChannelId).toBe('100000000000000002');
 
     await waitFor(() => {
@@ -661,8 +662,9 @@ describe('DiscordStep', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
 
-    const select = (await screen.findByLabelText('Default Discord Channel')) as HTMLSelectElement;
-    expect(select.querySelector('optgroup[label="Asticassia"]')).toBeTruthy();
+    await screen.findByLabelText('Default Discord Channel');
+    fireEvent.click(await screen.findByRole('button', { name: 'Toggle options' }));
+    expect(screen.getByText('Asticassia')).toBeTruthy();
   });
 
   it('auto-verifies Discord bot token immediately on paste without clicking Verify', async () => {
@@ -898,9 +900,9 @@ describe('DiscordStep', () => {
       expect(screen.getByLabelText('Default Discord Channel')).toBeTruthy();
     });
 
-    fireEvent.change(screen.getByLabelText('Default Discord Channel'), {
-      target: { value: '123456789012345678' },
-    });
+    await screen.findByLabelText('Default Discord Channel');
+    fireEvent.click(await screen.findByRole('button', { name: 'Toggle options' }));
+    fireEvent.click(await screen.findByRole('option', { name: '#aerial-dev' }));
 
     expect(useWizardStore.getState().status?.discord_channel).toEqual({
       id: '123456789012345678',
@@ -1179,6 +1181,7 @@ describe('DiscordStep', () => {
 
     render(<DiscordStep />);
 
+    fireEvent.click(screen.getByRole('button', { name: 'Replace Discord bot token' }));
     fireEvent.change(screen.getByLabelText('Discord Bot Token'), { target: { value: 'new-replacement-token' } });
     fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
     expect(screen.getByRole('button', { name: 'Verifying…' })).toBeTruthy();
@@ -1270,6 +1273,8 @@ describe('DiscordStep', () => {
     expect(calls.some((c) => c.url.includes('/discord/channel/200000000000000002') && c.method === 'GET')).toBe(true);
 
     // Explicit manual Save button sends POST with X-Aerial-Setup: 1.
+    fireEvent.click(screen.getByRole('button', { name: 'Change default Discord channel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Enter channel ID manually' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => {
       expect(
@@ -1284,8 +1289,9 @@ describe('DiscordStep', () => {
 
     // Dropdown select sends POST and surfaces error banner when saving fails.
     failSave = true;
-    const select = await screen.findByLabelText('Default Discord Channel');
-    fireEvent.change(select, { target: { value: '100000000000000001' } });
+    await screen.findByLabelText('Default Discord Channel');
+    fireEvent.click(await screen.findByRole('button', { name: 'Toggle options' }));
+    fireEvent.click(await screen.findByRole('option', { name: '#general' }));
     await waitFor(() => {
       expect(screen.getByText('failed to open channel PR')).toBeTruthy();
     });
@@ -1325,6 +1331,7 @@ describe('DiscordStep', () => {
     });
     expect(verifyBodies[0]).toEqual({ bot_token: 'first-tok' });
 
+    fireEvent.click(screen.getByRole('button', { name: 'Replace Discord bot token' }));
     fireEvent.change(screen.getByLabelText('Discord Bot Token'), { target: { value: 'replacement-tok' } });
     fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
     await waitFor(() => {
@@ -1371,13 +1378,16 @@ describe('DiscordStep', () => {
     });
 
     render(<DiscordStep />);
-    const select = await screen.findByLabelText('Default Discord Channel');
+    await screen.findByLabelText('Default Discord Channel');
 
     // First selection in first_boot triggers a save; reopen editor to verify in-flight Saving… and stale handling.
-    fireEvent.change(select, { target: { value: '100000000000000001' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Toggle options' }));
+    fireEvent.click(await screen.findByRole('option', { name: '#general' }));
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
-    const openSelect = await screen.findByLabelText('Default Discord Channel');
-    fireEvent.change(openSelect, { target: { value: '100000000000000002' } });
+    await screen.findByLabelText('Default Discord Channel');
+    fireEvent.click(await screen.findByRole('button', { name: 'Toggle options' }));
+    fireEvent.click(await screen.findByRole('option', { name: '#ops' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Enter channel ID manually' }));
     expect(screen.getByRole('button', { name: 'Saving…' })).toBeTruthy();
     expect(saveResolvers).toHaveLength(2);
 
@@ -1395,6 +1405,7 @@ describe('DiscordStep', () => {
 
     // Reopen and trigger a non-Error rejection to verify fallback message.
     fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Enter channel ID manually' }));
     const manualSaveBtn = screen.getByRole('button', { name: 'Save' });
     fireEvent.click(manualSaveBtn);
     saveResolvers[2]!.reject('boom');
@@ -1403,9 +1414,11 @@ describe('DiscordStep', () => {
     });
 
     // Trigger two overlapping saves and reject the stale one -> error ignored.
-    const reopenedSelect = await screen.findByLabelText('Default Discord Channel');
-    fireEvent.change(reopenedSelect, { target: { value: '100000000000000001' } });
-    fireEvent.change(reopenedSelect, { target: { value: '100000000000000002' } });
+    await screen.findByLabelText('Default Discord Channel');
+    fireEvent.click(await screen.findByRole('button', { name: 'Toggle options' }));
+    fireEvent.click(await screen.findByRole('option', { name: '#general' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Toggle options' }));
+    fireEvent.click(await screen.findByRole('option', { name: '#ops' }));
     saveResolvers[3]!.reject(new Error('stale error'));
     saveResolvers[4]!.resolve({ id: '100000000000000002', name: 'ops' });
     await waitFor(() => {

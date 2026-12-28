@@ -1,9 +1,21 @@
-import { Badge, Button, Card, CopyButton, Field } from '@aerial/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  CopyButton,
+  Field,
+  PasswordField,
+  Radio,
+  RadioGroup,
+  Select,
+  Spinner,
+} from '@aerial/ui';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { ApiError } from '../api/client';
 import type { CLILoginSession, EngineAuthRequest, EngineInfo } from '../api/schemas';
 import { ENGINE_LOGOS } from '../components/AddonIcons';
+import { Disclosure } from '../components/Disclosure';
 import { StatusBanner } from '../components/StatusBanner';
 import {
   safeLocalStorageGet,
@@ -77,8 +89,8 @@ const HERO_TITLE_CLASS =
   "m-0 mb-3 font-['SF_Pro_Display',-apple-system,BlinkMacSystemFont,'Segoe_UI',Roboto,Inter,sans-serif] text-[1.55rem] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[2rem]";
 const STEP_INPUT_CLASS =
   'h-auto flex-1 min-w-0 rounded-[10px] border-[var(--ae-hairline)] bg-surface-elevated px-[13px] py-[11px] text-[0.93rem] text-ink';
-const NATIVE_SELECT_CLASS =
-  'h-10 w-full min-w-0 rounded-[10px] border border-[var(--ae-hairline)] bg-surface-elevated px-3 text-[0.93rem] text-ink transition-[border-color] duration-150 ease-out hover:border-accent/50 focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/45 disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none';
+const SECRET_GROUP_CLASS =
+  'h-auto rounded-[10px] border-[var(--ae-hairline)] bg-surface-elevated text-ink focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/45';
 const STEP_BADGE_BASE =
   'mt-px inline-flex size-6 shrink-0 items-center justify-center rounded-full border text-[0.78rem] font-bold tabular-nums';
 const STEP_BADGE_IDLE = `${STEP_BADGE_BASE} border-border bg-surface text-ink-muted`;
@@ -86,8 +98,6 @@ const STEP_BADGE_ACTIVE = `${STEP_BADGE_BASE} border-accent/65 bg-accent/18 text
 const STEP_BADGE_DONE = `${STEP_BADGE_BASE} border-ok/55 bg-ok/16 text-ok`;
 const LIVE_WAIT_CLASS =
   'inline-flex items-center gap-2 text-[0.82rem] leading-[1.4] text-[var(--ae-subtle-ink)]';
-const SPINNER_CLASS =
-  'size-3.5 shrink-0 animate-spin rounded-full border-2 border-accent/25 border-t-accent motion-reduce:animate-none';
 
 const TERMINAL_LOGIN_STATUSES = new Set(['completed', 'failed', 'cancelled', 'error']);
 const AGY_LOGIN_WINDOW_SECONDS = 60;
@@ -591,36 +601,32 @@ export default function EnginesStep() {
           </div>
         ) : (
           <>
-            <div
-              className="mb-3.5 grid grid-cols-1 gap-2.5 sm:grid-cols-2"
-              role="radiogroup"
+            <RadioGroup
+              variant="card"
+              className="mb-3.5 grid-cols-1 gap-2.5 sm:grid-cols-2"
               aria-label="AI Engine"
+              value={selectedEngine?.id ?? ''}
+              onValueChange={(nextId) => {
+                if (typeof nextId === 'string') {
+                  safeLocalStorageSet(SELECTED_ENGINE_KEY, nextId);
+                  setSelectedEngineId(nextId);
+                }
+              }}
             >
               {engines.map((engine) => {
                 const configured =
                   Boolean(signedInEngines[engine.id]) ||
                   engine.secret_keys.some((k) => Boolean(status?.configured_keys?.[k]));
-                const isSelected = selectedEngine?.id === engine.id;
                 const hasOAuth =
                   engine.supports_cli_login ||
                   engine.auth_modes.includes('oauth') ||
                   engine.auth_modes.includes('device_code');
 
                 return (
-                  <button
+                  <Radio.Root
                     key={engine.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={isSelected}
-                    className={`flex w-full cursor-pointer appearance-none items-start justify-between gap-2.5 rounded-2xl border-[0.5px] px-4 py-3.5 text-left text-ink shadow-[var(--ae-card-highlight)] transition-[border-color,background-color,transform] duration-180 ease-out hover:border-accent/55 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none motion-reduce:active:scale-100 ${
-                      isSelected
-                        ? 'border-accent bg-accent/10'
-                        : 'border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)]'
-                    }`}
-                    onClick={() => {
-                      safeLocalStorageSet(SELECTED_ENGINE_KEY, engine.id);
-                      setSelectedEngineId(engine.id);
-                    }}
+                    value={engine.id}
+                    className="group justify-between gap-2.5 rounded-2xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] px-4 py-3.5 shadow-[var(--ae-card-highlight)] transition-[border-color,background-color,transform] duration-180 ease-out hover:border-accent/55 hover:bg-[var(--ae-inset-fill)] active:scale-[0.97] data-[checked]:border-accent data-[checked]:bg-accent/10 motion-reduce:active:scale-100"
                   >
                     <div className="flex min-w-0 items-center gap-3">
                       <span
@@ -644,17 +650,15 @@ export default function EnginesStep() {
                       </div>
                     </div>
                     <span
-                      className={`mt-0.5 grid size-[18px] shrink-0 place-items-center rounded-full border-2 ${
-                        isSelected ? 'border-accent' : 'border-border'
-                      }`}
+                      className="mt-0.5 grid size-[18px] shrink-0 place-items-center rounded-full border-2 border-border group-data-[checked]:border-accent"
                       aria-hidden="true"
                     >
-                      {isSelected ? <span className="size-2 rounded-full bg-accent" /> : null}
+                      <Radio.Indicator className="size-2 rounded-full bg-accent" />
                     </span>
-                  </button>
+                  </Radio.Root>
                 );
               })}
-            </div>
+            </RadioGroup>
 
             {selectedEngine ? (
               <div className="flex flex-col gap-3.5">
@@ -769,14 +773,14 @@ export default function EnginesStep() {
                         !deviceCode &&
                         !activeLogin.needs_code) ? (
                         <div className={LIVE_WAIT_CLASS} role="status">
-                          <span className={SPINNER_CLASS} aria-hidden="true" />
+                          <Spinner size="sm" className="size-3.5 text-accent" />
                           <span>Preparing sign-in link…</span>
                         </div>
                       ) : activeLoginStatus === 'completing' ||
                         activeLoginStatus === 'verifying' ||
                         (!activeLogin.needs_code && !activeLogin.auth_url && !deviceCode) ? (
                         <div className={LIVE_WAIT_CLASS} role="status">
-                          <span className={SPINNER_CLASS} aria-hidden="true" />
+                          <Spinner size="sm" className="size-3.5 text-accent" />
                           <span>Verifying and saving credentials…</span>
                         </div>
                       ) : activeLogin.needs_code ? (
@@ -924,7 +928,7 @@ export default function EnginesStep() {
                                 </div>
                               ) : null}
                               <div className={LIVE_WAIT_CLASS} role="status">
-                                <span className={SPINNER_CLASS} aria-hidden="true" />
+                                <Spinner size="sm" className="size-3.5 text-accent" />
                                 <span>Waiting for browser approval — updates automatically</span>
                               </div>
                             </div>
@@ -953,7 +957,7 @@ export default function EnginesStep() {
                                 </div>
                               ) : null}
                               <div className={LIVE_WAIT_CLASS} role="status">
-                                <span className={SPINNER_CLASS} aria-hidden="true" />
+                                <Spinner size="sm" className="size-3.5 text-accent" />
                                 <span>Waiting for browser approval — updates automatically</span>
                               </div>
                             </div>
@@ -984,12 +988,11 @@ export default function EnginesStep() {
                 ) : null}
 
                 {selectedEngine.secret_keys.length > 0 ? (
-                  <details
+                  <Disclosure
                     key={selectedEngine.id}
-                    className="rounded-xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] px-3.5 py-[11px] shadow-[var(--ae-card-highlight)] [&>summary]:flex [&>summary]:cursor-pointer [&>summary]:list-none [&>summary]:items-center [&>summary]:justify-between [&>summary]:text-[0.85rem] [&>summary]:font-semibold [&>summary]:text-[var(--ae-subtle-ink)] [&>summary::-webkit-details-marker]:hidden [&>summary::after]:inline-block [&>summary::after]:origin-center [&>summary::after]:text-[1.15rem] [&>summary::after]:leading-none [&>summary::after]:font-medium [&>summary::after]:text-[var(--ae-subtle-ink)] [&>summary::after]:content-['›'] [&>summary::after]:transition-[transform,color] [&>summary::after]:duration-[180ms] [&>summary::after]:ease-[cubic-bezier(0.22,1,0.36,1)] [&[open]>summary::after]:rotate-90 motion-reduce:[&>summary::after]:transition-none"
-                    open={!supportsBrowserLogin}
+                    defaultOpen={!supportsBrowserLogin}
+                    summary="Or paste credential manually"
                   >
-                    <summary>Or paste credential manually</summary>
                     <form className="mt-3 flex flex-col gap-3" onSubmit={handleManualFormSubmit}>
                       {selectedEngine.secret_keys.map((key) => {
                         const label = formatSecretKeyLabel(key);
@@ -1006,22 +1009,26 @@ export default function EnginesStep() {
                                 Saved securely
                               </span>
                             </div>
-                            <Field.Control
-                              id={`secret-${selectedEngine.id}-${key}`}
-                              type="password"
-                              className="h-auto rounded-[10px] border-[var(--ae-hairline)] bg-surface-elevated px-[13px] py-[11px] text-[0.93rem] text-ink"
-                              value={secretInputs[key] ?? ''}
-                              onChange={(e) =>
-                                setSecretInputs((prev) => ({ ...prev, [key]: e.target.value }))
-                              }
-                              placeholder={`Enter ${label}`}
-                              autoComplete="off"
-                            />
+                            <PasswordField.Root>
+                              <PasswordField.Group className={SECRET_GROUP_CLASS}>
+                                <PasswordField.Input
+                                  id={`secret-${selectedEngine.id}-${key}`}
+                                  className="px-[13px] py-[11px] text-[0.93rem] text-ink"
+                                  value={secretInputs[key] ?? ''}
+                                  onChange={(e) =>
+                                    setSecretInputs((prev) => ({ ...prev, [key]: e.target.value }))
+                                  }
+                                  placeholder={`Enter ${label}`}
+                                  autoComplete="off"
+                                />
+                                <PasswordField.Toggle />
+                              </PasswordField.Group>
+                            </PasswordField.Root>
                           </Field.Root>
                         );
                       })}
                     </form>
-                  </details>
+                  </Disclosure>
                 ) : null}
 
                 {selectedEngine.models.length > 0 ? (
@@ -1032,12 +1039,14 @@ export default function EnginesStep() {
                     >
                       Default Model
                     </label>
-                    <select
-                      id={`model-${selectedEngine.id}`}
-                      className={NATIVE_SELECT_CLASS}
-                      value={selectedModels[selectedEngine.id] ?? ''}
-                      onChange={(e) => {
-                        const nextModel = e.target.value;
+                    <Select.Root
+                      items={selectedEngine.models.map((m) => ({
+                        value: m.id,
+                        label: m.display_name,
+                      }))}
+                      value={selectedModels[selectedEngine.id] ?? null}
+                      onValueChange={(nextModel) => {
+                        if (typeof nextModel !== 'string') return;
                         setSelectedModels((prev) => {
                           const next = {
                             ...prev,
@@ -1049,12 +1058,24 @@ export default function EnginesStep() {
                         setDirtyModels((prev) => ({ ...prev, [selectedEngine.id]: true }));
                       }}
                     >
-                      {selectedEngine.models.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.display_name}
-                        </option>
-                      ))}
-                    </select>
+                      <Select.Trigger
+                        id={`model-${selectedEngine.id}`}
+                        className="h-10 w-full rounded-[10px] border-[var(--ae-hairline)] bg-surface-elevated px-3 text-[0.93rem] text-ink"
+                      >
+                        <Select.Value placeholder="Select a model" />
+                      </Select.Trigger>
+                      <Select.Portal>
+                        <Select.Positioner>
+                          <Select.Popup>
+                            {selectedEngine.models.map((m) => (
+                              <Select.Item key={m.id} value={m.id}>
+                                {m.display_name}
+                              </Select.Item>
+                            ))}
+                          </Select.Popup>
+                        </Select.Positioner>
+                      </Select.Portal>
+                    </Select.Root>
                   </div>
                 ) : null}
               </div>

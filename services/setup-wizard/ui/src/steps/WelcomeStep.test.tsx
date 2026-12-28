@@ -146,4 +146,35 @@ describe('WelcomeStep', () => {
     expect(useWizardStore.getState().timezone).toBe('Europe/London');
     expect(screen.getByText('Europe/London')).toBeTruthy();
   });
+
+  it('preserves custom free-text timezone values like UTC when closing the popup or blurring', async () => {
+    useWizardStore.setState({ timezone: 'America/New_York' });
+    render(<WelcomeStep />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Timezone/i }));
+    const tzInput = screen.getByLabelText('Timezone') as HTMLInputElement;
+    const trigger = await screen.findByRole('button', { name: 'Toggle options' });
+
+    fireEvent.click(trigger);
+    fireEvent.focus(tzInput);
+    fireEvent.change(tzInput, { target: { value: 'UTC' } });
+    expect(tzInput.getAttribute('aria-expanded')).toBe('true');
+
+    fireEvent.keyDown(tzInput, { key: 'Escape' });
+    fireEvent.blur(tzInput);
+    fireEvent.click(document.body);
+
+    expect(useWizardStore.getState().timezone).toBe('UTC');
+    expect(tzInput.value).toBe('UTC');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(useWizardStore.getState().timezone).toBe('UTC');
+    expect(screen.getByText('UTC')).toBeTruthy();
+
+    // Deliberately clearing the field still works via input-change.
+    fireEvent.click(screen.getByRole('button', { name: /Timezone/i }));
+    const tzInput2 = screen.getByLabelText('Timezone') as HTMLInputElement;
+    fireEvent.change(tzInput2, { target: { value: '' } });
+    expect(useWizardStore.getState().timezone).toBe('');
+  });
 });
