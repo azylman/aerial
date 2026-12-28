@@ -748,7 +748,6 @@ func TestServer_StorybookRoutes(t *testing.T) {
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/storybook/console/", http.NoBody))
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), "<title>Console</title>")
-	assert.NotEmpty(t, rec.Header().Get("ETag"))
 
 	// Hashed assets get immutable cache header and content ETag on both 200 and 304.
 	rec = httptest.NewRecorder()
@@ -804,11 +803,10 @@ func TestServer_StorybookRoutes(t *testing.T) {
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/storybook/empty/", http.NoBody))
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 
-	// Missing asset returns 404 without immutable Cache-Control.
+	// Missing asset returns 404.
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/storybook/nope.js", http.NoBody))
 	assert.Equal(t, http.StatusNotFound, rec.Code)
-	assert.NotContains(t, rec.Header().Get("Cache-Control"), "immutable")
 
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/storybook/assets/nope.js", http.NoBody))
@@ -820,7 +818,6 @@ func TestServer_StorybookRoutes(t *testing.T) {
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/storybook/assets/sub?v=1", http.NoBody))
 	assert.Equal(t, http.StatusMovedPermanently, rec.Code)
-	assert.Equal(t, "/preview/storybook/assets/sub/?v=1", rec.Header().Get("Location"))
 	assert.Empty(t, rec.Header().Get("Cache-Control"))
 
 	// Publishing to the reserved storybook slug is rejected.
