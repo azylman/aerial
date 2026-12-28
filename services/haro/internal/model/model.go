@@ -413,10 +413,10 @@ EOF
 		)
 	}
 
-	sections := make([]string, 0, len(spec.contextBlocks)+1)
-	sections = append(sections, header)
-	sections = append(sections, spec.contextBlocks...)
-	return strings.Join(sections, "\n\n")
+	if len(spec.contextBlocks) == 0 {
+		return header
+	}
+	return header + "\n\n" + strings.Join(spec.contextBlocks, "\n\n")
 }
 
 // BuildHeartbeatContext renders the runtime instruction, <HEARTBEAT_WATERMARK>,

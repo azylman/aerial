@@ -3,6 +3,7 @@ package ticker
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -52,15 +53,15 @@ func NewHaroEventWatch(db *sql.DB, dispatcher dispatch.PromptDispatcher) *HaroEv
 // eventWatchLoad is the load-trigger step result: the trigger fields the
 // dispatch needs.
 type eventWatchLoad struct {
-	ID          string         `json:"id"`
-	ChannelID   string         `json:"channel_id"`
-	Prompt      string         `json:"prompt"`
-	Effort      string         `json:"effort"`
-	Agent       string         `json:"agent"`
-	Persistent  bool           `json:"persistent"`
-	Silent      bool           `json:"silent,omitempty"`
-	ToolProfile string         `json:"tool_profile,omitempty"`
-	WatchState  map[string]any `json:"watch_state,omitempty"`
+	ID          string          `json:"id"`
+	ChannelID   string          `json:"channel_id"`
+	Prompt      string          `json:"prompt"`
+	Effort      string          `json:"effort"`
+	Agent       string          `json:"agent"`
+	Persistent  bool            `json:"persistent"`
+	Silent      bool            `json:"silent,omitempty"`
+	ToolProfile string          `json:"tool_profile,omitempty"`
+	WatchState  json.RawMessage `json:"watch_state,omitempty"`
 }
 
 // Fire executes the event watch trigger in three durable Restate steps:
@@ -79,6 +80,10 @@ func (w *HaroEventWatch) Fire(ctx restate.ObjectContext, req EventWatchFireReque
 		if getErr != nil {
 			return eventWatchLoad{}, getErr
 		}
+		rawWatchState, marshalErr := encodeWatchState(trig.WatchState)
+		if marshalErr != nil {
+			return eventWatchLoad{}, marshalErr
+		}
 		return eventWatchLoad{
 			ID:          trig.ID,
 			ChannelID:   trig.ChannelID,
@@ -88,7 +93,7 @@ func (w *HaroEventWatch) Fire(ctx restate.ObjectContext, req EventWatchFireReque
 			Persistent:  trig.Persistent,
 			Silent:      trig.Silent,
 			ToolProfile: trig.ToolProfile,
-			WatchState:  trig.WatchState,
+			WatchState:  rawWatchState,
 		}, nil
 	}, restate.WithName("load-trigger"))
 	if restate.IsTerminalError(err) && restate.AsTerminalError(err).Code() == http.StatusNotFound {
@@ -105,13 +110,17 @@ func (w *HaroEventWatch) Fire(ctx restate.ObjectContext, req EventWatchFireReque
 		if w.dispatcher == nil {
 			return restate.Void{}, oops.In(errDomain).New("dispatcher not initialized")
 		}
+		watchState, decodeErr := model.DecodeWatchState(loaded.WatchState)
+		if decodeErr != nil {
+			return restate.Void{}, decodeErr
+		}
 		prompt := model.FormatEventTriggerPrompt(req.ContextHeader, loaded.Prompt)
 		prefs := loadProactivePrefs(stepCtx, w.db, loaded.Agent, loaded.ID, req.Title)
 		msgID := uuid.NewSHA1(uuid.NameSpaceOID, []byte("event_watch:"+strings.TrimSpace(loaded.ID)+":"+strings.TrimSpace(req.EventID))).String()
 		start := time.Now()
 		var dispErr error
 		if loaded.Silent {
-			promptCtx := model.BuildSilentContextForProfile(loaded.ChannelID, strutil.FirstNonEmpty(req.Title, "Event Watch"), loaded.ToolProfile, prefs, loaded.WatchState)
+			promptCtx := model.BuildSilentContextForProfile(loaded.ChannelID, strutil.FirstNonEmpty(req.Title, "Event Watch"), loaded.ToolProfile, prefs, watchState)
 			_, dispErr = dispatch.TraceFire(stepCtx, model.ScheduleTypeEventWatch, loaded.ID, func(dispCtx context.Context) (eriwire.DispatchEnqueueResponse, error) {
 				return w.dispatcher.Dispatch(dispCtx, eriwire.BrainDispatchRequest{
 					ID:            msgID,
@@ -126,7 +135,7 @@ func (w *HaroEventWatch) Fire(ctx restate.ObjectContext, req EventWatchFireReque
 				})
 			})
 		} else {
-			promptCtx := model.FormatProactiveContext(prefs, loaded.WatchState)
+			promptCtx := model.FormatProactiveContext(prefs, watchState)
 			_, dispErr = dispatch.TraceFire(stepCtx, model.ScheduleTypeEventWatch, loaded.ID, func(dispCtx context.Context) (dispatch.PromptDispatchResponse, error) {
 				return w.dispatcher.DispatchPrompt(dispCtx, dispatch.PromptDispatchRequest{
 					ChannelID:     loaded.ChannelID,

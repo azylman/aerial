@@ -67,10 +67,10 @@ type ScheduleRow struct {
 	DelayMs      int64     `json:"delay_ms"`
 	Silent       bool      `json:"silent,omitempty"`
 	// LastCompletedAt is the heartbeat watermark (start of the latest completed run); nil before the first completed run.
-	LastCompletedAt        *time.Time     `json:"last_completed_at,omitempty"`
-	WatchState             map[string]any `json:"watch_state,omitempty"`
-	ConsecutiveFailures    int            `json:"consecutive_failures,omitempty"`
-	MaxConsecutiveFailures int            `json:"max_consecutive_failures,omitempty"`
+	LastCompletedAt        *time.Time      `json:"last_completed_at,omitempty"`
+	WatchState             json.RawMessage `json:"watch_state,omitempty"`
+	ConsecutiveFailures    int             `json:"consecutive_failures,omitempty"`
+	MaxConsecutiveFailures int             `json:"max_consecutive_failures,omitempty"`
 }
 
 // DispatchStepResult carries the outcome of dispatch-turn.
@@ -132,7 +132,26 @@ const (
 	errStaleScheduleOverdue = "stale schedule (>24h overdue)"
 )
 
-func mapCronToRow(c *model.CronSchedule) ScheduleRow {
+func encodeWatchState(state map[string]any) (json.RawMessage, error) {
+	if len(state) == 0 {
+		return nil, nil
+	}
+	raw, err := json.Marshal(state)
+	if err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "marshal watch_state")
+	}
+	return raw, nil
+}
+
+func mapCronToRow(c *model.CronSchedule, now time.Time) (ScheduleRow, error) {
+	rawWatchState, err := encodeWatchState(c.WatchState)
+	if err != nil {
+		return ScheduleRow{}, err
+	}
+	var delayMs int64
+	if c.NextRunAt.After(now) {
+		delayMs = c.NextRunAt.Sub(now).Milliseconds()
+	}
 	return ScheduleRow{
 		Found:                  true,
 		Enabled:                c.Enabled,
@@ -146,12 +165,13 @@ func mapCronToRow(c *model.CronSchedule) ScheduleRow {
 		NextRunAt:              c.NextRunAt,
 		Effort:                 c.Effort,
 		Agent:                  c.Agent,
+		DelayMs:                delayMs,
 		Silent:                 c.Silent,
 		LastCompletedAt:        c.LastCompletedAt,
-		WatchState:             c.WatchState,
+		WatchState:             rawWatchState,
 		ConsecutiveFailures:    c.ConsecutiveFailures,
 		MaxConsecutiveFailures: c.MaxConsecutiveFailures,
-	}
+	}, nil
 }
 
 func (s *HaroSchedule) loadScheduleRow(ctx context.Context, id, schedType string) (ScheduleRow, error) {
@@ -167,11 +187,7 @@ func (s *HaroSchedule) loadScheduleRow(ctx context.Context, id, schedType string
 	if schedType == model.ScheduleTypeCron || schedType == model.ScheduleTypeHeartbeat || schedType == "" {
 		c, err := store.GetCronSchedule(ctx, s.db, id)
 		if err == nil {
-			row := mapCronToRow(c)
-			if row.NextRunAt.After(now) {
-				row.DelayMs = row.NextRunAt.Sub(now).Milliseconds()
-			}
-			return row, nil
+			return mapCronToRow(c, now)
 		}
 		if !errors.Is(err, sql.ErrNoRows) && !strings.Contains(err.Error(), "not found") {
 			return ScheduleRow{}, err
@@ -446,6 +462,11 @@ func (s *HaroSchedule) dispatchHeartbeatStep(ctx context.Context, loaded Schedul
 		return DispatchStepResult{}, oops.In(errDomain).New("dispatcher not initialized")
 	}
 
+	watchState, err := model.DecodeWatchState(loaded.WatchState)
+	if err != nil {
+		return DispatchStepResult{}, err
+	}
+
 	hb := model.CronSchedule{
 		ID:              scheduleID,
 		TargetID:        loaded.TargetID,
@@ -457,7 +478,7 @@ func (s *HaroSchedule) dispatchHeartbeatStep(ctx context.Context, loaded Schedul
 		Agent:           loaded.Agent,
 		Silent:          true,
 		LastCompletedAt: loaded.LastCompletedAt,
-		WatchState:      loaded.WatchState,
+		WatchState:      watchState,
 	}
 	prefs := loadProactivePrefs(ctx, s.db, loaded.Agent, scheduleID, loaded.TitlePrefix)
 	promptCtx := model.BuildHeartbeatContext(hb, prefs, now)
@@ -502,9 +523,13 @@ func (s *HaroSchedule) dispatchSilentOneShotStep(ctx context.Context, loaded Sch
 	if s.dispatcher == nil {
 		return DispatchStepResult{}, oops.In(errDomain).New("dispatcher not initialized")
 	}
+	watchState, err := model.DecodeWatchState(loaded.WatchState)
+	if err != nil {
+		return DispatchStepResult{}, err
+	}
 	sessionKey := "oneshot-" + scheduleID
 	prefs := loadProactivePrefs(ctx, s.db, loaded.Agent, scheduleID, "")
-	promptCtx := model.BuildSilentContextForProfile(loaded.TargetID, "Silent Reminder", "", prefs, loaded.WatchState)
+	promptCtx := model.BuildSilentContextForProfile(loaded.TargetID, "Silent Reminder", "", prefs, watchState)
 	dispReq := eriwire.BrainDispatchRequest{
 		ID:            idempotencyKey,
 		Source:        model.ScheduleTypeOneShot,
@@ -537,8 +562,12 @@ func (s *HaroSchedule) dispatchPromptStep(ctx context.Context, loaded ScheduleRo
 		return DispatchStepResult{}, oops.In(errDomain).New("dispatcher not initialized")
 	}
 
+	watchState, err := model.DecodeWatchState(loaded.WatchState)
+	if err != nil {
+		return DispatchStepResult{}, err
+	}
 	prefs := loadProactivePrefs(ctx, s.db, loaded.Agent, scheduleID, loaded.TitlePrefix)
-	promptCtx := model.FormatProactiveContext(prefs, loaded.WatchState)
+	promptCtx := model.FormatProactiveContext(prefs, watchState)
 	dispReq := dispatch.PromptDispatchRequest{
 		Prompt:        strings.TrimSpace(loaded.Prompt),
 		PromptContext: promptCtx,

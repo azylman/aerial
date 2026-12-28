@@ -429,6 +429,8 @@ func TestHaroEventWatch_FireSeparatesProactiveContext(t *testing.T) {
 		Silent:     false,
 		WatchState: map[string]any{"rev": 12},
 	}))
+	_, err = db.ExecContext(ctx, `UPDATE event_triggers SET watch_state = '{"rev":12,"last_id":9007199254740993}'::jsonb WHERE id = $1`, triggerID)
+	require.NoError(t, err)
 
 	h := restatetest.NewObjectHarness(t, triggerID)
 	disp := &fakeDispatcher{}
@@ -444,5 +446,5 @@ func TestHaroEventWatch_FireSeparatesProactiveContext(t *testing.T) {
 	require.Len(t, disp.dispatched, 1)
 	assert.Equal(t, "Sync complete\n\nVerify rollout", disp.dispatched[0].Prompt)
 	assert.Contains(t, disp.dispatched[0].PromptContext, "<PROACTIVE_PREFERENCES>\n- [global] Keep event updates concise\n</PROACTIVE_PREFERENCES>")
-	assert.Contains(t, disp.dispatched[0].PromptContext, "<WATCH_STATE>\n{\"rev\":12}\n</WATCH_STATE>")
+	assert.Contains(t, disp.dispatched[0].PromptContext, "<WATCH_STATE>\n{\"last_id\":9007199254740993,\"rev\":12}\n</WATCH_STATE>")
 }

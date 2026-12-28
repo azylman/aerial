@@ -211,13 +211,13 @@ func TestWatchState_CronAndEventPersistence(t *testing.T) {
 		Timezone:   "UTC",
 		NextRunAt:  time.Now().UTC().Add(time.Hour),
 		Enabled:    true,
-		WatchState: map[string]any{"seen": 1, "big_id": "9007199254740993"},
+		WatchState: map[string]any{"seen": 1},
 	}
 	require.NoError(t, InsertCronSchedule(ctx, db, cron))
 
 	gotCron, err := GetCronSchedule(ctx, db, cron.ID)
 	require.NoError(t, err)
-	assert.Equal(t, map[string]any{"seen": json.Number("1"), "big_id": "9007199254740993"}, gotCron.WatchState)
+	assert.Equal(t, map[string]any{"seen": json.Number("1")}, gotCron.WatchState)
 
 	require.NoError(t, UpdateCronWatchState(ctx, db, cron.ID, map[string]any{"seen": 2}))
 	gotCron, err = GetCronSchedule(ctx, db, cron.ID)
