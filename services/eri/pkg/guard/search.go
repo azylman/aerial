@@ -139,6 +139,9 @@ func inspectMCPToolCall(args ToolArgs, now time.Time) *Decision {
 		if d := inspectKernelBrowserNavigate(mcpTool, args.Arguments); d != nil {
 			return d
 		}
+		if d := inspectKernelBrowserClick(mcpTool, args.Arguments); d != nil {
+			return d
+		}
 	}
 	switch mcpTool {
 	case "discord_search_messages":

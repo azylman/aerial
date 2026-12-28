@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"path"
+	"regexp"
 	"strings"
 )
 
@@ -25,6 +26,26 @@ func isKernelServer(args ToolArgs) bool {
 	}
 	server = strings.ToLower(strings.Trim(strings.TrimSpace(server), `"`))
 	return server == "kernel" || server == "kernel-mcp"
+}
+
+var snapshotElementRefRE = regexp.MustCompile(`^(?:f\d+)*e\d+$`)
+
+const browserClickSelectorDenyReason = "Raw CSS, XPath, or text selectors on browser_click bypass snapshot-first interaction and trigger anti-bot checkpoints. " +
+	"Read the page with browser_snapshot first, then pass its [ref=...] identifier (e.g. e42) as target."
+
+func isSnapshotElementRef(target string) bool {
+	return snapshotElementRefRE.MatchString(strings.TrimSpace(target))
+}
+
+func inspectKernelBrowserClick(tool string, raw json.RawMessage) *Decision {
+	if tool != "browser_click" {
+		return nil
+	}
+	target := strings.TrimSpace(stringField(parseRawJSONMap(raw), "target"))
+	if target == "" || isSnapshotElementRef(target) {
+		return nil
+	}
+	return &Decision{Decision: DecisionDeny, Reason: browserClickSelectorDenyReason}
 }
 
 func inspectKernelBrowserNavigate(tool string, raw json.RawMessage) *Decision {
