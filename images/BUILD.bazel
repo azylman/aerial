@@ -285,6 +285,13 @@ pkg_tar(
     package_dir = "/usr/share/nginx/html/assets",
 )
 
+pkg_tar(
+    name = "docs_fonts_layer",
+    srcs = ["//web/ui:fonts"],
+    package_dir = "/usr/share/nginx/html/assets/fonts",
+    strip_prefix = "/web/ui/src/assets/fonts",
+)
+
 aerial_oci_image(
     name = "docs",
     base = "@nginx_base",
@@ -298,6 +305,7 @@ aerial_oci_image(
         ":docs_nginx_conf_layer",
         ":docs_app_layer",
         ":docs_theme_layer",
+        ":docs_fonts_layer",
     ],
     workdir = "/usr/share/nginx/html",
 )

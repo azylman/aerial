@@ -1,76 +1,239 @@
 /**
  * Docsify Mermaid Plugin
- * Async renderer with error boundaries and responsive SVG formatting.
+ * Theme-aware async renderer with framed cards, expand/fullscreen modal, and error boundaries.
  */
 (function () {
-  let diagramCount = 0;
+  var diagramCount = 0;
+  var renderSeq = 0;
+  var expandedCard = null;
+  var expandedPlaceholder = null;
+  var lastTriggerBtn = null;
+  var backdropEl = null;
+  var modalEventsBound = false;
 
-  if (typeof window !== 'undefined' && window.mermaid) {
+  function getCurrentTheme() {
+    if (typeof window !== 'undefined' && window.AerialTheme && typeof window.AerialTheme.get === 'function') {
+      return window.AerialTheme.get();
+    }
+    if (typeof document !== 'undefined' && document.documentElement) {
+      return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+    }
+    return 'dark';
+  }
+
+  function initMermaid(theme) {
+    if (typeof window === 'undefined' || !window.mermaid) return;
     window.mermaid.initialize({
       startOnLoad: false,
       securityLevel: 'loose',
-      theme: 'dark'
+      theme: theme === 'light' ? 'default' : 'dark',
+      fontFamily: '"Geist", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif'
+    });
+  }
+
+  function ensureBackdrop() {
+    if (backdropEl) return backdropEl;
+    backdropEl = document.createElement('div');
+    backdropEl.className = 'mermaid-backdrop';
+    backdropEl.setAttribute('aria-hidden', 'true');
+    backdropEl.addEventListener('click', function () {
+      closeExpandedCard();
+    });
+    return backdropEl;
+  }
+
+  function setButtonState(btn, isExpanded) {
+    if (!btn) return;
+    btn.textContent = isExpanded ? 'Close' : 'Expand';
+    btn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+    btn.setAttribute('aria-label', isExpanded ? 'Close expanded diagram' : 'Expand diagram');
+  }
+
+  function closeExpandedCard() {
+    if (!expandedCard) return;
+    var card = expandedCard;
+    var btn = card.querySelector('.mermaid-expand-btn');
+
+    card.classList.remove('is-expanded');
+    card.removeAttribute('role');
+    card.removeAttribute('aria-modal');
+    card.removeAttribute('aria-label');
+    setButtonState(btn, false);
+
+    if (expandedPlaceholder && expandedPlaceholder.parentNode) {
+      expandedPlaceholder.parentNode.removeChild(expandedPlaceholder);
+    }
+    expandedPlaceholder = null;
+
+    if (backdropEl && backdropEl.parentNode) {
+      backdropEl.parentNode.removeChild(backdropEl);
+    }
+
+    document.body.classList.remove('mermaid-modal-open');
+    expandedCard = null;
+
+    if (lastTriggerBtn && typeof lastTriggerBtn.focus === 'function') {
+      lastTriggerBtn.focus();
+    }
+    lastTriggerBtn = null;
+  }
+
+  function openExpandedCard(card, btn) {
+    if (!card) return;
+    if (expandedCard && expandedCard !== card) {
+      closeExpandedCard();
+    }
+
+    var rect = card.getBoundingClientRect();
+    var placeholder = document.createElement('div');
+    placeholder.className = 'mermaid-card-placeholder';
+    placeholder.style.height = Math.max(0, Math.round(rect.height)) + 'px';
+    placeholder.setAttribute('aria-hidden', 'true');
+    if (card.parentNode) {
+      card.parentNode.insertBefore(placeholder, card);
+    }
+
+    expandedCard = card;
+    expandedPlaceholder = placeholder;
+    lastTriggerBtn = btn || card.querySelector('.mermaid-expand-btn');
+
+    var backdrop = ensureBackdrop();
+    document.body.appendChild(backdrop);
+    document.body.classList.add('mermaid-modal-open');
+
+    card.classList.add('is-expanded');
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-modal', 'true');
+    card.setAttribute('aria-label', 'Expanded Mermaid diagram');
+    setButtonState(btn, true);
+
+    if (btn && typeof btn.focus === 'function') {
+      btn.focus();
+    }
+  }
+
+  function bindModalEvents() {
+    if (modalEventsBound || typeof document === 'undefined') return;
+    modalEventsBound = true;
+
+    document.addEventListener('click', function (event) {
+      var btn = event.target && event.target.closest ? event.target.closest('.mermaid-expand-btn') : null;
+      if (!btn) return;
+      var card = btn.closest('.mermaid-card');
+      if (!card) return;
+
+      if (card.classList.contains('is-expanded')) {
+        closeExpandedCard();
+      } else {
+        openExpandedCard(card, btn);
+      }
+    });
+
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && expandedCard) {
+        event.preventDefault();
+        closeExpandedCard();
+      }
+    });
+  }
+
+  function renderAllDiagrams() {
+    if (typeof window === 'undefined' || !window.mermaid || typeof document === 'undefined') return;
+
+    var diagrams = document.querySelectorAll('.mermaid-diagram');
+    diagrams.forEach(function (el, index) {
+      var encoded = el.getAttribute('data-mermaid-code') || '';
+      var rawCode = '';
+      try {
+        rawCode = decodeURIComponent(encoded);
+      } catch (_) {
+        rawCode = '';
+      }
+      if (!rawCode) return;
+
+      var token = String(++renderSeq);
+      el.setAttribute('data-render-token', token);
+      var svgId = 'mermaid-svg-' + token + '-' + index;
+
+      try {
+        window.mermaid.render(svgId, rawCode)
+          .then(function (result) {
+            if (el.getAttribute('data-render-token') !== token) return;
+            el.innerHTML = result.svg;
+            var svg = el.querySelector('svg');
+            if (svg) {
+              svg.style.maxWidth = '100%';
+              svg.style.height = 'auto';
+              svg.style.display = 'block';
+              svg.style.margin = '0 auto';
+            }
+          })
+          .catch(function (error) {
+            if (el.getAttribute('data-render-token') !== token) return;
+            renderMermaidError(el, rawCode, error);
+          });
+      } catch (err) {
+        if (el.getAttribute('data-render-token') !== token) return;
+        renderMermaidError(el, rawCode, err);
+      }
+    });
+  }
+
+  initMermaid(getCurrentTheme());
+
+  if (typeof window !== 'undefined' && window.AerialTheme && typeof window.AerialTheme.subscribe === 'function') {
+    window.AerialTheme.subscribe(function (theme) {
+      initMermaid(theme);
+      renderAllDiagrams();
     });
   }
 
   // Custom Markdown Code Renderer for Mermaid
   window.$docsify = window.$docsify || {};
   window.$docsify.markdown = window.$docsify.markdown || {};
-  const originalRenderer = window.$docsify.markdown.renderer || {};
+  var originalRenderer = window.$docsify.markdown.renderer || {};
 
   window.$docsify.markdown.renderer = Object.assign({}, originalRenderer, {
     code: function (code, lang) {
-      if (lang === "mermaid") {
-        const id = 'mermaid-diagram-' + (++diagramCount);
-        return '<div class="mermaid-diagram" id="' + id + '" data-mermaid-code="' + encodeURIComponent(code) + '">' +
-               '  <div class="mermaid-loading">Rendering diagram...</div>' +
-               '</div>';
+      if (lang === 'mermaid') {
+        var id = 'mermaid-diagram-' + (++diagramCount);
+        return (
+          '<div class="mermaid-card">' +
+          '  <div class="mermaid-card-head">' +
+          '    <span class="mermaid-card-label">mermaid</span>' +
+          '    <button type="button" class="mermaid-expand-btn" aria-expanded="false" aria-label="Expand diagram">Expand</button>' +
+          '  </div>' +
+          '  <div class="mermaid-diagram" id="' + id + '" data-mermaid-code="' + encodeURIComponent(code) + '">' +
+          '    <div class="mermaid-loading">Rendering diagram...</div>' +
+          '  </div>' +
+          '</div>'
+        );
       }
       return (originalRenderer.code || this.origin.code).apply(this, arguments);
     }
   });
 
-  // Docsify Lifecycle DoneEach Hook
-  window.$docsify.plugins = [].concat(function (hook, vm) {
+  // Docsify Lifecycle Hooks
+  window.$docsify.plugins = [].concat(function (hook) {
+    hook.mounted(function () {
+      bindModalEvents();
+    });
+
     hook.doneEach(function () {
-      if (!window.mermaid) return;
-
-      const diagrams = document.querySelectorAll('.mermaid-diagram');
-      diagrams.forEach(function (el, index) {
-        const rawCode = decodeURIComponent(el.getAttribute('data-mermaid-code') || '');
-        if (!rawCode) return;
-
-        const svgId = 'mermaid-svg-' + Date.now() + '-' + index;
-
-        try {
-          window.mermaid.render(svgId, rawCode)
-            .then(function (result) {
-              el.innerHTML = result.svg;
-              const svg = el.querySelector('svg');
-              if (svg) {
-                svg.style.maxWidth = '100%';
-                svg.style.height = 'auto';
-                svg.style.display = 'block';
-                svg.style.margin = '0 auto';
-              }
-            })
-            .catch(function (error) {
-              renderMermaidError(el, rawCode, error);
-            });
-        } catch (err) {
-          renderMermaidError(el, rawCode, err);
-        }
-      });
+      closeExpandedCard();
+      bindModalEvents();
+      initMermaid(getCurrentTheme());
+      renderAllDiagrams();
     });
   }, window.$docsify.plugins || []);
 
   function renderMermaidError(container, rawCode, error) {
     console.warn('[Docs] Mermaid Syntax Error:', error);
-    const errorMsg = (error && error.message) ? error.message : 'Invalid Mermaid syntax';
+    var errorMsg = (error && error.message) ? error.message : 'Invalid Mermaid syntax';
     container.innerHTML =
       '<div class="mermaid-error-card">' +
       '  <div class="error-header">' +
-      '    <span class="error-icon">⚠️</span>' +
+      '    <span class="error-icon" aria-hidden="true">!</span>' +
       '    <span class="error-title">Diagram render failure</span>' +
       '  </div>' +
       '  <div class="error-msg">' + escapeHtml(errorMsg) + '</div>' +
@@ -83,10 +246,10 @@
 
   function escapeHtml(str) {
     return String(str)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#039;");
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
   }
 })();
