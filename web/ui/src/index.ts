@@ -62,6 +62,18 @@ export {
   type DialogTriggerProps,
 } from './components/Dialog/Dialog';
 export {
+  Popover,
+  type PopoverArrowProps,
+  type PopoverCloseProps,
+  type PopoverDescriptionProps,
+  type PopoverPopupProps,
+  type PopoverPortalProps,
+  type PopoverPositionerProps,
+  type PopoverRootProps,
+  type PopoverTitleProps,
+  type PopoverTriggerProps,
+} from './components/Popover/Popover';
+export {
   Drawer,
   type DrawerBackdropProps,
   type DrawerBodyProps,
