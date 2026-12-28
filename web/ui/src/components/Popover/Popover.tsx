@@ -15,13 +15,25 @@ export type PopoverArrowProps = BasePopover.Arrow.Props;
 const POSITIONER_CLASSES = 'z-50 outline-none';
 
 const POPUP_CLASSES =
-  'rounded-xl border border-[var(--ae-glass-hairline)] bg-surface text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] outline-none overscroll-contain transition-[opacity,scale] duration-150 ease-out data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 motion-reduce:transition-none';
+  'max-h-[var(--available-height)] overflow-y-auto rounded-xl border border-[var(--ae-glass-hairline)] bg-surface text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] outline-none overscroll-contain transition-[opacity,scale] duration-150 ease-out data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 motion-reduce:transition-none';
 
 const TITLE_CLASSES = 'text-base font-semibold leading-6 text-ink';
 
 const DESCRIPTION_CLASSES = 'text-sm leading-5 text-ink-muted';
 
-const ARROW_CLASSES = 'text-surface';
+const ARROW_CLASSES =
+  'flex size-4 items-center justify-center text-surface data-[side=top]:-bottom-[9px] data-[side=bottom]:-top-[9px] data-[side=bottom]:rotate-180 data-[side=left]:-right-[11px] data-[side=left]:-rotate-90 data-[side=right]:-left-[11px] data-[side=right]:rotate-90';
+
+const ARROW_ICON = (
+  <svg aria-hidden="true" width="16" height="8" viewBox="0 0 16 8" fill="none">
+    <path
+      d="M0 0 L8 8 L16 0 Z"
+      fill="currentColor"
+      stroke="var(--ae-glass-hairline)"
+      strokeWidth="1"
+    />
+  </svg>
+);
 
 const CLOSE_ICON_CLASSES =
   'inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-transparent bg-transparent text-ink-muted transition-[background-color,color] duration-150 ease-out hover:bg-surface-elevated hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
@@ -121,8 +133,12 @@ function PopoverClose({
   );
 }
 
-function PopoverArrow({ className, ...props }: PopoverArrowProps) {
-  return <BasePopover.Arrow className={mergeClassName(ARROW_CLASSES, className)} {...props} />;
+function PopoverArrow({ className, children, ...props }: PopoverArrowProps) {
+  return (
+    <BasePopover.Arrow className={mergeClassName(ARROW_CLASSES, className)} {...props}>
+      {children ?? ARROW_ICON}
+    </BasePopover.Arrow>
+  );
 }
 
 export const Popover = {

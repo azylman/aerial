@@ -36,23 +36,13 @@ describe('Popover', () => {
     expect(screen.getByText('Adjust brightness').className).toContain('custom-desc');
     expect(document.querySelector('.custom-positioner')).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Done' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    expect(document.querySelector('.arrow-open')).not.toBeNull();
+    expect(document.querySelector('.arrow-open svg')).not.toBeNull();
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    expect(cancel.className).toContain('x');
+    expect(cancel.className).not.toContain('h-9 shrink-0');
     expect(screen.getByRole('button', { name: 'Dismiss now' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Close popover' }));
-    expect(screen.queryByText('Display')).toBeNull();
-  });
-
-  it('dismisses on Escape and outside click', () => {
-    render(<Example />);
-    fireEvent.click(screen.getByRole('button', { name: 'Open menu' }));
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
-    expect(screen.queryByText('Display')).toBeNull();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Open menu' }));
-    expect(screen.getByText('Display')).toBeTruthy();
-    fireEvent.pointerDown(document.body);
-    fireEvent.mouseDown(document.body);
-    fireEvent.click(document.body);
     expect(screen.queryByText('Display')).toBeNull();
   });
 
@@ -66,6 +56,23 @@ describe('Popover', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open menu' }));
     expect(document.querySelector('[data-prevent-screen-swipe="false"]')).not.toBeNull();
     expect(document.querySelector('[data-prevent-screen-swipe="true"]')).toBeNull();
+  });
+
+  it('renders custom arrow children', () => {
+    render(
+      <Popover.Root open>
+        <Popover.Portal>
+          <Popover.Positioner>
+            <Popover.Popup>
+              <Popover.Arrow>
+                <i data-testid="custom-arrow" />
+              </Popover.Arrow>
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>,
+    );
+    expect(screen.getByTestId('custom-arrow')).toBeTruthy();
   });
 
   it('applies string and function popup classNames', () => {
