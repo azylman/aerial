@@ -188,10 +188,7 @@ func buttonStyle(style string, hasEmoji bool) discordgo.ButtonStyle {
 	case StylePrimary:
 		return discordgo.PrimaryButton
 	case StyleDanger:
-		if !hasEmoji {
-			return discordgo.DangerButton
-		}
-		return discordgo.SecondaryButton
+		return discordgo.DangerButton
 	case StyleSuccess:
 		if !hasEmoji {
 			return discordgo.SuccessButton
@@ -210,7 +207,7 @@ func buttonEmoji(opt ApprovalOption, emojis *progresscard.EmojiSet) *discordgo.C
 	case StylePrimary, StyleSuccess:
 		return emojis.ComponentEmoji(progresscard.BadgeDone)
 	case StyleDanger:
-		return emojis.ComponentEmoji(progresscard.BadgeFailed)
+		return nil
 	default:
 		if isDismissOption(opt) {
 			return emojis.ComponentEmoji(progresscard.BadgeCancelled)
