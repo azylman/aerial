@@ -8,6 +8,7 @@ exports_files(
         "aerial-mark-light.svg",
         "aerial-tile.svg",
         "aerial-tokens.css",
+        "aerial-fonts.css",
         "aerial-theme.js",
     ],
     visibility = ["//visibility:public"],
@@ -16,6 +17,7 @@ exports_files(
 filegroup(
     name = "theme",
     srcs = [
+        "aerial-fonts.css",
         "aerial-mark.svg",
         "aerial-mark-light.svg",
         "aerial-theme.js",
@@ -28,6 +30,7 @@ filegroup(
 js_library(
     name = "theme_js",
     srcs = [
+        "aerial-fonts.css",
         "aerial-mark.svg",
         "aerial-mark-light.svg",
         "aerial-theme.js",
@@ -45,6 +48,7 @@ go_library(
         "aerial-mark-light.svg",
         "aerial-theme.js",
         "aerial-tokens.css",
+        "aerial-fonts.css",
     ],
     importpath = "github.com/azylman/aerial/web/theme",
     visibility = ["//visibility:public"],

@@ -10,6 +10,11 @@ import _ "embed"
 //go:embed aerial-tokens.css
 var TokensCSS string
 
+// FontsCSS declares the shared Geist and Geist Mono @font-face rules and font tokens.
+//
+//go:embed aerial-fonts.css
+var FontsCSS string
+
 // ThemeJS is the framework-free shared light/dark theme synchronization script.
 //
 //go:embed aerial-theme.js
