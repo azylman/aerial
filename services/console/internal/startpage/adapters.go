@@ -60,12 +60,28 @@ func normalizedOrigin(u *url.URL) string {
 	return scheme + "://" + host
 }
 
+func sameOrigin(rawA, rawB string) bool {
+	uA, errA := url.Parse(strings.TrimSpace(rawA))
+	uB, errB := url.Parse(strings.TrimSpace(rawB))
+	if errA != nil || errB != nil || uA.Host == "" || uB.Host == "" {
+		return false
+	}
+	return normalizedOrigin(uA) == normalizedOrigin(uB)
+}
+
 func stripCrossOriginAuthRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= maxRedirects {
 		return oops.In(errDomain).Errorf("startpage: stopped after %d redirects", maxRedirects)
 	}
-	prev := via[len(via)-1]
-	if normalizedOrigin(req.URL) != normalizedOrigin(prev.URL) {
+	origin := normalizedOrigin(via[0].URL)
+	crossOrigin := normalizedOrigin(req.URL) != origin
+	for _, prev := range via[1:] {
+		if normalizedOrigin(prev.URL) != origin {
+			crossOrigin = true
+			break
+		}
+	}
+	if crossOrigin {
 		req.Header.Del("Authorization")
 		req.Header.Del("Proxy-Authorization")
 		req.Header.Del("Cookie")
@@ -74,9 +90,6 @@ func stripCrossOriginAuthRedirect(req *http.Request, via []*http.Request) error 
 }
 
 func readLimitedBody(body io.ReadCloser, limit int64) ([]byte, error) {
-	if body == nil {
-		return nil, nil
-	}
 	defer body.Close()
 	data, err := io.ReadAll(io.LimitReader(body, limit+1))
 	if err != nil {
@@ -184,15 +197,19 @@ func asFloat64(val any) (float64, bool) {
 		return float64(v), true
 	case int64:
 		return float64(v), true
-	case json.Number:
-		f, err := v.Float64()
-		return f, err == nil
 	case string:
 		f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
 		return f, err == nil
 	default:
 		return 0, false
 	}
+}
+
+func formatScalarString(val any) string {
+	if f, ok := val.(float64); ok {
+		return strconv.FormatFloat(f, 'f', -1, 64)
+	}
+	return fmt.Sprint(val)
 }
 
 func formatBytesValue(b float64) string {
@@ -284,7 +301,7 @@ func formatMappedValue(val any, m FieldMapping) (string, string) {
 	case "date":
 		out = formatDateValue(val, m.DateStyle)
 	default:
-		out = strings.TrimSpace(fmt.Sprint(val))
+		out = strings.TrimSpace(formatScalarString(val))
 	}
 	if unit := strings.TrimSpace(m.Unit); unit != "" && out != "" && out != "—" {
 		out = out + " " + unit
@@ -321,22 +338,34 @@ func fetchJSONAPI(ctx context.Context, client *http.Client, w WidgetConfig, secr
 	return WidgetResult{Type: WidgetTypeJSONAPI, Status: "ok", Rows: rows}, nil
 }
 
-func probeHealth(ctx context.Context, client *http.Client, healthURL string) HealthResult {
+func probeHealth(ctx context.Context, client *http.Client, healthURL string) (HealthResult, error) {
 	targetURL, err := appendQueryParams(healthURL, nil)
 	if err != nil {
-		return HealthResult{Status: statusDown, Error: "invalid health URL"}
+		return HealthResult{Status: statusDown, Error: "invalid health URL"}, err
 	}
+	reqCtx, cancel := context.WithTimeout(ctx, defaultRequestTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, targetURL, http.NoBody)
+	if err != nil {
+		return HealthResult{Status: statusDown, Error: "invalid health URL"}, oops.In(errDomain).Wrapf(err, "startpage: failed to build health request")
+	}
+
 	start := time.Now()
-	code, _, err := doLimitedRequest(ctx, client, http.MethodGet, targetURL, http.NoBody, nil, "")
+	resp, err := client.Do(req)
 	latency := time.Since(start).Milliseconds()
 	if err != nil {
-		return HealthResult{Status: statusDown, LatencyMs: latency, Error: "unreachable"}
+		return HealthResult{Status: statusDown, LatencyMs: latency, Error: "unreachable"}, oops.In(errDomain).Wrapf(err, "startpage: health probe failed")
+	}
+	defer resp.Body.Close()
+	if _, copyErr := io.Copy(io.Discard, io.LimitReader(resp.Body, 32*1024)); copyErr != nil {
+		return HealthResult{Status: statusDown, StatusCode: resp.StatusCode, LatencyMs: latency, Error: "read failed"}, oops.In(errDomain).Wrapf(copyErr, "startpage: failed draining health probe body")
 	}
 	status := statusDown
-	if code >= 200 && code < 400 {
+	if resp.StatusCode >= 200 && resp.StatusCode < 400 {
 		status = "up"
 	}
-	return HealthResult{Status: status, StatusCode: code, LatencyMs: latency}
+	return HealthResult{Status: status, StatusCode: resp.StatusCode, LatencyMs: latency}, nil
 }
 
 func fetchHomeAssistant(ctx context.Context, client *http.Client, w WidgetConfig, secret string) (WidgetResult, error) {
@@ -535,11 +564,12 @@ type qnapAuthXML struct {
 }
 
 type qnapSysInfoXML struct {
-	ModelName   string  `xml:"func>ownContent>root>model>modelName"`
-	CPUUsage    float64 `xml:"func>ownContent>root>cpu>usage_info"`
-	TotalMemory float64 `xml:"func>ownContent>root>memory>total"`
-	FreeMemory  float64 `xml:"func>ownContent>root>memory>free"`
-	SysTempC    int     `xml:"func>ownContent>root>sys_tempc"`
+	DisplayModelName string `xml:"model>displayModelName"`
+	ModelName        string `xml:"model>modelName"`
+	CPUUsage         string `xml:"func>ownContent>root>cpu_usage"`
+	TotalMemory      string `xml:"func>ownContent>root>total_memory"`
+	FreeMemory       string `xml:"func>ownContent>root>free_memory"`
+	SysTempC         string `xml:"func>ownContent>root>sys_tempc"`
 }
 
 func fetchQNAP(ctx context.Context, client *http.Client, w WidgetConfig, secret string) (WidgetResult, error) {
@@ -589,25 +619,46 @@ func fetchQNAP(ctx context.Context, client *http.Client, w WidgetConfig, secret 
 	if unmarshalErr := xml.Unmarshal(statsBody, &sysInfo); unmarshalErr != nil {
 		return WidgetResult{Type: WidgetTypeQNAP, Status: statusError, Error: "invalid stats XML"}, oops.In(errDomain).Wrapf(unmarshalErr, "startpage: failed decoding QNAP stats XML")
 	}
-	rows := buildQNAPRows(sysInfo)
+	rows, buildErr := buildQNAPRows(sysInfo)
+	if buildErr != nil {
+		return WidgetResult{Type: WidgetTypeQNAP, Status: statusError, Error: "missing stats fields"}, buildErr
+	}
 	return WidgetResult{Type: WidgetTypeQNAP, Status: "ok", Rows: rows}, nil
 }
 
-func buildQNAPRows(info qnapSysInfoXML) []WidgetRow {
+func buildQNAPRows(info qnapSysInfoXML) ([]WidgetRow, error) {
+	cpuRaw := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(info.CPUUsage), "%"))
+	memTotalRaw := strings.TrimSpace(info.TotalMemory)
+	if cpuRaw == "" && memTotalRaw == "" {
+		return nil, oops.In(errDomain).Errorf("startpage: qnap sysinfo response missing expected cpu_usage and total_memory fields")
+	}
+
 	rows := make([]WidgetRow, 0, 4)
-	if model := strings.TrimSpace(info.ModelName); model != "" {
+	model := strings.TrimSpace(info.DisplayModelName)
+	if model == "" {
+		model = strings.TrimSpace(info.ModelName)
+	}
+	if model != "" {
 		rows = append(rows, WidgetRow{Label: "Model", Value: model})
 	}
-	rows = append(rows, WidgetRow{Label: "CPU", Value: fmt.Sprintf("%.0f%%", info.CPUUsage)})
-	if info.TotalMemory > 0 {
-		usedPct := ((info.TotalMemory - info.FreeMemory) / info.TotalMemory) * 100
+	if cpuRaw != "" {
+		if cpuVal, err := strconv.ParseFloat(cpuRaw, 64); err == nil {
+			rows = append(rows, WidgetRow{Label: "CPU", Value: fmt.Sprintf("%.0f%%", cpuVal)})
+		}
+	}
+	totalMem, totalErr := strconv.ParseFloat(memTotalRaw, 64)
+	freeMem, freeErr := strconv.ParseFloat(strings.TrimSpace(info.FreeMemory), 64)
+	if totalErr == nil && freeErr == nil && totalMem > 0 {
+		usedPct := ((totalMem - freeMem) / totalMem) * 100
 		if usedPct < 0 {
 			usedPct = 0
 		}
 		rows = append(rows, WidgetRow{Label: "Memory", Value: fmt.Sprintf("%.0f%%", usedPct)})
 	}
-	if info.SysTempC > 0 {
-		rows = append(rows, WidgetRow{Label: "Temp", Value: fmt.Sprintf("%d C", info.SysTempC)})
+	if tempStr := strings.TrimSpace(info.SysTempC); tempStr != "" {
+		if tempC, err := strconv.Atoi(tempStr); err == nil && tempC > 0 {
+			rows = append(rows, WidgetRow{Label: "Temp", Value: fmt.Sprintf("%d C", tempC)})
+		}
 	}
-	return rows
+	return rows, nil
 }

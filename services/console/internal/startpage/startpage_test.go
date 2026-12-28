@@ -28,32 +28,17 @@ func TestMain(m *testing.M) {
 	hermetictest.Main(m)
 }
 
-func TestCoreDefaultsAndBuildPublicConfig(t *testing.T) {
-	t.Parallel()
-	defaults := CoreDefaults()
-	require.Equal(t, "Aerial", defaults.Title)
-	require.Len(t, defaults.Groups, 2)
-	assert.Equal(t, "Aerial Core", defaults.Groups[0].Name)
-	assert.Equal(t, "Observability", defaults.Groups[1].Name)
-
-	pub := BuildPublicConfig(defaults)
-	assert.Equal(t, "Aerial", pub.Title)
-	assert.False(t, pub.WeatherEnabled)
-	require.Len(t, pub.Groups, 2)
-	require.Len(t, pub.Groups[0].Items, 3)
-	assert.Equal(t, "aerial-core--aerial-console", pub.Groups[0].Items[0].ID)
-	assert.Equal(t, "/console/", pub.Groups[0].Items[0].Href)
-	assert.Equal(t, "/docs/", pub.Groups[0].Items[1].Href)
-	assert.Equal(t, "/status/", pub.Groups[0].Items[2].Href)
-	assert.Equal(t, "/perses/", pub.Groups[1].Items[0].Href)
-}
-
 func TestLoadStartpageConfig_FallbackAndErrors(t *testing.T) {
 	t.Parallel()
 
 	cfg, err := LoadStartpageConfig("")
 	require.NoError(t, err)
 	assert.Equal(t, CoreDefaults(), cfg)
+	require.Len(t, cfg.Groups, 2)
+	assert.Equal(t, "/console/", cfg.Groups[0].Items[0].Href)
+	assert.Equal(t, "/docs/", cfg.Groups[0].Items[1].Href)
+	assert.Equal(t, "/status/", cfg.Groups[0].Items[2].Href)
+	assert.Equal(t, "/perses/", cfg.Groups[1].Items[0].Href)
 
 	missing := filepath.Join(t.TempDir(), "does-not-exist.yaml")
 	cfg, err = LoadStartpageConfig(missing)
@@ -347,18 +332,35 @@ func TestAdapters_RedirectStripAndBodyLimit(t *testing.T) {
 	t.Parallel()
 
 	var (
-		gotAuth   string
-		gotCookie string
+		mu         sync.Mutex
+		gotAuths   []string
+		gotCookies []string
 	)
-	targetSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotAuth = r.Header.Get("Authorization")
-		gotCookie = r.Header.Get("Cookie")
+	var targetSrv *httptest.Server
+	targetSrv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		gotAuths = append(gotAuths, r.Header.Get("Authorization"))
+		gotCookies = append(gotCookies, r.Header.Get("Cookie"))
+		mu.Unlock()
+		if r.URL.Path == "/hop1" {
+			// Same-origin second hop on B after A -> B must still strip headers.
+			http.Redirect(w, r, targetSrv.URL+"/hop2", http.StatusFound)
+			return
+		}
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	}))
 	t.Cleanup(targetSrv.Close)
 
 	redirectSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, targetSrv.URL+"/dest", http.StatusFound)
+		if r.URL.Path == "/same1" {
+			http.Redirect(w, r, "/same2", http.StatusFound)
+			return
+		}
+		if r.URL.Path == "/same2" {
+			_, _ = w.Write([]byte(`{"auth":"` + r.Header.Get("Authorization") + `"}`))
+			return
+		}
+		http.Redirect(w, r, targetSrv.URL+"/hop1", http.StatusFound)
 	}))
 	t.Cleanup(redirectSrv.Close)
 
@@ -371,8 +373,16 @@ func TestAdapters_RedirectStripAndBodyLimit(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusOK, code)
 	assert.JSONEq(t, `{"ok":true}`, string(data))
-	assert.Empty(t, gotAuth, "Authorization must be stripped on cross-origin redirect")
-	assert.Empty(t, gotCookie, "Cookie must be stripped on cross-origin redirect")
+	require.Len(t, gotAuths, 2)
+	assert.Empty(t, gotAuths[0], "Authorization must be stripped on hop 1 A->B")
+	assert.Empty(t, gotAuths[1], "Authorization must stay stripped on hop 2 B->B")
+	assert.Empty(t, gotCookies[0], "Cookie must be stripped on hop 1 A->B")
+	assert.Empty(t, gotCookies[1], "Cookie must stay stripped on hop 2 B->B")
+
+	code, data, err = doLimitedRequest(context.Background(), client, http.MethodGet, redirectSrv.URL+"/same1", http.NoBody, nil, "same-origin-token")
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, code)
+	assert.JSONEq(t, `{"auth":"Bearer same-origin-token"}`, string(data))
 
 	oversizeSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(strings.Repeat("x", int(maxResponseBodyBytes)+10)))
@@ -399,9 +409,11 @@ func TestAdapters_JSONAPIAndHealthAndHAAndWeather(t *testing.T) {
 		switch r.URL.Path {
 		case "/json":
 			assert.Equal(t, "Bearer json-secret", r.Header.Get("Authorization"))
-			_, _ = w.Write([]byte(`{"stats":{"cpu":92.4,"mem_bytes":2147483648,"items":[{"name":"ok-node"}],"updated":"2026-12-27T10:15:00Z","count":7}}`))
+			_, _ = w.Write([]byte(`{"stats":{"cpu":92.4,"mem_bytes":2147483648,"items":[{"name":"ok-node"}],"updated":"2026-12-27T10:15:00Z","count":7,"large_count":1500000}}`))
 		case "/health":
 			w.WriteHeader(http.StatusOK)
+		case "/health-large":
+			_, _ = w.Write([]byte(strings.Repeat("x", int(maxResponseBodyBytes)+64)))
 		case "/health-down":
 			w.WriteHeader(http.StatusServiceUnavailable)
 		case "/api/template":
@@ -438,11 +450,12 @@ func TestAdapters_JSONAPIAndHealthAndHAAndWeather(t *testing.T) {
 			{Field: "stats.updated", Label: "DateMed", Format: "date", DateStyle: "medium"},
 			{Field: "stats.count", Label: "Count", Format: "number", Unit: "nodes"},
 			{Field: "stats.missing", Label: "", Format: "text"},
+			{Field: "stats.large_count", Label: "Large", Format: "text"},
 		},
 	}, "json-secret")
 	require.NoError(t, err)
 	assert.Equal(t, "ok", jsonRes.Status)
-	require.Len(t, jsonRes.Rows, 7)
+	require.Len(t, jsonRes.Rows, 8)
 	assert.Equal(t, WidgetRow{Label: "CPU", Value: "92.4%", Tone: "crit"}, jsonRes.Rows[0])
 	assert.Equal(t, WidgetRow{Label: "Mem", Value: "2.0 GiB"}, jsonRes.Rows[1])
 	assert.Equal(t, WidgetRow{Label: "Node", Value: "ok-node"}, jsonRes.Rows[2])
@@ -450,10 +463,20 @@ func TestAdapters_JSONAPIAndHealthAndHAAndWeather(t *testing.T) {
 	assert.Equal(t, "Dec 27, 2026 10:15", jsonRes.Rows[4].Value)
 	assert.Equal(t, "7 nodes", jsonRes.Rows[5].Value)
 	assert.Equal(t, WidgetRow{Label: "stats.missing", Value: "—"}, jsonRes.Rows[6])
+	assert.Equal(t, WidgetRow{Label: "Large", Value: "1500000"}, jsonRes.Rows[7])
 
-	assert.Equal(t, "up", probeHealth(context.Background(), client, srv.URL+"/health").Status)
-	assert.Equal(t, "down", probeHealth(context.Background(), client, srv.URL+"/health-down").Status)
-	assert.Equal(t, "down", probeHealth(context.Background(), client, "not-a-url").Status)
+	hr, err := probeHealth(context.Background(), client, srv.URL+"/health")
+	require.NoError(t, err)
+	assert.Equal(t, "up", hr.Status)
+	hrLarge, err := probeHealth(context.Background(), client, srv.URL+"/health-large")
+	require.NoError(t, err)
+	assert.Equal(t, "up", hrLarge.Status)
+	hrDown, err := probeHealth(context.Background(), client, srv.URL+"/health-down")
+	require.NoError(t, err)
+	assert.Equal(t, "down", hrDown.Status)
+	hrBad, err := probeHealth(context.Background(), client, "not-a-url")
+	require.Error(t, err)
+	assert.Equal(t, "down", hrBad.Status)
 
 	haRes, err := fetchHomeAssistant(context.Background(), client, WidgetConfig{
 		Type: WidgetTypeHomeAssistant,
@@ -541,7 +564,7 @@ func TestAdapters_UniFiAndQNAP(t *testing.T) {
 			_, _ = w.Write([]byte(`<QDocRoot><authPassed>0</authPassed></QDocRoot>`))
 		case "/cgi-bin/management/manaRequest.cgi":
 			assert.Equal(t, "sid-123", r.URL.Query().Get("sid"))
-			_, _ = w.Write([]byte(`<QDocRoot><func><ownContent><root><model><modelName>TS-464</modelName></model><cpu><usage_info>18</usage_info></cpu><memory><total>1000</total><free>600</free></memory><sys_tempc>39</sys_tempc></root></ownContent></func></QDocRoot>`))
+			_, _ = w.Write([]byte(`<QDocRoot><model><displayModelName>TS-464</displayModelName></model><func><ownContent><root><cpu_usage>18%</cpu_usage><total_memory>1000</total_memory><free_memory>600</free_memory><sys_tempc>39</sys_tempc></root></ownContent></func></QDocRoot>`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -561,23 +584,40 @@ func TestAdapters_UniFiAndQNAP(t *testing.T) {
 
 	_, err = fetchQNAP(context.Background(), qnapClient, WidgetConfig{Type: WidgetTypeQNAP, URL: qnapSrv.URL, Username: "bad"}, "wrong")
 	require.ErrorContains(t, err, "rejected")
+
+	_, err = buildQNAPRows(qnapSysInfoXML{})
+	require.ErrorContains(t, err, "missing expected")
 }
 
 func TestGlanceCustomAPI_ExecutionAndLimits(t *testing.T) {
 	t.Parallel()
 	fixedNow := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
 
+	var (
+		primaryAuth  string
+		sameSubAuth  string
+		crossSubAuth string
+	)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/primary":
-			_, _ = w.Write([]byte(`{"title":"Cluster","count":1520,"active":true,"ratio":0.5,"ts":"2026-12-27T11:30:00Z","items":[{"name":"alpha"}]}`))
+			primaryAuth = r.Header.Get("Authorization")
+			_, _ = w.Write([]byte(`{"title":"Cluster","count":1520,"big_id":1500000,"active":true,"ratio":0.5,"ts":"2026-12-27T11:30:00Z","items":[{"name":"alpha"}]}`))
 		case "/extra":
+			sameSubAuth = r.Header.Get("Authorization")
 			_, _ = w.Write([]byte(`{"version":"2.4"}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
 	t.Cleanup(srv.Close)
+
+	otherSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		crossSubAuth = r.Header.Get("Authorization")
+		_, _ = w.Write([]byte(`{"ext":"ok"}`))
+	}))
+	t.Cleanup(otherSrv.Close)
+
 	client := srv.Client()
 	t.Cleanup(client.CloseIdleConnections)
 
@@ -586,12 +626,16 @@ func TestGlanceCustomAPI_ExecutionAndLimits(t *testing.T) {
 		URL:  srv.URL + "/primary",
 		Subrequests: []SubrequestConfig{
 			{Name: "meta", URL: srv.URL + "/extra"},
+			{Name: "ext", URL: otherSrv.URL + "/info"},
 		},
-		Template: `<div class="g">{{ .JSON.String "title" }} {{ formatApproxNumber (.JSON.Int "count") }} v{{ (.Subrequest "meta").JSON.String "version" }} {{ toRelativeTime (.JSON.String "ts") }} {{ range .JSON.Array "items" }}<span>{{ .String "name" }}</span>{{ end }}<script>alert(1)</script><a href="https://example.com" target="_blank">link</a></div>`,
-	}, "", func() time.Time { return fixedNow })
+		Template: `<div class="g">{{ .JSON.String "title" }} {{ .JSON.String "big_id" }} {{ formatApproxNumber (.JSON.Int "count") }} v{{ (.Subrequest "meta").JSON.String "version" }} {{ (.Subrequest "ext").JSON.String "ext" }} {{ toRelativeTime (.JSON.String "ts") }} {{ range .JSON.Array "items" }}<span>{{ .String "name" }}</span>{{ end }}<script>alert(1)</script><a href="https://example.com" target="_blank">link</a></div>`,
+	}, "gl-secret", func() time.Time { return fixedNow })
 	require.NoError(t, err)
 	assert.Equal(t, "ok", res.Status)
-	assert.Equal(t, `<div class="g">Cluster 1.5k v2.4 30m <span>alpha</span><a href="https://example.com" target="_blank" rel="noopener noreferrer">link</a></div>`, res.HTML)
+	assert.Equal(t, `<div class="g">Cluster 1500000 1.5k v2.4 ok 30m <span>alpha</span><a href="https://example.com" target="_blank" rel="noopener noreferrer">link</a></div>`, res.HTML)
+	assert.Equal(t, "Bearer gl-secret", primaryAuth)
+	assert.Equal(t, "Bearer gl-secret", sameSubAuth)
+	assert.Empty(t, crossSubAuth, "cross-origin subrequest must not receive primary widget secret")
 
 	// Subrequest cap > 5 must fail.
 	tooMany := make([]SubrequestConfig, maxSubrequests+1)
@@ -634,7 +678,7 @@ func TestGlanceHelpers(t *testing.T) {
 	assert.True(t, gj.Bool("nested.b"))
 	assert.Equal(t, int64(42), gj.Get("nested").Int("n"))
 	assert.Empty(t, newGlanceJSON([]byte("{invalid")).String("a"))
-	assert.Nil(t, (*glanceJSON)(nil).Array("a"))
+	assert.Nil(t, (&glanceJSON{}).Array("a"))
 	assert.Equal(t, "1.2M", formatApproxNumber(1_200_000))
 	assert.Equal(t, "5s", toRelativeTime("2026-12-27T11:59:55Z", now))
 	assert.Equal(t, "2h", toRelativeTime("2026-12-27T10:00:00Z", now))
@@ -778,6 +822,67 @@ func TestWidgetEngine_CacheAndSingleflight(t *testing.T) {
 	assert.Equal(t, int32(1), weatherCalls.Load(), "weather cache TTL is 5 minutes")
 }
 
+func TestWidgetEngine_CancelledCallerDoesNotPoisonCache(t *testing.T) {
+	t.Parallel()
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var calls atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		select {
+		case <-started:
+		default:
+			close(started)
+		}
+		<-release
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":"yes"}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	cfg := Config{
+		Groups: []GroupConfig{
+			{
+				Name: "Ops",
+				Items: []CardConfig{
+					{
+						Name:      "Svc",
+						Href:      "/svc",
+						HealthURL: srv.URL + "/h",
+						Widget: &WidgetConfig{
+							Type:     WidgetTypeJSONAPI,
+							URL:      srv.URL + "/w",
+							Mappings: []FieldMapping{{Field: "ok", Label: "OK"}},
+						},
+					},
+				},
+			},
+		},
+	}
+	engine := NewWidgetEngine(cfg, nil)
+	t.Cleanup(engine.Close)
+
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	done1 := make(chan WidgetsResponse, 1)
+	go func() {
+		done1 <- engine.FetchAll(ctx1)
+	}()
+
+	<-started
+	cancel1()
+	close(release)
+
+	res1 := <-done1
+	assert.Equal(t, "up", res1.Health["ops--svc"].Status)
+	assert.Equal(t, "ok", res1.Widgets["ops--svc"].Status)
+
+	res2 := engine.FetchAll(context.Background())
+	assert.Equal(t, "up", res2.Health["ops--svc"].Status)
+	assert.Equal(t, "ok", res2.Widgets["ops--svc"].Status)
+	assert.Equal(t, int32(2), calls.Load(), "health + widget each fetched once despite first caller cancellation")
+}
+
 func TestWidgetTTLAndWMOConditions(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, defaultWidgetTTL, widgetTTL(nil))
@@ -886,16 +991,54 @@ func TestAdapters_ErrorPathsAndDispatch(t *testing.T) {
 	_, err = fetchQNAP(context.Background(), client, WidgetConfig{URL: srv.URL + "/qnap-ok-badxml"}, "")
 	require.ErrorContains(t, err, "decoding QNAP stats")
 
-	// Dispatch all widget types through WidgetEngine (including nil weather & skip-verify).
+	tlsSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"ok":"tls-ok"}`))
+	}))
+	t.Cleanup(tlsSrv.Close)
+
+	// Dispatch all widget types through WidgetEngine with specific type + error assertions.
 	engine := NewWidgetEngine(Config{}, nil)
 	t.Cleanup(engine.Close)
 	engine.weatherBaseURL = srv.URL
-	assert.Equal(t, "error", engine.dispatchWidget(context.Background(), WidgetConfig{Type: WidgetTypeWeather}).Status)
-	assert.Equal(t, "error", engine.dispatchWidget(context.Background(), WidgetConfig{Type: WidgetTypeHomeAssistant, URL: ha500Srv.URL, Templates: []HATemplate{{Label: "T", Template: "1"}}}).Status)
-	assert.Equal(t, "error", engine.dispatchWidget(context.Background(), WidgetConfig{Type: WidgetTypeUniFi, URL: srv.URL, TLSInsecureSkipVerify: true}).Status)
-	assert.Equal(t, "error", engine.dispatchWidget(context.Background(), WidgetConfig{Type: WidgetTypeQNAP, URL: srv.URL}).Status)
-	assert.Equal(t, "ok", engine.dispatchWidget(context.Background(), WidgetConfig{Type: WidgetTypeGlanceCustomAPI, Template: "<p>ok</p>"}).Status)
-	assert.Equal(t, "0%", buildQNAPRows(qnapSysInfoXML{TotalMemory: 100, FreeMemory: 200})[1].Value)
+
+	wxRes := engine.dispatchWidget(context.Background(), "c-wx", WidgetConfig{Type: WidgetTypeWeather})
+	assert.Equal(t, WidgetTypeWeather, wxRes.Type)
+	assert.Equal(t, "weather not configured", wxRes.Error)
+
+	haRes := engine.dispatchWidget(context.Background(), "c-ha", WidgetConfig{Type: WidgetTypeHomeAssistant, URL: ha500Srv.URL, Templates: []HATemplate{{Label: "T", Template: "1"}}})
+	assert.Equal(t, WidgetTypeHomeAssistant, haRes.Type)
+	assert.Equal(t, "HTTP 403", haRes.Error)
+
+	unifiRes := engine.dispatchWidget(context.Background(), "c-unifi", WidgetConfig{Type: WidgetTypeUniFi, URL: srv.URL})
+	assert.Equal(t, WidgetTypeUniFi, unifiRes.Type)
+	assert.Equal(t, "auth HTTP 401", unifiRes.Error)
+
+	qnapRes := engine.dispatchWidget(context.Background(), "c-qnap", WidgetConfig{Type: WidgetTypeQNAP, URL: srv.URL})
+	assert.Equal(t, WidgetTypeQNAP, qnapRes.Type)
+	assert.Equal(t, "invalid auth XML", qnapRes.Error)
+
+	glanceRes := engine.dispatchWidget(context.Background(), "c-glance", WidgetConfig{Type: WidgetTypeGlanceCustomAPI, Template: "<p>ok</p>"})
+	assert.Equal(t, WidgetTypeGlanceCustomAPI, glanceRes.Type)
+	assert.Equal(t, "ok", glanceRes.Status)
+	assert.Equal(t, "<p>ok</p>", glanceRes.HTML)
+
+	// TLSInsecureSkipVerify must be honored by clientFor on self-signed TLS servers.
+	tlsFail := engine.dispatchWidget(context.Background(), "c-tls-fail", WidgetConfig{Type: WidgetTypeJSONAPI, URL: tlsSrv.URL, TLSInsecureSkipVerify: false})
+	assert.Equal(t, "error", tlsFail.Status)
+	tlsOK := engine.dispatchWidget(context.Background(), "c-tls-ok", WidgetConfig{
+		Type:                  WidgetTypeJSONAPI,
+		URL:                   tlsSrv.URL,
+		TLSInsecureSkipVerify: true,
+		Mappings:              []FieldMapping{{Field: "ok", Label: "OK"}},
+	})
+	assert.Equal(t, "ok", tlsOK.Status)
+	require.Len(t, tlsOK.Rows, 1)
+	assert.Equal(t, "tls-ok", tlsOK.Rows[0].Value)
+
+	qRows, err := buildQNAPRows(qnapSysInfoXML{TotalMemory: "100", FreeMemory: "200"})
+	require.NoError(t, err)
+	require.Len(t, qRows, 1)
+	assert.Equal(t, "0%", qRows[0].Value)
 }
 
 func TestFormattingGlanceAndSanitizerGuards(t *testing.T) {
@@ -911,7 +1054,7 @@ func TestFormattingGlanceAndSanitizerGuards(t *testing.T) {
 	t.Cleanup(client.CloseIdleConnections)
 
 	// Formatting, threshold, origin, and dotPath edge cases.
-	assert.Equal(t, "ok", thresholdTone(json.Number("20"), &warn, &crit))
+	assert.Equal(t, "ok", thresholdTone(float64(20), &warn, &crit))
 	assert.Equal(t, "warn", thresholdTone(60, &warn, &crit))
 	assert.Equal(t, "crit", thresholdTone(int64(90), &warn, &crit))
 	assert.Empty(t, thresholdTone("nonnum", &warn, &crit))
@@ -936,27 +1079,25 @@ func TestFormattingGlanceAndSanitizerGuards(t *testing.T) {
 	assert.Equal(t, "https://example.com", normalizedOrigin(mustParseURL(t, "https://EXAMPLE.COM:443/path").URL))
 	assert.Equal(t, "http://example.com:8080", normalizedOrigin(mustParseURL(t, "http://example.com:8080/path").URL))
 	assert.Equal(t, "http://example.com", normalizedOrigin(mustParseURL(t, "http://example.com:80/path").URL))
-	data, err := readLimitedBody(nil, 10)
-	require.NoError(t, err)
-	assert.Nil(t, data)
 
-	// Glance error paths and nil receivers.
-	assert.False(t, (*glanceJSON)(nil).Exists("a"))
-	assert.Empty(t, (*glanceJSON)(nil).String("a"))
-	assert.Zero(t, (*glanceJSON)(nil).Int("a"))
-	assert.Zero(t, (*glanceJSON)(nil).Float("a"))
-	assert.False(t, (*glanceJSON)(nil).Bool("a"))
+	// Glance error paths and empty JSON/context values.
+	emptyJSON := &glanceJSON{}
+	assert.False(t, emptyJSON.Exists("a"))
+	assert.Empty(t, emptyJSON.String("a"))
+	assert.Zero(t, emptyJSON.Int("a"))
+	assert.Zero(t, emptyJSON.Float("a"))
+	assert.False(t, emptyJSON.Bool("a"))
 	assert.Empty(t, newGlanceJSON([]byte(`{"a":1}`)).String("missing"))
 	assert.Zero(t, newGlanceJSON([]byte(`{"a":"x"}`)).Int("a"))
 	assert.Zero(t, newGlanceJSON([]byte(`{"a":"x"}`)).Float("a"))
 	assert.False(t, newGlanceJSON([]byte(`{"a":"x"}`)).Bool("a"))
 	assert.Nil(t, newGlanceJSON([]byte(`{"a":"x"}`)).Array("a"))
-	assert.NotNil(t, (*glanceTemplateContext)(nil).Subrequest("x"))
+	assert.NotNil(t, (&glanceTemplateContext{}).Subrequest("x"))
 	assert.NotNil(t, (&glanceTemplateContext{subrequests: map[string]*glanceTemplateContext{}}).Subrequest("missing"))
 	assert.Equal(t, "abc", formatApproxNumber("abc"))
 	assert.Empty(t, toRelativeTime("", time.Now()))
 
-	_, err = executeGlanceCustomAPI(context.Background(), client, WidgetConfig{
+	_, err := executeGlanceCustomAPI(context.Background(), client, WidgetConfig{
 		Type:     WidgetTypeGlanceCustomAPI,
 		URL:      "bad",
 		Template: "<div>x</div>",

@@ -2,6 +2,7 @@ package startpage
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
@@ -156,7 +157,12 @@ func (e *WidgetEngine) getWeather(ctx context.Context, cfg WeatherConfig) *Weath
 		defaultWeatherTTL,
 		&WeatherData{Status: statusError, Error: "weather unavailable"},
 		func() (res *WeatherData, cacheable bool) {
-			d, err := fetchWeather(ctx, e.stdClient, e.weatherBaseURL, cfg)
+			fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sharedFetchTimeout)
+			defer cancel()
+			d, err := fetchWeather(fetchCtx, e.stdClient, e.weatherBaseURL, cfg)
+			if err != nil {
+				slog.WarnContext(fetchCtx, "[Startpage] weather fetch failed", "error", err)
+			}
 			return d, err == nil && d != nil
 		},
 	)
@@ -185,6 +191,12 @@ func fetchCached[T any](
 	}
 
 	val, sfErr, _ := e.sf.Do(sfKey, func() (any, error) {
+		e.mu.RLock()
+		fresh, found := cache[cacheKey]
+		e.mu.RUnlock()
+		if found && e.now().Sub(fresh.fetchedAt) < ttl {
+			return fresh.value, nil
+		}
 		res, cacheable := fetch()
 		if cacheable {
 			e.mu.Lock()
@@ -212,7 +224,15 @@ func (e *WidgetEngine) getHealth(ctx context.Context, cardID, healthURL string) 
 		e.healthCache,
 		defaultHealthTTL,
 		HealthResult{Status: statusDown, Error: "probe failed"},
-		func() (HealthResult, bool) { return probeHealth(ctx, e.stdClient, healthURL), true },
+		func() (HealthResult, bool) {
+			fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sharedFetchTimeout)
+			defer cancel()
+			res, err := probeHealth(fetchCtx, e.stdClient, healthURL)
+			if err != nil {
+				slog.WarnContext(fetchCtx, "[Startpage] health probe failed", "card_id", cardID, "error", err)
+			}
+			return res, true
+		},
 	)
 }
 
@@ -224,7 +244,11 @@ func (e *WidgetEngine) getWidget(ctx context.Context, cardID string, wcfg Widget
 		e.widgetCache,
 		widgetTTL(&wcfg),
 		WidgetResult{Type: wcfg.Type, Status: statusError, Error: "widget failed"},
-		func() (WidgetResult, bool) { return e.dispatchWidget(ctx, wcfg), true },
+		func() (WidgetResult, bool) {
+			fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sharedFetchTimeout)
+			defer cancel()
+			return e.dispatchWidget(fetchCtx, cardID, wcfg), true
+		},
 	)
 }
 
@@ -235,7 +259,7 @@ func (e *WidgetEngine) clientFor(wcfg WidgetConfig) (*http.Client, http.RoundTri
 	return e.stdClient, e.stdTransport
 }
 
-func (e *WidgetEngine) dispatchWidget(ctx context.Context, wcfg WidgetConfig) WidgetResult {
+func (e *WidgetEngine) dispatchWidget(ctx context.Context, cardID string, wcfg WidgetConfig) WidgetResult {
 	secret := ResolveSecret(e.lookupEnv, wcfg.SecretRef)
 	client, transport := e.clientFor(wcfg)
 	var (
@@ -272,9 +296,12 @@ func (e *WidgetEngine) dispatchWidget(ctx context.Context, wcfg WidgetConfig) Wi
 	default:
 		return WidgetResult{Type: wcfg.Type, Status: statusError, Error: "unsupported widget type"}
 	}
-	if err != nil && res.Status == "" {
-		res.Status = statusError
-		res.Error = "widget error"
+	if err != nil {
+		slog.WarnContext(ctx, "[Startpage] widget fetch failed", "card_id", cardID, "widget_type", wcfg.Type, "error", err)
+		if res.Status == "" {
+			res.Status = statusError
+			res.Error = "widget error"
+		}
 	}
 	return res
 }

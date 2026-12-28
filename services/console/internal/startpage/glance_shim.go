@@ -42,7 +42,7 @@ func newGlanceJSON(data []byte) *glanceJSON {
 }
 
 func (g *glanceJSON) Get(path string) *glanceJSON {
-	if g == nil || g.root == nil {
+	if g.root == nil {
 		return &glanceJSON{}
 	}
 	val, ok := dotPathLookup(g.root, path)
@@ -53,7 +53,7 @@ func (g *glanceJSON) Get(path string) *glanceJSON {
 }
 
 func (g *glanceJSON) Exists(path string) bool {
-	if g == nil || g.root == nil {
+	if g.root == nil {
 		return false
 	}
 	val, ok := dotPathLookup(g.root, path)
@@ -61,18 +61,18 @@ func (g *glanceJSON) Exists(path string) bool {
 }
 
 func (g *glanceJSON) String(path string) string {
-	if g == nil || g.root == nil {
+	if g.root == nil {
 		return ""
 	}
 	val, ok := dotPathLookup(g.root, path)
 	if !ok || val == nil {
 		return ""
 	}
-	return fmt.Sprint(val)
+	return formatScalarString(val)
 }
 
 func (g *glanceJSON) Int(path string) int64 {
-	if g == nil || g.root == nil {
+	if g.root == nil {
 		return 0
 	}
 	val, ok := dotPathLookup(g.root, path)
@@ -86,7 +86,7 @@ func (g *glanceJSON) Int(path string) int64 {
 }
 
 func (g *glanceJSON) Float(path string) float64 {
-	if g == nil || g.root == nil {
+	if g.root == nil {
 		return 0
 	}
 	val, ok := dotPathLookup(g.root, path)
@@ -100,7 +100,7 @@ func (g *glanceJSON) Float(path string) float64 {
 }
 
 func (g *glanceJSON) Bool(path string) bool {
-	if g == nil || g.root == nil {
+	if g.root == nil {
 		return false
 	}
 	val, ok := dotPathLookup(g.root, path)
@@ -114,7 +114,7 @@ func (g *glanceJSON) Bool(path string) bool {
 }
 
 func (g *glanceJSON) Array(path string) []*glanceJSON {
-	if g == nil || g.root == nil {
+	if g.root == nil {
 		return nil
 	}
 	val, ok := dotPathLookup(g.root, path)
@@ -145,7 +145,7 @@ type glanceTemplateContext struct {
 }
 
 func (c *glanceTemplateContext) Subrequest(name string) *glanceTemplateContext {
-	if c == nil || c.subrequests == nil {
+	if c.subrequests == nil {
 		return &glanceTemplateContext{JSON: &glanceJSON{}, Options: map[string]any{}}
 	}
 	if sub, ok := c.subrequests[strings.TrimSpace(name)]; ok {
@@ -312,7 +312,11 @@ func executeGlanceCustomAPI(ctx context.Context, client *http.Client, w WidgetCo
 		if name == "" {
 			return WidgetResult{Type: WidgetTypeGlanceCustomAPI, Status: statusError, Error: "unnamed subrequest"}, oops.In(errDomain).Errorf("startpage: glance subrequest name cannot be empty")
 		}
-		subCtx, err := fetchGlanceEndpoint(ctx, client, sub.URL, sub.Method, sub.Headers, sub.Parameters, secret)
+		subSecret := ""
+		if strings.TrimSpace(w.URL) != "" && sameOrigin(w.URL, sub.URL) {
+			subSecret = secret
+		}
+		subCtx, err := fetchGlanceEndpoint(ctx, client, sub.URL, sub.Method, sub.Headers, sub.Parameters, subSecret)
 		if err != nil {
 			return WidgetResult{Type: WidgetTypeGlanceCustomAPI, Status: statusError, Error: "subrequest failed"}, err
 		}

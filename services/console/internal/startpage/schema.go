@@ -30,6 +30,7 @@ const (
 	maxSubrequests              = 5
 	maxRedirects                = 5
 	defaultRequestTimeout       = 4 * time.Second
+	sharedFetchTimeout          = 15 * time.Second
 	defaultWidgetTTL            = 60 * time.Second
 	minWidgetTTL                = 10 * time.Second
 	maxWidgetTTL                = 3600 * time.Second
