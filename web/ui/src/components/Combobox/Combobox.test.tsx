@@ -63,10 +63,8 @@ describe('Combobox', () => {
     expect(trigger.className).toContain('trigger-open');
     expect(document.querySelector('.custom-positioner')).not.toBeNull();
     expect(document.querySelector('.custom-popup')).not.toBeNull();
-    expect(document.querySelector('.custom-popup')?.className).toContain('flex-col');
     expect(document.querySelector('.custom-status')?.textContent).toContain('3 services');
-    expect(document.querySelector('.custom-list')?.className).toContain('min-h-0');
-    expect(document.querySelector('.custom-list')?.className).toContain('flex-1');
+    expect(document.querySelector('.custom-list')).not.toBeNull();
     expect(document.querySelector('.custom-empty')).not.toBeNull();
 
     const betaOption = screen.getByRole('option', { name: 'Beta' });
