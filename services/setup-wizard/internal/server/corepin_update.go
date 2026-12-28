@@ -5,22 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/services/setup-wizard/internal/addons"
 	"github.com/azylman/aerial/services/setup-wizard/internal/githubapp"
-)
-
-const (
-	legacyImagePullSecretNamespace = "default"
-	legacyImagePullSecretName      = "ghcr-creds"
-	legacyImagePullSecretTimeout   = 5 * time.Second
 )
 
 // CorePinUpdateStatus describes whether an Aerial Core pin update is available
@@ -242,10 +234,6 @@ func (s *Server) applyCorePinUpdate(ctx context.Context, req configPRParams) (Co
 		return CorePinUpdateResult{}, http.StatusInternalServerError, err
 	}
 
-	// Run before the no-op early return so already-current or externally
-	// updated clusters still silence draining legacy pods referencing ghcr-creds.
-	s.EnsureLegacyImagePullSecret(ctx)
-
 	if len(files) == 0 {
 		return CorePinUpdateResult{
 			Updated:       false,
@@ -287,32 +275,6 @@ func (s *Server) applyCorePinUpdate(ctx context.Context, req configPRParams) (Co
 		ChangedServices:    changedServices,
 		PR:                 &pr,
 	}, http.StatusOK, nil
-}
-
-// EnsureLegacyImagePullSecret best-effort ensures Secret/ghcr-creds exists in
-// namespace default when any pod still references it (e.g. legacy eri-restate
-// pods kept alive to drain invocations after a core upgrade).
-func (s *Server) EnsureLegacyImagePullSecret(ctx context.Context) {
-	if s.deps.K8s == nil || ctx.Err() != nil {
-		return
-	}
-	reqCtx, cancel := context.WithTimeout(ctx, legacyImagePullSecretTimeout)
-	defer cancel()
-	created, err := s.deps.K8s.EnsureLegacyImagePullSecretIfReferenced(reqCtx, legacyImagePullSecretNamespace, legacyImagePullSecretName)
-	if err != nil {
-		slog.WarnContext(ctx, "best-effort legacy image pull secret check failed",
-			"namespace", legacyImagePullSecretNamespace,
-			"secret_name", legacyImagePullSecretName,
-			"error", err,
-		)
-		return
-	}
-	if created {
-		slog.InfoContext(ctx, "ensured legacy image pull secret for draining pods",
-			"namespace", legacyImagePullSecretNamespace,
-			"secret_name", legacyImagePullSecretName,
-		)
-	}
 }
 
 func (s *Server) handleApplyCorePinUpdate(w http.ResponseWriter, r *http.Request) {

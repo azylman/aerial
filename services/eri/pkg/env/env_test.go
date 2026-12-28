@@ -112,8 +112,6 @@ func writeSkillFixture(t *testing.T, baseDir, relPath, content string) string {
 
 type provisionerInitCase struct {
 	name              string
-	optSkillsErr      bool
-	optSuperpowersOk  bool
 	agentsSkillsApp   bool
 	nilConfig         bool
 	testSetters       bool
@@ -164,24 +162,10 @@ func assertProvisionerSetters(t *testing.T) {
 
 func runProvisionerInitCase(t *testing.T, tc provisionerInitCase) {
 	t.Helper()
-	origOpt := statOptSkills
 	origAgents := statAgentsSkills
 	defer func() {
-		statOptSkills = origOpt
 		statAgentsSkills = origAgents
 	}()
-
-	if tc.optSkillsErr {
-		statOptSkills = func(name string) (os.FileInfo, error) {
-			if name == "/opt/skills" {
-				return nil, os.ErrNotExist
-			}
-			if name == "/opt/superpowers/skills" && tc.optSuperpowersOk {
-				return nil, nil
-			}
-			return nil, os.ErrNotExist
-		}
-	}
 
 	if tc.agentsSkillsApp {
 		statAgentsSkills = func(name string) (os.FileInfo, error) {
@@ -231,7 +215,6 @@ func runProvisionerInitCase(t *testing.T, tc provisionerInitCase) {
 func TestProvisioner_InitAndGetters(t *testing.T) {
 	tests := []provisionerInitCase{
 		{name: "standard initialization with existing opt skills", expectedHome: "/tmp/home", expectedData: "/tmp/data", expectedSkillsDir: "/opt/skills"},
-		{name: "fallback to superpowers skills directory", optSkillsErr: true, optSuperpowersOk: true, expectedHome: "/tmp/home", expectedData: "/tmp/data", expectedSkillsDir: "/opt/superpowers/skills"},
 		{name: "fallback agents skills to app directory", agentsSkillsApp: true, expectedHome: "/tmp/home", expectedData: "/tmp/data"},
 		{name: "NewFromConfig with nil config", nilConfig: true},
 		{name: "NewFromConfig with active config", expectedHome: "/custom/gemini", expectedData: "/custom/data"},
