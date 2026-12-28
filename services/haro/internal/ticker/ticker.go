@@ -67,10 +67,10 @@ type ScheduleRow struct {
 	DelayMs      int64     `json:"delay_ms"`
 	Silent       bool      `json:"silent,omitempty"`
 	// LastCompletedAt is the heartbeat watermark (start of the latest completed run); nil before the first completed run.
-	LastCompletedAt        *time.Time      `json:"last_completed_at,omitempty"`
-	WatchState             json.RawMessage `json:"watch_state,omitempty"`
-	ConsecutiveFailures    int             `json:"consecutive_failures,omitempty"`
-	MaxConsecutiveFailures int             `json:"max_consecutive_failures,omitempty"`
+	LastCompletedAt        *time.Time     `json:"last_completed_at,omitempty"`
+	WatchState             map[string]any `json:"watch_state,omitempty"`
+	ConsecutiveFailures    int            `json:"consecutive_failures,omitempty"`
+	MaxConsecutiveFailures int            `json:"max_consecutive_failures,omitempty"`
 }
 
 // DispatchStepResult carries the outcome of dispatch-turn.

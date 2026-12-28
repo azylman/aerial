@@ -136,10 +136,10 @@ func TestProactivePreferences_ValidationErrors(t *testing.T) {
 	_, err = DeleteProactivePreference(ctx, nil, "aerial", 1)
 	require.Error(t, err)
 
-	err = UpdateCronWatchState(ctx, db, "", json.RawMessage(`{}`))
+	err = UpdateCronWatchState(ctx, db, "", map[string]any{})
 	require.Error(t, err)
 
-	err = UpdateEventWatchState(ctx, db, "", json.RawMessage(`{}`))
+	err = UpdateEventWatchState(ctx, db, "", map[string]any{})
 	require.Error(t, err)
 
 	closedDB := openPrefTestDB(t)
@@ -157,19 +157,20 @@ func TestProactivePreferences_ValidationErrors(t *testing.T) {
 	_, err = DeleteProactivePreference(ctx, closedDB, "aerial", 1)
 	require.Error(t, err)
 
-	err = UpdateCronWatchState(ctx, closedDB, "cron-1", json.RawMessage(`{}`))
+	err = UpdateCronWatchState(ctx, closedDB, "cron-1", map[string]any{})
 	require.Error(t, err)
 
-	err = UpdateEventWatchState(ctx, closedDB, "watch-1", json.RawMessage(`{}`))
+	err = UpdateEventWatchState(ctx, closedDB, "watch-1", map[string]any{})
 	require.Error(t, err)
 
+	badState := map[string]any{"bad": make(chan int)}
 	err = InsertCronSchedule(ctx, db, model.CronSchedule{
 		ID:         "bad-ws-cron",
 		TargetID:   "123",
 		CronExpr:   "* * * * *",
 		Prompt:     "p",
 		NextRunAt:  time.Now().UTC(),
-		WatchState: json.RawMessage(`{bad`),
+		WatchState: badState,
 	})
 	require.Error(t, err)
 
@@ -180,7 +181,7 @@ func TestProactivePreferences_ValidationErrors(t *testing.T) {
 		Target:     "azylman/aerial",
 		EventType:  "pr_merged",
 		Prompt:     "p",
-		WatchState: json.RawMessage(`{bad`),
+		WatchState: badState,
 	})
 	require.Error(t, err)
 
@@ -191,7 +192,7 @@ func TestProactivePreferences_ValidationErrors(t *testing.T) {
 		Target:     "azylman/aerial",
 		EventType:  "pr_merged",
 		Prompt:     "p",
-		WatchState: json.RawMessage(`{bad`),
+		WatchState: badState,
 	})
 	require.Error(t, err)
 }
@@ -210,23 +211,29 @@ func TestWatchState_CronAndEventPersistence(t *testing.T) {
 		Timezone:   "UTC",
 		NextRunAt:  time.Now().UTC().Add(time.Hour),
 		Enabled:    true,
-		WatchState: json.RawMessage(`{"seen":1}`),
+		WatchState: map[string]any{"seen": 1, "big_id": "9007199254740993"},
 	}
 	require.NoError(t, InsertCronSchedule(ctx, db, cron))
 
 	gotCron, err := GetCronSchedule(ctx, db, cron.ID)
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"seen":1}`, string(gotCron.WatchState))
+	assert.Equal(t, map[string]any{"seen": json.Number("1"), "big_id": "9007199254740993"}, gotCron.WatchState)
 
-	require.NoError(t, UpdateCronWatchState(ctx, db, cron.ID, json.RawMessage(`{"seen":2}`)))
+	require.NoError(t, UpdateCronWatchState(ctx, db, cron.ID, map[string]any{"seen": 2}))
 	gotCron, err = GetCronSchedule(ctx, db, cron.ID)
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"seen":2}`, string(gotCron.WatchState))
+	assert.Equal(t, map[string]any{"seen": json.Number("2")}, gotCron.WatchState)
 
-	// Invalid JSON rejected.
-	require.Error(t, UpdateCronWatchState(ctx, db, cron.ID, json.RawMessage(`{bad`)))
+	// Unmarshalable watch_state rejected.
+	require.Error(t, UpdateCronWatchState(ctx, db, cron.ID, map[string]any{"bad": make(chan int)}))
 	// Missing schedule returns ErrNoRows.
-	require.ErrorIs(t, UpdateCronWatchState(ctx, db, "missing", json.RawMessage(`{}`)), sql.ErrNoRows)
+	require.ErrorIs(t, UpdateCronWatchState(ctx, db, "missing", map[string]any{}), sql.ErrNoRows)
+
+	// Non-object JSONB row surfaces decode error on scan.
+	_, err = db.ExecContext(ctx, `UPDATE cron_schedules SET watch_state = '[1,2]'::jsonb WHERE id = $1`, cron.ID)
+	require.NoError(t, err)
+	_, err = GetCronSchedule(ctx, db, cron.ID)
+	require.ErrorContains(t, err, "watch_state must be a JSON object")
 
 	trig := model.EventTrigger{
 		ID:         "watch-ws-1",
@@ -238,22 +245,30 @@ func TestWatchState_CronAndEventPersistence(t *testing.T) {
 		Prompt:     "Notify",
 		Effort:     "low",
 		Persistent: true,
-		WatchState: json.RawMessage(`{"pr":10}`),
+		WatchState: map[string]any{"pr": 10},
 	}
 	require.NoError(t, InsertEventTrigger(ctx, db, trig))
 
 	gotTrig, err := GetEventTrigger(ctx, db, trig.ID)
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"pr":10}`, string(gotTrig.WatchState))
+	assert.Equal(t, map[string]any{"pr": json.Number("10")}, gotTrig.WatchState)
 
-	require.NoError(t, UpdateEventWatchState(ctx, db, trig.ID, json.RawMessage(`{"pr":11}`)))
+	require.NoError(t, UpdateEventWatchState(ctx, db, trig.ID, map[string]any{"pr": 11}))
 	gotTrig, err = GetEventTrigger(ctx, db, trig.ID)
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"pr":11}`, string(gotTrig.WatchState))
+	assert.Equal(t, map[string]any{"pr": json.Number("11")}, gotTrig.WatchState)
 
-	// Clear watch_state with null.
-	require.NoError(t, UpdateEventWatchState(ctx, db, trig.ID, json.RawMessage(`null`)))
+	// Clear watch_state with nil.
+	require.NoError(t, UpdateEventWatchState(ctx, db, trig.ID, nil))
 	gotTrig, err = GetEventTrigger(ctx, db, trig.ID)
 	require.NoError(t, err)
 	assert.Nil(t, gotTrig.WatchState)
+
+	// Non-object JSONB row surfaces decode error on single-row and list scans.
+	_, err = db.ExecContext(ctx, `UPDATE event_triggers SET watch_state = '[1,2]'::jsonb WHERE id = $1`, trig.ID)
+	require.NoError(t, err)
+	_, err = GetEventTrigger(ctx, db, trig.ID)
+	require.ErrorContains(t, err, "watch_state must be a JSON object")
+	_, err = ListEventTriggers(ctx, db, "")
+	require.ErrorContains(t, err, "watch_state must be a JSON object")
 }

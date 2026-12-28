@@ -234,7 +234,7 @@ func UpdateEventTrigger(ctx context.Context, database *sql.DB, t model.EventTrig
 }
 
 // UpdateEventWatchState updates the JSONB watch_state column for an event trigger.
-func UpdateEventWatchState(ctx context.Context, database *sql.DB, id string, watchState json.RawMessage) error {
+func UpdateEventWatchState(ctx context.Context, database *sql.DB, id string, watchState map[string]any) error {
 	watchStateArg, err := normalizeWatchStateArg(watchState)
 	if err != nil {
 		return err
@@ -294,7 +294,11 @@ func scanEventTriggerRows(rows *sql.Rows) ([]model.EventTrigger, error) {
 		if err := decodeEventTriggerMatchers(rawMatchers, &t); err != nil {
 			return nil, err
 		}
-		t.WatchState = cloneWatchState(rawWatchState)
+		watchState, err := model.DecodeWatchState(rawWatchState)
+		if err != nil {
+			return nil, err
+		}
+		t.WatchState = watchState
 		t.Agent = model.NormalizeAgent(t.Agent)
 		results = append(results, t)
 	}
@@ -351,10 +355,15 @@ func GetEventTrigger(ctx context.Context, database *sql.DB, id string) (*model.E
 		}
 		return nil, scanErr
 	}
-	if err := decodeEventTriggerMatchers(rawMatchers, &trig); err != nil {
+	if err = decodeEventTriggerMatchers(rawMatchers, &trig); err != nil {
 		return nil, err
 	}
-	trig.WatchState = cloneWatchState(rawWatchState)
+	var watchState map[string]any
+	watchState, err = model.DecodeWatchState(rawWatchState)
+	if err != nil {
+		return nil, err
+	}
+	trig.WatchState = watchState
 	if updatedAt.Valid {
 		ts := updatedAt.Time.UTC()
 		trig.UpdatedAt = &ts

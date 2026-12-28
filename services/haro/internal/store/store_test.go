@@ -980,7 +980,7 @@ func TestInsertOrGetCronSchedule_Errors(t *testing.T) {
 	db := openStoreTestDB(t)
 	_, _, err = InsertOrGetCronSchedule(t.Context(), db, model.CronSchedule{
 		ID:         "c-bad-json",
-		WatchState: []byte("{invalid"),
+		WatchState: map[string]any{"bad": make(chan int)},
 	})
 	require.ErrorContains(t, err, "watch_state must be valid JSON")
 
@@ -1220,7 +1220,7 @@ func TestUpdateEventTriggerAndWatchState_Errors(t *testing.T) {
 
 	require.ErrorContains(t, UpdateEventTrigger(ctx, nil, model.EventTrigger{ID: "ev-1"}), "database is nil")
 	require.ErrorContains(t, UpdateEventTrigger(ctx, db, model.EventTrigger{ID: "  "}), "id cannot be empty")
-	require.ErrorContains(t, UpdateEventWatchState(ctx, db, "ev-1", []byte("{bad")), "watch_state must be valid JSON")
+	require.ErrorContains(t, UpdateEventWatchState(ctx, db, "ev-1", map[string]any{"bad": make(chan int)}), "watch_state must be valid JSON")
 
 	require.NoError(t, InsertEventTrigger(ctx, db, model.EventTrigger{
 		ID:        "ev-eff",

@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"encoding/json"
 	"log"
 	"strings"
 	"time"
@@ -242,11 +241,7 @@ func (h *ToolHandler) UpdateEventWatch(ctx context.Context, args UpdateEventWatc
 		trig.ToolProfile = toolProfile
 	}
 	if args.WatchState != nil {
-		rawState, mErr := json.Marshal(args.WatchState)
-		if mErr != nil {
-			return WatchEventOutput{}, oops.In(errDomain).Wrapf(mErr, "failed to marshal watch_state")
-		}
-		trig.WatchState = rawState
+		trig.WatchState = args.WatchState
 	}
 
 	normMatchers, matchersChanged, err := resolveWatchMatchers(args.Matchers, args.Source, args.Target, args.EventType, trig, h.extraEventSources()...)

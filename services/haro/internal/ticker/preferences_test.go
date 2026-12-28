@@ -2,7 +2,6 @@ package ticker
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
 	"time"
 
@@ -69,7 +68,7 @@ func TestHaroSchedule_InjectsPreferencesAndWatchState(t *testing.T) {
 		Effort:       model.EffortLow,
 		Agent:        "aerial",
 		Silent:       true,
-		WatchState:   json.RawMessage(`{"last_alert_id":"a-9"}`),
+		WatchState:   map[string]any{"last_alert_id": "a-9"},
 	}
 
 	res, err := hs.dispatchHeartbeatStep(ctx, loaded, loaded.ID, "idem-1", "run-1", now)

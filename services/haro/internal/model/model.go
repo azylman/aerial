@@ -149,22 +149,22 @@ const DefaultMaxConsecutiveFailures = 3
 
 // CronSchedule is a recurring cron schedule row.
 type CronSchedule struct {
-	ID                     string          `json:"id"`
-	Agent                  string          `json:"agent"`
-	TargetID               string          `json:"channel_id"`
-	TitlePrefix            string          `json:"title_prefix"`
-	CronExpr               string          `json:"cron_expression"`
-	Prompt                 string          `json:"prompt,omitempty"`
-	Timezone               string          `json:"timezone"`
-	NextRunAt              time.Time       `json:"next_run_at"`
-	Enabled                bool            `json:"enabled"`
-	CreatedAt              time.Time       `json:"created_at"`
-	Effort                 string          `json:"effort,omitempty"`
-	Silent                 bool            `json:"silent,omitempty"`
-	LastCompletedAt        *time.Time      `json:"last_completed_at,omitempty"`
-	WatchState             json.RawMessage `json:"watch_state,omitempty"`
-	ConsecutiveFailures    int             `json:"consecutive_failures,omitempty"`
-	MaxConsecutiveFailures int             `json:"max_consecutive_failures,omitempty"`
+	ID                     string         `json:"id"`
+	Agent                  string         `json:"agent"`
+	TargetID               string         `json:"channel_id"`
+	TitlePrefix            string         `json:"title_prefix"`
+	CronExpr               string         `json:"cron_expression"`
+	Prompt                 string         `json:"prompt,omitempty"`
+	Timezone               string         `json:"timezone"`
+	NextRunAt              time.Time      `json:"next_run_at"`
+	Enabled                bool           `json:"enabled"`
+	CreatedAt              time.Time      `json:"created_at"`
+	Effort                 string         `json:"effort,omitempty"`
+	Silent                 bool           `json:"silent,omitempty"`
+	LastCompletedAt        *time.Time     `json:"last_completed_at,omitempty"`
+	WatchState             map[string]any `json:"watch_state,omitempty"`
+	ConsecutiveFailures    int            `json:"consecutive_failures,omitempty"`
+	MaxConsecutiveFailures int            `json:"max_consecutive_failures,omitempty"`
 }
 
 // OneShotSchedule is a one-time delayed schedule row.
@@ -189,21 +189,21 @@ type EventMatcher struct {
 
 // EventTrigger is an event-watch trigger row.
 type EventTrigger struct {
-	ID          string          `json:"id"`
-	Agent       string          `json:"agent"`
-	ChannelID   string          `json:"channel_id"`
-	Source      string          `json:"source"`
-	Target      string          `json:"target"`
-	EventType   string          `json:"event_type"`
-	Matchers    []EventMatcher  `json:"matchers,omitempty"`
-	Prompt      string          `json:"prompt"`
-	Effort      string          `json:"effort"`
-	CreatedAt   time.Time       `json:"created_at"`
-	UpdatedAt   *time.Time      `json:"updated_at,omitempty"`
-	Persistent  bool            `json:"persistent"`
-	Silent      bool            `json:"silent,omitempty"`
-	ToolProfile string          `json:"tool_profile,omitempty"`
-	WatchState  json.RawMessage `json:"watch_state,omitempty"`
+	ID          string         `json:"id"`
+	Agent       string         `json:"agent"`
+	ChannelID   string         `json:"channel_id"`
+	Source      string         `json:"source"`
+	Target      string         `json:"target"`
+	EventType   string         `json:"event_type"`
+	Matchers    []EventMatcher `json:"matchers,omitempty"`
+	Prompt      string         `json:"prompt"`
+	Effort      string         `json:"effort"`
+	CreatedAt   time.Time      `json:"created_at"`
+	UpdatedAt   *time.Time     `json:"updated_at,omitempty"`
+	Persistent  bool           `json:"persistent"`
+	Silent      bool           `json:"silent,omitempty"`
+	ToolProfile string         `json:"tool_profile,omitempty"`
+	WatchState  map[string]any `json:"watch_state,omitempty"`
 }
 
 // ScheduleRun is a schedule execution record row.
@@ -266,23 +266,42 @@ func FormatProactivePreferencesBlock(prefs []ProactivePreference) string {
 	return "<PROACTIVE_PREFERENCES>\n" + strings.Join(lines, "\n") + "\n</PROACTIVE_PREFERENCES>"
 }
 
-// FormatWatchStateBlock renders a JSONB watch_state payload into a compact
-// <WATCH_STATE> block, or returns "" when watchState is empty or JSON null.
-func FormatWatchStateBlock(watchState json.RawMessage) string {
-	trimmed := bytes.TrimSpace(watchState)
+// DecodeWatchState decodes a JSONB watch_state payload into an object map,
+// using json.Number so integers above 2^53 preserve exact precision.
+// Empty or JSON null payloads return (nil, nil).
+func DecodeWatchState(raw []byte) (map[string]any, error) {
+	var state map[string]any
+	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return state, nil
+	}
+	if !json.Valid(trimmed) {
+		return nil, oops.In(errDomain).Errorf("watch_state must be valid JSON")
+	}
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.UseNumber()
+	if err := dec.Decode(&state); err != nil {
+		return nil, oops.In(errDomain).Wrapf(err, "watch_state must be a JSON object")
+	}
+	return state, nil
+}
+
+// FormatWatchStateBlock renders a watch_state object into a compact
+// <WATCH_STATE> block, or returns "" when watchState is nil or empty.
+func FormatWatchStateBlock(watchState map[string]any) string {
+	if len(watchState) == 0 {
 		return ""
 	}
-	var compact bytes.Buffer
-	if err := json.Compact(&compact, trimmed); err == nil {
-		return "<WATCH_STATE>\n" + compact.String() + "\n</WATCH_STATE>"
+	encoded, err := json.Marshal(watchState)
+	if err != nil {
+		return ""
 	}
-	return "<WATCH_STATE>\n" + string(trimmed) + "\n</WATCH_STATE>"
+	return "<WATCH_STATE>\n" + string(encoded) + "\n</WATCH_STATE>"
 }
 
 // FormatProactiveContext renders non-empty <PROACTIVE_PREFERENCES> and
 // <WATCH_STATE> blocks separated by a blank line, or returns "" when neither is present.
-func FormatProactiveContext(prefs []ProactivePreference, watchState json.RawMessage) string {
+func FormatProactiveContext(prefs []ProactivePreference, watchState map[string]any) string {
 	var blocks []string
 	if pb := FormatProactivePreferencesBlock(prefs); pb != "" {
 		blocks = append(blocks, pb)
@@ -461,7 +480,7 @@ func shellSingleQuote(s string) string {
 // DispatchSession turn without embedding the task prompt. When toolProfile is
 // non-empty, step 3 instructs the model to call the escalate_to_discord MCP
 // tool instead of Bash/curl.
-func BuildSilentContextForProfile(targetID, title, toolProfile string, prefs []ProactivePreference, watchState json.RawMessage) string {
+func BuildSilentContextForProfile(targetID, title, toolProfile string, prefs []ProactivePreference, watchState map[string]any) string {
 	targetID = strings.TrimSpace(targetID)
 	title = strings.TrimSpace(title)
 	if title == "" {
@@ -905,21 +924,21 @@ func FormatCronDescription(cronExpr string) string {
 
 // CronScheduleWithDesc is a recurring schedule serialized with a cron description.
 type CronScheduleWithDesc struct {
-	ID              string          `json:"id"`
-	TargetID        string          `json:"target_id,omitempty"`
-	ChannelID       string          `json:"channel_id"`
-	TitlePrefix     string          `json:"title_prefix"`
-	CronExpr        string          `json:"cron_expr"`
-	CronDescription string          `json:"cron_description"`
-	Prompt          string          `json:"prompt"`
-	Timezone        string          `json:"timezone"`
-	NextRunAt       time.Time       `json:"next_run_at"`
-	Enabled         bool            `json:"enabled"`
-	CreatedAt       time.Time       `json:"created_at"`
-	Effort          string          `json:"effort,omitempty"`
-	Silent          bool            `json:"silent,omitempty"`
-	LastCompletedAt *time.Time      `json:"last_completed_at,omitempty"`
-	WatchState      json.RawMessage `json:"watch_state,omitempty"`
+	ID              string         `json:"id"`
+	TargetID        string         `json:"target_id,omitempty"`
+	ChannelID       string         `json:"channel_id"`
+	TitlePrefix     string         `json:"title_prefix"`
+	CronExpr        string         `json:"cron_expr"`
+	CronDescription string         `json:"cron_description"`
+	Prompt          string         `json:"prompt"`
+	Timezone        string         `json:"timezone"`
+	NextRunAt       time.Time      `json:"next_run_at"`
+	Enabled         bool           `json:"enabled"`
+	CreatedAt       time.Time      `json:"created_at"`
+	Effort          string         `json:"effort,omitempty"`
+	Silent          bool           `json:"silent,omitempty"`
+	LastCompletedAt *time.Time     `json:"last_completed_at,omitempty"`
+	WatchState      map[string]any `json:"watch_state,omitempty"`
 }
 
 // OneShotScheduleJSON is a one-shot schedule serialized for list responses.

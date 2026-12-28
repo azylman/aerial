@@ -427,7 +427,7 @@ func TestHaroEventWatch_FireSeparatesProactiveContext(t *testing.T) {
 		Prompt:     "Verify rollout",
 		Persistent: true,
 		Silent:     false,
-		WatchState: json.RawMessage(`{"rev":12}`),
+		WatchState: map[string]any{"rev": 12},
 	}))
 
 	h := restatetest.NewObjectHarness(t, triggerID)

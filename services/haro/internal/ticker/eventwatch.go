@@ -3,7 +3,6 @@ package ticker
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -53,15 +52,15 @@ func NewHaroEventWatch(db *sql.DB, dispatcher dispatch.PromptDispatcher) *HaroEv
 // eventWatchLoad is the load-trigger step result: the trigger fields the
 // dispatch needs.
 type eventWatchLoad struct {
-	ID          string          `json:"id"`
-	ChannelID   string          `json:"channel_id"`
-	Prompt      string          `json:"prompt"`
-	Effort      string          `json:"effort"`
-	Agent       string          `json:"agent"`
-	Persistent  bool            `json:"persistent"`
-	Silent      bool            `json:"silent,omitempty"`
-	ToolProfile string          `json:"tool_profile,omitempty"`
-	WatchState  json.RawMessage `json:"watch_state,omitempty"`
+	ID          string         `json:"id"`
+	ChannelID   string         `json:"channel_id"`
+	Prompt      string         `json:"prompt"`
+	Effort      string         `json:"effort"`
+	Agent       string         `json:"agent"`
+	Persistent  bool           `json:"persistent"`
+	Silent      bool           `json:"silent,omitempty"`
+	ToolProfile string         `json:"tool_profile,omitempty"`
+	WatchState  map[string]any `json:"watch_state,omitempty"`
 }
 
 // Fire executes the event watch trigger in three durable Restate steps:
