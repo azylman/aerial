@@ -1,0 +1,266 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import tailwindcss from '@tailwindcss/vite';
+import { build as viteBuild } from 'vite';
+
+const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
+const UI_DIR = resolve(SCRIPT_DIR, '..');
+const THEME_DIR = resolve(UI_DIR, '../theme');
+const SRC_DIR = join(UI_DIR, 'src');
+const THEME_CSS_PATH = join(SRC_DIR, 'styles', 'theme.css');
+const TOKENS_CSS_PATH = join(THEME_DIR, 'aerial-tokens.css');
+const FONTS_SRC_DIR = join(SRC_DIR, 'assets', 'fonts');
+const DIST_PKG_DIR = join(UI_DIR, 'dist-pkg');
+const DIST_DIR = join(DIST_PKG_DIR, 'dist');
+const FONTS_DIST_DIR = join(DIST_DIR, 'fonts');
+const TMP_CSS_DIR = join(DIST_PKG_DIR, '.tmp-css');
+
+const PUBLISHED_PACKAGE_NAME = '@azylman/aerial-ui';
+const DEFAULT_VERSION = '0.1.0';
+const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+const RUNTIME_DEP_KEYS = ['@base-ui/react', 'clsx', 'tailwind-merge'];
+
+const FONT_FACE_RE = /@font-face\s*\{[^}]*\}/g;
+const FONT_URL_RE = /url\((['"]?)\.\.\/assets\/fonts\/([^'")]+)\1\)/g;
+const TOKENS_IMPORT_RE = /@import\s+["']@aerial-theme\/aerial-tokens\.css["'];/;
+
+const GENERATED_README = `# ${PUBLISHED_PACKAGE_NAME}
+
+Tree-shakeable React 19 UI primitives styled with Aerial dual-theme design tokens.
+
+## Installation
+
+\`\`\`sh
+npm install ${PUBLISHED_PACKAGE_NAME} react react-dom
+\`\`\`
+
+## CSS Entrypoints
+
+Choose only what your application needs:
+
+- \`${PUBLISHED_PACKAGE_NAME}/styles.css\` — compiled design tokens and Tailwind v4 utilities used by the components (no embedded \`@font-face\` declarations).
+- \`${PUBLISHED_PACKAGE_NAME}/fonts.css\` — optional self-hosted Geist and Geist Mono \`@font-face\` declarations and \`.woff2\` files.
+- \`${PUBLISHED_PACKAGE_NAME}/tokens.css\` — raw CSS custom property theme tokens only.
+
+\`\`\`ts
+import '@azylman/aerial-ui/styles.css';
+// Optional if your app does not already self-host Geist:
+import '@azylman/aerial-ui/fonts.css';
+import { Button } from '@azylman/aerial-ui';
+\`\`\`
+`;
+
+function resolvePackageVersion(raw) {
+  const trimmed = (raw ?? '').trim();
+  const stripped = trimmed ? trimmed.replace(/^(?:ui-v|v)/, '') : DEFAULT_VERSION;
+  assert.match(
+    stripped,
+    SEMVER_RE,
+    `Invalid AERIAL_UI_VERSION "${raw}" (normalized to "${stripped}")`,
+  );
+  return stripped;
+}
+
+function runTscDeclarations() {
+  const tscBin = join(UI_DIR, 'node_modules', '.bin', 'tsc');
+  assert.ok(existsSync(tscBin), `TypeScript binary not found at ${tscBin}`);
+  execFileSync(tscBin, ['-p', join(UI_DIR, 'tsconfig.build.json')], {
+    cwd: UI_DIR,
+    stdio: 'inherit',
+  });
+}
+
+function findCssAsset(dir) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      const found = findCssAsset(full);
+      if (found) return found;
+    } else if (entry.name.endsWith('.css')) {
+      return full;
+    }
+  }
+  return null;
+}
+
+async function emitCssEntrypoints() {
+  assert.ok(existsSync(TOKENS_CSS_PATH), `Missing ${TOKENS_CSS_PATH}`);
+  assert.ok(existsSync(THEME_CSS_PATH), `Missing ${THEME_CSS_PATH}`);
+
+  // 1. Raw tokens.css
+  copyFileSync(TOKENS_CSS_PATH, join(DIST_DIR, 'tokens.css'));
+
+  // 2. Self-hosted fonts.css + copied .woff2 files
+  const themeSource = readFileSync(THEME_CSS_PATH, 'utf8');
+  const fontFaceBlocks = themeSource.match(FONT_FACE_RE) ?? [];
+  assert.ok(
+    fontFaceBlocks.length > 0,
+    `Expected @font-face declarations in ${THEME_CSS_PATH}`,
+  );
+
+  mkdirSync(FONTS_DIST_DIR, { recursive: true });
+  const referencedFonts = new Set();
+  const fontsCss = `${fontFaceBlocks
+    .map((block) =>
+      block.replace(FONT_URL_RE, (_match, quote, fontFile) => {
+        referencedFonts.add(fontFile);
+        return `url(${quote}./fonts/${fontFile}${quote})`;
+      }),
+    )
+    .join('\n\n')}\n`;
+
+  assert.ok(
+    referencedFonts.size > 0,
+    `Expected font asset URLs in @font-face blocks from ${THEME_CSS_PATH}`,
+  );
+  for (const fontFile of referencedFonts) {
+    const srcFont = join(FONTS_SRC_DIR, fontFile);
+    assert.ok(existsSync(srcFont), `Missing referenced font file: ${srcFont}`);
+    copyFileSync(srcFont, join(FONTS_DIST_DIR, fontFile));
+  }
+  writeFileSync(join(DIST_DIR, 'fonts.css'), fontsCss, 'utf8');
+
+  // 3. Compiled font-free styles.css (tokens + Tailwind v4 utilities used by components)
+  assert.ok(
+    TOKENS_IMPORT_RE.test(themeSource),
+    `Expected @import "@aerial-theme/aerial-tokens.css"; in ${THEME_CSS_PATH}`,
+  );
+  const strippedTheme = themeSource
+    .replace(FONT_FACE_RE, '')
+    .replace(
+      TOKENS_IMPORT_RE,
+      [
+        '@import "tailwindcss" source(none);',
+        '@import "@aerial-theme/aerial-tokens.css";',
+        '@source "../../src/components";',
+        '@source not "../../src/components/**/*.test.{ts,tsx}";',
+        '@source not "../../src/components/**/*.stories.{ts,tsx}";',
+      ].join('\n'),
+    );
+
+  const tmpOutDir = join(TMP_CSS_DIR, 'out');
+  const entryCssPath = join(TMP_CSS_DIR, 'styles.css');
+  mkdirSync(TMP_CSS_DIR, { recursive: true });
+  try {
+    writeFileSync(entryCssPath, strippedTheme, 'utf8');
+    await viteBuild({
+      configFile: false,
+      root: UI_DIR,
+      logLevel: 'warn',
+      plugins: [tailwindcss()],
+      resolve: {
+        alias: { '@aerial-theme': THEME_DIR },
+      },
+      build: {
+        outDir: tmpOutDir,
+        emptyOutDir: true,
+        cssCodeSplit: true,
+        cssMinify: true,
+        rolldownOptions: {
+          input: entryCssPath,
+        },
+      },
+    });
+
+    const compiledPath = findCssAsset(tmpOutDir);
+    assert.ok(compiledPath, `Vite did not emit a compiled CSS file in ${tmpOutDir}`);
+    const compiledCss = readFileSync(compiledPath, 'utf8');
+    assert.ok(
+      compiledCss.includes('--ae-canvas'),
+      'Compiled styles.css is missing --ae-canvas token',
+    );
+    assert.ok(
+      !compiledCss.includes('@font-face'),
+      'Compiled styles.css must not contain @font-face declarations',
+    );
+    writeFileSync(join(DIST_DIR, 'styles.css'), compiledCss, 'utf8');
+  } finally {
+    rmSync(TMP_CSS_DIR, { recursive: true, force: true });
+  }
+}
+
+function writePublishedManifest(version) {
+  const sourcePkg = JSON.parse(readFileSync(join(UI_DIR, 'package.json'), 'utf8'));
+  const dependencies = {};
+  for (const dep of RUNTIME_DEP_KEYS) {
+    const depVersion = sourcePkg.dependencies?.[dep];
+    assert.equal(
+      typeof depVersion,
+      'string',
+      `Missing expected runtime dependency "${dep}" in web/ui/package.json`,
+    );
+    dependencies[dep] = depVersion;
+  }
+
+  const publishedPkg = {
+    name: PUBLISHED_PACKAGE_NAME,
+    version,
+    type: 'module',
+    sideEffects: ['*.css'],
+    files: ['dist', 'README.md'],
+    exports: {
+      '.': {
+        types: './dist/index.d.ts',
+        import: './dist/index.js',
+      },
+      './styles.css': './dist/styles.css',
+      './fonts.css': './dist/fonts.css',
+      './tokens.css': './dist/tokens.css',
+    },
+    peerDependencies: {
+      react: '^19.0.0',
+      'react-dom': '^19.0.0',
+    },
+    dependencies,
+    publishConfig: {
+      access: 'public',
+      provenance: true,
+    },
+    repository: {
+      type: 'git',
+      url: 'https://github.com/azylman/aerial.git',
+      directory: 'web/ui',
+    },
+  };
+
+  writeFileSync(
+    join(DIST_PKG_DIR, 'package.json'),
+    `${JSON.stringify(publishedPkg, null, 2)}\n`,
+    'utf8',
+  );
+
+  const readmePath = join(UI_DIR, 'README.md');
+  if (existsSync(readmePath)) {
+    copyFileSync(readmePath, join(DIST_PKG_DIR, 'README.md'));
+  } else {
+    writeFileSync(join(DIST_PKG_DIR, 'README.md'), GENERATED_README, 'utf8');
+  }
+}
+
+async function main() {
+  const version = resolvePackageVersion(process.env.AERIAL_UI_VERSION);
+  rmSync(DIST_PKG_DIR, { recursive: true, force: true });
+  mkdirSync(DIST_DIR, { recursive: true });
+
+  await viteBuild({
+    configFile: join(UI_DIR, 'vite.lib.config.ts'),
+  });
+  runTscDeclarations();
+  await emitCssEntrypoints();
+  writePublishedManifest(version);
+
+  console.log(`Built ${PUBLISHED_PACKAGE_NAME}@${version} into ${DIST_PKG_DIR}`);
+}
+
+await main();
