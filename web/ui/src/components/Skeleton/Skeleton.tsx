@@ -48,14 +48,16 @@ export function Skeleton({
     );
   }
 
+  const singleLabeled = safeCount === 1;
+
   return (
     <div
       role={computedRole}
       aria-hidden={isLive ? undefined : true}
       aria-busy={isLive ? true : undefined}
       data-variant={variant}
-      data-count={safeCount}
-      className={cn(WRAPPER_CLASSES[variant], className)}
+      data-count={singleLabeled ? undefined : safeCount}
+      className={cn(WRAPPER_CLASSES[variant], singleLabeled ? undefined : className)}
       {...props}
     >
       {label !== undefined ? <span className="sr-only">{label}</span> : null}
@@ -64,7 +66,11 @@ export function Skeleton({
           key={index}
           aria-hidden="true"
           data-slot="skeleton-item"
-          className={cn(PLACEHOLDER_CLASSES, VARIANT_CLASSES[variant])}
+          className={cn(
+            PLACEHOLDER_CLASSES,
+            VARIANT_CLASSES[variant],
+            singleLabeled ? className : undefined,
+          )}
         />
       ))}
     </div>

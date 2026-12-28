@@ -50,6 +50,10 @@ const DESCRIPTION_SIZE_CLASSES: Record<EmptyStateSize, string> = {
   md: 'text-sm leading-5 text-ink-muted',
 };
 
+function hasRenderableNode(node: ReactNode): boolean {
+  return node !== undefined && node !== null && typeof node !== 'boolean' && node !== '';
+}
+
 export function EmptyState({
   variant = 'card',
   size = 'md',
@@ -68,8 +72,13 @@ export function EmptyState({
   const resolvedLayout: EmptyStateLayout =
     layout ?? (variant === 'inline' ? 'horizontal' : 'vertical');
   const computedRole = role ?? (live ? 'status' : undefined);
-  const hasIndicator = pulse || icon !== undefined;
-  const hasContent = title !== undefined || description !== undefined || children !== undefined;
+  const hasIcon = hasRenderableNode(icon);
+  const hasTitle = hasRenderableNode(title);
+  const hasDescription = hasRenderableNode(description);
+  const hasChildren = hasRenderableNode(children);
+  const hasAction = hasRenderableNode(action);
+  const hasIndicator = pulse || hasIcon;
+  const hasContent = hasTitle || hasDescription || hasChildren;
 
   const indicatorNode = hasIndicator ? (
     <div aria-hidden="true" className="flex shrink-0 items-center gap-2 text-ink-muted">
@@ -79,7 +88,7 @@ export function EmptyState({
           className="size-2 shrink-0 animate-pulse rounded-full bg-accent motion-reduce:animate-none"
         />
       ) : null}
-      {icon !== undefined ? <span className="inline-flex shrink-0">{icon}</span> : null}
+      {hasIcon ? <span className="inline-flex shrink-0">{icon}</span> : null}
     </div>
   ) : null;
 
@@ -90,25 +99,24 @@ export function EmptyState({
         resolvedLayout === 'vertical' ? 'max-w-md' : 'flex-1',
       )}
     >
-      {title !== undefined ? <div className={TITLE_SIZE_CLASSES[size]}>{title}</div> : null}
-      {description !== undefined ? (
+      {hasTitle ? <div className={TITLE_SIZE_CLASSES[size]}>{title}</div> : null}
+      {hasDescription ? (
         <p className={DESCRIPTION_SIZE_CLASSES[size]}>{description}</p>
       ) : null}
-      {children}
+      {hasChildren ? children : null}
     </div>
   ) : null;
 
-  const actionNode =
-    action !== undefined ? (
-      <div
-        className={cn(
-          'flex shrink-0 items-center gap-2',
-          resolvedLayout === 'vertical' ? 'mt-1' : undefined,
-        )}
-      >
-        {action}
-      </div>
-    ) : null;
+  const actionNode = hasAction ? (
+    <div
+      className={cn(
+        'flex shrink-0 items-center gap-2',
+        resolvedLayout === 'vertical' ? 'mt-1' : undefined,
+      )}
+    >
+      {action}
+    </div>
+  ) : null;
 
   return (
     <div

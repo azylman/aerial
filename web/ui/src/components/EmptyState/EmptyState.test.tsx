@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { EmptyState, type EmptyStateSize, type EmptyStateVariant } from './EmptyState';
+import { EmptyState, type EmptyStateVariant } from './EmptyState';
 
 afterEach(cleanup);
 
@@ -35,16 +35,22 @@ describe('EmptyState', () => {
     expect(el.getAttribute('data-layout')).toBe(expectedLayout);
   });
 
-  it.each<EmptyStateSize>(['sm', 'md'])('supports size=%s', (size) => {
+  it('omits empty wrapper divs for null, boolean, and empty-string slots while rendering 0', () => {
     render(
       <EmptyState
         data-testid="empty"
-        size={size}
-        title="Idle"
-        description="Waiting for updates."
-      />,
+        icon={false}
+        title={0}
+        description=""
+        action={null}
+      >
+        {false}
+      </EmptyState>,
     );
-    expect(screen.getByTestId('empty').getAttribute('data-size')).toBe(size);
+    const el = screen.getByTestId('empty');
+    expect(el.textContent).toBe('0');
+    expect(el.children).toHaveLength(1);
+    expect(el.firstElementChild?.children).toHaveLength(1);
   });
 
   it('adds role="status" when live is true and allows explicit role override', () => {

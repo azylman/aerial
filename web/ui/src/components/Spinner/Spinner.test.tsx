@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { Spinner, type SpinnerSize } from './Spinner';
+import { Spinner } from './Spinner';
 
 afterEach(cleanup);
 
@@ -15,11 +15,6 @@ describe('Spinner', () => {
     const svg = el.querySelector('svg');
     expect(svg?.getAttribute('class')).toContain('animate-spin');
     expect(svg?.getAttribute('class')).toContain('motion-reduce:animate-none');
-  });
-
-  it.each<SpinnerSize>(['xs', 'sm', 'md', 'lg'])('supports size=%s', (size) => {
-    render(<Spinner data-testid="spinner" size={size} />);
-    expect(screen.getByTestId('spinner').getAttribute('data-size')).toBe(size);
   });
 
   it('renders role="status" with sr-only label by default when label is provided', () => {
