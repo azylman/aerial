@@ -136,6 +136,11 @@ test('aerial-tokens.css defines frosted glass and ambient backdrop tokens for da
   assert.ok(lightBlock, 'expected light semantic block in aerial-tokens.css');
 
   const requiredTokens = [
+    '--ae-accent-solid',
+    '--ae-accent-solid-hover',
+    '--ae-accent-fg',
+    '--ae-card-shadow',
+    '--ae-card-shadow-hover',
     '--ae-glass-card',
     '--ae-glass-hairline',
     '--ae-glass-inset',

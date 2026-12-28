@@ -3,38 +3,44 @@
  * third-party apps themed through their supported custom CSS hooks.
  *
  * (a) Raw primitives for BOTH palettes, always defined on :root:
- *     --ae-dark-*  Catppuccin Mocha
- *     --ae-light-* Polar Slate & Cobalt
- *     Each colour also has a space-separated RGB triplet (-rgb) for rgb(var(--x) / a) consumers.
+ *     --ae-dark-*  Obsidian Glass
+ *     --ae-light-* Ice Slate & Indigo Cobalt
+ *     Each literal hex colour also has a space-separated RGB triplet (-rgb) for rgb(var(--x) / a) consumers.
  * (b) Semantic vars (--ae-canvas, --ae-ink, ...) mapped to dark by default, on data-theme="dark"
  *     and on html.dark, and to light on data-theme="light" and html.light. Apps whose light mode is
  *     "no dark class" remap the semantic vars to --ae-light-* in their own stylesheet.
  */
 :root {
-    /* Catppuccin Mocha (dark) */
-    --ae-dark-canvas: #181825;
-    --ae-dark-surface: #1e1e2e;
-    --ae-dark-surface-elevated: #27273a;
-    --ae-dark-border: #313244;
-    --ae-dark-ink: #cdd6f4;
-    --ae-dark-ink-muted: #a6adc8;
-    --ae-dark-mauve: #cba6f7;
-    --ae-dark-green: #a6e3a1;
-    --ae-dark-sapphire: #89b4fa;
-    --ae-dark-yellow: #f9e2af;
-    --ae-dark-red: #f38ba8;
+    /* Obsidian Glass (dark) */
+    --ae-dark-canvas: #0e1018;
+    --ae-dark-surface: #161926;
+    --ae-dark-surface-elevated: #1f2335;
+    --ae-dark-border: rgba(255, 255, 255, 0.08);
+    --ae-dark-ink: #e6ecfa;
+    --ae-dark-ink-muted: #98a4be;
+    --ae-dark-mauve: #a78bfa;
+    --ae-dark-accent-solid: #5b5bd6;
+    --ae-dark-accent-solid-hover: #6c6ce0;
+    --ae-dark-accent-fg: #ffffff;
+    --ae-dark-green: #6ee7b7;
+    --ae-dark-sapphire: #7dd3fc;
+    --ae-dark-yellow: #fcd34d;
+    --ae-dark-red: #fda4af;
 
-    --ae-dark-canvas-rgb: 24 24 37;
-    --ae-dark-surface-rgb: 30 30 46;
-    --ae-dark-surface-elevated-rgb: 39 39 58;
-    --ae-dark-border-rgb: 49 50 68;
-    --ae-dark-ink-rgb: 205 214 244;
-    --ae-dark-ink-muted-rgb: 166 173 200;
-    --ae-dark-mauve-rgb: 203 166 247;
-    --ae-dark-green-rgb: 166 227 161;
-    --ae-dark-sapphire-rgb: 137 180 250;
-    --ae-dark-yellow-rgb: 249 226 175;
-    --ae-dark-red-rgb: 243 139 168;
+    --ae-dark-canvas-rgb: 14 16 24;
+    --ae-dark-surface-rgb: 22 25 38;
+    --ae-dark-surface-elevated-rgb: 31 35 53;
+    --ae-dark-border-rgb: 44 50 72;
+    --ae-dark-ink-rgb: 230 236 250;
+    --ae-dark-ink-muted-rgb: 152 164 190;
+    --ae-dark-mauve-rgb: 167 139 250;
+    --ae-dark-accent-solid-rgb: 91 91 214;
+    --ae-dark-accent-solid-hover-rgb: 108 108 224;
+    --ae-dark-accent-fg-rgb: 255 255 255;
+    --ae-dark-green-rgb: 110 231 183;
+    --ae-dark-sapphire-rgb: 125 211 252;
+    --ae-dark-yellow-rgb: 252 211 77;
+    --ae-dark-red-rgb: 253 164 175;
 
     /* Dark roles */
     --ae-dark-accent: var(--ae-dark-mauve);
@@ -48,38 +54,44 @@
     --ae-dark-warn-rgb: var(--ae-dark-yellow-rgb);
     --ae-dark-danger-rgb: var(--ae-dark-red-rgb);
 
-    /* Polar Slate & Cobalt (light) */
-    --ae-light-canvas: #f8fafc;
+    /* Ice Slate & Indigo Cobalt (light) */
+    --ae-light-canvas: #f4f6fb;
     --ae-light-surface: #ffffff;
-    --ae-light-surface-elevated: #f1f5f9;
-    --ae-light-border: #e2e8f0;
+    --ae-light-surface-elevated: #eef2f9;
+    --ae-light-border: #dce2ee;
     --ae-light-ink: #0f172a;
     --ae-light-ink-muted: #475569;
-    --ae-light-cobalt: #2563eb;
+    --ae-light-cobalt: #4f46e5;
+    --ae-light-accent-solid: #4f46e5;
+    --ae-light-accent-solid-hover: #4338ca;
+    --ae-light-accent-fg: #ffffff;
     --ae-light-emerald: #047857;
+    --ae-light-info: #1d4ed8;
     --ae-light-amber: #b45309;
-    --ae-light-red: #b91c1c;
+    --ae-light-red: #be123c;
 
-    --ae-light-canvas-rgb: 248 250 252;
+    --ae-light-canvas-rgb: 244 246 251;
     --ae-light-surface-rgb: 255 255 255;
-    --ae-light-surface-elevated-rgb: 241 245 249;
-    --ae-light-border-rgb: 226 232 240;
+    --ae-light-surface-elevated-rgb: 238 242 249;
+    --ae-light-border-rgb: 220 226 238;
     --ae-light-ink-rgb: 15 23 42;
     --ae-light-ink-muted-rgb: 71 85 105;
-    --ae-light-cobalt-rgb: 37 99 235;
+    --ae-light-cobalt-rgb: 79 70 229;
+    --ae-light-accent-solid-rgb: 79 70 229;
+    --ae-light-accent-solid-hover-rgb: 67 56 202;
+    --ae-light-accent-fg-rgb: 255 255 255;
     --ae-light-emerald-rgb: 4 120 87;
+    --ae-light-info-rgb: 29 78 216;
     --ae-light-amber-rgb: 180 83 9;
-    --ae-light-red-rgb: 185 28 28;
+    --ae-light-red-rgb: 190 18 60;
 
     /* Light roles */
     --ae-light-accent: var(--ae-light-cobalt);
     --ae-light-ok: var(--ae-light-emerald);
-    --ae-light-info: var(--ae-light-cobalt);
     --ae-light-warn: var(--ae-light-amber);
     --ae-light-danger: var(--ae-light-red);
     --ae-light-accent-rgb: var(--ae-light-cobalt-rgb);
     --ae-light-ok-rgb: var(--ae-light-emerald-rgb);
-    --ae-light-info-rgb: var(--ae-light-cobalt-rgb);
     --ae-light-warn-rgb: var(--ae-light-amber-rgb);
     --ae-light-danger-rgb: var(--ae-light-red-rgb);
 }
@@ -94,6 +106,9 @@ html.dark {
     --ae-ink: var(--ae-dark-ink);
     --ae-ink-muted: var(--ae-dark-ink-muted);
     --ae-accent: var(--ae-dark-accent);
+    --ae-accent-solid: var(--ae-dark-accent-solid);
+    --ae-accent-solid-hover: var(--ae-dark-accent-solid-hover);
+    --ae-accent-fg: var(--ae-dark-accent-fg);
     --ae-ok: var(--ae-dark-ok);
     --ae-info: var(--ae-dark-info);
     --ae-warn: var(--ae-dark-warn);
@@ -106,18 +121,23 @@ html.dark {
     --ae-ink-rgb: var(--ae-dark-ink-rgb);
     --ae-ink-muted-rgb: var(--ae-dark-ink-muted-rgb);
     --ae-accent-rgb: var(--ae-dark-accent-rgb);
+    --ae-accent-solid-rgb: var(--ae-dark-accent-solid-rgb);
+    --ae-accent-solid-hover-rgb: var(--ae-dark-accent-solid-hover-rgb);
+    --ae-accent-fg-rgb: var(--ae-dark-accent-fg-rgb);
     --ae-ok-rgb: var(--ae-dark-ok-rgb);
     --ae-info-rgb: var(--ae-dark-info-rgb);
     --ae-warn-rgb: var(--ae-dark-warn-rgb);
     --ae-danger-rgb: var(--ae-dark-danger-rgb);
 
-    --ae-glass-card: rgb(var(--ae-surface-rgb) / 0.78);
-    --ae-glass-hairline: rgb(255 255 255 / 0.10);
+    --ae-glass-card: rgb(var(--ae-surface-rgb) / 0.72);
+    --ae-glass-hairline: rgb(255 255 255 / 0.08);
     --ae-glass-inset: rgb(255 255 255 / 0.04);
-    --ae-glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.08);
-    --ae-glass-shadow: 0 24px 64px rgb(0 0 0 / 0.42), 0 2px 8px rgb(0 0 0 / 0.24);
-    --ae-glass-shadow-sm: 0 10px 28px rgb(0 0 0 / 0.28), 0 1px 4px rgb(0 0 0 / 0.18);
-    --ae-ambient-backdrop: radial-gradient(640px 420px at 50% 12%, rgb(var(--ae-accent-rgb) / 0.16), transparent 70%), radial-gradient(480px 320px at 50% 88%, rgb(var(--ae-accent-rgb) / 0.06), transparent 72%);
+    --ae-glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.07);
+    --ae-glass-shadow: 0 20px 56px rgb(0 0 0 / 0.48), 0 2px 8px rgb(0 0 0 / 0.28);
+    --ae-glass-shadow-sm: 0 10px 28px rgb(0 0 0 / 0.32), 0 1px 4px rgb(0 0 0 / 0.20);
+    --ae-card-shadow: inset 0 1px 0 rgb(255 255 255 / 0.07), 0 12px 32px rgb(0 0 0 / 0.32), 0 1px 2px rgb(0 0 0 / 0.24);
+    --ae-card-shadow-hover: inset 0 1px 0 rgb(255 255 255 / 0.11), 0 18px 42px rgb(0 0 0 / 0.42), 0 2px 6px rgb(0 0 0 / 0.28);
+    --ae-ambient-backdrop: radial-gradient(720px 460px at 18% 0%, rgb(var(--ae-accent-solid-rgb) / 0.16), transparent 68%), radial-gradient(640px 420px at 84% 10%, rgb(var(--ae-info-rgb) / 0.10), transparent 70%), radial-gradient(520px 360px at 50% 96%, rgb(var(--ae-accent-rgb) / 0.06), transparent 72%);
 }
 
 :root[data-theme="light"],
@@ -129,6 +149,9 @@ html.light {
     --ae-ink: var(--ae-light-ink);
     --ae-ink-muted: var(--ae-light-ink-muted);
     --ae-accent: var(--ae-light-accent);
+    --ae-accent-solid: var(--ae-light-accent-solid);
+    --ae-accent-solid-hover: var(--ae-light-accent-solid-hover);
+    --ae-accent-fg: var(--ae-light-accent-fg);
     --ae-ok: var(--ae-light-ok);
     --ae-info: var(--ae-light-info);
     --ae-warn: var(--ae-light-warn);
@@ -141,16 +164,21 @@ html.light {
     --ae-ink-rgb: var(--ae-light-ink-rgb);
     --ae-ink-muted-rgb: var(--ae-light-ink-muted-rgb);
     --ae-accent-rgb: var(--ae-light-accent-rgb);
+    --ae-accent-solid-rgb: var(--ae-light-accent-solid-rgb);
+    --ae-accent-solid-hover-rgb: var(--ae-light-accent-solid-hover-rgb);
+    --ae-accent-fg-rgb: var(--ae-light-accent-fg-rgb);
     --ae-ok-rgb: var(--ae-light-ok-rgb);
     --ae-info-rgb: var(--ae-light-info-rgb);
     --ae-warn-rgb: var(--ae-light-warn-rgb);
     --ae-danger-rgb: var(--ae-light-danger-rgb);
 
-    --ae-glass-card: rgb(var(--ae-surface-rgb) / 0.82);
-    --ae-glass-hairline: rgb(15 23 42 / 0.10);
+    --ae-glass-card: rgb(var(--ae-surface-rgb) / 0.86);
+    --ae-glass-hairline: rgb(15 23 42 / 0.08);
     --ae-glass-inset: rgb(15 23 42 / 0.035);
-    --ae-glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.9);
-    --ae-glass-shadow: 0 20px 56px rgb(15 23 42 / 0.10), 0 2px 6px rgb(15 23 42 / 0.05);
-    --ae-glass-shadow-sm: 0 8px 24px rgb(15 23 42 / 0.07), 0 1px 3px rgb(15 23 42 / 0.04);
-    --ae-ambient-backdrop: radial-gradient(640px 420px at 50% 12%, rgb(var(--ae-accent-rgb) / 0.12), transparent 70%), radial-gradient(480px 320px at 50% 88%, rgb(var(--ae-accent-rgb) / 0.05), transparent 72%);
+    --ae-glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.92);
+    --ae-glass-shadow: 0 18px 48px rgb(15 23 42 / 0.09), 0 2px 6px rgb(15 23 42 / 0.05);
+    --ae-glass-shadow-sm: 0 8px 22px rgb(15 23 42 / 0.06), 0 1px 3px rgb(15 23 42 / 0.04);
+    --ae-card-shadow: inset 0 1px 0 rgb(255 255 255 / 0.92), 0 8px 24px rgb(15 23 42 / 0.06), 0 1px 2px rgb(15 23 42 / 0.04);
+    --ae-card-shadow-hover: inset 0 1px 0 rgb(255 255 255 / 0.96), 0 14px 34px rgb(15 23 42 / 0.10), 0 2px 6px rgb(15 23 42 / 0.05);
+    --ae-ambient-backdrop: radial-gradient(720px 460px at 18% 0%, rgb(var(--ae-accent-solid-rgb) / 0.09), transparent 68%), radial-gradient(640px 420px at 84% 10%, rgb(var(--ae-info-rgb) / 0.06), transparent 70%), radial-gradient(520px 360px at 50% 96%, rgb(var(--ae-accent-rgb) / 0.04), transparent 72%);
 }

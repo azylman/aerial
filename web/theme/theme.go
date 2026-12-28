@@ -4,7 +4,7 @@ package theme
 
 import _ "embed"
 
-// TokensCSS is the canonical Catppuccin Mocha (dark) and Polar Slate & Cobalt (light)
+// TokensCSS is the canonical Obsidian Glass (dark) and Ice Slate & Indigo Cobalt (light)
 // CSS custom properties stylesheet.
 //
 //go:embed aerial-tokens.css
