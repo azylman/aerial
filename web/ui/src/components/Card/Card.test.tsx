@@ -20,6 +20,17 @@ describe('Card', () => {
     expect(card.textContent).toBe('Plain content');
   });
 
+  it.each([
+    ['surface', true],
+    ['elevated', true],
+    ['glass', false],
+  ] as const)('applies surface sheen for variant=%s: %s', (variant, sheen) => {
+    render(<Card data-testid="card" variant={variant} />);
+    expect(
+      screen.getByTestId('card').className.includes('bg-[image:var(--ae-surface-sheen)]'),
+    ).toBe(sheen);
+  });
+
   it.each<CardSize>(['sm', 'md'])('propagates size=%s to sub-parts', (size) => {
     render(
       <Card data-testid="card" size={size}>
