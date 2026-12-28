@@ -24,8 +24,8 @@ export interface CardFooterProps extends ComponentPropsWithRef<'div'> {
 }
 
 const VARIANT_CLASSES: Record<CardVariant, string> = {
-  surface: 'border-border bg-surface text-ink shadow-[var(--ae-card-shadow)]',
-  elevated: 'border-border bg-surface-elevated text-ink shadow-[var(--ae-card-shadow)]',
+  surface: 'border-border bg-surface bg-[image:var(--ae-surface-sheen)] text-ink shadow-[var(--ae-card-shadow)]',
+  elevated: 'border-border bg-surface-elevated bg-[image:var(--ae-surface-sheen)] text-ink shadow-[var(--ae-card-shadow)]',
   glass:
     'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink backdrop-blur-md shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)]',
 };
