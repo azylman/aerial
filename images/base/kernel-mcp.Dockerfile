@@ -34,6 +34,27 @@ test "$(grep -o 'type: "shared_worker", exclude: true' /usr/local/lib/node_modul
 grep -q 'filter: \[{ type: "shared_worker", exclude: true }, { type: "browser", exclude: true }, { type: "tab", exclude: true }, {}\]' /usr/local/lib/node_modules/patchright-core/lib/coreBundle.js
 EOF
 
+# patchright-core caches element._ariaRef directly on Chromium DOM elements. When kernel-mcp restarts
+# and reconnects to an existing kernel-browser tab over CDP, FrameManager resets frame.seq to 0
+# (refPrefix ""), so stale f<N>e<M> refs from the previous process would be reused by
+# browser_snapshot and fail _jumpToAriaRefFrameIfNeeded with InvalidSelectorError ("Ref not found").
+# Also require the cached ref to start with the active refPrefix + "e" so stale prefixes are
+# regenerated. Fails the build unless exactly one reuse guard matches.
+RUN <<'EOF'
+set -e
+node -e '
+const fs = require("fs");
+const f = "/usr/local/lib/node_modules/patchright-core/lib/coreBundle.js";
+const from = "if (!ariaRef || ariaRef.role !== ariaNode.role || ariaRef.name !== ariaNode.name)";
+const to = "if (!ariaRef || ariaRef.role !== ariaNode.role || ariaRef.name !== ariaNode.name || !ariaRef.ref.startsWith(((_a = options.refPrefix) != null ? _a : \"\") + \"e\"))";
+const s = fs.readFileSync(f, "utf8");
+const n = s.split(from).length - 1;
+if (n !== 1) throw new Error("expected exactly 1 ariaRef reuse guard in " + f + ", found " + n);
+fs.writeFileSync(f, s.split(from).join(to));
+'
+grep -Fq 'ariaRef.name !== ariaNode.name || !ariaRef.ref.startsWith(((_a = options.refPrefix) != null ? _a : "") + "e"))' /usr/local/lib/node_modules/patchright-core/lib/coreBundle.js
+EOF
+
 WORKDIR /app
 
 ENV PORT=8080
