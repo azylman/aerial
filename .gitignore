@@ -43,6 +43,7 @@ PR_DESCRIPTION.md
 /web/site/node_modules/
 /web/site/dist/
 /web/site/coverage/
+/web/site/storybook-static/
 
 # Shared component library and root pnpm workspace
 /node_modules/

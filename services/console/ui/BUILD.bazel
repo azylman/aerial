@@ -1,6 +1,7 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@npm//services/console/ui:@playwright/test/package_json.bzl", playwright_bin = "bin")
+load("@npm//services/console/ui:storybook/package_json.bzl", storybook_bin = "bin")
 load("@npm//services/console/ui:typescript/package_json.bzl", tsc_bin = "bin")
 load("@npm//services/console/ui:vite/package_json.bzl", vite_bin = "bin")
 load("@npm//services/console/ui:vitest/package_json.bzl", vitest_bin = "bin")
@@ -20,6 +21,7 @@ filegroup(
             "BUILD.bazel",
             "node_modules/**",
             "dist/**",
+            "storybook-static/**",
         ],
     ),
     visibility = ["//visibility:public"],
@@ -85,6 +87,24 @@ vite_bin.vite(
     args = ["build"],
     chdir = package_name(),
     out_dirs = ["dist"],
+    visibility = ["//visibility:public"],
+)
+
+storybook_bin.storybook(
+    name = "storybook_dist",
+    srcs = [
+        ":node_modules",
+        ":ui_srcs_js",
+        "//web/theme:theme_js",
+        "//web/ui:ui_js",
+    ],
+    args = [
+        "build",
+        "-o",
+        "storybook-static",
+    ],
+    chdir = package_name(),
+    out_dirs = ["storybook-static"],
     visibility = ["//visibility:public"],
 )
 

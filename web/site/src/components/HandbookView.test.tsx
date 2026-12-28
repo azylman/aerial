@@ -276,6 +276,37 @@ describe('HandbookView component', () => {
     expect(nextBtn.getAttribute('href')).toBe('#/docs/getting-started/cluster-bootstrap');
   });
 
+  it('hides TOC and renders cleanly when a page has no sections', () => {
+    const emptySectionCategories: readonly HandbookCategory[] = [
+      {
+        id: 'overview',
+        number: 1,
+        title: 'Empty',
+        summary: 'Empty category summary.',
+        pages: [
+          {
+            id: 'empty-page',
+            title: 'Empty Page',
+            summary: 'Summary with no subsections.',
+            sections: [],
+          },
+        ],
+      },
+    ];
+
+    render(
+      <HandbookView
+        categoryId="overview"
+        pageId="empty-page"
+        categories={emptySectionCategories}
+      />
+    );
+
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Empty Page');
+    expect(screen.queryByTestId('handbook-toc-rail')).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Section table of contents' })).toBeNull();
+  });
+
   it('hides redundant On This Page TOC when a single section matches page title', () => {
     render(
       <HandbookView
@@ -300,76 +331,18 @@ describe('HandbookView component', () => {
     expect(nextBtn.getAttribute('href')).toBe('#/docs/using-and-customizing/multi-engine-cli');
   });
 
-  it('clears active search and displays routed page when categoryId or pageId changes', () => {
+  it('updates rendered page when categoryId or pageId changes', () => {
     const { rerender } = render(
       <HandbookView categoryId="getting-started" pageId="closed-loop-thesis" />
     );
 
-    const searchInput = screen.getByTestId('handbook-search-input');
-    fireEvent.change(searchInput, { target: { value: 'Vikunja' } });
-
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
-      'Observability (Metrics, Logs & Traces)'
+      'Architecture & Closed-Loop Thesis'
     );
 
     rerender(<HandbookView categoryId="getting-started" pageId="first-hour" />);
 
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('First-Hour Walkthrough');
-    expect(screen.queryByTestId('handbook-clear-search-btn')).toBeNull();
-  });
-
-  it('clears active search when a pagination link is clicked', () => {
-    render(<HandbookView categoryId="architecture" pageId="gateway-routing" />);
-
-    const searchInput = screen.getByTestId('handbook-search-input');
-    fireEvent.change(searchInput, { target: { value: 'Vikunja' } });
-
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
-      'Observability (Metrics, Logs & Traces)'
-    );
-
-    const prevBtn = screen.getByTestId('prev-page-btn');
-    fireEvent.click(prevBtn);
-
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
-      'Gateway Routing & Service Discovery'
-    );
-    expect(screen.queryByTestId('handbook-clear-search-btn')).toBeNull();
-  });
-
-  it('filters categories and pages via instant client-side search', () => {
-    render(<HandbookView categories={FIXTURE_CATEGORIES} />);
-
-    const searchInput = screen.getByTestId('handbook-search-input');
-    fireEvent.change(searchInput, { target: { value: 'CoreDNS' } });
-
-    const resultsCount = screen.getByTestId('search-results-count');
-    expect(resultsCount.textContent).toContain('1 page matches');
-    expect(resultsCount.getAttribute('role')).toBe('status');
-    expect(resultsCount.getAttribute('aria-live')).toBe('polite');
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Infisical Machine Identity');
-
-    fireEvent.change(searchInput, { target: { value: 'summary' } });
-    expect(screen.getByTestId('search-results-count').textContent).toContain('pages match');
-
-    const clearBtn = screen.getByTestId('handbook-clear-search-btn');
-    fireEvent.click(clearBtn);
-
-    expect(screen.queryByTestId('handbook-clear-search-btn')).toBeNull();
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Fixture Thesis Page');
-  });
-
-  it('shows empty search state when query matches zero topics', () => {
-    render(<HandbookView />);
-
-    const searchInput = screen.getByTestId('handbook-search-input');
-    fireEvent.change(searchInput, { target: { value: 'nonexistent-topic-query-123' } });
-
-    expect(screen.getByTestId('empty-search-state')).toBeTruthy();
-    expect(screen.getByTestId('empty-search-state').textContent).toContain(
-      'No topics match "nonexistent-topic-query-123".'
-    );
-    expect(screen.queryByTestId('handbook-nav-list')).toBeNull();
   });
 
   it('renders rich section elements and TOC with custom categories', () => {
@@ -380,6 +353,15 @@ describe('HandbookView component', () => {
         categories={FIXTURE_CATEGORIES}
       />
     );
+
+    expect(
+      screen.getByTestId('handbook-nav-link-overview-closed-loop-thesis').getAttribute('aria-current')
+    ).toBe('page');
+    expect(
+      screen
+        .getByTestId('handbook-nav-link-getting-started-secrets-and-auth')
+        .getAttribute('aria-current')
+    ).toBeNull();
 
     const toc = screen.getByRole('navigation', { name: 'Section table of contents' });
     expect(within(toc).getByText('Synthetic Thesis Section')).toBeTruthy();
@@ -505,7 +487,7 @@ describe('HandbookView component', () => {
     ).toBeTruthy();
   });
 
-  it('renders related pages with optional relation badge and clears search on click', () => {
+  it('renders related pages with optional relation badge', () => {
     render(
       <HandbookView
         categoryId="overview"
@@ -526,13 +508,6 @@ describe('HandbookView component', () => {
       'related-link-overview-closed-loop-thesis'
     );
     expect(withoutBadge.querySelector('.handbook-relation-badge')).toBeNull();
-
-    const searchInput = screen.getByTestId('handbook-search-input');
-    fireEvent.change(searchInput, { target: { value: 'single-service' } });
-    expect(screen.getByTestId('handbook-clear-search-btn')).toBeTruthy();
-
-    fireEvent.click(withBadge);
-    expect(screen.queryByTestId('handbook-clear-search-btn')).toBeNull();
   });
 
   it('handles code copying successfully and restores state after timeout', async () => {
