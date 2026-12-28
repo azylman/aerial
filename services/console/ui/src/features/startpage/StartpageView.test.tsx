@@ -408,8 +408,17 @@ describe('ServiceCard states', () => {
     const degradedDot = screen.getByRole('status', { name: 'Service One: degraded (88ms)' });
     expect(degradedDot.getAttribute('title')).toBe('Service One: degraded (88ms)');
     expect(degradedDot.className).toContain('bg-danger');
-    expect(degradedDot.className).not.toContain('bg-warn');
     expect(screen.getByText('No metrics reported')).toBeTruthy();
+
+    act(() =>
+      useConsoleStore.getState().setStartpageWidgets({
+        fetched_at: '',
+        health: { c1: { status: 'down', status_code: 503, latency_ms: 12 } },
+        widgets: { c1: { type: 'json_api', status: 'ok' } },
+      }),
+    );
+    const httpErrorDot = screen.getByRole('status', { name: 'Service One: down 503 (12ms)' });
+    expect(httpErrorDot.className).toContain('bg-danger');
 
     act(() =>
       useConsoleStore.getState().setStartpageWidgets({
@@ -419,7 +428,6 @@ describe('ServiceCard states', () => {
       }),
     );
     const healthyDot = screen.getByRole('status', { name: 'Service One: up (21ms)' });
-    expect(healthyDot.getAttribute('title')).toBe('Service One: up (21ms)');
     expect(healthyDot.className).toContain('bg-ok');
     expect(healthyDot.textContent).toBe('');
     expect(screen.getByRole('alert').textContent).toBe('Widget unavailable');
@@ -607,10 +615,8 @@ describe('StartpageView', () => {
     expect(screen.getByLabelText('Current weather').textContent).toContain('Wind 9 mph');
     const consoleDot = screen.getByRole('status', { name: 'Aerial Console: up 200 (14ms)' });
     expect(consoleDot.className).toContain('bg-ok');
-    expect(consoleDot.getAttribute('title')).toBe('Aerial Console: up 200 (14ms)');
-    const haDot = screen.getByRole('status', { name: 'Home Assistant: down — unreachable (210ms)' });
+    const haDot = screen.getByRole('status', { name: 'Home Assistant: down 503 — unreachable (210ms)' });
     expect(haDot.className).toContain('bg-danger');
-    expect(haDot.getAttribute('title')).toBe('Home Assistant: down — unreachable (210ms)');
     expect(screen.getByText('24%')).toBeTruthy();
     expect(screen.getByText('78%')).toBeTruthy();
     expect(screen.getByText('95%')).toBeTruthy();

@@ -36,12 +36,9 @@ function healthRingClass(healthy: boolean): string {
 }
 
 function describeHealth(cardName: string, health: StartpageHealthResult): string {
-  if (isHealthyStatus(health.status)) {
-    const code = health.status_code !== undefined ? ` ${health.status_code}` : '';
-    return `${cardName}: ${health.status}${code} (${health.latency_ms}ms)`;
-  }
-  const detail = health.error !== undefined ? `${health.status} — ${health.error}` : health.status;
-  return `${cardName}: ${detail} (${health.latency_ms}ms)`;
+  const code = health.status_code !== undefined ? ` ${health.status_code}` : '';
+  const detail = health.error !== undefined ? ` — ${health.error}` : '';
+  return `${cardName}: ${health.status}${code}${detail} (${health.latency_ms}ms)`;
 }
 
 function HealthDot({
