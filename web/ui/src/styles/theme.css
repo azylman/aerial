@@ -66,4 +66,8 @@
     body {
         letter-spacing: var(--ae-tracking);
     }
+    body {
+        background-image: var(--ae-ambient-backdrop);
+        background-attachment: fixed;
+    }
 }
