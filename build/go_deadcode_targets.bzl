@@ -105,6 +105,8 @@ GO_DEADCODE_TARGETS = [
     "//services/console/internal/config:config_test",
     "//services/console/internal/server:server",
     "//services/console/internal/server:server_test",
+    "//services/console/internal/startpage:startpage",
+    "//services/console/internal/startpage:startpage_test",
     "//services/console:console_lib",
     "//services/console:console_test",
     "//services/coven/internal/config:config",

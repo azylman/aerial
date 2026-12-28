@@ -24,6 +24,7 @@ import (
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/console/internal/config"
+	"github.com/azylman/aerial/services/console/internal/startpage"
 )
 
 // errDomain is the oops domain for errors raised by this package.
@@ -574,6 +575,30 @@ func securityHeadersMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+func startpageConfigHandler(publicCfg startpage.PublicConfig) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			http.Error(w, `{"error":"Method Not Allowed"}`, http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+		writeJSON(w, r, http.StatusOK, publicCfg)
+	}
+}
+
+func startpageWidgetsHandler(engine *startpage.WidgetEngine) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			w.Header().Set("Content-Type", "application/json; charset=utf-8")
+			http.Error(w, `{"error":"Method Not Allowed"}`, http.StatusMethodNotAllowed)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+		writeJSON(w, r, http.StatusOK, engine.FetchAll(r.Context()))
+	}
+}
+
 // SetupConsoleMux configures the HTTP router and route handlers.
 func SetupConsoleMux(cfg ConsoleConfig, assetReg *AssetRegistry) http.Handler {
 	mux := http.NewServeMux()
@@ -609,6 +634,17 @@ func SetupConsoleMux(cfg ConsoleConfig, assetReg *AssetRegistry) http.Handler {
 	mux.HandleFunc("/console/api/docket/tasks/", docketTaskDetailHandler(cfg.DocketURL))
 	mux.HandleFunc("/api/docket/search", docketSearchHandler(cfg.DocketURL))
 	mux.HandleFunc("/console/api/docket/search", docketSearchHandler(cfg.DocketURL))
+	spCfg, spErr := startpage.LoadStartpageConfig(cfg.StartpageConfigPath)
+	if spErr != nil {
+		slog.Warn("[Console] failed to load startpage config, falling back to core defaults", "path", cfg.StartpageConfigPath, "error", spErr)
+		spCfg = startpage.CoreDefaults()
+	}
+	spPublic := startpage.BuildPublicConfig(spCfg)
+	spEngine := startpage.NewWidgetEngine(spCfg, os.Getenv)
+	mux.HandleFunc("/api/startpage", startpageConfigHandler(spPublic))
+	mux.HandleFunc("/console/api/startpage", startpageConfigHandler(spPublic))
+	mux.HandleFunc("/api/startpage/widgets", startpageWidgetsHandler(spEngine))
+	mux.HandleFunc("/console/api/startpage/widgets", startpageWidgetsHandler(spEngine))
 	coverageFlush := httpkit.HandleCoverageFlush("console")
 	mux.HandleFunc("/debug/coverage/flush", coverageFlush)
 	mux.HandleFunc("/console/debug/coverage/flush", coverageFlush)

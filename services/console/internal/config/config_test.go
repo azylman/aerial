@@ -102,6 +102,7 @@ func consoleConfigWant(eri, kube string, repos ...string) ConsoleConfig {
 	return ConsoleConfig{
 		Port: "8084", BrainURL: eri, MemoryURL: "http://coven.example", HaroURL: "http://haro.example",
 		VanadisURL: "http://vanadis.example", GHRepos: repos, KubeAPIServer: kube,
+		StartpageConfigPath: DefaultStartpageConfigPath,
 	}
 }
 
@@ -118,12 +119,13 @@ func TestLoadConfigFile(t *testing.T) {
 		{
 			name: "full configuration with token",
 			file: "c.yaml",
-			yaml: consoleYAMLServices + "eri_url: \"http://eri.example\"\ndocket_url: \" http://docket.example \"\ngithub_repos: [\"example/alpha\", \"example/beta\", \"example/alpha\"]\n",
+			yaml: consoleYAMLServices + "eri_url: \"http://eri.example\"\ndocket_url: \" http://docket.example \"\nstartpage_config_path: \" /custom/startpage.yaml \"\ngithub_repos: [\"example/alpha\", \"example/beta\", \"example/alpha\"]\n",
 			env:  map[string]string{"GITHUB_PAT": "pat-12345", "GIT_COMMIT": "abcdef012345"},
 			want: ConsoleConfig{
 				Port: "8084", BrainURL: "http://eri.example", MemoryURL: "http://coven.example",
 				HaroURL: "http://haro.example", VanadisURL: "http://vanadis.example", DocketURL: "http://docket.example",
 				GHRepos: []string{"example/alpha", "example/beta"}, GHToken: "pat-12345",
+				StartpageConfigPath: "/custom/startpage.yaml",
 			},
 		},
 		{
@@ -135,6 +137,7 @@ func TestLoadConfigFile(t *testing.T) {
 				Port: "8084", BrainURL: "http://eri.example", MemoryURL: "http://coven.example",
 				HaroURL: "http://haro.example", VanadisURL: "http://vanadis.example", GHRepos: []string{"example/alpha"},
 				GHToken: "token-from-env", ConfigPath: "/custom/path/config.yaml",
+				StartpageConfigPath: DefaultStartpageConfigPath,
 			},
 		},
 		{
@@ -215,6 +218,7 @@ func TestLoadConfig(t *testing.T) {
 			want: ConsoleConfig{
 				Port: "8084", BrainURL: "http://eri.example", MemoryURL: "http://coven.example",
 				HaroURL: "http://haro.example", VanadisURL: "http://vanadis.example", GHRepos: []string{"example/alpha"}, GHToken: "pat-env",
+				StartpageConfigPath: DefaultStartpageConfigPath,
 			},
 		},
 		{name: "empty path", wantErr: "config: path cannot be empty"},

@@ -20,6 +20,7 @@ go_library(
         "//pkg/prwire",
         "//pkg/tracing",
         "//services/console/internal/config",
+        "//services/console/internal/startpage",
         "@com_github_samber_oops//:go_default_library",
     ],
 )
