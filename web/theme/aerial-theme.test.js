@@ -136,6 +136,11 @@ test('aerial-tokens.css defines frosted glass and ambient backdrop tokens for da
   assert.ok(lightBlock, 'expected light semantic block in aerial-tokens.css');
 
   const requiredTokens = [
+    '--ae-accent-solid',
+    '--ae-accent-solid-hover',
+    '--ae-accent-fg',
+    '--ae-card-shadow',
+    '--ae-card-shadow-hover',
     '--ae-glass-card',
     '--ae-glass-hairline',
     '--ae-glass-inset',
@@ -153,6 +158,34 @@ test('aerial-tokens.css defines frosted glass and ambient backdrop tokens for da
       const m = new RegExp(`${token}:\\s*([^;]+);`).exec(block);
       assert.ok(m, `${token} is missing from ${themeName} semantic block`);
       assert.ok(m[1].trim().length > 0, `${token} in ${themeName} semantic block must be non-empty`);
+    }
+  }
+});
+
+test('aerial-tokens.css solid accent foreground meets WCAG AA 4.5:1 contrast', () => {
+  const luminance = (hex) => {
+    const [r, g, b] = [0, 2, 4]
+      .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrastRatio = (a, b) => {
+    const la = luminance(a);
+    const lb = luminance(b);
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+  };
+  const readHex = (name) => {
+    const m = new RegExp(`${name}:\\s*#([0-9a-f]{6});`, 'i').exec(TOKENS);
+    assert.ok(m, `${name} hex token is missing`);
+    return m[1];
+  };
+
+  for (const mode of ['dark', 'light']) {
+    const fg = readHex(`--ae-${mode}-accent-fg`);
+    for (const bgToken of [`--ae-${mode}-accent-solid`, `--ae-${mode}-accent-solid-hover`]) {
+      const bg = readHex(bgToken);
+      const ratio = contrastRatio(fg, bg);
+      assert.ok(ratio >= 4.5, `${mode} ${fg} on ${bgToken} (#${bg}) contrast ${ratio.toFixed(2)}:1 is below 4.5:1`);
     }
   }
 });
