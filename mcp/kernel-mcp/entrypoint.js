@@ -60,6 +60,7 @@ const DEFAULT_TYPE_CHAR_DELAY_MAX_MS = 125;
 const DEFAULT_TYPE_SUBMIT_DELAY_MIN_MS = 150;
 const DEFAULT_TYPE_SUBMIT_DELAY_MAX_MS = 350;
 const DEFAULT_TYPE_MAX_TOTAL_DELAY_MS = 10000;
+const DEFAULT_NAVIGATE_SETTLE_MS = 1500;
 const TIMED_OUT = Symbol("timed_out");
 const CDP_RETRY_MAX_ATTEMPTS = 4;
 const CDP_RETRY_BASE_DELAY_MS = 500;
@@ -1336,7 +1337,15 @@ async function performHumanizedType(tab, params, response, signal, options = {})
   };
 
   if (typeof tab.raceAgainstNewModalState === "function") {
-    await tab.raceAgainstNewModalState(runType);
+    try {
+      await tab.raceAgainstNewModalState(runType);
+    } finally {
+      // Upstream browser_handle_dialog clears modal state before accepting or
+      // dismissing the dialog, so an abandoned runType whose keyboard.type was
+      // blocked by alert()/confirm() could see no pending modal on resume.
+      // Latch immediately when the race returns.
+      stoppedByModal = true;
+    }
   } else {
     await runType();
   }
@@ -1374,6 +1383,7 @@ function hardenTools(tools, options = {}) {
     }
     const isBrowserType = name === "browser_type";
     const isBrowserClick = name === "browser_click";
+    const isBrowserNavigate = name === "browser_navigate";
     if (isBrowserType) {
       tool.schema = extendBrowserTypeSchema(tool.schema, z);
     }
@@ -1469,6 +1479,11 @@ function hardenTools(tools, options = {}) {
           signal
         );
       }
+      if (isBrowserNavigate) {
+        const tabAfter =
+          typeof context.currentTab === "function" ? context.currentTab() : null;
+        await waitAfterNavigate(tabAfter, signal, options);
+      }
       await collectPageSensitiveValues(context, domScanTimeoutMs);
       return result;
     };
@@ -1529,6 +1544,47 @@ function isTransientCdpError(err) {
 
 function defaultSleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function sleepWithAbort(ms, options = {}, signal = null) {
+  if (signal && signal.aborted) {
+    return Promise.resolve();
+  }
+  if (typeof options.sleep === "function") {
+    return Promise.resolve().then(() => options.sleep(ms));
+  }
+  if (!signal || typeof signal.addEventListener !== "function") {
+    return defaultSleep(ms);
+  }
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+// patchright-core's browser_navigate already runs page.goto(..., { waitUntil: "domcontentloaded" })
+// followed by waitForLoadState("load", { timeout: 5000 }). Add a short settle delay afterward so
+// client-side JS bundles finish rendering before the snapshot and DOM secret scan run.
+async function waitAfterNavigate(tab, signal, options = {}) {
+  if (!tab || hasPendingModalState(tab) || (signal && signal.aborted)) {
+    return;
+  }
+  const settleMs =
+    typeof options.navigateSettleMs === "number" &&
+    Number.isFinite(options.navigateSettleMs)
+      ? Math.max(0, options.navigateSettleMs)
+      : DEFAULT_NAVIGATE_SETTLE_MS;
+  if (settleMs <= 0) {
+    return;
+  }
+  await sleepWithAbort(settleMs, options, signal);
 }
 
 function installCdpRetry(browserTypeProto, options = {}) {
