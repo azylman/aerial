@@ -37,6 +37,12 @@ PR_DESCRIPTION.md
 /services/setup-wizard/ui/node_modules/
 /services/setup-wizard/ui/dist/
 /services/setup-wizard/ui/coverage/
+/services/preview/ui/node_modules/
+/services/preview/ui/dist/
+/services/preview/ui/coverage/
+/services/docs-service/ui/node_modules/
+/services/docs-service/ui/dist/
+/services/docs-service/ui/coverage/
 /services/setup-wizard/ui/e2e/artifacts/
 
 # React marketing and docs site build output and local toolchain
