@@ -3,7 +3,6 @@ package tools
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"strings"
 
@@ -143,15 +142,7 @@ func (h *ToolHandler) SetWatchState(ctx context.Context, args SetWatchStateArgs)
 	if id == "" {
 		return SetWatchStateOutput{}, oops.In(errDomain).Errorf("'schedule_id' is required")
 	}
-	var rawState json.RawMessage
-	if args.WatchState != nil {
-		b, err := json.Marshal(args.WatchState)
-		if err != nil {
-			return SetWatchStateOutput{}, oops.In(errDomain).Wrapf(err, "failed to marshal watch_state")
-		}
-		rawState = b
-	}
-	if err := store.UpdateCronWatchState(ctx, h.DB, id, rawState); err == nil {
+	if err := store.UpdateCronWatchState(ctx, h.DB, id, args.WatchState); err == nil {
 		return SetWatchStateOutput{
 			Status:       model.StatusSuccess,
 			ScheduleID:   id,
@@ -163,7 +154,7 @@ func (h *ToolHandler) SetWatchState(ctx context.Context, args SetWatchStateArgs)
 		return SetWatchStateOutput{}, oops.In(errDomain).Wrapf(err, "failed to update cron watch_state")
 	}
 
-	if err := store.UpdateEventWatchState(ctx, h.DB, id, rawState); err == nil {
+	if err := store.UpdateEventWatchState(ctx, h.DB, id, args.WatchState); err == nil {
 		return SetWatchStateOutput{
 			Status:       model.StatusSuccess,
 			ScheduleID:   id,

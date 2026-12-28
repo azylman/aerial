@@ -217,4 +217,37 @@ func TestServer_PreferenceAndWatchStateMCPTools(t *testing.T) {
 	})
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Body.String(), "cron-mcp-ws")
+
+	// Seed an event watch with watch_state and a cron schedule with a >2^53 integer.
+	_, err = db.ExecContext(t.Context(), `UPDATE cron_schedules SET watch_state = '{"cursor":99,"big_id":9007199254740993}'::jsonb WHERE id = 'cron-mcp-ws'`)
+	require.NoError(t, err)
+	require.NoError(t, store.InsertEventTrigger(t.Context(), db, model.EventTrigger{
+		ID:         "watch-mcp-ws",
+		Agent:      "aerial",
+		ChannelID:  "123456789012345678",
+		Source:     "github",
+		Target:     "azylman/aerial",
+		EventType:  "pr_merged",
+		Prompt:     "Notify",
+		Effort:     "low",
+		Persistent: true,
+		WatchState: map[string]any{"last_pr": 42},
+	}))
+
+	// list_schedules and get_schedule must pass MCP output schema validation with object watch_state.
+	rec = callPreferenceMCPTool(t, routes, "list_schedules", map[string]any{})
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.NotContains(t, rec.Body.String(), `"isError":true`)
+	assert.Contains(t, rec.Body.String(), `"big_id":9007199254740993`)
+	assert.Contains(t, rec.Body.String(), `"last_pr":42`)
+
+	rec = callPreferenceMCPTool(t, routes, "get_schedule", map[string]any{"schedule_id": "cron-mcp-ws"})
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.NotContains(t, rec.Body.String(), `"isError":true`)
+	assert.Contains(t, rec.Body.String(), `"big_id":9007199254740993`)
+
+	rec = callPreferenceMCPTool(t, routes, "get_schedule", map[string]any{"schedule_id": "watch-mcp-ws"})
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.NotContains(t, rec.Body.String(), `"isError":true`)
+	assert.Contains(t, rec.Body.String(), `"last_pr":42`)
 }

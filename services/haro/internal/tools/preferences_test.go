@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -97,7 +98,7 @@ func TestToolHandler_SetWatchStateAndUpdate(t *testing.T) {
 
 	gotCron, err := store.GetCronSchedule(ctx, db, cron.ID)
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"step":2}`, string(gotCron.WatchState))
+	assert.Equal(t, map[string]any{"step": json.Number("2")}, gotCron.WatchState)
 
 	trig := model.EventTrigger{
 		ID:         "watch-tool-ws",
@@ -127,7 +128,7 @@ func TestToolHandler_SetWatchStateAndUpdate(t *testing.T) {
 
 	gotTrig, err := store.GetEventTrigger(ctx, db, trig.ID)
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"last_sha":"def"}`, string(gotTrig.WatchState))
+	assert.Equal(t, map[string]any{"last_sha": "def"}, gotTrig.WatchState)
 
 	_, err = h.SetWatchState(ctx, SetWatchStateArgs{ScheduleID: ""})
 	require.Error(t, err)

@@ -82,31 +82,65 @@ func TestFormatProactivePreferencesBlock(t *testing.T) {
 	}
 }
 
+func TestDecodeWatchState(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		raw     []byte
+		want    map[string]any
+		wantErr string
+	}{
+		{name: "nil", raw: nil, want: nil},
+		{name: "empty", raw: []byte("   "), want: nil},
+		{name: "json null", raw: []byte("null"), want: nil},
+		{name: "empty object", raw: []byte("{}"), want: map[string]any{}},
+		{
+			name: "preserves large integer precision",
+			raw:  []byte(`{"id":9007199254740993,"ok":true}`),
+			want: map[string]any{"id": json.Number("9007199254740993"), "ok": true},
+		},
+		{name: "invalid json", raw: []byte(`{bad`), wantErr: "watch_state must be valid JSON"},
+		{name: "rejects array", raw: []byte(`[1,2]`), wantErr: "watch_state must be a JSON object"},
+		{name: "rejects scalar", raw: []byte(`"text"`), wantErr: "watch_state must be a JSON object"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := DecodeWatchState(tc.raw)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
 func TestFormatWatchStateBlock(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name string
-		raw  json.RawMessage
-		want string
+		name  string
+		state map[string]any
+		want  string
 	}{
-		{name: "nil", raw: nil, want: ""},
-		{name: "empty", raw: json.RawMessage("   "), want: ""},
-		{name: "json null", raw: json.RawMessage("null"), want: ""},
+		{name: "nil", state: nil, want: ""},
+		{name: "empty map", state: map[string]any{}, want: ""},
 		{
-			name: "pretty json compacted",
-			raw:  json.RawMessage("{\n  \"last_id\": 42,\n  \"ok\": true\n}"),
-			want: "<WATCH_STATE>\n{\"last_id\":42,\"ok\":true}\n</WATCH_STATE>",
+			name:  "object marshaled deterministically",
+			state: map[string]any{"last_id": json.Number("9007199254740993"), "ok": true},
+			want:  "<WATCH_STATE>\n{\"last_id\":9007199254740993,\"ok\":true}\n</WATCH_STATE>",
 		},
 		{
-			name: "non-json fallback",
-			raw:  json.RawMessage("raw-text"),
-			want: "<WATCH_STATE>\nraw-text\n</WATCH_STATE>",
+			name:  "unmarshalable value returns empty",
+			state: map[string]any{"bad": make(chan int)},
+			want:  "",
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tc.want, FormatWatchStateBlock(tc.raw))
+			assert.Equal(t, tc.want, FormatWatchStateBlock(tc.state))
 		})
 	}
 }
@@ -114,7 +148,7 @@ func TestFormatWatchStateBlock(t *testing.T) {
 func TestFormatProactiveContext(t *testing.T) {
 	t.Parallel()
 	prefs := []ProactivePreference{{Scope: "global", RuleText: "Keep it brief"}}
-	state := json.RawMessage(`{"cursor":7}`)
+	state := map[string]any{"cursor": 7}
 
 	assert.Empty(t, FormatProactiveContext(nil, nil))
 	assert.Equal(t, "<PROACTIVE_PREFERENCES>\n- [global] Keep it brief\n</PROACTIVE_PREFERENCES>", FormatProactiveContext(prefs, nil))
@@ -130,7 +164,7 @@ func TestBuildHeartbeatContext_WithPrefsAndWatchState(t *testing.T) {
 		TargetID:    "123456789012345678",
 		TitlePrefix: "Cluster Check",
 		Prompt:      "Inspect pod restarts.",
-		WatchState:  json.RawMessage(`{"last_restarts":2}`),
+		WatchState:  map[string]any{"last_restarts": 2},
 	}
 	prefs := []ProactivePreference{
 		{Scope: "global", RuleText: "Do not wake before 8am"},

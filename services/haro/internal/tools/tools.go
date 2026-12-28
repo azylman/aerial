@@ -9,7 +9,6 @@ package tools
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -575,11 +574,7 @@ func (h *ToolHandler) UpdateCronSchedule(ctx context.Context, args UpdateCronSch
 		return UpdateCronScheduleOutput{}, wrapUpdateCronError(err)
 	}
 	if args.WatchState != nil {
-		rawState, mErr := json.Marshal(args.WatchState)
-		if mErr != nil {
-			return UpdateCronScheduleOutput{}, oops.In(errDomain).Wrapf(mErr, "failed to marshal watch_state")
-		}
-		if err := store.UpdateCronWatchState(ctx, h.DB, id, rawState); err != nil {
+		if err := store.UpdateCronWatchState(ctx, h.DB, id, args.WatchState); err != nil {
 			return UpdateCronScheduleOutput{}, oops.In(errDomain).Wrapf(err, "failed to update recurring schedule watch_state")
 		}
 	}
