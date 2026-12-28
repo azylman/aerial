@@ -28,7 +28,7 @@ function ThemePane({ theme, label, subtitle, panePadding, children }: ThemePaneP
     <section
       ref={setContainer}
       data-theme={theme}
-      className={`${theme} flex min-w-0 flex-col bg-canvas text-ink antialiased`}
+      className={`${theme} flex min-w-0 flex-col bg-canvas bg-[image:var(--ae-ambient-backdrop)] text-ink antialiased`}
     >
       <div className="flex items-center justify-between border-b border-border bg-surface px-4 py-2 text-xs font-medium text-ink-muted">
         <span>{label}</span>
@@ -52,8 +52,8 @@ const preview: Preview = {
         title: 'Theme',
         icon: 'mirror',
         items: [
-          { value: 'dark', title: 'Dark (Catppuccin Mocha)' },
-          { value: 'light', title: 'Light (Polar Slate & Cobalt)' },
+          { value: 'dark', title: 'Dark (Fairyfloss)' },
+          { value: 'light', title: 'Light (Pastel Bento)' },
           { value: 'both', title: 'Side-by-Side (Dark & Light)' },
         ],
         dynamicTitle: true,
@@ -109,7 +109,7 @@ const preview: Preview = {
         return (
           <div
             data-theme={rootTheme}
-            className={`${rootTheme} bg-canvas text-ink antialiased`}
+            className={`${rootTheme} bg-canvas bg-[image:var(--ae-ambient-backdrop)] text-ink antialiased`}
           >
             <Story />
           </div>
@@ -123,7 +123,7 @@ const preview: Preview = {
             <ThemePane
               theme="dark"
               label="Dark"
-              subtitle="Catppuccin Mocha"
+              subtitle="Fairyfloss"
               panePadding={panePadding}
             >
               <Story />
@@ -131,7 +131,7 @@ const preview: Preview = {
             <ThemePane
               theme="light"
               label="Light"
-              subtitle="Polar Slate & Cobalt"
+              subtitle="Pastel Bento"
               panePadding={panePadding}
             >
               <Story />
