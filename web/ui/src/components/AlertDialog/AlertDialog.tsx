@@ -1,6 +1,7 @@
 import type { ComponentPropsWithRef } from 'react';
 import { AlertDialog as BaseAlertDialog } from '@base-ui/react/alert-dialog';
 import { cn } from '../../lib/cn';
+import { usePortalContainer } from '../../lib/PortalContainer';
 
 export type AlertDialogRootProps = BaseAlertDialog.Root.Props;
 export type AlertDialogTriggerProps = BaseAlertDialog.Trigger.Props;
@@ -66,8 +67,14 @@ function AlertDialogTrigger(props: AlertDialogTriggerProps) {
   return <BaseAlertDialog.Trigger {...props} />;
 }
 
-function AlertDialogPortal(props: AlertDialogPortalProps) {
-  return <BaseAlertDialog.Portal {...props} />;
+function AlertDialogPortal({ container, ...props }: AlertDialogPortalProps) {
+  const resolvedContainer = usePortalContainer(container);
+  return (
+    <BaseAlertDialog.Portal
+      {...props}
+      {...(resolvedContainer !== undefined ? { container: resolvedContainer } : {})}
+    />
+  );
 }
 
 function AlertDialogBackdrop({ className, ...props }: AlertDialogBackdropProps) {

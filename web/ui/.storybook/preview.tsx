@@ -1,5 +1,7 @@
+import { useState, type ReactNode } from 'react';
 import type { Preview } from '@storybook/react-vite';
 import { themes } from 'storybook/theming';
+import { PortalContainerProvider } from '../src';
 import './preview.css';
 
 type ThemeMode = 'dark' | 'light' | 'both';
@@ -9,6 +11,36 @@ function resolveTheme(raw: unknown): ThemeMode {
     return raw;
   }
   return 'dark';
+}
+
+interface ThemePaneProps {
+  theme: 'dark' | 'light';
+  label: string;
+  subtitle: string;
+  panePadding: string;
+  children: ReactNode;
+}
+
+function ThemePane({ theme, label, subtitle, panePadding, children }: ThemePaneProps) {
+  const [container, setContainer] = useState<HTMLElement | null>(null);
+
+  return (
+    <section
+      ref={setContainer}
+      data-theme={theme}
+      className={`${theme} flex min-w-0 flex-col bg-canvas text-ink antialiased`}
+    >
+      <div className="flex items-center justify-between border-b border-border bg-surface px-4 py-2 text-xs font-medium text-ink-muted">
+        <span>{label}</span>
+        <span>{subtitle}</span>
+      </div>
+      <div className={`flex-1 ${panePadding}`}>
+        <PortalContainerProvider container={container ?? undefined}>
+          {children}
+        </PortalContainerProvider>
+      </div>
+    </section>
+  );
 }
 
 const preview: Preview = {
@@ -79,30 +111,22 @@ const preview: Preview = {
         const panePadding = isFullscreen ? '' : 'p-6 sm:p-8';
         return (
           <div className="grid min-h-screen grid-cols-1 divide-y divide-border xl:grid-cols-2 xl:divide-x xl:divide-y-0">
-            <section
-              data-theme="dark"
-              className="dark flex min-w-0 flex-col bg-canvas text-ink antialiased"
+            <ThemePane
+              theme="dark"
+              label="Dark"
+              subtitle="Catppuccin Mocha"
+              panePadding={panePadding}
             >
-              <div className="flex items-center justify-between border-b border-border bg-surface px-4 py-2 text-xs font-medium text-ink-muted">
-                <span>Dark</span>
-                <span>Catppuccin Mocha</span>
-              </div>
-              <div className={`flex-1 ${panePadding}`}>
-                <Story />
-              </div>
-            </section>
-            <section
-              data-theme="light"
-              className="light flex min-w-0 flex-col bg-canvas text-ink antialiased"
+              <Story />
+            </ThemePane>
+            <ThemePane
+              theme="light"
+              label="Light"
+              subtitle="Polar Slate & Cobalt"
+              panePadding={panePadding}
             >
-              <div className="flex items-center justify-between border-b border-border bg-surface px-4 py-2 text-xs font-medium text-ink-muted">
-                <span>Light</span>
-                <span>Polar Slate &amp; Cobalt</span>
-              </div>
-              <div className={`flex-1 ${panePadding}`}>
-                <Story />
-              </div>
-            </section>
+              <Story />
+            </ThemePane>
           </div>
         );
       }

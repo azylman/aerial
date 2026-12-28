@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Field, Textarea } from './Field';
 
@@ -8,8 +9,10 @@ const meta: Meta = {
 export default meta;
 type Story = StoryObj;
 
-export const Default: Story = {
-  render: () => (
+function FieldDemo() {
+  const notesId = useId();
+
+  return (
     <div className="flex max-w-md flex-col gap-5">
       <Field.Root>
         <Field.Label>Service endpoint</Field.Label>
@@ -24,11 +27,15 @@ export const Default: Story = {
       </Field.Root>
 
       <div className="flex flex-col gap-1.5">
-        <label htmlFor="notes-area" className="text-sm font-medium text-ink">
+        <label htmlFor={notesId} className="text-sm font-medium text-ink">
           Release notes
         </label>
-        <Textarea id="notes-area" placeholder="Summarize changes in this rollout..." />
+        <Textarea id={notesId} placeholder="Summarize changes in this rollout..." />
       </div>
     </div>
-  ),
+  );
+}
+
+export const Default: Story = {
+  render: () => <FieldDemo />,
 };
