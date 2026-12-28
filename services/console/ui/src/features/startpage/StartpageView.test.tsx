@@ -377,7 +377,7 @@ describe('ServiceCard states', () => {
   });
   afterEach(cleanup);
 
-  it('renders loading spinner, offline badge, degraded health, empty rows, and minimal card', () => {
+  it('renders loading spinner, condensed red/green health dots with tooltips, empty rows, and minimal card', () => {
     const card: StartpageCard = {
       id: 'c1',
       name: 'Service One',
@@ -389,9 +389,13 @@ describe('ServiceCard states', () => {
     const { rerender } = render(<ServiceCard card={card} />);
     expect(screen.getByText('Checking Service One health')).toBeTruthy();
     expect(screen.getByText('Loading widget data')).toBeTruthy();
+    expect(within(screen.getByRole('link', { name: 'Service One' })).queryByRole('status')).toBeNull();
 
     act(() => useConsoleStore.getState().failStartpageWidgets('down'));
-    expect(screen.getByText('Unavailable')).toBeTruthy();
+    const unavailableDot = screen.getByRole('status', { name: 'Service One: unavailable' });
+    expect(unavailableDot.getAttribute('title')).toBe('Service One: unavailable');
+    expect(unavailableDot.className).toContain('bg-danger');
+    expect(unavailableDot.textContent).toBe('');
     expect(screen.getByText('No widget data')).toBeTruthy();
 
     act(() =>
@@ -401,7 +405,10 @@ describe('ServiceCard states', () => {
         widgets: { c1: { type: 'json_api', status: 'ok' } },
       }),
     );
-    expect(screen.getByText('degraded')).toBeTruthy();
+    const degradedDot = screen.getByRole('status', { name: 'Service One: degraded (88ms)' });
+    expect(degradedDot.getAttribute('title')).toBe('Service One: degraded (88ms)');
+    expect(degradedDot.className).toContain('bg-danger');
+    expect(degradedDot.className).not.toContain('bg-warn');
     expect(screen.getByText('No metrics reported')).toBeTruthy();
 
     act(() =>
@@ -411,13 +418,121 @@ describe('ServiceCard states', () => {
         widgets: { c1: { type: 'json_api', status: 'error' } },
       }),
     );
-    expect(screen.getByText('21ms')).toBeTruthy();
+    const healthyDot = screen.getByRole('status', { name: 'Service One: up (21ms)' });
+    expect(healthyDot.getAttribute('title')).toBe('Service One: up (21ms)');
+    expect(healthyDot.className).toContain('bg-ok');
+    expect(healthyDot.textContent).toBe('');
     expect(screen.getByRole('alert').textContent).toBe('Widget unavailable');
+
+    act(() =>
+      useConsoleStore.getState().setStartpageWidgets({
+        fetched_at: '',
+        health: { c1: { status: 'healthy', status_code: 200, latency_ms: 9 } },
+        widgets: { c1: { type: 'json_api', status: 'ok', rows: [{ label: 'QPS', value: '12' }] } },
+      }),
+    );
+    const okCodeDot = screen.getByRole('status', { name: 'Service One: healthy 200 (9ms)' });
+    expect(okCodeDot.className).toContain('bg-ok');
 
     rerender(<ServiceCard card={{ id: 'c2', name: 'Plain', href: 'https://plain.test', has_health: false }} />);
     const link = screen.getByRole('link', { name: 'Plain' });
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('supports featured 3-column metric grid and semantic accentBar icon tone', () => {
+    const card: StartpageCard = {
+      id: 'feat-1',
+      name: 'Featured Card',
+      href: '/feat/',
+      has_health: false,
+      widget_type: 'json_api',
+    };
+    useConsoleStore.getState().setStartpageWidgets({
+      fetched_at: 't1',
+      health: {},
+      widgets: {
+        'feat-1': {
+          type: 'json_api',
+          status: 'ok',
+          rows: [
+            { label: 'CPU', value: '10%' },
+            { label: 'Mem', value: '42%' },
+            { label: 'Disk', value: '61%' },
+          ],
+        },
+      },
+    });
+
+    const { container, rerender } = render(<ServiceCard card={card} accentBar="ok" />);
+    const dlDefault = container.querySelector('dl');
+    expect(dlDefault?.className).toContain('grid-cols-2');
+    expect(dlDefault?.className).not.toContain('sm:grid-cols-3');
+    expect(container.querySelector('[data-card-id="feat-1"] a span')?.className).toContain('text-ok');
+
+    rerender(<ServiceCard card={card} featured={true} accentBar="info" />);
+    const dlFeatured = container.querySelector('dl');
+    expect(dlFeatured?.className).toContain('grid-cols-2');
+    expect(dlFeatured?.className).toContain('sm:grid-cols-3');
+    expect(container.querySelector('[data-card-id="feat-1"] a span')?.className).toContain('text-info');
+  });
+
+  it('renders compact tile layout with health dot, optional description, and isolates widget updates', () => {
+    const card: StartpageCard = {
+      id: 'tile-1',
+      name: 'Quick App',
+      href: 'https://quick.test',
+      description: 'Fast single-line launcher description',
+      has_health: true,
+      widget_type: 'json_api',
+    };
+    useConsoleStore.getState().setStartpageWidgets({
+      fetched_at: 't1',
+      health: { 'tile-1': { status: 'ok', latency_ms: 15 } },
+      widgets: { 'tile-1': { type: 'json_api', status: 'ok', rows: [{ label: 'Hidden', value: '99' }] } },
+    });
+
+    const commits = { count: 0 };
+    const { container, rerender } = render(
+      <Profiler id="tile" onRender={() => { commits.count += 1; }}>
+        <ServiceCard card={card} layout="tile" accentBar="warn" />
+      </Profiler>,
+    );
+    commits.count = 0;
+
+    const root = container.querySelector('[data-card-id="tile-1"]');
+    expect(root?.getAttribute('data-layout')).toBe('tile');
+    expect(root?.getAttribute('data-variant')).toBe('surface');
+    expect(screen.queryByText('Hidden')).toBeNull();
+    expect(screen.getByText('Fast single-line launcher description').className).toContain('truncate');
+    const link = screen.getByRole('link', { name: /Quick App/ });
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(within(link).queryByRole('status')).toBeNull();
+    expect(link.querySelector('span')?.className).toContain('text-warn');
+    const dot = screen.getByRole('status', { name: 'Quick App: ok (15ms)' });
+    expect(dot.className).toContain('bg-ok');
+
+    // Widget telemetry updates must not re-render tile cards.
+    act(() => {
+      useConsoleStore.getState().setStartpageWidgets({
+        fetched_at: 't2',
+        health: { 'tile-1': { status: 'ok', latency_ms: 15 } },
+        widgets: { 'tile-1': { type: 'json_api', status: 'ok', rows: [{ label: 'Hidden', value: '100' }] } },
+      });
+    });
+    expect(commits.count).toBe(0);
+
+    // Tile without description or health omits both cleanly.
+    rerender(
+      <ServiceCard
+        card={{ id: 'tile-2', name: 'Bare Tile', href: '/bare/', has_health: false }}
+        layout="tile"
+      />,
+    );
+    expect(screen.getByRole('link', { name: 'Bare Tile' }).getAttribute('target')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
   });
 });
 
@@ -490,8 +605,12 @@ describe('StartpageView', () => {
     expect(screen.getByLabelText('Current weather').textContent).toContain('62°F');
     expect(screen.getByLabelText('Current weather').textContent).toContain('Partly cloudy');
     expect(screen.getByLabelText('Current weather').textContent).toContain('Wind 9 mph');
-    expect(screen.getByText('14ms')).toBeTruthy();
-    expect(screen.getByText('unreachable')).toBeTruthy();
+    const consoleDot = screen.getByRole('status', { name: 'Aerial Console: up 200 (14ms)' });
+    expect(consoleDot.className).toContain('bg-ok');
+    expect(consoleDot.getAttribute('title')).toBe('Aerial Console: up 200 (14ms)');
+    const haDot = screen.getByRole('status', { name: 'Home Assistant: down — unreachable (210ms)' });
+    expect(haDot.className).toContain('bg-danger');
+    expect(haDot.getAttribute('title')).toBe('Home Assistant: down — unreachable (210ms)');
     expect(screen.getByText('24%')).toBeTruthy();
     expect(screen.getByText('78%')).toBeTruthy();
     expect(screen.getByText('95%')).toBeTruthy();
