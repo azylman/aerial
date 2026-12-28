@@ -1085,6 +1085,50 @@ func mergeLimaYAML(rendered, existing []byte) ([]byte, error) {
 	return out, nil
 }
 
+func hasAdditionalDisk(raw []byte, targetName string) bool {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return false
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(raw, &doc); err != nil || len(doc.Content) == 0 {
+		return false
+	}
+	disks := yamlMappingValue(doc.Content[0], "additionalDisks")
+	if disks == nil || disks.Kind != yaml.SequenceNode {
+		return false
+	}
+	for _, entry := range disks.Content {
+		if additionalDiskName(entry) == targetName {
+			return true
+		}
+	}
+	return false
+}
+
+// verifyPersistentDataDiskActive is a fail-closed pre-delete guard (distinct from the removed
+// legacy migration path). It refuses to replace the VM root disk unless /var/lib/rancher/k3s/server
+// is actively bind-mounted from aerial-data with a .migrated-v1 or .initialized-v1 marker,
+// preventing data loss if an empty or partially copied aerial-data disk exists from an aborted
+// setup or earlier failed migration.
+func (d *LimaDriver) verifyPersistentDataDiskActive(ctx context.Context) error {
+	script := fmt.Sprintf(
+		"if mountpoint -q /var/lib/rancher/k3s/server && (test -f %s/.migrated-v1 || test -f %s/.initialized-v1); then echo mounted; else echo unmounted; fi",
+		DefaultDataDiskMountPoint,
+		DefaultDataDiskMountPoint,
+	)
+	stdout, _, err := d.runLima(ctx, "shell", d.instanceName, "--", "sudo", "sh", "-c", script)
+	if err != nil {
+		return oops.In(errDomain).Wrapf(err, "verify persistent data disk mount state")
+	}
+	if strings.TrimSpace(string(stdout)) != "mounted" {
+		return oops.In(errDomain).
+			With("disk_name", DefaultDataDiskName).
+			With("instance_name", d.instanceName).
+			Errorf("persistent data disk %q is not actively mounted with initialized or migrated state on VM %q; refusing to delete VM", DefaultDataDiskName, d.instanceName)
+	}
+	return nil
+}
+
 // RefreshRuntime performs a non-destructive OS/VM root-disk upgrade while preserving Aerial and
 // k3s state on the standalone Lima data disk. User customizations in lima.yaml (such as
 // networks, mounts, extra portForwards, extra additionalDisks, env, and provision entries) are
@@ -1120,6 +1164,27 @@ func (d *LimaDriver) RefreshRuntime(ctx context.Context, cfg VMConfig) error {
 			Errorf("persistent data disk %q does not exist; refusing to delete VM %q without it", DefaultDataDiskName, d.instanceName)
 	}
 
+	instanceYAML := filepath.Join(d.limaHome, d.instanceName, "lima.yaml")
+	renderedYAML, err := RenderLimaYAML(cfg)
+	if err != nil {
+		return err
+	}
+	existingYAML, err := readExistingLimaYAML(instanceYAML)
+	if err != nil {
+		return err
+	}
+	yamlBytes, err := mergeLimaYAML(renderedYAML, existingYAML)
+	if err != nil {
+		return err
+	}
+	if !hasAdditionalDisk(existingYAML, DefaultDataDiskName) {
+		return oops.In(errDomain).
+			With("disk_name", DefaultDataDiskName).
+			With("instance_name", d.instanceName).
+			With("yaml_path", instanceYAML).
+			Errorf("instance lima.yaml does not attach persistent data disk %q; refusing to delete VM %q", DefaultDataDiskName, d.instanceName)
+	}
+
 	var lastDetail string
 	onLimaLine := func(line string) {
 		d.emitLog(line)
@@ -1131,26 +1196,20 @@ func (d *LimaDriver) RefreshRuntime(ctx context.Context, cfg VMConfig) error {
 		d.emitProgress("booting", "Refreshing Aerial runtime...", detail)
 	}
 
-	instanceYAML := filepath.Join(d.limaHome, d.instanceName, "lima.yaml")
-	if status.State == VMStateRunning {
-		if err := d.quiesceGuest(ctx); err != nil {
+	if status.State != VMStateRunning {
+		d.emitProgress("booting", "Refreshing Aerial runtime...", "Starting VM to verify persistent data disk...")
+		if _, _, err := d.runLimaStreaming(ctx, onLimaLine, "start", "--tty=false", d.instanceName); err != nil {
 			return err
 		}
-		if err := d.Stop(ctx); err != nil {
-			return err
-		}
+	}
+	if err := d.verifyPersistentDataDiskActive(ctx); err != nil {
+		return err
 	}
 
-	renderedYAML, err := RenderLimaYAML(cfg)
-	if err != nil {
+	if err := d.quiesceGuest(ctx); err != nil {
 		return err
 	}
-	existingYAML, err := readExistingLimaYAML(instanceYAML)
-	if err != nil {
-		return err
-	}
-	yamlBytes, err := mergeLimaYAML(renderedYAML, existingYAML)
-	if err != nil {
+	if err := d.Stop(ctx); err != nil {
 		return err
 	}
 
