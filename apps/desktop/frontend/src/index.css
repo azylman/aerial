@@ -4,7 +4,7 @@
 
 :root {
   color-scheme: light dark;
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif;
+  font-family: var(--font-sans);
   font-optical-sizing: auto;
   --ae-segmented-track: rgb(0 0 0 / 0.28);
   --ae-segmented-active-bg: rgb(var(--ae-ink-muted-rgb) / 0.3);

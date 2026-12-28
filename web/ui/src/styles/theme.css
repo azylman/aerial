@@ -25,26 +25,26 @@
 }
 
 @font-face {
-  font-family: "JetBrains Mono";
+  font-family: "Geist Mono";
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url("../assets/fonts/jetbrains-mono-latin-400.woff2") format("woff2");
+  src: url("../assets/fonts/geist-mono-latin-400.woff2") format("woff2");
 }
 
 @font-face {
-  font-family: "JetBrains Mono";
+  font-family: "Geist Mono";
   font-style: normal;
   font-weight: 600;
   font-display: swap;
-  src: url("../assets/fonts/jetbrains-mono-latin-600.woff2") format("woff2");
+  src: url("../assets/fonts/geist-mono-latin-600.woff2") format("woff2");
 }
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, .dark, .dark *));
 
 @theme inline {
   --font-sans: "Geist", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --color-canvas: var(--ae-canvas);
   --color-surface: var(--ae-surface);
   --color-surface-elevated: var(--ae-surface-elevated);
