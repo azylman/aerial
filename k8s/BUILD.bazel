@@ -14,9 +14,6 @@ oci_extract_file(
 )
 
 # Validates k8s manifests, Flux substitutions, and kustomize rendering.
-# Declares all configMapGenerator sources referenced by k8s/kustomization.yaml:
-# - //services/homepage:configmap_sources (entrypoint.sh, prepare-config.js, lib/merge.js, config/*)
-# - //web/theme:theme (aerial-tokens.css, aerial-theme.js)
 go_test(
     name = "manifests_test",
     srcs = [
@@ -37,9 +34,6 @@ go_test(
         "addons/**/*.yaml",
         "components/**/*.yaml",
     ]) + [
-        # keep
-        "//services/homepage:configmap_sources",
-        "//web/theme",
         ":kubectl_bin",
     ],
     env = {"KUBECTL_BIN": "$(rootpath :kubectl_bin)"},  # keep
