@@ -27,6 +27,7 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@storybook/addon-docs": "11.1.0",
     "@storybook/react-vite": "11.1.0",
     "@tailwindcss/vite": "4.3.5",
     "@testing-library/dom": "10.4.2",
