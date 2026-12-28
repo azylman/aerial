@@ -1,5 +1,6 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ClusterResponse } from '../api/types';
 import { useConsoleStore } from '../store/store';
 import { formatCompactBadge, TabBar, tabButtonId } from './TabBar';
 
@@ -54,5 +55,43 @@ describe('TabBar', () => {
     act(() => mobileMem?.click());
     expect(useConsoleStore.getState().ui.activeTab).toBe('memory');
     expect(scrollTo).toHaveBeenCalledWith({ top: 0, left: 0, behavior: 'instant' });
+  });
+
+  it('renders vertical desktop navigation with orientation="vertical" and collapsed icon tooltips', () => {
+    useConsoleStore.getState().setFactsCount(42);
+    const cluster: ClusterResponse = {
+      system_time: '2026-11-08T12:00:00Z',
+      cluster_status: 'healthy',
+      active_tasks_count: 0,
+      active_tasks: [],
+      services: [],
+      deployments: [],
+      ongoing_deploy: '',
+      is_deploying: false,
+    };
+    useConsoleStore.getState().setCluster(cluster);
+
+    const { rerender } = render(<TabBar />);
+    const nav = document.getElementById('command-rail-nav');
+    expect(nav?.getAttribute('aria-orientation')).toBe('vertical');
+
+    const overviewExpanded = document.getElementById(tabButtonId('telemetry'));
+    const memoryExpanded = document.getElementById(tabButtonId('memory'));
+    expect(overviewExpanded?.getAttribute('title')).toBeNull();
+    expect(memoryExpanded?.querySelector('.tab-badge')?.classList.contains('sr-only')).toBe(false);
+    expect(memoryExpanded?.querySelector('.tab-badge-dot')).toBeNull();
+
+    rerender(<TabBar collapsed />);
+    const overviewCollapsed = document.getElementById(tabButtonId('telemetry'));
+    const memoryCollapsed = document.getElementById(tabButtonId('memory'));
+    const tasksCollapsed = document.getElementById(tabButtonId('tasks'));
+    expect(overviewCollapsed?.getAttribute('title')).toBe('Overview');
+    expect(memoryCollapsed?.getAttribute('title')).toBe('Memory (42)');
+    expect(tasksCollapsed?.getAttribute('title')).toBe('Tasks (0)');
+    expect(memoryCollapsed?.querySelector('span:nth-child(2)')?.classList.contains('sr-only')).toBe(true);
+    expect(memoryCollapsed?.querySelector('.tab-badge')?.classList.contains('sr-only')).toBe(true);
+    expect(memoryCollapsed?.querySelector('.tab-badge-dot')).not.toBeNull();
+    expect(tasksCollapsed?.querySelector('.tab-badge-dot')).toBeNull();
+    expect(overviewCollapsed?.querySelector('.tab-badge-dot')).toBeNull();
   });
 });
