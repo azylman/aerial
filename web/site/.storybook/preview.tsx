@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { Preview } from '@storybook/react-vite';
 import { themes } from 'storybook/theming';
 import { PortalContainerProvider } from '@aerial/ui';
+import { applyTheme } from '../src/theme';
 import '../src/index.css';
 
 type ThemeMode = 'dark' | 'light' | 'both';
@@ -11,6 +12,32 @@ function resolveTheme(raw: unknown): ThemeMode {
     return raw;
   }
   return 'dark';
+}
+
+interface ThemeSyncProps {
+  rootTheme: 'dark' | 'light';
+  isSideBySide: boolean;
+  children: ReactNode;
+}
+
+function ThemeSync({ rootTheme, isSideBySide, children }: ThemeSyncProps) {
+  useEffect(() => {
+    if (isSideBySide) {
+      // Leave <html> unthemed so dark: ancestor variants do not leak into the Light pane.
+      // :root still defaults to dark palette tokens for the outer Storybook shell.
+      document.documentElement.removeAttribute('data-theme');
+      document.documentElement.classList.remove('dark', 'light');
+      document.documentElement.style.colorScheme = 'dark';
+    } else {
+      // Sync Aerial's shared theme store so App's useAerialTheme() toggle matches the toolbar.
+      applyTheme(rootTheme);
+      document.documentElement.classList.toggle('dark', rootTheme === 'dark');
+      document.documentElement.classList.toggle('light', rootTheme === 'light');
+    }
+    document.body.classList.add('bg-canvas', 'text-ink', 'antialiased');
+  }, [rootTheme, isSideBySide]);
+
+  return <>{children}</>;
 }
 
 interface ThemePaneProps {
@@ -79,22 +106,9 @@ const preview: Preview = {
       const isFullscreen = layout === 'fullscreen';
       const isCentered = layout === 'centered';
 
-      if (isSideBySide) {
-        // Leave <html> unthemed so dark: ancestor variants do not leak into the Light pane.
-        // :root still defaults to dark palette tokens for the outer Storybook shell.
-        document.documentElement.removeAttribute('data-theme');
-        document.documentElement.classList.remove('dark', 'light');
-        document.documentElement.style.colorScheme = 'dark';
-      } else {
-        document.documentElement.setAttribute('data-theme', rootTheme);
-        document.documentElement.classList.toggle('dark', rootTheme === 'dark');
-        document.documentElement.classList.toggle('light', rootTheme === 'light');
-        document.documentElement.style.colorScheme = rootTheme;
-      }
-      document.body.classList.add('bg-canvas', 'text-ink', 'antialiased');
-
+      let content: ReactNode;
       if (isDocs) {
-        return (
+        content = (
           <div
             data-theme={rootTheme}
             className={`${rootTheme} bg-canvas bg-[image:var(--ae-ambient-backdrop)] text-ink antialiased`}
@@ -102,11 +116,9 @@ const preview: Preview = {
             <Story />
           </div>
         );
-      }
-
-      if (isSideBySide) {
+      } else if (isSideBySide) {
         const panePadding = isFullscreen ? '' : 'p-6 sm:p-8';
-        return (
+        content = (
           <div className="grid min-h-screen grid-cols-1 divide-y divide-border xl:grid-cols-2 xl:divide-x xl:divide-y-0">
             <ThemePane
               theme="dark"
@@ -126,24 +138,26 @@ const preview: Preview = {
             </ThemePane>
           </div>
         );
-      }
-
-      if (isFullscreen) {
-        return <Story />;
-      }
-
-      if (isCentered) {
-        return (
+      } else if (isFullscreen) {
+        content = <Story />;
+      } else if (isCentered) {
+        content = (
           <div className="flex min-h-screen items-center justify-center p-6 sm:p-8">
+            <Story />
+          </div>
+        );
+      } else {
+        content = (
+          <div className="p-6 sm:p-8">
             <Story />
           </div>
         );
       }
 
       return (
-        <div className="p-6 sm:p-8">
-          <Story />
-        </div>
+        <ThemeSync rootTheme={rootTheme} isSideBySide={isSideBySide}>
+          {content}
+        </ThemeSync>
       );
     },
   ],

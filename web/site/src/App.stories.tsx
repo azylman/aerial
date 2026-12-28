@@ -2,11 +2,6 @@ import { useEffect } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { App } from './App';
 
-interface SiteRouteFrameProps {
-  hash: string;
-  openSearch?: boolean;
-}
-
 function setRouteHash(hash: string): void {
   if (window.location.hash === hash) {
     return;
@@ -16,20 +11,11 @@ function setRouteHash(hash: string): void {
   window.dispatchEvent(new HashChangeEvent('hashchange'));
 }
 
-function SiteRouteFrame({ hash, openSearch = false }: SiteRouteFrameProps) {
+function SearchModalOpener() {
   useEffect(() => {
-    // Runs after App's passive hashchange effect (child effects flush before parent effects),
-    // covering direct renders without Storybook beforeEach and in-place hash prop updates.
-    setRouteHash(hash);
-  }, [hash]);
-
-  useEffect(() => {
-    if (!openSearch) {
-      return;
-    }
     // Use '/' rather than Cmd/Ctrl+K so opening stays idempotent under StrictMode double-effects.
     window.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true }));
-  }, [openSearch]);
+  }, []);
 
   return <App />;
 }
@@ -55,7 +41,7 @@ function makeRouteStory(hash: string, openSearch = false): Story {
       // Set the route hash before App mounts so useHashRoute's useState initializer reads it.
       setRouteHash(hash);
     },
-    render: () => <SiteRouteFrame hash={hash} openSearch={openSearch} />,
+    render: () => (openSearch ? <SearchModalOpener /> : <App />),
   };
 }
 

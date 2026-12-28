@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { composeStories } from '@storybook/react-vite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as siteStories from './App.stories';
@@ -12,7 +12,6 @@ describe('App.stories', () => {
   });
 
   afterEach(() => {
-    cleanup();
     // Storybook's composed story.run() mounts into document.body outside RTL's container registry.
     document.body.replaceChildren();
     window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
@@ -52,15 +51,5 @@ describe('App.stories', () => {
     await SearchModal.run();
     expect(window.location.hash).toBe('');
     expect(screen.getByTestId('handbook-search-dialog')).toBeTruthy();
-  });
-
-  it('applies route hash when SiteRouteFrame renders without beforeEach', () => {
-    const RenderDocs = siteStories.Docs.render;
-    if (!RenderDocs) {
-      throw new Error('Expected Docs story render function');
-    }
-    const { container } = render(RenderDocs({}, {} as never));
-    expect(window.location.hash).toBe('#/docs');
-    expect(within(container).getByTestId('handbook-view')).toBeTruthy();
   });
 });
