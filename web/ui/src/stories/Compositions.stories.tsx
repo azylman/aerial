@@ -67,7 +67,7 @@ function SettingsPanelPreview() {
   const [digestEnabled, setDigestEnabled] = useState(true);
 
   return (
-    <div className="min-h-screen bg-canvas text-ink">
+    <div className="min-h-screen text-ink">
       <header className="border-b border-border bg-surface px-6 py-4">
         <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3">
           <div className="space-y-0.5">
@@ -269,7 +269,7 @@ export const SettingsPanel: Story = {
 
 export const OperationsDashboard: Story = {
   render: () => (
-    <div className="min-h-screen bg-canvas text-ink">
+    <div className="min-h-screen text-ink">
       <header className="border-b border-border bg-surface px-6 py-4">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
