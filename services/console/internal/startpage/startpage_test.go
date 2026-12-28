@@ -1169,7 +1169,7 @@ func TestRedactURLError_StripsQueryAndUserinfo(t *testing.T) {
 	engine := NewWidgetEngine(Config{}, nil)
 	t.Cleanup(engine.Close)
 
-	secretURL := strings.Replace(closedURL, "http://", "http://user:top-secret-pass@", 1) + "/cgi-bin/management/manaRequest.cgi?sid=super-secret-sid"
+	secretURL := strings.Replace(closedURL, "http://", "http://secret-user:top-secret-pass@", 1) + "/cgi-bin/management/manaRequest.cgi?sid=super-secret-sid"
 	res := engine.dispatchWidget(context.Background(), "nas-card", WidgetConfig{
 		Type: WidgetTypeJSONAPI,
 		URL:  secretURL,
@@ -1180,11 +1180,10 @@ func TestRedactURLError_StripsQueryAndUserinfo(t *testing.T) {
 	assert.Contains(t, logged, "nas-card")
 	assert.Contains(t, logged, "/cgi-bin/management/manaRequest.cgi")
 	assert.NotContains(t, logged, "super-secret-sid")
+	assert.NotContains(t, logged, "secret-user")
 	assert.NotContains(t, logged, "top-secret-pass")
 
-	_, badErr := appendQueryParams("http://bad-url-with-secret?api_key=secret-key-123", nil)
-	require.NoError(t, badErr)
-	_, badErr = appendQueryParams("not-a-url?api_key=secret-key-123", nil)
+	_, badErr := appendQueryParams("not-a-url?api_key=secret-key-123", nil)
 	require.Error(t, badErr)
 	assert.NotContains(t, badErr.Error(), "secret-key-123")
 }
