@@ -3,7 +3,7 @@ import { Profiler } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BuildsAPIResponse, ClusterResponse, FactsAPIResponse, SchedulesAPIResponse } from '../api/types';
 import { useConsoleStore } from '../store/store';
-import { Header } from './Header';
+import { Header, RAIL_COLLAPSED_STORAGE_KEY, readRailCollapsed, writeRailCollapsed } from './Header';
 
 // Every Icon render is recorded as "name:size", which pins down exactly which components
 // re-rendered: tab buttons and theme toggle render 14px icons (the brand badge uses an inline SVG).
@@ -57,12 +57,82 @@ describe('Header', () => {
 
   it('matches the static header before any data arrives', () => {
     render(<Header />);
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Aerial Console');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Overview');
+    expect(screen.getByText('Aerial Console')).toBeTruthy();
     expect(screen.getByText('Ready')).toBeTruthy();
     expect(badges()).toEqual({ Overview: null, Tasks: '0', Schedules: '0', Memory: '0', Builds: '0', Docket: null });
     const telemetry = screen.getByRole('tab', { name: /Overview/ });
     expect(telemetry.getAttribute('aria-selected')).toBe('true');
     expect(telemetry.getAttribute('aria-controls')).toBe('telemetry-view');
+    const rail = document.getElementById('command-rail');
+    expect(rail?.getAttribute('data-collapsed')).toBe('false');
+    expect(rail?.className).toContain('w-[236px]');
+    expect(document.querySelectorAll('#permet-score-val')).toHaveLength(1);
+    expect(screen.getByRole('tablist', { name: 'Command Center Views' }).getAttribute('aria-orientation')).toBe('vertical');
+  });
+
+  it('toggles the command rail and persists state to localStorage', () => {
+    const { unmount } = render(<Header />);
+    const rail = document.getElementById('command-rail');
+    const collapseBtn = screen.getByRole('button', { name: 'Collapse navigation rail' });
+    expect(collapseBtn.getAttribute('aria-expanded')).toBe('true');
+    expect(rail?.className).toContain('w-[236px]');
+
+    act(() => collapseBtn.click());
+    expect(rail?.getAttribute('data-collapsed')).toBe('true');
+    expect(rail?.className).toContain('w-[68px]');
+    expect(window.localStorage.getItem(RAIL_COLLAPSED_STORAGE_KEY)).toBe('true');
+    const expandBtn = screen.getByRole('button', { name: 'Expand navigation rail' });
+    expect(expandBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(document.getElementById('permet-score-val')?.classList.contains('sr-only')).toBe(true);
+    unmount();
+
+    // Persisted collapsed state hydrates on next mount.
+    render(<Header />);
+    expect(document.getElementById('command-rail')?.getAttribute('data-collapsed')).toBe('true');
+    expect(document.getElementById('command-rail')?.className).toContain('w-[68px]');
+
+    act(() => screen.getByRole('button', { name: 'Expand navigation rail' }).click());
+    expect(window.localStorage.getItem(RAIL_COLLAPSED_STORAGE_KEY)).toBe('false');
+    expect(document.getElementById('command-rail')?.getAttribute('data-collapsed')).toBe('false');
+  });
+
+  it('handles restricted localStorage gracefully for rail persistence', () => {
+    const getSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('denied', 'SecurityError');
+    });
+    const setSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('denied', 'SecurityError');
+    });
+    expect(readRailCollapsed()).toBe(false);
+    expect(() => writeRailCollapsed(true)).not.toThrow();
+    getSpy.mockRestore();
+    setSpy.mockRestore();
+  });
+
+  it('renders mobile utility header without command rail and responds to matchMedia changes', () => {
+    let matches = false;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(min-width: 768px)' ? matches : false,
+      media: query,
+      addEventListener: (_event: string, cb: () => void) => listeners.add(cb),
+      removeEventListener: (_event: string, cb: () => void) => listeners.delete(cb),
+    }));
+
+    render(<Header />);
+    expect(document.getElementById('command-rail')).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Aerial Console');
+    expect(screen.getByText('Ready')).toBeTruthy();
+    expect(document.querySelectorAll('#permet-score-val')).toHaveLength(1);
+
+    act(() => {
+      matches = true;
+      for (const cb of listeners) cb();
+    });
+    expect(document.getElementById('command-rail')).not.toBeNull();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Overview');
+    expect(document.querySelectorAll('#permet-score-val')).toHaveLength(1);
   });
 
   it('renders badge counts and permet score from the store', () => {
@@ -84,6 +154,7 @@ describe('Header', () => {
     render(<Header />);
     act(() => screen.getByRole('tab', { name: /Builds/ }).click());
     expect(useConsoleStore.getState().ui.activeTab).toBe('builds');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Builds');
     expect(screen.getByRole('tab', { name: /Builds/ }).classList.contains('view-tab-btn')).toBe(true);
     expect(screen.getByRole('tab', { name: /Builds/ }).classList.contains('active')).toBe(true);
     expect(screen.getByRole('tab', { name: /Overview/ }).getAttribute('aria-selected')).toBe('false');
