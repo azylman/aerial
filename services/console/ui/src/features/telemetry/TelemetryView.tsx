@@ -327,7 +327,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                             {badge.label}
                           </Badge>
                           <span className="overview-chunk-progress whitespace-nowrap font-[family-name:var(--font-mono)] text-[0.72rem] text-[var(--text-dim)] tabular-nums">
-                            {stats.completed}/{stats.total} chunks
+                            {stats.completed}/{stats.total} done{stats.running > 0 ? ` · ${stats.running} active` : ''}
                           </span>
                         </div>
                       </div>
