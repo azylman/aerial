@@ -1,4 +1,4 @@
-load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("@aspect_rules_js//npm:defs.bzl", "npm_package")
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@npm//web/ui:storybook/package_json.bzl", storybook_bin = "bin")
@@ -20,6 +20,7 @@ filegroup(
             "BUILD.bazel",
             "node_modules/**",
             "coverage/**",
+            "dist-pkg/**",
             "storybook-static/**",
         ],
     ),
@@ -62,6 +63,19 @@ vitest_bin.vitest_test(
         ":ui_js",
         "//web/theme:theme_js",
     ],
+)
+
+js_test(
+    name = "pkg_test",
+    args = ["--build"],
+    chdir = package_name(),
+    data = [
+        ":node_modules",
+        ":ui_js",
+        "//:license_js",
+        "//web/theme:theme_js",
+    ],
+    entry_point = "scripts/verify-pkg.mjs",
 )
 
 storybook_bin.storybook(

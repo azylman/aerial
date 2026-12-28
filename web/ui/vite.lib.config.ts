@@ -20,6 +20,9 @@ function isExternal(id: string): boolean {
 
 export default defineConfig({
   plugins: [react()],
+  resolve: {
+    preserveSymlinks: Boolean(process.env.BAZEL_BINDIR || process.env.TEST_SRCDIR),
+  },
   build: {
     outDir: 'dist-pkg/dist',
     emptyOutDir: true,

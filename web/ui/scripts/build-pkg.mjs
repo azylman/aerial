@@ -1,26 +1,21 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { copyFileSync } from 'node:fs';
 import tailwindcss from '@tailwindcss/vite';
 import { build as viteBuild } from 'vite';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const UI_DIR = resolve(SCRIPT_DIR, '..');
 const THEME_DIR = resolve(UI_DIR, '../theme');
+const ROOT_LICENSE_PATH = resolve(UI_DIR, '../../LICENSE');
 const SRC_DIR = join(UI_DIR, 'src');
 const THEME_CSS_PATH = join(SRC_DIR, 'styles', 'theme.css');
 const TOKENS_CSS_PATH = join(THEME_DIR, 'aerial-tokens.css');
 const FONTS_SRC_DIR = join(SRC_DIR, 'assets', 'fonts');
+const FONT_LICENSE_PATH = join(FONTS_SRC_DIR, 'OFL.txt');
 const DIST_PKG_DIR = join(UI_DIR, 'dist-pkg');
 const DIST_DIR = join(DIST_PKG_DIR, 'dist');
 const FONTS_DIST_DIR = join(DIST_DIR, 'fonts');
@@ -34,6 +29,9 @@ const RUNTIME_DEP_KEYS = ['@base-ui/react', 'clsx', 'tailwind-merge'];
 const FONT_FACE_RE = /@font-face\s*\{[^}]*\}/g;
 const FONT_URL_RE = /url\((['"]?)\.\.\/assets\/fonts\/([^'")]+)\1\)/g;
 const TOKENS_IMPORT_RE = /@import\s+["']@aerial-theme\/aerial-tokens\.css["'];/;
+const REL_DTS_SPECIFIER_RE =
+  /((?:from\s+|import\s*\(\s*|import\s+)(['"]))(\.\.?\/[^'"]+)(\2)/g;
+const EXPLICIT_EXT_RE = /\.(?:[cm]?js|json|css)$/;
 
 const GENERATED_README = `# ${PUBLISHED_PACKAGE_NAME}
 
@@ -72,13 +70,59 @@ function resolvePackageVersion(raw) {
   return stripped;
 }
 
+function resolveTscEntry() {
+  const localBin = join(UI_DIR, 'node_modules', '.bin', 'tsc');
+  if (existsSync(localBin)) return { cmd: localBin, args: [] };
+  const tsDir = join(UI_DIR, 'node_modules', 'typescript');
+  const tsPkg = JSON.parse(readFileSync(join(tsDir, 'package.json'), 'utf8'));
+  const relBin = typeof tsPkg.bin === 'string' ? tsPkg.bin : tsPkg.bin?.tsc;
+  assert.equal(typeof relBin, 'string', `Could not locate tsc bin in ${tsDir}/package.json`);
+  const absBin = resolve(tsDir, relBin);
+  assert.ok(existsSync(absBin), `TypeScript binary not found at ${absBin}`);
+  if (/\.(?:[cm]?js)$/.test(absBin)) return { cmd: process.execPath, args: [absBin] };
+  return { cmd: absBin, args: [] };
+}
+
 function runTscDeclarations() {
-  const tscBin = join(UI_DIR, 'node_modules', '.bin', 'tsc');
-  assert.ok(existsSync(tscBin), `TypeScript binary not found at ${tscBin}`);
-  execFileSync(tscBin, ['-p', join(UI_DIR, 'tsconfig.build.json')], {
+  const { cmd, args } = resolveTscEntry();
+  execFileSync(cmd, [...args, '-p', join(UI_DIR, 'tsconfig.build.json')], {
     cwd: UI_DIR,
     stdio: 'inherit',
   });
+  rewriteDtsRelativeSpecifiers(DIST_DIR);
+}
+
+function rewriteDtsRelativeSpecifiers(dir) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      rewriteDtsRelativeSpecifiers(full);
+    } else if (entry.name.endsWith('.d.ts')) {
+      const original = readFileSync(full, 'utf8');
+      const fileDir = dirname(full);
+      const rewritten = original.replace(
+        REL_DTS_SPECIFIER_RE,
+        (_match, prefix, _quote, spec, suffix) => {
+          if (EXPLICIT_EXT_RE.test(spec)) {
+            return `${prefix}${spec}${suffix}`;
+          }
+          const target = resolve(fileDir, spec);
+          if (existsSync(`${target}.d.ts`)) {
+            return `${prefix}${spec}.js${suffix}`;
+          }
+          if (existsSync(join(target, 'index.d.ts'))) {
+            return `${prefix}${spec}/index.js${suffix}`;
+          }
+          throw new Error(
+            `Cannot resolve relative declaration specifier "${spec}" in ${full}`,
+          );
+        },
+      );
+      if (rewritten !== original) {
+        writeFileSync(full, rewritten, 'utf8');
+      }
+    }
+  }
 }
 
 function findCssAsset(dir) {
@@ -129,6 +173,8 @@ async function emitCssEntrypoints() {
     assert.ok(existsSync(srcFont), `Missing referenced font file: ${srcFont}`);
     copyFileSync(srcFont, join(FONTS_DIST_DIR, fontFile));
   }
+  assert.ok(existsSync(FONT_LICENSE_PATH), `Missing Geist font license: ${FONT_LICENSE_PATH}`);
+  copyFileSync(FONT_LICENSE_PATH, join(FONTS_DIST_DIR, 'OFL.txt'));
   writeFileSync(join(DIST_DIR, 'fonts.css'), fontsCss, 'utf8');
 
   // 3. Compiled font-free styles.css (tokens + Tailwind v4 utilities used by components)
@@ -206,9 +252,10 @@ function writePublishedManifest(version) {
   const publishedPkg = {
     name: PUBLISHED_PACKAGE_NAME,
     version,
+    license: 'Apache-2.0 AND OFL-1.1',
     type: 'module',
     sideEffects: ['*.css'],
-    files: ['dist', 'README.md'],
+    files: ['dist', 'README.md', 'LICENSE'],
     exports: {
       '.': {
         types: './dist/index.d.ts',
@@ -246,6 +293,9 @@ function writePublishedManifest(version) {
   } else {
     writeFileSync(join(DIST_PKG_DIR, 'README.md'), GENERATED_README, 'utf8');
   }
+
+  assert.ok(existsSync(ROOT_LICENSE_PATH), `Missing repository license: ${ROOT_LICENSE_PATH}`);
+  copyFileSync(ROOT_LICENSE_PATH, join(DIST_PKG_DIR, 'LICENSE'));
 }
 
 async function main() {

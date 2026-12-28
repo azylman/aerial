@@ -43,12 +43,9 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version: '24'
           registry-url: 'https://registry.npmjs.org'
-          cache: 'pnpm'
-
-      - name: Ensure npm >= 11.5.1 for OIDC Trusted Publishing
-        run: npm install -g 'npm@^11.5.1'
+          package-manager-cache: false
 
       - name: Install Workspace Dependencies
         run: pnpm install --frozen-lockfile
@@ -90,8 +87,16 @@ jobs:
             exit 1
           fi
 
+          CORE_VERSION="${VERSION%%+*}"
+          if [[ "$CORE_VERSION" == *-* ]]; then
+            DIST_TAG="next"
+          else
+            DIST_TAG="latest"
+          fi
+
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "dry_run=${DRY_RUN}" >> "$GITHUB_OUTPUT"
+          echo "dist_tag=${DIST_TAG}" >> "$GITHUB_OUTPUT"
 
       - name: Build & Verify @azylman/aerial-ui Package
         env:
@@ -104,10 +109,11 @@ jobs:
         working-directory: web/ui/dist-pkg
         env:
           DRY_RUN: ${{ steps.meta.outputs.dry_run }}
+          DIST_TAG: ${{ steps.meta.outputs.dist_tag }}
         run: |
           set -euo pipefail
           if [ "$DRY_RUN" = "true" ]; then
-            npm publish --provenance --access public --dry-run
+            npm publish --provenance --access public --tag "$DIST_TAG" --dry-run
           else
-            npm publish --provenance --access public
+            npm publish --provenance --access public --tag "$DIST_TAG"
           fi
