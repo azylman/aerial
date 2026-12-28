@@ -15,8 +15,6 @@ export const TAB_IDS = [
   'startpage',
 ] as const satisfies readonly TabId[];
 
-export const DEFAULT_TAB: TabId = 'telemetry';
-
 export function resolveDefaultTab(
   pathname: string = window.location.pathname,
   hostname: string = window.location.hostname,

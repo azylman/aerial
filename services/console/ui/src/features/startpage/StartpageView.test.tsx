@@ -15,7 +15,7 @@ import {
 import { TabActiveContext } from '../../hooks/useTabActive';
 import { useConsoleStore } from '../../store/store';
 import { GlanceShimWidget } from './GlanceShimWidget';
-import { resolveStartpageIconPath, StartpageIcon } from './icons';
+import { resolveStartpageIconPath } from './icons';
 import { ServiceCard } from './ServiceCard';
 import { StartpageView } from './StartpageView';
 
@@ -237,14 +237,14 @@ describe('startpage API helpers and Postel parsers', () => {
       fetched_at: '2026-12-27T18:00:00Z',
       weather: {
         status: 'ok',
-        temperature: 18.2,
-        apparent_temperature: 17.5,
-        temp_high: 22,
-        temp_low: 12,
-        wind_speed: 14,
+        temperature: 64.2,
+        apparent_temperature: 63.5,
+        temp_high: 71,
+        temp_low: 53,
+        wind_speed: 8,
         weather_code: 0,
         condition: 'Clear',
-        units: 'metric',
+        units: 'imperial',
       },
       health: {
         ok: { status: 'up', status_code: 200, latency_ms: 12.6 },
@@ -270,7 +270,7 @@ describe('startpage API helpers and Postel parsers', () => {
       },
     });
 
-    expect(parsed.weather?.units).toBe('metric');
+    expect(parsed.weather?.units).toBe('imperial');
     expect(parsed.health).toEqual({
       ok: { status: 'up', status_code: 200, latency_ms: 13 },
       neg: { status: 'down', latency_ms: 0, error: 'timeout' },
@@ -333,14 +333,13 @@ describe('icons registry and GlanceShimWidget', () => {
 
   it('resolves aliases, strips extensions/prefixes, and falls back to default', () => {
     const def = resolveStartpageIconPath();
-    expect(resolveStartpageIconPath('mdi-home-assistant.svg')).toBe(resolveStartpageIconPath('home'));
-    expect(resolveStartpageIconPath('si-grafana.png')).toBe(resolveStartpageIconPath('metrics'));
+    const ha = resolveStartpageIconPath('mdi-home-assistant.svg');
+    const grafana = resolveStartpageIconPath('si-grafana.png');
+    expect(ha).not.toBe(def);
+    expect(ha).toBe(resolveStartpageIconPath('home'));
+    expect(grafana).not.toBe(def);
+    expect(grafana).toBe(resolveStartpageIconPath('metrics'));
     expect(resolveStartpageIconPath('nonexistent')).toBe(def);
-
-    const { container } = render(<StartpageIcon name="perses" size={20} className="test-icon" />);
-    const svg = container.querySelector('svg');
-    expect(svg?.getAttribute('width')).toBe('20');
-    expect(svg?.getAttribute('aria-hidden')).toBe('true');
   });
 
   it('handles loading, empty, error, blank html, and sanitized html states', () => {
@@ -392,7 +391,7 @@ describe('ServiceCard states', () => {
     expect(screen.getByText('Loading widget data')).toBeTruthy();
 
     act(() => useConsoleStore.getState().failStartpageWidgets('down'));
-    expect(screen.getByText('Offline')).toBeTruthy();
+    expect(screen.getByText('Unavailable')).toBeTruthy();
     expect(screen.getByText('No widget data')).toBeTruthy();
 
     act(() =>

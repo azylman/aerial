@@ -150,7 +150,7 @@ export const ServiceCard = memo(function ServiceCard({ card }: ServiceCardProps)
             <Spinner size="xs" label={`Checking ${card.name} health`} />
           ) : (
             <Badge tone="neutral" size="sm">
-              <span>Offline</span>
+              <span>Unavailable</span>
             </Badge>
           )
         ) : null}

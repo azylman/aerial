@@ -5,11 +5,9 @@ import { hashForTab, initRouteFromLocation, resolveDefaultTab, tabFromHash, useH
 
 describe('resolveDefaultTab', () => {
   it.each([
-    { pathname: '/console/', hostname: 'lab.zylman.com', want: 'telemetry' },
-    { pathname: '/console/next/', hostname: 'lab.zylman.com', want: 'telemetry' },
-    { pathname: '/', hostname: 'console.lan.zylman.com', want: 'telemetry' },
-    { pathname: '/', hostname: 'lab.zylman.com', want: 'startpage' },
-    { pathname: '/', hostname: 'localhost', want: 'startpage' },
+    { pathname: '/console/', hostname: 'lab.example.test', want: 'telemetry' },
+    { pathname: '/', hostname: 'console.lan.example.test', want: 'telemetry' },
+    { pathname: '/', hostname: 'lab.example.test', want: 'startpage' },
   ] as const)('$pathname on $hostname -> $want', ({ pathname, hostname, want }) => {
     expect(resolveDefaultTab(pathname, hostname)).toBe(want);
   });

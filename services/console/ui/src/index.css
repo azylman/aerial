@@ -941,7 +941,12 @@ html.motion-ready .step-panel.step-active {
     color: var(--ae-ink-muted);
     font-weight: 600;
   }
+}
 
+/* Glance custom-api utility overrides sit in @layer utilities with higher specificity
+   than bare Tailwind utility classes so .glance-shim .gap-4 stays 4px without affecting
+   the surrounding app UI. */
+@layer utilities {
   .glance-shim .size-h1 {
     font-size: 1.5rem;
     line-height: 1.2;
