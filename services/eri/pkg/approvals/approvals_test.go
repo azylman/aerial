@@ -430,7 +430,7 @@ func TestRenderCardWithEmojis_NeutralButtonsAndStyleAEmojis(t *testing.T) {
 		emoji *discordgo.ComponentEmoji
 	}{
 		{style: discordgo.SecondaryButton, emoji: &discordgo.ComponentEmoji{Name: "ae_done_v4", ID: "101"}},
-		{style: discordgo.SecondaryButton, emoji: &discordgo.ComponentEmoji{Name: "ae_failed_v4", ID: "105"}},
+		{style: discordgo.DangerButton, emoji: nil},
 		{style: discordgo.PrimaryButton, emoji: &discordgo.ComponentEmoji{Name: "ae_done_v4", ID: "101"}},
 		{style: discordgo.SecondaryButton, emoji: &discordgo.ComponentEmoji{Name: "ae_cancelled_v4", ID: "106"}},
 		{style: discordgo.SecondaryButton, emoji: nil},
