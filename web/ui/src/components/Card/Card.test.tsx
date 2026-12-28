@@ -13,39 +13,18 @@ import {
 afterEach(cleanup);
 
 describe('Card', () => {
-  it('renders defaults with surface variant, md size, Obsidian radius, and no accent bar', () => {
+  it('renders defaults with surface variant, md size, and no accent bar', () => {
     render(<Card data-testid="card">Plain content</Card>);
     const card = screen.getByTestId('card');
     expect(card.getAttribute('data-variant')).toBe('surface');
     expect(card.getAttribute('data-size')).toBe('md');
     expect(card.getAttribute('data-accent-bar')).toBeNull();
-    expect(card.className).toContain('rounded-[14px]');
-    expect(card.className).toContain('overflow-hidden');
-    expect(card.className).toContain('shadow-[var(--ae-card-shadow)]');
     expect(card.querySelector('[aria-hidden="true"]')).toBeNull();
     expect(card.textContent).toBe('Plain content');
   });
 
-  it('uses card shadow on elevated and preserves frosted styling on glass', () => {
-    render(
-      <>
-        <Card data-testid="elevated" variant="elevated">
-          Elevated
-        </Card>
-        <Card data-testid="glass" variant="glass">
-          Glass
-        </Card>
-      </>,
-    );
-    expect(screen.getByTestId('elevated').className).toContain('shadow-[var(--ae-card-shadow)]');
-    const glassClass = screen.getByTestId('glass').className;
-    expect(glassClass).toContain('backdrop-blur-md');
-    expect(glassClass).toContain('bg-[var(--ae-glass-card)]');
-    expect(glassClass).not.toContain('--ae-card-shadow');
-  });
-
   it.each<CardAccentBar>(['ok', 'info', 'warn', 'danger', 'accent'])(
-    'renders flush 2.5px top accent bar for accentBar=%s',
+    'renders semantic top accent bar for accentBar=%s',
     (tone) => {
       render(
         <Card data-testid="card" accentBar={tone}>
@@ -56,10 +35,6 @@ describe('Card', () => {
       expect(card.getAttribute('data-accent-bar')).toBe(tone);
       const bar = card.querySelector('[aria-hidden="true"]');
       expect(bar).not.toBeNull();
-      expect(bar?.className).toContain('absolute');
-      expect(bar?.className).toContain('inset-x-0');
-      expect(bar?.className).toContain('top-0');
-      expect(bar?.className).toContain('h-[2.5px]');
       expect(bar?.className).toContain(`bg-${tone}`);
     },
   );

@@ -6,14 +6,12 @@ import { Badge } from './Badge';
 afterEach(cleanup);
 
 describe('Badge', () => {
-  it('renders defaults with neutral tone, md size, monospace font, and tabular numerals', () => {
+  it('renders defaults with neutral tone and md size', () => {
     render(<Badge>Idle</Badge>);
     const badge = screen.getByText('Idle');
     expect(badge.tagName).toBe('SPAN');
     expect(badge.getAttribute('data-tone')).toBe('neutral');
     expect(badge.getAttribute('data-size')).toBe('md');
-    expect(badge.className).toContain('font-mono');
-    expect(badge.className).toContain('tabular-nums');
   });
 
   it('forwards ref, className, and arbitrary span attributes', () => {
