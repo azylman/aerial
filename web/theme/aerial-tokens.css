@@ -6,8 +6,9 @@
  *     --ae-dark-*  Catppuccin Mocha
  *     --ae-light-* Polar Slate & Cobalt
  *     Each colour also has a space-separated RGB triplet (-rgb) for rgb(var(--x) / a) consumers.
- * (b) Semantic vars (--ae-canvas, --ae-ink, ...) mapped to dark by default, on data-theme="dark"
- *     and on html.dark, and to light on data-theme="light" and html.light. Apps whose light mode is
+ * (b) Semantic vars (--ae-canvas, --ae-ink, ...) mapped to dark by default, on [data-theme="dark"]
+ *     and on html.dark, and to light on [data-theme="light"] and html.light (including nested theme
+ *     containers such as side-by-side previews). Apps whose light mode is
  *     "no dark class" remap the semantic vars to --ae-light-* in their own stylesheet.
  */
 :root {
@@ -86,7 +87,8 @@
 
 :root,
 :root[data-theme="dark"],
-html.dark {
+html.dark,
+[data-theme="dark"] {
     --ae-canvas: var(--ae-dark-canvas);
     --ae-surface: var(--ae-dark-surface);
     --ae-surface-elevated: var(--ae-dark-surface-elevated);
@@ -121,7 +123,8 @@ html.dark {
 }
 
 :root[data-theme="light"],
-html.light {
+html.light,
+[data-theme="light"] {
     --ae-canvas: var(--ae-light-canvas);
     --ae-surface: var(--ae-light-surface);
     --ae-surface-elevated: var(--ae-light-surface-elevated);

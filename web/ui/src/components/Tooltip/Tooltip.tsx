@@ -1,5 +1,6 @@
 import { Tooltip as BaseTooltip } from '@base-ui/react/tooltip';
 import { cn } from '../../lib/cn';
+import { usePortalContainer } from '../../lib/PortalContainer';
 
 export type TooltipProviderProps = BaseTooltip.Provider.Props;
 export type TooltipRootProps = BaseTooltip.Root.Props;
@@ -30,8 +31,14 @@ function TooltipTrigger(props: TooltipTriggerProps) {
   return <BaseTooltip.Trigger {...props} />;
 }
 
-function TooltipPortal(props: TooltipPortalProps) {
-  return <BaseTooltip.Portal {...props} />;
+function TooltipPortal({ container, ...props }: TooltipPortalProps) {
+  const resolvedContainer = usePortalContainer(container);
+  return (
+    <BaseTooltip.Portal
+      {...props}
+      {...(resolvedContainer !== undefined ? { container: resolvedContainer } : {})}
+    />
+  );
 }
 
 function TooltipPositioner({ sideOffset = 6, className, ...props }: TooltipPositionerProps) {
