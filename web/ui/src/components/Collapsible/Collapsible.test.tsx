@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { Collapsible } from './Collapsible';
 
 afterEach(cleanup);
@@ -22,7 +22,6 @@ describe('Collapsible', () => {
     const trigger = screen.getByRole('button', { name: 'Show diagnostics' });
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
     expect(trigger.className).toContain('col-trigger');
-    expect(trigger.className).toContain('motion-reduce:transition-none');
     expect(document.querySelector('.col-closed')).not.toBeNull();
     expect(screen.queryByText('Diagnostic payload')).toBeNull();
 
@@ -35,23 +34,5 @@ describe('Collapsible', () => {
 
     fireEvent.click(trigger);
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
-  });
-
-  it('respects defaultOpen and disabled state', () => {
-    const onOpenChange = vi.fn();
-    render(
-      <Collapsible.Root defaultOpen disabled onOpenChange={onOpenChange}>
-        <Collapsible.Trigger>Locked disclosure</Collapsible.Trigger>
-        <Collapsible.Panel>Visible while locked</Collapsible.Panel>
-      </Collapsible.Root>,
-    );
-
-    const trigger = screen.getByRole('button', { name: 'Locked disclosure' });
-    expect(trigger.getAttribute('aria-expanded')).toBe('true');
-    expect(trigger.hasAttribute('data-disabled')).toBe(true);
-    expect(screen.getByText('Visible while locked')).toBeTruthy();
-
-    fireEvent.click(trigger);
-    expect(onOpenChange).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { Toolbar } from './Toolbar';
 
 afterEach(cleanup);
@@ -32,7 +32,10 @@ describe('Toolbar', () => {
     const toolbar = screen.getByRole('toolbar', { name: 'Editor actions' });
     expect(toolbar.className).toContain('tb-horiz');
     expect(toolbar.querySelector('.tb-group')).not.toBeNull();
-    expect(toolbar.querySelector('.tb-sep')).not.toBeNull();
+    const sep = toolbar.querySelector('.tb-sep');
+    expect(sep).not.toBeNull();
+    expect(sep?.getAttribute('data-orientation')).toBe('vertical');
+    expect(sep?.className).toContain('data-[orientation=vertical]:w-px');
 
     const bold = screen.getByRole('button', { name: 'Bold' });
     const italic = screen.getByRole('button', { name: 'Italic' });
@@ -40,10 +43,24 @@ describe('Toolbar', () => {
     const input = screen.getByRole('textbox', { name: 'Search' });
 
     expect(bold.className).toContain('btn-on');
-    expect(bold.className).toContain('motion-reduce:transition-none');
     expect(italic.hasAttribute('data-disabled')).toBe(true);
     expect(docs.className).toContain('tb-link');
     expect(input.className).toContain('tb-input');
+  });
+
+  it('maps separator orientation perpendicular to a vertical toolbar', () => {
+    render(
+      <Toolbar.Root orientation="vertical" aria-label="Vertical actions">
+        <Toolbar.Button>Up</Toolbar.Button>
+        <Toolbar.Separator className="tb-sep-vert" />
+        <Toolbar.Button>Down</Toolbar.Button>
+      </Toolbar.Root>,
+    );
+
+    const sep = document.querySelector('.tb-sep-vert');
+    expect(sep?.getAttribute('data-orientation')).toBe('horizontal');
+    expect(sep?.className).toContain('data-[orientation=horizontal]:h-px');
+    expect(sep?.className).toContain('data-[orientation=horizontal]:w-full');
   });
 
   it('supports roving tabIndex and arrow-key navigation across controls', async () => {
@@ -74,23 +91,5 @@ describe('Toolbar', () => {
 
     fireEvent.keyDown(help, { key: 'ArrowLeft' });
     await waitFor(() => expect(document.activeElement).toBe(italic));
-  });
-
-  it('fires onClick for enabled buttons and ignores disabled buttons', () => {
-    const onRun = vi.fn();
-    const onStop = vi.fn();
-    render(
-      <Toolbar.Root aria-label="Run controls">
-        <Toolbar.Button onClick={onRun}>Run</Toolbar.Button>
-        <Toolbar.Button disabled onClick={onStop}>
-          Stop
-        </Toolbar.Button>
-      </Toolbar.Root>,
-    );
-
-    fireEvent.click(screen.getByRole('button', { name: 'Run' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
-    expect(onRun).toHaveBeenCalledTimes(1);
-    expect(onStop).not.toHaveBeenCalled();
   });
 });

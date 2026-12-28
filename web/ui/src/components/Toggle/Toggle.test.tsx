@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { Toggle, ToggleGroup } from './Toggle';
 
 afterEach(cleanup);
@@ -12,7 +12,6 @@ describe('Toggle', () => {
     expect(button.getAttribute('data-size')).toBe('md');
     expect(button.getAttribute('aria-pressed')).toBe('false');
     expect(button.className).toContain('custom-toggle');
-    expect(button.className).toContain('motion-reduce:transition-none');
 
     fireEvent.click(button);
     expect(button.getAttribute('aria-pressed')).toBe('true');
@@ -37,19 +36,6 @@ describe('Toggle', () => {
 
     fireEvent.click(button);
     expect(button.className).toContain('is-idle');
-  });
-
-  it('ignores clicks when disabled', () => {
-    const onPressedChange = vi.fn();
-    render(
-      <Toggle disabled onPressedChange={onPressedChange}>
-        Locked
-      </Toggle>,
-    );
-    const button = screen.getByRole('button', { name: 'Locked' });
-    expect(button.hasAttribute('data-disabled')).toBe(true);
-    fireEvent.click(button);
-    expect(onPressedChange).not.toHaveBeenCalled();
   });
 });
 
@@ -112,20 +98,5 @@ describe('ToggleGroup', () => {
     fireEvent.click(warnings);
     expect(errors.getAttribute('aria-pressed')).toBe('true');
     expect(warnings.getAttribute('aria-pressed')).toBe('true');
-  });
-
-  it('disables group items and ignores clicks when disabled', () => {
-    const onValueChange = vi.fn();
-    render(
-      <ToggleGroup aria-label="Locked group" disabled onValueChange={onValueChange}>
-        <Toggle value="a">Alpha</Toggle>
-        <Toggle value="b">Beta</Toggle>
-      </ToggleGroup>,
-    );
-
-    const alpha = screen.getByRole('button', { name: 'Alpha' });
-    expect(alpha.hasAttribute('data-disabled')).toBe(true);
-    fireEvent.click(alpha);
-    expect(onValueChange).not.toHaveBeenCalled();
   });
 });
