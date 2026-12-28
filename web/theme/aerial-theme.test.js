@@ -162,7 +162,7 @@ test('aerial-tokens.css defines frosted glass and ambient backdrop tokens for da
   }
 });
 
-test('aerial-tokens.css solid accent foreground meets WCAG AA 4.5:1 contrast', () => {
+test('aerial-tokens.css text, status, and solid accent pairs meet WCAG AA 4.5:1 contrast', () => {
   const luminance = (hex) => {
     const [r, g, b] = [0, 2, 4]
       .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
@@ -174,20 +174,44 @@ test('aerial-tokens.css solid accent foreground meets WCAG AA 4.5:1 contrast', (
     const lb = luminance(b);
     return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
   };
-  const readHex = (name) => {
-    const m = new RegExp(`${name}:\\s*#([0-9a-f]{6});`, 'i').exec(TOKENS);
-    assert.ok(m, `${name} hex token is missing`);
-    return m[1];
+  const resolveToken = (name, seen = new Set()) => {
+    assert.ok(!seen.has(name), `cyclic CSS variable reference: ${name}`);
+    seen.add(name);
+    const hexMatch = new RegExp(`${name}:\\s*#([0-9a-f]{6});`, 'i').exec(TOKENS);
+    if (hexMatch) return hexMatch[1].toLowerCase();
+    const refMatch = new RegExp(`${name}:\\s*var\\((--[a-z0-9-]+)\\);`, 'i').exec(TOKENS);
+    assert.ok(refMatch, `${name} token is missing`);
+    return resolveToken(refMatch[1], seen);
+  };
+  const assertAA = (fgName, bgName) => {
+    const fg = resolveToken(fgName);
+    const bg = resolveToken(bgName);
+    const ratio = contrastRatio(fg, bg);
+    assert.ok(ratio >= 4.5, `${fgName} (#${fg}) on ${bgName} (#${bg}) contrast ${ratio.toFixed(2)}:1 is below 4.5:1`);
   };
 
   for (const mode of ['dark', 'light']) {
-    const fg = readHex(`--ae-${mode}-accent-fg`);
     for (const bgToken of [`--ae-${mode}-accent-solid`, `--ae-${mode}-accent-solid-hover`]) {
-      const bg = readHex(bgToken);
-      const ratio = contrastRatio(fg, bg);
-      assert.ok(ratio >= 4.5, `${mode} ${fg} on ${bgToken} (#${bg}) contrast ${ratio.toFixed(2)}:1 is below 4.5:1`);
+      assertAA(`--ae-${mode}-accent-fg`, bgToken);
+    }
+    for (const textToken of [`--ae-${mode}-ink`, `--ae-${mode}-ink-muted`]) {
+      for (const bgToken of [`--ae-${mode}-canvas`, `--ae-${mode}-surface`, `--ae-${mode}-surface-elevated`]) {
+        assertAA(textToken, bgToken);
+      }
+    }
+    for (const role of ['accent', 'ok', 'info', 'warn', 'danger']) {
+      const bgs = mode === 'light' ? ['canvas', 'surface', 'surface-elevated'] : ['canvas', 'surface'];
+      for (const bg of bgs) {
+        assertAA(`--ae-${mode}-${role}`, `--ae-${mode}-${bg}`);
+      }
     }
   }
+
+  assert.notEqual(
+    resolveToken('--ae-dark-ink-muted'),
+    resolveToken('--ae-dark-mauve'),
+    'dark muted ink must stay distinct from dark accent so hover states remain visible',
+  );
 });
 
 // A minimal cookie jar: Domain cookies are rejected for public suffixes or foreign hosts, an

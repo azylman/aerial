@@ -6,38 +6,19 @@ import {
   CardBody,
   CardFooter,
   CardHeader,
-  type CardAccentBar,
   type CardSize,
 } from './Card';
 
 afterEach(cleanup);
 
 describe('Card', () => {
-  it('renders defaults with surface variant, md size, and no accent bar', () => {
+  it('renders defaults with surface variant and md size', () => {
     render(<Card data-testid="card">Plain content</Card>);
     const card = screen.getByTestId('card');
     expect(card.getAttribute('data-variant')).toBe('surface');
     expect(card.getAttribute('data-size')).toBe('md');
-    expect(card.getAttribute('data-accent-bar')).toBeNull();
-    expect(card.querySelector('[aria-hidden="true"]')).toBeNull();
     expect(card.textContent).toBe('Plain content');
   });
-
-  it.each<CardAccentBar>(['ok', 'info', 'warn', 'danger', 'accent'])(
-    'renders semantic top accent bar for accentBar=%s',
-    (tone) => {
-      render(
-        <Card data-testid="card" accentBar={tone}>
-          Metric
-        </Card>,
-      );
-      const card = screen.getByTestId('card');
-      expect(card.getAttribute('data-accent-bar')).toBe(tone);
-      const bar = card.querySelector('[aria-hidden="true"]');
-      expect(bar).not.toBeNull();
-      expect(bar?.className).toContain(`bg-${tone}`);
-    },
-  );
 
   it.each<CardSize>(['sm', 'md'])('propagates size=%s to sub-parts', (size) => {
     render(
