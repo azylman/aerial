@@ -920,20 +920,6 @@ async function handleFileUpload(context, params, response) {
   await runUpload();
 }
 
-function sampleUnitRandom(random) {
-  const value = Number(random());
-  if (!Number.isFinite(value)) {
-    return 0.5;
-  }
-  if (value < 0) {
-    return 0;
-  }
-  if (value > 1) {
-    return 1;
-  }
-  return value;
-}
-
 async function humanizeClick(tab, params, options = {}) {
   try {
     if (!tab || hasPendingModalState(tab)) {
@@ -970,20 +956,12 @@ async function humanizeClick(tab, params, options = {}) {
     const random =
       typeof options.random === "function" ? options.random : Math.random;
 
-    const dwellMs = Math.round(
-      minDwell + sampleUnitRandom(random) * (maxDwell - minDwell)
-    );
+    const dwellMs = Math.round(minDwell + random() * (maxDwell - minDwell));
     if (dwellMs > 0) {
       await sleep(dwellMs);
     }
 
-    if (
-      hasPendingModalState(tab) ||
-      !tab.page ||
-      !tab.page.mouse ||
-      typeof tab.page.mouse.move !== "function" ||
-      typeof tab.targetLocator !== "function"
-    ) {
+    if (hasPendingModalState(tab) || typeof tab.targetLocator !== "function") {
       return;
     }
 
@@ -993,6 +971,12 @@ async function humanizeClick(tab, params, options = {}) {
         const locator = resolved && resolved.locator;
         if (!locator || typeof locator.boundingBox !== "function") {
           return null;
+        }
+        if (typeof locator.scrollIntoViewIfNeeded === "function") {
+          await locator.scrollIntoViewIfNeeded({ timeout: probeTimeoutMs });
+          if (hasPendingModalState(tab)) {
+            return null;
+          }
         }
         return locator.boundingBox({ timeout: probeTimeoutMs });
       })(),
@@ -1013,24 +997,11 @@ async function humanizeClick(tab, params, options = {}) {
       return;
     }
 
-    const jitterX = (sampleUnitRandom(random) * 2 - 1) * 0.2 * box.width;
-    const jitterY = (sampleUnitRandom(random) * 2 - 1) * 0.2 * box.height;
-    const x = Math.min(
-      box.x + box.width,
-      Math.max(box.x, box.x + box.width / 2 + jitterX)
-    );
-    const y = Math.min(
-      box.y + box.height,
-      Math.max(box.y, box.y + box.height / 2 + jitterY)
-    );
-    const steps = Math.min(
-      maxSteps,
-      Math.max(
-        minSteps,
-        minSteps +
-          Math.floor(sampleUnitRandom(random) * (maxSteps - minSteps + 1))
-      )
-    );
+    const jitterX = (random() * 2 - 1) * 0.2 * box.width;
+    const jitterY = (random() * 2 - 1) * 0.2 * box.height;
+    const x = box.x + box.width / 2 + jitterX;
+    const y = box.y + box.height / 2 + jitterY;
+    const steps = minSteps + Math.floor(random() * (maxSteps - minSteps + 1));
 
     await withTimeout(
       Promise.resolve().then(() => tab.page.mouse.move(x, y, { steps })),

@@ -397,6 +397,7 @@ test("hardenTools skips page probes while a dialog or file chooser is open and r
   const clickResult = await clickTool.handle(context, { target: "e1" }, {}, null);
   assert.equal(clickResult, "dialog-opened");
   assert.equal(locatorCalls, 0);
+  targetLocatorCalls = 0;
 
   // While dialog is pending, pre-action target probing is skipped too.
   const typeTool = browserTools.find((t) => t.schema.name === "browser_type");
@@ -1185,7 +1186,7 @@ test("browser_click dwells within bounds and moves mouse to a jittered point ins
         sleeps.push(ms);
         events.push(`sleep:${ms}`);
       },
-      random: makeRandomSeq([0.25, 0, 1, 0.5]),
+      random: makeRandomSeq([0.25, 0, 0.75, 0.5]),
     }
   );
   const context = {
@@ -1219,10 +1220,10 @@ test("browser_click dwells within bounds and moves mouse to a jittered point ins
   assert.equal(result, "clicked");
   assert.deepEqual(sleeps, [350]);
   assert.deepEqual(boxCalls, [{ timeout: 1000 }]);
-  assert.deepEqual(moves, [{ x: 160, y: 235, opts: { steps: 10 } }]);
+  assert.deepEqual(moves, [{ x: 160, y: 230, opts: { steps: 10 } }]);
   assert.deepEqual(events, ["sleep:350", "move", "handle"]);
 
-  // Verify custom bounds and clamping at random=0 and random=1.
+  // Verify custom bounds with in-range Math.random() values.
   const customSleeps = [];
   const customMoves = [];
   const customTools = [
@@ -1242,7 +1243,7 @@ test("browser_click dwells within bounds and moves mouse to a jittered point ins
       clickMoveStepsMax: 8,
       clickProbeTimeoutMs: 500,
       sleep: async (ms) => customSleeps.push(ms),
-      random: makeRandomSeq([1, 1.5, -0.5, 1]),
+      random: makeRandomSeq([0.75, 0.75, 0.25, 0.75]),
     }
   );
   const customRes = await customTools[0].handle(
@@ -1266,13 +1267,70 @@ test("browser_click dwells within bounds and moves mouse to a jittered point ins
     null
   );
   assert.equal(customRes, "clicked-custom");
-  assert.deepEqual(customSleeps, [200]);
+  assert.deepEqual(customSleeps, [175]);
   assert.equal(customMoves.length, 1);
-  assert.ok(customMoves[0].x >= 50 && customMoves[0].x <= 150);
-  assert.ok(customMoves[0].y >= 80 && customMoves[0].y <= 120);
-  assert.equal(customMoves[0].x, 120);
-  assert.equal(customMoves[0].y, 92);
-  assert.equal(customMoves[0].opts.steps, 8);
+  assert.equal(customMoves[0].x, 110);
+  assert.equal(customMoves[0].y, 96);
+  assert.equal(customMoves[0].opts.steps, 7);
+});
+
+test("browser_click scrolls target into view before reading boundingBox and moves to post-scroll coordinates", async () => {
+  resetSensitiveState();
+  const events = [];
+  const scrollCalls = [];
+  const moves = [];
+  let scrolled = false;
+  const browserTools = [
+    {
+      schema: { name: "browser_click" },
+      async handle() {
+        events.push("handle");
+        return "clicked";
+      },
+    },
+  ];
+  hardenTools(
+    { browserTools },
+    {
+      sleep: async (ms) => events.push(`sleep:${ms}`),
+      random: () => 0.5,
+    }
+  );
+  const context = {
+    redactSecrets: (s) => s,
+    currentTab: () => ({
+      modalStates: () => [],
+      targetLocator: async () => ({
+        locator: {
+          scrollIntoViewIfNeeded: async (opts) => {
+            scrollCalls.push(opts);
+            events.push("scroll");
+            scrolled = true;
+          },
+          boundingBox: async () => {
+            events.push("bbox");
+            return scrolled
+              ? { x: 100, y: 300, width: 200, height: 40 }
+              : { x: 100, y: 1200, width: 200, height: 40 };
+          },
+        },
+      }),
+      page: {
+        locator: () => ({ count: async () => 0 }),
+        mouse: {
+          move: async (x, y, opts) => {
+            events.push("move");
+            moves.push({ x, y, opts });
+          },
+        },
+      },
+    }),
+  };
+
+  assert.equal(await browserTools[0].handle(context, { target: "e9" }, {}, null), "clicked");
+  assert.deepEqual(scrollCalls, [{ timeout: 1000 }]);
+  assert.deepEqual(moves, [{ x: 200, y: 320, opts: { steps: 10 } }]);
+  assert.deepEqual(events, ["sleep:450", "scroll", "bbox", "move", "handle"]);
 });
 
 test("browser_click skips dwell and pointer move when a modal state is pending or tab is absent", async () => {
@@ -1327,7 +1385,7 @@ test("browser_click skips dwell and pointer move when a modal state is pending o
   assert.deepEqual(calls, { sleep: 0, targetLocator: 0, move: 0, handle: 2 });
 });
 
-test("browser_click fails open to baseHandle on null/invalid/throwing/timed-out boundingBox, missing mouse, or failed move", async () => {
+test("browser_click fails open to baseHandle on null/invalid/throwing/timed-out probe or failed move", async () => {
   resetSensitiveState();
   const validBox = { x: 10, y: 20, width: 40, height: 20 };
   const cases = [
@@ -1387,6 +1445,44 @@ test("browser_click fails open to baseHandle on null/invalid/throwing/timed-out 
       checkFast: true,
     },
     {
+      name: "throwing scrollIntoViewIfNeeded",
+      tab: (record) => ({
+        modalStates: () => [],
+        targetLocator: async () => ({
+          locator: {
+            scrollIntoViewIfNeeded: async () => {
+              throw new Error("scroll failed");
+            },
+            boundingBox: async () => {
+              record("bbox");
+              return validBox;
+            },
+          },
+        }),
+        page: {
+          mouse: { move: async () => record("move") },
+        },
+      }),
+      expectMove: false,
+    },
+    {
+      name: "timed-out scrollIntoViewIfNeeded",
+      tab: (record) => ({
+        modalStates: () => [],
+        targetLocator: async () => ({
+          locator: {
+            scrollIntoViewIfNeeded: () => new Promise(() => {}),
+            boundingBox: async () => validBox,
+          },
+        }),
+        page: {
+          mouse: { move: async () => record("move") },
+        },
+      }),
+      expectMove: false,
+      checkFast: true,
+    },
+    {
       name: "throwing targetLocator",
       tab: (record) => ({
         modalStates: () => [],
@@ -1398,19 +1494,6 @@ test("browser_click fails open to baseHandle on null/invalid/throwing/timed-out 
         },
       }),
       expectMove: false,
-    },
-    {
-      name: "missing page.mouse",
-      tab: (record) => ({
-        modalStates: () => [],
-        targetLocator: async () => {
-          record("targetLocator");
-          return { locator: { boundingBox: async () => validBox } };
-        },
-        page: {},
-      }),
-      expectMove: false,
-      expectTargetLocator: false,
     },
     {
       name: "sync-throwing mouse.move",
@@ -1477,9 +1560,6 @@ test("browser_click fails open to baseHandle on null/invalid/throwing/timed-out 
     assert.equal(res, "ok", tc.name);
     assert.ok(events.includes("handle"), tc.name);
     assert.equal(events.includes("move"), tc.expectMove, tc.name);
-    if (tc.expectTargetLocator === false) {
-      assert.equal(events.includes("targetLocator"), false, tc.name);
-    }
     if (tc.checkFast) {
       assert.ok(elapsed < 400, `${tc.name}: expected < 400ms, got ${elapsed}ms`);
     }
