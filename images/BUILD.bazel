@@ -110,12 +110,53 @@ pkg_tar(
     strip_prefix = "/web/ui/storybook-static",
 )
 
+exec_files(
+    name = "preview_storybook_console_files",
+    srcs = ["//services/console/ui:storybook_dist"],
+)
+
+pkg_tar(
+    name = "preview_storybook_console",
+    srcs = [":preview_storybook_console_files"],
+    package_dir = "/app/storybook/console",
+    strip_prefix = "/services/console/ui/storybook-static",
+)
+
+exec_files(
+    name = "preview_storybook_setup_wizard_files",
+    srcs = ["//services/setup-wizard/ui:storybook_dist"],
+)
+
+pkg_tar(
+    name = "preview_storybook_setup_wizard",
+    srcs = [":preview_storybook_setup_wizard_files"],
+    package_dir = "/app/storybook/setup-wizard",
+    strip_prefix = "/services/setup-wizard/ui/storybook-static",
+)
+
+exec_files(
+    name = "preview_storybook_site_files",
+    srcs = ["//web/site:storybook_dist"],
+)
+
+pkg_tar(
+    name = "preview_storybook_site",
+    srcs = [":preview_storybook_site_files"],
+    package_dir = "/app/storybook/site",
+    strip_prefix = "/web/site/storybook-static",
+)
+
 aerial_go_image(
     name = "preview",
     bin_path = "/app/preview",
     env = {"PORT": "4033"},
     exposed_ports = ["4033/tcp"],
-    extra_tars = [":preview_storybook_dist"],
+    extra_tars = [
+        ":preview_storybook_dist",
+        ":preview_storybook_console",
+        ":preview_storybook_setup_wizard",
+        ":preview_storybook_site",
+    ],
 )
 
 aerial_go_image(
