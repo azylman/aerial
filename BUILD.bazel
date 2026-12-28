@@ -68,6 +68,7 @@ exports_files(
         ".bazelignore",
         ".golangci.yml",
         "CHANGELOG.md",
+        "LICENSE",
         "go.mod",
         "go.sum",
         "pnpm-lock.yaml",
@@ -80,6 +81,13 @@ js_library(
     name = "changelog_js",
     srcs = ["CHANGELOG.md"],
     data = ["CHANGELOG.md"],
+    visibility = ["//visibility:public"],
+)
+
+js_library(
+    name = "license_js",
+    srcs = ["LICENSE"],
+    data = ["LICENSE"],
     visibility = ["//visibility:public"],
 )
 
