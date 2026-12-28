@@ -1,0 +1,61 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { Toggle, ToggleGroup } from './Toggle';
+
+const meta: Meta<typeof Toggle> = {
+  title: 'Primitives/Toggle',
+  component: Toggle,
+  args: {
+    children: 'Live tail',
+    variant: 'pill',
+    size: 'md',
+    disabled: false,
+    defaultPressed: false,
+  },
+  argTypes: {
+    variant: {
+      control: 'select',
+      options: ['pill', 'segmented'],
+    },
+    size: {
+      control: 'select',
+      options: ['sm', 'md'],
+    },
+  },
+};
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Default: Story = {};
+
+export const Groups: Story = {
+  render: () => (
+    <div className="flex flex-col items-start gap-6">
+      <div className="space-y-2">
+        <p className="text-xs font-medium text-ink-muted">Segmented (single)</p>
+        <ToggleGroup aria-label="View mode" variant="segmented" defaultValue={['timeline']}>
+          <Toggle value="timeline">Timeline</Toggle>
+          <Toggle value="graph">Graph</Toggle>
+          <Toggle value="table">Table</Toggle>
+        </ToggleGroup>
+      </div>
+      <div className="space-y-2">
+        <p className="text-xs font-medium text-ink-muted">Pill (multiple, small)</p>
+        <ToggleGroup
+          aria-label="Log severity"
+          variant="pill"
+          size="sm"
+          multiple
+          defaultValue={['error', 'warn']}
+        >
+          <Toggle value="error">Error</Toggle>
+          <Toggle value="warn">Warn</Toggle>
+          <Toggle value="info">Info</Toggle>
+          <Toggle value="debug" disabled>
+            Debug
+          </Toggle>
+        </ToggleGroup>
+      </div>
+    </div>
+  ),
+};
