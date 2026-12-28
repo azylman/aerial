@@ -1,22 +1,10 @@
-load("//build:node_test.bzl", "node_test")
-
 exports_files(
     ["nginx.conf"],
     visibility = ["//visibility:public"],
 )
 
 filegroup(
-    name = "app",
-    srcs = glob(["app/**"]),
+    name = "fallback",
+    srcs = glob(["fallback/*.md"]),
     visibility = ["//visibility:public"],
-)
-
-node_test(
-    name = "syntax_test",
-    checks = [
-        "services/docs-service/app/assets/js/plugins/docsify-chrome.js",
-        "services/docs-service/app/assets/js/plugins/docsify-mermaid.js",
-        "services/docs-service/app/assets/js/plugins/docsify-theme.js",
-    ],
-    data = [":app"],
 )
