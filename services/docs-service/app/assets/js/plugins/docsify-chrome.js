@@ -12,7 +12,9 @@
   var activeObserver = null;
   var activeScrollCleanup = null;
   var activeResizeObserver = null;
+  var activeVm = null;
   var globalListenersBound = false;
+  var SHEET_SCROLL_GAP_PX = 18;
 
   function prefersReducedMotion() {
     try {
@@ -33,12 +35,20 @@
     }
   }
 
-  function updateSheetBarHeight(sheetBar) {
-    if (!sheetBar) return;
+  function updateSheetBarHeight(sheetBar, vm) {
+    if (!sheetBar) return 0;
     var height = Math.ceil(sheetBar.getBoundingClientRect().height || 0);
     if (height > 0) {
       document.documentElement.style.setProperty('--aerial-sheet-bar-h', height + 'px');
     }
+    var topMargin = (!isMobileViewport() && height > 0) ? (height + SHEET_SCROLL_GAP_PX) : 0;
+    window.$docsify = window.$docsify || {};
+    window.$docsify.topMargin = topMargin;
+    var targetVm = vm || activeVm;
+    if (targetVm && targetVm.config) {
+      targetVm.config.topMargin = topMargin;
+    }
+    return topMargin;
   }
 
   function ensureSidebarBackdrop() {
@@ -177,13 +187,18 @@
     return heading.textContent.replace(/\s+/g, ' ').trim();
   }
 
-  function updateSheetChrome() {
+  function updateSheetChrome(vm) {
     cleanupObservers();
+    if (vm) activeVm = vm;
 
     var sheetBar = ensureSheetBar();
     ensureSidebarBackdrop();
     ensureSearchShortcutHint();
     if (!sheetBar) return;
+
+    var prevTopMargin = (window.$docsify && typeof window.$docsify.topMargin === 'number')
+      ? window.$docsify.topMargin
+      : 0;
 
     var article = document.querySelector('.content > .markdown-section');
     var currentEl = sheetBar.querySelector('.aerial-breadcrumb-current');
@@ -215,7 +230,7 @@
       pill.addEventListener('click', function () {
         var target = document.getElementById(id);
         if (!target) return;
-        updateSheetBarHeight(sheetBar);
+        updateSheetBarHeight(sheetBar, vm);
         setActivePill(pillsContainer, id);
         target.scrollIntoView({
           behavior: prefersReducedMotion() ? 'auto' : 'smooth',
@@ -227,11 +242,19 @@
       pillById[id] = pill;
     });
 
-    updateSheetBarHeight(sheetBar);
+    var nextTopMargin = updateSheetBarHeight(sheetBar, vm);
+
+    // Docsify calls $resetEvents() (which reads topMargin to scroll to ?id=) before hook.doneEach,
+    // so if rebuilding jump pills changed the sticky bar height, re-run it with the updated margin.
+    if (!isMobileViewport() && prevTopMargin !== nextTopMargin &&
+        vm && vm.route && vm.route.query && vm.route.query.id &&
+        typeof vm.$resetEvents === 'function') {
+      vm.$resetEvents();
+    }
 
     if (typeof window.ResizeObserver === 'function' && !activeResizeObserver) {
       activeResizeObserver = new window.ResizeObserver(function () {
-        updateSheetBarHeight(sheetBar);
+        updateSheetBarHeight(sheetBar, activeVm);
       });
       activeResizeObserver.observe(sheetBar);
     }
@@ -346,19 +369,26 @@
         document.body.classList.remove('close');
       }
     });
+
+    window.addEventListener('resize', function () {
+      var sheetBar = document.querySelector('.content > .aerial-sheet-bar');
+      updateSheetBarHeight(sheetBar, activeVm);
+    }, { passive: true });
   }
 
   window.$docsify = window.$docsify || {};
-  window.$docsify.plugins = [].concat(function (hook) {
+  window.$docsify.plugins = [].concat(function (hook, vm) {
     hook.mounted(function () {
+      activeVm = vm;
       bindGlobalShortcuts();
-      ensureSheetBar();
+      var sheetBar = ensureSheetBar();
       ensureSidebarBackdrop();
       ensureSearchShortcutHint();
+      updateSheetBarHeight(sheetBar, vm);
     });
 
     hook.doneEach(function () {
-      updateSheetChrome();
+      updateSheetChrome(vm);
     });
   }, window.$docsify.plugins || []);
 })();

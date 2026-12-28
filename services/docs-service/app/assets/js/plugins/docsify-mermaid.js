@@ -112,6 +112,21 @@
     }
   }
 
+  function getFocusableElements(container) {
+    if (!container || typeof container.querySelectorAll !== 'function') return [];
+    var nodes = container.querySelectorAll(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])'
+    );
+    var focusable = [];
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      var visible = el.offsetParent !== null ||
+        (typeof el.getClientRects === 'function' && el.getClientRects().length > 0);
+      if (visible) focusable.push(el);
+    }
+    return focusable;
+  }
+
   function bindModalEvents() {
     if (modalEventsBound || typeof document === 'undefined') return;
     modalEventsBound = true;
@@ -130,9 +145,38 @@
     });
 
     document.addEventListener('keydown', function (event) {
-      if (event.key === 'Escape' && expandedCard) {
+      if (!expandedCard) return;
+
+      if (event.key === 'Escape') {
         event.preventDefault();
         closeExpandedCard();
+        return;
+      }
+
+      if (event.key === 'Tab') {
+        var focusable = getFocusableElements(expandedCard);
+        if (focusable.length === 0) {
+          event.preventDefault();
+          return;
+        }
+        var first = focusable[0];
+        var last = focusable[focusable.length - 1];
+        if (focusable.length === 1) {
+          event.preventDefault();
+          first.focus();
+          return;
+        }
+        var active = document.activeElement;
+        if (!expandedCard.contains(active)) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+        } else if (event.shiftKey && active === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && active === last) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     });
   }
