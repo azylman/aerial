@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { StartpageConfigResponse, StartpageWidgetsResponse } from '../api/startpage';
 import type {
   BuildDetailAPIResponse,
   BuildsAPIResponse,
@@ -20,7 +21,7 @@ export interface Resource<T> {
   readonly error: string | null;
 }
 
-export type TabId = 'telemetry' | 'tasks' | 'schedules' | 'memory' | 'builds' | 'docket';
+export type TabId = 'telemetry' | 'tasks' | 'schedules' | 'memory' | 'builds' | 'docket' | 'startpage';
 
 export type DrawerState =
   | { readonly kind: 'closed' }
@@ -47,6 +48,10 @@ export interface ConsoleState {
     readonly list: Resource<DocketTasksAPIResponse>;
     readonly search: Resource<DocketSearchAPIResponse>;
     readonly detail: Resource<DocketTaskLookup>;
+  };
+  readonly startpage: {
+    readonly config: Resource<StartpageConfigResponse>;
+    readonly widgets: Resource<StartpageWidgetsResponse>;
   };
   readonly drawer: DrawerState;
   readonly ui: { readonly activeTab: TabId };
@@ -75,6 +80,10 @@ export interface ConsoleActions {
   readonly failDocketSearch: (error: string) => void;
   readonly setDocketTask: (data: DocketTaskLookup) => void;
   readonly failDocketTask: (error: string) => void;
+  readonly setStartpageConfig: (data: StartpageConfigResponse) => void;
+  readonly failStartpageConfig: (error: string) => void;
+  readonly setStartpageWidgets: (data: StartpageWidgetsResponse) => void;
+  readonly failStartpageWidgets: (error: string) => void;
   readonly openDrawer: (drawer: Exclude<DrawerState, { kind: 'closed' }>) => void;
   readonly closeDrawer: () => void;
   readonly setActiveTab: (tab: TabId) => void;
@@ -113,7 +122,10 @@ function entityGraphPayloadError(data: EntityGraphAPIResponse): string | null {
 export const useConsoleStore = create<ConsoleStore>()((set) => {
   // Every setter returns the current state object when nothing changed, which zustand treats as
   // a no-op: no listener runs, so an unchanged poll costs zero selector calls and zero renders.
-  const patchSlice = <K extends 'status' | 'schedules' | 'memory' | 'builds' | 'docket', F extends keyof ConsoleState[K]>(
+  const patchSlice = <
+    K extends 'status' | 'schedules' | 'memory' | 'builds' | 'docket' | 'startpage',
+    F extends keyof ConsoleState[K],
+  >(
     slice: K,
     field: F,
     next: (prev: ConsoleState[K][F]) => ConsoleState[K][F],
@@ -130,6 +142,7 @@ export const useConsoleStore = create<ConsoleStore>()((set) => {
     memory: { facts: EMPTY_RESOURCE, factsCount: null, graph: EMPTY_RESOURCE },
     builds: { list: EMPTY_RESOURCE, detail: EMPTY_RESOURCE },
     docket: { list: EMPTY_RESOURCE, search: EMPTY_RESOURCE, detail: EMPTY_RESOURCE },
+    startpage: { config: EMPTY_RESOURCE, widgets: EMPTY_RESOURCE },
     drawer: CLOSED_DRAWER,
     ui: { activeTab: 'telemetry' },
     selectedAgent: 'all',
@@ -171,6 +184,10 @@ export const useConsoleStore = create<ConsoleStore>()((set) => {
     failDocketSearch: (error) => patchSlice('docket', 'search', (prev) => fault(prev, error)),
     setDocketTask: (data) => patchSlice('docket', 'detail', (prev) => settle(prev, data)),
     failDocketTask: (error) => patchSlice('docket', 'detail', (prev) => fault(prev, error)),
+    setStartpageConfig: (data) => patchSlice('startpage', 'config', (prev) => settle(prev, data)),
+    failStartpageConfig: (error) => patchSlice('startpage', 'config', (prev) => fault(prev, error)),
+    setStartpageWidgets: (data) => patchSlice('startpage', 'widgets', (prev) => settle(prev, data)),
+    failStartpageWidgets: (error) => patchSlice('startpage', 'widgets', (prev) => fault(prev, error)),
 
     openDrawer: (drawer) => set((state) => (sameDrawer(state.drawer, drawer) ? state : { drawer })),
     closeDrawer: () => set((state) => (state.drawer.kind === 'closed' ? state : { drawer: CLOSED_DRAWER })),

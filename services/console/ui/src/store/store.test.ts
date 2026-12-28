@@ -52,7 +52,7 @@ describe('fault', () => {
 });
 
 type SliceName = keyof ConsoleState;
-const SLICES: readonly SliceName[] = ['status', 'schedules', 'memory', 'builds', 'docket', 'drawer', 'ui', 'selectedAgent'];
+const SLICES: readonly SliceName[] = ['status', 'schedules', 'memory', 'builds', 'docket', 'startpage', 'drawer', 'ui', 'selectedAgent'];
 
 const CLUSTER = { system_time: 't1', services: [{ name: 'eri', status: 'healthy' }] };
 const RUNS = { status: 'ok', total: 1, limit: 50, offset: 0, runs: [{ id: 'r1', status: 'success' }] };
@@ -106,6 +106,10 @@ const actionRows: ActionRow[] = [
   { name: 'setDocketTask', seed: {}, action: 'setDocketTask', arg: LOOKUP, wantNotified: true, wantSlice: 'docket', wantValue: { list: EMPTY, search: EMPTY, detail: ok(LOOKUP) } },
   { name: 'setDocketTask with equal data is silent', seed: { docket: { list: EMPTY, search: EMPTY, detail: ok(LOOKUP) } }, action: 'setDocketTask', arg: LOOKUP, wantNotified: false, wantSlice: 'docket', wantValue: { list: EMPTY, search: EMPTY, detail: ok(LOOKUP) } },
   { name: 'failDocketTask', seed: {}, action: 'failDocketTask', arg: 'down', wantNotified: true, wantSlice: 'docket', wantValue: { list: EMPTY, search: EMPTY, detail: { data: null, error: 'down' } } },
+  { name: 'setStartpageConfig', seed: {}, action: 'setStartpageConfig', arg: { title: 'Aerial', weather_enabled: false, groups: [], bookmarks: [] }, wantNotified: true, wantSlice: 'startpage', wantValue: { config: ok({ title: 'Aerial', weather_enabled: false, groups: [], bookmarks: [] }), widgets: EMPTY } },
+  { name: 'failStartpageConfig', seed: {}, action: 'failStartpageConfig', arg: 'down', wantNotified: true, wantSlice: 'startpage', wantValue: { config: { data: null, error: 'down' }, widgets: EMPTY } },
+  { name: 'setStartpageWidgets', seed: {}, action: 'setStartpageWidgets', arg: { fetched_at: 't1', health: {}, widgets: {} }, wantNotified: true, wantSlice: 'startpage', wantValue: { config: EMPTY, widgets: ok({ fetched_at: 't1', health: {}, widgets: {} }) } },
+  { name: 'failStartpageWidgets', seed: {}, action: 'failStartpageWidgets', arg: 'down', wantNotified: true, wantSlice: 'startpage', wantValue: { config: EMPTY, widgets: { data: null, error: 'down' } } },
   { name: 'openDrawer task', seed: {}, action: 'openDrawer', arg: { kind: 'task', id: 3 }, wantNotified: true, wantSlice: 'drawer', wantValue: { kind: 'task', id: 3 } },
   { name: 'openDrawer same task is silent', seed: { drawer: { kind: 'task', id: 3 } }, action: 'openDrawer', arg: { kind: 'task', id: 3 }, wantNotified: false, wantSlice: 'drawer', wantValue: { kind: 'task', id: 3 } },
   { name: 'openDrawer other task', seed: { drawer: { kind: 'task', id: 3 } }, action: 'openDrawer', arg: { kind: 'task', id: 4 }, wantNotified: true, wantSlice: 'drawer', wantValue: { kind: 'task', id: 4 } },
@@ -152,13 +156,14 @@ describe('useConsoleStore actions', () => {
   });
 
   it('starts on telemetry with every resource empty and the drawer closed', () => {
-    const { status, schedules, memory, builds, docket, drawer, ui, selectedAgent } = useConsoleStore.getState();
-    expect({ status, schedules, memory, builds, docket, drawer, ui, selectedAgent }).toEqual({
+    const { status, schedules, memory, builds, docket, startpage, drawer, ui, selectedAgent } = useConsoleStore.getState();
+    expect({ status, schedules, memory, builds, docket, startpage, drawer, ui, selectedAgent }).toEqual({
       status: { cluster: { data: null, error: null } },
       schedules: { list: { data: null, error: null }, runs: { data: null, error: null } },
       memory: { facts: { data: null, error: null }, factsCount: null, graph: { data: null, error: null } },
       builds: { list: { data: null, error: null }, detail: { data: null, error: null } },
       docket: { list: { data: null, error: null }, search: { data: null, error: null }, detail: { data: null, error: null } },
+      startpage: { config: { data: null, error: null }, widgets: { data: null, error: null } },
       drawer: { kind: 'closed' },
       ui: { activeTab: 'telemetry' },
       selectedAgent: 'all',

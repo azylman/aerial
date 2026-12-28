@@ -78,7 +78,7 @@ const BADGES_NO_STATUS = { ...BADGES_ALL, Tasks: '0' };
 const BRAND = ['Aerial Console'];
 
 const SHELL_COUNTS: readonly CountExpectation[] = [
-  { selector: '.view-tab-btn', count: 6 },
+  { selector: '.view-tab-btn', count: 7 },
   { selector: '.tab-badge', count: 4 },
 ];
 
@@ -421,7 +421,7 @@ const docketExpect = (texts: readonly string[], counts: readonly CountExpectatio
   badges: BADGES_NO_STATUS,
   texts: ['Docket', ...texts],
   counts: [
-    { selector: '.view-tab-btn', count: 6 },
+    { selector: '.view-tab-btn', count: 7 },
     { selector: '#tab-docket-btn .tab-badge', count: 0 },
     { selector: '.docket-pills .cat-pill.active', count: 1 },
     ...counts,
@@ -469,7 +469,7 @@ export const CONSOLE_ROWS: readonly ConsoleRow[] = [
       badges: BADGES_NO_STATUS,
       texts: [...BRAND, PERMET_STATIC],
       counts: [
-        { selector: '.view-tab-btn', count: 6 },
+        { selector: '.view-tab-btn', count: 7 },
       ],
     },
   },
