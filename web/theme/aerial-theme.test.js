@@ -130,8 +130,8 @@ test('aerial-tokens.css RGB triplets match their hex colours', () => {
 });
 
 test('aerial-tokens.css defines frosted glass and ambient backdrop tokens for dark and light themes', () => {
-  const darkBlock = TOKENS.match(/:root,\s*:root\[data-theme="dark"\],\s*html\.dark\s*\{([^}]*)\}/);
-  const lightBlock = TOKENS.match(/:root\[data-theme="light"\],\s*html\.light\s*\{([^}]*)\}/);
+  const darkBlock = TOKENS.match(/:root,\s*:root\[data-theme="dark"\],\s*html\.dark,\s*\[data-theme="dark"\]\s*\{([^}]*)\}/);
+  const lightBlock = TOKENS.match(/:root\[data-theme="light"\],\s*html\.light,\s*\[data-theme="light"\]\s*\{([^}]*)\}/);
   assert.ok(darkBlock, 'expected dark semantic block in aerial-tokens.css');
   assert.ok(lightBlock, 'expected light semantic block in aerial-tokens.css');
 

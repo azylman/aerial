@@ -1,2 +1,19 @@
 @import "tailwindcss";
 @import "../src/styles/theme.css";
+
+/*
+ * Semantic palette tokens for nested [data-theme] containers come from
+ * web/theme/aerial-tokens.css; keep color-scheme scoped per pane for native UI.
+ */
+[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+}
+
+/* Let the preview decorator control stage padding consistently across single & dual theme modes. */
+body.sb-main-padded {
+  padding: 0 !important;
+}

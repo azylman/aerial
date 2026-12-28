@@ -1,6 +1,7 @@
 import type { ComponentPropsWithRef } from 'react';
 import { Dialog as BaseDialog } from '@base-ui/react/dialog';
 import { cn } from '../../lib/cn';
+import { usePortalContainer } from '../../lib/PortalContainer';
 
 export type DrawerSide = 'right' | 'left' | 'bottom';
 export type DrawerSize = 'sm' | 'md';
@@ -88,8 +89,14 @@ function DrawerTrigger(props: DrawerTriggerProps) {
   return <BaseDialog.Trigger {...props} />;
 }
 
-function DrawerPortal(props: DrawerPortalProps) {
-  return <BaseDialog.Portal {...props} />;
+function DrawerPortal({ container, ...props }: DrawerPortalProps) {
+  const resolvedContainer = usePortalContainer(container);
+  return (
+    <BaseDialog.Portal
+      {...props}
+      {...(resolvedContainer !== undefined ? { container: resolvedContainer } : {})}
+    />
+  );
 }
 
 function DrawerBackdrop({ className, ...props }: DrawerBackdropProps) {

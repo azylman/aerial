@@ -1,4 +1,9 @@
 export { cn } from './lib/cn';
+export {
+  PortalContainerProvider,
+  type PortalContainer,
+  type PortalContainerProviderProps,
+} from './lib/PortalContainer';
 export { useCopyToClipboard, type CopyToClipboardResult } from './lib/useCopyToClipboard';
 
 export {
