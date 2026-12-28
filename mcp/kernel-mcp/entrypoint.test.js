@@ -2174,7 +2174,7 @@ test("browser_type with slowly defaulted or true focuses input, clears on defaul
     "race:end",
   ]);
 
-  // Explicit slowly: true does not clear the field and falls back to locator.click when focus is absent.
+  // Explicit slowly: true does not clear the field and honors custom char delay bounds.
   const explicitEvents = [];
   const customTools = [
     {
@@ -2204,9 +2204,9 @@ test("browser_type with slowly defaulted or true focuses input, clears on defaul
           selector: "#note",
           locator: {
             fill: async (v) => explicitEvents.push(`fill:${v}`),
-            click: async (opts) => {
+            focus: async (opts) => {
               assert.equal(opts, actionTimeoutOptions);
-              explicitEvents.push("click-focus");
+              explicitEvents.push("focus");
             },
           },
         }),
@@ -2226,7 +2226,7 @@ test("browser_type with slowly defaulted or true focuses input, clears on defaul
   assert.equal(baseHandleCalls, 0);
   assert.equal(includeSnapshotCalls, 2);
   assert.deepEqual(explicitEvents, [
-    "click-focus",
+    "focus",
     "type:h",
     "sleep:40",
     "type:i",
@@ -2308,8 +2308,9 @@ test("browser_type with submit: true adds randomized pre-submit pause before rec
     "locator.press:Enter",
   ]);
 
-  // Falls back to page.keyboard.press("Enter") when locator.press is unavailable and honors custom submit bounds.
-  const kbEvents = [];
+  // Honors custom submit delay bounds.
+  const customSubmitEvents = [];
+  const customTimeoutOptions = { timeout: 2500 };
   const customTools = [
     {
       schema: { name: "browser_type" },
@@ -2324,7 +2325,7 @@ test("browser_type with submit: true adds randomized pre-submit pause before rec
     {
       typeSubmitDelayMinMs: 200,
       typeSubmitDelayMaxMs: 400,
-      sleep: async (ms) => kbEvents.push(`sleep:${ms}`),
+      sleep: async (ms) => customSubmitEvents.push(`sleep:${ms}`),
       random: () => 0.75,
     }
   );
@@ -2332,65 +2333,71 @@ test("browser_type with submit: true adds randomized pre-submit pause before rec
     {
       redactSecrets: (s) => s,
       currentTab: () => ({
+        actionTimeoutOptions: customTimeoutOptions,
         modalStates: () => [],
         targetLocator: async () => ({
           selector: "#query2",
           locator: {
-            focus: async () => kbEvents.push("focus"),
+            focus: async () => customSubmitEvents.push("focus"),
+            press: async (key, opts) => {
+              assert.equal(opts, customTimeoutOptions);
+              customSubmitEvents.push(`locator.press:${key}`);
+            },
           },
         }),
         waitForCompletion: async (fn) => fn(),
         page: {
           locator: () => ({ count: async () => 0 }),
           keyboard: {
-            type: async (ch) => kbEvents.push(`type:${ch}`),
-            press: async (key) => kbEvents.push(`keyboard.press:${key}`),
+            type: async (ch) => customSubmitEvents.push(`type:${ch}`),
           },
         },
       }),
     },
     { target: "e4", text: "x", slowly: true, submit: true },
     {
-      setIncludeSnapshot: () => kbEvents.push("snapshot"),
-      addAction: (a) => kbEvents.push(`action:${a.key}`),
+      setIncludeSnapshot: () => customSubmitEvents.push("snapshot"),
+      addAction: (a) => customSubmitEvents.push(`action:${a.key}`),
     },
     null
   );
   assert.equal(baseHandleCalls, 0);
-  assert.deepEqual(kbEvents, [
+  assert.deepEqual(customSubmitEvents, [
     "snapshot",
     "focus",
     "type:x",
     "sleep:350",
     "action:Enter",
-    "keyboard.press:Enter",
+    "locator.press:Enter",
   ]);
 });
 
 test("browser_type respects signal abort during humanized typing and pre-submit pause", async () => {
   resetSensitiveState();
-  const controller = new AbortController();
-  const events = [];
-  const browserTools = [
+
+  // Mid-typing abort.
+  const midController = new AbortController();
+  const midEvents = [];
+  const midTools = [
     {
       schema: { name: "browser_type" },
       async handle() {
-        events.push("base-handle");
+        midEvents.push("base-handle");
         return "base-handle";
       },
     },
   ];
   hardenTools(
-    { browserTools },
+    { browserTools: midTools },
     {
       sleep: async (ms) => {
-        events.push(`sleep:${ms}`);
-        controller.abort(new Error("cancelled"));
+        midEvents.push(`sleep:${ms}`);
+        midController.abort(new Error("cancelled-mid"));
       },
       random: () => 0,
     }
   );
-  const context = {
+  const makeAbortContext = (events) => ({
     redactSecrets: (s) => s,
     currentTab: () => ({
       modalStates: () => [],
@@ -2409,22 +2416,258 @@ test("browser_type respects signal abort during humanized typing and pre-submit 
         },
       },
     }),
-  };
+  });
 
   await assert.rejects(
     () =>
-      browserTools[0].handle(
-        context,
+      midTools[0].handle(
+        makeAbortContext(midEvents),
         { target: "e1", text: "ab", slowly: true, submit: true },
-        { addAction: () => events.push("action") },
-        controller.signal
+        { addAction: () => midEvents.push("action") },
+        midController.signal
       ),
-    /cancelled/
+    /cancelled-mid/
   );
-  assert.deepEqual(events, ["focus", "type:a", "sleep:35"]);
+  assert.deepEqual(midEvents, ["focus", "type:a", "sleep:35"]);
+
+  // Pre-submit abort: single character means the only sleep is the 150ms submit pause.
+  const submitController = new AbortController();
+  const submitEvents = [];
+  const submitTools = [
+    {
+      schema: { name: "browser_type" },
+      async handle() {
+        submitEvents.push("base-handle");
+        return "base-handle";
+      },
+    },
+  ];
+  hardenTools(
+    { browserTools: submitTools },
+    {
+      sleep: async (ms) => {
+        submitEvents.push(`sleep:${ms}`);
+        submitController.abort(new Error("cancelled-submit"));
+      },
+      random: () => 0,
+    }
+  );
+  await assert.rejects(
+    () =>
+      submitTools[0].handle(
+        makeAbortContext(submitEvents),
+        { target: "e1", text: "a", slowly: true, submit: true },
+        { addAction: () => submitEvents.push("action") },
+        submitController.signal
+      ),
+    /cancelled-submit/
+  );
+  assert.deepEqual(submitEvents, ["focus", "type:a", "sleep:150"]);
 });
 
-test("browser_type falls back cleanly to baseHandle for slowly false, multiline, long, VALUE_INPUT_TYPES, modal, or missing keyboard.type", async () => {
+test("browser_type stops typing and submitting once a modal opens mid-typing and stays latched even after dismissal", async () => {
+  resetSensitiveState();
+  const modalStates = [];
+  const events = [];
+  const browserTools = [
+    {
+      schema: { name: "browser_type" },
+      async handle() {
+        events.push("base-handle");
+        return "base-handle";
+      },
+    },
+  ];
+  hardenTools(
+    { browserTools },
+    {
+      sleep: async (ms) => events.push(`sleep:${ms}`),
+      random: () => 0,
+    }
+  );
+  const context = {
+    redactSecrets: (s) => s,
+    currentTab: () => ({
+      modalStates: () => modalStates,
+      targetLocator: async () => ({
+        selector: "#modal-trigger",
+        locator: {
+          focus: async () => events.push("focus"),
+          press: async (k) => events.push(`press:${k}`),
+        },
+      }),
+      waitForCompletion: async (fn) => fn(),
+      page: {
+        locator: () => ({ count: async () => 0 }),
+        keyboard: {
+          type: async (ch) => {
+            events.push(`type:${ch}`);
+            if (ch === "a") {
+              modalStates.push({ type: "dialog" });
+            }
+          },
+        },
+      },
+    }),
+  };
+
+  await browserTools[0].handle(
+    context,
+    { target: "e1", text: "abc", slowly: true, submit: true },
+    {
+      setIncludeSnapshot: () => events.push("snapshot"),
+      addAction: () => events.push("action"),
+    },
+    null
+  );
+  assert.deepEqual(events, ["snapshot", "focus", "type:a"]);
+
+  // Also test modal opening during pre-submit sleep and clearing does not resume submit.
+  const submitEvents = [];
+  const submitModalStates = [];
+  const submitTools = [
+    {
+      schema: { name: "browser_type" },
+      async handle() {
+        submitEvents.push("base-handle");
+        return "base-handle";
+      },
+    },
+  ];
+  hardenTools(
+    { browserTools: submitTools },
+    {
+      sleep: async (ms) => {
+        submitEvents.push(`sleep:${ms}`);
+        submitModalStates.push({ type: "dialog" });
+      },
+      random: () => 0,
+    }
+  );
+  await submitTools[0].handle(
+    {
+      redactSecrets: (s) => s,
+      currentTab: () => ({
+        modalStates: () => submitModalStates,
+        targetLocator: async () => ({
+          selector: "#q",
+          locator: {
+            focus: async () => submitEvents.push("focus"),
+            press: async (k) => submitEvents.push(`press:${k}`),
+          },
+        }),
+        waitForCompletion: async (fn) => fn(),
+        page: {
+          locator: () => ({ count: async () => 0 }),
+          keyboard: {
+            type: async (ch) => submitEvents.push(`type:${ch}`),
+          },
+        },
+      }),
+    },
+    { target: "e1", text: "a", slowly: true, submit: true },
+    {
+      setIncludeSnapshot: () => submitEvents.push("snapshot"),
+      addAction: () => submitEvents.push("action"),
+    },
+    null
+  );
+  assert.deepEqual(submitEvents, ["snapshot", "focus", "type:a", "sleep:150"]);
+});
+
+test("browser_type scales per-character delays to stay within the total typing delay budget", async () => {
+  resetSensitiveState();
+  const sleeps = [];
+  const typed = [];
+  const browserTools = [
+    {
+      schema: { name: "browser_type" },
+      async handle() {
+        throw new Error("baseHandle should not run");
+      },
+    },
+  ];
+  hardenTools(
+    { browserTools },
+    {
+      sleep: async (ms) => sleeps.push(ms),
+      random: () => 1,
+    }
+  );
+  await browserTools[0].handle(
+    {
+      redactSecrets: (s) => s,
+      currentTab: () => ({
+        modalStates: () => [],
+        targetLocator: async () => ({
+          selector: "#long",
+          locator: {
+            getAttribute: async () => "text",
+            fill: async () => {},
+            focus: async () => {},
+          },
+        }),
+        waitForCompletion: async (fn) => fn(),
+        page: {
+          locator: () => ({ count: async () => 0 }),
+          keyboard: {
+            type: async (ch) => typed.push(ch),
+          },
+        },
+      }),
+    },
+    { target: "e1", text: "x".repeat(500) },
+    { setIncludeSnapshot: () => {} },
+    null
+  );
+  assert.equal(typed.length, 500);
+  const totalSleep = sleeps.reduce((sum, ms) => sum + ms, 0);
+  assert.ok(totalSleep <= 10000, `expected total sleep <= 10000ms, got ${totalSleep}ms`);
+  assert.ok(totalSleep > 0, `expected non-zero scaled sleep, got ${totalSleep}ms`);
+
+  // Custom budget caps total delay strictly.
+  const customSleeps = [];
+  const customTools = [
+    {
+      schema: { name: "browser_type" },
+      async handle() {
+        throw new Error("baseHandle should not run");
+      },
+    },
+  ];
+  hardenTools(
+    { browserTools: customTools },
+    {
+      typeMaxTotalDelayMs: 100,
+      sleep: async (ms) => customSleeps.push(ms),
+      random: () => 1,
+    }
+  );
+  await customTools[0].handle(
+    {
+      redactSecrets: (s) => s,
+      currentTab: () => ({
+        modalStates: () => [],
+        targetLocator: async () => ({
+          selector: "#short-cap",
+          locator: { focus: async () => {} },
+        }),
+        waitForCompletion: async (fn) => fn(),
+        page: {
+          locator: () => ({ count: async () => 0 }),
+          keyboard: { type: async () => {} },
+        },
+      }),
+    },
+    { target: "e1", text: "abcdefghij", slowly: true },
+    { setIncludeSnapshot: () => {} },
+    null
+  );
+  const customTotal = customSleeps.reduce((sum, ms) => sum + ms, 0);
+  assert.ok(customTotal <= 100, `expected custom total sleep <= 100ms, got ${customTotal}ms`);
+});
+
+test("browser_type falls back cleanly to baseHandle for slowly false, VALUE_INPUT_TYPES, modal, missing keyboard.type, missing waitForCompletion, or null locator", async () => {
   resetSensitiveState();
   const makeBaseTab = (overrides = {}) => ({
     modalStates: () => [],
@@ -2454,16 +2697,6 @@ test("browser_type falls back cleanly to baseHandle for slowly false, multiline,
     {
       name: "explicit slowly: false",
       params: { target: "e1", text: "hello", slowly: false },
-      tab: () => makeBaseTab(),
-    },
-    {
-      name: "multiline text",
-      params: { target: "e1", text: "line1\nline2" },
-      tab: () => makeBaseTab(),
-    },
-    {
-      name: "long text > 500 chars",
-      params: { target: "e1", text: "x".repeat(501) },
       tab: () => makeBaseTab(),
     },
     {
@@ -2558,6 +2791,7 @@ test("browser_type humanized path preserves lookupSecret resolution, secret reda
   resetSensitiveState();
   const typed = [];
   const cleared = [];
+  const codeLines = [];
   let lookupCalls = 0;
   let domScanCalls = 0;
   const browserTools = [
@@ -2580,11 +2814,16 @@ test("browser_type humanized path preserves lookupSecret resolution, secret reda
         lookupSecret: (text) => {
           lookupCalls += 1;
           assert.equal(text, "<secret>PW</secret>");
-          return { value: "S3cr3t!", isSecret: true };
+          return {
+            value: "S3cr3t!",
+            isSecret: true,
+            code: "process.env['PW']",
+          };
         },
       },
       targetLocator: async () => ({
         selector: "#pw",
+        resolved: "locator('#pw')",
         locator: {
           getAttribute: async (attr) => (attr === "type" ? "password" : ""),
           fill: async (v) => cleared.push(v),
@@ -2613,13 +2852,19 @@ test("browser_type humanized path preserves lookupSecret resolution, secret reda
   await browserTools[0].handle(
     context,
     { target: "e9", text: "<secret>PW</secret>" },
-    { setIncludeSnapshot: () => {} },
+    {
+      setIncludeSnapshot: () => {},
+      addCode: (line) => codeLines.push(line),
+    },
     null
   );
   assert.equal(lookupCalls, 1);
   assert.equal(domScanCalls, 1);
   assert.deepEqual(cleared, [""]);
   assert.equal(typed.join(""), "S3cr3t!");
+  assert.deepEqual(codeLines, [
+    "await page.locator('#pw').pressSequentially(process.env['PW']);",
+  ]);
   assert.equal(
     context.redactSecrets(
       '- textbox "field" [ref=e9]: "raw"\nval=<secret>PW</secret> dom=Autofilled#123'

@@ -59,6 +59,7 @@ const DEFAULT_TYPE_CHAR_DELAY_MIN_MS = 35;
 const DEFAULT_TYPE_CHAR_DELAY_MAX_MS = 125;
 const DEFAULT_TYPE_SUBMIT_DELAY_MIN_MS = 150;
 const DEFAULT_TYPE_SUBMIT_DELAY_MAX_MS = 350;
+const DEFAULT_TYPE_MAX_TOTAL_DELAY_MS = 10000;
 const TIMED_OUT = Symbol("timed_out");
 const CDP_RETRY_MAX_ATTEMPTS = 4;
 const CDP_RETRY_BASE_DELAY_MS = 500;
@@ -1231,6 +1232,11 @@ async function performHumanizedType(tab, params, response, signal, options = {})
     Number.isFinite(options.typeSubmitDelayMaxMs)
       ? Math.max(minSubmitDelay, options.typeSubmitDelayMaxMs)
       : Math.max(minSubmitDelay, DEFAULT_TYPE_SUBMIT_DELAY_MAX_MS);
+  const maxTotalDelayMs =
+    typeof options.typeMaxTotalDelayMs === "number" &&
+    Number.isFinite(options.typeMaxTotalDelayMs)
+      ? Math.max(0, options.typeMaxTotalDelayMs)
+      : DEFAULT_TYPE_MAX_TOTAL_DELAY_MS;
   const sleep =
     typeof options.sleep === "function" ? options.sleep : defaultSleep;
   const random =
@@ -1241,33 +1247,79 @@ async function performHumanizedType(tab, params, response, signal, options = {})
       signal.throwIfAborted();
     }
   };
+  // Latch once a modal appears so typing/submit never resumes even if the
+  // dialog is cleared before a pending sleep resolves.
+  let stoppedByModal = false;
+  const stopForModal = () => {
+    if (!stoppedByModal && hasPendingModalState(tab)) {
+      stoppedByModal = true;
+    }
+    return stoppedByModal;
+  };
 
   const runType = async () => {
     if (response && typeof response.setIncludeSnapshot === "function") {
       response.setIncludeSnapshot();
     }
+    // Mirror upstream playwright-core tools/backend/keyboard.ts: the slowly
+    // branch records pressSequentially via response.addCode (using secret.code
+    // so resolved secret values are never emitted) rather than response.addAction.
+    if (
+      response &&
+      typeof response.addCode === "function" &&
+      resolved.resolved &&
+      secret &&
+      secret.code !== undefined
+    ) {
+      response.addCode(
+        `await page.${resolved.resolved}.pressSequentially(${secret.code});`
+      );
+    }
     await tab.waitForCompletion(async () => {
-      if (typeof locator.focus === "function") {
-        await locator.focus(tab.actionTimeoutOptions);
-      } else if (typeof locator.click === "function") {
-        await locator.click(tab.actionTimeoutOptions);
+      if (stopForModal()) {
+        return;
       }
+      await locator.focus(tab.actionTimeoutOptions);
       const chars = Array.from(secretValue);
+      const gapCount = chars.length > 1 ? chars.length - 1 : 0;
+      const delayScale =
+        gapCount > 0 && gapCount * maxCharDelay > maxTotalDelayMs
+          ? maxTotalDelayMs / (gapCount * maxCharDelay)
+          : 1;
+      const effMinCharDelay = minCharDelay * delayScale;
+      const effMaxCharDelay = maxCharDelay * delayScale;
+      let remainingDelayBudgetMs = maxTotalDelayMs;
       for (let i = 0; i < chars.length; i += 1) {
+        if (stopForModal()) {
+          return;
+        }
         checkAborted();
         await tab.page.keyboard.type(chars[i]);
         if (i < chars.length - 1) {
-          const delayMs = nextDelayMs(minCharDelay, maxCharDelay);
+          if (stopForModal()) {
+            return;
+          }
+          const delayMs = Math.min(
+            nextDelayMs(effMinCharDelay, effMaxCharDelay),
+            remainingDelayBudgetMs
+          );
           if (delayMs > 0) {
+            remainingDelayBudgetMs -= delayMs;
             await sleep(delayMs);
           }
         }
       }
       if (params.submit) {
+        if (stopForModal()) {
+          return;
+        }
         checkAborted();
         const submitDelayMs = nextDelayMs(minSubmitDelay, maxSubmitDelay);
         if (submitDelayMs > 0) {
           await sleep(submitDelayMs);
+        }
+        if (stopForModal()) {
+          return;
         }
         checkAborted();
         if (response && typeof response.addAction === "function") {
@@ -1278,11 +1330,7 @@ async function performHumanizedType(tab, params, response, signal, options = {})
             modifiers: 0,
           });
         }
-        if (typeof locator.press === "function") {
-          await locator.press("Enter", tab.actionTimeoutOptions);
-        } else if (typeof tab.page.keyboard.press === "function") {
-          await tab.page.keyboard.press("Enter");
-        }
+        await locator.press("Enter", tab.actionTimeoutOptions);
       }
     });
   };
@@ -1339,8 +1387,8 @@ function hardenTools(tools, options = {}) {
         rawParams.slowly === undefined
       ) {
         const text = typeof rawParams.text === "string" ? rawParams.text : "";
-        // Newlines would press Enter and long text could exceed the action
-        // timeout, so only short single-line text defaults to slow typing.
+        // Newlines would press Enter and long text could exceed tool-call
+        // timeouts, so only short single-line text defaults to humanized typing.
         const slow = text.length <= SLOW_TYPE_MAX_CHARS && !/[\r\n]/.test(text);
         params = { ...rawParams, slowly: slow };
         defaulted = slow;
