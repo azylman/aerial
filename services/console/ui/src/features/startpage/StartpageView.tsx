@@ -1,31 +1,53 @@
-import { Badge, Banner, Button, Card, CardBody, EmptyState, Skeleton, Spinner } from '@aerial/ui';
-import { memo } from 'react';
+import { Badge, Banner, Button, cn, EmptyState, Skeleton, Spinner } from '@aerial/ui';
+import { memo, useMemo } from 'react';
 import {
   isExternalHref,
   type StartpageBookmarkGroup,
-  type StartpageGroup,
+  type StartpageBookmarkItem,
+  type StartpageCard,
 } from '../../api/startpage';
 import { usePollingSync } from '../../hooks/usePollingSync';
 import { useTabActive } from '../../hooks/useTabActive';
 import { useConsoleStore } from '../../store/store';
 import { syncStartpageConfig, syncStartpageWidgets, useStartpageRefresh } from './data';
 import { StartpageIcon } from './icons';
-import { ServiceCard } from './ServiceCard';
+import { ServiceCard, type ServiceCardAccent } from './ServiceCard';
 
 const STARTPAGE_CONFIG_POLL_MS = 300_000;
 const STARTPAGE_WIDGETS_POLL_MS = 30_000;
+const DENSE_WIDGET_ROW_THRESHOLD = 4;
+const BENTO_ACCENTS: readonly ServiceCardAccent[] = ['ok', 'accent', 'info', 'warn'];
 
-const DEFAULT_GRID_CLASS = 'grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3';
+interface PositionedCard {
+  readonly card: StartpageCard;
+  readonly groupName: string;
+  readonly accent: ServiceCardAccent;
+}
 
-const GROUP_GRID_CLASS: Readonly<Record<number, string>> = {
-  1: 'grid grid-cols-1 gap-3.5',
-  2: 'grid grid-cols-1 gap-3.5 md:grid-cols-2',
-  3: DEFAULT_GRID_CLASS,
-  4: 'grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-4',
-};
+function sortByOrder<T extends { readonly order: number }>(items: readonly T[]): T[] {
+  return [...items].sort((a, b) => a.order - b.order);
+}
 
-function groupGridClass(columns: number): string {
-  return GROUP_GRID_CLASS[columns] ?? DEFAULT_GRID_CLASS;
+function matchesCardQuery(card: StartpageCard, groupName: string, query: string): boolean {
+  if (query === '') return true;
+  return (
+    card.name.toLowerCase().includes(query) ||
+    (card.description?.toLowerCase().includes(query) ?? false) ||
+    groupName.toLowerCase().includes(query) ||
+    card.href.toLowerCase().includes(query) ||
+    card.id.toLowerCase().includes(query)
+  );
+}
+
+function matchesBookmarkQuery(item: StartpageBookmarkItem, groupName: string, query: string): boolean {
+  if (query === '') return true;
+  return (
+    item.name.toLowerCase().includes(query) ||
+    (item.abbr?.toLowerCase().includes(query) ?? false) ||
+    (item.description?.toLowerCase().includes(query) ?? false) ||
+    groupName.toLowerCase().includes(query) ||
+    item.href.toLowerCase().includes(query)
+  );
 }
 
 function formatTemp(value: number, units: string): string {
@@ -83,26 +105,85 @@ export const WeatherStrip = memo(function WeatherStrip() {
   );
 });
 
-const ServiceGroupSection = memo(function ServiceGroupSection({ group }: { readonly group: StartpageGroup }) {
+/**
+ * Atomic bento slot subscribing only to a boolean dense-layout flag so row value updates never
+ * re-render the surrounding grid or sibling cards.
+ */
+const BentoWidgetSlot = memo(function BentoWidgetSlot({
+  card,
+  accent,
+}: {
+  readonly card: StartpageCard;
+  readonly accent: ServiceCardAccent;
+}) {
+  const isWide = useConsoleStore((s) => {
+    if (card.widget_type === 'homeassistant') return true;
+    const rows = s.startpage.widgets.data?.widgets[card.id]?.rows;
+    return rows !== undefined && rows.length >= DENSE_WIDGET_ROW_THRESHOLD;
+  });
+
   return (
-    <section className="flex flex-col gap-3" aria-label={group.name}>
-      <div className="flex items-center justify-between gap-2 border-b border-[var(--ae-glass-hairline)] pb-1.5">
-        <h3 className="m-0 font-[family-name:var(--font-heading)] text-sm font-semibold tracking-wide text-ink uppercase">
-          {group.name}
+    <div
+      data-bento-span={isWide ? 'wide' : 'compact'}
+      className={cn('min-w-0', isWide ? 'md:col-span-2 lg:col-span-6' : 'lg:col-span-3')}
+    >
+      <ServiceCard card={card} layout="widget" featured={isWide} accentBar={accent} />
+    </div>
+  );
+});
+
+const LiveTelemetrySection = memo(function LiveTelemetrySection({
+  items,
+}: {
+  readonly items: readonly PositionedCard[];
+}) {
+  if (items.length === 0) return null;
+  return (
+    <section className="flex flex-col gap-2.5" aria-label="Live telemetry">
+      <div className="flex items-center justify-between gap-2 px-0.5">
+        <h3 className="m-0 font-[family-name:var(--font-heading)] text-[11px] font-semibold tracking-[var(--ae-tracking)] text-ink-muted uppercase">
+          Live telemetry
         </h3>
         <Badge tone="neutral" size="sm">
-          <span>{group.items.length}</span>
+          <span>{items.length}</span>
         </Badge>
       </div>
-      {group.items.length === 0 ? (
-        <EmptyState variant="dashed" size="sm" title="No services in this group" />
-      ) : (
-        <div className={groupGridClass(group.columns)}>
-          {group.items.map((card) => (
-            <ServiceCard key={card.id} card={card} />
+      <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-12">
+        {items.map((item, idx) => (
+          <BentoWidgetSlot
+            key={item.card.id}
+            card={item.card}
+            accent={BENTO_ACCENTS[idx % BENTO_ACCENTS.length] ?? 'accent'}
+          />
+        ))}
+      </div>
+    </section>
+  );
+});
+
+const QuickLaunchSection = memo(function QuickLaunchSection({
+  items,
+}: {
+  readonly items: readonly PositionedCard[];
+}) {
+  if (items.length === 0) return null;
+  return (
+    <section className="flex flex-col gap-2.5" aria-label="Quick launch">
+      <div className="flex items-center justify-between gap-2 px-0.5">
+        <h3 className="m-0 font-[family-name:var(--font-heading)] text-[11px] font-semibold tracking-[var(--ae-tracking)] text-ink-muted uppercase">
+          Quick launch
+        </h3>
+        <Badge tone="neutral" size="sm">
+          <span>{items.length}</span>
+        </Badge>
+      </div>
+      <div className="rounded-[16px] border border-[var(--ae-glass-hairline)] bg-[rgb(var(--ae-canvas-rgb)/0.45)] p-3.5 shadow-[inset_0_1px_2px_rgb(16_12_28/0.16)] max-md:p-2.5">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          {items.map((item) => (
+            <ServiceCard key={item.card.id} card={item.card} layout="tile" accentBar={item.accent} />
           ))}
         </div>
-      )}
+      </div>
     </section>
   );
 });
@@ -114,50 +195,45 @@ const BookmarksSection = memo(function BookmarksSection({
 }) {
   if (bookmarks.length === 0) return null;
   return (
-    <section className="flex flex-col gap-3" aria-label="Bookmarks">
-      <div className="flex items-center justify-between gap-2 border-b border-[var(--ae-glass-hairline)] pb-1.5">
-        <h3 className="m-0 font-[family-name:var(--font-heading)] text-sm font-semibold tracking-wide text-ink uppercase">
+    <section
+      aria-label="Bookmarks"
+      className="rounded-[14px] border border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] px-3.5 py-2.5 shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md"
+    >
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <h3 className="m-0 shrink-0 font-[family-name:var(--font-heading)] text-[11px] font-semibold tracking-[var(--ae-tracking)] text-ink-muted uppercase">
           Bookmarks
         </h3>
-      </div>
-      <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
         {bookmarks.map((group) => (
-          <Card key={group.name} variant="glass" size="sm">
-            <CardBody size="sm" className="flex flex-col gap-2">
-              <div className="text-xs font-semibold text-ink-muted">{group.name}</div>
-              {group.items.length === 0 ? (
-                <EmptyState variant="inline" size="sm" title="No bookmarks" />
-              ) : (
-                <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
-                  {group.items.map((item) => {
-                    const external = isExternalHref(item.href);
-                    return (
-                      <li key={`${item.name}-${item.href}`}>
-                        <a
-                          href={item.href}
-                          target={external ? '_blank' : undefined}
-                          rel={external ? 'noopener noreferrer' : undefined}
-                          title={item.description}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface-elevated px-2.5 py-1.5 text-xs font-medium text-ink no-underline transition-[border-color,color,background-color] duration-150 ease-out hover:border-accent/50 hover:text-accent motion-reduce:transition-none"
-                        >
-                          {item.icon !== undefined ? (
-                            <StartpageIcon name={item.icon} size={13} className="shrink-0 text-accent" />
-                          ) : item.abbr !== undefined ? (
-                            <span className="font-[family-name:var(--font-mono)] text-[10px] font-bold text-accent uppercase">
-                              {item.abbr}
-                            </span>
-                          ) : (
-                            <StartpageIcon name="link" size={13} className="shrink-0 text-accent" />
-                          )}
-                          <span>{item.name}</span>
-                        </a>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </CardBody>
-          </Card>
+          <div key={group.name} className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-medium text-ink-muted">{group.name}</span>
+            <ul className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0">
+              {group.items.map((item) => {
+                const external = isExternalHref(item.href);
+                return (
+                  <li key={`${group.name}-${item.name}-${item.href}`}>
+                    <a
+                      href={item.href}
+                      target={external ? '_blank' : undefined}
+                      rel={external ? 'noopener noreferrer' : undefined}
+                      title={item.description}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-elevated px-2.5 py-1 text-xs font-medium text-ink no-underline transition-[border-color,color,background-color] duration-150 ease-out hover:border-accent/50 hover:text-accent motion-reduce:transition-none"
+                    >
+                      {item.icon !== undefined ? (
+                        <StartpageIcon name={item.icon} size={13} className="shrink-0 text-accent" />
+                      ) : item.abbr !== undefined ? (
+                        <span className="font-[family-name:var(--font-mono)] text-[10px] font-bold text-accent uppercase">
+                          {item.abbr}
+                        </span>
+                      ) : (
+                        <StartpageIcon name="link" size={13} className="shrink-0 text-accent" />
+                      )}
+                      <span>{item.name}</span>
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         ))}
       </div>
     </section>
@@ -167,9 +243,11 @@ const BookmarksSection = memo(function BookmarksSection({
 export interface StartpageViewProps {
   /** When false, StartpageApp renders the standalone sticky header with title, weather, and Refresh. */
   readonly showHeader?: boolean;
+  /** Optional live search query from the standalone header to filter widgets, tiles, and bookmarks. */
+  readonly searchQuery?: string;
 }
 
-export function StartpageView({ showHeader = true }: StartpageViewProps = {}) {
+export function StartpageView({ showHeader = true, searchQuery = '' }: StartpageViewProps = {}) {
   const tabActive = useTabActive();
   const config = useConsoleStore((s) => s.startpage.config.data);
   const configError = useConsoleStore((s) => s.startpage.config.error);
@@ -178,6 +256,52 @@ export function StartpageView({ showHeader = true }: StartpageViewProps = {}) {
 
   usePollingSync(syncStartpageConfig, STARTPAGE_CONFIG_POLL_MS, tabActive);
   usePollingSync(syncStartpageWidgets, STARTPAGE_WIDGETS_POLL_MS, tabActive);
+
+  const trimmedQuery = searchQuery.trim();
+  const normalizedQuery = trimmedQuery.toLowerCase();
+
+  const partitioned = useMemo(() => {
+    if (config === null) {
+      return {
+        widgets: [] as PositionedCard[],
+        tiles: [] as PositionedCard[],
+        bookmarks: [] as StartpageBookmarkGroup[],
+        totalItems: 0,
+      };
+    }
+
+    const widgets: PositionedCard[] = [];
+    const tiles: PositionedCard[] = [];
+    let totalItems = 0;
+
+    const orderedGroups = sortByOrder(config.groups);
+    for (let groupIdx = 0; groupIdx < orderedGroups.length; groupIdx += 1) {
+      const group = orderedGroups[groupIdx];
+      if (group === undefined) continue;
+      const accent = BENTO_ACCENTS[groupIdx % BENTO_ACCENTS.length] ?? 'accent';
+      for (const card of group.items) {
+        totalItems += 1;
+        if (!matchesCardQuery(card, group.name, normalizedQuery)) continue;
+        const entry: PositionedCard = { card, groupName: group.name, accent };
+        if (card.widget_type !== undefined) {
+          widgets.push(entry);
+        } else {
+          tiles.push(entry);
+        }
+      }
+    }
+
+    const bookmarks: StartpageBookmarkGroup[] = [];
+    for (const group of sortByOrder(config.bookmarks)) {
+      totalItems += group.items.length;
+      const matchedItems = group.items.filter((item) => matchesBookmarkQuery(item, group.name, normalizedQuery));
+      if (matchedItems.length > 0) {
+        bookmarks.push({ ...group, items: matchedItems });
+      }
+    }
+
+    return { widgets, tiles, bookmarks, totalItems };
+  }, [config, normalizedQuery]);
 
   if (config === null && configError !== null) {
     return (
@@ -215,10 +339,16 @@ export function StartpageView({ showHeader = true }: StartpageViewProps = {}) {
   }
 
   const staleError = configError ?? widgetsError;
-  const isEmpty = config.groups.length === 0 && config.bookmarks.length === 0;
+  const isEmpty = partitioned.totalItems === 0;
+  const noMatches =
+    !isEmpty &&
+    trimmedQuery !== '' &&
+    partitioned.widgets.length === 0 &&
+    partitioned.tiles.length === 0 &&
+    partitioned.bookmarks.length === 0;
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       {showHeader ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="m-0 font-[family-name:var(--font-heading)] text-lg font-bold tracking-tight text-ink">
@@ -259,12 +389,17 @@ export function StartpageView({ showHeader = true }: StartpageViewProps = {}) {
             </Button>
           }
         />
+      ) : noMatches ? (
+        <EmptyState
+          variant="dashed"
+          title={`No matches for "${trimmedQuery}"`}
+          description="Try a different service name, group, or bookmark keyword."
+        />
       ) : (
         <>
-          {config.groups.map((group) => (
-            <ServiceGroupSection key={group.name} group={group} />
-          ))}
-          <BookmarksSection bookmarks={config.bookmarks} />
+          <LiveTelemetrySection items={partitioned.widgets} />
+          <QuickLaunchSection items={partitioned.tiles} />
+          <BookmarksSection bookmarks={partitioned.bookmarks} />
         </>
       )}
     </div>
