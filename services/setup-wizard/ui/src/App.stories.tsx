@@ -14,6 +14,14 @@ const meta = {
   component: App,
   parameters: {
     layout: 'fullscreen',
+    docs: {
+      story: {
+        // Each story seeds the shared global useWizardStore; isolate Docs previews
+        // in iframes so every preview renders and interacts with its own store instance.
+        inline: false,
+        iframeHeight: 720,
+      },
+    },
   },
 } satisfies Meta<typeof App>;
 
