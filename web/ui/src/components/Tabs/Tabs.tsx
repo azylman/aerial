@@ -1,9 +1,18 @@
+import { createContext, useContext } from 'react';
 import { Tabs as BaseTabs } from '@base-ui/react/tabs';
 import { cn } from '../../lib/cn';
 
-export type TabsRootProps = BaseTabs.Root.Props;
+export type TabsSize = 'md' | 'touch';
+
+const TabsSizeContext = createContext<TabsSize>('md');
+
+export interface TabsRootProps extends BaseTabs.Root.Props {
+  size?: TabsSize;
+}
 export type TabsListProps = BaseTabs.List.Props;
-export type TabsTabProps = BaseTabs.Tab.Props;
+export interface TabsTabProps extends BaseTabs.Tab.Props {
+  size?: TabsSize;
+}
 export type TabsIndicatorProps = BaseTabs.Indicator.Props;
 export type TabsPanelProps = BaseTabs.Panel.Props;
 
@@ -12,8 +21,13 @@ const ROOT_CLASSES = 'flex min-w-0 flex-col gap-3 data-[orientation=vertical]:fl
 const LIST_CLASSES =
   'relative flex items-center gap-1 border-b border-border data-[orientation=vertical]:flex-col data-[orientation=vertical]:items-stretch data-[orientation=vertical]:border-r data-[orientation=vertical]:border-b-0';
 
-const TAB_CLASSES =
-  'relative inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap px-3 text-sm font-medium text-ink-muted select-none transition-colors duration-150 ease-out hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset data-[active]:text-ink data-[selected]:text-ink data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+const TAB_BASE_CLASSES =
+  'relative inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap font-medium text-ink-muted select-none transition-colors duration-150 ease-out hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset data-[active]:text-ink data-[selected]:text-ink data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+
+const TAB_SIZE_CLASSES: Record<TabsSize, string> = {
+  md: 'h-9 px-3 text-sm',
+  touch: 'h-12 px-4 text-base touch-manipulation [-webkit-tap-highlight-color:transparent]',
+};
 
 const INDICATOR_CLASSES =
   'pointer-events-none absolute bg-accent transition-[left,top,width,height,transform] duration-200 ease-out data-[orientation=horizontal]:bottom-0 data-[orientation=horizontal]:left-[var(--active-tab-left)] data-[orientation=horizontal]:h-0.5 data-[orientation=horizontal]:w-[var(--active-tab-width)] data-[orientation=vertical]:right-0 data-[orientation=vertical]:top-[var(--active-tab-top)] data-[orientation=vertical]:h-[var(--active-tab-height)] data-[orientation=vertical]:w-0.5 motion-reduce:transition-none';
@@ -28,16 +42,33 @@ function mergeClassName<S>(
   return typeof className === 'function' ? (state) => cn(base, className(state)) : cn(base, className);
 }
 
-function TabsRoot({ className, ...props }: TabsRootProps) {
-  return <BaseTabs.Root className={mergeClassName(ROOT_CLASSES, className)} {...props} />;
+function TabsRoot({ size = 'md', className, ...props }: TabsRootProps) {
+  return (
+    <TabsSizeContext.Provider value={size}>
+      <BaseTabs.Root
+        data-size={size}
+        className={mergeClassName(ROOT_CLASSES, className)}
+        {...props}
+      />
+    </TabsSizeContext.Provider>
+  );
 }
 
 function TabsList({ className, ...props }: TabsListProps) {
   return <BaseTabs.List className={mergeClassName(LIST_CLASSES, className)} {...props} />;
 }
 
-function TabsTab({ className, ...props }: TabsTabProps) {
-  return <BaseTabs.Tab className={mergeClassName(TAB_CLASSES, className)} {...props} />;
+function TabsTab({ size, className, ...props }: TabsTabProps) {
+  const inheritedSize = useContext(TabsSizeContext);
+  const resolvedSize = size ?? inheritedSize;
+  const baseClasses = cn(TAB_BASE_CLASSES, TAB_SIZE_CLASSES[resolvedSize]);
+  return (
+    <BaseTabs.Tab
+      data-size={resolvedSize}
+      className={mergeClassName(baseClasses, className)}
+      {...props}
+    />
+  );
 }
 
 function TabsIndicator({ className, ...props }: TabsIndicatorProps) {

@@ -34,6 +34,7 @@ describe('AlertDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete cluster' }));
 
     const dialog = screen.getByRole('alertdialog', { name: 'Confirm deletion' });
+    expect(dialog.getAttribute('data-prevent-screen-swipe')).toBe('true');
     expect(dialog.className).toContain('popup-open');
     expect(dialog.querySelector('.custom-header')).not.toBeNull();
     expect(dialog.querySelector('.custom-footer')).not.toBeNull();
@@ -71,5 +72,22 @@ describe('AlertDialog', () => {
     expect(cancel.getAttribute('aria-label')).toBeNull();
     expect(cancel.className).not.toContain('h-9');
     expect(cancel.className).not.toContain('px-4');
+  });
+
+  it('allows overriding data-prevent-screen-swipe on AlertDialog.Popup', () => {
+    render(
+      <AlertDialog.Root open>
+        <AlertDialog.Portal>
+          <AlertDialog.Backdrop />
+          <AlertDialog.Popup data-prevent-screen-swipe="false">
+            <AlertDialog.Title>Swipeable alert</AlertDialog.Title>
+          </AlertDialog.Popup>
+        </AlertDialog.Portal>
+      </AlertDialog.Root>,
+    );
+
+    expect(
+      screen.getByRole('alertdialog', { name: 'Swipeable alert' }).getAttribute('data-prevent-screen-swipe'),
+    ).toBe('false');
   });
 });

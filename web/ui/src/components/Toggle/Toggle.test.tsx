@@ -99,4 +99,31 @@ describe('ToggleGroup', () => {
     expect(errors.getAttribute('aria-pressed')).toBe('true');
     expect(warnings.getAttribute('aria-pressed')).toBe('true');
   });
+
+  it('supports touch size tier standalone and propagated from ToggleGroup', () => {
+    render(
+      <>
+        <Toggle size="touch">Night mode</Toggle>
+        <ToggleGroup aria-label="Touch mode" size="touch" defaultValue={['auto']}>
+          <Toggle value="auto">Auto</Toggle>
+        </ToggleGroup>
+      </>,
+    );
+
+    const standalone = screen.getByRole('button', { name: 'Night mode' });
+    expect(standalone.getAttribute('data-size')).toBe('touch');
+    expect(standalone.className).toContain('h-12');
+    expect(standalone.className).toContain('px-4');
+    expect(standalone.className).toContain('text-base');
+    expect(standalone.className).toContain('touch-manipulation');
+    expect(standalone.className).toContain('[-webkit-tap-highlight-color:transparent]');
+
+    const group = screen.getByRole('group', { name: 'Touch mode' });
+    expect(group.getAttribute('data-size')).toBe('touch');
+
+    const auto = screen.getByRole('button', { name: 'Auto' });
+    expect(auto.getAttribute('data-size')).toBe('touch');
+    expect(auto.className).toContain('h-12');
+    expect(auto.className).toContain('touch-manipulation');
+  });
 });

@@ -91,4 +91,41 @@ describe('Slider', () => {
     expect(document.querySelector('.indicator-disabled')).not.toBeNull();
     expect(document.querySelector('.thumb-disabled')).not.toBeNull();
   });
+
+  it('propagates touch size tier via context and supports per-slot overrides', () => {
+    render(
+      <Slider.Root defaultValue={50} size="touch">
+        <Slider.Label>Thermostat</Slider.Label>
+        <Slider.Control className="touch-control">
+          <Slider.Track className="touch-track">
+            <Slider.Indicator />
+            <Slider.Thumb className="touch-thumb" />
+          </Slider.Track>
+        </Slider.Control>
+        <Slider.Control size="md" className="md-control">
+          <Slider.Track size="md" className="md-track">
+            <Slider.Indicator />
+            <Slider.Thumb size="md" className="md-thumb" />
+          </Slider.Track>
+        </Slider.Control>
+      </Slider.Root>,
+    );
+
+    const control = document.querySelector('.touch-control');
+    const track = document.querySelector('.touch-track');
+    const thumb = document.querySelector('.touch-thumb');
+    expect(control?.getAttribute('data-size')).toBe('touch');
+    expect(control?.className).toContain('min-h-12');
+    expect(control?.className).toContain('py-4');
+    expect(control?.className).toContain('[-webkit-tap-highlight-color:transparent]');
+    expect(track?.getAttribute('data-size')).toBe('touch');
+    expect(track?.className).toContain('h-3');
+    expect(thumb?.getAttribute('data-size')).toBe('touch');
+    expect(thumb?.className).toContain('size-7');
+    expect(thumb?.className).toContain('[-webkit-tap-highlight-color:transparent]');
+
+    expect(document.querySelector('.md-control')?.getAttribute('data-size')).toBe('md');
+    expect(document.querySelector('.md-track')?.getAttribute('data-size')).toBe('md');
+    expect(document.querySelector('.md-thumb')?.getAttribute('data-size')).toBe('md');
+  });
 });

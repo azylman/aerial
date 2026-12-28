@@ -13,7 +13,7 @@ const meta: Meta<typeof Switch> = {
   argTypes: {
     size: {
       control: 'select',
-      options: ['sm', 'md'],
+      options: ['sm', 'md', 'touch'],
     },
   },
 };
@@ -30,6 +30,8 @@ export const States: Story = {
       <Switch size="sm" defaultChecked label="Small checked" />
       <Switch size="md" label="Medium unchecked" />
       <Switch size="md" defaultChecked label="Medium checked" />
+      <Switch size="touch" label="Touch unchecked" />
+      <Switch size="touch" defaultChecked label="Touch checked" />
       <Switch size="md" disabled label="Disabled unchecked" />
       <Switch size="md" disabled defaultChecked label="Disabled checked" />
     </div>

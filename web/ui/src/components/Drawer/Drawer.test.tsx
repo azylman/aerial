@@ -28,6 +28,7 @@ describe('Drawer', () => {
     const popup = screen.getByRole('dialog', { name: 'Diagnostics' });
     expect(popup.getAttribute('data-side')).toBe('right');
     expect(popup.getAttribute('data-size')).toBe('md');
+    expect(popup.getAttribute('data-prevent-screen-swipe')).toBe('true');
     expect(popup.className).toContain('drawer-open');
     expect(popup.querySelector('.custom-header')).not.toBeNull();
     expect(screen.getByText('Service healthy').className).toContain('custom-body');
@@ -78,5 +79,22 @@ describe('Drawer', () => {
     expect(dismiss.getAttribute('aria-label')).toBeNull();
     expect(dismiss.className).not.toContain('h-9');
     expect(dismiss.className).not.toContain('px-4');
+  });
+
+  it('allows overriding data-prevent-screen-swipe on Drawer.Popup', () => {
+    render(
+      <Drawer.Root open>
+        <Drawer.Portal>
+          <Drawer.Backdrop />
+          <Drawer.Popup data-prevent-screen-swipe="false">
+            <Drawer.Title>Swipeable drawer</Drawer.Title>
+          </Drawer.Popup>
+        </Drawer.Portal>
+      </Drawer.Root>,
+    );
+
+    expect(
+      screen.getByRole('dialog', { name: 'Swipeable drawer' }).getAttribute('data-prevent-screen-swipe'),
+    ).toBe('false');
   });
 });

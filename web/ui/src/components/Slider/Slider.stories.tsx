@@ -59,3 +59,22 @@ export const Range: Story = {
     </div>
   ),
 };
+
+export const Touch: Story = {
+  render: () => (
+    <div className="max-w-md">
+      <Slider.Root defaultValue={72} min={50} max={90} size="touch">
+        <div className="flex items-center justify-between">
+          <Slider.Label>Target temperature</Slider.Label>
+          <Slider.Value />
+        </div>
+        <Slider.Control>
+          <Slider.Track>
+            <Slider.Indicator />
+            <Slider.Thumb getAriaValueText={(formatted) => `${formatted} degrees`} />
+          </Slider.Track>
+        </Slider.Control>
+      </Slider.Root>
+    </div>
+  ),
+};

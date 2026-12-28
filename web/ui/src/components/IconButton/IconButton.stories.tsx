@@ -42,7 +42,7 @@ const meta: Meta<typeof IconButton> = {
     },
     size: {
       control: 'select',
-      options: ['sm', 'md'],
+      options: ['sm', 'md', 'touch'],
     },
   },
 };
@@ -65,6 +65,9 @@ export const AllVariants: Story = {
         <TrashIcon />
       </IconButton>
       <IconButton aria-label="Add (small)" variant="secondary" size="sm">
+        <PlusIcon />
+      </IconButton>
+      <IconButton aria-label="Add (touch)" variant="secondary" size="touch">
         <PlusIcon />
       </IconButton>
       <IconButton aria-label="Disabled" variant="secondary" disabled>
