@@ -5,3 +5,5 @@ services/console/ui/node_modules
 services/setup-wizard/ui/node_modules
 web/site/node_modules
 web/ui/node_modules
+services/docs-service/ui/node_modules
+services/preview/ui/node_modules

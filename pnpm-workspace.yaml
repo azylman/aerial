@@ -2,6 +2,8 @@ packages:
   - web/ui
   - services/console/ui
   - services/setup-wizard/ui
+  - services/preview/ui
+  - services/docs-service/ui
   - web/site
   - apps/desktop/frontend
 

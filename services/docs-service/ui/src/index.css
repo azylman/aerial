@@ -1,0 +1,7 @@
+@import "tailwindcss";
+@import "@aerial/ui/styles/theme.css";
+@source "../../../../web/ui/src";
+
+#root {
+  isolation: isolate;
+}

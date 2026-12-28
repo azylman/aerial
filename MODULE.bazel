@@ -19,6 +19,8 @@ npm.npm_translate_lock(
     data = [
         "//:pnpm-workspace.yaml",
         "//services/console/ui:package.json",
+        "//services/docs-service/ui:package.json",
+        "//services/preview/ui:package.json",
         "//services/setup-wizard/ui:package.json",
         "//web/site:package.json",
         "//web/ui:package.json",
@@ -27,6 +29,8 @@ npm.npm_translate_lock(
     public_hoist_packages = {
         "scheduler": [
             "services/console/ui",
+            "services/docs-service/ui",
+            "services/preview/ui",
             "services/setup-wizard/ui",
             "web/site",
             "web/ui",

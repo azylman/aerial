@@ -2,7 +2,7 @@
 set -euo pipefail
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/check-legacy-css.sh"
 [ -f "$SRC" ] || SRC="${TEST_SRCDIR:-.}/${TEST_WORKSPACE:-_main}/scripts/check-legacy-css.sh"
-APPS="services/console/ui services/setup-wizard/ui apps/desktop/frontend web/site"
+APPS="services/console/ui services/setup-wizard/ui services/preview/ui services/docs-service/ui apps/desktop/frontend web/site"
 
 new_repo() {
     T=$(mktemp -d); mkdir -p "$T/scripts"; cp "$SRC" "$T/scripts/check-legacy-css.sh"
