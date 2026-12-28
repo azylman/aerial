@@ -48,6 +48,11 @@ const MAX_TRACKED_TARGETS = 64;
 const MAX_DOM_SENSITIVE_INPUTS = 16;
 const DEFAULT_DOM_SCAN_TIMEOUT_MS = 2000;
 const SENSITIVE_PROBE_TIMEOUT_MS = 1500;
+const DEFAULT_CLICK_DWELL_MIN_MS = 250;
+const DEFAULT_CLICK_DWELL_MAX_MS = 650;
+const DEFAULT_CLICK_MOVE_STEPS_MIN = 6;
+const DEFAULT_CLICK_MOVE_STEPS_MAX = 14;
+const DEFAULT_CLICK_PROBE_TIMEOUT_MS = 1000;
 const TIMED_OUT = Symbol("timed_out");
 const CDP_RETRY_MAX_ATTEMPTS = 4;
 const CDP_RETRY_BASE_DELAY_MS = 500;
@@ -915,6 +920,127 @@ async function handleFileUpload(context, params, response) {
   await runUpload();
 }
 
+function sampleUnitRandom(random) {
+  const value = Number(random());
+  if (!Number.isFinite(value)) {
+    return 0.5;
+  }
+  if (value < 0) {
+    return 0;
+  }
+  if (value > 1) {
+    return 1;
+  }
+  return value;
+}
+
+async function humanizeClick(tab, params, options = {}) {
+  try {
+    if (!tab || hasPendingModalState(tab)) {
+      return;
+    }
+    const minDwell =
+      typeof options.clickDwellMinMs === "number" &&
+      Number.isFinite(options.clickDwellMinMs)
+        ? Math.max(0, options.clickDwellMinMs)
+        : DEFAULT_CLICK_DWELL_MIN_MS;
+    const maxDwell =
+      typeof options.clickDwellMaxMs === "number" &&
+      Number.isFinite(options.clickDwellMaxMs)
+        ? Math.max(minDwell, options.clickDwellMaxMs)
+        : Math.max(minDwell, DEFAULT_CLICK_DWELL_MAX_MS);
+    const minSteps =
+      typeof options.clickMoveStepsMin === "number" &&
+      Number.isFinite(options.clickMoveStepsMin)
+        ? Math.max(1, Math.floor(options.clickMoveStepsMin))
+        : DEFAULT_CLICK_MOVE_STEPS_MIN;
+    const maxSteps =
+      typeof options.clickMoveStepsMax === "number" &&
+      Number.isFinite(options.clickMoveStepsMax)
+        ? Math.max(minSteps, Math.floor(options.clickMoveStepsMax))
+        : Math.max(minSteps, DEFAULT_CLICK_MOVE_STEPS_MAX);
+    const probeTimeoutMs =
+      typeof options.clickProbeTimeoutMs === "number" &&
+      Number.isFinite(options.clickProbeTimeoutMs) &&
+      options.clickProbeTimeoutMs > 0
+        ? options.clickProbeTimeoutMs
+        : DEFAULT_CLICK_PROBE_TIMEOUT_MS;
+    const sleep =
+      typeof options.sleep === "function" ? options.sleep : defaultSleep;
+    const random =
+      typeof options.random === "function" ? options.random : Math.random;
+
+    const dwellMs = Math.round(
+      minDwell + sampleUnitRandom(random) * (maxDwell - minDwell)
+    );
+    if (dwellMs > 0) {
+      await sleep(dwellMs);
+    }
+
+    if (
+      hasPendingModalState(tab) ||
+      !tab.page ||
+      !tab.page.mouse ||
+      typeof tab.page.mouse.move !== "function" ||
+      typeof tab.targetLocator !== "function"
+    ) {
+      return;
+    }
+
+    const box = await withTimeout(
+      (async () => {
+        const resolved = await tab.targetLocator(params);
+        const locator = resolved && resolved.locator;
+        if (!locator || typeof locator.boundingBox !== "function") {
+          return null;
+        }
+        return locator.boundingBox({ timeout: probeTimeoutMs });
+      })(),
+      probeTimeoutMs
+    );
+
+    if (
+      hasPendingModalState(tab) ||
+      !box ||
+      box === TIMED_OUT ||
+      !Number.isFinite(box.x) ||
+      !Number.isFinite(box.y) ||
+      !Number.isFinite(box.width) ||
+      !Number.isFinite(box.height) ||
+      box.width <= 0 ||
+      box.height <= 0
+    ) {
+      return;
+    }
+
+    const jitterX = (sampleUnitRandom(random) * 2 - 1) * 0.2 * box.width;
+    const jitterY = (sampleUnitRandom(random) * 2 - 1) * 0.2 * box.height;
+    const x = Math.min(
+      box.x + box.width,
+      Math.max(box.x, box.x + box.width / 2 + jitterX)
+    );
+    const y = Math.min(
+      box.y + box.height,
+      Math.max(box.y, box.y + box.height / 2 + jitterY)
+    );
+    const steps = Math.min(
+      maxSteps,
+      Math.max(
+        minSteps,
+        minSteps +
+          Math.floor(sampleUnitRandom(random) * (maxSteps - minSteps + 1))
+      )
+    );
+
+    await withTimeout(
+      Promise.resolve().then(() => tab.page.mouse.move(x, y, { steps })),
+      probeTimeoutMs
+    );
+  } catch {
+    // Best-effort: never block or fail browser_click.
+  }
+}
+
 function hardenTools(tools, options = {}) {
   const list = tools && tools.browserTools;
   if (!Array.isArray(list)) {
@@ -945,6 +1071,7 @@ function hardenTools(tools, options = {}) {
       baseHandle = handleFileUpload;
     }
     const isBrowserType = name === "browser_type";
+    const isBrowserClick = name === "browser_click";
     if (isBrowserType) {
       tool.schema = extendBrowserTypeSchema(tool.schema, z);
     }
@@ -1000,6 +1127,13 @@ function hardenTools(tools, options = {}) {
         } catch {
           // Best effort: fall back to upstream behavior.
         }
+      }
+      if (isBrowserClick) {
+        const tab =
+          typeof context.currentTab === "function"
+            ? context.currentTab()
+            : null;
+        await humanizeClick(tab, params, options);
       }
       const result = await baseHandle.call(
         tool,
