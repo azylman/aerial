@@ -89,10 +89,7 @@ func (p *Provisioner) EnsureEngineHome(runtimeHome string) error {
 	return nil
 }
 
-var (
-	statOptSkills    = os.Stat
-	statAgentsSkills = os.Stat
-)
+var statAgentsSkills = os.Stat
 
 // New creates a Provisioner targeting the given homeDir and dataDir.
 func New(homeDir, dataDir string, sources config.CredentialSources) (*Provisioner, error) {
@@ -100,11 +97,6 @@ func New(homeDir, dataDir string, sources config.CredentialSources) (*Provisione
 		return nil, err
 	}
 	skillsDir := "/opt/skills"
-	if _, err := statOptSkills(skillsDir); err != nil {
-		if _, errLegacy := statOptSkills("/opt/superpowers/skills"); errLegacy == nil {
-			skillsDir = "/opt/superpowers/skills"
-		}
-	}
 	agentsSkillsDir := sharedAgentsSkillsDir
 	if fi, err := statAgentsSkills(agentsSkillsDir); err != nil || !fi.IsDir() {
 		agentsSkillsDir = "/app/.agents/skills"
