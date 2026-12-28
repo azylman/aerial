@@ -8,7 +8,7 @@ import { type Plugin, searchForWorkspaceRoot } from 'vite';
 import { defineConfig } from 'vitest/config';
 
 // The shared dual-theme source (tokens CSS + the framework-free theme script) lives at the repo
-// root in web/theme so Docs, Homepage and Gatus can use the same files. The Docker ui stage copies
+// root in web/theme so Docs and Gatus can use the same files. The Docker ui stage copies
 // it to the same relative location.
 const THEME_DIR = fileURLToPath(new URL('../../../web/theme', import.meta.url));
 const UI_DIR = fileURLToPath(new URL('../../../web/ui', import.meta.url));
