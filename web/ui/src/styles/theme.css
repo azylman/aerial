@@ -60,3 +60,10 @@
   --color-warn: var(--ae-warn);
   --color-danger: var(--ae-danger);
 }
+
+@layer base {
+    html,
+    body {
+        letter-spacing: var(--ae-tracking);
+    }
+}
