@@ -157,11 +157,7 @@ export function TopChrome() {
         ) : null}
       </div>
 
-      <div
-        className="chrome-right flex shrink-0 items-center justify-end gap-2 sm:col-start-3"
-        role="toolbar"
-        aria-label="Setup controls"
-      >
+      <div className="chrome-right flex shrink-0 items-center justify-end gap-2 sm:col-start-3">
         {isConnected ? (
           <Badge
             tone="ok"

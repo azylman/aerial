@@ -1,4 +1,4 @@
-import { Badge, Button, Card, Field } from '@aerial/ui';
+import { Badge, Button, Card, Combobox, Field, PasswordField } from '@aerial/ui';
 import {
   useCallback,
   useEffect,
@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { DiscordBotIdentity, DiscordChannelInfo } from '../api/schemas';
+import { Disclosure } from '../components/Disclosure';
 import { StatusBanner } from '../components/StatusBanner';
 import { useWizardStore, type BannerState } from '../store/wizardStore';
 
@@ -119,8 +120,10 @@ const STEP_NUM_CLASS =
   'inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-accent/40 bg-accent/16 text-[0.78rem] font-bold text-accent tabular-nums';
 const STEP_INPUT_CLASS =
   'h-auto flex-1 min-w-0 rounded-[10px] border-[var(--ae-hairline)] bg-surface-elevated px-[13px] py-[11px] text-[0.93rem] text-ink';
-const NATIVE_SELECT_CLASS =
-  'h-10 flex-1 min-w-0 rounded-[10px] border border-[var(--ae-hairline)] bg-surface-elevated px-3 text-[0.93rem] text-ink transition-[border-color] duration-150 ease-out hover:border-accent/50 focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/45 disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none';
+const COMBOBOX_INPUT_CLASS =
+  'h-10 w-full min-w-0 rounded-[10px] border border-[var(--ae-hairline)] bg-surface-elevated pr-9 pl-3 text-[0.93rem] text-ink transition-[border-color] duration-150 ease-out hover:border-accent/50 focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/45 data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
+const SECRET_GROUP_CLASS =
+  'h-auto flex-1 min-w-0 rounded-[10px] border-[var(--ae-hairline)] bg-surface-elevated text-ink focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/45';
 const LINK_BTN_SM_OK =
   'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border border-ok/45 bg-ok/15 px-3.5 text-xs font-semibold text-ok! no-underline! transition-[background-color] duration-150 ease-out hover:bg-ok/25 hover:no-underline! focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none';
 const INVITE_CALLOUT_CLASS =
@@ -392,7 +395,7 @@ export default function DiscordStep() {
   }, [isConfigured, isIntentDisabled, recheckIntent]);
 
   const channelGroups = useMemo(() => {
-    const groups: { guildName: string; channels: DiscordChannelInfo[] }[] = [];
+    const groups: { value: string; items: DiscordChannelInfo[] }[] = [];
     const byGuild = new Map<string, DiscordChannelInfo[]>();
     for (const ch of availableChannels) {
       const g = ch.guild_name?.trim() || 'Server';
@@ -400,7 +403,7 @@ export default function DiscordStep() {
       if (!list) {
         list = [];
         byGuild.set(g, list);
-        groups.push({ guildName: g, channels: list });
+        groups.push({ value: g, items: list });
       }
       list.push(ch);
     }
@@ -538,19 +541,23 @@ export default function DiscordStep() {
           </div>
         </div>
         <div className="flex items-stretch gap-2">
-          <Field.Control
-            id="discord-token-input"
-            type="password"
-            className={STEP_INPUT_CLASS}
-            value={tokenInput}
-            onChange={(e) => {
-              lastAttemptedTokenRef.current = '';
-              setTokenInput(e.target.value);
-            }}
-            onPaste={handleTokenPaste}
-            placeholder={isConfigured ? 'Paste a new Discord bot token' : 'Paste your Discord bot token'}
-            autoComplete="off"
-          />
+          <PasswordField.Root>
+            <PasswordField.Group className={SECRET_GROUP_CLASS}>
+              <PasswordField.Input
+                id="discord-token-input"
+                className="px-[13px] py-[11px] text-[0.93rem] text-ink"
+                value={tokenInput}
+                onChange={(e) => {
+                  lastAttemptedTokenRef.current = '';
+                  setTokenInput(e.target.value);
+                }}
+                onPaste={handleTokenPaste}
+                placeholder={isConfigured ? 'Paste a new Discord bot token' : 'Paste your Discord bot token'}
+                autoComplete="off"
+              />
+              <PasswordField.Toggle />
+            </PasswordField.Group>
+          </PasswordField.Root>
           <Button
             type="submit"
             variant="secondary"
@@ -599,9 +606,8 @@ export default function DiscordStep() {
   );
 
   const hasChannelOptions = isConfigured && availableChannels.length > 0;
-  const selectedPickerValue = availableChannels.some((ch) => ch.id === trimmedChannelId)
-    ? trimmedChannelId
-    : '';
+  const selectedChannelOption =
+    availableChannels.find((ch) => ch.id === trimmedChannelId) ?? null;
 
   const isDiscordReady = isConfigured && !isIntentDisabled && resolvedChannel !== null;
   const heroHeading = isDiscordReady
@@ -702,33 +708,49 @@ export default function DiscordStep() {
             <span className="text-[0.74rem] text-[var(--ae-subtle-ink)]">Required</span>
           </div>
           <div className="flex items-stretch gap-2">
-            <select
-              id="discord-channel-select"
-              className={NATIVE_SELECT_CLASS}
-              value={selectedPickerValue}
-              onChange={(e) => {
-                if (e.target.value) {
-                  const picked = availableChannels.find((ch) => ch.id === e.target.value);
-                  if (picked) {
-                    setDiscordChannel(picked);
-                  } else {
-                    setDiscordChannelId(e.target.value);
-                  }
-                  void persistChannel(e.target.value, isFirstBoot);
+            <Combobox.Root
+              items={channelGroups}
+              value={selectedChannelOption}
+              isItemEqualToValue={(a, b) => a.id === b.id}
+              itemToStringLabel={(ch) => `#${ch.name.replace(/^#+/, '')}`}
+              itemToStringValue={(ch) => ch.id}
+              onValueChange={(picked) => {
+                if (picked) {
+                  setDiscordChannel(picked);
+                  void persistChannel(picked.id, isFirstBoot);
                 }
               }}
             >
-              <option value="">Select a channel…</option>
-              {channelGroups.map((group) => (
-                <optgroup key={group.guildName} label={group.guildName}>
-                  {group.channels.map((ch) => (
-                    <option key={ch.id} value={ch.id}>
-                      #{ch.name.replace(/^#+/, '')}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
+              <div className="relative flex min-w-0 flex-1 items-center">
+                <Combobox.Input
+                  id="discord-channel-select"
+                  className={COMBOBOX_INPUT_CLASS}
+                  placeholder="Select a channel…"
+                />
+                <Combobox.Trigger className="absolute right-1" />
+              </div>
+              <Combobox.Portal>
+                <Combobox.Positioner>
+                  <Combobox.Popup>
+                    <Combobox.Empty>No matching channels</Combobox.Empty>
+                    <Combobox.List>
+                      {(group: { value: string; items: DiscordChannelInfo[] }) => (
+                        <Combobox.Group key={group.value} items={group.items}>
+                          <Combobox.GroupLabel>{group.value}</Combobox.GroupLabel>
+                          <Combobox.Collection>
+                            {(ch: DiscordChannelInfo) => (
+                              <Combobox.Item key={ch.id} value={ch}>
+                                #{ch.name.replace(/^#+/, '')}
+                              </Combobox.Item>
+                            )}
+                          </Combobox.Collection>
+                        </Combobox.Group>
+                      )}
+                    </Combobox.List>
+                  </Combobox.Popup>
+                </Combobox.Positioner>
+              </Combobox.Portal>
+            </Combobox.Root>
             <Button
               variant="secondary"
               className="h-auto rounded-full px-5"
@@ -832,10 +854,9 @@ export default function DiscordStep() {
       <p className="m-0 text-[0.82rem] text-[var(--ae-subtle-ink)]">
         Used for system alerts, test messages, starter routines, and app notifications.
       </p>
-      <details className="rounded-xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] px-3.5 py-[11px] shadow-[var(--ae-card-highlight)] [&>summary]:flex [&>summary]:cursor-pointer [&>summary]:list-none [&>summary]:items-center [&>summary]:justify-between [&>summary]:text-[0.85rem] [&>summary]:font-semibold [&>summary]:text-[var(--ae-subtle-ink)] [&>summary::-webkit-details-marker]:hidden [&>summary::after]:inline-block [&>summary::after]:origin-center [&>summary::after]:text-[1.15rem] [&>summary::after]:leading-none [&>summary::after]:font-medium [&>summary::after]:text-[var(--ae-subtle-ink)] [&>summary::after]:content-['›'] [&>summary::after]:transition-[transform,color] [&>summary::after]:duration-[180ms] [&>summary::after]:ease-[cubic-bezier(0.22,1,0.36,1)] [&[open]>summary::after]:rotate-90 motion-reduce:[&>summary::after]:transition-none">
-        <summary>Enter channel ID manually</summary>
+      <Disclosure summary="Enter channel ID manually">
         <div className="mt-3 flex flex-col gap-3">{manualChannelInput}</div>
-      </details>
+      </Disclosure>
     </div>
   );
 
@@ -977,14 +998,13 @@ export default function DiscordStep() {
                   ) : null}
 
                   {resolvedChannel !== null || channelEditorOpen ? (
-                    <details
-                      className="rounded-xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] px-3.5 py-[11px] shadow-[var(--ae-card-highlight)] [&>summary]:flex [&>summary]:cursor-pointer [&>summary]:list-none [&>summary]:items-center [&>summary]:justify-between [&>summary]:text-[0.85rem] [&>summary]:font-semibold [&>summary]:text-[var(--ae-subtle-ink)] [&>summary::-webkit-details-marker]:hidden [&>summary::after]:inline-block [&>summary::after]:origin-center [&>summary::after]:text-[1.15rem] [&>summary::after]:leading-none [&>summary::after]:font-medium [&>summary::after]:text-[var(--ae-subtle-ink)] [&>summary::after]:content-['›'] [&>summary::after]:transition-[transform,color] [&>summary::after]:duration-[180ms] [&>summary::after]:ease-[cubic-bezier(0.22,1,0.36,1)] [&[open]>summary::after]:rotate-90 motion-reduce:[&>summary::after]:transition-none"
+                    <Disclosure
+                      summary="Change default Discord channel"
                       open={channelEditorOpen || resolvedChannel === null}
-                      onToggle={(e) => setChannelEditorOpen(e.currentTarget.open)}
+                      onOpenChange={setChannelEditorOpen}
                     >
-                      <summary>Change default Discord channel</summary>
                       <div className="mt-3 flex flex-col gap-3">{channelField}</div>
-                    </details>
+                    </Disclosure>
                   ) : (
                     <div className={`${STEP_SECTION_CLASS} py-4`}>
                       <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -1011,10 +1031,9 @@ export default function DiscordStep() {
                 />
               ) : null}
 
-              <details className="rounded-xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] px-3.5 py-[11px] shadow-[var(--ae-card-highlight)] [&>summary]:flex [&>summary]:cursor-pointer [&>summary]:list-none [&>summary]:items-center [&>summary]:justify-between [&>summary]:text-[0.85rem] [&>summary]:font-semibold [&>summary]:text-[var(--ae-subtle-ink)] [&>summary::-webkit-details-marker]:hidden [&>summary::after]:inline-block [&>summary::after]:origin-center [&>summary::after]:text-[1.15rem] [&>summary::after]:leading-none [&>summary::after]:font-medium [&>summary::after]:text-[var(--ae-subtle-ink)] [&>summary::after]:content-['›'] [&>summary::after]:transition-[transform,color] [&>summary::after]:duration-[180ms] [&>summary::after]:ease-[cubic-bezier(0.22,1,0.36,1)] [&[open]>summary::after]:rotate-90 motion-reduce:[&>summary::after]:transition-none">
-                <summary>Replace Discord bot token</summary>
+              <Disclosure summary="Replace Discord bot token">
                 {tokenForm}
-              </details>
+              </Disclosure>
             </>
           ) : (
             <>
@@ -1031,8 +1050,7 @@ export default function DiscordStep() {
                 </div>
                 {tokenForm}
 
-                <details className="rounded-xl border-[0.5px] border-[var(--ae-hairline)] bg-[var(--ae-inset-fill)] px-3.5 py-[11px] shadow-[var(--ae-card-highlight)] [&>summary]:flex [&>summary]:cursor-pointer [&>summary]:list-none [&>summary]:items-center [&>summary]:justify-between [&>summary]:text-[0.85rem] [&>summary]:font-semibold [&>summary]:text-[var(--ae-subtle-ink)] [&>summary::-webkit-details-marker]:hidden [&>summary::after]:inline-block [&>summary::after]:origin-center [&>summary::after]:text-[1.15rem] [&>summary::after]:leading-none [&>summary::after]:font-medium [&>summary::after]:text-[var(--ae-subtle-ink)] [&>summary::after]:content-['›'] [&>summary::after]:transition-[transform,color] [&>summary::after]:duration-[180ms] [&>summary::after]:ease-[cubic-bezier(0.22,1,0.36,1)] [&[open]>summary::after]:rotate-90 motion-reduce:[&>summary::after]:transition-none">
-                  <summary>Need help getting a Discord bot token?</summary>
+                <Disclosure summary="Need help getting a Discord bot token?">
                   <ol className="mt-2.5 mb-0.5 flex list-decimal flex-col gap-1.5 pl-5 text-[0.85rem] text-[var(--ae-subtle-ink)]">
                     <li>
                       Open the{' '}
@@ -1054,7 +1072,7 @@ export default function DiscordStep() {
                       generate your invite link.
                     </li>
                   </ol>
-                </details>
+                </Disclosure>
               </div>
 
               <div className={`${STEP_SECTION_CLASS} px-4 py-3 opacity-72`}>
