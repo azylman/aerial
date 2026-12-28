@@ -59,7 +59,7 @@ describe('Header', () => {
     render(<Header />);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Aerial Console');
     expect(screen.getByText('Ready')).toBeTruthy();
-    expect(badges()).toEqual({ Overview: null, Tasks: '0', Schedules: '0', Memory: '0', Builds: '0', Docket: null, Home: null });
+    expect(badges()).toEqual({ Overview: null, Tasks: '0', Schedules: '0', Memory: '0', Builds: '0', Docket: null });
     const telemetry = screen.getByRole('tab', { name: /Overview/ });
     expect(telemetry.getAttribute('aria-selected')).toBe('true');
     expect(telemetry.getAttribute('aria-controls')).toBe('telemetry-view');
@@ -74,7 +74,7 @@ describe('Header', () => {
       s.setFacts(FACTS);
       s.setBuilds(BUILDS);
     });
-    expect(badges()).toEqual({ Overview: null, Tasks: '2', Schedules: '40', Memory: '150', Builds: '5', Docket: null, Home: null });
+    expect(badges()).toEqual({ Overview: null, Tasks: '2', Schedules: '40', Memory: '150', Builds: '5', Docket: null });
     const score = screen.getByText('3 / 4 Healthy');
     expect(score.getAttribute('style')).toContain('var(--accent-amber)');
   });

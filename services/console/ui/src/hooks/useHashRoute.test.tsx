@@ -1,15 +1,18 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type TabId, useConsoleStore } from '../store/store';
-import { hashForTab, initRouteFromLocation, resolveDefaultTab, tabFromHash, useHashRoute } from './useHashRoute';
+import { hashForTab, initRouteFromLocation, isConsoleRoute, tabFromHash, useHashRoute } from './useHashRoute';
 
-describe('resolveDefaultTab', () => {
+describe('isConsoleRoute', () => {
   it.each([
-    { pathname: '/console/', hostname: 'lab.example.test', want: 'telemetry' },
-    { pathname: '/', hostname: 'console.lan.example.test', want: 'telemetry' },
-    { pathname: '/', hostname: 'lab.example.test', want: 'startpage' },
+    { pathname: '/console/', hostname: 'lab.example.test', want: true },
+    { pathname: '/console', hostname: 'lab.example.test', want: true },
+    { pathname: '/', hostname: 'console.lan.example.test', want: true },
+    { pathname: '/', hostname: 'lab.example.test', want: false },
+    { pathname: '/', hostname: 'homepage.lan.example.test', want: false },
+    { pathname: '/', hostname: 'home.lan.example.test', want: false },
   ] as const)('$pathname on $hostname -> $want', ({ pathname, hostname, want }) => {
-    expect(resolveDefaultTab(pathname, hostname)).toBe(want);
+    expect(isConsoleRoute(pathname, hostname)).toBe(want);
   });
 });
 
@@ -26,18 +29,13 @@ describe('tabFromHash', () => {
     { hash: '#memory', want: 'memory' },
     { hash: '#builds', want: 'builds' },
     { hash: '#docket', want: 'docket' },
-    { hash: '#startpage', want: 'startpage' },
+    { hash: '#startpage', want: 'telemetry' },
     { hash: '', want: 'telemetry' },
     { hash: '#', want: 'telemetry' },
     { hash: '#MEMORY', want: 'telemetry' },
     { hash: '#memory/extra', want: 'telemetry' },
   ])('$hash -> $want', ({ hash, want }) => {
     expect(tabFromHash(hash)).toBe(want);
-  });
-
-  it('defaults to startpage at root path on non-console host', () => {
-    window.history.replaceState(null, '', '/');
-    expect(tabFromHash('')).toBe('startpage');
   });
 });
 

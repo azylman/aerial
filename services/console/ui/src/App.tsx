@@ -12,7 +12,7 @@ import {
 import { Drawer, type DrawerPanels } from './components/Drawer';
 import { Header } from './components/Header';
 import { ServiceDiagnostics } from './features/telemetry/ServiceDiagnostics';
-import { tabButtonId, tabPanelId } from './components/TabBar';
+import { TabBar, tabButtonId, tabPanelId } from './components/TabBar';
 import { useHashRoute } from './hooks/useHashRoute';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { usePollingSync } from './hooks/usePollingSync';
@@ -27,7 +27,6 @@ const VIEWS: Readonly<Record<TabId, ComponentType>> = {
   memory: lazy(VIEW_LOADERS.memory),
   builds: lazy(VIEW_LOADERS.builds),
   docket: lazy(VIEW_LOADERS.docket),
-  startpage: lazy(VIEW_LOADERS.startpage),
 };
 
 // The service body is tiny and opens from the telemetry view, so it ships in the main chunk and
@@ -86,8 +85,8 @@ function ViewPanel({ tab, visible }: { readonly tab: TabId; readonly visible: bo
       id={tabPanelId(tab)}
       className={
         visible
-          ? 'view-panel active mx-auto flex w-full max-w-[1440px] flex-col gap-5 px-5 py-4 max-md:px-3.5 max-md:py-3 [animation:panelFadeIn_0.2s_ease-out] motion-reduce:animate-none'
-          : 'view-panel pointer-events-none absolute inset-x-0 top-0 mx-auto flex w-full max-w-[1440px] flex-col gap-5 px-5 py-4 [content-visibility:hidden] animate-none max-md:px-3.5 max-md:py-3'
+          ? 'view-panel active mx-auto flex w-full max-w-[1440px] flex-col gap-5 px-5 py-4 max-md:px-3.5 max-md:py-3 max-md:pb-20 [animation:panelFadeIn_0.2s_ease-out] motion-reduce:animate-none'
+          : 'view-panel pointer-events-none absolute inset-x-0 top-0 mx-auto flex w-full max-w-[1440px] flex-col gap-5 px-5 py-4 [content-visibility:hidden] animate-none max-md:px-3.5 max-md:py-3 max-md:pb-20'
       }
       role="tabpanel"
       aria-labelledby={tabButtonId(tab)}
@@ -159,6 +158,7 @@ export function App() {
     <>
       <div className="hud-container relative z-[1] m-0 flex w-full max-w-none flex-col gap-0">
         <Header />
+        <TabBar mobile />
         <Suspense fallback={null}>
           {visited.map((tab) => (
             <ViewPanel key={tab} tab={tab} visible={tab === viewTab} />

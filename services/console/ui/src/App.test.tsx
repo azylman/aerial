@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { Profiler, type ProfilerOnRenderCallback } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import buildsRaw from '../e2e/fixtures/builds.json?raw';
@@ -39,7 +39,8 @@ vi.mock('./features/schedules/SchedulesView', (orig) => countingView('schedules'
 vi.mock('./features/memory/MemoryView', (orig) => countingView('memory', orig));
 vi.mock('./features/builds/BuildsView', (orig) => countingView('builds', orig));
 vi.mock('./features/docket/DocketView', (orig) => countingView('docket', orig));
-vi.mock('./features/startpage/StartpageView', (orig) => countingView('startpage', orig));
+
+const desktopTabs = () => within(screen.getByRole('tablist', { name: 'Command Center Views' }));
 
 const BODIES: Readonly<Record<string, unknown>> = {
   '/console/api/status': {
@@ -51,8 +52,6 @@ const BODIES: Readonly<Record<string, unknown>> = {
   '/console/api/facts': { facts: [], total: 9, limit: 0, offset: 0 },
   '/console/api/facts?limit=1': { facts: [], total: 9, limit: 1, offset: 0 },
   '/console/api/builds': { status: 'ok', running_count: 1, queued_count: 1, completed_count: 0, builds: [] },
-  '/console/api/startpage': { title: 'Aerial', weather_enabled: false, groups: [], bookmarks: [] },
-  '/console/api/startpage/widgets': { fetched_at: '2026-11-08T12:00:00Z', health: {}, widgets: {} },
 };
 
 let requests: string[] = [];
@@ -114,8 +113,21 @@ describe('App', () => {
     expect(count('/console/api/status')).toBe(wantStatus);
     expect([count('/console/api/schedules'), count(wantFacts), count('/console/api/builds')]).toEqual([1, 1, 1]);
     expect(count(wantFacts === '/console/api/facts' ? '/console/api/facts?limit=1' : '/console/api/facts')).toBe(0);
-    expect(screen.getByRole('tab', { name: /Memory/ }).textContent).toContain('9');
-    expect(screen.getByRole('tab', { name: /Builds/ }).textContent).toContain('2');
+    expect(desktopTabs().getByRole('tab', { name: /Memory/ }).textContent).toContain('9');
+    expect(desktopTabs().getByRole('tab', { name: /Builds/ }).textContent).toContain('2');
+  });
+
+  it('mounts the mobile bottom tab bar outside <header> to avoid fixed-position overlap', async () => {
+    boot('/console/next/');
+    render(<App />);
+    await flush();
+
+    const header = document.querySelector('header');
+    const desktopList = screen.getByRole('tablist', { name: 'Command Center Views' });
+    const mobileList = screen.getByRole('tablist', { name: 'Command Center Views (Mobile)' });
+    expect(header?.contains(desktopList)).toBe(true);
+    expect(header?.contains(mobileList)).toBe(false);
+    expect(screen.getByRole('tabpanel').className).toContain('max-md:pb-20');
   });
 
   it('records upstream failures per resource and keeps the shell up', async () => {
@@ -150,9 +162,9 @@ describe('App', () => {
     await flush();
     await act(async () => vi.advanceTimersByTime(5000));
     expect(count('/console/api/status')).toBe(2);
-    expect(screen.getByRole('tab', { name: /Tasks/ }).textContent).toContain('1');
+    expect(desktopTabs().getByRole('tab', { name: /Tasks/ }).textContent).toContain('1');
 
-    await act(async () => screen.getByRole('tab', { name: /Schedules/ }).click());
+    await act(async () => desktopTabs().getByRole('tab', { name: /Schedules/ }).click());
     await flush();
     expect(window.location.hash).toBe('#schedules');
     expect(screen.getAllByRole('tabpanel').map((p) => p.id)).toEqual(['schedules-view']);
@@ -180,7 +192,7 @@ describe('App', () => {
     }
     await flush();
     // Every view is now evaluated: switching tabs renders synchronously with no fallback.
-    await act(async () => screen.getByRole('tab', { name: /Memory/ }).click());
+    await act(async () => desktopTabs().getByRole('tab', { name: /Memory/ }).click());
     expect(screen.getAllByRole('tabpanel').map((p) => p.id)).toEqual(['memory-view']);
     unmount();
   });
@@ -198,7 +210,7 @@ describe('first commit', () => {
   });
 
   // Fresh modules per row, so no earlier test has already resolved the view's React.lazy wrapper.
-  it.each(['telemetry', 'tasks', 'schedules', 'memory', 'builds', 'docket', 'startpage'] as const)(
+  it.each(['telemetry', 'tasks', 'schedules', 'memory', 'builds', 'docket'] as const)(
     '%s renders on the first commit once its module has resolved',
     async (tab) => {
       const [fresh, freshBoot, route] = await Promise.all([import('./App'), import('./boot'), import('./hooks/useHashRoute')]);

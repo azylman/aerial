@@ -21,7 +21,7 @@ export interface Resource<T> {
   readonly error: string | null;
 }
 
-export type TabId = 'telemetry' | 'tasks' | 'schedules' | 'memory' | 'builds' | 'docket' | 'startpage';
+export type TabId = 'telemetry' | 'tasks' | 'schedules' | 'memory' | 'builds' | 'docket';
 
 export type DrawerState =
   | { readonly kind: 'closed' }

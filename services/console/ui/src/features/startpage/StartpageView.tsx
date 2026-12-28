@@ -38,7 +38,7 @@ function formatWind(value: number, units: string): string {
   return `${Math.round(value)} ${suffix}`;
 }
 
-const WeatherStrip = memo(function WeatherStrip() {
+export const WeatherStrip = memo(function WeatherStrip() {
   const weather = useConsoleStore((s) => s.startpage.widgets.data?.weather ?? null);
   const loading = useConsoleStore(
     (s) => s.startpage.widgets.data === null && s.startpage.widgets.error === null,
@@ -164,7 +164,12 @@ const BookmarksSection = memo(function BookmarksSection({
   );
 });
 
-export function StartpageView() {
+export interface StartpageViewProps {
+  /** When false, StartpageApp renders the standalone sticky header with title, weather, and Refresh. */
+  readonly showHeader?: boolean;
+}
+
+export function StartpageView({ showHeader = true }: StartpageViewProps = {}) {
   const tabActive = useTabActive();
   const config = useConsoleStore((s) => s.startpage.config.data);
   const configError = useConsoleStore((s) => s.startpage.config.error);
@@ -222,17 +227,19 @@ export function StartpageView() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="m-0 font-[family-name:var(--font-heading)] text-lg font-bold tracking-tight text-ink">
-          {config.title}
-        </h2>
-        <div className="flex flex-wrap items-center gap-2.5">
-          {config.weather_enabled ? <WeatherStrip /> : null}
-          <Button variant="secondary" size="sm" loading={refreshing} onClick={handleRetry}>
-            Refresh
-          </Button>
+      {showHeader ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="m-0 font-[family-name:var(--font-heading)] text-lg font-bold tracking-tight text-ink">
+            {config.title}
+          </h2>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {config.weather_enabled ? <WeatherStrip /> : null}
+            <Button variant="secondary" size="sm" loading={refreshing} onClick={handleRetry}>
+              Refresh
+            </Button>
+          </div>
         </div>
-      </div>
+      ) : null}
 
       {staleError !== null ? (
         <Banner

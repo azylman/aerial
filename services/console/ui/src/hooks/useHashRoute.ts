@@ -1,9 +1,8 @@
 import { useEffect } from 'react';
 import { type TabId, useConsoleStore } from '../store/store';
 
-// Hash routing: every tab owns `#<id>`, unknown or empty hashes land on the route default
-// ('telemetry' under /console* or console.* hosts, 'startpage' elsewhere), and the hash is
-// rewritten to the canonical form on load.
+// Hash routing for Console routes: every tab owns `#<id>`, unknown or empty hashes land on
+// 'telemetry', and the hash is rewritten to the canonical form on load.
 
 export const TAB_IDS = [
   'telemetry',
@@ -12,18 +11,18 @@ export const TAB_IDS = [
   'memory',
   'builds',
   'docket',
-  'startpage',
 ] as const satisfies readonly TabId[];
 
-export function resolveDefaultTab(
+/** Returns true when the current URL belongs to the Aerial Console shell rather than Startpage. */
+export function isConsoleRoute(
   pathname: string = window.location.pathname,
   hostname: string = window.location.hostname,
-): TabId {
-  return pathname.startsWith('/console') || hostname.startsWith('console.') ? 'telemetry' : 'startpage';
+): boolean {
+  return pathname.startsWith('/console') || hostname.startsWith('console.');
 }
 
-export function tabFromHash(hash: string, fallback: TabId = resolveDefaultTab()): TabId {
-  return TAB_IDS.find((id) => hashForTab(id) === hash) ?? fallback;
+export function tabFromHash(hash: string): TabId {
+  return TAB_IDS.find((id) => hashForTab(id) === hash) ?? 'telemetry';
 }
 
 export function hashForTab(tab: TabId): string {
