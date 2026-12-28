@@ -16,7 +16,7 @@ const ROOT_SIZE_CLASSES: Record<SwitchSize, string> = {
   sm: 'h-5 w-9',
   md: 'h-6 w-11',
   touch:
-    "relative h-8 w-14 touch-manipulation [-webkit-tap-highlight-color:transparent] before:absolute before:inset-x-0 before:-inset-y-2 before:content-['']",
+    "relative h-8 w-14 touch-manipulation [-webkit-tap-highlight-color:transparent] before:absolute before:inset-x-0 before:-inset-y-[9px] before:content-['']",
 };
 
 const THUMB_BASE_CLASSES =

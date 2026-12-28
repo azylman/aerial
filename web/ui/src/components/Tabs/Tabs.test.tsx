@@ -54,8 +54,8 @@ describe('Tabs', () => {
       </Tabs.Root>,
     );
 
-    const root = document.querySelector('[data-size="touch"]');
-    expect(root).not.toBeNull();
+    const tablist = screen.getByRole('tablist', { name: 'Touch views' });
+    expect(tablist.parentElement?.getAttribute('data-size')).toBe('touch');
 
     const first = screen.getByRole('tab', { name: 'First' });
     expect(first.getAttribute('data-size')).toBe('touch');

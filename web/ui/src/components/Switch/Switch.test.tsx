@@ -51,8 +51,13 @@ describe('Switch', () => {
 
     const standalone = screen.getByRole('switch', { name: 'Kiosk lock' });
     expect(standalone.getAttribute('data-size')).toBe('touch');
+    expect(standalone.className).toContain('relative');
     expect(standalone.className).toContain('h-8');
     expect(standalone.className).toContain('w-14');
+    expect(standalone.className).toContain('before:absolute');
+    expect(standalone.className).toContain('before:inset-x-0');
+    expect(standalone.className).toContain('before:-inset-y-[9px]');
+    expect(standalone.className).toContain("before:content-['']");
     expect(standalone.className).toContain('touch-manipulation');
     expect(standalone.className).toContain('[-webkit-tap-highlight-color:transparent]');
     expect(standalone.querySelector('span')?.className).toContain('size-6.5');

@@ -62,7 +62,9 @@ describe('Combobox', () => {
     expect(input.className).toContain('input-open');
     expect(trigger.className).toContain('trigger-open');
     expect(document.querySelector('.custom-positioner')).not.toBeNull();
-    expect(document.querySelector('.custom-popup')).not.toBeNull();
+    expect(document.querySelector('.custom-popup')?.getAttribute('data-prevent-screen-swipe')).toBe(
+      'true',
+    );
     expect(document.querySelector('.custom-status')?.textContent).toContain('3 services');
     expect(document.querySelector('.custom-list')).not.toBeNull();
     expect(document.querySelector('.custom-empty')).not.toBeNull();
@@ -168,5 +170,30 @@ describe('Combobox', () => {
     fireEvent.change(input, { target: { value: 'zzzz' } });
     expect(document.querySelector('.popup-open')).not.toBeNull();
     expect(screen.getByText('No matches')).not.toBeNull();
+  });
+
+  it('allows overriding data-prevent-screen-swipe on Combobox.Popup', () => {
+    render(
+      <Combobox.Root items={SIMPLE_ITEMS} open>
+        <Combobox.Input aria-label="Search override" />
+        <Combobox.Portal>
+          <Combobox.Positioner>
+            <Combobox.Popup className="override-popup" data-prevent-screen-swipe="false">
+              <Combobox.List>
+                {(item: string) => (
+                  <Combobox.Item key={item} value={item}>
+                    {item}
+                  </Combobox.Item>
+                )}
+              </Combobox.List>
+            </Combobox.Popup>
+          </Combobox.Positioner>
+        </Combobox.Portal>
+      </Combobox.Root>,
+    );
+
+    expect(
+      document.querySelector('.override-popup')?.getAttribute('data-prevent-screen-swipe'),
+    ).toBe('false');
   });
 });
