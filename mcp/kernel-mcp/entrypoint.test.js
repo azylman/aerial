@@ -1630,7 +1630,7 @@ test("browser_click fails open to baseHandle on null/invalid/throwing/timed-out 
 
 test("non-click tools do not trigger click humanization", async () => {
   resetSensitiveState();
-  let sleepCalls = 0;
+  const sleeps = [];
   let moveCalls = 0;
   const browserTools = [
     { schema: { name: "browser_navigate" }, async handle() { return "nav"; } },
@@ -1640,8 +1640,8 @@ test("non-click tools do not trigger click humanization", async () => {
   hardenTools(
     { browserTools },
     {
-      sleep: async () => {
-        sleepCalls += 1;
+      sleep: async (ms) => {
+        sleeps.push(ms);
       },
       random: () => 0.5,
     }
@@ -1669,10 +1669,191 @@ test("non-click tools do not trigger click humanization", async () => {
   };
 
   assert.equal(await browserTools[0].handle(context, { url: "https://example.com" }, {}, null), "nav");
+  assert.deepEqual(sleeps, [1500]);
+  sleeps.length = 0;
   assert.equal(await browserTools[1].handle(context, {}, {}, null), "snap");
   assert.equal(await browserTools[2].handle(context, { target: "e1", text: "hi" }, {}, null), "type");
-  assert.equal(sleepCalls, 0);
+  assert.deepEqual(sleeps, []);
   assert.equal(moveCalls, 0);
+});
+
+test("browser_navigate settles 1500ms after navigation before DOM scan and honors custom navigateSettleMs", async () => {
+  resetSensitiveState();
+  const events = [];
+  const browserTools = [
+    {
+      schema: { name: "browser_navigate" },
+      async handle() {
+        events.push("navigate");
+        return "nav-ok";
+      },
+    },
+  ];
+  hardenTools(
+    { browserTools },
+    {
+      sleep: async (ms) => events.push(`sleep:${ms}`),
+    }
+  );
+  const context = {
+    redactSecrets: (s) => s,
+    currentTab: () => ({
+      modalStates: () => [],
+      page: {
+        locator: () => {
+          events.push("dom-scan");
+          return { count: async () => 0 };
+        },
+      },
+    }),
+  };
+
+  assert.equal(
+    await browserTools[0].handle(context, { url: "https://example.com" }, {}, null),
+    "nav-ok"
+  );
+  assert.deepEqual(events, ["navigate", "sleep:1500", "dom-scan"]);
+
+  const customEvents = [];
+  const customTools = [
+    {
+      schema: { name: "browser_navigate" },
+      async handle() {
+        customEvents.push("navigate");
+        return "nav-custom";
+      },
+    },
+  ];
+  hardenTools(
+    { browserTools: customTools },
+    {
+      navigateSettleMs: 0,
+      sleep: async (ms) => customEvents.push(`sleep:${ms}`),
+    }
+  );
+  assert.equal(
+    await customTools[0].handle(context, { url: "https://example.com" }, {}, null),
+    "nav-custom"
+  );
+  assert.deepEqual(customEvents, ["navigate"]);
+});
+
+test("browser_navigate skips settle delay on modal, absent tab, error, or abort signal", async () => {
+  resetSensitiveState();
+  const sleeps = [];
+  const browserTools = [
+    {
+      schema: { name: "browser_navigate" },
+      async handle() {
+        return "ok";
+      },
+    },
+  ];
+  hardenTools(
+    { browserTools },
+    {
+      sleep: async (ms) => sleeps.push(ms),
+    }
+  );
+
+  // Pending modal state skips settle delay.
+  await browserTools[0].handle(
+    {
+      redactSecrets: (s) => s,
+      currentTab: () => ({
+        modalStates: () => [{ type: "dialog" }],
+        page: { locator: () => ({ count: async () => 0 }) },
+      }),
+    },
+    { url: "https://example.com" },
+    {},
+    null
+  );
+  // Absent tab skips settle delay.
+  await browserTools[0].handle(
+    { redactSecrets: (s) => s, currentTab: () => null },
+    { url: "https://example.com" },
+    {},
+    null
+  );
+  // Already-aborted signal skips settle delay.
+  const preAborted = new AbortController();
+  preAborted.abort();
+  await browserTools[0].handle(
+    {
+      redactSecrets: (s) => s,
+      currentTab: () => ({
+        modalStates: () => [],
+        page: { locator: () => ({ count: async () => 0 }) },
+      }),
+    },
+    { url: "https://example.com" },
+    {},
+    preAborted.signal
+  );
+  assert.deepEqual(sleeps, []);
+
+  // Navigation error skips settle delay.
+  const errTools = [
+    {
+      schema: { name: "browser_navigate" },
+      async handle() {
+        throw new Error("net::ERR_NAME_NOT_RESOLVED");
+      },
+    },
+  ];
+  hardenTools(
+    { browserTools: errTools },
+    {
+      sleep: async (ms) => sleeps.push(ms),
+    }
+  );
+  await assert.rejects(
+    () =>
+      errTools[0].handle(
+        {
+          redactSecrets: (s) => s,
+          currentTab: () => ({
+            modalStates: () => [],
+            page: { locator: () => ({ count: async () => 0 }) },
+          }),
+        },
+        { url: "https://bad.invalid" },
+        {},
+        null
+      ),
+    /ERR_NAME_NOT_RESOLVED/
+  );
+  assert.deepEqual(sleeps, []);
+
+  // Default timer resolves promptly when signal aborts mid-settle.
+  const timerTools = [
+    {
+      schema: { name: "browser_navigate" },
+      async handle() {
+        return "aborted-mid-wait";
+      },
+    },
+  ];
+  hardenTools({ browserTools: timerTools }, { navigateSettleMs: 5000 });
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), 20);
+  const started = Date.now();
+  const res = await timerTools[0].handle(
+    {
+      redactSecrets: (s) => s,
+      currentTab: () => ({
+        modalStates: () => [],
+        page: { locator: () => ({ count: async () => 0 }) },
+      }),
+    },
+    { url: "https://example.com" },
+    {},
+    controller.signal
+  );
+  const elapsed = Date.now() - started;
+  assert.equal(res, "aborted-mid-wait");
+  assert.ok(elapsed < 500, `expected abort to stop settle quickly, got ${elapsed}ms`);
 });
 
 test("browser_click fires bare mouse.down/hold/mouse.up at jittered cursor without baseHandle and runs snapshot/wait/modal wrappers", async () => {
