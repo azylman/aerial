@@ -10,6 +10,7 @@ const vm = require('node:vm');
 const theme = require('./aerial-theme.js');
 
 const SOURCE = fs.readFileSync(path.join(__dirname, 'aerial-theme.js'), 'utf8');
+const FONTS = fs.readFileSync(path.join(__dirname, 'aerial-fonts.css'), 'utf8');
 const TOKENS = fs.readFileSync(path.join(__dirname, 'aerial-tokens.css'), 'utf8');
 
 test('parseThemeCookie', async (t) => {
@@ -376,4 +377,12 @@ test('browser runtime live updates', async (t) => {
       assert.deepEqual(notified, tc.want);
     });
   }
+});
+
+test('aerial-fonts.css declares all Geist sources and font tokens', () => {
+  for (const f of ['geist-latin-400', 'geist-latin-600', 'geist-latin-700', 'geist-mono-latin-400', 'geist-mono-latin-600']) {
+    assert.ok(FONTS.includes(`./fonts/${f}.woff2`), f);
+  }
+  assert.match(FONTS, /--ae-font-sans:/);
+  assert.match(FONTS, /--ae-font-mono:/);
 });
