@@ -715,6 +715,9 @@ func TestServer_StorybookRoutes(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, "public, max-age=31536000, immutable", rec.Header().Get("Cache-Control"))
 
+	// A real build also has a root index.json; top-level probes must still 404.
+	require.NoError(t, os.WriteFile(filepath.Join(sbDir, "index.json"), []byte("{}"), 0o644))
+
 	// Composed refs answer legacy manager probes; top-level and unknown refs still 404.
 	for _, probe := range []string{"stories.json", "metadata.json"} {
 		rec = httptest.NewRecorder()
