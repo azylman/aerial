@@ -14,13 +14,13 @@ export interface BannerProps extends Omit<ComponentPropsWithRef<'div'>, 'title'>
   dismissLabel?: string;
 }
 
-const BASE_CLASSES = 'flex w-full items-start rounded-xl border border-l-[3px] text-ink';
+const BASE_CLASSES = 'flex w-full items-start rounded-xl border text-ink';
 
 const TONE_CLASSES: Record<BannerTone, string> = {
-  info: 'border-info/35 border-l-info bg-info/10',
-  ok: 'border-ok/35 border-l-ok bg-ok/10',
-  warn: 'border-warn/35 border-l-warn bg-warn/10',
-  danger: 'border-danger/35 border-l-danger bg-danger/10',
+  info: 'border-info/35 bg-info/10',
+  ok: 'border-ok/35 bg-ok/10',
+  warn: 'border-warn/35 bg-warn/10',
+  danger: 'border-danger/35 bg-danger/10',
 };
 
 const ICON_TONE_CLASSES: Record<BannerTone, string> = {
