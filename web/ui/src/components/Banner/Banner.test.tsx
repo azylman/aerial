@@ -20,10 +20,12 @@ describe('Banner', () => {
     ['ok', 'status'],
     ['warn', 'alert'],
     ['danger', 'alert'],
-  ])('maps tone=%s to role=%s', (tone, expectedRole) => {
+  ])('maps tone=%s to role=%s with a 3px semantic left accent bar', (tone, expectedRole) => {
     render(<Banner tone={tone}>{tone} message</Banner>);
     const banner = screen.getByRole(expectedRole);
     expect(banner.getAttribute('data-tone')).toBe(tone);
+    expect(banner.className).toContain('border-l-[3px]');
+    expect(banner.className).toContain(`border-l-${tone}`);
   });
 
   it('renders optional title, action slot, and dismiss button', () => {

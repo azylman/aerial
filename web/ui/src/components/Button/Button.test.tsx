@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Button } from './Button';
+import { Button, type ButtonVariant } from './Button';
 
 afterEach(cleanup);
 
@@ -17,6 +17,26 @@ describe('Button', () => {
     expect(button.hasAttribute('disabled')).toBe(false);
     expect(button.querySelector('svg')).toBeNull();
   });
+
+  it('renders matte solid accent styling with subtle 1px border on primary variant', () => {
+    render(<Button>Deploy</Button>);
+    const button = screen.getByRole('button', { name: 'Deploy' });
+    expect(button.className).toContain('bg-[var(--ae-accent-solid)]');
+    expect(button.className).toContain('hover:bg-[var(--ae-accent-solid-hover)]');
+    expect(button.className).toContain('text-[var(--ae-accent-fg)]');
+    expect(button.className).toContain('border-black/10');
+    expect(button.className).toContain('dark:border-white/15');
+    expect(button.className).not.toContain('bg-gradient');
+  });
+
+  it.each<ButtonVariant>(['primary', 'secondary', 'ghost', 'danger'])(
+    'renders variant=%s with expected data attribute',
+    (variant) => {
+      render(<Button variant={variant}>{variant}</Button>);
+      const button = screen.getByRole('button', { name: variant });
+      expect(button.getAttribute('data-variant')).toBe(variant);
+    },
+  );
 
   it('keeps focus while disabling interaction and showing spinner while loading', () => {
     const onClick = vi.fn();
