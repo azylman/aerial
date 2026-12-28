@@ -12,6 +12,7 @@ describe('statusPolledOn', () => {
     { tab: 'memory', want: false },
     { tab: 'builds', want: false },
     { tab: 'docket', want: false },
+    { tab: 'startpage', want: false },
   ] as const)('$tab -> $want', ({ tab, want }) => {
     expect(statusPolledOn(tab)).toBe(want);
   });
@@ -70,6 +71,16 @@ describe('startBoot', () => {
     { tab: 'memory', wantRequests: ['/console/api/schedules', '/console/api/builds', '/console/api/facts'] },
     { tab: 'builds', wantRequests: ['/console/api/schedules', '/console/api/builds', '/console/api/facts?limit=1'] },
     { tab: 'docket', wantRequests: ['/console/api/schedules', '/console/api/builds', '/console/api/facts?limit=1'] },
+    {
+      tab: 'startpage',
+      wantRequests: [
+        '/console/api/schedules',
+        '/console/api/builds',
+        '/console/api/facts?limit=1',
+        '/console/api/startpage',
+        '/console/api/startpage/widgets',
+      ],
+    },
   ])('$tab starts its view chunk and first fetches before any render', async ({ tab, wantRequests }) => {
     const settled = startBoot(tab);
     // Every request and the chunk download are issued synchronously, before React renders.

@@ -1,0 +1,646 @@
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { Profiler } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  fetchStartpageConfig,
+  fetchStartpageWidgets,
+  isExternalHref,
+  isSafeStartpageHref,
+  parseStartpageConfig,
+  parseStartpageWidgets,
+  type StartpageCard,
+  type StartpageConfigResponse,
+  type StartpageWidgetsResponse,
+} from '../../api/startpage';
+import { TabActiveContext } from '../../hooks/useTabActive';
+import { useConsoleStore } from '../../store/store';
+import { GlanceShimWidget } from './GlanceShimWidget';
+import { resolveStartpageIconPath, StartpageIcon } from './icons';
+import { ServiceCard } from './ServiceCard';
+import { StartpageView } from './StartpageView';
+
+const SAMPLE_CONFIG: StartpageConfigResponse = {
+  title: 'Homelab Hub',
+  weather_enabled: true,
+  groups: [
+    {
+      name: 'Aerial Core',
+      order: 1,
+      columns: 3,
+      items: [
+        {
+          id: 'core-console',
+          name: 'Aerial Console',
+          href: '/console/',
+          icon: 'console',
+          description: 'Cluster telemetry and builds',
+          has_health: true,
+          widget_type: 'json_api',
+          refresh_seconds: 30,
+        },
+        {
+          id: 'core-ha',
+          name: 'Home Assistant',
+          href: 'https://ha.example.test',
+          icon: 'mdi-home-assistant.svg',
+          description: 'Smart home automation',
+          has_health: true,
+          widget_type: 'homeassistant',
+        },
+        {
+          id: 'core-glance',
+          name: 'Custom Feed',
+          href: 'https://feed.example.test',
+          icon: 'unknown-icon-name',
+          has_health: false,
+          widget_type: 'glance_custom_api',
+        },
+      ],
+    },
+    {
+      name: 'Empty Group',
+      order: 2,
+      columns: 2,
+      items: [],
+    },
+  ],
+  bookmarks: [
+    {
+      name: 'Docs',
+      order: 1,
+      items: [
+        { name: 'Architecture', href: '/docs/', icon: 'docs', description: 'System docs' },
+        { name: 'Status', href: 'https://status.example.test', abbr: 'ST' },
+        { name: 'Plain Link', href: '/plain/' },
+      ],
+    },
+    {
+      name: 'Empty Bookmarks',
+      order: 2,
+      items: [],
+    },
+  ],
+};
+
+const SAMPLE_WIDGETS: StartpageWidgetsResponse = {
+  fetched_at: '2026-12-27T18:00:00Z',
+  weather: {
+    status: 'ok',
+    temperature: 62.4,
+    apparent_temperature: 60.1,
+    temp_high: 68.0,
+    temp_low: 51.2,
+    wind_speed: 9.4,
+    weather_code: 1,
+    condition: 'Partly cloudy',
+    units: 'imperial',
+  },
+  health: {
+    'core-console': { status: 'up', status_code: 200, latency_ms: 14 },
+    'core-ha': { status: 'down', status_code: 503, latency_ms: 210, error: 'unreachable' },
+  },
+  widgets: {
+    'core-console': {
+      type: 'json_api',
+      status: 'ok',
+      rows: [
+        { label: 'CPU', value: '24%', tone: 'ok' },
+        { label: 'Mem', value: '78%', tone: 'warn' },
+        { label: 'Disk', value: '95%', tone: 'crit' },
+        { label: 'Mode', value: 'Active', tone: 'info' },
+        { label: 'Role', value: 'Primary', tone: 'accent' },
+        { label: 'Empty', value: '' },
+      ],
+    },
+    'core-ha': {
+      type: 'homeassistant',
+      status: 'error',
+      error: 'auth failed',
+    },
+    'core-glance': {
+      type: 'glance_custom_api',
+      status: 'ok',
+      html: '<ul class="list list-gap-4"><li class="flex items-center justify-between"><span class="size-h5 color-highlight text-truncate">Node A</span><span class="color-positive">OK</span></li></ul>',
+    },
+  },
+};
+
+function stubVisibility(hidden: boolean): void {
+  Object.defineProperty(document, 'hidden', { value: hidden, configurable: true });
+}
+
+describe('startpage API helpers and Postel parsers', () => {
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    { href: '/console/', safe: true, external: false },
+    { href: 'https://example.test/app', safe: true, external: true },
+    { href: 'http://internal.test:8080', safe: true, external: true },
+    { href: '//evil.example.test', safe: false, external: false },
+    { href: '/\\evil.example.test', safe: false, external: false },
+    { href: 'javascript:alert(1)', safe: false, external: false },
+    { href: 'data:text/html,<script>', safe: false, external: false },
+    { href: 'https://', safe: false, external: true },
+    { href: 'not-a-url', safe: false, external: false },
+    { href: '/bad\npath', safe: false, external: false },
+    { href: '   ', safe: false, external: false },
+  ])('validates href $href', ({ href, safe, external }) => {
+    expect(isSafeStartpageHref(href)).toBe(safe);
+    expect(isExternalHref(href)).toBe(external);
+  });
+
+  it('rejects malformed top-level config payloads', () => {
+    expect(() => parseStartpageConfig(null)).toThrow('Invalid startpage config response payload');
+    expect(() => parseStartpageConfig([])).toThrow('Invalid startpage config response payload');
+    expect(() => parseStartpageConfig('bad')).toThrow('Invalid startpage config response payload');
+  });
+
+  it('normalizes valid config and drops only malformed or unsafe entries', () => {
+    const parsed = parseStartpageConfig({
+      title: '  ',
+      weather_enabled: true,
+      extra_field: 'ignored',
+      groups: [
+        null,
+        { name: '' },
+        {
+          name: 'Core',
+          order: 2,
+          columns: 99,
+          items: [
+            null,
+            { id: 42, name: 'Numeric ID', href: '/num/', has_health: true, refresh_seconds: 15.4 },
+            { id: 'bad-href', name: 'Unsafe', href: 'javascript:void(0)' },
+            { id: '', name: 'Missing ID', href: '/missing/' },
+            { id: null, name: 'Null ID', href: '/null-id/' },
+            { id: 'no-opts', name: 'Minimal', href: 'https://min.test', refresh_seconds: -5, icon: null, description: '' },
+          ],
+        },
+        { name: 'DefaultCols', items: 'not-an-array' },
+      ],
+      bookmarks: [
+        null,
+        { name: '' },
+        {
+          name: 'Links',
+          order: 1,
+          items: [
+            null,
+            { name: 'Good', href: 'https://good.test', abbr: 'GD', icon: 'git', description: 'Repo' },
+            { name: 'Bad', href: '//evil.test' },
+          ],
+        },
+        { name: 'EmptyBm', items: null },
+      ],
+    });
+
+    expect(parsed.title).toBe('Aerial');
+    expect(parsed.weather_enabled).toBe(true);
+    expect(parsed.groups).toHaveLength(2);
+    expect(parsed.groups[0]?.columns).toBe(4);
+    expect(parsed.groups[0]?.items).toEqual([
+      { id: '42', name: 'Numeric ID', href: '/num/', has_health: true, refresh_seconds: 15 },
+      { id: 'no-opts', name: 'Minimal', href: 'https://min.test', has_health: false },
+    ]);
+    expect(parsed.groups[1]).toEqual({ name: 'DefaultCols', order: 0, columns: 3, items: [] });
+    expect(parsed.bookmarks).toEqual([
+      {
+        name: 'Links',
+        order: 1,
+        items: [{ name: 'Good', href: 'https://good.test', abbr: 'GD', icon: 'git', description: 'Repo' }],
+      },
+      { name: 'EmptyBm', order: 0, items: [] },
+    ]);
+  });
+
+  it('defaults omitted config arrays to empty', () => {
+    expect(parseStartpageConfig({})).toEqual({
+      title: 'Aerial',
+      weather_enabled: false,
+      groups: [],
+      bookmarks: [],
+    });
+  });
+
+  it('rejects malformed top-level widgets payloads', () => {
+    expect(() => parseStartpageWidgets(null)).toThrow('Invalid startpage widgets response payload');
+    expect(() => parseStartpageWidgets(123)).toThrow('Invalid startpage widgets response payload');
+  });
+
+  it('normalizes valid widgets payload and drops malformed map entries', () => {
+    const parsed = parseStartpageWidgets({
+      fetched_at: '2026-12-27T18:00:00Z',
+      weather: {
+        status: 'ok',
+        temperature: 18.2,
+        apparent_temperature: 17.5,
+        temp_high: 22,
+        temp_low: 12,
+        wind_speed: 14,
+        weather_code: 0,
+        condition: 'Clear',
+        units: 'metric',
+      },
+      health: {
+        ok: { status: 'up', status_code: 200, latency_ms: 12.6 },
+        neg: { status: 'down', latency_ms: -4, error: 'timeout' },
+        bad1: null,
+        bad2: {},
+      },
+      widgets: {
+        num: {
+          type: 'json_api',
+          status: 'ok',
+          rows: [
+            null,
+            { label: '' },
+            { label: 'Count', value: 7, tone: 'ok' },
+            { label: 'Blank', value: null },
+          ],
+        },
+        glance: { type: 'glance_custom_api', status: 'ok', html: '<p>Hi</p>' },
+        err: { type: 'qnap', status: 'error', error: 'auth rejected' },
+        bad1: null,
+        bad2: { type: 'json_api' },
+      },
+    });
+
+    expect(parsed.weather?.units).toBe('metric');
+    expect(parsed.health).toEqual({
+      ok: { status: 'up', status_code: 200, latency_ms: 13 },
+      neg: { status: 'down', latency_ms: 0, error: 'timeout' },
+    });
+    expect(parsed.widgets).toEqual({
+      num: {
+        type: 'json_api',
+        status: 'ok',
+        rows: [
+          { label: 'Count', value: '7', tone: 'ok' },
+          { label: 'Blank', value: '' },
+        ],
+      },
+      glance: { type: 'glance_custom_api', status: 'ok', html: '<p>Hi</p>' },
+      err: { type: 'qnap', status: 'error', error: 'auth rejected' },
+    });
+
+    expect(parseStartpageWidgets({ weather: { condition: 'Missing status' } })).toEqual({
+      fetched_at: '',
+      health: {},
+      widgets: {},
+    });
+  });
+
+  it('fetches config and widgets using apiBase() and surfaces API errors', async () => {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        urls.push(url);
+        if (url.endsWith('/widgets')) {
+          return Promise.resolve(new Response(JSON.stringify(SAMPLE_WIDGETS), { status: 200 }));
+        }
+        return Promise.resolve(new Response(JSON.stringify(SAMPLE_CONFIG), { status: 200 }));
+      }),
+    );
+
+    window.history.replaceState(null, '', '/console/');
+    const signal = new AbortController().signal;
+    const cfg = await fetchStartpageConfig(signal);
+    const widgets = await fetchStartpageWidgets(signal);
+    expect(urls).toEqual(['/console/api/startpage', '/console/api/startpage/widgets']);
+    expect(cfg.title).toBe('Homelab Hub');
+    expect(widgets.weather?.condition).toBe('Partly cloudy');
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        if (url.endsWith('/widgets')) return Promise.resolve(new Response('bad gateway', { status: 502 }));
+        return Promise.resolve(new Response('{"error":"config unreadable"}', { status: 500 }));
+      }),
+    );
+    await expect(fetchStartpageConfig(signal)).rejects.toThrow('config unreadable');
+    await expect(fetchStartpageWidgets(signal)).rejects.toThrow('HTTP 502');
+  });
+});
+
+describe('icons registry and GlanceShimWidget', () => {
+  afterEach(cleanup);
+
+  it('resolves aliases, strips extensions/prefixes, and falls back to default', () => {
+    const def = resolveStartpageIconPath();
+    expect(resolveStartpageIconPath('mdi-home-assistant.svg')).toBe(resolveStartpageIconPath('home'));
+    expect(resolveStartpageIconPath('si-grafana.png')).toBe(resolveStartpageIconPath('metrics'));
+    expect(resolveStartpageIconPath('nonexistent')).toBe(def);
+
+    const { container } = render(<StartpageIcon name="perses" size={20} className="test-icon" />);
+    const svg = container.querySelector('svg');
+    expect(svg?.getAttribute('width')).toBe('20');
+    expect(svg?.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('handles loading, empty, error, blank html, and sanitized html states', () => {
+    const { rerender, container } = render(<GlanceShimWidget widget={null} loading={true} />);
+    expect(screen.getByRole('status').textContent).toContain('Loading custom widget');
+
+    rerender(<GlanceShimWidget widget={null} loading={false} />);
+    expect(screen.getByText('No widget data')).toBeTruthy();
+
+    rerender(<GlanceShimWidget widget={{ type: 'glance_custom_api', status: 'error' }} loading={false} />);
+    expect(screen.getByRole('alert').textContent).toBe('Widget unavailable');
+
+    rerender(<GlanceShimWidget widget={{ type: 'glance_custom_api', status: 'error', error: 'template failed' }} loading={false} />);
+    expect(screen.getByRole('alert').textContent).toBe('template failed');
+
+    rerender(<GlanceShimWidget widget={{ type: 'glance_custom_api', status: 'ok', html: '   ' }} loading={false} />);
+    expect(screen.getByText('No widget output')).toBeTruthy();
+
+    rerender(<GlanceShimWidget widget={{ type: 'glance_custom_api', status: 'ok' }} loading={false} />);
+    expect(screen.getByText('No widget output')).toBeTruthy();
+
+    rerender(
+      <GlanceShimWidget
+        widget={{ type: 'glance_custom_api', status: 'ok', html: '<div class="size-h3 color-primary">Hello</div>' }}
+        loading={false}
+      />,
+    );
+    expect(container.querySelector('.glance-shim .size-h3.color-primary')?.textContent).toBe('Hello');
+  });
+});
+
+describe('ServiceCard states', () => {
+  beforeEach(() => {
+    useConsoleStore.setState(useConsoleStore.getInitialState(), true);
+  });
+  afterEach(cleanup);
+
+  it('renders loading spinner, offline badge, degraded health, empty rows, and minimal card', () => {
+    const card: StartpageCard = {
+      id: 'c1',
+      name: 'Service One',
+      href: '/one/',
+      has_health: true,
+      widget_type: 'json_api',
+    };
+
+    const { rerender } = render(<ServiceCard card={card} />);
+    expect(screen.getByText('Checking Service One health')).toBeTruthy();
+    expect(screen.getByText('Loading widget data')).toBeTruthy();
+
+    act(() => useConsoleStore.getState().failStartpageWidgets('down'));
+    expect(screen.getByText('Offline')).toBeTruthy();
+    expect(screen.getByText('No widget data')).toBeTruthy();
+
+    act(() =>
+      useConsoleStore.getState().setStartpageWidgets({
+        fetched_at: '',
+        health: { c1: { status: 'degraded', latency_ms: 88 } },
+        widgets: { c1: { type: 'json_api', status: 'ok' } },
+      }),
+    );
+    expect(screen.getByText('degraded')).toBeTruthy();
+    expect(screen.getByText('No metrics reported')).toBeTruthy();
+
+    act(() =>
+      useConsoleStore.getState().setStartpageWidgets({
+        fetched_at: '',
+        health: { c1: { status: 'up', latency_ms: 21 } },
+        widgets: { c1: { type: 'json_api', status: 'error' } },
+      }),
+    );
+    expect(screen.getByText('21ms')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toBe('Widget unavailable');
+
+    rerender(<ServiceCard card={{ id: 'c2', name: 'Plain', href: 'https://plain.test', has_health: false }} />);
+    const link = screen.getByRole('link', { name: 'Plain' });
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+});
+
+// Advance each test past syncResource's 2s freshness window so earlier tests never suppress fetches.
+let testClock = Date.UTC(2026, 11, 28);
+
+describe('StartpageView', () => {
+  beforeEach(() => {
+    useConsoleStore.setState(useConsoleStore.getInitialState(), true);
+    window.history.replaceState(null, '', '/');
+    stubVisibility(false);
+    testClock += 3_600_000;
+    vi.useFakeTimers({ now: testClock, toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'Date'] });
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => undefined)));
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    stubVisibility(false);
+  });
+
+  it('shows Skeleton and Spinner while loading initial config', () => {
+    render(<StartpageView />);
+    expect(screen.getByText('Loading startpage')).toBeTruthy();
+    expect(screen.getByText('Loading services')).toBeTruthy();
+  });
+
+  it('shows error Banner with Retry when initial config fails', async () => {
+    const fetchMock = vi.fn((url: string) => {
+      if (url === '/api/startpage') return Promise.resolve(new Response('{"error":"boom"}', { status: 503 }));
+      return Promise.resolve(new Response(JSON.stringify(SAMPLE_WIDGETS), { status: 200 }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<StartpageView />);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('alert').textContent).toContain('boom');
+
+    fetchMock.mockImplementation((url: string) =>
+      Promise.resolve(new Response(JSON.stringify(url === '/api/startpage' ? SAMPLE_CONFIG : SAMPLE_WIDGETS), { status: 200 })),
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Homelab Hub')).toBeTruthy();
+  });
+
+  it('renders domain EmptyState when groups and bookmarks are both empty', () => {
+    useConsoleStore.getState().setStartpageConfig({
+      title: 'Empty Home',
+      weather_enabled: false,
+      groups: [],
+      bookmarks: [],
+    });
+    render(<StartpageView />);
+    expect(screen.getByText('No startpage services configured')).toBeTruthy();
+  });
+
+  it('renders weather strip (loading, metric, error), groups, cards, bookmarks, and stale banner', () => {
+    useConsoleStore.getState().setStartpageConfig(SAMPLE_CONFIG);
+    render(<StartpageView />);
+    expect(screen.getByText('Loading weather')).toBeTruthy();
+
+    act(() => useConsoleStore.getState().setStartpageWidgets(SAMPLE_WIDGETS));
+    expect(screen.getByLabelText('Current weather').textContent).toContain('62°F');
+    expect(screen.getByLabelText('Current weather').textContent).toContain('Partly cloudy');
+    expect(screen.getByLabelText('Current weather').textContent).toContain('Wind 9 mph');
+    expect(screen.getByText('14ms')).toBeTruthy();
+    expect(screen.getByText('unreachable')).toBeTruthy();
+    expect(screen.getByText('24%')).toBeTruthy();
+    expect(screen.getByText('78%')).toBeTruthy();
+    expect(screen.getByText('95%')).toBeTruthy();
+    expect(screen.getByText('Active')).toBeTruthy();
+    expect(screen.getByText('Primary')).toBeTruthy();
+    expect(screen.getByText('—')).toBeTruthy();
+    expect(screen.getByText('auth failed')).toBeTruthy();
+    expect(screen.getByText('Node A')).toBeTruthy();
+    expect(screen.getByText('No services in this group')).toBeTruthy();
+    expect(screen.getByText('No bookmarks')).toBeTruthy();
+    const statusLink = screen.getByRole('link', { name: /Status/ });
+    expect(within(statusLink).getByText('ST')).toBeTruthy();
+    expect(statusLink.getAttribute('target')).toBe('_blank');
+
+    act(() =>
+      useConsoleStore.getState().setStartpageWidgets({
+        ...SAMPLE_WIDGETS,
+        weather: { ...SAMPLE_WIDGETS.weather!, units: 'metric', temperature: 19, wind_speed: 12 },
+      }),
+    );
+    expect(screen.getByLabelText('Current weather').textContent).toContain('19°C');
+    expect(screen.getByLabelText('Current weather').textContent).toContain('12 km/h');
+
+    act(() =>
+      useConsoleStore.getState().setStartpageWidgets({
+        ...SAMPLE_WIDGETS,
+        weather: { ...SAMPLE_WIDGETS.weather!, status: 'error', error: 'weather offline' },
+      }),
+    );
+    expect(screen.getByText('weather offline')).toBeTruthy();
+
+    act(() =>
+      useConsoleStore.getState().setStartpageWidgets({
+        ...SAMPLE_WIDGETS,
+        weather: { ...SAMPLE_WIDGETS.weather!, status: 'error' },
+      }),
+    );
+    expect(screen.getByText('Weather unavailable')).toBeTruthy();
+
+    act(() =>
+      useConsoleStore.getState().setStartpageWidgets({
+        fetched_at: 't-noweather',
+        health: {},
+        widgets: {},
+      }),
+    );
+    expect(screen.queryByLabelText('Current weather')).toBeNull();
+
+    act(() =>
+      useConsoleStore.getState().setStartpageConfig({
+        ...SAMPLE_CONFIG,
+        bookmarks: [],
+      }),
+    );
+    expect(screen.queryByRole('region', { name: 'Bookmarks' })).toBeNull();
+
+    act(() => useConsoleStore.getState().failStartpageWidgets('refresh failed'));
+    expect(screen.getByText('Showing last known startpage data')).toBeTruthy();
+    expect(screen.getByText('refresh failed')).toBeTruthy();
+  });
+
+  it('pauses polling when tab is inactive or document is hidden', async () => {
+    let widgetCalls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        if (url === '/api/startpage/widgets') widgetCalls += 1;
+        return Promise.resolve(
+          new Response(JSON.stringify(url === '/api/startpage' ? SAMPLE_CONFIG : SAMPLE_WIDGETS), { status: 200 }),
+        );
+      }),
+    );
+
+    const { rerender } = render(
+      <TabActiveContext value={false}>
+        <StartpageView />
+      </TabActiveContext>,
+    );
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(widgetCalls).toBe(0);
+
+    rerender(
+      <TabActiveContext value={true}>
+        <StartpageView />
+      </TabActiveContext>,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const afterActive = widgetCalls;
+    expect(afterActive).toBeGreaterThanOrEqual(1);
+
+    stubVisibility(true);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(widgetCalls).toBe(afterActive);
+  });
+
+  it('isolates per-card renders via React.Profiler when a single card updates', () => {
+    const cardA: StartpageCard = { id: 'card-a', name: 'Card A', href: '/a/', has_health: true, widget_type: 'json_api' };
+    const cardB: StartpageCard = { id: 'card-b', name: 'Card B', href: '/b/', has_health: true, widget_type: 'json_api' };
+    useConsoleStore.getState().setStartpageWidgets({
+      fetched_at: 't1',
+      health: {
+        'card-a': { status: 'up', latency_ms: 10 },
+        'card-b': { status: 'up', latency_ms: 20 },
+      },
+      widgets: {
+        'card-a': { type: 'json_api', status: 'ok', rows: [{ label: 'QPS', value: '5' }] },
+        'card-b': { type: 'json_api', status: 'ok', rows: [{ label: 'QPS', value: '9' }] },
+      },
+    });
+
+    const commits: Record<string, number> = { a: 0, b: 0 };
+    render(
+      <>
+        <Profiler id="a" onRender={() => { commits['a'] = (commits['a'] ?? 0) + 1; }}>
+          <ServiceCard card={cardA} />
+        </Profiler>
+        <Profiler id="b" onRender={() => { commits['b'] = (commits['b'] ?? 0) + 1; }}>
+          <ServiceCard card={cardB} />
+        </Profiler>
+      </>,
+    );
+    commits['a'] = 0;
+    commits['b'] = 0;
+
+    act(() => {
+      useConsoleStore.getState().setStartpageWidgets({
+        fetched_at: 't2',
+        health: {
+          'card-a': { status: 'up', latency_ms: 99 },
+          'card-b': { status: 'up', latency_ms: 20 },
+        },
+        widgets: {
+          'card-a': { type: 'json_api', status: 'ok', rows: [{ label: 'QPS', value: '12' }] },
+          'card-b': { type: 'json_api', status: 'ok', rows: [{ label: 'QPS', value: '9' }] },
+        },
+      });
+    });
+
+    expect(commits['a']).toBe(1);
+    expect(commits['b']).toBe(0);
+  });
+});

@@ -4,6 +4,7 @@ import type { DrawerPanels } from './components/Drawer';
 import { syncBuilds } from './features/builds/data';
 import { syncFacts, syncFactsCount } from './features/memory/data';
 import { syncScheduleRuns, syncSchedules } from './features/schedules/data';
+import { syncStartpageConfig, syncStartpageWidgets } from './features/startpage/data';
 import { type PollFetcher, syncResource } from './hooks/usePollingSync';
 import { type TabId, useConsoleStore } from './store/store';
 
@@ -62,6 +63,7 @@ export const VIEW_LOADERS: Readonly<Record<TabId, () => Promise<ViewModule>>> = 
   memory: recordingLoader('memory', () => import('./features/memory/MemoryView')),
   builds: recordingLoader('builds', loadBuildsView),
   docket: recordingLoader('docket', loadDocketView),
+  startpage: recordingLoader('startpage', () => import('./features/startpage/StartpageView')),
 };
 
 /**
@@ -102,6 +104,7 @@ const VIEW_POLLS: Readonly<Record<TabId, readonly PollFetcher[]>> = {
   memory: [syncFacts],
   builds: [],
   docket: [],
+  startpage: [syncStartpageConfig, syncStartpageWidgets],
 };
 
 /**

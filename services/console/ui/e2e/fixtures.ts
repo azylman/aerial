@@ -25,6 +25,33 @@ const FIXED: Readonly<Record<string, unknown>> = {
   '/console/api/docket/tasks?status=wont_do': docketTasks.wont_do,
   '/console/api/docket/tasks?status=all': docketTasks.all,
   '/console/api/docket/search?q=kiosk&status=open': docketSearch['q=kiosk&status=open'],
+  '/console/api/startpage': {
+    title: 'Aerial',
+    weather_enabled: false,
+    groups: [
+      {
+        name: 'Aerial Core',
+        order: 0,
+        columns: 3,
+        items: [
+          {
+            id: 'aerial-core-aerial-console',
+            name: 'Aerial Console',
+            href: '/console/',
+            icon: 'console',
+            description: 'Telemetry, active tasks, memory, schedules, and builds',
+            has_health: false,
+          },
+        ],
+      },
+    ],
+    bookmarks: [],
+  },
+  '/console/api/startpage/widgets': {
+    fetched_at: '2026-11-08T12:00:00Z',
+    health: {},
+    widgets: {},
+  },
 };
 
 const DETAIL_ROUTES: readonly (readonly [prefix: string, bodies: Readonly<Record<string, unknown>>])[] = [

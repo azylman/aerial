@@ -14,6 +14,7 @@ const CONSOLE_ROUTES: readonly { readonly name: string; readonly path: string }[
   { name: 'memory', path: '/console/#memory' },
   { name: 'builds', path: '/console/#builds' },
   { name: 'docket', path: '/console/#docket' },
+  { name: 'startpage', path: '/console/#startpage' },
 ];
 
 test.describe('CSP request allowlist', () => {

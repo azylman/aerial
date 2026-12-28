@@ -1,22 +1,45 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type TabId, useConsoleStore } from '../store/store';
-import { hashForTab, initRouteFromLocation, tabFromHash, useHashRoute } from './useHashRoute';
+import { hashForTab, initRouteFromLocation, resolveDefaultTab, tabFromHash, useHashRoute } from './useHashRoute';
+
+describe('resolveDefaultTab', () => {
+  it.each([
+    { pathname: '/console/', hostname: 'lab.zylman.com', want: 'telemetry' },
+    { pathname: '/console/next/', hostname: 'lab.zylman.com', want: 'telemetry' },
+    { pathname: '/', hostname: 'console.lan.zylman.com', want: 'telemetry' },
+    { pathname: '/', hostname: 'lab.zylman.com', want: 'startpage' },
+    { pathname: '/', hostname: 'localhost', want: 'startpage' },
+  ] as const)('$pathname on $hostname -> $want', ({ pathname, hostname, want }) => {
+    expect(resolveDefaultTab(pathname, hostname)).toBe(want);
+  });
+});
 
 // Expected hash names and default tab.
 describe('tabFromHash', () => {
+  beforeEach(() => {
+    window.history.replaceState(null, '', '/console/next/');
+  });
+
   it.each([
     { hash: '#telemetry', want: 'telemetry' },
     { hash: '#tasks', want: 'tasks' },
     { hash: '#schedules', want: 'schedules' },
     { hash: '#memory', want: 'memory' },
     { hash: '#builds', want: 'builds' },
+    { hash: '#docket', want: 'docket' },
+    { hash: '#startpage', want: 'startpage' },
     { hash: '', want: 'telemetry' },
     { hash: '#', want: 'telemetry' },
     { hash: '#MEMORY', want: 'telemetry' },
     { hash: '#memory/extra', want: 'telemetry' },
   ])('$hash -> $want', ({ hash, want }) => {
     expect(tabFromHash(hash)).toBe(want);
+  });
+
+  it('defaults to startpage at root path on non-console host', () => {
+    window.history.replaceState(null, '', '/');
+    expect(tabFromHash('')).toBe('startpage');
   });
 });
 
