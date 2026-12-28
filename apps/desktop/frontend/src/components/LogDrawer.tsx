@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, CopyButton, Drawer } from '@aerial/ui';
+import { Button, CopyButton, Drawer, EmptyState, Spinner, Toolbar } from '@aerial/ui';
+
+const TOOLBAR_SECONDARY_BTN_CLASSES =
+  'h-7 border-border bg-surface-elevated px-2.5 text-xs text-ink hover:border-accent/50 hover:bg-surface hover:text-ink data-[copied=true]:text-ok data-[copied=true]:hover:text-ok data-[failed=true]:text-danger data-[failed=true]:hover:text-danger';
 import { useDesktopStore } from '../store/desktopStore';
 
 const STICK_TO_BOTTOM_THRESHOLD_PX = 24;
@@ -106,47 +109,58 @@ export default function LogDrawer({
           </Drawer.Header>
 
           <Drawer.Body className="flex flex-col gap-2.5 px-4 py-3 text-xs leading-normal">
-            <div className="flex flex-wrap gap-1.5" role="toolbar" aria-label="Log actions">
-              <CopyButton
-                value={logText}
-                variant="secondary"
-                size="sm"
-                label="Copy Logs"
-                copiedLabel="Copied"
-                failedLabel="Copy Logs"
-                resetDelay={1500}
+            <Toolbar.Root
+              aria-label="Log actions"
+              className="flex-wrap gap-1.5 rounded-none border-0 bg-transparent p-0"
+            >
+              <Toolbar.Button
+                focusableWhenDisabled={false}
                 disabled={!canCopy}
-                className="h-7 px-2.5"
+                className={TOOLBAR_SECONDARY_BTN_CLASSES}
+                render={
+                  <CopyButton
+                    value={logText}
+                    variant="secondary"
+                    size="sm"
+                    label="Copy Logs"
+                    copiedLabel="Copied"
+                    failedLabel="Copy Logs"
+                    resetDelay={1500}
+                    disabled={!canCopy}
+                  />
+                }
               />
               {onCopyDiagnostics ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="h-7 px-2.5"
+                <Toolbar.Button
+                  focusableWhenDisabled={false}
+                  className={TOOLBAR_SECONDARY_BTN_CLASSES}
                   onClick={() => {
                     void handleCopyDiagnostics();
                   }}
                 >
                   {diagCopied ? 'Copied' : 'Copy Diagnostics'}
-                </Button>
+                </Toolbar.Button>
               ) : null}
               {onOpenLogFolder ? (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="h-7 px-2.5"
+                <Toolbar.Button
+                  focusableWhenDisabled={false}
+                  className={TOOLBAR_SECONDARY_BTN_CLASSES}
                   onClick={onOpenLogFolder}
                 >
                   Show in Finder
-                </Button>
+                </Toolbar.Button>
               ) : null}
-              <Button variant="secondary" size="sm" className="h-7 px-2.5" onClick={onRefresh}>
+              <Toolbar.Button
+                focusableWhenDisabled={false}
+                className={TOOLBAR_SECONDARY_BTN_CLASSES}
+                onClick={onRefresh}
+              >
                 Refresh
-              </Button>
-            </div>
+              </Toolbar.Button>
+            </Toolbar.Root>
 
             {logsState.kind === 'loading' ? (
-              <p className="m-0 text-xs text-ink-muted">Loading logs...</p>
+              <Spinner size="sm" label="Loading logs..." srOnly={false} />
             ) : logsState.kind === 'error' ? (
               <p className="m-0 text-xs text-danger" role="alert">
                 {logsState.message}
@@ -162,7 +176,12 @@ export default function LogDrawer({
                 {logText}
               </pre>
             ) : (
-              <p className="m-0 text-xs text-ink-muted">No log entries yet.</p>
+              <EmptyState
+                variant="inline"
+                size="sm"
+                title="No log entries yet."
+                className="px-0 py-1"
+              />
             )}
           </Drawer.Body>
         </Drawer.Popup>
