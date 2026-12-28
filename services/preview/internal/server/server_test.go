@@ -702,6 +702,19 @@ func TestServer_StorybookRoutes(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), "export const ok = true;")
 	assert.Equal(t, "public, max-age=31536000, immutable", rec.Header().Get("Cache-Control"))
 
+	// Composed app Storybooks: index.json no-cache, nested assets immutable.
+	require.NoError(t, os.MkdirAll(filepath.Join(sbDir, "console", "assets"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(sbDir, "console", "index.json"), []byte("{}"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(sbDir, "console", "assets", "app.js"), []byte("x"), 0o644))
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/storybook/console/index.json", http.NoBody))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "no-cache", rec.Header().Get("Cache-Control"))
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/storybook/console/assets/app.js", http.NoBody))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "public, max-age=31536000, immutable", rec.Header().Get("Cache-Control"))
+
 	// Missing asset returns 404.
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/storybook/nope.js", http.NoBody))

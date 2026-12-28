@@ -242,7 +242,7 @@ func (s *Server) handleStorybook(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", storybookCSP)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	if strings.HasPrefix(r.URL.Path, "/preview/storybook/assets/") {
+	if strings.HasPrefix(r.URL.Path, "/preview/storybook/") && strings.Contains(r.URL.Path, "/assets/") {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	} else {
 		w.Header().Set("Cache-Control", "no-cache")
