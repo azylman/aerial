@@ -19,6 +19,7 @@ func TestLoadFile_EmptyPathReturnsDefaults(t *testing.T) {
 		Port:              4033,
 		DataDir:           "/data/previews",
 		StorybookDir:      "/app/storybook",
+		UIDir:             "/app/ui",
 		DefaultTTL:        72 * time.Hour,
 		MaxBundleBytes:    50 << 20,
 		MaxExtractedBytes: 100 << 20,
@@ -36,6 +37,7 @@ func TestLoadFile_ReadsAndOverrides(t *testing.T) {
 port: 8080
 data_dir: " /tmp/previews "
 storybook_dir: " /tmp/storybook "
+ui_dir: " /tmp/ui "
 default_ttl: 24h
 max_bundle_bytes: 1024
 max_extracted_bytes: 4096
@@ -51,6 +53,7 @@ sweep_interval: 30s
 		Port:              8080,
 		DataDir:           "/tmp/previews",
 		StorybookDir:      "/tmp/storybook",
+		UIDir:             "/tmp/ui",
 		DefaultTTL:        24 * time.Hour,
 		MaxBundleBytes:    1024,
 		MaxExtractedBytes: 4096,
@@ -74,6 +77,7 @@ func TestParse_EmptyAndPartialYAML(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 9090, cfg.Port)
 	assert.Equal(t, "/data/previews", cfg.DataDir)
+	assert.Equal(t, "/app/ui", cfg.UIDir)
 	assert.Equal(t, 72*time.Hour, cfg.DefaultTTL)
 }
 

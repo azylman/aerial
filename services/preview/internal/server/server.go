@@ -43,6 +43,7 @@ const (
 
 	sandboxCSP   = "sandbox allow-scripts allow-forms; default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; connect-src 'none'; frame-ancestors 'self'"
 	storybookCSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'"
+	uiCSP        = "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
 )
 
 // PreviewStore persists and serves preview bundles and pick events.
@@ -182,6 +183,9 @@ func NewServer(store PreviewStore, cfg config.Config, broker *Broker, logger *sl
 	mux.HandleFunc("DELETE /api/v1/previews/{slug}", s.handleDelete)
 
 	topMux := http.NewServeMux()
+	topMux.HandleFunc("GET /preview/_api/previews", s.handleUIPreviews)
+	topMux.HandleFunc("GET /preview/_api/previews/{slug}", s.handleUIPreview)
+	topMux.HandleFunc("GET /preview/_assets/{path...}", s.handleUIAsset)
 	topMux.HandleFunc("GET /preview/storybook", handleStorybookRedirect)
 	topMux.HandleFunc("GET /preview/storybook/{path...}", s.handleStorybook)
 	topMux.Handle("/", mux)
@@ -227,6 +231,146 @@ func (s *Server) hasStorybook() bool {
 	}
 	info, err := os.Stat(filepath.Join(s.cfg.StorybookDir, "index.html"))
 	return err == nil && !info.IsDir()
+}
+
+func (s *Server) uiIndexPath() (string, bool) {
+	if s.cfg.UIDir == "" {
+		return "", false
+	}
+	indexPath := filepath.Join(s.cfg.UIDir, "index.html")
+	info, err := os.Stat(indexPath)
+	if err != nil || info.IsDir() {
+		return "", false
+	}
+	return indexPath, true
+}
+
+func (s *Server) serveUIIndex(w http.ResponseWriter, r *http.Request, indexPath string) {
+	data, err := os.ReadFile(indexPath)
+	if err != nil {
+		s.logger.ErrorContext(r.Context(), "read preview ui index failed", "error", err)
+		writeJSONError(w, http.StatusInternalServerError, "failed to render page")
+		return
+	}
+	if theme := readThemeCookie(r); theme != "" {
+		data = bytes.Replace(data, []byte(`<html lang="en">`), []byte(`<html lang="en" data-theme="`+theme+`">`), 1)
+	}
+	setHostSecurityHeaders(w, uiCSP)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	httpkit.WriteResponse(w, r, "preview", data)
+}
+
+func (s *Server) handleUIAsset(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.UIDir == "" {
+		http.NotFound(w, r)
+		return
+	}
+	cleanRel := strings.TrimPrefix(path.Clean("/"+r.PathValue("path")), "/")
+	if cleanRel == "" || cleanRel == "." {
+		http.NotFound(w, r)
+		return
+	}
+	root, err := os.OpenRoot(filepath.Join(s.cfg.UIDir, "_assets"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer httpkit.CloseWarn(root, "preview ui assets root")
+
+	f, err := root.Open(cleanRel)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer httpkit.CloseWarn(f, "preview ui asset")
+
+	info, err := f.Stat()
+	if err != nil || info.IsDir() {
+		http.NotFound(w, r)
+		return
+	}
+
+	etag, err := contentETag(f)
+	if err != nil {
+		http.Error(w, "failed to hash preview asset", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	w.Header().Set("ETag", etag)
+	http.ServeContent(w, r, path.Base(cleanRel), time.Time{}, f)
+}
+
+type uiPreviewListItem struct {
+	Slug      string    `json:"slug"`
+	Title     string    `json:"title"`
+	URL       string    `json:"url"`
+	CreatedAt time.Time `json:"created_at"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+type uiPreviewListResponse struct {
+	HasStorybook bool                `json:"has_storybook"`
+	Items        []uiPreviewListItem `json:"items"`
+}
+
+func (s *Server) handleUIPreviews(w http.ResponseWriter, r *http.Request) {
+	previews, err := s.store.List()
+	if err != nil {
+		s.logger.ErrorContext(r.Context(), "list previews failed", "error", err)
+		writeJSONError(w, http.StatusInternalServerError, "failed to list previews")
+		return
+	}
+	items := make([]uiPreviewListItem, 0, len(previews))
+	for _, p := range previews {
+		items = append(items, uiPreviewListItem{
+			Slug:      p.Slug,
+			Title:     p.Title,
+			URL:       "/preview/" + p.Slug + "/",
+			CreatedAt: p.CreatedAt,
+			ExpiresAt: p.ExpiresAt,
+		})
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	httpkit.WriteJSON(w, http.StatusOK, uiPreviewListResponse{
+		HasStorybook: s.hasStorybook(),
+		Items:        items,
+	})
+}
+
+type uiPreviewDetail struct {
+	Slug      string    `json:"slug"`
+	Title     string    `json:"title"`
+	AppURL    string    `json:"app_url"`
+	PickURL   string    `json:"pick_url"`
+	EventsURL string    `json:"events_url"`
+	CreatedAt time.Time `json:"created_at"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+func (s *Server) handleUIPreview(w http.ResponseWriter, r *http.Request) {
+	slug := r.PathValue("slug")
+	meta, err := s.store.GetMeta(slug)
+	if err != nil {
+		s.writeStoreError(w, r, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	httpkit.WriteJSON(w, http.StatusOK, uiPreviewDetail{
+		Slug:      meta.Slug,
+		Title:     meta.Title,
+		AppURL:    "/preview/" + meta.Slug + "/app/",
+		PickURL:   "/preview/" + meta.Slug + "/pick",
+		EventsURL: "/preview/" + meta.Slug + "/events",
+		CreatedAt: meta.CreatedAt,
+		ExpiresAt: meta.ExpiresAt,
+	})
 }
 
 func (s *Server) handleStorybook(w http.ResponseWriter, r *http.Request) {
@@ -371,6 +515,10 @@ type indexView struct {
 }
 
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
+	if indexPath, ok := s.uiIndexPath(); ok {
+		s.serveUIIndex(w, r, indexPath)
+		return
+	}
 	previews, err := s.store.List()
 	if err != nil {
 		s.logger.ErrorContext(r.Context(), "list previews failed", "error", err)
@@ -414,6 +562,10 @@ func (s *Server) handleShell(w http.ResponseWriter, r *http.Request) {
 	meta, err := s.store.GetMeta(slug)
 	if err != nil {
 		s.writeStoreError(w, r, err)
+		return
+	}
+	if indexPath, ok := s.uiIndexPath(); ok {
+		s.serveUIIndex(w, r, indexPath)
 		return
 	}
 	nonce := makeNonce()
@@ -712,7 +864,7 @@ func setSandboxHeaders(w http.ResponseWriter) {
 }
 
 func readThemeCookie(r *http.Request) string {
-	for _, name := range []string{"aerial-theme", "theme"} {
+	for _, name := range []string{"theme", "aerial-theme"} {
 		if c, err := r.Cookie(name); err == nil {
 			switch strings.ToLower(strings.TrimSpace(c.Value)) {
 			case "dark", "light":
