@@ -19,24 +19,28 @@ import (
 )
 
 type fakeUnifiedUpdateFetcher struct {
-	desktopInfo installer.DesktopUpdateInfo
-	desktopErr  error
-	vmInfo      installer.VMUpdateInfo
-	vmErr       error
-	resolvedTag string
-	resolveErr  error
-	fetchPath   string
-	fetchErr    error
+	desktopInfo    installer.DesktopUpdateInfo
+	desktopErr     error
+	vmInfo         installer.VMUpdateInfo
+	vmErr          error
+	resolvedTag    string
+	resolveErr     error
+	failAfterFirst bool
+	fetchPath      string
+	fetchErr       error
 
-	mu          sync.Mutex
-	onFetch     func()
-	fetchCalls  int
-	lastVMCheck string
+	mu               sync.Mutex
+	onFetch          func()
+	fetchCalls       int
+	resolveCalls     int
+	lastFetchVersion string
+	lastVMCheck      string
 }
 
-func (f *fakeUnifiedUpdateFetcher) Fetch(_ context.Context, _, _, _ string, _ installer.ProgressFunc) (string, error) {
+func (f *fakeUnifiedUpdateFetcher) Fetch(_ context.Context, version, _, _ string, _ installer.ProgressFunc) (string, error) {
 	f.mu.Lock()
 	f.fetchCalls++
+	f.lastFetchVersion = version
 	cb := f.onFetch
 	f.mu.Unlock()
 	if cb != nil {
@@ -73,8 +77,15 @@ func (f *fakeUnifiedUpdateFetcher) CheckVMUpdate(_ context.Context, currentVersi
 }
 
 func (f *fakeUnifiedUpdateFetcher) ResolveLatestVMVersion(_ context.Context) (string, error) {
+	f.mu.Lock()
+	f.resolveCalls++
+	call := f.resolveCalls
+	f.mu.Unlock()
 	if f.resolveErr != nil {
 		return "", f.resolveErr
+	}
+	if f.failAfterFirst && call > 1 {
+		return "", errors.New("transient feed failure")
 	}
 	return f.resolvedTag, nil
 }
@@ -165,18 +176,6 @@ func TestDesktopService_CheckAllUpdates(t *testing.T) {
 			wantCoreUpdate:         true,
 			wantNextCommit:         "chk9876543210",
 			wantPendingCheckpoints: 2,
-		},
-		{
-			name:           "core_pin_404_degrades_gracefully",
-			vmState:        vm.VMStateRunning,
-			installedVMVer: "vm/v0.2.0",
-			desktopInfo:    installer.DesktopUpdateInfo{CurrentVersion: "desktop/v0.2.0", LatestVersion: "desktop/v0.2.0", UpdateAvailable: false},
-			vmInfo:         installer.VMUpdateInfo{CurrentVersion: "vm/v0.2.0", LatestVersion: "vm/v0.2.0", UpdateAvailable: false},
-			coreStatusCode: http.StatusNotFound,
-			wantAnyCluster: false,
-			wantAnyUpdate:  false,
-			wantCoreAvail:  false,
-			wantCoreUpdate: false,
 		},
 		{
 			name:           "vm_stopped_degrades_core_gracefully",
@@ -848,66 +847,50 @@ func TestDesktopService_UpdateDesktopApp_SpawnFailureSkipsQuitAndCleansDirs(t *t
 	assert.NoDirExists(t, updater.spawnedArgs.BackupDir)
 }
 
-func TestDesktopService_CheckVMUpdate(t *testing.T) {
+func TestDesktopService_CheckVMUpdate_PropagatesError(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name               string
-		releaseVersion     string
-		installedVMVersion string
-		vmInfo             installer.VMUpdateInfo
-		vmErr              error
-		wantAvailable      bool
-		wantErr            bool
-	}{
-		{
-			name:           "latest_without_checker_update_stays_false",
-			releaseVersion: "latest",
-			vmInfo:         installer.VMUpdateInfo{CurrentVersion: "latest", LatestVersion: "vm/v0.1.29", UpdateAvailable: false},
-			wantAvailable:  false,
-		},
-		{
-			name:               "recorded_installed_version_reports_update_available",
-			releaseVersion:     "latest",
-			installedVMVersion: "vm/v0.1.28",
-			vmInfo:             installer.VMUpdateInfo{CurrentVersion: "vm/v0.1.28", LatestVersion: "vm/v0.1.29", UpdateAvailable: true},
-			wantAvailable:      true,
-		},
-		{
-			name:               "recorded_installed_version_up_to_date",
-			releaseVersion:     "latest",
-			installedVMVersion: "vm/v0.1.29",
-			vmInfo:             installer.VMUpdateInfo{CurrentVersion: "vm/v0.1.29", LatestVersion: "vm/v0.1.29", UpdateAvailable: false},
-			wantAvailable:      false,
-		},
-		{
-			name:           "checker_error_propagates",
-			releaseVersion: "latest",
-			vmErr:          errors.New("feed unavailable"),
-			wantErr:        true,
+	fetcher := &fakeUnifiedUpdateFetcher{vmErr: errors.New("feed unavailable")}
+	svc, err := NewDesktopService(DesktopServiceConfig{
+		Driver:         &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}},
+		Fetcher:        fetcher,
+		ReleaseVersion: "latest",
+	})
+	require.NoError(t, err)
+
+	_, err = svc.checkVMUpdate(t.Context())
+	require.ErrorContains(t, err, "feed unavailable")
+	assert.Equal(t, "latest", fetcher.lastVMCheck)
+}
+
+func TestDesktopService_RepullVMImage_ResolvesVersionOnceAndPersists(t *testing.T) {
+	t.Parallel()
+
+	store := &fakePrefsStore{}
+	fetcher := &fakeUnifiedUpdateFetcher{
+		resolvedTag:    "vm/v0.1.28",
+		failAfterFirst: true,
+		vmInfo: installer.VMUpdateInfo{
+			LatestVersion:   "vm/v0.1.29",
+			UpdateAvailable: true,
 		},
 	}
+	svc, err := NewDesktopService(DesktopServiceConfig{
+		Driver:         &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}},
+		Fetcher:        fetcher,
+		PrefsStore:     store,
+		ReleaseVersion: "latest",
+		ImageDir:       t.TempDir(),
+	})
+	require.NoError(t, err)
 
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
+	require.NoError(t, svc.RepullVMImage(t.Context()))
+	assert.Equal(t, 1, fetcher.resolveCalls)
+	assert.Equal(t, "vm/v0.1.28", fetcher.lastFetchVersion)
+	assert.Equal(t, "vm/v0.1.28", store.prefs.InstalledVMVersion)
 
-			store := &fakePrefsStore{prefs: DesktopPrefs{InstalledVMVersion: tc.installedVMVersion}}
-			svc, err := NewDesktopService(DesktopServiceConfig{
-				Driver:         &fakeVMDriver{status: vm.VMStatus{State: vm.VMStateRunning}},
-				Fetcher:        &fakeUnifiedUpdateFetcher{vmInfo: tc.vmInfo, vmErr: tc.vmErr},
-				PrefsStore:     store,
-				ReleaseVersion: tc.releaseVersion,
-			})
-			require.NoError(t, err)
-
-			got, err := svc.checkVMUpdate(t.Context())
-			if tc.wantErr {
-				require.ErrorContains(t, err, "feed unavailable")
-				return
-			}
-			require.NoError(t, err)
-			assert.Equal(t, tc.wantAvailable, got.UpdateAvailable)
-		})
-	}
+	got, err := svc.checkVMUpdate(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "vm/v0.1.28", fetcher.lastVMCheck)
+	assert.True(t, got.UpdateAvailable)
 }

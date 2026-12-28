@@ -709,7 +709,17 @@ func (s *DesktopService) Start(ctx context.Context) error {
 				Message:       "Preparing Aerial...",
 				StartedAt:     startedAt,
 			})
-			path, err := s.fetcher.Fetch(opCtx, s.releaseVersion, cfg.Arch, s.imageDir, s.downloadProgressCallback(startedAt))
+			fetchVersion, err := s.resolveFetchVMVersion(opCtx)
+			if err != nil {
+				if errors.Is(err, context.Canceled) {
+					ended = true
+					return s.handleCanceledOp()
+				}
+				s.clearProgress()
+				s.appendActivityLog("lifecycle", fmt.Sprintf("Failed to resolve VM image version: %v", err))
+				return oops.In(errDomain).Wrapf(err, "fetch VM image")
+			}
+			path, err := s.fetcher.Fetch(opCtx, fetchVersion, cfg.Arch, s.imageDir, s.downloadProgressCallback(startedAt))
 			if err != nil {
 				if errors.Is(err, context.Canceled) {
 					ended = true
@@ -723,7 +733,7 @@ func (s *DesktopService) Start(ctx context.Context) error {
 			s.mu.Lock()
 			s.vmCfg.ImagePath = path
 			s.mu.Unlock()
-			s.persistInstalledVMVersion(opCtx)
+			s.persistInstalledVMVersion(fetchVersion)
 		}
 
 		s.emitProgress(ProgressEvent{
@@ -964,7 +974,17 @@ func (s *DesktopService) RepullVMImage(ctx context.Context) error {
 		Message:       "Preparing Aerial...",
 		StartedAt:     startedAt,
 	})
-	path, err := s.fetcher.Fetch(opCtx, s.releaseVersion, arch, s.imageDir, s.downloadProgressCallback(startedAt))
+	fetchVersion, err := s.resolveFetchVMVersion(opCtx)
+	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			ended = true
+			return s.handleCanceledOp()
+		}
+		s.clearProgress()
+		s.appendActivityLog("lifecycle", fmt.Sprintf("Failed to resolve VM image version: %v", err))
+		return oops.In(errDomain).Wrapf(err, "fetch VM image")
+	}
+	path, err := s.fetcher.Fetch(opCtx, fetchVersion, arch, s.imageDir, s.downloadProgressCallback(startedAt))
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			ended = true
@@ -1004,7 +1024,7 @@ func (s *DesktopService) RepullVMImage(ctx context.Context) error {
 			s.appendActivityLog("lifecycle", fmt.Sprintf("Failed to update Aerial runtime: %v", err))
 			return oops.In(errDomain).Wrapf(err, "refresh Aerial runtime")
 		}
-		s.persistInstalledVMVersion(context.WithoutCancel(ctx))
+		s.persistInstalledVMVersion(fetchVersion)
 		s.appendActivityLog("lifecycle", "Aerial runtime update completed")
 		ended = true
 		s.endOperation()
@@ -1013,7 +1033,7 @@ func (s *DesktopService) RepullVMImage(ctx context.Context) error {
 		return nil
 	}
 
-	s.persistInstalledVMVersion(context.WithoutCancel(ctx))
+	s.persistInstalledVMVersion(fetchVersion)
 	s.appendActivityLog("lifecycle", "VM image downloaded; it will be used the next time a fresh VM is created")
 	ended = true
 	s.endOperation()

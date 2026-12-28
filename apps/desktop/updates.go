@@ -100,20 +100,28 @@ func (s *DesktopService) installedVMVersion() string {
 	return s.releaseVersion
 }
 
-func (s *DesktopService) persistInstalledVMVersion(ctx context.Context) {
+func (s *DesktopService) resolveFetchVMVersion(ctx context.Context) (string, error) {
 	resolved := strings.TrimSpace(s.releaseVersion)
-	if strings.EqualFold(resolved, "latest") {
-		if resolver, ok := s.fetcher.(vmVersionResolver); ok {
-			tag, err := resolver.ResolveLatestVMVersion(ctx)
-			if err != nil {
-				slog.Warn("failed to resolve concrete installed VM version", "error", err)
-				return
-			}
-			resolved = strings.TrimSpace(tag)
-		} else {
-			return
-		}
+	if !strings.EqualFold(resolved, "latest") {
+		return resolved, nil
 	}
+	resolver, ok := s.fetcher.(vmVersionResolver)
+	if !ok {
+		return resolved, nil
+	}
+	tag, err := resolver.ResolveLatestVMVersion(ctx)
+	if err != nil {
+		return "", oops.In(errDomain).Wrapf(err, "resolve latest VM version")
+	}
+	tag = strings.TrimSpace(tag)
+	if tag == "" {
+		return resolved, nil
+	}
+	return tag, nil
+}
+
+func (s *DesktopService) persistInstalledVMVersion(resolved string) {
+	resolved = strings.TrimSpace(resolved)
 	if resolved == "" || strings.EqualFold(resolved, "latest") {
 		return
 	}
