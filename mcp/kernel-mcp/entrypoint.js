@@ -50,6 +50,8 @@ const DEFAULT_DOM_SCAN_TIMEOUT_MS = 2000;
 const SENSITIVE_PROBE_TIMEOUT_MS = 1500;
 const DEFAULT_CLICK_DWELL_MIN_MS = 250;
 const DEFAULT_CLICK_DWELL_MAX_MS = 650;
+const DEFAULT_CLICK_HOLD_MIN_MS = 40;
+const DEFAULT_CLICK_HOLD_MAX_MS = 100;
 const DEFAULT_CLICK_MOVE_STEPS_MIN = 6;
 const DEFAULT_CLICK_MOVE_STEPS_MAX = 14;
 const DEFAULT_CLICK_PROBE_TIMEOUT_MS = 1000;
@@ -923,7 +925,7 @@ async function handleFileUpload(context, params, response) {
 async function humanizeClick(tab, params, options = {}) {
   try {
     if (!tab || hasPendingModalState(tab)) {
-      return;
+      return null;
     }
     const minDwell =
       typeof options.clickDwellMinMs === "number" &&
@@ -962,10 +964,10 @@ async function humanizeClick(tab, params, options = {}) {
     }
 
     if (hasPendingModalState(tab) || typeof tab.targetLocator !== "function") {
-      return;
+      return null;
     }
 
-    const box = await withTimeout(
+    const probe = await withTimeout(
       (async () => {
         const resolved = await tab.targetLocator(params);
         const locator = resolved && resolved.locator;
@@ -978,15 +980,18 @@ async function humanizeClick(tab, params, options = {}) {
             return null;
           }
         }
-        return locator.boundingBox({ timeout: probeTimeoutMs });
+        const box = await locator.boundingBox({ timeout: probeTimeoutMs });
+        return { box, locator, selector: resolved.selector };
       })(),
       probeTimeoutMs
     );
 
+    const box = probe && probe !== TIMED_OUT ? probe.box : null;
+    const locator = probe && probe !== TIMED_OUT ? probe.locator : null;
     if (
       hasPendingModalState(tab) ||
+      !locator ||
       !box ||
-      box === TIMED_OUT ||
       !Number.isFinite(box.x) ||
       !Number.isFinite(box.y) ||
       !Number.isFinite(box.width) ||
@@ -994,7 +999,15 @@ async function humanizeClick(tab, params, options = {}) {
       box.width <= 0 ||
       box.height <= 0
     ) {
-      return;
+      return null;
+    }
+
+    if (
+      !tab.page ||
+      !tab.page.mouse ||
+      typeof tab.page.mouse.move !== "function"
+    ) {
+      return null;
     }
 
     const jitterX = (random() * 2 - 1) * 0.2 * box.width;
@@ -1003,13 +1016,162 @@ async function humanizeClick(tab, params, options = {}) {
     const y = box.y + box.height / 2 + jitterY;
     const steps = minSteps + Math.floor(random() * (maxSteps - minSteps + 1));
 
-    await withTimeout(
+    const moveResult = await withTimeout(
       Promise.resolve().then(() => tab.page.mouse.move(x, y, { steps })),
       probeTimeoutMs
     );
+    if (moveResult === TIMED_OUT || hasPendingModalState(tab)) {
+      return null;
+    }
+
+    const checkResult = await withTimeout(
+      (async () => {
+        if (typeof locator.click !== "function") {
+          return false;
+        }
+        // boundingBox() returns the border box while locator.click({ position })
+        // is relative to the padding box, so subtract left/top borders.
+        const borders = await locator.evaluate(
+          (el) => {
+            const cs = window.getComputedStyle(el);
+            return {
+              left: parseFloat(cs.borderLeftWidth) || 0,
+              top: parseFloat(cs.borderTopWidth) || 0,
+            };
+          },
+          undefined,
+          { timeout: probeTimeoutMs }
+        );
+        if (
+          hasPendingModalState(tab) ||
+          !borders ||
+          !Number.isFinite(borders.left) ||
+          !Number.isFinite(borders.top)
+        ) {
+          return false;
+        }
+        await locator.click({
+          trial: true,
+          position: { x: x - box.x - borders.left, y: y - box.y - borders.top },
+          timeout: probeTimeoutMs,
+        });
+        if (hasPendingModalState(tab)) {
+          return false;
+        }
+        const postBox = await locator.boundingBox({ timeout: probeTimeoutMs });
+        if (
+          hasPendingModalState(tab) ||
+          !postBox ||
+          !Number.isFinite(postBox.x) ||
+          !Number.isFinite(postBox.y) ||
+          !Number.isFinite(postBox.width) ||
+          !Number.isFinite(postBox.height) ||
+          Math.abs(postBox.x - box.x) > 1 ||
+          Math.abs(postBox.y - box.y) > 1 ||
+          Math.abs(postBox.width - box.width) > 1 ||
+          Math.abs(postBox.height - box.height) > 1 ||
+          x < postBox.x ||
+          x > postBox.x + postBox.width ||
+          y < postBox.y ||
+          y > postBox.y + postBox.height
+        ) {
+          return false;
+        }
+        return true;
+      })(),
+      probeTimeoutMs
+    );
+    if (checkResult !== true || hasPendingModalState(tab)) {
+      return null;
+    }
+    return { x, y, selector: probe.selector };
   } catch {
     // Best-effort: never block or fail browser_click.
+    return null;
   }
+}
+
+async function performBareCursorClick(
+  tab,
+  params,
+  response,
+  clickTarget,
+  options = {}
+) {
+  if (!tab || !clickTarget || hasPendingModalState(tab)) {
+    return false;
+  }
+  if (
+    Array.isArray(params && params.modifiers) &&
+    params.modifiers.length > 0
+  ) {
+    return false;
+  }
+  const mouse = tab.page.mouse;
+
+  const minHold =
+    typeof options.clickHoldMinMs === "number" &&
+    Number.isFinite(options.clickHoldMinMs)
+      ? Math.max(0, options.clickHoldMinMs)
+      : DEFAULT_CLICK_HOLD_MIN_MS;
+  const maxHold =
+    typeof options.clickHoldMaxMs === "number" &&
+    Number.isFinite(options.clickHoldMaxMs)
+      ? Math.max(minHold, options.clickHoldMaxMs)
+      : Math.max(minHold, DEFAULT_CLICK_HOLD_MAX_MS);
+  const sleep =
+    typeof options.sleep === "function" ? options.sleep : defaultSleep;
+  const random =
+    typeof options.random === "function" ? options.random : Math.random;
+  const nextHoldMs = () => Math.round(minHold + random() * (maxHold - minHold));
+
+  const button = (params && params.button) || "left";
+  const isDoubleClick = Boolean(params && params.doubleClick === true);
+  const clickCount = isDoubleClick ? 2 : 1;
+
+  const pressOnce = async (count) => {
+    await mouse.down({ button, clickCount: count });
+    try {
+      const holdMs = nextHoldMs();
+      if (holdMs > 0) {
+        await sleep(holdMs);
+      }
+    } finally {
+      await mouse.up({ button, clickCount: count });
+    }
+  };
+
+  const runClick = async () => {
+    if (response && typeof response.setIncludeSnapshot === "function") {
+      response.setIncludeSnapshot();
+    }
+    if (response && typeof response.addAction === "function") {
+      response.addAction({
+        name: "click",
+        selector: clickTarget.selector,
+        button,
+        modifiers: [],
+        clickCount,
+      });
+    }
+    await tab.waitForCompletion(async () => {
+      await pressOnce(1);
+      if (isDoubleClick) {
+        const gapMs = nextHoldMs();
+        if (gapMs > 0) {
+          await sleep(gapMs);
+        }
+        await pressOnce(2);
+      }
+    });
+  };
+
+  if (typeof tab.raceAgainstNewModalState === "function") {
+    await tab.raceAgainstNewModalState(runClick);
+  } else {
+    await runClick();
+  }
+  return true;
 }
 
 function hardenTools(tools, options = {}) {
@@ -1099,20 +1261,33 @@ function hardenTools(tools, options = {}) {
           // Best effort: fall back to upstream behavior.
         }
       }
+      let bareClicked = false;
       if (isBrowserClick) {
         const tab =
           typeof context.currentTab === "function"
             ? context.currentTab()
             : null;
-        await humanizeClick(tab, params, options);
+        const clickTarget = await humanizeClick(tab, params, options);
+        if (clickTarget && !hasPendingModalState(tab)) {
+          bareClicked = await performBareCursorClick(
+            tab,
+            params,
+            response,
+            clickTarget,
+            options
+          );
+        }
       }
-      const result = await baseHandle.call(
-        tool,
-        context,
-        params,
-        response,
-        signal
-      );
+      let result;
+      if (!bareClicked) {
+        result = await baseHandle.call(
+          tool,
+          context,
+          params,
+          response,
+          signal
+        );
+      }
       await collectPageSensitiveValues(context, domScanTimeoutMs);
       return result;
     };
