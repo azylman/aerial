@@ -129,7 +129,7 @@ oci.pull(
 )
 oci.pull(
     name = "kernel_mcp_base",
-    digest = "sha256:95c5602cefa15f9f802ae983d013e97e52862f6809c48166d83809bdce1395ec",
+    digest = "sha256:53177adbdf9485611ea60ffc385a06939f78e492c57823b5811e1d2a170c5935",
     image = "ghcr.io/azylman/aerial-kernel-mcp-base",
     platforms = [
         "linux/amd64",
