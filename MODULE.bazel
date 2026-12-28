@@ -72,13 +72,13 @@ oci.pull(
 )
 oci.pull(
     name = "atlas_base",
-    digest = "sha256:73d9bb7734bc6b7b48244f6e45cb409e9de5e84858fd480df311f48896550b04",
+    digest = "sha256:3771cdd102eb6b32bad475e95ec95fdf0bd3840a1a5a1971232d7a1895d691ec",
     image = "index.docker.io/arigaio/atlas",
     platforms = [
         "linux/amd64",
         "linux/arm64",
     ],
-    tag = "1.4.7",
+    tag = "1.4.8",
 )
 oci.pull(
     name = "kubectl_base",
