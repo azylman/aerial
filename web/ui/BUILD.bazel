@@ -13,6 +13,12 @@ exports_files(
 )
 
 filegroup(
+    name = "fonts",
+    srcs = glob(["src/assets/fonts/*.woff2"]),
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
     name = "ui_srcs",
     srcs = glob(
         ["**"],
