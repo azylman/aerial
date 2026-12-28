@@ -3,8 +3,9 @@
  *
  * Renders the light/dark toggle and keeps the page in sync with the shared Aerial theme
  * (window.AerialTheme from assets/aerial-theme.js). The initial theme is applied before paint by
- * the head script in index.html; this plugin only renders the button, calls AerialTheme.set on
- * click, and re-applies the theme when another tab or app changes it.
+ * the head script in index.html; this plugin places the button inside .aerial-sheet-actions when
+ * available (falling back to fixed top-right), calls AerialTheme.set on click, and re-applies the
+ * theme when another tab or app changes it.
  */
 (function () {
   'use strict';
@@ -28,10 +29,23 @@
     button.title = 'Switch to ' + next + ' theme';
   }
 
+  function mountButton(button) {
+    var slot = document.querySelector('.aerial-sheet-bar .aerial-sheet-actions');
+    if (slot) {
+      button.classList.remove('aerial-theme-toggle--fixed');
+      if (!slot.contains(button)) slot.appendChild(button);
+      return;
+    }
+    button.classList.add('aerial-theme-toggle--fixed');
+    if (!button.parentNode) document.body.appendChild(button);
+  }
+
   window.$docsify = window.$docsify || {};
   window.$docsify.plugins = [].concat(function (hook) {
+    var button = null;
+
     hook.mounted(function () {
-      var button = document.createElement('button');
+      button = document.createElement('button');
       button.type = 'button';
       button.className = 'aerial-theme-toggle';
       render(button, themeApi.get());
@@ -46,7 +60,11 @@
         render(button, theme);
       });
 
-      document.body.appendChild(button);
+      mountButton(button);
+    });
+
+    hook.doneEach(function () {
+      if (button) mountButton(button);
     });
   }, window.$docsify.plugins || []);
 })();
