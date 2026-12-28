@@ -20,7 +20,8 @@
     /* Translucent hairline blends over canvas/surface/elevated layers; -rgb twin is the opaque plum fallback. */
     --ae-dark-border: rgba(255, 255, 255, 0.13);
     --ae-dark-ink: #f8f8f2;
-    --ae-dark-ink-muted: #c5a3ff;
+    /* Desaturated lavender kept distinct from --ae-dark-mauve so muted/hover states remain visible. */
+    --ae-dark-ink-muted: #b4acc9;
     --ae-dark-mauve: #c5a3ff;
     --ae-dark-accent-solid: #c5a3ff;
     --ae-dark-accent-solid-hover: #d4bcff;
@@ -36,7 +37,7 @@
     /* Opaque plum twin keeps rgb(var(--ae-border-rgb) / a) symmetric with light mode (not 255 255 255). */
     --ae-dark-border-rgb: 74 67 102;
     --ae-dark-ink-rgb: 248 248 242;
-    --ae-dark-ink-muted-rgb: 197 163 255;
+    --ae-dark-ink-muted-rgb: 180 172 201;
     --ae-dark-mauve-rgb: 197 163 255;
     --ae-dark-accent-solid-rgb: 197 163 255;
     --ae-dark-accent-solid-hover-rgb: 212 188 255;
@@ -64,31 +65,31 @@
     --ae-light-surface-elevated: #f6f2ec;
     --ae-light-border: #e2dcd2;
     --ae-light-ink: #2a2338;
-    --ae-light-ink-muted: #6d6382;
-    --ae-light-cobalt: #8b60ed;
-    /* Slightly deepened from #8b60ed (4.21:1) to #8557ea (4.62:1) so white foreground meets WCAG AA 4.5:1. */
-    --ae-light-accent-solid: #8557ea;
-    --ae-light-accent-solid-hover: #7a4de3;
+    /* Deepened light text and status primitives meet WCAG AA 4.5:1 on canvas, surface, and elevated layers. */
+    --ae-light-ink-muted: #655b7a;
+    --ae-light-cobalt: #7244d8;
+    --ae-light-accent-solid: #7244d8;
+    --ae-light-accent-solid-hover: #6234c6;
     --ae-light-accent-fg: #ffffff;
-    --ae-light-emerald: #2b9a7a;
-    --ae-light-info: #3b9edd;
-    --ae-light-amber: #d97706;
-    --ae-light-red: #f43f7a;
+    --ae-light-emerald: #1b6f57;
+    --ae-light-info: #186497;
+    --ae-light-amber: #9c5002;
+    --ae-light-red: #be1b52;
 
     --ae-light-canvas-rgb: 235 229 218;
     --ae-light-surface-rgb: 255 255 255;
     --ae-light-surface-elevated-rgb: 246 242 236;
     --ae-light-border-rgb: 226 220 210;
     --ae-light-ink-rgb: 42 35 56;
-    --ae-light-ink-muted-rgb: 109 99 130;
-    --ae-light-cobalt-rgb: 139 96 237;
-    --ae-light-accent-solid-rgb: 133 87 234;
-    --ae-light-accent-solid-hover-rgb: 122 77 227;
+    --ae-light-ink-muted-rgb: 101 91 122;
+    --ae-light-cobalt-rgb: 114 68 216;
+    --ae-light-accent-solid-rgb: 114 68 216;
+    --ae-light-accent-solid-hover-rgb: 98 52 198;
     --ae-light-accent-fg-rgb: 255 255 255;
-    --ae-light-emerald-rgb: 43 154 122;
-    --ae-light-info-rgb: 59 158 221;
-    --ae-light-amber-rgb: 217 119 6;
-    --ae-light-red-rgb: 244 63 122;
+    --ae-light-emerald-rgb: 27 111 87;
+    --ae-light-info-rgb: 24 100 151;
+    --ae-light-amber-rgb: 156 80 2;
+    --ae-light-red-rgb: 190 27 82;
 
     /* Light roles */
     --ae-light-accent: var(--ae-light-cobalt);

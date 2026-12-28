@@ -518,7 +518,6 @@ const pageHTML = `<!doctype html>
   color-scheme: dark light;
   --ae-font-sans: "SF Pro Display", "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --ae-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  --ae-btn-ink: #181825;
   --ae-card-bg: rgb(30 30 46 / 0.78);
   --ae-hairline: rgb(255 255 255 / 0.10);
   --ae-inset-fill: rgb(255 255 255 / 0.04);
@@ -528,7 +527,6 @@ const pageHTML = `<!doctype html>
 }
 
 :root[data-theme="light"] {
-  --ae-btn-ink: #ffffff;
   --ae-card-bg: rgb(255 255 255 / 0.82);
   --ae-hairline: rgb(15 23 42 / 0.10);
   --ae-inset-fill: rgb(15 23 42 / 0.035);
@@ -917,12 +915,12 @@ h1 {
 }
 
 .btn-primary {
-  background-color: var(--ae-accent);
-  color: var(--ae-btn-ink);
+  background-color: var(--ae-accent-solid);
+  color: var(--ae-accent-fg);
 }
 
 .btn-primary:hover {
-  opacity: 0.92;
+  background-color: var(--ae-accent-solid-hover);
 }
 
 .btn-primary:disabled {
