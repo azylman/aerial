@@ -33,7 +33,7 @@ html.light {
     color-scheme: dark light;
     background-color: var(--ae-canvas);
     color: var(--ae-ink);
-    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Segoe UI', Roboto, Inter, sans-serif;
+    font-family: var(--font-sans);
     font-optical-sizing: auto;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
@@ -58,7 +58,7 @@ html.light {
   }
 
   code {
-    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-family: var(--font-mono);
     font-size: 0.86em;
   }
 }
