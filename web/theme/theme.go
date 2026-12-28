@@ -4,7 +4,7 @@ package theme
 
 import _ "embed"
 
-// TokensCSS is the canonical Obsidian Glass (dark) and Ice Slate & Indigo Cobalt (light)
+// TokensCSS is the canonical Sailor HG Fairyfloss (dark) and Pastel Bento (light)
 // CSS custom properties stylesheet.
 //
 //go:embed aerial-tokens.css
