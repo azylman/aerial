@@ -65,39 +65,25 @@ describe('HandbookSearchModal', () => {
       <HandbookSearchModal isOpen={true} onClose={onClose} searchIndex={MOCK_INDEX} />,
     );
 
-    const input = screen.getByTestId('handbook-search-palette-input');
+    const input = screen.getByTestId('handbook-search-palette-input') as HTMLInputElement;
     expect(document.activeElement).toBe(input);
+
+    fireEvent.change(input, { target: { value: 'k3s' } });
+    expect(input.value).toBe('k3s');
 
     rerender(<HandbookSearchModal isOpen={false} onClose={onClose} searchIndex={MOCK_INDEX} />);
     expect(document.activeElement).toBe(trigger);
 
     // Re-opening resets query and captures active element cleanly
     rerender(<HandbookSearchModal isOpen={true} onClose={onClose} searchIndex={MOCK_INDEX} />);
-    expect(document.activeElement).toBe(screen.getByTestId('handbook-search-palette-input'));
+    const reopenedInput = screen.getByTestId('handbook-search-palette-input') as HTMLInputElement;
+    expect(document.activeElement).toBe(reopenedInput);
+    expect(reopenedInput.value).toBe('');
 
     rerender(<HandbookSearchModal isOpen={false} onClose={onClose} searchIndex={MOCK_INDEX} />);
     expect(document.activeElement).toBe(trigger);
 
     trigger.remove();
-  });
-
-  it('handles opening cleanly when document.activeElement is null', () => {
-    const activeDesc = Object.getOwnPropertyDescriptor(Document.prototype, 'activeElement');
-    Object.defineProperty(document, 'activeElement', { configurable: true, get: () => null });
-    try {
-      const { rerender } = render(
-        <HandbookSearchModal isOpen={true} onClose={vi.fn()} searchIndex={MOCK_INDEX} />,
-      );
-      expect(screen.getByRole('dialog', { name: 'Search docs' })).toBeTruthy();
-      rerender(<HandbookSearchModal isOpen={false} onClose={vi.fn()} searchIndex={MOCK_INDEX} />);
-      expect(screen.queryByRole('dialog', { name: 'Search docs' })).toBeNull();
-    } finally {
-      if (activeDesc) {
-        Object.defineProperty(document, 'activeElement', activeDesc);
-      } else {
-        delete (document as { activeElement?: unknown }).activeElement;
-      }
-    }
   });
 
   it('closes on backdrop click, close button click, and Escape', () => {

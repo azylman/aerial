@@ -880,11 +880,6 @@ describe('App component', () => {
     // Closing via the close button closes the modal
     fireEvent.click(screen.getByTestId('handbook-search-close'));
     expect(screen.queryByRole('dialog', { name: 'Search docs' })).toBeNull();
-
-    // Closing via backdrop also closes the modal
-    fireEvent.click(searchBtn);
-    fireEvent.click(screen.getByTestId('handbook-search-backdrop'));
-    expect(screen.queryByRole('dialog', { name: 'Search docs' })).toBeNull();
   });
 
   it('scrolls active subbar tab into view when clipped on either edge', () => {

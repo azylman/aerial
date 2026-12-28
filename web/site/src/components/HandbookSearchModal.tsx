@@ -82,7 +82,7 @@ export function HandbookSearchModal({
         />
         <Dialog.Popup
           initialFocus={inputRef}
-          finalFocus={() => returnFocusEl ?? false}
+          finalFocus={() => returnFocusEl}
           aria-label="Search docs"
           data-testid="handbook-search-dialog"
           className="top-[1rem] z-[1201] max-h-[85vh] w-[min(680px,calc(100vw-1.3rem))] translate-y-0 overflow-hidden bg-[var(--ae-glass-card)] p-0 backdrop-blur-md sm:top-[4.5rem] sm:max-h-[min(76vh,640px)] sm:w-[min(680px,calc(100vw-2rem))]"

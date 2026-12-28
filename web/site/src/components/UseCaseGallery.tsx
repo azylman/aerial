@@ -395,7 +395,7 @@ export function UseCaseGallery() {
         <h2 className="mb-3 text-[clamp(1.75rem,3.5vw,2.5rem)] font-extrabold leading-[1.2] text-ink">
           What Aerial Does in Practice
         </h2>
-        <p className="mb-8 max-w-[760px] text-[1.0625rem] leading-[1.6] text-ink-muted">
+        <p className="mb-2 max-w-[760px] text-[1.0625rem] leading-[1.6] text-ink-muted">
           Explore how Aerial handles everyday browser, phone, and scheduling errands alongside
           autonomous code delivery, cross-repository releases, and incident triage.
         </p>
@@ -410,7 +410,7 @@ export function UseCaseGallery() {
         <Tabs.List
           activateOnFocus
           aria-label="Use cases navigation"
-          className="mt-5 flex flex-wrap gap-2 border-b-0"
+          className="flex flex-wrap gap-2 border-b-0"
         >
           {USE_CASE_SCENARIOS.map((scenario) => {
             const isSelected = activeScenario.id === scenario.id;
