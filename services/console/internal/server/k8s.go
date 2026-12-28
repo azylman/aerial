@@ -137,6 +137,7 @@ type podHealth struct {
 	crashloop bool
 	failed    bool
 	pending   bool
+	active    bool
 	startTime time.Time
 }
 
@@ -149,7 +150,7 @@ func inspectPodHealth(pod k8sPod) podHealth {
 	case "Failed":
 		return podHealth{failed: true}
 	}
-	h := podHealth{pending: pod.Status.Phase == "Pending"}
+	h := podHealth{pending: pod.Status.Phase == "Pending", active: true}
 	h.crashloop = checkContainerCrashloop(pod.Status.ContainerStatuses) || checkContainerCrashloop(pod.Status.InitContainerStatuses)
 	if pod.Status.StartTime != nil && !pod.Status.StartTime.IsZero() {
 		h.startTime = *pod.Status.StartTime
@@ -218,6 +219,7 @@ func evaluateDeploymentStatus(dep k8sDeployment, pods []k8sPod, now time.Time) (
 	hasCrashloop := false
 	hasPending := false
 	hasFailed := false
+	hasActive := false
 	var earliestStartTime time.Time
 
 	for _, pod := range pods {
@@ -225,6 +227,7 @@ func evaluateDeploymentStatus(dep k8sDeployment, pods []k8sPod, now time.Time) (
 		hasCrashloop = hasCrashloop || h.crashloop
 		hasPending = hasPending || h.pending
 		hasFailed = hasFailed || h.failed
+		hasActive = hasActive || h.active
 		st := h.startTime
 		if !st.IsZero() && (earliestStartTime.IsZero() || st.Before(earliestStartTime)) {
 			earliestStartTime = st
@@ -245,7 +248,7 @@ func evaluateDeploymentStatus(dep k8sDeployment, pods []k8sPod, now time.Time) (
 		uptimeSec = max(int64(now.Sub(dep.Metadata.CreationTimestamp).Seconds()), 0)
 	}
 
-	return classifyDeployment(hasCrashloop, hasPending, hasFailed, readyReplicas, replicas, rolloutUnfinished), uptimeSec
+	return classifyDeployment(hasCrashloop, hasPending, hasFailed && !hasActive, readyReplicas, replicas, rolloutUnfinished), uptimeSec
 }
 
 func classifyDeployment(crashloop, pending, failed bool, ready, replicas int32, rolloutUnfinished bool) string {
