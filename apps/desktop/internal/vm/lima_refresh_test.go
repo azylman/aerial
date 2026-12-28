@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -554,9 +555,9 @@ func TestLimaDriver_RefreshRuntime_RetryAfterFailedReplacementSkipsProbeAndRecov
 func TestLimaDriver_RefreshRuntime_RetryAfterHealthTimeoutQuiescesRunningVM(t *testing.T) {
 	t.Parallel()
 
-	healthy := false
+	var healthy atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if healthy {
+		if healthy.Load() {
 			w.WriteHeader(http.StatusOK)
 			return
 		}
@@ -618,7 +619,7 @@ func TestLimaDriver_RefreshRuntime_RetryAfterHealthTimeoutQuiescesRunningVM(t *t
 	require.True(t, d.hasRefreshInProgressMarker())
 
 	firstRunCalls := len(runner.calls)
-	healthy = true
+	healthy.Store(true)
 	require.NoError(t, d.RefreshRuntime(t.Context(), cfg))
 	assert.False(t, d.hasRefreshInProgressMarker())
 
