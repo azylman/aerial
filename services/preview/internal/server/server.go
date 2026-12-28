@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -250,7 +252,76 @@ func (s *Server) handleStorybook(w http.ResponseWriter, r *http.Request) {
 	if serveComposedRefProbe(w, r, root) {
 		return
 	}
-	http.StripPrefix("/preview/storybook/", http.FileServerFS(root.FS())).ServeHTTP(w, r)
+	serveStorybookFile(w, r, root)
+}
+
+// serveStorybookFile serves a static Storybook asset with a content-derived
+// SHA-256 ETag and a zero ModTime. Bazel's reproducible tar layers stamp every
+// file with a fixed 2000-01-01 mtime, which would otherwise cause http.FileServerFS
+// to answer If-Modified-Since revalidations with stale 304 Not Modified responses
+// across deploys.
+func serveStorybookFile(w http.ResponseWriter, r *http.Request, root *os.Root) {
+	target, redirectLoc, ok := resolveStorybookTarget(r.URL.Path, root)
+	if redirectLoc != "" {
+		w.Header().Set("Location", redirectLoc)
+		w.WriteHeader(http.StatusMovedPermanently)
+		return
+	}
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+
+	f, err := root.Open(target)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer httpkit.CloseWarn(f, "preview storybook asset")
+
+	info, err := f.Stat()
+	if err != nil || info.IsDir() {
+		http.NotFound(w, r)
+		return
+	}
+
+	etag, err := contentETag(f)
+	if err != nil {
+		http.Error(w, "failed to hash storybook asset", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("ETag", etag)
+	http.ServeContent(w, r, path.Base(target), time.Time{}, f)
+}
+
+func resolveStorybookTarget(urlPath string, root *os.Root) (target, redirectLoc string, ok bool) {
+	rawRel := strings.TrimPrefix(urlPath, "/preview/storybook/")
+	cleanRel := strings.TrimPrefix(path.Clean("/"+rawRel), "/")
+	if cleanRel == "" {
+		return "index.html", "", true
+	}
+	info, err := root.Stat(cleanRel)
+	if err != nil {
+		return "", "", false
+	}
+	if !info.IsDir() {
+		return cleanRel, "", true
+	}
+	if !strings.HasSuffix(urlPath, "/") {
+		return "", "/preview/storybook/" + cleanRel + "/", false
+	}
+	return path.Join(cleanRel, "index.html"), "", true
+}
+
+func contentETag(rs io.ReadSeeker) (string, error) {
+	h := sha256.New()
+	if _, err := io.Copy(h, rs); err != nil {
+		return "", oops.In(errDomain).Wrapf(err, "hash storybook asset")
+	}
+	if _, err := rs.Seek(0, io.SeekStart); err != nil {
+		return "", oops.In(errDomain).Wrapf(err, "rewind storybook asset")
+	}
+	return `"` + hex.EncodeToString(h.Sum(nil)[:16]) + `"`, nil
 }
 
 // serveComposedRefProbe answers the legacy stories.json and metadata.json probes
