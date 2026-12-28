@@ -117,12 +117,11 @@ export default function WelcomeStep() {
                   <Combobox.Root
                     items={TIMEZONE_OPTIONS}
                     inputValue={timezone}
-                    value={TIMEZONE_OPTIONS.includes(timezone) ? timezone : null}
+                    value={timezone || null}
                     onInputValueChange={(next, details) => {
                       if (
                         details.reason === 'input-change' ||
                         details.reason === 'item-press' ||
-                        details.reason === 'input-clear' ||
                         details.reason === 'clear-press'
                       ) {
                         setTimezone(next);
