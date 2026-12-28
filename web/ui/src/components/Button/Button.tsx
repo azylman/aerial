@@ -14,7 +14,8 @@ const BASE_CLASSES =
   'inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border font-medium whitespace-nowrap select-none transition-[background-color,border-color,color,opacity] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas data-[disabled]:pointer-events-none data-[disabled]:opacity-50 motion-reduce:transition-none';
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  primary: 'border-transparent bg-accent text-canvas hover:opacity-90 active:opacity-85',
+  primary:
+    'border-black/10 bg-[var(--ae-accent-solid)] text-[var(--ae-accent-fg)] hover:bg-[var(--ae-accent-solid-hover)] active:opacity-90 dark:border-white/15',
   secondary:
     'border-border bg-surface-elevated text-ink hover:border-accent/50 hover:bg-surface active:opacity-90',
   ghost:
