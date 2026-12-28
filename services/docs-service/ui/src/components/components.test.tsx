@@ -83,7 +83,6 @@ describe('theme helpers & ThemeToggle', () => {
     });
     const onThemeChange = vi.fn();
     const { rerender } = render(<ThemeToggle theme="dark" onThemeChange={onThemeChange} />);
-    rerender(<ThemeToggle theme="dark" onThemeChange={onThemeChange} />);
     fireEvent.click(screen.getByRole('button', { name: 'Switch to light theme' }));
     expect(onThemeChange).toHaveBeenCalledWith('light');
     expect(document.documentElement.dataset.theme).toBe('light');
@@ -308,16 +307,6 @@ describe('Sidebar', () => {
         onNavigate={onNavigate}
       />,
     );
-    rerender(
-      <Sidebar
-        nodes={nodes}
-        activeFilePath="architecture.md"
-        mobileOpen={true}
-        onMobileOpenChange={onMobileOpenChange}
-        onOpenSearch={onOpenSearch}
-        onNavigate={onNavigate}
-      />,
-    );
 
     rerender(
       <Sidebar
@@ -387,8 +376,8 @@ describe('SearchDialog', () => {
           headers: { 'content-type': 'text/markdown' },
         });
       }
-      if (url === './ops.md') {
-        return new Response('# Operations\nShared architecture maintenance guide.', {
+      if (url === './admin.md') {
+        return new Response('# Admin\nShared architecture maintenance guide.', {
           status: 200,
           headers: { 'content-type': 'text/markdown' },
         });
@@ -404,9 +393,11 @@ describe('SearchDialog', () => {
 
     const onSelect = vi.fn();
     const onOpenChange = vi.fn();
+    // Place the body-only match ("Admin") first both alphabetically and in docs so
+    // ranking is what promotes the title match ("Architecture") to index 0.
     const docs = [
+      { title: 'Admin', filePath: 'admin.md', section: 'Core' },
       { title: 'Architecture', filePath: 'architecture.md', section: 'Core' },
-      { title: 'Operations', filePath: 'ops.md', section: 'Core' },
       { title: '', filePath: 'plain.md', section: null },
       { title: 'Missing Doc', filePath: 'missing.md', section: 'Core' },
     ];
@@ -419,22 +410,19 @@ describe('SearchDialog', () => {
     rerender(
       <SearchDialog open={true} onOpenChange={onOpenChange} docs={docs} onSelect={onSelect} />,
     );
-    rerender(
-      <SearchDialog open={true} onOpenChange={onOpenChange} docs={docs} onSelect={onSelect} />,
-    );
 
     await waitFor(() => {
       expect(screen.getByRole('option', { name: /Architecture/ })).toBeTruthy();
     });
 
     const input = screen.getByRole('searchbox', { name: 'Search docs' });
-    // Title match ("Architecture") must outrank body-only match ("Operations").
+    // Title match ("Architecture") must outrank body-only match ("Admin").
     fireEvent.change(input, { target: { value: 'architecture' } });
     await waitFor(() => {
       const options = screen.getAllByRole('option');
       expect(options).toHaveLength(2);
       expect(options[0]?.textContent).toContain('Architecture');
-      expect(options[1]?.textContent).toContain('Operations');
+      expect(options[1]?.textContent).toContain('Admin');
     });
 
     const options = screen.getAllByRole('option');
@@ -443,12 +431,21 @@ describe('SearchDialog', () => {
     expect(options[1]?.getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(input, { key: 'ArrowUp' });
     expect(options[0]?.getAttribute('aria-selected')).toBe('true');
-    fireEvent.mouseEnter(screen.getByRole('button', { name: /Operations/ }));
+    fireEvent.mouseEnter(screen.getByRole('button', { name: /Admin/ }));
     expect(options[1]?.getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(input, { key: 'Enter' });
 
-    expect(onSelect).toHaveBeenCalledWith('#/ops');
+    expect(onSelect).toHaveBeenCalledWith('#/admin');
     expect(onOpenChange).toHaveBeenCalledWith(false);
+
+    // Equal-score section matches break ties alphabetically by title.
+    fireEvent.change(input, { target: { value: 'core' } });
+    await waitFor(() => {
+      const options = screen.getAllByRole('option');
+      expect(options).toHaveLength(2);
+      expect(options[0]?.textContent).toContain('Admin');
+      expect(options[1]?.textContent).toContain('Architecture');
+    });
 
     // Click selection path.
     fireEvent.change(input, { target: { value: '' } });
@@ -580,7 +577,7 @@ describe('DocView', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
 
     const doc = parseMarkdownDocument(
-      '# Title\n\n## Alpha\nSee [Arch](architecture.md).\n\n## Beta\n```\nplain\n```\n\n```go\npackage main\n```\n\n```mermaid\nflowchart LR\nA-->B\n```',
+      '# Title\n\n## Alpha\nSee [Arch](architecture.md) and [Ext](https://example.com).\n\n## Beta\n```\nplain\n```\n\n```go\npackage main\n```\n\n```mermaid\nflowchart LR\nA-->B\n```',
       'README.md',
     );
     rerender(
@@ -624,8 +621,20 @@ describe('DocView', () => {
     });
     expect(screen.getByRole('button', { name: 'Alpha' }).getAttribute('aria-current')).toBe('true');
 
+    // When no heading is intersecting, active section remains unchanged.
+    act(() => {
+      ioCallback?.([makeEntry(alphaEl, false)], {} as IntersectionObserver);
+    });
+    expect(screen.getByRole('button', { name: 'Alpha' }).getAttribute('aria-current')).toBe('true');
+
     fireEvent.click(screen.getByRole('button', { name: 'Alpha' }));
     expect(scrollIntoViewMock).toHaveBeenCalledTimes(2);
+
+    // Clicking external links or non-link article elements does not trigger SPA navigation.
+    onNavigate.mockClear();
+    fireEvent.click(screen.getByRole('link', { name: 'Ext' }));
+    fireEvent.click(alphaEl);
+    expect(onNavigate).not.toHaveBeenCalled();
 
     const internalLink = screen.getByRole('link', { name: 'Arch' });
     fireEvent.click(internalLink);
@@ -648,5 +657,53 @@ describe('DocView', () => {
       />,
     );
     expect(scrollIntoViewMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('renders nested code and mermaid fences inside lists and ignores spoofed embed placeholders', async () => {
+    const doc = parseMarkdownDocument(
+      [
+        '- Nested diagram:',
+        '',
+        '  ```mermaid',
+        '  flowchart LR',
+        '    X --> Y',
+        '  ```',
+        '',
+        '- Nested code:',
+        '',
+        '  ```ts',
+        '  const nested = 1;',
+        '  ```',
+        '',
+        '<div data-doc-embed="spoofed">plain fallback</div>',
+        '',
+        '![EmptyAlt]()',
+        '![Map](img/map.png)',
+      ].join('\n'),
+      'guide/index.md',
+    );
+
+    render(
+      <DocView
+        state={{ status: 'ready', filePath: 'guide/index.md', doc, notFound: false }}
+        anchorId={null}
+        theme="dark"
+        onThemeChange={vi.fn()}
+        onOpenMobileMenu={vi.fn()}
+        onOpenSearch={vi.fn()}
+        onNavigate={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+
+    await waitFor(() => {
+      const diagram = screen.getByRole('img', { name: 'Mermaid diagram' });
+      expect(diagram.closest('li')).toBeTruthy();
+    });
+    const copyBtn = screen.getByRole('button', { name: 'Copy ts snippet' });
+    expect(copyBtn.closest('li')).toBeTruthy();
+    const fallback = screen.getByText('plain fallback');
+    expect(fallback.getAttribute('data-doc-embed')).toBeNull();
+    expect(screen.getByRole('img', { name: 'Map' }).getAttribute('src')).toBe('./guide/img/map.png');
   });
 });

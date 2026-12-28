@@ -139,6 +139,8 @@ describe('sidebar parsing', () => {
       '\t* [Child](child.md?id=sec#ignored)',
       '  * [Hash Only](#local)',
       '  * [Bad Link](javascript:void(0))',
+      '  * [Unsafe Data](data:text/html,test)',
+      '  * [Order](order.md#first?id=second)',
       '  * ',
       '  * **Plain Section**',
       '    * [Deep](deep.md)',
@@ -151,9 +153,11 @@ describe('sidebar parsing', () => {
       'parent.md',
       'child.md',
       'README.md',
+      'order.md',
       'deep.md',
       'top.md',
     ]);
+    expect(links.find((l) => l.filePath === 'order.md')?.title).toBe('Order');
   });
 
   it('formats fallback titles cleanly', () => {
@@ -172,6 +176,14 @@ describe('fetch helpers', () => {
     );
     expect(await fetchMarkdownFile('README.md')).toEqual({ status: 'ok', content: '# Hello' });
     expect(fetchMock).toHaveBeenCalledWith('./README.md', undefined);
+
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      text: async () => '# NoHeader',
+    } as Response);
+    expect(await fetchMarkdownFile('no-header.md')).toEqual({ status: 'ok', content: '# NoHeader' });
 
     fetchMock.mockResolvedValueOnce(new Response('Not found', { status: 404 }));
     expect(await fetchMarkdownFile('missing.md')).toEqual({ status: 'not_found' });

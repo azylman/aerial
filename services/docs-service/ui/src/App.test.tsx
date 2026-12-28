@@ -67,12 +67,11 @@ describe('App', () => {
       return new Response('missing', { status: 404 });
     });
 
-    const { rerender } = render(<App />);
+    render(<App />);
 
     await waitFor(() => {
       expect(screen.getByText('Welcome aboard without H1.')).toBeTruthy();
     });
-    rerender(<App />);
     expect(document.title).toBe('Aerial Docs');
     expect(fetchMock).toHaveBeenCalledWith('./_sidebar.md', expect.anything());
     expect(fetchMock).toHaveBeenCalledWith('./README.md', expect.anything());
@@ -230,9 +229,12 @@ describe('App', () => {
 
   it('ignores aborted fetches on unmount during primary and 404 fallback loads', async () => {
     const primaryDeferred: { resolve?: (res: Response) => void } = {};
+    const sidebarDeferred: { resolve?: (res: Response) => void } = {};
     vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
       if (String(input) === './_sidebar.md') {
-        return new Promise<Response>(() => {});
+        return new Promise<Response>((resolve) => {
+          sidebarDeferred.resolve = resolve;
+        });
       }
       return new Promise<Response>((resolve) => {
         primaryDeferred.resolve = resolve;
@@ -242,9 +244,11 @@ describe('App', () => {
     const first = render(<App />);
     await waitFor(() => {
       expect(primaryDeferred.resolve).toBeDefined();
+      expect(sidebarDeferred.resolve).toBeDefined();
     });
     first.unmount();
     document.title = 'SENTINEL_PRIMARY';
+    sidebarDeferred.resolve?.(new Response('* [Late](late.md)', { status: 200 }));
     primaryDeferred.resolve?.(new Response('# Late', { status: 200 }));
     await new Promise((resolve) => setTimeout(resolve, 0));
     await new Promise((resolve) => setTimeout(resolve, 0));

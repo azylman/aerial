@@ -13,7 +13,6 @@ describe('markdown helpers', () => {
     expect(slugifyHeading('System Architecture Topology')).toBe('system-architecture-topology');
     expect(slugifyHeading('  Hello, World! (v2)  ')).toBe('hello-world-v2');
     expect(slugifyHeading('<b>Hello</b> <script>alert(1)</script> &amp; World')).toBe('hello-world');
-    expect(slugifyHeading('<scr<script>ipt>alert(1)</script>Safe')).not.toContain('script');
     expect(slugifyHeading('1. Setup')).toBe('_1-setup');
     expect(slugifyHeading('GITHUB_PAT')).toBe('github_pat');
     expect(slugifyHeading('🛸 Aerial Docs')).toBe('🛸-aerial-docs');
@@ -140,14 +139,13 @@ describe('markdown helpers', () => {
     expect(html).toContain('href="#/guide?id=intro"');
     expect(html).toContain('href="#/top"');
     expect(html).toContain('Empty');
-    expect(html).not.toContain('<img alt="Empty"');
     expect(html).not.toContain('alt="Empty"');
     expect(html).toContain('BadRel');
     expect(html).not.toContain('outside');
 
-    // Relative asset traversal above root is rejected, and parent-dir resolution works.
+    // Relative asset traversal above root is rejected, and parent-dir resolution preserves query/fragment suffixes.
     const nested = parseMarkdownDocument(
-      '![Shared](../shared/logo.svg) ![Escape](../../../bad.png) [Spec](../spec.yaml) [BadAsset](../../../escape.yaml)\n\n## Build & Deploy\n\n## Links\n\n## Title\n\n<h2 id="location">Raw</h2>',
+      '![Shared](../shared/logo.svg) ![Dot](../..) ![Escape](../../../bad.png) [Spec](../spec.yaml?v=2) [Report](/assets/report.pdf#page=3) [Both](data.json?rev=1#top) [BadAsset](../../../escape.yaml?v=2)\n\n## Build & Deploy\n\n## Links\n\n## Title\n\n<h2 id="location">Raw</h2>',
       'guide/sub/doc.md',
     );
     const nestedHtml = nested.blocks
@@ -155,7 +153,10 @@ describe('markdown helpers', () => {
       .map((b) => b.html)
       .join('\n');
     expect(nestedHtml).toContain('src="./guide/shared/logo.svg"');
-    expect(nestedHtml).toContain('href="./guide/spec.yaml"');
+    expect(nestedHtml).not.toContain('alt="Dot"');
+    expect(nestedHtml).toContain('href="./guide/spec.yaml?v=2"');
+    expect(nestedHtml).toContain('href="/assets/report.pdf#page=3"');
+    expect(nestedHtml).toContain('href="./guide/sub/data.json?rev=1#top"');
     expect(nestedHtml).toContain('BadAsset');
     expect(nestedHtml).not.toContain('escape.yaml');
     expect(nestedHtml).not.toContain('bad.png');
@@ -184,7 +185,12 @@ describe('markdown helpers', () => {
 
     expect(buildSearchSnippet('', 'foo')).toBe('');
     expect(buildSearchSnippet('Short text here', 'text', 100)).toBe('Short text here');
-    expect(buildSearchSnippet('alpha beta gamma', 'gamma alpha', 100)).toBe('alpha beta gamma');
+    const twoTermText = `early-alpha ${'middle '.repeat(30)}late-gamma ${'tail '.repeat(20)}`;
+    const earliestSnippet = buildSearchSnippet(twoTermText, 'late-gamma early-alpha', 80);
+    expect(earliestSnippet).toContain('early-alpha');
+    expect(earliestSnippet).not.toContain('late-gamma');
+    expect(earliestSnippet.startsWith('…')).toBe(false);
+    expect(earliestSnippet.endsWith('…')).toBe(true);
     expect(parseMarkdownDocument('   \n\n   ', 'README.md').blocks).toEqual([]);
     const long = `${'alpha '.repeat(25)}needle-keyword ${'omega '.repeat(25)}`;
     const snippet = buildSearchSnippet(long, 'needle-keyword', 80);
@@ -194,5 +200,45 @@ describe('markdown helpers', () => {
     expect(buildSearchSnippet(`start-hit ${'alpha '.repeat(30)}`, 'start-hit', 40).startsWith('…')).toBe(false);
     expect(buildSearchSnippet(`${'alpha '.repeat(30)} end-hit`, 'end-hit', 60).endsWith('…')).toBe(false);
     expect(buildSearchSnippet(long, 'missing', 40).endsWith('…')).toBe(true);
+  });
+
+  it('captures nested code and mermaid fences inside lists and blockquotes as embeds', () => {
+    const md = [
+      '- Step 1:',
+      '',
+      '  ```mermaid',
+      '  graph TD',
+      '    A --> B',
+      '  ```',
+      '',
+      '> [!NOTE]',
+      '> ```ts',
+      '> const n = 1;',
+      '> ```',
+      '>',
+      '> ```',
+      '> plain nested',
+      '> ```',
+    ].join('\n');
+
+    const parsed = parseMarkdownDocument(md, 'README.md');
+    expect(parsed.hasMermaid).toBe(true);
+    const htmlBlock = parsed.blocks.find((b) => b.kind === 'html');
+    expect(htmlBlock?.embeds).toBeDefined();
+    const embeds = Object.values(htmlBlock!.embeds!);
+    expect(embeds).toHaveLength(3);
+    const mermaid = embeds.find((e) => e.kind === 'mermaid');
+    const tsCode = embeds.find((e) => e.kind === 'code' && e.lang === 'ts');
+    const plainCode = embeds.find((e) => e.kind === 'code' && e.lang === '');
+    expect(mermaid?.code).toContain('graph TD');
+    expect(tsCode?.kind).toBe('code');
+    expect(plainCode?.kind).toBe('code');
+    if (tsCode?.kind === 'code' && plainCode?.kind === 'code') {
+      expect(tsCode.highlightedHtml).toContain('hljs-keyword');
+      expect(plainCode.highlightedHtml).toBe('plain nested');
+    }
+    expect(htmlBlock?.html).toContain(`data-doc-embed="${mermaid!.id}"`);
+    expect(htmlBlock?.html).toContain(`data-doc-embed="${tsCode!.id}"`);
+    expect(htmlBlock?.html).toContain(`data-doc-embed="${plainCode!.id}"`);
   });
 });

@@ -57,8 +57,7 @@ export interface DocHeading {
   readonly level: number;
 }
 
-export type DocBlock =
-  | { readonly kind: 'html'; readonly id: string; readonly html: string }
+export type DocEmbed =
   | {
       readonly kind: 'code';
       readonly id: string;
@@ -67,6 +66,15 @@ export type DocBlock =
       readonly highlightedHtml: string;
     }
   | { readonly kind: 'mermaid'; readonly id: string; readonly code: string };
+
+export type DocBlock =
+  | {
+      readonly kind: 'html';
+      readonly id: string;
+      readonly html: string;
+      readonly embeds?: Readonly<Record<string, DocEmbed>>;
+    }
+  | DocEmbed;
 
 export interface ParsedDocument {
   readonly title: string | null;
@@ -214,15 +222,17 @@ function rewriteLinkHref(rawHref: string, currentFilePath: string): {
         ? hashIdx
         : Math.min(hashIdx, queryIdx);
   const pathPart = cutIdx === -1 ? trimmed : trimmed.slice(0, cutIdx);
+  const suffix = cutIdx === -1 ? '' : trimmed.slice(cutIdx);
   const anchorFromHash = hashIdx !== -1 ? trimmed.slice(hashIdx + 1) : null;
   const anchorFromQuery =
     queryIdx !== -1 ? new URLSearchParams(trimmed.slice(queryIdx + 1).split('#')[0] ?? '').get('id') : null;
 
-  // Preserve non-markdown relative asset links resolved against the current file's directory.
+  // Preserve non-markdown relative asset links resolved against the current file's directory,
+  // keeping any original query string or fragment suffix intact.
   const isAsset = /\.(?:png|jpe?g|gif|svg|webp|pdf|json|yaml|yml|css|js|txt)$/i.test(pathPart);
   if (isAsset) {
     const assetHref = resolveRelativeAssetPath(currentFilePath, pathPart);
-    return assetHref ? { href: assetHref, external: false } : null;
+    return assetHref ? { href: `${assetHref}${suffix}`, external: false } : null;
   }
 
   const resolved = resolveRelativeDocPath(currentFilePath, pathPart);
@@ -283,11 +293,31 @@ function createDocMarked(
   headings: DocHeading[],
   headingIds: Set<string>,
   slugCounts: Map<string, number>,
+  embedPrefix: string,
+  onEmbed: (embed: DocEmbed) => void,
 ): Marked {
   const instance = new Marked({ gfm: true, breaks: false });
+  let embedIndex = 0;
 
   instance.use({
     renderer: {
+      code(token: Tokens.Code): string {
+        const lang = (token.lang ?? '').trim().toLowerCase();
+        const id = `${embedPrefix}-${embedIndex++}`;
+        if (lang === 'mermaid') {
+          onEmbed({ kind: 'mermaid', id, code: token.text });
+        } else {
+          onEmbed({
+            kind: 'code',
+            id,
+            code: token.text,
+            lang,
+            highlightedHtml: highlightCode(token.text, lang),
+          });
+        }
+        return `<div data-doc-embed="${escapeAttr(id)}"></div>\n`;
+      },
+
       heading(token: Tokens.Heading): string {
         const innerHtml = this.parser.parseInline(token.tokens);
         const plainText = stripTagsToText(innerHtml);
@@ -367,23 +397,43 @@ export function parseMarkdownDocument(source: string, currentFilePath: string): 
   const headings: DocHeading[] = [];
   const headingIds = new Set<string>();
   const slugCounts = new Map<string, number>();
-  const markedInstance = createDocMarked(currentFilePath, headings, headingIds, slugCounts);
+  const embedPrefix = crypto.randomUUID();
+  let currentEmbeds: Record<string, DocEmbed> = {};
+  let hasMermaid = false;
+  const markedInstance = createDocMarked(
+    currentFilePath,
+    headings,
+    headingIds,
+    slugCounts,
+    embedPrefix,
+    (embed) => {
+      if (embed.kind === 'mermaid') {
+        hasMermaid = true;
+      }
+      currentEmbeds[embed.id] = embed;
+    },
+  );
   const tokens = markedInstance.lexer(source.replace(/\r\n/g, '\n'));
 
   const blocks: DocBlock[] = [];
   let htmlBuffer: Token[] = [];
   let blockIndex = 0;
-  let hasMermaid = false;
 
   const flushHtml = (): void => {
     if (htmlBuffer.length === 0) {
       return;
     }
+    currentEmbeds = {};
     const tokenList = Object.assign(htmlBuffer, { links: tokens.links });
     const rawHtml = markedInstance.parser(tokenList);
     const cleanHtml = restoreHeadingIds(sanitizeHtml(rawHtml), headingIds);
     if (cleanHtml.trim().length > 0) {
-      blocks.push({ kind: 'html', id: `html-${blockIndex++}`, html: cleanHtml });
+      const hasEmbeds = Object.keys(currentEmbeds).length > 0;
+      blocks.push(
+        hasEmbeds
+          ? { kind: 'html', id: `html-${blockIndex++}`, html: cleanHtml, embeds: currentEmbeds }
+          : { kind: 'html', id: `html-${blockIndex++}`, html: cleanHtml },
+      );
     }
     htmlBuffer = [];
   };

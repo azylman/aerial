@@ -1,6 +1,6 @@
 import { Badge, Banner, Button, CopyButton, IconButton, Skeleton, cn } from '@aerial/ui';
-import { useEffect, useState, type MouseEvent } from 'react';
-import type { ParsedDocument } from '../markdown';
+import { createElement, useEffect, useState, type MouseEvent, type ReactNode } from 'react';
+import type { DocEmbed, ParsedDocument } from '../markdown';
 import { formatDocTitle } from '../sidebar';
 import type { ThemeMode } from '../theme';
 import { MermaidBlock } from './MermaidBlock';
@@ -39,6 +39,113 @@ const SEARCH_ICON = (
     <path d="m20 20-3.5-3.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
   </svg>
 );
+
+const REACT_ATTR_MAP: Readonly<Record<string, string>> = {
+  class: 'className',
+  for: 'htmlFor',
+  tabindex: 'tabIndex',
+  colspan: 'colSpan',
+  rowspan: 'rowSpan',
+};
+
+function CodeBlock({
+  code,
+  lang,
+  highlightedHtml,
+}: {
+  readonly code: string;
+  readonly lang: string;
+  readonly highlightedHtml: string;
+}) {
+  return (
+    <div className="my-5 overflow-hidden rounded-xl border border-border bg-surface-elevated">
+      <div className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-1.5">
+        <span className="font-mono text-[11px] font-medium text-ink-muted uppercase">
+          {lang || 'text'}
+        </span>
+        <CopyButton
+          value={code}
+          size="sm"
+          variant="ghost"
+          aria-label={`Copy ${lang || 'code'} snippet`}
+        />
+      </div>
+      <pre className="docs-code-pre overflow-x-auto p-4">
+        <code
+          className={lang ? `hljs language-${lang}` : 'hljs'}
+          dangerouslySetInnerHTML={{ __html: highlightedHtml }}
+        />
+      </pre>
+    </div>
+  );
+}
+
+function domNodeToReact(
+  node: ChildNode,
+  embeds: Readonly<Record<string, DocEmbed>>,
+  usedEmbeds: Set<string>,
+  theme: ThemeMode,
+  key: string,
+): ReactNode {
+  if (node.nodeType === Node.TEXT_NODE) {
+    return node.textContent;
+  }
+  const el = node as Element;
+  const embedId = el.getAttribute('data-doc-embed');
+  if (embedId && Object.hasOwn(embeds, embedId) && !usedEmbeds.has(embedId)) {
+    usedEmbeds.add(embedId);
+    const embed = embeds[embedId]!;
+    if (embed.kind === 'mermaid') {
+      return <MermaidBlock key={key} code={embed.code} theme={theme} />;
+    }
+    return (
+      <CodeBlock
+        key={key}
+        code={embed.code}
+        lang={embed.lang}
+        highlightedHtml={embed.highlightedHtml}
+      />
+    );
+  }
+  const props: Record<string, unknown> = { key };
+  for (const attr of el.attributes) {
+    if (attr.name === 'data-doc-embed') {
+      continue;
+    }
+    props[REACT_ATTR_MAP[attr.name] ?? attr.name] = attr.value;
+  }
+  const children = Array.from(el.childNodes, (child, idx) =>
+    domNodeToReact(child, embeds, usedEmbeds, theme, `${key}-${idx}`),
+  );
+  return children.length > 0
+    ? createElement(el.tagName.toLowerCase(), props, ...children)
+    : createElement(el.tagName.toLowerCase(), props);
+}
+
+function HtmlBlock({
+  html,
+  embeds,
+  theme,
+}: {
+  readonly html: string;
+  readonly embeds?: Readonly<Record<string, DocEmbed>> | undefined;
+  readonly theme: ThemeMode;
+}) {
+  if (!embeds) {
+    return (
+      <div
+        className="docs-prose my-4 first:mt-0 last:mb-0"
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
+    );
+  }
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const usedEmbeds = new Set<string>();
+  const children = Array.from(doc.body.childNodes, (child, idx) =>
+    domNodeToReact(child, embeds, usedEmbeds, theme, `n-${idx}`),
+  );
+  return <div className="docs-prose my-4 first:mt-0 last:mb-0">{children}</div>;
+}
 
 function scrollToHeading(id: string): void {
   const target = document.getElementById(id);
@@ -249,10 +356,11 @@ export function DocView({
             {state.doc.blocks.map((block) => {
               if (block.kind === 'html') {
                 return (
-                  <div
+                  <HtmlBlock
                     key={block.id}
-                    className="docs-prose my-4 first:mt-0 last:mb-0"
-                    dangerouslySetInnerHTML={{ __html: block.html }}
+                    html={block.html}
+                    embeds={block.embeds}
+                    theme={theme}
                   />
                 );
               }
@@ -260,28 +368,12 @@ export function DocView({
                 return <MermaidBlock key={block.id} code={block.code} theme={theme} />;
               }
               return (
-                <div
+                <CodeBlock
                   key={block.id}
-                  className="my-5 overflow-hidden rounded-xl border border-border bg-surface-elevated"
-                >
-                  <div className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-1.5">
-                    <span className="font-mono text-[11px] font-medium text-ink-muted uppercase">
-                      {block.lang || 'text'}
-                    </span>
-                    <CopyButton
-                      value={block.code}
-                      size="sm"
-                      variant="ghost"
-                      aria-label={`Copy ${block.lang || 'code'} snippet`}
-                    />
-                  </div>
-                  <pre className="docs-code-pre overflow-x-auto p-4">
-                    <code
-                      className={block.lang ? `hljs language-${block.lang}` : 'hljs'}
-                      dangerouslySetInnerHTML={{ __html: block.highlightedHtml }}
-                    />
-                  </pre>
-                </div>
+                  code={block.code}
+                  lang={block.lang}
+                  highlightedHtml={block.highlightedHtml}
+                />
               );
             })}
           </article>
