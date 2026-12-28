@@ -747,7 +747,17 @@ func (d *LimaDriver) Start(ctx context.Context, cfg VMConfig) error {
 	}
 
 	d.emitProgress("waiting_cluster", "Starting Aerial services...", "Waiting for Aerial to become ready...")
-	return waitForHealth(ctx, d.httpClient, d.healthURL, d.healthPollInterval, d.healthTimeout, d.emitProgress, d.emitLog)
+	if err := waitForHealth(ctx, d.httpClient, d.healthURL, d.healthPollInterval, d.healthTimeout, d.emitProgress, d.emitLog); err != nil {
+		return err
+	}
+	if d.hasRefreshInProgressMarker() {
+		if err := d.verifyDataDiskMountpoint(ctx); err == nil {
+			_ = os.Remove(d.refreshInProgressMarkerPath())
+		} else {
+			d.emitLog(fmt.Sprintf("Keeping refresh-in-progress marker: persistent data disk mount check failed: %v", err))
+		}
+	}
+	return nil
 }
 
 func (d *LimaDriver) checkHealthOnce(ctx context.Context) bool {
@@ -855,21 +865,21 @@ func (d *LimaDriver) Reset(ctx context.Context) error {
 			return err
 		}
 	}
-	_ = os.Remove(d.rootReplacedMarkerPath())
 	_ = os.Remove(d.pendingRefreshYAMLPath())
+	_ = os.Remove(d.refreshInProgressMarkerPath())
 	return nil
-}
-
-func (d *LimaDriver) rootReplacedMarkerPath() string {
-	return filepath.Join(d.limaHome, ".data-disk-root-replaced")
 }
 
 func (d *LimaDriver) pendingRefreshYAMLPath() string {
 	return filepath.Join(d.limaHome, ".pending-refresh-lima.yaml")
 }
 
-func (d *LimaDriver) hasRootReplacedMarker() bool {
-	_, err := os.Stat(d.rootReplacedMarkerPath())
+func (d *LimaDriver) refreshInProgressMarkerPath() string {
+	return filepath.Join(d.limaHome, ".refresh-in-progress")
+}
+
+func (d *LimaDriver) hasRefreshInProgressMarker() bool {
+	_, err := os.Stat(d.refreshInProgressMarkerPath())
 	return err == nil
 }
 
@@ -912,155 +922,11 @@ func (d *LimaDriver) ensureDataDisk(ctx context.Context) error {
 	return err
 }
 
-func hasDataDiskInLimaYAML(limaYAMLPath string) (bool, error) {
-	raw, err := os.ReadFile(limaYAMLPath)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return false, nil
-		}
-		return false, oops.In(errDomain).With("yaml_path", limaYAMLPath).Wrapf(err, "read instance lima.yaml")
-	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		return false, oops.In(errDomain).With("yaml_path", limaYAMLPath).Wrapf(err, "parse instance lima.yaml")
-	}
-	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
-		return false, nil
-	}
-	root := doc.Content[0]
-	for i := 0; i+1 < len(root.Content); i += 2 {
-		if root.Content[i].Value != "additionalDisks" || root.Content[i+1].Kind != yaml.SequenceNode {
-			continue
-		}
-		for _, entry := range root.Content[i+1].Content {
-			if entry.Kind != yaml.MappingNode {
-				continue
-			}
-			for j := 0; j+1 < len(entry.Content); j += 2 {
-				if entry.Content[j].Value == "name" && entry.Content[j+1].Value == DefaultDataDiskName {
-					return true, nil
-				}
-			}
-		}
-	}
-	return false, nil
-}
-
-func ensureDataDiskInLimaYAML(limaYAMLPath string) (bool, error) {
-	raw, err := os.ReadFile(limaYAMLPath)
-	if err != nil {
-		return false, oops.In(errDomain).With("yaml_path", limaYAMLPath).Wrapf(err, "read instance lima.yaml")
-	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		return false, oops.In(errDomain).With("yaml_path", limaYAMLPath).Wrapf(err, "parse instance lima.yaml")
-	}
-	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
-		return false, oops.In(errDomain).With("yaml_path", limaYAMLPath).New("instance lima.yaml is not a YAML mapping")
-	}
-	root := doc.Content[0]
-	var disksSeq *yaml.Node
-	for i := 0; i+1 < len(root.Content); i += 2 {
-		if root.Content[i].Value == "additionalDisks" {
-			if root.Content[i+1].Kind == yaml.SequenceNode {
-				disksSeq = root.Content[i+1]
-			} else {
-				disksSeq = &yaml.Node{Kind: yaml.SequenceNode}
-				root.Content[i+1] = disksSeq
-			}
-			break
-		}
-	}
-	if disksSeq != nil {
-		for _, entry := range disksSeq.Content {
-			if entry.Kind != yaml.MappingNode {
-				continue
-			}
-			for j := 0; j+1 < len(entry.Content); j += 2 {
-				if entry.Content[j].Value == "name" && entry.Content[j+1].Value == DefaultDataDiskName {
-					return false, nil
-				}
-			}
-		}
-	} else {
-		disksSeq = &yaml.Node{Kind: yaml.SequenceNode}
-		root.Content = append(root.Content,
-			&yaml.Node{Kind: yaml.ScalarNode, Value: "additionalDisks"},
-			disksSeq,
-		)
-	}
-
-	diskEntry := &yaml.Node{
-		Kind: yaml.MappingNode,
-		Content: []*yaml.Node{
-			{Kind: yaml.ScalarNode, Value: "name"},
-			{Kind: yaml.ScalarNode, Value: DefaultDataDiskName},
-			{Kind: yaml.ScalarNode, Value: "format"},
-			{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"},
-			{Kind: yaml.ScalarNode, Value: "fsType"},
-			{Kind: yaml.ScalarNode, Value: "ext4"},
-			{Kind: yaml.ScalarNode, Value: "mountPoint"},
-			{Kind: yaml.ScalarNode, Value: DefaultDataDiskMountPoint},
-		},
-	}
-	disksSeq.Content = append(disksSeq.Content, diskEntry)
-
-	out, err := yaml.Marshal(&doc)
-	if err != nil {
-		return false, oops.In(errDomain).With("yaml_path", limaYAMLPath).Wrapf(err, "marshal updated lima.yaml")
-	}
-	if err := os.WriteFile(limaYAMLPath, out, 0o600); err != nil {
-		return false, oops.In(errDomain).With("yaml_path", limaYAMLPath).Wrapf(err, "write updated lima.yaml")
-	}
-	return true, nil
-}
-
 func (d *LimaDriver) quiesceGuest(ctx context.Context) error {
 	script := "set -e; systemctl stop aerial-first-boot.service k3s.service || true; if pkill -TERM -x eri-restate 2>/dev/null; then i=0; while [ \"$i\" -lt 15 ] && pgrep -x eri-restate >/dev/null 2>&1; do sleep 1; i=$((i + 1)); done; fi; /usr/local/bin/k3s-killall.sh; if systemctl is-active --quiet k3s.service; then exit 1; fi; sync"
 	_, _, err := d.runLima(ctx, "shell", d.instanceName, "--", "sudo", "sh", "-c", script)
 	if err != nil {
 		return oops.In(errDomain).Wrapf(err, "quiesce guest workloads")
-	}
-	return nil
-}
-
-func (d *LimaDriver) isUsingPersistentDataDisk(ctx context.Context) (bool, error) {
-	script := fmt.Sprintf(
-		"if mountpoint -q /var/lib/rancher/k3s/server && (test -f %s/.migrated-v1 || test -f %s/.initialized-v1); then echo mounted; else echo unmounted; fi",
-		DefaultDataDiskMountPoint,
-		DefaultDataDiskMountPoint,
-	)
-	stdout, _, err := d.runLima(ctx, "shell", d.instanceName, "--", "sudo", "sh", "-c", script)
-	if err != nil {
-		return false, oops.In(errDomain).Wrapf(err, "check persistent data disk mount state")
-	}
-	return strings.TrimSpace(string(stdout)) == "mounted", nil
-}
-
-func (d *LimaDriver) migrateLegacyStateToDataDisk(ctx context.Context) error {
-	script := fmt.Sprintf(
-		"set -euo pipefail; "+
-			"if mountpoint -q /var/lib/rancher/k3s/server; then exit 1; fi; "+
-			"mountpoint -q %[1]s; "+
-			"for pair in "+
-			"'/var/lib/aerial:%[1]s/aerial' "+
-			"'/var/lib/rancher/k3s/server:%[1]s/k3s-server' "+
-			"'/var/lib/rancher/k3s/storage:%[1]s/k3s-storage' "+
-			"'/etc/rancher/node:%[1]s/k3s-node'; do "+
-			"src=\"${pair%%%%:*}\"; dst=\"${pair#*:}\"; "+
-			"rm -rf \"$dst\" && mkdir -p \"$dst\"; "+
-			"if [ -d \"$src\" ]; then "+
-			"tar --acls --xattrs --numeric-owner -cpf - -C \"$src\" . | tar --acls --xattrs --numeric-owner -xpf - -C \"$dst\"; "+
-			"fi; "+
-			"done; "+
-			"sync; "+
-			"touch %[1]s/.migrated-v1; "+
-			"sync",
-		DefaultDataDiskMountPoint,
-	)
-	_, _, err := d.runLima(ctx, "shell", d.instanceName, "--", "sudo", "bash", "-c", script)
-	if err != nil {
-		return oops.In(errDomain).Wrapf(err, "migrate stateful data to persistent data disk")
 	}
 	return nil
 }
@@ -1239,11 +1105,64 @@ func mergeLimaYAML(rendered, existing []byte) ([]byte, error) {
 	return out, nil
 }
 
+func hasAdditionalDisk(raw []byte, targetName string) bool {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(raw, &doc); err != nil || len(doc.Content) == 0 {
+		return false
+	}
+	disks := yamlMappingValue(doc.Content[0], "additionalDisks")
+	if disks == nil || disks.Kind != yaml.SequenceNode {
+		return false
+	}
+	for _, entry := range disks.Content {
+		if additionalDiskName(entry) == targetName {
+			return true
+		}
+	}
+	return false
+}
+
+// verifyPersistentDataDiskActive is a fail-closed pre-delete guard (distinct from the removed
+// legacy migration path). It refuses to replace the VM root disk unless /var/lib/rancher/k3s/server
+// is actively bind-mounted from aerial-data with a .migrated-v1 or .initialized-v1 marker,
+// preventing data loss if an empty or partially copied aerial-data disk exists from an aborted
+// setup or earlier failed migration. When waitForMount is true (after starting a stopped VM), it
+// polls briefly inside the guest so aerial-data-mount.service can finish after cloud-final.
+func (d *LimaDriver) verifyPersistentDataDiskActive(ctx context.Context, waitForMount bool) error {
+	checkExpr := fmt.Sprintf(
+		"mountpoint -q /var/lib/rancher/k3s/server && (test -f %s/.migrated-v1 || test -f %s/.initialized-v1)",
+		DefaultDataDiskMountPoint,
+		DefaultDataDiskMountPoint,
+	)
+	script := fmt.Sprintf("if %s; then echo mounted; else echo unmounted; fi", checkExpr)
+	if waitForMount {
+		script = fmt.Sprintf(
+			"i=0; while [ \"$i\" -lt 30 ]; do if %s; then echo mounted; exit 0; fi; sleep 1; i=$((i + 1)); done; echo unmounted",
+			checkExpr,
+		)
+	}
+	stdout, _, err := d.runLima(ctx, "shell", d.instanceName, "--", "sudo", "sh", "-c", script)
+	if err != nil {
+		return oops.In(errDomain).Wrapf(err, "verify persistent data disk mount state")
+	}
+	if strings.TrimSpace(string(stdout)) != "mounted" {
+		return oops.In(errDomain).
+			With("disk_name", DefaultDataDiskName).
+			With("instance_name", d.instanceName).
+			Errorf("persistent data disk %q is not actively mounted with initialized or migrated state on VM %q; refusing to delete VM", DefaultDataDiskName, d.instanceName)
+	}
+	return nil
+}
+
+func (d *LimaDriver) verifyDataDiskMountpoint(ctx context.Context) error {
+	_, _, err := d.runLima(ctx, "shell", d.instanceName, "--", "sudo", "mountpoint", "-q", "/var/lib/rancher/k3s/server")
+	return err
+}
+
 // RefreshRuntime performs a non-destructive OS/VM root-disk upgrade while preserving Aerial and
-// k3s state on the standalone Lima data disk. Existing VMs without a migrated data disk undergo
-// a crash-consistent one-time migration before the root disk is replaced. User customizations in
-// lima.yaml (such as networks, mounts, extra portForwards, extra additionalDisks, env, and
-// provision entries) are carried forward into the refreshed template.
+// k3s state on the standalone Lima data disk. User customizations in lima.yaml (such as
+// networks, mounts, extra portForwards, extra additionalDisks, env, and provision entries) are
+// carried forward into the refreshed template.
 func (d *LimaDriver) RefreshRuntime(ctx context.Context, cfg VMConfig) error {
 	cfg = cfg.WithDefaults()
 	if cfg.Name == DefaultInstanceName && d.instanceName != "" {
@@ -1264,88 +1183,18 @@ func (d *LimaDriver) RefreshRuntime(ctx context.Context, cfg VMConfig) error {
 	}
 	cfg.ImagePath = imagePath
 
-	var lastDetail string
-	onLimaLine := func(line string) {
-		d.emitLog(line)
-		detail := parseLimaLogLine(line)
-		if detail == "" || detail == lastDetail {
-			return
-		}
-		lastDetail = detail
-		d.emitProgress("booting", "Refreshing Aerial runtime...", detail)
-	}
-
-	running := status.State == VMStateRunning
 	diskExists, err := d.dataDiskExists(ctx)
 	if err != nil {
 		return err
 	}
+	if !diskExists {
+		return oops.In(errDomain).
+			With("disk_name", DefaultDataDiskName).
+			With("instance_name", d.instanceName).
+			Errorf("persistent data disk %q does not exist; refusing to delete VM %q without it", DefaultDataDiskName, d.instanceName)
+	}
+
 	instanceYAML := filepath.Join(d.limaHome, d.instanceName, "lima.yaml")
-	attached, err := hasDataDiskInLimaYAML(instanceYAML)
-	if err != nil {
-		return err
-	}
-
-	migrated := diskExists && d.hasRootReplacedMarker()
-	if !migrated && diskExists && attached {
-		if !running {
-			d.emitProgress("booting", "Refreshing Aerial runtime...", "Starting VM to verify persistent data disk...")
-			if _, _, err := d.runLimaStreaming(ctx, onLimaLine, "start", "--tty=false", d.instanceName); err != nil {
-				return err
-			}
-			running = true
-		}
-		var checkErr error
-		migrated, checkErr = d.isUsingPersistentDataDisk(ctx)
-		if checkErr != nil {
-			return checkErr
-		}
-	}
-
-	if !migrated {
-		d.emitProgress("migrating", "Migrating Aerial data...", "Preparing persistent data disk...")
-		if !diskExists || !attached {
-			if running {
-				if err := d.quiesceGuest(ctx); err != nil {
-					return err
-				}
-				if err := d.Stop(ctx); err != nil {
-					return err
-				}
-				running = false
-			}
-			if err := d.ensureDataDisk(ctx); err != nil {
-				return err
-			}
-			if _, err := ensureDataDiskInLimaYAML(instanceYAML); err != nil {
-				return err
-			}
-		}
-		if !running {
-			d.emitProgress("migrating", "Migrating Aerial data...", "Starting VM to copy persistent state...")
-			if _, _, err := d.runLimaStreaming(ctx, onLimaLine, "start", "--tty=false", d.instanceName); err != nil {
-				return err
-			}
-			running = true
-		}
-		if err := d.quiesceGuest(ctx); err != nil {
-			return err
-		}
-		d.emitProgress("migrating", "Migrating Aerial data...", "Copying Aerial and cluster state to persistent disk...")
-		if err := d.migrateLegacyStateToDataDisk(ctx); err != nil {
-			return err
-		}
-	}
-
-	if running {
-		if err := d.quiesceGuest(ctx); err != nil {
-			return err
-		}
-		if err := d.Stop(ctx); err != nil {
-			return err
-		}
-	}
-
 	renderedYAML, err := RenderLimaYAML(cfg)
 	if err != nil {
 		return err
@@ -1359,6 +1208,60 @@ func (d *LimaDriver) RefreshRuntime(ctx context.Context, cfg VMConfig) error {
 		return err
 	}
 
+	var lastDetail string
+	onLimaLine := func(line string) {
+		d.emitLog(line)
+		detail := parseLimaLogLine(line)
+		if detail == "" || detail == lastDetail {
+			return
+		}
+		lastDetail = detail
+		d.emitProgress("booting", "Refreshing Aerial runtime...", detail)
+	}
+
+	// Recovery retries after a failed replacement may encounter a broken VM that cannot be
+	// verified or quiesced. If the VM is running and passes the mount check, still quiesce and
+	// stop it cleanly (aborting on quiesce/stop failure) so live workloads are never force-deleted.
+	refreshInProgress := d.hasRefreshInProgressMarker()
+	shouldQuiesce := false
+	if !refreshInProgress {
+		if !hasAdditionalDisk(existingYAML, DefaultDataDiskName) {
+			return oops.In(errDomain).
+				With("disk_name", DefaultDataDiskName).
+				With("instance_name", d.instanceName).
+				With("yaml_path", instanceYAML).
+				Errorf("instance lima.yaml does not attach persistent data disk %q; refusing to delete VM %q", DefaultDataDiskName, d.instanceName)
+		}
+		waitForMount := status.State != VMStateRunning
+		if waitForMount {
+			d.emitProgress("booting", "Refreshing Aerial runtime...", "Starting VM to verify persistent data disk...")
+			if _, _, err := d.runLimaStreaming(ctx, onLimaLine, "start", "--tty=false", d.instanceName); err != nil {
+				return err
+			}
+		}
+		if err := d.verifyPersistentDataDiskActive(ctx, waitForMount); err != nil {
+			return err
+		}
+		shouldQuiesce = true
+	} else if status.State == VMStateRunning {
+		if err := d.verifyPersistentDataDiskActive(ctx, false); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			d.emitLog(fmt.Sprintf("Skipping pre-refresh quiesce during recovery retry: %v", err))
+		} else {
+			shouldQuiesce = true
+		}
+	}
+	if shouldQuiesce {
+		if err := d.quiesceGuest(ctx); err != nil {
+			return err
+		}
+		if err := d.Stop(ctx); err != nil {
+			return err
+		}
+	}
+
 	if err := os.MkdirAll(d.limaHome, 0o700); err != nil {
 		return oops.In(errDomain).With("lima_home", d.limaHome).Wrapf(err, "create LIMA_HOME directory")
 	}
@@ -1368,7 +1271,7 @@ func (d *LimaDriver) RefreshRuntime(ctx context.Context, cfg VMConfig) error {
 		if err := os.WriteFile(pendingRefreshPath, existingYAML, 0o600); err != nil {
 			return oops.In(errDomain).With("pending_refresh_path", pendingRefreshPath).Wrapf(err, "write pending refresh lima.yaml")
 		}
-	} else {
+	} else if !refreshInProgress {
 		_ = os.Remove(pendingRefreshPath)
 	}
 
@@ -1380,8 +1283,9 @@ func (d *LimaDriver) RefreshRuntime(ctx context.Context, cfg VMConfig) error {
 		return err
 	}
 
-	if err := os.WriteFile(d.rootReplacedMarkerPath(), []byte("v1\n"), 0o600); err != nil {
-		return oops.In(errDomain).With("marker_path", d.rootReplacedMarkerPath()).Wrapf(err, "write root-replaced marker")
+	refreshMarkerPath := d.refreshInProgressMarkerPath()
+	if err := os.WriteFile(refreshMarkerPath, []byte("v1\n"), 0o600); err != nil {
+		return oops.In(errDomain).With("marker_path", refreshMarkerPath).Wrapf(err, "write refresh-in-progress marker")
 	}
 
 	yamlPath := filepath.Join(d.limaHome, "aerial.yaml")
@@ -1400,9 +1304,10 @@ func (d *LimaDriver) RefreshRuntime(ctx context.Context, cfg VMConfig) error {
 		return err
 	}
 
-	if _, _, err := d.runLima(ctx, "shell", d.instanceName, "--", "sudo", "mountpoint", "-q", "/var/lib/rancher/k3s/server"); err != nil {
+	if err := d.verifyDataDiskMountpoint(ctx); err != nil {
 		return oops.In(errDomain).Wrapf(err, "post-refresh verification failed: /var/lib/rancher/k3s/server is not bind-mounted from persistent data disk")
 	}
+	_ = os.Remove(refreshMarkerPath)
 	return nil
 }
 

@@ -181,10 +181,10 @@ func TestDesktopService_RepullVMImage_CancelDisabledDuringRefresh(t *testing.T) 
 	assert.False(t, svc.CancelOperation())
 
 	// Subsequent driver progress stages during RefreshRuntime remain non-cancellable.
-	svc.handleDriverProgress("migrating", "Migrating data...", "")
+	svc.handleDriverProgress("booting", "Refreshing Aerial runtime...", "Starting refreshed VM...")
 	snap = svc.Snapshot()
 	require.NotNil(t, snap.Progress)
-	assert.Equal(t, "migrating", snap.Progress.Stage)
+	assert.Equal(t, "booting", snap.Progress.Stage)
 	assert.True(t, snap.Progress.NonCancellable)
 
 	close(driver.refreshRelease)

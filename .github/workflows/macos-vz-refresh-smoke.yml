@@ -4,15 +4,15 @@ on:
   workflow_dispatch:
     inputs:
       old_vm_version:
-        description: 'Legacy VM release tag to boot before refresh (e.g. vm/v0.1.18)'
+        description: 'Split-disk VM release tag to boot before refresh (e.g. vm/v0.1.29)'
         type: string
         required: false
-        default: 'vm/v0.1.18'
+        default: 'vm/v0.1.29'
       new_vm_version:
-        description: 'Target VM release tag to refresh onto (e.g. vm/v0.1.19)'
+        description: 'Target VM release tag to refresh onto (e.g. vm/v0.1.29)'
         type: string
         required: false
-        default: 'vm/v0.1.19'
+        default: 'vm/v0.1.29'
 
 permissions: {}
 
@@ -60,7 +60,7 @@ jobs:
           echo "LIMA_HOME=${WORK_DIR}/lima-home" >> "${GITHUB_ENV}"
           echo "AERIAL_LIMACTL=${LIMACTL}" >> "${GITHUB_ENV}"
 
-      - name: Run Apple Silicon VZ Legacy Migration, Refresh, and Reset Smoke Test
+      - name: Run Apple Silicon VZ Split-Disk Refresh and Reset Smoke Test
         env:
           OLD_VM_VERSION: ${{ inputs.old_vm_version }}
           NEW_VM_VERSION: ${{ inputs.new_vm_version }}
@@ -148,19 +148,25 @@ jobs:
           GOEOF
           trap 'rm -f apps/desktop/vz_smoke_runner.go' EXIT
 
-          echo "=== 1. Fetching legacy (${OLD_VM_VERSION}) and target (${NEW_VM_VERSION}) arm64 images ==="
+          echo "=== 1. Fetching source (${OLD_VM_VERSION}) and target (${NEW_VM_VERSION}) arm64 images ==="
           OLD_IMG="$(cd apps/desktop && go run vz_smoke_runner.go fetch "${OLD_VM_VERSION}" "${WORK_DIR}/images-old")"
           NEW_IMG="$(cd apps/desktop && go run vz_smoke_runner.go fetch "${NEW_VM_VERSION}" "${WORK_DIR}/images-new")"
           echo "OLD_IMG=${OLD_IMG}"
           echo "NEW_IMG=${NEW_IMG}"
 
-          echo "=== 2. Booting legacy vz VM (no aerial-data disk) ==="
-          cat > "${WORK_DIR}/legacy.yaml" <<YAML
+          echo "=== 2. Booting split-disk vz VM (with persistent aerial-data disk) ==="
+          "${LIMACTL}" disk create aerial-data --size 40GiB --format raw
+          cat > "${WORK_DIR}/initial.yaml" <<YAML
           vmType: vz
           arch: aarch64
           cpus: 2
           memory: 8GiB
           disk: 60GiB
+          additionalDisks:
+            - name: aerial-data
+              format: true
+              fsType: ext4
+              mountPoint: /mnt/lima-aerial-data
           mounts: []
           containerd:
             system: false
@@ -176,9 +182,9 @@ jobs:
               hostPort: 30080
               hostIP: 127.0.0.1
           YAML
-          "${LIMACTL}" start --name=aerial --tty=false "${WORK_DIR}/legacy.yaml"
+          "${LIMACTL}" start --name=aerial --tty=false "${WORK_DIR}/initial.yaml"
 
-          echo "=== 3. Seeding legacy canary state and capturing BEFORE fingerprint ==="
+          echo "=== 3. Seeding canary state and capturing BEFORE fingerprint ==="
           "${LIMACTL}" shell aerial -- sudo bash -s <<'GUEST'
           set -euo pipefail
           export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
@@ -253,7 +259,7 @@ jobs:
           for m in /mnt/lima-aerial-data /var/lib/aerial /var/lib/rancher/k3s/server /var/lib/rancher/k3s/storage /etc/rancher/node; do
             mountpoint -q "$m"
           done
-          test -f /mnt/lima-aerial-data/.migrated-v1
+          test -f /mnt/lima-aerial-data/.initialized-v1
           if journalctl -b | grep -iq "ordering cycle"; then
             echo "ERROR: systemd ordering cycle detected" >&2
             exit 1
