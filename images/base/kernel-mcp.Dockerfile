@@ -34,6 +34,37 @@ test "$(grep -o 'type: "shared_worker", exclude: true' /usr/local/lib/node_modul
 grep -q 'filter: \[{ type: "shared_worker", exclude: true }, { type: "browser", exclude: true }, { type: "tab", exclude: true }, {}\]' /usr/local/lib/node_modules/patchright-core/lib/coreBundle.js
 EOF
 
+# patchright-core caches element._ariaRef directly on Chromium DOM elements, and numbers new refs
+# from a module-level lastRef counter that restarts at 0 in every injected-script instance. When
+# kernel-mcp restarts and reconnects to an existing kernel-browser tab over CDP, refs cached by the
+# previous process would be reused by browser_snapshot (stale f<N>e<M> prefixes fail
+# _jumpToAriaRefFrameIfNeeded with "Ref not found") or collide with freshly numbered refs. Tag each
+# cached ref with a per-injected-script-instance epoch and regenerate any ref from another instance.
+# Refs stay stable across snapshots within one process. Fails the build unless each pattern matches
+# exactly once.
+RUN <<'EOF'
+set -e
+node -e '
+const fs = require("fs");
+const f = "/usr/local/lib/node_modules/patchright-core/lib/coreBundle.js";
+let s = fs.readFileSync(f, "utf8");
+const edits = [
+  ["var lastRef = 0;", "var lastRef = 0; var ariaRefEpoch = Math.random().toString(36).slice(2);"],
+  ["if (!ariaRef || ariaRef.role !== ariaNode.role || ariaRef.name !== ariaNode.name)", "if (!ariaRef || ariaRef.role !== ariaNode.role || ariaRef.name !== ariaNode.name || ariaRef.epoch !== ariaRefEpoch)"],
+  ["+ \"e\" + ++lastRef }", "+ \"e\" + ++lastRef, epoch: ariaRefEpoch }"],
+];
+for (const [from, to] of edits) {
+  const n = s.split(from).length - 1;
+  if (n !== 1) throw new Error("expected exactly 1 match of " + from + " in " + f + ", found " + n);
+  s = s.split(from).join(to);
+}
+fs.writeFileSync(f, s);
+'
+grep -Fq 'ariaRef.epoch !== ariaRefEpoch)' /usr/local/lib/node_modules/patchright-core/lib/coreBundle.js
+grep -Fq 'epoch: ariaRefEpoch }' /usr/local/lib/node_modules/patchright-core/lib/coreBundle.js
+grep -Fq 'var ariaRefEpoch = Math.random()' /usr/local/lib/node_modules/patchright-core/lib/coreBundle.js
+EOF
+
 WORKDIR /app
 
 ENV PORT=8080
