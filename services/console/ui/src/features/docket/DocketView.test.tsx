@@ -111,7 +111,7 @@ type Step =
 
 async function runStep(step: Step): Promise<void> {
   if ('pill' in step) {
-    fireEvent.click(within(screen.getByRole('toolbar', { name: 'Task status filter' })).getByRole('button', { name: step.pill }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Task status filter' })).getByRole('button', { name: step.pill }));
   } else if ('type' in step) {
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search tasks' }), { target: { value: step.type } });
   } else if ('key' in step) {
@@ -206,6 +206,16 @@ describe('DocketView interactions', () => {
     expect(cards()).toEqual(wantCards);
     expect(text('.results-telemetry-bar')).toBe(wantCount);
     expect(text('.cat-pill[aria-pressed="true"]')).toBe(wantPressed);
+  });
+
+  it('re-clicking the active status pill keeps it selected', async () => {
+    render(<DocketView />);
+    await settle();
+    const openPill = within(screen.getByRole('group', { name: 'Task status filter' })).getByRole('button', { name: 'OPEN' });
+    fireEvent.click(openPill);
+    await settle();
+    expect(openPill.getAttribute('aria-pressed')).toBe('true');
+    expect(cards()).toEqual(['9', '5', '3', '2']);
   });
 
   it('manual Sync button refetches the active list or search query', async () => {

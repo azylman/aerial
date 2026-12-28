@@ -1,4 +1,4 @@
-import { cn } from '@aerial/ui';
+import { cn, EmptyState, Progress } from '@aerial/ui';
 import { type MouseEvent, memo } from 'react';
 import type { DeploymentStatus } from '../../api/types';
 import { TimerBadge } from '../../components/ElapsedTicker';
@@ -210,12 +210,23 @@ export const DeployCard = memo(function DeployCard({ dep }: { readonly dep: Depl
           <StepPanel key={step.key} step={step} />
         ))}
       </div>
-      <div className="deploy-progress-bg mb-[0.6rem] h-2 w-full overflow-hidden rounded-[4px] border border-[var(--card-border)] bg-surface-elevated">
-        <div
-          className="deploy-progress-fill h-full rounded-[4px] bg-[var(--accent-primary)] transition-[width] duration-400 ease-out motion-reduce:transition-none"
-          style={{ width: `${m.progress}%` }}
-        />
-      </div>
+      <Progress.Root
+        value={m.progress}
+        size="md"
+        tone="accent"
+        aria-label={`Deployment progress for ${m.repo ?? m.commit}`}
+        className="mb-[0.6rem] gap-0"
+      >
+        <Progress.Track
+          size="md"
+          className="deploy-progress-bg h-2 rounded-[4px] border border-[var(--card-border)] bg-surface-elevated"
+        >
+          <Progress.Indicator
+            tone="accent"
+            className="deploy-progress-fill rounded-[4px] bg-[var(--accent-primary)] transition-[width] duration-400 ease-out motion-reduce:transition-none"
+          />
+        </Progress.Track>
+      </Progress.Root>
       <div className="deploy-footer flex justify-between text-[0.75rem] text-ink-muted tabular-nums">
         <span>{m.footer}</span>
         <span>STARTED: {m.started}</span>
@@ -260,13 +271,15 @@ export const Deployments = memo(function Deployments() {
   return (
     <div className="deployments-container flex flex-col gap-4">
       {deploys.length === 0 ? (
-        <div className="deploy-idle-card flex items-center justify-between rounded-xl border border-dashed border-[var(--card-border)] bg-[var(--card-bg)] px-6 py-5 text-[0.85rem] text-ink-muted">
-          <div className="idle-indicator flex items-center gap-[0.6rem] text-[var(--accent-emerald)]">
-            <span className="pulse-dot healthy" />
-            <span>ALL SERVICES IN SYNC // NO PENDING DEPLOYS</span>
-          </div>
-          <div>FLUX RECONCILING</div>
-        </div>
+        <EmptyState
+          variant="dashed"
+          layout="horizontal"
+          size="md"
+          icon={<span className="pulse-dot healthy" />}
+          title={<span className="font-normal text-[var(--accent-emerald)]">ALL SERVICES IN SYNC // NO PENDING DEPLOYS</span>}
+          action={<div className="text-ink-muted">FLUX RECONCILING</div>}
+          className="deploy-idle-card border-[var(--card-border)] px-6 py-5 text-[0.85rem] text-ink-muted"
+        />
       ) : (
         deploys.map((dep, i) =>
           isCompactDeploy(dep.stage, i, deploys.length) ? (

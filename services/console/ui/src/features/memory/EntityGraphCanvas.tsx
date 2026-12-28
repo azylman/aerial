@@ -1,4 +1,4 @@
-import { cn } from '@aerial/ui';
+import { cn, Toolbar } from '@aerial/ui';
 import {
   type KeyboardEvent,
   memo,
@@ -37,7 +37,7 @@ const KIND_ACCENT_COLOR: Readonly<Record<string, string>> = {
 };
 
 const ZOOM_BTN_CLASS =
-  'entity-graph-zoom-btn inline-flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-[6px] border border-border bg-surface-elevated text-ink transition-[opacity,transform,border-color,color] duration-150 ease-out hover:not-disabled:border-accent hover:not-disabled:text-accent disabled:cursor-not-allowed disabled:opacity-[0.42] motion-reduce:transition-none';
+  'entity-graph-zoom-btn h-[30px] w-[30px] rounded-[6px] border border-border bg-surface-elevated p-0 text-ink transition-[opacity,transform,border-color,color] duration-150 ease-out hover:not-disabled:border-accent hover:not-disabled:bg-surface-elevated hover:not-disabled:text-accent data-[disabled]:cursor-not-allowed data-[disabled]:opacity-[0.42] motion-reduce:transition-none';
 
 function clampZoom(z: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
@@ -374,13 +374,11 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
     >
-      <div
+      <Toolbar.Root
         className="entity-graph-zoom-toolbar absolute top-3 right-3 z-[2] inline-flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-1 rounded-[8px] border border-border bg-surface px-[0.4rem] py-1"
-        role="toolbar"
         aria-label="Graph zoom controls"
       >
-        <button
-          type="button"
+        <Toolbar.Button
           className={ZOOM_BTN_CLASS}
           aria-label="Zoom in"
           onClick={handleZoomIn}
@@ -388,9 +386,8 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M12 5v14M5 12h14" />
           </svg>
-        </button>
-        <button
-          type="button"
+        </Toolbar.Button>
+        <Toolbar.Button
           className={ZOOM_BTN_CLASS}
           aria-label="Zoom out"
           onClick={handleZoomOut}
@@ -398,9 +395,8 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M5 12h14" />
           </svg>
-        </button>
-        <button
-          type="button"
+        </Toolbar.Button>
+        <Toolbar.Button
           className={ZOOM_BTN_CLASS}
           aria-label="Reset fit"
           onClick={handleResetFit}
@@ -408,23 +404,23 @@ export const EntityGraphCanvas = memo(function EntityGraphCanvas({
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
           </svg>
-        </button>
-        <button
-          type="button"
+        </Toolbar.Button>
+        <Toolbar.Button
           className={ZOOM_BTN_CLASS}
           aria-label="Focus selected entity"
           disabled={selectedId === null}
+          focusableWhenDisabled={false}
           onClick={handleFocusSelected}
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="6" />
             <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
           </svg>
-        </button>
+        </Toolbar.Button>
         <span className="entity-graph-zoom-readout min-w-[3.1rem] px-[0.35rem] text-right text-[0.74rem] font-bold text-ink-muted tabular-nums" aria-live="polite">
           {zoomPercent}%
         </span>
-      </div>
+      </Toolbar.Root>
 
       <svg
         className="entity-graph-svg block h-full min-h-[540px] w-full max-[900px]:min-h-[400px]"
