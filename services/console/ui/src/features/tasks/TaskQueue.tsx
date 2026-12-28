@@ -1,4 +1,4 @@
-import { Badge, type BadgeTone, Card, cn } from '@aerial/ui';
+import { Badge, type BadgeTone, Card, cn, EmptyState } from '@aerial/ui';
 import { memo, useMemo } from 'react';
 import type { ActiveTaskStatus } from '../../api/types';
 import { AgentBadge } from '../../components/AgentBadge';
@@ -98,17 +98,15 @@ export const TaskCard = memo(function TaskCard({ task }: { readonly task: Active
 
 function TaskIdleCard() {
   return (
-    <Card
-      variant="glass"
-      size="sm"
-      className="task-idle-card flex-row items-center justify-between border-dashed border-[var(--card-border)] p-6 text-[0.85rem] tracking-[0.5px] text-ink-muted max-md:flex-col max-md:items-start max-md:gap-2"
-    >
-      <div className="idle-indicator flex items-center gap-2.5 text-ok">
-        <span className="pulse-dot healthy" />
-        <span>ALL WORKERS IDLE // NO PENDING TURNS</span>
-      </div>
-      <div>DISPATCH POLLING QUEUE (1s)</div>
-    </Card>
+    <EmptyState
+      variant="dashed"
+      layout="horizontal"
+      size="md"
+      icon={<span className="pulse-dot healthy" />}
+      title={<span className="font-normal text-ok">ALL WORKERS IDLE // NO PENDING TURNS</span>}
+      action={<div className="text-ink-muted">DISPATCH POLLING QUEUE (1s)</div>}
+      className="task-idle-card border-[var(--card-border)] p-6 text-[0.85rem] tracking-[0.5px] text-ink-muted max-md:flex-col max-md:items-start max-md:gap-2"
+    />
   );
 }
 

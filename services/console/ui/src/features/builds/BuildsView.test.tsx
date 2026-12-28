@@ -50,7 +50,7 @@ const seed = (data: BuildsAPIResponse): void => act(() => useConsoleStore.getSta
 const titles = (): string[] => [...document.querySelectorAll('.build-title')].map((el) => el.textContent ?? '');
 const card = (id: string): HTMLElement => document.querySelector(`[data-build-id="${id}"]`) as HTMLElement;
 const pill = (label: string): HTMLElement =>
-  within(screen.getByRole('toolbar', { name: 'Build Queue Filter Pills' })).getByRole('button', { name: new RegExp(`^${label} `) });
+  within(screen.getByRole('group', { name: 'Build Queue Filter Pills' })).getByRole('button', { name: new RegExp(`^${label} `) });
 const search = (): HTMLInputElement => screen.getByRole('textbox', { name: 'Search builds' });
 
 describe('BuildsView lifecycle', () => {
@@ -83,9 +83,17 @@ describe('BuildsView lifecycle', () => {
     expect([text('#builds-running-count'), text('#builds-queued-count'), text('#builds-completed-count')]).toEqual(['1', '1', '2']);
     expect([...document.querySelectorAll('.cat-pill')].map((p) => p.textContent)).toEqual(['ALL 4', 'RUNNING 1', 'QUEUED 1', 'COMPLETED 2']);
     expect(titles()).toEqual(['Kiosk refresh', 'Synapse hooks', 'Docs pass', 'Kiosk widgets']);
-    expect(text('[data-build-id="b-run"]')).toBe('RUNNINGaerial 50m 0sKiosk refreshSTART: 11/8 11:10am1 / 2 CHUNKS50%');
-    expect(text('[data-build-id="b-q"]')).toBe('QUEUEDaerial --Synapse hooksSTART: 11/8 10:00am0 / 1 CHUNKS0%');
-    expect(text('[data-build-id="b-done"]')).toBe('COMPLETEDaerial 18m 0sDocs passSTART: 11/8 9:10amEND: 9:28am1 / 1 CHUNKS100%');
+    // Base UI Progress.Root appends a visually-hidden <span role="presentation">x</span> for Safari/VoiceOver.
+    const cardText = (id: string): string => {
+      const clone = card(id).cloneNode(true) as HTMLElement;
+      for (const el of clone.querySelectorAll('[role="progressbar"] > span[role="presentation"]')) el.remove();
+      return (clone.textContent ?? '').trim();
+    };
+    expect(cardText('b-run')).toBe('RUNNINGaerial 50m 0sKiosk refreshSTART: 11/8 11:10am1 / 2 CHUNKS50%');
+    expect(cardText('b-q')).toBe('QUEUEDaerial --Synapse hooksSTART: 11/8 10:00am0 / 1 CHUNKS0%');
+    expect(cardText('b-done')).toBe('COMPLETEDaerial 18m 0sDocs passSTART: 11/8 9:10amEND: 9:28am1 / 1 CHUNKS100%');
+    const runProgress = within(card('b-run')).getByRole('progressbar', { name: '1 / 2 CHUNKS' });
+    expect(runProgress.getAttribute('aria-valuenow')).toBe('50');
     expect(card('b-fail').querySelector('.build-status-badge')?.classList.contains('status-failed')).toBe(true);
     expect((card('b-run').querySelector('.build-progress-bar-fill') as HTMLElement).style.width).toBe('50%');
   });
@@ -103,6 +111,8 @@ describe('BuildsView filters', () => {
   ])('$name', ({ pill: label, query, want, results }) => {
     seed(payload());
     render(<BuildsView />);
+    fireEvent.click(pill(label));
+    // Re-clicking the active pill keeps it selected.
     fireEvent.click(pill(label));
     fireEvent.change(search(), { target: { value: query } });
     expect(titles()).toEqual(want);
@@ -207,8 +217,14 @@ describe('BuildCard expands inline DAG and opens chunk detail overlay', () => {
     render(<BuildsView />);
     const target = card('b-q');
     const summary = target.querySelector('.build-card-summary') as HTMLElement;
-    if (key === null) fireEvent.click(summary);
-    else fireEvent.keyDown(summary, { key });
+    const trigger = (el: HTMLElement, k: string | null): void => {
+      if (k === null) fireEvent.click(el);
+      else {
+        fireEvent.keyDown(el, { key: k });
+        if (k === ' ') fireEvent.keyUp(el, { key: k });
+      }
+    };
+    trigger(summary, key);
     expect(target.classList.contains('expanded')).toBe(wantExpanded);
     expect(summary.getAttribute('aria-expanded')).toBe(String(wantExpanded));
     expect(target.querySelector('.build-card-dag') !== null).toBe(wantExpanded);
@@ -216,8 +232,7 @@ describe('BuildCard expands inline DAG and opens chunk detail overlay', () => {
     if (wantExpanded) {
       fireEvent.click(target.querySelector('.build-dag-node[data-chunk-id="q1"]') as Element);
       expect(useConsoleStore.getState().drawer).toEqual({ kind: 'build', id: 'b-q', chunkId: 'q1' });
-      if (key === null) fireEvent.click(summary);
-      else fireEvent.keyDown(summary, { key });
+      trigger(summary, key);
       expect(target.classList.contains('expanded')).toBe(false);
     }
   });
@@ -528,19 +543,25 @@ describe('BuildDetailPanel', () => {
     expect(text('.chunk-effort-badge')).toBe('low');
   });
 
-  it('polls while open, keeps an expanded chunk open across polls and stops on close', async () => {
+  it('polls while open, preserves collapsed chunk state across polls and stops on close', async () => {
     seed(payload());
     fetchMock.mockImplementation(() => json(200, detailPayload()));
     const { unmount } = renderDetail('b-run', 'r1');
     await act(async () => {
       await vi.waitFor(() => expect(screen.getByText('Kiosk refresh (live)')).toBeTruthy());
     });
-    const details = document.querySelector('details') as HTMLDetailsElement;
-    details.open = true;
+    const details = document.querySelector('.chunk-instructions-details') as HTMLElement;
+    const trigger = details.querySelector('.chunk-instructions-toggle') as HTMLElement;
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(details.hasAttribute('data-open')).toBe(true);
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(details.hasAttribute('data-open')).toBe(false);
     await act(async () => vi.advanceTimersByTime(5000));
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(document.querySelector('details')).toBe(details);
-    expect(details.open).toBe(true);
+    expect(document.querySelector('.chunk-instructions-details')).toBe(details);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(details.hasAttribute('data-open')).toBe(false);
     unmount();
     await act(async () => vi.advanceTimersByTime(20_000));
     expect(fetchMock).toHaveBeenCalledTimes(2);

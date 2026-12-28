@@ -223,6 +223,11 @@ describe('MemoryView actions', () => {
       fireEvent.click(graphBtn);
     });
     expect(graphBtn.getAttribute('aria-pressed')).toBe('true');
+    // Re-clicking the active sub-view toggle keeps Entity Graph selected.
+    await act(async () => {
+      fireEvent.click(graphBtn);
+    });
+    expect(graphBtn.getAttribute('aria-pressed')).toBe('true');
     expect(await screen.findByRole('textbox', { name: 'Search entity graph' })).toBeTruthy();
 
     fireEvent.click(factsBtn);

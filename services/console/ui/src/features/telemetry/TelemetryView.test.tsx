@@ -618,11 +618,15 @@ describe('OverviewSchedulesSection', () => {
     expect(within(rows[0] as HTMLElement).getByText('Every day at 9am')).toBeTruthy();
     expect(within(rows[1] as HTMLElement).getByText('Recurring Routine')).toBeTruthy();
 
+    const trigger = rows[0]?.querySelector('.overview-schedule-header') as HTMLElement;
     expect(within(rows[0] as HTMLElement).queryByText('Standup')).toBeNull();
-    act(() => (rows[0] as HTMLElement).click());
+    act(() => trigger.click());
     expect(within(rows[0] as HTMLElement).getByText('PROMPT DIRECTIVE')).toBeTruthy();
+    const promptBody = within(rows[0] as HTMLElement).getByText('Standup');
+    // Clicking inside the expanded prompt panel must not collapse the row.
+    act(() => promptBody.click());
     expect(within(rows[0] as HTMLElement).getByText('Standup')).toBeTruthy();
-    act(() => (rows[0] as HTMLElement).click());
+    act(() => trigger.click());
     expect(within(rows[0] as HTMLElement).queryByText('Standup')).toBeNull();
 
     act(() => screen.getByRole('button', { name: 'Schedules ↗' }).click());

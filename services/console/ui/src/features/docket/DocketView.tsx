@@ -1,4 +1,4 @@
-import { Button, Card, cn } from '@aerial/ui';
+import { Button, Card, cn, EmptyState, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
 import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DocketScoredTaskDTO, DocketStatusFilter } from '../../api/types';
 import { Icon } from '../../components/Icon';
@@ -103,29 +103,36 @@ const StatusPills = memo(function StatusPills({
   readonly filter: DocketStatusFilter;
   readonly onSelect: (filter: DocketStatusFilter) => void;
 }) {
+  const groupValue = useMemo(() => [filter], [filter]);
   return (
-    <div
+    <ToggleGroup
+      variant="pill"
+      size="sm"
+      value={groupValue}
+      onValueChange={(next) => {
+        const value = next[0] as DocketStatusFilter | undefined;
+        if (value !== undefined) onSelect(value);
+      }}
       className="category-pills-bar docket-pills mb-[0.65rem] flex flex-wrap gap-[0.45rem]"
-      role="toolbar"
       aria-label="Task status filter"
     >
       {STATUS_PILLS.map((pill) => (
-        <button
+        <Toggle
           key={pill.filter}
-          type="button"
+          value={pill.filter}
+          variant="pill"
+          size="sm"
           className={cn(
-            'cat-pill min-h-[44px] inline-flex cursor-pointer items-center gap-[0.4rem] rounded-full border-[0.5px] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold backdrop-blur-md transition-[background-color,border-color,color,box-shadow] duration-200 motion-reduce:transition-none',
+            'cat-pill h-auto min-h-[44px] cursor-pointer gap-[0.4rem] rounded-full border-[0.5px] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold backdrop-blur-md transition-[background-color,border-color,color,box-shadow] duration-200 motion-reduce:transition-none',
             pill.filter === filter
-              ? 'active border-[var(--pill-active-bg)] bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-[0_1px_3px_rgba(20,20,19,0.12)]'
+              ? 'active border-[var(--pill-active-bg)] bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-[0_1px_3px_rgba(20,20,19,0.12)] data-[pressed]:border-[var(--pill-active-bg)] data-[pressed]:bg-[var(--pill-active-bg)] data-[pressed]:text-[var(--pill-active-fg)]'
               : 'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink-muted hover:border-[var(--card-border-hover)] hover:text-ink',
           )}
-          aria-pressed={pill.filter === filter}
-          onClick={() => onSelect(pill.filter)}
         >
           {pill.label}
-        </button>
+        </Toggle>
       ))}
-    </div>
+    </ToggleGroup>
   );
 });
 
@@ -143,22 +150,29 @@ function TaskCards({
 }) {
   let body;
   if (!loaded && error === null) {
-    body = (
-      <div className="docket-empty rounded-xl border border-dashed border-[var(--card-border)] p-4 text-center font-[family-name:var(--font-mono)] text-[0.78rem] text-[var(--text-dim)]">
-        Loading tasks...
-      </div>
-    );
+    body = <Skeleton variant="block" count={3} label="Loading tasks..." className="docket-empty" />;
   } else if (!loaded) {
     body = (
-      <div className="docket-empty docket-error rounded-xl border border-dashed border-[var(--card-border)] p-4 text-center font-[family-name:var(--font-mono)] text-[0.78rem] text-danger [overflow-wrap:anywhere]">
-        Unable to reach Docket: {error}
-      </div>
+      <EmptyState
+        variant="dashed"
+        size="sm"
+        role="alert"
+        description={
+          <span className="text-[0.78rem] text-danger [overflow-wrap:anywhere]">Unable to reach Docket: {error}</span>
+        }
+        className="docket-empty docket-error border-[var(--card-border)] p-4 font-[family-name:var(--font-mono)] text-[0.78rem] text-danger [overflow-wrap:anywhere]"
+      />
     );
   } else if (tasks.length === 0) {
     body = (
-      <div className="docket-empty rounded-xl border border-dashed border-[var(--card-border)] p-4 text-center font-[family-name:var(--font-mono)] text-[0.78rem] text-[var(--text-dim)]">
-        {searching ? 'No matching tasks' : 'No tasks'}
-      </div>
+      <EmptyState
+        variant="dashed"
+        size="sm"
+        description={
+          <span className="text-[0.78rem] text-[var(--text-dim)]">{searching ? 'No matching tasks' : 'No tasks'}</span>
+        }
+        className="docket-empty border-[var(--card-border)] p-4 font-[family-name:var(--font-mono)] text-[0.78rem] text-[var(--text-dim)]"
+      />
     );
   } else {
     body = tasks.map((t) => <TaskCard key={t.id} task={t} />);

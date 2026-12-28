@@ -142,6 +142,11 @@ describe('Header', () => {
     expect(aerial.getAttribute('aria-pressed')).toBe('true');
     expect(aerial.className).toContain('active');
     expect(all.getAttribute('aria-pressed')).toBe('false');
+
+    // Re-clicking the active agent toggle keeps it selected.
+    act(() => aerial.click());
+    expect(useConsoleStore.getState().selectedAgent).toBe('aerial');
+    expect(aerial.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('renders configured_agents from cluster status payload', () => {

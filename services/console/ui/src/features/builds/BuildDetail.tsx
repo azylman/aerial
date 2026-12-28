@@ -1,4 +1,4 @@
-import { Badge, type BadgeTone, Button, Card, cn } from '@aerial/ui';
+import { Badge, type BadgeTone, Button, Card, cn, Collapsible } from '@aerial/ui';
 import { memo, useMemo } from 'react';
 import type { VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import { Icon } from '../../components/Icon';
@@ -324,20 +324,22 @@ export const ChunkCard = memo(function ChunkCard({
       </div>
       <div className="chunk-body mt-1 flex flex-col gap-2">
         {chunk.instructions ? (
-          <details
-            className="group chunk-section chunk-instructions-details flex flex-col gap-1 rounded-[6px] border border-[var(--card-border)] bg-surface-elevated px-2.5 py-1.5"
-            open={defaultOpen ? true : undefined}
+          <Collapsible.Root
+            defaultOpen={Boolean(defaultOpen)}
+            className="chunk-section chunk-instructions-details gap-1 rounded-[6px] border border-[var(--card-border)] bg-surface-elevated px-2.5 py-1.5"
           >
-            <summary className="chunk-section-label chunk-instructions-toggle flex cursor-pointer list-none items-center gap-1.5 font-[family-name:var(--font-mono)] text-[0.65rem] font-bold tracking-[0.5px] text-[var(--accent-indigo)] select-none after:ml-auto after:text-[0.6rem] after:text-[var(--text-dim)] after:content-['EXPAND'] group-open:after:content-['COLLAPSE'] [&::-webkit-details-marker]:hidden">
-              <span className="chunk-instructions-chevron inline-block transition-transform duration-200 group-open:rotate-90 motion-reduce:transition-none">
+            <Collapsible.Trigger className="chunk-section-label chunk-instructions-toggle flex w-full cursor-pointer items-center justify-start gap-1.5 rounded-none p-0 font-[family-name:var(--font-mono)] text-[0.65rem] font-bold tracking-[0.5px] text-[var(--accent-indigo)] select-none hover:bg-transparent focus-visible:ring-offset-0 after:ml-auto after:text-[0.6rem] after:text-[var(--text-dim)] after:content-['EXPAND'] data-[panel-open]:after:content-['COLLAPSE']">
+              <span className="chunk-instructions-chevron inline-block transition-transform duration-200 group-data-[panel-open]:rotate-90 motion-reduce:transition-none">
                 <Icon name="chevron-right" size={11} />
               </span>{' '}
               INSTRUCTIONS
-            </summary>
-            <div className="chunk-instructions-box markdown-body mt-1.5 rounded-[4px] border border-[var(--card-border)] bg-[var(--card-bg)] px-3 py-2.5 font-[family-name:var(--font-main)] text-[0.8rem] text-ink-muted">
-              <Markdown source={chunk.instructions} />
-            </div>
-          </details>
+            </Collapsible.Trigger>
+            <Collapsible.Panel className="h-auto overflow-visible text-inherit transition-none">
+              <div className="chunk-instructions-box markdown-body mt-1.5 rounded-[4px] border border-[var(--card-border)] bg-[var(--card-bg)] px-3 py-2.5 font-[family-name:var(--font-main)] text-[0.8rem] text-ink-muted">
+                <Markdown source={chunk.instructions} />
+              </div>
+            </Collapsible.Panel>
+          </Collapsible.Root>
         ) : null}
         {files.length > 0 ? <TagSection label="TARGET FILES" tags={files} className="chunk-tag file-tag" /> : null}
         {symbols.length > 0 ? <TagSection label="TARGET SYMBOLS" tags={symbols} className="chunk-tag symbol-tag" /> : null}

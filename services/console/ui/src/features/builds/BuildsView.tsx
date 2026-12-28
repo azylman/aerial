@@ -1,4 +1,4 @@
-import { Banner, Button, Card, cn } from '@aerial/ui';
+import { Banner, Button, Card, cn, EmptyState, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
 import { memo, type RefObject, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { BuildsAPIResponse, VanadisBuildDTO } from '../../api/types';
 import { Icon } from '../../components/Icon';
@@ -208,20 +208,31 @@ const BuildsPills = memo(function BuildsPills({ index, filter, onSelect }: Pills
     }
     return c;
   }, [data, index, selectedAgent]);
+  const groupValue = useMemo(() => [filter], [filter]);
   return (
-    <div className="category-pills-bar mb-[0.65rem] flex flex-wrap gap-[0.45rem]" role="toolbar" aria-label="Build Queue Filter Pills">
+    <ToggleGroup
+      variant="pill"
+      size="sm"
+      value={groupValue}
+      onValueChange={(next) => {
+        const value = next[0] as BuildFilter | undefined;
+        if (value !== undefined) onSelect(value);
+      }}
+      className="category-pills-bar mb-[0.65rem] flex flex-wrap gap-[0.45rem]"
+      aria-label="Build Queue Filter Pills"
+    >
       {BUILD_FILTERS.map((pill) => (
-        <button
+        <Toggle
           key={pill}
-          type="button"
+          value={pill}
+          variant="pill"
+          size="sm"
           className={cn(
-            'cat-pill inline-flex cursor-pointer items-center gap-[0.4rem] rounded-full border-[0.5px] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold backdrop-blur-md transition-[background-color,border-color,color,box-shadow] duration-200 motion-reduce:transition-none',
+            'cat-pill h-auto min-h-0 cursor-pointer gap-[0.4rem] rounded-full border-[0.5px] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold backdrop-blur-md transition-[background-color,border-color,color,box-shadow] duration-200 motion-reduce:transition-none',
             pill === filter
-              ? 'active border-[var(--pill-active-bg)] bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-[0_1px_3px_rgba(20,20,19,0.12)]'
+              ? 'active border-[var(--pill-active-bg)] bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-[0_1px_3px_rgba(20,20,19,0.12)] data-[pressed]:border-[var(--pill-active-bg)] data-[pressed]:bg-[var(--pill-active-bg)] data-[pressed]:text-[var(--pill-active-fg)]'
               : 'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink-muted hover:border-[var(--card-border-hover)] hover:text-ink',
           )}
-          aria-pressed={pill === filter}
-          onClick={() => onSelect(pill)}
         >
           {pill}{' '}
           <span
@@ -232,9 +243,9 @@ const BuildsPills = memo(function BuildsPills({ index, filter, onSelect }: Pills
           >
             {counts[pill]}
           </span>
-        </button>
+        </Toggle>
       ))}
-    </div>
+    </ToggleGroup>
   );
 });
 
@@ -242,11 +253,12 @@ function BuildsSkeleton() {
   return [0, 1, 2, 3].map((i) => (
     <div
       key={i}
+      aria-busy="true"
       className="fact-card-skeleton relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-[var(--card-border)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md"
     >
-      <div className="skeleton-box skeleton-build-title h-[18px] w-[40%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
-      <div className="skeleton-box skeleton-build-body my-3 h-[60px] w-full rounded-[4px] bg-[var(--ae-glass-inset)]" />
-      <div className="skeleton-box skeleton-build-meta h-[14px] w-[50%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
+      <Skeleton variant="line" className="skeleton-box skeleton-build-title h-[18px] w-[40%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
+      <Skeleton variant="block" className="skeleton-box skeleton-build-body my-3 h-[60px] w-full rounded-[4px] bg-[var(--ae-glass-inset)]" />
+      <Skeleton variant="line" className="skeleton-box skeleton-build-meta h-[14px] w-[50%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
     </div>
   ));
 }
@@ -269,16 +281,15 @@ function BuildsUnavailable({ error }: { readonly error: string }) {
 
 function NoBuilds() {
   return (
-    <Card
-      variant="glass"
-      size="sm"
-      className="task-idle-card builds-empty-card col-span-full flex-row items-center justify-between border-dashed border-[var(--card-border)] p-6 text-[0.85rem] tracking-[0.5px] text-ink-muted max-md:flex-col max-md:items-start max-md:gap-2"
-    >
-      <div className="idle-indicator flex items-center gap-2.5 text-ok">
-        <span className="pulse-dot healthy" /> <span>No builds match your filters</span>
-      </div>
-      <div>No active or queued builds</div>
-    </Card>
+    <EmptyState
+      variant="dashed"
+      layout="horizontal"
+      size="md"
+      icon={<span className="pulse-dot healthy" />}
+      title={<span className="font-normal text-ok">No builds match your filters</span>}
+      action={<div className="text-ink-muted">No active or queued builds</div>}
+      className="task-idle-card builds-empty-card col-span-full border-[var(--card-border)] p-6 text-[0.85rem] tracking-[0.5px] text-ink-muted max-md:flex-col max-md:items-start max-md:gap-2"
+    />
   );
 }
 

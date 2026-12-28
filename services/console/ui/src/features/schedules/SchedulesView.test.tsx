@@ -490,7 +490,12 @@ describe('SchedulesView filters', () => {
   ])('$name', ({ pill, search, wantIds, wantRuns, wantGrid, wantFeed, wantResults }) => {
     const { container } = render(<SchedulesView />);
     seed(schedules(), runs());
-    if (pill !== null) fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${pill}`) }));
+    if (pill !== null) {
+      const btn = screen.getByRole('button', { name: new RegExp(`^${pill}`) });
+      fireEvent.click(btn);
+      // Re-clicking the active pill keeps it selected.
+      fireEvent.click(btn);
+    }
     if (search)
       fireEvent.change(screen.getByRole('textbox', { name: 'Search schedules' }), { target: { value: search } });
     expect({

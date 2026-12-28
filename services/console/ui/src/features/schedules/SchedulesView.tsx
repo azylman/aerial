@@ -1,4 +1,4 @@
-import { Badge, Banner, Button, Card, cn } from '@aerial/ui';
+import { Badge, Banner, Button, Card, cn, EmptyState, Skeleton, Toggle, ToggleGroup } from '@aerial/ui';
 import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CronSchedule, OneShotSchedule, ScheduleRun, ScheduleSummaryMetrics } from '../../api/types';
 import { Glyph } from '../../components/Glyph';
@@ -164,20 +164,32 @@ const SchedulePills = memo(function SchedulePills({ filter, onSelect }: PillsPro
     };
   }, [rawCrons, rawOneShots, rawRuns, totalRuns, selectedAgent]);
 
+  const groupValue = useMemo(() => [filter], [filter]);
+
   return (
-    <div className="category-pills-bar mb-[0.65rem] flex flex-wrap gap-[0.45rem]" role="toolbar" aria-label="Schedule Category Filters">
+    <ToggleGroup
+      variant="pill"
+      size="sm"
+      value={groupValue}
+      onValueChange={(next) => {
+        const value = next[0] as ScheduleFilter | undefined;
+        if (value !== undefined) onSelect(value);
+      }}
+      className="category-pills-bar mb-[0.65rem] flex flex-wrap gap-[0.45rem]"
+      aria-label="Schedule Category Filters"
+    >
       {SCHEDULE_FILTERS.map((pill) => (
-        <button
+        <Toggle
           key={pill.id}
-          type="button"
+          value={pill.id}
+          variant="pill"
+          size="sm"
           className={cn(
-            'cat-pill inline-flex cursor-pointer items-center gap-[0.4rem] rounded-full border-[0.5px] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold backdrop-blur-md transition-[background-color,border-color,color,box-shadow] duration-200 motion-reduce:transition-none',
+            'cat-pill h-auto min-h-0 cursor-pointer gap-[0.4rem] rounded-full border-[0.5px] px-[0.85rem] py-[0.4rem] font-[family-name:var(--font-mono)] text-[0.75rem] font-bold backdrop-blur-md transition-[background-color,border-color,color,box-shadow] duration-200 motion-reduce:transition-none',
             pill.id === filter
-              ? 'active border-[var(--pill-active-bg)] bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-[0_1px_3px_rgba(20,20,19,0.12)]'
+              ? 'active border-[var(--pill-active-bg)] bg-[var(--pill-active-bg)] text-[var(--pill-active-fg)] shadow-[0_1px_3px_rgba(20,20,19,0.12)] data-[pressed]:border-[var(--pill-active-bg)] data-[pressed]:bg-[var(--pill-active-bg)] data-[pressed]:text-[var(--pill-active-fg)]'
               : 'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink-muted hover:border-[var(--card-border-hover)] hover:text-ink',
           )}
-          aria-pressed={pill.id === filter}
-          onClick={() => onSelect(pill.id)}
         >
           {pill.label}{' '}
           <span
@@ -188,9 +200,9 @@ const SchedulePills = memo(function SchedulePills({ filter, onSelect }: PillsPro
           >
             {counts[pill.id]}
           </span>
-        </button>
+        </Toggle>
       ))}
-    </div>
+    </ToggleGroup>
   );
 });
 
@@ -221,11 +233,12 @@ function SchedulesSkeleton() {
   return [0, 1, 2, 3].map((i) => (
     <div
       key={i}
+      aria-busy="true"
       className="fact-card-skeleton relative flex h-[180px] flex-col justify-between overflow-hidden rounded-xl border border-dashed border-[var(--card-border)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md"
     >
-      <div className="skeleton-box skeleton-title h-[18px] w-[40%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
-      <div className="skeleton-box skeleton-body my-3 h-[60px] w-full rounded-[4px] bg-[var(--ae-glass-inset)]" />
-      <div className="skeleton-box skeleton-meta h-[14px] w-[50%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
+      <Skeleton variant="line" className="skeleton-box skeleton-title h-[18px] w-[40%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
+      <Skeleton variant="block" className="skeleton-box skeleton-body my-3 h-[60px] w-full rounded-[4px] bg-[var(--ae-glass-inset)]" />
+      <Skeleton variant="line" className="skeleton-box skeleton-meta h-[14px] w-[50%] rounded-[4px] bg-[var(--ae-glass-inset)]" />
     </div>
   ));
 }
@@ -252,30 +265,6 @@ function SchedulesError({ message, onRetry }: { readonly message: string; readon
   );
 }
 
-function EmptyState({
-  icon,
-  title,
-  hint,
-}: {
-  readonly icon: 'timer' | 'clipboard';
-  readonly title: string;
-  readonly hint: string;
-}) {
-  return (
-    <Card
-      variant="glass"
-      size="md"
-      className="empty-state-box col-span-full items-center border-dashed border-[var(--card-border)] px-6 py-12 text-center text-ink-muted"
-    >
-      <div className="empty-state-glyph mb-[0.6rem] text-[1.6rem]">
-        <Glyph name={icon} />
-      </div>
-      <div className="empty-state-title font-bold text-ink">{title}</div>
-      <div className="empty-state-hint mt-1.5 text-[0.75rem] text-[var(--text-dim)]">{hint}</div>
-    </Card>
-  );
-}
-
 interface GridProps {
   readonly phase: ListPhase;
   readonly crons: readonly CronSchedule[];
@@ -299,9 +288,16 @@ const ScheduleGrid = memo(function ScheduleGrid({ phase, crons, oneShots, onRetr
   else if (crons.length + oneShots.length === 0) {
     body = (
       <EmptyState
-        icon="timer"
-        title="No scheduled routines match your filters"
-        hint="Try adjusting your keyword filter or switching category pills."
+        variant="dashed"
+        size="md"
+        icon={<span className="empty-state-glyph mb-[0.6rem] inline-flex text-[1.6rem]"><Glyph name="timer" /></span>}
+        title={<span className="empty-state-title font-bold text-ink">No scheduled routines match your filters</span>}
+        description={
+          <span className="empty-state-hint mt-1.5 block text-[0.75rem] text-[var(--text-dim)]">
+            Try adjusting your keyword filter or switching category pills.
+          </span>
+        }
+        className="empty-state-box col-span-full border-[var(--card-border)] px-6 py-12 text-ink-muted"
       />
     );
   } else {
@@ -334,9 +330,16 @@ const RunsList = memo(function RunsList({ runs }: { readonly runs: readonly Sche
     <div className="runs-feed-container flex flex-col gap-[0.85rem]" id="runs-feed-container" aria-live="polite">
       {!loaded ? null : runs.length === 0 ? (
         <EmptyState
-          icon="clipboard"
-          title="No recent execution runs"
-          hint="Schedule execution history and outcome logs will appear here."
+          variant="dashed"
+          size="md"
+          icon={<span className="empty-state-glyph mb-[0.6rem] inline-flex text-[1.6rem]"><Glyph name="clipboard" /></span>}
+          title={<span className="empty-state-title font-bold text-ink">No recent execution runs</span>}
+          description={
+            <span className="empty-state-hint mt-1.5 block text-[0.75rem] text-[var(--text-dim)]">
+              Schedule execution history and outcome logs will appear here.
+            </span>
+          }
+          className="empty-state-box col-span-full border-[var(--card-border)] px-6 py-12 text-ink-muted"
         />
       ) : (
         runs.slice(0, shown).map((run) => <RunCard key={run.id} run={run} />)
