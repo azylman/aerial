@@ -477,58 +477,6 @@ func TestLimaDriver_RefreshRuntime_StoppedStartFailureAbortsWithoutDelete(t *tes
 	require.Len(t, runner.calls, 3)
 }
 
-func TestLimaDriver_RefreshRuntime_PostRefreshMountpointFailure(t *testing.T) {
-	t.Parallel()
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	t.Cleanup(srv.Close)
-
-	tmpDir := t.TempDir()
-	limaHome := filepath.Join(tmpDir, "lima")
-	instanceDir := filepath.Join(limaHome, "aerial")
-	require.NoError(t, os.MkdirAll(instanceDir, 0o700))
-	require.NoError(t, os.WriteFile(
-		filepath.Join(instanceDir, "lima.yaml"),
-		[]byte("vmType: vz\nadditionalDisks:\n  - name: aerial-data\n    format: true\n"),
-		0o600,
-	))
-	imgFile := filepath.Join(tmpDir, "aerial-v2.qcow2")
-	require.NoError(t, os.WriteFile(imgFile, []byte("qcow2"), 0o600))
-
-	runner := &stubRunner{
-		results: []stubRunnerResult{
-			{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Running\"}\n")},
-			{stdout: []byte("{\"name\":\"aerial-data\"}\n")},
-			{stdout: []byte("mounted\n")},
-			{},
-			{},
-			{},
-			{},
-			{stderr: []byte("not a mountpoint"), err: errors.New("exit 1")},
-		},
-	}
-
-	d, err := NewLimaDriver(LimaDriverConfig{
-		LimaCtlPath:        "/bin/limactl",
-		LimaHome:           limaHome,
-		HealthURL:          srv.URL + "/healthz",
-		HealthPollInterval: 5 * time.Millisecond,
-		HealthTimeout:      time.Second,
-		Runner:             runner,
-		HTTPClient:         srv.Client(),
-	})
-	require.NoError(t, err)
-
-	cfg := DefaultVMConfig()
-	cfg.Arch = "arm64"
-	cfg.ImagePath = imgFile
-	err = d.RefreshRuntime(t.Context(), cfg)
-	require.ErrorContains(t, err, "post-refresh verification failed")
-	assert.True(t, d.hasRefreshInProgressMarker())
-}
-
 func TestLimaDriver_RefreshRuntime_RetryAfterFailedReplacementSkipsProbeAndRecovers(t *testing.T) {
 	t.Parallel()
 
@@ -601,6 +549,220 @@ func TestLimaDriver_RefreshRuntime_RetryAfterFailedReplacementSkipsProbeAndRecov
 	assert.Equal(t, []string{"delete", "--force", "aerial"}, retryCalls[2].args)
 	assert.Equal(t, []string{"start", "--name=aerial", "--tty=false", filepath.Join(limaHome, "aerial.yaml")}, retryCalls[3].args)
 	assert.Equal(t, []string{"shell", "aerial", "--", "sudo", "mountpoint", "-q", "/var/lib/rancher/k3s/server"}, retryCalls[4].args)
+}
+
+func TestLimaDriver_RefreshRuntime_RetryAfterHealthTimeoutQuiescesRunningVM(t *testing.T) {
+	t.Parallel()
+
+	healthy := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if healthy {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(srv.Close)
+
+	tmpDir := t.TempDir()
+	limaHome := filepath.Join(tmpDir, "lima")
+	instanceDir := filepath.Join(limaHome, "aerial")
+	require.NoError(t, os.MkdirAll(instanceDir, 0o700))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(instanceDir, "lima.yaml"),
+		[]byte("vmType: vz\nadditionalDisks:\n  - name: aerial-data\n    format: true\n"),
+		0o600,
+	))
+	imgFile := filepath.Join(tmpDir, "aerial-v2.qcow2")
+	require.NoError(t, os.WriteFile(imgFile, []byte("qcow2"), 0o600))
+
+	runner := &stubRunner{
+		results: []stubRunnerResult{
+			// First refresh deletes old VM and starts replacement, then health check times out.
+			{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Running\"}\n")},
+			{stdout: []byte("{\"name\":\"aerial-data\"}\n")},
+			{stdout: []byte("mounted\n")},
+			{},
+			{},
+			{},
+			{},
+			// Second refresh sees leftover marker and a healthy, mounted running VM:
+			// must verify mount, quiesce, and stop before delete.
+			{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Running\"}\n")},
+			{stdout: []byte("{\"name\":\"aerial-data\"}\n")},
+			{stdout: []byte("mounted\n")},
+			{},
+			{},
+			{},
+			{},
+			{},
+		},
+	}
+
+	d, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath:        "/bin/limactl",
+		LimaHome:           limaHome,
+		HealthURL:          srv.URL + "/healthz",
+		HealthPollInterval: 5 * time.Millisecond,
+		HealthTimeout:      30 * time.Millisecond,
+		Runner:             runner,
+		HTTPClient:         srv.Client(),
+	})
+	require.NoError(t, err)
+
+	cfg := DefaultVMConfig()
+	cfg.Arch = "arm64"
+	cfg.ImagePath = imgFile
+	err = d.RefreshRuntime(t.Context(), cfg)
+	require.Error(t, err)
+	require.True(t, d.hasRefreshInProgressMarker())
+
+	firstRunCalls := len(runner.calls)
+	healthy = true
+	require.NoError(t, d.RefreshRuntime(t.Context(), cfg))
+	assert.False(t, d.hasRefreshInProgressMarker())
+
+	retryCalls := runner.calls[firstRunCalls:]
+	require.Len(t, retryCalls, 8)
+	assert.Equal(t, []string{"list", "--json"}, retryCalls[0].args)
+	assert.Equal(t, []string{"disk", "list", "--json"}, retryCalls[1].args)
+	assert.Equal(t, "shell", retryCalls[2].args[0])
+	assert.Contains(t, retryCalls[2].args[6], "mountpoint -q /var/lib/rancher/k3s/server")
+	assert.Equal(t, "shell", retryCalls[3].args[0])
+	assert.Contains(t, retryCalls[3].args[6], "k3s-killall.sh")
+	assert.Equal(t, []string{"stop", "aerial"}, retryCalls[4].args)
+	assert.Equal(t, []string{"delete", "--force", "aerial"}, retryCalls[5].args)
+	assert.Equal(t, []string{"start", "--name=aerial", "--tty=false", filepath.Join(limaHome, "aerial.yaml")}, retryCalls[6].args)
+	assert.Equal(t, []string{"shell", "aerial", "--", "sudo", "mountpoint", "-q", "/var/lib/rancher/k3s/server"}, retryCalls[7].args)
+}
+
+func TestLimaDriver_RefreshRuntime_RetryWithMarkerAbortsOnQuiesceFailure(t *testing.T) {
+	t.Parallel()
+
+	tmpDir := t.TempDir()
+	limaHome := filepath.Join(tmpDir, "lima")
+	require.NoError(t, os.MkdirAll(limaHome, 0o700))
+	imgFile := filepath.Join(tmpDir, "aerial-v2.qcow2")
+	require.NoError(t, os.WriteFile(imgFile, []byte("qcow2"), 0o600))
+
+	runner := &stubRunner{
+		results: []stubRunnerResult{
+			{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Running\"}\n")},
+			{stdout: []byte("{\"name\":\"aerial-data\"}\n")},
+			{stdout: []byte("mounted\n")},
+			{stderr: []byte("quiesce failed"), err: errors.New("exit 1")},
+		},
+	}
+
+	d, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath: "/bin/limactl",
+		LimaHome:    limaHome,
+		Runner:      runner,
+	})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(d.refreshInProgressMarkerPath(), []byte("v1\n"), 0o600))
+
+	cfg := DefaultVMConfig()
+	cfg.Arch = "arm64"
+	cfg.ImagePath = imgFile
+	err = d.RefreshRuntime(t.Context(), cfg)
+	require.ErrorContains(t, err, "quiesce guest workloads")
+	require.Len(t, runner.calls, 4)
+	assert.True(t, d.hasRefreshInProgressMarker())
+}
+
+func TestLimaDriver_RefreshRuntime_RetryWithMarkerSkipsQuiesceWhenRunningVMUnprobeable(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	tmpDir := t.TempDir()
+	limaHome := filepath.Join(tmpDir, "lima")
+	require.NoError(t, os.MkdirAll(limaHome, 0o700))
+	imgFile := filepath.Join(tmpDir, "aerial-fixed.qcow2")
+	require.NoError(t, os.WriteFile(imgFile, []byte("qcow2"), 0o600))
+
+	runner := &stubRunner{
+		results: []stubRunnerResult{
+			{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Running\"}\n")},
+			{stdout: []byte("{\"name\":\"aerial-data\"}\n")},
+			{stderr: []byte("ssh failed"), err: errors.New("exit 255")},
+			{},
+			{},
+			{},
+		},
+	}
+
+	d, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath:        "/bin/limactl",
+		LimaHome:           limaHome,
+		HealthURL:          srv.URL + "/healthz",
+		HealthPollInterval: 5 * time.Millisecond,
+		HealthTimeout:      time.Second,
+		Runner:             runner,
+		HTTPClient:         srv.Client(),
+	})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(d.refreshInProgressMarkerPath(), []byte("v1\n"), 0o600))
+
+	cfg := DefaultVMConfig()
+	cfg.Arch = "arm64"
+	cfg.ImagePath = imgFile
+	require.NoError(t, d.RefreshRuntime(t.Context(), cfg))
+	assert.False(t, d.hasRefreshInProgressMarker())
+
+	require.Len(t, runner.calls, 6)
+	assert.Equal(t, []string{"delete", "--force", "aerial"}, runner.calls[3].args)
+}
+
+func TestLimaDriver_StartClearsRefreshMarkerOnlyWhenMounted(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	tmpDir := t.TempDir()
+	limaHome := filepath.Join(tmpDir, "lima")
+	require.NoError(t, os.MkdirAll(limaHome, 0o700))
+
+	runner := &stubRunner{
+		results: []stubRunnerResult{
+			// First Start: health passes, mount check fails -> keep marker.
+			{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Running\"}\n")},
+			{stderr: []byte("not a mountpoint"), err: errors.New("exit 1")},
+			// Second Start: health passes, mount check succeeds -> clear marker.
+			{stdout: []byte("{\"name\":\"aerial\",\"status\":\"Running\"}\n")},
+			{},
+		},
+	}
+
+	d, err := NewLimaDriver(LimaDriverConfig{
+		LimaCtlPath:        "/bin/limactl",
+		LimaHome:           limaHome,
+		HealthURL:          srv.URL + "/healthz",
+		HealthPollInterval: 5 * time.Millisecond,
+		HealthTimeout:      time.Second,
+		Runner:             runner,
+		HTTPClient:         srv.Client(),
+		PortChecker:        func(int) error { return nil },
+	})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(d.refreshInProgressMarkerPath(), []byte("v1\n"), 0o600))
+
+	cfg := DefaultVMConfig()
+	require.NoError(t, d.Start(t.Context(), cfg))
+	assert.True(t, d.hasRefreshInProgressMarker())
+
+	require.NoError(t, d.Start(t.Context(), cfg))
+	assert.False(t, d.hasRefreshInProgressMarker())
+	require.Len(t, runner.calls, 4)
+	assert.Equal(t, []string{"shell", "aerial", "--", "sudo", "mountpoint", "-q", "/var/lib/rancher/k3s/server"}, runner.calls[1].args)
+	assert.Equal(t, []string{"shell", "aerial", "--", "sudo", "mountpoint", "-q", "/var/lib/rancher/k3s/server"}, runner.calls[3].args)
 }
 
 func TestLimaDriver_RefreshRuntime_DeleteFailureRemovesPendingRefreshYAML(t *testing.T) {

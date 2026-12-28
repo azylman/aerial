@@ -747,7 +747,17 @@ func (d *LimaDriver) Start(ctx context.Context, cfg VMConfig) error {
 	}
 
 	d.emitProgress("waiting_cluster", "Starting Aerial services...", "Waiting for Aerial to become ready...")
-	return waitForHealth(ctx, d.httpClient, d.healthURL, d.healthPollInterval, d.healthTimeout, d.emitProgress, d.emitLog)
+	if err := waitForHealth(ctx, d.httpClient, d.healthURL, d.healthPollInterval, d.healthTimeout, d.emitProgress, d.emitLog); err != nil {
+		return err
+	}
+	if d.hasRefreshInProgressMarker() {
+		if err := d.verifyDataDiskMountpoint(ctx); err == nil {
+			_ = os.Remove(d.refreshInProgressMarkerPath())
+		} else {
+			d.emitLog(fmt.Sprintf("Keeping refresh-in-progress marker: persistent data disk mount check failed: %v", err))
+		}
+	}
+	return nil
 }
 
 func (d *LimaDriver) checkHealthOnce(ctx context.Context) bool {
@@ -1144,6 +1154,11 @@ func (d *LimaDriver) verifyPersistentDataDiskActive(ctx context.Context, waitFor
 	return nil
 }
 
+func (d *LimaDriver) verifyDataDiskMountpoint(ctx context.Context) error {
+	_, _, err := d.runLima(ctx, "shell", d.instanceName, "--", "sudo", "mountpoint", "-q", "/var/lib/rancher/k3s/server")
+	return err
+}
+
 // RefreshRuntime performs a non-destructive OS/VM root-disk upgrade while preserving Aerial and
 // k3s state on the standalone Lima data disk. User customizations in lima.yaml (such as
 // networks, mounts, extra portForwards, extra additionalDisks, env, and provision entries) are
@@ -1204,9 +1219,11 @@ func (d *LimaDriver) RefreshRuntime(ctx context.Context, cfg VMConfig) error {
 		d.emitProgress("booting", "Refreshing Aerial runtime...", detail)
 	}
 
-	// Skip attachment, mount verification, and quiesce when retrying after a failed replacement
-	// so a broken replacement VM can be replaced with a fixed image instead of wedging recovery.
+	// Recovery retries after a failed replacement may encounter a broken VM that cannot be
+	// verified or quiesced. If the VM is running and passes the mount check, still quiesce and
+	// stop it cleanly (aborting on quiesce/stop failure) so live workloads are never force-deleted.
 	refreshInProgress := d.hasRefreshInProgressMarker()
+	shouldQuiesce := false
 	if !refreshInProgress {
 		if !hasAdditionalDisk(existingYAML, DefaultDataDiskName) {
 			return oops.In(errDomain).
@@ -1225,6 +1242,18 @@ func (d *LimaDriver) RefreshRuntime(ctx context.Context, cfg VMConfig) error {
 		if err := d.verifyPersistentDataDiskActive(ctx, waitForMount); err != nil {
 			return err
 		}
+		shouldQuiesce = true
+	} else if status.State == VMStateRunning {
+		if err := d.verifyPersistentDataDiskActive(ctx, false); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			d.emitLog(fmt.Sprintf("Skipping pre-refresh quiesce during recovery retry: %v", err))
+		} else {
+			shouldQuiesce = true
+		}
+	}
+	if shouldQuiesce {
 		if err := d.quiesceGuest(ctx); err != nil {
 			return err
 		}
@@ -1275,7 +1304,7 @@ func (d *LimaDriver) RefreshRuntime(ctx context.Context, cfg VMConfig) error {
 		return err
 	}
 
-	if _, _, err := d.runLima(ctx, "shell", d.instanceName, "--", "sudo", "mountpoint", "-q", "/var/lib/rancher/k3s/server"); err != nil {
+	if err := d.verifyDataDiskMountpoint(ctx); err != nil {
 		return oops.In(errDomain).Wrapf(err, "post-refresh verification failed: /var/lib/rancher/k3s/server is not bind-mounted from persistent data disk")
 	}
 	_ = os.Remove(refreshMarkerPath)
