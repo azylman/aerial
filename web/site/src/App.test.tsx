@@ -445,6 +445,7 @@ describe('App component', () => {
       const introLink = within(subNav).getByTestId('nav-link-intro');
       expect(introLink.getAttribute('href')).toBe('#/');
       expect(introLink.classList.contains('active')).toBe(true);
+      expect(introLink.getAttribute('aria-current')).toBe('location');
 
       const useCasesLink = within(subNav).getByTestId('nav-link-use-cases');
       expect(useCasesLink.getAttribute('href')).toBe('#use-cases');
@@ -719,6 +720,11 @@ describe('App component', () => {
       expect(introLink.classList.contains('active')).toBe(true);
       expect(scrollToSpy).toHaveBeenCalledWith(0, 0);
 
+      // Clicking footer Overview link also scrolls to top
+      scrollToSpy.mockClear();
+      fireEvent.click(within(screen.getByRole('contentinfo')).getByRole('link', { name: 'Overview' }));
+      expect(scrollToSpy).toHaveBeenCalledWith(0, 0);
+
       // Clicking brand link also scrolls to top
       scrollToSpy.mockClear();
       fireEvent.click(screen.getByRole('link', { name: 'Aerial Home' }));
@@ -818,10 +824,13 @@ describe('App component', () => {
     expect(changelogLink.classList.contains('active')).toBe(true);
     expect(changelogLink.getAttribute('aria-current')).toBe('page');
 
-    const changelogSubNav = screen.getByRole('navigation', { name: 'Changelog sections' });
-    const dailyTab = within(changelogSubNav).getByTestId('subbar-changelog-day');
+    const changelogSubGroup = screen.getByRole('group', { name: 'Changelog filters' });
+    const dailyTab = within(changelogSubGroup).getByTestId('subbar-changelog-day');
     fireEvent.click(dailyTab);
-    expect(dailyTab.classList.contains('active')).toBe(true);
+    expect(dailyTab.hasAttribute('data-pressed')).toBe(true);
+    expect(dailyTab.getAttribute('aria-pressed')).toBe('true');
+    // Re-clicking active toggle keeps it selected
+    fireEvent.click(dailyTab);
     expect(dailyTab.getAttribute('aria-pressed')).toBe('true');
 
     // Deep link to a changelog entry ID
@@ -871,6 +880,32 @@ describe('App component', () => {
     // Closing via the close button closes the modal
     fireEvent.click(screen.getByTestId('handbook-search-close'));
     expect(screen.queryByRole('dialog', { name: 'Search docs' })).toBeNull();
+  });
+
+  it('scrolls active subbar tab into view when clipped on either edge', () => {
+    const origClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+    const origOffsetLeft = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetLeft');
+    const origOffsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 200 });
+    Object.defineProperty(HTMLElement.prototype, 'offsetLeft', { configurable: true, get: () => 300 });
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 100 });
+    try {
+      render(<App />);
+      const subbarContainer = screen.getByRole('navigation', { name: 'Overview sections' }).parentElement!;
+      expect(subbarContainer.scrollLeft).toBe(200);
+
+      // Move viewport past tabLeft so tabLeft < viewLeft triggers left scroll
+      subbarContainer.scrollLeft = 400;
+      act(() => {
+        window.location.hash = '#faq';
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      });
+      expect(subbarContainer.scrollLeft).toBe(300);
+    } finally {
+      if (origClientWidth) Object.defineProperty(HTMLElement.prototype, 'clientWidth', origClientWidth);
+      if (origOffsetLeft) Object.defineProperty(HTMLElement.prototype, 'offsetLeft', origOffsetLeft);
+      if (origOffsetWidth) Object.defineProperty(HTMLElement.prototype, 'offsetWidth', origOffsetWidth);
+    }
   });
 
   it('shows Mac shortcut badge when running on macOS platform', () => {
