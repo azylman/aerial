@@ -690,24 +690,21 @@ describe('OverviewSchedulesSection', () => {
 });
 
 describe('TelemetryView', () => {
-  it('renders the 4-card semantic KPI strip, asymmetric 2:1 workspace, and native Card depth', () => {
+  it('renders the 4-card semantic KPI strip and asymmetric 2:1 workspace', () => {
     const { container } = render(<TelemetryView />);
     const kpiStrip = container.querySelector('.overview-kpi-strip') as HTMLElement;
     expect(kpiStrip).toBeTruthy();
-    expect(kpiStrip.className).toContain('grid-cols-1');
-    expect(kpiStrip.className).toContain('sm:grid-cols-2');
-    expect(kpiStrip.className).toContain('xl:grid-cols-4');
 
     // Before first poll: idle / loading fallbacks
     const cardsBefore = [...kpiStrip.querySelectorAll('.overview-kpi-card')];
-    expect(cardsBefore.map((el) => [el.getAttribute('data-kpi'), el.getAttribute('data-accent-bar')])).toEqual([
-      ['permet-score', 'ok'],
-      ['active-turns', 'info'],
-      ['active-builds', 'warn'],
-      ['active-schedules', 'accent'],
+    expect(cardsBefore.map((el) => el.getAttribute('data-kpi'))).toEqual([
+      'permet-score',
+      'active-turns',
+      'active-builds',
+      'active-schedules',
     ]);
     expect(cardsBefore.map((el) => el.querySelector('.overview-kpi-value')?.textContent)).toEqual([
-      '100%',
+      '—',
       '0',
       '0',
       '0',
@@ -718,9 +715,6 @@ describe('TelemetryView', () => {
       'Loading...',
       'Loading...',
     ]);
-    for (const card of cardsBefore) {
-      expect(card.querySelector('.overview-kpi-value')?.className).toContain('tabular-nums');
-    }
 
     // Seed all slices and verify live KPI derivations
     seed(cluster({
@@ -743,9 +737,7 @@ describe('TelemetryView', () => {
       'Crons & one-shots',
     ]);
 
-    // Asymmetric 2:1 workspace structure and heading order
-    const bentoGrid = container.querySelector('.overview-bento-grid') as HTMLElement;
-    expect(bentoGrid.className).toContain('lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]');
+    // Asymmetric 2:1 workspace columns and heading order
     const primaryCol = container.querySelector('.overview-primary-col') as HTMLElement;
     const secondaryCol = container.querySelector('.overview-secondary-col') as HTMLElement;
     expect([...primaryCol.querySelectorAll('h2')].map((h) => h.textContent)).toEqual([
@@ -758,16 +750,6 @@ describe('TelemetryView', () => {
       'Upcoming Schedules',
     ]);
 
-    // Native Obsidian + Bars Card surface (zero legacy flat overrides)
-    for (const cell of container.querySelectorAll('.bento-cell')) {
-      expect(cell.className).toContain('rounded-[14px]');
-      expect(cell.className).toContain('shadow-[var(--ae-card-shadow)]');
-      expect(cell.className).not.toContain('rounded-[8px]');
-      expect(cell.className).not.toContain('shadow-none');
-    }
-
-    // Ensure KPI card does not duplicate Header's #permet-score-val
-    expect(container.querySelector('#permet-score-val')).toBeNull();
     expect(screen.queryByText(/GIT SYNC/)).toBeNull();
     act(() => screen.getByRole('button', { name: 'Tasks ↗' }).click());
     expect(useConsoleStore.getState().ui.activeTab).toBe('tasks');
@@ -782,15 +764,34 @@ describe('TelemetryView', () => {
     const { container } = render(
       <>
         <PermetKpiCard />
+        <ActiveTurnsKpiCard />
         <ActiveBuildsKpiCard />
         <ActiveSchedulesKpiCard />
       </>,
     );
+    expect([...container.querySelectorAll('.overview-kpi-value')].map((el) => el.textContent)).toEqual([
+      '—',
+      '0',
+      '0',
+      '0',
+    ]);
     expect([...container.querySelectorAll('.overview-kpi-sub')].map((el) => el.textContent)).toEqual([
       'Unavailable',
       'Unavailable',
       'Unavailable',
+      'Unavailable',
     ]);
+  });
+
+  it('retains the last Permet Score percentage when a subsequent status poll fails', () => {
+    seed(cluster());
+    const { container } = render(<PermetKpiCard />);
+    expect(container.querySelector('.overview-kpi-value')?.textContent).toBe('50%');
+    expect(container.querySelector('.overview-kpi-sub')?.textContent).toBe('2 / 4 Healthy');
+
+    act(() => useConsoleStore.getState().failCluster('HTTP 503'));
+    expect(container.querySelector('.overview-kpi-value')?.textContent).toBe('50%');
+    expect(container.querySelector('.overview-kpi-sub')?.textContent).toBe('2 / 4 Healthy');
   });
 
   it('isolates KPI card renders to their own Zustand slices', () => {

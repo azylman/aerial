@@ -1,4 +1,4 @@
-import { Accordion, Badge, type BadgeTone, Button, Card, type CardProps, cn, EmptyState } from '@aerial/ui';
+import { Accordion, Badge, type BadgeTone, Button, Card, cn, EmptyState } from '@aerial/ui';
 import { memo, useEffect, useMemo, useState } from 'react';
 import type { CronSchedule, OneShotSchedule, VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
 import { Icon, type IconName } from '../../components/Icon';
@@ -73,17 +73,15 @@ interface KpiCardProps {
   readonly label: string;
   readonly value: string | number;
   readonly sublabel: string;
-  readonly accentBar: NonNullable<CardProps['accentBar']>;
   readonly icon: IconName;
   readonly iconClassName: string;
 }
 
-function KpiCard({ kpiId, label, value, sublabel, accentBar, icon, iconClassName }: KpiCardProps) {
+function KpiCard({ kpiId, label, value, sublabel, icon, iconClassName }: KpiCardProps) {
   return (
     <Card
       variant="surface"
       size="sm"
-      accentBar={accentBar}
       data-kpi={kpiId}
       className="overview-kpi-card gap-2.5 p-4 transition-[border-color] duration-200 ease-out hover:border-[var(--card-border-hover)] motion-reduce:transition-none"
     >
@@ -119,9 +117,8 @@ export const PermetKpiCard = memo(function PermetKpiCard() {
     <KpiCard
       kpiId="permet-score"
       label="Permet Score"
-      value={`${percent}%`}
+      value={loaded ? `${percent}%` : '—'}
       sublabel={loaded ? label : failed ? 'Unavailable' : 'Awaiting status'}
-      accentBar="ok"
       icon="pulse"
       iconClassName="text-ok"
     />
@@ -131,13 +128,13 @@ export const PermetKpiCard = memo(function PermetKpiCard() {
 export const ActiveTurnsKpiCard = memo(function ActiveTurnsKpiCard() {
   const count = useConsoleStore((s) => tasksBadgeCount(s.status.cluster.data, s.selectedAgent));
   const loaded = useConsoleStore((s) => s.status.cluster.data !== null);
+  const failed = useConsoleStore((s) => s.status.cluster.data === null && s.status.cluster.error !== null);
   return (
     <KpiCard
       kpiId="active-turns"
       label="Active Turns"
       value={count}
-      sublabel={loaded ? (count === 0 ? 'Workers idle' : 'In flight / queued') : 'Loading...'}
-      accentBar="info"
+      sublabel={loaded ? (count === 0 ? 'Workers idle' : 'In flight / queued') : failed ? 'Unavailable' : 'Loading...'}
       icon="bolt"
       iconClassName="text-info"
     />
@@ -154,7 +151,6 @@ export const ActiveBuildsKpiCard = memo(function ActiveBuildsKpiCard() {
       label="Active Builds"
       value={count}
       sublabel={loaded ? (count === 0 ? 'No active pipelines' : 'Running & queued') : failed ? 'Unavailable' : 'Loading...'}
-      accentBar="warn"
       icon="wrench"
       iconClassName="text-warn"
     />
@@ -171,7 +167,6 @@ export const ActiveSchedulesKpiCard = memo(function ActiveSchedulesKpiCard() {
       label="Active Schedules"
       value={count}
       sublabel={loaded ? (count === 0 ? 'No active routines' : 'Crons & one-shots') : failed ? 'Unavailable' : 'Loading...'}
-      accentBar="accent"
       icon="alarm"
       iconClassName="text-accent"
     />
