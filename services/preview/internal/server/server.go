@@ -5,14 +5,11 @@ package server
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html/template"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -39,7 +36,6 @@ const (
 	defaultKeepaliveInterval = 25 * time.Second
 	maxPickBodyBytes         = 64 << 10
 	subscriberBufSize        = 4
-	nonceBytes               = 16
 
 	sandboxCSP   = "sandbox allow-scripts allow-forms; default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; connect-src 'none'; frame-ancestors 'self'"
 	storybookCSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'"
@@ -499,88 +495,27 @@ func serveComposedRefProbe(w http.ResponseWriter, r *http.Request, root *os.Root
 	return true
 }
 
-type indexItem struct {
-	Slug      string
-	Title     string
-	URL       string
-	Age       string
-	Remaining string
-}
-
-type indexView struct {
-	Theme        string
-	Nonce        string
-	HasStorybook bool
-	Items        []indexItem
-}
-
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
-	if indexPath, ok := s.uiIndexPath(); ok {
-		s.serveUIIndex(w, r, indexPath)
+	indexPath, ok := s.uiIndexPath()
+	if !ok {
+		writeJSONError(w, http.StatusServiceUnavailable, "preview ui unavailable")
 		return
 	}
-	previews, err := s.store.List()
-	if err != nil {
-		s.logger.ErrorContext(r.Context(), "list previews failed", "error", err)
-		writeJSONError(w, http.StatusInternalServerError, "failed to list previews")
-		return
-	}
-	now := s.now()
-	items := make([]indexItem, 0, len(previews))
-	for _, p := range previews {
-		items = append(items, indexItem{
-			Slug:      p.Slug,
-			Title:     p.Title,
-			URL:       "/preview/" + p.Slug + "/",
-			Age:       formatAge(now.Sub(p.CreatedAt)),
-			Remaining: formatRemaining(p.ExpiresAt.Sub(now)),
-		})
-	}
-	nonce := makeNonce()
-	setHostSecurityHeaders(w, "default-src 'none'; style-src 'nonce-"+nonce+"'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
-	renderHTML(w, indexTemplate, indexView{
-		Theme:        readThemeCookie(r),
-		Nonce:        nonce,
-		HasStorybook: s.hasStorybook(),
-		Items:        items,
-	}, s.logger, r)
-}
-
-type shellView struct {
-	Theme     string
-	Nonce     string
-	Slug      string
-	Title     string
-	AppURL    string
-	PickURL   string
-	EventsURL string
-	Remaining string
+	s.serveUIIndex(w, r, indexPath)
 }
 
 func (s *Server) handleShell(w http.ResponseWriter, r *http.Request) {
 	slug := r.PathValue("slug")
-	meta, err := s.store.GetMeta(slug)
-	if err != nil {
+	if _, err := s.store.GetMeta(slug); err != nil {
 		s.writeStoreError(w, r, err)
 		return
 	}
-	if indexPath, ok := s.uiIndexPath(); ok {
-		s.serveUIIndex(w, r, indexPath)
+	indexPath, ok := s.uiIndexPath()
+	if !ok {
+		writeJSONError(w, http.StatusServiceUnavailable, "preview ui unavailable")
 		return
 	}
-	nonce := makeNonce()
-	csp := fmt.Sprintf("default-src 'none'; script-src 'nonce-%s'; style-src 'nonce-%s'; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'", nonce, nonce)
-	setHostSecurityHeaders(w, csp)
-	renderHTML(w, shellTemplate, shellView{
-		Theme:     readThemeCookie(r),
-		Nonce:     nonce,
-		Slug:      meta.Slug,
-		Title:     meta.Title,
-		AppURL:    "/preview/" + meta.Slug + "/app/",
-		PickURL:   "/preview/" + meta.Slug + "/pick",
-		EventsURL: "/preview/" + meta.Slug + "/events",
-		Remaining: formatRemaining(meta.ExpiresAt.Sub(s.now())),
-	}, s.logger, r)
+	s.serveUIIndex(w, r, indexPath)
 }
 
 func (s *Server) handleApp(w http.ResponseWriter, r *http.Request) {
@@ -874,225 +809,3 @@ func readThemeCookie(r *http.Request) string {
 	}
 	return ""
 }
-
-func makeNonce() string {
-	buf := make([]byte, nonceBytes)
-	_, _ = rand.Read(buf)
-	return base64.RawStdEncoding.EncodeToString(buf)
-}
-
-func renderHTML(w http.ResponseWriter, tmpl *template.Template, data any, logger *slog.Logger, r *http.Request) {
-	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, data); err != nil {
-		logger.ErrorContext(r.Context(), "render html failed", "error", err)
-		writeJSONError(w, http.StatusInternalServerError, "failed to render page")
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	httpkit.WriteResponse(w, r, "preview", buf.Bytes())
-}
-
-func formatAge(d time.Duration) string {
-	if d < time.Minute {
-		return "just now"
-	}
-	if d < time.Hour {
-		return fmt.Sprintf("%dm ago", int(d/time.Minute))
-	}
-	if d < 24*time.Hour {
-		return fmt.Sprintf("%dh ago", int(d/time.Hour))
-	}
-	return fmt.Sprintf("%dd ago", int(d/(24*time.Hour)))
-}
-
-func formatRemaining(d time.Duration) string {
-	if d <= 0 {
-		return "expired"
-	}
-	if d < time.Minute {
-		return "<1m left"
-	}
-	if d < time.Hour {
-		return fmt.Sprintf("%dm left", int(d/time.Minute))
-	}
-	if d < 24*time.Hour {
-		return fmt.Sprintf("%dh %dm left", int(d/time.Hour), int((d%time.Hour)/time.Minute))
-	}
-	return fmt.Sprintf("%dd %dh left", int(d/(24*time.Hour)), int((d%(24*time.Hour))/time.Hour))
-}
-
-const themeCSS = `
-:root {
-  --bg: #181825;
-  --surface: #1e1e2e;
-  --border: #313244;
-  --ink: #cdd6f4;
-  --muted: #a6adc8;
-  --accent: #cba6f7;
-  --ok: #a6e3a1;
-  --info: #89b4fa;
-  --danger: #f38ba8;
-}
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) {
-    --bg: #f8fafc;
-    --surface: #ffffff;
-    --border: #e2e8f0;
-    --ink: #0f172a;
-    --muted: #475569;
-    --accent: #2563eb;
-    --ok: #047857;
-    --info: #2563eb;
-    --danger: #b91c1c;
-  }
-}
-:root[data-theme="light"] {
-  --bg: #f8fafc;
-  --surface: #ffffff;
-  --border: #e2e8f0;
-  --ink: #0f172a;
-  --muted: #475569;
-  --accent: #2563eb;
-  --ok: #047857;
-  --info: #2563eb;
-  --danger: #b91c1c;
-}
-* { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink); font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; }
-`
-
-var indexTemplate = template.Must(template.New("index").Parse(`<!doctype html>
-<html lang="en"{{if .Theme}} data-theme="{{.Theme}}"{{end}}>
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#181825" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)">
-<title>Previews</title>
-<style nonce="{{.Nonce}}">` + themeCSS + `
-main { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
-h1 { margin: 0 0 6px; font-size: 1.5rem; letter-spacing: -0.02em; }
-.sub { margin: 0 0 20px; color: var(--muted); font-size: 0.92rem; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
-.card { display: block; text-decoration: none; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; transition: border-color 120ms ease; }
-.card:hover { border-color: var(--accent); }
-.card.featured { margin-bottom: 16px; border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
-.badge { display: inline-block; font-size: 0.72rem; font-weight: 600; color: var(--accent); margin-left: 8px; }
-.title { font-weight: 600; font-size: 1rem; margin: 0 0 6px; word-break: break-word; }
-.slug { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; color: var(--info); margin-bottom: 10px; }
-.meta { display: flex; justify-content: space-between; font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
-.empty { background: var(--surface); border: 1px dashed var(--border); border-radius: 12px; padding: 28px; color: var(--muted); text-align: center; }
-</style>
-</head>
-<body>
-<main>
-  <h1>Previews</h1>
-  <p class="sub">Sandboxed live mockups and UI catalog</p>
-  {{if .HasStorybook}}
-  <a class="card featured" href="/preview/storybook/">
-    <div class="title">Component Library<span class="badge">Storybook</span></div>
-    <div class="slug">/preview/storybook/</div>
-    <div class="meta"><span>@aerial/ui primitives &amp; stories</span><span>Built-in</span></div>
-  </a>
-  {{end}}
-  {{if .Items}}
-  <div class="grid">
-    {{range .Items}}
-    <a class="card" href="{{.URL}}">
-      <div class="title">{{.Title}}</div>
-      <div class="slug">{{.Slug}}</div>
-      <div class="meta"><span>{{.Age}}</span><span>{{.Remaining}}</span></div>
-    </a>
-    {{end}}
-  </div>
-  {{else}}
-  <div class="empty">No active previews.</div>
-  {{end}}
-</main>
-</body>
-</html>
-`))
-
-var shellTemplate = template.Must(template.New("shell").Parse(`<!doctype html>
-<html lang="en"{{if .Theme}} data-theme="{{.Theme}}"{{end}}>
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#181825" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)">
-<title>{{.Title}} · Preview</title>
-<style nonce="{{.Nonce}}">` + themeCSS + `
-html, body { height: 100%; overflow: hidden; }
-body { display: flex; flex-direction: column; }
-header { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--border); min-height: 44px; flex-shrink: 0; }
-.back { color: var(--info); text-decoration: none; font-size: 0.85rem; white-space: nowrap; }
-.title { font-weight: 600; font-size: 0.92rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.slug { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.78rem; color: var(--muted); white-space: nowrap; }
-.spacer { flex: 1; }
-.status { font-size: 0.78rem; color: var(--ok); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }
-.status.err { color: var(--danger); }
-.ttl { font-size: 0.78rem; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-iframe { flex: 1; width: 100%; border: 0; background: #fff; }
-</style>
-</head>
-<body>
-<header id="preview-shell" data-app-url="{{.AppURL}}" data-pick-url="{{.PickURL}}" data-events-url="{{.EventsURL}}">
-  <a class="back" href="/preview/">← Previews</a>
-  <span class="title">{{.Title}}</span>
-  <span class="slug">{{.Slug}}</span>
-  <span class="spacer"></span>
-  <span id="pick-status" class="status" role="status" aria-live="polite"></span>
-  <span class="ttl">{{.Remaining}}</span>
-</header>
-<iframe id="preview-frame" title="{{.Title}}" sandbox="allow-scripts allow-forms" src="{{.AppURL}}"></iframe>
-<script nonce="{{.Nonce}}">
-(function () {
-  var shell = document.getElementById("preview-shell");
-  var frame = document.getElementById("preview-frame");
-  var statusEl = document.getElementById("pick-status");
-  if (!shell || !frame) return;
-  var appURL = shell.getAttribute("data-app-url");
-  var pickURL = shell.getAttribute("data-pick-url");
-  var eventsURL = shell.getAttribute("data-events-url");
-
-  function setStatus(text, isErr) {
-    if (!statusEl) return;
-    statusEl.textContent = text;
-    statusEl.className = isErr ? "status err" : "status";
-  }
-
-  var source = new EventSource(eventsURL);
-  source.addEventListener("reload", function () {
-    frame.src = appURL + "?v=" + Date.now();
-  });
-
-  window.addEventListener("message", function (ev) {
-    if (ev.source !== frame.contentWindow || ev.origin !== "null") return;
-    var data = ev.data;
-    if (!data || typeof data !== "object" || data.type !== "preview:pick") return;
-    if (typeof data.option_id !== "string" || !data.option_id.trim()) return;
-    var payload = {
-      option_id: data.option_id.trim(),
-      label: typeof data.label === "string" ? data.label : "",
-      note: typeof data.note === "string" ? data.note : ""
-    };
-    fetch(pickURL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    }).then(function (resp) {
-      if (!resp.ok) {
-        setStatus("Pick failed (" + resp.status + ")", true);
-        return;
-      }
-      setStatus("Saved: " + (payload.label || payload.option_id), false);
-    }).catch(function () {
-      setStatus("Pick failed", true);
-    });
-  });
-})();
-</script>
-</body>
-</html>
-`))

@@ -42,8 +42,10 @@ func freePort(t *testing.T) int {
 
 func writeConfigFile(t *testing.T, dataDir string, port int) string {
 	t.Helper()
+	uiDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(uiDir, "index.html"), []byte(`<!doctype html><html lang="en"><body><div id="root"></div></body></html>`), 0o644))
 	p := filepath.Join(t.TempDir(), "preview.yaml")
-	content := fmt.Sprintf("port: %d\ndata_dir: %q\nsweep_interval: 50ms\n", port, dataDir)
+	content := fmt.Sprintf("port: %d\ndata_dir: %q\nui_dir: %q\nsweep_interval: 50ms\n", port, dataDir, uiDir)
 	require.NoError(t, os.WriteFile(p, []byte(content), 0o600))
 	return p
 }

@@ -277,17 +277,14 @@ func TestServer_RedirectsAndHealth(t *testing.T) {
 func TestServer_Index(t *testing.T) {
 	t.Parallel()
 
-	st := newFakeStore(t)
-	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
-	st.seed("fresh", "Fresh <Mockup>", now.Add(-20*time.Second), now.Add(30*time.Second))
-	st.seed("mins", "Mins", now.Add(-15*time.Minute), now.Add(45*time.Minute))
-	st.seed("hours", "Hours", now.Add(-5*time.Hour), now.Add(6*time.Hour+10*time.Minute))
-	st.seed("days", "Days", now.Add(-48*time.Hour), now.Add(50*time.Hour))
-	st.seed("past", "Past", now.Add(-72*time.Hour), now.Add(-time.Minute))
+	uiDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(uiDir, "index.html"), []byte(`<!doctype html><html lang="en"><head><title>Aerial Preview</title></head><body><div id="root"></div></body></html>`), 0o644))
 
-	srv, err := NewServer(st, testConfig(), nil, nil)
+	st := newFakeStore(t)
+	cfg := testConfig()
+	cfg.UIDir = uiDir
+	srv, err := NewServer(st, cfg, nil, nil)
 	require.NoError(t, err)
-	srv.now = func() time.Time { return now }
 
 	req := httptest.NewRequest(http.MethodGet, "/preview/", http.NoBody)
 	req.AddCookie(&http.Cookie{Name: "aerial-theme", Value: "light"})
@@ -296,67 +293,43 @@ func TestServer_Index(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Contains(t, rec.Header().Get("Content-Type"), "text/html")
-	assert.Contains(t, rec.Header().Get("Content-Security-Policy"), "default-src 'none'")
+	assert.Equal(t, uiCSP, rec.Header().Get("Content-Security-Policy"))
 	assert.Equal(t, "nosniff", rec.Header().Get("X-Content-Type-Options"))
 	assert.Equal(t, "no-referrer", rec.Header().Get("Referrer-Policy"))
 	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+	assert.Contains(t, rec.Body.String(), `<html lang="en" data-theme="light">`)
+	assert.Contains(t, rec.Body.String(), `<div id="root"></div>`)
 
-	body := rec.Body.String()
-	assert.Contains(t, body, `data-theme="light"`)
-	assert.Contains(t, body, "Fresh &lt;Mockup&gt;")
-	assert.Contains(t, body, "just now")
-	assert.Contains(t, body, "&lt;1m left")
-	assert.Contains(t, body, "15m ago")
-	assert.Contains(t, body, "45m left")
-	assert.Contains(t, body, "5h ago")
-	assert.Contains(t, body, "6h 10m left")
-	assert.Contains(t, body, "2d ago")
-	assert.Contains(t, body, "2d 2h left")
-	assert.Contains(t, body, "expired")
-
-	// Empty state + theme cookie fallback + list error.
-	emptyStore := newFakeStore(t)
-	srvEmpty, err := NewServer(emptyStore, testConfig(), nil, nil)
+	// Missing UI dist returns 503 instead of legacy HTML templates.
+	missingCfg := testConfig()
+	srvMissing, err := NewServer(st, missingCfg, nil, nil)
 	require.NoError(t, err)
-	req = httptest.NewRequest(http.MethodGet, "/preview/", http.NoBody)
-	req.AddCookie(&http.Cookie{Name: "theme", Value: "dark"})
 	rec = httptest.NewRecorder()
-	srvEmpty.ServeHTTP(rec, req)
-	require.Equal(t, http.StatusOK, rec.Code)
-	assert.Contains(t, rec.Body.String(), `data-theme="dark"`)
-	assert.Contains(t, rec.Body.String(), "No active previews.")
-
-	emptyStore.listErr = errors.New("disk offline")
-	rec = httptest.NewRecorder()
-	srvEmpty.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/", http.NoBody))
-	assert.Equal(t, http.StatusInternalServerError, rec.Code)
+	srvMissing.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/", http.NoBody))
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
 }
 
 func TestServer_ShellAndSandbox(t *testing.T) {
 	t.Parallel()
 
+	uiDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(uiDir, "index.html"), []byte(`<!doctype html><html lang="en"><head><title>Aerial Preview</title></head><body><div id="root"></div></body></html>`), 0o644))
+
 	st := newFakeStore(t)
 	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
 	st.seed("demo", "My <Demo>", now, now.Add(2*time.Hour))
 
-	srv, err := NewServer(st, testConfig(), nil, nil)
+	cfg := testConfig()
+	cfg.UIDir = uiDir
+	srv, err := NewServer(st, cfg, nil, nil)
 	require.NoError(t, err)
 	srv.now = func() time.Time { return now }
 
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/demo/", http.NoBody))
 	require.Equal(t, http.StatusOK, rec.Code)
-	csp := rec.Header().Get("Content-Security-Policy")
-	assert.Contains(t, csp, "default-src 'none'")
-	assert.Contains(t, csp, "script-src 'nonce-")
-	assert.Contains(t, csp, "frame-src 'self'")
-	body := rec.Body.String()
-	assert.Contains(t, body, `sandbox="allow-scripts allow-forms"`)
-	assert.NotContains(t, body, "allow-same-origin")
-	assert.Contains(t, body, `src="/preview/demo/app/"`)
-	assert.Contains(t, body, `data-pick-url="/preview/demo/pick"`)
-	assert.Contains(t, body, `data-events-url="/preview/demo/events"`)
-	assert.Contains(t, body, "My &lt;Demo&gt;")
+	assert.Equal(t, uiCSP, rec.Header().Get("Content-Security-Policy"))
+	assert.Contains(t, rec.Body.String(), `<div id="root"></div>`)
 
 	// Not found shell.
 	rec = httptest.NewRecorder()
@@ -370,6 +343,14 @@ func TestServer_ShellAndSandbox(t *testing.T) {
 	srv.ServeHTTP(rec, req)
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.NotContains(t, rec.Body.String(), `<html lang="en" data-theme=`)
+
+	// Missing UI dist returns 503 after validating slug metadata.
+	missingCfg := testConfig()
+	srvMissing, err := NewServer(st, missingCfg, nil, nil)
+	require.NoError(t, err)
+	rec = httptest.NewRecorder()
+	srvMissing.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/demo/", http.NoBody))
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
 }
 
 func TestServer_AppStaticAndSPAFallback(t *testing.T) {
@@ -684,12 +665,11 @@ func TestServer_StorybookRoutes(t *testing.T) {
 	assert.Equal(t, http.StatusMovedPermanently, rec.Code)
 	assert.Equal(t, "/preview/storybook/", rec.Header().Get("Location"))
 
-	// Index shows pinned Component Library card.
+	// UI previews API advertises Storybook availability.
 	rec = httptest.NewRecorder()
-	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/", http.NoBody))
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/_api/previews", http.NoBody))
 	require.Equal(t, http.StatusOK, rec.Code)
-	assert.Contains(t, rec.Body.String(), `/preview/storybook/`)
-	assert.Contains(t, rec.Body.String(), `Component Library`)
+	assert.JSONEq(t, `{"has_storybook":true,"items":[]}`, rec.Body.String())
 
 	// Storybook index.html served with Storybook CSP, no-cache, content ETag, and no Last-Modified.
 	rec = httptest.NewRecorder()
@@ -881,9 +861,9 @@ func TestServer_StorybookDisabledOrMissing(t *testing.T) {
 			assert.Equal(t, http.StatusNotFound, rec.Code)
 
 			rec = httptest.NewRecorder()
-			srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/", http.NoBody))
+			srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/preview/_api/previews", http.NoBody))
 			require.Equal(t, http.StatusOK, rec.Code)
-			assert.NotContains(t, rec.Body.String(), `/preview/storybook/`)
+			assert.JSONEq(t, `{"has_storybook":false,"items":[]}`, rec.Body.String())
 		})
 	}
 }

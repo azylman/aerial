@@ -146,12 +146,25 @@ pkg_tar(
     strip_prefix = "/web/site/storybook-static",
 )
 
+exec_files(
+    name = "preview_ui_dist_files",
+    srcs = ["//services/preview/ui:dist"],
+)
+
+pkg_tar(
+    name = "preview_ui_dist",
+    srcs = [":preview_ui_dist_files"],
+    package_dir = "/app/ui",
+    strip_prefix = "/services/preview/ui/dist",
+)
+
 aerial_go_image(
     name = "preview",
     bin_path = "/app/preview",
     env = {"PORT": "4033"},
     exposed_ports = ["4033/tcp"],
     extra_tars = [
+        ":preview_ui_dist",
         ":preview_storybook_dist",
         ":preview_storybook_console",
         ":preview_storybook_setup_wizard",
@@ -313,24 +326,23 @@ pkg_tar(
     package_dir = "/etc/nginx",
 )
 
+exec_files(
+    name = "docs_ui_dist_files",
+    srcs = ["//services/docs-service/ui:dist"],
+)
+
 pkg_tar(
-    name = "docs_app_layer",
-    srcs = ["//services/docs-service:app"],
+    name = "docs_ui_dist",
+    srcs = [":docs_ui_dist_files"],
     package_dir = "/usr/share/nginx/html",
-    strip_prefix = "/services/docs-service/app",
+    strip_prefix = "/services/docs-service/ui/dist",
 )
 
 pkg_tar(
-    name = "docs_theme_layer",
-    srcs = ["//web/theme"],
-    package_dir = "/usr/share/nginx/html/assets",
-)
-
-pkg_tar(
-    name = "docs_fonts_layer",
-    srcs = ["//web/ui:fonts"],
-    package_dir = "/usr/share/nginx/html/assets/fonts",
-    strip_prefix = "/web/ui/src/assets/fonts",
+    name = "docs_fallback_layer",
+    srcs = ["//services/docs-service:fallback"],
+    package_dir = "/usr/share/nginx/html/fallback",
+    strip_prefix = "/services/docs-service/fallback",
 )
 
 aerial_oci_image(
@@ -344,9 +356,8 @@ aerial_oci_image(
     exposed_ports = ["80/tcp"],
     tars = [
         ":docs_nginx_conf_layer",
-        ":docs_app_layer",
-        ":docs_theme_layer",
-        ":docs_fonts_layer",
+        ":docs_ui_dist",
+        ":docs_fallback_layer",
     ],
     workdir = "/usr/share/nginx/html",
 )
