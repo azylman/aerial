@@ -4,11 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Aerial Docs</title>
+  <meta name="description" content="Aerial Assistant Documentation &amp; Architecture Diagrams">
   <meta name="theme-color" content="#211c30">
   <meta name="color-scheme" content="dark light">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' fill='none'%3E%3Crect width='64' height='64' rx='14' fill='%23211c30'/%3E%3Crect x='20' y='8' width='24' height='3' rx='1.5' fill='%23c5a3ff'/%3E%3Cpath d='M8 24l14 7 4 6v4l10 14-8-4-2-3-4 6L8 58l12-18L8 24zm48 0l-14 7-4 6v4L28 55l8-4 2-3 4 6 14 4-12-18 12-16z' fill='%2384fff8'/%3E%3Cpath d='M22 28l10 18 10-18v10L32 56 22 38V28z' fill='%23c5a3ff'/%3E%3C/svg%3E">
   <style>:root { color-scheme: dark; background: #211c30; } :root[data-theme="light"] { color-scheme: light; background: #ebe5da; }</style>
   <script>
     (function () {
@@ -19,11 +18,8 @@
       } catch (_) {}
       if (!theme) {
         try {
-          var keys = ['aerial-theme'];
-          for (var i = 0; i < keys.length && !theme; i++) {
-            var s = localStorage.getItem(keys[i]);
-            if (s === 'dark' || s === 'light') theme = s;
-          }
+          var s = localStorage.getItem('aerial-theme');
+          if (s === 'dark' || s === 'light') theme = s;
         } catch (_) {}
       }
       if (!theme) {
@@ -31,12 +27,11 @@
           if (window.matchMedia && !window.matchMedia('(prefers-color-scheme: dark)').matches) theme = 'light';
         } catch (_) {}
       }
-      if (theme === 'light') {
-        document.documentElement.dataset.theme = 'light';
-        document.documentElement.style.colorScheme = 'light';
-        var meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) meta.content = '#ebe5da';
-      }
+      var resolved = theme === 'light' ? 'light' : 'dark';
+      document.documentElement.dataset.theme = resolved;
+      document.documentElement.style.colorScheme = resolved;
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.content = resolved === 'light' ? '#ebe5da' : '#211c30';
     })();
   </script>
 </head>
