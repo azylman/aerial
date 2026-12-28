@@ -1,7 +1,7 @@
-import { Accordion, Badge, type BadgeTone, Button, Card, cn, EmptyState } from '@aerial/ui';
+import { Accordion, Badge, type BadgeTone, Button, Card, type CardProps, cn, EmptyState } from '@aerial/ui';
 import { memo, useEffect, useMemo, useState } from 'react';
 import type { CronSchedule, OneShotSchedule, VanadisBuildDTO, VanadisChunkDTO } from '../../api/types';
-import { Icon } from '../../components/Icon';
+import { Icon, type IconName } from '../../components/Icon';
 import {
   buildsPanelState,
   compareBuilds,
@@ -9,7 +9,7 @@ import {
   getBuildStatusBadgeInfo,
 } from '../../lib/builds';
 import { formatTimestamp } from '../../lib/formatters';
-import { buildsBadgeCount, filterByAgent } from '../../store/selectors';
+import { buildsBadgeCount, filterByAgent, permetScore, schedulesBadgeCount, tasksBadgeCount } from '../../store/selectors';
 import { useConsoleStore } from '../../store/store';
 import { QueueBadge, TaskQueue } from '../tasks/TaskQueue';
 import { BuildDagGraph } from '../builds/BuildDetail';
@@ -28,17 +28,17 @@ const EMPTY_CRONS: readonly CronSchedule[] = Object.freeze([]);
 const EMPTY_ONE_SHOTS: readonly OneShotSchedule[] = Object.freeze([]);
 
 const BENTO_CELL_CLASS =
-  'mb-0 box-border flex min-w-0 flex-col gap-0 rounded-[8px] border border-[var(--card-border)] bg-[var(--card-bg)] p-5 shadow-none transition-[border-color] duration-200 ease-out hover:border-[var(--card-border-hover)] motion-reduce:transition-none';
+  'mb-0 box-border flex min-w-0 flex-col gap-0 p-5 transition-[border-color] duration-200 ease-out hover:border-[var(--card-border-hover)] motion-reduce:transition-none';
 
 const SECTION_HEADER_CLASS =
-  'section-title-bar section-header mb-4 flex items-center justify-between border-b-[0.5px] border-[var(--ae-glass-hairline)] pb-2';
+  'section-title-bar section-header mb-4 flex flex-wrap items-center justify-between gap-2 border-b-[0.5px] border-[var(--ae-glass-hairline)] pb-2';
 
-const SECTION_TITLE_CLASS = 'section-title flex items-center gap-[0.6rem]';
+const SECTION_TITLE_CLASS = 'section-title flex min-w-0 items-center gap-[0.6rem]';
 const SECTION_HEADING_CLASS = 'font-[family-name:var(--font-heading)] text-[1.1rem] font-bold tracking-[0.5px] text-ink';
-const SECTION_ACTIONS_CLASS = 'section-actions section-header-actions flex items-center gap-2';
+const SECTION_ACTIONS_CLASS = 'section-actions section-header-actions flex shrink-0 items-center gap-2';
 
 const EXPAND_BTN_CLASS =
-  'task-inspect-btn expand-tasks-btn h-auto min-h-0 cursor-pointer gap-[0.35rem] rounded-[6px] border border-[var(--border-glow)] bg-surface-elevated px-[10px] py-1 font-[family-name:var(--font-mono)] text-[0.72rem] font-bold text-ink hover:border-[var(--card-border-hover)] hover:bg-surface';
+  'task-inspect-btn expand-tasks-btn h-auto min-h-0 shrink-0 cursor-pointer gap-[0.35rem] rounded-[6px] border border-[var(--border-glow)] bg-surface-elevated px-[10px] py-1 font-[family-name:var(--font-mono)] text-[0.72rem] font-bold text-ink hover:border-[var(--card-border-hover)] hover:bg-surface';
 
 const OVERVIEW_STATUS_TONE: Readonly<Record<string, BadgeTone>> = {
   running: 'warn',
@@ -66,7 +66,117 @@ const OVERVIEW_ERROR_CLASS =
   'overview-build-error box-border rounded-[6px] border border-dashed border-[rgb(var(--ae-danger-rgb)/0.3)] bg-[rgb(var(--ae-danger-rgb)/0.05)] px-4 py-[0.85rem] text-center font-[family-name:var(--font-mono)] text-[0.8rem] text-[var(--accent-crimson)]';
 
 const OVERVIEW_IDLE_CLASS =
-  'overview-idle-row rounded-[8px] border border-dashed border-[var(--card-border)] bg-[var(--card-bg)] p-4 text-center text-[0.85rem] text-ink-muted';
+  'overview-idle-row rounded-[10px] border border-dashed border-border bg-surface-elevated p-4 text-center text-[0.85rem] text-ink-muted';
+
+interface KpiCardProps {
+  readonly kpiId: string;
+  readonly label: string;
+  readonly value: string | number;
+  readonly sublabel: string;
+  readonly accentBar: NonNullable<CardProps['accentBar']>;
+  readonly icon: IconName;
+  readonly iconClassName: string;
+}
+
+function KpiCard({ kpiId, label, value, sublabel, accentBar, icon, iconClassName }: KpiCardProps) {
+  return (
+    <Card
+      variant="surface"
+      size="sm"
+      accentBar={accentBar}
+      data-kpi={kpiId}
+      className="overview-kpi-card gap-2.5 p-4 transition-[border-color] duration-200 ease-out hover:border-[var(--card-border-hover)] motion-reduce:transition-none"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="min-w-0 truncate font-[family-name:var(--font-mono)] text-[0.7rem] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+          {label}
+        </span>
+        <span
+          className={cn(
+            'inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] border border-border bg-surface-elevated',
+            iconClassName,
+          )}
+        >
+          <Icon name={icon} size={13} />
+        </span>
+      </div>
+      <div className="overview-kpi-value font-[family-name:var(--font-mono)] text-[1.75rem] font-bold leading-none text-ink tabular-nums">
+        {value}
+      </div>
+      <div className="overview-kpi-sub truncate font-[family-name:var(--font-mono)] text-[0.72rem] text-ink-muted tabular-nums">
+        {sublabel}
+      </div>
+    </Card>
+  );
+}
+
+export const PermetKpiCard = memo(function PermetKpiCard() {
+  const percent = useConsoleStore((s) => permetScore(s.status.cluster.data?.services ?? null).percent);
+  const label = useConsoleStore((s) => permetScore(s.status.cluster.data?.services ?? null).label);
+  const loaded = useConsoleStore((s) => s.status.cluster.data !== null);
+  const failed = useConsoleStore((s) => s.status.cluster.data === null && s.status.cluster.error !== null);
+  return (
+    <KpiCard
+      kpiId="permet-score"
+      label="Permet Score"
+      value={`${percent}%`}
+      sublabel={loaded ? label : failed ? 'Unavailable' : 'Awaiting status'}
+      accentBar="ok"
+      icon="pulse"
+      iconClassName="text-ok"
+    />
+  );
+});
+
+export const ActiveTurnsKpiCard = memo(function ActiveTurnsKpiCard() {
+  const count = useConsoleStore((s) => tasksBadgeCount(s.status.cluster.data, s.selectedAgent));
+  const loaded = useConsoleStore((s) => s.status.cluster.data !== null);
+  return (
+    <KpiCard
+      kpiId="active-turns"
+      label="Active Turns"
+      value={count}
+      sublabel={loaded ? (count === 0 ? 'Workers idle' : 'In flight / queued') : 'Loading...'}
+      accentBar="info"
+      icon="bolt"
+      iconClassName="text-info"
+    />
+  );
+});
+
+export const ActiveBuildsKpiCard = memo(function ActiveBuildsKpiCard() {
+  const count = useConsoleStore((s) => buildsBadgeCount(s.builds.list.data, s.selectedAgent));
+  const loaded = useConsoleStore((s) => s.builds.list.data !== null);
+  const failed = useConsoleStore((s) => s.builds.list.data === null && s.builds.list.error !== null);
+  return (
+    <KpiCard
+      kpiId="active-builds"
+      label="Active Builds"
+      value={count}
+      sublabel={loaded ? (count === 0 ? 'No active pipelines' : 'Running & queued') : failed ? 'Unavailable' : 'Loading...'}
+      accentBar="warn"
+      icon="wrench"
+      iconClassName="text-warn"
+    />
+  );
+});
+
+export const ActiveSchedulesKpiCard = memo(function ActiveSchedulesKpiCard() {
+  const count = useConsoleStore((s) => schedulesBadgeCount(s.schedules.list.data, s.selectedAgent));
+  const loaded = useConsoleStore((s) => s.schedules.list.data !== null);
+  const failed = useConsoleStore((s) => s.schedules.list.data === null && s.schedules.list.error !== null);
+  return (
+    <KpiCard
+      kpiId="active-schedules"
+      label="Active Schedules"
+      value={count}
+      sublabel={loaded ? (count === 0 ? 'No active routines' : 'Crons & one-shots') : failed ? 'Unavailable' : 'Loading...'}
+      accentBar="accent"
+      icon="alarm"
+      iconClassName="text-accent"
+    />
+  );
+});
 
 interface UpcomingScheduleItem {
   readonly id: string;
@@ -129,7 +239,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
     <Card
       variant="surface"
       className={cn(
-        'hud-section bento-cell bento-span-2 overview-bento-section col-span-2 max-lg:col-span-1 max-md:col-span-1',
+        'hud-section bento-cell overview-bento-section',
         BENTO_CELL_CLASS,
       )}
       role="region"
@@ -197,7 +307,7 @@ export const OverviewBuildsSection = memo(function OverviewBuildsSection() {
                   key={build.id}
                   value={build.id}
                   className={cn(
-                    'overview-build-row box-border flex w-full cursor-default flex-col items-stretch rounded-[8px] border border-[var(--card-border)] bg-[var(--card-bg)] text-left font-[inherit] text-[0.85rem] text-ink transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:border-[var(--card-border-hover)] hover:bg-surface-elevated hover:shadow-[0_2px_8px_rgba(20,20,19,0.06)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+                    'overview-build-row box-border flex w-full cursor-default flex-col items-stretch rounded-[10px] border border-border bg-surface-elevated text-left font-[inherit] text-[0.85rem] text-ink transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:border-[var(--card-border-hover)] hover:bg-surface hover:shadow-[var(--ae-glass-highlight),0_4px_12px_rgb(0_0_0/0.12)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
                     i === 0 && 'dag-box border-l-[3px] border-l-[var(--accent-primary)]',
                     expanded && 'expanded border-[var(--accent-primary)] hover:border-[var(--accent-primary)]',
                   )}
@@ -305,7 +415,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
     <Card
       variant="surface"
       className={cn(
-        'hud-section bento-cell bento-span-2 overview-bento-section col-span-2 max-lg:col-span-full max-md:col-span-1',
+        'hud-section bento-cell overview-bento-section',
         BENTO_CELL_CLASS,
       )}
       role="region"
@@ -348,7 +458,7 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
                   key={item.id}
                   value={item.id}
                   className={cn(
-                    'overview-schedule-row box-border flex w-full flex-col items-stretch rounded-[8px] border border-[var(--card-border)] bg-[var(--card-bg)] text-left font-[inherit] text-[0.85rem] text-ink transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:border-[var(--card-border-hover)] hover:bg-surface-elevated hover:shadow-[0_2px_8px_rgba(20,20,19,0.06)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
+                    'overview-schedule-row box-border flex w-full flex-col items-stretch rounded-[10px] border border-border bg-surface-elevated text-left font-[inherit] text-[0.85rem] text-ink transition-[background-color,border-color,box-shadow,transform] duration-200 ease-out hover:-translate-y-px hover:border-[var(--card-border-hover)] hover:bg-surface hover:shadow-[var(--ae-glass-highlight),0_4px_12px_rgb(0_0_0/0.12)] motion-reduce:transition-none motion-reduce:hover:translate-y-0',
                     expanded && 'expanded border-[var(--accent-primary)] hover:border-[var(--accent-primary)]',
                   )}
                 >
@@ -399,76 +509,93 @@ export const OverviewSchedulesSection = memo(function OverviewSchedulesSection()
  */
 export default function TelemetryView() {
   return (
-    <div className="overview-bento-grid mb-8 grid grid-cols-6 items-stretch gap-3.5 max-lg:grid-cols-2 max-md:grid-cols-1">
-      <Card
-        variant="surface"
-        className={cn(
-          'hud-section bento-cell bento-span-2 active-tasks-section col-span-2 max-lg:col-span-1 max-md:col-span-1',
-          BENTO_CELL_CLASS,
-        )}
-        aria-live="polite"
+    <div className="overview-workspace mb-8 flex flex-col gap-4">
+      <section
+        className="overview-kpi-strip grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+        aria-label="System Metrics Summary"
       >
-        <div className={SECTION_HEADER_CLASS}>
-          <div className={SECTION_TITLE_CLASS}>
-            <span className="title-icon text-[1.1rem]">
-              <Icon name="bolt" />
-            </span>
-            <h2 className={SECTION_HEADING_CLASS}>Active Agent Turns</h2>
-          </div>
-          <div className={SECTION_ACTIONS_CLASS}>
-            <QueueBadge id="tasks-count-badge" />
-            <Button variant="secondary" size="sm" className={EXPAND_BTN_CLASS} onClick={expandTasks}>
-              <span>Tasks ↗</span>
-            </Button>
-          </div>
-        </div>
-        <div className="active-tasks-container flex flex-col gap-4">
-          <TaskQueue />
-        </div>
-      </Card>
+        <PermetKpiCard />
+        <ActiveTurnsKpiCard />
+        <ActiveBuildsKpiCard />
+        <ActiveSchedulesKpiCard />
+      </section>
 
-      <OverviewBuildsSection />
-      <OverviewSchedulesSection />
+      <div className="overview-bento-grid grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
+        <div className="overview-primary-col flex min-w-0 flex-col gap-4">
+          <OverviewBuildsSection />
 
-      <Card
-        variant="surface"
-        className={cn(
-          'hud-section bento-cell bento-span-3 services-grid-section col-span-3 max-lg:col-span-2 max-md:col-span-1',
-          BENTO_CELL_CLASS,
-        )}
-      >
-        <div className={SECTION_HEADER_CLASS}>
-          <div className={SECTION_TITLE_CLASS}>
-            <span className="title-icon text-[1.1rem]">
-              <Icon name="bolt" />
-            </span>
-            <h2 className={SECTION_HEADING_CLASS}>Cluster Service Matrix</h2>
-          </div>
-          <HealthyCount />
-        </div>
-        <ServicesGrid />
-      </Card>
+          <Card
+            variant="surface"
+            className={cn(
+              'hud-section bento-cell services-grid-section',
+              BENTO_CELL_CLASS,
+            )}
+          >
+            <div className={SECTION_HEADER_CLASS}>
+              <div className={SECTION_TITLE_CLASS}>
+                <span className="title-icon text-[1.1rem]">
+                  <Icon name="bolt" />
+                </span>
+                <h2 className={SECTION_HEADING_CLASS}>Cluster Service Matrix</h2>
+              </div>
+              <HealthyCount />
+            </div>
+            <ServicesGrid />
+          </Card>
 
-      <Card
-        variant="surface"
-        className={cn(
-          'hud-section bento-cell bento-span-3 deployment-pipeline-section col-span-3 max-lg:col-span-2 max-md:col-span-1',
-          BENTO_CELL_CLASS,
-        )}
-      >
-        <div className={SECTION_HEADER_CLASS}>
-          <div className={SECTION_TITLE_CLASS}>
-            <span className="title-icon text-[1.1rem]">
-              <Icon name="rocket" />
-            </span>
-            <h2 className={SECTION_HEADING_CLASS}>Deployment Pipeline</h2>
-          </div>
-          <div className="section-actions section-header-badges flex items-center gap-2">
-            <DeployBadge />
-          </div>
+          <Card
+            variant="surface"
+            className={cn(
+              'hud-section bento-cell deployment-pipeline-section',
+              BENTO_CELL_CLASS,
+            )}
+          >
+            <div className={SECTION_HEADER_CLASS}>
+              <div className={SECTION_TITLE_CLASS}>
+                <span className="title-icon text-[1.1rem]">
+                  <Icon name="rocket" />
+                </span>
+                <h2 className={SECTION_HEADING_CLASS}>Deployment Pipeline</h2>
+              </div>
+              <div className="section-actions section-header-badges flex shrink-0 items-center gap-2">
+                <DeployBadge />
+              </div>
+            </div>
+            <Deployments />
+          </Card>
         </div>
-        <Deployments />
-      </Card>
+
+        <div className="overview-secondary-col flex min-w-0 flex-col gap-4">
+          <Card
+            variant="surface"
+            className={cn(
+              'hud-section bento-cell active-tasks-section',
+              BENTO_CELL_CLASS,
+            )}
+            aria-live="polite"
+          >
+            <div className={SECTION_HEADER_CLASS}>
+              <div className={SECTION_TITLE_CLASS}>
+                <span className="title-icon text-[1.1rem]">
+                  <Icon name="bolt" />
+                </span>
+                <h2 className={SECTION_HEADING_CLASS}>Active Agent Turns</h2>
+              </div>
+              <div className={SECTION_ACTIONS_CLASS}>
+                <QueueBadge id="tasks-count-badge" />
+                <Button variant="secondary" size="sm" className={EXPAND_BTN_CLASS} onClick={expandTasks}>
+                  <span>Tasks ↗</span>
+                </Button>
+              </div>
+            </div>
+            <div className="active-tasks-container flex flex-col gap-4">
+              <TaskQueue />
+            </div>
+          </Card>
+
+          <OverviewSchedulesSection />
+        </div>
+      </div>
     </div>
   );
 }

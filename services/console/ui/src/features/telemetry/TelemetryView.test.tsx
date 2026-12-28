@@ -7,9 +7,16 @@ import { Deployments, DeployBadge } from './Deployments';
 import { openServiceDrawer } from './openService';
 import { ServiceDiagnostics } from './ServiceDiagnostics';
 import { HealthyCount, ServiceCard, ServicesGrid } from './ServicesGrid';
-import TelemetryView, { OverviewBuildsSection, OverviewSchedulesSection } from './TelemetryView';
+import TelemetryView, {
+  ActiveBuildsKpiCard,
+  ActiveSchedulesKpiCard,
+  ActiveTurnsKpiCard,
+  OverviewBuildsSection,
+  OverviewSchedulesSection,
+  PermetKpiCard,
+} from './TelemetryView';
 import { type FetchMock, json, pending, stubFetch } from '../../test/fetch';
-import { build, chunk, svc } from '../../test/fixtures';
+import { build, chunk, svc, task } from '../../test/fixtures';
 
 const SERVICES: readonly ServiceStatus[] = [
   svc('aerial-eri', 'healthy', 3600),
@@ -683,19 +690,165 @@ describe('OverviewSchedulesSection', () => {
 });
 
 describe('TelemetryView', () => {
-  it('renders the five sections and expands to the tasks tab', () => {
-    render(<TelemetryView />);
-    seed(cluster());
-    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
-      'Active Agent Turns',
+  it('renders the 4-card semantic KPI strip, asymmetric 2:1 workspace, and native Card depth', () => {
+    const { container } = render(<TelemetryView />);
+    const kpiStrip = container.querySelector('.overview-kpi-strip') as HTMLElement;
+    expect(kpiStrip).toBeTruthy();
+    expect(kpiStrip.className).toContain('grid-cols-1');
+    expect(kpiStrip.className).toContain('sm:grid-cols-2');
+    expect(kpiStrip.className).toContain('xl:grid-cols-4');
+
+    // Before first poll: idle / loading fallbacks
+    const cardsBefore = [...kpiStrip.querySelectorAll('.overview-kpi-card')];
+    expect(cardsBefore.map((el) => [el.getAttribute('data-kpi'), el.getAttribute('data-accent-bar')])).toEqual([
+      ['permet-score', 'ok'],
+      ['active-turns', 'info'],
+      ['active-builds', 'warn'],
+      ['active-schedules', 'accent'],
+    ]);
+    expect(cardsBefore.map((el) => el.querySelector('.overview-kpi-value')?.textContent)).toEqual([
+      '100%',
+      '0',
+      '0',
+      '0',
+    ]);
+    expect(cardsBefore.map((el) => el.querySelector('.overview-kpi-sub')?.textContent)).toEqual([
+      'Awaiting status',
+      'Loading...',
+      'Loading...',
+      'Loading...',
+    ]);
+    for (const card of cardsBefore) {
+      expect(card.querySelector('.overview-kpi-value')?.className).toContain('tabular-nums');
+    }
+
+    // Seed all slices and verify live KPI derivations
+    seed(cluster({
+      active_tasks_count: 1,
+      active_tasks: [task('1', { summary: 'Inspect overview', agent: 'aerial' })],
+    }));
+    seedBuilds(sampleBuilds());
+    seedSchedules(sampleSchedules());
+
+    expect(cardsBefore.map((el) => el.querySelector('.overview-kpi-value')?.textContent)).toEqual([
+      '50%',
+      '1',
+      '3',
+      '4',
+    ]);
+    expect(cardsBefore.map((el) => el.querySelector('.overview-kpi-sub')?.textContent)).toEqual([
+      '2 / 4 Healthy',
+      'In flight / queued',
+      'Running & queued',
+      'Crons & one-shots',
+    ]);
+
+    // Asymmetric 2:1 workspace structure and heading order
+    const bentoGrid = container.querySelector('.overview-bento-grid') as HTMLElement;
+    expect(bentoGrid.className).toContain('lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]');
+    const primaryCol = container.querySelector('.overview-primary-col') as HTMLElement;
+    const secondaryCol = container.querySelector('.overview-secondary-col') as HTMLElement;
+    expect([...primaryCol.querySelectorAll('h2')].map((h) => h.textContent)).toEqual([
       'Vanadis Build Pipeline',
-      'Upcoming Schedules',
       'Cluster Service Matrix',
       'Deployment Pipeline',
     ]);
+    expect([...secondaryCol.querySelectorAll('h2')].map((h) => h.textContent)).toEqual([
+      'Active Agent Turns',
+      'Upcoming Schedules',
+    ]);
+
+    // Native Obsidian + Bars Card surface (zero legacy flat overrides)
+    for (const cell of container.querySelectorAll('.bento-cell')) {
+      expect(cell.className).toContain('rounded-[14px]');
+      expect(cell.className).toContain('shadow-[var(--ae-card-shadow)]');
+      expect(cell.className).not.toContain('rounded-[8px]');
+      expect(cell.className).not.toContain('shadow-none');
+    }
+
+    // Ensure KPI card does not duplicate Header's #permet-score-val
+    expect(container.querySelector('#permet-score-val')).toBeNull();
     expect(screen.queryByText(/GIT SYNC/)).toBeNull();
-    expect(screen.getByText('ALL WORKERS IDLE // NO PENDING TURNS')).toBeTruthy();
     act(() => screen.getByRole('button', { name: 'Tasks ↗' }).click());
     expect(useConsoleStore.getState().ui.activeTab).toBe('tasks');
+  });
+
+  it('shows unavailable sublabels when status, builds, or schedules fail before first load', () => {
+    act(() => {
+      useConsoleStore.getState().failCluster('HTTP 503');
+      useConsoleStore.getState().failBuilds('HTTP 503');
+      useConsoleStore.getState().failSchedules('HTTP 503');
+    });
+    const { container } = render(
+      <>
+        <PermetKpiCard />
+        <ActiveBuildsKpiCard />
+        <ActiveSchedulesKpiCard />
+      </>,
+    );
+    expect([...container.querySelectorAll('.overview-kpi-sub')].map((el) => el.textContent)).toEqual([
+      'Unavailable',
+      'Unavailable',
+      'Unavailable',
+    ]);
+  });
+
+  it('isolates KPI card renders to their own Zustand slices', () => {
+    seed(cluster());
+    seedBuilds(sampleBuilds());
+    seedSchedules(sampleSchedules());
+    const renders: Record<string, number> = {};
+    const onRender: ProfilerOnRenderCallback = (id, phase) => {
+      if (phase !== 'mount') renders[id] = (renders[id] ?? 0) + 1;
+    };
+    render(
+      <>
+        <Profiler id="permet" onRender={onRender}>
+          <PermetKpiCard />
+        </Profiler>
+        <Profiler id="turns" onRender={onRender}>
+          <ActiveTurnsKpiCard />
+        </Profiler>
+        <Profiler id="builds" onRender={onRender}>
+          <ActiveBuildsKpiCard />
+        </Profiler>
+        <Profiler id="schedules" onRender={onRender}>
+          <ActiveSchedulesKpiCard />
+        </Profiler>
+      </>,
+    );
+
+    // Uptime-only service poll commits zero KPI cards
+    seed(cluster({ services: SERVICES.map((s) => ({ ...s, uptime_seconds: s.uptime_seconds + 5 })) }));
+    expect(renders).toEqual({});
+
+    // Task count change commits only Active Turns
+    seed(cluster({
+      active_tasks_count: 1,
+      active_tasks: [task('1', { summary: 'Inspect KPI', agent: 'aerial' })],
+    }));
+    expect(renders).toEqual({ turns: 1 });
+
+    // Build count change commits only Active Builds
+    seedBuilds(sampleBuilds({ running_count: 1, queued_count: 0 }));
+    expect(renders).toEqual({ turns: 1, builds: 1 });
+
+    // Schedule count change commits only Active Schedules
+    seedSchedules(sampleSchedules({ summary: { ...sampleSchedules().summary, total_active: 9 } }));
+    expect(renders).toEqual({ turns: 1, builds: 1, schedules: 1 });
+
+    // Service health transition commits only Permet Score
+    seed(cluster({
+      active_tasks_count: 1,
+      active_tasks: [task('1', { summary: 'Inspect KPI', agent: 'aerial' })],
+      services: SERVICES.map((s) => (s.name === 'aerial-vision' ? { ...s, status: 'healthy' } : s)),
+    }));
+    expect(renders).toEqual({ turns: 1, builds: 1, schedules: 1, permet: 1 });
+  });
+
+  it('renders idle empty state for active agent turns inside the secondary column', () => {
+    render(<TelemetryView />);
+    seed(cluster());
+    expect(screen.getByText('ALL WORKERS IDLE // NO PENDING TURNS')).toBeTruthy();
   });
 });
