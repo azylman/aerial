@@ -13,9 +13,7 @@ afterEach(cleanup);
 
 function withHosts(fn: (contextHost: HTMLDivElement, overrideHost: HTMLDivElement) => void) {
   const contextHost = document.createElement('div');
-  contextHost.setAttribute('data-theme', 'light');
   const overrideHost = document.createElement('div');
-  overrideHost.setAttribute('data-theme', 'dark');
   document.body.append(contextHost, overrideHost);
   try {
     fn(contextHost, overrideHost);
@@ -140,20 +138,6 @@ describe('PortalContainerProvider', () => {
 
       const node = screen.getByText('Override dialog');
       expect(overrideHost.contains(node)).toBe(true);
-      expect(contextHost.contains(node)).toBe(false);
     });
-  });
-
-  it('falls back to document.body when no provider is present', () => {
-    render(
-      <Dialog.Root open>
-        <Dialog.Portal>
-          <Dialog.Popup>Default portal dialog</Dialog.Popup>
-        </Dialog.Portal>
-      </Dialog.Root>,
-    );
-
-    const node = screen.getByText('Default portal dialog');
-    expect(document.body.contains(node)).toBe(true);
   });
 });

@@ -85,16 +85,25 @@ const preview: Preview = {
     (Story, context) => {
       const mode = resolveTheme(context.globals['theme']);
       const rootTheme = mode === 'light' ? 'light' : 'dark';
-      document.documentElement.setAttribute('data-theme', rootTheme);
-      document.documentElement.classList.toggle('dark', rootTheme === 'dark');
-      document.documentElement.classList.toggle('light', rootTheme === 'light');
-      document.documentElement.style.colorScheme = rootTheme;
-      document.body.classList.add('bg-canvas', 'text-ink', 'antialiased');
-
       const layout = context.parameters['layout'] ?? 'padded';
       const isDocs = context.viewMode === 'docs';
+      const isSideBySide = mode === 'both' && !isDocs;
       const isFullscreen = layout === 'fullscreen';
       const isCentered = layout === 'centered';
+
+      if (isSideBySide) {
+        // Leave <html> unthemed so dark: ancestor variants do not leak into the Light pane.
+        // :root still defaults to dark palette tokens for the outer Storybook shell.
+        document.documentElement.removeAttribute('data-theme');
+        document.documentElement.classList.remove('dark', 'light');
+        document.documentElement.style.colorScheme = 'dark';
+      } else {
+        document.documentElement.setAttribute('data-theme', rootTheme);
+        document.documentElement.classList.toggle('dark', rootTheme === 'dark');
+        document.documentElement.classList.toggle('light', rootTheme === 'light');
+        document.documentElement.style.colorScheme = rootTheme;
+      }
+      document.body.classList.add('bg-canvas', 'text-ink', 'antialiased');
 
       if (isDocs) {
         return (
@@ -107,7 +116,7 @@ const preview: Preview = {
         );
       }
 
-      if (mode === 'both') {
+      if (isSideBySide) {
         const panePadding = isFullscreen ? '' : 'p-6 sm:p-8';
         return (
           <div className="grid min-h-screen grid-cols-1 divide-y divide-border xl:grid-cols-2 xl:divide-x xl:divide-y-0">
