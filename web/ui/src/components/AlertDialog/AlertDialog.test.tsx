@@ -1,0 +1,75 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { Button } from '../Button/Button';
+import { AlertDialog } from './AlertDialog';
+
+afterEach(cleanup);
+
+describe('AlertDialog', () => {
+  it('renders header, body, footer, title, description, and closes via icon close button', () => {
+    render(
+      <AlertDialog.Root>
+        <AlertDialog.Trigger>Delete cluster</AlertDialog.Trigger>
+        <AlertDialog.Portal>
+          <AlertDialog.Backdrop className="custom-backdrop" />
+          <AlertDialog.Popup className={(state) => (state.open ? 'popup-open' : 'popup-closed')}>
+            <AlertDialog.Header className="custom-header">
+              <div>
+                <AlertDialog.Title className="custom-title">Confirm deletion</AlertDialog.Title>
+                <AlertDialog.Description className="custom-desc">
+                  This permanently removes the staging namespace.
+                </AlertDialog.Description>
+              </div>
+              <AlertDialog.Close />
+            </AlertDialog.Header>
+            <AlertDialog.Body className="custom-body">Action cannot be undone.</AlertDialog.Body>
+            <AlertDialog.Footer className="custom-footer">
+              <AlertDialog.Close className="custom-close">Keep</AlertDialog.Close>
+            </AlertDialog.Footer>
+          </AlertDialog.Popup>
+        </AlertDialog.Portal>
+      </AlertDialog.Root>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete cluster' }));
+
+    const dialog = screen.getByRole('alertdialog', { name: 'Confirm deletion' });
+    expect(dialog.className).toContain('popup-open');
+    expect(dialog.querySelector('.custom-header')).not.toBeNull();
+    expect(dialog.querySelector('.custom-footer')).not.toBeNull();
+    expect(screen.getByText('Action cannot be undone.').className).toContain('custom-body');
+    expect(screen.getByText('This permanently removes the staging namespace.').className).toContain(
+      'custom-desc',
+    );
+    expect(document.querySelector('.custom-backdrop')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Keep' }).className).toContain('custom-close');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close alert dialog' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('preserves accessible name and sizing for render prop buttons and string classNames', () => {
+    render(
+      <AlertDialog.Root open>
+        <AlertDialog.Portal>
+          <AlertDialog.Backdrop className={(state) => (state.open ? 'bd-open' : 'bd-closed')} />
+          <AlertDialog.Popup className="static-popup">
+            <AlertDialog.Title>Revoke token</AlertDialog.Title>
+            <AlertDialog.Footer>
+              <AlertDialog.Close render={<Button variant="secondary" size="sm">Cancel</Button>} />
+              <AlertDialog.Close render={<Button variant="danger" size="sm">Revoke</Button>} />
+            </AlertDialog.Footer>
+          </AlertDialog.Popup>
+        </AlertDialog.Portal>
+      </AlertDialog.Root>,
+    );
+
+    expect(document.querySelector('.bd-open')).not.toBeNull();
+    expect(screen.getByRole('alertdialog').className).toContain('static-popup');
+
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    expect(cancel.getAttribute('aria-label')).toBeNull();
+    expect(cancel.className).not.toContain('h-9');
+    expect(cancel.className).not.toContain('px-4');
+  });
+});
