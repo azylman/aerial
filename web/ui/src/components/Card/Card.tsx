@@ -3,14 +3,12 @@ import { cn } from '../../lib/cn';
 
 export type CardVariant = 'surface' | 'elevated' | 'glass';
 export type CardSize = 'sm' | 'md';
-export type CardAccentBar = 'ok' | 'info' | 'warn' | 'danger' | 'accent';
 
 const CardSizeContext = createContext<CardSize>('md');
 
 export interface CardProps extends ComponentPropsWithRef<'div'> {
   variant?: CardVariant;
   size?: CardSize;
-  accentBar?: CardAccentBar;
 }
 
 export interface CardHeaderProps extends ComponentPropsWithRef<'div'> {
@@ -32,14 +30,6 @@ const VARIANT_CLASSES: Record<CardVariant, string> = {
     'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] text-ink backdrop-blur-md shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)]',
 };
 
-const ACCENT_BAR_CLASSES: Record<CardAccentBar, string> = {
-  ok: 'bg-ok',
-  info: 'bg-info',
-  warn: 'bg-warn',
-  danger: 'bg-danger',
-  accent: 'bg-accent',
-};
-
 const SIZE_CLASSES: Record<CardSize, string> = {
   sm: 'gap-3 p-3.5 text-xs',
   md: 'gap-4 p-5 text-sm',
@@ -58,7 +48,6 @@ const FOOTER_SIZE_CLASSES: Record<CardSize, string> = {
 export function Card({
   variant = 'surface',
   size = 'md',
-  accentBar,
   className,
   children,
   ...props
@@ -68,7 +57,6 @@ export function Card({
       <div
         data-variant={variant}
         data-size={size}
-        data-accent-bar={accentBar}
         className={cn(
           'relative flex min-w-0 flex-col overflow-hidden rounded-[14px] border',
           VARIANT_CLASSES[variant],
@@ -77,15 +65,6 @@ export function Card({
         )}
         {...props}
       >
-        {accentBar !== undefined ? (
-          <div
-            aria-hidden="true"
-            className={cn(
-              'pointer-events-none absolute inset-x-0 top-0 h-[2.5px]',
-              ACCENT_BAR_CLASSES[accentBar],
-            )}
-          />
-        ) : null}
         {children}
       </div>
     </CardSizeContext.Provider>

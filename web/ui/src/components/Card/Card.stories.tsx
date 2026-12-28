@@ -19,10 +19,6 @@ const meta: Meta<typeof Card> = {
       control: 'select',
       options: ['sm', 'md'],
     },
-    accentBar: {
-      control: 'select',
-      options: ['ok', 'info', 'warn', 'danger', 'accent'],
-    },
   },
 };
 
@@ -70,34 +66,6 @@ export const Variants: Story = {
         <CardHeader>Glass</CardHeader>
         <CardBody className="text-ink-muted">Translucent blurred panel using glass tokens.</CardBody>
       </Card>
-    </div>
-  ),
-};
-
-export const AccentBars: Story = {
-  render: () => (
-    <div className="grid max-w-5xl grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-      {(
-        [
-          { tone: 'ok', label: 'Uptime', value: '99.98%', badge: 'Nominal' },
-          { tone: 'info', label: 'Throughput', value: '1.4k/s', badge: 'Running' },
-          { tone: 'warn', label: 'Latency p95', value: '248ms', badge: 'Elevated' },
-          { tone: 'danger', label: 'Error rate', value: '1.92%', badge: 'Alert' },
-          { tone: 'accent', label: 'Queue depth', value: '12', badge: 'Active' },
-        ] as const
-      ).map(({ tone, label, value, badge }) => (
-        <Card key={tone} size="sm" accentBar={tone}>
-          <CardBody className="space-y-2">
-            <div className="text-[11px] font-semibold tracking-wide text-ink-muted uppercase">
-              {label}
-            </div>
-            <div className="font-mono text-2xl font-semibold text-ink tabular-nums">{value}</div>
-            <Badge tone={tone} size="sm">
-              {badge}
-            </Badge>
-          </CardBody>
-        </Card>
-      ))}
     </div>
   ),
 };
