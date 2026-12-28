@@ -110,6 +110,7 @@ export default function OnboardingView({
                 step1State === 'done' ? 'text-ok' : 'font-semibold text-ink',
               )}
               data-step-state={step1State}
+              aria-current={step1State === 'active' ? 'step' : undefined}
             >
               <span
                 className={cn(
@@ -130,6 +131,7 @@ export default function OnboardingView({
                 step2State === 'active' ? 'font-semibold text-ink' : 'text-ink-muted',
               )}
               data-step-state={step2State}
+              aria-current={step2State === 'active' ? 'step' : undefined}
             >
               <span
                 className={cn(
