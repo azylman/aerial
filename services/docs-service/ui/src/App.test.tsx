@@ -258,22 +258,27 @@ describe('App', () => {
     });
     secondRender.unmount();
 
-    // AbortError thrown during doc load is ignored silently.
+    // Deferred fetch rejecting with AbortError after unmount is ignored silently.
+    const abortDeferred: { reject?: (reason: unknown) => void } = {};
     vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
       if (String(input) === './_sidebar.md') {
         return Promise.resolve(new Response('', { status: 404 }));
       }
-      return Promise.reject(new DOMException('aborted', 'AbortError'));
+      return new Promise<Response>((_resolve, reject) => {
+        abortDeferred.reject = reject;
+      });
     });
-    document.title = 'SENTINEL_ABORT';
     const thirdRender = render(<App />);
     await waitFor(() => {
-      expect(screen.getByRole('status')).toBeTruthy();
+      expect(abortDeferred.reject).toBeDefined();
     });
+    document.title = 'SENTINEL_ABORT';
+    thirdRender.unmount();
+    abortDeferred.reject?.(new DOMException('aborted', 'AbortError'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(document.title).toBe('SENTINEL_ABORT');
     expect(screen.queryByRole('alert')).toBeNull();
-    thirdRender.unmount();
   });
 
   it('ignores aborted fetches on unmount during primary and 404 fallback loads', async () => {

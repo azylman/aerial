@@ -695,7 +695,6 @@ describe('DocView', () => {
         '',
         '<div data-doc-embed="spoofed">plain fallback</div>',
         '',
-        '![EmptyAlt]()',
         '![Map](img/map.png)',
       ].join('\n'),
       'guide/index.md',

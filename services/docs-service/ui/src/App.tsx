@@ -103,7 +103,7 @@ export function App() {
         document.title = 'Aerial Docs';
         setDocState({ status: 'error', filePath, message: primary.message });
       } catch (err) {
-        if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+        if (controller.signal.aborted) {
           return;
         }
         document.title = 'Aerial Docs';
