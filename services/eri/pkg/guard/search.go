@@ -139,7 +139,7 @@ func inspectMCPToolCall(args ToolArgs, now time.Time) *Decision {
 		if d := inspectKernelBrowserNavigate(mcpTool, args.Arguments); d != nil {
 			return d
 		}
-		if d := inspectKernelBrowserClick(mcpTool, args.Arguments); d != nil {
+		if d := inspectKernelBrowserTarget(mcpTool, args.Arguments); d != nil {
 			return d
 		}
 	}

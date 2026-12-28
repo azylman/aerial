@@ -30,22 +30,44 @@ func isKernelServer(args ToolArgs) bool {
 
 var snapshotElementRefRE = regexp.MustCompile(`^(?:f\d+)*e\d+$`)
 
-const browserClickSelectorDenyReason = "Raw CSS, XPath, or text selectors on browser_click bypass snapshot-first interaction and trigger anti-bot checkpoints. " +
-	"Read the page with browser_snapshot first, then pass its [ref=...] identifier (e.g. e42) as target."
+func browserSelectorDenyReason(tool string) string {
+	return "Raw CSS, XPath, or text selectors on " + tool + " bypass snapshot-first interaction and trigger anti-bot checkpoints. " +
+		"Read the page with browser_snapshot first, then pass its [ref=...] identifier (e.g. e42) as target."
+}
+
+var kernelTargetTools = map[string]bool{
+	"browser_click": true, "browser_type": true, "browser_hover": true, "browser_select_option": true,
+}
 
 func isSnapshotElementRef(target string) bool {
 	return snapshotElementRefRE.MatchString(strings.TrimSpace(target))
 }
 
-func inspectKernelBrowserClick(tool string, raw json.RawMessage) *Decision {
-	if tool != "browser_click" {
-		return nil
+func inspectKernelBrowserTarget(tool string, raw json.RawMessage) *Decision {
+	deny := &Decision{Decision: DecisionDeny, Reason: browserSelectorDenyReason(tool)}
+	switch {
+	case kernelTargetTools[tool]:
+		target := strings.TrimSpace(stringField(parseRawJSONMap(raw), "target"))
+		if target != "" && !isSnapshotElementRef(target) {
+			return deny
+		}
+	case tool == "browser_fill_form":
+		fields, ok := parseRawJSONMap(raw)["fields"].([]any)
+		if !ok {
+			return nil
+		}
+		for _, f := range fields {
+			fm, ok := f.(map[string]any)
+			if !ok {
+				continue
+			}
+			target := strings.TrimSpace(stringField(fm, "target"))
+			if target != "" && !isSnapshotElementRef(target) {
+				return deny
+			}
+		}
 	}
-	target := strings.TrimSpace(stringField(parseRawJSONMap(raw), "target"))
-	if target == "" || isSnapshotElementRef(target) {
-		return nil
-	}
-	return &Decision{Decision: DecisionDeny, Reason: browserClickSelectorDenyReason}
+	return nil
 }
 
 func inspectKernelBrowserNavigate(tool string, raw json.RawMessage) *Decision {
