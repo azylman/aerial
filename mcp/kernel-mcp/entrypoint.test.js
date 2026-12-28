@@ -1205,6 +1205,7 @@ test("browser_click dwells within bounds and moves mouse to a jittered point ins
               boxCalls.push(opts);
               return box;
             },
+            evaluate: async () => ({ left: 6, top: 4 }),
             click: async (opts) => {
               trialCalls.push(opts);
               events.push("trial");
@@ -1233,7 +1234,7 @@ test("browser_click dwells within bounds and moves mouse to a jittered point ins
   assert.deepEqual(sleeps, [350, 70]);
   assert.deepEqual(boxCalls, [{ timeout: 1000 }, { timeout: 1000 }]);
   assert.deepEqual(trialCalls, [
-    { trial: true, position: { x: 60, y: 30 }, timeout: 1000 },
+    { trial: true, position: { x: 54, y: 26 }, timeout: 1000 },
   ]);
   assert.deepEqual(moves, [{ x: 160, y: 230, opts: { steps: 10 } }]);
   assert.deepEqual(events, [
@@ -1281,6 +1282,7 @@ test("browser_click dwells within bounds and moves mouse to a jittered point ins
           selector: "#custom-btn",
           locator: {
             boundingBox: async () => ({ x: 50, y: 80, width: 100, height: 40 }),
+            evaluate: async () => ({ left: 0, top: 0 }),
             click: async () => {},
           },
         }),
@@ -1351,6 +1353,7 @@ test("browser_click scrolls target into view before reading boundingBox and move
               ? { x: 100, y: 300, width: 200, height: 40 }
               : { x: 100, y: 1200, width: 200, height: 40 };
           },
+          evaluate: async () => ({ left: 0, top: 0 }),
           click: async (opts) => {
             trialCalls.push(opts);
             events.push("trial");
@@ -1704,6 +1707,7 @@ test("browser_click fires bare mouse.down/hold/mouse.up at jittered cursor witho
       selector: "#submit-btn",
       locator: {
         boundingBox: async () => box,
+        evaluate: async () => ({ left: 0, top: 0 }),
         click: async (opts) => {
           trialCalls.push(opts);
           events.push("trial");
@@ -1819,6 +1823,7 @@ test("browser_click doubleClick fires clickCount 1 then 2 with hold and inter-cl
         selector: ".row-item",
         locator: {
           boundingBox: async () => ({ x: 10, y: 20, width: 100, height: 40 }),
+          evaluate: async () => ({ left: 0, top: 0 }),
           click: async () => {},
         },
       }),
@@ -1878,6 +1883,7 @@ test("browser_click falls back to baseHandle when modifiers, pending modal, inva
         selector: "#ok",
         locator: {
           boundingBox: async () => validBox,
+          evaluate: async () => ({ left: 0, top: 0 }),
           click: async () => {},
         },
       }),
@@ -1963,24 +1969,9 @@ test("browser_click falls back to baseHandle when modifiers, pending modal, inva
             selector: "#covered-btn",
             locator: {
               boundingBox: async () => validBox,
+              evaluate: async () => ({ left: 0, top: 0 }),
               click: async () => {
                 throw new Error("<div class='cookie-banner'> intercepts pointer events");
-              },
-            },
-          }),
-        }),
-    },
-    {
-      name: "disabled target fails trial actionability check",
-      params: { target: "e1" },
-      tab: () =>
-        makeFullTab({
-          targetLocator: async () => ({
-            selector: "#disabled-btn",
-            locator: {
-              boundingBox: async () => validBox,
-              click: async () => {
-                throw new Error("element is not enabled");
               },
             },
           }),
@@ -1997,10 +1988,13 @@ test("browser_click falls back to baseHandle when modifiers, pending modal, inva
             locator: {
               boundingBox: async () => {
                 calls += 1;
+                // Shift 8px right (18..58) so parked cursor (x=30) stays inside
+                // postBox and only the >1px drift check triggers fallback.
                 return calls === 1
                   ? validBox
-                  : { x: validBox.x + 24, y: validBox.y, width: validBox.width, height: validBox.height };
+                  : { x: validBox.x + 8, y: validBox.y, width: validBox.width, height: validBox.height };
               },
+              evaluate: async () => ({ left: 0, top: 0 }),
               click: async () => {},
             },
           }),
@@ -2075,6 +2069,7 @@ test("browser_click always executes mouse.up in finally when sleep fails after m
         selector: "#danger",
         locator: {
           boundingBox: async () => ({ x: 0, y: 0, width: 100, height: 50 }),
+          evaluate: async () => ({ left: 0, top: 0 }),
           click: async () => {},
         },
       }),

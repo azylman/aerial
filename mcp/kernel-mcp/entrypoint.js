@@ -1024,16 +1024,35 @@ async function humanizeClick(tab, params, options = {}) {
       return null;
     }
 
-    const relX = x - box.x;
-    const relY = y - box.y;
     const checkResult = await withTimeout(
       (async () => {
         if (typeof locator.click !== "function") {
           return false;
         }
+        // boundingBox() returns the border box while locator.click({ position })
+        // is relative to the padding box, so subtract left/top borders.
+        const borders = await locator.evaluate(
+          (el) => {
+            const cs = window.getComputedStyle(el);
+            return {
+              left: parseFloat(cs.borderLeftWidth) || 0,
+              top: parseFloat(cs.borderTopWidth) || 0,
+            };
+          },
+          undefined,
+          { timeout: probeTimeoutMs }
+        );
+        if (
+          hasPendingModalState(tab) ||
+          !borders ||
+          !Number.isFinite(borders.left) ||
+          !Number.isFinite(borders.top)
+        ) {
+          return false;
+        }
         await locator.click({
           trial: true,
-          position: { x: relX, y: relY },
+          position: { x: x - box.x - borders.left, y: y - box.y - borders.top },
           timeout: probeTimeoutMs,
         });
         if (hasPendingModalState(tab)) {
