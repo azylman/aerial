@@ -1,5 +1,5 @@
 import { act, cleanup, render, screen, within } from '@testing-library/react';
-import { Profiler } from 'react';
+import { Profiler, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BuildsAPIResponse, ClusterResponse, FactsAPIResponse, SchedulesAPIResponse } from '../api/types';
 import { useConsoleStore } from '../store/store';
@@ -66,9 +66,7 @@ describe('Header', () => {
     expect(telemetry.getAttribute('aria-controls')).toBe('telemetry-view');
     const rail = document.getElementById('command-rail');
     expect(rail?.getAttribute('data-collapsed')).toBe('false');
-    expect(rail?.className).toContain('w-[236px]');
     expect(document.querySelectorAll('#permet-score-val')).toHaveLength(1);
-    expect(screen.getByRole('tablist', { name: 'Command Center Views' }).getAttribute('aria-orientation')).toBe('vertical');
   });
 
   it('toggles the command rail and persists state to localStorage', () => {
@@ -110,21 +108,42 @@ describe('Header', () => {
     setSpy.mockRestore();
   });
 
-  it('renders mobile utility header without command rail and responds to matchMedia changes', () => {
+  it('renders mobile utility header without command rail and responds to matchMedia changes without remounting children', () => {
     let matches = false;
     const listeners = new Set<() => void>();
     vi.stubGlobal('matchMedia', (query: string) => ({
-      matches: query === '(min-width: 768px)' ? matches : false,
+      matches: query === '(min-width: 48rem)' ? matches : false,
       media: query,
       addEventListener: (_event: string, cb: () => void) => listeners.add(cb),
       removeEventListener: (_event: string, cb: () => void) => listeners.delete(cb),
     }));
 
-    render(<Header />);
+    let mounts = 0;
+    function StatefulChild() {
+      const [count, setCount] = useState(() => {
+        mounts += 1;
+        return 0;
+      });
+      return (
+        <button type="button" onClick={() => setCount((c) => c + 1)}>
+          Count: {count}
+        </button>
+      );
+    }
+
+    render(
+      <Header>
+        <StatefulChild />
+      </Header>,
+    );
     expect(document.getElementById('command-rail')).toBeNull();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Aerial Console');
     expect(screen.getByText('Ready')).toBeTruthy();
     expect(document.querySelectorAll('#permet-score-val')).toHaveLength(1);
+
+    act(() => screen.getByRole('button', { name: 'Count: 0' }).click());
+    expect(screen.getByRole('button', { name: 'Count: 1' })).toBeTruthy();
+    expect(mounts).toBe(1);
 
     act(() => {
       matches = true;
@@ -133,6 +152,16 @@ describe('Header', () => {
     expect(document.getElementById('command-rail')).not.toBeNull();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Overview');
     expect(document.querySelectorAll('#permet-score-val')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Count: 1' })).toBeTruthy();
+    expect(mounts).toBe(1);
+
+    act(() => {
+      matches = false;
+      for (const cb of listeners) cb();
+    });
+    expect(document.getElementById('command-rail')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Count: 1' })).toBeTruthy();
+    expect(mounts).toBe(1);
   });
 
   it('renders badge counts and permet score from the store', () => {

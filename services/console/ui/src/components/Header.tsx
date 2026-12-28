@@ -28,7 +28,7 @@ export function writeRailCollapsed(collapsed: boolean): void {
   }
 }
 
-const DESKTOP_MEDIA_QUERY = '(min-width: 768px)';
+const DESKTOP_MEDIA_QUERY = '(min-width: 48rem)';
 
 function subscribeDesktopQuery(listener: () => void): () => void {
   if (typeof window.matchMedia !== 'function') return () => undefined;
@@ -303,20 +303,16 @@ export const Header = memo(function Header({ children }: HeaderProps) {
     });
   }, []);
 
-  if (!isDesktop) {
-    return (
-      <div className="hud-container relative z-[1] m-0 flex min-h-dvh w-full max-w-none flex-col gap-0">
-        <WorkspaceHeader mobile />
-        <main className="relative min-w-0 flex-1">{children}</main>
-      </div>
-    );
-  }
-
   return (
-    <div className="hud-container relative z-[1] m-0 flex min-h-dvh w-full max-w-none flex-row gap-0">
-      <CommandRail collapsed={collapsed} onToggle={handleToggle} />
+    <div
+      className={cn(
+        'hud-container relative z-[1] m-0 flex min-h-dvh w-full max-w-none gap-0',
+        isDesktop ? 'flex-row' : 'flex-col',
+      )}
+    >
+      {isDesktop ? <CommandRail collapsed={collapsed} onToggle={handleToggle} /> : null}
       <div className="flex min-w-0 flex-1 flex-col">
-        <WorkspaceHeader />
+        <WorkspaceHeader mobile={!isDesktop} />
         <main className="relative min-w-0 flex-1">{children}</main>
       </div>
     </div>

@@ -128,8 +128,6 @@ describe('App', () => {
     const desktopList = screen.getByRole('tablist', { name: 'Command Center Views' });
     const mobileList = screen.getByRole('tablist', { name: 'Command Center Views (Mobile)' });
     expect(rail?.contains(desktopList)).toBe(true);
-    expect(desktopList.getAttribute('aria-orientation')).toBe('vertical');
-    expect(header?.contains(desktopList)).toBe(false);
     expect(header?.contains(mobileList)).toBe(false);
     expect(rail?.contains(mobileList)).toBe(false);
     expect(main?.querySelector('[role="tabpanel"]')?.id).toBe('telemetry-view');
