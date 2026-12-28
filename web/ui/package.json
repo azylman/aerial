@@ -15,7 +15,9 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "storybook": "storybook dev -p 6006",
-    "build-storybook": "storybook build -o storybook-static"
+    "build-storybook": "storybook build -o storybook-static",
+    "build:pkg": "node scripts/build-pkg.mjs",
+    "verify-pkg": "node scripts/verify-pkg.mjs"
   },
   "dependencies": {
     "@base-ui/react": "1.10.0",

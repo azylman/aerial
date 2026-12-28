@@ -1,0 +1,119 @@
+name: Publish @azylman/aerial-ui
+
+on:
+  push:
+    tags:
+      - 'ui-v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Package version to build/publish (e.g. 0.2.0 or ui-v0.2.0). Defaults to 0.1.0 on dry runs.'
+        required: false
+        type: string
+      dry_run:
+        description: 'Run npm publish --dry-run instead of publishing to npm'
+        required: false
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: ui-npm-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build, Verify & Publish npm Package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: '10'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+
+      - name: Install Workspace Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck & Test @aerial/ui
+        run: |
+          pnpm --filter @aerial/ui run typecheck
+          pnpm --filter @aerial/ui run test
+
+      - name: Resolve Publish Parameters
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            DRY_RUN="${INPUT_DRY_RUN:-true}"
+            RAW_VERSION="${INPUT_VERSION:-}"
+            if [ -z "$RAW_VERSION" ]; then
+              if [ "$DRY_RUN" = "true" ]; then
+                RAW_VERSION="0.1.0"
+              else
+                echo "::error::inputs.version is required when dry_run is false." >&2
+                exit 1
+              fi
+            fi
+          else
+            DRY_RUN="false"
+            RAW_VERSION="$REF_NAME"
+          fi
+
+          VERSION="${RAW_VERSION#ui-v}"
+          VERSION="${VERSION#v}"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid semver version: $RAW_VERSION (normalized: $VERSION)" >&2
+            exit 1
+          fi
+
+          CORE_VERSION="${VERSION%%+*}"
+          if [[ "$CORE_VERSION" == *-* ]]; then
+            DIST_TAG="next"
+          else
+            DIST_TAG="latest"
+          fi
+
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "dry_run=${DRY_RUN}" >> "$GITHUB_OUTPUT"
+          echo "dist_tag=${DIST_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Build & Verify @azylman/aerial-ui Package
+        env:
+          AERIAL_UI_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          pnpm --filter @aerial/ui run build:pkg
+          pnpm --filter @aerial/ui run verify-pkg
+
+      - name: Publish to npm
+        working-directory: web/ui/dist-pkg
+        env:
+          DRY_RUN: ${{ steps.meta.outputs.dry_run }}
+          DIST_TAG: ${{ steps.meta.outputs.dist_tag }}
+        run: |
+          set -euo pipefail
+          if [ "$DRY_RUN" = "true" ]; then
+            npm publish --provenance --access public --tag "$DIST_TAG" --dry-run
+          else
+            npm publish --provenance --access public --tag "$DIST_TAG"
+          fi
