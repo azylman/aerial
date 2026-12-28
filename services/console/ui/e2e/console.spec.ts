@@ -55,7 +55,8 @@ async function assertExpectation(page: Page, want: Expectation): Promise<void> {
   }
   for (const text of want.texts) {
     const inActive = page.locator('.view-panel.active').getByText(text, { exact: true });
-    const target = (await inActive.count()) > 0 ? inActive.first() : page.getByText(text, { exact: true }).first();
+    const target =
+      (await inActive.count()) > 0 ? inActive.first() : page.getByText(text, { exact: true }).filter({ visible: true }).first();
     await expect(target, `text "${text}"`).toBeVisible();
   }
   for (const { selector, count } of want.counts) {

@@ -13,6 +13,35 @@ import scheduleRuns from './fixtures/schedule-runs.json' with { type: 'json' };
 import schedules from './fixtures/schedules.json' with { type: 'json' };
 import status from './fixtures/status.json' with { type: 'json' };
 
+const STARTPAGE_CONFIG = {
+  title: 'Aerial',
+  weather_enabled: false,
+  groups: [
+    {
+      name: 'Aerial Core',
+      order: 0,
+      columns: 3,
+      items: [
+        {
+          id: 'aerial-core-aerial-console',
+          name: 'Aerial Console',
+          href: '/console/',
+          icon: 'console',
+          description: 'Telemetry, active tasks, memory, schedules, and builds',
+          has_health: false,
+        },
+      ],
+    },
+  ],
+  bookmarks: [],
+};
+
+const STARTPAGE_WIDGETS = {
+  fetched_at: '2026-11-08T12:00:00Z',
+  health: {},
+  widgets: {},
+};
+
 const FIXED: Readonly<Record<string, unknown>> = {
   '/console/api/status': status,
   '/console/api/schedules': schedules,
@@ -25,33 +54,8 @@ const FIXED: Readonly<Record<string, unknown>> = {
   '/console/api/docket/tasks?status=wont_do': docketTasks.wont_do,
   '/console/api/docket/tasks?status=all': docketTasks.all,
   '/console/api/docket/search?q=kiosk&status=open': docketSearch['q=kiosk&status=open'],
-  '/console/api/startpage': {
-    title: 'Aerial',
-    weather_enabled: false,
-    groups: [
-      {
-        name: 'Aerial Core',
-        order: 0,
-        columns: 3,
-        items: [
-          {
-            id: 'aerial-core-aerial-console',
-            name: 'Aerial Console',
-            href: '/console/',
-            icon: 'console',
-            description: 'Telemetry, active tasks, memory, schedules, and builds',
-            has_health: false,
-          },
-        ],
-      },
-    ],
-    bookmarks: [],
-  },
-  '/console/api/startpage/widgets': {
-    fetched_at: '2026-11-08T12:00:00Z',
-    health: {},
-    widgets: {},
-  },
+  '/api/startpage': STARTPAGE_CONFIG,
+  '/api/startpage/widgets': STARTPAGE_WIDGETS,
 };
 
 const DETAIL_ROUTES: readonly (readonly [prefix: string, bodies: Readonly<Record<string, unknown>>])[] = [
@@ -86,6 +90,27 @@ export async function serveFixtures(page: Page): Promise<string[]> {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
   return unexpected;
+}
+
+/** Serves Startpage fixtures at `/` and records every API request so Console calls fail loudly. */
+export async function serveStartpageFixtures(
+  page: Page,
+): Promise<{ readonly requested: string[]; readonly unexpected: string[] }> {
+  const requested: string[] = [];
+  const unexpected: string[] = [];
+  await page.route('**/api/**', async (route: Route) => {
+    const { pathname, search } = new URL(route.request().url());
+    const key = pathname + search;
+    requested.push(key);
+    const body = key === '/api/startpage' || key === '/api/startpage/widgets' ? FIXED[key] : undefined;
+    if (body === undefined) {
+      unexpected.push(`${route.request().method()} ${key}`);
+      await route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"unexpected api"}' });
+      return;
+    }
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  });
+  return { requested, unexpected };
 }
 
 /**
