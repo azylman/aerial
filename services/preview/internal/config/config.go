@@ -22,6 +22,8 @@ const (
 	DefaultDataDir = "/data/previews"
 	// DefaultStorybookDir is the default directory containing the bundled @aerial/ui Storybook static build.
 	DefaultStorybookDir = "/app/storybook"
+	// DefaultUIDir is the default directory containing the built React preview UI assets.
+	DefaultUIDir = "/app/ui"
 	// DefaultTTL is the default retention window for a published preview.
 	DefaultTTL = 72 * time.Hour
 	// DefaultMaxBundleBytes caps incoming raw or gzip-compressed archive size (50 MiB).
@@ -43,6 +45,7 @@ type Config struct {
 	Port              int           `yaml:"port"`
 	DataDir           string        `yaml:"data_dir"`
 	StorybookDir      string        `yaml:"storybook_dir"`
+	UIDir             string        `yaml:"ui_dir"`
 	DefaultTTL        time.Duration `yaml:"default_ttl"`
 	MaxBundleBytes    int64         `yaml:"max_bundle_bytes"`
 	MaxExtractedBytes int64         `yaml:"max_extracted_bytes"`
@@ -56,6 +59,7 @@ func defaultConfig() Config {
 		Port:              DefaultPort,
 		DataDir:           DefaultDataDir,
 		StorybookDir:      DefaultStorybookDir,
+		UIDir:             DefaultUIDir,
 		DefaultTTL:        DefaultTTL,
 		MaxBundleBytes:    DefaultMaxBundleBytes,
 		MaxExtractedBytes: DefaultMaxExtractedBytes,
@@ -93,6 +97,7 @@ func Parse(data []byte) (Config, error) {
 	}
 	cfg.DataDir = strings.TrimSpace(cfg.DataDir)
 	cfg.StorybookDir = strings.TrimSpace(cfg.StorybookDir)
+	cfg.UIDir = strings.TrimSpace(cfg.UIDir)
 	if err := validate(cfg); err != nil {
 		return Config{}, err
 	}
