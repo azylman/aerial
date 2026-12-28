@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect } from 'react';
+import { useEffect } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { App } from './App';
 
@@ -17,7 +17,9 @@ function setRouteHash(hash: string): void {
 }
 
 function SiteRouteFrame({ hash, openSearch = false }: SiteRouteFrameProps) {
-  useLayoutEffect(() => {
+  useEffect(() => {
+    // Runs after App's passive hashchange effect (child effects flush before parent effects),
+    // covering direct renders without Storybook beforeEach and in-place hash prop updates.
     setRouteHash(hash);
   }, [hash]);
 
@@ -47,34 +49,28 @@ const meta: Meta<typeof App> = {
 export default meta;
 type Story = StoryObj<typeof App>;
 
-export const Landing: Story = {
-  render: () => <SiteRouteFrame hash="" />,
-};
+function makeRouteStory(hash: string, openSearch = false): Story {
+  return {
+    beforeEach: () => {
+      // Set the route hash before App mounts so useHashRoute's useState initializer reads it.
+      setRouteHash(hash);
+    },
+    render: () => <SiteRouteFrame hash={hash} openSearch={openSearch} />,
+  };
+}
 
-export const Comparison: Story = {
-  render: () => <SiteRouteFrame hash="#comparison" />,
-};
+export const Landing: Story = makeRouteStory('');
 
-export const UseCases: Story = {
-  render: () => <SiteRouteFrame hash="#use-cases" />,
-};
+export const Comparison: Story = makeRouteStory('#comparison');
 
-export const SoftwareFactory: Story = {
-  render: () => <SiteRouteFrame hash="#software-factory" />,
-};
+export const UseCases: Story = makeRouteStory('#use-cases');
 
-export const Quickstart: Story = {
-  render: () => <SiteRouteFrame hash="#quickstart" />,
-};
+export const SoftwareFactory: Story = makeRouteStory('#software-factory');
 
-export const Docs: Story = {
-  render: () => <SiteRouteFrame hash="#/docs" />,
-};
+export const Quickstart: Story = makeRouteStory('#quickstart');
 
-export const Changelog: Story = {
-  render: () => <SiteRouteFrame hash="#/changelog" />,
-};
+export const Docs: Story = makeRouteStory('#/docs');
 
-export const SearchModal: Story = {
-  render: () => <SiteRouteFrame hash="" openSearch />,
-};
+export const Changelog: Story = makeRouteStory('#/changelog');
+
+export const SearchModal: Story = makeRouteStory('', true);
