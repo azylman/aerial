@@ -55,6 +55,10 @@ const DEFAULT_CLICK_HOLD_MAX_MS = 100;
 const DEFAULT_CLICK_MOVE_STEPS_MIN = 6;
 const DEFAULT_CLICK_MOVE_STEPS_MAX = 14;
 const DEFAULT_CLICK_PROBE_TIMEOUT_MS = 1000;
+const DEFAULT_TYPE_CHAR_DELAY_MIN_MS = 35;
+const DEFAULT_TYPE_CHAR_DELAY_MAX_MS = 125;
+const DEFAULT_TYPE_SUBMIT_DELAY_MIN_MS = 150;
+const DEFAULT_TYPE_SUBMIT_DELAY_MAX_MS = 350;
 const TIMED_OUT = Symbol("timed_out");
 const CDP_RETRY_MAX_ATTEMPTS = 4;
 const CDP_RETRY_BASE_DELAY_MS = 500;
@@ -1174,6 +1178,123 @@ async function performBareCursorClick(
   return true;
 }
 
+async function performHumanizedType(tab, params, response, signal, options = {}) {
+  if (
+    !tab ||
+    hasPendingModalState(tab) ||
+    !params ||
+    !params.slowly ||
+    typeof tab.targetLocator !== "function" ||
+    typeof tab.waitForCompletion !== "function" ||
+    !tab.page ||
+    !tab.page.keyboard ||
+    typeof tab.page.keyboard.type !== "function"
+  ) {
+    return false;
+  }
+
+  const resolved = await tab.targetLocator(params);
+  const locator = resolved && resolved.locator;
+  if (!locator || hasPendingModalState(tab)) {
+    return false;
+  }
+  const selector = resolved.selector;
+
+  const secret =
+    tab.context && typeof tab.context.lookupSecret === "function"
+      ? tab.context.lookupSecret(params.text)
+      : { value: typeof params.text === "string" ? params.text : "", isSecret: false };
+  const secretValue =
+    secret && typeof secret.value === "string"
+      ? secret.value
+      : typeof params.text === "string"
+        ? params.text
+        : "";
+
+  const minCharDelay =
+    typeof options.typeCharDelayMinMs === "number" &&
+    Number.isFinite(options.typeCharDelayMinMs)
+      ? Math.max(0, options.typeCharDelayMinMs)
+      : DEFAULT_TYPE_CHAR_DELAY_MIN_MS;
+  const maxCharDelay =
+    typeof options.typeCharDelayMaxMs === "number" &&
+    Number.isFinite(options.typeCharDelayMaxMs)
+      ? Math.max(minCharDelay, options.typeCharDelayMaxMs)
+      : Math.max(minCharDelay, DEFAULT_TYPE_CHAR_DELAY_MAX_MS);
+  const minSubmitDelay =
+    typeof options.typeSubmitDelayMinMs === "number" &&
+    Number.isFinite(options.typeSubmitDelayMinMs)
+      ? Math.max(0, options.typeSubmitDelayMinMs)
+      : DEFAULT_TYPE_SUBMIT_DELAY_MIN_MS;
+  const maxSubmitDelay =
+    typeof options.typeSubmitDelayMaxMs === "number" &&
+    Number.isFinite(options.typeSubmitDelayMaxMs)
+      ? Math.max(minSubmitDelay, options.typeSubmitDelayMaxMs)
+      : Math.max(minSubmitDelay, DEFAULT_TYPE_SUBMIT_DELAY_MAX_MS);
+  const sleep =
+    typeof options.sleep === "function" ? options.sleep : defaultSleep;
+  const random =
+    typeof options.random === "function" ? options.random : Math.random;
+  const nextDelayMs = (min, max) => Math.round(min + random() * (max - min));
+  const checkAborted = () => {
+    if (signal && typeof signal.throwIfAborted === "function") {
+      signal.throwIfAborted();
+    }
+  };
+
+  const runType = async () => {
+    if (response && typeof response.setIncludeSnapshot === "function") {
+      response.setIncludeSnapshot();
+    }
+    await tab.waitForCompletion(async () => {
+      if (typeof locator.focus === "function") {
+        await locator.focus(tab.actionTimeoutOptions);
+      } else if (typeof locator.click === "function") {
+        await locator.click(tab.actionTimeoutOptions);
+      }
+      const chars = Array.from(secretValue);
+      for (let i = 0; i < chars.length; i += 1) {
+        checkAborted();
+        await tab.page.keyboard.type(chars[i]);
+        if (i < chars.length - 1) {
+          const delayMs = nextDelayMs(minCharDelay, maxCharDelay);
+          if (delayMs > 0) {
+            await sleep(delayMs);
+          }
+        }
+      }
+      if (params.submit) {
+        checkAborted();
+        const submitDelayMs = nextDelayMs(minSubmitDelay, maxSubmitDelay);
+        if (submitDelayMs > 0) {
+          await sleep(submitDelayMs);
+        }
+        checkAborted();
+        if (response && typeof response.addAction === "function") {
+          response.addAction({
+            name: "press",
+            selector,
+            key: "Enter",
+            modifiers: 0,
+          });
+        }
+        if (typeof locator.press === "function") {
+          await locator.press("Enter", tab.actionTimeoutOptions);
+        } else if (typeof tab.page.keyboard.press === "function") {
+          await tab.page.keyboard.press("Enter");
+        }
+      }
+    });
+  };
+
+  if (typeof tab.raceAgainstNewModalState === "function") {
+    await tab.raceAgainstNewModalState(runType);
+  } else {
+    await runType();
+  }
+  return true;
+}
+
 function hardenTools(tools, options = {}) {
   const list = tools && tools.browserTools;
   if (!Array.isArray(list)) {
@@ -1261,7 +1382,7 @@ function hardenTools(tools, options = {}) {
           // Best effort: fall back to upstream behavior.
         }
       }
-      let bareClicked = false;
+      let handled = false;
       if (isBrowserClick) {
         const tab =
           typeof context.currentTab === "function"
@@ -1269,7 +1390,7 @@ function hardenTools(tools, options = {}) {
             : null;
         const clickTarget = await humanizeClick(tab, params, options);
         if (clickTarget && !hasPendingModalState(tab)) {
-          bareClicked = await performBareCursorClick(
+          handled = await performBareCursorClick(
             tab,
             params,
             response,
@@ -1277,9 +1398,21 @@ function hardenTools(tools, options = {}) {
             options
           );
         }
+      } else if (isBrowserType && params && params.slowly === true) {
+        const tab =
+          typeof context.currentTab === "function"
+            ? context.currentTab()
+            : null;
+        handled = await performHumanizedType(
+          tab,
+          params,
+          response,
+          signal,
+          options
+        );
       }
       let result;
-      if (!bareClicked) {
+      if (!handled) {
         result = await baseHandle.call(
           tool,
           context,

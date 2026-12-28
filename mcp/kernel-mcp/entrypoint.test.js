@@ -2072,3 +2072,558 @@ test("browser_click always executes mouse.up in finally when sleep fails after m
     "up:left:1",
   ]);
 });
+
+test("browser_type with slowly defaulted or true focuses input, clears on default, and types Unicode-safe chars with jittered sleep without baseHandle", async () => {
+  resetSensitiveState();
+  const events = [];
+  const sleeps = [];
+  let includeSnapshotCalls = 0;
+  let baseHandleCalls = 0;
+  let domScanCalls = 0;
+  const actionTimeoutOptions = { timeout: 5000 };
+  const browserTools = [
+    {
+      schema: { name: "browser_type" },
+      async handle() {
+        baseHandleCalls += 1;
+        return "base-handle";
+      },
+    },
+  ];
+  hardenTools(
+    { browserTools },
+    {
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        events.push(`sleep:${ms}`);
+      },
+      // 'a' -> '🚀' (r=0 -> 35ms), '🚀' -> 'b' (r=1 -> 125ms)
+      random: makeRandomSeq([0, 1]),
+    }
+  );
+  const tab = {
+    actionTimeoutOptions,
+    modalStates: () => [],
+    targetLocator: async () => ({
+      selector: "#search",
+      locator: {
+        getAttribute: async () => "text",
+        fill: async (v) => events.push(`fill:${v}`),
+        focus: async (opts) => {
+          assert.equal(opts, actionTimeoutOptions);
+          events.push("focus");
+        },
+      },
+    }),
+    raceAgainstNewModalState: async (fn) => {
+      events.push("race:start");
+      const out = await fn();
+      events.push("race:end");
+      return out;
+    },
+    waitForCompletion: async (fn) => {
+      events.push("wait:start");
+      const out = await fn();
+      events.push("wait:end");
+      return out;
+    },
+    page: {
+      locator: () => {
+        domScanCalls += 1;
+        return { count: async () => 0 };
+      },
+      keyboard: {
+        type: async (ch) => events.push(`type:${ch}`),
+      },
+    },
+  };
+  const response = {
+    setIncludeSnapshot: () => {
+      includeSnapshotCalls += 1;
+      events.push("snapshot");
+    },
+  };
+  const context = {
+    redactSecrets: (s) => s,
+    currentTab: () => tab,
+  };
+
+  const result = await browserTools[0].handle(
+    context,
+    { target: "e1", text: "a🚀b" },
+    response,
+    null
+  );
+  assert.equal(result, undefined);
+  assert.equal(baseHandleCalls, 0);
+  assert.equal(includeSnapshotCalls, 1);
+  assert.equal(domScanCalls, 1);
+  assert.deepEqual(sleeps, [35, 125]);
+  assert.deepEqual(events, [
+    "fill:",
+    "race:start",
+    "snapshot",
+    "wait:start",
+    "focus",
+    "type:a",
+    "sleep:35",
+    "type:🚀",
+    "sleep:125",
+    "type:b",
+    "wait:end",
+    "race:end",
+  ]);
+
+  // Explicit slowly: true does not clear the field and falls back to locator.click when focus is absent.
+  const explicitEvents = [];
+  const customTools = [
+    {
+      schema: { name: "browser_type" },
+      async handle() {
+        baseHandleCalls += 1;
+        return "base-handle";
+      },
+    },
+  ];
+  hardenTools(
+    { browserTools: customTools },
+    {
+      typeCharDelayMinMs: 20,
+      typeCharDelayMaxMs: 60,
+      sleep: async (ms) => explicitEvents.push(`sleep:${ms}`),
+      random: () => 0.5,
+    }
+  );
+  await customTools[0].handle(
+    {
+      redactSecrets: (s) => s,
+      currentTab: () => ({
+        actionTimeoutOptions,
+        modalStates: () => [],
+        targetLocator: async () => ({
+          selector: "#note",
+          locator: {
+            fill: async (v) => explicitEvents.push(`fill:${v}`),
+            click: async (opts) => {
+              assert.equal(opts, actionTimeoutOptions);
+              explicitEvents.push("click-focus");
+            },
+          },
+        }),
+        waitForCompletion: async (fn) => fn(),
+        page: {
+          locator: () => ({ count: async () => 0 }),
+          keyboard: {
+            type: async (ch) => explicitEvents.push(`type:${ch}`),
+          },
+        },
+      }),
+    },
+    { target: "e2", text: "hi", slowly: true },
+    response,
+    null
+  );
+  assert.equal(baseHandleCalls, 0);
+  assert.equal(includeSnapshotCalls, 2);
+  assert.deepEqual(explicitEvents, [
+    "click-focus",
+    "type:h",
+    "sleep:40",
+    "type:i",
+  ]);
+});
+
+test("browser_type with submit: true adds randomized pre-submit pause before recording and pressing Enter", async () => {
+  resetSensitiveState();
+  const events = [];
+  const actions = [];
+  const actionTimeoutOptions = { timeout: 3000 };
+  let baseHandleCalls = 0;
+  const browserTools = [
+    {
+      schema: { name: "browser_type" },
+      async handle() {
+        baseHandleCalls += 1;
+        return "base-handle";
+      },
+    },
+  ];
+  hardenTools(
+    { browserTools },
+    {
+      sleep: async (ms) => events.push(`sleep:${ms}`),
+      // char delay r=0.5 -> 80ms, submit delay r=0.25 -> 200ms
+      random: makeRandomSeq([0.5, 0.25]),
+    }
+  );
+  const response = {
+    setIncludeSnapshot: () => events.push("snapshot"),
+    addAction: (action) => {
+      actions.push(action);
+      events.push(`action:${action.name}:${action.key}`);
+    },
+  };
+  await browserTools[0].handle(
+    {
+      redactSecrets: (s) => s,
+      currentTab: () => ({
+        actionTimeoutOptions,
+        modalStates: () => [],
+        targetLocator: async () => ({
+          selector: "#query",
+          locator: {
+            focus: async () => events.push("focus"),
+            press: async (key, opts) => {
+              assert.equal(opts, actionTimeoutOptions);
+              events.push(`locator.press:${key}`);
+            },
+          },
+        }),
+        waitForCompletion: async (fn) => fn(),
+        page: {
+          locator: () => ({ count: async () => 0 }),
+          keyboard: {
+            type: async (ch) => events.push(`type:${ch}`),
+            press: async (key) => events.push(`keyboard.press:${key}`),
+          },
+        },
+      }),
+    },
+    { target: "e3", text: "go", slowly: true, submit: true },
+    response,
+    null
+  );
+  assert.equal(baseHandleCalls, 0);
+  assert.deepEqual(actions, [
+    { name: "press", selector: "#query", key: "Enter", modifiers: 0 },
+  ]);
+  assert.deepEqual(events, [
+    "snapshot",
+    "focus",
+    "type:g",
+    "sleep:80",
+    "type:o",
+    "sleep:200",
+    "action:press:Enter",
+    "locator.press:Enter",
+  ]);
+
+  // Falls back to page.keyboard.press("Enter") when locator.press is unavailable and honors custom submit bounds.
+  const kbEvents = [];
+  const customTools = [
+    {
+      schema: { name: "browser_type" },
+      async handle() {
+        baseHandleCalls += 1;
+        return "base-handle";
+      },
+    },
+  ];
+  hardenTools(
+    { browserTools: customTools },
+    {
+      typeSubmitDelayMinMs: 200,
+      typeSubmitDelayMaxMs: 400,
+      sleep: async (ms) => kbEvents.push(`sleep:${ms}`),
+      random: () => 0.75,
+    }
+  );
+  await customTools[0].handle(
+    {
+      redactSecrets: (s) => s,
+      currentTab: () => ({
+        modalStates: () => [],
+        targetLocator: async () => ({
+          selector: "#query2",
+          locator: {
+            focus: async () => kbEvents.push("focus"),
+          },
+        }),
+        waitForCompletion: async (fn) => fn(),
+        page: {
+          locator: () => ({ count: async () => 0 }),
+          keyboard: {
+            type: async (ch) => kbEvents.push(`type:${ch}`),
+            press: async (key) => kbEvents.push(`keyboard.press:${key}`),
+          },
+        },
+      }),
+    },
+    { target: "e4", text: "x", slowly: true, submit: true },
+    {
+      setIncludeSnapshot: () => kbEvents.push("snapshot"),
+      addAction: (a) => kbEvents.push(`action:${a.key}`),
+    },
+    null
+  );
+  assert.equal(baseHandleCalls, 0);
+  assert.deepEqual(kbEvents, [
+    "snapshot",
+    "focus",
+    "type:x",
+    "sleep:350",
+    "action:Enter",
+    "keyboard.press:Enter",
+  ]);
+});
+
+test("browser_type respects signal abort during humanized typing and pre-submit pause", async () => {
+  resetSensitiveState();
+  const controller = new AbortController();
+  const events = [];
+  const browserTools = [
+    {
+      schema: { name: "browser_type" },
+      async handle() {
+        events.push("base-handle");
+        return "base-handle";
+      },
+    },
+  ];
+  hardenTools(
+    { browserTools },
+    {
+      sleep: async (ms) => {
+        events.push(`sleep:${ms}`);
+        controller.abort(new Error("cancelled"));
+      },
+      random: () => 0,
+    }
+  );
+  const context = {
+    redactSecrets: (s) => s,
+    currentTab: () => ({
+      modalStates: () => [],
+      targetLocator: async () => ({
+        selector: "#q",
+        locator: {
+          focus: async () => events.push("focus"),
+          press: async (k) => events.push(`press:${k}`),
+        },
+      }),
+      waitForCompletion: async (fn) => fn(),
+      page: {
+        locator: () => ({ count: async () => 0 }),
+        keyboard: {
+          type: async (ch) => events.push(`type:${ch}`),
+        },
+      },
+    }),
+  };
+
+  await assert.rejects(
+    () =>
+      browserTools[0].handle(
+        context,
+        { target: "e1", text: "ab", slowly: true, submit: true },
+        { addAction: () => events.push("action") },
+        controller.signal
+      ),
+    /cancelled/
+  );
+  assert.deepEqual(events, ["focus", "type:a", "sleep:35"]);
+});
+
+test("browser_type falls back cleanly to baseHandle for slowly false, multiline, long, VALUE_INPUT_TYPES, modal, or missing keyboard.type", async () => {
+  resetSensitiveState();
+  const makeBaseTab = (overrides = {}) => ({
+    modalStates: () => [],
+    targetLocator: async () => ({
+      selector: "#field",
+      locator: {
+        getAttribute: async () => "text",
+        fill: async () => {},
+        focus: async () => {
+          throw new Error("focus should not run");
+        },
+      },
+    }),
+    waitForCompletion: async (fn) => fn(),
+    page: {
+      locator: () => ({ count: async () => 0 }),
+      keyboard: {
+        type: async () => {
+          throw new Error("keyboard.type should not run");
+        },
+      },
+    },
+    ...overrides,
+  });
+
+  const cases = [
+    {
+      name: "explicit slowly: false",
+      params: { target: "e1", text: "hello", slowly: false },
+      tab: () => makeBaseTab(),
+    },
+    {
+      name: "multiline text",
+      params: { target: "e1", text: "line1\nline2" },
+      tab: () => makeBaseTab(),
+    },
+    {
+      name: "long text > 500 chars",
+      params: { target: "e1", text: "x".repeat(501) },
+      tab: () => makeBaseTab(),
+    },
+    {
+      name: "VALUE_INPUT_TYPES date input",
+      params: { target: "e1", text: "2027-01-05" },
+      tab: () =>
+        makeBaseTab({
+          targetLocator: async () => ({
+            selector: "#date",
+            locator: {
+              getAttribute: async () => "date",
+              fill: async () => {
+                throw new Error("date input should not be cleared");
+              },
+            },
+          }),
+        }),
+    },
+    {
+      name: "pending modal state",
+      params: { target: "e1", text: "hi" },
+      tab: () => makeBaseTab({ modalStates: () => [{ type: "dialog" }] }),
+    },
+    {
+      name: "modal opens during targetLocator",
+      params: { target: "e1", text: "hi", slowly: true },
+      tab: () => {
+        const states = [];
+        return makeBaseTab({
+          modalStates: () => states,
+          targetLocator: async () => {
+            states.push({ type: "dialog" });
+            return {
+              selector: "#field",
+              locator: {
+                focus: async () => {
+                  throw new Error("focus should not run");
+                },
+              },
+            };
+          },
+        });
+      },
+    },
+    {
+      name: "missing keyboard.type",
+      params: { target: "e1", text: "hi" },
+      tab: () =>
+        makeBaseTab({
+          page: { locator: () => ({ count: async () => 0 }), keyboard: {} },
+        }),
+    },
+    {
+      name: "missing waitForCompletion",
+      params: { target: "e1", text: "hi" },
+      tab: () => makeBaseTab({ waitForCompletion: undefined }),
+    },
+    {
+      name: "null locator",
+      params: { target: "e1", text: "hi", slowly: true },
+      tab: () => makeBaseTab({ targetLocator: async () => ({ locator: null }) }),
+    },
+  ];
+
+  for (const tc of cases) {
+    let baseHandleCalls = 0;
+    const browserTools = [
+      {
+        schema: { name: "browser_type" },
+        async handle() {
+          baseHandleCalls += 1;
+          return `fallback:${tc.name}`;
+        },
+      },
+    ];
+    hardenTools(
+      { browserTools },
+      { sleep: async () => {}, random: () => 0.5 }
+    );
+    const res = await browserTools[0].handle(
+      { redactSecrets: (s) => s, currentTab: tc.tab },
+      tc.params,
+      {},
+      null
+    );
+    assert.equal(res, `fallback:${tc.name}`, tc.name);
+    assert.equal(baseHandleCalls, 1, tc.name);
+  }
+});
+
+test("browser_type humanized path preserves lookupSecret resolution, secret redaction, and DOM scan", async () => {
+  resetSensitiveState();
+  const typed = [];
+  const cleared = [];
+  let lookupCalls = 0;
+  let domScanCalls = 0;
+  const browserTools = [
+    {
+      schema: { name: "browser_type" },
+      async handle() {
+        throw new Error("baseHandle should not run");
+      },
+    },
+  ];
+  hardenTools(
+    { browserTools },
+    { sleep: async () => {}, random: () => 0 }
+  );
+  const context = {
+    redactSecrets: (s) => s,
+    currentTab: () => ({
+      modalStates: () => [],
+      context: {
+        lookupSecret: (text) => {
+          lookupCalls += 1;
+          assert.equal(text, "<secret>PW</secret>");
+          return { value: "S3cr3t!", isSecret: true };
+        },
+      },
+      targetLocator: async () => ({
+        selector: "#pw",
+        locator: {
+          getAttribute: async (attr) => (attr === "type" ? "password" : ""),
+          fill: async (v) => cleared.push(v),
+          focus: async () => {},
+        },
+      }),
+      waitForCompletion: async (fn) => fn(),
+      page: {
+        locator: () => {
+          domScanCalls += 1;
+          return {
+            count: async () => 1,
+            nth: () => ({
+              inputValue: async () => "Autofilled#123",
+              getAttribute: async (attr) => (attr === "type" ? "password" : ""),
+            }),
+          };
+        },
+        keyboard: {
+          type: async (ch) => typed.push(ch),
+        },
+      },
+    }),
+  };
+
+  await browserTools[0].handle(
+    context,
+    { target: "e9", text: "<secret>PW</secret>" },
+    { setIncludeSnapshot: () => {} },
+    null
+  );
+  assert.equal(lookupCalls, 1);
+  assert.equal(domScanCalls, 1);
+  assert.deepEqual(cleared, [""]);
+  assert.equal(typed.join(""), "S3cr3t!");
+  assert.equal(
+    context.redactSecrets(
+      '- textbox "field" [ref=e9]: "raw"\nval=<secret>PW</secret> dom=Autofilled#123'
+    ),
+    '- textbox "field" [ref=e9]: [REDACTED_SECRET]\nval=[REDACTED_SECRET] dom=[REDACTED_SECRET]'
+  );
+});
