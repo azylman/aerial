@@ -54,8 +54,6 @@ const FIXED: Readonly<Record<string, unknown>> = {
   '/console/api/docket/tasks?status=wont_do': docketTasks.wont_do,
   '/console/api/docket/tasks?status=all': docketTasks.all,
   '/console/api/docket/search?q=kiosk&status=open': docketSearch['q=kiosk&status=open'],
-  '/console/api/startpage': STARTPAGE_CONFIG,
-  '/console/api/startpage/widgets': STARTPAGE_WIDGETS,
   '/api/startpage': STARTPAGE_CONFIG,
   '/api/startpage/widgets': STARTPAGE_WIDGETS,
 };
