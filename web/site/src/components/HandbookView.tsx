@@ -1,5 +1,5 @@
-import { type ChangeEvent, useEffect, useRef, useState } from 'react';
-import { Banner, type BannerTone, cn, CopyButton, EmptyState } from '@aerial/ui';
+import { useEffect, useState } from 'react';
+import { Banner, type BannerTone, cn, CopyButton } from '@aerial/ui';
 import {
   type ChapterCallout,
   type CodeSnippet,
@@ -47,10 +47,10 @@ const CALLOUT_TONE_MAP: Record<ChapterCallout['type'], BannerTone> = {
 };
 
 const CALLOUT_VARIANT_CLASSES: Record<ChapterCallout['type'], string> = {
-  note: 'border-l-info bg-[rgb(var(--ae-info-rgb)/0.08)]',
-  tip: 'border-l-ok bg-[rgb(var(--ae-ok-rgb)/0.08)]',
-  warning: 'border-l-warn bg-[rgb(var(--ae-warn-rgb)/0.08)]',
-  important: 'border-l-accent bg-[rgb(var(--ae-accent-rgb)/0.08)] [&_svg]:text-accent',
+  note: 'border-l-info',
+  tip: 'border-l-ok',
+  warning: 'border-l-warn',
+  important: 'border-l-accent [&_svg]:text-accent',
 };
 
 function renderCallout(sectionId: string, callout: ChapterCallout) {
@@ -60,7 +60,7 @@ function renderCallout(sectionId: string, callout: ChapterCallout) {
       role="note"
       title={callout.title}
       className={cn(
-        'my-6 rounded-lg border-[0.5px] border-l-4 border-[var(--ae-glass-hairline)] px-5 py-4 shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md',
+        'my-6 rounded-xl border border-border border-l-4 bg-surface px-5 py-4',
         CALLOUT_VARIANT_CLASSES[callout.type]
       )}
       data-testid={`callout-${sectionId}`}
@@ -83,25 +83,7 @@ export function HandbookView({
   pageId,
   categories = HANDBOOK_CATEGORIES,
 }: HandbookViewProps) {
-  const [searchQuery, setSearchQuery] = useState('');
   const [activeSectionId, setActiveSectionId] = useState<string | null>(null);
-  const prevRouteKeyRef = useRef<string>(`${categoryId ?? ''}/${pageId ?? ''}`);
-
-  useEffect(() => {
-    const nextRouteKey = `${categoryId ?? ''}/${pageId ?? ''}`;
-    if (prevRouteKeyRef.current !== nextRouteKey) {
-      prevRouteKeyRef.current = nextRouteKey;
-      setSearchQuery('');
-    }
-  }, [categoryId, pageId]);
-
-  const handleSearchChange = (event: ChangeEvent<HTMLInputElement>) => {
-    setSearchQuery(event.target.value);
-  };
-
-  const handleClearSearch = () => {
-    setSearchQuery('');
-  };
 
   const handleTocClick = (event: React.MouseEvent<HTMLAnchorElement>, sectionId: string) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
@@ -115,18 +97,11 @@ export function HandbookView({
     }
   };
 
-  const filteredCategories = filterCategories(categories, searchQuery);
-  const filteredFlatPages = flattenHandbookPages(filteredCategories);
-  const resolved = resolveHandbookRoute(categoryId, pageId, categories);
-
-  // If a search query is active, display matching subsections of the active page if present,
-  // or fall back to the first matching page in the filtered list.
-  const activeFiltered = filteredFlatPages.find(
-    (entry) => entry.category.id === resolved.category.id && entry.page.id === resolved.page.id
+  const { category: displayCategory, page: displayPage } = resolveHandbookRoute(
+    categoryId,
+    pageId,
+    categories
   );
-  const displayEntry =
-    activeFiltered || (filteredFlatPages.length > 0 ? filteredFlatPages[0]! : resolved);
-  const { category: displayCategory, page: displayPage } = displayEntry;
 
   // Linear pagination across all pages in canonical order (spanning category boundaries)
   const canonicalFlatPages = flattenHandbookPages(categories);
@@ -170,119 +145,70 @@ export function HandbookView({
     <section data-testid="handbook-view">
       <div
         className={cn(
-          'grid grid-cols-1 items-start gap-8 min-[901px]:grid-cols-[320px_1fr]',
-          showToc &&
-            'xl:grid-cols-[280px_minmax(0,1fr)_200px] xl:gap-6 min-[90rem]:grid-cols-[320px_minmax(0,1fr)_220px] min-[90rem]:gap-8'
+          'grid grid-cols-1 items-start gap-8 min-[901px]:grid-cols-[240px_minmax(0,1fr)] min-[901px]:gap-10',
+          showToc && 'xl:grid-cols-[240px_minmax(0,72ch)_210px] xl:justify-center xl:gap-10'
         )}
       >
         {/* Sticky 2-Level Sidebar Navigation */}
         <aside
-          className="static max-h-none overflow-y-visible rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-5 shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md [scrollbar-color:var(--ae-border)_transparent] [scrollbar-width:thin] min-[901px]:sticky min-[901px]:top-[7.25rem] min-[901px]:max-h-[calc(100vh-8.5rem)] min-[901px]:overflow-y-auto [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-1.5"
+          className="static max-h-none overflow-y-visible py-1 [scrollbar-color:var(--ae-border)_transparent] [scrollbar-width:thin] min-[901px]:sticky min-[901px]:top-[7.25rem] min-[901px]:max-h-[calc(100vh-8.5rem)] min-[901px]:overflow-y-auto min-[901px]:pr-3 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-1.5"
           aria-label="Docs navigation"
         >
-          <div className="mb-3 border-b border-border pb-2 text-xs font-bold uppercase tracking-[0.08em] text-ink-muted">
+          <div className="mb-4 border-b border-border pb-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
             Deep-Dive Docs
           </div>
 
-          <div className="relative mb-4">
-            <input
-              type="search"
-              className="box-border w-full rounded-md border border-border bg-canvas py-2 pr-8 pl-3 text-[0.8125rem] text-ink focus:border-accent focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-              placeholder="Search docs topics..."
-              aria-label="Search docs"
-              value={searchQuery}
-              onChange={handleSearchChange}
-              data-testid="handbook-search-input"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer border-none bg-transparent p-1 text-sm leading-none text-ink-muted hover:text-ink"
-                onClick={handleClearSearch}
-                aria-label="Clear search"
-                data-testid="handbook-clear-search-btn"
+          <div className="flex flex-col gap-5" data-testid="handbook-nav-list">
+            {categories.map((cat) => (
+              <div
+                key={cat.id}
+                className="handbook-category-group flex flex-col gap-1"
+                data-testid={`handbook-category-${cat.id}`}
               >
-                ✕
-              </button>
-            )}
-          </div>
-
-          {searchQuery && (
-            <div
-              className="mb-3 text-xs font-semibold text-accent"
-              role="status"
-              aria-live="polite"
-              data-testid="search-results-count"
-            >
-              {filteredFlatPages.length === 1
-                ? '1 page matches'
-                : `${filteredFlatPages.length} pages match`}
-            </div>
-          )}
-
-          {filteredCategories.length === 0 ? (
-            <EmptyState
-              variant="inline"
-              size="sm"
-              live
-              description={`No topics match "${searchQuery}".`}
-              className="justify-center px-2 py-6 text-center"
-              data-testid="empty-search-state"
-            />
-          ) : (
-            <div className="flex flex-col gap-4" data-testid="handbook-nav-list">
-              {filteredCategories.map((cat) => (
-                <div
-                  key={cat.id}
-                  className="handbook-category-group flex flex-col gap-1"
-                  data-testid={`handbook-category-${cat.id}`}
-                >
-                  <div className="flex items-center gap-[0.35rem] px-[0.35rem] py-1 text-xs font-bold uppercase tracking-[0.06em] text-ink">
-                    <span>{cat.number}.</span>
-                    <span>{cat.title}</span>
-                  </div>
-                  <ul className="ml-[0.35rem] flex list-none flex-col gap-[0.15rem] border-l border-border pl-2">
-                    {cat.pages.map((page) => {
-                      const isActive =
-                        cat.id === displayCategory.id && page.id === displayPage.id;
-                      return (
-                        <li key={page.id}>
-                          <a
-                            href={`#/docs/${cat.id}/${page.id}`}
-                            className={cn(
-                              'handbook-nav-link flex items-center gap-2 rounded-md px-[0.6rem] py-[0.4rem] text-[0.8125rem] no-underline transition-[color,background-color] duration-150 ease-out hover:bg-surface-elevated hover:text-ink hover:no-underline',
-                              isActive
-                                ? 'active bg-surface-elevated font-semibold text-accent'
-                                : 'font-medium text-ink-muted'
-                            )}
-                            aria-current={isActive ? 'page' : undefined}
-                            onClick={handleClearSearch}
-                            data-testid={`handbook-nav-link-${cat.id}-${page.id}`}
-                          >
-                            {page.title}
-                          </a>
-                        </li>
-                      );
-                    })}
-                  </ul>
+                <div className="flex items-center gap-[0.35rem] px-2 py-1 font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
+                  <span>{cat.number}.</span>
+                  <span>{cat.title}</span>
                 </div>
-              ))}
-            </div>
-          )}
+                <ul className="ml-2 flex list-none flex-col gap-0.5 border-l border-border pl-2">
+                  {cat.pages.map((page) => {
+                    const isActive =
+                      cat.id === displayCategory.id && page.id === displayPage.id;
+                    return (
+                      <li key={page.id}>
+                        <a
+                          href={`#/docs/${cat.id}/${page.id}`}
+                          className={cn(
+                            'handbook-nav-link flex items-center gap-2 rounded-md px-2.5 py-1.5 text-[0.8125rem] no-underline transition-[color,background-color] duration-150 ease-out hover:no-underline',
+                            isActive
+                              ? 'active bg-[rgb(var(--ae-accent-rgb)/0.14)] font-semibold text-accent hover:bg-[rgb(var(--ae-accent-rgb)/0.18)] hover:text-accent'
+                              : 'font-medium text-ink-muted hover:bg-surface/60 hover:text-ink'
+                          )}
+                          aria-current={isActive ? 'page' : undefined}
+                          data-testid={`handbook-nav-link-${cat.id}-${page.id}`}
+                        >
+                          {page.title}
+                        </a>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </div>
         </aside>
 
         {/* Main Article Content */}
         <article
-          className="rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-5 shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md sm:p-10"
+          className="min-w-0 max-w-[72ch] py-1 sm:py-2"
           data-testid="handbook-article"
         >
           <div
-            className="mb-4 inline-block rounded-md border border-border bg-surface-elevated px-[0.65rem] py-1 font-mono text-[0.8125rem] font-semibold text-accent"
+            className="mb-4 inline-block rounded-full border border-[rgb(var(--ae-accent-rgb)/0.28)] bg-[rgb(var(--ae-accent-rgb)/0.14)] px-3 py-1 font-mono text-xs font-semibold text-accent"
             data-testid="handbook-category-badge"
           >
             {displayCategory.number}. {displayCategory.title.toUpperCase()}
           </div>
-          <h1 className="mb-6 text-[2rem] font-extrabold leading-[1.25] text-ink">
+          <h1 className="mb-6 text-[2rem] font-extrabold leading-[1.2] tracking-[-0.02em] text-ink">
             {displayPage.title}
           </h1>
           <div className="leading-[1.7] text-ink [&_p]:mb-5">
@@ -293,10 +219,10 @@ export function HandbookView({
             {/* Optional Inline Section Table of Contents (shown below 1280px) */}
             {showToc && (
               <nav
-                className="my-6 mb-10 rounded-lg border border-border bg-canvas px-6 py-5 xl:hidden"
+                className="my-6 mb-10 rounded-xl border border-border bg-surface px-5 py-4 xl:hidden"
                 aria-label="Section table of contents"
               >
-                <div className="mb-3 text-xs font-bold uppercase tracking-[0.08em] text-accent">
+                <div className="mb-3 font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-accent">
                   On This Page
                 </div>
                 <ul className="m-0 flex list-none flex-col gap-[0.4rem] p-0">
@@ -380,10 +306,10 @@ export function HandbookView({
                     sec.tables.map((table, tIdx) => (
                       <div
                         key={tIdx}
-                        className="my-6 overflow-x-auto rounded-[0.625rem] border border-border bg-canvas"
+                        className="my-6 overflow-x-auto rounded-xl border border-border bg-surface"
                         data-testid={`table-${sec.id}-${tIdx}`}
                       >
-                        <table className="w-full border-collapse text-left text-sm leading-[1.5] [&_caption]:border-b [&_caption]:border-border [&_caption]:bg-surface-elevated [&_caption]:px-4 [&_caption]:py-[0.65rem] [&_caption]:text-left [&_caption]:text-xs [&_caption]:font-bold [&_caption]:uppercase [&_caption]:tracking-[0.06em] [&_caption]:text-ink-muted [&_caption]:[caption-side:top] [&_tbody_tr:hover]:bg-[rgb(var(--ae-surface-elevated-rgb)/0.45)] [&_tbody_tr:last-child_td]:border-b-0 [&_td]:border-b [&_td]:border-border [&_td]:px-[0.9rem] [&_td]:py-[0.65rem] [&_td]:align-top [&_th]:border-b [&_th]:border-border [&_th]:px-[0.9rem] [&_th]:py-[0.65rem] [&_th]:align-top [&_thead_th]:whitespace-nowrap [&_thead_th]:bg-surface-elevated [&_thead_th]:font-bold [&_thead_th]:text-ink">
+                        <table className="w-full border-collapse text-left text-sm leading-[1.5] tabular-nums [&_caption]:border-b [&_caption]:border-border [&_caption]:bg-surface-elevated [&_caption]:px-4 [&_caption]:py-2.5 [&_caption]:text-left [&_caption]:font-mono [&_caption]:text-[11px] [&_caption]:font-semibold [&_caption]:uppercase [&_caption]:tracking-[0.08em] [&_caption]:text-ink-muted [&_caption]:[caption-side:top] [&_tbody_tr:hover]:bg-[rgb(var(--ae-surface-elevated-rgb)/0.6)] [&_tbody_tr:last-child_td]:border-b-0 [&_td]:border-b [&_td]:border-border [&_td]:px-4 [&_td]:py-2.5 [&_td]:align-top [&_th]:border-b [&_th]:border-border [&_th]:px-4 [&_th]:py-2.5 [&_th]:align-top [&_thead_th]:whitespace-nowrap [&_thead_th]:bg-surface-elevated [&_thead_th]:font-semibold [&_thead_th]:text-ink">
                           {table.caption && (
                             <caption>
                               <RichInlineText text={table.caption} />
@@ -414,17 +340,17 @@ export function HandbookView({
                     ))}
 
                   {sec.codeSnippets && sec.codeSnippets.length > 0 && (
-                    <div className="my-5">
+                    <div className="my-5 flex flex-col gap-5">
                       {sec.codeSnippets.map((snippet, idx) => {
                         const snippetKey = `${sec.id}-${idx}`;
 
                         return (
                           <div
                             key={idx}
-                            className="overflow-hidden rounded-lg border border-border bg-canvas"
+                            className="overflow-hidden rounded-xl border border-border bg-surface"
                             data-testid={`code-block-${snippetKey}`}
                           >
-                            <div className="flex items-center justify-between border-b border-border bg-[rgb(var(--ae-surface-elevated-rgb)/0.5)] px-[0.85rem] py-[0.4rem] font-mono text-xs text-ink-muted">
+                            <div className="flex items-center justify-between border-b border-border bg-surface-elevated px-4 py-2 font-mono text-xs text-ink-muted">
                               <span>{snippet.caption || snippet.language || 'bash'}</span>
                               <CopyButton
                                 key={`${displayCategory.id}-${displayPage.id}-${snippetKey}`}
@@ -436,7 +362,7 @@ export function HandbookView({
                                 failedLabel="Copy failed, select manually"
                                 aria-label={`Copy code for ${sec.title}`}
                                 data-testid={`copy-btn-${snippetKey}`}
-                                className="h-auto rounded-md border-border bg-surface-elevated px-[0.85rem] py-2 text-[0.8125rem] font-semibold text-ink hover:border-accent hover:text-accent data-[copied=true]:border-ok data-[copied=true]:bg-ok data-[copied=true]:text-canvas data-[copied=true]:hover:text-canvas data-[failed=true]:border-danger data-[failed=true]:text-danger"
+                                className="h-auto rounded-md border-border bg-surface px-2.5 py-1 text-xs font-semibold text-ink hover:border-accent hover:text-accent data-[copied=true]:border-ok data-[copied=true]:bg-ok data-[copied=true]:text-canvas data-[copied=true]:hover:text-canvas data-[failed=true]:border-danger data-[failed=true]:text-danger"
                               />
                             </div>
                             <pre className="overflow-x-auto p-5 font-mono text-sm leading-[1.6] text-ink">
@@ -453,11 +379,11 @@ export function HandbookView({
                       tone="ok"
                       role="note"
                       title={
-                        <span className="text-[0.8125rem] font-bold uppercase tracking-[0.05em] text-ok">
+                        <span className="font-mono text-xs font-semibold uppercase tracking-[0.06em] text-ok">
                           Expected Result
                         </span>
                       }
-                      className="my-5 mb-6 rounded-lg border-[0.5px] border-l-4 border-[rgb(var(--ae-ok-rgb)/0.35)] border-l-ok bg-[rgb(var(--ae-ok-rgb)/0.08)] px-[1.15rem] py-[0.9rem] shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md"
+                      className="my-5 mb-6 rounded-xl border border-border border-l-4 border-l-ok bg-surface px-5 py-4"
                       data-testid={`checkpoint-${sec.id}`}
                     >
                       <div className="text-sm leading-[1.55] text-ink">
@@ -476,25 +402,24 @@ export function HandbookView({
 
           {displayPage.relatedPages && displayPage.relatedPages.length > 0 && (
             <nav
-              className="mt-10 rounded-lg border border-border bg-canvas px-6 py-5"
+              className="mt-10 rounded-xl border border-border bg-surface px-5 py-5"
               aria-label="Related docs pages"
               data-testid="handbook-related"
             >
-              <div className="mb-3 text-xs font-bold uppercase tracking-[0.08em] text-accent">
+              <div className="mb-3 font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-accent">
                 Related Pages
               </div>
-              <ul className="m-0 flex list-none flex-wrap gap-[0.6rem] p-0">
+              <ul className="m-0 flex list-none flex-wrap gap-2.5 p-0">
                 {displayPage.relatedPages.map((link) => (
                   <li key={`${link.categoryId}/${link.pageId}`}>
                     <a
                       href={`#/docs/${link.categoryId}/${link.pageId}`}
-                      className="inline-flex items-center gap-2 rounded-md border border-border bg-surface px-3 py-[0.4rem] text-sm font-medium text-ink no-underline transition-[border-color,color,background-color] duration-150 ease-out hover:border-accent hover:bg-surface-elevated hover:text-accent hover:no-underline"
-                      onClick={handleClearSearch}
+                      className="inline-flex items-center gap-2 rounded-full border border-border bg-surface-elevated px-3.5 py-1.5 text-sm font-medium text-ink no-underline transition-[border-color,color,background-color] duration-150 ease-out hover:border-accent hover:text-accent hover:no-underline"
                       data-testid={`related-link-${link.categoryId}-${link.pageId}`}
                     >
                       <span>{link.label}</span>
                       {link.relation && (
-                        <span className="handbook-relation-badge rounded border border-border bg-surface-elevated px-[0.4rem] py-[0.1rem] font-mono text-[0.6875rem] font-semibold uppercase tracking-[0.04em] text-ink-muted">
+                        <span className="handbook-relation-badge rounded-full border border-border bg-surface px-2 py-0.5 font-mono text-[0.6875rem] font-semibold uppercase tracking-[0.04em] text-ink-muted">
                           {link.relation}
                         </span>
                       )}
@@ -507,34 +432,32 @@ export function HandbookView({
 
           {/* Linear Prev/Next Page Pagination */}
           <nav
-            className="mt-12 flex justify-between gap-4 border-t border-border pt-6"
+            className="mt-12 flex flex-col justify-between gap-4 border-t border-border pt-6 sm:flex-row"
             aria-label="Page pagination"
           >
             {prevEntry ? (
               <a
                 href={`#/docs/${prevEntry.category.id}/${prevEntry.page.id}`}
-                className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-6 py-3 font-bold text-ink no-underline transition-[background-color,border-color,color] duration-150 ease-out hover:border-accent hover:bg-surface-elevated hover:text-accent hover:no-underline"
+                className="inline-flex items-center gap-2 rounded-xl border border-border bg-surface px-5 py-3.5 text-sm font-semibold text-ink no-underline transition-[background-color,border-color,color] duration-150 ease-out hover:border-accent hover:bg-surface-elevated hover:text-accent hover:no-underline"
                 aria-label="Previous page"
-                onClick={handleClearSearch}
                 data-testid="prev-page-btn"
               >
                 ← {prevEntry.page.title}
               </a>
             ) : (
-              <div />
+              <div className="hidden sm:block" />
             )}
             {nextEntry ? (
               <a
                 href={`#/docs/${nextEntry.category.id}/${nextEntry.page.id}`}
-                className="inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-6 py-3 font-bold text-ink no-underline transition-[background-color,border-color,color] duration-150 ease-out hover:border-accent hover:bg-surface-elevated hover:text-accent hover:no-underline"
+                className="inline-flex items-center gap-2 rounded-xl border border-border bg-surface px-5 py-3.5 text-sm font-semibold text-ink no-underline transition-[background-color,border-color,color] duration-150 ease-out hover:border-accent hover:bg-surface-elevated hover:text-accent hover:no-underline"
                 aria-label="Next page"
-                onClick={handleClearSearch}
                 data-testid="next-page-btn"
               >
                 {nextEntry.page.title} →
               </a>
             ) : (
-              <div />
+              <div className="hidden sm:block" />
             )}
           </nav>
         </article>
@@ -542,14 +465,14 @@ export function HandbookView({
         {/* Sticky Right-Hand On This Page Rail (desktop >= 1280px) */}
         {showToc && (
           <aside
-            className="hidden xl:sticky xl:top-[7.25rem] xl:block xl:max-h-[calc(100vh-8.5rem)] xl:overflow-y-auto xl:border-l xl:border-border xl:px-[0.9rem] xl:py-3"
+            className="hidden xl:sticky xl:top-[7.25rem] xl:block xl:max-h-[calc(100vh-8.5rem)] xl:overflow-y-auto xl:border-l xl:border-border xl:py-1 xl:pl-3.5 xl:pr-1"
             aria-label="On this page"
             data-testid="handbook-toc-rail"
           >
-            <div className="mb-[0.65rem] text-[0.7rem] font-bold uppercase tracking-[0.08em] text-ink-muted">
+            <div className="mb-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
               On This Page
             </div>
-            <ul className="m-0 flex list-none flex-col gap-[0.35rem] p-0">
+            <ul className="m-0 flex list-none flex-col gap-1 p-0">
               {displayPage.sections.map((sec) => {
                 const isActive = currentActiveSection === sec.id;
                 return (
@@ -557,7 +480,7 @@ export function HandbookView({
                     <a
                       href={`#/docs/${displayCategory.id}/${displayPage.id}#section-${sec.id}`}
                       className={cn(
-                        'block border-l-2 px-2 py-[0.2rem] text-[0.8rem] leading-[1.35] no-underline transition-[color,border-color] duration-150 ease-out hover:text-ink hover:no-underline',
+                        'block border-l-2 px-2.5 py-1 text-[0.8rem] leading-[1.35] no-underline transition-[color,border-color] duration-150 ease-out hover:text-ink hover:no-underline',
                         isActive
                           ? 'active border-l-accent font-semibold text-accent'
                           : 'border-l-transparent text-ink-muted'
