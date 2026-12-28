@@ -1,4 +1,3 @@
-import { Children, isValidElement } from 'react';
 import { Popover as BasePopover } from '@base-ui/react/popover';
 import { cn } from '../../lib/cn';
 import { usePortalContainer } from '../../lib/PortalContainer';
@@ -15,8 +14,11 @@ export type PopoverArrowProps = BasePopover.Arrow.Props;
 
 const POSITIONER_CLASSES = 'z-50 outline-none';
 
+// The popup itself scrolls (height limit includes padding/border, caller layout classes apply
+// to the content parent). Scrolling clips the arrow, so pass `max-h-none overflow-visible`
+// via className when using Popover.Arrow with short content.
 const POPUP_CLASSES =
-  'rounded-xl border border-[var(--ae-glass-hairline)] bg-surface text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] outline-none overscroll-contain transition-[opacity,scale] duration-150 ease-out data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 motion-reduce:transition-none';
+  'max-h-[var(--available-height)] overflow-y-auto rounded-xl border border-[var(--ae-glass-hairline)] bg-surface text-ink shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow)] outline-none overscroll-contain transition-[opacity,scale] duration-150 ease-out data-[starting-style]:scale-95 data-[starting-style]:opacity-0 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 motion-reduce:transition-none';
 
 const TITLE_CLASSES = 'text-base font-semibold leading-6 text-ink';
 
@@ -85,23 +87,13 @@ function PopoverPositioner({ className, sideOffset = 8, ...props }: PopoverPosit
   );
 }
 
-const SCROLL_CLASSES =
-  'max-h-[var(--available-height)] overflow-y-auto overscroll-contain rounded-[inherit]';
-
-function PopoverPopup({ className, children, ...props }: PopoverPopupProps) {
-  // Arrows stay outside the scroll wrapper so overflow never clips them.
-  const items = Children.toArray(children);
-  const arrows = items.filter((c) => isValidElement(c) && c.type === PopoverArrow);
-  const content = items.filter((c) => !arrows.includes(c));
+function PopoverPopup({ className, ...props }: PopoverPopupProps) {
   return (
     <BasePopover.Popup
       data-prevent-screen-swipe="true"
       className={mergeClassName(POPUP_CLASSES, className)}
       {...props}
-    >
-      {arrows}
-      <div className={SCROLL_CLASSES}>{content}</div>
-    </BasePopover.Popup>
+    />
   );
 }
 
