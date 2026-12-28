@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Button, Card, Field, cn } from '@aerial/ui';
+import { useEffect, useState } from 'react';
+import { Card, Field, Slider, Spinner, Toggle, ToggleGroup, cn } from '@aerial/ui';
 import { useDesktopStore } from '../store/desktopStore';
 import type { BuildConcurrencySettings, ResourceLimits } from '../types';
 
@@ -76,9 +76,6 @@ function buildZoneGradient(min: number, max: number, lightDevStop: number, heavy
   return `linear-gradient(to right, rgb(var(--ae-ok-rgb) / 0.24) 0% ${z1}%, rgb(var(--ae-accent-rgb) / 0.24) ${z1}% ${z2}%, rgb(var(--ae-info-rgb) / 0.24) ${z2}% 100%)`;
 }
 
-const ZONE_SLIDER_INPUT_CLASSES =
-  'absolute inset-0 m-0 h-full w-full cursor-pointer appearance-none rounded-none border-0 bg-transparent p-0 hover:border-transparent focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent focus-visible:ring-0 focus-visible:ring-offset-0 disabled:cursor-not-allowed [&::-webkit-slider-runnable-track]:h-1.5 [&::-webkit-slider-runnable-track]:bg-transparent [&::-webkit-slider-thumb]:-mt-1 [&::-webkit-slider-thumb]:size-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-[1.5px] [&::-webkit-slider-thumb]:border-accent [&::-webkit-slider-thumb]:bg-surface dark:[&::-webkit-slider-thumb]:bg-ink [&::-webkit-slider-thumb]:shadow-[0_1px_3px_rgb(0_0_0/0.32)] [&::-webkit-slider-thumb]:transition-transform [&::-webkit-slider-thumb]:duration-120 [&::-webkit-slider-thumb]:ease-out [&:hover:not(:disabled)::-webkit-slider-thumb]:scale-108 [&::-moz-range-track]:h-1.5 [&::-moz-range-track]:border-0 [&::-moz-range-track]:bg-transparent [&::-moz-range-thumb]:size-3.5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-[1.5px] [&::-moz-range-thumb]:border-accent [&::-moz-range-thumb]:bg-surface dark:[&::-moz-range-thumb]:bg-ink [&::-moz-range-thumb]:shadow-[0_1px_3px_rgb(0_0_0/0.32)] [&::-moz-range-thumb]:transition-transform [&::-moz-range-thumb]:duration-120 [&::-moz-range-thumb]:ease-out motion-reduce:[&::-webkit-slider-thumb]:transition-none motion-reduce:[&::-moz-range-thumb]:transition-none';
-
 const PERFORMANCE_ICON = (
   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
     <path
@@ -138,13 +135,11 @@ export function ResourceSettingsSection({
   const [changedWhileRunning, setChangedWhileRunning] = useState(false);
   const [draftCpus, setDraftCpus] = useState<number | null>(null);
   const [draftMemoryGib, setDraftMemoryGib] = useState<number | null>(null);
-  const vmDirtyRef = useRef(false);
 
   const [concurrencyState, setConcurrencyState] = useState<ConcurrencyViewState>({
     kind: 'loading',
   });
   const [draftChunks, setDraftChunks] = useState<number | null>(null);
-  const chunksDirtyRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -178,8 +173,8 @@ export function ResourceSettingsSection({
   const cpuSliderDisabled = isBusy || limits.min_cpus >= limits.max_cpus;
   const memSliderDisabled = isBusy || limits.min_memory_gib >= limits.max_memory_gib;
 
-  const cpuFillPct = clampPct(activeCpus, limits.min_cpus, limits.max_cpus);
-  const memFillPct = clampPct(activeMemoryGib, limits.min_memory_gib, limits.max_memory_gib);
+  const cpuSliderMax = Math.max(limits.min_cpus + 1, limits.max_cpus);
+  const memSliderMax = Math.max(limits.min_memory_gib + 1, limits.max_memory_gib);
 
   const cpuZoneBackground = buildZoneGradient(limits.min_cpus, limits.max_cpus, 4, 8);
   const memZoneBackground = buildZoneGradient(limits.min_memory_gib, limits.max_memory_gib, 12, 24);
@@ -209,8 +204,12 @@ export function ResourceSettingsSection({
     (runningCpus !== vmResources.cpus || runningMemoryGib !== vmResources.memory_gib);
   const showRestartHint = isRunning && (hasReportedSpecs ? specMismatch : changedWhileRunning);
 
+  const activeTierId = RESOURCE_TIERS.find(
+    (tier) => tier.cpus === activeCpus && tier.memoryGib === activeMemoryGib,
+  )?.id;
+  const presetValue = activeTierId ? [activeTierId] : [];
+
   function handleSelectTier(tier: ResourceTier) {
-    vmDirtyRef.current = false;
     setDraftCpus(null);
     setDraftMemoryGib(null);
     if (tier.cpus === vmResources.cpus && tier.memoryGib === vmResources.memory_gib) {
@@ -222,13 +221,7 @@ export function ResourceSettingsSection({
     onSetVMResources(tier.cpus, tier.memoryGib);
   }
 
-  function handleCommitVMResources() {
-    if (!vmDirtyRef.current) {
-      return;
-    }
-    vmDirtyRef.current = false;
-    const nextCpus = draftCpus ?? vmResources.cpus;
-    const nextMem = draftMemoryGib ?? vmResources.memory_gib;
+  function handleCommitVMResources(nextCpus: number, nextMem: number) {
     setDraftCpus(null);
     setDraftMemoryGib(null);
     if (nextCpus === vmResources.cpus && nextMem === vmResources.memory_gib) {
@@ -240,12 +233,10 @@ export function ResourceSettingsSection({
     onSetVMResources(nextCpus, nextMem);
   }
 
-  async function handleCommitBuildConcurrency() {
-    if (!chunksDirtyRef.current || concurrencyState.kind !== 'ready') {
+  async function handleCommitBuildConcurrency(target: number) {
+    if (concurrencyState.kind !== 'ready') {
       return;
     }
-    chunksDirtyRef.current = false;
-    const target = draftChunks ?? concurrencyState.settings.max_active_chunks;
     setDraftChunks(null);
     if (target === concurrencyState.settings.max_active_chunks) {
       return;
@@ -276,7 +267,10 @@ export function ResourceSettingsSection({
   }
 
   const concurrencyMin = concurrencyState.kind === 'ready' ? concurrencyState.settings.min : 1;
-  const concurrencyMax = concurrencyState.kind === 'ready' ? concurrencyState.settings.max : 6;
+  const concurrencyMax = Math.max(
+    concurrencyMin + 1,
+    concurrencyState.kind === 'ready' ? concurrencyState.settings.max : 6,
+  );
   const concurrencyValue =
     concurrencyState.kind === 'ready'
       ? (draftChunks ?? concurrencyState.settings.max_active_chunks)
@@ -311,10 +305,20 @@ export function ResourceSettingsSection({
                   </span>
                 </div>
               </div>
-              <div
-                className="inline-flex shrink-0 items-center gap-0.5 rounded-[7px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-segmented-track)] p-0.5"
-                role="group"
+              <ToggleGroup
+                variant="segmented"
+                size="sm"
                 aria-label="Resource presets"
+                value={presetValue}
+                onValueChange={(nextValues) => {
+                  const nextId = nextValues[0];
+                  if (!nextId) return;
+                  const tier = RESOURCE_TIERS.find((t) => t.id === nextId);
+                  if (tier) {
+                    handleSelectTier(tier);
+                  }
+                }}
+                className="shrink-0 rounded-[7px] border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-segmented-track)] p-0.5"
               >
                 {RESOURCE_TIERS.map((tier) => {
                   const disabled =
@@ -323,81 +327,67 @@ export function ResourceSettingsSection({
                     tier.cpus < limits.min_cpus ||
                     tier.memoryGib > limits.max_memory_gib ||
                     tier.memoryGib < limits.min_memory_gib;
-                  const pressed = activeCpus === tier.cpus && activeMemoryGib === tier.memoryGib;
                   return (
-                    <Button
+                    <Toggle
                       key={tier.id}
-                      variant="ghost"
-                      size="sm"
-                      aria-pressed={pressed}
+                      value={tier.id}
                       disabled={disabled}
-                      onClick={() => handleSelectTier(tier)}
-                      className={cn(
-                        'h-auto rounded-[5px] border-0 px-2 py-1 text-[11px] leading-[1.2] transition-[background-color,color,box-shadow,opacity,transform] duration-120 ease-out motion-safe:active:not-disabled:scale-[0.97] disabled:opacity-42 motion-reduce:transition-none',
-                        pressed
-                          ? 'bg-[var(--ae-segmented-active-bg)] font-semibold text-ink shadow-[var(--ae-segmented-active-shadow)] hover:bg-[var(--ae-segmented-active-bg)]'
-                          : 'font-medium text-ink-muted hover:bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)] hover:text-ink',
-                      )}
+                      className="h-auto rounded-[5px] border-0 px-2 py-1 text-[11px] leading-[1.2] font-medium text-ink-muted hover:bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)] hover:text-ink data-[pressed]:border-0 data-[pressed]:bg-[var(--ae-segmented-active-bg)] data-[pressed]:font-semibold data-[pressed]:text-ink data-[pressed]:shadow-[var(--ae-segmented-active-shadow)] motion-safe:active:not-disabled:scale-[0.97] data-[disabled]:opacity-42"
                     >
                       {tier.label}
-                    </Button>
+                    </Toggle>
                   );
                 })}
-              </div>
+              </ToggleGroup>
             </div>
 
             <div className="flex flex-col gap-3 pt-0.5">
-              <Field.Root size="sm" disabled={cpuSliderDisabled} className="gap-[5px]">
+              <Slider.Root
+                min={limits.min_cpus}
+                max={cpuSliderMax}
+                step={1}
+                value={activeCpus}
+                disabled={cpuSliderDisabled}
+                onValueChange={(nextValue) => {
+                  setDraftCpus(nextValue);
+                }}
+                onValueCommitted={(nextValue) => {
+                  handleCommitVMResources(nextValue, vmResources.memory_gib);
+                }}
+                className="gap-[5px] data-[disabled]:opacity-100"
+              >
                 <div className="flex items-center justify-between gap-2">
-                  <Field.Label
-                    htmlFor="vm-cpu-slider"
-                    className="text-xs font-medium text-ink data-[disabled]:opacity-100"
-                  >
+                  <Slider.Label className="text-xs font-medium text-ink data-[disabled]:opacity-100">
                     CPU cores
-                  </Field.Label>
-                  <span className="shrink-0 text-xs font-semibold text-ink tabular-nums">
-                    {activeCpus} {activeCpus === 1 ? 'core' : 'cores'}
-                  </span>
+                  </Slider.Label>
+                  <Slider.Value className="shrink-0 text-xs font-semibold text-ink tabular-nums data-[disabled]:opacity-100">
+                    {(_, values) => {
+                      const val = values[0] ?? activeCpus;
+                      return `${val} ${val === 1 ? 'core' : 'cores'}`;
+                    }}
+                  </Slider.Value>
                 </div>
-                <div
-                  className="relative flex h-[18px] items-center data-[disabled=true]:opacity-45"
-                  data-disabled={cpuSliderDisabled ? 'true' : undefined}
-                >
-                  <div
-                    className="relative h-1.5 w-full overflow-hidden rounded-full border-[0.5px] border-[var(--ae-glass-hairline)]"
+                <Slider.Control className="h-[18px] py-0 data-[disabled]:opacity-45">
+                  <Slider.Track
+                    className="h-1.5 border-[0.5px] border-[var(--ae-glass-hairline)] bg-transparent data-[disabled]:opacity-100"
                     style={{ background: cpuZoneBackground }}
-                    aria-hidden="true"
                   >
-                    <div
-                      className="pointer-events-none absolute inset-y-0 left-0 rounded-l-full bg-[rgb(var(--ae-accent-rgb)/0.72)]"
-                      style={{ width: `${cpuFillPct}%` }}
-                    />
+                    <Slider.Indicator className="rounded-l-full bg-[rgb(var(--ae-accent-rgb)/0.72)] data-[disabled]:bg-[rgb(var(--ae-accent-rgb)/0.72)]" />
                     {cpuPips.map((pip) => (
                       <span
                         key={pip.value}
+                        aria-hidden="true"
                         className="pointer-events-none absolute inset-y-0 w-px bg-[rgb(var(--ae-ink-rgb)/0.35)]"
                         style={{ left: `${pip.pct}%` }}
                       />
                     ))}
-                  </div>
-                  <Field.Control
-                    id="vm-cpu-slider"
-                    type="range"
-                    className={ZONE_SLIDER_INPUT_CLASSES}
-                    min={limits.min_cpus}
-                    max={limits.max_cpus}
-                    step={1}
-                    value={activeCpus}
-                    disabled={cpuSliderDisabled}
-                    onChange={(ev) => {
-                      vmDirtyRef.current = true;
-                      setDraftCpus(Number(ev.target.value));
-                    }}
-                    onPointerUp={handleCommitVMResources}
-                    onKeyUp={handleCommitVMResources}
-                    onBlur={handleCommitVMResources}
-                  />
-                </div>
+                    <Slider.Thumb
+                      id="vm-cpu-slider"
+                      getAriaValueText={(_, value) => `${value} ${value === 1 ? 'core' : 'cores'}`}
+                      className="size-3.5 border-[1.5px] border-accent bg-surface shadow-[0_1px_3px_rgb(0_0_0/0.32)] dark:bg-ink"
+                    />
+                  </Slider.Track>
+                </Slider.Control>
                 <div className="relative -mt-0.5 h-3.5 tabular-nums" aria-hidden="true">
                   {cpuTicks.map((tick) => (
                     <span
@@ -417,59 +407,51 @@ export function ResourceSettingsSection({
                     </span>
                   ))}
                 </div>
-              </Field.Root>
+              </Slider.Root>
 
-              <Field.Root size="sm" disabled={memSliderDisabled} className="gap-[5px]">
+              <Slider.Root
+                min={limits.min_memory_gib}
+                max={memSliderMax}
+                step={1}
+                value={activeMemoryGib}
+                disabled={memSliderDisabled}
+                onValueChange={(nextValue) => {
+                  setDraftMemoryGib(nextValue);
+                }}
+                onValueCommitted={(nextValue) => {
+                  handleCommitVMResources(vmResources.cpus, nextValue);
+                }}
+                className="gap-[5px] data-[disabled]:opacity-100"
+              >
                 <div className="flex items-center justify-between gap-2">
-                  <Field.Label
-                    htmlFor="vm-memory-slider"
-                    className="text-xs font-medium text-ink data-[disabled]:opacity-100"
-                  >
+                  <Slider.Label className="text-xs font-medium text-ink data-[disabled]:opacity-100">
                     Memory
-                  </Field.Label>
-                  <span className="shrink-0 text-xs font-semibold text-ink tabular-nums">
-                    {activeMemoryGib} GB
-                  </span>
+                  </Slider.Label>
+                  <Slider.Value className="shrink-0 text-xs font-semibold text-ink tabular-nums data-[disabled]:opacity-100">
+                    {(_, values) => `${values[0] ?? activeMemoryGib} GB`}
+                  </Slider.Value>
                 </div>
-                <div
-                  className="relative flex h-[18px] items-center data-[disabled=true]:opacity-45"
-                  data-disabled={memSliderDisabled ? 'true' : undefined}
-                >
-                  <div
-                    className="relative h-1.5 w-full overflow-hidden rounded-full border-[0.5px] border-[var(--ae-glass-hairline)]"
+                <Slider.Control className="h-[18px] py-0 data-[disabled]:opacity-45">
+                  <Slider.Track
+                    className="h-1.5 border-[0.5px] border-[var(--ae-glass-hairline)] bg-transparent data-[disabled]:opacity-100"
                     style={{ background: memZoneBackground }}
-                    aria-hidden="true"
                   >
-                    <div
-                      className="pointer-events-none absolute inset-y-0 left-0 rounded-l-full bg-[rgb(var(--ae-accent-rgb)/0.72)]"
-                      style={{ width: `${memFillPct}%` }}
-                    />
+                    <Slider.Indicator className="rounded-l-full bg-[rgb(var(--ae-accent-rgb)/0.72)] data-[disabled]:bg-[rgb(var(--ae-accent-rgb)/0.72)]" />
                     {memPips.map((pip) => (
                       <span
                         key={pip.value}
+                        aria-hidden="true"
                         className="pointer-events-none absolute inset-y-0 w-px bg-[rgb(var(--ae-ink-rgb)/0.35)]"
                         style={{ left: `${pip.pct}%` }}
                       />
                     ))}
-                  </div>
-                  <Field.Control
-                    id="vm-memory-slider"
-                    type="range"
-                    className={ZONE_SLIDER_INPUT_CLASSES}
-                    min={limits.min_memory_gib}
-                    max={limits.max_memory_gib}
-                    step={1}
-                    value={activeMemoryGib}
-                    disabled={memSliderDisabled}
-                    onChange={(ev) => {
-                      vmDirtyRef.current = true;
-                      setDraftMemoryGib(Number(ev.target.value));
-                    }}
-                    onPointerUp={handleCommitVMResources}
-                    onKeyUp={handleCommitVMResources}
-                    onBlur={handleCommitVMResources}
-                  />
-                </div>
+                    <Slider.Thumb
+                      id="vm-memory-slider"
+                      getAriaValueText={(_, value) => `${value} GB`}
+                      className="size-3.5 border-[1.5px] border-accent bg-surface shadow-[0_1px_3px_rgb(0_0_0/0.32)] dark:bg-ink"
+                    />
+                  </Slider.Track>
+                </Slider.Control>
                 <div className="relative -mt-0.5 h-3.5 tabular-nums" aria-hidden="true">
                   {memTicks.map((tick) => (
                     <span
@@ -489,7 +471,7 @@ export function ResourceSettingsSection({
                     </span>
                   ))}
                 </div>
-              </Field.Root>
+              </Slider.Root>
             </div>
 
             <p className="m-0 text-[11px] leading-[1.35] text-ink-muted">
@@ -512,58 +494,71 @@ export function ResourceSettingsSection({
             supportsResourceProfile && 'border-t-[0.5px] border-[var(--ae-glass-hairline)]',
           )}
         >
-          <div className="flex min-w-0 flex-1 items-center gap-2.5">
-            <span
-              className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-[rgb(var(--ae-accent-rgb)/0.18)] text-accent"
-              aria-hidden="true"
-            >
-              {CONCURRENCY_ICON}
-            </span>
-            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <div className="flex items-center justify-between gap-2">
-                <Field.Label
-                  htmlFor="build-concurrency-slider"
-                  className="text-[13px] font-medium text-ink data-[disabled]:opacity-100"
-                >
-                  Max parallel chunks per build
-                </Field.Label>
-                <span className="shrink-0 text-xs font-semibold text-ink tabular-nums">
-                  {concurrencyState.kind === 'ready'
-                    ? `${concurrencyValue} ${concurrencyValue === 1 ? 'chunk' : 'chunks'}`
-                    : concurrencyState.kind === 'loading'
-                      ? 'Loading...'
-                      : 'Unavailable'}
-                </span>
-              </div>
-              <Field.Description className="text-[11px] leading-[1.4] text-ink-muted">
-                {concurrencyState.kind === 'unavailable'
-                  ? 'Start Aerial and complete setup to configure build concurrency.'
-                  : 'Applies within ~1 min (no restart needed).'}
-              </Field.Description>
-            </div>
-          </div>
-
-          <Field.Control
-            id="build-concurrency-slider"
-            type="range"
-            className="m-0 h-auto w-full cursor-pointer rounded-none border-0 bg-transparent p-0 accent-accent hover:border-transparent focus-visible:rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent focus-visible:ring-0 focus-visible:ring-offset-0 disabled:cursor-not-allowed disabled:opacity-45"
+          <Slider.Root
             min={concurrencyMin}
             max={concurrencyMax}
             step={1}
             value={concurrencyValue}
             disabled={concurrencyDisabled}
-            onChange={(ev) => {
-              chunksDirtyRef.current = true;
-              setDraftChunks(Number(ev.target.value));
+            onValueChange={(nextValue) => {
+              setDraftChunks(nextValue);
             }}
-            onPointerUp={() => void handleCommitBuildConcurrency()}
-            onKeyUp={() => void handleCommitBuildConcurrency()}
-            onBlur={() => void handleCommitBuildConcurrency()}
-          />
+            onValueCommitted={(nextValue) => {
+              void handleCommitBuildConcurrency(nextValue);
+            }}
+            className="gap-2.5 data-[disabled]:opacity-100"
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              <span
+                className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-[rgb(var(--ae-accent-rgb)/0.18)] text-accent"
+                aria-hidden="true"
+              >
+                {CONCURRENCY_ICON}
+              </span>
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <div className="flex items-center justify-between gap-2">
+                  <Slider.Label className="text-[13px] font-medium text-ink data-[disabled]:opacity-100">
+                    Max parallel chunks per build
+                  </Slider.Label>
+                  {concurrencyState.kind === 'ready' ? (
+                    <Slider.Value className="shrink-0 text-xs font-semibold text-ink tabular-nums data-[disabled]:opacity-100">
+                      {(_, values) => {
+                        const val = values[0] ?? concurrencyValue;
+                        return `${val} ${val === 1 ? 'chunk' : 'chunks'}`;
+                      }}
+                    </Slider.Value>
+                  ) : concurrencyState.kind === 'loading' ? (
+                    <Spinner size="xs" label="Loading..." srOnly={false} />
+                  ) : (
+                    <span className="shrink-0 text-xs font-semibold text-ink tabular-nums">
+                      Unavailable
+                    </span>
+                  )}
+                </div>
+                <Field.Description className="text-[11px] leading-[1.4] text-ink-muted">
+                  {concurrencyState.kind === 'unavailable'
+                    ? 'Start Aerial and complete setup to configure build concurrency.'
+                    : 'Applies within ~1 min (no restart needed).'}
+                </Field.Description>
+              </div>
+            </div>
+
+            <Slider.Control className="h-[18px] py-0 data-[disabled]:opacity-45">
+              <Slider.Track className="h-1.5 border-[0.5px] border-[var(--ae-glass-hairline)] bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)] data-[disabled]:opacity-100">
+                <Slider.Indicator className="bg-accent data-[disabled]:bg-accent" />
+                <Slider.Thumb
+                  id="build-concurrency-slider"
+                  getAriaValueText={(_, value) => `${value} ${value === 1 ? 'chunk' : 'chunks'}`}
+                  className="size-3.5 border-[1.5px] border-accent bg-surface shadow-[0_1px_3px_rgb(0_0_0/0.32)] dark:bg-ink"
+                />
+              </Slider.Track>
+            </Slider.Control>
+          </Slider.Root>
 
           {concurrencyState.kind === 'ready' && concurrencyState.saving ? (
-            <p className="m-0 text-[11px] text-ink-muted" role="status">
-              Saving build concurrency...
+            <p className="m-0 inline-flex items-center gap-1.5 text-[11px] text-ink-muted" role="status">
+              <Spinner size="xs" />
+              <span>Saving build concurrency...</span>
             </p>
           ) : null}
           {concurrencyState.kind === 'ready' && concurrencyState.error ? (

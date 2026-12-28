@@ -1,5 +1,5 @@
 import { Suspense, lazy, useState } from 'react';
-import { Banner, Button, Card, Switch } from '@aerial/ui';
+import { AlertDialog, Banner, Button, Card, Spinner, Switch } from '@aerial/ui';
 import { ProgressBanner } from '../components/ProgressBanner';
 import { ResourceSettingsSection } from '../components/ResourceSettingsSection';
 import { useDesktopStore } from '../store/desktopStore';
@@ -187,7 +187,7 @@ export default function SettingsView({
   const logsOpen = useDesktopStore((s) => s.logsOpen);
   const errorMessage = useDesktopStore((s) => s.errorMessage);
 
-  const [confirmReset, setConfirmReset] = useState(false);
+  const [resetDialogOpen, setResetDialogOpen] = useState(false);
 
   const activeSelfUpdateError = selfUpdateError ?? lastSelfUpdateError;
   const desktopReleaseURL = allUpdates?.desktop.release_url;
@@ -598,7 +598,7 @@ export default function SettingsView({
       </section>
 
       {logsOpen ? (
-        <Suspense fallback={<p className="m-0 text-xs text-ink-muted">Loading log viewer...</p>}>
+        <Suspense fallback={<Spinner size="sm" label="Loading log viewer..." srOnly={false} />}>
           <LogDrawer
             onRefresh={onRefreshLogs}
             onClose={() => useDesktopStore.getState().setLogsOpen(false)}
@@ -630,40 +630,58 @@ export default function SettingsView({
                 </span>
               </div>
             </div>
-            {confirmReset ? (
-              <div className="inline-flex shrink-0 items-center gap-1.5">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className={COMPACT_BTN_CLASSES}
-                  onClick={() => setConfirmReset(false)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="h-7 border-danger bg-transparent px-2.5 text-danger hover:border-danger hover:bg-[rgb(var(--ae-danger-rgb)/0.14)]"
-                  disabled={isBusy}
-                  onClick={() => {
-                    setConfirmReset(false);
-                    onReset();
-                  }}
-                >
-                  Confirm Reset
-                </Button>
-              </div>
-            ) : (
-              <Button
-                variant="secondary"
-                size="sm"
-                className="h-7 border-danger bg-transparent px-2.5 text-danger hover:border-danger hover:bg-[rgb(var(--ae-danger-rgb)/0.14)]"
-                disabled={isBusy}
-                onClick={() => setConfirmReset(true)}
-              >
-                Reset…
-              </Button>
-            )}
+            <AlertDialog.Root open={resetDialogOpen} onOpenChange={setResetDialogOpen}>
+              <AlertDialog.Trigger
+                render={
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="h-7 border-danger bg-transparent px-2.5 text-danger hover:border-danger hover:bg-[rgb(var(--ae-danger-rgb)/0.14)]"
+                    disabled={isBusy}
+                  >
+                    Reset…
+                  </Button>
+                }
+              />
+              <AlertDialog.Portal>
+                <AlertDialog.Backdrop />
+                <AlertDialog.Popup className="w-[min(380px,calc(100vw-2rem))]">
+                  <AlertDialog.Header className="px-4 py-3">
+                    <AlertDialog.Title className="text-sm leading-5">
+                      Reset Aerial?
+                    </AlertDialog.Title>
+                    <AlertDialog.Close />
+                  </AlertDialog.Header>
+                  <AlertDialog.Body className="px-4 py-3 text-xs leading-5">
+                    <AlertDialog.Description className="text-xs leading-5">
+                      Erase local runtime state and start fresh from onboarding. This action cannot
+                      be undone.
+                    </AlertDialog.Description>
+                  </AlertDialog.Body>
+                  <AlertDialog.Footer className="px-4 py-3">
+                    <AlertDialog.Close
+                      render={
+                        <Button variant="ghost" size="sm" className={COMPACT_BTN_CLASSES}>
+                          Cancel
+                        </Button>
+                      }
+                    />
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      className={COMPACT_BTN_CLASSES}
+                      disabled={isBusy}
+                      onClick={() => {
+                        setResetDialogOpen(false);
+                        onReset();
+                      }}
+                    >
+                      Confirm Reset
+                    </Button>
+                  </AlertDialog.Footer>
+                </AlertDialog.Popup>
+              </AlertDialog.Portal>
+            </AlertDialog.Root>
           </div>
         </Card>
       </section>
