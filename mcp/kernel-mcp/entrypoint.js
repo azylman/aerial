@@ -981,14 +981,16 @@ async function humanizeClick(tab, params, options = {}) {
           }
         }
         const box = await locator.boundingBox({ timeout: probeTimeoutMs });
-        return { box, selector: resolved.selector };
+        return { box, locator, selector: resolved.selector };
       })(),
       probeTimeoutMs
     );
 
     const box = probe && probe !== TIMED_OUT ? probe.box : null;
+    const locator = probe && probe !== TIMED_OUT ? probe.locator : null;
     if (
       hasPendingModalState(tab) ||
+      !locator ||
       !box ||
       !Number.isFinite(box.x) ||
       !Number.isFinite(box.y) ||
@@ -1021,6 +1023,48 @@ async function humanizeClick(tab, params, options = {}) {
     if (moveResult === TIMED_OUT || hasPendingModalState(tab)) {
       return null;
     }
+
+    const relX = x - box.x;
+    const relY = y - box.y;
+    const checkResult = await withTimeout(
+      (async () => {
+        if (typeof locator.click !== "function") {
+          return false;
+        }
+        await locator.click({
+          trial: true,
+          position: { x: relX, y: relY },
+          timeout: probeTimeoutMs,
+        });
+        if (hasPendingModalState(tab)) {
+          return false;
+        }
+        const postBox = await locator.boundingBox({ timeout: probeTimeoutMs });
+        if (
+          hasPendingModalState(tab) ||
+          !postBox ||
+          !Number.isFinite(postBox.x) ||
+          !Number.isFinite(postBox.y) ||
+          !Number.isFinite(postBox.width) ||
+          !Number.isFinite(postBox.height) ||
+          Math.abs(postBox.x - box.x) > 1 ||
+          Math.abs(postBox.y - box.y) > 1 ||
+          Math.abs(postBox.width - box.width) > 1 ||
+          Math.abs(postBox.height - box.height) > 1 ||
+          x < postBox.x ||
+          x > postBox.x + postBox.width ||
+          y < postBox.y ||
+          y > postBox.y + postBox.height
+        ) {
+          return false;
+        }
+        return true;
+      })(),
+      probeTimeoutMs
+    );
+    if (checkResult !== true || hasPendingModalState(tab)) {
+      return null;
+    }
     return { x, y, selector: probe.selector };
   } catch {
     // Best-effort: never block or fail browser_click.
@@ -1044,15 +1088,7 @@ async function performBareCursorClick(
   ) {
     return false;
   }
-  const mouse = tab.page && tab.page.mouse;
-  if (
-    !mouse ||
-    typeof mouse.down !== "function" ||
-    typeof mouse.up !== "function" ||
-    typeof tab.waitForCompletion !== "function"
-  ) {
-    return false;
-  }
+  const mouse = tab.page.mouse;
 
   const minHold =
     typeof options.clickHoldMinMs === "number" &&

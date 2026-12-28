@@ -1163,17 +1163,20 @@ function makeRandomSeq(values) {
   };
 }
 
-test("browser_click dwells within bounds and moves mouse to a jittered point inside boundingBox before baseHandle", async () => {
+test("browser_click dwells within bounds and moves mouse to a jittered point inside boundingBox before bare click", async () => {
   resetSensitiveState();
   const events = [];
   const sleeps = [];
   const moves = [];
   const boxCalls = [];
+  const trialCalls = [];
+  let baseHandleCalls = 0;
   const box = { x: 100, y: 200, width: 200, height: 50 };
   const browserTools = [
     {
       schema: { name: "browser_click" },
       async handle() {
+        baseHandleCalls += 1;
         events.push("handle");
         return "clicked";
       },
@@ -1186,7 +1189,7 @@ test("browser_click dwells within bounds and moves mouse to a jittered point ins
         sleeps.push(ms);
         events.push(`sleep:${ms}`);
       },
-      random: makeRandomSeq([0.25, 0, 0.75, 0.5]),
+      random: makeRandomSeq([0.25, 0, 0.75, 0.5, 0.5]),
     }
   );
   const context = {
@@ -1196,14 +1199,20 @@ test("browser_click dwells within bounds and moves mouse to a jittered point ins
       targetLocator: async (params) => {
         assert.deepEqual(params, { target: "e7" });
         return {
+          selector: "#btn",
           locator: {
             boundingBox: async (opts) => {
               boxCalls.push(opts);
               return box;
             },
+            click: async (opts) => {
+              trialCalls.push(opts);
+              events.push("trial");
+            },
           },
         };
       },
+      waitForCompletion: async (fn) => fn(),
       page: {
         locator: () => ({ count: async () => 0 }),
         mouse: {
@@ -1211,25 +1220,40 @@ test("browser_click dwells within bounds and moves mouse to a jittered point ins
             moves.push({ x, y, opts });
             events.push("move");
           },
+          down: async (opts) => events.push(`down:${opts.button}:${opts.clickCount}`),
+          up: async (opts) => events.push(`up:${opts.button}:${opts.clickCount}`),
         },
       },
     }),
   };
 
   const result = await browserTools[0].handle(context, { target: "e7" }, {}, null);
-  assert.equal(result, "clicked");
-  assert.deepEqual(sleeps, [350]);
-  assert.deepEqual(boxCalls, [{ timeout: 1000 }]);
+  assert.equal(result, undefined);
+  assert.equal(baseHandleCalls, 0);
+  assert.deepEqual(sleeps, [350, 70]);
+  assert.deepEqual(boxCalls, [{ timeout: 1000 }, { timeout: 1000 }]);
+  assert.deepEqual(trialCalls, [
+    { trial: true, position: { x: 60, y: 30 }, timeout: 1000 },
+  ]);
   assert.deepEqual(moves, [{ x: 160, y: 230, opts: { steps: 10 } }]);
-  assert.deepEqual(events, ["sleep:350", "move", "handle"]);
+  assert.deepEqual(events, [
+    "sleep:350",
+    "move",
+    "trial",
+    "down:left:1",
+    "sleep:70",
+    "up:left:1",
+  ]);
 
   // Verify custom bounds with in-range Math.random() values.
   const customSleeps = [];
   const customMoves = [];
+  let customBaseCalls = 0;
   const customTools = [
     {
       schema: { name: "browser_click" },
       async handle() {
+        customBaseCalls += 1;
         return "clicked-custom";
       },
     },
@@ -1239,11 +1263,13 @@ test("browser_click dwells within bounds and moves mouse to a jittered point ins
     {
       clickDwellMinMs: 100,
       clickDwellMaxMs: 200,
+      clickHoldMinMs: 50,
+      clickHoldMaxMs: 90,
       clickMoveStepsMin: 4,
       clickMoveStepsMax: 8,
       clickProbeTimeoutMs: 500,
       sleep: async (ms) => customSleeps.push(ms),
-      random: makeRandomSeq([0.75, 0.75, 0.25, 0.75]),
+      random: makeRandomSeq([0.75, 0.75, 0.25, 0.75, 0.5]),
     }
   );
   const customRes = await customTools[0].handle(
@@ -1252,12 +1278,19 @@ test("browser_click dwells within bounds and moves mouse to a jittered point ins
       currentTab: () => ({
         modalStates: () => [],
         targetLocator: async () => ({
-          locator: { boundingBox: async () => ({ x: 50, y: 80, width: 100, height: 40 }) },
+          selector: "#custom-btn",
+          locator: {
+            boundingBox: async () => ({ x: 50, y: 80, width: 100, height: 40 }),
+            click: async () => {},
+          },
         }),
+        waitForCompletion: async (fn) => fn(),
         page: {
           locator: () => ({ count: async () => 0 }),
           mouse: {
             move: async (x, y, opts) => customMoves.push({ x, y, opts }),
+            down: async () => {},
+            up: async () => {},
           },
         },
       }),
@@ -1266,8 +1299,9 @@ test("browser_click dwells within bounds and moves mouse to a jittered point ins
     {},
     null
   );
-  assert.equal(customRes, "clicked-custom");
-  assert.deepEqual(customSleeps, [175]);
+  assert.equal(customRes, undefined);
+  assert.equal(customBaseCalls, 0);
+  assert.deepEqual(customSleeps, [175, 70]);
   assert.equal(customMoves.length, 1);
   assert.equal(customMoves[0].x, 110);
   assert.equal(customMoves[0].y, 96);
@@ -1279,11 +1313,14 @@ test("browser_click scrolls target into view before reading boundingBox and move
   const events = [];
   const scrollCalls = [];
   const moves = [];
+  const trialCalls = [];
   let scrolled = false;
+  let baseHandleCalls = 0;
   const browserTools = [
     {
       schema: { name: "browser_click" },
       async handle() {
+        baseHandleCalls += 1;
         events.push("handle");
         return "clicked";
       },
@@ -1301,6 +1338,7 @@ test("browser_click scrolls target into view before reading boundingBox and move
     currentTab: () => ({
       modalStates: () => [],
       targetLocator: async () => ({
+        selector: "#scrolled-btn",
         locator: {
           scrollIntoViewIfNeeded: async (opts) => {
             scrollCalls.push(opts);
@@ -1313,8 +1351,13 @@ test("browser_click scrolls target into view before reading boundingBox and move
               ? { x: 100, y: 300, width: 200, height: 40 }
               : { x: 100, y: 1200, width: 200, height: 40 };
           },
+          click: async (opts) => {
+            trialCalls.push(opts);
+            events.push("trial");
+          },
         },
       }),
+      waitForCompletion: async (fn) => fn(),
       page: {
         locator: () => ({ count: async () => 0 }),
         mouse: {
@@ -1322,15 +1365,31 @@ test("browser_click scrolls target into view before reading boundingBox and move
             events.push("move");
             moves.push({ x, y, opts });
           },
+          down: async (opts) => events.push(`down:${opts.button}:${opts.clickCount}`),
+          up: async (opts) => events.push(`up:${opts.button}:${opts.clickCount}`),
         },
       },
     }),
   };
 
-  assert.equal(await browserTools[0].handle(context, { target: "e9" }, {}, null), "clicked");
+  assert.equal(await browserTools[0].handle(context, { target: "e9" }, {}, null), undefined);
+  assert.equal(baseHandleCalls, 0);
   assert.deepEqual(scrollCalls, [{ timeout: 1000 }]);
+  assert.deepEqual(trialCalls, [
+    { trial: true, position: { x: 100, y: 20 }, timeout: 1000 },
+  ]);
   assert.deepEqual(moves, [{ x: 200, y: 320, opts: { steps: 10 } }]);
-  assert.deepEqual(events, ["sleep:450", "scroll", "bbox", "move", "handle"]);
+  assert.deepEqual(events, [
+    "sleep:450",
+    "scroll",
+    "bbox",
+    "move",
+    "trial",
+    "bbox",
+    "down:left:1",
+    "sleep:70",
+    "up:left:1",
+  ]);
 });
 
 test("browser_click skips dwell and pointer move when a modal state is pending or tab is absent", async () => {
@@ -1617,6 +1676,7 @@ test("browser_click fires bare mouse.down/hold/mouse.up at jittered cursor witho
   resetSensitiveState();
   const events = [];
   const actions = [];
+  const trialCalls = [];
   let includeSnapshotCalls = 0;
   let baseHandleCalls = 0;
   let domScanCalls = 0;
@@ -1642,7 +1702,13 @@ test("browser_click fires bare mouse.down/hold/mouse.up at jittered cursor witho
     modalStates: () => [],
     targetLocator: async () => ({
       selector: "#submit-btn",
-      locator: { boundingBox: async () => box },
+      locator: {
+        boundingBox: async () => box,
+        click: async (opts) => {
+          trialCalls.push(opts);
+          events.push("trial");
+        },
+      },
     }),
     raceAgainstNewModalState: async (fn) => {
       events.push("race:start");
@@ -1702,9 +1768,13 @@ test("browser_click fires bare mouse.down/hold/mouse.up at jittered cursor witho
       clickCount: 1,
     },
   ]);
+  assert.deepEqual(trialCalls, [
+    { trial: true, position: { x: 60, y: 30 }, timeout: 1000 },
+  ]);
   assert.deepEqual(events, [
     "sleep:350",
     "move:160,230,10",
+    "trial",
     "race:start",
     "snapshot",
     "action",
@@ -1749,6 +1819,7 @@ test("browser_click doubleClick fires clickCount 1 then 2 with hold and inter-cl
         selector: ".row-item",
         locator: {
           boundingBox: async () => ({ x: 10, y: 20, width: 100, height: 40 }),
+          click: async () => {},
         },
       }),
       waitForCompletion: async (fn) => fn(),
@@ -1797,7 +1868,7 @@ test("browser_click doubleClick fires clickCount 1 then 2 with hold and inter-cl
   ]);
 });
 
-test("browser_click falls back to baseHandle when modifiers, pending modal, invalid box, or missing mouse.down/up/waitForCompletion", async () => {
+test("browser_click falls back to baseHandle when modifiers, pending modal, invalid box, or actionability check fails", async () => {
   resetSensitiveState();
   const validBox = { x: 10, y: 20, width: 40, height: 20 };
   const makeFullTab = (overrides = {}) => {
@@ -1805,7 +1876,10 @@ test("browser_click falls back to baseHandle when modifiers, pending modal, inva
       modalStates: () => [],
       targetLocator: async () => ({
         selector: "#ok",
-        locator: { boundingBox: async () => validBox },
+        locator: {
+          boundingBox: async () => validBox,
+          click: async () => {},
+        },
       }),
       waitForCompletion: async (fn) => fn(),
       page: {
@@ -1860,7 +1934,10 @@ test("browser_click falls back to baseHandle when modifiers, pending modal, inva
       tab: () =>
         makeFullTab({
           targetLocator: async () => ({
-            locator: { boundingBox: async () => null },
+            locator: {
+              boundingBox: async () => null,
+              click: async () => {},
+            },
           }),
         }),
     },
@@ -1870,42 +1947,65 @@ test("browser_click falls back to baseHandle when modifiers, pending modal, inva
       tab: () =>
         makeFullTab({
           targetLocator: async () => ({
-            locator: { boundingBox: () => new Promise(() => {}) },
+            locator: {
+              boundingBox: () => new Promise(() => {}),
+              click: async () => {},
+            },
           }),
         }),
     },
     {
-      name: "missing mouse.down",
+      name: "covered target intercepts pointer events",
       params: { target: "e1" },
       tab: () =>
         makeFullTab({
-          page: {
-            locator: () => ({ count: async () => 0 }),
-            mouse: {
-              move: async () => {},
-              up: async () => {},
+          targetLocator: async () => ({
+            selector: "#covered-btn",
+            locator: {
+              boundingBox: async () => validBox,
+              click: async () => {
+                throw new Error("<div class='cookie-banner'> intercepts pointer events");
+              },
             },
-          },
+          }),
         }),
     },
     {
-      name: "missing mouse.up",
+      name: "disabled target fails trial actionability check",
       params: { target: "e1" },
       tab: () =>
         makeFullTab({
-          page: {
-            locator: () => ({ count: async () => 0 }),
-            mouse: {
-              move: async () => {},
-              down: async () => {},
+          targetLocator: async () => ({
+            selector: "#disabled-btn",
+            locator: {
+              boundingBox: async () => validBox,
+              click: async () => {
+                throw new Error("element is not enabled");
+              },
             },
-          },
+          }),
         }),
     },
     {
-      name: "missing waitForCompletion",
+      name: "target shifts on hover after initial boundingBox",
       params: { target: "e1" },
-      tab: () => makeFullTab({ waitForCompletion: undefined }),
+      tab: () => {
+        let calls = 0;
+        return makeFullTab({
+          targetLocator: async () => ({
+            selector: "#shifting-btn",
+            locator: {
+              boundingBox: async () => {
+                calls += 1;
+                return calls === 1
+                  ? validBox
+                  : { x: validBox.x + 24, y: validBox.y, width: validBox.width, height: validBox.height };
+              },
+              click: async () => {},
+            },
+          }),
+        });
+      },
     },
   ];
 
@@ -1975,6 +2075,7 @@ test("browser_click always executes mouse.up in finally when sleep fails after m
         selector: "#danger",
         locator: {
           boundingBox: async () => ({ x: 0, y: 0, width: 100, height: 50 }),
+          click: async () => {},
         },
       }),
       waitForCompletion: async (fn) => fn(),
