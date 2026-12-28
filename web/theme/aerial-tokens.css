@@ -15,12 +15,13 @@
     --ae-dark-canvas: #0e1018;
     --ae-dark-surface: #161926;
     --ae-dark-surface-elevated: #1f2335;
+    /* Translucent hairline blends over canvas/surface/elevated layers; -rgb twin is the opaque slate fallback. */
     --ae-dark-border: rgba(255, 255, 255, 0.08);
     --ae-dark-ink: #e6ecfa;
     --ae-dark-ink-muted: #98a4be;
     --ae-dark-mauve: #a78bfa;
     --ae-dark-accent-solid: #5b5bd6;
-    --ae-dark-accent-solid-hover: #6c6ce0;
+    --ae-dark-accent-solid-hover: #6666dc;
     --ae-dark-accent-fg: #ffffff;
     --ae-dark-green: #6ee7b7;
     --ae-dark-sapphire: #7dd3fc;
@@ -30,12 +31,13 @@
     --ae-dark-canvas-rgb: 14 16 24;
     --ae-dark-surface-rgb: 22 25 38;
     --ae-dark-surface-elevated-rgb: 31 35 53;
+    /* Opaque slate twin keeps rgb(var(--ae-border-rgb) / a) symmetric with light mode (not 255 255 255). */
     --ae-dark-border-rgb: 44 50 72;
     --ae-dark-ink-rgb: 230 236 250;
     --ae-dark-ink-muted-rgb: 152 164 190;
     --ae-dark-mauve-rgb: 167 139 250;
     --ae-dark-accent-solid-rgb: 91 91 214;
-    --ae-dark-accent-solid-hover-rgb: 108 108 224;
+    --ae-dark-accent-solid-hover-rgb: 102 102 220;
     --ae-dark-accent-fg-rgb: 255 255 255;
     --ae-dark-green-rgb: 110 231 183;
     --ae-dark-sapphire-rgb: 125 211 252;
