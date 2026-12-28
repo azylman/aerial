@@ -74,4 +74,17 @@ describe('IconButton', () => {
     expect(linkBtn.getAttribute('href')).toBe('/help');
     expect(linkBtn.getAttribute('type')).toBeNull();
   });
+
+  it('supports touch size tier with 48px target, touch-manipulation, and tap highlight suppression', () => {
+    render(
+      <IconButton aria-label="Touch action" size="touch" variant="secondary">
+        <svg aria-hidden="true" />
+      </IconButton>,
+    );
+    const button = screen.getByRole('button', { name: 'Touch action' });
+    expect(button.getAttribute('data-size')).toBe('touch');
+    expect(button.className).toContain('size-12');
+    expect(button.className).toContain('touch-manipulation');
+    expect(button.className).toContain('[-webkit-tap-highlight-color:transparent]');
+  });
 });

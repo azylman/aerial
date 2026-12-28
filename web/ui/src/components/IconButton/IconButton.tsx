@@ -2,7 +2,7 @@ import { Button as BaseButton } from '@base-ui/react/button';
 import { cn } from '../../lib/cn';
 
 export type IconButtonVariant = 'ghost' | 'secondary' | 'danger';
-export type IconButtonSize = 'sm' | 'md';
+export type IconButtonSize = 'sm' | 'md' | 'touch';
 
 export interface IconButtonProps extends Omit<BaseButton.Props, 'aria-label'> {
   'aria-label': string;
@@ -24,6 +24,7 @@ const VARIANT_CLASSES: Record<IconButtonVariant, string> = {
 const SIZE_CLASSES: Record<IconButtonSize, string> = {
   sm: 'size-8',
   md: 'size-9',
+  touch: 'size-12 touch-manipulation [-webkit-tap-highlight-color:transparent]',
 };
 
 export function IconButton({

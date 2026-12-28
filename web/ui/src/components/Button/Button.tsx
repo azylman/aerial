@@ -2,7 +2,7 @@ import { Button as BaseButton } from '@base-ui/react/button';
 import { cn } from '../../lib/cn';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
-export type ButtonSize = 'sm' | 'md';
+export type ButtonSize = 'sm' | 'md' | 'touch';
 
 export interface ButtonProps extends BaseButton.Props {
   variant?: ButtonVariant;
@@ -26,11 +26,13 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
 const SIZE_CLASSES: Record<ButtonSize, string> = {
   sm: 'h-8 px-3 text-xs',
   md: 'h-9 px-4 text-sm',
+  touch: 'h-12 px-5 text-base touch-manipulation [-webkit-tap-highlight-color:transparent]',
 };
 
 const SPINNER_SIZE_CLASSES: Record<ButtonSize, string> = {
   sm: 'size-3.5',
   md: 'size-4',
+  touch: 'size-4.5',
 };
 
 function LoadingSpinner({ size }: { size: ButtonSize }) {

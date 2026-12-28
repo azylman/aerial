@@ -52,6 +52,20 @@ export const Default: Story = {
           </Select.Positioner>
         </Select.Portal>
       </Select.Root>
+
+      <Select.Root defaultValue="dark" items={THEME_ITEMS} size="touch">
+        <Select.Trigger aria-label="Touch theme" className="w-56">
+          <Select.Value />
+        </Select.Trigger>
+        <Select.Portal>
+          <Select.Positioner>
+            <Select.Popup>
+              <Select.Item value="dark">Dark (Mocha)</Select.Item>
+              <Select.Item value="light">Light (Polar Slate)</Select.Item>
+            </Select.Popup>
+          </Select.Positioner>
+        </Select.Portal>
+      </Select.Root>
     </div>
   ),
 };

@@ -84,7 +84,13 @@ function AlertDialogBackdrop({ className, ...props }: AlertDialogBackdropProps) 
 }
 
 function AlertDialogPopup({ className, ...props }: AlertDialogPopupProps) {
-  return <BaseAlertDialog.Popup className={mergeClassName(POPUP_CLASSES, className)} {...props} />;
+  return (
+    <BaseAlertDialog.Popup
+      data-prevent-screen-swipe="true"
+      className={mergeClassName(POPUP_CLASSES, className)}
+      {...props}
+    />
+  );
 }
 
 function AlertDialogHeader({ className, children, ...props }: AlertDialogHeaderProps) {

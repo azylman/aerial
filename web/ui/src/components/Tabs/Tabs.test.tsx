@@ -39,4 +39,34 @@ describe('Tabs', () => {
     fireEvent.click(logsTab);
     expect(overviewTab.className).toContain('tab-idle');
   });
+
+  it('defaults to md size and propagates touch size via context with per-tab overrides', () => {
+    render(
+      <Tabs.Root defaultValue="first" size="touch">
+        <Tabs.List aria-label="Touch views">
+          <Tabs.Tab value="first">First</Tabs.Tab>
+          <Tabs.Tab value="second" size="md">
+            Second
+          </Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="first">First panel</Tabs.Panel>
+        <Tabs.Panel value="second">Second panel</Tabs.Panel>
+      </Tabs.Root>,
+    );
+
+    const tablist = screen.getByRole('tablist', { name: 'Touch views' });
+    expect(tablist.parentElement?.getAttribute('data-size')).toBe('touch');
+
+    const first = screen.getByRole('tab', { name: 'First' });
+    expect(first.getAttribute('data-size')).toBe('touch');
+    expect(first.className).toContain('h-12');
+    expect(first.className).toContain('px-4');
+    expect(first.className).toContain('text-base');
+    expect(first.className).toContain('touch-manipulation');
+    expect(first.className).toContain('[-webkit-tap-highlight-color:transparent]');
+
+    const second = screen.getByRole('tab', { name: 'Second' });
+    expect(second.getAttribute('data-size')).toBe('md');
+    expect(second.className).toContain('h-9');
+  });
 });

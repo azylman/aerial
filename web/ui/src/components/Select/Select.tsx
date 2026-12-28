@@ -3,7 +3,7 @@ import { Select as BaseSelect } from '@base-ui/react/select';
 import { cn } from '../../lib/cn';
 import { usePortalContainer } from '../../lib/PortalContainer';
 
-export type SelectSize = 'sm' | 'md';
+export type SelectSize = 'sm' | 'md' | 'touch';
 
 const SelectSizeContext = createContext<SelectSize>('md');
 
@@ -30,6 +30,7 @@ const TRIGGER_BASE_CLASSES =
 const TRIGGER_SIZE_CLASSES: Record<SelectSize, string> = {
   sm: 'h-8 px-2.5 text-xs',
   md: 'h-9 px-3 text-sm',
+  touch: 'h-12 px-4 text-base touch-manipulation [-webkit-tap-highlight-color:transparent]',
 };
 
 const POPUP_CLASSES =
@@ -41,6 +42,7 @@ const ITEM_BASE_CLASSES =
 const ITEM_SIZE_CLASSES: Record<SelectSize, string> = {
   sm: 'px-2.5 py-1.5 text-xs',
   md: 'px-3 py-2 text-sm',
+  touch: 'min-h-12 px-4 py-3 text-base touch-manipulation [-webkit-tap-highlight-color:transparent]',
 };
 
 const CHEVRON_ICON = (
@@ -131,7 +133,13 @@ function SelectPositioner({ sideOffset = 6, className, ...props }: SelectPositio
 }
 
 function SelectPopup({ className, ...props }: SelectPopupProps) {
-  return <BaseSelect.Popup className={mergeClassName(POPUP_CLASSES, className)} {...props} />;
+  return (
+    <BaseSelect.Popup
+      data-prevent-screen-swipe="true"
+      className={mergeClassName(POPUP_CLASSES, className)}
+      {...props}
+    />
+  );
 }
 
 function SelectItem({ size, className, children, ...props }: SelectItemProps) {

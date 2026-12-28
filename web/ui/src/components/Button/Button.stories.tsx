@@ -18,7 +18,7 @@ const meta: Meta<typeof Button> = {
     },
     size: {
       control: 'select',
-      options: ['sm', 'md'],
+      options: ['sm', 'md', 'touch'],
     },
   },
 };
@@ -46,11 +46,18 @@ export const Sizes: Story = {
     <div className="flex flex-wrap items-center gap-3">
       <Button size="sm">Small</Button>
       <Button size="md">Medium</Button>
+      <Button size="touch">Touch</Button>
       <Button size="sm" variant="secondary">
         Small secondary
       </Button>
       <Button size="md" variant="secondary">
         Medium secondary
+      </Button>
+      <Button size="touch" variant="secondary">
+        Touch secondary
+      </Button>
+      <Button size="touch" loading>
+        Touch loading
       </Button>
     </div>
   ),
