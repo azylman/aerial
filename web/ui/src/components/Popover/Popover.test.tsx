@@ -18,7 +18,7 @@ function Example({ popupProps = {} }: { popupProps?: Record<string, unknown> }) 
             <Popover.Description className={() => 'custom-desc'}>Adjust brightness</Popover.Description>
             <Popover.Close />
             <Popover.Close>Done</Popover.Close>
-            <Popover.Close className="x" render={<Button size="sm">Cancel</Button>} />
+            <Popover.Close className="custom-close" render={<Button size="sm">Cancel</Button>} />
             <Popover.Close aria-label="Dismiss now" />
           </Popover.Popup>
         </Popover.Positioner>
@@ -39,7 +39,7 @@ describe('Popover', () => {
     expect(document.querySelector('.arrow-open')).not.toBeNull();
     expect(document.querySelector('.arrow-open svg')).not.toBeNull();
     const cancel = screen.getByRole('button', { name: 'Cancel' });
-    expect(cancel.className).toContain('x');
+    expect(cancel.classList.contains('custom-close')).toBe(true);
     expect(cancel.className).not.toContain('h-9 shrink-0');
     expect(screen.getByRole('button', { name: 'Dismiss now' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Close popover' }));
