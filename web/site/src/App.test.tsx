@@ -150,7 +150,7 @@ describe('theme helpers and useAerialTheme', () => {
     if (!metaTag) {
       metaTag = document.createElement('meta');
       metaTag.name = 'theme-color';
-      metaTag.content = '#181825';
+      metaTag.content = '#211c30';
       document.head.appendChild(metaTag);
     }
   });
