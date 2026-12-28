@@ -27,6 +27,7 @@ const VIEWS: Readonly<Record<TabId, ComponentType>> = {
   memory: lazy(VIEW_LOADERS.memory),
   builds: lazy(VIEW_LOADERS.builds),
   docket: lazy(VIEW_LOADERS.docket),
+  startpage: lazy(VIEW_LOADERS.startpage),
 };
 
 // The service body is tiny and opens from the telemetry view, so it ships in the main chunk and

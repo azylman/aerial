@@ -39,6 +39,7 @@ vi.mock('./features/schedules/SchedulesView', (orig) => countingView('schedules'
 vi.mock('./features/memory/MemoryView', (orig) => countingView('memory', orig));
 vi.mock('./features/builds/BuildsView', (orig) => countingView('builds', orig));
 vi.mock('./features/docket/DocketView', (orig) => countingView('docket', orig));
+vi.mock('./features/startpage/StartpageView', (orig) => countingView('startpage', orig));
 
 const BODIES: Readonly<Record<string, unknown>> = {
   '/console/api/status': {
@@ -50,6 +51,8 @@ const BODIES: Readonly<Record<string, unknown>> = {
   '/console/api/facts': { facts: [], total: 9, limit: 0, offset: 0 },
   '/console/api/facts?limit=1': { facts: [], total: 9, limit: 1, offset: 0 },
   '/console/api/builds': { status: 'ok', running_count: 1, queued_count: 1, completed_count: 0, builds: [] },
+  '/console/api/startpage': { title: 'Aerial', weather_enabled: false, groups: [], bookmarks: [] },
+  '/console/api/startpage/widgets': { fetched_at: '2026-11-08T12:00:00Z', health: {}, widgets: {} },
 };
 
 let requests: string[] = [];
@@ -195,7 +198,7 @@ describe('first commit', () => {
   });
 
   // Fresh modules per row, so no earlier test has already resolved the view's React.lazy wrapper.
-  it.each(['telemetry', 'tasks', 'schedules', 'memory', 'builds', 'docket'] as const)(
+  it.each(['telemetry', 'tasks', 'schedules', 'memory', 'builds', 'docket', 'startpage'] as const)(
     '%s renders on the first commit once its module has resolved',
     async (tab) => {
       const [fresh, freshBoot, route] = await Promise.all([import('./App'), import('./boot'), import('./hooks/useHashRoute')]);

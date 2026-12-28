@@ -1,15 +1,29 @@
 import { useEffect } from 'react';
 import { type TabId, useConsoleStore } from '../store/store';
 
-// Hash routing: every tab owns `#<id>`, unknown or empty
-// hashes land on telemetry, and the hash is rewritten to the canonical form on load.
+// Hash routing: every tab owns `#<id>`, unknown or empty hashes land on the route default
+// ('telemetry' under /console* or console.* hosts, 'startpage' elsewhere), and the hash is
+// rewritten to the canonical form on load.
 
-export const TAB_IDS = ['telemetry', 'tasks', 'schedules', 'memory', 'builds', 'docket'] as const satisfies readonly TabId[];
+export const TAB_IDS = [
+  'telemetry',
+  'tasks',
+  'schedules',
+  'memory',
+  'builds',
+  'docket',
+  'startpage',
+] as const satisfies readonly TabId[];
 
-export const DEFAULT_TAB: TabId = 'telemetry';
+export function resolveDefaultTab(
+  pathname: string = window.location.pathname,
+  hostname: string = window.location.hostname,
+): TabId {
+  return pathname.startsWith('/console') || hostname.startsWith('console.') ? 'telemetry' : 'startpage';
+}
 
-export function tabFromHash(hash: string): TabId {
-  return TAB_IDS.find((id) => hashForTab(id) === hash) ?? DEFAULT_TAB;
+export function tabFromHash(hash: string, fallback: TabId = resolveDefaultTab()): TabId {
+  return TAB_IDS.find((id) => hashForTab(id) === hash) ?? fallback;
 }
 
 export function hashForTab(tab: TabId): string {
