@@ -291,8 +291,10 @@ describe('Aerial Desktop Popover View', () => {
     const stepItems = Array.from(stepsList.querySelectorAll('li'));
     expect(stepItems).toHaveLength(2);
     expect(stepItems[0]?.getAttribute('data-step-state')).toBe('active');
+    expect(stepItems[0]?.getAttribute('aria-current')).toBe('step');
     expect(stepItems[0]?.textContent).toContain('Install Runtime');
     expect(stepItems[1]?.getAttribute('data-step-state')).toBe('pending');
+    expect(stepItems[1]?.getAttribute('aria-current')).toBeNull();
     expect(stepItems[1]?.textContent).toContain('Finish Setup');
 
     fireEvent.click(cta);
@@ -326,7 +328,9 @@ describe('Aerial Desktop Popover View', () => {
     const stepItems = Array.from(stepsList.querySelectorAll('li'));
     expect(stepItems).toHaveLength(2);
     expect(stepItems[0]?.getAttribute('data-step-state')).toBe('done');
+    expect(stepItems[0]?.getAttribute('aria-current')).toBeNull();
     expect(stepItems[1]?.getAttribute('data-step-state')).toBe('active');
+    expect(stepItems[1]?.getAttribute('aria-current')).toBe('step');
 
     // Segmented Restart / Stop control track remains beneath the card.
     expect(screen.getByRole('toolbar', { name: 'Service controls' })).toBeTruthy();
@@ -519,8 +523,19 @@ describe('Aerial Desktop Settings View', () => {
     });
     expect(screen.getByRole('toolbar', { name: 'Log actions' })).toBeTruthy();
 
+    // Verify AlertDialog opens, closes on Escape without resetting, and confirms destructively.
     fireEvent.click(screen.getByRole('button', { name: 'Reset…' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm Reset' }));
+    const resetDialog = await screen.findByRole('alertdialog', { name: 'Reset Aerial?' });
+    expect(resetDialog.textContent).toContain('Erase local runtime state');
+    fireEvent.keyDown(resetDialog, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+    expect(bridge.reset).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset…' }));
+    const confirmDialog = await screen.findByRole('alertdialog', { name: 'Reset Aerial?' });
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Confirm Reset' }));
     await waitFor(() => {
       expect(bridge.reset).toHaveBeenCalledTimes(1);
     });
@@ -629,8 +644,10 @@ describe('Aerial Desktop Onboarding View', () => {
     const initialItems = Array.from(checklist.querySelectorAll('li'));
     expect(initialItems).toHaveLength(2);
     expect(initialItems[0]?.getAttribute('data-step-state')).toBe('active');
+    expect(initialItems[0]?.getAttribute('aria-current')).toBe('step');
     expect(initialItems[0]?.textContent).toContain('Download & start local runtime');
     expect(initialItems[1]?.getAttribute('data-step-state')).toBe('pending');
+    expect(initialItems[1]?.getAttribute('aria-current')).toBeNull();
     expect(initialItems[1]?.textContent).toContain('Configure Aerial in browser');
 
     const startBtn = screen.getByRole('button', { name: 'Get Started' });
@@ -663,7 +680,9 @@ describe('Aerial Desktop Onboarding View', () => {
       screen.getByRole('list', { name: 'Setup checklist' }).querySelectorAll('li'),
     );
     expect(readyItems[0]?.getAttribute('data-step-state')).toBe('done');
+    expect(readyItems[0]?.getAttribute('aria-current')).toBeNull();
     expect(readyItems[1]?.getAttribute('data-step-state')).toBe('active');
+    expect(readyItems[1]?.getAttribute('aria-current')).toBe('step');
     expect(
       screen.getByText('Aerial stays accessible anytime from your menu bar.'),
     ).toBeTruthy();
@@ -785,7 +804,10 @@ describe('Settings VM Sizing and Build Concurrency', () => {
 
     render(<App bridge={bridge} view="settings" />);
 
-    const cpuSlider = await screen.findByLabelText('CPU cores');
+    const cpuSlider = await screen.findByRole('slider', { name: 'CPU cores' });
+    const memSlider = screen.getByRole('slider', { name: 'Memory' });
+    expect(cpuSlider.getAttribute('aria-valuetext')).toBe('4 cores');
+    expect(memSlider.getAttribute('aria-valuetext')).toBe('6 GB');
     expect(screen.getByText('Host: 4 cores · 8 GB')).toBeTruthy();
 
     // All tiers (8 GB, 12 GB, 24 GB) exceed max_memory_gib (6 GB), so all three are disabled.
@@ -793,25 +815,25 @@ describe('Settings VM Sizing and Build Concurrency', () => {
     expect((screen.getByRole('button', { name: 'Light dev' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Heavy' }) as HTMLButtonElement).disabled).toBe(true);
 
-    // Dragging CPU slider only commits on release.
-    fireEvent.change(cpuSlider, { target: { value: '3' } });
-    expect(bridge.setVMResources).not.toHaveBeenCalled();
-    fireEvent.pointerUp(cpuSlider);
+    // Keyboard step on Base UI Slider commits via onValueCommitted.
+    fireEvent.keyDown(cpuSlider, { key: 'ArrowLeft' });
     await waitFor(() => {
       expect(bridge.setVMResources).toHaveBeenCalledWith(3, 6);
     });
 
-    // Build concurrency commits on release and shows helper copy.
-    const concurrencySlider = await screen.findByLabelText('Max parallel chunks per build');
+    // Build concurrency commits on change and shows helper copy and aria-valuetext.
+    const concurrencySlider = await screen.findByRole('slider', {
+      name: 'Max parallel chunks per build',
+    });
     await waitFor(() => {
       expect((concurrencySlider as HTMLInputElement).disabled).toBe(false);
     });
+    expect(concurrencySlider.getAttribute('aria-valuetext')).toBe('1 chunk');
     expect(screen.getByText('Applies within ~1 min (no restart needed).')).toBeTruthy();
 
-    fireEvent.change(concurrencySlider, { target: { value: '4' } });
-    fireEvent.pointerUp(concurrencySlider);
+    fireEvent.keyDown(concurrencySlider, { key: 'ArrowRight' });
     await waitFor(() => {
-      expect(bridge.setBuildConcurrency).toHaveBeenCalledWith(4);
+      expect(bridge.setBuildConcurrency).toHaveBeenCalledWith(2);
     });
   });
 
@@ -874,7 +896,9 @@ describe('Settings VM Sizing and Build Concurrency', () => {
 
     render(<App bridge={bridge} view="settings" />);
 
-    const concurrencySlider = await screen.findByLabelText('Max parallel chunks per build');
+    const concurrencySlider = await screen.findByRole('slider', {
+      name: 'Max parallel chunks per build',
+    });
     await waitFor(() => {
       expect((concurrencySlider as HTMLInputElement).disabled).toBe(true);
     });
@@ -1501,6 +1525,52 @@ describe('Unified Updates UI', () => {
     expect(within(alert).queryByRole('button', { name: 'Retry Update' })).toBeNull();
   });
 
+  it('supports arrow-key roving tabIndex on Quick actions and Service controls toolbars', async () => {
+    const { bridge } = createMockBridge(
+      { state: 'running' },
+      undefined,
+      undefined,
+      {
+        status: { state: 'running' },
+        profile: 'standard',
+        supports_resource_profile: true,
+        supports_keep_awake: true,
+        setup_complete: true,
+        wizard: {
+          discord_channel_url: 'discord://discord.com/channels/987654321098765432/123456789012345678',
+          discord_channel_name: 'general',
+        },
+      },
+    );
+    render(<App bridge={bridge} />);
+
+    const quickToolbar = await screen.findByRole('toolbar', { name: 'Quick actions' });
+    const [consoleBtn, discordBtn] = within(quickToolbar).getAllByRole('button');
+    if (!consoleBtn || !discordBtn) {
+      throw new Error('Expected Console and Discord toolbar buttons');
+    }
+    expect(consoleBtn.getAttribute('tabindex')).toBe('0');
+    expect(discordBtn.getAttribute('tabindex')).toBe('-1');
+
+    consoleBtn.focus();
+    fireEvent.keyDown(consoleBtn, { key: 'ArrowRight' });
+    await waitFor(() => expect(document.activeElement).toBe(discordBtn));
+    expect(discordBtn.getAttribute('tabindex')).toBe('0');
+    expect(consoleBtn.getAttribute('tabindex')).toBe('-1');
+
+    const serviceToolbar = screen.getByRole('toolbar', { name: 'Service controls' });
+    const [restartBtn, stopBtn] = within(serviceToolbar).getAllByRole('button');
+    if (!restartBtn || !stopBtn) {
+      throw new Error('Expected Restart and Stop toolbar buttons');
+    }
+    expect(restartBtn.getAttribute('tabindex')).toBe('0');
+    expect(stopBtn.getAttribute('tabindex')).toBe('-1');
+
+    restartBtn.focus();
+    fireEvent.keyDown(restartBtn, { key: 'ArrowRight' });
+    await waitFor(() => expect(document.activeElement).toBe(stopBtn));
+  });
+
   it('hides the 3-step VM startup stepper in ProgressBanner for self-update stages', () => {
     for (const stage of ['app_downloading', 'app_verifying', 'app_staging']) {
       act(() => {
@@ -1513,7 +1583,10 @@ describe('Unified Updates UI', () => {
         });
       });
       const { unmount } = render(<ProgressBanner />);
-      expect(screen.getByText(`Stage ${stage}`)).toBeTruthy();
+      const bar = screen.getByRole('progressbar', { name: `Stage ${stage}` });
+      expect(bar.hasAttribute('data-indeterminate')).toBe(true);
+      expect(bar.getAttribute('aria-valuenow')).toBeNull();
+      expect(bar.getAttribute('aria-valuetext')).toBe(`Stage ${stage}`);
       expect(screen.queryByRole('list', { name: 'Startup steps' })).toBeNull();
       unmount();
     }

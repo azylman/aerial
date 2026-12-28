@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button, Card, cn } from '@aerial/ui';
+import { Button, Card, Progress, cn } from '@aerial/ui';
 import { useDesktopStore } from '../store/desktopStore';
 
 const STARTUP_STEPS = ['Download', 'Prepare', 'Start'] as const;
@@ -121,7 +121,7 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
 
   const hasKnownTotal = typeof progress.total === 'number' && progress.total > 0;
   const isDeterminate = progress.indeterminate !== true && hasKnownTotal;
-  const pct = Math.round(progress.percent);
+  const pct = Math.max(0, Math.min(100, Math.round(progress.percent)));
   const stepIndex = getStartupStepIndex(progress.stage);
 
   const metaParts: string[] = [];
@@ -202,48 +202,45 @@ export function ProgressBanner({ onCancel, cancelling }: ProgressBannerProps = {
         </ol>
       ) : null}
 
-      <div className="flex items-center justify-between gap-2 text-xs">
-        <span className="min-w-0 truncate">{labelText}</span>
-        <span className="inline-flex shrink-0 items-center gap-2">
-          {isDeterminate ? <span className="font-semibold tabular-nums">{pct}%</span> : null}
-          {typeof progress.started_at === 'number' && progress.started_at > 0 ? (
-            <ElapsedTimer startedAt={progress.started_at} visible={documentVisible} />
-          ) : null}
-          {onCancel ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-6 px-2"
-              disabled={cancelling === true}
-              onClick={onCancel}
-            >
-              {cancelling === true ? 'Cancelling...' : 'Cancel'}
-            </Button>
-          ) : null}
-        </span>
-      </div>
-
-      <div
-        className="relative h-1.5 w-full overflow-hidden rounded-full bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)]"
-        role="progressbar"
-        aria-label={labelText}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={isDeterminate ? pct : undefined}
+      <Progress.Root
+        size="sm"
+        tone="accent"
+        value={isDeterminate ? pct : null}
         aria-valuetext={isDeterminate ? `${pct}%` : labelText}
+        className="gap-2.5"
       >
-        {isDeterminate ? (
-          <div
-            className="h-full bg-accent transition-[width] duration-150 motion-reduce:transition-none"
-            style={{ width: `${pct}%` }}
-          />
-        ) : (
-          <div
-            className="h-full w-2/5 origin-left rounded-full bg-accent animate-[ae-indeterminate-slide_1.35s_cubic-bezier(0.4,0,0.2,1)_infinite] will-change-transform data-[paused=true]:[animation-play-state:paused] motion-reduce:w-full motion-reduce:animate-none motion-reduce:opacity-55"
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <Progress.Label className="min-w-0 truncate text-xs font-normal text-ink">
+            {labelText}
+          </Progress.Label>
+          <span className="inline-flex shrink-0 items-center gap-2">
+            {isDeterminate ? (
+              <Progress.Value className="text-xs font-semibold text-ink tabular-nums" />
+            ) : null}
+            {typeof progress.started_at === 'number' && progress.started_at > 0 ? (
+              <ElapsedTimer startedAt={progress.started_at} visible={documentVisible} />
+            ) : null}
+            {onCancel ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-6 px-2"
+                disabled={cancelling === true}
+                onClick={onCancel}
+              >
+                {cancelling === true ? 'Cancelling...' : 'Cancel'}
+              </Button>
+            ) : null}
+          </span>
+        </div>
+
+        <Progress.Track className="border-0 bg-[rgb(var(--ae-surface-elevated-rgb)/0.72)]">
+          <Progress.Indicator
             data-paused={documentVisible ? 'false' : 'true'}
+            className="data-[indeterminate]:origin-left data-[indeterminate]:animate-[ae-indeterminate-slide_1.35s_cubic-bezier(0.4,0,0.2,1)_infinite] data-[indeterminate]:will-change-transform data-[paused=true]:[animation-play-state:paused] motion-reduce:data-[indeterminate]:w-full motion-reduce:data-[indeterminate]:animate-none motion-reduce:data-[indeterminate]:opacity-55"
           />
-        )}
-      </div>
+        </Progress.Track>
+      </Progress.Root>
 
       {metaText ? <div className="min-w-0 truncate text-[11px] text-ink-muted tabular-nums">{metaText}</div> : null}
       {detailText ? (

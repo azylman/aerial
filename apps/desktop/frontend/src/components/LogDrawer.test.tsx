@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useDesktopStore } from '../store/desktopStore';
 import LogDrawer from './LogDrawer';
@@ -28,6 +28,7 @@ describe('LogDrawer', () => {
     render(<LogDrawer onRefresh={vi.fn()} onClose={vi.fn()} />);
 
     expect(screen.queryByRole('log', { name: 'Log output' })).toBeNull();
+    expect(screen.getByRole('status').textContent).toContain('Loading logs...');
 
     act(() => {
       useDesktopStore.getState().setLogsState({
@@ -61,6 +62,7 @@ describe('LogDrawer', () => {
     });
     rerender(<LogDrawer onRefresh={vi.fn()} onClose={vi.fn()} />);
     expect((screen.getByRole('button', { name: 'Copy Logs' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('No log entries yet.')).toBeTruthy();
 
     act(() => {
       useDesktopStore.getState().setLogsState({ kind: 'error', message: 'boom' });
@@ -239,5 +241,24 @@ describe('LogDrawer', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Close logs' }));
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('supports arrow-key roving tabIndex in the Log actions toolbar', async () => {
+    useDesktopStore.getState().setLogsState({ kind: 'ready', lines: ['line 1'] });
+    render(<LogDrawer onRefresh={vi.fn()} onClose={vi.fn()} />);
+
+    const toolbar = screen.getByRole('toolbar', { name: 'Log actions' });
+    const [copyBtn, refreshBtn] = within(toolbar).getAllByRole('button');
+    if (!copyBtn || !refreshBtn) {
+      throw new Error('Expected Copy Logs and Refresh toolbar buttons');
+    }
+    expect(copyBtn.getAttribute('tabindex')).toBe('0');
+    expect(refreshBtn.getAttribute('tabindex')).toBe('-1');
+
+    copyBtn.focus();
+    fireEvent.keyDown(copyBtn, { key: 'ArrowRight' });
+    await waitFor(() => expect(document.activeElement).toBe(refreshBtn));
+    expect(refreshBtn.getAttribute('tabindex')).toBe('0');
+    expect(copyBtn.getAttribute('tabindex')).toBe('-1');
   });
 });
