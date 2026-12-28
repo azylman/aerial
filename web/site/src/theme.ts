@@ -8,8 +8,8 @@ export type ThemeMode = 'dark' | 'light';
 export const THEME_STORAGE_KEY = 'aerial-site-theme';
 
 export const THEME_COLOR: Readonly<Record<ThemeMode, string>> = {
-  dark: '#181825',
-  light: '#f8fafc',
+  dark: '#211c30',
+  light: '#ebe5da',
 } as const;
 
 /** Shared cookie first, then the site mirror, then prefers-color-scheme, then dark. */
