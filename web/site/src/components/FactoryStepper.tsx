@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Badge, Button, Card, cn } from '@aerial/ui';
+import { Badge, Button, Card, Tabs, cn } from '@aerial/ui';
 
 export interface FactoryStage {
   id: number;
@@ -232,131 +232,139 @@ export function FactoryStepper() {
         </Card>
       ) : null}
 
-      {/* Stepper Progress Bar */}
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3" role="tablist" aria-label="Software Factory Stages">
-        {FACTORY_STAGES.map((stage) => {
-          const isActive = stage.id === activeStageId;
-          const isDone = stage.id < activeStageId;
-
-          return (
-            <button
-              key={stage.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              aria-controls="stage-detail-content"
-              className={cn(
-                'flex cursor-pointer items-center gap-3 rounded-lg border-[0.5px] px-4 py-3 text-left shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md transition-[border-color,background-color,box-shadow] duration-150 ease-out hover:border-accent hover:bg-surface-elevated',
-                isActive
-                  ? 'active border-accent bg-surface-elevated shadow-[inset_0_-2px_0_var(--ae-accent)]'
-                  : 'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)]',
-              )}
-              onClick={() => setActiveStageId(stage.id)}
-              data-testid={`stage-btn-${stage.id}`}
-            >
-              <div
-                className={cn(
-                  'flex size-7 shrink-0 items-center justify-center rounded-full border font-mono text-[0.8125rem] font-extrabold',
-                  isActive
-                    ? 'border-accent bg-accent text-canvas'
-                    : isDone
-                      ? 'border-ok bg-ok text-canvas'
-                      : 'border-border bg-canvas text-ink',
-                )}
-                aria-hidden="true"
-              >
-                {isDone ? '✓' : stage.id}
-              </div>
-              <div className="flex min-w-0 flex-col gap-[0.15rem]">
-                <span className="font-mono text-[0.6875rem] font-bold text-ink-muted">STAGE {stage.id}</span>
-                <span className="text-[0.8125rem] font-semibold leading-[1.25] text-ink">{stage.title}</span>
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Stage Inspection Details Card */}
-      <Card
-        variant="glass"
-        size="md"
-        className="gap-7 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md sm:p-8"
-        id="stage-detail-content"
-        role="tabpanel"
-        data-testid="stage-detail-content"
+      {/* Stepper Progress Bar & Details */}
+      <Tabs.Root
+        value={String(activeStageId)}
+        onValueChange={(value) => setActiveStageId(Number(value))}
+        className="gap-6"
       >
-        <div className="flex flex-wrap items-start justify-between gap-6">
-          <div className="flex items-center gap-4">
-            <span
-              className="inline-flex size-11 shrink-0 items-center justify-center rounded-[0.625rem] border border-accent/35 bg-accent/12 text-accent"
-              aria-hidden="true"
-            >
-              {STAGE_ICONS[currentStage.id]}
-            </span>
-            <div>
-              <span className="font-mono text-xs font-bold text-accent">{currentStage.component}</span>
-              <h3 className="mt-[0.2rem] text-[1.35rem] font-extrabold text-ink">
-                Stage {currentStage.id}: {currentStage.title}
-              </h3>
-              <p className="text-sm text-ink-muted">{currentStage.subtitle}</p>
-            </div>
-          </div>
+        <Tabs.List
+          activateOnFocus
+          aria-label="Software Factory Stages"
+          className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] items-stretch gap-3 border-b-0"
+        >
+          {FACTORY_STAGES.map((stage) => {
+            const isActive = stage.id === activeStageId;
+            const isDone = stage.id < activeStageId;
 
-          <div className="flex gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              size="md"
-              className="h-auto rounded-lg border-border bg-surface px-6 py-3 font-bold text-ink hover:border-accent hover:bg-surface-elevated hover:text-accent"
-              onClick={handlePrev}
-              disabled={activeStageId === 1}
-              aria-label="Previous Stage"
-              data-testid="prev-stage-btn"
-            >
-              ← Previous
-            </Button>
-            <Button
-              type="button"
-              variant="primary"
-              size="md"
-              className="h-auto rounded-lg bg-accent px-6 py-3 font-bold text-canvas shadow-[0_4px_14px_rgba(0,0,0,0.15)] hover:opacity-[0.92]"
-              onClick={handleNext}
-              disabled={activeStageId === FACTORY_STAGES.length}
-              aria-label="Next Stage"
-              data-testid="next-stage-btn"
-            >
-              Next →
-            </Button>
-          </div>
-        </div>
+            return (
+              <Tabs.Tab
+                key={stage.id}
+                value={String(stage.id)}
+                className={cn(
+                  'h-auto justify-start gap-3 whitespace-normal rounded-lg border-[0.5px] px-4 py-3 text-left shadow-[var(--ae-glass-highlight),var(--ae-glass-shadow-sm)] backdrop-blur-md transition-[border-color,background-color,box-shadow] duration-150 ease-out hover:border-accent hover:bg-surface-elevated focus-visible:ring-offset-2 focus-visible:ring-offset-canvas',
+                  isActive
+                    ? 'active border-accent bg-surface-elevated shadow-[inset_0_-2px_0_var(--ae-accent)]'
+                    : 'border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)]',
+                )}
+                data-testid={`stage-btn-${stage.id}`}
+              >
+                <div
+                  className={cn(
+                    'flex size-7 shrink-0 items-center justify-center rounded-full border font-mono text-[0.8125rem] font-extrabold',
+                    isActive
+                      ? 'border-accent bg-accent text-canvas'
+                      : isDone
+                        ? 'border-ok bg-ok text-canvas'
+                        : 'border-border bg-canvas text-ink',
+                  )}
+                  aria-hidden="true"
+                >
+                  {isDone ? '✓' : stage.id}
+                </div>
+                <div className="flex min-w-0 flex-col gap-[0.15rem]">
+                  <span className="font-mono text-[0.6875rem] font-bold text-ink-muted">STAGE {stage.id}</span>
+                  <span className="text-[0.8125rem] font-semibold leading-[1.25] text-ink">{stage.title}</span>
+                </div>
+              </Tabs.Tab>
+            );
+          })}
+        </Tabs.List>
 
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(260px,100%),1fr))] gap-6 border-t border-border pt-6">
-          <div className="flex min-w-0 flex-col gap-3" data-testid="stage-what-happens">
-            <h4 className="text-[0.8125rem] font-bold uppercase tracking-[0.05em] text-ink-muted">
-              What Happens
-            </h4>
-            <ul className="flex list-none flex-col gap-2 text-sm leading-[1.45] text-ink [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
-              {currentStage.whatHappens.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </div>
-
-          <div
-            className="flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-surface-elevated p-4"
-            data-testid="stage-guardrails"
+        {/* Stage Inspection Details Card */}
+        <Tabs.Panel
+          value={String(currentStage.id)}
+          data-testid="stage-detail-content"
+        >
+          <Card
+            variant="glass"
+            size="md"
+            className="gap-7 rounded-xl border-[0.5px] border-[var(--ae-glass-hairline)] bg-[var(--ae-glass-card)] p-5 backdrop-blur-md sm:p-8"
           >
-            <h4 className="text-[0.8125rem] font-bold uppercase tracking-[0.05em] text-ink-muted">
-              Guardrails
-            </h4>
-            <ul className="flex list-none flex-col gap-2 text-sm leading-[1.45] text-ink [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
-              {currentStage.guardrails.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </div>
-        </div>
-      </Card>
+            <div className="flex flex-wrap items-start justify-between gap-6">
+              <div className="flex items-center gap-4">
+                <span
+                  className="inline-flex size-11 shrink-0 items-center justify-center rounded-[0.625rem] border border-accent/35 bg-accent/12 text-accent"
+                  aria-hidden="true"
+                >
+                  {STAGE_ICONS[currentStage.id]}
+                </span>
+                <div>
+                  <span className="font-mono text-xs font-bold text-accent">{currentStage.component}</span>
+                  <h3 className="mt-[0.2rem] text-[1.35rem] font-extrabold text-ink">
+                    Stage {currentStage.id}: {currentStage.title}
+                  </h3>
+                  <p className="text-sm text-ink-muted">{currentStage.subtitle}</p>
+                </div>
+              </div>
+
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="md"
+                  className="h-auto rounded-lg border-border bg-surface px-6 py-3 font-bold text-ink hover:border-accent hover:bg-surface-elevated hover:text-accent"
+                  onClick={handlePrev}
+                  disabled={activeStageId === 1}
+                  aria-label="Previous Stage"
+                  data-testid="prev-stage-btn"
+                >
+                  ← Previous
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="md"
+                  className="h-auto rounded-lg bg-accent px-6 py-3 font-bold text-canvas shadow-[0_4px_14px_rgba(0,0,0,0.15)] hover:opacity-[0.92]"
+                  onClick={handleNext}
+                  disabled={activeStageId === FACTORY_STAGES.length}
+                  aria-label="Next Stage"
+                  data-testid="next-stage-btn"
+                >
+                  Next →
+                </Button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(260px,100%),1fr))] gap-6 border-t border-border pt-6">
+              <div className="flex min-w-0 flex-col gap-3" data-testid="stage-what-happens">
+                <h4 className="text-[0.8125rem] font-bold uppercase tracking-[0.05em] text-ink-muted">
+                  What Happens
+                </h4>
+                <ul className="flex list-none flex-col gap-2 text-sm leading-[1.45] text-ink [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
+                  {currentStage.whatHappens.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </div>
+
+              <div
+                className="flex min-w-0 flex-col gap-3 rounded-lg border border-border bg-surface-elevated p-4"
+                data-testid="stage-guardrails"
+              >
+                <h4 className="text-[0.8125rem] font-bold uppercase tracking-[0.05em] text-ink-muted">
+                  Guardrails
+                </h4>
+                <ul className="flex list-none flex-col gap-2 text-sm leading-[1.45] text-ink [&_li]:before:font-bold [&_li]:before:text-accent [&_li]:before:content-['•_']">
+                  {currentStage.guardrails.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </Card>
+        </Tabs.Panel>
+      </Tabs.Root>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HandbookSearchModal } from './HandbookSearchModal';
 import { buildHandbookSearchIndex } from '../data/handbookSearch';
@@ -71,10 +71,36 @@ describe('HandbookSearchModal', () => {
     rerender(<HandbookSearchModal isOpen={false} onClose={onClose} searchIndex={MOCK_INDEX} />);
     expect(document.activeElement).toBe(trigger);
 
+    // Re-opening resets query and captures active element cleanly
+    rerender(<HandbookSearchModal isOpen={true} onClose={onClose} searchIndex={MOCK_INDEX} />);
+    expect(document.activeElement).toBe(screen.getByTestId('handbook-search-palette-input'));
+
+    rerender(<HandbookSearchModal isOpen={false} onClose={onClose} searchIndex={MOCK_INDEX} />);
+    expect(document.activeElement).toBe(trigger);
+
     trigger.remove();
   });
 
-  it('closes on backdrop click, close button click, and window Escape, and traps Tab focus', () => {
+  it('handles opening cleanly when document.activeElement is null', () => {
+    const activeDesc = Object.getOwnPropertyDescriptor(Document.prototype, 'activeElement');
+    Object.defineProperty(document, 'activeElement', { configurable: true, get: () => null });
+    try {
+      const { rerender } = render(
+        <HandbookSearchModal isOpen={true} onClose={vi.fn()} searchIndex={MOCK_INDEX} />,
+      );
+      expect(screen.getByRole('dialog', { name: 'Search docs' })).toBeTruthy();
+      rerender(<HandbookSearchModal isOpen={false} onClose={vi.fn()} searchIndex={MOCK_INDEX} />);
+      expect(screen.queryByRole('dialog', { name: 'Search docs' })).toBeNull();
+    } finally {
+      if (activeDesc) {
+        Object.defineProperty(document, 'activeElement', activeDesc);
+      } else {
+        delete (document as { activeElement?: unknown }).activeElement;
+      }
+    }
+  });
+
+  it('closes on backdrop click, close button click, and Escape', () => {
     const onClose = vi.fn();
     render(<HandbookSearchModal isOpen={true} onClose={onClose} searchIndex={MOCK_INDEX} />);
 
@@ -88,22 +114,12 @@ describe('HandbookSearchModal', () => {
     fireEvent.click(closeBtn);
     expect(onClose).toHaveBeenCalledTimes(2);
 
-    // Escape closes via window listener even when focus is on body
-    document.body.focus();
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(onClose).toHaveBeenCalledTimes(3);
-
-    // Tab wraps from last focusable to first and Shift+Tab wraps from first to last
     const input = screen.getByTestId('handbook-search-palette-input');
-    closeBtn.focus();
-    fireEvent.keyDown(window, { key: 'Tab' });
-    expect(document.activeElement).toBe(input);
-
-    fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
-    expect(document.activeElement).toBe(closeBtn);
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(3);
   });
 
-  it('shows initial state, empty state, and highlighted results with polite live status', () => {
+  it('shows initial state, empty state, and highlighted results with polite live status and combobox semantics', () => {
     const onClose = vi.fn();
     const { rerender } = render(
       <HandbookSearchModal isOpen={true} onClose={onClose} searchIndex={MOCK_INDEX} />,
@@ -113,7 +129,9 @@ describe('HandbookSearchModal', () => {
     const status = screen.getByTestId('handbook-search-status');
     expect(status.getAttribute('aria-live')).toBe('polite');
 
-    const input = screen.getByTestId('handbook-search-palette-input') as HTMLInputElement;
+    const input = screen.getByRole('combobox', { name: 'Search docs query' }) as HTMLInputElement;
+    expect(input.getAttribute('data-testid')).toBe('handbook-search-palette-input');
+
     fireEvent.change(input, { target: { value: 'nonexistentxyz' } });
     expect(screen.getByTestId('handbook-search-empty')).toBeTruthy();
     expect(status.textContent).toContain('No results for "nonexistentxyz"');
@@ -130,14 +148,16 @@ describe('HandbookSearchModal', () => {
 
     fireEvent.change(input, { target: { value: 'k3s' } });
     expect(status.textContent).toBe('2 results for "k3s"');
-    const results = screen.getByTestId('handbook-search-results');
+    const results = screen.getByRole('listbox', { name: 'Docs search results' });
     expect(results.querySelectorAll('mark').length).toBeGreaterThan(0);
+    // Ensure zero interactive anchors are nested inside role="option"
+    expect(results.querySelectorAll('[role="option"] a').length).toBe(0);
 
     fireEvent.change(input, { target: { value: 'Verify k3s Health' } });
     expect(status.textContent).toBe('1 result for "Verify k3s Health"');
   });
 
-  it('supports keyboard wraparound with scrollIntoView, hover/focus sync, and Enter only from input', () => {
+  it('supports keyboard wraparound, hover sync, Enter selection, and click navigation', async () => {
     const scrollSpy = vi.fn();
     const originalScrollIntoView = Element.prototype.scrollIntoView;
     Element.prototype.scrollIntoView = function (this: Element, ...args: unknown[]) {
@@ -148,56 +168,45 @@ describe('HandbookSearchModal', () => {
       const onClose = vi.fn();
       render(<HandbookSearchModal isOpen={true} onClose={onClose} searchIndex={MOCK_INDEX} />);
 
-      const input = screen.getByTestId('handbook-search-palette-input');
+      const input = screen.getByRole('combobox', { name: 'Search docs query' });
       fireEvent.change(input, { target: { value: 'k3s' } });
 
       const item0 = screen.getByTestId('handbook-search-item-0');
       const item1 = screen.getByTestId('handbook-search-item-1');
-      expect(item0.classList.contains('active')).toBe(true);
-      expect(item1.classList.contains('active')).toBe(false);
 
-      // ArrowDown -> item 1 and scrolls into view
+      // ArrowDown -> highlights item 0, then item 1
       fireEvent.keyDown(input, { key: 'ArrowDown' });
-      expect(item1.classList.contains('active')).toBe(true);
-      expect(scrollSpy).toHaveBeenCalledWith(item1, { block: 'nearest' });
+      await waitFor(() => expect(item0.hasAttribute('data-highlighted')).toBe(true));
+      expect(input.getAttribute('aria-activedescendant')).toBe(item0.id);
+
+      fireEvent.keyDown(input, { key: 'ArrowDown' });
+      await waitFor(() => expect(item1.hasAttribute('data-highlighted')).toBe(true));
+      expect(input.getAttribute('aria-activedescendant')).toBe(item1.id);
 
       // ArrowDown wraps -> item 0
       fireEvent.keyDown(input, { key: 'ArrowDown' });
-      expect(item0.classList.contains('active')).toBe(true);
+      await waitFor(() => expect(item0.hasAttribute('data-highlighted')).toBe(true));
 
       // ArrowUp wraps -> item 1
       fireEvent.keyDown(input, { key: 'ArrowUp' });
-      expect(item1.classList.contains('active')).toBe(true);
+      await waitFor(() => expect(item1.hasAttribute('data-highlighted')).toBe(true));
 
-      // Pointer hover syncs back to item 0 without scrolling
-      scrollSpy.mockClear();
-      fireEvent.mouseEnter(item0);
-      expect(item0.classList.contains('active')).toBe(true);
-      expect(scrollSpy).not.toHaveBeenCalled();
-
-      // Focusing a result link syncs activeIndex without scrolling
-      const link1 = item1.querySelector('a')!;
-      fireEvent.focus(link1);
-      expect(item1.classList.contains('active')).toBe(true);
-      expect(scrollSpy).not.toHaveBeenCalled();
+      // Pointer hover syncs back to item 0
+      fireEvent.mouseMove(item0);
+      await waitFor(() => expect(item0.hasAttribute('data-highlighted')).toBe(true));
 
       // Enter on close button does NOT navigate
       const closeBtn = screen.getByTestId('handbook-search-close');
       fireEvent.keyDown(closeBtn, { key: 'Enter' });
       expect(window.location.hash).toBe('');
 
-      // Unrelated key in input is a safe no-op
-      fireEvent.mouseEnter(item0);
-      fireEvent.keyDown(input, { key: 'Tab' });
-      expect(item0.classList.contains('active')).toBe(true);
-
       // Enter in input navigates to active hit and closes
       fireEvent.keyDown(input, { key: 'Enter' });
       expect(window.location.hash).toBe('#/docs/getting-started/bootstrap#section-install-k3s');
       expect(onClose).toHaveBeenCalledTimes(1);
 
-      // Clicking a result link also navigates and closes
-      fireEvent.click(link1);
+      // Clicking a result option also navigates and closes
+      fireEvent.click(item1);
       expect(window.location.hash).toBe('#/docs/getting-started/bootstrap#section-verify-k3s');
       expect(onClose).toHaveBeenCalledTimes(2);
 
@@ -206,7 +215,7 @@ describe('HandbookSearchModal', () => {
       sectionEl.id = 'section-verify-k3s';
       document.body.appendChild(sectionEl);
       scrollSpy.mockClear();
-      fireEvent.click(link1);
+      fireEvent.click(item1);
       expect(scrollSpy).toHaveBeenCalledWith(sectionEl, { behavior: 'smooth' });
       sectionEl.remove();
     } finally {

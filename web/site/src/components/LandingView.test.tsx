@@ -331,7 +331,7 @@ describe('detectDefaultPlatform helper', () => {
 
 describe('QuickstartSteps Component', () => {
   beforeEach(() => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   });
 
   afterEach(() => {
@@ -384,19 +384,35 @@ describe('QuickstartSteps Component', () => {
 
     // WAI-ARIA keyboard navigation: ArrowRight wraps from last (gcp) to first (macos)
     const gcpTab = screen.getByTestId('quickstart-tab-gcp');
+    gcpTab.focus();
     fireEvent.keyDown(gcpTab, { key: 'ArrowRight' });
+    await act(async () => {
+      await Promise.resolve();
+    });
     expect(screen.getByTestId('quickstart-tab-macos').getAttribute('aria-selected')).toBe('true');
 
     // ArrowLeft wraps from first (macos) to last (gcp)
     fireEvent.keyDown(screen.getByTestId('quickstart-tab-macos'), { key: 'ArrowLeft' });
+    await act(async () => {
+      await Promise.resolve();
+    });
     expect(screen.getByTestId('quickstart-tab-gcp').getAttribute('aria-selected')).toBe('true');
 
     // Home jumps to first (macos), End jumps to last (gcp), unhandled key is ignored
     fireEvent.keyDown(screen.getByTestId('quickstart-tab-gcp'), { key: 'Home' });
+    await act(async () => {
+      await Promise.resolve();
+    });
     expect(screen.getByTestId('quickstart-tab-macos').getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(screen.getByTestId('quickstart-tab-macos'), { key: 'End' });
+    await act(async () => {
+      await Promise.resolve();
+    });
     expect(screen.getByTestId('quickstart-tab-gcp').getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(screen.getByTestId('quickstart-tab-gcp'), { key: 'a' });
+    await act(async () => {
+      await Promise.resolve();
+    });
     expect(screen.getByTestId('quickstart-tab-gcp').getAttribute('aria-selected')).toBe('true');
 
     // Copy macOS command, then switch to Linux and verify copied state is isolated per platform
@@ -710,11 +726,18 @@ describe('FaqSection Component', () => {
     const section = screen.getByTestId('faq-section');
     expect(section).toBeTruthy();
 
-    // First item is expanded by default
+    // First item is expanded by default with proper heading trigger + labelled region
     const firstBtn = screen.getByTestId(`faq-btn-${FAQ_ITEMS[0]!.id}`);
     expect(firstBtn.getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByTestId(`faq-answer-${FAQ_ITEMS[0]!.id}`)).toBeTruthy();
-    expect(screen.getByTestId(`faq-answer-${FAQ_ITEMS[0]!.id}`).textContent).toContain(FAQ_ITEMS[0]!.answer);
+    expect(firstBtn.closest('h3')).toBeTruthy();
+    const firstPanel = screen.getByTestId(`faq-answer-${FAQ_ITEMS[0]!.id}`);
+    expect(firstPanel).toBeTruthy();
+    expect(firstPanel.getAttribute('aria-labelledby')).toBe(firstBtn.id);
+    expect(firstPanel.textContent).toContain(FAQ_ITEMS[0]!.answer);
+
+    // All heading triggers remain in standard Tab order per updated WAI-ARIA Accordion APG
+    expect(firstBtn.getAttribute('tabindex')).toBe('0');
+    expect(screen.getByTestId(`faq-btn-${FAQ_ITEMS[1]!.id}`).getAttribute('tabindex')).toBe('0');
 
     // Clicking first item collapses it
     fireEvent.click(firstBtn);
