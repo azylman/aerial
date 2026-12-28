@@ -12,6 +12,8 @@ describe('markdown helpers', () => {
   it('slugifies headings consistently', () => {
     expect(slugifyHeading('System Architecture Topology')).toBe('system-architecture-topology');
     expect(slugifyHeading('  Hello, World! (v2)  ')).toBe('hello-world-v2');
+    expect(slugifyHeading('<b>Hello</b> <script>alert(1)</script> &amp; World')).toBe('hello-world');
+    expect(slugifyHeading('<scr<script>ipt>alert(1)</script>Safe')).not.toContain('script');
     expect(slugifyHeading('!!!')).toBe('section');
   });
 
@@ -152,6 +154,8 @@ describe('markdown helpers', () => {
 
     expect(buildSearchSnippet('', 'foo')).toBe('');
     expect(buildSearchSnippet('Short text here', 'text', 100)).toBe('Short text here');
+    expect(buildSearchSnippet('alpha beta gamma', 'gamma alpha', 100)).toBe('alpha beta gamma');
+    expect(parseMarkdownDocument('   \n\n   ', 'README.md').blocks).toEqual([]);
     const long = `${'alpha '.repeat(25)}needle-keyword ${'omega '.repeat(25)}`;
     const snippet = buildSearchSnippet(long, 'needle-keyword', 80);
     expect(snippet).toContain('needle-keyword');

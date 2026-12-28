@@ -114,14 +114,18 @@ function escapeAttr(text: string): string {
   return escapeHtml(text);
 }
 
+function stripTagsToText(html: string): string {
+  const sanitized = DOMPurify.sanitize(html, { ALLOWED_TAGS: [], ALLOWED_ATTR: [] });
+  const doc = new DOMParser().parseFromString(sanitized, 'text/html');
+  return (doc.body.textContent ?? '').replace(/\s+/g, ' ').trim();
+}
+
 /**
  * Generates a Docsify-compatible anchor slug from heading text.
  */
 export function slugifyHeading(text: string): string {
-  const cleaned = text
+  const cleaned = stripTagsToText(text)
     .toLowerCase()
-    .trim()
-    .replace(/<[^>]+>/g, '')
     .replace(/[^\p{L}\p{N}\s-]/gu, '')
     .replace(/\s+/g, '-')
     .replace(/-+/g, '-')
@@ -149,10 +153,6 @@ export function highlightCode(code: string, lang: string): string {
 
 export function sanitizeHtml(html: string): string {
   return DOMPurify.sanitize(html, PURIFY_CONFIG);
-}
-
-function stripTagsToText(html: string): string {
-  return html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
 }
 
 function rewriteLinkHref(rawHref: string, currentFilePath: string): {
