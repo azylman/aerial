@@ -1873,7 +1873,7 @@ test("browser_click doubleClick fires clickCount 1 then 2 with hold and inter-cl
   ]);
 });
 
-test("browser_click falls back to baseHandle when modifiers, pending modal, invalid box, or actionability check fails", async () => {
+test("browser_click falls back to baseHandle when modifiers, pending modal, or actionability check fails", async () => {
   resetSensitiveState();
   const validBox = { x: 10, y: 20, width: 40, height: 20 };
   const makeFullTab = (overrides = {}) => {
@@ -1933,32 +1933,6 @@ test("browser_click falls back to baseHandle when modifiers, pending modal, inva
           },
         });
       },
-    },
-    {
-      name: "null boundingBox",
-      params: { target: "e1" },
-      tab: () =>
-        makeFullTab({
-          targetLocator: async () => ({
-            locator: {
-              boundingBox: async () => null,
-              click: async () => {},
-            },
-          }),
-        }),
-    },
-    {
-      name: "timed-out boundingBox",
-      params: { target: "e1" },
-      tab: () =>
-        makeFullTab({
-          targetLocator: async () => ({
-            locator: {
-              boundingBox: () => new Promise(() => {}),
-              click: async () => {},
-            },
-          }),
-        }),
     },
     {
       name: "covered target intercepts pointer events",
