@@ -1,9 +1,10 @@
-import { screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { composeStories } from '@storybook/react-vite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import preview from '../.storybook/preview';
 import * as siteStories from './App.stories';
 
-const { Changelog, Comparison, Docs, Landing, SearchModal } = composeStories(siteStories);
+const { Changelog, Comparison, Docs, Landing, SearchModal } = composeStories(siteStories, preview);
 
 describe('App.stories', () => {
   beforeEach(() => {
@@ -12,9 +13,9 @@ describe('App.stories', () => {
   });
 
   afterEach(() => {
-    // Storybook's composed story.run() mounts into document.body outside RTL's container registry.
-    document.body.replaceChildren();
     window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+    document.cookie = 'theme=; path=/; max-age=0';
+    window.localStorage.clear();
     vi.restoreAllMocks();
   });
 
@@ -23,12 +24,10 @@ describe('App.stories', () => {
     expect(window.location.hash).toBe('#/docs');
     expect(screen.getByTestId('handbook-view')).toBeTruthy();
 
-    document.body.replaceChildren();
     await Landing.run();
     expect(window.location.hash).toBe('');
     expect(screen.getByTestId('landing-view')).toBeTruthy();
 
-    document.body.replaceChildren();
     await Docs.run();
     expect(window.location.hash).toBe('#/docs');
     expect(screen.getByTestId('handbook-view')).toBeTruthy();
@@ -51,5 +50,60 @@ describe('App.stories', () => {
     await SearchModal.run();
     expect(window.location.hash).toBe('');
     expect(screen.getByTestId('handbook-search-dialog')).toBeTruthy();
+  });
+
+  it('keeps the theme cookie and aerial-theme key untouched while syncing toolbar and toggle', async () => {
+    document.cookie = 'theme=light; path=/';
+    window.localStorage.setItem('aerial-theme', 'light');
+    window.localStorage.setItem('aerial-site-theme', 'light');
+
+    await Landing.run({ globals: { theme: 'dark' } });
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    expect(document.documentElement.classList.contains('light')).toBe(false);
+    expect(document.cookie).toContain('theme=light');
+    expect(window.localStorage.getItem('aerial-theme')).toBe('light');
+    expect(window.localStorage.getItem('aerial-site-theme')).toBe('light');
+
+    const toLightBtn = screen.getByRole('button', { name: 'Switch to light theme' });
+    fireEvent.click(toLightBtn);
+
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(document.documentElement.classList.contains('light')).toBe(true);
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+    const toDarkBtn = screen.getByRole('button', { name: 'Switch to dark theme' });
+    fireEvent.click(toDarkBtn);
+
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    expect(document.documentElement.classList.contains('light')).toBe(false);
+    expect(screen.getByRole('button', { name: 'Switch to light theme' })).toBeTruthy();
+    expect(document.cookie).toContain('theme=light');
+    expect(window.localStorage.getItem('aerial-theme')).toBe('light');
+  });
+
+  it('keeps side-by-side panes isolated when toggling theme inside a pane', async () => {
+    document.cookie = 'theme=light; path=/';
+    window.localStorage.setItem('aerial-theme', 'light');
+
+    await Landing.run({ globals: { theme: 'both' } });
+    expect(document.documentElement.hasAttribute('data-theme')).toBe(false);
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+    expect(document.documentElement.classList.contains('light')).toBe(false);
+
+    const panes = Array.from(document.querySelectorAll('section[data-theme]'));
+    expect(panes.map((el) => el.getAttribute('data-theme'))).toEqual(['dark', 'light']);
+
+    const toggleButtons = screen.getAllByRole('button', { name: /Switch to (dark|light) theme/ });
+    fireEvent.click(toggleButtons[0]!);
+
+    await waitFor(() => {
+      expect(document.documentElement.hasAttribute('data-theme')).toBe(false);
+      expect(document.documentElement.classList.contains('dark')).toBe(false);
+      expect(document.documentElement.classList.contains('light')).toBe(false);
+    });
+    expect(panes.map((el) => el.getAttribute('data-theme'))).toEqual(['dark', 'light']);
+    expect(document.cookie).toContain('theme=light');
+    expect(window.localStorage.getItem('aerial-theme')).toBe('light');
   });
 });

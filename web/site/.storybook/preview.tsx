@@ -1,11 +1,55 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useState, type ReactNode } from 'react';
 import type { Preview } from '@storybook/react-vite';
 import { themes } from 'storybook/theming';
 import { PortalContainerProvider } from '@aerial/ui';
-import { applyTheme } from '../src/theme';
 import '../src/index.css';
 
 type ThemeMode = 'dark' | 'light' | 'both';
+type ResolvedTheme = 'dark' | 'light';
+
+// In-memory AerialTheme shim installed before any story imports src/theme.ts (which loads
+// web/theme/aerial-theme.js). Keeps Storybook's toolbar authoritative and prevents stories
+// from overwriting the shared `theme` cookie or localStorage used by other Aerial apps.
+let storybookTheme: ResolvedTheme = 'dark';
+const themeSubscribers = new Set<(theme: ResolvedTheme) => void>();
+
+function notifyThemeSubscribers(next: ResolvedTheme): void {
+  for (const listener of [...themeSubscribers]) {
+    listener(next);
+  }
+}
+
+function setAuthoritativeTheme(next: ResolvedTheme, notify = false): void {
+  const changed = storybookTheme !== next;
+  storybookTheme = next;
+  if (notify && changed) {
+    notifyThemeSubscribers(next);
+  }
+}
+
+function installStorybookThemeShim(): void {
+  if (typeof window === 'undefined') return;
+  const api: AerialThemeApi = {
+    get: () => storybookTheme,
+    set: (next) => {
+      if (next !== 'dark' && next !== 'light') return;
+      setAuthoritativeTheme(next, true);
+    },
+    subscribe: (listener) => {
+      themeSubscribers.add(listener);
+      return () => {
+        themeSubscribers.delete(listener);
+      };
+    },
+  };
+  Object.defineProperty(window, 'AerialTheme', {
+    value: api,
+    configurable: true,
+    writable: true,
+  });
+}
+
+installStorybookThemeShim();
 
 function resolveTheme(raw: unknown): ThemeMode {
   if (raw === 'light' || raw === 'both') {
@@ -14,27 +58,56 @@ function resolveTheme(raw: unknown): ThemeMode {
   return 'dark';
 }
 
+function clearRootThemeAttributes(): void {
+  const root = document.documentElement;
+  if (root.hasAttribute('data-theme')) root.removeAttribute('data-theme');
+  if (root.classList.contains('dark') || root.classList.contains('light')) {
+    root.classList.remove('dark', 'light');
+  }
+  if (root.style.colorScheme !== 'dark') root.style.colorScheme = 'dark';
+}
+
+function applyRootThemeAttributes(theme: ResolvedTheme): void {
+  const root = document.documentElement;
+  root.setAttribute('data-theme', theme);
+  root.classList.toggle('dark', theme === 'dark');
+  root.classList.toggle('light', theme === 'light');
+  root.style.colorScheme = theme;
+}
+
 interface ThemeSyncProps {
-  rootTheme: 'dark' | 'light';
+  rootTheme: ResolvedTheme;
   isSideBySide: boolean;
   children: ReactNode;
 }
 
 function ThemeSync({ rootTheme, isSideBySide, children }: ThemeSyncProps) {
-  useEffect(() => {
+  useLayoutEffect(() => {
+    document.body.classList.add('bg-canvas', 'text-ink', 'antialiased');
+
     if (isSideBySide) {
       // Leave <html> unthemed so dark: ancestor variants do not leak into the Light pane.
-      // :root still defaults to dark palette tokens for the outer Storybook shell.
-      document.documentElement.removeAttribute('data-theme');
-      document.documentElement.classList.remove('dark', 'light');
-      document.documentElement.style.colorScheme = 'dark';
-    } else {
-      // Sync Aerial's shared theme store so App's useAerialTheme() toggle matches the toolbar.
-      applyTheme(rootTheme);
-      document.documentElement.classList.toggle('dark', rootTheme === 'dark');
-      document.documentElement.classList.toggle('light', rootTheme === 'light');
+      // App's theme toggle writes data-theme to <html> on click; strip it back immediately.
+      clearRootThemeAttributes();
+      const observer = new MutationObserver(() => {
+        clearRootThemeAttributes();
+      });
+      observer.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['data-theme', 'class', 'style'],
+      });
+      return () => observer.disconnect();
     }
-    document.body.classList.add('bg-canvas', 'text-ink', 'antialiased');
+
+    // Sync the in-memory theme store so App's useAerialTheme() toggle matches the toolbar
+    // without persisting to the shared `theme` cookie or localStorage.
+    setAuthoritativeTheme(rootTheme, true);
+    applyRootThemeAttributes(rootTheme);
+
+    // Keep <html> .dark/.light classes in sync when App's in-app toggle calls applyTheme().
+    return window.AerialTheme.subscribe((next) => {
+      applyRootThemeAttributes(next);
+    });
   }, [rootTheme, isSideBySide]);
 
   return <>{children}</>;
