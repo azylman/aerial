@@ -25,6 +25,60 @@ const PUBLISHED_PACKAGE_NAME = '@azylman/aerial-ui';
 const DEFAULT_VERSION = '0.1.0';
 const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const RUNTIME_DEP_KEYS = ['@base-ui/react', 'clsx', 'tailwind-merge'];
+const LIB_SUBPATH_EXPORTS = [
+  ['./cn', 'lib/cn'],
+  ['./portal-container', 'lib/PortalContainer'],
+];
+
+function pascalToKebab(name) {
+  return name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
+}
+
+function buildPublishedExports() {
+  const exportsMap = {
+    '.': {
+      types: './dist/index.d.ts',
+      import: './dist/index.js',
+    },
+    './styles.css': './dist/styles.css',
+    './fonts.css': './dist/fonts.css',
+    './tokens.css': './dist/tokens.css',
+  };
+
+  const componentsDir = join(SRC_DIR, 'components');
+  const componentNames = readdirSync(componentsDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+
+  const entries = [];
+  for (const name of componentNames) {
+    const srcPath = join(componentsDir, name, `${name}.tsx`);
+    assert.ok(existsSync(srcPath), `Missing component entry file: ${srcPath}`);
+    entries.push([`./${pascalToKebab(name)}`, `components/${name}/${name}`]);
+  }
+  entries.push(...LIB_SUBPATH_EXPORTS);
+  entries.sort(([a], [b]) => a.localeCompare(b));
+
+  for (const [subpath, relBase] of entries) {
+    const typesPath = `./dist/${relBase}.d.ts`;
+    const importPath = `./dist/${relBase}.js`;
+    assert.ok(
+      existsSync(join(DIST_PKG_DIR, typesPath)),
+      `Missing built declaration for ${subpath}: ${typesPath}`,
+    );
+    assert.ok(
+      existsSync(join(DIST_PKG_DIR, importPath)),
+      `Missing built module for ${subpath}: ${importPath}`,
+    );
+    exportsMap[subpath] = {
+      types: typesPath,
+      import: importPath,
+    };
+  }
+
+  return exportsMap;
+}
 
 const FONT_FACE_RE = /@font-face\s*\{[^}]*\}/g;
 const FONT_URL_RE = /url\((['"]?)\.\.\/assets\/fonts\/([^'")]+)\1\)/g;
@@ -256,15 +310,7 @@ function writePublishedManifest(version) {
     type: 'module',
     sideEffects: ['*.css'],
     files: ['dist', 'README.md', 'LICENSE'],
-    exports: {
-      '.': {
-        types: './dist/index.d.ts',
-        import: './dist/index.js',
-      },
-      './styles.css': './dist/styles.css',
-      './fonts.css': './dist/fonts.css',
-      './tokens.css': './dist/tokens.css',
-    },
+    exports: buildPublishedExports(),
     peerDependencies: {
       react: '^19.0.0',
       'react-dom': '^19.0.0',

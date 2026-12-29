@@ -46,30 +46,34 @@ const TOGGLE_SIZE_CLASSES: Record<PasswordFieldSize, string> = {
 
 const TOGGLE_INDICATOR_CLASSES = 'inline-flex shrink-0 items-center justify-center';
 
-const EYE_ICON = (
-  <svg aria-hidden="true" className="size-4 shrink-0" viewBox="0 0 24 24" fill="none">
-    <path
-      d="M2.25 12s3.75-6.75 9.75-6.75S21.75 12 21.75 12s-3.75 6.75-9.75 6.75S2.25 12 2.25 12Z"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-    <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="1.75" />
-  </svg>
-);
+function EyeIcon() {
+  return (
+    <svg aria-hidden="true" className="size-4 shrink-0" viewBox="0 0 24 24" fill="none">
+      <path
+        d="M2.25 12s3.75-6.75 9.75-6.75S21.75 12 21.75 12s-3.75 6.75-9.75 6.75S2.25 12 2.25 12Z"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="1.75" />
+    </svg>
+  );
+}
 
-const EYE_OFF_ICON = (
-  <svg aria-hidden="true" className="size-4 shrink-0" viewBox="0 0 24 24" fill="none">
-    <path
-      d="M3 3l18 18M10.58 10.58a2 2 0 0 0 2.83 2.83M9.88 5.09A9.77 9.77 0 0 1 12 4.88c6 0 9.75 7.12 9.75 7.12a16.82 16.82 0 0 1-3.11 4.19M6.23 6.23A16.88 16.88 0 0 0 2.25 12S6 19.12 12 19.12a9.64 9.64 0 0 0 4.35-1.02"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
+function EyeOffIcon() {
+  return (
+    <svg aria-hidden="true" className="size-4 shrink-0" viewBox="0 0 24 24" fill="none">
+      <path
+        d="M3 3l18 18M10.58 10.58a2 2 0 0 0 2.83 2.83M9.88 5.09A9.77 9.77 0 0 1 12 4.88c6 0 9.75 7.12 9.75 7.12a16.82 16.82 0 0 1-3.11 4.19M6.23 6.23A16.88 16.88 0 0 0 2.25 12S6 19.12 12 19.12a9.64 9.64 0 0 0 4.35-1.02"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
 function mergeClassName<S>(
   base: string,
@@ -135,10 +139,10 @@ function PasswordFieldToggle({
       {isDefaultIcon ? (
         <>
           <BasePasswordField.ToggleIndicator match="off" className={TOGGLE_INDICATOR_CLASSES}>
-            {EYE_ICON}
+            <EyeIcon />
           </BasePasswordField.ToggleIndicator>
           <BasePasswordField.ToggleIndicator match="on" className={TOGGLE_INDICATOR_CLASSES}>
-            {EYE_OFF_ICON}
+            <EyeOffIcon />
           </BasePasswordField.ToggleIndicator>
         </>
       ) : (
@@ -156,7 +160,6 @@ function PasswordFieldToggleIndicator({
   ...props
 }: PasswordFieldToggleIndicatorProps) {
   const isDefaultIcon = children === undefined && render === undefined;
-  const defaultIcon = match === 'on' ? EYE_OFF_ICON : EYE_ICON;
   return (
     <BasePasswordField.ToggleIndicator
       match={match}
@@ -164,7 +167,7 @@ function PasswordFieldToggleIndicator({
       className={mergeClassName(TOGGLE_INDICATOR_CLASSES, className)}
       {...props}
     >
-      {isDefaultIcon ? defaultIcon : children}
+      {isDefaultIcon ? (match === 'on' ? <EyeOffIcon /> : <EyeIcon />) : children}
     </BasePasswordField.ToggleIndicator>
   );
 }

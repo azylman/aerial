@@ -20,51 +20,57 @@ export interface CopyButtonProps
   onCopy?: (success: boolean) => void;
 }
 
-const COPY_ICON = (
-  <svg aria-hidden="true" className="size-4 shrink-0" viewBox="0 0 24 24" fill="none">
-    <rect
-      x="9"
-      y="9"
-      width="11"
-      height="11"
-      rx="2"
-      stroke="currentColor"
-      strokeWidth="1.75"
-    />
-    <path
-      d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
+function CopyIcon() {
+  return (
+    <svg aria-hidden="true" className="size-4 shrink-0" viewBox="0 0 24 24" fill="none">
+      <rect
+        x="9"
+        y="9"
+        width="11"
+        height="11"
+        rx="2"
+        stroke="currentColor"
+        strokeWidth="1.75"
+      />
+      <path
+        d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
-const CHECK_ICON = (
-  <svg aria-hidden="true" className="size-4 shrink-0" viewBox="0 0 24 24" fill="none">
-    <path
-      d="m5 12.5 4.5 4.5L19 7"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
+function CheckIcon() {
+  return (
+    <svg aria-hidden="true" className="size-4 shrink-0" viewBox="0 0 24 24" fill="none">
+      <path
+        d="m5 12.5 4.5 4.5L19 7"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
-const ERROR_ICON = (
-  <svg aria-hidden="true" className="size-4 shrink-0" viewBox="0 0 24 24" fill="none">
-    <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.75" />
-    <path
-      d="m15 9-6 6m0-6 6 6"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
+function ErrorIcon() {
+  return (
+    <svg aria-hidden="true" className="size-4 shrink-0" viewBox="0 0 24 24" fill="none">
+      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.75" />
+      <path
+        d="m15 9-6 6m0-6 6 6"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
 export function CopyButton({
   value,
@@ -95,7 +101,7 @@ export function CopyButton({
     });
   };
 
-  const icon = copied ? CHECK_ICON : failed ? ERROR_ICON : COPY_ICON;
+  const icon = copied ? <CheckIcon /> : failed ? <ErrorIcon /> : <CopyIcon />;
   const statusText = copied ? copiedLabel : failed ? failedLabel : null;
   const statusAriaLabel = copied ? copiedLabel : failed ? (failedAriaLabel ?? failedLabel) : null;
   const stateClasses = cn(

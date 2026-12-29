@@ -14,13 +14,64 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { build as viteBuild } from 'vite';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const UI_DIR = resolve(SCRIPT_DIR, '..');
+const SRC_DIR = join(UI_DIR, 'src');
 const DIST_PKG_DIR = join(UI_DIR, 'dist-pkg');
 const DIST_DIR = join(DIST_PKG_DIR, 'dist');
 const FONTS_DIST_DIR_PATH = join(DIST_DIR, 'fonts');
 const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+const LIB_SUBPATH_EXPORTS = [
+  ['./cn', 'lib/cn'],
+  ['./portal-container', 'lib/PortalContainer'],
+];
+
+function pascalToKebab(name) {
+  return name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
+}
+
+function buildExpectedExports() {
+  const exportsMap = {
+    '.': {
+      types: './dist/index.d.ts',
+      import: './dist/index.js',
+    },
+    './styles.css': './dist/styles.css',
+    './fonts.css': './dist/fonts.css',
+    './tokens.css': './dist/tokens.css',
+  };
+  const workspaceExportsMap = {
+    '.': './src/index.ts',
+    './styles/theme.css': './src/styles/theme.css',
+  };
+
+  const componentsDir = join(SRC_DIR, 'components');
+  const componentNames = readdirSync(componentsDir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+
+  const entries = [];
+  for (const name of componentNames) {
+    entries.push([`./${pascalToKebab(name)}`, `components/${name}/${name}`, '.tsx']);
+  }
+  for (const [subpath, relBase] of LIB_SUBPATH_EXPORTS) {
+    entries.push([subpath, relBase, relBase === 'lib/cn' ? '.ts' : '.tsx']);
+  }
+  entries.sort(([a], [b]) => a.localeCompare(b));
+
+  for (const [subpath, relBase, ext] of entries) {
+    exportsMap[subpath] = {
+      types: `./dist/${relBase}.d.ts`,
+      import: `./dist/${relBase}.js`,
+    };
+    workspaceExportsMap[subpath] = `./src/${relBase}${ext}`;
+  }
+
+  return { exportsMap, workspaceExportsMap, subpaths: entries };
+}
 
 if (process.argv.includes('--build')) {
   execFileSync(process.execPath, [join(SCRIPT_DIR, 'build-pkg.mjs')], {
@@ -69,15 +120,23 @@ assert.equal(publishedPkg.license, 'Apache-2.0 AND OFL-1.1');
 assert.equal(publishedPkg.type, 'module');
 assert.deepEqual(publishedPkg.sideEffects, ['*.css']);
 assert.deepEqual(publishedPkg.files, ['dist', 'README.md', 'LICENSE']);
-assert.deepEqual(publishedPkg.exports, {
-  '.': {
-    types: './dist/index.d.ts',
-    import: './dist/index.js',
-  },
-  './styles.css': './dist/styles.css',
-  './fonts.css': './dist/fonts.css',
-  './tokens.css': './dist/tokens.css',
-});
+const expected = buildExpectedExports();
+assert.deepEqual(
+  workspacePkg.exports,
+  expected.workspaceExportsMap,
+  'web/ui/package.json exports must match expected subpath exports',
+);
+assert.deepEqual(publishedPkg.exports, expected.exportsMap);
+for (const [subpath, relBase] of expected.subpaths) {
+  readNonEmptyFile(
+    join(DIST_DIR, `${relBase}.js`),
+    `subpath ${subpath} module dist/${relBase}.js`,
+  );
+  readNonEmptyFile(
+    join(DIST_DIR, `${relBase}.d.ts`),
+    `subpath ${subpath} types dist/${relBase}.d.ts`,
+  );
+}
 assert.deepEqual(publishedPkg.peerDependencies, {
   react: '^19.0.0',
   'react-dom': '^19.0.0',
@@ -196,20 +255,32 @@ function resolveTscEntry() {
   return { cmd: absBin, args: [] };
 }
 
+function linkConsumerNodeModules(consumerDir) {
+  mkdirSync(join(consumerDir, 'node_modules', '@azylman'), { recursive: true });
+  symlinkSync(DIST_PKG_DIR, join(consumerDir, 'node_modules', '@azylman', 'aerial-ui'), 'dir');
+  for (const pkg of [
+    'react',
+    '@types/react',
+    'react-dom',
+    '@types/react-dom',
+    '@base-ui/react',
+    'clsx',
+    'tailwind-merge',
+  ]) {
+    const target = join(UI_DIR, 'node_modules', pkg);
+    if (existsSync(target)) {
+      const dest = join(consumerDir, 'node_modules', pkg);
+      mkdirSync(dirname(dest), { recursive: true });
+      symlinkSync(target, dest, 'dir');
+    }
+  }
+}
+
 function verifyConsumerTypeResolution() {
   const { cmd: tscCmd, args: tscArgs } = resolveTscEntry();
   const consumerDir = mkdtempSync(join(tmpdir(), 'aerial-ui-consumer-'));
   try {
-    mkdirSync(join(consumerDir, 'node_modules', '@azylman'), { recursive: true });
-    symlinkSync(DIST_PKG_DIR, join(consumerDir, 'node_modules', '@azylman', 'aerial-ui'), 'dir');
-    for (const pkg of ['react', '@types/react', 'react-dom', '@types/react-dom', '@base-ui/react']) {
-      const target = join(UI_DIR, 'node_modules', pkg);
-      if (existsSync(target)) {
-        const dest = join(consumerDir, 'node_modules', pkg);
-        mkdirSync(dirname(dest), { recursive: true });
-        symlinkSync(target, dest, 'dir');
-      }
-    }
+    linkConsumerNodeModules(consumerDir);
     writeFileSync(
       join(consumerDir, 'package.json'),
       JSON.stringify({ name: 'consumer-check', private: true, type: 'module' }, null, 2),
@@ -218,7 +289,28 @@ function verifyConsumerTypeResolution() {
       join(consumerDir, 'index.tsx'),
       [
         "import { Button, Card, Popover, cn } from '@azylman/aerial-ui';",
-        'export const el = () => <Card className={cn("p-2")}><Button size="touch">Hi</Button><Popover.Root /></Card>;',
+        "import { Button as SubpathButton } from '@azylman/aerial-ui/button';",
+        "import { IconButton } from '@azylman/aerial-ui/icon-button';",
+        "import { Select } from '@azylman/aerial-ui/select';",
+        "import { Slider } from '@azylman/aerial-ui/slider';",
+        "import { Tabs } from '@azylman/aerial-ui/tabs';",
+        "import { Toggle } from '@azylman/aerial-ui/toggle';",
+        "import { cn as subpathCn } from '@azylman/aerial-ui/cn';",
+        "import { PortalContainerProvider } from '@azylman/aerial-ui/portal-container';",
+        'export const el = () => (',
+        '  <PortalContainerProvider container={null}>',
+        '    <Card className={cn("p-2", subpathCn("gap-2"))}>',
+        '      <Button size="touch">Hi</Button>',
+        '      <SubpathButton variant="secondary">Subpath</SubpathButton>',
+        '      <IconButton aria-label="Menu"><span /></IconButton>',
+        '      <Popover.Root />',
+        '      <Select.Root><Select.Trigger><Select.Value /></Select.Trigger></Select.Root>',
+        '      <Slider.Root defaultValue={50}><Slider.Control><Slider.Track><Slider.Indicator /><Slider.Thumb /></Slider.Track></Slider.Control></Slider.Root>',
+        '      <Tabs.Root defaultValue="a"><Tabs.List><Tabs.Tab value="a">A</Tabs.Tab></Tabs.List><Tabs.Panel value="a">Panel</Tabs.Panel></Tabs.Root>',
+        '      <Toggle>On</Toggle>',
+        '    </Card>',
+        '  </PortalContainerProvider>',
+        ');',
       ].join('\n'),
     );
     for (const config of [
@@ -252,6 +344,95 @@ function verifyConsumerTypeResolution() {
 }
 verifyConsumerTypeResolution();
 
+// 5b. Verify Button + IconButton imports tree-shake out heavy overlays
+// Note: @base-ui/react/button legitimately pulls tiny DOM helpers from @floating-ui/utils;
+// forbid positioning packages (@floating-ui/core, /dom, /react) and overlay components instead.
+const FORBIDDEN_TREE_SHAKE_MARKERS = [
+  'SelectRoot',
+  'PopoverRoot',
+  'SliderRoot',
+  'OverlayAnimated',
+  '@floating-ui/core',
+  '@floating-ui/dom',
+  '@floating-ui/react',
+  'floatingUI',
+  'useFloating',
+  '@base-ui/react/select',
+  '@base-ui/react/popover',
+  '@base-ui/react/slider',
+  '@base-ui/react/dialog',
+  '@base-ui/react/combobox',
+];
+
+async function verifyTreeShaking() {
+  const consumerDir = mkdtempSync(join(tmpdir(), 'aerial-ui-treeshake-'));
+  try {
+    linkConsumerNodeModules(consumerDir);
+    writeFileSync(
+      join(consumerDir, 'package.json'),
+      JSON.stringify({ name: 'treeshake-check', private: true, type: 'module' }, null, 2),
+    );
+    const cases = [
+      {
+        name: 'subpath',
+        source: [
+          "import { Button } from '@azylman/aerial-ui/button';",
+          "import { IconButton } from '@azylman/aerial-ui/icon-button';",
+          'export const render = () => [Button, IconButton];',
+        ].join('\n'),
+      },
+      {
+        name: 'barrel',
+        source: [
+          "import { Button, IconButton } from '@azylman/aerial-ui';",
+          'export const render = () => [Button, IconButton];',
+        ].join('\n'),
+      },
+    ];
+    for (const testCase of cases) {
+      const entryPath = join(consumerDir, `${testCase.name}.js`);
+      const outDir = join(consumerDir, `out-${testCase.name}`);
+      writeFileSync(entryPath, testCase.source);
+      await viteBuild({
+        configFile: false,
+        root: consumerDir,
+        logLevel: 'silent',
+        build: {
+          outDir,
+          emptyOutDir: true,
+          minify: false,
+          sourcemap: false,
+          lib: {
+            entry: entryPath,
+            formats: ['es'],
+            fileName: () => 'bundle.js',
+          },
+          rolldownOptions: {
+            external: ['react', 'react-dom', 'react/jsx-runtime'],
+          },
+        },
+      });
+      const bundle = readNonEmptyFile(
+        join(outDir, 'bundle.js'),
+        `tree-shake ${testCase.name} bundle.js`,
+      );
+      assert.ok(
+        bundle.includes('Button') && bundle.includes('IconButton'),
+        `tree-shake ${testCase.name} bundle must retain Button and IconButton`,
+      );
+      for (const marker of FORBIDDEN_TREE_SHAKE_MARKERS) {
+        assert.ok(
+          !bundle.includes(marker),
+          `tree-shake ${testCase.name} bundle unexpectedly contains "${marker}"`,
+        );
+      }
+    }
+  } finally {
+    rmSync(consumerDir, { recursive: true, force: true });
+  }
+}
+await verifyTreeShaking();
+
 // 6. Verify clean tarball via npm pack --dry-run
 const npmCacheDir = mkdtempSync(join(tmpdir(), 'aerial-ui-npm-cache-'));
 let packRaw;
@@ -278,6 +459,7 @@ for (const required of [
   'dist/tokens.css',
   'dist/fonts/OFL.txt',
   ...fontRefs.map((fontFile) => `dist/fonts/${fontFile}`),
+  ...expected.subpaths.flatMap(([, relBase]) => [`dist/${relBase}.js`, `dist/${relBase}.d.ts`]),
 ]) {
   assert.ok(packedPaths.has(required), `Missing required file in npm pack output: ${required}`);
 }

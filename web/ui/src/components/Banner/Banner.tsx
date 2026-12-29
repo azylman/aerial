@@ -35,74 +35,82 @@ const SIZE_CLASSES: Record<BannerSize, string> = {
   md: 'gap-3 px-4 py-3 text-sm leading-5',
 };
 
-const ICON_PATHS: Record<BannerTone, ReactNode> = {
-  info: (
-    <>
-      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.75" />
-      <path
-        d="M12 11v5m0-8h.01"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </>
-  ),
-  ok: (
-    <>
-      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.75" />
-      <path
-        d="m8.5 12.5 2.25 2.25L15.5 9.5"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </>
-  ),
-  warn: (
-    <>
-      <path
-        d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M12 9v4m0 4h.01"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </>
-  ),
-  danger: (
-    <>
-      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.75" />
-      <path
-        d="m15 9-6 6m0-6 6 6"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </>
-  ),
-};
+function ToneIconPaths({ tone }: { tone: BannerTone }) {
+  switch (tone) {
+    case 'info':
+      return (
+        <>
+          <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.75" />
+          <path
+            d="M12 11v5m0-8h.01"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      );
+    case 'ok':
+      return (
+        <>
+          <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.75" />
+          <path
+            d="m8.5 12.5 2.25 2.25L15.5 9.5"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      );
+    case 'warn':
+      return (
+        <>
+          <path
+            d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M12 9v4m0 4h.01"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      );
+    case 'danger':
+      return (
+        <>
+          <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.75" />
+          <path
+            d="m15 9-6 6m0-6 6 6"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      );
+  }
+}
 
-const CLOSE_ICON = (
-  <svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none">
-    <path
-      d="m18 6-12 12M6 6l12 12"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
+function CloseIcon() {
+  return (
+    <svg aria-hidden="true" className="size-4" viewBox="0 0 24 24" fill="none">
+      <path
+        d="m18 6-12 12M6 6l12 12"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
 export function Banner({
   tone = 'info',
@@ -132,7 +140,7 @@ export function Banner({
         viewBox="0 0 24 24"
         fill="none"
       >
-        {ICON_PATHS[tone]}
+        <ToneIconPaths tone={tone} />
       </svg>
       <div className="min-w-0 flex-1 space-y-0.5">
         {title !== undefined ? <div className="font-semibold text-ink">{title}</div> : null}
@@ -149,7 +157,7 @@ export function Banner({
               onClick={onDismiss}
               className="-my-1 -mr-1.5"
             >
-              {CLOSE_ICON}
+              <CloseIcon />
             </IconButton>
           ) : null}
         </div>

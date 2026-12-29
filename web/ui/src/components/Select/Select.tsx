@@ -52,29 +52,33 @@ const ITEM_SIZE_CLASSES: Record<SelectSize, string> = {
   touch: 'min-h-12 px-4 py-3 text-base touch-manipulation [-webkit-tap-highlight-color:transparent]',
 };
 
-const CHEVRON_ICON = (
-  <svg aria-hidden="true" className="size-4 shrink-0 text-ink-muted" viewBox="0 0 24 24" fill="none">
-    <path
-      d="m6 9 6 6 6-6"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
+function ChevronIcon() {
+  return (
+    <svg aria-hidden="true" className="size-4 shrink-0 text-ink-muted" viewBox="0 0 24 24" fill="none">
+      <path
+        d="m6 9 6 6 6-6"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
-const CHECK_ICON = (
-  <svg aria-hidden="true" className="size-3.5 shrink-0 text-accent" viewBox="0 0 24 24" fill="none">
-    <path
-      d="m5 12 4.5 4.5L19 7"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
+function CheckIcon() {
+  return (
+    <svg aria-hidden="true" className="size-3.5 shrink-0 text-accent" viewBox="0 0 24 24" fill="none">
+      <path
+        d="m5 12 4.5 4.5L19 7"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
 function mergeClassName<S>(
   base: string,
@@ -108,7 +112,7 @@ function SelectTrigger({ size, className, children, ...props }: SelectTriggerPro
       {...props}
     >
       <span className="min-w-0 truncate">{children}</span>
-      <BaseSelect.Icon>{CHEVRON_ICON}</BaseSelect.Icon>
+      <BaseSelect.Icon><ChevronIcon /></BaseSelect.Icon>
     </BaseSelect.Trigger>
   );
 }
@@ -166,7 +170,7 @@ function SelectItem({ size, className, children, ...props }: SelectItemProps) {
       {...props}
     >
       <BaseSelect.ItemText className="min-w-0 truncate">{children}</BaseSelect.ItemText>
-      <BaseSelect.ItemIndicator>{CHECK_ICON}</BaseSelect.ItemIndicator>
+      <BaseSelect.ItemIndicator><CheckIcon /></BaseSelect.ItemIndicator>
     </BaseSelect.Item>
   );
 }
