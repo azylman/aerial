@@ -9,6 +9,7 @@ resources:
   - core-services.yaml
   - git-sync-daemonset.yaml
   - observability-and-mcp.yaml
+  - agentgateway.yaml
   - hindsight.yaml
 
 components:

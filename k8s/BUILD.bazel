@@ -17,6 +17,7 @@ oci_extract_file(
 go_test(
     name = "manifests_test",
     srcs = [
+        "agentgateway_test.go",
         "flux_operator_test.go",
         "flux_otel_test.go",
         "google_oauth_funnel_test.go",
